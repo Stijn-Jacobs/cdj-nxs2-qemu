@@ -305,36 +305,35 @@ def test_cdj850_jog_tracks_touch_on_the_top_plate_only(cdj850_app):
 
 def test_cdj850_vinyl_knob_turns_and_sends_its_analog_level(cdj850_app):
     deck = cdj850_app.decks[0]
-    x, y, _ = deck.vinyl_key.circle
+    x, y, _ = deck.level_key.circle
     at_knob = (x * deck.scale, y * deck.scale)
-    before = pygame.image.tobytes(deck.vinyl_layer[0], "RGBA")
+    before = pygame.image.tobytes(deck.level_layer[0], "RGBA")
     deck.hover(at_knob)
-    assert "brake and release ramps" in cdj850_app.hover_text
+    assert "Vinyl speed adjust" in cdj850_app.hover_text
     deck.down(at_knob)
     deck.drag((at_knob[0], -100))
     deck.up((at_knob[0], -100))
     assert deck.sent == ["0x18:255:0:lvl"]
-    assert pygame.image.tobytes(deck.vinyl_layer[0], "RGBA") != before
+    assert pygame.image.tobytes(deck.level_layer[0], "RGBA") != before
     deck.wheel(at_knob, -1)
     assert deck.sent[-1] == "0x18:247:0:lvl"
     deck.rescale(deck.scale, deck.ratio)
-    assert deck.vinyl_speed == 247
+    assert deck.level == 247
 
 
 def test_cdj850_jog_display_uses_panel_state_without_a_lcd_frame(cdj850_app):
     deck = cdj850_app.decks[0]
     deck.screen.take_frame = lambda: None
     now = time.monotonic()
-    deck.link.seen = now
     # MAIN page 1 captures after LOOP IN and after PLAY brakes to a stop.
-    deck.link.frame = bytes.fromhex("010f581901001c420080000000000061")
+    deck.link.pages[1] = bytes.fromhex("010f581901001c420080000000000061"), now
     deck.tick(now)
     active = deck.jog_display
     assert active.position == 24 and active.cue == 14
     assert active.vinyl and active.audio_memory and not active.touch
     before = pygame.image.tobytes(deck.jog_display_layer[0], "RGBA")
 
-    deck.link.frame = bytes.fromhex("010f784001001a2a008000000000008e")
+    deck.link.pages[1] = bytes.fromhex("010f784001001a2a008000000000008e"), now
     deck.tick(now)
     assert deck.jog_display.position == 63 and deck.jog_display.touch
     assert pygame.image.tobytes(deck.jog_display_layer[0], "RGBA") != before
@@ -343,11 +342,11 @@ def test_cdj850_jog_display_uses_panel_state_without_a_lcd_frame(cdj850_app):
     assert deck.jog_display_layer is layer
 
     # Firmware turns the memory ring off briefly while buffering the track.
-    deck.link.frame = bytes.fromhex("0100180101001f0000800000000000ba")
+    deck.link.pages[1] = bytes.fromhex("0100180101001f0000800000000000ba"), now
     deck.tick(now + 1)
     assert deck.jog_display.position == 0 and not deck.jog_display.audio_memory
     assert deck.jog_display.vinyl
-    deck.link.frame = bytes.fromhex("01004027010015250080000000000024")
+    deck.link.pages[1] = bytes.fromhex("01004027010015250080000000000024"), now
     deck.tick(now + 1)
     assert deck.jog_display.audio_memory and not deck.jog_display.vinyl
     deck.tick(now + 4)
@@ -365,7 +364,7 @@ def test_cdj850_mode_lamps_and_rev_button_follow_firmware(cdj850_app):
 
     def show(frame_hex):
         now = time.monotonic()
-        deck.link.page2 = bytes.fromhex(frame_hex), now
+        deck.link.pages[2] = bytes.fromhex(frame_hex), now
         deck.tick(now)
         deck.compose()
         return deck.lit & modes
@@ -399,7 +398,7 @@ def test_cdj850_transport_lamps_follow_captured_page_two(cdj850_app, monkeypatch
 
     def show(frame_hex):
         now = time.monotonic()
-        deck.link.page2 = bytes.fromhex(frame_hex), now
+        deck.link.pages[2] = bytes.fromhex(frame_hex), now
         deck.tick(now)
         return deck.lit & transport
 
@@ -447,7 +446,7 @@ def test_cdj850_source_and_usb_activity_lamps_follow_captured_page_two(cdj850_ap
 
     def show(frame_hex):
         now = time.monotonic()
-        deck.link.page2 = bytes.fromhex(frame_hex), now
+        deck.link.pages[2] = bytes.fromhex(frame_hex), now
         deck.tick(now)
         deck.compose()
         return deck.lit & sources
@@ -479,7 +478,7 @@ def test_cdj850_navigation_buttons_light_from_page_two(cdj850_app):
 
     def show(frame_hex, expected):
         now = time.monotonic()
-        deck.link.page2 = bytes.fromhex(frame_hex), now
+        deck.link.pages[2] = bytes.fromhex(frame_hex), now
         deck.tick(now)
         deck.compose()
         assert deck.lit & navigation == expected
@@ -514,7 +513,7 @@ def test_cdj850_eject_and_standby_lamps_follow_firmware(cdj850_app):
 
     def show(frame_hex, expected):
         now = time.monotonic()
-        deck.link.page2 = bytes.fromhex(frame_hex), now
+        deck.link.pages[2] = bytes.fromhex(frame_hex), now
         deck.tick(now)
         deck.compose()
         assert deck.lit & lamps == expected
@@ -614,7 +613,7 @@ def publish(deck, *bits):
     frame = bytearray(32)
     for off, mask in bits:
         frame[off] |= mask
-    deck.link.frame, deck.link.seen = bytes(frame), time.monotonic()
+    deck.link.pages[1] = bytes(frame), time.monotonic()
     deck.tick(time.monotonic())
 
 
@@ -629,7 +628,8 @@ def test_a_key_lights_while_the_panel_frame_sets_its_lamp_bit(mk2_app):
 def test_the_lamps_go_dark_when_the_deck_stops_publishing(mk2_app):
     deck = mk2_app.decks[0]
     publish(deck, (0x00, 0x03))
-    deck.link.seen -= 10
+    frame, seen = deck.link.pages[1]
+    deck.link.pages[1] = frame, seen - 10
     deck.tick(time.monotonic())
     assert deck.lit == set() and deck.key_layers == {}
 
@@ -667,8 +667,8 @@ def test_the_panel_link_reads_the_frame_main_publishes():
                 time.sleep(0.05)
         assert link.lit(0x00, 0x02) and link.lit(0x01, 0x01) and not link.lit(0x00, 0x01)
         assert link.lit(0x05, 0x10, 2) and not link.lit(0x05, 0x10)
-        frame, seen = link.page2
-        link.page2 = frame, seen - 4
+        frame, seen = link.pages[2]
+        link.pages[2] = frame, seen - 4
         assert link.lit(0x00, 0x02) and not link.lit(0x05, 0x10, 2)
     finally:
         link.close()

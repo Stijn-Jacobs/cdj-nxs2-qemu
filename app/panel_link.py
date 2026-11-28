@@ -6,8 +6,9 @@ takes the same `<off>:<val>:<dur_ms>:<op>` datagrams the host keyboard sends
 (hw/cdj/common/cdj_panelkeys.h), and sends MAIN's own frame to the panel MCU
 as `pnl <hex>` to CDJ_PANEL_STATESOCK (common/cdj_pnl_stateout.c). That frame
 carries the panel's lamps, which the face lights from the bits measured for
-each key. The CDJ-850 also sends its second status page as `pnl2 <hex>`.
-The interface is RelayLink's, so a deck view sends through either.
+each key. A board whose MAIN sends the panel more than one status page sends
+page N as `pnl<N> <hex>`. The interface is RelayLink's, so a deck view sends
+through either.
 """
 
 import socket
@@ -19,14 +20,21 @@ import time
 STALE_S = 3.0
 
 
+def panel_page(kind):
+    """The status page a state message carries: `pnl` is page 1, `pnl<N>` page N."""
+    if kind == "pnl":
+        return 1
+    if kind.startswith("pnl") and kind[3:].isdigit():
+        return int(kind[3:])
+    return None
+
+
 class PanelLink:
     def __init__(self, port, state_port=0):
         self.addr = ("127.0.0.1", port)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.status = f"panel: UDP {port}"
-        self.frame = None
-        self.seen = float("-inf")
-        self.page2 = (None, float("-inf"))
+        self.pages = {}                 # status page -> (frame, when it came)
         self.closed = False
         self.state = None
         if state_port:
@@ -59,7 +67,7 @@ class PanelLink:
 
     def latest_frame(self, now, page=1):
         """MAIN's last report, while the deck is still publishing."""
-        frame, seen = self.page2 if page == 2 else (self.frame, self.seen)
+        frame, seen = self.pages.get(page, (None, float("-inf")))
         return frame if now - seen <= STALE_S else None
 
     def lit(self, off, mask, page=1):
@@ -76,14 +84,10 @@ class PanelLink:
             except OSError:
                 return
             kind, _, payload = msg.decode("ascii", "replace").partition(" ")
-            if kind not in ("pnl", "pnl2"):
+            page = panel_page(kind)
+            if page is None:
                 continue
             try:
-                frame = bytes.fromhex(payload)
+                self.pages[page] = bytes.fromhex(payload.strip()), time.monotonic()
             except ValueError:
                 continue
-            now = time.monotonic()
-            if kind == "pnl2":
-                self.page2 = frame, now
-            else:
-                self.frame, self.seen = frame, now

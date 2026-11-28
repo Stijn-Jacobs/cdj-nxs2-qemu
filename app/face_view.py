@@ -12,8 +12,9 @@ MCU digitises it (report bytes 0x16-0x19), or over VNC where the display
 board takes a pointer. The jog turns under the mouse like the NXS2's and, on
 a player whose counter has been measured (the face's `counter`), sends the
 platter's report fields; so does the tempo slider where the face names its
-report byte. The CDJ-850 jog display receives MAIN's status page and its
-vinyl speed knob sends a level to the emulated potentiometer input.
+report byte. A jog with a display of its own shows the fields the face's
+decoder reads from MAIN's panel frame, and a knob with a report byte (`level`)
+sends its position as a level.
 """
 
 import math
@@ -22,13 +23,13 @@ import time
 import pygame
 
 import controls as C
-from cdj850_panel import JogDisplay
+import face as F
 import gfx
 from face_art import make_face_art
 
 DETENT_DEG = 15
-VINYL_DRAG_UNITS = 180
-VINYL_WHEEL_STEP = 8
+LEVEL_DRAG_UNITS = 180
+LEVEL_WHEEL_STEP = 8
 
 
 def _angle(x, y, centre):
@@ -62,10 +63,10 @@ class FaceDeckView:
         self.slider = (C.WordSlider(self.send, face.slider_off, invert=face.slider_invert)
                        if face.slider_off is not None else None)
         self.grab_slider = False
-        self.vinyl_key = (face.key_named("VINYL SPEED ADJUST")
-                          if face.vinyl_speed_off is not None else None)
-        self.vinyl_speed = 0
-        self.grab_vinyl = None
+        self.level_key = next((k for k in face.keys if k.level is not None), None)
+        self.level = 0
+        self.grab_level = None
+        self.jog_decoder = F.named(face.jog_display) if face.jog_display else None
         self.jog_display = None
         self.jog_display_layer = None
         self.finger = False             # the mouse is down on the touch screen
@@ -111,9 +112,9 @@ class FaceDeckView:
         self._draw_cap()
         img, pos = self.art.centre_sprite(False)
         self.centre = (gfx.surface(img), pos)
-        self.vinyl_layer = None
-        if self.vinyl_key:
-            self._draw_vinyl_speed()
+        self.level_layer = None
+        if self.level_key:
+            self._draw_level()
         self._draw_jog_display()
         self.warm = list(range(1, self.art.JOG_PHASES))
         self._draw_select(False)
@@ -141,17 +142,17 @@ class FaceDeckView:
         self.dirty.append(pygame.Rect(old, self.cap_layer[0].get_size()))
         self._draw_cap()
 
-    def _draw_vinyl_speed(self):
-        img, pos = self.art.vinyl_speed_sprite(self.vinyl_key, self.vinyl_speed)
-        self.vinyl_layer = (gfx.surface(img), pos)
+    def _draw_level(self):
+        img, pos = self.art.level_sprite(self.level_key, self.level)
+        self.level_layer = (gfx.surface(img), pos)
         self.dirty.append(pygame.Rect(pos, img.size))
 
-    def _set_vinyl_speed(self, value):
+    def _set_level(self, value):
         value = min(255, max(0, round(value)))
-        if value != self.vinyl_speed:
-            self.vinyl_speed = value
-            self.send(f"0x{self.face.vinyl_speed_off:02x}:{value}:0:lvl")
-            self._draw_vinyl_speed()
+        if value != self.level:
+            self.level = value
+            self.send(f"0x{self.level_key.level:02x}:{value}:0:lvl")
+            self._draw_level()
 
     def _draw_jog_display(self):
         if self.jog_display is None:
@@ -194,7 +195,7 @@ class FaceDeckView:
         s.set_clip(rect)
         s.blit(self.body, rect.topleft, area=rect)
         for sprite, pos in filter(None, (self.jog_layer, self.cap_layer, self.centre,
-                                         self.jog_display_layer, self.vinyl_layer)):
+                                         self.jog_display_layer, self.level_layer)):
             s.blit(sprite, pos)
         if self.lcd:
             s.blit(self.lcd, self.lcd_pos)
@@ -220,8 +221,8 @@ class FaceDeckView:
 
     def tick(self, now):
         self._light()
-        if self.face.jog_display:
-            display = JogDisplay.from_frame(self.link.latest_frame(now))
+        if self.jog_decoder:
+            display = self.jog_decoder.from_frame(self.link.latest_frame(now))
             if display != self.jog_display:
                 self.jog_display = display
                 self._draw_jog_display()
@@ -295,8 +296,8 @@ class FaceDeckView:
             self._touch(x, y, True)
             return
         key = self._key_at(x, y)
-        if key is not None and key is self.vinyl_key:
-            self.grab_vinyl = (y, self.vinyl_speed)
+        if key is not None and key is self.level_key:
+            self.grab_level = (y, self.level)
         elif key and key.wired and key.latch:
             held = key.name not in self.latched
             self.latched.symmetric_difference_update({key.name})
@@ -325,9 +326,9 @@ class FaceDeckView:
         if self.grab_slider:
             self._move_cap(y)
             return
-        if self.grab_vinyl is not None:
-            start_y, initial = self.grab_vinyl
-            self._set_vinyl_speed(initial + (start_y - y) * 255 / VINYL_DRAG_UNITS)
+        if self.grab_level is not None:
+            start_y, initial = self.grab_level
+            self._set_level(initial + (start_y - y) * 255 / LEVEL_DRAG_UNITS)
             return
         if self.grab_jog is not None:
             angle = _angle(x, y, self.face.jog)
@@ -354,7 +355,7 @@ class FaceDeckView:
             self.jog.release(time.monotonic())
         self.turning = self.grab_jog = None
         self.grab_slider = False
-        self.grab_vinyl = None
+        self.grab_level = None
         key, self.down_key = self.down_key, None
         if key:
             self.send(key.datagram("rel"))
@@ -364,8 +365,8 @@ class FaceDeckView:
         """One notch: +1 up, -1 down; wheel up moves up the list, over the
         jog it nudges the platter."""
         x, y = self.units(pos)
-        if self.vinyl_key and self.vinyl_key.hit(x, y):
-            self._set_vinyl_speed(self.vinyl_speed + sign * VINYL_WHEEL_STEP)
+        if self.level_key and self.level_key.hit(x, y):
+            self._set_level(self.level + sign * LEVEL_WHEEL_STEP)
         elif self._in_jog(x, y):
             self.jog.nudge(4.0 * sign, time.monotonic())
             self._draw_jog()
@@ -375,8 +376,8 @@ class FaceDeckView:
     def hover(self, pos):
         x, y = self.units(pos)
         key = self._key_at(x, y)
-        if key is not None and key is self.vinyl_key:
-            text = "Vinyl speed adjust  ·  drag up/down or scroll to set the brake and release ramps"
+        if key is not None and key is self.level_key:
+            text = f"{key.name.capitalize()}  ·  drag up/down or scroll to turn it"
         elif key:
             parts = [key.name.capitalize()]
             if key.keycap:

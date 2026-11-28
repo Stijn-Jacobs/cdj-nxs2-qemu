@@ -150,24 +150,19 @@ class Platter:
 
     POS = 0x08
     PERIOD = 0x0A
-    BITS_OFF = 0x0F
-    TOUCH_OFF = 0x0F
-    TOUCH_MASK = 0x20
     NOMINAL_PERIOD = 27778 / 100
     WINDOW_S = 0.08
     STOP_S = 0.1
 
-    def __init__(self, nominal_tps=160.0, pulses_per_tick=48,
-                 pos_off=POS, period_off=PERIOD, bits_off=BITS_OFF,
-                 touch_off=TOUCH_OFF, touch_mask=TOUCH_MASK,
+    def __init__(self, nominal_tps=160.0, pulses_per_tick=48, pos_off=POS, period_off=PERIOD,
+                 bits_off=JogAction.OFF, touch_off=JogAction.OFF, touch_mask=JogAction.TOUCH,
                  nominal_period=NOMINAL_PERIOD):
         self.nominal_tps = nominal_tps
         self.pulses_per_tick = pulses_per_tick
-        self.pos_off = int(pos_off, 0) if isinstance(pos_off, str) else pos_off
-        self.period_off = int(period_off, 0) if isinstance(period_off, str) else period_off
-        self.bits_off = int(bits_off, 0) if isinstance(bits_off, str) else bits_off
-        self.touch_off = int(touch_off, 0) if isinstance(touch_off, str) else touch_off
-        self.touch_mask = int(touch_mask, 0) if isinstance(touch_mask, str) else touch_mask
+        self.pos_off = pos_off
+        self.period_off = period_off
+        self.bits_off = bits_off
+        self.touch_key = KeyAction("jog_touch", touch_off, touch_mask, CONFIRMED)
         self.nominal_period = nominal_period
         self.count = 0
         self.ticks = []            # (time, delta) inside WINDOW_S

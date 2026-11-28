@@ -164,5 +164,5 @@ class RelayLink:
         st.seen = time.monotonic()
         if kind == "pnl":
             st.pnl = value
-        else:
+        elif kind == "frm":
             st.frm = value

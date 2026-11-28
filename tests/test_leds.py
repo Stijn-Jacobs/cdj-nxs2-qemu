@@ -192,6 +192,9 @@ def test_state_watch_lamp_word():
 
 
 
+CDJ850 = leds.face_lamps("cdj850")
+
+
 def _cdj850_page2(byte_vals):
     frame = bytearray(16)
     frame[0] = 0x02
@@ -208,14 +211,16 @@ class _StubLedSurface:
         self.state[name] = bool(lit)
 
 
-def test_parse_state_pnl2():
+def test_parse_state_reads_a_numbered_panel_page():
     raw = _cdj850_page2({5: 0x90, 6: 0x32, 7: 0x15, 8: 0x01})
     kind, parsed = leds.parse_state(f"pnl2 {raw.hex()}")
     assert (kind, parsed) == ("pnl2", raw)
+    assert leds.panel_page(kind) == 2 and leds.panel_page("pnl") == 1
     assert leds.parse_state("pnl2 zzzz") == (None, None)
+    assert leds.parse_state("pnlx 00") == (None, None)
 
 
-def test_cdj850_lamp_lit_page2_and_short_bounds():
+def test_face_lamps_are_the_lamps_the_face_measured():
     expected_on = {
         "play": (5, 0x10),
         "cue": (5, 0x08),
@@ -228,19 +233,20 @@ def test_cdj850_lamp_lit_page2_and_short_bounds():
         "browse": (7, 0x10),
         "standby": (8, 0x01),
     }
+    assert all(leds.lamp_page(CDJ850, role) == 2 for role in CDJ850)
     for role, (byte_idx, mask) in expected_on.items():
         frame = _cdj850_page2({byte_idx: mask})
-        assert leds.lamp_lit_page2(frame, role) is True
-        other = [r for r in leds.CDJ850_ROLE_NAMES if r != role]
-        assert all(not leds.lamp_lit_page2(frame, r) for r in other)
+        assert leds.lamp_lit(frame, role, CDJ850) is True
+        other = [r for r in CDJ850 if r != role]
+        assert all(not leds.lamp_lit(frame, r, CDJ850) for r in other)
 
-    assert leds.lamp_lit_page2(b"\x02\x00\xff", "play") is False
-    assert leds.lamp_lit_page2(b"\x02\x00\xff", "standby") is False
+    assert leds.lamp_lit(b"\x02\x00\xff", "play", CDJ850) is False
+    assert leds.lamp_lit(b"\x02\x00\xff", "standby", CDJ850) is False
     assert "source_usb" not in leds.LAMPS
-    assert "source_usb" in leds.CDJ850_LAMPS
+    assert leds.face_lamps("xdj1000mk2")["play"] == (0x00, 0x01, 1)
 
 
-def test_deck_leds_page2_beats_page1_collision_and_stale():
+def test_deck_leds_read_each_lamp_from_its_own_page_and_go_dark_when_stale():
     surface = _StubLedSurface()
     roles = {
         "play": "L/play",
@@ -251,34 +257,27 @@ def test_deck_leds_page2_beats_page1_collision_and_stale():
         "slip": "L/slip",
         "ring": "L/ring",
     }
-    deck = leds.DeckLeds("left", "A", roles, surface, [])
-    # CDJ-850 frame 1 starts with type 0x01 at byte 0 (same bit as NXS2 play),
-    # while page 2 carries the actual lamps with play off.
-    pnl1 = bytes([0x01]) + bytes(15)
-    pnl2 = _cdj850_page2({5: 0x80, 6: 0x10})
-    deck.update("pnl", pnl1)
-    deck.update("pnl2", pnl2)
+    deck = leds.DeckLeds("left", "A", roles, surface, [], CDJ850)
+    # Page 1 starts with its type byte 0x01, the bit that is the NXS2's PLAY;
+    # the lamps are in page 2, with PLAY off.
+    deck.update("pnl", bytes([0x01]) + bytes(15))
+    deck.update("pnl2", _cdj850_page2({5: 0x80, 6: 0x10}))
     deck.render(deck.seen)
-    assert surface.state["L/usb"] is True
-    assert surface.state["L/mt"] is True
-    assert surface.state["L/play"] is False
-    assert surface.state["L/cue"] is False
-    assert surface.state["L/vinyl"] is False
-    assert surface.state["L/slip"] is False
-    assert surface.state["L/ring"] is False
+    assert surface.state == {"L/play": False, "L/cue": False, "L/mt": True,
+                             "L/usb": True, "L/vinyl": False}
 
     deck.render(deck.seen + leds.STALE_S + 0.5)
     assert all(not lit for lit in surface.state.values())
 
 
-def test_leds_feed_pnl2_routes_page2():
+def test_leds_feed_routes_a_numbered_page():
     mapping = {
         "decks": {"left": "A"},
         "bindings": {},
         "leds": {"left": {"play": "A/play", "source_usb": "A/usb"}},
     }
     controls = {"A/play": {"led": True}, "A/usb": {"led": True}}
-    obj = leds.Leds(controls, mapping, "", dry_run=True)
+    obj = leds.Leds(controls, mapping, "", dry_run=True, lamps=CDJ850)
     surface = _StubLedSurface()
     obj.by_tag["A"].surface = surface
     pnl2 = _cdj850_page2({5: 0x10 | 0x80})
@@ -287,12 +286,13 @@ def test_leds_feed_pnl2_routes_page2():
     assert surface.state == {"A/play": True, "A/usb": True}
 
 
-def test_state_watch_lamp_word_page2():
+def test_state_watch_lamp_word_for_a_face_page():
     frame = _cdj850_page2({5: 0x10 | 0x80, 8: 0x01})
-    tokens = state_watch.lamp_word_page2(frame).split()
-    assert len(tokens) == len(leds.CDJ850_ROLE_NAMES)
+    tokens = state_watch.lamp_word(frame, 2, CDJ850).split()
+    assert len(tokens) == len(CDJ850)
     assert "play=#" in tokens
     assert "source_usb=#" in tokens
     assert "standby=#" in tokens
     assert "cue=." in tokens
     assert "master_tempo=." in tokens
+    assert state_watch.lamp_word(frame, 1, CDJ850) == ""

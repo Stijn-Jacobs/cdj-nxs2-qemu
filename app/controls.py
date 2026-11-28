@@ -122,8 +122,8 @@ class Jog:
         if on == self.touched:
             return
         self.touched = on
-        op = "hold" if on else "rel"
-        self.send(f"0x{self.platter.touch_off:02x}:{self.platter.touch_mask}:0:{op}")
+        key = self.platter.touch_key
+        self.send(key.hold_datagram() if on else key.release_datagram())
 
     def turn(self, degrees, now):
         """The hand moved the platter by `degrees` since its last move."""

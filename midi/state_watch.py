@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Listen to the relay beside the bridge and print every lamp or beat change.
 
-    python midi/state_watch.py [--seconds N] [--relay 127.0.0.1:7202]
+    python midi/state_watch.py [--seconds N] [--relay 127.0.0.1:7202] [--face <model>]
 
 The relay sends deck state to every connected client, so this can run next to
 a live bridge and show what the firmware answered to a press: the decoded
@@ -18,19 +18,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import leds  # noqa: E402
 
 
-def _lamp_word(frame, names, lit_fn):
-    return " ".join(f"{name}={'#' if lit_fn(frame, name) else '.'}"
-                    for name in names)
-
-
-def lamp_word(frame):
-    """Format NXS2 page-1 lamp bits for console diagnostics."""
-    return _lamp_word(frame, leds.ROLE_NAMES, leds.lamp_lit)
-
-
-def lamp_word_page2(frame):
-    """Format CDJ-850 page-2 lamp bits for console diagnostics."""
-    return _lamp_word(frame, leds.CDJ850_ROLE_NAMES, leds.lamp_lit_page2)
+def lamp_word(frame, page=1, lamps=leds.LAMPS):
+    return " ".join(f"{name}={'#' if leds.lamp_lit(frame, name, lamps) else '.'}"
+                    for name in lamps if leds.lamp_page(lamps, name) == page)
 
 
 def main():
@@ -38,7 +28,10 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--relay", default="127.0.0.1:7202")
     ap.add_argument("--seconds", type=float, default=60)
+    ap.add_argument("--face", default=None,
+                    help="a player's face in app/faces/ whose lamps to decode (default: the NXS2's)")
     args = ap.parse_args()
+    lamps = leds.face_lamps(args.face) if args.face else leds.LAMPS
     host, _, port = args.relay.partition(":")
     sock = socket.create_connection((host, int(port)), timeout=1)
     t0 = time.time()
@@ -56,12 +49,10 @@ def main():
         for raw in lines:
             tag, _, state = raw.decode("ascii", "replace").partition(" state ")
             kind, value = leds.parse_state(state)
-            if kind == "pnl":
-                word = lamp_word(value)
-            elif kind == "pnl2":
-                word = lamp_word_page2(value)
-            elif kind == "frm":
+            if kind == "frm":
                 word = f"beat={value.get('beat')} bars={value.get('bars')}"
+            elif kind:
+                word = lamp_word(value, leds.panel_page(kind), lamps)
             else:
                 continue
             if last.get((tag, kind)) != word:
