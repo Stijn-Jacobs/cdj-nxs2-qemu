@@ -218,6 +218,7 @@ if [ "$OLDER" = 1 ]; then
 else
     # The rig players' DSP program never sets a directed rounding mode, so their
     # float ops compile to plain host ops.
+    # shellcheck disable=SC2206  # the profile's options are words
     GEN_ARGS+=(--idle-head "$IDLE_HEAD" --clean-prof "$(native "$PROF")" --clean-roots 2000
                --qprof "$(native "$PROF")" --nearest $MODEL_DSP_GEN_ARGS)
 fi
