@@ -19,14 +19,14 @@ uint8_t panel_ssu_rx_byte(void);
  * frame restarts at byte 0. */
 void panel_exchange_start(void);
 
-/* Task 8k: parse the hold-at-reset frame override (see panel_link.c).
+/* Parse the hold-at-reset frame override (see panel_link.c).
  * Called once from board init; default (unset/invalid) is the idle frame. */
 void panel_link_init(void);
 
 /* One MAIN->panel byte, for the FL/lamp frame capture (vfd.c). */
 void panel_ssu_tx_byte(uint8_t b);
 
-/* Task 9 hook: queue a front-panel key press for the key-report exchange.
+/* Queue a front-panel key press for the key-report exchange.
  * Recorded; consumed once the key-scan reply format is mapped. */
 void panel_send_key(uint8_t code);
 

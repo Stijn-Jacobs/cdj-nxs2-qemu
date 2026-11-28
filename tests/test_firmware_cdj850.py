@@ -86,7 +86,7 @@ def test_c850_dsp_decode_synthetic():
 
 @local_extract
 def test_c850_unpack_map():
-    # Packed-MAIN -> SDRAM decoder map (Task 8d): unpack the prepared
+    # Packed-MAIN -> SDRAM decoder map: unpack the prepared
     # main_flat.bin and pin length + SHA (reads the local extract only,
     # never the read-only UPD; byte-matches live SDRAM code/rodata).
     import pathlib
@@ -141,7 +141,7 @@ def test_c850_shi_helpers_synthetic():
 
 @local_extract
 def test_c850_shi_init_image_misfit():
-    # Task 8e: the recorded 519-B image (local extract, SHA-pinned) owns
+    # The recorded 519-B image (local extract, SHA-pinned) owns
     # no SHI framing (UM App. A) and no DSP563xx code markers in either
     # byte order — mode 5 notwithstanding, nothing carves from it.
     import hashlib
@@ -186,7 +186,7 @@ def test_c850_shi_header_scan_pins():
     # program — no survivor combines a distinct-handler vector table
     # with subroutine structure (RTS), a valid REP loop, and a nonzero
     # reset jump. Representatives of every survivor class disassemble
-    # as valid SH-2A (see Task 8e report); the packed image's single
+    # as valid SH-2A ; the packed image's single
     # vector survivor is LZSS-stream coincidence (census-rejected).
     from c850_unpack import decode_main
     from c850_shi_search import (JMP_HI, VECTOR_SLOTS, scan_headers,
@@ -246,15 +246,15 @@ def test_c850_spi_synthetic():
 
 
 def test_c850_spi_record_pins():
-    # Pins on the existing Task 8c record (/tmp, untracked): total PEDRL,
-    # PE8-rise counts, upload window, and the nibble-collapse proof.
-    # Skips when the record file is absent (re-record env in 8c notes).
+    # Pins on a recorded Port-E stream ($CDJ850_DSP_RECORD, /tmp, untracked):
+    # total PEDRL, PE8-rise counts, upload window, and the nibble-collapse
+    # proof. Skips when the record file is absent.
     import hashlib
     import pathlib
     import pytest
     rec = pathlib.Path("/tmp/8c-record20.bin")
     if not rec.is_file():
-        pytest.skip("no DSP record file (see Task 8c notes for re-record env)")
+        pytest.skip("no DSP record file")
     from c850_shi_search import IMAGE_SHA256, census, exact_fit_offsets, words24
     from c850_spi_decode import (DATA_BITS, NIBBLE_MSB_ORDERS,
                                  analyze_stream, bits_to_bytes_msb,
@@ -274,7 +274,7 @@ def test_c850_spi_record_pins():
                and ((up[i][2] >> 8) & 1) == 1)
     assert n_up == 1600
     # Nibble-parallel byte-only 15-12 collapses to the pinned 519-B
-    # control image (Task 8c/8e SHA): the "bitstream" adds nothing new.
+    # control image (its SHA): the "bitstream" adds nothing new.
     nib = bits_to_bytes_msb(
         nibble_bits(up, NIBBLE_MSB_ORDERS["15-12"], byte_only=True))
     assert len(nib) == 519

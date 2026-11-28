@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""CDJ-850 panel sequenced hold (Task 8l): per-frame RX[0] cycling tests.
+"""CDJ-850 panel sequenced hold: per-frame RX[0] cycling tests.
 
-The sequenced hold extends the Task 8k static hold (CDJ850_PANEL_RX six hex
+The sequenced hold extends the static hold (CDJ850_PANEL_RX six hex
 bytes, default OFF) with a SEQUENCED mode: new env keywords (seq40 / seq20 /
 seq10 / seqall, default OFF) that cycle the RX[0] route selector through a
 bank triple per 6-byte exchange so the cddabuff tail consumer can fire.
-RX[1]/RX[2] stay 0x01 (routed value 0x0101, as the 8k active-frame probes)
+RX[1]/RX[2] stay 0x01 (routed value 0x0101, as the static-hold active-frame probes)
 and tail bytes stay 0x01 (DjControl gate passes). All held bytes are
 synthetic test vectors, never panel-matrix key codes.
 

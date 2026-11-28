@@ -250,8 +250,7 @@ static void cdj850_ccr_init(MemoryRegion *sysmem, SuperHCPU *cpu)
 }
 
 /* Port/PFC (0xFFFE3800), serial (0xFFFE7000) and mailbox (0xFFFFC000)
- * live in xc/ now that the board carries more than two peripheral
- * families (Task 6e file-split rule). */
+ * live in xc/, one file per peripheral family. */
 
 /*
  * CCN audit shadow at 0xFF000000. The SH7263 has no SH-4-style CCN block,

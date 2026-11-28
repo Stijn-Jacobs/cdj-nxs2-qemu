@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""SH-2A 32-bit instruction smoke test for the sh4 translator (Task 4b).
+"""SH-2A 32-bit instruction smoke test for the sh4 translator.
 
-Hand-assembles (big-endian) one sequence per 32-bit group Task 4 found the
+Hand-assembles (big-endian) one sequence per 32-bit group the
 CDJ-850 firmware (big-endian SH-2A) to use and QEMU 9.1.0's sh4 translator
 to mistranslate as illegal (docs/cdj850-modding.md, §1, SH2A_ONLY_USED):
 
@@ -33,16 +33,16 @@ result word (not even the sentinel) is ever written; the blob's handler
 records the fault PC for the failure message: RED. Post-patch every word
 matches: GREEN. Skipped cleanly when the emulator binary is absent.
 
-Task 6d adds two more blobs in the same vehicle:
+Two more blobs run in the same vehicle:
 
 - nott (0x0068, SH-2A-only per binutils opcodes/sh-opc.h `{"nott", ...}`,
   Renesas SH-2A/SH2A-FPU Software Manual section 6.3.28, and
-  sim/sh/gencode.c `SET_SR_T (T == 0)`): the first-task fault word from
-  Task 6c (0x0C08EFCA, EXPEVT=0x180). RED pre-patch faults at the first
+  sim/sh/gencode.c `SET_SR_T (T == 0)`), which the firmware's first task
+  runs (0x0C08EFCA, EXPEVT=0x180 when it faults). RED pre-patch faults at the first
   nott exactly like the firmware; GREEN post-patch records the toggles.
 - no-RB-banking: the SH-2A SR has no RB bit (SH-2A Software Manual
   section 2.2.2), so an ldc of an RB-set SR must not switch the R0-R7
-  bank (the Task 6c pool-2 root cause). RED pre-patch the bank switches
+  bank. RED pre-patch the bank switches
   and the recorded words mismatch; GREEN post-patch everything stays on
   bank 0 and SR reads back without RB.
 """
@@ -604,8 +604,8 @@ def test_sh2a_32bit_groups(tmp_path):
 
 
 def test_sh2a_nott(tmp_path):
-    """nott (0x0068) toggles T. Pre-patch it faults like the Task 6c
-    firmware site (0x0C08EFCA, EXPEVT=0x180): RED. Post-patch GREEN."""
+    """nott (0x0068) toggles T. Pre-patch it faults like the firmware's
+    site (0x0C08EFCA, EXPEVT=0x180): RED. Post-patch GREEN."""
     qemu = qemu_binary()
     blob, want, first_off = build_nott_blob()
     cpu = pick_cpu(qemu)
@@ -636,8 +636,8 @@ def test_sh2a_nott(tmp_path):
 
 def test_sh2a_no_rb_banking(tmp_path):
     """An ldc of an RB-set SR must not bank R0-R7 on -cpu sh2a, and SR must
-    read back without RB. Pre-patch the bank switches (Task 6c pool-2 root
-    cause) and the recorded words mismatch: RED. Post-patch GREEN."""
+    read back without RB. Pre-patch the bank switches and the recorded
+    words mismatch: RED. Post-patch GREEN."""
     qemu = qemu_binary()
     blob, want = build_norb_blob()
     cpu = pick_cpu(qemu)

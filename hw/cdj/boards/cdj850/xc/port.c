@@ -23,7 +23,7 @@
  * flash 0xAAA/0x554). It reads ready unless the flash model is busy
  * (cdj850_flash_ready). The old notes follow for the record; their
  * panel-handshake reading of this pin was wrong.
- * Boot parks in an infinite loop at 0x0C08E8F2 (Task 6e): movi20 #0xE391E
+ * Boot parks in an infinite loop at 0x0C08E8F2: movi20 #0xE391E
  * sign-extends to r0 = 0xFFFE391E, then mov.w @(r0,r11),r6 with r11 = 0
  * reads this word and waits for bit 2 (extu.w; shar; shar; bld #0,r2;
  * r0 = 0xFFFE391E, r11 = 0; CDJ850_TRACE shows the silent
@@ -41,7 +41,7 @@
  * serial plus PNL_XBUSY/MAIN_XBUSY handshake GPIOs (MAIN-to-panel connector
  * CN2003). The level is what the driver's own comparison dictates (wait
  * for 1 = peer idle/ready, matching the active-low "XBUSY" naming); no data
- * bytes are invented, and the panel protocol itself stays Task 7's job.
+ * bytes are invented, and the panel protocol itself is panel_link.c's.
  * The exact SH7263 pin name for +0x11E is unchecked (no hardware manual
  * on file); if a later gap implicates this bit, suspect the mapping first.
  */
@@ -280,11 +280,11 @@ static uint64_t cdj850_port_read(void *opaque, hwaddr off, unsigned size)
         v = (v & ~((uint64_t)(mask & 0xff) << sh)) |
             ((uint64_t)(pins & mask & 0xff) << sh);
     }
-    /* Servo-gated input levels (Task 8n): PE6/PE8/SRVBUS0 READY only
+    /* Servo-gated input levels: PE6/PE8/SRVBUS0 READY only
      * with $CDJ850_SERVO_READY=1 once the peer is alive; SRVBUS nibble
      * with $CDJ850_SERVO_ACK at the sampler PCs. Default OFF = plain
      * loopback/storage (servo state unmasked). Legacy DSP REPLY/PULSE/
-     * SEQ knobs remain compat-only; see dsp56371.c (8m: Port-E stream
+     * SEQ knobs remain compat-only; see dsp56371.c (the Port-E stream
      * is servo init, not DSP upload). */
     v = cdj850_dsp_adjust_read(off, size, v, s->cpu->env.pc);
     /* EXPERIMENT (temporary): force PF16 (PFPRH bit 0) high. */

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""CDJ-850 DSP program hunt, SHI-framed (Task 8e).
+"""CDJ-850 DSP program hunt, SHI-framed.
 
 Re-parses the recorded 519-B DSP init image against the DSP56371
 bootstrap-ROM SHI framing (UM Appendix A: word count + start address +
@@ -22,7 +22,7 @@ full, deasserted at first clock of next word); DSP56300FM Rev 5 ch. 13
 $05xxxx, JMP-short $0Cxxxx, JMP-ea $0Axxxx, BRA-long $0Dxxxx);
 memory map Fig. 3-1 (PRAM 4K $000000-$000FFF).
 
-Result (2026-10-13, see Task 8e report): framing fits nothing, payload
+Result (2026-10-13): framing fits nothing, payload
 is not code in either order, no genuine header exists in either image,
 so nothing is carved here. Unpacker loop PCs pinned separately from a
 fresh early-window `-d in_asm` trace: bit-test head 0x0DDEFA52,

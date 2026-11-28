@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""CDJ-850 packed-MAIN -> SDRAM decoder map (Task 8d).
+"""CDJ-850 packed-MAIN -> SDRAM decoder map.
 
 The C850MAIN.UPD container holds ONE packed segment for MAIN: a 4-byte
 big-endian LZSS stream length at UPD 0x60020 followed by the stream at

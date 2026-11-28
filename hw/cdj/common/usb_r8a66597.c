@@ -70,7 +70,7 @@ struct CdjUsbState {
     unsigned dcp_left;
     bool dcp_per_packet;
     /* Property "pipe-ep0", default off: a pipe with a transfer type set may
-     * address endpoint 0. The SH7263 host driver (CDJ-850) sends the
+     * address endpoint 0. An SH7263 firmware's host driver sends the
      * control-read status stage, a zero-length OUT to EP0, through a pipe
      * configured EPNUM = 0, DIR = transmit. Off, EPNUM = 0 means the pipe
      * was never configured (the SH7724/SH7763 boards' behaviour). */

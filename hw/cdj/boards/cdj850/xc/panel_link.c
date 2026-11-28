@@ -38,9 +38,9 @@
  *       keeps cddabuff on its idle path either way.
  *   The served frame is therefore {0x00,0x00,0x00,0x01,0x01,0x01}: "no
  *   event" plus minimal nonzero status. Every byte of it is justified by
- *   the parse above; key-press events (RX[0] high nibble + value) are
- *   Task 9's via panel_send_key once a key is actually injected (until
- *   then the panel is idle and reports none).
+ *   the parse above; key-press events (RX[0] high nibble + value) come
+ *   through panel_send_key once a key is actually injected (until then the
+ *   panel is idle and reports none).
  * - (Corrected 2026-11-18) PC2, polled by 0x0C08E8AE, is not a panel
  *   handshake: 0x0C08E8AE / 0x0C08E842 are the NOR flash program / erase
  *   routines and PC2 is the flash RY/BY# line (xc/port.c).
@@ -48,24 +48,25 @@
  * Identity note: SCIF0 (0xFFFE8000, RX interrupt armed) is a separate
  * ASCII command console ("?", digits, CR per its RX handler), not the
  * panel link; SCIF1 (0xFFFE8800) is TX-side only here. Neither is modelled
- * in this task.
+ * here.
  */
 
 #define PANEL_TX_RING 4096
 
 /* Idle reply frame for the 6-byte status exchange, per the parse above. */
-/* TODO(Task 8/9-a): DjControl accept-path stores (0x0C7F663C flag, 0x0C7F65BC
+/* TODO: DjControl accept-path stores (0x0C7F663C flag, 0x0C7F65BC
  * dst) read zero despite the gate at 0x0C014822 passing -- either a different
- * live reader among the 6 buffer refs or per-cycle clearing. Task 8 should
- * watch the store writers; park-equivalent here (periodic poll, no wedge). */
-/* TODO(Task 9-b): RX-buffer tail byte 0x13 (byte 7) sits beyond consumed
+ * live reader among the 6 buffer refs or per-cycle clearing; the store
+ * writers are still to be watched. Park-equivalent here (periodic poll, no
+ * wedge). */
+/* TODO: RX-buffer tail byte 0x13 (byte 7) sits beyond consumed
  * [0..5] -- readers only consume [0..5]; if a longer frame exists it is
- * unmapped. Task 9 inherits the tail-byte question with key/FL mapping. */
+ * unmapped; it belongs with the key/FL mapping. */
 static const uint8_t panel_idle_frame[6] =
     { 0x00, 0x00, 0x00, 0x01, 0x01, 0x01 };
 
 /*
- * Task 8k: hold-at-reset frame override (EXPERIMENTAL test hook, default
+ * Hold-at-reset frame override (EXPERIMENTAL test hook, default
  * OFF). $CDJ850_PANEL_RX holds six hex bytes (e.g. 40:01:01:01:01:01,
  * colons optional) served INSTEAD of the idle frame from the first
  * exchange after reset -- the MAIN-side equivalent of "keys held at
@@ -81,13 +82,13 @@ static const uint8_t panel_idle_frame[6] =
  * RX[4], RX[5] nonzero (DjControl gate 0x0C014822) unless the run
  * explicitly probes the discard path.
  *
- * Task 8l: SEQUENCED mode (EXPERIMENTAL test hook, default OFF). New env
+ * SEQUENCED mode (EXPERIMENTAL test hook, default OFF). New env
  * value syntax (keywords, NOT hex): $CDJ850_PANEL_RX=seq40|seq20|seq10|
  * seqall. Each 6-byte frame served is [SEQ_k,01,01,01,01,01] where SEQ_k
  * cycles through the route selectors for one bank triple (seq40: 40/41/42;
  * seq20: 20/21/22; seq10: 10/11/12) or all three triples in bank order
  * (seqall: 40/41/42/20/21/22/10/11/12). RX[1]/RX[2]=0x01 is the routed
- * value 0x0101 (as the Task 8k active-frame probes); tail 01 01 01 keeps
+ * value 0x0101 (as the static-hold active-frame probes); tail 01 01 01 keeps
  * the DjControl gate (0x0C014822) passing. Sequencing rule: the sequence
  * advances one step per 6-byte frame at the byte-0 slot; panel_exchange_
  * start() only re-aligns rx_pos to 0 and never itself advances (a mid-
@@ -100,7 +101,7 @@ static const uint8_t panel_idle_frame[6] =
 static uint8_t panel_held_frame[6];
 static bool panel_hold_active;
 
-/* Task 8l sequenced lists (routing shapes from disassembly, NOT key codes). */
+/* Sequenced lists (routing shapes from disassembly, NOT key codes). */
 static const uint8_t panel_seq40_list[3] =
     { 0x40, 0x41, 0x42 };
 static const uint8_t panel_seq20_list[3] =
@@ -123,7 +124,7 @@ void panel_link_init(void)
     if (!e || !*e) {
         return;
     }
-    /* Task 8l sequenced keywords (new syntax; static hex path untouched). */
+    /* Sequenced keywords (the static hex path is separate). */
     if (strcmp(e, "seq40") == 0 || strcmp(e, "seq20") == 0 ||
         strcmp(e, "seq10") == 0 || strcmp(e, "seqall") == 0) {
         if (strcmp(e, "seq40") == 0) {
@@ -193,7 +194,7 @@ static struct {
 
 void panel_exchange_start(void)
 {
-    /* Task 8l: re-align only; the sequenced list advances at the byte-0
+    /* Re-align only; the sequenced list advances at the byte-0
      * slot in panel_ssu_rx_byte(), never here. */
     panel.rx_pos = 0;
 }
@@ -223,7 +224,7 @@ uint8_t panel_ssu_rx_byte(void)
     }
     if (panel.key_pending && !panel.key_logged) {
         /*
-         * A key is queued (panel_send_key, Task 9's hook), but the
+         * A key is queued (panel_send_key), but the
          * key-event frame format is not mapped yet: serving a stray
          * byte would desync the 6-byte frame the callers parse. Hold
          * the idle frame until the format is known.
@@ -234,7 +235,7 @@ uint8_t panel_ssu_rx_byte(void)
                     panel.pending_key);
     }
     if (panel_seq_active) {
-        /* Task 8l sequenced frame: [SEQ_k,01,01,01,01,01]. Advance one
+        /* Sequenced frame: [SEQ_k,01,01,01,01,01]. Advance one
          * step per frame at the byte-0 slot so cycling is per-exchange
          * regardless of the SSER RE-toggle cadence. */
         if (panel.rx_pos == 0) {

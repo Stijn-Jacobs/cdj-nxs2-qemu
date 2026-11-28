@@ -5,10 +5,10 @@
 
 /*
  * Servo Port-E peer + Audio-DSP compat shim (IC301 file home retained).
- * CORRECTION (Task 8m §3, applied in 8n): the Port-E stream driven by
+ * The Port-E stream driven by
  * bring-up 0x0C0FD7CC, gates 0x0C0FCA7A/0x0C0FCBB0, transfer 0x0C0FC9DC,
  * sampler 0x0C0FC8FA, collector 0x0C0FC8DC, validator 0x0C0FC71C-87E
- * (Task 8a §2e, 8b §§1-2) is SERVO init — MAIN→servo DSP IC201 TC94A15FG
+ * is SERVO init — MAIN→servo DSP IC201 TC94A15FG
  * via SRVCCE (PE6) / SRVBCLK (PE8) / SRVBUS0-3 (PE12-15) plus RAM table
  * staging at 0x0CE4B5D3 — NOT an Audio-DSP (IC301 DSPC56371AF180)
  * upload. PE11/DSPDREQ is never driven/sampled in the stream, the AUDIO
@@ -18,11 +18,11 @@
  * the filename is a misnomer retained for the bytes (see
  * docs/cdj850-modding.md; SHA pin unchanged).
  *
- * What this models (Task 8c step 2):
+ * What this models:
  *
  * 1. Bootstrap READY. After MAIN drives the servo Port-E bring-up (PEDRL 0 → 0x40
  *    → 0x140 → 0x1C0 at ~1530 ms, bits 6/8/7 in order = PE6 SRVCCE / PE8 SRVBCLK /
- *    PE7 SRVRST servo enable/clock init per Task 8m §3 — NOT DSPRST, which is
+ *    PE7 SRVRST servo enable/clock init — NOT DSPRST, which is
  *    RESET_B pin 47 with unlabeled origin and is not a PE pin), the servo peer
  *    is alive and
  *    asserts its host-boot READY levels: HREQ/DSPDREQ (MAIN PE12, IC103
@@ -49,7 +49,7 @@
   *    Applied here as: READY (PE6/PE8/DSPDREQ = 1) once the DSP is alive.
   *    This matches BOTH the waveform idle level AND the observed driver
   *    behavior: gates 0x0C0FCA7A/0x0C0FCBB0 poll `and #64` then `and #0x100`
-  *    (Task 8a §2e), i.e. they wait for PE6=1 then PE8=1 before each
+  *   , i.e. they wait for PE6=1 then PE8=1 before each
   *    transfer — a LOW-means-ready line would spin them forever. There is
   *    no contradiction with the UM's "active-low": that names the transfer
   *    pulse polarity in SHI-bootstrap mode, while this DSP runs its PROM
@@ -60,12 +60,12 @@
  * 2. RECORD (observation, not fabrication). Every MAIN-driven Port-E
  *    write (PEDRL data + PEIORL direction) is appended to
  *    $CDJ850_DSP_RECORD as {pc, ms, off, size, val} so the uploaded stream
- *    can be carved offline: the recorded bytes ARE the carve (Task 8c
- *    step 3). Reply DATA bits (the sampler's high nibble) are NOT driven:
+ *    can be carved offline: the recorded bytes ARE the carve.
+ *    Reply DATA bits (the sampler's high nibble) are NOT driven:
  *    reads return the stored latch there (loopback), exactly as without a
  *    DSP — supplying assembled reply bytes would invent DSP payloads.
  *
- * 3. EXPERIMENTAL reply drive (Task 8g, user-authorized, default OFF).
+ * 3. EXPERIMENTAL reply drive (default OFF).
  *    $CDJ850_DSP_REPLY=0xHL (H,L hex digits, each 0-7) makes the model
  *    drive MAIN's PE15:13 reply-DATA lines the way the real DSPC56371
  *    PROM application would: sampler 0x0C0FC8FA assembles its reply byte
@@ -92,7 +92,7 @@
  *    which REPLACES these values; until then they are the
  *    validator-satisfying set, never committed as always-on behavior.
  *
- * 4. EXPERIMENTAL PE12 pulse (Task 8h, user-authorized, default OFF).
+ * 4. EXPERIMENTAL PE12 pulse (default OFF).
  *    $CDJ850_DSP_PULSE=1 drives PE12 (DSPDREQ = DSP HREQ) LOW only
  *    during the sampler's two phase reads (guest pcs 0x0C0FC922 /
  *    0x0C0FC95C, the executing `mov.w @(r0,r11)` loads — see the
@@ -102,14 +102,13 @@
  *    (PE12=0 clears the LSB of each nibble); with pulse-only, the
  *    loopback latch's PE15:13 stand and only the PE12 LSB is forced
  *    to 0 at the two sampler PCs. Unset (any value but "1") = OFF =
- *    PE12 READY=1 always (Task 8g behavior). Gate-safety: PE6/PE8
+ *    PE12 READY=1 always. Gate-safety: PE6/PE8
  *    are never cleared by this path (the OR of CDJ850_DSP_PE6 /
  *    CDJ850_DSP_PE8 is unconditional once alive), and the sampler
  *    PCs are disjoint from the READY-gate PCs (gates 0x0C0FCA7A /
  *    0x0C0FCBB0, validator gates 0x0C0FC736-5A `and #64` / `and
- *    #0x100`), so the HIGH-waits keep passing; verified live (8h).
- *    Pin-behavior basis, quoted verbatim (reviewer finding from 8g:
- *    diff-quoted, not report-asserted):
+ *    #0x100`), so the HIGH-waits keep passing; verified on a running deck.
+ *    Pin-behavior basis, quoted verbatim:
  *    - DSP56371 User Manual Rev 2.1, Table 2-7 (Serial Host
  *      Interface Signals), HREQ signal description: "When
  *      configured for the slave mode, HREQ is asserted to indicate
@@ -125,14 +124,10 @@
  *      clock pulse of the next data word transfer."
  *    - Service manual f70e4d.pdf, section 10.14, p. 91, panel 5
  *      (IC103 pin 72 DSPDREQ, 1.0 V/div, 20 us/div): "the trace
- *      idles HIGH with a brief LOW pulse per transaction" (8c
- *      rendering) - i.e. the quiescent/ready level is HIGH, and
+ *      idles HIGH with a brief LOW pulse per transaction" - i.e. the quiescent/ready level is HIGH, and
  *      LOW is only the momentary per-transfer assertion.
-  *    Scope bound (8h brief): one micro-experiment, at most 2
-  *    boots, verdict MOVED-or-NOTHING; no duty-cycle/timing
-  *    sweeps, no other pins.
   *
-  * 5. EXPERIMENTAL sequenced reply (Task 8j, user-authorized, default
+  * 5. EXPERIMENTAL sequenced reply (default
   *    OFF). All prior driving was STATIC (same nibble every strobe),
   *    but the validator runs in a loop collecting 10 bytes and
   *    checking them in ORDER - so a scripted per-strobe SEQUENCE is
@@ -145,15 +140,15 @@
   *    sampler reads while a sequence is active; $CDJ850_DSP_PULSE
   *    still governs PE12 (the sequencer drives PE15:13 = 0xE0 bits
   *    only, never PE12/PE6/PE8). Unset (or any other value) = OFF =
-  *    8g/8h static behavior, byte-identical. Invalid = warn + OFF.
+  *    the static reply and pulse behavior, byte-identical. Invalid = warn + OFF.
   *    - order: 20-nibble cycle = 10 bytes in validator-check order:
-  *      B0=0x51 (merge/[5E] hi=5 passes per the 8g table, collector
+  *      B0=0x51 (merge/[5E] hi=5 passes per the validator table, collector
   *      byte0 lo=1 in {0,1,5}, 81 inside every range bound), B1=0x11,
   *      B2-B7=0x55, B8=0x55 (85<=153, <=95), B9=0x71 (113<117,
   *      [5E] hi=7). Nibbles (PE15:13) : 2,0,0,0,2,2,2,2,2,2,2,2,
   *      2,2,2,2,2,2,3,0 - every value in {0,2,3}, i.e. drawn from
-  *      the 8g static set, no invented payload. (Branch-polarity
-  *      correction vs 8g: re-derivation from the image shows the
+  *      the static reply set, no invented payload. (Branch polarity:
+  *      the image shows the
   *      [02]==0 leg needs byte6==0 - unreachable under PE12=1
   *      (min byte 0x11) - while the [02]!=0 leg needs only
   *      byte0-lo in {0,1,5}; B0=0x51 satisfies the reachable half.)
@@ -165,13 +160,11 @@
   *      stay loopback (nothing invented).
   *    - combo: phase-1 reads serve the order nibble (merge-driving
   *      hi from validator constants), phase-2 reads serve the echo
-  *      window (ACK-like lo). Scope bound (8j brief): at most 3
-  *      boots, verdict MOVED-or-NOTHING; no duty-cycle sweeps, no new
-  *    pins, no payloads beyond validator constants + echo transforms.
+  *      window (ACK-like lo). No payloads beyond validator constants and
+  *      echo transforms.
  *
- * 6. EXPERIMENTAL servo READY gating + servo-peer ACK (Task 8n,
- *    user-authorized, default OFF). Task 8m §3-§4 proved the Port-E
- *    stream is servo init and the always-on PE6/PE8/PE12 READY ORs mask
+ * 6. EXPERIMENTAL servo READY gating + servo-peer ACK (default OFF). The
+ *    Port-E stream is servo init and the always-on PE6/PE8/PE12 READY ORs mask
  *    servo state (PE6 = pulled-up spare, PE8 = SRVBCLK, PE12 = SRVBUS0
  *    per probe Contradictions).
  *    - $CDJ850_SERVO_READY=1 re-enables the legacy READY ORs (PE6/PE8/
@@ -186,17 +179,16 @@
  *      discrimination as the DSP knobs). Non-sampler Port-E reads are
  *      untouched (loopback/storage + READY iff enabled). Unset (or any
  *      other value) = OFF = no nibble drive. Invalid = warn + OFF.
- *      Every driven nibble is a validator-read constant (8g table +
- *      8m §2): hi ∈ {5,7,D,F} passes [5E]==1 (needs PE12+PE14 H),
+ *      Every driven nibble is a validator-read constant: hi ∈ {5,7,D,F} passes [5E]==1 (needs PE12+PE14 H),
  *      lo ∈ {1,5} passes collector-lo (0x0C104D64 needs lo ∈ {0,1,5};
  *      0 excluded so PE12 stays 1/READY-safe). No invented payloads:
  *      - 55: static nibble 5 (0101: PE12=1,PE13=0,PE14=1,PE15=0)
- *        both phases → byte 0x55 (passes BOTH [5E] and lo; 8g sole
- *        static intersection).
+ *        both phases → byte 0x55 (passes BOTH [5E] and lo; the only
+ *        static value that does).
  *      - seq: per-byte cycle through [5,7,D,F] (both phases share the
  *        byte's nibble; bytes 0x55,0x77,0xDD,0xFF repeating). All hi
  *        pass [5E]; lo mixed (only 0x55 passes lo) — tests whether the
- *        ordered 10-byte collector prefers variation (8j rationale)
+ *        ordered 10-byte collector prefers variation
  *        while staying inside the passing-hi set.
  *      - combo: ph1 static 5 (merge-driving hi always passes), ph2
  *        alternates [5,1] (bytes 0x55,0x51 alternating; both pass BOTH
@@ -213,7 +205,7 @@
  * - No DSP56371 core executes yet: the opcode census needs a complete
  *   recorded image first (step 3), and the validator's accept leg needs
  *   reply bytes from genuine core execution (step 4). Static READY alone
- *   is already proven insufficient (Task 8a §2f straps) — this file
+ *   is already proven insufficient (the strap settings) — this file
  *   provides the principled home for the handshake plus the record, and
  *   the boot is expected to keep retrying until a genuine reply exists.
  * - Servo DSP (IC201, Toshiba TC94A15FG, SRVRST-owned) is out of scope.
@@ -226,7 +218,7 @@
 #define CDJ850_DSP_PE6      0x0040u /* gate input 1 (polled `and #64`) */
 #define CDJ850_DSP_PE8      0x0100u /* gate input 2 (polled `and #0x100`) */
 #define CDJ850_DSP_PE12     0x1000u /* DSPDREQ = DSP HREQ (UM SHI slave) */
-/* Bring-up tracker states (PEDRL values from Task 8a §2e trace). */
+/* Bring-up tracker states (PEDRL values traced at bring-up). */
 #define CDJ850_BRINGUP_S40   0x0040u
 #define CDJ850_BRINGUP_S140  0x0140u
 #define CDJ850_BRINGUP_S1C0  0x01C0u
@@ -243,11 +235,11 @@ typedef struct QEMU_PACKED {
 
 /* Sampler 0x0C0FC8FA phase-read PCs (Port-E word reads whose high
  * nibble, PE15:12, becomes the reply byte at 0x0C7F6D6C).
- * NOTE (Task 8h correction): phase 1's executing load is the
+ * NOTE: phase 1's executing load is the
  * `mov.w @(r0,r11),r5` at 0x0C0FC922, not the `mov r14,r0` setup at
- * 0x0C0FC920 named in the 8g report (self-caught: pulse-only
- * assembled 0x10 = ph1 nibble 1 = PE12 HIGH at the true read,
- * proving the clear missed). The 8g reply knob is insensitive to
+ * 0x0C0FC920 before it (a pulse at 0x0C0FC920 assembled 0x10 = ph1
+ * nibble 1 = PE12 HIGH at the true read: the clear missed). The reply
+ * knob is insensitive to
  * this off-by-two: its default branch drives H on every non-PH2
  * Port-E read, which already covered the true ph1 read, so reply
  * behavior is byte-identical before/after the correction. */
@@ -263,13 +255,13 @@ typedef struct {
     uint64_t n_reads;
     int reply_hi;       /* -1 = OFF (loopback); else 0-7, phase-1 PE15:13 */
     int reply_lo;       /* -1 = OFF (loopback); else 0-7, phase-2 PE15:13 */
-    bool pulse_pe12;    /* Task 8h: PE12 LOW only at sampler phase reads */
-    int seq_mode;       /* Task 8j: 0=OFF, 1=order, 2=echo, 3=combo */
+    bool pulse_pe12;    /* PE12 LOW only at sampler phase reads */
+    int seq_mode;       /* 0=OFF, 1=order, 2=echo, 3=combo */
     unsigned seq_pos;   /* per-strobe position (advances on sampler reads) */
     uint8_t last_sent;  /* low byte of latest MAIN PEDRL write (echo src) */
     bool have_sent;     /* a PEDRL byte has been snooped since reset */
-    bool servo_ready;   /* Task 8n: READY ORs gated (default OFF) */
-    int servo_ack;      /* Task 8n: 0=OFF, 1=static55, 2=seq, 3=combo */
+    bool servo_ready;   /* READY ORs gated (default OFF) */
+    int servo_ack;      /* 0=OFF, 1=static55, 2=seq, 3=combo */
     unsigned servo_pos; /* per-strobe position (advances on sampler reads) */
 } Cdj850Dsp;
 
@@ -299,7 +291,7 @@ void cdj850_dsp_init(void)
     cdj850_dsp.reply_hi = -1;
     cdj850_dsp.reply_lo = -1;
     qemu_register_reset(cdj850_dsp_reset, NULL);
-    /* Experimental reply drive (Task 8g): $CDJ850_DSP_REPLY=0xHL,
+    /* Experimental reply drive: $CDJ850_DSP_REPLY=0xHL,
      * H,L in 0-7. Default OFF. Parsed once; invalid = OFF + warn. */
     rep = getenv("CDJ850_DSP_REPLY");
     if (rep && *rep) {
@@ -319,7 +311,7 @@ void cdj850_dsp_init(void)
                         "'%s' (want 0x00-0x77), OFF", rep);
         }
     }
-    /* Experimental PE12 pulse (Task 8h): $CDJ850_DSP_PULSE=1 drives
+    /* Experimental PE12 pulse: $CDJ850_DSP_PULSE=1 drives
      * PE12 LOW only at the sampler phase reads, HIGH elsewhere.
      * Default OFF. Parsed once; any other value = OFF (no warn: the
      * unset case is the normal path). */
@@ -332,7 +324,7 @@ void cdj850_dsp_init(void)
                     "PE6/PE8 READY untouched; hardware capture "
                     "replaces this)");
     }
-    /* Experimental sequenced reply (Task 8j): $CDJ850_DSP_SEQ =
+    /* Experimental sequenced reply: $CDJ850_DSP_SEQ =
      * order|echo|combo. Default OFF. Parsed once; invalid = OFF + warn. */
     {
         const char *seq = getenv("CDJ850_DSP_SEQ");
@@ -357,7 +349,7 @@ void cdj850_dsp_init(void)
             }
         }
     }
-    /* Experimental servo READY gating (Task 8n): $CDJ850_SERVO_READY=1
+    /* Experimental servo READY gating: $CDJ850_SERVO_READY=1
      * re-enables the legacy PE6/PE8/PE12 READY ORs once alive.
      * Default OFF = plain loopback/storage (servo state unmasked). */
     sready = getenv("CDJ850_SERVO_READY");
@@ -367,7 +359,7 @@ void cdj850_dsp_init(void)
                     "(CDJ850_SERVO_READY=1: PE6/PE8/PE12 H once alive; "
                     "hardware capture replaces this)");
     }
-    /* Experimental servo-peer ACK (Task 8n): $CDJ850_SERVO_ACK =
+    /* Experimental servo-peer ACK: $CDJ850_SERVO_ACK =
      * 55|seq|combo. Default OFF. Parsed once; invalid = OFF + warn. */
     sack = getenv("CDJ850_SERVO_ACK");
     if (sack && *sack) {
@@ -414,7 +406,7 @@ void cdj850_dsp_snoop_write(hwaddr off, uint64_t val, unsigned size,
                             uint32_t pc, uint64_t ms)
 {
     /* Bring-up tracker: PEDRL 0 → 0x40 → 0x140 → 0x1C0 = PE6 spare/SRVBCLK/SRVCCE
-     * servo enable/clock init (Task 8m §3; NOT DSPRST, which is not a PE pin). */
+     * servo enable/clock init (NOT DSPRST, which is not a PE pin). */
     if (!cdj850_dsp.alive &&
         (off == CDJ850_PEDRL_OFF ||
          (off < CDJ850_PEDRL_OFF &&
@@ -435,12 +427,12 @@ void cdj850_dsp_snoop_write(hwaddr off, uint64_t val, unsigned size,
             cdj850_dsp.alive = true;
             info_report("cdj850: servo/port-E bring-up done "
                         "(PEDRL 0x40→0x140→0x1C0 = PE6 spare/SRVBCLK/SRVCCE; "
-                        "Task 8m: NOT DSPRST, which is not a PE pin), "
+                        "not DSPRST, which is not a PE pin), "
                         "peer alive at pc=0x%08x %" PRIu64 " ms",
                         pc, ms);
         }
     }
-    /* Task 8j echo source: low byte of the latest MAIN PEDRL write is
+    /* Echo source: low byte of the latest MAIN PEDRL write is
      * the most recent upload byte a real DSP would ACK/echo. Any write
      * overlapping the PEDRL low byte refreshes it (assumption: the DSP
      * echoes uploads; documented in the file header). */
@@ -485,9 +477,9 @@ uint64_t cdj850_dsp_adjust_read(hwaddr off, unsigned size, uint64_t v,
         return v;
     }
     cdj850_dsp.n_reads++;
-    /* Gated READY (Task 8n): the legacy PE6/PE8/PE12 ORs run ONLY with
+    /* Gated READY: the legacy PE6/PE8/PE12 ORs run ONLY with
      * $CDJ850_SERVO_READY=1 once alive. Default OFF = plain
-     * loopback/storage (servo state unmasked). Task 8h pulse: at the two
+     * loopback/storage (servo state unmasked). The PE12 pulse: at the two
      * sampler phase-read PCs with CDJ850_DSP_PULSE=1, PE12 is driven LOW
      * (cleared) while PE8 stays HIGH — but only the enabled half applies:
      * with READY OFF the HIGH elsewhere is the stored latch, not a force.
@@ -530,10 +522,10 @@ uint64_t cdj850_dsp_adjust_read(hwaddr off, unsigned size, uint64_t v,
                    << ((size - 1 - i) * 8));
         }
     }
-    /* Experimental reply drive (Task 8g, default OFF): the DSP owns
+    /* Experimental reply drive (default OFF): the DSP owns
      * PE15:13 DATA. The sampler's two phase reads get H/L; every other
      * Port-E read sees the quiescent H. PE12/READY is never cleared.
-     * Task 8j: an active sequence overrides the static H/L at the
+     * An active sequence overrides the static H/L at the
      * sampler reads (only there); echo elements need a snooped upload
      * byte first, else that strobe stays loopback. */
     {
@@ -608,7 +600,7 @@ uint64_t cdj850_dsp_adjust_read(hwaddr off, unsigned size, uint64_t v,
             }
         }
     }
-    /* Experimental servo-peer ACK (Task 8n, default OFF): the servo owns
+    /* Experimental servo-peer ACK (default OFF): the servo owns
      * the SRVBUS nibble PE15:12. Active modes override the DSP 0xE0 bits
      * above with the full 0xF0 nibble at the sampler reads only (so
      * PE12=1 wins there over the pulse clear; do not combine). */

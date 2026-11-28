@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""CDJ-850 DSP record SPI-bitstream re-decode (Task 8i, offline, NOT-SPI).
+"""CDJ-850 DSP record SPI-bitstream re-decode (offline, NOT-SPI).
 
 Reconstructs the BITSTREAM from the existing `$CDJ850_DSP_RECORD` file
-(Task 8c rig: packed 20 B {pc u32, ms u64, off u16, size u8, val u32} LE)
+(packed 20 B records {pc u32, ms u64, off u16, size u8, val u32} LE)
 instead of the (index,data)-pair decode, then tests the DSP56371 UM
 Appendix A framing (3 B count + 3 B address + 3N 24-bit words, MSB-first
 per UM section 7.4) on the resulting stream in both byte orders with the
@@ -11,7 +11,7 @@ exact-fit search from `c850_shi_search` (reused here, not duplicated).
 Clock/data assignment (from the unpacked MAIN image
 `extract/cdj850/main_flat.bin` -> SDRAM 0x0C000000, SH-2A big-endian;
 record PCs are QEMU `env.pc` at write time, i.e. +2 past an executing
-write in a delay slot -- see Task 8h off-by-two note):
+write in a delay slot):
 
 - Port-E base: `movi20 #932354` sign-extends to 0xFFFE3A02 (PEDRL data)
   and `movi20 #932358` to 0xFFFE3A06 (PEIORL direction); e.g.
@@ -73,7 +73,7 @@ Reconstruction method (this module):
   BRA-short/JMP-family per DSP56300FM ch. 13) + `vector_ok`,
   all imported from `c850_shi_search`.
 
-Result (2026-10-13, see Task 8i report): every reconstruction
+Result (2026-10-13): every reconstruction
 misfits everywhere. Nibble-parallel byte-only [15..12] reproduces
 the pinned 519-B image byte-identically (SHA
 7132eb444b686275a6b2e4e595e6fd7e7351bea14e43709ce5998adfc3972064,
