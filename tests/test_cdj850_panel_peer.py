@@ -74,8 +74,8 @@ STUBS = {
         "#include <stdint.h>\n"
         "static inline void cdj_pnl_stateout(const uint8_t *f, unsigned l)\n"
         "{ (void)f; (void)l; }\n"
-        "static inline void cdj_pnl_stateout_page2(const uint8_t *f, unsigned l)\n"
-        "{ (void)f; (void)l; }\n"
+        "static inline void cdj_pnl_stateout_page(unsigned p, const uint8_t *f, unsigned l)\n"
+        "{ (void)p; (void)f; (void)l; }\n"
         "#endif\n"
     ),
     "intc.h": (

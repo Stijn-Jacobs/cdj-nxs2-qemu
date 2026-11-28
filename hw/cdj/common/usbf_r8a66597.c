@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "cdj.h"
+#include "cdj_usbf.h"
 #include "cdj_getenv.h"
 #include "usb_r8a66597.h"
+#include "qemu/timer.h"
+#include "hw/usb/usb.h"
 /*
  * SH7724 USB1 at 0xA4D90000 (physical 0x04D90000): the same module as USB0,
  * used as a function controller. It is the rear USB-B port, where the deck is
@@ -86,6 +88,7 @@ struct CdjUsbfState {
     qemu_irq irq;
     Notifier exit;
     bool cable_blocked;
+    bool dual_role;             /* SYSCFG.DCFM makes the module the host */
 
     bool vbus;
     unsigned dvsq, ctsq;
@@ -356,8 +359,10 @@ bool cdj_usbf_attached(CdjUsbfState *s)
     uint16_t need = CDJ_USBF_USBE | CDJ_USBF_DPRPU;
     uint16_t syscfg = s->reg[CDJ_USB_SYSCFG / 2];
 
-    return !s->cable_blocked && s->vbus && !(syscfg & 0x0040) &&
-           (syscfg & need) == need;
+    if (s->dual_role && (syscfg & CDJ_USB_DCFM)) {
+        return false;
+    }
+    return !s->cable_blocked && s->vbus && (syscfg & need) == need;
 }
 
 void cdj_usbf_vbus(CdjUsbfState *s, bool on)
@@ -365,6 +370,11 @@ void cdj_usbf_vbus(CdjUsbfState *s, bool on)
     s->vbus = on;
     s->reg[CDJ_USB_INTSTS0 / 2] |= CDJ_USBF_VBINT;
     cdj_usbf_update_irq(s);
+}
+
+void cdj_usbf_set_dual_role(CdjUsbfState *s)
+{
+    s->dual_role = true;
 }
 
 bool cdj_usbf_has_vbus(CdjUsbfState *s)

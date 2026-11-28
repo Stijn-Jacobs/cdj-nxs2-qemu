@@ -14,6 +14,9 @@ typedef struct CdjUsbfState CdjUsbfState;
 /* When sysmem is NULL, the caller maps sysbus_mmio_get_region(s, 0) itself. */
 CdjUsbfState *cdj_usbf_init(MemoryRegion *sysmem, qemu_irq irq);
 bool cdj_usbf_attached(CdjUsbfState *s);
+/* For a module that is also the host controller (SH7263): no device is
+ * attached while SYSCFG.DCFM selects the host role. */
+void cdj_usbf_set_dual_role(CdjUsbfState *s);
 void cdj_usbf_vbus(CdjUsbfState *s, bool on);
 bool cdj_usbf_has_vbus(CdjUsbfState *s);
 void cdj_usbf_set_cable(CdjUsbfState *s, bool connected);

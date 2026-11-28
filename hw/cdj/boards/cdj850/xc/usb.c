@@ -193,7 +193,7 @@ static void mr_wr(MemoryRegion *mr, hwaddr moff, uint64_t v, unsigned size)
 
 static bool usb_func_mode(const Cdj850Usb *s)
 {
-    return s->usbf_mmio && !(mr_rd(s->model, CDJ_USB_SYSCFG, 2) & 0x0040);
+    return s->usbf_mmio && !(mr_rd(s->model, CDJ_USB_SYSCFG, 2) & CDJ_USB_DCFM);
 }
 
 static MemoryRegion *active_mr(Cdj850Usb *s)
@@ -690,6 +690,7 @@ void cdj850_usb_init(MemoryRegion *sysmem, SuperHCPU *cpu)
 
     s->usbf = cdj_usbf_init(NULL, qemu_allocate_irq(usb_usbf_irq_in, s, 0));
     s->usbf_mmio = sysbus_mmio_get_region(SYS_BUS_DEVICE(s->usbf), 0);
+    cdj_usbf_set_dual_role(s->usbf);
     if (getenv("CDJ_USBF_HOST")) {
         cdj_usbf_host_init(s->usbf);
     }

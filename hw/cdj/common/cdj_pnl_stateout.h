@@ -8,7 +8,8 @@
  * as "panel-state"). */
 void cdj_pnl_stateout(const uint8_t *frame, unsigned len);
 
-/* Publish the CDJ-850's second status page as "pnl2 <hex>". */
-void cdj_pnl_stateout_page2(const uint8_t *frame, unsigned len);
+/* The same for a board whose MAIN sends the panel more than one status page:
+ * page N (1-4) goes out as "pnl<N> <hex>", page 1 as "pnl <hex>". */
+void cdj_pnl_stateout_page(unsigned page, const uint8_t *frame, unsigned len);
 
 #endif

@@ -967,7 +967,7 @@ static void panel_note_status(const uint8_t tx[PANEL_FRAME_LEN])
         cdj850_panel_sum8ec(tx, 15) == tx[15]) {
         /* MAIN 0x0c0eeb12 sets the auto-standby request in status page 2. */
         panel.standby = (tx[PANEL_STATUS_POWER] & PANEL_STATUS_STANDBY) != 0;
-        cdj_pnl_stateout_page2(tx, PANEL_FRAME_LEN);
+        cdj_pnl_stateout_page(2, tx, PANEL_FRAME_LEN);
     }
 }
 
