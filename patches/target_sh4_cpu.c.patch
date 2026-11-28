@@ -36,7 +36,7 @@ index 76342469..68d8495d 100644
  }
  
  static bool superh_cpu_has_work(CPUState *cs)
-@@ -144,8 +150,20 @@ static void superh_cpu_reset_hold(Object *obj, ResetType type)
+@@ -144,8 +150,16 @@ static void superh_cpu_reset_hold(Object *obj, ResetType type)
      env->fpscr = FPSCR_PR; /* value for userspace according to the kernel */
      set_float_rounding_mode(float_round_nearest_even, &env->fp_status); /* ?! */
  #else
@@ -44,13 +44,9 @@ index 76342469..68d8495d 100644
 +    env->sr = (1u << SR_MD) | (1u << SR_BL) |
                (1u << SR_I3) | (1u << SR_I2) | (1u << SR_I1) | (1u << SR_I0);
 +    /*
-+     * SH-4 only: the bank-select bit. SH-2A has no SR.RB (SH-2A Software
-+     * Manual, section 2.2.2) and no banked R0-R7, so a reset that leaves
-+     * RB=1 runs the whole boot on the shadow bank until the first from-zero
-+     * LDC clears it -- the CDJ-850 pool-2 failure of Task 6c. The SH-2A
-+     * value matches what the cdj850 board's reset clear produces; that
-+     * board line is kept as belt-and-braces (Task 6d deliberately mirrors
-+     * rather than moves it, so -M none smoke guests get the same fix).
++     * RB selects SH-4's register bank. SH-2A has neither the bit nor banked
++     * R0-R7 (SH-2A Software Manual, section 2.2.2), so a reset that set it
++     * would run the boot on a shadow bank the core does not have.
 +     */
 +    if (!(env->features & SH_FEATURE_SH2A)) {
 +        env->sr |= (1u << SR_RB);
@@ -58,15 +54,14 @@ index 76342469..68d8495d 100644
      env->fpscr = FPSCR_DN | FPSCR_RM_ZERO; /* CPU reset value according to SH4 manual */
      set_float_rounding_mode(float_round_to_zero, &env->fp_status);
      set_flush_to_zero(1, &env->fp_status);
-@@ -244,18 +262,80 @@ static void sh7785_class_init(ObjectClass *oc, const void *data)
+@@ -244,18 +258,85 @@ static void sh7785_class_init(ObjectClass *oc, const void *data)
      scc->cvr = 0x71440211;
  }
  
 +/*
-+ * Generic SH-2A for SH-2A-only guests (CDJ-850 MAIN): enables the 32-bit
-+ * translator path via SH_FEATURE_SH2A. The PVR/PRR/CVR are placeholders;
-+ * Task 5 (board bring-up) should set the real chip's IDs once known. They
-+ * are not consulted on the translate/helper paths.
++ * A generic SH-2A: SH_FEATURE_SH2A turns on the 32-bit instructions. The
++ * PVR/PRR/CVR are placeholders; nothing on the translate or helper paths
++ * reads them.
 + */
 +static void sh2a_cpu_initfn(Object *obj)
 +{
@@ -135,11 +130,17 @@ index 76342469..68d8495d 100644
          return;
      }
  
-+    cpu_reset(cs);
++    /*
++     * Every board resets its own CPU. A generic SH-2A can also run with no
++     * board at all (-M none), and then nothing else gives it its reset state.
++     */
++    if (cpu_env(cs)->id == SH_CPU_SH2A) {
++        cpu_reset(cs);
++    }
      qemu_init_vcpu(cs);
  
      scc->parent_realize(dev, errp);
-@@ -269,9 +349,111 @@ static void superh_cpu_initfn(Object *obj)
+@@ -269,9 +350,111 @@ static void superh_cpu_initfn(Object *obj)
  }
  
  #ifndef CONFIG_USER_ONLY
@@ -252,7 +253,7 @@ index 76342469..68d8495d 100644
  };
  
  #include "hw/core/sysemu-cpu-ops.h"
-@@ -359,6 +541,8 @@ static const TypeInfo superh_cpu_type_infos[] = {
+@@ -359,6 +542,8 @@ static const TypeInfo superh_cpu_type_infos[] = {
                             sh7751r_cpu_initfn),
      DEFINE_SUPERH_CPU_TYPE(TYPE_SH7785_CPU, sh7785_class_init,
                             sh7785_cpu_initfn),

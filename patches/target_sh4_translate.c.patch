@@ -43,7 +43,7 @@ index c15c0802..a6e755ef 100644
  
  /* global register indexes */
  static TCGv cpu_gregs[32];
-@@ -199,10 +219,29 @@ static void gen_read_sr(TCGv dst)
+@@ -199,10 +219,26 @@ static void gen_read_sr(TCGv dst)
      tcg_gen_or_i32(dst, cpu_sr, t0);
  }
  
@@ -59,12 +59,9 @@ index c15c0802..a6e755ef 100644
 +     * SH_FEATURE_SH2A -- without this the GUI firmware's cache init loses
 +     * access to the whole on-chip region above 0xE0000000.
 +     *
-+     * SH-2A likewise has no RB bit (SH-2A Software Manual, section 2.2.2),
-+     * so the same write must not arm R0-R7 banking either: from-zero LDCs
-+     * (pool-2 registration at 0x0C0C64B0/0x0C0C64C8 on the CDJ-850) would
-+     * otherwise strand registers in bank 1 while later TBs translate for
-+     * bank 0. Clearing here keeps env->sr RB-free no matter what value the
-+     * guest writes; SH-4 guests are unaffected.
++     * SH-2A has no RB bit either (SH-2A Software Manual, section 2.2.2), so
++     * the same write must not select a register bank: env->sr stays RB-free
++     * whatever value the guest writes.
 +     */
 +    if (ctx->features & SH_FEATURE_SH2A) {
 +        tcg_gen_ori_i32(cpu_sr, cpu_sr, 1u << SR_MD);
@@ -74,7 +71,7 @@ index c15c0802..a6e755ef 100644
      tcg_gen_extract_i32(cpu_sr_q, src, SR_Q, 1);
      tcg_gen_extract_i32(cpu_sr_m, src, SR_M, 1);
      tcg_gen_extract_i32(cpu_sr_t, src, SR_T, 1);
-@@ -221,6 +260,211 @@ static inline void gen_save_cpu_state(DisasContext *ctx, bool save_pc)
+@@ -221,6 +257,211 @@ static inline void gen_save_cpu_state(DisasContext *ctx, bool save_pc)
      }
  }
  
@@ -286,7 +283,7 @@ index c15c0802..a6e755ef 100644
  static inline bool use_exit_tb(DisasContext *ctx)
  {
  #ifdef CONFIG_USER_ONLY
-@@ -230,11 +474,28 @@ static inline bool use_exit_tb(DisasContext *ctx)
+@@ -230,11 +471,28 @@ static inline bool use_exit_tb(DisasContext *ctx)
  #endif
  }
  
@@ -315,7 +312,7 @@ index c15c0802..a6e755ef 100644
      return translator_use_goto_tb(&ctx->base, dest);
  }
  
-@@ -249,6 +510,7 @@ static void gen_goto_tb(DisasContext *ctx, unsigned tb_slot_idx, vaddr dest)
+@@ -249,6 +507,7 @@ static void gen_goto_tb(DisasContext *ctx, unsigned tb_slot_idx, vaddr dest)
          if (use_exit_tb(ctx)) {
              tcg_gen_exit_tb(NULL, 0);
          } else {
@@ -323,7 +320,7 @@ index c15c0802..a6e755ef 100644
              tcg_gen_lookup_and_goto_ptr();
          }
      }
-@@ -258,6 +520,22 @@ static void gen_goto_tb(DisasContext *ctx, unsigned tb_slot_idx, vaddr dest)
+@@ -258,6 +517,22 @@ static void gen_goto_tb(DisasContext *ctx, unsigned tb_slot_idx, vaddr dest)
  static void gen_jump(DisasContext * ctx)
  {
      if (ctx->delayed_pc == -1) {
@@ -346,7 +343,7 @@ index c15c0802..a6e755ef 100644
          /* Target is not statically known, it comes necessarily from a
             delayed jump as immediate jump are conditinal jumps */
          tcg_gen_mov_i32(cpu_pc, cpu_delayed_pc);
-@@ -265,6 +543,7 @@ static void gen_jump(DisasContext * ctx)
+@@ -265,6 +540,7 @@ static void gen_jump(DisasContext * ctx)
          if (use_exit_tb(ctx)) {
              tcg_gen_exit_tb(NULL, 0);
          } else {
@@ -354,7 +351,7 @@ index c15c0802..a6e755ef 100644
              tcg_gen_lookup_and_goto_ptr();
          }
          ctx->base.is_jmp = DISAS_NORETURN;
-@@ -273,6 +552,27 @@ static void gen_jump(DisasContext * ctx)
+@@ -273,6 +549,27 @@ static void gen_jump(DisasContext * ctx)
      }
  }
  
@@ -382,7 +379,7 @@ index c15c0802..a6e755ef 100644
  /* Immediate conditional jump (bt or bf) */
  static void gen_conditional_jump(DisasContext *ctx, vaddr dest,
                                   bool jump_if_true)
-@@ -395,6 +695,15 @@ static inline void gen_store_fpr64(DisasContext *ctx, TCGv_i64 t, int reg)
+@@ -395,6 +692,15 @@ static inline void gen_store_fpr64(DisasContext *ctx, TCGv_i64 t, int reg)
  
  static void _decode_opc(DisasContext * ctx)
  {
@@ -398,7 +395,7 @@ index c15c0802..a6e755ef 100644
      /* This code tries to make movcal emulation sufficiently
         accurate for Linux purposes.  This instruction writes
         memory, and prior to that, always allocates a cache line.
-@@ -441,6 +750,24 @@ static void _decode_opc(DisasContext * ctx)
+@@ -441,6 +747,24 @@ static void _decode_opc(DisasContext * ctx)
          tcg_gen_mov_i32(cpu_delayed_pc, cpu_pr);
          ctx->envflags |= TB_FLAG_DELAY_SLOT;
          ctx->delayed_pc = (uint32_t) - 1;
@@ -423,12 +420,11 @@ index c15c0802..a6e755ef 100644
          return;
      case 0x0028: /* clrmac */
          tcg_gen_movi_i32(cpu_mach, 0);
-@@ -452,6 +779,13 @@ static void _decode_opc(DisasContext * ctx)
+@@ -452,6 +776,12 @@ static void _decode_opc(DisasContext * ctx)
      case 0x0008: /* clrt */
          tcg_gen_movi_i32(cpu_sr_t, 0);
          return;
-+    case 0x0068: /* nott -- SH-2A: T = ~T (SH-2A manual 6.3.28; 0x0068 faults
-+                    the CDJ-850 first task at 0x0C08EFCA pre-patch) */
++    case 0x0068: /* nott -- SH-2A only: T = ~T (SH-2A manual 6.3.28) */
 +        if (!sh2a) {
 +            break;
 +        }
@@ -437,7 +433,7 @@ index c15c0802..a6e755ef 100644
      case 0x0038: /* ldtlb */
          CHECK_PRIVILEGED
          gen_helper_ldtlb(tcg_env);
-@@ -459,7 +793,37 @@ static void _decode_opc(DisasContext * ctx)
+@@ -459,7 +789,37 @@ static void _decode_opc(DisasContext * ctx)
      case 0x002b: /* rte */
          CHECK_PRIVILEGED
          CHECK_NOT_DELAY_SLOT
@@ -476,7 +472,7 @@ index c15c0802..a6e755ef 100644
          tcg_gen_mov_i32(cpu_delayed_pc, cpu_spc);
          ctx->envflags |= TB_FLAG_DELAY_SLOT_RTE;
          ctx->delayed_pc = (uint32_t) - 1;
-@@ -539,9 +903,23 @@ static void _decode_opc(DisasContext * ctx)
+@@ -539,9 +899,23 @@ static void _decode_opc(DisasContext * ctx)
      case 0xd000: /* mov.l @(disp,PC),Rn */
          CHECK_NOT_DELAY_SLOT
          {
@@ -501,7 +497,7 @@ index c15c0802..a6e755ef 100644
          }
          return;
      case 0x7000: /* add #imm,Rn */
-@@ -560,6 +938,248 @@ static void _decode_opc(DisasContext * ctx)
+@@ -560,6 +934,248 @@ static void _decode_opc(DisasContext * ctx)
          return;
      }
  
@@ -750,7 +746,7 @@ index c15c0802..a6e755ef 100644
      switch (ctx->opcode & 0xf00f) {
      case 0x6003: /* mov Rm,Rn */
          tcg_gen_mov_i32(REG(B11_8), REG(B7_4));
-@@ -1306,22 +1926,41 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1306,22 +1922,41 @@ static void _decode_opc(DisasContext * ctx)
          return;
      }
  
@@ -792,7 +788,7 @@ index c15c0802..a6e755ef 100644
          CHECK_PRIVILEGED
          {
              TCGv addr = tcg_temp_new();
-@@ -1339,6 +1978,7 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1339,6 +1974,7 @@ static void _decode_opc(DisasContext * ctx)
          tcg_gen_addi_i32(cpu_delayed_pc, REG(B11_8), ctx->base.pc_next + 4);
          ctx->envflags |= TB_FLAG_DELAY_SLOT;
          ctx->delayed_pc = (uint32_t) - 1;
@@ -800,7 +796,7 @@ index c15c0802..a6e755ef 100644
          return;
      case 0x0003: /* bsrf Rn */
          CHECK_NOT_DELAY_SLOT
-@@ -1346,6 +1986,7 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1346,6 +1982,7 @@ static void _decode_opc(DisasContext * ctx)
          tcg_gen_add_i32(cpu_delayed_pc, REG(B11_8), cpu_pr);
          ctx->envflags |= TB_FLAG_DELAY_SLOT;
          ctx->delayed_pc = (uint32_t) - 1;
@@ -808,7 +804,7 @@ index c15c0802..a6e755ef 100644
          return;
      case 0x4015: /* cmp/pl Rn */
          tcg_gen_setcondi_i32(TCG_COND_GT, cpu_sr_t, REG(B11_8), 0);
-@@ -1362,6 +2003,9 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1362,6 +1999,9 @@ static void _decode_opc(DisasContext * ctx)
          tcg_gen_mov_i32(cpu_delayed_pc, REG(B11_8));
          ctx->envflags |= TB_FLAG_DELAY_SLOT;
          ctx->delayed_pc = (uint32_t) - 1;
@@ -818,7 +814,7 @@ index c15c0802..a6e755ef 100644
          return;
      case 0x400b: /* jsr @Rn */
          CHECK_NOT_DELAY_SLOT
-@@ -1369,13 +2013,16 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1369,13 +2009,16 @@ static void _decode_opc(DisasContext * ctx)
          tcg_gen_mov_i32(cpu_delayed_pc, REG(B11_8));
          ctx->envflags |= TB_FLAG_DELAY_SLOT;
          ctx->delayed_pc = (uint32_t) - 1;
@@ -836,7 +832,7 @@ index c15c0802..a6e755ef 100644
              ctx->base.is_jmp = DISAS_STOP;
          }
          return;
-@@ -1386,7 +2033,7 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1386,7 +2029,7 @@ static void _decode_opc(DisasContext * ctx)
              tcg_gen_qemu_ld_i32(val, REG(B11_8), ctx->memidx,
                                  MO_TESL | MO_ALIGN);
              tcg_gen_andi_i32(val, val, 0x700083f3);
@@ -845,7 +841,7 @@ index c15c0802..a6e755ef 100644
              tcg_gen_addi_i32(REG(B11_8), REG(B11_8), 4);
              ctx->base.is_jmp = DISAS_STOP;
          }
-@@ -1449,7 +2096,7 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1449,7 +2092,7 @@ static void _decode_opc(DisasContext * ctx)
      case 0x406a: /* lds Rm,FPSCR */
          CHECK_FPU_ENABLED
          gen_helper_ld_fpscr(tcg_env, REG(B11_8));
@@ -854,7 +850,7 @@ index c15c0802..a6e755ef 100644
          return;
      case 0x4066: /* lds.l @Rm+,FPSCR */
          CHECK_FPU_ENABLED
-@@ -1459,7 +2106,7 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1459,7 +2102,7 @@ static void _decode_opc(DisasContext * ctx)
                                  MO_TESL | MO_ALIGN);
              tcg_gen_addi_i32(REG(B11_8), REG(B11_8), 4);
              gen_helper_ld_fpscr(tcg_env, addr);
@@ -863,7 +859,7 @@ index c15c0802..a6e755ef 100644
          }
          return;
      case 0x006a: /* sts FPSCR,Rn */
-@@ -1505,6 +2152,12 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1505,6 +2148,12 @@ static void _decode_opc(DisasContext * ctx)
      case 0x0029: /* movt Rn */
          tcg_gen_mov_i32(REG(B11_8), cpu_sr_t);
          return;
@@ -876,7 +872,7 @@ index c15c0802..a6e755ef 100644
      case 0x0073:
          /* MOVCO.L
           *     LDST -> T
-@@ -1794,12 +2447,90 @@ static void _decode_opc(DisasContext * ctx)
+@@ -1794,12 +2443,90 @@ static void _decode_opc(DisasContext * ctx)
      ctx->base.is_jmp = DISAS_NORETURN;
  }
  
@@ -967,7 +963,7 @@ index c15c0802..a6e755ef 100644
      if (old_flags & TB_FLAG_DELAY_SLOT_MASK) {
          /* go out of the delay slot */
          ctx->envflags &= ~TB_FLAG_DELAY_SLOT_MASK;
-@@ -1818,6 +2549,10 @@ static void decode_opc(DisasContext * ctx)
+@@ -1818,6 +2545,10 @@ static void decode_opc(DisasContext * ctx)
  #endif
  
          tcg_gen_movi_i32(cpu_flags, ctx->envflags);
@@ -978,7 +974,7 @@ index c15c0802..a6e755ef 100644
          if (old_flags & TB_FLAG_DELAY_SLOT_COND) {
              gen_delayed_conditional_jump(ctx);
          } else {
-@@ -2208,9 +2943,28 @@ static void sh4_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cs)
+@@ -2208,9 +2939,25 @@ static void sh4_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cs)
      ctx->delayed_pc = -1; /* use delayed pc from env pointer */
      ctx->features = cpu_env(cs)->features;
      ctx->has_movcal = (tbflags & TB_FLAG_PENDING_MOVCA);
@@ -986,11 +982,8 @@ index c15c0802..a6e755ef 100644
 -                  (tbflags & (1 << SR_RB))) * 0x10;
 +    /*
 +     * SH-2A has no SR.RB and no banked R0-R7 (SH-2A Software Manual,
-+     * section 2.2.2): every TB translates for bank 0. Without this, a stale
-+     * RB bit in env->sr (reset value, or a guest LDC that predates the
-+     * gen_write_sr mask) would silently divert all R0-R7 accesses to the
-+     * shadow bank -- the CDJ-850 pool-2 failure of Task 6c. The expression
-+     * for other cores is unchanged.
++     * section 2.2.2): every TB translates for bank 0, whatever RB a reset
++     * or an SR write left in env->sr.
 +     */
 +    if (ctx->features & SH_FEATURE_SH2A) {
 +        ctx->gbank = 0;
@@ -1009,7 +1002,7 @@ index c15c0802..a6e755ef 100644
  
  #ifdef CONFIG_USER_ONLY
      if (tbflags & TB_FLAG_GUSA_MASK) {
-@@ -2253,19 +3007,1045 @@ static void sh4_tr_insn_start(DisasContextBase *dcbase, CPUState *cs)
+@@ -2253,19 +3000,1045 @@ static void sh4_tr_insn_start(DisasContextBase *dcbase, CPUState *cs)
      tcg_gen_insn_start(ctx->base.pc_next, ctx->envflags, 0);
  }
  
@@ -2066,7 +2059,7 @@ index c15c0802..a6e755ef 100644
           * retry using an exclusive region.
           *
           * Parsing the region in one block conflicts with plugins,
-@@ -2281,9 +4061,96 @@ static void sh4_tr_translate_insn(DisasContextBase *dcbase, CPUState *cs)
+@@ -2281,9 +4054,96 @@ static void sh4_tr_translate_insn(DisasContextBase *dcbase, CPUState *cs)
      }
  #endif
  
@@ -2163,7 +2156,7 @@ index c15c0802..a6e755ef 100644
  }
  
  static void sh4_tr_tb_stop(DisasContextBase *dcbase, CPUState *cs)
-@@ -2300,8 +4167,32 @@ static void sh4_tr_tb_stop(DisasContextBase *dcbase, CPUState *cs)
+@@ -2300,8 +4160,32 @@ static void sh4_tr_tb_stop(DisasContextBase *dcbase, CPUState *cs)
      switch (ctx->base.is_jmp) {
      case DISAS_STOP:
          gen_save_cpu_state(ctx, true);
