@@ -3,7 +3,7 @@ new file mode 100644
 index 00000000..be6cba48
 --- /dev/null
 +++ b/tcg/wasm64.h
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,168 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +#ifndef TCG_WASM_H
 +#define TCG_WASM_H
@@ -60,11 +60,54 @@ index 00000000..be6cba48
 +
 +/*
 + * WasmInstanceInfo holds the relationship between TB and Wasm instance.
++ * A region module holds several TBs; their entries are adjacent in the
++ * ring and all but the first are joined to the one before, so that they
++ * are removed together and the instance can be collected.
 + */
 +struct WasmInstanceInfo {
 +    void *tb_ptr;
 +    wasm_tb_func tb_func;
++    bool joined;
 +};
++
++/*
++ * Where a TB's function lies in its own module, for copying it into a
++ * region module: its helper types, its body (locals and code), and the
++ * body offsets of the padded 5-byte LEB128s that differ between modules.
++ * off[] holds ncalls helper call indices, then two per goto_tb direct
++ * site: the target TB constant (goto_tb slot in bit 31) and the
++ * return_call function index.
++ */
++struct WasmTBMeta {
++    uint32_t types_off, types_len;
++    uint32_t body_off, body_len;
++    uint32_t ncalls, nsites;
++    uint32_t off[];
++};
++
++/* One TB of a region module, and the members its goto_tb slots reach. */
++struct WasmRegionTB {
++    void *tb_ptr;
++    void *succ_ptr[2];
++    int succ[2]; /* member index, or -1 */
++};
++
++uint32_t wasm_region_bound(const struct WasmRegionTB *tb, int n);
++uint32_t wasm_region_module(uint8_t *out, const struct WasmRegionTB *tb,
++                            int n);
++bool wasm_tail_calls_enabled(void);
++
++/* CDJ_WASM_TBSTAT=1: counted by the TB code and the instantiation path. */
++struct WasmTBStat {
++    uint64_t entries; /* fresh TB function entries */
++    uint64_t gtb;     /* linked goto_tb chains */
++    uint64_t direct;  /* of those, direct return_calls inside a region */
++    uint64_t regions, members, singles;
++    uint64_t tci;     /* TB runs on TCI below the threshold */
++    uint64_t evicted; /* TBs met again after their instance was removed */
++};
++extern struct WasmTBStat wasm_tbstat;
++extern bool wasm_tbstat_on;
 +
 +/*
 + * A TB of the Wasm backend starts from a header which contains pointers for
@@ -98,6 +141,8 @@ index 00000000..be6cba48
 +     * Pointer to the instance information on each thread.
 +     */
 +    struct WasmInstanceInfo **info_ptr;
++
++    struct WasmTBMeta *meta;
 +};
 +
 +static inline void *get_tci_ptr(void *tb_ptr)

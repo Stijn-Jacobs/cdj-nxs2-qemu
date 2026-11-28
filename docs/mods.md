@@ -25,6 +25,7 @@ only the mods made for it.
 | mod | what it does |
 |---|---|
 | [`track_filter`](../mods/track_filter/README.md) | A long press of INFO in the track list shows only tracks within 6 % of the loaded deck's BPM. |
+| [`key_shift`](../mods/key_shift/README.md) | Key shift, CDJ-3000 style: hold MASTER TEMPO and touch pad A or B on the PERFORM screen to move the key a semitone down or up, pad C to reset. |
 
 Each mod has a page of its own: its knobs and what it patches. `osc` needs a relay on the emulator
 (`python3 scripts/net/osc_relay.py`, see its page); `ableton_link` is reached

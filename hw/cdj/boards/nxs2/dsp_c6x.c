@@ -2103,11 +2103,21 @@ static void cdj_c6x_post_save(void *opaque)
     qemu_mutex_unlock(&((CdjC6x *)opaque)->run_lock);
 }
 
+/*
+ * The DSP thread starts at init and polls running and sync_target under
+ * run_lock, while the loader writes them before post_load has built the core
+ * and SoC: a poll in between would step a NULL SoC. Held until post_load.
+ */
+static int cdj_c6x_pre_load(void *opaque)
+{
+    qemu_mutex_lock(&((CdjC6x *)opaque)->run_lock);
+    return 0;
+}
+
 static int cdj_c6x_post_load(void *opaque, int version_id)
 {
     CdjC6x *c = opaque;
 
-    qemu_mutex_lock(&c->run_lock);
     if (c->snap->len) {
         cdj_c6x_build();
         c66x_load(c->core, c->snap->data);
@@ -2129,6 +2139,7 @@ static const VMStateDescription vmstate_cdj_c6x = {
     .minimum_version_id = 2,
     .pre_save = cdj_c6x_pre_save,
     .post_save = cdj_c6x_post_save,
+    .pre_load = cdj_c6x_pre_load,
     .post_load = cdj_c6x_post_load,
     .fields = (const VMStateField[]) {
         CDJ_VMSTATE_BYTES(snap, CdjC6x),

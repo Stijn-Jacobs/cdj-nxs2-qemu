@@ -96,9 +96,11 @@ update file as `--firmware`:
 ```
 
 Setup stores the player in `cdj.conf`, so `./start.sh` alone starts it from
-then on. An older player gets the build, firmware and USB steps and opens one
-window with your stick; a second deck, Pro DJ Link, MIDI controllers, mods and
-the virtual deck app are CDJ-2000NXS2 features and are skipped. The CDJ-2000,
+then on. An older player gets the build, firmware, USB and mods steps and opens
+one window with your stick. Setup asks nothing about decks for it, but
+`CDJ_DECKS=2` and `CDJ_DJLINK=1` in `cdj.conf` start two of them on one Pro DJ
+Link network, and `./start.sh --app` draws a single one in the virtual deck app.
+MIDI controllers are a CDJ-2000NXS2 feature and are skipped. The CDJ-2000,
 CDJ-2000NXS, XDJ-1000, XDJ-1000MK2, XDJ-700 and CDJ-900NXS also get the DSP
 module step. Which players exist is
 whatever has a profile in `models/`.

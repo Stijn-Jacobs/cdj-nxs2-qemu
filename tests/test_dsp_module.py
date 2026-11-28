@@ -121,6 +121,14 @@ def test_a_module_of_an_older_revision_loads_silently_and_is_due_an_upgrade(lay)
     assert dsp_module.upgrade_due(lay, m)
 
 
+def test_a_module_without_a_stamp_is_due_an_upgrade(lay):
+    m = model.load("xdj1000")
+    folder = _install(lay, m)
+    os.remove(os.path.join(folder, dsp_module.STAMP))
+    assert dsp_module.check(lay, m).path
+    assert dsp_module.upgrade_due(lay, m)
+
+
 def test_no_upgrade_is_offered_for_a_module_that_is_not_loaded(lay):
     m = model.load("xdj1000")
     folder = _install(lay, m, generator="0")

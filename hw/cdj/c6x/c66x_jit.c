@@ -123,27 +123,9 @@ static int c66x_set_file_size(FILE *f, uint32_t size)
 #endif
 }
 
-static int jit_load(c66x_core *c, const char *path)
+static void jit_add(struct c66x_jit *j, const c66x_jit_module *m, int nearest)
 {
-    struct c66x_jit *j = jit_get(c);
-    GModule *h = g_module_open(path, G_MODULE_BIND_LOCAL);
-    gpointer sym = NULL;
-
-    if (!h) {
-        fprintf(stderr, "c66x jit: %s\n", g_module_error());
-        return -1;
-    }
-    if (!g_module_symbol(h, "c66x_jit_exports", &sym)) {
-        sym = NULL;
-    }
-    const c66x_jit_module *m = sym;
-    if (!m || m->abi != C66X_JIT_ABI || j->nmods == JIT_MODS) {
-        fprintf(stderr, "c66x jit: %s: no module for ABI %d\n", path, C66X_JIT_ABI);
-        g_module_close(h);
-        return -1;
-    }
-    j->mods[j->nmods++] = h;
-    if (g_module_symbol(h, "c66x_jit_nearest", &sym))
+    if (nearest)
         j->nearest = 1;
     for (uint32_t i = 0; i < m->nkernels && j->nkern < 1024; i++) {
         j->kern[j->nkern].k = &m->kernels[i];
@@ -173,8 +155,38 @@ static int jit_load(c66x_core *c, const char *path)
         j->loops[s].l = l;
         j->loops[s].gen = 0;
     }
+}
+
+static int jit_load(c66x_core *c, const char *path)
+{
+    struct c66x_jit *j = jit_get(c);
+    GModule *h = g_module_open(path, G_MODULE_BIND_LOCAL);
+    gpointer sym = NULL;
+
+    if (!h) {
+        fprintf(stderr, "c66x jit: %s\n", g_module_error());
+        return -1;
+    }
+    if (!g_module_symbol(h, "c66x_jit_exports", &sym)) {
+        sym = NULL;
+    }
+    const c66x_jit_module *m = sym;
+    if (!m || m->abi != C66X_JIT_ABI || j->nmods == JIT_MODS) {
+        fprintf(stderr, "c66x jit: %s: no module for ABI %d\n", path, C66X_JIT_ABI);
+        g_module_close(h);
+        return -1;
+    }
+    j->mods[j->nmods++] = h;
+    jit_add(j, m, g_module_symbol(h, "c66x_jit_nearest", &sym));
     return 0;
 }
+
+#ifdef C66X_JIT_LINKED
+/* A browser build cannot dlopen, so its module is linked into the binary.
+ * The generator defines c66x_jit_nearest only in a --nearest module. */
+extern const c66x_jit_module c66x_jit_exports;
+extern const uint32_t c66x_jit_nearest __attribute__((weak));
+#endif
 
 /* The compiled invocation of the SPLOOP whose execute packet is at pc, if its
  * code bytes are still what it was built from (checked once per code_gen). */
@@ -676,10 +688,19 @@ void jit_init(c66x_core *c)
 {
     c->api = &jit_api;
 #ifdef __EMSCRIPTEN__
-    /* A browser can neither dlopen a native module nor run the generator and
-     * a compiler: the wasm build runs the interpreter only. */
-    if ((getenv("C66X_JIT") && *getenv("C66X_JIT")) || (getenv("C66X_JIT_AUTO") && *getenv("C66X_JIT_AUTO")))
-        fprintf(stderr, "c66x: C66X_JIT and C66X_JIT_AUTO are ignored in a wasm build\n");
+    /* A browser can neither dlopen a module nor run the generator and a
+     * compiler: the wasm build runs the module linked into it, if any, unless
+     * C66X_JIT=0. */
+    const char *want = getenv("C66X_JIT");
+#ifdef C66X_JIT_LINKED
+    if (!want || strcmp(want, "0"))
+        jit_add(jit_get(c), &c66x_jit_exports, &c66x_jit_nearest != NULL);
+#else
+    if (want && *want && strcmp(want, "0"))
+        fprintf(stderr, "c66x: C66X_JIT is ignored in a wasm build with no module linked in\n");
+#endif
+    if (getenv("C66X_JIT_AUTO") && *getenv("C66X_JIT_AUTO"))
+        fprintf(stderr, "c66x: C66X_JIT_AUTO is ignored in a wasm build\n");
     return;
 #endif
     const char *mods = getenv("C66X_JIT");

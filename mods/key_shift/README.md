@@ -44,3 +44,11 @@ A shift costs the DSP what MASTER TEMPO costs, so a host that cannot hold MASTER
 TEMPO in real time cannot hold a shift either. The title bar has room for five
 characters after the key's symbol, so a shift of 10 or more after a
 three-character key (G#m) shows the shifted key alone. Not tried on a real deck.
+
+**On the XDJ-700** (firmware 1.15). The same control, on the PERFORM screen:
+hold MASTER TEMPO and touch hot cue pad A, B or C. The firmware ignores the
+touch screen while MASTER TEMPO is held, so `keyshiftpad` reads the touch
+position itself, once a frame, and the pads store and recall no cues while the
+key is down. This model has no key readout, so `CDJ_MAIN_KEYSHIFTKEY` does not
+apply. `python mods/patch_update.py --model xdj700 XDJ700.UPD out.UPD key_shift`
+writes the four parts into a real update (firmware 1.15). Not tried on a real deck.

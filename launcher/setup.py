@@ -36,9 +36,9 @@ options:
   --skip-dsp             leave step 5 out (./start.sh says how to build the module later)
   --reconfigure          ask the step 6 and 7 questions again
   --model <id>           the player: cdj2000nxs2 (default) or an older one in models/;
-                         asked when not given. An older player gets steps 1-4
-                         and a one-window start: no mods or deck setup, and a
-                         DSP module (step 5) for the ones with a DSP profile
+                         asked when not given. An older player gets steps 1-4,
+                         the mods made for it (step 7) and a DSP module (step 5)
+                         for the ones with a DSP profile; step 6 asks nothing
   --firmware <file>      your update file for that player (re-installs the images);
                          C2KNXS2.UPD for the CDJ-2000NXS2
   --any-firmware         with --firmware: install any update for that player, not just the
@@ -241,7 +241,7 @@ class Setup:
         if self.model.id != stored and not o.dry and os.path.isfile(self.lay.conf):
             conf.save(self.lay.conf, dict(self.values, CDJ_MODEL=self.model.id))
         if not self.model.is_rig:
-            con.info("player: %s (one window; no mods or deck setup%s)"
+            con.info("player: %s (one window; no deck setup%s)"
                      % (self.model.title, "" if self.model.has_dsp_module else ", no DSP code"))
 
     @property

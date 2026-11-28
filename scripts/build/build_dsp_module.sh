@@ -25,7 +25,7 @@
 #   4 PGO       an instrumented build, a second play with it for the
 #               profile-guided counts, then the build that uses them
 #
-#   usage: scripts/build/build_dsp_module.sh [--reuse-profile] [--dry-run] [--preflight]
+#   usage: scripts/build/build_dsp_module.sh [--reuse-profile] [--web] [--dry-run] [--preflight]
 #   env:   CDJ_MODEL=<id>  the player (default cdj2000nxs2). The module installs to
 #                  ~/c14gen/curated[-<id>]/m.so
 #          WORK=<dir>   profile and generated C (default extract/dsp-module)
@@ -36,6 +36,10 @@
 #
 # --preflight only checks disk space and tools, and says why it would not run.
 # --reuse-profile skips the profile run and builds from the one in WORK.
+# --web stops after generating, into WORK/gen-web, the C a browser build links
+# in (scripts/web/build_wasm.sh DSP_MODULE_C). Its functions hold 150 states
+# instead of 1500: Chrome's optimising compiler took a page from 5 to 14 GB on
+# the 0.5-1.4 MB functions of the default split, and the tab died.
 # DSP_SUPPLEMENT=1, on a model with MODEL_DSP_SUPPLEMENT_ARGS, also installs
 # m.extra.so (scripts/build/build_dsp_supplement.sh), loaded after m.so; off by
 # default, since its gain was measured on one broad private profile only and
@@ -87,10 +91,11 @@ if gcc --version 2>/dev/null | grep -q clang; then
     fi
 fi
 
-DRY=0; PREFLIGHT=0; REUSE=0
+DRY=0; PREFLIGHT=0; REUSE=0; WEB=0
 for arg in "$@"; do
     case "$arg" in
         --reuse-profile) REUSE=1 ;;
+        --web) WEB=1; GEN="$WORK/gen-web" ;;
         --dry-run) DRY=1 ;;
         --preflight) PREFLIGHT=1 ;;
         -h | --help) sed -n '/^#   usage:/,/^#          C66X_JIT_LIBDIR/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -214,13 +219,18 @@ else
     # The rig players' DSP program never sets a directed rounding mode, so their
     # float ops compile to plain host ops.
     GEN_ARGS+=(--idle-head "$IDLE_HEAD" --clean-prof "$(native "$PROF")" --clean-roots 2000
-               --qprof "$(native "$PROF")" --nearest)
+               --qprof "$(native "$PROF")" --nearest $MODEL_DSP_GEN_ARGS)
 fi
+[ "$WEB" = 0 ] || GEN_ARGS+=(--fn-nodes 150)
 run python3 "$C6X/tools/c14_jitgen.py" "$(native "$PROF")" "$(native "$GEN")/m" \
     --lib "$(native "$LIBDIR/libc66x.so")" --no-cc "${GEN_ARGS[@]}" \
     --jobs "$JOBS" || die "the generator failed"
 if [ "$DRY" = 0 ]; then
     ls "$GEN"/m.*.c > /dev/null 2>&1 || die "the generator wrote no C into $GEN"
+fi
+if [ "$WEB" = 1 ]; then
+    echo "browser module C in $GEN ($(( SECONDS - t0 )) s); build the page with DSP_MODULE_C=$GEN"
+    exit 0
 fi
 
 stage "4/4 profile-guided build ($JOBS parallel gcc)"
