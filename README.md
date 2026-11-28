@@ -11,7 +11,7 @@ Pioneer DJ players on your computer, from the CDJ-2000 to the NXS2 and XDJ famil
 [![QEMU 11.1](https://img.shields.io/badge/QEMU-11.1-orange.svg)](https://www.qemu.org/)
 [![Firmware not included](https://img.shields.io/badge/firmware-not%20included-red.svg)](#not-included)
 
-[Supported players](#supported-players) · [Quick start](#quick-start) · [Documentation](#documentation) · [Mods](docs/mods.md) · [How it works](docs/how-it-works.md)
+[Supported players](#supported-players) · [CDJ-850](#cdj-850) · [Quick start](#quick-start) · [Documentation](#documentation) · [Mods](docs/mods.md) · [How it works](docs/how-it-works.md)
 
 <table>
   <tr>
@@ -23,6 +23,9 @@ Pioneer DJ players on your computer, from the CDJ-2000 to the NXS2 and XDJ famil
     <td align="center"><a href="docs/img/decks/cdj900nxs.png"><img src="docs/img/decks/cdj900nxs.png" alt="CDJ-900NXS screen playing a track" height="180"></a><br><sub>CDJ-900NXS</sub></td>
     <td align="center"><a href="docs/img/decks/cdj2000nxs.png"><img src="docs/img/decks/cdj2000nxs.png" alt="CDJ-2000NXS screen playing a track" height="180"></a><br><sub>CDJ-2000NXS</sub></td>
     <td align="center"><a href="docs/img/decks/cdj2000.png"><img src="docs/img/decks/cdj2000.png" alt="CDJ-2000 screen playing a track" height="180"></a><br><sub>CDJ-2000</sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="3"><a href="docs/img/decks/cdj850.png"><img src="docs/img/decks/cdj850.png" alt="CDJ-850 screen playing a track, with time, BPM and a track overview" height="180"></a><br><sub>CDJ-850</sub></td>
   </tr>
 </table>
 
@@ -36,7 +39,7 @@ player's own DSP program on an emulated DSP. Start two and they find each other
 on an emulated Pro DJ Link network, where MASTER and SYNC work between them.
 Plug in a MIDI controller and it plays them, or use the [virtual deck](docs/using-the-deck.md#virtual-deck).
 
-Six older players are supported as well, and one more is experimental,
+Six older players are supported as well, and two more are experimental,
 with further models in development. The [status table](#supported-players) separates usable features
 from ongoing work.
 
@@ -89,7 +92,7 @@ These are the CDJ-2000NXS2's; the older players are covered under
 
 The CDJ-2000NXS2 is the fully supported player. The XDJ-1000MK2, XDJ-700,
 XDJ-1000, CDJ-900NXS, CDJ-2000NXS and CDJ-2000 are supported: they play in real time with
-sound and their transport, tempo and jog work. The CDJ-900 is experimental. Sound
+sound and their transport, tempo and jog work. The CDJ-900 and CDJ-850 are experimental. Sound
 is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware interface, not a claim of feature parity.
 
 | player | status | what works |
@@ -102,6 +105,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | **CDJ-2000NXS** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
 | **CDJ-900** | 🧪 Experimental | Loads and plays from USB; its display shows the overview, playhead and time. |
 | **CDJ-2000** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
+| **CDJ-850** | 🧪 Experimental | Browses and plays from USB with sound. CUE, loops, tempo fader and jog work. The virtual deck shows the blue display and jog readout. [CDJ-850](#cdj-850) |
 
 <!-- feature-matrix:start -->
 <details>
@@ -147,6 +151,89 @@ Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-
 
 </details>
 <!-- feature-matrix:end -->
+
+<a id="cdj-850"></a>
+
+## CDJ-850
+
+The **CDJ-850** runs its original firmware and plays tracks from a virtual USB
+stick. Its own audio DSP program makes the sound. The virtual deck recreates
+the blue display, the jog wheel's centre display and the illuminated buttons.
+
+<table>
+  <tr>
+    <td align="center"><a href="docs/img/decks/cdj850-browse.png"><img src="docs/img/decks/cdj850-browse.png" alt="CDJ-850 USB browser showing three tracks with the second selected" width="420"></a><br><sub>Browsing a USB stick</sub></td>
+    <td align="center"><a href="docs/img/decks/cdj850.png"><img src="docs/img/decks/cdj850.png" alt="CDJ-850 playing a 128 BPM track with a track overview and memory cue markers" width="420"></a><br><sub>Playing a track with memory cues</sub></td>
+  </tr>
+</table>
+
+### Start the CDJ-850
+
+You need your own `C850MAIN.UPD` **version 1.13** and some music. Install the
+tools and clone this repository, then run these commands from the cloned
+folder. [Quick start](#quick-start)
+
+```sh
+./setup.sh --model cdj850 --firmware path/to/C850MAIN.UPD
+./start.sh --model cdj850 --app
+```
+
+Setup asks for a rekordbox USB export or a folder of music. In the app, select
+**USB**, turn the browse knob to move through the list and press it to open a
+folder or load a track. Click **PLAY/PAUSE** to start or pause. On the keyboard,
+press `U` for USB, `↑` or `↓` to browse, `Enter` to select and `Space` to play
+or pause.
+
+To keep settings such as auto cue and jog mode between launches, start with
+`PERSIST=1 ./start.sh --model cdj850 --app`.
+
+### What works
+
+| | |
+|---|---|
+| **Play and mix** | PLAY/PAUSE, CUE, loops and memory cues work. Move the tempo fader to change speed. Drag the edge of the jog wheel to bend the pitch or its top to scratch in VINYL mode. |
+| **Read the deck** | The display shows track and artist, elapsed or remaining time, BPM, tempo range and the track overview with cue markers. The jog display shows playback position and VINYL status. |
+| **Use the panel** | The source, transport and loop lamps follow the firmware, including flashes. Drag or scroll VINYL SPEED ADJUST to change how fast the track stops and starts. A button press wakes the deck from standby. |
+| **Connect over USB-B** | The emulated PC mode sends MIDI and HID reports to a test host. |
+
+Audio can break up when the host CPU falls behind. CD playback is still under
+development.
+
+<details>
+<summary><b>Tests, snapshots and firmware mods</b></summary>
+
+The emulator can save and restore a running CDJ-850 with USB storage attached.
+For repeatable developer runs, QEMU's `-icount shift=2,sleep=off` advances
+virtual time with the guest's instructions. With `CDJ850_DSP_IPS=2048`, this
+is the reference for checking audio output sample by sample. See the live USB
+tests for the launch command. [USB tests](tests/test_cdj850_usb.py)
+
+`CDJ850_PANEL_SCRIPT` schedules button presses in virtual milliseconds. This
+example selects USB and presses the browse knob twice.
+
+```sh
+CDJ850_PANEL_SCRIPT=6000:usb:200,9000:enter:200,13000:enter:200 \
+  ./start.sh --model cdj850
+```
+
+These commands build and check a firmware update with the `tempo_wide` and
+`dsp_probe` mods.
+
+```sh
+python3 mods/patch_update.py --model cdj850 path/to/C850MAIN.UPD C850MAIN_MOD.UPD tempo_wide dsp_probe
+python3 mods/validate.py --model cdj850 --stock path/to/C850MAIN.UPD C850MAIN_MOD.UPD
+```
+
+Run the model's tests with `python3 -m pytest tests/test_cdj850_*.py`. The live
+tests need the built emulator and the prepared firmware. The modding and reverse-engineering reference
+covers the panel protocol, hardware model, memory map and mod hooks. [CDJ-850 reverse engineering & modding](docs/cdj850-modding.md)
+
+To restore the CDJ-850 analysis notes in a local Ghidra project, follow the
+[Ghidra annotation import guide](scripts/ghidra/README.md).
+
+</details>
+
+<a id="not-included"></a>
 
 <a id="not-included"></a>
 
@@ -255,6 +342,10 @@ The pages describe the CDJ-2000NXS2 unless they say otherwise.
   modding the firmware, booting from the flash, starting from a saved deck,
   the repository layout
 - [Model profiles](models/README.md): one file per player, and adding one
+- [CDJ-850 reverse engineering & modding](docs/cdj850-modding.md): memory map,
+  flash container, SCIF1 panel protocol, DSP56371 SHI/ESAI pipeline and mod hooks
+- [CDJ-850 service manual reference](docs/cdj850-service-manual.md): hardware
+  IC/pin maps, error codes, service modes and signal levels
 
 ## Licence
 

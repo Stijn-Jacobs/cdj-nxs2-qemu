@@ -12,6 +12,7 @@ of their own. The default is `cdj2000nxs2`.
 | `xdj1000.conf` | XDJ-1000 | v1.13, `XDJ1000.UPD` | supported |
 | `cdj900nxs.conf` | CDJ-900NXS | v1.31, `C900NXS.UPD` | supported |
 | `cdj2000nxs.conf` | CDJ-2000NXS | v1.44, `C2KNXS.UPD` | supported |
+| `cdj850.conf` | CDJ-850 | v1.13, `C850MAIN.UPD` | experimental |
 | `cdj900.conf` | CDJ-900 | v4.32, four `C900*.UPD` files | experimental |
 | `cdj2000.conf` | CDJ-2000 | v4.33, four `C2K*.UPD` files | supported |
 
@@ -20,7 +21,10 @@ The table lists the default first, then the others newest first by `MODEL_RELEAS
 The CDJ-2000 and the CDJ-2000NXS are one platform (an older SH-4A MAIN with
 its peripherals at `0xFFxxxxxx`, a C672x-class DSP), so both boot the
 `cdj2000nxs` machine. The NXS2 is a different platform (SH7724 MAIN, C6655
-DSP, SH7269 GUI processor).
+DSP, SH7269 GUI processor). The CDJ-850 is a third platform (SH7263 SH-2A
+MAIN, DSP56371 audio DSP, text VFDs driven by the panel CPU instead of a GUI
+processor), booting the `cdj850` machine; it is earlier bring-up than the
+rest (see the status table in `README.md`).
 
 ## Variables
 
@@ -42,6 +46,11 @@ DSP, SH7269 GUI processor).
 | `MODEL_FW_STEPS` | the `prepare_firmware.sh` steps to run, in order |
 | `MODEL_EXPECTED` | each output image and its SHA-256 |
 | `MODEL_LAUNCH` | `rig` (default): the NXS2's two-board real-DSP rig, started by `rig.py`. `deck`: one MAIN emulator that draws the screen itself or runs its display board inside it, started by `deck.py`; the DSP warm-up and the MIDI controller relay are skipped for it |
+| `MODEL_MAIN_ARCH` | `sh4` (default): MAIN runs on `qemu-system-sh4`. `sh4eb`: a big-endian SH-2A MAIN, on the display board's `qemu-system-sh4eb` |
+| `MODEL_MAIN_BOOT`, `MODEL_MAIN_FLASH` | `kernel` (default): the deck loads `main_unpacked.bin` with `-kernel`. `flash`: MAIN boots through the bootloader in the flash image `MODEL_MAIN_FLASH` names, attached as `-drive if=pflash` |
+| `MODEL_KERNEL` | the image `scripts/run/boot_main.sh` loads, when it is not `main_unpacked.bin` |
+| `MODEL_CONTAINER` | the module of `scripts/firmware/` that reads and writes an update that is not S-record sections (see `container()` in `mods/modelfw.py`); the update file is then its one section |
+| `MODEL_BUILD` | the `build.sh` emulator phases setup builds for the player: `main display dsp` for a `rig` model, `main` for a `deck` model when absent |
 | `MODEL_DISPLAY_UPD` | the update file the display board loads (a `deck` model only); the install keeps a copy as `display.upd` beside the main images |
 | `MODEL_DISPLAY_FLASH` | the flash image of a display processor that runs inside the MAIN emulator, named in `MODEL_EXPECTED` and cut from the GUI section by the `srec_flat` step; the deck passes it as `CDJ_M16C_GUI` |
 | `MODEL_DSP_IDLE` | a `deck` model with a generated DSP module: the C6747's busy-wait loop as `<head>:<stack_lo>:<stack_hi>`. The machine skips it (`CDJ_C6747_IDLE`), and `build_dsp_module.sh` generates and replays the module against the same head. A `rig` model whose C6655 program is not the NXS2's names its main loop the same way with `MODEL_DSP_IDLE_KNOB=CDJ_C6X_IDLE`; the rig then skips that loop and loads `curated-<id>` instead of the NXS2's modules |

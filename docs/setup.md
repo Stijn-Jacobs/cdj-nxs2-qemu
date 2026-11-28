@@ -75,8 +75,8 @@ skipped when it is already done:
 
 ## Other players
 
-The XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-900 and
-CDJ-2000 start from the same two commands with `--model`; plain `./setup.sh`
+The XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-900,
+CDJ-2000 and CDJ-850 start from the same two commands with `--model`; plain `./setup.sh`
 also asks which player you want (Enter keeps the CDJ-2000NXS2). Pass the
 update file as `--firmware`:
 
@@ -89,6 +89,7 @@ update file as `--firmware`:
 | `cdj2000nxs` | `C2KNXS.UPD` | 1.44 |
 | `cdj900` | `C900GUI.UPD`, `C900DRIV.UPD`, `C900MAIN.UPD`, `C900PANL.UPD` | 4.32 |
 | `cdj2000` | `C2KGUI.UPD`, `C2KDRIV.UPD`, `C2KMAIN.UPD`, `C2KPANL.UPD` | 4.33 |
+| `cdj850` | `C850MAIN.UPD` | 1.13 |
 
 ```sh
 ./setup.sh --model cdj2000 --firmware path/to/C2KGUI.UPD   # the other three files beside it
@@ -102,7 +103,8 @@ one window with your stick. Setup asks nothing about decks for it, but
 Link network, and `./start.sh --app` draws a single one in the virtual deck app.
 MIDI controllers are a CDJ-2000NXS2 feature and are skipped. The CDJ-2000,
 CDJ-2000NXS, XDJ-1000, XDJ-1000MK2, XDJ-700 and CDJ-900NXS also get the DSP
-module step. Which players exist is
+module step; the CDJ-850 runs its DSP56371 inside the machine and builds only
+the big-endian emulator its SH-2A MAIN runs on. Which players exist is
 whatever has a profile in `models/`.
 
 The keys each older player has so far are listed under
