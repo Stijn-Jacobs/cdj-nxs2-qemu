@@ -169,6 +169,71 @@ def check_upd(upd, image=None, check_boot=True):
     return problems
 
 
+# The update container interface the mod tools call (mods/modelfw.container())
+# for a player whose profile names this module in MODEL_CONTAINER. The file is
+# one section, the whole flash image the updater programs.
+
+LABEL = slice(LABEL_OFF, PACKED_OFF)
+
+
+def label(section):
+    return " ".join(f.decode("latin1") for f in section[LABEL].split(b"\0") if f)
+
+
+def version(section):
+    return section[VERSION_OFF:VERSION_OFF + 16].rstrip(b"\0").decode("latin1")
+
+
+def identify(data):
+    """(section role, version) when `data` is a file of this container."""
+    if len(data) < PACKED_OFF or data[LABEL_OFF:LABEL_OFF + 12] != b"CDJ-850 MAIN":
+        return None
+    return "MAIN", version(data)
+
+
+def decode(section):
+    return unpack_main(section)
+
+
+def encode(section, image):
+    return build_upd(section, image)
+
+
+def write_flash(flash, image, window_end):
+    """flash with `image` packed in place of its MAIN, the way the updater
+    would program it: erased from the label to window_end, then written."""
+    upd = build_upd(flash, image)
+    out = bytearray(flash)
+    out[LABEL_OFF:window_end] = b"\xff" * (window_end - LABEL_OFF)
+    out[LABEL_OFF:len(upd)] = upd[LABEL_OFF:]
+    return bytes(out)
+
+
+def check_section(i, stock_sec, out_sec, window_end, rep):
+    """mods/validate.py's checks of an output section: (output image, stock
+    image), or None when the section does not decode."""
+    name = "section %d (%s)" % (i + 1, label(out_sec))
+    problems = check_upd(out_sec)
+    if problems:
+        for p in problems:
+            rep.fail("%s: %s" % (name, p))
+        return None
+    rep.ok("%s: boot SHA-256, packed length and sum16 verify" % name)
+    if stock_sec is not None:
+        if stock_sec[:PACKED_OFF] == out_sec[:PACKED_OFF]:
+            rep.ok("%s: bytes 0-%#x (boot, recovery, label) identical" % (name, PACKED_OFF))
+        else:
+            rep.fail("%s: bytes below %#x differ" % (name, PACKED_OFF))
+    stream, _, _ = read_packed(out_sec)
+    end = STREAM_OFF + len(stream) + 2
+    window_end = window_end or MAIN_END
+    if end > window_end:
+        rep.fail("%s: packed MAIN ends at %#x, past %#x" % (name, end, window_end))
+    else:
+        rep.ok("%s: packed MAIN ends at %#x, inside %#x" % (name, end, window_end))
+    return unpack_main(out_sec), unpack_main(stock_sec) if stock_sec else None
+
+
 def _read(path):
     with open(path, "rb") as f:
         return f.read()

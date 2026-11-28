@@ -410,18 +410,22 @@ class Setup:
         if self.cores < 4:
             con.warn("%d CPU threads: one deck may not keep up with real time" % self.cores)
 
-    def binaries(self):
+    def outputs(self):
+        """{build.sh phase: the file it builds} for the three emulator phases."""
         sfx = host.exe_suffix()
+        return {"main": os.path.join(host.native(self.c["QEMU_BUILD"]), "qemu-system-sh4" + sfx),
+                "display": os.path.join(host.native(self.c["QEMU_EB_BUILD"]), "qemu-system-sh4eb" + sfx),
+                "dsp": os.path.join(self.jit_libdir, "libc66x.so")}
+
+    def binaries(self):
         if self.lay.packaged:
             main, gui = self.lay.qemu_binaries()
             return main, gui, os.path.join(self.lay.runtime, "qemu", "libc66x.so")
+        out = self.outputs()
         if not self.model.is_rig:
-            if self.model.main_is_eb:
-                return os.path.join(host.native(self.c["QEMU_EB_BUILD"]), "qemu-system-sh4eb" + sfx), "", ""
-            return os.path.join(host.native(self.c["QEMU_BUILD"]), "qemu-system-sh4" + sfx), "", ""
-        return (os.path.join(host.native(self.c["QEMU_BUILD"]), "qemu-system-sh4" + sfx),
-                os.path.join(host.native(self.c["QEMU_EB_BUILD"]), "qemu-system-sh4eb" + sfx),
-                os.path.join(self.jit_libdir, "libc66x.so"))
+            # A big-endian MAIN runs on the display board's sh4eb build.
+            return out["display" if self.model.main_is_eb else "main"], "", ""
+        return out["main"], out["display"], out["dsp"]
 
     def repair_display_data(self, gui):
         """The display-board QEMU needs its keymaps before its VNC server starts,
@@ -446,22 +450,19 @@ class Setup:
     def step_build(self):
         con, o, lay = self.con, self.o, self.lay
         con.step(2, "Build the emulators")
-        main, gui, dsp = self.binaries()
+        main, gui, _ = self.binaries()
         if lay.packaged:
             con.good("prebuilt: %s" % os.path.dirname(main))
             return
-        if self.model.is_rig:
-            trees = "%s, %s" % (self.c["QEMU_BUILD"], self.c["QEMU_EB_BUILD"])
-        elif self.model.main_is_eb:
-            trees = self.c["QEMU_EB_BUILD"]
-        else:
-            trees = self.c["QEMU_BUILD"]
-        con.info("build trees: %s" % trees)
+        con.info("build trees: %s" % ", ".join(self.c[knob] for phase, knob in
+                                               (("main", "QEMU_BUILD"), ("display", "QEMU_EB_BUILD"))
+                                               if phase in self.model.build))
         if o.skip_build:
             con.dim("skipped (--skip-build)")
             self.repair_display_data(gui)
             return
         bash = host.find_bash() or "bash"
+        out = self.outputs()
         phases = (
             (1, "source", os.path.join(lay.root, "qemu-src", "hw", "sh4"),
              "needs git and network access to gitlab.com; delete a half-cloned qemu-src/ and retry",
@@ -469,23 +470,18 @@ class Setup:
             (2, "patches", "",
              "a patch that does not apply means qemu-src/ is not a clean v11.1.2: delete it and re-run",
              "this project's patches to QEMU"),
-            (3, "main", main if not self.model.main_is_eb else "",
+            (3, "main", out["main"],
              "a missing library shows as a meson 'Dependency ... not found' above; step 1 lists the package",
              "the MAIN emulator (SH-4 + the player boards; the long one, 10-40 min)"),
-            (4, "display", gui or (main if self.model.main_is_eb else ""),
+            (4, "display", out["display"],
              "same toolchain as 2.3; if that worked, look for a disk-full or gtk3 error above",
-             "the display-board / SH-2A emulator (sh4eb)"),
-            (5, "dsp", dsp, "the DSP library needs only gcc and make",
+             "the SH-2A emulator (the display board, and an SH-2A MAIN)"),
+            (5, "dsp", out["dsp"], "the DSP library needs only gcc and make",
              "the DSP core library for the run-time JIT"),
         )
         for n, name, artifact, hint, label in phases:
-            if not self.model.is_rig:
-                if name == "dsp":
-                    continue
-                if self.model.main_is_eb and name == "main":
-                    continue
-                if not self.model.main_is_eb and name == "display":
-                    continue
+            if name in out and name not in self.model.build:
+                continue
             if artifact and os.path.exists(artifact) and not o.rebuild:
                 con.good("%s  %s(already built: %s)%s" % (label, con.D, artifact, con.N))
                 continue

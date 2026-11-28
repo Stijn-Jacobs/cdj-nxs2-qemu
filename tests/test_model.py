@@ -52,10 +52,8 @@ def test_every_profile_names_its_images_and_decodes_the_sparse_section():
     # lzss_decode reads the section<N>.sparse.bin that srec_coverage writes.
     for mid in model.list_models():
         m = model.load(mid)
-        if "c850_raw" in m.fw_steps:
-            assert "extract/main_flat.bin" in [rel for rel, _ in m.expected], mid
-        else:
-            assert "extract/main_unpacked.bin" in [rel for rel, _ in m.expected], mid
+        boot = m.main_flash if m.boots_flash else "main_unpacked.bin"
+        assert "extract/" + boot in [rel for rel, _ in m.expected], mid
         if "lzss_decode" in m.fw_steps:
             assert "srec_coverage" in m.fw_steps[:m.fw_steps.index("lzss_decode")], mid
 

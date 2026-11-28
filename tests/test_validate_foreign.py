@@ -91,7 +91,7 @@ def test_a_write_into_erased_bytes_something_points_at_is_open_not_failed_withou
     profile, data, _ = xip_image(0x40)
     out = bytearray(data)
     out[0x40:0x44] = b"\x01\x02\x03\x04"
-    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False: bootcrit.Closure(
+    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         [], {}, 0, {"UpDtae_TASK": 0}, []))
     rep = validate.Report()
     validate.check_main_image(data, bytes(out), profile, None, rep)
@@ -103,7 +103,7 @@ def test_a_rewrite_of_code_longer_than_a_call_site_fails_without_a_declaration(m
     stock[0x500:0x540] = b"\x09\x00" * 32
     out = bytearray(stock)
     out[0x500:0x540] = b"\x00" * 64
-    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False: bootcrit.Closure(
+    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         [(0x100, 0x200)], {}, 0, {"UpDtae_TASK": 0}, []))
     rep = validate.Report()
     validate.check_main_image(bytes(stock), bytes(out), validate.default_main_profile("xdj700"), None, rep)
@@ -116,7 +116,7 @@ def test_a_model_without_patches_still_gets_its_writes_judged(monkeypatch):
     stock = b"\xff" * 0x1000
     out = bytearray(stock)
     out[0x800:0x820] = b"\x00" * 32
-    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False: bootcrit.Closure(
+    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         [(0x100, 0x200)], {}, 0, {"UpDtae_TASK": 0}, []))
     rep = validate.Report()
     validate.check_main_image(stock, bytes(out), validate.default_main_profile("cdj2000nxs"), None, rep)
@@ -128,7 +128,7 @@ def test_a_player_whose_main_has_no_update_task_leaves_a_code_write_open(monkeyp
     stock[0x500:0x508] = b"\x09\x00" * 4
     out = bytearray(stock)
     out[0x500:0x508] = b"\x00" * 8
-    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False: bootcrit.Closure(
+    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         [], {}, 0, {}, []))
     rep = validate.Report()
     validate.check_main_image(bytes(stock), bytes(out), validate.default_main_profile("cdj2000nxs"), None, rep)

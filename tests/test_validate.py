@@ -141,7 +141,7 @@ def check_main(monkeypatch, spans, ranges, stock=None):
     for _, items in spans.items():
         for off, size, _ in items:
             out[off:off + size] = b"\x00" * size
-    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False: bootcrit.Closure(
+    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         ranges, {0x100: "UpDtae_TASK"}, 3, {"UpDtae_TASK": 0}, []))
     profile = nxs2.MAIN_PROFILE
     rep = validate.Report()
@@ -174,7 +174,7 @@ def test_a_change_no_mod_declared_is_refused(monkeypatch):
     stock = b"\xff" * 0x1000
     out = bytearray(stock)
     out[0x900:0x904] = b"\x00" * 4
-    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False: bootcrit.Closure(
+    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         [(0x100, 0x200)], {}, 0, {"UpDtae_TASK": 0}, []))
     rep = validate.Report()
     validate.check_main_image(stock, bytes(out), nxs2.MAIN_PROFILE, {"modx": [(0x550, 8, "site")]}, rep)
@@ -185,7 +185,7 @@ def test_free_space_an_address_table_points_into_is_refused_by_the_validator(mon
     profile, data, _ = xip_image(0x40)
     out = bytearray(data)
     out[0x40:0x44] = b"\x01\x02\x03\x04"
-    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False: bootcrit.Closure(
+    monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         [], {}, 0, {"UpDtae_TASK": 0}, []))
     rep = validate.Report()
     validate.check_main_image(data, bytes(out), profile, {"modx": [(0x40, 4, "free")]}, rep)
@@ -193,7 +193,7 @@ def test_free_space_an_address_table_points_into_is_refused_by_the_validator(mon
 
 
 def test_free_space_the_tasks_can_reach_is_refused_even_outside_the_boot_critical_set(monkeypatch):
-    def closure(img, base=0, every_task=False):
+    def closure(img, base=0, every_task=False, byteorder="<"):
         return bootcrit.Closure([(0x7F0, 0x810)] if every_task else [], {0x7F0: "other_TASK"}, 0, {"UpDtae_TASK": 0}, [])
 
     monkeypatch.setattr(bootcrit, "closure", closure)

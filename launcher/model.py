@@ -72,6 +72,7 @@ class Model:
         self.main_arch = values.get("MODEL_MAIN_ARCH") or "sh4"
         self.main_boot = values.get("MODEL_MAIN_BOOT") or "kernel"
         self.main_flash = values.get("MODEL_MAIN_FLASH") or "flash.bin"
+        self.container = values.get("MODEL_CONTAINER", "")
         self.gui_machine = values.get("MODEL_GUI_MACHINE", "")
         self.extract = values["MODEL_EXTRACT"]
         self.fw_version = values["MODEL_FW_VERSION"]
@@ -87,6 +88,8 @@ class Model:
         self.display_upd = values.get("MODEL_DISPLAY_UPD", "")
         self.display_flash = values.get("MODEL_DISPLAY_FLASH", "")
         self.launch = values.get("MODEL_LAUNCH") or "rig"
+        self.build = (values.get("MODEL_BUILD", "").split()
+                      or (["main", "display", "dsp"] if self.launch == "rig" else ["main"]))
         self.app_face = values.get("MODEL_APP_FACE", "")
         self.dsp_idle = values.get("MODEL_DSP_IDLE", "")
         self.dsp_idle_knob = values.get("MODEL_DSP_IDLE_KNOB") or "CDJ_C6747_IDLE"

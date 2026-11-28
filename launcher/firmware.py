@@ -61,7 +61,8 @@ IMAGES = tuple(os.path.basename(rel) for rel, _ in EXPECTED)
 
 # (step name -> tool, its arguments relative to <outdir>). "sections" is not
 # here: it either runs split_update.py on a one-file update or just copies the
-# several-file update's files, so it is handled on its own below.
+# update's files (several, or one with a container of its own), so it is
+# handled on its own below.
 STEPS = {
     "srec_coverage": lambda m: ("srec_coverage.py", ["extract/section%s.bin" % m.main_section]),
     "lzss_decode": lambda m: ("lzss_decode.py", ["extract/section%s.sparse.bin" % m.main_section, m.main_lzss]),
@@ -72,6 +73,7 @@ STEPS = {
     "make_settings": lambda m: ("make_settings.py", ["extract/settings.bin"]),
     "make_flash": lambda m: ("make_flash.py", ["extract/flash.bin", "extract/settings.bin",
                                                 "extract/section%s.bin" % m.main_section]),
+    "c850_raw": lambda m: ("c850_decode.py", ["extract/section1.bin", "extract"]),
     "make_flash_cdj850": lambda m: ("make_flash_cdj850.py", ["extract/" + m.main_flash, "extract"]),
     "c850_unpack": lambda m: ("c850_unpack.py", ["extract/main_flat.bin", "extract/main_unpacked.bin"]),
 }
@@ -162,10 +164,10 @@ def _upd_files(m, src):
     return files
 
 
-def _do_sections(py, tools, out, upd_files, log):
+def _do_sections(py, tools, out, upd_files, log, whole=False):
     """extract/section<N>.bin, one per section, from the container or the
-    files."""
-    if len(upd_files) == 1:
+    files. A `whole` update file is one section already."""
+    if len(upd_files) == 1 and not whole:
         argv = py + [os.path.join(tools, "split_update.py"), upd_files[0], "extract"]
         with open(log, "wb") as f:
             return subprocess.run(argv, cwd=out, stdout=f, stderr=subprocess.STDOUT).returncode == 0
@@ -173,38 +175,6 @@ def _do_sections(py, tools, out, upd_files, log):
         for i, src in enumerate(upd_files, 1):
             shutil.copyfile(src, os.path.join(out, "extract", "section%d.bin" % i))
             f.write("section%d.bin <- %s\n" % (i, os.path.basename(src)))
-    return True
-
-
-def _do_c850_raw(tools, out, upd_files, log):
-    """extract/main_flat.bin (the `main` region) and extract/boot.bin (the
-    `boot` region) from the CDJ-850's raw-binary container, using the same
-    outdir layout the `sections` step uses."""
-    try:
-        try:
-            import c850_decode
-        except ImportError:
-            import importlib.util
-            spec = importlib.util.spec_from_file_location(
-                "c850_decode", os.path.join(tools, "c850_decode.py"))
-            c850_decode = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(c850_decode)
-        data = c850_decode.read_upd(upd_files[0])
-        regions = c850_decode.carve_regions(data)
-        with open(os.path.join(out, "extract", "main_flat.bin"), "wb") as f:
-            f.write(regions["main"])
-        with open(os.path.join(out, "extract", "boot.bin"), "wb") as f:
-            f.write(regions["boot"])
-        with open(log, "w", encoding="utf-8") as f:
-            f.write("main_flat.bin <- %s[0x060000:0x200000]\n" % os.path.basename(upd_files[0]))
-            f.write("boot.bin <- %s[0x000000:0x040000]\n" % os.path.basename(upd_files[0]))
-    except Exception as e:
-        try:
-            with open(log, "w", encoding="utf-8") as f:
-                f.write("c850_raw failed: %s\n" % e)
-        except OSError:
-            pass
-        return False
     return True
 
 
@@ -274,9 +244,7 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
         t0 = time.time()
         log = os.path.join(out, "log", name + ".log")
         if name == "sections":
-            ok = _do_sections(py, tools, out, upd_files, log)
-        elif name == "c850_raw":
-            ok = _do_c850_raw(tools, out, upd_files, log)
+            ok = _do_sections(py, tools, out, upd_files, log, whole=bool(m.container))
         elif name in STEPS:
             tool, args = STEPS[name](m)
             argv = py + [os.path.join(tools, tool)] + [str(a) for a in args]

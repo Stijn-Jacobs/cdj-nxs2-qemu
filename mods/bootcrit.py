@@ -37,9 +37,12 @@ import modelfw
 # stick need. A model that has no task of a name simply lacks that root.
 TASK_ROOTS = ('root', 'Idle', 'UpDtae_TASK', 'PnlCom_SndTASK', 'PnlCom_RcvTASK',
               'gui_comm', 'gui_task', 'GuiCom_SndTASK', 'GuiCom_RcvTASK',
-              'RdMngRcv_TASK', 'RdMngExeUSB_TASK',
-              'initTask', 'idleTASK', 'FlashTask', 'serialTask', 'usbTask',
-              'DjControlTask', 'DisplayTask')
+              'RdMngRcv_TASK', 'RdMngExeUSB_TASK')
+# The same in the big-endian SH-2A firmware, whose tasks have other names.
+SH2A_TASK_ROOTS = ('initTask', 'idleTASK', 'FlashTask', 'serialTask', 'usbTask',
+                   'DjControlTask', 'DisplayTask')
+# The update task, without which the boot-critical set cannot be built.
+UPDATE_TASKS = ('UpDtae_TASK', 'FlashTask')
 
 VECTORS = (0x100, 0x400, 0x600, 0x800)      # exception entries and _start, from the image base
 VECTOR_AREA = 0x800
@@ -88,10 +91,14 @@ class Closure:
         return (best, self.entries[best]) if best is not None else None
 
 
+def task_roots(byteorder):
+    return SH2A_TASK_ROOTS if byteorder == '>' else TASK_ROOTS
+
+
 def find_roots(img, base, byteorder='<'):
-    """{task name: descriptor offset} for the TASK_ROOTS this image has."""
+    """{task name: descriptor offset} for the task_roots() this image has."""
     roots = {}
-    for name in TASK_ROOTS:
+    for name in task_roots(byteorder):
         string = name.encode() + b'\x00'
         pos = img.find(string)
         while pos >= 0:
@@ -133,7 +140,11 @@ def closure(img, base, every_task=False, byteorder='<'):
     model's MODEL_MAIN_BASE).
     With every_task the walk starts from every task of the table, not only
     the ones boot, the update and the links need: the set is then all the
-    code the firmware can reach, which is what a free span must stay out of."""
+    code the firmware can reach, which is what a free span must stay out of.
+
+    A big-endian image is an SH-2A's, whose rts/n and jsr/n have no delay
+    slot; on the little-endian SH-4 images those encodings are not code."""
+    sh2a = byteorder == '>'
     size = len(img)
     covered = bytearray(size)
     entries = {}
@@ -154,11 +165,12 @@ def closure(img, base, every_task=False, byteorder='<'):
         if op == 0x4F22 or op & 0xFF0F == 0x2F06 or op >> 8 == 0x7F:
             return True
         # a leaf routine: the instruction pair before it is a return or jump
-        # and its delay slot
+        # and its delay slot, or the one instruction before it an SH-2A rts/n,
+        # which has no delay slot
         end = struct.unpack_from(byteorder + 'H', img, off - 4)[0] if off >= 4 else 0
         prev = struct.unpack_from(byteorder + 'H', img, off - 2)[0] if off >= 2 else 0
-        return (op & 0xFF0F == 0x48F0 or prev == 0x006B
-                or end == 0x000B or end & 0xF0FF == 0x402B or end >> 12 == 0xA)
+        return (sh2a and prev == 0x006B or end == 0x000B or end & 0xF0FF == 0x402B
+                or end >> 12 == 0xA)
 
     def mark(off, n):
         covered[off:off + n] = b'\x01' * n
@@ -192,11 +204,11 @@ def closure(img, base, every_task=False, byteorder='<'):
                     if (op >> 8) & 0xF in (0xD, 0xF):
                         slot(a + 2, loaded)
                     todo.append(a + 4 + sext(lo8, 8) * 2)
-                elif op in (0x000B, 0x002B, 0x006B):            # rts, rte, sh2a rts/n
+                elif op in (0x000B, 0x002B) or sh2a and op == 0x006B:  # rts, rte, rts/n
                     if op != 0x006B:
                         slot(a + 2, loaded)
                     break
-                elif hi == 0x4 and lo8 in (0x0B, 0x2B, 0x4B):   # jsr, jmp, sh2a jsr/n
+                elif hi == 0x4 and (lo8 in (0x0B, 0x2B) or sh2a and lo8 == 0x4B):  # jsr, jmp, jsr/n
                     reg = (op >> 8) & 0xF
                     if lo8 != 0x4B:
                         slot(a + 2, loaded)

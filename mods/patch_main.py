@@ -56,7 +56,6 @@ sys.path.insert(0, FIRMWARE)
 import dsppatch
 import modelfw
 import sigpatch
-import c850_repack
 import main_decode
 import main_encode
 
@@ -119,15 +118,9 @@ def patch_flash(flash, names, model=modelfw.DEFAULT_MODEL, report=None):
     window_end = modelfw.update_window_end(model)
     if window_end is None:
         raise SystemExit('patch_main: the update window of %s is not known' % model)
-    if fw.container == 'c850':
-        image = c850_repack.unpack_main(flash)
-        patched = patch(image, names, model, report)
-        upd = c850_repack.build_upd(flash, patched, check_boot=True)
-        lo = c850_repack.LABEL_OFF
-        out = bytearray(flash)
-        out[lo:window_end] = b'\xff' * (window_end - lo)
-        out[lo:len(upd)] = upd[lo:]
-        return bytes(out)
+    container = modelfw.container(fw)
+    if container:
+        return container.write_flash(flash, patch(container.decode(flash), names, model, report), window_end)
     _, image = main_decode.decode_image(flash, off)
     patched = patch(image, names, model, report)
     packed = main_encode.encode_image(patched)

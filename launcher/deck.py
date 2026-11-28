@@ -32,22 +32,18 @@ PANEL_KEY_PORT = 40124
 PANEL_STATE_PORT = 40024
 
 
-def main_qemu(lay, env, m=None):
-    """The MAIN emulator: QEMU_BUILD/qemu-system-sh4, or QEMU_EB_BUILD/qemu-system-sh4eb
-    when the model's MAIN arch is sh4eb."""
+def main_qemu(lay, env, m):
+    """The MAIN emulator: MAIN_QEMU, else the one in QEMU_BUILD. The older
+    boards are machines of the same qemu-system-sh4 as the NXS2's MAIN; a
+    big-endian MAIN (MODEL_MAIN_ARCH=sh4eb) is one of the display board's
+    qemu-system-sh4eb, in QEMU_EB_BUILD."""
     if lay.packaged:
-        return lay.qemu_binaries()[1 if m and m.main_is_eb else 0]
-    if m and m.main_is_eb:
-        if env.get("GUI_QEMU"):
-            return host.native(env["GUI_QEMU"])
-        build = env.get("QEMU_EB_BUILD") or ("/c/qemu-build-eb-mingw" if host.is_windows()
-                                             else os.path.join(host.home(), "qemu-build-eb"))
-        return os.path.join(host.native(build), "qemu-system-sh4eb" + host.exe_suffix())
+        return lay.qemu_binaries()[1 if m.main_is_eb else 0]
     if env.get("MAIN_QEMU"):
         return host.native(env["MAIN_QEMU"])
-    build = env.get("QEMU_BUILD") or ("/c/qemu-build-mingw" if host.is_windows()
-                                      else os.path.join(host.home(), "qemu-build"))
-    return os.path.join(host.native(build), "qemu-system-sh4" + host.exe_suffix())
+    knob, tree = ("QEMU_EB_BUILD", "qemu-build-eb") if m.main_is_eb else ("QEMU_BUILD", "qemu-build")
+    build = env.get(knob) or ("/c/%s-mingw" % tree if host.is_windows() else os.path.join(host.home(), tree))
+    return os.path.join(host.native(build), "qemu-system-%s%s" % (m.main_arch, host.exe_suffix()))
 
 
 def missing_images(lay, m):
@@ -105,6 +101,11 @@ def _selected_mods(lay, m, env):
             if knob.startswith("CDJ_MAIN_") and env.get(knob) == "1"]
 
 
+def _patch_main(lay, m, args):
+    subprocess.run(host.python_argv() + [os.path.join(lay.emu, "mods", "patch_main.py"), "--model", m.id] + args,
+                   check=True)
+
+
 def patched_kernel(lay, m, env, kernel, tag):
     """MAIN with the mods cdj.conf switched on patched in, as a copy under tmp;
     the image itself when none is on."""
@@ -112,32 +113,28 @@ def patched_kernel(lay, m, env, kernel, tag):
     if not names:
         return kernel
     patched = os.path.join(lay.tmp, "cdj-%s-main.bin" % tag)
-    subprocess.run(host.python_argv() + [os.path.join(lay.emu, "mods", "patch_main.py"),
-                                         "--model", m.id, kernel, patched] + names, check=True)
+    _patch_main(lay, m, [kernel, patched] + names)
     return patched
 
 
 def patched_flash(lay, m, env, flash, tag):
-    """(flash_path, snapshot_mode) for flash-booting decks (CDJ-850).
-    PERSIST=1 keeps a writable flash copy under data/ so the 0x3F8000 settings
-    sector persists across runs even when mods rewrite the 0x60000..0x3F0000 window."""
+    """(flash image, snapshot=) for a MAIN that boots from flash, with the
+    mods cdj.conf switched on patched in. PERSIST=1 boots a writable copy under
+    data/, so the settings the firmware keeps in flash outlive the run."""
     names = _selected_mods(lay, m, env)
-    persist = env.get("PERSIST") == "1"
-    if persist:
+    if env.get("PERSIST") == "1":
         os.makedirs(lay.data, exist_ok=True)
         dest = os.path.join(lay.data, "flash-%s.bin" % tag)
         if not os.path.isfile(dest):
             shutil.copyfile(flash, dest)
-            say("[%s] made %s -- settings at 0x3F8000 now persist" % (tag, dest))
+            say("[%s] made %s: the deck's settings now persist" % (tag, dest))
         if names:
-            subprocess.run(host.python_argv() + [os.path.join(lay.emu, "mods", "patch_main.py"),
-                                                 "--model", m.id, "--flash", dest, dest] + names, check=True)
+            _patch_main(lay, m, ["--flash", dest, dest] + names)
         return dest, "off"
     if not names:
         return flash, "on"
     dest = os.path.join(lay.tmp, "cdj-%s-flash.bin" % tag)
-    subprocess.run(host.python_argv() + [os.path.join(lay.emu, "mods", "patch_main.py"),
-                                         "--model", m.id, "--flash", flash, dest] + names, check=True)
+    _patch_main(lay, m, ["--flash", flash, dest] + names)
     return dest, "on"
 
 
@@ -162,11 +159,14 @@ def command(lay, m, env, n=1, main=None):
     first_key_port = int(nonempty(env, "CDJ_PANEL_KEYSOCK", str(host.pick_udp_port(PANEL_KEY_PORT))))
     env["CDJ_PANEL_KEYSOCK"] = str(first_key_port + n - 1)
     if m.boots_flash:
-        flash_path, snap_mode = patched_flash(lay, m, env, main or os.path.join(folder, m.main_flash), tag)
-        boot_args = ["-drive", "if=pflash,format=raw,file=%s,snapshot=%s" % (host.native(flash_path), snap_mode)]
+        image, snap = patched_flash(lay, m, env, main or os.path.join(folder, m.main_flash), tag)
+        boot = ["-drive", "if=pflash,format=raw,file=%s,snapshot=%s" % (host.native(image), snap)]
     else:
-        boot_args = ["-kernel", host.native(patched_kernel(lay, m, env, main or os.path.join(folder, "main_unpacked.bin"), tag))]
-    argv = [main_qemu(lay, env, m), "-M", m.main_machine, "-name", m.title if n == 1 else "%s %d" % (m.title, n)] + boot_args + [
+        image = patched_kernel(lay, m, env, main or os.path.join(folder, "main_unpacked.bin"), tag)
+        boot = ["-kernel", host.native(image)]
+    # point_dir() keys a saved point by it.
+    env["MAIN_IMAGE"] = host.native(image)
+    argv = [main_qemu(lay, env, m), "-M", m.main_machine, "-name", m.title if n == 1 else "%s %d" % (m.title, n)] + boot + [
             "-serial", "file:" + os.path.join(lay.logs, tag + ".log"),
             "-drive", "if=none,id=usbstk,file=%s,format=raw,snapshot=on" % host.native(lay.usb_image),
             "-device", "usb-storage,drive=usbstk,port=1"]
@@ -197,18 +197,11 @@ def command(lay, m, env, n=1, main=None):
     return argv, env
 
 
-def _boot_image(argv):
-    if "-kernel" in argv:
-        return argv[argv.index("-kernel") + 1]
-    pflash = next(a for a in argv if a.startswith("if=pflash,"))
-    return next(p[len("file="):] for p in pflash.split(",") if p.startswith("file="))
-
-
 def point_dir(tmp, argv, env, media, point, left_out=()):
     """Where a deck started with (argv, env) from command() keeps a saved
     point: keyed by its QEMU, MAIN and display images, stick, DSP module,
     MAIN_ARGS and sound device, and the knobs of command() a caller left out."""
-    files = [argv[0], _boot_image(argv)] + [env[k] for k in ("CDJ_BF531_UPD", "CDJ_M16C_GUI") if k in env] + [media]
+    files = [argv[0], env["MAIN_IMAGE"]] + [env[k] for k in ("CDJ_BF531_UPD", "CDJ_M16C_GUI") if k in env] + [media]
     # The sound device and the DSP module shape the machine as well.
     files += dsp_module.chain_files(env)
     audio = argv[argv.index("-audio") + 1] if "-audio" in argv else ""

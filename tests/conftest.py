@@ -26,7 +26,7 @@ def synthetic_main(monkeypatch):
     empty boot-critical set instead."""
     import bootcrit
     monkeypatch.setattr(bootcrit, "closure",
-                        lambda img, base=0, every_task=False: bootcrit.Closure([], {}, 0, {"UpDtae_TASK": 0}, []))
+                        lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure([], {}, 0, {"UpDtae_TASK": 0}, []))
 
 
 @pytest.fixture(scope="session")

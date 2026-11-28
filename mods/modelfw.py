@@ -14,6 +14,7 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+FIRMWARE = os.path.join(HERE, '..', 'scripts', 'firmware')
 sys.path.insert(0, os.path.join(HERE, '..'))
 from launcher import model as cdj_model
 
@@ -31,7 +32,7 @@ def update_window_end(model):
     return cdj_model.load(model).update_window_end
 
 
-Firmware = collections.namedtuple('Firmware', 'sections main_off bare container', defaults=(False, 'srec'))
+Firmware = collections.namedtuple('Firmware', 'sections main_off bare container', defaults=(False, ''))
 
 
 def parse_manifest(data):
@@ -88,14 +89,26 @@ def load(model):
         m = cdj_model.load(model)
     except cdj_model.ModelError as e:
         raise SystemExit(str(e))
-    if m.boots_flash:
-        return Firmware({'main': 1}, int(m.main_lzss, 0) - 4, bare=True, container='c850')
+    if m.container:
+        return Firmware({'main': 1}, int(m.main_lzss, 0) - 4, bare=True, container=m.container)
     if len(m.upd) > 1:
         return Firmware({'main': 1}, int(m.main_lzss, 0) - 4, bare=True)
     sections = {'main': int(m.main_section)}
     if m.gui_machine:
         sections['gui'] = int(m.gui_section)
     return Firmware(sections, int(m.main_lzss, 0) - 4)
+
+
+def container(fw):
+    """The module of scripts/firmware/ that reads and writes the update of
+    `fw`, where its profile names one (MODEL_CONTAINER: decode, encode,
+    write_flash, label, version, identify, check_section); None for the
+    S-record and LZSS sections main_decode.py and gui_decode.py read."""
+    if not fw.container:
+        return None
+    if FIRMWARE not in sys.path:
+        sys.path.insert(0, FIRMWARE)
+    return importlib.import_module(fw.container)
 
 
 def player(model):

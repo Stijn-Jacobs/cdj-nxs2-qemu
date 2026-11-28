@@ -68,7 +68,7 @@ def test_only_the_first_deck_saves_a_snapshot_point(tree, tmp_path):
     for f in (qemu, kernel, tree.usb_image):
         open(str(f), "wb").close()
     tree.run = str(tmp_path)
-    env = {"SNAPSHOT": "loaded"}
+    env = {"SNAPSHOT": "loaded", "MAIN_IMAGE": str(kernel)}
     first, second = ([str(qemu), "-kernel", str(kernel)] for _ in range(2))
     assert deck.plan_snapshot(tree, m, first, dict(env), 1)
     assert deck.plan_snapshot(tree, m, second, dict(env), 2) is None and "-monitor" not in second
