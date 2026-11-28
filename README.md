@@ -100,8 +100,8 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | **CDJ-2000NXS2** | ✅ Fully supported | Plays tracks from USB in real time with sound. Pro DJ Link, MIDI controllers and [mods](docs/mods.md). |
 | **XDJ-1000MK2** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE, tempo, jog and touch work. Two decks link. |
 | **XDJ-700** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE, tempo, jog and touch work. Two decks link. |
-| **XDJ-1000** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE, tempo, jog and touch work. |
-| **CDJ-900NXS** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE and tempo work. |
+| **XDJ-1000** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE, tempo, jog and touch work. Two decks link. |
+| **CDJ-900NXS** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE and tempo work. Two decks link. |
 | **CDJ-2000NXS** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
 | **CDJ-900** | 🧪 Experimental | Loads and plays from USB; its display shows the overview, playhead and time. |
 | **CDJ-2000** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
@@ -141,7 +141,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | **Interface** | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ |
 | **Pro DJ Link** | | | | | | | | |
-| Link with other players | ✅ | ✅ | ✅ | · | · | ✅ | · | ✅ |
+| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 
 Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33.
 
