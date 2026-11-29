@@ -16,7 +16,7 @@ checks its code bytes, so a module of another firmware only loses speed. A
 module of another generator version is the one that could compute wrongly, and
 the core cannot tell. Start-up therefore loads none of the three kinds of
 mismatch, and loads a module with no stamp (built before stamps existed) with a
-banner.
+banner and the same offer as an older revision.
 
 A module of an older revision is the same program, only slower: start-up loads
 it and offers to build the faster one (see upgrade_due).
@@ -115,14 +115,15 @@ def _declined(folder):
 
 
 def upgrade_due(lay, m):
-    """True when the installed module fits this code but is of an older
-    generator revision (every module built before revisions existed is), and
+    """True when the installed module loads but is of an older generator
+    revision (every module built before revisions or stamps existed is), and
     the user has not already declined this revision."""
     folder = os.path.join(lay.jit_cache, m.module_dir)
     stamp = current(lay, m)
-    if not os.path.isfile(os.path.join(folder, "m.so")) or differences(folder, stamp) != []:
+    if not os.path.isfile(os.path.join(folder, "m.so")) or differences(folder, stamp) not in (None, []):
         return False
-    return max(int(_built(folder).get("revision", 0)), _declined(folder)) < int(stamp["revision"])
+    built = _built(folder) or {}
+    return max(int(built.get("revision", 0)), _declined(folder)) < int(stamp["revision"])
 
 
 def decline_upgrade(lay, m):

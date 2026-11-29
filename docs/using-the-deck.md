@@ -19,12 +19,14 @@ Each window drives its own deck. The mouse is the touch screen.
 | `V` | SLIP | `Z` | REVERSE |
 | `J` | JOG MODE | | |
 
-Not every key is mapped on the older players yet. On the XDJ-700, XDJ-1000 and
-CDJ-900NXS only `U` (USB), `Enter` (the select knob's push) and `Space`
+Not every key is mapped on the older players yet. On the XDJ-1000MK2, XDJ-700,
+XDJ-1000 and CDJ-900NXS only `U` (USB), `Enter` (the select knob's push) and `Space`
 (PLAY) are: `U` and seven `Enter`s load the first track. The CDJ-900 also has
 `↑` / `↓`, `,` (TRACK back), `[` / `]` (SEARCH), `B`, `T`, `I`, `M`, `L` and
 `D`; `U` and four `Enter`s load the first track. `C` (CUE) and `Esc` (BACK)
-are mapped, but the emulated CDJ-900 does not react to them yet.
+are mapped, but the emulated CDJ-900 does not react to them yet. The CDJ-850
+has the whole table above, plus `1`-`4` for auto beat loops 1/2/4/8, and
+scripted panel events (`CDJ850_PANEL_SCRIPT`, see [Developer runs](setup.md#developer-runs-on-the-cdj-850)).
 
 <a id="virtual-deck"></a>
 
@@ -79,7 +81,7 @@ The lamps are the deck's own: PLAY, CUE, SLIP, MASTER TEMPO and the jog ring
 light and blink from MAIN's panel-lamp frame, and the jog's centre display
 turns with the firmware's own pointer. Keys whose report bit is decoded from
 the firmware but not yet tried on a running deck carry a small amber ring;
-keys with no known report bit (hot cues, BANK, QUANTIZE, TRACK FILTER, SHORT
+keys with no known report bit (BANK, QUANTIZE, TRACK FILTER, SHORT
 CUT, the vinyl speed knobs, the needle strip) are drawn but do nothing.
 Hovering a control says which is which in the status line.
 

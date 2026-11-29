@@ -384,6 +384,9 @@ def main():
     ap.add_argument("--panel-diff", action="store_true",
                     help="print every change in MAIN's frames to the panel "
                          "micro -- for decoding the NXS2's own lamps")
+    ap.add_argument("--face", default=None,
+                    help="the player's face in app/faces/, whose measured lamps "
+                         "the LEDs mirror (default: the NXS2's)")
     args = ap.parse_args()
 
     capture_path, controller = choose_controller(args, mido.get_input_names())
@@ -425,7 +428,8 @@ def main():
         led_port = capture.get("led_output_port", "")
         if args.dry_run or led_port in mido.get_output_names():
             lamps = leds.Leds(capture["controls"], mapping, led_port,
-                              args.dry_run, args.panel_diff)
+                              args.dry_run, args.panel_diff,
+                              leds.face_lamps(args.face) if args.face else leds.LAMPS)
             lamps.hello()
             print(f"  LEDs on {led_port}")
         else:

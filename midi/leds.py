@@ -16,7 +16,12 @@ scripts/run/midi_relay.py (see cdj_stateout_* in hw/cdj/):
 
 `frm` is read off the MAIN->GUI heartbeat after every emulator patch, so the
 beat is exactly the box the screen lights. `pnl` is MAIN's frame to the panel
-micro, which carries the NXS2's own lamps.
+micro, which carries the NXS2's own lamps. A board whose MAIN sends the panel
+more than one status page publishes page N as `pnl<N>`.
+
+A player other than the NXS2 names its face (bridge.py --face), and its roles
+then light from the lamps measured on that face (FACE_KEYS below), each in
+the status page the face gives it.
 
 The NXS2's own lamps:
 
@@ -73,9 +78,13 @@ The scheme, per deck (roles bound to controls in the mapping's "leds"):
          visible before it lands.
   pads   a pad with a binding is lit, so the unit shows what it can do.
 """
+import json
+import os
 import time
 
 import mido
+
+FACES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "faces")
 
 # pnl byte, mask: the lamp is lit while any masked bit is set. A role mapped in
 # the mapping but missing here stays dark -- SYNC, which needs a second deck
@@ -109,19 +118,73 @@ LAMPS = {
 # (the port indicator next to the slot, not the source-select key) and does
 # have a measured bit.
 ROLE_NAMES = tuple(LAMPS)
+# The face key whose measured lamp (app/faces/<model>.json) each role mirrors,
+# on a player that names its face: its lamps are those the face lights.
+FACE_KEYS = {
+    "play": "PLAY/PAUSE",
+    "cue": "CUE",
+    "slip": "SLIP",
+    "master_tempo": "MASTER TEMPO",
+    "tempo_reset": "TEMPO RESET",
+    "vinyl": "VINYL",
+    "rev": "DIRECTION REV",
+    "loop_in": "LOOP IN",
+    "loop_out": "LOOP OUT",
+    "reloop": "RELOOP/EXIT",
+    "beat_1": "AUTO BEAT LOOP 1",
+    "beat_2": "AUTO BEAT LOOP 2",
+    "beat_4": "AUTO BEAT LOOP 4",
+    "beat_8": "AUTO BEAT LOOP 8",
+    "browse": "BROWSE",
+    "tag_list": "TAG LIST",
+    "info": "INFO",
+    "menu": "MENU",
+    "eject": "DISC EJECT",
+    "standby": "STANDBY",
+    "source_sd": "SD",
+    "source_link": "LINK",
+    "source_pc": "PC",
+    "source_usb": "USB",
+    "source_disc": "DISC",
+    "usb_indicator": "USB ACTIVITY",
+}
 STALE_S = 3.0           # no state for this long: the deck is gone, go dark
 
 
-def lamp_lit(frame, name):
-    """True while the 40-byte pnl `frame` lights the named lamp."""
-    byte, mask = LAMPS[name]
-    return bool(frame[byte] & mask)
+def face_lamps(face):
+    """{role: (byte, mask, page)} for the FACE_KEYS lamps app/faces/<face>.json
+    has measured."""
+    with open(os.path.join(FACES, face + ".json"), encoding="utf-8") as f:
+        lamps = {k["name"]: k["lamp"] for k in json.load(f)["keys"] if "lamp" in k}
+    return {role: (int(lamps[key][0], 16), lamps[key][1], (lamps[key][2:] or [1])[0])
+            for role, key in FACE_KEYS.items() if key in lamps}
+
+
+def lamp_lit(frame, name, lamps=LAMPS):
+    """True while the panel `frame` lights the named lamp."""
+    byte, mask = lamps[name][:2]
+    return byte < len(frame) and bool(frame[byte] & mask)
+
+
+def lamp_page(lamps, name):
+    """The status page the named lamp's bit is in."""
+    return lamps[name][2] if len(lamps[name]) > 2 else 1
+
+
+def panel_page(kind):
+    """The status page a state line carries: `pnl` is page 1, `pnl<N>` page N."""
+    if kind == "pnl":
+        return 1
+    if kind.startswith("pnl") and kind[3:].isdigit():
+        return int(kind[3:])
+    return None
 
 
 def parse_state(payload):
-    """'frm beat=3 bpm=1280' -> ('frm', {'beat': 3, 'bpm': 1280}); 'pnl <hex>' -> bytes."""
+    """'frm beat=3 bpm=1280' -> ('frm', {'beat': 3, 'bpm': 1280}); 'pnl <hex>' or
+    'pnl<N> <hex>' -> bytes."""
     kind, _, rest = payload.partition(" ")
-    if kind == "pnl":
+    if panel_page(kind):
         try:
             return kind, bytes.fromhex(rest.strip())
         except ValueError:
@@ -184,14 +247,15 @@ class LedSurface:
 class DeckLeds:
     """One deck's state and the LEDs it drives."""
 
-    def __init__(self, deck, tag, roles, surface, pads):
+    def __init__(self, deck, tag, roles, surface, pads, lamps=LAMPS):
         self.deck = deck
         self.tag = tag
         self.roles = roles
         self.surface = surface
         self.pads = pads
+        self.lamps = lamps
         self.frm = {}
-        self.pnl = None
+        self.pages = {}             # status page -> MAIN's latest panel frame
         self.seen = float("-inf")
         self.announced = False
 
@@ -202,19 +266,23 @@ class DeckLeds:
             print(f"leds: {self.deck} ({self.tag}) is publishing state")
         if kind == "frm":
             self.frm = value
-        elif kind == "pnl":
-            if panel_diff and self.pnl is not None:
-                self._print_panel_diff(value)
-            self.pnl = value
+        else:
+            page = panel_page(kind)
+            if panel_diff and page in self.pages:
+                self._print_panel_diff(value, self.pages[page], kind)
+            self.pages[page] = value
 
     def lamp(self, name):
-        return self.pnl is not None and lamp_lit(self.pnl, name)
+        if name not in self.lamps:
+            return False
+        frame = self.pages.get(lamp_page(self.lamps, name))
+        return frame is not None and lamp_lit(frame, name, self.lamps)
 
-    def _print_panel_diff(self, new):
+    def _print_panel_diff(self, new, old, label):
         changes = [f"[{i:02x}] {a:02x}->{b:02x}"
-                   for i, (a, b) in enumerate(zip(self.pnl, new)) if a != b]
+                   for i, (a, b) in enumerate(zip(old, new)) if a != b]
         if changes:
-            print(f"pnl {self.deck}: {'  '.join(changes)}")
+            print(f"{label} {self.deck}: {'  '.join(changes)}")
 
     def render(self, now):
         live = now - self.seen < STALE_S
@@ -230,7 +298,7 @@ class DeckLeds:
         for i, name in enumerate(beat_leds, start=1):
             self.surface.set(name, in_bar and (i <= beat if fill else i == beat))
 
-        for role in ROLE_NAMES:
+        for role in self.lamps:
             if role in self.roles:
                 self.surface.set(self.roles[role], live and self.lamp(role))
         for name in self.pads:
@@ -241,7 +309,7 @@ class Leds:
     """Every deck's LEDs, fed from relay state lines."""
 
     def __init__(self, controls, mapping, port_name, dry_run=False,
-                 panel_diff=False):
+                 panel_diff=False, lamps=LAMPS):
         self.surface = LedSurface(controls, port_name, dry_run)
         self.panel_diff = panel_diff
         decks = {k: v for k, v in mapping["decks"].items()
@@ -255,7 +323,7 @@ class Leds:
                           if s.get("deck") == deck and "/pad_" in n
                           and controls.get(n, {}).get("led"))
             self.by_tag[tag] = DeckLeds(deck, tag, led_roles.get(deck, {}),
-                                        self.surface, pads)
+                                        self.surface, pads, lamps)
 
     def feed(self, tag, payload):
         deck = self.by_tag.get(tag)

@@ -99,6 +99,16 @@ def test_do_sections_one_file_runs_split_update(tmp_path):
     assert (out / "extract" / "section2.bin").read_bytes() == b"abc"
 
 
+def test_do_sections_keeps_a_whole_file_update_as_its_one_section(tmp_path):
+    out = tmp_path / "out"
+    (out / "extract").mkdir(parents=True)
+    upd = tmp_path / "C850MAIN.UPD"
+    upd.write_bytes(b"5\r\nflash image")
+    log = out / "log-sections.log"
+    assert firmware._do_sections([], "", str(out), [str(upd)], str(log), whole=True)
+    assert (out / "extract" / "section1.bin").read_bytes() == b"5\r\nflash image"
+
+
 def _sha256(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -130,7 +140,7 @@ def test_main_model_flag_is_forwarded(tmp_path, capsys):
 
 def _fake_unpack(monkeypatch, image):
     """A one-step unpack that leaves `image` as the update's only image."""
-    def sections(py, tools, out, upd_files, log):
+    def sections(py, tools, out, upd_files, log, whole=False):
         with open(os.path.join(out, "extract", "main_unpacked.bin"), "wb") as f:
             f.write(image)
         return True
@@ -174,7 +184,7 @@ def test_any_firmware_installs_a_different_image_and_it_shows_as_differing(tmp_p
 
 def test_any_firmware_still_fails_when_an_image_is_not_produced(tmp_path, monkeypatch):
     m = _one_image_model(monkeypatch, b"official")
-    monkeypatch.setattr(firmware, "_do_sections", lambda py, tools, out, upd_files, log: True)
+    monkeypatch.setattr(firmware, "_do_sections", lambda py, tools, out, upd_files, log, whole=False: True)
     upd = tmp_path / "C2KNXS2.UPD"
     upd.write_bytes(b"x")
     with pytest.raises(firmware.FirmwareError, match="is missing"):

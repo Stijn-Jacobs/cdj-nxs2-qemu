@@ -1,9 +1,9 @@
 diff --git a/tcg/wasm64.c b/tcg/wasm64.c
 new file mode 100644
-index 00000000..f1ad57fa
+index 0000000..bc74270
 --- /dev/null
 +++ b/tcg/wasm64.c
-@@ -0,0 +1,908 @@
+@@ -0,0 +1,1194 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +/*
 + * WebAssembly backend with forked TCI, based on tci.c
@@ -33,8 +33,22 @@ index 00000000..f1ad57fa
 +#include <emscripten.h>
 +#include "wasm64.h"
 +
-+/* TBs executed more than this value will be compiled to wasm */
-+#define INSTANTIATE_NUM 1500
++/*
++ * TBs executed more than this many times are compiled to wasm.
++ * CDJ_WASM_INSTANTIATE sets it per board: each module costs an instantiation
++ * the interpreter does not, and on the NXS2's MAIN in play 5000 ran 4 pct
++ * faster than 1500, while 300, 50 and 20000 were all slower.
++ */
++#define INSTANTIATE_NUM instantiate_num
++static int instantiate_num = 1500;
++static void __attribute__((constructor)) instantiate_num_init(void)
++{
++    const char *e = getenv("CDJ_WASM_INSTANTIATE");
++    if (e && *e) {
++        instantiate_num = atoi(e);
++        fprintf(stderr, "wasm tb: compiled after %d executions\n", instantiate_num);
++    }
++}
 +
 +#define EM_JS_PRE(ret, name, args, body...) EM_JS(ret, name, args, body)
 +
@@ -77,7 +91,46 @@ index 00000000..f1ad57fa
 +    return ENC_PTR(addFunction(inst.exports.start, 'ii'));
 +});
 +
++/* Instantiates a region module, and its n functions into funcs[]. */
++EM_JS_PRE(void, instantiate_region_js, (void *wasm_begin,
++                                        int wasm_size,
++                                        void *import_vec_begin,
++                                        int import_vec_size,
++                                        int n,
++                                        void *funcs),
++{
++    const memory_v = new DataView(HEAP8.buffer);
++    const wasm = HEAP8.subarray(DEC_PTR(wasm_begin),
++                                DEC_PTR(wasm_begin) + wasm_size);
++    var helper = {};
++    helper.u = () => {
++        return (Asyncify.state != Asyncify.State.Unwinding) ? 1 : 0;
++    };
++    for (var i = 0; i < import_vec_size / 8; i++) {
++        const idx = memory_v.getBigInt64(
++            DEC_PTR(import_vec_begin) + i * 8, true);
++        helper[i] = wasmTable.get(ENC_WASM_TABLE_IDX(idx));
++    }
++    const mod = new WebAssembly.Module(new Uint8Array(wasm));
++    const inst = new WebAssembly.Instance(mod, {
++            "env" : {
++                "memory" : wasmMemory,
++                "table" : wasmTable,
++            },
++            "helper" : helper,
++    });
++
++    for (var k = 0; k < n; k++) {
++        /* once per ring entry, which is what the GC count is matched to */
++        Module.__wasm_tb.inst_gc_registry.register(inst, "tbinstance");
++        memory_v.setBigInt64(DEC_PTR(funcs) + k * 8,
++                             BigInt(addFunction(inst.exports[k], 'ii')), true);
++    }
++});
++
 +__thread uintptr_t tci_tb_ptr;
++
++extern const int tcg_wasm_call_iarg_regs[];
 +
 +static void tci_args_l(uint32_t insn, const void *tb_ptr, void **l0)
 +{
@@ -335,6 +388,7 @@ index 00000000..f1ad57fa
 +    }
 +    if (counter < INSTANTIATE_NUM) {
 +        set_counter_local(tb_ptr, counter + 1);
++        wasm_tbstat.tci += wasm_tbstat_on;
 +    } else {
 +        return true; /* enter to wasm TB */
 +    }
@@ -347,6 +401,52 @@ index 00000000..f1ad57fa
 +    .do_init = 1,
 +    .buf128 = NULL,
 +};
++
++/*
++ * The helpers this target calls take env and up to three 32-bit words and
++ * return nothing, a word or a pointer (lookup_tb_ptr). A call through a
++ * pointer of that type is a call_indirect; libffi instead goes through a JS
++ * trampoline (ffi_call_js): calling directly ran MAIN 15 pct faster in play.
++ * Any other shape still goes through libffi. The result lands in stack[0],
++ * where the caller reads it after ffi_call.
++ */
++static bool tci_call_direct(ffi_cif *cif, void *func, uint64_t *stack)
++{
++    void *env = (void *)(uintptr_t)stack[0];
++    uint32_t a = stack[1], b = stack[2], c = stack[3];
++    bool none = cif->rtype->type == FFI_TYPE_VOID;
++    unsigned i;
++
++    if (cif->nargs < 1 || cif->nargs > 4 || cif->arg_types[0]->size != 8
++        || (!none && cif->rtype->size != 4 && cif->rtype->size != 8)) {
++        return false;
++    }
++    for (i = 1; i < cif->nargs; i++) {
++        if (cif->arg_types[i]->size != 4) {
++            return false;
++        }
++    }
++    if (none) {
++        switch (cif->nargs) {
++        case 1: ((void (*)(void *))func)(env); break;
++        case 2: ((void (*)(void *, uint32_t))func)(env, a); break;
++        case 3: ((void (*)(void *, uint32_t, uint32_t))func)(env, a, b); break;
++        default: ((void (*)(void *, uint32_t, uint32_t, uint32_t))func)(env, a, b, c); break;
++        }
++    } else if (cif->rtype->size == 4) {
++        switch (cif->nargs) {
++        case 1: stack[0] = ((uint32_t (*)(void *))func)(env); break;
++        case 2: stack[0] = ((uint32_t (*)(void *, uint32_t))func)(env, a); break;
++        case 3: stack[0] = ((uint32_t (*)(void *, uint32_t, uint32_t))func)(env, a, b); break;
++        default: stack[0] = ((uint32_t (*)(void *, uint32_t, uint32_t, uint32_t))func)(env, a, b, c); break;
++        }
++    } else if (cif->nargs == 1) {
++        stack[0] = ((uint64_t (*)(void *))func)(env);
++    } else {
++        return false;
++    }
++    return true;
++}
 +
 +static uintptr_t tcg_qemu_tb_exec_tci(CPUArchState *env)
 +{
@@ -392,10 +492,15 @@ index 00000000..f1ad57fa
 +                    call_slots[i] = &stack[s];
 +                    s += DIV_ROUND_UP(t->size, 8);
 +                }
++                for (i = 0; i < s; i++) {
++                    stack[i] = regs[tcg_wasm_call_iarg_regs[i]];
++                }
 +
 +                /* Helper functions may need to access the "return address" */
 +                tci_tb_ptr = (uintptr_t)tb_ptr;
-+                ffi_call(cif, func, stack, call_slots);
++                if (!tci_call_direct(cif, func, stack)) {
++                    ffi_call(cif, func, stack, call_slots);
++                }
 +            }
 +
 +            switch (len) {
@@ -714,10 +819,11 @@ index 00000000..f1ad57fa
 +static __thread int instances_begin;
 +static __thread int instances_end;
 +
-+static void add_instance(wasm_tb_func tb_func, void *tb_ptr)
++static void add_instance(wasm_tb_func tb_func, void *tb_ptr, bool joined)
 +{
 +    instances[instances_end].tb_func = tb_func;
 +    instances[instances_end].tb_ptr = tb_ptr;
++    instances[instances_end].joined = joined;
 +    set_info_local(tb_ptr, &(instances[instances_end]));
 +    instances_end  = (instances_end + 1) % INSTANCES_BUF_MAX;
 +
@@ -729,7 +835,7 @@ index 00000000..f1ad57fa
 +
 +static void remove_old_instances(void)
 +{
-+    int num;
++    int num, i;
 +    if (instance_pending_gc > 0) {
 +        return;
 +    }
@@ -738,14 +844,19 @@ index 00000000..f1ad57fa
 +    } else {
 +        num = instances_end + (INSTANCES_BUF_MAX - instances_begin);
 +    }
-+    /* removes the half of the oldest instances in the buffer */
++    /*
++     * removes the half of the oldest instances in the buffer, and the rest
++     * of the region the last of them belongs to: a region's instance is
++     * collected only once all its functions are gone
++     */
 +    num /= 2;
-+    for (int i = 0; i < num; i++) {
++    for (i = 0; i < num || instances[instances_begin].joined; i++) {
 +        EM_ASM({ removeFunction($0); }, instances[instances_begin].tb_func);
 +        instances[instances_begin].tb_ptr = NULL;
++        instances[instances_begin].joined = false;
 +        instances_begin = (instances_begin + 1) % INSTANCES_BUF_MAX;
 +    }
-+    instance_pending_gc += num;
++    instance_pending_gc += i;
 +}
 +
 +static bool can_add_instance(void)
@@ -766,6 +877,7 @@ index 00000000..f1ad57fa
 +         */
 +        set_counter_local(tb_ptr, INSTANTIATE_NUM);
 +        set_info_local(tb_ptr, NULL);
++        wasm_tbstat.evicted += wasm_tbstat_on;
 +        return NULL;
 +    }
 +    return elm->tb_func;
@@ -862,18 +974,196 @@ index 00000000..f1ad57fa
 +    return false;
 +}
 +
++/*
++ * CDJ_WASM_REGION=<n> (default 64, needs tail calls): a TB that reaches the
++ * compile threshold takes up to n - 1 more TBs into its module, breadth
++ * first through the goto_tb links, of those that have no module yet. A
++ * goto_tb between them is then a direct return_call inside one instance,
++ * which costs a few ns where a tail call into another instance costs
++ * 15-300 ns in V8. 0 or 1 gives every TB its own module.
++ *
++ * A TB is in at most one live module: the Asyncify resume in the TB
++ * prologue forwards to the function its ring entry names, and only that
++ * instance's globals hold the state to resume.
++ */
++#define REGION_MAX 256
++static int region_size = -1;
++
++static TranslationBlock *region_candidate(TranslationBlock *tb, int n)
++{
++    uintptr_t d = qatomic_read(&tb->jmp_dest[n]);
++    TranslationBlock *dest = (TranslationBlock *)d;
++    void *tb_ptr;
++
++    if (!d || (d & 1) || (tb_cflags(dest) & CF_INVALID)) {
++        return NULL;
++    }
++    tb_ptr = (void *)dest->tc.ptr;
++    if (get_instance_from_tb(tb_ptr) || get_counter_local(tb_ptr) < 0 ||
++        wasm_jit_refused(tb_ptr)) {
++        return NULL;
++    }
++    return dest;
++}
++
++static int region_index(TranslationBlock **tbs, int n, TranslationBlock *tb)
++{
++    for (int i = 0; i < n; i++) {
++        if (tbs[i] == tb) {
++            return i;
++        }
++    }
++    return -1;
++}
++
++static wasm_tb_func instantiate_tb(void *tb_ptr)
++{
++    static __thread TranslationBlock *tbs[REGION_MAX];
++    static __thread struct WasmRegionTB region[REGION_MAX];
++    static __thread wasm_tb_func funcs[REGION_MAX];
++    struct WasmTBHeader *header = tb_ptr;
++    TranslationBlock *tb;
++    intptr_t *imports;
++    uint32_t nimports = 0, len;
++    uint8_t *bytes;
++    int n = 0;
++
++    if (region_size < 0) {
++        const char *e = getenv("CDJ_WASM_REGION");
++        region_size = wasm_tail_calls_enabled() ?
++                      MIN(e ? atoi(e) : 64, REGION_MAX) : 0;
++    }
++    if (region_size > 1 && (tb = tcg_tb_lookup((uintptr_t)tb_ptr))) {
++        tbs[n++] = tb;
++        for (int i = 0; i < n && n < region_size; i++) {
++            for (int j = 0; j < 2 && n < region_size; j++) {
++                tb = region_candidate(tbs[i], j);
++                if (tb && region_index(tbs, n, tb) < 0) {
++                    tbs[n++] = tb;
++                }
++            }
++        }
++    }
++    if (n < 2 || qatomic_read(&instances_global) + n > MAX_INSTANCES) {
++        wasm_tb_func f = (wasm_tb_func)instantiate_wasm(header->wasm_ptr,
++                                                        header->wasm_size,
++                                                        header->import_ptr,
++                                                        header->import_size);
++        add_instance(f, tb_ptr, false);
++        wasm_tbstat.singles += wasm_tbstat_on;
++        return f;
++    }
++
++    for (int k = 0; k < n; k++) {
++        region[k].tb_ptr = (void *)tbs[k]->tc.ptr;
++        for (int j = 0; j < 2; j++) {
++            uintptr_t d = qatomic_read(&tbs[k]->jmp_dest[j]);
++            tb = (d & 1) ? NULL : (TranslationBlock *)d;
++            region[k].succ[j] = tb ? region_index(tbs, n, tb) : -1;
++            region[k].succ_ptr[j] = tb ? (void *)tb->tc.ptr : NULL;
++        }
++        nimports += ((struct WasmTBHeader *)region[k].tb_ptr)->import_size;
++    }
++    imports = g_malloc(nimports);
++    nimports = 0;
++    for (int k = 0; k < n; k++) {
++        struct WasmTBHeader *h = region[k].tb_ptr;
++        memcpy((uint8_t *)imports + nimports, h->import_ptr, h->import_size);
++        nimports += h->import_size;
++    }
++    bytes = g_malloc(wasm_region_bound(region, n));
++    len = wasm_region_module(bytes, region, n);
++    instantiate_region_js(bytes, len, imports, nimports, n, funcs);
++    g_free(bytes);
++    g_free(imports);
++
++    for (int k = 0; k < n; k++) {
++        add_instance(funcs[k], region[k].tb_ptr, k > 0);
++        /* TCI's goto_tb hands a TB over only once its counter is full */
++        set_counter_local(region[k].tb_ptr, INSTANTIATE_NUM);
++    }
++    wasm_tbstat.regions += wasm_tbstat_on;
++    wasm_tbstat.members += wasm_tbstat_on ? n : 0;
++    return funcs[0];
++}
++
++struct WasmTBStat wasm_tbstat;
++bool wasm_tbstat_on;
++
++/* Every 5 s of wall time, the counters' rates since the last line. */
++static void tbstat_report(void)
++{
++    static struct WasmTBStat last;
++    static int64_t t0;
++    static unsigned calls;
++    int64_t now;
++    double secs;
++
++    if (++calls % 65536) {
++        return;
++    }
++    now = g_get_monotonic_time();
++    if (!t0) {
++        t0 = now;
++        last = wasm_tbstat;
++        return;
++    }
++    if (now - t0 < 5000000) {
++        return;
++    }
++    secs = (now - t0) / 1e6;
++    fprintf(stderr, "[TBSTAT] %.1fs entries/s %.0f gtb/s %.0f direct/s %.0f "
++            "regions %" PRIu64 " members %" PRIu64 " singles %" PRIu64
++            " tci/s %.0f evicted %" PRIu64 "\n",
++            secs, (wasm_tbstat.entries - last.entries) / secs,
++            (wasm_tbstat.gtb - last.gtb) / secs,
++            (wasm_tbstat.direct - last.direct) / secs,
++            wasm_tbstat.regions, wasm_tbstat.members, wasm_tbstat.singles,
++            (wasm_tbstat.tci - last.tci) / secs, wasm_tbstat.evicted);
++    last = wasm_tbstat;
++    t0 = now;
++}
++
++/*
++ * CDJ_WASM_HOTBUMP=<n>: a TB that compiled code exits to counts n more runs,
++ * so the path compiled code takes is compiled sooner than code TCI reaches
++ * only from TCI. On the NXS2's MAIN, 4 plays 4.6 pct faster and boots 8 pct
++ * slower; a restored boot skips the boot.
++ */
++static int hot_bump = -1;
++
++static void bump_counter(void *tb_ptr)
++{
++    int32_t counter = get_counter_local(tb_ptr);
++
++    if (hot_bump < 0) {
++        const char *e = getenv("CDJ_WASM_HOTBUMP");
++        hot_bump = e ? atoi(e) : 0;
++    }
++    if (hot_bump && counter >= 0 && counter < INSTANTIATE_NUM) {
++        set_counter_local(tb_ptr, MIN(counter + hot_bump, INSTANTIATE_NUM));
++    }
++}
++
 +uintptr_t tcg_qemu_tb_exec(CPUArchState *env, const void *v_tb_ptr)
 +{
 +    if (!initdone) {
 +        init_wasm();
 +        initdone = true;
 +    }
++    if (wasm_tbstat_on) {
++        tbstat_report();
++    }
 +    ctx.env = env;
 +    ctx.tb_ptr = (void *)v_tb_ptr;
++    bool from_wasm = false;
 +    while (true) {
 +        trysleep();
 +        uintptr_t res;
 +        wasm_tb_func tb_func = get_instance_from_tb(ctx.tb_ptr);
++        if (!tb_func && from_wasm) {
++            bump_counter(ctx.tb_ptr);
++        }
 +        if (tb_func) {
 +            /*
 +             * Call the Wasm instance
@@ -899,14 +1189,10 @@ index 00000000..f1ad57fa
 +            /*
 +             * Instantiate and run the Wasm module
 +             */
-+            struct WasmTBHeader *header = (struct WasmTBHeader *)ctx.tb_ptr;
-+            tb_func = (wasm_tb_func)instantiate_wasm(header->wasm_ptr,
-+                                                     header->wasm_size,
-+                                                     header->import_ptr,
-+                                                     header->import_size);
-+            add_instance(tb_func, ctx.tb_ptr);
++            tb_func = instantiate_tb(ctx.tb_ptr);
 +            res = call_wasm_tb(tb_func, &ctx);
 +        }
++        from_wasm = tb_func != NULL;
 +        if (!ctx.tb_ptr) {
 +            return res;
 +        }

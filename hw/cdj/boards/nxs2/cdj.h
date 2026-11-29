@@ -541,6 +541,8 @@ enum {
     CDJ_LCDCI,                   /* LCDC, vector H'F40, IPRB [11:8]           */
     CDJ_2DG_TRI,                 /* 2DG transfer end, vector H'780, IPRI [3:0] */
     CDJ_SCIF0,                   /* SCIF0, vector H'C00, IPRG [15:12]        */
+    CDJ_JPUI,                    /* JPU, vector H'560, IPRB [15:12]           */
+    CDJ_VEU0I,                   /* VEU0, vector H'C60, IPRG [3:0]            */
     CDJ_INTC_NR_SOURCES
 };
 
@@ -620,21 +622,11 @@ void cdj_msiof(MemoryRegion *sysmem, const char *name, hwaddr addr,
 uint64_t cdj_dsp_i2c_tx_bytes(void);
 void cdj_iic(MemoryRegion *sysmem, const char *name, hwaddr addr,
                     unsigned ch, qemu_irq *irq);
+void cdj_jpu(MemoryRegion *sysmem, const char *name, hwaddr addr, qemu_irq irq);
+void cdj_veu(MemoryRegion *sysmem, const char *name, hwaddr addr, qemu_irq irq);
 void cdj_sh7724_iic_init(MemoryRegion *sysmem, int auth_channel);
 void cdj_pnl_init(MemoryRegion *sysmem, hwaddr addr);
-/* The rear USB port's bus side: what a token gets back besides a length. */
-#define CDJ_USBF_NAK   (-1)
-#define CDJ_USBF_STALL (-2)
-typedef struct CdjUsbfState CdjUsbfState;
-CdjUsbfState *cdj_usbf_init(MemoryRegion *sysmem, qemu_irq irq);
-bool cdj_usbf_attached(CdjUsbfState *s);
-void cdj_usbf_vbus(CdjUsbfState *s, bool on);
-void cdj_usbf_bus_reset(CdjUsbfState *s);
-int cdj_usbf_setup(CdjUsbfState *s, const uint8_t setup[8]);
-int cdj_usbf_in(CdjUsbfState *s, unsigned ep, uint8_t *buf, unsigned max);
-int cdj_usbf_out(CdjUsbfState *s, unsigned ep, const uint8_t *buf,
-                 unsigned len);
-void cdj_usbf_host_init(CdjUsbfState *dev);
+#include "cdj_usbf.h"
 void cdj_hpb_probe_init(MemoryRegion *sysmem);
 extern struct intc_desc cdj_intc;
 void cdj_intc_init(MemoryRegion *sysmem, SuperHCPU *cpu);

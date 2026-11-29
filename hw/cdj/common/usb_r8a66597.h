@@ -12,6 +12,7 @@
 #define CDJ_USB_SIZE     0x1000
 
 #define CDJ_USB_SYSCFG   0x00
+#define CDJ_USB_DCFM     0x0040   /* SYSCFG: the module is the host controller */
 #define CDJ_USB_SYSSTS0  0x04
 #define CDJ_USB_DVSTCTR0 0x08
 /* Three windows onto the pipe buffers, each with its own CURPIPE: CFIFO is the
@@ -138,5 +139,6 @@ static inline int cdj_usb_ctr_port(hwaddr off)
 
 void cdj_usb_init(MemoryRegion *sysmem, hwaddr base, qemu_irq irq,
                   bool dcp_per_packet);
+void cdj_usb_reset_host(void *opaque);
 
 #endif

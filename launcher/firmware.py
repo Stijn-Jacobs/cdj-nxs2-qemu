@@ -61,10 +61,12 @@ IMAGES = tuple(os.path.basename(rel) for rel, _ in EXPECTED)
 
 # (step name -> tool, its arguments relative to <outdir>). "sections" is not
 # here: it either runs split_update.py on a one-file update or just copies the
-# several-file update's files, so it is handled on its own below.
+# update's files (several, or one with a container of its own), so it is
+# handled on its own below. Nor is a step named <player>/<tool>: a tool of
+# that player's own folder, run on the extract folder.
 STEPS = {
     "srec_coverage": lambda m: ("srec_coverage.py", ["extract/section%s.bin" % m.main_section]),
-    "lzss_decode": lambda m: ("lzss_decode.py", ["extract/section%s.sparse.bin" % m.main_section, m.main_lzss]),
+    "lzss_decode": lambda m: ("lzss_decode.py", ["extract/" + m.main_packed[0], m.main_packed[1]]),
     "gui_decode": lambda m: ("gui_decode.py", ["extract/section%s.bin" % m.gui_section, "extract/gui_unpacked.bin"]),
     "srec_flat": lambda m: ("srec_flat.py", ["extract/section%s.bin" % m.gui_section, "extract/" + m.display_flash]),
     "gui_resources": lambda m: ("gui_resources.py", ["extract/resblob.bin"]),
@@ -160,10 +162,10 @@ def _upd_files(m, src):
     return files
 
 
-def _do_sections(py, tools, out, upd_files, log):
+def _do_sections(py, tools, out, upd_files, log, whole=False):
     """extract/section<N>.bin, one per section, from the container or the
-    files."""
-    if len(upd_files) == 1:
+    files. A `whole` update file is one section already."""
+    if len(upd_files) == 1 and not whole:
         argv = py + [os.path.join(tools, "split_update.py"), upd_files[0], "extract"]
         with open(log, "wb") as f:
             return subprocess.run(argv, cwd=out, stdout=f, stderr=subprocess.STDOUT).returncode == 0
@@ -238,16 +240,19 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
     say("steps:")
     for name in m.fw_steps:
         t0 = time.time()
-        log = os.path.join(out, "log", name + ".log")
+        log = os.path.join(out, "log", name.replace("/", "-") + ".log")
         if name == "sections":
-            ok = _do_sections(py, tools, out, upd_files, log)
-        elif name in STEPS:
-            tool, args = STEPS[name](m)
+            ok = _do_sections(py, tools, out, upd_files, log, whole=bool(m.container))
+        else:
+            if name in STEPS:
+                tool, args = STEPS[name](m)
+            elif "/" in name:
+                tool, args = name + ".py", ["extract"]
+            else:
+                raise FirmwareError("models/%s.conf: unknown step '%s'" % (m.id, name))
             argv = py + [os.path.join(tools, tool)] + [str(a) for a in args]
             with open(log, "wb") as f:
                 ok = subprocess.run(argv, cwd=out, stdout=f, stderr=subprocess.STDOUT).returncode == 0
-        else:
-            raise FirmwareError("models/%s.conf: unknown step '%s'" % (m.id, name))
         if ok:
             say("  %-14s done (%d s)" % (name, time.time() - t0))
         else:

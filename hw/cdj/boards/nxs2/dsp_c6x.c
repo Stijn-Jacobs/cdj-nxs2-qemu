@@ -308,12 +308,14 @@ static void cdj_c6x_sample(CdjC6x *c)
  * repeat detector is sure to find. What it does report is its play flag (the
  * word its INT8 publisher decodes from the play bit of the id block MAIN
  * ships, 1 to 0 at every PLAY press) and its play position in 1/75 s, which
- * stops. A cue preview or a jog moves the position, so they stay audible.
+ * stops. A cue preview or a jog moves the position, so they stay audible; a
+ * jog at 0.03x still steps it every 190-220 ms, so the stillness that counts as
+ * a pause has to be well above that.
  * Both words are only trusted once the position has been seen moving with the
  * flag set, so a DSP image that keeps them elsewhere never mutes. */
 #define C6X_PLAY_FLAG       0x008A738Cu
 #define C6X_PLAY_POS        0x008A7802u
-#define C6X_HELD_POLLS      20u         /* 10 ms polls, so a stopped position for 200 ms */
+#define C6X_HELD_POLLS      40u         /* 10 ms polls, so a stopped position for 400 ms */
 
 bool cdj_c6x_deck_held(void)
 {
@@ -2103,11 +2105,21 @@ static void cdj_c6x_post_save(void *opaque)
     qemu_mutex_unlock(&((CdjC6x *)opaque)->run_lock);
 }
 
+/*
+ * The DSP thread starts at init and polls running and sync_target under
+ * run_lock, while the loader writes them before post_load has built the core
+ * and SoC: a poll in between would step a NULL SoC. Held until post_load.
+ */
+static int cdj_c6x_pre_load(void *opaque)
+{
+    qemu_mutex_lock(&((CdjC6x *)opaque)->run_lock);
+    return 0;
+}
+
 static int cdj_c6x_post_load(void *opaque, int version_id)
 {
     CdjC6x *c = opaque;
 
-    qemu_mutex_lock(&c->run_lock);
     if (c->snap->len) {
         cdj_c6x_build();
         c66x_load(c->core, c->snap->data);
@@ -2125,10 +2137,11 @@ static int cdj_c6x_post_load(void *opaque, int version_id)
 
 static const VMStateDescription vmstate_cdj_c6x = {
     .name = "cdj-c6x",
-    .version_id = 2,
-    .minimum_version_id = 2,
+    .version_id = 3,
+    .minimum_version_id = 3,
     .pre_save = cdj_c6x_pre_save,
     .post_save = cdj_c6x_post_save,
+    .pre_load = cdj_c6x_pre_load,
     .post_load = cdj_c6x_post_load,
     .fields = (const VMStateField[]) {
         CDJ_VMSTATE_BYTES(snap, CdjC6x),
@@ -2177,6 +2190,12 @@ static const VMStateDescription vmstate_cdj_c6x = {
         VMSTATE_UINT32(wpos, CdjC6x),
         VMSTATE_UINT64(cycles, CdjC6x),
         VMSTATE_INT64(report_at, CdjC6x),
+        /* The display can show the settled deck while MAIN is still shipping
+         * the DSP program over I2C, so a save may land mid-upload. */
+        CDJ_VMSTATE_BYTES(i2c, CdjC6x),
+        CDJ_VMSTATE_BYTES(table, CdjC6x),
+        VMSTATE_UINT32(i2c_blocks, CdjC6x),
+        VMSTATE_UINT32(i2c_bad_ck, CdjC6x),
         VMSTATE_END_OF_LIST()
     }
 };

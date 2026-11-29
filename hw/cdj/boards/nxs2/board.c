@@ -236,6 +236,12 @@ static void cdj2000nxs2_init(MachineState *machine)
     cdj_unimp("sh7724.beu",   0xFE930000, 0x10000);
     cdj_unimp("sh7724.veu",   0xFE920000, 0x10000);
     cdj_unimp("sh7724.vou",   0xFE960000, 0x10000);
+    /* Cover art: the JPU decodes it, the VEU converts and scales the planes. */
+    cdj_unimp("sh7724.jpu-tables", 0xFE990000, 0x10000);
+    cdj_jpu(sysmem, "sh7724.jpu", 0xFE980000,
+            cdj_count_irq(cdj_intc.irqs[CDJ_JPUI], "JPUI"));
+    cdj_veu(sysmem, "sh7724.veu0", 0xFE920000,
+            cdj_count_irq(cdj_intc.irqs[CDJ_VEU0I], "VEU0I"));
 
     cdj_unimp("sh7724.dbsc",  0xFEC10000, 0x1000);   /* DDR2 controller  */
     cdj_unimp("sh7724.bsc",   0xFF800000, 0x1000);

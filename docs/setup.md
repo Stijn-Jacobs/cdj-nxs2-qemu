@@ -75,8 +75,8 @@ skipped when it is already done:
 
 ## Other players
 
-The XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-900 and
-CDJ-2000 start from the same two commands with `--model`; plain `./setup.sh`
+The XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-900,
+CDJ-2000 and CDJ-850 start from the same two commands with `--model`; plain `./setup.sh`
 also asks which player you want (Enter keeps the CDJ-2000NXS2). Pass the
 update file as `--firmware`:
 
@@ -89,6 +89,7 @@ update file as `--firmware`:
 | `cdj2000nxs` | `C2KNXS.UPD` | 1.44 |
 | `cdj900` | `C900GUI.UPD`, `C900DRIV.UPD`, `C900MAIN.UPD`, `C900PANL.UPD` | 4.32 |
 | `cdj2000` | `C2KGUI.UPD`, `C2KDRIV.UPD`, `C2KMAIN.UPD`, `C2KPANL.UPD` | 4.33 |
+| `cdj850` | `C850MAIN.UPD` | 1.13 |
 
 ```sh
 ./setup.sh --model cdj2000 --firmware path/to/C2KGUI.UPD   # the other three files beside it
@@ -96,15 +97,38 @@ update file as `--firmware`:
 ```
 
 Setup stores the player in `cdj.conf`, so `./start.sh` alone starts it from
-then on. An older player gets the build, firmware and USB steps and opens one
-window with your stick; a second deck, Pro DJ Link, MIDI controllers, mods and
-the virtual deck app are CDJ-2000NXS2 features and are skipped. The CDJ-2000,
+then on. An older player gets the build, firmware, USB and mods steps and opens
+one window with your stick. Setup asks nothing about decks for it, but
+`CDJ_DECKS=2` and `CDJ_DJLINK=1` in `cdj.conf` start two of them on one Pro DJ
+Link network, and `./start.sh --app` draws a single one in the virtual deck app.
+MIDI controllers are a CDJ-2000NXS2 feature and are skipped. The CDJ-2000,
 CDJ-2000NXS, XDJ-1000, XDJ-1000MK2, XDJ-700 and CDJ-900NXS also get the DSP
-module step. Which players exist is
+module step; the CDJ-850 runs its DSP56371 inside the machine and builds only
+the big-endian emulator its SH-2A MAIN runs on. Which players exist is
 whatever has a profile in `models/`.
 
 The keys each older player has so far are listed under
 [Keyboard](using-the-deck.md#keyboard).
+
+### Developer runs on the CDJ-850
+
+For repeatable runs, QEMU's `-icount shift=2,sleep=off` advances virtual time
+with the guest's instructions, and `CDJ850_DSP_IPS=2048` makes that the
+reference for checking audio output sample by sample; the live USB tests
+([`tests/test_cdj850_usb.py`](../tests/test_cdj850_usb.py)) show the launch
+command. `CDJ850_PANEL_SCRIPT` schedules button presses in virtual
+milliseconds; this selects USB and presses the browse knob twice:
+
+```sh
+CDJ850_PANEL_SCRIPT=6000:usb:200,9000:enter:200,13000:enter:200   ./start.sh --model cdj850
+```
+
+`PERSIST=1 ./start.sh --model cdj850 --app` keeps settings such as auto cue and
+jog mode between launches, and a running deck with USB storage attached can be
+saved and restored. Run the model's tests with
+`python3 -m pytest tests/test_cdj850_*.py`; the live ones need the built
+emulator and the prepared firmware. To restore the analysis notes in a local
+Ghidra project, follow the [Ghidra annotation import guide](../scripts/ghidra/README.md).
 
 ## Another firmware version, or a modded update
 

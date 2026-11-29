@@ -18,7 +18,7 @@ from launcher import model  # noqa: E402
 def test_lists_the_committed_profiles():
     on_disk = sorted(f[:-len(".conf")] for f in os.listdir(model.models_dir()) if f.endswith(".conf"))
     assert sorted(model.list_models()) == on_disk
-    assert {"cdj2000nxs2", "xdj1000mk2", "xdj700", "xdj1000", "cdj900nxs", "cdj2000nxs", "cdj900", "cdj2000"} <= set(on_disk)
+    assert {"cdj2000nxs2", "xdj1000mk2", "xdj700", "xdj1000", "cdj900nxs", "cdj2000nxs", "cdj850", "cdj900", "cdj2000"} <= set(on_disk)
 
 
 def test_default_first_then_newest_first():
@@ -49,11 +49,13 @@ def test_bring_up_models_have_no_gui_board():
 
 def test_every_profile_names_its_images_and_decodes_the_sparse_section():
     # No MODEL_EXPECTED made firmware.installed() vacuously true, and
-    # lzss_decode reads the section<N>.sparse.bin that srec_coverage writes.
+    # lzss_decode reads the section<N>.sparse.bin that srec_coverage writes,
+    # unless the profile names an image of its own.
     for mid in model.list_models():
         m = model.load(mid)
-        assert "extract/main_unpacked.bin" in [rel for rel, _ in m.expected], mid
-        if "lzss_decode" in m.fw_steps:
+        boot = m.main_flash if m.boots_flash else "main_unpacked.bin"
+        assert "extract/" + boot in [rel for rel, _ in m.expected], mid
+        if "lzss_decode" in m.fw_steps and m.main_packed[0].endswith(".sparse.bin"):
             assert "srec_coverage" in m.fw_steps[:m.fw_steps.index("lzss_decode")], mid
 
 

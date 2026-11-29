@@ -206,7 +206,7 @@ def test_deck_without_a_display_board_plans_its_snapshot(tree, tmp_path):
             os.makedirs(os.path.dirname(str(f)), exist_ok=True)
             open(str(f), "wb").close()
         argv = [str(qemu), "-kernel", str(kernel)]
-        reach = deck.plan_snapshot(tree, m, argv, {"SNAPSHOT": "loaded"})
+        reach = deck.plan_snapshot(tree, m, argv, {"SNAPSHOT": "loaded", "MAIN_IMAGE": str(kernel)})
         assert reach and "--reach" in reach and "-monitor" in argv
 
 

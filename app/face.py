@@ -4,15 +4,22 @@
 The CDJ-2000NXS2's face is laid out in layout.py and drawn by art.py. Every
 other player gets a file instead: its size and the position of every part in
 millimetres from the top left of the chassis (measured on the manual's
-top-down drawing), and its controls. A control with `off` and `mask` is a
-report bit the firmware's panel decoder turns into a key the firmware names;
-one without is drawn dark and does nothing, because no signal is known for it.
-A control with `lamp` [byte, mask] lights while MAIN's frame to the panel MCU
-sets that bit, measured on the player; one without never lights.
+top-down drawing), and its controls. A control with `off` and `mask` sends
+a report bit the firmware's panel decoder recognizes. A control with
+`lamp` [byte, mask] lights while MAIN's frame to the panel MCU sets that bit;
+a third value names the status page the bit is in, on a board that sends more
+than one (`pnl<N>`). A standalone lamp has geometry and a `lamp` entry.
+A knob with `level` sets that report byte to its position, 0-255.
 A lever (`latch`) stays where it was put: a click holds its bit, the next one
 lets go.
+
+A chassis that is not drawn the common way names its art class in `art`, and
+a jog with a display of its own names the decoder of that display's fields in
+`jog.display`, both as "module.Class" of a module in the face's own folder,
+app/faces/<model>/.
 """
 
+import importlib
 import json
 import os
 from dataclasses import dataclass
@@ -38,7 +45,8 @@ class FaceKey:
     symbol: str = ""
     font: int = 9
     latch: bool = False
-    lamp: tuple | None = None       # the panel frame's (byte, mask) that lights it
+    lamp: tuple | None = None       # (byte, mask) or (byte, mask, status page)
+    level: int | None = None        # the report byte a knob sets to its position
 
     @property
     def wired(self):
@@ -86,6 +94,9 @@ class Face:
     frame: tuple | None = None      # the LCD's pixels as the board draws them
     jog_counter: dict | None = None # the platter's report scale, where the jog counter has been measured
     slider_off: int | None = None   # the report byte of the tempo slider's position word, where it has been measured
+    slider_invert: bool = False     # the slider's word falls as it moves towards '+'
+    jog_display: str = ""           # the decoder of the jog's own display, "module.Class"
+    art: str = ""                   # the art class of a chassis drawn its own way, "module.Class"
 
     @property
     def lcd(self):
@@ -127,6 +138,10 @@ def _units(values):
     return tuple(v * UNITS_PER_MM for v in values)
 
 
+def _own(model, ref):
+    return "faces.%s.%s" % (model, ref) if ref else ""
+
+
 def load(model):
     with open(os.path.join(HERE, "faces", model + ".json"), encoding="utf-8") as f:
         d = json.load(f)
@@ -136,19 +151,22 @@ def load(model):
                     off=int(k["off"], 16) if k.get("off") else None, mask=k.get("mask"),
                     keycap=k.get("keycap", ""), kind=k.get("kind", "rect"), color=k.get("color", ""),
                     symbol=k.get("symbol", ""), font=k.get("font", 9), latch=k.get("latch", False),
-                    lamp=(int(k["lamp"][0], 16), k["lamp"][1]) if "lamp" in k else None)
+                    lamp=(int(k["lamp"][0], 16), *k["lamp"][1:]) if "lamp" in k else None,
+                    level=int(k["level"], 16) if k.get("level") else None)
             for k in d["keys"]]
     r, jog, sl, touch = d["rotary"], d["jog"], d["slider"], d.get("touch")
     return Face(
-        title=d["title"], size=_units(d["size"]), panel=_units(d["panel"]), screen=_units(d["screen"]),
+        title=d["title"], art=_own(model, d.get("art", "")), size=_units(d["size"]), panel=_units(d["panel"]), screen=_units(d["screen"]),
         needle=_units(d["needle"]) if d.get("needle") else None,
         rotary=_units(r["center"]), rotary_radius=r["radius"] * UNITS_PER_MM,
         rotary_off=int(r["turn_off"], 16) if "turn_off" in r else None,
         jog=_units(jog["center"] + [jog["radius"]]), platter_radius=jog["platter"] * UNITS_PER_MM,
         jog_counter=jog.get("counter"),
+        jog_display=_own(model, jog.get("display", "")),
         slider=_units([sl["x"], sl["top"], sl["bottom"]] + sl["cap"]),
         slider_pad=_units(sl["pad"]) if "pad" in sl else None, zero_mark=sl.get("zero_mark", True),
         slider_off=int(sl["report"], 16) if "report" in sl else None,
+        slider_invert=bool(sl.get("invert", False)),
         keys=keys,
         slots=[_units(box) for box in d["slots"]],
         printed=[_units(t[:2]) + (t[2], t[3]) for t in d["print"]],
@@ -162,3 +180,9 @@ def load(model):
         name_at=_units(d["name"]) if d.get("name") else None,
         standby_icon=_units(d["standby_icon"]) if "standby_icon" in d else Face.standby_icon,
         frame=tuple(d["frame"]) if "frame" in d else tuple(touch["size"]) if touch else None)
+
+
+def named(ref):
+    """The class a face names as "module.Class", from its folder in app/faces/."""
+    module, _, name = ref.rpartition(".")
+    return getattr(importlib.import_module(module), name)

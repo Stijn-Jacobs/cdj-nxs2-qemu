@@ -262,7 +262,8 @@ def test_a_snapshot_is_keyed_by_the_audio_device_and_the_dsp_module(tmp_path):
 
     def point_dir(audio, module):
         argv = [str(tmp_path / "qemu"), "-kernel", str(tmp_path / "kernel")] + (["-audio", audio] if audio else [])
-        env = {"SNAPSHOT": "idle", "C66X_JIT": str(tmp_path / module) if module else ""}
+        env = {"SNAPSHOT": "idle", "MAIN_IMAGE": str(tmp_path / "kernel"),
+               "C66X_JIT": str(tmp_path / module) if module else ""}
         return deck.plan_snapshot(lay, m, argv, dict(env))[-1]
 
     assert point_dir("a", "m1.so") == point_dir("a", "m1.so")

@@ -69,6 +69,10 @@ class Model:
         self.id = model_id
         self.title = values["MODEL_TITLE"]
         self.main_machine = values["MODEL_MAIN_MACHINE"]
+        self.main_arch = values.get("MODEL_MAIN_ARCH") or "sh4"
+        self.main_boot = values.get("MODEL_MAIN_BOOT") or "kernel"
+        self.main_flash = values.get("MODEL_MAIN_FLASH") or "flash.bin"
+        self.container = values.get("MODEL_CONTAINER", "")
         self.gui_machine = values.get("MODEL_GUI_MACHINE", "")
         self.extract = values["MODEL_EXTRACT"]
         self.fw_version = values["MODEL_FW_VERSION"]
@@ -77,6 +81,8 @@ class Model:
         self.main_section = values["MODEL_MAIN_SECTION"]
         self.gui_section = values.get("MODEL_GUI_SECTION") or "1"
         self.main_lzss = values["MODEL_MAIN_LZSS"]
+        self.main_packed = (values.get("MODEL_MAIN_PACKED")
+                            or "section%s.sparse.bin %s" % (self.main_section, self.main_lzss)).split()
         self.main_base = int(values["MODEL_MAIN_BASE"], 0)
         self.ram_snapshot = values.get("MODEL_RAM_SNAPSHOT", "")
         self.update_window_end = int(values["MODEL_UPDATE_WINDOW_END"], 0) if values.get("MODEL_UPDATE_WINDOW_END") else None
@@ -84,6 +90,8 @@ class Model:
         self.display_upd = values.get("MODEL_DISPLAY_UPD", "")
         self.display_flash = values.get("MODEL_DISPLAY_FLASH", "")
         self.launch = values.get("MODEL_LAUNCH") or "rig"
+        self.build = (values.get("MODEL_BUILD", "").split()
+                      or (["main", "display", "dsp"] if self.launch == "rig" else ["main"]))
         self.app_face = values.get("MODEL_APP_FACE", "")
         self.dsp_idle = values.get("MODEL_DSP_IDLE", "")
         self.dsp_idle_knob = values.get("MODEL_DSP_IDLE_KNOB") or "CDJ_C6747_IDLE"
@@ -103,6 +111,16 @@ class Model:
         """The two-board real-DSP rig (rig.py); any other model starts as one
         MAIN emulator (deck.py)."""
         return self.launch == "rig"
+
+    @property
+    def main_is_eb(self):
+        """Whether MAIN runs on the big-endian SH emulator (qemu-system-sh4eb)."""
+        return self.main_arch == "sh4eb"
+
+    @property
+    def boots_flash(self):
+        """Whether MAIN boots from NOR flash (-drive if=pflash) rather than -kernel."""
+        return self.main_boot == "flash"
 
     @property
     def has_dsp_module(self):

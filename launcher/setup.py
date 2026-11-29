@@ -36,9 +36,9 @@ options:
   --skip-dsp             leave step 5 out (./start.sh says how to build the module later)
   --reconfigure          ask the step 6 and 7 questions again
   --model <id>           the player: cdj2000nxs2 (default) or an older one in models/;
-                         asked when not given. An older player gets steps 1-4
-                         and a one-window start: no mods or deck setup, and a
-                         DSP module (step 5) for the ones with a DSP profile
+                         asked when not given. An older player gets steps 1-4,
+                         the mods made for it (step 7) and a DSP module (step 5)
+                         for the ones with a DSP profile; step 6 asks nothing
   --firmware <file>      your update file for that player (re-installs the images);
                          C2KNXS2.UPD for the CDJ-2000NXS2
   --any-firmware         with --firmware: install any update for that player, not just the
@@ -64,7 +64,7 @@ import sys
 import tempfile
 import time
 
-from . import baken, chain, conf, dsp_module, firmware, host, model, mods, pythons
+from . import baken, chain, conf, dsp_module, firmware, host, model, mods, pythons, qemudata
 from .console import Console, dropped_path, stdin_is_tty
 from .layout import Layout
 
@@ -241,7 +241,7 @@ class Setup:
         if self.model.id != stored and not o.dry and os.path.isfile(self.lay.conf):
             conf.save(self.lay.conf, dict(self.values, CDJ_MODEL=self.model.id))
         if not self.model.is_rig:
-            con.info("player: %s (one window; no mods or deck setup%s)"
+            con.info("player: %s (one window; no deck setup%s)"
                      % (self.model.title, "" if self.model.has_dsp_module else ", no DSP code"))
 
     @property
@@ -410,30 +410,59 @@ class Setup:
         if self.cores < 4:
             con.warn("%d CPU threads: one deck may not keep up with real time" % self.cores)
 
-    def binaries(self):
+    def outputs(self):
+        """{build.sh phase: the file it builds} for the three emulator phases."""
         sfx = host.exe_suffix()
+        return {"main": os.path.join(host.native(self.c["QEMU_BUILD"]), "qemu-system-sh4" + sfx),
+                "display": os.path.join(host.native(self.c["QEMU_EB_BUILD"]), "qemu-system-sh4eb" + sfx),
+                "dsp": os.path.join(self.jit_libdir, "libc66x.so")}
+
+    def binaries(self):
         if self.lay.packaged:
             main, gui = self.lay.qemu_binaries()
             return main, gui, os.path.join(self.lay.runtime, "qemu", "libc66x.so")
+        out = self.outputs()
         if not self.model.is_rig:
-            return os.path.join(host.native(self.c["QEMU_BUILD"]), "qemu-system-sh4" + sfx), "", ""
-        return (os.path.join(host.native(self.c["QEMU_BUILD"]), "qemu-system-sh4" + sfx),
-                os.path.join(host.native(self.c["QEMU_EB_BUILD"]), "qemu-system-sh4eb" + sfx),
-                os.path.join(self.jit_libdir, "libc66x.so"))
+            # A big-endian MAIN runs on the display board's sh4eb build.
+            return out["display" if self.model.main_is_eb else "main"], "", ""
+        return out["main"], out["display"], out["dsp"]
+
+    def repair_display_data(self, gui):
+        """The display-board QEMU needs its keymaps before its VNC server starts,
+        and the deck's screen is that VNC server. A development build leaves the
+        keymaps in qemu-bundle/ as links into a source tree that was never
+        installed, so the links dangle and QEMU refuses to start: the deck then
+        waits for a screen that never comes. Copy real files in their place."""
+        con = self.con
+        if not gui or not os.path.exists(gui):
+            return
+        if getattr(self.o, "dry", False):
+            con.dim("display keymaps: would be copied beside %s" % os.path.basename(gui))
+            return
+        try:
+            written = qemudata.ensure_keymaps(gui, self.c["QEMU_EB_BUILD"],
+                                              source_tree=os.path.join(self.lay.root, "qemu-src"))
+        except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
+            con.fail("display keymaps: %s" % exc)
+            return
+        con.dim("display keymaps: %d copied beside %s" % (len(written), os.path.basename(gui)))
 
     def step_build(self):
         con, o, lay = self.con, self.o, self.lay
         con.step(2, "Build the emulators")
-        main, gui, dsp = self.binaries()
+        main, gui, _ = self.binaries()
         if lay.packaged:
             con.good("prebuilt: %s" % os.path.dirname(main))
             return
-        con.info("build trees: %s%s" % (self.c["QEMU_BUILD"],
-                                         ", " + self.c["QEMU_EB_BUILD"] if self.model.is_rig else ""))
+        con.info("build trees: %s" % ", ".join(self.c[knob] for phase, knob in
+                                               (("main", "QEMU_BUILD"), ("display", "QEMU_EB_BUILD"))
+                                               if phase in self.model.build))
         if o.skip_build:
             con.dim("skipped (--skip-build)")
+            self.repair_display_data(gui)
             return
         bash = host.find_bash() or "bash"
+        out = self.outputs()
         phases = (
             (1, "source", os.path.join(lay.root, "qemu-src", "hw", "sh4"),
              "needs git and network access to gitlab.com; delete a half-cloned qemu-src/ and retry",
@@ -441,17 +470,17 @@ class Setup:
             (2, "patches", "",
              "a patch that does not apply means qemu-src/ is not a clean v11.1.2: delete it and re-run",
              "this project's patches to QEMU"),
-            (3, "main", main,
+            (3, "main", out["main"],
              "a missing library shows as a meson 'Dependency ... not found' above; step 1 lists the package",
              "the MAIN emulator (SH-4 + the player boards; the long one, 10-40 min)"),
-            (4, "display", gui,
+            (4, "display", out["display"],
              "same toolchain as 2.3; if that worked, look for a disk-full or gtk3 error above",
-             "the display-board emulator (SH-2A)"),
-            (5, "dsp", dsp, "the DSP library needs only gcc and make",
+             "the SH-2A emulator (the display board, and an SH-2A MAIN)"),
+            (5, "dsp", out["dsp"], "the DSP library needs only gcc and make",
              "the DSP core library for the run-time JIT"),
         )
         for n, name, artifact, hint, label in phases:
-            if not self.model.is_rig and name in ("display", "dsp"):
+            if name in out and name not in self.model.build:
                 continue
             if artifact and os.path.exists(artifact) and not o.rebuild:
                 con.good("%s  %s(already built: %s)%s" % (label, con.D, artifact, con.N))
@@ -462,6 +491,7 @@ class Setup:
             if not con.run_phase(label, log, hint, [bash, host.posix(os.path.join(lay.emu, "build.sh")), name],
                                  rel=lay.emu, env=env):
                 con.die("the build stopped at phase 2.%d" % n)
+        self.repair_display_data(gui)
 
     def step_firmware(self):
         con, o, lay, m = self.con, self.o, self.lay, self.model

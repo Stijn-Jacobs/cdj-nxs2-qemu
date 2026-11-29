@@ -195,8 +195,12 @@ def main():
             die('%s targets section %d, but this update only has %d'
                 % (target, idx + 1, len(sections)))
         section = sections[idx]
-        header, declared, avail, image = decode(section, fw)
-        version = section_version(header)
+        container = modelfw.container(fw)
+        if container:
+            image, version = container.decode(section), container.version(section)
+        else:
+            header, declared, avail, image = decode(section, fw)
+            version = section_version(header)
         mods = mod.mods_for(model)
         usable = []
         for name in target_names:
@@ -211,8 +215,11 @@ def main():
         patched = mod.patch(image, usable, model, report, spans.setdefault(target, {})) if usable else image
         if patched == image:
             continue
-        profiles[target] = mod.PATCH_SETS[model].profile
-        sections[idx] = encode(section, patched, fw)
+        if hasattr(mod, 'PATCH_SETS') and model in mod.PATCH_SETS:
+            profiles[target] = mod.PATCH_SETS[model].profile
+        elif target == 'main':
+            profiles[target] = validate.default_main_profile(model)
+        sections[idx] = container.encode(section, patched) if container else encode(section, patched, fw)
         print('patch_update: section %d (%s, Ver%s) %d -> %d bytes'
               % (idx + 1, target, version, len(section), len(sections[idx])))
 

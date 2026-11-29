@@ -51,8 +51,8 @@ def test_an_older_player_is_offered_no_mod_until_it_has_a_patch(model_id):
     assert keys(model_id) == []
 
 
-def test_the_xdj700_is_offered_the_track_filter_and_the_nxs2_is_not():
-    assert keys("xdj700") == ["track_filter"]
+def test_the_xdj700_is_offered_key_shift_and_the_track_filter_and_the_nxs2_not_the_filter():
+    assert keys("xdj700") == ["key_shift", "track_filter"]
     assert "track_filter" not in keys("cdj2000nxs2")
 
 
@@ -480,7 +480,7 @@ def test_the_xdj700_track_filter_takes_the_shell_room_and_is_left_as_it_is_when_
     report = {}
     once = patch_main.patch(stock, ["trackfilter"], "xdj700", report)
     assert report["trackfilter"][0] == "applied"
-    assert hashlib.sha256(once).hexdigest() == "856d2f508b9055fd2e471237a445bc4278cfc9418a8aed22646c6f3ae9d0b14d"
+    assert hashlib.sha256(once).hexdigest() == "4ce9d69074166cbbca6d41321c4ee27166f471c52c6cfcd83a1eaaf7fe97cca8"
     shell = slice(0x08B4B67E - 0x08000000, 0x08B4BB0E - 0x08000000)
     assert once[shell] != stock[shell]
     assert patch_main.patch(once, ["trackfilter"], "xdj700") == once

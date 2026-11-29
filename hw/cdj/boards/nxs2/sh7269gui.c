@@ -3452,7 +3452,12 @@ static void vdcsys_init(MemoryRegion *sysmem, SuperHCPU *cpu)
 #define GUI_SDRAM_SIZE      (64 * MiB)      /* CS3 SDRAM                       */
 #define GUI_OCRAM_BASE      0x1C000000      /* on-chip large-capacity RAM      */
 #define GUI_OCRAM_SIZE      0x280000        /* 2.5 MB, manual table 47.2       */
-#define GUI_IMAGE_BASE      0x0E500000      /* a load-table destination        */
+/*
+ * The image loads into the SDRAM itself: the firmware DMAs list thumbnails
+ * between 0x0E5xxxxx buffers through the uncached 0x2C mirror, so a separate
+ * RAM block here would leave the CPU and the DMAC looking at different bytes.
+ */
+#define GUI_IMAGE_BASE      0x0E500000
 #define GUI_ONCHIP_BASE     0xFFF80000
 /*
  * On-chip RAM stops at 0xFFFC0000, where the peripherals begin; a RAM region
@@ -3876,7 +3881,6 @@ static void sh7269gui_init(MachineState *machine)
     MemoryRegion *sysmem = get_system_memory();
     MemoryRegion *sdram = g_new(MemoryRegion, 1);
     MemoryRegion *sdram_mirror = g_new(MemoryRegion, 1);
-    MemoryRegion *imgmem = g_new(MemoryRegion, 1);
     MemoryRegion *onchip = g_new(MemoryRegion, 1);
     Sh7269ResetData *reset_info;
     SuperHCPU *cpu;
@@ -3920,10 +3924,6 @@ static void sh7269gui_init(MachineState *machine)
         memory_region_add_subregion(sysmem, GUI_OCRAM_BASE, sdram_mirror);
         memory_region_add_subregion(sysmem, 0x3C000000, m3c);
     }
-
-    memory_region_init_ram(imgmem, NULL, "sh7269.image", 32 * MiB,
-                           &error_fatal);
-    memory_region_add_subregion(sysmem, GUI_IMAGE_BASE, imgmem);
 
     memory_region_init_ram(onchip, NULL, "sh7269.onchip", GUI_ONCHIP_SIZE,
                            &error_fatal);

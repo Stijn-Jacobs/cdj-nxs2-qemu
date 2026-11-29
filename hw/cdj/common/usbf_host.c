@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "cdj.h"
+#include "cdj_usbf.h"
 #include "cdj_getenv.h"
 #include "cdj_panelkeys.h"
+#include "qemu/timer.h"
+#include "hw/usb/usb.h"
 /*
  * A host on the rear USB port. It enumerates the deck the way a PC does and
  * then relays the MIDI and HID endpoints over UDP, so a program on the

@@ -37,17 +37,167 @@ import struct
 
 import sigpatch
 
+class _C6xProgram:
+    """What the two C6x profile kinds share: 32-bit little-endian words,
+    addressed by byte."""
+    __slots__ = ()
+    WORD = 4                # bytes of a program word in MAIN
+    STEP = 4                # DSP address units a word takes
+
+    def probe(self):
+        return struct.pack('<%dI' % len(self.head), *self.head)
+
+    def get(self, buf, off):
+        return struct.unpack_from('<I', buf, off)[0]
+
+    def put(self, buf, off, value):
+        struct.pack_into('<I', buf, off, value)
+
+    def code_words(self, raw):
+        return words_of(raw)
+
+    def verify(self, blob):
+        """What would stop the DSP booting the program `blob`, as a list."""
+        return []
+
+
 # load     DSP address the block is copied to
 # length   bytes of the block
 # head     the block's first words, which find it in MAIN
 # free     (start, end) DSP addresses of an erased run code may be placed in
-DspProfile = collections.namedtuple('DspProfile', 'load length head free')
+class DspProfile(_C6xProgram, collections.namedtuple('DspProfile', 'load length head free')):
+    __slots__ = ()
+    ROOM = 'free run'
+    ROOM_KIND = 'dspfree'
+
+    def room(self):
+        return self.free[0] + EDGE, self.free[1] - EDGE
+
+    def room_free(self, blob, words):
+        return set(words) == {ERASED}
+
+    def room_problem(self, blob, stock, lo, hi):
+        if set(stock) != {0xFF}:
+            return 'not erased'
+        if not (self.free[0] + EDGE <= lo and hi <= self.free[1] - EDGE):
+            return 'not inside the erased run %#x-%#x, %d bytes from its ends' % (self.free + (EDGE,))
+        return None
+
+    def offset(self, blob, addr, size):
+        if self.load <= addr and addr + size <= self.load + self.length:
+            return addr - self.load
+        return None
+
+    def address(self, blob, offset):
+        return self.load + offset
+
+    def references(self, blob, lo, hi):
+        return references(blob, self.load, lo, hi)
+
 
 # head     the table's first words (entry point, first section header), which find it in MAIN
 # length   bytes of the table, its terminator included
 # cave     (start, end, sha256 of the stock bytes): DSP addresses of code nothing in the
 #          program reaches, which code may be placed in
-DspTable = collections.namedtuple('DspTable', 'head length cave')
+class DspTable(_C6xProgram, collections.namedtuple('DspTable', 'head length cave')):
+    __slots__ = ()
+    ROOM = 'cave'
+    ROOM_KIND = 'dspcave'
+
+    def room(self):
+        return self.cave[:2]
+
+    def room_free(self, blob, words):
+        return cave_is_stock(self, blob)
+
+    def room_problem(self, blob, stock, lo, hi):
+        if not (self.cave[0] <= lo and hi <= self.cave[1]):
+            return 'not inside the cave %#x-%#x' % self.cave[:2]
+        if not cave_is_stock(self, blob):
+            return 'in a cave that does not hold the code of the firmware it was found in'
+        return None
+
+    def offset(self, blob, addr, size):
+        for load, at, length in sections(blob):
+            if load <= addr and addr + size <= load + length:
+                return at + addr - load
+        return None
+
+    def address(self, blob, offset):
+        for load, at, size in sections(blob):
+            if at <= offset < at + size:
+                return load + offset - at
+        raise sigpatch.NotApplied('offset %#x of the boot table is no section byte' % offset)
+
+    def references(self, blob, lo, hi):
+        return sorted(set(ref for load, at, size in sections(blob)
+                          for ref in references(blob[at:at + (size & ~3)], load, lo, hi)))
+
+
+# A DSP56300-family program MAIN sends over SHI as a boot sequence: seg_count
+# contiguous segments of [3-byte BE word count, 3-byte BE load address, the
+# words], each word 3 bytes big-endian and one address unit. All but the last
+# segment are stage loaders that re-enter the bootstrap ROM.
+# head      the first words, which find it in MAIN
+# length    bytes of the sequence
+# seg_count its segments
+# free      (start, end) P addresses of zeroed space in the last segment code
+#           may be placed in, or None
+class DspShiProfile(collections.namedtuple('DspShiProfile', 'head length seg_count free',
+                                           defaults=(4, None))):
+    __slots__ = ()
+    WORD = 3
+    STEP = 1
+    ROOM = 'zeroed vector space'
+    ROOM_KIND = 'dspfree'
+
+    def probe(self):
+        return b''.join(w.to_bytes(3, 'big') for w in self.head)
+
+    def get(self, buf, off):
+        return int.from_bytes(buf[off:off + 3], 'big')
+
+    def put(self, buf, off, value):
+        buf[off:off + 3] = value.to_bytes(3, 'big')
+
+    def code_words(self, raw):
+        return [int.from_bytes(raw[k:k + 3], 'big') for k in range(0, len(raw), 3)]
+
+    def verify(self, blob):
+        return verify_shi_boot(blob, self)
+
+    def room(self):
+        return self.free
+
+    def room_free(self, blob, words):
+        return set(words) == {0}
+
+    def room_problem(self, blob, stock, lo, hi):
+        if self.free is None or not (self.free[0] <= lo and hi <= self.free[1]):
+            return 'not inside the free range %#x-%#x' % (self.free or (0, 0))
+        if set(stock) != {0}:
+            return 'not zero-erased in stock'
+        return None
+
+    def offset(self, blob, addr, size):
+        seg_idx = self.seg_count - 1
+        if isinstance(addr, tuple):
+            seg_idx, addr = addr
+        _, count, load, data_off, _ = shi_segments(blob, self.seg_count)[seg_idx]
+        if load <= addr and addr * 3 + size <= (load + count) * 3:
+            return data_off + (addr - load) * 3
+        return None
+
+    def address(self, blob, offset):
+        for _, _, load, data_off, end_off in shi_segments(blob, self.seg_count):
+            if data_off <= offset < end_off:
+                return load + (offset - data_off) // 3
+        raise sigpatch.NotApplied('offset %#x is outside any DSP SHI segment' % offset)
+
+    def references(self, blob, lo, hi):
+        _, count, _, data_off, _ = shi_segments(blob, self.seg_count)[-1]
+        return shi_references(shi_words(blob, data_off, count), lo, hi)
+
 
 # what          human name, printed by --list
 # target        'dsp'
@@ -67,13 +217,68 @@ PAIR_WINDOW = 16
 
 def find_blob(data, profile):
     """File offset of the DSP program in MAIN."""
-    probe = struct.pack('<%dI' % len(profile.head), *profile.head)
-    hits = list(sigpatch.all_finds(data, probe))
+    hits = list(sigpatch.all_finds(data, profile.probe()))
     if len(hits) != 1:
         raise sigpatch.NotApplied('the DSP program was found %d times' % len(hits))
     if hits[0] + profile.length > len(data):
         raise sigpatch.NotApplied('the DSP program runs past the end of MAIN')
     return hits[0]
+
+
+def shi_segments(blob, seg_count=4):
+    """[(seg_idx, count, load_addr, data_off, end_off)] for a DSP56371 SHI sequence."""
+    segs = []
+    pos = 0
+    for idx in range(seg_count):
+        if pos + 6 > len(blob):
+            raise sigpatch.NotApplied('DSP SHI segment %d header is truncated' % (idx + 1))
+        count = int.from_bytes(blob[pos:pos + 3], 'big')
+        load = int.from_bytes(blob[pos + 3:pos + 6], 'big')
+        data_off = pos + 6
+        end_off = data_off + 3 * count
+        if count == 0 or end_off > len(blob):
+            raise sigpatch.NotApplied('DSP SHI segment %d (count %d) overflows container' % (idx + 1, count))
+        segs.append((idx, count, load, data_off, end_off))
+        pos = end_off
+    if pos != len(blob):
+        raise sigpatch.NotApplied('DSP SHI sequence ended at %#x, expected %#x' % (pos, len(blob)))
+    return segs
+
+
+def shi_words(blob, data_off, count):
+    return [int.from_bytes(blob[data_off + 3 * i:data_off + 3 * (i + 1)], 'big')
+            for i in range(count)]
+
+
+def shi_references(words, lo, hi):
+    """Addresses in `words` (DSP56371 24-bit P words) that jump/call into [lo, hi)."""
+    hits = []
+    for i, w in enumerate(words):
+        if (w & 0xFFF000) in (0x0C0000, 0x0D0000) and lo <= (w & 0xFFF) < hi:
+            hits.append(i)
+        if i > 0 and words[i - 1] in (0x0AF080, 0x0BF080) and lo <= w < hi:
+            hits.append(i - 1)
+    return sorted(set(hits))
+
+
+def verify_shi_boot(blob, profile):
+    """Verify the 4 DSP56371 SHI segments still pass bootloader re-entry and reset checks."""
+    try:
+        segs = shi_segments(blob, profile.seg_count)
+    except sigpatch.NotApplied as e:
+        return [str(e)]
+    errors = []
+    for idx, count, load, data_off, _ in segs:
+        words = shi_words(blob, data_off, count)
+        if idx < profile.seg_count - 1:
+            if count < 2 or words[-2:] != [0x0AF080, 0xFF0000]:
+                errors.append('segment %d does not end with JMP $FF0000 to re-enter bootstrap ROM' % (idx + 1))
+        else:
+            if count < 0x102:
+                errors.append('segment %d app is unexpectedly short (%d words)' % (idx + 1, count))
+            elif words[0] == 0:
+                errors.append('segment %d reset vector P:0000 is zeroed' % (idx + 1))
+    return errors
 
 
 def sections(blob):
@@ -87,33 +292,28 @@ def sections(blob):
         at += 8 + (size + 3 & ~3)
 
 
+def dsp_address(addr):
+    """The address of an edit, which on a segmented program may name its
+    segment as (segment, address)."""
+    return addr[1] if isinstance(addr, tuple) else addr
+
+
 def program_offset(profile, blob, addr, size=4):
     """Offset in the program found in MAIN of the `size` bytes at DSP address `addr`."""
-    if isinstance(profile, DspTable):
-        for load, at, length in sections(blob):
-            if load <= addr and addr + size <= load + length:
-                return at + addr - load
-    elif profile.load <= addr and addr + size <= profile.load + profile.length:
-        return addr - profile.load
-    raise sigpatch.NotApplied('%#x is outside the DSP program' % addr)
+    off = profile.offset(blob, addr, size)
+    if off is None:
+        raise sigpatch.NotApplied('%#x is outside the DSP program' % dsp_address(addr))
+    return off
 
 
 def program_address(profile, blob, offset):
     """The DSP address of the byte at `offset` of the program found in MAIN."""
-    if not isinstance(profile, DspTable):
-        return profile.load + offset
-    for load, at, size in sections(blob):
-        if at <= offset < at + size:
-            return load + offset - at
-    raise sigpatch.NotApplied('offset %#x of the boot table is no section byte' % offset)
+    return profile.address(blob, offset)
 
 
 def program_references(profile, blob, lo, hi):
-    """references() over the whole program, for a boot table each section with its own load address."""
-    if not isinstance(profile, DspTable):
-        return references(blob, profile.load, lo, hi)
-    return sorted(set(ref for load, at, size in sections(blob)
-                      for ref in references(blob[at:at + (size & ~3)], load, lo, hi)))
+    """Addresses in the program that point into [lo, hi)."""
+    return profile.references(blob, lo, hi)
 
 
 def cave_is_stock(profile, blob):
@@ -207,37 +407,37 @@ def patch(profile, data, mods, names, tag='dsppatch', report=None, spans=None, b
     taken = []
 
     def offset(addr):
-        return start + program_offset(profile, blob, addr)
+        return start + program_offset(profile, blob, addr, profile.WORD)
 
     def word(addr):
-        return struct.unpack_from('<I', out, offset(addr))[0]
+        return profile.get(out, offset(addr))
 
     def plan(mod):
         """(edits to write, pieces of code to write, whether it is all there
         already); NotApplied when the mod cannot go in."""
-        table = isinstance(profile, DspTable)
-        low, high = profile.cave[:2] if table else (profile.free[0] + EDGE, profile.free[1] - EDGE)
+        room = profile.room()
         writes, pieces, here = [], [], 0
-        for addr, old, new in mod.edits:
+        for edit in mod.edits:
+            addr, old, new = edit if len(edit) == 3 else ((edit[0], edit[1]),) + tuple(edit[2:])
             if word(addr) == new:
                 here += 1
             elif word(addr) == old:
                 writes.append((addr, new))
             else:
                 raise sigpatch.NotApplied('the word at %#x is %#x, neither the stock %#x nor %#x'
-                                          % (addr, word(addr), old, new))
+                                          % (dsp_address(addr), word(addr), old, new))
         for addr, code in mod.code:
             if isinstance(code, str):
                 with open(blob_path(code), 'rb') as f:
-                    code = words_of(f.read())
-            end = addr + 4 * len(code)
-            if not (low <= addr and end <= high):
+                    code = profile.code_words(f.read())
+            end = addr + profile.STEP * len(code)
+            if room is None or not (room[0] <= addr and end <= room[1]):
                 raise sigpatch.NotApplied('code at %#x is not inside the %s %#x-%#x'
-                                          % (addr, 'cave' if table else 'free run', low, high))
-            now = [word(addr + 4 * k) for k in range(len(code))]
+                                          % ((addr, profile.ROOM) + tuple(room or (0, 0))))
+            now = [word(addr + profile.STEP * k) for k in range(len(code))]
             if tuple(now) == tuple(code):
                 here += 1
-            elif cave_is_stock(profile, blob) if table else set(now) == {ERASED}:
+            elif profile.room_free(blob, now):
                 if program_references(profile, blob, addr, end):
                     raise sigpatch.NotApplied('the DSP program points into %#x-%#x' % (addr, end))
                 pieces.append((addr, code))
@@ -251,7 +451,8 @@ def patch(profile, data, mods, names, tag='dsppatch', report=None, spans=None, b
         mod = mods[name]
         try:
             writes, pieces, present = plan(mod)
-            ranges = [(a, a + 4) for a, _ in writes] + [(a, a + 4 * len(c)) for a, c in pieces]
+            ranges = ([(dsp_address(a), dsp_address(a) + profile.STEP) for a, _ in writes]
+                      + [(a, a + profile.STEP * len(c)) for a, c in pieces])
             clash = [r for r in ranges for t in taken if r[0] < t[1] and t[0] < r[1]]
             if clash:
                 raise sigpatch.NotApplied('it overlaps an earlier mod at %#x' % clash[0][0])
@@ -263,14 +464,17 @@ def patch(profile, data, mods, names, tag='dsppatch', report=None, spans=None, b
             print('%s: %s already applied' % (tag, mod.what))
             continue
         for addr, new in writes:
-            struct.pack_into('<I', out, offset(addr), new)
-            spans.setdefault(name, []).append((offset(addr), 4, 'dsp'))
+            profile.put(out, offset(addr), new)
+            spans.setdefault(name, []).append((offset(addr), profile.WORD, 'dsp'))
         for addr, code in pieces:
-            struct.pack_into('<%dI' % len(code), out, offset(addr), *code)
-            kind = 'dspcave' if isinstance(profile, DspTable) else 'dspfree'
-            spans.setdefault(name, []).append((offset(addr), 4 * len(code), kind))
+            for k, value in enumerate(code):
+                profile.put(out, offset(addr + profile.STEP * k), value)
+            spans.setdefault(name, []).append((offset(addr), profile.WORD * len(code), profile.ROOM_KIND))
         taken += ranges
         report[name] = ('applied', '')
         print('%s: %s, %d words changed and %d placed' % (tag, mod.what, len(writes),
                                                          sum(len(c) for _, c in pieces)))
+    errors = profile.verify(bytes(out[start:start + profile.length]))
+    if errors:
+        raise SystemExit('%s: the edited DSP program would not boot: %s' % (tag, '; '.join(errors)))
     return bytes(out)

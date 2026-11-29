@@ -456,7 +456,7 @@ def test_the_registry_row_switches_every_part_and_is_off_by_default():
     row = mod_row('key_shift')
     assert row.env.split('+')[0] == 'CDJ_MAIN_KEYSHIFT'
     assert set(row.env.split('+')) >= {'CDJ_MAIN_KEYSHIFT', 'CDJ_MAIN_KEYSHIFTPAD', 'CDJ_MAIN_KEYSHIFTLOAD'}
-    assert (row.on, row.off, row.default, row.models) == ('1', '0', 'off', 'cdj2000nxs2')
+    assert (row.on, row.off, row.default, row.models) == ('1', '0', 'off', 'cdj2000nxs2,xdj700')
 
 
 # -- the real image ----------------------------------------------------------------

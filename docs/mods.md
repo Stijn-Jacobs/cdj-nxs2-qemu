@@ -25,6 +25,14 @@ only the mods made for it.
 | mod | what it does |
 |---|---|
 | [`track_filter`](../mods/track_filter/README.md) | A long press of INFO in the track list shows only tracks within 6 % of the loaded deck's BPM. |
+| [`key_shift`](../mods/key_shift/README.md) | Key shift, CDJ-3000 style: hold MASTER TEMPO and touch pad A or B on the PERFORM screen to move the key a semitone down or up, pad C to reset. |
+
+**CDJ-850**
+
+| mod | what it does |
+|---|---|
+| [`tempo_wide`](../mods/tempo_wide/cdj850/patch.py) | WIDE tempo on USB: TEMPO cycles ±6 % → ±10 % → ±16 % → WIDE (±100 %) → ±6 %, and enables overflow-safe WIDE pitch scaling on USB. |
+| [`dsp_probe`](../mods/dsp_probe/cdj850/patch.py) | DSP56371 segment probe: routes a main-loop NOP slot in the audio DSP program through an unused vector subroutine (`P:$0080`). |
 
 Each mod has a page of its own: its knobs and what it patches. `osc` needs a relay on the emulator
 (`python3 scripts/net/osc_relay.py`, see its page); `ableton_link` is reached
@@ -71,9 +79,20 @@ exit; each mod's page gives its command, for example:
 python mods/patch_update.py C2KNXS2.UPD C2KNXS2-link.UPD ableton_link
 ```
 
+An update whose container is a flat flash image (the CDJ-850) is read and
+written through the converter its model profile names (`MODEL_CONTAINER`).
+Two checks of the player's own updater matter when you flash the result: the
+CDJ-850's service-mode updater skips an update whose version string equals the
+running one and reports it done, so give a repacked file a bumped version
+(`scripts/firmware/cdj850/repack.py --version`); and the boot loader only
+checks the 16-bit sum of the packed MAIN, which is why `validate.py` walks the
+code the boot and the update mode still need.
+
 MAIN has no scatter-load table of its own: it runs in place, so a mod's routine
 goes straight into a run of erased flash inside its own address space rather
-than being copied out to RAM the way a display patch is.
+than being copied out to RAM the way a display patch is. A MAIN image with no
+erased run worth the name gets its room from a cave instead (see
+[Adding a mod](#adding-a-mod)).
 
 Only a mod that is an actual firmware code patch is offered this way. An
 emulator-only knob such as `high_fps` or `live_clock` has nothing to write into
@@ -177,3 +196,92 @@ UDP send wrapper, ...). Words a mod's routines hand each other at the end of
 the free space (`FreeEnd`) belong to that mod; no two mods may take the same
 bytes, which the tests check. An emulator-only knob (`high_fps`) has just its
 `mod.conf` and page.
+
+### What a mod author needs per player
+
+| player | MAIN CPU | MAIN byte order | firmware mods target | update file(s) | DSP program mods |
+|---|---|---|---|---|---|
+| CDJ-2000NXS2 | SH-4A (SH7724) | little | 1.87 | `C2KNXS2.UPD` | yes (C6655 boot table) |
+| CDJ-2000NXS | SH-4A | little | 1.44 | `C2KNXS.UPD` | no |
+| CDJ-2000 | SH-4A | little | 4.33 | `C2KGUI.UPD`, `C2KDRIV.UPD`, `C2KMAIN.UPD`, `C2KPANL.UPD` | no |
+| CDJ-900NXS | SH-4A (SH7724) | little | 1.31 | `C900NXS.UPD` | no |
+| CDJ-900 | SH-4A | little | 4.32 | `C900GUI.UPD`, `C900DRIV.UPD`, `C900MAIN.UPD`, `C900PANL.UPD` | no |
+| XDJ-1000 | SH-4A (SH7724) | little | 1.13 | `XDJ1000.UPD` | no |
+| XDJ-1000MK2 | SH-4A (SH7724) | little | 1.45 | `XDJ1KMK2.UPD` | no |
+| XDJ-700 | SH-4A (SH7724) | little | 1.15 | `XDJ700.UPD` | yes (one block) |
+| CDJ-850 | SH7263 (SH-2A) | big | 1.13 | `C850MAIN.UPD`, one flat flash image | yes (DSP56371 SHI segments) |
+
+The version column is the firmware a player's mods were verified against;
+`patch_update.py` refuses another one without `--force-version`. Each player's
+shared firmware addresses and image profile are in `mods/players/<player>.py`.
+
+### Finding room for a routine
+
+Every MAIN image is an `ImageProfile` in its player file. Where the image has
+a long enough run of erased flash, routines are placed there. Where it has not
+(the XDJ-700, the CDJ-850: the `0xFF` runs are data or overlap runtime
+buffers), the profile names a `Cave`: the handlers of the kernel's debug shell
+(`show semaphore info` and its neighbours), which only the shell's command
+table points to. The patcher finds the cave by those name strings, checks that
+its bytes still hash to the stock value, and refuses another firmware version
+or a second claimant. The CDJ-850's cave is six handlers, 1,118 bytes.
+
+### Hooking code
+
+A `sigpatch.Mod` replaces a span of firmware code, found by its own
+instructions, with a jump to a routine in the free space. `sig` is the list of
+instruction halfwords around the span, in the CPU's byte order; a PC-relative
+`mov.l` matches on opcode and register, whatever its displacement. With
+`hook=True` the span is moved into a trampoline shared by every selected mod
+on the same site: it runs the original span first (its PC-relative loads
+rewritten to the trampoline's own pool), saves `r0` to `r7` on the stack, and
+calls each hook with `r4` pointing at the saved registers (`@(4*n,r4)` is
+`rn`; storing there changes what the firmware sees on return) and `r5` the
+stack pointer as the span left it. The jump needs 12 bytes, so `sig[start:end]`
+must cover that much; on the SH-2A the 32-bit instructions (`movi20`, the
+12-bit-displacement `mov`, the bit operations) must stay whole inside it.
+
+For a change to a constant, a table or a conditional branch, a `DataPatch`
+needs no routine: `table` is a byte string that occurs once and is not itself
+edited, `before` and `reach` bound the window searched around it, and each
+`Edit(old, new)` rewrites bytes inside that window. `kind='data'` marks a
+block the firmware reads as data (a USB descriptor), which may be larger than
+a call site.
+
+### Mods in the audio DSP program
+
+Where a player has a DSP profile in its player file, `dsppatch.DspMod` edits
+the program MAIN carries as data. Each edit names a 24- or 32-bit word of the
+program by its DSP address and the stock value it holds, and code goes into
+the program's own free space; a mod found half applied is left out. How the
+program sits in MAIN differs: the NXS2's is a boot table, the XDJ-700's one
+block, and the CDJ-850's four DSP56371 segments uploaded over SHI
+(`DspShiProfile`, found by the first words of the blob). On the CDJ-850,
+segments 1 to 3 are stage loaders that re-enter the DSP's bootstrap ROM and
+segment 4 is the application, with the zeroed words `P:$0080` to `P:$00FE`
+free for mod code (`code=((0x0080, 'name'),)`). `dsppatch.verify_shi_boot()`
+checks after patching that segments 1 to 3 still end in `JMP $FF0000`, that
+segment 4's reset vector is non-zero and that no stock instruction refers to
+the claimed space.
+
+### Boot-critical code
+
+`mods/bootcrit.py` walks the call graph from the hardware vectors and from
+the tasks that boot the deck, run the update mode, talk to the panel and
+display and mount the USB stick, and `validate.py` fails any patch that lands
+in what it reaches. A player's tasks are found by name in its task table; a
+player without a task of a given name simply lacks that root.
+
+### Commands
+
+```sh
+python3 mods/patch_update.py --model cdj850 --list        # mods of one player
+python3 mods/patch_main.py --assemble                     # .s -> .bin after editing a routine
+python3 mods/patch_update.py --model cdj850 C850MAIN.UPD C850MAIN_MOD.UPD tempo_wide dsp_probe
+python3 mods/validate.py --model cdj850 --stock C850MAIN.UPD C850MAIN_MOD.UPD
+python3 mods/patch_main.py --model cdj850 --flash extract/cdj850/flash_cdj850.bin flash_mod.bin tempowide
+```
+
+The last line patches an installed flash image for the emulator to boot
+instead of a real update. `python3 -m pytest tests/test_cdj850_mods.py` runs a
+player's mod tests, which include a live boot under `-icount`.

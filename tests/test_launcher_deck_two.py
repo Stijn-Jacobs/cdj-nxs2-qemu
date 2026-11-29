@@ -68,7 +68,7 @@ def test_only_the_first_deck_saves_a_snapshot_point(tree, tmp_path):
     for f in (qemu, kernel, tree.usb_image):
         open(str(f), "wb").close()
     tree.run = str(tmp_path)
-    env = {"SNAPSHOT": "loaded"}
+    env = {"SNAPSHOT": "loaded", "MAIN_IMAGE": str(kernel)}
     first, second = ([str(qemu), "-kernel", str(kernel)] for _ in range(2))
     assert deck.plan_snapshot(tree, m, first, dict(env), 1)
     assert deck.plan_snapshot(tree, m, second, dict(env), 2) is None and "-monitor" not in second
@@ -102,12 +102,12 @@ def test_dry_run_lists_both_decks(tree, monkeypatch, capsys):
     assert "A second deck" not in out
 
 
-def test_one_deck_still_says_a_second_one_is_skipped(tree, monkeypatch, capsys):
+def test_one_deck_says_controllers_are_skipped(tree, monkeypatch, capsys):
     m = _deck_tree(tree)
     monkeypatch.setattr(deck, "Layout", lambda: tree)
     assert deck.start(m, dict(QEMU), dry=True) == 0
     out = capsys.readouterr().out
-    assert "XDJ-1000MK2: one window with the USB stick. A second deck, MIDI controllers" in out
+    assert "XDJ-1000MK2: one window with the USB stick. MIDI controllers are a CDJ-2000NXS2 feature" in out
     assert out.count("would run:") == 1
 
 

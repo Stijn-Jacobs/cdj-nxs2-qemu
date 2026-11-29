@@ -260,7 +260,7 @@ def test_the_stock_point_follows_everything_that_shapes_the_machine(tmp_path):
         files[name] = tmp_path / name
         files[name].write_bytes(name.encode())
     argv = [str(files["qemu"]), "-M", "cdj900nxs", "-kernel", str(files["stock"])]
-    env = {"CDJ_ATA": "1", "C66X_JIT": str(files["m.so"])}
+    env = {"CDJ_ATA": "1", "MAIN_IMAGE": str(files["stock"]), "C66X_JIT": str(files["m.so"])}
 
     def point(media=str(files["stick"]), left_out=()):
         return deck.point_dir(str(tmp_path), argv, env, media, "idle", left_out)

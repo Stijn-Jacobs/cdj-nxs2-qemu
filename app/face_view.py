@@ -12,8 +12,9 @@ MCU digitises it (report bytes 0x16-0x19), or over VNC where the display
 board takes a pointer. The jog turns under the mouse like the NXS2's and, on
 a player whose counter has been measured (the face's `counter`), sends the
 platter's report fields; so does the tempo slider where the face names its
-report byte. On any other player the jog only turns on screen and the slider
-stays where the body draws it.
+report byte. A jog with a display of its own shows the fields the face's
+decoder reads from MAIN's panel frame, and a knob with a report byte (`level`)
+sends its position as a level.
 """
 
 import math
@@ -21,12 +22,14 @@ import time
 
 import pygame
 
-import art as ART
 import controls as C
+import face as F
 import gfx
-from face_art import FaceArt
+from face_art import make_face_art
 
 DETENT_DEG = 15
+LEVEL_DRAG_UNITS = 180
+LEVEL_WHEEL_STEP = 8
 
 
 def _angle(x, y, centre):
@@ -57,8 +60,15 @@ class FaceDeckView:
         if face.jog_counter:
             self.jog.start()
         self.grab_jog = None            # the angle the platter was last at
-        self.slider = C.WordSlider(self.send, face.slider_off) if face.slider_off is not None else None
+        self.slider = (C.WordSlider(self.send, face.slider_off, invert=face.slider_invert)
+                       if face.slider_off is not None else None)
         self.grab_slider = False
+        self.level_key = next((k for k in face.keys if k.level is not None), None)
+        self.level = 0
+        self.grab_level = None
+        self.jog_decoder = F.named(face.jog_display) if face.jog_display else None
+        self.jog_display = None
+        self.jog_display_layer = None
         self.finger = False             # the mouse is down on the touch screen
         self.scale = self.ratio = None
         self.surf = None
@@ -89,7 +99,7 @@ class FaceDeckView:
 
     def rescale(self, scale, ratio):
         self.scale, self.ratio = scale, ratio
-        self.art = FaceArt(self.px, self.face, f"DECK {self.number}")
+        self.art = make_face_art(self.px, self.face, f"DECK {self.number}")
         self.body = gfx.surface(self.art.body())
         self.surf = self.body.copy()
         x0, y0, x1, y1 = [round(v * self.px) for v in self.face.lcd]
@@ -102,14 +112,18 @@ class FaceDeckView:
         self._draw_cap()
         img, pos = self.art.centre_sprite(False)
         self.centre = (gfx.surface(img), pos)
-        self.warm = list(range(1, ART.Art.JOG_PHASES))
+        self.level_layer = None
+        if self.level_key:
+            self._draw_level()
+        self._draw_jog_display()
+        self.warm = list(range(1, self.art.JOG_PHASES))
         self._draw_select(False)
         for name in self.latched | self.lit:
             self._draw_key(self.face.key_named(name), name in self.latched)
         self.dirty = [self.surf.get_rect()]
 
     def _draw_jog(self):
-        img, pos = self.art.jog_sprite(self.jog.angle % ART.Art.JOG_PHASES)
+        img, pos = self.art.jog_sprite(self.jog.angle % self.art.JOG_PHASES)
         self.jog_layer = (gfx.surface(img), pos)
         self.dirty.append(pygame.Rect(pos, self.jog_layer[0].get_size()))
 
@@ -127,6 +141,29 @@ class FaceDeckView:
         self.slider.set((y - top) / (bottom - top))
         self.dirty.append(pygame.Rect(old, self.cap_layer[0].get_size()))
         self._draw_cap()
+
+    def _draw_level(self):
+        img, pos = self.art.level_sprite(self.level_key, self.level)
+        self.level_layer = (gfx.surface(img), pos)
+        self.dirty.append(pygame.Rect(pos, img.size))
+
+    def _set_level(self, value):
+        value = min(255, max(0, round(value)))
+        if value != self.level:
+            self.level = value
+            self.send(f"0x{self.level_key.level:02x}:{value}:0:lvl")
+            self._draw_level()
+
+    def _draw_jog_display(self):
+        if self.jog_display is None:
+            if self.jog_display_layer:
+                sprite, pos = self.jog_display_layer
+                self.dirty.append(pygame.Rect(pos, sprite.get_size()))
+            self.jog_display_layer = None
+        else:
+            img, pos = self.art.jog_display_sprite(self.jog_display)
+            self.jog_display_layer = (gfx.surface(img), pos)
+            self.dirty.append(pygame.Rect(pos, img.size))
 
     def _draw_select(self, down):
         img, pos = self.art.select_sprite(self.detents, down)
@@ -157,7 +194,8 @@ class FaceDeckView:
         s = self.surf
         s.set_clip(rect)
         s.blit(self.body, rect.topleft, area=rect)
-        for sprite, pos in filter(None, (self.jog_layer, self.cap_layer, self.centre)):
+        for sprite, pos in filter(None, (self.jog_layer, self.cap_layer, self.centre,
+                                         self.jog_display_layer, self.level_layer)):
             s.blit(sprite, pos)
         if self.lcd:
             s.blit(self.lcd, self.lcd_pos)
@@ -183,6 +221,11 @@ class FaceDeckView:
 
     def tick(self, now):
         self._light()
+        if self.jog_decoder:
+            display = self.jog_decoder.from_frame(self.link.latest_frame(now))
+            if display != self.jog_display:
+                self.jog_display = display
+                self._draw_jog_display()
         frame = self.screen.take_frame()
         if frame is None:
             if self.warm:
@@ -253,7 +296,9 @@ class FaceDeckView:
             self._touch(x, y, True)
             return
         key = self._key_at(x, y)
-        if key and key.wired and key.latch:
+        if key is not None and key is self.level_key:
+            self.grab_level = (y, self.level)
+        elif key and key.wired and key.latch:
             held = key.name not in self.latched
             self.latched.symmetric_difference_update({key.name})
             self.send(key.datagram("hold" if held else "rel"))
@@ -281,6 +326,10 @@ class FaceDeckView:
         if self.grab_slider:
             self._move_cap(y)
             return
+        if self.grab_level is not None:
+            start_y, initial = self.grab_level
+            self._set_level(initial + (start_y - y) * 255 / LEVEL_DRAG_UNITS)
+            return
         if self.grab_jog is not None:
             angle = _angle(x, y, self.face.jog)
             self.jog.turn(_turned(angle, self.grab_jog), time.monotonic())
@@ -306,6 +355,7 @@ class FaceDeckView:
             self.jog.release(time.monotonic())
         self.turning = self.grab_jog = None
         self.grab_slider = False
+        self.grab_level = None
         key, self.down_key = self.down_key, None
         if key:
             self.send(key.datagram("rel"))
@@ -315,7 +365,9 @@ class FaceDeckView:
         """One notch: +1 up, -1 down; wheel up moves up the list, over the
         jog it nudges the platter."""
         x, y = self.units(pos)
-        if self._in_jog(x, y):
+        if self.level_key and self.level_key.hit(x, y):
+            self._set_level(self.level + sign * LEVEL_WHEEL_STEP)
+        elif self._in_jog(x, y):
             self.jog.nudge(4.0 * sign, time.monotonic())
             self._draw_jog()
         else:
@@ -324,13 +376,15 @@ class FaceDeckView:
     def hover(self, pos):
         x, y = self.units(pos)
         key = self._key_at(x, y)
-        if key:
+        if key is not None and key is self.level_key:
+            text = f"{key.name.capitalize()}  ·  drag up/down or scroll to turn it"
+        elif key:
             parts = [key.name.capitalize()]
             if key.keycap:
                 parts.append(f"key {key.keycap}")
             if key.latch:
                 parts.append("click to flip it")
-            if not key.wired:
+            if not (key.wired or key.lamp):
                 parts.append("no known panel signal, not wired")
             text = "  ·  ".join(parts)
         elif self._in_touch_screen(x, y):

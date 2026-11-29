@@ -1,5 +1,5 @@
 diff --git a/target/sh4/cpu.c b/target/sh4/cpu.c
-index 7634246..2239ba6 100644
+index 76342469..68d8495d 100644
 --- a/target/sh4/cpu.c
 +++ b/target/sh4/cpu.c
 @@ -24,10 +24,12 @@
@@ -36,10 +36,50 @@ index 7634246..2239ba6 100644
  }
  
  static bool superh_cpu_has_work(CPUState *cs)
-@@ -244,12 +250,50 @@ static void sh7785_class_init(ObjectClass *oc, const void *data)
+@@ -144,8 +150,16 @@ static void superh_cpu_reset_hold(Object *obj, ResetType type)
+     env->fpscr = FPSCR_PR; /* value for userspace according to the kernel */
+     set_float_rounding_mode(float_round_nearest_even, &env->fp_status); /* ?! */
+ #else
+-    env->sr = (1u << SR_MD) | (1u << SR_RB) | (1u << SR_BL) |
++    env->sr = (1u << SR_MD) | (1u << SR_BL) |
+               (1u << SR_I3) | (1u << SR_I2) | (1u << SR_I1) | (1u << SR_I0);
++    /*
++     * RB selects SH-4's register bank. SH-2A has neither the bit nor banked
++     * R0-R7 (SH-2A Software Manual, section 2.2.2), so a reset that set it
++     * would run the boot on a shadow bank the core does not have.
++     */
++    if (!(env->features & SH_FEATURE_SH2A)) {
++        env->sr |= (1u << SR_RB);
++    }
+     env->fpscr = FPSCR_DN | FPSCR_RM_ZERO; /* CPU reset value according to SH4 manual */
+     set_float_rounding_mode(float_round_to_zero, &env->fp_status);
+     set_flush_to_zero(1, &env->fp_status);
+@@ -244,18 +258,85 @@ static void sh7785_class_init(ObjectClass *oc, const void *data)
      scc->cvr = 0x71440211;
  }
  
++/*
++ * A generic SH-2A: SH_FEATURE_SH2A turns on the 32-bit instructions. The
++ * PVR/PRR/CVR are placeholders; nothing on the translate or helper paths
++ * reads them.
++ */
++static void sh2a_cpu_initfn(Object *obj)
++{
++    CPUSH4State *env = cpu_env(CPU(obj));
++
++    env->id = SH_CPU_SH2A;
++    env->features = SH_FEATURE_SH2A;
++}
++
++static void sh2a_class_init(ObjectClass *oc, const void *data)
++{
++    SuperHCPUClass *scc = SUPERH_CPU_CLASS(oc);
++
++    scc->pvr = 0x00000000;
++    scc->prr = 0x00000000;
++    scc->cvr = 0x00000000;
++}
++
 +static uint32_t sh4_cdj_ring_sr(CPUState *cs)
 +{
 +    return cpu_env(cs)->sr;
@@ -87,7 +127,20 @@ index 7634246..2239ba6 100644
      cpu_exec_realizefn(cs, &local_err);
      if (local_err != NULL) {
          error_propagate(errp, local_err);
-@@ -269,9 +313,111 @@ static void superh_cpu_initfn(Object *obj)
+         return;
+     }
+ 
++    /*
++     * Every board resets its own CPU. A generic SH-2A can also run with no
++     * board at all (-M none), and then nothing else gives it its reset state.
++     */
++    if (cpu_env(cs)->id == SH_CPU_SH2A) {
++        cpu_reset(cs);
++    }
+     qemu_init_vcpu(cs);
+ 
+     scc->parent_realize(dev, errp);
+@@ -269,9 +350,111 @@ static void superh_cpu_initfn(Object *obj)
  }
  
  #ifndef CONFIG_USER_ONLY
@@ -200,3 +253,12 @@ index 7634246..2239ba6 100644
  };
  
  #include "hw/core/sysemu-cpu-ops.h"
+@@ -359,6 +542,8 @@ static const TypeInfo superh_cpu_type_infos[] = {
+                            sh7751r_cpu_initfn),
+     DEFINE_SUPERH_CPU_TYPE(TYPE_SH7785_CPU, sh7785_class_init,
+                            sh7785_cpu_initfn),
++    DEFINE_SUPERH_CPU_TYPE(TYPE_SH2A_CPU, sh2a_class_init,
++                           sh2a_cpu_initfn),
+ 
+ };
+ 

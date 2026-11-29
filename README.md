@@ -24,6 +24,9 @@ Pioneer DJ players on your computer, from the CDJ-2000 to the NXS2 and XDJ famil
     <td align="center"><a href="docs/img/decks/cdj2000nxs.png"><img src="docs/img/decks/cdj2000nxs.png" alt="CDJ-2000NXS screen playing a track" height="180"></a><br><sub>CDJ-2000NXS</sub></td>
     <td align="center"><a href="docs/img/decks/cdj2000.png"><img src="docs/img/decks/cdj2000.png" alt="CDJ-2000 screen playing a track" height="180"></a><br><sub>CDJ-2000</sub></td>
   </tr>
+  <tr>
+    <td align="center" colspan="3"><a href="docs/img/decks/cdj850.png"><img src="docs/img/decks/cdj850.png" alt="CDJ-850 screen playing a track, with time, BPM and a track overview" height="180"></a><br><sub>CDJ-850</sub></td>
+  </tr>
 </table>
 
 <sub>Screens captured from the emulator. Select one for full size.</sub>
@@ -36,8 +39,8 @@ player's own DSP program on an emulated DSP. Start two and they find each other
 on an emulated Pro DJ Link network, where MASTER and SYNC work between them.
 Plug in a MIDI controller and it plays them, or use the [virtual deck](docs/using-the-deck.md#virtual-deck).
 
-Seven older players have experimental emulation, with further models in
-development. The [status table](#supported-players) separates usable features
+Six older players are supported as well, and two more are experimental,
+with further models in development. The [status table](#supported-players) separates usable features
 from ongoing work.
 
 ## Features
@@ -87,20 +90,22 @@ These are the CDJ-2000NXS2's; the older players are covered under
 
 ## Supported players
 
-The CDJ-2000NXS2 is the fully supported player; the older models are
-experimental. Sound is on by default (`NOSOUND=1` turns it off). Screenshots
-show the firmware interface, not a claim of feature parity.
+The CDJ-2000NXS2 is the fully supported player. The XDJ-1000MK2, XDJ-700,
+XDJ-1000, CDJ-900NXS, CDJ-2000NXS and CDJ-2000 are supported: they play in real time with
+sound and their transport, tempo and jog work. The CDJ-900 and CDJ-850 are experimental. Sound
+is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware interface, not a claim of feature parity.
 
 | player | status | what works |
 |---|---|---|
 | **CDJ-2000NXS2** | ✅ Fully supported | Plays tracks from USB in real time with sound. Pro DJ Link, MIDI controllers and [mods](docs/mods.md). |
-| **XDJ-1000MK2** | 🧪 Experimental | Loads and plays from USB with the DSP module setup builds; an MP3 breaks up about every 6 s and MASTER TEMPO runs below real time. PLAY, CUE and touch work. Two decks link. |
-| **XDJ-700** | 🧪 Experimental | Loads and plays from USB with the DSP module setup builds; an MP3 breaks up about every 6 s and MASTER TEMPO runs below real time. Touch works. |
-| **XDJ-1000** | 🧪 Experimental | Loads and plays from USB in real time with the DSP module setup builds. MASTER TEMPO runs below real time. PLAY, CUE, tempo, jog and touch work. |
-| **CDJ-900NXS** | 🧪 Experimental | Loads and plays from USB with the DSP module setup builds, in real time until MASTER TEMPO is switched on. |
-| **CDJ-2000NXS** | 🧪 Experimental | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
+| **XDJ-1000MK2** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE, tempo, jog and touch work. Two decks link. |
+| **XDJ-700** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE, tempo, jog and touch work. Two decks link. |
+| **XDJ-1000** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE, tempo, jog and touch work. Two decks link. |
+| **CDJ-900NXS** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE and tempo work. Two decks link. |
+| **CDJ-2000NXS** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
 | **CDJ-900** | 🧪 Experimental | Loads and plays from USB; its display shows the overview, playhead and time. |
-| **CDJ-2000** | 🧪 Experimental | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
+| **CDJ-2000** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
+| **CDJ-850** | 🧪 Experimental | Browses and plays from USB with sound. CUE, loops, tempo fader and jog work. The virtual deck shows the blue display and jog readout. |
 
 <!-- feature-matrix:start -->
 <details>
@@ -114,40 +119,35 @@ show the firmware interface, not a claim of feature parity.
 | USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Playback** | | | | | | | | |
 | Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ |
-| Real time with the setup DSP module | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ⚠️<sup>2</sup> | ✅ | · | ✅ |
+| Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 | **Display** | | | | | | | | |
 | Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Transport** | | | | | | | | |
-| PLAY / pause | ✅ | ✅ | ⚠️<sup>3</sup> | ✅ | ⚠️<sup>3</sup> | ✅ | ✅ | ✅ |
-| CUE | ✅ | ✅ | · | ✅ | · | ✅ | · | ✅ |
+| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 | **Tempo** | | | | | | | | |
 | Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
-| MASTER TEMPO | ⚠️<sup>4</sup> | ⚠️<sup>5</sup> | ⚠️<sup>5</sup> | ⚠️<sup>5</sup> | ⚠️<sup>5</sup> | · | · | · |
+| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · |
 | **Jog** | | | | | | | | |
 | Pitch bend | ✅ | · | · | ✅ | · | ✅ | · | ✅ |
-| Vinyl / scratch | ⚠️<sup>6</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
+| Vinyl / scratch | ⚠️<sup>1</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 | Needle search | ✅ | · | · | · | ➖ | · | ➖ | · |
 | **Performance** | | | | | | | | |
 | Hot cues | ✅ | · | · | · | ➖ | · | ➖ | · |
-| Loops | ⚠️<sup>7</sup> | · | · | · | · | · | · | · |
+| Loops | ⚠️<sup>2</sup> | · | · | · | · | · | · | · |
 | Beat jump | · | · | · | · | ➖ | ➖ | ➖ | ➖ |
-| Slip | ⚠️<sup>8</sup> | · | · | · | · | · | · | ➖ |
+| Slip | ⚠️<sup>3</sup> | · | · | · | · | · | · | ➖ |
 | **Interface** | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ |
 | **Pro DJ Link** | | | | | | | | |
-| Link with other players | ✅ | ✅ | · | · | · | ✅ | · | ✅ |
+| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 
 Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33.
 
-1. Real time in rate, but an MP3 underruns about every 6 s; a WAV plays clean.
-2. Real time until MASTER TEMPO is switched on; no run of its own yet.
-3. Only one run so far.
-4. Sound can drop out after switching it on.
-5. Runs at 66-94 % of real time with it on, so the sound breaks up.
-6. VINYL scratching not tested yet.
-7. Loops engage in only some runs.
-8. The slipped playback is not checked yet.
+1. VINYL scratching not tested yet.
+2. Loops engage in only some runs.
+3. The slipped playback is not checked yet.
 
 </details>
 <!-- feature-matrix:end -->
@@ -176,7 +176,8 @@ Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-
 **You will need** a recent multi-core CPU (see [Limits](#limits)), about 3 GB of
 disk for the build trees and the DSP module, Python 3.11 or newer, the update
 file for your player, and your own music. For the CDJ-2000NXS2 that is
-`C2KNXS2.UPD` **version 1.87**; every address in the model is for that version.
+`C2KNXS2.UPD` **version 1.87**, the version setup checks for (another one is
+[unsupported](docs/setup.md#another-firmware-version-or-a-modded-update)).
 
 **1. Get a shell for your system** (only your own line applies):
 
@@ -230,10 +231,11 @@ files.
 - **MASTER TEMPO is heavy.** It makes the DSP program do far more work per
   sample, and it is currently the most demanding thing you can ask of the
   emulator.
-- **Only firmware v1.87** is supported for the CDJ-2000NXS2.
-- **Work in progress.** The older players are experimental (see
+- **Work in progress.** The CDJ-900 is experimental (see
   [Supported players](#supported-players)). On the NXS2 the USB stick is the
-  only medium so far. Some panel keys are decoded by the firmware but have not
+  only medium of its own so far: the disc drive is emulated empty and the SD
+  slot not at all. Tracks also load from another deck or from rekordbox over
+  Pro DJ Link. Some panel keys are decoded by the firmware but have not
   been tried here; the controller tools say so when you bind one.
 
 ## Documentation

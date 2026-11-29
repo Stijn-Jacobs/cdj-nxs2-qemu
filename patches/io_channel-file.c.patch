@@ -1,19 +1,21 @@
 diff --git a/io/channel-file.c b/io/channel-file.c
-index 5cef75a6..c7ee2f84 100644
+index 5cef75a6..99a64d68 100644
 --- a/io/channel-file.c
 +++ b/io/channel-file.c
-@@ -217,7 +217,13 @@ static int qio_channel_file_set_blocking(QIOChannel *ioc,
+@@ -217,9 +217,13 @@ static int qio_channel_file_set_blocking(QIOChannel *ioc,
                                           Error **errp)
  {
  #ifdef WIN32
 -    /* not implemented */
+-    error_setg_errno(errp, errno, "Failed to set FD nonblocking");
+-    return -1;
 +    /*
-+     * A Windows file handle always blocks, so asking for that succeeds;
-+     * migration to a file fails outright when it does not.
++     * A Windows file handle always blocks. Migration only puts regular files
++     * on this channel, where non-blocking would change nothing anyway, so
++     * both requests succeed: the save asks for blocking and fails outright
++     * without it, the restore asks for non-blocking and aborts without it.
 +     */
-+    if (enabled) {
-+        return 0;
-+    }
-     error_setg_errno(errp, errno, "Failed to set FD nonblocking");
-     return -1;
++    return 0;
  #else
+     QIOChannelFile *fioc = QIO_CHANNEL_FILE(ioc);
+ 

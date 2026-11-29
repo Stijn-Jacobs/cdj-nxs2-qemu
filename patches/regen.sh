@@ -24,6 +24,7 @@ echo "regenerating against $BASE"
 FILES=(
     accel/tcg/cpu-exec.c
     accel/tcg/tcg-accel-ops-icount.c
+    accel/tcg/tcg-accel-ops-rr.c
     accel/tcg/cputlb.c
     accel/tcg/tb-hash.h
     accel/tcg/tb-jmp-cache.h
@@ -53,6 +54,7 @@ FILES=(
     system/runstate.c
     target/sh4/cpu.c
     target/sh4/cpu.h
+    target/sh4/cpu-qom.h
     target/sh4/helper.c
     target/sh4/helper.h
     target/sh4/op_helper.c

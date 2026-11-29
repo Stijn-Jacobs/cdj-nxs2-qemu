@@ -11,6 +11,7 @@ manufacturer's logos and names are not drawn.
 from PIL import Image, ImageEnhance
 
 import art as ART
+import face as F
 import layout as L
 from art import Painter
 
@@ -36,10 +37,14 @@ class FaceArt(ART.Art):
         color = getattr(L, k.color.upper()) if k.color else L.LIME
         # A dome or ring key shows its lamp as the centre LED art.py draws for a dot.
         return L.Key(k.name, k.kind, None, box=k.rect, circle=k.circle, label=k.label,
-                     color=color, symbol=k.symbol, font=k.font, dot=color if k.lamp else None)
+                     color=color, symbol=k.symbol, font=k.font, lamp=k.name if k.lamp else None,
+                     dot=color if k.lamp else None)
 
     def key_sprite(self, key, lit, down, look):
         return super().key_sprite(self.keys[key.name], lit, down, look)
+
+    def _ink(self, x, y):
+        return ART.PRINT
 
     # -- the body ---------------------------------------------------------------
 
@@ -60,7 +65,7 @@ class FaceArt(ART.Art):
         if self.face.has_key("JOG MODE"):
             self._jog_mode_panel(p)
         for x, y, text, size in self.face.printed:
-            p.text(x, y, text, size, ART.PRINT)
+            p.text(x, y, text, size, self._ink(x, y))
         for x, y, text in self.face.pills:
             self._pill(p, x, y, text)
         for x, y, text, color in self.face.badges:
@@ -68,7 +73,7 @@ class FaceArt(ART.Art):
         for x, y, text in self.face.frames:
             self._frame(p, x, y, text)
         for pts in self.face.rules:
-            p.line(pts, ART.PRINT, 1.2)
+            p.line(pts, self._ink(*pts[0]), 1.2)
         for k in self.face.keys:
             self._body_key(p, k)
         self._names(p)
@@ -233,7 +238,7 @@ class FaceArt(ART.Art):
             self._knob(p, k.kind, *k.circle)
         elif k.name == "ROTARY PUSH":
             return
-        elif k.wired:
+        elif k.wired or k.lamp:
             self._key(p, key, "live")
         else:
             self._dark_key(p, key)
@@ -248,3 +253,8 @@ class FaceArt(ART.Art):
         layer.img = Image.merge("RGBA", (*rgb.split(), alpha))
         offset = ((layer.px[0] - p.px[0]) * ART.SS, (layer.px[1] - p.px[1]) * ART.SS)
         p.img.alpha_composite(layer.img, (round(offset[0]), round(offset[1])))
+
+
+def make_face_art(scale, face, deck_label):
+    art_class = F.named(face.art) if face.art else FaceArt
+    return art_class(scale, face, deck_label)
