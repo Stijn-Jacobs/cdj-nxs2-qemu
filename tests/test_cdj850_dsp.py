@@ -31,7 +31,7 @@ static void timer_mod(QEMUTimer *t, int64_t ns) {}
 """
 AUDIO = r"""
 typedef struct CdjHostAudio { int unused; } CdjHostAudio;
-typedef struct CdjHostAudioCfg { const char *env, *voice, *label, *source; } CdjHostAudioCfg;
+typedef struct CdjHostAudioCfg { const char *env, *voice, *label, *source; unsigned rate; } CdjHostAudioCfg;
 static unsigned audio_frames;
 static CdjHostAudio *cdj_host_audio_open(const CdjHostAudioCfg *cfg) { return NULL; }
 static void cdj_host_audio_put(CdjHostAudio *a, int16_t l, int16_t r) { audio_frames++; }

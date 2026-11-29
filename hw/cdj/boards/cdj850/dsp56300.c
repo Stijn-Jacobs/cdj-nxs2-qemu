@@ -253,7 +253,7 @@ typedef struct {
     uint64_t esai_tx_words, esai_tx_nonzero, esai_rx_words;
     uint32_t esai_tx_peak;
     uint32_t shi_last_tx, shi_tx_logged;
-    /* Instructions run per ESAI slot (88.2 kHz). The DSP56371 manages
+    /* Instructions run per ESAI slot (91.9 kHz). The DSP56371 manages
      * about 4000; stock firmware needs ~750 (~66.2 MIPS) for full 525 blocks/s
      * real-time audio on the non-icount worker thread without slowing
      * -icount tests. $CDJ850_DSP_IPS overrides. */
@@ -3272,7 +3272,12 @@ static void dsp_fire_irq(Dsp56300 *d, uint32_t vec)
  *   bursts complete a request in about 1.5 ms, inside the 1.9 ms a block
  *   lasts.
  */
-#define DSP_AUDIO_RATE     44100u
+/*
+ * The ESAI frame clock. The DSP program resamples MAIN's 44.1 kHz blocks by
+ * 24/25 onto its output, so the output runs at 45937.5 Hz: clocked at 44.1 kHz
+ * a 440 Hz track came out at 422.5 Hz and a 60 s track took 62.5 s.
+ */
+#define DSP_AUDIO_RATE     45938u
 #define DSP_AUDIO_TICK_NS  500000
 #define DSP_AUDIO_MAX      4410u        /* catch-up cap after a stall */
 #define DSP_WORKER_CHUNK   22u          /* ~500 us per lock acquisition */
@@ -3848,6 +3853,7 @@ void dsp56300_init(void)
         .voice = "cdj850-dsp-esai0",
         .label = "dsp56371",
         .source = "ESAI0",
+        .rate = DSP_AUDIO_RATE,
     };
     Dsp56300 *d = g_new0(Dsp56300, 1);
     unsigned i;

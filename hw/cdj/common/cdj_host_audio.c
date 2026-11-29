@@ -182,8 +182,9 @@ static void cdj_host_audio_exit(Notifier *n, void *data)
 CdjHostAudio *cdj_host_audio_open(const CdjHostAudioCfg *cfg)
 {
     const char *e = getenv(cfg->env);
+    unsigned rate = cfg->rate ? cfg->rate : 44100;
     struct audsettings as = {
-        .freq = 44100, .nchannels = 2, .fmt = AUDIO_FORMAT_S16,
+        .freq = rate, .nchannels = 2, .fmt = AUDIO_FORMAT_S16,
     };
     unsigned ring_ms = 4000, prefill_ms = 500, maxlat_ms = 0;
     char name[64];
@@ -198,9 +199,9 @@ CdjHostAudio *cdj_host_audio_open(const CdjHostAudioCfg *cfg)
     a = g_new0(CdjHostAudio, 1);
     a->cfg = *cfg;
     sscanf(e, "%*d:%u:%u:%u", &ring_ms, &prefill_ms, &maxlat_ms);
-    a->cap = MAX(ring_ms, 100u) * 44100 / 1000;
-    a->prefill = MIN(prefill_ms * 44100 / 1000, a->cap / 2);
-    a->maxlat = maxlat_ms ? MAX(MIN(maxlat_ms * 44100 / 1000, a->cap),
+    a->cap = MAX(ring_ms, 100u) * rate / 1000;
+    a->prefill = MIN(prefill_ms * rate / 1000, a->cap / 2);
+    a->maxlat = maxlat_ms ? MAX(MIN(maxlat_ms * rate / 1000, a->cap),
                                 a->prefill + 441) : 0;
     snprintf(name, sizeof(name), "%s_ASRC", cfg->env);
     opt = getenv(name);
@@ -211,7 +212,7 @@ CdjHostAudio *cdj_host_audio_open(const CdjHostAudioCfg *cfg)
      * a little below the cap, not at prefill. */
     snprintf(name, sizeof(name), "%s_TRIM_MS", cfg->env);
     opt = getenv(name);
-    a->trim = (opt ? (unsigned)MAX(atoi(opt), 0) : 0u) * 44100 / 1000;
+    a->trim = (opt ? (unsigned)MAX(atoi(opt), 0) : 0u) * rate / 1000;
     snprintf(name, sizeof(name), "%s_LOOP", cfg->env);
     opt = getenv(name);
     loop = cfg->loop;
@@ -233,8 +234,8 @@ CdjHostAudio *cdj_host_audio_open(const CdjHostAudioCfg *cfg)
     }
     a->voice = audio_be_open_out(a->be, NULL, cfg->voice, a, audio_cb, &as);
     if (!a->voice) {
-        warn_report("%s audio: the backend refused a 44100 Hz stereo voice",
-                    cfg->label);
+        warn_report("%s audio: the backend refused a %u Hz stereo voice",
+                    cfg->label, rate);
         return NULL;
     }
     audio_be_set_active_out(a->be, a->voice, true);
