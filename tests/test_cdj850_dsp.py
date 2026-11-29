@@ -13,6 +13,7 @@ COMMON = r"""
 #define DSP_TEST_COMMON
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
