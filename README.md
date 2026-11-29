@@ -105,7 +105,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | **CDJ-2000NXS** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
 | **CDJ-900** | 🧪 Experimental | Loads and plays from USB; its display shows the overview, playhead and time. |
 | **CDJ-2000** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
-| **CDJ-850** | 🧪 Experimental | Browses and plays from USB; its sound is still distorted, as the emulated audio DSP runs slower than the real one. CUE, loops, tempo fader and jog work. The virtual deck shows the blue display and jog readout. |
+| **CDJ-850** | 🧪 Experimental | Browses and plays from USB; its sound still breaks up, as the emulated MAIN delivers audio to the DSP too late too often. CUE, loops, tempo fader and jog work. The virtual deck shows the blue display and jog readout. |
 
 <!-- feature-matrix:start -->
 <details>
