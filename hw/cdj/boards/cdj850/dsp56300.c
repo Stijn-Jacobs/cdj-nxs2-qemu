@@ -253,11 +253,20 @@ typedef struct {
     uint64_t esai_tx_words, esai_tx_nonzero, esai_rx_words;
     uint32_t esai_tx_peak;
     uint32_t shi_last_tx, shi_tx_logged;
-    /* Instructions run per ESAI slot (91.9 kHz). The DSP56371 manages
-     * about 4000; stock firmware needs ~750 (~66.2 MIPS) for full 525 blocks/s
-     * real-time audio on the non-icount worker thread without slowing
-     * -icount tests. $CDJ850_DSP_IPS overrides. */
+    /* Instructions run per ESAI slot (91.9 kHz). The program's output is
+     * timed to the chip's clock: a 440 Hz track comes out clean at 2048 and
+     * sharp or impure at 512, 1024, 1536 and 4096. $CDJ850_DSP_IPS overrides. */
     unsigned slot_budget;
+    /*
+     * The main loop (its head is the NOP at idle_pc) polls status bits about
+     * forty times a slot. A pass that changed no register, no memory and no
+     * peripheral would repeat unchanged until the slot ends, so the rest of
+     * the slot is skipped: the program keeps the chip's timing at a fraction
+     * of the host time. $CDJ850_DSP_IDLE_PC=0 turns it off.
+     */
+    uint32_t idle_pc;
+    bool idle_seen, idle_dirty;
+    uint8_t idle_regs[320];
     bool debug_enabled;
     bool play_pf_override;
     unsigned play_pf_bit;
@@ -427,11 +436,13 @@ static uint32_t io_read_x(Dsp56300 *d, uint32_t addr)
     case XIO_HRX: {
         uint32_t w = 0;
 
+        d->idle_dirty = true;
         fifo_pop(&d->shi_rx, &w);
         return w;
     }
     case XIO_ESAI_RX0: case XIO_ESAI_RX1:
     case XIO_ESAI_RX2: case XIO_ESAI_RX3:
+        d->idle_dirty = true;
         d->esai_rx_pending &= ~(1u << (off - XIO_ESAI_RX0));
         if (!d->esai_rx_pending) {
             d->x_io[XIO_ESAI_SAISR] &= ~SAISR_RDF;
@@ -459,6 +470,7 @@ static uint32_t io_read_x(Dsp56300 *d, uint32_t addr)
 
 static void io_write_x(Dsp56300 *d, uint32_t addr, uint32_t val)
 {
+    d->idle_dirty = true;
     uint32_t off = IO_OFF(addr);
 
     if (off >= DSP_IO_SIZE) {
@@ -524,6 +536,7 @@ static uint32_t io_read_y(Dsp56300 *d, uint32_t addr)
 
 static void io_write_y(Dsp56300 *d, uint32_t addr, uint32_t val)
 {
+    d->idle_dirty = true;
     uint32_t off = IO_OFF(addr);
 
     if (off >= DSP_IO_SIZE) {
@@ -550,6 +563,7 @@ mem_write_x(Dsp56300 *d, uint32_t addr, uint32_t val)
 {
     addr &= DSP_MASK24;
     if (__builtin_expect(addr < DSP_DRAM_SIZE, 1)) {
+        d->idle_dirty |= d->x[addr] != (val & DSP_MASK24);
         d->x[addr] = val & DSP_MASK24;
         return;
     }
@@ -573,6 +587,7 @@ mem_write_y(Dsp56300 *d, uint32_t addr, uint32_t val)
 {
     addr &= DSP_MASK24;
     if (__builtin_expect(addr < DSP_DRAM_SIZE, 1)) {
+        d->idle_dirty |= d->y[addr] != (val & DSP_MASK24);
         d->y[addr] = val & DSP_MASK24;
         return;
     }
@@ -586,6 +601,7 @@ mem_write_y_yield(Dsp56300 *d, uint32_t addr, uint32_t val)
 {
     addr &= DSP_MASK24;
     if (__builtin_expect(addr < DSP_DRAM_SIZE, 1)) {
+        d->idle_dirty |= d->y[addr] != (val & DSP_MASK24);
         d->y[addr] = val & DSP_MASK24;
         return false;
     }
@@ -606,6 +622,7 @@ static inline void mem_write_p(Dsp56300 *d, uint32_t addr, uint32_t val)
 {
     addr &= DSP_MASK24;
     if (addr < DSP_PRAM_SIZE) {
+        d->idle_dirty = true;
         d->p[addr] = val & DSP_MASK24;
         d->icache[addr].fn = NULL;
         d->icache[addr].kind = DSP_OP_INVALID;
@@ -2608,6 +2625,24 @@ dsp_icache_fill(Dsp56300 *d, uint32_t pc, uint32_t op,
     return slot;
 }
 
+_Static_assert(offsetof(Dsp56300, halted) <= sizeof(((Dsp56300 *)0)->idle_regs),
+               "idle_regs holds the core registers");
+
+/* At the main loop head: did the pass since the last visit change nothing?
+ * The PC is held in dsp_exec's locals, so it is left out of the comparison. */
+static bool dsp_idle_pass(Dsp56300 *d)
+{
+    const size_t pc = offsetof(Dsp56300, pc), end = offsetof(Dsp56300, halted);
+    bool same = d->idle_seen && !d->idle_dirty &&
+                !memcmp(d->idle_regs, d, pc) &&
+                !memcmp(d->idle_regs + pc + 4, (uint8_t *)d + pc + 4, end - pc - 4);
+
+    memcpy(d->idle_regs, d, end);
+    d->idle_seen = true;
+    d->idle_dirty = false;
+    return same;
+}
+
 static bool dsp_exec(Dsp56300 *d, unsigned budget, int32_t stop_sp)
 {
     if (__builtin_expect(d->halted || d->wait_mode || d->stop_mode || !budget, 0)) {
@@ -2944,6 +2979,9 @@ lbl_PAR_CLASS1: {
 }
 
 lbl_NOP:
+    if (__builtin_expect(pc == d->idle_pc && d->idle_pc, 0) && dsp_idle_pass(d)) {
+        budget = 1;
+    }
     DSP_STEP_END();
 
 lbl_RTS: {
@@ -3871,7 +3909,12 @@ void dsp56300_init(void)
     {
         const char *e = getenv("CDJ850_DSP_IPS");
 
-        d->slot_budget = e && atoi(e) > 0 ? (unsigned)atoi(e) : 512;
+        d->slot_budget = e && atoi(e) > 0 ? (unsigned)atoi(e) : 2048;
+    }
+    {
+        const char *e = getenv("CDJ850_DSP_IDLE_PC");
+
+        d->idle_pc = e ? (uint32_t)strtoul(e, NULL, 0) : 0x0001EA;
     }
     d->debug_enabled = getenv("CDJ850_DSP_DEBUG") != NULL;
     {
