@@ -1,0 +1,1528 @@
+{
+  "version": 1,
+  "programs": {
+    "c350_main_unpacked.bin": {
+      "sha256": "3ae6774e0412bc9bb2bbb111628ebf239e66f3540ef381b423ebc4f59aff0238",
+      "language": "SuperH:BE:32:SH-2A",
+      "compiler": "default",
+      "load_address": "0c000000",
+      "functions": [
+        {
+          "address": "0c000bc4",
+          "name": "wav_header_read"
+        },
+        {
+          "address": "0c019396",
+          "name": "usb_dma_start"
+        },
+        {
+          "address": "0c03eb94",
+          "name": "usb_classify_dir_entry"
+        },
+        {
+          "address": "0c0551f4",
+          "name": "audio_open_dispatch"
+        },
+        {
+          "address": "0c055242",
+          "name": "usb_audio_seek"
+        },
+        {
+          "address": "0c05528a",
+          "name": "usb_audio_open"
+        },
+        {
+          "address": "0c055460",
+          "name": "usb_audio_close"
+        },
+        {
+          "address": "0c05548e",
+          "name": "disc_audio_open"
+        },
+        {
+          "address": "0c0563ea",
+          "name": "wav_decode_block"
+        },
+        {
+          "address": "0c084d60",
+          "name": "flash_task"
+        },
+        {
+          "address": "0c0ae3f4",
+          "name": "clear_statics"
+        },
+        {
+          "address": "0c0ae414",
+          "name": "tick_1ms"
+        },
+        {
+          "address": "0c0b29e0",
+          "name": "mp3_act_task"
+        },
+        {
+          "address": "0c0b2e46",
+          "name": "wav_pcm_read"
+        },
+        {
+          "address": "0c0bb1da",
+          "name": "cyc_1ms_handler"
+        },
+        {
+          "address": "0c0c5e10",
+          "name": "usb_vbus_read_debounced"
+        },
+        {
+          "address": "0c0c6804",
+          "name": "panel_unpack_buttons"
+        },
+        {
+          "address": "0c0c6ebc",
+          "name": "keys_tick_1ms"
+        },
+        {
+          "address": "0c0c826e",
+          "name": "keys_handler_common"
+        },
+        {
+          "address": "0c0da18e",
+          "name": "player_dispatch_by_state"
+        },
+        {
+          "address": "0c0da740",
+          "name": "panel_keys_to_internal_words"
+        },
+        {
+          "address": "0c0dc2f6",
+          "name": "player_source_request_wait"
+        },
+        {
+          "address": "0c0dc9b4",
+          "name": "keys_handler_gate"
+        },
+        {
+          "address": "0c0dca1a",
+          "name": "pcm_ring_write"
+        },
+        {
+          "address": "0c0e5800",
+          "name": "scif1_panel_setup"
+        },
+        {
+          "address": "0c0e594a",
+          "name": "irq5_pnl_xbusy_isr"
+        },
+        {
+          "address": "0c0e59b2",
+          "name": "txi1_panel_isr"
+        },
+        {
+          "address": "0c0e5b86",
+          "name": "panel_rx_changed"
+        },
+        {
+          "address": "0c0e7196",
+          "name": "ocache_purge_range"
+        },
+        {
+          "address": "0c0f8a1c",
+          "name": "file_close"
+        },
+        {
+          "address": "0c0f8a98",
+          "name": "file_read"
+        },
+        {
+          "address": "0c0f8bd4",
+          "name": "file_seek"
+        },
+        {
+          "address": "0c0f8c08",
+          "name": "file_tell"
+        },
+        {
+          "address": "0c0f8f68",
+          "name": "file_size"
+        },
+        {
+          "address": "0c006950",
+          "name": "sector_track"
+        },
+        {
+          "address": "0c006a92",
+          "name": "next_sector"
+        },
+        {
+          "address": "0c008e38",
+          "name": "ring_add"
+        },
+        {
+          "address": "0c0090d6",
+          "name": "ring_sector_to_frame"
+        },
+        {
+          "address": "0c0c7850",
+          "name": "audio_send_cmd"
+        },
+        {
+          "address": "0c0cde6e",
+          "name": "auto_beat_loop_set"
+        },
+        {
+          "address": "0c0d28ac",
+          "name": "keys_state4_looping"
+        },
+        {
+          "address": "0c12ae44",
+          "name": "audio_synth_filterbank"
+        },
+        {
+          "address": "0c016474",
+          "name": "beat_lamp_update"
+        },
+        {
+          "address": "0c01635c",
+          "name": "beat_lamp_divided_phase"
+        },
+        {
+          "address": "0c01662e",
+          "name": "loop_divide_position"
+        },
+        {
+          "address": "0c061700",
+          "name": "display_text_rows_clear"
+        },
+        {
+          "address": "0c063c88",
+          "name": "utility_draw_list"
+        },
+        {
+          "address": "0c0665ca",
+          "name": "utility_display"
+        },
+        {
+          "address": "0c066a7e",
+          "name": "display_error_digits"
+        },
+        {
+          "address": "0c06777a",
+          "name": "display_request"
+        },
+        {
+          "address": "0c0679cc",
+          "name": "display_text_rows_copy"
+        },
+        {
+          "address": "0c084de4",
+          "name": "settings_save"
+        },
+        {
+          "address": "0c085368",
+          "name": "settings_load_scan"
+        },
+        {
+          "address": "0c085472",
+          "name": "settings_set_cue_level"
+        },
+        {
+          "address": "0c085494",
+          "name": "settings_get_cue_level"
+        },
+        {
+          "address": "0c0854ee",
+          "name": "settings_set_midi_ch"
+        },
+        {
+          "address": "0c085512",
+          "name": "settings_get_midi_ch"
+        },
+        {
+          "address": "0c08552c",
+          "name": "settings_set_auto_standby"
+        },
+        {
+          "address": "0c085554",
+          "name": "settings_get_auto_standby"
+        },
+        {
+          "address": "0c085584",
+          "name": "settings_log_error"
+        },
+        {
+          "address": "0c085602",
+          "name": "settings_error_detail"
+        },
+        {
+          "address": "0c085606",
+          "name": "settings_defaults"
+        },
+        {
+          "address": "0c0d6374",
+          "name": "utility_set_level"
+        },
+        {
+          "address": "0c0d641a",
+          "name": "utility_scroll"
+        },
+        {
+          "address": "0c0d6560",
+          "name": "utility_value_scroll"
+        },
+        {
+          "address": "0c0d65e6",
+          "name": "utility_value_commit"
+        },
+        {
+          "address": "0c067f1c",
+          "name": "track_view_rows"
+        },
+        {
+          "address": "0c0d664a",
+          "name": "info_page_scroll"
+        },
+        {
+          "address": "0c06bd38",
+          "name": "record_of_track"
+        },
+        {
+          "address": "0c06c3c4",
+          "name": "track_title"
+        },
+        {
+          "address": "0c06c3dc",
+          "name": "track_artist"
+        },
+        {
+          "address": "0c06c3f8",
+          "name": "track_album"
+        },
+        {
+          "address": "0c06c414",
+          "name": "track_genre_ptr"
+        },
+        {
+          "address": "0c06c3b0",
+          "name": "track_record_id"
+        },
+        {
+          "address": "0c051fd6",
+          "name": "db_server_track_info"
+        },
+        {
+          "address": "0c0519d0",
+          "name": "db_track_info_build"
+        },
+        {
+          "address": "0c0719a4",
+          "name": "db_track_row"
+        },
+        {
+          "address": "0c07d14c",
+          "name": "db_key_name"
+        },
+        {
+          "address": "0c0aee7c",
+          "name": "db_item_release"
+        },
+        {
+          "address": "0c04a926",
+          "name": "db_request_track_info"
+        },
+        {
+          "address": "0c0f9b2c",
+          "name": "text_copy_r0_r1"
+        },
+        {
+          "address": "0c02cb9c",
+          "name": "browse_client_reply_items"
+        },
+        {
+          "address": "0c02b900",
+          "name": "browse_reply_add_item"
+        },
+        {
+          "address": "0c06cc04",
+          "name": "db_load_sort_menu"
+        },
+        {
+          "address": "0c04ca9c",
+          "name": "db_unmount"
+        },
+        {
+          "address": "0c073c68",
+          "name": "db_track_query"
+        },
+        {
+          "address": "0c0b083c",
+          "name": "db_menu_cache"
+        },
+        {
+          "address": "0c1073c4",
+          "name": "db_sort_cursor"
+        },
+        {
+          "address": "0c0afa30",
+          "name": "db_finish_results"
+        },
+        {
+          "address": "0c0af72e",
+          "name": "db_results_title_compare"
+        },
+        {
+          "address": "0c06e118",
+          "name": "pcm_feeder_isr"
+        },
+        {
+          "address": "0c0161c8",
+          "name": "isr_loop_out_reached"
+        },
+        {
+          "address": "0c01684e",
+          "name": "loop_divide_feed_reset"
+        },
+        {
+          "address": "0c00a7e0",
+          "name": "loop_out_record_build"
+        },
+        {
+          "address": "0c00b71c",
+          "name": "ring_trim_ahead_usb"
+        },
+        {
+          "address": "0c00b5f4",
+          "name": "ring_trim_ahead_cd"
+        },
+        {
+          "address": "0c00b4a4",
+          "name": "loop_is_short"
+        },
+        {
+          "address": "0c0163d4",
+          "name": "beat_module_reset"
+        },
+        {
+          "address": "0c00920e",
+          "name": "ring_played_count"
+        },
+        {
+          "address": "0c0b047c",
+          "name": "db_publish_results"
+        },
+        {
+          "address": "0c107712",
+          "name": "db_cursor_next"
+        },
+        {
+          "address": "0c107786",
+          "name": "db_row_column"
+        },
+        {
+          "address": "0c10753c",
+          "name": "db_cursor_close"
+        },
+        {
+          "address": "0c07f49c",
+          "name": "edbmalloc"
+        },
+        {
+          "address": "0c07f508",
+          "name": "edbfree"
+        },
+        {
+          "address": "0c0af370",
+          "name": "db_results_key_matches"
+        },
+        {
+          "address": "0c0c9e10",
+          "name": "folder_browse_show_level"
+        },
+        {
+          "address": "0c0c985e",
+          "name": "browse_enter_item"
+        },
+        {
+          "address": "0c02b5ce",
+          "name": "browse_client_dispatch"
+        },
+        {
+          "address": "0c02c426",
+          "name": "browse_client_usb_back"
+        },
+        {
+          "address": "0c02c754",
+          "name": "browse_client_usb_enter_redraw"
+        },
+        {
+          "address": "0c029150",
+          "name": "browse_client_refill_cmd"
+        },
+        {
+          "address": "0c02cf80",
+          "name": "browse_client_fill_window"
+        },
+        {
+          "address": "0c02d7c0",
+          "name": "browse_client_fetch_rows"
+        },
+        {
+          "address": "0c01f7ac",
+          "name": "db_client_render_request"
+        },
+        {
+          "address": "0c035a18",
+          "name": "browse_ui_send_command"
+        },
+        {
+          "address": "0c035be4",
+          "name": "browse_ui_send_redraw"
+        },
+        {
+          "address": "0c036902",
+          "name": "browse_ui_redraw"
+        },
+        {
+          "address": "0c036924",
+          "name": "browse_ui_refresh_loaded_mark"
+        }
+      ],
+      "labels": [
+        {
+          "address": "0c055634",
+          "name": "flac_file_size_pool"
+        },
+        {
+          "address": "0c055644",
+          "name": "flac_file_close_pool"
+        },
+        {
+          "address": "0c055ba4",
+          "name": "flac_wav_pcm_read_pool"
+        },
+        {
+          "address": "0c0832e4",
+          "name": "flac_wav_header_read_pool"
+        },
+        {
+          "address": "0c0b32d0",
+          "name": "flac_audio_open_pool"
+        },
+        {
+          "address": "0c0b37b4",
+          "name": "flac_audio_open_pool2"
+        },
+        {
+          "address": "0c139864",
+          "name": "clear_statics_bounds"
+        },
+        {
+          "address": "0c13e570",
+          "name": "upd_filename"
+        },
+        {
+          "address": "0c13e7f4",
+          "name": "fl_msg_no_usb_mem"
+        },
+        {
+          "address": "0c13e824",
+          "name": "fl_msg_no_usb"
+        },
+        {
+          "address": "0c13e854",
+          "name": "fl_msg_disc"
+        },
+        {
+          "address": "0c1406b8",
+          "name": "dsp_shi_segment1"
+        },
+        {
+          "address": "0c144ef8",
+          "name": "flash_task_descriptor"
+        },
+        {
+          "address": "0c176c88",
+          "name": "mp3_act_task_descriptor"
+        },
+        {
+          "address": "0c1778bc",
+          "name": "inh_table_cmi0"
+        },
+        {
+          "address": "0c177c84",
+          "name": "inh_table_irq5"
+        },
+        {
+          "address": "0c177c98",
+          "name": "inh_table_txi1"
+        },
+        {
+          "address": "0c1abc18",
+          "name": "usb_audio_file"
+        },
+        {
+          "address": "0c1abc1c",
+          "name": "audio_source_type"
+        },
+        {
+          "address": "0c1caae0",
+          "name": "usbb_device_descriptor"
+        },
+        {
+          "address": "0c1caf3c",
+          "name": "update_request"
+        },
+        {
+          "address": "0c1caf3d",
+          "name": "power_on_update_mode"
+        },
+        {
+          "address": "0c1caf4a",
+          "name": "power_on_keys_pending"
+        },
+        {
+          "address": "0c1caf4c",
+          "name": "keys_gate_mode"
+        },
+        {
+          "address": "0c1cc700",
+          "name": "loader_stub_source"
+        },
+        {
+          "address": "0c1d7710",
+          "name": "pcm_ring"
+        },
+        {
+          "address": "0c9b850c",
+          "name": "panel_tx_slots"
+        },
+        {
+          "address": "0c9b85cc",
+          "name": "panel_tx_text_slot"
+        },
+        {
+          "address": "0cd2dcc0",
+          "name": "tick_ms"
+        },
+        {
+          "address": "0cd48474",
+          "name": "panel_rx_frame1"
+        },
+        {
+          "address": "0cd48484",
+          "name": "panel_rx_frame2"
+        },
+        {
+          "address": "0cd48494",
+          "name": "panel_words"
+        },
+        {
+          "address": "0cd484f0",
+          "name": "panel_event_count"
+        },
+        {
+          "address": "0cd48508",
+          "name": "keys_k0"
+        },
+        {
+          "address": "0cd4850a",
+          "name": "keys_k1"
+        },
+        {
+          "address": "0cd4850c",
+          "name": "keys_k2"
+        },
+        {
+          "address": "0cd48510",
+          "name": "keys_k0_prev"
+        },
+        {
+          "address": "0cd48518",
+          "name": "key_hold_pending"
+        },
+        {
+          "address": "0cd48520",
+          "name": "panel_w6"
+        },
+        {
+          "address": "0cd48522",
+          "name": "panel_w6_prev"
+        },
+        {
+          "address": "0cd48556",
+          "name": "key_hold_timers"
+        },
+        {
+          "address": "0cd48bed",
+          "name": "keys_build_busy"
+        },
+        {
+          "address": "0cd48c14",
+          "name": "player_panel_event"
+        },
+        {
+          "address": "0cd48c15",
+          "name": "new_keys_flag"
+        },
+        {
+          "address": "0cd48d06",
+          "name": "active_source_index"
+        },
+        {
+          "address": "0cd48d0e",
+          "name": "player_source_mode"
+        },
+        {
+          "address": "0cd48d11",
+          "name": "player_state_by_source"
+        },
+        {
+          "address": "0cd70672",
+          "name": "panel_rx_page"
+        },
+        {
+          "address": "0cd70673",
+          "name": "panel_tx_slot_index"
+        },
+        {
+          "address": "0cd70695",
+          "name": "panel_rx_buf"
+        },
+        {
+          "address": "0c7e4d10",
+          "name": "play_sector"
+        },
+        {
+          "address": "0c7e4d1c",
+          "name": "in_sector"
+        },
+        {
+          "address": "0c7e4d30",
+          "name": "play_frame"
+        },
+        {
+          "address": "0c7e4d4c",
+          "name": "cue_frame"
+        },
+        {
+          "address": "0c7e4d74",
+          "name": "loop_out_frame"
+        },
+        {
+          "address": "0c7e4d8c",
+          "name": "loop_out_request"
+        },
+        {
+          "address": "0c7e4dbc",
+          "name": "track_length"
+        },
+        {
+          "address": "0c9b8e24",
+          "name": "bpm_base_tenths"
+        },
+        {
+          "address": "0c9b8f34",
+          "name": "beat_grid_ctx"
+        },
+        {
+          "address": "0cd3d7e0",
+          "name": "tracklen_table"
+        },
+        {
+          "address": "0cd48574",
+          "name": "loop_d1c0"
+        },
+        {
+          "address": "0cd48bd1",
+          "name": "loop_active"
+        },
+        {
+          "address": "0cd48ccc",
+          "name": "loop_out_cmd"
+        },
+        {
+          "address": "0cd48d06",
+          "name": "source_index"
+        },
+        {
+          "address": "0cd48d0e",
+          "name": "is_usb_mode"
+        },
+        {
+          "address": "0cd48d11",
+          "name": "player_state_base"
+        },
+        {
+          "address": "0cd48d5a",
+          "name": "cue_track"
+        },
+        {
+          "address": "0cd706ac",
+          "name": "panel_rx_sum_errors"
+        },
+        {
+          "address": "0c1ab7d0",
+          "name": "beat_lamp_loop_in"
+        },
+        {
+          "address": "0c1ab7d8",
+          "name": "loop_divide_count"
+        },
+        {
+          "address": "0c1ab7dc",
+          "name": "loop_divide_prev_count"
+        },
+        {
+          "address": "0cd48ccc",
+          "name": "loop_out_frames"
+        },
+        {
+          "address": "0cd48d7c",
+          "name": "loop_in_frames"
+        },
+        {
+          "address": "0c7e5034",
+          "name": "loop_divide_feed_pos"
+        },
+        {
+          "address": "0c7e4f24",
+          "name": "loop_divide_feed_enable"
+        },
+        {
+          "address": "0c0666a4",
+          "name": "utility_draw_list_pool"
+        },
+        {
+          "address": "0c0c902c",
+          "name": "utility_scroll_pool"
+        },
+        {
+          "address": "0c0c9670",
+          "name": "utility_set_level_pool"
+        },
+        {
+          "address": "0c177a88",
+          "name": "auto_standby_seconds_table"
+        },
+        {
+          "address": "0c1caf04",
+          "name": "utility_timeout_ms"
+        },
+        {
+          "address": "0c1caf1a",
+          "name": "utility_level"
+        },
+        {
+          "address": "0c1caf1b",
+          "name": "utility_cursor"
+        },
+        {
+          "address": "0c1caf1c",
+          "name": "utility_value"
+        },
+        {
+          "address": "0c1caf1d",
+          "name": "utility_editing"
+        },
+        {
+          "address": "0c9b816f",
+          "name": "display_text_mode"
+        },
+        {
+          "address": "0c9b87f3",
+          "name": "display_text_row1"
+        },
+        {
+          "address": "0c9b88f3",
+          "name": "display_text_row2"
+        },
+        {
+          "address": "0c9be004",
+          "name": "settings_record"
+        },
+        {
+          "address": "0c9be01b",
+          "name": "settings_mod_flags"
+        },
+        {
+          "address": "0cd48bc6",
+          "name": "utility_cue_level_shadow"
+        },
+        {
+          "address": "0cd48bc7",
+          "name": "utility_midi_ch_shadow"
+        },
+        {
+          "address": "0cd48bc8",
+          "name": "utility_auto_standby_shadow"
+        },
+        {
+          "address": "0cd48bc9",
+          "name": "utility_library_creator_shadow"
+        },
+        {
+          "address": "0cd48cf6",
+          "name": "version_text"
+        },
+        {
+          "address": "0cd48be2",
+          "name": "info_page"
+        },
+        {
+          "address": "0cd4853e",
+          "name": "pitch"
+        },
+        {
+          "address": "0cd48bc4",
+          "name": "master_tempo"
+        },
+        {
+          "address": "0c068428",
+          "name": "info_page0_getter_pool"
+        },
+        {
+          "address": "0c06842c",
+          "name": "info_page1_getter_pool"
+        },
+        {
+          "address": "0c0c9048",
+          "name": "info_page_scroll_pool"
+        },
+        {
+          "address": "0c051aec",
+          "name": "db_track_row_pool"
+        },
+        {
+          "address": "0c9b8abf",
+          "name": "info_meter_page_flag"
+        },
+        {
+          "address": "0c02ce98",
+          "name": "browse_add_item_pool"
+        },
+        {
+          "address": "0c053d94",
+          "name": "db_load_sort_menu_pool"
+        },
+        {
+          "address": "0c0542e4",
+          "name": "db_unmount_pool"
+        },
+        {
+          "address": "0c06cb34",
+          "name": "db_track_query_pool"
+        },
+        {
+          "address": "0c04f478",
+          "name": "db_menu_cache_pool"
+        },
+        {
+          "address": "0c07411c",
+          "name": "db_sort_cursor_pool"
+        },
+        {
+          "address": "0c0afab4",
+          "name": "db_results_compare_pool"
+        },
+        {
+          "address": "0c0ae44c",
+          "name": "keys_tick_1ms_pool"
+        },
+        {
+          "address": "0c06edb0",
+          "name": "isr_loop_out_reached_pool_fwd"
+        },
+        {
+          "address": "0c06e72c",
+          "name": "isr_loop_out_reached_pool_rev"
+        },
+        {
+          "address": "0c7e4d12",
+          "name": "ring_write_index"
+        },
+        {
+          "address": "0c7e4d14",
+          "name": "ring_oldest_sector"
+        },
+        {
+          "address": "0c7e4d24",
+          "name": "pcm_read_ptr"
+        },
+        {
+          "address": "0c7e4d5c",
+          "name": "loop_in_ring_sector"
+        },
+        {
+          "address": "0c7e4d60",
+          "name": "loop_out_record"
+        },
+        {
+          "address": "0c7e4d70",
+          "name": "loop_out_ring_sector"
+        },
+        {
+          "address": "0c7e4f78",
+          "name": "audio_cd_mode"
+        },
+        {
+          "address": "0c7e4f25",
+          "name": "loop_out_reached_pending"
+        },
+        {
+          "address": "0c7e4f1c",
+          "name": "ring_alt_fill"
+        },
+        {
+          "address": "0c1ab7d4",
+          "name": "beat_module_started"
+        },
+        {
+          "address": "0cd485c0",
+          "name": "browse_level_by_source"
+        },
+        {
+          "address": "0cd48598",
+          "name": "browse_cursor_stack"
+        },
+        {
+          "address": "0c9b8198",
+          "name": "browse_cursor_by_source"
+        },
+        {
+          "address": "0c017782",
+          "name": "shell_handler_cave_start"
+        },
+        {
+          "address": "0c1399ec",
+          "name": "shell_command_table"
+        },
+        {
+          "address": "0c9998f0",
+          "name": "browse_ui_state"
+        },
+        {
+          "address": "0c02b918",
+          "name": "browse_client_cmd_pools"
+        },
+        {
+          "address": "0c991f54",
+          "name": "browse_client_ptr"
+        }
+      ],
+      "comments": [
+        {
+          "address": "0c000010",
+          "type": "PLATE",
+          "text": "Startup literal normally calls clear_statics, which leaves the next callee in r3. The payload loader changes it to a one-time stub in the cleared zero tail."
+        },
+        {
+          "address": "0c03eb94",
+          "type": "PLATE",
+          "text": "Directory classifier takes a FAT entry pointer at +0 and the UTF-16 name at +0x12. WAV is type 11, unsupported is -1. The FLAC hook moves the entry and resumes stock at 0x0C03EBA0."
+        },
+        {
+          "address": "0c055634",
+          "type": "PLATE",
+          "text": "The two USB open size calls at 0x0C055324 and 0x0C05542C share this pool word. The callee takes a file handle and a length output pointer."
+        },
+        {
+          "address": "0c055644",
+          "type": "PLATE",
+          "text": "USB audio close reads this pool at 0x0C055472. The mod releases the virtual FLAC file slot and closes the stock file."
+        },
+        {
+          "address": "0c055ba4",
+          "type": "PLATE",
+          "text": "WAV PCM read pool, reader 0x0C05591A. FLAC supplies little-endian virtual WAV samples for its active USB handle."
+        },
+        {
+          "address": "0c05fcc0",
+          "type": "PLATE",
+          "text": "INFO side of the display mode switch. Sets staging 0x0C9B818C bit 7 and clears 0x0C9B818F bit 2. The BROWSE path at 0x0C05FC8A clears INFO and sets BROWSE. These become page 5 frame 2 byte 6 bit 7 and page 4 frame 2 byte 6 bit 2 respectively."
+        },
+        {
+          "address": "0c06022c",
+          "type": "PLATE",
+          "text": "Writes the PLAY/PAUSE lamp to bit 4 of staging 0x0C9B8190 (page 4 frame 2 byte 9). Paused and playing captures confirm the flashed and steady phases."
+        },
+        {
+          "address": "0c06032e",
+          "type": "PLATE",
+          "text": "Sets CUE (bit 3 of page 4 frame 2 byte 9). The CUE indicator is steady after setting a cue while PLAY/PAUSE flashes."
+        },
+        {
+          "address": "0c060376",
+          "type": "PLATE",
+          "text": "Sets the shared BEAT LOOP LED (D515) in bit 3 of staging 0x0C9B8191, serialized to page 4 frame 2 byte 10. The beat-loop capture isolated it from the RELOOP/EXIT lamp in bit 0."
+        },
+        {
+          "address": "0c060482",
+          "type": "PLATE",
+          "text": "Updates LOOP IN and LOOP OUT (bits 5 and 6 of staging 0x0C9B8190, page 4 frame 2 byte 9). The loop-out-adjust capture holds bit 5 clear and flashes bit 6, matching the operating instructions. The update initializes both bits high at 0x0C060180 before applying the timed states."
+        },
+        {
+          "address": "0c060564",
+          "type": "PLATE",
+          "text": "Sets the RELOOP/EXIT lamp in bit 0 of staging 0x0C9B8191 (page 4 frame 2 byte 10). The bit comes on when setting a loop out point and stays set after LOOP EXIT while the loop is available."
+        },
+        {
+          "address": "0c06059c",
+          "type": "PLATE",
+          "text": "Panel source LED packing. DISC source is page 4 frame 2 byte 10 bit 1. USB sets byte 9 bit 7 and clears the DISC lamp at 0x0C0605B8..5BC. COMPUTER/PC sets byte 9 bit 2 at 0x0C0605CE. Verified by switching the sources and entering CONTROL MODE."
+        },
+        {
+          "address": "0c06084a",
+          "type": "PLATE",
+          "text": "Sets the DISC EJECT lamp (page 4 frame 2 byte 10 bit 6) during the eject operation. The drive/eject capture alternates this bit while EJECT is displayed."
+        },
+        {
+          "address": "0c060864",
+          "type": "PLATE",
+          "text": "USB STOP lamp helper writes staging 0x0C9B8190 bit 1 (page 4 frame 2 byte 9). An attached, recognized stick lights the bit, USB STOP clears it, and the no-media control run leaves it off. The USB source lamp at bit 7 remains independent."
+        },
+        {
+          "address": "0c06704e",
+          "type": "PLATE",
+          "text": "Writes the BPM LOCK legend flag in staging 0x0C9B818F bit 3 (page 4 frame 2 byte 6 bit 3). The BPM display helper can clear the same bit later for a dark flash phase. Confirmed by storing a master BPM on a 128 BPM WAV and toggling BPM LOCK."
+        },
+        {
+          "address": "0c067172",
+          "type": "PLATE",
+          "text": "CDJ-350 tempo range selectors in staging 0x0C9B818E / page 6 frame 2 byte 7: load limit 200 -> bit 6 (+/-10), 300 -> bit 7 (+/-6), 320 -> bit 5 (+/-16). At full positive fader travel the readout gives +10, +6 and +16 respectively. WIDE uses bit 2 with bit 4 clear."
+        },
+        {
+          "address": "0c067268",
+          "type": "PLATE",
+          "text": "CDJ-350 display sign packing. Positive tempo sets bits 1 and 0 of 0x0C9B818F, negative sets bit 1 only. That byte appears as frame 2 byte 6 on page 4."
+        },
+        {
+          "address": "0c06904c",
+          "type": "PLATE",
+          "text": "CDJ-350 MAIN TX indicator checksum. Each of the six 32-byte slots at 0x0C9B850C stores the low 8 bits of the sum of slot bytes 0..27 at slot byte 28 (frame 2 byte 12). Slot bytes 29..31 are zero. The text slot bypasses this loop. Confirmed against SCIF1 captures."
+        },
+        {
+          "address": "0c069064",
+          "type": "PLATE",
+          "text": "Starts packing six CDJ-350 indicator pages with paired headers 0x11/0x12 through 0x61/0x62. Frame 2 byte 11 of pages 1 and 2 carries track tens and units, from 0x0C9B8170 and 0x0C9B8171. The separate 0x0C9B85CC slot holds two text rows of 16 wire bytes."
+        },
+        {
+          "address": "0c069260",
+          "type": "PLATE",
+          "text": "Page 3 frame 2 bytes 6..11 copy the six raw seven-segment masks for MM SS FF (75 frames/sec), from 0x0C9B8170 offsets 7, 6, 15, 14, 13, 12. Segment A..G masks are 01, 02, 10, 40, 20, 04, 08."
+        },
+        {
+          "address": "0c06933e",
+          "type": "PLATE",
+          "text": "Packs page 4 frame 2 bytes 6..10 from the CDJ-350 display staging buffer. Byte 6 bit 2 is BROWSE and bit 3 is LOCK (BPM LOCK ON/OFF capture; preserves the firmware flash phase). Byte 9 LED masks: 02 USB STOP, 04 COMPUTER, 08 CUE, 10 PLAY/PAUSE, 20 LOOP IN, 40 LOOP OUT, 80 USB source. Byte 10: 01 RELOOP/EXIT, 02 DISC source, 08 BEAT LOOP, 10 MASTER TEMPO, 20 VINYL, 40 DISC EJECT. Confirmed with SCIF1 input sequences."
+        },
+        {
+          "address": "0c069474",
+          "type": "PLATE",
+          "text": "Page 5 frame 2 byte 6 carries A.CUE (bit 0), BPM display (bit 3), tempo decimal placement (bits 4 and 5), and INFO (bit 7). Bytes 7, 9 and 11 carry the remaining BPM digits, and bytes 8 and 10 carry the tempo fraction. Toggling DISPLAY between track list and track information confirmed the INFO flag."
+        },
+        {
+          "address": "0c069558",
+          "type": "PLATE",
+          "text": "Page 6 frame 2 byte 6 bit 0 is REMAIN. Byte 7 encodes the tempo range: while bit 4 is set, bits 7, 6, and 5 select +/-6, +/-10 and +/-16 respectively. WIDE uses bit 2 with bit 4 clear. Verified at the positive fader limit (9B, 5B, 3B, 0F respectively) and by engaging BPM LOCK, which set 3B. Bytes 8..11 carry the playing-address bar; the low 30 bits map left to right."
+        },
+        {
+          "address": "0c069fbe",
+          "type": "PLATE",
+          "text": "Computes the CDJ-350 playing-address position on a 30-segment scale. The selected four-byte pattern is written to display staging offsets 0x18..0x1B, then serialized as page 6 frame 2 bytes 8..11."
+        },
+        {
+          "address": "0c06a46e",
+          "type": "PLATE",
+          "text": "Copies the A.CUE setting from 0x0C9B8DDC bit 0 into display byte 0x0C9B818C bit 0 (page 5 frame 2 byte 6). Verified by holding TIME MODE/AUTO CUE and diffing SCIF1 captures."
+        },
+        {
+          "address": "0c0832e4",
+          "type": "PLATE",
+          "text": "WAV header reader pool, read at 0x0C08311C and 0x0C083184. FLAC synthesizes a 16-bit PCM WAV header at the source sample rate."
+        },
+        {
+          "address": "0c084c28",
+          "type": "PLATE",
+          "text": "NOR word-programming path. During an emulated USB update with a changed version, the flash task advanced through 64 KiB sectors while polling and programming through the uncached flash mirror."
+        },
+        {
+          "address": "0c08575c",
+          "type": "PLATE",
+          "text": "USB update reads the version at file offset 0x60010. In the version-checked mode it skips programming if the first character is at least ASCII 1 and it and the two digits after the dot match the running label. The checked mode starts at flash 0x60000 and writes 57 sectors. A stock v1.14 to modified v1.15 update reached COMPLETE and the emulator NOR readback matched the playback image. The NOR readback matched through 0x3EFFFF. Differences outside the update window were at flash 0x3F8000\u20130x3F8017 and 0x3FFFFC\u20130x3FFFFF."
+        },
+        {
+          "address": "0c0ae3f4",
+          "type": "PLATE",
+          "text": "MAIN startup clears SDRAM from 0x0C1CC678 through 0x0DCC2D33 using the bounds at 0x0C139864. The FLAC loader runs before this clear and copies to the uncached SDRAM mirror."
+        },
+        {
+          "address": "0c0ae414",
+          "type": "PLATE",
+          "text": "CDJ-350 1 ms tick group: increments u32 tick_ms (0x0CD2DCC0), then calls keys_tick_1ms (0x0C0C6EBC) and the other 1 ms routines from pools 0x0C0AE44C..0x0C0AE468. Reached through 0x0C0BB1DA, whose pointer sits at 0x0C1778D0 right after the CMT0 (vector 142) entry at 0x0C1778BC; the board's CMT0 tick is 1 ms (CMCOR 0x1045, Pphi/8). In the emulator under host load it ran about 600 times per emulated second instead of 1000 (the CDJ-850's tick_1ms the same) [emu]."
+        },
+        {
+          "address": "0c0b29e0",
+          "type": "PLATE",
+          "text": "mp3ActTask entry. Its descriptor at 0x0C176C88 reserves a 0x1800-byte stack. FLAC uses a private stack for the decoder."
+        },
+        {
+          "address": "0c0b32d0",
+          "type": "PLATE",
+          "text": "Audio open redirect pool, read at 0x0C0B30CE. On USB the FLAC hook exposes WAV as the extension after the stock open."
+        },
+        {
+          "address": "0c0b37b4",
+          "type": "PLATE",
+          "text": "Second audio open redirect pool, read at 0x0C0B360C and 0x0C0B372C."
+        },
+        {
+          "address": "0c0c6804",
+          "type": "PLATE",
+          "text": "CDJ-350 counterpart of the CDJ-850's panel_unpack_buttons (0x0C0D610C): frame 1 bytes 1..14 and frame 2 bytes 1..6 become ten big-endian words w0..w9 at 0x0CD48494 (the CDJ-850 takes frame 2 bytes 1..12, w0..w12). In player_source_mode (0x0CD48D0E) != 0, e.g. on USB, the event counter 0x0CD484F0 counts the calls: below 3 the call clears player_panel_event (0x0CD48C14) unless w1, w6 bit 0x20 or w7..w9 changed against a saved copy, so a change in any other bit (the encoder push, w6 0x0100) reaches the key build only on every third panel event [static + emu, gdb breakpoints]."
+        },
+        {
+          "address": "0c0c6ebc",
+          "type": "PLATE",
+          "text": "CDJ-350 key tick, once per tick_1ms: counts its calls and every 100th call subtracts 100 from each u16 in key_hold_timers (0x0CD48556) that is above 0 (0x0C0C73C0..0x0C0C74A2) [static + emu]."
+        },
+        {
+          "address": "0c0c826e",
+          "type": "PLATE",
+          "text": "CDJ-350 key handler shared by the player states (gate keys_handler_gate 0x0C0DC9B4, else 0x0C0C981C). Compares K0..K2 (0x0CD48508) with keys_k0_prev (0x0CD48510). Source keys act on a hold: the press edge sets a key_hold_timers entry to 1000 (DISC +0xA, USB +0xC, K2.0 +0xE) and a key_hold_pending bit (DISC byte+1 bit1, USB byte+1 bit0, K2.0 byte+5 bit0); while the key stays down and the timer reaches 0 the bit is cleared and the source change runs, after the guards 0x0CD48C01..03 != 1, 0x0CD48D1B..1D != 0xFF, 0x0CD48582 != -1, 0x0C7E4EF0 == 0, 0x0CD48BD4 == 0. USB from disc (active_source_index 0) calls 0x0C0DBDF4 then 0x0C0DBFF0. A release first clears both. So USB/DISC need about 1 s held (1000 timer units). Encoder push (panel_w6 0x0100 vs panel_w6_prev): the press sets timer +2 to 1000 and key_hold_pending byte+6 bit0 (or sets 0x0C1D5138 when 0x0CD48BE1 == 0, 0x0CD48BE2 == 2, 0x0CD4843D != 1, 0x0C1CAF1A <= 1); the action runs on release while timer +2 is still above 0 (0x0C0C94A8) [static + emu]. active_source_index (0x0CD48D06): 0 = disc, 2 = USB (after a 1 s USB hold) [emu]."
+        },
+        {
+          "address": "0c0da18e",
+          "type": "PLATE",
+          "text": "CDJ-350 player step after the key build: calls 0x0C0D9006, masks K0 &= 3, K1 &= 4, K2 &= 0xB while 0x0CD48C33 == 1, then (0x0CD48D0E == 0) dispatches on player_state_by_source[active_source_index] through the table at 0x0C0DA354 (states 0..14) [static]."
+        },
+        {
+          "address": "0c0da740",
+          "type": "PLATE",
+          "text": "CDJ-350 counterpart of 0x0C0ECCB4: builds K0..K2 from w7..w9. K0: w7.9 PLAY(13), w7.10 CUE(14), w7.11 LOOP IN(12), w7.12 LOOP OUT(11), w7.13 RELOOP(10), w7.14 K0.9 and w7.15 K0.8 (the two halves of the BEAT LOOP / LOOP DIVIDE rocker: either starts a 4-beat loop [emu]), w8.9 TRACK-(2), w8.10 TRACK+(3), w8.11 SEARCH-(5), w8.12 SEARCH+(4), w9.0 USB(0), w9.1 DISC(1). K1: w8.1 VINYL(10), w8.3 TEMPO(9), w8.2 MASTER TEMPO(8), w9.9 BACK(3), w8.0 EJECT(2). K2: w9.8 TIME(13), w8.8 MENU(12), w9.10 K2.4 (PLAYLIST), w7.8 STOP(3), w7.0 K2.2 (BPM LOCK), w7.1 K2.1 (no CDJ-350 key), w9.2 K2.0 (PC; CDJ-850 LINK). Names are the CDJ-850 keys with the same K bit. w1 rotary, w2/w3 tempo fader and centre, w6 bit 0x20/0x40 as on the CDJ-850. On a loaded USB track, K2.4 produced ADD TO / NEW PLAYLIST, confirming the PLAYLIST button."
+        },
+        {
+          "address": "0c0da9f2",
+          "type": "PLATE",
+          "text": "Latches 1 (USB) or 2 (DISC) into 0x0C1CAF3D after the power-on keys are read. The service gate keeps stock audio calls while this or the pending byte 0x0C1CAF4A is nonzero."
+        },
+        {
+          "address": "0c0dac80",
+          "type": "PLATE",
+          "text": "CDJ-350 player loop (inside a larger function): waits on event flag 6, copies new_keys_flag (0x0CD48C15) to 0x0CD48BE0 and clears it, and when player_panel_event (0x0CD48C14) is set builds the key words with panel_keys_to_internal_words (0x0C0DA740) only if keys_build_busy (0x0CD48BED) is 0; otherwise the event is dropped (in mode 0x0CD48D0E == 1 it is kept in 0x0CD48C21). Then calls player_dispatch_by_state. A key change that arrives while keys_build_busy blips to 1 is lost until the next panel change [static + emu]. The loop calls the unpacker itself (pool 0x0C0DAD14 -> 0x0C0C6804) and waits on event flag 6, pattern 0x37 (wai_flg from 0x0C0DAC66) [emu]."
+        },
+        {
+          "address": "0c0dc2f6",
+          "type": "PLATE",
+          "text": "CDJ-350 player request with a blocking wait: sets keys_build_busy (0x0CD48BED) = 1, posts request 0xF through 0x0C0C7850, waits on event flag 6 bit 0 with no timeout (0x0C0BE4A4), clears it (0x0C0BE43C), then receives mailbox 7 (0x0C0BFC00). Reached on the USB source change [static]."
+        },
+        {
+          "address": "0c0dcd44",
+          "type": "PLATE",
+          "text": "Base pointer for the 44.1 kHz big-endian PCM ring at 0x0C1D7710. The emulator probe reads the 2352-byte sector slots here."
+        },
+        {
+          "address": "0c0e5800",
+          "type": "PLATE",
+          "text": "CDJ-350: SCIF1 at 0xFFFE8800 as clock-synchronous slave for the panel CPU (IC501), as the CDJ-850's 0x0C0F9F14. Registered from the init table at 0x0C0D6CF0."
+        },
+        {
+          "address": "0c0e594a",
+          "type": "PLATE",
+          "text": "CDJ-350 IRQ5 (vector 69, PNL_XBUSY) ISR: sets RX page 1 and sends the first 16 bytes of the indexed TX slot at 0x0C9B850C. The ISR sends prebuilt bytes; the six indicator slots get their checksums in the packer at 0x0C06904C. The seventh slot at 0x0C9B85CC is the FL text, one row of 16 wire bytes per frame."
+        },
+        {
+          "address": "0c0e59b2",
+          "type": "PLATE",
+          "text": "CDJ-350 TXI1 (vector 199) ISR. Page 1: accepts RX when the 8-bit end-around-carry sum of bytes 0..14 equals byte 15 and copies it to 0x0CD48474. Page 2: sum of bytes 0..6 in byte 7, copied to 0x0CD48484. No type byte is checked. Page 2 sends the slot's second 16 bytes; after it the slot index advances 0..6 and panel_rx_changed may set flag (6,4)."
+        },
+        {
+          "address": "0c0e5b86",
+          "type": "PLATE",
+          "text": "CDJ-350: compares RX bytes 3..22 of the 32-byte frame pair with the previous copy (bytes 6 and 8 only bits 0x0C, checksums ignored); returns 1 on a change. Bytes 6 and 8 are the tempo slider and centre ADC low bytes; their bits 0x0C count as a change, so on the unit ADC noise keeps panel events coming, which the encoder push relies on (see 0x0C0C6804). A noise-free panel loses pushes [emu]."
+        },
+        {
+          "address": "0c0e71ae",
+          "type": "PLATE",
+          "text": "Writes associative operand cache address-array entries to purge buffers for USB DMA. The CDJ-350 FLAC folder/playback run reported zero coherency findings and no model warnings."
+        },
+        {
+          "address": "0c12ae44",
+          "type": "PLATE",
+          "text": "CDJ-350 floating-point polyphase synthesis (32-band windowing into 0x800-byte history buffers): by its shape the MP3 decoder's synthesis filterbank. The hottest code while an MP3 track loads or plays in the emulator, where the SH-2A FPU is emulated in software: the test stick's MP3 took about 40 s to load [emu profile]."
+        },
+        {
+          "address": "0c13e7f4",
+          "type": "PLATE",
+          "text": "CDJ-350 FL messages: 16-byte entries already in wire format (0x0A 0x0A + 13 characters + 0x00), the same layout as the text slot frames at 0x0C9B85CC. NO USB MEM is used from 0x0C062ED0, DISC and EMPTY from about 0x0C06124C."
+        },
+        {
+          "address": "0c0cde6e",
+          "type": "PLATE",
+          "text": "CDJ-350 auto 4-beat loop handler (BEAT LOOP rocker): computes out frame from bpm_base_tenths (0x0C9B8E24) and sends audio_send_cmd(0x1e, ...). Pool words 0x0C0CE8B4 (next_sector) and 0x0C0CEBCC (audio_send_cmd) are redirected by quant_loops [static + emu]."
+        },
+        {
+          "address": "0c0d1270",
+          "type": "PLATE",
+          "text": "CDJ-350 manual LOOP IN / LOOP OUT paths in keys_state3_playing: LOOP IN reads next_sector via pool words 0x0C0D1380 and 0x0C0D2728 (and 0x0C0D31B8 in state 4); LOOP OUT sends audio_send_cmd(cmd=1, mode=3, sector=play_sector) via pool words 0x0C0D1688, 0x0C0D1984, and 0x0C0D1BB8 (redirected by quant_loops) [static + emu]."
+        },
+        {
+          "address": "0c0d28ac",
+          "type": "PLATE",
+          "text": "CDJ-350 state-4 looping key handler (keys_state4_looping), jumped to via pool word 0x0C0C7F7C at 0x0C0C7D92 (redirected by quant_loops_tick: the block-loop owner tick, then this handler) [static + emu]."
+        },
+        {
+          "address": "0c1caae0",
+          "type": "PLATE",
+          "text": "CDJ-350 USB-B (PC mode) device descriptor: USB 2.00, EP0 64 bytes, vid 0x08E4, pid 0x0156, bcdDevice 0x0114 (the CDJ-850 v1.13 has pid 0x0157, bcdDevice 0x0113). Holding PC shows CONTROL MODE and the port enumerates with MIDI IN 0x83 and HID 0x87/0x06; PLAY sends MIDI note 0, CUE note 1 [emu]."
+        },
+        {
+          "address": "0c0d2a64",
+          "type": "PRE",
+          "text": "Loop state (player state 4) handler for the BEAT LOOP (LOOP DIVIDE) rocker. K0.8 (wire w7 0x8000, '+') copies loop_divide_count (0x0C1AB7D8) to loop_divide_prev_count (0x0C1AB7DC) and decrements the count if it is above 0. A K0.8 hold of more than 400 ms restores the previous count. Nothing happens while beat_lamp_loop_in (0x0C1AB7D0) is -1. In the emulator, two '-' presses moved the count from 0 to 2 [emu]."
+        },
+        {
+          "address": "0c0d2b08",
+          "type": "PRE",
+          "text": "K0.9 (wire w7 0x4000, '-') in the loop state saves the count and increments loop_divide_count up to 6, one halving per press. In play (state 3, 0x0C0D1A50/0x0C0D1BEA) either rocker half starts a 4-beat loop instead. Neither path writes the loop points (loop_in_frames 0x0CD48D7C, loop_out_frames 0x0CD48CCC). The count instead acts in the audio feeder through loop_divide_position (0x0C01662E). With the 128 BPM stick, count 1 made the kick repeat every half beat while the loop and time display stayed 4 beats [emu]."
+        },
+        {
+          "address": "0c01635c",
+          "type": "PLATE",
+          "text": "Returns pos modulo (beat segment length / 2^loop_divide_count), with count 0..6 giving divisors 1..64. While one of two module flags (0x0C1AB7E0, 0x0C1AB7E4) is 1 the divisor is 8 or 4 instead. Sets 0x0C1AB7EC when the result is 0; 0x0C06036A-0x0C06037E reads that flag and 0x0C1AB7E8 to time the BEAT LOOP lamp. Called from loop_divide_position for the beat segment the play position is in."
+        },
+        {
+          "address": "0c016474",
+          "type": "PLATE",
+          "text": "Beat module setup. While beat_lamp_loop_in is -1 it takes the loop's ring start and end (0x0C7E5038/0x0C7E503C), splits the loop into four beat segments (lengths at 0x0C7E5054.., 247 units each for the 4-beat 128 BPM loop) and zeroes loop_divide_count. Otherwise it returns at once. Its three callers (0x0C008032, 0x0C06EBEE, 0x0C06ECF4) discard the result."
+        },
+        {
+          "address": "0c01662e",
+          "type": "PLATE",
+          "text": "LOOP DIVIDE position map. r4 is the feeder's ring read position. The function finds the beat segment it lies in, folds the offset into the first 1/2^loop_divide_count of that beat (beat_lamp_divided_phase) and returns the ring address of that point, wrapped at the ring size 0x562200. With count 0 the position is unchanged. So the divide replays the start of every beat; it does not move the loop points."
+        },
+        {
+          "address": "0c06e5e2",
+          "type": "PRE",
+          "text": "In player states 4/5/7/8 (and 9 with 0x0CD48544 == 3), when r5 is set and 0x0C00B4A4 returns nonzero: if beat_lamp_loop_in is not -1, loop_divide_feed_pos = loop_divide_position(current ring read position). If r5 is clear or 0x0C00B4A4 returns 0, the beat module is reset (0x0C0163D4). Same code at 0x0C06EB24."
+        },
+        {
+          "address": "0c06e890",
+          "type": "PRE",
+          "text": "Audio feeder: when beat_lamp_loop_in is not -1 and loop_divide_feed_enable (0x0C7E4F24) is set, the frame fetch (0x0C06DF68) reads from loop_divide_feed_pos instead of the normal position, seeding it with that position when it is -1. Same check at 0x0C06E224 behind 0x0C7E4F1C. This is where LOOP DIVIDE becomes audible [emu]."
+        },
+        {
+          "address": "0c063c88",
+          "type": "PLATE",
+          "text": "UTILITY list (level 2): row 1 UTILITY, row 2 the item at utility_cursor (0 A.CUE LEVEL, 1 MIDI CH, 2 AUTO STANDBY, 3 LIBRARY CREATOR, 4 Ver), then display_text_rows_copy(3,2). Nothing for cursor >= 5: quant_loops (c350_ui.c) redirects pool 0x0C0666A4 to draw its items 5, 6, ..."
+        },
+        {
+          "address": "0c06b866",
+          "type": "PLATE",
+          "text": "bpm999grid: movi20 #0x708 (180.0) clamp of the beat-grid tempo tenths; the mod makes it 9990."
+        },
+        {
+          "address": "0c084de4",
+          "type": "PLATE",
+          "text": "settings_save(kind, record): kind 2 appends the 24-byte record at 0x0C9BE004 to the flash log."
+        },
+        {
+          "address": "0c085368",
+          "type": "PLATE",
+          "text": "Boot load of the settings record: walks 24-byte entries from flash 0x3F8000 (sector marked ACTV at 0x3FFFFC) and stops at an entry with +0 bit 4, +1 & 0x70 or +3 & 0xF0 set (erased flash), then copies the last accepted entry to 0x0C9BE004."
+        },
+        {
+          "address": "0c085584",
+          "type": "PLATE",
+          "text": "Logs error code r4 (0x12, 0x15, 0x22, 0x26, 0x90, 0x91, 0x62, 0xF0) in the 16-slot ring at record +4 (index +3); for 0x12/0x15 also copies 4 detail bytes to +0x14..+0x17, then saves. The mods keep their flags in +0x17 ((0x50 + quantize size << 4) | off bits; size 0..2 = 1, 1/2, 1/4 beat)."
+        },
+        {
+          "address": "0c0c6064",
+          "type": "PLATE",
+          "text": "bpm999range: BPM LOCK takes the base tempo 0x0C9B8E24 as master BPM only in 60.0..199.9, else 130.0 (Default 130); the mod raises 1999 to 9990."
+        },
+        {
+          "address": "0c0c61d0",
+          "type": "PLATE",
+          "text": "bpm999lock: the master BPM rotary edit range 40.0..199.9; the mod raises 1999 to 9990."
+        },
+        {
+          "address": "0c0d6374",
+          "type": "PLATE",
+          "text": "utility_set_level(level, item): 1 leaves, 2 the list (cursor reset from level 1), 3 edits item (not 4, Ver), 5 ... The list push calls it as (3, cursor) through pool 0x0C0C9670 (read at 0x0C0C955A)."
+        },
+        {
+          "address": "0c0d641a",
+          "type": "PLATE",
+          "text": "UTILITY rotary at level 2 (pool 0x0C0C902C, read at 0x0C0C8EFE): r4 = 1 clockwise, r5 = steps; clamps the cursor to 0..4, timeout 15000, display_request(1)."
+        },
+        {
+          "address": "0c177a88",
+          "type": "PLATE",
+          "text": "AUTO STANDBY limits in seconds per UTILITY value: OFF, 1200, 2400, 3600 (u16 BE)."
+        },
+        {
+          "address": "0c0519d0",
+          "type": "PLATE",
+          "text": "Request 0x2002 builder: reads the track row (0x0C0719A4: +0x1C rating, +0x2C key id, +0x18 BPM, title/comment pointers, ids), then sends the first four fields of the USB INFO list only (index < 4). info_order notes rating and key name at the row fetch."
+        },
+        {
+          "address": "0c067f1c",
+          "type": "PLATE",
+          "text": "Track view rows: row 1 title (0x0C06C3C4), row 2 by INFO page 0x0CD48BE2: 0 artist (pool 0x0C068428), 1 album (pool 0x0C06842C), 2 phase meter flag 0x0C9B8ABF. info_order redirects both getter pools."
+        },
+        {
+          "address": "0c0d664a",
+          "type": "PLATE",
+          "text": "INFO rotary: r4 1 = clockwise, r5 steps; page 0..2 (2 = phase meter, sets 0x0C1D0728). Pool 0x0C0C9048, read at 0x0C0C8F8A."
+        },
+        {
+          "address": "0c06bd38",
+          "type": "PLATE",
+          "text": "record_of_track(handle): the 0x35C-byte DB record (+0x10 id, +0x18 BPM valid, +0x1C BPM x100, +0x38 title, +0x98 artist, +0xC8 album); same code as the CDJ-850 0x0C073F7C."
+        },
+        {
+          "address": "0c0afa30",
+          "type": "PLATE",
+          "text": "finish_results(results): the CDJ-850's 0x0C0BABAC instruction for instruction. With sort byte +4 set, pushes the row indices through a heap ordered by the comparator in pool 0x0C0AFAB4 (0x0C0AF72E: results, row a, row b) into the index at +0x2C; then elapsed time +0x38, frees the work buffers +0x30/+0x34 (edbfree), and with +7 set numbers the rows (+0x0A of each 0x14-byte row at +0x44) in index order. Results in r12. Called by bsr from db_publish_results 0x0C0B047C only. browse (CDJ-350) hooks 0x0C0AFB5A..0x0C0AFB66 (success path, index built, before numbering) to reorder USB track lists by BPM or key [static + emu]."
+        },
+        {
+          "address": "0c02b900",
+          "type": "PLATE",
+          "text": "Adds one browse reply item: r4 reply, r5 type (0x04 track, 0x5A loaded, 0x5D), r6 attributes, r7 UTF-16 title at +0x14 of the 0x114-byte cache entry (track id at +0). browse prefixes \"*\" to played titles via pool 0x0C02CE98."
+        },
+        {
+          "address": "0c06e118",
+          "type": "PLATE",
+          "text": "PCM feeder ISR body: one block of 84 stereo samples (0x150 bytes, 7 per 0x930-byte sector) per interrupt, from pcm_read_ptr (or loop_divide_feed_pos while a short loop's beat module runs); then pcm_read_ptr += 0x150 and play_sector = (ptr - 0x0C1D7710) / 0x930 (ring of 2400 sectors). Its stack word @(4,r15) is 0 (the track argument of the tail calls). [static + emu]"
+        },
+        {
+          "address": "0c06ebf6",
+          "type": "PRE",
+          "text": "Forward loop-out test: isr_loop_out_reached(play_sector, *loop_out_record, 0) through pool 0x0C06EDB0 (its only reader). On true: in-ring jump to the in record's sector (0x0C06EC6A: play_sector, pcm_read_ptr, loop_divide_feed_reset), then the USB tail ring_trim_ahead_usb(0) (CD: ring_trim_ahead_cd) and beat_lamp_update when beat_module_started is 0. quant_loops redirects the pool to quant_loops_out_isr: block-precise wraps of its grid loops, else this test. The reverse-capable path reads pool 0x0C06E72C at 0x0C06E654 (stock). [static + emu]"
+        },
+        {
+          "address": "0c0161c8",
+          "type": "PLATE",
+          "text": "isr_loop_out_reached(sector, out, z). USB (audio_cd_mode 0, ring_alt_fill 0): when the sector's frame equals out it notes loop_out_ring_sector = sector and 0x0C7E503C = sector + 1 (the beat module's loop end); returns 1 when the frame is past out (or the sector is another track). So a stock loop plays its out frame whole: in 274, out 414 reached ring offset 140 block 6 in the emulator. [static + emu]"
+        },
+        {
+          "address": "0c01684e",
+          "type": "PLATE",
+          "text": "loop_divide_feed_pos = -1: the next feeder block is taken from pcm_read_ptr again. Called after every in-ring jump of the feeder. [static]"
+        },
+        {
+          "address": "0c00a7e0",
+          "type": "PLATE",
+          "text": "Audio task: applies the out request (audio cmd 0x1e, 0x0C7E4D8C) to loop_out_record (+0 frame clamped to the track, +0x10 ring sector from the in sector), copies it to 0x0C7E4D74, then loop_divide_feed_enable = 1 and 0x0C7E4F27 = 1. [static]"
+        },
+        {
+          "address": "0c00b71c",
+          "type": "PLATE",
+          "text": "USB ring housekeeping after a backward jump: buffered-ahead count to 0x0C7E4F36, played count to 0x0C7E4F38; more than 1200 ahead pulls ring_write_index back. Returns 1 when it trimmed (the feeder then sets 0x0C7E4F2D). The CD counterpart is 0x0C00B5F4. [static]"
+        },
+        {
+          "address": "0c00b4a4",
+          "type": "PLATE",
+          "text": "loop_is_short: 1 when loop_out_record - loop in <= 1125 frames (the feeder runs the beat module only for such loops). [static]"
+        },
+        {
+          "address": "0c0afb5a",
+          "type": "PRE",
+          "text": "browse_sort_results hook span (12 bytes: tick call, +0x38 elapsed store, +0x30 load): reached only on success with the index at +0x2C built and the rows not yet numbered; r12 = results [static + emu]."
+        },
+        {
+          "address": "0c0b047c",
+          "type": "PLATE",
+          "text": "db_publish_results(db): finishes the shared results at db+0x1198 (or the per-medium ones) through finish_results (bsr, three sites) and links them to the medium's list. About 80 browse handlers call it through their own pool words [static]."
+        },
+        {
+          "address": "0c107712",
+          "type": "PLATE",
+          "text": "db_cursor_next(cursor, &error): the next row of a DB cursor, 0 at the end. CDJ-850 0x0C11D572 [static + emu]."
+        },
+        {
+          "address": "0c107786",
+          "type": "PLATE",
+          "text": "db_row_column(row, column, &converted): pointer to a column value of a row; *converted set when the value was converted into a new buffer (edbfree it). CDJ-850 0x0C11D5E6 [static + emu]."
+        },
+        {
+          "address": "0c10753c",
+          "type": "PLATE",
+          "text": "db_cursor_close(cursor). CDJ-850 0x0C11D39C [static + emu]."
+        },
+        {
+          "address": "0c07f49c",
+          "type": "PLATE",
+          "text": "edbmalloc(size): DB heap, size 0 -> 0x20; a size word before the block and a canary after it. The CDJ-850's 0x0C088BC4 [static + emu]."
+        },
+        {
+          "address": "0c07f508",
+          "type": "PLATE",
+          "text": "edbfree(ptr), NULL ok: checks the canary after the block. finish_results frees its work buffers with it. The CDJ-850's 0x0C088C5C [static + emu]."
+        },
+        {
+          "address": "0c0af370",
+          "type": "PLATE",
+          "text": "db_results_key_matches(results, request, args): 0 when results +8 == request (not 0x1112, 0x100F, 0x1300), results +0x10..+0x2B == args[1..7] (0x1C-byte compare) and the selection media byte (bits 8..15) matches. Word 7 is zero in USB browse requests; browse stores the sort order there [static + emu]."
+        },
+        {
+          "address": "0c0b083c",
+          "type": "PLATE",
+          "text": "db_menu_cache(cache, selection, request, args): reuses a medium's cached results whose key matches (db_results_key_matches) or builds them. Requests 0x1012, 0x1300, 0x1105 (playlists) and 0x100F skip the cache. Scrolling an open list sends no request through it: one 0x1004 for TRACK opened and scrolled 10 rows into 12 [static + emu]."
+        },
+        {
+          "address": "0c0c9e10",
+          "type": "PLATE",
+          "text": "folder_browse_show_level(): re-requests and redraws the current level of the disc/folder browser (levels at 0x0CD485C0, cursor stack 0x0CD48598; all zero in the rekordbox USB browser). Called by its BACK and rotary handlers [static + emu]."
+        },
+        {
+          "address": "0c017782",
+          "type": "PLATE",
+          "text": "Start of five unused debug shell handlers (show semaphore/event flag/data queue/mail box/mutex info) up to 0x0C017BD0; only the shell command table at 0x0C1399EC points to them. MAIN_PROFILE.cave for hook trampolines (sha256 7b4f4bba...) [static]."
+        },
+        {
+          "address": "0c02b5ce",
+          "type": "PLATE",
+          "text": "browse_client_dispatch(client, msg): the rekordbox browse client (*client: source kind, 2 = USB) runs the display side's command msg+0x72 through one pool word each at 0x0C02B918..0x0C02B96C (USB: cmd 2 BACK 0x0C02C426, cmd 3 enter/redraw 0x0C02C754, cmd 0xE 0x0C029150). Client state: level by source +0x2BDC, per-level count/top/cursor at +0x9EC8 + src*0x1920 + level*0x218, 8-row window +0x4868 (count) / +0x486C (0x114-byte rows) + src*0x8A4 [static + emu]."
+        },
+        {
+          "address": "0c02c754",
+          "type": "PLATE",
+          "text": "USB cmd 3: msg+0x76 != 0 enters the row at msg+0x78 (level + 1); 0 redraws the current level at its saved top and cursor. Both refill the window (0x0C02CF80) from the database and reply (0x0C02CB9C) [static + emu]."
+        },
+        {
+          "address": "0c02cf80",
+          "type": "PLATE",
+          "text": "browse_client_fill_window(client, msg, top, cursor, &count): count from the level's request, then the rows through browse_client_fetch_rows [static]."
+        },
+        {
+          "address": "0c01f7ac",
+          "type": "PLATE",
+          "text": "db_client_render_request(conn, ..): sends database request 0x3000 (rows of the built results from an offset) and waits for the reply. Called through pool 0x0C02DA90 by the window fills. Does not pass the menu cache [static + emu]."
+        },
+        {
+          "address": "0c035a18",
+          "type": "PLATE",
+          "text": "browse_ui_send_command(code, block): display side; copies a 20-halfword command block into a message (+0x70..: block[1] command, [2] page rows, [3] sub-code, [4] row) for the browse client [static]."
+        },
+        {
+          "address": "0c035be4",
+          "type": "PLATE",
+          "text": "browse_ui_send_redraw(n): block {1, 3, n+1, 0, 0}: cmd 3 sub-code 0, redraw the current level [static + emu]."
+        },
+        {
+          "address": "0c036902",
+          "type": "PLATE",
+          "text": "browse_ui_redraw(): browse_ui_send_redraw(0), copies the row state and sets browse_ui_state (0x0C9998F0) to 2 until the reply. Stock callers only call it in state 4 (0x0C036924). browse (CDJ-350) calls it after reordering the open list on a SORT change, also only in state 4 [static + emu]."
+        },
+        {
+          "address": "0c9998f0",
+          "type": "PLATE",
+          "text": "browse_ui_state: 4 idle, 2 waiting for the browse client's reply; [0xCD] count of queued events at 0x0C999B64 [static + emu]."
+        },
+        {
+          "address": "0c02d7c0",
+          "type": "PLATE",
+          "text": "browse_client_fetch_rows(client, &n, top, cursor, &count): fills the 8-row window through pool 0x0C02DA90 (db_client_render_request), one 0x114-byte row each. Scrolling inside the window sends no request [static + emu]."
+        }
+      ]
+    }
+  }
+}
