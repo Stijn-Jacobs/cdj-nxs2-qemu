@@ -2,12 +2,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Unpack, repack and check the CDJ-850's C850MAIN.UPD.
 
-    c850_repack.py unpack <in.UPD> <image.bin>
-    c850_repack.py pack   [--version D.DD] <base.UPD> <image.bin> <out.UPD>
-    c850_repack.py check  <file.UPD>
+    repack.py unpack <in.UPD> <image.bin>
+    repack.py pack   [--version D.DD] <base.UPD> <image.bin> <out.UPD>
+    repack.py check  <file.UPD>
 
-What the firmware itself does with the file (docs/cdj850-modding.md,
-"Firmware Container (C850MAIN.UPD), Flash Layout & Bootloader", has the addresses):
+What the firmware itself does with the file (hw/cdj/boards/cdj850/board.c
+has the flash layout and the bootloader's addresses):
 
 * The updater in MAIN (0x0C08EC44) reads C:/C850MAIN.UPD into a 0xFF-filled
   4 MB buffer and programs flash from it, 64 KB sector by sector, with a
@@ -26,7 +26,7 @@ What the firmware itself does with the file (docs/cdj850-modding.md,
   and hangs only if that is bad too.
 
 The image is the decoded MAIN as the bootloader leaves it in SDRAM (the
-`unpack` output, 0x38FFE0 bytes for v1.13). c850_unpack.py's longer
+`unpack` output, 0x38FFE0 bytes for v1.13). Setup's longer
 main_unpacked.bin (0x39231E) also decodes the trailer and pad after the
 stream; those extra bytes are zeros the bootloader never writes and are
 dropped here.
@@ -41,7 +41,7 @@ import re
 import struct
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from lzss_decode import unpack as lzss_unpack   # noqa: E402
 from lzss_encode import pack_tree               # noqa: E402
 
@@ -52,7 +52,7 @@ STREAM_OFF = PACKED_OFF + 4
 BOOT_END = 0x60000           # boot + recovery + erased: never changed
 PAD_LEN = 0x10000            # zeros after the checksum in the shipped file
 MAIN_END = 0x200000          # end of the MAIN region the bootloader table,
-                             # make_flash_cdj850.py and c850_decode assume
+                             # flash.py and carve.py assume
 FLASH_WRITE_END = 0x3F0000   # the updater programs 63 x 64 KB from 0
 RECOVERY_OFF = 0x20000       # bootloader's fallback image (same format)
 
@@ -89,7 +89,7 @@ def unpack_main(upd):
 
 
 def normalise_image(image):
-    """Drop the decoder-overrun zeros of c850_unpack.py's longer output."""
+    """Drop the decoder-overrun zeros of setup's longer main_unpacked.bin."""
     if len(image) > STOCK_IMAGE_LEN and not any(image[STOCK_IMAGE_LEN:]):
         return image[:STOCK_IMAGE_LEN]
     return image
@@ -264,7 +264,7 @@ def main(argv):
         try:
             out = build_upd(base, image, version=version)
         except ValueError as e:
-            print("c850_repack: %s" % e, file=sys.stderr)
+            print("repack: %s" % e, file=sys.stderr)
             return 1
         _write(args[2], out)
         stream, stored, _ = read_packed(out)

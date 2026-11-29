@@ -16,7 +16,7 @@ import subprocess
 import tempfile
 import zlib
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 HEADER = ROOT / "hw/cdj/boards/cdj850/xc"
 HARNESS = r'''
 #include <stdio.h>

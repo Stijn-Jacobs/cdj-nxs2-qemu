@@ -87,7 +87,7 @@ def test_cdj850_mod_registry_and_profile():
     m = launcher_model.load("cdj850")
     assert m.main_arch == "sh4eb"
     fw = modelfw.load("cdj850")
-    assert fw.container == "c850_repack"
+    assert fw.container == "cdj850.repack"
     assert modelfw.update_window_end("cdj850") == 0x3F0000
 
     assert "tempowide" in patch_main.PATCH_SETS["cdj850"].mods

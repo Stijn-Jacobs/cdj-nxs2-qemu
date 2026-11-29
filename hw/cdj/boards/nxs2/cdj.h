@@ -541,6 +541,8 @@ enum {
     CDJ_LCDCI,                   /* LCDC, vector H'F40, IPRB [11:8]           */
     CDJ_2DG_TRI,                 /* 2DG transfer end, vector H'780, IPRI [3:0] */
     CDJ_SCIF0,                   /* SCIF0, vector H'C00, IPRG [15:12]        */
+    CDJ_JPUI,                    /* JPU, vector H'560, IPRB [15:12]           */
+    CDJ_VEU0I,                   /* VEU0, vector H'C60, IPRG [3:0]            */
     CDJ_INTC_NR_SOURCES
 };
 
@@ -620,6 +622,8 @@ void cdj_msiof(MemoryRegion *sysmem, const char *name, hwaddr addr,
 uint64_t cdj_dsp_i2c_tx_bytes(void);
 void cdj_iic(MemoryRegion *sysmem, const char *name, hwaddr addr,
                     unsigned ch, qemu_irq *irq);
+void cdj_jpu(MemoryRegion *sysmem, const char *name, hwaddr addr, qemu_irq irq);
+void cdj_veu(MemoryRegion *sysmem, const char *name, hwaddr addr, qemu_irq irq);
 void cdj_sh7724_iic_init(MemoryRegion *sysmem, int auth_channel);
 void cdj_pnl_init(MemoryRegion *sysmem, hwaddr addr);
 #include "cdj_usbf.h"

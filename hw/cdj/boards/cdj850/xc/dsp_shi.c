@@ -32,7 +32,37 @@
  * All bytes are forwarded to dsp56300.c. The interpreter executes the
  * uploaded program and drives DSPDREQ through its Port E GPIO model;
  * there is no bootstrap handshake HLE.
-
+ *
+ * Segment 4 is the audio program, P:$0000..$0EEF; its reset vector at
+ * P:$0000 jumps to P:$0102, and P:$0080..$00FE is zeroed unused vector
+ * space (126 words) that a DSP mod can fill. The four segments are 0x3879
+ * bytes in all. The DSP is strapped to mode 5 (MODD:C:B:A = 0:1:0:1).
+ *
+ * After the boot, MAIN's SSU0 task (0x0C077570) exchanges a 6-byte
+ * full-duplex frame, two 24-bit words, with the program every few ms:
+ *   MAIN to DSP, staged at 0x0C7F671B. Word 0 has bit 23 set: byte 0 is
+ *     0x80 (sync) | 0x40 (audio mode 0/2) | 0x20 (when 0x0C7F672A is set)
+ *     | mode flags (0xE2 while playing, 0xC2 idle); bytes 1..2 are the
+ *     halfword at 0x0CE6C938 (bit 15 HOLD = apply the speed without
+ *     ramping, bit 10 reverse). Word 1 has bit 23 clear: the 24-bit speed
+ *     from 0x0CE6C940 (0x080000 = 1.0x, 0x100000 = 2.0x; bit 22 = master
+ *     tempo time-stretch).
+ *   DSP to MAIN, at 0x0C7F6721 (built at P:$0C44..$0CBA). Word 1 is
+ *     0xC00000 | the DSP's current speed, 0x200000 added when reversed;
+ *     MAIN copies it to 0x0C0D5C18 as the platter's real ramped speed.
+ * The program reads the target speed into X:<0x1E> and keeps the active
+ * speed in X:<0x1F>: written at once when HOLD is set (P:$01E2), otherwise
+ * ramped towards the target by the sample loop (P:$0736..$0760). Y:$FFFFF5
+ * bit 10 (PF10) follows MAIN's PF16 PLAY line and enables the DSPDREQ block
+ * requests (P:$01FC). Samples go through three rings:
+ *   ESAI RX ring    Y:$15000..$157FF  filled by the ESAI RX ISR
+ *                   (P:$03BB..$043D) when the 0xCE5C00 (RX0, right) and
+ *                   0xCA5A00 (RX1, left) block headers match, stepping an
+ *                   84-state LFSR (Y:$71, end state 0x413F5B)
+ *   main sample ring X:$10000..$11FFF  filled from the RX ring, read with
+ *                   interpolation at the speed to time-stretch
+ *   ESAI TX ring    Y:$0E80..$0EBF    shifted out at 44.1 kHz stereo by the
+ *                   ESAI TX ISR (P:$043E..$0454)
  */
 #define DSP_JMP_ABS     0x0AF080
 #define DSP_BOOT_ROM    0xFF0000

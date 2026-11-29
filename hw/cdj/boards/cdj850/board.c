@@ -38,15 +38,70 @@
  *     the reset SP vector is 0xFFF90000, the top of the 64 KB bank).
  *   on-chip peripherals 0xFFFC0000 up (BSC at 0xFFFC0000, CPG at 0xFFFE0000,
  *     ports at 0xFFFE3800+, all seen as literals in the boot block).
+ *   Peripherals the firmware uses, with their models in xc/: USB host and
+ *     function 0xFFFC1C00 (usb.c), INTC 0xFFFE0800 (intc.c), DMAC 0xFFFE1000
+ *     (dmac.c), ports 0xFFFE3800 (port.c), SSU0 0xFFFE7000 (SPI to the audio
+ *     DSP, dsp_shi.c), SCIF0 0xFFFE8000 (ASCII debug UART, 115200 8N1),
+ *     SCIF1 0xFFFE8800 (clock-synchronous slave to the panel CPU,
+ *     panel_peer.c), CMT0 0xFFFEC000 (1 ms RTOS tick, vector 142, level 8,
+ *     cmt.c), SSI0/SSI1 0xFFFFC000 (PCM to the DSP's ESAI, ssi.c).
+ *
+ * Boards around the CPU (service manual 10.2): the audio DSP IC301
+ * (DSP56371) takes SSU0 and the SSI pair and feeds the PCM1742 DAC IC302;
+ * the CD servo IC201 (TC94A15FG) hangs off Port E (SRVBUS) and SSI3; the
+ * panel CPU IC1007 drives both VFDs (DATA FL and JOG FL) and the keys, LEDs,
+ * jog, rotary and faders; IC107 switches the one on-chip USB controller
+ * between USB-A (host) and USB-B (PC mode).
+ *
+ * SH-2A as the firmware uses it: big-endian only; the 32-bit instruction
+ * forms (movi20/movi20s, mov.b/w/l and movu.b/w with 12-bit displacements,
+ * the bit operations bset.b/bclr.b/bld.b/bst.b) next to the 16-bit rts/n,
+ * jsr/n and nott; no MMU and no SR.RB/BL/MD, so everything runs flat in
+ * physical memory (0x0Cxxxxxx cached SDRAM, 0x2Cxxxxxx its uncached alias).
  *
  * Boot: through Pioneer's own bootloader in the NOR flash, the way the real
- * unit starts. make_flash_cdj850.py lays boot.bin at flash 0 and main_flat.bin
- * at 0x60000 (the updater's own offsets, per docs/cdj850-modding.md) in an
- * otherwise-erased 4 MB image. SH-2A power-on reset loads PC from the vector
+ * unit starts. scripts/firmware/cdj850/flash.py lays boot.bin at flash 0 and main_flat.bin
+ * at 0x60000 (the updater's own offsets) in an otherwise-erased 4 MB image. SH-2A power-on reset loads PC from the vector
  * at 0 and SP from the vector at 4 (SH-2A Software Manual §3; SH7263 hardware
  * manual §5.2.3); the image holds PC = 0x00000100, SP = 0xFFF90000, with the
  * manual-reset copies at 8/12. There is no -kernel path: the MAIN region
  * starts with a 32-byte label, not code, and runs in place from flash.
+ *
+ * Flash layout of the C850MAIN.UPD update (a flat image, no section manifest
+ * and no S-records; 2,156,300 bytes in 1.13) and of the 4 MB part:
+ *   0x000000  stage-1 and stage-2 bootloader (reset PC 0x100, SP 0xFFF90000);
+ *             stage 2 at 0x010000 is copied to SDRAM 0x0DDEFA20 and run there.
+ *   0x020000  recovery image, packed like MAIN: BE32 length 0x01EC37, the
+ *             stream, BE16 byte sum. Booted when MAIN fails its checksum.
+ *   0x040000  erased gap.
+ *   0x060000  MAIN label: "CDJ-850 MAIN" (16 bytes) and the version "1.13".
+ *   0x060020  BE32 length of the packed stream (0x19E6E6 in 1.13), then the
+ *             Okumura LZSS stream (4096-byte ring pre-filled with 0x20,
+ *             first write position 4078), then a BE16 plain byte sum
+ *             (& 0xFFFF) over the length word and the stream (0xFB71).
+ *   0x3F0000  64 KB of settings, never touched by an update; the user's
+ *             UTILITY settings and key states sit at 0x3F8000.
+ * The bootloader sums 0x060020 .. 0x060024+len, and when the sum matches the
+ * stored word it LZSS-decodes exactly len bytes to SDRAM 0x0C000000..
+ * 0x0C38FFE0 (3,735,520 bytes) and jumps there; otherwise it repeats the
+ * check and unpack on the recovery image.
+ *
+ * Service-mode USB updater (USB SELECT + RELOOP at power-on): it reads
+ * C:/C850MAIN.UPD into a 4 MB buffer at 0x0C1E8E5C and runs FlashTask
+ * (0x0C08E92C, worker 0x0C08EC44) in mode 6, which erases and programs the
+ * 57 x 64 KB sectors 0x060000..0x3EFFFF and polls the flash RY/BY# line on
+ * PC2 after each erase and word program. FlashTask compares the version
+ * string at 0x060010 with the running one and, when they are equal, skips
+ * the flashing and reports COMPLETE!, so an update meant for a deck already
+ * on 1.13 needs a bumped version string.
+ *
+ * RTOS: a TOPPERS/uITRON-style kernel. Tasks come from static 20-byte
+ * descriptors (entry, priority, stack size, stack pointer, name pointer);
+ * kernel objects are allocated from pool 1 in SDRAM (0x0CEEFA20) and pool 2
+ * in on-chip RAM (0xFFF86638), initialised at 0x0C0CDDCA. The tasks
+ * that matter for boot, the panel and the USB stick are initTask, idleTASK,
+ * FlashTask, serialTask, usbTask (0x0C10B34A), DjControlTask (0x0C014E14)
+ * and DisplayTask (0x0C061454).
  */
 
 /* DYW1796 32 Mbit = 4 MB: 63 x 64 KiB + 8 x 8 KiB = 4032 + 64 = 4096 KiB.
@@ -148,7 +203,7 @@ static void cdj850_reset(void *opaque)
      * 0xFFF86638 into r4, then an ldc of a from-zero SR clears RB)
      * strands its r4/r5 in bank 1 and registers base 0 instead: every
      * pool-2 alloc NULLs and RTOS init halts with E_SYS at 0x0C0B8DBE
-     * (see docs/cdj850-modding.md, §1). Clear the SH-4-only bits
+     * Clear the SH-4-only bits
      * at reset. MD stays set (the translator forces privileged mode
      * for SH-2A and keys memidx off it); IMASK stays set per the
      * manual.
@@ -360,7 +415,7 @@ static void cdj850_init(MachineState *machine)
     if (machine->kernel_filename) {
         error_report("%s: no -kernel path; boot through the bootloader in "
                      "the NOR flash (MAIN_BOOT=flash, image from "
-                     "scripts/firmware/make_flash_cdj850.py)", cdj850_board.name);
+                     "scripts/firmware/cdj850/flash.py)", cdj850_board.name);
         exit(1);
     }
     /* The reset vectors are the first words of the flash; erased there means
@@ -369,7 +424,7 @@ static void cdj850_init(MachineState *machine)
                          sizeof(reset_word));
     if (reset_word[0] == 0xFF && reset_word[1] == 0xFF) {
         error_report("%s: the NOR flash holds no bootloader; build it with "
-                     "scripts/firmware/make_flash_cdj850.py from the prepared "
+                     "scripts/firmware/cdj850/flash.py from the prepared "
                      "firmware", cdj850_board.name);
         exit(1);
     }

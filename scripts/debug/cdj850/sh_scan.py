@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Count candidate SH-2A-only 32-bit first-halves in the CDJ-850 MAIN region.
 
-Reads the flat C850MAIN.UPD image read-only via ``c850_decode.read_upd``
+Reads the flat C850MAIN.UPD image read-only via setup's ``carve.read_upd``
 (size + SHA-256 pinned there), slices the ``main`` region
 (flat 0x060000-0x200000) from post-label code start 0x60028, and interprets
 it as big-endian 16-bit words.  This is a counter, not a disassembler: every
@@ -35,7 +35,12 @@ v9.1.0 target/sh4/translate.c, which fetches one 16-bit word per insn via
 translator_lduw and has no 32-bit path) mistranslates as illegal.
 """
 import collections
+import os
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "..", "..", "firmware", "cdj850"))
+from carve import read_upd
 
 CODE_START = 0x60028
 CODE_END = 0x200000
@@ -62,7 +67,6 @@ def _words(data):
 
 def sh2a_only_counts(path):
     """Return {name: count} of SH-2A-only 32-bit first-halves (zero counts omitted)."""
-    from c850_decode import read_upd
     words = _words(read_upd(path))
     counts = collections.Counter()
     for w in words:
@@ -74,7 +78,6 @@ def sh2a_only_counts(path):
 
 def sh2a_first_offsets(path):
     """Return {name: (file_offset, word)} of the first hit per pattern."""
-    from c850_decode import read_upd
     words = _words(read_upd(path))
     first = {}
     for i, w in enumerate(words):
@@ -87,8 +90,6 @@ def sh2a_first_offsets(path):
 
 
 def main(argv):
-    import os
-    from c850_decode import read_upd
     path = argv[1] if len(argv) > 1 else os.environ.get("C850_UPD", "C850MAIN.UPD")
     words = _words(read_upd(path))
     counts = sh2a_only_counts(path)

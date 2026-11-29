@@ -56,7 +56,7 @@ def test_pack_tree_is_not_larger_than_greedy_on_text():
 
 
 def test_sum16():
-    from c850_repack import sum16
+    from cdj850.repack import sum16
     assert sum16(b"") == 0
     assert sum16(b"\x01\x02\xff") == 0x102
     assert sum16(b"\xff" * 0x101) == (0xFF * 0x101) & 0xFFFF
@@ -65,7 +65,7 @@ def test_sum16():
 def _fake_base():
     """A made-up base: recovery image at 0x20000 in the same format, label
     at 0x60000. No firmware bytes."""
-    from c850_repack import sum16
+    from cdj850.repack import sum16
     from lzss_encode import pack_tree
     base = bytearray(b"\xA5" * 0x60020)
     rec = pack_tree(b"recovery " * 50)
@@ -78,7 +78,7 @@ def _fake_base():
 
 
 def test_build_and_check_synthetic():
-    from c850_repack import (PAD_LEN, PACKED_OFF, build_upd, check_upd,
+    from cdj850.repack import (PAD_LEN, PACKED_OFF, build_upd, check_upd,
                              read_packed, unpack_main)
     base = _fake_base()
     image = bytes(range(256)) * 64 + b"\x00\x09" * 1000
@@ -93,7 +93,7 @@ def test_build_and_check_synthetic():
 
 
 def test_check_catches_bad_checksum_and_missing_label():
-    from c850_repack import PACKED_OFF, build_upd, check_upd
+    from cdj850.repack import PACKED_OFF, build_upd, check_upd
     out = bytearray(build_upd(_fake_base(), b"hello" * 100, check_boot=False))
     out[PACKED_OFF + 10] ^= 0x01
     out[0x60000] = ord("X")
@@ -103,13 +103,13 @@ def test_check_catches_bad_checksum_and_missing_label():
 
 
 def test_build_refuses_foreign_boot_region():
-    from c850_repack import build_upd
+    from cdj850.repack import build_upd
     with pytest.raises(ValueError, match="boot region"):
         build_upd(_fake_base(), b"x" * 100)
 
 
 def test_build_refuses_oversize_main():
-    from c850_repack import build_upd
+    from cdj850.repack import build_upd
     rnd = random.Random(1)
     big = bytes(rnd.randrange(256) for _ in range(0x1A0000))
     with pytest.raises(ValueError, match="past the MAIN region"):
@@ -117,7 +117,7 @@ def test_build_refuses_oversize_main():
 
 
 def test_normalise_drops_only_zero_overrun():
-    from c850_repack import STOCK_IMAGE_LEN, normalise_image
+    from cdj850.repack import STOCK_IMAGE_LEN, normalise_image
     img = b"\x01" * STOCK_IMAGE_LEN
     assert normalise_image(img + bytes(0x233E)) == img
     longer = img + b"\x00\x01"
@@ -130,7 +130,7 @@ stock = pytest.mark.skipif(not os.path.exists(C850),
 
 @stock
 def test_stock_checks_ok_and_unpacks_to_pinned_image():
-    from c850_repack import (STOCK_IMAGE_LEN, STOCK_IMAGE_SHA256, check_upd,
+    from cdj850.repack import (STOCK_IMAGE_LEN, STOCK_IMAGE_SHA256, check_upd,
                              unpack_main)
     upd = open(C850, "rb").read()
     assert check_upd(upd) == []
@@ -141,7 +141,7 @@ def test_stock_checks_ok_and_unpacks_to_pinned_image():
 
 @stock
 def test_stock_repack_is_byte_identical():
-    from c850_repack import build_upd, unpack_main
+    from cdj850.repack import build_upd, unpack_main
     upd = open(C850, "rb").read()
     out = build_upd(upd, unpack_main(upd))
     assert hashlib.sha256(out).hexdigest() == STOCK_SHA
@@ -149,7 +149,7 @@ def test_stock_repack_is_byte_identical():
 
 
 def test_version_option_rewrites_only_the_label_version():
-    from c850_repack import PACKED_OFF, build_upd, check_upd
+    from cdj850.repack import PACKED_OFF, build_upd, check_upd
     base = _fake_base()
     out = build_upd(base, b"v" * 300, check_boot=False, version="1.14")
     assert out[0x60010:0x60020] == b"1.14".ljust(16, b"\0")
@@ -160,6 +160,6 @@ def test_version_option_rewrites_only_the_label_version():
 
 @pytest.mark.parametrize("bad", ["1.2", "11.13", "v1.13", "1.13a", ""])
 def test_version_option_rejects_other_shapes(bad):
-    from c850_repack import build_upd
+    from cdj850.repack import build_upd
     with pytest.raises(ValueError, match="D.DD"):
         build_upd(_fake_base(), b"v" * 10, check_boot=False, version=bad)

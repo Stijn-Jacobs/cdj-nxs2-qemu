@@ -62,10 +62,11 @@ IMAGES = tuple(os.path.basename(rel) for rel, _ in EXPECTED)
 # (step name -> tool, its arguments relative to <outdir>). "sections" is not
 # here: it either runs split_update.py on a one-file update or just copies the
 # update's files (several, or one with a container of its own), so it is
-# handled on its own below.
+# handled on its own below. Nor is a step named <player>/<tool>: a tool of
+# that player's own folder, run on the extract folder.
 STEPS = {
     "srec_coverage": lambda m: ("srec_coverage.py", ["extract/section%s.bin" % m.main_section]),
-    "lzss_decode": lambda m: ("lzss_decode.py", ["extract/section%s.sparse.bin" % m.main_section, m.main_lzss]),
+    "lzss_decode": lambda m: ("lzss_decode.py", ["extract/" + m.main_packed[0], m.main_packed[1]]),
     "gui_decode": lambda m: ("gui_decode.py", ["extract/section%s.bin" % m.gui_section, "extract/gui_unpacked.bin"]),
     "srec_flat": lambda m: ("srec_flat.py", ["extract/section%s.bin" % m.gui_section, "extract/" + m.display_flash]),
     "gui_resources": lambda m: ("gui_resources.py", ["extract/resblob.bin"]),
@@ -73,9 +74,6 @@ STEPS = {
     "make_settings": lambda m: ("make_settings.py", ["extract/settings.bin"]),
     "make_flash": lambda m: ("make_flash.py", ["extract/flash.bin", "extract/settings.bin",
                                                 "extract/section%s.bin" % m.main_section]),
-    "c850_raw": lambda m: ("c850_decode.py", ["extract/section1.bin", "extract"]),
-    "make_flash_cdj850": lambda m: ("make_flash_cdj850.py", ["extract/" + m.main_flash, "extract"]),
-    "c850_unpack": lambda m: ("c850_unpack.py", ["extract/main_flat.bin", "extract/main_unpacked.bin"]),
 }
 
 
@@ -242,16 +240,19 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
     say("steps:")
     for name in m.fw_steps:
         t0 = time.time()
-        log = os.path.join(out, "log", name + ".log")
+        log = os.path.join(out, "log", name.replace("/", "-") + ".log")
         if name == "sections":
             ok = _do_sections(py, tools, out, upd_files, log, whole=bool(m.container))
-        elif name in STEPS:
-            tool, args = STEPS[name](m)
+        else:
+            if name in STEPS:
+                tool, args = STEPS[name](m)
+            elif "/" in name:
+                tool, args = name + ".py", ["extract"]
+            else:
+                raise FirmwareError("models/%s.conf: unknown step '%s'" % (m.id, name))
             argv = py + [os.path.join(tools, tool)] + [str(a) for a in args]
             with open(log, "wb") as f:
                 ok = subprocess.run(argv, cwd=out, stdout=f, stderr=subprocess.STDOUT).returncode == 0
-        else:
-            raise FirmwareError("models/%s.conf: unknown step '%s'" % (m.id, name))
         if ok:
             say("  %-14s done (%d s)" % (name, time.time() - t0))
         else:

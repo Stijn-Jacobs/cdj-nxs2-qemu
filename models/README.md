@@ -40,16 +40,17 @@ rest (see the status table in `README.md`).
 | `MODEL_UPD_SHA256` | their SHA-256s, in the same order |
 | `MODEL_MAIN_SECTION`, `MODEL_GUI_SECTION` | which section holds MAIN and the GUI image |
 | `MODEL_MAIN_LZSS` | offset of MAIN's LZSS stream in the S-record image (after its 4-byte length) |
+| `MODEL_MAIN_PACKED` | the image in `extract/` the `lzss_decode` step decodes and the offset of the stream in it, where that is not the MAIN section's S-record image at `MODEL_MAIN_LZSS` |
 | `MODEL_MAIN_BASE` | where the unpacked MAIN image starts in the main CPU's address space: 0x04000000 on the SH7763 players, which unpack it to DRAM; 0x08000000 on the SH7724 players, which run it in place |
 | `MODEL_RAM_SNAPSHOT` | the MAIN RAM region (address:length) `scripts/run/instrumented_batch.sh` snapshots unless SNAP names one; absent = no snapshot |
 | `MODEL_UPDATE_WINDOW_END` | where the player's updater stops erasing and programming the MAIN region of a public update (see `mods/modelfw.py`); absent while the updater has not been read |
-| `MODEL_FW_STEPS` | the `prepare_firmware.sh` steps to run, in order |
+| `MODEL_FW_STEPS` | the `prepare_firmware.sh` steps to run, in order. A step named `<player>/<tool>` runs that player's own `scripts/firmware/<player>/<tool>.py` on the extract folder |
 | `MODEL_EXPECTED` | each output image and its SHA-256 |
 | `MODEL_LAUNCH` | `rig` (default): the NXS2's two-board real-DSP rig, started by `rig.py`. `deck`: one MAIN emulator that draws the screen itself or runs its display board inside it, started by `deck.py`; the DSP warm-up and the MIDI controller relay are skipped for it |
 | `MODEL_MAIN_ARCH` | `sh4` (default): MAIN runs on `qemu-system-sh4`. `sh4eb`: a big-endian SH-2A MAIN, on the display board's `qemu-system-sh4eb` |
 | `MODEL_MAIN_BOOT`, `MODEL_MAIN_FLASH` | `kernel` (default): the deck loads `main_unpacked.bin` with `-kernel`. `flash`: MAIN boots through the bootloader in the flash image `MODEL_MAIN_FLASH` names, attached as `-drive if=pflash` |
 | `MODEL_KERNEL` | the image `scripts/run/boot_main.sh` loads, when it is not `main_unpacked.bin` |
-| `MODEL_CONTAINER` | the module of `scripts/firmware/` that reads and writes an update that is not S-record sections (see `container()` in `mods/modelfw.py`); the update file is then its one section |
+| `MODEL_CONTAINER` | the module of `scripts/firmware/` (`<player>.<module>` for one in a player's folder) that reads and writes an update that is not S-record sections (see `container()` in `mods/modelfw.py`); the update file is then its one section |
 | `MODEL_BUILD` | the `build.sh` emulator phases setup builds for the player: `main display dsp` for a `rig` model, `main` for a `deck` model when absent |
 | `MODEL_DISPLAY_UPD` | the update file the display board loads (a `deck` model only); the install keeps a copy as `display.upd` beside the main images |
 | `MODEL_DISPLAY_FLASH` | the flash image of a display processor that runs inside the MAIN emulator, named in `MODEL_EXPECTED` and cut from the GUI section by the `srec_flat` step; the deck passes it as `CDJ_M16C_GUI` |

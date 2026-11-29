@@ -3,9 +3,10 @@
 Container: flat big-endian binary flash image, no manifest, no S-records.
 32-byte label at 0x60000: b'CDJ-850 MAIN' + b'1.13' (cf. main_decode.LABEL_SIZE).
 
-    c850_decode.py <C850MAIN.UPD> <outdir>
+    carve.py <dir>
 
-writes <outdir>/main_flat.bin (the MAIN region) and <outdir>/boot.bin.
+reads the update setup copies to <dir>/section1.bin and writes main_flat.bin
+(the MAIN region) and boot.bin beside it.
 """
 import hashlib
 import os
@@ -35,12 +36,12 @@ def carve_regions(data):
 
 
 def main(argv):
-    if len(argv) != 3:
+    if len(argv) != 2:
         print(__doc__)
         return 2
-    regions = carve_regions(read_upd(argv[1]))
+    regions = carve_regions(read_upd(os.path.join(argv[1], "section1.bin")))
     for name, region in (("main_flat.bin", "main"), ("boot.bin", "boot")):
-        with open(os.path.join(argv[2], name), "wb") as f:
+        with open(os.path.join(argv[1], name), "wb") as f:
             f.write(regions[region])
         print("%s <- %s" % (name, region))
     return 0

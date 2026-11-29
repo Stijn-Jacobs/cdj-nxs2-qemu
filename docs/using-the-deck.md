@@ -26,7 +26,7 @@ XDJ-1000 and CDJ-900NXS only `U` (USB), `Enter` (the select knob's push) and `Sp
 `D`; `U` and four `Enter`s load the first track. `C` (CUE) and `Esc` (BACK)
 are mapped, but the emulated CDJ-900 does not react to them yet. The CDJ-850
 has the whole table above, plus `1`-`4` for auto beat loops 1/2/4/8, and
-scripted panel events (`CDJ850_PANEL_SCRIPT`, see [CDJ-850](../README.md#cdj-850)).
+scripted panel events (`CDJ850_PANEL_SCRIPT`, see [Developer runs](setup.md#developer-runs-on-the-cdj-850)).
 
 <a id="virtual-deck"></a>
 

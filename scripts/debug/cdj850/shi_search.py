@@ -144,7 +144,7 @@ def vector_ok(payload):
 
 def main(argv):
     if len(argv) != 4:
-        print("usage: c850_shi_search.py <dsp_init_image.bin> "
+        print("usage: shi_search.py <dsp_init_image.bin> "
               "<main_flat.bin> <main_unpacked.bin>", file=sys.stderr)
         return 2
     img = open(argv[1], "rb").read()

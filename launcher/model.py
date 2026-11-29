@@ -81,6 +81,8 @@ class Model:
         self.main_section = values["MODEL_MAIN_SECTION"]
         self.gui_section = values.get("MODEL_GUI_SECTION") or "1"
         self.main_lzss = values["MODEL_MAIN_LZSS"]
+        self.main_packed = (values.get("MODEL_MAIN_PACKED")
+                            or "section%s.sparse.bin %s" % (self.main_section, self.main_lzss)).split()
         self.main_base = int(values["MODEL_MAIN_BASE"], 0)
         self.ram_snapshot = values.get("MODEL_RAM_SNAPSHOT", "")
         self.update_window_end = int(values["MODEL_UPDATE_WINDOW_END"], 0) if values.get("MODEL_UPDATE_WINDOW_END") else None

@@ -6,7 +6,7 @@ Reconstructs the BITSTREAM from the existing `$CDJ850_DSP_RECORD` file
 instead of the (index,data)-pair decode, then tests the DSP56371 UM
 Appendix A framing (3 B count + 3 B address + 3N 24-bit words, MSB-first
 per UM section 7.4) on the resulting stream in both byte orders with the
-exact-fit search from `c850_shi_search` (reused here, not duplicated).
+exact-fit search from `shi_search` (reused here, not duplicated).
 
 Clock/data assignment (from the unpacked MAIN image
 `extract/cdj850/main_flat.bin` -> SDRAM 0x0C000000, SH-2A big-endian;
@@ -71,7 +71,7 @@ Reconstruction method (this module):
 - Framing: `framing_at` offset-0 + `exact_fit_offsets` (count ==
   words-remaining, both orders) + `census` (NOP/RTS/valid-REP/
   BRA-short/JMP-family per DSP56300FM ch. 13) + `vector_ok`,
-  all imported from `c850_shi_search`.
+  all imported from `shi_search`.
 
 Result (2026-10-13): every reconstruction
 misfits everywhere. Nibble-parallel byte-only [15..12] reproduces
@@ -93,8 +93,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from c850_dsp_decode import PEDRL_OFF, SITES
-from c850_shi_search import census, exact_fit_offsets, framing_at, words24
+from dsp_decode import PEDRL_OFF, SITES
+from shi_search import census, exact_fit_offsets, framing_at, words24
 
 REC_STRUCT = struct.Struct("<IQHBBI")
 PEIORL_OFF = 0x206
@@ -200,7 +200,7 @@ def fmt_census(marks):
 
 def main(argv):
     if len(argv) != 2:
-        print("usage: c850_spi_decode.py <record>", file=sys.stderr)
+        print("usage: spi_decode.py <record>", file=sys.stderr)
         return 2
     ped = read_pedrl(argv[1])
     ms0 = min(ms for _pc, ms, _v in ped)

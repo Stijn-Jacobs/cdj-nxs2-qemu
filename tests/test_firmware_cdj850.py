@@ -26,11 +26,18 @@ local_extract = pytest.mark.skipif(
     not ((_EXTRACT / "main_flat.bin").is_file()
          and (_EXTRACT / "dsp_init_image.bin").is_file()),
     reason="extract/cdj850 firmware extracts are not on this machine (gitignored)")
+UNPACK_SHA256 = "26c8bfe933afc1e08a05dc65513303f1343a570d1e87f2734d60316e87c01591"
+
+
+def _unpacked():
+    # MAIN as setup's lzss_decode step unpacks it (models/cdj850.conf).
+    from lzss_decode import unpack
+    return unpack((_EXTRACT / "main_flat.bin").read_bytes(), 0x24)
 
 
 @stock
 def test_c850_header():
-    from c850_decode import find_main_label, read_upd
+    from cdj850.carve import find_main_label, read_upd
     data = read_upd(str(C850))
     assert len(data) == 2156300
     assert hashlib.sha256(data).hexdigest() == "12ed34539d844e4c3d9230eebccbc31f0b6ff2ac4d813455084987c53beac3b7"
@@ -50,7 +57,7 @@ def test_prepare_c850():
 
 @stock
 def test_c850_sh_coverage():
-    from c850_sh_scan import sh2a_only_counts
+    from sh_scan import sh2a_only_counts
     counts = sh2a_only_counts(str(C850))
     assert counts, "scanner found no candidate SH-2A-only opcodes at all (scanner broken?)"
 
@@ -60,7 +67,7 @@ def test_c850_dsp_decode_synthetic():
     # (synthetic vectors only — never firmware bytes), interleaved with
     # strobe/gate noise that the decoder must exclude.
     import struct
-    from c850_dsp_decode import SITES, decode_image
+    from dsp_decode import SITES, decode_image
     PEDRL, PEIORL = 0x202, 0x206
     CD0E_STROBE = (0x0C0FCD2C, 0x5080, 0x0C0FCD54, 0x5180)
 
@@ -89,13 +96,10 @@ def test_c850_unpack_map():
     # Packed-MAIN -> SDRAM decoder map: unpack the prepared
     # main_flat.bin and pin length + SHA (reads the local extract only,
     # never the read-only UPD; byte-matches live SDRAM code/rodata).
-    import pathlib
-    from c850_unpack import UNPACK_LEN, UNPACK_SHA256, decode_main
-    import hashlib
-    flat = pathlib.Path("extract/cdj850/main_flat.bin")
-    declared, image = decode_main(str(flat))
-    assert declared == 0x19E6E6
-    assert len(image) == UNPACK_LEN == 0x39231E
+    flat = (_EXTRACT / "main_flat.bin").read_bytes()
+    assert int.from_bytes(flat[0x20:0x24], "big") == 0x19E6E6
+    image = _unpacked()
+    assert len(image) == 0x39231E
     assert hashlib.sha256(image).hexdigest() == UNPACK_SHA256
 
 
@@ -103,7 +107,7 @@ def test_c850_shi_helpers_synthetic():
     # Synthetic vectors only (never firmware bytes): a well-formed SHI
     # header (count=3, addr=0, JMP vector table + NOP/RTS/REP payload)
     # must pass every stage; a garbage buffer must fail each one.
-    from c850_shi_search import (census, exact_fit_offsets, find_all,
+    from shi_search import (census, exact_fit_offsets, find_all,
                                  framing_at, scan_headers, vector_ok,
                                  words24)
     good = (bytes([0, 0, 16, 0, 0, 0])          # count=16 addr=0
@@ -146,7 +150,7 @@ def test_c850_shi_init_image_misfit():
     # byte order — mode 5 notwithstanding, nothing carves from it.
     import hashlib
     import pathlib
-    from c850_shi_search import (IMAGE_LEN, IMAGE_SHA256, census,
+    from shi_search import (IMAGE_LEN, IMAGE_SHA256, census,
                                  exact_fit_offsets, framing_at, words24)
     img = pathlib.Path("extract/cdj850/dsp_init_image.bin").read_bytes()
     assert len(img) == IMAGE_LEN == 519
@@ -167,13 +171,12 @@ def test_c850_shi_negative_search():
     # Rigorous redo: full-length bytes.find of the 519-B image over the
     # packed AND unpacked MAIN finds nothing (all offsets, not first-hit).
     import pathlib
-    from c850_shi_search import IMAGE_SHA256, find_all
-    from c850_unpack import UNPACK_SHA256, decode_main
+    from shi_search import IMAGE_SHA256, find_all
     import hashlib
     img = pathlib.Path("extract/cdj850/dsp_init_image.bin").read_bytes()
     assert hashlib.sha256(img).hexdigest() == IMAGE_SHA256
     packed = pathlib.Path("extract/cdj850/main_flat.bin").read_bytes()
-    _declared, unpacked = decode_main("extract/cdj850/main_flat.bin")
+    unpacked = _unpacked()
     assert hashlib.sha256(unpacked).hexdigest() == UNPACK_SHA256
     assert find_all(packed, img) == []
     assert find_all(unpacked, img) == []
@@ -188,10 +191,9 @@ def test_c850_shi_header_scan_pins():
     # reset jump. Representatives of every survivor class disassemble
     # as valid SH-2A ; the packed image's single
     # vector survivor is LZSS-stream coincidence (census-rejected).
-    from c850_unpack import decode_main
-    from c850_shi_search import (JMP_HI, VECTOR_SLOTS, scan_headers,
+    from shi_search import (JMP_HI, VECTOR_SLOTS, scan_headers,
                                  vector_ok, words24)
-    _declared, unpacked = decode_main("extract/cdj850/main_flat.bin")
+    unpacked = _unpacked()
     cands = scan_headers(bytes(unpacked))
     assert len(cands) == 4816
     vec = [c for c in cands
@@ -221,7 +223,7 @@ def test_c850_spi_synthetic():
     # Synthetic vectors only (never firmware bytes): PE8 rising edges
     # sample one data bit per clock, MSB-first. Pattern 10100101 must
     # assemble to 0xA5 on PE15 and to 0x00 on PE12 (which stays 0).
-    from c850_spi_decode import (bits_to_bytes_msb, nibble_bits, rise_bits)
+    from spi_decode import (bits_to_bytes_msb, nibble_bits, rise_bits)
     ped = [(0x0C0FCC86, 6811, 0x01C0)]  # anchor, PE8=1 (not a rise source)
     for bit in (1, 0, 1, 0, 0, 1, 0, 1):
         setup = (0x8080 if bit else 0x0080)
@@ -241,7 +243,7 @@ def test_c850_spi_synthetic():
     assert nibble_bits(ped2, (15, 14, 13, 12)) == [1, 0, 0, 0, 1, 0, 1, 1]
     assert bits_to_bytes_msb(nibble_bits(ped2, (15, 14, 13, 12))) == b"\x8b"
     # A single garbage byte owns no SHI framing (too short for a header).
-    from c850_shi_search import exact_fit_offsets
+    from shi_search import exact_fit_offsets
     assert exact_fit_offsets(b"\xa5") == []
 
 
@@ -255,8 +257,8 @@ def test_c850_spi_record_pins():
     rec = pathlib.Path("/tmp/8c-record20.bin")
     if not rec.is_file():
         pytest.skip("no DSP record file")
-    from c850_shi_search import IMAGE_SHA256, census, exact_fit_offsets, words24
-    from c850_spi_decode import (DATA_BITS, NIBBLE_MSB_ORDERS,
+    from shi_search import IMAGE_SHA256, census, exact_fit_offsets, words24
+    from spi_decode import (DATA_BITS, NIBBLE_MSB_ORDERS,
                                  analyze_stream, bits_to_bytes_msb,
                                  nibble_bits, read_pedrl, rise_bits,
                                  upload_window)

@@ -6,7 +6,7 @@
 
 /* DATA FL layout reconstruction; SCIF1 text comes from panel_peer.c.
  * SSU0 traffic is audio-DSP traffic, retained only in vfd_text diagnostics.
- * See docs/cdj850-modding.md for SCIF1 display framing and limitations. */
+ * The SCIF1 display framing is described in panel_peer.c. */
 #include "vfd_render.h"
 
 #define VFD_COLS        40

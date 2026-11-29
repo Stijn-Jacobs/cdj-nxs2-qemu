@@ -1,6 +1,6 @@
 {
   "title": "CDJ-850",
-  "art": "art_cdj850.CDJ850Art",
+  "art": "art.CDJ850Art",
   "size": [305, 385],
   "panel": [42.8, 0.0, 262.4, 93.8],
   "screen": [101.0, 35.4, 201.8, 76.8],
@@ -10,7 +10,7 @@
     "center": [152.5, 234.5],
     "radius": 108.8,
     "platter": 87.2,
-    "display": "cdj850_panel.JogDisplay",
+    "display": "jog.JogDisplay",
     "counter": {
       "pos_off": 9,
       "period_off": 11,

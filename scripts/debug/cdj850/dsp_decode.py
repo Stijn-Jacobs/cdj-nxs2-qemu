@@ -3,7 +3,7 @@
 
 Source: MAIN's Port-E bit-bang upload driver, observed live through the
 `hw/cdj/boards/cdj850/dsp56371.c` record buffer (`$CDJ850_DSP_RECORD`);
-see `docs/cdj850-modding.md` and `dsp56371.c`.
+see `dsp56371.c`.
 Every decoded byte was driven by MAIN — nothing is invented here.
 
 Record entry: 20-byte packed little-endian
@@ -74,7 +74,7 @@ def decode_record_file(path):
 
 def main(argv):
     if len(argv) not in (2, 3):
-        print("usage: c850_dsp_decode.py <record> [out.bin]", file=sys.stderr)
+        print("usage: dsp_decode.py <record> [out.bin]", file=sys.stderr)
         return 2
     image = decode_record_file(argv[1])
     digest = hashlib.sha256(image).hexdigest()

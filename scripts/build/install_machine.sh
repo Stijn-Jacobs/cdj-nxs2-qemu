@@ -115,11 +115,12 @@ C6X_MESON="$(mktemp)"
         echo "    ), c_args: ['-O3', '-ffp-contract=off', '-w'] + cdjc6x_simd, build_by_default: false)]"
         # The module runs only on the DSP thread, which never unwinds, so
         # Asyncify need not instrument it. Its code is the jit_fn* bodies;
-        # root_* and the rest are entry stubs. -O1 keeps Binaryen's optimizer off this link: the module is clang
-        # -O3 already, and wasm-opt cannot skip single functions, so -O2
-        # would rework all of it. clean_ is spelt out per hex digit so the
+        # root_* and the rest are entry stubs. The link keeps the build's
+        # -O2, so Binaryen optimises QEMU and its Asyncify code as well: MAIN
+        # runs 11-15 % faster than with -O1, for a link of ~13 min at
+        # BINARYEN_CORES=4. clean_ is spelt out per hex digit so the
         # list does not catch QEMU's cleanup_*.
-        echo "  cdjc6x_link = ['-O1', '-sASYNCIFY_REMOVE=jit_fn*,jit_fop*,jit_dsp*,jit_load*,jit_store*,jit_fatal*,c66x_jit_pre_commit*,root_*,qroot_*,kernel_*,loop_*,$(printf 'clean_%x*,' $(seq 0 15) | sed 's/,$//')']"
+        echo "  cdjc6x_link = ['-sASYNCIFY_REMOVE=jit_fn*,jit_fop*,jit_dsp*,jit_load*,jit_store*,jit_fatal*,c66x_jit_pre_commit*,root_*,qroot_*,kernel_*,loop_*,$(printf 'clean_%x*,' $(seq 0 15) | sed 's/,$//')']"
     fi
     echo "  cdjc6x = static_library('cdjc6x', cdjc6x_src,"
     echo "    c_args: ['-O3', '-ffp-contract=off', '-Wno-error'] + cdjc6x_simd + cdjc6x_jit + ["

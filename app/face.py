@@ -15,7 +15,8 @@ lets go.
 
 A chassis that is not drawn the common way names its art class in `art`, and
 a jog with a display of its own names the decoder of that display's fields in
-`jog.display`, both as "module.Class" of a module in app/.
+`jog.display`, both as "module.Class" of a module in the face's own folder,
+app/faces/<model>/.
 """
 
 import importlib
@@ -137,6 +138,10 @@ def _units(values):
     return tuple(v * UNITS_PER_MM for v in values)
 
 
+def _own(model, ref):
+    return "faces.%s.%s" % (model, ref) if ref else ""
+
+
 def load(model):
     with open(os.path.join(HERE, "faces", model + ".json"), encoding="utf-8") as f:
         d = json.load(f)
@@ -151,13 +156,13 @@ def load(model):
             for k in d["keys"]]
     r, jog, sl, touch = d["rotary"], d["jog"], d["slider"], d.get("touch")
     return Face(
-        title=d["title"], art=d.get("art", ""), size=_units(d["size"]), panel=_units(d["panel"]), screen=_units(d["screen"]),
+        title=d["title"], art=_own(model, d.get("art", "")), size=_units(d["size"]), panel=_units(d["panel"]), screen=_units(d["screen"]),
         needle=_units(d["needle"]) if d.get("needle") else None,
         rotary=_units(r["center"]), rotary_radius=r["radius"] * UNITS_PER_MM,
         rotary_off=int(r["turn_off"], 16) if "turn_off" in r else None,
         jog=_units(jog["center"] + [jog["radius"]]), platter_radius=jog["platter"] * UNITS_PER_MM,
         jog_counter=jog.get("counter"),
-        jog_display=jog.get("display", ""),
+        jog_display=_own(model, jog.get("display", "")),
         slider=_units([sl["x"], sl["top"], sl["bottom"]] + sl["cap"]),
         slider_pad=_units(sl["pad"]) if "pad" in sl else None, zero_mark=sl.get("zero_mark", True),
         slider_off=int(sl["report"], 16) if "report" in sl else None,
@@ -178,6 +183,6 @@ def load(model):
 
 
 def named(ref):
-    """The class a face names as "module.Class", from that module in app/."""
+    """The class a face names as "module.Class", from its folder in app/faces/."""
     module, _, name = ref.rpartition(".")
     return getattr(importlib.import_module(module), name)

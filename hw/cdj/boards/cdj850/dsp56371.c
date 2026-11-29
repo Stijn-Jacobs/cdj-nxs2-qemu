@@ -15,8 +15,7 @@
  * SPI master never runs, DSPCS never toggles. DSP upload happens
  * elsewhere/later (post-park, unmapped). The 519 B recorded image kept at
  * extract/cdj850/dsp_init_image.bin is therefore a servo init image;
- * the filename is a misnomer retained for the bytes (see
- * docs/cdj850-modding.md; SHA pin unchanged).
+ * the filename is a misnomer retained for the bytes (SHA pin unchanged).
  *
  * What this models:
  *

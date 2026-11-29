@@ -110,6 +110,26 @@ whatever has a profile in `models/`.
 The keys each older player has so far are listed under
 [Keyboard](using-the-deck.md#keyboard).
 
+### Developer runs on the CDJ-850
+
+For repeatable runs, QEMU's `-icount shift=2,sleep=off` advances virtual time
+with the guest's instructions, and `CDJ850_DSP_IPS=2048` makes that the
+reference for checking audio output sample by sample; the live USB tests
+([`tests/test_cdj850_usb.py`](../tests/test_cdj850_usb.py)) show the launch
+command. `CDJ850_PANEL_SCRIPT` schedules button presses in virtual
+milliseconds; this selects USB and presses the browse knob twice:
+
+```sh
+CDJ850_PANEL_SCRIPT=6000:usb:200,9000:enter:200,13000:enter:200   ./start.sh --model cdj850
+```
+
+`PERSIST=1 ./start.sh --model cdj850 --app` keeps settings such as auto cue and
+jog mode between launches, and a running deck with USB storage attached can be
+saved and restored. Run the model's tests with
+`python3 -m pytest tests/test_cdj850_*.py`; the live ones need the built
+emulator and the prepared firmware. To restore the analysis notes in a local
+Ghidra project, follow the [Ghidra annotation import guide](../scripts/ghidra/README.md).
+
 ## Another firmware version, or a modded update
 
 Setup refuses an update file that is not the supported version (1.87 for the

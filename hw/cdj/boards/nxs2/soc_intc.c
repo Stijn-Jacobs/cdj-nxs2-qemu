@@ -48,6 +48,10 @@ static struct intc_vect cdj_intc_vectors[] = {
     INTC_VECT(CDJ_ETHI, 0xD60),
     INTC_VECT(CDJ_LCDCI, 0xF40),
     INTC_VECT(CDJ_2DG_TRI, 0x780),
+    /* JPU (JPUI) and VEU0 (VEU3F0I), manual table 13.4. The T_CISRs at
+     * 0x080ABD70 and 0x080ABD84 register intno 0x2B and 0x63 with handlers
+     * 0x082C13BA and 0x082C1470. */
+    INTC_VECT(CDJ_JPUI, 0x560), INTC_VECT(CDJ_VEU0I, 0xC60),
     /* DMAC0A DEI0..DEI3, manual table 13.4: H'800..H'860, IPRE [15:12],
      * IMR1 bits 3..0. */
     INTC_VECT(CDJ_DMAC0A_DEI0, 0x800), INTC_VECT(CDJ_DMAC0A_DEI1, 0x820),
@@ -108,9 +112,10 @@ static struct intc_mask_reg cdj_intc_mask_registers[] = {
                             CDJ_DMAC1A_DEI1, CDJ_DMAC1A_DEI0 } },
     /* IMR4/IMCR4: -, TUNI2, TUNI1, TUNI0 (TMU0), JPUI, -, -, LCDCI */
     { IMCR(4), IMR(4), 8, { 0, CDJ_TMU0_TUNI2, CDJ_TMU0_TUNI1, CDJ_TMU0_TUNI0,
-                            0, 0, 0, CDJ_LCDCI } },
-    /* IMR5/IMCR5: ..., SCIF2, SCIF1, SCIF0 in bits 2..0. */
-    { IMCR(5),  IMR(5),  8, { 0, 0, 0, 0, 0, 0, 0, CDJ_SCIF0 } },
+                            CDJ_JPUI, 0, 0, CDJ_LCDCI } },
+    /* IMR5/IMCR5: KEYI, DADERR, DEI5, DEI4 (DMAC0B), VEU0I, SCIF2, SCIF1, SCIF0.
+     * The VEU driver unmasks VEU0I with IMCR5 = 0x08. */
+    { IMCR(5),  IMR(5),  8, { 0, 0, 0, 0, CDJ_VEU0I, 0, 0, CDJ_SCIF0 } },
     /* IMR6/IMCR6: -, -, ICBI, SCIFA4, CEU1I, -, MSIOFI1, MSIOFI0. The
      * firmware writes IMCR6 = 0x01 (MSIOFI0). */
     { IMCR(6),  IMR(6),  8, { 0, 0, 0, 0, 0, 0, 0, CDJ_MSIOFI0 } },
@@ -142,7 +147,7 @@ static struct intc_prio_reg cdj_intc_prio_registers[] = {
     { IPR(0), 0, 16, 4, { CDJ_TMU0_TUNI0, CDJ_TMU0_TUNI1, CDJ_TMU0_TUNI2, 0 } },
     /* IPRB: JPU [15:12], LCDC [11:8], DMAC1A [7:4], BEU0 [3:0]. Reads 0x8040
      * once booted; 4 is the isrpri of both SPI-link T_CISRs. */
-    { IPR(1), 0, 16, 4, { 0, CDJ_LCDCI, CDJ_DMAC1A, 0 } },
+    { IPR(1), 0, 16, 4, { CDJ_JPUI, CDJ_LCDCI, CDJ_DMAC1A, 0 } },
     /* IPRC: TMU1 TUNI0 [15:12], TUNI1 [11:8], TUNI2 [7:4] */
     { IPR(2), 0, 16, 4, { CDJ_TMU1_TUNI0, CDJ_TMU1_TUNI1, CDJ_TMU1_TUNI2, 0 } },
     { IPR(3),  0, 16, 4, { 0 } },
@@ -150,8 +155,8 @@ static struct intc_prio_reg cdj_intc_prio_registers[] = {
     { IPR(4),  0, 16, 4, { CDJ_DMAC0A, 0, 0, 0 } },
     /* IPRF: KEYSC [15:12], DMAC0B [11:8], USB0/USB1 [7:4], CMT [3:0] */
     { IPR(5),  0, 16, 4, { 0, 0, CDJ_USBI, 0 } },
-    /* IPRG: SCIF0 [15:12], SCIF1 [11:8], SCIF2 [7:4]. */
-    { IPR(6),  0, 16, 4, { CDJ_SCIF0, 0, 0, 0 } },
+    /* IPRG: SCIF0 [15:12], SCIF1 [11:8], SCIF2 [7:4], VEU3F0 [3:0]. */
+    { IPR(6),  0, 16, 4, { CDJ_SCIF0, 0, 0, CDJ_VEU0I } },
     /* IPRH: MSIOFI0 [15:12], MSIOFI1 [11:8], I2C1 [7:4], I2C0 [3:0]. The IIC
      * channels set their nibbles at 0x083AF952 and 0x083AF9A8. */
     { IPR(7),  0, 16, 4, { CDJ_MSIOFI0, 0, CDJ_IIC1, CDJ_IIC0 } },

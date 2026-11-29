@@ -21,7 +21,7 @@ def scif1_replay_exe(tmp_path_factory):
     exe = tmp_path_factory.mktemp("scif1-replay") / name
     result = subprocess.run(
         [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-I", str(xc),
-         path("scripts", "debug", "cdj850_scif1_replay.c"),
+         path("scripts", "debug", "cdj850", "scif1_replay.c"),
          str(xc / "panel_display.c"), "-o", str(exe)],
         capture_output=True, text=True, timeout=60,
     )

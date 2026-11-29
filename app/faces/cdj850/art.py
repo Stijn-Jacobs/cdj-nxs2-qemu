@@ -11,7 +11,7 @@ from PIL import Image, ImageChops
 
 import art as ART
 from art import Painter
-from cdj850_panel import CUE_SEGMENTS, JOG_FRAMES
+from .jog import CUE_SEGMENTS, JOG_FRAMES
 from face_art import FaceArt
 
 

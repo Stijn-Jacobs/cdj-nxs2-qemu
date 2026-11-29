@@ -79,6 +79,15 @@
  *   taken to be active, and usb_tx_dma() for the transmit direction.
  * - CFIFOSIE, TESTMODE, USBACSWR and the FWAIT/TENDE fields are storage.
  *
+ * PB10 (USB_ABSEL) steers the IC107 switch: high is the USB-A host port
+ * (the stick), low the USB-B port (PC mode, PB11 = USB_VBUSON, PE10/IRQ6 =
+ * USB_CDETFLG, high is normal). In PC mode the deck enumerates as Pioneer
+ * "CDJ-850" (VID 0x08E4, PID 0x0157) with a USB-MIDI bulk IN endpoint 0x83
+ * and an HID interface: interrupt IN 0x87 (20-byte reports), interrupt OUT
+ * 0x06 (36-byte reports), a 65-byte report descriptor. USBI is vector 140
+ * (IPR08 bits 15:12), the DMAC channel 7 end is vector 136 (DMARS3 =
+ * USB_DMA0).
+ *
  * CDJ850_TRACE=1 logs every access with SH7263 offsets; CDJ_USB_DEBUG=1 is
  * the shared model's own transfer log (model offsets).
  */

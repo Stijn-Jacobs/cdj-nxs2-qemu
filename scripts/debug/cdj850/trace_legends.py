@@ -86,7 +86,7 @@ def main():
     image = Image.open(args.photo).convert("RGB")
     header = ['/* SPDX-License-Identifier: GPL-2.0-or-later */',
               '/* Static glass legends traced from user photo IMG_2295.',
-              ' * Regenerate with scripts/debug/cdj850_trace_legends.py.',
+              ' * Regenerate with scripts/debug/cdj850/trace_legends.py.',
               ' * Values are y, x, run length, coverage; no RGB photo pixels. */',
               '#ifndef CDJ850_VFD_LEGENDS_H', '#define CDJ850_VFD_LEGENDS_H',
               '#include <stdint.h>',

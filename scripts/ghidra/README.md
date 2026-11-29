@@ -6,7 +6,8 @@ the local inputs. The export contains no firmware bytes, Ghidra project files,
 or generated disassembly.
 
 1. Prepare your own CDJ-850 v1.13 firmware extracts. See the
-   [firmware layout and DSP bootstrap notes](../../docs/cdj850-modding.md).
+   [firmware layout](../../hw/cdj/boards/cdj850/board.c) and
+   [DSP bootstrap](../../hw/cdj/boards/cdj850/xc/dsp_shi.c) notes in the board source.
 2. Import the files you want to annotate into a local Ghidra project as raw
    binaries. Use the default compiler spec and set **Base Address** in the
    import options.

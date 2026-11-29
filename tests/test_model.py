@@ -49,12 +49,13 @@ def test_bring_up_models_have_no_gui_board():
 
 def test_every_profile_names_its_images_and_decodes_the_sparse_section():
     # No MODEL_EXPECTED made firmware.installed() vacuously true, and
-    # lzss_decode reads the section<N>.sparse.bin that srec_coverage writes.
+    # lzss_decode reads the section<N>.sparse.bin that srec_coverage writes,
+    # unless the profile names an image of its own.
     for mid in model.list_models():
         m = model.load(mid)
         boot = m.main_flash if m.boots_flash else "main_unpacked.bin"
         assert "extract/" + boot in [rel for rel, _ in m.expected], mid
-        if "lzss_decode" in m.fw_steps:
+        if "lzss_decode" in m.fw_steps and m.main_packed[0].endswith(".sparse.bin"):
             assert "srec_coverage" in m.fw_steps[:m.fw_steps.index("lzss_decode")], mid
 
 
