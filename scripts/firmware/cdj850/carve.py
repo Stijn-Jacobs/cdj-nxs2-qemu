@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Carve Pioneer's single-file CDJ-850 update (C850MAIN.UPD).
-Container: flat big-endian binary flash image, no manifest, no S-records.
-32-byte label at 0x60000: b'CDJ-850 MAIN' + b'1.13' (cf. main_decode.LABEL_SIZE).
+"""Carve Pioneer's single-file CDJ-850 or CDJ-350 update (C850MAIN.UPD,
+C350MAIN.UPD). Both players share the container: a flat big-endian binary
+flash image, no manifest, no S-records, with a 32-byte label at 0x60000
+(b'CDJ-850 MAIN' + b'1.13', b'CDJ-350 MAIN' + b'1.14'; cf.
+main_decode.LABEL_SIZE). The label picks the pinned size and SHA-256.
 
     carve.py <dir>
 
@@ -14,11 +16,24 @@ import sys
 C850_SIZE = 2156300
 C850_SHA256 = "12ed34539d844e4c3d9230eebccbc31f0b6ff2ac4d813455084987c53beac3b7"
 C850_LABEL_OFF = 0x60000
+# The supported update of each player with this container: label -> size, SHA-256.
+KNOWN = {
+    b"CDJ-850 MAIN": (C850_SIZE, C850_SHA256),
+    b"CDJ-350 MAIN": (2100203, "f3ded5970b11037a50041144a8d36bdb7f54534d001da63bdded05b71679c565"),
+}
+def model_label(data):
+    """The 12-byte model label at 0x60000, or None if it names no known player."""
+    label = bytes(data[C850_LABEL_OFF:C850_LABEL_OFF + 12])
+    return label if label in KNOWN else None
 def read_upd(path):
     data = open(path, "rb").read()
-    if len(data) != C850_SIZE:
+    label = model_label(data)
+    if label is None:
+        raise ValueError("no known model label at 0x%x" % C850_LABEL_OFF)
+    size, digest = KNOWN[label]
+    if len(data) != size:
         raise ValueError("unexpected size %d" % len(data))
-    if hashlib.sha256(data).hexdigest() != C850_SHA256:
+    if hashlib.sha256(data).hexdigest() != digest:
         raise ValueError("SHA-256 mismatch")
     return data
 def find_main_label(data):

@@ -13,6 +13,7 @@ of their own. The default is `cdj2000nxs2`.
 | `cdj900nxs.conf` | CDJ-900NXS | v1.31, `C900NXS.UPD` | supported |
 | `cdj2000nxs.conf` | CDJ-2000NXS | v1.44, `C2KNXS.UPD` | supported |
 | `cdj850.conf` | CDJ-850 | v1.13, `C850MAIN.UPD` | experimental |
+| `cdj350.conf` | CDJ-350 | v1.14, `C350MAIN.UPD` | experimental |
 | `cdj900.conf` | CDJ-900 | v4.32, four `C900*.UPD` files | experimental |
 | `cdj2000.conf` | CDJ-2000 | v4.33, four `C2K*.UPD` files | supported |
 
@@ -24,7 +25,9 @@ its peripherals at `0xFFxxxxxx`, a C672x-class DSP), so both boot the
 DSP, SH7269 GUI processor). The CDJ-850 is a third platform (SH7263 SH-2A
 MAIN, DSP56371 audio DSP, text VFDs driven by the panel CPU instead of a GUI
 processor), booting the `cdj850` machine; it is earlier bring-up than the
-rest (see the status table in `README.md`).
+rest (see the status table in `README.md`). The CDJ-350 has the CDJ-850's
+MAIN board and update container with a panel CPU of its own, and boots the
+`cdj350` machine, the same board with the CDJ-350's panel peer.
 
 ## Variables
 

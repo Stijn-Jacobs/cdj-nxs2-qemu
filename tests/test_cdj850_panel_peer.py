@@ -134,6 +134,8 @@ STUBS = {
         "void vfd_note_track_number(bool known, uint8_t number);\n"
         "void vfd_note_panel_tags(const uint8_t tags[3]);\n"
         "void vfd_note_panel_text(uint8_t mode, const char *l0, const char *l1, const char *l2);\n"
+        "void vfd_note_cdj350(const uint8_t tx[][16]);\n"
+        "void vfd_reset_cdj350(void);\n"
         "#endif\n"
     ),
     "_pre.h": (
@@ -157,6 +159,9 @@ static uint8_t vfd_last_mode = 0xff;
 static char vfd_last[3][256];
 static unsigned vfd_calls = 0;
 static unsigned reset_requests = 0;
+
+void vfd_note_cdj350(const uint8_t tx[][16]) { (void)tx; }
+void vfd_reset_cdj350(void) {}
 
 void qemu_system_reset_request(int reason) { (void)reason; reset_requests++; }
 
@@ -232,6 +237,22 @@ int main(int argc, char **argv)
             cdj850_panel_peer_build_rx(1, f2);
             dump_frame("F1", f1);
             dump_frame("F2", f2);
+        }
+        return 0;
+    }
+    if (strcmp(argv[1], "cdj350") == 0) {
+        cdj850_panel_peer_set_model(CDJ_PANEL_CDJ350);
+        for (int i = 2; i < argc; i++) {
+            const char *arg = argv[i];
+            if (arg[0] == '+' || arg[0] == '-') {
+                printf("btn(%s)=%d\n", arg,
+                       cdj850_panel_peer_set_button(arg + 1, arg[0] == '+') ? 1 : 0);
+            } else if (strcmp(arg, "build") == 0) {
+                cdj850_panel_peer_build_rx(0, f1);
+                cdj850_panel_peer_build_rx(1, f2);
+                dump_frame("F1", f1);
+                dump_frame("F2", f2);
+            }
         }
         return 0;
     }
@@ -683,3 +704,28 @@ def test_live_udp_key_feed(panel_peer_exe):
     assert frames["T120"]["F2"][7:9] == [0x01, 0xFF]
     assert frames["T180"]["F2"][1:3] == [0x00, 0x00]
     assert frames["T180"]["F2"][7:9] == [0x00, 0xFF]
+
+
+def test_cdj350_frames_buttons_and_adc_noise(panel_peer_exe):
+    """CDJ-350 mode: frame 2 carries button words 1..3 in bytes 1..6 with the
+    end-around-carry sum of bytes 0..6 in byte 7; the tempo ADC noise steps
+    the slider and centre words together."""
+    out, _ = panel_peer_exe({"CDJ350_PANEL_NOISE": "1"}, "cdj350",
+                            "+usb", "+push", "+bpm_lock", "+eject", "+nonexistent",
+                            "build", "build")
+    lines = out.splitlines()
+    assert "btn(+usb)=1" in lines and "btn(+bpm_lock)=1" in lines
+    assert "btn(+nonexistent)=0" in lines
+    frames = [parse_frame_line(l) for l in lines if l.startswith(("F1:", "F2:"))]
+    f1a, f2a, f1b, f2b = frames
+    for f2 in (f2a, f2b):
+        assert f2[0] == 0x02
+        assert f2[1:7] == [0x00, 0x01, 0x00, 0x01, 0x00, 0x01]   # bpm_lock, eject, usb
+        assert f2[7] == sum8ec(bytes(f2[:7]))
+        assert f2[8:] == [0] * 8
+    for f1 in (f1a, f1b):
+        assert f1[13] == 0x01                                       # push (w6 0x0100)
+        assert f1[15] == sum8ec(bytes(f1[:15]))
+    word = lambda f, i: f[i] << 8 | f[i + 1]
+    assert word(f1a, 5) != word(f1b, 5)                             # noise moved the slider word
+    assert word(f1a, 5) - word(f1a, 7) == word(f1b, 5) - word(f1b, 7)

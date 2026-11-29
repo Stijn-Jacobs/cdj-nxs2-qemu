@@ -76,7 +76,7 @@ skipped when it is already done:
 ## Other players
 
 The XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-900,
-CDJ-2000 and CDJ-850 start from the same two commands with `--model`; plain `./setup.sh`
+CDJ-2000, CDJ-850 and CDJ-350 start from the same two commands with `--model`; plain `./setup.sh`
 also asks which player you want (Enter keeps the CDJ-2000NXS2). Pass the
 update file as `--firmware`:
 
@@ -90,6 +90,7 @@ update file as `--firmware`:
 | `cdj900` | `C900GUI.UPD`, `C900DRIV.UPD`, `C900MAIN.UPD`, `C900PANL.UPD` | 4.32 |
 | `cdj2000` | `C2KGUI.UPD`, `C2KDRIV.UPD`, `C2KMAIN.UPD`, `C2KPANL.UPD` | 4.33 |
 | `cdj850` | `C850MAIN.UPD` | 1.13 |
+| `cdj350` | `C350MAIN.UPD` | 1.14 |
 
 ```sh
 ./setup.sh --model cdj2000 --firmware path/to/C2KGUI.UPD   # the other three files beside it

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Assemble the CDJ-850's 4 MB NOR flash image from the prepared firmware.
+"""Assemble the CDJ-850's (or CDJ-350's) 4 MB NOR flash image from the
+prepared firmware.
 
 The updater's own offsets (hw/cdj/boards/cdj850/board.c): boot.bin at flash 0, the
 MAIN region at 0x60000, erased (0xFF) elsewhere. The updater never programs
@@ -9,7 +10,8 @@ bootloader at flash 0 (MAIN_BOOT=flash).
 
 usage: flash.py [dir]
   dir  default extract/cdj850; must hold boot.bin and main_flat.bin, and
-       flash_cdj850.bin is written there
+       flash_<model>.bin is written there, <model> from the MAIN label
+       ("CDJ-350 MAIN" -> flash_cdj350.bin)
 """
 import os
 import sys
@@ -29,7 +31,6 @@ def main():
         os.path.dirname(os.path.abspath(__file__)))))
     ext = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
         here, "extract", "cdj850")
-    out = os.path.join(ext, "flash_cdj850.bin")
 
     boot_path = os.path.join(ext, "boot.bin")
     main_path = os.path.join(ext, "main_flat.bin")
@@ -44,6 +45,15 @@ def main():
             print(f"{path}: expected {want} bytes, got {got}",
                   file=sys.stderr)
             return 1
+
+    with open(main_path, "rb") as f:
+        label = f.read(12)
+    model = label[:-5].decode("ascii", "replace").replace("-", "").lower()
+    if label[-5:] != b" MAIN" or not model.isalnum():
+        print(f"{main_path}: no MAIN label at its start ({label!r})",
+              file=sys.stderr)
+        return 1
+    out = os.path.join(ext, f"flash_{model}.bin")
 
     img = bytearray([ERASED]) * FLASH_SIZE
     with open(boot_path, "rb") as f:
