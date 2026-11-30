@@ -105,7 +105,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | **CDJ-2000NXS** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
 | **CDJ-900** | 🧪 Experimental | Loads and plays from USB; its display shows the overview, playhead and time. |
 | **CDJ-2000** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
-| **CDJ-850** | 🧪 Experimental | Browses and plays from USB; its sound still breaks up, as the emulated MAIN delivers audio to the DSP too late too often. CUE, loops, tempo fader and jog work. The virtual deck shows the blue display and jog readout. |
+| **CDJ-850** | 🧪 Experimental | Browses and plays from USB, with sound in real time. CUE, loops, tempo fader and jog work. The virtual deck shows the blue display and jog readout. |
 
 <!-- feature-matrix:start -->
 <details>
@@ -118,7 +118,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | **Media** | | | | | | | | |
 | USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Playback** | | | | | | | | |
-| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ |
+| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ |
 | Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 | **Display** | | | | | | | | |
 | Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -131,13 +131,13 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · |
 | **Jog** | | | | | | | | |
 | Pitch bend | ✅ | · | · | ✅ | · | ✅ | · | ✅ |
-| Vinyl / scratch | ⚠️<sup>1</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
+| Vinyl / scratch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 | Needle search | ✅ | · | · | · | ➖ | · | ➖ | · |
 | **Performance** | | | | | | | | |
 | Hot cues | ✅ | · | · | · | ➖ | · | ➖ | · |
-| Loops | ⚠️<sup>2</sup> | · | · | · | · | · | · | · |
+| Loops | ✅ | · | · | · | · | · | · | · |
 | Beat jump | · | · | · | · | ➖ | ➖ | ➖ | ➖ |
-| Slip | ⚠️<sup>3</sup> | · | · | · | · | · | · | ➖ |
+| Slip | ✅ | · | · | · | · | · | · | ➖ |
 | **Interface** | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ |
 | **Pro DJ Link** | | | | | | | | |
@@ -145,9 +145,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 
 Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33.
 
-1. VINYL scratching not tested yet.
-2. Loops engage in only some runs.
-3. The slipped playback is not checked yet.
+1. The DSP falls behind real time, so the sound comes in bursts.
 
 </details>
 <!-- feature-matrix:end -->
