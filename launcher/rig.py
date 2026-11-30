@@ -195,7 +195,15 @@ def rig_env(env, tag, ndecks, frames):
     # stalls the machine's clock and starves the audio sink. The DSP clock may fall to
     # what the host delivers, down to this many MHz, but never below a clock at which
     # the DSP has dropped an audio interrupt.
-    export_default(env, "CDJ_C6X_GOVERN", "100")
+    # The floor is a clock at which the MP3 decoder still outruns play. It decodes
+    # 291 frames per 10 s at 100 MHz, 591 at 129 and 994 at 168 (10.25 per MHz above
+    # 71); play uses 383, and 444 at +16 % tempo, so 109 and 115 MHz only break even.
+    # With a floor of 100 a busy host left the deck there for 50 to 90 s on end: 0.77x
+    # in bursts, under 50 of the 150 frames (2 s) ahead that LOOP IN, hot cue record
+    # and MEMORY require, and the DSP thread 93-99 % busy, so the clock could not rise.
+    # At 125 the decoder runs 1.4x real time and those 2 s are back in 5. A host that
+    # cannot deliver the floor runs late: wall over virtual time in the c6x[tick] sync line.
+    export_default(env, "CDJ_C6X_GOVERN", "125")
     # A new heartbeat supersedes the queued ones on the GUI side, so keys reach
     # the screen quickly. 16, not 2: a queue of 2 starves the GUI link.
     export_default(env, "CDJ_SPILINK_FRESH", "16")

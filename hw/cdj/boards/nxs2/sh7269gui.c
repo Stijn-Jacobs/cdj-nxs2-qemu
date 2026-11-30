@@ -32,6 +32,7 @@
 #include "cdj_panelkeys.h"
 #include "cdj_gui_keys.h"
 #include "cdj_link_ring.h"
+#include "rspi_link.h"
 #ifdef __EMSCRIPTEN__
 #include "web_display.h"
 #endif
@@ -1388,7 +1389,9 @@ static void lcd_mark_dirty(void);
  * size, SM(13:12)/DM(15:14) address mode (0 fixed, 1 increment).
  *
  * The request handshake is not modelled: an enabled channel runs to
- * completion at once, except a link receive, which waits for data.
+ * completion at once, except on the link. There the RSPI is the master, and
+ * both channels end when it has clocked their words (rspi_xfer_ns); the
+ * receive also waits for MAIN's data.
  */
 #define SH7269_DMAC_BASE    0xFFFE1000
 #define SH7269_DMAC_SIZE    0x400
@@ -1408,8 +1411,12 @@ typedef struct {
     uint32_t rtcr[SH7269_DMAC_CHANS];
     uint16_t dmaor;
     uint16_t dmars[8];
-    bool pending[SH7269_DMAC_CHANS];   /* waiting on the peer for RX data */
+    bool pending[SH7269_DMAC_CHANS];   /* link transfers still in flight */
     QEMUTimer *retry;
+    /* When the last word of each link transfer is off the wire (virtual ns),
+     * and the timer that ends them. */
+    int64_t wire_end[SH7269_DMAC_CHANS];
+    QEMUTimer *wire;
     /* Link receive counters. */
     unsigned rx_arm;                   /* receives programmed */
     unsigned rx_done;                  /* receives that completed */
@@ -1453,8 +1460,9 @@ static const unsigned dmac_unit[4] = { 1, 2, 4, 16 };
 #define SH7269_RSPI_SPDR    0xE800E804
 
 static void dmac_run(Sh7269Dmac *s, unsigned ch);
+static int64_t rspi_xfer_ns(uint32_t words);
 
-/* Re-attempt receive channels that were short of data when they were enabled. */
+/* Re-attempt link channels that could not end when they were enabled. */
 static void dmac_retry(void *opaque)
 {
     Sh7269Dmac *s = opaque;
@@ -1464,13 +1472,15 @@ static void dmac_retry(void *opaque)
     for (ch = 0; ch < SH7269_DMAC_CHANS; ch++) {
         if (s->pending[ch]) {
             uint32_t before = s->rx_defer;
+            /* Read before the attempt: a transfer whose wire time ends
+             * between the attempt and a later reading made no mistake. */
+            int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 
             dmac_run(s, ch);
             /* Retry made no progress: report the channel once a second. */
             if (s->pending[ch] && s->rx_defer == before) {
-                int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-
-                if (now - s->stall_ms * 1000000LL > 1000000000LL) {
+                if (now >= s->wire_end[ch] &&
+                    now - s->stall_ms * 1000000LL > 1000000000LL) {
                     s->stall_ms = now / 1000000;
                     info_report("dmac: ch%u retry does nothing -- chcr=0x%08x"
                                 " sar=0x%08x dar=0x%08x tcr=%u queue=%u",
@@ -1506,7 +1516,8 @@ static void dmac_run(Sh7269Dmac *s, unsigned ch)
      * guest has since cleared DE, and it keeps the IE it was armed with (the
      * guest clears IE in its teardown). Otherwise the completion handler at
      * 0x0E500934 never runs and the link stops. CDJ_GUI_DMA_FINISH=0 restores
-     * the strict gate.
+     * the strict gate. A transmit on the wire never gets here with DE clear:
+     * dmac_write drops it.
      */
     {
         const char *fin = getenv("CDJ_GUI_DMA_FINISH");
@@ -1527,36 +1538,54 @@ static void dmac_run(Sh7269Dmac *s, unsigned ch)
     /* Transmit half of the link: send the payload down the chardev. Without a
      * link it falls through to a plain copy. */
     if (spilink.present && dar == SH7269_RSPI_SPDR && dm == 0) {
-        g_autofree uint8_t *out = g_malloc(count * unit);
+        int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 
-        /* The receive re-arm (0x0E50094C) runs in the ch4 TE handler at
-         * 0x0E500934, so transmit completions matter too. */
-        s->tx_run++;
-        s->tx_last_ms = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / 1000000;
+        if (s->pending[ch]) {
+            /* Sent when it was armed, and SAR already stands past it. */
+            moved = count;
+        } else {
+            g_autofree uint8_t *out = g_malloc(count * unit);
 
-        while (count--) {
-            address_space_read(cs->as, sar, MEMTXATTRS_UNSPECIFIED,
-                               out + moved * unit, unit);
-            if (sm == 1) {
-                sar += unit;
-            } else if (sm == 2) {
-                sar -= unit;
+            /* The link task re-arms the receive (0x0E50094C) only once both
+             * ends have completed, so transmit completions matter too. */
+            s->tx_run++;
+            s->tx_last_ms = now / 1000000;
+
+            while (moved < count) {
+                address_space_read(cs->as, sar, MEMTXATTRS_UNSPECIFIED,
+                                   out + moved * unit, unit);
+                if (sm == 1) {
+                    sar += unit;
+                } else if (sm == 2) {
+                    sar -= unit;
+                }
+                moved++;
             }
-            moved++;
-        }
-        /* qemu_chr_fe_write_all can block the vCPU thread; log slow calls. */
-        {
-            int64_t t0 = g_get_monotonic_time();
-            int64_t took;
+            /* qemu_chr_fe_write_all can block the vCPU thread; log slow
+             * calls. */
+            {
+                int64_t t0 = g_get_monotonic_time();
+                int64_t took;
 
-            qemu_chr_fe_write_all(&spilink.chr, out, moved * unit);
-            took = g_get_monotonic_time() - t0;
-            if (took > 1000) {
-                info_report("dmac: link TX write blocked %" PRId64 " us at %"
-                            PRId64 " ms", took,
-                            qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / 1000000);
+                qemu_chr_fe_write_all(&spilink.chr, out, moved * unit);
+                took = g_get_monotonic_time() - t0;
+                if (took > 1000) {
+                    info_report("dmac: link TX write blocked %" PRId64 " us at"
+                                " %" PRId64 " ms", took, now / 1000000);
+                }
             }
+            s->sar[ch] = sar;
+            s->arm_chcr[ch] = chcr;
+            s->wire_end[ch] = now + rspi_xfer_ns(count);
         }
+        /* MAIN has the words already; TE and DEI wait until the RSPI would
+         * have clocked the last of them out. */
+        if (now < s->wire_end[ch]) {
+            s->pending[ch] = true;
+            timer_mod_anticipate_ns(s->wire, s->wire_end[ch]);
+            return;
+        }
+        s->pending[ch] = false;
         goto done;
     }
 
@@ -1574,6 +1603,10 @@ static void dmac_run(Sh7269Dmac *s, unsigned ch)
 
             s->rx_arm++;
             s->rx_last_arm_ms = ams;
+            s->arm_chcr[ch] = chcr;
+            s->defer_start_ms = 0;
+            s->wire_end[ch] = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                              rspi_xfer_ns(count);
             for (k = 0; k < ARRAY_SIZE(s->rx_pc); k++) {
                 if (s->rx_pc_n[k] && s->rx_pc[k] != pc) {
                     continue;
@@ -1647,6 +1680,16 @@ static void dmac_run(Sh7269Dmac *s, unsigned ch)
             }
             timer_mod(s->retry,
                       qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 1000000);
+            return;
+        }
+
+        /* The data is here, but the RSPI clocks it in as it clocks the
+         * transmit out, and that takes as long. The link task sets DE on
+         * this channel and on the transmit two instructions apart
+         * (0x0E50094C, 0x0E500954), so each end counts from its own arm. */
+        if (qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < s->wire_end[ch]) {
+            s->pending[ch] = true;
+            timer_mod_anticipate_ns(s->wire, s->wire_end[ch]);
             return;
         }
 
@@ -2119,6 +2162,16 @@ static void dmac_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
         }
         if (*slot & 1) {
             dmac_run(s, ch);
+        } else if (s->pending[ch] && s->dar[ch] == SH7269_RSPI_SPDR) {
+            /*
+             * Clearing DE stops a transmit that is still on the wire, as it
+             * does on MAIN: no TE, no DEI, and the next arm sends its own
+             * buffer. The link task clears DE on an unfinished channel only
+             * in its timeout path (0x0E5008DC, 1000 ticks without both
+             * ends), which also clears IE and TE and goes back to waiting
+             * without arming again, so it expects no completion from it.
+             */
+            s->pending[ch] = false;
         }
     }
 }
@@ -2244,10 +2297,22 @@ static void dmac_dump(Notifier *n, void *unused)
     }
 }
 
+/* A version 1 state has no transfer on the wire. What it does not carry
+ * would otherwise stay as the running machine had it. */
+static int dmac_pre_load(void *opaque)
+{
+    Sh7269Dmac *s = opaque;
+
+    memset(s->wire_end, 0, sizeof(s->wire_end));
+    timer_del(s->wire);
+    return 0;
+}
+
 static const VMStateDescription vmstate_dmac = {
     .name = "sh7269-dmac",
-    .version_id = 1,
+    .version_id = 2,
     .minimum_version_id = 1,
+    .pre_load = dmac_pre_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32_ARRAY(sar, Sh7269Dmac, SH7269_DMAC_CHANS),
         VMSTATE_UINT32_ARRAY(dar, Sh7269Dmac, SH7269_DMAC_CHANS),
@@ -2264,6 +2329,10 @@ static const VMStateDescription vmstate_dmac = {
         VMSTATE_UINT32(defer_need, Sh7269Dmac),
         VMSTATE_INT64(defer_start_ms, Sh7269Dmac),
         VMSTATE_UINT32_ARRAY(arm_chcr, Sh7269Dmac, SH7269_DMAC_CHANS),
+        /* A transfer on the wire when the state was saved ends on time after
+         * the restore. */
+        VMSTATE_INT64_ARRAY_V(wire_end, Sh7269Dmac, SH7269_DMAC_CHANS, 2),
+        VMSTATE_TIMER_PTR_V(wire, Sh7269Dmac, 2),
         VMSTATE_END_OF_LIST()
     }
 };
@@ -2274,6 +2343,7 @@ static void dmac_init(MemoryRegion *sysmem, SuperHCPU *cpu)
 
     s->cpu = cpu;
     s->retry = timer_new_ns(QEMU_CLOCK_VIRTUAL, dmac_retry, s);
+    s->wire = timer_new_ns(QEMU_CLOCK_VIRTUAL, dmac_retry, s);
     vmstate_register_any(NULL, &vmstate_dmac, s);
     s->exit.notify = dmac_dump;
     qemu_add_exit_notifier(&s->exit);
@@ -3113,10 +3183,39 @@ static const VMStateDescription vmstate_rspi = {
     }
 };
 
+static Sh7269Rspi *rspi1;
+
+/*
+ * How long the RSPI takes to clock `words` SPDR accesses, from what the
+ * firmware has programmed: SPBR +0x0A, SPCKD +0x0C, SSLND +0x0D, SPND +0x0E,
+ * SPCMD0 +0x10. MAIN's end of the link waits the same time.
+ *
+ * CDJ_SPILINK_WIRE=0 (read by both boards): no wire time, as this model was
+ * before. A recorded link has none either: the recording already carries the
+ * pace it was taken at.
+ */
+static int64_t rspi_xfer_ns(uint32_t words)
+{
+    const uint8_t *r = rspi1->reg;
+    static int on = -1;
+
+    if (on < 0) {
+        const char *e = getenv("CDJ_SPILINK_WIRE");
+
+        on = !e || strcmp(e, "0") != 0;
+    }
+    if (!on || !qemu_chr_fe_backend_connected(&spilink.chr)) {
+        return 0;
+    }
+    return words * cdj_rspi_word_ns(r[0x0A], r[0x10] << 8 | r[0x11],
+                                    r[0x0C], r[0x0D], r[0x0E]);
+}
+
 static void rspi_init(MemoryRegion *sysmem)
 {
     Sh7269Rspi *s = g_new0(Sh7269Rspi, 1);
 
+    rspi1 = s;
     vmstate_register_any(NULL, &vmstate_rspi, s);
     memory_region_init_io(&s->iomem, NULL, &rspi_ops, s, "sh7269.rspi", 0x100);
     memory_region_add_subregion(sysmem, SH7269_RSPI_BASE, &s->iomem);

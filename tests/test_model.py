@@ -136,11 +136,14 @@ def test_dsp_module_models_name_their_idle_loop():
         assert m.dsp_isr_fast == "1"
         assert m.dsp_gen_args.split() == ["--wide-mem", "--ret-predict", "16"]
         assert m.module_dir == "curated-" + mid
-    c2k = model.load("cdj2000")
-    assert c2k.has_dsp_module
-    assert c2k.dsp_idle == "0x80047B80:0x10005000:0x10006600"
-    assert c2k.dsp_idle_knob == "CDJ_C6727_IDLE"
-    assert c2k.module_dir == "curated-cdj2000"
-    for mid in ("cdj2000nxs2", "cdj900"):
+    # The CDJ-900 runs the CDJ-2000's DSP program.
+    for mid in ("cdj2000", "cdj900"):
+        c6727 = model.load(mid)
+        assert c6727.has_dsp_module
+        assert c6727.dsp_idle == "0x80047B80:0x10005000:0x10006600"
+        assert c6727.dsp_idle_knob == "CDJ_C6727_IDLE"
+        assert c6727.dsp_gen_args == model.load("cdj2000").dsp_gen_args
+        assert c6727.module_dir == "curated-" + mid
+    for mid in ("cdj2000nxs2", "cdj850"):
         assert not model.load(mid).has_dsp_module
     assert model.load().module_dir == "curated"

@@ -218,6 +218,8 @@ def plan_snapshot(lay, m, argv, env, n=1):
         return None
     if point not in snapshot.POINTS:
         raise SystemExit("SNAPSHOT point %r: known points are %s" % (point, ", ".join(snapshot.POINTS)))
+    if not m.snapshot:
+        raise SystemExit("SNAPSHOT: a saved point of the %s would come back without its display" % m.title)
     if not (m.idle_s and m.load_steps):
         raise SystemExit("SNAPSHOT: models/%s.conf sets no MODEL_IDLE_S and MODEL_LOAD_STEPS to reach a point" % m.id)
     where = point_dir(lay.tmp, argv, env, lay.usb_image, point)

@@ -78,6 +78,9 @@ static void cdj900_init(MachineState *machine)
 {
     cdj2000_latch_watch(cdj900_latch_watch);
     cdj2000_latch_answer_pin(cdj900_gui_answer_valid, LINK_GUI_ANSWER);
+    /* The DSP program is the CDJ-2000's byte for byte, so its main loop
+     * polls at the same 0x80047B80 with the same stack range. */
+    cdj_c6727_set_idle_loop(0x80047B80, 0x10005000, 0x10006600);
     sh7763_board_init(machine, &cdj900_board,
                       cdj_c6727_init,
                       &cdj900_display, false);

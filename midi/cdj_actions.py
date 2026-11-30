@@ -146,6 +146,10 @@ class Platter:
     counts as the platter turning at nominal speed; `pulses_per_tick` scales the
     counter, which must move by >= 42 per 30 firmware passes before the bend
     engages (2000 pulses/s was measured to be enough).
+
+    The NXS2's panel link counts the position itself, one count per period
+    while JogMov is set and in the direction of the newest bits datagram, so
+    there the counter sent here is not reported; the other decks still take it.
     """
 
     POS = 0x08

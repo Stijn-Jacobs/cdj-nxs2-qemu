@@ -284,8 +284,8 @@ def test_setup_keeps_a_module_that_fits_the_current_code(model_id, tmp_path, cap
 
 def test_every_rig_player_and_every_player_with_a_dsp_profile_builds_a_module():
     assert all(model.load(mid).builds_dsp_module for mid in [model.DEFAULT] + RIGS_WITH_OWN_DSP)
-    assert model.load("cdj2000").builds_dsp_module
-    assert not model.load("cdj900").builds_dsp_module
+    assert model.load("cdj2000").builds_dsp_module and model.load("cdj900").builds_dsp_module
+    assert not model.load("cdj850").builds_dsp_module
 
 
 def test_setup_builds_a_missing_module_unless_told_to_skip(tmp_path, monkeypatch, capsys):
@@ -320,8 +320,9 @@ def test_the_recording_options_are_gone(capsys):
     assert parse_args(["--any-firmware"]).any_firmware and not parse_args([]).any_firmware
 
 
-def test_cdj2000_names_its_idle_loop_for_the_c6727(tree):
-    knobs = deck.dsp_env(tree, model.load("cdj2000"), {})
+@pytest.mark.parametrize("model_id", ("cdj2000", "cdj900"))
+def test_a_c6727_deck_names_its_idle_loop_for_the_c6727(model_id, tree):
+    knobs = deck.dsp_env(tree, model.load(model_id), {})
     assert knobs == {"CDJ_C6727_IDLE": "0x80047B80:0x10005000:0x10006600", "C66X_IDLE_ISR_FAST": "1"}
 
 

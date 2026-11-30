@@ -2,6 +2,7 @@
 #include "cdj.h"
 #include "cdj_getenv.h"
 #include "cdj_link_ring.h"
+#include "rspi_link.h"
 /*
  * DMA1 (0xFDC08000) and the SPI link to the GUI processor.
  *
@@ -205,6 +206,29 @@ static int64_t cdj_spilink_pace_ns(void)
     return ns;
 }
 
+/*
+ * A link transfer is on the wire for as long as the display, the SPI master,
+ * takes to clock its words, and TE and DEI come only then. Without that a
+ * transmit is over the instant it is armed and MAIN sends some 500 chunks per
+ * second where the display can clock about 140.
+ *
+ * CDJ_SPILINK_WIRE=0 (read by both boards): no wire time, a transfer ends as
+ * soon as its words have moved, as this model did before.
+ */
+static int64_t cdj_spilink_wire_ns(uint32_t longwords)
+{
+    static int64_t word_ns = -1;
+
+    if (word_ns < 0) {
+        const char *e = getenv("CDJ_SPILINK_WIRE");
+
+        word_ns = e && !strcmp(e, "0") ? 0
+            : cdj_rspi_word_ns(CDJ_GUI_RSPI_SPBR, CDJ_GUI_RSPI_SPCMD0,
+                               CDJ_GUI_RSPI_SPCKD, 0, 0);
+    }
+    return longwords * word_ns;
+}
+
 static const unsigned cdj_dma1_unit[4] = { 1, 2, 4, 16 };
 
 /* TX message-type census, filled in by the wire scanner in cdj_dma1_run(). */
@@ -307,6 +331,16 @@ void cdj_dma1_run(CdjDma1State *s, unsigned ch)
     unsigned dm = (chcr >> 14) & 3;
     uint32_t moved = 0;
 
+    if (s->on_wire[ch]) {
+        if (qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < s->wire_end[ch]) {
+            timer_mod_anticipate_ns(s->wire, s->wire_end[ch]);
+            return;
+        }
+        s->on_wire[ch] = false;
+        moved = count;
+        goto done;
+    }
+
     /* A deferred transmit owns the channel until its tail has gone out; only
      * then does the transfer complete and DEI rise. */
     if (s->txdefer && s->txdefer_ch == ch) {
@@ -329,15 +363,9 @@ void cdj_dma1_run(CdjDma1State *s, unsigned ch)
             return;
         }
         s->txdefer = false;
-        s->pending[ch] = false;
-        s->reg[base + 0] = s->txdefer_sar;
-        s->reg[base + 2] = 0;
-        s->reg[base + 3] = (chcr & ~1u) | 2u;
-        if ((chcr & 4) && s->dei[ch]) {
-            s->dei_raised[ch]++;
-            qemu_set_irq(s->dei[ch], 1);
-        }
-        return;
+        sar = s->txdefer_sar;
+        moved = count;
+        goto sent;
     }
 
     /* TE must be clear for a transfer to start. */
@@ -527,6 +555,9 @@ void cdj_dma1_run(CdjDma1State *s, unsigned ch)
 
     if (cdj_spilink.present && dar == CDJ_MSIOF1_SITFDR && dm == 0) {
         g_autofree uint8_t *out = g_malloc((size_t)count * unit);
+
+        s->wire_end[ch] = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                          cdj_spilink_wire_ns(count * unit / 4);
 
         /* Count transmits to MSIOF1 itself (the link by definition), per
          * second. */
@@ -729,7 +760,7 @@ void cdj_dma1_run(CdjDma1State *s, unsigned ch)
 
                 if (seen++ % cdj_spilink_thin3()) {
                     cdj_spilink.thin_dropped++;
-                    goto done;          /* completes: TE set, DEI raised */
+                    goto sent;          /* completes: TE set, DEI raised */
                 }
             }
         }
@@ -761,7 +792,7 @@ void cdj_dma1_run(CdjDma1State *s, unsigned ch)
                 return;                 /* DE stays set, no TE, no DEI */
             }
             s->queued[ch]++;
-            goto done;
+            goto sent;
         }
 
         if (cdj_spilink_pace_ns()) {
@@ -790,7 +821,7 @@ void cdj_dma1_run(CdjDma1State *s, unsigned ch)
                 s->queued[ch]++;
                 timer_mod(s->retry,
                           qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 1000000);
-                goto done;              /* completes: TE set, DEI raised */
+                goto sent;              /* completes: TE set, DEI raised */
             }
             if (wrote < (int)(moved * unit)) {
                 if (!s->txhold) {
@@ -812,7 +843,7 @@ void cdj_dma1_run(CdjDma1State *s, unsigned ch)
                 return;                       /* DE stays set, no TE, no DEI */
             }
         }
-        goto done;
+        goto sent;
     }
 
     /* Receive completes only once the GUI has sent the bytes; until then DE
@@ -820,6 +851,10 @@ void cdj_dma1_run(CdjDma1State *s, unsigned ch)
     if (cdj_spilink.present && sar == CDJ_MSIOF1_SIRFDR && sm == 0) {
         uint32_t need = count * unit;
 
+        if (!s->pending[ch]) {
+            s->wire_end[ch] = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                              cdj_spilink_wire_ns(need / 4);
+        }
         if (cdj_spilink.rx->len < need) {
             if (getenv("CDJ_DMA1_DEBUG") && !s->pending[ch]) {
                 info_report("dma1: ch%u rx deferred at %" PRId64
@@ -844,8 +879,7 @@ void cdj_dma1_run(CdjDma1State *s, unsigned ch)
             moved++;
         }
         g_byte_array_remove_range(cdj_spilink.rx, 0, need);
-        s->pending[ch] = false;
-        goto done;
+        goto sent;
     }
 
     while (count--) {
@@ -860,6 +894,19 @@ void cdj_dma1_run(CdjDma1State *s, unsigned ch)
             dar += unit;
         }
         moved++;
+    }
+    goto done;
+
+sent:
+    /* The words have moved; the transfer ends when the display has clocked
+     * the last of them. The addresses stand as the transfer leaves them. */
+    if (qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < s->wire_end[ch]) {
+        s->reg[base + 0] = sar;
+        s->reg[base + 1] = dar;
+        s->on_wire[ch] = true;
+        s->pending[ch] = true;
+        timer_mod_anticipate_ns(s->wire, s->wire_end[ch]);
+        return;
     }
 
 done:
@@ -922,6 +969,15 @@ static void cdj_dma1_write(void *opaque, hwaddr off, uint64_t val, unsigned size
     /* Acknowledgement: a write that clears a TE which was actually set. */
     if (wch >= 0 && (was & 0x02) && !(val & 0x02) && s->dei[wch]) {
         qemu_set_irq(s->dei[wch], 0);
+    }
+
+    /* Clearing DE stops a transfer that is on the wire or still waiting for
+     * its data: no TE, no DEI, and the next arm starts its own wire time.
+     * MAIN's link watchdog does this when it re-initialises both channels.
+     * A deferred transmit keeps the channel until its tail has gone out. */
+    if (wch >= 0 && !(val & 0x01) && !(s->txdefer && s->txdefer_ch == wch)) {
+        s->on_wire[wch] = false;
+        s->pending[wch] = false;
     }
 
     /* CDJ_DMA1_IEACK=1: also dismiss DEI when the guest clears IE. On hardware
@@ -1053,12 +1109,25 @@ static void cdj_dma1_dump(Notifier *n, void *unused)
     }
 }
 
+/* A version 1 state has no transfer on the wire. What it does not carry
+ * would otherwise stay as the running machine had it. */
+static int cdj_dma1_pre_load(void *opaque)
+{
+    CdjDma1State *s = opaque;
+
+    memset(s->wire_end, 0, sizeof(s->wire_end));
+    memset(s->on_wire, 0, sizeof(s->on_wire));
+    timer_del(s->wire);
+    return 0;
+}
+
 /* dei carries CDJ_DMA1_CHANS lines -- DMAC1A DEI0..3 then DMAC1B DEI4/DEI5 --
  * with NULL entries for channels that should raise nothing. */
 static const VMStateDescription vmstate_cdj_dma1 = {
     .name = "cdj-dma1",
-    .version_id = 1,
+    .version_id = 2,
     .minimum_version_id = 1,
+    .pre_load = cdj_dma1_pre_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32_ARRAY(reg, CdjDma1State, CDJ_DMA1_SIZE / 4),
         VMSTATE_BOOL_ARRAY(pending, CdjDma1State, CDJ_DMA1_CHANS),
@@ -1068,6 +1137,11 @@ static const VMStateDescription vmstate_cdj_dma1 = {
         VMSTATE_UINT32(txdefer_ch, CdjDma1State),
         VMSTATE_UINT32(txdefer_sar, CdjDma1State),
         VMSTATE_INT64(pace_next, CdjDma1State),
+        /* A transfer on the wire when the state was saved ends on time after
+         * the restore. */
+        VMSTATE_INT64_ARRAY_V(wire_end, CdjDma1State, CDJ_DMA1_CHANS, 2),
+        VMSTATE_BOOL_ARRAY_V(on_wire, CdjDma1State, CDJ_DMA1_CHANS, 2),
+        VMSTATE_TIMER_PTR_V(wire, CdjDma1State, 2),
         VMSTATE_END_OF_LIST()
     }
 };
@@ -1084,6 +1158,7 @@ void cdj_dma1_init(MemoryRegion *sysmem, qemu_irq *dei)
     s->exit.notify = cdj_dma1_dump;
     qemu_add_exit_notifier(&s->exit);
     s->retry = timer_new_ns(QEMU_CLOCK_VIRTUAL, cdj_dma1_retry, s);
+    s->wire = timer_new_ns(QEMU_CLOCK_VIRTUAL, cdj_dma1_retry, s);
     cdj_dma1_singleton = s;
     vmstate_register_any(NULL, &vmstate_cdj_dma1, s);
     memory_region_init_io(&s->iomem, NULL, &cdj_dma1_ops, s,
