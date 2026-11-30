@@ -136,7 +136,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | **Performance** | | | | | | | | |
 | Hot cues | ✅ | · | · | · | ➖ | · | ➖ | · |
 | Loops | ✅ | · | · | · | · | · | · | · |
-| Beat jump | · | · | · | · | ➖ | ➖ | ➖ | ➖ |
+| Beat jump | ✅ | · | · | · | ➖ | ➖ | ➖ | ➖ |
 | Slip | ✅ | · | · | · | · | · | · | ➖ |
 | **Interface** | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ |
@@ -145,7 +145,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 
 Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33.
 
-1. The DSP falls behind real time, so the sound comes in bursts.
+1. Plays in real time with a few short gaps left.
 
 </details>
 <!-- feature-matrix:end -->
