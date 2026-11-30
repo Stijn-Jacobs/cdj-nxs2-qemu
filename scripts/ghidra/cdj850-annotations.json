@@ -1370,7 +1370,7 @@
         {
           "address": "0c000cc4",
           "type": "PLATE",
-          "text": "Reads the WAV header of a USB audio file (the flac mod redirects pool 0x0C08CBF0)."
+          "text": "Reads the WAV header of a USB audio file."
         },
         {
           "address": "0c00119e",
@@ -1445,7 +1445,7 @@
         {
           "address": "0c0158d4",
           "type": "PLATE",
-          "text": "isr_loop_out_reached(play_sector, out_frame, 0): loop-out test of irq7_dspdreq_isr, called only through ISR pool words 0x0C07730C (forward path) and 0x0C076C74 (reverse path). Forward (0x0C015A74, mode byte 0x0C7F66C8 == 1): true when ring_sector_to_frame(play_sector) > out_frame (same track), so a stock loop plays its out frame's sector and wraps on entering the next; at frame == out it stores play_sector + 1 in 0x0C7F6784 (read only by the loop-segment remap 0x0C015D8E). When it returns true the ISR wraps in the ring with no reread: pcm_play_sector = loop-in record ring sector (u16 0x0C7F64A8), pcm_read_ptr 0x0C7F6470 = ring base + sector*0x930 (reverse: + 0x92C), unless loop_in_reread_needed asks for a ring restart. Mods: the forward word goes to the shared dispatcher c850_loop_out_isr (loop_roll_out_hook, quant_loops_out_hook = block-precise loop wraps, then this test), service-gated, ISR context once per 84-sample block. [static + emu]"
+          "text": "isr_loop_out_reached(play_sector, out_frame, 0): loop-out test of irq7_dspdreq_isr, called only through ISR pool words 0x0C07730C (forward path) and 0x0C076C74 (reverse path). Forward (0x0C015A74, mode byte 0x0C7F66C8 == 1): true when ring_sector_to_frame(play_sector) > out_frame (same track), so a stock loop plays its out frame's sector and wraps on entering the next; at frame == out it stores play_sector + 1 in 0x0C7F6784 (read only by the loop-segment remap 0x0C015D8E). When it returns true the ISR wraps in the ring with no reread: pcm_play_sector = loop-in record ring sector (u16 0x0C7F64A8), pcm_read_ptr 0x0C7F6470 = ring base + sector*0x930 (reverse: + 0x92C), unless loop_in_reread_needed asks for a ring restart. [static + emu]"
         },
         {
           "address": "0c019006",
@@ -1480,7 +1480,7 @@
         {
           "address": "0c02caf4",
           "type": "PLATE",
-          "text": "Browse reply loop over 0x114-byte client cache entries. The entry ID is u32 at +0, the type is u16 at +4, and the UTF-16 title starts at +0x14. The call at 0x0C02CB04 passes the title to the display reply appender. The browse mod replaces only this call’s title pointer."
+          "text": "Browse reply loop over 0x114-byte client cache entries. The entry ID is u32 at +0, the type is u16 at +4, and the UTF-16 title starts at +0x14. The call at 0x0C02CB04 passes the title to the display reply appender."
         },
         {
           "address": "0c038642",
@@ -1500,7 +1500,7 @@
         {
           "address": "0c040c90",
           "type": "PLATE",
-          "text": "Directory entry classifier (drive, dir entry, mode, flags) -> file type; upper-cases the extension. Called by bsr from 0x0C040ACE and 0x0C0408A0 (no pool word). The flac mod redirects its entry."
+          "text": "Directory entry classifier (drive, dir entry, mode, flags) -> file type; upper-cases the extension. Called by bsr from 0x0C040ACE and 0x0C0408A0 (no pool word)."
         },
         {
           "address": "0c051ca8",
@@ -1510,7 +1510,7 @@
         {
           "address": "0c052d80",
           "type": "PLATE",
-          "text": "Pool word for the 0x2002 dispatch, loaded at 0x0C052C1E. Stock target db_track_info_request (0x0C054A36), redirected by info_order_rating [static]."
+          "text": "Pool word for the 0x2002 dispatch, loaded at 0x0C052C1E."
         },
         {
           "address": "0c054424",
@@ -1525,7 +1525,7 @@
         {
           "address": "0c056764",
           "type": "PLATE",
-          "text": "After opening export.pdb and loading the drive metadata, call the sort-menu loader with the drive number (3 for USB). The browse mod starts a new played-history session here."
+          "text": "After opening export.pdb and loading the drive metadata, call the sort-menu loader with the drive number (3 for USB)."
         },
         {
           "address": "0c056b48",
@@ -1535,7 +1535,7 @@
         {
           "address": "0c057ce4",
           "type": "PLATE",
-          "text": "Opens a USB audio file (the flac mod redirects pools 0x0C0BE79C and 0x0C0BED94)."
+          "text": "Opens a USB audio file."
         },
         {
           "address": "0c05825a",
@@ -1545,12 +1545,12 @@
         {
           "address": "0c0583aa",
           "type": "PLATE",
-          "text": "usb_audio_read_retry(pos, count, *read_count): calls wav_pcm_read through pool 0x0C0585F4 (call 0x0C058460, return 0x0C058464; the flac mod redirects this pool) or the optical reader, and on a non-zero result retries up to 10 times with kernel_delay_ms(10) (0x0C0CE5E8) between tries, stopping early when 0x0CE5A9EC == 2; the result is mapped through the 6-entry table at 0x0C1C18EC [static]. With the flac mod a failed read closes the decoder, so each retry reopens the FLAC file. Emulator: no read failed in any search/jog run, stock WAV or flac mod [emu]."
+          "text": "usb_audio_read_retry(pos, count, *read_count): calls wav_pcm_read through pool 0x0C0585F4 or the optical reader, and on a non-zero result retries up to 10 times with kernel_delay_ms(10) (0x0C0CE5E8) between tries, stopping early when 0x0CE5A9EC == 2; the result is mapped through the 6-entry table at 0x0C1C18EC [static]."
         },
         {
           "address": "0c058460",
           "type": "PRE",
-          "text": "PCM read call (jsr; r4 track, r5 file offset, r6 = r8 count, r7 = r11 read_count, @r15 destination). Every USB audio read is 8 KB, sequential within a burst. Read pattern [emu: emulator, gdbstub breakpoints on 0x0C058460/0x0C058464 with tick_ms 0x0CE49F54, stock WAV and the flac mod, 150 s track, icount shift 2-5]: track load reads 16 s ahead (345 x 8 KB). Holding SEARCH reads one 0.41 s snippet (9 x 8 KB) every 7.57 s of the track across the whole track in about 350 ms (state 9); releasing SEARCH re-reads 16 s ahead of the landing point (345 x 8 KB), then fills about 11 s behind it in five chunks read forward from successively earlier starts (35, 35, 58, 58, 58 reads). Jog scratch and reverse inside the buffered range read nothing. Stock WAV refills the ring to ~1100 sectors within 1 s of a landing; the flac mod at icount shift 4 (~62 MIPS) stays at 4-56 sectors while searching and stops the DSP stream (dsp_stream_stop 0x0C005BB6) on underrun; WAV never underruns, even at shift 5."
+          "text": "PCM read call (jsr; r4 track, r5 file offset, r6 = r8 count, r7 = r11 read_count, @r15 destination). Every USB audio read is 8 KB, sequential within a burst. Holding SEARCH reads one 0.41 s snippet (9 x 8 KB) every 7.57 s of the track across the whole track in about 350 ms (state 9); releasing SEARCH re-reads 16 s ahead of the landing point (345 x 8 KB), then fills about 11 s behind it in five chunks read forward from successively earlier starts (35, 35, 58, 58, 58 reads). Jog scratch and reverse inside the buffered range read nothing."
         },
         {
           "address": "0c058c80",
@@ -1565,7 +1565,7 @@
         {
           "address": "0c058ff2",
           "type": "PLATE",
-          "text": "USB WAV decode block (codec type 5 of usb_decoder_read; the file-level read is wav_pcm_read, 0x0C0BE3E4): takes the next chunk of the file buffer (0x0C0592A6) and writes it to the output buffer: 24-bit (bits-per-sample byte +0x55 = 0x18, set by wav_header_parse) reduced to 16-bit samples bytewise by keeping bytes 1-2 of each 3 (the top 16 bits, truncated, no rounding or dither; the flac mod cuts 24-bit FLAC the same way), 16-bit copied with memcpy (mono duplicated to both channels), then every 16-bit sample byte-swapped in place (little-endian WAV to big-endian). The output buffer is in the uncached SDRAM mirror, so the swap is one uncached read and one uncached write per sample: ~5.5M of each, about 80% of all uncached accesses in a USB play run, which the emulator cannot show [static + emu: call trace, cache model]."
+          "text": "USB WAV decode block (codec type 5 of usb_decoder_read; the file-level read is wav_pcm_read, 0x0C0BE3E4): takes the next chunk of the file buffer (0x0C0592A6) and writes it to the output buffer: 24-bit (bits-per-sample byte +0x55 = 0x18, set by wav_header_parse) reduced to 16-bit samples bytewise by keeping bytes 1-2 of each 3, 16-bit copied with memcpy (mono duplicated to both channels), then every 16-bit sample byte-swapped in place (little-endian WAV to big-endian). The output buffer is in the uncached SDRAM mirror, so the swap is one uncached read and one uncached write per sample: ~5.5M of each, about 80% of all uncached accesses in a USB play run, which the emulator cannot show [static + emu: call trace, cache model]."
         },
         {
           "address": "0c05d208",
@@ -1623,11 +1623,6 @@
           "text": "Stages whole-number BPM. 0xFFFF denotes unavailable. The value is sent big-endian in status 0x01 bytes 8..9."
         },
         {
-          "address": "0c0642aa",
-          "type": "PRE",
-          "text": "Hook span 0x0C0642AA..0x0C0642B8 (display_stage_bpm tail), shared by bpm999, bpm_decimals, bpm_probe, hot_cues and payload_demo. The waveform mod stages a scrolling strip with the playhead at column 33 (Left 1/3, default), 50 (Center), or 0 (Left), or, through c850_ui_utility_draw (also called from c850_ui_flash_hook), writes the UTILITY mod item's title and value (WAVE PLAYHEAD, QUANTIZE DRIFT). The close view uses peak PCM levels and the medium view uses mean PCM levels. ANLZ supplies only columns without PCM. A brief dropout can hold the previous detailed strip for up to 250 ms."
-        },
-        {
           "address": "0c0642c6",
           "type": "PRE",
           "text": "Stages A.CUE at 0x0C9D0AF1 bit 0, transmitted in status 0x02 byte 12."
@@ -1660,12 +1655,12 @@
         {
           "address": "0c064cec",
           "type": "PRE",
-          "text": "Loads pool 0x0C064DD8 and calls panel_tx_waveform (0x0C0662AE). When zoomed (close, mid, or medium), waveform_tx_waveform packs all 100 bytes (0..15) from 0x0C9D1199 into 0x70..0x77 without truncating at zero bytes so true silence renders as 0 dots; overview calls stock 0x0C0662AE."
+          "text": "Loads pool 0x0C064DD8 and calls panel_tx_waveform (0x0C0662AE)."
         },
         {
           "address": "0c064cf2",
           "type": "PRE",
-          "text": "Loads pool 0x0C064DDC and calls panel_tx_saved_cues (0x0C0664A8). On zoomed views (close, mid, medium), the waveform mod clears bytes 2..14 of the new 0x60 packet at 0x0C9D07D0 + 16 * last-frame index and renders only active [loop-in..loop-out] spans, 1-column beat markers from the RAM beat grid at close and mid zoom, and the playhead column (33 for Left 1/3, 50 for Center, 0 for Left); both beat markers and the playhead are dark/inverted inside active loop spans, while outside loops the playhead stays lit. Loop-in and cue points stay on the bottom cue bar (0x0C9D0AEF). In overview mode 0x60 is left untouched. The SCIF1 interrupt adds the checksum later."
+          "text": "Loads pool 0x0C064DDC and calls panel_tx_saved_cues (0x0C0664A8). The SCIF1 interrupt adds the checksum later."
         },
         {
           "address": "0c064d10",
@@ -1735,7 +1730,7 @@
         {
           "address": "0c066402",
           "type": "PLATE",
-          "text": "Copies the 100-byte waveform overview from 0x0CE65B82 into display_waveform_samples (0x0C9D1199) in title view (mode 10). When the view and waveform identifiers match the previous pass, waveform kinds 3, 4 and 5 (byte at 0x0CE6585E) still compare and replace differing bytes, setting display_waveform_changed (0x0C9D1188) = 1. Runs in DisplayTask before display_stage_bpm and panel_tx_waveform. During a brief PCM dropout the waveform mod rewrites the cached detailed strip at the later BPM hook."
+          "text": "Copies the 100-byte waveform overview from 0x0CE65B82 into display_waveform_samples (0x0C9D1199) in title view (mode 10). When the view and waveform identifiers match the previous pass, waveform kinds 3, 4 and 5 (byte at 0x0CE6585E) still compare and replace differing bytes, setting display_waveform_changed (0x0C9D1188) = 1. Runs in DisplayTask before display_stage_bpm and panel_tx_waveform."
         },
         {
           "address": "0c0664a8",
@@ -1790,17 +1785,17 @@
         {
           "address": "0c06e58a",
           "type": "PLATE",
-          "text": "Dormant CDJ-350 BPM-lock popup dispatcher called by bpm_lock_* via pools 0x0C0D1DA4 and 0x0C0D1F34; codes 1/2/3/4/0xD/0xE/0xF/0x13 fall through in stock CDJ-850, hooked by mods/bpm_lock."
+          "text": "Dormant CDJ-350 BPM-lock popup dispatcher called by bpm_lock_* via pools 0x0C0D1DA4 and 0x0C0D1F34; codes 1/2/3/4/0xD/0xE/0xF/0x13 fall through in stock CDJ-850."
         },
         {
           "address": "0c073788",
           "type": "PLATE",
-          "text": "Beat-grid tempo setter: only caller of grid_find_beat (pool 0x0C073830, loaded at 0x0C0737B8). Writes the base tempo 0x0C9D23EC, clamped by movi20 #0x708 (180.0) at 0x0C0737D6 (bpm999 raises it to 999.0)."
+          "text": "Beat-grid tempo setter: only caller of grid_find_beat (pool 0x0C073830, loaded at 0x0C0737B8). Writes the base tempo 0x0C9D23EC, clamped by movi20 #0x708 (180.0) at 0x0C0737D6."
         },
         {
           "address": "0c073830",
           "type": "PRE",
-          "text": "Pool word -> grid_find_beat, loaded at 0x0C0737B8. Mod bpm_decimals redirects it."
+          "text": "Pool word -> grid_find_beat, loaded at 0x0C0737B8."
         },
         {
           "address": "0c073954",
@@ -1815,7 +1810,7 @@
         {
           "address": "0c074804",
           "type": "PLATE",
-          "text": "info_item_at(track, i): code of INFO item i = record+0x852+i (0 if the track has no record). Read by info_screen_fill and the row filler FUN_0C06543E. mods/info_order reorders the list in RAM."
+          "text": "info_item_at(track, i): code of INFO item i = record+0x852+i (0 if the track has no record)."
         },
         {
           "address": "0c074824",
@@ -1880,7 +1875,7 @@
         {
           "address": "0c07715e",
           "type": "EOL",
-          "text": "Loads pool 0x0C07730C (isr_loop_out_reached): the forward path's loop-out test, once per block while a loop plays; pcm_read_ptr already names the next block. loop_roll and quant_loops redirect the word (service-gated) to the shared dispatcher c850_loop_out_isr: the roll's shadow count and landing, then quant_loops' block-precise loop wrap (84-sample blocks from the grid), then stock. [static + emu]"
+          "text": "Loads pool 0x0C07730C (isr_loop_out_reached): the forward path's loop-out test, once per block while a loop plays; pcm_read_ptr already names the next block. [static + emu]"
         },
         {
           "address": "0c077570",
@@ -1915,7 +1910,7 @@
         {
           "address": "0c088f74",
           "type": "PLATE",
-          "text": "file_open_drive(drive, _, path, mode): builds the path \"<drive>:\" + path (16-bit characters; the path argument is already 16-bit, copied with wcscpy16 0x0C10F148) and calls usb_file_open (0x0C10E150). Modes seen as C strings: \"r\", \"rb\", \"r+\", \"w\", \"w+\". Emulator fopen trace on a writable stick, at mount: export.pdb \"r\" and \"r+\", then C:/PIONEER/USBANLZ/USBMNG.DAT \"r+\" and, missing, \"w+\" (the deck creates it), C:/PIONEER/CUE/MEPCUE.PDJ \"r\"; at track load: ANLZ0000.DAT \"r\"/\"rb\" and the audio file \"rb\" [static + emu]. A mod can keep its own file on the stick through this layer."
+          "text": "file_open_drive(drive, _, path, mode): builds the path \"<drive>:\" + path (16-bit characters; the path argument is already 16-bit, copied with wcscpy16 0x0C10F148) and calls usb_file_open (0x0C10E150). Modes seen as C strings: \"r\", \"rb\", \"r+\", \"w\", \"w+\". Emulator fopen trace on a writable stick, at mount: export.pdb \"r\" and \"r+\", then C:/PIONEER/USBANLZ/USBMNG.DAT \"r+\" and, missing, \"w+\" (the deck creates it), C:/PIONEER/CUE/MEPCUE.PDJ \"r\"; at track load: ANLZ0000.DAT \"r\"/\"rb\" and the audio file \"rb\" [static + emu]."
         },
         {
           "address": "0c088fce",
@@ -1935,7 +1930,7 @@
         {
           "address": "0c08ca8e",
           "type": "PLATE",
-          "text": "wav_header_parse(track, ?): RIFF/WAVE parser of the loaded USB track. Reads the header through wav_header_read (pool 0x0C08CBF0, the flac mod's redirect) and walks the chunks. From 'fmt ': bits per sample -> record +0x54 (u16; wav_decode_block reads its low byte +0x55); sample rate -> sample_rate_index (0x0C08E59C) -> record +0x3A2 bits 5-8; record +0x3A1 bits 2-3 = 1 for 44100, 2 for any other rate; channels -> +0x3A2 bits 1-6; format tag must be 1 (PCM); byte rate * 8 -> bitrate in kbps at +0x52, and 0x0C08CEC8(data size, bitrate) -> +0x08. Record = 0x3A4-byte track slot. 48 kHz WAV takes the same path as 44.1 kHz, only the rate index differs [static]."
+          "text": "wav_header_parse(track, ?): RIFF/WAVE parser of the loaded USB track. Reads the header through wav_header_read and walks the chunks. From 'fmt ': bits per sample -> record +0x54 (u16; wav_decode_block reads its low byte +0x55); sample rate -> sample_rate_index (0x0C08E59C) -> record +0x3A2 bits 5-8; record +0x3A1 bits 2-3 = 1 for 44100, 2 for any other rate; channels -> +0x3A2 bits 1-6; format tag must be 1 (PCM); byte rate * 8 -> bitrate in kbps at +0x52, and 0x0C08CEC8(data size, bitrate) -> +0x08. Record = 0x3A4-byte track slot. 48 kHz WAV takes the same path as 44.1 kHz, only the rate index differs [static]."
         },
         {
           "address": "0c08e59c",
@@ -1990,7 +1985,7 @@
         {
           "address": "0c0b8d68",
           "type": "PLATE",
-          "text": "At boot: memset 0x0CE6D242 (16 bytes), then sprintf the MAIN label at flash 0x060010 into it (1.13 stock, 0.13 for a patch_update.py build). The numeric version 113 at 0x0CE6D240 is a constant (0x0C0B8D86)."
+          "text": "At boot: memset 0x0CE6D242 (16 bytes), then sprintf the MAIN label at flash 0x060010 into it. The numeric version 113 at 0x0CE6D240 is a constant (0x0C0B8D86)."
         },
         {
           "address": "0c0b8eb2",
@@ -2000,7 +1995,7 @@
         {
           "address": "0c0b8ed8",
           "type": "PLATE",
-          "text": "idle_task_state_scan: for i = 0..16 reads the object pointer table after tick_ms (0x0CE49F58[i + 1]), follows +0x14 to a state word and compares it, and an id byte (0x0CE49CBC), with the values in 0x0CE49C74; returns the bitmask of entries that differ. idleTASK (0x0C0B8EA2) calls it in a loop until it is non-zero, which is why most interrupts land at 0x0C0B8EFA and why it dominates loads from on-chip pool 2 [static + emu]. Empty slots make it load @(0x14, NULL): tens of millions of cached reads of flash 0x00000014 while idle (40M in a 100 s headless boot), harmless. Its loop is the CPU headroom gauge: under -icount (cache-model profiles, all-mods build 0.13) it is 66% of executed instructions in the boot to NO DISC, 91% during USB FLAC play (the FLAC decoder in the payload is about 3.4% of instructions) and 95% during USB WAV play with loops and hot cues [emu]."
+          "text": "idle_task_state_scan: for i = 0..16 reads the object pointer table after tick_ms (0x0CE49F58[i + 1]), follows +0x14 to a state word and compares it, and an id byte (0x0CE49CBC), with the values in 0x0CE49C74; returns the bitmask of entries that differ. idleTASK (0x0C0B8EA2) calls it in a loop until it is non-zero, which is why most interrupts land at 0x0C0B8EFA and why it dominates loads from on-chip pool 2 [static + emu]. Empty slots make it load @(0x14, NULL): tens of millions of cached reads of flash 0x00000014 while idle (40M in a 100 s headless boot), harmless. Its loop is the CPU headroom gauge."
         },
         {
           "address": "0c0b92cc",
@@ -2010,7 +2005,7 @@
         {
           "address": "0c0b9310",
           "type": "PRE",
-          "text": "Pool word -> power_tick_1ms, loaded at 0x0C0B92EA. Mod payload_demo redirects it."
+          "text": "Pool word -> power_tick_1ms, loaded at 0x0C0B92EA."
         },
         {
           "address": "0c0babac",
@@ -2020,12 +2015,12 @@
         {
           "address": "0c0bb68a",
           "type": "PLATE",
-          "text": "Finalizes the left buffer immediately before publishing it to the destination menu cache, shared by local menu requests. The browse mod writes the sorted cursor order into the index and skips the second title sort."
+          "text": "Finalizes the left buffer immediately before publishing it to the destination menu cache, shared by local menu requests."
         },
         {
           "address": "0c0be3e4",
           "type": "PLATE",
-          "text": "Reads WAV PCM data from a USB audio file (the flac mod redirects pool 0x0C0585F4)."
+          "text": "Reads WAV PCM data from a USB audio file."
         },
         {
           "address": "0c0bf6ba",
@@ -2045,7 +2040,7 @@
         {
           "address": "0c0c195c",
           "type": "PRE",
-          "text": "Pool word -> anlz_write_section, read only at 0x0C0C17CE. Mod hot_cues (hot_cues_anlz) redirects it."
+          "text": "Pool word -> anlz_write_section, read only at 0x0C0C17CE."
         },
         {
           "address": "0c0c2402",
@@ -2060,7 +2055,7 @@
         {
           "address": "0c0c45b4",
           "type": "PLATE",
-          "text": "usb_anlz_mount(ctx, arg): USB ANLZ manager set-up of a newly mounted stick. Builds <drive>:/PIONEER (or /.PIONEER)/USBANLZ, opens /PIONEER/USBANLZ/USBMNG.DAT (\"r+\", created \"w+\" when missing) and indexes the P%03X folders. ctx+0xC is the drive record (first halfword = drive letter, \"C\" for USB), as anlz_find_or_create passes it to file_open_drive. Called through pool 0x0C0C11E8, read only at 0x0C0C1010 in FUN_0C0C0F88 (outside the boot-critical closure); quant_loops/waveform redirect it to c850_ui_usb_mount, which then reads the mod settings file /PIONEER/MODSET.DAT [static + emu]."
+          "text": "usb_anlz_mount(ctx, arg): USB ANLZ manager set-up of a newly mounted stick. Builds <drive>:/PIONEER (or /.PIONEER)/USBANLZ, opens /PIONEER/USBANLZ/USBMNG.DAT (\"r+\", created \"w+\" when missing) and indexes the P%03X folders. ctx+0xC is the drive record (first halfword = drive letter, \"C\" for USB), as anlz_find_or_create passes it to file_open_drive."
         },
         {
           "address": "0c0c5960",
@@ -2070,7 +2065,7 @@
         {
           "address": "0c0c688a",
           "type": "PLATE",
-          "text": "Sets SR.IMASK = 15 (0xF0) and returns the previous SR value. Used by slip mode (mods/loop_roll) around c850_ring_jump() from playertask. [static + emu]"
+          "text": "Sets SR.IMASK = 15 (0xF0) and returns the previous SR value. [static + emu]"
         },
         {
           "address": "0c0c6894",
@@ -2130,12 +2125,12 @@
         {
           "address": "0c0d1c42",
           "type": "PLATE",
-          "text": "Base tempo outside 60.0..199.9 (999.0 with bpm999, constant at 0x0C0D1C80) stores 130.0 in the sync field."
+          "text": "Base tempo outside 60.0..199.9 stores 130.0 in the sync field."
         },
         {
           "address": "0c0d1ce6",
           "type": "PLATE",
-          "text": "Computes locked pitch (master_tenths*10000/base_tenths - 10000) into 0x0CE649BC and sets catch-up direction 0x0CE649BE. Stock clamps to +-0x640 (+-16%); mods/bpm_lock widens to +-0x2710 (+-100%)."
+          "text": "Computes locked pitch (master_tenths*10000/base_tenths - 10000) into 0x0CE649BC and sets catch-up direction 0x0CE649BE."
         },
         {
           "address": "0c0d1f14",
@@ -2160,7 +2155,7 @@
         {
           "address": "0c0d3cc8",
           "type": "PRE",
-          "text": "Pool word -> cue_select_from_list, read only at 0x0C0D3B94. Mod hot_cues (hot_cues_select2) redirects it."
+          "text": "Pool word -> cue_select_from_list, read only at 0x0C0D3B94."
         },
         {
           "address": "0c0d4172",
@@ -2170,7 +2165,7 @@
         {
           "address": "0c0d41bc",
           "type": "PRE",
-          "text": "Pool word -> cue_select_from_list, read only at 0x0C0D3F5C. Mod hot_cues (hot_cues_select) redirects it."
+          "text": "Pool word -> cue_select_from_list, read only at 0x0C0D3F5C."
         },
         {
           "address": "0c0d5590",
@@ -2205,7 +2200,7 @@
         {
           "address": "0c0d7b98",
           "type": "PRE",
-          "text": "Pool word -> keys_state4_looping, read only by the tail jump at 0x0C0D79A6. Mods loop_resize and quant_loops share one redirect to the payload's c850_loop_tick."
+          "text": "Pool word -> keys_state4_looping, read only by the tail jump at 0x0C0D79A6."
         },
         {
           "address": "0c0d8d78",
@@ -2213,14 +2208,9 @@
           "text": "Handles TEMPO range, MASTER TEMPO and TIME MODE/AUTO CUE button actions. Changing range or MT forces a speed/flag refresh even when the fader is unchanged."
         },
         {
-          "address": "0c0d8dc2",
-          "type": "PRE",
-          "text": "Hook span 0x0C0D8DC2..0x0C0D8DCE (TEMPO range step). Mod tempo_wide steps 16% -> WIDE on USB."
-        },
-        {
           "address": "0c0d8dd0",
           "type": "PRE",
-          "text": "TEMPO range step. r0 = *0x0CE6D25A (source, 1 = USB), r6 = *0x0CE6D0E1 (1=+-6 2=+-10 3=+-16 4=WIDE). USB: 1->2 2->3 3->1 4->3 (no WIDE); else (CD): 1->2 2->3 3->4 4->1. Next range r4 -> FUN at pool 0x0C0D8FA8. tempo_wide hooks 0x0C0D8DC2 and clears r0 so USB takes the CD table."
+          "text": "TEMPO range step. r0 = *0x0CE6D25A (source, 1 = USB), r6 = *0x0CE6D0E1 (1=+-6 2=+-10 3=+-16 4=WIDE). USB: 1->2 2->3 3->1 4->3 (no WIDE); else (CD): 1->2 2->3 3->4 4->1."
         },
         {
           "address": "0c0d9194",
@@ -2235,12 +2225,12 @@
         {
           "address": "0c0d9714",
           "type": "PRE",
-          "text": "Pool word -> memory_button, read only at 0x0C0D9664. Mod loop_resize redirects it."
+          "text": "Pool word -> memory_button, read only at 0x0C0D9664."
         },
         {
           "address": "0c0d9994",
           "type": "PRE",
-          "text": "Pool word -> cue_call_prev_next, read at 0x0C0D98AC (CALL>) and 0x0C0D98EA (CALL<). Mod loop_resize redirects it."
+          "text": "Pool word -> cue_call_prev_next, read at 0x0C0D98AC (CALL>) and 0x0C0D98EA (CALL<)."
         },
         {
           "address": "0c0d9b44",
@@ -2260,17 +2250,17 @@
         {
           "address": "0c0dfa80",
           "type": "PRE",
-          "text": "Pool word -> pcm_next_feed_sector, read only at 0x0C0DF95E (LOOP IN). Mod quant_loops (quant_loops_loop_in) redirects it."
+          "text": "Pool word -> pcm_next_feed_sector, read only at 0x0C0DF95E (LOOP IN)."
         },
         {
           "address": "0c0e0090",
           "type": "PRE",
-          "text": "Pool word -> audio_send_cmd, read by the LOOP OUT code (and its CD branch). Mod quant_loops (quant_loops_loop_out) redirects it."
+          "text": "Pool word -> audio_send_cmd, read by the LOOP OUT code (and its CD branch)."
         },
         {
           "address": "0c0e02c0",
           "type": "PRE",
-          "text": "Pool word -> audio_send_cmd, read only by the LOOP OUT code. Mod quant_loops (quant_loops_loop_out2) redirects it."
+          "text": "Pool word -> audio_send_cmd, read only by the LOOP OUT code."
         },
         {
           "address": "0c0e0f34",
@@ -2295,37 +2285,37 @@
         {
           "address": "0c0e5d08",
           "type": "PRE",
-          "text": "Pool word -> audio_send_cmd, read only in auto_beat_loop_set (cued path, 0x0C0E5CC8). Mod quant_loops (quant_loops_auto_send2) redirects it."
+          "text": "Pool word -> audio_send_cmd, read only in auto_beat_loop_set (cued path, 0x0C0E5CC8)."
         },
         {
           "address": "0c0e5d4c",
           "type": "PRE",
-          "text": "Pool word -> track_length_slot, read only at 0x0C0E5C0E in auto_beat_loop_set's new-loop path. Mod quant_loops redirects it."
+          "text": "Pool word -> track_length_slot, read only at 0x0C0E5C0E in auto_beat_loop_set's new-loop path."
         },
         {
           "address": "0c0e5fc8",
           "type": "PRE",
-          "text": "Pool word -> audio_send_cmd, read only in auto_beat_loop_set (play path, 0x0C0E5D90). Mod quant_loops (quant_loops_auto_send) redirects it."
+          "text": "Pool word -> audio_send_cmd, read only in auto_beat_loop_set (play path, 0x0C0E5D90)."
         },
         {
           "address": "0c0e5fd0",
           "type": "PRE",
-          "text": "Pool word -> pcm_next_feed_sector, read only at 0x0C0E5DAA, right after the cmd 6 sends. Mod quant_loops (quant_loops_auto_keep) redirects it."
+          "text": "Pool word -> pcm_next_feed_sector, read only at 0x0C0E5DAA, right after the cmd 6 sends."
         },
         {
           "address": "0c0e77c4",
           "type": "PRE",
-          "text": "Rotary scroll in UTILITY level 2. Pool 0x0C0E797C calls utility_scroll_item with 0=CCW, 1=CW and the detent count. Stock clamps the item at 0..6. waveform and quant_loops redirect it to the shared c850_ui_utility_scroll, which continues the list after VERSION No. with the mod items (WAVE PLAYHEAD, then QUANTIZE DRIFT) as items 7, 8, ..."
+          "text": "Rotary scroll in UTILITY level 2. Pool 0x0C0E797C calls utility_scroll_item with 0=CCW, 1=CW and the detent count."
         },
         {
           "address": "0c0e782e",
           "type": "PRE",
-          "text": "INFO screen rotary scroll handler (nav_view_selector == 0, not BPM Lock edit): increments/decrements info_cursor (0x0CE6D1E4) based on direction byte at sp+0x1c (0=CCW, 1=CW). Hooked by mods/waveform (waveform_rotary_hook) to zoom out/in at cursor 0."
+          "text": "INFO screen rotary scroll handler (nav_view_selector == 0, not BPM Lock edit): increments/decrements info_cursor (0x0CE6D1E4) based on direction byte at sp+0x1c (0=CCW, 1=CW)."
         },
         {
           "address": "0c0e7e64",
           "type": "PRE",
-          "text": "Encoder press in the main UTILITY list. Pool 0x0C0E7F10 calls utility_set_menu_level(3, item). waveform and quant_loops redirect it to the shared c850_ui_utility_select: a press on a mod item (7, 8, ...) switches its value in place (WAVE PLAYHEAD: Left 1/3/Center/Left, flags 0x0C9DA25E bit 0x04 and 0x0C9DA25D bit 0x01; QUANTIZE DRIFT ON/OFF: 0x0C9DA25D bit 0x02); other items go to stock utility_set_menu_level."
+          "text": "Encoder press in the main UTILITY list. Pool 0x0C0E7F10 calls utility_set_menu_level(3, item)."
         },
         {
           "address": "0c0eae2a",
@@ -2340,7 +2330,7 @@
         {
           "address": "0c0ec838",
           "type": "PRE",
-          "text": "Pool word -> 0x0C0EB388, read only at 0x0C0EC73E (first call of player_state_tick). Mod hot_cues (hot_cues_tick) redirects it."
+          "text": "Pool word -> 0x0C0EB388, read only at 0x0C0EC73E (first call of player_state_tick)."
         },
         {
           "address": "0c0eccb4",
@@ -2355,7 +2345,7 @@
         {
           "address": "0c0ed038",
           "type": "PRE",
-          "text": "Pool word -> 0x0C0DD492, the key filter point, read only at 0x0C0ECEFC after K0..K2 are built. Mods hot_cues and quant_loops redirect it to the payload's c850_ui_keys chain."
+          "text": "Pool word -> 0x0C0DD492, the key filter point, read only at 0x0C0ECEFC after K0..K2 are built."
         },
         {
           "address": "0c0ed178",
@@ -2365,7 +2355,7 @@
         {
           "address": "0c0ed244",
           "type": "PRE",
-          "text": "Pool word -> wai_flg, read only at 0x0C0ED1B0 in the playertask loop. Mod hot_cues (hot_cues_leds) redirects it."
+          "text": "Pool word -> wai_flg, read only at 0x0C0ED1B0 in the playertask loop."
         },
         {
           "address": "0c0eea70",
@@ -2395,7 +2385,7 @@
         {
           "address": "0c0ef998",
           "type": "PRE",
-          "text": "Pool word -> FUN_0C08F186 (UTILITY AUTO STANDBY mode, 0 = OFF, 1 = ON), loaded only at 0x0C0EF846 in auto_standby_seconds (outside boot-critical closure). Mod auto_standby redirects it to auto_standby_get_mode, which also runs the mod's own idle count on USB with a stick mounted (the stock gate never counts there)."
+          "text": "Pool word -> FUN_0C08F186 (UTILITY AUTO STANDBY mode, 0 = OFF, 1 = ON), loaded only at 0x0C0EF846 in auto_standby_seconds (outside boot-critical closure)."
         },
         {
           "address": "0c0efb9a",
@@ -2410,12 +2400,12 @@
         {
           "address": "0c0f1266",
           "type": "PRE",
-          "text": "Reader timeout expiry: reached when audio_read_timeout 0x0C7F6648 counts down to 0 (decrement 0x0C0F1260) or from state 6 (0x0C0F124C); reports to the audio task with FUN_0C009310(8, .., 2, -0x6F) [static]. Not reached in search/jog runs (stock WAV, flac mod, icount shift 2-5): the countdown is only armed by the cue prefill (0x0C0F533E) [emu]."
+          "text": "Reader timeout expiry: reached when audio_read_timeout 0x0C7F6648 counts down to 0 (decrement 0x0C0F1260) or from state 6 (0x0C0F124C); reports to the audio task with FUN_0C009310(8, .., 2, -0x6F) [static]. Not reached in search/jog runs: the countdown is only armed by the cue prefill (0x0C0F533E) [emu]."
         },
         {
           "address": "0c0f533e",
           "type": "PRE",
-          "text": "USB cue prefill (CALL of a memory cue, a hot_cues jump; state 6 with 0x0CE6D26A = 0xFF): mov #100,r14; shll2 r14 = 400 sectors (5.33 s of audio), requested at 0x0C0F534E as FUN_0C008C8A(4, *0x0C7F6494, .., 0x0C7F673E, 400, 120, ..): fill ring slots from 120. r14 + 100 = 500 goes to the reader timeout 0x0C7F6648 (0x0C0F535A..0x0C0F5362), which the reader counts down (0x0C0F1258). Emulator (WAV stick, stock): write index 120 -> 520, ready 100 ms of guest time after the CALL. On a deck, reading and decoding these 5.33 s is the several-second CALL/hot-cue delay. Inside the boot-critical closure (0x0C0F494C..0x0C0F63F0); not patched. The request reads FUN_0C008C8A through pool 0x0C0F54D8 (only reader 0x0C0F534C), which hot_cues_prefill redirects through the service-mode gate (GATED_BOOT_POOLS) to give a hot-cue CALL a shorter count [static + emu]."
+          "text": "USB cue prefill (CALL of a memory cue; state 6 with 0x0CE6D26A = 0xFF): mov #100,r14; shll2 r14 = 400 sectors (5.33 s of audio), requested at 0x0C0F534E as FUN_0C008C8A(4, *0x0C7F6494, .., 0x0C7F673E, 400, 120, ..): fill ring slots from 120. r14 + 100 = 500 goes to the reader timeout 0x0C7F6648 (0x0C0F535A..0x0C0F5362), which the reader counts down (0x0C0F1258). Emulator (WAV stick, stock): write index 120 -> 520, ready 100 ms of guest time after the CALL. On a deck, reading and decoding these 5.33 s is the several-second CALL/hot-cue delay. Inside the boot-critical closure (0x0C0F494C..0x0C0F63F0)."
         },
         {
           "address": "0c0f5500",
@@ -2520,12 +2510,12 @@
         {
           "address": "0c10e246",
           "type": "PLATE",
-          "text": "Closes a USB file (the flac mod redirects pool 0x0C058150)."
+          "text": "Closes a USB file."
         },
         {
           "address": "0c10e7c8",
           "type": "PLATE",
-          "text": "Size of a USB file (the flac mod redirects pools 0x0C057F1C and 0x0C05814C)."
+          "text": "Size of a USB file."
         },
         {
           "address": "0c10f148",
@@ -2570,7 +2560,7 @@
         {
           "address": "0c7f6625",
           "type": "PLATE",
-          "text": "USB playback sub-state (record 0x0C7F6620 + 5) switched on by player_tick_usb_playback: 0x10-0x17 when +6 is 0, 0x20-0x2B when +6 is 1, 0x30-0x32 when +6 is 2 [static]. Observed [emu]: 0x30 at load, 0x10 while playing, 0x11/0x12 briefly when a refill is scheduled, and 0x12 during SEARCH underruns in the original FLAC prototype."
+          "text": "USB playback sub-state (record 0x0C7F6620 + 5) switched on by player_tick_usb_playback: 0x10-0x17 when +6 is 0, 0x20-0x2B when +6 is 1, 0x30-0x32 when +6 is 2 [static]."
         },
         {
           "address": "0c7f6686",
@@ -2615,12 +2605,12 @@
         {
           "address": "0c0e606e",
           "type": "EOL",
-          "text": "Loads pool 0x0C0E62CC (audio_send_cmd), read only in this state-4 resize sender of auto_beat_loop_set (11 readers 0x0C0E606E..0x0C0E623A): audio_send_cmd(6, 0, *D1C0, 1, ...) after FUN_0C00A4CC wrote the request 0x0C7F64DC. quant_loops_resize redirects it (service-gated) so a resize (BEAT n in a loop, loop_resize) gets the block loop of the new length. Outside the boot-critical closure. [static + emu]"
+          "text": "Loads pool 0x0C0E62CC (audio_send_cmd), read only in this state-4 resize sender of auto_beat_loop_set (11 readers 0x0C0E606E..0x0C0E623A): audio_send_cmd(6, 0, *D1C0, 1, ...) after FUN_0C00A4CC wrote the request 0x0C7F64DC. Outside the boot-critical closure. [static + emu]"
         },
         {
           "address": "0c0e602e",
           "type": "EOL",
-          "text": "Loads pool 0x0C0E62BC (FUN_0C00A4CC; also read at 0x0C0E61B4): the state-4 resize sender calls FUN_0C00A4CC(*D1C0, 0), which writes the out request 0x0C7F64DC (the feeder loops to it) and re-plans the ring; the cmd 6 resize send (pool 0x0C0E62CC) follows only when it returns 1. In the emulator a BEAT 1 resize left the request at the stock frame with no send through 0x0C0E62CC. quant_loops_resize_req redirects the word (service-gated). Outside the boot-critical closure. [static + emu]"
+          "text": "Loads pool 0x0C0E62BC (FUN_0C00A4CC; also read at 0x0C0E61B4): the state-4 resize sender calls FUN_0C00A4CC(*D1C0, 0), which writes the out request 0x0C7F64DC (the feeder loops to it) and re-plans the ring; the cmd 6 resize send (pool 0x0C0E62CC) follows only when it returns 1. Outside the boot-critical closure. [static + emu]"
         },
         {
           "address": "0c0ef7d6",
@@ -2645,17 +2635,17 @@
         {
           "address": "0c0efb84",
           "type": "PRE",
-          "text": "Pool word -> FUN_0C08F186 (AUTO STANDBY mode), loaded only at 0x0C0EFAEE in auto_standby_activity_reset (outside boot-critical closure). Mod auto_standby redirects it to auto_standby_activity, which also clears the mod's USB idle count."
+          "text": "Pool word -> FUN_0C08F186 (AUTO STANDBY mode), loaded only at 0x0C0EFAEE in auto_standby_activity_reset (outside boot-critical closure)."
         },
         {
           "address": "0c008c8a",
           "type": "PLATE",
-          "text": "Ring read request (audio module): FUN_0C008C8A(kind, p2, max, *pos, count, start_slot, p7). Stores the request in RAM: struct 0x0C7F6538 (+0x11 kind, +0x12 p2, +0x14 track_length_slot(max), +0x16..+0x1A pos, +0x1C count, +0x1E start, +0x20 p7); u16 0x0C7F6694 = start; u16 0x0C7F668C = end slot = FUN_0C008294(start, count) (ring index mod 0x960 = 2400); u8 0x0C7F65FE = 1; u16 0x0C7F6648 = 500 (reader timeout); u8 0x0C7F663D = 0 (read-done flag). For the cue prefill (kind 4, count 400, start 120) the end slot is 520. Readers of the end slot 0x0C7F668C include 0x0C003EE0/EFA, FUN_0C0106EE, FUN_0C010B3C, 0x0C01338C, player_tick_usb_playback (0x0C0F6E84, 0x0C0F73DE) and 0x0C0F662E: the count sets the end slot, so hot_cues_prefill shortens the cue prefill by passing a smaller count (gated pool 0x0C0F54D8) [static]."
+          "text": "Ring read request (audio module): FUN_0C008C8A(kind, p2, max, *pos, count, start_slot, p7). Stores the request in RAM: struct 0x0C7F6538 (+0x11 kind, +0x12 p2, +0x14 track_length_slot(max), +0x16..+0x1A pos, +0x1C count, +0x1E start, +0x20 p7); u16 0x0C7F6694 = start; u16 0x0C7F668C = end slot = FUN_0C008294(start, count) (ring index mod 0x960 = 2400); u8 0x0C7F65FE = 1; u16 0x0C7F6648 = 500 (reader timeout); u8 0x0C7F663D = 0 (read-done flag). For the cue prefill (kind 4, count 400, start 120) the end slot is 520. Readers of the end slot 0x0C7F668C include 0x0C003EE0/EFA, FUN_0C0106EE, FUN_0C010B3C, 0x0C01338C, player_tick_usb_playback (0x0C0F6E84, 0x0C0F73DE) and 0x0C0F662E: the count sets the end slot [static]."
         },
         {
           "address": "0c0f534c",
           "type": "PRE",
-          "text": "Cue prefill call: mov.l @(0x0C0F54D8),r2; jsr @r2 = FUN_0C008C8A(4, .., 400, 120, r14). The only reader of pool 0x0C0F54D8; redirected by hot_cues_prefill through the service-mode gate (players/cdj850.GATED_BOOT_POOLS): hot_cues_ring_request restores a pre-cached hot cue into ring slots 120.. (substate 0x72 -> case 0x73, ready at once) and asks only for the rest, else shortens the count to 180 [static + emu]."
+          "text": "Cue prefill call: mov.l @(0x0C0F54D8),r2; jsr @r2 = FUN_0C008C8A(4, .., 400, 120, r14). The only reader of pool 0x0C0F54D8 [static]."
         },
         {
           "address": "0c00866e",
@@ -2670,27 +2660,22 @@
         {
           "address": "0c00a4cc",
           "type": "PLATE",
-          "text": "Request loop out frame (non-blocking audio cmd helper): resets feeder read sector to loop_in when loop_in + 1 < play_frame or 0x1e < *(u32 *)0x0C7F66F8 [static]. c850_resize_req suppresses this reset when play_frame < new_out for smooth 2X/first-half 1/2X resize."
+          "text": "Request loop out frame (non-blocking audio cmd helper): resets feeder read sector to loop_in when loop_in + 1 < play_frame or 0x1e < *(u32 *)0x0C7F66F8 [static]."
         },
         {
           "address": "0c062fe2",
           "type": "EOL",
-          "text": "Loads display_stage_jog_flags via pool 0x0C063124 (gated boot pool for loop_roll VINYL blink) [static]."
+          "text": "Loads display_stage_jog_flags via pool 0x0C063124 [static]."
         },
         {
           "address": "0c062fe6",
           "type": "EOL",
-          "text": "Loads display_stage_active_cue_column via pool 0x0C063128 (gated boot pool for waveform bottom cue bar) [static]."
-        },
-        {
-          "address": "0c0e62bc",
-          "type": "EOL",
-          "text": "Pool word (stock FUN_0C00A4CC, 0x0C0E602E/0x0C0E61B4): redirected by quant_loops_resize_req and loop_resize_req to c850_resize_req [static]."
+          "text": "Loads display_stage_active_cue_column via pool 0x0C063128 [static]."
         },
         {
           "address": "0c0beba0",
           "type": "PLATE",
-          "text": "mp3ActTask job: reset decoder state (0x0C0BEC30), FUN_0C0BEC76 unpacks/checks the message and runs the seek for kind 0x0CE5AC70 (1 0x0C0BEF3C, 2 0x0C0BEFB2, 3 0x0C0BF0EA, 4 0x0C0BF1C8, 10 0x0C0BF272, 5 0x0C0BF2F4, 6 0x0C0BF466). A refusal returns 0xEEEE (nothing decoded, returns 0); only a seek returning 0 sets the ring write pointer from u16 0x0CE5AC44 (0x0C0BEC4C) and runs the decode loop usb_decode_fill (0x0C0BF6BA). hot_cues_beba0 wraps it (pool 0x0C0BE0CC) to decode a tagged hot-cue pre-cache job into SDRAM [static + emu]."
+          "text": "mp3ActTask job: reset decoder state (0x0C0BEC30), FUN_0C0BEC76 unpacks/checks the message and runs the seek for kind 0x0CE5AC70 (1 0x0C0BEF3C, 2 0x0C0BEFB2, 3 0x0C0BF0EA, 4 0x0C0BF1C8, 10 0x0C0BF272, 5 0x0C0BF2F4, 6 0x0C0BF466)."
         },
         {
           "address": "0c0becaa",
@@ -2700,32 +2685,32 @@
         {
           "address": "0c0bdfb4",
           "type": "PRE",
-          "text": "Loads pool 0x0C0BE0CC and calls mp3act_job_dispatch (FUN_0C0BEBA0) for each mailbox job, then stores 1 to 0x0CE5A9EC. Boot-critical closure: hot_cues_beba0 redirects it through the service-mode gate (GATED_BOOT_POOLS)."
+          "text": "Loads pool 0x0C0BE0CC and calls mp3act_job_dispatch (FUN_0C0BEBA0) for each mailbox job, then stores 1 to 0x0CE5A9EC."
         },
         {
           "address": "0c014d2e",
           "type": "PRE",
-          "text": "AudioTask: audio state 0x0C7F6627 == 3 (USB play) calls player_tick_usb_play (0x0C0F65F0) through pool 0x0C014E8C; steady play is 0x0C7F6626/0x0C7F6625 = 0/0x11. hot_cues_play_tick (gated) runs the stock tick, then schedules/cancels a background hot-cue pre-cache."
+          "text": "AudioTask: audio state 0x0C7F6627 == 3 (USB play) calls player_tick_usb_play (0x0C0F65F0) through pool 0x0C014E8C; steady play is 0x0C7F6626/0x0C7F6625 = 0/0x11."
         },
         {
           "address": "0c014d40",
           "type": "PRE",
-          "text": "AudioTask: audio states 4/5 (pause stutter / ready) call player_tick_usb_playback (0x0C0F6E6C) through pool 0x0C014E90. hot_cues_usb_tick (gated) runs the stock tick, then the hot-cue pre-cache scheduler."
+          "text": "AudioTask: audio states 4/5 (pause stutter / ready) call player_tick_usb_playback (0x0C0F6E6C) through pool 0x0C014E90."
         },
         {
           "address": "0c0bf750",
           "type": "PRE",
-          "text": "Loads pool 0x0C0BF818 and calls pcm_ring_set_sector(u16 0x0CE5AC44) before the decode loop. hot_cues_pcm_init: for a tagged pre-cache job sets 0x0CE5AC70 = 10, 0x0CE5AC71 = 2, u16 0x0CE5AC76 = 3000, u16 0x0CE5AC44 = 0, so the pass ends after its count without the done mail and FUN_0C0C0346/FUN_0C0C02D4 leave 0x0C750C3C and 0x0C7F645E alone [emu]."
+          "text": "Loads pool 0x0C0BF818 and calls pcm_ring_set_sector(u16 0x0CE5AC44) before the decode loop."
         },
         {
           "address": "0c0c02f8",
           "type": "PRE",
-          "text": "Loads pool 0x0C0C056C and calls pcm_ring_write(src, longwords). hot_cues_pcm_write copies a tagged job's PCM into the hot-cue cache slot (0x0DE6BD70 + slot*0x56B80) and builds its 16-byte sector records instead."
+          "text": "Loads pool 0x0C0C056C and calls pcm_ring_write(src, longwords)."
         },
         {
           "address": "0c0f7312",
           "type": "PRE",
-          "text": "player_tick_usb_playback read-ahead: FUN_0C008C8A through pool 0x0C0F73A8 (also read at 0x0C0F7332). hot_cues_play_ring_request holds it while the hot-cue cache restore's continuation read is running (until 0x0C7F663D)."
+          "text": "player_tick_usb_playback read-ahead: FUN_0C008C8A through pool 0x0C0F73A8 (also read at 0x0C0F7332)."
         },
         {
           "address": "0c0f65f0",
@@ -3570,10 +3555,6 @@
           "name": "display_stage_active_cue_column_pool"
         },
         {
-          "address": "0c7f66f8",
-          "name": "loop_resize_wrap_counter"
-        },
-        {
           "address": "0c9d0aef",
           "name": "display_stage_active_cue_col"
         },
@@ -3588,10 +3569,6 @@
         {
           "address": "0c7f537c",
           "name": "cue_snapshot_records"
-        },
-        {
-          "address": "0de6bd70",
-          "name": "hot_cues_cue_cache"
         },
         {
           "address": "0ce5a9e4",

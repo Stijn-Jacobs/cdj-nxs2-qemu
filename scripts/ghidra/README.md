@@ -22,7 +22,7 @@ inputs. The bundles contain annotation metadata only.
    | `boot.bin` | `SuperH:BE:32:SH-2A` | `00000000` |
    | `main_unpacked.bin` | `SuperH:BE:32:SH-2A` | `0c000000` |
    | `dsp_seg*.bin` | `DSP56300:LE:24:default` | `P:000000` |
-   | CDJ-350 `c350_main_unpacked.bin` | `SuperH:BE:32:SH-2A` | `0c000000` |
+   | CDJ-350 `main_unpacked.bin` (from `extract/cdj350/`) | `SuperH:BE:32:SH-2A` | `0c000000` |
 
    DSP imports require the DSP56300 processor extension. Use the payload of
    each SHI stage, omitting the six-byte stage header and storing each
@@ -35,7 +35,7 @@ inputs. The bundles contain annotation metadata only.
    export GHIDRA_INSTALL_DIR=path/to/ghidra
    dist="$GHIDRA_INSTALL_DIR/Ghidra/Features/PyGhidra/pypkg/dist"
    python -m pip install --find-links "$dist" "$dist"/pyghidra-*.whl
-   python scripts/ghidra/apply_cdj850_annotations.py path/to/cdj850.gpr /main_unpacked.bin
+   python scripts/ghidra/apply_annotations.py path/to/cdj850.gpr /main_unpacked.bin
    ```
 
 Run the script once for each program you want to annotate. The second argument

@@ -486,30 +486,6 @@
       ],
       "labels": [
         {
-          "address": "0c055634",
-          "name": "flac_file_size_pool"
-        },
-        {
-          "address": "0c055644",
-          "name": "flac_file_close_pool"
-        },
-        {
-          "address": "0c055ba4",
-          "name": "flac_wav_pcm_read_pool"
-        },
-        {
-          "address": "0c0832e4",
-          "name": "flac_wav_header_read_pool"
-        },
-        {
-          "address": "0c0b32d0",
-          "name": "flac_audio_open_pool"
-        },
-        {
-          "address": "0c0b37b4",
-          "name": "flac_audio_open_pool2"
-        },
-        {
           "address": "0c139864",
           "name": "clear_statics_bounds"
         },
@@ -1010,12 +986,12 @@
         {
           "address": "0c000010",
           "type": "PLATE",
-          "text": "Startup literal normally calls clear_statics, which leaves the next callee in r3. The payload loader changes it to a one-time stub in the cleared zero tail."
+          "text": "Startup literal normally calls clear_statics, which leaves the next callee in r3."
         },
         {
           "address": "0c03eb94",
           "type": "PLATE",
-          "text": "Directory classifier takes a FAT entry pointer at +0 and the UTF-16 name at +0x12. WAV is type 11, unsupported is -1. The FLAC hook moves the entry and resumes stock at 0x0C03EBA0."
+          "text": "Directory classifier takes a FAT entry pointer at +0 and the UTF-16 name at +0x12. WAV is type 11, unsupported is -1."
         },
         {
           "address": "0c055634",
@@ -1025,12 +1001,12 @@
         {
           "address": "0c055644",
           "type": "PLATE",
-          "text": "USB audio close reads this pool at 0x0C055472. The mod releases the virtual FLAC file slot and closes the stock file."
+          "text": "USB audio close reads this pool at 0x0C055472."
         },
         {
           "address": "0c055ba4",
           "type": "PLATE",
-          "text": "WAV PCM read pool, reader 0x0C05591A. FLAC supplies little-endian virtual WAV samples for its active USB handle."
+          "text": "WAV PCM read pool, reader 0x0C05591A."
         },
         {
           "address": "0c05fcc0",
@@ -1135,7 +1111,7 @@
         {
           "address": "0c0832e4",
           "type": "PLATE",
-          "text": "WAV header reader pool, read at 0x0C08311C and 0x0C083184. FLAC synthesizes a 16-bit PCM WAV header at the source sample rate."
+          "text": "WAV header reader pool, read at 0x0C08311C and 0x0C083184."
         },
         {
           "address": "0c084c28",
@@ -1150,7 +1126,7 @@
         {
           "address": "0c0ae3f4",
           "type": "PLATE",
-          "text": "MAIN startup clears SDRAM from 0x0C1CC678 through 0x0DCC2D33 using the bounds at 0x0C139864. The FLAC loader runs before this clear and copies to the uncached SDRAM mirror."
+          "text": "MAIN startup clears SDRAM from 0x0C1CC678 through 0x0DCC2D33 using the bounds at 0x0C139864."
         },
         {
           "address": "0c0ae414",
@@ -1160,17 +1136,7 @@
         {
           "address": "0c0b29e0",
           "type": "PLATE",
-          "text": "mp3ActTask entry. Its descriptor at 0x0C176C88 reserves a 0x1800-byte stack. FLAC uses a private stack for the decoder."
-        },
-        {
-          "address": "0c0b32d0",
-          "type": "PLATE",
-          "text": "Audio open redirect pool, read at 0x0C0B30CE. On USB the FLAC hook exposes WAV as the extension after the stock open."
-        },
-        {
-          "address": "0c0b37b4",
-          "type": "PLATE",
-          "text": "Second audio open redirect pool, read at 0x0C0B360C and 0x0C0B372C."
+          "text": "mp3ActTask entry. Its descriptor at 0x0C176C88 reserves a 0x1800-byte stack."
         },
         {
           "address": "0c0c6804",
@@ -1240,7 +1206,7 @@
         {
           "address": "0c0e71ae",
           "type": "PLATE",
-          "text": "Writes associative operand cache address-array entries to purge buffers for USB DMA. The CDJ-350 FLAC folder/playback run reported zero coherency findings and no model warnings."
+          "text": "Writes associative operand cache address-array entries to purge buffers for USB DMA."
         },
         {
           "address": "0c12ae44",
@@ -1255,17 +1221,17 @@
         {
           "address": "0c0cde6e",
           "type": "PLATE",
-          "text": "CDJ-350 auto 4-beat loop handler (BEAT LOOP rocker): computes out frame from bpm_base_tenths (0x0C9B8E24) and sends audio_send_cmd(0x1e, ...). Pool words 0x0C0CE8B4 (next_sector) and 0x0C0CEBCC (audio_send_cmd) are redirected by quant_loops [static + emu]."
+          "text": "CDJ-350 auto 4-beat loop handler (BEAT LOOP rocker): computes out frame from bpm_base_tenths (0x0C9B8E24) and sends audio_send_cmd(0x1e, ...)."
         },
         {
           "address": "0c0d1270",
           "type": "PLATE",
-          "text": "CDJ-350 manual LOOP IN / LOOP OUT paths in keys_state3_playing: LOOP IN reads next_sector via pool words 0x0C0D1380 and 0x0C0D2728 (and 0x0C0D31B8 in state 4); LOOP OUT sends audio_send_cmd(cmd=1, mode=3, sector=play_sector) via pool words 0x0C0D1688, 0x0C0D1984, and 0x0C0D1BB8 (redirected by quant_loops) [static + emu]."
+          "text": "CDJ-350 manual LOOP IN / LOOP OUT paths in keys_state3_playing: LOOP IN reads next_sector via pool words 0x0C0D1380 and 0x0C0D2728 (and 0x0C0D31B8 in state 4); LOOP OUT sends audio_send_cmd(cmd=1, mode=3, sector=play_sector) via pool words 0x0C0D1688, 0x0C0D1984, and 0x0C0D1BB8 [static + emu]."
         },
         {
           "address": "0c0d28ac",
           "type": "PLATE",
-          "text": "CDJ-350 state-4 looping key handler (keys_state4_looping), jumped to via pool word 0x0C0C7F7C at 0x0C0C7D92 (redirected by quant_loops_tick: the block-loop owner tick, then this handler) [static + emu]."
+          "text": "CDJ-350 state-4 looping key handler (keys_state4_looping), jumped to via pool word 0x0C0C7F7C at 0x0C0C7D92 [static + emu]."
         },
         {
           "address": "0c1caae0",
@@ -1310,12 +1276,12 @@
         {
           "address": "0c063c88",
           "type": "PLATE",
-          "text": "UTILITY list (level 2): row 1 UTILITY, row 2 the item at utility_cursor (0 A.CUE LEVEL, 1 MIDI CH, 2 AUTO STANDBY, 3 LIBRARY CREATOR, 4 Ver), then display_text_rows_copy(3,2). Nothing for cursor >= 5: quant_loops (c350_ui.c) redirects pool 0x0C0666A4 to draw its items 5, 6, ..."
+          "text": "UTILITY list (level 2): row 1 UTILITY, row 2 the item at utility_cursor (0 A.CUE LEVEL, 1 MIDI CH, 2 AUTO STANDBY, 3 LIBRARY CREATOR, 4 Ver), then display_text_rows_copy(3,2)."
         },
         {
           "address": "0c06b866",
           "type": "PLATE",
-          "text": "bpm999grid: movi20 #0x708 (180.0) clamp of the beat-grid tempo tenths; the mod makes it 9990."
+          "text": "movi20 #0x708 (180.0) clamp of the beat-grid tempo tenths."
         },
         {
           "address": "0c084de4",
@@ -1330,17 +1296,17 @@
         {
           "address": "0c085584",
           "type": "PLATE",
-          "text": "Logs error code r4 (0x12, 0x15, 0x22, 0x26, 0x90, 0x91, 0x62, 0xF0) in the 16-slot ring at record +4 (index +3); for 0x12/0x15 also copies 4 detail bytes to +0x14..+0x17, then saves. The mods keep their flags in +0x17 ((0x50 + quantize size << 4) | off bits; size 0..2 = 1, 1/2, 1/4 beat)."
+          "text": "Logs error code r4 (0x12, 0x15, 0x22, 0x26, 0x90, 0x91, 0x62, 0xF0) in the 16-slot ring at record +4 (index +3); for 0x12/0x15 also copies 4 detail bytes to +0x14..+0x17, then saves."
         },
         {
           "address": "0c0c6064",
           "type": "PLATE",
-          "text": "bpm999range: BPM LOCK takes the base tempo 0x0C9B8E24 as master BPM only in 60.0..199.9, else 130.0 (Default 130); the mod raises 1999 to 9990."
+          "text": "BPM LOCK takes the base tempo 0x0C9B8E24 as master BPM only in 60.0..199.9, else 130.0 (Default 130)."
         },
         {
           "address": "0c0c61d0",
           "type": "PLATE",
-          "text": "bpm999lock: the master BPM rotary edit range 40.0..199.9; the mod raises 1999 to 9990."
+          "text": "The master BPM rotary edit range 40.0..199.9."
         },
         {
           "address": "0c0d6374",
@@ -1360,12 +1326,12 @@
         {
           "address": "0c0519d0",
           "type": "PLATE",
-          "text": "Request 0x2002 builder: reads the track row (0x0C0719A4: +0x1C rating, +0x2C key id, +0x18 BPM, title/comment pointers, ids), then sends the first four fields of the USB INFO list only (index < 4). info_order notes rating and key name at the row fetch."
+          "text": "Request 0x2002 builder: reads the track row (0x0C0719A4: +0x1C rating, +0x2C key id, +0x18 BPM, title/comment pointers, ids), then sends the first four fields of the USB INFO list only (index < 4)."
         },
         {
           "address": "0c067f1c",
           "type": "PLATE",
-          "text": "Track view rows: row 1 title (0x0C06C3C4), row 2 by INFO page 0x0CD48BE2: 0 artist (pool 0x0C068428), 1 album (pool 0x0C06842C), 2 phase meter flag 0x0C9B8ABF. info_order redirects both getter pools."
+          "text": "Track view rows: row 1 title (0x0C06C3C4), row 2 by INFO page 0x0CD48BE2: 0 artist (pool 0x0C068428), 1 album (pool 0x0C06842C), 2 phase meter flag 0x0C9B8ABF."
         },
         {
           "address": "0c0d664a",
@@ -1380,7 +1346,7 @@
         {
           "address": "0c0afa30",
           "type": "PLATE",
-          "text": "finish_results(results): the CDJ-850's 0x0C0BABAC instruction for instruction. With sort byte +4 set, pushes the row indices through a heap ordered by the comparator in pool 0x0C0AFAB4 (0x0C0AF72E: results, row a, row b) into the index at +0x2C; then elapsed time +0x38, frees the work buffers +0x30/+0x34 (edbfree), and with +7 set numbers the rows (+0x0A of each 0x14-byte row at +0x44) in index order. Results in r12. Called by bsr from db_publish_results 0x0C0B047C only. browse (CDJ-350) hooks 0x0C0AFB5A..0x0C0AFB66 (success path, index built, before numbering) to reorder USB track lists by BPM or key [static + emu]."
+          "text": "finish_results(results): the CDJ-850's 0x0C0BABAC instruction for instruction. With sort byte +4 set, pushes the row indices through a heap ordered by the comparator in pool 0x0C0AFAB4 (0x0C0AF72E: results, row a, row b) into the index at +0x2C; then elapsed time +0x38, frees the work buffers +0x30/+0x34 (edbfree), and with +7 set numbers the rows (+0x0A of each 0x14-byte row at +0x44) in index order. Results in r12."
         },
         {
           "address": "0c02b900",
@@ -1395,7 +1361,7 @@
         {
           "address": "0c06ebf6",
           "type": "PRE",
-          "text": "Forward loop-out test: isr_loop_out_reached(play_sector, *loop_out_record, 0) through pool 0x0C06EDB0 (its only reader). On true: in-ring jump to the in record's sector (0x0C06EC6A: play_sector, pcm_read_ptr, loop_divide_feed_reset), then the USB tail ring_trim_ahead_usb(0) (CD: ring_trim_ahead_cd) and beat_lamp_update when beat_module_started is 0. quant_loops redirects the pool to quant_loops_out_isr: block-precise wraps of its grid loops, else this test. The reverse-capable path reads pool 0x0C06E72C at 0x0C06E654 (stock). [static + emu]"
+          "text": "Forward loop-out test: isr_loop_out_reached(play_sector, *loop_out_record, 0) through pool 0x0C06EDB0 (its only reader). On true: in-ring jump to the in record's sector (0x0C06EC6A: play_sector, pcm_read_ptr, loop_divide_feed_reset), then the USB tail ring_trim_ahead_usb(0) (CD: ring_trim_ahead_cd) and beat_lamp_update when beat_module_started is 0. The reverse-capable path reads pool 0x0C06E72C at 0x0C06E654 (stock). [static + emu]"
         },
         {
           "address": "0c0161c8",
@@ -1421,11 +1387,6 @@
           "address": "0c00b4a4",
           "type": "PLATE",
           "text": "loop_is_short: 1 when loop_out_record - loop in <= 1125 frames (the feeder runs the beat module only for such loops). [static]"
-        },
-        {
-          "address": "0c0afb5a",
-          "type": "PRE",
-          "text": "browse_sort_results hook span (12 bytes: tick call, +0x38 elapsed store, +0x30 load): reached only on success with the index at +0x2C built and the rows not yet numbered; r12 = results [static + emu]."
         },
         {
           "address": "0c0b047c",
@@ -1475,7 +1436,7 @@
         {
           "address": "0c017782",
           "type": "PLATE",
-          "text": "Start of five unused debug shell handlers (show semaphore/event flag/data queue/mail box/mutex info) up to 0x0C017BD0; only the shell command table at 0x0C1399EC points to them. MAIN_PROFILE.cave for hook trampolines (sha256 7b4f4bba...) [static]."
+          "text": "Start of five unused debug shell handlers (show semaphore/event flag/data queue/mail box/mutex info) up to 0x0C017BD0; only the shell command table at 0x0C1399EC points to them."
         },
         {
           "address": "0c02b5ce",
@@ -1510,7 +1471,7 @@
         {
           "address": "0c036902",
           "type": "PLATE",
-          "text": "browse_ui_redraw(): browse_ui_send_redraw(0), copies the row state and sets browse_ui_state (0x0C9998F0) to 2 until the reply. Stock callers only call it in state 4 (0x0C036924). browse (CDJ-350) calls it after reordering the open list on a SORT change, also only in state 4 [static + emu]."
+          "text": "browse_ui_redraw(): browse_ui_send_redraw(0), copies the row state and sets browse_ui_state (0x0C9998F0) to 2 until the reply. Stock callers only call it in state 4 (0x0C036924)."
         },
         {
           "address": "0c9998f0",

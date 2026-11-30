@@ -79,7 +79,10 @@ def main():
         annotations = json.loads(bundle.read_text(encoding="utf-8"))
         if annotations["version"] != 1:
             parser.error(f"unsupported annotation format in {bundle.name}")
-        programs.update(annotations["programs"])
+        for name, entry in annotations["programs"].items():
+            if name in programs:
+                parser.error(f"program {name} is defined in more than one bundle")
+            programs[name] = entry
 
     pyghidra.start()
     project_file = args.project.resolve()
