@@ -22,6 +22,15 @@
 
 typedef struct CdjPnlLinkState CdjPnlLinkState;
 
+/* Where a board's report carries the jog: a big-endian 16-bit rolling position
+ * counter, a big-endian 16-bit pulse period, and the moving / forward bits. */
+typedef struct CdjPnlLinkJog {
+    unsigned pos_off;
+    unsigned per_off;
+    unsigned bits_off;
+    uint8_t mov, fwd;
+} CdjPnlLinkJog;
+
 typedef struct CdjPnlLinkHooks {
     /* A full frame just arrived from MAIN (frame_len bytes), before the
      * reply is built. */
@@ -57,6 +66,12 @@ typedef struct CdjPnlLinkHooks {
     uint8_t (*link_byte)(void *extra, uint8_t tx);
     /* Extra exit-summary lines, printed after the generic counters. */
     void (*summary)(CdjPnlLinkState *s, void *extra);
+    /* Set on a board whose firmware times the jog counter against the pulse
+     * period: the link then counts the position itself, one count per period
+     * while the platter moves (cdj_pnl_link_jog_count() has the evidence),
+     * and what the key socket writes at pos_off is not reported. NULL leaves
+     * the counter bytes to the key socket. */
+    const CdjPnlLinkJog *jog;
 } CdjPnlLinkHooks;
 
 /*

@@ -44,6 +44,54 @@ typedef struct CdjPnlLinkPress {
     bool held;
 } CdjPnlLinkPress;
 
+typedef struct CdjPnlLinkJogState {
+    uint16_t count;
+    int64_t ns;                     /* virtual time of the previous reply  */
+    int64_t rem_ns;                 /* time not yet turned into a count    */
+} CdjPnlLinkJogState;
+
+/*
+ * The position counter of a platter turning at pulse period `period`, for
+ * the reply built at now_ns.
+ *
+ * NXS2 MAIN 1.87 times the counter against the period. The period P is the
+ * time between two counter pulses in 2 us units (27778 / P is the platter's
+ * speed in percent), and the 1 ms timer handler at 0x08448F8C counts in
+ * 0x0B056BF4 how long ago the counter last changed. A touched platter in
+ * VINYL mode plays at 27778 / P only while the counter keeps changing: at
+ * 0x0844448E-0x084444B6, once that count reaches 5 ms and 2 * P < 1000 * ms,
+ * the speed becomes 27778 / (500 * ms) percent instead. A counter stepped
+ * every 10 or 40 ms under a held period therefore scratches at a fraction of
+ * the commanded speed, so the counter advances here by one count per P of
+ * the virtual time since the previous reply, 500 * ms / P, and the rest of
+ * a count is carried.
+ *
+ * The bytes the key socket writes at the counter's offset are not reported
+ * on such a board. Every sender steps them at its own rate, and as two
+ * datagrams: a reply built between the two would carry half of a new value,
+ * which the decoder at 0x08443E5C, taking the direction from the sign of the
+ * counter's change, reads as one pass the other way.
+ *
+ * A period of 0 or 0xFFFF is a platter at rest, to the firmware as well.
+ */
+static uint16_t cdj_pnl_link_jog_count(CdjPnlLinkJogState *j, int64_t now_ns,
+                                       unsigned period, bool fwd)
+{
+    if (!period || period == 0xFFFF) {
+        j->rem_ns = 0;
+    } else {
+        int64_t pulse_ns = (int64_t)period * 2000;
+        int64_t pulses;
+
+        j->rem_ns += now_ns - j->ns;
+        pulses = j->rem_ns / pulse_ns;
+        j->rem_ns -= pulses * pulse_ns;
+        j->count = (uint16_t)(j->count + (fwd ? pulses : -pulses));
+    }
+    j->ns = now_ns;
+    return j->count;
+}
+
 struct CdjPnlLinkState {
     MemoryRegion iomem;
     uint16_t reg[CDJ_PNL_LINK_SIZE / 4];
@@ -63,7 +111,8 @@ struct CdjPnlLinkState {
     bool rot_live;
     uint8_t *lvl_val;                /* analogue fields: absolute, held     */
     bool *lvl_live;
-    uint64_t frames_sent;            /* replies the panel loaded            */
+    CdjPnlLinkJogState jog;
+    uint64_t frames_sent;           /* replies the panel loaded            */
     uint64_t frames_recv;            /* complete frames MAIN transmitted    */
     uint64_t starved;                /* SCFRDR reads with an empty FIFO     */
     uint64_t reads;
@@ -260,7 +309,10 @@ static void cdj_pnl_link_drain_keys(CdjPnlLinkState *s, int64_t now)
 /* Build the panel's answer to the frame MAIN just sent. */
 static void cdj_pnl_link_build_reply(CdjPnlLinkState *s)
 {
-    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / SCALE_MS;
+    int64_t now_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    int64_t now = now_ns / SCALE_MS;
+    const CdjPnlLinkJog *jog = s->hooks ? s->hooks->jog : NULL;
+    uint8_t jog_bits = 0;
     unsigned i;
 
     cdj_pnl_link_drain_keys(s, now);
@@ -278,12 +330,21 @@ static void cdj_pnl_link_build_reply(CdjPnlLinkState *s)
             s->rx[i] = s->lvl_val[i];
         }
     }
+    if (jog) {
+        jog_bits = s->rx[jog->bits_off];
+    }
     for (i = 0; i < s->npress; i++) {
         CdjPnlLinkPress *p = &s->press[i];
 
         /* A held key is down from at_ms until its "rel" arrives. */
         if (now >= p->at_ms && (p->held || now < p->at_ms + p->dur_ms)) {
             s->rx[p->off] |= p->mask;
+            /* Presses only OR, so after a reversal the older press holds
+             * the forward bit until it lapses: the newest one says which
+             * way the platter turns now. */
+            if (jog && p->off == jog->bits_off && (p->mask & jog->mov)) {
+                jog_bits = p->mask;
+            }
             if (!p->seen) {
                 p->seen = true;
                 info_report("panel: report[0x%02x] |= 0x%02x at %" PRId64 " ms",
@@ -306,6 +367,14 @@ static void cdj_pnl_link_build_reply(CdjPnlLinkState *s)
                 s->rx[lo] = s->fill;
             }
         }
+    }
+    if (jog) {
+        unsigned period = (jog_bits & jog->mov)
+                          ? lduw_be_p(s->rx + jog->per_off) : 0;
+
+        stw_be_p(s->rx + jog->pos_off,
+                 cdj_pnl_link_jog_count(&s->jog, now_ns, period,
+                                        jog_bits & jog->fwd));
     }
     if (s->hooks && s->hooks->build_last) {
         s->hooks->build_last(s, s->extra, s->rx, now);
@@ -486,7 +555,7 @@ static int cdj_pnl_link_pre_load(void *opaque)
 
 static const VMStateDescription vmstate_cdj_pnl_link = {
     .name = "cdj-pnl-link",
-    .version_id = 2,
+    .version_id = 3,
     .minimum_version_id = 1,
     .pre_load = cdj_pnl_link_pre_load,
     .fields = (const VMStateField[]) {
@@ -513,6 +582,9 @@ static const VMStateDescription vmstate_cdj_pnl_link = {
         VMSTATE_UINT32_V(rot_off, CdjPnlLinkState, 2),
         VMSTATE_VBUFFER_UINT32(lvl_val, CdjPnlLinkState, 0, NULL, payload_len),
         VMSTATE_VBUFFER_UINT32(lvl_live, CdjPnlLinkState, 0, NULL, payload_len),
+        VMSTATE_UINT16_V(jog.count, CdjPnlLinkState, 3),
+        VMSTATE_INT64_V(jog.ns, CdjPnlLinkState, 3),
+        VMSTATE_INT64_V(jog.rem_ns, CdjPnlLinkState, 3),
         VMSTATE_END_OF_LIST()
     }
 };
