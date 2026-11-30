@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Unpack, repack and check the CDJ-850's C850MAIN.UPD.
+"""Unpack, repack and check the CDJ-850's C850MAIN.UPD, and the CDJ-350's
+C350MAIN.UPD, which has the same container. The player is the one whose
+profile title is the file's label; its stock boot region is the boot.bin
+its profile pins.
 
     repack.py unpack <in.UPD> <image.bin>
     repack.py pack   [--version D.DD] <base.UPD> <image.bin> <out.UPD>
@@ -26,7 +29,7 @@ has the flash layout and the bootloader's addresses):
   and hangs only if that is bad too.
 
 The image is the decoded MAIN as the bootloader leaves it in SDRAM (the
-`unpack` output, 0x38FFE0 bytes for v1.13). Setup's longer
+`unpack` output, 0x38FFE0 bytes for the CDJ-850 v1.13). Setup's longer
 main_unpacked.bin (0x39231E) also decodes the trailer and pad after the
 stream; those extra bytes are zeros the bootloader never writes and are
 dropped here.
@@ -41,26 +44,39 @@ import re
 import struct
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(HERE))))
 from lzss_decode import unpack as lzss_unpack   # noqa: E402
 from lzss_encode import pack_tree               # noqa: E402
 
 LABEL_OFF = 0x60000          # 32-byte label: b"CDJ-850 MAIN" ... b"1.13"
+CONTAINER = "cdj850.repack"  # MODEL_CONTAINER of the players that use this file
 LABEL_SIZE = 0x20
 PACKED_OFF = 0x60020         # BE32 stream length, then the stream
 STREAM_OFF = PACKED_OFF + 4
 BOOT_END = 0x60000           # boot + recovery + erased: never changed
 PAD_LEN = 0x10000            # zeros after the checksum in the shipped file
-MAIN_END = 0x200000          # end of the MAIN region the bootloader table,
-                             # flash.py and carve.py assume
+MAIN_END = 0x200000          # end of the MAIN region in the bootloader's table
+                             # and of what make_flash programs
 FLASH_WRITE_END = 0x3F0000   # the updater programs 63 x 64 KB from 0
 RECOVERY_OFF = 0x20000       # bootloader's fallback image (same format)
 
-STOCK_BOOT_SHA256 = (
-    "eb4f9f9885d6157d7521b13a18b20f685706152fabfe3ef2c3f6c9a5cd51d58c")
-STOCK_IMAGE_LEN = 0x38FFE0
-STOCK_IMAGE_SHA256 = (
-    "a048888cec0352136d7eefc3e3d1d44bde6cea52476e28a2f7636902b5d52a75")
+
+def player(upd):
+    """The profile of the player whose "<title> MAIN" label `upd` carries,
+    or None."""
+    from launcher import model
+    label = upd[LABEL_OFF:LABEL_OFF + LABEL_SIZE].split(b"\0")[0].decode("latin1")
+    for model_id in model.list_models():
+        m = model.load(model_id)
+        if m.container == CONTAINER and label == m.title + " MAIN":
+            return m
+    return None
+
+
+def stock_boot_sha256(m):
+    return next(sha for rel, sha in m.expected if rel.endswith("boot.bin"))
 
 
 def sum16(data):
@@ -88,11 +104,20 @@ def unpack_main(upd):
     return lzss_unpack(stream, 0)
 
 
-def normalise_image(image):
-    """Drop the decoder-overrun zeros of setup's longer main_unpacked.bin."""
-    if len(image) > STOCK_IMAGE_LEN and not any(image[STOCK_IMAGE_LEN:]):
-        return image[:STOCK_IMAGE_LEN]
+def normalise_image(image, stock_len):
+    """Drop the decoder-overrun zeros of setup's longer main_unpacked.bin,
+    which runs past the `stock_len` bytes the bootloader decodes."""
+    if len(image) > stock_len and not any(image[stock_len:]):
+        return image[:stock_len]
     return image
+
+
+def stock_image_len(base):
+    """Length of the image `base` decodes to, None when it holds no stream."""
+    try:
+        return len(unpack_main(base))
+    except ValueError:
+        return None
 
 
 VERSION_OFF = LABEL_OFF + 16   # b"1.13" in a NUL-padded 16-byte field
@@ -114,14 +139,20 @@ def build_upd(base, image, check_boot=True, version=None):
     if len(base) < PACKED_OFF:
         raise ValueError("base file too short")
     if check_boot:
+        m = player(base)
+        if m is None:
+            raise ValueError("base has no known player label at 0x60000")
         got = hashlib.sha256(base[:0x40000]).hexdigest()
-        if got != STOCK_BOOT_SHA256:
+        if got != stock_boot_sha256(m):
             raise ValueError(
-                "base boot region is not the shipped v1.13 one (sha256 %s);"
-                " the updater reflashes it, refusing" % got)
+                "base boot region is not the shipped %s v%s one (sha256 %s);"
+                " the updater reflashes it, refusing" % (m.title, m.fw_version, got))
     if version is not None:
         base = set_version(base, version)
-    image = normalise_image(bytes(image))
+    image = bytes(image)
+    stock_len = stock_image_len(base)
+    if stock_len is not None:
+        image = normalise_image(image, stock_len)
     stream = pack_tree(image)
     packed = struct.pack(">I", len(stream)) + stream
     end = PACKED_OFF + len(packed) + 2
@@ -144,11 +175,12 @@ def check_upd(upd, image=None, check_boot=True):
     if len(upd) > 0x400000:
         problems.append("file is %d bytes, over the updater's 4 MB buffer"
                         % len(upd))
-    if not upd[LABEL_OFF:LABEL_OFF + 12] == b"CDJ-850 MAIN":
-        problems.append("no 'CDJ-850 MAIN' label at 0x60000")
-    if check_boot:
+    m = player(upd)
+    if m is None:
+        problems.append("no known player label at 0x60000")
+    elif check_boot:
         got = hashlib.sha256(upd[:0x40000]).hexdigest()
-        if got != STOCK_BOOT_SHA256:
+        if got != stock_boot_sha256(m):
             problems.append("boot region differs from the shipped one")
     for name, off in (("MAIN", PACKED_OFF), ("recovery", RECOVERY_OFF)):
         try:
@@ -184,9 +216,12 @@ def version(section):
     return section[VERSION_OFF:VERSION_OFF + 16].rstrip(b"\0").decode("latin1")
 
 
-def identify(data):
-    """(section role, version) when `data` is a file of this container."""
-    if len(data) < PACKED_OFF or data[LABEL_OFF:LABEL_OFF + 12] != b"CDJ-850 MAIN":
+def identify(data, model_id):
+    """(section role, version) when `data` is the update of player `model_id`."""
+    if len(data) < PACKED_OFF:
+        return None
+    m = player(data)
+    if m is None or m.id != model_id:
         return None
     return "MAIN", version(data)
 

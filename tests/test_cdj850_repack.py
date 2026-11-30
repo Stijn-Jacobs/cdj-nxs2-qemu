@@ -23,6 +23,8 @@ def _find_c850():
 
 C850 = _find_c850()
 STOCK_SHA = "12ed34539d844e4c3d9230eebccbc31f0b6ff2ac4d813455084987c53beac3b7"
+STOCK_IMAGE_LEN = 0x38FFE0
+STOCK_IMAGE_SHA256 = "a048888cec0352136d7eefc3e3d1d44bde6cea52476e28a2f7636902b5d52a75"
 
 
 def _samples():
@@ -117,11 +119,11 @@ def test_build_refuses_oversize_main():
 
 
 def test_normalise_drops_only_zero_overrun():
-    from cdj850.repack import STOCK_IMAGE_LEN, normalise_image
+    from cdj850.repack import normalise_image
     img = b"\x01" * STOCK_IMAGE_LEN
-    assert normalise_image(img + bytes(0x233E)) == img
+    assert normalise_image(img + bytes(0x233E), STOCK_IMAGE_LEN) == img
     longer = img + b"\x00\x01"
-    assert normalise_image(longer) == longer
+    assert normalise_image(longer, STOCK_IMAGE_LEN) == longer
 
 
 stock = pytest.mark.skipif(not os.path.exists(C850),
@@ -130,8 +132,7 @@ stock = pytest.mark.skipif(not os.path.exists(C850),
 
 @stock
 def test_stock_checks_ok_and_unpacks_to_pinned_image():
-    from cdj850.repack import (STOCK_IMAGE_LEN, STOCK_IMAGE_SHA256, check_upd,
-                             unpack_main)
+    from cdj850.repack import check_upd, unpack_main
     upd = open(C850, "rb").read()
     assert check_upd(upd) == []
     image = unpack_main(upd)
@@ -163,3 +164,38 @@ def test_version_option_rejects_other_shapes(bad):
     from cdj850.repack import build_upd
     with pytest.raises(ValueError, match="D.DD"):
         build_upd(_fake_base(), b"v" * 10, check_boot=False, version=bad)
+
+
+def _find_c350():
+    env = os.environ.get("C350_UPD")
+    if env:
+        return env
+    for p in ("C350MAIN.UPD", "extract/cdj350/C350MAIN.UPD", "fw/C350MAIN.UPD"):
+        if os.path.exists(p):
+            return p
+    return "C350MAIN.UPD"
+
+
+C350 = _find_c350()
+stock350 = pytest.mark.skipif(not os.path.exists(C350),
+                              reason="C350MAIN.UPD is not on this machine")
+
+
+@stock350
+def test_cdj350_update_is_identified_and_checks_ok():
+    from cdj850.repack import check_upd, identify
+    upd = open(C350, "rb").read()
+    assert identify(upd, "cdj350") == ("MAIN", "1.14")
+    assert identify(upd, "cdj850") is None
+    assert check_upd(upd) == []
+
+
+@stock350
+def test_cdj350_round_trip_is_unchanged():
+    from cdj850.repack import build_upd, check_upd, unpack_main
+    upd = open(C350, "rb").read()
+    image = unpack_main(upd)
+    out = build_upd(upd, image)
+    assert check_upd(out, image=image) == []
+    assert unpack_main(out) == image
+    assert out == upd
