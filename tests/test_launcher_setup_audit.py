@@ -221,6 +221,15 @@ def test_a_snapshot_of_a_model_with_no_steps_is_refused(tmp_path, monkeypatch):
         deck.plan_snapshot(None, m, [], {"SNAPSHOT": "idle"})
 
 
+def test_a_snapshot_of_the_cdj900_is_refused():
+    from launcher import deck
+
+    m = model.load("cdj900")
+    assert m.idle_s and m.load_steps and not m.snapshot
+    with pytest.raises(SystemExit):
+        deck.plan_snapshot(None, m, [], {"SNAPSHOT": "idle"})
+
+
 def test_a_player_title_typed_at_the_prompt_picks_that_player(monkeypatch):
     monkeypatch.setattr(sys, "stdin", io.StringIO("CDJ-2000NXS\n"))
     con = Console(dry=False, interactive=True)

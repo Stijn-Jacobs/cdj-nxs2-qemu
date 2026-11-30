@@ -65,6 +65,7 @@ profile carries that player's `MODEL_DSP_*` values.
 | `MODEL_APP_FACE` | a `deck` model the virtual deck app can draw: the face file in `app/faces/` (`<name>.json`). Without it `./start.sh --app` falls back to the plain window |
 | `MODEL_TABLET_PEER` | `1`: the rig also starts `scripts/net/tablet_peer.py` on the Pro DJ Link segment (a player that forwards its browse keys to a tablet until one tells it not to) |
 | `MODEL_IDLE_S`, `MODEL_LOAD_STEPS` | how a `deck` model reaches its snapshot points (`SNAPSHOT=idle\|loaded`): seconds from power-on to the settled screen, then the `;`-separated steps that load a track (`sendkey <key> <ms>`, `key <panel payload>`, `wait <s>`; see `scripts/run/snapshot_deck.py`). The plays `build_dsp_module.sh` profiles load their track with the same steps |
+| `MODEL_SNAPSHOT` | `no` when a saved point of this player would be incomplete; `SNAPSHOT=` is then refused |
 
 ## Adding a model
 
