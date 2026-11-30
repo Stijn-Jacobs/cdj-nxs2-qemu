@@ -146,7 +146,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33, CDJ-850 1.13.
 
 1. Plays in real time with a few short gaps left.
-2. Clean on a Windows PC; badly distorted on Apple Silicon Macs.
+2. WAV tracks play cleanly; MP3 tracks come out badly distorted.
 
 </details>
 <!-- feature-matrix:end -->
