@@ -229,9 +229,10 @@ typedef struct CdjC6x {
     uint64_t mhz_run;               /* CDJ_C6X_MHZ, taken up once stage 1 boots */
     uint64_t mhz_floor;             /* CDJ_C6X_GOVERN: lowest clock the governor picks, 0 = off */
     uint64_t mhz_need;              /* lowest clock that has not dropped an EDMA3 completion */
+    bool gov_wait;                  /* CDJ_C6X_GOVERN_WAIT: steer on MAIN's tick wait, not wall time */
     struct {
         int64_t wall;
-        uint64_t dsp_ns, host_ns, cycles, overruns;
+        uint64_t dsp_ns, host_ns, cycles, overruns, wait_ns, skipped_ns;
     } gov;
     uint64_t max_catchup_ns;
     bool running;
