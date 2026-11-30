@@ -113,39 +113,40 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 
 ✅ works, measured &nbsp; ⚠️ partly, see the note &nbsp; ❌ does not work &nbsp; ➖ the player does not have it &nbsp; · not tested yet
 
-| | CDJ-2000NXS2 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | CDJ-900NXS | CDJ-2000NXS | CDJ-900 | CDJ-2000 |
-|---|---|---|---|---|---|---|---|---|
-| **Media** | | | | | | | | |
-| USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Playback** | | | | | | | | |
-| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ |
-| Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
-| **Display** | | | | | | | | |
-| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Transport** | | | | | | | | |
-| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
-| **Tempo** | | | | | | | | |
-| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
-| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · |
-| **Jog** | | | | | | | | |
-| Pitch bend | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
-| Vinyl / scratch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
-| Needle search | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | · |
-| **Performance** | | | | | | | | |
-| Hot cues | ✅ | · | ✅ | ✅ | ➖ | · | ➖ | · |
-| Loops | ✅ | · | ✅ | ✅ | ✅ | · | · | · |
-| Beat jump | ✅ | · | ➖ | · | ➖ | ➖ | ➖ | ➖ |
-| Slip | ✅ | · | · | · | · | · | · | ➖ |
-| **Interface** | | | | | | | | |
-| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ |
-| **Pro DJ Link** | | | | | | | | |
-| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
+| | CDJ-2000NXS2 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | CDJ-900NXS | CDJ-2000NXS | CDJ-900 | CDJ-2000 | CDJ-850 |
+|---|---|---|---|---|---|---|---|---|---|
+| **Media** | | | | | | | | | |
+| USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Playback** | | | | | | | | | |
+| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ⚠️<sup>2</sup> |
+| Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ |
+| **Display** | | | | | | | | | |
+| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · |
+| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · |
+| **Transport** | | | | | | | | | |
+| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ |
+| **Tempo** | | | | | | | | | |
+| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ |
+| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ |
+| **Jog** | | | | | | | | | |
+| Pitch bend | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ |
+| Vinyl / scratch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ |
+| Needle search | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | · | ➖ |
+| **Performance** | | | | | | | | | |
+| Hot cues | ✅ | · | ✅ | ✅ | ➖ | · | ➖ | · | ➖ |
+| Loops | ✅ | · | ✅ | ✅ | ✅ | · | · | · | ✅ |
+| Beat jump | ✅ | · | ➖ | · | ➖ | ➖ | ➖ | ➖ | ➖ |
+| Slip | ✅ | · | · | · | · | · | · | ➖ | ➖ |
+| **Interface** | | | | | | | | | |
+| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ |
+| **Pro DJ Link** | | | | | | | | | |
+| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ |
 
-Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33.
+Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33, CDJ-850 1.13.
 
 1. Plays in real time with a few short gaps left.
+2. Clean on a Windows PC; badly distorted on Apple Silicon Macs.
 
 </details>
 <!-- feature-matrix:end -->
