@@ -34,6 +34,7 @@
 #define DSP_IO_SIZE     0x80u
 #define DSP_BOOT_ROM    0xFF0000u
 #define DSP_MASK24      0xFFFFFFu
+#define DSP_PASS_COUNT_X 0x2Cu      /* the main loop's pass counter, X:$2C */
 #define DSP_MASK56      0x00FFFFFFFFFFFFFFULL
 
 /* SR bits */
@@ -155,6 +156,7 @@ typedef enum {
     DSP_OP_JSR_EA,
     DSP_OP_JSCC_EA,
     DSP_OP_MPY_IMM,
+    DSP_OP_MPYI,
     DSP_OP_DMAC_MPYSU,
     DSP_OP_MOVE_LONGDISP,
     DSP_OP_IMM_ALU_01,
@@ -249,20 +251,30 @@ typedef struct {
     bool tfs_slot;
     bool esai_tx_written;
     uint8_t esai_rx_pending;
+    bool esai_tx_irq;           /* TX interrupt requested, not yet taken */
     uint32_t unimp_logged;
     uint64_t esai_tx_words, esai_tx_nonzero, esai_rx_words;
     uint32_t esai_tx_peak;
     uint32_t shi_last_tx, shi_tx_logged;
-    /* Instructions run per ESAI slot (91.9 kHz). The program's output is
-     * timed to the chip's clock: a 440 Hz track comes out clean at 2048 and
-     * sharp or impure at 512, 1024, 1536 and 4096. $CDJ850_DSP_IPS overrides. */
+    /* Instructions run per ESAI slot (88.2 kHz). The program takes about 720
+     * per frame while playing and is driven by its ESAI interrupts, so the
+     * count only has to cover that: 512, 1024 and 2048 give the same clean
+     * output. The stopped loop cannot be skipped (it keeps clearing its
+     * rings), and at 2048 it runs behind real time on a desktop host, which
+     * leaves the host ring short when play starts.
+     * $CDJ850_DSP_IPS overrides. */
     unsigned slot_budget;
     /*
-     * The main loop (its head is the NOP at idle_pc) polls status bits about
-     * forty times a slot. A pass that changed no register, no memory and no
-     * peripheral would repeat unchanged until the slot ends, so the rest of
-     * the slot is skipped: the program keeps the chip's timing at a fraction
-     * of the host time. $CDJ850_DSP_IDLE_PC=0 turns it off.
+     * The main loop (P:011E..01FB, ~72 instructions when nothing is due) runs
+     * about 14 times a slot. A pass that changed no register, no memory and
+     * no peripheral would repeat unchanged until the slot ends, so the rest
+     * of the slot is skipped: the program keeps the chip's timing at a
+     * fraction of the host time. Every pass ends in the SHI status routine,
+     * which counts passes in X:$2C through A (P:0C4A-0C4E: A = X:$2C + X1,
+     * a status rebuild each time A1 passes $7FFFFF), so the check sits on
+     * that routine's NOP at P:0C4D, leaves A and X:$2C out, and adds the
+     * skipped passes to A, so the status is rebuilt as often as on the chip.
+     * $CDJ850_DSP_IDLE_PC=0 turns it off.
      */
     uint32_t idle_pc;
     bool idle_seen, idle_dirty;
@@ -490,6 +502,7 @@ static void io_write_x(Dsp56300 *d, uint32_t addr, uint32_t val)
         fifo_push(&d->shi_tx, val);
         break;
     case XIO_ESAI_TX0:
+        d->esai_tx_irq = false;
         d->esai_tx_words++;
         d->esai_tx_nonzero += val != 0;
         {
@@ -563,7 +576,8 @@ mem_write_x(Dsp56300 *d, uint32_t addr, uint32_t val)
 {
     addr &= DSP_MASK24;
     if (__builtin_expect(addr < DSP_DRAM_SIZE, 1)) {
-        d->idle_dirty |= d->x[addr] != (val & DSP_MASK24);
+        d->idle_dirty |= d->x[addr] != (val & DSP_MASK24) &&
+                         addr != DSP_PASS_COUNT_X;
         d->x[addr] = val & DSP_MASK24;
         return;
     }
@@ -1588,9 +1602,9 @@ static void dsp_decode_insn(DspInsn *ins, uint32_t pc, uint32_t op)
     } else if (op == 0x00008Cu) {
         ins->kind = DSP_OP_ENDDO;
     } else if (op == 0x000086u) {
-        ins->kind = DSP_OP_STOP;
-    } else if (op == 0x000087u) {
         ins->kind = DSP_OP_WAIT;
+    } else if (op == 0x000087u) {
+        ins->kind = DSP_OP_STOP;
     } else if ((op & 0xFF00FCu) == 0x0000B8u) {
         ins->kind = DSP_OP_ANDI;
         ins->imm = (op >> 8) & 0xFFu;
@@ -1797,6 +1811,12 @@ static void dsp_decode_insn(DspInsn *ins, uint32_t pc, uint32_t op)
         ins->kind = DSP_OP_MPY_IMM;
         ins->a = op & 0xFu;
         ins->imm = ((op >> 8) & 0x1Fu) | (qq_reg[(op >> 4) & 3] << 5);
+    } else if ((op & 0xFFFFC0u) == 0x0141C0u) {
+        static const uint8_t qq_xy[4] = { 0, 2, 1, 3 };
+        ins->kind = DSP_OP_MPYI;
+        ins->words = 2;
+        ins->a = op & 0xFu;
+        ins->imm = qq_xy[(op >> 4) & 3];
     } else if ((op & 0xFFFC80u) == 0x012480u) {
         ins->kind = DSP_OP_DMAC_MPYSU;
         ins->imm = op;
@@ -2403,6 +2423,27 @@ step_one_cold(Dsp56300 *d, const DspInsn *ins, uint32_t pc, uint32_t *next_pc_ou
         break;
     }
 
+    case DSP_OP_MPYI: {
+        /* MPYI/MPYRI/MACI/MACRI (+/-)#xxxx,S,D: 0000 0001 0100 0001 11qq dkxx */
+        uint64_t *dst = (ins->a & 8u) ? &d->b : &d->a;
+        int64_t prod = (int64_t)sext24(d->xy[ins->imm]) *
+                       sext24(dsp_ext(d, pc)) * 2;
+        int64_t res = ((ins->a & 2u) ? sext56(*dst) : 0) +
+                      ((ins->a & 4u) ? -prod : prod);
+        if (ins->a & 1u) {
+            uint64_t r = (uint64_t)res;
+            if ((r & 0xFFFFFFULL) > 0x800000ULL ||
+                ((r & 0xFFFFFFULL) == 0x800000ULL && (r & 0x1000000ULL))) {
+                res += 0x1000000LL;
+            }
+            res &= ~0xFFFFFFLL;
+        }
+        *dst = (uint64_t)res & DSP_MASK56;
+        set_ccr56_nocv(d, *dst);
+        next_pc = pc + 2;
+        break;
+    }
+
     case DSP_OP_IMM_ALU_01: {
         uint64_t *dst = (ins->a & 8u) ? &d->b : &d->a;
         uint32_t imm = (ins->words == 2) ? dsp_ext(d, pc) : ins->imm;
@@ -2627,14 +2668,18 @@ dsp_icache_fill(Dsp56300 *d, uint32_t pc, uint32_t op,
 
 _Static_assert(offsetof(Dsp56300, halted) <= sizeof(((Dsp56300 *)0)->idle_regs),
                "idle_regs holds the core registers");
+_Static_assert(offsetof(Dsp56300, a) == 0 && offsetof(Dsp56300, b) == 8,
+               "A leads the core registers");
 
-/* At the main loop head: did the pass since the last visit change nothing?
- * The PC is held in dsp_exec's locals, so it is left out of the comparison. */
+/* At idle_pc: did the pass since the last visit change nothing? The PC is
+ * held in dsp_exec's locals and A holds the pass count there, so both are
+ * left out of the comparison. */
 static bool dsp_idle_pass(Dsp56300 *d)
 {
+    const size_t b = offsetof(Dsp56300, b);
     const size_t pc = offsetof(Dsp56300, pc), end = offsetof(Dsp56300, halted);
     bool same = d->idle_seen && !d->idle_dirty &&
-                !memcmp(d->idle_regs, d, pc) &&
+                !memcmp(d->idle_regs + b, (uint8_t *)d + b, pc - b) &&
                 !memcmp(d->idle_regs + pc + 4, (uint8_t *)d + pc + 4, end - pc - 4);
 
     memcpy(d->idle_regs, d, end);
@@ -2643,8 +2688,36 @@ static bool dsp_idle_pass(Dsp56300 *d)
     return same;
 }
 
+/* Skip as many whole passes of pass_len instructions as fit in budget
+ * without carrying the pass count in A past $7FFFFF, the overflow the
+ * program acts on; return the instructions skipped. The count is signed:
+ * it runs from $800000 up through zero. */
+static unsigned dsp_idle_skip(Dsp56300 *d, unsigned budget, unsigned pass_len)
+{
+    int64_t count = sext56(d->a) >> 24, step = d->x1;
+    unsigned passes = budget / pass_len;
+
+    if (count > 0x7FFFFF) {
+        return 0;
+    }
+    if (step && passes > (0x7FFFFF - count) / step) {
+        passes = (0x7FFFFF - count) / step;
+    }
+    d->a = (d->a + ((uint64_t)passes * step << 24)) & DSP_MASK56;
+    return passes * pass_len;
+}
+
+/* The pass counter the skip relies on: add x1,a / nop / move a1,x:<$2c. MAIN
+ * uploads the program, so another image may have something else here. */
+static bool dsp_at_pass_count(const Dsp56300 *d, uint32_t pc)
+{
+    return d->p[pc - 1] == 0x200060u && d->p[pc + 1] == 0x542C00u;
+}
+
 static bool dsp_exec(Dsp56300 *d, unsigned budget, int32_t stop_sp)
 {
+    unsigned idle_budget = 0;       /* budget at the last idle_pc visit */
+
     if (__builtin_expect(d->halted || d->wait_mode || d->stop_mode || !budget, 0)) {
         return false;
     }
@@ -2689,6 +2762,7 @@ static bool dsp_exec(Dsp56300 *d, unsigned budget, int32_t stop_sp)
         [DSP_OP_JSR_EA]              = &&lbl_COLD,
         [DSP_OP_JSCC_EA]             = &&lbl_COLD,
         [DSP_OP_MPY_IMM]             = &&lbl_MPY_IMM,
+        [DSP_OP_MPYI]                = &&lbl_COLD,
         [DSP_OP_DMAC_MPYSU]          = &&lbl_COLD,
         [DSP_OP_MOVE_LONGDISP]       = &&lbl_COLD,
         [DSP_OP_IMM_ALU_01]          = &&lbl_COLD,
@@ -2979,8 +3053,11 @@ lbl_PAR_CLASS1: {
 }
 
 lbl_NOP:
-    if (__builtin_expect(pc == d->idle_pc && d->idle_pc, 0) && dsp_idle_pass(d)) {
-        budget = 1;
+    if (__builtin_expect(pc == d->idle_pc && d->idle_pc, 0)) {
+        if (dsp_idle_pass(d) && idle_budget && dsp_at_pass_count(d, pc)) {
+            budget -= dsp_idle_skip(d, budget - 1, idle_budget - budget);
+        }
+        idle_budget = budget;
     }
     DSP_STEP_END();
 
@@ -3311,11 +3388,13 @@ static void dsp_fire_irq(Dsp56300 *d, uint32_t vec)
  *   lasts.
  */
 /*
- * The ESAI frame clock. The DSP program resamples MAIN's 44.1 kHz blocks by
- * 24/25 onto its output, so the output runs at 45937.5 Hz: clocked at 44.1 kHz
- * a 440 Hz track came out at 422.5 Hz and a 60 s track took 62.5 s.
+ * The ESAI frame clock. At normal tempo MAIN sends speed word $080000, with
+ * which the program puts out one frame per input frame (step X:$1F << 4,
+ * $800000 = 1), and MAIN's blocks are the track's 44.1 kHz frames. A DSP
+ * that falls behind is played up to 4 % flat by the host resampler, which
+ * is what 422.5 Hz for a 440 Hz track was.
  */
-#define DSP_AUDIO_RATE     45938u
+#define DSP_AUDIO_RATE     44100u
 #define DSP_AUDIO_TICK_NS  500000
 #define DSP_AUDIO_MAX      4410u        /* catch-up cap after a stall */
 #define DSP_WORKER_CHUNK   22u          /* ~500 us per lock acquisition */
@@ -3348,9 +3427,22 @@ static void dsp_run_slot(Dsp56300 *d)
 {
     uint32_t rcr = d->x_io[XIO_ESAI_RCR];
     uint32_t tcr = d->x_io[XIO_ESAI_TCR];
+    unsigned budget = d->slot_budget;
 
     d->tfs_slot = !d->tfs_slot;
-    dsp_run_cycles(d, d->slot_budget);
+    /* A TX interrupt that came due inside a REP or under an interrupt mask
+     * stays requested and is taken at the first instruction boundary that
+     * allows it. */
+    while (d->esai_tx_irq && budget && step_one(d)) {
+        budget--;
+        if (dsp_esai_irq_ready(d)) {
+            d->esai_tx_irq = false;
+            if (d->x_io[XIO_ESAI_TCR] & (1u << 22)) {
+                dsp_fire_irq(d, 0x0038u);
+            }
+        }
+    }
+    dsp_run_cycles(d, budget);
 
     /* ESAI RX0 / RX1 from SSI0 / SSI1. With RIE set the word waits
      * in the FIFO until the interrupt can be taken: a dropped RX
@@ -3423,7 +3515,11 @@ static void dsp_run_slot(Dsp56300 *d)
         }
         d->esai_tx_written = false;
         if (tcr & (1u << 22)) { /* TIE */
-            dsp_fire_irq(d, 0x0038u);
+            if (dsp_esai_irq_ready(d)) {
+                dsp_fire_irq(d, 0x0038u);
+            } else {
+                d->esai_tx_irq = true;
+            }
         }
     }
 }
@@ -3666,6 +3762,7 @@ static void dsp56300_reset(void *opaque)
     d->have_left = false;
     d->tfs_slot = false;
     d->esai_tx_written = false;
+    d->esai_tx_irq = false;
     d->esai_rx_pending = 0;
     d->unimp_logged = 0;
     d->esai_tx_words = 0;
@@ -3909,12 +4006,12 @@ void dsp56300_init(void)
     {
         const char *e = getenv("CDJ850_DSP_IPS");
 
-        d->slot_budget = e && atoi(e) > 0 ? (unsigned)atoi(e) : 2048;
+        d->slot_budget = e && atoi(e) > 0 ? (unsigned)atoi(e) : 1024;
     }
     {
         const char *e = getenv("CDJ850_DSP_IDLE_PC");
 
-        d->idle_pc = e ? (uint32_t)strtoul(e, NULL, 0) : 0x0001EA;
+        d->idle_pc = e ? (uint32_t)strtoul(e, NULL, 0) : 0x000C4D;
     }
     d->debug_enabled = getenv("CDJ850_DSP_DEBUG") != NULL;
     {
