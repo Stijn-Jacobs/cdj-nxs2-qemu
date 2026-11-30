@@ -131,6 +131,12 @@ typedef struct CdjDma1State {
     bool txdefer;            /* a transmit is waiting on that tail to drain */
     unsigned txdefer_ch;
     uint32_t txdefer_sar;    /* SAR as it stood after the copy */
+    /* GUI link transfers: when the last word of each is off the wire
+     * (virtual ns), and whether its words have moved and only TE and DEI are
+     * still owed. */
+    int64_t wire_end[CDJ_DMA1_CHANS];
+    bool on_wire[CDJ_DMA1_CHANS];
+    QEMUTimer *wire;
     /* Transmit pacing, CDJ_SPILINK_PACE_US (default 0, off). A whole
      * transfer is held before it starts, never split mid-frame. */
     int64_t pace_next;                         /* earliest next transmit, ns */
