@@ -102,10 +102,10 @@ one window with your stick. Setup asks nothing about decks for it, but
 `CDJ_DECKS=2` and `CDJ_DJLINK=1` in `cdj.conf` start two of them on one Pro DJ
 Link network, and `./start.sh --app` draws a single one in the virtual deck app.
 MIDI controllers are a CDJ-2000NXS2 feature and are skipped. The CDJ-2000,
-CDJ-2000NXS, XDJ-1000, XDJ-1000MK2, XDJ-700 and CDJ-900NXS also get the DSP
-module step; the CDJ-850 runs its DSP56371 inside the machine and builds only
-the big-endian emulator its SH-2A MAIN runs on. Which players exist is
-whatever has a profile in `models/`.
+CDJ-900, CDJ-2000NXS, XDJ-1000, XDJ-1000MK2, XDJ-700 and CDJ-900NXS also get
+the DSP module step; the CDJ-850 runs its DSP56371 inside the machine and
+builds only the big-endian emulator its SH-2A MAIN runs on. Which players
+exist is whatever has a profile in `models/`.
 
 The keys each older player has so far are listed under
 [Keyboard](using-the-deck.md#keyboard).
