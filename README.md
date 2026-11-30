@@ -118,7 +118,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | **Media** | | | | | | | | | |
 | USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Playback** | | | | | | | | | |
-| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ⚠️<sup>2</sup> |
+| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ✅ |
 | Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ |
 | **Display** | | | | | | | | | |
 | Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · |
@@ -134,10 +134,10 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | Vinyl / scratch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ |
 | Needle search | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | · | ➖ |
 | **Performance** | | | | | | | | | |
-| Hot cues | ✅ | · | ✅ | ✅ | ➖ | · | ➖ | · | ➖ |
-| Loops | ✅ | · | ✅ | ✅ | ✅ | · | · | · | ✅ |
-| Beat jump | ✅ | · | ➖ | · | ➖ | ➖ | ➖ | ➖ | ➖ |
-| Slip | ✅ | · | · | · | · | · | · | ➖ | ➖ |
+| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | · | ➖ |
+| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ |
+| Beat jump | ✅ | · | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ |
+| Slip | ✅ | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | · | · | · | ➖ | ➖ |
 | **Interface** | | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ |
 | **Pro DJ Link** | | | | | | | | | |
@@ -146,7 +146,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33, CDJ-850 1.13.
 
 1. Plays in real time with a few short gaps left.
-2. WAV tracks play cleanly; MP3 tracks come out badly distorted.
+2. Slip engages, but the track resumes just after the loop instead of where it would have been.
 
 </details>
 <!-- feature-matrix:end -->
