@@ -130,13 +130,13 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 | MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · |
 | **Jog** | | | | | | | | |
-| Pitch bend | ✅ | · | · | ✅ | · | ✅ | · | ✅ |
+| Pitch bend | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 | Vinyl / scratch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
-| Needle search | ✅ | · | · | · | ➖ | · | ➖ | · |
+| Needle search | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | · |
 | **Performance** | | | | | | | | |
-| Hot cues | ✅ | · | · | · | ➖ | · | ➖ | · |
-| Loops | ✅ | · | · | · | · | · | · | · |
-| Beat jump | ✅ | · | · | · | ➖ | ➖ | ➖ | ➖ |
+| Hot cues | ✅ | · | ✅ | ✅ | ➖ | · | ➖ | · |
+| Loops | ✅ | · | ✅ | ✅ | ✅ | · | · | · |
+| Beat jump | ✅ | · | ➖ | · | ➖ | ➖ | ➖ | ➖ |
 | Slip | ✅ | · | · | · | · | · | · | ➖ |
 | **Interface** | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ |
