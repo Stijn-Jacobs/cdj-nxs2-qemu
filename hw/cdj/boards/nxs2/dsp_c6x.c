@@ -1807,6 +1807,15 @@ static void cdj_c6x_tick(void *opaque)
  * and played 0.8x. So a dropped completion raises the clock at once and the
  * governor never goes below that clock again; a host too slow for it then
  * shows as lateness, not as wrong pitch.
+ *
+ * Starved decoding drops no completion, so only the floor guards it. Between
+ * 80 % busy and late the clock holds, and a DSP that needs every cycle of a low
+ * clock stays above 80 %: at 100 MHz the MP3 decoder made 291 frames per 10 s
+ * of the 383 play uses, the read-ahead stayed empty, the thread stayed 93-99 %
+ * busy and the clock stayed at 100 for as long as the host stayed slow. The
+ * floor therefore has to be a clock at which decoding outruns play (109 MHz
+ * breaks even for MP3): the buffer then fills, the decoder idles and the clock
+ * climbs.
  */
 static void cdj_c6x_govern(CdjC6x *c)
 {
