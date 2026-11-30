@@ -165,7 +165,7 @@ class CDJ350Art(FaceArt):
                    key.font, ART.PRINT, bold=True)
         if key.dot:
             self._led(p, x, y0 + 13, 3.2, key.dot, lit)
-        elif key.symbol or key.name == "USB STOP":
+        elif key.symbol:
             p.circle(x, y0 + 13, 2.7, fill=(64, 64, 67))
 
     def _source_symbol(self, p, symbol, x, y, scale, color):
