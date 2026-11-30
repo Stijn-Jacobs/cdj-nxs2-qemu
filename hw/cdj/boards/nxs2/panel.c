@@ -289,6 +289,16 @@ static void cdj_pnl_summary(CdjPnlLinkState *s, void *extra)
     }
 }
 
+/*
+ * Jog: position counter in bytes 8-9 and pulse period in bytes 10-11, both
+ * big-endian (slots +0x1A0 and +0x1A4 of the Player's copy at 0x0B056C90);
+ * JogMov is 0x0F/0x80 (slot +0x1AC) and JogRoundFwd 0x0F/0x40.
+ */
+static const CdjPnlLinkJog cdj_pnl_jog = {
+    .pos_off = 0x08, .per_off = 0x0A, .bits_off = 0x0F,
+    .mov = 0x80, .fwd = 0x40,
+};
+
 void cdj_pnl_init(MemoryRegion *sysmem, hwaddr addr)
 {
     static const CdjPnlLinkHooks hooks = {
@@ -300,6 +310,7 @@ void cdj_pnl_init(MemoryRegion *sysmem, hwaddr addr)
         .key_down = cdj_pnl_key_down,
         .key_up = cdj_pnl_key_up,
         .summary = cdj_pnl_summary,
+        .jog = &cdj_pnl_jog,
     };
     CdjNxsPanelExtra *e = cdj_pnl_link_init(sysmem, addr, "sh7724.scif2-panel",
                                            CDJ_PNL_FRAME, CDJ_PNL_SYNC, &hooks,

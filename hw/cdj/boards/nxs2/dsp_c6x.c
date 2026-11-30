@@ -1807,6 +1807,33 @@ static void cdj_c6x_tick(void *opaque)
  * and played 0.8x. So a dropped completion raises the clock at once and the
  * governor never goes below that clock again; a host too slow for it then
  * shows as lateness, not as wrong pitch.
+ *
+ * Starved decoding drops no completion, so only the floor guards it. Between
+ * 80 % busy and late the clock holds, and a DSP that needs every cycle of a low
+ * clock stays above 80 %: at 100 MHz the MP3 decoder made 291 frames per 10 s
+ * of the 383 play uses, the read-ahead stayed empty, the thread stayed 93-99 %
+ * busy and the clock stayed at 100 for as long as the host stayed slow. The
+ * floor therefore has to be a clock at which decoding outruns play (109 MHz
+ * breaks even for MP3): the buffer then fills, the decoder idles and the clock
+ * climbs.
+ *
+ * CDJ_C6X_GOVERN_WAIT=1 is for a build in which the whole machine runs below
+ * real time. In the browser the DSP advances 0.39-0.53 s per wall second in
+ * every window, so "behind wall time" is always true there: the clock was cut
+ * whenever the thread was 90 % busy, never found the slack to rise (an idle
+ * deck is 90 % busy at 113 MHz) and rested on the dropped-completion minimum
+ * of 113 MHz, 4 MHz above the MP3 break-even. What such a build can still
+ * tell is which side holds the other. MAIN waiting on the tick for 5 % of a
+ * window means the DSP sets the pace; under 1 % means MAIN does and the clock
+ * may rise. The cut goes to the clock at which this host's cycles per busy
+ * second cover the virtual time MAIN makes while it is not waiting,
+ * dc / busy * (dw - wait) / dv; on a host at real time dv is dw - wait and
+ * that is the wall rule's target. A window with a fifth or more of its
+ * virtual time idle-skipped does not cut: its cost is interrupt work per
+ * virtual second, which a lower clock does not reduce, and its executed
+ * cycles say nothing of what the host can deliver. Not the default: a deck
+ * running above real time (icount with sleep=off on a fast host) waits on the
+ * DSP all the time without being late.
  */
 static void cdj_c6x_govern(CdjC6x *c)
 {
@@ -1815,7 +1842,8 @@ static void cdj_c6x_govern(CdjC6x *c)
     uint64_t dsp_ns = c6655_soc_now_ns(c->soc);
     uint64_t overruns = c6655_soc_edma_overruns(c->soc);
     int64_t dw = wall - c->gov.wall;
-    uint64_t dv, busy, dc;
+    uint64_t dv, busy, dc, wait = 0;
+    bool late, slack;
 
     if (!c->gov.wall || !c->booted_latch) {
         c->gov.wall = wall;
@@ -1823,6 +1851,8 @@ static void cdj_c6x_govern(CdjC6x *c)
         c->gov.host_ns = c->host_ns;
         c->gov.cycles = c->cycles;
         c->gov.overruns = overruns;
+        c->gov.wait_ns = c->sync_waits_ns;
+        c->gov.skipped_ns = c->idle_skipped_ns;
         return;
     }
     if (dw < window_ns) {
@@ -1831,6 +1861,16 @@ static void cdj_c6x_govern(CdjC6x *c)
     dv = dsp_ns - c->gov.dsp_ns;
     busy = c->host_ns - c->gov.host_ns;
     dc = c->cycles - c->gov.cycles;
+    if (c->gov_wait) {
+        /* The tick adds a wait when it ends, so one that began in the last
+         * window is counted here whole. */
+        wait = MIN(c->sync_waits_ns - c->gov.wait_ns, (uint64_t)dw);
+        late = wait * 20 >= dw && (c->idle_skipped_ns - c->gov.skipped_ns) * 5 < dv;
+        slack = wait * 100 < dw;
+    } else {
+        late = dv * 100 < dw * 97;
+        slack = busy * 5 < dw * 4;
+    }
     if (overruns != c->gov.overruns && c->mhz < c->mhz_run) {
         c->mhz_need = MIN(c->mhz + c->mhz / 8 + 1, c->mhz_run);
         info_report("c6x: %" PRIu64 " EDMA3 completions dropped at %" PRIu64
@@ -1838,15 +1878,19 @@ static void cdj_c6x_govern(CdjC6x *c)
                     overruns - c->gov.overruns, c->mhz, c->mhz_need);
         c->mhz = c->mhz_need;
         c->cyc_rem = 0;
-    } else if (busy * 10 >= dw * 9 && dv * 100 < dw * 97) {
+    } else if (busy * 10 >= dw * 9 && late) {
         uint64_t host_mhz = dc * 1000 / busy;
-        uint64_t mhz = MAX(MAX(host_mhz * 97 / 100, c->mhz_floor), c->mhz_need);
+        uint64_t mhz;
 
+        if (c->gov_wait) {
+            host_mhz = dc * 1e3 / busy * (dw - wait) / dv;
+        }
+        mhz = MAX(MAX(host_mhz * 97 / 100, c->mhz_floor), c->mhz_need);
         if (mhz < c->mhz) {
             c->mhz = mhz;
             c->cyc_rem = 0;
         }
-    } else if (busy * 5 < dw * 4 && c->mhz < c->mhz_run) {
+    } else if (slack && c->mhz < c->mhz_run) {
         c->mhz = MIN(c->mhz + c->mhz / 32 + 1, c->mhz_run);
         c->cyc_rem = 0;
     }
@@ -1855,6 +1899,8 @@ static void cdj_c6x_govern(CdjC6x *c)
     c->gov.host_ns = c->host_ns;
     c->gov.cycles = c->cycles;
     c->gov.overruns = overruns;
+    c->gov.wait_ns = c->sync_waits_ns;
+    c->gov.skipped_ns = c->idle_skipped_ns;
 }
 
 /*
@@ -2223,6 +2269,11 @@ void cdj_c6x_init(void)
      * not below this. Needs the lockstep thread. */
     e = getenv("CDJ_C6X_GOVERN");
     c->mhz_floor = e ? strtoull(e, NULL, 0) : 0;
+    /* CDJ_C6X_GOVERN_WAIT=1: the governor judges the host by how long MAIN
+     * waits for the DSP on the lockstep tick instead of by wall time, for a
+     * build that never reaches real time (see cdj_c6x_govern). */
+    e = getenv("CDJ_C6X_GOVERN_WAIT");
+    c->gov_wait = e && strcmp(e, "0");
     e = getenv("CDJ_C6X_MHZ_BOOT");
     if (e && strtoull(e, NULL, 0)) {
         c->mhz = strtoull(e, NULL, 0);

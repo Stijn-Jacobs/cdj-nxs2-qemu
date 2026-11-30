@@ -113,16 +113,28 @@ static void cdj_usb_update_irq(CdjUsbState *s)
     qemu_set_irq(s->irq, pending != 0);
 }
 
+/* Read once: both are asked on every register access, and getenv is slow
+ * enough on Windows to dominate a FIFO read. */
 static bool cdj_usb_debug(void)
 {
-    return getenv("CDJ_USB_DEBUG") != NULL;
+    static int on = -1;
+
+    if (on < 0) {
+        on = getenv("CDJ_USB_DEBUG") != NULL;
+    }
+    return on;
 }
 
 /* A device on the port, or CDJ_USB_ATTACH forcing the port to read as
  * occupied with nothing behind it. */
 static bool cdj_usb_present(CdjUsbState *s)
 {
-    return s->port.dev != NULL || getenv("CDJ_USB_ATTACH") != NULL;
+    static int forced = -1;
+
+    if (forced < 0) {
+        forced = getenv("CDJ_USB_ATTACH") != NULL;
+    }
+    return s->port.dev != NULL || forced;
 }
 
 static void cdj_usb_attach_fire(void *opaque)

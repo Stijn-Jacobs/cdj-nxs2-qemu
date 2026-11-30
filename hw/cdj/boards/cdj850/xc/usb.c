@@ -185,19 +185,20 @@ static int usb_map(hwaddr off)
     return -1;
 }
 
+/*
+ * Both models are little-endian regions taking 1- to 4-byte accesses, so the
+ * memory API would only hand these calls on. Each FIFO read MAIN makes costs
+ * four of them, and MAIN makes ~36k a second while it refills its PCM ring:
+ * the dispatch on top of that kept the DSP's block requests waiting.
+ */
 static uint64_t mr_rd(MemoryRegion *mr, hwaddr moff, unsigned size)
 {
-    uint64_t v = 0;
-
-    memory_region_dispatch_read(mr, moff, &v, size_memop(size) | MO_LE,
-                                MEMTXATTRS_UNSPECIFIED);
-    return v;
+    return mr->ops->read(mr->opaque, moff, size);
 }
 
 static void mr_wr(MemoryRegion *mr, hwaddr moff, uint64_t v, unsigned size)
 {
-    memory_region_dispatch_write(mr, moff, v, size_memop(size) | MO_LE,
-                                 MEMTXATTRS_UNSPECIFIED);
+    mr->ops->write(mr->opaque, moff, v, size);
 }
 
 static bool usb_func_mode(const Cdj850Usb *s)

@@ -208,11 +208,24 @@ def test_a_profile_without_its_launch_line_is_refused(tmp_path, monkeypatch):
         model.load("broken")
 
 
-def test_a_snapshot_of_a_model_with_no_steps_is_refused(tmp_path):
+def test_a_snapshot_of_a_model_with_no_steps_is_refused(tmp_path, monkeypatch):
+    from launcher import deck
+
+    with open(os.path.join(model.models_dir(), "xdj1000.conf"), encoding="utf-8") as f:
+        kept = [line for line in f if not line.startswith("MODEL_LOAD_STEPS=")]
+    (tmp_path / "stepless.conf").write_text("".join(kept))
+    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    m = model.load("stepless")
+    assert m.idle_s and not m.load_steps
+    with pytest.raises(SystemExit):
+        deck.plan_snapshot(None, m, [], {"SNAPSHOT": "idle"})
+
+
+def test_a_snapshot_of_the_cdj900_is_refused():
     from launcher import deck
 
     m = model.load("cdj900")
-    assert not (m.idle_s and m.load_steps)
+    assert m.idle_s and m.load_steps and not m.snapshot
     with pytest.raises(SystemExit):
         deck.plan_snapshot(None, m, [], {"SNAPSHOT": "idle"})
 

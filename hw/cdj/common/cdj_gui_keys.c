@@ -15,7 +15,9 @@
  * is held the counter is stepped and the period held. The counter has to move
  * at least 42 per 30 firmware passes before the bend engages; 2000 pulses/s
  * clears that. Measured on the real DSP, P 278 bent the deck to 1.06x and
- * P 139 to 1.18x.
+ * P 139 to 1.18x. The NXS2's panel link counts the position itself from the
+ * period and the moving / forward bits (CdjPnlLinkJog), so the counter
+ * stepped here only reaches the other decks.
  */
 #define CDJ_NUDGE_TICK_MS   40
 #define CDJ_NUDGE_STEP      80
