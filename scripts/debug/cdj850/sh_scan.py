@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Count candidate SH-2A-only 32-bit first-halves in the CDJ-850 MAIN region.
 
-Reads the flat C850MAIN.UPD image read-only via setup's ``carve.read_upd``
-(size + SHA-256 pinned there), slices the ``main`` region
+Reads the flat C850MAIN.UPD image read-only, slices the MAIN region
 (flat 0x060000-0x200000) from post-label code start 0x60028, and interprets
 it as big-endian 16-bit words.  This is a counter, not a disassembler: every
 word is tested against the SH-2A-only 32-bit first-half patterns below, so
@@ -38,10 +37,6 @@ import collections
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                "..", "..", "firmware", "cdj850"))
-from carve import read_upd
-
 CODE_START = 0x60028
 CODE_END = 0x200000
 
@@ -58,6 +53,11 @@ def _classify(w):
     if (w & 0xF08F) == 0x3009:
         return "bitop32"
     return None
+
+
+def read_upd(path):
+    with open(path, "rb") as f:
+        return f.read()
 
 
 def _words(data):

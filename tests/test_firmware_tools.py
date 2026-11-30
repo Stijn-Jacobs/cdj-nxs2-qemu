@@ -238,6 +238,36 @@ def test_make_flash_lays_the_main_section_at_its_record_addresses(tmp_path):
     assert img[0x7F6000:0x7F8000] == src.read_bytes()
 
 
+def test_make_flash_lays_a_flat_section_up_to_its_end(tmp_path):
+    sec = tmp_path / "section1.bin"
+    sec.write_bytes(bytes(range(256)) * 32 + b"\x55" * 0x100)
+    out = tmp_path / "flash.bin"
+    r = run_script("scripts/firmware/make_flash.py", "--size", "0x4000", "--flat", "0x2000",
+                   "--no-settings", out, sec)
+    assert r.returncode == 0, r.stderr
+    img = out.read_bytes()
+    assert len(img) == 0x4000
+    assert img[:0x2000] == sec.read_bytes()[:0x2000]
+    assert img[0x2000:].count(0xFF) == 0x2000
+
+
+def test_make_flash_refuses_a_flat_section_shorter_than_its_end(tmp_path):
+    sec = tmp_path / "section1.bin"
+    sec.write_bytes(b"\x00" * 0x100)
+    r = run_script("scripts/firmware/make_flash.py", "--size", "0x4000", "--flat", "0x2000",
+                   "--no-settings", tmp_path / "f.bin", sec)
+    assert r.returncode == 1 and "cannot fill" in r.stderr
+
+
+def test_cut_image_writes_each_range_beside_the_image(tmp_path):
+    src = tmp_path / "section1.bin"
+    src.write_bytes(bytes(range(16)))
+    r = run_script("scripts/firmware/cut_image.py", src, "head.bin:0:4", "tail.bin:0xC:0x10")
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "head.bin").read_bytes() == bytes(range(4))
+    assert (tmp_path / "tail.bin").read_bytes() == bytes(range(12, 16))
+
+
 def test_make_flash_refuses_a_bad_record_checksum(tmp_path):
     src = tmp_path / "s.bin"
     src.write_bytes(make_settings.build([(1, 2)]))

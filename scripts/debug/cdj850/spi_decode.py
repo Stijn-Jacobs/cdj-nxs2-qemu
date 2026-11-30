@@ -9,7 +9,7 @@ per UM section 7.4) on the resulting stream in both byte orders with the
 exact-fit search from `shi_search` (reused here, not duplicated).
 
 Clock/data assignment (from the unpacked MAIN image
-`extract/cdj850/main_flat.bin` -> SDRAM 0x0C000000, SH-2A big-endian;
+`extract/cdj850/main_unpacked.bin` -> SDRAM 0x0C000000, SH-2A big-endian;
 record PCs are QEMU `env.pc` at write time, i.e. +2 past an executing
 write in a delay slot):
 

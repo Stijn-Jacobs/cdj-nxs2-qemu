@@ -60,6 +60,8 @@ if __name__ == '__main__':
     path = sys.argv[1]
     start = int(sys.argv[2], 0)
     d = open(path, 'rb').read()
+    if len(sys.argv) > 3:
+        d = d[:int(sys.argv[3], 0)]
 
     out = unpack(d, start, 0x20, 4078, limit=300000)
     ent, strs = report(out, "emulator params (init=0x20 pos=4078)")

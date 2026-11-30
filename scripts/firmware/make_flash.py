@@ -22,7 +22,14 @@ Pioneer's bootloader at 0, an emergency updater image at 0x10000 and the MAIN
 image at 0x50000, and the board then boots through the bootloader. Without the
 section the image holds settings only and the board needs -kernel.
 
-usage:  make_flash.py <out.bin> [settings.bin] [main-section.bin]
+A player whose update is a flat flash image instead (the CDJ-850 and CDJ-350)
+takes --flat <end>: the first <end> bytes of the section are laid at flash 0,
+which is all its updater programs, and the rest of the image stays erased.
+--size gives that player's flash size, --no-settings leaves the parameter
+sector out.
+
+usage:  make_flash.py [--size <bytes>] [--flat <end>] <out.bin> [settings.bin] [main-section.bin]
+        make_flash.py [--size <bytes>] [--flat <end>] --no-settings <out.bin> [main-section.bin]
 """
 import sys, os
 
@@ -47,26 +54,49 @@ def srecords(section):
 
 
 def main():
-    if len(sys.argv) < 2:
+    args = sys.argv[1:]
+    size = FLASH_SIZE
+    flat_end = None
+    with_settings = True
+    while args and args[0].startswith('--'):
+        opt = args.pop(0)
+        if opt == '--size' and args:
+            size = int(args.pop(0), 0)
+        elif opt == '--flat' and args:
+            flat_end = int(args.pop(0), 0)
+        elif opt == '--no-settings':
+            with_settings = False
+        else:
+            print(__doc__)
+            return 1
+    if not args:
         print(__doc__)
         return 1
-    out = sys.argv[1]
-    src = sys.argv[2] if len(sys.argv) > 2 else 'extract/settings.bin'
-    main_sec = sys.argv[3] if len(sys.argv) > 3 else None
+    out = args.pop(0)
+    src = args.pop(0) if with_settings and args else 'extract/settings.bin'
+    main_sec = args[0] if args else None
 
-    if not os.path.exists(src):
-        print(f"no settings sector at {src} -- run make_settings.py first",
-              file=sys.stderr)
-        return 1
+    if with_settings:
+        if not os.path.exists(src):
+            print(f"no settings sector at {src} -- run make_settings.py first",
+                  file=sys.stderr)
+            return 1
+        sector = open(src, 'rb').read()
+        if len(sector) != SETTINGS_SIZE:
+            print(f"{src}: expected {SETTINGS_SIZE} bytes, got {len(sector)}",
+                  file=sys.stderr)
+            return 1
 
-    sector = open(src, 'rb').read()
-    if len(sector) != SETTINGS_SIZE:
-        print(f"{src}: expected {SETTINGS_SIZE} bytes, got {len(sector)}",
-              file=sys.stderr)
-        return 1
-
-    img = bytearray([ERASED]) * FLASH_SIZE
-    if main_sec:
+    img = bytearray([ERASED]) * size
+    if main_sec and flat_end:
+        section = open(main_sec, 'rb').read()
+        if len(section) < flat_end or flat_end > size:
+            print(f"{main_sec}: {len(section)} bytes, cannot fill 0x{flat_end:X} "
+                  f"of a 0x{size:X}-byte flash", file=sys.stderr)
+            return 1
+        img[:flat_end] = section[:flat_end]
+        top = flat_end
+    elif main_sec:
         section = open(main_sec, 'rb').read()
         if b'MAIN' not in section[:LABEL_SIZE]:
             print(f"{main_sec}: not a MAIN section ({section[:LABEL_SIZE]!r})",
@@ -84,17 +114,19 @@ def main():
         except ValueError as e:
             print(f"{main_sec}: {e}", file=sys.stderr)
             return 1
-    img[SETTINGS_OFF:SETTINGS_OFF + SETTINGS_SIZE] = sector
+    if with_settings:
+        img[SETTINGS_OFF:SETTINGS_OFF + SETTINGS_SIZE] = sector
 
     with open(out, 'wb') as f:
         f.write(img)
 
-    print(f"wrote {out}: {FLASH_SIZE:,} bytes "
-          f"({FLASH_SIZE // 0x100000} MB), erased 0xFF")
+    print(f"wrote {out}: {size:,} bytes "
+          f"({size // 0x100000} MB), erased 0xFF")
     if main_sec:
         print(f"  MAIN section from {main_sec} at 0x000000-0x{top - 1:06X}")
-    print(f"  settings sector from {src} at 0x{SETTINGS_OFF:06X}"
-          f"-0x{SETTINGS_OFF + SETTINGS_SIZE - 1:06X}")
+    if with_settings:
+        print(f"  settings sector from {src} at 0x{SETTINGS_OFF:06X}"
+              f"-0x{SETTINGS_OFF + SETTINGS_SIZE - 1:06X}")
     return 0
 
 

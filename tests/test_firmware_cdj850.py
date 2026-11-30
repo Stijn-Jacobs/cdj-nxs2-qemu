@@ -23,26 +23,28 @@ C850 = _find_c850()
 stock = pytest.mark.skipif(not C850.is_file(), reason="C850MAIN.UPD is not on this machine")
 _EXTRACT = pathlib.Path("extract/cdj850")
 local_extract = pytest.mark.skipif(
-    not ((_EXTRACT / "main_flat.bin").is_file()
+    not ((_EXTRACT / "main_unpacked.bin").is_file()
          and (_EXTRACT / "dsp_init_image.bin").is_file()),
     reason="extract/cdj850 firmware extracts are not on this machine (gitignored)")
 UNPACK_SHA256 = "26c8bfe933afc1e08a05dc65513303f1343a570d1e87f2734d60316e87c01591"
 
 
 def _unpacked():
-    # MAIN as setup's lzss_decode step unpacks it (models/cdj850.conf).
-    from lzss_decode import unpack
-    return unpack((_EXTRACT / "main_flat.bin").read_bytes(), 0x24)
+    return (_EXTRACT / "main_unpacked.bin").read_bytes()
+
+
+def _packed():
+    # The MAIN region of the update, flash 0x60000-0x200000.
+    return C850.read_bytes()[0x60000:0x200000]
 
 
 @stock
 def test_c850_header():
-    from cdj850.carve import find_main_label, read_upd
-    data = read_upd(str(C850))
+    from launcher import model
+    data = C850.read_bytes()
     assert len(data) == 2156300
-    assert hashlib.sha256(data).hexdigest() == "12ed34539d844e4c3d9230eebccbc31f0b6ff2ac4d813455084987c53beac3b7"
-    assert find_main_label(data) == 0x60000
-    assert data[0x60000:0x60000+12] == b"CDJ-850 MAIN"
+    assert hashlib.sha256(data).hexdigest() == model.load("cdj850").upd_sha256[0]
+    assert data.find(b"CDJ-850 MAIN") == 0x60000
 
 
 @stock
@@ -52,7 +54,11 @@ def test_prepare_c850():
     from launcher import firmware, model
     m = model.load("cdj850")
     out = firmware.prepare(str(C850), model=m, say=lambda s: None)
-    assert pathlib.Path(out, "extract", "main_flat.bin").is_file()
+    flash = pathlib.Path(out, "extract", "flash_cdj850.bin").read_bytes()
+    assert len(flash) == 0x400000
+    assert flash[:0x200000] == C850.read_bytes()[:0x200000]
+    assert flash[0x200000:].count(0xFF) == 0x200000
+    assert pathlib.Path(out, "extract", "boot.bin").read_bytes() == flash[:0x40000]
 
 
 @stock
@@ -91,14 +97,14 @@ def test_c850_dsp_decode_synthetic():
     assert decode_image(recs) == bytes(expected) == b"\x3c\x07\xa5"
 
 
-@local_extract
+@stock
 def test_c850_unpack_map():
-    # Packed-MAIN -> SDRAM decoder map: unpack the prepared
-    # main_flat.bin and pin length + SHA (reads the local extract only,
-    # never the read-only UPD; byte-matches live SDRAM code/rodata).
-    flat = (_EXTRACT / "main_flat.bin").read_bytes()
+    # Packed-MAIN -> SDRAM decoder map: unpack the update's MAIN region
+    # and pin length + SHA (byte-matches live SDRAM code/rodata).
+    from lzss_decode import unpack
+    flat = _packed()
     assert int.from_bytes(flat[0x20:0x24], "big") == 0x19E6E6
-    image = _unpacked()
+    image = unpack(flat, 0x24)
     assert len(image) == 0x39231E
     assert hashlib.sha256(image).hexdigest() == UNPACK_SHA256
 
@@ -166,6 +172,7 @@ def test_c850_shi_init_image_misfit():
     assert exact_fit_offsets(img) == []  # no offset fits count+address
 
 
+@stock
 @local_extract
 def test_c850_shi_negative_search():
     # Rigorous redo: full-length bytes.find of the 519-B image over the
@@ -175,13 +182,14 @@ def test_c850_shi_negative_search():
     import hashlib
     img = pathlib.Path("extract/cdj850/dsp_init_image.bin").read_bytes()
     assert hashlib.sha256(img).hexdigest() == IMAGE_SHA256
-    packed = pathlib.Path("extract/cdj850/main_flat.bin").read_bytes()
+    packed = _packed()
     unpacked = _unpacked()
     assert hashlib.sha256(unpacked).hexdigest() == UNPACK_SHA256
     assert find_all(packed, img) == []
     assert find_all(unpacked, img) == []
 
 
+@stock
 @local_extract
 def test_c850_shi_header_scan_pins():
     # Header-scan class pins on the verified unpacked image: structural
@@ -211,7 +219,7 @@ def test_c850_shi_header_scan_pins():
         return len(targets) >= 4 and rts >= 1 and rep >= 1 and reset
 
     assert not any(genuine(off, order, cnt) for off, order, cnt, _ in vec)
-    packed = open("extract/cdj850/main_flat.bin", "rb").read()
+    packed = _packed()
     pcands = scan_headers(packed)
     assert len(pcands) == 88
     pvec = [c for c in pcands
