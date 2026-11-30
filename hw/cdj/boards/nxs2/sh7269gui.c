@@ -1516,7 +1516,8 @@ static void dmac_run(Sh7269Dmac *s, unsigned ch)
      * guest has since cleared DE, and it keeps the IE it was armed with (the
      * guest clears IE in its teardown). Otherwise the completion handler at
      * 0x0E500934 never runs and the link stops. CDJ_GUI_DMA_FINISH=0 restores
-     * the strict gate.
+     * the strict gate. A transmit on the wire never gets here with DE clear:
+     * dmac_write drops it.
      */
     {
         const char *fin = getenv("CDJ_GUI_DMA_FINISH");
@@ -1545,8 +1546,8 @@ static void dmac_run(Sh7269Dmac *s, unsigned ch)
         } else {
             g_autofree uint8_t *out = g_malloc(count * unit);
 
-            /* The receive re-arm (0x0E50094C) runs in the ch4 TE handler at
-             * 0x0E500934, so transmit completions matter too. */
+            /* The link task re-arms the receive (0x0E50094C) only once both
+             * ends have completed, so transmit completions matter too. */
             s->tx_run++;
             s->tx_last_ms = now / 1000000;
 
@@ -1682,8 +1683,10 @@ static void dmac_run(Sh7269Dmac *s, unsigned ch)
             return;
         }
 
-        /* The data is here, but the clock that brings it in is the one that
-         * sends the transmit out: this end comes no sooner than that one. */
+        /* The data is here, but the RSPI clocks it in as it clocks the
+         * transmit out, and that takes as long. The link task sets DE on
+         * this channel and on the transmit two instructions apart
+         * (0x0E50094C, 0x0E500954), so each end counts from its own arm. */
         if (qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < s->wire_end[ch]) {
             s->pending[ch] = true;
             timer_mod_anticipate_ns(s->wire, s->wire_end[ch]);
@@ -2159,6 +2162,16 @@ static void dmac_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
         }
         if (*slot & 1) {
             dmac_run(s, ch);
+        } else if (s->pending[ch] && s->dar[ch] == SH7269_RSPI_SPDR) {
+            /*
+             * Clearing DE stops a transmit that is still on the wire, as it
+             * does on MAIN: no TE, no DEI, and the next arm sends its own
+             * buffer. The link task clears DE on an unfinished channel only
+             * in its timeout path (0x0E5008DC, 1000 ticks without both
+             * ends), which also clears IE and TE and goes back to waiting
+             * without arming again, so it expects no completion from it.
+             */
+            s->pending[ch] = false;
         }
     }
 }
@@ -2284,10 +2297,22 @@ static void dmac_dump(Notifier *n, void *unused)
     }
 }
 
+/* A version 1 state has no transfer on the wire. What it does not carry
+ * would otherwise stay as the running machine had it. */
+static int dmac_pre_load(void *opaque)
+{
+    Sh7269Dmac *s = opaque;
+
+    memset(s->wire_end, 0, sizeof(s->wire_end));
+    timer_del(s->wire);
+    return 0;
+}
+
 static const VMStateDescription vmstate_dmac = {
     .name = "sh7269-dmac",
     .version_id = 2,
     .minimum_version_id = 1,
+    .pre_load = dmac_pre_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32_ARRAY(sar, Sh7269Dmac, SH7269_DMAC_CHANS),
         VMSTATE_UINT32_ARRAY(dar, Sh7269Dmac, SH7269_DMAC_CHANS),

@@ -46,7 +46,8 @@ static const CdjPnlLinkJog jog = {
 static const CdjPnlLinkHooks with_jog = { .jog = &jog };
 
 /* "key <line>" is one key-socket datagram, "reply <ns>" builds the reply at
- * that virtual time and prints its payload. */
+ * that virtual time and prints its payload, "load <version> <ns>" is the
+ * post_load of a state saved at that time. */
 int main(int argc, char **argv)
 {
     static CdjPnlLinkState s;
@@ -63,6 +64,12 @@ int main(int argc, char **argv)
         line[strcspn(line, "\n")] = '\0';
         if (!strncmp(line, "key ", 4)) {
             cdj_pnl_link_key(&s, line + 4, clock_ns / SCALE_MS);
+        } else if (!strncmp(line, "load ", 5)) {
+            char *at;
+            int version = strtol(line + 5, &at, 0);
+
+            clock_ns = strtoll(at, NULL, 0);
+            cdj_pnl_link_post_load(&s, version);
         } else {
             clock_ns = strtoll(line + 6, NULL, 0);
             cdj_pnl_link_build_reply(&s);
@@ -94,7 +101,8 @@ def link(tmp_path_factory):
     cut = (between(src, "typedef struct CdjPnlLinkPress", "void cdj_pnl_link_press")
            + between(src, "/* One live key line", "/* Live presses from the key socket")
            + "static void cdj_pnl_link_drain_keys(CdjPnlLinkState *s, int64_t now) {}\n"
-           + between(src, "/* Build the panel's answer", "static uint64_t cdj_pnl_link_read"))
+           + between(src, "/* Build the panel's answer", "static uint64_t cdj_pnl_link_read")
+           + between(src, "/* A state older than version 3", "static const VMStateDescription vmstate_cdj_pnl_link"))
     d = tmp_path_factory.mktemp("jog")
     prog = d / "jog.c"
     prog.write_text(STUBS + header + cut + MAIN, encoding="utf-8")
@@ -195,3 +203,16 @@ def test_a_board_without_jog_fields_reports_the_written_counter(link):
     script = ["reply 0"] + turn(P) + lvl(0x08, 0x1234) + ["reply 50000000", "key 0x08:0x56:0:lvl",
                                                          "reply 90000000"]
     assert [counter(r) for r in link(script, jog=False)[1:]] == [0x1234, 0x5634]
+
+
+def test_a_state_without_the_counter_goes_on_from_the_last_reply(link):
+    # The running deck is 100 ms in; the state was saved at 5 s with the
+    # counter of the last reply, which a load leaves in the reply buffer.
+    replies = link(["reply 0"] + turn(P) + ["reply 100000000", "load 2 5000000000",
+                                            "reply 5001000000", "reply 5010000000"])
+    assert [counter(r) for r in replies[1:]] == [179, 179 + pulses(1000000, P), 179 + pulses(10000000, P)]
+
+
+def test_a_state_with_the_counter_keeps_its_fields(link):
+    replies = link(["reply 0"] + turn(P) + ["reply 100000000", "load 3 100000000", "reply 101000000"])
+    assert [counter(r) for r in replies[1:]] == [179, 181]

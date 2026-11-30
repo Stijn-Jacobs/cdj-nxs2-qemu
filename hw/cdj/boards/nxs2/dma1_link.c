@@ -971,9 +971,11 @@ static void cdj_dma1_write(void *opaque, hwaddr off, uint64_t val, unsigned size
         qemu_set_irq(s->dei[wch], 0);
     }
 
-    /* Clearing DE stops a transfer that is still on the wire: no TE, no DEI.
-     * MAIN's link watchdog does this when it re-initialises both channels. */
-    if (wch >= 0 && !(val & 0x01) && s->on_wire[wch]) {
+    /* Clearing DE stops a transfer that is on the wire or still waiting for
+     * its data: no TE, no DEI, and the next arm starts its own wire time.
+     * MAIN's link watchdog does this when it re-initialises both channels.
+     * A deferred transmit keeps the channel until its tail has gone out. */
+    if (wch >= 0 && !(val & 0x01) && !(s->txdefer && s->txdefer_ch == wch)) {
         s->on_wire[wch] = false;
         s->pending[wch] = false;
     }
@@ -1107,12 +1109,25 @@ static void cdj_dma1_dump(Notifier *n, void *unused)
     }
 }
 
+/* A version 1 state has no transfer on the wire. What it does not carry
+ * would otherwise stay as the running machine had it. */
+static int cdj_dma1_pre_load(void *opaque)
+{
+    CdjDma1State *s = opaque;
+
+    memset(s->wire_end, 0, sizeof(s->wire_end));
+    memset(s->on_wire, 0, sizeof(s->on_wire));
+    timer_del(s->wire);
+    return 0;
+}
+
 /* dei carries CDJ_DMA1_CHANS lines -- DMAC1A DEI0..3 then DMAC1B DEI4/DEI5 --
  * with NULL entries for channels that should raise nothing. */
 static const VMStateDescription vmstate_cdj_dma1 = {
     .name = "cdj-dma1",
     .version_id = 2,
     .minimum_version_id = 1,
+    .pre_load = cdj_dma1_pre_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32_ARRAY(reg, CdjDma1State, CDJ_DMA1_SIZE / 4),
         VMSTATE_BOOL_ARRAY(pending, CdjDma1State, CDJ_DMA1_CHANS),

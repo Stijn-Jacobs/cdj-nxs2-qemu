@@ -553,11 +553,28 @@ static int cdj_pnl_link_pre_load(void *opaque)
     return 0;
 }
 
+/* A state older than version 3 has no jog counter. It goes on from the
+ * counter MAIN last read, in the saved reply, with no time owed: the fields
+ * of the running machine would step it once by the gap between the clocks. */
+static int cdj_pnl_link_post_load(void *opaque, int version_id)
+{
+    CdjPnlLinkState *s = opaque;
+    const CdjPnlLinkJog *jog = s->hooks ? s->hooks->jog : NULL;
+
+    if (version_id < 3 && jog) {
+        s->jog.count = lduw_be_p(s->rx + jog->pos_off);
+        s->jog.ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        s->jog.rem_ns = 0;
+    }
+    return 0;
+}
+
 static const VMStateDescription vmstate_cdj_pnl_link = {
     .name = "cdj-pnl-link",
     .version_id = 3,
     .minimum_version_id = 1,
     .pre_load = cdj_pnl_link_pre_load,
+    .post_load = cdj_pnl_link_post_load,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT16_ARRAY(reg, CdjPnlLinkState, CDJ_PNL_LINK_SIZE / 4),
         VMSTATE_UINT8(sync, CdjPnlLinkState),
