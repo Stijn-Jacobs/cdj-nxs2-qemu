@@ -139,7 +139,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | · | ➖ | · |
 | Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | · |
 | Beat jump | ✅ | · | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | · |
-| Slip | ✅ | ✅ | ✅ | ⚠️<sup>2</sup> | · | ✅ | · | ➖ | ➖ | · |
+| Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ➖ | ➖ | · |
 | **Interface** | | | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | · |
 | **Pro DJ Link** | | | | | | | | | | |
@@ -148,7 +148,6 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33, CDJ-850 1.13, CDJ-350 1.14.
 
 1. Plays in real time with a few short gaps left.
-2. Slip engages, but the track sometimes resumes at the loop instead of where it would have been.
 
 </details>
 <!-- feature-matrix:end -->
