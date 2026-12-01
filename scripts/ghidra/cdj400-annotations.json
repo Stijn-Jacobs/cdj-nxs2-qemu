@@ -142,6 +142,18 @@
           "name": "qspi_tx_word"
         },
         {
+          "address": "3108bbc0",
+          "name": "qspi_dsp_xfer"
+        },
+        {
+          "address": "3108bcbc",
+          "name": "qspi_dsp_tx"
+        },
+        {
+          "address": "3108bdb0",
+          "name": "dsp_boot_download"
+        },
+        {
           "address": "3108c0fc",
           "name": "qspi_tx_buf"
         },
@@ -174,6 +186,22 @@
         {
           "address": "3106a20e",
           "name": "fpga_reg1c_read"
+        },
+        {
+          "address": "3108dc88",
+          "name": "dsp_seg1_data"
+        },
+        {
+          "address": "3108dcac",
+          "name": "dsp_seg2_data"
+        },
+        {
+          "address": "3108ddbc",
+          "name": "dsp_seg3_data"
+        },
+        {
+          "address": "3108e844",
+          "name": "dsp_seg4_data"
         },
         {
           "address": "310913d0",
@@ -222,6 +250,11 @@
           "address": "3108c17c",
           "type": "PLATE",
           "text": "Configures XC3S50 FPGA: toggles PROG_B (0x80000004 bit 0), polls INIT_B (0x800000B2 bit 4), streams bitstream (0x310913D4, len at 0x310913D0) over QSPI, checks INIT_B and DONE (0x800000B1 bit 0)."
+        },
+        {
+          "address": "3108bdb0",
+          "type": "PLATE",
+          "text": "Downloads 4 SHI Mode-5 bootstrap segments (0x3108DC88, 0x3108DCAC, 0x3108DDBC, 0x3108E844; 14,142 bytes total) to IC105 DSPC56371 over QSPI (XDSPCS=0x80000004 bit 5, DSPRST=0x800000B5 bit 2) and checks DSPDREQ (0x800000B3 bit 7): 1 after seg2, 0 after seg3, 1 after seg4."
         }
       ]
     }

@@ -12,6 +12,7 @@
  *   0xD0000000 - 0xD000FFFF  CS3 TD242LP USB OTG (bring-up stub)
  */
 #include "mcf5249.h"
+#include "dsp_shi.h"
 #include "fpga.h"
 #include "qemu/error-report.h"
 #include "qemu/notify.h"
@@ -76,6 +77,7 @@ static void cdj400_exit_report(Notifier *n, void *opaque)
             env->pc, env->sr, env->vbr, env->aregs[7]);
     mcf5249_soc_exit_report(b->soc);
     cdj400_fpga_exit_report(b->fpga);
+    cdj400_dsp_shi_exit_report();
 }
 
 static void cdj400_init(MachineState *machine)
@@ -108,8 +110,9 @@ static void cdj400_init(MachineState *machine)
     /* 32 MB SDRAM at 0x31000000. */
     memory_region_add_subregion(sysmem, CDJ400_SDRAM_BASE, machine->ram);
 
-    /* MCF5249 MBAR1 + MBAR2 peripherals. */
+    /* MCF5249 MBAR1 + MBAR2 peripherals + DSP56371 SHI peer. */
     cdj400_state.soc = mcf5249_soc_init(cpu, sysmem);
+    cdj400_dsp_shi_init(cdj400_state.soc);
 
     /* CS1 XC3S50 FPGA & CS3 TD242LP USB OTG stub (logged via -d unimp). */
     cdj400_state.fpga = cdj400_fpga_init(sysmem);

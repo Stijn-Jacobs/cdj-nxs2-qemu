@@ -81,6 +81,17 @@ struct MCF5249State {
     uint32_t gpio_int_en;
     bool adc_irq_pending;
     uint64_t gpio0_irqs;
+    uint64_t adc_irqs;
+
+    /* QSPI RAM + DSP56371 peer signals */
+    uint16_t qspi_tx[16];
+    uint16_t qspi_rx[16];
+    uint16_t qspi_cmd[16];
+    uint16_t qspi_qar;
+    MCF5249QspiPeer qspi_peer;
+    bool dsp_dreq;
+    bool dsp_cs_active;
+    bool dsp_rst_released;
 
     /* Byte-backed storage for MBAR1 config/DMA/QSPI and all of MBAR2 */
     uint8_t mbar1_raw[MCF5249_MBAR1_SIZE];
@@ -398,6 +409,22 @@ static uint64_t mcf5249_mbar1_read(void *opaque, hwaddr off, unsigned size)
 
     /* QSPI (0x400..0x41F) */
     if (off >= 0x400 && off < 0x420) {
+        if (off == 0x410 && size == 2) {
+            return s->qspi_qar;
+        }
+        if (off == 0x414 && size == 2) {
+            uint16_t qar = s->qspi_qar;
+            uint16_t v = 0;
+            if (qar < 0x10) {
+                v = s->qspi_tx[qar];
+            } else if (qar < 0x20) {
+                v = s->qspi_rx[qar - 0x10];
+            } else if (qar < 0x30) {
+                v = s->qspi_cmd[qar - 0x20];
+            }
+            s->qspi_qar = (qar + 1) & 0x3f;
+            return v;
+        }
         return raw_read(s->mbar1_raw, off, size);
     }
 
@@ -475,7 +502,7 @@ static void mcf5249_mbar1_write(void *opaque, hwaddr off, uint64_t val,
     if (off == 0x394) { s->dma_divr[2] = val & 0xff; return; }
     if (off == 0x3d4) { s->dma_divr[3] = val & 0xff; return; }
 
-    /* QSPI (0x400..0x41F): complete transfer immediately when QDLYR.SPE (bit 15) is written. */
+    /* QSPI (0x400..0x41F): RAM access via QAR/QDR + immediate QDLYR.SPE transfer. */
     if (off >= 0x400 && off < 0x420) {
         if (off == 0x40c && size == 2) {
             /* QIR: bits 0, 2, 4 (SPIF, ABORT, WCEF) are write-1-to-clear */
@@ -485,8 +512,34 @@ static void mcf5249_mbar1_write(void *opaque, hwaddr off, uint64_t val,
             raw_write(s->mbar1_raw, 0x40c, nxt, 2);
             return;
         }
+        if (off == 0x410 && size == 2) {
+            s->qspi_qar = val & 0x3f;
+            return;
+        }
+        if (off == 0x414 && size == 2) {
+            uint16_t qar = s->qspi_qar;
+            if (qar < 0x10) {
+                s->qspi_tx[qar] = val & 0xffff;
+            } else if (qar < 0x20) {
+                s->qspi_rx[qar - 0x10] = val & 0xffff;
+            } else if (qar < 0x30) {
+                s->qspi_cmd[qar - 0x20] = val & 0xffff;
+            }
+            s->qspi_qar = (qar + 1) & 0x3f;
+            return;
+        }
         raw_write(s->mbar1_raw, off, val, size);
         if (off == 0x404 && size == 2 && (val & 0x8000)) {
+            uint16_t qwr = raw_read(s->mbar1_raw, 0x408, 2);
+            unsigned newqp = qwr & 0x000f;
+            unsigned endqp = (qwr >> 8) & 0x000f;
+            for (unsigned idx = newqp; idx <= endqp && idx < 16; idx++) {
+                uint8_t tx = s->qspi_tx[idx] & 0xff;
+                uint8_t rx = s->qspi_peer.xfer
+                    ? s->qspi_peer.xfer(s->qspi_peer.opaque, tx)
+                    : 0xff;
+                s->qspi_rx[idx] = rx;
+            }
             raw_write(s->mbar1_raw, 0x404, val & ~0x8000, 2);
             s->mbar1_raw[0x40d] |= 0x01; /* QIR.SPIF */
         }
@@ -546,6 +599,7 @@ static uint64_t mcf5249_mbar2_read(void *opaque, hwaddr off, unsigned size)
         memcpy(gpio1, &s->mbar2_raw[0xb4], 4);
         gpio1[1] = (gpio1[1] & ~0x01) | (prog_b ? 0x01 : 0x00); /* 0xB1: DONE */
         gpio1[2] = (gpio1[2] & ~0x10) | (prog_b ? 0x10 : 0x00); /* 0xB2: INIT_B */
+        gpio1[3] = (gpio1[3] & ~0x80) | (s->dsp_dreq ? 0x80 : 0x00); /* 0xB3: DSPDREQ */
         return raw_read(gpio1, off - 0xb0, size);
     }
 
@@ -579,13 +633,38 @@ static void mcf5249_mbar2_write(void *opaque, hwaddr off, uint64_t val,
 
     raw_write(s->mbar2_raw, off, val, size);
 
-    /* ADC (0x402 ADCONFIG, 0x406 ADVALUE): bit 6 enables/triggers, bit 7 clears/masks */
+    /* XDSPCS: MBAR2 +0x04 bit 5 (active low) */
+    if (off <= 0x07 && off + size > 0x04) {
+        bool cs_active = (s->mbar2_raw[0x04] & 0x20) == 0;
+        if (cs_active != s->dsp_cs_active) {
+            s->dsp_cs_active = cs_active;
+            if (s->qspi_peer.cs) {
+                s->qspi_peer.cs(s->qspi_peer.opaque, cs_active);
+            }
+        }
+    }
+
+    /* DSPRST: MBAR2 +0xB5 bit 2 (high = reset released) */
+    if (off <= 0xb7 && off + size > 0xb5) {
+        bool rst_released = (s->mbar2_raw[0xb5] & 0x04) != 0;
+        if (rst_released != s->dsp_rst_released) {
+            s->dsp_rst_released = rst_released;
+            if (s->qspi_peer.rst) {
+                s->qspi_peer.rst(s->qspi_peer.opaque, rst_released);
+            }
+        }
+    }
+
+    /* ADC (0x402 ADCONFIG, 0x406 ADVALUE): bit 7 is W1C (does not latch); bit 6 triggers conversion */
     if (off == 0x402 && size == 2) {
         if (val & 0x0080) {
             s->adc_irq_pending = false;
-        } else if (val & 0x0040) {
+        }
+        raw_write(s->mbar2_raw, 0x402, val & ~0x0080, 2);
+        if (val & 0x0040) {
             raw_write(s->mbar2_raw, 0x406, 0x0800, 2);
             s->adc_irq_pending = true;
+            s->adc_irqs++;
         }
         mcf5249_intc_update(s);
         return;
@@ -641,6 +720,14 @@ static void mcf5249_soc_reset(DeviceState *dev)
     s->gpio_int_en = 0;
     s->adc_irq_pending = false;
     s->gpio0_irqs = 0;
+    s->adc_irqs = 0;
+    memset(s->qspi_tx, 0, sizeof(s->qspi_tx));
+    memset(s->qspi_rx, 0, sizeof(s->qspi_rx));
+    memset(s->qspi_cmd, 0, sizeof(s->qspi_cmd));
+    s->qspi_qar = 0;
+    s->dsp_dreq = false;
+    s->dsp_cs_active = false;
+    s->dsp_rst_released = false;
     memset(s->mbar1_raw, 0, sizeof(s->mbar1_raw));
     memset(s->mbar2_raw, 0, sizeof(s->mbar2_raw));
     raw_write(s->mbar1_raw, 0x00, 0x80, 1); /* RSR: power-on reset */
@@ -723,12 +810,29 @@ DeviceState *mcf5249_soc_init(M68kCPU *cpu, MemoryRegion *sysmem)
     return dev;
 }
 
+void mcf5249_soc_set_qspi_peer(DeviceState *dev, const MCF5249QspiPeer *peer)
+{
+    MCF5249State *s = MCF5249_SOC(dev);
+    if (peer) {
+        s->qspi_peer = *peer;
+    } else {
+        memset(&s->qspi_peer, 0, sizeof(s->qspi_peer));
+    }
+}
+
+void mcf5249_soc_set_dsp_dreq(DeviceState *dev, bool level)
+{
+    MCF5249State *s = MCF5249_SOC(dev);
+    s->dsp_dreq = level;
+}
+
 void mcf5249_soc_exit_report(DeviceState *dev)
 {
     MCF5249State *s = MCF5249_SOC(dev);
     fprintf(stderr,
             "cdj400: timer0_irqs=%" PRIu64 " timer1_irqs=%" PRIu64
-            " gpio0_irqs=%" PRIu64 " ipr=0x%08x imr=0x%08x unimp_logs=%u\n",
+            " gpio0_irqs=%" PRIu64 " adc_irqs=%" PRIu64
+            " ipr=0x%08x imr=0x%08x unimp_logs=%u\n",
             s->timer[0].irq_count, s->timer[1].irq_count,
-            s->gpio0_irqs, s->ipr, s->imr, s->unimp_log_count);
+            s->gpio0_irqs, s->adc_irqs, s->ipr, s->imr, s->unimp_log_count);
 }
