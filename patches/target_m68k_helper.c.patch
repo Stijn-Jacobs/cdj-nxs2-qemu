@@ -1,0 +1,23 @@
+diff --git a/target/m68k/helper.c b/target/m68k/helper.c
+index 5f91d20..92b2b04 100644
+--- a/target/m68k/helper.c
++++ b/target/m68k/helper.c
+@@ -154,6 +154,18 @@ void HELPER(cf_movec_to)(CPUM68KState *env, uint32_t reg, uint32_t val)
+     case M68K_CR_VBR:
+         env->vbr = val;
+         break;
++    case M68K_CR_RAMBAR0:
++        env->rambar0 = val;
++        break;
++    case M68K_CR_RAMBAR1:
++        env->rambar1 = val;
++        break;
++    case M68K_CR_SECMBAR:
++        env->mbar2 = val;
++        break;
++    case M68K_CR_MBAR:
++        env->mbar = val;
++        break;
+     /* TODO: Implement control registers.  */
+     default:
+         cpu_abort(env_cpu(env),

@@ -176,6 +176,47 @@ def _do_sections(py, tools, out, upd_files, log):
     return True
 
 
+def _do_c400_decode(tools, out, upd_files, log):
+    """Decode CDJ400.HEX into extract/flash_cdj400.bin, main_unpacked.bin,
+    and sram_unpacked.bin."""
+    try:
+        try:
+            import c400_decode
+        except ImportError:
+            import importlib.util
+            spec = importlib.util.spec_from_file_location(
+                "c400_decode", os.path.join(tools, "c400_decode.py"))
+            c400_decode = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(c400_decode)
+        flash, header = c400_decode.decode_hex(upd_files[0])
+        regions = c400_decode.carve_regions(flash)
+        extract_dir = os.path.join(out, "extract")
+        for fname, key in (
+            ("flash_cdj400.bin", "flash"),
+            ("main_unpacked.bin", "main_unpacked"),
+            ("sram_unpacked.bin", "sram_unpacked"),
+        ):
+            with open(os.path.join(extract_dir, fname), "wb") as f:
+                f.write(regions[key])
+        meta = regions["meta"]
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("header: %s\n" % (header[0] if header else "?"))
+            f.write("flash_cdj400.bin <- %s (%d bytes)\n"
+                    % (os.path.basename(upd_files[0]), len(regions["flash"])))
+            f.write("main_unpacked.bin <- 0x%08X..0x%08X (%d bytes)\n"
+                    % (meta["sdram_start"], meta["sdram_end"], len(regions["main_unpacked"])))
+            f.write("sram_unpacked.bin <- 0x%08X..0x%08X (%d bytes)\n"
+                    % (meta["sram_start"], meta["sram_end"], len(regions["sram_unpacked"])))
+    except Exception as e:
+        try:
+            with open(log, "w", encoding="utf-8") as f:
+                f.write("c400_decode failed: %s\n" % e)
+        except OSError:
+            pass
+        return False
+    return True
+
+
 def _do_c850_raw(tools, out, upd_files, log):
     """extract/main_flat.bin (the `main` region) and extract/boot.bin (the
     `boot` region) from the CDJ-850's raw-binary container, using the same
@@ -277,6 +318,8 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
             ok = _do_sections(py, tools, out, upd_files, log)
         elif name == "c850_raw":
             ok = _do_c850_raw(tools, out, upd_files, log)
+        elif name == "c400_decode":
+            ok = _do_c400_decode(tools, out, upd_files, log)
         elif name in STEPS:
             tool, args = STEPS[name](m)
             argv = py + [os.path.join(tools, tool)] + [str(a) for a in args]

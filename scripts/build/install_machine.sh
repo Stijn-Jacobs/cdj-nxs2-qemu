@@ -45,10 +45,10 @@ rm -f "$Q/hw/sh4/cdj2000nxs2.c" "$Q/hw/sh4/sh7269gui.c" \
 
 # --- board sources ----------------------------------------------------------
 mkdir -p "$D"
-# The whole hw/cdj/ tree is installed; hw/cdj/meson.build lists what is built.
+# The SH hw/cdj/ tree is installed under hw/sh4/cdj/ (excluding m68k boards).
 while IFS= read -r f; do
     install_src "$f" "$D/${f#$HERE/../../hw/cdj/}"
-done < <(find "$HERE/../../hw/cdj" -path "$HERE/../../hw/cdj/c6x" -prune -o -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
+done < <(find "$HERE/../../hw/cdj" \( -path "$HERE/../../hw/cdj/c6x" -o -path "$HERE/../../hw/cdj/boards/cdj400" \) -prune -o -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
 echo "installed hw/sh4/cdj/ (board sources)"
 
 # The TMS320C6655 DSP: the C66x core and the SoC models. The offline tools
@@ -124,6 +124,28 @@ while IFS= read -r f; do
     grep -qxF -- "$f" "$INSTALLED_LIST" || { rm -f "$f"; echo "removed stale ${f#$Q/}"; }
 done < <(find "$D" -type f)
 rm -f "$INSTALLED_LIST"
+
+# --- m68k board sources (cdj400) --------------------------------------------
+D400="$Q/hw/m68k/cdj400"
+INSTALLED400=()
+if [ -d "$HERE/../../hw/cdj/boards/cdj400" ]; then
+    mkdir -p "$D400"
+    while IFS= read -r f; do
+        t="$(mktemp)"
+        sed 's/\r$//' "$f" > "$t"
+        dest="$D400/${f#$HERE/../../hw/cdj/boards/cdj400/}"
+        mkdir -p "$(dirname "$dest")"
+        if cmp -s "$t" "$dest"; then rm -f "$t"; else mv "$t" "$dest"; fi
+        INSTALLED400+=("$dest")
+    done < <(find "$HERE/../../hw/cdj/boards/cdj400" -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
+    INSTALLED400_LIST="$(mktemp)"
+    printf '%s\n' "${INSTALLED400[@]}" > "$INSTALLED400_LIST"
+    while IFS= read -r f; do
+        grep -qxF -- "$f" "$INSTALLED400_LIST" || { rm -f "$f"; echo "removed stale ${f#$Q/}"; }
+    done < <(find "$D400" -type f)
+    rm -f "$INSTALLED400_LIST"
+    echo "installed hw/m68k/cdj400/ (board sources)"
+fi
 
 # --- hw/sh4/meson.build -----------------------------------------------------
 # Strip every earlier form (the two flat board lines, the marked c6x block and

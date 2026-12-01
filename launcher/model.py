@@ -113,6 +113,11 @@ class Model:
         return self.main_arch == "sh4eb"
 
     @property
+    def main_is_m68k(self):
+        """Whether MAIN runs on the ColdFire/m68k emulator (qemu-system-m68k)."""
+        return self.main_arch == "m68k"
+
+    @property
     def boots_flash(self):
         """Whether MAIN boots from NOR flash (-drive if=pflash) rather than -kernel."""
         return self.main_boot == "flash"

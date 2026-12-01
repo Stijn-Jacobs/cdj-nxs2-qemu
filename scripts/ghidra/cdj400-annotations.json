@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "programs": {
+    "flash_cdj400.bin": {
+      "sha256": "9553df8a679c7d3280212bd6ea18cfd60dcb2981c720393388f405137620bd6e",
+      "language": "68000:BE:32:ColdFire",
+      "compiler": "default",
+      "load_address": "00000000",
+      "functions": [
+        {
+          "address": "0000001c",
+          "name": "reset_entry"
+        },
+        {
+          "address": "00000128",
+          "name": "boot_sim_intc_init"
+        },
+        {
+          "address": "000002b0",
+          "name": "boot_sdram_init"
+        },
+        {
+          "address": "00000548",
+          "name": "boot_copy_and_clear"
+        },
+        {
+          "address": "00000700",
+          "name": "boot_gpio_uart_init"
+        }
+      ],
+      "labels": [
+        {
+          "address": "00000000",
+          "name": "reset_ssp"
+        },
+        {
+          "address": "00000004",
+          "name": "reset_pc"
+        },
+        {
+          "address": "00000008",
+          "name": "firmware_id"
+        },
+        {
+          "address": "0017ffc4",
+          "name": "COPY_INFORMATION"
+        },
+        {
+          "address": "10000000",
+          "name": "SRAM1_BASE"
+        },
+        {
+          "address": "10010000",
+          "name": "SRAM0_BASE"
+        },
+        {
+          "address": "31000000",
+          "name": "SDRAM_BASE"
+        },
+        {
+          "address": "40000000",
+          "name": "MBAR1_BASE"
+        },
+        {
+          "address": "80000000",
+          "name": "MBAR2_BASE"
+        },
+        {
+          "address": "c0000000",
+          "name": "FPGA_CS1_BASE"
+        },
+        {
+          "address": "d0000000",
+          "name": "TD242LP_CS3_BASE"
+        }
+      ],
+      "comments": [
+        {
+          "address": "0000001c",
+          "type": "PLATE",
+          "text": "ColdFire MCF5249 reset entry: configures VBR=0x31000000, CACR/ACR0/ACR1, MBAR=0x40000000, MBAR2=0x80000000, RAMBAR0=0x10010000, RAMBAR1=0x10000000, CS0-3, SDRAM, PLLCR lock poll, then runs COPY_INFORMATION copy and jumps to 0x31000DB8."
+        },
+        {
+          "address": "0017ffc4",
+          "type": "PLATE",
+          "text": "COPY_INFORMATION header: SDRAM src=0x00040000 -> 0x31000000..0x31117E9C; SRAM src=0x00157E9C -> 0x10000000..0x10010EA0; BSS 0x311187C0..0x32378F10; entry=0x31000DB8."
+        }
+      ]
+    },
+    "main_unpacked.bin": {
+      "sha256": "17075aacd60a73fd7c13a4bca90108f0af1cdee39109a2d2fe8ec71d369c4a54",
+      "language": "68000:BE:32:ColdFire",
+      "compiler": "default",
+      "load_address": "31000000",
+      "functions": [
+        {
+          "address": "310004b8",
+          "name": "default_irq_handler"
+        },
+        {
+          "address": "31000500",
+          "name": "default_fault_handler"
+        },
+        {
+          "address": "31000554",
+          "name": "timer0_tick_isr"
+        },
+        {
+          "address": "31000db8",
+          "name": "main_entry"
+        },
+        {
+          "address": "31001b90",
+          "name": "intc_init_table"
+        },
+        {
+          "address": "3108c088",
+          "name": "qspi_tx_word"
+        },
+        {
+          "address": "3108c0fc",
+          "name": "qspi_tx_buf"
+        },
+        {
+          "address": "3108c17c",
+          "name": "fpga_config_load"
+        },
+        {
+          "address": "31106188",
+          "name": "tx_timer_interrupt"
+        },
+        {
+          "address": "311069d8",
+          "name": "tx_thread_schedule"
+        }
+      ],
+      "labels": [
+        {
+          "address": "31000000",
+          "name": "vbr_table"
+        },
+        {
+          "address": "3106a20e",
+          "name": "fpga_reg1c_read"
+        },
+        {
+          "address": "310913d0",
+          "name": "fpga_bitstream_len"
+        },
+        {
+          "address": "310913d4",
+          "name": "fpga_bitstream_data"
+        }
+      ],
+      "comments": [
+        {
+          "address": "31000554",
+          "type": "PLATE",
+          "text": "Vector 25 (Level 1 autovector): clears Timer 0 TER0 (0x40000151 = 3) and jumps to ThreadX _tx_timer_interrupt at 0x31106188."
+        },
+        {
+          "address": "31000db8",
+          "type": "PLATE",
+          "text": "Main firmware entry point jumped to by flash bootloader after COPY_INFORMATION copy and BSS clear."
+        },
+        {
+          "address": "3108c17c",
+          "type": "PLATE",
+          "text": "Configures XC3S50 FPGA: toggles PROG_B (0x80000004 bit 0), polls INIT_B (0x800000B2 bit 4), streams bitstream (0x310913D4, len at 0x310913D0) over QSPI, checks INIT_B and DONE (0x800000B1 bit 0)."
+        }
+      ]
+    }
+  }
+}

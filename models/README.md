@@ -15,6 +15,7 @@ of their own. The default is `cdj2000nxs2`.
 | `cdj850.conf` | CDJ-850 | v1.13, `C850MAIN.UPD` | experimental |
 | `cdj900.conf` | CDJ-900 | v4.32, four `C900*.UPD` files | experimental |
 | `cdj2000.conf` | CDJ-2000 | v4.33, four `C2K*.UPD` files | experimental |
+| `cdj400.conf` | CDJ-400 | v1.33, `CDJ400.HEX` | bring-up (see `docs/cdj400.md`) |
 
 The table lists the default first, then the others newest first by `MODEL_RELEASED`.
 

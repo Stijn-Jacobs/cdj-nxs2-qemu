@@ -27,20 +27,35 @@ EXESUF=""
 case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*) EXESUF=".exe" ;;
 esac
-MAIN_QEMU="${MAIN_QEMU:-${QEMU_BUILD:-$HOME/qemu-build}/qemu-system-sh4$EXESUF}"
+if [ -z "${MAIN_QEMU:-}" ]; then
+    case "${MODEL_MAIN_ARCH:-sh4}" in
+        sh4eb)
+            MAIN_QEMU="${QEMU_EB_BUILD:-$PROJ/qemu-build-eb}/qemu-system-sh4eb$EXESUF"
+            [ -x "$MAIN_QEMU" ] || MAIN_QEMU="$HOME/qemu-build-eb/qemu-system-sh4eb$EXESUF" ;;
+        m68k)
+            MAIN_QEMU="${QEMU_M68K_BUILD:-$PROJ/qemu-build-m68k}/qemu-system-m68k$EXESUF"
+            [ -x "$MAIN_QEMU" ] || MAIN_QEMU="$HOME/qemu-build-m68k/qemu-system-m68k$EXESUF" ;;
+        *)
+            MAIN_QEMU="${QEMU_BUILD:-$HOME/qemu-build}/qemu-system-sh4$EXESUF" ;;
+    esac
+fi
 LOGDIR="${LOGDIR:-/tmp}"
 MAINLOG="$LOGDIR/$TAG.main.log"
 # The kernel-boot image; a model whose firmware is not an unpacked MAIN names
 # its own (cdj850: main_flat.bin, flash-boot only, used as a prepared check).
 IMAGE="$PROJ/$MODEL_EXTRACT/${MODEL_KERNEL:-main_unpacked.bin}"
 [ -f "$IMAGE" ] || { echo "no $IMAGE -- run scripts/firmware/prepare_firmware.sh --model $MODEL_ID --install <update>" >&2; exit 1; }
+MAIN_BOOT="${MAIN_BOOT:-${MODEL_MAIN_BOOT:-kernel}}"
+if [ -z "${FLASH:-}" ] && [ "$MAIN_BOOT" = "flash" ] && [ -n "${MODEL_MAIN_FLASH:-}" ]; then
+    FLASH="$PROJ/$MODEL_EXTRACT/$MODEL_MAIN_FLASH"
+fi
 # QEMU is a native program on Windows and cannot open MSYS2 paths (/c/...).
 if command -v cygpath >/dev/null 2>&1; then
     IMAGE="$(cygpath -m "$IMAGE")"
     [ -n "${FLASH:-}" ] && FLASH="$(cygpath -m "$FLASH")"
 fi
 BOOT_ARGS=(-kernel "$IMAGE")
-[ "${MAIN_BOOT:-kernel}" = "flash" ] && BOOT_ARGS=()
+[ "$MAIN_BOOT" = "flash" ] && BOOT_ARGS=()
 [ -n "${FLASH:-}" ] && BOOT_ARGS+=(-drive "if=pflash,format=raw,file=$FLASH,snapshot=on")
 
 # On Windows kill is TerminateProcess, which runs no exit handlers, so the

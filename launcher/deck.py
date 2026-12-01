@@ -33,10 +33,18 @@ PANEL_STATE_PORT = 40024
 
 
 def main_qemu(lay, env, m=None):
-    """The MAIN emulator: QEMU_BUILD/qemu-system-sh4, or QEMU_EB_BUILD/qemu-system-sh4eb
-    when the model's MAIN arch is sh4eb."""
+    """The MAIN emulator: qemu-system-sh4, qemu-system-sh4eb, or qemu-system-m68k
+    depending on the model's MAIN arch."""
     if lay.packaged:
         return lay.qemu_binaries()[1 if m and m.main_is_eb else 0]
+    if m and m.main_is_m68k:
+        if env.get("MAIN_QEMU"):
+            return host.native(env["MAIN_QEMU"])
+        proj_build = os.path.join(lay.emu, "qemu-build-m68k")
+        default_build = proj_build if os.path.isdir(os.path.join(lay.emu, "qemu-build-eb")) else (
+            "/c/qemu-build-m68k-mingw" if host.is_windows() else os.path.join(host.home(), "qemu-build-m68k"))
+        build = env.get("QEMU_M68K_BUILD") or default_build
+        return os.path.join(host.native(build), "qemu-system-m68k" + host.exe_suffix())
     if m and m.main_is_eb:
         if env.get("GUI_QEMU"):
             return host.native(env["GUI_QEMU"])

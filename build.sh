@@ -108,6 +108,12 @@ phase_dsp() {
         "${C66X_JIT_LIBDIR:-$HOME/build/c6x}/libc66x.so"
 }
 
+phase_m68k() {
+    [ "${PATCHED:-0}" = 1 ] || phase_patches
+    echo "== building the CDJ-400 QEMU ($(uname -s))"
+    bash "$E/scripts/build/build_m68k.sh"
+}
+
 [ "$#" -gt 0 ] || set -- all
 for phase in "$@"; do
     case "$phase" in
@@ -117,8 +123,9 @@ for phase in "$@"; do
         main)    phase_main ;;
         display) phase_display ;;
         dsp)     phase_dsp ;;
+        m68k)    phase_m68k ;;
         -h | --help) sed -n '/^#   usage:/,/^#           JOBS/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "unknown phase '$phase' (source, patches, main, display, dsp or all)" >&2; exit 2 ;;
+        *) echo "unknown phase '$phase' (source, patches, main, display, dsp, m68k or all)" >&2; exit 2 ;;
     esac
 done
 

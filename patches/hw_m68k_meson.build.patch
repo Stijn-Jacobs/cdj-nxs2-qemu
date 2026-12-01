@@ -1,0 +1,11 @@
+diff --git a/hw/m68k/meson.build b/hw/m68k/meson.build
+index 84bc68f..b46db07 100644
+--- a/hw/m68k/meson.build
++++ b/hw/m68k/meson.build
+@@ -5,4 +5,6 @@ m68k_ss.add(when: 'CONFIG_NEXTCUBE', if_true: files('next-kbd.c', 'next-cube.c')
+ m68k_ss.add(when: 'CONFIG_Q800', if_true: files('q800.c', 'q800-glue.c'))
+ m68k_ss.add(when: 'CONFIG_M68K_VIRT', if_true: files('virt.c'))
+ 
++subdir('cdj400')
++
+ hw_arch += {'m68k': m68k_ss}
