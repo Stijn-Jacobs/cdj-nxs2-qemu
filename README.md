@@ -124,26 +124,26 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · |
 | **Display** | | | | | | | | | | |
 | Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · |
-| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · |
+| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 | **Transport** | | | | | | | | | | |
 | PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ |
 | **Tempo** | | | | | | | | | | |
 | Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ |
-| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | · |
+| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | ✅ |
 | **Jog** | | | | | | | | | | |
-| Pitch bend | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · |
+| Pitch bend | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ |
 | Vinyl / scratch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · |
-| Needle search | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | · | ➖ | · |
+| Needle search | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | · | ➖ | ➖ |
 | **Performance** | | | | | | | | | | |
-| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | · | ➖ | · |
+| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | · | ➖ | ➖ |
 | Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | ✅ |
-| Beat jump | ✅ | · | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | · |
-| Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ➖ | ➖ | · |
+| Beat jump | ✅ | · | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ |
+| Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ➖ | ➖ | ➖ |
 | **Interface** | | | | | | | | | | |
-| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | · |
+| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ |
 | **Pro DJ Link** | | | | | | | | | | |
-| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | · |
+| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ➖ |
 
 Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33, CDJ-850 1.13, CDJ-350 1.14.
 
