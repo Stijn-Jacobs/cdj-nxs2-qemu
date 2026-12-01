@@ -74,6 +74,14 @@ struct MCF5249State {
     uint8_t icr[SIM_NUM_ICRS];
     uint8_t swivr;
 
+    /* Panel-link GPIO0 pulse + MBAR2 GPIO0..7 / ADC interrupt state */
+    QEMUTimer *gpio0_timer;
+    uint8_t gpio0_level;
+    uint32_t gpio_int_stat;
+    uint32_t gpio_int_en;
+    bool adc_irq_pending;
+    uint64_t gpio0_irqs;
+
     /* Byte-backed storage for MBAR1 config/DMA/QSPI and all of MBAR2 */
     uint8_t mbar1_raw[MCF5249_MBAR1_SIZE];
     uint8_t mbar2_raw[MCF5249_MBAR2_SIZE];
@@ -251,13 +259,11 @@ static void mcf5249_timer_write(MCF5249Timer *t, hwaddr off, uint64_t val,
 static void mcf5249_intc_update(MCF5249State *s)
 {
     uint32_t active = s->ipr & ~s->imr;
+    uint32_t gpio_active = s->gpio_int_stat & s->gpio_int_en;
+    uint32_t intpri5 = raw_read(s->mbar2_raw, 0x150, 4);
     int best_prio = -1;
-    int best_bit = -1;
-
-    if (!active) {
-        m68k_set_irq_level(s->cpu, 0, 0);
-        return;
-    }
+    int best_level = 0;
+    int best_vector = 0;
 
     for (int i = 0; i < SIM_NUM_ICRS; i++) {
         int bit = SIM_IRQ_BASE + i;
@@ -267,42 +273,56 @@ static void mcf5249_intc_update(MCF5249State *s)
             int prio = icr & 0x1f;
             if (ipl > 0 && prio > best_prio) {
                 best_prio = prio;
-                best_bit = bit;
+                best_level = ipl;
+                if (icr & 0x80) {
+                    best_vector = 24 + ipl;
+                } else {
+                    switch (bit) {
+                    case SIM_IRQ_SWT:
+                        best_vector = s->swivr;
+                        break;
+                    case SIM_IRQ_UART0:
+                        best_vector = s->uivr[0];
+                        break;
+                    case SIM_IRQ_UART1:
+                        best_vector = s->uivr[1];
+                        break;
+                    case SIM_IRQ_DMA0 ... SIM_IRQ_DMA3:
+                        best_vector = s->dma_divr[bit - SIM_IRQ_DMA0];
+                        break;
+                    default:
+                        best_vector = 0x0f;
+                        break;
+                    }
+                }
             }
         }
     }
 
-    if (best_bit < 0) {
-        m68k_set_irq_level(s->cpu, 0, 0);
-        return;
-    }
-
-    uint8_t icr = s->icr[best_bit - SIM_IRQ_BASE];
-    int level = (icr >> 2) & 7;
-    int vector;
-
-    if (icr & 0x80) {
-        vector = 24 + level;
-    } else {
-        switch (best_bit) {
-        case SIM_IRQ_SWT:
-            vector = s->swivr;
-            break;
-        case SIM_IRQ_UART0:
-            vector = s->uivr[0];
-            break;
-        case SIM_IRQ_UART1:
-            vector = s->uivr[1];
-            break;
-        case SIM_IRQ_DMA0 ... SIM_IRQ_DMA3:
-            vector = s->dma_divr[best_bit - SIM_IRQ_DMA0];
-            break;
-        default:
-            vector = 0x0f;
-            break;
+    for (int i = 0; i < 8; i++) {
+        if (gpio_active & (1u << i)) {
+            int ipl = (intpri5 >> (4 * i)) & 7;
+            int prio = ipl << 2;
+            if (ipl > 0 && prio > best_prio) {
+                best_prio = prio;
+                best_level = ipl;
+                best_vector = s->mbar2_raw[0x16b] + 32 + i;
+            }
         }
     }
-    m68k_set_irq_level(s->cpu, level, vector);
+
+    /* Source 63 (ADC conversion complete): INTPRI8 (0x15C) bits 31:28 */
+    if (s->adc_irq_pending) {
+        int ipl = (raw_read(s->mbar2_raw, 0x15c, 4) >> 28) & 7;
+        int prio = ipl << 2;
+        if (ipl > 0 && prio > best_prio) {
+            best_prio = prio;
+            best_level = ipl;
+            best_vector = s->mbar2_raw[0x16b] + 63;
+        }
+    }
+
+    m68k_set_irq_level(s->cpu, best_level, best_vector);
 }
 
 static void mcf5249_set_irq(void *opaque, int irq, int level)
@@ -502,9 +522,23 @@ static uint64_t mcf5249_mbar2_read(void *opaque, hwaddr off, unsigned size)
         return v | 0x80000000u;
     }
     /* GPIO_READ (0x00) / GPIO1_READ (0xB0) mirror GPIO_OUT when read back;
+     * wire GPIO0 (0x03 bit 0) to the Panel link handshake pulse, and
      * wire XC3S50 FPGA PROG_B (GPIO_OUT[0x04] bit 0) -> INIT_B (0xB2 bit 4) & DONE (0xB1 bit 0). */
     if (off + size <= 0x04) {
-        return raw_read(s->mbar2_raw, 0x04 + off, size);
+        uint8_t gpio0[4];
+        memcpy(gpio0, &s->mbar2_raw[0x04], 4);
+        gpio0[3] = (gpio0[3] & ~0x01) | (s->gpio0_level & 0x01);
+        return raw_read(gpio0, off, size);
+    }
+    if (off >= 0xc0 && off + size <= 0xc4) {
+        uint8_t stat[4];
+        raw_write(stat, 0, s->gpio_int_stat, 4);
+        return raw_read(stat, off - 0xc0, size);
+    }
+    if (off >= 0xc4 && off + size <= 0xc8) {
+        uint8_t en[4];
+        raw_write(en, 0, s->gpio_int_en, 4);
+        return raw_read(en, off - 0xc4, size);
     }
     if (off >= 0xb0 && off + size <= 0xb4) {
         uint8_t gpio1[4];
@@ -516,7 +550,7 @@ static uint64_t mcf5249_mbar2_read(void *opaque, hwaddr off, unsigned size)
     }
 
     if ((off >= 0x04 && off < 0x10) || (off >= 0xb4 && off < 0xd0) ||
-        (off >= 0x140 && off < 0x190)) {
+        (off >= 0x140 && off < 0x190) || (off >= 0x400 && off < 0x410)) {
         return v;
     }
 
@@ -528,10 +562,37 @@ static void mcf5249_mbar2_write(void *opaque, hwaddr off, uint64_t val,
                                 unsigned size)
 {
     MCF5249State *s = opaque;
+
+    if (off >= 0xc0 && off + size <= 0xc4) {
+        uint8_t clr[4] = { 0 };
+        raw_write(clr, off - 0xc0, val, size);
+        s->gpio_int_stat &= ~raw_read(clr, 0, 4);
+        mcf5249_intc_update(s);
+        return;
+    }
+    if (off >= 0xc4 && off + size <= 0xc8) {
+        raw_write(s->mbar2_raw, off, val, size);
+        s->gpio_int_en = raw_read(s->mbar2_raw, 0xc4, 4);
+        mcf5249_intc_update(s);
+        return;
+    }
+
     raw_write(s->mbar2_raw, off, val, size);
 
+    /* ADC (0x402 ADCONFIG, 0x406 ADVALUE): bit 6 enables/triggers, bit 7 clears/masks */
+    if (off == 0x402 && size == 2) {
+        if (val & 0x0080) {
+            s->adc_irq_pending = false;
+        } else if (val & 0x0040) {
+            raw_write(s->mbar2_raw, 0x406, 0x0800, 2);
+            s->adc_irq_pending = true;
+        }
+        mcf5249_intc_update(s);
+        return;
+    }
+
     if ((off < 0x10) || (off >= 0xb0 && off < 0xd0) ||
-        (off >= 0x140 && off < 0x190)) {
+        (off >= 0x140 && off < 0x190) || (off >= 0x400 && off < 0x410)) {
         return;
     }
     mcf5249_log_unimp(s, "mbar2", true, off, val, size);
@@ -547,6 +608,21 @@ static const MemoryRegionOps mcf5249_mbar2_ops = {
 
 /* --- Lifecycle & Init ------------------------------------------------------ */
 
+static void mcf5249_gpio0_tick(void *opaque)
+{
+    MCF5249State *s = opaque;
+
+    s->gpio0_level ^= 1;
+    if (s->gpio0_level) {
+        s->gpio_int_stat |= 1u;
+        if (s->gpio_int_en & 1u) {
+            s->gpio0_irqs++;
+        }
+        mcf5249_intc_update(s);
+    }
+    timer_mod_ns(s->gpio0_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 5000000);
+}
+
 static void mcf5249_soc_reset(DeviceState *dev)
 {
     MCF5249State *s = MCF5249_SOC(dev);
@@ -560,6 +636,11 @@ static void mcf5249_soc_reset(DeviceState *dev)
     memset(s->uip, 0, sizeof(s->uip));
     memset(s->uop, 0, sizeof(s->uop));
     memset(s->dma_divr, 0x0f, sizeof(s->dma_divr));
+    s->gpio0_level = 1;
+    s->gpio_int_stat = 0;
+    s->gpio_int_en = 0;
+    s->adc_irq_pending = false;
+    s->gpio0_irqs = 0;
     memset(s->mbar1_raw, 0, sizeof(s->mbar1_raw));
     memset(s->mbar2_raw, 0, sizeof(s->mbar2_raw));
     raw_write(s->mbar1_raw, 0x00, 0x80, 1); /* RSR: power-on reset */
@@ -567,6 +648,10 @@ static void mcf5249_soc_reset(DeviceState *dev)
     mcf5249_timer_reset(&s->timer[0]);
     mcf5249_timer_reset(&s->timer[1]);
     mcf5249_intc_update(s);
+    if (s->gpio0_timer) {
+        timer_mod_ns(s->gpio0_timer,
+                     qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 5000000);
+    }
 }
 
 static void mcf5249_soc_realize(DeviceState *dev, Error **errp)
@@ -593,6 +678,7 @@ static void mcf5249_soc_realize(DeviceState *dev, Error **errp)
 
     s->uart[0] = mcf_uart_create(s->pic[SIM_IRQ_UART0], serial_hd(0));
     s->uart[1] = mcf_uart_create(s->pic[SIM_IRQ_UART1], serial_hd(1));
+    s->gpio0_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, mcf5249_gpio0_tick, s);
 }
 
 static const Property mcf5249_soc_properties[] = {
@@ -642,7 +728,7 @@ void mcf5249_soc_exit_report(DeviceState *dev)
     MCF5249State *s = MCF5249_SOC(dev);
     fprintf(stderr,
             "cdj400: timer0_irqs=%" PRIu64 " timer1_irqs=%" PRIu64
-            " ipr=0x%08x imr=0x%08x unimp_logs=%u\n",
+            " gpio0_irqs=%" PRIu64 " ipr=0x%08x imr=0x%08x unimp_logs=%u\n",
             s->timer[0].irq_count, s->timer[1].irq_count,
-            s->ipr, s->imr, s->unimp_log_count);
+            s->gpio0_irqs, s->ipr, s->imr, s->unimp_log_count);
 }

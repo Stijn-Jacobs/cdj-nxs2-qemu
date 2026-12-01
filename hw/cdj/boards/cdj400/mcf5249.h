@@ -14,7 +14,7 @@
 #define MCF5249_MBAR1_BASE  0x40000000
 #define MCF5249_MBAR1_SIZE  0x800
 #define MCF5249_MBAR2_BASE  0x80000000
-#define MCF5249_MBAR2_SIZE  0x400
+#define MCF5249_MBAR2_SIZE  0x500
 
 /* Bus clock: 70 MHz (CLK_70M in service manual RRV3679 p. 54 / p. 72). */
 #define MCF5249_BUS_HZ      70000000

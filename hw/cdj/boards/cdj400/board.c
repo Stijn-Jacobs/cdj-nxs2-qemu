@@ -12,6 +12,7 @@
  *   0xD0000000 - 0xD000FFFF  CS3 TD242LP USB OTG (bring-up stub)
  */
 #include "mcf5249.h"
+#include "fpga.h"
 #include "qemu/error-report.h"
 #include "qemu/notify.h"
 #include "qemu/units.h"
@@ -33,14 +34,13 @@
 #define CDJ400_SRAM_SIZE    (96 * KiB)
 #define CDJ400_SDRAM_BASE   0x31000000
 #define CDJ400_SDRAM_SIZE   (32 * MiB)
-#define CDJ400_FPGA_BASE    0xc0000000
-#define CDJ400_FPGA_SIZE    (64 * KiB)
 #define CDJ400_USB_BASE     0xd0000000
 #define CDJ400_USB_SIZE     (64 * KiB)
 
 typedef struct CDJ400Board {
     M68kCPU *cpu;
     DeviceState *soc;
+    DeviceState *fpga;
     Notifier exit_notifier;
 } CDJ400Board;
 
@@ -75,6 +75,7 @@ static void cdj400_exit_report(Notifier *n, void *opaque)
     fprintf(stderr, "cdj400: exit pc=0x%08x sr=0x%04x vbr=0x%08x sp=0x%08x\n",
             env->pc, env->sr, env->vbr, env->aregs[7]);
     mcf5249_soc_exit_report(b->soc);
+    cdj400_fpga_exit_report(b->fpga);
 }
 
 static void cdj400_init(MachineState *machine)
@@ -110,8 +111,8 @@ static void cdj400_init(MachineState *machine)
     /* MCF5249 MBAR1 + MBAR2 peripherals. */
     cdj400_state.soc = mcf5249_soc_init(cpu, sysmem);
 
-    /* CS1 FPGA & CS3 USB OTG stubs (logged via -d unimp). */
-    create_unimplemented_device("cdj400.fpga", CDJ400_FPGA_BASE, CDJ400_FPGA_SIZE);
+    /* CS1 XC3S50 FPGA & CS3 TD242LP USB OTG stub (logged via -d unimp). */
+    cdj400_state.fpga = cdj400_fpga_init(sysmem);
     create_unimplemented_device("cdj400.td242lp", CDJ400_USB_BASE, CDJ400_USB_SIZE);
 
     if (!dinfo && machine->kernel_filename) {

@@ -114,6 +114,30 @@
           "name": "intc_init_table"
         },
         {
+          "address": "31013d84",
+          "name": "adc_read"
+        },
+        {
+          "address": "31013df8",
+          "name": "adc_isr"
+        },
+        {
+          "address": "31015460",
+          "name": "panel_init_5520"
+        },
+        {
+          "address": "31015bbc",
+          "name": "panel_tx_5bb0"
+        },
+        {
+          "address": "31049f54",
+          "name": "panel_gpio0_isr"
+        },
+        {
+          "address": "3104a000",
+          "name": "panel_rx_4a000"
+        },
+        {
           "address": "3108c088",
           "name": "qspi_tx_word"
         },
@@ -132,6 +156,14 @@
         {
           "address": "311069d8",
           "name": "tx_thread_schedule"
+        },
+        {
+          "address": "31108668",
+          "name": "irq_dispatch"
+        },
+        {
+          "address": "311086ac",
+          "name": "attach_interrupt"
         }
       ],
       "labels": [
@@ -150,6 +182,14 @@
         {
           "address": "310913d4",
           "name": "fpga_bitstream_data"
+        },
+        {
+          "address": "31ed4de4",
+          "name": "panel_tx_buf"
+        },
+        {
+          "address": "32378708",
+          "name": "irq_handler_table"
         }
       ],
       "comments": [
@@ -162,6 +202,21 @@
           "address": "31000db8",
           "type": "PLATE",
           "text": "Main firmware entry point jumped to by flash bootloader after COPY_INFORMATION copy and BSS clear."
+        },
+        {
+          "address": "31013df8",
+          "type": "PLATE",
+          "text": "ADC conversion-complete ISR (vector 0x7F = MBAR2 INTBASE 0x40 + 63): sets ADCONFIG bit 7 (0x80000402), reads ADVALUE (0x80000406 & 0x0FFF) into 0x31ED4824."
+        },
+        {
+          "address": "31015460",
+          "type": "PLATE",
+          "text": "Panel MCU boot handshake: waits for GPIO0 (0x80000003 bit 0) 1->0->1, reads 10 words from FPGA RX FIFO (0xC000000A), validates word[7]=0x0400, word[8]=0x0008, byte[18]=0x20 and carry-folded checksum byte[19], reads FPGA version 0xC000001E, enables GPIO_INT_EN bit 0."
+        },
+        {
+          "address": "31049f54",
+          "type": "PLATE",
+          "text": "Panel GPIO0 interrupt handler (vector 0x60 = MBAR2 INTBASE 0x40 + 32): clears GPIO_INT_STAT bit 0, verifies GPIO0==1, reads 12 words from 0xC000000A (sync 0xF164 / 0x7600 + checksum), then calls panel_tx_5bb0 (57 words to 0xC0000008)."
         },
         {
           "address": "3108c17c",
