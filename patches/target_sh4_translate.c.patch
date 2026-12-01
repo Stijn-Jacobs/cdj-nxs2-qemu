@@ -872,6 +872,19 @@ index c15c0802..a6e755ef 100644
      case 0x0073:
          /* MOVCO.L
           *     LDST -> T
+@@ -1611,10 +2260,10 @@ static void _decode_opc(DisasContext * ctx)
+         return;
+     case 0x4004: /* rotl Rn */
+         tcg_gen_rotli_i32(REG(B11_8), REG(B11_8), 1);
+-        tcg_gen_andi_i32(cpu_sr_t, REG(B11_8), 0);
++        tcg_gen_andi_i32(cpu_sr_t, REG(B11_8), 1);
+         return;
+     case 0x4005: /* rotr Rn */
+-        tcg_gen_andi_i32(cpu_sr_t, REG(B11_8), 0);
++        tcg_gen_andi_i32(cpu_sr_t, REG(B11_8), 1);
+         tcg_gen_rotri_i32(REG(B11_8), REG(B11_8), 1);
+         return;
+     case 0x4000: /* shll Rn */
 @@ -1794,12 +2443,90 @@ static void _decode_opc(DisasContext * ctx)
      ctx->base.is_jmp = DISAS_NORETURN;
  }
