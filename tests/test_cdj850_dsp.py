@@ -13,6 +13,7 @@ COMMON = r"""
 #define DSP_TEST_COMMON
 #include <stdint.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -31,7 +32,7 @@ static void timer_mod(QEMUTimer *t, int64_t ns) {}
 """
 AUDIO = r"""
 typedef struct CdjHostAudio { int unused; } CdjHostAudio;
-typedef struct CdjHostAudioCfg { const char *env, *voice, *label, *source; } CdjHostAudioCfg;
+typedef struct CdjHostAudioCfg { const char *env, *voice, *label, *source; unsigned rate; } CdjHostAudioCfg;
 static unsigned audio_frames;
 static CdjHostAudio *cdj_host_audio_open(const CdjHostAudioCfg *cfg) { return NULL; }
 static void cdj_host_audio_put(CdjHostAudio *a, int16_t l, int16_t r) { audio_frames++; }
@@ -277,6 +278,86 @@ int main(int argc, char **argv)
     step_one(d);
     assert(d->r[3] == 0x15 && d->r[2] == 0x10);
 
+    /* MPYI #xxxx,S,D (0000 0001 0100 0001 11qq dkxx + immediate) is not
+     * ADD #xxxx,D. P:0d69 0x0141c8 0x195cc5 = MPYI #$195cc5,X0,B */
+    d->x0 = 0x400000; d->b = pack_acc24(0x111111);
+    d->pc = 0; d->p[0] = 0x0141c8; d->p[1] = 0x195cc5;
+    step_one(d);
+    assert(d->b == (pack_acc24(0x195cc5) >> 1) && d->pc == 2);
+    /* 0x0141c6 = MACI -#$400000,X0,A */
+    d->a = pack_acc24(0x400000);
+    d->pc = 0; d->p[0] = 0x0141c6; d->p[1] = 0x400000;
+    step_one(d);
+    assert(d->a == pack_acc24(0x200000) && d->pc == 2);
+
+    /* A TX interrupt that comes due while ORI #3,MR masks it is taken once
+     * the mask drops, and the next slot's interrupt still arrives. */
+    d->x_io[XIO_ESAI_TCR] = 0x400001;
+    d->slot_budget = 2;
+    d->p[0x38] = 0x0bf080; d->p[0x39] = 0x200;
+    d->p[0x200] = 0x000008; /* INC A */
+    d->p[0x201] = 0x000004; /* RTI */
+    d->p[0x100] = 0x0003f8; /* ORI #3,MR */
+    d->p[0x101] = 0x000000;
+    d->p[0x102] = 0x00fcb8; /* ANDI #$FC,MR */
+    d->p[0x103] = 0x0c0103; /* park */
+    d->pc = 0x100; d->sr = 0; d->a = 0;
+    dsp_run_slot(d);
+    assert(d->a == 0 && d->pc == 0x102);
+    dsp_run_slot(d);
+    assert(d->a == 2 && d->pc == 0x103 && d->sp == 0);
+    /* The same inside a REP: it is taken when the repeat ends. */
+    d->p[0x100] = 0x0604a0; /* REP #4 */
+    d->p[0x101] = 0x000009; /* INC B */
+    d->p[0x102] = 0x0c0102; /* park */
+    d->pc = 0x100; d->a = 0; d->b = 0;
+    dsp_run_slot(d);
+    assert(d->a == 0 && d->b == 1);
+    dsp_run_slot(d);
+    assert(d->a == 0 && d->b == 3);
+    dsp_run_slot(d);
+    assert(d->a == 2 && d->b == 4 && d->pc == 0x102);
+    d->x_io[XIO_ESAI_TCR] = 0;
+
+    /* Idle skip: whole passes only, the signed pass count in A never taken
+     * past $7FFFFF, and the same state as running the passes. */
+    d->x1 = 0x030000;
+    d->a = 0xFF800000000000ULL;
+    assert(dsp_idle_skip(d, 65, 6) == 60 && d->a == 0xFF9E0000000000ULL);
+    assert(dsp_idle_skip(d, 605, 6) == 450 && d->a == 0x007F0000000000ULL);
+    d->a = 0x007A0000000000ULL;
+    assert(dsp_idle_skip(d, 600, 6) == 6 && d->a == 0x007D0000000000ULL);
+    d->a = 0x00800000000000ULL;
+    assert(dsp_idle_skip(d, 600, 6) == 0);
+    d->p[0xc4a] = 0x56ac00; /* MOVE X:<$2C,A */
+    d->p[0xc4b] = 0x250300; /* MOVE #$3,X1 */
+    d->p[0xc4c] = 0x200060; /* ADD X1,A */
+    d->p[0xc4d] = 0x000000;
+    d->p[0xc4e] = 0x542c00; /* MOVE A1,X:<$2C */
+    d->p[0xc4f] = 0x0c0c4a;
+    {
+        uint64_t a[2];
+        uint32_t count[2], pc[2];
+        int skip;
+
+        for (skip = 0; skip < 2; skip++) {
+            d->idle_pc = skip ? 0xc4d : 0;
+            d->idle_seen = false;
+            d->pc = 0xc4a; d->x[0x2c] = 0xf00000; d->sr = 0;
+            dsp_run_cycles(d, 301);
+            a[skip] = d->a; count[skip] = d->x[0x2c]; pc[skip] = d->pc;
+        }
+        assert(a[0] == a[1] && count[0] == count[1] && pc[0] == pc[1]);
+        assert(count[1] == 0x860000);
+    }
+    d->idle_pc = 0;
+
+    /* WAIT is $000086 and STOP is $000087. */
+    d->pc = 0; d->p[0] = 0x000086;
+    step_one(d);
+    assert(d->wait_mode && !d->stop_mode);
+    d->wait_mode = false;
+
     /* Instruction cache invalidation on P-RAM overwrite:
      * 1) Overwriting an already-executed 1-word opcode via mem_write_p(). */
     d->pc = 0x40; d->x0 = 0x111111; d->y0 = 0x222222; d->a = 0;
@@ -306,12 +387,12 @@ int main(int argc, char **argv)
     mem_write_p(d, 0x51, DSP_BOOT_ROM);
     d->pc = 0x50;
     assert(!step_one(d) && d->halted && d->boot_state == BOOT_COUNT);
-    /* Upload 2 words @P:0x40: TFR X0,A (0x200041), STOP (0x000086). */
+    /* Upload 2 words @P:0x40: TFR X0,A (0x200041), STOP (0x000087). */
     const uint8_t seg[] = {
         0x00, 0x00, 0x02,  /* count = 2 */
         0x00, 0x00, 0x40,  /* addr/entry = 0x40 */
         0x20, 0x00, 0x41,  /* TFR X0,A */
-        0x00, 0x00, 0x86,  /* STOP */
+        0x00, 0x00, 0x87,  /* STOP */
     };
     for (size_t i = 0; i < sizeof(seg); i++) {
         dsp56300_shi_tx(seg[i]);
