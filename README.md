@@ -107,7 +107,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | **CDJ-900** | 🧪 Experimental | Loads and plays from USB; its display shows the overview, playhead and time. |
 | **CDJ-2000** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
 | **CDJ-850** | 🧪 Experimental | Browses and plays from USB, with sound in real time. CUE, loops, tempo fader and jog work. The virtual deck shows the blue display and jog readout. |
-| **CDJ-350** | 🧪 Experimental | The CDJ-850's MAIN board with its own panel. Browses and plays from USB, below real time (about 0.35-0.6x, depending on the host). PLAY, CUE, loops with LOOP DIVIDE, BPM LOCK, tempo fader and PC mode work. The virtual deck shows its display, indicators and lamps. |
+| **CDJ-350** | 🧪 Experimental | The CDJ-850's MAIN board with its own panel. Browses and plays from USB, with sound in real time. PLAY, CUE, loops with LOOP DIVIDE, BPM LOCK, tempo fader and PC mode work. The virtual deck shows its display, indicators and lamps. |
 
 <!-- feature-matrix:start -->
 <details>
@@ -121,7 +121,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Playback** | | | | | | | | | | |
 | Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ✅ | ✅ |
-| Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · |
+| Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ |
 | **Display** | | | | | | | | | | |
 | Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · |
 | Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
