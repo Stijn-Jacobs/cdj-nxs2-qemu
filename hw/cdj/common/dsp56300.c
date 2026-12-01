@@ -79,6 +79,8 @@
 #define XIO_ESAI_RCR    IO_OFF(0xFFFFB7)
 #define XIO_ESAI_RCCR   IO_OFF(0xFFFFB8)
 /* Y peripherals */
+#define YIO_ESAI1_RX0   IO_OFF(0xFFFF88)
+#define YIO_ESAI1_RCR   IO_OFF(0xFFFF97)
 #define YIO_PEDR        IO_OFF(0xFFFF9D)
 #define YIO_PEDDR       IO_OFF(0xFFFF9E)
 #define YIO_PECR        IO_OFF(0xFFFF9F)
@@ -244,8 +246,8 @@ typedef struct {
     uint32_t shi_tx_word;
     unsigned shi_tx_bytes_left;
 
-    /* SSI -> ESAI RX FIFOs (0 = SSI0/RX0, 1 = SSI1/RX1) */
-    DspFifo ssi_rx[2];
+    /* SSI / FPGA -> ESAI RX FIFOs (0..3 = RX0..RX3) */
+    DspFifo ssi_rx[4];
 
     /* Audio output */
     CdjHostAudio *audio_sink;
@@ -298,7 +300,7 @@ typedef struct {
     uint32_t main_pfdr;         /* atomic mirror: (pfdrh << 16) | pfdrl */
 #ifndef DSP_TEST_COMMON
     QemuMutex lock;             /* protects DSP core state & SHI FIFOs */
-    QemuMutex rx_lock;          /* leaf lock for ssi_rx[0..1] & esai_rx_words */
+    QemuMutex rx_lock;          /* leaf lock for ssi_rx[0..3] & esai_rx_words */
     QemuMutex irq_lock;         /* leaf lock for irq7_q */
     QEMUBH *irq_bh;
     uint8_t irq7_q[32];
@@ -3496,7 +3498,7 @@ static void dsp_run_slot(Dsp56300 *d)
      * exactly 84 words per block (LFSR at P:$3CD..$3DF) before it
      * clears RIE and can request the next block. */
     if ((rcr & 1) && (!(rcr & (1u << 22)) || dsp_esai_irq_ready(d))) {
-        uint32_t w0 = 0, w1 = 0;
+        uint32_t w0 = 0, w1 = 0, w2 = 0, w3 = 0;
         bool have = false;
         bool need1 = (rcr & 2u) != 0;
 #ifndef DSP_TEST_COMMON
@@ -3512,6 +3514,12 @@ static void dsp_run_slot(Dsp56300 *d)
             fifo_pop(&d->ssi_rx[0], &w0);
             if (need1) {
                 fifo_pop(&d->ssi_rx[1], &w1);
+            }
+            if ((rcr & 4u) && d->ssi_rx[2].count > 0) {
+                fifo_pop(&d->ssi_rx[2], &w2);
+            }
+            if ((rcr & 8u) && d->ssi_rx[3].count > 0) {
+                fifo_pop(&d->ssi_rx[3], &w3);
             }
             have = true;
 #ifndef DSP_TEST_COMMON
@@ -3532,6 +3540,11 @@ static void dsp_run_slot(Dsp56300 *d)
         if (have) {
             d->x_io[XIO_ESAI_RX0] = w0;
             d->x_io[XIO_ESAI_RX1] = w1;
+            d->x_io[XIO_ESAI_RX2] = w2;
+            d->x_io[XIO_ESAI_RX3] = w3;
+            if (d->ops.esai1_rx0_valid && (d->y_io[YIO_ESAI1_RCR] & 1u)) {
+                d->y_io[YIO_ESAI1_RX0] = 0xFFFFFFu;
+            }
             d->esai_rx_pending = rcr & 0xF;
             d->x_io[XIO_ESAI_SAISR] &= ~SAISR_RFS;
             if (d->tfs_slot) {
@@ -3983,11 +3996,14 @@ void dsp56300_set_pf(uint16_t pfdrh, uint16_t pfdrl)
 #endif
 }
 
-void dsp56300_esai_rx_push_pair(bool has0, uint32_t w0, bool has1, uint32_t w1)
+void dsp56300_esai_rx_push_quad(uint8_t mask, uint32_t w0, uint32_t w1,
+                                uint32_t w2, uint32_t w3)
 {
     Dsp56300 *d = dsp;
+    const uint32_t words[4] = { w0, w1, w2, w3 };
 
-    if (!d || (!has0 && !has1)) {
+    mask &= 0x0Fu;
+    if (!d || !mask) {
         return;
     }
 #ifndef DSP_TEST_COMMON
@@ -3995,13 +4011,11 @@ void dsp56300_esai_rx_push_pair(bool has0, uint32_t w0, bool has1, uint32_t w1)
         qemu_mutex_lock(&d->rx_lock);
     }
 #endif
-    if (has0) {
-        d->esai_rx_words++;
-        fifo_push(&d->ssi_rx[0], w0);
-    }
-    if (has1) {
-        d->esai_rx_words++;
-        fifo_push(&d->ssi_rx[1], w1);
+    for (unsigned i = 0; i < 4; i++) {
+        if (mask & (1u << i)) {
+            d->esai_rx_words++;
+            fifo_push(&d->ssi_rx[i], words[i]);
+        }
     }
 #ifndef DSP_TEST_COMMON
     if (d->threaded) {
@@ -4010,12 +4024,22 @@ void dsp56300_esai_rx_push_pair(bool has0, uint32_t w0, bool has1, uint32_t w1)
 #endif
 }
 
+void dsp56300_esai_rx_push_pair(bool has0, uint32_t w0, bool has1, uint32_t w1)
+{
+    dsp56300_esai_rx_push_quad((has0 ? 1u : 0u) | (has1 ? 2u : 0u),
+                               w0, w1, 0, 0);
+}
+
 void dsp56300_esai_rx_push(unsigned ch, uint32_t word24)
 {
-    if (ch > 1) {
+    if (ch >= 4) {
         return;
     }
-    dsp56300_esai_rx_push_pair(ch == 0, word24, ch == 1, word24);
+    dsp56300_esai_rx_push_quad((uint8_t)(1u << ch),
+                               ch == 0 ? word24 : 0,
+                               ch == 1 ? word24 : 0,
+                               ch == 2 ? word24 : 0,
+                               ch == 3 ? word24 : 0);
 }
 
 unsigned dsp56300_esai_rx_count(unsigned ch)
@@ -4023,7 +4047,7 @@ unsigned dsp56300_esai_rx_count(unsigned ch)
     Dsp56300 *d = dsp;
     unsigned count;
 
-    if (!d || ch > 1) {
+    if (!d || ch >= 4) {
         return 0;
     }
 #ifndef DSP_TEST_COMMON
@@ -4064,8 +4088,9 @@ void dsp56300_init_ops(const Dsp56300BoardOps *ops)
 
     {
         const char *e = getenv("CDJ850_DSP_IPS");
+        unsigned default_budget = d->ops.slot_budget ? d->ops.slot_budget : 1024;
 
-        d->slot_budget = e && atoi(e) > 0 ? (unsigned)atoi(e) : 1024;
+        d->slot_budget = e && atoi(e) > 0 ? (unsigned)atoi(e) : default_budget;
     }
     {
         const char *e = getenv("CDJ850_DSP_IDLE_PC");

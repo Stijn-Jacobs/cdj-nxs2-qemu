@@ -81,6 +81,10 @@ Firmware-side findings live in [cdj400.md](cdj400.md) and
 - **Audio DSP (`IC105` DSP56371) & FPGA (`IC106` XC3S50):**
   - Programs for both Audio DSP and FPGA are stored inside MAIN flash and downloaded at power-on (PDF p. 31).
   - Signals: `QSPISCK`, `QSPISO`, `DSPSIN`, `XDSPCS`, `DSPRST`, `DSPDREQ`, `FPGASCLK`, `FPGALRCK`, `FPGASDATA`, `SRVSCLK`, `BCK`.
+  - `IC106` sends `DATAL1`/`DATAR1` to `IC105` ESAI0 `SDI0`/`SDI1`
+    (pins 80/1), and `DATAL2`/`DATAR2` to `SDI2`/`SDI3` (pins 4/5).
+    `VALID` goes to ESAI1 `SDI0` (pin 59). The MAIN `PLAY` signal
+    drives DSP `PF10` (pin 23).
 - **Panel Link (`MAIN CN103` ↔ `PNLB CN1108`):**
   - Serial lines: `TXD`, `RXD`, `SCLK`, `DISPRESET` (`TSCLK`/`TSI`/`TSO`/`TSCS` in waveform labels, PDF p. 73).
   - Jog quadrature `JOG1`/`JOG2`, touch `TCH`, USB-A host lines `USBA_P`/`USBA_N`, `USBPE`, `USBPFLG`.

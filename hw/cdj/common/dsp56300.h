@@ -20,6 +20,8 @@ typedef struct Dsp56300BoardOps {
     const char *voice;          /* host audio voice name */
     const char *vmstate_name;   /* VMState identifier */
     uint32_t default_idle_pc;   /* idle-skip PC, 0 = disabled */
+    unsigned slot_budget;      /* instructions per ESAI slot, 0 = shared default */
+    bool esai1_rx0_valid;       /* RX0 of ESAI1 carries a data-valid strobe */
     void (*set_dspdreq)(void *opaque, bool level);
     bool (*get_dspdreq)(void *opaque);
     void (*notify_rx_space)(void *opaque);
@@ -37,6 +39,8 @@ void dsp56300_shi_cs(bool active);
 void dsp56300_set_pf(uint16_t pfdrh, uint16_t pfdrl);
 void dsp56300_esai_rx_push(unsigned ch, uint32_t word24);
 void dsp56300_esai_rx_push_pair(bool has0, uint32_t w0, bool has1, uint32_t w1);
+void dsp56300_esai_rx_push_quad(uint8_t mask, uint32_t w0, uint32_t w1,
+                                uint32_t w2, uint32_t w3);
 unsigned dsp56300_esai_rx_count(unsigned ch);
 
 #endif

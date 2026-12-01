@@ -122,6 +122,7 @@ struct MCF5249State {
     bool dsp_dreq;
     bool dsp_cs_active;
     bool dsp_rst_released;
+    uint8_t dsp_play;
 
     /* Byte-backed storage for MBAR1 config/DMA/QSPI and all of MBAR2 */
     uint8_t mbar1_raw[MCF5249_MBAR1_SIZE];
@@ -782,6 +783,11 @@ static void mcf5249_mbar2_write(void *opaque, hwaddr off, uint64_t val,
         }
     }
 
+    /* DSP PLAY (PF10): MBAR2 +0xB7 bit 6 (GPIO38, high = audio enabled) */
+    if (off <= 0xb7 && off + size > 0xb7) {
+        qatomic_set(&s->dsp_play, (s->mbar2_raw[0xb7] & 0x40) != 0);
+    }
+
     if ((off < 0x10) || (off >= 0xb0 && off < 0xd0) ||
         (off >= 0x140 && off < 0x190) || (off >= 0x400 && off < 0x410)) {
         return;
@@ -866,6 +872,7 @@ static void mcf5249_soc_reset(DeviceState *dev)
     s->dsp_dreq = false;
     s->dsp_cs_active = false;
     s->dsp_rst_released = false;
+    qatomic_set(&s->dsp_play, 0);
     memset(s->mbar1_raw, 0, sizeof(s->mbar1_raw));
     memset(s->mbar2_raw, 0, sizeof(s->mbar2_raw));
     raw_write(s->mbar1_raw, 0x00, 0x80, 1); /* RSR: power-on reset */
@@ -966,6 +973,12 @@ void mcf5249_soc_set_dsp_dreq(DeviceState *dev, bool level)
 {
     MCF5249State *s = MCF5249_SOC(dev);
     s->dsp_dreq = level;
+}
+
+bool mcf5249_soc_get_dsp_play(DeviceState *dev)
+{
+    MCF5249State *s = MCF5249_SOC(dev);
+    return qatomic_read(&s->dsp_play) != 0;
 }
 
 static void mcf5249_set_gpio_pin(MCF5249State *s, unsigned bit, uint8_t *pin,

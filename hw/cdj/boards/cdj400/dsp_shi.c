@@ -38,13 +38,22 @@ static bool cdj400_dsp_get_dreq(void *opaque)
     return d->dreq_pin;
 }
 
+static bool cdj400_dsp_is_play_held(void *opaque)
+{
+    CDJ400DspShiState *d = opaque;
+    return d->soc && mcf5249_soc_get_dsp_play(d->soc);
+}
+
 static const Dsp56300BoardOps cdj400_dsp_ops = {
     .label = "cdj400-dsp",
     .voice = "cdj400-dsp-esai0",
     .vmstate_name = "cdj400-dsp56300",
-    .default_idle_pc = 0,
+    .default_idle_pc = 0x0c0d,
+    .slot_budget = 384,
+    .esai1_rx0_valid = true,
     .set_dspdreq = cdj400_dsp_set_dreq,
     .get_dspdreq = cdj400_dsp_get_dreq,
+    .is_play_held = cdj400_dsp_is_play_held,
     .opaque = &dsp_shi,
 };
 

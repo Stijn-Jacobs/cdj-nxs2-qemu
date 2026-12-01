@@ -90,7 +90,8 @@ struct CDJ400FPGAState {
     uint32_t audio_fifo[FPGA_AUDIO_CAPACITY];
     unsigned audio_head;
     unsigned audio_count;
-    unsigned audio_fraction;
+    uint64_t audio_fraction;
+    int64_t audio_last_ns;
     bool audio_half_full;
     uint16_t audio_half;
     uint16_t audio_status;
@@ -135,21 +136,29 @@ static void fpga_audio_write(CDJ400FPGAState *s, uint16_t sample)
 static void fpga_audio_tick(void *opaque)
 {
     CDJ400FPGAState *s = opaque;
-    unsigned frames;
+    const uint64_t pair_period = 2 * NANOSECONDS_PER_SECOND;
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    uint64_t samples = (uint64_t)MAX(now - s->audio_last_ns, 0) *
+                       FPGA_AUDIO_RATE + s->audio_fraction;
+    unsigned pairs = MIN(samples / pair_period, s->audio_count / 2);
 
-    s->audio_fraction += FPGA_AUDIO_RATE;
-    frames = MIN(s->audio_fraction / 1000, s->audio_count);
-    s->audio_fraction %= 1000;
+    s->audio_last_ns = now;
+    s->audio_fraction = samples % pair_period;
 
-    for (unsigned i = 0; i < frames; i++) {
-        uint32_t frame = s->audio_fifo[s->audio_head];
+    /* Each ESAI transfer carries two consecutive stereo PCM frames. */
+    for (unsigned i = 0; i < pairs; i++) {
+        unsigned next = (s->audio_head + 1) % FPGA_AUDIO_CAPACITY;
+        uint32_t first = s->audio_fifo[s->audio_head];
+        uint32_t second = s->audio_fifo[next];
 
-        s->audio_head = (s->audio_head + 1) % FPGA_AUDIO_CAPACITY;
-        dsp56300_esai_rx_push_pair(true, (frame >> 16) << 8,
-                                   true, (frame & 0xffff) << 8);
+        s->audio_head = (next + 1) % FPGA_AUDIO_CAPACITY;
+        dsp56300_esai_rx_push_quad(0x0f, (first >> 16) << 8,
+                                   (first & 0xffff) << 8,
+                                   (second >> 16) << 8,
+                                   (second & 0xffff) << 8);
     }
-    s->audio_count -= frames;
-    s->audio_frames_sent += frames;
+    s->audio_count -= pairs * 2;
+    s->audio_frames_sent += pairs * 2;
 
     /* FPGADREQ requests a refill as space becomes available. */
     if (!(s->regs[1] & FPGA_AUDIO_IRQ_MASK) &&
@@ -157,8 +166,7 @@ static void fpga_audio_tick(void *opaque)
         s->audio_status |= FPGA_AUDIO_IRQ_REFILL;
         fpga_audio_update_irq(s);
     }
-    timer_mod(s->audio_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
-                              SCALE_MS);
+    timer_mod(s->audio_timer, now + SCALE_MS);
 }
 
 static uint8_t panel_checksum(const uint8_t *buf, int len)
@@ -469,11 +477,11 @@ static void cdj400_fpga_reset(DeviceState *dev)
     memset(s->regs, 0, sizeof(s->regs));
     s->regs[1] = FPGA_AUDIO_IRQ_MASK;
     s->audio_fraction = 0;
+    s->audio_last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->audio_frames_sent = 0;
     fpga_audio_reset_fifo(s);
     fpga_parse_key_events(s);
-    timer_mod(s->audio_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
-                              SCALE_MS);
+    timer_mod(s->audio_timer, s->audio_last_ns + SCALE_MS);
 }
 
 static void cdj400_fpga_realize(DeviceState *dev, Error **errp)

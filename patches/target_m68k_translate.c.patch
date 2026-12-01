@@ -1,0 +1,122 @@
+diff --git a/target/m68k/translate.c b/target/m68k/translate.c
+index 138c89d..277a359 100644
+--- a/target/m68k/translate.c
++++ b/target/m68k/translate.c
+@@ -5397,7 +5397,7 @@ static inline TCGv gen_mac_extract_word(DisasContext *s, TCGv val, int upper)
+             tcg_gen_andi_i32(tmp, val, 0xffff0000);
+         else
+             tcg_gen_shli_i32(tmp, val, 16);
+-    } else if (s->env->macsr & MACSR_SU) {
++    } else if (!(s->env->macsr & MACSR_SU)) {
+         if (upper)
+             tcg_gen_sari_i32(tmp, val, 16);
+         else
+@@ -5437,7 +5437,8 @@ DISAS_INSN(mac)
+     ext = read_im16(env, s);
+ 
+     acc = ((insn >> 7) & 1) | ((ext >> 3) & 2);
+-    dual = ((insn & 0x30) != 0 && (ext & 3) != 0);
++    /* With load, the low extension bits select Ry. */
++    dual = (insn & 0x30) == 0 && (ext & 3) != 0;
+     if (dual && !m68k_feature(s->env, M68K_FEATURE_CF_EMAC_B)) {
+         disas_undef(env, s, insn);
+         return;
+@@ -5445,8 +5446,11 @@ DISAS_INSN(mac)
+     if (insn & 0x30) {
+         /* MAC with load.  */
+         tmp = gen_lea(env, s, insn, OS_LONG);
+-        addr = tcg_temp_new();
+-        tcg_gen_and_i32(addr, tmp, QREG_MAC_MASK);
++        addr = tmp;
++        if (ext & 0x20) {
++            addr = tcg_temp_new();
++            tcg_gen_and_i32(addr, tmp, QREG_MAC_MASK);
++        }
+         /*
+          * Load the value now to ensure correct exception behavior.
+          * Perform writeback after reading the MAC inputs.
+@@ -5454,7 +5458,7 @@ DISAS_INSN(mac)
+         loadval = gen_load(s, OS_LONG, addr, 0, IS_USER(s));
+ 
+         acc ^= 1;
+-        rx = (ext & 0x8000) ? AREG(ext, 12) : DREG(insn, 12);
++        rx = (ext & 0x8000) ? AREG(ext, 12) : DREG(ext, 12);
+         ry = (ext & 8) ? AREG(ext, 0) : DREG(ext, 0);
+     } else {
+         loadval = addr = NULL_QREG;
+@@ -5483,7 +5487,7 @@ DISAS_INSN(mac)
+     if (s->env->macsr & MACSR_FI) {
+         gen_helper_macmulf(s->mactmp, tcg_env, rx, ry);
+     } else {
+-        if (s->env->macsr & MACSR_SU)
++        if (!(s->env->macsr & MACSR_SU))
+             gen_helper_macmuls(s->mactmp, tcg_env, rx, ry);
+         else
+             gen_helper_macmulu(s->mactmp, tcg_env, rx, ry);
+@@ -5492,7 +5496,11 @@ DISAS_INSN(mac)
+             tcg_gen_shli_i64(s->mactmp, s->mactmp, 1);
+             break;
+         case 3:
+-            tcg_gen_shri_i64(s->mactmp, s->mactmp, 1);
++            if (s->env->macsr & MACSR_SU) {
++                tcg_gen_shri_i64(s->mactmp, s->mactmp, 1);
++            } else {
++                tcg_gen_sari_i64(s->mactmp, s->mactmp, 1);
++            }
+             break;
+         }
+     }
+@@ -5516,14 +5524,15 @@ DISAS_INSN(mac)
+     }
+ #endif
+ 
+-    if (insn & 0x100)
++    /* The extension word selects MAC or MSAC in both addressing forms. */
++    if (ext & 0x0100)
+         tcg_gen_sub_i64(MACREG(acc), MACREG(acc), s->mactmp);
+     else
+         tcg_gen_add_i64(MACREG(acc), MACREG(acc), s->mactmp);
+ 
+     if (s->env->macsr & MACSR_FI)
+         gen_helper_macsatf(tcg_env, tcg_constant_i32(acc));
+-    else if (s->env->macsr & MACSR_SU)
++    else if (!(s->env->macsr & MACSR_SU))
+         gen_helper_macsats(tcg_env, tcg_constant_i32(acc));
+     else
+         gen_helper_macsatu(tcg_env, tcg_constant_i32(acc));
+@@ -5555,7 +5564,7 @@ DISAS_INSN(mac)
+             tcg_gen_add_i64(MACREG(acc), MACREG(acc), s->mactmp);
+         if (s->env->macsr & MACSR_FI)
+             gen_helper_macsatf(tcg_env, tcg_constant_i32(acc));
+-        else if (s->env->macsr & MACSR_SU)
++        else if (!(s->env->macsr & MACSR_SU))
+             gen_helper_macsats(tcg_env, tcg_constant_i32(acc));
+         else
+             gen_helper_macsatu(tcg_env, tcg_constant_i32(acc));
+@@ -5598,7 +5607,7 @@ DISAS_INSN(from_mac)
+         gen_helper_get_macf(rx, tcg_env, acc);
+     } else if ((s->env->macsr & MACSR_OMC) == 0) {
+         tcg_gen_extrl_i64_i32(rx, acc);
+-    } else if (s->env->macsr & MACSR_SU) {
++    } else if (!(s->env->macsr & MACSR_SU)) {
+         gen_helper_get_macs(rx, acc);
+     } else {
+         gen_helper_get_macu(rx, acc);
+@@ -5669,7 +5678,7 @@ DISAS_INSN(to_mac)
+     if (s->env->macsr & MACSR_FI) {
+         tcg_gen_ext_i32_i64(acc, val);
+         tcg_gen_shli_i64(acc, acc, 8);
+-    } else if (s->env->macsr & MACSR_SU) {
++    } else if (!(s->env->macsr & MACSR_SU)) {
+         tcg_gen_ext_i32_i64(acc, val);
+     } else {
+         tcg_gen_extu_i32_i64(acc, val);
+@@ -5702,7 +5711,7 @@ DISAS_INSN(to_mext)
+     acc = tcg_constant_i32((insn & 0x400) ? 2 : 0);
+     if (s->env->macsr & MACSR_FI)
+         gen_helper_set_mac_extf(tcg_env, val, acc);
+-    else if (s->env->macsr & MACSR_SU)
++    else if (!(s->env->macsr & MACSR_SU))
+         gen_helper_set_mac_exts(tcg_env, val, acc);
+     else
+         gen_helper_set_mac_extu(tcg_env, val, acc);

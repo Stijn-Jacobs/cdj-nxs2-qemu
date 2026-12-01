@@ -388,6 +388,14 @@
           "name": "audio_ring_base"
         },
         {
+          "address": "3209a088",
+          "name": "mp3_decoded_frame_count"
+        },
+        {
+          "address": "3209e238",
+          "name": "mp3_decoded_pcm_ptr"
+        },
+        {
           "address": "31ed4824",
           "name": "adc_last_sample"
         },
@@ -466,7 +474,12 @@
         {
           "address": "3106a7d0",
           "type": "PLATE",
-          "text": "Arms the FPGA audio refill path: enables GPIO2 falling-edge interrupt (0x800000C4 bit 10) and clears bit 0 of FPGA +0x02."
+          "text": "Arms the FPGA audio refill path: enables GPIO2 falling-edge interrupt (0x800000C4 bit 10), clears bit 0 of FPGA +0x02, and drives DSP PLAY high via GPIO38 (0x800000B7 bit 6, DSP PF10)."
+        },
+        {
+          "address": "3106a898",
+          "type": "PLATE",
+          "text": "Resets the FPGA audio path. Clears GPIO38 (0x800000B7 bit 6) to drive DSP PLAY low, then sets FPGA +0x00 bit 0."
         },
         {
           "address": "3107fb60",
@@ -476,7 +489,7 @@
         {
           "address": "3108b73c",
           "type": "PLATE",
-          "text": "Submits DMA1 from the audio ring to FPGA +0x04, with byte count equal to four times the frame count and DCR 0x80450000 (incrementing 32-bit RAM source, fixed 16-bit destination, software start, interrupt). Writes the stream position to FPGA +0x14."
+          "text": "Submits DMA1 from the audio ring to FPGA +0x04, with byte count equal to four times the frame count and DCR 0x80450000 (incrementing 32-bit RAM source, fixed 16-bit destination, software start, interrupt). Writes the stream position to FPGA +0x14. Stereo tone traces at entry match the corrected MP3 decoder output."
         },
         {
           "address": "3108b87c",
@@ -491,7 +504,7 @@
         {
           "address": "3108bdb0",
           "type": "PLATE",
-          "text": "Downloads 4 SHI Mode-5 bootstrap segments (0x3108DC88, 0x3108DCAC, 0x3108DDBC, 0x3108E844; 14,142 bytes total) to IC105 DSPC56371 over QSPI (XDSPCS=0x80000004 bit 5, DSPRST=0x800000B5 bit 2) and checks DSPDREQ (0x800000B3 bit 7): 1 after seg2, 0 after seg3, 1 after seg4."
+          "text": "Downloads 4 SHI Mode-5 bootstrap segments (0x3108DC88, 0x3108DCAC, 0x3108DDBC, 0x3108E844; 14,142 bytes total) to IC105 DSPC56371 over QSPI (XDSPCS=0x80000004 bit 5, DSPRST=0x800000B5 bit 2) and checks DSPDREQ (0x800000B3 bit 7): 1 after seg2, 0 after seg3, 1 after seg4. Segment 4 contains the SHI idle pass counter at DSP P:$0C0C–0C0E; the emulator recognizes the NOP at P:$0C0D."
         },
         {
           "address": "3108c17c",
@@ -502,6 +515,16 @@
           "address": "3108c378",
           "type": "PLATE",
           "text": "Active-low FPGA FPGADREQ on GPIO2 (vector 0x62). Acknowledges GPIO bit 10, tests FPGA +0x02 bits 15:14, acknowledges them at +0x0E and checks +0x06 for FIFO space. Normal refill submits 0xC4 frames (784 bytes) and advances the read pointer by 0x310."
+        },
+        {
+          "address": "310a9000",
+          "type": "PLATE",
+          "text": "MP3 decode path invokes the SRAM1 decoder. At 0x10006CDA, MAC.L with load multiplies D6 by D4 into ACC3 and loads (A0)+ into D6. At 0x10006D20 and 0x10006D48, MSAC.L subtracts the product, selected by bit 8 of the extension word. Treating MSAC as MAC corrupts PCM in the synthesis filter."
+        },
+        {
+          "address": "310a9132",
+          "type": "EOL",
+          "text": "Return from SRAM1 MP3 decoder at 0x100082A4. *0x3209E238 points to interleaved big-endian stereo PCM and *0x3209A088 is the frame count (1152 for the 44.1 kHz MPEG-1 Layer III fixture). Verified here before the audio ring and DMA1."
         },
         {
           "address": "310b2abe",
