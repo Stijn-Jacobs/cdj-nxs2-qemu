@@ -289,6 +289,13 @@ typedef struct {
     uint32_t idle_pc;
     bool idle_seen, idle_dirty;
     uint8_t idle_regs[320];
+    /*
+     * $CDJ_DSP_RTSTAT: worker pacing report every 5 s of virtual time, to
+     * tell a DSP that falls behind the clock (host CPU) from a pacing fault.
+     */
+    bool rtstat;
+    int64_t rt_next_ns, rt_virt0, rt_wall0, rt_cpu0;
+    uint64_t rt_frames, rt_lost, rt_busy_ns, rt_skipped;
     bool debug_enabled;
     bool play_pf_override;
     unsigned play_pf_bit;
@@ -3103,7 +3110,11 @@ lbl_PAR_CLASS1: {
 lbl_NOP:
     if (__builtin_expect(pc == d->idle_pc && d->idle_pc, 0)) {
         if (dsp_idle_pass(d) && idle_budget && dsp_at_pass_count(d, pc)) {
-            budget -= dsp_idle_skip(d, budget - 1, idle_budget - budget);
+            unsigned skipped = dsp_idle_skip(d, budget - 1,
+                                             idle_budget - budget);
+
+            budget -= skipped;
+            d->rt_skipped += skipped;
         }
         idle_budget = budget;
     }
@@ -3660,6 +3671,55 @@ static void dsp_audio_tick(void *opaque)
 }
 
 #ifndef DSP_TEST_COMMON
+static int64_t dsp_thread_cpu_ns(void)
+{
+#ifdef CLOCK_THREAD_CPUTIME_ID
+    struct timespec ts;
+
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0) {
+        return ts.tv_sec * NANOSECONDS_PER_SECOND + ts.tv_nsec;
+    }
+#endif
+    return -1;
+}
+
+/*
+ * One $CDJ_DSP_RTSTAT line: how much DSP time the worker ran per second of
+ * virtual time, the frames it had to give up (DSP_AUDIO_MAX), how much of the
+ * wall clock it was busy, its own CPU time per frame and the share of
+ * instructions the idle-pass skip saved. Below 44100 frames/s with the worker
+ * busy near 100 % the host is too slow for the DSP, whatever the buffering.
+ */
+static void dsp_rtstat(Dsp56300 *d, int64_t now, int64_t wall0, int64_t wall)
+{
+    int64_t cpu;
+
+    d->rt_busy_ns += wall - wall0;
+    if (now < d->rt_next_ns) {
+        return;
+    }
+    cpu = dsp_thread_cpu_ns();
+    if (d->rt_next_ns) {
+        double vs = (now - d->rt_virt0) / 1e9;
+        double ws = (wall - d->rt_wall0) / 1e9;
+        double insns = 2.0 * d->slot_budget * (d->rt_frames ? d->rt_frames : 1);
+
+        info_report("%s realtime: %.0f frames/s of %u, %" PRIu64 " lost "
+                    "behind the clock, busy %.0f %% of %.2f s wall per "
+                    "%.2f s virtual, cpu %.1f us/frame, idle skip %.1f %%",
+                    dsp_label(d), d->rt_frames / vs, DSP_AUDIO_RATE,
+                    d->rt_lost, 100.0 * d->rt_busy_ns / 1e9 / ws, ws, vs,
+                    cpu >= 0 && d->rt_cpu0 >= 0 && d->rt_frames
+                    ? (cpu - d->rt_cpu0) / 1000.0 / d->rt_frames : 0.0,
+                    100.0 * d->rt_skipped / insns);
+    }
+    d->rt_next_ns = now + 5 * NANOSECONDS_PER_SECOND;
+    d->rt_virt0 = now;
+    d->rt_wall0 = wall;
+    d->rt_cpu0 = cpu;
+    d->rt_frames = d->rt_lost = d->rt_busy_ns = d->rt_skipped = 0;
+}
+
 static void *dsp_worker_thread(void *opaque)
 {
     Dsp56300 *d = opaque;
@@ -3696,10 +3756,12 @@ static void *dsp_worker_thread(void *opaque)
             continue;
         }
         if (frames > DSP_AUDIO_MAX) {
+            d->rt_lost += frames - DSP_AUDIO_MAX;
             frames = DSP_AUDIO_MAX;
             acc = (uint64_t)frames * 1000000000ULL + (acc % 1000000000ULL);
         }
 
+        int64_t wall0 = d->rtstat ? get_clock_realtime() : 0;
         unsigned chunk = frames < DSP_WORKER_CHUNK ? frames : DSP_WORKER_CHUNK;
         unsigned done_frames = 0;
 
@@ -3723,6 +3785,10 @@ static void *dsp_worker_thread(void *opaque)
         if (done_frames > 0) {
             d->audio_tick++;
             dsp_debug_tick(d, now);
+        }
+        if (d->rtstat) {
+            d->rt_frames += done_frames;
+            dsp_rtstat(d, now, wall0, get_clock_realtime());
         }
         qemu_mutex_unlock(&d->lock);
     }
@@ -4098,6 +4164,7 @@ void dsp56300_init_ops(const Dsp56300BoardOps *ops)
         d->idle_pc = e ? (uint32_t)strtoul(e, NULL, 0) : d->ops.default_idle_pc;
     }
     d->debug_enabled = getenv("CDJ850_DSP_DEBUG") != NULL;
+    d->rtstat = getenv("CDJ_DSP_RTSTAT") != NULL;
     {
         const char *e = getenv("CDJ850_DSP_PLAY_PF");
 
