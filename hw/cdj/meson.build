@@ -39,4 +39,5 @@ if not cdj_web
   subdir('boards/cdj900')
   subdir('boards/xdj1000')
   subdir('boards/cdj850')
+  subdir('boards/cdj350')
 endif

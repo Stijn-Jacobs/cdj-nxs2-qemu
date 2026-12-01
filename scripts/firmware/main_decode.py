@@ -58,11 +58,12 @@ def srecords(body, verify=True):
         yield addr, rec[1 + abytes:-1], line
 
 
-def decode_image(flat, off=MAIN_IMG_OFF):
+def decode_image(flat, off=MAIN_IMG_OFF, byteorder='<'):
     """(declared stream length, decoded image) from a flat NOR/flash buffer
     (section3's own address space, or a real flash.bin) with the packed
-    length+LZSS+checksum MAIN application at file offset `off`."""
-    declared = struct.unpack_from('<I', flat, off)[0]
+    length+LZSS+checksum MAIN application at file offset `off`. The length
+    is in the MAIN CPU's byte order: '>' for a big-endian SH-2A MAIN."""
+    declared = struct.unpack_from(byteorder + 'I', flat, off)[0]
     stream_off = off + 4
     image = unpack(bytes(flat[:stream_off + declared]), stream_off,
                    MAIN_RING_INIT, MAIN_RING_POS)

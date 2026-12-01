@@ -72,7 +72,10 @@ class Model:
         self.main_arch = values.get("MODEL_MAIN_ARCH") or "sh4"
         self.main_boot = values.get("MODEL_MAIN_BOOT") or "kernel"
         self.main_flash = values.get("MODEL_MAIN_FLASH") or "flash.bin"
+        self.flash_size = values.get("MODEL_FLASH_SIZE", "")
+        self.flash_flat_end = values.get("MODEL_FLASH_FLAT_END", "")
         self.container = values.get("MODEL_CONTAINER", "")
+        self.boot_sha256 = values.get("MODEL_BOOT_SHA256", "")
         self.gui_machine = values.get("MODEL_GUI_MACHINE", "")
         self.extract = values["MODEL_EXTRACT"]
         self.fw_version = values["MODEL_FW_VERSION"]
@@ -106,6 +109,27 @@ class Model:
         self.rig_env = dict(w.split("=", 1) for w in values.get("MODEL_RIG_ENV", "").split())
         self.expected = tuple(tuple(line.split(None, 1))
                               for line in values.get("MODEL_EXPECTED", "").splitlines() if line.strip())
+
+    @property
+    def flash_options(self):
+        """make_flash.py's options for this player's flash geometry."""
+        options = []
+        if self.flash_size:
+            options += ["--size", self.flash_size]
+        if self.flash_flat_end:
+            options += ["--flat", self.flash_flat_end]
+        if not self.has_settings_sector:
+            options.append("--no-settings")
+        return options
+
+    @property
+    def has_settings_sector(self):
+        return "make_settings" in self.fw_steps
+
+    @property
+    def flash_inputs(self):
+        """What make_flash lays besides the MAIN section."""
+        return ["extract/settings.bin"] if self.has_settings_sector else []
 
     @property
     def is_rig(self):

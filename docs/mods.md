@@ -79,12 +79,12 @@ exit; each mod's page gives its command, for example:
 python mods/patch_update.py C2KNXS2.UPD C2KNXS2-link.UPD ableton_link
 ```
 
-An update whose container is a flat flash image (the CDJ-850) is read and
-written through the converter its model profile names (`MODEL_CONTAINER`).
-Two checks of the player's own updater matter when you flash the result: the
-CDJ-850's service-mode updater skips an update whose version string equals the
-running one and reports it done, so give a repacked file a bumped version
-(`scripts/firmware/cdj850/repack.py --version`); and the boot loader only
+An update whose container is a flat flash image (the CDJ-850 and CDJ-350) is
+read and written through the converter its model profile names
+(`MODEL_CONTAINER`). Two checks of the player's own updater matter when you
+flash the result: its service-mode updater skips an update whose version string
+equals the running one and reports it done, so give the output a bumped version
+(`patch_update.py --model cdj850 --version 1.14 ...`); and the boot loader only
 checks the 16-bit sum of the packed MAIN, which is why `validate.py` walks the
 code the boot and the update mode still need.
 

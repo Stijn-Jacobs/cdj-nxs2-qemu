@@ -837,7 +837,7 @@ def identify(data):
     update has a container of its own (MODEL_CONTAINER) is asked first."""
     for model in modelfw.cdj_model.list_models():
         container = modelfw.container(modelfw.load(model))
-        found = container.identify(data) if container else None
+        found = container.identify(data, model) if container else None
         if found:
             return (model,) + found
     sizes, pos = modelfw.parse_manifest(data)

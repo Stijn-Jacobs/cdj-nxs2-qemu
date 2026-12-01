@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Patch a real Pioneer firmware update (.UPD) with a mod.
 
-    usage: patch_update.py [--model <id>] <in.UPD> <out.UPD> [<mod> ...]
+    usage: patch_update.py [--model <id>] [--version D.DD] <in.UPD> <out.UPD> [<mod> ...]
            patch_update.py [--model <id>] --list
 
 --model picks the player the update is for (default cdj2000nxs2); its profile
@@ -21,6 +21,10 @@ its own.
 With no mod named, every section is copied through untouched -- a repack
 that reproduces the input byte for byte, useful for proving the container
 handling itself is not what changed.
+
+--version rewrites the version in the label of an update that is the flash
+image itself (the CDJ-850 and CDJ-350): their updater skips a file whose
+version equals the running one.
 
 The update is taken as it comes, already modded or not. A mod already in it
 is left alone (patching a patched update changes nothing more); a mod whose
@@ -130,6 +134,13 @@ def main():
     model, args = modelfw.model_id(sys.argv[1:])
     force_version = '--force-version' in args
     args = [a for a in args if a != '--force-version']
+    bump = None
+    if '--version' in args:
+        i = args.index('--version')
+        if i + 1 == len(args):
+            die('--version needs a version, like 1.14')
+        bump = args[i + 1]
+        del args[i:i + 2]
 
     reg = registry(model)
     rows = {key: [n for n in knobs if n in reg] for key, knobs in conf_rows().items()}
@@ -173,6 +184,9 @@ def main():
     with open(in_path, 'rb') as f:
         data = f.read()
     fw = modelfw.load(model)
+    container = modelfw.container(fw)
+    if bump and not container:
+        die('--version is for an update that is the flash image itself; %s has sections' % model)
     sizes, hdrlen = modelfw.parse_manifest(data)
     if fw.bare:
         if sizes:
@@ -195,7 +209,6 @@ def main():
             die('%s targets section %d, but this update only has %d'
                 % (target, idx + 1, len(sections)))
         section = sections[idx]
-        container = modelfw.container(fw)
         if container:
             image, version = container.decode(section), container.version(section)
         else:
@@ -226,9 +239,18 @@ def main():
     if names and not any(state != 'skipped' for state, _ in report.values()):
         die('nothing to patch: %s' % '; '.join('%s: %s' % (n, why) for n, (_, why) in report.items()))
 
+    targets = set(by_target)
+    if bump:
+        idx = fw.sections['main'] - 1
+        try:
+            sections[idx] = container.set_version(sections[idx], bump)
+        except ValueError as e:
+            die(str(e))
+        targets.add('main')
+
     manifest = b'' if fw.bare else b''.join(b'%d\r\n' % len(s) for s in sections)
     output = manifest + b''.join(sections) + trailer
-    checked = validate.verify(data, output, model, set(by_target), spans, profiles)
+    checked = validate.verify(data, output, model, targets, spans, profiles)
     others = validate.check_other_files(os.path.dirname(os.path.abspath(in_path)), model, checked) if fw.bare else []
     print(checked.text())
     if checked.failed:

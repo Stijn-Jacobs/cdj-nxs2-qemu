@@ -25,12 +25,13 @@ from main_decode import srecords, MAIN_IMG_OFF, LABEL_SIZE
 RECORD_LEN = 32          # data bytes per emitted S-record line
 
 
-def encode_image(image):
-    """[4-byte LE length][LZSS stream][2-byte LE checksum], ready to place at
-    MAIN_IMG_OFF in a flat NOR/flash buffer."""
-    stream = pack(image)
-    packed = struct.pack('<I', len(stream)) + stream
-    return packed + struct.pack('<H', sum(packed) & 0xFFFF)
+def encode_image(image, byteorder='<', encoder=pack):
+    """[4-byte length][LZSS stream][2-byte checksum, the 16-bit sum of the
+    length and stream bytes], ready to place at MAIN_IMG_OFF in a flat
+    NOR/flash buffer, in the MAIN CPU's byte order."""
+    stream = encoder(image)
+    packed = struct.pack(byteorder + 'I', len(stream)) + stream
+    return packed + struct.pack(byteorder + 'H', sum(packed) & 0xFFFF)
 
 
 def _srecord(addr, data):

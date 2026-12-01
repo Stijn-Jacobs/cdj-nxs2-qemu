@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "cdj_common.h"
 #include "cdj_gui_keys.h"
+#include "sh7263.h"
 #include "dsp56300.h"
 #include "dsp56371.h"
 #include "xc/adc.h"
@@ -60,10 +61,11 @@
  * physical memory (0x0Cxxxxxx cached SDRAM, 0x2Cxxxxxx its uncached alias).
  *
  * Boot: through Pioneer's own bootloader in the NOR flash, the way the real
- * unit starts. scripts/firmware/cdj850/flash.py lays boot.bin at flash 0 and main_flat.bin
- * at 0x60000 (the updater's own offsets) in an otherwise-erased 4 MB image. SH-2A power-on reset loads PC from the vector
- * at 0 and SP from the vector at 4 (SH-2A Software Manual §3; SH7263 hardware
- * manual §5.2.3); the image holds PC = 0x00000100, SP = 0xFFF90000, with the
+ * unit starts. scripts/firmware/make_flash.py lays the update's first
+ * 0x200000 bytes (bootloader, recovery image and MAIN, at the updater's own
+ * offsets) at flash 0 in an otherwise-erased 4 MB image. SH-2A power-on reset
+ * loads PC from the vector at 0 and SP from the vector at 4 (SH-2A Software
+ * Manual §3; SH7263 hardware manual §5.2.3); the image holds PC = 0x00000100, SP = 0xFFF90000, with the
  * manual-reset copies at 8/12. There is no -kernel path: the MAIN region
  * starts with a 32-byte label, not code, and runs in place from flash.
  *
@@ -110,7 +112,7 @@
  * yet). */
 /* K4S561632J 256 Mbit = 32 MB of 16-bit SDRAM on CS3. */
 
-static const CdjBoardDesc cdj850_board = {
+const CdjBoardDesc cdj850_board = {
     .name = "cdj850",
     .dram_phys = 0x0C000000,
     .dram_size = 32 * MiB,
@@ -405,27 +407,29 @@ static void cdj850_ccnaudit_init(MemoryRegion *sysmem, SuperHCPU *cpu)
                                         &s->iomem, 1);
 }
 
-static void cdj850_init(MachineState *machine)
+void cdj_sh7263_init(MachineState *machine, const CdjBoardDesc *desc,
+                     const CdjPanelDesc *panel,
+                     const CdjGuiKey *keys, unsigned n_keys)
 {
     MemoryRegion *sysmem = get_system_memory();
     MemoryRegion *ocram = g_new(MemoryRegion, 1);
-    SuperHCPU *cpu = cdj_board_init(machine, &cdj850_board);
+    SuperHCPU *cpu = cdj_board_init(machine, desc);
     uint8_t reset_word[2];
 
     if (machine->kernel_filename) {
         error_report("%s: no -kernel path; boot through the bootloader in "
                      "the NOR flash (MAIN_BOOT=flash, image from "
-                     "scripts/firmware/cdj850/flash.py)", cdj850_board.name);
+                     "scripts/firmware/make_flash.py)", desc->name);
         exit(1);
     }
     /* The reset vectors are the first words of the flash; erased there means
      * an image built without the bootloader, and the CPU would run 0xFFFF. */
-    physical_memory_read(cdj850_board.flash_phys, reset_word,
+    physical_memory_read(desc->flash_phys, reset_word,
                          sizeof(reset_word));
     if (reset_word[0] == 0xFF && reset_word[1] == 0xFF) {
         error_report("%s: the NOR flash holds no bootloader; build it with "
-                     "scripts/firmware/cdj850/flash.py from the prepared "
-                     "firmware", cdj850_board.name);
+                     "scripts/firmware/make_flash.py from the prepared "
+                     "firmware", desc->name);
         exit(1);
     }
 
@@ -478,7 +482,7 @@ static void cdj850_init(MachineState *machine)
     cdj850_ser_init(sysmem, cpu);
     cdj850_scif_init(sysmem, cpu);
     /* Panel CPU on the SCIF1 link (needs the SCIF, INTC and port models). */
-    cdj850_panel_peer_init();
+    cdj850_panel_peer_init(panel);
     cdj850_ssi_init(sysmem, cpu);
     cdj850_cmt_init(sysmem, cpu);
     /* On-chip USB host/function module (needs the INTC and port models)
@@ -490,9 +494,9 @@ static void cdj850_init(MachineState *machine)
     /* Panel link + VFD text window (MAIN-side model; panel CPU not
      * emulated). The window stays empty under -nographic. */
     panel_link_init();
-    vfd_init();
+    vfd_init(panel->title, panel->display);
     cdj_gui_keys_set_layout(&cdj850_gui_layout);
-    cdj_gui_keys_init(cdj850_gui_keys, ARRAY_SIZE(cdj850_gui_keys), "cdj850");
+    cdj_gui_keys_init(keys, n_keys, desc->name);
     cdj_gui_pointer_init();
 
     /* On-chip peripheral block (BSC/CPG, less CCR/INTC/CMT/ports modelled
@@ -512,9 +516,15 @@ static void cdj850_init(MachineState *machine)
 
     info_report("%s: boot through the bootloader in the NOR flash, "
                 "entry 0x%08x, sp 0x%08x",
-                cdj850_board.name, cdj850_board.fw_entry,
-                cdj850_board.init_sp);
+                desc->name, desc->fw_entry,
+                desc->init_sp);
     qemu_register_reset(cdj850_reset, cpu);
+}
+
+static void cdj850_init(MachineState *machine)
+{
+    cdj_sh7263_init(machine, &cdj850_board, &cdj850_panel,
+                    cdj850_gui_keys, ARRAY_SIZE(cdj850_gui_keys));
 }
 
 static void cdj850_machine_init(MachineClass *mc)

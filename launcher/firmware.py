@@ -66,14 +66,14 @@ IMAGES = tuple(os.path.basename(rel) for rel, _ in EXPECTED)
 # that player's own folder, run on the extract folder.
 STEPS = {
     "srec_coverage": lambda m: ("srec_coverage.py", ["extract/section%s.bin" % m.main_section]),
-    "lzss_decode": lambda m: ("lzss_decode.py", ["extract/" + m.main_packed[0], m.main_packed[1]]),
+    "lzss_decode": lambda m: ("lzss_decode.py", ["extract/" + m.main_packed[0]] + m.main_packed[1:]),
     "gui_decode": lambda m: ("gui_decode.py", ["extract/section%s.bin" % m.gui_section, "extract/gui_unpacked.bin"]),
     "srec_flat": lambda m: ("srec_flat.py", ["extract/section%s.bin" % m.gui_section, "extract/" + m.display_flash]),
     "gui_resources": lambda m: ("gui_resources.py", ["extract/resblob.bin"]),
     "gui_artwork": lambda m: ("gui_artwork.py", ["extract/artblob.bin"]),
     "make_settings": lambda m: ("make_settings.py", ["extract/settings.bin"]),
-    "make_flash": lambda m: ("make_flash.py", ["extract/flash.bin", "extract/settings.bin",
-                                                "extract/section%s.bin" % m.main_section]),
+    "make_flash": lambda m: ("make_flash.py", m.flash_options + ["extract/" + m.main_flash]
+                             + m.flash_inputs + ["extract/section%s.bin" % m.main_section]),
 }
 
 
