@@ -164,6 +164,7 @@ static unsigned reset_requests = 0;
 
 void vfd_note_display_changed(void) {}
 void vfd_reset_panel_text(void) {}
+bool cdj850_usb_stick_present(void) { return getenv("STICK") != NULL; }
 
 void qemu_system_reset_request(int reason) { (void)reason; reset_requests++; }
 
@@ -713,7 +714,7 @@ def test_live_udp_key_feed(panel_peer_exe):
 def test_cdj350_frames_buttons_and_adc_noise(panel_peer_exe):
     """CDJ-350 mode: frame 2 carries button words 1..3 in bytes 1..6 with the
     end-around-carry sum of bytes 0..6 in byte 7; the tempo ADC noise steps
-    the slider and centre words together every third transaction."""
+    the slider and centre words together every other transaction."""
     out, _ = panel_peer_exe(None, "cdj350",
                             "+usb", "+push", "+bpm_lock", "+eject", "+nonexistent",
                             "build", "build", "build", "build")
@@ -733,3 +734,12 @@ def test_cdj350_frames_buttons_and_adc_noise(panel_peer_exe):
     word = lambda f, i: f[i] << 8 | f[i + 1]
     assert word(f1a, 5) != word(f1b, 5)                             # noise moved the slider word
     assert word(f1a, 5) - word(f1a, 7) == word(f1b, 5) - word(f1b, 7)
+
+
+def test_cdj350_raises_the_stick_line_while_a_stick_is_in(panel_peer_exe):
+    """Frame 2 byte 6 bit 0x01 is the stick line: up with a stick in, down without."""
+    for env, level in ((None, 0x00), ({"STICK": "1"}, 0x01)):
+        out, _ = panel_peer_exe(env, "cdj350", "build")
+        f2 = [parse_frame_line(l) for l in out.splitlines() if l.startswith("F2:")][0]
+        assert f2[6] == level
+        assert f2[7] == sum8ec(bytes(f2[:7]))

@@ -10,4 +10,6 @@ void cdj850_usb_mux(uint16_t pbdrl);
 /* USB_DMA0 (n = 1, D0FIFO) / USB_DMA1 (n = 2, D1FIFO) request state, for
  * the DMAC (xc/dmac.c). */
 bool cdj850_usb_dma_request(unsigned n);
+/* A stick is in the USB-A port. */
+bool cdj850_usb_stick_present(void);
 #endif
