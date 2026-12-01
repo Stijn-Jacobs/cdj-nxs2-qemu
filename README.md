@@ -25,7 +25,8 @@ Pioneer DJ players on your computer, from the CDJ-2000 to the NXS2 and XDJ famil
     <td align="center"><a href="docs/img/decks/cdj2000.png"><img src="docs/img/decks/cdj2000.png" alt="CDJ-2000 screen playing a track" height="180"></a><br><sub>CDJ-2000</sub></td>
   </tr>
   <tr>
-    <td align="center" colspan="3"><a href="docs/img/decks/cdj850.png"><img src="docs/img/decks/cdj850.png" alt="CDJ-850 screen playing a track, with time, BPM and a track overview" height="180"></a><br><sub>CDJ-850</sub></td>
+    <td align="center" colspan="2"><a href="docs/img/decks/cdj850.png"><img src="docs/img/decks/cdj850.png" alt="CDJ-850 screen playing a track, with time, BPM and a track overview" height="180"></a><br><sub>CDJ-850</sub></td>
+    <td align="center"><a href="docs/img/decks/cdj350.png"><img src="docs/img/decks/cdj350.png" alt="CDJ-350 display playing a track, with REMAIN time and the playing-address bar" height="180"></a><br><sub>CDJ-350</sub></td>
   </tr>
 </table>
 
@@ -92,7 +93,7 @@ These are the CDJ-2000NXS2's; the older players are covered under
 
 The CDJ-2000NXS2 is the fully supported player. The XDJ-1000MK2, XDJ-700,
 XDJ-1000, CDJ-900NXS, CDJ-2000NXS and CDJ-2000 are supported: they play in real time with
-sound and their transport, tempo and jog work. The CDJ-900 and CDJ-850 are experimental. Sound
+sound and their transport, tempo and jog work. The CDJ-900, CDJ-850 and CDJ-350 are experimental. Sound
 is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware interface, not a claim of feature parity.
 
 | player | status | what works |
@@ -106,6 +107,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | **CDJ-900** | 🧪 Experimental | Loads and plays from USB; its display shows the overview, playhead and time. |
 | **CDJ-2000** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
 | **CDJ-850** | 🧪 Experimental | Browses and plays from USB, with sound in real time. CUE, loops, tempo fader and jog work. The virtual deck shows the blue display and jog readout. |
+| **CDJ-350** | 🧪 Experimental | The CDJ-850's MAIN board with its own panel. Browses and plays from USB, below real time (about 0.35-0.6x, depending on the host). PLAY, CUE, loops with LOOP DIVIDE, BPM LOCK, tempo fader and PC mode work. The virtual deck shows its display, indicators and lamps. |
 
 <!-- feature-matrix:start -->
 <details>
@@ -113,37 +115,37 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 
 ✅ works, measured &nbsp; ⚠️ partly, see the note &nbsp; ❌ does not work &nbsp; ➖ the player does not have it &nbsp; · not tested yet
 
-| | CDJ-2000NXS2 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | CDJ-900NXS | CDJ-2000NXS | CDJ-900 | CDJ-2000 | CDJ-850 |
-|---|---|---|---|---|---|---|---|---|---|
-| **Media** | | | | | | | | | |
-| USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Playback** | | | | | | | | | |
-| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ✅ |
-| Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ |
-| **Display** | | | | | | | | | |
-| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · |
-| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · |
-| **Transport** | | | | | | | | | |
-| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ |
-| **Tempo** | | | | | | | | | |
-| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ |
-| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ |
-| **Jog** | | | | | | | | | |
-| Pitch bend | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ |
-| Vinyl / scratch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ |
-| Needle search | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | · | ➖ |
-| **Performance** | | | | | | | | | |
-| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | · | ➖ |
-| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ |
-| Beat jump | ✅ | · | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ |
-| Slip | ✅ | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | · | · | · | ➖ | ➖ |
-| **Interface** | | | | | | | | | |
-| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ |
-| **Pro DJ Link** | | | | | | | | | |
-| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ |
+| | CDJ-2000NXS2 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | CDJ-900NXS | CDJ-2000NXS | CDJ-900 | CDJ-2000 | CDJ-850 | CDJ-350 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **Media** | | | | | | | | | | |
+| USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Playback** | | | | | | | | | | |
+| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ✅ | ✅ |
+| Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · |
+| **Display** | | | | | | | | | | |
+| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · |
+| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · |
+| **Transport** | | | | | | | | | | |
+| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · |
+| **Tempo** | | | | | | | | | | |
+| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · |
+| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | · |
+| **Jog** | | | | | | | | | | |
+| Pitch bend | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · |
+| Vinyl / scratch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · |
+| Needle search | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | · | ➖ | · |
+| **Performance** | | | | | | | | | | |
+| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | · | ➖ | · |
+| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | · |
+| Beat jump | ✅ | · | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | · |
+| Slip | ✅ | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | · | · | · | ➖ | ➖ | · |
+| **Interface** | | | | | | | | | | |
+| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | · |
+| **Pro DJ Link** | | | | | | | | | | |
+| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | · |
 
-Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33, CDJ-850 1.13.
+Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33, CDJ-850 1.13, CDJ-350 1.14.
 
 1. Plays in real time with a few short gaps left.
 2. Slip engages, but the track resumes just after the loop instead of where it would have been.

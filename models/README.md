@@ -13,6 +13,7 @@ of their own. The default is `cdj2000nxs2`.
 | `cdj900nxs.conf` | CDJ-900NXS | v1.31, `C900NXS.UPD` | supported |
 | `cdj2000nxs.conf` | CDJ-2000NXS | v1.44, `C2KNXS.UPD` | supported |
 | `cdj850.conf` | CDJ-850 | v1.13, `C850MAIN.UPD` | experimental |
+| `cdj350.conf` | CDJ-350 | v1.14, `C350MAIN.UPD` | experimental |
 | `cdj900.conf` | CDJ-900 | v4.32, four `C900*.UPD` files | experimental |
 | `cdj2000.conf` | CDJ-2000 | v4.33, four `C2K*.UPD` files | supported |
 
@@ -27,7 +28,9 @@ processor), booting the `cdj850` machine; it is earlier bring-up than the
 rest (see the status table in `README.md`). The CDJ-900 is the CDJ-2000's MAIN
 board with an M16C display micro in place of the Blackfin (the `cdj900`
 machine); its C6727 runs the CDJ-2000's DSP program byte for byte, so its
-profile carries that player's `MODEL_DSP_*` values.
+profile carries that player's `MODEL_DSP_*` values. The CDJ-350 has the CDJ-850's
+MAIN board and update container with a panel CPU of its own, and boots the
+`cdj350` machine, the same board with the CDJ-350's panel peer.
 
 ## Variables
 
@@ -43,7 +46,7 @@ profile carries that player's `MODEL_DSP_*` values.
 | `MODEL_UPD_SHA256` | their SHA-256s, in the same order |
 | `MODEL_MAIN_SECTION`, `MODEL_GUI_SECTION` | which section holds MAIN and the GUI image |
 | `MODEL_MAIN_LZSS` | offset of MAIN's LZSS stream in the S-record image (after its 4-byte length) |
-| `MODEL_MAIN_PACKED` | the image in `extract/` the `lzss_decode` step decodes and the offset of the stream in it, where that is not the MAIN section's S-record image at `MODEL_MAIN_LZSS` |
+| `MODEL_MAIN_PACKED` | the image in `extract/` the `lzss_decode` step decodes, the offset of the stream in it and, optionally, the offset where decoding stops, where that is not the MAIN section's S-record image at `MODEL_MAIN_LZSS` |
 | `MODEL_MAIN_BASE` | where the unpacked MAIN image starts in the main CPU's address space: 0x04000000 on the SH7763 players, which unpack it to DRAM; 0x08000000 on the SH7724 players, which run it in place |
 | `MODEL_RAM_SNAPSHOT` | the MAIN RAM region (address:length) `scripts/run/instrumented_batch.sh` snapshots unless SNAP names one; absent = no snapshot |
 | `MODEL_UPDATE_WINDOW_END` | where the player's updater stops erasing and programming the MAIN region of a public update (see `mods/modelfw.py`); absent while the updater has not been read |
@@ -51,9 +54,11 @@ profile carries that player's `MODEL_DSP_*` values.
 | `MODEL_EXPECTED` | each output image and its SHA-256 |
 | `MODEL_LAUNCH` | `rig` (default): the NXS2's two-board real-DSP rig, started by `rig.py`. `deck`: one MAIN emulator that draws the screen itself or runs its display board inside it, started by `deck.py`; the DSP warm-up and the MIDI controller relay are skipped for it |
 | `MODEL_MAIN_ARCH` | `sh4` (default): MAIN runs on `qemu-system-sh4`. `sh4eb`: a big-endian SH-2A MAIN, on the display board's `qemu-system-sh4eb` |
-| `MODEL_MAIN_BOOT`, `MODEL_MAIN_FLASH` | `kernel` (default): the deck loads `main_unpacked.bin` with `-kernel`. `flash`: MAIN boots through the bootloader in the flash image `MODEL_MAIN_FLASH` names, attached as `-drive if=pflash` |
-| `MODEL_KERNEL` | the image `scripts/run/boot_main.sh` loads, when it is not `main_unpacked.bin` |
-| `MODEL_CONTAINER` | the module of `scripts/firmware/` (`<player>.<module>` for one in a player's folder) that reads and writes an update that is not S-record sections (see `container()` in `mods/modelfw.py`); the update file is then its one section |
+| `MODEL_MAIN_BOOT`, `MODEL_MAIN_FLASH` | `kernel` (default): the deck loads `main_unpacked.bin` with `-kernel`. `flash`: MAIN boots through the bootloader in the flash image `MODEL_MAIN_FLASH` names, attached as `-drive if=pflash`. The `make_flash` step writes the image under that name (default `flash.bin`) |
+| `MODEL_FLASH_SIZE` | the size of the flash image `make_flash` writes (default 0x800000) |
+| `MODEL_FLASH_FLAT_END` | the update is a flat flash image rather than S-records: `make_flash` lays its first bytes up to this offset at flash 0, where the player's updater stops programming. The profile's steps leave out `make_settings` for a player with no settings sector in the image |
+| `MODEL_CONTAINER` | the module of `scripts/firmware/` that reads and writes an update that is not S-record sections (see `container()` in `mods/modelfw.py`); the update file is then its one section. `flat_update`: the update is the flash image itself (CDJ-850, CDJ-350) |
+| `MODEL_BOOT_SHA256` | with `MODEL_CONTAINER=flat_update`: the SHA-256 of the stock bootloader (flash 0x0-0x40000), which the mod tools refuse to change |
 | `MODEL_BUILD` | the `build.sh` emulator phases setup builds for the player: `main display dsp` for a `rig` model, `main` for a `deck` model when absent |
 | `MODEL_DISPLAY_UPD` | the update file the display board loads (a `deck` model only); the install keeps a copy as `display.upd` beside the main images |
 | `MODEL_DISPLAY_FLASH` | the flash image of a display processor that runs inside the MAIN emulator, named in `MODEL_EXPECTED` and cut from the GUI section by the `srec_flat` step; the deck passes it as `CDJ_M16C_GUI` |

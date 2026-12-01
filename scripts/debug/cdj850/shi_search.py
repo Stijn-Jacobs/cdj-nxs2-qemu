@@ -145,10 +145,10 @@ def vector_ok(payload):
 def main(argv):
     if len(argv) != 4:
         print("usage: shi_search.py <dsp_init_image.bin> "
-              "<main_flat.bin> <main_unpacked.bin>", file=sys.stderr)
+              "<C850MAIN.UPD> <main_unpacked.bin>", file=sys.stderr)
         return 2
     img = open(argv[1], "rb").read()
-    packed = open(argv[2], "rb").read()
+    packed = open(argv[2], "rb").read()[0x60000:0x200000]
     unpacked = open(argv[3], "rb").read()
     digest = hashlib.sha256(img).hexdigest()
     print("init image: %d bytes sha256 %s" % (len(img), digest))

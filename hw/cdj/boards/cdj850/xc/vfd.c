@@ -16,6 +16,7 @@
 static struct {
     QemuConsole *con;
     FlState display;
+    const VfdDisplay *panel_display;
     char line[2][VFD_COLS + 1];
     bool dirty;
     bool has_panel_text;
@@ -31,18 +32,26 @@ static void vfd_draw(DisplaySurface *ds)
         .pixels = surface_data(ds), .width = surface_width(ds),
         .height = surface_height(ds), .stride = surface_stride(ds),
     };
-    fl_render(&canvas, &vfd.display);
+    if (vfd.panel_display) {
+        vfd.panel_display->render(&canvas, vfd.panel_display->state);
+    } else {
+        fl_render(&canvas, &vfd.display);
+    }
 }
 
 static bool vfd_gfx_update(void *opaque)
 {
+    DisplaySurface *surface;
+
     (void)opaque;
     if (!vfd.dirty || !vfd.con) {
         return true;
     }
     vfd.dirty = false;
-    vfd_draw(qemu_console_surface(vfd.con));
-    qemu_console_update(vfd.con, 0, 0, VFD_W, VFD_H);
+    surface = qemu_console_surface(vfd.con);
+    vfd_draw(surface);
+    qemu_console_update(vfd.con, 0, 0, surface_width(surface),
+                        surface_height(surface));
     return true;
 }
 
@@ -82,20 +91,37 @@ static const VMStateDescription vmstate_cdj850_vfd = {
     }
 };
 
-void vfd_init(void)
+void vfd_init(const char *title, const VfdDisplay *display)
 {
+    int width = display ? display->width : VFD_W;
+    int height = display ? display->height : VFD_H;
+
     if (vfd.con) {
         return;
     }
+    vfd.panel_display = display;
     vfd.has_panel_text = false;
-    snprintf(vfd.line[0], sizeof(vfd.line[0]), "CDJ-850 PANEL LINK -- BOOT");
+    snprintf(vfd.line[0], sizeof(vfd.line[0]), "%s PANEL LINK -- BOOT", title);
     snprintf(vfd.line[1], sizeof(vfd.line[1]), "FL: waiting for frames");
-    vfd.dirty = true;
     vfd.con = qemu_graphic_console_create(NULL, 0, &vfd_ops, NULL);
-    qemu_console_set_surface(vfd.con,
-                             qemu_create_displaysurface(VFD_W, VFD_H));
-    qemu_console_resize(vfd.con, VFD_W, VFD_H);
+    qemu_console_set_surface(vfd.con, qemu_create_displaysurface(width, height));
+    qemu_console_resize(vfd.con, width, height);
     vmstate_register_any(NULL, &vmstate_cdj850_vfd, &vfd);
+    if (display && display->vmstate) {
+        vmstate_register_any(NULL, display->vmstate, display->state);
+    }
+    vfd.dirty = true;
+}
+
+void vfd_note_display_changed(void)
+{
+    vfd.dirty = true;
+}
+
+void vfd_reset_panel_text(void)
+{
+    memset(vfd.line, 0, sizeof(vfd.line));
+    vfd.has_panel_text = false;
     vfd.dirty = true;
 }
 

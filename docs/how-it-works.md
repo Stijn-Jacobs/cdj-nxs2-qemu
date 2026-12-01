@@ -136,7 +136,7 @@ so it takes as long as `decks2`; after that a deck takes a minute and a half.
 | `hw/cdj/boards/nxs2/` | the CDJ-2000NXS2: its MAIN board, one file per device, and the display board (`sh7269gui.c`); `diag/` holds the diagnostic hooks, `standin/` historical models that are off by default |
 | `hw/cdj/boards/cdj2000/` | the CDJ-2000 and CDJ-2000NXS: MAIN board (Renesas SH7763), Blackfin display and C6727 / C6747 DSP models |
 | `hw/cdj/boards/cdj900/` and `hw/cdj/m16c/` | the CDJ-900: the CDJ-2000's MAIN board with its M16C display micro (core, SoC and the display model), experimental |
-| `hw/cdj/boards/cdj850/` | the CDJ-850: its SH7263 (SH-2A) MAIN board with the panel link, the DATA FL display renderer, SSI audio, USB-A and USB-B and a DSP56371 core, experimental |
+| `hw/cdj/boards/cdj850/` and `cdj350/` | the CDJ-850 and CDJ-350: their shared SH7263 (SH-2A) MAIN board with the panel link, SSI audio, USB-A and USB-B and a DSP56371 core, and each player's own panel and FL display, experimental |
 | `hw/cdj/boards/xdj1000/` | the XDJ-1000MK2, XDJ-700, XDJ-1000 and CDJ-900NXS: their SH7724 MAIN board with its LCD controller and graphics blocks |
 | `mods/` | the [mods](mods.md), one folder each, and the tools that patch them into the display and MAIN firmware |
 | `models/` | one profile per player, read by the firmware and launch scripts (see `models/README.md`) |
@@ -147,6 +147,7 @@ so it takes as long as `decks2`; after that a deck takes a minute and a half.
 | `scripts/media/` | the USB stick image builder; `collection_xml.py` and `bpm_estimate.py` turn a plain folder of music into the XML [baken](https://github.com/M-Igashi/baken) reads for the other USB step; `make_test_stick.py` builds a stick of synthetic test tracks whose grid, key and cues are known exactly |
 | `scripts/run/` | the run chain behind the launchers, the panel and monitor sockets, the controller relay and the run reports |
 | `scripts/net/` | the Pro DJ Link segment: DHCP server, capture, capture scorer, `tempo_master.py` (a tempo master player the decks can sync to), and `tap_setup.ps1` for the [TAP adapter](pro-dj-link.md#rekordbox-ableton) |
+| `scripts/ghidra/` | Ghidra annotations of the CDJ-850 and CDJ-350 firmware and the script that applies them to your own imports ([guide](../scripts/ghidra/README.md)) |
 | `scripts/debug/` | the display processor's debugging aids: `bfin_trace.py` reads `CDJ_BF531_TRACE` tracepoint files, `gui_dump.py` dumps a GUI runtime's state over the `CDJ_BF531_GDB` debugger |
 | `midi/` | the MIDI controller bridge, controller profiles, mappings and the learn tool |
 | `app/` | the [virtual deck app](using-the-deck.md#virtual-deck): the drawn player around the emulated screen |

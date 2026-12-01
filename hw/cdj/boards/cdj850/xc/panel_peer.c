@@ -91,12 +91,6 @@ typedef enum {
     PANEL_WAIT_FRAME,   /* PNL_XBUSY high, next frame due when the timer fires */
 } PanelState;
 
-typedef struct {
-    const char *name;
-    uint8_t word;       /* 0 -> btn_rx1[0..1], 1..4 -> btn_rx2[(word-1)*2..] */
-    uint16_t mask;
-} PanelButtonDef;
-
 typedef enum {
     PANEL_ACT_PRESS,
     PANEL_ACT_RELEASE,
@@ -177,6 +171,8 @@ static const PanelButtonDef panel_buttons[] = {
     { "back",           4, 0x1000 },
     { "tag_track",      4, 0x2000 },
 };
+
+static const CdjPanelDesc *model;
 
 static struct {
     QEMUTimer *timer;
@@ -325,9 +321,9 @@ static const PanelButtonDef *panel_find_button(const char *name)
     if (!name || !*name) {
         return NULL;
     }
-    for (i = 0; i < sizeof(panel_buttons) / sizeof(panel_buttons[0]); i++) {
-        if (panel_strieq(name, panel_buttons[i].name)) {
-            return &panel_buttons[i];
+    for (i = 0; i < model->n_buttons; i++) {
+        if (panel_strieq(name, model->buttons[i].name)) {
+            return &model->buttons[i];
         }
     }
     return NULL;
@@ -543,18 +539,21 @@ static void cdj850_panel_build_rx1(uint8_t f[PANEL_FRAME_LEN], uint64_t now_ms)
             f[p->off] |= p->mask;
         }
     }
+    if (model->build_rx1_post) {
+        model->build_rx1_post(f);
+    }
     f[15] = cdj850_panel_sum8ec(f, 15);
 }
 
-static void cdj850_panel_build_rx2(uint8_t f[PANEL_FRAME_LEN], uint64_t now_ms)
+void cdj850_panel_peer_fill_rx2(uint8_t f[PANEL_FRAME_LEN], unsigned n,
+                                uint64_t now_ms)
 {
     uint32_t i;
 
     memset(f, 0, PANEL_FRAME_LEN);
     f[0] = CDJ850_PANEL_TYPE2;
-    memcpy(&f[1], panel.btn_rx2, 8);
-    f[8] |= panel.vinyl_speed;
-    for (i = 1; i <= 8; i++) {
+    memcpy(&f[1], panel.btn_rx2, n);
+    for (i = 1; i <= n; i++) {
         if (panel.live_lvl_on[0x10 + i]) {
             f[i] = panel.live_lvl[0x10 + i];
         }
@@ -563,9 +562,17 @@ static void cdj850_panel_build_rx2(uint8_t f[PANEL_FRAME_LEN], uint64_t now_ms)
         const PanelLivePress *p = &panel.live_press[i];
 
         if ((p->held || now_ms < p->at_ms + p->dur_ms) &&
-            p->off >= 0x11 && p->off <= 0x18) {
+            p->off >= 0x11 && p->off <= 0x10 + n) {
             f[p->off - 0x10] |= p->mask;
         }
+    }
+}
+
+static void cdj850_panel_build_rx2(uint8_t f[PANEL_FRAME_LEN], uint64_t now_ms)
+{
+    cdj850_panel_peer_fill_rx2(f, 8, now_ms);
+    if (!panel.live_lvl_on[0x18]) {
+        f[8] |= panel.vinyl_speed;
     }
     f[12] = cdj850_panel_sum8ec(f, 12);
 }
@@ -584,7 +591,7 @@ void cdj850_panel_peer_build_rx(unsigned frame, uint8_t f[16])
         panel_live_prune(now_ms);
         cdj850_panel_build_rx1(f, now_ms);
     } else if (frame == 1) {
-        cdj850_panel_build_rx2(f, now_ms);
+        model->build_rx2(f, now_ms);
     } else {
         memset(f, 0, PANEL_FRAME_LEN);
     }
@@ -932,7 +939,6 @@ static void panel_publish_display(const PanelDisplayState *state,
 void cdj850_panel_peer_reset_readouts(void)
 {
     uint64_t ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-    uint64_t ms = ns / 1000000;
 
     if (panel.standby || panel.wake_pending) {
         /* Wake consumes the press. MAIN boots with all buttons released. */
@@ -957,8 +963,7 @@ void cdj850_panel_peer_reset_readouts(void)
     if (panel.timer) {
         timer_mod(panel.timer, ns + panel.period_ns);
     }
-    cdj850_panel_display_reset_readouts(&panel.display, ns, panel_publish_display,
-                                     &ms);
+    model->reset_readouts(ns);
 }
 
 static void panel_note_status(const uint8_t tx[PANEL_FRAME_LEN])
@@ -1014,17 +1019,47 @@ static void panel_schedule(int64_t delay_ns)
     timer_mod(panel.timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + delay_ns);
 }
 
+static void cdj850_reset_readouts(uint64_t ns)
+{
+    uint64_t ms = ns / 1000000;
+
+    cdj850_panel_display_reset_readouts(&panel.display, ns,
+                                        panel_publish_display, &ms);
+}
+
+static void cdj850_end_transaction(const uint8_t tx[][PANEL_FRAME_LEN],
+                                   unsigned frames, uint64_t ms)
+{
+    unsigned i;
+
+    panel_note_status(tx[0]);
+    for (i = 0; i < frames; i++) {
+        if (tx[i][0] == 0x01) {
+            cdj_pnl_stateout(tx[i], PANEL_FRAME_LEN);
+            break;
+        }
+    }
+    cdj850_panel_display_transaction(&panel.display, panel.start_ns, frames, tx,
+                                     panel_publish_display, &ms);
+}
+
+const CdjPanelDesc cdj850_panel = {
+    .title = "CDJ-850",
+    .buttons = panel_buttons,
+    .n_buttons = sizeof(panel_buttons) / sizeof(panel_buttons[0]),
+    .build_rx2 = cdj850_panel_build_rx2,
+    .end_transaction = cdj850_end_transaction,
+    .reset_readouts = cdj850_reset_readouts,
+};
+
 static void panel_end_transaction(void)
 {
     int64_t end_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     uint64_t ms = end_ns / 1000000;
-    unsigned i;
 
     cdj850_intc_set_pin(PNL_XBUSY_IRQ, false);
     panel_capture_transaction(end_ns);
     if (panel.frame >= 2) {
-        const uint8_t *status = panel.cur_tx[0];
-
         panel.transactions++;
         /* Log MAIN's status changes independently of the text display. */
         if (panel.cur_tx[0][0] == 0x01 &&
@@ -1036,16 +1071,7 @@ static void panel_end_transaction(void)
             memcpy(panel.logged_status, panel.cur_tx[0], 4);
         }
         memcpy(panel.last_tx, panel.cur_tx, sizeof(panel.last_tx));
-        panel_note_status(status);
-        for (i = 0; i < panel.frame; i++) {
-            if (panel.cur_tx[i][0] == 0x01) {
-                cdj_pnl_stateout(panel.cur_tx[i], PANEL_FRAME_LEN);
-                break;
-            }
-        }
-        cdj850_panel_display_transaction(&panel.display, panel.start_ns,
-                                         panel.frame,
-                                         panel.cur_tx, panel_publish_display, &ms);
+        model->end_transaction(panel.cur_tx, panel.frame, ms);
         if (!panel.reported) {
             panel.reported = true;
             info_report("cdj850: panel peer: first full transaction "
@@ -1235,7 +1261,7 @@ const uint8_t *cdj850_panel_peer_last_tx(unsigned n)
     return n < PANEL_NFRAMES ? panel.last_tx[n] : NULL;
 }
 
-void cdj850_panel_peer_init(void)
+void cdj850_panel_peer_init(const CdjPanelDesc *desc)
 {
     const char *e = getenv("CDJ850_PANEL");
     const char *p = getenv("CDJ850_PANEL_PERIOD_MS");
@@ -1243,6 +1269,7 @@ void cdj850_panel_peer_init(void)
     const char *k = getenv(CDJ_PANELKEY_ENV);
     unsigned ms = PANEL_PERIOD_MS_DEFAULT;
 
+    model = desc;
     memset(&panel, 0, sizeof(panel));
     panel.key_fd = -1;
     panel.pitch = PANEL_PITCH_CENTER;
