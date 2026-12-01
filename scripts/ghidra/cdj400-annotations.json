@@ -114,6 +114,10 @@
           "name": "intc_init_table"
         },
         {
+          "address": "31013b50",
+          "name": "gpio5_isr"
+        },
+        {
           "address": "31013d84",
           "name": "adc_read"
         },
@@ -138,6 +142,10 @@
           "name": "panel_rx_4a000"
         },
         {
+          "address": "3108b87c",
+          "name": "gpio7_usb_isr"
+        },
+        {
           "address": "3108c088",
           "name": "qspi_tx_word"
         },
@@ -160,6 +168,34 @@
         {
           "address": "3108c17c",
           "name": "fpga_config_load"
+        },
+        {
+          "address": "310cf7fc",
+          "name": "usbd_hw_init"
+        },
+        {
+          "address": "310d5312",
+          "name": "tTd242Lp_task_create"
+        },
+        {
+          "address": "310ffd30",
+          "name": "td242lp_write32"
+        },
+        {
+          "address": "310ffd64",
+          "name": "td242lp_read32"
+        },
+        {
+          "address": "310ffd90",
+          "name": "td242lp_write16"
+        },
+        {
+          "address": "310ffda8",
+          "name": "td242lp_read16"
+        },
+        {
+          "address": "311013c8",
+          "name": "td242lp_fn_init"
         },
         {
           "address": "31106188",
@@ -255,6 +291,16 @@
           "address": "3108bdb0",
           "type": "PLATE",
           "text": "Downloads 4 SHI Mode-5 bootstrap segments (0x3108DC88, 0x3108DCAC, 0x3108DDBC, 0x3108E844; 14,142 bytes total) to IC105 DSPC56371 over QSPI (XDSPCS=0x80000004 bit 5, DSPRST=0x800000B5 bit 2) and checks DSPDREQ (0x800000B3 bit 7): 1 after seg2, 0 after seg3, 1 after seg4."
+        },
+        {
+          "address": "3108b87c",
+          "type": "PLATE",
+          "text": "TD242LP XUSBIRQ GPIO7 interrupt handler (vector 0x67 = MBAR2 INTBASE 0x40 + 39): clears falling-edge GPIO_INT_STAT bit 15 (0x800000C0 |= 0x8000) and checks active-low GPIO7 (0x80000003 bit 7)."
+        },
+        {
+          "address": "310ffd30",
+          "type": "PLATE",
+          "text": "TD242LP 32-bit MMIO write helper: writes low 16 bits to 0xD0000000+off and high 16 bits to +off+2. Paired with td242lp_read32 (0x310FFD64), td242lp_write16 (0x310FFD90), and td242lp_read16 (0x310FFDA8)."
         }
       ]
     }

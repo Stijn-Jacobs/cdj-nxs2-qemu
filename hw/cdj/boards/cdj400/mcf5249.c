@@ -77,10 +77,12 @@ struct MCF5249State {
     /* Panel-link GPIO0 pulse + MBAR2 GPIO0..7 / ADC interrupt state */
     QEMUTimer *gpio0_timer;
     uint8_t gpio0_level;
+    uint8_t gpio7_level;
     uint32_t gpio_int_stat;
     uint32_t gpio_int_en;
     bool adc_irq_pending;
     uint64_t gpio0_irqs;
+    uint64_t gpio7_irqs;
     uint64_t adc_irqs;
 
     /* QSPI RAM + DSP56371 peer signals */
@@ -311,7 +313,8 @@ static void mcf5249_intc_update(MCF5249State *s)
     }
 
     for (int i = 0; i < 8; i++) {
-        if (gpio_active & (1u << i)) {
+        /* Bits 7:0 = rising-edge GPIO0..7; bits 15:8 = falling-edge GPIO0..7 */
+        if (gpio_active & ((1u << i) | (1u << (i + 8)))) {
             int ipl = (intpri5 >> (4 * i)) & 7;
             int prio = ipl << 2;
             if (ipl > 0 && prio > best_prio) {
@@ -575,12 +578,14 @@ static uint64_t mcf5249_mbar2_read(void *opaque, hwaddr off, unsigned size)
         return v | 0x80000000u;
     }
     /* GPIO_READ (0x00) / GPIO1_READ (0xB0) mirror GPIO_OUT when read back;
-     * wire GPIO0 (0x03 bit 0) to the Panel link handshake pulse, and
+     * wire GPIO0 (0x03 bit 0) to the Panel link handshake pulse,
+     * wire GPIO7 (0x03 bit 7) to active-low TD242LP XUSBIRQ, and
      * wire XC3S50 FPGA PROG_B (GPIO_OUT[0x04] bit 0) -> INIT_B (0xB2 bit 4) & DONE (0xB1 bit 0). */
     if (off + size <= 0x04) {
         uint8_t gpio0[4];
         memcpy(gpio0, &s->mbar2_raw[0x04], 4);
-        gpio0[3] = (gpio0[3] & ~0x01) | (s->gpio0_level & 0x01);
+        gpio0[3] = (gpio0[3] & ~0x81) | (s->gpio0_level & 0x01) |
+                   ((s->gpio7_level & 0x01) << 7);
         return raw_read(gpio0, off, size);
     }
     if (off >= 0xc0 && off + size <= 0xc4) {
@@ -716,10 +721,12 @@ static void mcf5249_soc_reset(DeviceState *dev)
     memset(s->uop, 0, sizeof(s->uop));
     memset(s->dma_divr, 0x0f, sizeof(s->dma_divr));
     s->gpio0_level = 1;
+    s->gpio7_level = 1;
     s->gpio_int_stat = 0;
     s->gpio_int_en = 0;
     s->adc_irq_pending = false;
     s->gpio0_irqs = 0;
+    s->gpio7_irqs = 0;
     s->adc_irqs = 0;
     memset(s->qspi_tx, 0, sizeof(s->qspi_tx));
     memset(s->qspi_rx, 0, sizeof(s->qspi_rx));
@@ -826,13 +833,34 @@ void mcf5249_soc_set_dsp_dreq(DeviceState *dev, bool level)
     s->dsp_dreq = level;
 }
 
+void mcf5249_soc_set_gpio7(DeviceState *dev, bool level)
+{
+    MCF5249State *s = MCF5249_SOC(dev);
+    bool prev = s->gpio7_level != 0;
+
+    s->gpio7_level = level ? 1 : 0;
+    if (prev && !level) {
+        s->gpio_int_stat |= (1u << 15);
+        if (s->gpio_int_en & (1u << 15)) {
+            s->gpio7_irqs++;
+        }
+    } else if (!prev && level) {
+        s->gpio_int_stat |= (1u << 7);
+        if (s->gpio_int_en & (1u << 7)) {
+            s->gpio7_irqs++;
+        }
+    }
+    mcf5249_intc_update(s);
+}
+
 void mcf5249_soc_exit_report(DeviceState *dev)
 {
     MCF5249State *s = MCF5249_SOC(dev);
     fprintf(stderr,
             "cdj400: timer0_irqs=%" PRIu64 " timer1_irqs=%" PRIu64
-            " gpio0_irqs=%" PRIu64 " adc_irqs=%" PRIu64
+            " gpio0_irqs=%" PRIu64 " gpio7_irqs=%" PRIu64 " adc_irqs=%" PRIu64
             " ipr=0x%08x imr=0x%08x unimp_logs=%u\n",
             s->timer[0].irq_count, s->timer[1].irq_count,
-            s->gpio0_irqs, s->adc_irqs, s->ipr, s->imr, s->unimp_log_count);
+            s->gpio0_irqs, s->gpio7_irqs, s->adc_irqs,
+            s->ipr, s->imr, s->unimp_log_count);
 }

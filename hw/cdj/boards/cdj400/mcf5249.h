@@ -32,6 +32,7 @@ typedef struct MCF5249QspiPeer {
 DeviceState *mcf5249_soc_init(M68kCPU *cpu, MemoryRegion *sysmem);
 void mcf5249_soc_set_qspi_peer(DeviceState *dev, const MCF5249QspiPeer *peer);
 void mcf5249_soc_set_dsp_dreq(DeviceState *dev, bool level);
+void mcf5249_soc_set_gpio7(DeviceState *dev, bool level);
 void mcf5249_soc_exit_report(DeviceState *dev);
 
 #endif

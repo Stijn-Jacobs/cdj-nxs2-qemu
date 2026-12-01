@@ -8,12 +8,13 @@
  *   0x31000000 - 0x32FFFFFF  32 MB SDRAM (IC102 K4S561632H)
  *   0x40000000 - 0x400007FF  MCF5249 MBAR1 (SIM, INTC, Timers, UARTs, QSPI)
  *   0x80000000 - 0x800003FF  MCF5249 MBAR2 (GPIO, Audio/IIS, 2nd INTC, PLLCR)
- *   0xC0000000 - 0xC000FFFF  CS1 Xilinx XC3S50 FPGA (bring-up stub)
- *   0xD0000000 - 0xD000FFFF  CS3 TD242LP USB OTG (bring-up stub)
+ *   0xC0000000 - 0xC000FFFF  CS1 Xilinx XC3S50 FPGA
+ *   0xD0000000 - 0xD000FFFF  CS3 TD242LP USB OTG
  */
 #include "mcf5249.h"
 #include "dsp_shi.h"
 #include "fpga.h"
+#include "td242lp.h"
 #include "qemu/error-report.h"
 #include "qemu/notify.h"
 #include "qemu/units.h"
@@ -21,7 +22,6 @@
 #include "hw/core/boards.h"
 #include "hw/core/loader.h"
 #include "hw/block/flash.h"
-#include "hw/misc/unimp.h"
 #include "system/address-spaces.h"
 #include "system/blockdev.h"
 #include "system/qtest.h"
@@ -35,13 +35,12 @@
 #define CDJ400_SRAM_SIZE    (96 * KiB)
 #define CDJ400_SDRAM_BASE   0x31000000
 #define CDJ400_SDRAM_SIZE   (32 * MiB)
-#define CDJ400_USB_BASE     0xd0000000
-#define CDJ400_USB_SIZE     (64 * KiB)
 
 typedef struct CDJ400Board {
     M68kCPU *cpu;
     DeviceState *soc;
     DeviceState *fpga;
+    DeviceState *td242lp;
     Notifier exit_notifier;
 } CDJ400Board;
 
@@ -77,6 +76,7 @@ static void cdj400_exit_report(Notifier *n, void *opaque)
             env->pc, env->sr, env->vbr, env->aregs[7]);
     mcf5249_soc_exit_report(b->soc);
     cdj400_fpga_exit_report(b->fpga);
+    cdj400_td242lp_dump_stats(b->td242lp);
     cdj400_dsp_shi_exit_report();
 }
 
@@ -114,9 +114,9 @@ static void cdj400_init(MachineState *machine)
     cdj400_state.soc = mcf5249_soc_init(cpu, sysmem);
     cdj400_dsp_shi_init(cdj400_state.soc);
 
-    /* CS1 XC3S50 FPGA & CS3 TD242LP USB OTG stub (logged via -d unimp). */
+    /* CS1 XC3S50 FPGA & CS3 TD242LP USB OTG. */
     cdj400_state.fpga = cdj400_fpga_init(sysmem);
-    create_unimplemented_device("cdj400.td242lp", CDJ400_USB_BASE, CDJ400_USB_SIZE);
+    cdj400_state.td242lp = cdj400_td242lp_init(sysmem, cdj400_state.soc);
 
     if (!dinfo && machine->kernel_filename) {
         if (load_image_targphys(machine->kernel_filename, CDJ400_SDRAM_BASE,
