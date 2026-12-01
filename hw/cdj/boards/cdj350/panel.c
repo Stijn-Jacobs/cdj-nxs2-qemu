@@ -3,7 +3,6 @@
 #include "cdj_pnl_stateout.h"
 #include "cdj350_vfd_render.h"
 #include "panel.h"
-#include "../cdj850/xc/usb.h"
 #include "../cdj850/xc/vfd.h"
 
 /*
@@ -60,7 +59,7 @@ static const PanelButtonDef panel_buttons[] = {
     { "back",           3, 0x0200 },    /* K1.3 */
     { "k2_4",           3, 0x0400 },    /* K2.4: PLAYLIST (ADD TO / NEW */
     { "playlist",       3, 0x0400 },    /* PLAYLIST) */
-    { "usb",            3, 0x0001 },    /* K0.0, the stick line (STICK_IN) */
+    { "usb",            3, 0x0001 },    /* K0.0 */
     { "disc",           3, 0x0002 },    /* K0.1 */
     { "cd",             3, 0x0002 },
     { "link",           3, 0x0004 },    /* K2.0: PC (CDJ-850 LINK) */
@@ -95,14 +94,34 @@ static void cdj350_adc_noise(uint8_t f[PANEL_FRAME_LEN])
 }
 
 /*
- * Frame 2 byte 6 bit 0x01 (K0.0) is a level, not a key: MAIN debounces it
- * with a 1000 ms countdown (0x0CD48560), cancelled when the bit drops, and
- * then switches the source to USB. Held while a stick is in, it brings the
- * deck to USB a second after the link starts, and every browse and load key
- * then acts on a plain press; as a 200 ms press it is cancelled, and no other
- * bit selects USB on a short press.
+ * The source keys USB, DISC and PC (frame 2 byte 6 bits 0x01, 0x02, 0x04):
+ * MAIN acts on one only after it has read the bit set for 1000 ms (USB's
+ * countdown is 0x0CD48560) and drops the press if the bit clears first, so a
+ * 200 ms press does nothing, while the operating instructions select a source
+ * with a plain press. The panel reports each press as a pulse long enough
+ * for that.
  */
-#define STICK_IN 0x01
+#define SOURCE_KEYS     0x07
+#define SOURCE_PULSE_MS 1200
+
+static void cdj350_stretch_source_keys(uint8_t *keys, uint64_t now_ms)
+{
+    static uint8_t held;
+    static uint64_t until[3];
+    unsigned i;
+
+    for (i = 0; i < 3; i++) {
+        uint8_t bit = 1u << i;
+
+        if ((*keys & bit) && !(held & bit)) {
+            until[i] = now_ms + SOURCE_PULSE_MS;
+        }
+        if (now_ms < until[i]) {
+            *keys |= bit;
+        }
+    }
+    held = *keys & SOURCE_KEYS;
+}
 
 /* MAIN's TXI1 ISR (0x0C0E59B2) checks frame 2 as the 8-bit end-around-carry
  * sum of bytes 0..6 in byte 7 and keeps bytes 1..6 (button words 1..3); it
@@ -110,9 +129,7 @@ static void cdj350_adc_noise(uint8_t f[PANEL_FRAME_LEN])
 static void cdj350_build_rx2(uint8_t f[PANEL_FRAME_LEN], uint64_t now_ms)
 {
     cdj850_panel_peer_fill_rx2(f, 6, now_ms);
-    if (cdj850_usb_stick_present()) {
-        f[6] |= STICK_IN;
-    }
+    cdj350_stretch_source_keys(&f[6], now_ms);
     f[7] = cdj850_panel_sum8ec(f, 7);
 }
 

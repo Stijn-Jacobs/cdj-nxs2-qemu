@@ -164,7 +164,6 @@ static unsigned reset_requests = 0;
 
 void vfd_note_display_changed(void) {}
 void vfd_reset_panel_text(void) {}
-bool cdj850_usb_stick_present(void) { return getenv("STICK") != NULL; }
 
 void qemu_system_reset_request(int reason) { (void)reason; reset_requests++; }
 
@@ -250,6 +249,8 @@ int main(int argc, char **argv)
             if (arg[0] == '+' || arg[0] == '-') {
                 printf("btn(%s)=%d\n", arg,
                        cdj850_panel_peer_set_button(arg + 1, arg[0] == '+') ? 1 : 0);
+            } else if (strncmp(arg, "t=", 2) == 0) {
+                stub_vms_ns = strtoull(arg + 2, NULL, 10) * 1000000ull;
             } else if (strcmp(arg, "build") == 0) {
                 cdj850_panel_peer_build_rx(0, f1);
                 cdj850_panel_peer_build_rx(1, f2);
@@ -736,10 +737,13 @@ def test_cdj350_frames_buttons_and_adc_noise(panel_peer_exe):
     assert word(f1a, 5) - word(f1a, 7) == word(f1b, 5) - word(f1b, 7)
 
 
-def test_cdj350_raises_the_stick_line_while_a_stick_is_in(panel_peer_exe):
-    """Frame 2 byte 6 bit 0x01 is the stick line: up with a stick in, down without."""
-    for env, level in ((None, 0x00), ({"STICK": "1"}, 0x01)):
-        out, _ = panel_peer_exe(env, "cdj350", "build")
-        f2 = [parse_frame_line(l) for l in out.splitlines() if l.startswith("F2:")][0]
-        assert f2[6] == level
-        assert f2[7] == sum8ec(bytes(f2[:7]))
+def test_cdj350_source_key_press_lasts_long_enough_for_main(panel_peer_exe):
+    """A short USB press is reported for 1.2 s, MAIN's 1 s debounce plus margin;
+    a second press after the pulse starts a new one."""
+    out, _ = panel_peer_exe(None, "cdj350",
+                            "t=1000", "+usb", "build", "-usb", "t=1050", "build",
+                            "t=2150", "build", "t=2250", "build",
+                            "t=3000", "+disc", "build", "-disc", "t=4100", "build", "t=4300", "build")
+    f2 = [parse_frame_line(l) for l in out.splitlines() if l.startswith("F2:")]
+    assert [f[6] for f in f2] == [0x01, 0x01, 0x01, 0x00, 0x02, 0x02, 0x00]
+    assert all(f[7] == sum8ec(bytes(f[:7])) for f in f2)

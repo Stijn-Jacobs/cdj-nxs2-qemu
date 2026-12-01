@@ -271,11 +271,6 @@ static void usb_sync_trn(Cdj850Usb *s, unsigned n)
  * - transmitting pipe ("transmit FIFO empty"): only while the PIPEnCTR
  *   write that sets PID = BUF is being handled, see usb_tx_dma().
  */
-bool cdj850_usb_stick_present(void)
-{
-    return cdj850_usb && cdj_usb_host_present(cdj850_usb->host_dev);
-}
-
 bool cdj850_usb_dma_request(unsigned n)
 {
     Cdj850Usb *s = cdj850_usb;

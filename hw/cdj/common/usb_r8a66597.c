@@ -895,11 +895,6 @@ static void cdj_usb_realize(DeviceState *dev, Error **errp)
                       USB_SPEED_MASK_FULL);
 }
 
-bool cdj_usb_host_present(void *opaque)
-{
-    return cdj_usb_present(CDJ_USB(opaque));
-}
-
 void cdj_usb_reset_host(void *opaque)
 {
     CdjUsbState *s = CDJ_USB(opaque);
