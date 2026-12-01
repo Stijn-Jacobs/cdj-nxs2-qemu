@@ -3,6 +3,34 @@
 #ifndef CDJ850_PANEL_PEER_H
 #define CDJ850_PANEL_PEER_H
 #include "cdj_common.h"
+#include "panel_wire.h"
+#include "vfd_display.h"
+
+typedef struct {
+    const char *name;
+    uint8_t word;       /* 0 -> btn_rx1[0..1], 1..4 -> btn_rx2[(word-1)*2..] */
+    uint16_t mask;
+} PanelButtonDef;
+
+/* What differs between the panel CPUs that share this MAIN board and its
+ * SCIF1 link: the button words, the second RX frame, what MAIN's frames are
+ * decoded into and the display they feed. */
+typedef struct CdjPanelDesc {
+    const char *title;
+    const PanelButtonDef *buttons;
+    unsigned n_buttons;
+    /* Optional: last touch to frame 1 before its checksum. */
+    void (*build_rx1_post)(uint8_t f[PANEL_FRAME_LEN]);
+    void (*build_rx2)(uint8_t f[PANEL_FRAME_LEN], uint64_t now_ms);
+    /* MAIN's frames of a completed transaction. */
+    void (*end_transaction)(const uint8_t tx[][PANEL_FRAME_LEN],
+                            unsigned frames, uint64_t ms);
+    void (*reset_readouts)(uint64_t ns);
+    /* NULL for the CDJ-850's DATA FL. */
+    const VfdDisplay *display;
+} CdjPanelDesc;
+
+extern const CdjPanelDesc cdj850_panel;
 
 /* Env: CDJ850_PANEL=0 disables the peer, CDJ850_PANEL_PERIOD_MS=<n> sets the
  * idle gap between transactions (default 10), CDJ850_PANEL_SCRIPT schedules
@@ -10,19 +38,12 @@
  * <ms>:pitch=V|pitch+/-N, <ms>:fader=<raw 0-1023>, <ms>:jog+/-N[:period]|jog=0,
  * <ms>:vinyl=V), CDJ_PANEL_KEYSOCK binds a live UDP socket for desktop/keyboard
  * input, and CDJ850_SCIF1_CAPTURE=<new path> records MAIN TX in closed windows. */
-void cdj850_panel_peer_init(void);
+void cdj850_panel_peer_init(const CdjPanelDesc *desc);
 
-/* Which panel CPU the peer plays. The CDJ-350 shares the CDJ-850's MAIN board
- * and SCIF1 link but has its own panel (IC501, M3030RFCPFP) and frame layout:
- * frame 2 carries three button words with its checksum in byte 7, and MAIN
- * sends two 16-character text rows. Set before cdj850_panel_peer_init. In this
- * mode CDJ350_PANEL_NOISE=<n> steps the tempo ADC words every n transactions
- * (default 3, 0 = off), as a real slider's noise does. */
-typedef enum {
-    CDJ_PANEL_CDJ850,
-    CDJ_PANEL_CDJ350,
-} CdjPanelModel;
-void cdj850_panel_peer_set_model(CdjPanelModel model);
+/* The frame 2 every panel starts from: type byte, the first n bytes of the
+ * button words and the live levels and presses for bytes 1..n. */
+void cdj850_panel_peer_fill_rx2(uint8_t f[PANEL_FRAME_LEN], unsigned n,
+                                uint64_t now_ms);
 
 /* Invalidate the status readouts and discard pre-reset status windows for them. */
 void cdj850_panel_peer_reset_readouts(void);

@@ -4,14 +4,20 @@
 #define CDJ850_VFD_H
 #include "cdj_common.h"
 #include "panel_wire.h"
+#include "vfd_display.h"
 #include "vfd_pitch.h"
 #include "vfd_playing.h"
 #include "vfd_time.h"
 
-/* Create the deck window. Safe headless (no window without a display). */
-void vfd_init(bool cdj350);
-void vfd_note_cdj350(const uint8_t tx[][PANEL_FRAME_LEN]);
-void vfd_reset_cdj350(void);
+/* Create the deck window. Safe headless (no window without a display). A NULL
+ * display is the CDJ-850's DATA FL. */
+void vfd_init(const char *title, const VfdDisplay *display);
+
+/* The panel's own display state changed: redraw. */
+void vfd_note_display_changed(void);
+
+/* Forget the text rows the panel last sent. */
+void vfd_reset_panel_text(void);
 
 /* Legacy diagnostic accessor: two summary strings (not rendered content).
  * Always NUL-terminated; callers provide the buffers. */

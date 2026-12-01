@@ -27,6 +27,7 @@ STUBS = {
         "typedef struct VMStateDescription {\n"
         "    const char *name; int version_id; int minimum_version_id;\n"
         "    int (*pre_load)(void *);\n"
+        "    int (*post_load)(void *, int);\n"
         "    const VMStateField *fields;\n"
         "} VMStateDescription;\n"
         "#define QEMU_CLOCK_VIRTUAL 0\n"
@@ -134,8 +135,8 @@ STUBS = {
         "void vfd_note_track_number(bool known, uint8_t number);\n"
         "void vfd_note_panel_tags(const uint8_t tags[3]);\n"
         "void vfd_note_panel_text(uint8_t mode, const char *l0, const char *l1, const char *l2);\n"
-        "void vfd_note_cdj350(const uint8_t tx[][16]);\n"
-        "void vfd_reset_cdj350(void);\n"
+        "void vfd_note_display_changed(void);\n"
+        "void vfd_reset_panel_text(void);\n"
         "#endif\n"
     ),
     "_pre.h": (
@@ -150,6 +151,7 @@ HARNESS = r"""
 #include <stdlib.h>
 #include <string.h>
 #include "panel_peer.h"
+#include "panel.h"
 #include "vfd_time.h"
 #include "vfd_pitch.h"
 #include "vfd_playing.h"
@@ -160,8 +162,8 @@ static char vfd_last[3][256];
 static unsigned vfd_calls = 0;
 static unsigned reset_requests = 0;
 
-void vfd_note_cdj350(const uint8_t tx[][16]) { (void)tx; }
-void vfd_reset_cdj350(void) {}
+void vfd_note_display_changed(void) {}
+void vfd_reset_panel_text(void) {}
 
 void qemu_system_reset_request(int reason) { (void)reason; reset_requests++; }
 
@@ -213,10 +215,11 @@ int main(int argc, char **argv)
 {
     uint8_t f1[16], f2[16];
 
-    cdj850_panel_peer_init();
     if (argc < 2) {
         return 2;
     }
+    cdj850_panel_peer_init(strcmp(argv[1], "cdj350") == 0 ? &cdj350_panel
+                                                          : &cdj850_panel);
     if (strcmp(argv[1], "idle") == 0) {
         cdj850_panel_peer_build_rx(0, f1);
         cdj850_panel_peer_build_rx(1, f2);
@@ -241,7 +244,6 @@ int main(int argc, char **argv)
         return 0;
     }
     if (strcmp(argv[1], "cdj350") == 0) {
-        cdj850_panel_peer_set_model(CDJ_PANEL_CDJ350);
         for (int i = 2; i < argc; i++) {
             const char *arg = argv[i];
             if (arg[0] == '+' || arg[0] == '-') {
@@ -425,8 +427,10 @@ def panel_peer_exe(tmp_path_factory):
         [cc, "-pipe", "-std=gnu11", "-O1", "-include", str(d / "_pre.h"),
          "-I", str(d),
          "-I", path("hw", "cdj", "boards", "cdj850", "xc"),
+         "-I", path("hw", "cdj", "boards", "cdj350"),
          str(main_c), path("hw", "cdj", "boards", "cdj850", "xc", "panel_peer.c"),
          path("hw", "cdj", "boards", "cdj850", "xc", "panel_display.c"),
+         path("hw", "cdj", "boards", "cdj350", "panel.c"),
          "-o", str(exe)],
         capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
@@ -709,15 +713,15 @@ def test_live_udp_key_feed(panel_peer_exe):
 def test_cdj350_frames_buttons_and_adc_noise(panel_peer_exe):
     """CDJ-350 mode: frame 2 carries button words 1..3 in bytes 1..6 with the
     end-around-carry sum of bytes 0..6 in byte 7; the tempo ADC noise steps
-    the slider and centre words together."""
-    out, _ = panel_peer_exe({"CDJ350_PANEL_NOISE": "1"}, "cdj350",
+    the slider and centre words together every third transaction."""
+    out, _ = panel_peer_exe(None, "cdj350",
                             "+usb", "+push", "+bpm_lock", "+eject", "+nonexistent",
-                            "build", "build")
+                            "build", "build", "build", "build")
     lines = out.splitlines()
     assert "btn(+usb)=1" in lines and "btn(+bpm_lock)=1" in lines
     assert "btn(+nonexistent)=0" in lines
     frames = [parse_frame_line(l) for l in lines if l.startswith(("F1:", "F2:"))]
-    f1a, f2a, f1b, f2b = frames
+    f1a, f2a, *_, f1b, f2b = frames
     for f2 in (f2a, f2b):
         assert f2[0] == 0x02
         assert f2[1:7] == [0x00, 0x01, 0x00, 0x01, 0x00, 0x01]   # bpm_lock, eject, usb

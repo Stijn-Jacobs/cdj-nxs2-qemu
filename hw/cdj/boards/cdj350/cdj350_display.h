@@ -5,7 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
-#include "panel_wire.h"
+#include "../cdj850/xc/panel_wire.h"
 
 typedef struct Cdj350Display {
     char rows[2][17];

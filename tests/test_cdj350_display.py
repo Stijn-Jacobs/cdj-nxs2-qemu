@@ -122,6 +122,6 @@ def test_cdj350_display(tmp_path):
     src = tmp_path / "display.c"
     exe = tmp_path / "display"
     src.write_text(HARNESS)
-    subprocess.run([cc, "-std=c11", "-I", path("hw", "cdj", "boards", "cdj850", "xc"),
+    subprocess.run([cc, "-std=c11", "-I", path("hw", "cdj", "boards", "cdj350"),
                     str(src), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True, cwd=tmp_path)

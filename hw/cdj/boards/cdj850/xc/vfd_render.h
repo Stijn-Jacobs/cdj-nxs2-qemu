@@ -607,9 +607,7 @@ static void fl_playing_matrix(uint8_t dots[FL_ROWS][FL_COLS], const FlState *s)
                 dots[y+1][x] = !(note[y] & (64 >> x));
         fl_matrix_text(dots, 8, 1, s->rows[0], true);
     }
-    if (s->playing.title_info_known) {
-        fl_matrix_text(dots, 8, 11, s->rows[1], false);
-    } else if (s->playing.artist_known) {
+    if (s->playing.artist_known) {
         for (int y = 0; y < 6; y++)
             for (int x = 0; x < 5; x++)
                 dots[y+12][x+1] = !!(person[y] & (16 >> x));
@@ -624,7 +622,7 @@ static void fl_playing_matrix(uint8_t dots[FL_ROWS][FL_COLS], const FlState *s)
     }
 }
 
-static void fl_render(FlCanvas *c, const FlState *s)
+static inline void fl_render(FlCanvas *c, const FlState *s)
 {
     uint8_t dots[FL_ROWS][FL_COLS] = {{0}};
     fl_rect(c, 0, 0, c->width, c->height, FL_BG);

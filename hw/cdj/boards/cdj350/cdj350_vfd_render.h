@@ -3,7 +3,7 @@
 #define CDJ350_VFD_RENDER_H
 
 #include "cdj350_display.h"
-#include "vfd_render.h"
+#include "../cdj850/xc/vfd_render.h"
 
 #define CDJ350_FL_WIDTH 960
 #define CDJ350_FL_HEIGHT 360

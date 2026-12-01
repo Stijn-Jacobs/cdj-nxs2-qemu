@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "cdj_common.h"
-#include "cdj350_display.h"
 #include "cdj_panelkeys.h"
 #include "cdj_pnl_stateout.h"
 #include "intc.h"
@@ -92,12 +91,6 @@ typedef enum {
     PANEL_WAIT_FRAME,   /* PNL_XBUSY high, next frame due when the timer fires */
 } PanelState;
 
-typedef struct {
-    const char *name;
-    uint8_t word;       /* 0 -> btn_rx1[0..1], 1..4 -> btn_rx2[(word-1)*2..] */
-    uint16_t mask;
-} PanelButtonDef;
-
 typedef enum {
     PANEL_ACT_PRESS,
     PANEL_ACT_RELEASE,
@@ -179,108 +172,7 @@ static const PanelButtonDef panel_buttons[] = {
     { "tag_track",      4, 0x2000 },
 };
 
-/*
- * CDJ-350 v1.14 (C350MAIN.UPD). Its MAIN unpacks frame 1 bytes 1..14 and
- * frame 2 bytes 1..6 into ten big-endian words (0x0C0C6804) and builds the
- * internal key words K0..K2 from words 7..9 (0x0C0DA740), as the CDJ-850 does
- * from its words 7..10 (0x0C0ECCB4). A name here is the CDJ-850 key that sets
- * the same K bit; the k*_ names set a K bit the CDJ-850 has no source for
- * (the BEAT LOOP / LOOP DIVIDE rocker, PLAYLIST and BPM LOCK, by their
- * effect and the operating instructions; k2_1 is left over). Source keys act
- * after a 1 s hold (keys_handler_common 0x0C0C826E), so script them as e.g.
- * 8000:usb:1500.
- * Word 0 is frame 1 bytes 13..14 (as on the CDJ-850); words 1..3 are frame 2
- * bytes 1..2, 3..4, 5..6.
- */
-static const PanelButtonDef panel_buttons_350[] = {
-    { "enter",          0, 0x0100 },
-    { "push",           0, 0x0100 },
-    { "jog_touch",      0, 0x2000 },
-    { "jog_fwd",        0, 0x4000 },
-    { "jog_move",       0, 0x8000 },
-    /* Word 1 -> frame 2 bytes 1..2 */
-    { "usb_stop",       1, 0x0100 },    /* K2.3 */
-    { "play",           1, 0x0200 },    /* K0.13 */
-    { "cue",            1, 0x0400 },    /* K0.14 */
-    { "loop_in",        1, 0x0800 },    /* K0.12 */
-    { "loop_out",       1, 0x1000 },    /* K0.11 */
-    { "reloop",         1, 0x2000 },    /* K0.10 */
-    /* BEAT LOOP (LOOP DIVIDE) rocker: in play either half starts a
-     * 4-beat loop; in a loop K0.9 adds one halving to the count at
-     * 0x0C1AB7D8 (max 6) and K0.8 takes one off. */
-    { "k0_9",           1, 0x4000 },    /* K0.9 */
-    { "beat_loop",      1, 0x4000 },
-    { "loop_divide_minus", 1, 0x4000 },
-    { "k0_8",           1, 0x8000 },    /* K0.8 */
-    { "beat_loop_2",    1, 0x8000 },
-    { "loop_divide_plus", 1, 0x8000 },
-    { "k2_2",           1, 0x0001 },    /* K2.2, no CDJ-850 source */
-    { "bpm_lock",       1, 0x0001 },    /* BPM LOCK */
-    { "k2_1",           1, 0x0002 },    /* K2.1: no key on the CDJ-350 */
-    /* Word 2 -> frame 2 bytes 3..4 */
-    { "menu",           2, 0x0100 },    /* K2.12 (CDJ-850 MENU) */
-    { "utility",        2, 0x0100 },    /* probably DISPLAY/UTILITY */
-    { "tr_search_prev", 2, 0x0200 },    /* K0.2 */
-    { "prev",           2, 0x0200 },
-    { "tr_search_next", 2, 0x0400 },    /* K0.3 */
-    { "next",           2, 0x0400 },
-    { "search_prev",    2, 0x0800 },    /* K0.5 */
-    { "search_next",    2, 0x1000 },    /* K0.4 */
-    { "eject",          2, 0x0001 },    /* K1.2 */
-    { "vinyl",          2, 0x0002 },    /* K1.10 */
-    { "master_tempo",   2, 0x0004 },    /* K1.8 */
-    { "tempo",          2, 0x0008 },    /* K1.9 */
-    /* Word 3 -> frame 2 bytes 5..6 */
-    { "time",           3, 0x0100 },    /* K2.13 */
-    { "back",           3, 0x0200 },    /* K1.3 */
-    { "k2_4",           3, 0x0400 },    /* K2.4: PLAYLIST (ADD TO / NEW */
-    { "playlist",       3, 0x0400 },    /* PLAYLIST) */
-    { "usb",            3, 0x0001 },    /* K0.0 */
-    { "disc",           3, 0x0002 },    /* K0.1 */
-    { "cd",             3, 0x0002 },
-    { "link",           3, 0x0004 },    /* K2.0: PC (CDJ-850 LINK) */
-    { "pc",             3, 0x0004 },
-};
-
-static CdjPanelModel panel_model = CDJ_PANEL_CDJ850;
-
-void cdj850_panel_peer_set_model(CdjPanelModel model)
-{
-    panel_model = model;
-}
-
-/*
- * CDJ-350 tempo ADC noise. In USB mode the unpacker (0x0C0C6804) clears the
- * panel event unless w1, w6 bit 0x20 or w7..w9 changed, except on every
- * third event (counter 0x0CD484F0), so the encoder push (w6 0x0100) only
- * reaches the key build if the panel keeps producing events while it is
- * held. The TXI1 ISR's change test (0x0C0E5B86) compares bytes 6 and 8, the
- * tempo slider and centre ADC low bytes, on bits 0x0C only: room for a real
- * ADC's noise, which is what keeps events coming on the unit. Adding 4 to
- * both words every other few transactions does that without moving the
- * slider against its centre. CDJ350_PANEL_NOISE=0 turns it off; =<n> steps
- * every n transactions (default 3).
- */
-static void cdj350_panel_adc_noise(uint8_t f[PANEL_FRAME_LEN])
-{
-    static int every = -1;
-    static uint32_t count;
-
-    if (every < 0) {
-        const char *e = getenv("CDJ350_PANEL_NOISE");
-
-        every = e ? (int)strtol(e, NULL, 0) : 3;
-    }
-    if (every > 0 && (count++ / (unsigned)every) & 1) {
-        uint16_t tempo = (uint16_t)((f[5] << 8 | f[6]) + 4);
-        uint16_t centre = (uint16_t)((f[7] << 8 | f[8]) + 4);
-
-        f[5] = (uint8_t)(tempo >> 8);
-        f[6] = (uint8_t)tempo;
-        f[7] = (uint8_t)(centre >> 8);
-        f[8] = (uint8_t)centre;
-    }
-}
+static const CdjPanelDesc *model;
 
 static struct {
     QEMUTimer *timer;
@@ -424,19 +316,14 @@ static bool panel_strieq(const char *a, const char *b)
 
 static const PanelButtonDef *panel_find_button(const char *name)
 {
-    const PanelButtonDef *table = panel_buttons;
-    unsigned i, n = sizeof(panel_buttons) / sizeof(panel_buttons[0]);
+    unsigned i;
 
     if (!name || !*name) {
         return NULL;
     }
-    if (panel_model == CDJ_PANEL_CDJ350) {
-        table = panel_buttons_350;
-        n = sizeof(panel_buttons_350) / sizeof(panel_buttons_350[0]);
-    }
-    for (i = 0; i < n; i++) {
-        if (panel_strieq(name, table[i].name)) {
-            return &table[i];
+    for (i = 0; i < model->n_buttons; i++) {
+        if (panel_strieq(name, model->buttons[i].name)) {
+            return &model->buttons[i];
         }
     }
     return NULL;
@@ -652,23 +539,21 @@ static void cdj850_panel_build_rx1(uint8_t f[PANEL_FRAME_LEN], uint64_t now_ms)
             f[p->off] |= p->mask;
         }
     }
-    if (panel_model == CDJ_PANEL_CDJ350) {
-        cdj350_panel_adc_noise(f);
+    if (model->build_rx1_post) {
+        model->build_rx1_post(f);
     }
     f[15] = cdj850_panel_sum8ec(f, 15);
 }
 
-/* CDJ-350: MAIN's TXI1 ISR (0x0C0E59B2) checks frame 2 as the 8-bit
- * end-around-carry sum of bytes 0..6 in byte 7 and keeps bytes 1..6 (button
- * words 1..3); it checks no type byte in either frame. */
-static void cdj350_panel_build_rx2(uint8_t f[PANEL_FRAME_LEN], uint64_t now_ms)
+void cdj850_panel_peer_fill_rx2(uint8_t f[PANEL_FRAME_LEN], unsigned n,
+                                uint64_t now_ms)
 {
     uint32_t i;
 
     memset(f, 0, PANEL_FRAME_LEN);
     f[0] = CDJ850_PANEL_TYPE2;
-    memcpy(&f[1], panel.btn_rx2, 6);
-    for (i = 1; i <= 6; i++) {
+    memcpy(&f[1], panel.btn_rx2, n);
+    for (i = 1; i <= n; i++) {
         if (panel.live_lvl_on[0x10 + i]) {
             f[i] = panel.live_lvl[0x10 + i];
         }
@@ -677,37 +562,17 @@ static void cdj350_panel_build_rx2(uint8_t f[PANEL_FRAME_LEN], uint64_t now_ms)
         const PanelLivePress *p = &panel.live_press[i];
 
         if ((p->held || now_ms < p->at_ms + p->dur_ms) &&
-            p->off >= 0x11 && p->off <= 0x16) {
+            p->off >= 0x11 && p->off <= 0x10 + n) {
             f[p->off - 0x10] |= p->mask;
         }
     }
-    f[7] = cdj850_panel_sum8ec(f, 7);
 }
 
 static void cdj850_panel_build_rx2(uint8_t f[PANEL_FRAME_LEN], uint64_t now_ms)
 {
-    uint32_t i;
-
-    if (panel_model == CDJ_PANEL_CDJ350) {
-        cdj350_panel_build_rx2(f, now_ms);
-        return;
-    }
-    memset(f, 0, PANEL_FRAME_LEN);
-    f[0] = CDJ850_PANEL_TYPE2;
-    memcpy(&f[1], panel.btn_rx2, 8);
-    f[8] |= panel.vinyl_speed;
-    for (i = 1; i <= 8; i++) {
-        if (panel.live_lvl_on[0x10 + i]) {
-            f[i] = panel.live_lvl[0x10 + i];
-        }
-    }
-    for (i = 0; i < panel.live_press_n; i++) {
-        const PanelLivePress *p = &panel.live_press[i];
-
-        if ((p->held || now_ms < p->at_ms + p->dur_ms) &&
-            p->off >= 0x11 && p->off <= 0x18) {
-            f[p->off - 0x10] |= p->mask;
-        }
+    cdj850_panel_peer_fill_rx2(f, 8, now_ms);
+    if (!panel.live_lvl_on[0x18]) {
+        f[8] |= panel.vinyl_speed;
     }
     f[12] = cdj850_panel_sum8ec(f, 12);
 }
@@ -726,7 +591,7 @@ void cdj850_panel_peer_build_rx(unsigned frame, uint8_t f[16])
         panel_live_prune(now_ms);
         cdj850_panel_build_rx1(f, now_ms);
     } else if (frame == 1) {
-        cdj850_panel_build_rx2(f, now_ms);
+        model->build_rx2(f, now_ms);
     } else {
         memset(f, 0, PANEL_FRAME_LEN);
     }
@@ -1074,7 +939,6 @@ static void panel_publish_display(const PanelDisplayState *state,
 void cdj850_panel_peer_reset_readouts(void)
 {
     uint64_t ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-    uint64_t ms = ns / 1000000;
 
     if (panel.standby || panel.wake_pending) {
         /* Wake consumes the press. MAIN boots with all buttons released. */
@@ -1099,12 +963,7 @@ void cdj850_panel_peer_reset_readouts(void)
     if (panel.timer) {
         timer_mod(panel.timer, ns + panel.period_ns);
     }
-    if (panel_model == CDJ_PANEL_CDJ350) {
-        vfd_reset_cdj350();
-    } else {
-        cdj850_panel_display_reset_readouts(&panel.display, ns,
-                                            panel_publish_display, &ms);
-    }
+    model->reset_readouts(ns);
 }
 
 static void panel_note_status(const uint8_t tx[PANEL_FRAME_LEN])
@@ -1160,17 +1019,47 @@ static void panel_schedule(int64_t delay_ns)
     timer_mod(panel.timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + delay_ns);
 }
 
+static void cdj850_reset_readouts(uint64_t ns)
+{
+    uint64_t ms = ns / 1000000;
+
+    cdj850_panel_display_reset_readouts(&panel.display, ns,
+                                        panel_publish_display, &ms);
+}
+
+static void cdj850_end_transaction(const uint8_t tx[][PANEL_FRAME_LEN],
+                                   unsigned frames, uint64_t ms)
+{
+    unsigned i;
+
+    panel_note_status(tx[0]);
+    for (i = 0; i < frames; i++) {
+        if (tx[i][0] == 0x01) {
+            cdj_pnl_stateout(tx[i], PANEL_FRAME_LEN);
+            break;
+        }
+    }
+    cdj850_panel_display_transaction(&panel.display, panel.start_ns, frames, tx,
+                                     panel_publish_display, &ms);
+}
+
+const CdjPanelDesc cdj850_panel = {
+    .title = "CDJ-850",
+    .buttons = panel_buttons,
+    .n_buttons = sizeof(panel_buttons) / sizeof(panel_buttons[0]),
+    .build_rx2 = cdj850_panel_build_rx2,
+    .end_transaction = cdj850_end_transaction,
+    .reset_readouts = cdj850_reset_readouts,
+};
+
 static void panel_end_transaction(void)
 {
     int64_t end_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     uint64_t ms = end_ns / 1000000;
-    unsigned i;
 
     cdj850_intc_set_pin(PNL_XBUSY_IRQ, false);
     panel_capture_transaction(end_ns);
     if (panel.frame >= 2) {
-        const uint8_t *status = panel.cur_tx[0];
-
         panel.transactions++;
         /* Log MAIN's status changes independently of the text display. */
         if (panel.cur_tx[0][0] == 0x01 &&
@@ -1182,24 +1071,7 @@ static void panel_end_transaction(void)
             memcpy(panel.logged_status, panel.cur_tx[0], 4);
         }
         memcpy(panel.last_tx, panel.cur_tx, sizeof(panel.last_tx));
-        if (panel_model == CDJ_PANEL_CDJ350) {
-            if (cdj350_display_page(panel.cur_tx) == 4 &&
-                cdj350_indicator_valid(panel.cur_tx)) {
-                cdj_pnl_stateout(panel.cur_tx[1], PANEL_FRAME_LEN);
-            }
-            vfd_note_cdj350(panel.cur_tx);
-        } else {
-            panel_note_status(status);
-            for (i = 0; i < panel.frame; i++) {
-                if (panel.cur_tx[i][0] == 0x01) {
-                    cdj_pnl_stateout(panel.cur_tx[i], PANEL_FRAME_LEN);
-                    break;
-                }
-            }
-            cdj850_panel_display_transaction(&panel.display, panel.start_ns,
-                                             panel.frame, panel.cur_tx,
-                                             panel_publish_display, &ms);
-        }
+        model->end_transaction(panel.cur_tx, panel.frame, ms);
         if (!panel.reported) {
             panel.reported = true;
             info_report("cdj850: panel peer: first full transaction "
@@ -1389,7 +1261,7 @@ const uint8_t *cdj850_panel_peer_last_tx(unsigned n)
     return n < PANEL_NFRAMES ? panel.last_tx[n] : NULL;
 }
 
-void cdj850_panel_peer_init(void)
+void cdj850_panel_peer_init(const CdjPanelDesc *desc)
 {
     const char *e = getenv("CDJ850_PANEL");
     const char *p = getenv("CDJ850_PANEL_PERIOD_MS");
@@ -1397,6 +1269,7 @@ void cdj850_panel_peer_init(void)
     const char *k = getenv(CDJ_PANELKEY_ENV);
     unsigned ms = PANEL_PERIOD_MS_DEFAULT;
 
+    model = desc;
     memset(&panel, 0, sizeof(panel));
     panel.key_fd = -1;
     panel.pitch = PANEL_PITCH_CENTER;

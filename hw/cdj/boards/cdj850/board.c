@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "cdj_common.h"
 #include "cdj_gui_keys.h"
+#include "sh7263.h"
 #include "dsp56300.h"
 #include "dsp56371.h"
 #include "xc/adc.h"
@@ -60,10 +61,11 @@
  * physical memory (0x0Cxxxxxx cached SDRAM, 0x2Cxxxxxx its uncached alias).
  *
  * Boot: through Pioneer's own bootloader in the NOR flash, the way the real
- * unit starts. scripts/firmware/cdj850/flash.py lays boot.bin at flash 0 and main_flat.bin
- * at 0x60000 (the updater's own offsets) in an otherwise-erased 4 MB image. SH-2A power-on reset loads PC from the vector
- * at 0 and SP from the vector at 4 (SH-2A Software Manual §3; SH7263 hardware
- * manual §5.2.3); the image holds PC = 0x00000100, SP = 0xFFF90000, with the
+ * unit starts. scripts/firmware/make_flash.py lays the update's first
+ * 0x200000 bytes (bootloader, recovery image and MAIN, at the updater's own
+ * offsets) at flash 0 in an otherwise-erased 4 MB image. SH-2A power-on reset
+ * loads PC from the vector at 0 and SP from the vector at 4 (SH-2A Software
+ * Manual §3; SH7263 hardware manual §5.2.3); the image holds PC = 0x00000100, SP = 0xFFF90000, with the
  * manual-reset copies at 8/12. There is no -kernel path: the MAIN region
  * starts with a 32-byte label, not code, and runs in place from flash.
  *
@@ -110,7 +112,7 @@
  * yet). */
 /* K4S561632J 256 Mbit = 32 MB of 16-bit SDRAM on CS3. */
 
-static const CdjBoardDesc cdj850_board = {
+const CdjBoardDesc cdj850_board = {
     .name = "cdj850",
     .dram_phys = 0x0C000000,
     .dram_size = 32 * MiB,
@@ -176,65 +178,6 @@ static const CdjGuiKey cdj850_gui_keys[] = {
     { Q_KEY_CODE_ESC,           0x17, 0x10, "BACK",         true  },
     { Q_KEY_CODE_LEFT,          0x17, 0x10, "BACK",         true  },
     { Q_KEY_CODE_BACKSPACE,     0x17, 0x10, "BACK",         true  },
-    { Q_KEY_CODE_RET,           0x0D, 0x01, "ROTARY PUSH",  true  },
-    { Q_KEY_CODE_KP_ENTER,      0x0D, 0x01, "ROTARY PUSH",  true  },
-    { Q_KEY_CODE_RIGHT,         0x0D, 0x01, "ROTARY PUSH",  true  },
-};
-
-/*
- * CDJ-350: the same MAIN board (IC103 SH7263, IC301 DSP56371, IC102 32 MB
- * SDRAM, CDJ-350 service manual pp. 15/16/94) behind its own panel CPU. The
- * flash is IC101 DYW1792; its ID and sector map are unverified and taken from
- * the CDJ-850's.
- */
-static const CdjBoardDesc cdj350_board = {
-    .name = "cdj350",
-    .dram_phys = 0x0C000000,
-    .dram_size = 32 * MiB,
-    .flash_phys = 0x00000000,
-    .flash_size = 4 * MiB,
-    .flash = { { 63, 64 * KiB }, { 8, 8 * KiB } },
-    .flash_id = { 0x0001, 0x227e, 0x2220, 0x2200 },
-    .flash_be = true,
-    .fw_entry = 0x00000100,
-    .init_sp = 0xFFF90000,
-    .init_sr = 0,
-    .sr_seed_slot = 0,
-    .sr_seed = 0,
-    .periph_hz = 66000000,
-    .ccn_trace_lo = 1,
-    .ccn_trace_hi = 0,
-    .exit_report = NULL,
-};
-
-/* CDJ-350 panel report bits (panel_buttons_350 in xc/panel_peer.c). */
-static const CdjGuiKey cdj350_gui_keys[] = {
-    { Q_KEY_CODE_SPC,           0x11, 0x02, "PLAY/PAUSE",   true  },
-    { Q_KEY_CODE_C,             0x11, 0x04, "CUE",          true  },
-    { Q_KEY_CODE_Q,             0x11, 0x08, "LOOP IN",      true  },
-    { Q_KEY_CODE_W,             0x11, 0x10, "LOOP OUT",     true  },
-    { Q_KEY_CODE_E,             0x11, 0x20, "RELOOP/EXIT",  true  },
-    { Q_KEY_CODE_1,             0x11, 0x40, "LOOP DIVIDE -", true },
-    { Q_KEY_CODE_2,             0x11, 0x80, "LOOP DIVIDE +", true },
-    { Q_KEY_CODE_B,             0x12, 0x01, "BPM LOCK",     true  },
-    { Q_KEY_CODE_S,             0x11, 0x01, "USB STOP",         true  },
-    { Q_KEY_CODE_M,             0x13, 0x01, "DISPLAY",         true  },
-    { Q_KEY_CODE_COMMA,         0x13, 0x02, "TRACK -",      true  },
-    { Q_KEY_CODE_DOT,           0x13, 0x04, "TRACK +",      true  },
-    { Q_KEY_CODE_BRACKET_LEFT,  0x13, 0x08, "SEARCH -",     true  },
-    { Q_KEY_CODE_BRACKET_RIGHT, 0x13, 0x10, "SEARCH +",     true  },
-    { Q_KEY_CODE_X,             0x14, 0x01, "EJECT",        true  },
-    { Q_KEY_CODE_J,             0x14, 0x02, "VINYL",        true  },
-    { Q_KEY_CODE_K,             0x14, 0x04, "MASTER TEMPO", true  },
-    { Q_KEY_CODE_P,             0x14, 0x08, "TEMPO",        true  },
-    { Q_KEY_CODE_T,             0x15, 0x01, "TIME",         true  },
-    { Q_KEY_CODE_ESC,           0x15, 0x02, "BACK",         true  },
-    { Q_KEY_CODE_LEFT,          0x15, 0x02, "BACK",         true  },
-    { Q_KEY_CODE_BACKSPACE,     0x15, 0x02, "BACK",         true  },
-    { Q_KEY_CODE_A,             0x15, 0x04, "PLAYLIST",     true  },
-    { Q_KEY_CODE_L,             0x16, 0x04, "COMPUTER",     true  },
-    { Q_KEY_CODE_U,             0x16, 0x01, "USB",          true  },
-    { Q_KEY_CODE_D,             0x16, 0x02, "DISC",         true  },
     { Q_KEY_CODE_RET,           0x0D, 0x01, "ROTARY PUSH",  true  },
     { Q_KEY_CODE_KP_ENTER,      0x0D, 0x01, "ROTARY PUSH",  true  },
     { Q_KEY_CODE_RIGHT,         0x0D, 0x01, "ROTARY PUSH",  true  },
@@ -464,9 +407,9 @@ static void cdj850_ccnaudit_init(MemoryRegion *sysmem, SuperHCPU *cpu)
                                         &s->iomem, 1);
 }
 
-static void cdj_sh7263_init(MachineState *machine, const CdjBoardDesc *desc,
-                            CdjPanelModel panel_model,
-                            const CdjGuiKey *keys, unsigned n_keys)
+void cdj_sh7263_init(MachineState *machine, const CdjBoardDesc *desc,
+                     const CdjPanelDesc *panel,
+                     const CdjGuiKey *keys, unsigned n_keys)
 {
     MemoryRegion *sysmem = get_system_memory();
     MemoryRegion *ocram = g_new(MemoryRegion, 1);
@@ -476,7 +419,7 @@ static void cdj_sh7263_init(MachineState *machine, const CdjBoardDesc *desc,
     if (machine->kernel_filename) {
         error_report("%s: no -kernel path; boot through the bootloader in "
                      "the NOR flash (MAIN_BOOT=flash, image from "
-                     "scripts/firmware/cdj850/flash.py)", desc->name);
+                     "scripts/firmware/make_flash.py)", desc->name);
         exit(1);
     }
     /* The reset vectors are the first words of the flash; erased there means
@@ -485,7 +428,7 @@ static void cdj_sh7263_init(MachineState *machine, const CdjBoardDesc *desc,
                          sizeof(reset_word));
     if (reset_word[0] == 0xFF && reset_word[1] == 0xFF) {
         error_report("%s: the NOR flash holds no bootloader; build it with "
-                     "scripts/firmware/cdj850/flash.py from the prepared "
+                     "scripts/firmware/make_flash.py from the prepared "
                      "firmware", desc->name);
         exit(1);
     }
@@ -539,8 +482,7 @@ static void cdj_sh7263_init(MachineState *machine, const CdjBoardDesc *desc,
     cdj850_ser_init(sysmem, cpu);
     cdj850_scif_init(sysmem, cpu);
     /* Panel CPU on the SCIF1 link (needs the SCIF, INTC and port models). */
-    cdj850_panel_peer_set_model(panel_model);
-    cdj850_panel_peer_init();
+    cdj850_panel_peer_init(panel);
     cdj850_ssi_init(sysmem, cpu);
     cdj850_cmt_init(sysmem, cpu);
     /* On-chip USB host/function module (needs the INTC and port models)
@@ -552,7 +494,7 @@ static void cdj_sh7263_init(MachineState *machine, const CdjBoardDesc *desc,
     /* Panel link + VFD text window (MAIN-side model; panel CPU not
      * emulated). The window stays empty under -nographic. */
     panel_link_init();
-    vfd_init(panel_model == CDJ_PANEL_CDJ350);
+    vfd_init(panel->title, panel->display);
     cdj_gui_keys_set_layout(&cdj850_gui_layout);
     cdj_gui_keys_init(keys, n_keys, desc->name);
     cdj_gui_pointer_init();
@@ -581,14 +523,8 @@ static void cdj_sh7263_init(MachineState *machine, const CdjBoardDesc *desc,
 
 static void cdj850_init(MachineState *machine)
 {
-    cdj_sh7263_init(machine, &cdj850_board, CDJ_PANEL_CDJ850,
+    cdj_sh7263_init(machine, &cdj850_board, &cdj850_panel,
                     cdj850_gui_keys, ARRAY_SIZE(cdj850_gui_keys));
-}
-
-static void cdj350_init(MachineState *machine)
-{
-    cdj_sh7263_init(machine, &cdj350_board, CDJ_PANEL_CDJ350,
-                    cdj350_gui_keys, ARRAY_SIZE(cdj350_gui_keys));
 }
 
 static void cdj850_machine_init(MachineClass *mc)
@@ -600,13 +536,3 @@ static void cdj850_machine_init(MachineClass *mc)
 }
 
 DEFINE_MACHINE("cdj850", cdj850_machine_init)
-
-static void cdj350_machine_init(MachineClass *mc)
-{
-    mc->desc = "Pioneer CDJ-350 (Renesas SH7263 / SH-2A), bring-up";
-    mc->init = cdj350_init;
-    mc->default_cpu_type = TYPE_SH2A_CPU;
-    mc->default_ram_size = 32 * MiB;
-}
-
-DEFINE_MACHINE("cdj350", cdj350_machine_init)

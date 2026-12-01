@@ -430,29 +430,15 @@ static void cmt_rearm(Cdj850Cmt *s)
  * moment) would merge into it and the RTOS would lose a tick for good. Count
  * it instead and raise it again as soon as the handler clears CMF, so the
  * tick count catches up after a stall. At most CMT_MAX_MISSED are kept.
- * CDJ850_CMT_CATCHUP=0 restores the plain one-flag behaviour.
  */
 #define CMT_MAX_MISSED 50
-
-static bool cmt_catchup(void)
-{
-    static int on = -1;
-
-    if (on < 0) {
-        const char *e = getenv("CDJ850_CMT_CATCHUP");
-
-        on = !(e && *e == '0');
-    }
-    return on;
-}
 
 static void cmt_fire(void *opaque)
 {
     Cdj850Cmt *s = opaque;
     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 
-    if ((s->cmcsr0 & CDJ850_CMT_CMF) && cmt_catchup() &&
-        s->missed < CMT_MAX_MISSED) {
+    if ((s->cmcsr0 & CDJ850_CMT_CMF) && s->missed < CMT_MAX_MISSED) {
         s->missed++;
     }
     s->cmcsr0 |= CDJ850_CMT_CMF;

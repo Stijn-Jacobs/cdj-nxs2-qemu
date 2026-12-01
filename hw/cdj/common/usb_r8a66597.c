@@ -172,9 +172,6 @@ static void cdj_usb_raise_bemp(CdjUsbState *s)
     s->reg[CDJ_USB_BEMPSTS / 2] |= 1;
 }
 
-/* Run one transaction and return the byte count, or < 0 on a device error.
- * buf may be NULL for a zero-length status-stage packet. */
-
 /*
  * CDJ_USB_STATS=1: log the bytes moved IN and OUT per emulated second, for
  * measuring stick throughput (e.g. against what playback needs).
@@ -216,6 +213,8 @@ static void cdj_usb_stats(int pid, size_t len)
     }
 }
 
+/* Run one transaction and return the byte count, or < 0 on a device error.
+ * buf may be NULL for a zero-length status-stage packet. */
 static int cdj_usb_xfer(CdjUsbState *s, int pid, unsigned epnum, uint8_t addr,
                         uint8_t *buf, unsigned len)
 {

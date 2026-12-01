@@ -2894,13 +2894,16 @@ lbl_PAR_EA_NOALU: {
 
 lbl_PAR_AA_NOALU: {
     unsigned reg5 = ins->a & 0x1Fu;
-    uint32_t *ram = (ins->a & 0x20u) ? d->y : d->x;
+    bool space_y = (ins->a >> 5) & 1;
+    uint32_t *ram = space_y ? d->y : d->x;
     uint32_t addr = ins->imm; /* The short absolute address is always in RAM. */
 
     if (ins->a & 0x40u) {
         write_reg5(d, reg5, ram[addr]);
+    } else if (space_y) {
+        mem_write_y(d, addr, read_reg5(d, reg5));
     } else {
-        ram[addr] = read_reg5(d, reg5) & DSP_MASK24;
+        mem_write_x(d, addr, read_reg5(d, reg5));
     }
     DSP_STEP_END();
 }
