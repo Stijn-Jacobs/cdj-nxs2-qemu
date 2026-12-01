@@ -10,20 +10,59 @@
  *   +0x001E  FPGA version register (0x0100 = v1.00)
  */
 #include "fpga.h"
+#include "cdj_getenv.h"
 #include "dsp56300.h"
 #include "mcf5249.h"
 #include "qapi/error.h"
 #include "qemu/log.h"
 #include "qemu/timer.h"
 
-#define FPGA_RX_WORDS   12
-#define FPGA_TX_WORDS   57
+#define FPGA_RX_WORDS        12
+#define FPGA_TX_WORDS        57
+#define FPGA_MAX_KEY_EVENTS  32
 
 #define FPGA_AUDIO_CAPACITY      0x7ff
 #define FPGA_AUDIO_REFILL_SPACE  0x621
 #define FPGA_AUDIO_RATE          44100
 #define FPGA_AUDIO_IRQ_MASK      0x0001
 #define FPGA_AUDIO_IRQ_REFILL    0x4000
+
+typedef struct CDJ400KeyEvent {
+    char name[16];
+    int64_t start_ms;
+    int64_t end_ms;
+    uint16_t w6;
+    uint16_t w7;
+    uint16_t w8;
+    uint8_t b18;
+    bool active;
+} CDJ400KeyEvent;
+
+typedef struct CDJ400KeyDef {
+    const char *name;
+    uint16_t w6;
+    uint16_t w7;
+    uint16_t w8;
+    uint8_t b18;
+} CDJ400KeyDef;
+
+static const CDJ400KeyDef cdj400_key_defs[] = {
+    { "select",      0x0100, 0x0000, 0x0000, 0x00 },
+    { "usb",         0x0000, 0x0001, 0x0000, 0x00 },
+    { "cd",          0x0000, 0x0002, 0x0000, 0x00 },
+    { "folder_prev", 0x0000, 0x0004, 0x0000, 0x00 },
+    { "folder_next", 0x0000, 0x0008, 0x0000, 0x00 },
+    { "track_prev",  0x0000, 0x0100, 0x0000, 0x00 },
+    { "track_next",  0x0000, 0x0200, 0x0000, 0x00 },
+    { "reloop",      0x0000, 0x0400, 0x0000, 0x00 },
+    { "loop_out",    0x0000, 0x0800, 0x0000, 0x00 },
+    { "loop_in",     0x0000, 0x1000, 0x0000, 0x00 },
+    { "play",        0x0000, 0x2000, 0x0000, 0x00 },
+    { "cue",         0x0000, 0x4000, 0x0000, 0x00 },
+    { "mt",          0x0000, 0x0000, 0x0100, 0x00 },
+    { "tempo",       0x0000, 0x0000, 0x0200, 0x00 },
+    { "vinyl",       0x0000, 0x0000, 0x0400, 0x00 },
+};
 
 struct CDJ400FPGAState {
     SysBusDevice parent_obj;
@@ -34,6 +73,9 @@ struct CDJ400FPGAState {
     uint16_t rx_buf[FPGA_RX_WORDS];
     unsigned rx_idx;
     uint64_t rx_frames;
+
+    CDJ400KeyEvent key_events[FPGA_MAX_KEY_EVENTS];
+    unsigned num_key_events;
 
     uint16_t tx_buf[64];
     uint16_t last_tx[FPGA_TX_WORDS];
@@ -131,20 +173,137 @@ static uint8_t panel_checksum(const uint8_t *buf, int len)
     return sum & 0xff;
 }
 
+static bool parse_key_mask(const char *key, CDJ400KeyEvent *ev)
+{
+    unsigned long val;
+
+    for (size_t i = 0; i < ARRAY_SIZE(cdj400_key_defs); i++) {
+        if (strcmp(key, cdj400_key_defs[i].name) == 0) {
+            ev->w6 = cdj400_key_defs[i].w6;
+            ev->w7 = cdj400_key_defs[i].w7;
+            ev->w8 = cdj400_key_defs[i].w8;
+            ev->b18 = cdj400_key_defs[i].b18;
+            return true;
+        }
+    }
+    if (strncmp(key, "w6:", 3) == 0) {
+        val = strtoul(key + 3, NULL, 0);
+        ev->w6 = val & 0xffff;
+        return true;
+    }
+    if (strncmp(key, "w7:", 3) == 0) {
+        val = strtoul(key + 3, NULL, 0);
+        ev->w7 = val & 0xffff;
+        return true;
+    }
+    if (strncmp(key, "w8:", 3) == 0) {
+        val = strtoul(key + 3, NULL, 0);
+        ev->w8 = val & 0xffff;
+        return true;
+    }
+    if (strncmp(key, "b18:", 4) == 0) {
+        val = strtoul(key + 4, NULL, 0);
+        ev->b18 = val & 0xff;
+        return true;
+    }
+    return false;
+}
+
+static void fpga_parse_key_events(CDJ400FPGAState *s)
+{
+    const char *env = getenv("CDJ400_KEYS");
+    const char *p;
+
+    s->num_key_events = 0;
+    if (!env || !*env) {
+        return;
+    }
+
+    p = env;
+    while (*p && s->num_key_events < FPGA_MAX_KEY_EVENTS) {
+        const char *comma = strchr(p, ',');
+        size_t len = comma ? (size_t)(comma - p) : strlen(p);
+        char tok[64];
+        char *at, *colon;
+        int64_t start_ms, dur_ms;
+        CDJ400KeyEvent ev = { 0 };
+
+        if (len > 0 && len < sizeof(tok)) {
+            memcpy(tok, p, len);
+            tok[len] = '\0';
+            at = strchr(tok, '@');
+            if (at) {
+                *at++ = '\0';
+                colon = strchr(at, ':');
+                if (colon) {
+                    *colon++ = '\0';
+                    dur_ms = strtoll(colon, NULL, 0);
+                } else {
+                    dur_ms = 200;
+                }
+                start_ms = strtoll(at, NULL, 0);
+                if (dur_ms > 0 && parse_key_mask(tok, &ev)) {
+                    snprintf(ev.name, sizeof(ev.name), "%s", tok);
+                    ev.start_ms = start_ms;
+                    ev.end_ms = start_ms + dur_ms;
+                    ev.active = false;
+                    s->key_events[s->num_key_events++] = ev;
+                } else {
+                    fprintf(stderr, "cdj400.fpga: ignoring unknown/invalid key spec '%s'\n",
+                            tok);
+                }
+            }
+        }
+        p = comma ? comma + 1 : p + len;
+    }
+}
+
+static void fpga_eval_runtime_keys(CDJ400FPGAState *s, uint16_t *w6,
+                                   uint16_t *w7, uint16_t *w8, uint8_t *b18)
+{
+    int64_t now_ms = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / SCALE_MS;
+
+    for (unsigned i = 0; i < s->num_key_events; i++) {
+        CDJ400KeyEvent *ev = &s->key_events[i];
+        bool pressed = (now_ms >= ev->start_ms && now_ms < ev->end_ms);
+
+        if (pressed != ev->active) {
+            ev->active = pressed;
+            fprintf(stderr, "cdj400.fpga: key %s %s at %" PRId64 "ms\n",
+                    ev->name, pressed ? "pressed" : "released", now_ms);
+        }
+        if (pressed) {
+            *w6 |= ev->w6;
+            *w7 |= ev->w7;
+            *w8 |= ev->w8;
+            *b18 |= ev->b18;
+        }
+    }
+}
+
 static void fpga_build_rx_packet(CDJ400FPGAState *s)
 {
     uint8_t pkt[FPGA_RX_WORDS * 2] = { 0 };
+    uint16_t w6 = 0;
+    uint16_t w7 = 0;
+    uint16_t w8 = 0;
+    uint8_t b18 = 0;
 
     /* Display MCU version v1.00 */
     pkt[0] = 0x01;
     pkt[1] = 0x00;
 
-    /* Boot handshake fields checked in panel_init_5520 */
-    pkt[14] = 0x04;
-    pkt[15] = 0x00; /* word[7] = 0x0400 (CDJ-400) */
-    pkt[16] = 0x00;
-    pkt[17] = 0x08; /* word[8] = 0x0008 */
-    pkt[18] = 0x20;
+    if (s->rx_frames > 0) {
+        fpga_eval_runtime_keys(s, &w6, &w7, &w8, &b18);
+    }
+
+    pkt[12] = w6 >> 8;
+    pkt[13] = w6 & 0xff;
+    pkt[14] = w7 >> 8;
+    pkt[15] = w7 & 0xff;
+    pkt[16] = w8 >> 8;
+    pkt[17] = w8 & 0xff;
+    pkt[18] = b18;
     pkt[19] = panel_checksum(pkt, 19);
 
     /* Runtime RX trailer checked in panel_rx_4a000 */
@@ -312,6 +471,7 @@ static void cdj400_fpga_reset(DeviceState *dev)
     s->audio_fraction = 0;
     s->audio_frames_sent = 0;
     fpga_audio_reset_fifo(s);
+    fpga_parse_key_events(s);
     timer_mod(s->audio_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
                               SCALE_MS);
 }

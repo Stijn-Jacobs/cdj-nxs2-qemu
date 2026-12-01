@@ -134,12 +134,40 @@
           "name": "panel_tx_5bb0"
         },
         {
+          "address": "3101bb3c",
+          "name": "panel_state_dispatch_1bb3c"
+        },
+        {
+          "address": "3101c800",
+          "name": "panel_button_poll_1c800"
+        },
+        {
+          "address": "31022fc4",
+          "name": "panel_source_btn_22fc4"
+        },
+        {
+          "address": "3102e73c",
+          "name": "panel_mode_btn_2e73c"
+        },
+        {
+          "address": "3104042c",
+          "name": "panel_transport_btn_4042c"
+        },
+        {
+          "address": "31048974",
+          "name": "panel_browse_btn_48974"
+        },
+        {
           "address": "31049f54",
           "name": "panel_gpio0_isr"
         },
         {
           "address": "3104a000",
           "name": "panel_rx_4a000"
+        },
+        {
+          "address": "31061e08",
+          "name": "browse_entry_is_folder_61e08"
         },
         {
           "address": "3106a7d0",
@@ -152,6 +180,10 @@
         {
           "address": "3107fb60",
           "name": "dsp_runtime_update"
+        },
+        {
+          "address": "31082128",
+          "name": "usb_mp3_playback_sm_82128"
         },
         {
           "address": "3108b73c",
@@ -190,8 +222,20 @@
           "name": "fpga_audio_gpio2_isr"
         },
         {
+          "address": "310a9000",
+          "name": "mp3_decode_loop_a9000"
+        },
+        {
+          "address": "310abef4",
+          "name": "mp3_bitstream_read_abef4"
+        },
+        {
           "address": "310b2ae4",
           "name": "td242lp_gpio1_service"
+        },
+        {
+          "address": "310be1a0",
+          "name": "panel_usb_hid_report_be1a0"
         },
         {
           "address": "310cf7fc",
@@ -304,8 +348,40 @@
           "name": "fpga_bitstream_data"
         },
         {
+          "address": "311155e4",
+          "name": "active_source_idx"
+        },
+        {
+          "address": "311155e8",
+          "name": "active_source_usb"
+        },
+        {
+          "address": "31115617",
+          "name": "pending_source_req"
+        },
+        {
+          "address": "311156b0",
+          "name": "panel_btn_w6"
+        },
+        {
+          "address": "31115cdc",
+          "name": "mp3_decode_breadcrumb"
+        },
+        {
+          "address": "311189b4",
+          "name": "pcm_ring_write_idx"
+        },
+        {
+          "address": "311189b8",
+          "name": "pcm_ring_read_idx"
+        },
+        {
           "address": "311189ec",
           "name": "audio_ring_read_ptr"
+        },
+        {
+          "address": "31926128",
+          "name": "service_mode_flag"
         },
         {
           "address": "319642d8",
@@ -316,8 +392,32 @@
           "name": "adc_last_sample"
         },
         {
+          "address": "31ed4db8",
+          "name": "panel_rx_pkt"
+        },
+        {
           "address": "31ed4de4",
           "name": "panel_tx_buf"
+        },
+        {
+          "address": "31ed63f0",
+          "name": "panel_btn_w7"
+        },
+        {
+          "address": "31ed63f2",
+          "name": "panel_btn_w8"
+        },
+        {
+          "address": "31ed63f4",
+          "name": "panel_btn_w9"
+        },
+        {
+          "address": "31ed6c10",
+          "name": "usb_mounted_flag"
+        },
+        {
+          "address": "31ed6c14",
+          "name": "usb_ready_flag"
         },
         {
           "address": "31edcc94",
@@ -356,7 +456,7 @@
         {
           "address": "31015460",
           "type": "PLATE",
-          "text": "Panel MCU boot handshake: waits for GPIO0 (0x80000003 bit 0) 1->0->1, reads 10 words from FPGA RX FIFO (0xC000000A), validates word[7]=0x0400, word[8]=0x0008, byte[18]=0x20 and carry-folded checksum byte[19], reads FPGA version 0xC000001E, enables GPIO_INT_EN bit 0."
+          "text": "Panel MCU boot handshake: waits for GPIO0 (0x80000003 bit 0) 1->0->1, reads 10 words from FPGA RX FIFO (0xC000000A), checks carry-folded checksum byte[19] (word[7]=0x0000, word[8]=0x0000, byte[18]=0x00 for normal boot; word[7]=0x0400, word[8]=0x0008, byte[18]=0x20 triggers power-on service/test mode via 0x31926128), reads FPGA version 0xC000001E, enables GPIO_INT_EN bit 0."
         },
         {
           "address": "31049f54",

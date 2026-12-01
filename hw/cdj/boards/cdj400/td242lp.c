@@ -323,9 +323,13 @@ static void td242lp_poll(void *opaque)
         unsigned dir = (desc[0] >> 11) & 3;
         unsigned epnum = (desc[0] >> 7) & 0x0f;
         unsigned off = td242lp_buffer_offset(desc, y);
-        unsigned size = ((td242lp_get32(desc + 6) >> 21) & 0x3ff) + 1;
-        unsigned len = MIN(td242lp_get32(desc + 6) & TD242LP_ETD_BYTES_MASK,
-                           size);
+        unsigned size = (td242lp_get32(desc + 6) >> 21) & 0x7ff;
+        unsigned len;
+
+        if (!size) {
+            size = 64;
+        }
+        len = MIN(td242lp_get32(desc + 6) & TD242LP_ETD_BYTES_MASK, size);
         unsigned fill = y ? TD242LP_REG_Y_FILL : TD242LP_REG_X_FILL;
         USBDevice *dev;
         USBEndpoint *ep;
