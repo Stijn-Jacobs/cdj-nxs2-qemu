@@ -209,6 +209,7 @@ typedef struct Sh7724Deck {
     bool touch_screen;          /* resistive panel digitised by the panel MCU */
     int auth_iic;               /* IIC channel of the auth chip, or -1 */
     bool scif0_irq;             /* console on SCIF0 is interrupt driven */
+    uint32_t dsp_timer_hz;      /* the DSP's Timer64P0 clock, 0 for 16.9344 MHz */
 } Sh7724Deck;
 
 /*
@@ -272,6 +273,9 @@ static void sh7724_deck_init(MachineState *machine, const Sh7724Deck *deck)
      * and stores only to its stack (B15 0x11805AE0 at the head). It is about
      * two thirds of the DSP's cycles during playback. */
     cdj_c6747_set_idle_loop(0xC004CD0C, 0x11804AE0, 0x11805C00);
+    if (deck->dsp_timer_hz) {
+        cdj_c6747_set_timer_clock(deck->dsp_timer_hz);
+    }
     xdj1000_pfc_init(sysmem, dsp);
 
     cdj_ata_init(sysmem, "sh7724.atapi", A7ADDR(0xA4DA2100), NULL);
@@ -394,6 +398,9 @@ static const Sh7724Deck xdj1000mk2_deck = {
     .lever_fwd = true,
     .touch_screen = true,
     .auth_iic = 0,
+    /* fw 1.45 sets PRD12 0x24C00 per 294-frame block (0xC00472BC), 512 ticks
+     * a frame where the other decks' 0x1B900 is 384 */
+    .dsp_timer_hz = 512 * 44100,
 };
 
 static void xdj1000_init(MachineState *machine)
