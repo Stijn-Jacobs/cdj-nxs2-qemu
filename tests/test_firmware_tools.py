@@ -259,15 +259,6 @@ def test_make_flash_refuses_a_flat_section_shorter_than_its_end(tmp_path):
     assert r.returncode == 1 and "cannot fill" in r.stderr
 
 
-def test_cut_image_writes_each_range_beside_the_image(tmp_path):
-    src = tmp_path / "section1.bin"
-    src.write_bytes(bytes(range(16)))
-    r = run_script("scripts/firmware/cut_image.py", src, "head.bin:0:4", "tail.bin:0xC:0x10")
-    assert r.returncode == 0, r.stderr
-    assert (tmp_path / "head.bin").read_bytes() == bytes(range(4))
-    assert (tmp_path / "tail.bin").read_bytes() == bytes(range(12, 16))
-
-
 def test_make_flash_refuses_a_bad_record_checksum(tmp_path):
     src = tmp_path / "s.bin"
     src.write_bytes(make_settings.build([(1, 2)]))

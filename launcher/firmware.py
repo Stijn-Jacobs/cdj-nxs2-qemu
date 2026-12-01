@@ -72,7 +72,6 @@ STEPS = {
     "gui_resources": lambda m: ("gui_resources.py", ["extract/resblob.bin"]),
     "gui_artwork": lambda m: ("gui_artwork.py", ["extract/artblob.bin"]),
     "make_settings": lambda m: ("make_settings.py", ["extract/settings.bin"]),
-    "cut_image": lambda m: ("cut_image.py", ["extract/section%s.bin" % m.main_section] + m.cuts),
     "make_flash": lambda m: ("make_flash.py", m.flash_options + ["extract/" + m.main_flash]
                              + m.flash_inputs + ["extract/section%s.bin" % m.main_section]),
 }

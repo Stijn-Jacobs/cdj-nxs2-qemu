@@ -24,6 +24,8 @@ inputs. The bundles contain annotation metadata only.
    | `dsp_seg*.bin` | `DSP56300:LE:24:default` | `P:000000` |
    | CDJ-350 `main_unpacked.bin` (from `extract/cdj350/`) | `SuperH:BE:32:SH-2A` | `0c000000` |
 
+   `boot.bin` is the first 0x40000 bytes of the prepared flash image:
+   `head -c 262144 extract/cdj850/flash_cdj850.bin > boot.bin`.
    DSP imports require the DSP56300 processor extension. Use the payload of
    each SHI stage, omitting the six-byte stage header and storing each
    24-bit word least-significant byte first.

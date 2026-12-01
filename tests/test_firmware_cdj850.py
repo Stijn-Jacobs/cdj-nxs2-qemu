@@ -58,7 +58,6 @@ def test_prepare_c850():
     assert len(flash) == 0x400000
     assert flash[:0x200000] == C850.read_bytes()[:0x200000]
     assert flash[0x200000:].count(0xFF) == 0x200000
-    assert pathlib.Path(out, "extract", "boot.bin").read_bytes() == flash[:0x40000]
 
 
 @stock

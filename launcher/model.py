@@ -74,8 +74,8 @@ class Model:
         self.main_flash = values.get("MODEL_MAIN_FLASH") or "flash.bin"
         self.flash_size = values.get("MODEL_FLASH_SIZE", "")
         self.flash_flat_end = values.get("MODEL_FLASH_FLAT_END", "")
-        self.cuts = values.get("MODEL_CUTS", "").split()
         self.container = values.get("MODEL_CONTAINER", "")
+        self.boot_sha256 = values.get("MODEL_BOOT_SHA256", "")
         self.gui_machine = values.get("MODEL_GUI_MACHINE", "")
         self.extract = values["MODEL_EXTRACT"]
         self.fw_version = values["MODEL_FW_VERSION"]
