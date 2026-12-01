@@ -249,6 +249,8 @@ int main(int argc, char **argv)
             if (arg[0] == '+' || arg[0] == '-') {
                 printf("btn(%s)=%d\n", arg,
                        cdj850_panel_peer_set_button(arg + 1, arg[0] == '+') ? 1 : 0);
+            } else if (strncmp(arg, "t=", 2) == 0) {
+                stub_vms_ns = strtoull(arg + 2, NULL, 10) * 1000000ull;
             } else if (strcmp(arg, "build") == 0) {
                 cdj850_panel_peer_build_rx(0, f1);
                 cdj850_panel_peer_build_rx(1, f2);
@@ -713,7 +715,7 @@ def test_live_udp_key_feed(panel_peer_exe):
 def test_cdj350_frames_buttons_and_adc_noise(panel_peer_exe):
     """CDJ-350 mode: frame 2 carries button words 1..3 in bytes 1..6 with the
     end-around-carry sum of bytes 0..6 in byte 7; the tempo ADC noise steps
-    the slider and centre words together every third transaction."""
+    the slider and centre words together every other transaction."""
     out, _ = panel_peer_exe(None, "cdj350",
                             "+usb", "+push", "+bpm_lock", "+eject", "+nonexistent",
                             "build", "build", "build", "build")
@@ -733,3 +735,15 @@ def test_cdj350_frames_buttons_and_adc_noise(panel_peer_exe):
     word = lambda f, i: f[i] << 8 | f[i + 1]
     assert word(f1a, 5) != word(f1b, 5)                             # noise moved the slider word
     assert word(f1a, 5) - word(f1a, 7) == word(f1b, 5) - word(f1b, 7)
+
+
+def test_cdj350_source_key_press_lasts_long_enough_for_main(panel_peer_exe):
+    """A short USB press is reported for 1.2 s, MAIN's 1 s debounce plus margin;
+    a second press after the pulse starts a new one."""
+    out, _ = panel_peer_exe(None, "cdj350",
+                            "t=1000", "+usb", "build", "-usb", "t=1050", "build",
+                            "t=2150", "build", "t=2250", "build",
+                            "t=3000", "+disc", "build", "-disc", "t=4100", "build", "t=4300", "build")
+    f2 = [parse_frame_line(l) for l in out.splitlines() if l.startswith("F2:")]
+    assert [f[6] for f in f2] == [0x01, 0x01, 0x01, 0x00, 0x02, 0x02, 0x00]
+    assert all(f[7] == sum8ec(bytes(f[:7])) for f in f2)

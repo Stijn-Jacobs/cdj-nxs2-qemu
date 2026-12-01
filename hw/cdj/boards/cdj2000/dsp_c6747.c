@@ -84,12 +84,42 @@
 
 #define SPI1_SPIBUF     0x01E12040u
 
+/* Timer64P0, the low half as one 32-bit timer. The application runs it only
+ * while SLIP is on, as the clock of the background position that goes on
+ * under a loop: one period is one 294-frame block at the play rate (PRD12 =
+ * 0x1B90000000 / rate, rate 1.0 = 0x100000; XDJ-700 fw 1.15 0xC0046650) and
+ * its interrupt, TINT12 = event 4 on INT4 as INTMUX1 leaves it at reset
+ * (vector 0xC0000080 -> 0xC004EAC0), runs that block. Read as 0 and never
+ * interrupting, it held the slip position where the loop began. The count
+ * resets to 0 on the tick after PRD12; ENAMODE12 3 reloads PRD12 from REL12.
+ * Its clock, AUXCLK, follows from those constants: 0x1B900 ticks per 294
+ * frames is 384 per frame of 44.1 kHz. */
+#define TIMER0_BASE     0x01C20000u
+#define TIMER0_SIZE     0x80u
+#define TIMER0_IRQ      4
+#define TIMER0_HZ       (384 * 44100)
+#define TIM_TIM12       0x10
+#define TIM_PRD12       0x18
+#define TIM_TCR         0x20
+#define TIM_TGCR        0x24
+#define TIM_REL12       0x34
+#define TIM_INTCTLSTAT  0x44
+#define TCR_ENAMODE12(tcr) (((tcr) >> 6) & 3)
+#define PRDINTEN12      1u
+#define PRDINTSTAT12    2u
+
 #define MAX_RUNS        64
 #define MAX_POLLS       16
 
 typedef struct HpiRun {
     uint32_t start, end;        /* [start, end) in DSP bytes */
 } HpiRun;
+
+typedef struct DspTimer64 {
+    int64_t cnt, ns;            /* the count was @cnt at DSP time @ns */
+    uint32_t prd, rel, tcr, tgcr, intctl;
+    uint32_t hz;
+} DspTimer64;
 
 typedef struct CdjC6747 {
     MemoryRegion iomem;
@@ -108,12 +138,13 @@ typedef struct CdjC6747 {
     uint32_t gpio_dir[GPIO_PAIRS], gpio_out[GPIO_PAIRS], gpio_ext[GPIO_PAIRS];
     DspMcasps mcasps;
     CdjEdma3 edma;
+    DspTimer64 timer0;
     uint32_t idle_head, idle_lo, idle_hi;
 
     Notifier exit;
 } CdjC6747;
 
-static CdjC6747 c6747;
+static CdjC6747 c6747 = { .timer0.hz = TIMER0_HZ };
 
 /* The host pointer behind a DSP address, NULL for anything that is not RAM. */
 static uint8_t *dsp_ram(CdjC6747 *s, uint32_t addr)
@@ -175,6 +206,91 @@ static void gpio_write(CdjC6747 *s, unsigned pair, unsigned reg, uint32_t val)
     }
 }
 
+static int64_t timer0_count(const DspTimer64 *t, int64_t now)
+{
+    if (!TCR_ENAMODE12(t->tcr)) {
+        return t->cnt;
+    }
+    return t->cnt + muldiv64(now - t->ns, t->hz, NANOSECONDS_PER_SECOND);
+}
+
+/* Takes every period that has ended by @now. */
+static void timer0_run(CdjC6747 *s, int64_t now)
+{
+    DspTimer64 *t = &s->timer0;
+
+    while (TCR_ENAMODE12(t->tcr) && timer0_count(t, now) > t->prd) {
+        t->cnt -= (int64_t)t->prd + 1;
+        t->intctl |= PRDINTSTAT12;
+        if (t->intctl & PRDINTEN12) {
+            c66x_set_irq(s->host.core, TIMER0_IRQ, 1);
+            c66x_set_irq(s->host.core, TIMER0_IRQ, 0);
+        }
+        switch (TCR_ENAMODE12(t->tcr)) {
+        case 1:
+            t->cnt = 0;
+            t->ns = now;
+            t->tcr &= ~(3u << 6);
+            break;
+        case 3:
+            t->prd = t->rel;
+            break;
+        }
+    }
+}
+
+static uint32_t timer0_read(CdjC6747 *s, uint32_t off)
+{
+    DspTimer64 *t = &s->timer0;
+
+    timer0_run(s, s->host.dsp_ns);
+    switch (off) {
+    case TIM_TIM12:
+        return timer0_count(t, s->host.dsp_ns);
+    case TIM_PRD12:
+        return t->prd;
+    case TIM_TCR:
+        return t->tcr;
+    case TIM_TGCR:
+        return t->tgcr;
+    case TIM_REL12:
+        return t->rel;
+    case TIM_INTCTLSTAT:
+        return t->intctl;
+    }
+    return 0;
+}
+
+static void timer0_write(CdjC6747 *s, uint32_t off, uint32_t val)
+{
+    DspTimer64 *t = &s->timer0;
+    int64_t now = s->host.dsp_ns;
+
+    timer0_run(s, now);
+    t->cnt = timer0_count(t, now);
+    t->ns = now;
+    switch (off) {
+    case TIM_TIM12:
+        t->cnt = val;
+        break;
+    case TIM_PRD12:
+        t->prd = val;
+        break;
+    case TIM_TCR:
+        t->tcr = val;
+        break;
+    case TIM_TGCR:
+        t->tgcr = val;
+        break;
+    case TIM_REL12:
+        t->rel = val;
+        break;
+    case TIM_INTCTLSTAT:
+        t->intctl = (val & PRDINTEN12) | (t->intctl & ~val & PRDINTSTAT12);
+        break;
+    }
+}
+
 static uint8_t *edma_ram(void *opaque, uint32_t addr)
 {
     return dsp_ram(opaque, addr);
@@ -207,11 +323,12 @@ static void edma_set_irq(void *opaque, int level)
     c66x_set_irq(s->host.core, EDMA_IRQ, level);
 }
 
-static void edma_after_chunk(void *opaque, int64_t dsp_ns)
+static void paced_after_chunk(void *opaque, int64_t dsp_ns)
 {
     CdjC6747 *s = opaque;
 
     cdj_edma3_paced(&s->edma, dsp_ns);
+    timer0_run(s, dsp_ns);
 }
 
 static void set_command_pins(void *opaque, unsigned bits)
@@ -235,6 +352,8 @@ static uint32_t dsp_bus_read(void *opaque, uint32_t addr, unsigned size)
         val = SPIBUF_RXEMPTY;
     } else if (addr - EDMA3_BASE < EDMA3_SIZE) {
         val = cdj_edma3_read(&s->edma, addr);
+    } else if (addr - TIMER0_BASE < TIMER0_SIZE) {
+        val = timer0_read(s, addr - TIMER0_BASE);
     } else if (gpio_reg(addr, &pair, &reg)) {
         val = reg == GPIO_DIR ? s->gpio_dir[pair]
             : reg == GPIO_OUT ? s->gpio_out[pair]
@@ -260,6 +379,8 @@ static void dsp_bus_write(void *opaque, uint32_t addr, uint32_t val,
         cdj_dsp_host_event(&s->host, "dsp_hpic_write", 0, addr, val, size);
     } else if (addr - EDMA3_BASE < EDMA3_SIZE) {
         cdj_edma3_write(&s->edma, addr, val);
+    } else if (addr - TIMER0_BASE < TIMER0_SIZE) {
+        timer0_write(s, addr - TIMER0_BASE, val);
     } else if (gpio_reg(addr, &pair, &reg)) {
         gpio_write(s, pair, reg, val);
     } else {
@@ -533,6 +654,11 @@ void cdj_c6747_set_idle_loop(uint32_t head, uint32_t stack_lo,
     c6747.idle_hi = stack_hi;
 }
 
+void cdj_c6747_set_timer_clock(uint32_t hz)
+{
+    c6747.timer0.hz = hz;
+}
+
 static int c6747_post_load(void *opaque, int version_id)
 {
     CdjC6747 *s = opaque;
@@ -558,6 +684,7 @@ static const VMStateDescription vmstate_c6747 = {
         VMSTATE_UINT32_ARRAY(mcasps.gblctl, CdjC6747, 3),
         VMSTATE_UINT32_ARRAY(edma.w, CdjC6747, EDMA3_SIZE / 4),
         CDJ_VMSTATE_SPAN(CdjC6747, edma.deadline_ns, edma.completions),
+        CDJ_VMSTATE_SPAN(CdjC6747, timer0.cnt, timer0.intctl),
         VMSTATE_END_OF_LIST()
     }
 };
@@ -582,7 +709,7 @@ const CdjDspWires *cdj_c6747_init(MemoryRegion *sysmem, hwaddr hpi_base)
     s->edma.write_word = edma_write_word;
     s->edma.set_irq = edma_set_irq;
     s->edma.chip = s;
-    s->host.after_chunk = edma_after_chunk;
+    s->host.after_chunk = paced_after_chunk;
     s->host.ram = edma_ram;
     s->host.slice_cycles = C6747_SLICE_CYCLES;
 

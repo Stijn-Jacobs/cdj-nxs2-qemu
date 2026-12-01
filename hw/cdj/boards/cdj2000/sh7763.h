@@ -66,6 +66,9 @@ const CdjDspWires *cdj_c6747_init(MemoryRegion *sysmem, hwaddr hpi_base);
  * passes may store to. Per firmware image; none by default. */
 void cdj_c6747_set_idle_loop(uint32_t head, uint32_t stack_lo,
                              uint32_t stack_hi);
+/* The clock of the DSP's Timer64P0 where the board's differs from the
+ * CDJ-2000NXS's 16.9344 MHz. */
+void cdj_c6747_set_timer_clock(uint32_t hz);
 /* Called with every word MAIN reads ('R') or writes ('W') through the
  * C6747's host port data register, and the DSP address it went to. */
 typedef void CdjHpiWatch(char kind, uint32_t addr, uint32_t val);

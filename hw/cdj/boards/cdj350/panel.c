@@ -12,9 +12,7 @@
  * from its words 7..10 (0x0C0ECCB4). A name here is the CDJ-850 key that sets
  * the same K bit; the k*_ names set a K bit the CDJ-850 has no source for
  * (the BEAT LOOP / LOOP DIVIDE rocker, PLAYLIST and BPM LOCK, by their
- * effect and the operating instructions; k2_1 is left over). Source keys act
- * after a 1 s hold (keys_handler_common 0x0C0C826E), so script them as e.g.
- * 8000:usb:1500.
+ * effect and the operating instructions; k2_1 is left over).
  * Word 0 is frame 1 bytes 13..14 (as on the CDJ-850); words 1..3 are frame 2
  * bytes 1..2, 3..4, 5..6.
  */
@@ -76,16 +74,15 @@ static const PanelButtonDef panel_buttons[] = {
  * TXI1 ISR's change test (0x0C0E5B86) compares bytes 6 and 8, the tempo
  * slider and centre ADC low bytes, on bits 0x0C only: room for a real ADC's
  * noise, which is what keeps events coming on the unit. Adding 4 to both
- * words for three transactions out of every six does that without moving the
- * slider against its centre.
+ * words on every other transaction does that without moving the slider
+ * against its centre. Stepping only every third transaction let a push
+ * shorter than about 100 ms fall between the events MAIN keeps.
  */
-#define TEMPO_NOISE_EVERY 3
-
 static void cdj350_adc_noise(uint8_t f[PANEL_FRAME_LEN])
 {
     static uint32_t count;
 
-    if ((count++ / TEMPO_NOISE_EVERY) & 1) {
+    if (count++ & 1) {
         uint16_t tempo = (uint16_t)((f[5] << 8 | f[6]) + 4);
         uint16_t centre = (uint16_t)((f[7] << 8 | f[8]) + 4);
 
@@ -96,12 +93,43 @@ static void cdj350_adc_noise(uint8_t f[PANEL_FRAME_LEN])
     }
 }
 
+/*
+ * The source keys USB, DISC and PC (frame 2 byte 6 bits 0x01, 0x02, 0x04):
+ * MAIN acts on one only after it has read the bit set for 1000 ms (USB's
+ * countdown is 0x0CD48560) and drops the press if the bit clears first, so a
+ * 200 ms press does nothing, while the operating instructions select a source
+ * with a plain press. The panel reports each press as a pulse long enough
+ * for that.
+ */
+#define SOURCE_KEYS     0x07
+#define SOURCE_PULSE_MS 1200
+
+static void cdj350_stretch_source_keys(uint8_t *keys, uint64_t now_ms)
+{
+    static uint8_t held;
+    static uint64_t until[3];
+    unsigned i;
+
+    for (i = 0; i < 3; i++) {
+        uint8_t bit = 1u << i;
+
+        if ((*keys & bit) && !(held & bit)) {
+            until[i] = now_ms + SOURCE_PULSE_MS;
+        }
+        if (now_ms < until[i]) {
+            *keys |= bit;
+        }
+    }
+    held = *keys & SOURCE_KEYS;
+}
+
 /* MAIN's TXI1 ISR (0x0C0E59B2) checks frame 2 as the 8-bit end-around-carry
  * sum of bytes 0..6 in byte 7 and keeps bytes 1..6 (button words 1..3); it
  * checks no type byte in either frame. */
 static void cdj350_build_rx2(uint8_t f[PANEL_FRAME_LEN], uint64_t now_ms)
 {
     cdj850_panel_peer_fill_rx2(f, 6, now_ms);
+    cdj350_stretch_source_keys(&f[6], now_ms);
     f[7] = cdj850_panel_sum8ec(f, 7);
 }
 
