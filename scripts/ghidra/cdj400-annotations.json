@@ -142,12 +142,24 @@
           "name": "panel_rx_4a000"
         },
         {
-          "address": "3108b87c",
-          "name": "gpio7_usb_isr"
+          "address": "3106a7d0",
+          "name": "fpga_audio_enable"
         },
         {
-          "address": "3108c088",
-          "name": "qspi_tx_word"
+          "address": "3106a898",
+          "name": "fpga_audio_reset"
+        },
+        {
+          "address": "3107fb60",
+          "name": "dsp_runtime_update"
+        },
+        {
+          "address": "3108b73c",
+          "name": "fpga_audio_dma1_submit"
+        },
+        {
+          "address": "3108b87c",
+          "name": "gpio7_dac_zero_isr"
         },
         {
           "address": "3108bbc0",
@@ -162,6 +174,10 @@
           "name": "dsp_boot_download"
         },
         {
+          "address": "3108c088",
+          "name": "qspi_tx_word"
+        },
+        {
           "address": "3108c0fc",
           "name": "qspi_tx_buf"
         },
@@ -170,8 +186,48 @@
           "name": "fpga_config_load"
         },
         {
+          "address": "3108c378",
+          "name": "fpga_audio_gpio2_isr"
+        },
+        {
+          "address": "310b2ae4",
+          "name": "td242lp_gpio1_service"
+        },
+        {
           "address": "310cf7fc",
           "name": "usbd_hw_init"
+        },
+        {
+          "address": "310cf8c0",
+          "name": "td242lp_copy_to_packet_ram"
+        },
+        {
+          "address": "310cfa08",
+          "name": "td242lp_copy_from_packet_ram"
+        },
+        {
+          "address": "310d05dc",
+          "name": "td242lp_host_init"
+        },
+        {
+          "address": "310d16f4",
+          "name": "td242lp_write_etd"
+        },
+        {
+          "address": "310d17e4",
+          "name": "td242lp_fill_tx_buffer"
+        },
+        {
+          "address": "310d1990",
+          "name": "td242lp_drain_rx_buffer"
+        },
+        {
+          "address": "310d3894",
+          "name": "td242lp_service_irq"
+        },
+        {
+          "address": "310d5214",
+          "name": "td242lp_poll_root_port_changes"
         },
         {
           "address": "310d5312",
@@ -248,8 +304,28 @@
           "name": "fpga_bitstream_data"
         },
         {
+          "address": "311189ec",
+          "name": "audio_ring_read_ptr"
+        },
+        {
+          "address": "319642d8",
+          "name": "audio_ring_base"
+        },
+        {
+          "address": "31ed4824",
+          "name": "adc_last_sample"
+        },
+        {
           "address": "31ed4de4",
           "name": "panel_tx_buf"
+        },
+        {
+          "address": "31edcc94",
+          "name": "dsp_runtime_reply"
+        },
+        {
+          "address": "31ee8120",
+          "name": "dsp_runtime_command"
         },
         {
           "address": "32378708",
@@ -268,6 +344,11 @@
           "text": "Main firmware entry point jumped to by flash bootloader after COPY_INFORMATION copy and BSS clear."
         },
         {
+          "address": "31013d84",
+          "type": "PLATE",
+          "text": "Synchronous ADC read clears ADCONFIG interrupt status, enables bit 6, waits for adc_isr to replace the 0xFFFF sentinel at 0x31ED4824, and disables the interrupt before returning."
+        },
+        {
           "address": "31013df8",
           "type": "PLATE",
           "text": "ADC conversion-complete ISR (vector 0x7F = MBAR2 INTBASE 0x40 + 63): sets ADCONFIG bit 7 (0x80000402), reads ADVALUE (0x80000406 & 0x0FFF) into 0x31ED4824."
@@ -283,9 +364,29 @@
           "text": "Panel GPIO0 interrupt handler (vector 0x60 = MBAR2 INTBASE 0x40 + 32): clears GPIO_INT_STAT bit 0, verifies GPIO0==1, reads 12 words from 0xC000000A (sync 0xF164 / 0x7600 + checksum), then calls panel_tx_5bb0 (57 words to 0xC0000008)."
         },
         {
-          "address": "3108c17c",
+          "address": "3106a7d0",
           "type": "PLATE",
-          "text": "Configures XC3S50 FPGA: toggles PROG_B (0x80000004 bit 0), polls INIT_B (0x800000B2 bit 4), streams bitstream (0x310913D4, len at 0x310913D0) over QSPI, checks INIT_B and DONE (0x800000B1 bit 0)."
+          "text": "Arms the FPGA audio refill path: enables GPIO2 falling-edge interrupt (0x800000C4 bit 10) and clears bit 0 of FPGA +0x02."
+        },
+        {
+          "address": "3107fb60",
+          "type": "PLATE",
+          "text": "Audio-control update exchanges six SHI bytes with the DSP through QSPI, sending 0x31EE8120 and reading the response into 0x31EDCC94, then samples DSPDREQ at 0x800000B3 bit 7."
+        },
+        {
+          "address": "3108b73c",
+          "type": "PLATE",
+          "text": "Submits DMA1 from the audio ring to FPGA +0x04, with byte count equal to four times the frame count and DCR 0x80450000 (incrementing 32-bit RAM source, fixed 16-bit destination, software start, interrupt). Writes the stream position to FPGA +0x14."
+        },
+        {
+          "address": "3108b87c",
+          "type": "PLATE",
+          "text": "GPIO7 falling-edge handler (vector 0x67): acknowledges GPIO_INT_STAT bit 15, tests GPIO7 low, and conditionally clears GPIO_OUT bit 6. The service schematic (PDF p.54) connects GPIO7 to DAC ZERO."
+        },
+        {
+          "address": "3108bbc0",
+          "type": "PLATE",
+          "text": "Instruction within the QSPI full-duplex routine at 0x3108BBB0. Programs QSPI queues, toggles XDSPCS around the transfer and copies received bytes from RX RAM."
         },
         {
           "address": "3108bdb0",
@@ -293,9 +394,44 @@
           "text": "Downloads 4 SHI Mode-5 bootstrap segments (0x3108DC88, 0x3108DCAC, 0x3108DDBC, 0x3108E844; 14,142 bytes total) to IC105 DSPC56371 over QSPI (XDSPCS=0x80000004 bit 5, DSPRST=0x800000B5 bit 2) and checks DSPDREQ (0x800000B3 bit 7): 1 after seg2, 0 after seg3, 1 after seg4."
         },
         {
-          "address": "3108b87c",
+          "address": "3108c17c",
           "type": "PLATE",
-          "text": "TD242LP XUSBIRQ GPIO7 interrupt handler (vector 0x67 = MBAR2 INTBASE 0x40 + 39): clears falling-edge GPIO_INT_STAT bit 15 (0x800000C0 |= 0x8000) and checks active-low GPIO7 (0x80000003 bit 7)."
+          "text": "Configures XC3S50 FPGA: toggles PROG_B (0x80000004 bit 0), polls INIT_B (0x800000B2 bit 4), streams bitstream (0x310913D4, len at 0x310913D0) over QSPI, checks INIT_B and DONE (0x800000B1 bit 0)."
+        },
+        {
+          "address": "3108c378",
+          "type": "PLATE",
+          "text": "Active-low FPGA FPGADREQ on GPIO2 (vector 0x62). Acknowledges GPIO bit 10, tests FPGA +0x02 bits 15:14, acknowledges them at +0x0E and checks +0x06 for FIFO space. Normal refill submits 0xC4 frames (784 bytes) and advances the read pointer by 0x310."
+        },
+        {
+          "address": "310b2abe",
+          "type": "PLATE",
+          "text": "USB startup failure loop reached when initialization through 0x310C7CCC returns nonzero."
+        },
+        {
+          "address": "310b2ae4",
+          "type": "PLATE",
+          "text": "Acknowledges the GPIO1 falling edge (GPIO_INT_STAT bit 9), services TD242LP at 0x310D3894 and repeats while GPIO1 is low. The schematic (PDF p.54) connects GPIO1 to USBIRQ."
+        },
+        {
+          "address": "310d05dc",
+          "type": "PLATE",
+          "text": "TD242LP host initialization. Requires a 16-bit value of 1 at +0x3C, writes 0x3F to self-clearing reset +0x10, clears controller RAM, and programs host control +0x80 and interrupt mask +0x8C."
+        },
+        {
+          "address": "310d16f4",
+          "type": "PLATE",
+          "text": "Writes one 16-byte host endpoint transfer descriptor at +0x200 + index * 0x10, with four low-halfword-first dwords."
+        },
+        {
+          "address": "310d1bb4",
+          "type": "PLATE",
+          "text": "Arms an endpoint transfer descriptor through host immediate completion +0xCC, interrupt enable +0xD4, buffer IRQ +0xA0 and ETD enable toggle +0xC0."
+        },
+        {
+          "address": "310d5214",
+          "type": "PLATE",
+          "text": "Polls root-port status at +0xF4 and +0xF8 and clears latched status-change bits in the high halfword."
         },
         {
           "address": "310ffd30",

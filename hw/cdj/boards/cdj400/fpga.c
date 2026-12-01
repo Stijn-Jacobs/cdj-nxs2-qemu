@@ -10,6 +10,8 @@
  *   +0x001E  FPGA version register (0x0100 = v1.00)
  */
 #include "fpga.h"
+#include "dsp56300.h"
+#include "mcf5249.h"
 #include "qapi/error.h"
 #include "qemu/log.h"
 #include "qemu/timer.h"
@@ -17,9 +19,16 @@
 #define FPGA_RX_WORDS   12
 #define FPGA_TX_WORDS   57
 
+#define FPGA_AUDIO_CAPACITY      0x7ff
+#define FPGA_AUDIO_REFILL_SPACE  0x621
+#define FPGA_AUDIO_RATE          44100
+#define FPGA_AUDIO_IRQ_MASK      0x0001
+#define FPGA_AUDIO_IRQ_REFILL    0x4000
+
 struct CDJ400FPGAState {
     SysBusDevice parent_obj;
     MemoryRegion iomem;
+    DeviceState *soc;
 
     uint16_t ctrl;
     uint16_t rx_buf[FPGA_RX_WORDS];
@@ -34,7 +43,81 @@ struct CDJ400FPGAState {
     uint16_t regs[32];
     uint16_t tick_counter;
     uint32_t unimp_logs;
+
+    QEMUTimer *audio_timer;
+    uint32_t audio_fifo[FPGA_AUDIO_CAPACITY];
+    unsigned audio_head;
+    unsigned audio_count;
+    unsigned audio_fraction;
+    bool audio_half_full;
+    uint16_t audio_half;
+    uint16_t audio_status;
+    uint64_t audio_frames_sent;
 };
+
+static void fpga_audio_update_irq(CDJ400FPGAState *s)
+{
+    bool asserted = s->audio_status && !(s->regs[1] & FPGA_AUDIO_IRQ_MASK);
+
+    mcf5249_soc_set_gpio2(s->soc, !asserted);
+}
+
+static void fpga_audio_reset_fifo(CDJ400FPGAState *s)
+{
+    s->audio_head = 0;
+    s->audio_count = 0;
+    s->audio_half_full = false;
+    s->audio_status = 0;
+    fpga_audio_update_irq(s);
+}
+
+static void fpga_audio_write(CDJ400FPGAState *s, uint16_t sample)
+{
+    unsigned tail;
+
+    if (!s->audio_half_full) {
+        s->audio_half = sample;
+        s->audio_half_full = true;
+        return;
+    }
+
+    s->audio_half_full = false;
+    if (s->audio_count == FPGA_AUDIO_CAPACITY) {
+        return;
+    }
+    tail = (s->audio_head + s->audio_count) % FPGA_AUDIO_CAPACITY;
+    s->audio_fifo[tail] = ((uint32_t)s->audio_half << 16) | sample;
+    s->audio_count++;
+}
+
+static void fpga_audio_tick(void *opaque)
+{
+    CDJ400FPGAState *s = opaque;
+    unsigned frames;
+
+    s->audio_fraction += FPGA_AUDIO_RATE;
+    frames = MIN(s->audio_fraction / 1000, s->audio_count);
+    s->audio_fraction %= 1000;
+
+    for (unsigned i = 0; i < frames; i++) {
+        uint32_t frame = s->audio_fifo[s->audio_head];
+
+        s->audio_head = (s->audio_head + 1) % FPGA_AUDIO_CAPACITY;
+        dsp56300_esai_rx_push_pair(true, (frame >> 16) << 8,
+                                   true, (frame & 0xffff) << 8);
+    }
+    s->audio_count -= frames;
+    s->audio_frames_sent += frames;
+
+    /* FPGADREQ requests a refill as space becomes available. */
+    if (!(s->regs[1] & FPGA_AUDIO_IRQ_MASK) &&
+        FPGA_AUDIO_CAPACITY - s->audio_count >= FPGA_AUDIO_REFILL_SPACE) {
+        s->audio_status |= FPGA_AUDIO_IRQ_REFILL;
+        fpga_audio_update_irq(s);
+    }
+    timer_mod(s->audio_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                              SCALE_MS);
+}
 
 static uint8_t panel_checksum(const uint8_t *buf, int len)
 {
@@ -110,6 +193,10 @@ static uint64_t cdj400_fpga_read(void *opaque, hwaddr off, unsigned size)
     switch (off) {
     case 0x0000:
         return s->ctrl;
+    case 0x0002:
+        return s->regs[1] | s->audio_status;
+    case 0x0006:
+        return FPGA_AUDIO_CAPACITY - s->audio_count;
     case 0x000a:
         if (s->rx_idx < FPGA_RX_WORDS) {
             return s->rx_buf[s->rx_idx++];
@@ -141,11 +228,26 @@ static void cdj400_fpga_write(void *opaque, hwaddr off, uint64_t val,
     switch (off) {
     case 0x0000:
         s->ctrl = val & 0xffff;
+        if (val & 0x0001) {
+            fpga_audio_reset_fifo(s);
+        }
         if (val & 0x0004) {
             fpga_build_rx_packet(s);
         }
         if (val & 0x0002) {
             s->tx_idx = 0;
+        }
+        break;
+    case 0x0002:
+        s->regs[1] = val & 0x3fff;
+        fpga_audio_update_irq(s);
+        break;
+    case 0x0004:
+        if (size == 4) {
+            fpga_audio_write(s, val >> 16);
+        }
+        if (size == 2 || size == 4) {
+            fpga_audio_write(s, val);
         }
         break;
     case 0x0008:
@@ -160,6 +262,13 @@ static void cdj400_fpga_write(void *opaque, hwaddr off, uint64_t val,
                 }
             }
         }
+        break;
+    case 0x000e:
+        s->audio_status &= ~((val & 3) << 14);
+        fpga_audio_update_irq(s);
+        break;
+    case 0x0014:
+        s->regs[off >> 1] = val;
         break;
     default:
         if (off < 0x40) {
@@ -199,6 +308,12 @@ static void cdj400_fpga_reset(DeviceState *dev)
     memset(s->tx_buf, 0, sizeof(s->tx_buf));
     memset(s->last_tx, 0, sizeof(s->last_tx));
     memset(s->regs, 0, sizeof(s->regs));
+    s->regs[1] = FPGA_AUDIO_IRQ_MASK;
+    s->audio_fraction = 0;
+    s->audio_frames_sent = 0;
+    fpga_audio_reset_fifo(s);
+    timer_mod(s->audio_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                              SCALE_MS);
 }
 
 static void cdj400_fpga_realize(DeviceState *dev, Error **errp)
@@ -208,6 +323,7 @@ static void cdj400_fpga_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->iomem, OBJECT(s), &cdj400_fpga_ops, s,
                           "cdj400.fpga", CDJ400_FPGA_SIZE);
     sysbus_init_mmio(SYS_BUS_DEVICE(s), &s->iomem);
+    s->audio_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, fpga_audio_tick, s);
 }
 
 static void cdj400_fpga_class_init(ObjectClass *oc, const void *data)
@@ -232,11 +348,12 @@ static void cdj400_fpga_register_types(void)
 
 type_init(cdj400_fpga_register_types)
 
-DeviceState *cdj400_fpga_init(MemoryRegion *sysmem)
+DeviceState *cdj400_fpga_init(MemoryRegion *sysmem, DeviceState *soc)
 {
     DeviceState *dev = qdev_new(TYPE_CDJ400_FPGA);
     SysBusDevice *s = SYS_BUS_DEVICE(dev);
 
+    CDJ400_FPGA(dev)->soc = soc;
     sysbus_realize_and_unref(s, &error_fatal);
     memory_region_add_subregion(sysmem, CDJ400_FPGA_BASE,
                                 sysbus_mmio_get_region(s, 0));
@@ -248,6 +365,6 @@ void cdj400_fpga_exit_report(DeviceState *dev)
     CDJ400FPGAState *s = CDJ400_FPGA(dev);
     fprintf(stderr,
             "cdj400.fpga: rx_frames=%" PRIu64 " tx_frames=%" PRIu64
-            " unimp_logs=%u\n",
-            s->rx_frames, s->tx_frames, s->unimp_logs);
+            " audio_frames=%" PRIu64 " unimp_logs=%u\n",
+            s->rx_frames, s->tx_frames, s->audio_frames_sent, s->unimp_logs);
 }

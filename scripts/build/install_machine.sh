@@ -138,6 +138,15 @@ if [ -d "$HERE/../../hw/cdj/boards/cdj400" ]; then
         if cmp -s "$t" "$dest"; then rm -f "$t"; else mv "$t" "$dest"; fi
         INSTALLED400+=("$dest")
     done < <(find "$HERE/../../hw/cdj/boards/cdj400" -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
+    for f in dsp56300.c dsp56300.h cdj_host_audio.c cdj_host_audio.h \
+             cdj_loop_mute.c cdj_loop_mute.h cdj_env.c cdj_getenv.h; do
+        src="$HERE/../../hw/cdj/common/$f"
+        dest="$D400/$f"
+        t="$(mktemp)"
+        sed 's/\r$//' "$src" > "$t"
+        if cmp -s "$t" "$dest"; then rm -f "$t"; else mv "$t" "$dest"; fi
+        INSTALLED400+=("$dest")
+    done
     INSTALLED400_LIST="$(mktemp)"
     printf '%s\n' "${INSTALLED400[@]}" > "$INSTALLED400_LIST"
     while IFS= read -r f; do

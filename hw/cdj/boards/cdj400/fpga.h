@@ -15,7 +15,7 @@
 #define TYPE_CDJ400_FPGA    "cdj400-fpga"
 OBJECT_DECLARE_SIMPLE_TYPE(CDJ400FPGAState, CDJ400_FPGA)
 
-DeviceState *cdj400_fpga_init(MemoryRegion *sysmem);
+DeviceState *cdj400_fpga_init(MemoryRegion *sysmem, DeviceState *soc);
 void cdj400_fpga_exit_report(DeviceState *dev);
 
 #endif

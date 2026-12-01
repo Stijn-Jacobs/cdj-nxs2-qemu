@@ -1,20 +1,28 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "cdj_common.h"
-#include "cdj_host_audio.h"
-#include "qemu/timer.h"
-#ifndef DSP_TEST_COMMON
+#ifdef DSP_TEST_COMMON
+#include <cdj_common.h>
+#include <cdj_host_audio.h>
+#else
+#include "qemu/osdep.h"
+#include "qemu/error-report.h"
+#include "qemu/notify.h"
+#include "migration/vmstate.h"
+#include "system/reset.h"
 #include "exec/icount.h"
 #include "qemu/main-loop.h"
 #include "qemu/thread.h"
 #include "system/runstate.h"
+#include "system/system.h"
+#include "cdj_host_audio.h"
+#include "cdj_getenv.h"
 #endif
+#include "qemu/timer.h"
 #include "dsp56300.h"
-#include "xc/intc.h"
-#include "xc/port.h"
-#ifndef DSP_TEST_COMMON
-#include "xc/ssi.h"
-#endif
-#include "xc/trace.h"
+
+#define DSP_VMSTATE_SPAN(_state, _first, _last)                                \
+    VMSTATE_BUFFER_UNSAFE(_first, _state, 0,                                   \
+                          offsetof(_state, _last) + sizeof_field(_state, _last) \
+                          - offsetof(_state, _first))
 
 /*
  * DSP56371 (DSP56300 family) interpreter + peripherals.
@@ -283,6 +291,7 @@ typedef struct {
     bool play_pf_override;
     unsigned play_pf_bit;
     bool dspdreq_pin;
+    Dsp56300BoardOps ops;
 
     /* Cross-thread state for non-icount worker mode */
     bool threaded;
@@ -311,6 +320,41 @@ typedef struct {
 } Dsp56300;
 
 static Dsp56300 *dsp;
+
+static inline const char *dsp_label(const Dsp56300 *d)
+{
+    return (d && d->ops.label) ? d->ops.label : "dsp56300";
+}
+
+static inline uint64_t dsp_vms(Dsp56300 *d)
+{
+    if (d && d->ops.vms) {
+        return d->ops.vms(d->ops.opaque);
+    }
+#ifdef DSP_TEST_COMMON
+    return 0;
+#else
+    return (uint64_t)qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
+#endif
+}
+
+static inline bool dsp_trace_enabled(Dsp56300 *d)
+{
+    return (d && d->ops.trace_enabled) ? d->ops.trace_enabled(d->ops.opaque)
+                                       : false;
+}
+
+static inline void dsp_set_dspdreq(Dsp56300 *d, bool level)
+{
+    if (d->ops.set_dspdreq) {
+        d->ops.set_dspdreq(d->ops.opaque, level);
+    }
+}
+
+static inline bool dsp_get_dspdreq(Dsp56300 *d)
+{
+    return d->ops.get_dspdreq && d->ops.get_dspdreq(d->ops.opaque);
+}
 
 static inline int32_t sext24(uint32_t v)
 {
@@ -373,7 +417,7 @@ static void dsp_flush_irq7_bql(Dsp56300 *d)
         d->irq7_head = (d->irq7_head + 1) % ARRAY_SIZE(d->irq7_q);
         d->irq7_count--;
         qemu_mutex_unlock(&d->irq_lock);
-        cdj850_intc_set_pin(7, lvl != 0);
+        dsp_set_dspdreq(d, lvl != 0);
     }
 }
 
@@ -385,7 +429,7 @@ static void dsp_irq_bh(void *opaque)
 
 static void update_pedr_dspdreq(Dsp56300 *d)
 {
-    /* Port E bit 4 (PE4) = DSPDREQ -> MAIN IRQ7 when configured as GPIO out */
+    /* Port E bit 4 drives the board's DSPDREQ signal in GPIO output mode. */
     uint32_t pedr = d->y_io[YIO_PEDR];
     uint32_t peddr = d->y_io[YIO_PEDDR];
     uint32_t pecr = d->y_io[YIO_PECR];
@@ -394,8 +438,8 @@ static void update_pedr_dspdreq(Dsp56300 *d)
         bool lvl = (pedr & (1u << 4)) != 0;
         if (d->dspdreq_pin != lvl) {
             if (d->debug_enabled) {
-                info_report("cdj850-dsp: DSPDREQ=%d at P:%06x (%" PRIu64 " ms)",
-                            lvl, d->pc, cdj850_vms());
+                info_report("%s: DSPDREQ=%d at P:%06x (%" PRIu64 " ms)",
+                            dsp_label(d), lvl, d->pc, dsp_vms(d));
             }
             d->dspdreq_pin = lvl;
             /* Let MAIN observe the GPIO edge before another interpreter burst. */
@@ -414,10 +458,10 @@ static void update_pedr_dspdreq(Dsp56300 *d)
                 if (d->threaded) {
                     dsp_flush_irq7_bql(d);
                 }
-                cdj850_intc_set_pin(7, lvl);
+                dsp_set_dspdreq(d, lvl);
             }
 #else
-            cdj850_intc_set_pin(7, lvl);
+            dsp_set_dspdreq(d, lvl);
 #endif
         }
     }
@@ -494,8 +538,8 @@ static void io_write_x(Dsp56300 *d, uint32_t addr, uint32_t val)
     case XIO_HTX:
         if (d->debug_enabled && d->shi_tx_logged < 40 &&
             (!d->shi_tx_logged || d->shi_last_tx != val)) {
-            info_report("cdj850-dsp: SHI TX 0x%06x at P:%06x (%" PRIu64 " ms)",
-                        val, d->pc, cdj850_vms());
+            info_report("%s: SHI TX 0x%06x at P:%06x (%" PRIu64 " ms)",
+                        dsp_label(d), val, d->pc, dsp_vms(d));
             d->shi_last_tx = val;
             d->shi_tx_logged++;
         }
@@ -528,19 +572,21 @@ static uint32_t io_read_y(Dsp56300 *d, uint32_t addr)
         return 0;
     }
     if (off == YIO_PDRF) {
-        /* Service manual 10.2/10.4: MAIN PF16 (PFDRH bit 0) -> PLAY -> DSP PF10.
-         * PF0..9 are outputs (PRRF = 0x3ff); PF10 is the PLAY input.
-         */
+        /* On the CDJ-850, MAIN PF16 (PFDRH bit 0) drives DSP PF10 (PLAY). */
+        bool play;
+        if (d->ops.is_play_held) {
+            play = d->ops.is_play_held(d->ops.opaque);
+        } else {
 #ifdef DSP_TEST_COMMON
-        bool play = d->play_pf_override
-            ? ((cdj850_port_pfdrl() & (1u << d->play_pf_bit)) != 0)
-            : ((cdj850_port_pfdrh() & 1u) != 0);
+            uint32_t pf = d->main_pfdr;
 #else
-        uint32_t pf = qatomic_read(&d->main_pfdr);
-        bool play = d->play_pf_override
-            ? ((pf & (1u << d->play_pf_bit)) != 0)
-            : (((pf >> 16) & 1u) != 0);
+            uint32_t pf = qatomic_read(&d->main_pfdr);
 #endif
+
+            play = d->play_pf_override
+                ? ((pf & (1u << d->play_pf_bit)) != 0)
+                : (((pf >> 16) & 1u) != 0);
+        }
 
         return (d->y_io[off] & ~(1u << 10)) | (play ? 1u << 10 : 0);
     }
@@ -2234,8 +2280,8 @@ step_one_cold(Dsp56300 *d, const DspInsn *ins, uint32_t pc, uint32_t *next_pc_ou
             next_pc = (la + 1) & DSP_MASK24;
         } else {
             if (d->debug_enabled) {
-                info_report("cdj850-dsp: DO at P:%06x op=0x%06x cnt=%u la=0x%06x",
-                            pc, mem_read_p(d, pc), cnt, la);
+                info_report("%s: DO at P:%06x op=0x%06x cnt=%u la=0x%06x",
+                            dsp_label(d), pc, mem_read_p(d, pc), cnt, la);
             }
             stack_push(d, d->la, d->lc);
             stack_push(d, pc + 2, d->sr);
@@ -2598,8 +2644,8 @@ step_one_cold(Dsp56300 *d, const DspInsn *ins, uint32_t pc, uint32_t *next_pc_ou
     default:
         if (d->unimp_logged < 20) {
             d->unimp_logged++;
-            info_report("cdj850-dsp: unimplemented op 0x%06x at P:%06x",
-                        mem_read_p(d, pc), pc);
+            info_report("%s: unimplemented op 0x%06x at P:%06x",
+                        dsp_label(d), mem_read_p(d, pc), pc);
         }
         break;
     }
@@ -2657,9 +2703,9 @@ dsp_icache_fill(Dsp56300 *d, uint32_t pc, uint32_t op,
     if (__builtin_expect(pc >= 0x1000u && pc != DSP_BOOT_ROM &&
                          !d->unimp_logged, 0)) {
         d->unimp_logged = 1;
-        info_report("cdj850-dsp: WILD PC P:%06x (op=0x%06x, sp=0x%x, "
+        info_report("%s: WILD PC P:%06x (op=0x%06x, sp=0x%x, "
                     "sr=0x%06x, la=0x%06x, lc=0x%x)",
-                    pc, op, d->sp, d->sr, d->la, d->lc);
+                    dsp_label(d), pc, op, d->sp, d->sr, d->la, d->lc);
     }
     dsp_decode_insn(slot, pc, op);
     slot->fn = dispatch[slot->kind];
@@ -3478,8 +3524,8 @@ static void dsp_run_slot(Dsp56300 *d)
 #ifndef DSP_TEST_COMMON
         if (d->threaded) {
             qemu_mutex_unlock(&d->rx_lock);
-            if (notify_ssi) {
-                cdj850_ssi_notify_rx_space();
+            if (notify_ssi && d->ops.notify_rx_space) {
+                d->ops.notify_rx_space(d->ops.opaque);
             }
         }
 #endif
@@ -3531,15 +3577,15 @@ static void dsp_debug_tick(Dsp56300 *d, int64_t now)
         unsigned k;
 
         for (k = 0x30; k < 0x40; k += 2) {
-            info_report("cdj850-dsp: P:%02x = %06x %06x", k,
+            info_report("%s: P:%02x = %06x %06x", dsp_label(d), k,
                         d->p[k], d->p[k + 1]);
         }
         for (k = 0xB0; k < 0xBA; k++) {
-            info_report("cdj850-dsp: X:FFFF%02X = %06x", k,
+            info_report("%s: X:FFFF%02X = %06x", dsp_label(d), k,
                         d->x_io[IO_OFF(0xFFFF00u + k)]);
         }
-        info_report("cdj850-dsp: IPRC=%06x IPRP=%06x SR=%06x OMR=%06x "
-                    "VBA=%06x", d->x_io[IO_OFF(0xFFFFFF)],
+        info_report("%s: IPRC=%06x IPRP=%06x SR=%06x OMR=%06x "
+                    "VBA=%06x", dsp_label(d), d->x_io[IO_OFF(0xFFFFFF)],
                     d->x_io[IO_OFF(0xFFFFFE)], d->sr, d->omr, d->vba);
     }
     if (now >= d->debug_next_ns && d->debug_enabled) {
@@ -3558,17 +3604,18 @@ static void dsp_debug_tick(Dsp56300 *d, int64_t now)
 #else
         rx_words = d->esai_rx_words;
 #endif
-        info_report("cdj850-dsp: %" PRId64 " ms tick=%u P:%06x TCR=0x%06x RCR=0x%06x "
+        info_report("%s: %" PRId64 " ms tick=%u P:%06x TCR=0x%06x RCR=0x%06x "
                     "Y0=0x%06x Y20=0x%06x Y22=0x%06x X0C=0x%06x X0D=0x%06x "
                     "X1E=0x%06x X1F=0x%06x X38=0x%06x PF10=%u",
-                    now / 1000000, d->audio_tick, d->pc, d->x_io[XIO_ESAI_TCR],
-                    d->x_io[XIO_ESAI_RCR], d->y[0], d->y[0x20], d->y[0x22],
-                    d->x[0x0c], d->x[0x0d], d->x[0x1e], d->x[0x1f],
-                    d->x[0x38], (io_read_y(d, 0xFFFFF5) >> 10) & 1);
-        info_report("cdj850-dsp: ESAI RX=%" PRIu64 " TX0=%" PRIu64
+                    dsp_label(d), now / 1000000, d->audio_tick, d->pc,
+                    d->x_io[XIO_ESAI_TCR], d->x_io[XIO_ESAI_RCR], d->y[0],
+                    d->y[0x20], d->y[0x22], d->x[0x0c], d->x[0x0d],
+                    d->x[0x1e], d->x[0x1f], d->x[0x38],
+                    (io_read_y(d, 0xFFFFF5) >> 10) & 1);
+        info_report("%s: ESAI RX=%" PRIu64 " TX0=%" PRIu64
                     " nonzero=%" PRIu64 " peak=0x%06x",
-                    rx_words, d->esai_tx_words, d->esai_tx_nonzero,
-                    d->esai_tx_peak);
+                    dsp_label(d), rx_words, d->esai_tx_words,
+                    d->esai_tx_nonzero, d->esai_tx_peak);
         d->esai_tx_peak = 0;
     }
 }
@@ -3699,15 +3746,15 @@ static bool dsp_has_timer(void *opaque, int version_id)
     return d->audio_timer != NULL;
 }
 
-static const VMStateDescription vmstate_cdj850_dsp56300 = {
+static VMStateDescription vmstate_dsp56300 = {
     .name = "cdj850-dsp56300",
     .version_id = 1,
     .minimum_version_id = 1,
     .post_load = dsp_post_load,
     .fields = (const VMStateField[]) {
-        CDJ_VMSTATE_SPAN(Dsp56300, a, ssi_rx),
+        DSP_VMSTATE_SPAN(Dsp56300, a, ssi_rx),
         VMSTATE_TIMER_PTR_TEST(audio_timer, Dsp56300, dsp_has_timer),
-        CDJ_VMSTATE_SPAN(Dsp56300, audio_tick, shi_tx_logged),
+        DSP_VMSTATE_SPAN(Dsp56300, audio_tick, shi_tx_logged),
         VMSTATE_BOOL(dspdreq_pin, Dsp56300),
         VMSTATE_UINT32(main_pfdr, Dsp56300),
         VMSTATE_UINT8_ARRAY(irq7_q, Dsp56300, 32),
@@ -3787,12 +3834,19 @@ static void dsp56300_reset(void *opaque)
     d->pc = DSP_BOOT_ROM;
     d->halted = true;
     d->boot_state = BOOT_COUNT;
-    d->dspdreq_pin = cdj850_intc_get_pin(7);
+    d->dspdreq_pin = dsp_get_dspdreq(d);
 
     if (d->audio_timer) {
         timer_mod(d->audio_timer, d->audio_last_ns + DSP_AUDIO_TICK_NS);
     }
     dsp_host_unlock(d);
+}
+
+void dsp56300_hw_reset(void)
+{
+    if (dsp) {
+        dsp56300_reset(dsp);
+    }
 }
 #endif
 
@@ -3840,10 +3894,11 @@ void dsp56300_shi_tx(uint8_t byte)
             mem_write_p(d, d->boot_addr++, w);
             if (--d->boot_left == 0) {
                 d->boot_segs++;
-                if (cdj850_trace()) {
-                    info_report("cdj850: dsp56371 exec segment %u: %u words "
-                                "@P:%06x (%" PRIu64 " ms)", d->boot_segs,
-                                d->boot_count, d->boot_entry, cdj850_vms());
+                if (dsp_trace_enabled(d)) {
+                    info_report("%s: dsp56371 exec segment %u: %u words "
+                                "@P:%06x (%" PRIu64 " ms)", dsp_label(d),
+                                d->boot_segs, d->boot_count, d->boot_entry,
+                                dsp_vms(d));
                 }
                 d->boot_state = BOOT_RUN;
                 d->pc = d->boot_entry;
@@ -3865,8 +3920,9 @@ void dsp56300_shi_tx(uint8_t byte)
         static unsigned shi_pos;
 
         if (shi_prev[shi_pos & 1] != w) {
-            info_report("cdj850-dsp: SHI RX 0x%06x (was 0x%06x, %" PRIu64
-                        " ms)", w, shi_prev[shi_pos & 1], cdj850_vms());
+            info_report("%s: SHI RX 0x%06x (was 0x%06x, %" PRIu64
+                        " ms)", dsp_label(d), w, shi_prev[shi_pos & 1],
+                        dsp_vms(d));
             shi_prev[shi_pos & 1] = w;
         }
         shi_pos++;
@@ -3981,11 +4037,11 @@ unsigned dsp56300_esai_rx_count(unsigned ch)
     return d->ssi_rx[ch].count;
 }
 
-void dsp56300_init(void)
+void dsp56300_init_ops(const Dsp56300BoardOps *ops)
 {
-    static const CdjHostAudioCfg audio_cfg = {
+    CdjHostAudioCfg audio_cfg = {
         .env = "CDJ_DSP_AUDIO",
-        .voice = "cdj850-dsp-esai0",
+        .voice = (ops && ops->voice) ? ops->voice : "cdj-dsp-esai0",
         .label = "dsp56371",
         .source = "ESAI0",
         .rate = DSP_AUDIO_RATE,
@@ -3993,6 +4049,9 @@ void dsp56300_init(void)
     Dsp56300 *d = g_new0(Dsp56300, 1);
     unsigned i;
 
+    if (ops) {
+        d->ops = *ops;
+    }
     for (i = 0; i < 8; i++) {
         d->m[i] = DSP_MASK24;
     }
@@ -4001,7 +4060,7 @@ void dsp56300_init(void)
     d->pc = DSP_BOOT_ROM;
     d->halted = true;
     d->boot_state = BOOT_COUNT;
-    d->dspdreq_pin = cdj850_intc_get_pin(7);
+    d->dspdreq_pin = dsp_get_dspdreq(d);
 
     {
         const char *e = getenv("CDJ850_DSP_IPS");
@@ -4011,7 +4070,7 @@ void dsp56300_init(void)
     {
         const char *e = getenv("CDJ850_DSP_IDLE_PC");
 
-        d->idle_pc = e ? (uint32_t)strtoul(e, NULL, 0) : 0x000C4D;
+        d->idle_pc = e ? (uint32_t)strtoul(e, NULL, 0) : d->ops.default_idle_pc;
     }
     d->debug_enabled = getenv("CDJ850_DSP_DEBUG") != NULL;
     {
@@ -4031,7 +4090,10 @@ void dsp56300_init(void)
     qemu_mutex_init(&d->rx_lock);
     qemu_mutex_init(&d->irq_lock);
     qemu_register_reset(dsp56300_reset, d);
-    vmstate_register_any(NULL, &vmstate_cdj850_dsp56300, d);
+    if (d->ops.vmstate_name) {
+        vmstate_dsp56300.name = d->ops.vmstate_name;
+    }
+    vmstate_register_any(NULL, &vmstate_dsp56300, d);
     d->threaded = !icount_enabled();
     if (d->threaded) {
         d->irq_bh = qemu_bh_new(dsp_irq_bh, d);
@@ -4040,7 +4102,7 @@ void dsp56300_init(void)
         d->vmstate = qemu_add_vm_change_state_handler(dsp_vm_state_cb, d);
         d->exit.notify = dsp_exit_cb;
         qemu_add_exit_notifier(&d->exit);
-        qemu_thread_create(&d->thread, "cdj850-dsp", dsp_worker_thread, d,
+        qemu_thread_create(&d->thread, dsp_label(d), dsp_worker_thread, d,
                            QEMU_THREAD_JOINABLE);
         return;
     }
@@ -4048,3 +4110,4 @@ void dsp56300_init(void)
     d->audio_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, dsp_audio_tick, d);
     timer_mod(d->audio_timer, d->audio_last_ns + DSP_AUDIO_TICK_NS);
 }
+

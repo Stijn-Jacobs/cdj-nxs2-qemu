@@ -115,7 +115,7 @@ static void cdj400_init(MachineState *machine)
     cdj400_dsp_shi_init(cdj400_state.soc);
 
     /* CS1 XC3S50 FPGA & CS3 TD242LP USB OTG. */
-    cdj400_state.fpga = cdj400_fpga_init(sysmem);
+    cdj400_state.fpga = cdj400_fpga_init(sysmem, cdj400_state.soc);
     cdj400_state.td242lp = cdj400_td242lp_init(sysmem, cdj400_state.soc);
 
     if (!dinfo && machine->kernel_filename) {

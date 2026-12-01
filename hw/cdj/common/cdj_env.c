@@ -1,5 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "cdj_common.h"
+#include "qemu/osdep.h"
+#include "qemu/error-report.h"
+#include "qemu/notify.h"
+#include "qemu/thread.h"
+#include "system/runstate.h"
+#include "system/system.h"
+#include "cdj_getenv.h"
+#undef getenv
 #ifdef __APPLE__
 #include <pthread/qos.h>
 #endif

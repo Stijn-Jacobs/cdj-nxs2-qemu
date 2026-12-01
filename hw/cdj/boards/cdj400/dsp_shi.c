@@ -1,14 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * Pioneer CDJ-400 audio DSP (IC105 DSPC56371AF180) SHI bootstrap peer.
+ * Pioneer CDJ-400 audio DSP (IC105 DSPC56371AF180) SHI peer backed by the
+ * shared DSP56300 interpreter core.
  */
 #include "dsp_shi.h"
+#include "dsp56300.h"
 #include "mcf5249.h"
 
 typedef struct CDJ400DspShiState {
     DeviceState *soc;
     bool rst_released;
     bool cs_active;
+    bool dreq_pin;
     unsigned seg_count;
     uint32_t frame_bytes;
     uint8_t frame_hdr[6];
@@ -18,6 +21,32 @@ typedef struct CDJ400DspShiState {
 } CDJ400DspShiState;
 
 static CDJ400DspShiState dsp_shi;
+
+static void cdj400_dsp_set_dreq(void *opaque, bool level)
+{
+    CDJ400DspShiState *d = opaque;
+
+    d->dreq_pin = level;
+    if (d->soc) {
+        mcf5249_soc_set_dsp_dreq(d->soc, level);
+    }
+}
+
+static bool cdj400_dsp_get_dreq(void *opaque)
+{
+    CDJ400DspShiState *d = opaque;
+    return d->dreq_pin;
+}
+
+static const Dsp56300BoardOps cdj400_dsp_ops = {
+    .label = "cdj400-dsp",
+    .voice = "cdj400-dsp-esai0",
+    .vmstate_name = "cdj400-dsp56300",
+    .default_idle_pc = 0,
+    .set_dspdreq = cdj400_dsp_set_dreq,
+    .get_dspdreq = cdj400_dsp_get_dreq,
+    .opaque = &dsp_shi,
+};
 
 static void dsp_shi_rst(void *opaque, bool released)
 {
@@ -30,9 +59,11 @@ static void dsp_shi_rst(void *opaque, bool released)
     if (!released) {
         d->seg_count = 0;
         d->frame_bytes = 0;
+        d->dreq_pin = false;
         mcf5249_soc_set_dsp_dreq(d->soc, false);
+        dsp56300_hw_reset();
     } else {
-        /* Ready for segment 1 after reset release. */
+        d->dreq_pin = false;
         mcf5249_soc_set_dsp_dreq(d->soc, false);
     }
 }
@@ -45,6 +76,7 @@ static void dsp_shi_cs(void *opaque, bool active)
         return;
     }
     d->cs_active = active;
+    dsp56300_shi_cs(active);
     if (active) {
         d->frame_bytes = 0;
         memset(d->frame_hdr, 0, sizeof(d->frame_hdr));
@@ -67,13 +99,6 @@ static void dsp_shi_cs(void *opaque, bool active)
         fprintf(stderr,
                 "cdj400.dsp_shi: boot seg %u/4 bytes=%u (hdr cnt=0x%06x addr=0x%06x)\n",
                 d->seg_count, d->frame_bytes, cnt, addr);
-        /* Firmware polarity checks on DSPDREQ (0x800000B3 bit 7):
-         *   after seg 2 (0x3108BEC4): expects 1
-         *   after seg 3 (0x3108BF78): expects 0
-         *   after seg 4 (0x3108C03E): expects 1
-         */
-        bool dreq = (d->seg_count == 1 || d->seg_count == 2 || d->seg_count >= 4);
-        mcf5249_soc_set_dsp_dreq(d->soc, dreq);
     } else {
         d->runtime_xfers++;
         d->runtime_bytes += d->frame_bytes;
@@ -83,22 +108,24 @@ static void dsp_shi_cs(void *opaque, bool active)
                     d->runtime_xfers, d->frame_bytes,
                     d->frame_hdr[0], d->frame_hdr[1], d->frame_hdr[2]);
         }
-        mcf5249_soc_set_dsp_dreq(d->soc, true);
     }
 }
 
 static uint8_t dsp_shi_xfer(void *opaque, uint8_t tx)
 {
     CDJ400DspShiState *d = opaque;
+    uint8_t rx;
 
-    if (!d->cs_active) {
+    if (!d->rst_released || !d->cs_active) {
         return 0xff;
     }
     if (d->frame_bytes < sizeof(d->frame_hdr)) {
         d->frame_hdr[d->frame_bytes] = tx;
     }
     d->frame_bytes++;
-    return 0x00;
+    rx = dsp56300_shi_rx();
+    dsp56300_shi_tx(tx);
+    return rx;
 }
 
 void cdj400_dsp_shi_init(DeviceState *soc)
@@ -112,6 +139,7 @@ void cdj400_dsp_shi_init(DeviceState *soc)
 
     memset(&dsp_shi, 0, sizeof(dsp_shi));
     dsp_shi.soc = soc;
+    dsp56300_init_ops(&cdj400_dsp_ops);
     mcf5249_soc_set_qspi_peer(soc, &peer);
 }
 

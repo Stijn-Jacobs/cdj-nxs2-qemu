@@ -351,6 +351,48 @@ static void cdj850_ccnaudit_init(MemoryRegion *sysmem, SuperHCPU *cpu)
                                         &s->iomem, 1);
 }
 
+static void cdj850_dsp_set_dreq(void *opaque, bool level)
+{
+    (void)opaque;
+    cdj850_intc_set_pin(7, level);
+}
+
+static bool cdj850_dsp_get_dreq(void *opaque)
+{
+    (void)opaque;
+    return cdj850_intc_get_pin(7);
+}
+
+static void cdj850_dsp_notify_rx(void *opaque)
+{
+    (void)opaque;
+    cdj850_ssi_notify_rx_space();
+}
+
+static bool cdj850_dsp_trace(void *opaque)
+{
+    (void)opaque;
+    return cdj850_trace();
+}
+
+static uint64_t cdj850_dsp_vms(void *opaque)
+{
+    (void)opaque;
+    return cdj850_vms();
+}
+
+static const Dsp56300BoardOps cdj850_dsp_ops = {
+    .label = "cdj850-dsp",
+    .voice = "cdj850-dsp-esai0",
+    .vmstate_name = "cdj850-dsp56300",
+    .default_idle_pc = 0x000C4D,
+    .set_dspdreq = cdj850_dsp_set_dreq,
+    .get_dspdreq = cdj850_dsp_get_dreq,
+    .notify_rx_space = cdj850_dsp_notify_rx,
+    .trace_enabled = cdj850_dsp_trace,
+    .vms = cdj850_dsp_vms,
+};
+
 static void cdj850_init(MachineState *machine)
 {
     MemoryRegion *sysmem = get_system_memory();
@@ -416,7 +458,7 @@ static void cdj850_init(MachineState *machine)
     cdj850_adc_init(sysmem, cpu);
     cdj850_dsp_init();
     cdj850_dsp_shi_init();
-    dsp56300_init();
+    dsp56300_init_ops(&cdj850_dsp_ops);
     cdj850_port_init(sysmem, cpu);
     cdj850_mtu2_init(sysmem, cpu);
     /* CD loader mechanism: reads PDDRL (port) and TIOC3C duty (mtu2). */

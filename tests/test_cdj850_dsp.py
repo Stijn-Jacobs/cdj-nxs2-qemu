@@ -9,8 +9,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 COMMON = r"""
-#ifndef DSP_TEST_COMMON
-#define DSP_TEST_COMMON
+#ifndef CDJ_DSP_TEST_STUBS_H
+#define CDJ_DSP_TEST_STUBS_H
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -39,13 +39,6 @@ static void cdj_host_audio_put(CdjHostAudio *a, int16_t l, int16_t r) { audio_fr
 """
 HARNESS = r"""
 #include "DSP_SOURCE"
-static bool pin7;
-static uint16_t main_pfdrh, main_pfdrl;
-uint16_t cdj850_port_pfdrh(void) { return main_pfdrh; }
-uint16_t cdj850_port_pfdrl(void) { return main_pfdrl; }
-void cdj850_intc_set_pin(unsigned irq, bool level) { pin7 = level; }
-bool cdj850_intc_get_pin(unsigned irq) { return pin7; }
-
 static Dsp56300 *fresh(void)
 {
     Dsp56300 *d = calloc(1, sizeof(*d));
@@ -120,7 +113,7 @@ int main(int argc, char **argv)
     assert(d->pc == 4 && (d->sr & SR_C));
     /* Main's PLAY GPIO (PF16 = PFDRH bit 0) is wired to DSP PF10. */
     assert(!(io_read_y(d, 0xfffff5) & 0x400));
-    main_pfdrh = 1u;
+    dsp56300_set_pf(1, 0);
     assert(io_read_y(d, 0xfffff5) & 0x400);
     /* A dual write takes ALU source values before the arithmetic operation. */
     d->r[0] = 100; d->r[4] = 200; d->x0 = 0x123; d->y0 = 0x456;
@@ -413,10 +406,11 @@ def test_dsp_instruction_and_peripheral_paths(tmp_path):
     (tmp_path / "cdj_host_audio.h").write_text(AUDIO)
     (tmp_path / "qemu").mkdir()
     (tmp_path / "qemu/timer.h").write_text("")
-    source = ROOT / "hw/cdj/boards/cdj850/dsp56300.c"
+    source = ROOT / "hw/cdj/common/dsp56300.c"
     (tmp_path / "harness.c").write_text(HARNESS.replace("DSP_SOURCE", str(source)))
     exe = tmp_path / "dsp-test"
-    subprocess.run([cc, "-std=gnu11", "-O1", "-I", str(tmp_path),
+    subprocess.run([cc, "-std=gnu11", "-O1", "-DDSP_TEST_COMMON", "-I", str(tmp_path),
+                    "-I", str(source.parent),
                     str(tmp_path / "harness.c"), "-o", str(exe)], check=True,
                    capture_output=True, text=True)
     result = subprocess.run([str(exe)], capture_output=True, text=True, timeout=10)

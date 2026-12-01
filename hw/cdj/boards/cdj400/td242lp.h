@@ -17,7 +17,6 @@
 OBJECT_DECLARE_SIMPLE_TYPE(CDJ400TD242LPState, CDJ400_TD242LP)
 
 DeviceState *cdj400_td242lp_init(MemoryRegion *sysmem, DeviceState *mcf5249_soc);
-void cdj400_td242lp_set_vbus(CDJ400TD242LPState *s, bool present);
 void cdj400_td242lp_dump_stats(DeviceState *dev);
 
 #endif
