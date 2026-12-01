@@ -3,7 +3,7 @@
   "programs": {
     "flash_cdj400.bin": {
       "sha256": "9553df8a679c7d3280212bd6ea18cfd60dcb2981c720393388f405137620bd6e",
-      "language": "68000:BE:32:ColdFire",
+      "language": "68000:BE:32:Coldfire",
       "compiler": "default",
       "load_address": "00000000",
       "functions": [
@@ -89,7 +89,7 @@
     },
     "main_unpacked.bin": {
       "sha256": "17075aacd60a73fd7c13a4bca90108f0af1cdee39109a2d2fe8ec71d369c4a54",
-      "language": "68000:BE:32:ColdFire",
+      "language": "68000:BE:32:Coldfire",
       "compiler": "default",
       "load_address": "31000000",
       "functions": [
@@ -154,7 +154,7 @@
           "name": "qspi_dsp_xfer"
         },
         {
-          "address": "3108bcbc",
+          "address": "3108bcc4",
           "name": "qspi_dsp_tx"
         },
         {
