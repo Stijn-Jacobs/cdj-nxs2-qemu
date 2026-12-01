@@ -127,9 +127,9 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · |
 | **Transport** | | | | | | | | | | |
 | PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · |
+| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ |
 | **Tempo** | | | | | | | | | | |
-| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · |
+| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ |
 | MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | · |
 | **Jog** | | | | | | | | | | |
 | Pitch bend | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · |
@@ -137,7 +137,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | Needle search | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | · | ➖ | · |
 | **Performance** | | | | | | | | | | |
 | Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | · | ➖ | · |
-| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | · |
+| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | ✅ |
 | Beat jump | ✅ | · | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | · |
 | Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ➖ | ➖ | · |
 | **Interface** | | | | | | | | | | |
