@@ -81,6 +81,11 @@
           "text": "ColdFire MCF5249 reset entry: configures VBR=0x31000000, CACR/ACR0/ACR1, MBAR=0x40000000, MBAR2=0x80000000, RAMBAR0=0x10010000, RAMBAR1=0x10000000, CS0-3, SDRAM, PLLCR lock poll, then runs COPY_INFORMATION copy and jumps to 0x31000DB8."
         },
         {
+          "address": "00000128",
+          "type": "PLATE",
+          "text": "Configures SIM/INTC AVR (0x4000004B=0xFF), resets I2CR (0x40000288=0), clears DMA0-3 DCRs, disables AUDIO_INT_EN (0x80000094=0), W1C clears AUDIO_INT_STAT (0x80000098=0xFFFFFFFF), and configures IIS1-4CONFIG (0x80000010..0x1C=0x800), EBU1CONFIG (0x80000020=0x800), and MBAR2 audio regs (0xD0=0x800, 0xA6=0x8000, 0xA3=0)."
+        },
+        {
           "address": "0017ffc4",
           "type": "PLATE",
           "text": "COPY_INFORMATION header: SDRAM src=0x00040000 -> 0x31000000..0x31117E9C; SRAM src=0x00157E9C -> 0x10000000..0x10010EA0; BSS 0x311187C0..0x32378F10; entry=0x31000DB8."
@@ -112,6 +117,30 @@
         {
           "address": "31001b90",
           "name": "intc_init_table"
+        },
+        {
+          "address": "3100b8b8",
+          "name": "uart0_console_setup"
+        },
+        {
+          "address": "3100ec48",
+          "name": "uart0_init"
+        },
+        {
+          "address": "3100ed38",
+          "name": "uart0_isr"
+        },
+        {
+          "address": "3100f048",
+          "name": "cd_servo_dac_write_f048"
+        },
+        {
+          "address": "310128f0",
+          "name": "cd_servo_ctrl_write_128f0"
+        },
+        {
+          "address": "31013180",
+          "name": "cd_servo_dac_write_13180"
         },
         {
           "address": "31013b50",
@@ -222,6 +251,10 @@
           "name": "panel_tx_hid_be89c"
         },
         {
+          "address": "3106a20c",
+          "name": "fpga_playhead_block_read"
+        },
+        {
           "address": "3106a270",
           "name": "loop_in_history_guard_6a270"
         },
@@ -254,8 +287,36 @@
           "name": "usb_mp3_playback_sm_82128"
         },
         {
+          "address": "3106bce8",
+          "name": "fpga_playhead_poll_bce8"
+        },
+        {
+          "address": "3106bdac",
+          "name": "fpga_playhead_sync_bdac"
+        },
+        {
+          "address": "310800f4",
+          "name": "fpga_audio_cfg_init"
+        },
+        {
+          "address": "3108b500",
+          "name": "audio_dma0_pdir3_setup"
+        },
+        {
+          "address": "3108b600",
+          "name": "audio_dma0_pdir3_start"
+        },
+        {
           "address": "3108b73c",
           "name": "fpga_audio_dma1_submit"
+        },
+        {
+          "address": "3108b80c",
+          "name": "dma2_memcpy_submit"
+        },
+        {
+          "address": "3108bb9c",
+          "name": "dma2_isr"
         },
         {
           "address": "3108b87c",
@@ -288,6 +349,14 @@
         {
           "address": "3108c378",
           "name": "fpga_audio_gpio2_isr"
+        },
+        {
+          "address": "310a079c",
+          "name": "audio_dma0_stop"
+        },
+        {
+          "address": "310a08d0",
+          "name": "audio_dma0_init"
         },
         {
           "address": "310a9000",
@@ -668,6 +737,16 @@
           "text": "Main firmware entry point jumped to by flash bootloader after COPY_INFORMATION copy and BSS clear."
         },
         {
+          "address": "3100b8b8",
+          "type": "PLATE",
+          "text": "UART0 debug/service console routines (0x400001C0..0x1DC): programs UBG1/UBG2 (+0x18/+0x1C) and UIVR0=0x86 (handled by uart0_isr at 0x3100ED38, initialized by 0x3100EC48)."
+        },
+        {
+          "address": "310128f0",
+          "type": "PLATE",
+          "text": "Writes CD servo control register (FPGA +0x0018); paired with CD servo XY DAC ((x << 8) | y) writes to FPGA +0x0016 at 0x3100F048 and 0x31013180, and audio/CD config write FPGA +0x0012 = 0x1E0 at 0x310800F4."
+        },
+        {
           "address": "31013d84",
           "type": "PLATE",
           "text": "Synchronous ADC read clears ADCONFIG interrupt status, enables bit 6, waits for adc_isr to replace the 0xFFFF sentinel at 0x31ED4824, and disables the interrupt before returning."
@@ -723,6 +802,11 @@
           "text": "Playback transport button handler for states 3 (PLAY) and 5 (PAUSE/VINYL PAUSE): PLAY/PAUSE (0x2000), CUE (0x4000), LOOP IN (0x1000, calls loop_in_history_guard_6a270), and LOOP OUT (0x0800 -> state 4)."
         },
         {
+          "address": "3106a20c",
+          "type": "PLATE",
+          "text": "Reads FPGA +0x001C / 3 into _DAT_31118A8C; paired with 0x3106BCE8 and 0x3106BDAC reading FPGA +0x001A < 0x1C20 and +0x001C / 3 to recover ring pointer _DAT_311189EC and block _DAT_311189B8."
+        },
+        {
           "address": "3106a270",
           "type": "PLATE",
           "text": "Guard checked before on-the-fly CUE or LOOP IN: requires pcm_ring_behind_frames (_DAT_31118974) >= 0x78 (120 frames, ~1.6 s) and sufficient lookahead pcm_ring_ahead_frames (_DAT_31118970 >= 0x97)."
@@ -761,6 +845,16 @@
           "address": "3108b87c",
           "type": "PLATE",
           "text": "GPIO7 falling-edge handler (vector 0x67): acknowledges GPIO_INT_STAT bit 15, tests GPIO7 low, and conditionally clears GPIO_OUT bit 6. The service schematic (PDF p.54) connects GPIO7 to DAC ZERO."
+        },
+        {
+          "address": "3108b80c",
+          "type": "PLATE",
+          "text": "Submits DMA2 32->32 memory-to-memory transfer (DCR2=0x80490000, DIVR2=0x83 -> dma2_isr at 0x3108BB9C, unmasks SIM_IRQ_DMA2 bit 16)."
+        },
+        {
+          "address": "310a08d0",
+          "type": "PLATE",
+          "text": "Configures DMA0 (SAR=0x80000074 PDIR3, DCR=0xE0080000, DIVR0=0x81, alongside 0x3108B500/0x3108B600) and polls/clears AUDIO_INT_STAT (0x80000098 W1C); 0x310A079C stops DMA0 (DCR=0xA0080000, DSR=1)."
         },
         {
           "address": "3108bbc0",

@@ -2,12 +2,13 @@
 /*
  * Freescale MCF5249 SoC MBAR1 (0x40000000) and MBAR2 (0x80000000) emulation.
  *
- * Implements the blocks needed for CDJ-400 Phase 1 bring-up:
- *   MBAR1: SIM/INTC (IPR/IMR/ICR0-11), Chip Selects, SDRAM ctrl,
- *          Timers 0 & 1 (ptimer @ 70 MHz), UART 0 & 1 (mcf_uart),
- *          plus byte-backed logging stubs for I2C, DMA 0-3, and QSPI.
- *   MBAR2: PLLCR (lock bit 31 set), GPIO 0-63, Secondary INTC,
- *          and byte-backed logging stubs for IIS/Audio and misc regs.
+ * Implements the blocks needed for CDJ-400 emulation:
+ *   MBAR1: SIM/INTC (IPR/IMR/AVR/ICR0-11), Chip Selects, SDRAM ctrl,
+ *          Timers 0 & 1 (ptimer @ 70 MHz), UART 0 & 1 (mcf_uart + UBG/UIVR/UIP/UOP),
+ *          I2C (I2ADR/I2FDR/I2CR/I2SR/I2DR), DMA 0-3 (4-ch transfer engine), and QSPI.
+ *   MBAR2: PLLCR (lock bit 31 set), GPIO 0-63, Secondary INTC, ADC,
+ *          and IIS/Audio (IIS1-4CONFIG, EBU1CONFIG, DATAINCONTROL, PDIR3,
+ *          AUDIO_INT_EN/STAT W1C, DMA/XTRIM/CDTEXT/AUDIOGLOB).
  */
 #include "mcf5249.h"
 #include "qapi/error.h"
@@ -35,21 +36,41 @@
 #define ADC_IRQ_STATUS  0x0080
 #define ADC_CLK_SELECT  0x000f
 
-#define DMA1_SAR        0x340
-#define DMA1_DAR        0x344
-#define DMA1_DCR        0x348
-#define DMA1_BCR        0x34c
-#define DMA1_DSR        0x350
-#define DMA1_DIVR       0x354
+#define I2C_CR_IEN      0x80
+#define I2C_CR_IIEN     0x40
+#define I2C_CR_MSTA     0x20
+#define I2C_CR_MTX      0x10
+#define I2C_CR_RSTA     0x04
+
+#define I2C_SR_ICF      0x80
+#define I2C_SR_IBB      0x20
+#define I2C_SR_IAL      0x10
+#define I2C_SR_IIF      0x02
+#define I2C_SR_RXAK     0x01
+
+#define DMA_BASE        0x300
+#define DMA_CH_STRIDE   0x40
+#define DMA_NUM_CH      4
+
+#define DMA_REG_SAR     0x00
+#define DMA_REG_DAR     0x04
+#define DMA_REG_DCR     0x08
+#define DMA_REG_BCR     0x0c
+#define DMA_REG_DSR     0x10
+#define DMA_REG_DIVR    0x14
 
 #define DMA_DCR_INT     (1u << 31)
 #define DMA_DCR_SINC    (1u << 22)
-#define DMA_DCR_DSIZE16 (2u << 17)
+#define DMA_DCR_DINC    (1u << 19)
 #define DMA_DCR_START   (1u << 16)
 #define DMA_DSR_CE      (1u << 6)
 #define DMA_DSR_BES     (1u << 5)
 #define DMA_DSR_BED     (1u << 4)
 #define DMA_DSR_DONE    (1u << 0)
+#define DMA_DSR_ERR     (DMA_DSR_CE | DMA_DSR_BES | DMA_DSR_BED)
+
+#define MBAR2_AUDIO_PDIR3       0x074
+#define MBAR2_AUDIO_INT_STAT    0x098
 
 /* SIM IPR/IMR bit positions for internal peripherals (ICR0..ICR11 = bits 8..19). */
 #define SIM_IRQ_BASE    8
@@ -76,6 +97,23 @@ typedef struct MCF5249Timer {
     uint64_t irq_count;
 } MCF5249Timer;
 
+typedef struct MCF5249DmaChannel {
+    uint32_t sar;
+    uint32_t dar;
+    uint32_t dcr;
+    uint32_t bcr;
+    uint8_t dsr;
+    uint8_t divr;
+} MCF5249DmaChannel;
+
+typedef struct MCF5249I2cState {
+    uint8_t adr;
+    uint8_t fdr;
+    uint8_t cr;
+    uint8_t sr;
+    uint8_t dr;
+} MCF5249I2cState;
+
 struct MCF5249State {
     SysBusDevice parent_obj;
 
@@ -86,14 +124,18 @@ struct MCF5249State {
 
     MCF5249Timer timer[2];
     DeviceState *uart[2];
+    uint8_t ubg1[2];
+    uint8_t ubg2[2];
     uint8_t uivr[2];
     uint8_t uip[2];
     uint8_t uop[2];
-    uint8_t dma_divr[4];
+    MCF5249I2cState i2c;
+    MCF5249DmaChannel dma[DMA_NUM_CH];
 
     /* SIM / INTC registers */
     uint32_t ipr;
     uint32_t imr;
+    uint8_t avr;
     uint8_t icr[SIM_NUM_ICRS];
     uint8_t swivr;
 
@@ -330,7 +372,7 @@ static void mcf5249_intc_update(MCF5249State *s)
                         best_vector = s->uivr[1];
                         break;
                     case SIM_IRQ_DMA0 ... SIM_IRQ_DMA3:
-                        best_vector = s->dma_divr[bit - SIM_IRQ_DMA0];
+                        best_vector = s->dma[bit - SIM_IRQ_DMA0].divr;
                         break;
                     default:
                         best_vector = 0x0f;
@@ -385,48 +427,258 @@ static void mcf5249_set_irq(void *opaque, int irq, int level)
 
 /* --- MBAR1 MMIO ------------------------------------------------------------ */
 
-static void mcf5249_dma1_write_dcr(MCF5249State *s, uint32_t control)
+static uint32_t reg32_read(uint32_t reg, hwaddr suboff, unsigned size)
 {
-    uint32_t source = raw_read(s->mbar1_raw, DMA1_SAR, 4);
-    uint32_t dest = raw_read(s->mbar1_raw, DMA1_DAR, 4);
-    uint32_t count = raw_read(s->mbar1_raw, DMA1_BCR, 4) & 0xffff;
-    uint8_t status = DMA_DSR_DONE;
-    const uint32_t audio_mode = DMA_DCR_SINC | DMA_DCR_DSIZE16;
+    unsigned shift = (4 - suboff - size) * 8;
+    uint32_t mask = size == 4 ? 0xffffffffu : (1u << (size * 8)) - 1;
 
-    raw_write(s->mbar1_raw, DMA1_DCR, control & ~DMA_DCR_START, 4);
-    if (!(control & DMA_DCR_START)) {
-        return;
+    return (reg >> shift) & mask;
+}
+
+static uint32_t reg32_write(uint32_t reg, hwaddr suboff, uint64_t val,
+                            unsigned size)
+{
+    unsigned shift = (4 - suboff - size) * 8;
+    uint32_t mask = (size == 4 ? 0xffffffffu : (1u << (size * 8)) - 1) << shift;
+
+    return (reg & ~mask) | (((uint32_t)val << shift) & mask);
+}
+
+static unsigned mcf5249_dma_width(unsigned code)
+{
+    switch (code & 3) {
+    case 0:  return 4;
+    case 1:  return 1;
+    case 2:  return 2;
+    default: return 16;
     }
+}
 
-    /* Firmware uses software-start DMA1 to move 32-bit RAM words into
-     * the 16-bit FPGA audio FIFO with a fixed destination address. */
-    if ((control & ~(DMA_DCR_INT | DMA_DCR_START)) != audio_mode ||
-        (source & 3) || (count & 3) || (dest & 1)) {
+static void mcf5249_dma_run(MCF5249State *s, unsigned ch)
+{
+    MCF5249DmaChannel *d = &s->dma[ch];
+    uint32_t dcr = d->dcr;
+    unsigned src_w = mcf5249_dma_width(dcr >> 20);
+    unsigned dst_w = mcf5249_dma_width(dcr >> 17);
+    unsigned step = MAX(src_w, dst_w);
+    uint8_t status = DMA_DSR_DONE;
+
+    if ((d->sar & (src_w - 1)) || (d->dar & (dst_w - 1)) ||
+        (d->bcr % step) != 0) {
         status |= DMA_DSR_CE;
     } else {
-        while (count != 0) {
-            uint8_t word[4];
+        uint32_t sar = d->sar;
+        uint32_t dar = d->dar;
+        uint32_t bcr = d->bcr;
 
-            if (address_space_read(&address_space_memory, source,
-                                   MEMTXATTRS_UNSPECIFIED, word, sizeof(word))) {
-                status |= DMA_DSR_BES;
-                break;
+        while (bcr != 0) {
+            uint8_t buf[16];
+
+            for (unsigned off = 0; off < step; off += src_w) {
+                if (address_space_read(&address_space_memory, sar,
+                                       MEMTXATTRS_UNSPECIFIED, buf + off,
+                                       src_w)) {
+                    status |= DMA_DSR_BES;
+                    goto done;
+                }
+                if (dcr & DMA_DCR_SINC) {
+                    sar += src_w;
+                }
             }
-            if (address_space_write(&address_space_memory, dest,
-                                    MEMTXATTRS_UNSPECIFIED, word, 2) ||
-                address_space_write(&address_space_memory, dest,
-                                    MEMTXATTRS_UNSPECIFIED, word + 2, 2)) {
-                status |= DMA_DSR_BED;
-                break;
+            for (unsigned off = 0; off < step; off += dst_w) {
+                if (address_space_write(&address_space_memory, dar,
+                                        MEMTXATTRS_UNSPECIFIED, buf + off,
+                                        dst_w)) {
+                    status |= DMA_DSR_BED;
+                    goto done;
+                }
+                if (dcr & DMA_DCR_DINC) {
+                    dar += dst_w;
+                }
             }
-            source += sizeof(word);
-            count -= sizeof(word);
+            bcr -= step;
         }
-        raw_write(s->mbar1_raw, DMA1_SAR, source, 4);
-        raw_write(s->mbar1_raw, DMA1_BCR, count, 4);
+done:
+        d->sar = sar;
+        d->dar = dar;
+        d->bcr = bcr;
     }
-    raw_write(s->mbar1_raw, DMA1_DSR, status, 1);
-    mcf5249_set_irq(s, SIM_IRQ_DMA1, (control & DMA_DCR_INT) != 0);
+
+    d->dsr = status;
+    mcf5249_set_irq(s, SIM_IRQ_DMA0 + ch, (dcr & DMA_DCR_INT) != 0);
+}
+
+static uint64_t mcf5249_dma_read(MCF5249State *s, unsigned ch, hwaddr reg,
+                                 unsigned size)
+{
+    const MCF5249DmaChannel *d = &s->dma[ch];
+
+    if (reg < 0x04 && reg + size <= 0x04) {
+        return reg32_read(d->sar, reg, size);
+    }
+    if (reg >= 0x04 && reg + size <= 0x08) {
+        return reg32_read(d->dar, reg - 0x04, size);
+    }
+    if (reg >= 0x08 && reg + size <= 0x0c) {
+        return reg32_read(d->dcr, reg - 0x08, size);
+    }
+    if (reg >= 0x0c && reg + size <= 0x10) {
+        return reg32_read(d->bcr, reg - 0x0c, size);
+    }
+    if (reg == DMA_REG_DSR && size == 1) {
+        return d->dsr;
+    }
+    if (reg == DMA_REG_DIVR && size == 1) {
+        return d->divr;
+    }
+    return 0;
+}
+
+static void mcf5249_dma_write(MCF5249State *s, unsigned ch, hwaddr reg,
+                              uint64_t val, unsigned size)
+{
+    MCF5249DmaChannel *d = &s->dma[ch];
+
+    if (reg < 0x04 && reg + size <= 0x04) {
+        d->sar = reg32_write(d->sar, reg, val, size);
+        return;
+    }
+    if (reg >= 0x04 && reg + size <= 0x08) {
+        d->dar = reg32_write(d->dar, reg - 0x04, val, size);
+        return;
+    }
+    if (reg >= 0x08 && reg + size <= 0x0c) {
+        uint32_t next = reg32_write(d->dcr, reg - 0x08, val, size);
+        bool start = (next & DMA_DCR_START) != 0;
+
+        d->dcr = next & ~DMA_DCR_START;
+        if (start) {
+            mcf5249_dma_run(s, ch);
+        }
+        return;
+    }
+    if (reg >= 0x0c && reg + size <= 0x10) {
+        d->bcr = reg32_write(d->bcr, reg - 0x0c, val, size) & 0xffffffu;
+        return;
+    }
+    if (reg == DMA_REG_DSR && size == 1) {
+        if (val & DMA_DSR_DONE) {
+            d->dsr &= ~(DMA_DSR_DONE | DMA_DSR_ERR);
+            mcf5249_set_irq(s, SIM_IRQ_DMA0 + ch, 0);
+        }
+        return;
+    }
+    if (reg == DMA_REG_DIVR && size == 1) {
+        d->divr = val & 0xff;
+    }
+}
+
+static uint64_t mcf5249_uart_read(MCF5249State *s, unsigned ch, hwaddr uoff,
+                                  unsigned size)
+{
+    if (uoff < 0x18) {
+        return mcf_uart_read(s->uart[ch], uoff, size);
+    }
+    switch (uoff) {
+    case 0x18: return s->ubg1[ch];
+    case 0x1c: return s->ubg2[ch];
+    case 0x30: return s->uivr[ch];
+    case 0x34: return s->uip[ch];
+    case 0x38:
+    case 0x3c: return 0;
+    default:   return 0;
+    }
+}
+
+static void mcf5249_uart_write(MCF5249State *s, unsigned ch, hwaddr uoff,
+                               uint64_t val, unsigned size)
+{
+    if (uoff < 0x18) {
+        mcf_uart_write(s->uart[ch], uoff, val, size);
+        return;
+    }
+    switch (uoff) {
+    case 0x18: s->ubg1[ch] = val & 0xff; break;
+    case 0x1c: s->ubg2[ch] = val & 0xff; break;
+    case 0x30: s->uivr[ch] = val & 0xff; break;
+    case 0x34: break; /* UIP is read-only */
+    case 0x38: s->uop[ch] |= val & 0xff; break;
+    case 0x3c: s->uop[ch] &= ~(val & 0xff); break;
+    default:   break;
+    }
+}
+
+static void mcf5249_i2c_update_irq(MCF5249State *s)
+{
+    bool active = (s->i2c.cr & (I2C_CR_IEN | I2C_CR_IIEN)) ==
+                  (I2C_CR_IEN | I2C_CR_IIEN) && (s->i2c.sr & I2C_SR_IIF);
+
+    mcf5249_set_irq(s, SIM_IRQ_I2C0, active);
+}
+
+static uint64_t mcf5249_i2c_read(MCF5249State *s, hwaddr off)
+{
+    switch (off) {
+    case 0x280:
+        return s->i2c.adr;
+    case 0x284:
+        return s->i2c.fdr;
+    case 0x288:
+        return s->i2c.cr & ~I2C_CR_RSTA;
+    case 0x28c:
+        return s->i2c.sr;
+    case 0x290:
+        if ((s->i2c.cr & (I2C_CR_IEN | I2C_CR_MSTA | I2C_CR_MTX)) ==
+            (I2C_CR_IEN | I2C_CR_MSTA)) {
+            s->i2c.dr = 0xff;
+            s->i2c.sr |= I2C_SR_ICF | I2C_SR_IIF;
+            mcf5249_i2c_update_irq(s);
+        }
+        return s->i2c.dr;
+    default:
+        return 0;
+    }
+}
+
+static void mcf5249_i2c_write(MCF5249State *s, hwaddr off, uint64_t val)
+{
+    uint8_t b = val & 0xff;
+
+    switch (off) {
+    case 0x280:
+        s->i2c.adr = b & 0xfe;
+        break;
+    case 0x284:
+        s->i2c.fdr = b & 0x3f;
+        break;
+    case 0x288:
+        s->i2c.cr = b & 0xfc;
+        if (!(s->i2c.cr & I2C_CR_IEN)) {
+            s->i2c.sr = (s->i2c.sr & ~(I2C_SR_IBB | I2C_SR_IAL | I2C_SR_IIF)) |
+                        I2C_SR_ICF;
+        } else if (s->i2c.cr & I2C_CR_MSTA) {
+            s->i2c.sr |= I2C_SR_IBB | I2C_SR_ICF;
+        } else {
+            s->i2c.sr &= ~I2C_SR_IBB;
+        }
+        mcf5249_i2c_update_irq(s);
+        break;
+    case 0x28c:
+        /* IAL and IIF are write-0-to-clear. */
+        s->i2c.sr &= b | ~(I2C_SR_IAL | I2C_SR_IIF);
+        mcf5249_i2c_update_irq(s);
+        break;
+    case 0x290:
+        s->i2c.dr = b;
+        if ((s->i2c.cr & (I2C_CR_IEN | I2C_CR_MSTA | I2C_CR_MTX)) ==
+            (I2C_CR_IEN | I2C_CR_MSTA | I2C_CR_MTX)) {
+            s->i2c.sr |= I2C_SR_ICF | I2C_SR_IIF | I2C_SR_RXAK;
+            mcf5249_i2c_update_irq(s);
+        }
+        break;
+    default:
+        break;
+    }
 }
 
 static uint64_t mcf5249_mbar1_read(void *opaque, hwaddr off, unsigned size)
@@ -439,29 +691,17 @@ static uint64_t mcf5249_mbar1_read(void *opaque, hwaddr off, unsigned size)
     if (off >= 0x180 && off < 0x1a0) {
         return mcf5249_timer_read(&s->timer[1], off - 0x180, size);
     }
-    if (off >= 0x1c0 && off < 0x200) {
-        hwaddr uoff = off - 0x1c0;
-        if (uoff < 0x20) {
-            return mcf_uart_read(s->uart[0], uoff, size);
-        }
-        switch (uoff) {
-        case 0x30: return s->uivr[0];
-        case 0x34: return s->uip[0];
-        case 0x38: case 0x3c: return s->uop[0];
-        }
-        return 0;
+    if (off >= 0x1c0 && off < 0x240) {
+        unsigned ch = off >= 0x200 ? 1 : 0;
+        return mcf5249_uart_read(s, ch, off - (ch ? 0x200 : 0x1c0), size);
     }
-    if (off >= 0x200 && off < 0x240) {
-        hwaddr uoff = off - 0x200;
-        if (uoff < 0x20) {
-            return mcf_uart_read(s->uart[1], uoff, size);
-        }
-        switch (uoff) {
-        case 0x30: return s->uivr[1];
-        case 0x34: return s->uip[1];
-        case 0x38: case 0x3c: return s->uop[1];
-        }
-        return 0;
+    if (off >= 0x280 && off < 0x2c0) {
+        return mcf5249_i2c_read(s, off);
+    }
+    if (off >= DMA_BASE && off < DMA_BASE + DMA_NUM_CH * DMA_CH_STRIDE) {
+        unsigned ch = (off - DMA_BASE) / DMA_CH_STRIDE;
+        hwaddr reg = (off - DMA_BASE) % DMA_CH_STRIDE;
+        return mcf5249_dma_read(s, ch, reg, size);
     }
 
     /* INTC */
@@ -471,18 +711,15 @@ static uint64_t mcf5249_mbar1_read(void *opaque, hwaddr off, unsigned size)
     if (off == 0x44 && size == 4) {
         return s->imr;
     }
+    if (off >= 0x48 && off + size <= 0x4c) {
+        return (off + size == 0x4c) ? s->avr : 0;
+    }
     if (off >= 0x4c && off < 0x4c + SIM_NUM_ICRS && size == 1) {
         return s->icr[off - 0x4c];
     }
     if (off == 0x02 && size == 1) {
         return s->swivr;
     }
-
-    /* DMA vector registers */
-    if (off == 0x314) return s->dma_divr[0];
-    if (off == DMA1_DIVR) return s->dma_divr[1];
-    if (off == 0x394) return s->dma_divr[2];
-    if (off == 0x3d4) return s->dma_divr[3];
 
     /* QSPI (0x400..0x41F) */
     if (off >= 0x400 && off < 0x420) {
@@ -505,9 +742,8 @@ static uint64_t mcf5249_mbar1_read(void *opaque, hwaddr off, unsigned size)
         return raw_read(s->mbar1_raw, off, size);
     }
 
-    /* Known config/SIM/CS/SDRAM/I2C/DMA ranges: silent readback */
-    if ((off < 0x10) || (off >= 0x80 && off < 0x130) ||
-        (off >= 0x280 && off < 0x400)) {
+    /* Known SIM / Chip Select / SDRAM controller ranges: silent readback */
+    if ((off < 0x10) || (off >= 0x80 && off < 0x130)) {
         return raw_read(s->mbar1_raw, off, size);
     }
 
@@ -528,38 +764,31 @@ static void mcf5249_mbar1_write(void *opaque, hwaddr off, uint64_t val,
         mcf5249_timer_write(&s->timer[1], off - 0x180, val, size);
         return;
     }
-    if (off >= 0x1c0 && off < 0x200) {
-        hwaddr uoff = off - 0x1c0;
-        if (uoff < 0x20) {
-            mcf_uart_write(s->uart[0], uoff, val, size);
-            return;
-        }
-        switch (uoff) {
-        case 0x30: s->uivr[0] = val & 0xff; break;
-        case 0x34: s->uip[0] = val & 0xff; break;
-        case 0x38: s->uop[0] |= val & 0xff; break;
-        case 0x3c: s->uop[0] &= ~(val & 0xff); break;
-        }
+    if (off >= 0x1c0 && off < 0x240) {
+        unsigned ch = off >= 0x200 ? 1 : 0;
+        mcf5249_uart_write(s, ch, off - (ch ? 0x200 : 0x1c0), val, size);
         return;
     }
-    if (off >= 0x200 && off < 0x240) {
-        hwaddr uoff = off - 0x200;
-        if (uoff < 0x20) {
-            mcf_uart_write(s->uart[1], uoff, val, size);
-            return;
-        }
-        switch (uoff) {
-        case 0x30: s->uivr[1] = val & 0xff; break;
-        case 0x34: s->uip[1] = val & 0xff; break;
-        case 0x38: s->uop[1] |= val & 0xff; break;
-        case 0x3c: s->uop[1] &= ~(val & 0xff); break;
-        }
+    if (off >= 0x280 && off < 0x2c0) {
+        mcf5249_i2c_write(s, off, val);
+        return;
+    }
+    if (off >= DMA_BASE && off < DMA_BASE + DMA_NUM_CH * DMA_CH_STRIDE) {
+        unsigned ch = (off - DMA_BASE) / DMA_CH_STRIDE;
+        hwaddr reg = (off - DMA_BASE) % DMA_CH_STRIDE;
+        mcf5249_dma_write(s, ch, reg, val, size);
         return;
     }
 
     if (off == 0x44 && size == 4) {
         s->imr = val;
         mcf5249_intc_update(s);
+        return;
+    }
+    if (off >= 0x48 && off + size <= 0x4c) {
+        if (off + size == 0x4c) {
+            s->avr = val & 0xff;
+        }
         return;
     }
     if (off >= 0x4c && off < 0x4c + SIM_NUM_ICRS) {
@@ -571,23 +800,6 @@ static void mcf5249_mbar1_write(void *opaque, hwaddr off, uint64_t val,
     }
     if (off == 0x02 && size == 1) {
         s->swivr = val & 0xff;
-        return;
-    }
-
-    if (off == 0x314) { s->dma_divr[0] = val & 0xff; return; }
-    if (off == DMA1_DIVR) { s->dma_divr[1] = val & 0xff; return; }
-    if (off == 0x394) { s->dma_divr[2] = val & 0xff; return; }
-    if (off == 0x3d4) { s->dma_divr[3] = val & 0xff; return; }
-
-    if (off == DMA1_DCR && size == 4) {
-        mcf5249_dma1_write_dcr(s, val);
-        return;
-    }
-    if (off == DMA1_DSR && size == 1) {
-        if (val & DMA_DSR_DONE) {
-            raw_write(s->mbar1_raw, DMA1_DSR, 0, 1);
-            mcf5249_set_irq(s, SIM_IRQ_DMA1, 0);
-        }
         return;
     }
 
@@ -637,8 +849,7 @@ static void mcf5249_mbar1_write(void *opaque, hwaddr off, uint64_t val,
 
     raw_write(s->mbar1_raw, off, val, size);
 
-    if ((off < 0x10) || (off == 0x40) || (off >= 0x80 && off < 0x130) ||
-        (off >= 0x280 && off < 0x400)) {
+    if ((off < 0x10) || (off == 0x40) || (off >= 0x80 && off < 0x130)) {
         return;
     }
     mcf5249_log_unimp(s, "mbar1", true, off, val, size);
@@ -710,7 +921,13 @@ static uint64_t mcf5249_mbar2_read(void *opaque, hwaddr off, unsigned size)
         return raw_read(gpio1, off - 0xb0, size);
     }
 
-    if ((off >= 0x04 && off < 0x10) || (off >= 0xb4 && off < 0xd0) ||
+    if (off >= MBAR2_AUDIO_PDIR3 && off + size <= MBAR2_AUDIO_PDIR3 + 4) {
+        return 0; /* PDIR3: no CD-DA/IIS audio stream active */
+    }
+
+    /* Known MBAR2 ranges: GPIO, IIS/Audio (0x10..0xAF, 0xC8..0xDF),
+     * GPIO1/GPIO_INT, Secondary INTC + PLLCR, ADC. */
+    if ((off >= 0x04 && off < 0xb0) || (off >= 0xb4 && off < 0xe0) ||
         (off >= 0x140 && off < 0x190) || (off >= 0x400 && off < 0x410)) {
         return v;
     }
@@ -735,6 +952,18 @@ static void mcf5249_mbar2_write(void *opaque, hwaddr off, uint64_t val,
         raw_write(s->mbar2_raw, off, val, size);
         s->gpio_int_en = raw_read(s->mbar2_raw, 0xc4, 4);
         mcf5249_intc_update(s);
+        return;
+    }
+    if (off >= MBAR2_AUDIO_INT_STAT && off + size <= MBAR2_AUDIO_INT_STAT + 4) {
+        /* Audio InterruptStat is write-1-to-clear. */
+        uint8_t clr[4] = { 0 };
+        raw_write(clr, off - MBAR2_AUDIO_INT_STAT, val, size);
+        for (unsigned i = 0; i < 4; i++) {
+            s->mbar2_raw[MBAR2_AUDIO_INT_STAT + i] &= ~clr[i];
+        }
+        return;
+    }
+    if (off >= MBAR2_AUDIO_PDIR3 && off + size <= MBAR2_AUDIO_PDIR3 + 4) {
         return;
     }
 
@@ -788,7 +1017,7 @@ static void mcf5249_mbar2_write(void *opaque, hwaddr off, uint64_t val,
         qatomic_set(&s->dsp_play, (s->mbar2_raw[0xb7] & 0x40) != 0);
     }
 
-    if ((off < 0x10) || (off >= 0xb0 && off < 0xd0) ||
+    if ((off < 0xb0) || (off >= 0xb0 && off < 0xe0) ||
         (off >= 0x140 && off < 0x190) || (off >= 0x400 && off < 0x410)) {
         return;
     }
@@ -840,13 +1069,19 @@ static void mcf5249_soc_reset(DeviceState *dev)
 
     s->ipr = 0;
     s->imr = 0x0003fffe;
+    s->avr = 0;
     memset(s->icr, 0, sizeof(s->icr));
     s->swivr = 0x0f;
+    memset(s->ubg1, 0, sizeof(s->ubg1));
+    memset(s->ubg2, 0, sizeof(s->ubg2));
     s->uivr[0] = 0x0f;
     s->uivr[1] = 0x0f;
     memset(s->uip, 0, sizeof(s->uip));
     memset(s->uop, 0, sizeof(s->uop));
-    memset(s->dma_divr, 0x0f, sizeof(s->dma_divr));
+    s->i2c = (MCF5249I2cState) { .sr = I2C_SR_ICF };
+    for (unsigned ch = 0; ch < DMA_NUM_CH; ch++) {
+        s->dma[ch] = (MCF5249DmaChannel) { .divr = 0x0f };
+    }
     s->gpio0_level = 1;
     s->gpio1_level = 1;
     s->gpio2_level = 1;

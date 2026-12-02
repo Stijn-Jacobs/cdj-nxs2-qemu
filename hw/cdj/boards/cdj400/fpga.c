@@ -2,11 +2,20 @@
 /*
  * Pioneer CDJ-400 CS1 Xilinx XC3S50 FPGA (IC106) at 0xC0000000.
  *
- * Bridges the Panel MCU (IC1100 PEG482A8) SPI link:
- *   +0x0000  Panel FIFO control: 0x0004 resets RX FIFO, 0x0002 resets TX FIFO
+ * Bridges the Panel MCU (IC1100 PEG482A8) SPI link, audio FIFO, and servo DAC:
+ *   +0x0000  FIFO control: 0x0001 reset audio FIFO, 0x0002 reset TX, 0x0004 RX
+ *   +0x0002  Audio IRQ mask / status + direction flag (bit 2)
+ *   +0x0004  Audio FIFO write (16/32-bit stereo PCM)
+ *   +0x0006  Audio FIFO free space (capacity 0x7FF)
  *   +0x0008  Panel TX FIFO (16-bit writes, 57 words = 114 bytes per frame)
  *   +0x000A  Panel RX FIFO (16-bit reads, 10 words at boot / 12 words runtime)
- *   +0x001C  Free-running / counter register
+ *   +0x000E  Audio IRQ W1C clear (bits 1:0)
+ *   +0x0012  Audio/CD config/threshold
+ *   +0x0014  Audio playhead tag input (block * 3 + subblock, 0..0x1C1F)
+ *   +0x0016  CD servo XY DAC ((x << 8) | y)
+ *   +0x0018  CD servo / spindle control
+ *   +0x001A  Current audio playhead tag (block * 3 + subblock)
+ *   +0x001C  Current audio playhead tag (block * 3 + subblock)
  *   +0x001E  FPGA version register (0x0100 = v1.00)
  */
 #include "fpga.h"
@@ -121,11 +130,11 @@ struct CDJ400FPGAState {
     uint64_t tx_frames;
 
     uint16_t regs[32];
-    uint16_t tick_counter;
     uint32_t unimp_logs;
 
     QEMUTimer *audio_timer;
     uint32_t audio_fifo[FPGA_AUDIO_CAPACITY];
+    uint16_t audio_tag_fifo[FPGA_AUDIO_CAPACITY];
     unsigned audio_head;
     unsigned audio_count;
     uint64_t audio_fraction;
@@ -133,6 +142,8 @@ struct CDJ400FPGAState {
     bool audio_half_full;
     uint16_t audio_half;
     uint16_t audio_status;
+    uint16_t audio_write_tag;
+    uint16_t audio_play_tag;
     uint64_t audio_frames_sent;
 };
 
@@ -149,6 +160,8 @@ static void fpga_audio_reset_fifo(CDJ400FPGAState *s)
     s->audio_count = 0;
     s->audio_half_full = false;
     s->audio_status = 0;
+    s->audio_write_tag = 0;
+    s->audio_play_tag = 0;
     fpga_audio_update_irq(s);
 }
 
@@ -168,6 +181,7 @@ static void fpga_audio_write(CDJ400FPGAState *s, uint16_t sample)
     }
     tail = (s->audio_head + s->audio_count) % FPGA_AUDIO_CAPACITY;
     s->audio_fifo[tail] = ((uint32_t)s->audio_half << 16) | sample;
+    s->audio_tag_fifo[tail] = s->audio_write_tag;
     s->audio_count++;
 }
 
@@ -201,6 +215,7 @@ static void fpga_audio_tick(void *opaque)
             uint32_t first = s->audio_fifo[s->audio_head];
             uint32_t second = s->audio_fifo[next];
 
+            s->audio_play_tag = s->audio_tag_fifo[next];
             s->audio_head = (next + 1) % FPGA_AUDIO_CAPACITY;
             dsp56300_esai_rx_push_quad(0x0f, (first >> 16) << 8,
                                        (first & 0xffff) << 8,
@@ -523,8 +538,15 @@ static uint64_t cdj400_fpga_read(void *opaque, hwaddr off, unsigned size)
             return s->rx_buf[s->rx_idx++];
         }
         return 0;
+    case 0x0012:
+    case 0x0016:
+    case 0x0018:
+        return s->regs[off >> 1];
+    case 0x0014:
+        return s->audio_write_tag;
+    case 0x001a:
     case 0x001c:
-        return s->tick_counter++;
+        return s->audio_play_tag;
     case 0x001e:
         return 0x0100; /* FPGA v1.00 */
     default:
@@ -592,8 +614,14 @@ static void cdj400_fpga_write(void *opaque, hwaddr off, uint64_t val,
         s->audio_status &= ~((val & 3) << 14);
         fpga_audio_update_irq(s);
         break;
+    case 0x0012:
+    case 0x0016:
+    case 0x0018:
+        s->regs[off >> 1] = val & 0xffff;
+        break;
     case 0x0014:
-        s->regs[off >> 1] = val;
+        s->audio_write_tag = val & 0xffff;
+        s->regs[off >> 1] = s->audio_write_tag;
         break;
     default:
         if (off < 0x40) {
@@ -627,12 +655,12 @@ static void cdj400_fpga_reset(DeviceState *dev)
     s->rx_frames = 0;
     s->tx_idx = 0;
     s->tx_frames = 0;
-    s->tick_counter = 0;
     s->unimp_logs = 0;
     memset(s->rx_buf, 0, sizeof(s->rx_buf));
     memset(s->tx_buf, 0, sizeof(s->tx_buf));
     memset(s->last_tx, 0, sizeof(s->last_tx));
     memset(s->regs, 0, sizeof(s->regs));
+    memset(s->audio_tag_fifo, 0, sizeof(s->audio_tag_fifo));
     memset(s->lvl, 0, sizeof(s->lvl));
     s->live_press_n = 0;
     /* w2 wiper and w3 centre reference: tempo 0.00 % (w3 == 0 blanks it). */
