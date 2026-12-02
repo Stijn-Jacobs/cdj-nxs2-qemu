@@ -117,6 +117,7 @@ struct CDJ400TD242LPState {
     uint64_t dev_irqs;
     bool dev_vbus;
     bool irq_asserted;
+    bool log_packets;           /* CDJ400_TD242_LOG: print each host packet */
 };
 
 static void td242lp_update_irq(CDJ400TD242LPState *s, bool asserted)
@@ -336,6 +337,48 @@ static unsigned td242lp_buffer_offset(uint16_t *desc, bool y)
     return desc[y ? 3 : 2] & (TD242LP_DATA_SIZE - 1);
 }
 
+/*
+ * An OUT ETD's buffer status asks the firmware for more data. Its buffer
+ * service (FUN_310d4ca8) answers one only by refilling, and once every chunk
+ * of the transfer is queued it has nothing to refill with, so a request still
+ * standing then is never cleared and its service loop at 0x310d4baa spins
+ * forever (MEMORY's WRITE10 of the cue file to the stick hung the deck so).
+ * The controller withdraws the requests once the data already in its X and
+ * Y buffers covers what the ETD has left to send.
+ */
+static void td242lp_out_withdraw(CDJ400TD242LPState *s, unsigned index)
+{
+    uint32_t bit = 1u << index;
+    uint16_t *desc = td242lp_etd(s, index);
+    uint32_t count = td242lp_get32(desc + 6);
+    unsigned remain = count & TD242LP_ETD_BYTES_MASK;
+    unsigned size = (count >> 21) & 0x7ff;
+    unsigned dir = (desc[0] >> 11) & 3;
+    unsigned queued = 0;
+
+    if (!dir || dir == 3) {
+        dir = desc[5] & 3;
+    }
+    if (dir != 1) {
+        return;
+    }
+    if (!size) {
+        size = 64;
+    }
+    if (td242lp_reg(s, TD242LP_REG_X_FILL) & bit) {
+        queued += size;
+    }
+    if (td242lp_reg(s, TD242LP_REG_Y_FILL) & bit) {
+        queued += size;
+    }
+    if (remain <= queued) {
+        td242lp_set(s, TD242LP_REG_X_STATUS,
+                    td242lp_reg(s, TD242LP_REG_X_STATUS) & ~bit);
+        td242lp_set(s, TD242LP_REG_Y_STATUS,
+                    td242lp_reg(s, TD242LP_REG_Y_STATUS) & ~bit);
+    }
+}
+
 static void td242lp_complete_packet(CDJ400TD242LPState *s)
 {
     USBPacket *p = &s->packet;
@@ -350,6 +393,12 @@ static void td242lp_complete_packet(CDJ400TD242LPState *s)
     unsigned remain = count & TD242LP_ETD_BYTES_MASK;
 
     s->pending = false;
+    if (s->log_packets) {
+        fprintf(stderr, "cdj400.td242lp: etd%u %s ep%u len=%u status=%d remain=%u\n",
+                index, p->pid == USB_TOKEN_IN ? "IN" :
+                p->pid == USB_TOKEN_OUT ? "OUT" : "SETUP",
+                p->ep ? p->ep->nr : 0, s->packet_len, p->status, remain);
+    }
     if (p->status == USB_RET_NAK) {
         return;
     }
@@ -357,16 +406,19 @@ static void td242lp_complete_packet(CDJ400TD242LPState *s)
         td242lp_complete_etd(s, index, td242lp_packet_code(p->status));
         return;
     }
+    remain -= MIN(length, remain);
     if (p->pid == USB_TOKEN_IN) {
         td242lp_packet_buffer(s, td242lp_buffer_offset(desc, y), length, true);
         td242lp_set(s, fill, td242lp_reg(s, fill) | bit);
+        if (s->packet_len) {
+            td242lp_set(s, irq, td242lp_reg(s, irq) | bit);
+        }
     } else {
         td242lp_set(s, fill, td242lp_reg(s, fill) & ~bit);
+        if (s->packet_len && remain) {
+            td242lp_set(s, irq, td242lp_reg(s, irq) | bit);
+        }
     }
-    if (s->packet_len) {
-        td242lp_set(s, irq, td242lp_reg(s, irq) | bit);
-    }
-    remain -= length;
     td242lp_put32(desc + 6, (count & ~TD242LP_ETD_BYTES_MASK) | remain);
     desc[1] ^= 0x1000; /* Carry data toggle into the next transfer. */
     s->use_y ^= bit;
@@ -415,8 +467,22 @@ static void td242lp_poll(void *opaque)
             continue;
         }
         pid = dir == 2 ? USB_TOKEN_IN : dir == 1 ? USB_TOKEN_OUT : USB_TOKEN_SETUP;
+        if (pid == USB_TOKEN_OUT) {
+            td242lp_out_withdraw(s, index);
+        }
         if (len && !!(td242lp_reg(s, fill) & bit) == (pid == USB_TOKEN_IN)) {
             continue;
+        }
+        /*
+         * The bus is slower than the CPU: an OUT buffer is not sent before
+         * the firmware has answered the last buffer request of this ETD, so
+         * requests never pile up past the data it has left to queue.
+         */
+        if (pid == USB_TOKEN_OUT) {
+            if (len && ((td242lp_reg(s, TD242LP_REG_X_STATUS) |
+                         td242lp_reg(s, TD242LP_REG_Y_STATUS)) & bit)) {
+                continue;
+            }
         }
         dev = usb_find_device(&s->port, desc[0] & 0x7f);
         if (!dev || !(td242lp_reg(s, TD242LP_REG_PORT_2) & TD242LP_PORT_ENABLED)) {
@@ -973,6 +1039,7 @@ DeviceState *cdj400_td242lp_init(MemoryRegion *sysmem, DeviceState *mcf5249_soc)
     const char *usbf_host = getenv("CDJ_USBF_HOST");
 
     s->soc = mcf5249_soc;
+    s->log_packets = getenv("CDJ400_TD242_LOG") != NULL;
     sysbus_realize_and_unref(sbd, &error_fatal);
     memory_region_add_subregion(sysmem, CDJ400_TD242LP_BASE,
                                 sysbus_mmio_get_region(sbd, 0));

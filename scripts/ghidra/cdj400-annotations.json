@@ -176,7 +176,7 @@
         },
         {
           "address": "31022fc4",
-          "name": "panel_source_btn_22fc4"
+          "name": "panel_effect_btn_22fc4"
         },
         {
           "address": "3102e73c",
@@ -509,6 +509,150 @@
         {
           "address": "311086ac",
           "name": "attach_interrupt"
+        },
+        {
+          "address": "3103c030",
+          "name": "auto_beat_loop_3c030"
+        },
+        {
+          "address": "3103bb44",
+          "name": "loop_divide_btn_3bb44"
+        },
+        {
+          "address": "31022d68",
+          "name": "key_edge_to_ui_cmd_22d68"
+        },
+        {
+          "address": "31049c98",
+          "name": "panel_keys_save_prev_49c98"
+        },
+        {
+          "address": "31067924",
+          "name": "build_dsp_fx_word_67924"
+        },
+        {
+          "address": "31067008",
+          "name": "post_dsp_commands_67008"
+        },
+        {
+          "address": "310213c0",
+          "name": "post_mech_cmd_213c0"
+        },
+        {
+          "address": "3105e390",
+          "name": "show_vfd_message_5e390"
+        },
+        {
+          "address": "3103f4f8",
+          "name": "effect_jog_update_3f4f8"
+        },
+        {
+          "address": "3103f988",
+          "name": "effect_params_reset_3f988"
+        },
+        {
+          "address": "3103f9c0",
+          "name": "effects_off_3f9c0"
+        },
+        {
+          "address": "3103bda0",
+          "name": "roll_start_stop_3bda0"
+        },
+        {
+          "address": "31021750",
+          "name": "post_ui_cmd_21750"
+        },
+        {
+          "address": "310b2744",
+          "name": "memory_store_entry_b2744"
+        },
+        {
+          "address": "310b289c",
+          "name": "memory_delete_entry_b289c"
+        },
+        {
+          "address": "31003a04",
+          "name": "post_memory_op_3a04"
+        },
+        {
+          "address": "31003bb4",
+          "name": "storage_reply"
+        },
+        {
+          "address": "31003d50",
+          "name": "storage_enqueue_cmd"
+        },
+        {
+          "address": "31003fac",
+          "name": "storage_dispatch_cmd"
+        },
+        {
+          "address": "31004388",
+          "name": "storage_op1_store_cue"
+        },
+        {
+          "address": "31005f9c",
+          "name": "storage_thread_main"
+        },
+        {
+          "address": "31005ca0",
+          "name": "storage_flash_scan_init"
+        },
+        {
+          "address": "31005b78",
+          "name": "flash_program_word"
+        },
+        {
+          "address": "31005ad4",
+          "name": "flash_erase_sector_start"
+        },
+        {
+          "address": "310059cc",
+          "name": "flash_erase_if_dirty_and_wait"
+        },
+        {
+          "address": "310b1398",
+          "name": "get_deck_cue_record"
+        },
+        {
+          "address": "310b26c4",
+          "name": "memory_lookup_entry"
+        },
+        {
+          "address": "310d4ca8",
+          "name": "td242_buffer_service"
+        },
+        {
+          "address": "310d6050",
+          "name": "td242_reg_read32"
+        },
+        {
+          "address": "310d60b4",
+          "name": "td242_reg_write32"
+        },
+        {
+          "address": "310d7eb4",
+          "name": "usbms_write_sectors"
+        },
+        {
+          "address": "310daad4",
+          "name": "usbms_bulk_rw10"
+        },
+        {
+          "address": "31022668",
+          "name": "key_dispatch_by_state"
+        },
+        {
+          "address": "310228f8",
+          "name": "deck_tick_dispatch"
+        },
+        {
+          "address": "3103f468",
+          "name": "out_adjust_jog_tick"
+        },
+        {
+          "address": "310714b4",
+          "name": "step_play_frame"
         }
       ],
       "labels": [
@@ -723,6 +867,130 @@
         {
           "address": "32378708",
           "name": "irq_handler_table"
+        },
+        {
+          "address": "311155e6",
+          "name": "direction_rev"
+        },
+        {
+          "address": "311155ee",
+          "name": "effect_set_vinyl"
+        },
+        {
+          "address": "311155f0",
+          "name": "ui_mode"
+        },
+        {
+          "address": "311155f6",
+          "name": "effect_select"
+        },
+        {
+          "address": "311155fa",
+          "name": "effect_active"
+        },
+        {
+          "address": "311155ff",
+          "name": "effect_hold"
+        },
+        {
+          "address": "31115642",
+          "name": "auto_cue_flag"
+        },
+        {
+          "address": "31115660",
+          "name": "time_mode_remain"
+        },
+        {
+          "address": "311156ba",
+          "name": "time_text_hold_timer"
+        },
+        {
+          "address": "31115694",
+          "name": "effect_jog_delta"
+        },
+        {
+          "address": "3111569e",
+          "name": "fx_param_jet"
+        },
+        {
+          "address": "311156a0",
+          "name": "fx_param_wah"
+        },
+        {
+          "address": "311156b2",
+          "name": "fx_param_roll"
+        },
+        {
+          "address": "311156ec",
+          "name": "auto_loop_out"
+        },
+        {
+          "address": "311156f0",
+          "name": "saved_loop_out"
+        },
+        {
+          "address": "31115704",
+          "name": "loop_substate"
+        },
+        {
+          "address": "311188b0",
+          "name": "dsp_fx_word"
+        },
+        {
+          "address": "3111889a",
+          "name": "bpm_x10"
+        },
+        {
+          "address": "31115635",
+          "name": "memory_store_pending"
+        },
+        {
+          "address": "311157c0",
+          "name": "memory_hold_timer"
+        },
+        {
+          "address": "311157bc",
+          "name": "memory_msg_timer"
+        },
+        {
+          "address": "31ed79f0",
+          "name": "panel_btn_prev_w7"
+        },
+        {
+          "address": "31ed79f2",
+          "name": "panel_btn_prev_w8"
+        },
+        {
+          "address": "31ed79f4",
+          "name": "panel_btn_prev_w9"
+        },
+        {
+          "address": "311155f9",
+          "name": "out_adjust_active"
+        },
+        {
+          "address": "311155ea",
+          "name": "loop_paused"
+        },
+        {
+          "address": "31edc7ec",
+          "name": "loop_in_frame"
+        },
+        {
+          "address": "31edcb5c",
+          "name": "cur_adjust_frame"
+        },
+        {
+          "address": "31115570",
+          "name": "g_storage_ctx"
+        },
+        {
+          "address": "317c0714",
+          "name": "cue_record_flags"
+        },
+        {
+          "address": "317c0390",
+          "name": "flash_log_flags"
         }
       ],
       "comments": [
@@ -774,12 +1042,12 @@
         {
           "address": "3102e73c",
           "type": "PLATE",
-          "text": "Handles panel mode keys in _DAT_31ed63f2 (VINYL MODE 0x0400, TEMPO RANGE 0x0200, MASTER TEMPO 0x0100, DISC EJECT 0x0004, MEMORY 0x0002, CALL 0x0001) and DIRECTION REV (_DAT_31ed63f0 & 0x8000)."
+          "text": "Handles panel mode keys in _DAT_31ed63f2 (VINYL MODE 0x0400, TEMPO RANGE 0x0200, MASTER TEMPO 0x0100, DISC EJECT 0x0004, MEMORY 0x0002, CALL 0x0001) and DIRECTION REV (_DAT_31ed63f0 & 0x8000). Also TIME MODE (byte18 0x20): short = time_mode_remain toggle, hold >= 1 s = auto_cue_flag toggle; TEXT MODE (byte18 0x10): short = text page, hold >= 1 s = UTILITY (ui_mode 2, 3 while editing a value). MEMORY (w8 0x0002) stores on release, then waits for the worker ACK that clears memory_store_pending."
         },
         {
           "address": "310327c0",
           "type": "PLATE",
-          "text": "Handles RELOOP/EXIT (_DAT_31ed63f0 & 0x0400) across transport states 3..8 (exit loop to play state 3 or re-enter loop state 4 when reloop_avail_flag 0x311155f3 == 1) and long-hold UTILITY entry."
+          "text": "Handles RELOOP/EXIT (_DAT_31ed63f0 & 0x0400) across transport states 3..8 (exit loop to play state 3 or re-enter loop state 4 when reloop_avail_flag 0x311155f3 == 1) and long-hold UTILITY entry. RELOOP/EXIT (w7 0x0400): state 4 (looping) -> EXIT to state 3; state 3 with a latched loop -> RELOOP, restoring the loop snapshot 0x31ed6204 (hot loop)."
         },
         {
           "address": "3103dc44",
@@ -940,6 +1208,56 @@
           "address": "31105adc",
           "type": "PLATE",
           "text": "Device OUT completion handler: consumes USB-Audio ISO OUT PCM (EP1) into audio_ring_base (0x319642D8) or completes HID/control OUT transfers and re-arms EP0."
+        },
+        {
+          "address": "31022fc4",
+          "type": "PLATE",
+          "text": "Jog-effect keys (RX byte 18, edge-triggered against 0x31ed79f4; pressed handlers sit in the else branches): 0x0200 WAH (effect_select=1), 0x0400 ROLL/TRANS (2, starts roll via 0x3103bda0), 0x0800 JET/BUBBLE (0), 0x0100 HOLD toggles effect_hold. effect_set_vinyl (VINYL mode) picks BUBBLE/TRANS over JET/ROLL. Verified live by tests/test_cdj400_controls.py."
+        },
+        {
+          "address": "3103c030",
+          "type": "PLATE",
+          "text": "LOOP DIVIDE -/+ (both keys identical): with no loop active, starts a 4-beat auto loop of 0x4650/BPM CD frames (18000 = 4 beats x 60 s x 75 frames/s; BPM from bpm_x10 rounded, 130 if 0). Inside a loop it only re-asserts the stored out point. Verified live (1.84 s at 130 BPM)."
+        },
+        {
+          "address": "31067924",
+          "type": "PLATE",
+          "text": "Builds dsp_fx_word: 0x100 JET/BUBBLE, 0x200 WAH, 0x300 ROLL/TRANS, 0x400 flag, 0x800 BUBBLE/TRANS set, 0x1000 negative, low byte depth 0..255 from the touched-jog delta. Sent to the DSP56371 over SHI as 0xF2xxxx/0xC2xxxx (see CDJ400_SHI_LOG)."
+        },
+        {
+          "address": "3101cd88",
+          "type": "PLATE",
+          "text": "Clears memory_store_pending (0x31115635) at 0x310205c0 on a type 0xa / byte4 0x1b message (the memory-store worker ACK)."
+        },
+        {
+          "address": "310d4ca8",
+          "type": "PLATE",
+          "text": "TD242LP X/Y buffer service, run from the loop at 0x310d4baa while X_STATUS (0x98) or Y_STATUS (0x9c) is nonzero. A bulk-OUT status bit is cleared only by refilling the buffer (FUN_310d17e4) while the transfer still has data to queue (+0x44 != 0): a status raised after the last chunk is queued is never cleared and the loop spins. The emulator withdraws such requests (td242lp_out_withdraw); MEMORY on a USB source hung here before."
+        },
+        {
+          "address": "310d7eb4",
+          "type": "PLATE",
+          "text": "Mass-storage sector write: loops FUN_310daad4 (CBW op 0x2a WRITE(10)) in chunks; result 200/0x26 sleeps 1000 and retries. MEMORY stores the cue file to the USB stick through here."
+        },
+        {
+          "address": "31003bb4",
+          "type": "PLATE",
+          "text": "Storage reply: type 10 / 0x1b to queue 6, status at +0x10 (nonzero = failure, the UI deletes the entry). FUN_3101cd88 clears memory_store_pending 0x31115635 on it."
+        },
+        {
+          "address": "31003a04",
+          "type": "PLATE",
+          "text": "Posts a 0x44-byte storage command to queue 0xc (storage_thread_main). For op<3 no message is posted unless get_deck_cue_record (FUN_310b1398) returns a record (cue_record_flags 0x317c0714 bit 7, deck 0)."
+        },
+        {
+          "address": "31043af8",
+          "type": "PLATE",
+          "text": "Loop-state (4) key handler: a LOOP OUT (w7 0x0800) edge toggles out_adjust_active 0x311155f9 unless the loop is paused (0x311155ea)."
+        },
+        {
+          "address": "3103f468",
+          "type": "PLATE",
+          "text": "OUT ADJUST tick: moves cur_adjust_frame 0x31edcb5c by jog_delta_frames 0x31115694 via FUN_310714b4 (back floored at loop in), and copies it to loop_out_adjusted_frame 0x311156f0."
         }
       ]
     }

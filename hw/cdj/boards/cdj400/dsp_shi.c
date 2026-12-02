@@ -18,6 +18,8 @@ typedef struct CDJ400DspShiState {
     uint64_t boot_bytes;
     uint64_t runtime_xfers;
     uint64_t runtime_bytes;
+    bool log_changes;           /* CDJ400_SHI_LOG: print each new command */
+    uint8_t last_cmd[6];
 } CDJ400DspShiState;
 
 static CDJ400DspShiState dsp_shi;
@@ -117,6 +119,13 @@ static void dsp_shi_cs(void *opaque, bool active)
                     d->runtime_xfers, d->frame_bytes,
                     d->frame_hdr[0], d->frame_hdr[1], d->frame_hdr[2]);
         }
+        if (d->log_changes && d->frame_bytes == sizeof(d->frame_hdr) &&
+            memcmp(d->last_cmd, d->frame_hdr, sizeof(d->last_cmd))) {
+            memcpy(d->last_cmd, d->frame_hdr, sizeof(d->last_cmd));
+            fprintf(stderr, "cdj400.dsp_shi: cmd %02x%02x%02x %02x%02x%02x\n",
+                    d->frame_hdr[0], d->frame_hdr[1], d->frame_hdr[2],
+                    d->frame_hdr[3], d->frame_hdr[4], d->frame_hdr[5]);
+        }
     }
 }
 
@@ -148,6 +157,7 @@ void cdj400_dsp_shi_init(DeviceState *soc)
 
     memset(&dsp_shi, 0, sizeof(dsp_shi));
     dsp_shi.soc = soc;
+    dsp_shi.log_changes = getenv("CDJ400_SHI_LOG") != NULL;
     dsp56300_init_ops(&cdj400_dsp_ops);
     mcf5249_soc_set_qspi_peer(soc, &peer);
 }
