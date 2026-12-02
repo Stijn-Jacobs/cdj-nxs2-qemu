@@ -807,14 +807,14 @@ def test_cdj850_jog_keeps_the_direction_bit():
 
 def test_cdj400_app_draws_its_display_from_the_panel_frame():
     """The window with the VFD in it, over the CDJ-400's own art (faceplate.svg)."""
-    import face_art
+    import art_cdj400
     import vfd400
 
     app = make_app("cdj400")
     try:
         deck = app.decks[0]
         assert isinstance(deck.screen, vfd400.Vfd400)
-        assert type(deck.art) is face_art.CDJ400Art
+        assert type(deck.art) is art_cdj400.CDJ400Art
         assert deck.body.get_size() == deck.size
         frame = bytearray(114)
         frame[12] = 0x7F
@@ -843,11 +843,12 @@ def test_cdj400_app_draws_its_display_from_the_panel_frame():
 
 
 def test_cdj400_art_has_every_key_and_the_svg_reader_handles_its_paths():
+    import art_cdj400
     import face_art
     import svgart
     face = FACE.load("cdj400")
     art = face_art.make_face_art(0.5, face, "DECK 1")
-    assert isinstance(art, face_art.CDJ400Art)
+    assert isinstance(art, art_cdj400.CDJ400Art)
     assert {k.name for k in face.keys} == set(art.controls)
     # curves and arcs are flattened to points, and a closed subpath says so
     subs = svgart.parse_path("M0 0H4q2 0 2 2a2 2 0 0 1-2 2Z")

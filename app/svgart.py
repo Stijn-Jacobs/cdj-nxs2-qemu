@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""A small SVG rasteriser for the CDJ-400's faceplate (faces/cdj400/faceplate.svg).
+"""A small SVG rasteriser for face artwork drawn as SVG (faces/<model>/*.svg).
 
 No SVG library is available, so this reads the part of SVG that file uses and
 draws it with Pillow, supersampled: svg/g/defs/use, rect, circle, ellipse,

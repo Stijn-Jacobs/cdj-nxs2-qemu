@@ -9,8 +9,9 @@ a report bit the firmware's panel decoder recognizes. A control with
 `lamp` [byte, mask] lights while MAIN's frame to the panel MCU sets that bit.
 Add a third value of 2 for a lamp in the CDJ-850's second status page.
 A standalone lamp has geometry and a `lamp` entry. A face may sit in
-faces/<model>/face.json with its artwork beside it; `display` names a screen
-drawn from the panel frame (app/vfd400.py) where the board has no framebuffer.
+faces/<model>/face.json with its artwork beside it. `art` names the FaceArt
+class that draws it (face_art.ART_CLASSES); `display` names a screen drawn from
+the panel frame where the board has no framebuffer (virtual_deck.PANEL_DISPLAYS).
 A lever (`latch`) stays where it was put: a click holds its bit, the next one
 lets go.
 """
@@ -91,7 +92,8 @@ class Face:
     slider_invert: bool = False     # True when high word means '-' (slower) and low word means '+' (faster)
     vinyl_speed_off: int | None = None  # the report byte of the touch/release potentiometer
     jog_display: bool = False
-    display: str = ""               # the LCD drawn from the panel frame ("vfd400"), where the board has no framebuffer
+    display: str = ""               # a screen drawn from the panel frame, where the board has no framebuffer
+    art: str = ""                   # the face art class (face_art.ART_CLASSES); empty: the generic FaceArt
 
     @property
     def lcd(self):
@@ -163,6 +165,7 @@ def load(model):
         jog_counter=jog.get("counter"),
         jog_display=jog.get("display", False),
         display=d.get("display", ""),
+        art=d.get("art", ""),
         slider=_units([sl["x"], sl["top"], sl["bottom"]] + sl["cap"]),
         slider_pad=_units(sl["pad"]) if "pad" in sl else None, zero_mark=sl.get("zero_mark", True),
         slider_off=int(sl["report"], 16) if "report" in sl else None,

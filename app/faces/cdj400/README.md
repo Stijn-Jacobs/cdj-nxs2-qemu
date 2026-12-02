@@ -13,7 +13,7 @@
   Numeric and matrix indices run left to right, and dot coordinates are
   one-based row and column.
 
-The app loads these files: `app/svgart.py` and `CDJ400Art` in `app/face_art.py`
+The app loads these files: `app/svgart.py` and `CDJ400Art` in `app/art_cdj400.py`
 draw `faceplate.svg` (rotating both the outer grip ring and the inner platter
 assembly together, plus lighting button lamps, standalone status/touch
 indicators, and the 24-LED jog rotary ring from `tx[108..113]`), and
