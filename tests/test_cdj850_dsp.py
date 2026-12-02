@@ -393,7 +393,8 @@ int main(int argc, char **argv)
     assert(d->boot_state == BOOT_RUN && d->stop_mode);
     assert(d->a == pack_acc24(0x111111));
 
-    /* CDJ-400 DSPDREQ / VALID pause handshake in dsp_run_slot(): when paused
+    /* The DSPDREQ / VALID pause handshake in dsp_run_slot(), for a board whose
+     * ops set esai1_rx0_valid: when paused
      * (dspdreq_pin == 1) with REIE armed and ESAI RX empty, clock a dummy slot
      * with YIO_ESAI1_RX0 = 0; when resumed with a frame pair, drive it high. */
     d->stop_mode = false;

@@ -5,9 +5,9 @@
 #include "qemu/timer.h"
 /*
  * Same datagram the CDJ-2000NXS2 sends (boards/nxs2/host_io.c), for the
- * boards whose frame is shorter (the CDJ-400 sends 114 bytes). A changed frame goes out at most every
- * 20 ms and an unchanged one is repeated every second; with no relay bound
- * the sends fail harmlessly.
+ * boards that send a frame of their own length, up to PNL_MAX_FRAME bytes. A
+ * changed frame goes out at most every 20 ms and an unchanged one is repeated
+ * every second; with no relay bound the sends fail harmlessly.
  */
 #define PNL_MAX_FRAME 128
 

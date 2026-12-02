@@ -593,7 +593,11 @@ static uint32_t io_read_y(Dsp56300 *d, uint32_t addr)
         return 0;
     }
     if (off == YIO_PDRF) {
-        /* On the CDJ-850, MAIN PF16 (PFDRH bit 0) drives DSP PF10 (PLAY). */
+        /*
+         * PF10 is the PLAY input. A board can say how it is driven
+         * (is_play_held); otherwise it follows MAIN's port bit mirrored into
+         * main_pfdr, PFDRH bit 0 unless $CDJ850_DSP_PLAY_PF picks another.
+         */
         bool play;
         if (d->ops.is_play_held) {
             play = d->ops.is_play_held(d->ops.opaque);

@@ -7,7 +7,7 @@
 
 /*
  * DSP56371 (DSP56300 family) emulator core for Pioneer CDJ audio DSPs
- * (CDJ-850 IC301 / CDJ-400 IC105 DSPC56371AF180).
+ * (DSPC56371AF180). Board specifics come in through Dsp56300BoardOps.
  *
  * Executes the four SHI-bootstrapped program segments (boot mode 5: SPI
  * slave, 24-bit count + address + data words, re-entering bootstrap ROM at
