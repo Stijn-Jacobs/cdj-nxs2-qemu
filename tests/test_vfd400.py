@@ -95,11 +95,13 @@ def test_annunciators_follow_their_bits():
         f = frame()
         f[off] = mask
         assert V.decode(f)[uid] == {"on"}, uid
-        assert [u for u, p in V.decode(f).items() if p and u in V.FLAGS] == [uid]
+        expected = [uid, "auto-cue-outline"] if uid == "auto-cue" else [uid]
+        assert [u for u, p in V.decode(f).items() if p and u in V.FLAGS] == expected
     state = V.decode(frame(b103=0x80))
     assert state["tempo-leading-one"] == frozenset("bc")
     assert V.decode(frame(b103=0x02))["tempo-sign"] == {"minus"}
-    assert V.decode(frame(b103=0x03))["tempo-sign"] == {"plus", "minus"}
+    assert V.decode(frame(b103=0x03))["tempo-sign"] == {"plus"}
+    assert V.decode(frame(b103=0x00))["tempo-sign"] == frozenset()
 
 
 def test_no_frame_is_everything_unlit_and_a_short_frame_is_padded():
@@ -156,7 +158,7 @@ def lit_at(img, vfd, uid, part=None):
 
 def test_the_picture_follows_the_frame():
     vfd = V.Vfd400(FakeLink())
-    f = frame(b12=0x7F, b34=0x40, b103=0x08 | 0x20)
+    f = frame(b12=0x7F, b34=0x40, b88=0x40, b103=0x08 | 0x20 | 0x03)
     f[0:6] = bytes.fromhex("1f420fe10700")
     f[84:88] = b"\x0f\x00\x00\x00"
     img = vfd.render(f)
@@ -169,6 +171,8 @@ def test_the_picture_follows_the_frame():
     assert lit_at(img, vfd, "master-tempo") and not lit_at(img, vfd, "wide")
     assert lit_at(img, vfd, "separator-3") and not lit_at(img, vfd, "separator-4")
     assert lit_at(img, vfd, "remain")
+    assert lit_at(img, vfd, "tempo-sign", "plus") and not lit_at(img, vfd, "tempo-sign", "minus")
+    assert img.getpixel((73, 154)) == V._rgb("#a3b5b7")   # auto-cue-outline lit with A.CUE
     # The unlit parts are the artwork's dark colour, not black: the tube shows through.
     assert img.getpixel(tuple(round(v) for v in vfd.part_center("bpm-1", "a"))) == V._rgb(V.UNLIT)
 

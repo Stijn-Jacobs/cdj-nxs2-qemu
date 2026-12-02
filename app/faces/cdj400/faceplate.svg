@@ -225,7 +225,7 @@
 <!-- The recessed jog mount, grip scallops, and machined platter. -->
 <g id="jog-wheel" transform="translate(108.95 197.2)">
   <path id="jog-touch-top" d="M-34.4-66.5A74.9 74.9 0 0 1 34.4-66.5L32.55-62.8A70.8 70.8 0 0 0-32.55-62.8Z" fill="#291a19" stroke="#171415" stroke-width=".65"/>
-  <path id="jog-touch-bottom" d="M-34.4 66.5A74.9 74.9 0 0 0 34.4 66.5L32.55 62.8A70.8 70.8 0 0 1-32.55 62.8Z" fill="#522422" stroke="#231819" stroke-width=".65"/>
+  <path id="jog-touch-bottom" d="M-34.4 66.5A74.9 74.9 0 0 0 34.4 66.5L32.55 62.8A70.8 70.8 0 0 1-32.55 62.8Z" fill="#291a19" stroke="#171415" stroke-width=".65"/>
   <path d="M-32.8-65.7A73.4 73.4 0 0 1 32.8-65.7M-32.8 65.7A73.4 73.4 0 0 0 32.8 65.7" fill="none" stroke="#b74032" stroke-opacity=".55" stroke-width=".55"/>
   <circle r="73.4" fill="#38393b" stroke="#19191a" stroke-width=".85"/>
   <circle r="71.9" fill="none" stroke="#818186" stroke-opacity=".57" stroke-width=".6"/>

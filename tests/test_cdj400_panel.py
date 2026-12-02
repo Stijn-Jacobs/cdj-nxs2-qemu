@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """CDJ-400 panel bridge: key datagrams in, 114-byte `pnl` frames out."""
+import json
 import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import time
 
 import pytest
@@ -67,3 +69,31 @@ def test_panel_keys_and_state(tmp_path):
         finally:
             if proc.poll() is None:
                 proc.kill()
+
+
+def test_cdj400_jog_calibration():
+    face = json.loads((ROOT / "app/faces/cdj400/face.json").read_text())
+    counter = face["jog"]["counter"]
+    assert counter["counts_per_rev"] == 3600
+    assert counter["nominal_period"] == pytest.approx(370.37)
+
+    sys.path.insert(0, str(ROOT / "app"))
+    from controls import Jog  # noqa: E402
+
+    emitted = []
+    jog = Jog(lambda d: emitted.append(d), **counter)
+    t = 100.0
+    jog.touch(True)
+    for _ in range(10):
+        t += 0.016
+        jog.turn(3.2, t)  # 200 deg/s == 1.0x nominal platter speed
+    w5_hi = [int(s.split(":")[1]) for s in emitted if s.startswith("0x0a:") and s.endswith(":lvl")]
+    w5_lo = [int(s.split(":")[1]) for s in emitted if s.startswith("0x0b:") and s.endswith(":lvl")]
+    assert w5_hi and w5_lo
+    period = (w5_hi[-1] << 8) | w5_lo[-1]
+    assert 350 <= period <= 400
+    jog.touch(False)
+    jog.release(t + 0.02)
+    assert any(s == "0x0c:32:0:hold" for s in emitted)
+    assert any(s == "0x0c:32:0:rel" for s in emitted)
+    assert any(s == "0x0c:128:150:or" for s in emitted)

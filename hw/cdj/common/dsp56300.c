@@ -3511,6 +3511,7 @@ static void dsp_run_slot(Dsp56300 *d)
     if ((rcr & 1) && (!(rcr & (1u << 22)) || dsp_esai_irq_ready(d))) {
         uint32_t w0 = 0, w1 = 0, w2 = 0, w3 = 0;
         bool have = false;
+        bool rx_valid = true;
         bool need1 = (rcr & 2u) != 0;
 #ifndef DSP_TEST_COMMON
         bool notify_ssi = false;
@@ -3539,6 +3540,15 @@ static void dsp_run_slot(Dsp56300 *d)
                 notify_ssi = true;
             }
 #endif
+        } else if (d->ops.esai1_rx0_valid && d->dspdreq_pin &&
+                   (rcr & (1u << 22))) {
+            /*
+             * When the DSP deasserts DSPDREQ while REIE is still armed, the
+             * FPGA stops feeding PCM and drops VALID so the ESAI RX ISR can
+             * discard the dummy slot and clear REIE cleanly.
+             */
+            have = true;
+            rx_valid = false;
         }
 #ifndef DSP_TEST_COMMON
         if (d->threaded) {
@@ -3554,7 +3564,7 @@ static void dsp_run_slot(Dsp56300 *d)
             d->x_io[XIO_ESAI_RX2] = w2;
             d->x_io[XIO_ESAI_RX3] = w3;
             if (d->ops.esai1_rx0_valid && (d->y_io[YIO_ESAI1_RCR] & 1u)) {
-                d->y_io[YIO_ESAI1_RX0] = 0xFFFFFFu;
+                d->y_io[YIO_ESAI1_RX0] = rx_valid ? 0xFFFFFFu : 0u;
             }
             d->esai_rx_pending = rcr & 0xF;
             d->x_io[XIO_ESAI_SAISR] &= ~SAISR_RFS;

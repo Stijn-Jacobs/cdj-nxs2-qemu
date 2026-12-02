@@ -975,6 +975,12 @@ void mcf5249_soc_set_dsp_dreq(DeviceState *dev, bool level)
     s->dsp_dreq = level;
 }
 
+bool mcf5249_soc_get_dsp_dreq(DeviceState *dev)
+{
+    MCF5249State *s = MCF5249_SOC(dev);
+    return s->dsp_dreq;
+}
+
 bool mcf5249_soc_get_dsp_play(DeviceState *dev)
 {
     MCF5249State *s = MCF5249_SOC(dev);

@@ -70,6 +70,8 @@ class FaceDeckView:
         self.grab_vinyl = None
         self.jog_display = None
         self.jog_display_layer = None
+        self.jog_ring = None
+        self.jog_ring_layer = None
         self.finger = False             # the mouse is down on the touch screen
         self.scale = self.ratio = None
         self.surf = None
@@ -77,6 +79,8 @@ class FaceDeckView:
         self.lcd = None
         self.key_layers = {}            # key name -> (sprite, position), for keys down or lit
         self.lit = set()                # names of the keys whose lamp is on
+        self.indicator_layers = {}      # indicator id -> (sprite, position) for lit LEDs
+        self.lit_indicators = set()     # ids of the standalone indicators currently on
         self.select_layer = None
         self.detents = 0
         self.warm = []
@@ -108,11 +112,15 @@ class FaceDeckView:
         self.lcd_pos = (x0, y0)
         self.lcd = None
         self.key_layers = {}
+        self.indicator_layers = {}
+        self.jog_ring_layer = None
         self.screen.set_views({"face": self.lcd_size})
         self._draw_jog()
+        if getattr(self.art, "CENTRE_PHASES", 1) <= 1:
+            self._draw_centre()
+        if self.jog_ring:
+            self._draw_jog_ring()
         self._draw_cap()
-        img, pos = self.art.centre_sprite(False)
-        self.centre = (gfx.surface(img), pos)
         self.vinyl_layer = None
         if self.vinyl_key:
             self._draw_vinyl_speed()
@@ -121,12 +129,35 @@ class FaceDeckView:
         self._draw_select(False)
         for name in self.latched | self.lit:
             self._draw_key(self.face.key_named(name), name in self.latched)
+        for name in self.lit_indicators:
+            self._draw_indicator(name, True)
         self.dirty = [self.surf.get_rect()]
+
+    def _draw_centre(self):
+        if getattr(self.art, "CENTRE_PHASES", 1) > 1:
+            img, pos = self.art.centre_sprite(False, self.jog.angle)
+        else:
+            img, pos = self.art.centre_sprite(False)
+        self.centre = (gfx.surface(img), pos)
+        self.dirty.append(pygame.Rect(pos, img.size))
 
     def _draw_jog(self):
         img, pos = self.art.jog_sprite(self.jog.angle % self.art.JOG_PHASES)
         self.jog_layer = (gfx.surface(img), pos)
         self.dirty.append(pygame.Rect(pos, self.jog_layer[0].get_size()))
+        if getattr(self.art, "CENTRE_PHASES", 1) > 1:
+            self._draw_centre()
+
+    def _draw_jog_ring(self):
+        if self.jog_ring and any(self.jog_ring):
+            img, pos = self.art.jog_ring_sprite(self.jog_ring)
+            self.jog_ring_layer = (gfx.surface(img), pos)
+            self.dirty.append(pygame.Rect(pos, img.size))
+        else:
+            if self.jog_ring_layer:
+                sprite, pos = self.jog_ring_layer
+                self.dirty.append(pygame.Rect(pos, sprite.get_size()))
+            self.jog_ring_layer = None
 
     def _draw_cap(self):
         if not self.slider:
@@ -191,16 +222,24 @@ class FaceDeckView:
             self.key_layers.pop(key.name, None)
         self.dirty.append(pygame.Rect(pos, sprite.get_size()))
 
+    def _draw_indicator(self, name, on):
+        img, pos = self.art.indicator_sprite(name)
+        if on:
+            self.indicator_layers[name] = (gfx.surface(img), pos)
+        else:
+            self.indicator_layers.pop(name, None)
+        self.dirty.append(pygame.Rect(pos, img.size))
+
     def _redraw(self, rect):
         s = self.surf
         s.set_clip(rect)
         s.blit(self.body, rect.topleft, area=rect)
-        for sprite, pos in filter(None, (self.jog_layer, self.cap_layer, self.centre,
-                                         self.jog_display_layer, self.vinyl_layer)):
+        for sprite, pos in filter(None, (self.jog_layer, self.jog_ring_layer, self.cap_layer,
+                                         self.centre, self.jog_display_layer, self.vinyl_layer)):
             s.blit(sprite, pos)
         if self.lcd:
             s.blit(self.lcd, self.lcd_pos)
-        for sprite, pos in (*self.key_layers.values(), self.select_layer):
+        for sprite, pos in (*self.key_layers.values(), *self.indicator_layers.values(), self.select_layer):
             s.blit(sprite, pos)
         s.set_clip(None)
 
@@ -219,6 +258,12 @@ class FaceDeckView:
         held = self.down_key.name if self.down_key else None
         for name in changed:
             self._draw_key(self.face.key_named(name), name in self.latched or name == held)
+        indicators = getattr(self.art, "INDICATORS", None)
+        if indicators:
+            ind = {name for name, spec in indicators.items() if self.link.lit(spec[0], spec[1])}
+            ind_changed, self.lit_indicators = ind ^ self.lit_indicators, ind
+            for name in ind_changed:
+                self._draw_indicator(name, name in ind)
 
     def tick(self, now):
         self._light()
@@ -227,6 +272,14 @@ class FaceDeckView:
             if display != self.jog_display:
                 self.jog_display = display
                 self._draw_jog_display()
+        ring_slice = getattr(self.art, "JOG_RING_SLICE", None)
+        if ring_slice:
+            lo, hi = ring_slice
+            raw = self.link.latest_frame(now)
+            ring = bytes(raw[lo:hi]) if raw and len(raw) >= hi else b""
+            if ring != self.jog_ring:
+                self.jog_ring = ring
+                self._draw_jog_ring()
         frame = self.screen.take_frame()
         if frame is None:
             if self.warm:

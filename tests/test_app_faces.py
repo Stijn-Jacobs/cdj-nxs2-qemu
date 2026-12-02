@@ -723,8 +723,9 @@ CDJ400_KEYS = {
     "TEXT MODE / UTILITY": (0x12, 0x10), "TIME MODE / AUTO CUE": (0x12, 0x20), "ROTARY PUSH": (0x0C, 0x01),
 }
 CDJ400_LAMPS = {
+    "USB": (105, 0x01), "DISC": (105, 0x02),
     "PLAY/PAUSE": (105, 0x10), "CUE": (105, 0x08), "DIRECTION REV": (105, 0x04), "VINYL MODE": (105, 0x40),
-    "LOOP IN": (104, 0x10), "LOOP OUT": (104, 0x08), "RELOOP / EXIT": (104, 0x04), "MASTER TEMPO": (103, 0x08),
+    "LOOP IN": (104, 0x10), "LOOP OUT": (104, 0x08), "RELOOP / EXIT": (104, 0x04), "MASTER TEMPO": (105, 0x80),
     "WAH": (104, 0x20), "ROLL / TRANS": (104, 0x40), "JET / BUBBLE": (104, 0x80),
 }
 
@@ -777,13 +778,16 @@ def test_cdj400_jog_slider_and_selector_report_where_the_board_reads_them():
     assert (jog.platter.pos_off, jog.platter.period_off, jog.platter.bits_off) == (8, 10, 12)
     assert (jog.platter.touch_off, jog.platter.touch_mask) == (12, 0x20)
     turn = jog.platter.nominal_tps * 360 / jog.NOMINAL_DEG_S * jog.platter.pulses_per_tick
-    assert turn == pytest.approx(64)     # counts per revolution: the face's guess
+    assert turn == pytest.approx(3600)
+    assert jog.platter.nominal_period == pytest.approx(370.37)
     sent.clear()
     jog.turn(12.0, time.monotonic())
     jog.release(time.monotonic())
     motion = [d for d in sent if d.startswith("0x0c:")]
     assert motion and set(motion) == {"0x0c:128:150:or"}      # moving, and no direction bit
     assert any(d.startswith("0x08:") for d in sent) and any(d.startswith("0x0a:") for d in sent)
+    # 1x nominal speed (200 deg/s = 2000 counts/s) crosses the >= 42 counts / 60 ms pitch-bend gate.
+    assert jog.platter.nominal_tps * 0.06 >= 42
     # Reverse is the counter going down: no bit tells it.
     sent.clear()
     jog.turn(-12.0, time.monotonic() + 1)
@@ -853,3 +857,60 @@ def test_cdj400_art_has_every_key_and_the_svg_reader_handles_its_paths():
             for lit in (False, True):
                 img, _ = art.key_sprite(key, lit, lit, "live")
                 assert img.getbbox() is not None, key.name
+
+
+def test_cdj400_jog_platter_rotates_with_the_ring():
+    app = make_app("cdj400")
+    try:
+        deck = app.decks[0]
+        img0, _ = deck.art.centre_sprite(False, 0)
+        img90, _ = deck.art.centre_sprite(False, 90)
+        assert img0.size == img90.size
+        assert img0.tobytes() != img90.tobytes()
+        deck.compose()
+        before = deck.surf.copy()
+        cx, cy = deck.face.jog[:2]
+        deck.down(((cx + deck.face.platter_radius + 4) * deck.scale, cy * deck.scale))
+        deck.drag((cx * deck.scale, (cy + deck.face.platter_radius + 4) * deck.scale))
+        deck.up((cx * deck.scale, (cy + deck.face.platter_radius + 4) * deck.scale))
+        assert deck.jog.angle == pytest.approx(90.0, abs=1.0)
+        deck.compose()
+        assert pygame.image.tobytes(deck.surf, "RGBA") != pygame.image.tobytes(before, "RGBA")
+    finally:
+        app.close()
+
+
+def test_cdj400_jog_ring_and_indicators_follow_tx_frame():
+    app = make_app("cdj400")
+    try:
+        deck = app.decks[0]
+        now = time.monotonic()
+        assert deck.jog_ring_layer is None and not deck.indicator_layers
+        # Pattern 6 single bright LED: index 0 (12 o'clock) vs index 6 (3 o'clock), LSB-first 2 bits/LED.
+        f0 = bytearray(114)
+        f0[108] = 0x03
+        deck.link.frame, deck.link.seen = bytes(f0), now
+        deck.tick(now)
+        assert deck.jog_ring_layer is not None
+        top_lit = deck.art.jog_ring_sprite(f0[108:114])[0].tobytes()
+        f6 = bytearray(114)
+        f6[109] = 0x30
+        deck.link.frame, deck.link.seen = bytes(f6), now
+        deck.tick(now)
+        assert deck.art.jog_ring_sprite(f6[108:114])[0].tobytes() != top_lit
+        # Standalone TX indicators (jog touch 1/2, beat loop, disc-in, USB memory, PC).
+        f_ind = bytearray(114)
+        f_ind[104] = 0x01 | 0x02
+        f_ind[105] = 0x20
+        f_ind[106] = 0x01 | 0x02 | 0x04
+        deck.link.frame, deck.link.seen = bytes(f_ind), now
+        deck.tick(now)
+        assert deck.lit_indicators == set(deck.art.INDICATORS)
+        assert set(deck.indicator_layers) == set(deck.art.INDICATORS)
+        # Going stale clears both the jog ring and all indicators.
+        deck.link.seen -= 4
+        deck.tick(now)
+        assert deck.jog_ring_layer is None
+        assert not deck.indicator_layers
+    finally:
+        app.close()

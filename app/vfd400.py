@@ -58,6 +58,7 @@ DIGITS = {
 FLAGS = {
     "remain": (34, 0x40),
     "auto-cue": (88, 0x40),
+    "auto-cue-outline": (88, 0x40),
     "master-tempo": (103, 0x08),
     "range-6": (102, 0x02),
     "range-10": (102, 0x04),
@@ -65,12 +66,13 @@ FLAGS = {
     "wide": (102, 0x40),
     "separator-3": (103, 0x20),          # the tempo's decimal point, 0.00
     "separator-4": (103, 0x10),          # and, in WIDE, 00.0
-    "memory": (16, 0x80),                # G
+    "memory": (16, 0x80),
 }
 # unit id -> {part: (tx byte, mask)}
 PARTS = {
     "tempo-leading-one": {"b": (103, 0x80), "c": (103, 0x80)},
-    "tempo-sign": {"plus": (103, 0x01), "minus": (103, 0x02)},     # G: which bit is the stem
+    # Firmware sets 0x03 for '+', 0x02 for '-', 0 for 0.00%.
+    "tempo-sign": {"plus": (103, 0x01), "minus": (103, 0x02)},
 }
 BARS = 84                                # 32 bars: bit n-1 of the little-endian u32 at tx 84..87
 BAR_COUNT = 32
@@ -79,7 +81,13 @@ CELL_COUNT = 12
 CELL_ROWS, CELL_COLS = 7, 5
 
 # Colours the artwork shows only in its sample frame.
-LIT_COLOR = {"range-6": "#dc593d", "range-10": "#dc593d", "range-16": "#dc593d", "wide": "#dc593d"}
+LIT_COLOR = {
+    "auto-cue-outline": "#a3b5b7",
+    "range-6": "#dc593d",
+    "range-10": "#dc593d",
+    "range-16": "#dc593d",
+    "wide": "#dc593d",
+}
 UNLIT_COLOR = {"range-6": "#342022", "range-10": "#342022", "range-16": "#342022"}
 
 _DIGIT_ID = re.compile(r"^(track|minutes|seconds|frames|tempo|bpm)-\d$")
@@ -118,7 +126,12 @@ def decode(frame):
     for uid, (off, mask) in FLAGS.items():
         out[uid] = frozenset({"on"}) if frame[off] & mask else frozenset()
     for uid, parts in PARTS.items():
-        out[uid] = frozenset(p for p, (off, mask) in parts.items() if frame[off] & mask)
+        if uid == "tempo-sign":
+            # Positive tempo sets tx[103] |= 0x03; negative sets |= 0x02.
+            bits = frame[103] & 0x03
+            out[uid] = frozenset({"plus"} if bits & 0x01 else {"minus"} if bits == 0x02 else ())
+        else:
+            out[uid] = frozenset(p for p, (off, mask) in parts.items() if frame[off] & mask)
     bars = int.from_bytes(frame[BARS:BARS + 4], "little")
     for n in range(1, BAR_COUNT + 1):
         out[f"bar-{n}"] = frozenset({"on"}) if bars >> (n - 1) & 1 else frozenset()
@@ -381,6 +394,9 @@ class Artwork:
         if tag == "path" and stroke and stroke != "none":
             for s in shapes:
                 s.kind, s.width = "line", stroke_w
+        elif tag == "rect" and stroke and stroke != "none" and (not fill or fill == "none"):
+            for s in shapes:
+                s.width = stroke_w
         unit, part = self._classify(ids, node)
         for s in shapes:
             if unit is None:
@@ -591,7 +607,7 @@ class Vfd400:
             for part, shapes in unit.parts.items():
                 color = lit if part in state[uid] else unlit
                 for s in shapes:
-                    draw_shape(draw, s, color)
+                    draw_shape(draw, s, color, stroke_w=getattr(s, "width", 0.0) if s.kind == "rrect" else 0.0)
 
     def part_center(self, uid, part=None):
         """The centre, in SVG units, of a unit (or one of its parts)."""

@@ -392,6 +392,26 @@ int main(int argc, char **argv)
     }
     assert(d->boot_state == BOOT_RUN && d->stop_mode);
     assert(d->a == pack_acc24(0x111111));
+
+    /* CDJ-400 DSPDREQ / VALID pause handshake in dsp_run_slot(): when paused
+     * (dspdreq_pin == 1) with REIE armed and ESAI RX empty, clock a dummy slot
+     * with YIO_ESAI1_RX0 = 0; when resumed with a frame pair, drive it high. */
+    d->stop_mode = false;
+    d->ops.esai1_rx0_valid = true;
+    d->dspdreq_pin = 1;
+    d->x_io[XIO_ESAI_RCR] = (1u << 22) | 1u;
+    d->y_io[YIO_ESAI1_RCR] = 1u;
+    d->y_io[YIO_ESAI1_RX0] = 0xFFFFFFu;
+    d->ssi_rx[0].count = 0;
+    d->p[0x10] = 0x0c0010; /* JMP >$0010 */
+    d->p[0x3c] = 0x000004; /* RTI (ESAI0 RX ISR) */
+    d->pc = 0x10;
+    dsp_run_slot(d);
+    assert(d->y_io[YIO_ESAI1_RX0] == 0);
+    d->dspdreq_pin = 0;
+    dsp56300_esai_rx_push_pair(true, 0x112233u, true, 0x445566u);
+    dsp_run_slot(d);
+    assert(d->y_io[YIO_ESAI1_RX0] == 0xFFFFFFu && d->ssi_rx[0].count == 0);
     free(d);
     return 0;
 }

@@ -134,6 +134,10 @@
           "name": "panel_tx_5bb0"
         },
         {
+          "address": "3101b40c",
+          "name": "jog_ring_led_update_1b40c"
+        },
+        {
           "address": "3101bb3c",
           "name": "panel_state_dispatch_1bb3c"
         },
@@ -150,8 +154,44 @@
           "name": "panel_mode_btn_2e73c"
         },
         {
+          "address": "31032264",
+          "name": "tempo_slider_poll_32264"
+        },
+        {
+          "address": "310327c0",
+          "name": "reloop_utility_btn_327c0"
+        },
+        {
+          "address": "3103dc44",
+          "name": "jog_encoder_poll_3dc44"
+        },
+        {
+          "address": "3103e3ac",
+          "name": "jog_scratch_engine_3e3ac"
+        },
+        {
+          "address": "3103f024",
+          "name": "jog_pitch_bend_3f024"
+        },
+        {
           "address": "3104042c",
           "name": "panel_transport_btn_4042c"
+        },
+        {
+          "address": "31043af8",
+          "name": "loop_play_btn_43af8"
+        },
+        {
+          "address": "31044ff8",
+          "name": "cue_standby_btn_44ff8"
+        },
+        {
+          "address": "31045b58",
+          "name": "cue_preview_btn_45b58"
+        },
+        {
+          "address": "31046af8",
+          "name": "platter_stop_btn_46af8"
         },
         {
           "address": "31048974",
@@ -166,8 +206,32 @@
           "name": "panel_rx_4a000"
         },
         {
+          "address": "310520f8",
+          "name": "panel_tx_encode_520f8"
+        },
+        {
           "address": "31061e08",
           "name": "browse_entry_is_folder_61e08"
+        },
+        {
+          "address": "310be1a0",
+          "name": "panel_usb_hid_report_be1a0"
+        },
+        {
+          "address": "310be89c",
+          "name": "panel_tx_hid_be89c"
+        },
+        {
+          "address": "3106a270",
+          "name": "loop_in_history_guard_6a270"
+        },
+        {
+          "address": "3106a328",
+          "name": "playback_elapsed_get_6a328"
+        },
+        {
+          "address": "3106a358",
+          "name": "playback_track_get_6a358"
         },
         {
           "address": "3106a7d0",
@@ -176,6 +240,10 @@
         {
           "address": "3106a898",
           "name": "fpga_audio_reset"
+        },
+        {
+          "address": "310720e0",
+          "name": "pcm_ring_window_update_720e0"
         },
         {
           "address": "3107fb60",
@@ -320,6 +388,18 @@
           "name": "vbr_table"
         },
         {
+          "address": "3102099e",
+          "name": "jog_led_pattern_tables"
+        },
+        {
+          "address": "31065ec0",
+          "name": "vfd_7seg_digit_table"
+        },
+        {
+          "address": "31066edc",
+          "name": "jog_led_load_eject_table"
+        },
+        {
           "address": "3106a20e",
           "name": "fpga_reg1c_read"
         },
@@ -356,16 +436,52 @@
           "name": "active_source_usb"
         },
         {
+          "address": "311155e9",
+          "name": "loop_active_flag"
+        },
+        {
+          "address": "311155f1",
+          "name": "cue_in_set_flag"
+        },
+        {
+          "address": "311155f3",
+          "name": "reloop_avail_flag"
+        },
+        {
           "address": "31115617",
           "name": "pending_source_req"
+        },
+        {
+          "address": "31115696",
+          "name": "jog_period_w5"
         },
         {
           "address": "311156b0",
           "name": "panel_btn_w6"
         },
         {
+          "address": "311156c8",
+          "name": "jog_counter_w4"
+        },
+        {
+          "address": "311156e4",
+          "name": "loop_in_frame"
+        },
+        {
+          "address": "311156f4",
+          "name": "loop_out_frame"
+        },
+        {
           "address": "31115cdc",
           "name": "mp3_decode_breadcrumb"
+        },
+        {
+          "address": "31118970",
+          "name": "pcm_ring_ahead_frames"
+        },
+        {
+          "address": "31118974",
+          "name": "pcm_ring_behind_frames"
         },
         {
           "address": "311189b4",
@@ -374,6 +490,10 @@
         {
           "address": "311189b8",
           "name": "pcm_ring_read_idx"
+        },
+        {
+          "address": "311189d8",
+          "name": "playback_frame_pos"
         },
         {
           "address": "311189ec",
@@ -396,16 +516,44 @@
           "name": "mp3_decoded_pcm_ptr"
         },
         {
+          "address": "31943e1c",
+          "name": "panel_tx_icon_buf"
+        },
+        {
           "address": "31ed4824",
           "name": "adc_last_sample"
+        },
+        {
+          "address": "31ed4d70",
+          "name": "deck_transport_state"
         },
         {
           "address": "31ed4db8",
           "name": "panel_rx_pkt"
         },
         {
+          "address": "31ed4dc0",
+          "name": "jog_rx_counter_w4"
+        },
+        {
+          "address": "31ed4dc2",
+          "name": "jog_rx_period_w5"
+        },
+        {
+          "address": "31ed4dc4",
+          "name": "jog_rx_bits_w6"
+        },
+        {
+          "address": "31ed4dd4",
+          "name": "dsp_speed_ratio"
+        },
+        {
           "address": "31ed4de4",
           "name": "panel_tx_buf"
+        },
+        {
+          "address": "31ed4e2c",
+          "name": "jog_ring_tx_words"
         },
         {
           "address": "31ed63f0",
@@ -472,6 +620,56 @@
           "text": "Panel GPIO0 interrupt handler (vector 0x60 = MBAR2 INTBASE 0x40 + 32): clears GPIO_INT_STAT bit 0, verifies GPIO0==1, reads 12 words from 0xC000000A (sync 0xF164 / 0x7600 + checksum), then calls panel_tx_5bb0 (57 words to 0xC0000008)."
         },
         {
+          "address": "3101b40c",
+          "type": "PLATE",
+          "text": "Updates the 6-byte 24-LED jog ring buffer at 0x31ED4E2C..0x31ED4E30 (tx[108..113], 2 bits per LED LSB-first, 48 steps/rev clockwise from 12 o'clock) from playback frame (_DAT_311189D8 % 135), jog spin, utility pattern (0..5 at 0x3102099E..0x3102129E), and disc load/eject (0x31066EDC)."
+        },
+        {
+          "address": "3102e73c",
+          "type": "PLATE",
+          "text": "Handles panel mode keys in _DAT_31ed63f2 (VINYL MODE 0x0400, TEMPO RANGE 0x0200, MASTER TEMPO 0x0100, DISC EJECT 0x0004, MEMORY 0x0002, CALL 0x0001) and DIRECTION REV (_DAT_31ed63f0 & 0x8000)."
+        },
+        {
+          "address": "310327c0",
+          "type": "PLATE",
+          "text": "Handles RELOOP/EXIT (_DAT_31ed63f0 & 0x0400) across transport states 3..8 (exit loop to play state 3 or re-enter loop state 4 when reloop_avail_flag 0x311155f3 == 1) and long-hold UTILITY entry."
+        },
+        {
+          "address": "3103dc44",
+          "type": "PLATE",
+          "text": "Reads jog rolling counter (0x31ED4DC0 -> 0x311156C8), signed delta via FUN_3103DA14, motion bit (w6 & 0x8000), and accumulates 60 ms delta_w4 into 0x31115724 for pitch bend."
+        },
+        {
+          "address": "3103e3ac",
+          "type": "PLATE",
+          "text": "Vinyl/scratch jog speed engine: computes speed% = 0x90AD (37037) / w5 (100 = 1.00x at nominal period 370.37), clamped to 799, and converts to Q19 ratio."
+        },
+        {
+          "address": "3103f024",
+          "type": "PLATE",
+          "text": "Jog pitch-bend engine: requires abs(delta_w4) >= 42 (0x2A) per 60 ms window and speed% = 37037 / w5 >= 50 before applying bend offset (DAT_311156AC) around DAT_311156E8."
+        },
+        {
+          "address": "3104042c",
+          "type": "PLATE",
+          "text": "Playback transport button handler for states 3 (PLAY) and 5 (PAUSE/VINYL PAUSE): PLAY/PAUSE (0x2000), CUE (0x4000), LOOP IN (0x1000, calls loop_in_history_guard_6a270), and LOOP OUT (0x0800 -> state 4)."
+        },
+        {
+          "address": "3106a270",
+          "type": "PLATE",
+          "text": "Guard checked before on-the-fly CUE or LOOP IN: requires pcm_ring_behind_frames (_DAT_31118974) >= 0x78 (120 frames, ~1.6 s) and sufficient lookahead pcm_ring_ahead_frames (_DAT_31118970 >= 0x97)."
+        },
+        {
+          "address": "310720e0",
+          "type": "PLATE",
+          "text": "Updates pcm_ring_ahead_frames (0x31118970, capped at 0x4B0 = 1200 frames) and pcm_ring_behind_frames (0x31118974, trimmed at 900 frames)."
+        },
+        {
+          "address": "310520f8",
+          "type": "PLATE",
+          "text": "Encodes the 108-byte VFD matrix/digits and panel/jog-touch LEDs into 0x31ED4DE4 and 0x31943E1C..0x31943E3F: MEMORY tx[16] 0x80, REMAIN tx[34] 0x40, A.CUE tx[88] 0x40, range/WIDE tx[102], MT/sign/dots tx[103], JET/ROLL/WAH/LOOP/BEAT_LOOP/JS1L tx[104], MTL/VINYL/DISC_IN/PLAY/CUE/REV/CD/USB tx[105], USB_MEM/PC/JS2L tx[106]."
+        },
+        {
           "address": "3106a7d0",
           "type": "PLATE",
           "text": "Arms the FPGA audio refill path: enables GPIO2 falling-edge interrupt (0x800000C4 bit 10), clears bit 0 of FPGA +0x02, and drives DSP PLAY high via GPIO38 (0x800000B7 bit 6, DSP PF10)."
@@ -504,7 +702,7 @@
         {
           "address": "3108bdb0",
           "type": "PLATE",
-          "text": "Downloads 4 SHI Mode-5 bootstrap segments (0x3108DC88, 0x3108DCAC, 0x3108DDBC, 0x3108E844; 14,142 bytes total) to IC105 DSPC56371 over QSPI (XDSPCS=0x80000004 bit 5, DSPRST=0x800000B5 bit 2) and checks DSPDREQ (0x800000B3 bit 7): 1 after seg2, 0 after seg3, 1 after seg4. Segment 4 contains the SHI idle pass counter at DSP P:$0C0C–0C0E; the emulator recognizes the NOP at P:$0C0D."
+          "text": "Downloads 4 SHI Mode-5 bootstrap segments (0x3108DC88, 0x3108DCAC, 0x3108DDBC, 0x3108E844; 14,142 bytes total) to IC105 DSPC56371 over QSPI (XDSPCS=0x80000004 bit 5, DSPRST=0x800000B5 bit 2) and checks DSPDREQ (0x800000B3 bit 7): 1 after seg2, 0 after seg3, 1 after seg4. Segment 4 contains the SHI idle pass counter at DSP P:$0C0C–0C0E (NOP at P:$0C0D) and the pause/audio handshake (P:$01FB..0227, P:$039D..03C6) that holds DSPDREQ=1 and clears ESAI0_RCR REIE when FPGA drops VALID (ESAI1_RX0 = Y:$FFFF88 = 0)."
         },
         {
           "address": "3108c17c",

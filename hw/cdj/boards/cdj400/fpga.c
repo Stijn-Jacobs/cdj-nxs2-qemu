@@ -174,29 +174,42 @@ static void fpga_audio_write(CDJ400FPGAState *s, uint16_t sample)
 static void fpga_audio_tick(void *opaque)
 {
     CDJ400FPGAState *s = opaque;
-    const uint64_t pair_period = 2 * NANOSECONDS_PER_SECOND;
+    const uint64_t pair_period = NANOSECONDS_PER_SECOND / 2;
     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-    uint64_t samples = (uint64_t)MAX(now - s->audio_last_ns, 0) *
-                       FPGA_AUDIO_RATE + s->audio_fraction;
-    unsigned pairs = MIN(samples / pair_period, s->audio_count / 2);
 
-    s->audio_last_ns = now;
-    s->audio_fraction = samples % pair_period;
+    /*
+     * IC105 (DSP56371) drives DSPDREQ low while its internal audio ring
+     * needs frames from IC106 (FPGA), and holds it high when full or paused.
+     */
+    if (mcf5249_soc_get_dsp_dreq(s->soc)) {
+        s->audio_last_ns = now;
+        s->audio_fraction = 0;
+    } else {
+        uint64_t samples = (uint64_t)MAX(now - s->audio_last_ns, 0) *
+                           FPGA_AUDIO_RATE + s->audio_fraction;
+        unsigned rx_cnt = dsp56300_esai_rx_count(0);
+        unsigned rx_space = rx_cnt < 96 ? 96 - rx_cnt : 0;
+        unsigned pairs = MIN(samples / pair_period, s->audio_count / 2);
 
-    /* Each ESAI transfer carries two consecutive stereo PCM frames. */
-    for (unsigned i = 0; i < pairs; i++) {
-        unsigned next = (s->audio_head + 1) % FPGA_AUDIO_CAPACITY;
-        uint32_t first = s->audio_fifo[s->audio_head];
-        uint32_t second = s->audio_fifo[next];
+        pairs = MIN(pairs, rx_space);
+        s->audio_last_ns = now;
+        s->audio_fraction = samples % pair_period;
 
-        s->audio_head = (next + 1) % FPGA_AUDIO_CAPACITY;
-        dsp56300_esai_rx_push_quad(0x0f, (first >> 16) << 8,
-                                   (first & 0xffff) << 8,
-                                   (second >> 16) << 8,
-                                   (second & 0xffff) << 8);
+        /* Each ESAI transfer carries two consecutive stereo PCM frames. */
+        for (unsigned i = 0; i < pairs; i++) {
+            unsigned next = (s->audio_head + 1) % FPGA_AUDIO_CAPACITY;
+            uint32_t first = s->audio_fifo[s->audio_head];
+            uint32_t second = s->audio_fifo[next];
+
+            s->audio_head = (next + 1) % FPGA_AUDIO_CAPACITY;
+            dsp56300_esai_rx_push_quad(0x0f, (first >> 16) << 8,
+                                       (first & 0xffff) << 8,
+                                       (second >> 16) << 8,
+                                       (second & 0xffff) << 8);
+        }
+        s->audio_count -= pairs * 2;
+        s->audio_frames_sent += pairs * 2;
     }
-    s->audio_count -= pairs * 2;
-    s->audio_frames_sent += pairs * 2;
 
     /* FPGADREQ requests a refill as space becomes available. */
     if (!(s->regs[1] & FPGA_AUDIO_IRQ_MASK) &&
