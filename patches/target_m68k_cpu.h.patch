@@ -1,5 +1,5 @@
 diff --git a/target/m68k/cpu.h b/target/m68k/cpu.h
-index 7cf3791..6fc6b06 100644
+index 7cf3791..805b82b 100644
 --- a/target/m68k/cpu.h
 +++ b/target/m68k/cpu.h
 @@ -141,7 +141,9 @@ typedef struct CPUArchState {
@@ -12,3 +12,19 @@ index 7cf3791..6fc6b06 100644
      uint32_t cacr;
      uint32_t sfc;
      uint32_t dfc;
+@@ -514,6 +516,15 @@ enum m68k_features {
+     M68K_FEATURE_CF_EMAC,
+     /* Revision B EMAC (dual accumulate). */
+     M68K_FEATURE_CF_EMAC_B,
++    /*
++     * EMAC as the ColdFire Family Programmer's Reference Manual defines it:
++     * MACSR[S/U] clear selects signed operands, MAC with load takes Rx and
++     * MAC/MSAC from the extension word and applies the MASK register only
++     * when the extension word's mask bit is set, signed products are 40 bits
++     * and fractional ones keep eight extension bits. Without it the older
++     * QEMU reading is kept for the CPUs that already use it.
++     */
++    M68K_FEATURE_CF_EMAC_RM,
+     /* User Stack Pointer. (680[012346]0, ISA A+, B or C). */
+     M68K_FEATURE_USP,
+     /* Master Stack Pointer. (680[234]0) */
