@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "cdj.h"
+#include "cdj_common.h"
+#include "cdj_usbf.h"
 #include "cdj_getenv.h"
 #include "usb_r8a66597.h"
+#include "qemu/timer.h"
+#include "hw/usb/usb.h"
 /*
  * SH7724 USB1 at 0xA4D90000 (physical 0x04D90000): the same module as USB0,
  * used as a function controller. It is the rear USB-B port, where the deck is
@@ -800,4 +803,50 @@ CdjUsbfState *cdj_usbf_init(MemoryRegion *sysmem, qemu_irq irq)
                                             sysbus_mmio_get_region(sbd, 0), 1);
     }
     return s;
+}
+
+static bool cdj_usbf_ops_attached(void *opaque)
+{
+    return cdj_usbf_attached(opaque);
+}
+
+static void cdj_usbf_ops_vbus(void *opaque, bool on)
+{
+    cdj_usbf_vbus(opaque, on);
+}
+
+static void cdj_usbf_ops_bus_reset(void *opaque)
+{
+    cdj_usbf_bus_reset(opaque);
+}
+
+static int cdj_usbf_ops_setup(void *opaque, const uint8_t setup[8])
+{
+    return cdj_usbf_setup(opaque, setup);
+}
+
+static int cdj_usbf_ops_in(void *opaque, unsigned ep, uint8_t *buf,
+                           unsigned max)
+{
+    return cdj_usbf_in(opaque, ep, buf, max);
+}
+
+static int cdj_usbf_ops_out(void *opaque, unsigned ep, const uint8_t *buf,
+                            unsigned len)
+{
+    return cdj_usbf_out(opaque, ep, buf, len);
+}
+
+static const CdjUsbfOps cdj_usbf_r8a66597_ops = {
+    .attached  = cdj_usbf_ops_attached,
+    .vbus      = cdj_usbf_ops_vbus,
+    .bus_reset = cdj_usbf_ops_bus_reset,
+    .setup     = cdj_usbf_ops_setup,
+    .in        = cdj_usbf_ops_in,
+    .out       = cdj_usbf_ops_out,
+};
+
+void cdj_usbf_host_init(CdjUsbfState *dev)
+{
+    cdj_usbf_host_init_ops(&cdj_usbf_r8a66597_ops, dev);
 }

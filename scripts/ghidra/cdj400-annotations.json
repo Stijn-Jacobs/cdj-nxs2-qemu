@@ -302,8 +302,12 @@
           "name": "td242lp_gpio1_service"
         },
         {
-          "address": "310be1a0",
-          "name": "panel_usb_hid_report_be1a0"
+          "address": "310bcb08",
+          "name": "tUsbAudioMidiIn"
+        },
+        {
+          "address": "310bcbcc",
+          "name": "tUsbHidOut"
         },
         {
           "address": "310cf7fc",
@@ -362,8 +366,64 @@
           "name": "td242lp_read16"
         },
         {
+          "address": "310ffdc8",
+          "name": "td242lp_ram_write"
+        },
+        {
+          "address": "310ffe68",
+          "name": "td242lp_ram_read"
+        },
+        {
+          "address": "311002a0",
+          "name": "td242lp_fn_rx_len"
+        },
+        {
+          "address": "31100368",
+          "name": "td242lp_fn_ep_disarm"
+        },
+        {
+          "address": "311003ec",
+          "name": "td242lp_fn_ep_arm"
+        },
+        {
+          "address": "3110060c",
+          "name": "td242lp_fn_ep_irq_enable"
+        },
+        {
+          "address": "311006d8",
+          "name": "td242lp_fn_ep_irq_disable"
+        },
+        {
+          "address": "311009d8",
+          "name": "td242lp_vbus_present"
+        },
+        {
+          "address": "31100a4c",
+          "name": "td242lp_fn_isr_decode"
+        },
+        {
           "address": "311013c8",
           "name": "td242lp_fn_init"
+        },
+        {
+          "address": "311057d0",
+          "name": "usbd_ep0_setup"
+        },
+        {
+          "address": "311058e0",
+          "name": "usbd_ep_in_done"
+        },
+        {
+          "address": "31105adc",
+          "name": "usbd_ep_out_done"
+        },
+        {
+          "address": "31105e18",
+          "name": "usbd_bus_reset"
+        },
+        {
+          "address": "31105e7c",
+          "name": "td242lp_fn_dispatch"
         },
         {
           "address": "31106188",
@@ -474,6 +534,14 @@
         {
           "address": "31115cdc",
           "name": "mp3_decode_breadcrumb"
+        },
+        {
+          "address": "31116ac4",
+          "name": "usbd_dev_desc_table"
+        },
+        {
+          "address": "31116be0",
+          "name": "usbd_hid_report_desc"
         },
         {
           "address": "31118970",
@@ -735,6 +803,11 @@
           "text": "Acknowledges the GPIO1 falling edge (GPIO_INT_STAT bit 9), services TD242LP at 0x310D3894 and repeats while GPIO1 is low. The schematic (PDF p.54) connects GPIO1 to USBIRQ."
         },
         {
+          "address": "310be89c",
+          "type": "PLATE",
+          "text": "Renders the 36-byte PC Mode HID OUT report (EP 0x04) onto the panel LEDs (31943E1C..31943E3F), 7-segment digits, 12-char VFD text (bytes 24..35), and 24 jog LEDs."
+        },
+        {
           "address": "310d05dc",
           "type": "PLATE",
           "text": "TD242LP host initialization. Requires a 16-bit value of 1 at +0x3C, writes 0x3F to self-clearing reset +0x10, clears controller RAM, and programs host control +0x80 and interrupt mask +0x8C."
@@ -758,6 +831,21 @@
           "address": "310ffd30",
           "type": "PLATE",
           "text": "TD242LP 32-bit MMIO write helper: writes low 16 bits to 0xD0000000+off and high 16 bits to +off+2. Paired with td242lp_read32 (0x310FFD64), td242lp_write16 (0x310FFD90), and td242lp_read16 (0x310FFDA8)."
+        },
+        {
+          "address": "31100a4c",
+          "type": "PLATE",
+          "text": "TD242LP device/OTG interrupt decoder: processes OTG VBUS (+0x2C/+0x1C), DEV_EP_DONE (+0x70, including delayed SET_ADDRESS write to +0x44), Bus Reset (+0x48), and DEV_X_STAT/DEV_Y_STAT (+0x50/+0x54) into (pipe, event) pairs."
+        },
+        {
+          "address": "311057d0",
+          "type": "PLATE",
+          "text": "EP0 SETUP handler: reads 8 setup bytes from TD242LP Data RAM (+0x1800..+0x1FFF) and schedules control IN, control OUT, or zero-length status IN."
+        },
+        {
+          "address": "31105adc",
+          "type": "PLATE",
+          "text": "Device OUT completion handler: consumes USB-Audio ISO OUT PCM (EP1) into audio_ring_base (0x319642D8) or completes HID/control OUT transfers and re-arms EP0."
         }
       ]
     }

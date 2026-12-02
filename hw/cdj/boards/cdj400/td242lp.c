@@ -11,6 +11,7 @@
  */
 #include "td242lp.h"
 #include "mcf5249.h"
+#include "cdj_usbf.h"
 #include "qapi/error.h"
 #include "hw/core/irq.h"
 #include "hw/usb/usb.h"
@@ -21,7 +22,22 @@
 #define TD242LP_REG_CORE_STATUS 0x0004
 #define TD242LP_REG_CORE_ENABLE 0x0008
 #define TD242LP_REG_RESET 0x0010
+#define TD242LP_REG_OTG_CTRL_STAT 0x001c
+#define TD242LP_REG_OTG_IRQ_STAT 0x002c
+#define TD242LP_REG_OTG_IRQ_EN 0x0030
 #define TD242LP_REG_REVISION 0x003c
+#define TD242LP_REG_DEV_CTRL 0x0040
+#define TD242LP_REG_DEV_ADDR 0x0044
+#define TD242LP_REG_DEV_IRQ_STAT 0x0048
+#define TD242LP_REG_DEV_IRQ_EN 0x004c
+#define TD242LP_REG_DEV_X_STAT 0x0050
+#define TD242LP_REG_DEV_Y_STAT 0x0054
+#define TD242LP_REG_DEV_XY_EN 0x0058
+#define TD242LP_REG_DEV_X_FILL 0x005c
+#define TD242LP_REG_DEV_Y_FILL 0x0060
+#define TD242LP_REG_DEV_EP_READY 0x0068
+#define TD242LP_REG_DEV_EP_DONE_EN 0x006c
+#define TD242LP_REG_DEV_EP_DONE 0x0070
 #define TD242LP_REG_HOST_CONTROL 0x0080
 #define TD242LP_REG_HOST_STATUS 0x0088
 #define TD242LP_REG_HOST_ENABLE 0x008c
@@ -39,11 +55,23 @@
 #define TD242LP_REG_PORT_2 0x00f8
 #define TD242LP_DESC_BASE 0x0200
 #define TD242LP_DESC_SIZE 0x0400
+#define TD242LP_DEV_DESC_BASE 0x0400
 #define TD242LP_DATA_BASE 0x1000
 #define TD242LP_DATA_SIZE 0x1000
 #define TD242LP_ETD_COUNT 32
 #define TD242LP_ETD_BYTES 16
 #define TD242LP_HOST_IRQ 0x0001
+#define TD242LP_DEV_IRQ 0x0002
+#define TD242LP_OTG_IRQ 0x0004
+#define TD242LP_OTG_VBUS_VALID (1u << 28)
+#define TD242LP_OTG_BSESS_VALID (1u << 18)
+#define TD242LP_OTG_VBUS_BITS (TD242LP_OTG_VBUS_VALID | TD242LP_OTG_BSESS_VALID)
+#define TD242LP_OTG_IRQ_VBUS 0x0008
+#define TD242LP_DEV_CTRL_ENABLE 0x0080
+#define TD242LP_DEV_IRQ_BUS_RESET 0x0001
+#define TD242LP_DEV_IRQ_EP 0x0008
+#define TD242LP_DEV_EP_SETUP (1u << 30)
+#define TD242LP_DEV_EP_STALL (1u << 31)
 #define TD242LP_IRQ_BUFFER 0x0001
 #define TD242LP_IRQ_DONE 0x0002
 #define TD242LP_IRQ_PORT 0x0040
@@ -85,6 +113,9 @@ struct CDJ400TD242LPState {
     uint32_t unimp_logs;
     uint64_t host_packets;
     uint64_t host_completions;
+    uint64_t dev_packets;
+    uint64_t dev_irqs;
+    bool dev_vbus;
     bool irq_asserted;
 };
 
@@ -121,10 +152,23 @@ static void td242lp_set(CDJ400TD242LPState *s, unsigned off, uint32_t val)
     td242lp_put32(&s->regs[off >> 1], val);
 }
 
-static void td242lp_host_irq(CDJ400TD242LPState *s)
+static void td242lp_update_irqs(CDJ400TD242LPState *s)
 {
     uint32_t ints = 0;
     uint32_t core_status = td242lp_reg(s, TD242LP_REG_CORE_STATUS);
+    uint32_t prev_core = core_status;
+    uint32_t dev_stat = td242lp_reg(s, TD242LP_REG_DEV_IRQ_STAT);
+    uint32_t dev_en = td242lp_reg(s, TD242LP_REG_DEV_IRQ_EN);
+    uint32_t dev_buf_pending =
+        ((td242lp_reg(s, TD242LP_REG_DEV_X_STAT) |
+          td242lp_reg(s, TD242LP_REG_DEV_Y_STAT)) &
+         td242lp_reg(s, TD242LP_REG_DEV_XY_EN)) |
+        (td242lp_reg(s, TD242LP_REG_DEV_EP_DONE) &
+         td242lp_reg(s, TD242LP_REG_DEV_EP_DONE_EN));
+    bool dev_irq = (dev_stat & dev_en) ||
+                   ((dev_en & TD242LP_DEV_IRQ_EP) && dev_buf_pending);
+    bool otg_irq = (td242lp_reg(s, TD242LP_REG_OTG_IRQ_STAT) &
+                    td242lp_reg(s, TD242LP_REG_OTG_IRQ_EN)) != 0;
 
     if (((td242lp_reg(s, TD242LP_REG_PORT_1) |
           td242lp_reg(s, TD242LP_REG_PORT_2)) & TD242LP_PORT_CHANGE_MASK)) {
@@ -140,12 +184,26 @@ static void td242lp_host_irq(CDJ400TD242LPState *s)
         ints |= TD242LP_IRQ_BUFFER;
     }
     td242lp_set(s, TD242LP_REG_HOST_STATUS, ints);
-    core_status &= ~TD242LP_HOST_IRQ;
+    core_status &= ~(TD242LP_HOST_IRQ | TD242LP_DEV_IRQ | TD242LP_OTG_IRQ);
     if (ints & td242lp_reg(s, TD242LP_REG_HOST_ENABLE)) {
         core_status |= TD242LP_HOST_IRQ;
     }
+    if (dev_irq) {
+        core_status |= TD242LP_DEV_IRQ;
+        if (!(prev_core & TD242LP_DEV_IRQ)) {
+            s->dev_irqs++;
+        }
+    }
+    if (otg_irq) {
+        core_status |= TD242LP_OTG_IRQ;
+    }
     td242lp_set(s, TD242LP_REG_CORE_STATUS, core_status);
     td242lp_update_irq(s, core_status & td242lp_reg(s, TD242LP_REG_CORE_ENABLE));
+}
+
+static void td242lp_host_irq(CDJ400TD242LPState *s)
+{
+    td242lp_update_irqs(s);
 }
 
 static void td242lp_cancel_packet(CDJ400TD242LPState *s)
@@ -217,19 +275,31 @@ static uint16_t *td242lp_etd(CDJ400TD242LPState *s, unsigned index)
 }
 
 /* Data RAM is little-endian within each controller halfword. */
-static void td242lp_packet_buffer(CDJ400TD242LPState *s, unsigned off,
-                                  unsigned len, bool to_ram)
+static void td242lp_data_copy(CDJ400TD242LPState *s, unsigned off,
+                              uint8_t *buf, unsigned len, bool to_ram)
 {
+    if (off >= TD242LP_DATA_SIZE) {
+        return;
+    }
+    if (len > TD242LP_DATA_SIZE - off) {
+        len = TD242LP_DATA_SIZE - off;
+    }
     for (unsigned i = 0; i < len; i++, off++) {
         uint16_t *word = &s->data[off >> 1];
         unsigned shift = (off & 1) * 8;
 
         if (to_ram) {
-            *word = (*word & ~(0xff << shift)) | (s->packet_data[i] << shift);
+            *word = (*word & ~(0xff << shift)) | (buf[i] << shift);
         } else {
-            s->packet_data[i] = *word >> shift;
+            buf[i] = *word >> shift;
         }
     }
+}
+
+static void td242lp_packet_buffer(CDJ400TD242LPState *s, unsigned off,
+                                  unsigned len, bool to_ram)
+{
+    td242lp_data_copy(s, off, s->packet_data, len, to_ram);
 }
 
 static int td242lp_packet_code(int status)
@@ -521,14 +591,27 @@ static void td242lp_write_word(CDJ400TD242LPState *s, hwaddr off,
     case TD242LP_REG_PORT_2:
         td242lp_port_write(s, reg, cmd);
         return;
+    case TD242LP_REG_OTG_CTRL_STAT:
+        *word = (*word & ~mask) | (val & mask);
+        td242lp_set(s, reg,
+                    (td242lp_reg(s, reg) & ~TD242LP_OTG_VBUS_BITS) |
+                    (s->dev_vbus ? TD242LP_OTG_VBUS_BITS : 0));
+        break;
     case TD242LP_REG_CORE_STATUS:
+    case TD242LP_REG_OTG_IRQ_STAT:
+    case TD242LP_REG_DEV_IRQ_STAT:
+    case TD242LP_REG_DEV_X_STAT:
+    case TD242LP_REG_DEV_Y_STAT:
+    case TD242LP_REG_DEV_EP_DONE:
     case TD242LP_REG_HOST_STATUS:
     case TD242LP_REG_X_STATUS:
     case TD242LP_REG_Y_STATUS:
     case TD242LP_REG_ETD_DONE:
-    case 0x002c: /* HNP interrupt status */
         td242lp_set(s, reg, old & ~cmd);
         break;
+    case TD242LP_REG_DEV_X_FILL:
+    case TD242LP_REG_DEV_Y_FILL:
+    case TD242LP_REG_DEV_EP_READY:
     case TD242LP_REG_X_FILL:
     case TD242LP_REG_Y_FILL:
         td242lp_set(s, reg, old ^ cmd);
@@ -594,6 +677,217 @@ static const MemoryRegionOps td242lp_ops = {
     .valid.max_access_size = 4,
 };
 
+static uint16_t *td242lp_dev_desc(CDJ400TD242LPState *s, unsigned idx)
+{
+    return &s->desc[(TD242LP_DEV_DESC_BASE - TD242LP_DESC_BASE +
+                     idx * TD242LP_ETD_BYTES) >> 1];
+}
+
+static void td242lp_dev_clear_arm(CDJ400TD242LPState *s, uint32_t bit)
+{
+    td242lp_set(s, TD242LP_REG_DEV_EP_READY,
+                td242lp_reg(s, TD242LP_REG_DEV_EP_READY) & ~bit);
+    td242lp_set(s, TD242LP_REG_DEV_X_FILL,
+                td242lp_reg(s, TD242LP_REG_DEV_X_FILL) & ~bit);
+    td242lp_set(s, TD242LP_REG_DEV_Y_FILL,
+                td242lp_reg(s, TD242LP_REG_DEV_Y_FILL) & ~bit);
+}
+
+static bool td242lp_usbf_attached(void *opaque)
+{
+    const CDJ400TD242LPState *s = opaque;
+
+    return s->dev_vbus &&
+           (td242lp_reg(s, TD242LP_REG_DEV_CTRL) & TD242LP_DEV_CTRL_ENABLE) &&
+           (td242lp_reg(s, TD242LP_REG_DEV_IRQ_EN) & TD242LP_DEV_IRQ_BUS_RESET) &&
+           (td242lp_reg(s, TD242LP_REG_CORE_ENABLE) & TD242LP_DEV_IRQ);
+}
+
+static void td242lp_usbf_vbus(void *opaque, bool on)
+{
+    CDJ400TD242LPState *s = opaque;
+    bool prev = s->dev_vbus;
+
+    s->dev_vbus = on;
+    td242lp_set(s, TD242LP_REG_OTG_CTRL_STAT,
+                (td242lp_reg(s, TD242LP_REG_OTG_CTRL_STAT) &
+                 ~TD242LP_OTG_VBUS_BITS) |
+                (on ? TD242LP_OTG_VBUS_BITS : 0));
+    if (prev != on) {
+        td242lp_set(s, TD242LP_REG_OTG_IRQ_STAT,
+                    td242lp_reg(s, TD242LP_REG_OTG_IRQ_STAT) |
+                    TD242LP_OTG_IRQ_VBUS);
+    }
+    td242lp_update_irqs(s);
+}
+
+static void td242lp_usbf_bus_reset(void *opaque)
+{
+    CDJ400TD242LPState *s = opaque;
+
+    td242lp_set(s, TD242LP_REG_DEV_ADDR, 0);
+    td242lp_set(s, TD242LP_REG_DEV_CTRL,
+                td242lp_reg(s, TD242LP_REG_DEV_CTRL) & ~1u);
+    td242lp_set(s, TD242LP_REG_DEV_EP_READY, 0);
+    td242lp_set(s, TD242LP_REG_DEV_X_FILL, 0);
+    td242lp_set(s, TD242LP_REG_DEV_Y_FILL, 0);
+    td242lp_set(s, TD242LP_REG_DEV_X_STAT, 0);
+    td242lp_set(s, TD242LP_REG_DEV_Y_STAT, 0);
+    td242lp_set(s, TD242LP_REG_DEV_EP_DONE, 0);
+    td242lp_set(s, TD242LP_REG_DEV_IRQ_STAT,
+                td242lp_reg(s, TD242LP_REG_DEV_IRQ_STAT) |
+                TD242LP_DEV_IRQ_BUS_RESET);
+    td242lp_update_irqs(s);
+}
+
+static int td242lp_usbf_setup(void *opaque, const uint8_t setup[8])
+{
+    CDJ400TD242LPState *s = opaque;
+    const uint32_t bit = 1u;
+    uint16_t *d = td242lp_dev_desc(s, 0);
+    uint32_t d0 = td242lp_get32(d);
+    uint32_t maxp = (d0 >> 16) & 0x3ffu;
+    uint32_t d3;
+
+    if (!(td242lp_reg(s, TD242LP_REG_DEV_EP_DONE_EN) & bit)) {
+        return CDJ_USBF_NAK;
+    }
+    if (d[2] < TD242LP_DATA_BASE) {
+        return CDJ_USBF_NAK;
+    }
+    td242lp_data_copy(s, d[2] - TD242LP_DATA_BASE, (uint8_t *)setup, 8, true);
+    d0 = (d0 | TD242LP_DEV_EP_SETUP) & ~TD242LP_DEV_EP_STALL;
+    td242lp_put32(d, d0);
+    d3 = td242lp_get32(d + 6);
+    d3 = (d3 & ~TD242LP_ETD_BYTES_MASK) |
+         ((maxp >= 8 ? maxp - 8 : 0) & TD242LP_ETD_BYTES_MASK);
+    td242lp_put32(d + 6, d3);
+    td242lp_dev_clear_arm(s, bit);
+    td242lp_set(s, TD242LP_REG_DEV_X_STAT,
+                td242lp_reg(s, TD242LP_REG_DEV_X_STAT) | bit);
+    td242lp_set(s, TD242LP_REG_DEV_EP_DONE,
+                td242lp_reg(s, TD242LP_REG_DEV_EP_DONE) | bit);
+    s->dev_packets++;
+    td242lp_update_irqs(s);
+    return 0;
+}
+
+static int td242lp_usbf_out(void *opaque, unsigned ep, const uint8_t *buf,
+                            unsigned len)
+{
+    CDJ400TD242LPState *s = opaque;
+    unsigned idx;
+    uint32_t bit, d0, d3, ep_type, maxp, copy;
+    bool use_y;
+    uint16_t *d;
+    uint16_t buf_addr;
+
+    if (ep >= 16) {
+        return CDJ_USBF_STALL;
+    }
+    idx = ep * 2;
+    bit = 1u << idx;
+    d = td242lp_dev_desc(s, idx);
+    d0 = td242lp_get32(d);
+    if (d0 & TD242LP_DEV_EP_STALL) {
+        return CDJ_USBF_STALL;
+    }
+    if (!(td242lp_reg(s, TD242LP_REG_DEV_EP_READY) & bit)) {
+        return CDJ_USBF_NAK;
+    }
+    if (ep == 0) {
+        d0 &= ~TD242LP_DEV_EP_SETUP;
+        td242lp_put32(d, d0);
+    }
+    ep_type = (d0 >> 14) & 3u;
+    maxp = (d0 >> 16) & 0x3ffu;
+    copy = maxp ? MIN(len, maxp) : len;
+    use_y = (td242lp_reg(s, TD242LP_REG_DEV_Y_FILL) & bit) &&
+            !(td242lp_reg(s, TD242LP_REG_DEV_X_FILL) & bit);
+    buf_addr = use_y ? d[3] : d[2];
+    if (copy && buf && buf_addr >= TD242LP_DATA_BASE) {
+        td242lp_data_copy(s, buf_addr - TD242LP_DATA_BASE, (uint8_t *)buf,
+                          copy, true);
+    }
+    d3 = td242lp_get32(d + 6);
+    if (ep_type == 1) {
+        d3 = (d3 & ~0x3ffu) | (copy & 0x3ffu);
+    } else {
+        d3 = (d3 & ~TD242LP_ETD_BYTES_MASK) |
+             ((maxp >= copy ? maxp - copy : 0) & TD242LP_ETD_BYTES_MASK);
+    }
+    td242lp_put32(d + 6, d3);
+    td242lp_dev_clear_arm(s, bit);
+    td242lp_set(s, use_y ? TD242LP_REG_DEV_Y_STAT : TD242LP_REG_DEV_X_STAT,
+                td242lp_reg(s, use_y ? TD242LP_REG_DEV_Y_STAT
+                                     : TD242LP_REG_DEV_X_STAT) | bit);
+    s->dev_packets++;
+    td242lp_update_irqs(s);
+    return (int)copy;
+}
+
+static int td242lp_usbf_in(void *opaque, unsigned ep, uint8_t *buf,
+                           unsigned max)
+{
+    CDJ400TD242LPState *s = opaque;
+    unsigned idx;
+    uint32_t bit, d0, d3, ep_type, tx_len, copy;
+    bool ready, x_fill, y_fill, use_y;
+    uint16_t *d;
+    uint16_t buf_addr;
+
+    if (ep >= 16) {
+        return CDJ_USBF_STALL;
+    }
+    idx = ep * 2 + 1;
+    bit = 1u << idx;
+    d = td242lp_dev_desc(s, idx);
+    d0 = td242lp_get32(d);
+    if (d0 & TD242LP_DEV_EP_STALL) {
+        return CDJ_USBF_STALL;
+    }
+    ready = (td242lp_reg(s, TD242LP_REG_DEV_EP_READY) & bit) != 0;
+    x_fill = (td242lp_reg(s, TD242LP_REG_DEV_X_FILL) & bit) != 0;
+    y_fill = (td242lp_reg(s, TD242LP_REG_DEV_Y_FILL) & bit) != 0;
+    d3 = td242lp_get32(d + 6);
+    ep_type = (d0 >> 14) & 3u;
+    tx_len = (ep_type == 1) ? (d3 & 0x3ffu) : (d3 & TD242LP_ETD_BYTES_MASK);
+    if (!ready || (!(x_fill || y_fill) && !(ep == 0 && tx_len == 0))) {
+        return CDJ_USBF_NAK;
+    }
+    copy = MIN(tx_len, max);
+    use_y = y_fill && !x_fill;
+    buf_addr = use_y ? d[3] : d[2];
+    if (copy && buf && buf_addr >= TD242LP_DATA_BASE) {
+        td242lp_data_copy(s, buf_addr - TD242LP_DATA_BASE, buf, copy, false);
+    }
+    td242lp_dev_clear_arm(s, bit);
+    if (ep == 0) {
+        unsigned stat_reg = use_y ? TD242LP_REG_DEV_Y_STAT
+                                  : TD242LP_REG_DEV_X_STAT;
+        td242lp_set(s, stat_reg, td242lp_reg(s, stat_reg) | bit);
+        if (tx_len == 0) {
+            td242lp_set(s, TD242LP_REG_DEV_EP_DONE,
+                        td242lp_reg(s, TD242LP_REG_DEV_EP_DONE) | bit);
+        }
+    } else {
+        td242lp_set(s, TD242LP_REG_DEV_EP_DONE,
+                    td242lp_reg(s, TD242LP_REG_DEV_EP_DONE) | bit);
+    }
+    s->dev_packets++;
+    td242lp_update_irqs(s);
+    return (int)copy;
+}
+
+static const CdjUsbfOps td242lp_usbf_ops = {
+    .attached  = td242lp_usbf_attached,
+    .vbus      = td242lp_usbf_vbus,
+    .bus_reset = td242lp_usbf_bus_reset,
+    .setup     = td242lp_usbf_setup,
+    .in        = td242lp_usbf_in,
+    .out       = td242lp_usbf_out,
+};
+
 static void cdj400_td242lp_reset(DeviceState *dev)
 {
     CDJ400TD242LPState *s = CDJ400_TD242LP(dev);
@@ -604,6 +898,10 @@ static void cdj400_td242lp_reset(DeviceState *dev)
     memset(s->data, 0, sizeof(s->data));
     s->regs[TD242LP_REG_REVISION >> 1] = 1;
     td242lp_set(s, TD242LP_REG_HUB_DESCRIPTOR, 2);
+    if (s->dev_vbus) {
+        td242lp_set(s, TD242LP_REG_OTG_CTRL_STAT, TD242LP_OTG_VBUS_BITS);
+        td242lp_set(s, TD242LP_REG_OTG_IRQ_STAT, TD242LP_OTG_IRQ_VBUS);
+    }
     s->use_y = 0;
     s->reads = 0;
     s->writes = 0;
@@ -611,7 +909,9 @@ static void cdj400_td242lp_reset(DeviceState *dev)
     s->unimp_logs = 0;
     s->host_packets = 0;
     s->host_completions = 0;
-    td242lp_update_irq(s, false);
+    s->dev_packets = 0;
+    s->dev_irqs = 0;
+    td242lp_update_irqs(s);
     timer_mod_ns(s->poll_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
                  TD242LP_HOST_POLL_NS);
 }
@@ -670,11 +970,15 @@ DeviceState *cdj400_td242lp_init(MemoryRegion *sysmem, DeviceState *mcf5249_soc)
     DeviceState *dev = qdev_new(TYPE_CDJ400_TD242LP);
     CDJ400TD242LPState *s = CDJ400_TD242LP(dev);
     SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
+    const char *usbf_host = getenv("CDJ_USBF_HOST");
 
     s->soc = mcf5249_soc;
     sysbus_realize_and_unref(sbd, &error_fatal);
     memory_region_add_subregion(sysmem, CDJ400_TD242LP_BASE,
                                 sysbus_mmio_get_region(sbd, 0));
+    if (usbf_host && *usbf_host) {
+        cdj_usbf_host_init_ops(&td242lp_usbf_ops, s);
+    }
     return dev;
 }
 
@@ -684,9 +988,12 @@ void cdj400_td242lp_dump_stats(DeviceState *dev)
     fprintf(stderr,
             "cdj400.td242lp: reads=%" PRIu64 " writes=%" PRIu64
             " f8_reads=%" PRIu64 " host_packets=%" PRIu64
-            " host_completions=%" PRIu64 " port2=0x%08" PRIx32
+            " host_completions=%" PRIu64 " dev_packets=%" PRIu64
+            " dev_irqs=%" PRIu64 " dev_addr=%" PRIu32 " port2=0x%08" PRIx32
             " unimp_logs=%u\n",
             s->reads, s->writes, s->f8_reads, s->host_packets,
-            s->host_completions, td242lp_reg(s, TD242LP_REG_PORT_2),
+            s->host_completions, s->dev_packets, s->dev_irqs,
+            td242lp_reg(s, TD242LP_REG_DEV_ADDR),
+            td242lp_reg(s, TD242LP_REG_PORT_2),
             s->unimp_logs);
 }
