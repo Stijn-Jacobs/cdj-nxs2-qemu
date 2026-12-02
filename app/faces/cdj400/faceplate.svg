@@ -1,306 +1,567 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="654" height="889" viewBox="0 0 217.9 296.3" role="img">
 <title>CDJ-400 faceplate</title>
 <defs>
-  <linearGradient id="metal" x2="100%" y2="15%"><stop stop-color="#55585e"/><stop offset=".18" stop-color="#92949a"/><stop offset=".46" stop-color="#5a5d63"/><stop offset=".8" stop-color="#a5a7ab"/><stop offset="1" stop-color="#666970"/></linearGradient>
-  <linearGradient id="bezel" x2="0%" y2="100%"><stop stop-color="#2b2c31"/><stop offset=".18" stop-color="#111217"/><stop offset="1" stop-color="#191a1f"/></linearGradient>
-  <linearGradient id="cap" x2="0%" y2="100%"><stop stop-color="#b9bbc0"/><stop offset=".19" stop-color="#65686d"/><stop offset=".5" stop-color="#313237"/><stop offset=".8" stop-color="#4e5056"/><stop offset="1" stop-color="#898c91"/></linearGradient>
-  <radialGradient id="platter"><stop stop-color="#434449"/><stop offset=".64" stop-color="#292a2e"/><stop offset="1" stop-color="#18191d"/></radialGradient>
+  <linearGradient id="silver" x1="0" x2="1" y1="0" y2=".23">
+    <stop stop-color="#b2b4b8"/>
+    <stop offset=".23" stop-color="#95979b"/>
+    <stop offset=".56" stop-color="#b9bbbc"/>
+    <stop offset=".86" stop-color="#9a9da0"/>
+    <stop offset="1" stop-color="#b5b7ba"/>
+  </linearGradient>
+  <linearGradient id="case-edge" x2="0" y2="1">
+    <stop stop-color="#66676a"/>
+    <stop offset=".12" stop-color="#1b1b1c"/>
+    <stop offset=".95" stop-color="#6b6d6f"/>
+    <stop offset="1" stop-color="#191a1b"/>
+  </linearGradient>
+  <linearGradient id="center-plate" x2=".28" y2="1">
+    <stop stop-color="#424244"/>
+    <stop offset=".45" stop-color="#252527"/>
+    <stop offset="1" stop-color="#373738"/>
+  </linearGradient>
+  <linearGradient id="header" x2="0" y2="1">
+    <stop stop-color="#111112"/>
+    <stop offset=".56" stop-color="#1c1b1b"/>
+    <stop offset="1" stop-color="#1b1a1b"/>
+  </linearGradient>
+  <linearGradient id="glass" x2=".16" y2="1">
+    <stop stop-color="#151214"/>
+    <stop offset=".46" stop-color="#22191b"/>
+    <stop offset="1" stop-color="#171416"/>
+  </linearGradient>
+  <linearGradient id="rubber" x2="0" y2="1">
+    <stop stop-color="#515155"/>
+    <stop offset=".18" stop-color="#38383c"/>
+    <stop offset=".88" stop-color="#28292c"/>
+    <stop offset="1" stop-color="#1e1e21"/>
+  </linearGradient>
+  <linearGradient id="chrome" x2=".08" y2="1">
+    <stop stop-color="#e1e0dc"/>
+    <stop offset=".21" stop-color="#989893"/>
+    <stop offset=".49" stop-color="#51514e"/>
+    <stop offset=".72" stop-color="#a8a8a2"/>
+    <stop offset="1" stop-color="#c5c4c0"/>
+  </linearGradient>
+  <linearGradient id="fader" x2="0" y2="1">
+    <stop stop-color="#a3a4a4"/>
+    <stop offset=".26" stop-color="#505153"/>
+    <stop offset=".36" stop-color="#a6a6a5"/>
+    <stop offset=".49" stop-color="#d4d4d1"/>
+    <stop offset=".65" stop-color="#656562"/>
+    <stop offset=".82" stop-color="#929390"/>
+    <stop offset="1" stop-color="#bcbbb6"/>
+  </linearGradient>
+  <radialGradient id="amber">
+    <stop stop-color="#fff5a8"/>
+    <stop offset=".65" stop-color="#ffdd62"/>
+    <stop offset=".88" stop-color="#e6ab41"/>
+    <stop offset="1" stop-color="#a16b31"/>
+  </radialGradient>
+  <linearGradient id="ring-light" x1=".12" y1="0" x2=".81" y2="1">
+    <stop stop-color="#902818"/>
+    <stop offset=".27" stop-color="#d8462d"/>
+    <stop offset=".57" stop-color="#ff6840"/>
+    <stop offset=".85" stop-color="#e0593c"/>
+    <stop offset="1" stop-color="#ad3622"/>
+  </linearGradient>
+  <radialGradient id="platter">
+    <stop stop-color="#333334"/>
+    <stop offset=".23" stop-color="#292929"/>
+    <stop offset=".62" stop-color="#373737"/>
+    <stop offset=".95" stop-color="#303030"/>
+    <stop offset="1" stop-color="#232324"/>
+  </radialGradient>
+  <linearGradient id="disc-polish" x1="0" y1=".9" x2="1" y2=".1">
+    <stop stop-color="#b5b5b1" stop-opacity=".18"/>
+    <stop offset=".38" stop-color="#aaa9a4" stop-opacity=".045"/>
+    <stop offset=".52" stop-color="#aaa9a4" stop-opacity=".01"/>
+    <stop offset=".77" stop-color="#aaa9a4" stop-opacity=".08"/>
+    <stop offset="1" stop-color="#c4c4bf" stop-opacity=".15"/>
+  </linearGradient>
+  <radialGradient id="ring-reflection">
+    <stop stop-color="#f15735" stop-opacity=".85"/>
+    <stop offset=".48" stop-color="#d5482d" stop-opacity=".43"/>
+    <stop offset="1" stop-color="#c5452c" stop-opacity="0"/>
+  </radialGradient>
+  <pattern id="brushing" width="2.1" height="12" patternUnits="userSpaceOnUse">
+    <path d="M.12 0v12M.75 0v12M1.42 0v12M1.97 0v12" stroke="#fff" stroke-opacity=".047" stroke-width=".08"/>
+    <path d="M.38 0v12M1.1 0v12M1.67 0v12" stroke="#141416" stroke-opacity=".075" stroke-width=".07"/>
+  </pattern>
+  <g id="jog-grip">
+    <path d="M-6.7-65.4Q0-67.45 6.7-65.4L5.8-63.7Q0-62.65-5.8-63.7Z" fill="#222224" stroke="#0f0f10" stroke-width=".3"/>
+    <path d="M-5.3-65.95Q0-67.22 5.3-65.95" fill="none" stroke="#989391" stroke-opacity=".54" stroke-width=".32"/>
+  </g>
+  <g id="platter-fastener">
+    <circle r="2" fill="#1d1d1d"/>
+    <circle r="1.43" fill="#8f8b7e" stroke="#302e2a" stroke-width=".27"/>
+    <path d="M-.7 0H.7M0-.7V.7" stroke="#302e2a" stroke-width=".35"/>
+  </g>
+  <g id="small-button">
+    <circle r="1" fill="#101012" stroke="#89888a" stroke-width=".1"/>
+    <circle r=".72" fill="url(#rubber)" stroke="#555457" stroke-width=".075"/>
+  </g>
+  <g id="transport-button">
+    <circle r="14.8" fill="#151516" stroke="#e0e0df" stroke-width=".45"/>
+    <circle r="13.4" fill="url(#chrome)" stroke="#5b5a58" stroke-width=".45"/>
+    <circle r="12.1" fill="url(#chrome)" stroke="#d6d5ce" stroke-width=".37"/>
+    <path d="M0 0L-9.8-7A12 12 0 0 1-2.8-11.7ZM0 0L8.7 8.3A12 12 0 0 1 1.4 11.9Z" fill="url(#disc-polish)"/>
+  </g>
+  <g id="scan-left"><path d="M-.3-1.25v2.5L-2.85 0ZM2.5-1.25v2.5L0 0Z"/></g>
+  <g id="scan-right"><use href="#scan-left" transform="scale(-1 1)"/></g>
+  <g id="track-left"><use href="#scan-left"/><path d="M-3.5-1.25h.55v2.5h-.55z"/></g>
+  <g id="track-right"><use href="#track-left" transform="scale(-1 1)"/></g>
+  <path id="play-symbol" d="M-4.8-1.65v3.3L-1.2 0ZM-1.4 1.8h.55l1.5-3.6H.1ZM1.25-1.55h.9v3.1h-.9zM3-1.55h.9v3.1H3z"/>
+  <path id="eject-symbol" d="M-2.7.7H2.7L0-2.25ZM-2.7 1.55h5.4v.8h-5.4z"/>
 </defs>
-<rect x="0" y="0" width="217.9" height="296.3" rx="6" fill="#16171a" />
-<rect x="1.3" y="1.3" width="215.3" height="293.7" rx="5" fill="url(#metal)" stroke="#b2b4b8" stroke-width=".55"/>
-<path d="M25 81H193L148 145H70ZM64 251H154L177 291L169 295H49L42 291Z" fill="#24252a" stroke="#15161a" stroke-width="1"/>
-<rect x="1.6" y="4" width="214.7" height="82" rx="3" fill="url(#bezel)" stroke="#54565d" stroke-width="1.25"/>
-<rect x="5" y="6.6" width="207.9" height="76.8" rx="1.8" fill="none" stroke="#050506" stroke-width=".8"/>
-<rect x="7.5" y="14.4" width="22" height="20.2" rx="2.4" fill="#0b0c0e" stroke="#505157" stroke-width=".7"/>
-<rect x="9" y="16" width="19" height="14" rx="1.8" fill="url(#cap)" />
-<rect x="12" y="28" width="13" height="2.1" rx="0.35" fill="#15161b" />
-<rect x="66" y="21.5" width="87" height="36.2" rx="2" fill="#08090c" stroke="#25262a" stroke-width=".6"/>
-<rect x="68" y="23" width="83" height="33.2" rx="1" fill="#0e1114" id="display-window"/>
-<text x="120" y="18" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="9.4" text-anchor="middle" >CDJ-400</text>
-<text x="109" y="287" fill="#eff0f3" font-family="Arial, sans-serif" font-weight="600" font-size="10.6" text-anchor="middle" font-style="italic">Pioneer</text>
-<rect x="108.2" y="291.5" width="1.6" height="3.8" rx="0.8" fill="#525643" id="disc-in-indicator"/>
-<path d="M35 236Q40 246 47 251M183 236Q178 246 171 251" fill="none" stroke="#e1e2e4" stroke-width=".6"/>
-<g id="jog-wheel">
-<circle cx="109" cy="196" r="74" fill="#28292e" stroke="#111217" stroke-width="1.6"/>
-<circle cx="109" cy="196" r="69" fill="url(#metal)" stroke="#5c5e65" stroke-width=".6"/>
-<circle cx="109" cy="196" r="66" fill="#15161a" />
-<circle cx="109" cy="196" r="62.2" fill="none" id="jog-ring" stroke="#763027" stroke-width="2.2"/>
-<circle cx="109" cy="196" r="62.2" fill="none" stroke="#b54d3d" stroke-width=".5"/>
-<circle cx="109" cy="196" r="59.5" fill="#101114" stroke="#63646a" stroke-width=".65"/>
-<circle cx="109" cy="196" r="57.5" fill="url(#platter)" />
-<g fill="none" stroke="#97999f" stroke-opacity=".14" stroke-width=".24">
-<circle cx="109" cy="196" r="5" fill="none" />
-<circle cx="109" cy="196" r="7" fill="none" />
-<circle cx="109" cy="196" r="9" fill="none" />
-<circle cx="109" cy="196" r="11" fill="none" />
-<circle cx="109" cy="196" r="13" fill="none" />
-<circle cx="109" cy="196" r="15" fill="none" />
-<circle cx="109" cy="196" r="17" fill="none" />
-<circle cx="109" cy="196" r="19" fill="none" />
-<circle cx="109" cy="196" r="21" fill="none" />
-<circle cx="109" cy="196" r="23" fill="none" />
-<circle cx="109" cy="196" r="25" fill="none" />
-<circle cx="109" cy="196" r="27" fill="none" />
-<circle cx="109" cy="196" r="29" fill="none" />
-<circle cx="109" cy="196" r="31" fill="none" />
-<circle cx="109" cy="196" r="33" fill="none" />
-<circle cx="109" cy="196" r="35" fill="none" />
-<circle cx="109" cy="196" r="37" fill="none" />
-<circle cx="109" cy="196" r="39" fill="none" />
-<circle cx="109" cy="196" r="41" fill="none" />
-<circle cx="109" cy="196" r="43" fill="none" />
-<circle cx="109" cy="196" r="45" fill="none" />
-<circle cx="109" cy="196" r="47" fill="none" />
-<circle cx="109" cy="196" r="49" fill="none" />
-<circle cx="109" cy="196" r="51" fill="none" />
-<circle cx="109" cy="196" r="53" fill="none" />
-<circle cx="109" cy="196" r="55" fill="none" />
-<circle cx="109" cy="196" r="57" fill="none" />
+
+<!-- Chassis, silver side panels, and the two center wedges. -->
+<rect x=".3" y="4.3" width="217.3" height="287.9" rx="7.5" fill="url(#case-edge)"/>
+<rect x="1.5" y="6" width="214.9" height="284.9" rx="6.1" fill="url(#silver)" stroke="#d2d2d2" stroke-opacity=".65" stroke-width=".55"/>
+<rect x="1.8" y="86" width="214.3" height="204.4" rx="5.6" fill="url(#brushing)"/>
+<path d="M29.6 85.9H188.3L152.8 139.8H65.1Z" fill="#111112" stroke="#737376" stroke-width=".55"/>
+<path d="M31.3 89.2H186.6L150.7 140H67.2Z" fill="url(#center-plate)"/>
+<path d="M65.7 252.6H152.2L175.4 290.8Q171 293.9 166 296H51.9Q46.8 294.2 42.5 290.8Z" fill="#151516" stroke="#67686a" stroke-width=".5"/>
+<path d="M68.3 252.7H149.6L173 290.9H44.9Z" fill="url(#center-plate)"/>
+<path d="M44.9 290.9H173" stroke="#7b7b7c" stroke-opacity=".55" stroke-width=".42"/>
+<rect id="disc-in-indicator" x="108.15" y="290.7" width="1.6" height="4.9" rx=".45" fill="#a2a568"/>
+
+<!-- Recessed upper panel and the smoked VFD opening. -->
+<path d="M42.5.35H175.4L177.4 4.7H40.5Z" fill="url(#case-edge)" stroke="#505052" stroke-width=".45"/>
+<path d="M0 10.1Q0 4.45 6 4.45H211.9Q217.9 4.45 217.9 10.1V89.6H0Z" fill="url(#case-edge)"/>
+<path d="M3.3 10.5Q3.3 7 6.8 7H211.1Q214.6 7 214.6 10.5V84.9H3.3Z" fill="url(#header)" stroke="#727173" stroke-width=".54"/>
+<path d="M3.3 84.9L.5 89M214.6 84.9L217.4 89" stroke="#777679" stroke-width=".65"/>
+<rect id="display-window" x="67" y="25.6" width="84" height="33.6" rx=".65" fill="url(#glass)"/>
+<path d="M71 27.1H147" stroke="#443439" opacity=".22" stroke-width=".3"/>
+
+<!-- Covered USB-A port and source indicator rail. -->
+<rect x="10" y="17.2" width="20.8" height="20" rx="2.9" fill="#111112" stroke="#797878" stroke-width=".55"/>
+<path d="M12.8 18.2h15.2q1.4 0 1.4 1.4v12.7q-4.8-3.7-9-3.7t-9 3.7V19.6q0-1.4 1.4-1.4Z" fill="url(#rubber)" stroke="#070708" stroke-width=".42"/>
+<rect x="12.3" y="32.2" width="16.2" height="3.3" rx=".65" fill="#202022" stroke="#4c4b4d" stroke-width=".45"/>
+<path d="M16.4 14.5h2.5l2.4-1.4h3m-5.4 1.4 2.4 1.45h1.9" fill="none" stroke="#e5e3dd" stroke-width=".38"/>
+<path d="M24 12.35l1.5.75-1.5.75zM20.9 15.5h.85v.9h-.85z" fill="#e5e3dd"/>
+<circle cx="16.3" cy="14.5" r=".55" fill="#e5e3dd"/>
+<path d="M31.4 47.2v26.75h-2.9m2.9-16.3h-2.9M40 11.9h-5.6V9.95M204.7 52.3h3.8v21.2h-3.8" fill="none" stroke="#dad8d3" stroke-width=".42"/>
+<rect id="usb-memory-indicator" x="13.2" y="45.55" width="4.4" height=".9" rx=".42" fill="#413738"/>
+<rect id="pc-indicator" x="23.4" y="45.55" width="4.4" height=".9" rx=".42" fill="#413738"/>
+<path d="M12.4 50.85H28v-.95m-7.8.95v1.2" stroke="#dfddd6" stroke-width=".34" fill="none"/>
+<path d="M41.1 23.3h1.1m5.4 0h3.5M41.1 39.05h1.1m5.4 0h3.5" stroke="#dedbd6" stroke-width=".7"/>
+
+<!-- Effect strip, loop console, and tempo track. -->
+<rect x="63.9" y="68.55" width="90.2" height="10.9" rx="2.05" fill="#38383b" stroke="#101011" stroke-width=".5"/>
+<path d="M64.9 76.8h88.2" stroke="#656467" stroke-width=".37"/>
+<rect x="132.3" y="97.4" width="35.2" height="13" rx="6.5" fill="#19191a" stroke="#737375" stroke-width=".5"/>
+<path d="M145.2 98h9.5v11.8h-9.5z" fill="url(#rubber)" stroke="#141415" stroke-width=".55"/>
+<rect x="148.65" y="100" width="2.6" height="7.8" rx="1.12" fill="#382d23" stroke="#130f0a" stroke-width=".35"/>
+<rect id="beat-loop-indicator" x="149.48" y="100.95" width=".94" height="5.9" rx=".46" fill="#ffd867"/>
+<path d="M70.6 103.9h4.8m19.1 0h9.9M58.6 65.9h5m-5 15.7h5" fill="none" stroke="#dfdcd6" stroke-width=".46"/>
+<g fill="none" stroke="#dedfe0" stroke-width=".4">
+  <rect x="9.7" y="97.3" width="21" height="13.1" rx="2.6"/>
+  <rect x="187.45" y="97.3" width="21" height="13.1" rx="2.6"/>
+  <path d="M14.6 123.6h17.8a7.2 7.2 0 0 1 0 14.4H14.6a7.2 7.2 0 0 1 0-14.4ZM14.6 146.6h17.8a7.2 7.2 0 0 1 0 14.4H14.6a7.2 7.2 0 0 1 0-14.4Z"/>
+  <path d="M41.9 236.2q5.3 8.9 11.7 14.8m122.4-14.8q-5.3 8.9-11.7 14.8"/>
 </g>
-<path id="jog-touch-top" d="M78 132Q109 116 140 132" fill="none" stroke="#68312b" stroke-width="2"/>
-<path id="jog-touch-bottom" d="M78 260Q109 276 140 260" fill="none" stroke="#68312b" stroke-width="2"/>
-</g>
+<path d="M48.25 244.7l3.05 2.5-1.7-3ZM169.45 244.7l-3.05 2.5 1.7-3Z" fill="#e6e5e3"/>
 <g id="tempo-slider">
-<rect x="198.3" y="162.5" width="3.4" height="107" rx="0.55" fill="#111216" stroke="#93959a" stroke-width=".45"/>
-<path d="M189.5 165H197.7 M202.3 165h8.5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 167.55H197.7 M202.3 167.55h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 170.1H197.7 M202.3 170.1h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 172.65H197.7 M202.3 172.65h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 175.2H197.7 M202.3 175.2h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M189.5 177.75H197.7 M202.3 177.75h8.5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 180.3H197.7 M202.3 180.3h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 182.85H197.7 M202.3 182.85h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 185.4H197.7 M202.3 185.4h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 187.95H197.7 M202.3 187.95h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M189.5 190.5H197.7 M202.3 190.5h8.5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 193.05H197.7 M202.3 193.05h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 195.6H197.7 M202.3 195.6h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 198.15H197.7 M202.3 198.15h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 200.7H197.7 M202.3 200.7h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M189.5 203.25H197.7 M202.3 203.25h8.5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 205.8H197.7 M202.3 205.8h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 208.35H197.7 M202.3 208.35h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 210.9H197.7 M202.3 210.9h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 213.45H197.7 M202.3 213.45h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M189.5 216H197.7 M202.3 216h8.5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 218.55H197.7 M202.3 218.55h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 221.1H197.7 M202.3 221.1h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 223.65H197.7 M202.3 223.65h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 226.2H197.7 M202.3 226.2h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M189.5 228.75H197.7 M202.3 228.75h8.5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 231.3H197.7 M202.3 231.3h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 233.85H197.7 M202.3 233.85h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 236.4H197.7 M202.3 236.4h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 238.95H197.7 M202.3 238.95h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M189.5 241.5H197.7 M202.3 241.5h8.5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 244.05H197.7 M202.3 244.05h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 246.6H197.7 M202.3 246.6h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 249.15H197.7 M202.3 249.15h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 251.7H197.7 M202.3 251.7h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M189.5 254.25H197.7 M202.3 254.25h8.5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 256.8H197.7 M202.3 256.8h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 259.35H197.7 M202.3 259.35h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 261.9H197.7 M202.3 261.9h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M193 264.45H197.7 M202.3 264.45h5" stroke="#ecedef" stroke-width=".38"/>
-<path d="M189.5 267H197.7 M202.3 267h8.5" stroke="#ecedef" stroke-width=".38"/>
-<text x="187" y="167" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="4" text-anchor="middle" >−</text>
-<text x="187" y="217.2" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="3.3" text-anchor="middle" >0</text>
-<text x="187" y="269" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="4" text-anchor="middle" >+</text>
-<rect x="191" y="205" width="18" height="22" rx="2" fill="url(#cap)" id="tempo-cap" stroke="#2f3035" stroke-width=".6"/>
-<rect x="192.5" y="215.5" width="15" height="0.9" rx="0.2" fill="#b44334" />
+  <rect x="199.38" y="161.6" width="2.84" height="106.8" rx=".3" fill="#191a1a" stroke="#c3c4c5" stroke-width=".42"/>
+  <path d="M200 162v105.9" stroke="#565758" stroke-width=".4"/>
+  <path d="M191.5 165.10H198.8M202.8 165.10H209.9" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 167.10H198.8M202.8 167.10H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 169.09H198.8M202.8 169.09H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 171.09H198.8M202.8 171.09H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 173.08H198.8M202.8 173.08H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M191.5 175.08H198.8M202.8 175.08H209.9" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 177.08H198.8M202.8 177.08H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 179.07H198.8M202.8 179.07H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 181.07H198.8M202.8 181.07H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 183.06H198.8M202.8 183.06H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M191.5 185.06H198.8M202.8 185.06H209.9" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 187.06H198.8M202.8 187.06H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 189.05H198.8M202.8 189.05H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 191.05H198.8M202.8 191.05H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 193.04H198.8M202.8 193.04H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M191.5 195.04H198.8M202.8 195.04H209.9" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 197.04H198.8M202.8 197.04H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 199.03H198.8M202.8 199.03H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 201.03H198.8M202.8 201.03H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 203.02H198.8M202.8 203.02H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M191.5 205.02H198.8M202.8 205.02H209.9" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 207.02H198.8M202.8 207.02H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 209.01H198.8M202.8 209.01H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 211.01H198.8M202.8 211.01H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 213.00H198.8M202.8 213.00H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M191.5 215.00H198.8M202.8 215.00H209.9" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 217.00H198.8M202.8 217.00H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 218.99H198.8M202.8 218.99H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 220.99H198.8M202.8 220.99H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 222.98H198.8M202.8 222.98H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M191.5 224.98H198.8M202.8 224.98H209.9" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 226.98H198.8M202.8 226.98H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 228.97H198.8M202.8 228.97H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 230.97H198.8M202.8 230.97H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 232.96H198.8M202.8 232.96H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M191.5 234.96H198.8M202.8 234.96H209.9" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 236.96H198.8M202.8 236.96H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 238.95H198.8M202.8 238.95H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 240.95H198.8M202.8 240.95H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 242.94H198.8M202.8 242.94H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M191.5 244.94H198.8M202.8 244.94H209.9" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 246.94H198.8M202.8 246.94H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 248.93H198.8M202.8 248.93H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 250.93H198.8M202.8 250.93H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 252.92H198.8M202.8 252.92H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M191.5 254.92H198.8M202.8 254.92H209.9" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 256.92H198.8M202.8 256.92H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 258.91H198.8M202.8 258.91H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 260.91H198.8M202.8 260.91H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M193.1 262.90H198.8M202.8 262.90H208.5" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M191.5 264.90H198.8M202.8 264.90H209.9" stroke="#f2f1ef" stroke-opacity=".85" stroke-width=".26"/>
+  <path d="M187.8 167.1V262.9" fill="none" stroke="#efefee" stroke-width=".37" stroke-dasharray=".46 1.54"/>
+  <g id="tempo-cap" transform="translate(200.8 215)">
+    <path d="M-8.5-9.5Q0-12 8.5-9.5L7.85-4.3V4.3L8.5 9.5Q0 12-8.5 9.5L-7.85 4.3V-4.3Z" fill="url(#fader)" stroke="#555653" stroke-width=".55"/>
+    <rect x="-7" y="-.45" width="14" height=".9" rx=".34" fill="#b63f31"/>
+  </g>
 </g>
-<polyline points="69,103 75,103" fill="none" stroke="#9e9fa5" stroke-width=".5"/>
-<polyline points="93,103 104,103" fill="none" stroke="#9e9fa5" stroke-width=".5"/>
-<text x="18" y="12" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="3.15" text-anchor="middle" >USB</text>
-<text x="45" y="10" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="3.15" text-anchor="middle" >POWER   ▪ OFF   ▪ ON</text>
-<text x="21" y="40" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="3.15" text-anchor="middle" >SOURCE SELECT</text>
-<text x="12" y="47" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.4499999999999997" text-anchor="middle" >MEMORY</text>
-<text x="24" y="47" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.4499999999999997" text-anchor="middle" >PC</text>
-<text x="46" y="26" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.4499999999999997" text-anchor="middle" >TIME MODE / AUTO CUE</text>
-<text x="46" y="42" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >TEXT MODE</text>
-<text x="198" y="12" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="3.15" text-anchor="middle" >EJECT</text>
-<text x="198" y="40" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >CUE/LOOP</text>
-<text x="198" y="44" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >MEMORY</text>
-<text x="198" y="64" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >CALL</text>
-<text x="173" y="47" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >PUSH SELECT</text>
-<text x="171" y="15" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="3.8499999999999996" text-anchor="middle" >MP3</text>
-<text x="88" y="16" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.4499999999999997" text-anchor="middle" >MULTI PLAYER</text>
-<text x="47" y="66" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >SCRATCH</text>
-<text x="47" y="69" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >JOG EFFECT</text>
-<text x="47" y="79" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >DIGITAL</text>
-<text x="47" y="82" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >JOG BREAK</text>
-<text x="72" y="64" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >BUBBLE</text>
-<text x="96" y="64" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >TRANS</text>
-<text x="119" y="64" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >WAH</text>
-<text x="72" y="80" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >JET</text>
-<text x="96" y="80" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >ROLL</text>
-<text x="119" y="80" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >WAH</text>
-<text x="18" y="93" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="3.15" text-anchor="middle" >DIRECTION</text>
-<text x="59" y="90" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >REALTIME CUE</text>
-<text x="59" y="93" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >IN</text>
-<text x="84" y="93" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >OUT</text>
-<text x="111" y="93" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >RELOOP/EXIT</text>
-<text x="124" y="103" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >LOOP</text>
-<text x="151" y="93" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >BEAT LOOP</text>
-<text x="200" y="93" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="3.15" text-anchor="middle" >JOG MODE</text>
-<text x="21" y="120" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="3.15" text-anchor="middle" >TRACK SEARCH</text>
-<text x="21" y="143" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="3.15" text-anchor="middle" >SEARCH</text>
-<text x="198" y="112" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >TEMPO</text>
-<text x="198" y="116" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.4499999999999997" text-anchor="middle" >±6 / ±10 / ±16 / WIDE</text>
-<text x="198" y="136" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >MASTER TEMPO</text>
-<text x="18" y="245" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="3.15" text-anchor="middle" >PLAY/PAUSE</text>
-<text x="46" y="255" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >− REV</text>
-<text x="172" y="255" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="2.8" text-anchor="middle" >+ FWD</text>
-<text x="200" y="275" fill="#e8e9eb" font-family="Arial, sans-serif" font-weight="600" font-size="3.15" text-anchor="middle" >TEMPO</text>
-<rect x="58.57" y="111.2" width="14.86" height="3.6" rx="0.9" fill="#e1e2e5" />
-<text x="66" y="114" fill="#25262a" font-family="Arial, sans-serif" font-weight="600" font-size="2.55" text-anchor="middle" >HOT LOOP</text>
-<rect x="82.1" y="111.2" width="17.8" height="3.6" rx="0.9" fill="#e1e2e5" />
-<text x="91" y="114" fill="#25262a" font-family="Arial, sans-serif" font-weight="600" font-size="2.55" text-anchor="middle" >OUT ADJUST</text>
-<rect x="141.37" y="111.2" width="19.27" height="3.6" rx="0.9" fill="#e1e2e5" />
-<text x="151" y="114" fill="#25262a" font-family="Arial, sans-serif" font-weight="600" font-size="2.55" text-anchor="middle" >LOOP DIVIDE</text>
-<rect x="11.35" y="48.4" width="1.3" height="3.2" rx="0.55" fill="#695f40" id="usb-memory-indicator"/>
-<rect x="23.35" y="48.4" width="1.3" height="3.2" rx="0.55" fill="#695f40" id="pc-indicator"/>
-<rect x="150.35" y="101.4" width="1.3" height="3.2" rx="0.55" fill="#695f40" id="beat-loop-indicator"/>
-<g data-control="POWER">
-<rect x="48.5" y="1.5" width="17" height="3" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="49.5" y="2.5" width="15" height="1" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
+
+<!-- The recessed jog mount, grip scallops, and machined platter. -->
+<g id="jog-wheel" transform="translate(108.95 197.2)">
+  <path id="jog-touch-top" d="M-34.4-66.5A74.9 74.9 0 0 1 34.4-66.5L32.55-62.8A70.8 70.8 0 0 0-32.55-62.8Z" fill="#291a19" stroke="#171415" stroke-width=".65"/>
+  <path id="jog-touch-bottom" d="M-34.4 66.5A74.9 74.9 0 0 0 34.4 66.5L32.55 62.8A70.8 70.8 0 0 1-32.55 62.8Z" fill="#522422" stroke="#231819" stroke-width=".65"/>
+  <path d="M-32.8-65.7A73.4 73.4 0 0 1 32.8-65.7M-32.8 65.7A73.4 73.4 0 0 0 32.8 65.7" fill="none" stroke="#b74032" stroke-opacity=".55" stroke-width=".55"/>
+  <circle r="73.4" fill="#38393b" stroke="#19191a" stroke-width=".85"/>
+  <circle r="71.9" fill="none" stroke="#818186" stroke-opacity=".57" stroke-width=".6"/>
+  <circle r="68.9" fill="#151515" stroke="#09090a" stroke-width=".7"/>
+  <circle r="67.8" fill="none" stroke="#676364" stroke-width=".64"/>
+  <circle r="65.25" fill="none" stroke="#504d4e" stroke-width="4.5"/>
+  <g>
+    <use href="#jog-grip" transform="rotate(0)"/>
+    <use href="#jog-grip" transform="rotate(15)"/>
+    <use href="#jog-grip" transform="rotate(30)"/>
+    <use href="#jog-grip" transform="rotate(45)"/>
+    <use href="#jog-grip" transform="rotate(60)"/>
+    <use href="#jog-grip" transform="rotate(75)"/>
+    <use href="#jog-grip" transform="rotate(90)"/>
+    <use href="#jog-grip" transform="rotate(105)"/>
+    <use href="#jog-grip" transform="rotate(120)"/>
+    <use href="#jog-grip" transform="rotate(135)"/>
+    <use href="#jog-grip" transform="rotate(150)"/>
+    <use href="#jog-grip" transform="rotate(165)"/>
+    <use href="#jog-grip" transform="rotate(180)"/>
+    <use href="#jog-grip" transform="rotate(195)"/>
+    <use href="#jog-grip" transform="rotate(210)"/>
+    <use href="#jog-grip" transform="rotate(225)"/>
+    <use href="#jog-grip" transform="rotate(240)"/>
+    <use href="#jog-grip" transform="rotate(255)"/>
+    <use href="#jog-grip" transform="rotate(270)"/>
+    <use href="#jog-grip" transform="rotate(285)"/>
+    <use href="#jog-grip" transform="rotate(300)"/>
+    <use href="#jog-grip" transform="rotate(315)"/>
+    <use href="#jog-grip" transform="rotate(330)"/>
+    <use href="#jog-grip" transform="rotate(345)"/>
+  </g>
+  <g fill="url(#ring-reflection)">
+    <ellipse cx="-25" cy="-60.1" rx="4.2" ry="3.1"/>
+    <ellipse cx="-8.5" cy="-64.6" rx="4.1" ry="3.4"/>
+    <ellipse cx="8.5" cy="-64.6" rx="4.1" ry="3.4"/>
+    <ellipse cx="25" cy="-60.1" rx="4.2" ry="3.1"/>
+    <ellipse cx="-17" cy="63.2" rx="4.8" ry="2.7" opacity=".66"/>
+    <ellipse cx="17" cy="63.2" rx="4.8" ry="2.7" opacity=".66"/>
+  </g>
+  <circle r="62.7" fill="#211e1f" stroke="#171616" stroke-width=".6"/>
+  <circle r="61.35" fill="none" stroke="#92271d" stroke-width="3.25" opacity=".52"/>
+  <circle id="jog-ring" r="61.35" fill="none" stroke="url(#ring-light)" stroke-width="2.25"/>
+  <circle r="61" fill="none" stroke="#ff9b72" stroke-opacity=".56" stroke-width=".43"/>
+  <circle r="59.5" fill="#171717" stroke="#080809" stroke-width=".55"/>
+  <circle r="56" fill="url(#platter)" stroke="#4d4d4c" stroke-width=".23"/>
+  <path d="M0 0L-52 20.8A56 56 0 0 1-40.8-38.4L0 0 50.7-23.8A56 56 0 0 1 45.9 32.1Z" fill="url(#disc-polish)" opacity=".74"/>
+  <path d="M0 0L-50.7 23.8A56 56 0 0 0-45.9-32.1L0 0 52-20.8A56 56 0 0 1 40.8 38.4Z" fill="url(#disc-polish)" opacity=".29"/>
+  <g fill="none" stroke="#c0bdb8" stroke-opacity=".12">
+    <circle r="0.69" stroke-width="0.11"/>
+    <circle r="1.38" stroke-width="0.2"/>
+    <circle r="2.07" stroke-width="0.085"/>
+    <circle r="2.76" stroke-width="0.125"/>
+    <circle r="3.45" stroke-width="0.075"/>
+    <circle r="4.14" stroke-width="0.11"/>
+    <circle r="4.83" stroke-width="0.2"/>
+    <circle r="5.52" stroke-width="0.085"/>
+    <circle r="6.21" stroke-width="0.125"/>
+    <circle r="6.90" stroke-width="0.075"/>
+    <circle r="7.59" stroke-width="0.11"/>
+    <circle r="8.28" stroke-width="0.2"/>
+    <circle r="8.97" stroke-width="0.085"/>
+    <circle r="9.66" stroke-width="0.125"/>
+    <circle r="10.35" stroke-width="0.075"/>
+    <circle r="11.04" stroke-width="0.11"/>
+    <circle r="11.73" stroke-width="0.2"/>
+    <circle r="12.42" stroke-width="0.085"/>
+    <circle r="13.11" stroke-width="0.125"/>
+    <circle r="13.80" stroke-width="0.075"/>
+    <circle r="14.49" stroke-width="0.11"/>
+    <circle r="15.18" stroke-width="0.2"/>
+    <circle r="15.87" stroke-width="0.085"/>
+    <circle r="16.56" stroke-width="0.125"/>
+    <circle r="17.25" stroke-width="0.075"/>
+    <circle r="17.94" stroke-width="0.11"/>
+    <circle r="18.63" stroke-width="0.2"/>
+    <circle r="19.32" stroke-width="0.085"/>
+    <circle r="20.01" stroke-width="0.125"/>
+    <circle r="20.70" stroke-width="0.075"/>
+    <circle r="21.39" stroke-width="0.11"/>
+    <circle r="22.08" stroke-width="0.2"/>
+    <circle r="22.77" stroke-width="0.085"/>
+    <circle r="23.46" stroke-width="0.125"/>
+    <circle r="24.15" stroke-width="0.075"/>
+    <circle r="24.84" stroke-width="0.11"/>
+    <circle r="25.53" stroke-width="0.2"/>
+    <circle r="26.22" stroke-width="0.085"/>
+    <circle r="26.91" stroke-width="0.125"/>
+    <circle r="27.60" stroke-width="0.075"/>
+    <circle r="28.29" stroke-width="0.11"/>
+    <circle r="28.98" stroke-width="0.2"/>
+    <circle r="29.67" stroke-width="0.085"/>
+    <circle r="30.36" stroke-width="0.125"/>
+    <circle r="31.05" stroke-width="0.075"/>
+    <circle r="31.74" stroke-width="0.11"/>
+    <circle r="32.43" stroke-width="0.2"/>
+    <circle r="33.12" stroke-width="0.085"/>
+    <circle r="33.81" stroke-width="0.125"/>
+    <circle r="34.50" stroke-width="0.075"/>
+    <circle r="35.19" stroke-width="0.11"/>
+    <circle r="35.88" stroke-width="0.2"/>
+    <circle r="36.57" stroke-width="0.085"/>
+    <circle r="37.26" stroke-width="0.125"/>
+    <circle r="37.95" stroke-width="0.075"/>
+    <circle r="38.64" stroke-width="0.11"/>
+    <circle r="39.33" stroke-width="0.2"/>
+    <circle r="40.02" stroke-width="0.085"/>
+    <circle r="40.71" stroke-width="0.125"/>
+    <circle r="41.40" stroke-width="0.075"/>
+    <circle r="42.09" stroke-width="0.11"/>
+    <circle r="42.78" stroke-width="0.2"/>
+    <circle r="43.47" stroke-width="0.085"/>
+    <circle r="44.16" stroke-width="0.125"/>
+    <circle r="44.85" stroke-width="0.075"/>
+    <circle r="45.54" stroke-width="0.11"/>
+    <circle r="46.23" stroke-width="0.2"/>
+    <circle r="46.92" stroke-width="0.085"/>
+    <circle r="47.61" stroke-width="0.125"/>
+    <circle r="48.30" stroke-width="0.075"/>
+    <circle r="48.99" stroke-width="0.11"/>
+    <circle r="49.68" stroke-width="0.2"/>
+    <circle r="50.37" stroke-width="0.085"/>
+    <circle r="51.06" stroke-width="0.125"/>
+    <circle r="51.75" stroke-width="0.075"/>
+    <circle r="52.44" stroke-width="0.11"/>
+    <circle r="53.13" stroke-width="0.2"/>
+    <circle r="53.82" stroke-width="0.085"/>
+    <circle r="54.51" stroke-width="0.125"/>
+    <circle r="55.20" stroke-width="0.075"/>
+  </g>
+  <use href="#platter-fastener" x="-54.2"/>
+  <use href="#platter-fastener" x="54.2"/>
 </g>
-<g data-control="TIME MODE / AUTO CUE">
-<circle cx="47" cy="32" r="4.3" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="47" cy="32" r="3.397" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
+<g font-family="Arial, Helvetica, sans-serif" font-weight="600" text-anchor="middle" fill="#f1efea">
+  <text x="120.8" y="21.9" font-size="10.25" font-weight="500" letter-spacing=".3">CDJ-400</text>
+  <text x="85.2" y="22" font-size="2.6">MULTI PLAYER</text>
+  <text x="173" y="21.8" font-size="5.65" font-style="italic">MP3</text>
+  <text x="44" y="13.45" font-size="2.85">POWER</text>
+  <text x="61.8" y="13.45" font-size="2.55">▪ OFF   ▪ ON</text>
+  <text x="20.7" y="43.45" font-size="2.85">SOURCE SELECT</text>
+  <text x="15.8" y="49.85" font-size="2.42">MEMORY</text>
+  <text x="25.5" y="49.85" font-size="2.42">PC</text>
+  <text x="43.25" y="26.65" font-size="2.65">TIME</text>
+  <text x="43.25" y="29.65" font-size="2.65">MODE</text>
+  <text x="53.5" y="26.65" font-size="2.65">AUTO</text>
+  <text x="53.5" y="29.65" font-size="2.65">CUE</text>
+  <text x="43.3" y="42.4" font-size="2.6">TEXT</text>
+  <text x="43.3" y="45.4" font-size="2.6">MODE</text>
+  <text x="55.2" y="42.4" font-size="2.6">UTILITY</text>
+  <text x="55.2" y="45.4" font-size="2.6">MODE</text>
+  <text x="197.8" y="15.9" font-size="2.9">EJECT</text>
+  <text x="198.5" y="44.6" font-size="2.7">▪ MEMORY</text>
+  <text x="198.5" y="48" font-size="2.7">– DELETE</text>
+  <text x="198" y="67.7" font-size="2.8">CALL</text>
+  <text x="172.7" y="46.6" font-size="2.95">SELECT PUSH</text>
+  <text x="48.5" y="66.85" font-size="2.7">SCRATCH</text>
+  <text x="48.5" y="69.85" font-size="2.7">JOG EFFECT</text>
+  <text x="48.5" y="80" font-size="2.7">DIGITAL</text>
+  <text x="48.5" y="83" font-size="2.7">JOG BREAK</text>
+  <text x="73.5" y="67.1" font-size="2.7">BUBBLE</text>
+  <text x="96.5" y="67.1" font-size="2.7">TRANS</text>
+  <text x="119.3" y="67.1" font-size="2.7">WAH</text>
+  <text x="73.5" y="82.4" font-size="2.7">JET</text>
+  <text x="96.5" y="82.4" font-size="2.7">ROLL</text>
+  <text x="119.3" y="82.4" font-size="2.7">WAH</text>
+  <text x="20.4" y="95.7" font-size="3.05">DIRECTION</text>
+  <text x="61.2" y="92.4" font-size="2.65">REALTIME CUE</text>
+  <text x="61.2" y="95.5" font-size="2.65">IN</text>
+  <text x="85.2" y="95.5" font-size="2.65">OUT</text>
+  <text x="111.4" y="95.5" font-size="2.65">RELOOP/EXIT</text>
+  <text x="123.8" y="105" font-size="3.3">LOOP</text>
+  <text x="149.9" y="95.5" font-size="2.7">BEAT LOOP</text>
+  <text x="197.9" y="95.65" font-size="3.05">JOG MODE</text>
+  <text x="23.5" y="122.2" font-size="3.3">TRACK SEARCH</text>
+  <text x="23.5" y="145.15" font-size="3.3">SEARCH</text>
+  <text x="193.6" y="118.85" font-size="2.63">±6/±10/±16/</text>
+  <text x="197.8" y="115.3" font-size="2.75">TEMPO</text>
+  <text x="197.8" y="137.2" font-size="2.85">MASTER TEMPO</text>
+  <text x="20.4" y="246.8" font-size="3.3">PLAY/PAUSE</text>
+  <text x="47" y="253.15" font-size="3.2">−</text>
+  <text x="47" y="257.15" font-size="3.2">REV</text>
+  <text x="171.2" y="253.15" font-size="3.2">+</text>
+  <text x="171.2" y="257.15" font-size="3.2">FWD</text>
+  <text x="187.8" y="166.3" font-size="3">−</text>
+  <text x="187.8" y="216.15" font-size="2.85">0</text>
+  <text x="187.8" y="266" font-size="3">+</text>
+  <text x="200.8" y="273.8" font-size="3.3">TEMPO</text>
+  <path d="M46.65 26l-2 4.1m4.7 11.55-2 4.1" stroke="#f1efea" stroke-width=".37"/>
+  <use href="#track-left" transform="translate(165.7 49.1) scale(.8)"/>
+  <use href="#track-right" transform="translate(179.9 49.1) scale(.8)"/>
+  <text x="173" y="71.5" font-size="1.25">COMPACT</text>
+  <text x="173" y="75.8" font-size="5" font-weight="700" letter-spacing="-.15">disc</text>
+  <text x="173" y="78" font-size="1.4" letter-spacing=".32">DIGITAL AUDIO</text>
 </g>
-<g data-control="TEXT MODE / UTILITY">
-<circle cx="47" cy="48" r="4.3" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="47" cy="48" r="3.397" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
+<g font-family="Arial, Helvetica, sans-serif" font-size="2.55" font-weight="600" text-anchor="middle">
+  <rect x="189.5" y="58.8" width="17.4" height="3.5" rx=".55" fill="#efede8"/>
+  <text x="198.2" y="61.4" fill="#2c2a29">CUE/LOOP</text>
+  <rect x="203" y="116.3" width="8" height="2.95" rx=".35" fill="#eeeae4"/>
+  <text x="207" y="118.62" fill="#494745" font-size="2.15">WIDE</text>
 </g>
-<g data-control="USB">
-<rect x="10.0" y="52.0" width="16" height="8" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="11.0" y="53.0" width="14" height="6" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
-<text x="18.0" y="57.2" fill="#d7ad60" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >USB</text>
+<g font-family="Arial, Helvetica, sans-serif" font-size="2.6" text-anchor="middle">
+  <rect x="51.28" y="113.45" width="19.85" height="3.1" rx=".9" fill="#e4e0d9"/>
+  <text x="61.2" y="115.90" fill="#242425">HOT LOOP</text>
+  <rect x="82.30" y="113.45" width="20" height="3.1" rx=".9" fill="#e4e0d9"/>
+  <text x="92.3" y="115.90" fill="#242425">OUT ADJUST</text>
+  <rect x="139.65" y="113.45" width="20.5" height="3.1" rx=".9" fill="#e4e0d9"/>
+  <text x="149.9" y="115.90" fill="#242425">LOOP DIVIDE</text>
 </g>
-<g data-control="DISC">
-<rect x="10.0" y="68.0" width="16" height="8" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="11.0" y="69.0" width="14" height="6" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
-<text x="18.0" y="73.2" fill="#bbcb70" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >CD</text>
+<g data-control="POWER" transform="translate(29 3.8)">
+  <rect x="-9" y="-.95" width="18" height="1.9" rx=".55" fill="#242425" stroke="#656568" stroke-width=".35"/>
+  <rect x="2.3" y="-1.45" width="5.9" height="2.35" rx=".36" fill="#414144"/>
 </g>
-<g data-control="BACK">
-<rect x="165.5" y="31.0" width="15" height="6" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="166.5" y="32.0" width="13" height="4" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
-<text x="173.0" y="35.2" fill="#e5e6e9" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >BACK</text>
+<g data-control="TIME MODE / AUTO CUE" transform="translate(48.2 34.3)">
+  <use href="#small-button" transform="scale(4)"/>
 </g>
-<g data-control="ROTARY PUSH">
-<circle cx="173" cy="60" r="6" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="173" cy="60" r="4.74" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
-<circle cx="173" cy="60" r="8.5" fill="none" stroke="#777980" stroke-width="1.4" stroke-dasharray=".65 .65"/>
+<g data-control="TEXT MODE / UTILITY" transform="translate(48.2 50.2)">
+  <use href="#small-button" transform="scale(4)"/>
 </g>
-<g data-control="DISC EJECT">
-<rect x="190.0" y="18.5" width="18" height="13" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="191.0" y="19.5" width="16" height="11" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
-<rect x="197.3" y="26.55" width="3.4" height="0.48" rx="0.1" fill="#e5e6e9" />
-<text x="199.0" y="26.2" fill="#e5e6e9" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >▲</text>
+<g data-control="MEMORY" transform="translate(197.8 53.4)">
+  <use href="#small-button" transform="scale(4)"/>
 </g>
-<g data-control="MEMORY">
-<circle cx="199" cy="51" r="4.3" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="199" cy="51" r="3.397" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
+<g data-control="CALL" transform="translate(197.8 73.5)">
+  <use href="#small-button" transform="scale(4)"/>
 </g>
-<g data-control="CALL">
-<circle cx="199" cy="72" r="4.3" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="199" cy="72" r="3.397" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
+<g data-control="USB" transform="translate(20.4 57.65)">
+  <rect x="-7.4" y="-4.55" width="14.8" height="9.1" rx="1.1" fill="#121213" stroke="#747476" stroke-width=".44"/>
+  <rect x="-6.72" y="-3.87" width="13.44" height="7.74" rx="0.65" fill="url(#rubber)" stroke="#29292b" stroke-width=".32"/>
+  <text y="1.15" fill="#efac62" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="3.4" text-anchor="middle">USB</text>
 </g>
-<g data-control="JET / BUBBLE">
-<rect x="63.5" y="68.0" width="17" height="8" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="64.5" y="69.0" width="15" height="6" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
-<rect x="69.6" y="71.48" width="4.8" height="1.04" rx="0.5" fill="#b9524c" opacity=".72"/>
+<g data-control="DISC" transform="translate(20.4 73.85)">
+  <rect x="-7.4" y="-4.55" width="14.8" height="9.1" rx="1.1" fill="#121213" stroke="#747476" stroke-width=".44"/>
+  <rect x="-6.72" y="-3.87" width="13.44" height="7.74" rx="0.65" fill="url(#rubber)" stroke="#29292b" stroke-width=".32"/>
+  <text y="1.15" fill="#dbf47e" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="3.4" text-anchor="middle">CD</text>
 </g>
-<g data-control="ROLL / TRANS">
-<rect x="87.5" y="68.0" width="17" height="8" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="88.5" y="69.0" width="15" height="6" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
-<rect x="93.6" y="71.48" width="4.8" height="1.04" rx="0.5" fill="#b9524c" opacity=".72"/>
+<g data-control="BACK" transform="translate(172.6 35.9)">
+  <rect x="-6.75" y="-3.6" width="13.5" height="7.2" rx="3.3" fill="#121213" stroke="#747476" stroke-width=".44"/>
+  <rect x="-6.07" y="-2.92" width="12.14" height="5.84" rx="2.85" fill="url(#rubber)" stroke="#29292b" stroke-width=".32"/>
+  <text y="1.05" fill="#efede8" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="2.7" text-anchor="middle">BACK</text>
 </g>
-<g data-control="WAH">
-<rect x="110.5" y="68.0" width="17" height="8" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="111.5" y="69.0" width="15" height="6" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
-<rect x="116.6" y="71.48" width="4.8" height="1.04" rx="0.5" fill="#b9524c" opacity=".72"/>
+<g data-control="ROTARY PUSH" transform="translate(172.9 58.6)">
+  <circle r="8.5" fill="#121213" stroke="#777679" stroke-width=".52"/>
+  <circle r="7.2" fill="#222224" stroke="#101011" stroke-width=".52"/>
+  <circle r="6.5" fill="url(#rubber)" stroke="#828184" stroke-width="1.3" stroke-dasharray=".48 .62"/>
+  <circle r="5.4" fill="url(#rubber)" stroke="#4c4c4e" stroke-width=".26"/>
 </g>
-<g data-control="HOLD">
-<rect x="140.0" y="68.0" width="14" height="8" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="141.0" y="69.0" width="12" height="6" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
-<text x="147.0" y="73.2" fill="#e5e6e9" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >HOLD</text>
+<g data-control="DISC EJECT" transform="translate(197.85 26.85)">
+  <rect x="-10.35" y="-9.05" width="20.7" height="18.1" rx="3.2" fill="#121213" stroke="#747476" stroke-width=".44"/>
+  <rect x="-9.67" y="-8.37" width="19.34" height="16.74" rx="2.75" fill="url(#rubber)" stroke="#29292b" stroke-width=".32"/>
+  <rect x="-7.85" y="-6.55" width="15.7" height="13.1" rx="2" fill="#121213" stroke="#747476" stroke-width=".44"/>
+  <rect x="-7.17" y="-5.87" width="14.34" height="11.74" rx="1.55" fill="url(#rubber)" stroke="#29292b" stroke-width=".32"/>
+  <use href="#eject-symbol" fill="#efede9"/>
 </g>
-<g data-control="DIRECTION REV">
-<rect x="10.0" y="98.5" width="16" height="9" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="11.0" y="99.5" width="14" height="7" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
-<text x="18.0" y="104.2" fill="#b9524c" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >REV</text>
+<g data-control="JET / BUBBLE" transform="translate(73.5 73.65)">
+  <rect x="-7.7" y="-3.75" width="15.4" height="7.5" rx="1.1" fill="#121213" stroke="#747476" stroke-width=".44"/>
+  <rect x="-7.02" y="-3.07" width="14.04" height="6.14" rx="0.65" fill="url(#rubber)" stroke="#29292b" stroke-width=".32"/>
+  <rect x="-2.6" y="-.64" width="5.2" height="1.28" rx=".52" fill="#ff8559"/>
 </g>
-<g data-control="LOOP IN">
-<circle cx="59" cy="103" r="7.8" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="59" cy="103" r="6.162" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
-<circle cx="59" cy="103" r="1.3" fill="#d7ad60" opacity=".68"/>
+<g data-control="ROLL / TRANS" transform="translate(96.5 73.65)">
+  <rect x="-7.7" y="-3.75" width="15.4" height="7.5" rx="1.1" fill="#121213" stroke="#747476" stroke-width=".44"/>
+  <rect x="-7.02" y="-3.07" width="14.04" height="6.14" rx="0.65" fill="url(#rubber)" stroke="#29292b" stroke-width=".32"/>
+  <rect x="-2.6" y="-.64" width="5.2" height="1.28" rx=".52" fill="#753331"/>
 </g>
-<g data-control="LOOP OUT">
-<circle cx="84" cy="103" r="7.8" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="84" cy="103" r="6.162" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
-<circle cx="84" cy="103" r="1.3" fill="#d7ad60" opacity=".68"/>
+<g data-control="WAH" transform="translate(119.3 73.65)">
+  <rect x="-7.7" y="-3.75" width="15.4" height="7.5" rx="1.1" fill="#121213" stroke="#747476" stroke-width=".44"/>
+  <rect x="-7.02" y="-3.07" width="14.04" height="6.14" rx="0.65" fill="url(#rubber)" stroke="#29292b" stroke-width=".32"/>
+  <rect x="-2.6" y="-.64" width="5.2" height="1.28" rx=".52" fill="#753331"/>
 </g>
-<g data-control="RELOOP / EXIT">
-<circle cx="111" cy="103" r="4.5" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="111" cy="103" r="3.555" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
-<circle cx="111" cy="103" r="1.3" fill="#d7ad60" opacity=".68"/>
+<g data-control="HOLD" transform="translate(146.2 73.65)">
+  <rect x="-6.0" y="-3.55" width="12" height="7.1" rx="1.1" fill="#121213" stroke="#747476" stroke-width=".44"/>
+  <rect x="-5.32" y="-2.87" width="10.64" height="5.74" rx="0.65" fill="url(#rubber)" stroke="#29292b" stroke-width=".32"/>
+  <text y="1.05" fill="#efede8" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="2.8" text-anchor="middle">HOLD</text>
 </g>
-<g data-control="LOOP DIVIDE LEFT">
-<rect x="134.5" y="98.0" width="11" height="10" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="135.5" y="99.0" width="9" height="8" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
-<text x="140.0" y="104.2" fill="#e5e6e9" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >−</text>
+<g data-control="DIRECTION REV" transform="translate(20.4 103.95)">
+  <rect x="-7.1" y="-4.55" width="14.2" height="9.1" rx="1.1" fill="#121213" stroke="#747476" stroke-width=".44"/>
+  <rect x="-6.42" y="-3.87" width="12.84" height="7.74" rx="0.65" fill="url(#rubber)" stroke="#29292b" stroke-width=".32"/>
+  <text y="1.05" fill="#ff926e" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="3.3" text-anchor="middle">REV</text>
 </g>
-<g data-control="LOOP DIVIDE RIGHT">
-<rect x="156.5" y="98.0" width="11" height="10" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="157.5" y="99.0" width="9" height="8" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
-<text x="162.0" y="104.2" fill="#e5e6e9" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >+</text>
+<g data-control="LOOP IN" transform="translate(61.2 103.9)">
+  <circle r="7.65" fill="#2e241a" stroke="#b9a489" stroke-width=".4"/>
+  <circle r="7" fill="url(#amber)" stroke="#a67e48" stroke-width=".34"/>
 </g>
-<g data-control="VINYL MODE">
-<rect x="190.5" y="98.5" width="17" height="9" rx="1.5" fill="#101116" stroke="#676970" stroke-width=".55"/>
-<rect x="191.5" y="99.5" width="15" height="7" rx="1" fill="url(#cap)" stroke="#212226" stroke-width=".55"/>
-<text x="199.0" y="104.2" fill="#86a8ec" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >VINYL</text>
+<g data-control="LOOP OUT" transform="translate(85.2 103.9)">
+  <circle r="7.65" fill="#2e241a" stroke="#b9a489" stroke-width=".4"/>
+  <circle r="7" fill="url(#amber)" stroke="#a67e48" stroke-width=".34"/>
 </g>
-<g data-control="TEMPO RANGE">
-<circle cx="199" cy="124" r="4.6" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="199" cy="124" r="3.634" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
+<g data-control="RELOOP / EXIT" transform="translate(111.4 103.9)">
+  <use href="#small-button" transform="scale(4.8)"/>
+  <circle r="1.65" fill="url(#amber)"/>
 </g>
-<g data-control="MASTER TEMPO">
-<circle cx="199" cy="144" r="4.6" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="199" cy="144" r="3.634" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
-<circle cx="199" cy="144" r="1.3" fill="#b9524c" opacity=".68"/>
+<g data-control="LOOP DIVIDE LEFT" transform="translate(138.8 103.9)">
+  <path d="M5-5v10H.2a5 5 0 0 1 0-10Z" fill="url(#rubber)" stroke="#888689" stroke-width=".45"/>
+  <text y="1.35" fill="#efede8" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="4" text-anchor="middle">−</text>
 </g>
-<g data-control="TRACK -">
-<circle cx="12" cy="130" r="6.7" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="12" cy="130" r="5.293" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
-<text x="12" y="131.2" fill="#eff0f3" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >|◀◀</text>
+<g data-control="LOOP DIVIDE RIGHT" transform="translate(161.0 103.9)">
+  <path d="M-5-5v10H-.2a5 5 0 0 0 0-10Z" fill="url(#rubber)" stroke="#888689" stroke-width=".45"/>
+  <text y="1.35" fill="#efede8" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="4" text-anchor="middle">+</text>
 </g>
-<g data-control="TRACK +">
-<circle cx="30" cy="130" r="6.7" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="30" cy="130" r="5.293" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
-<text x="30" y="131.2" fill="#eff0f3" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >▶▶|</text>
+<g data-control="VINYL MODE" transform="translate(197.8 103.95)">
+  <rect x="-7.4" y="-4.55" width="14.8" height="9.1" rx="1.1" fill="#121213" stroke="#747476" stroke-width=".44"/>
+  <rect x="-6.72" y="-3.87" width="13.44" height="7.74" rx="0.65" fill="#24377f" stroke="#29292b" stroke-width=".32"/>
+  <text y="1.05" fill="#ebf5ff" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="3.25" text-anchor="middle">VINYL</text>
 </g>
-<g data-control="SEARCH -">
-<circle cx="12" cy="153" r="6.7" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="12" cy="153" r="5.293" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
-<text x="12" y="154.2" fill="#eff0f3" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >◀◀</text>
+<g data-control="TEMPO RANGE" transform="translate(197.8 124.3)">
+  <use href="#small-button" transform="scale(4.8)"/>
 </g>
-<g data-control="SEARCH +">
-<circle cx="30" cy="153" r="6.7" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="30" cy="153" r="5.293" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
-<text x="30" y="154.2" fill="#eff0f3" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >▶▶</text>
+<g data-control="MASTER TEMPO" transform="translate(197.8 143.4)">
+  <use href="#small-button" transform="scale(4.8)"/>
+  <circle r="1.65" fill="#d35336"/>
+  <circle r=".85" fill="#ffc388"/>
 </g>
-<g data-control="CUE">
-<circle cx="18" cy="222" r="14.8" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="18" cy="222" r="11.692000000000002" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
-<circle cx="18" cy="213.86" r="1.3" fill="#d7ad60" opacity=".68"/>
-<text x="18" y="223.2" fill="#eff0f3" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >CUE</text>
+<g data-control="TRACK -" transform="translate(14.6 130.8)">
+  <use href="#small-button" transform="scale(7.05)"/>
+  <use href="#track-left" fill="#efeeea"/>
 </g>
-<g data-control="PLAY/PAUSE">
-<circle cx="18" cy="264" r="14.8" fill="#131419" stroke="#a1a3a8" stroke-width=".55"/>
-<circle cx="18" cy="264" r="11.692000000000002" fill="url(#cap)" stroke="#3a3b42" stroke-width=".45"/>
-<circle cx="18" cy="255.86" r="1.3" fill="#bbcb70" opacity=".68"/>
-<text x="18" y="265.2" fill="#eff0f3" font-family="Arial, sans-serif" font-weight="600" font-size="3.45" text-anchor="middle" >▶/Ⅱ</text>
+<g data-control="TRACK +" transform="translate(32.4 130.8)">
+  <use href="#small-button" transform="scale(7.05)"/>
+  <use href="#track-right" fill="#efeeea"/>
+</g>
+<g data-control="SEARCH -" transform="translate(14.6 153.8)">
+  <use href="#small-button" transform="scale(7.05)"/>
+  <use href="#scan-left" fill="#efeeea"/>
+</g>
+<g data-control="SEARCH +" transform="translate(32.4 153.8)">
+  <use href="#small-button" transform="scale(7.05)"/>
+  <use href="#scan-right" fill="#efeeea"/>
+</g>
+<g data-control="CUE" transform="translate(20.4 223.1)">
+  <use href="#transport-button"/>
+  <circle cy="-8.1" r="1.35" fill="#e9ac45"/>
+  <circle cy="-8.1" r=".76" fill="#fff3a7"/>
+  <text y="1.35" fill="#efede8" font-family="Arial, Helvetica, sans-serif" font-weight="700" font-size="4.05" text-anchor="middle">CUE</text>
+</g>
+<g data-control="PLAY/PAUSE" transform="translate(20.4 264.9)">
+  <use href="#transport-button"/>
+  <circle cy="-8.1" r="1.35" fill="#b9e35f"/>
+  <circle cy="-8.1" r=".76" fill="#e9ffa5"/>
+  <use href="#play-symbol" fill="#fbfaf4"/>
 </g>
 </svg>

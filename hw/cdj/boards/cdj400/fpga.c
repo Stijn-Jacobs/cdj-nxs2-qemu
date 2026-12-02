@@ -11,6 +11,8 @@
  */
 #include "fpga.h"
 #include "cdj_getenv.h"
+#include "cdj_panelkeys.h"
+#include "cdj_pnl_stateout.h"
 #include "dsp56300.h"
 #include "mcf5249.h"
 #include "qapi/error.h"
@@ -20,6 +22,11 @@
 #define FPGA_RX_WORDS        12
 #define FPGA_TX_WORDS        57
 #define FPGA_MAX_KEY_EVENTS  32
+#define FPGA_TX_BYTES        (FPGA_TX_WORDS * 2)
+#define FPGA_LIVE_PRESS_MAX  32
+#define FPGA_HOLD_DEFAULT_MS 120
+#define FPGA_REL_MIN_MS      25
+#define FPGA_TEMPO_CENTRE    0x8000
 
 #define FPGA_AUDIO_CAPACITY      0x7ff
 #define FPGA_AUDIO_REFILL_SPACE  0x621
@@ -50,19 +57,45 @@ static const CDJ400KeyDef cdj400_key_defs[] = {
     { "select",      0x0100, 0x0000, 0x0000, 0x00 },
     { "usb",         0x0000, 0x0001, 0x0000, 0x00 },
     { "cd",          0x0000, 0x0002, 0x0000, 0x00 },
+    { "track_prev",  0x0000, 0x0004, 0x0000, 0x00 },
+    { "track_next",  0x0000, 0x0008, 0x0000, 0x00 },
+    { "search_fwd",  0x0000, 0x0010, 0x0000, 0x00 },
+    { "search_rev",  0x0000, 0x0020, 0x0000, 0x00 },
+    { "loop_div_left",  0x0000, 0x0100, 0x0000, 0x00 },
+    { "loop_div_right", 0x0000, 0x0200, 0x0000, 0x00 },
+    /* Old names, which were wrong, kept as aliases. */
     { "folder_prev", 0x0000, 0x0004, 0x0000, 0x00 },
     { "folder_next", 0x0000, 0x0008, 0x0000, 0x00 },
-    { "track_prev",  0x0000, 0x0100, 0x0000, 0x00 },
-    { "track_next",  0x0000, 0x0200, 0x0000, 0x00 },
     { "reloop",      0x0000, 0x0400, 0x0000, 0x00 },
     { "loop_out",    0x0000, 0x0800, 0x0000, 0x00 },
     { "loop_in",     0x0000, 0x1000, 0x0000, 0x00 },
     { "play",        0x0000, 0x2000, 0x0000, 0x00 },
     { "cue",         0x0000, 0x4000, 0x0000, 0x00 },
+    { "rev",         0x0000, 0x8000, 0x0000, 0x00 },
+    { "call",        0x0000, 0x0000, 0x0001, 0x00 },
+    { "memory",      0x0000, 0x0000, 0x0002, 0x00 },
+    { "eject",       0x0000, 0x0000, 0x0004, 0x00 },
+    { "back",        0x0000, 0x0000, 0x0008, 0x00 },
+    { "hold",        0x0000, 0x0000, 0x0000, 0x01 },
+    { "wah",         0x0000, 0x0000, 0x0000, 0x02 },
+    { "roll",        0x0000, 0x0000, 0x0000, 0x04 },
+    { "jet",         0x0000, 0x0000, 0x0000, 0x08 },
+    { "text",        0x0000, 0x0000, 0x0000, 0x10 },
+    { "time",        0x0000, 0x0000, 0x0000, 0x20 },
+    { "jog_touch",  0x2000, 0x0000, 0x0000, 0x00 },
     { "mt",          0x0000, 0x0000, 0x0100, 0x00 },
     { "tempo",       0x0000, 0x0000, 0x0200, 0x00 },
     { "vinyl",       0x0000, 0x0000, 0x0400, 0x00 },
 };
+
+/* One press injected over CDJ_PANEL_KEYSOCK: pkt[off] |= mask. */
+typedef struct CDJ400LivePress {
+    uint8_t off;
+    uint8_t mask;
+    bool held;
+    int64_t at_ms;
+    int64_t dur_ms;
+} CDJ400LivePress;
 
 struct CDJ400FPGAState {
     SysBusDevice parent_obj;
@@ -76,6 +109,11 @@ struct CDJ400FPGAState {
 
     CDJ400KeyEvent key_events[FPGA_MAX_KEY_EVENTS];
     unsigned num_key_events;
+
+    int key_fd;
+    CDJ400LivePress live_press[FPGA_LIVE_PRESS_MAX];
+    unsigned live_press_n;
+    uint8_t lvl[12];            /* RX pkt[0..11] analog words, big-endian */
 
     uint16_t tx_buf[64];
     uint16_t last_tx[FPGA_TX_WORDS];
@@ -289,6 +327,95 @@ static void fpga_eval_runtime_keys(CDJ400FPGAState *s, uint16_t *w6,
     }
 }
 
+static void fpga_live_prune(CDJ400FPGAState *s, int64_t now_ms)
+{
+    unsigned i, keep = 0;
+
+    for (i = 0; i < s->live_press_n; i++) {
+        const CDJ400LivePress *p = &s->live_press[i];
+
+        if (p->held || now_ms < p->at_ms + p->dur_ms) {
+            s->live_press[keep++] = *p;
+        }
+    }
+    s->live_press_n = keep;
+}
+
+static void fpga_lvl_add16(CDJ400FPGAState *s, unsigned off, int delta)
+{
+    uint16_t v = ((uint16_t)s->lvl[off] << 8) | s->lvl[off + 1];
+
+    v = (uint16_t)(v + delta);
+    s->lvl[off] = v >> 8;
+    s->lvl[off + 1] = v & 0xff;
+}
+
+/* <off>:<val>:<dur_ms>[:<op>], the wire format of cdj_panelkeys.h. */
+static void fpga_feed_key(CDJ400FPGAState *s, const char *msg, int64_t now_ms)
+{
+    char op[16] = "or";
+    unsigned off, dur;
+    int val;
+
+    if (!msg || sscanf(msg, "%i:%i:%u:%15s", &off, &val, &dur, op) < 3) {
+        return;
+    }
+    if (!strcmp(op, "rot")) {
+        if (off == 2 || off == 3) {
+            fpga_lvl_add16(s, 2, val);
+        } else if (off == 8 || off == 9) {
+            fpga_lvl_add16(s, 8, val);
+        }
+        return;
+    }
+    if (!strcmp(op, "lvl")) {
+        if (off >= 2 && off <= 11) {
+            s->lvl[off] = (uint8_t)val;
+        }
+        return;
+    }
+    if (off < 12 || off > 18) {
+        return;
+    }
+    if (!strcmp(op, "rel")) {
+        for (unsigned i = 0; i < s->live_press_n; i++) {
+            CDJ400LivePress *p = &s->live_press[i];
+
+            if (p->held && p->off == off && p->mask == (uint8_t)val) {
+                int64_t held = MAX(now_ms - p->at_ms, 0);
+
+                p->held = false;
+                p->dur_ms = MAX(held, FPGA_REL_MIN_MS);
+            }
+        }
+        return;
+    }
+    fpga_live_prune(s, now_ms);
+    if (s->live_press_n < FPGA_LIVE_PRESS_MAX) {
+        s->live_press[s->live_press_n++] = (CDJ400LivePress) {
+            .off = off,
+            .mask = (uint8_t)val,
+            .held = !strcmp(op, "hold"),
+            .at_ms = now_ms,
+            .dur_ms = dur ? dur : FPGA_HOLD_DEFAULT_MS,
+        };
+    }
+}
+
+static void fpga_drain_keys(CDJ400FPGAState *s, int64_t now_ms)
+{
+    char msg[64];
+    ssize_t n;
+
+    if (s->key_fd < 0) {
+        return;
+    }
+    while ((n = recv(s->key_fd, msg, sizeof(msg) - 1, 0)) > 0) {
+        msg[n] = '\0';
+        fpga_feed_key(s, msg, now_ms);
+    }
+}
+
 static void fpga_build_rx_packet(CDJ400FPGAState *s)
 {
     uint8_t pkt[FPGA_RX_WORDS * 2] = { 0 };
@@ -301,8 +428,14 @@ static void fpga_build_rx_packet(CDJ400FPGAState *s)
     pkt[0] = 0x01;
     pkt[1] = 0x00;
 
+    memcpy(pkt + 2, s->lvl + 2, 10);
+
     if (s->rx_frames > 0) {
+        int64_t now_ms = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / SCALE_MS;
+
         fpga_eval_runtime_keys(s, &w6, &w7, &w8, &b18);
+        fpga_drain_keys(s, now_ms);
+        fpga_live_prune(s, now_ms);
     }
 
     pkt[12] = w6 >> 8;
@@ -312,6 +445,9 @@ static void fpga_build_rx_packet(CDJ400FPGAState *s)
     pkt[16] = w8 >> 8;
     pkt[17] = w8 & 0xff;
     pkt[18] = b18;
+    for (unsigned i = 0; i < s->live_press_n; i++) {
+        pkt[s->live_press[i].off] |= s->live_press[i].mask;
+    }
     pkt[19] = panel_checksum(pkt, 19);
 
     /* Runtime RX trailer checked in panel_rx_4a000 */
@@ -327,16 +463,21 @@ static void fpga_build_rx_packet(CDJ400FPGAState *s)
     s->rx_frames++;
 }
 
-static void fpga_log_tx_frame(CDJ400FPGAState *s)
+static void fpga_tx_bytes(const CDJ400FPGAState *s, uint8_t *bytes)
 {
-    char ascii[128];
-    int n = 0;
-    uint8_t bytes[FPGA_TX_WORDS * 2];
-
     for (int i = 0; i < FPGA_TX_WORDS; i++) {
         bytes[i * 2] = (s->tx_buf[i] >> 8) & 0xff;
         bytes[i * 2 + 1] = s->tx_buf[i] & 0xff;
     }
+}
+
+static void fpga_log_tx_frame(CDJ400FPGAState *s)
+{
+    char ascii[128];
+    int n = 0;
+    uint8_t bytes[FPGA_TX_BYTES];
+
+    fpga_tx_bytes(s, bytes);
 
     for (int i = 0; i < (int)sizeof(bytes) && n < (int)sizeof(ascii) - 1; i++) {
         uint8_t c = bytes[i];
@@ -421,7 +562,11 @@ static void cdj400_fpga_write(void *opaque, hwaddr off, uint64_t val,
         if (s->tx_idx < ARRAY_SIZE(s->tx_buf)) {
             s->tx_buf[s->tx_idx++] = val & 0xffff;
             if (s->tx_idx == FPGA_TX_WORDS) {
+                uint8_t frame[FPGA_TX_BYTES];
+
                 s->tx_frames++;
+                fpga_tx_bytes(s, frame);
+                cdj_pnl_stateout(frame, sizeof(frame));
                 if (s->tx_frames == 1 ||
                     memcmp(s->last_tx, s->tx_buf, sizeof(s->last_tx)) != 0) {
                     memcpy(s->last_tx, s->tx_buf, sizeof(s->last_tx));
@@ -475,6 +620,10 @@ static void cdj400_fpga_reset(DeviceState *dev)
     memset(s->tx_buf, 0, sizeof(s->tx_buf));
     memset(s->last_tx, 0, sizeof(s->last_tx));
     memset(s->regs, 0, sizeof(s->regs));
+    memset(s->lvl, 0, sizeof(s->lvl));
+    s->live_press_n = 0;
+    /* w2 wiper and w3 centre reference: tempo 0.00 % (w3 == 0 blanks it). */
+    s->lvl[4] = s->lvl[6] = FPGA_TEMPO_CENTRE >> 8;
     s->regs[1] = FPGA_AUDIO_IRQ_MASK;
     s->audio_fraction = 0;
     s->audio_last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
@@ -491,6 +640,7 @@ static void cdj400_fpga_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->iomem, OBJECT(s), &cdj400_fpga_ops, s,
                           "cdj400.fpga", CDJ400_FPGA_SIZE);
     sysbus_init_mmio(SYS_BUS_DEVICE(s), &s->iomem);
+    s->key_fd = cdj_panelkey_bind(getenv(CDJ_PANELKEY_ENV));
     s->audio_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, fpga_audio_tick, s);
 }
 

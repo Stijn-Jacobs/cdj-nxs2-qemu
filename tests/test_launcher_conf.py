@@ -64,3 +64,18 @@ def test_bash_sources_what_it_writes():
     script = conf.render(v) + 'printf "%s|%s" "$CDJ_MIDI_PYTHON" "$CDJ_NAME"\n'
     out = subprocess.run([host.find_bash(), "-c", script], capture_output=True, text=True).stdout
     assert out == "/c/Program Files/Python311/python.exe|club"
+
+
+@pytest.mark.skipif(not os.path.isfile(os.path.join(EMU, "extract", "cdj400", "flash_cdj400.bin")),
+                    reason="no CDJ-400 firmware installed")
+def test_cdj400_app_launch_gives_deck_and_app_the_same_panel_ports():
+    import re
+    r = subprocess.run(["bash", os.path.join(EMU, "start.sh"), "--model", "cdj400", "--app", "--dry-run"],
+                       capture_output=True, text=True, cwd=EMU)
+    lines = (r.stdout + r.stderr).splitlines()
+    run = next(l for l in lines if l.startswith("would run:"))
+    app = next(l for l in lines if l.startswith("with:"))
+    key = re.search(r"CDJ_PANEL_KEYSOCK=(\d+)", run).group(1)
+    state = re.search(r"CDJ_PANEL_STATESOCK=(\d+)", run).group(1)
+    assert "--model cdj400" in app
+    assert "--panel-port %s" % key in app and "--state-port %s" % state in app

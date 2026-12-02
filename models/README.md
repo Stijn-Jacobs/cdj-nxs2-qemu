@@ -54,7 +54,7 @@ rest (see the status table in `README.md`).
 | `MODEL_DSP_ISR_FAST` | `1` keeps the DSP's interrupt handlers on the core's fast store paths while the skip is armed (`C66X_IDLE_ISR_FAST`) |
 | `MODEL_DSP_GEN_ARGS` | generator options that model's DSP program needs, added to the common set in `build_dsp_module.sh` |
 | `MODEL_RIG_ENV` | a `rig` model: `NAME=value` words the rig exports unless the caller already set them (the knobs whose NXS2 addresses do not hold in that model's MAIN) |
-| `MODEL_APP_FACE` | a `deck` model the virtual deck app can draw: the face file in `app/faces/` (`<name>.json`). Without it `./start.sh --app` falls back to the plain window |
+| `MODEL_APP_FACE` | a `deck` model the virtual deck app can draw: the face file in `app/faces/` (`<name>.json`, or `<name>/face.json` for a face with its artwork beside it). Without it `./start.sh --app` falls back to the plain window |
 | `MODEL_TABLET_PEER` | `1`: the rig also starts `scripts/net/tablet_peer.py` on the Pro DJ Link segment (a player that forwards its browse keys to a tablet until one tells it not to) |
 | `MODEL_IDLE_S`, `MODEL_LOAD_STEPS` | how a `deck` model reaches its snapshot points (`SNAPSHOT=idle\|loaded`): seconds from power-on to the settled screen, then the `;`-separated steps that load a track (`sendkey <key> <ms>`, `key <panel payload>`, `wait <s>`; see `scripts/run/snapshot_deck.py`) |
 

@@ -1,20 +1,22 @@
-# CDJ-400 faceplate draft
+# CDJ-400 faceplate and display
 
-- `faceplate.svg` is the deck artwork with a blank display window. Button
-  groups use `data-control` values matching the control names in `face.json`.
-- `face.json` follows the CDJ-350 and CDJ-850 face geometry conventions.
-  Coordinates are in millimetres from the upper-left corner. Control positions
-  are estimated from the references. Input and lamp bindings are omitted.
-- `display.svg` is a static lit sample of the DEL1064 VFD. Its 800 × 320 view
-  box fits the `screen` rectangle in `face.json`. IDs identify the numeric
-  digits, annunciators, playing-address bars, and 12 text cells. Within a group,
+- `faceplate.svg` depicts the standard silver CDJ-400 with a blank VFD
+  window and an unbranded lower panel. Button groups use `data-control`
+  values matching the control names in `face.json`.
+- `face.json` records the deck geometry in millimetres from the upper-left
+  corner. The major controls are scaled from the service manual's top view.
+- `display.svg` shows the DEL1064 VFD with the BUBBLE-HOLD playback sample
+  from the product photo. Its 800 × 320 view box fits the 84 × 33.6 mm
+  `screen` rectangle in `face.json` at (67, 25.6). IDs identify the digits,
+  annunciators, 32 playing-address bars, and 12 text cells. Within a group,
   `data-segment`, `data-half`, and `data-dot` identify individual elements.
   Numeric and matrix indices run left to right, and dot coordinates are
-  one-based row and column. The SVG IDs describe visual positions only.
+  one-based row and column.
 
-The files are staged here for later integration. The face selector and CDJ-400
-model configuration do not load this directory.
+The app loads these files: `app/svgart.py` draws `faceplate.svg`, and
+`app/vfd400.py` lights `display.svg` from the panel TX frame.
 
-References are the [Audiofanzine product photo](https://img.audiofanzine.com/images/u/product/normal/pioneer-cdj-400-64165.png)
-for appearance and the CDJ-400 service manual (PDF pages 28–29, printed
-pages 25–26) for the controls and VFD layout.
+References include the CDJ-400 service manual RRV3679 (printed pages 25–26)
+for control geometry and VFD segments, and photos for finishes, legends,
+and illumination. [Product photo](https://img.audiofanzine.com/images/u/product/normal/pioneer-cdj-400-64165.png)
+and [overhead photo](https://ec.treasure-f.com/item/1006621023915006).

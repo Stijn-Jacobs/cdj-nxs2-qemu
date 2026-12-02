@@ -9,13 +9,17 @@ manufacturer's logos and names are not drawn.
 """
 
 import math
+import os
+from functools import lru_cache
 
-from PIL import Image, ImageChops, ImageEnhance
+from PIL import Image, ImageChops, ImageEnhance, ImageFilter
 
 import art as ART
 import layout as L
+import svgart
 from art import Painter
 from cdj850_panel import CUE_SEGMENTS, JOG_FRAMES
+from face import UNITS_PER_MM as L_MM
 
 LEFT_PLATE = (46, 46, 47)
 RIGHT_PLATE = (32, 32, 33)
@@ -562,6 +566,218 @@ class CDJ850Art(FaceArt):
         p.text((x0 + x1) / 2, (y0 + y1) / 2 + int(down), key.label, key.font, color, bold=True)
 
 
+@lru_cache(maxsize=None)
+def _faceplate(path):
+    return svgart.Svg(path)
+
+
+def _shift(dx, dy):
+    return (1, 0, 0, 1, dx, dy)
+
+
+class CDJ400Art(FaceArt):
+    """The CDJ-400, drawn from faces/cdj400/faceplate.svg (svgart.py).
+
+    The artwork is the face: the body is the faceplate with every control at
+    rest, and a control's sprite is its own group of the file drawn again lit
+    or pressed. A lamp is one element of its control: lit it keeps the
+    colour the file gives it, with a glow; unlit it is the same colour mixed
+    towards its housing (the three effect lamps have their unlit colour in the
+    file). The jog is the file's jog-wheel group in three parts, so that its
+    grip scallops alone turn; the cap on the tempo slider is the file's
+    tempo-cap.
+    """
+
+    SVG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "faces", "cdj400", "faceplate.svg")
+    JOG_PHASES = 15                     # the grips repeat every 15 degrees
+    PRESS = 0.25                        # mm a pressed control sinks
+    DARK = (30, 26, 24)                 # what an unlit lamp fades towards
+    FADE = 0.62
+    # control -> (colour lit if the file draws it unlit, colour unlit if the file
+    # sets it, glow colour)
+    LAMPS = {
+        "JET / BUBBLE": (None, (0x75, 0x33, 0x31), (255, 133, 89)),
+        "ROLL / TRANS": ((255, 133, 89), None, (255, 133, 89)),
+        "WAH": ((255, 133, 89), None, (255, 133, 89)),
+        "DIRECTION REV": (None, None, (255, 120, 90)),
+        "VINYL MODE": (None, None, (110, 150, 255)),
+        "LOOP IN": (None, None, (255, 205, 90)),
+        "LOOP OUT": (None, None, (255, 205, 90)),
+        "RELOOP / EXIT": (None, None, (255, 205, 90)),
+        "MASTER TEMPO": (None, None, (255, 120, 70)),
+        "CUE": (None, None, (255, 190, 80)),
+        "PLAY/PAUSE": (None, None, (190, 235, 90)),
+    }
+
+    def __init__(self, scale, face, deck_label):
+        super().__init__(scale, face, deck_label)
+        self.SLIDER_CAP = face.slider[3:]
+        self.svg = _faceplate(self.SVG)
+        self.k = scale * L_MM                  # pixels a millimetre
+        self.ss = 3 if self.k < 4 else 2
+        self.controls = self.svg.controls()
+        self.lamps = {name: self._lamp_nodes(name, self.controls[name]) for name in self.LAMPS}
+        wheel = self.svg.ids["jog-wheel"]
+        parts = list(wheel)
+        grips = next(n for n in parts if self.svg.tag(n) == "g")
+        platter = next(n for n in parts if n.get("fill") == "url(#platter)")
+        self.jog_parts = (parts[:parts.index(grips)], grips,
+                          parts[parts.index(grips) + 1:parts.index(platter)],
+                          parts[parts.index(platter):])
+        self.cap_node = self.svg.ids["tempo-cap"]
+
+    def _lamp_nodes(self, name, group):
+        svg = self.svg
+        rects, circles, texts = svg.find(group, "rect"), svg.find(group, "circle"), svg.find(group, "text")
+        if name in ("JET / BUBBLE", "ROLL / TRANS", "WAH"):
+            return [rects[-1]]
+        if name in ("DIRECTION REV", "VINYL MODE"):
+            return texts
+        if name in ("LOOP IN", "LOOP OUT"):
+            return circles[1:]
+        return circles if name != "RELOOP / EXIT" else circles[-1:]
+
+    # -- drawing --------------------------------------------------------------
+
+    def _draw(self, box, nodes=None, skip=None, paint=None, extra=None, dash=None):
+        """The faceplate (or `nodes` of it) over a box in face units, RGBA,
+        on the pixel grid the box's corners round to. Returns (image, position)."""
+        x0, y0 = round(box[0] * self.scale), round(box[1] * self.scale)
+        x1, y1 = round(box[2] * self.scale), round(box[3] * self.scale)
+        size = (max(1, x1 - x0), max(1, y1 - y0))
+        mm = (x0 / self.k, y0 / self.k, (x0 + size[0]) / self.k, (y0 + size[1]) / self.k)
+        img = self.svg.render(mm, self.k, self.ss, nodes, skip, paint, extra, size, dash)
+        return img, (x0, y0)
+
+    def _look(self, lit=()):
+        """paint(): the lamps of every control, those named in `lit` on."""
+        def paint(node, prop, p):
+            for name, nodes in self.lamps.items():
+                if node in nodes:
+                    on, off, _ = self.LAMPS[name]
+                    if name in lit:
+                        return ("color", on) if on else p
+                    return ("color", off) if off else svgart.tint(p, self.DARK, self.FADE)
+            return p
+        return paint
+
+    def body(self, keys_rest=None):
+        parts = {self.svg.ids["jog-wheel"], self.cap_node, self.controls["ROTARY PUSH"]}
+        img, _ = self._draw((0, 0) + tuple(self.face.size),
+                            skip=lambda n: n in parts, paint=self._look())
+        p = Painter((0, 0) + tuple(self.face.size), self.scale)
+        cx = self.face.jog[0]
+        p.text(cx, 284.5 * L_MM, self.deck_label, 3.6 * L_MM, (150, 154, 160), bold=True)
+        img.alpha_composite(p.finish())
+        body = Image.new("RGB", img.size, (4, 4, 5))
+        body.paste(img, mask=img.getchannel("A"))
+        if self.face.slider_off is None:
+            body.paste(self.slider_cap(), self.cap_pos(0.5), self.slider_cap())
+        return body
+
+    # The jog: what is under the grips, the grips (turned), what is over them.
+
+    def jog_box(self):
+        x, y, _ = self.face.jog
+        r = 75.8 * L_MM
+        return (x - r, y - r, x + r, y + r)
+
+    def jog_sprite(self, phase):
+        phase = int(phase) % self.JOG_PHASES
+        if ("jog", phase) not in self._sprites:
+            under, grips, over, _ = self.jog_parts
+            box = self.jog_box()
+            if "jog-fixed" not in self._sprites:
+                self._sprites["jog-fixed"] = (self._draw(box, under), self._draw(box, over)[0])
+            (img, pos), top = self._sprites["jog-fixed"]
+            img = img.copy()
+            img.alpha_composite(self._draw(box, [grips], extra={grips: svgart.parse_transform(f"rotate({phase})")})[0])
+            img.alpha_composite(top)
+            self._sprites["jog", phase] = (img, pos)
+        return self._sprites["jog", phase]
+
+    def centre_sprite(self, live):
+        if "centre" not in self._sprites:
+            x, y, _ = self.face.jog
+            r = 58 * L_MM
+            self._sprites["centre"] = self._draw((x - r, y - r, x + r, y + r), self.jog_parts[3])
+        return self._sprites["centre"]
+
+    def jog_display_sprite(self, display):
+        raise NotImplementedError("the CDJ-400's jog has no display")
+
+    # The rotary selector: its serrated ring turns with the detents.
+
+    def select_sprite(self, phase, down):
+        phase = int(phase) % 12
+        key = ("select", phase, down)
+        if key not in self._sprites:
+            group = self.controls["ROTARY PUSH"]
+            ring = next(n for n in self.svg.find(group, "circle") if n.get("stroke-dasharray"))
+            x, y = self.face.rotary
+            r = (self.face.rotary_radius + 2 * L_MM)
+            img, pos = self._draw((x - r, y - r, x + r, y + r), [group],
+                                  extra={group: _shift(0, self.PRESS if down else 0)},
+                                  dash={ring: phase * 3.4})
+            self._sprites[key] = (self._pressed(img) if down else img, pos)
+        return self._sprites[key]
+
+    @staticmethod
+    def _pressed(img):
+        r, g, b, a = img.split()
+        rgb = ImageEnhance.Brightness(Image.merge("RGB", (r, g, b))).enhance(0.8)
+        return Image.merge("RGBA", (*rgb.split(), a))
+
+    # The tempo slider's cap.
+
+    def slider_cap(self):
+        if "cap" not in self._sprites:
+            x, top, bottom = self.face.slider[:3]
+            cap_w, cap_h = self.SLIDER_CAP
+            pos = self.cap_pos(0.5)
+            box = (pos[0] / self.scale, pos[1] / self.scale,
+                   pos[0] / self.scale + cap_w + 8, pos[1] / self.scale + cap_h + 8)
+            # The cap, drawn at the middle of the travel where the file has it.
+            self._sprites["cap"] = self._draw(box, [self.cap_node])
+        return self._sprites["cap"][0]
+
+    # -- keys -----------------------------------------------------------------
+
+    def key_sprite(self, key, lit, down, look):
+        k = (key.name, lit, down)
+        if k not in self._sprites:
+            self._sprites[k] = self._key_image(key, lit, down)
+        return self._sprites[k]
+
+    def _key_image(self, key, lit, down):
+        group = self.controls[key.name]
+        box = self.key_box(self.keys[key.name])
+        lit = {key.name} if lit and key.name in self.LAMPS else set()
+        img, pos = self._draw(box, [group], paint=self._look(lit),
+                              extra={group: _shift(0, self.PRESS)} if down else None)
+        if down:
+            img = self._pressed(img)
+        if lit:
+            glow = self._glow(key.name, box, group, down)
+            glow.alpha_composite(img)
+            img = glow
+        return img, pos
+
+    def _glow(self, name, box, group, down):
+        """The lamp's light round it: its shape alone, blurred, in the lamp's colour."""
+        nodes = set(self.lamps[name])
+        colour = self.LAMPS[name][2]
+        shapes = {"rect", "circle", "ellipse", "path", "text"}
+        img, _ = self._draw(box, [group], skip=lambda n: self.svg.tag(n) in shapes and n not in nodes,
+                            paint=lambda n, prop, p: ("color", colour),
+                            extra={group: _shift(0, self.PRESS)} if down else None)
+        alpha = img.getchannel("A").filter(ImageFilter.GaussianBlur(1.1 * self.k))
+        alpha = alpha.point(lambda v: min(255, round(v * 1.6)))
+        out = Image.new("RGBA", img.size, (*colour, 0))
+        out.putalpha(alpha.point(lambda v: round(v * 0.85)))
+        return out
+
+
 def make_face_art(scale, face, deck_label):
-    art_class = CDJ850Art if face.title == "CDJ-850" else FaceArt
-    return art_class(scale, face, deck_label)
+    classes = {"CDJ-400": CDJ400Art, "CDJ-850": CDJ850Art}
+    return classes.get(face.title, FaceArt)(scale, face, deck_label)

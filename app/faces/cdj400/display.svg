@@ -1,808 +1,820 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="320" viewBox="0 0 800 320" role="img">
-<title>CDJ-400 VFD display sample</title>
+<title>CDJ-400 DEL1064 VFD playback sample</title>
 <defs>
-  <linearGradient id="glass" x2="0%" y2="100%"><stop stop-color="#151a20"/><stop offset="1" stop-color="#090c10"/></linearGradient>
-  <rect id="dot" width="4.8" height="4.8" rx=".7"/>
-  <rect id="bar-half" width="7.5" height="9.5" rx=".6"/>
-  <path id="seg-a" d="M5 0H25L28 3L24 6H8L3 3Z"/>
-  <path id="seg-b" d="M26 7L30 4V21L27 25L24 21V10Z"/>
-  <path id="seg-c" d="M27 27L30 31V47L26 51L24 46V31Z"/>
-  <path id="seg-d" d="M7 47H23L26 51L22 54H4L1 51Z"/>
-  <path id="seg-e" d="M3 27L6 31V45L0 49V32Z"/>
-  <path id="seg-f" d="M3 5L6 9V21L3 25L0 22V9Z"/>
-  <path id="seg-g" d="M7 24H23L26 26L23 29H7L4 26Z"/>
+  <linearGradient id="glass" x2=".16" y2="1">
+    <stop stop-color="#151214"/>
+    <stop offset=".46" stop-color="#22191b"/>
+    <stop offset="1" stop-color="#171416"/>
+  </linearGradient>
+  <rect id="dot" width="5.65" height="5.8" rx=".38"/>
+  <rect id="bar-half" width="7.5" height="10.8" rx=".52"/>
+  <path id="seg-a" d="M3.3 0H26.7L23.1 3.9H7Z"/>
+  <path id="seg-b" d="M25.2 4.1L29 0.8V24.3L27 25.9L25.2 24Z"/>
+  <path id="seg-c" d="M27 27.1L29 29V53.2L25.2 49.8V29.5Z"/>
+  <path id="seg-d" d="M7 50.1H23.1L26.7 54H3.3Z"/>
+  <path id="seg-e" d="M2 27.1L3.8 29.5V49.8L0 53.2V29Z"/>
+  <path id="seg-f" d="M0 .8L3.8 4.1V24L2 25.9L0 24.3Z"/>
+  <path id="seg-g" d="M5.2 24.9H23.8L25.3 26.9L23.8 28.9H5.2L3.7 26.9Z"/>
 </defs>
-<rect x="0" y="0" width="800" height="320" rx="17" fill="#080a0c" />
-<rect x="8" y="8" width="784" height="304" rx="12" fill="url(#glass)" stroke="#282e36" stroke-width="2"/>
-<g id="track">
-<g id="track-1" transform="translate(40 57) scale(1) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#26343c"/>
-  <use href="#seg-b" data-segment="b" fill="#26343c"/>
-  <use href="#seg-c" data-segment="c" fill="#26343c"/>
-  <use href="#seg-d" data-segment="d" fill="#26343c"/>
-  <use href="#seg-e" data-segment="e" fill="#26343c"/>
-  <use href="#seg-f" data-segment="f" fill="#26343c"/>
-  <use href="#seg-g" data-segment="g" fill="#26343c"/>
+<rect width="800" height="320" rx="6.2" fill="url(#glass)"/>
+<g fill="#d9e8e9">
+  <g id="track">
+    <g id="track-1" transform="translate(73 54) scale(1.06 1.28) skewX(-7)">
+      <use href="#seg-a" data-segment="a" fill="#2b2226"/>
+      <use href="#seg-b" data-segment="b" fill="#2b2226"/>
+      <use href="#seg-c" data-segment="c" fill="#2b2226"/>
+      <use href="#seg-d" data-segment="d" fill="#2b2226"/>
+      <use href="#seg-e" data-segment="e" fill="#2b2226"/>
+      <use href="#seg-f" data-segment="f" fill="#2b2226"/>
+      <use href="#seg-g" data-segment="g" fill="#2b2226"/>
+    </g>
+    <g id="track-2" transform="translate(116 54) scale(1.06 1.28) skewX(-7)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g" fill="#2b2226"/>
+    </g>
+    <g id="track-3" transform="translate(158 54) scale(1.06 1.28) skewX(-7)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d" fill="#2b2226"/>
+      <use href="#seg-e" data-segment="e" fill="#2b2226"/>
+      <use href="#seg-f" data-segment="f" fill="#2b2226"/>
+      <use href="#seg-g" data-segment="g" fill="#2b2226"/>
+    </g>
+  </g>
+  <g id="minutes">
+    <g id="minutes-1" transform="translate(210 71) scale(0.84 0.97) skewX(-7)">
+      <use href="#seg-a" data-segment="a" fill="#2b2226"/>
+      <use href="#seg-b" data-segment="b" fill="#2b2226"/>
+      <use href="#seg-c" data-segment="c" fill="#2b2226"/>
+      <use href="#seg-d" data-segment="d" fill="#2b2226"/>
+      <use href="#seg-e" data-segment="e" fill="#2b2226"/>
+      <use href="#seg-f" data-segment="f" fill="#2b2226"/>
+      <use href="#seg-g" data-segment="g" fill="#2b2226"/>
+    </g>
+    <g id="minutes-2" transform="translate(248 71) scale(0.84 0.97) skewX(-7)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g" fill="#2b2226"/>
+    </g>
+    <g id="minutes-3" transform="translate(286 71) scale(0.84 0.97) skewX(-7)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e" fill="#2b2226"/>
+      <use href="#seg-f" data-segment="f" fill="#2b2226"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+  </g>
+  <g id="seconds">
+    <g id="seconds-1" transform="translate(360 71) scale(0.84 0.97) skewX(-7)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e" fill="#2b2226"/>
+      <use href="#seg-f" data-segment="f" fill="#2b2226"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+    <g id="seconds-2" transform="translate(398 71) scale(0.84 0.97) skewX(-7)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b" fill="#2b2226"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e" fill="#2b2226"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+  </g>
+  <g id="frames">
+    <g id="frames-1" transform="translate(454 71) scale(0.84 0.97) skewX(-7)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c" fill="#2b2226"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f" fill="#2b2226"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+    <g id="frames-2" transform="translate(491 71) scale(0.84 0.97) skewX(-7)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b" fill="#2b2226"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e" fill="#2b2226"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+  </g>
+  <g id="tempo">
+    <g id="tempo-1" transform="translate(586 73) scale(0.81 0.93) skewX(-7)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g" fill="#2b2226"/>
+    </g>
+    <g id="tempo-2" transform="translate(622 73) scale(0.81 0.93) skewX(-7)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g" fill="#2b2226"/>
+    </g>
+    <g id="tempo-3" transform="translate(658 73) scale(0.81 0.93) skewX(-7)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g" fill="#2b2226"/>
+    </g>
+  </g>
+  <g id="bpm">
+    <g id="bpm-1" transform="translate(587 135) scale(0.7 0.79) skewX(-7)">
+      <use href="#seg-a" data-segment="a" fill="#2b2226"/>
+      <use href="#seg-b" data-segment="b" fill="#2b2226"/>
+      <use href="#seg-c" data-segment="c" fill="#2b2226"/>
+      <use href="#seg-d" data-segment="d" fill="#2b2226"/>
+      <use href="#seg-e" data-segment="e" fill="#2b2226"/>
+      <use href="#seg-f" data-segment="f" fill="#2b2226"/>
+      <use href="#seg-g" data-segment="g" fill="#2b2226"/>
+    </g>
+    <g id="bpm-2" transform="translate(615 135) scale(0.7 0.79) skewX(-7)">
+      <use href="#seg-a" data-segment="a" fill="#2b2226"/>
+      <use href="#seg-b" data-segment="b" fill="#2b2226"/>
+      <use href="#seg-c" data-segment="c" fill="#2b2226"/>
+      <use href="#seg-d" data-segment="d" fill="#2b2226"/>
+      <use href="#seg-e" data-segment="e" fill="#2b2226"/>
+      <use href="#seg-f" data-segment="f" fill="#2b2226"/>
+      <use href="#seg-g" data-segment="g" fill="#2b2226"/>
+    </g>
+    <g id="bpm-3" transform="translate(643 135) scale(0.7 0.79) skewX(-7)">
+      <use href="#seg-a" data-segment="a" fill="#2b2226"/>
+      <use href="#seg-b" data-segment="b" fill="#2b2226"/>
+      <use href="#seg-c" data-segment="c" fill="#2b2226"/>
+      <use href="#seg-d" data-segment="d" fill="#2b2226"/>
+      <use href="#seg-e" data-segment="e" fill="#2b2226"/>
+      <use href="#seg-f" data-segment="f" fill="#2b2226"/>
+      <use href="#seg-g" data-segment="g" fill="#2b2226"/>
+    </g>
+  </g>
+  <g id="tempo-leading-one" transform="translate(551 73) scale(0.81 0.93) skewX(-7)">
+    <use href="#seg-b" data-segment="b" fill="#2b2226"/>
+    <use href="#seg-c" data-segment="c" fill="#2b2226"/>
+  </g>
+  <g id="tempo-sign" fill="#2b2226" transform="translate(550 97)">
+    <path d="M-1.6-8h3.2v5h5v3.2h-5v5h-3.2v-5h-5V-3h5Z"/>
+    <path d="M-6.6 8H6.6v3.2H-6.6Z"/>
+  </g>
+  <circle id="separator-1" cx="342" cy="84" r="2.15"/>
+  <circle id="separator-2" cx="342" cy="109" r="2.15"/>
+  <circle id="separator-3" cx="614" cy="121" r="2.1"/>
+  <circle id="separator-4" cx="650" cy="121" r="2.1" fill="#2b2226"/>
 </g>
-<g id="track-2" transform="translate(78 57) scale(1) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#c5e1e9"/>
-  <use href="#seg-c" data-segment="c" fill="#c5e1e9"/>
-  <use href="#seg-d" data-segment="d" fill="#c5e1e9"/>
-  <use href="#seg-e" data-segment="e" fill="#c5e1e9"/>
-  <use href="#seg-f" data-segment="f" fill="#c5e1e9"/>
-  <use href="#seg-g" data-segment="g" fill="#26343c"/>
+<g fill="none" stroke-width="1.7">
+  <rect id="auto-cue-outline" x="73" y="153.8" width="88.2" height="29" rx="2.6" stroke="#2b2226"/>
+  <rect id="bpm-outline" x="576" y="129.7" width="100.1" height="54.4" rx="3.1" stroke="#a3b5b7"/>
+  <rect id="tempo-range-outline" x="685" y="99.15" width="43" height="66.7" rx="2.7" stroke="#8f442f"/>
 </g>
-<g id="track-3" transform="translate(116 57) scale(1) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#c5e1e9"/>
-  <use href="#seg-c" data-segment="c" fill="#c5e1e9"/>
-  <use href="#seg-d" data-segment="d" fill="#26343c"/>
-  <use href="#seg-e" data-segment="e" fill="#26343c"/>
-  <use href="#seg-f" data-segment="f" fill="#26343c"/>
-  <use href="#seg-g" data-segment="g" fill="#26343c"/>
+<g font-family="Arial, Helvetica, sans-serif" font-weight="600" text-anchor="middle" fill="#d9e8e9">
+  <text id="remain" x="247" y="65" font-size="13.4" letter-spacing="1" fill="#2b2226">REMAIN</text>
+  <text id="minutes-unit" x="325" y="65" font-size="13">M</text>
+  <text id="seconds-unit" x="433" y="65" font-size="13">S</text>
+  <text id="frames-unit" x="525" y="65" font-size="13">F</text>
+  <text id="tempo-label" x="583" y="65" font-size="13.4" letter-spacing="1">TEMPO</text>
+  <text id="master-tempo" x="642" y="65" font-size="13.4" letter-spacing="0.8" fill="#dc593d">MT</text>
+  <text id="wide" x="698" y="65" font-size="13.4" letter-spacing="1" fill="#2b2226">WIDE</text>
+  <text id="tempo-percent" x="697" y="93.5" font-size="23">%</text>
+  <text id="memory" x="127.5" y="143.5" font-size="17" letter-spacing="1.14" fill="#2b2226">MEMORY</text>
+  <text id="auto-cue" x="117.1" y="175.2" font-size="17.2" letter-spacing="1.2" fill="#2b2226">A.CUE</text>
+  <text id="range-16" x="706.5" y="119" font-size="15.2" letter-spacing="0.3" fill="#342022">±16</text>
+  <text id="range-10" x="706.5" y="140" font-size="15.2" letter-spacing="0.3" fill="#dc593d">±10</text>
+  <text id="range-6" x="706.5" y="161" font-size="15.2" letter-spacing="0.3" fill="#342022">±6</text>
+  <text id="bpm-label" x="707" y="185.8" font-size="14.4" letter-spacing="1.2">BPM</text>
 </g>
-</g>
-<g id="minutes">
-<g id="minutes-1" transform="translate(188 60) scale(0.91) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#26343c"/>
-  <use href="#seg-b" data-segment="b" fill="#26343c"/>
-  <use href="#seg-c" data-segment="c" fill="#26343c"/>
-  <use href="#seg-d" data-segment="d" fill="#26343c"/>
-  <use href="#seg-e" data-segment="e" fill="#26343c"/>
-  <use href="#seg-f" data-segment="f" fill="#26343c"/>
-  <use href="#seg-g" data-segment="g" fill="#26343c"/>
-</g>
-<g id="minutes-2" transform="translate(223 60) scale(0.91) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#c5e1e9"/>
-  <use href="#seg-c" data-segment="c" fill="#c5e1e9"/>
-  <use href="#seg-d" data-segment="d" fill="#c5e1e9"/>
-  <use href="#seg-e" data-segment="e" fill="#c5e1e9"/>
-  <use href="#seg-f" data-segment="f" fill="#c5e1e9"/>
-  <use href="#seg-g" data-segment="g" fill="#26343c"/>
-</g>
-<g id="minutes-3" transform="translate(258 60) scale(0.91) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#c5e1e9"/>
-  <use href="#seg-c" data-segment="c" fill="#c5e1e9"/>
-  <use href="#seg-d" data-segment="d" fill="#c5e1e9"/>
-  <use href="#seg-e" data-segment="e" fill="#26343c"/>
-  <use href="#seg-f" data-segment="f" fill="#26343c"/>
-  <use href="#seg-g" data-segment="g" fill="#c5e1e9"/>
-</g>
-</g>
-<g id="seconds">
-<g id="seconds-1" transform="translate(319 60) scale(0.91) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#c5e1e9"/>
-  <use href="#seg-c" data-segment="c" fill="#c5e1e9"/>
-  <use href="#seg-d" data-segment="d" fill="#c5e1e9"/>
-  <use href="#seg-e" data-segment="e" fill="#26343c"/>
-  <use href="#seg-f" data-segment="f" fill="#26343c"/>
-  <use href="#seg-g" data-segment="g" fill="#c5e1e9"/>
-</g>
-<g id="seconds-2" transform="translate(354 60) scale(0.91) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#26343c"/>
-  <use href="#seg-c" data-segment="c" fill="#c5e1e9"/>
-  <use href="#seg-d" data-segment="d" fill="#c5e1e9"/>
-  <use href="#seg-e" data-segment="e" fill="#26343c"/>
-  <use href="#seg-f" data-segment="f" fill="#c5e1e9"/>
-  <use href="#seg-g" data-segment="g" fill="#c5e1e9"/>
-</g>
-</g>
-<g id="frames">
-<g id="frames-1" transform="translate(415 60) scale(0.91) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#c5e1e9"/>
-  <use href="#seg-c" data-segment="c" fill="#26343c"/>
-  <use href="#seg-d" data-segment="d" fill="#c5e1e9"/>
-  <use href="#seg-e" data-segment="e" fill="#c5e1e9"/>
-  <use href="#seg-f" data-segment="f" fill="#26343c"/>
-  <use href="#seg-g" data-segment="g" fill="#c5e1e9"/>
-</g>
-<g id="frames-2" transform="translate(450 60) scale(0.91) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#26343c"/>
-  <use href="#seg-c" data-segment="c" fill="#c5e1e9"/>
-  <use href="#seg-d" data-segment="d" fill="#c5e1e9"/>
-  <use href="#seg-e" data-segment="e" fill="#26343c"/>
-  <use href="#seg-f" data-segment="f" fill="#c5e1e9"/>
-  <use href="#seg-g" data-segment="g" fill="#c5e1e9"/>
-</g>
-</g>
-<g id="tempo-leading-one" transform="translate(550 61) scale(.9) skewX(-5)">
-  <use href="#seg-b" data-segment="b" fill="#26343c"/>
-  <use href="#seg-c" data-segment="c" fill="#26343c"/>
-</g>
-<g id="tempo">
-<g id="tempo-1" transform="translate(585 61) scale(0.9) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#c5e1e9"/>
-  <use href="#seg-c" data-segment="c" fill="#c5e1e9"/>
-  <use href="#seg-d" data-segment="d" fill="#c5e1e9"/>
-  <use href="#seg-e" data-segment="e" fill="#c5e1e9"/>
-  <use href="#seg-f" data-segment="f" fill="#c5e1e9"/>
-  <use href="#seg-g" data-segment="g" fill="#26343c"/>
-</g>
-<g id="tempo-2" transform="translate(620 61) scale(0.9) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#c5e1e9"/>
-  <use href="#seg-c" data-segment="c" fill="#c5e1e9"/>
-  <use href="#seg-d" data-segment="d" fill="#c5e1e9"/>
-  <use href="#seg-e" data-segment="e" fill="#c5e1e9"/>
-  <use href="#seg-f" data-segment="f" fill="#c5e1e9"/>
-  <use href="#seg-g" data-segment="g" fill="#26343c"/>
-</g>
-<g id="tempo-3" transform="translate(655 61) scale(0.9) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#c5e1e9"/>
-  <use href="#seg-c" data-segment="c" fill="#c5e1e9"/>
-  <use href="#seg-d" data-segment="d" fill="#c5e1e9"/>
-  <use href="#seg-e" data-segment="e" fill="#c5e1e9"/>
-  <use href="#seg-f" data-segment="f" fill="#c5e1e9"/>
-  <use href="#seg-g" data-segment="g" fill="#26343c"/>
-</g>
-</g>
-<rect x="565" y="127" width="116" height="62" rx="3" fill="none" id="bpm-outline" stroke="#71878e" stroke-width="1.8"/>
-<g id="bpm">
-<g id="bpm-1" transform="translate(573 134) scale(0.9) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#26343c"/>
-  <use href="#seg-b" data-segment="b" fill="#c5e1e9"/>
-  <use href="#seg-c" data-segment="c" fill="#c5e1e9"/>
-  <use href="#seg-d" data-segment="d" fill="#26343c"/>
-  <use href="#seg-e" data-segment="e" fill="#26343c"/>
-  <use href="#seg-f" data-segment="f" fill="#26343c"/>
-  <use href="#seg-g" data-segment="g" fill="#26343c"/>
-</g>
-<g id="bpm-2" transform="translate(608 134) scale(0.9) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#c5e1e9"/>
-  <use href="#seg-c" data-segment="c" fill="#26343c"/>
-  <use href="#seg-d" data-segment="d" fill="#c5e1e9"/>
-  <use href="#seg-e" data-segment="e" fill="#c5e1e9"/>
-  <use href="#seg-f" data-segment="f" fill="#26343c"/>
-  <use href="#seg-g" data-segment="g" fill="#c5e1e9"/>
-</g>
-<g id="bpm-3" transform="translate(643 134) scale(0.9) skewX(-5)">
-  <use href="#seg-a" data-segment="a" fill="#c5e1e9"/>
-  <use href="#seg-b" data-segment="b" fill="#c5e1e9"/>
-  <use href="#seg-c" data-segment="c" fill="#c5e1e9"/>
-  <use href="#seg-d" data-segment="d" fill="#c5e1e9"/>
-  <use href="#seg-e" data-segment="e" fill="#c5e1e9"/>
-  <use href="#seg-f" data-segment="f" fill="#c5e1e9"/>
-  <use href="#seg-g" data-segment="g" fill="#c5e1e9"/>
-</g>
-</g>
-<circle cx="297" cy="79" r="2.6" fill="#c5e1e9" id="separator-1"/>
-<circle cx="297" cy="96" r="2.6" fill="#c5e1e9" id="separator-2"/>
-<circle cx="614" cy="108" r="2.6" fill="#c5e1e9" id="separator-3"/>
-<circle cx="649" cy="108" r="2.6" fill="#26343c" id="separator-4"/>
-<text x="227" y="50" fill="#c5e1e9" font-family="Arial, sans-serif" font-weight="600" font-size="17" text-anchor="middle" id="remain">REMAIN</text>
-<text x="281" y="50" fill="#c5e1e9" font-family="Arial, sans-serif" font-weight="600" font-size="17" text-anchor="middle" id="minutes-unit">M</text>
-<text x="372" y="50" fill="#c5e1e9" font-family="Arial, sans-serif" font-weight="600" font-size="17" text-anchor="middle" id="seconds-unit">S</text>
-<text x="463" y="50" fill="#c5e1e9" font-family="Arial, sans-serif" font-weight="600" font-size="17" text-anchor="middle" id="frames-unit">F</text>
-<text x="554" y="50" fill="#c5e1e9" font-family="Arial, sans-serif" font-weight="600" font-size="17" text-anchor="middle" id="tempo-label">TEMPO</text>
-<text x="611" y="50" fill="#eb644e" font-family="Arial, sans-serif" font-weight="600" font-size="17" text-anchor="middle" id="master-tempo">MT</text>
-<text x="672" y="50" fill="#26343c" font-family="Arial, sans-serif" font-weight="600" font-size="17" text-anchor="middle" id="wide">WIDE</text>
-<text x="549" y="99" fill="#26343c" font-family="Arial, sans-serif" font-weight="600" font-size="25" text-anchor="middle" id="tempo-sign">±</text>
-<text x="700" y="88" fill="#c5e1e9" font-family="Arial, sans-serif" font-weight="600" font-size="21" text-anchor="middle" id="tempo-percent">%</text>
-<text x="94" y="135" fill="#26343c" font-family="Arial, sans-serif" font-weight="600" font-size="17" text-anchor="middle" id="memory">MEMORY</text>
-<rect x="43" y="149" width="102" height="33" rx="4" fill="none" id="auto-cue-outline" stroke="#26343c" stroke-width="2"/>
-<text x="94" y="172" fill="#26343c" font-family="Arial, sans-serif" font-weight="600" font-size="21" text-anchor="middle" id="auto-cue">A.CUE</text>
-<rect x="691" y="94" width="58" height="77" rx="3" fill="none" id="tempo-range-outline" stroke="#462721" stroke-width="2"/>
-<text x="720" y="114" fill="#26343c" font-family="Arial, sans-serif" font-weight="600" font-size="17" text-anchor="middle" id="range-16">±16</text>
-<text x="720" y="137" fill="#eb644e" font-family="Arial, sans-serif" font-weight="600" font-size="17" text-anchor="middle" id="range-10">±10</text>
-<text x="720" y="160" fill="#26343c" font-family="Arial, sans-serif" font-weight="600" font-size="17" text-anchor="middle" id="range-6">±6</text>
-<text x="720" y="183" fill="#c5e1e9" font-family="Arial, sans-serif" font-weight="600" font-size="17" text-anchor="middle" id="bpm-label">BPM</text>
-<g id="playing-address">
-<path id="playing-address-outline" d="M153 151V179H525V151" fill="none" stroke="#462721" stroke-width="1.5"/>
-  <g id="bar-1" transform="translate(158 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+<g id="playing-address" fill="#dc593d">
+  <path id="playing-address-outline" d="M167.2 153.5V184H555.2V153.5" fill="none" stroke="#9e412f" stroke-width="1.75"/>
+  <g id="bar-1" transform="translate(174.00 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-2" transform="translate(169.6 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-2" transform="translate(185.83 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-3" transform="translate(181.2 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-3" transform="translate(197.66 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-4" transform="translate(192.8 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-4" transform="translate(209.49 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-5" transform="translate(204.4 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-5" transform="translate(221.32 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-6" transform="translate(216 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-6" transform="translate(233.15 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-7" transform="translate(227.6 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-7" transform="translate(244.98 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-8" transform="translate(239.2 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-8" transform="translate(256.81 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-9" transform="translate(250.8 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-9" transform="translate(268.64 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-10" transform="translate(262.4 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-10" transform="translate(280.47 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-11" transform="translate(274 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-11" transform="translate(292.30 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-12" transform="translate(285.6 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-12" transform="translate(304.13 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-13" transform="translate(297.2 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-13" transform="translate(315.96 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-14" transform="translate(308.8 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-14" transform="translate(327.79 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-15" transform="translate(320.4 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-15" transform="translate(339.62 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-16" transform="translate(332 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-16" transform="translate(351.45 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-17" transform="translate(343.6 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-17" transform="translate(363.28 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-18" transform="translate(355.2 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-18" transform="translate(375.11 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-19" transform="translate(366.8 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-19" transform="translate(386.94 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-20" transform="translate(378.4 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-20" transform="translate(398.77 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-21" transform="translate(390 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-21" transform="translate(410.60 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-22" transform="translate(401.6 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-22" transform="translate(422.43 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-23" transform="translate(413.2 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-23" transform="translate(434.26 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-24" transform="translate(424.8 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-24" transform="translate(446.09 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-25" transform="translate(436.4 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-25" transform="translate(457.92 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-26" transform="translate(448 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-26" transform="translate(469.75 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-27" transform="translate(459.6 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-27" transform="translate(481.58 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-28" transform="translate(471.2 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#eb644e"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#eb644e"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#eb644e"/>
+  <g id="bar-28" transform="translate(493.41 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-29" transform="translate(482.8 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#462721"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#462721"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#462721"/>
+  <g id="bar-29" transform="translate(505.24 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-30" transform="translate(494.4 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#462721"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#462721"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#462721"/>
+  <g id="bar-30" transform="translate(517.07 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-31" transform="translate(506 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#462721"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#462721"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#462721"/>
+  <g id="bar-31" transform="translate(528.90 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
-  <g id="bar-32" transform="translate(517.6 151)">
-    <use href="#bar-half" y="0" data-half="upper" fill="#462721"/>
-    <use href="#bar-half" y="12" data-half="lower" fill="#462721"/>
-    <rect y="25" width="7.5" height="1" rx=".4" data-marker="" fill="#462721"/>
+  <g id="bar-32" transform="translate(540.73 153.5)">
+    <use href="#bar-half" data-half="upper"/>
+    <use href="#bar-half" y="13.35" data-half="lower"/>
+    <rect y="27.6" width="7.5" height="1.25" rx=".35" data-marker=""/>
   </g>
 </g>
-<g id="text-matrix">
-  <g id="matrix-1" transform="translate(45 219)">
-    <use href="#dot" x="0" y="0" data-dot="1-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="0" data-dot="1-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="0" data-dot="1-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="0" data-dot="1-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="0" data-dot="1-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="8" data-dot="2-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="8" data-dot="2-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="8" data-dot="2-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="8" data-dot="2-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="8" data-dot="2-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="16" data-dot="3-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="16" data-dot="3-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="16" data-dot="3-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="16" data-dot="3-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="16" data-dot="3-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="24" data-dot="4-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="24" data-dot="4-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="24" data-dot="4-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="24" data-dot="4-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="24" data-dot="4-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="32" data-dot="5-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="32" data-dot="5-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="32" data-dot="5-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="32" data-dot="5-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="32" data-dot="5-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="40" data-dot="6-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="40" data-dot="6-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="40" data-dot="6-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="40" data-dot="6-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="40" data-dot="6-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="48" data-dot="7-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="48" data-dot="7-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="48" data-dot="7-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="48" data-dot="7-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="48" data-dot="7-5" fill="#26343c"/>
+<g id="text-matrix" fill="#d9e8e9">
+  <g id="matrix-1" transform="translate(51.50 214.8)">
+    <use href="#dot" x="0.00" y="0.00" data-dot="1-1"/>
+    <use href="#dot" x="7.76" y="0.00" data-dot="1-2"/>
+    <use href="#dot" x="15.52" y="0.00" data-dot="1-3"/>
+    <use href="#dot" x="23.28" y="0.00" data-dot="1-4"/>
+    <use href="#dot" x="31.04" y="0.00" data-dot="1-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="7.54" data-dot="2-1"/>
+    <use href="#dot" x="7.76" y="7.54" data-dot="2-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="7.54" data-dot="2-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="7.54" data-dot="2-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="7.54" data-dot="2-5"/>
+    <use href="#dot" x="0.00" y="15.08" data-dot="3-1"/>
+    <use href="#dot" x="7.76" y="15.08" data-dot="3-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="15.08" data-dot="3-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="15.08" data-dot="3-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="15.08" data-dot="3-5"/>
+    <use href="#dot" x="0.00" y="22.62" data-dot="4-1"/>
+    <use href="#dot" x="7.76" y="22.62" data-dot="4-2"/>
+    <use href="#dot" x="15.52" y="22.62" data-dot="4-3"/>
+    <use href="#dot" x="23.28" y="22.62" data-dot="4-4"/>
+    <use href="#dot" x="31.04" y="22.62" data-dot="4-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="30.16" data-dot="5-1"/>
+    <use href="#dot" x="7.76" y="30.16" data-dot="5-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="30.16" data-dot="5-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="30.16" data-dot="5-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="30.16" data-dot="5-5"/>
+    <use href="#dot" x="0.00" y="37.70" data-dot="6-1"/>
+    <use href="#dot" x="7.76" y="37.70" data-dot="6-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="37.70" data-dot="6-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="37.70" data-dot="6-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="37.70" data-dot="6-5"/>
+    <use href="#dot" x="0.00" y="45.24" data-dot="7-1"/>
+    <use href="#dot" x="7.76" y="45.24" data-dot="7-2"/>
+    <use href="#dot" x="15.52" y="45.24" data-dot="7-3"/>
+    <use href="#dot" x="23.28" y="45.24" data-dot="7-4"/>
+    <use href="#dot" x="31.04" y="45.24" data-dot="7-5" fill="#2b2226"/>
   </g>
-  <g id="matrix-2" transform="translate(105 219)">
-    <use href="#dot" x="0" y="0" data-dot="1-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="0" data-dot="1-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="0" data-dot="1-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="0" data-dot="1-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="0" data-dot="1-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="8" data-dot="2-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="8" data-dot="2-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="8" data-dot="2-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="8" data-dot="2-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="8" data-dot="2-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="16" data-dot="3-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="16" data-dot="3-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="16" data-dot="3-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="16" data-dot="3-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="16" data-dot="3-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="24" data-dot="4-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="24" data-dot="4-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="24" data-dot="4-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="24" data-dot="4-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="24" data-dot="4-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="32" data-dot="5-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="32" data-dot="5-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="32" data-dot="5-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="32" data-dot="5-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="32" data-dot="5-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="40" data-dot="6-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="40" data-dot="6-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="40" data-dot="6-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="40" data-dot="6-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="40" data-dot="6-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="48" data-dot="7-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="48" data-dot="7-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="48" data-dot="7-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="48" data-dot="7-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="48" data-dot="7-5" fill="#26343c"/>
+  <g id="matrix-2" transform="translate(110.85 214.8)">
+    <use href="#dot" x="0.00" y="0.00" data-dot="1-1"/>
+    <use href="#dot" x="7.76" y="0.00" data-dot="1-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="0.00" data-dot="1-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="0.00" data-dot="1-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="0.00" data-dot="1-5"/>
+    <use href="#dot" x="0.00" y="7.54" data-dot="2-1"/>
+    <use href="#dot" x="7.76" y="7.54" data-dot="2-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="7.54" data-dot="2-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="7.54" data-dot="2-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="7.54" data-dot="2-5"/>
+    <use href="#dot" x="0.00" y="15.08" data-dot="3-1"/>
+    <use href="#dot" x="7.76" y="15.08" data-dot="3-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="15.08" data-dot="3-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="15.08" data-dot="3-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="15.08" data-dot="3-5"/>
+    <use href="#dot" x="0.00" y="22.62" data-dot="4-1"/>
+    <use href="#dot" x="7.76" y="22.62" data-dot="4-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="22.62" data-dot="4-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="22.62" data-dot="4-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="22.62" data-dot="4-5"/>
+    <use href="#dot" x="0.00" y="30.16" data-dot="5-1"/>
+    <use href="#dot" x="7.76" y="30.16" data-dot="5-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="30.16" data-dot="5-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="30.16" data-dot="5-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="30.16" data-dot="5-5"/>
+    <use href="#dot" x="0.00" y="37.70" data-dot="6-1"/>
+    <use href="#dot" x="7.76" y="37.70" data-dot="6-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="37.70" data-dot="6-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="37.70" data-dot="6-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="37.70" data-dot="6-5"/>
+    <use href="#dot" x="0.00" y="45.24" data-dot="7-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="45.24" data-dot="7-2"/>
+    <use href="#dot" x="15.52" y="45.24" data-dot="7-3"/>
+    <use href="#dot" x="23.28" y="45.24" data-dot="7-4"/>
+    <use href="#dot" x="31.04" y="45.24" data-dot="7-5" fill="#2b2226"/>
   </g>
-  <g id="matrix-3" transform="translate(165 219)">
-    <use href="#dot" x="0" y="0" data-dot="1-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="0" data-dot="1-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="0" data-dot="1-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="0" data-dot="1-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="0" data-dot="1-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="8" data-dot="2-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="8" data-dot="2-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="8" data-dot="2-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="8" data-dot="2-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="8" data-dot="2-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="16" data-dot="3-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="16" data-dot="3-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="16" data-dot="3-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="16" data-dot="3-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="16" data-dot="3-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="24" data-dot="4-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="24" data-dot="4-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="24" data-dot="4-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="24" data-dot="4-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="24" data-dot="4-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="32" data-dot="5-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="32" data-dot="5-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="32" data-dot="5-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="32" data-dot="5-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="32" data-dot="5-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="40" data-dot="6-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="40" data-dot="6-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="40" data-dot="6-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="40" data-dot="6-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="40" data-dot="6-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="48" data-dot="7-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="48" data-dot="7-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="48" data-dot="7-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="48" data-dot="7-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="48" data-dot="7-5" fill="#26343c"/>
+  <g id="matrix-3" transform="translate(170.20 214.8)">
+    <use href="#dot" x="0.00" y="0.00" data-dot="1-1"/>
+    <use href="#dot" x="7.76" y="0.00" data-dot="1-2"/>
+    <use href="#dot" x="15.52" y="0.00" data-dot="1-3"/>
+    <use href="#dot" x="23.28" y="0.00" data-dot="1-4"/>
+    <use href="#dot" x="31.04" y="0.00" data-dot="1-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="7.54" data-dot="2-1"/>
+    <use href="#dot" x="7.76" y="7.54" data-dot="2-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="7.54" data-dot="2-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="7.54" data-dot="2-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="7.54" data-dot="2-5"/>
+    <use href="#dot" x="0.00" y="15.08" data-dot="3-1"/>
+    <use href="#dot" x="7.76" y="15.08" data-dot="3-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="15.08" data-dot="3-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="15.08" data-dot="3-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="15.08" data-dot="3-5"/>
+    <use href="#dot" x="0.00" y="22.62" data-dot="4-1"/>
+    <use href="#dot" x="7.76" y="22.62" data-dot="4-2"/>
+    <use href="#dot" x="15.52" y="22.62" data-dot="4-3"/>
+    <use href="#dot" x="23.28" y="22.62" data-dot="4-4"/>
+    <use href="#dot" x="31.04" y="22.62" data-dot="4-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="30.16" data-dot="5-1"/>
+    <use href="#dot" x="7.76" y="30.16" data-dot="5-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="30.16" data-dot="5-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="30.16" data-dot="5-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="30.16" data-dot="5-5"/>
+    <use href="#dot" x="0.00" y="37.70" data-dot="6-1"/>
+    <use href="#dot" x="7.76" y="37.70" data-dot="6-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="37.70" data-dot="6-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="37.70" data-dot="6-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="37.70" data-dot="6-5"/>
+    <use href="#dot" x="0.00" y="45.24" data-dot="7-1"/>
+    <use href="#dot" x="7.76" y="45.24" data-dot="7-2"/>
+    <use href="#dot" x="15.52" y="45.24" data-dot="7-3"/>
+    <use href="#dot" x="23.28" y="45.24" data-dot="7-4"/>
+    <use href="#dot" x="31.04" y="45.24" data-dot="7-5" fill="#2b2226"/>
   </g>
-  <g id="matrix-4" transform="translate(225 219)">
-    <use href="#dot" x="0" y="0" data-dot="1-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="0" data-dot="1-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="0" data-dot="1-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="0" data-dot="1-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="0" data-dot="1-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="8" data-dot="2-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="8" data-dot="2-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="8" data-dot="2-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="8" data-dot="2-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="8" data-dot="2-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="16" data-dot="3-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="16" data-dot="3-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="16" data-dot="3-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="16" data-dot="3-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="16" data-dot="3-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="24" data-dot="4-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="24" data-dot="4-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="24" data-dot="4-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="24" data-dot="4-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="24" data-dot="4-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="32" data-dot="5-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="32" data-dot="5-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="32" data-dot="5-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="32" data-dot="5-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="32" data-dot="5-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="40" data-dot="6-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="40" data-dot="6-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="40" data-dot="6-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="40" data-dot="6-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="40" data-dot="6-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="48" data-dot="7-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="48" data-dot="7-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="48" data-dot="7-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="48" data-dot="7-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="48" data-dot="7-5" fill="#26343c"/>
+  <g id="matrix-4" transform="translate(229.55 214.8)">
+    <use href="#dot" x="0.00" y="0.00" data-dot="1-1"/>
+    <use href="#dot" x="7.76" y="0.00" data-dot="1-2"/>
+    <use href="#dot" x="15.52" y="0.00" data-dot="1-3"/>
+    <use href="#dot" x="23.28" y="0.00" data-dot="1-4"/>
+    <use href="#dot" x="31.04" y="0.00" data-dot="1-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="7.54" data-dot="2-1"/>
+    <use href="#dot" x="7.76" y="7.54" data-dot="2-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="7.54" data-dot="2-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="7.54" data-dot="2-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="7.54" data-dot="2-5"/>
+    <use href="#dot" x="0.00" y="15.08" data-dot="3-1"/>
+    <use href="#dot" x="7.76" y="15.08" data-dot="3-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="15.08" data-dot="3-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="15.08" data-dot="3-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="15.08" data-dot="3-5"/>
+    <use href="#dot" x="0.00" y="22.62" data-dot="4-1"/>
+    <use href="#dot" x="7.76" y="22.62" data-dot="4-2"/>
+    <use href="#dot" x="15.52" y="22.62" data-dot="4-3"/>
+    <use href="#dot" x="23.28" y="22.62" data-dot="4-4"/>
+    <use href="#dot" x="31.04" y="22.62" data-dot="4-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="30.16" data-dot="5-1"/>
+    <use href="#dot" x="7.76" y="30.16" data-dot="5-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="30.16" data-dot="5-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="30.16" data-dot="5-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="30.16" data-dot="5-5"/>
+    <use href="#dot" x="0.00" y="37.70" data-dot="6-1"/>
+    <use href="#dot" x="7.76" y="37.70" data-dot="6-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="37.70" data-dot="6-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="37.70" data-dot="6-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="37.70" data-dot="6-5"/>
+    <use href="#dot" x="0.00" y="45.24" data-dot="7-1"/>
+    <use href="#dot" x="7.76" y="45.24" data-dot="7-2"/>
+    <use href="#dot" x="15.52" y="45.24" data-dot="7-3"/>
+    <use href="#dot" x="23.28" y="45.24" data-dot="7-4"/>
+    <use href="#dot" x="31.04" y="45.24" data-dot="7-5" fill="#2b2226"/>
   </g>
-  <g id="matrix-5" transform="translate(285 219)">
-    <use href="#dot" x="0" y="0" data-dot="1-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="0" data-dot="1-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="0" data-dot="1-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="0" data-dot="1-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="0" data-dot="1-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="8" data-dot="2-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="8" data-dot="2-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="8" data-dot="2-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="8" data-dot="2-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="8" data-dot="2-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="16" data-dot="3-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="16" data-dot="3-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="16" data-dot="3-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="16" data-dot="3-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="16" data-dot="3-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="24" data-dot="4-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="24" data-dot="4-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="24" data-dot="4-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="24" data-dot="4-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="24" data-dot="4-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="32" data-dot="5-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="32" data-dot="5-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="32" data-dot="5-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="32" data-dot="5-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="32" data-dot="5-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="40" data-dot="6-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="40" data-dot="6-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="40" data-dot="6-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="40" data-dot="6-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="40" data-dot="6-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="48" data-dot="7-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="48" data-dot="7-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="48" data-dot="7-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="48" data-dot="7-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="48" data-dot="7-5" fill="#c5e1e9"/>
+  <g id="matrix-5" transform="translate(288.90 214.8)">
+    <use href="#dot" x="0.00" y="0.00" data-dot="1-1"/>
+    <use href="#dot" x="7.76" y="0.00" data-dot="1-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="0.00" data-dot="1-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="0.00" data-dot="1-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="0.00" data-dot="1-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="7.54" data-dot="2-1"/>
+    <use href="#dot" x="7.76" y="7.54" data-dot="2-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="7.54" data-dot="2-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="7.54" data-dot="2-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="7.54" data-dot="2-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="15.08" data-dot="3-1"/>
+    <use href="#dot" x="7.76" y="15.08" data-dot="3-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="15.08" data-dot="3-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="15.08" data-dot="3-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="15.08" data-dot="3-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="22.62" data-dot="4-1"/>
+    <use href="#dot" x="7.76" y="22.62" data-dot="4-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="22.62" data-dot="4-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="22.62" data-dot="4-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="22.62" data-dot="4-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="30.16" data-dot="5-1"/>
+    <use href="#dot" x="7.76" y="30.16" data-dot="5-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="30.16" data-dot="5-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="30.16" data-dot="5-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="30.16" data-dot="5-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="37.70" data-dot="6-1"/>
+    <use href="#dot" x="7.76" y="37.70" data-dot="6-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="37.70" data-dot="6-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="37.70" data-dot="6-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="37.70" data-dot="6-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="45.24" data-dot="7-1"/>
+    <use href="#dot" x="7.76" y="45.24" data-dot="7-2"/>
+    <use href="#dot" x="15.52" y="45.24" data-dot="7-3"/>
+    <use href="#dot" x="23.28" y="45.24" data-dot="7-4"/>
+    <use href="#dot" x="31.04" y="45.24" data-dot="7-5"/>
   </g>
-  <g id="matrix-6" transform="translate(345 219)">
-    <use href="#dot" x="0" y="0" data-dot="1-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="0" data-dot="1-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="0" data-dot="1-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="0" data-dot="1-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="0" data-dot="1-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="8" data-dot="2-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="8" data-dot="2-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="8" data-dot="2-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="8" data-dot="2-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="8" data-dot="2-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="16" data-dot="3-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="16" data-dot="3-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="16" data-dot="3-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="16" data-dot="3-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="16" data-dot="3-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="24" data-dot="4-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="24" data-dot="4-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="24" data-dot="4-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="24" data-dot="4-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="24" data-dot="4-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="32" data-dot="5-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="32" data-dot="5-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="32" data-dot="5-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="32" data-dot="5-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="32" data-dot="5-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="40" data-dot="6-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="40" data-dot="6-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="40" data-dot="6-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="40" data-dot="6-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="40" data-dot="6-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="48" data-dot="7-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="48" data-dot="7-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="48" data-dot="7-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="48" data-dot="7-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="48" data-dot="7-5" fill="#c5e1e9"/>
+  <g id="matrix-6" transform="translate(348.25 214.8)">
+    <use href="#dot" x="0.00" y="0.00" data-dot="1-1"/>
+    <use href="#dot" x="7.76" y="0.00" data-dot="1-2"/>
+    <use href="#dot" x="15.52" y="0.00" data-dot="1-3"/>
+    <use href="#dot" x="23.28" y="0.00" data-dot="1-4"/>
+    <use href="#dot" x="31.04" y="0.00" data-dot="1-5"/>
+    <use href="#dot" x="0.00" y="7.54" data-dot="2-1"/>
+    <use href="#dot" x="7.76" y="7.54" data-dot="2-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="7.54" data-dot="2-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="7.54" data-dot="2-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="7.54" data-dot="2-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="15.08" data-dot="3-1"/>
+    <use href="#dot" x="7.76" y="15.08" data-dot="3-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="15.08" data-dot="3-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="15.08" data-dot="3-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="15.08" data-dot="3-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="22.62" data-dot="4-1"/>
+    <use href="#dot" x="7.76" y="22.62" data-dot="4-2"/>
+    <use href="#dot" x="15.52" y="22.62" data-dot="4-3"/>
+    <use href="#dot" x="23.28" y="22.62" data-dot="4-4"/>
+    <use href="#dot" x="31.04" y="22.62" data-dot="4-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="30.16" data-dot="5-1"/>
+    <use href="#dot" x="7.76" y="30.16" data-dot="5-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="30.16" data-dot="5-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="30.16" data-dot="5-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="30.16" data-dot="5-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="37.70" data-dot="6-1"/>
+    <use href="#dot" x="7.76" y="37.70" data-dot="6-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="37.70" data-dot="6-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="37.70" data-dot="6-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="37.70" data-dot="6-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="45.24" data-dot="7-1"/>
+    <use href="#dot" x="7.76" y="45.24" data-dot="7-2"/>
+    <use href="#dot" x="15.52" y="45.24" data-dot="7-3"/>
+    <use href="#dot" x="23.28" y="45.24" data-dot="7-4"/>
+    <use href="#dot" x="31.04" y="45.24" data-dot="7-5"/>
   </g>
-  <g id="matrix-7" transform="translate(405 219)">
-    <use href="#dot" x="0" y="0" data-dot="1-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="0" data-dot="1-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="0" data-dot="1-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="0" data-dot="1-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="0" data-dot="1-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="8" data-dot="2-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="8" data-dot="2-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="8" data-dot="2-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="8" data-dot="2-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="8" data-dot="2-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="16" data-dot="3-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="16" data-dot="3-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="16" data-dot="3-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="16" data-dot="3-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="16" data-dot="3-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="24" data-dot="4-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="24" data-dot="4-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="24" data-dot="4-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="24" data-dot="4-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="24" data-dot="4-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="32" data-dot="5-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="32" data-dot="5-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="32" data-dot="5-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="32" data-dot="5-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="32" data-dot="5-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="40" data-dot="6-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="40" data-dot="6-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="40" data-dot="6-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="40" data-dot="6-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="40" data-dot="6-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="48" data-dot="7-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="48" data-dot="7-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="48" data-dot="7-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="48" data-dot="7-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="48" data-dot="7-5" fill="#26343c"/>
+  <g id="matrix-7" transform="translate(407.60 214.8)">
+    <use href="#dot" x="0.00" y="0.00" data-dot="1-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="0.00" data-dot="1-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="0.00" data-dot="1-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="0.00" data-dot="1-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="0.00" data-dot="1-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="7.54" data-dot="2-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="7.54" data-dot="2-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="7.54" data-dot="2-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="7.54" data-dot="2-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="7.54" data-dot="2-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="15.08" data-dot="3-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="15.08" data-dot="3-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="15.08" data-dot="3-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="15.08" data-dot="3-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="15.08" data-dot="3-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="22.62" data-dot="4-1"/>
+    <use href="#dot" x="7.76" y="22.62" data-dot="4-2"/>
+    <use href="#dot" x="15.52" y="22.62" data-dot="4-3"/>
+    <use href="#dot" x="23.28" y="22.62" data-dot="4-4"/>
+    <use href="#dot" x="31.04" y="22.62" data-dot="4-5"/>
+    <use href="#dot" x="0.00" y="30.16" data-dot="5-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="30.16" data-dot="5-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="30.16" data-dot="5-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="30.16" data-dot="5-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="30.16" data-dot="5-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="37.70" data-dot="6-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="37.70" data-dot="6-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="37.70" data-dot="6-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="37.70" data-dot="6-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="37.70" data-dot="6-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="45.24" data-dot="7-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="45.24" data-dot="7-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="45.24" data-dot="7-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="45.24" data-dot="7-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="45.24" data-dot="7-5" fill="#2b2226"/>
   </g>
-  <g id="matrix-8" transform="translate(465 219)">
-    <use href="#dot" x="0" y="0" data-dot="1-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="0" data-dot="1-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="0" data-dot="1-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="0" data-dot="1-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="0" data-dot="1-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="8" data-dot="2-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="8" data-dot="2-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="8" data-dot="2-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="8" data-dot="2-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="8" data-dot="2-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="16" data-dot="3-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="16" data-dot="3-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="16" data-dot="3-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="16" data-dot="3-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="16" data-dot="3-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="24" data-dot="4-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="24" data-dot="4-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="24" data-dot="4-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="24" data-dot="4-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="24" data-dot="4-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="32" data-dot="5-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="32" data-dot="5-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="32" data-dot="5-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="32" data-dot="5-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="32" data-dot="5-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="40" data-dot="6-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="40" data-dot="6-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="40" data-dot="6-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="40" data-dot="6-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="40" data-dot="6-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="48" data-dot="7-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="48" data-dot="7-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="48" data-dot="7-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="48" data-dot="7-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="48" data-dot="7-5" fill="#c5e1e9"/>
+  <g id="matrix-8" transform="translate(466.95 214.8)">
+    <use href="#dot" x="0.00" y="0.00" data-dot="1-1"/>
+    <use href="#dot" x="7.76" y="0.00" data-dot="1-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="0.00" data-dot="1-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="0.00" data-dot="1-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="0.00" data-dot="1-5"/>
+    <use href="#dot" x="0.00" y="7.54" data-dot="2-1"/>
+    <use href="#dot" x="7.76" y="7.54" data-dot="2-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="7.54" data-dot="2-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="7.54" data-dot="2-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="7.54" data-dot="2-5"/>
+    <use href="#dot" x="0.00" y="15.08" data-dot="3-1"/>
+    <use href="#dot" x="7.76" y="15.08" data-dot="3-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="15.08" data-dot="3-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="15.08" data-dot="3-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="15.08" data-dot="3-5"/>
+    <use href="#dot" x="0.00" y="22.62" data-dot="4-1"/>
+    <use href="#dot" x="7.76" y="22.62" data-dot="4-2"/>
+    <use href="#dot" x="15.52" y="22.62" data-dot="4-3"/>
+    <use href="#dot" x="23.28" y="22.62" data-dot="4-4"/>
+    <use href="#dot" x="31.04" y="22.62" data-dot="4-5"/>
+    <use href="#dot" x="0.00" y="30.16" data-dot="5-1"/>
+    <use href="#dot" x="7.76" y="30.16" data-dot="5-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="30.16" data-dot="5-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="30.16" data-dot="5-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="30.16" data-dot="5-5"/>
+    <use href="#dot" x="0.00" y="37.70" data-dot="6-1"/>
+    <use href="#dot" x="7.76" y="37.70" data-dot="6-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="37.70" data-dot="6-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="37.70" data-dot="6-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="37.70" data-dot="6-5"/>
+    <use href="#dot" x="0.00" y="45.24" data-dot="7-1"/>
+    <use href="#dot" x="7.76" y="45.24" data-dot="7-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="45.24" data-dot="7-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="45.24" data-dot="7-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="45.24" data-dot="7-5"/>
   </g>
-  <g id="matrix-9" transform="translate(525 219)">
-    <use href="#dot" x="0" y="0" data-dot="1-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="0" data-dot="1-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="0" data-dot="1-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="0" data-dot="1-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="0" data-dot="1-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="8" data-dot="2-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="8" data-dot="2-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="8" data-dot="2-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="8" data-dot="2-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="8" data-dot="2-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="16" data-dot="3-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="16" data-dot="3-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="16" data-dot="3-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="16" data-dot="3-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="16" data-dot="3-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="24" data-dot="4-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="24" data-dot="4-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="24" data-dot="4-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="24" data-dot="4-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="24" data-dot="4-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="32" data-dot="5-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="32" data-dot="5-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="32" data-dot="5-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="32" data-dot="5-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="32" data-dot="5-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="40" data-dot="6-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="40" data-dot="6-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="40" data-dot="6-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="40" data-dot="6-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="40" data-dot="6-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="48" data-dot="7-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="48" data-dot="7-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="48" data-dot="7-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="48" data-dot="7-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="48" data-dot="7-5" fill="#26343c"/>
+  <g id="matrix-9" transform="translate(526.30 214.8)">
+    <use href="#dot" x="0.00" y="0.00" data-dot="1-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="0.00" data-dot="1-2"/>
+    <use href="#dot" x="15.52" y="0.00" data-dot="1-3"/>
+    <use href="#dot" x="23.28" y="0.00" data-dot="1-4"/>
+    <use href="#dot" x="31.04" y="0.00" data-dot="1-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="7.54" data-dot="2-1"/>
+    <use href="#dot" x="7.76" y="7.54" data-dot="2-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="7.54" data-dot="2-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="7.54" data-dot="2-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="7.54" data-dot="2-5"/>
+    <use href="#dot" x="0.00" y="15.08" data-dot="3-1"/>
+    <use href="#dot" x="7.76" y="15.08" data-dot="3-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="15.08" data-dot="3-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="15.08" data-dot="3-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="15.08" data-dot="3-5"/>
+    <use href="#dot" x="0.00" y="22.62" data-dot="4-1"/>
+    <use href="#dot" x="7.76" y="22.62" data-dot="4-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="22.62" data-dot="4-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="22.62" data-dot="4-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="22.62" data-dot="4-5"/>
+    <use href="#dot" x="0.00" y="30.16" data-dot="5-1"/>
+    <use href="#dot" x="7.76" y="30.16" data-dot="5-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="30.16" data-dot="5-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="30.16" data-dot="5-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="30.16" data-dot="5-5"/>
+    <use href="#dot" x="0.00" y="37.70" data-dot="6-1"/>
+    <use href="#dot" x="7.76" y="37.70" data-dot="6-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="37.70" data-dot="6-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="37.70" data-dot="6-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="37.70" data-dot="6-5"/>
+    <use href="#dot" x="0.00" y="45.24" data-dot="7-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="45.24" data-dot="7-2"/>
+    <use href="#dot" x="15.52" y="45.24" data-dot="7-3"/>
+    <use href="#dot" x="23.28" y="45.24" data-dot="7-4"/>
+    <use href="#dot" x="31.04" y="45.24" data-dot="7-5" fill="#2b2226"/>
   </g>
-  <g id="matrix-10" transform="translate(585 219)">
-    <use href="#dot" x="0" y="0" data-dot="1-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="0" data-dot="1-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="0" data-dot="1-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="0" data-dot="1-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="0" data-dot="1-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="8" data-dot="2-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="8" data-dot="2-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="8" data-dot="2-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="8" data-dot="2-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="8" data-dot="2-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="16" data-dot="3-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="16" data-dot="3-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="16" data-dot="3-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="16" data-dot="3-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="16" data-dot="3-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="24" data-dot="4-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="24" data-dot="4-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="24" data-dot="4-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="24" data-dot="4-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="24" data-dot="4-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="32" data-dot="5-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="32" data-dot="5-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="32" data-dot="5-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="32" data-dot="5-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="32" data-dot="5-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="40" data-dot="6-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="40" data-dot="6-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="40" data-dot="6-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="40" data-dot="6-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="40" data-dot="6-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="48" data-dot="7-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="48" data-dot="7-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="48" data-dot="7-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="48" data-dot="7-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="48" data-dot="7-5" fill="#c5e1e9"/>
+  <g id="matrix-10" transform="translate(585.65 214.8)">
+    <use href="#dot" x="0.00" y="0.00" data-dot="1-1"/>
+    <use href="#dot" x="7.76" y="0.00" data-dot="1-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="0.00" data-dot="1-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="0.00" data-dot="1-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="0.00" data-dot="1-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="7.54" data-dot="2-1"/>
+    <use href="#dot" x="7.76" y="7.54" data-dot="2-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="7.54" data-dot="2-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="7.54" data-dot="2-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="7.54" data-dot="2-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="15.08" data-dot="3-1"/>
+    <use href="#dot" x="7.76" y="15.08" data-dot="3-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="15.08" data-dot="3-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="15.08" data-dot="3-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="15.08" data-dot="3-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="22.62" data-dot="4-1"/>
+    <use href="#dot" x="7.76" y="22.62" data-dot="4-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="22.62" data-dot="4-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="22.62" data-dot="4-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="22.62" data-dot="4-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="30.16" data-dot="5-1"/>
+    <use href="#dot" x="7.76" y="30.16" data-dot="5-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="30.16" data-dot="5-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="30.16" data-dot="5-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="30.16" data-dot="5-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="37.70" data-dot="6-1"/>
+    <use href="#dot" x="7.76" y="37.70" data-dot="6-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="37.70" data-dot="6-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="37.70" data-dot="6-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="37.70" data-dot="6-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="45.24" data-dot="7-1"/>
+    <use href="#dot" x="7.76" y="45.24" data-dot="7-2"/>
+    <use href="#dot" x="15.52" y="45.24" data-dot="7-3"/>
+    <use href="#dot" x="23.28" y="45.24" data-dot="7-4"/>
+    <use href="#dot" x="31.04" y="45.24" data-dot="7-5"/>
   </g>
-  <g id="matrix-11" transform="translate(645 219)">
-    <use href="#dot" x="0" y="0" data-dot="1-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="0" data-dot="1-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="0" data-dot="1-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="0" data-dot="1-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="0" data-dot="1-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="8" data-dot="2-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="8" data-dot="2-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="8" data-dot="2-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="8" data-dot="2-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="8" data-dot="2-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="16" data-dot="3-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="16" data-dot="3-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="16" data-dot="3-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="16" data-dot="3-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="16" data-dot="3-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="24" data-dot="4-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="24" data-dot="4-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="24" data-dot="4-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="24" data-dot="4-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="24" data-dot="4-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="32" data-dot="5-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="32" data-dot="5-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="32" data-dot="5-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="32" data-dot="5-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="32" data-dot="5-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="40" data-dot="6-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="40" data-dot="6-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="40" data-dot="6-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="40" data-dot="6-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="40" data-dot="6-5" fill="#c5e1e9"/>
-    <use href="#dot" x="0" y="48" data-dot="7-1" fill="#c5e1e9"/>
-    <use href="#dot" x="8" y="48" data-dot="7-2" fill="#c5e1e9"/>
-    <use href="#dot" x="16" y="48" data-dot="7-3" fill="#c5e1e9"/>
-    <use href="#dot" x="24" y="48" data-dot="7-4" fill="#c5e1e9"/>
-    <use href="#dot" x="32" y="48" data-dot="7-5" fill="#26343c"/>
+  <g id="matrix-11" transform="translate(645.00 214.8)">
+    <use href="#dot" x="0.00" y="0.00" data-dot="1-1"/>
+    <use href="#dot" x="7.76" y="0.00" data-dot="1-2"/>
+    <use href="#dot" x="15.52" y="0.00" data-dot="1-3"/>
+    <use href="#dot" x="23.28" y="0.00" data-dot="1-4"/>
+    <use href="#dot" x="31.04" y="0.00" data-dot="1-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="7.54" data-dot="2-1"/>
+    <use href="#dot" x="7.76" y="7.54" data-dot="2-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="7.54" data-dot="2-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="7.54" data-dot="2-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="7.54" data-dot="2-5"/>
+    <use href="#dot" x="0.00" y="15.08" data-dot="3-1"/>
+    <use href="#dot" x="7.76" y="15.08" data-dot="3-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="15.08" data-dot="3-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="15.08" data-dot="3-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="15.08" data-dot="3-5"/>
+    <use href="#dot" x="0.00" y="22.62" data-dot="4-1"/>
+    <use href="#dot" x="7.76" y="22.62" data-dot="4-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="22.62" data-dot="4-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="22.62" data-dot="4-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="22.62" data-dot="4-5"/>
+    <use href="#dot" x="0.00" y="30.16" data-dot="5-1"/>
+    <use href="#dot" x="7.76" y="30.16" data-dot="5-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="30.16" data-dot="5-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="30.16" data-dot="5-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="30.16" data-dot="5-5"/>
+    <use href="#dot" x="0.00" y="37.70" data-dot="6-1"/>
+    <use href="#dot" x="7.76" y="37.70" data-dot="6-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="37.70" data-dot="6-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="37.70" data-dot="6-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="37.70" data-dot="6-5"/>
+    <use href="#dot" x="0.00" y="45.24" data-dot="7-1"/>
+    <use href="#dot" x="7.76" y="45.24" data-dot="7-2"/>
+    <use href="#dot" x="15.52" y="45.24" data-dot="7-3"/>
+    <use href="#dot" x="23.28" y="45.24" data-dot="7-4"/>
+    <use href="#dot" x="31.04" y="45.24" data-dot="7-5" fill="#2b2226"/>
   </g>
-  <g id="matrix-12" transform="translate(705 219)">
-    <use href="#dot" x="0" y="0" data-dot="1-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="0" data-dot="1-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="0" data-dot="1-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="0" data-dot="1-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="0" data-dot="1-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="8" data-dot="2-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="8" data-dot="2-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="8" data-dot="2-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="8" data-dot="2-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="8" data-dot="2-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="16" data-dot="3-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="16" data-dot="3-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="16" data-dot="3-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="16" data-dot="3-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="16" data-dot="3-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="24" data-dot="4-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="24" data-dot="4-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="24" data-dot="4-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="24" data-dot="4-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="24" data-dot="4-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="32" data-dot="5-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="32" data-dot="5-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="32" data-dot="5-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="32" data-dot="5-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="32" data-dot="5-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="40" data-dot="6-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="40" data-dot="6-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="40" data-dot="6-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="40" data-dot="6-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="40" data-dot="6-5" fill="#26343c"/>
-    <use href="#dot" x="0" y="48" data-dot="7-1" fill="#26343c"/>
-    <use href="#dot" x="8" y="48" data-dot="7-2" fill="#26343c"/>
-    <use href="#dot" x="16" y="48" data-dot="7-3" fill="#26343c"/>
-    <use href="#dot" x="24" y="48" data-dot="7-4" fill="#26343c"/>
-    <use href="#dot" x="32" y="48" data-dot="7-5" fill="#26343c"/>
+  <g id="matrix-12" transform="translate(704.35 214.8)">
+    <use href="#dot" x="0.00" y="0.00" data-dot="1-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="0.00" data-dot="1-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="0.00" data-dot="1-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="0.00" data-dot="1-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="0.00" data-dot="1-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="7.54" data-dot="2-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="7.54" data-dot="2-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="7.54" data-dot="2-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="7.54" data-dot="2-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="7.54" data-dot="2-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="15.08" data-dot="3-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="15.08" data-dot="3-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="15.08" data-dot="3-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="15.08" data-dot="3-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="15.08" data-dot="3-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="22.62" data-dot="4-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="22.62" data-dot="4-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="22.62" data-dot="4-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="22.62" data-dot="4-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="22.62" data-dot="4-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="30.16" data-dot="5-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="30.16" data-dot="5-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="30.16" data-dot="5-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="30.16" data-dot="5-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="30.16" data-dot="5-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="37.70" data-dot="6-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="37.70" data-dot="6-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="37.70" data-dot="6-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="37.70" data-dot="6-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="37.70" data-dot="6-5" fill="#2b2226"/>
+    <use href="#dot" x="0.00" y="45.24" data-dot="7-1" fill="#2b2226"/>
+    <use href="#dot" x="7.76" y="45.24" data-dot="7-2" fill="#2b2226"/>
+    <use href="#dot" x="15.52" y="45.24" data-dot="7-3" fill="#2b2226"/>
+    <use href="#dot" x="23.28" y="45.24" data-dot="7-4" fill="#2b2226"/>
+    <use href="#dot" x="31.04" y="45.24" data-dot="7-5" fill="#2b2226"/>
   </g>
 </g>
 </svg>

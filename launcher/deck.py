@@ -278,7 +278,7 @@ def start(m, env, dry, app_cmd=(), decks=1):
         say("the firmware's own MAC was not found in this image, "
             "so two linked decks may not settle their device numbers.")
     if dry:
-        knobs = ["CDJ_ATA", "CDJ_BF531_UPD", "CDJ_M16C_GUI", "CDJ_PANEL_KEYSOCK", "CDJ_DSP_AUDIO", "CDJ_C6747_IDLE",
+        knobs = ["CDJ_ATA", "CDJ_BF531_UPD", "CDJ_M16C_GUI", "CDJ_PANEL_KEYSOCK", "CDJ_PANEL_STATESOCK", "CDJ_DSP_AUDIO", "CDJ_C6747_IDLE",
                  "CDJ_C6727_IDLE", "C66X_IDLE_ISR_FAST", "C66X_JIT", "CDJ_ETHER_MAC", "CDJ_MPOKE"]
         for argv, deck_env in runs:
             say("would run:  %s %s" % (" ".join("%s=%s" % (k, deck_env[k]) for k in knobs if k in deck_env),

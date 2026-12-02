@@ -33,7 +33,7 @@ BROWSE, one detent down and ROTARY PUSH, which load the next track of the
 list while the deck is paused, so it stands at its cue point and nothing of it
 has played; TIME MODE and back; MENU held for UTILITY, the select knob three
 detents down, MENU again; INFO; TAG LIST. Keys are pressed by name through
-the model's face (app/faces/<MODEL_APP_FACE>.json, the key table the virtual
+the model's face (app/faces/<MODEL_APP_FACE>.json or app/faces/<MODEL_APP_FACE>/face.json, the key table the virtual
 deck sends from). A point whose key the face does not wire is skipped and
 listed as skipped; without the paused track every later point is skipped too,
 as a playing deck never shows the same screen twice.
@@ -528,7 +528,7 @@ def frames(outdir, run, shot):
 
 
 def load_face(name):
-    """app/faces/<name>.json through app/face.py, which is loaded by path:
+    """app/faces/<name>.json (or <name>/face.json) through app/face.py, which is loaded by path:
     app/ on sys.path would put its layout.py before any other."""
     if "face" not in sys.modules:
         import importlib.util

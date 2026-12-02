@@ -94,6 +94,17 @@ class Jog:
 
     def __init__(self, send, **platter):
         self.send = send
+        # A board whose jog differs from the NXS2's says so in the face:
+        # `counts_per_rev` the counter's steps for one turn of the platter,
+        # `mov_mask` / `fwd_mask` the bits for "moving" and "forward" in the
+        # byte of `bits_off` (fwd_mask 0: no direction bit, the counter's
+        # delta carries the direction).
+        counts = platter.pop("counts_per_rev", None)
+        self.mov_mask = platter.pop("mov_mask", None)
+        self.fwd_mask = platter.pop("fwd_mask", None)
+        if counts:
+            platter["pulses_per_tick"] = 1
+            platter["nominal_tps"] = counts * self.NOMINAL_DEG_S / 360.0
         self.platter = A.Platter(**platter)
         self.ticks_per_degree = self.platter.nominal_tps / self.NOMINAL_DEG_S
         self.carry = 0.0
@@ -168,7 +179,22 @@ class Jog:
                     self.platter.tick(whole, now)
             out = self.platter.datagrams(now)
         for g in out:
-            self.send(g)
+            self.send(self._bits(g))
+
+    def _bits(self, datagram):
+        """The platter's motion bits as this face names them."""
+        if self.mov_mask is None and self.fwd_mask is None:
+            return datagram
+        off, val, dur, op = datagram.split(":")
+        if op != "or" or int(off, 16) != self.platter.bits_off:
+            return datagram
+        val = int(val)
+        bits = 0
+        if val & A.JogAction.MOV:
+            bits |= A.JogAction.MOV if self.mov_mask is None else self.mov_mask
+        if val & A.JogAction.ROUND_FWD:
+            bits |= A.JogAction.ROUND_FWD if self.fwd_mask is None else self.fwd_mask
+        return f"{off}:{bits}:{dur}:{op}"
 
 
 class Selector:

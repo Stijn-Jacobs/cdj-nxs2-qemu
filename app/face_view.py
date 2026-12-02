@@ -14,6 +14,8 @@ a player whose counter has been measured (the face's `counter`), sends the
 platter's report fields; so does the tempo slider where the face names its
 report byte. The CDJ-850 jog display receives MAIN's status page and its
 vinyl speed knob sends a level to the emulated potentiometer input.
+A face with `display` (the CDJ-400's VFD) has no LCD frame to receive: its
+"screen" draws the display from the same panel frame (vfd400.py).
 """
 
 import math
