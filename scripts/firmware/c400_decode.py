@@ -8,13 +8,17 @@ Uncompressed boot code at 0x00001C copies two regions described by the
 COPY_INFORMATION table at 0x17FFC4 into SDRAM (0x31000000) and on-chip SRAM
 (0x10000000) before jumping to 0x31000DB8.
 
-Outputs written under <outdir>/extract (or explicit paths):
-  flash_cdj400.bin   2 MB (0x200000) flat big-endian NOR flash (0xFF-padded)
-  main_unpacked.bin  SDRAM image carved per COPY_INFORMATION (base 0x31000000)
-  sram_unpacked.bin  on-chip SRAM image carved per COPY_INFORMATION (base 0x10000000)
+Outputs, written to <extract-dir> (default extract/cdj400 in the repository):
+  --flash  2 MB (0x200000) flat big-endian NOR flash, 0xFF-padded
+           (default flash_cdj400.bin; prepare_firmware passes MODEL_MAIN_FLASH)
+  --main   SDRAM image carved per COPY_INFORMATION, base 0x31000000
+           (default main_unpacked.bin)
+  --sram   on-chip SRAM image carved per COPY_INFORMATION, base 0x10000000
+           (default sram_unpacked.bin)
 
-usage: c400_decode.py <CDJ400.HEX> [extract-dir]
+usage: c400_decode.py <CDJ400.HEX> [extract-dir] [--flash F] [--main F] [--sram F]
 """
+import argparse
 import os
 import struct
 import sys
@@ -121,22 +125,25 @@ def carve_regions(flash):
     }
 
 
-def main():
-    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
-        print(__doc__)
-        return 1
-    hex_path = sys.argv[1]
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Decode CDJ400.HEX into flash and RAM images.")
+    ap.add_argument("hex")
+    ap.add_argument("outdir", nargs="?")
+    ap.add_argument("--flash", default="flash_cdj400.bin")
+    ap.add_argument("--main", default="main_unpacked.bin")
+    ap.add_argument("--sram", default="sram_unpacked.bin")
+    args = ap.parse_args(argv)
     here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    outdir = sys.argv[2] if len(sys.argv) > 2 else os.path.join(here, "extract", "cdj400")
+    outdir = args.outdir or os.path.join(here, "extract", "cdj400")
     os.makedirs(outdir, exist_ok=True)
 
-    flash, header = decode_hex(hex_path)
+    flash, header = decode_hex(args.hex)
     regions = carve_regions(flash)
 
     for fname, key in (
-        ("flash_cdj400.bin", "flash"),
-        ("main_unpacked.bin", "main_unpacked"),
-        ("sram_unpacked.bin", "sram_unpacked"),
+        (args.flash, "flash"),
+        (args.main, "main_unpacked"),
+        (args.sram, "sram_unpacked"),
     ):
         p = os.path.join(outdir, fname)
         with open(p, "wb") as f:
