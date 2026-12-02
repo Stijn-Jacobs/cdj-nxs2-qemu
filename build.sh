@@ -16,11 +16,14 @@
 #           display  the display-board QEMU, qemu-system-sh4eb with the SH7269
 #                    (likewise)
 #           dsp      the DSP core library, libc66x.so, for the run-time JIT
+#           m68k     qemu-system-m68k with the boards whose profiles set
+#                    MODEL_MAIN_ARCH=m68k (not part of all)
 #   env:    QEMU_BUILD / QEMU_EB_BUILD   build trees. Windows default
 #                                        /c/qemu-build-mingw[-eb]: they must be on
 #                                        the same drive as this source, on NTFS.
 #                                        Linux and macOS default ~/qemu-build[-eb].
 #           C66X_JIT_LIBDIR              where libc66x.so goes (~/build/c6x)
+#           QEMU_M68K_BUILD              the m68k build tree (~/qemu-build-m68k)
 #           JOBS                         parallel make jobs for the DSP library
 #
 # The C66x DSP is interpreted except where native code has been compiled for
@@ -110,7 +113,7 @@ phase_dsp() {
 
 phase_m68k() {
     [ "${PATCHED:-0}" = 1 ] || phase_patches
-    echo "== building the CDJ-400 QEMU ($(uname -s))"
+    echo "== building the m68k QEMU ($(uname -s))"
     bash "$E/scripts/build/build_m68k.sh"
 }
 

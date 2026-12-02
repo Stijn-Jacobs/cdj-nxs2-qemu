@@ -44,11 +44,22 @@ rm -f "$Q/hw/sh4/cdj2000nxs2.c" "$Q/hw/sh4/sh7269gui.c" \
       "$Q/hw/sh4/cdj_panelkeys.h" "$Q/hw/sh4/minimp3.h"
 
 # --- board sources ----------------------------------------------------------
+# A board whose profile runs MAIN on another QEMU target (MODEL_MAIN_ARCH) is
+# installed under that target's hw/ instead; see "boards for other targets".
+. "$HERE/../cdj_model.sh"
+mapfile -t FOREIGN < <(cdj_model_foreign_boards)
+PRUNE=(-path "$HERE/../../hw/cdj/c6x")
+for line in "${FOREIGN[@]:-}"; do
+    [ -n "$line" ] || continue
+    read -r _arch board _common <<< "$line"
+    PRUNE+=(-o -path "$HERE/../../hw/cdj/boards/$board")
+done
+
 mkdir -p "$D"
-# The SH hw/cdj/ tree is installed under hw/sh4/cdj/ (excluding m68k boards).
+# The rest of the hw/cdj/ tree is installed under hw/sh4/cdj/.
 while IFS= read -r f; do
     install_src "$f" "$D/${f#$HERE/../../hw/cdj/}"
-done < <(find "$HERE/../../hw/cdj" \( -path "$HERE/../../hw/cdj/c6x" -o -path "$HERE/../../hw/cdj/boards/cdj400" \) -prune -o -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
+done < <(find "$HERE/../../hw/cdj" \( "${PRUNE[@]}" \) -prune -o -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
 echo "installed hw/sh4/cdj/ (board sources)"
 
 # The TMS320C6655 DSP: the C66x core and the SoC models. The offline tools
@@ -125,38 +136,33 @@ while IFS= read -r f; do
 done < <(find "$D" -type f)
 rm -f "$INSTALLED_LIST"
 
-# --- m68k board sources (cdj400) --------------------------------------------
-D400="$Q/hw/m68k/cdj400"
-INSTALLED400=()
-if [ -d "$HERE/../../hw/cdj/boards/cdj400" ]; then
-    mkdir -p "$D400"
+# --- boards for other targets ------------------------------------------------
+# Each goes whole into hw/<arch>/<board>/ with the hw/cdj/common/ files its
+# profile names in MODEL_MAIN_COMMON beside it, and owns that directory the way
+# this script owns hw/sh4/cdj/. The target's own Kconfig and meson.build entries
+# come from patches/.
+for line in "${FOREIGN[@]:-}"; do
+    [ -n "$line" ] || continue
+    read -r arch board common <<< "$line"
+    BSRC="$HERE/../../hw/cdj/boards/$board"
+    BDST="$Q/hw/$arch/$board"
+    [ -d "$BSRC" ] || { echo "error: no board sources at hw/cdj/boards/$board" >&2; exit 1; }
+    [ -d "$Q/hw/$arch" ] || { echo "error: '$Q' has no hw/$arch for board $board" >&2; exit 1; }
+    INSTALLED=()
     while IFS= read -r f; do
-        t="$(mktemp)"
-        sed 's/\r$//' "$f" > "$t"
-        dest="$D400/${f#$HERE/../../hw/cdj/boards/cdj400/}"
-        mkdir -p "$(dirname "$dest")"
-        if cmp -s "$t" "$dest"; then rm -f "$t"; else mv "$t" "$dest"; fi
-        INSTALLED400+=("$dest")
-    done < <(find "$HERE/../../hw/cdj/boards/cdj400" -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
-    for f in dsp56300.c dsp56300.h dsp56300_jit_x64.h cdj_host_audio.c cdj_host_audio.h \
-             cdj_loop_mute.c cdj_loop_mute.h cdj_env.c cdj_getenv.h \
-             cdj_pnl_stateout.c cdj_pnl_stateout.h cdj_panelkeys.h \
-             cdj_usbf.h usbf_host.c; do
-        src="$HERE/../../hw/cdj/common/$f"
-        dest="$D400/$f"
-        t="$(mktemp)"
-        sed 's/\r$//' "$src" > "$t"
-        if cmp -s "$t" "$dest"; then rm -f "$t"; else mv "$t" "$dest"; fi
-        INSTALLED400+=("$dest")
+        install_src "$f" "$BDST/${f#$BSRC/}"
+    done < <(find "$BSRC" -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
+    for f in $common; do
+        install_src "$HERE/../../hw/cdj/common/$f" "$BDST/$f"
     done
-    INSTALLED400_LIST="$(mktemp)"
-    printf '%s\n' "${INSTALLED400[@]}" > "$INSTALLED400_LIST"
+    INSTALLED_LIST="$(mktemp)"
+    printf '%s\n' "${INSTALLED[@]}" > "$INSTALLED_LIST"
     while IFS= read -r f; do
-        grep -qxF -- "$f" "$INSTALLED400_LIST" || { rm -f "$f"; echo "removed stale ${f#$Q/}"; }
-    done < <(find "$D400" -type f)
-    rm -f "$INSTALLED400_LIST"
-    echo "installed hw/m68k/cdj400/ (board sources)"
-fi
+        grep -qxF -- "$f" "$INSTALLED_LIST" || { rm -f "$f"; echo "removed stale ${f#$Q/}"; }
+    done < <(find "$BDST" -type f)
+    rm -f "$INSTALLED_LIST"
+    echo "installed hw/$arch/$board/ (board sources)"
+done
 
 # --- hw/sh4/meson.build -----------------------------------------------------
 # Strip every earlier form (the two flat board lines, the marked c6x block and

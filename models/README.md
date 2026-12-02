@@ -34,6 +34,9 @@ rest (see the status table in `README.md`).
 | `MODEL_TITLE` | the player's name, for messages |
 | `MODEL_RELEASED` | `<year>.<n>`: the release year and, where two players share it, the order within it (CDJ-900 after the CDJ-2000). Setup and the launcher list the default player first, then the rest by this, newest first |
 | `MODEL_MAIN_MACHINE` | QEMU machine for the MAIN board (`-M`) |
+| `MODEL_MAIN_ARCH` | the QEMU target MAIN runs on: `sh4` (default), `sh4eb`, or another target such as `m68k`. A board for a target other than sh4/sh4eb is not built from `hw/sh4/cdj/`: `install_machine.sh` copies `hw/cdj/boards/<MODEL_MAIN_MACHINE>/` whole into that target's `hw/<arch>/<MODEL_MAIN_MACHINE>/`, and its Kconfig and meson.build entries come from `patches/` |
+| `MODEL_MAIN_COMMON` | for a board on another target: the `hw/cdj/common/` files it is built with, copied beside it |
+| `MODEL_MAIN_BOOT`, `MODEL_MAIN_FLASH` | `kernel` (default): MAIN starts from the unpacked image. `flash`: MAIN boots from the NOR flash image named by `MODEL_MAIN_FLASH` |
 | `MODEL_GUI_MACHINE` | QEMU machine for the GUI board; empty while the model boots MAIN alone |
 | `MODEL_EXTRACT` | where the images are installed, relative to the repository |
 | `MODEL_FW_VERSION` | the one update version every firmware address is for |

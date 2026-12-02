@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Configure and build qemu-system-m68k with the CDJ-400 ColdFire board.
+# Configure and build qemu-system-m68k with the CDJ boards whose model
+# profiles set MODEL_MAIN_ARCH=m68k (installed by install_machine.sh).
 #
 #   usage: scripts/build/build_m68k.sh
 set -euo pipefail
@@ -67,4 +68,4 @@ ninja "qemu-system-m68k$EXESUF"
 
 echo
 echo "built: $BUILD/qemu-system-m68k$EXESUF"
-"$BUILD/qemu-system-m68k$EXESUF" -M help | grep -i cdj400 || true
+"$BUILD/qemu-system-m68k$EXESUF" -M help | grep -i cdj || true
