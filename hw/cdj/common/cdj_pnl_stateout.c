@@ -2,13 +2,14 @@
 #include "cdj_pnl_stateout.h"
 #include "cdj_panelkeys.h"
 #include "cdj_getenv.h"
+#include "qemu/timer.h"
 /*
  * Same datagram the CDJ-2000NXS2 sends (boards/nxs2/host_io.c), for the
- * boards whose frame is shorter. A changed frame goes out at most every
- * 20 ms and an unchanged one is repeated every second; with no relay bound
- * the sends fail harmlessly.
+ * boards that send a frame of their own length, up to PNL_MAX_FRAME bytes. A
+ * changed frame goes out at most every 20 ms and an unchanged one is repeated
+ * every second; with no relay bound the sends fail harmlessly.
  */
-#define PNL_MAX_FRAME 40
+#define PNL_MAX_FRAME 128
 
 typedef struct PanelStateReport {
     char last[5 + 2 * PNL_MAX_FRAME + 1];

@@ -59,21 +59,23 @@ UPD_SHA256 = _DEFAULT.upd_sha256[0]
 EXPECTED = _DEFAULT.expected
 IMAGES = tuple(os.path.basename(rel) for rel, _ in EXPECTED)
 
-# (step name -> tool, its arguments relative to <outdir>). "sections" is not
-# here: it either runs split_update.py on a one-file update or just copies the
-# several-file update's files, so it is handled on its own below.
+# (step name -> tool, its arguments relative to <outdir>), from the model and
+# the update's files (absolute paths). "sections" is not here: it either runs
+# split_update.py on a one-file update or just copies the several-file
+# update's files, so it is handled on its own below.
 STEPS = {
-    "srec_coverage": lambda m: ("srec_coverage.py", ["extract/section%s.bin" % m.main_section]),
-    "lzss_decode": lambda m: ("lzss_decode.py", ["extract/section%s.sparse.bin" % m.main_section, m.main_lzss]),
-    "gui_decode": lambda m: ("gui_decode.py", ["extract/section%s.bin" % m.gui_section, "extract/gui_unpacked.bin"]),
-    "srec_flat": lambda m: ("srec_flat.py", ["extract/section%s.bin" % m.gui_section, "extract/" + m.display_flash]),
-    "gui_resources": lambda m: ("gui_resources.py", ["extract/resblob.bin"]),
-    "gui_artwork": lambda m: ("gui_artwork.py", ["extract/artblob.bin"]),
-    "make_settings": lambda m: ("make_settings.py", ["extract/settings.bin"]),
-    "make_flash": lambda m: ("make_flash.py", ["extract/flash.bin", "extract/settings.bin",
-                                                "extract/section%s.bin" % m.main_section]),
-    "make_flash_cdj850": lambda m: ("make_flash_cdj850.py", ["extract/" + m.main_flash, "extract"]),
-    "c850_unpack": lambda m: ("c850_unpack.py", ["extract/main_flat.bin", "extract/main_unpacked.bin"]),
+    "srec_coverage": lambda m, upd: ("srec_coverage.py", ["extract/section%s.bin" % m.main_section]),
+    "lzss_decode": lambda m, upd: ("lzss_decode.py", ["extract/section%s.sparse.bin" % m.main_section, m.main_lzss]),
+    "gui_decode": lambda m, upd: ("gui_decode.py", ["extract/section%s.bin" % m.gui_section, "extract/gui_unpacked.bin"]),
+    "srec_flat": lambda m, upd: ("srec_flat.py", ["extract/section%s.bin" % m.gui_section, "extract/" + m.display_flash]),
+    "gui_resources": lambda m, upd: ("gui_resources.py", ["extract/resblob.bin"]),
+    "gui_artwork": lambda m, upd: ("gui_artwork.py", ["extract/artblob.bin"]),
+    "make_settings": lambda m, upd: ("make_settings.py", ["extract/settings.bin"]),
+    "make_flash": lambda m, upd: ("make_flash.py", ["extract/flash.bin", "extract/settings.bin",
+                                                     "extract/section%s.bin" % m.main_section]),
+    "make_flash_cdj850": lambda m, upd: ("make_flash_cdj850.py", ["extract/" + m.main_flash, "extract"]),
+    "c850_unpack": lambda m, upd: ("c850_unpack.py", ["extract/main_flat.bin", "extract/main_unpacked.bin"]),
+    "c400_decode": lambda m, upd: ("c400_decode.py", [upd[0], "extract", "--flash", m.main_flash]),
 }
 
 
@@ -278,7 +280,7 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
         elif name == "c850_raw":
             ok = _do_c850_raw(tools, out, upd_files, log)
         elif name in STEPS:
-            tool, args = STEPS[name](m)
+            tool, args = STEPS[name](m, upd_files)
             argv = py + [os.path.join(tools, tool)] + [str(a) for a in args]
             with open(log, "wb") as f:
                 ok = subprocess.run(argv, cwd=out, stdout=f, stderr=subprocess.STDOUT).returncode == 0

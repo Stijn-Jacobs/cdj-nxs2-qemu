@@ -1,7 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "cdj.h"
+#include "qemu/osdep.h"
+#include "qemu/error-report.h"
+#include "cdj_usbf.h"
 #include "cdj_getenv.h"
 #include "cdj_panelkeys.h"
+#include "qemu/timer.h"
+#include "qemu/main-loop.h"
+#include "hw/usb/usb.h"
 /*
  * A host on the rear USB port. It enumerates the deck the way a PC does and
  * then relays the MIDI and HID endpoints over UDP, so a program on the
@@ -42,7 +47,8 @@ enum {
 };
 
 typedef struct {
-    CdjUsbfState *dev;
+    const CdjUsbfOps *ops;
+    void *dev;
     QEMUTimer *timer;
     int fd;
     unsigned state, step;
@@ -89,7 +95,7 @@ static bool cdj_usbf_host_control(CdjUsbfHost *h)
 
     switch (h->stage) {
     case XFER_SETUP:
-        if (cdj_usbf_setup(h->dev, h->setup) < 0) {
+        if (h->ops->setup(h->dev, h->setup) < 0) {
             return false;
         }
         h->len = 0;
@@ -99,7 +105,7 @@ static bool cdj_usbf_host_control(CdjUsbfHost *h)
         if (!in) {
             unsigned chunk = MIN(want - h->len, h->maxp0 ? h->maxp0 : 8);
 
-            n = cdj_usbf_out(h->dev, 0, h->out + 9 + h->len, chunk);
+            n = h->ops->out(h->dev, 0, h->out + 9 + h->len, chunk);
             h->stalled = n == CDJ_USBF_STALL;
             if (n >= 0) {
                 h->len += chunk;
@@ -107,7 +113,7 @@ static bool cdj_usbf_host_control(CdjUsbfHost *h)
             }
             return false;
         }
-        n = cdj_usbf_in(h->dev, 0, h->data + h->len, want - h->len);
+        n = h->ops->in(h->dev, 0, h->data + h->len, want - h->len);
         h->stalled = n == CDJ_USBF_STALL;
         if (n < 0) {
             return false;
@@ -121,8 +127,8 @@ static bool cdj_usbf_host_control(CdjUsbfHost *h)
         h->stage = XFER_STATUS;
         return false;
     default:
-        n = in && want ? cdj_usbf_out(h->dev, 0, NULL, 0)
-                       : cdj_usbf_in(h->dev, 0, NULL, 0);
+        n = in && want ? h->ops->out(h->dev, 0, NULL, 0)
+                       : h->ops->in(h->dev, 0, NULL, 0);
         h->stalled = n == CDJ_USBF_STALL;
         return n >= 0;
     }
@@ -273,7 +279,7 @@ static void cdj_usbf_host_relay(CdjUsbfHost *h)
 
     for (i = 0; i < ARRAY_SIZE(in); i++) {
         for (k = 0; in[i] && k < 19; k++) {
-            n = cdj_usbf_in(h->dev, in[i] & 0x0f, pkt + 9, sizeof(pkt) - 9);
+            n = h->ops->in(h->dev, in[i] & 0x0f, pkt + 9, sizeof(pkt) - 9);
             if (n < 0) {
                 break;
             }
@@ -300,8 +306,8 @@ static void cdj_usbf_host_relay(CdjUsbfHost *h)
         h->relaying = true;
     } else if (h->out_len > 0) {
         if (!h->out[0] || (h->out[0] & USB_DIR_IN)
-            || cdj_usbf_out(h->dev, h->out[0] & 0x0f, h->out + 1,
-                            h->out_len - 1) != CDJ_USBF_NAK) {
+            || h->ops->out(h->dev, h->out[0] & 0x0f, h->out + 1,
+                           h->out_len - 1) != CDJ_USBF_NAK) {
             h->out_len = 0;
         }
     }
@@ -313,14 +319,14 @@ static void cdj_usbf_host_tick(void *opaque)
     int64_t now = qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
 
     if (h->state != HOST_DETACHED && h->state != HOST_FAILED
-        && !cdj_usbf_attached(h->dev)) {
+        && !h->ops->attached(h->dev)) {
         h->state = HOST_DETACHED;
         cdj_usbf_host_tell(h);
     }
 
     switch (h->state) {
     case HOST_DETACHED:
-        if (cdj_usbf_attached(h->dev)) {
+        if (h->ops->attached(h->dev)) {
             h->state = HOST_SETTLE;
             h->since_ms = now;
         }
@@ -328,7 +334,7 @@ static void cdj_usbf_host_tick(void *opaque)
     case HOST_SETTLE:
         /* USB 2.0 7.1.7.3: 100 ms for the connection to settle. */
         if (now - h->since_ms >= 100) {
-            cdj_usbf_bus_reset(h->dev);
+            h->ops->bus_reset(h->dev);
             h->maxp0 = h->midi_in = h->midi_out = h->hid_in = h->hid_out = 0;
             h->hid_desc_len = 0;
             h->step = STEP_DEVICE_DESC;
@@ -357,12 +363,13 @@ static void cdj_usbf_host_tick(void *opaque)
     timer_mod(h->timer, now + 1);
 }
 
-void cdj_usbf_host_init(CdjUsbfState *dev)
+void cdj_usbf_host_init_ops(const CdjUsbfOps *ops, void *opaque)
 {
     const char *port = getenv(CDJ_USBF_HOST_ENV);
     CdjUsbfHost *h = g_new0(CdjUsbfHost, 1);
 
-    h->dev = dev;
+    h->ops = ops;
+    h->dev = opaque;
     h->fd = cdj_panelsock_connect(port);
     if (h->fd < 0) {
         warn_report("usb host: no UDP socket for %s=%s", CDJ_USBF_HOST_ENV,
@@ -371,7 +378,7 @@ void cdj_usbf_host_init(CdjUsbfState *dev)
         info_report("usb host: plugged into the rear USB port, packets to "
                     "udp %u", cdj_panelsock_port(port));
     }
-    cdj_usbf_vbus(dev, true);
+    h->ops->vbus(h->dev, true);
     h->timer = timer_new_ms(QEMU_CLOCK_VIRTUAL, cdj_usbf_host_tick, h);
     timer_mod(h->timer, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 1);
 }

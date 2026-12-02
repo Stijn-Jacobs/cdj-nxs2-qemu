@@ -8,6 +8,7 @@ colours are sampled from a straight-down product photo of the player. The
 manufacturer's logos and names are not drawn.
 """
 
+import importlib
 import math
 
 from PIL import Image, ImageChops, ImageEnhance
@@ -24,6 +25,10 @@ DIM = 0.8                               # how much of its brightness a dark key 
 
 
 class FaceArt(ART.Art):
+    CENTRE_PHASES = 1
+    JOG_RING_SLICE = None
+    INDICATORS = {}
+
     def __init__(self, scale, face, deck_label):
         super().__init__(scale, deck_label)
         self.face = face
@@ -562,6 +567,21 @@ class CDJ850Art(FaceArt):
         p.text((x0 + x1) / 2, (y0 + y1) / 2 + int(down), key.label, key.font, color, bold=True)
 
 
+# "art" in a face file -> "module:Class" drawing it. A model's art can live in
+# its own module, which is imported only when a face asks for it.
+ART_CLASSES = {
+    "cdj850": "face_art:CDJ850Art",
+    "cdj400": "art_cdj400:CDJ400Art",
+}
+
+
+def art_class(name):
+    """The FaceArt subclass a face's "art" names; FaceArt when it names none."""
+    if not name:
+        return FaceArt
+    module, cls = ART_CLASSES[name].split(":")
+    return getattr(importlib.import_module(module), cls)
+
+
 def make_face_art(scale, face, deck_label):
-    art_class = CDJ850Art if face.title == "CDJ-850" else FaceArt
-    return art_class(scale, face, deck_label)
+    return art_class(face.art)(scale, face, deck_label)

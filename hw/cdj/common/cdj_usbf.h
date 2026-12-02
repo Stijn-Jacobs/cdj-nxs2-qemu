@@ -3,13 +3,23 @@
 #ifndef CDJ_USBF_H
 #define CDJ_USBF_H
 
-#include "cdj_common.h"
+#include "hw/core/irq.h"
+#include "system/memory.h"
 
 /* The rear USB-B port's bus side: what a token gets back besides a length. */
 #define CDJ_USBF_NAK   (-1)
 #define CDJ_USBF_STALL (-2)
 
 typedef struct CdjUsbfState CdjUsbfState;
+
+typedef struct CdjUsbfOps {
+    bool (*attached)(void *opaque);
+    void (*vbus)(void *opaque, bool on);
+    void (*bus_reset)(void *opaque);
+    int (*setup)(void *opaque, const uint8_t setup[8]);
+    int (*in)(void *opaque, unsigned ep, uint8_t *buf, unsigned max);
+    int (*out)(void *opaque, unsigned ep, const uint8_t *buf, unsigned len);
+} CdjUsbfOps;
 
 /* When sysmem is NULL, the caller maps sysbus_mmio_get_region(s, 0) itself. */
 CdjUsbfState *cdj_usbf_init(MemoryRegion *sysmem, qemu_irq irq);
@@ -24,5 +34,6 @@ int cdj_usbf_in(CdjUsbfState *s, unsigned ep, uint8_t *buf, unsigned max);
 int cdj_usbf_out(CdjUsbfState *s, unsigned ep, const uint8_t *buf,
                  unsigned len);
 void cdj_usbf_host_init(CdjUsbfState *dev);
+void cdj_usbf_host_init_ops(const CdjUsbfOps *ops, void *opaque);
 
 #endif

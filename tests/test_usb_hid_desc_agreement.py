@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The deck's HID report descriptor travels QEMU -> bridge as a hex line.
 
-cdj_usbf_host_tell() in hw/cdj/boards/nxs2/usbf_host.c encodes it with
+cdj_usbf_host_tell() in hw/cdj/common/usbf_host.c encodes it with
 sprintf("%02x"); the bridge's Deck.status() decodes with bytes.fromhex(). The
 two only meet on those bytes -- a format mismatch would hand the host a corrupt
 report descriptor and a wrong virtual device -- so the C encode loop is cut out
@@ -18,7 +18,7 @@ from helpers import path
 
 
 def c_encode_loop():
-    with open(path("hw", "cdj", "boards", "nxs2", "usbf_host.c"), encoding="utf-8") as fh:
+    with open(path("hw", "cdj", "common", "usbf_host.c"), encoding="utf-8") as fh:
         src = fh.read()
     start = src.index("for (i = 0; i < h->hid_desc_len; i++)")
     depth, i = 0, src.index("{", start)

@@ -8,7 +8,10 @@ top-down drawing), and its controls. A control with `off` and `mask` sends
 a report bit the firmware's panel decoder recognizes. A control with
 `lamp` [byte, mask] lights while MAIN's frame to the panel MCU sets that bit.
 Add a third value of 2 for a lamp in the CDJ-850's second status page.
-A standalone lamp has geometry and a `lamp` entry.
+A standalone lamp has geometry and a `lamp` entry. A face may sit in
+faces/<model>/face.json with its artwork beside it. `art` names the FaceArt
+class that draws it (face_art.ART_CLASSES); `display` names a screen drawn from
+the panel frame where the board has no framebuffer (virtual_deck.PANEL_DISPLAYS).
 A lever (`latch`) stays where it was put: a click holds its bit, the next one
 lets go.
 """
@@ -89,6 +92,8 @@ class Face:
     slider_invert: bool = False     # True when high word means '-' (slower) and low word means '+' (faster)
     vinyl_speed_off: int | None = None  # the report byte of the touch/release potentiometer
     jog_display: bool = False
+    display: str = ""               # a screen drawn from the panel frame, where the board has no framebuffer
+    art: str = ""                   # the face art class (face_art.ART_CLASSES); empty: the generic FaceArt
 
     @property
     def lcd(self):
@@ -122,8 +127,17 @@ class Face:
         return f"0x{self.rotary_off:02x}:{int(detents)}:0:rot" if self.rotary_off is not None else None
 
 
+def _path(model):
+    """faces/<model>.json, else faces/<model>/face.json (a face with its artwork beside it)."""
+    flat = os.path.join(HERE, "faces", model + ".json")
+    return flat if os.path.isfile(flat) else os.path.join(HERE, "faces", model, "face.json")
+
+
 def available():
-    return sorted(f[:-5] for f in os.listdir(os.path.join(HERE, "faces")) if f.endswith(".json"))
+    root = os.path.join(HERE, "faces")
+    names = {f[:-5] for f in os.listdir(root) if f.endswith(".json")}
+    names |= {d for d in os.listdir(root) if os.path.isfile(os.path.join(root, d, "face.json"))}
+    return sorted(names)
 
 
 def _units(values):
@@ -131,7 +145,7 @@ def _units(values):
 
 
 def load(model):
-    with open(os.path.join(HERE, "faces", model + ".json"), encoding="utf-8") as f:
+    with open(_path(model), encoding="utf-8") as f:
         d = json.load(f)
     keys = [FaceKey(k["name"], k["label"],
                     rect=_units(k["rect"]) if "rect" in k else None,
@@ -150,6 +164,8 @@ def load(model):
         jog=_units(jog["center"] + [jog["radius"]]), platter_radius=jog["platter"] * UNITS_PER_MM,
         jog_counter=jog.get("counter"),
         jog_display=jog.get("display", False),
+        display=d.get("display", ""),
+        art=d.get("art", ""),
         slider=_units([sl["x"], sl["top"], sl["bottom"]] + sl["cap"]),
         slider_pad=_units(sl["pad"]) if "pad" in sl else None, zero_mark=sl.get("zero_mark", True),
         slider_off=int(sl["report"], 16) if "report" in sl else None,

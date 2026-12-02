@@ -1,0 +1,1265 @@
+{
+  "version": 1,
+  "programs": {
+    "flash_cdj400.bin": {
+      "sha256": "9553df8a679c7d3280212bd6ea18cfd60dcb2981c720393388f405137620bd6e",
+      "language": "68000:BE:32:Coldfire",
+      "compiler": "default",
+      "load_address": "00000000",
+      "functions": [
+        {
+          "address": "0000001c",
+          "name": "reset_entry"
+        },
+        {
+          "address": "00000128",
+          "name": "boot_sim_intc_init"
+        },
+        {
+          "address": "000002b0",
+          "name": "boot_sdram_init"
+        },
+        {
+          "address": "00000548",
+          "name": "boot_copy_and_clear"
+        },
+        {
+          "address": "00000700",
+          "name": "boot_gpio_uart_init"
+        }
+      ],
+      "labels": [
+        {
+          "address": "00000000",
+          "name": "reset_ssp"
+        },
+        {
+          "address": "00000004",
+          "name": "reset_pc"
+        },
+        {
+          "address": "00000008",
+          "name": "firmware_id"
+        },
+        {
+          "address": "0017ffc4",
+          "name": "COPY_INFORMATION"
+        },
+        {
+          "address": "10000000",
+          "name": "SRAM1_BASE"
+        },
+        {
+          "address": "10010000",
+          "name": "SRAM0_BASE"
+        },
+        {
+          "address": "31000000",
+          "name": "SDRAM_BASE"
+        },
+        {
+          "address": "40000000",
+          "name": "MBAR1_BASE"
+        },
+        {
+          "address": "80000000",
+          "name": "MBAR2_BASE"
+        },
+        {
+          "address": "c0000000",
+          "name": "FPGA_CS1_BASE"
+        },
+        {
+          "address": "d0000000",
+          "name": "TD242LP_CS3_BASE"
+        }
+      ],
+      "comments": [
+        {
+          "address": "0000001c",
+          "type": "PLATE",
+          "text": "ColdFire MCF5249 reset entry: configures VBR=0x31000000, CACR/ACR0/ACR1, MBAR=0x40000000, MBAR2=0x80000000, RAMBAR0=0x10010000, RAMBAR1=0x10000000, CS0-3, SDRAM, PLLCR lock poll, then runs COPY_INFORMATION copy and jumps to 0x31000DB8."
+        },
+        {
+          "address": "00000128",
+          "type": "PLATE",
+          "text": "Configures SIM/INTC AVR (0x4000004B=0xFF), resets I2CR (0x40000288=0), clears DMA0-3 DCRs, disables AUDIO_INT_EN (0x80000094=0), W1C clears AUDIO_INT_STAT (0x80000098=0xFFFFFFFF), and configures IIS1-4CONFIG (0x80000010..0x1C=0x800), EBU1CONFIG (0x80000020=0x800), and MBAR2 audio regs (0xD0=0x800, 0xA6=0x8000, 0xA3=0)."
+        },
+        {
+          "address": "0017ffc4",
+          "type": "PLATE",
+          "text": "COPY_INFORMATION header: SDRAM src=0x00040000 -> 0x31000000..0x31117E9C; SRAM src=0x00157E9C -> 0x10000000..0x10010EA0; BSS 0x311187C0..0x32378F10; entry=0x31000DB8."
+        }
+      ]
+    },
+    "main_unpacked.bin": {
+      "sha256": "17075aacd60a73fd7c13a4bca90108f0af1cdee39109a2d2fe8ec71d369c4a54",
+      "language": "68000:BE:32:Coldfire",
+      "compiler": "default",
+      "load_address": "31000000",
+      "functions": [
+        {
+          "address": "310004b8",
+          "name": "default_irq_handler"
+        },
+        {
+          "address": "31000500",
+          "name": "default_fault_handler"
+        },
+        {
+          "address": "31000554",
+          "name": "timer0_tick_isr"
+        },
+        {
+          "address": "31000db8",
+          "name": "main_entry"
+        },
+        {
+          "address": "31001b90",
+          "name": "intc_init_table"
+        },
+        {
+          "address": "3100b8b8",
+          "name": "uart0_console_setup"
+        },
+        {
+          "address": "3100ec48",
+          "name": "uart0_init"
+        },
+        {
+          "address": "3100ed38",
+          "name": "uart0_isr"
+        },
+        {
+          "address": "3100f048",
+          "name": "cd_servo_dac_write_f048"
+        },
+        {
+          "address": "310128f0",
+          "name": "cd_servo_ctrl_write_128f0"
+        },
+        {
+          "address": "31013180",
+          "name": "cd_servo_dac_write_13180"
+        },
+        {
+          "address": "31013b50",
+          "name": "gpio5_isr"
+        },
+        {
+          "address": "31013d84",
+          "name": "adc_read"
+        },
+        {
+          "address": "31013df8",
+          "name": "adc_isr"
+        },
+        {
+          "address": "31015460",
+          "name": "panel_init_5520"
+        },
+        {
+          "address": "31015bbc",
+          "name": "panel_tx_5bb0"
+        },
+        {
+          "address": "3101b40c",
+          "name": "jog_ring_led_update_1b40c"
+        },
+        {
+          "address": "3101bb3c",
+          "name": "panel_state_dispatch_1bb3c"
+        },
+        {
+          "address": "3101c800",
+          "name": "panel_button_poll_1c800"
+        },
+        {
+          "address": "31022fc4",
+          "name": "panel_effect_btn_22fc4"
+        },
+        {
+          "address": "3102e73c",
+          "name": "panel_mode_btn_2e73c"
+        },
+        {
+          "address": "31032264",
+          "name": "tempo_slider_poll_32264"
+        },
+        {
+          "address": "310327c0",
+          "name": "reloop_utility_btn_327c0"
+        },
+        {
+          "address": "3103dc44",
+          "name": "jog_encoder_poll_3dc44"
+        },
+        {
+          "address": "3103e3ac",
+          "name": "jog_scratch_engine_3e3ac"
+        },
+        {
+          "address": "3103f024",
+          "name": "jog_pitch_bend_3f024"
+        },
+        {
+          "address": "3104042c",
+          "name": "panel_transport_btn_4042c"
+        },
+        {
+          "address": "31043af8",
+          "name": "loop_play_btn_43af8"
+        },
+        {
+          "address": "31044ff8",
+          "name": "cue_standby_btn_44ff8"
+        },
+        {
+          "address": "31045b58",
+          "name": "cue_preview_btn_45b58"
+        },
+        {
+          "address": "31046af8",
+          "name": "platter_stop_btn_46af8"
+        },
+        {
+          "address": "31048974",
+          "name": "panel_browse_btn_48974"
+        },
+        {
+          "address": "31049f54",
+          "name": "panel_gpio0_isr"
+        },
+        {
+          "address": "3104a000",
+          "name": "panel_rx_4a000"
+        },
+        {
+          "address": "310520f8",
+          "name": "panel_tx_encode_520f8"
+        },
+        {
+          "address": "31061e08",
+          "name": "browse_entry_is_folder_61e08"
+        },
+        {
+          "address": "310be1a0",
+          "name": "panel_usb_hid_report_be1a0"
+        },
+        {
+          "address": "310be89c",
+          "name": "panel_tx_hid_be89c"
+        },
+        {
+          "address": "3106a20c",
+          "name": "fpga_playhead_block_read"
+        },
+        {
+          "address": "3106a270",
+          "name": "loop_in_history_guard_6a270"
+        },
+        {
+          "address": "3106a328",
+          "name": "playback_elapsed_get_6a328"
+        },
+        {
+          "address": "3106a358",
+          "name": "playback_track_get_6a358"
+        },
+        {
+          "address": "3106a7d0",
+          "name": "fpga_audio_enable"
+        },
+        {
+          "address": "3106a898",
+          "name": "fpga_audio_reset"
+        },
+        {
+          "address": "310720e0",
+          "name": "pcm_ring_window_update_720e0"
+        },
+        {
+          "address": "3107fb60",
+          "name": "dsp_runtime_update"
+        },
+        {
+          "address": "31082128",
+          "name": "usb_mp3_playback_sm_82128"
+        },
+        {
+          "address": "3106bce8",
+          "name": "fpga_playhead_poll_bce8"
+        },
+        {
+          "address": "3106bdac",
+          "name": "fpga_playhead_sync_bdac"
+        },
+        {
+          "address": "310800f4",
+          "name": "fpga_audio_cfg_init"
+        },
+        {
+          "address": "3108b500",
+          "name": "audio_dma0_pdir3_setup"
+        },
+        {
+          "address": "3108b600",
+          "name": "audio_dma0_pdir3_start"
+        },
+        {
+          "address": "3108b73c",
+          "name": "fpga_audio_dma1_submit"
+        },
+        {
+          "address": "3108b80c",
+          "name": "dma2_memcpy_submit"
+        },
+        {
+          "address": "3108bb9c",
+          "name": "dma2_isr"
+        },
+        {
+          "address": "3108b87c",
+          "name": "gpio7_dac_zero_isr"
+        },
+        {
+          "address": "3108bbc0",
+          "name": "qspi_dsp_xfer"
+        },
+        {
+          "address": "3108bcc4",
+          "name": "qspi_dsp_tx"
+        },
+        {
+          "address": "3108bdb0",
+          "name": "dsp_boot_download"
+        },
+        {
+          "address": "3108c088",
+          "name": "qspi_tx_word"
+        },
+        {
+          "address": "3108c0fc",
+          "name": "qspi_tx_buf"
+        },
+        {
+          "address": "3108c17c",
+          "name": "fpga_config_load"
+        },
+        {
+          "address": "3108c378",
+          "name": "fpga_audio_gpio2_isr"
+        },
+        {
+          "address": "310a079c",
+          "name": "audio_dma0_stop"
+        },
+        {
+          "address": "310a08d0",
+          "name": "audio_dma0_init"
+        },
+        {
+          "address": "310a9000",
+          "name": "mp3_decode_loop_a9000"
+        },
+        {
+          "address": "310abef4",
+          "name": "mp3_bitstream_read_abef4"
+        },
+        {
+          "address": "310b2ae4",
+          "name": "td242lp_gpio1_service"
+        },
+        {
+          "address": "310bcb08",
+          "name": "tUsbAudioMidiIn"
+        },
+        {
+          "address": "310bcbcc",
+          "name": "tUsbHidOut"
+        },
+        {
+          "address": "310cf7fc",
+          "name": "usbd_hw_init"
+        },
+        {
+          "address": "310cf8c0",
+          "name": "td242lp_copy_to_packet_ram"
+        },
+        {
+          "address": "310cfa08",
+          "name": "td242lp_copy_from_packet_ram"
+        },
+        {
+          "address": "310d05dc",
+          "name": "td242lp_host_init"
+        },
+        {
+          "address": "310d16f4",
+          "name": "td242lp_write_etd"
+        },
+        {
+          "address": "310d17e4",
+          "name": "td242lp_fill_tx_buffer"
+        },
+        {
+          "address": "310d1990",
+          "name": "td242lp_drain_rx_buffer"
+        },
+        {
+          "address": "310d3894",
+          "name": "td242lp_service_irq"
+        },
+        {
+          "address": "310d5214",
+          "name": "td242lp_poll_root_port_changes"
+        },
+        {
+          "address": "310d5312",
+          "name": "tTd242Lp_task_create"
+        },
+        {
+          "address": "310ffd30",
+          "name": "td242lp_write32"
+        },
+        {
+          "address": "310ffd64",
+          "name": "td242lp_read32"
+        },
+        {
+          "address": "310ffd90",
+          "name": "td242lp_write16"
+        },
+        {
+          "address": "310ffda8",
+          "name": "td242lp_read16"
+        },
+        {
+          "address": "310ffdc8",
+          "name": "td242lp_ram_write"
+        },
+        {
+          "address": "310ffe68",
+          "name": "td242lp_ram_read"
+        },
+        {
+          "address": "311002a0",
+          "name": "td242lp_fn_rx_len"
+        },
+        {
+          "address": "31100368",
+          "name": "td242lp_fn_ep_disarm"
+        },
+        {
+          "address": "311003ec",
+          "name": "td242lp_fn_ep_arm"
+        },
+        {
+          "address": "3110060c",
+          "name": "td242lp_fn_ep_irq_enable"
+        },
+        {
+          "address": "311006d8",
+          "name": "td242lp_fn_ep_irq_disable"
+        },
+        {
+          "address": "311009d8",
+          "name": "td242lp_vbus_present"
+        },
+        {
+          "address": "31100a4c",
+          "name": "td242lp_fn_isr_decode"
+        },
+        {
+          "address": "311013c8",
+          "name": "td242lp_fn_init"
+        },
+        {
+          "address": "311057d0",
+          "name": "usbd_ep0_setup"
+        },
+        {
+          "address": "311058e0",
+          "name": "usbd_ep_in_done"
+        },
+        {
+          "address": "31105adc",
+          "name": "usbd_ep_out_done"
+        },
+        {
+          "address": "31105e18",
+          "name": "usbd_bus_reset"
+        },
+        {
+          "address": "31105e7c",
+          "name": "td242lp_fn_dispatch"
+        },
+        {
+          "address": "31106188",
+          "name": "tx_timer_interrupt"
+        },
+        {
+          "address": "311069d8",
+          "name": "tx_thread_schedule"
+        },
+        {
+          "address": "31108668",
+          "name": "irq_dispatch"
+        },
+        {
+          "address": "311086ac",
+          "name": "attach_interrupt"
+        },
+        {
+          "address": "3103c030",
+          "name": "auto_beat_loop_3c030"
+        },
+        {
+          "address": "3103bb44",
+          "name": "loop_divide_btn_3bb44"
+        },
+        {
+          "address": "31022d68",
+          "name": "key_edge_to_ui_cmd_22d68"
+        },
+        {
+          "address": "31049c98",
+          "name": "panel_keys_save_prev_49c98"
+        },
+        {
+          "address": "31067924",
+          "name": "build_dsp_fx_word_67924"
+        },
+        {
+          "address": "31067008",
+          "name": "post_dsp_commands_67008"
+        },
+        {
+          "address": "310213c0",
+          "name": "post_mech_cmd_213c0"
+        },
+        {
+          "address": "3105e390",
+          "name": "show_vfd_message_5e390"
+        },
+        {
+          "address": "3103f4f8",
+          "name": "effect_jog_update_3f4f8"
+        },
+        {
+          "address": "3103f988",
+          "name": "effect_params_reset_3f988"
+        },
+        {
+          "address": "3103f9c0",
+          "name": "effects_off_3f9c0"
+        },
+        {
+          "address": "3103bda0",
+          "name": "roll_start_stop_3bda0"
+        },
+        {
+          "address": "31021750",
+          "name": "post_ui_cmd_21750"
+        },
+        {
+          "address": "310b2744",
+          "name": "memory_store_entry_b2744"
+        },
+        {
+          "address": "310b289c",
+          "name": "memory_delete_entry_b289c"
+        },
+        {
+          "address": "31003a04",
+          "name": "post_memory_op_3a04"
+        },
+        {
+          "address": "31003bb4",
+          "name": "storage_reply"
+        },
+        {
+          "address": "31003d50",
+          "name": "storage_enqueue_cmd"
+        },
+        {
+          "address": "31003fac",
+          "name": "storage_dispatch_cmd"
+        },
+        {
+          "address": "31004388",
+          "name": "storage_op1_store_cue"
+        },
+        {
+          "address": "31005f9c",
+          "name": "storage_thread_main"
+        },
+        {
+          "address": "31005ca0",
+          "name": "storage_flash_scan_init"
+        },
+        {
+          "address": "31005b78",
+          "name": "flash_program_word"
+        },
+        {
+          "address": "31005ad4",
+          "name": "flash_erase_sector_start"
+        },
+        {
+          "address": "310059cc",
+          "name": "flash_erase_if_dirty_and_wait"
+        },
+        {
+          "address": "310b1398",
+          "name": "get_deck_cue_record"
+        },
+        {
+          "address": "310b26c4",
+          "name": "memory_lookup_entry"
+        },
+        {
+          "address": "310d4ca8",
+          "name": "td242_buffer_service"
+        },
+        {
+          "address": "310d6050",
+          "name": "td242_reg_read32"
+        },
+        {
+          "address": "310d60b4",
+          "name": "td242_reg_write32"
+        },
+        {
+          "address": "310d7eb4",
+          "name": "usbms_write_sectors"
+        },
+        {
+          "address": "310daad4",
+          "name": "usbms_bulk_rw10"
+        },
+        {
+          "address": "31022668",
+          "name": "key_dispatch_by_state"
+        },
+        {
+          "address": "310228f8",
+          "name": "deck_tick_dispatch"
+        },
+        {
+          "address": "3103f468",
+          "name": "out_adjust_jog_tick"
+        },
+        {
+          "address": "310714b4",
+          "name": "step_play_frame"
+        }
+      ],
+      "labels": [
+        {
+          "address": "31000000",
+          "name": "vbr_table"
+        },
+        {
+          "address": "3102099e",
+          "name": "jog_led_pattern_tables"
+        },
+        {
+          "address": "31065ec0",
+          "name": "vfd_7seg_digit_table"
+        },
+        {
+          "address": "31066edc",
+          "name": "jog_led_load_eject_table"
+        },
+        {
+          "address": "3106a20e",
+          "name": "fpga_reg1c_read"
+        },
+        {
+          "address": "3108dc88",
+          "name": "dsp_seg1_data"
+        },
+        {
+          "address": "3108dcac",
+          "name": "dsp_seg2_data"
+        },
+        {
+          "address": "3108ddbc",
+          "name": "dsp_seg3_data"
+        },
+        {
+          "address": "3108e844",
+          "name": "dsp_seg4_data"
+        },
+        {
+          "address": "310913d0",
+          "name": "fpga_bitstream_len"
+        },
+        {
+          "address": "310913d4",
+          "name": "fpga_bitstream_data"
+        },
+        {
+          "address": "311155e4",
+          "name": "active_source_idx"
+        },
+        {
+          "address": "311155e8",
+          "name": "active_source_usb"
+        },
+        {
+          "address": "311155e9",
+          "name": "loop_active_flag"
+        },
+        {
+          "address": "311155f1",
+          "name": "cue_in_set_flag"
+        },
+        {
+          "address": "311155f3",
+          "name": "reloop_avail_flag"
+        },
+        {
+          "address": "31115617",
+          "name": "pending_source_req"
+        },
+        {
+          "address": "31115696",
+          "name": "jog_period_w5"
+        },
+        {
+          "address": "311156b0",
+          "name": "panel_btn_w6"
+        },
+        {
+          "address": "311156c8",
+          "name": "jog_counter_w4"
+        },
+        {
+          "address": "311156e4",
+          "name": "loop_in_frame"
+        },
+        {
+          "address": "311156f4",
+          "name": "loop_out_frame"
+        },
+        {
+          "address": "31115cdc",
+          "name": "mp3_decode_breadcrumb"
+        },
+        {
+          "address": "31116ac4",
+          "name": "usbd_dev_desc_table"
+        },
+        {
+          "address": "31116be0",
+          "name": "usbd_hid_report_desc"
+        },
+        {
+          "address": "31118970",
+          "name": "pcm_ring_ahead_frames"
+        },
+        {
+          "address": "31118974",
+          "name": "pcm_ring_behind_frames"
+        },
+        {
+          "address": "311189b4",
+          "name": "pcm_ring_write_idx"
+        },
+        {
+          "address": "311189b8",
+          "name": "pcm_ring_read_idx"
+        },
+        {
+          "address": "311189d8",
+          "name": "playback_frame_pos"
+        },
+        {
+          "address": "311189ec",
+          "name": "audio_ring_read_ptr"
+        },
+        {
+          "address": "31926128",
+          "name": "service_mode_flag"
+        },
+        {
+          "address": "319642d8",
+          "name": "audio_ring_base"
+        },
+        {
+          "address": "3209a088",
+          "name": "mp3_decoded_frame_count"
+        },
+        {
+          "address": "3209e238",
+          "name": "mp3_decoded_pcm_ptr"
+        },
+        {
+          "address": "31943e1c",
+          "name": "panel_tx_icon_buf"
+        },
+        {
+          "address": "31ed4824",
+          "name": "adc_last_sample"
+        },
+        {
+          "address": "31ed4d70",
+          "name": "deck_transport_state"
+        },
+        {
+          "address": "31ed4db8",
+          "name": "panel_rx_pkt"
+        },
+        {
+          "address": "31ed4dc0",
+          "name": "jog_rx_counter_w4"
+        },
+        {
+          "address": "31ed4dc2",
+          "name": "jog_rx_period_w5"
+        },
+        {
+          "address": "31ed4dc4",
+          "name": "jog_rx_bits_w6"
+        },
+        {
+          "address": "31ed4dd4",
+          "name": "dsp_speed_ratio"
+        },
+        {
+          "address": "31ed4de4",
+          "name": "panel_tx_buf"
+        },
+        {
+          "address": "31ed4e2c",
+          "name": "jog_ring_tx_words"
+        },
+        {
+          "address": "31ed63f0",
+          "name": "panel_btn_w7"
+        },
+        {
+          "address": "31ed63f2",
+          "name": "panel_btn_w8"
+        },
+        {
+          "address": "31ed63f4",
+          "name": "panel_btn_w9"
+        },
+        {
+          "address": "31ed6c10",
+          "name": "usb_mounted_flag"
+        },
+        {
+          "address": "31ed6c14",
+          "name": "usb_ready_flag"
+        },
+        {
+          "address": "31edcc94",
+          "name": "dsp_runtime_reply"
+        },
+        {
+          "address": "31ee8120",
+          "name": "dsp_runtime_command"
+        },
+        {
+          "address": "32378708",
+          "name": "irq_handler_table"
+        },
+        {
+          "address": "311155e6",
+          "name": "direction_rev"
+        },
+        {
+          "address": "311155ee",
+          "name": "effect_set_vinyl"
+        },
+        {
+          "address": "311155f0",
+          "name": "ui_mode"
+        },
+        {
+          "address": "311155f6",
+          "name": "effect_select"
+        },
+        {
+          "address": "311155fa",
+          "name": "effect_active"
+        },
+        {
+          "address": "311155ff",
+          "name": "effect_hold"
+        },
+        {
+          "address": "31115642",
+          "name": "auto_cue_flag"
+        },
+        {
+          "address": "31115660",
+          "name": "time_mode_remain"
+        },
+        {
+          "address": "311156ba",
+          "name": "time_text_hold_timer"
+        },
+        {
+          "address": "31115694",
+          "name": "effect_jog_delta"
+        },
+        {
+          "address": "3111569e",
+          "name": "fx_param_jet"
+        },
+        {
+          "address": "311156a0",
+          "name": "fx_param_wah"
+        },
+        {
+          "address": "311156b2",
+          "name": "fx_param_roll"
+        },
+        {
+          "address": "311156ec",
+          "name": "auto_loop_out"
+        },
+        {
+          "address": "311156f0",
+          "name": "saved_loop_out"
+        },
+        {
+          "address": "31115704",
+          "name": "loop_substate"
+        },
+        {
+          "address": "311188b0",
+          "name": "dsp_fx_word"
+        },
+        {
+          "address": "3111889a",
+          "name": "bpm_x10"
+        },
+        {
+          "address": "31115635",
+          "name": "memory_store_pending"
+        },
+        {
+          "address": "311157c0",
+          "name": "memory_hold_timer"
+        },
+        {
+          "address": "311157bc",
+          "name": "memory_msg_timer"
+        },
+        {
+          "address": "31ed79f0",
+          "name": "panel_btn_prev_w7"
+        },
+        {
+          "address": "31ed79f2",
+          "name": "panel_btn_prev_w8"
+        },
+        {
+          "address": "31ed79f4",
+          "name": "panel_btn_prev_w9"
+        },
+        {
+          "address": "311155f9",
+          "name": "out_adjust_active"
+        },
+        {
+          "address": "311155ea",
+          "name": "loop_paused"
+        },
+        {
+          "address": "31edc7ec",
+          "name": "loop_in_frame"
+        },
+        {
+          "address": "31edcb5c",
+          "name": "cur_adjust_frame"
+        },
+        {
+          "address": "31115570",
+          "name": "g_storage_ctx"
+        },
+        {
+          "address": "317c0714",
+          "name": "cue_record_flags"
+        },
+        {
+          "address": "317c0390",
+          "name": "flash_log_flags"
+        }
+      ],
+      "comments": [
+        {
+          "address": "31000554",
+          "type": "PLATE",
+          "text": "Vector 25 (Level 1 autovector): clears Timer 0 TER0 (0x40000151 = 3) and jumps to ThreadX _tx_timer_interrupt at 0x31106188."
+        },
+        {
+          "address": "31000db8",
+          "type": "PLATE",
+          "text": "Main firmware entry point jumped to by flash bootloader after COPY_INFORMATION copy and BSS clear."
+        },
+        {
+          "address": "3100b8b8",
+          "type": "PLATE",
+          "text": "UART0 debug/service console routines (0x400001C0..0x1DC): programs UBG1/UBG2 (+0x18/+0x1C) and UIVR0=0x86 (handled by uart0_isr at 0x3100ED38, initialized by 0x3100EC48)."
+        },
+        {
+          "address": "310128f0",
+          "type": "PLATE",
+          "text": "Writes CD servo control register (FPGA +0x0018); paired with CD servo XY DAC ((x << 8) | y) writes to FPGA +0x0016 at 0x3100F048 and 0x31013180, and audio/CD config write FPGA +0x0012 = 0x1E0 at 0x310800F4."
+        },
+        {
+          "address": "31013d84",
+          "type": "PLATE",
+          "text": "Synchronous ADC read clears ADCONFIG interrupt status, enables bit 6, waits for adc_isr to replace the 0xFFFF sentinel at 0x31ED4824, and disables the interrupt before returning."
+        },
+        {
+          "address": "31013df8",
+          "type": "PLATE",
+          "text": "ADC conversion-complete ISR (vector 0x7F = MBAR2 INTBASE 0x40 + 63): sets ADCONFIG bit 7 (0x80000402), reads ADVALUE (0x80000406 & 0x0FFF) into 0x31ED4824."
+        },
+        {
+          "address": "31015460",
+          "type": "PLATE",
+          "text": "Panel MCU boot handshake: waits for GPIO0 (0x80000003 bit 0) 1->0->1, reads 10 words from FPGA RX FIFO (0xC000000A), checks carry-folded checksum byte[19] (word[7]=0x0000, word[8]=0x0000, byte[18]=0x00 for normal boot; word[7]=0x0400, word[8]=0x0008, byte[18]=0x20 triggers power-on service/test mode via 0x31926128), reads FPGA version 0xC000001E, enables GPIO_INT_EN bit 0."
+        },
+        {
+          "address": "31049f54",
+          "type": "PLATE",
+          "text": "Panel GPIO0 interrupt handler (vector 0x60 = MBAR2 INTBASE 0x40 + 32): clears GPIO_INT_STAT bit 0, verifies GPIO0==1, reads 12 words from 0xC000000A (sync 0xF164 / 0x7600 + checksum), then calls panel_tx_5bb0 (57 words to 0xC0000008)."
+        },
+        {
+          "address": "3101b40c",
+          "type": "PLATE",
+          "text": "Updates the 6-byte 24-LED jog ring buffer at 0x31ED4E2C..0x31ED4E30 (tx[108..113], 2 bits per LED LSB-first, 48 steps/rev clockwise from 12 o'clock) from playback frame (_DAT_311189D8 % 135), jog spin, utility pattern (0..5 at 0x3102099E..0x3102129E), and disc load/eject (0x31066EDC)."
+        },
+        {
+          "address": "3102e73c",
+          "type": "PLATE",
+          "text": "Handles panel mode keys in _DAT_31ed63f2 (VINYL MODE 0x0400, TEMPO RANGE 0x0200, MASTER TEMPO 0x0100, DISC EJECT 0x0004, MEMORY 0x0002, CALL 0x0001) and DIRECTION REV (_DAT_31ed63f0 & 0x8000). Also TIME MODE (byte18 0x20): short = time_mode_remain toggle, hold >= 1 s = auto_cue_flag toggle; TEXT MODE (byte18 0x10): short = text page, hold >= 1 s = UTILITY (ui_mode 2, 3 while editing a value). MEMORY (w8 0x0002) stores on release, then waits for the worker ACK that clears memory_store_pending."
+        },
+        {
+          "address": "310327c0",
+          "type": "PLATE",
+          "text": "Handles RELOOP/EXIT (_DAT_31ed63f0 & 0x0400) across transport states 3..8 (exit loop to play state 3 or re-enter loop state 4 when reloop_avail_flag 0x311155f3 == 1) and long-hold UTILITY entry. RELOOP/EXIT (w7 0x0400): state 4 (looping) -> EXIT to state 3; state 3 with a latched loop -> RELOOP, restoring the loop snapshot 0x31ed6204 (hot loop)."
+        },
+        {
+          "address": "3103dc44",
+          "type": "PLATE",
+          "text": "Reads jog rolling counter (0x31ED4DC0 -> 0x311156C8), signed delta via FUN_3103DA14, motion bit (w6 & 0x8000), and accumulates 60 ms delta_w4 into 0x31115724 for pitch bend."
+        },
+        {
+          "address": "3103e3ac",
+          "type": "PLATE",
+          "text": "Vinyl/scratch jog speed engine: computes speed% = 0x90AD (37037) / w5 (100 = 1.00x at nominal period 370.37), clamped to 799, and converts to Q19 ratio."
+        },
+        {
+          "address": "3103f024",
+          "type": "PLATE",
+          "text": "Jog pitch-bend engine: requires abs(delta_w4) >= 42 (0x2A) per 60 ms window and speed% = 37037 / w5 >= 50 before applying bend offset (DAT_311156AC) around DAT_311156E8."
+        },
+        {
+          "address": "3104042c",
+          "type": "PLATE",
+          "text": "Playback transport button handler for states 3 (PLAY) and 5 (PAUSE/VINYL PAUSE): PLAY/PAUSE (0x2000), CUE (0x4000), LOOP IN (0x1000, calls loop_in_history_guard_6a270), and LOOP OUT (0x0800 -> state 4)."
+        },
+        {
+          "address": "3106a20c",
+          "type": "PLATE",
+          "text": "Reads FPGA +0x001C / 3 into _DAT_31118A8C; paired with 0x3106BCE8 and 0x3106BDAC reading FPGA +0x001A < 0x1C20 and +0x001C / 3 to recover ring pointer _DAT_311189EC and block _DAT_311189B8."
+        },
+        {
+          "address": "3106a270",
+          "type": "PLATE",
+          "text": "Guard checked before on-the-fly CUE or LOOP IN: requires pcm_ring_behind_frames (_DAT_31118974) >= 0x78 (120 frames, ~1.6 s) and sufficient lookahead pcm_ring_ahead_frames (_DAT_31118970 >= 0x97)."
+        },
+        {
+          "address": "310720e0",
+          "type": "PLATE",
+          "text": "Updates pcm_ring_ahead_frames (0x31118970, capped at 0x4B0 = 1200 frames) and pcm_ring_behind_frames (0x31118974, trimmed at 900 frames)."
+        },
+        {
+          "address": "310520f8",
+          "type": "PLATE",
+          "text": "Encodes the 108-byte VFD matrix/digits and panel/jog-touch LEDs into 0x31ED4DE4 and 0x31943E1C..0x31943E3F: MEMORY tx[16] 0x80, REMAIN tx[34] 0x40, A.CUE tx[88] 0x40, range/WIDE tx[102], MT/sign/dots tx[103], JET/ROLL/WAH/LOOP/BEAT_LOOP/JS1L tx[104], MTL/VINYL/DISC_IN/PLAY/CUE/REV/CD/USB tx[105], USB_MEM/PC/JS2L tx[106]."
+        },
+        {
+          "address": "3106a7d0",
+          "type": "PLATE",
+          "text": "Arms the FPGA audio refill path: enables GPIO2 falling-edge interrupt (0x800000C4 bit 10), clears bit 0 of FPGA +0x02, and drives DSP PLAY high via GPIO38 (0x800000B7 bit 6, DSP PF10)."
+        },
+        {
+          "address": "3106a898",
+          "type": "PLATE",
+          "text": "Resets the FPGA audio path. Clears GPIO38 (0x800000B7 bit 6) to drive DSP PLAY low, then sets FPGA +0x00 bit 0."
+        },
+        {
+          "address": "3107fb60",
+          "type": "PLATE",
+          "text": "Audio-control update exchanges six SHI bytes with the DSP through QSPI, sending 0x31EE8120 and reading the response into 0x31EDCC94, then samples DSPDREQ at 0x800000B3 bit 7."
+        },
+        {
+          "address": "3108b73c",
+          "type": "PLATE",
+          "text": "Submits DMA1 from the audio ring to FPGA +0x04, with byte count equal to four times the frame count and DCR 0x80450000 (incrementing 32-bit RAM source, fixed 16-bit destination, software start, interrupt). Writes the stream position to FPGA +0x14. Stereo tone traces at entry match the corrected MP3 decoder output."
+        },
+        {
+          "address": "3108b87c",
+          "type": "PLATE",
+          "text": "GPIO7 falling-edge handler (vector 0x67): acknowledges GPIO_INT_STAT bit 15, tests GPIO7 low, and conditionally clears GPIO_OUT bit 6. The service schematic (PDF p.54) connects GPIO7 to DAC ZERO."
+        },
+        {
+          "address": "3108b80c",
+          "type": "PLATE",
+          "text": "Submits DMA2 32->32 memory-to-memory transfer (DCR2=0x80490000, DIVR2=0x83 -> dma2_isr at 0x3108BB9C, unmasks SIM_IRQ_DMA2 bit 16)."
+        },
+        {
+          "address": "310a08d0",
+          "type": "PLATE",
+          "text": "Configures DMA0 (SAR=0x80000074 PDIR3, DCR=0xE0080000, DIVR0=0x81, alongside 0x3108B500/0x3108B600) and polls/clears AUDIO_INT_STAT (0x80000098 W1C); 0x310A079C stops DMA0 (DCR=0xA0080000, DSR=1)."
+        },
+        {
+          "address": "3108bbc0",
+          "type": "PLATE",
+          "text": "Instruction within the QSPI full-duplex routine at 0x3108BBB0. Programs QSPI queues, toggles XDSPCS around the transfer and copies received bytes from RX RAM."
+        },
+        {
+          "address": "3108bdb0",
+          "type": "PLATE",
+          "text": "Downloads 4 SHI Mode-5 bootstrap segments (0x3108DC88, 0x3108DCAC, 0x3108DDBC, 0x3108E844; 14,142 bytes total) to IC105 DSPC56371 over QSPI (XDSPCS=0x80000004 bit 5, DSPRST=0x800000B5 bit 2) and checks DSPDREQ (0x800000B3 bit 7): 1 after seg2, 0 after seg3, 1 after seg4. Segment 4 contains the SHI idle pass counter at DSP P:$0C0C–0C0E (NOP at P:$0C0D) and the pause/audio handshake (P:$01FB..0227, P:$039D..03C6) that holds DSPDREQ=1 and clears ESAI0_RCR REIE when FPGA drops VALID (ESAI1_RX0 = Y:$FFFF88 = 0)."
+        },
+        {
+          "address": "3108c17c",
+          "type": "PLATE",
+          "text": "Configures XC3S50 FPGA: toggles PROG_B (0x80000004 bit 0), polls INIT_B (0x800000B2 bit 4), streams bitstream (0x310913D4, len at 0x310913D0) over QSPI, checks INIT_B and DONE (0x800000B1 bit 0)."
+        },
+        {
+          "address": "3108c378",
+          "type": "PLATE",
+          "text": "Active-low FPGA FPGADREQ on GPIO2 (vector 0x62). Acknowledges GPIO bit 10, tests FPGA +0x02 bits 15:14, acknowledges them at +0x0E and checks +0x06 for FIFO space. Normal refill submits 0xC4 frames (784 bytes) and advances the read pointer by 0x310."
+        },
+        {
+          "address": "310a9000",
+          "type": "PLATE",
+          "text": "MP3 decode path invokes the SRAM1 decoder. At 0x10006CDA, MAC.L with load multiplies D6 by D4 into ACC3 and loads (A0)+ into D6. At 0x10006D20 and 0x10006D48, MSAC.L subtracts the product, selected by bit 8 of the extension word. Treating MSAC as MAC corrupts PCM in the synthesis filter."
+        },
+        {
+          "address": "310a9132",
+          "type": "EOL",
+          "text": "Return from SRAM1 MP3 decoder at 0x100082A4. *0x3209E238 points to interleaved big-endian stereo PCM and *0x3209A088 is the frame count (1152 for the 44.1 kHz MPEG-1 Layer III fixture). Verified here before the audio ring and DMA1."
+        },
+        {
+          "address": "310b2abe",
+          "type": "PLATE",
+          "text": "USB startup failure loop reached when initialization through 0x310C7CCC returns nonzero."
+        },
+        {
+          "address": "310b2ae4",
+          "type": "PLATE",
+          "text": "Acknowledges the GPIO1 falling edge (GPIO_INT_STAT bit 9), services TD242LP at 0x310D3894 and repeats while GPIO1 is low. The schematic (PDF p.54) connects GPIO1 to USBIRQ."
+        },
+        {
+          "address": "310be89c",
+          "type": "PLATE",
+          "text": "Renders the 36-byte PC Mode HID OUT report (EP 0x04) onto the panel LEDs (31943E1C..31943E3F), 7-segment digits, 12-char VFD text (bytes 24..35), and 24 jog LEDs."
+        },
+        {
+          "address": "310d05dc",
+          "type": "PLATE",
+          "text": "TD242LP host initialization. Requires a 16-bit value of 1 at +0x3C, writes 0x3F to self-clearing reset +0x10, clears controller RAM, and programs host control +0x80 and interrupt mask +0x8C."
+        },
+        {
+          "address": "310d16f4",
+          "type": "PLATE",
+          "text": "Writes one 16-byte host endpoint transfer descriptor at +0x200 + index * 0x10, with four low-halfword-first dwords."
+        },
+        {
+          "address": "310d1bb4",
+          "type": "PLATE",
+          "text": "Arms an endpoint transfer descriptor through host immediate completion +0xCC, interrupt enable +0xD4, buffer IRQ +0xA0 and ETD enable toggle +0xC0."
+        },
+        {
+          "address": "310d5214",
+          "type": "PLATE",
+          "text": "Polls root-port status at +0xF4 and +0xF8 and clears latched status-change bits in the high halfword."
+        },
+        {
+          "address": "310ffd30",
+          "type": "PLATE",
+          "text": "TD242LP 32-bit MMIO write helper: writes low 16 bits to 0xD0000000+off and high 16 bits to +off+2. Paired with td242lp_read32 (0x310FFD64), td242lp_write16 (0x310FFD90), and td242lp_read16 (0x310FFDA8)."
+        },
+        {
+          "address": "31100a4c",
+          "type": "PLATE",
+          "text": "TD242LP device/OTG interrupt decoder: processes OTG VBUS (+0x2C/+0x1C), DEV_EP_DONE (+0x70, including delayed SET_ADDRESS write to +0x44), Bus Reset (+0x48), and DEV_X_STAT/DEV_Y_STAT (+0x50/+0x54) into (pipe, event) pairs."
+        },
+        {
+          "address": "311057d0",
+          "type": "PLATE",
+          "text": "EP0 SETUP handler: reads 8 setup bytes from TD242LP Data RAM (+0x1800..+0x1FFF) and schedules control IN, control OUT, or zero-length status IN."
+        },
+        {
+          "address": "31105adc",
+          "type": "PLATE",
+          "text": "Device OUT completion handler: consumes USB-Audio ISO OUT PCM (EP1) into audio_ring_base (0x319642D8) or completes HID/control OUT transfers and re-arms EP0."
+        },
+        {
+          "address": "31022fc4",
+          "type": "PLATE",
+          "text": "Jog-effect keys (RX byte 18, edge-triggered against 0x31ed79f4; pressed handlers sit in the else branches): 0x0200 WAH (effect_select=1), 0x0400 ROLL/TRANS (2, starts roll via 0x3103bda0), 0x0800 JET/BUBBLE (0), 0x0100 HOLD toggles effect_hold. effect_set_vinyl (VINYL mode) picks BUBBLE/TRANS over JET/ROLL. Verified live by tests/test_cdj400_controls.py."
+        },
+        {
+          "address": "3103c030",
+          "type": "PLATE",
+          "text": "LOOP DIVIDE -/+ (both keys identical): with no loop active, starts a 4-beat auto loop of 0x4650/BPM CD frames (18000 = 4 beats x 60 s x 75 frames/s; BPM from bpm_x10 rounded, 130 if 0). Inside a loop it only re-asserts the stored out point. Verified live (1.84 s at 130 BPM)."
+        },
+        {
+          "address": "31067924",
+          "type": "PLATE",
+          "text": "Builds dsp_fx_word: 0x100 JET/BUBBLE, 0x200 WAH, 0x300 ROLL/TRANS, 0x400 flag, 0x800 BUBBLE/TRANS set, 0x1000 negative, low byte depth 0..255 from the touched-jog delta. Sent to the DSP56371 over SHI as 0xF2xxxx/0xC2xxxx (see CDJ400_SHI_LOG)."
+        },
+        {
+          "address": "3101cd88",
+          "type": "PLATE",
+          "text": "Clears memory_store_pending (0x31115635) at 0x310205c0 on a type 0xa / byte4 0x1b message (the memory-store worker ACK)."
+        },
+        {
+          "address": "310d4ca8",
+          "type": "PLATE",
+          "text": "TD242LP X/Y buffer service, run from the loop at 0x310d4baa while X_STATUS (0x98) or Y_STATUS (0x9c) is nonzero. A bulk-OUT status bit is cleared only by refilling the buffer (FUN_310d17e4) while the transfer still has data to queue (+0x44 != 0): a status raised after the last chunk is queued is never cleared and the loop spins. The emulator withdraws such requests (td242lp_out_withdraw); MEMORY on a USB source hung here before."
+        },
+        {
+          "address": "310d7eb4",
+          "type": "PLATE",
+          "text": "Mass-storage sector write: loops FUN_310daad4 (CBW op 0x2a WRITE(10)) in chunks; result 200/0x26 sleeps 1000 and retries. MEMORY stores the cue file to the USB stick through here."
+        },
+        {
+          "address": "31003bb4",
+          "type": "PLATE",
+          "text": "Storage reply: type 10 / 0x1b to queue 6, status at +0x10 (nonzero = failure, the UI deletes the entry). FUN_3101cd88 clears memory_store_pending 0x31115635 on it."
+        },
+        {
+          "address": "31003a04",
+          "type": "PLATE",
+          "text": "Posts a 0x44-byte storage command to queue 0xc (storage_thread_main). For op<3 no message is posted unless get_deck_cue_record (FUN_310b1398) returns a record (cue_record_flags 0x317c0714 bit 7, deck 0)."
+        },
+        {
+          "address": "31043af8",
+          "type": "PLATE",
+          "text": "Loop-state (4) key handler: a LOOP OUT (w7 0x0800) edge toggles out_adjust_active 0x311155f9 unless the loop is paused (0x311155ea)."
+        },
+        {
+          "address": "3103f468",
+          "type": "PLATE",
+          "text": "OUT ADJUST tick: moves cur_adjust_frame 0x31edcb5c by jog_delta_frames 0x31115694 via FUN_310714b4 (back floored at loop in), and copies it to loop_out_adjusted_frame 0x311156f0."
+        }
+      ]
+    }
+  }
+}
