@@ -12,7 +12,7 @@ inputs. The bundles contain annotation metadata only.
 1. Prepare your own firmware extracts. See the
    [firmware layout and DSP bootstrap notes](../../docs/cdj850-modding.md).
    For CDJ-400, see the firmware
-   preparation command in the [CDJ-400 notes](../../docs/cdj400.md#4-build--run-phase-1-bring-up).
+   preparation command in the [CDJ-400 notes](../../docs/cdj400.md#4-build--run).
 2. Import the files you want to annotate into a local Ghidra project as raw
    binaries. Use the default compiler spec and set **Base Address** in the
    import options.
