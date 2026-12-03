@@ -4,7 +4,7 @@
 
 **Original firmware. Emulated hardware.**
 
-Pioneer DJ players on your computer, from the CDJ-2000 to the NXS2 and XDJ family.
+Run original Pioneer DJ firmware across the CDJ and XDJ families, including the experimental CDJ-400 and CDJ-850.
 
 [![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](LICENSE)
 [![Platform: Windows | Linux | macOS](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#quick-start)
@@ -105,10 +105,11 @@ show the firmware interface, not a claim of feature parity.
 | **CDJ-900** | 🧪 Experimental | Loads and plays from USB; its display shows the overview, playhead and time. |
 | **CDJ-2000** | 🧪 Experimental | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
 | **CDJ-850** | 🧪 Experimental | Browses and plays from USB with sound. CUE, loops, tempo fader and jog work. The virtual deck shows the blue display and jog readout. [CDJ-850](#cdj-850) |
+| **CDJ-400** | 🧪 Experimental | USB MP3 playback with stereo DSP audio, a virtual deck with live VFD and jog LEDs, and rear USB-B PC mode. [CDJ-400](#cdj-400) |
 
 <!-- feature-matrix:start -->
 <details>
-<summary>Feature matrix per player</summary>
+<summary>Feature matrix for the CDJ-850 and SH-4 players</summary>
 
 ✅ works, measured &nbsp; ⚠️ partly, see the note &nbsp; ❌ does not work &nbsp; ➖ the player does not have it &nbsp; · not tested yet
 
@@ -167,6 +168,8 @@ Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-
 
 ## CDJ-850
 
+For the dedicated CDJ-850 and CDJ-350 emulator and current CDJ-850 firmware mod development, see the [standalone emulator](https://github.com/FruityLemonade/cdj-850-emulator).
+
 The **CDJ-850** runs its original firmware and plays tracks from a virtual USB
 stick. Its own audio DSP program makes the sound. The virtual deck recreates
 the blue display, the jog wheel's centre display and the illuminated buttons.
@@ -207,8 +210,7 @@ To keep settings such as auto cue and jog mode between launches, start with
 | **Use the panel** | The source, transport and loop lamps follow the firmware, including flashes. Drag or scroll VINYL SPEED ADJUST to change how fast the track stops and starts. A button press wakes the deck from standby. |
 | **Connect over USB-B** | The emulated PC mode sends MIDI and HID reports to a test host. |
 
-Audio can break up when the host CPU falls behind. CD playback is still under
-development.
+The CDJ-850 runs its DSP at the firmware’s intended instruction rate and outputs 44.1 kHz audio. The SH-2A rotate fix restores MP3 playback. Audio can still break up if the host CPU falls behind. CD playback is in development.
 
 <details>
 <summary><b>Tests, snapshots and firmware mods</b></summary>
@@ -244,6 +246,27 @@ To restore the CDJ-850 analysis notes in a local Ghidra project, follow the
 
 </details>
 
+## CDJ-400
+
+Use your own `CDJ400.HEX` **v1.33** and a virtual USB stick with an MP3.
+The CDJ-400 uses the ColdFire build of QEMU. Build it explicitly, then let
+setup prepare the firmware and USB image.
+
+```sh
+export QEMU_M68K_BUILD="$PWD/qemu-build-m68k"
+./build.sh source m68k
+./setup.sh --model cdj400 --firmware path/to/CDJ400.HEX --skip-build
+./start.sh --model cdj400 --app
+```
+
+Select **USB**, use the rotary selector to open folders and load an MP3, then
+press **PLAY/PAUSE**. USB MP3 playback uses the deck's original audio DSP
+program inside the ColdFire QEMU process. Setup skips the separate
+DSP module step for this player. The virtual deck renders the VFD, illuminated controls and jog LEDs.
+The emulated rear USB-B port also supports MIDI, HID and USB Audio in PC mode.
+CD playback is still in development. See [CDJ-400 bring-up](docs/cdj400.md)
+for test results and current limitations.
+
 <a id="not-included"></a>
 
 ## Nothing from Pioneer DJ is included
@@ -265,7 +288,7 @@ To restore the CDJ-850 analysis notes in a local Ghidra project, follow the
 
 ## Quick start
 
-The CDJ-850 uses its own firmware file and setup command. [Start the CDJ-850](#start-the-cdj-850)
+The CDJ-850 and CDJ-400 use model-specific setup commands. [Start the CDJ-850](#start-the-cdj-850) · [Start the CDJ-400](#cdj-400)
 
 **You will need** a recent multi-core CPU (see [Limits](#limits)), about 3 GB of
 disk for the build trees and the DSP module, Python 3.11 or newer, the update
@@ -344,6 +367,7 @@ The pages describe the CDJ-2000NXS2 unless they say otherwise.
   on this PC
 - [Mods](docs/mods.md): what each one does, patching and checking a real
   firmware update, adding a mod
+- [CDJ-400 bring-up](docs/cdj400.md) and [service manual reference](docs/cdj400-service-manual.md) cover the ColdFire machine, USB, DSP and panel link.
 - [CDJ-850 reverse engineering & modding](docs/cdj850-modding.md): memory map,
   flash container, SCIF1 panel protocol, DSP56371 SHI/ESAI pipeline and mod hooks
 - [CDJ-850 service manual reference](docs/cdj850-service-manual.md): hardware
