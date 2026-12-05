@@ -72,9 +72,8 @@ def test_the_xdjaz_is_offered_high_fps_and_no_firmware_patch():
 
 
 @pytest.mark.parametrize("row", mods.load(Layout()), ids=lambda row: row.key)
-def test_every_player_is_offered_or_declined_each_mod_exactly_once(row):
-    offered, declined = row.models.split(","), row.declined.split(",")
-    assert sorted(offered + declined) == sorted(model.list_models())
+def test_every_player_a_mod_is_offered_for_exists(row):
+    assert row.models == "*" or set(row.models.split(",")) <= set(model.list_models())
 
 
 def test_start_leaves_off_a_mod_another_players_cdj_conf_switched_on():

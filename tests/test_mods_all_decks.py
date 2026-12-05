@@ -47,10 +47,9 @@ def test_the_nxs2_is_offered_every_mod_that_lists_it():
 
 
 @pytest.mark.parametrize("model_id", cdj_model.list_models())
-def test_a_player_is_offered_the_mods_that_list_it_and_none_it_is_declined(model_id):
+def test_a_player_is_offered_the_mods_that_list_it(model_id):
     rows = launcher_mods.load(Layout())
     assert sorted(keys(model_id)) == sorted(m.key for m in rows if model_id in m.models.split(","))
-    assert not set(keys(model_id)) & {m.key for m in rows if model_id in m.declined.split(",")}
 
 
 def test_the_xdj700_is_offered_key_shift_and_the_track_filter_and_the_nxs2_not_the_filter():

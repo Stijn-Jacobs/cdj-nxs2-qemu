@@ -19,11 +19,11 @@ time counts down, the waveform scrolls on the players that have one, and on
 the SH players the sound you hear is computed by the player's own DSP program
 on an emulated DSP. Start two SH players and they find each other on an
 emulated Pro DJ Link network, where MASTER and SYNC work between them. Use the
-keyboard, the [virtual deck](docs/using-the-deck.md#virtual-deck) or, on the
-CDJ-2000NXS2 and the XDJ-AZ, a MIDI controller.
+keyboard, the [virtual deck](docs/using-the-deck.md#virtual-deck) or a MIDI
+controller.
 
 The **CDJ-2000NXS2** is the default and the most complete player. Six more are
-supported, nine are experimental and one is in bring-up; the
+supported and nine are experimental; the
 [status table](#supported-players) says which, and
 [Platforms](docs/platforms.md) how each family of players is built and
 emulated.
@@ -36,7 +36,7 @@ emulated.
 | 🔊 **The DSP's own sound** | A C66x emulator with a JIT runs the DSP program MAIN uploads at boot (a C6655 on the NXS2, a C6727 or C6747 on most older players; the CDJ-850 and CDJ-350 have a DSP56371 core of their own). The audio you hear is its output. |
 | 📈 **Load and play** | A track from the stick loads and plays; the waveform and playhead move, the time counts down. |
 | 🔗 **Pro DJ Link** | Two decks take their own addresses from a small DHCP server, announce themselves, and MASTER and SYNC work between them. |
-| 🎚️ **Any MIDI controller** | On the CDJ-2000NXS2: a profile of what the controller sends plus a mapping to CDJ keys. A Roland DJ-202 mapping is included, with its LEDs mirroring the player's lamps, and one for the XDJ-AZ. |
+| 🎚️ **Any MIDI controller** | A profile of what the controller sends plus a mapping to the player's controls. A Roland DJ-202 mapping is included, with its LEDs mirroring the player's lamps. |
 | 🌀 **Jog and touch** | The jog bends the DSP's playback speed through the firmware's own jog engine; on the players with a touch screen, a click in the window is a touch. |
 | 🧪 **Built for modding** | Trace any firmware address, watch memory, change it while it runs, call firmware functions, script every input. [Mods](docs/mods.md) exist for the CDJ-2000NXS2, the XDJ-700 and the CDJ-850. |
 
@@ -225,7 +225,7 @@ module's generator also needs the module built again (see [DSP module](docs/dsp-
   sample, and it is currently the most demanding thing you can ask of the
   emulator.
 - **The other players do less than the NXS2.** Not every key is mapped on
-  them yet, MIDI controllers are the NXS2's and the XDJ-AZ's,
+  them yet, MIDI controllers need a mapping for the player,
   [HID mode](docs/hid-mode.md) and most of the [mods](docs/mods.md) are the
   NXS2's, and the experimental players have the gaps the
   [status table](#supported-players) and its feature matrix list. Asked for
@@ -236,8 +236,7 @@ module's generator also needs the module built again (see [DSP module](docs/dsp-
   players) as a snapshot: what the player writes to it is thrown away when it
   stops, and the stick cannot be pulled or swapped while the player runs.
 - **The Linux players run one at a time, without Pro DJ Link.** Their virtual
-  machine has no network card yet. Touch works on the RK3399 players (XDJ-AZ,
-  CDJ-3000X) only so far.
+  machine has no network card yet. Touch works on the RK3399 players only so far.
 
 ## Documentation
 

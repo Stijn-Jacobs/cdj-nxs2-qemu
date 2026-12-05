@@ -13,9 +13,6 @@ A mod.conf sets, in the form of models/*.conf:
   MOD_MODELS       comma-separated model ids (models/*.conf) the mod is offered
                    for, or * for every model; setup and start leave it out for
                    any other, and say so when it was switched on
-  MOD_NOT_MODELS   every other model id: the players the mod is declined
-                   for, so that each model is a decision, never an omission
-                   (the tests fail on a model in neither list)
   MOD_DESCRIPTION  one line, asked as "<description>?" at setup and shown in
                    docs/mods.md
 
@@ -39,7 +36,7 @@ from collections import namedtuple
 
 from . import model
 
-Mod = namedtuple("Mod", "key env on off default models description declined", defaults=("",))
+Mod = namedtuple("Mod", "key env on off default models description")
 
 
 def supports(mod, model_id):
@@ -55,7 +52,7 @@ def load(lay, model_id=None):
         with open(conf, encoding="utf-8") as f:
             v = model.parse(f.read())
         mods.append(Mod(os.path.basename(os.path.dirname(conf)), v["MOD_ENV"], v["MOD_ON"], v["MOD_OFF"],
-                        v["MOD_DEFAULT"], v["MOD_MODELS"], v["MOD_DESCRIPTION"], v["MOD_NOT_MODELS"]))
+                        v["MOD_DEFAULT"], v["MOD_MODELS"], v["MOD_DESCRIPTION"]))
     mods.sort(key=lambda m: m.default != "on")
     return [m for m in mods if model_id is None or supports(m, model_id)]
 

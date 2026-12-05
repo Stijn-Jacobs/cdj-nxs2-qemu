@@ -45,8 +45,7 @@ switched on for another player (in `cdj.conf` or the environment) is left off.
 XDJ-1000MK2, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-350, CDJ-900, CDJ-2000)
 has no mod yet. The firmware patches above are code written for one player's
 firmware and verified against it; another player, a Linux one included, needs
-its own. Each `mod.conf` names every player either as supported
-(`MOD_MODELS`) or as declined (`MOD_NOT_MODELS`).
+its own. A mod runs only on the players its `mod.conf` lists in `MOD_MODELS`.
 
 Each mod has a page of its own: its knobs and what it patches. `osc` needs a relay on the emulator
 (`python3 scripts/net/osc_relay.py`, see its page); `ableton_link` is reached
@@ -210,11 +209,6 @@ UDP send wrapper, ...). Words a mod's routines hand each other at the end of
 the free space (`FreeEnd`) belong to that mod; no two mods may take the same
 bytes, which the tests check. An emulator-only knob (`high_fps`) has just its
 `mod.conf` and page.
-
-Every model in `models/` is named in each `mod.conf`: in `MOD_MODELS` if the
-mod is made for it, in `MOD_NOT_MODELS` if not, with a comment above it that
-says why. The tests fail on a model in neither, so a new player is a decision
-for every mod.
 
 <a id="linux-player"></a>
 

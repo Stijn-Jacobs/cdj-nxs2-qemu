@@ -38,6 +38,6 @@ to 39 with it on, at no measurable cost to the audio.
 
 **Emulator only.** This is a knob of the emulated display board, not a firmware
 patch: a real deck is paced by its own hardware, and the mod does not appear in
-`mods/patch_update.py`. No other player has it yet (`MOD_NOT_MODELS`).
+`mods/patch_update.py`. No other player has it yet.
 
 Back to the [mods](../../docs/mods.md).
