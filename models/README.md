@@ -17,6 +17,7 @@ of their own. The default is `cdj2000nxs2`.
 | `cdj900.conf` | CDJ-900 | SH7763 | v4.32, four `C900*.UPD` files | experimental |
 | `cdj2000.conf` | CDJ-2000 | SH7763 | v4.33, four `C2K*.UPD` files | supported |
 | `xdjaz.conf` | XDJ-AZ | RK3399 | v2.00, `XDJAZv200.UPD` (encrypted: your own key) | in bring-up |
+| `xdjxz.conf` | XDJ-XZ | i.MX6 | v1.26, `XDJXZ.UPD` (encrypted: your own key) | in bring-up |
 
 The table lists the default first, then the others newest first by `MODEL_RELEASED`.
 
@@ -75,11 +76,13 @@ overrides.
 | `MODEL_LINUX_FAMILY` | its folder in `linux/families/`: the family's settings, stand-in table, idle frames and overlay |
 | `MODEL_KEY` | `none` (default) or `byok`: the update is encrypted, and setup asks for the key file from the user's own player (`--key`). The key is read while the update is unpacked and is not copied or stored |
 | `MODEL_LINUX_KERNEL` | where the vendor kernel is in the decrypted update, `<file in the image>:<file in that tar.gz>`; the `decrypt` step takes it out and `kernel_payload` takes its initramfs and configuration from it |
-| `MODEL_GUEST_ARCH` | `arm64`: the QEMU, machine, guest kernel and stand-in build the player runs on |
+| `MODEL_LINUX_ROOTFS` | for a player whose update holds its root file system instead of a kernel: the `rootfs` step's parts, each `<file in the image>:<directory>`, a cramfs image or a tar.gz, unpacked in order into `extract/initramfs.cpio` |
+| `MODEL_GUEST_ARCH` | `arm64` or `arm` (32-bit, soft-float userland): the QEMU, machine, guest kernel and stand-in build the player runs on |
 | `MODEL_GUEST_MEM`, `MODEL_GUEST_SMP` | the virtual machine's memory (`-m`) and CPUs (`-smp`) |
-| `MODEL_PLAYER`, `MODEL_PLAYER_UNIT` | the player program in the root file system, and the systemd unit that starts it; the overlay replaces that unit's start command |
+| `MODEL_PLAYER`, `MODEL_PLAYER_UNIT` | the player program in the root file system, with its arguments, and for a systemd player the unit that starts it; the overlay replaces that unit's start command |
 | `MODEL_STANDINS` | the rows of the family's `standins.tbl` the stand-in serves for this player: its devices, its audio and its code patches |
 | `MODEL_SCREEN` | the screen, `<width>x<height>` |
+| `MODEL_BOARD_REVISION` | the `Revision` the player reads from `/proc/cpuinfo`, in which it finds its board revision |
 | `MODEL_USB` | the USB stick's `/proc/udev_<name>` mailbox name and where the player expects the stick mounted |
 
 ## Adding a model

@@ -6,7 +6,8 @@ The XDJ-AZ has no CDJ panel report. Its player (EP147) reads four
 sub-microcontroller frames over SPI: the ErP frame carries each deck's buttons,
 the MIXER_CONT frame the browse section and the LOAD keys, and each deck's own
 frame its jog and tempo slider. An action here names a field in one of them,
-and the machine's control port applies it to the frame the player reads next.
+and the virtual machine's panel port (linux/standin/kinds/framelink.c) applies
+it to the frame the player reads next.
 One line per change:
 
     <tag> <field>:<val>:<op>        e.g.  az1 e2:0x02:hold
@@ -226,7 +227,7 @@ ACTIONS = {a.name: a for a in [
 
 # The lamps, as the player sends them to the ErP sub-CPU (TX builder 0x22B6018):
 # each deck has a 0x38-byte block, frame 0x08 left and 0x40 right, which the
-# machine publishes as that deck's `pnl` state. Lamps are 2-bit levels (0 off,
+# panel port sends back as that deck's `pnl` state. Lamps are 2-bit levels (0 off,
 # 1 dim, 2 lit), so a role masks both bits. After them come 3-byte colours: the
 # four pad-mode keys at 0x06, 0x0a, 0x0e and 0x12, and pads 1-8 at 0x16 + 4(i-1).
 LAMPS = {

@@ -2,16 +2,30 @@
 /*
  * alsa: the player's audio on the virtual machine. Row args:
  *
- *   pcm=<name>         the player's output PCM, a null PCM in the overlay's
- *                      asound.conf
+ *   pcm=<name>         the player's output PCM, a null PCM (alsa-lib's own
+ *                      "null", or one in the overlay's asound.conf)
  *   tap=<pcm>          channels 0-1 of every write to it are copied to this
- *                      PCM, opened with 100 ms of buffer
- *   min_period=<n>     period size requests below n frames are raised to n
+ *                      PCM, opened in the same sample format with 100 ms of
+ *                      buffer
+ *   min_period=<n>     optional: period size requests below n frames are
+ *                      raised to n
  *   rate=<Hz>          optional: the rate every rate request is set to
+ *   card=<id>[,<id>]   optional: the player opens its own sound cards by name,
+ *                      hw:<id>,<device>; every device of them is opened as pcm=
+ *                      instead, with the access the player asks for made
+ *                      interleaved (it asks for non-interleaved and moves
+ *                      interleaved buffers, which its card's driver lets
+ *                      through), and the card's control device only answers
+ *                      the PCM info query asked before each open
+ *   max_channels=<n>   optional: the most channels the player is told a PCM
+ *                      has (a null PCM has no limit, and the player sizes its
+ *                      channel lists by it)
  *
  * Writes are paced to wall-clock time at the configured rate, because the
  * null PCM takes audio as fast as it comes and the player's transport clock
- * follows its audio device.
+ * follows its audio device. Only the first PCM named pcm= that the player
+ * writes to is paced and tapped: a player that writes each period to two
+ * outputs in turn would otherwise run at half speed.
  *
  * The hw_params calls are looked up at ALSA_0.9.0rc4, the version the
  * players link: the unversioned name can bind libasound's older by-value
@@ -30,9 +44,11 @@
 #include "../standin.h"
 
 #define HW_PARAMS_VERSION "ALSA_0.9.0rc4"
-#define FORMAT_FLOAT_LE 14
 #define ACCESS_RW_INTERLEAVED 3
+#define ACCESS_RW_NONINTERLEAVED 4
 #define PCM_NONBLOCK 1
+#define TAP_SAMPLE_MAX 8
+#define TAP_CHUNK 256
 
 static void *hw_params_fn(const char *sym)
 {
@@ -134,29 +150,39 @@ static void pace(long frames)
     }
 }
 
+/* The PCM paced and tapped: the first one named pcm= that the player writes to. */
+static int is_output(const StandinRow *row, void *pcm)
+{
+    static void *output;
+    const char *(*name)(void *) = dlsym(RTLD_DEFAULT, "snd_pcm_name");
+    char out[64];
+
+    if (!output && standin_arg(row, "pcm", out, sizeof(out)) && !strcmp(name(pcm), out)) {
+        output = pcm;
+    }
+    return pcm == output;
+}
+
 static long (*tap_writei)(void *, const void *, unsigned long);
 static void *tap_pcm;
 static int tap_off;
-static unsigned tap_channels;
+static unsigned tap_channels, tap_bytes;
 
 static int tap_open(const StandinRow *row, void *pcm)
 {
-    const char *(*name)(void *) = dlsym(RTLD_DEFAULT, "snd_pcm_name");
     int (*params_malloc)(void **) = dlsym(RTLD_DEFAULT, "snd_pcm_hw_params_malloc");
     void (*params_free)(void *) = dlsym(RTLD_DEFAULT, "snd_pcm_hw_params_free");
     int (*params_current)(void *, void *) = dlsym(RTLD_DEFAULT, "snd_pcm_hw_params_current");
     int (*get_format)(void *, int *) = hw_params_fn("snd_pcm_hw_params_get_format");
     int (*get_channels)(void *, unsigned *) = hw_params_fn("snd_pcm_hw_params_get_channels");
+    int (*physical_width)(int) = dlsym(RTLD_DEFAULT, "snd_pcm_format_physical_width");
     int (*pcm_open)(void **, const char *, int, int) = dlsym(RTLD_DEFAULT, "snd_pcm_open");
     int (*set_params)(void *, int, int, unsigned, unsigned, int, unsigned) =
         dlsym(RTLD_DEFAULT, "snd_pcm_set_params");
-    char out[64], dev[64];
+    char dev[64];
     void *params;
     int format = -1, err;
 
-    if (!standin_arg(row, "pcm", out, sizeof(out)) || strcmp(name(pcm), out)) {
-        return -1;
-    }
     tap_off = 1;
     if (!standin_arg(row, "tap", dev, sizeof(dev))) {
         return -1;
@@ -167,16 +193,18 @@ static int tap_open(const StandinRow *row, void *pcm)
         get_channels(params, &tap_channels);
         params_free(params);
     }
-    if (format != FORMAT_FLOAT_LE || tap_channels < 2) {
-        standin_log("standin tap: %s is format %d, %u channels; float with 2 or more needed\n",
-                    out, format, tap_channels);
+    tap_bytes = format >= 0 ? physical_width(format) / 8 : 0;
+    if (tap_bytes < 1 || tap_bytes > TAP_SAMPLE_MAX || tap_channels < 2) {
+        standin_log("standin tap: the output is format %d, %u channels; 2 or more channels of up to %d bytes needed\n",
+                    format, tap_channels, TAP_SAMPLE_MAX);
         return -1;
     }
     err = pcm_open(&tap_pcm, dev, 0, PCM_NONBLOCK);
     if (!err) {
-        err = set_params(tap_pcm, FORMAT_FLOAT_LE, ACCESS_RW_INTERLEAVED, 2, pcm_rate, 1, 100000);
+        err = set_params(tap_pcm, format, ACCESS_RW_INTERLEAVED, 2, pcm_rate, 1, 100000);
     }
-    standin_log("standin tap: %u-channel %s -> %s at %u Hz: %d\n", tap_channels, out, dev, pcm_rate, err);
+    standin_log("standin tap: %u channels of format %d -> %s at %u Hz: %d\n", tap_channels, format, dev, pcm_rate,
+                err);
     if (err) {
         return -1;
     }
@@ -189,9 +217,9 @@ static int tap_open(const StandinRow *row, void *pcm)
 static void tap(const StandinRow *row, void *pcm, const void *buf, int interleaved, long frames)
 {
     int (*recover)(void *, int, int) = dlsym(RTLD_DEFAULT, "snd_pcm_recover");
-    const float *left, *right;
-    unsigned stride = 1;
-    float out[2 * 512];
+    const uint8_t *left, *right;
+    size_t stride;
+    uint8_t out[2 * TAP_SAMPLE_MAX * TAP_CHUNK];
     long done = 0;
 
     if (tap_off || frames <= 0 || (!tap_pcm && tap_open(row, pcm))) {
@@ -199,18 +227,19 @@ static void tap(const StandinRow *row, void *pcm, const void *buf, int interleav
     }
     if (interleaved) {
         left = buf;
-        right = left + 1;
-        stride = tap_channels;
+        right = left + tap_bytes;
+        stride = tap_channels * tap_bytes;
     } else {
-        left = ((const float *const *)buf)[0];
-        right = ((const float *const *)buf)[1];
+        left = ((const uint8_t *const *)buf)[0];
+        right = ((const uint8_t *const *)buf)[1];
+        stride = tap_bytes;
     }
     while (done < frames) {
-        long n = frames - done < 512 ? frames - done : 512, ret;
+        long n = frames - done < TAP_CHUNK ? frames - done : TAP_CHUNK, ret;
 
         for (long i = 0; i < n; i++) {
-            out[2 * i] = left[(done + i) * stride];
-            out[2 * i + 1] = right[(done + i) * stride];
+            memcpy(out + 2 * i * tap_bytes, left + (done + i) * stride, tap_bytes);
+            memcpy(out + (2 * i + 1) * tap_bytes, right + (done + i) * stride, tap_bytes);
         }
         ret = tap_writei(tap_pcm, out, n);
         if (ret == -EAGAIN) {
@@ -235,7 +264,7 @@ long snd_pcm_writei(void *pcm, const void *buf, unsigned long size)
         real = dlsym(RTLD_NEXT, "snd_pcm_writei");
     }
     ret = real(pcm, buf, size);
-    if (row) {
+    if (row && is_output(row, pcm)) {
         tap(row, pcm, buf, 1, ret);
         pace(ret);
     }
@@ -252,11 +281,114 @@ long snd_pcm_writen(void *pcm, void **bufs, unsigned long size)
         real = dlsym(RTLD_NEXT, "snd_pcm_writen");
     }
     ret = real(pcm, bufs, size);
-    if (row) {
+    if (row && is_output(row, pcm)) {
         tap(row, pcm, bufs, 0, ret);
         pace(ret);
     }
     return ret;
+}
+
+/* hw:<id> or hw:<id>,<device>, for one of the row's card=<id>[,<id>...]. */
+static int on_card(const StandinRow *row, const char *name)
+{
+    char cards[96];
+    const char *id;
+    size_t n;
+
+    if (!row || !name || strncmp(name, "hw:", 3) || !standin_arg(row, "card", cards, sizeof(cards))) {
+        return 0;
+    }
+    for (id = cards; *id; id += n + (id[n] == ',')) {
+        n = strcspn(id, ",");
+        if (!strncmp(name + 3, id, n) && (name[3 + n] == 0 || name[3 + n] == ',')) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int snd_pcm_open(void **pcm, const char *name, int stream, int mode)
+{
+    static int (*real)(void **, const char *, int, int);
+    const StandinRow *row = alsa_row();
+    char out[64];
+
+    if (!real) {
+        real = dlsym(RTLD_NEXT, "snd_pcm_open");
+    }
+    if (on_card(row, name) && standin_arg(row, "pcm", out, sizeof(out))) {
+        standin_log("standin %s %s opened as %s\n", name, stream ? "capture" : "playback", out);
+        name = out;
+    }
+    return real(pcm, name, stream, mode);
+}
+
+int snd_pcm_hw_params_set_access(void *pcm, void *params, int access)
+{
+    static int (*real)(void *, void *, int);
+    char card[32];
+
+    if (!real) {
+        real = dlsym(RTLD_NEXT, "snd_pcm_hw_params_set_access");
+    }
+    if (access == ACCESS_RW_NONINTERLEAVED && alsa_row() && standin_arg(alsa_row(), "card", card, sizeof(card))) {
+        access = ACCESS_RW_INTERLEAVED;
+    }
+    return real(pcm, params, access);
+}
+
+int snd_pcm_hw_params_get_channels_max(const void *params, unsigned *val)
+{
+    static int (*real)(const void *, unsigned *);
+    const StandinRow *row = alsa_row();
+    unsigned long max = row ? standin_arg_ul(row, "max_channels", 0) : 0;
+    int ret;
+
+    if (!real) {
+        real = dlvsym(RTLD_NEXT, "snd_pcm_hw_params_get_channels_max", HW_PARAMS_VERSION);
+    }
+    ret = real(params, val);
+    if (ret == 0 && max && *val > max) {
+        *val = max;
+    }
+    return ret;
+}
+
+/* The stood-in card's control device: a handle that is only ever asked for PCM info, then closed. */
+static char card_ctl;
+
+int snd_ctl_open(void **ctl, const char *name, int mode)
+{
+    static int (*real)(void **, const char *, int);
+
+    if (!real) {
+        real = dlsym(RTLD_NEXT, "snd_ctl_open");
+    }
+    if (on_card(alsa_row(), name)) {
+        *ctl = &card_ctl;
+        return 0;
+    }
+    return real(ctl, name, mode);
+}
+
+int snd_ctl_pcm_info(void *ctl, void *info)
+{
+    static int (*real)(void *, void *);
+
+    if (!real) {
+        real = dlsym(RTLD_NEXT, "snd_ctl_pcm_info");
+    }
+    return ctl == &card_ctl ? 0 : real(ctl, info);
+}
+
+int snd_ctl_close(void *ctl)
+{
+    static int (*real)(void *);
+
+    if (!real) {
+        real = dlsym(RTLD_NEXT, "snd_ctl_close");
+    }
+    return ctl == &card_ctl ? 0 : real(ctl);
 }
 
 /*

@@ -18,10 +18,14 @@ skipped when it is already done:
    (`qemu-system-sh4`), the display-board emulator (`qemu-system-sh4eb`) and
    the DSP core library; for the other SH7724 and SH7763 players the MAIN
    emulator alone; for the CDJ-850 and CDJ-350 only the big-endian emulator
-   their SH-2A MAIN runs on (see [Platforms](platforms.md)).
+   their SH-2A MAIN runs on (see [Platforms](platforms.md)); for a
+   [Linux player](#linux-players) QEMU for its virtual machine, the guest
+   kernel and the stand-in for its devices.
 3. **Firmware**: asks for your player's update file (`C2KNXS2.UPD` for the
    CDJ-2000NXS2; [Other players](#other-players) lists the rest) and turns it
    into the images the emulator boots, checking each against a known SHA-256.
+   A Linux player's update is encrypted and is unpacked with the key file
+   from your own player (`--key`).
 4. **USB stick**: either a folder of your own music exported by rekordbox
    (the folder that holds `PIONEER/`), or a plain folder of music files
    (MP3, FLAC, AAC/M4A, WAV, AIFF, ALAC), which
@@ -30,9 +34,11 @@ skipped when it is already done:
 5. **DSP module**: asks whether to build the [DSP module](dsp-module.md) now
    (about 20-40 minutes, about 2 GB of free disk while it runs; the default is
    yes). `--skip-dsp`, or answering no, leaves it for later. The CDJ-850 and
-   CDJ-350 skip this step: their DSP56371 runs inside the machine.
+   CDJ-350 skip this step: their DSP56371 runs inside the machine. So do the
+   Linux players, whose sound comes from the player's own Linux.
 6. **Your setup**: on the CDJ-2000NXS2, one deck or two, Pro DJ Link, sound, a
-   MIDI controller; saved to `cdj.conf`. The other players ask nothing here
+   MIDI controller; on a Linux player, sound and a MIDI controller where one
+   is mapped for it; saved to `cdj.conf`. The other players ask nothing here
    (see [Other players](#other-players)).
 7. **Mods**: small on/off tweaks to how the deck behaves. Take the defaults in
    one answer or choose each (see [Mods](mods.md)); saved alongside your setup.
@@ -65,11 +71,14 @@ skipped when it is already done:
 ./setup.sh --skip-dsp           leave the DSP module out (./start.sh says how to build it later)
   --model <id>                  the player (see Other players); asked when not given
   --firmware <file>             your update file for that player (re-installs the images)
+  --key <file>                  with --firmware, for an encrypted update: the key file
+                                from your own player
   --music <folder>              the rekordbox USB export to image
   --tracks <folder>             a plain folder of music to image instead, analysed by baken
-  --decks 1|2   --name <deck name>   --djlink on|off   --audio on|off
-  --controller none|<profile>|learn  --relay-port <port>
-                                the "your setup" answers (CDJ-2000NXS2)
+  --decks 1|2   --name <deck name>   --djlink on|off   --relay-port <port>
+                                the "your setup" answers of the CDJ-2000NXS2
+  --audio on|off   --controller none|<profile>|learn
+                                sound and a MIDI controller (learn: CDJ-2000NXS2)
   --build-dir <dir>             where the QEMU build trees go
 
 ./start.sh                      start what cdj.conf describes
@@ -135,6 +144,11 @@ the same two commands:
 
 Its update (2.00) is encrypted: `--key` takes your own key file. Setup reads
 it only while it unpacks the update, and never copies or stores it.
+
+Step 6 asks about sound and a MIDI controller. A controller needs a mapping
+for the player (`midi/mappings/<controller>-<player>.json`; the Roland DJ-202
+has one for the XDJ-AZ): `./start.sh` then runs the bridge on the virtual
+machine's panel port, which also sends the player's lamps back to it.
 
 Step 2 builds three things instead of the SH emulators: `qemu-system-aarch64`
 from the same QEMU source, the guest kernel (kernel.org's Linux 6.12, with

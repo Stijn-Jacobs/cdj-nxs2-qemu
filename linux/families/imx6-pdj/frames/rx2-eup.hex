@@ -1,0 +1,8 @@
+# The XDJ-RX2's EUP panel MCU idle frame (/dev/subucom_spi1.0), up to 0x44;
+# the rest is zero. Channel 1's mixer block is at 0x24, channel 2's at 0x34:
+# bits 7-6 of each block's byte 0xf are the input selector, 2 the deck.
+00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+00 00 00 80 00 00 00 00  00 00 00 00 00 00 00 00
+00 00 00 80

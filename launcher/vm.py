@@ -11,8 +11,9 @@ virtio devices for the rest:
   USB stick   the stick image setup made, as a snapshot (the guest's writes
               never reach it)
   panel       a virtio-serial port, TCP CDJ_VM_PANEL_PORT on loopback: lines
-              "<unit> <byte> <bit> <0|1>" change the frames the stand-in
-              returns for the player's sub-MCUs
+              "<unit> <byte> <bit> <0|1>", or midi/bridge.py's
+              "<tag> <field>:<val>:<op>", change the frames the stand-in
+              returns for the player's sub-MCUs; the lamps come back on it
   QMP         TCP CDJ_VM_QMP_PORT on loopback, for screenshots and input
 
 The serial console goes to logs/<model>.log. The same command runs on
@@ -28,7 +29,7 @@ import subprocess
 
 from linux import image
 
-from . import chain, host, model
+from . import chain, host, mods, model
 from .boot_deck import window_display
 from .chain import nonempty, say
 from .host import pick_tcp_port
@@ -39,6 +40,8 @@ from .rig import default_audiodev
 # QEMU emulates for it everywhere else (TCG, one host thread per vCPU).
 ARCH = {
     "arm64": ("qemu-system-aarch64", ("arm64", "aarch64"), "max,pauth-impdef=on"),
+    # The i.MX6 players' Cortex-A9 userland, on the nearest CPU the virt machine offers.
+    "arm": ("qemu-system-arm", (), "cortex-a15"),
 }
 
 PANEL_PORT = 40140
@@ -62,6 +65,14 @@ def kernel(lay, arch):
 
 def standin(lay, arch):
     return os.path.join(guest_dir(lay, arch), "standin.so")
+
+
+def mapping(lay, m, controller):
+    """The controller's mapping for this player, midi/mappings/<controller>-<model>.json,
+    or None: a Linux player's panel has its own fields, so a mapping made for
+    the CDJ-2000NXS2 does not drive it."""
+    path = os.path.join(lay.emu, "midi", "mappings", "%s-%s.json" % (controller, m.id))
+    return path if os.path.isfile(path) else None
 
 
 def build_tree(env):
@@ -152,11 +163,15 @@ def command(lay, m, env):
     dll_dir = host.qemu_dll_dir()
     if dll_dir and not lay.packaged and dll_dir.lower() not in env.get("PATH", "").lower().split(os.pathsep):
         env["PATH"] = dll_dir + os.pathsep + env.get("PATH", "")
+    # The mods' knobs reach the guest on the kernel command line; the
+    # overlay's start script hands them to the player's stand-in.
+    knobs = ["%s=%s" % (name, env[name]) for mod in mods.load(lay, m.id)
+             for name in mods.env_names(mod.env) if env.get(name)]
     argv = [host.native(qemu_binary(lay, m.guest_arch, env)), "-M", "virt"] + accel(m.guest_arch) + [
         "-smp", m.guest_smp, "-m", m.guest_mem, "-name", m.title,
         "-kernel", host.native(kernel(lay, m.guest_arch)),
         "-initrd", host.native(os.path.join(folder, "guest-initrd.cpio")),
-        "-append", "console=ttyAMA0 rdinit=/init",
+        "-append", " ".join(["console=ttyAMA0 rdinit=/init"] + knobs),
         "-device", "virtio-gpu-pci,xres=%s,yres=%s" % (width, height),
         "-device", "virtio-keyboard-pci", "-device", "virtio-tablet-pci",
         # vda, then vdb: the order the overlay's start script mounts them in.
@@ -182,8 +197,9 @@ def prepare(lay, m):
         create_sparse(emmc, EMMC_SIZE)
 
 
-def start(m, env, dry):
-    """Run the player until its window closes or Ctrl-C."""
+def start(m, env, dry, bridge=None):
+    """Run the player until its window closes or Ctrl-C; with `bridge`, the
+    controller bridge's command, that bridge too, on the panel port."""
     lay = Layout()
     gaps = missing(lay, m, env)
     if gaps:
@@ -195,8 +211,12 @@ def start(m, env, dry):
         chain.err("no USB image yet -- run ./setup.sh --music <your rekordbox USB folder>")
         return 1
     argv, env = command(lay, m, env)
+    if bridge:
+        bridge = bridge + ["--relay", "127.0.0.1:" + env["CDJ_VM_PANEL_PORT"]]
     if dry:
         say("would build %s/guest-initrd.cpio, then run:  %s" % (m.extract, " ".join(shlex.quote(a) for a in argv)))
+        if bridge:
+            say("and:        %s > logs/bridge.log" % " ".join(shlex.quote(a) for a in bridge))
         return 0
     os.makedirs(lay.logs, exist_ok=True)
     prepare(lay, m)
@@ -204,10 +224,19 @@ def start(m, env, dry):
     say("panel port 127.0.0.1:%s, QMP 127.0.0.1:%s" % (env["CDJ_VM_PANEL_PORT"], env["CDJ_VM_QMP_PORT"]))
     say("the first boot takes a minute; close the window or press Ctrl-C to stop.")
     qemu = subprocess.Popen(argv, env=env)
+    helper = None
+    if bridge:
+        # It connects once QEMU listens, and again whenever the link drops.
+        with open(os.path.join(lay.logs, "bridge.log"), "wb") as log:
+            helper = subprocess.Popen(bridge, stdout=log, stderr=subprocess.STDOUT)
+        say("controller bridge on the panel port (log: logs/bridge.log)")
     try:
         qemu.wait()
     except KeyboardInterrupt:
         qemu.terminate()
         qemu.wait()
+    finally:
+        if helper:
+            helper.terminate()
     say("stopped.")
     return 0

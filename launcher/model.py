@@ -23,8 +23,8 @@ REQUIRED = {
            "MODEL_UPD", "MODEL_UPD_SHA256", "MODEL_MAIN_SECTION", "MODEL_MAIN_LZSS",
            "MODEL_MAIN_BASE", "MODEL_FW_STEPS"),
     "linux": ("MODEL_TITLE", "MODEL_LINUX_FAMILY", "MODEL_EXTRACT", "MODEL_FW_VERSION",
-              "MODEL_UPD", "MODEL_UPD_SHA256", "MODEL_CONTAINER", "MODEL_LINUX_KERNEL",
-              "MODEL_FW_STEPS", "MODEL_GUEST_ARCH", "MODEL_PLAYER", "MODEL_PLAYER_UNIT"),
+              "MODEL_UPD", "MODEL_UPD_SHA256", "MODEL_CONTAINER", "MODEL_FW_STEPS",
+              "MODEL_GUEST_ARCH", "MODEL_PLAYER"),
 }
 
 # A field starts at the beginning of a line; its value runs to the next one
@@ -131,6 +131,7 @@ class Model:
         self.linux_family = values.get("MODEL_LINUX_FAMILY", "")
         self.key = values.get("MODEL_KEY") or "none"
         self.linux_kernel = values.get("MODEL_LINUX_KERNEL", "")
+        self.linux_rootfs = values.get("MODEL_LINUX_ROOTFS", "").split()
         self.guest_arch = values.get("MODEL_GUEST_ARCH", "")
         self.guest_mem = values.get("MODEL_GUEST_MEM", "")
         self.guest_smp = values.get("MODEL_GUEST_SMP", "")
@@ -138,6 +139,7 @@ class Model:
         self.player_unit = values.get("MODEL_PLAYER_UNIT", "")
         self.standins = values.get("MODEL_STANDINS", "").split()
         self.screen = values.get("MODEL_SCREEN", "")
+        self.board_revision = values.get("MODEL_BOARD_REVISION", "")
         self.usb = tuple(values.get("MODEL_USB", "").split())
 
     @property

@@ -22,5 +22,12 @@ if [ -b /dev/vdb1 ] && mount -t vfat /dev/vdb1 @USB_MOUNT@; then
      sleep 3; echo "mount @USB_MOUNT@ vfat protect:0" > /run/cdj/udev_@USB_NAME@) &
 fi
 export HOME=/home/root LD_PRELOAD=/usr/lib/cdj/standin.so
+# The mods' knobs (CDJ_<NAME>=<value>) come on the kernel command line, for
+# the stand-in to read.
+for arg in $(cat /proc/cmdline); do
+    case $arg in
+        CDJ_*=*) export "$arg" ;;
+    esac
+done
 cd "$(dirname @PLAYER@)"
 exec @PLAYER@

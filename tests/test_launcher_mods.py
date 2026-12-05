@@ -52,3 +52,9 @@ def test_apply_leaves_a_callers_own_env_alone():
     env = {"CDJ_GUI_FRAME_MS": "3"}
     mods.apply(m, {"CDJ_GUI_FRAME_MS": "0"}, env)
     assert env["CDJ_GUI_FRAME_MS"] == "3"
+
+
+def test_the_xdjaz_is_offered_high_fps_and_no_firmware_patch():
+    m = mods.load(Layout(), "xdjaz")
+    assert [x.key for x in m] == ["high_fps"]
+    assert m[0].on == "6" and m[0].off == "0"

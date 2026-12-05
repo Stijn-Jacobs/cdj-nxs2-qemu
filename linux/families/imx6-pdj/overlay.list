@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# What the overlay adds to the player's own root file system, written into
+# overlay.cpio by linux/image.py: the kernel unpacks it after the firmware's
+# root file system, so these entries win. Owner root, the modes given.
+#
+#   dir   <path> <mode>
+#   file  <path> <file in overlay/> <mode>
+#   slink <path> <target>
+#
+# @PLAYER@ (the player and its arguments), @USB_NAME@ and @USB_MOUNT@ and
+# @BOARD_REVISION@ are the profile's MODEL_PLAYER, MODEL_USB and
+# MODEL_BOARD_REVISION, here and in the files. The stand-in itself
+# (/usr/lib/cdj/standin.so) and its table (/etc/cdj-standin.tbl) are added by
+# image.py.
+
+# busybox init, as on the unit, from the initramfs; its inittab runs the
+# start script instead of the unit's rc scripts and their NAND mounts.
+slink /init                                           /sbin/init
+file  /etc/inittab                                    inittab          0644
+dir   /usr/lib/cdj                                    0755
+file  /usr/lib/cdj/start-player.sh                    start-player.sh  0755
+# The firmware's DirectFB reads its settings from /usr/etc.
+dir   /usr/etc                                        0755
+file  /usr/etc/directfbrc                             directfbrc       0644

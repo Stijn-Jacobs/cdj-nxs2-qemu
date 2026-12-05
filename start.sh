@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Start the decks the way ./setup.sh configured them (cdj.conf): one or two
-# CDJ-2000NXS2 windows, the controller relay and, if you chose a MIDI
-# controller, the bridge. Ctrl-C stops everything.
+# Start the player the way ./setup.sh configured it (cdj.conf): one or two
+# CDJ-2000NXS2 windows with the controller relay, an older player's window, or
+# a Linux player's virtual machine, and, if you chose a MIDI controller, the
+# bridge. Ctrl-C stops everything.
 #
 #   usage: ./start.sh             start
-#          ./start.sh --model <id>  start that player (an older one opens one window)
+#          ./start.sh --model <id>  start that player (see models/)
 #          ./start.sh --app      start with the virtual deck app as the window
 #                                  (every player that has a face in app/faces/; a player
 #                                  without one keeps its plain window)

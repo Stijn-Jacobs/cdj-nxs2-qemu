@@ -283,3 +283,45 @@ def test_a_snapshot_is_keyed_by_the_audio_device_and_the_dsp_module(tmp_path):
     assert point_dir("a", "m1.so") != point_dir("b", "m1.so")
     assert point_dir("a", "m1.so") != point_dir("a", "m2.so")
     assert point_dir("a", "m1.so") != point_dir("a", "")
+
+
+def test_a_linux_player_is_asked_sound_and_a_controller_mapped_for_it(tmp_path):
+    s = _setup(tmp_path, "xdjaz", {"CDJ_MODEL": "xdjaz"}, audio="off", controller="roland-dj-202")
+    s.py_midi, s.midi_fix = sys.executable, ""
+    s.step_config()
+    saved = conf.load(s.lay.conf)
+    assert (saved["CDJ_AUDIO"], saved["CDJ_CONTROLLER"]) == ("0", "roland-dj-202")
+    assert saved["CDJ_DECKS"] == saved["CDJ_DJLINK"] == ""
+
+
+@pytest.mark.parametrize("player, controller", [("cdj3000x", "roland-dj-202"), ("xdjaz", "learn")])
+def test_a_linux_player_gets_no_controller_it_has_no_mapping_for(tmp_path, player, controller):
+    s = _setup(tmp_path, player, {"CDJ_MODEL": player}, controller=controller)
+    s.step_config()
+    assert conf.load(s.lay.conf)["CDJ_CONTROLLER"] == "none"
+
+
+def test_a_linux_players_bridge_drives_its_panel_with_its_own_mapping(tmp_path, monkeypatch, capsys):
+    from launcher import vm
+
+    c = conf.with_start_defaults({"CDJ_MODEL": "xdjaz", "CDJ_CONTROLLER": "roland-dj-202",
+                                  "CDJ_MIDI_PYTHON": sys.executable})
+    player = model.load("xdjaz")
+    bridge = start._vm_bridge(Layout(), player, c)
+    assert bridge[bridge.index("--mapping") + 1].endswith(os.path.join("mappings", "roland-dj-202-xdjaz.json"))
+    # The mapping's own tags are the ones the panel's lamp reports carry.
+    assert "--prefix" not in bridge and "--relay" not in bridge
+
+    monkeypatch.setattr(vm, "missing", lambda lay, m, env: [])
+    monkeypatch.setattr(vm, "command", lambda lay, m, env: (["qemu"], dict(env, CDJ_VM_PANEL_PORT="40150")))
+    monkeypatch.setattr(vm, "Layout", lambda: type("L", (), {"usb_image": __file__})())
+    assert vm.start(player, {}, True, bridge) == 0
+    assert "--relay 127.0.0.1:40150 > logs/bridge.log" in capsys.readouterr().out
+
+
+def test_a_linux_player_with_no_controller_is_told_how_to_attach_one(capsys):
+    c = conf.with_start_defaults({"CDJ_MODEL": "xdjaz"})
+    assert start._vm_bridge(Layout(), model.load("xdjaz"), c) is None
+    assert "--mapping <controller>-xdjaz" in capsys.readouterr().out
+    assert start._vm_bridge(Layout(), model.load("cdj3000x"), c) is None
+    assert capsys.readouterr().out == ""

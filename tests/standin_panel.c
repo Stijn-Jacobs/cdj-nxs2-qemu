@@ -1,0 +1,125 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * The stand-in's framelink kind on the host, for tests/test_standin_panel.py:
+ * the table rows and the player's calls come from stdin, one per line.
+ *
+ *   row <name> <path> <kind> <args...>   a table row
+ *   open <row>                           the player opens the device of row n
+ *   line <text>                          a line on the panel port
+ *   read <row>                           the frame the player reads, in hex
+ *   tx <row> <hex>                       a TX frame; lamp reports go to stdout
+ *   gone                                 the panel port's host side closed
+ */
+#include <stdarg.h>
+
+#include "../linux/standin/kinds/framelink.c"
+
+StandinRow standin_rows[STANDIN_MAX_ROWS];
+int standin_nrows;
+StandinDev *standin_devs[STANDIN_MAX_FD];
+
+void standin_log(const char *fmt, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+}
+
+const StandinRow *standin_row(const char *kind)
+{
+    for (int i = 0; i < standin_nrows; i++) {
+        if (!strcmp(standin_rows[i].kind, kind)) {
+            return &standin_rows[i];
+        }
+    }
+    return NULL;
+}
+
+int standin_arg(const StandinRow *row, const char *key, char *buf, size_t len)
+{
+    size_t klen = strlen(key);
+
+    for (const char *p = row->args; *p; ) {
+        size_t n = strcspn(p, " ");
+
+        if (n > klen && !strncmp(p, key, klen) && p[klen] == '=') {
+            snprintf(buf, len, "%.*s", (int)(n - klen - 1), p + klen + 1);
+            return 1;
+        }
+        p += n;
+        p += strspn(p, " ");
+    }
+    return 0;
+}
+
+unsigned long standin_arg_ul(const StandinRow *row, const char *key, unsigned long dflt)
+{
+    char v[32];
+
+    return standin_arg(row, key, v, sizeof(v)) ? strtoul(v, NULL, 0) : dflt;
+}
+
+int main(void)
+{
+    char line[1024];
+    int fds[STANDIN_MAX_ROWS] = { 0 };
+
+    panel_fd = 1;
+    setvbuf(stdout, NULL, _IONBF, 0);
+    while (fgets(line, sizeof(line), stdin)) {
+        char *arg = strchr(line, ' ');
+        int fd, n = 0;
+
+        line[strcspn(line, "\n")] = 0;
+        arg = arg ? arg + 1 : line + strlen(line);
+        if (!strncmp(line, "row ", 4)) {
+            StandinRow *r = &standin_rows[standin_nrows++];
+
+            sscanf(arg, "%31s %63s %15s %n", r->name, r->path, r->kind, &n);
+            snprintf(r->args, sizeof(r->args), "%s", arg + n);
+        } else if (!strncmp(line, "open ", 5)) {
+            StandinDev *d = calloc(1, sizeof(*d));
+            int sv[2];
+
+            socketpair(AF_UNIX, SOCK_STREAM, 0, sv);
+            d->row = &standin_rows[atoi(arg)];
+            d->kind = &standin_framelink;
+            d->peer = sv[1];
+            standin_framelink.open(d);
+            standin_devs[sv[0]] = d;
+            fds[atoi(arg)] = sv[0];
+        } else if (!strncmp(line, "line ", 5)) {
+            panel_line(arg);
+        } else if (!strncmp(line, "read ", 5)) {
+            uint8_t frame[STANDIN_FRAME_MAX];
+
+            fd = fds[atoi(arg)];
+            n = standin_framelink.read(standin_devs[fd], fd, frame, sizeof(frame));
+            for (int i = 0; i < n; i++) {
+                printf("%02x", frame[i]);
+            }
+            printf("\n");
+        } else if (!strncmp(line, "tx ", 3)) {
+            uint8_t frame[STANDIN_FRAME_MAX] = { 0 }, setup[16] = { 0, 0, 0, 1 };
+            uint64_t buf = (uintptr_t)frame;
+            uint32_t len = 0;
+            char *hex;
+
+            fd = fds[strtol(arg, &hex, 0)];
+            while (*hex == ' ') {
+                hex++;
+            }
+            while (len < sizeof(frame) && sscanf(hex + 2 * len, "%2hhx", &frame[len]) == 1) {
+                len++;
+            }
+            memcpy(setup + 4, &len, sizeof(len));
+            memcpy(setup + 8, &buf, sizeof(buf));
+            standin_framelink.ioctl(standin_devs[fd], 0x40107000, setup);
+        } else if (!strcmp(line, "gone")) {
+            release_all();
+        }
+    }
+    return 0;
+}

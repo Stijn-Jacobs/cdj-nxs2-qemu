@@ -128,9 +128,10 @@ phase_vm() {
 }
 
 phase_linux() {
-    echo "== building the arm64 guest kernel and stand-in for the Linux players"
-    bash "$E/linux/kernel/build_kernel.sh" arm64 "${LINUX_BUILD:-$HOME/linux-build}" "$CDJ_ROOT/extract/linux/arm64/Image"
-    bash "$E/linux/standin/build.sh" arm64 "$CDJ_ROOT/extract/linux/arm64/standin.so"
+    local arch="${GUEST_ARCH:-arm64}"
+    echo "== building the $arch guest kernel and stand-in for the Linux players"
+    bash "$E/linux/kernel/build_kernel.sh" "$arch" "${LINUX_BUILD:-$HOME/linux-build}" "$CDJ_ROOT/extract/linux/$arch/Image"
+    bash "$E/linux/standin/build.sh" "$arch" "$CDJ_ROOT/extract/linux/$arch/standin.so"
 }
 
 [ "$#" -gt 0 ] || set -- all

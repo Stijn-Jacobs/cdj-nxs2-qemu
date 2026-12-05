@@ -1,0 +1,5 @@
+# The front-panel MCU's idle frame (/dev/subucom_spi3.0), up to its CRC.
+# Per deck (deck 2 at 0x0c) a 16-bit tempo slider position at +0 and its
+# centre at +6; equal values read as tempo 0.00%, both zero as +10%.
+00 20 00 00 00 00 00 20  00 00 00 00 00 20 00 00
+00 00 00 20

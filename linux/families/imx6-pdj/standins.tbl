@@ -1,0 +1,72 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The board devices the i.MX6 players open, as the stand-in in the guest
+# serves them. A profile's MODEL_STANDINS picks rows by name; the overlay puts
+# the picked rows into the guest's /etc/cdj-standin.tbl, with each idle=
+# frame file replaced by its bytes.
+#
+# name           path                         kind       args
+#
+# The sub-CPU links (the subucom_spi driver): the front-panel MCUs, the mixer
+# CPU and the two jog CPUs. Each read returns one frame, whose last 32-bit
+# word holds a CRC-16/X-25 over the rest read as byte-swapped words, in its
+# upper half. The player waits for each frame before it sends its own, one
+# frame period apart (10 ms, the jog CPUs 4 ms); an all-zero body is a
+# valid idle frame. unit= is the number the panel channel addresses the MCU by.
+subucom          /dev/subucom_spi3.0          framelink  unit=0 size=0x24 crc=0x22 crc_len=0x20 crc_swap32=1 period=10000 idle=frames/eup.hex
+subucom          /dev/subucom_spi3.1          framelink  unit=1 size=0x14 crc=0x12 crc_len=0x10 crc_swap32=1 period=10000
+subucom          /dev/subucom_spi_rdy4.0      framelink  unit=2 size=0x38 crc=0x36 crc_len=0x34 crc_swap32=1 period=10000
+subucom          /dev/subucom_spi_rdy2.0      framelink  unit=3 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
+subucom          /dev/subucom_spi_rdy1.0      framelink  unit=4 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
+# Changes to those frames from the host: lines "<unit> <byte> <bit> <0|1>"
+# on the virtio-serial port the launcher opens.
+panel            /dev/virtio-ports/cdj.panel  panel
+# GPIO inputs idle high. One that reads low reports USB over-current before
+# the panel thread runs, and the player waits for that thread forever.
+gpiodrv          /dev/gpiodrv                 gpio       byte0=1
+# The vendor kernel's /proc/udev_<name> entries, which its udev rules write
+# USB events into: the player waits in poll() for each event and reads it as
+# one message, so they are named pipes the start script writes.
+udev             /proc/udev_*                 mailbox    dir=/run/cdj fifo=1
+# The jog driver's counters (/proc/jog/), unused with the jog CPUs on the
+# links above: empty files.
+jog              /proc/jog/*                  mailbox    dir=/run/cdj/jog
+# The unit's board revision is bits 8-11 of the cpuinfo Revision: the player
+# picks its sound card and play engine by it. The start script writes the
+# virtual machine's cpuinfo with the profile's MODEL_BOARD_REVISION.
+cpuinfo          /proc/cpuinfo                mailbox    dir=/run/cdj
+# The Apple authentication coprocessor 2.0B on i2c-1: device version 5,
+# firmware 1, protocol 2.0, device ID 0x00000200. Anything else is E-7206.
+authchip         /dev/i2c-1                   i2creg     regs=050102000000020000
+# SoC registers mapped through /dev/mem (the GPT timer).
+devmem           /dev/mem                     mem
+# The player's log driver.
+printk           /dev/printkdrv0              console
+# The screen: DirectFB draws in RGB16, which virtio-gpu's framebuffer cannot
+# take, so the player gets its own and the stand-in copies it across.
+screen           /dev/fb0                     fbdev
+#
+# The audio card (the D810 DSP on the i.MX6 SSI), opened by name for two
+# outputs and two inputs: alsa-lib's null PCM instead, the first output's
+# channels 0-1 copied to the virtio sound card.
+alsa_d810        -                            alsa       card=d810audiorev8 pcm=null tap=plughw:SoundCard,0 max_channels=8
+#
+# The XDJ-RX3, XDJ-RX2 and XDJ-RR, on the same driver as the XDJ-XZ: an EUP
+# panel MCU of 100-byte frames, its CRC word at 0x60; on the RX3 and RX2 a SUB
+# panel MCU, read 104 bytes at a time, whose 28-byte frame has its CRC word at
+# 0x18; on the RX3 two jog CPUs. The RR's jogs are kernel counters (the jog
+# row). The RX2 reads each channel's input selector from its EUP frame, and an
+# all-zero frame selects LINE: its idle frame selects the decks.
+subucom_eup      /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000
+subucom_eup_rx2  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx2-eup.hex
+subucom_sub      /dev/subucom_spi2.0          framelink  unit=1 size=0x68 crc=0x1a crc_len=0x18 crc_swap32=1 period=10000
+subucom_jog      /dev/subucom_spi_rdy3.0      framelink  unit=2 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
+subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
+# The touch controller and the USB audio gadget, which the player opens and
+# needs nothing from.
+touch            /dev/tsc2007_2-0048          console
+usbaudio         /dev/paudiog0                console
+# Their audio cards, picked by the board revision: the RX3's and the RX2's
+# three outputs and an ESAI input card, the RR's two outputs.
+alsa_cs4344      -                            alsa       card=cs4344audiorev8,esaics4344audio pcm=null tap=plughw:SoundCard,0 max_channels=8
+alsa_ak4384      -                            alsa       card=ak4384audiorev7,esaiak4384audio pcm=null tap=plughw:SoundCard,0 max_channels=8
+alsa_ak4382      -                            alsa       card=ak4382audiorev6 pcm=null tap=plughw:SoundCard,0 max_channels=8

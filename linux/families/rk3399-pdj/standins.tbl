@@ -8,16 +8,21 @@
 #
 # The sub-MCU SPI links (the subucom_spi driver): fixed-size frames, each
 # sealed with a CRC-16/X-25 over the bytes before crc=. unit= is the number
-# the panel channel addresses the MCU by.
-subucom          /dev/subucom_spi5.0          framelink  unit=0 size=0x98 crc=0x26 idle=frames/deck.hex
-subucom          /dev/subucom_spi2.0          framelink  unit=1 size=0x98 crc=0x26 idle=frames/deck.hex
-subucom          /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x1c idle=frames/erp.hex
+# the panel channel addresses the MCU by. A deck's jog (0x09, 0x0c-0x0d) stops
+# when a controller bridge disconnects; the XDJ-AZ's deck lamps are the two
+# 0x38-byte blocks from 0x08 of the frames the player sends the ErP MCU.
+subucom          /dev/subucom_spi5.0          framelink  unit=0 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d
+subucom          /dev/subucom_spi2.0          framelink  unit=1 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d
+subucom          /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x1c idle=frames/erp.hex lamps=az:0x08:0x38
 subucom          /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x60 idle=frames/mixer.hex
 # The CDJ-3000X has one link, for the whole panel: 64-byte frames.
 subucom_3000x    /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x3e idle=frames/erp3000x.hex
-# Changes to those frames from the host: lines "<unit> <byte> <bit> <0|1>"
-# on the virtio-serial port the launcher opens.
-panel            /dev/virtio-ports/cdj.panel  panel
+# Changes to those frames from the host, on the virtio-serial port the
+# launcher opens: lines "<unit> <byte> <bit> <0|1>", or a controller
+# bridge's "<tag> <field>:<val>:<op>", whose field letter names the XDJ-AZ's
+# units: e<n> deck n's ErP button byte (0x08+n left, 0x10+n right), d<off> the
+# deck's own MCU, m<off> the mixer MCU.
+panel            /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x10 d=0:1 m=3
 # GPIO inputs idle high: the USB over-current lines are active low.
 gpiodrv          /dev/gpiodrv                 gpio       byte0=1
 # The vendor kernel's /proc/udev_<name> mailboxes, which its udev rules write
@@ -42,6 +47,21 @@ xdjaz_block      -                            patch      at=0x1a31bb8 prev=0xf2e
 # machine a standby request arrives at the end of start-up and shuts down the
 # storage and library services, so browsing the USB stick times out.
 xdjaz_standby    -                            patch      at=0x232db80 prev=0x17fffff1 old=0xa9b37bfd new=0xd65f03c0
+# VsyncTime::retrieveLastVsyncMsec reads the last vsync from a parameter of
+# the vendor display driver (/sys/module/rockchipdrm/parameters/vsync_time).
+# Without it, it returns 0, but logs an error first, about four times per
+# drawn frame; on the virtual machine that log held the screen to 10-12
+# frames a second. Here it returns 0 at once: movi d8,#0, then a branch to
+# its epilogue. The branch goes in first, while the word before it is still
+# the original.
+xdjaz_vsync      -                            patch      at=0x229c3c8 prev=0x910123f4 old=0xf00032e1 new=0x17fffffa
+xdjaz_vsync      -                            patch      at=0x229c3c4 prev=0xd65f03c0 old=0x910123f4 new=0x2f00e408
+# The high_fps mod. MainDisplayUpdateTimer repaints the screen once two
+# refreshes of the panel's 59.24 Hz (a double in read-only data) have passed
+# since its last repaint: 29.6 frames a second at most, as on the unit.
+# CDJ_GUI_FRAME_MS=<ms> raises the rate so that two of its periods make one
+# frame of <ms>, at most one per panel refresh; 0 keeps the unit's own.
+xdjaz_frame      -                            refresh    at=0x31e6f88 hz=59.24 knob=CDJ_GUI_FRAME_MS
 #
 # The same two in CDJ-3000X EP145 v1.40. Its engine runs at 96 kHz, a
 # constant beside the block that the player's track timing also assumes, so

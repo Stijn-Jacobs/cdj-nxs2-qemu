@@ -1,57 +1,66 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""From a fresh clone to a running, customised player, in one command: the
-CDJ-2000NXS2 by default, or an older one with --model.
+"""From a fresh clone to a running, customised player, in one command, for
+every player in models/: asked, or named with --model.
 
   ./setup.sh                 walk through everything, asking as it goes
   ./setup.sh --dry-run       show every step and command, change nothing
 
 Seven steps, each one safe to re-run and each one skipped when its result is
-already there:
+already there or the player does not need it:
 
   1 prerequisites   compilers, libraries and Python packages, with the exact
                     pacman / apt / brew command for whatever is missing
-  2 build           QEMU 11.1.2 fetched and patched, the MAIN and display-board
-                    emulators, the DSP core library (logs in logs/)
-  3 firmware        your own C2KNXS2.UPD (v1.87) turned into the images the
-                    emulator boots, each checked against a known SHA-256
+  2 build           what the player runs on (logs in logs/). An SH player:
+                    QEMU 11.1.2 fetched and patched into its emulators, and
+                    for the CDJ-2000NXS2 the DSP core library too. A Linux
+                    player (XDJ-AZ, CDJ-3000X): QEMU for its virtual machine,
+                    the guest kernel and the stand-in for the player's devices.
+                    The packaged program brings them all prebuilt
+  3 firmware        your own update file for the player, turned into the
+                    images the emulator boots, each checked against a known
+                    SHA-256. A Linux player's update is encrypted: it is
+                    unpacked with the key file from your own player
   4 USB stick       a disk image made from a folder of your own music: either
                     a rekordbox USB export, or a plain folder of music files
                     that baken (github.com/M-Igashi/baken, MIT) analyses --
                     no rekordbox needed
-  5 DSP module      the DSP's hot code compiled to a native module in ~/c14gen
-                    from two 60 s plays of your own firmware (20-40 min; asked,
-                    or skipped with --skip-dsp). Built again when it was made
-                    from other code
-  6 your setup      one deck or two, Pro DJ Link, audio, a MIDI controller,
-                    saved to cdj.conf -- which ./start.sh then uses
-  7 mods            small on/off tweaks to how the deck behaves (see
-                    mods/<mod>/mod.conf), all defaults in one answer or one
-                    at a time, saved alongside your setup
+  5 DSP module      for an SH player with a DSP profile: the DSP's hot code
+                    compiled to a native module in ~/c14gen from two short
+                    plays of your own firmware (20-40 min; asked, or skipped
+                    with --skip-dsp). Built again when it was made from other
+                    code. The Linux players need none
+  6 your setup      the CDJ-2000NXS2: one deck or two, Pro DJ Link, sound, a
+                    MIDI controller. A Linux player: sound, and a MIDI
+                    controller where one is mapped for it. The other players
+                    ask nothing. Saved to cdj.conf, which ./start.sh then uses
+  7 mods            small on/off tweaks to how the player behaves, the ones
+                    made for it (see mods/<mod>/mod.conf), all defaults in
+                    one answer or one at a time, saved alongside your setup
 
 options:
   --dry-run              print what would happen; run and write nothing
   -y, --yes              never ask: take the defaults and the options below
   --skip-build           leave step 2 out (a build tree you made yourself)
-  --rebuild              run step 2 even when the emulators are already built
+  --rebuild              run step 2 even when it is already built
   --skip-dsp             leave step 5 out (./start.sh says how to build the module later)
   --reconfigure          ask the step 6 and 7 questions again
-  --model <id>           the player: cdj2000nxs2 (default) or an older one in models/;
-                         asked when not given. An older player gets steps 1-4,
-                         the mods made for it (step 7) and a DSP module (step 5)
-                         for the ones with a DSP profile; step 6 asks nothing
+  --model <id>           the player, one of models/ (cdj2000nxs2 by default);
+                         asked when not given
   --firmware <file>      your update file for that player (re-installs the images);
                          C2KNXS2.UPD for the CDJ-2000NXS2
-  --key <file>           with --firmware, for a player whose update is encrypted (the
-                         XDJ-AZ): the key file from your own player, read while the
-                         update is unpacked and not stored anywhere
+  --key <file>           with --firmware, for a player whose update is encrypted:
+                         the key file from your own player, read while the update
+                         is unpacked and not stored anywhere
   --any-firmware         with --firmware: install any update for that player, not just the
                          supported version (a modded file or another version); unsupported,
                          warns about what differs and may not boot
   --music <folder>       the rekordbox USB export to image (re-makes the stick)
   --tracks <folder>      a plain folder of music to image instead, analysed by baken
-  --decks 1|2            --name <deck name>    --djlink on|off   --audio on|off
-  --controller none|<profile>|learn            --relay-port <port>
-  --build-dir <dir>      where the two QEMU build trees go
+  --decks 1|2            --name <deck name>    --djlink on|off   (CDJ-2000NXS2)
+  --audio on|off         sound
+  --controller none|<profile>|learn            a MIDI controller (learn: CDJ-2000NXS2)
+  --relay-port <port>    the controller relay's TCP port (CDJ-2000NXS2)
+  --build-dir <dir>      where the QEMU build trees go
   -h, --help
 
 Nothing from Pioneer DJ / AlphaTheta is in this repository: the firmware file
@@ -197,7 +206,6 @@ class Setup:
             os.environ.update({"QEMU_BUILD": c["QEMU_BUILD"], "QEMU_EB_BUILD": c["QEMU_EB_BUILD"],
                                "C66X_JIT_LIBDIR": self.jit_libdir})
         self.c = c
-        self.configured = os.path.isfile(lay.conf) and bool(c["CDJ_DECKS"])
 
         con._p("%sCDJ emulator setup%s" % (con.B, con.N))
         con.dim("the real firmware of a Pioneer CDJ, on emulated hardware")
@@ -244,7 +252,13 @@ class Setup:
         # player, say) would otherwise leave cdj.conf on the old one.
         if self.model.id != stored and not o.dry and os.path.isfile(self.lay.conf):
             conf.save(self.lay.conf, dict(self.values, CDJ_MODEL=self.model.id))
-        if not self.model.is_rig:
+        # A rig's step 6 always saves a deck count, a Linux player's a
+        # controller; a player chosen anew gets its own questions.
+        self.configured = self.model.id == stored and os.path.isfile(self.lay.conf) and bool(
+            c.get("CDJ_DECKS" if self.model.is_rig else "CDJ_CONTROLLER"))
+        if self.model.is_linux:
+            con.info("player: %s (a virtual machine; no deck setup, no DSP module)" % self.model.title)
+        elif not self.model.is_rig:
             con.info("player: %s (one window; no deck setup%s)"
                      % (self.model.title, "" if self.model.has_dsp_module else ", no DSP code"))
 
@@ -397,16 +411,17 @@ class Setup:
                 con.dim(win_hint)
             con.dim("for one:  %s" % midi_fix)
 
-        if pythons.has("python3", "PIL"):
-            con.good("Pillow for the playhead scorer (python3)")
-        else:
-            fix = {host.WINDOWS: "pacman -S --needed mingw-w64-x86_64-python-pillow",
-                   # The scorer runs on python3 itself, not .venv; Homebrew's
-                   # refuses a plain --user install (PEP 668).
-                   host.MACOS: "python3 -m pip install --user --break-system-packages Pillow"}.get(
-                self.platform, "sudo apt-get install -y python3-pil" if self.pkg == "apt-get"
-                else "python3 -m pip install --user Pillow")
-            con.dim("no Pillow for python3: the rig runs, only its end-of-run playhead score fails (%s)" % fix)
+        if self.model.is_rig:
+            if pythons.has("python3", "PIL"):
+                con.good("Pillow for the playhead scorer (python3)")
+            else:
+                fix = {host.WINDOWS: "pacman -S --needed mingw-w64-x86_64-python-pillow",
+                       # The scorer runs on python3 itself, not .venv; Homebrew's
+                       # refuses a plain --user install (PEP 668).
+                       host.MACOS: "python3 -m pip install --user --break-system-packages Pillow"}.get(
+                    self.platform, "sudo apt-get install -y python3-pil" if self.pkg == "apt-get"
+                    else "python3 -m pip install --user Pillow")
+                con.dim("no Pillow for python3: the rig runs, only its end-of-run playhead score fails (%s)" % fix)
 
         # The build trees and the DSP code cache take about 3 GB.
         where = os.path.dirname(host.native(c["QEMU_BUILD"]))
@@ -524,7 +539,7 @@ class Setup:
                 continue
             con._p("  %s2.%d%s %s" % (con.B, n, con.N, label))
             log = os.path.join(lay.logs, "build-%s-%d-%s.log" % (self.ts, n, name))
-            env = dict(os.environ, JOBS=str(self.cores))
+            env = dict(os.environ, JOBS=str(self.cores), GUEST_ARCH=self.model.guest_arch)
             if not con.run_phase(label, log, hint, [bash, host.posix(os.path.join(lay.emu, "build.sh")), name],
                                  rel=lay.emu, env=env):
                 con.die("the build stopped at phase 2.%d" % n)
@@ -739,7 +754,8 @@ class Setup:
         con, o, lay, m = self.con, self.o, self.lay, self.model
         con.step(5, "DSP module")
         if not m.builds_dsp_module:
-            con.dim("not needed for the %s: its DSP is not emulated" % m.title)
+            con.dim("not needed for the %s: %s" % (m.title, "its sound comes from the player's own Linux"
+                                                   if m.is_linux else "its DSP is not emulated"))
             return
         if not m.is_rig and firmware.differing_images(self.fw_dir, m):
             con.dim("not built for unsupported firmware: the generator needs the DSP idle loop of the supported update")
@@ -794,7 +810,7 @@ class Setup:
     def step_config(self):
         con, o, c, lay = self.con, self.o, self.c, self.lay
         con.step(6, "Your setup")
-        if not self.model.is_rig:
+        if not self.model.is_rig and not self.model.is_linux:
             con.dim("nothing to ask: the %s starts as one window with your stick" % self.model.title)
             self.ask5 = self._conf_differs()
             return
@@ -805,7 +821,13 @@ class Setup:
         else:
             self.ask5 = True
         if self.ask5:
-            self._questions()
+            if self.model.is_rig:
+                self._questions()
+            else:
+                self._linux_questions()
+            if not lay.packaged:
+                c["CDJ_MIDI_PYTHON"] = host.posix(self.py_midi or "")
+                c["CDJ_TOOLS_PYTHON"] = host.posix(self.py_tools or "")
             if not o.dry:
                 conf.save(lay.conf, self._conf_values(mods.load(lay, self.model.id)))
         # A kept setup still takes the Pythons found now, e.g. after installing mido.
@@ -875,7 +897,7 @@ class Setup:
             self._save_conf(mod_list)
 
     def _questions(self):
-        con, o, c, lay = self.con, self.o, self.c, self.lay
+        con, o, c = self.con, self.o, self.c
         con.info("Two decks run on a shared Pro DJ Link network and SYNC to each other, but")
         con.info("need roughly twice the CPU of one (this machine: %d threads)." % self.cores)
         if o.decks not in ("", "1", "2"):
@@ -888,15 +910,39 @@ class Setup:
         else:
             djlink = c["CDJ_DJLINK"] or ("1" if c["CDJ_DECKS"] == "2" else "0")
             c["CDJ_DJLINK"] = _onoff(con.choose("Pro DJ Link network?", _yesno(djlink), "on", "off"))
+        self._ask_sound()
+        self._ask_controller(self._profiles(), learn=True)
+
+        # Windows reserves whole port ranges for Hyper-V and WSL, and a bind
+        # inside one fails (the relay's TCP port, Pro DJ Link's UDP one).
+        want = int(o.relay or c["CDJ_RELAY_PORT"] or 7202)
+        port = host.pick_tcp_port(want)
+        c["CDJ_RELAY_PORT"] = str(port)
+        if port != want:
+            con.warn("TCP %d is reserved or in use here; the controller relay uses %d" % (want, port))
+        group_ip, _, group_port = (c["CDJ_GROUP"] or "239.77.77.1:45000").rpartition(":")
+        gport = int(group_port or 45000)
+        gfree = host.pick_udp_port(gport)
+        if gfree != gport and c["CDJ_DJLINK"] == "1":
+            con.warn("UDP %d is reserved by Windows; Pro DJ Link uses %d" % (gport, gfree))
+        c["CDJ_GROUP"] = "%s:%d" % (group_ip or "239.77.77.1", gfree)
+
+    def _profiles(self):
+        return sorted(os.path.splitext(os.path.basename(f))[0]
+                      for f in glob.glob(os.path.join(self.lay.emu, "midi", "controllers", "*.json")))
+
+    def _ask_sound(self):
+        con, o, c = self.con, self.o, self.c
         if o.audio:
             c["CDJ_AUDIO"] = _onoff(o.audio)
         else:
             c["CDJ_AUDIO"] = _onoff(con.choose("sound?", "on" if (c["CDJ_AUDIO"] or "1") == "1" else "off",
                                                "on", "off"))
 
-        # The controller: a profile from midi/controllers/, none, or learn one now.
-        profiles = sorted(os.path.splitext(os.path.basename(f))[0]
-                          for f in glob.glob(os.path.join(lay.emu, "midi", "controllers", "*.json")))
+    def _ask_controller(self, profiles, learn):
+        """CDJ_CONTROLLER: none, one of `profiles` (midi/controllers/), or with
+        `learn` a new one taught now."""
+        con, o, c, lay = self.con, self.o, self.c, self.lay
         detected = ""
         if self.py_midi:
             r = subprocess.run(pythons.argv_of(self.py_midi) + [
@@ -911,9 +957,12 @@ class Setup:
                     break
             if detected:
                 con.good("found a connected controller: %s" % detected)
-        con.info("MIDI controller: 'none', one of: %s, or 'learn' to teach it a new one" % " ".join(profiles))
+        if learn:
+            con.info("MIDI controller: 'none', one of: %s, or 'learn' to teach it a new one" % " ".join(profiles))
+        else:
+            con.info("MIDI controller: 'none', or one of: %s" % " ".join(profiles))
         ctl = o.controller or con.ask("controller?", c["CDJ_CONTROLLER"] or detected or "none")
-        if ctl == "learn":
+        if ctl == "learn" and learn:
             if not self.py_midi and not o.dry:
                 con.warn("learning needs a Python with mido + python-rtmidi (%s);" % self.midi_fix)
                 con.warn("no controller for now -- run ./setup.sh --reconfigure after installing them")
@@ -934,30 +983,27 @@ class Setup:
                     if not ok:
                         con.warn("the learn session did not finish; the controller is saved as far as it got")
                 ctl = cname
-        elif ctl != "none" and not os.path.isfile(os.path.join(lay.emu, "midi", "controllers", ctl + ".json")):
-            con.warn("no profile midi/controllers/%s.json -- no controller for now" % ctl)
+        elif ctl != "none" and ctl not in profiles:
+            con.warn("%s has no %s -- no controller for now"
+                     % (ctl, "profile in midi/controllers/" if learn else "mapping for the " + self.model.title))
             ctl = "none"
         c["CDJ_CONTROLLER"] = ctl
         if ctl != "none" and not self.py_midi:
             con.warn("the bridge needs a Python with mido + python-rtmidi; until then ./start.sh runs without it")
             con.warn("  %s" % self.midi_fix)
 
-        # Windows reserves whole port ranges for Hyper-V and WSL, and a bind
-        # inside one fails (the relay's TCP port, Pro DJ Link's UDP one).
-        want = int(o.relay or c["CDJ_RELAY_PORT"] or 7202)
-        port = host.pick_tcp_port(want)
-        c["CDJ_RELAY_PORT"] = str(port)
-        if port != want:
-            con.warn("TCP %d is reserved or in use here; the controller relay uses %d" % (want, port))
-        group_ip, _, group_port = (c["CDJ_GROUP"] or "239.77.77.1:45000").rpartition(":")
-        gport = int(group_port or 45000)
-        gfree = host.pick_udp_port(gport)
-        if gfree != gport and c["CDJ_DJLINK"] == "1":
-            con.warn("UDP %d is reserved by Windows; Pro DJ Link uses %d" % (gport, gfree))
-        c["CDJ_GROUP"] = "%s:%d" % (group_ip or "239.77.77.1", gfree)
-        if not lay.packaged:
-            c["CDJ_MIDI_PYTHON"] = host.posix(self.py_midi or "")
-            c["CDJ_TOOLS_PYTHON"] = host.posix(self.py_tools or "")
+    def _linux_questions(self):
+        """A Linux player has one window and no Pro DJ Link: sound, and a
+        controller where one is mapped for it (midi/mappings/<controller>-<player>.json)."""
+        con, o, c, lay = self.con, self.o, self.c, self.lay
+        self._ask_sound()
+        mapped = [p for p in self._profiles() if vm.mapping(lay, self.model, p)]
+        if mapped:
+            self._ask_controller(mapped, learn=False)
+        else:
+            if o.controller not in ("", "none"):
+                con.warn("no MIDI controller is mapped for the %s yet -- no controller" % self.model.title)
+            c["CDJ_CONTROLLER"] = "none"
 
     def summary(self):
         con, c, lay, o = self.con, self.c, self.lay, self.o
@@ -965,6 +1011,10 @@ class Setup:
         run = "CDJ-Emulator" if lay.packaged else "./start.sh"
         if not self.model.is_rig:
             con.info("player       %s" % self.model.title)
+            if self.model.is_linux:
+                con.info("sound        %s" % _yesno(c["CDJ_AUDIO"] or "1"))
+                ctl = c["CDJ_CONTROLLER"] or "none"
+                con.info("controller   %s%s" % (ctl, " (on the player's panel port)" if ctl != "none" else ""))
             if self.model.has_dsp_module:
                 con.info("DSP module   %s" % self._module_summary())
             con.info("start it:    %s%s%s      stop: Ctrl-C (or close the window)" % (con.B, run, con.N))

@@ -22,10 +22,10 @@ class Writer:
         self.f = f
         self.ino = 0
 
-    def _entry(self, name, mode, data=b"", nlink=1):
+    def _entry(self, name, mode, data=b"", nlink=1, rdev=(0, 0)):
         self.ino += 1
         encoded = name.encode("utf-8") + b"\0"
-        fields = (self.ino, mode, 0, 0, nlink, 0, len(data), 0, 0, 0, 0, len(encoded), 0)
+        fields = (self.ino, mode, 0, 0, nlink, 0, len(data), 0, 0, rdev[0], rdev[1], len(encoded), 0)
         head = MAGIC + b"".join(b"%08X" % v for v in fields) + encoded
         self.f.write(head + _pad(len(head)) + data + _pad(len(data)))
 
@@ -37,6 +37,10 @@ class Writer:
 
     def symlink(self, name, target):
         self._entry(name.lstrip("/"), stat.S_IFLNK | 0o777, target.encode("utf-8"))
+
+    def node(self, name, mode, rdev=(0, 0)):
+        """A device (mode with S_IFCHR or S_IFBLK, rdev its (major, minor)), fifo or socket."""
+        self._entry(name.lstrip("/"), mode, rdev=rdev)
 
     def close(self):
         self._entry(TRAILER, 0)

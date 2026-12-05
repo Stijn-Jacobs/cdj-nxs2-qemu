@@ -10,24 +10,28 @@
   python -m linux.prepare kernel_payload <Image> <outdir>
       its initramfs.cpio and kernel.config into <outdir>; the Image is
       deleted once both are out
+  python -m linux.prepare rootfs <container> --key <keyfile> <update> <initramfs.cpio> <part>...
+      the player's root file system as one newc archive, for a player whose
+      update carries it as file system images rather than in its kernel:
+      each <part> (MODEL_LINUX_ROOTFS) is "<file in the image>:<dir>", a
+      cramfs image or a tar.gz unpacked at <dir> in the order given
 """
 
 import os
+import posixpath
 import shutil
+import stat
 import sys
 import tarfile
 
-from .unpack import KeyMismatch, iso9660, kernel_payload, open_image
+from .cpio import Writer
+from .unpack import KeyMismatch, cramfs, iso9660, kernel_payload, open_image
 
 
 def decrypt(container, kernel, keyfile, upd, out):
     iso_path, tar_path = kernel.split(":")
     with open(upd, "rb") as f:
-        try:
-            iso = open_image(container, f, keyfile)
-        except KeyMismatch as e:
-            raise SystemExit(str(e))
-        print("key matches %s" % os.path.basename(upd))
+        iso = _open_update(container, keyfile, upd, f)
         with tarfile.open(fileobj=iso9660.member(iso, iso_path), mode="r|gz") as tar:
             for entry in tar:
                 if entry.isfile() and entry.name.lstrip("./") == tar_path:
@@ -36,6 +40,58 @@ def decrypt(container, kernel, keyfile, upd, out):
                     print("%s: %d bytes, from %s" % (os.path.basename(out), entry.size, kernel))
                     return
     raise SystemExit("%s holds no %s" % (iso_path, tar_path))
+
+
+def _open_update(container, keyfile, upd, f):
+    try:
+        iso = open_image(container, f, keyfile)
+    except KeyMismatch as e:
+        raise SystemExit(str(e))
+    print("key matches %s" % os.path.basename(upd))
+    return iso
+
+
+def _add_cramfs(w, data, at):
+    for path, mode, payload in cramfs.entries(data):
+        name = at.rstrip("/") + path
+        if stat.S_ISDIR(mode):
+            w.dir(name, stat.S_IMODE(mode))
+        elif stat.S_ISREG(mode):
+            w.file(name, payload, stat.S_IMODE(mode))
+        elif stat.S_ISLNK(mode):
+            w.symlink(name, payload.decode("utf-8"))
+        else:
+            w.node(name, mode, payload or (0, 0))
+
+
+def _add_tar(w, f, at):
+    with tarfile.open(fileobj=f, mode="r|gz") as tar:
+        for entry in tar:
+            name = posixpath.normpath(posixpath.join(at, entry.name))
+            if entry.isdir():
+                w.dir(name, entry.mode)
+            elif entry.isfile():
+                w.file(name, tar.extractfile(entry).read(), entry.mode)
+            elif entry.issym():
+                w.symlink(name, entry.linkname)
+            else:
+                raise SystemExit("%s: %s is neither a file, a directory nor a symbolic link" % (at, entry.name))
+
+
+def rootfs(container, keyfile, upd, out, parts):
+    with open(upd, "rb") as f, open(out, "wb") as dest:
+        iso = _open_update(container, keyfile, upd, f)
+        w = Writer(dest)
+        for part in parts:
+            member, at = part.rsplit(":", 1)
+            data = iso9660.member(iso, member)
+            if member.endswith(".cramfs"):
+                _add_cramfs(w, data.read(), at)
+            else:
+                _add_tar(w, data, at)
+            print("%s: unpacked at %s" % (member, at))
+        w.close()
+    print("%s: %d bytes" % (os.path.basename(out), os.path.getsize(out)))
 
 
 def payload(image, outdir):
@@ -54,6 +110,8 @@ def main(argv):
         decrypt(argv[1], argv[2], argv[4], argv[5], argv[6])
     elif argv[:1] == ["kernel_payload"] and len(argv) == 3:
         payload(argv[1], argv[2])
+    elif argv[:1] == ["rootfs"] and len(argv) >= 7 and argv[2] == "--key":
+        rootfs(argv[1], argv[3], argv[4], argv[5], argv[6:])
     else:
         sys.stderr.write(__doc__[__doc__.index("  python"):])
         return 2

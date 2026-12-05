@@ -276,7 +276,8 @@ def add_qemu(runtime, lay):
     sfx = host.exe_suffix()
     bins = [os.path.join(host.native(main_dir), "qemu-system-sh4" + sfx),
             os.path.join(host.native(eb_dir), "qemu-system-sh4eb" + sfx),
-            os.path.join(host.native(vm_dir), "qemu-system-aarch64" + sfx)]
+            os.path.join(host.native(vm_dir), "qemu-system-aarch64" + sfx),
+            os.path.join(host.native(vm_dir), "qemu-system-arm" + sfx)]
     lib = os.path.join(os.environ.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x"), "libc66x.so")
     for f in bins + [lib]:
         if not os.path.isfile(f):

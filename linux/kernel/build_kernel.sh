@@ -10,7 +10,7 @@
 #
 #   usage: linux/kernel/build_kernel.sh <arch> <build dir> <Image>
 #
-#   arch       arm64
+#   arch       arm64 or arm
 #   build dir  where the source is unpacked and built (about 1.5 GB); kept, so
 #              a second run only rebuilds what changed. The kernel's tree has
 #              file names that differ only in case: on Windows the folder is
@@ -26,6 +26,8 @@ K="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 arch=$1 build=$2 image=$3
 case "$arch" in
     arm64) cross=aarch64-linux-gnu- boot=arch/arm64/boot/Image emulation=aarch64linux ;;
+    # QEMU loads a 32-bit kernel that is not a zImage at the wrong offset.
+    arm) cross=arm-linux-gnueabihf- boot=arch/arm/boot/zImage emulation=armelf_linux_eabi ;;
     *) echo "no kernel config for guest arch '$arch'" >&2; exit 2 ;;
 esac
 toolchain=(CROSS_COMPILE="${CROSS_COMPILE:-$cross}")
@@ -126,7 +128,7 @@ if [ "$host" = windows ]; then
     find "$obj/scripts" -name '*.exe' | while read -r exe; do ln -sf "$(basename "$exe")" "${exe%.exe}"; done
 fi
 echo "== building $boot"
-kmake -j"${JOBS:-$(getconf _NPROCESSORS_ONLN)}" Image
+kmake -j"${JOBS:-$(getconf _NPROCESSORS_ONLN)}" "${boot##*/}"
 mkdir -p "$(dirname "$image")"
 cp "$obj/$boot" "$image"
 cp "$obj/.config" "$(dirname "$image")/kernel.config"

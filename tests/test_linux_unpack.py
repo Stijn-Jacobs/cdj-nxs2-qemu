@@ -9,9 +9,11 @@ import gzip
 import hashlib
 import io
 import os
+import stat
 import struct
 import sys
 import tarfile
+import zlib
 
 import pytest
 
@@ -22,8 +24,9 @@ if EMU not in sys.path:
 pytest.importorskip("cryptography")
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes  # noqa: E402
 
+from helpers import cpio_entries  # noqa: E402
 from linux import prepare  # noqa: E402
-from linux.unpack import KeyMismatch, aescbc_sector_iso, iso9660, luks1_iso, open_image  # noqa: E402
+from linux.unpack import KeyMismatch, aescbc_sector_iso, cramfs, iso9660, luks1_iso, open_image  # noqa: E402
 
 SECTOR = 512
 CONFIG = b"#\n# Automatically generated file; DO NOT EDIT.\nCONFIG_TEST=y\n"
@@ -129,8 +132,8 @@ def luks1_update(mk, passphrase):
     return bytes(hdr) + xts(mk, payload(), 0, True) + b"XDJ-AZ\0002.00\0\0\0\0\0\0"
 
 
-def cbc_update(key):
-    image = payload()
+def cbc_update(key, image=None):
+    image = image or payload()
     out = b""
     for off in range(0, len(image), SECTOR):
         iv = struct.pack("<I", off // SECTOR) + bytes(12)
@@ -224,3 +227,114 @@ def test_decrypt_names_a_missing_kernel(luks, tmp_path):
     upd, key = luks
     with pytest.raises(SystemExit, match="holds no vmlinux"):
         prepare.decrypt("luks1_iso", "images/images.tar.gz:vmlinux", str(key), str(upd), str(tmp_path / "Image"))
+
+
+def cramfs_image(tree):
+    """A little-endian cramfs as mkcramfs writes it, from {name: node}: a dict
+    is a directory, bytes a file (0644), ("link", target), ("chr", major,
+    minor)."""
+    img = bytearray(76)
+
+    def inode(mode, size, namelen, offset):
+        return struct.pack("<III", mode, size, namelen // 4 | offset // 4 << 6)
+
+    def put_data(data):
+        img.extend(bytes(-len(img) % 4))
+        start = len(img)
+        blocks = [zlib.compress(data[i:i + cramfs.BLOCK]) for i in range(0, len(data), cramfs.BLOCK)]
+        end, ends = start + 4 * len(blocks), []
+        for b in blocks:
+            end += len(b)
+            ends.append(end)
+        img.extend(struct.pack("<%dI" % len(ends), *ends) + b"".join(blocks))
+        return start
+
+    def put_dir(entries):
+        img.extend(bytes(-len(img) % 4))
+        start, slots = len(img), []
+        for name, node in sorted(entries.items()):
+            enc = name.encode() + bytes(-len(name) % 4)
+            slots.append((len(img), node, len(enc)))
+            img.extend(bytes(12) + enc)
+        size = len(img) - start
+        for at, node, namelen in slots:
+            if isinstance(node, dict):
+                offset, isize = put_dir(node)
+                mode = stat.S_IFDIR | 0o755
+            elif isinstance(node, bytes):
+                offset, isize, mode = put_data(node), len(node), stat.S_IFREG | 0o644
+            elif node[0] == "link":
+                offset, isize, mode = put_data(node[1].encode()), len(node[1]), stat.S_IFLNK | 0o777
+            else:
+                offset, isize, mode = 0, node[1] << 8 | node[2], stat.S_IFCHR | 0o600
+            img[at:at + 12] = inode(mode, isize, namelen, offset)
+        return start if size else 0, size
+
+    root, size = put_dir(tree)
+    img[0:16] = struct.pack("<IIII", cramfs.MAGIC, len(img), 0, 0)
+    img[16:32] = b"Compressed ROMFS"
+    img[64:76] = inode(stat.S_IFDIR | 0o755, size, 0, root)
+    return bytes(img)
+
+
+BUSYBOX = bytes(range(256)) * 40
+ROOTFS = {"bin": {"busybox": BUSYBOX, "sh": ("link", "busybox")},
+          "dev": {"console": ("chr", 5, 1)},
+          "etc": {"inittab": b"::sysinit:/etc/rc.d/rcS\n"},
+          "root": {}}
+
+
+def test_cramfs_entries_parents_first_with_their_payloads():
+    got = list(cramfs.entries(cramfs_image(ROOTFS)))
+    assert [(path, stat.S_IFMT(mode)) for path, mode, _ in got] == [
+        ("/bin", stat.S_IFDIR), ("/bin/busybox", stat.S_IFREG), ("/bin/sh", stat.S_IFLNK),
+        ("/dev", stat.S_IFDIR), ("/dev/console", stat.S_IFCHR),
+        ("/etc", stat.S_IFDIR), ("/etc/inittab", stat.S_IFREG), ("/root", stat.S_IFDIR)]
+    payloads = {path: payload for path, _, payload in got}
+    # Over two blocks, each compressed on its own.
+    assert payloads["/bin/busybox"] == BUSYBOX
+    assert payloads["/bin/sh"] == b"busybox"
+    assert payloads["/dev/console"] == (5, 1)
+
+
+def test_cramfs_refuses_another_image():
+    with pytest.raises(ValueError, match="not a little-endian cramfs"):
+        list(cramfs.entries(bytes(128)))
+
+
+def targz(members):
+    """A tar.gz of {name: bytes, or None for a directory}, in that order."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w:gz") as tar:
+        for name, data in members.items():
+            info = tarfile.TarInfo(name)
+            if data is None:
+                info.type, info.mode = tarfile.DIRTYPE, 0o775
+                tar.addfile(info)
+            else:
+                info.size, info.mode = len(data), 0o755
+                tar.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+def test_rootfs_is_the_cramfs_then_each_tarball_at_its_mount_point(tmp_path, capsys):
+    key = b"0123456789abcdefghijklmnopqrstu"
+    image = iso_image({"images/rootfs.cramfs": cramfs_image(ROOTFS),
+                       "images/pdj.tar.gz": targz({"pdj/": None, "pdj/rbp": b"\x7fELF player"}),
+                       "images/settings.tar.gz": targz({"./": None})})
+    upd = tmp_path / "XDJXZ.UPD"
+    upd.write_bytes(cbc_update(key.ljust(32, b"\0"), image))
+    keyfile = tmp_path / "xz.key"
+    keyfile.write_bytes(key + b"\n")
+    out = tmp_path / "initramfs.cpio"
+    prepare.rootfs("aescbc_sector_iso", str(keyfile), str(upd), str(out),
+                   ["images/rootfs.cramfs:/", "images/pdj.tar.gz:/root", "images/settings.tar.gz:/root/settings"])
+    got = cpio_entries(out.read_bytes())
+    assert list(got) == ["bin", "bin/busybox", "bin/sh", "dev", "dev/console", "etc", "etc/inittab", "root",
+                         "root/pdj", "root/pdj/rbp", "root/settings"]
+    assert got["bin/busybox"] == (stat.S_IFREG | 0o644, BUSYBOX)
+    assert got["bin/sh"] == (stat.S_IFLNK | 0o777, b"busybox")
+    assert got["dev/console"] == (stat.S_IFCHR | 0o600, (5, 1))
+    assert got["root/pdj/rbp"] == (stat.S_IFREG | 0o755, b"\x7fELF player")
+    assert got["root/settings"] == (stat.S_IFDIR | 0o775, b"")
+    assert key not in out.read_bytes() and key not in capsys.readouterr().out.encode()

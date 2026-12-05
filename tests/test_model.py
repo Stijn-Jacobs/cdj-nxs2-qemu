@@ -65,7 +65,7 @@ def test_every_profile_names_its_images_and_decodes_the_sparse_section():
 def test_every_profile_names_a_known_family():
     # The families docs/platforms.md describes, one section each.
     for mid in model.list_models():
-        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "RK3399"), mid
+        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "RK3399", "i.MX6"), mid
 
 
 def test_the_nxs2_platform_models_start_the_two_board_rig():
@@ -168,6 +168,17 @@ def test_the_xdjaz_is_a_linux_player_with_its_family_settings():
     assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload"])
     assert m.images == ("initramfs.cpio", "kernel.config")
     assert m.usb == ("usb1", "/media/usb/sda1")
+
+
+def test_the_xdjxz_is_a_linux_player_whose_root_file_system_is_in_its_update():
+    m = model.load("xdjxz")
+    assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "imx6-pdj", "i.MX6")
+    assert (m.guest_arch, m.guest_mem, m.guest_smp) == ("arm", "1G", "4")
+    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs"])
+    assert m.linux_rootfs[0] == "images/rootfs.cramfs:/"
+    assert m.images == ("initramfs.cpio",)
+    assert m.usb == ("usb1", "/media/usb1/sda1")
+
 
 
 def test_a_profile_overrides_its_family(tmp_path, monkeypatch):

@@ -20,11 +20,14 @@ typedef struct {
 
 typedef struct StandinDev StandinDev;
 
+/* Hooks a kind leaves NULL: ioctls fail, reads return end of file, writes are taken and logged. */
 typedef struct {
     const char *kind;
     void (*open)(StandinDev *d);
     int (*ioctl)(StandinDev *d, unsigned long req, void *arg);
     ssize_t (*read)(StandinDev *d, int fd, void *buf, size_t n);
+    ssize_t (*write)(StandinDev *d, const void *buf, size_t n);
+    void *(*mmap)(StandinDev *d, void *addr, size_t len, int prot);
 } StandinKind;
 
 /* An open stand-in device: the player holds one end of a socket pair, so
@@ -37,7 +40,7 @@ struct StandinDev {
     unsigned reads, writes;
 
     /* framelink */
-    unsigned unit, size, crc_at;
+    unsigned unit, size, crc_at, crc_len, crc_swap32, period;
     uint8_t rx[STANDIN_FRAME_MAX];
     uint8_t timer_status;
     uint16_t bits_per_word;
@@ -45,6 +48,10 @@ struct StandinDev {
 
     /* gpio */
     uint8_t byte0;
+
+    /* i2creg */
+    uint8_t regs[STANDIN_FRAME_MAX];
+    unsigned nregs, reg;
 };
 
 extern StandinRow standin_rows[STANDIN_MAX_ROWS];
@@ -59,8 +66,13 @@ unsigned long standin_arg_ul(const StandinRow *row, const char *key, unsigned lo
 
 extern const StandinKind standin_framelink;
 extern const StandinKind standin_gpio;
+extern const StandinKind standin_i2creg;
+extern const StandinKind standin_console;
+extern const StandinKind standin_mem;
+extern const StandinKind standin_fbdev;
 
-const char *standin_mailbox(const char *path, char *buf, size_t len);
+const char *standin_mailbox(const char *path, char *buf, size_t len, int *flags);
 void standin_patch_all(void);
+void standin_refresh_all(void);
 
 #endif

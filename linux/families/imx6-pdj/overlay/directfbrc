@@ -1,0 +1,9 @@
+system=fbdev
+fbdev=/dev/fb0
+no-vt
+no-vt-switch
+no-sighandler
+disable-module=linux_input
+disable-module=keyboard
+disable-module=ps2mouse
+disable-module=gal

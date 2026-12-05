@@ -15,7 +15,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ipc.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include "standin.h"
@@ -26,7 +28,10 @@ StandinRow standin_rows[STANDIN_MAX_ROWS];
 int standin_nrows;
 StandinDev *standin_devs[STANDIN_MAX_FD];
 
-static const StandinKind *const kinds[] = { &standin_framelink, &standin_gpio };
+static const StandinKind *const kinds[] = {
+    &standin_framelink, &standin_gpio, &standin_i2creg, &standin_console, &standin_mem,
+    &standin_fbdev,
+};
 
 void standin_log(const char *fmt, ...)
 {
@@ -104,6 +109,7 @@ __attribute__((constructor)) static void standin_init(void)
 {
     load_table();
     standin_patch_all();
+    standin_refresh_all();
 }
 
 static const StandinRow *device_row(const char *path, const StandinKind **kind)
@@ -173,7 +179,8 @@ int open(const char *path, int flags, ...)
         mode = va_arg(ap, mode_t);
     }
     va_end(ap);
-    return real(standin_mailbox(path, redirect, sizeof(redirect)), flags, mode);
+    path = standin_mailbox(path, redirect, sizeof(redirect), &flags);
+    return real(path, flags, mode);
 }
 
 int open64(const char *path, int flags, ...) __attribute__((alias("open")));
@@ -198,7 +205,8 @@ int openat(int dirfd, const char *path, int flags, ...)
         mode = va_arg(ap, mode_t);
     }
     va_end(ap);
-    return real(dirfd, standin_mailbox(path, redirect, sizeof(redirect)), flags, mode);
+    path = standin_mailbox(path, redirect, sizeof(redirect), &flags);
+    return real(dirfd, path, flags, mode);
 }
 
 FILE *fopen(const char *path, const char *mode)
@@ -209,7 +217,7 @@ FILE *fopen(const char *path, const char *mode)
     if (!real) {
         real = standin_real("fopen");
     }
-    return real(standin_mailbox(path, redirect, sizeof(redirect)), mode);
+    return real(standin_mailbox(path, redirect, sizeof(redirect), NULL), mode);
 }
 
 FILE *fopen64(const char *path, const char *mode) __attribute__((alias("fopen")));
@@ -264,7 +272,7 @@ ssize_t read(int fd, void *buf, size_t n)
         if (d->reads++ < 4) {
             standin_log("standin %s read %zu\n", d->row->path, n);
         }
-        return d->kind->read(d, fd, buf, n);
+        return d->kind->read ? d->kind->read(d, fd, buf, n) : 0;
     }
     if (!real) {
         real = standin_real("read");
@@ -277,6 +285,10 @@ ssize_t write(int fd, const void *buf, size_t n)
     static ssize_t (*real)(int, const void *, size_t);
     StandinDev *d = dev_of(fd);
 
+    if (d && d->kind->write) {
+        d->writes++;
+        return d->kind->write(d, buf, n);
+    }
     if (d) {
         if (d->writes++ < 4) {
             char hex[3 * 48 + 1] = "";
@@ -292,6 +304,53 @@ ssize_t write(int fd, const void *buf, size_t n)
         real = standin_real("write");
     }
     return real(fd, buf, n);
+}
+
+/* The stand-in devices are character devices: a seek only moves the offset. */
+off_t lseek(int fd, off_t off, int whence)
+{
+    static off_t (*real)(int, off_t, int);
+
+    if (dev_of(fd)) {
+        return off;
+    }
+    if (!real) {
+        real = standin_real("lseek");
+    }
+    return real(fd, off, whence);
+}
+
+/* Every other mapping is made with the system call itself: an allocator maps
+ * its first arena before malloc works, and resolving libc's mmap with dlsym
+ * would allocate (jemalloc then waits on its own init lock). */
+static void *sys_mmap(void *addr, size_t len, int prot, int flags, int fd, off64_t off)
+{
+#ifdef SYS_mmap2
+    return (void *)syscall(SYS_mmap2, addr, len, prot, flags, fd, (long)(off >> 12));
+#else
+    return (void *)syscall(SYS_mmap, addr, len, prot, flags, fd, off);
+#endif
+}
+
+void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off)
+{
+    StandinDev *d = dev_of(fd);
+
+    if (d && d->kind->mmap) {
+        return d->kind->mmap(d, addr, len, prot);
+    }
+    return sys_mmap(addr, len, prot, flags, fd, off);
+}
+
+/* A 32-bit player maps with a 64-bit offset as well. */
+void *mmap64(void *addr, size_t len, int prot, int flags, int fd, off64_t off)
+{
+    StandinDev *d = dev_of(fd);
+
+    if (d && d->kind->mmap) {
+        return d->kind->mmap(d, addr, len, prot);
+    }
+    return sys_mmap(addr, len, prot, flags, fd, off);
 }
 
 int reboot(int how)

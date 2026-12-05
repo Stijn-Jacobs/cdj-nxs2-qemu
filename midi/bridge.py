@@ -352,7 +352,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--relay", default="127.0.0.1:7202",
-                    help="host:port of midi_relay.py, or of an XDJ-AZ machine's control port")
+                    help="host:port of midi_relay.py, or of a Linux player's panel port")
     ap.add_argument("--controller", default=None,
                     help="profile name in controllers/ (or a path); default: "
                          "the one whose ports are connected, else "

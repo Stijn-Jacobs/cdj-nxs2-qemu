@@ -72,7 +72,22 @@ def test_qmp_port_never_lands_on_the_panel_port(monkeypatch, tmp_path):
     monkeypatch.setattr(model, "extract_dir", lambda lay, m: str(tmp_path))
     m = type("M", (), {"screen": "1280x800", "guest_arch": "arm64", "guest_smp": "8", "guest_mem": "2G",
                        "title": "XDJ-AZ", "id": "xdjaz"})()
-    lay = type("L", (), {"packaged": False, "extract": str(tmp_path), "usb_image": str(tmp_path / "usb.img"), "logs": str(tmp_path)})()
+    lay = type("L", (), {"packaged": False, "extract": str(tmp_path), "usb_image": str(tmp_path / "usb.img"), "logs": str(tmp_path),
+                         "emu": EMU})()
     _argv, env = vm.command(lay, m, {"VM_QEMU": "qemu-system-aarch64", "NOSOUND": "1", "GUI_DISPLAY": "none"})
     assert env["CDJ_VM_PANEL_PORT"] == str(vm.QMP_PORT)
     assert env["CDJ_VM_QMP_PORT"] == str(vm.QMP_PORT + 1)
+
+
+def test_the_mods_knobs_go_on_the_kernel_command_line(monkeypatch, tmp_path):
+    from launcher import model
+    monkeypatch.setattr(model, "extract_dir", lambda lay, m: str(tmp_path))
+    m = type("M", (), {"screen": "1280x800", "guest_arch": "arm64", "guest_smp": "8", "guest_mem": "2G",
+                       "title": "XDJ-AZ", "id": "xdjaz"})()
+    lay = type("L", (), {"packaged": False, "extract": str(tmp_path), "usb_image": str(tmp_path / "usb.img"), "logs": str(tmp_path),
+                         "emu": EMU})()
+    env = {"VM_QEMU": "qemu-system-aarch64", "NOSOUND": "1", "GUI_DISPLAY": "none"}
+    argv, _env = vm.command(lay, m, dict(env, CDJ_GUI_FRAME_MS="6"))
+    assert argv[argv.index("-append") + 1] == "console=ttyAMA0 rdinit=/init CDJ_GUI_FRAME_MS=6"
+    argv, _env = vm.command(lay, m, env)
+    assert argv[argv.index("-append") + 1] == "console=ttyAMA0 rdinit=/init"

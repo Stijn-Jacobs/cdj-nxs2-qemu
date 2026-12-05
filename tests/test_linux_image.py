@@ -16,24 +16,7 @@ if EMU not in sys.path:
 
 from launcher import model  # noqa: E402
 from linux import cpio, image  # noqa: E402
-
-
-def entries(data):
-    """{name: (mode, data)} of a newc archive, checking its alignment."""
-    out, pos = {}, 0
-    while True:
-        assert data[pos:pos + 6] == cpio.MAGIC and pos % 4 == 0
-        fields = [int(data[pos + 6 + 8 * i:pos + 14 + 8 * i], 16) for i in range(13)]
-        mode, uid, gid, size, namesize = fields[1], fields[2], fields[3], fields[6], fields[11]
-        name = data[pos + 110:pos + 110 + namesize - 1].decode()
-        pos += 110 + namesize
-        pos += -pos % 4
-        if name == cpio.TRAILER:
-            assert pos == len(data)
-            return out
-        assert (uid, gid) == (0, 0)
-        out[name] = (mode, data[pos:pos + size])
-        pos += size + -size % 4
+from helpers import cpio_entries  # noqa: E402
 
 
 def test_writer_entries_read_back_aligned():
@@ -44,7 +27,7 @@ def test_writer_entries_read_back_aligned():
     w.file("/etc/x/empty", b"", 0o600)
     w.symlink("/etc/x/off.service", "/dev/null")
     w.close()
-    got = entries(buf.getvalue())
+    got = cpio_entries(buf.getvalue())
     assert got == {"etc/x": (stat.S_IFDIR | 0o755, b""),
                    "etc/x/a.conf": (stat.S_IFREG | 0o644, b"abc"),
                    "etc/x/empty": (stat.S_IFREG | 0o600, b""),
@@ -78,12 +61,14 @@ def test_the_table_holds_the_picked_rows_with_their_frames(xdjaz):
             assert len(args["idle"]) // 2 <= int(args["crc"], 0) <= int(args["size"], 0) - 2, r
         if r[2] == "patch":
             assert set(args) == {"at", "prev", "old", "new"}, r
+        if r[2] == "refresh":
+            assert set(args) == {"at", "hz", "knob"}, r
     with pytest.raises(ValueError, match="no row named nope"):
         image.standin_table(family, ["subucom", "nope"])
 
 
 def test_the_overlay_is_the_family_manifest_filled_in_for_the_model(xdjaz, standin_so):
-    got = entries(image.overlay(xdjaz, standin_so))
+    got = cpio_entries(image.overlay(xdjaz, standin_so))
     assert got["usr/lib/cdj/standin.so"] == (stat.S_IFREG | 0o755, b"\x7fELF not really")
     assert got["etc/systemd/system/EP147.service.d/cdj-vm.conf"][0] == stat.S_IFREG | 0o644
     assert got["etc/systemd/system/fix-clock.service"] == (stat.S_IFLNK | 0o777, b"/dev/null")
@@ -92,7 +77,7 @@ def test_the_overlay_is_the_family_manifest_filled_in_for_the_model(xdjaz, stand
     assert b"exec /home/root/pdj/EP147" in start[1]
     assert b"/run/cdj/udev_usb1" in start[1] and b"mount /media/usb/sda1 vfat" in start[1]
     for name, (_, data) in got.items():
-        assert not any(p in name.encode() + data for p in (b"@PLAYER", b"@USB_")), name
+        assert not any(p in name.encode() + data for p in (b"@PLAYER", b"@USB_", b"@BOARD")), name
     assert got["etc/cdj-standin.tbl"][1].decode() == image.standin_table(
         image.family_dir(xdjaz.linux_family), xdjaz.standins)
     # Same profile, same stand-in: the same bytes, on any host.
@@ -118,3 +103,60 @@ def test_guest_initrd_is_the_initramfs_then_the_overlay(xdjaz, standin_so, tmp_p
     image.guest_initrd(xdjaz, str(tmp_path), standin_so)
     assert os.path.getmtime(path) != 1
     assert (tmp_path / "guest-initrd.cpio").read_bytes().endswith((tmp_path / "overlay.cpio").read_bytes())
+
+
+def test_the_xdjaz_paces_its_screen_by_the_high_fps_knob(xdjaz):
+    rows = [line.split() for line in image.standin_table(image.family_dir(xdjaz.linux_family),
+                                                          xdjaz.standins).splitlines()]
+    frame = next(r for r in rows if r[2] == "refresh")
+    assert dict(a.split("=", 1) for a in frame[3:]) == {"at": "0x31e6f88", "hz": "59.24", "knob": "CDJ_GUI_FRAME_MS"}
+
+
+def test_the_vsync_patch_writes_its_branch_while_the_word_before_is_original(xdjaz):
+    rows = [dict(a.split("=", 1) for a in line.split()[3:])
+            for line in image.standin_table(image.family_dir(xdjaz.linux_family), xdjaz.standins).splitlines()
+            if line.startswith("xdjaz_vsync ")]
+    branch, movi = rows
+    assert int(branch["at"], 0) == int(movi["at"], 0) + 4
+    # The branch's prev is the word the second row then overwrites.
+    assert branch["prev"] == movi["old"]
+
+
+def test_the_start_script_hands_the_kernel_command_lines_knobs_to_the_player(xdjaz, standin_so):
+    start = cpio_entries(image.overlay(xdjaz, standin_so))["usr/lib/cdj/start-player.sh"][1].decode()
+    assert "/proc/cmdline" in start and 'CDJ_*=*) export "$arg"' in start
+    assert start.index("/proc/cmdline") < start.index("exec /home/root/pdj/EP147")
+
+
+@pytest.fixture
+def xdjxz():
+    return model.load("xdjxz")
+
+
+def test_the_xdjxz_links_are_sealed_over_swapped_words_one_period_apart(xdjxz):
+    rows = [line.split() for line in image.standin_table(image.family_dir(xdjxz.linux_family),
+                                                         xdjxz.standins).splitlines()]
+    links = [dict(a.split("=", 1) for a in r[3:]) for r in rows if r[2] == "framelink"]
+    assert [int(a["unit"]) for a in links] == [0, 1, 2, 3, 4]
+    assert [int(a["size"], 0) for a in links] == [36, 20, 56, 24, 24]
+    for a in links:
+        # The CRC sits in the upper half of the last 32-bit word, over the words before it.
+        assert int(a["crc"], 0) == int(a["size"], 0) - 2
+        assert int(a["crc_len"], 0) == int(a["size"], 0) - 4
+        assert a["crc_swap32"] == "1" and int(a["period"]) > 0
+    # Both decks' tempo sliders sit on their centres.
+    assert links[0]["idle"] == "0020000000000020" "0000000000200000" "00000020"
+    auth = next(r for r in rows if r[2] == "i2creg")
+    assert auth[1] == "/dev/i2c-1" and auth[3].startswith("regs=0501")
+
+
+def test_the_xdjxz_overlay_starts_the_player_from_busybox_init(xdjxz, standin_so):
+    got = cpio_entries(image.overlay(xdjxz, standin_so))
+    assert got["init"] == (stat.S_IFLNK | 0o777, b"/sbin/init")
+    assert got["etc/inittab"][1] == b"::once:/usr/lib/cdj/start-player.sh\n"
+    start = got["usr/lib/cdj/start-player.sh"][1]
+    assert b"set -- /root/pdj/rbp -t -r\n" in start and b"Revision : 63712/" in start
+    assert b"/run/cdj/udev_usb1" in start and b'"mount /media/usb1/sda1"' in start
+    assert b"disable-module=gal" in got["usr/etc/directfbrc"][1]
+    for name, (_, data) in got.items():
+        assert not any(p in name.encode() + data for p in (b"@PLAYER", b"@USB_", b"@BOARD")), name

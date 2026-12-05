@@ -56,7 +56,8 @@ def overlay(m, standin_so):
     """overlay.cpio for the profile m, with the stand-in built at standin_so."""
     family = family_dir(m.linux_family)
     usb_name, usb_mount = m.usb
-    subs = {"@PLAYER@": m.player, "@PLAYER_UNIT@": m.player_unit, "@USB_NAME@": usb_name, "@USB_MOUNT@": usb_mount}
+    subs = {"@PLAYER@": m.player, "@PLAYER_UNIT@": m.player_unit, "@USB_NAME@": usb_name, "@USB_MOUNT@": usb_mount,
+            "@BOARD_REVISION@": m.board_revision}
 
     def fill(text):
         for k, v in subs.items():

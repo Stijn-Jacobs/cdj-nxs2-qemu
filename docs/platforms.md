@@ -12,7 +12,7 @@ firmware numbers.
 | [SH7763](#sh7763-family) | Renesas SH7763 / SH7764 (SH-4A) | CDJ-2000NXS, CDJ-2000, CDJ-900 | `deck` | supported, CDJ-900 experimental |
 | [SH7263](#sh7263-family) | Renesas SH7263 (SH-2A) | CDJ-850, CDJ-350 | `deck` | experimental |
 | [RK3399](#rk3399-family) | Rockchip RK3399 (arm64), Linux 4.4 | XDJ-AZ, CDJ-3000X, probably OPUS-QUAD | `vm` | in progress, not released |
-| [i.MX6](#imx6-family) | NXP i.MX6 (armhf), Linux 3.0.35 | XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3, XDJ-XZ, DJS-1000 | `vm` | planned |
+| [i.MX6](#imx6-family) | NXP i.MX6 (32-bit ARM), Linux 3.0.35 | XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3, XDJ-XZ, DJS-1000 | `vm` | in progress, not released |
 | [Not started](#not-started) | R-Car, RK3326 | CDJ-3000; CDJ-1500X, XDJ-AN | | not started |
 
 "Fully supported", "supported" and "experimental" mean what they mean in the
@@ -157,9 +157,9 @@ runs inside the machine and needs no DSP module.
 ## Linux players
 
 Pioneer's newer players run Linux on ARM, and they are coming to the emulator
-next. **None of them is in a release yet**; the XDJ-AZ sets up from a checkout
-([Setup](setup.md#linux-players)). This section says how they run and where
-each one stands; it is not a schedule.
+next. **None of them is in a release yet**; the XDJ-AZ and the XDJ-XZ set up
+from a checkout ([Setup](setup.md#linux-players)). This section says how they
+run and where each one stands; it is not a schedule.
 
 The SH players need a model of every chip, because their firmware drives the
 hardware directly. A Linux player is different: its player is an ordinary
@@ -167,7 +167,7 @@ program on a Linux system, so most of the board can be replaced with standard
 virtual hardware. The plan:
 
 - **Full-system virtual machine.** A stock QEMU `virt` machine
-  (`qemu-system-aarch64` for arm64 players, `qemu-system-arm` for armhf),
+  (`qemu-system-aarch64` for arm64 players, `qemu-system-arm` for 32-bit ARM),
   built from the same QEMU source as the SH emulators, on Windows, macOS and
   Linux alike. It runs on the host CPU where the host is arm64 (HVF on Apple
   silicon, KVM on arm64 Linux) and emulates the CPU everywhere else.
@@ -213,16 +213,22 @@ included, is an initramfs inside the kernel image of the update.
 
 | part | job |
 |---|---|
-| NXP i.MX6 (armhf), Linux 3.0.35 | the player |
-| further chips per player | the XDJ-XZ, for example, also has three SH7269 processors and a D810K013 DSP; the others are not read yet |
+| NXP i.MX6 (32-bit ARM, soft-float userland), Linux 3.0.35 | the player: one program that draws the screen with DirectFB on the framebuffer and plays audio through ALSA |
+| further chips per player | the XDJ-XZ, for example, also has three SH7269 processors and a D810K013 DSP behind serial links; the player exchanges fixed-size frames with each |
 
-| player | state |
-|---|---|
-| XDJ-XZ | in bring-up |
-| XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3 | planned |
-| DJS-1000 | planned |
+| player | firmware | state |
+|---|---|---|
+| XDJ-XZ | 1.26 | in progress: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested) |
+| XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3 | | planned |
+| DJS-1000 | | planned |
 
-The firmware version of each will be fixed when its profile is written.
+Unlike the RK3399 players, the root file system is not inside the kernel
+image: setup unpacks it from the update's cramfs image and tarballs
+(`MODEL_LINUX_ROOTFS`). The firmware's own busybox init starts the player. The
+player chooses its sound card and controls by the board revision in
+`/proc/cpuinfo`, which each profile sets (`MODEL_BOARD_REVISION`). DirectFB
+draws in 16-bit colour, which the virtual screen cannot show, so a stand-in
+gives the player a framebuffer of its own and copies it to the screen.
 
 <a id="not-started"></a>
 

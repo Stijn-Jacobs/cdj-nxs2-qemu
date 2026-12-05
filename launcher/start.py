@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Start the decks the way setup configured them (cdj.conf): one or two
-CDJ-2000NXS2 windows, the controller relay and, if you chose a MIDI
-controller, the bridge. Ctrl-C stops everything.
+"""Start the player the way setup configured it (cdj.conf): one or two
+CDJ-2000NXS2 windows with the controller relay, an older player's window, or
+a Linux player's virtual machine, and, if you chose a MIDI controller, the
+bridge. Ctrl-C stops everything.
 
   usage: ./start.sh             start
          ./start.sh --model <id>   start that player (cdj2000nxs2, the default,
@@ -245,12 +246,12 @@ def main(argv):
         return 2
     if player.launch == "vm":
         env = dict(os.environ)
-        # Setup does not ask a one-window player about sound; unset means on, as setup shows it.
-        if (c["CDJ_AUDIO"] or "1") != "1":
+        if c["CDJ_AUDIO"] != "1":
             env["NOSOUND"] = "1"
         if c["QEMU_BUILD"]:
             env["QEMU_BUILD"] = c["QEMU_BUILD"]
-        return vm.start(player, env, dry)
+        mods.apply(mods.load(lay, player.id), c, env)
+        return vm.start(player, env, dry, _vm_bridge(lay, player, c))
     differ = firmware.differing_images(model.extract_dir(lay, player), player)
     off = sites.find(lay, player).switched_off(player)
     if differ or off:
@@ -359,17 +360,11 @@ def main(argv):
         if player.app_face:
             app_cmd += ["--model", player.app_face]
 
-    # The bridge runs on the Python setup recorded: on Windows a native one.
     bridge = []
-    if c["CDJ_CONTROLLER"] != "none":
-        py = _python_cmd(c["CDJ_MIDI_PYTHON"], host.python_argv() if lay.packaged else ())
-        if not py:
-            say("controller '%s' is configured but the Python with mido +" % c["CDJ_CONTROLLER"])
-            say("python-rtmidi (%s) is not there; starting" % (c["CDJ_MIDI_PYTHON"] or "none recorded"))
-            say("without it (install them, then ./setup.sh)")
-        else:
-            bridge = py + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"],
-                           "--relay", "127.0.0.1:" + env["RELAY_PORT"], "--prefix", c["CDJ_NAME"]]
+    py = _midi_python(lay, c) if c["CDJ_CONTROLLER"] != "none" else []
+    if py:
+        bridge = py + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"],
+                       "--relay", "127.0.0.1:" + env["RELAY_PORT"], "--prefix", c["CDJ_NAME"]]
 
     say("decks: %s (%s)   Pro DJ Link: %s   sound: %s   controller: %s   window: %s%s" % (
         decks, c["CDJ_NAME"], "on " + env["GROUP"] if env["DJLINK"] == "1" else "off",
@@ -391,6 +386,36 @@ def main(argv):
     if web_cmd:
         say("deck in the browser: %s" % web_url)
     return run(lay, env, launch, bridge, app_cmd, web_cmd)
+
+
+def _midi_python(lay, c):
+    """The Python the controller bridge runs on, the one setup recorded (on
+    Windows a native one), or [] once it has said that it is missing."""
+    py = _python_cmd(c["CDJ_MIDI_PYTHON"], host.python_argv() if lay.packaged else ())
+    if not py:
+        say("controller '%s' is configured but the Python with mido +" % c["CDJ_CONTROLLER"])
+        say("python-rtmidi (%s) is not there; starting" % (c["CDJ_MIDI_PYTHON"] or "none recorded"))
+        say("without it (install them, then ./setup.sh)")
+    return py
+
+
+def _vm_bridge(lay, player, c):
+    """The controller bridge's command for a Linux player, which takes its
+    lines on the player's panel port (vm.start adds it), or None."""
+    if c["CDJ_CONTROLLER"] == "none":
+        if glob.glob(os.path.join(lay.emu, "midi", "mappings", "*-%s.json" % player.id)):
+            say("a MIDI controller can play the %s: ./setup.sh --reconfigure sets one up, or run" % player.title)
+            say("midi/bridge.py --mapping <controller>-%s --relay 127.0.0.1:<the panel port below>" % player.id)
+        return None
+    mapping = vm.mapping(lay, player, c["CDJ_CONTROLLER"])
+    if not mapping:
+        say("controller '%s' has no mapping for the %s; starting without it" % (c["CDJ_CONTROLLER"], player.title))
+        return None
+    py = _midi_python(lay, c)
+    if not py:
+        return None
+    return py + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"],
+                 "--mapping", mapping]
 
 
 def _start_deck(lay, player, c, dry, app=False):
