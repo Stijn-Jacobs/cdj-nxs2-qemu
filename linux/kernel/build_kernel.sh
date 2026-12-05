@@ -122,11 +122,12 @@ kmake() {
 if ! cat "$K/VERSION" "$K/$arch.config" | cmp -s - "$obj/.cdj-configured"; then
     echo "== configuring: defconfig + $arch.config"
     kmake -s defconfig
-    # Named here, as merge_config.sh would otherwise resolve it with GNU
-    # readlink -m, which macOS's readlink does not have.
-    ARCH="$arch" KCONFIG_CONFIG="$obj/.config" \
-        "$src/scripts/kconfig/merge_config.sh" -m -O "$obj" "$obj/.config" "$K/$arch.config" >/dev/null
-    kmake -s olddefconfig
+    # Kconfig takes a symbol's last assignment, so the fragment appended
+    # overrides defconfig: what merge_config.sh does, without the GNU sed
+    # and readlink it needs, which macOS does not have. Each override is
+    # a warning, and expected.
+    cat "$K/$arch.config" >> "$obj/.config"
+    kmake -s olddefconfig 2>&1 | { grep -v 'override: reassigning to symbol' || true; }
     cat "$K/VERSION" "$K/$arch.config" > "$obj/.cdj-configured"
 fi
 if [ "$host" = windows ]; then
