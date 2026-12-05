@@ -18,7 +18,7 @@ bridge. Ctrl-C stops everything.
          ./start.sh --service   boot into the service manual's SERVICE MODE
                                  screen instead of the player (see "Service
                                  mode" in docs/using-the-deck.md)
-         ./start.sh stop        stop a running rig from another shell
+         ./start.sh stop        stop the running players from another shell
          ./start.sh --dry-run   show what would be started
   env:   every knob of scripts/run/rig.sh still works (AUDIODEV=, NOSOUND=1,
          GUI_DISPLAY=, PRIO=, TBFAST=0, ...).
@@ -131,15 +131,20 @@ def _stale_builds(lay, env):
     return [line for line in out.splitlines() if line.strip()]
 
 
-def _offer_rebuild(lay, env, dry):
+def _offer_rebuild(lay, env, dry, guest_arch=""):
     """The boards and patches are compiled into the QEMU binaries, so after a
-    pull that changed them the decks would run the old code. Offers the
-    rebuild; False only when one ran and failed. STALE_CHECK=0 skips it."""
+    pull that changed them the decks would run the old code; a Linux player's
+    (guest_arch) guest kernel and stand-in likewise. Offers the rebuild;
+    False only when one ran and failed. STALE_CHECK=0 skips it."""
     if env.get("STALE_CHECK", "1") != "1":
         return True
-    stale = _stale_builds(lay, env)
+    stale = vm.stale_guest(lay, guest_arch) if guest_arch else _stale_builds(lay, env)
     if not stale:
         return True
+    phases, shown = ["main", "display"], "./build.sh main display"
+    if guest_arch:
+        env = dict(env, GUEST_ARCH=guest_arch, LINUX_BUILD=setup.linux_build())
+        phases, shown = ["linux"], "GUEST_ARCH=%s ./build.sh linux" % guest_arch
     say("the emulator's source has changed since it was last built:")
     for s in stale:
         say("    " + s)
@@ -147,16 +152,17 @@ def _offer_rebuild(lay, env, dry):
     if not dry and stdin_is_tty():
         # MSYS reports /dev/null as a terminal, so the prompt can still hit EOF.
         try:
-            ans = input("rebuild now (a few minutes)? [Y/n] ").strip() or "y"
+            ans = input("rebuild now (%s)? [Y/n] " % (
+                "10-30 min" if any(p.endswith("/Image") for p in stale) else "a few minutes")).strip() or "y"
         except EOFError:
             print()
     if ans is None:
-        say("run ./build.sh main display to pick the changes up")
+        say("run %s to pick the changes up" % shown)
     elif ans[:1] in "Yy":
-        return subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh")),
-                               "main", "display"], env=env).returncode == 0
+        return subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh"))] + phases,
+                              env=env).returncode == 0
     else:
-        say("starting the old build (./build.sh main display rebuilds it)")
+        say("starting the old build (%s rebuilds it)" % shown)
     return True
 
 
@@ -211,6 +217,14 @@ def stop(lay):
     deadline = time.time() + 75
     while any(os.path.exists(f) for f in requests) and time.time() < deadline:
         time.sleep(0.5)
+    # A Linux player's QEMU is a stock one, so only the one start ran is ended.
+    for f in glob.glob(os.path.join(lay.tmp, "cdj-vm-*.pid")):
+        try:
+            with open(f) as pid:
+                os.kill(int(pid.read()), signal.SIGTERM)
+        except (OSError, ValueError):
+            pass
+        chain.remove(f)
     if host.is_windows():
         subprocess.run(["taskkill", "/F", "/IM", "qemu-system-sh4.exe", "/IM", "qemu-system-sh4eb.exe"],
                        capture_output=True)
@@ -265,10 +279,24 @@ def main(argv):
         chain.err(str(e))
         return 2
     missing = setup.gaps(lay, player, setup.start_env(values))
-    if player.is_rig and (nonempty(os.environ, "MEDIA_MODE", "img") != "img" or os.environ.get("MEDIA_IMG_SRC")):
+    if ((player.supports("stick_folder") and nonempty(os.environ, "MEDIA_MODE", "img") != "img")
+            or (player.supports("stick_image") and os.environ.get("MEDIA_IMG_SRC"))):
         missing.pop("stick", None)
     if missing:
         return main(argv) if _finish_setup(lay, player, missing, dry, bool(model_id)) else 1
+    flags = _leave_out_unsupported(player, c, {"app": app, "web": web, "service": service})
+    app, web, service = flags["app"], flags["web"], flags["service"]
+    left_off = mods.left_off(lay, player.id, c, os.environ)
+    if left_off:
+        say("not made for the %s, so left off: %s (docs/mods.md)" % (player.title, ", ".join(m.key for m in left_off)))
+    if app and not player.is_rig and not player.app_face:
+        say("the virtual deck app has no face for the %s yet; starting its plain window" % player.title)
+    differ = firmware.differing_images(model.extract_dir(lay, player), player)
+    off = [] if player.is_linux else sites.find(lay, player).switched_off(player)
+    if differ or off:
+        chain.warn_banner("The installed firmware is not the supported update (unsupported, may not boot):",
+                          *(["Not the v%s images: %s" % (player.fw_version, " ".join(differ))] if differ else []),
+                          *(["Switched off for it:"] + ["  - " + line for line in off] if off else []))
     if player.launch == "vm":
         env = dict(os.environ)
         if c["CDJ_AUDIO"] != "1":
@@ -276,19 +304,11 @@ def main(argv):
         if c["QEMU_BUILD"]:
             env["QEMU_BUILD"] = c["QEMU_BUILD"]
         mods.apply(mods.load(lay, player.id), c, env)
+        if not _offer_rebuild(lay, env, dry, player.guest_arch):
+            return 1
         return vm.start(player, env, dry, _vm_bridge(lay, player, c))
-    differ = firmware.differing_images(model.extract_dir(lay, player), player)
-    off = sites.find(lay, player).switched_off(player)
-    if differ or off:
-        chain.warn_banner("The installed firmware is not the supported update (unsupported, may not boot):",
-                          *(["Not the v%s images: %s" % (player.fw_version, " ".join(differ))] if differ else []),
-                          *(["Switched off for it:"] + ["  - " + line for line in off] if off else []))
     if not player.is_rig:
-        if app and not player.app_face:
-            say("the virtual deck app has no face for the %s yet; starting its plain window" % player.title)
         use_app = c["CDJ_APP"] == "1" if app is None else app
-        if web:
-            say("the web deck draws the NXS2 only so far; starting the %s without it" % player.title)
         return _start_deck(lay, player, c, dry, use_app and bool(player.app_face))
     if app is None:
         # The packaged program's window is the virtual deck app unless the
@@ -401,6 +421,38 @@ def main(argv):
     if web_cmd:
         say("deck in the browser: %s" % web_url)
     return run(lay, env, launch, bridge, app_cmd, web_cmd)
+
+
+# How start leaves out a feature the player does not support: the cdj.conf
+# keys it resets and the environment knobs it drops (a flag is cleared).
+_CONF_OFF = {"two_decks": {"CDJ_DECKS": "1"}, "djlink": {"CDJ_DJLINK": "0"}, "app": {"CDJ_APP": "0"},
+             "service": {"CDJ_SERVICE": "0"}, "midi": {"CDJ_CONTROLLER": "none"}}
+_KNOBS_OFF = {"service": ("SERVICE",), "snapshot": ("SNAPSHOT",), "stick_image": ("MEDIA_IMG_SRC",),
+              "stick_folder": ("MEDIA_MODE",), "prio": ("PRIO",)}
+
+
+def _leave_out_unsupported(player, c, flags):
+    """Says, one line each, which model.FEATURES this start is asked for (by
+    cdj.conf `c`, the flags {app, web, service} or the environment) that the
+    player does not support, and leaves them out. Returns the flags."""
+    env = os.environ
+    asked = {"two_decks": c["CDJ_DECKS"] == "2", "djlink": c["CDJ_DJLINK"] == "1",
+             "app": c["CDJ_APP"] == "1" if flags["app"] is None else flags["app"],
+             "web": bool(flags["web"]),
+             "service": (c["CDJ_SERVICE"] == "1" or env.get("SERVICE") == "1") if flags["service"] is None
+             else flags["service"],
+             "midi": c["CDJ_CONTROLLER"] != "none", "snapshot": bool(env.get("SNAPSHOT")),
+             "stick_image": bool(env.get("MEDIA_IMG_SRC")),
+             "stick_folder": nonempty(env, "MEDIA_MODE", "img") != "img", "prio": bool(env.get("PRIO"))}
+    for feature in model.FEATURES:
+        if asked[feature] and not player.supports(feature):
+            say("%s is not supported on the %s; starting without it" % (model.FEATURES[feature], player.title))
+            c.update(_CONF_OFF.get(feature, {}))
+            for knob in _KNOBS_OFF.get(feature, ()):
+                env.pop(knob, None)
+            if feature in flags:
+                flags[feature] = False
+    return flags
 
 
 def _midi_python(lay, c):

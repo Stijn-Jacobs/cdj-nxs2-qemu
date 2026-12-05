@@ -15,6 +15,9 @@
       update carries it as file system images rather than in its kernel:
       each <part> (MODEL_LINUX_ROOTFS) is "<file in the image>:<dir>", a
       cramfs image or a tar.gz unpacked at <dir> in the order given
+  python -m linux.prepare bootlogo <container> <kernel> --key <keyfile> <update> <bootlogo.ppm>
+      the boot logo built into the vendor kernel, a uImage at <kernel> in the
+      decrypted image (MODEL_LINUX_KERNEL), as a binary PPM
 """
 
 import os
@@ -94,6 +97,18 @@ def rootfs(container, keyfile, upd, out, parts):
     print("%s: %d bytes" % (os.path.basename(out), os.path.getsize(out)))
 
 
+def bootlogo(container, kernel, keyfile, upd, out):
+    with open(upd, "rb") as f:
+        iso = _open_update(container, keyfile, upd, f)
+        logo = kernel_payload.boot_logo(iso9660.member(iso, kernel).read())
+    if not logo:
+        raise SystemExit("%s holds no boot logo" % kernel)
+    width, height, rgb = logo
+    with open(out, "wb") as dest:
+        dest.write(b"P6\n%d %d\n255\n" % (width, height) + rgb)
+    print("%s: %dx%d, from %s" % (os.path.basename(out), width, height, kernel))
+
+
 def payload(image, outdir):
     config, cpio = os.path.join(outdir, "kernel.config"), os.path.join(outdir, "initramfs.cpio")
     found = kernel_payload.extract(image, config, cpio)
@@ -112,6 +127,8 @@ def main(argv):
         payload(argv[1], argv[2])
     elif argv[:1] == ["rootfs"] and len(argv) >= 7 and argv[2] == "--key":
         rootfs(argv[1], argv[3], argv[4], argv[5], argv[6:])
+    elif argv[:1] == ["bootlogo"] and len(argv) == 7 and argv[3] == "--key":
+        bootlogo(argv[1], argv[2], argv[4], argv[5], argv[6])
     else:
         sys.stderr.write(__doc__[__doc__.index("  python"):])
         return 2

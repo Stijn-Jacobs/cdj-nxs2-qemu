@@ -31,13 +31,13 @@ itself shows. With the mod on it may repaint on every refresh, up to 59.2 a
 second; a value from 17 up is a shortest frame in milliseconds as above, and
 any value below one refresh (16.9 ms) means every refresh. The stand-in in
 the virtual machine rewrites the panel rate the player paces its repaints by
-(see `linux/families/rk3399-pdj/standins.tbl`). How close the emulated player
+(see `xdjaz/standins.tbl`). How close the emulated player
 gets depends on the host, as it draws each frame in software on an emulated
 CPU: on a 14-thread desktop about 29 frames a second with the mod off and 36
 to 39 with it on, at no measurable cost to the audio.
 
 **Emulator only.** This is a knob of the emulated display board, not a firmware
 patch: a real deck is paced by its own hardware, and the mod does not appear in
-`mods/patch_update.py`.
+`mods/patch_update.py`. No other player has it yet (`MOD_NOT_MODELS`).
 
 Back to the [mods](../../docs/mods.md).

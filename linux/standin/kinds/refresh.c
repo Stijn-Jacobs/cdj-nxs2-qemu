@@ -37,7 +37,11 @@ static void refresh(const StandinRow *row)
     value = getenv(knob);
     ms = value ? strtod(value, NULL) : 0;
     /* msync fails on an unmapped page: the stand-in is also in the player's child shells. */
-    if (ms <= 0 || !at || msync(start, page, MS_ASYNC) || *at != hz) {
+    if (ms <= 0 || !at || msync(start, page, MS_ASYNC)) {
+        return;
+    }
+    if (*at != hz) {
+        standin_log("standin %s: not the rate the mod was made for at %p, left alone\n", row->name, (void *)at);
         return;
     }
     if (ms < 1000 / hz) {

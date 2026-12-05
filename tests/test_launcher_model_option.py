@@ -218,7 +218,7 @@ def test_deck_plays_sound_unless_told_not_to(tree):
     assert "-audio" not in argv and "CDJ_DSP_AUDIO" not in env
 
 
-def test_deck_dry_run_says_what_is_skipped(tree, capsys):
+def test_deck_dry_run_says_what_it_starts(tree, capsys):
     m = model.load("cdj2000nxs")
     os.makedirs(os.path.join(tree.extract, "cdj2000nxs"))
     for name in m.images:
@@ -226,7 +226,7 @@ def test_deck_dry_run_says_what_is_skipped(tree, capsys):
     open(tree.usb_image, "wb").close()
     assert deck.start(m, {"MAIN_QEMU": "/q/qemu-system-sh4"}, dry=True) == 0
     out = capsys.readouterr().out
-    assert "CDJ-2000NXS: one window" in out and "skipped" in out
+    assert "CDJ-2000NXS: one window" in out
     assert "-M cdj2000nxs " in out
 
 

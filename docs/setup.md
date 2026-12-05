@@ -131,11 +131,11 @@ has a profile in `models/`.
 
 <a id="linux-players"></a>
 
-### Linux players (in progress)
+### Linux players
 
-The Linux players (see [Platforms](platforms.md#linux-players)) are in progress
-and not in a release yet. Each sets up from a checkout with the same two
-commands, the XDJ-AZ for example:
+The Linux players (see [Platforms](platforms.md#linux-players)) are
+experimental. Each sets up with the same two commands, the XDJ-AZ for
+example:
 
 ```sh
 ./setup.sh --model xdjaz --firmware path/to/XDJAZv200.UPD --key path/to/your.key
@@ -162,17 +162,33 @@ folder, which takes only the disk space the player writes to it.
 | host | the virtual machine | the kernel and stand-in build needs |
 |---|---|---|
 | Windows | emulated CPU (TCG); GTK window; sound through SDL (WASAPI) | in MSYS2: `pacman -S --needed clang lld llvm gcc bc`. The kernel source has names that differ only in case, so it is built in a case-sensitive folder on NTFS, which setup makes |
-| macOS, Apple silicon | the host CPU (HVF); Cocoa window; Core Audio | `brew install llvm lld make`. The kernel is built on a case-sensitive disk image in the build folder |
+| macOS, Apple silicon | the host CPU (HVF) for the arm64 players, the emulated CPU (TCG) for the 32-bit i.MX6 ones; Cocoa window; Core Audio | `brew install llvm lld make`. The kernel is built on a case-sensitive disk image in the build folder |
 | macOS, Intel | emulated CPU (TCG); otherwise as above | as above |
-| Linux, arm64 | the host CPU (KVM, when you may open `/dev/kvm`) | `gcc-aarch64-linux-gnu flex bison bc` |
+| Linux, arm64 | the host CPU (KVM, when you may open `/dev/kvm`) for the arm64 players, TCG for the i.MX6 ones | `gcc-aarch64-linux-gnu flex bison bc`; for an i.MX6 player (32-bit arm, `MODEL_GUEST_ARCH=arm`) `gcc-arm-linux-gnueabihf` in place of the first |
 | Linux, x86-64 | emulated CPU (TCG); GTK window; PulseAudio or PipeWire | as above |
 
-`setup.sh` checks these in step 1 and prints the command for what is
-missing. It also fetches zig from ziglang.org into `tools/zig/` when there is
-no zig on PATH. The kernel's build folder is `~/linux-build`, or
-`linux-build` in the folder `--build-dir` names (`LINUX_BUILD` sets it
-outright); it takes about 3.5 GB, and setup checks that its disk has room for
-it before the build starts.
+On Windows and macOS clang builds both guest arches. `setup.sh` checks these
+in step 1 and prints the command for what is missing. It also fetches zig
+from ziglang.org into `tools/zig/` when there is no zig on PATH. The kernel's
+build folder is `~/linux-build`, or `linux-build` in the folder `--build-dir`
+names (`LINUX_BUILD` sets it outright); it takes about 3.5 GB, and setup
+checks that its disk has room for it before the build starts. After a pull
+that changed `linux/`, `./setup.sh` and `./start.sh` rebuild what changed: the
+stand-in takes seconds, and the kernel is rebuilt only when its version or
+configuration moved.
+
+Unlike the USB stick (see [Limits](../README.md#limits)), the eMMC image keeps
+what the player writes there, its track caches among it, from one run to the
+next. One Linux player runs per start, with no Pro DJ Link; `./start.sh` says
+which option it leaves out.
+
+To take a Linux player off again, delete what setup and start made for it:
+its firmware folder (`extract/<id>/`, with the unpacked root file system, the
+`guest-initrd.cpio` start rebuilds each time and the eMMC image, up to 16 GB
+once the player has filled it), the guest kernel and stand-in in
+`extract/linux/<arch>/` once no player of that arch is left, and the kernel's
+build folder (`~/linux-build`, about 3.5 GB, which the guest kernel does not
+need once it is built).
 
 The keys each player has so far are listed under
 [Keyboard](using-the-deck.md#keyboard).

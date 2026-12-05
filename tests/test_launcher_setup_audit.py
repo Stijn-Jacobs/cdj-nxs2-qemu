@@ -369,6 +369,23 @@ def test_start_says_once_what_setup_has_not_made_and_stops(tmp_path, monkeypatch
     assert ("./setup.sh --model <id>" in out.err) is not named
 
 
+def test_a_linux_player_says_which_saved_answers_it_does_not_take(tmp_path, monkeypatch, capsys):
+    from launcher import setup, vm
+
+    _bare_tree(tmp_path, monkeypatch, "CDJ_MODEL=xdjxz\nCDJ_DECKS=2\nCDJ_DJLINK=1\nCDJ_SERVICE=1\n"
+                                      "CDJ_CONTROLLER=roland-dj-202\nCDJ_AUDIO=1\n")
+    monkeypatch.setattr(setup, "gaps", lambda lay, m, env: {})
+    monkeypatch.setattr(start, "_offer_rebuild", lambda *a: True)
+    started = []
+    monkeypatch.setattr(vm, "start", lambda m, env, dry, bridge=None: started.append((m.id, bridge)) or 0)
+    assert start.main([]) == 0
+    out = capsys.readouterr().out
+    for said in ("two decks (CDJ_DECKS=2)", "Pro DJ Link (CDJ_DJLINK=1)", "SERVICE MODE (--service)",
+                 "a MIDI controller (CDJ_CONTROLLER)"):
+        assert out.count("%s is not supported on the XDJ-XZ" % said) == 1
+    assert started == [("xdjxz", None)]
+
+
 def test_start_at_a_terminal_runs_setup_then_the_player(tmp_path, monkeypatch, capsys):
     from launcher import setup
 
@@ -420,13 +437,25 @@ def test_the_kernel_build_stops_early_when_its_disk_is_too_full(tmp_path, monkey
     s.check_kernel_space(str(tmp_path / "linux-build"))
 
 
-@pytest.mark.parametrize("platform, command", [(host.MACOS, "brew install bison flex lld llvm make"),
-                                               (host.WINDOWS, "pacman -S --needed bc bison clang flex lld llvm"),
-                                               (host.LINUX, "sudo apt-get install -y bc bison flex gcc-aarch64")])
-def test_the_kernel_build_hint_is_the_hosts_own(platform, command):
+@pytest.mark.parametrize("platform, arch, command", [
+    (host.MACOS, "arm", "brew install bison flex lld llvm make"),
+    (host.WINDOWS, "arm", "pacman -S --needed bc bison clang flex lld llvm"),
+    (host.LINUX, "arm64", "sudo apt-get install -y bc bison flex gcc-aarch64-linux-gnu)"),
+    (host.LINUX, "arm", "sudo apt-get install -y bc bison flex gcc-arm-linux-gnueabihf)"),
+])
+def test_the_kernel_build_hint_is_the_hosts_own(platform, arch, command):
     from launcher import setup
 
-    assert command in setup.guest_tools_hint(platform)
+    assert command in setup.guest_tools_hint(platform, arch)
+
+
+def test_a_linux_host_needs_the_cross_compiler_of_each_guest_arch(monkeypatch):
+    from launcher import setup
+
+    monkeypatch.setattr(setup.shutil, "which", lambda tool: None)
+    assert setup.missing_guest_tools(host.LINUX, ["arm"]) == ["arm-linux-gnueabihf-gcc", "bc"]
+    missing = setup.missing_guest_tools(host.LINUX, ["arm64", "arm"])
+    assert setup.packages_for(host.LINUX, missing) == ["bc", "gcc-aarch64-linux-gnu", "gcc-arm-linux-gnueabihf"]
 
 
 def test_a_full_disk_is_named_instead_of_the_phase_hint(tmp_path, capsys):
@@ -449,7 +478,7 @@ def test_the_kernel_phase_hint_follows_how_far_its_log_got(tmp_path, capsys, log
 
     path = tmp_path / "build.log"
     con = Console(dry=False, interactive=False)
-    assert not con.run_phase("kernel", str(path), setup.kernel_phase_hint(host.MACOS),
+    assert not con.run_phase("kernel", str(path), setup.kernel_phase_hint(host.MACOS, "arm64"),
                              [sys.executable, "-c", "import sys; sys.stdout.write(%r); exit(1)" % log])
     out = capsys.readouterr().out
     assert says in out

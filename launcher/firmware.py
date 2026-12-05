@@ -86,6 +86,7 @@ LINUX_STEPS = {
     "decrypt": lambda m, upd, key: [m.container, m.linux_kernel, "--key", key, upd[0], "extract/Image"],
     "kernel_payload": lambda m, upd, key: ["extract/Image", "extract"],
     "rootfs": lambda m, upd, key: [m.container, "--key", key, upd[0], "extract/initramfs.cpio"] + m.linux_rootfs,
+    "bootlogo": lambda m, upd, key: [m.container, m.linux_kernel, "--key", key, upd[0], "extract/bootlogo.ppm"],
 }
 
 

@@ -27,6 +27,25 @@ REQUIRED = {
               "MODEL_GUEST_ARCH", "MODEL_PLAYER"),
 }
 
+# What a start can be asked for, by cdj.conf, a flag or a knob, and how start
+# names it to the user. Every profile decides each one, in MODEL_SUPPORTS or
+# MODEL_UNSUPPORTED (a Linux family's family.conf decides it for the family,
+# and the profile's own lines override it feature by feature), so a new player
+# cannot leave one undecided; start says "<feature> is not supported on the
+# <player>" for one it was asked and starts without it.
+FEATURES = {
+    "two_decks": "two decks (CDJ_DECKS=2)",
+    "djlink": "Pro DJ Link (CDJ_DJLINK=1)",
+    "app": "the virtual deck app (--app)",
+    "web": "the web deck (--web)",
+    "service": "SERVICE MODE (--service)",
+    "midi": "a MIDI controller (CDJ_CONTROLLER)",
+    "snapshot": "a saved start (SNAPSHOT)",
+    "stick_image": "another stick image (MEDIA_IMG_SRC)",
+    "stick_folder": "a folder as the stick (MEDIA_MODE)",
+    "prio": "the QEMU priority (PRIO)",
+}
+
 # A field starts at the beginning of a line; its value runs to the next one
 # (or the end of the file), which lets MODEL_EXPECTED hold several lines
 # inside one quoted string, the way the profile is written for a person to
@@ -80,8 +99,21 @@ def _family_values(name):
         return parse(f.read())
 
 
+def decisions(values, where):
+    """{feature: supported} from one file's MODEL_SUPPORTS and MODEL_UNSUPPORTED."""
+    decided = {}
+    for field, supported in (("MODEL_SUPPORTS", True), ("MODEL_UNSUPPORTED", False)):
+        for feature in values.get(field, "").split():
+            if feature not in FEATURES:
+                raise ModelError("%s: %s names '%s', not one of: %s" % (where, field, feature, " ".join(FEATURES)))
+            if feature in decided:
+                raise ModelError("%s decides '%s' twice" % (where, feature))
+            decided[feature] = supported
+    return decided
+
+
 class Model:
-    def __init__(self, model_id, values):
+    def __init__(self, model_id, values, features=None):
         self.id = model_id
         self.title = values["MODEL_TITLE"]
         self.family = values.get("MODEL_FAMILY", "")
@@ -122,6 +154,7 @@ class Model:
         self.idle_s = values.get("MODEL_IDLE_S", "")
         self.load_steps = values.get("MODEL_LOAD_STEPS", "")
         self.snapshot = values.get("MODEL_SNAPSHOT") != "no"
+        self.listed = values.get("MODEL_LISTED") != "no"
         self.profile_steps = values.get("MODEL_PROFILE_STEPS", "")
         self.tablet_peer = values.get("MODEL_TABLET_PEER") == "1"
         self.rig_env = dict(w.split("=", 1) for w in values.get("MODEL_RIG_ENV", "").split())
@@ -141,6 +174,15 @@ class Model:
         self.screen = values.get("MODEL_SCREEN", "")
         self.board_revision = values.get("MODEL_BOARD_REVISION", "")
         self.usb = tuple(values.get("MODEL_USB", "").split())
+        self.features = features or {}
+
+    def supports(self, feature):
+        """Whether the profile says the player supports `feature` (FEATURES)."""
+        return self.features.get(feature, False)
+
+    @property
+    def undecided(self):
+        return [f for f in FEATURES if f not in self.features]
 
     @property
     def is_linux(self):
@@ -218,6 +260,7 @@ def load(model_id=None):
     with open(path, encoding="utf-8") as f:
         values = parse(f.read())
     platform = values.get("MODEL_PLATFORM") or "sh"
+    features = decisions(values, path)
     if platform not in REQUIRED:
         raise ModelError("model profile %s: MODEL_PLATFORM is '%s', not sh or linux" % (path, platform))
     if platform == "linux" and values.get("MODEL_LINUX_FAMILY"):
@@ -225,6 +268,7 @@ def load(model_id=None):
         if family is None:
             raise ModelError("model profile %s: no Linux family '%s' in linux/families/"
                              % (path, values["MODEL_LINUX_FAMILY"]))
+        features = dict(decisions(family, "the %s family.conf" % values["MODEL_LINUX_FAMILY"]), **features)
         values = dict(family, **values)
     for v in REQUIRED[platform]:
         if not values.get(v):
@@ -241,7 +285,7 @@ def load(model_id=None):
     if launch == "deck" and values["MODEL_EXTRACT"] == "extract":
         raise ModelError("model profile %s: a deck model installs to its own folder, not extract "
                          "(MODEL_EXTRACT is wrong)" % path)
-    return Model(model_id, values)
+    return Model(model_id, values, features)
 
 
 def extract_dir(lay, model):

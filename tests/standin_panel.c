@@ -9,6 +9,9 @@
  *   read <row>                           the frame the player reads, in hex
  *   tx <row> <hex>                       a TX frame; lamp reports go to stdout
  *   gone                                 the panel port's host side closed
+ *   keyrow <row>                         a row of the key table
+ *   key <code> <value>                   a keyboard event: 1 press, 2 repeat, 0 release
+ *   tick                                 one tick of the keys held down
  */
 #include <stdarg.h>
 
@@ -119,6 +122,17 @@ int main(void)
             standin_framelink.ioctl(standin_devs[fd], 0x40107000, setup);
         } else if (!strcmp(line, "gone")) {
             release_all();
+        } else if (!strncmp(line, "keyrow ", 7)) {
+            key_row(arg);
+        } else if (!strncmp(line, "key ", 4)) {
+            unsigned code;
+            int value;
+
+            if (sscanf(arg, "%u %d", &code, &value) == 2) {
+                key_event(code, value);
+            }
+        } else if (!strcmp(line, "tick")) {
+            keys_tick();
         }
     }
     return 0;

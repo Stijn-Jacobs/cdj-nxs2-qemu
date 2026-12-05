@@ -16,11 +16,12 @@ of their own. The default is `cdj2000nxs2`.
 | `cdj350.conf` | CDJ-350 | SH7263 | v1.14, `C350MAIN.UPD` | experimental |
 | `cdj900.conf` | CDJ-900 | SH7763 | v4.32, four `C900*.UPD` files | experimental |
 | `cdj2000.conf` | CDJ-2000 | SH7763 | v4.33, four `C2K*.UPD` files | supported |
-| `xdjaz.conf` | XDJ-AZ | RK3399 | v2.00, `XDJAZv200.UPD` (encrypted: your own key) | in bring-up |
-| `xdjrx3.conf` | XDJ-RX3 | i.MX6 | v1.20, `XDJRX3.UPD` (encrypted: your own key) | in bring-up |
-| `xdjxz.conf` | XDJ-XZ | i.MX6 | v1.26, `XDJXZ.UPD` (encrypted: your own key) | in bring-up |
-| `xdjrr.conf` | XDJ-RR | i.MX6 | v1.08, `XDJRR.UPD` (encrypted: your own key) | in bring-up |
-| `xdjrx2.conf` | XDJ-RX2 | i.MX6 | v1.43, `XDJRX2.UPD` (encrypted: your own key) | in bring-up |
+| `cdj3000x.conf` | CDJ-3000X | RK3399 | v1.40, `CDJ3000Xv140.UPD` (encrypted: your own key) | experimental |
+| `xdjaz.conf` | XDJ-AZ | RK3399 | v2.00, `XDJAZv200.UPD` (encrypted: your own key) | experimental |
+| `xdjrx3.conf` | XDJ-RX3 | i.MX6 | v1.20, `XDJRX3.UPD` (encrypted: your own key) | experimental |
+| `xdjxz.conf` | XDJ-XZ | i.MX6 | v1.26, `XDJXZ.UPD` (encrypted: your own key) | experimental |
+| `xdjrr.conf` | XDJ-RR | i.MX6 | v1.08, `XDJRR.UPD` (encrypted: your own key) | experimental |
+| `xdjrx2.conf` | XDJ-RX2 | i.MX6 | v1.43, `XDJRX2.UPD` (encrypted: your own key) | experimental |
 
 The table lists the default first, then the others newest first by `MODEL_RELEASED`.
 
@@ -33,7 +34,7 @@ and how the emulator runs it.
 | variable | meaning |
 |---|---|
 | `MODEL_TITLE` | the player's name, for messages |
-| `MODEL_FAMILY` | the [platform family](../docs/platforms.md) the player belongs to: `SH7724`, `SH7763`, `SH7263` or `RK3399`, named after the main CPU the family is built on |
+| `MODEL_FAMILY` | the [platform family](../docs/platforms.md) the player belongs to: `SH7724`, `SH7763`, `SH7263`, `RK3399` or `i.MX6`, named after the main CPU the family is built on |
 | `MODEL_PLATFORM` | `sh` (default): the player's firmware runs on an emulated SH board. `linux`: a Linux player, run as a virtual machine (`MODEL_LAUNCH=vm`); the `MODEL_MAIN_*` fields do not apply to it, the Linux fields below do |
 | `MODEL_RELEASED` | `<year>.<n>`: the release year and, where two players share it, the order within it (CDJ-900 after the CDJ-2000). Setup and the launcher list the default player first, then the rest by this, newest first |
 | `MODEL_MAIN_MACHINE` | QEMU machine for the MAIN board (`-M`) |
@@ -65,9 +66,11 @@ and how the emulator runs it.
 | `MODEL_DSP_ISR_FAST` | `1` keeps the DSP's interrupt handlers on the core's fast store paths while the skip is armed (`C66X_IDLE_ISR_FAST`) |
 | `MODEL_DSP_GEN_ARGS` | generator options that model's DSP program needs, added to the common set in `build_dsp_module.sh` |
 | `MODEL_RIG_ENV` | a `rig` model: `NAME=value` words the rig exports unless the caller already set them (the knobs whose NXS2 addresses do not hold in that model's MAIN) |
-| `MODEL_APP_FACE` | a `deck` model the virtual deck app can draw: the face file in `app/faces/` (`<name>.json`). Without it `./start.sh --app` falls back to the plain window |
+| `MODEL_APP_FACE` | a model the virtual deck app can draw: the face file in `app/faces/` (`<name>.json`). A model other than a `rig` one supports `app` only with a face |
+| `MODEL_SUPPORTS`, `MODEL_UNSUPPORTED` | what `./start.sh` may be asked for on this player, one word each from `FEATURES` in `launcher/model.py`: `two_decks` (`CDJ_DECKS=2`), `djlink` (`CDJ_DJLINK=1`), `app` (`--app`), `web` (`--web`), `service` (`--service`), `midi` (`CDJ_CONTROLLER`), `snapshot` (`SNAPSHOT`), `stick_image` (`MEDIA_IMG_SRC`), `stick_folder` (`MEDIA_MODE`), `prio` (`PRIO`). Every feature is in exactly one of the two; asked for an unsupported one, start says "<feature> is not supported on the <player>" and starts without it. A Linux family's `family.conf` decides them for the family, and a profile's own lines override it feature by feature |
 | `MODEL_TABLET_PEER` | `1`: the rig also starts `scripts/net/tablet_peer.py` on the Pro DJ Link segment (a player that forwards its browse keys to a tablet until one tells it not to) |
 | `MODEL_IDLE_S`, `MODEL_LOAD_STEPS` | how a `deck` model reaches its snapshot points (`SNAPSHOT=idle\|loaded`): seconds from power-on to the settled screen, then the `;`-separated steps that load a track (`sendkey <key> <ms>`, `key <panel payload>`, `wait <s>`; see `scripts/run/snapshot_deck.py`). The plays `build_dsp_module.sh` profiles load their track with the same steps |
+| `MODEL_LISTED` | `no` keeps a player out of the README's tables and the platforms page while it is not ready to be named |
 | `MODEL_SNAPSHOT` | `no` when a saved point of this player would be incomplete; `SNAPSHOT=` is then refused |
 
 A Linux player (`MODEL_PLATFORM=linux`) also reads its family's
@@ -78,7 +81,7 @@ overrides.
 |---|---|
 | `MODEL_LINUX_FAMILY` | its folder in `linux/families/`: the family's settings, stand-in table, idle frames and overlay |
 | `MODEL_KEY` | `none` (default) or `byok`: the update is encrypted, and setup asks for the key file from the user's own player (`--key`). The key is read while the update is unpacked and is not copied or stored |
-| `MODEL_LINUX_KERNEL` | where the vendor kernel is in the decrypted update, `<file in the image>:<file in that tar.gz>`; the `decrypt` step takes it out and `kernel_payload` takes its initramfs and configuration from it |
+| `MODEL_LINUX_KERNEL` | where the vendor kernel is in the decrypted update, `<file in the image>:<file in that tar.gz>`; the `decrypt` step takes it out and `kernel_payload` takes its initramfs and configuration from it. For the `bootlogo` step, a uImage: `<file in the image>`, whose boot logo becomes `extract/bootlogo.ppm`, shown on the screen while the guest boots |
 | `MODEL_LINUX_ROOTFS` | for a player whose update holds its root file system instead of a kernel: the `rootfs` step's parts, each `<file in the image>:<directory>`, a cramfs image or a tar.gz, unpacked in order into `extract/initramfs.cpio` |
 | `MODEL_GUEST_ARCH` | `arm64` or `arm` (32-bit, soft-float userland): the QEMU, machine, guest kernel and stand-in build the player runs on |
 | `MODEL_GUEST_MEM`, `MODEL_GUEST_SMP` | the virtual machine's memory (`-m`) and CPUs (`-smp`) |
@@ -90,6 +93,8 @@ overrides.
 
 ## Adding a model
 
+An SH player:
+
 1. Write `models/<id>.conf`. Pin `MODEL_EXPECTED` from a first run of
    `scripts/firmware/prepare_firmware.sh --model <id> <update> <outdir>`.
 2. Add its MAIN machine under `hw/cdj/boards/<board>/`, describing the board
@@ -97,3 +102,18 @@ overrides.
    Kconfig entry that selects `CDJ_COMMON`.
 3. Boot it with `CDJ_MODEL=<id> scripts/run/boot_main.sh <tag>`; its log lists
    every region the firmware touches that the board does not model yet.
+
+A Linux player on a family that already runs here needs no board code:
+
+1. Write `models/<id>.conf` with `MODEL_PLATFORM=linux`, `MODEL_LAUNCH=vm`
+   and its `MODEL_LINUX_FAMILY`; the family's `family.conf` supplies the guest
+   settings. Pin `MODEL_EXPECTED` from a first install.
+2. Pick the rows of the family's `standins.tbl` it needs (`MODEL_STANDINS`),
+   adding rows, idle frames (`frames/`) or overlay files where its devices
+   differ.
+3. A new guest arch also needs its kernel configuration in `linux/kernel/`.
+
+Either way, decide every feature in `MODEL_SUPPORTS` / `MODEL_UNSUPPORTED`
+(the tests refuse a profile that leaves one out, and check that a supported
+`app` has a face and a supported `midi` a mapping), and name the player in the
+README's status table and in [Platforms](../docs/platforms.md).

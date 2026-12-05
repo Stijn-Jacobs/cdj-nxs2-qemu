@@ -12,7 +12,10 @@ A mod.conf sets, in the form of models/*.conf:
   MOD_DEFAULT      "on" or "off": what a fresh install ships with
   MOD_MODELS       comma-separated model ids (models/*.conf) the mod is offered
                    for, or * for every model; setup and start leave it out for
-                   any other
+                   any other, and say so when it was switched on
+  MOD_NOT_MODELS   every other model id: the players the mod is declined
+                   for, so that each model is a decision, never an omission
+                   (the tests fail on a model in neither list)
   MOD_DESCRIPTION  one line, asked as "<description>?" at setup and shown in
                    docs/mods.md
 
@@ -21,7 +24,9 @@ patches the display firmware has a routine gui_<name> in one of its player
 folders, switched by the knob CDJ_GUI_<NAME> with on = 1; a MAIN routine
 main_<name> likewise has CDJ_MAIN_<NAME>. A mod with several routines joins
 their knobs with '+' in MOD_ENV, e.g. CDJ_GUI_WAVE3+CDJ_MAIN_WAVE3DATA; the
-choice is still saved once, under the first knob.
+choice is still saved once, under the first knob. For a Linux player the
+player folder holds standins.tbl instead, rows the guest's stand-in applies
+while their knob is on (linux/image.py).
 
 cdj.conf keeps each choice under CDJ_<ENV> (already true for env names that
 start with CDJ_). SERVICE MODE is not a mod: it is a boot option (--service /
@@ -34,7 +39,7 @@ from collections import namedtuple
 
 from . import model
 
-Mod = namedtuple("Mod", "key env on off default models description")
+Mod = namedtuple("Mod", "key env on off default models description declined", defaults=("",))
 
 
 def supports(mod, model_id):
@@ -50,7 +55,7 @@ def load(lay, model_id=None):
         with open(conf, encoding="utf-8") as f:
             v = model.parse(f.read())
         mods.append(Mod(os.path.basename(os.path.dirname(conf)), v["MOD_ENV"], v["MOD_ON"], v["MOD_OFF"],
-                        v["MOD_DEFAULT"], v["MOD_MODELS"], v["MOD_DESCRIPTION"]))
+                        v["MOD_DEFAULT"], v["MOD_MODELS"], v["MOD_DESCRIPTION"], v["MOD_NOT_MODELS"]))
     mods.sort(key=lambda m: m.default != "on")
     return [m for m in mods if model_id is None or supports(m, model_id)]
 
@@ -92,3 +97,18 @@ def apply(mods, c, env):
         for name in env_names(m.env):
             if env.get(name, "") == "":
                 env[name] = value
+
+
+def switched_on(mod, c, env):
+    """Whether the caller's environment, or else cdj.conf's values `c`,
+    switch `mod` on."""
+    values = [env[name] for name in env_names(mod.env) if env.get(name, "")]
+    if values:
+        return any(v != mod.off for v in values)
+    return c.get(conf_key(mod.env), "") == mod.on
+
+
+def left_off(lay, model_id, c, env):
+    """The mods switched on for another player that this one is not offered,
+    e.g. from a cdj.conf set up for the CDJ-2000NXS2: start leaves them off."""
+    return [m for m in load(lay) if not supports(m, model_id) and switched_on(m, c, env)]

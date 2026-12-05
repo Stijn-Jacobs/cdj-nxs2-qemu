@@ -174,3 +174,66 @@ def test_lines_the_panel_cannot_place_are_dropped(az):
     az.read(MIXER)
     (erp, mixer, erp_after, mixer_after), _ = az.run()
     assert (erp_after, mixer_after) == (erp, mixer)
+
+
+class Keys(Az):
+    """The XDJ-AZ's links with its key table loaded, played from the keyboard."""
+
+    def __init__(self, runner):
+        super().__init__(runner)
+        self.steps += ["keyrow " + row for row in image.cdj_actions.key_table("xdjaz").splitlines()]
+
+    def key(self, name, value):
+        self.steps.append("key %d %d" % (image.cdj_actions.KEY_CODES[name], value))
+
+    def tick(self):
+        self.steps.append("tick")
+
+
+@pytest.fixture
+def keys(runner):
+    return Keys(runner)
+
+
+def test_each_side_plays_from_its_own_key_and_both_at_once(keys):
+    keys.key("X", 1)
+    keys.key("DOT", 1)
+    keys.read(ERP)
+    keys.key("X", 0)
+    keys.key("DOT", 0)
+    keys.read(ERP)
+    (pressed, released), _ = keys.run()
+    assert pressed[0x0A] & 0x02 and pressed[0x12] & 0x02
+    assert not released[0x0A] & 0x02 and not released[0x12] & 0x02
+
+
+def test_a_browse_key_turns_the_encoder_on_each_press_and_repeat(keys):
+    keys.key("DOWN", 1)
+    keys.key("DOWN", 2)
+    keys.key("DOWN", 0)
+    keys.key("UP", 1)
+    keys.read(MIXER)
+    (mixer,), _ = keys.run()
+    assert int.from_bytes(mixer[0x22:0x24], "little") == 1
+
+
+def test_a_held_nudge_key_turns_the_platter_until_it_is_let_go(keys):
+    keys.read(DECK_L)
+    keys.key("S", 1)
+    keys.tick()
+    keys.read(DECK_L)
+    keys.steps.append("key 42 1")  # Left Shift
+    keys.tick()
+    keys.read(DECK_L)
+    keys.key("S", 0)
+    keys.read(DECK_L)
+    (idle, turning, faster, stopped), _ = keys.run()
+
+    def word(frame, at):
+        return int.from_bytes(frame[at:at + 2], "little")
+
+    # The press and one tick, then one tick at twice the speed.
+    assert (word(turning, 0x0A) - word(idle, 0x0A)) & 0xFFFF == 144 and turning[0x09] & 0x04
+    assert word(turning, 0x0C) == 556
+    assert (word(faster, 0x0A) - word(turning, 0x0A)) & 0xFFFF == 144 and word(faster, 0x0C) == 278
+    assert word(stopped, 0x0C) == 0xFFFF

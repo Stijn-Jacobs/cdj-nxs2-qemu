@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """midi/xdjaz_actions.py: the XDJ-AZ's frame fields as the bridge sends them."""
+import types
+
 import pytest
 
 import cdj_actions as ca
@@ -43,3 +45,42 @@ def test_the_frame_platter_reports_on_the_fields_its_layout_names():
         platter.tick(1, 10 + i * 0.01)
     assert platter.datagrams(10.04) == ["j0x02:27:w16", "j0x04:160:w16", "j0x01:0x10:hold"]
     assert platter.datagrams(11.0) == ["j0x04:65535:w16", "j0x01:0x10:hold"]
+
+
+def test_each_side_of_the_az_plays_from_its_own_hand_and_space_plays_nothing():
+    table = ca.key_table("xdjaz").splitlines()
+    assert "45 down kb1 e2:0x02:hold" in table and "45 up kb1 e2:0x02:rel" in table
+    assert "52 down kb2 e2:0x02:hold" in table
+    assert not [line for line in table if line.startswith("57 ")]
+
+
+def test_the_az_keys_load_select_its_four_decks_and_browse_with_the_encoder():
+    table = ca.key_table("xdjaz").splitlines()
+    assert "2 down kb1 m0x21:0x08:hold" in table and "5 down kb1 m0x21:0x01:hold" in table
+    assert "59 down kb1 e0:0x01:hold" in table and "62 down kb2 e1:0x01:hold" in table
+    assert "108 down kb1 m0x22:1:add16" in table and "104 down kb1 m0x22:-10:add16" in table
+
+
+def test_a_held_nudge_key_turns_the_platter_a_tick_at_a_time_and_shift_turns_it_faster():
+    table = ca.key_table("xdjaz").splitlines()
+    assert [line for line in table if line.startswith("31 held")] == [
+        "31 held kb1 d0x0a:72:add16", "31 held kb1 d0x0c:556:w16", "31 held kb1 d0x09:0x04:hold"]
+    assert "shift+30 held kb1 d0x0a:-144:add16" in table
+    assert "31 up kb1 d0x0c:0xffff:w16" in table
+
+
+@pytest.mark.parametrize("keys", [ca.KEYS, ca.TWO_DECK_KEYS])
+def test_every_key_has_a_code_and_does_one_thing(keys):
+    names = [row[0] for row in keys]
+    assert len(names) == len(set(names))
+    assert all(name in ca.KEY_CODES for name in names)
+
+
+def test_a_one_deck_player_keeps_the_cdj_table(monkeypatch):
+    monkeypatch.setattr(ca, "player_actions", lambda model: types.SimpleNamespace(ACTIONS=az.ACTIONS))
+    table = ca.key_table("one_deck").splitlines()
+    assert "57 down kb1 e2:0x02:hold" in table and "46 down kb1 e2:0x04:hold" in table
+
+
+def test_a_cdj_has_no_key_table():
+    assert ca.key_table("cdj2000nxs2") == ""

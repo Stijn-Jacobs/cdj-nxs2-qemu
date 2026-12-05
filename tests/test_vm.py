@@ -91,3 +91,77 @@ def test_the_mods_knobs_go_on_the_kernel_command_line(monkeypatch, tmp_path):
     assert argv[argv.index("-append") + 1] == "console=ttyAMA0 rdinit=/init CDJ_GUI_FRAME_MS=6"
     argv, _env = vm.command(lay, m, env)
     assert argv[argv.index("-append") + 1] == "console=ttyAMA0 rdinit=/init"
+
+
+def _stamp(sources):
+    script = '. "%s"; cdj_source_stamp "%s" %s' % (host.posix(os.path.join(EMU, "scripts", "build", "source_stamp.sh")),
+                                                  host.posix(EMU), sources)
+    import subprocess
+    return subprocess.run([host.find_bash(), "-c", script], capture_output=True, text=True, check=True).stdout.strip()
+
+
+@pytest.mark.skipif(not host.find_bash(), reason="needs bash")
+def test_a_stand_in_change_marks_only_the_stand_in_stale(tmp_path):
+    lay = type("L", (), {"packaged": False, "extract": str(tmp_path), "emu": EMU,
+                         "scripts": os.path.join(EMU, "scripts")})()
+    guest = tmp_path / "linux" / "arm"
+    guest.mkdir(parents=True)
+    for f in ("Image", "standin.so"):
+        (guest / f).write_bytes(b"")
+    (guest / "Image.stamp").write_text(
+        _stamp("linux/kernel/VERSION linux/kernel/build_kernel.sh linux/kernel/arm.config") + "\n")
+    (guest / "standin.so.stamp").write_text("0\n")
+    assert [os.path.basename(p) for p in vm.stale_guest(lay, "arm")] == ["standin.so"]
+    (guest / "standin.so.stamp").write_text(_stamp("linux/standin") + "\n")
+    assert vm.stale_guest(lay, "arm") == []
+
+
+def test_stop_ends_the_linux_players_qemu_it_started(tmp_path, monkeypatch):
+    import subprocess
+
+    from launcher import start
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    lay = type("L", (), {"tmp": str(tmp_path)})()
+    (tmp_path / "cdj-vm-xdjxz.pid").write_text(str(sleeper.pid))
+    # Not the SH QEMUs other runs on this machine may have.
+    monkeypatch.setattr(start.subprocess, "run", lambda *a, **k: None)
+    assert start.stop(lay) == 0
+    assert sleeper.wait(timeout=10) is not None
+    assert not (tmp_path / "cdj-vm-xdjxz.pid").exists()
+
+
+def test_start_offers_the_guest_rebuild_for_the_players_arch(tmp_path, monkeypatch):
+    from launcher import start
+    lay = type("L", (), {"emu": EMU})()
+    monkeypatch.setattr(vm, "stale_guest", lambda lay, arch: ["/x/extract/linux/%s/standin.so" % arch])
+    monkeypatch.setattr(start, "stdin_is_tty", lambda: True)
+    prompts, ran = [], []
+    monkeypatch.setattr("builtins.input", lambda prompt: prompts.append(prompt) or "")
+    monkeypatch.setenv("LINUX_BUILD", "/x/linux-build")
+    monkeypatch.setattr(host, "find_bash", lambda: "bash")
+    monkeypatch.setattr(host, "posix", lambda path: path)
+    monkeypatch.setattr(start.subprocess, "run",
+                        lambda argv, env: ran.append((argv, env)) or type("R", (), {"returncode": 0})())
+    assert start._offer_rebuild(lay, {}, False, "arm")
+    assert "a few minutes" in prompts[0]
+    argv, env = ran[0]
+    assert argv[-1] == "linux" and (env["GUEST_ARCH"], env["LINUX_BUILD"]) == ("arm", "/x/linux-build")
+
+
+def test_a_package_without_every_guest_arch_fails_its_check(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("package", os.path.join(EMU, "packaging", "package.py"))
+    package = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(package)
+    runtime = tmp_path / "CDJ-Emulator-linux-x86_64" / "runtime"
+    runtime.mkdir(parents=True)
+    (runtime / "portable.txt").write_text("")
+    for f in package.GUEST_FILES:
+        (runtime / "linux" / "arm64").mkdir(parents=True, exist_ok=True)
+        (runtime / "linux" / "arm64" / f).write_bytes(b"")
+    with pytest.raises(SystemExit, match="linux.arm.Image"):
+        package.check_guest(str(tmp_path))
+    for f in package.GUEST_FILES:
+        (runtime / "linux" / "arm").mkdir(exist_ok=True)
+        (runtime / "linux" / "arm" / f).write_bytes(b"")
+    package.check_guest(str(tmp_path))

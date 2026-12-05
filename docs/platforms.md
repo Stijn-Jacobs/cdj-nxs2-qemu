@@ -11,8 +11,8 @@ firmware numbers.
 | [SH7724](#sh7724-family) | Renesas SH7724 (SH-4A) | CDJ-2000NXS2; XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS | `rig` (NXS2), `deck` | fully supported (NXS2), supported |
 | [SH7763](#sh7763-family) | Renesas SH7763 / SH7764 (SH-4A) | CDJ-2000NXS, CDJ-2000, CDJ-900 | `deck` | supported, CDJ-900 experimental |
 | [SH7263](#sh7263-family) | Renesas SH7263 (SH-2A) | CDJ-850, CDJ-350 | `deck` | experimental |
-| [RK3399](#rk3399-family) | Rockchip RK3399 (arm64), Linux 4.4 | XDJ-AZ, CDJ-3000X, probably OPUS-QUAD | `vm` | in progress, not released |
-| [i.MX6](#imx6-family) | NXP i.MX6 (32-bit ARM), Linux 3.0.35 | XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3, XDJ-XZ, DJS-1000 | `vm` | in progress, not released |
+| [RK3399](#rk3399-family) | Rockchip RK3399 (arm64), Linux 4.4 | XDJ-AZ, CDJ-3000X, probably OPUS-QUAD | `vm` | experimental |
+| [i.MX6](#imx6-family) | NXP i.MX6 (32-bit ARM), Linux 3.0.35 | XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3, XDJ-XZ, DJS-1000 | `vm` | experimental |
 | [Not started](#not-started) | R-Car, RK3326 | CDJ-3000; CDJ-1500X, XDJ-AN | | not started |
 
 "Fully supported", "supported" and "experimental" mean what they mean in the
@@ -51,8 +51,8 @@ A profile's `MODEL_LAUNCH` says how a player starts:
 - **`deck`**: one QEMU for the whole player, started by `deck.py`. MAIN draws its
   own screen, runs its display processor inside the same process, or (on the
   CDJ-850 and CDJ-350) sends the panel the text the board then draws.
-- **`vm`** (in progress, not released): a Linux player as a full-system
-  virtual machine, started by `vm.py`; see [Linux players](#linux-players).
+- **`vm`**: a Linux player as a full-system virtual machine, started by
+  `vm.py`; see [Linux players](#linux-players).
 
 <a id="sh7724-family"></a>
 
@@ -156,9 +156,13 @@ runs inside the machine and needs no DSP module.
 
 ## Linux players
 
-Pioneer's newer players run Linux on ARM, and they are coming to the emulator
-next. **None of them is in a release yet**; the XDJ-AZ and the XDJ-XZ set up
-from a checkout ([Setup](setup.md#linux-players)). This section says how they
+Pioneer's newer players run Linux on ARM. Six of them run here, all
+experimental: they set up and start like the SH players
+([Setup](setup.md#linux-players)), and each plays a track from the USB stick
+in real time with sound. What they do not do yet: Pro DJ Link (the virtual
+machine has no network card), two players at once, the web deck, SERVICE
+MODE, a saved start, and touch on the i.MX6 players. `./start.sh` says so when
+it is asked for one of these and starts without it. This section says how they
 run and where each one stands; it is not a schedule.
 
 The SH players need a model of every chip, because their firmware drives the
@@ -169,8 +173,10 @@ virtual hardware. The plan:
 - **Full-system virtual machine.** A stock QEMU `virt` machine
   (`qemu-system-aarch64` for arm64 players, `qemu-system-arm` for 32-bit ARM),
   built from the same QEMU source as the SH emulators, on Windows, macOS and
-  Linux alike. It runs on the host CPU where the host is arm64 (HVF on Apple
-  silicon, KVM on arm64 Linux) and emulates the CPU everywhere else.
+  Linux alike. An arm64 player runs on the host CPU where the host is arm64
+  (HVF on Apple silicon, KVM on arm64 Linux); the CPU is emulated everywhere
+  else, and always for the 32-bit i.MX6 players, macOS on Apple silicon
+  included.
 - **A stock kernel.** A pinned kernel.org LTS kernel, built by setup from a
   config kept in this repository, in place of Pioneer's (the packaged program
   brings it prebuilt, with its configuration and the address of its source).
@@ -179,9 +185,11 @@ virtual hardware. The plan:
   configuration, and a stand-in for the board devices the player opens (the
   panel microcontrollers, GPIO lines, the USB mount notice). The stand-ins are
   a table per family, so a new player on a known board is one more profile.
-- **Virtual hardware** for the rest: virtio for the screen, touch, sound, the
-  USB stick image and the Pro DJ Link network, which joins the same segment
-  the SH decks use.
+- **Virtual hardware** for the rest: virtio for the screen, sound, the USB
+  stick image and, on the RK3399 players, touch (the window's mouse). The stick
+  is attached for the whole run as a snapshot, so the player's writes to it are
+  thrown away and it cannot be swapped while the player runs. There is no
+  network card, so no Pro DJ Link, yet.
 - **Bring your own key.** These updates are encrypted. `--key` takes your own
   key file; setup uses it only while unpacking, and never stores or copies it.
   As with the SH players, nothing from Pioneer is in this repository.
@@ -200,8 +208,8 @@ USB stick builder stay the same.
 
 | player | firmware | state |
 |---|---|---|
-| XDJ-AZ | 2.00 | in progress: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on Linux and Windows hosts; macOS untested) |
-| CDJ-3000X | | in bring-up |
+| XDJ-AZ | 2.00 | experimental: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on Linux and Windows hosts; macOS untested) |
+| CDJ-3000X | 1.40 | experimental: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested) |
 | OPUS-QUAD | | planned; very likely this family, not yet confirmed |
 
 The XDJ-AZ is the first Linux player. Its whole system, root file system
@@ -218,10 +226,10 @@ included, is an initramfs inside the kernel image of the update.
 
 | player | firmware | state |
 |---|---|---|
-| XDJ-XZ | 1.26 | in progress: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested) |
-| XDJ-RX3 | 1.20 | in progress: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested) |
-| XDJ-RX2 | 1.43 | in progress: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested); a track starts playing as it loads |
-| XDJ-RR | 1.08 | in progress: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested); a track starts playing as it loads |
+| XDJ-XZ | 1.26 | experimental: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested) |
+| XDJ-RX3 | 1.20 | experimental: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested) |
+| XDJ-RX2 | 1.43 | experimental: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested); a track starts playing as it loads |
+| XDJ-RR | 1.08 | experimental: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested); a track starts playing as it loads |
 | XDJ-RX | | planned |
 | DJS-1000 | | planned |
 
@@ -247,3 +255,14 @@ centres (`linux/families/imx6-pdj/frames/`).
   published source shows.
 
 Both would fit the same `vm` launch, with a family of their own.
+
+<a id="linux-mods"></a>
+
+### Mods
+
+The XDJ-AZ has one [mod](mods.md), `high_fps`; the other Linux players have
+none yet. Setup names the mods a player is not offered, and start leaves off
+one switched on for another player and says so. A mod reaches a Linux player
+as rows of its stand-in table, applied to the player's program in the virtual
+machine while the mod's knob is on, each one checked against the code it
+replaces first ([A Linux player](mods.md#linux-player)).

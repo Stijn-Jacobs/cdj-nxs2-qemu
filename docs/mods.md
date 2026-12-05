@@ -3,7 +3,8 @@
 Optional changes to the firmware, each with a folder of its own under `mods/`
 (see [adding a mod](#adding-a-mod)). Two small display fixes are on by default;
 the mods below are off until you switch them on. Setup and start offer a player
-only the mods made for it.
+only the mods made for it, and name in one line the ones that are not: a mod
+switched on for another player (in `cdj.conf` or the environment) is left off.
 
 **CDJ-2000NXS2**
 
@@ -33,6 +34,19 @@ only the mods made for it.
 |---|---|
 | [`tempo_wide`](../mods/tempo_wide/cdj850/patch.py) | WIDE tempo on USB: TEMPO cycles ±6 % → ±10 % → ±16 % → WIDE (±100 %) → ±6 %, and enables overflow-safe WIDE pitch scaling on USB. |
 | [`dsp_probe`](../mods/dsp_probe/cdj850/patch.py) | DSP56371 segment probe: routes a main-loop NOP slot in the audio DSP program through an unused vector subroutine (`P:$0080`). |
+
+**XDJ-AZ**
+
+| mod | what it does |
+|---|---|
+| [`high_fps`](../mods/high_fps/README.md) | Lets the player repaint on every refresh of its panel instead of every second one (on by default). |
+
+**Every other player** (CDJ-3000X, XDJ-XZ, XDJ-RX3, XDJ-RR, XDJ-RX2,
+XDJ-1000MK2, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-350, CDJ-900, CDJ-2000)
+has no mod yet. The firmware patches above are code written for one player's
+firmware and verified against it; another player, a Linux one included, needs
+its own. Each `mod.conf` names every player either as supported
+(`MOD_MODELS`) or as declined (`MOD_NOT_MODELS`).
 
 Each mod has a page of its own: its knobs and what it patches. `osc` needs a relay on the emulator
 (`python3 scripts/net/osc_relay.py`, see its page); `ableton_link` is reached
@@ -196,6 +210,47 @@ UDP send wrapper, ...). Words a mod's routines hand each other at the end of
 the free space (`FreeEnd`) belong to that mod; no two mods may take the same
 bytes, which the tests check. An emulator-only knob (`high_fps`) has just its
 `mod.conf` and page.
+
+Every model in `models/` is named in each `mod.conf`: in `MOD_MODELS` if the
+mod is made for it, in `MOD_NOT_MODELS` if not, with a comment above it that
+says why. The tests fail on a model in neither, so a new player is a decision
+for every mod.
+
+<a id="linux-player"></a>
+
+### A Linux player
+
+A Linux player's program is patched in its virtual machine as it starts, by
+the stand-in the guest loads into it ([Linux players](platforms.md#linux-players)),
+not in its update file, which is encrypted. A mod adds rows to the player's
+stand-in table, in its folder for that player:
+
+```
+mods/high_fps/
+  mod.conf                  MOD_MODELS=cdj2000nxs2,xdjaz
+  xdjaz/
+    standins.tbl            rows added to the XDJ-AZ's stand-in table
+```
+
+The rows have the form of `linux/families/<family>/standins.tbl`, and each
+names its mod's knob (`knob=`, one of the knobs in `MOD_ENV`). The launcher
+passes the knob on the guest's kernel command line and the stand-in applies
+the row only while it is on, so switching the mod needs no new guest image.
+Two kinds of row:
+
+| kind | args | what it does |
+|---|---|---|
+| `patch` | `at=` `prev=` `old=` `new=` `knob=` | writes the 32-bit instruction `new` at `at`, if the word before it is `prev` and the word at it `old` |
+| `refresh` | `at=` `hz=` `knob=` `every=` | rewrites the panel rate the player paces its repaints by, a double that must hold `hz`, from the knob's frame length in ms |
+
+The addresses are the player's own virtual addresses in the firmware version
+its profile names (`MODEL_FW_VERSION`), the only update setup installs. Any
+other code at the site is left alone, and the stand-in writes `standin <row>:
+not the code the mod was made for ..., left alone` to the player's console log
+(`logs/<model>.log`). `patch_update.py --model <id>` refuses a Linux player:
+nothing is written into its update. The knobs reach the stand-in through the
+family's start script, which exports every `CDJ_*` on the kernel command line;
+the RK3399 one does, the i.MX6 one does not yet.
 
 ### What a mod author needs per player
 

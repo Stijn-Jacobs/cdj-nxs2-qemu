@@ -102,12 +102,12 @@ def test_dry_run_lists_both_decks(tree, monkeypatch, capsys):
     assert "A second deck" not in out
 
 
-def test_one_deck_says_controllers_are_skipped(tree, monkeypatch, capsys):
+def test_one_deck_says_what_it_starts(tree, monkeypatch, capsys):
     m = _deck_tree(tree)
     monkeypatch.setattr(deck, "Layout", lambda: tree)
     assert deck.start(m, dict(QEMU), dry=True) == 0
     out = capsys.readouterr().out
-    assert "XDJ-1000MK2: one window with the USB stick. MIDI controllers are a CDJ-2000NXS2 feature" in out
+    assert "XDJ-1000MK2: one window with the USB stick." in out
     assert out.count("would run:") == 1
 
 

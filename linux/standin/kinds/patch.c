@@ -4,6 +4,8 @@
  * at=<address> prev=<word before it> old=<word at it> new=<word written>. The
  * site is only written when both words match, so another build of the
  * player, or any other program the stand-in is loaded into, is left alone.
+ * A mod's row also names its knob (knob=<name>), and is written only while
+ * that environment variable is set and not 0.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -18,10 +20,22 @@ static void patch(const StandinRow *row)
     uintptr_t at = standin_arg_ul(row, "at", 0);
     uint32_t *p = (uint32_t *)at;
     char *start = (char *)(at & ~(page - 1));
+    char knob[64];
+    int mod = standin_arg(row, "knob", knob, sizeof(knob));
+    const char *value = mod ? getenv(knob) : NULL;
 
+    if (mod && (!value || !strtol(value, NULL, 0))) {
+        return;
+    }
     /* msync fails on an unmapped page: the stand-in is also in the player's child shells. */
-    if (!at || msync(start, page, MS_ASYNC) ||
-        p[-1] != (uint32_t)standin_arg_ul(row, "prev", 0) || p[0] != (uint32_t)standin_arg_ul(row, "old", 0)) {
+    if (!at || msync(start, page, MS_ASYNC)) {
+        return;
+    }
+    if (p[-1] != (uint32_t)standin_arg_ul(row, "prev", 0) || p[0] != (uint32_t)standin_arg_ul(row, "old", 0)) {
+        if (mod) {
+            standin_log("standin %s: not the code the mod was made for at %#lx, left alone\n", row->name,
+                        (unsigned long)at);
+        }
         return;
     }
     mprotect(start, page, PROT_READ | PROT_WRITE | PROT_EXEC);

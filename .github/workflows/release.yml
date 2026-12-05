@@ -12,9 +12,10 @@
 # and package.py refuses (and the check below fails on) any archive holding
 # firmware images, a USB image or DSP code.
 #
-# The Linux players' guest kernel (kernel.org's, with linux/kernel/'s
-# configuration) and their stand-in are built once, on Linux, and go into
-# every package; the kernel's source tarball is attached to the release
+# The Linux players' guest kernels (kernel.org's, with linux/kernel/'s
+# configuration; arm64, and arm for the i.MX6 players) and their stand-ins
+# are built once, on Linux, and go into every package; the kernel's source
+# tarball, the one both arches are built from, is attached to the release
 # beside them.
 name: release
 
@@ -58,9 +59,9 @@ jobs:
           echo "include=$(jq -c --arg only "$ONLY" "$filter" <<< "$ALL")" >> "$GITHUB_OUTPUT"
 
   guest:
-    name: guest kernel and stand-in
+    name: guest kernels and stand-ins
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: actions/setup-python@v5
@@ -69,7 +70,7 @@ jobs:
       - name: Cross compiler and zig
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu flex bison bc
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf flex bison bc
           python3 -m pip install ziglang
       - uses: actions/cache@v4.2.3
         with:
@@ -77,7 +78,10 @@ jobs:
           key: guest-${{ hashFiles('linux/kernel/**') }}
           restore-keys: guest-
       - name: Build
-        run: LINUX_BUILD="$RUNNER_TEMP/linux" bash build.sh linux
+        run: |
+          for arch in arm64 arm; do
+            GUEST_ARCH=$arch LINUX_BUILD="$RUNNER_TEMP/linux" bash build.sh linux
+          done
       - uses: actions/upload-artifact@v4.6.2
         with:
           name: guest

@@ -5,11 +5,12 @@ built from linux/kernel/, with the overlay of its family (linux/image.py) and
 virtio devices for the rest:
 
   screen      virtio-gpu at MODEL_SCREEN, in the window (GUI_DISPLAY)
-  touch       virtio-tablet: the window's mouse is the touch screen
+  touch       virtio-tablet: the window's mouse is the touch screen, on the
+              RK3399 players (the i.MX6 family's DirectFB reads no input yet)
   sound       virtio-sound on the host's audio device (AUDIODEV, NOSOUND=1)
   eMMC        <extract>/emmc.img, a sparse 16 GB image the guest formats once
-  USB stick   the stick image setup made, as a snapshot (the guest's writes
-              never reach it)
+  USB stick   the stick image setup made, or MEDIA_IMG_SRC, as a snapshot
+              (the guest's writes never reach it, and it stays in for the run)
   panel       a virtio-serial port, TCP CDJ_VM_PANEL_PORT on loopback: lines
               "<unit> <byte> <bit> <0|1>", or midi/bridge.py's
               "<tag> <field>:<val>:<op>", change the frames the stand-in
@@ -18,7 +19,8 @@ virtio devices for the rest:
 
 The serial console goes to logs/<model>.log. The same command runs on
 Windows, macOS and Linux: only the accelerator (accel()), the window and the
-sound backend differ per host. VM_QEMU names another qemu-system-aarch64.
+sound backend differ per host; on Windows PRIO raises its priority as it does
+the rig's. VM_QEMU names another qemu-system-aarch64.
 """
 
 import os
@@ -31,10 +33,10 @@ from linux import image
 
 from . import host, mods, model
 from .boot_deck import window_display
-from .chain import nonempty, say
+from .chain import nonempty, remove, say
 from .host import pick_tcp_port
 from .layout import Layout
-from .rig import default_audiodev
+from .rig import default_audiodev, raise_priority
 
 # Per guest arch: its QEMU, the host CPUs that run it natively, and the CPU
 # QEMU emulates for it everywhere else (TCG, one host thread per vCPU).
@@ -57,6 +59,25 @@ def guest_dir(lay, arch):
     if lay.packaged:
         return os.path.join(lay.runtime, "linux", arch)
     return os.path.join(lay.extract, "linux", arch)
+
+
+def stale_guest(lay, arch):
+    """The guest kernel and stand-in of `arch` that are older than their
+    sources (scripts/build/source_stamp.sh, which build.sh stamps them with):
+    after a pull that changed linux/, ./build.sh linux rebuilds them."""
+    bash = host.find_bash()
+    if lay.packaged or not bash:
+        return []
+    script = '. "%s"; CDJ_EMU_DIR="%s"; cdj_stale_guest "%s"' % (
+        host.posix(os.path.join(lay.scripts, "build", "source_stamp.sh")), host.posix(lay.emu),
+        host.posix(guest_dir(lay, arch)))
+    out = subprocess.run([bash, "-c", script], capture_output=True, text=True).stdout
+    return [line for line in out.splitlines() if line.strip()]
+
+
+def pid_file(lay, m):
+    """Where a running player's QEMU process id is, for ./start.sh stop."""
+    return os.path.join(lay.tmp, "cdj-vm-%s.pid" % m.id)
 
 
 def kernel(lay, arch):
@@ -163,7 +184,7 @@ def command(lay, m, env):
         "-device", "virtio-keyboard-pci", "-device", "virtio-tablet-pci",
         # vda, then vdb: the order the overlay's start script mounts them in.
         "-drive", "file=%s,format=raw,if=virtio,cache=unsafe" % _opt(os.path.join(folder, "emmc.img")),
-        "-drive", "file=%s,format=raw,if=virtio,snapshot=on" % _opt(lay.usb_image),
+        "-drive", "file=%s,format=raw,if=virtio,snapshot=on" % _opt(nonempty(env, "MEDIA_IMG_SRC", lay.usb_image)),
         "-audio", audio + ",model=virtio",
         "-device", "virtio-serial-pci",
         "-chardev", "socket,id=panel,host=127.0.0.1,port=%s,server=on,wait=off" % env["CDJ_VM_PANEL_PORT"],
@@ -202,7 +223,10 @@ def start(m, env, dry, bridge=None):
     say("%s: a virtual machine with the USB stick; its console is logs/%s.log." % (m.title, m.id))
     say("panel port 127.0.0.1:%s, QMP 127.0.0.1:%s" % (env["CDJ_VM_PANEL_PORT"], env["CDJ_VM_QMP_PORT"]))
     say("the first boot takes a minute; close the window or press Ctrl-C to stop.")
+    raise_priority(lay, env, m.id)
     qemu = subprocess.Popen(argv, env=env)
+    with open(pid_file(lay, m), "w") as f:
+        f.write(str(qemu.pid))
     helper = None
     if bridge:
         # It connects once QEMU listens, and again whenever the link drops.
@@ -217,5 +241,6 @@ def start(m, env, dry, bridge=None):
     finally:
         if helper:
             helper.terminate()
+        remove(pid_file(lay, m))
     say("stopped.")
     return 0

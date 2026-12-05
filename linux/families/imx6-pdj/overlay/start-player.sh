@@ -12,6 +12,13 @@ mount -t devtmpfs devtmpfs /dev
 mkdir -p /dev/pts /dev/shm
 mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /dev/shm
+# The boot logo built into the unit's kernel, which it shows until the player
+# draws; setup took it out of the update. With no console on it, the display
+# stays off until a mode is set, so the mode it has is set again first.
+if [ -f /usr/lib/cdj/bootlogo.fb ]; then
+    cat /sys/class/graphics/fb0/bits_per_pixel > /sys/class/graphics/fb0/bits_per_pixel
+    cat /usr/lib/cdj/bootlogo.fb > /dev/fb0
+fi
 # The player reads a medium's file system type from /etc/mtab.
 ln -sf /proc/mounts /etc/mtab
 # The firmware's mke2fs fails to write an ext4 journal on this disk: ext2.
@@ -38,6 +45,14 @@ if [ -b /dev/vdb1 ] &&
      sleep 4; printf "mount @USB_MOUNT@" > /run/cdj/udev_@USB_NAME@) &
 fi
 export HOME=/root LD_PRELOAD=/usr/lib/cdj/standin.so
+# The mods' knobs (CDJ_<NAME>=<value>) come on the kernel command line, for
+# the stand-in to read.
+for arg in $(cat /proc/cmdline); do
+    # shellcheck disable=SC2163  # $arg is the whole NAME=value
+    case $arg in
+        CDJ_*=*) export "$arg" ;;
+    esac
+done
 set -- @PLAYER@
 cd "${1%/*}" || exit 1
 exec "$@"

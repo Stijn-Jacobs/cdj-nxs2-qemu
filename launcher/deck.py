@@ -256,8 +256,7 @@ def start(m, env, dry, app_cmd=(), decks=1):
     reach = plan_snapshot(lay, m, runs[0][0], runs[0][1])
     for n, (argv, deck_env) in enumerate(runs[1:], 2):
         plan_snapshot(lay, m, argv, deck_env, n)
-    say("%s: %s with the USB stick. MIDI controllers are a CDJ-2000NXS2 feature and are skipped." % (
-        m.title, "one window" if decks == 1 else "%d windows sharing one" % decks))
+    say("%s: %s with the USB stick." % (m.title, "one window" if decks == 1 else "%d windows sharing one" % decks))
     if decks > 1 and runs[0][1].get("DJLINK") == "1" and not sites.find(lay, m).has("own_mac"):
         say("the firmware's own MAC was not found in this image, "
             "so two linked decks may not settle their device numbers.")

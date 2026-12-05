@@ -338,3 +338,47 @@ def test_rootfs_is_the_cramfs_then_each_tarball_at_its_mount_point(tmp_path, cap
     assert got["root/pdj/rbp"] == (stat.S_IFREG | 0o755, b"\x7fELF player")
     assert got["root/settings"] == (stat.S_IFDIR | 0o775, b"")
     assert key not in out.read_bytes() and key not in capsys.readouterr().out.encode()
+
+
+def uimage_with_logos(logos):
+    """A stand-in 32-bit vendor uImage: a header, then a gzip-compressed
+    kernel linked at 0x80008000 holding a struct linux_logo for each
+    (width, height, clut, pixels)."""
+    base = 0x80008000
+    vmlinux = bytearray(0x100)
+    for width, height, clut, pixels in logos:
+        at_clut = len(vmlinux)
+        vmlinux += clut + bytes(-len(clut) % 4)
+        at_pixels = len(vmlinux)
+        vmlinux += pixels + bytes(-len(pixels) % 4)
+        vmlinux += struct.pack("<IIIIII", 3, width, height, len(clut) // 3, base + at_clut, base + at_pixels)
+    return b"\x27\x05\x19\x56" + bytes(60) + b"zImage decompressor" + gzip.compress(bytes(vmlinux))
+
+
+def test_bootlogo_is_the_largest_logo_in_the_vendor_kernel_as_a_ppm(tmp_path, capsys):
+    key = b"0123456789abcdefghijklmnopqrstu"
+    clut = bytes([0, 0, 0, 255, 255, 255, 200, 0, 30])
+    penguin = (2, 2, clut, bytes([33, 33, 33, 33]))
+    panel = (3, 2, clut, bytes([32, 33, 34, 34, 33, 32]))
+    image = iso_image({"images/uImage": uimage_with_logos([penguin, panel])})
+    upd = tmp_path / "XDJXZ.UPD"
+    upd.write_bytes(cbc_update(key.ljust(32, b"\0"), image))
+    keyfile = tmp_path / "xz.key"
+    keyfile.write_bytes(key + b"\n")
+    out = tmp_path / "bootlogo.ppm"
+    assert prepare.main(["bootlogo", "aescbc_sector_iso", "images/uImage", "--key", str(keyfile), str(upd),
+                         str(out)]) == 0
+    assert out.read_bytes() == (b"P6\n3 2\n255\n" + bytes([0, 0, 0, 255, 255, 255, 200, 0, 30,
+                                                          200, 0, 30, 255, 255, 255, 0, 0, 0]))
+    assert "bootlogo.ppm: 3x2" in capsys.readouterr().out
+
+
+def test_bootlogo_names_a_kernel_without_one(tmp_path):
+    key = b"0123456789abcdefghijklmnopqrstu"
+    upd = tmp_path / "XDJXZ.UPD"
+    upd.write_bytes(cbc_update(key.ljust(32, b"\0"), iso_image({"images/uImage": uimage_with_logos([])})))
+    keyfile = tmp_path / "xz.key"
+    keyfile.write_bytes(key + b"\n")
+    with pytest.raises(SystemExit, match="images/uImage holds no boot logo"):
+        prepare.main(["bootlogo", "aescbc_sector_iso", "images/uImage", "--key", str(keyfile), str(upd),
+                      str(tmp_path / "bootlogo.ppm")])

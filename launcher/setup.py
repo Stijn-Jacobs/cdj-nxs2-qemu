@@ -318,7 +318,8 @@ class Setup:
                 if not o.dry:
                     raise SystemExit(1)
 
-        missing = missing_prerequisites(self.platform, guest="linux" in self.model.build)
+        missing = missing_prerequisites(self.platform,
+                                        [self.model.guest_arch] if "linux" in self.model.build else ())
         if not missing:
             con.good("build tools and libraries")
         else:
@@ -443,13 +444,6 @@ class Setup:
     def binaries(self):
         return binaries(self.lay, self.model, self.env())
 
-    def linux_build(self):
-        """Where build.sh builds the guest kernel: LINUX_BUILD, else under
-        --build-dir beside the QEMU build trees, else build.sh's ~/linux-build."""
-        if os.environ.get("LINUX_BUILD"):
-            return os.environ["LINUX_BUILD"]
-        return host.posix(os.path.join(self.o.build_dir or host.home(), "linux-build"))
-
     def check_kernel_space(self, build):
         """Stops setup before the guest kernel build when the disk it goes on
         cannot hold it: its source and objects take KERNEL_BUILD_GB, less what
@@ -507,6 +501,7 @@ class Setup:
             return
         bash = host.find_bash() or "bash"
         out = self.outputs()
+        qemu = vm.ARCH[self.model.guest_arch][0] if self.model.is_linux else ""
         phases = (
             (1, "source", os.path.join(lay.root, "qemu-src", "hw", "sh4"),
              "needs git and network access to gitlab.com; delete a half-cloned qemu-src/ and retry",
@@ -524,9 +519,9 @@ class Setup:
              "the DSP core library for the run-time JIT"),
             (6, "vm", out.get("vm"),
              "a missing library shows as a meson 'Dependency ... not found' above; step 1 lists the package",
-             "the virtual machine the player runs in (qemu-system-aarch64; 10-30 min)"),
+             "the virtual machine the player runs in (%s; 10-30 min)" % qemu),
             (7, "linux", out.get("linux"),
-             kernel_phase_hint(self.platform),
+             kernel_phase_hint(self.platform, self.model.guest_arch),
              "the guest kernel and the stand-in for the player's devices (10-30 min)"),
         )
         # The VM's QEMU is stock: it needs the source, not the patches.
@@ -535,6 +530,12 @@ class Setup:
 
         def built(name, artifact):
             # The linux phase makes two files; the kernel is the long one.
+            # After a pull that changed their sources it rebuilds what changed.
+            if name == "linux":
+                stale = vm.stale_guest(lay, self.model.guest_arch)
+                if stale:
+                    con.dim("changed since it was built: %s" % ", ".join(os.path.basename(p) for p in stale))
+                    return False
             also = [vm.standin(lay, self.model.guest_arch)] if name == "linux" else []
             return artifact and all(os.path.exists(p) for p in [artifact] + also)
 
@@ -548,7 +549,7 @@ class Setup:
             con._p("  %s2.%d%s %s" % (con.B, n, con.N, label))
             log = os.path.join(lay.logs, "build-%s-%d-%s.log" % (self.ts, n, name))
             env = dict(os.environ, JOBS=str(self.cores), GUEST_ARCH=self.model.guest_arch,
-                       LINUX_BUILD=self.linux_build())
+                       LINUX_BUILD=linux_build(o.build_dir))
             if name == "linux" and not o.dry:
                 self.check_kernel_space(env["LINUX_BUILD"])
             if not con.run_phase(label, log, hint, [bash, host.posix(os.path.join(lay.emu, "build.sh")), name],
@@ -878,6 +879,9 @@ class Setup:
         con, o, c, lay = self.con, self.o, self.c, self.lay
         con.step(7, "Mods")
         mod_list = mods.load(lay, self.model.id)
+        other = [m.key for m in mods.load(lay) if m not in mod_list]
+        if other:
+            con.dim("not made for the %s: %s (docs/mods.md)" % (self.model.title, ", ".join(other)))
         if not mod_list:
             con.dim("no mods are offered for the %s yet: skipped" % self.model.title)
             if self.ask5:
@@ -1163,10 +1167,18 @@ def gaps(lay, m, env):
     return {part: paths for part, paths in missing.items() if paths}
 
 
-def missing_prerequisites(platform, guest=False):
+def linux_build(build_dir=""):
+    """Where build.sh builds the guest kernel: LINUX_BUILD, else under
+    --build-dir beside the QEMU build trees, else build.sh's ~/linux-build."""
+    if os.environ.get("LINUX_BUILD"):
+        return os.environ["LINUX_BUILD"]
+    return host.posix(os.path.join(build_dir or host.home(), "linux-build"))
+
+
+def missing_prerequisites(platform, guest=()):
     """The tools and pkg-config modules building the emulator needs that this
-    machine lacks; with guest, also those of a Linux player's guest kernel and
-    stand-in."""
+    machine lacks; with guest, a list of guest arches, also those of the Linux
+    players' guest kernel and stand-in for them."""
     tools = ["gcc", "make", "ninja", "meson", "pkg-config", "flex", "bison", "git", "patch"]
     tools += ["python", "diff"] if platform == host.WINDOWS else ["python3"]
     # The window: GTK on Windows and Linux, macOS's own Cocoa there. The sound:
@@ -1185,19 +1197,20 @@ def missing_prerequisites(platform, guest=False):
     if platform == host.MACOS and not host.find_bash():
         missing.append("bash")
     if guest:
-        missing += missing_guest_tools(platform)
+        missing += missing_guest_tools(platform, guest)
     if not shutil.which("pkg-config"):
         return missing + libs
     return missing + [lib for lib in libs
                       if subprocess.run(["pkg-config", "--exists", lib], capture_output=True).returncode]
 
 
-def missing_guest_tools(platform):
-    """What linux/kernel/build_kernel.sh and linux/standin/build.sh need here:
-    on Windows MSYS2's own (POSIX) clang, lld and llvm with its C headers, on
-    macOS Homebrew's llvm and lld (not on PATH, as Homebrew installs them) and
-    GNU make, on Linux a cross gcc. zig, for the stand-in, is no package
-    anywhere: setup fetches it (zig.ensure)."""
+def missing_guest_tools(platform, arches):
+    """What linux/kernel/build_kernel.sh and linux/standin/build.sh need here
+    for the guest arches `arches`: on Windows MSYS2's own (POSIX) clang, lld
+    and llvm with its C headers, on macOS Homebrew's llvm and lld (not on PATH,
+    as Homebrew installs them) and GNU make, which build every arch; on Linux
+    each arch's cross gcc. zig, for the stand-in, is no package anywhere:
+    setup fetches it (zig.ensure)."""
     if platform == host.WINDOWS:
         msys = {"clang": "/usr/bin/clang.exe", "ld.lld": "/usr/bin/ld.lld.exe", "llvm-objcopy": "/usr/bin/llvm-objcopy.exe",
                 "bc": "/usr/bin/bc.exe", "elf.h": "/usr/include/elf.h"}
@@ -1208,22 +1221,25 @@ def missing_guest_tools(platform):
         missing = [t for t, path in kegs.items() if not os.path.isfile(os.path.join(brew, "opt", path))]
         missing += [t for t in ("gmake",) if not shutil.which(t)]
     else:
-        return [t for t in ("aarch64-linux-gnu-gcc", "bc") if not shutil.which(t)]
+        return [t for t in [CROSS_GCC[a] for a in arches] + ["bc"] if not shutil.which(t)]
     return missing
 
 
 GUEST_TOOLS = {host.WINDOWS: ["clang", "ld.lld", "llvm-objcopy", "bc", "elf.h", "flex", "bison"],
                host.MACOS: ["clang", "ld.lld", "gmake", "flex", "bison"]}
 
+# build_kernel.sh's cross compiler for each guest arch on a Linux host.
+CROSS_GCC = {"arm64": "aarch64-linux-gnu-gcc", "arm": "arm-linux-gnueabihf-gcc"}
 
-def guest_tools_hint(platform):
+
+def guest_tools_hint(platform, arch):
     """The guest kernel's build tools, as this host's command that installs them."""
-    tools = GUEST_TOOLS.get(platform, ["aarch64-linux-gnu-gcc", "flex", "bison", "bc"])
+    tools = GUEST_TOOLS.get(platform, [CROSS_GCC[arch], "flex", "bison", "bc"])
     install = {host.WINDOWS: "pacman -S --needed", host.MACOS: "brew install"}.get(platform, "sudo apt-get install -y")
     return "its build tools (%s %s)" % (install, " ".join(packages_for(platform, tools)))
 
 
-def kernel_phase_hint(platform):
+def kernel_phase_hint(platform, arch):
     """The linux phase's hint, by how far its log got: a download or an
     unpack that failed is not a missing tool."""
     def hint(log):
@@ -1234,7 +1250,7 @@ def kernel_phase_hint(platform):
             return "the guest kernel's source did not download or unpack (see above): run ./setup.sh again"
         if last.endswith("/Image"):
             return "the stand-in needs zig, which step 1 fetches from ziglang.org"
-        return "the guest kernel needs %s" % guest_tools_hint(platform)
+        return "the guest kernel needs %s" % guest_tools_hint(platform, arch)
     return hint
 
 
@@ -1260,7 +1276,8 @@ def _pkg_for(platform, x):
     return {"gcc": "build-essential", "make": "build-essential", "ninja": "ninja-build",
             "python3": "python3 python3-venv python3-pip", "glib-2.0": "libglib2.0-dev",
             "pixman-1": "libpixman-1-dev", "zlib": "zlib1g-dev", "gtk+-3.0": "libgtk-3-dev libepoxy-dev",
-            "libpulse": "libpulse-dev", "aarch64-linux-gnu-gcc": "gcc-aarch64-linux-gnu"}.get(x, x)
+            "libpulse": "libpulse-dev", "aarch64-linux-gnu-gcc": "gcc-aarch64-linux-gnu",
+            "arm-linux-gnueabihf-gcc": "gcc-arm-linux-gnueabihf"}.get(x, x)
 
 
 def _is_wsl():

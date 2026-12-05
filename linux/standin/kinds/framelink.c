@@ -411,22 +411,29 @@ static struct {
 } keys[KEYS_MAX];
 static int nkeys;
 
+static void key_row(const char *row)
+{
+    int shift = !strncmp(row, "shift+", 6);
+    char code[16];
+
+    if (nkeys < KEYS_MAX &&
+        sscanf(row + 6 * shift, "%15s %7s %63[^\n]", code, keys[nkeys].when, keys[nkeys].line) == 3) {
+        keys[nkeys].code = strtoul(code, NULL, 0);
+        keys[nkeys].shift = shift;
+        nkeys++;
+    }
+}
+
 static int keys_load(void)
 {
     FILE *f = fopen(KEYS_TABLE, "r");
-    char buf[128], key[24];
+    char row[128];
 
     if (!f) {
         return 0;
     }
-    while (nkeys < KEYS_MAX && fgets(buf, sizeof(buf), f)) {
-        int shift = !strncmp(buf, "shift+", 6);
-
-        if (sscanf(buf + 6 * shift, "%23s %7s %63[^\n]", key, keys[nkeys].when, keys[nkeys].line) == 3) {
-            keys[nkeys].code = strtoul(key, NULL, 0);
-            keys[nkeys].shift = shift;
-            nkeys++;
-        }
+    while (fgets(row, sizeof(row), f)) {
+        key_row(row);
     }
     fclose(f);
     return nkeys;
@@ -442,6 +449,44 @@ static void key_send(unsigned code, const char *when, int shift)
     for (int i = 0; i < nkeys; i++) {
         if (keys[i].code == code && keys[i].shift == shifted && !strcmp(keys[i].when, when)) {
             panel_line(keys[i].line);
+        }
+    }
+}
+
+static struct {
+    uint8_t down[KEY_MAX];
+    int shift, held;
+} kbd;
+
+/* One key event: value 1 a press, 2 its repeat, 0 the release. */
+static void key_event(unsigned code, int value)
+{
+    if (code >= KEY_MAX) {
+        return;
+    }
+    if (code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT) {
+        kbd.shift = value != 0;
+    } else if (value == 0) {
+        kbd.down[code] = 0;
+        key_send(code, "up", kbd.shift);
+    } else {
+        key_send(code, "down", kbd.shift);
+        if (value == 1) {
+            kbd.down[code] = 1;
+            key_send(code, "held", kbd.shift);
+        }
+    }
+    kbd.held = 0;
+    for (unsigned c = 0; c < KEY_MAX; c++) {
+        kbd.held |= kbd.down[c];
+    }
+}
+
+static void keys_tick(void)
+{
+    for (unsigned c = 0; c < KEY_MAX; c++) {
+        if (kbd.down[c]) {
+            key_send(c, "held", kbd.shift);
         }
     }
 }
@@ -481,9 +526,8 @@ static long now_ms(void)
 
 static void *keys_thread(void *unused)
 {
-    static uint8_t down[KEY_MAX];
-    int fd, shift = 0, held = 0;
     long tick = 0;
+    int fd;
 
     while ((fd = keyboard_open()) < 0) {
         sleep(1);
@@ -491,14 +535,10 @@ static void *keys_thread(void *unused)
     for (;;) {
         struct pollfd p = { .fd = fd, .events = POLLIN };
         struct input_event e;
-        long wait = held ? tick - now_ms() : -1;
+        long wait = kbd.held ? tick - now_ms() : -1;
 
-        if (held && wait <= 0) {
-            for (unsigned c = 0; c < KEY_MAX; c++) {
-                if (down[c]) {
-                    key_send(c, "held", shift);
-                }
-            }
+        if (kbd.held && wait <= 0) {
+            keys_tick();
             tick = now_ms() + KEY_TICK_MS;
             continue;
         }
@@ -508,24 +548,11 @@ static void *keys_thread(void *unused)
         if (read(fd, &e, sizeof(e)) != sizeof(e)) {
             break;
         }
-        if (e.type != EV_KEY || e.code >= KEY_MAX) {
-            continue;
-        }
-        if (e.code == KEY_LEFTSHIFT || e.code == KEY_RIGHTSHIFT) {
-            shift = e.value != 0;
-        } else if (e.value == 0) {
-            down[e.code] = 0;
-            key_send(e.code, "up", shift);
-        } else {
-            key_send(e.code, "down", shift);
+        if (e.type == EV_KEY) {
             if (e.value == 1) {
-                down[e.code] = 1;
-                tick = now_ms();
+                tick = now_ms() + KEY_TICK_MS;
             }
-        }
-        held = 0;
-        for (unsigned c = 0; c < KEY_MAX; c++) {
-            held |= down[c];
+            key_event(e.code, e.value);
         }
     }
     standin_log("standin keys: the keyboard went away\n");

@@ -9,8 +9,9 @@
 #
 # @PLAYER@, @PLAYER_UNIT@, @USB_NAME@ and @USB_MOUNT@ are the profile's
 # MODEL_PLAYER, MODEL_PLAYER_UNIT and MODEL_USB, here and in the files.
-# The stand-in itself (/usr/lib/cdj/standin.so) and its table
-# (/etc/cdj-standin.tbl) are added by image.py.
+# The stand-in itself (/usr/lib/cdj/standin.so), its table
+# (/etc/cdj-standin.tbl) and the player's key table (/etc/cdj-keys.tbl) are
+# added by image.py.
 
 dir   /usr/lib/cdj                                    0755
 file  /usr/lib/cdj/start-player.sh                    start-player.sh  0755
@@ -19,8 +20,11 @@ file  /etc/systemd/system/@PLAYER_UNIT@.d/cdj-vm.conf player.conf      0644
 file  /etc/asound.conf                                asound.conf      0644
 dir   /home/root/settings                             0755
 
-# X without the unit's pinning to core 5.
+# X without the unit's pinning to core 5, restarted if it fails, its errors
+# on the console.
 file  /etc/systemd/system/x11-only.sh                 x11-only.sh      0755
+dir   /etc/systemd/system/x11-only.service.d          0755
+file  /etc/systemd/system/x11-only.service.d/cdj-vm.conf x11.conf      0644
 # X in the panel's 1280x800 (both players of this family have that panel).
 # A host window offers its own size as the preferred mode, and this X can
 # neither add a mode with xrandr nor take touches in a taller one.

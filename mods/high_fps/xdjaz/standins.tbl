@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# XDJ-AZ EP147 v2.00, rows added to its stand-in table (linux/image.py).
+#
+# name           path                         kind       args
+#
+# MainDisplayUpdateTimer repaints the screen once two refreshes of the
+# panel's 59.24 Hz (a double in read-only data) have passed since its last
+# repaint: 29.6 frames a second at most, as on the unit. CDJ_GUI_FRAME_MS=<ms>
+# raises the rate so that two of its periods make one frame of <ms>, at most
+# one per panel refresh; 0 keeps the unit's own.
+xdjaz_frame      -                            refresh    at=0x31e6f88 hz=59.24 knob=CDJ_GUI_FRAME_MS every=2

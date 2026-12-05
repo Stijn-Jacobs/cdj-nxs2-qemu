@@ -13,11 +13,13 @@ it is unzipped, with nothing to install, and its archive.
                              generator with the core headers it compiles against
       runtime/python/        python-build-standalone, with Pillow, pyfatfs,
                              mido and python-rtmidi
-      runtime/qemu/          the three QEMUs from this machine's build trees
+      runtime/qemu/          the four QEMUs from this machine's build trees
                              (the SH emulators and the Linux players'
-                             qemu-system-aarch64), their libraries, and libc66x.so
-      runtime/linux/arm64/   the Linux players' guest kernel (Image, with the
-                             kernel.config it was built with) and stand-in
+                             qemu-system-aarch64 and qemu-system-arm), their
+                             libraries, and libc66x.so
+      runtime/linux/<arch>/  the Linux players' guest kernel (Image, with the
+                             kernel.config it was built with) and stand-in,
+                             for arm64 and for arm (the i.MX6 players)
       runtime/share/qemu/    QEMU's keymaps (in runtime/qemu/share/ on Windows),
                              without which its VNC server (the virtual deck
                              app's screen) will not start
@@ -29,8 +31,9 @@ are translations of the firmware's DSP program, so the user's machine builds
 them on first run with the bundled compiler. The QEMUs come from the build
 trees (./build.sh all vm); the Python and zig downloads are pinned and checked
 against their SHA-256. The guest kernel and stand-in come from --guest, a
-folder holding what ./build.sh linux makes (extract/linux by default): the
-release workflow builds them once, on Linux, for every package. The kernel is
+folder holding what ./build.sh linux makes for each guest arch
+(extract/linux by default): the release workflow builds them once, on Linux,
+for every package. The kernel is
 kernel.org's, unmodified; the package names its source tarball and carries
 its configuration (portable.txt, app/linux/kernel/, kernel.config).
 
@@ -57,7 +60,7 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 EMU = os.path.dirname(HERE)
 sys.path.insert(0, EMU)
-from launcher import conf, host, qemudata, zig  # noqa: E402
+from launcher import conf, host, qemudata, vm, zig  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 
 PBS_TAG, PYTHON_VERSION = "20260924", "3.12.14"
@@ -330,26 +333,31 @@ def check_display_qemu(runtime):
 
 
 def check_vm_qemu(runtime):
-    """The packaged qemu-system-aarch64 has the devices and the sound the
-    Linux players' launcher asks for: without one of them a player would only
-    fail on a user's machine, at its first start."""
-    exe = os.path.join(runtime, "qemu", "qemu-system-aarch64" + host.exe_suffix())
+    """Each of the Linux players' packaged QEMUs has the devices and the sound
+    their launcher asks for: without one of them a player would only fail on a
+    user's machine, at its first start."""
     sound = {host.WINDOWS: "sdl", host.MACOS: "coreaudio", host.LINUX: "pa"}[host.kind()]
-    devices = subprocess.run([exe, "-M", "virt", "-device", "help"], capture_output=True, text=True).stdout
-    audio = subprocess.run([exe, "-audiodev", "help"], capture_output=True, text=True).stdout.split()
-    lacking = [d for d in ("virtio-gpu-pci", "virtio-tablet-pci", "virtio-sound-pci", "virtio-serial-pci",
-                           "virtserialport", "virtio-blk-pci") if '"%s"' % d not in devices]
-    if sound not in audio:
-        lacking.append("the %s audio backend" % sound)
-    if lacking:
-        sys.exit("the packaged qemu-system-aarch64 lacks %s" % ", ".join(lacking))
+    for name, _native, _cpu in vm.ARCH.values():
+        exe = os.path.join(runtime, "qemu", name + host.exe_suffix())
+        devices = subprocess.run([exe, "-M", "virt", "-device", "help"], capture_output=True, text=True).stdout
+        audio = subprocess.run([exe, "-audiodev", "help"], capture_output=True, text=True).stdout.split()
+        lacking = [d for d in ("virtio-gpu-pci", "virtio-tablet-pci", "virtio-sound-pci", "virtio-serial-pci",
+                               "virtserialport", "virtio-blk-pci") if '"%s"' % d not in devices]
+        if sound not in audio:
+            lacking.append("the %s audio backend" % sound)
+        if lacking:
+            sys.exit("the packaged %s lacks %s" % (name, ", ".join(lacking)))
+
+
+GUEST_FILES = ("Image", "kernel.config", "standin.so")
 
 
 def add_guest(runtime, guest):
     """The guest kernel, its configuration and the stand-in of every guest
-    arch in `guest`; returns where the kernel's source is, for portable.txt."""
-    for arch in sorted(os.listdir(guest)):
-        for f in ("Image", "kernel.config", "standin.so"):
+    arch, from `guest`; returns where the kernel's source is, for
+    portable.txt. Both arches' kernels are built from the one pinned source."""
+    for arch in vm.ARCH:
+        for f in GUEST_FILES:
             _copy(os.path.join(guest, arch, f), os.path.join(runtime, "linux", arch, f))
     pin = conf.load(os.path.join(EMU, "linux", "kernel", "VERSION"))
     version = pin["LINUX_VERSION"]
@@ -458,6 +466,18 @@ FORBIDDEN_NAMES = ("*.upd", "*.img", "main_unpacked.bin", "gui_unpacked.bin", "f
                    "profile.txt")
 
 
+def check_guest(folder):
+    """Every guest arch's kernel and stand-in is in the unpacked package: a
+    Linux player of a missing arch would only fail on a user's machine."""
+    runtime = next((root for root, _, files in os.walk(folder) if "portable.txt" in files), None)
+    if runtime is None:
+        sys.exit("no runtime/portable.txt in %s" % folder)
+    lacking = [os.path.join("linux", arch, f) for arch in vm.ARCH for f in GUEST_FILES
+               if not os.path.isfile(os.path.join(runtime, "linux", arch, f))]
+    if lacking:
+        sys.exit("the package lacks the guest %s" % ", ".join(lacking))
+
+
 def check_clean(folder):
     """Fail if anything derived from Pioneer's firmware or DSP program is in
     the package, by name or by the firmware images' known SHA-256."""
@@ -544,9 +564,10 @@ def main():
             try:
                 unpack(archive, work)
                 check_clean(work)
+                check_guest(work)
             finally:
                 shutil.rmtree(work, ignore_errors=True)
-            print("%s: clean" % archive)
+            print("%s: clean, with every guest arch" % archive)
         return
     k, arch, pbs, zig_target = target()
     cc_kind = a.cc or ("mingw" if k == host.WINDOWS else "zig")

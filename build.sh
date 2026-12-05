@@ -16,17 +16,21 @@
 #           display  the display-board QEMU, qemu-system-sh4eb with the SH7269
 #                    (likewise)
 #           dsp      the DSP core library, libc66x.so, for the run-time JIT
-#           vm       for the Linux players: qemu-system-aarch64, stock QEMU
-#                    from the same source. Not part of all
-#           linux    for the Linux players: the arm64 guest kernel
-#                    (linux/kernel/) and the stand-in for their devices
-#                    (linux/standin/), into extract/linux/arm64/. Not part of all
+#           vm       for the Linux players: qemu-system-aarch64 and
+#                    qemu-system-arm, stock QEMU from the same source. Not
+#                    part of all
+#           linux    for the Linux players: the guest kernel of GUEST_ARCH
+#                    (arm64, the default, or arm; linux/kernel/) and the
+#                    stand-in for their devices (linux/standin/), into
+#                    extract/linux/<arch>/. The kernel only when its sources
+#                    changed since it was built. Not part of all
 #   env:    QEMU_BUILD / QEMU_EB_BUILD   build trees. Windows default
 #                                        /c/qemu-build-mingw[-eb]: they must be on
 #                                        the same drive as this source, on NTFS.
 #                                        Linux and macOS default ~/qemu-build[-eb|-vm].
 #           C66X_JIT_LIBDIR              where libc66x.so goes (~/build/c6x)
 #           LINUX_BUILD                  the guest kernel's build tree (~/linux-build)
+#           GUEST_ARCH                   the linux phase's guest arch (arm64)
 #           JOBS                         parallel make jobs for the DSP library
 #
 # The C66x DSP is interpreted except where native code has been compiled for
@@ -129,9 +133,19 @@ phase_vm() {
 
 phase_linux() {
     local arch="${GUEST_ARCH:-arm64}"
+    local out="$CDJ_ROOT/extract/linux/$arch"
     echo "== building the $arch guest kernel and stand-in for the Linux players"
-    bash "$E/linux/kernel/build_kernel.sh" "$arch" "${LINUX_BUILD:-$HOME/linux-build}" "$CDJ_ROOT/extract/linux/$arch/Image"
-    bash "$E/linux/standin/build.sh" "$arch" "$CDJ_ROOT/extract/linux/$arch/standin.so"
+    # The kernel takes 10-30 minutes even when nothing changed, the stand-in seconds.
+    if [ ! -f "$out/Image" ] || cdj_guest_stale "$out/Image" "$arch"; then
+        bash "$E/linux/kernel/build_kernel.sh" "$arch" "${LINUX_BUILD:-$HOME/linux-build}" "$out/Image"
+        # shellcheck disable=SC2046
+        cdj_source_stamp "$E" $(cdj_guest_sources Image "$arch") > "$out/Image.stamp"
+    else
+        echo "== $out/Image is up to date"
+    fi
+    bash "$E/linux/standin/build.sh" "$arch" "$out/standin.so"
+    # shellcheck disable=SC2046
+    cdj_source_stamp "$E" $(cdj_guest_sources standin.so "$arch") > "$out/standin.so.stamp"
 }
 
 [ "$#" -gt 0 ] || set -- all

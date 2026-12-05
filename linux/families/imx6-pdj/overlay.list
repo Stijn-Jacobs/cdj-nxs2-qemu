@@ -10,8 +10,8 @@
 # @PLAYER@ (the player and its arguments), @USB_NAME@ and @USB_MOUNT@ and
 # @BOARD_REVISION@ are the profile's MODEL_PLAYER, MODEL_USB and
 # MODEL_BOARD_REVISION, here and in the files. The stand-in itself
-# (/usr/lib/cdj/standin.so) and its table (/etc/cdj-standin.tbl) are added by
-# image.py.
+# (/usr/lib/cdj/standin.so), its table (/etc/cdj-standin.tbl) and the
+# player's key table (/etc/cdj-keys.tbl) are added by image.py.
 
 # busybox init, as on the unit, from the initramfs; its inittab runs the
 # start script instead of the unit's rc scripts and their NAND mounts.

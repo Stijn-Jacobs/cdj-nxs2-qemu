@@ -1,7 +1,8 @@
 # The Linux players' build from source, as setup.sh runs it, on every host the
-# emulator supports: the VM's QEMU (./build.sh vm), the guest kernel and the
-# stand-in (./build.sh linux). Runs when they or their scripts change, or by
-# hand. Nothing from Pioneer DJ / AlphaTheta is needed or made.
+# emulator supports: the VM's QEMUs (./build.sh vm), the guest kernel and the
+# stand-in (./build.sh linux; the i.MX6 players' GUEST_ARCH=arm on Linux
+# only). Runs when they or their scripts change, or by hand. Nothing from
+# Pioneer DJ / AlphaTheta is needed or made.
 name: linux-lane
 
 on:
@@ -66,5 +67,8 @@ jobs:
           root="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")"
           export QEMU_VM_BUILD="$root/qemu-build-vm" LINUX_BUILD="$root/linux" JOBS=4
           bash build.sh vm linux
+          # The arm guest builds with the same scripts; once, on the cheapest
+          # runner, is enough to keep it building.
+          if [ "$RUNNER_OS" = Linux ]; then GUEST_ARCH=arm bash build.sh linux; fi
       - name: What was built
-        run: ls -l extract/linux/arm64/
+        run: ls -l extract/linux/*/

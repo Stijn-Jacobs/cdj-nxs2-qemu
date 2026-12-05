@@ -174,9 +174,10 @@ def test_the_xdjxz_is_a_linux_player_whose_root_file_system_is_in_its_update():
     m = model.load("xdjxz")
     assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "imx6-pdj", "i.MX6")
     assert (m.guest_arch, m.guest_mem, m.guest_smp) == ("arm", "1G", "4")
-    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs"])
+    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs", "bootlogo"])
     assert m.linux_rootfs[0] == "images/rootfs.cramfs:/"
-    assert m.images == ("initramfs.cpio",)
+    assert m.linux_kernel == "images/uImage"
+    assert m.images == ("initramfs.cpio", "bootlogo.ppm")
     assert m.usb == ("usb1", "/media/usb1/sda1")
 
 
@@ -185,9 +186,9 @@ def test_the_xdjxz_is_a_linux_player_whose_root_file_system_is_in_its_update():
 def test_the_other_imx6_players_share_the_xdjxz_family(mid, revision, screen):
     m = model.load(mid)
     assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "imx6-pdj", "i.MX6")
-    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs"])
-    assert m.linux_rootfs == model.load("xdjxz").linux_rootfs
-    assert (m.board_revision, m.screen, m.images) == (revision, screen, ("initramfs.cpio",))
+    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs", "bootlogo"])
+    assert (m.linux_rootfs, m.linux_kernel) == (model.load("xdjxz").linux_rootfs, "images/uImage")
+    assert (m.board_revision, m.screen, m.images) == (revision, screen, ("initramfs.cpio", "bootlogo.ppm"))
 
 
 def test_a_profile_overrides_its_family(tmp_path, monkeypatch):

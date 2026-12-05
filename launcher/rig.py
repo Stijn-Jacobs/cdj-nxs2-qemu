@@ -248,6 +248,20 @@ def rig_env(env, tag, ndecks, frames):
     return dhcp
 
 
+def raise_priority(lay, env, tag):
+    """PRIO=AboveNormal|High|Normal: Windows priority class for every QEMU
+    this start runs. A busy desktop otherwise keeps the vCPUs off the CPU."""
+    prio = nonempty(env, "PRIO", "AboveNormal")
+    if host.is_windows() and prio != "Normal":
+        ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
+                          "powershell.exe")
+        with open(os.path.join(lay.tmp, "%s-prio.txt" % tag), "wb") as log:
+            subprocess.Popen([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                              os.path.join(lay.run, "raise_priority.ps1"), "-Seconds", "0", "-Class", prio],
+                             stdout=log, stderr=subprocess.STDOUT)
+        chain.say("[%s] QEMU priority %s (PRIO=Normal to disable; log /tmp/%s-prio.txt)" % (tag, prio, tag))
+
+
 def main(argv):
     tag = argv[0] if argv else "show"
     frames = argv[1] if len(argv) > 1 else "120"
@@ -263,17 +277,7 @@ def main(argv):
         with open(os.path.join(lay.tmp, "cdj-%s-dhcpd.log" % tag), "wb") as log:
             helpers.append(subprocess.Popen(host.python_argv() + [
                 os.path.join(lay.scripts, "net", "dhcp_server.py"), group], stdout=log, stderr=subprocess.STDOUT))
-    # PRIO=AboveNormal|High|Normal: Windows priority class for the rig's
-    # QEMUs. A busy desktop otherwise keeps MAIN's vCPU off the CPU.
-    prio = nonempty(env, "PRIO", "AboveNormal")
-    if host.is_windows() and prio != "Normal":
-        ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
-                          "powershell.exe")
-        with open(os.path.join(lay.tmp, "%s-prio.txt" % tag), "wb") as log:
-            subprocess.Popen([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                              os.path.join(lay.run, "raise_priority.ps1"), "-Seconds", "0", "-Class", prio],
-                             stdout=log, stderr=subprocess.STDOUT)
-        chain.say("[%s] QEMU priority %s (PRIO=Normal to disable; log /tmp/%s-prio.txt)" % (tag, prio, tag))
+    raise_priority(lay, env, tag)
     if cdj_model.load().tablet_peer:
         if group and not group.startswith("tap:"):
             with open(os.path.join(lay.tmp, "cdj-%s-tablet.log" % tag), "wb") as log:

@@ -43,6 +43,42 @@ On the CDJ-2000 and CDJ-2000NXS most of these keys come from the firmware's own
 key table and have not all been tried on a running deck yet; the deck's log
 marks those `[unverified]` when pressed.
 
+### The XDJ-AZ and the other Linux players
+
+A Linux player's window takes the keyboard too: the player's stand-in in the
+virtual machine plays each key on the front panel, so it works in the plain
+QEMU window on every host (macOS included) and over VNC. A one-deck player
+takes the table above. An all-in-one has two decks in one window, so one
+`Space` cannot say which deck to play: each side's deck has a hand of its own,
+and both can be played at once.
+
+| left deck | right deck | does |
+|---|---|---|
+| `X` | `.` | PLAY/PAUSE |
+| `Z` | `,` | CUE (held) |
+| `C` | `/` | SYNC |
+| `V` | `M` | MASTER |
+| `R` | `P` | SLIP |
+| `A` / `S` | `K` / `L` | nudge slower / faster while held (`Shift` for more) |
+| `D` / `F` | `H` / `J` | TRACK previous / next |
+| `Q` / `W` / `E` | `U` / `I` / `O` | LOOP IN / OUT / RELOOP |
+
+| key | does |
+|---|---|
+| `↑` / `↓`, `PgUp` / `PgDn` | turn the browse knob, one or ten rows |
+| `Enter` / `→` | push the knob |
+| `Esc` / `←` / `Backspace` | BACK |
+| `B` | BROWSE |
+| `1`-`4` | LOAD to deck 1-4 |
+| `F1` / `F3` | the left side plays deck 1 / deck 3 (four-deck players) |
+| `F2` / `F4` | the right side plays deck 2 / deck 4 |
+| `5` / `6` / `7` | crossfader left / centre / right |
+
+The keys come from the table in `midi/cdj_actions.py` (`KEYS` for one deck,
+`TWO_DECK_KEYS` for two), and each player takes the rows whose action its
+`midi/<model>_actions.py` has, so a player gets keys once its panel fields
+are mapped there. So far that is the XDJ-AZ.
+
 The keyboard is not the only way in. The tempo fader, the jog and the other
 controls a player's keyboard map lacks are on its face in the
 [virtual deck app](#virtual-deck), and the feature matrix in the

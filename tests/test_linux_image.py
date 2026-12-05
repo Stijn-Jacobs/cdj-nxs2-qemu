@@ -76,10 +76,14 @@ def test_the_overlay_is_the_family_manifest_filled_in_for_the_model(xdjaz, stand
     assert start[0] == stat.S_IFREG | 0o755
     assert b"exec /home/root/pdj/EP147" in start[1]
     assert b"/run/cdj/udev_usb1" in start[1] and b"mount /media/usb/sda1 vfat" in start[1]
+    # The settings outlast the run, on the eMMC image; X comes back if it fails.
+    assert b"mount --bind /mnt/settings /home/root/settings" in start[1]
+    assert b"Restart=on-failure" in got["etc/systemd/system/x11-only.service.d/cdj-vm.conf"][1]
     for name, (_, data) in got.items():
         assert not any(p in name.encode() + data for p in (b"@PLAYER", b"@USB_", b"@BOARD")), name
     assert got["etc/cdj-standin.tbl"][1].decode() == image.standin_table(
-        image.family_dir(xdjaz.linux_family), xdjaz.standins)
+        image.family_dir(xdjaz.linux_family), xdjaz.standins) + image.mod_table("xdjaz")
+    assert got["etc/cdj-keys.tbl"][1].decode() == image.cdj_actions.key_table("xdjaz")
     # Same profile, same stand-in: the same bytes, on any host.
     assert image.overlay(xdjaz, standin_so) == image.overlay(xdjaz, standin_so)
 
@@ -106,8 +110,7 @@ def test_guest_initrd_is_the_initramfs_then_the_overlay(xdjaz, standin_so, tmp_p
 
 
 def test_the_xdjaz_paces_its_screen_by_the_high_fps_knob(xdjaz):
-    rows = [line.split() for line in image.standin_table(image.family_dir(xdjaz.linux_family),
-                                                          xdjaz.standins).splitlines()]
+    rows = [line.split() for line in image.mod_table(xdjaz.id).splitlines()]
     frame = next(r for r in rows if r[2] == "refresh")
     assert dict(a.split("=", 1) for a in frame[3:]) == {"at": "0x31e6f88", "hz": "59.24", "knob": "CDJ_GUI_FRAME_MS",
                                                         "every": "2"}
@@ -161,6 +164,20 @@ def test_the_xdjxz_overlay_starts_the_player_from_busybox_init(xdjxz, standin_so
     assert b"disable-module=gal" in got["usr/etc/directfbrc"][1]
     for name, (_, data) in got.items():
         assert not any(p in name.encode() + data for p in (b"@PLAYER", b"@USB_", b"@BOARD")), name
+
+
+def test_the_boot_logo_is_drawn_top_left_on_a_black_screen_sized_frame(xdjxz, standin_so, tmp_path):
+    ppm = tmp_path / "bootlogo.ppm"
+    ppm.write_bytes(b"P6\n2 1\n255\n" + bytes([10, 20, 30, 40, 50, 60]))
+    frame = image.boot_logo_frame(str(ppm), "3x2")
+    assert frame == bytes([30, 20, 10, 0, 60, 50, 40, 0] + [0] * 16)
+
+    (tmp_path / "initramfs.cpio").write_bytes(b"070701" + b"0" * 102 + b"\0\0")
+    ppm.write_bytes(b"P6\n800 480\n255\n" + bytes(800 * 480 * 3))
+    image.guest_initrd(xdjxz, str(tmp_path), standin_so)
+    got = cpio_entries((tmp_path / "overlay.cpio").read_bytes())
+    assert got["usr/lib/cdj/bootlogo.fb"] == (stat.S_IFREG | 0o644, bytes(800 * 480 * 4))
+    assert "usr/lib/cdj/bootlogo.fb" not in cpio_entries(image.overlay(xdjxz, standin_so))
 
 
 @pytest.mark.parametrize("mid,sizes,crcs", [

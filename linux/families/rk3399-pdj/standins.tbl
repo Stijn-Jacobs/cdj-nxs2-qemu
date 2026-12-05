@@ -58,12 +58,6 @@ xdjaz_standby    -                            patch      at=0x232db80 prev=0x17f
 # the original.
 xdjaz_vsync      -                            patch      at=0x229c3c8 prev=0x910123f4 old=0xf00032e1 new=0x17fffffa
 xdjaz_vsync      -                            patch      at=0x229c3c4 prev=0xd65f03c0 old=0x910123f4 new=0x2f00e408
-# The high_fps mod. MainDisplayUpdateTimer repaints the screen once two
-# refreshes of the panel's 59.24 Hz (a double in read-only data) have passed
-# since its last repaint: 29.6 frames a second at most, as on the unit.
-# CDJ_GUI_FRAME_MS=<ms> raises the rate so that two of its periods make one
-# frame of <ms>, at most one per panel refresh; 0 keeps the unit's own.
-xdjaz_frame      -                            refresh    at=0x31e6f88 hz=59.24 knob=CDJ_GUI_FRAME_MS every=2
 #
 # The same two in CDJ-3000X EP145 v1.40. Its engine runs at 96 kHz, a
 # constant beside the block that the player's track timing also assumes, so
