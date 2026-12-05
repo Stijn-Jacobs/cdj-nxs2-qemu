@@ -1,19 +1,19 @@
 # Your data: firmware images, the USB image, the QEMU source and build trees.
-extract/
-notes/
-qemu-src/
+/extract/
+/notes/
+/qemu-src/
 # ./setup.sh output: your saved setup, build logs, a private Python venv,
 # the tools it downloads (baken).
-cdj.conf
-logs/
-.venv/
-tools/
+/cdj.conf
+/logs/
+/.venv/
+/tools/
 __pycache__/
 *.pyc
 
 # Local build trees and run output.
-qemu-build/
-qemu-build-eb/
-build/
-runs/
-env.sh
+/qemu-build/
+/qemu-build-eb/
+/build/
+/runs/
+/env.sh
