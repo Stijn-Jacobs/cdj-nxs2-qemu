@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# What the overlay adds to the player's own root file system, written into
+# overlay.cpio by linux/image.py: the kernel unpacks it after the firmware's
+# initramfs, so these entries win. Owner root, the modes given.
+#
+#   dir   <path> <mode>
+#   file  <path> <file in overlay/> <mode>
+#   slink <path> <target>
+#
+# @PLAYER@, @PLAYER_UNIT@, @USB_NAME@ and @USB_MOUNT@ are the profile's
+# MODEL_PLAYER, MODEL_PLAYER_UNIT and MODEL_USB, here and in the files.
+# The stand-in itself (/usr/lib/cdj/standin.so) and its table
+# (/etc/cdj-standin.tbl) are added by image.py.
+
+dir   /usr/lib/cdj                                    0755
+file  /usr/lib/cdj/start-player.sh                    start-player.sh  0755
+dir   /etc/systemd/system/@PLAYER_UNIT@.d             0755
+file  /etc/systemd/system/@PLAYER_UNIT@.d/cdj-vm.conf player.conf      0644
+file  /etc/asound.conf                                asound.conf      0644
+dir   /home/root/settings                             0755
+
+# X without the unit's pinning to core 5.
+file  /etc/systemd/system/x11-only.sh                 x11-only.sh      0755
+# X in the panel's 1280x800 (both players of this family have that panel).
+# A host window offers its own size as the preferred mode, and this X can
+# neither add a mode with xrandr nor take touches in a taller one.
+file  /etc/X11/xorg.conf.d/20-modesetting.conf        xorg-panel.conf  0644
+
+# Units for hardware the virtual machine does not have: the clock chip, the
+# USB gadget port, the Ethernet switch and Wi-Fi, the eMMC partitions, the
+# vendor settings and the core pinning.
+slink /etc/systemd/system/fix-clock.service           /dev/null
+slink /etc/systemd/system/start-usb-gadget.service    /dev/null
+slink /etc/systemd/system/start-ethernet0.service     /dev/null
+slink /etc/systemd/system/enable-eth-hub.service      /dev/null
+slink /etc/systemd/system/start-mlan0.service         /dev/null
+slink /etc/systemd/system/wpa_supplicant.service      /dev/null
+slink /etc/systemd/system/emmc-fs.service             /dev/null
+slink /etc/systemd/system/pre-setting.service         /dev/null
+slink /etc/systemd/system/set-affinity.service        /dev/null
+# The CDJ-3000X's reset of its Wi-Fi SDIO module, and two programs of its own
+# it starts 30 s into boot, pinned to cores 0-3; the 3000X has only been run
+# with all three off.
+slink /etc/systemd/system/enable-mlan.service         /dev/null
+slink /etc/systemd/system/NexusPortTP.service         /dev/null
+slink /etc/systemd/system/LnkNewImx.service           /dev/null

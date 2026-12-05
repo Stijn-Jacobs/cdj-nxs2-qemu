@@ -18,9 +18,14 @@ DISPLAY_UPD_IMAGE = "display.upd"
 
 # Checked in this order, so a missing one is reported the same way cdj_model.sh
 # reports it: the first field a profile leaves out, not every one of them.
-REQUIRED = ("MODEL_TITLE", "MODEL_MAIN_MACHINE", "MODEL_EXTRACT", "MODEL_FW_VERSION",
-            "MODEL_UPD", "MODEL_UPD_SHA256", "MODEL_MAIN_SECTION", "MODEL_MAIN_LZSS",
-            "MODEL_MAIN_BASE", "MODEL_FW_STEPS")
+REQUIRED = {
+    "sh": ("MODEL_TITLE", "MODEL_MAIN_MACHINE", "MODEL_EXTRACT", "MODEL_FW_VERSION",
+           "MODEL_UPD", "MODEL_UPD_SHA256", "MODEL_MAIN_SECTION", "MODEL_MAIN_LZSS",
+           "MODEL_MAIN_BASE", "MODEL_FW_STEPS"),
+    "linux": ("MODEL_TITLE", "MODEL_LINUX_FAMILY", "MODEL_EXTRACT", "MODEL_FW_VERSION",
+              "MODEL_UPD", "MODEL_UPD_SHA256", "MODEL_CONTAINER", "MODEL_LINUX_KERNEL",
+              "MODEL_FW_STEPS", "MODEL_GUEST_ARCH", "MODEL_PLAYER", "MODEL_PLAYER_UNIT"),
+}
 
 # A field starts at the beginning of a line; its value runs to the next one
 # (or the end of the file), which lets MODEL_EXPECTED hold several lines
@@ -64,11 +69,24 @@ def list_models():
     return sorted(ids, key=lambda m: (m != DEFAULT, -_released(m)))
 
 
+def _family_values(name):
+    """A Linux family's family.conf, which the model's own fields override."""
+    from linux import image
+
+    path = os.path.join(image.family_dir(name), "family.conf")
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        return parse(f.read())
+
+
 class Model:
     def __init__(self, model_id, values):
         self.id = model_id
         self.title = values["MODEL_TITLE"]
-        self.main_machine = values["MODEL_MAIN_MACHINE"]
+        self.family = values.get("MODEL_FAMILY", "")
+        self.platform = values.get("MODEL_PLATFORM") or "sh"
+        self.main_machine = values.get("MODEL_MAIN_MACHINE", "")
         self.main_arch = values.get("MODEL_MAIN_ARCH") or "sh4"
         self.main_boot = values.get("MODEL_MAIN_BOOT") or "kernel"
         self.main_flash = values.get("MODEL_MAIN_FLASH") or "flash.bin"
@@ -81,12 +99,12 @@ class Model:
         self.fw_version = values["MODEL_FW_VERSION"]
         self.upd = values["MODEL_UPD"].split()
         self.upd_sha256 = values["MODEL_UPD_SHA256"].split()
-        self.main_section = values["MODEL_MAIN_SECTION"]
+        self.main_section = values.get("MODEL_MAIN_SECTION", "")
         self.gui_section = values.get("MODEL_GUI_SECTION") or "1"
-        self.main_lzss = values["MODEL_MAIN_LZSS"]
+        self.main_lzss = values.get("MODEL_MAIN_LZSS", "")
         self.main_packed = (values.get("MODEL_MAIN_PACKED")
                             or "section%s.sparse.bin %s" % (self.main_section, self.main_lzss)).split()
-        self.main_base = int(values["MODEL_MAIN_BASE"], 0)
+        self.main_base = int(values["MODEL_MAIN_BASE"], 0) if values.get("MODEL_MAIN_BASE") else None
         self.ram_snapshot = values.get("MODEL_RAM_SNAPSHOT", "")
         self.update_window_end = int(values["MODEL_UPDATE_WINDOW_END"], 0) if values.get("MODEL_UPDATE_WINDOW_END") else None
         self.fw_steps = values["MODEL_FW_STEPS"].split()
@@ -94,7 +112,7 @@ class Model:
         self.display_flash = values.get("MODEL_DISPLAY_FLASH", "")
         self.launch = values.get("MODEL_LAUNCH") or "rig"
         self.build = (values.get("MODEL_BUILD", "").split()
-                      or (["main", "display", "dsp"] if self.launch == "rig" else ["main"]))
+                      or {"rig": ["main", "display", "dsp"], "vm": ["vm", "linux"]}.get(self.launch, ["main"]))
         self.app_face = values.get("MODEL_APP_FACE", "")
         self.dsp_idle = values.get("MODEL_DSP_IDLE", "")
         self.dsp_idle_knob = values.get("MODEL_DSP_IDLE_KNOB") or "CDJ_C6747_IDLE"
@@ -109,6 +127,22 @@ class Model:
         self.rig_env = dict(w.split("=", 1) for w in values.get("MODEL_RIG_ENV", "").split())
         self.expected = tuple(tuple(line.split(None, 1))
                               for line in values.get("MODEL_EXPECTED", "").splitlines() if line.strip())
+        # A Linux player (MODEL_PLATFORM=linux, MODEL_LAUNCH=vm).
+        self.linux_family = values.get("MODEL_LINUX_FAMILY", "")
+        self.key = values.get("MODEL_KEY") or "none"
+        self.linux_kernel = values.get("MODEL_LINUX_KERNEL", "")
+        self.guest_arch = values.get("MODEL_GUEST_ARCH", "")
+        self.guest_mem = values.get("MODEL_GUEST_MEM", "")
+        self.guest_smp = values.get("MODEL_GUEST_SMP", "")
+        self.player = values.get("MODEL_PLAYER", "")
+        self.player_unit = values.get("MODEL_PLAYER_UNIT", "")
+        self.standins = values.get("MODEL_STANDINS", "").split()
+        self.screen = values.get("MODEL_SCREEN", "")
+        self.usb = tuple(values.get("MODEL_USB", "").split())
+
+    @property
+    def is_linux(self):
+        return self.platform == "linux"
 
     @property
     def flash_options(self):
@@ -181,12 +215,22 @@ def load(model_id=None):
         raise ModelError("unknown model '%s'; known: %s" % (model_id, "".join(m + " " for m in list_models())))
     with open(path, encoding="utf-8") as f:
         values = parse(f.read())
-    for v in REQUIRED:
+    platform = values.get("MODEL_PLATFORM") or "sh"
+    if platform not in REQUIRED:
+        raise ModelError("model profile %s: MODEL_PLATFORM is '%s', not sh or linux" % (path, platform))
+    if platform == "linux" and values.get("MODEL_LINUX_FAMILY"):
+        family = _family_values(values["MODEL_LINUX_FAMILY"])
+        if family is None:
+            raise ModelError("model profile %s: no Linux family '%s' in linux/families/"
+                             % (path, values["MODEL_LINUX_FAMILY"]))
+        values = dict(family, **values)
+    for v in REQUIRED[platform]:
         if not values.get(v):
             raise ModelError("model profile %s does not set %s" % (path, v))
     launch = values.get("MODEL_LAUNCH") or "rig"
-    if launch not in ("rig", "deck"):
-        raise ModelError("model profile %s: MODEL_LAUNCH is '%s', not rig or deck" % (path, launch))
+    if launch not in (("vm",) if platform == "linux" else ("rig", "deck")):
+        raise ModelError("model profile %s: MODEL_LAUNCH is '%s', not %s"
+                         % (path, launch, "vm" if platform == "linux" else "rig or deck"))
     # The rig starts the CDJ-2000NXS2's machines, and a deck model sharing
     # extract/ would overwrite the NXS2's firmware.
     if launch == "rig" and values["MODEL_MAIN_MACHINE"] != "cdj2000nxs2":

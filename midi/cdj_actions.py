@@ -129,6 +129,10 @@ class JogAction(Action):
         mask = self.MOV | (self.ROUND_FWD if value > 0 else 0)
         return f"0x{self.OFF:02x}:{mask}:{dur_ms}:or"
 
+    def platter(self, nominal_tps=160.0, pulses_per_tick=48):
+        """The per-deck state the bridge feeds this platter's ticks into."""
+        return Platter(nominal_tps, pulses_per_tick)
+
 
 class Platter:
     """One deck's platter as the NXS2 panel CPU reports it: position + period.
@@ -177,18 +181,25 @@ class Platter:
         self.count = (self.count + delta * self.pulses_per_tick) & 0xFFFF
         self.ticks.append((now, delta))
 
-    def datagrams(self, now, dur_ms=150):
-        """The report fields to (re)send now, or [] when nothing changed."""
+    def motion(self, now):
+        """(net ticks, ticks per second) over the recent window, or None once stopped."""
         self.ticks = [(t, d) for t, d in self.ticks if now - t <= self.WINDOW_S]
         if not self.ticks or now - self.ticks[-1][0] > self.STOP_S:
+            return None
+        return (sum(d for _, d in self.ticks),
+                sum(abs(d) for _, d in self.ticks) / self.WINDOW_S)
+
+    def datagrams(self, now, dur_ms=150):
+        """The report fields to (re)send now, or [] when nothing changed."""
+        motion = self.motion(now)
+        if motion is None:
             if not self.moving:
                 return []
             self.moving = False
             return [f"0x{self.period_off:02x}:0:0:lvl",
                     f"0x{self.period_off + 1:02x}:0:0:lvl"]
         self.moving = True
-        net = sum(d for _, d in self.ticks)
-        rate = sum(abs(d) for _, d in self.ticks) / self.WINDOW_S
+        net, rate = motion
         period = int(round(self.nominal_period * self.nominal_tps / max(rate, 1e-3)))
         period = max(1, min(0xFFFE, period))
         self.last_rate, self.last_period = rate, period
@@ -388,11 +399,16 @@ def resolve(name, spec=None, model=None):
     reports elsewhere.
     """
     spec = spec or {}
+    model = model or os.environ.get("CDJ_MODEL", "")
+    if model == "xdjaz":
+        # The XDJ-AZ has no CDJ panel report; its actions name sub-CPU frame fields.
+        import xdjaz_actions
+        return xdjaz_actions.resolve(name)
     if name == "touch_tap":
         base = ACTIONS[name]
         return TouchTapAction(name, base.status,
                               spec.get("x", 400), spec.get("y", 240))
-    moved = MODEL_ACTIONS.get(model or os.environ.get("CDJ_MODEL", ""), {})
+    moved = MODEL_ACTIONS.get(model, {})
     if name in moved:
         return moved[name]
     if name in ACTIONS:

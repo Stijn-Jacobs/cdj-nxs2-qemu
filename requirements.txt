@@ -56,3 +56,8 @@ mutagen>=1.45
 # audioread) is tens of megabytes beyond numpy alone for what only needs a
 # whole-track BPM and one beat's timestamp.
 numpy>=1.24
+
+# A Linux player's encrypted update (the XDJ-AZ): linux/unpack/ decrypts it
+# with AES from cryptography, during setup's firmware step only. Tested with
+# 46.0 and 48.0.
+cryptography>=3.1

@@ -3,7 +3,7 @@
 """Build the portable program for this machine's OS: a folder that runs where
 it is unzipped, with nothing to install, and its archive.
 
-  usage: python packaging/package.py [--out dist] [--cache DIR] [--cc zig|mingw] [--keep-folder]
+  usage: python packaging/package.py [--out dist] [--cache DIR] [--cc zig|mingw] [--guest DIR] [--keep-folder]
          python packaging/package.py --check <archive>...
 
   CDJ-Emulator/
@@ -13,8 +13,11 @@ it is unzipped, with nothing to install, and its archive.
                              generator with the core headers it compiles against
       runtime/python/        python-build-standalone, with Pillow, pyfatfs,
                              mido and python-rtmidi
-      runtime/qemu/          the two QEMUs from this machine's build trees,
-                             their libraries, and libc66x.so
+      runtime/qemu/          the three QEMUs from this machine's build trees
+                             (the SH emulators and the Linux players'
+                             qemu-system-aarch64), their libraries, and libc66x.so
+      runtime/linux/arm64/   the Linux players' guest kernel (Image, with the
+                             kernel.config it was built with) and stand-in
       runtime/share/qemu/    QEMU's keymaps (in runtime/qemu/share/ on Windows),
                              without which its VNC server (the virtual deck
                              app's screen) will not start
@@ -24,8 +27,12 @@ it is unzipped, with nothing to install, and its archive.
 Nothing from Pioneer DJ / AlphaTheta goes in, and no DSP module either: those
 are translations of the firmware's DSP program, so the user's machine builds
 them on first run with the bundled compiler. The QEMUs come from the build
-trees (./build.sh); the Python and zig downloads are pinned and checked
-against their SHA-256.
+trees (./build.sh all vm); the Python and zig downloads are pinned and checked
+against their SHA-256. The guest kernel and stand-in come from --guest, a
+folder holding what ./build.sh linux makes (extract/linux by default): the
+release workflow builds them once, on Linux, for every package. The kernel is
+kernel.org's, unmodified; the package names its source tarball and carries
+its configuration (portable.txt, app/linux/kernel/, kernel.config).
 
 --cc: zig on every OS (the default off Windows), or on Windows MSYS2's own
 mingw gcc, which builds modules against msvcrt like the MINGW64 QEMU; a
@@ -61,7 +68,7 @@ PY_PACKAGES = ["Pillow", "pyfatfs", "setuptools<81", "mido", "python-rtmidi", "p
 # The parts of emulator/ the program runs. hw/cdj/c6x contributes only the
 # code generator and the headers generated modules include. models/ is the
 # firmware profiles firmware.py reads by name.
-APP_TREES = ["launcher", "app", "midi", "mods", "scripts", "models"]
+APP_TREES = ["launcher", "app", "midi", "mods", "scripts", "models", "linux"]
 C6X = os.path.join("hw", "cdj", "c6x")
 # c14_jitgen.py's flags, as it passes them to the compiler.
 JIT_FLAGS = ["-O2", "-std=gnu11", "-fPIC", "-fvisibility=hidden", "-ffp-contract=off", "-frounding-math",
@@ -265,13 +272,15 @@ def add_qemu(runtime, lay):
     main_dir = os.environ.get("QEMU_BUILD") or values.get("QEMU_BUILD") or (
         "/c/qemu-build-mingw" if host.is_windows() else os.path.join(host.home(), "qemu-build"))
     eb_dir = os.environ.get("QEMU_EB_BUILD") or values.get("QEMU_EB_BUILD") or main_dir + "-eb"
+    vm_dir = os.environ.get("QEMU_VM_BUILD") or main_dir + "-vm"
     sfx = host.exe_suffix()
     bins = [os.path.join(host.native(main_dir), "qemu-system-sh4" + sfx),
-            os.path.join(host.native(eb_dir), "qemu-system-sh4eb" + sfx)]
+            os.path.join(host.native(eb_dir), "qemu-system-sh4eb" + sfx),
+            os.path.join(host.native(vm_dir), "qemu-system-aarch64" + sfx)]
     lib = os.path.join(os.environ.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x"), "libc66x.so")
     for f in bins + [lib]:
         if not os.path.isfile(f):
-            sys.exit("%s is missing: build it first (./build.sh main display dsp)" % f)
+            sys.exit("%s is missing: build it first (./build.sh main display dsp vm)" % f)
     q = os.path.join(runtime, "qemu")
     os.makedirs(q)
     for f in bins + [lib]:
@@ -320,6 +329,34 @@ def check_display_qemu(runtime):
         return
     sys.exit("the packaged display QEMU did not start its VNC server (exit %s):\n%s"
              % (p.returncode, out.decode("utf-8", "replace")))
+
+
+def check_vm_qemu(runtime):
+    """The packaged qemu-system-aarch64 has the devices and the sound the
+    Linux players' launcher asks for: without one of them a player would only
+    fail on a user's machine, at its first start."""
+    exe = os.path.join(runtime, "qemu", "qemu-system-aarch64" + host.exe_suffix())
+    sound = {host.WINDOWS: "sdl", host.MACOS: "coreaudio", host.LINUX: "pa"}[host.kind()]
+    devices = subprocess.run([exe, "-M", "virt", "-device", "help"], capture_output=True, text=True).stdout
+    audio = subprocess.run([exe, "-audiodev", "help"], capture_output=True, text=True).stdout.split()
+    lacking = [d for d in ("virtio-gpu-pci", "virtio-tablet-pci", "virtio-sound-pci", "virtio-serial-pci",
+                           "virtserialport", "virtio-blk-pci") if '"%s"' % d not in devices]
+    if sound not in audio:
+        lacking.append("the %s audio backend" % sound)
+    if lacking:
+        sys.exit("the packaged qemu-system-aarch64 lacks %s" % ", ".join(lacking))
+
+
+def add_guest(runtime, guest):
+    """The guest kernel, its configuration and the stand-in of every guest
+    arch in `guest`; returns where the kernel's source is, for portable.txt."""
+    for arch in sorted(os.listdir(guest)):
+        for f in ("Image", "kernel.config", "standin.so"):
+            _copy(os.path.join(guest, arch, f), os.path.join(runtime, "linux", arch, f))
+    pin = conf.load(os.path.join(EMU, "linux", "kernel", "VERSION"))
+    version = pin["LINUX_VERSION"]
+    return "%s https://cdn.kernel.org/pub/linux/kernel/v%s.x/linux-%s.tar.xz sha256 %s" % (
+        version, version.split(".")[0], version, pin["LINUX_SHA256"])
 
 
 def _bundle_dylibs(q, files):
@@ -498,6 +535,8 @@ def main():
     ap.add_argument("--out", default=os.path.join(EMU, "dist"))
     ap.add_argument("--cache", default=os.path.join(os.path.expanduser("~"), ".cache", "cdj-packaging"))
     ap.add_argument("--cc", choices=("zig", "mingw"))
+    ap.add_argument("--guest", default=os.path.join(Layout().extract, "linux"),
+                    help="the guest kernel and stand-in, one folder per guest arch (./build.sh linux)")
     ap.add_argument("--keep-folder", action="store_true", help="keep the unpacked folder next to the archive")
     ap.add_argument("--check", metavar="ARCHIVE", nargs="+", help="only check finished archives, as the build does")
     a = ap.parse_args()
@@ -526,11 +565,14 @@ def main():
     add_python(runtime, pbs, a.cache)
     stamp = add_qemu(runtime, lay)
     check_display_qemu(runtime)
+    check_vm_qemu(runtime)
+    kernel_source = add_guest(runtime, a.guest)
     cc = add_zig(runtime, zig_target, a.cache) if cc_kind == "zig" else add_mingw_gcc(runtime)
     check_compiler(runtime, cc, app)
     with open(os.path.join(runtime, "portable.txt"), "w", newline="\n") as f:
         f.write("python %s (python-build-standalone %s)\n" % (PYTHON_VERSION, PBS_TAG))
         f.write("qemu %s\n" % stamp)
+        f.write("linux %s\n" % kernel_source)
         f.write("cc %s\n" % " ".join(cc))
         if cc_kind == "zig":
             f.write("zig %s\n" % ZIG_VERSION)

@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The firmware steps of a Linux player, as launcher/firmware.py runs them
+(MODEL_FW_STEPS):
+
+  python -m linux.prepare decrypt <container> <kernel> --key <keyfile> <update> <Image>
+      the vendor kernel Image out of the update: <container> is the module of
+      linux/unpack/ that opens it, <kernel> where the Image is in the
+      decrypted image (MODEL_LINUX_KERNEL, "<file in the image>:<file in that
+      tar.gz>")
+  python -m linux.prepare kernel_payload <Image> <outdir>
+      its initramfs.cpio and kernel.config into <outdir>; the Image is
+      deleted once both are out
+"""
+
+import os
+import shutil
+import sys
+import tarfile
+
+from .unpack import KeyMismatch, iso9660, kernel_payload, open_image
+
+
+def decrypt(container, kernel, keyfile, upd, out):
+    iso_path, tar_path = kernel.split(":")
+    with open(upd, "rb") as f:
+        try:
+            iso = open_image(container, f, keyfile)
+        except KeyMismatch as e:
+            raise SystemExit(str(e))
+        print("key matches %s" % os.path.basename(upd))
+        with tarfile.open(fileobj=iso9660.member(iso, iso_path), mode="r|gz") as tar:
+            for entry in tar:
+                if entry.isfile() and entry.name.lstrip("./") == tar_path:
+                    with open(out, "wb") as dest:
+                        shutil.copyfileobj(tar.extractfile(entry), dest, 1 << 20)
+                    print("%s: %d bytes, from %s" % (os.path.basename(out), entry.size, kernel))
+                    return
+    raise SystemExit("%s holds no %s" % (iso_path, tar_path))
+
+
+def payload(image, outdir):
+    config, cpio = os.path.join(outdir, "kernel.config"), os.path.join(outdir, "initramfs.cpio")
+    found = kernel_payload.extract(image, config, cpio)
+    for path in (config, cpio):
+        if path not in found:
+            raise SystemExit("%s: no gzip stream holding %s" % (image, os.path.basename(path)))
+        print("%s: %d bytes, from %s+0x%x" % (os.path.basename(path), os.path.getsize(path),
+                                             os.path.basename(image), found[path]))
+    os.remove(image)
+
+
+def main(argv):
+    if argv[:1] == ["decrypt"] and len(argv) == 7 and argv[3] == "--key":
+        decrypt(argv[1], argv[2], argv[4], argv[5], argv[6])
+    elif argv[:1] == ["kernel_payload"] and len(argv) == 3:
+        payload(argv[1], argv[2])
+    else:
+        sys.stderr.write(__doc__[__doc__.index("  python"):])
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

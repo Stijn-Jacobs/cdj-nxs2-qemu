@@ -11,6 +11,11 @@
 # installed by the user, the DSP modules are compiled on the user's machine,
 # and package.py refuses (and the check below fails on) any archive holding
 # firmware images, a USB image or DSP code.
+#
+# The Linux players' guest kernel (kernel.org's, with linux/kernel/'s
+# configuration) and their stand-in are built once, on Linux, and go into
+# every package; the kernel's source tarball is attached to the release
+# beside them.
 name: release
 
 on:
@@ -52,8 +57,46 @@ jobs:
           filter='map(select(.name as $n | $only == "" or ($only | split(",") | map(gsub(" "; "")) | index($n))))'
           echo "include=$(jq -c --arg only "$ONLY" "$filter" <<< "$ALL")" >> "$GITHUB_OUTPUT"
 
+  guest:
+    name: guest kernel and stand-in
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cross compiler and zig
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu flex bison bc
+          python3 -m pip install ziglang
+      - uses: actions/cache@v4.2.3
+        with:
+          path: ${{ runner.temp }}/linux
+          key: guest-${{ hashFiles('linux/kernel/**') }}
+          restore-keys: guest-
+      - name: Build
+        run: LINUX_BUILD="$RUNNER_TEMP/linux" bash build.sh linux
+      - uses: actions/upload-artifact@v4.6.2
+        with:
+          name: guest
+          path: extract/linux
+          if-no-files-found: error
+      - name: Attach the kernel's source to the release
+        if: github.event_name == 'release' || inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          . linux/kernel/VERSION
+          tarball="linux-$LINUX_VERSION.tar.xz"
+          curl -fsSL -o "$tarball" "https://cdn.kernel.org/pub/linux/kernel/v${LINUX_VERSION%%.*}.x/$tarball"
+          echo "$LINUX_SHA256  $tarball" | sha256sum -c
+          gh release upload "$TAG" "$tarball" --clobber
+
   package:
-    needs: plan
+    needs: [plan, guest]
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
@@ -74,6 +117,10 @@ jobs:
           msystem: MINGW64
           update: true
           install: mingw-w64-x86_64-python
+      - uses: actions/download-artifact@v4.3.0
+        with:
+          name: guest
+          path: ${{ runner.temp }}/guest
       - name: Prerequisites, as setup.sh lists them
         run: |
           pkgs="$(PYTHONPATH=. python3 -m launcher packages 2>/dev/null || PYTHONPATH=. python -m launcher packages)"
@@ -102,8 +149,10 @@ jobs:
           root="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")/build"
           suffix=""; [ "$RUNNER_OS" = Windows ] && suffix="-mingw"
           export QEMU_BUILD="$root/qemu-build$suffix" QEMU_EB_BUILD="$root/qemu-build$suffix-eb"
+          export QEMU_VM_BUILD="$root/qemu-build$suffix-vm"
           export C66X_JIT_LIBDIR="$root/c6x" JOBS=4
-          bash packaging/release.sh --out dist --cache "$root/downloads"
+          guest="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")/guest"
+          bash packaging/release.sh --out dist --cache "$root/downloads" --guest "$guest"
 
       - name: Check the archives once more
         run: |

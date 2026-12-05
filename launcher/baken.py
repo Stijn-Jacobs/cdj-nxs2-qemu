@@ -146,12 +146,14 @@ def fetch(con, lay):
 
 
 def expressport_argv(binary, xml_path, device, device_name=None):
-    """baken's command that writes a stick's export (export.pdb, the analysis
-    files and the audio) into `device` from a collection.xml: waveforms are
+    """baken's command that writes a stick's export (export.pdb, the OneLibrary
+    exportLibrary.db the newer players read, the analysis files and the audio)
+    into `device` from a collection.xml: waveforms are
     computed from the audio, grid and cues taken from the XML, and no My
     Settings are written, so the player keeps its own. Without device_name
     the player shows the device folder's name."""
-    argv = [binary, "expressport", "--device", device, "--generate-analysis", "--no-settings"]
+    argv = [binary, "expressport", "--device", device, "--generate-analysis", "--no-settings",
+            "--onelibrary"]
     if device_name:
         argv += ["--device-name", device_name]
     return argv + [xml_path]

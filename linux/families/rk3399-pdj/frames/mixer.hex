@@ -1,0 +1,4 @@
+# The mixer MCU's idle frame (/dev/subucom_spi3.0), up to its CRC.
+# 0x00-0x03   firmware versions, non-zero
+# 0x06        bit 3: a button that reads active low, released
+03 01 02 01 00 00 08

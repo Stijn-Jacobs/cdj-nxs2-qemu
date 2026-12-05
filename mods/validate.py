@@ -836,6 +836,9 @@ def identify(data):
     one section each, so whichever of the four it is names it. A player whose
     update has a container of its own (MODEL_CONTAINER) is asked first."""
     for model in modelfw.cdj_model.list_models():
+        # The mods patch SH firmware; a Linux player's update is not theirs to read.
+        if modelfw.cdj_model.load(model).is_linux:
+            continue
         container = modelfw.container(modelfw.load(model))
         found = container.identify(data, model) if container else None
         if found:

@@ -16,11 +16,17 @@
 #           display  the display-board QEMU, qemu-system-sh4eb with the SH7269
 #                    (likewise)
 #           dsp      the DSP core library, libc66x.so, for the run-time JIT
+#           vm       for the Linux players: qemu-system-aarch64, stock QEMU
+#                    from the same source. Not part of all
+#           linux    for the Linux players: the arm64 guest kernel
+#                    (linux/kernel/) and the stand-in for their devices
+#                    (linux/standin/), into extract/linux/arm64/. Not part of all
 #   env:    QEMU_BUILD / QEMU_EB_BUILD   build trees. Windows default
 #                                        /c/qemu-build-mingw[-eb]: they must be on
 #                                        the same drive as this source, on NTFS.
-#                                        Linux and macOS default ~/qemu-build[-eb].
+#                                        Linux and macOS default ~/qemu-build[-eb|-vm].
 #           C66X_JIT_LIBDIR              where libc66x.so goes (~/build/c6x)
+#           LINUX_BUILD                  the guest kernel's build tree (~/linux-build)
 #           JOBS                         parallel make jobs for the DSP library
 #
 # The C66x DSP is interpreted except where native code has been compiled for
@@ -108,6 +114,25 @@ phase_dsp() {
         "${C66X_JIT_LIBDIR:-$HOME/build/c6x}/libc66x.so"
 }
 
+phase_vm() {
+    [ -f "$SRC/configure" ] || phase_source
+    # Beside the SH emulators' tree, where the launcher looks for it.
+    export QEMU_VM_BUILD="${QEMU_VM_BUILD:-${QEMU_BUILD:+$QEMU_BUILD-vm}}"
+    if on_windows; then
+        echo "== building the Linux players' QEMU (Windows, MSYS2)"
+        bash "$E/scripts/build/build_windows.sh" vm
+    else
+        echo "== building the Linux players' QEMU ($(uname -s))"
+        bash "$E/scripts/build/build_vm.sh"
+    fi
+}
+
+phase_linux() {
+    echo "== building the arm64 guest kernel and stand-in for the Linux players"
+    bash "$E/linux/kernel/build_kernel.sh" arm64 "${LINUX_BUILD:-$HOME/linux-build}" "$CDJ_ROOT/extract/linux/arm64/Image"
+    bash "$E/linux/standin/build.sh" arm64 "$CDJ_ROOT/extract/linux/arm64/standin.so"
+}
+
 [ "$#" -gt 0 ] || set -- all
 for phase in "$@"; do
     case "$phase" in
@@ -117,8 +142,10 @@ for phase in "$@"; do
         main)    phase_main ;;
         display) phase_display ;;
         dsp)     phase_dsp ;;
+        vm)      phase_vm ;;
+        linux)   phase_linux ;;
         -h | --help) sed -n '/^#   usage:/,/^#           JOBS/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "unknown phase '$phase' (source, patches, main, display, dsp or all)" >&2; exit 2 ;;
+        *) echo "unknown phase '$phase' (source, patches, main, display, dsp, vm, linux or all)" >&2; exit 2 ;;
     esac
 done
 

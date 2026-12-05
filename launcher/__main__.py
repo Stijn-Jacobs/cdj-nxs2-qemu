@@ -12,7 +12,8 @@ USAGE = """usage: python -m launcher <command> [options]
   firmware [--install [--force]] <UPD> [outdir]   prepare the firmware images
   run <script> [args]                      one of scripts/run/*.sh (rig, boot_deck, ...)
   dsp-stamp <folder>                       stamp the DSP module installed in a folder
-  packages                                 the missing build prerequisites, as package names
+  packages [--guest]                       the missing build prerequisites, as package names
+                                           (--guest: a Linux player's kernel and stand-in too)
 """
 
 
@@ -51,7 +52,8 @@ def main(argv=None):
         return dsp_module.main(rest)
     if cmd == "packages":
         from . import host, setup
-        print(" ".join(setup.packages_for(host.kind(), setup.missing_prerequisites(host.kind()))))
+        missing = setup.missing_prerequisites(host.kind(), guest="--guest" in rest)
+        print(" ".join(setup.packages_for(host.kind(), missing)))
         return 0
     if cmd == "setup":
         from . import setup

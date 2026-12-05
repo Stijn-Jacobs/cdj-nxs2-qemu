@@ -31,7 +31,8 @@ RAM, parsed locally) and compares against the predetermined values.
 Pre-patch the first movi20 raises an illegal-instruction exception, so no
 result word (not even the sentinel) is ever written; the blob's handler
 records the fault PC for the failure message: RED. Post-patch every word
-matches: GREEN. Skipped cleanly when the emulator binary is absent.
+matches: GREEN. Skipped cleanly when the emulator binary is absent, or
+has no sh2a CPU because it predates the patches.
 
 Two more blobs run in the same vehicle:
 
@@ -438,6 +439,13 @@ def pick_cpu(qemu):
     return "sh7785"  # pre-patch fallback: 32-bit groups SIGILL here
 
 
+def sh2a_cpu(qemu):
+    if pick_cpu(qemu) != "sh2a":
+        pytest.skip("%s has no sh2a CPU: it was built before the SH-2A "
+                    "translator patches, rebuild it" % qemu)
+    return "sh2a"
+
+
 class QMP:
     def __init__(self, path):
         self.io = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -577,7 +585,7 @@ def build_reject_blob(first, second):
 def test_sh2a_32bit_groups(tmp_path):
     qemu = qemu_binary()
     blob, want = build_blob()
-    cpu = pick_cpu(qemu)
+    cpu = sh2a_cpu(qemu)
     dump, log_tail = run_guest(qemu, cpu, blob, tmp_path, "smoke")
     assert len(dump) == DUMP_SIZE, \
         "short pmemsave (%d bytes, cpu=%s, log tail %r)" \
@@ -608,7 +616,7 @@ def test_sh2a_nott(tmp_path):
     site (0x0C08EFCA, EXPEVT=0x180): RED. Post-patch GREEN."""
     qemu = qemu_binary()
     blob, want, first_off = build_nott_blob()
-    cpu = pick_cpu(qemu)
+    cpu = sh2a_cpu(qemu)
     dump, log_tail = run_guest(qemu, cpu, blob, tmp_path, "nott")
     assert len(dump) == DUMP_SIZE, \
         "short pmemsave (%d bytes, cpu=%s, log tail %r)" \
@@ -640,7 +648,7 @@ def test_sh2a_no_rb_banking(tmp_path):
     words mismatch: RED. Post-patch GREEN."""
     qemu = qemu_binary()
     blob, want = build_norb_blob()
-    cpu = pick_cpu(qemu)
+    cpu = sh2a_cpu(qemu)
     dump, log_tail = run_guest(qemu, cpu, blob, tmp_path, "norb")
     assert len(dump) == DUMP_SIZE, \
         "short pmemsave (%d bytes, cpu=%s, log tail %r)" \

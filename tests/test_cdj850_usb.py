@@ -37,6 +37,11 @@ def _cdj850_binary():
         "~/qemu-build-eb/qemu-system-sh4eb"))
     if not os.path.isfile(binary):
         pytest.skip("qemu-system-sh4eb is not built")
+    machines = subprocess.run([binary, "-M", "help"], capture_output=True,
+                              text=True, timeout=30).stdout
+    if "cdj850" not in machines:
+        pytest.skip("qemu-system-sh4eb has no cdj850 machine: it was built "
+                    "before the CDJ-850 board, rebuild it")
     return binary
 
 

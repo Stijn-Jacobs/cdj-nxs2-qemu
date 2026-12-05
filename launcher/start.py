@@ -5,8 +5,8 @@ controller, the bridge. Ctrl-C stops everything.
 
   usage: ./start.sh             start
          ./start.sh --model <id>   start that player (cdj2000nxs2, the default,
-                                 or an older one: see models/); setup.sh
-                                 stores the one you chose in cdj.conf
+                                 an older one, or a Linux player: see models/);
+                                 setup.sh stores the one you chose in cdj.conf
          ./start.sh --app       start with the virtual deck app as the window
                                  (every player that has a face in app/faces/; a player
                                  without one keeps its plain window)
@@ -34,7 +34,7 @@ import subprocess
 import sys
 import time
 
-from . import chain, conf, deck, dsp_module, firmware, host, model, mods, sites
+from . import chain, conf, deck, dsp_module, firmware, host, model, mods, sites, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout
@@ -243,6 +243,14 @@ def main(argv):
     except model.ModelError as e:
         chain.err(str(e))
         return 2
+    if player.launch == "vm":
+        env = dict(os.environ)
+        # Setup does not ask a one-window player about sound; unset means on, as setup shows it.
+        if (c["CDJ_AUDIO"] or "1") != "1":
+            env["NOSOUND"] = "1"
+        if c["QEMU_BUILD"]:
+            env["QEMU_BUILD"] = c["QEMU_BUILD"]
+        return vm.start(player, env, dry)
     differ = firmware.differing_images(model.extract_dir(lay, player), player)
     off = sites.find(lay, player).switched_off(player)
     if differ or off:

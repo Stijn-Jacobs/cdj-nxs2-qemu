@@ -1,0 +1,9 @@
+# The CDJ-3000X's one sub-MCU (/dev/subucom_spi1.0), up to its CRC; the rest
+# is zero.
+# 0x00 0x01   firmware version, non-zero
+# 0x10        bit 7: the power switch, on (1 -> 0 starts a shutdown)
+# 0x20-0x21   jog period 0xffff: stopped
+# 0x22        jog flags: bit 2, the platter at rest
+00 01 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+80 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+ff ff 04

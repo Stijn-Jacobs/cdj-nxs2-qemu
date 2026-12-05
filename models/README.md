@@ -4,39 +4,33 @@ One file per supported player. The firmware and launch scripts read the
 profile named by `CDJ_MODEL` (or `--model`), so they carry no model specifics
 of their own. The default is `cdj2000nxs2`.
 
-| profile | player | update | state |
-|---|---|---|---|
-| `cdj2000nxs2.conf` | CDJ-2000NXS2 | v1.87, `C2KNXS2.UPD` | plays |
-| `xdj1000mk2.conf` | XDJ-1000MK2 | v1.45, `XDJ1KMK2.UPD` | supported |
-| `xdj700.conf` | XDJ-700 | v1.15, `XDJ700.UPD` | supported |
-| `xdj1000.conf` | XDJ-1000 | v1.13, `XDJ1000.UPD` | supported |
-| `cdj900nxs.conf` | CDJ-900NXS | v1.31, `C900NXS.UPD` | supported |
-| `cdj2000nxs.conf` | CDJ-2000NXS | v1.44, `C2KNXS.UPD` | supported |
-| `cdj850.conf` | CDJ-850 | v1.13, `C850MAIN.UPD` | experimental |
-| `cdj350.conf` | CDJ-350 | v1.14, `C350MAIN.UPD` | experimental |
-| `cdj900.conf` | CDJ-900 | v4.32, four `C900*.UPD` files | experimental |
-| `cdj2000.conf` | CDJ-2000 | v4.33, four `C2K*.UPD` files | supported |
+| profile | player | family | update | state |
+|---|---|---|---|---|
+| `cdj2000nxs2.conf` | CDJ-2000NXS2 | SH7724 | v1.87, `C2KNXS2.UPD` | plays |
+| `xdj1000mk2.conf` | XDJ-1000MK2 | SH7724 | v1.45, `XDJ1KMK2.UPD` | supported |
+| `xdj700.conf` | XDJ-700 | SH7724 | v1.15, `XDJ700.UPD` | supported |
+| `xdj1000.conf` | XDJ-1000 | SH7724 | v1.13, `XDJ1000.UPD` | supported |
+| `cdj900nxs.conf` | CDJ-900NXS | SH7724 | v1.31, `C900NXS.UPD` | supported |
+| `cdj2000nxs.conf` | CDJ-2000NXS | SH7763 | v1.44, `C2KNXS.UPD` | supported |
+| `cdj850.conf` | CDJ-850 | SH7263 | v1.13, `C850MAIN.UPD` | experimental |
+| `cdj350.conf` | CDJ-350 | SH7263 | v1.14, `C350MAIN.UPD` | experimental |
+| `cdj900.conf` | CDJ-900 | SH7763 | v4.32, four `C900*.UPD` files | experimental |
+| `cdj2000.conf` | CDJ-2000 | SH7763 | v4.33, four `C2K*.UPD` files | supported |
+| `xdjaz.conf` | XDJ-AZ | RK3399 | v2.00, `XDJAZv200.UPD` (encrypted: your own key) | in bring-up |
 
 The table lists the default first, then the others newest first by `MODEL_RELEASED`.
 
-The CDJ-2000 and the CDJ-2000NXS are one platform (an older SH-4A MAIN with
-its peripherals at `0xFFxxxxxx`, a C672x-class DSP), so both boot the
-`cdj2000nxs` machine. The NXS2 is a different platform (SH7724 MAIN, C6655
-DSP, SH7269 GUI processor). The CDJ-850 is a third platform (SH7263 SH-2A
-MAIN, DSP56371 audio DSP, text VFDs driven by the panel CPU instead of a GUI
-processor), booting the `cdj850` machine; it is earlier bring-up than the
-rest (see the status table in `README.md`). The CDJ-900 is the CDJ-2000's MAIN
-board with an M16C display micro in place of the Blackfin (the `cdj900`
-machine); its C6727 runs the CDJ-2000's DSP program byte for byte, so its
-profile carries that player's `MODEL_DSP_*` values. The CDJ-350 has the CDJ-850's
-MAIN board and update container with a panel CPU of its own, and boots the
-`cdj350` machine, the same board with the CDJ-350's panel peer.
+Players that share a main board form a family and boot machines from the same
+board code; [Platforms](../docs/platforms.md) describes each family's hardware
+and how the emulator runs it.
 
 ## Variables
 
 | variable | meaning |
 |---|---|
 | `MODEL_TITLE` | the player's name, for messages |
+| `MODEL_FAMILY` | the [platform family](../docs/platforms.md) the player belongs to: `SH7724`, `SH7763`, `SH7263` or `RK3399`, named after the main CPU the family is built on |
+| `MODEL_PLATFORM` | `sh` (default): the player's firmware runs on an emulated SH board. `linux`: a Linux player, run as a virtual machine (`MODEL_LAUNCH=vm`); the `MODEL_MAIN_*` fields do not apply to it, the Linux fields below do |
 | `MODEL_RELEASED` | `<year>.<n>`: the release year and, where two players share it, the order within it (CDJ-900 after the CDJ-2000). Setup and the launcher list the default player first, then the rest by this, newest first |
 | `MODEL_MAIN_MACHINE` | QEMU machine for the MAIN board (`-M`) |
 | `MODEL_GUI_MACHINE` | QEMU machine for the GUI board; empty while the model boots MAIN alone |
@@ -52,12 +46,12 @@ MAIN board and update container with a panel CPU of its own, and boots the
 | `MODEL_UPDATE_WINDOW_END` | where the player's updater stops erasing and programming the MAIN region of a public update (see `mods/modelfw.py`); absent while the updater has not been read |
 | `MODEL_FW_STEPS` | the `prepare_firmware.sh` steps to run, in order. A step named `<player>/<tool>` runs that player's own `scripts/firmware/<player>/<tool>.py` on the extract folder |
 | `MODEL_EXPECTED` | each output image and its SHA-256 |
-| `MODEL_LAUNCH` | `rig` (default): the NXS2's two-board real-DSP rig, started by `rig.py`. `deck`: one MAIN emulator that draws the screen itself or runs its display board inside it, started by `deck.py`; the DSP warm-up and the MIDI controller relay are skipped for it |
+| `MODEL_LAUNCH` | `rig` (default): the NXS2's two-board real-DSP rig, started by `rig.py`. `deck`: one MAIN emulator that draws the screen itself or runs its display board inside it, started by `deck.py`; the DSP warm-up and the MIDI controller relay are skipped for it. `vm`: a Linux player's virtual machine, started by `vm.py` |
 | `MODEL_MAIN_ARCH` | `sh4` (default): MAIN runs on `qemu-system-sh4`. `sh4eb`: a big-endian SH-2A MAIN, on the display board's `qemu-system-sh4eb` |
 | `MODEL_MAIN_BOOT`, `MODEL_MAIN_FLASH` | `kernel` (default): the deck loads `main_unpacked.bin` with `-kernel`. `flash`: MAIN boots through the bootloader in the flash image `MODEL_MAIN_FLASH` names, attached as `-drive if=pflash`. The `make_flash` step writes the image under that name (default `flash.bin`) |
 | `MODEL_FLASH_SIZE` | the size of the flash image `make_flash` writes (default 0x800000) |
 | `MODEL_FLASH_FLAT_END` | the update is a flat flash image rather than S-records: `make_flash` lays its first bytes up to this offset at flash 0, where the player's updater stops programming. The profile's steps leave out `make_settings` for a player with no settings sector in the image |
-| `MODEL_CONTAINER` | the module of `scripts/firmware/` that reads and writes an update that is not S-record sections (see `container()` in `mods/modelfw.py`); the update file is then its one section. `flat_update`: the update is the flash image itself (CDJ-850, CDJ-350) |
+| `MODEL_CONTAINER` | the module of `scripts/firmware/` that reads and writes an update that is not S-record sections (see `container()` in `mods/modelfw.py`); the update file is then its one section. `flat_update`: the update is the flash image itself (CDJ-850, CDJ-350). For a Linux player, the module of `linux/unpack/` that decrypts the update: `luks1_iso` (XDJ-AZ), `aescbc_sector_iso` (the i.MX6 players) |
 | `MODEL_BOOT_SHA256` | with `MODEL_CONTAINER=flat_update`: the SHA-256 of the stock bootloader (flash 0x0-0x40000), which the mod tools refuse to change |
 | `MODEL_BUILD` | the `build.sh` emulator phases setup builds for the player: `main display dsp` for a `rig` model, `main` for a `deck` model when absent |
 | `MODEL_DISPLAY_UPD` | the update file the display board loads (a `deck` model only); the install keeps a copy as `display.upd` beside the main images |
@@ -71,6 +65,22 @@ MAIN board and update container with a panel CPU of its own, and boots the
 | `MODEL_TABLET_PEER` | `1`: the rig also starts `scripts/net/tablet_peer.py` on the Pro DJ Link segment (a player that forwards its browse keys to a tablet until one tells it not to) |
 | `MODEL_IDLE_S`, `MODEL_LOAD_STEPS` | how a `deck` model reaches its snapshot points (`SNAPSHOT=idle\|loaded`): seconds from power-on to the settled screen, then the `;`-separated steps that load a track (`sendkey <key> <ms>`, `key <panel payload>`, `wait <s>`; see `scripts/run/snapshot_deck.py`). The plays `build_dsp_module.sh` profiles load their track with the same steps |
 | `MODEL_SNAPSHOT` | `no` when a saved point of this player would be incomplete; `SNAPSHOT=` is then refused |
+
+A Linux player (`MODEL_PLATFORM=linux`) also reads its family's
+`linux/families/<family>/family.conf`, whose `MODEL_*` fields its own profile
+overrides.
+
+| variable | meaning |
+|---|---|
+| `MODEL_LINUX_FAMILY` | its folder in `linux/families/`: the family's settings, stand-in table, idle frames and overlay |
+| `MODEL_KEY` | `none` (default) or `byok`: the update is encrypted, and setup asks for the key file from the user's own player (`--key`). The key is read while the update is unpacked and is not copied or stored |
+| `MODEL_LINUX_KERNEL` | where the vendor kernel is in the decrypted update, `<file in the image>:<file in that tar.gz>`; the `decrypt` step takes it out and `kernel_payload` takes its initramfs and configuration from it |
+| `MODEL_GUEST_ARCH` | `arm64`: the QEMU, machine, guest kernel and stand-in build the player runs on |
+| `MODEL_GUEST_MEM`, `MODEL_GUEST_SMP` | the virtual machine's memory (`-m`) and CPUs (`-smp`) |
+| `MODEL_PLAYER`, `MODEL_PLAYER_UNIT` | the player program in the root file system, and the systemd unit that starts it; the overlay replaces that unit's start command |
+| `MODEL_STANDINS` | the rows of the family's `standins.tbl` the stand-in serves for this player: its devices, its audio and its code patches |
+| `MODEL_SCREEN` | the screen, `<width>x<height>` |
+| `MODEL_USB` | the USB stick's `/proc/udev_<name>` mailbox name and where the player expects the stick mounted |
 
 ## Adding a model
 

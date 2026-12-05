@@ -53,10 +53,19 @@ def test_every_profile_names_its_images_and_decodes_the_sparse_section():
     # unless the profile names an image of its own.
     for mid in model.list_models():
         m = model.load(mid)
-        boot = m.main_flash if m.boots_flash else "main_unpacked.bin"
+        if m.is_linux:
+            boot = "initramfs.cpio"
+        else:
+            boot = m.main_flash if m.boots_flash else "main_unpacked.bin"
         assert "extract/" + boot in [rel for rel, _ in m.expected], mid
         if "lzss_decode" in m.fw_steps and m.main_packed[0].endswith(".sparse.bin"):
             assert "srec_coverage" in m.fw_steps[:m.fw_steps.index("lzss_decode")], mid
+
+
+def test_every_profile_names_a_known_family():
+    # The families docs/platforms.md describes, one section each.
+    for mid in model.list_models():
+        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "RK3399"), mid
 
 
 def test_the_nxs2_platform_models_start_the_two_board_rig():
@@ -147,3 +156,43 @@ def test_dsp_module_models_name_their_idle_loop():
     for mid in ("cdj2000nxs2", "cdj850"):
         assert not model.load(mid).has_dsp_module
     assert model.load().module_dir == "curated"
+
+
+def test_the_xdjaz_is_a_linux_player_with_its_family_settings():
+    m = model.load("xdjaz")
+    assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "rk3399-pdj", "RK3399")
+    assert m.is_linux and not m.is_rig and not m.has_dsp_module and not m.builds_dsp_module
+    # family.conf fills in what the profile leaves out.
+    assert (m.guest_arch, m.guest_mem, m.guest_smp) == ("arm64", "2G", "8")
+    assert m.build == ["vm", "linux"]
+    assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload"])
+    assert m.images == ("initramfs.cpio", "kernel.config")
+    assert m.usb == ("usb1", "/media/usb/sda1")
+
+
+def test_a_profile_overrides_its_family(tmp_path, monkeypatch):
+    text = open(os.path.join(model.models_dir(), "xdjaz.conf"), encoding="utf-8").read()
+    (tmp_path / "small.conf").write_text(text + "MODEL_GUEST_SMP=4\n", encoding="utf-8")
+    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    assert model.load("small").guest_smp == "4"
+
+
+def test_a_linux_profile_needs_a_known_family_and_the_vm_launch(tmp_path, monkeypatch):
+    text = open(os.path.join(model.models_dir(), "xdjaz.conf"), encoding="utf-8").read()
+    (tmp_path / "nofamily.conf").write_text(text.replace("rk3399-pdj", "nope"), encoding="utf-8")
+    (tmp_path / "deck.conf").write_text(text.replace("MODEL_LAUNCH=vm", "MODEL_LAUNCH=deck"), encoding="utf-8")
+    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    with pytest.raises(model.ModelError, match="no Linux family 'nope'"):
+        model.load("nofamily")
+    with pytest.raises(model.ModelError, match="MODEL_LAUNCH is 'deck', not vm"):
+        model.load("deck")
+
+
+def test_the_shell_loader_merges_the_family_the_same_way():
+    import subprocess
+
+    script = ('. "%s"; cdj_model_load xdjaz && echo "$MODEL_PLATFORM $MODEL_GUEST_ARCH $MODEL_GUEST_SMP";'
+              'cdj_model_load cdj850 && echo "[$MODEL_PLATFORM] [$MODEL_GUEST_ARCH]"'
+              % os.path.join(EMU, "scripts", "cdj_model.sh").replace("\\", "/"))
+    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True).stdout.split("\n")
+    assert out[:2] == ["linux arm64 8", "[] []"]

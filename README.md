@@ -34,30 +34,32 @@ Pioneer DJ players on your computer, from the CDJ-2000 to the NXS2 and XDJ famil
 
 </div>
 
-The **CDJ-2000NXS2** boots, mounts a virtual USB stick, and loads and plays tracks from it. The waveform
-scrolls, the time counts down, and the sound you hear is computed by the
-player's own DSP program on an emulated DSP. Start two and they find each other
-on an emulated Pro DJ Link network, where MASTER and SYNC work between them.
-Plug in a MIDI controller and it plays them, or use the [virtual deck](docs/using-the-deck.md#virtual-deck).
+Ten Pioneer players boot here from their own firmware, from the 2009 CDJ-2000
+to the CDJ-2000NXS2 and the XDJ-1000MK2. Each one mounts a virtual USB stick
+and loads and plays tracks from it: the time counts down, the waveform scrolls
+on the players that have one, and the sound you hear is computed by the player's own DSP program on an
+emulated DSP. Start two and they find each other on an emulated Pro DJ Link
+network, where MASTER and SYNC work between them. Use the keyboard, the
+[virtual deck](docs/using-the-deck.md#virtual-deck) or, on the CDJ-2000NXS2, a
+MIDI controller.
 
-Six older players are supported as well, and two more are experimental,
-with further models in development. The [status table](#supported-players) separates usable features
-from ongoing work.
+The **CDJ-2000NXS2** is the default and the most complete player. Six more are
+supported and three are experimental; the [status table](#supported-players)
+says which, and [Platforms](docs/platforms.md) how each family of players is
+built and emulated. Linux players, starting with the XDJ-AZ, are in progress
+and not published yet.
 
 ## Features
 
-These are the CDJ-2000NXS2's; the older players are covered under
-[Supported players](#supported-players).
-
 | | |
 |---|---|
-| 🎛️ **The real firmware** | All three processors of the player run its own code: MAIN, the display board and the audio DSP. |
-| 🔊 **The DSP's own sound** | A C66x emulator with a JIT runs the DSP program MAIN uploads at boot; the audio you hear is its output. |
+| 🎛️ **The real firmware** | Every processor that runs Pioneer's code runs it here: MAIN, the display processor where the player has one, and the audio DSP. |
+| 🔊 **The DSP's own sound** | A C66x emulator with a JIT runs the DSP program MAIN uploads at boot (a C6655 on the NXS2, a C6727 or C6747 on most older players; the CDJ-850 and CDJ-350 have a DSP56371 core of their own). The audio you hear is its output. |
 | 📈 **Load and play** | A track from the stick loads and plays; the waveform and playhead move, the time counts down. |
 | 🔗 **Pro DJ Link** | Two decks take their own addresses from a small DHCP server, announce themselves, and MASTER and SYNC work between them. |
-| 🎚️ **Any MIDI controller** | A profile of what the controller sends plus a mapping to CDJ keys. A Roland DJ-202 mapping is included, with its LEDs mirroring the player's lamps. |
-| 🌀 **Jog and touch** | The jog bends the DSP's playback speed through the firmware's own jog engine; a click in the window is a touch on the screen. |
-| 🧪 **Built for modding** | Trace any firmware address, watch memory, change it while it runs, call firmware functions, script every input. |
+| 🎚️ **Any MIDI controller** | On the CDJ-2000NXS2: a profile of what the controller sends plus a mapping to CDJ keys. A Roland DJ-202 mapping is included, with its LEDs mirroring the player's lamps. |
+| 🌀 **Jog and touch** | The jog bends the DSP's playback speed through the firmware's own jog engine; on the players with a touch screen, a click in the window is a touch. |
+| 🧪 **Built for modding** | Trace any firmware address, watch memory, change it while it runs, call firmware functions, script every input. [Mods](docs/mods.md) exist for the CDJ-2000NXS2, the XDJ-700 and the CDJ-850. |
 
 <a id="screenshots"></a>
 
@@ -71,8 +73,10 @@ These are the CDJ-2000NXS2's; the older players are covered under
 <a href="docs/img/hero.png"><img src="docs/img/hero.png" alt="Two emulated CDJ-2000NXS2s: deck 1 in SYNC follows master deck 2 to 193.7 BPM" width="900"></a>
 </p>
 
+<p align="center"><sub>Two CDJ-2000NXS2s on one Pro DJ Link network. The other players' screens are at the top of this page.</sub></p>
+
 <details>
-<summary><b>More Pro DJ Link screens</b></summary>
+<summary><b>More Pro DJ Link screens (CDJ-2000NXS2)</b></summary>
 
 <table>
   <tr>
@@ -91,23 +95,31 @@ These are the CDJ-2000NXS2's; the older players are covered under
 
 ## Supported players
 
-The CDJ-2000NXS2 is the fully supported player. The XDJ-1000MK2, XDJ-700,
-XDJ-1000, CDJ-900NXS, CDJ-2000NXS and CDJ-2000 are supported: they play in real time with
-sound and their transport, tempo and jog work. The CDJ-900, CDJ-850 and CDJ-350 are experimental. Sound
-is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware interface, not a claim of feature parity.
+| player | family | firmware | state |
+|---|---|---|---|
+| **CDJ-2000NXS2** | [SH7724](docs/platforms.md#sh7724-family) | 1.87 | ✅ Fully supported, the default |
+| **XDJ-1000MK2** | SH7724 | 1.45 | ✅ Supported |
+| **XDJ-700** | SH7724 | 1.15 | ✅ Supported |
+| **XDJ-1000** | SH7724 | 1.13 | ✅ Supported |
+| **CDJ-900NXS** | SH7724 | 1.31 | ✅ Supported |
+| **CDJ-2000NXS** | [SH7763](docs/platforms.md#sh7763-family) | 1.44 | ✅ Supported |
+| **CDJ-2000** | SH7763 | 4.33 | ✅ Supported |
+| **CDJ-900** | SH7763 | 4.32 | 🧪 Experimental |
+| **CDJ-850** | [SH7263](docs/platforms.md#sh7263-family) | 1.13 | 🧪 Experimental |
+| **CDJ-350** | SH7263 | 1.14 | 🧪 Experimental |
+| XDJ-AZ, CDJ-3000X, XDJ-XZ | [Linux](docs/platforms.md#linux-players) | | in progress, not published |
 
-| player | status | what works |
-|---|---|---|
-| **CDJ-2000NXS2** | ✅ Fully supported | Plays tracks from USB in real time with sound. Pro DJ Link, MIDI controllers and [mods](docs/mods.md). |
-| **XDJ-1000MK2** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE, tempo, jog and touch work. Two decks link. |
-| **XDJ-700** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE, tempo, jog and touch work. Two decks link. |
-| **XDJ-1000** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE, tempo, jog and touch work. Two decks link. |
-| **CDJ-900NXS** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds, MASTER TEMPO included. PLAY, CUE and tempo work. Two decks link. |
-| **CDJ-2000NXS** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
-| **CDJ-900** | 🧪 Experimental | Loads and plays from USB; its display shows the overview, playhead and time. |
-| **CDJ-2000** | ✅ Supported | Loads and plays from USB in real time with the DSP module setup builds. PLAY, CUE, tempo and jog work. Two decks link. |
-| **CDJ-850** | 🧪 Experimental | Browses and plays from USB, with sound in real time. CUE, loops, tempo fader and jog work. The virtual deck shows the blue display and jog readout. |
-| **CDJ-350** | 🧪 Experimental | The CDJ-850's MAIN board with its own panel. Browses and plays from USB, with sound in real time. PLAY, CUE, loops with LOOP DIVIDE, BPM LOCK, tempo fader and PC mode work. The virtual deck shows its display, indicators and lamps. |
+A supported player plays from USB in real time with sound, and its transport,
+tempo and jog work; two of them link. Where they differ:
+
+- Only the CDJ-2000NXS2 takes MIDI controllers, [HID mode](docs/hid-mode.md)
+  and most of the [mods](docs/mods.md).
+- The CDJ-900 still has short gaps in its sound.
+- The CDJ-850 and CDJ-350 show their fluorescent displays (the CDJ-350 a
+  playing-address bar, not a waveform) and have no Pro DJ Link.
+
+Sound is on by default (`NOSOUND=1` turns it off). Screenshots show the
+firmware interface, not a claim of feature parity.
 
 <!-- feature-matrix:start -->
 <details>
@@ -123,7 +135,7 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ✅ | ✅ |
 | Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ |
 | **Display** | | | | | | | | | | |
-| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · |
+| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ➖<sup>2</sup> |
 | Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ |
 | **Transport** | | | | | | | | | | |
 | PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -143,11 +155,12 @@ is on by default (`NOSOUND=1` turns it off). Screenshots show the firmware inter
 | **Interface** | | | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ |
 | **Pro DJ Link** | | | | | | | | | | |
-| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ➖ |
+| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ |
 
 Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33, CDJ-850 1.13, CDJ-350 1.14.
 
 1. Plays in real time with a few short gaps left.
+2. Shows a playing-address bar, not a waveform.
 
 </details>
 <!-- feature-matrix:end -->
@@ -175,8 +188,10 @@ Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-
 
 **You will need** a recent multi-core CPU (see [Limits](#limits)), about 3 GB of
 disk for the build trees and the DSP module, Python 3.11 or newer, the update
-file for your player, and your own music. For the CDJ-2000NXS2 that is
-`C2KNXS2.UPD` **version 1.87**, the version setup checks for (another one is
+file for your player, and your own music. Setup checks for one firmware
+version per player: for the CDJ-2000NXS2, the default, that is `C2KNXS2.UPD`
+**version 1.87**; [Other players](docs/setup.md#other-players) lists the files
+and versions of the rest (another version is
 [unsupported](docs/setup.md#another-firmware-version-or-a-modded-update)).
 
 **1. Get a shell for your system** (only your own line applies):
@@ -199,8 +214,10 @@ cd cdj-nxs2
 minutes), your update file, the USB stick (a rekordbox export or a plain folder
 of music), the [DSP module](docs/dsp-module.md), your setup and the
 [mods](docs/mods.md). Every one is safe to re-run and is skipped when it is
-already done. [Setup in detail](docs/setup.md) has each step, every option and
-the notes for macOS.
+already done. Plain `./setup.sh` asks which player you want (Enter keeps the
+CDJ-2000NXS2); `./setup.sh --model <id> --firmware <update file>` names it up
+front. [Setup in detail](docs/setup.md) has each step, every option and the
+notes for macOS.
 
 **3. Play:**
 
@@ -208,18 +225,16 @@ the notes for macOS.
 ./start.sh          # Ctrl-C stops everything
 ```
 
-The deck window opens and the CDJ-2000NXS2 boots to its screen. Click the window,
-press `U` for the USB stick, `↓` to a track, `Enter` to load it and `Space` to
-play (every key: [Keyboard](docs/using-the-deck.md#keyboard)). Click the screen to touch it.
+The deck window opens and the player boots to its screen. On the CDJ-2000NXS2,
+click the window, press `U` for the USB stick, `↓` to a track, `Enter` to load
+it and `Space` to play, and click the screen to touch it. The older players
+have fewer keys so far; [Keyboard](docs/using-the-deck.md#keyboard) lists each
+one's. Setup remembers the player, so `./start.sh` alone starts it from then on.
 
 **Updating:** `git pull`, then `./start.sh` as usual. The emulator is compiled,
 so when a pull changed its code `start.sh` notices and offers to rebuild
 (`./build.sh main display` does the same by hand). A pull that changed the DSP
 module's generator also needs the module built again (see [DSP module](docs/dsp-module.md)).
-
-**Another player:** `./setup.sh --model <id> --firmware <update file>`, then
-`./start.sh`; [Other players](docs/setup.md#other-players) lists the ids and
-files.
 
 <a id="limits"></a>
 
@@ -231,12 +246,13 @@ files.
 - **MASTER TEMPO is heavy.** It makes the DSP program do far more work per
   sample, and it is currently the most demanding thing you can ask of the
   emulator.
-- **Work in progress.** The CDJ-900 is experimental (see
-  [Supported players](#supported-players)). On the NXS2 the USB stick is the
-  only medium of its own so far: the disc drive is emulated empty and the SD
-  slot not at all. Tracks also load from another deck or from rekordbox over
-  Pro DJ Link. Some panel keys are decoded by the firmware but have not
-  been tried here; the controller tools say so when you bind one.
+- **The older players do less than the NXS2.** Not every key is mapped on
+  them yet, MIDI controllers and HID mode are the NXS2's alone, and the
+  experimental players have the gaps the [status table](#supported-players)
+  and its feature matrix list.
+- **No Linux players yet.** The XDJ-AZ and the other Linux players are in
+  progress and not in this release; [Platforms](docs/platforms.md#linux-players)
+  says how they will run.
 
 ## Documentation
 
@@ -255,6 +271,8 @@ The pages describe the CDJ-2000NXS2 unless they say otherwise.
 - [HID mode](docs/hid-mode.md): the deck as a HID controller over its USB-B port
 - [The DSP module](docs/dsp-module.md): the native module setup builds, and
   when it needs building again
+- [Platforms](docs/platforms.md): the families of players, their hardware,
+  how the emulator runs each, and the Linux players in progress
 - [How it works](docs/how-it-works.md): the three processors, a platform for
   modding the firmware, booting from the flash, starting from a saved deck,
   the repository layout

@@ -1,9 +1,16 @@
 # Using the deck
 
+How to play a running deck: the keyboard, the virtual deck app and SERVICE
+MODE. It covers every supported player. The CDJ-2000NXS2 has the most keys and
+the full app; where another player differs, the section says so.
+
 ## Keyboard
 
 No controller needed: click a deck's window and play it from the keyboard.
-Each window drives its own deck. The mouse is the touch screen.
+Each window drives its own deck. On a player with a touch screen the mouse is
+the touch screen.
+
+The table is the CDJ-2000NXS2's:
 
 | key | does | key | does |
 |---|---|---|---|
@@ -19,14 +26,28 @@ Each window drives its own deck. The mouse is the touch screen.
 | `V` | SLIP | `Z` | REVERSE |
 | `J` | JOG MODE | | |
 
-Not every key is mapped on the older players yet. On the XDJ-1000MK2, XDJ-700,
-XDJ-1000 and CDJ-900NXS only `U` (USB), `Enter` (the select knob's push) and `Space`
-(PLAY) are: `U` and seven `Enter`s load the first track. The CDJ-900 also has
-`↑` / `↓`, `,` (TRACK back), `[` / `]` (SEARCH), `B`, `T`, `I`, `M`, `L` and
-`D`; `U` and four `Enter`s load the first track. `C` (CUE) and `Esc` (BACK)
-are mapped, but the emulated CDJ-900 does not react to them yet. The CDJ-850
-has the whole table above, plus `1`-`4` for auto beat loops 1/2/4/8, and
-scripted panel events (`CDJ850_PANEL_SCRIPT`, see [Developer runs](setup.md#developer-runs-on-the-cdj-850)).
+The other players have fewer keys on the keyboard so far. Every one has the
+browse knob (`↑` / `↓`, `PgUp` / `PgDn`) and the nudge (`-` / `=`, `Shift` for
+more); beyond those, each has these:
+
+| player | keys |
+|---|---|
+| XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS | `Space` PLAY, `Enter` / `→` push the knob, `U` USB. `U` and seven `Enter`s load the first track |
+| CDJ-2000NXS | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `Q` / `W` / `E`, `B`, `T`, `I`, `M`, `U` / `L` / `D`, `F` (SD), `J` JOG MODE, `P` TEMPO RANGE, `K` MASTER TEMPO |
+| CDJ-2000 | as the CDJ-2000NXS, without the loop keys, `J`, `P` and `K` |
+| CDJ-900 | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `B`, `T`, `I`, `M`, `U` / `L` / `D`. `U` and four `Enter`s load the first track. `C` (CUE) and `Esc` (BACK) are mapped, but the emulated CDJ-900 does not react to them yet |
+| CDJ-850 | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `Q` / `W` / `E`, `1`-`4` auto beat loops of 1/2/4/8 beats, `Z` REVERSE, `J` VINYL, `P` TEMPO RANGE, `K` MASTER TEMPO, `B`, `T`, `I`, `M`, `U` / `L` / `D` |
+| CDJ-350 | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `Q` / `W` / `E`, `1` / `2` LOOP DIVIDE, `U` USB, `L` COMPUTER, `D` DISC, `S` USB STOP, `X` EJECT, `A` PLAYLIST, `T` TIME, `M` DISPLAY, `B` BPM LOCK, `J` VINYL, `P` TEMPO RANGE, `K` MASTER TEMPO |
+
+On the CDJ-2000 and CDJ-2000NXS most of these keys come from the firmware's own
+key table and have not all been tried on a running deck yet; the deck's log
+marks those `[unverified]` when pressed.
+
+The keyboard is not the only way in. The tempo fader, the jog and the other
+controls a player's keyboard map lacks are on its face in the
+[virtual deck app](#virtual-deck), and the feature matrix in the
+[README](../README.md#supported-players) says which of them work on each
+player.
 
 <a id="virtual-deck"></a>
 
@@ -48,6 +69,12 @@ used.
 
 With two decks both stand side by side in one window. Closing the window, or
 Ctrl-C, stops the decks.
+
+Every supported player has a face of its own in the app. On the players other
+than the CDJ-2000NXS2 the app draws one deck (with two in `cdj.conf` they start
+as two plain windows), its screen comes from the player's one emulator, and the drawn
+controls go to the same panel port as the keyboard. The rest of this section,
+and the web page, are the CDJ-2000NXS2's.
 
 `./start.sh --web` serves the same face as a web page with the screen live in
 it: open the address it prints (`http://127.0.0.1:7210/`, deck 2 at
@@ -146,6 +173,9 @@ to the deck three ways:
 ```sh
 ./start.sh --service      # or CDJ_SERVICE=1 in cdj.conf; --no-service overrides it
 ```
+
+SERVICE MODE is the CDJ-2000NXS2's only so far; the other players start
+normally and ignore the flag.
 
 This is the service manual's own diagnostic screen: on real hardware you get
 it by holding **TEMPO RANGE** and **MEMORY** while powering the unit on, until

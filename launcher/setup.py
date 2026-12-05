@@ -41,6 +41,9 @@ options:
                          for the ones with a DSP profile; step 6 asks nothing
   --firmware <file>      your update file for that player (re-installs the images);
                          C2KNXS2.UPD for the CDJ-2000NXS2
+  --key <file>           with --firmware, for a player whose update is encrypted (the
+                         XDJ-AZ): the key file from your own player, read while the
+                         update is unpacked and not stored anywhere
   --any-firmware         with --firmware: install any update for that player, not just the
                          supported version (a modded file or another version); unsupported,
                          warns about what differs and may not boot
@@ -64,13 +67,14 @@ import sys
 import tempfile
 import time
 
-from . import baken, chain, conf, dsp_module, firmware, host, model, mods, pythons, qemudata
+from . import baken, chain, conf, dsp_module, firmware, host, model, mods, pythons, qemudata, vm
 from .console import Console, dropped_path, stdin_is_tty
 from .layout import Layout
 
 USAGE = __doc__[__doc__.index("  ./setup.sh  "):__doc__.index("  -h, --help") + len("  -h, --help")] + "\n"
 
-VALUE_OPTS = {"--model": ("model", "a player"), "--firmware": ("firmware", "a file"), "--music": ("music", "a folder"),
+VALUE_OPTS = {"--model": ("model", "a player"), "--firmware": ("firmware", "a file"), "--key": ("key", "a file"),
+              "--music": ("music", "a folder"),
               "--tracks": ("tracks", "a folder"),
               "--decks": ("decks", "1 or 2"), "--name": ("name", "a word"),
               "--djlink": ("djlink", "on or off"), "--audio": ("audio", "on or off"),
@@ -85,7 +89,7 @@ class Options:
     def __init__(self):
         self.dry = self.yes = self.skip_build = self.rebuild = self.skip_dsp = self.reconfigure = False
         self.any_firmware = False
-        self.model = self.firmware = self.music = self.tracks = self.decks = self.name = self.djlink = ""
+        self.model = self.firmware = self.key = self.music = self.tracks = self.decks = self.name = self.djlink = ""
         self.audio = self.controller = self.relay = self.build_dir = ""
 
 
@@ -300,7 +304,7 @@ class Setup:
                 if not o.dry:
                     raise SystemExit(1)
 
-        missing = missing_prerequisites(self.platform)
+        missing = missing_prerequisites(self.platform, guest="linux" in self.model.build)
         if not missing:
             con.good("build tools and libraries")
         else:
@@ -316,6 +320,9 @@ class Setup:
                 con.info("install the equivalents of: %s(Debian package names)" % pk)
             if not o.skip_build and not o.dry:
                 con.die("install the packages above, then run ./setup.sh again.")
+        if self.platform == host.LINUX and "linux" in self.model.build and zig_missing():
+            con.warn("no zig for the stand-in: install one on PATH, or the ziglang package for python3")
+            con.info("(%spip install ziglang%s)" % (con.B, con.N))
 
         c = self.c
         self.py = pythons.Pythons(self.lay.emu, c["CDJ_MIDI_PYTHON"], c["CDJ_TOOLS_PYTHON"])
@@ -354,6 +361,8 @@ class Setup:
         # offer here. The module is what `import` names, the package pip's.
         needs = {"mutagen": "a folder-of-music USB step",
                  "pygame": "the virtual deck app (--app)"}
+        if self.model.key == "byok":
+            needs["cryptography"] = "unpacking the %s's encrypted update" % self.model.title
         missing = [m for m in needs if self.py_tools and not pythons.has(self.py_tools, m)]
         if missing:
             fix = self.py.pip_fix("-r requirements.txt")
@@ -411,17 +420,25 @@ class Setup:
             con.warn("%d CPU threads: one deck may not keep up with real time" % self.cores)
 
     def outputs(self):
-        """{build.sh phase: the file it builds} for the three emulator phases."""
+        """{build.sh phase: the file it builds} for the emulator phases."""
         sfx = host.exe_suffix()
-        return {"main": os.path.join(host.native(self.c["QEMU_BUILD"]), "qemu-system-sh4" + sfx),
-                "display": os.path.join(host.native(self.c["QEMU_EB_BUILD"]), "qemu-system-sh4eb" + sfx),
-                "dsp": os.path.join(self.jit_libdir, "libc66x.so")}
+        out = {"main": os.path.join(host.native(self.c["QEMU_BUILD"]), "qemu-system-sh4" + sfx),
+               "display": os.path.join(host.native(self.c["QEMU_EB_BUILD"]), "qemu-system-sh4eb" + sfx),
+               "dsp": os.path.join(self.jit_libdir, "libc66x.so")}
+        if self.model.is_linux:
+            out["vm"] = os.path.join(vm.build_tree(self.c), vm.ARCH[self.model.guest_arch][0] + sfx)
+            out["linux"] = vm.kernel(self.lay, self.model.guest_arch)
+        return out
 
     def binaries(self):
         if self.lay.packaged:
+            if self.model.is_linux:
+                return vm.qemu_binary(self.lay, self.model.guest_arch, self.c), "", ""
             main, gui = self.lay.qemu_binaries()
             return main, gui, os.path.join(self.lay.runtime, "qemu", "libc66x.so")
         out = self.outputs()
+        if self.model.is_linux:
+            return out["vm"], "", ""
         if not self.model.is_rig:
             # A big-endian MAIN runs on the display board's sh4eb build.
             return out["display" if self.model.main_is_eb else "main"], "", ""
@@ -454,9 +471,12 @@ class Setup:
         if lay.packaged:
             con.good("prebuilt: %s" % os.path.dirname(main))
             return
-        con.info("build trees: %s" % ", ".join(self.c[knob] for phase, knob in
-                                               (("main", "QEMU_BUILD"), ("display", "QEMU_EB_BUILD"))
-                                               if phase in self.model.build))
+        trees = [self.c[knob] for phase, knob in (("main", "QEMU_BUILD"), ("display", "QEMU_EB_BUILD"))
+                 if phase in self.model.build]
+        if "vm" in self.model.build:
+            trees.append(host.posix(vm.build_tree(self.c)))
+        if trees:
+            con.info("build trees: %s" % ", ".join(trees))
         if o.skip_build:
             con.dim("skipped (--skip-build)")
             self.repair_display_data(gui)
@@ -478,11 +498,28 @@ class Setup:
              "the SH-2A emulator (the display board, and an SH-2A MAIN)"),
             (5, "dsp", out["dsp"], "the DSP library needs only gcc and make",
              "the DSP core library for the run-time JIT"),
+            (6, "vm", out.get("vm"),
+             "a missing library shows as a meson 'Dependency ... not found' above; step 1 lists the package",
+             "the virtual machine the player runs in (qemu-system-aarch64; 10-30 min)"),
+            (7, "linux", out.get("linux"),
+             "the guest kernel needs a cross compiler (gcc-aarch64-linux-gnu), flex, bison and bc; "
+             "the stand-in needs zig (pip install ziglang)",
+             "the guest kernel and the stand-in for the player's devices (10-30 min)"),
         )
+        # The VM's QEMU is stock: it needs the source, not the patches.
+        needs_source = bool({"main", "display", "vm"} & set(self.model.build))
+        needs_patches = bool({"main", "display"} & set(self.model.build))
+
+        def built(name, artifact):
+            # The linux phase makes two files; the kernel is the long one.
+            also = [vm.standin(lay, self.model.guest_arch)] if name == "linux" else []
+            return artifact and all(os.path.exists(p) for p in [artifact] + also)
+
         for n, name, artifact, hint, label in phases:
-            if name in out and name not in self.model.build:
+            if (name in ("main", "display", "dsp", "vm", "linux") and name not in self.model.build) or (
+                    name == "source" and not needs_source) or (name == "patches" and not needs_patches):
                 continue
-            if artifact and os.path.exists(artifact) and not o.rebuild:
+            if built(name, artifact) and not o.rebuild:
                 con.good("%s  %s(already built: %s)%s" % (label, con.D, artifact, con.N))
                 continue
             con._p("  %s2.%d%s %s" % (con.B, n, con.N, label))
@@ -518,14 +555,36 @@ class Setup:
                 con.warn("no such file: %s" % upd)
             upd = dropped_path(con.ask("path to %s (drag the file here):" % m.upd[0], ""),
                                self.platform == host.WINDOWS)
+        key = o.key
+        if m.key == "byok":
+            con.info("The update is encrypted. It opens with the key file from your own %s;" % m.title)
+            con.info("the key is read while the update is unpacked, and not copied or stored.")
+            while not key or not os.path.isfile(key):
+                if not con.interactive:
+                    if o.dry:
+                        con.would("scripts/firmware/prepare_firmware.sh --model %s --install --key <your key file> %s"
+                                  % (m.id, upd))
+                        return
+                    con.die("no key: pass --key /path/to/your %s key file" % m.title)
+                if key:
+                    con.warn("no such file: %s" % key)
+                key = dropped_path(con.ask("path to your %s key file (drag the file here):" % m.title, ""),
+                                   self.platform == host.WINDOWS)
         force = any(os.path.exists(os.path.join(self.fw_dir, f)) for f in m.images)
         label = "unpacking and verifying %s" % os.path.basename(upd)
         log = os.path.join(lay.logs, "firmware.log")
         argv, env = launcher_cmd("firmware", "--model", m.id, "--install", *(["--force"] if force else []),
-                                 *(["--any-firmware"] if o.any_firmware else []), upd)
+                                 *(["--any-firmware"] if o.any_firmware else []),
+                                 *(["--key", key] if m.key == "byok" else []), upd)
         hint = ("the log says what could not be unpacked" if o.any_firmware else
                 "only the v%s update (sha256 %s...) is supported; the log says which image differed; "
                 "--any-firmware installs another one anyway" % (m.fw_version, m.upd_sha256[0][:8]))
+        if m.key == "byok" and self.py:
+            # The decryption needs cryptography, which the launcher's own Python may lack.
+            crypto_py = self.py.first_with("cryptography")
+            if not crypto_py and not o.dry:
+                con.die("no Python with the cryptography package (see step 1): %s" % self.py.pip_fix("cryptography"))
+            env["PYTHON"] = crypto_py or ""
         if not con.run_phase(label, log, hint, argv, rel=lay.emu, env=env):
             con.die("the firmware was not installed; nothing in %s/ changed" % shown)
         if self.firmware_ready() and not o.dry:
@@ -953,9 +1012,10 @@ def ready(lay):
     return firmware.installed(model.extract_dir(lay, player), player.id) and os.path.isfile(lay.usb_image)
 
 
-def missing_prerequisites(platform):
+def missing_prerequisites(platform, guest=False):
     """The tools and pkg-config modules building the emulator needs that this
-    machine lacks."""
+    machine lacks; with guest, also those of a Linux player's guest kernel and
+    stand-in."""
     tools = ["gcc", "make", "ninja", "meson", "pkg-config", "flex", "bison", "git", "patch"]
     tools += ["python", "diff"] if platform == host.WINDOWS else ["python3"]
     # The window: GTK on Windows and Linux, macOS's own Cocoa there. The sound:
@@ -973,10 +1033,38 @@ def missing_prerequisites(platform):
     # build.sh needs bash 4; macOS's own is 3.2.
     if platform == host.MACOS and not host.find_bash():
         missing.append("bash")
+    if guest:
+        missing += missing_guest_tools(platform)
     if not shutil.which("pkg-config"):
         return missing + libs
     return missing + [lib for lib in libs
                       if subprocess.run(["pkg-config", "--exists", lib], capture_output=True).returncode]
+
+
+def missing_guest_tools(platform):
+    """What linux/kernel/build_kernel.sh and linux/standin/build.sh need here:
+    on Windows MSYS2's own (POSIX) clang, lld and llvm with its C headers, on
+    macOS Homebrew's llvm and lld (not on PATH, as Homebrew installs them) and
+    GNU make, on Linux a cross gcc; and zig for the stand-in, which on Linux
+    comes from pip (zig_missing), as no distribution package has it everywhere."""
+    if platform == host.WINDOWS:
+        msys = {"clang": "/usr/bin/clang.exe", "ld.lld": "/usr/bin/ld.lld.exe", "llvm-objcopy": "/usr/bin/llvm-objcopy.exe",
+                "bc": "/usr/bin/bc.exe", "elf.h": "/usr/include/elf.h"}
+        missing = [t for t, path in msys.items() if not os.path.isfile(host.native(path))]
+        zig = shutil.which("zig") or os.path.isfile(host.native("/clang64/bin/zig.exe"))
+    elif platform == host.MACOS:
+        brew = os.path.dirname(os.path.dirname(shutil.which("brew") or "/opt/homebrew/bin/brew"))
+        kegs = {"clang": "llvm/bin/clang", "ld.lld": "lld/bin/ld.lld"}
+        missing = [t for t, path in kegs.items() if not os.path.isfile(os.path.join(brew, "opt", path))]
+        missing += [t for t in ("gmake",) if not shutil.which(t)]
+        zig = shutil.which("zig")
+    else:
+        return [t for t in ("aarch64-linux-gnu-gcc", "bc") if not shutil.which(t)]
+    return missing + ([] if zig else ["zig"])
+
+
+def zig_missing():
+    return not (shutil.which("zig") or pythons.has("python3", "ziglang"))
 
 
 def packages_for(platform, missing):
@@ -993,14 +1081,16 @@ def _pkg_for(platform, x):
                 "python": "mingw-w64-x86_64-python", "glib-2.0": "mingw-w64-x86_64-glib2",
                 "pixman-1": "mingw-w64-x86_64-pixman", "zlib": "mingw-w64-x86_64-zlib",
                 "gtk+-3.0": "mingw-w64-x86_64-gtk3", "sdl2": "mingw-w64-x86_64-SDL2",
-                "distlib": "mingw-w64-x86_64-python-distlib", "diff": "diffutils"}.get(x, x)
+                "distlib": "mingw-w64-x86_64-python-distlib", "diff": "diffutils",
+                "ld.lld": "lld", "llvm-objcopy": "llvm", "elf.h": "msys2-runtime-devel",
+                "zig": "mingw-w64-clang-x86_64-zig"}.get(x, x)
     if platform == host.MACOS:
         return {"pkg-config": "pkgconf", "python3": "python", "glib-2.0": "glib",
-                "pixman-1": "pixman"}.get(x, x)
+                "pixman-1": "pixman", "clang": "llvm", "ld.lld": "lld", "gmake": "make"}.get(x, x)
     return {"gcc": "build-essential", "make": "build-essential", "ninja": "ninja-build",
             "python3": "python3 python3-venv python3-pip", "glib-2.0": "libglib2.0-dev",
             "pixman-1": "libpixman-1-dev", "zlib": "zlib1g-dev", "gtk+-3.0": "libgtk-3-dev libepoxy-dev",
-            "libpulse": "libpulse-dev"}.get(x, x)
+            "libpulse": "libpulse-dev", "aarch64-linux-gnu-gcc": "gcc-aarch64-linux-gnu"}.get(x, x)
 
 
 def _is_wsl():

@@ -81,10 +81,11 @@ def test_an_existing_image_is_kept_non_interactively(tmp_path, capsys):
 def test_expressport_argv_is_setups_command_with_an_optional_device_name():
     from launcher import baken
     assert baken.expressport_argv("baken", "c.xml", "dev") == [
-        "baken", "expressport", "--device", "dev", "--generate-analysis", "--no-settings", "c.xml"]
+        "baken", "expressport", "--device", "dev", "--generate-analysis", "--no-settings",
+        "--onelibrary", "c.xml"]
     assert baken.expressport_argv("baken", "c.xml", "dev", "STICK") == [
         "baken", "expressport", "--device", "dev", "--generate-analysis", "--no-settings",
-        "--device-name", "STICK", "c.xml"]
+        "--onelibrary", "--device-name", "STICK", "c.xml"]
 
 
 def test_stick_size_leaves_room_in_whole_64_mb_and_at_least_256(tmp_path):

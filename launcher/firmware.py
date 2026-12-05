@@ -18,7 +18,7 @@ repository (extract/ for the CDJ-2000NXS2, extract/<model>/ for the others).
 It refuses if any of them already exists, unless --force is also given, and
 it installs nothing unless every image passed.
 
-  usage: scripts/firmware/prepare_firmware.sh [--model <id>] [--install [--force]] [--any-firmware] <update> [outdir]
+  usage: scripts/firmware/prepare_firmware.sh [--model <id>] [--install [--force]] [--any-firmware] [--key <file>] <update> [outdir]
 
   update     the .UPD file, or for a model whose update is several files
              (the CDJ-2000) the folder holding them
@@ -31,8 +31,12 @@ it installs nothing unless every image passed.
              version, or one already modded). A different sha256 or image
              becomes a warning, a file that cannot be unpacked still fails,
              and start says which installed image is not the supported one.
+  --key      the key file from your own player, for an encrypted update
+             (a profile with MODEL_KEY=byok). It is read while the update is
+             unpacked and is not copied or stored anywhere.
   PYTHON=    interpreter to use (default: the one running this).
-             Only the standard library is needed.
+             Only the standard library is needed, and for an encrypted update
+             the cryptography package.
 
 Exit status: 0 when every image matches (with --any-firmware: when every
 image was produced), 1 on any mismatch or error.
@@ -74,6 +78,13 @@ STEPS = {
     "make_settings": lambda m: ("make_settings.py", ["extract/settings.bin"]),
     "make_flash": lambda m: ("make_flash.py", m.flash_options + ["extract/" + m.main_flash]
                              + m.flash_inputs + ["extract/section%s.bin" % m.main_section]),
+}
+
+# A Linux player's steps, run as python -m linux.prepare <step> (see
+# linux/prepare.py): (model, update files, key file) -> its arguments.
+LINUX_STEPS = {
+    "decrypt": lambda m, upd, key: [m.container, m.linux_kernel, "--key", key, upd[0], "extract/Image"],
+    "kernel_payload": lambda m, upd, key: ["extract/Image", "extract"],
 }
 
 
@@ -177,14 +188,22 @@ def _do_sections(py, tools, out, upd_files, log, whole=False):
 
 
 def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, say=print, prog=None,
-            any_firmware=False):
+            any_firmware=False, key=None):
     """Unpack and verify `upd` for `model` (the default profile when None)
     into `out` (a new temporary directory when None); with install_to, copy
     the verified images there. With any_firmware, an update that is not the
-    supported one is unpacked and installed anyway, with warnings. Raises FirmwareError with the script's message on any
-    failure."""
+    supported one is unpacked and installed anyway, with warnings. `key` is
+    the key file an encrypted update needs. Raises FirmwareError with the
+    script's message on any failure."""
     m = model or _model.load(None)
     tools = os.path.join(Layout().scripts, "firmware")
+    if m.key == "byok" and not key:
+        raise FirmwareError("the %s update is encrypted: name the key file from your own player with --key <file>"
+                            % m.title)
+    if key:
+        if not os.path.isfile(key):
+            raise FirmwareError("no such key file: %s" % key)
+        key = os.path.abspath(key)
     if len(m.upd) != len(m.upd_sha256):
         raise FirmwareError("models/%s.conf: MODEL_UPD and MODEL_UPD_SHA256 differ in length" % m.id)
     upd_files = _upd_files(m, upd)
@@ -202,6 +221,8 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
         labels = ", ".join("Ver" + v for v in version_labels(f)) or "no version label"
         unofficial.append("%s is not the %s v%s update (sha256 %s; labels in the file: %s)"
                           % (os.path.basename(f), m.title, m.fw_version, got[:12], labels))
+    # Decrypted firmware is not left behind in a folder nobody named.
+    remove_out = m.key == "byok" and not out and install_to
     if out:
         outc = os.path.realpath(out)
         if root:
@@ -241,18 +262,23 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
     for name in m.fw_steps:
         t0 = time.time()
         log = os.path.join(out, "log", name.replace("/", "-") + ".log")
+        env = None
         if name == "sections":
             ok = _do_sections(py, tools, out, upd_files, log, whole=bool(m.container))
         else:
-            if name in STEPS:
+            if m.is_linux and name in LINUX_STEPS:
+                argv = py + ["-m", "linux.prepare", name] + LINUX_STEPS[name](m, upd_files, key)
+                env = dict(os.environ, PYTHONPATH=os.pathsep.join(
+                    p for p in (Layout().emu, os.environ.get("PYTHONPATH")) if p))
+            elif name in STEPS:
                 tool, args = STEPS[name](m)
+                argv = py + [os.path.join(tools, tool)] + [str(a) for a in args]
             elif "/" in name:
-                tool, args = name + ".py", ["extract"]
+                argv = py + [os.path.join(tools, name + ".py"), "extract"]
             else:
                 raise FirmwareError("models/%s.conf: unknown step '%s'" % (m.id, name))
-            argv = py + [os.path.join(tools, tool)] + [str(a) for a in args]
             with open(log, "wb") as f:
-                ok = subprocess.run(argv, cwd=out, stdout=f, stderr=subprocess.STDOUT).returncode == 0
+                ok = subprocess.run(argv, cwd=out, stdout=f, stderr=subprocess.STDOUT, env=env).returncode == 0
         if ok:
             say("  %-14s done (%d s)" % (name, time.time() - t0))
         else:
@@ -308,6 +334,8 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
         shutil.copyfile(next(f for f in upd_files if os.path.basename(f) == m.display_upd),
                         os.path.join(install_to, _model.DISPLAY_UPD_IMAGE))
         say("installed %s/%s" % (m.extract, _model.DISPLAY_UPD_IMAGE))
+    if remove_out:
+        shutil.rmtree(out)
     return out
 
 
@@ -315,6 +343,7 @@ def main(argv):
     """scripts/firmware/prepare_firmware.sh"""
     usage = __doc__[__doc__.index("  usage:"):].rstrip()
     install = force = any_firmware = False
+    key = None
     model_id = os.environ.get("CDJ_MODEL")
     args = []
     a_iter = iter(argv)
@@ -330,6 +359,11 @@ def main(argv):
                 model_id = next(a_iter)
             except StopIteration:
                 sys.stderr.write("prepare_firmware: --model needs a model id\n")
+                return 1
+        elif a == "--key":
+            key = next(a_iter, None)
+            if not key:
+                sys.stderr.write("prepare_firmware: --key needs the key file\n")
                 return 1
         elif a in ("-h", "--help"):
             sys.stderr.write(usage + "\n")
@@ -355,7 +389,7 @@ def main(argv):
         prepare(args[0], args[1] if len(args) == 2 else None,
                 install_to=_model.extract_dir(lay, m) if install else None, force=force, root=lay.root,
                 model=m, say=lambda s: print(s, flush=True), prog=os.environ.get("LAUNCHER_PROG"),
-                any_firmware=any_firmware)
+                any_firmware=any_firmware, key=key)
     except FirmwareError as e:
         if e.args and e.args[0]:
             sys.stderr.write("prepare_firmware: %s\n" % e.args[0])

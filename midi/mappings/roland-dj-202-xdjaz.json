@@ -1,0 +1,128 @@
+{
+  "_about": [
+    "The DJ-202 on the XDJ-AZ: its two decks are the AZ's deck 1 and deck 2. Actions",
+    "come from xdjaz_actions.py (the AZ's sub-CPU frames), selected by 'model'.",
+    "The AZ is one unit with one browse section and a LOAD key per deck, so LOAD",
+    "loads and the browse encoder needs no focus. The mixer section will drive the",
+    "AZ's own mixer once the profile has learned it (see _mixer_once_learned)."
+  ],
+
+  "controller": "roland-dj-202",
+  "model": "xdjaz",
+
+  "decks": {
+    "_note": "deck id -> tag; the tag's last digit is the AZ deck (1 left, 2 right)",
+    "cdjA": "az1",
+    "cdjB": "az2"
+  },
+
+  "focus": "cdjA",
+
+  "bindings": {
+    "deck1/load": {"action": "load_1", "deck": "cdjA"},
+    "deck2/load": {"action": "load_2", "deck": "cdjA"},
+    "browse/encoder": {"action": "select_turn", "deck": "cdjA"},
+    "browse/encoder_push": {"action": "rotary_push", "deck": "cdjA"},
+    "_note_browse_keys": "The DJ-202 has no BACK or BROWSE key; SHIFT and the two headphone CUE keys carry the AZ's browse section.",
+    "shift": {"action": "back", "deck": "cdjA"},
+    "mixer/ch1_cue": {"action": "browse", "deck": "cdjA"},
+    "mixer/ch2_cue": {"action": "source", "deck": "cdjA"},
+
+    "deck1/play": {"action": "play_pause", "deck": "cdjA"},
+    "deck2/play": {"action": "play_pause", "deck": "cdjB"},
+    "deck1/cue": {"action": "cue", "deck": "cdjA"},
+    "deck2/cue": {"action": "cue", "deck": "cdjB"},
+    "deck1/sync": {"action": "sync", "deck": "cdjA"},
+    "deck2/sync": {"action": "sync", "deck": "cdjB"},
+    "deck1/slip": {"action": "slip_mode", "deck": "cdjA"},
+    "deck2/slip": {"action": "slip_mode", "deck": "cdjB"},
+    "deck1/key_lock": {"action": "master_tempo", "deck": "cdjA"},
+    "deck2/key_lock": {"action": "master_tempo", "deck": "cdjB"},
+    "deck1/deck_switch": {"action": "tempo_range", "deck": "cdjA"},
+    "deck2/deck_switch": {"action": "tempo_range", "deck": "cdjB"},
+
+    "deck1/jog_turn": {"action": "jog", "deck": "cdjA"},
+    "deck2/jog_turn": {"action": "jog", "deck": "cdjB"},
+    "deck1/jog_touch": {"action": "jog_touch", "deck": "cdjA"},
+    "deck2/jog_touch": {"action": "jog_touch", "deck": "cdjB"},
+    "deck1/tempo": {"action": "tempo_inverted", "deck": "cdjA"},
+    "deck2/tempo": {"action": "tempo_inverted", "deck": "cdjB"},
+
+    "_note_pads": "The AZ's eight performance pads, in whichever pad mode the deck is in (HOT CUE at start).",
+    "deck1/pad_1": {"action": "pad_1", "deck": "cdjA"},
+    "deck1/pad_2": {"action": "pad_2", "deck": "cdjA"},
+    "deck1/pad_3": {"action": "pad_3", "deck": "cdjA"},
+    "deck1/pad_4": {"action": "pad_4", "deck": "cdjA"},
+    "deck1/pad_5": {"action": "pad_5", "deck": "cdjA"},
+    "deck1/pad_6": {"action": "pad_6", "deck": "cdjA"},
+    "deck1/pad_7": {"action": "pad_7", "deck": "cdjA"},
+    "deck1/pad_8": {"action": "pad_8", "deck": "cdjA"},
+    "deck2/pad_1": {"action": "pad_1", "deck": "cdjB"},
+    "deck2/pad_2": {"action": "pad_2", "deck": "cdjB"},
+    "deck2/pad_3": {"action": "pad_3", "deck": "cdjB"},
+    "deck2/pad_4": {"action": "pad_4", "deck": "cdjB"},
+    "deck2/pad_5": {"action": "pad_5", "deck": "cdjB"},
+    "deck2/pad_6": {"action": "pad_6", "deck": "cdjB"},
+    "deck2/pad_7": {"action": "pad_7", "deck": "cdjB"},
+    "deck2/pad_8": {"action": "pad_8", "deck": "cdjB"},
+
+    "_note_mixer": "The AZ's centre mixer, channels 1 and 2; FILTER is the channel's COLOR knob.",
+    "mixer/ch1_fader": {"action": "ch1_fader", "deck": "cdjA"},
+    "mixer/ch2_fader": {"action": "ch2_fader", "deck": "cdjA"},
+    "mixer/crossfader": {"action": "crossfader", "deck": "cdjA"},
+    "mixer/ch1_gain": {"action": "ch1_trim", "deck": "cdjA"},
+    "mixer/ch2_gain": {"action": "ch2_trim", "deck": "cdjA"},
+    "mixer/ch1_eq_hi": {"action": "ch1_eq_hi", "deck": "cdjA"},
+    "mixer/ch1_eq_mid": {"action": "ch1_eq_mid", "deck": "cdjA"},
+    "mixer/ch1_eq_low": {"action": "ch1_eq_low", "deck": "cdjA"},
+    "mixer/ch2_eq_hi": {"action": "ch2_eq_hi", "deck": "cdjA"},
+    "mixer/ch2_eq_mid": {"action": "ch2_eq_mid", "deck": "cdjA"},
+    "mixer/ch2_eq_low": {"action": "ch2_eq_low", "deck": "cdjA"},
+    "mixer/ch1_filter": {"action": "ch1_color", "deck": "cdjA"},
+    "mixer/ch2_filter": {"action": "ch2_color", "deck": "cdjA"},
+
+    "_mixer_once_learned": {
+      "_note": "The AZ's centre mixer, channels 1 and 2; FILTER is the channel's COLOR knob. Master, booth and headphones are analogue on the DJ-202 and send no MIDI; these wait for a controller that has them.",
+      "mixer/master_level": {"action": "master_level", "deck": "cdjA"},
+      "mixer/booth_level": {"action": "booth_monitor", "deck": "cdjA"},
+      "mixer/phones_level": {"action": "headphones_level", "deck": "cdjA"},
+      "mixer/phones_mix": {"action": "headphones_mixing", "deck": "cdjA"}
+    },
+
+    "_note_fx": "FX 1-3 are the loop keys, FX TAP the jog mode (VINYL/CDJ).",
+    "deck1/fx_1": {"action": "loop_in", "deck": "cdjA"},
+    "deck1/fx_2": {"action": "loop_out", "deck": "cdjA"},
+    "deck1/fx_3": {"action": "reloop_exit", "deck": "cdjA"},
+    "deck1/fx_tap": {"action": "jog_mode", "deck": "cdjA"},
+    "deck2/fx_1": {"action": "loop_in", "deck": "cdjB"},
+    "deck2/fx_2": {"action": "loop_out", "deck": "cdjB"},
+    "deck2/fx_3": {"action": "reloop_exit", "deck": "cdjB"},
+    "deck2/fx_tap": {"action": "jog_mode", "deck": "cdjB"}
+  },
+
+  "leds": {
+    "_note": "role -> control name; the roles are the AZ's own lamps (LAMPS in xdjaz_actions.py), each on the DJ-202 key bound to it.",
+    "cdjA": {
+      "play": "deck1/play",
+      "cue": "deck1/cue",
+      "sync": "deck1/sync",
+      "slip": "deck1/slip",
+      "master_tempo": "deck1/key_lock",
+      "loop_in": "deck1/fx_1",
+      "loop_out": "deck1/fx_2",
+      "reloop": "deck1/fx_3",
+      "jog_mode": "deck1/fx_tap"
+    },
+    "cdjB": {
+      "play": "deck2/play",
+      "cue": "deck2/cue",
+      "sync": "deck2/sync",
+      "slip": "deck2/slip",
+      "master_tempo": "deck2/key_lock",
+      "loop_in": "deck2/fx_1",
+      "loop_out": "deck2/fx_2",
+      "reloop": "deck2/fx_3",
+      "jog_mode": "deck2/fx_tap"
+    }
+  }
+}

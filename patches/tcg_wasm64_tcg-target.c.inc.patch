@@ -1,9 +1,9 @@
 diff --git a/tcg/wasm64/tcg-target.c.inc b/tcg/wasm64/tcg-target.c.inc
 new file mode 100644
-index 0000000..c33c044
+index 0000000..7cf0699
 --- /dev/null
 +++ b/tcg/wasm64/tcg-target.c.inc
-@@ -0,0 +1,3279 @@
+@@ -0,0 +1,3295 @@
 +/* SPDX-License-Identifier: MIT */
 +/*
 + * Tiny Code Generator for QEMU
@@ -2605,9 +2605,24 @@ index 0000000..c33c044
 +    g_assert_not_reached();
 +}
 +
++/*
++ * This host declares no memory order and SH-4 asks for all of it, so TCG
++ * puts a barrier before every guest load and store, which V8 compiles to an
++ * mfence on x86. The order only matters to another thread sharing guest RAM.
++ * There is one vCPU, and the device models that share it run under the BQL
++ * and hand data over through a register access or an interrupt, which take
++ * that lock on the vCPU thread too. So compiled TBs leave the barrier out
++ * (MAIN ran 12 to 19 % faster on a playing deck) unless CDJ_WASM_FENCE is
++ * set. The interpreter keeps its own.
++ */
++static bool wasm_fence;
++
 +static void tcg_out_mb(TCGContext *s, unsigned a0)
 +{
 +    tcg_out_op_v(s, INDEX_op_mb);
++    if (!wasm_fence) {
++        return;
++    }
 +
 +    /*
 +     * Wasm's threading proposal provides atomic.fence instruction as the fence
@@ -3259,6 +3274,7 @@ index 0000000..c33c044
 +
 +    tail_calls = tail_calls_supported() && !getenv("CDJ_WASM_NOCHAIN");
 +    wasm_tbstat_on = getenv("CDJ_WASM_TBSTAT") != NULL;
++    wasm_fence = getenv("CDJ_WASM_FENCE") != NULL;
 +
 +    /* Registers available for 32 bit operations. */
 +    tcg_target_available_regs[TCG_TYPE_I32] = BIT(TCG_TARGET_NB_REGS) - 1;

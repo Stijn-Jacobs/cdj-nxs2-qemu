@@ -1,0 +1,65 @@
+# The Linux players' build from source, as setup.sh runs it, on every host the
+# emulator supports: the VM's QEMU (./build.sh vm), the guest kernel and the
+# stand-in (./build.sh linux). Runs when they or their scripts change, or by
+# hand. Nothing from Pioneer DJ / AlphaTheta is needed or made.
+name: linux-lane
+
+on:
+  push:
+    paths:
+      - "linux/**"
+      - "scripts/build/build_vm.sh"
+      - "scripts/build/build_windows.sh"
+      - "build.sh"
+      - ".github/workflows/linux-lane.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: windows-x86_64, os: windows-2022, shell: "msys2 {0}"}
+          - {name: macos-arm64, os: macos-15, shell: bash}
+          - {name: linux-x86_64, os: ubuntu-24.04, shell: bash}
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: MSYS2 MINGW64 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2.27.0
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-python
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: "3.12"
+      - name: Prerequisites, as setup.sh lists them
+        run: |
+          pkgs="$(PYTHONPATH=. python3 -m launcher packages --guest 2>/dev/null || PYTHONPATH=. python -m launcher packages --guest)"
+          echo "missing: ${pkgs:-nothing}"
+          case "$RUNNER_OS" in
+            Windows) [ -z "$pkgs" ] || pacman -S --needed --noconfirm $pkgs ;;
+            macOS) [ -z "$pkgs" ] || brew install $pkgs ;;
+            Linux) sudo apt-get update
+                   sudo apt-get install -y --no-install-recommends $pkgs
+                   python3 -m pip install ziglang ;;
+          esac
+      - name: Build
+        run: |
+          root="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")"
+          export QEMU_VM_BUILD="$root/qemu-build-vm" LINUX_BUILD="$root/linux" JOBS=4
+          bash build.sh vm linux
+      - name: What was built
+        run: ls -l extract/linux/arm64/
