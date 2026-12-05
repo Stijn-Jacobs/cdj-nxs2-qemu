@@ -39,5 +39,5 @@ if [ -b /dev/vdb1 ] &&
 fi
 export HOME=/root LD_PRELOAD=/usr/lib/cdj/standin.so
 set -- @PLAYER@
-cd "${1%/*}"
+cd "${1%/*}" || exit 1
 exec "$@"

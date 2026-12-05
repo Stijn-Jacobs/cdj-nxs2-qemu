@@ -53,9 +53,9 @@ jobs:
             Windows) [ -z "$pkgs" ] || pacman -S --needed --noconfirm $pkgs ;;
             macOS) [ -z "$pkgs" ] || brew install $pkgs ;;
             Linux) sudo apt-get update
-                   sudo apt-get install -y --no-install-recommends $pkgs
-                   python3 -m pip install ziglang ;;
+                   sudo apt-get install -y --no-install-recommends $pkgs ;;
           esac
+          PYTHONPATH=. python3 -m launcher zig
       - name: Build
         run: |
           root="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")"

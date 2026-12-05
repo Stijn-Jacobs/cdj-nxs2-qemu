@@ -144,9 +144,13 @@ class Console:
             self.good("%s  %s(%s, log %s)%s" % (label, self.D, _elapsed(t0), shown, self.N))
             return True
         self.fail("%s failed after %s -- the end of %s:" % (label, _elapsed(t0), shown))
-        for line in _tail(log, 25):
+        tail = _tail(log, 25)
+        for line in tail:
             self._p("      " + line)
-        if hint:
+        if any("No space left on device" in line for line in tail):
+            self.warn("the disk filled up: free some space on it and run ./setup.sh again "
+                      "(./setup.sh --build-dir <folder> builds on another disk)")
+        elif hint:
             self.warn(hint)
         return False
 

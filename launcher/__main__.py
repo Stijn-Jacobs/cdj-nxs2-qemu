@@ -14,6 +14,7 @@ USAGE = """usage: python -m launcher <command> [options]
   dsp-stamp <folder>                       stamp the DSP module installed in a folder
   packages [--guest]                       the missing build prerequisites, as package names
                                            (--guest: a Linux player's kernel and stand-in too)
+  zig                                      fetch zig into tools/zig unless one is on PATH
 """
 
 
@@ -55,6 +56,11 @@ def main(argv=None):
         missing = setup.missing_prerequisites(host.kind(), guest="--guest" in rest)
         print(" ".join(setup.packages_for(host.kind(), missing)))
         return 0
+    if cmd == "zig":
+        from . import zig
+        from .console import Console
+        from .layout import Layout
+        return 0 if zig.ensure(Console(False, False), Layout()) else 1
     if cmd == "setup":
         from . import setup
         return setup.main(rest)

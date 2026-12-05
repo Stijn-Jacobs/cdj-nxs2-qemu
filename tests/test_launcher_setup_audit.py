@@ -325,3 +325,115 @@ def test_a_linux_player_with_no_controller_is_told_how_to_attach_one(capsys):
     assert "--mapping <controller>-xdjaz" in capsys.readouterr().out
     assert start._vm_bridge(Layout(), model.load("cdj3000x"), c) is None
     assert capsys.readouterr().out == ""
+
+
+def _bare_tree(tmp_path, monkeypatch, conf_text):
+    """A checkout with a cdj.conf and nothing setup makes, for start.main."""
+    from types import SimpleNamespace
+
+    (tmp_path / "cdj.conf").write_text(conf_text)
+    lay = SimpleNamespace(conf=str(tmp_path / "cdj.conf"), emu=EMU, root=str(tmp_path), packaged=False,
+                          logs=str(tmp_path), tmp=str(tmp_path), extract=str(tmp_path / "extract"),
+                          usb_image=str(tmp_path / "extract" / "usbmedia3.img"))
+    monkeypatch.setattr(start, "Layout", lambda: lay)
+    for knob in ("MAIN_QEMU", "GUI_QEMU", "VM_QEMU", "MEDIA_MODE", "MEDIA_IMG_SRC"):
+        monkeypatch.delenv(knob, raising=False)
+    return lay
+
+
+def test_setup_gaps_names_each_part_a_linux_player_still_needs(tmp_path, monkeypatch):
+    from launcher import setup, vm
+
+    lay = _bare_tree(tmp_path, monkeypatch, "")
+    m = model.load("xdjaz")
+    monkeypatch.setattr(vm, "qemu_binary", lambda lay, arch, env: None)
+    env = {"QEMU_BUILD": str(tmp_path / "build")}
+    missing = setup.gaps(lay, m, env)
+    assert sorted(missing) == ["build", "firmware", "stick"]
+    assert vm.kernel(lay, "arm64") in missing["build"] and vm.standin(lay, "arm64") in missing["build"]
+    assert missing["firmware"] == [m.extract + "/" + n for n in m.images]
+    assert setup.describe(m, missing) == "the emulator build, your firmware and key and the USB stick"
+    (tmp_path / "extract").mkdir()
+    (tmp_path / "extract" / "usbmedia3.img").write_bytes(b"")
+    assert "stick" not in setup.gaps(lay, m, env)
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_start_says_once_what_setup_has_not_made_and_stops(tmp_path, monkeypatch, capsys, named):
+    _bare_tree(tmp_path, monkeypatch, "CDJ_MODEL=xdjaz\n")
+    monkeypatch.setattr(start, "stdin_is_tty", lambda: False)
+    assert start.main(["--model", "xdjaz"] if named else []) == 1
+    out = capsys.readouterr()
+    assert out.err.count("not set up yet") == 1
+    assert "the XDJ-AZ is not set up yet: it still needs the emulator build, your firmware and key" in out.err
+    assert "Run ./setup.sh to finish it." in out.err
+    assert ("./setup.sh --model <id>" in out.err) is not named
+
+
+def test_start_at_a_terminal_runs_setup_then_the_player(tmp_path, monkeypatch, capsys):
+    from launcher import setup
+
+    _bare_tree(tmp_path, monkeypatch, "CDJ_MODEL=xdj1000\n")
+    monkeypatch.setattr(start, "stdin_is_tty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt: "")
+    ran, started = [], []
+    monkeypatch.setattr(setup, "main", lambda argv, start_after=True: ran.append((argv, start_after)) or 0)
+    monkeypatch.setattr(setup, "gaps", lambda lay, m, env: {} if ran else {"stick": ["usb"]})
+    monkeypatch.setattr(start, "_start_deck", lambda lay, player, c, dry, app=False: started.append(player.id) or 0)
+    assert start.main([]) == 0
+    assert ran == [(["--model", "xdj1000"], False)] and started == ["xdj1000"]
+
+
+def test_setup_that_leaves_a_part_out_does_not_say_ready(tmp_path, capsys):
+    s = _setup(tmp_path, "xdj1000", {"CDJ_MODEL": "xdj1000"})
+    s.start_after = True
+    assert s.summary() == 1
+    out = capsys.readouterr().out
+    assert "Ready." not in out and "Not ready:" in out and "the XDJ-1000 still needs" in out
+    assert "./setup.sh --model xdj1000 --firmware <" in out
+    assert "./setup.sh --model xdj1000 --music <your rekordbox USB folder>" in out
+
+
+def test_setup_stopped_by_a_step_says_the_player_is_not_set_up(tmp_path, monkeypatch, capsys):
+    s = _setup(tmp_path, "xdjaz", {"CDJ_MODEL": "xdjaz"})
+    # run() exports its build trees; these restore them afterwards.
+    for knob in ("QEMU_BUILD", "QEMU_EB_BUILD", "C66X_JIT_LIBDIR"):
+        monkeypatch.setenv(knob, str(tmp_path / knob))
+    monkeypatch.setattr(s, "choose_model", lambda: None)
+    monkeypatch.setattr(s, "step_prerequisites", lambda: s.con.die("install the packages above"))
+    monkeypatch.setattr(conf, "load", lambda path, warn=None: {"CDJ_MODEL": "xdjaz"})
+    monkeypatch.setattr(s, "_package_manager", lambda: "")
+    with pytest.raises(SystemExit):
+        s.run()
+    assert "the XDJ-AZ is not set up yet: ./setup.sh --model xdjaz again" in capsys.readouterr().out
+
+
+def test_the_kernel_build_stops_early_when_its_disk_is_too_full(tmp_path, monkeypatch, capsys):
+    from launcher import setup
+
+    s = _setup(tmp_path, "xdjaz", {"CDJ_MODEL": "xdjaz"})
+    monkeypatch.setattr(setup.shutil, "disk_usage", lambda path: type("U", (), {"free": 2 << 30})())
+    with pytest.raises(SystemExit):
+        s.check_kernel_space(str(tmp_path / "linux-build"))
+    err = capsys.readouterr().err
+    assert "needs about 5 GB more free in %s" % (tmp_path / "linux-build") in err and "--build-dir" in err
+    monkeypatch.setattr(setup.shutil, "disk_usage", lambda path: type("U", (), {"free": 6 << 30})())
+    s.check_kernel_space(str(tmp_path / "linux-build"))
+
+
+@pytest.mark.parametrize("platform, command", [(host.MACOS, "brew install bison flex lld llvm make"),
+                                               (host.WINDOWS, "pacman -S --needed bc bison clang flex lld llvm"),
+                                               (host.LINUX, "sudo apt-get install -y bc bison flex gcc-aarch64")])
+def test_the_kernel_build_hint_is_the_hosts_own(platform, command):
+    from launcher import setup
+
+    assert command in setup.guest_tools_hint(platform)
+
+
+def test_a_full_disk_is_named_instead_of_the_phase_hint(tmp_path, capsys):
+    log = tmp_path / "build.log"
+    con = Console(dry=False, interactive=False)
+    assert not con.run_phase("kernel", str(log), "install a cross compiler",
+                             [sys.executable, "-c", "print('tar: linux/Makefile: No space left on device'); exit(1)"])
+    out = capsys.readouterr().out
+    assert "the disk filled up" in out and "install a cross compiler" not in out

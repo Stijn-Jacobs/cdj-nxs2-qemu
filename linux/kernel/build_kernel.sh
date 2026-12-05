@@ -11,7 +11,7 @@
 #   usage: linux/kernel/build_kernel.sh <arch> <build dir> <Image>
 #
 #   arch       arm64 or arm
-#   build dir  where the source is unpacked and built (about 1.5 GB); kept, so
+#   build dir  where the source is unpacked and built (about 3.5 GB); kept, so
 #              a second run only rebuilds what changed. The kernel's tree has
 #              file names that differ only in case: on Windows the folder is
 #              made case-sensitive (NTFS, a new folder), on macOS the tree goes
@@ -32,7 +32,7 @@ case "$arch" in
 esac
 toolchain=(CROSS_COMPILE="${CROSS_COMPILE:-$cross}")
 compilers=("${CROSS_COMPILE:-$cross}gcc")
-make=make
+make="make"
 case "$(uname -s)" in
     MINGW* | MSYS* | CYGWIN*)
         host=windows
@@ -81,6 +81,8 @@ if [ "$host" = macos ]; then
     [ -f "$build/linux.sparseimage" ] ||
         hdiutil create -quiet -size 8g -type SPARSE -fs "Case-sensitive APFS" -volname cdj-linux "$build/linux"
     mkdir -p "$tree"
+    # A run that was killed leaves the image attached, and a second attach fails.
+    hdiutil detach -quiet "$tree" 2>/dev/null || true
     hdiutil attach -quiet -nobrowse -mountpoint "$tree" "$build/linux.sparseimage"
     trap 'hdiutil detach -quiet "$tree"' EXIT
     # The host programs (modpost, sorttable) include <elf.h> and
@@ -100,13 +102,17 @@ fi
 
 src="$tree/linux-$LINUX_VERSION"
 obj="$tree/build-$arch"
-if [ ! -f "$src/Makefile" ]; then
+# Marked once whole: a run stopped while unpacking (a full disk, say) leaves
+# a tree with its Makefile but not all of its files.
+if [ ! -f "$src/.cdj-unpacked" ]; then
     tarball="$tree/linux-$LINUX_VERSION.tar.xz"
     echo "== fetching Linux $LINUX_VERSION"
     curl -fsSL -o "$tarball" "https://cdn.kernel.org/pub/linux/kernel/v${LINUX_VERSION%%.*}.x/linux-$LINUX_VERSION.tar.xz"
     echo "$LINUX_SHA256  $tarball" | sha256
+    rm -rf "$src"
     tar -xJf "$tarball" -C "$tree"
     rm "$tarball"
+    touch "$src/.cdj-unpacked"
 fi
 kmake() {
     "$make" -C "$src" ARCH="$arch" "${toolchain[@]}" "${hostcflags[@]}" O="$obj" "$@"
@@ -116,7 +122,10 @@ kmake() {
 if ! cat "$K/VERSION" "$K/$arch.config" | cmp -s - "$obj/.cdj-configured"; then
     echo "== configuring: defconfig + $arch.config"
     kmake -s defconfig
-    ARCH="$arch" "$src/scripts/kconfig/merge_config.sh" -m -O "$obj" "$obj/.config" "$K/$arch.config" >/dev/null
+    # Named here, as merge_config.sh would otherwise resolve it with GNU
+    # readlink -m, which macOS's readlink does not have.
+    ARCH="$arch" KCONFIG_CONFIG="$obj/.config" \
+        "$src/scripts/kconfig/merge_config.sh" -m -O "$obj" "$obj/.config" "$K/$arch.config" >/dev/null
     kmake -s olddefconfig
     cat "$K/VERSION" "$K/$arch.config" > "$obj/.cdj-configured"
 fi

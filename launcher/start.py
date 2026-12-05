@@ -35,7 +35,7 @@ import subprocess
 import sys
 import time
 
-from . import chain, conf, deck, dsp_module, firmware, host, model, mods, sites, vm
+from . import chain, conf, deck, dsp_module, firmware, host, model, mods, setup, sites, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout
@@ -160,6 +160,26 @@ def _offer_rebuild(lay, env, dry):
     return True
 
 
+def _finish_setup(lay, player, missing, dry, named):
+    """Says what setup has not made for the player yet (setup.gaps) and, at a
+    terminal, offers to run setup now: True once it has made everything.
+    `named`: the player came from --model rather than cdj.conf."""
+    chain.err("the %s is not set up yet: it still needs %s. Run ./setup.sh to finish it."
+              % (player.title, setup.describe(player, missing)))
+    if not named and "build" in missing and len(missing.get("firmware", ())) == len(player.images):
+        chain.err("(cdj.conf names the %s; for another player: ./setup.sh --model <id>)" % player.title)
+    if dry or not stdin_is_tty():
+        return False
+    try:
+        ans = input("run ./setup.sh now? [Y/n] ").strip() or "y"
+    except EOFError:
+        print()
+        return False
+    if ans[:1] not in "Yy" or setup.main(["--model", player.id], start_after=False) != 0:
+        return False
+    return not setup.gaps(lay, player, setup.start_env(conf.load(lay.conf)))
+
+
 def _offer_faster_module(lay, player, env, dry):
     """The installed DSP module still loads, but the generator has since got
     faster. Asks once per revision, and only at a terminal."""
@@ -244,6 +264,11 @@ def main(argv):
     except model.ModelError as e:
         chain.err(str(e))
         return 2
+    missing = setup.gaps(lay, player, setup.start_env(values))
+    if player.is_rig and (nonempty(os.environ, "MEDIA_MODE", "img") != "img" or os.environ.get("MEDIA_IMG_SRC")):
+        missing.pop("stick", None)
+    if missing:
+        return main(argv) if _finish_setup(lay, player, missing, dry, bool(model_id)) else 1
     if player.launch == "vm":
         env = dict(os.environ)
         if c["CDJ_AUDIO"] != "1":
@@ -323,16 +348,6 @@ def main(argv):
     if not _offer_rebuild(lay, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
-    missing = [f for f in ("main_unpacked.bin", "gui_unpacked.bin", "flash.bin")
-               if not os.path.isfile(os.path.join(model.extract_dir(lay, player), f))]
-    if missing:
-        chain.err("missing firmware images: %s -- run ./setup.sh --firmware <%s>"
-                  % (" ".join(player.extract + "/" + f for f in missing), player.upd[0]))
-        return 1
-    if nonempty(env, "MEDIA_MODE", "img") == "img" and not env.get("MEDIA_IMG_SRC") \
-            and not os.path.isfile(lay.usb_image):
-        chain.err("no USB image yet -- run ./setup.sh --music <your rekordbox USB folder>")
-        return 1
 
     # The virtual deck app (app/virtual_deck.py) and the web deck
     # (app/web_deck.py) replace the display board's QEMU window: each deck's

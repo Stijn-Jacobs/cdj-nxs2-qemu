@@ -57,13 +57,11 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 EMU = os.path.dirname(HERE)
 sys.path.insert(0, EMU)
-from launcher import conf, host, qemudata  # noqa: E402
+from launcher import conf, host, qemudata, zig  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 
 PBS_TAG, PYTHON_VERSION = "20260924", "3.12.14"
 PBS_URL = "https://github.com/astral-sh/python-build-standalone/releases/download/%s/%s"
-ZIG_VERSION = "0.16.0"
-ZIG_INDEX = "https://ziglang.org/download/index.json"
 PY_PACKAGES = ["Pillow", "pyfatfs", "setuptools<81", "mido", "python-rtmidi", "pygame-ce"]
 # The parts of emulator/ the program runs. hw/cdj/c6x contributes only the
 # code generator and the headers generated modules include. models/ is the
@@ -83,8 +81,7 @@ def target():
     k = host.kind()
     pbs = {host.WINDOWS: "%s-pc-windows-msvc", host.MACOS: "%s-apple-darwin",
            host.LINUX: "%s-unknown-linux-gnu"}[k] % arch
-    zig = "%s-%s" % (arch, {host.WINDOWS: "windows", host.MACOS: "macos", host.LINUX: "linux"}[k])
-    return k, arch, pbs, zig
+    return k, arch, pbs, zig.target()
 
 
 def fetch(url, cache, sha256):
@@ -139,7 +136,7 @@ def add_python(runtime, pbs, cache):
 
 
 def add_zig(runtime, zig_target, cache):
-    entry = json.loads(_read_url(ZIG_INDEX))[ZIG_VERSION][zig_target]
+    entry = json.loads(_read_url(zig.INDEX))[zig.VERSION][zig_target]
     archive = fetch(entry["tarball"], cache, entry["shasum"])
     unpack(archive, runtime)
     top = os.path.join(runtime, os.path.basename(entry["tarball"]).split(".tar")[0].replace(".zip", ""))
@@ -576,7 +573,7 @@ def main():
         f.write("linux %s\n" % kernel_source)
         f.write("cc %s\n" % " ".join(cc))
         if cc_kind == "zig":
-            f.write("zig %s\n" % ZIG_VERSION)
+            f.write("zig %s\n" % zig.VERSION)
     add_entry(folder, k)
     check_clean(folder)
     archive = shutil.make_archive(folder, "zip" if k == host.WINDOWS else "gztar", a.out, name)

@@ -13,8 +13,8 @@ already there or the player does not need it:
   2 build           what the player runs on (logs in logs/). An SH player:
                     QEMU 11.1.2 fetched and patched into its emulators, and
                     for the CDJ-2000NXS2 the DSP core library too. A Linux
-                    player (XDJ-AZ, CDJ-3000X): QEMU for its virtual machine,
-                    the guest kernel and the stand-in for the player's devices.
+                    player: QEMU for its virtual machine, the guest kernel and
+                    the stand-in for the player's devices.
                     The packaged program brings them all prebuilt
   3 firmware        your own update file for the player, turned into the
                     images the emulator boots, each checked against a known
@@ -76,7 +76,7 @@ import sys
 import tempfile
 import time
 
-from . import baken, chain, conf, dsp_module, firmware, host, model, mods, pythons, qemudata, vm
+from . import baken, chain, conf, dsp_module, firmware, host, model, mods, pythons, qemudata, vm, zig
 from .console import Console, dropped_path, stdin_is_tty
 from .layout import Layout
 
@@ -161,6 +161,9 @@ def _mb(path):
 
 
 STICK_MAX_MB = 2000  # FAT16's limit, as make_usb_image.py formats it
+# The guest kernel's source (1.7 GB unpacked) and one arch's objects (1.6 GB),
+# with room to spare.
+KERNEL_BUILD_GB = 5
 
 
 def stick_size_mb(folder):
@@ -180,12 +183,13 @@ def _yesno(v):
 
 
 class Setup:
-    def __init__(self, o):
+    def __init__(self, o, start_after=True):
         self.o = o
         self.lay = Layout()
         self.con = Console(dry=o.dry, interactive=not o.yes and stdin_is_tty())
         self.platform = host.kind()
         self.ts = time.strftime("%Y%m%d-%H%M%S")
+        self.start_after = start_after
 
     def run(self):
         con, lay, o = self.con, self.lay, self.o
@@ -198,11 +202,9 @@ class Setup:
             c["QEMU_BUILD"] = ""
         # The build trees are a checkout's; the packaged program brings its QEMUs.
         if not lay.packaged:
-            base = o.build_dir or self._default_build_base()
-            default_build = os.path.join(base, "qemu-build-mingw" if self.platform == host.WINDOWS else "qemu-build")
-            c["QEMU_BUILD"] = c["QEMU_BUILD"] or default_build.replace("\\", "/")
+            c["QEMU_BUILD"] = c["QEMU_BUILD"] or default_build(lay, o.build_dir)
             c["QEMU_EB_BUILD"] = c["QEMU_EB_BUILD"] or c["QEMU_BUILD"] + "-eb"
-            self.jit_libdir = os.environ.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x")
+            self.jit_libdir = jit_libdir(os.environ)
             os.environ.update({"QEMU_BUILD": c["QEMU_BUILD"], "QEMU_EB_BUILD": c["QEMU_EB_BUILD"],
                                "C66X_JIT_LIBDIR": self.jit_libdir})
         self.c = c
@@ -218,13 +220,19 @@ class Setup:
             con.die("only Windows (MSYS2), Linux and macOS are supported.")
 
         self.choose_model()
-        self.step_prerequisites()
-        self.step_build()
-        self.step_firmware()
-        self.step_usb()
-        self.step_dsp()
-        self.step_config()
-        self.step_mods()
+        try:
+            self.step_prerequisites()
+            self.step_build()
+            self.step_firmware()
+            self.step_usb()
+            self.step_dsp()
+            self.step_config()
+            self.step_mods()
+        except SystemExit as e:
+            if e.code and not o.dry:
+                con.fail("the %s is not set up yet: ./setup.sh --model %s again, once that is fixed, finishes it"
+                         % (self.model.title, self.model.id))
+            raise
         return self.summary()
 
     def choose_model(self):
@@ -276,14 +284,6 @@ class Setup:
             return "brew" if shutil.which("brew") else ""
         return next((p for p in ("apt-get", "dnf", "pacman", "zypper") if shutil.which(p)), "")
 
-    def _default_build_base(self):
-        # On Windows QEMU's tracetool cannot relate paths across drives, so
-        # the build trees must share this source's drive (and be on NTFS).
-        if self.platform == host.WINDOWS:
-            drive = host.native(self.lay.emu)[:1].lower() or "c"
-            return "/" + drive
-        return host.home()
-
     def step_prerequisites(self):
         con, o = self.con, self.o
         con.step(1, "Prerequisites")
@@ -334,9 +334,8 @@ class Setup:
                 con.info("install the equivalents of: %s(Debian package names)" % pk)
             if not o.skip_build and not o.dry:
                 con.die("install the packages above, then run ./setup.sh again.")
-        if self.platform == host.LINUX and "linux" in self.model.build and zig_missing():
-            con.warn("no zig for the stand-in: install one on PATH, or the ziglang package for python3")
-            con.info("(%spip install ziglang%s)" % (con.B, con.N))
+        if "linux" in self.model.build:
+            zig.ensure(con, self.lay)
 
         c = self.c
         self.py = pythons.Pythons(self.lay.emu, c["CDJ_MIDI_PYTHON"], c["CDJ_TOOLS_PYTHON"])
@@ -434,30 +433,40 @@ class Setup:
         if self.cores < 4:
             con.warn("%d CPU threads: one deck may not keep up with real time" % self.cores)
 
+    def env(self):
+        """The environment with this setup's build trees, as start gets them from cdj.conf."""
+        return dict(os.environ, **{k: v for k, v in self.c.items() if v})
+
     def outputs(self):
-        """{build.sh phase: the file it builds} for the emulator phases."""
-        sfx = host.exe_suffix()
-        out = {"main": os.path.join(host.native(self.c["QEMU_BUILD"]), "qemu-system-sh4" + sfx),
-               "display": os.path.join(host.native(self.c["QEMU_EB_BUILD"]), "qemu-system-sh4eb" + sfx),
-               "dsp": os.path.join(self.jit_libdir, "libc66x.so")}
-        if self.model.is_linux:
-            out["vm"] = os.path.join(vm.build_tree(self.c), vm.ARCH[self.model.guest_arch][0] + sfx)
-            out["linux"] = vm.kernel(self.lay, self.model.guest_arch)
-        return out
+        return outputs(self.lay, self.model, self.env())
 
     def binaries(self):
-        if self.lay.packaged:
-            if self.model.is_linux:
-                return vm.qemu_binary(self.lay, self.model.guest_arch, self.c), "", ""
-            main, gui = self.lay.qemu_binaries()
-            return main, gui, os.path.join(self.lay.runtime, "qemu", "libc66x.so")
-        out = self.outputs()
-        if self.model.is_linux:
-            return out["vm"], "", ""
-        if not self.model.is_rig:
-            # A big-endian MAIN runs on the display board's sh4eb build.
-            return out["display" if self.model.main_is_eb else "main"], "", ""
-        return out["main"], out["display"], out["dsp"]
+        return binaries(self.lay, self.model, self.env())
+
+    def linux_build(self):
+        """Where build.sh builds the guest kernel: LINUX_BUILD, else under
+        --build-dir beside the QEMU build trees, else build.sh's ~/linux-build."""
+        if os.environ.get("LINUX_BUILD"):
+            return os.environ["LINUX_BUILD"]
+        return host.posix(os.path.join(self.o.build_dir or host.home(), "linux-build"))
+
+    def check_kernel_space(self, build):
+        """Stops setup before the guest kernel build when the disk it goes on
+        cannot hold it: its source and objects take KERNEL_BUILD_GB, less what
+        an earlier run left there (on macOS a sparse disk image, which grows on
+        the same disk)."""
+        where = host.native(build)
+        while not os.path.isdir(where) and os.path.dirname(where) != where:
+            where = os.path.dirname(where)
+        try:
+            free_gb = shutil.disk_usage(where).free / (1 << 30)
+        except OSError:
+            return
+        need_gb = KERNEL_BUILD_GB - _mb(host.native(build)) / 1024
+        if free_gb < need_gb:
+            self.con.die("the guest kernel's build needs about %.0f GB more free in %s, and that disk has %.1f GB.\n"
+                         "      Free some space there, or build elsewhere: ./setup.sh --build-dir <a folder on a disk "
+                         "with room>" % (need_gb, build, free_gb))
 
     def repair_display_data(self, gui):
         """The display-board QEMU needs its keymaps before its VNC server starts,
@@ -517,8 +526,8 @@ class Setup:
              "a missing library shows as a meson 'Dependency ... not found' above; step 1 lists the package",
              "the virtual machine the player runs in (qemu-system-aarch64; 10-30 min)"),
             (7, "linux", out.get("linux"),
-             "the guest kernel needs a cross compiler (gcc-aarch64-linux-gnu), flex, bison and bc; "
-             "the stand-in needs zig (pip install ziglang)",
+             "the guest kernel needs %s; "
+             "the stand-in needs zig, which step 1 fetches from ziglang.org" % guest_tools_hint(self.platform),
              "the guest kernel and the stand-in for the player's devices (10-30 min)"),
         )
         # The VM's QEMU is stock: it needs the source, not the patches.
@@ -539,7 +548,10 @@ class Setup:
                 continue
             con._p("  %s2.%d%s %s" % (con.B, n, con.N, label))
             log = os.path.join(lay.logs, "build-%s-%d-%s.log" % (self.ts, n, name))
-            env = dict(os.environ, JOBS=str(self.cores), GUEST_ARCH=self.model.guest_arch)
+            env = dict(os.environ, JOBS=str(self.cores), GUEST_ARCH=self.model.guest_arch,
+                       LINUX_BUILD=self.linux_build())
+            if name == "linux" and not o.dry:
+                self.check_kernel_space(env["LINUX_BUILD"])
             if not con.run_phase(label, log, hint, [bash, host.posix(os.path.join(lay.emu, "build.sh")), name],
                                  rel=lay.emu, env=env):
                 con.die("the build stopped at phase 2.%d" % n)
@@ -741,9 +753,8 @@ class Setup:
             con.die("no USB image was made")
 
     def deck_ready(self):
-        main, gui, dsp = self.binaries()
-        return all(os.path.exists(p) for p in (main, gui, dsp) if p) and self.firmware_ready() \
-            and os.path.isfile(self.lay.usb_image)
+        dsp = self.binaries()[2]
+        return not gaps(self.lay, self.model, self.env()) and (not dsp or os.path.exists(dsp))
 
     def _stop_background(self):
         # Ctrl-C reached the headless deck too, which stops in order.
@@ -1007,6 +1018,9 @@ class Setup:
 
     def summary(self):
         con, c, lay, o = self.con, self.c, self.lay, self.o
+        missing = {} if o.dry else gaps(lay, self.model, self.env())
+        if missing:
+            return self.not_ready(missing)
         con._p("\n%sReady.%s" % (con.B + con.G, con.N))
         run = "CDJ-Emulator" if lay.packaged else "./start.sh"
         if not self.model.is_rig:
@@ -1042,10 +1056,23 @@ class Setup:
             return "built before modules were stamped; %s rebuilds it" % dsp_module.build_command(self.lay, self.model)
         return "none usable yet: the sound will gap (%s builds it)" % dsp_module.build_command(self.lay, self.model)
 
+    def not_ready(self, missing):
+        """The closing word of a setup that left the player without something
+        it needs: what, and the command that makes each part."""
+        con, m = self.con, self.model
+        con._p("\n%sNot ready:%s the %s still needs %s." % (con.B + con.R, con.N, m.title, describe(m, missing)))
+        rerun = {"build": "./setup.sh --model %s%s" % (m.id, " (without --skip-build)" if self.o.skip_build else ""),
+                 "firmware": "./setup.sh --model %s --firmware <%s>%s"
+                             % (m.id, m.upd[0], " --key <your key file>" if m.key == "byok" else ""),
+                 "stick": "./setup.sh --model %s --music <your rekordbox USB folder>" % m.id}
+        for part in missing:
+            con.info("%-22s %s%s%s" % (PARTS[part] + ":", con.B, rerun[part], con.N))
+        con.info("./start.sh starts it once they are there.")
+        return 1
+
     def offer_start(self):
-        con, lay = self.con, self.lay
-        if (not self.o.dry and con.interactive and self.firmware_ready() and os.path.isfile(lay.usb_image)
-                and os.path.exists(self.binaries()[0]) and con.ask_yn("start the deck now?", "y")):
+        con = self.con
+        if not self.o.dry and con.interactive and self.start_after and con.ask_yn("start the deck now?", "y"):
             from . import start
 
             return start.main([])
@@ -1059,7 +1086,82 @@ def ready(lay):
         player = model.load(conf.load(lay.conf).get("CDJ_MODEL") or None)
     except model.ModelError:
         return False
-    return firmware.installed(model.extract_dir(lay, player), player.id) and os.path.isfile(lay.usb_image)
+    return not gaps(lay, player, start_env(conf.load(lay.conf)))
+
+
+PARTS = {"build": "the emulator build", "firmware": "your firmware", "stick": "the USB stick"}
+
+
+def describe(m, missing):
+    """The parts of gaps() in words: "the emulator build and your firmware"."""
+    words = [PARTS[p] + (" and key" if p == "firmware" and m.key == "byok" else "") for p in missing]
+    return " and ".join(words) if len(words) < 3 else ", ".join(words[:-1]) + " and " + words[-1]
+
+
+def start_env(values):
+    """The environment with cdj.conf's settings (its build trees) over it."""
+    return dict(os.environ, **{k: v for k, v in values.items() if v})
+
+
+def default_build(lay, base=""):
+    """Where the MAIN emulator's build tree goes when cdj.conf names none:
+    under `base`, else the home folder. On Windows QEMU's tracetool cannot
+    relate paths across drives, so there the build trees share this source's
+    drive (and must be on NTFS)."""
+    windows = host.kind() == host.WINDOWS
+    if not base:
+        base = "/" + (host.native(lay.emu)[:1].lower() or "c") if windows else host.home()
+    return os.path.join(base, "qemu-build-mingw" if windows else "qemu-build").replace("\\", "/")
+
+
+def jit_libdir(env):
+    return env.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x")
+
+
+def outputs(lay, m, env):
+    """{build.sh phase: the file it builds} for the emulator phases, in the
+    build trees `env` names (QEMU_BUILD, QEMU_EB_BUILD, C66X_JIT_LIBDIR)."""
+    sfx = host.exe_suffix()
+    main = env.get("QEMU_BUILD") or default_build(lay)
+    out = {"main": os.path.join(host.native(main), "qemu-system-sh4" + sfx),
+           "display": os.path.join(host.native(env.get("QEMU_EB_BUILD") or main + "-eb"), "qemu-system-sh4eb" + sfx),
+           "dsp": os.path.join(jit_libdir(env), "libc66x.so")}
+    if m.is_linux:
+        out["vm"] = os.path.join(vm.build_tree(env), vm.ARCH[m.guest_arch][0] + sfx)
+        out["linux"] = vm.kernel(lay, m.guest_arch)
+    return out
+
+
+def binaries(lay, m, env):
+    """(MAIN, display, DSP library) the player runs on; "" for what it does not use."""
+    if lay.packaged:
+        if m.is_linux:
+            return vm.qemu_binary(lay, m.guest_arch, env), "", ""
+        main, gui = lay.qemu_binaries()
+        return main, gui, os.path.join(lay.runtime, "qemu", "libc66x.so")
+    out = outputs(lay, m, env)
+    if m.is_linux:
+        return vm.qemu_binary(lay, m.guest_arch, env) or out["vm"], "", ""
+    if not m.is_rig:
+        # A big-endian MAIN runs on the display board's sh4eb build.
+        return out["display" if m.main_is_eb else "main"], "", ""
+    return out["main"], out["display"], out["dsp"]
+
+
+def gaps(lay, m, env):
+    """What setup has not made yet for the player m, by the part of setup that
+    makes it: {"build" | "firmware" | "stick": [paths]}, only the parts with
+    something missing. `env` is the one the player starts with, so MAIN_QEMU
+    and GUI_QEMU count as a build. Starting needs no DSP library."""
+    main, gui, _dsp = binaries(lay, m, env)
+    need = [env.get("MAIN_QEMU") or main, gui and (env.get("GUI_QEMU") or gui)]
+    if m.is_linux:
+        need += [vm.kernel(lay, m.guest_arch), vm.standin(lay, m.guest_arch)]
+    folder = model.extract_dir(lay, m)
+    missing = {"build": [p for p in need if p and not os.path.exists(p)],
+               "firmware": [m.extract + "/" + n for n in m.images if not os.path.isfile(os.path.join(folder, n))],
+               "stick": [] if os.path.isfile(lay.usb_image) else [lay.usb_image]}
+    return {part: paths for part, paths in missing.items() if paths}
 
 
 def missing_prerequisites(platform, guest=False):
@@ -1095,26 +1197,31 @@ def missing_guest_tools(platform):
     """What linux/kernel/build_kernel.sh and linux/standin/build.sh need here:
     on Windows MSYS2's own (POSIX) clang, lld and llvm with its C headers, on
     macOS Homebrew's llvm and lld (not on PATH, as Homebrew installs them) and
-    GNU make, on Linux a cross gcc; and zig for the stand-in, which on Linux
-    comes from pip (zig_missing), as no distribution package has it everywhere."""
+    GNU make, on Linux a cross gcc. zig, for the stand-in, is no package
+    anywhere: setup fetches it (zig.ensure)."""
     if platform == host.WINDOWS:
         msys = {"clang": "/usr/bin/clang.exe", "ld.lld": "/usr/bin/ld.lld.exe", "llvm-objcopy": "/usr/bin/llvm-objcopy.exe",
                 "bc": "/usr/bin/bc.exe", "elf.h": "/usr/include/elf.h"}
         missing = [t for t, path in msys.items() if not os.path.isfile(host.native(path))]
-        zig = shutil.which("zig") or os.path.isfile(host.native("/clang64/bin/zig.exe"))
     elif platform == host.MACOS:
         brew = os.path.dirname(os.path.dirname(shutil.which("brew") or "/opt/homebrew/bin/brew"))
         kegs = {"clang": "llvm/bin/clang", "ld.lld": "lld/bin/ld.lld"}
         missing = [t for t, path in kegs.items() if not os.path.isfile(os.path.join(brew, "opt", path))]
         missing += [t for t in ("gmake",) if not shutil.which(t)]
-        zig = shutil.which("zig")
     else:
         return [t for t in ("aarch64-linux-gnu-gcc", "bc") if not shutil.which(t)]
-    return missing + ([] if zig else ["zig"])
+    return missing
 
 
-def zig_missing():
-    return not (shutil.which("zig") or pythons.has("python3", "ziglang"))
+GUEST_TOOLS = {host.WINDOWS: ["clang", "ld.lld", "llvm-objcopy", "bc", "elf.h", "flex", "bison"],
+               host.MACOS: ["clang", "ld.lld", "gmake", "flex", "bison"]}
+
+
+def guest_tools_hint(platform):
+    """The guest kernel's build tools, as this host's command that installs them."""
+    tools = GUEST_TOOLS.get(platform, ["aarch64-linux-gnu-gcc", "flex", "bison", "bc"])
+    install = {host.WINDOWS: "pacman -S --needed", host.MACOS: "brew install"}.get(platform, "sudo apt-get install -y")
+    return "its build tools (%s %s)" % (install, " ".join(packages_for(platform, tools)))
 
 
 def packages_for(platform, missing):
@@ -1132,10 +1239,9 @@ def _pkg_for(platform, x):
                 "pixman-1": "mingw-w64-x86_64-pixman", "zlib": "mingw-w64-x86_64-zlib",
                 "gtk+-3.0": "mingw-w64-x86_64-gtk3", "sdl2": "mingw-w64-x86_64-SDL2",
                 "distlib": "mingw-w64-x86_64-python-distlib", "diff": "diffutils",
-                "ld.lld": "lld", "llvm-objcopy": "llvm", "elf.h": "msys2-runtime-devel",
-                "zig": "mingw-w64-clang-x86_64-zig"}.get(x, x)
+                "ld.lld": "lld", "llvm-objcopy": "llvm", "elf.h": "msys2-runtime-devel"}.get(x, x)
     if platform == host.MACOS:
-        return {"pkg-config": "pkgconf", "python3": "python", "glib-2.0": "glib",
+        return {"pkg-config": "pkgconf", "python3": "python", "glib-2.0": "glib", "patch": "gpatch",
                 "pixman-1": "pixman", "clang": "llvm", "ld.lld": "lld", "gmake": "make"}.get(x, x)
     return {"gcc": "build-essential", "make": "build-essential", "ninja": "ninja-build",
             "python3": "python3 python3-venv python3-pip", "glib-2.0": "libglib2.0-dev",
@@ -1172,10 +1278,11 @@ def _run_fix(fix, cwd):
     return subprocess.run(["/bin/sh", "-c", fix], cwd=cwd).returncode == 0
 
 
-def main(argv):
+def main(argv, start_after=True):
+    """Run setup; with start_after False it does not offer to start the player."""
     o = parse_args(argv)
     try:
-        return Setup(o).run()
+        return Setup(o, start_after).run()
     except KeyboardInterrupt:
         sys.stderr.write("\n")
         return 130

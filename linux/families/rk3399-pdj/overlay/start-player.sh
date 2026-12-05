@@ -25,9 +25,10 @@ export HOME=/home/root LD_PRELOAD=/usr/lib/cdj/standin.so
 # The mods' knobs (CDJ_<NAME>=<value>) come on the kernel command line, for
 # the stand-in to read.
 for arg in $(cat /proc/cmdline); do
+    # shellcheck disable=SC2163  # $arg is the whole NAME=value
     case $arg in
         CDJ_*=*) export "$arg" ;;
     esac
 done
-cd "$(dirname @PLAYER@)"
+cd "$(dirname @PLAYER@)" || exit 1
 exec @PLAYER@

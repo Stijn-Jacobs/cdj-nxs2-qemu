@@ -134,24 +134,26 @@ has a profile in `models/`.
 ### Linux players (in progress)
 
 The Linux players (see [Platforms](platforms.md#linux-players)) are in progress
-and not in a release yet. The first, the XDJ-AZ, sets up from a checkout with
-the same two commands:
+and not in a release yet. Each sets up from a checkout with the same two
+commands, the XDJ-AZ for example:
 
 ```sh
 ./setup.sh --model xdjaz --firmware path/to/XDJAZv200.UPD --key path/to/your.key
 ./start.sh --model xdjaz
 ```
 
-Its update (2.00) is encrypted: `--key` takes your own key file. Setup reads
-it only while it unpacks the update, and never copies or stores it.
+Their updates are encrypted: `--key` takes the key file from your own player.
+Setup reads it only while it unpacks the update, and never copies or stores
+it.
 
 Step 6 asks about sound and a MIDI controller. A controller needs a mapping
 for the player (`midi/mappings/<controller>-<player>.json`; the Roland DJ-202
 has one for the XDJ-AZ): `./start.sh` then runs the bridge on the virtual
 machine's panel port, which also sends the player's lamps back to it.
 
-Step 2 builds three things instead of the SH emulators: `qemu-system-aarch64`
-from the same QEMU source, the guest kernel (kernel.org's Linux 6.12, with
+Step 2 builds three things instead of the SH emulators: the virtual machine's
+QEMU (`qemu-system-aarch64`, or `qemu-system-arm` for the i.MX6 players) from
+the same QEMU source, the guest kernel (kernel.org's Linux 6.12, with
 the configuration in `linux/kernel/`), and the stand-in for the player's
 devices (`linux/standin/`, with zig). The packaged program brings all three
 prebuilt. On first start the player gets a 16 GB eMMC image in its firmware
@@ -159,15 +161,18 @@ folder, which takes only the disk space the player writes to it.
 
 | host | the virtual machine | the kernel and stand-in build needs |
 |---|---|---|
-| Windows | emulated CPU (TCG); GTK window; sound through SDL (WASAPI) | in MSYS2: `pacman -S --needed clang lld llvm gcc bc mingw-w64-clang-x86_64-zig`. The kernel source has names that differ only in case, so it is built in a case-sensitive folder on NTFS, which setup makes |
-| macOS, Apple silicon | the host CPU (HVF); Cocoa window; Core Audio | `brew install llvm lld make zig`. The kernel is built on a case-sensitive disk image in the build folder |
+| Windows | emulated CPU (TCG); GTK window; sound through SDL (WASAPI) | in MSYS2: `pacman -S --needed clang lld llvm gcc bc`. The kernel source has names that differ only in case, so it is built in a case-sensitive folder on NTFS, which setup makes |
+| macOS, Apple silicon | the host CPU (HVF); Cocoa window; Core Audio | `brew install llvm lld make`. The kernel is built on a case-sensitive disk image in the build folder |
 | macOS, Intel | emulated CPU (TCG); otherwise as above | as above |
-| Linux, arm64 | the host CPU (KVM, when you may open `/dev/kvm`) | `gcc-aarch64-linux-gnu flex bison bc`, and zig (`pip install ziglang`) |
+| Linux, arm64 | the host CPU (KVM, when you may open `/dev/kvm`) | `gcc-aarch64-linux-gnu flex bison bc` |
 | Linux, x86-64 | emulated CPU (TCG); GTK window; PulseAudio or PipeWire | as above |
 
 `setup.sh` checks these in step 1 and prints the command for what is
-missing. `LINUX_BUILD` chooses the kernel's build folder (default
-`~/linux-build`, about 1.5 GB).
+missing. It also fetches zig from ziglang.org into `tools/zig/` when there is
+no zig on PATH. The kernel's build folder is `~/linux-build`, or
+`linux-build` in the folder `--build-dir` names (`LINUX_BUILD` sets it
+outright); it takes about 3.5 GB, and setup checks that its disk has room for
+it before the build starts.
 
 The keys each player has so far are listed under
 [Keyboard](using-the-deck.md#keyboard).

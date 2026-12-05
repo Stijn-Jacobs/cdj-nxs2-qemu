@@ -61,7 +61,7 @@ def _asset_suffix():
     return None
 
 
-def _get(url, timeout):
+def get(url, timeout):
     req = urllib.request.Request(url, headers=_UA)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return r.read()
@@ -91,6 +91,27 @@ def _find_binary(root, name):
     return None
 
 
+def download(con, url, want, into):
+    """Download the archive at url, check it against the SHA-256 `want` and
+    unpack it into `into`. False (the reason already printed) on failure."""
+    os.makedirs(into, exist_ok=True)
+    archive = os.path.join(into, url.rsplit("/", 1)[-1])
+    try:
+        with open(archive, "wb") as f:
+            f.write(get(url, 300))
+    except (urllib.error.URLError, OSError) as e:
+        con.warn("download failed: %s" % e)
+        return False
+    got = _sha256(archive)
+    if not want or got != want:
+        con.warn("checksum mismatch for %s (got %s, expected %s)" % (url, got, want or "?"))
+        os.remove(archive)
+        return False
+    _extract(archive, into)
+    os.remove(archive)
+    return True
+
+
 def fetch(con, lay):
     """Download and verify the release asset for this OS/CPU into
     lay.tools/baken/. Returns the binary's path, or None (the reason is
@@ -100,7 +121,7 @@ def fetch(con, lay):
         con.warn("no baken release asset for this OS/CPU (%s, %s)" % (host.kind(), platform.machine()))
         return None
     try:
-        release = json.loads(_get(_API_LATEST, 20))
+        release = json.loads(get(_API_LATEST, 20))
     except (urllib.error.URLError, OSError, ValueError) as e:
         con.warn("could not reach github.com/%s/releases: %s" % (REPO, e))
         return None
@@ -111,26 +132,15 @@ def fetch(con, lay):
         con.warn("release %s has no %s asset" % (release.get("tag_name", "?"), suffix))
         return None
 
-    install_dir = _install_dir(lay)
-    os.makedirs(install_dir, exist_ok=True)
-    archive = os.path.join(install_dir, asset)
     try:
-        with open(archive, "wb") as f:
-            f.write(_get(assets[asset], 120))
-        checksums = _get(assets[checks], 20).decode("utf-8", "replace")
+        checksums = get(assets[checks], 20).decode("utf-8", "replace")
     except (urllib.error.URLError, OSError) as e:
         con.warn("download failed: %s" % e)
         return None
-
     want = next((ln.split()[0] for ln in checksums.splitlines() if ln.strip().endswith(asset)), None)
-    got = _sha256(archive)
-    if not want or got != want:
-        con.warn("checksum mismatch for %s (got %s, release says %s)" % (asset, got, want or "?"))
-        os.remove(archive)
+    install_dir = _install_dir(lay)
+    if not download(con, assets[asset], want, install_dir):
         return None
-
-    _extract(archive, install_dir)
-    os.remove(archive)
     name = binary_name()
     binary = _find_binary(install_dir, name)
     if not binary:

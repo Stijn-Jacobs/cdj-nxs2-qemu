@@ -53,7 +53,13 @@ df -h "$(dirname "$QEMU_BUILD")" | tail -1
 # A cross-drive build otherwise dies deep in the build with a ValueError from
 # tracetool.
 SRC_DRIVE="$(cygpath -m "$(cd "$HERE/../.." && pwd)" | cut -c1-3)"
-for d in "$QEMU_BUILD" "$QEMU_EB_BUILD" "$QEMU_VM_BUILD"; do
+case "$WHICH" in
+    main) dirs=("$QEMU_BUILD") ;;
+    eb)   dirs=("$QEMU_EB_BUILD") ;;
+    vm)   dirs=("$QEMU_VM_BUILD") ;;
+    *)    dirs=("$QEMU_BUILD" "$QEMU_EB_BUILD") ;;
+esac
+for d in "${dirs[@]}"; do
     case "$(cygpath -m "$d")" in
         "$SRC_DRIVE"*) ;;
         *) echo "build dir $d is not on the source drive $SRC_DRIVE --" >&2

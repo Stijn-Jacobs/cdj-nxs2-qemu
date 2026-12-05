@@ -350,6 +350,7 @@ def test_start_app_for_an_older_deck_passes_the_app_through(tmp_path, monkeypatc
     lay = SimpleNamespace(conf=str(tmp_path / "cdj.conf"), emu=EMU, root=str(tmp_path), packaged=False, logs=str(tmp_path))
     (tmp_path / "cdj.conf").write_text("CDJ_NAME=show\n")
     monkeypatch.setattr(start, "Layout", lambda: lay)
+    monkeypatch.setattr(start.setup, "gaps", lambda lay, player, env: {})
     seen = []
     monkeypatch.setattr(start, "_start_deck", lambda lay, player, c, dry, app=False: seen.append((player.id, app)) or 0)
     load = model.load
@@ -391,10 +392,13 @@ def _rig_tree(tmp_path, monkeypatch, mid):
     (tmp_path / "extract").mkdir()
     images = tmp_path / model.load(mid).extract
     images.mkdir(parents=True, exist_ok=True)
-    for name in ("main_unpacked.bin", "gui_unpacked.bin", "flash.bin"):
+    for name in model.load(mid).images:
         (images / name).write_bytes(b"")
     (tmp_path / "extract" / "usbmedia3.img").write_bytes(b"")
-    (tmp_path / "cdj.conf").write_text("CDJ_NAME=show\n")
+    for tree, binary in (("build", "qemu-system-sh4"), ("build-eb", "qemu-system-sh4eb")):
+        (tmp_path / tree).mkdir()
+        (tmp_path / tree / (binary + host.exe_suffix())).write_bytes(b"")
+    (tmp_path / "cdj.conf").write_text("CDJ_NAME=show\nQEMU_BUILD=%s\n" % (tmp_path / "build").as_posix())
     lay = SimpleNamespace(conf=str(tmp_path / "cdj.conf"), emu=EMU, root=str(tmp_path), packaged=False, logs=str(tmp_path),
                           extract=str(tmp_path / "extract"), usb_image=str(tmp_path / "extract" / "usbmedia3.img"),
                           tmp=str(tmp_path))
