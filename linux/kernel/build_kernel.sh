@@ -108,7 +108,10 @@ if [ "$host" = macos ]; then
         printf '#define bswap_16 __builtin_bswap16\n#define bswap_32 __builtin_bswap32\n#define bswap_64 __builtin_bswap64\n' \
             > "$inc/byteswap.h"
     fi
-    hostcflags=(HOSTCFLAGS="-I$inc")
+    # macOS's own uuid_t, an array, would shadow the kernel's struct uuid_t
+    # in modpost's file2alias.c; its include guards keep it and gethostuuid()
+    # out.
+    hostcflags=(HOSTCFLAGS="-I$inc -D_UUID_T -D__GETHOSTUUID_H")
 fi
 
 src="$tree/linux-$LINUX_VERSION"
