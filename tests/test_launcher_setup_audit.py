@@ -437,3 +437,21 @@ def test_a_full_disk_is_named_instead_of_the_phase_hint(tmp_path, capsys):
                              [sys.executable, "-c", "print('tar: linux/Makefile: No space left on device'); exit(1)"])
     out = capsys.readouterr().out
     assert "the disk filled up" in out and "install a cross compiler" not in out
+
+
+@pytest.mark.parametrize("log, says", [
+    ("== building the arm64 guest kernel and stand-in\nbuild_kernel: gmake is not installed\n", "brew install"),
+    ("== building the arm64 guest kernel and stand-in\n== fetching Linux 6.12.120\n"
+     "rm: linux-6.12.120/drivers: Directory not empty\n", "did not download or unpack"),
+    ("== fetching Linux 6.12.120\n== building Image\n== /x/extract/linux/arm64/Image\nbuild: no zig\n", "needs zig"),
+])
+def test_the_kernel_phase_hint_follows_how_far_its_log_got(tmp_path, capsys, log, says):
+    from launcher import setup
+
+    path = tmp_path / "build.log"
+    con = Console(dry=False, interactive=False)
+    assert not con.run_phase("kernel", str(path), setup.kernel_phase_hint(host.MACOS),
+                             [sys.executable, "-c", "import sys; sys.stdout.write(%r); exit(1)" % log])
+    out = capsys.readouterr().out
+    assert says in out
+    assert ("brew install" in out) == (says == "brew install")

@@ -78,13 +78,24 @@ mkdir -p "$build"
 hostcflags=()
 if [ "$host" = macos ]; then
     tree="$build/volume"
-    [ -f "$build/linux.sparseimage" ] ||
-        hdiutil create -quiet -size 8g -type SPARSE -fs "Case-sensitive APFS" -volname cdj-linux "$build/linux"
+    attach() {
+        [ -f "$build/linux.sparseimage" ] ||
+            hdiutil create -quiet -size 8g -type SPARSE -fs "Case-sensitive APFS" -volname cdj-linux "$build/linux"
+        hdiutil attach -quiet -nobrowse -mountpoint "$tree" "$build/linux.sparseimage"
+    }
     mkdir -p "$tree"
     # A run that was killed leaves the image attached, and a second attach fails.
     hdiutil detach -quiet "$tree" 2>/dev/null || true
-    hdiutil attach -quiet -nobrowse -mountpoint "$tree" "$build/linux.sparseimage"
+    attach
     trap 'hdiutil detach -quiet "$tree"' EXIT
+    # A source tree left half-unpacked (a full disk, a killed run) is more than
+    # rm -rf can always clear inside the image; a new image is quicker anyway.
+    if [ -d "$tree/linux-$LINUX_VERSION" ] && [ ! -f "$tree/linux-$LINUX_VERSION/.cdj-unpacked" ]; then
+        echo "== starting over in a new disk image: the last unpack did not finish"
+        hdiutil detach -quiet "$tree" || hdiutil detach -quiet -force "$tree"
+        rm "$build/linux.sparseimage"
+        attach
+    fi
     # The host programs (modpost, sorttable) include <elf.h> and
     # <byteswap.h>, which macOS does not have: musl's elf.h (MIT), pinned,
     # and byteswap.h's three functions as clang builtins.
@@ -109,7 +120,9 @@ if [ ! -f "$src/.cdj-unpacked" ]; then
     echo "== fetching Linux $LINUX_VERSION"
     curl -fsSL -o "$tarball" "https://cdn.kernel.org/pub/linux/kernel/v${LINUX_VERSION%%.*}.x/linux-$LINUX_VERSION.tar.xz"
     echo "$LINUX_SHA256  $tarball" | sha256
-    rm -rf "$src"
+    rm -rf "$tree"/linux-*.partial-* 2>/dev/null || true
+    # What rm cannot clear is moved aside, so the unpack still gets a clean folder.
+    rm -rf "$src" 2>/dev/null || mv "$src" "$src.partial-$$"
     tar -xJf "$tarball" -C "$tree"
     rm "$tarball"
     touch "$src/.cdj-unpacked"

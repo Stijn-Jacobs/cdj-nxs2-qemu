@@ -526,8 +526,7 @@ class Setup:
              "a missing library shows as a meson 'Dependency ... not found' above; step 1 lists the package",
              "the virtual machine the player runs in (qemu-system-aarch64; 10-30 min)"),
             (7, "linux", out.get("linux"),
-             "the guest kernel needs %s; "
-             "the stand-in needs zig, which step 1 fetches from ziglang.org" % guest_tools_hint(self.platform),
+             kernel_phase_hint(self.platform),
              "the guest kernel and the stand-in for the player's devices (10-30 min)"),
         )
         # The VM's QEMU is stock: it needs the source, not the patches.
@@ -1222,6 +1221,21 @@ def guest_tools_hint(platform):
     tools = GUEST_TOOLS.get(platform, ["aarch64-linux-gnu-gcc", "flex", "bison", "bc"])
     install = {host.WINDOWS: "pacman -S --needed", host.MACOS: "brew install"}.get(platform, "sudo apt-get install -y")
     return "its build tools (%s %s)" % (install, " ".join(packages_for(platform, tools)))
+
+
+def kernel_phase_hint(platform):
+    """The linux phase's hint, by how far its log got: a download or an
+    unpack that failed is not a missing tool."""
+    def hint(log):
+        with open(log, errors="replace") as f:
+            steps = [line.strip() for line in f if line.startswith("== ")]
+        last = steps[-1] if steps else ""
+        if last.startswith("== fetching"):
+            return "the guest kernel's source did not download or unpack (see above): run ./setup.sh again"
+        if last.endswith("/Image"):
+            return "the stand-in needs zig, which step 1 fetches from ziglang.org"
+        return "the guest kernel needs %s" % guest_tools_hint(platform)
+    return hint
 
 
 def packages_for(platform, missing):

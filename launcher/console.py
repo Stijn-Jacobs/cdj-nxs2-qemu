@@ -107,7 +107,7 @@ class Console:
         """Run a noisy command with its output in `log`. On a terminal: a
         spinner, the elapsed time and the build's own progress ([n/m] from
         ninja); without one a line every 30 s. On failure: the log's tail and
-        the hint. Returns True on success."""
+        the hint, or what hint(log) makes of the log. Returns True on success."""
         shown = os.path.relpath(log, rel) if rel else log
         if self.dry:
             self.would("%s > %s" % (" ".join(argv), shown))
@@ -151,7 +151,7 @@ class Console:
             self.warn("the disk filled up: free some space on it and run ./setup.sh again "
                       "(./setup.sh --build-dir <folder> builds on another disk)")
         elif hint:
-            self.warn(hint)
+            self.warn(hint(log) if callable(hint) else hint)
         return False
 
 
