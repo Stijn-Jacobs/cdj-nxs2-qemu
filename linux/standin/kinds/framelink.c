@@ -15,11 +15,13 @@
  */
 #define _GNU_SOURCE
 #include <fcntl.h>
+#include <linux/input.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -64,10 +66,11 @@ static void seal(StandinDev *d)
  *   <unit> <byte> <bit> <0|1>     one bit
  *   <tag> <field>:<val>:<op>      a controller bridge's change: the tag's last
  *                                 digit is the deck (1 left, 2 right), the
- *                                 field e<off>, d<off> or m<off> a byte in the
- *                                 unit the panel row's e=, d= or m= names
+ *                                 field a letter and a byte offset in the
+ *                                 unit the panel row's arg of that letter
+ *                                 names (the XDJ-AZ's e<off>, d<off>, m<off>)
  *
- * Panel row args, one per field letter:
+ * Panel row args, one per field letter the player's fields use:
  *   <unit>                    one unit for both decks
  *   <left>:<right>            a unit per deck
  *   <unit>:<left>:<right>     one unit, with each deck's bytes from its offset
@@ -383,6 +386,153 @@ static void *panel_thread(void *path)
     return NULL;
 }
 
+/*
+ * The keyboard: the virtual machine's keyboard, taken from X, plays the panel.
+ * The launcher writes the player's key table (midi/cdj_actions.py key_table)
+ * to KEYS_TABLE, one line per datagram:
+ *
+ *   <[shift+]code> <down|up|held> <tag> <field>:<val>:<op>
+ *
+ * The last two words are a panel port line. down lines go on a press and its
+ * repeats, up lines on the release, held lines on the press and every
+ * KEY_TICK_MS while the key is down. A key with shift+ lines takes those
+ * while Shift is down, its plain ones otherwise.
+ */
+#define KEYS_TABLE "/etc/cdj-keys.tbl"
+#define KEYS_MAX 256
+/* midi/cdj_actions.py NUDGE_TICK_MS: a held key's datagrams are one tick's. */
+#define KEY_TICK_MS 40
+
+static struct {
+    unsigned code;
+    int shift;
+    char when[8];
+    char line[64];
+} keys[KEYS_MAX];
+static int nkeys;
+
+static int keys_load(void)
+{
+    FILE *f = fopen(KEYS_TABLE, "r");
+    char buf[128], key[24];
+
+    if (!f) {
+        return 0;
+    }
+    while (nkeys < KEYS_MAX && fgets(buf, sizeof(buf), f)) {
+        int shift = !strncmp(buf, "shift+", 6);
+
+        if (sscanf(buf + 6 * shift, "%23s %7s %63[^\n]", key, keys[nkeys].when, keys[nkeys].line) == 3) {
+            keys[nkeys].code = strtoul(key, NULL, 0);
+            keys[nkeys].shift = shift;
+            nkeys++;
+        }
+    }
+    fclose(f);
+    return nkeys;
+}
+
+static void key_send(unsigned code, const char *when, int shift)
+{
+    int shifted = 0;
+
+    for (int i = 0; i < nkeys && shift && !shifted; i++) {
+        shifted = keys[i].code == code && keys[i].shift;
+    }
+    for (int i = 0; i < nkeys; i++) {
+        if (keys[i].code == code && keys[i].shift == shifted && !strcmp(keys[i].when, when)) {
+            panel_line(keys[i].line);
+        }
+    }
+}
+
+/* The first event device with letter keys, which the tablet has not. */
+static int keyboard_open(void)
+{
+    for (int n = 0; n < 32; n++) {
+        unsigned long bits[KEY_MAX / (8 * sizeof(long)) + 1] = { 0 };
+        char path[32];
+        int fd;
+
+        snprintf(path, sizeof(path), "/dev/input/event%d", n);
+        fd = open(path, O_RDONLY);
+        if (fd < 0) {
+            continue;
+        }
+        if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(bits)), bits) >= 0 &&
+            bits[KEY_A / (8 * sizeof(long))] & (1UL << KEY_A % (8 * sizeof(long)))) {
+            /* X would otherwise hand the keys to the player too. */
+            ioctl(fd, EVIOCGRAB, 1);
+            standin_log("standin keys: %s, %d table lines\n", path, nkeys);
+            return fd;
+        }
+        close(fd);
+    }
+    return -1;
+}
+
+static long now_ms(void)
+{
+    struct timespec t;
+
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+static void *keys_thread(void *unused)
+{
+    static uint8_t down[KEY_MAX];
+    int fd, shift = 0, held = 0;
+    long tick = 0;
+
+    while ((fd = keyboard_open()) < 0) {
+        sleep(1);
+    }
+    for (;;) {
+        struct pollfd p = { .fd = fd, .events = POLLIN };
+        struct input_event e;
+        long wait = held ? tick - now_ms() : -1;
+
+        if (held && wait <= 0) {
+            for (unsigned c = 0; c < KEY_MAX; c++) {
+                if (down[c]) {
+                    key_send(c, "held", shift);
+                }
+            }
+            tick = now_ms() + KEY_TICK_MS;
+            continue;
+        }
+        if (poll(&p, 1, wait) <= 0) {
+            continue;
+        }
+        if (read(fd, &e, sizeof(e)) != sizeof(e)) {
+            break;
+        }
+        if (e.type != EV_KEY || e.code >= KEY_MAX) {
+            continue;
+        }
+        if (e.code == KEY_LEFTSHIFT || e.code == KEY_RIGHTSHIFT) {
+            shift = e.value != 0;
+        } else if (e.value == 0) {
+            down[e.code] = 0;
+            key_send(e.code, "up", shift);
+        } else {
+            key_send(e.code, "down", shift);
+            if (e.value == 1) {
+                down[e.code] = 1;
+                tick = now_ms();
+            }
+        }
+        held = 0;
+        for (unsigned c = 0; c < KEY_MAX; c++) {
+            held |= down[c];
+        }
+    }
+    standin_log("standin keys: the keyboard went away\n");
+    close(fd);
+    return unused;
+}
+
 static void panel_start(void)
 {
     const StandinRow *row = standin_row("panel");
@@ -390,6 +540,9 @@ static void panel_start(void)
 
     if (row) {
         pthread_create(&t, NULL, panel_thread, (void *)row->path);
+        if (keys_load()) {
+            pthread_create(&t, NULL, keys_thread, NULL);
+        }
     }
 }
 

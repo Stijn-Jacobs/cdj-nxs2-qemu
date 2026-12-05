@@ -8,9 +8,10 @@
 #
 # The sub-MCU SPI links (the subucom_spi driver): fixed-size frames, each
 # sealed with a CRC-16/X-25 over the bytes before crc=. unit= is the number
-# the panel channel addresses the MCU by. A deck's jog (0x09, 0x0c-0x0d) stops
-# when a controller bridge disconnects; the XDJ-AZ's deck lamps are the two
-# 0x38-byte blocks from 0x08 of the frames the player sends the ErP MCU.
+# the panel channel addresses the MCU by.
+# The XDJ-AZ has four: a deck MCU per deck, whose jog (0x09, 0x0c-0x0d) stops
+# when a controller bridge disconnects, the ErP MCU, whose frames from the
+# player carry the deck lamps in two 0x38-byte blocks from 0x08, and the mixer.
 subucom          /dev/subucom_spi5.0          framelink  unit=0 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d
 subucom          /dev/subucom_spi2.0          framelink  unit=1 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d
 subucom          /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x1c idle=frames/erp.hex lamps=az:0x08:0x38
@@ -19,22 +20,23 @@ subucom          /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x
 subucom_3000x    /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x3e idle=frames/erp3000x.hex
 # Changes to those frames from the host, on the virtio-serial port the
 # launcher opens: lines "<unit> <byte> <bit> <0|1>", or a controller
-# bridge's "<tag> <field>:<val>:<op>", whose field letter names the XDJ-AZ's
-# units: e<n> deck n's ErP button byte (0x08+n left, 0x10+n right), d<off> the
-# deck's own MCU, m<off> the mixer MCU.
-panel            /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x10 d=0:1 m=3
+# bridge's "<tag> <field>:<val>:<op>", whose field letters a player's own
+# panel row names. The XDJ-AZ's: e<n> deck n's ErP button byte (0x08+n left,
+# 0x10+n right), d<off> the deck's own MCU, m<off> the mixer MCU.
+panel            /dev/virtio-ports/cdj.panel  panel
+panel_xdjaz      /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x10 d=0:1 m=3
 # GPIO inputs idle high: the USB over-current lines are active low.
 gpiodrv          /dev/gpiodrv                 gpio       byte0=1
 # The vendor kernel's /proc/udev_<name> mailboxes, which its udev rules write
 # USB and SD events into; served from plain files the start script writes.
 udev             /proc/udev_*                 mailbox    dir=/run/cdj
 #
-# XDJ-AZ audio: the player's 10-channel "outs" is a null PCM in the
-# overlay's asound.conf (the CDJ-3000X writes 2 channels to "default", which
-# plays into it), and channels 0-1 of every write to it are copied to
-# the virtio sound card, opened with 100 ms of buffer. Writes are paced to
-# wall-clock time, because the player's transport follows its audio device.
-# The card fails with I/O errors on periods below 1024 frames.
+# The audio: the XDJ-AZ's 10-channel "outs" is a null PCM in the overlay's
+# asound.conf (the CDJ-3000X writes 2 channels to "default", which plays into
+# it), and channels 0-1 of every write to it are copied to the virtio sound
+# card, opened with 100 ms of buffer. Writes are paced to wall-clock time,
+# because the player's transport follows its audio device. The card fails
+# with I/O errors on periods below 1024 frames.
 alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024
 #
 # XDJ-AZ EP147 v2.00 code patches, applied only where the instruction before
@@ -61,7 +63,7 @@ xdjaz_vsync      -                            patch      at=0x229c3c4 prev=0xd65
 # since its last repaint: 29.6 frames a second at most, as on the unit.
 # CDJ_GUI_FRAME_MS=<ms> raises the rate so that two of its periods make one
 # frame of <ms>, at most one per panel refresh; 0 keeps the unit's own.
-xdjaz_frame      -                            refresh    at=0x31e6f88 hz=59.24 knob=CDJ_GUI_FRAME_MS
+xdjaz_frame      -                            refresh    at=0x31e6f88 hz=59.24 knob=CDJ_GUI_FRAME_MS every=2
 #
 # The same two in CDJ-3000X EP145 v1.40. Its engine runs at 96 kHz, a
 # constant beside the block that the player's track timing also assumes, so

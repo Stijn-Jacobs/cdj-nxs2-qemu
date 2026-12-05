@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The XDJ-AZ update: a LUKS1 volume (aes, xts-plain64, sha256, a 64-byte
-master key) whose payload is an ISO 9660 image in 512-byte sectors. A 16-byte
-trailer after it names the model and version and is not part of the image.
+"""The RK3399 players' updates (the XDJ-AZ's, the CDJ-3000X's): a LUKS1
+volume (aes, xts-plain64, sha256, a 64-byte master key) whose payload is an
+ISO 9660 image in 512-byte sectors. A 16-byte trailer after it names the
+model and version and is not part of the image.
 
 The key file is the passphrase of a key slot, all of it, newlines included,
 as cryptsetup --key-file reads it; a file holding the 64-byte master key

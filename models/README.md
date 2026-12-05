@@ -17,7 +17,10 @@ of their own. The default is `cdj2000nxs2`.
 | `cdj900.conf` | CDJ-900 | SH7763 | v4.32, four `C900*.UPD` files | experimental |
 | `cdj2000.conf` | CDJ-2000 | SH7763 | v4.33, four `C2K*.UPD` files | supported |
 | `xdjaz.conf` | XDJ-AZ | RK3399 | v2.00, `XDJAZv200.UPD` (encrypted: your own key) | in bring-up |
+| `xdjrx3.conf` | XDJ-RX3 | i.MX6 | v1.20, `XDJRX3.UPD` (encrypted: your own key) | in bring-up |
 | `xdjxz.conf` | XDJ-XZ | i.MX6 | v1.26, `XDJXZ.UPD` (encrypted: your own key) | in bring-up |
+| `xdjrr.conf` | XDJ-RR | i.MX6 | v1.08, `XDJRR.UPD` (encrypted: your own key) | in bring-up |
+| `xdjrx2.conf` | XDJ-RX2 | i.MX6 | v1.43, `XDJRX2.UPD` (encrypted: your own key) | in bring-up |
 
 The table lists the default first, then the others newest first by `MODEL_RELEASED`.
 
@@ -52,7 +55,7 @@ and how the emulator runs it.
 | `MODEL_MAIN_BOOT`, `MODEL_MAIN_FLASH` | `kernel` (default): the deck loads `main_unpacked.bin` with `-kernel`. `flash`: MAIN boots through the bootloader in the flash image `MODEL_MAIN_FLASH` names, attached as `-drive if=pflash`. The `make_flash` step writes the image under that name (default `flash.bin`) |
 | `MODEL_FLASH_SIZE` | the size of the flash image `make_flash` writes (default 0x800000) |
 | `MODEL_FLASH_FLAT_END` | the update is a flat flash image rather than S-records: `make_flash` lays its first bytes up to this offset at flash 0, where the player's updater stops programming. The profile's steps leave out `make_settings` for a player with no settings sector in the image |
-| `MODEL_CONTAINER` | the module of `scripts/firmware/` that reads and writes an update that is not S-record sections (see `container()` in `mods/modelfw.py`); the update file is then its one section. `flat_update`: the update is the flash image itself (CDJ-850, CDJ-350). For a Linux player, the module of `linux/unpack/` that decrypts the update: `luks1_iso` (XDJ-AZ), `aescbc_sector_iso` (the i.MX6 players) |
+| `MODEL_CONTAINER` | the module of `scripts/firmware/` that reads and writes an update that is not S-record sections (see `container()` in `mods/modelfw.py`); the update file is then its one section. `flat_update`: the update is the flash image itself (CDJ-850, CDJ-350). For a Linux player, the module of `linux/unpack/` that decrypts the update: `luks1_iso` (the RK3399 players), `aescbc_sector_iso` (the i.MX6 players) |
 | `MODEL_BOOT_SHA256` | with `MODEL_CONTAINER=flat_update`: the SHA-256 of the stock bootloader (flash 0x0-0x40000), which the mod tools refuse to change |
 | `MODEL_BUILD` | the `build.sh` emulator phases setup builds for the player: `main display dsp` for a `rig` model, `main` for a `deck` model when absent |
 | `MODEL_DISPLAY_UPD` | the update file the display board loads (a `deck` model only); the install keeps a copy as `display.upd` beside the main images |

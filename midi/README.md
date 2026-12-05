@@ -34,7 +34,8 @@ with the decks and, when a controller is configured, the bridge too.
 |---|---|---|
 | `controllers/<name>.json` | the **profile**: every control by name, with its MIDI port, type (`note` / `cc` / `pitch`), channel, number and behaviour; the port-name word the bridge looks for (`match`); the LED output port, if the unit has lamps | **captured off the device** by `learn.py` |
 | `mappings/<name>.json` | the **mapping**: control name → CDJ action and deck. No MIDI numbers in it | written by `learn.py map`, or by hand |
-| `cdj_actions.py` | every CDJ action and how sure this project is that it works | the firmware's own panel decoder and key-name table |
+| `cdj_actions.py` | every CDJ action and how sure this project is that it works; the frame actions a Linux player's actions are made of | the firmware's own panel decoder and key-name table |
+| `<model>_actions.py` | a Linux player's actions (`ACTIONS`) and lamps (`LAMPS`), as fields of its sub-MCU frames; a mapping whose `"model"` is `<model>` uses it (`xdjaz_actions.py`: the XDJ-AZ) | the player's own frame parsers |
 
 Re-learning a controller rewrites its profile and the mapping keeps working.
 No published MIDI chart is transcribed anywhere: the numbers come from the

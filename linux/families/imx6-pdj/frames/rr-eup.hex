@@ -1,0 +1,12 @@
+# The XDJ-RR's EUP panel MCU idle frame (/dev/subucom_spi1.0), up to 0x54;
+# the rest is zero. The player mixes in software from these controls, 10-bit
+# little-endian values (0-1023). Channel 1's block is at 0x24, channel 2's at
+# 0x30: EQ high +0, trim +2, EQ low +4, EQ mid +6 and colour +0xa at their
+# centres, the fader +8 up. Booth 0x40 down, master 0x42 up,
+# headphones level 0x48 down, crossfader 0x52 at its centre.
+00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+00 00 00 00 00 02 00 02  00 02 00 02 ff 03 00 02
+00 02 00 02 00 02 00 02  ff 03 00 02 00 00 00 00
+00 00 ff 03 00 00 00 00  00 00 00 00 00 00 00 00
+00 00 00 02

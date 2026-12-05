@@ -180,6 +180,15 @@ def test_the_xdjxz_is_a_linux_player_whose_root_file_system_is_in_its_update():
     assert m.usb == ("usb1", "/media/usb1/sda1")
 
 
+@pytest.mark.parametrize("mid,revision,screen", [
+    ("xdjrx3", "63712", "1280x800"), ("xdjrx2", "63612", "800x480"), ("xdjrr", "63512", "800x480")])
+def test_the_other_imx6_players_share_the_xdjxz_family(mid, revision, screen):
+    m = model.load(mid)
+    assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "imx6-pdj", "i.MX6")
+    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs"])
+    assert m.linux_rootfs == model.load("xdjxz").linux_rootfs
+    assert (m.board_revision, m.screen, m.images) == (revision, screen, ("initramfs.cpio",))
+
 
 def test_a_profile_overrides_its_family(tmp_path, monkeypatch):
     text = open(os.path.join(model.models_dir(), "xdjaz.conf"), encoding="utf-8").read()

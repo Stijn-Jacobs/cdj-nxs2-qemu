@@ -123,7 +123,7 @@ phase_vm() {
         bash "$E/scripts/build/build_windows.sh" vm
     else
         echo "== building the Linux players' QEMU ($(uname -s))"
-        bash "$E/scripts/build/build_vm.sh"
+        bash "$E/scripts/build/build_main.sh" vm
     fi
 }
 

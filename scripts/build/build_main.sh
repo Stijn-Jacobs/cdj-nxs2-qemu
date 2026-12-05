@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Configure and build qemu-system-sh4 with the CDJ-2000NXS2 board.
+# Configure and build qemu-system-sh4 with the CDJ-2000NXS2 board, or with
+# "vm" qemu-system-aarch64 and qemu-system-arm, the virtual machines the Linux
+# players (MODEL_LAUNCH=vm) boot in: stock QEMU from the same source tree,
+# without the board sources.
 #
 # The source is the untracked QEMU checkout in qemu-src/; the build tree lives
 # elsewhere ($QEMU_BUILD) because a DrvFs mount is slow to compile onto.
@@ -10,19 +13,28 @@
 # successful build regenerates and verifies patches/ so no binary exists that
 # the patches do not describe. Never hand-edit patches/.
 #
-#   usage: scripts/build/build_main.sh
+#   usage: scripts/build/build_main.sh [vm]
 #   env:   SKIP_PATCH_REGEN=1  to build without touching patches/
+#          QEMU_VM_BUILD       vm's build tree (default ~/qemu-build-vm)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../cdj_paths.sh"; PROJ="$CDJ_ROOT"
 SRC="$PROJ/qemu-src"
-BUILD="${QEMU_BUILD:-$HOME/qemu-build}"
+TARGET="${1:-main}"
+case "$TARGET" in
+    main) BUILD="${QEMU_BUILD:-$HOME/qemu-build}" ;;
+    vm)   BUILD="${QEMU_VM_BUILD:-$HOME/qemu-build-vm}" ;;
+    *)    echo "usage: $0 [vm]" >&2; exit 2 ;;
+esac
 
-[ -d "$SRC/hw/sh4" ] || { echo "no QEMU source at $SRC" >&2; exit 1; }
+[ -f "$SRC/configure" ] || { echo "no QEMU source at $SRC" >&2; exit 1; }
 
-# Refresh the board file from the project copy before every build.
-"$HERE/install_machine.sh" "$SRC"
+if [ "$TARGET" = main ]; then
+    [ -d "$SRC/hw/sh4" ] || { echo "no QEMU source at $SRC" >&2; exit 1; }
+    # Refresh the board file from the project copy before every build.
+    "$HERE/install_machine.sh" "$SRC"
+fi
 
 missing=""
 for t in ninja meson pkg-config flex bison; do
@@ -52,11 +64,18 @@ fi
 mkdir -p "$BUILD"
 cd "$BUILD"
 
-# On Windows the target is qemu-system-sh4.exe.
+# On Windows the targets are qemu-system-*.exe.
 EXESUF=""
 case "$(uname -s)" in
     MINGW*|MSYS*|CYGWIN*) EXESUF=".exe" ;;
 esac
+if [ "$TARGET" = vm ]; then
+    TARGETS="aarch64-softmmu,arm-softmmu"
+    BINARIES=("qemu-system-aarch64$EXESUF" "qemu-system-arm$EXESUF")
+else
+    TARGETS="sh4-softmmu"
+    BINARIES=("qemu-system-sh4$EXESUF")
+fi
 
 # Configure runs only once, so a build tree created before a UI library was
 # installed keeps its old feature set forever and -display help silently stays
@@ -64,17 +83,26 @@ esac
 # existing config, or when QEMU_RECONFIGURE=1 is set.
 # --disable-fuse: macFUSE 5 headers broke QEMU 9.1 block/export/fuse.c, and
 # nothing here exports block devices.
-CFG_ARGS="--target-list=sh4-softmmu --disable-werror --disable-docs --disable-tools --disable-libnfs --disable-fuse"
+CFG_ARGS="--target-list=$TARGETS --disable-werror --disable-docs --disable-tools --disable-libnfs --disable-fuse"
 # Ask explicitly for the UI and sound backends, so a missing dependency fails
 # loudly instead of quietly producing a binary with no window or no sound. On
-# macOS they are Cocoa and Core Audio, which need nothing beyond the SDK.
+# macOS they are Cocoa and Core Audio, which need nothing beyond the SDK, and
+# the virtual machines run on HVF. The virtual machines' sound on Windows is
+# SDL's (WASAPI).
 case "$(uname -s)" in
     Darwin)
         CFG_ARGS="$CFG_ARGS --enable-cocoa --enable-coreaudio"
+        [ "$TARGET" = vm ] && CFG_ARGS="$CFG_ARGS --enable-hvf"
         # A Python QEMU's configure can use (qemu_python.sh). Only here:
         # elsewhere the host's python3 has always done.
         . "$HERE/qemu_python.sh"
         CFG_ARGS="$CFG_ARGS${QEMU_PYTHON_ARG:+ $QEMU_PYTHON_ARG}" ;;
+    MINGW*|MSYS*|CYGWIN*)
+        if [ "$TARGET" = vm ]; then
+            CFG_ARGS="$CFG_ARGS --enable-gtk --enable-sdl"
+        elif pkg-config --exists gtk+-3.0 2>/dev/null; then
+            CFG_ARGS="$CFG_ARGS --enable-gtk"
+        fi ;;
     *)
         if pkg-config --exists gtk+-3.0 2>/dev/null; then
             CFG_ARGS="$CFG_ARGS --enable-gtk"
@@ -106,7 +134,15 @@ if [ "$need_configure" = "1" ]; then
     cp "$SRC/VERSION" .cdj-qemu-version
 fi
 . "$HERE/no_werror.sh"
-ninja "qemu-system-sh4$EXESUF"
+ninja "${BINARIES[@]}"
+
+if [ "$TARGET" = vm ]; then
+    echo
+    echo "built: $BUILD/${BINARIES[0]} $BUILD/${BINARIES[1]}"
+    echo "accelerators: $("$BUILD/${BINARIES[0]}" -accel help 2>/dev/null | tail -n +2 | tr '\n' ' ')"
+    echo "audio: $("$BUILD/${BINARIES[0]}" -audiodev help 2>/dev/null | tail -n +2 | tr '\n' ' ')"
+    exit 0
+fi
 
 # Capture what was just built. Done after the build rather than before, so the
 # patches describe a tree that actually compiles.

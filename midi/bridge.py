@@ -43,7 +43,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cdj_actions  # noqa: E402
 import leds  # noqa: E402
 import profiles  # noqa: E402
-import xdjaz_actions  # noqa: E402
 
 try:
     import mido
@@ -432,10 +431,11 @@ def main():
     if not args.no_leds:
         led_port = capture.get("led_output_port", "")
         if args.dry_run or led_port in mido.get_output_names():
+            player = cdj_actions.player_actions(mapping.get("model"))
             if args.face:
                 table = leds.face_lamps(args.face)
-            elif mapping.get("model") == "xdjaz":
-                table = xdjaz_actions.LAMPS
+            elif player:
+                table = player.LAMPS
             else:
                 table = leds.LAMPS
             lamps = leds.Leds(capture["controls"], mapping, led_port,

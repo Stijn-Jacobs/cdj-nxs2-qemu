@@ -312,7 +312,6 @@ def test_a_linux_players_bridge_drives_its_panel_with_its_own_mapping(tmp_path, 
     # The mapping's own tags are the ones the panel's lamp reports carry.
     assert "--prefix" not in bridge and "--relay" not in bridge
 
-    monkeypatch.setattr(vm, "missing", lambda lay, m, env: [])
     monkeypatch.setattr(vm, "command", lambda lay, m, env: (["qemu"], dict(env, CDJ_VM_PANEL_PORT="40150")))
     monkeypatch.setattr(vm, "Layout", lambda: type("L", (), {"usb_image": __file__})())
     assert vm.start(player, {}, True, bridge) == 0

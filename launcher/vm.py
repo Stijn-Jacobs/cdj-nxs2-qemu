@@ -29,7 +29,7 @@ import subprocess
 
 from linux import image
 
-from . import chain, host, mods, model
+from . import host, mods, model
 from .boot_deck import window_display
 from .chain import nonempty, say
 from .host import pick_tcp_port
@@ -129,19 +129,6 @@ def create_sparse(path, size):
         f.write(bytes(1))
 
 
-def missing(lay, m, env):
-    """What setup has not made yet for this player, as messages."""
-    folder = model.extract_dir(lay, m)
-    out = ["%s/%s (./setup.sh --model %s --firmware <%s> --key <your key file>)" % (m.extract, n, m.id, m.upd[0])
-           for n in m.images if not os.path.isfile(os.path.join(folder, n))]
-    out += ["%s (./setup.sh --model %s builds it)" % (p, m.id)
-            for p in (kernel(lay, m.guest_arch), standin(lay, m.guest_arch)) if not os.path.isfile(p)]
-    qemu = qemu_binary(lay, m.guest_arch, env)
-    if not qemu or not os.path.isfile(qemu):
-        out.append("%s (./setup.sh --model %s builds it)" % (ARCH[m.guest_arch][0], m.id))
-    return out
-
-
 def command(lay, m, env):
     """(argv, env) of the player's QEMU. The guest initrd and the eMMC image
     it names are made by prepare()."""
@@ -199,17 +186,9 @@ def prepare(lay, m):
 
 def start(m, env, dry, bridge=None):
     """Run the player until its window closes or Ctrl-C; with `bridge`, the
-    controller bridge's command, that bridge too, on the panel port."""
+    controller bridge's command, that bridge too, on the panel port.
+    start.main has checked that setup made everything it needs (setup.gaps)."""
     lay = Layout()
-    gaps = missing(lay, m, env)
-    if gaps:
-        chain.err("the %s cannot start yet; missing:" % m.title)
-        for line in gaps:
-            chain.err("  " + line)
-        return 1
-    if not os.path.isfile(lay.usb_image):
-        chain.err("no USB image yet -- run ./setup.sh --music <your rekordbox USB folder>")
-        return 1
     argv, env = command(lay, m, env)
     if bridge:
         bridge = bridge + ["--relay", "127.0.0.1:" + env["CDJ_VM_PANEL_PORT"]]

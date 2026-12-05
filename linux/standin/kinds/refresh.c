@@ -7,12 +7,12 @@
  *   hz=<rate>      the value it must hold, so another build is left alone
  *   knob=<name>    the environment variable holding the shortest frame in ms;
  *                  unset or 0 leaves the player's own rate
+ *   every=<n>      the player draws on every n-th refresh (default 1)
  *
- * The XDJ-AZ's player draws on every second refresh of its panel's rate, a
- * grid it reckons from the vsync time the vendor display driver publishes.
- * The virtual machine has no such driver, so the grid is the rate alone, and
- * the rate can be raised to draw more often. A frame shorter than one
- * refresh of the panel is not asked for: there is nothing to show it on.
+ * The player reckons that grid from the vsync time the vendor display driver
+ * publishes. The virtual machine has no such driver, so the grid is the rate
+ * alone, and the rate can be raised to draw more often. A frame shorter than
+ * one refresh of the panel is not asked for: there is nothing to show it on.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -44,7 +44,7 @@ static void refresh(const StandinRow *row)
         ms = 1000 / hz;
     }
     mprotect(start, page, PROT_READ | PROT_WRITE);
-    *at = 2000 / ms;
+    *at = 1000.0 * standin_arg_ul(row, "every", 1) / ms;
     mprotect(start, page, PROT_READ);
     standin_log("standin %s: a frame every %.1f ms\n", row->name, ms);
 }

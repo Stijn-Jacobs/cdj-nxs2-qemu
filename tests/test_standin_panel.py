@@ -48,7 +48,7 @@ class Az:
 
     def __init__(self, runner):
         self.runner = runner
-        table = image.standin_table(image.family_dir("rk3399-pdj"), ["subucom", "panel"])
+        table = image.standin_table(image.family_dir("rk3399-pdj"), ["subucom", "panel_xdjaz"])
         rows = table.splitlines()
         self.crc_at = [int(dict(a.split("=", 1) for a in r.split()[3:])["crc"], 0) for r in rows[:4]]
         self.steps = ["row " + r for r in rows] + ["open %d" % u for u in range(4)]

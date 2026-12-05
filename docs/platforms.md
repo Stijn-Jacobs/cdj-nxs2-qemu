@@ -219,7 +219,10 @@ included, is an initramfs inside the kernel image of the update.
 | player | firmware | state |
 |---|---|---|
 | XDJ-XZ | 1.26 | in progress: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested) |
-| XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3 | | planned |
+| XDJ-RX3 | 1.20 | in progress: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested) |
+| XDJ-RX2 | 1.43 | in progress: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested); a track starts playing as it loads |
+| XDJ-RR | 1.08 | in progress: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested); a track starts playing as it loads |
+| XDJ-RX | | planned |
 | DJS-1000 | | planned |
 
 Unlike the RK3399 players, the root file system is not inside the kernel
@@ -229,6 +232,11 @@ player chooses its sound card and controls by the board revision in
 `/proc/cpuinfo`, which each profile sets (`MODEL_BOARD_REVISION`). DirectFB
 draws in 16-bit colour, which the virtual screen cannot show, so a stand-in
 gives the player a framebuffer of its own and copies it to the screen.
+
+The XDJ-XZ mixes on its DSP; the XDJ-RX3, XDJ-RX2 and XDJ-RR mix in software
+from the faders and knobs their panel processors report, so their stand-in
+panel frames hold the channel faders and master up and the knobs at their
+centres (`linux/families/imx6-pdj/frames/`).
 
 <a id="not-started"></a>
 

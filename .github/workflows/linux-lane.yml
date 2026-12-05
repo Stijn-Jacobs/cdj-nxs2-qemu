@@ -8,7 +8,7 @@ on:
   push:
     paths:
       - "linux/**"
-      - "scripts/build/build_vm.sh"
+      - "scripts/build/build_main.sh"
       - "scripts/build/build_windows.sh"
       - "build.sh"
       - ".github/workflows/linux-lane.yml"
@@ -16,6 +16,11 @@ on:
 
 permissions:
   contents: read
+
+# A new push to a branch supersedes the run still going for the last one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:

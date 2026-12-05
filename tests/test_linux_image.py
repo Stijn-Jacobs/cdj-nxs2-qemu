@@ -62,7 +62,7 @@ def test_the_table_holds_the_picked_rows_with_their_frames(xdjaz):
         if r[2] == "patch":
             assert set(args) == {"at", "prev", "old", "new"}, r
         if r[2] == "refresh":
-            assert set(args) == {"at", "hz", "knob"}, r
+            assert {"at", "hz", "knob"} <= set(args) <= {"at", "hz", "knob", "every"}, r
     with pytest.raises(ValueError, match="no row named nope"):
         image.standin_table(family, ["subucom", "nope"])
 
@@ -109,7 +109,8 @@ def test_the_xdjaz_paces_its_screen_by_the_high_fps_knob(xdjaz):
     rows = [line.split() for line in image.standin_table(image.family_dir(xdjaz.linux_family),
                                                           xdjaz.standins).splitlines()]
     frame = next(r for r in rows if r[2] == "refresh")
-    assert dict(a.split("=", 1) for a in frame[3:]) == {"at": "0x31e6f88", "hz": "59.24", "knob": "CDJ_GUI_FRAME_MS"}
+    assert dict(a.split("=", 1) for a in frame[3:]) == {"at": "0x31e6f88", "hz": "59.24", "knob": "CDJ_GUI_FRAME_MS",
+                                                        "every": "2"}
 
 
 def test_the_vsync_patch_writes_its_branch_while_the_word_before_is_original(xdjaz):
@@ -160,3 +161,46 @@ def test_the_xdjxz_overlay_starts_the_player_from_busybox_init(xdjxz, standin_so
     assert b"disable-module=gal" in got["usr/etc/directfbrc"][1]
     for name, (_, data) in got.items():
         assert not any(p in name.encode() + data for p in (b"@PLAYER", b"@USB_", b"@BOARD")), name
+
+
+@pytest.mark.parametrize("mid,sizes,crcs", [
+    ("xdjrx3", [100, 104, 24, 24], [0x62, 0x1a, 0x16, 0x16]),
+    ("xdjrx2", [100, 104], [0x62, 0x1a]),
+    ("xdjrr", [100], [0x62]),
+])
+def test_the_other_imx6_players_links_are_sealed_where_their_frames_put_the_crc(mid, sizes, crcs):
+    m = model.load(mid)
+    rows = [line.split() for line in image.standin_table(image.family_dir(m.linux_family), m.standins).splitlines()]
+    links = [dict(a.split("=", 1) for a in r[3:]) for r in rows if r[2] == "framelink"]
+    assert [int(a["unit"]) for a in links] == list(range(len(sizes)))
+    assert [int(a["size"], 0) for a in links] == sizes
+    # The SUB MCU is read 104 bytes at a time; its 28-byte frame ends in the CRC word.
+    assert [int(a["crc"], 0) for a in links] == crcs
+    assert [int(a["crc_len"], 0) for a in links] == [c - 2 for c in crcs]
+    assert len([r for r in rows if r[2] == "alsa"]) == 1
+
+
+def idle_frames(mid):
+    m = model.load(mid)
+    rows = [line.split() for line in image.standin_table(image.family_dir(m.linux_family), m.standins).splitlines()]
+    return {r[1]: bytes.fromhex(dict(a.split("=", 1) for a in r[3:])["idle"]) for r in rows
+            if r[2] == "framelink" and any(a.startswith("idle=") for a in r[3:])}
+
+
+def u10(frame, at):
+    return frame[at] | frame[at + 1] << 8
+
+
+@pytest.mark.parametrize("mid", ["xdjrx3", "xdjrx2"])
+def test_the_rx_mixers_idle_with_the_decks_selected_and_the_faders_up(mid):
+    frames = idle_frames(mid)
+    eup, sub = frames["/dev/subucom_spi1.0"], frames["/dev/subucom_spi2.0"]
+    assert (eup[0x24 + 0xf] >> 6, eup[0x34 + 0xf] >> 6) == (2, 2)
+    assert [u10(eup, ch + knob) for ch in (0x24, 0x34) for knob in (0, 2, 4, 6, 0xa)] == [512] * 10
+    assert (u10(eup, 0x4a), u10(sub, 0x0e), u10(sub, 0x12), u10(sub, 0x16)) == (1023, 1023, 1023, 512)
+
+
+def test_the_rr_mixer_idles_with_the_faders_up():
+    eup = idle_frames("xdjrr")["/dev/subucom_spi1.0"]
+    assert [u10(eup, ch + knob) for ch in (0x24, 0x30) for knob in (0, 2, 4, 6, 0xa)] == [512] * 10
+    assert (u10(eup, 0x2c), u10(eup, 0x38), u10(eup, 0x42), u10(eup, 0x52)) == (1023, 1023, 1023, 512)

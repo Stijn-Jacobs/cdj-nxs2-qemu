@@ -73,6 +73,6 @@ case "$WHICH" in
     main) bash "$HERE/build_main.sh" ;;
     eb)   bash "$HERE/build_display.sh" ;;
     both) bash "$HERE/build_main.sh" && bash "$HERE/build_display.sh" ;;
-    vm)   bash "$HERE/build_vm.sh" ;;
+    vm)   bash "$HERE/build_main.sh" vm ;;
     *)    echo "usage: $0 [main|eb|both|vm]" >&2; exit 2 ;;
 esac

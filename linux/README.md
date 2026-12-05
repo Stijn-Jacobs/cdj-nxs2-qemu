@@ -1,8 +1,8 @@
 # The Linux players
 
-The players that run Linux (the XDJ-AZ first) boot as a QEMU `virt` machine:
-a kernel.org kernel built here, the player's own root file system from its
-update, and a small overlay. Their profile sets `MODEL_PLATFORM=linux` and
+The players that run Linux boot as a QEMU `virt` machine: a kernel.org kernel
+built here, the player's own root file system from its update, and a small
+overlay. Their profile sets `MODEL_PLATFORM=linux` and
 `MODEL_LAUNCH=vm` (see [models/README.md](../models/README.md)).
 
 | path | what it is |
@@ -29,3 +29,9 @@ device the stand-in serves on the console (`logs/<model>.log`); a device the
 player opens that has no row shows up there as an error of the player's own.
 A new board is a new family folder, and a new container format one more
 module in `unpack/`.
+
+For a MIDI controller to play it, the player needs a panel row whose args
+name its frame fields (the XDJ-AZ's `panel_xdjaz`), its fields as the frame
+actions of `midi/cdj_actions.py` in `midi/<model>_actions.py` (`ACTIONS`, and
+`LAMPS` for the lamps its framelink row's `lamps=` sends back), and a mapping,
+`midi/mappings/<controller>-<model>.json`.

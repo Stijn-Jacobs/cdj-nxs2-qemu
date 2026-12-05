@@ -77,6 +77,10 @@ LAYOUTS = {
     # and its playhead is the dot under it, row 44.
     "cdj900": Layout((900, 295), (115, 180, 615, 220), (180, 225, 575, 295), 5,
                      (115, 220, 615, 225), True),
+    # The i.MX6 all-in-ones, deck 1: its overview under the deck 1 readout,
+    # REMAIN beside TRACK. The XDJ-RX3 draws the same at 1280x800.
+    "imx6": Layout((800, 480), (10, 425, 311, 463), (130, 360, 310, 410), 20),
+    "xdjrx3": Layout((1280, 800), (108, 716, 620, 768), (200, 660, 380, 712), 20),
 }
 MODELS = {
     "cdj2000nxs2": NXS2,
@@ -86,6 +90,10 @@ MODELS = {
     "xdj700": LAYOUTS["xdj"],
     "cdj900nxs": LAYOUTS["cdj900nxs"],
     "cdj900": LAYOUTS["cdj900"],
+    "xdjxz": LAYOUTS["imx6"],
+    "xdjrr": LAYOUTS["imx6"],
+    "xdjrx2": LAYOUTS["imx6"],
+    "xdjrx3": LAYOUTS["xdjrx3"],
 }
 
 

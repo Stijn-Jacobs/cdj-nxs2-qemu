@@ -28,3 +28,18 @@ def test_the_az_actions_come_through_the_model_seam():
 def test_each_lamp_masks_one_2_bit_level_in_the_first_five_block_bytes():
     for role, (byte, mask) in az.LAMPS.items():
         assert byte < 5 and mask in (0x03, 0x0C, 0x30, 0xC0), role
+
+
+def test_a_players_actions_are_found_by_its_model_id():
+    assert ca.player_actions("xdjaz") is az
+    assert ca.player_actions("cdj2000nxs2") is None and ca.player_actions("") is None
+
+
+def test_the_frame_platter_reports_on_the_fields_its_layout_names():
+    jog = ca.FrameJog("jog", ca.CONFIRMED, position="j0x02", period="j0x04", direction=("j0x01", 0x10),
+                      counts_per_turn=1000, nominal_period=100)
+    platter = jog.platter(nominal_tps=100.0)
+    for i in range(5):
+        platter.tick(1, 10 + i * 0.01)
+    assert platter.datagrams(10.04) == ["j0x02:27:w16", "j0x04:160:w16", "j0x01:0x10:hold"]
+    assert platter.datagrams(11.0) == ["j0x04:65535:w16", "j0x01:0x10:hold"]
