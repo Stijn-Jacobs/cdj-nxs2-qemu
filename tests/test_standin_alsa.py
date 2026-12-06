@@ -92,6 +92,17 @@ def test_a_fader_scales_only_its_own_pair(tap):
     assert tap(FLOAT_LE, 4, frames, *AZ_LEVELS, frame=down) == [[0.25, -0.25]]
 
 
+def test_channel_2_fader_scales_deck_2_on_channels_2_3(tap):
+    # Deck 2 is written to channels 2-3 and summed in by mix=0,2, with its own
+    # fader on byte 0x0b: with channel 1 shut and channel 2 open the tap is
+    # deck 2 alone, and closing channel 2's top byte silences it.
+    deck2_only = AZ_REST + [(3, 0x0a, 0)]
+    both_shut = AZ_REST + [(3, 0x0a, 0), (3, 0x0b, 0)]
+    frames = [[0.5, 0.5, 0.3, -0.3]]
+    assert tap(FLOAT_LE, 4, frames, *AZ_LEVELS, frame=deck2_only) == [[0.3, -0.3]]
+    assert tap(FLOAT_LE, 4, frames, *AZ_LEVELS, frame=both_shut) == [[0, 0]]
+
+
 def test_master_scales_the_sum(tap):
     quiet = AZ_REST + [(3, 0x38, 0x40)]
     assert tap(FLOAT_LE, 4, [[0.5, 0.5, 0.25, -0.25]], *AZ_LEVELS, frame=quiet) == [[0.1875, 0.0625]]

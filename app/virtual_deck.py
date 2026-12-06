@@ -537,6 +537,10 @@ class App:
             if down:
                 getattr(self, self.APP_KEYS[e.key])()
             return
+        if e.key in (pygame.K_LSHIFT, pygame.K_RSHIFT):
+            shift = getattr(self.focus, "shift", None)
+            if shift:
+                shift(down)
         sym = gfx.keysym(e.key)
         if sym is not None:
             self.focus.screen.key(sym, down)

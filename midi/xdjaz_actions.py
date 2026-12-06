@@ -134,6 +134,9 @@ ACTIONS = {a.name: a for a in [
 # slip, master, master_tempo, sync, quantize, tempo_reset and jog_mode toggle
 # the bits below. loop_in/loop_out/reloop/play/cue light from the deck's loop
 # and transport state, not from a key alone, so they were not seen toggle here.
+# eot is byte 0x03 bit 0x20: it is clear through the body of a track and blinks
+# at ~1 Hz once playback nears the end, the end-of-track warning the real unit
+# flashes on the jog ring.
 LAMPS = {
     "slip": (0x00, 0x03),
     "master_tempo": (0x00, 0x0C),
@@ -146,6 +149,7 @@ LAMPS = {
     "loop_in": (0x02, 0xC0),
     "play": (0x03, 0x03),
     "cue": (0x03, 0x0C),
+    "eot": (0x03, 0x20),
     "jog_mode": (0x04, 0x30),
 }
 

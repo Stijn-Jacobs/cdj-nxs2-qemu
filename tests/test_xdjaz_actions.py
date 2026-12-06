@@ -41,7 +41,16 @@ def test_the_az_actions_come_through_the_model_seam():
 
 def test_each_lamp_masks_one_2_bit_level_in_the_first_five_block_bytes():
     for role, (byte, mask) in az.LAMPS.items():
+        if role == "eot":               # a single-bit blink, not a 2-bit LED level
+            continue
         assert byte < 5 and mask in (0x03, 0x0C, 0x30, 0xC0), role
+
+
+def test_the_eot_lamp_is_the_single_end_of_track_blink_bit():
+    # Byte 0x03 bit 0x20, clear through a track and blinking ~1 Hz near its end;
+    # it shares the byte with play and cue but none of their bits.
+    assert az.LAMPS["eot"] == (0x03, 0x20)
+    assert not (0x20 & (az.LAMPS["play"][1] | az.LAMPS["cue"][1]))
 
 
 def test_a_players_actions_are_found_by_its_model_id():

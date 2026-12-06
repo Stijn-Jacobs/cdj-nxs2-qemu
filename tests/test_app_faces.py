@@ -1049,3 +1049,61 @@ def test_the_jog_centre_display_is_host_drawn_over_the_platter_when_the_deck_is_
     assert "jog 1 display" in order
     # Drawn after its platter layer, so it composites above it, not under.
     assert order.index("jog 1 display") > order.index("jog 1")
+
+
+def test_the_az_jog_is_a_screen_with_an_eot_flash_ring():
+    import controls as C
+    from face_art import ConsoleArt
+
+    face = FACE.load("xdjaz")
+    jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
+    assert jog.display == "screen" and jog.ring == "white" and jog.flash == "eot"
+    art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
+    # The LCD's position ring sweeps with the counter.
+    top, _ = art.jog_display_sprite(jog, 0.0)
+    right, _ = art.jog_display_sprite(jog, 0.25)
+    assert top.size == right.size and top.tobytes() != right.tobytes()
+    # The ring light is its own layer, brighter on the end-of-track blink.
+    lit, _ = art.ring_light_sprite(jog, 2)
+    flash, _ = art.ring_light_sprite(jog, 3)
+    assert lit.size == flash.size and lit.tobytes() != flash.tobytes()
+
+
+def test_the_az_jog_ring_lights_white_and_flashes_at_end_of_track(az_app):
+    view = az_app.decks[0]
+    view.link._feed("az1 state pnl " + bytes(0x38).hex())
+    view.tick(time.monotonic())
+    assert view.jog_ring_white["jog 1"] == 2
+    order = list(view.layers)
+    assert order.index("jog 1") < order.index("jog 1 ring") < order.index("jog 1 display")
+    steady = pygame.image.tobytes(view.layers["jog 1 ring"][0], "RGBA")
+
+    frame = bytearray(0x38)
+    frame[0x03] = 0x20                   # the eot bit set: the ring brightens
+    view.link._feed("az1 state pnl " + bytes(frame).hex())
+    view.tick(time.monotonic())
+    assert view.jog_ring_white["jog 1"] == 3
+    assert pygame.image.tobytes(view.layers["jog 1 ring"][0], "RGBA") != steady
+
+    view.link._feed("az1 state pnl " + bytes(0x38).hex())
+    view.tick(time.monotonic())
+    assert view.jog_ring_white["jog 1"] == 2
+
+
+def test_keyboard_shift_holds_the_face_shift_control(az_app):
+    view = az_app.decks[0]
+    view.shift(True)
+    assert "shift 1" in view.layers and "shift 2" in view.layers
+    assert view.sent == ["az1 e1:0x80:hold", "az2 e1:0x80:hold"]
+    view.shift(False)
+    assert "shift 1" not in view.layers and "shift 2" not in view.layers
+    assert view.sent[-2:] == ["az1 e1:0x80:rel", "az2 e1:0x80:rel"]
+
+
+def test_the_app_routes_the_keyboard_shift_key_to_the_focused_face(az_app):
+    view = az_app.decks[0]
+    az_app.focus = view
+    az_app._event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_LSHIFT, window=az_app.window))
+    assert "shift 1" in view.layers
+    az_app._event(pygame.event.Event(pygame.KEYUP, key=pygame.K_RSHIFT, window=az_app.window))
+    assert "shift 1" not in view.layers

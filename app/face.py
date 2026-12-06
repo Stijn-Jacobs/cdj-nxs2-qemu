@@ -73,8 +73,13 @@ A control is drawn by its shape and `kind`:
                         plate and cap are as wide as its `cap` says.
   jog, encoder          [cx, cy, r]: the platter in its surround, an
                         endless knob. A jog with `display` shows its centre
-                        display lit, one with `ring` ("white" or "red") its
-                        ring light, lit for as long as no lamp drives it.
+                        display lit: `true` draws the NXS2's tick disc with a
+                        pointer, `"screen"` a colour LCD (a position ring that
+                        sweeps with the platter counter over a centre area).
+                        One with `ring` ("white" or "red") has a ring light;
+                        on a `"screen"` jog a `flash` lamp role blinks it
+                        bright while that role's bit is set (the end-of-track
+                        warning), otherwise it stays lit.
 Every knob and fader starts at `rest`, its share of its travel (0-1), drawn
 and held there until it is moved, so it should be where the player's own
 idle reading puts it. A control without an `action` is drawn but does
@@ -220,9 +225,10 @@ class Control:
     ticks: int = 0                  # a fader's scale lines
     numbers: tuple = ()             # printed beside them, from the 0 end
     ring: str = ""                  # a jog's ring light, lit: white or red
-    display: bool = False           # a jog's centre display, lit
+    display: object = False         # a jog's centre display: True (tick disc) or "screen" (LCD)
     rgb: str = ""                   # the role whose colour bytes light a key
     center: bool = False            # a fader that rests and snaps to its middle
+    flash: str = ""                 # a screen jog's ring blinks while this lamp role is set
 
     @property
     def name(self):
@@ -357,7 +363,8 @@ def _control(c):
                    font=c.get("font", 9), lamp=c.get("lamp", ""), rest=c.get("rest", 0.0),
                    cap=_units(c.get("cap", Control.cap)), ticks=c.get("ticks", 0),
                    numbers=tuple(c.get("numbers", ())), ring=c.get("ring", ""),
-                   display=c.get("display", False), rgb=c.get("rgb", ""), center=c.get("center", False))
+                   display=c.get("display", False), rgb=c.get("rgb", ""), center=c.get("center", False),
+                   flash=c.get("flash", ""))
 
 
 def _plate(p):

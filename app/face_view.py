@@ -447,6 +447,11 @@ class ConsoleView:
         self.pad_rgb = {}               # name -> the (r, g, b) last shown
         self.jog_displays = [c for c in face.controls if c.shape == F.Shape.JOG and c.display]
         self.jog_step = {}              # name -> the pointer step last shown, or None
+        # A screen jog's ring is its own layer, lit white while the deck is up
+        # and blinking bright from its `flash` lamp role (end of track).
+        self.jog_rings = [c for c in face.controls if c.shape == F.Shape.JOG and c.ring and c.display == "screen"]
+        self.jog_ring_white = {}        # name -> the white level last shown, or None
+        self.shifts = [c for c in face.controls if c.action == "shift" and c.name in self.keys]
         self.held = None                # the control the mouse holds
         self.grab = None                # where its drag is: an angle, or a knob's (y, pos) at the start
         self.turn_acc = 0.0
@@ -490,6 +495,7 @@ class ConsoleView:
         self.layers = {}
         self.pad_rgb = {}
         self.jog_step = {}
+        self.jog_ring_white = {}
         for c in self.face.controls:
             self._draw(c)
         self.dirty = [self.surf.get_rect()]
@@ -572,6 +578,21 @@ class ConsoleView:
                 self.pad_rgb[c.name] = rgb
                 self._draw(c, c is self.held)
 
+    def _jog_ring(self):
+        """A screen jog's ring light: lit white while the deck is up, bright
+        while its flash role's bit is set (the end-of-track blink)."""
+        for c in self.jog_rings:
+            st = self.link.state(f"{self.tag}{c.deck}")
+            white = (3 if c.flash and st.lamp(c.flash, self.player.LAMPS) else 2) if st.live else None
+            if white == self.jog_ring_white.get(c.name):
+                continue
+            self.jog_ring_white[c.name] = white
+            if white is None:
+                self._drop_layer(c.name + " ring")
+            else:
+                img, pos = self.art.ring_light_sprite(c, white)
+                self._set_layer(c.name + " ring", gfx.surface(img), pos)
+
     def _jog_centre(self):
         """The jog's centre display: its pointer at the platter counter's
         position while the deck is up, host-drawn over the platter (there is no
@@ -592,6 +613,7 @@ class ConsoleView:
     def tick(self, now):
         self._light()
         self._colour_pads()
+        self._jog_ring()
         self._jog_centre()
         frame = self.screen.take_frame()
         if frame is None:
@@ -708,6 +730,14 @@ class ConsoleView:
             self._draw(c, False)
         elif c.shape == F.Shape.JOG:
             self.jogs[c.name].release(time.monotonic())
+
+    def shift(self, down):
+        """The keyboard's Shift key holds the face's SHIFT control down, the
+        same as pressing the button, so Shift matches the hardware's."""
+        for c in self.shifts:
+            kc = self.keys[c.name]
+            if kc.press() if down else kc.release():
+                self._draw(c, down)
 
     def wheel(self, pos, sign):
         """One notch: +1 up. Over a level it moves it, over a jog it nudges

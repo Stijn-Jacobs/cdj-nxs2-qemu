@@ -690,7 +690,9 @@ class ConsoleArt(FaceArt):
     def platter_sprite(self, c, phase):
         cx, cy, r = self._platter(c)
         art = self._nxs2(r, L.JOG[2])
-        if not (c.ring or c.display):
+        # A screen jog's ring and LCD are their own layers (they flash and sweep
+        # on their own), so its platter is bare.
+        if c.display == "screen" or not (c.ring or c.display):
             return self._centred(art.jog_sprite(phase), cx, cy)
         k = ("platter", c.at, c.ring, c.display, int(phase) % self.JOG_PHASES)
         if k not in self._sprites:
@@ -704,11 +706,23 @@ class ConsoleArt(FaceArt):
         return self._placed(self._sprites[k], cx, cy)
 
     JOG_POINTER_STEPS = 120
+    SCREEN_SWEEP = (120, 205, 255)       # the LCD position ring's lit arc
+
+    def ring_light_sprite(self, c, white):
+        """(image, pixel position) of a jog's outer ring light at a white level
+        0-3, centred on the platter: a screen jog draws its ring on its own so
+        it can flash."""
+        cx, cy, _ = c.at
+        r = c.at[2] - 10
+        ring, _ = self._nxs2(r, L.JOG[2]).ring_sprite(white, 0)
+        return self._placed(ring, cx, cy)
 
     def jog_display_sprite(self, c, turns):
-        """(image, pixel position) of a jog's centre display, lit, its pointer
-        `turns` of the way round: the NXS2's tick disc with the pointer's gap
-        and red marks drawn in."""
+        """(image, pixel position) of a jog's centre display, lit, its position
+        `turns` of the way round: a colour LCD on a `"screen"` jog, else the
+        NXS2's tick disc with the pointer's gap and red marks drawn in."""
+        if c.display == "screen":
+            return self._jog_screen(c, turns)
         step = round(turns * self.JOG_POINTER_STEPS) % self.JOG_POINTER_STEPS
         k = ("jog display", c.at, step)
         if k not in self._sprites:
@@ -733,6 +747,48 @@ class ConsoleArt(FaceArt):
             img = base.resize(pointer.size, Image.LANCZOS) if base.size != pointer.size else base.copy()
             img.alpha_composite(pointer)
             self._sprites[k] = (img, p.px)
+        return self._sprites[k]
+
+    def _screen_box(self, c):
+        """The LCD's radius in units and the painter box over the platter's
+        display window."""
+        cx, cy, r = self._platter(c)
+        radius = (L.JOG_DISPLAY - 2) * r / L.JOG[2]
+        return cx, cy, radius, (cx - radius, cy - radius, cx + radius, cy + radius)
+
+    def _jog_screen_base(self, c):
+        """The still part of a screen jog's LCD: the dark glass, the centre's
+        art placeholder and the dim full track ring the position arc runs on."""
+        k = ("jog screen base", c.at)
+        if k not in self._sprites:
+            cx, cy, radius, box = self._screen_box(c)
+            p = Painter(box, self.scale)
+            p.circle(cx, cy, radius, fill=(3, 4, 8))
+            cr = radius * 0.46
+            p.gradient((cx - cr, cy - cr, cx + cr, cy + cr), (26, 30, 46), (6, 7, 12), ellipse=True)
+            p.circle(cx, cy, cr, outline=(60, 66, 88), width=0.8)
+            p.circle(cx, cy, radius * 0.86, outline=(40, 44, 62), width=1.6)
+            self._sprites[k] = (p.finish(), p.px)
+        return self._sprites[k]
+
+    def _jog_screen(self, c, turns):
+        """The LCD with its position ring swept `turns` of the way round from
+        the top, over the still base: the XDJ-AZ's jog screen."""
+        step = round(turns * self.JOG_POINTER_STEPS) % self.JOG_POINTER_STEPS
+        k = ("jog screen", c.at, step)
+        if k not in self._sprites:
+            base, px = self._jog_screen_base(c)
+            cx, cy, radius, box = self._screen_box(c)
+            tr = radius * 0.86
+            p = Painter(box, self.scale)
+            sweep = step * 360 / self.JOG_POINTER_STEPS
+            if sweep:
+                p.d.arc(p.c(cx, cy, tr), -90, -90 + sweep, fill=self.SCREEN_SWEEP, width=p.w(2.6))
+            a = math.radians(-90 + sweep)
+            p.circle(cx + tr * math.cos(a), cy + tr * math.sin(a), 2.4, fill=(236, 246, 255))
+            img = base.copy()
+            img.alpha_composite(p.finish())
+            self._sprites[k] = (img, px)
         return self._sprites[k]
 
     def encoder_sprite(self, c, phase, down):
