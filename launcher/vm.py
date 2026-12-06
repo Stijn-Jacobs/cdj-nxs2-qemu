@@ -176,11 +176,13 @@ def command(lay, m, env):
     # overlay's start script hands them to the player's stand-in.
     knobs = ["%s=%s" % (name, env[name]) for mod in mods.load(lay, m.id)
              for name in mods.env_names(mod.env) if env.get(name)]
+    # The kernel talks on the serial port only: on the screen, no penguins and
+    # no blinking cursor before the start script draws there.
     argv = [host.native(qemu_binary(lay, m.guest_arch, env)), "-M", "virt"] + accel(m.guest_arch) + [
         "-smp", m.guest_smp, "-m", m.guest_mem, "-name", m.title,
         "-kernel", host.native(kernel(lay, m.guest_arch)),
         "-initrd", host.native(os.path.join(folder, "guest-initrd.cpio")),
-        "-append", " ".join(["console=ttyAMA0 rdinit=/init"] + knobs),
+        "-append", " ".join(["console=ttyAMA0 rdinit=/init logo.nologo vt.global_cursor_default=0"] + knobs),
         "-device", "virtio-gpu-pci,xres=%s,yres=%s" % (width, height),
         "-device", "virtio-keyboard-pci", "-device", "virtio-tablet-pci",
         # vda, then vdb: the order the overlay's start script mounts them in.

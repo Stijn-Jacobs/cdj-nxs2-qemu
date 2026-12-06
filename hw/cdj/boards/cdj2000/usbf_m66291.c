@@ -61,7 +61,7 @@
  * counted as an underrun once the stream has started.
  *
  * CDJ_M66291_LOG=<path> writes the audio log (one line per event, prefixed
- * "t=<virtual ms> sof=<frame>"; documented in scripts/usb/m66291_slot_diff.py):
+ * "t=<virtual ms> sof=<frame>"):
  *   ISO frame=<n> len=<bytes> sum=<CRC-32 of the payload>  delivered to EP1
  *   ISODROP frame=<n> len=<bytes>                          EP1 not armed
  *   SLOTW/SLOTR s=<0|1> off=<hex> val=<hex>                MAIN's HPI write /

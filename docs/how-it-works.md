@@ -36,7 +36,7 @@ NXS2's SH7724 MAIN, which draws their screen itself, with a C6747 DSP
 (`hw/cdj/boards/xdj1000/`). The launcher starts each older player as one
 QEMU process with its own window (see [Other players](setup.md#other-players)).
 [Platforms](platforms.md) covers every family, the CDJ-900, CDJ-850 and
-CDJ-350 included, and the Linux players in progress.
+CDJ-350 included, and the experimental Linux players.
 
 None of the three knows it is emulated. MAIN talks to the display processor
 over the same SPI link, to the DSP over the same host port and McBSP audio bus,

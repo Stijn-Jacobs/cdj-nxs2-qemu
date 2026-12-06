@@ -32,15 +32,12 @@ literal store 0x0DDEFA78/0x0DDEFA7A (`bra 0xddefa52`), match-copy loop
 """
 import hashlib
 import os
-import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 IMAGE_LEN = 519
 IMAGE_SHA256 = "7132eb444b686275a6b2e4e595e6fd7e7351bea14e43709ce5998adfc3972064"
-CAND284_SHA256 = "d47e1d713f42f440b39af7952c4ffa1a91b4d48531bf03f4c371e52c125d9fa4"
-CAND284_OFF = 0xE4B6F4  # SDRAM offset in a live 32 MB dump (runtime heap)
 PRAM_WORDS = 0x1000  # Fig. 3-1 default map: PRAM 4K $000000-$000FFF
 MIN_COUNT = 16  # headers below this are SH zero/immediate noise, not programs
 

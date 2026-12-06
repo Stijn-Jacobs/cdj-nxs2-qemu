@@ -35,7 +35,7 @@ more); beyond those, each has these:
 | XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS | `Space` PLAY, `Enter` / `→` push the knob, `U` USB. `U` and seven `Enter`s load the first track |
 | CDJ-2000NXS | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `Q` / `W` / `E`, `B`, `T`, `I`, `M`, `U` / `L` / `D`, `F` (SD), `J` JOG MODE, `P` TEMPO RANGE, `K` MASTER TEMPO |
 | CDJ-2000 | as the CDJ-2000NXS, without the loop keys, `J`, `P` and `K` |
-| CDJ-900 | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `B`, `T`, `I`, `M`, `U` / `L` / `D`. `U` and four `Enter`s load the first track. `C` (CUE) and `Esc` (BACK) are mapped, but the emulated CDJ-900 does not react to them yet |
+| CDJ-900 | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `B`, `T`, `I`, `M`, `U` / `L` / `D`. `U` and four `Enter`s load the first track. As on the CDJ-2000, `C` (CUE) does nothing in play until a cue is set: pause, press `C`, and from then on `C` returns there |
 | CDJ-850 | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `Q` / `W` / `E`, `1`-`4` auto beat loops of 1/2/4/8 beats, `Z` REVERSE, `J` VINYL, `P` TEMPO RANGE, `K` MASTER TEMPO, `B`, `T`, `I`, `M`, `U` / `L` / `D` |
 | CDJ-350 | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `Q` / `W` / `E`, `1` / `2` LOOP DIVIDE, `U` USB, `L` COMPUTER, `D` DISC, `S` USB STOP, `X` EJECT, `A` PLAYLIST, `T` TIME, `M` DISPLAY, `B` BPM LOCK, `J` VINYL, `P` TEMPO RANGE, `K` MASTER TEMPO |
 

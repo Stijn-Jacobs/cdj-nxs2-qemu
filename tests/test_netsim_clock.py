@@ -3,7 +3,6 @@
 Exercise a delayed clock reader, two processes joining the same epoch,
 out-of-order sender stamps, delivery deadlines and timer barrier updates.
 """
-import os
 from pathlib import Path
 import re
 import shlex

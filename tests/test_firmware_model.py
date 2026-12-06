@@ -21,7 +21,6 @@ def test_default_constants_are_the_nxs2_profile():
     m = model.load()
     assert firmware.UPD_SHA256 == m.upd_sha256[0]
     assert firmware.EXPECTED == m.expected
-    assert firmware.IMAGES == tuple(os.path.basename(rel) for rel, _ in m.expected)
 
 
 def test_installed_checks_the_named_models_images(tmp_path):
@@ -87,7 +86,6 @@ def test_do_sections_several_files_are_copied_in_order(tmp_path):
 
 
 def test_do_sections_one_file_runs_split_update(tmp_path):
-    m = model.load()
     out = tmp_path / "out"
     (out / "extract").mkdir(parents=True)
     upd = tmp_path / "C2KNXS2.UPD"
@@ -206,6 +204,29 @@ def test_an_official_reinstall_no_longer_differs(tmp_path, monkeypatch):
     firmware.prepare(str(upd), out=str(tmp_path / "out"), install_to=str(dest), force=True, model=m,
                      say=lambda s: None)
     assert firmware.differing_images(str(dest), m) == []
+
+
+def test_a_temporary_outdir_is_kept_only_when_nothing_was_installed(tmp_path, monkeypatch):
+    made = []
+
+    def mkdtemp(prefix):
+        made.append(tmp_path / ("tmp%d" % len(made)))
+        made[-1].mkdir()
+        return str(made[-1])
+    monkeypatch.setattr(firmware.tempfile, "mkdtemp", mkdtemp)
+    m = _one_image_model(monkeypatch, b"official")
+    monkeypatch.setitem(m.__dict__, "upd_sha256", [_sha256(b"Ver1.87")])
+    upd = tmp_path / "C2KNXS2.UPD"
+    upd.write_bytes(b"Ver1.87")
+    _fake_unpack(monkeypatch, b"official")
+    firmware.prepare(str(upd), install_to=str(tmp_path / "extract"), model=m, say=lambda s: None)
+    assert not made[0].exists()
+    assert firmware.prepare(str(upd), model=m, say=lambda s: None) == str(made[1])
+    assert (made[1] / "extract" / "main_unpacked.bin").is_file()
+    _fake_unpack(monkeypatch, b"modded")
+    with pytest.raises(firmware.FirmwareError, match="does not match"):
+        firmware.prepare(str(upd), model=m, say=lambda s: None)
+    assert not made[2].exists()
 
 
 def test_main_accepts_any_firmware(tmp_path, capsys):

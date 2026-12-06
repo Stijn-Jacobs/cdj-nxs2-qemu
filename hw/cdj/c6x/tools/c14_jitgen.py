@@ -970,7 +970,6 @@ class RegionGen:
             return ["(uint32_t)(%s)" % x]
 
         stop, n, ws = self.dec.shape(ins.addr)
-        guard = ("if (%s) " % flag) if flag else ""
         mode = None
         pre_ws = []
         dst = None
@@ -1940,11 +1939,11 @@ class LoopGen(KernelGen):
         post_used = False
         if phase == "L":
             c = self.cycles[idx]
-            pm, buf, r = c["pm"], c["buf"], idx
+            pm, buf = c["pm"], c["buf"]
         elif phase == "S":
-            pm, buf, r = None, self.steady[idx], None
+            pm, buf = None, self.steady[idx]
         else:
-            pm, buf, r = None, self.drain[idx], None
+            pm, buf = None, self.drain[idx]
         boundary = (phase == "L" and (idx + 1) % ii == 0) or (phase == "S" and idx == ii - 1)
         early3 = phase == "L" and k.kind != self.kind_sploop and idx + 1 <= 3
         if not root:

@@ -48,12 +48,12 @@ def test_c850_header():
 
 
 @stock
-def test_prepare_c850():
+def test_prepare_c850(tmp_path):
     # Real entry is launcher.firmware.prepare (brief's `run_steps` does not
     # exist); call signature mirrors test_prepare_names_the_model_on_a_hash_mismatch.
     from launcher import firmware, model
     m = model.load("cdj850")
-    out = firmware.prepare(str(C850), model=m, say=lambda s: None)
+    out = firmware.prepare(str(C850), out=str(tmp_path / "out"), model=m, say=lambda s: None)
     flash = pathlib.Path(out, "extract", "flash_cdj850.bin").read_bytes()
     assert len(flash) == 0x400000
     assert flash[:0x200000] == C850.read_bytes()[:0x200000]
@@ -71,7 +71,6 @@ def test_c850_dsp_decode_synthetic():
     # Hand-built record sample: 3 byte-sends with known expected bytes
     # (synthetic vectors only — never firmware bytes), interleaved with
     # strobe/gate noise that the decoder must exclude.
-    import struct
     from dsp_decode import SITES, decode_image
     PEDRL, PEIORL = 0x202, 0x206
     CD0E_STROBE = (0x0C0FCD2C, 0x5080, 0x0C0FCD54, 0x5180)
@@ -266,7 +265,7 @@ def test_c850_spi_record_pins():
         pytest.skip("no DSP record file")
     from shi_search import IMAGE_SHA256, census, exact_fit_offsets, words24
     from spi_decode import (DATA_BITS, NIBBLE_MSB_ORDERS,
-                                 analyze_stream, bits_to_bytes_msb,
+                                 bits_to_bytes_msb,
                                  nibble_bits, read_pedrl, rise_bits,
                                  upload_window)
     ped = read_pedrl(str(rec))

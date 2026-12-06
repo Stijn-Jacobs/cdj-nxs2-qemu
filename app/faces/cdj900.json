@@ -81,7 +81,7 @@
     {"name": "TAG LIST", "label": "TAG LIST", "rect": [126.5, 18.6, 149.0, 26.2], "off": "0x14", "mask": 2, "keycap": "T", "kind": "top", "font": 10},
     {"name": "INFO", "label": "INFO", "rect": [155.9, 18.6, 178.4, 26.2], "off": "0x14", "mask": 4, "keycap": "I", "kind": "top", "font": 10},
     {"name": "MENU", "label": "MENU", "rect": [185.3, 18.6, 207.9, 26.2], "off": "0x14", "mask": 8, "keycap": "M", "kind": "top", "font": 10},
-    {"name": "BACK", "label": "", "rect": [223.0, 24.1, 237.4, 32.9], "off": "0x14", "mask": 16, "keycap": "Esc", "kind": "top", "font": 10},
+    {"name": "BACK", "label": "", "rect": [223.0, 24.1, 237.4, 32.9], "off": "0x14", "mask": 32, "keycap": "Esc", "kind": "top", "font": 10},
     {"name": "TAG TRACK", "label": "", "circle": [250.7, 28.2, 3.4], "kind": "cdome", "font": 9},
     {"name": "ROTARY PUSH", "label": "", "circle": [237.0, 59.0, 8.8], "off": "0x11", "mask": 1, "keycap": "Enter", "kind": "dome", "font": 9},
     {"name": "DISC EJECT", "label": "", "circle": [282.9, 69.0, 6.3], "kind": "chrome", "font": 9, "color": "green", "symbol": "eject"},

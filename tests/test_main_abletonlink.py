@@ -188,7 +188,7 @@ class LinkCpu(UsbMidiCpu, OscCpu):
         return super().u32(a)
 
     def step(self, op, pc):
-        r, fr = self.r, self.fr
+        r = self.r
         n, m = op >> 8 & 15, op >> 4 & 15
         imm = op & 0xFF
         if op >> 12 == 0xB:                                     # bsr

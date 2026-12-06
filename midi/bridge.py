@@ -32,7 +32,6 @@ why the first time it is touched, then stays quiet; guessed bindings are
 marked on every send. Nothing is dropped silently.
 """
 import argparse
-import json
 import os
 import select
 import socket

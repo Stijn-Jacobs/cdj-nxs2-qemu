@@ -16,8 +16,8 @@ import modelfw
 import patch_main
 import sigpatch
 from players import cdj2000nxs2 as nxs2
-from test_main_abletonlink import LinkCpu, IP, TICK, TCNT4, DEVICE, CEP, POOL, GETTER, UDP_SND
-from test_main_osc import Sh4, WRAPPER
+from test_main_abletonlink import LinkCpu, IP, TICK, TCNT4, DEVICE, CEP, POOL
+from test_main_osc import Sh4
 from helpers import mod_row, stock_mods
 
 TCNET = modelfw.mod_patch('tcnet', 'cdj2000nxs2')

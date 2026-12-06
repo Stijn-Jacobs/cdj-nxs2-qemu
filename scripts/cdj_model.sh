@@ -24,20 +24,14 @@ cdj_model_load() {
         return 1
     fi
     # Clear the previous profile so an unset field cannot leak across models.
-    unset MODEL_TITLE MODEL_FAMILY MODEL_MAIN_MACHINE MODEL_GUI_MACHINE MODEL_EXTRACT \
-          MODEL_FW_VERSION MODEL_UPD MODEL_UPD_SHA256 MODEL_MAIN_SECTION \
-          MODEL_GUI_SECTION MODEL_MAIN_LZSS MODEL_FW_STEPS MODEL_EXPECTED \
-          MODEL_LAUNCH MODEL_DISPLAY_UPD MODEL_DSP_IDLE MODEL_DSP_IDLE_KNOB MODEL_DSP_ISR_FAST \
-          MODEL_DSP_RETURN_AT MODEL_DSP_GEN_ARGS MODEL_DSP_SUPPLEMENT_ARGS MODEL_DSP_LEFTOVER_ARGS \
-          MODEL_PLATFORM MODEL_LINUX_FAMILY MODEL_CONTAINER MODEL_KEY MODEL_LINUX_KERNEL MODEL_LINUX_ROOTFS \
-          MODEL_GUEST_ARCH MODEL_GUEST_MEM MODEL_GUEST_SMP MODEL_PLAYER MODEL_PLAYER_UNIT \
-          MODEL_STANDINS MODEL_SCREEN MODEL_USB MODEL_BOARD_REVISION
+    unset "${!MODEL_@}"
     # A checkout with core.autocrlf can give the profile CRLF endings; a
     # value ending in a carriage return would name no machine.
     # shellcheck source=/dev/null
     . <(tr -d '\r' < "$f")
     local required="MODEL_TITLE MODEL_MAIN_MACHINE MODEL_EXTRACT MODEL_FW_VERSION
-                    MODEL_UPD MODEL_UPD_SHA256 MODEL_MAIN_SECTION MODEL_MAIN_LZSS MODEL_FW_STEPS"
+                    MODEL_UPD MODEL_UPD_SHA256 MODEL_MAIN_SECTION MODEL_MAIN_LZSS MODEL_MAIN_BASE
+                    MODEL_FW_STEPS"
     if [ "${MODEL_PLATFORM:-sh}" = linux ]; then
         # The family's settings first, then the profile again: its own fields win.
         local family="$CDJ_MODELS_DIR/../linux/families/${MODEL_LINUX_FAMILY:-}/family.conf"

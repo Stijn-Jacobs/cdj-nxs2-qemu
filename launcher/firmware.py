@@ -24,8 +24,8 @@ it installs nothing unless every image passed.
              (the CDJ-2000) the folder holding them
   --model    a profile in models/ (default: $CDJ_MODEL, else cdj2000nxs2)
   outdir     must not exist yet, or be empty; default: a new mktemp dir.
-             It may not be the repository root or lie inside its extract/,
-             fw/ or notes/ -- use --install for that.
+             It may not be the repository root or lie inside its extract/
+             or fw/ -- use --install for that.
   --any-firmware
              accept an update that is not the supported version (another
              version, or one already modded). A different sha256 or image
@@ -56,12 +56,11 @@ from . import model as _model
 from .layout import Layout
 
 # The default model's profile, read once: the update sha256 and the expected
-# images, kept as module attributes for setup.py and the packager, which only
-# ever deal with the CDJ-2000NXS2.
+# images, kept as module attributes for the packager, which only ever deals
+# with the CDJ-2000NXS2.
 _DEFAULT = _model.load(_model.DEFAULT)
 UPD_SHA256 = _DEFAULT.upd_sha256[0]
 EXPECTED = _DEFAULT.expected
-IMAGES = tuple(os.path.basename(rel) for rel, _ in EXPECTED)
 
 # (step name -> tool, its arguments relative to <outdir>). "sections" is not
 # here: it either runs split_update.py on a one-file update or just copies the
@@ -223,15 +222,16 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
         labels = ", ".join("Ver" + v for v in version_labels(f)) or "no version label"
         unofficial.append("%s is not the %s v%s update (sha256 %s; labels in the file: %s)"
                           % (os.path.basename(f), m.title, m.fw_version, got[:12], labels))
-    # Decrypted firmware is not left behind in a folder nobody named.
-    remove_out = m.key == "byok" and not out and install_to
+    # A folder nobody named is removed once its images are installed, or when
+    # the run fails: it can hold decrypted firmware.
+    made_out = not out
     if out:
         outc = os.path.realpath(out)
         if root:
             rootc = os.path.realpath(root)
             if os.path.normcase(outc) == os.path.normcase(rootc):
                 raise FirmwareError("outdir is the repository root; write elsewhere and use --install")
-            for guarded in ("extract", "fw", "notes"):
+            for guarded in ("extract", "fw"):
                 g = os.path.normcase(os.path.join(rootc, guarded)) + os.sep
                 if (os.path.normcase(outc) + os.sep).startswith(g):
                     raise FirmwareError("outdir is inside %s/; write elsewhere and use --install" % guarded)
@@ -244,101 +244,105 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
     else:
         out = tempfile.mkdtemp(prefix="cdj-firmware.")
     out = os.path.abspath(out)
-    for d in ("extract", "notes", "log"):
+    for d in ("extract", "log"):
         os.makedirs(os.path.join(out, d), exist_ok=True)
 
-    py = _python()
-    version = subprocess.run(py + ["--version"], capture_output=True, text=True)
-    say("python : %s (%s)" % ((version.stdout or version.stderr).strip(), " ".join(py)))
-    say("model  : %s (%s)" % (m.title, m.id))
-    for f in upd_files:
-        say("update : %s" % f)
-    say("outdir : %s" % out)
-    if unofficial:
-        for line in unofficial:
-            say("WARNING: " + line)
-    else:
-        say("update : sha256 ok (v%s)" % m.fw_version)
-    say("")
-    say("steps:")
-    for name in m.fw_steps:
-        t0 = time.time()
-        log = os.path.join(out, "log", name.replace("/", "-") + ".log")
-        env = None
-        if name == "sections":
-            ok = _do_sections(py, tools, out, upd_files, log, whole=bool(m.container))
+    keep = not made_out
+    try:
+        py = _python()
+        version = subprocess.run(py + ["--version"], capture_output=True, text=True)
+        say("python : %s (%s)" % ((version.stdout or version.stderr).strip(), " ".join(py)))
+        say("model  : %s (%s)" % (m.title, m.id))
+        for f in upd_files:
+            say("update : %s" % f)
+        say("outdir : %s" % out)
+        if unofficial:
+            for line in unofficial:
+                say("WARNING: " + line)
         else:
-            if m.is_linux and name in LINUX_STEPS:
-                argv = py + ["-m", "linux.prepare", name] + LINUX_STEPS[name](m, upd_files, key)
-                env = dict(os.environ, PYTHONPATH=os.pathsep.join(
-                    p for p in (Layout().emu, os.environ.get("PYTHONPATH")) if p))
-            elif name in STEPS:
-                tool, args = STEPS[name](m)
-                argv = py + [os.path.join(tools, tool)] + [str(a) for a in args]
-            elif "/" in name:
-                argv = py + [os.path.join(tools, name + ".py"), "extract"]
-            else:
-                raise FirmwareError("models/%s.conf: unknown step '%s'" % (m.id, name))
-            with open(log, "wb") as f:
-                ok = subprocess.run(argv, cwd=out, stdout=f, stderr=subprocess.STDOUT, env=env).returncode == 0
-        if ok:
-            say("  %-14s done (%d s)" % (name, time.time() - t0))
-        else:
-            say("  %-14s FAILED -- see %s" % (name, log))
-            with open(log, encoding="utf-8", errors="replace") as f:
-                sys.stderr.write("".join(f.readlines()[-20:]))
-            raise FirmwareError(None)
-    say("")
-    say("verify:")
-    fail = False
-    differ = []
-    for rel, want in m.expected:
-        p = os.path.join(out, rel)
-        if not os.path.isfile(p):
-            say("  FAIL  %-26s missing" % rel)
-            fail = True
-            continue
-        got = sha256(p)
-        if got == want:
-            say("  PASS  %-26s %s" % (rel, got))
-        elif any_firmware:
-            say("  DIFF  %-26s %s (supported: %s)" % (rel, got, want[:12]))
-            differ.append(os.path.basename(rel))
-        else:
-            say("  FAIL  %-26s %s (want %s)" % (rel, got, want))
-            fail = True
-    say("")
-    if fail:
-        raise FirmwareError("at least one image %s; nothing installed."
-                            % ("is missing" if any_firmware else "does not match"))
-    if differ:
-        unofficial.append("images that differ from the supported update: %s" % " ".join(differ))
-        say("WARNING: " + unofficial[-1])
+            say("update : sha256 ok (v%s)" % m.fw_version)
         say("")
-    if not install_to:
-        say("%s. To use them:  %s --model %s --install%s %s"
-            % ("all images produced" if unofficial else "all images match", prog or "prepare_firmware", m.id,
-               " --any-firmware" if unofficial else "", upd))
-        say("(or copy the images from %s/extract/ into the repository's %s/ by hand)" % (out, m.extract))
+        say("steps:")
+        for name in m.fw_steps:
+            t0 = time.time()
+            log = os.path.join(out, "log", name.replace("/", "-") + ".log")
+            env = None
+            if name == "sections":
+                ok = _do_sections(py, tools, out, upd_files, log, whole=bool(m.container))
+            else:
+                if m.is_linux and name in LINUX_STEPS:
+                    argv = py + ["-m", "linux.prepare", name] + LINUX_STEPS[name](m, upd_files, key)
+                    env = dict(os.environ, PYTHONPATH=os.pathsep.join(
+                        p for p in (Layout().emu, os.environ.get("PYTHONPATH")) if p))
+                elif name in STEPS:
+                    tool, args = STEPS[name](m)
+                    argv = py + [os.path.join(tools, tool)] + [str(a) for a in args]
+                elif "/" in name:
+                    argv = py + [os.path.join(tools, name + ".py"), "extract"]
+                else:
+                    raise FirmwareError("models/%s.conf: unknown step '%s'" % (m.id, name))
+                with open(log, "wb") as f:
+                    ok = subprocess.run(argv, cwd=out, stdout=f, stderr=subprocess.STDOUT, env=env).returncode == 0
+            if ok:
+                say("  %-14s done (%d s)" % (name, time.time() - t0))
+            else:
+                say("  %-14s FAILED%s" % (name, "" if made_out else " -- see " + log))
+                with open(log, encoding="utf-8", errors="replace") as f:
+                    sys.stderr.write("".join(f.readlines()[-20:]))
+                raise FirmwareError(None)
+        say("")
+        say("verify:")
+        fail = False
+        differ = []
+        for rel, want in m.expected:
+            p = os.path.join(out, rel)
+            if not os.path.isfile(p):
+                say("  FAIL  %-26s missing" % rel)
+                fail = True
+                continue
+            got = sha256(p)
+            if got == want:
+                say("  PASS  %-26s %s" % (rel, got))
+            elif any_firmware:
+                say("  DIFF  %-26s %s (supported: %s)" % (rel, got, want[:12]))
+                differ.append(os.path.basename(rel))
+            else:
+                say("  FAIL  %-26s %s (want %s)" % (rel, got, want))
+                fail = True
+        say("")
+        if fail:
+            raise FirmwareError("at least one image %s; nothing installed."
+                                % ("is missing" if any_firmware else "does not match"))
+        if differ:
+            unofficial.append("images that differ from the supported update: %s" % " ".join(differ))
+            say("WARNING: " + unofficial[-1])
+            say("")
+        if not install_to:
+            say("%s. To use them:  %s --model %s --install%s %s"
+                % ("all images produced" if unofficial else "all images match", prog or "prepare_firmware", m.id,
+                   " --any-firmware" if unofficial else "", upd))
+            say("(or copy the images from %s/extract/ into the repository's %s/ by hand)" % (out, m.extract))
+            keep = True
+            return out
+        # Check every destination before copying anything, so a refusal leaves
+        # the repository exactly as it was.
+        if not force:
+            clash = [name for name in m.images if os.path.exists(os.path.join(install_to, name))]
+            if clash:
+                raise FirmwareError("refusing to overwrite: %s (add --force to replace them)"
+                                    % " ".join(m.extract + "/" + name for name in clash))
+        os.makedirs(install_to, exist_ok=True)
+        for rel, _ in m.expected:
+            shutil.copyfile(os.path.join(out, rel), os.path.join(install_to, os.path.basename(rel)))
+            say("installed %s/%s" % (m.extract, rel[len("extract/"):]))
+        if m.display_upd:
+            shutil.copyfile(next(f for f in upd_files if os.path.basename(f) == m.display_upd),
+                            os.path.join(install_to, _model.DISPLAY_UPD_IMAGE))
+            say("installed %s/%s" % (m.extract, _model.DISPLAY_UPD_IMAGE))
         return out
-    # Check every destination before copying anything, so a refusal leaves
-    # the repository exactly as it was.
-    if not force:
-        clash = [name for name in m.images if os.path.exists(os.path.join(install_to, name))]
-        if clash:
-            raise FirmwareError("refusing to overwrite: %s (add --force to replace them)"
-                                % " ".join(m.extract + "/" + name for name in clash))
-    os.makedirs(install_to, exist_ok=True)
-    for rel, _ in m.expected:
-        shutil.copyfile(os.path.join(out, rel), os.path.join(install_to, os.path.basename(rel)))
-        say("installed %s/%s" % (m.extract, rel[len("extract/"):]))
-    if m.display_upd:
-        shutil.copyfile(next(f for f in upd_files if os.path.basename(f) == m.display_upd),
-                        os.path.join(install_to, _model.DISPLAY_UPD_IMAGE))
-        say("installed %s/%s" % (m.extract, _model.DISPLAY_UPD_IMAGE))
-    if remove_out:
-        shutil.rmtree(out)
-    return out
+    finally:
+        if not keep:
+            shutil.rmtree(out, ignore_errors=True)
 
 
 def main(argv):

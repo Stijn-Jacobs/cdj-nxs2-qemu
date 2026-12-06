@@ -3,7 +3,6 @@
 generator baken's expressport reads, and the BPM fallback for a track it has
 no tag for. The synthetic audio needs ffmpeg, which is not guaranteed on
 every machine running the tests, so those cases are skipped without it."""
-import os
 import shutil
 import subprocess
 import types

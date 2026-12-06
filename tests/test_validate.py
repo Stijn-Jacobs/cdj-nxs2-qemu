@@ -13,7 +13,6 @@ import pytest
 
 import bootcrit
 import modelfw
-import patch_gui
 import patch_main
 import sigpatch
 import validate
@@ -208,11 +207,11 @@ def test_free_space_the_tasks_can_reach_is_refused_even_outside_the_boot_critica
 # -- validate.py: the real updates -----------------------------------------------
 
 @pytest.fixture(scope="module")
-def patched_nxs2(tmp_path_factory):
-    out = tmp_path_factory.mktemp("nxs2") / "out.UPD"
-    r = run_script("mods/patch_update.py", REAL_NXS2, out, *ROWS)
-    assert r.returncode == 0, r.stdout[-2000:] + r.stderr
-    return out.read_bytes()
+def patched_nxs2(built_once):
+    def make(out):
+        r = run_script("mods/patch_update.py", REAL_NXS2, out, *ROWS)
+        assert r.returncode == 0, r.stdout[-2000:] + r.stderr
+    return built_once("nxs2-mods.UPD", make).read_bytes()
 
 
 def verify(stock, out, model="cdj2000nxs2"):
@@ -409,9 +408,6 @@ def test_only_a_player_with_one_file_per_section_has_other_files():
 
 
 @needs_xdj700
-def test_a_cave_mod_passes_the_validator_run_on_its_own(tmp_path):
-    out = tmp_path / "out.UPD"
-    r = run_script("mods/patch_update.py", "--model", "xdj700", REAL_XDJ700, out, "track_filter")
-    assert r.returncode == 0, r.stdout[-2000:] + r.stderr
-    r = run_script("mods/validate.py", "--model", "xdj700", REAL_XDJ700, out)
+def test_a_cave_mod_passes_the_validator_run_on_its_own(xdj700_track_filter):
+    r = run_script("mods/validate.py", "--model", "xdj700", REAL_XDJ700, xdj700_track_filter)
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr

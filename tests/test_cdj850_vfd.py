@@ -17,7 +17,6 @@ exact vfd_text() strings.
 import os
 import shutil
 import subprocess
-import sys
 
 import pytest
 

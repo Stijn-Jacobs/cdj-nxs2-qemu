@@ -330,7 +330,6 @@ def test_a_second_update_pass_changes_no_byte_of_the_update(tmp_path, monkeypatc
 
 def test_an_update_whose_s_record_checksum_is_wrong_still_decodes():
     image = bytes(range(256)) * 8
-    rec = main_decode.srecords  # noqa: F841
     from test_patch_main import build_main_section
     section = bytearray(build_main_section(image))
     line = section.index(b"S2", 32)

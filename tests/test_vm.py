@@ -88,9 +88,9 @@ def test_the_mods_knobs_go_on_the_kernel_command_line(monkeypatch, tmp_path):
                          "emu": EMU})()
     env = {"VM_QEMU": "qemu-system-aarch64", "NOSOUND": "1", "GUI_DISPLAY": "none"}
     argv, _env = vm.command(lay, m, dict(env, CDJ_GUI_FRAME_MS="6"))
-    assert argv[argv.index("-append") + 1] == "console=ttyAMA0 rdinit=/init CDJ_GUI_FRAME_MS=6"
+    assert argv[argv.index("-append") + 1] == "console=ttyAMA0 rdinit=/init logo.nologo vt.global_cursor_default=0 CDJ_GUI_FRAME_MS=6"
     argv, _env = vm.command(lay, m, env)
-    assert argv[argv.index("-append") + 1] == "console=ttyAMA0 rdinit=/init"
+    assert argv[argv.index("-append") + 1] == "console=ttyAMA0 rdinit=/init logo.nologo vt.global_cursor_default=0"
 
 
 def _stamp(sources):

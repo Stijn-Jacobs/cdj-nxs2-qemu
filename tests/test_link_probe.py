@@ -8,7 +8,7 @@ import struct
 import threading
 
 import link_probe
-from test_main_abletonlink import GHOST_OFFSET, IP, NODE_ID, alive_message, entry, ping, pong
+from test_main_abletonlink import GHOST_OFFSET, NODE_ID, alive_message, entry, ping, pong
 
 DECK = '192.168.1.20'
 APP = '192.168.1.5'

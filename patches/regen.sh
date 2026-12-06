@@ -29,6 +29,7 @@ FILES=(
     accel/tcg/tb-hash.h
     accel/tcg/tb-jmp-cache.h
     accel/tcg/tb-maint.c
+    audio/coreaudio.m
     chardev/char-win-stdio.c
     configure
     hw/char/sh_serial.c
@@ -80,7 +81,7 @@ FILES=(
 
 # Warn about edits to files not on the list: they would be built but never
 # captured. New files count too, except the two that are copied whole.
-WATCHED=('configure' 'meson.build' 'meson_options.txt' 'accel/tcg/**' 'chardev/**' 'hw/char/**' 'hw/intc/**' 'hw/sh4/**' 'hw/timer/**'
+WATCHED=('configure' 'meson.build' 'meson_options.txt' 'accel/tcg/**' 'audio/**' 'chardev/**' 'hw/char/**' 'hw/intc/**' 'hw/sh4/**' 'hw/timer/**'
     'include/**' 'io/**' 'migration/**' 'net/**' 'scripts/**' 'system/**' 'target/sh4/**' 'tcg/**' 'ui/**' 'util/**')
 mapfile -t SEEN < <({ git -C "$SRC" diff --name-only -- "${WATCHED[@]}"
                       git -C "$SRC" ls-files --others --exclude-standard -- "${WATCHED[@]}"; } 2>/dev/null \

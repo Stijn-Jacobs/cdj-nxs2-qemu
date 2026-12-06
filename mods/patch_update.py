@@ -70,7 +70,6 @@ a service-mode recovery or worse.
 import os
 import re
 import shutil
-import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
