@@ -40,7 +40,7 @@ struct StandinDev {
     unsigned reads, writes;
 
     /* framelink */
-    unsigned unit, size, crc_at, crc_len, crc_swap32, period;
+    unsigned unit, size, crc_at, crc_len, crc_swap32, crc_be, period;
     uint8_t rx[STANDIN_FRAME_MAX];
     uint8_t timer_status;
     uint16_t bits_per_word;
@@ -71,6 +71,7 @@ extern const StandinKind standin_console;
 extern const StandinKind standin_mem;
 extern const StandinKind standin_fbdev;
 extern const StandinKind standin_tsc;
+extern const StandinKind standin_touch;
 
 /* Byte `at` of the frame a sub-MCU unit's link now returns; -1 while no link of that unit is open. */
 int standin_frame_byte(unsigned unit, unsigned at);

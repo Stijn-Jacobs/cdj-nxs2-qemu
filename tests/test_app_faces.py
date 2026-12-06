@@ -770,9 +770,7 @@ def test_every_console_control_is_inside_it_and_names_an_action_of_its_player(mo
     assert profiles.load(model).app_face == model
     w, h = face.size
     for c in face.controls:
-        if c.shape == "fader":
-            x0, y0, x1, y1 = c.at
-        elif c.shape == "rect":
+        if c.shape in (FACE.Shape.FADER, FACE.Shape.RECT):
             x0, y0, x1, y1 = c.at
         else:
             x0, y0, x1, y1 = c.at[0] - c.at[2], c.at[1] - c.at[2], c.at[0] + c.at[2], c.at[1] + c.at[2]
@@ -800,8 +798,8 @@ def control(view, name):
 
 def middle(view, c, share=0.5):
     """A point on a control in the view's points: a fader's at `share` of its line."""
-    x0, y0, x1, y1 = c.at if c.shape in ("rect", "fader") else (c.at[0], c.at[1]) * 2
-    if c.shape == "rect":
+    x0, y0, x1, y1 = c.at if c.shape in (FACE.Shape.RECT, FACE.Shape.FADER) else (c.at[0], c.at[1]) * 2
+    if c.shape == FACE.Shape.RECT:
         share = 0.5
     return (x0 + (x1 - x0) * share) * view.scale, (y0 + (y1 - y0) * share) * view.scale
 
@@ -886,7 +884,7 @@ def az_rest(action):
 
 def test_every_az_knob_and_fader_starts_at_the_idle_reading(az_app):
     view = az_app.decks[0]
-    levels = [c for c in view.face.controls if c.shape in ("knob", "fader")]
+    levels = [c for c in view.face.controls if c.shape in (FACE.Shape.KNOB, FACE.Shape.FADER)]
     assert {c.action for c in levels} >= {"ch1_fader", "crossfader", "master_level", "headphones_level", "tempo"}
     for c in levels:
         assert c.rest == az_rest(c.action), c.name
@@ -921,3 +919,133 @@ def test_a_console_part_without_an_action_is_drawn_and_not_driven():
     face = FACE.load("xdjaz")
     assert face.parts and all(not p.action for p in face.parts)
     assert all(c.action for c in face.controls)
+
+
+def test_a_jog_with_a_ring_and_a_display_draws_them_over_its_platter():
+    import dataclasses
+
+    import controls as C
+    from face_art import ConsoleArt
+
+    face = FACE.load("cdj3000x")
+    art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
+    jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
+    assert jog.ring == "white" and jog.display
+    lit, at = art.platter_sprite(jog, 0)
+    dark, dark_at = art.platter_sprite(dataclasses.replace(jog, ring="", display=False), 0)
+    cx, cy = (at[0] + lit.width / 2, at[1] + lit.height / 2)
+    r = (jog.at[2] - 10) * 0.5
+    ring_px = (round(cx + r - 2 - at[0]), round(cy - at[1]))
+    assert sum(lit.getpixel(ring_px)[:3]) > 600
+    centre = (round(cx - at[0]), round(cy - at[1]))
+    assert lit.getpixel(centre)[:3] != (0, 0, 0)
+    assert dark.width < lit.width
+
+
+def test_the_live_primitives_light_meters_leds_rgb_keys_and_the_jog_display():
+    import controls as C
+    from face_art import ConsoleArt
+
+    face = FACE.load("xdjaz")
+    art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
+    meter = FACE.Meter(face.meters[0].box, 11, "level")
+    lit, _ = art.meter_sprite(meter, 1.0)
+    assert lit.getbbox() and not art.meter_sprite(meter, 0.0)[0].getbbox()
+    led = FACE.Led((30.0, 30.0, 4.0), "red")
+    levels = [art.led_sprite(led, n)[0] for n in range(3)]
+    assert [img.getpixel((img.width // 2, img.height // 2))[0] for img in levels] == \
+        sorted(img.getpixel((img.width // 2, img.height // 2))[0] for img in levels)
+    pad = control_named(face, "pad_1 1")
+    red, at = art.rgb_sprite(pad, (255, 0, 0), False)
+    blue, _ = art.rgb_sprite(pad, (0, 0, 255), False)
+    mid = (red.width // 2, red.height // 2)
+    assert red.getpixel(mid)[0] > red.getpixel(mid)[2] and blue.getpixel(mid)[2] > blue.getpixel(mid)[0]
+    jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
+    top, _ = art.jog_display_sprite(jog, 0.0)
+    right, _ = art.jog_display_sprite(jog, 0.25)
+    assert top.size == right.size and top.tobytes() != right.tobytes()
+
+
+def control_named(face, name):
+    return next(c for c in face.controls if c.name == name)
+
+
+def test_console_control_shapes_parse_into_the_shape_enum():
+    shapes = {c.shape for c in FACE.load("xdjaz").controls}
+    assert shapes <= set(FACE.Shape)
+    assert {FACE.Shape.JOG, FACE.Shape.FADER, FACE.Shape.KNOB, FACE.Shape.ENCODER} <= shapes
+
+
+def test_the_lamp_levels_run_off_dim_lit():
+    assert [FACE.LampLevel.OFF, FACE.LampLevel.DIM, FACE.LampLevel.LIT] == [0, 1, 2]
+    assert FACE.LampLevel.LIT > FACE.LampLevel.OFF
+
+
+def test_pads_and_pad_mode_keys_light_in_the_rgb_the_frame_carries(az_app):
+    import xdjaz_actions
+
+    view = az_app.decks[0]
+    frame = bytearray(0x38)
+    one = xdjaz_actions.PAD_LAMPS["pad_1"]
+    frame[one:one + 3] = bytes((0, 200, 0))
+    mode = xdjaz_actions.PAD_MODE_LAMPS["pad_mode_hot_cue"]
+    frame[mode:mode + 3] = bytes((0, 255, 0))
+    view.link._feed("az1 state pnl " + bytes(frame).hex())
+    view.tick(time.monotonic())
+    assert view.pad_rgb["pad_1 1"] == (0, 200, 0) and "pad_1 1" in view.layers
+    assert view.pad_rgb["pad_mode_hot_cue 1"] == (0, 255, 0) and "pad_mode_hot_cue 1" in view.layers
+    # A pad the frame leaves black is unlit: no layer over the body's dark pad.
+    assert view.pad_rgb.get("pad_2 1", (0, 0, 0)) == (0, 0, 0) and "pad_2 1" not in view.layers
+
+
+def test_a_pad_goes_dark_again_when_the_frame_clears_its_colour(az_app):
+    import xdjaz_actions
+
+    view = az_app.decks[0]
+    three = xdjaz_actions.PAD_LAMPS["pad_3"]
+    frame = bytearray(0x38)
+    frame[three:three + 3] = bytes((0, 0, 255))
+    view.link._feed("az1 state pnl " + bytes(frame).hex())
+    view.tick(time.monotonic())
+    assert "pad_3 1" in view.layers
+    view.link._feed("az1 state pnl " + bytes(0x38).hex())
+    view.tick(time.monotonic())
+    assert "pad_3 1" not in view.layers and view.pad_rgb["pad_3 1"] == (0, 0, 0)
+
+
+def test_the_master_and_quantize_status_leds_light_from_the_lamp_frame(az_app):
+    view = az_app.decks[0]
+    frame = bytearray(0x38)
+    frame[0x00] = 0x20          # master is (0x00, 0x30), lit
+    frame[0x02] = 0x08          # quantize is (0x02, 0x0C), lit
+    view.link._feed("az1 state pnl " + bytes(frame).hex())
+    view.tick(time.monotonic())
+    assert {"master 1", "quantize 1"} <= view.lit
+
+
+def test_the_centred_tempo_fader_snaps_to_its_middle_and_a_plain_fader_does_not(az_app):
+    view = az_app.decks[0]
+    tempo = control(view, "tempo 1")
+    assert tempo.center
+    view.down(middle(view, tempo, 0.505))
+    view.up((0, 0))
+    assert view.levels["tempo 1"].pos == 0.5
+    view.down(middle(view, tempo, 0.8))
+    view.up((0, 0))
+    assert view.levels["tempo 1"].pos == pytest.approx(0.8, abs=0.01)
+    fader = control(view, "ch1_fader 1")
+    assert not fader.center
+    view.down(middle(view, fader, 0.505))
+    view.up((0, 0))
+    assert view.levels["ch1_fader 1"].pos == pytest.approx(0.505, abs=0.01)
+
+
+def test_the_jog_centre_display_is_host_drawn_over_the_platter_when_the_deck_is_up(az_app):
+    view = az_app.decks[0]
+    assert "jog 1 display" not in view.layers       # nothing published yet
+    view.link._feed("az1 state pnl " + bytes(0x38).hex())
+    view.tick(time.monotonic())
+    order = list(view.layers)
+    assert "jog 1 display" in order
+    # Drawn after its platter layer, so it composites above it, not under.
+    assert order.index("jog 1 display") > order.index("jog 1")

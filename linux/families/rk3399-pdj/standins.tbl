@@ -27,6 +27,9 @@ subucom_opus     /dev/subucom_spi5.0          framelink  unit=0 size=0xc0 crc=0x
 subucom_opus     /dev/subucom_spi2.0          framelink  unit=1 size=0xc0 crc=0x16 idle=frames/deck.hex rest=0x09,0x0c,0x0d
 subucom_opus     /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x2c idle=frames/erp.hex
 subucom_opus     /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x64 idle=frames/mixer.hex
+# The CDJ-1500X's one link is on spi3.0: 32-byte frames whose CRC, over the
+# 0x18 bytes before it, the player reads big-endian.
+subucom_1500x    /dev/subucom_spi3.0          framelink  unit=2 size=0x20 crc=0x18 crc_be=1 idle=frames/erp1500x.hex
 # Changes to those frames from the host, on the virtio-serial port the
 # launcher opens: lines "<unit> <byte> <bit> <0|1>", or a controller
 # bridge's "<tag> <field>:<val>:<op>", whose field letters a player's own
@@ -36,6 +39,9 @@ panel            /dev/virtio-ports/cdj.panel  panel
 panel_xdjaz      /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x10 d=0:1 m=3
 # The CDJ-3000X's: e<off> byte <off> of its one frame.
 panel_3000x      /dev/virtio-ports/cdj.panel  panel      e=2
+# The CDJ-1500X reads its touch panel (a Goodix GT928) itself, as multi-touch
+# events in screen pixels; here they come from the tablet.
+touch_1500x      /dev/input/by-id/gt928       touch      w=1280 h=800
 # GPIO inputs idle high: the USB over-current lines are active low.
 gpiodrv          /dev/gpiodrv                 gpio       byte0=1
 # The vendor kernel's /proc/udev_<name> mailboxes, which its udev rules write
@@ -83,6 +89,12 @@ xdjaz_vsync      -                            patch      at=0x229c3c4 prev=0xd65
 # time, with 512 in real time.
 x3000_block      -                            patch      at=0x19ea088 prev=0xf2e81ee2 old=0x52800803 new=0x52804003
 x3000_standby    -                            patch      at=0x22e12f0 prev=0x17fffff1 old=0xa9b37bfd new=0xd65f03c0
+#
+# The same two in CDJ-1500X EP166 v1.10: its block is the XDJ-AZ's
+# instruction pair, and requestToStandby begins 0xb8 bytes before the load of
+# its AsyncTask's vtable, as in EP145.
+c1500x_block     -                            patch      at=0x1b80fe0 prev=0xf2e81ca2 old=0x52800803 new=0x52804003
+c1500x_standby   -                            patch      at=0x2462f60 prev=0x17fffff1 old=0xa9b37bfd new=0xd65f03c0
 #
 # CDJ-3000 EP122 v3.22: the same 96 kHz engine and 64-frame block in its
 # application constructor. Its display timer reads the vsync parameter

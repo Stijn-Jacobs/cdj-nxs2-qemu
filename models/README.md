@@ -34,7 +34,7 @@ and how the emulator runs it.
 | variable | meaning |
 |---|---|
 | `MODEL_TITLE` | the player's name, for messages |
-| `MODEL_FAMILY` | the [platform family](../docs/platforms.md) the player belongs to: `SH7724`, `SH7763`, `SH7263`, `RK3399` or `i.MX6`, named after the main CPU the family is built on |
+| `MODEL_FAMILY` | the [platform family](../docs/platforms.md) the player belongs to: `SH7724`, `SH7763`, `SH7263`, `RK3399`, `RK3566` or `i.MX6`, named after the main CPU the family is built on |
 | `MODEL_PLATFORM` | `sh` (default): the player's firmware runs on an emulated SH board. `linux`: a Linux player, run as a virtual machine (`MODEL_LAUNCH=vm`); the `MODEL_MAIN_*` fields do not apply to it, the Linux fields below do |
 | `MODEL_RELEASED` | `<year>.<n>`: the release year and, where two players share it, the order within it (CDJ-900 after the CDJ-2000). Setup and the launcher list the default player first, then the rest by this, newest first |
 | `MODEL_MAIN_MACHINE` | QEMU machine for the MAIN board (`-M`) |
@@ -84,7 +84,7 @@ overrides.
 |---|---|
 | `MODEL_LINUX_FAMILY` | its folder in `linux/families/`: the family's settings, stand-in table, idle frames and overlay |
 | `MODEL_KEY` | `none` (default) or `byok`: the update is encrypted, and setup asks for the key file from the user's own player (`--key`). The key is read while the update is unpacked and is not copied or stored |
-| `MODEL_LINUX_KERNEL` | where the vendor kernel is in the decrypted update, `<file in the image>:<file in that tar.gz>`, or `<image in the image>:<file in it>:<file in that tar.gz>` for an update that carries the player's image inside its own (the CDJ-3000); the `decrypt` step takes it out and `kernel_payload` takes its initramfs and configuration from it. For the `bootlogo` step, a uImage: `<file in the image>`, whose boot logo becomes `extract/bootlogo.ppm`, shown on the screen while the guest boots |
+| `MODEL_LINUX_KERNEL` | where the vendor kernel is in the decrypted update, `<file in the image>:<file in that tar.gz>`, or `<image in the image>:<file in it>:<file in that tar.gz>` for an update that carries the player's image inside its own (the CDJ-3000), or just `<file in the image>` for a FIT image holding the kernel and its initramfs (the CDJ-1500X); the `decrypt` step takes it out and `kernel_payload` takes its initramfs and configuration from it. For the `bootlogo` step, a uImage: `<file in the image>`, whose boot logo becomes `extract/bootlogo.ppm`, shown on the screen while the guest boots |
 | `MODEL_LINUX_ROOTFS` | for a player whose update holds its root file system instead of a kernel: the `rootfs` step's parts, each `<file in the image>:<directory>`, a cramfs image or a tar.gz, unpacked in order into `extract/initramfs.cpio` |
 | `MODEL_GUEST_ARCH` | `arm64` or `arm` (32-bit, soft-float userland): the QEMU, machine, guest kernel and stand-in build the player runs on |
 | `MODEL_GUEST_MEM`, `MODEL_GUEST_SMP` | the virtual machine's memory (`-m`) and CPUs (`-smp`) |

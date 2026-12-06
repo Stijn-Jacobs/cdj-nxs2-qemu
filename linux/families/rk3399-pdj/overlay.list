@@ -52,6 +52,10 @@ slink /etc/systemd/system/set-affinity.service        /dev/null
 slink /etc/systemd/system/enable-mlan.service         /dev/null
 slink /etc/systemd/system/NexusPortTP.service         /dev/null
 slink /etc/systemd/system/LnkNewImx.service           /dev/null
+# The CDJ-1500X's updater, which looks for an update at every boot, and its
+# Wi-Fi monitor.
+slink /etc/systemd/system/Updater.service             /dev/null
+slink /etc/systemd/system/start-wlan.service          /dev/null
 
 # The NAT interface the launcher adds with CDJ_VM_NET=user, brought up for the
 # player's online features (rekordbox cloud, streaming). A no-op without it, so

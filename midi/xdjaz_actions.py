@@ -128,21 +128,50 @@ ACTIONS = {a.name: a for a in [
 
 # The lamps, as the player sends them to the ErP sub-CPU (TX builder 0x22B6018):
 # each deck has a 0x38-byte block, frame 0x08 left and 0x40 right, which the
-# panel port sends back as that deck's `pnl` state. Lamps are 2-bit levels (0 off,
-# 1 dim, 2 lit), so a role masks both bits. After them come 3-byte colours: the
-# four pad-mode keys at 0x06, 0x0a, 0x0e and 0x12, and pads 1-8 at 0x16 + 4(i-1).
+# panel port sends back as that deck's `pnl` state. Bytes 0x00-0x04 hold the
+# status LEDs as 2-bit levels (0 off, 1 dim, 2 lit), so a role masks both bits.
+# Confirmed on a running player by pressing each key and reading the block back:
+# slip, master, master_tempo, sync, quantize, tempo_reset and jog_mode toggle
+# the bits below. loop_in/loop_out/reloop/play/cue light from the deck's loop
+# and transport state, not from a key alone, so they were not seen toggle here.
 LAMPS = {
     "slip": (0x00, 0x03),
     "master_tempo": (0x00, 0x0C),
+    "master": (0x00, 0x30),
     "reloop": (0x01, 0x03),
     "tempo_reset": (0x01, 0x30),
     "sync": (0x01, 0xC0),
+    "quantize": (0x02, 0x0C),
     "loop_out": (0x02, 0x30),
     "loop_in": (0x02, 0xC0),
     "play": (0x03, 0x03),
     "cue": (0x03, 0x0C),
     "jog_mode": (0x04, 0x30),
 }
+
+# The performance-pad colours in the same block: a 3-byte (R, G, B) triple per
+# lamp on a 4-byte stride. The four pad-mode keys are at 0x06 + 4(i-1), lit
+# bright for the selected mode and dim for the rest (measured HOT CUE green,
+# BEAT LOOP orange, SLIP LOOP blue, BEAT JUMP red). The eight pads are at
+# 0x16 + 4(i-1) and recolour with the mode: each carries its hot cue's own
+# colour once a track is loaded, and the mode's dim empty-pad default otherwise.
+PAD_MODE_LAMPS = {
+    "pad_mode_hot_cue": 0x06,
+    "pad_mode_beat_loop": 0x0a,
+    "pad_mode_slip_loop": 0x0e,
+    "pad_mode_beat_jump": 0x12,
+}
+PAD_LAMPS = {"pad_%d" % i: 0x16 + 4 * (i - 1) for i in range(1, 9)}
+
+# The block offset of every colour-lit key, by the role a face control names in
+# its `rgb`: the four pad-mode keys and the eight pads. The app reads the three
+# colour bytes there with pad_rgb.
+RGB_LAMPS = {**PAD_MODE_LAMPS, **PAD_LAMPS}
+
+
+def pad_rgb(frame, off):
+    """The (r, g, b) a pad-colour lamp shows at block offset `off`, 0 off-block."""
+    return tuple(frame[off:off + 3]) if off + 3 <= len(frame) else (0, 0, 0)
 
 
 def resolve(name):

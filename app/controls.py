@@ -174,16 +174,24 @@ class Jog:
 
 class Level:
     """A fader or knob of a player that reads it from a frame field: `pos` is
-    its share of the travel, 0 to 1, sent at the field's whole resolution."""
+    its share of the travel, 0 to 1, sent at the field's whole resolution. A
+    `center` fader (a centred tempo slider) snaps to its middle within a
+    detent, as the NXS2-series tempo faders do."""
 
-    def __init__(self, action, send, pos=0.0):
+    DETENT = 0.015
+
+    def __init__(self, action, send, pos=0.0, center=False):
         self.action = action
         self.send = send
         self.pos = pos
+        self.center = center
         self.sent = None
 
     def set(self, pos):
-        self.pos = max(0.0, min(1.0, pos))
+        pos = max(0.0, min(1.0, pos))
+        if self.center and abs(pos - 0.5) < self.DETENT:
+            pos = 0.5
+        self.pos = pos
         datagram = self.action.at(self.pos)
         if datagram != self.sent:
             self.sent = datagram

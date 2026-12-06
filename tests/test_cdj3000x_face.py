@@ -36,8 +36,8 @@ def control(view, action):
 
 
 def middle(view, c, share=0.5):
-    x0, y0, x1, y1 = c.at if c.shape in ("rect", "fader") else (c.at[0], c.at[1]) * 2
-    if c.shape == "rect":
+    x0, y0, x1, y1 = c.at if c.shape in (FACE.Shape.RECT, FACE.Shape.FADER) else (c.at[0], c.at[1]) * 2
+    if c.shape == FACE.Shape.RECT:
         share = 0.5
     return (x0 + (x1 - x0) * share) * view.scale, (y0 + (y1 - y0) * share) * view.scale
 

@@ -63,9 +63,10 @@ def test_every_profile_names_its_images_and_decodes_the_sparse_section():
 
 
 def test_every_profile_names_a_known_family():
-    # The families docs/platforms.md describes, one section each.
+    # The families docs/platforms.md describes, one section each, and the
+    # CDJ-1500X's RK3566, which it will describe once that player is listed.
     for mid in model.list_models():
-        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "RK3399", "i.MX6"), mid
+        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "RK3399", "RK3566", "i.MX6"), mid
 
 
 def test_the_nxs2_platform_models_start_the_two_board_rig():
@@ -186,6 +187,15 @@ def test_the_opusquad_runs_on_the_xdjaz_family_with_its_own_patches():
     assert m.linux_kernel == model.load("xdjaz").linux_kernel
     assert (m.screen, m.usb, m.listed) == ("1280x800", ("usb1", "/media/usb/sda1"), False)
     assert {"opus_block", "opus_standby", "opus_vsync"} <= set(m.standins)
+
+
+def test_the_cdj1500x_takes_its_kernel_and_initramfs_from_a_fit_image():
+    m = model.load("cdj1500x")
+    assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "rk3399-pdj", "RK3566")
+    assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload"])
+    assert m.linux_kernel == "images/boot.img"
+    assert m.images == ("initramfs.cpio", "kernel.config")
+    assert (m.screen, m.usb, m.listed) == ("1280x800", ("usb1", "/media/usb/sda1"), False)
 
 
 def test_the_xdjxz_is_a_linux_player_whose_root_file_system_is_in_its_update():

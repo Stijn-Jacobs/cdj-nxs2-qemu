@@ -98,9 +98,47 @@ ACTIONS = {a.name: a for a in [
     FrameJog("jog", GUESS, **JOG),
 ]}
 
-# The lamps go to the EUP MCU in 0x34-byte deck blocks (EupMiconTx::formatDeck
-# 0x26bd70), its LED IDs not yet tied to keys.
-LAMPS = {}
+# The deck front-panel lamps go to the EUP MCU in 0x34-byte blocks, one per
+# deck, inside the 0x74-byte EUP TX frame (deck byte 0x04 on, deck 2's block
+# 0x34 bytes further; EupMiconTx::formatDeck 0x26bd70, getDataFormatSize
+# 0x26ca28). The stand-in relays each block back as the deck's `pnl` state with
+# the panel row's lamps= arg, so LAMPS and PAD_COLOURS offsets are from the
+# block start.
+#
+# The block (formatDeck, deck 2's object block 0x34 bytes on from deck 1's):
+#   +0x00..0x2f   twelve full-colour LEDs, 4 bytes each (setFullColorLed
+#                 0x26caf8): a flag byte then three colour bytes (B, G, R),
+#                 each scaled to a small level; the flag's bit 0 is set when the
+#                 LED is dark. Any colour byte non-zero means lit. In order:
+#                 the four pad-mode LEDs (LedDef IDs 0x0e-0x11) then pads 1-8
+#                 (IDs 0x12-0x19).
+#   +0x30 bit 0   a USB LED (from ui::s_usb_led_sts, per deck).
+#   +0x32 bits 0-7  eight single-bit deck status LEDs (SLIP, SYNC, MASTER,
+#                 MASTER TEMPO, JOG MODE and the loop group), each a 2-D lookup
+#                 into the LedStat map. Which bit is which role is not resolved:
+#                 the player does not send this EUP frame under the emulator
+#                 (its panel-link TX thread is signalled only on an LED change
+#                 and never posts one here, idle or playing), so no block could
+#                 be captured to tie the bits to names. PLAY/CUE are on the jog
+#                 assembly, driven on the jog-CPU frame, not here.
+#
+# PAD_COLOURS: role -> the 4-byte colour LED's offset in the block. The pads
+# render lit/colour from (block[off+1], block[off+2], block[off+3]) = (B, G, R).
+PAD_COLOURS = {
+    "pad_mode_hot_cue": 0x00,
+    "pad_mode_beat_loop": 0x04,
+    "pad_mode_slip_loop": 0x08,
+    "pad_mode_beat_jump": 0x0c,
+    **{f"pad_{i}": 0x10 + 4 * (i - 1) for i in range(1, 9)},
+}
+
+# role -> (byte, mask) in the block, as midi/leds.py lamp_lit reads it. The
+# eight status bits in byte 0x32 are left unbound: their roles are not yet
+# known (see above) and the project wires only lamps the firmware is measured
+# to send.
+LAMPS = {
+    "usb": (0x30, 0x01),
+}
 
 
 def resolve(name):

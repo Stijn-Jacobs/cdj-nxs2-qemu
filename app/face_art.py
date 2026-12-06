@@ -8,6 +8,7 @@ colours are sampled from a straight-down product photo of the player. The
 manufacturer's logos and names are not drawn.
 """
 
+import dataclasses
 import hashlib
 import math
 
@@ -351,7 +352,8 @@ class ConsoleArt(FaceArt):
         self.face = face
         self.looks = looks              # control name -> controls.look_for's look
         self.size = (round(face.size[0] * scale), round(face.size[1] * scale))
-        self.keys = {c.name: self._layout_key(c) for c in face.controls if c.shape in ("rect", "circle")}
+        self.keys = {c.name: self._layout_key(c) for c in face.controls
+                     if c.shape in (F.Shape.RECT, F.Shape.CIRCLE)}
         self._arts = {}
         w, h = face.size
         self.light = (w * 0.3, -h * 0.3, w * 0.7, h * 1.2)
@@ -376,8 +378,10 @@ class ConsoleArt(FaceArt):
             self._recess(p, box)
         for box, title, size in f.sections:
             self._section(p, box, title, size)
-        for box, n in f.meters:
-            self._meter(p, box, n)
+        for m in f.meters:
+            self._meter(p, m)
+        for led in f.leds:
+            self._status_led(p, led, led.rest)
         for box in f.ports:
             self._socket(p, box)
         for box in f.strips:
@@ -430,50 +434,120 @@ class ConsoleArt(FaceArt):
         p.line([(cx - half, y0), (x0, y0), (x0, y1), (x1, y1), (x1, y0), (cx + half, y0)], ART.PRINT_DIM, 1)
         p.text(cx, y0, title, size, ART.PRINT, bold=True)
 
-    def _meter(self, p, box, n):
-        """A level meter's LEDs, unlit: green, then orange, red at the top."""
-        x0, y0, x1, y1 = box
-        p.rrect((x0 - 1, y0 - 1, x1 + 1, y1 + 1), 1, fill=(3, 3, 4), outline=(40, 41, 44), width=0.6)
+    @staticmethod
+    def _segments(m):
+        """A meter's LEDs from the 0 end: (box, colour), green, then orange,
+        red at the top."""
+        x0, y0, x1, y1 = m.box
+        n = m.segments
         upright = y1 - y0 > x1 - x0
         step = ((y1 - y0) if upright else (x1 - x0)) / n
         for i in range(n):
             share = i / max(1, n - 1)
             color = L.RED if share > 0.86 else L.ORANGE if share > 0.62 else L.GREEN
             if upright:
-                seg = (x0 + 0.4, y1 - (i + 1) * step + 0.8, x1 - 0.4, y1 - i * step - 0.8)
+                yield (x0 + 0.4, y1 - (i + 1) * step + 0.8, x1 - 0.4, y1 - i * step - 0.8), color
             else:
-                seg = (x0 + i * step + 0.8, y0 + 0.4, x0 + (i + 1) * step - 0.8, y1 - 0.4)
+                yield (x0 + i * step + 0.8, y0 + 0.4, x0 + (i + 1) * step - 0.8, y1 - 0.4), color
+
+    def _meter(self, p, m):
+        """A level meter, unlit."""
+        x0, y0, x1, y1 = m.box
+        p.rrect((x0 - 1, y0 - 1, x1 + 1, y1 + 1), 1, fill=(3, 3, 4), outline=(40, 41, 44), width=0.6)
+        for seg, color in self._segments(m):
             p.rrect(seg, 0.4, fill=ART._dim(color, 0.16))
+
+    def meter_sprite(self, m, share):
+        """(image, pixel position) of a meter's lit LEDs, `share` of full scale."""
+        lit = round(max(0.0, min(1.0, share)) * m.segments)
+        k = ("meter", m.box, lit)
+        if k not in self._sprites:
+            x0, y0, x1, y1 = m.box
+            p = Painter((x0 - 2, y0 - 2, x1 + 2, y1 + 2), self.scale)
+            for i, (seg, color) in enumerate(self._segments(m)):
+                if i < lit:
+                    p.rrect(seg, 0.4, fill=ART._mix(color, (255, 255, 255), 0.15))
+            self._sprites[k] = (p.finish(), p.px)
+        return self._sprites[k]
+
+    # -- status lights ------------------------------------------------------------
+
+    @staticmethod
+    def _led_box(led):
+        if len(led.at) == 3:
+            cx, cy, r = led.at
+            return cx - r - 4, cy - r - 4, cx + r + 4, cy + r + 4
+        x0, y0, x1, y1 = led.at
+        return x0 - 4, y0 - 4, x1 + 4, y1 + 4
+
+    def _status_led(self, p, led, level):
+        """A status light at an off/dim/lit level, in its colour."""
+        color = _colour(led.color)
+        face = (ART._dim(color, 0.22), ART._dim(color, 0.6), ART._mix(color, (255, 255, 255), 0.3))[level]
+        if len(led.at) == 3:
+            cx, cy, r = led.at
+            if level == F.LampLevel.LIT:
+                p.glow((cx - r, cy - r, cx + r, cy + r), lambda d, c: d.ellipse(p.c(cx, cy, r * 1.6), fill=c),
+                       color, r, 0.9)
+            p.circle(cx, cy, r + 0.6, fill=(2, 2, 3))
+            p.circle(cx, cy, r, fill=face)
+        else:
+            if level == F.LampLevel.LIT:
+                p.glow(led.at, lambda d, c: d.rounded_rectangle(p.b(led.at), radius=p.n(1), fill=c), color, 2, 0.9)
+            x0, y0, x1, y1 = led.at
+            p.rrect((x0 - 0.6, y0 - 0.6, x1 + 0.6, y1 + 0.6), 1, fill=(2, 2, 3))
+            p.rrect(led.at, 1, fill=face)
+
+    def led_sprite(self, led, level):
+        """(image, pixel position) of a status light at `level`."""
+        k = ("led", led.at, level)
+        if k not in self._sprites:
+            p = Painter(self._led_box(led), self.scale)
+            self._status_led(p, led, level)
+            self._sprites[k] = (p.finish(), p.px)
+        return self._sprites[k]
+
+    # -- keys lit in the player's colour ---------------------------------------------
+
+    def rgb_sprite(self, c, rgb, down):
+        """(image, pixel position) of a key lit in the colour the player sends
+        for it; black is unlit."""
+        rgb = tuple(rgb)
+        k = (c.name, rgb, down)
+        if k not in self._sprites:
+            key = dataclasses.replace(self.keys[c.name], color=rgb if any(rgb) else _colour(c.color or "white"))
+            p = Painter(self.key_box(key), self.scale)
+            self._key(p, key, "live", any(rgb), down)
+            self._sprites[k] = (p.finish(), p.px)
+        return self._sprites[k]
 
     def _fixed(self, p, c, inert):
         """The part of a control that does not move, into the body."""
-        if c.shape == "fader":
-            self._fader_slot(p, c)
-        elif c.shape == "knob":
-            self._knob_scale(p, c)
-        elif c.shape == "jog":
-            self._jog_well(p, c)
-        elif c.shape == "encoder":
-            cx, cy, r = c.at
-            p.circle(cx, cy, r + 9, fill=(6, 6, 7), outline=(58, 60, 64), width=1)
+        drawer = {F.Shape.FADER: self._fader_slot, F.Shape.KNOB: self._knob_scale,
+                  F.Shape.JOG: self._jog_well, F.Shape.ENCODER: self._encoder_well}.get(c.shape)
+        if drawer:
+            drawer(p, c)
         else:
-            key = self.keys[c.name] if c.action else self._layout_key(c)
-            if inert:
-                self._dark_key(p, key)
-            else:
-                self._key(p, key, "live")
+            self._fixed_key(p, c, inert)
+
+    def _encoder_well(self, p, c):
+        cx, cy, r = c.at
+        p.circle(cx, cy, r + 9, fill=(6, 6, 7), outline=(58, 60, 64), width=1)
+
+    def _fixed_key(self, p, c, inert):
+        key = self.keys[c.name] if c.action else self._layout_key(c)
+        if inert:
+            self._dark_key(p, key)
+        else:
+            self._key(p, key, "live")
 
     def _resting(self, c):
         """(image, pixel position) of a part's moving piece where it rests."""
-        if c.shape == "knob":
-            return self.knob_sprite(c, c.rest)
-        if c.shape == "fader":
-            return self.cap_sprite(c, c.rest)
-        if c.shape == "encoder":
-            return self.encoder_sprite(c, 0, False)
-        if c.shape == "jog":
-            return self.platter_sprite(c, 0)
-        return None
+        sprite = {F.Shape.KNOB: lambda: self.knob_sprite(c, c.rest),
+                  F.Shape.FADER: lambda: self.cap_sprite(c, c.rest),
+                  F.Shape.ENCODER: lambda: self.encoder_sprite(c, 0, False),
+                  F.Shape.JOG: lambda: self.platter_sprite(c, 0)}.get(c.shape)
+        return sprite() if sprite else None
 
     @staticmethod
     def _platter(c):
@@ -541,6 +615,9 @@ class ConsoleArt(FaceArt):
             along = c.cap[1]
             self._slider_plate(p, x0, min(y0, y1), max(y0, y1), (along * 0.73, along * 0.75), True)
             return
+        if c.kind == "pitch":
+            self._pitch_plate(p, c)
+            return
         across = c.cap[0] / 2
         level = abs(x1 - x0) > abs(y1 - y0)
         for i in range(c.ticks):
@@ -559,6 +636,24 @@ class ConsoleArt(FaceArt):
         slot = (lx0 - reach, ly0 - 2.2, lx1 + reach, ly1 + 2.2) if level else (lx0 - 2.2, ly0 - reach, lx1 + 2.2, ly1 + reach)
         p.rrect((slot[0] - 1.2, slot[1] - 1.2, slot[2] + 1.2, slot[3] + 1.2), 3.4, fill=(46, 47, 50))
         p.rrect(slot, 2.2, fill=(0, 0, 0))
+
+    def _pitch_plate(self, p, c):
+        """A long thin tempo slider: a plate just wider than its cap, a narrow
+        slot and its ticks to the left, the centre one longer."""
+        x, top, _, bottom = c.at
+        top, bottom = min(top, bottom), max(top, bottom)
+        half, reach = c.cap[0] / 2 + 5, c.cap[1] / 2 + 4
+        p.rrect((x - half - 1, top - reach - 1, x + half + 1, bottom + reach + 2), 5, fill=(2, 2, 3))
+        p.gradient((x - half, top - reach, x + half, bottom + reach), (30, 31, 33), (14, 14, 15), radius=4)
+        p.rrect((x - half, top - reach, x + half, bottom + reach), 4, outline=(64, 66, 70), width=1)
+        p.rrect((x - 3.4, top - reach + 3, x + 3.4, bottom + reach - 3), 3, fill=(46, 47, 50))
+        p.rrect((x - 2.2, top - reach + 4, x + 2.2, bottom + reach - 4), 2.2, fill=(0, 0, 0))
+        n = max(c.ticks, 2)
+        for i in range(n):
+            y = top + i * (bottom - top) / (n - 1)
+            mid = i == (n - 1) / 2
+            p.line([(x - half - (12 if mid else 9), y), (x - half - 4, y)], ART.PRINT if mid else ART.PRINT_DIM,
+                   1.2 if mid else 0.9)
 
     def cap_sprite(self, c, pos):
         """(image, pixel position) of a fader's cap at `pos` of its travel."""
@@ -590,13 +685,55 @@ class ConsoleArt(FaceArt):
     def _placed(self, img, cx, cy):
         return img, (round(cx * self.scale - img.size[0] / 2), round(cy * self.scale - img.size[1] / 2))
 
+    RING = {"white": (2, 0), "red": (0, 2)}     # levels of the NXS2's ring light, 0-3
+
     def platter_sprite(self, c, phase):
         cx, cy, r = self._platter(c)
-        return self._centred(self._nxs2(r, L.JOG[2]).jog_sprite(phase), cx, cy)
+        art = self._nxs2(r, L.JOG[2])
+        if not (c.ring or c.display):
+            return self._centred(art.jog_sprite(phase), cx, cy)
+        k = ("platter", c.at, c.ring, c.display, int(phase) % self.JOG_PHASES)
+        if k not in self._sprites:
+            # The centre display and the ring light go with the platter: its
+            # sprite is opaque over the display window.
+            ring, at = art.ring_sprite(*self.RING.get(c.ring, (0, 0)))
+            img = Image.new("RGBA", ring.size, (0, 0, 0, 0))
+            for part, px in (art.jog_sprite(phase), art.centre_sprite(c.display), (ring, at)):
+                img.alpha_composite(part, (px[0] - at[0], px[1] - at[1]))
+            self._sprites[k] = img
+        return self._placed(self._sprites[k], cx, cy)
 
-    def platter_centre(self, c):
-        cx, cy, r = self._platter(c)
-        return self._centred(self._nxs2(r, L.JOG[2]).centre_sprite(False), cx, cy)
+    JOG_POINTER_STEPS = 120
+
+    def jog_display_sprite(self, c, turns):
+        """(image, pixel position) of a jog's centre display, lit, its pointer
+        `turns` of the way round: the NXS2's tick disc with the pointer's gap
+        and red marks drawn in."""
+        step = round(turns * self.JOG_POINTER_STEPS) % self.JOG_POINTER_STEPS
+        k = ("jog display", c.at, step)
+        if k not in self._sprites:
+            cx, cy, r = self._platter(c)
+            art = self._nxs2(r, L.JOG[2])
+            base, _ = art.centre_sprite(True)
+            scale = r / L.JOG[2]
+            radius = (L.JOG_DISPLAY - 2) * scale
+            r_in, r_out = (v * scale for v in ART.Art.CENTRE_R)
+            p = Painter((cx - radius, cy - radius, cx + radius, cy + radius), self.scale)
+            a0 = step * 360 / self.JOG_POINTER_STEPS - 90
+            arc = [math.radians(a0 + ART.Art.CENTRE_GAP * i / 8) for i in range(9)]
+            p.d.polygon([p.p(cx + (r_out + 1) * math.cos(a), cy + (r_out + 1) * math.sin(a)) for a in arc] +
+                        [p.p(cx + (r_in - 0.5) * math.cos(a), cy + (r_in - 0.5) * math.sin(a)) for a in reversed(arc)],
+                        fill=(0, 0, 0))
+            for da in (-1.2, 1.2):
+                a = math.radians(a0 + da)
+                p.line([(cx + (r_in + 1.5 * scale) * math.cos(a), cy + (r_in + 1.5 * scale) * math.sin(a)),
+                        (cx + (r_in + 11 * scale) * math.cos(a), cy + (r_in + 11 * scale) * math.sin(a))],
+                       ART.Art.RING_RED, 1.2)
+            pointer = p.finish()
+            img = base.resize(pointer.size, Image.LANCZOS) if base.size != pointer.size else base.copy()
+            img.alpha_composite(pointer)
+            self._sprites[k] = (img, p.px)
+        return self._sprites[k]
 
     def encoder_sprite(self, c, phase, down):
         cx, cy, r = c.at

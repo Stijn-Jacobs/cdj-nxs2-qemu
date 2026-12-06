@@ -45,8 +45,13 @@ hardware's print):
   pills, frames         [x, y, text] or [x, y, text, size]: a word on a pale
                         plate, or in a printed outline
   recesses              [x0, y0, x1, y1]: a stadium well a key pair sits in
-  meters                [x0, y0, x1, y1, n]: n LED segments, along the long
-                        side, green to red, unlit
+  meters                [x0, y0, x1, y1, n], or {"box": [...], "segments": n,
+                        "level": role, "deck": d}: n LED segments along the
+                        long side, green to red, lit up to the share of
+                        full scale the player's `level` role reads
+  leds                  {"circle": [cx, cy, r] or "rect": [...], "color": c,
+                        "lamp": role, "deck": d, "rest": 0-2}: a status
+                        light, off, dim or on at the level its role reads
   ports                 [x0, y0, x1, y1]: a USB-A socket
   strips                [x0, y0, x1, y1]: a touch strip
 
@@ -56,26 +61,52 @@ A control is drawn by its shape and `kind`:
                         rubber key with its label or `symbol`), `button` (the
                         same, round) and `rubber` (a performance pad lit in
                         its `color`). `color` is a layout.py colour name or
-                        [r, g, b]; `font` its label's size.
+                        [r, g, b]; `font` its label's size. A key with `rgb`
+                        takes its light's colour from that role instead, as
+                        the player sends it (a pad's three colour bytes).
   knob                  [cx, cy, r]: a knurled cap with a pointer, its scale
                         of dots; kind `color` is the large silver-topped one.
   fader                 its line and `cap` [across, along]; `ticks` n lines
                         across it, `numbers` printed beside them from the 0
-                        end; kind `tempo` is a tempo slider in its plate.
+                        end; kind `tempo` is a tempo slider in the NXS2's
+                        plate and cap, kind `pitch` a long thin one whose
+                        plate and cap are as wide as its `cap` says.
   jog, encoder          [cx, cy, r]: the platter in its surround, an
-                        endless knob.
+                        endless knob. A jog with `display` shows its centre
+                        display lit, one with `ring` ("white" or "red") its
+                        ring light, lit for as long as no lamp drives it.
 Every knob and fader starts at `rest`, its share of its travel (0-1), drawn
 and held there until it is moved, so it should be where the player's own
 idle reading puts it. A control without an `action` is drawn but does
 nothing: a part the player has but the face does not drive yet.
 """
 
+import enum
 import importlib
 import json
 import os
 from dataclasses import dataclass
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+class Shape(enum.Enum):
+    """A console control's shape on the panel. Each value is the JSON key the
+    face file carries its geometry under (`{"knob": [cx, cy, r]}`)."""
+    RECT = "rect"
+    CIRCLE = "circle"
+    KNOB = "knob"
+    FADER = "fader"
+    JOG = "jog"
+    ENCODER = "encoder"
+
+
+class LampLevel(enum.IntEnum):
+    """A lamp's brightness, as the panel frame holds it in a 2-bit field:
+    off, dim, or lit."""
+    OFF = 0
+    DIM = 1
+    LIT = 2
 
 # Face units a millimetre: a 320 mm chassis is then about as wide as the NXS2's
 # 972-unit face, so the window scales both the same way.
@@ -176,7 +207,7 @@ class Control:
     end to its full one."""
     action: str
     deck: int
-    shape: str                      # rect, circle, knob, fader, jog, encoder
+    shape: "Shape"
     at: tuple
     label: str = ""
     kind: str = "rect"              # art.py's key look
@@ -188,6 +219,10 @@ class Control:
     cap: tuple = (10.0, 6.0)        # a fader cap's width across its line and length along it
     ticks: int = 0                  # a fader's scale lines
     numbers: tuple = ()             # printed beside them, from the 0 end
+    ring: str = ""                  # a jog's ring light, lit: white or red
+    display: bool = False           # a jog's centre display, lit
+    rgb: str = ""                   # the role whose colour bytes light a key
+    center: bool = False            # a fader that rests and snaps to its middle
 
     @property
     def name(self):
@@ -195,18 +230,18 @@ class Control:
 
     @property
     def rect(self):
-        return self.at if self.shape == "rect" else None
+        return self.at if self.shape == Shape.RECT else None
 
     @property
     def circle(self):
-        return self.at if self.shape != "rect" and self.shape != "fader" else None
+        return self.at if self.shape not in (Shape.RECT, Shape.FADER) else None
 
     def hit(self, x, y):
-        if self.shape == "fader":
+        if self.shape == Shape.FADER:
             along, across, length = self._on_line(x, y)
             reach = self.cap[0] / 2
             return across <= reach and -reach <= along <= length + reach
-        if self.shape == "rect":
+        if self.shape == Shape.RECT:
             x0, y0, x1, y1 = self.at
             return x0 <= x <= x1 and y0 <= y <= y1
         cx, cy, r = self.at
@@ -223,6 +258,23 @@ class Control:
         dx, dy = x1 - x0, y1 - y0
         length = (dx * dx + dy * dy) ** 0.5
         return (((x - x0) * dx + (y - y0) * dy) / length, abs((x - x0) * dy - (y - y0) * dx) / length, length)
+
+
+@dataclass
+class Meter:
+    box: tuple
+    segments: int
+    level: str = ""                 # the role whose reading lights it
+    deck: int = 1
+
+
+@dataclass
+class Led:
+    at: tuple                       # a circle (cx, cy, r) or a box
+    color: object
+    lamp: str = ""                  # the role whose level lights it
+    deck: int = 1
+    rest: "LampLevel" = LampLevel.OFF   # the level it shows until the player says otherwise
 
 
 @dataclass
@@ -243,7 +295,8 @@ class Console:
     pills: list = ()                # x, y, text, size
     frames: list = ()               # x, y, text, size
     recesses: list = ()
-    meters: list = ()               # box, segments
+    meters: list = ()               # Meter
+    leds: list = ()                 # Led
     ports: list = ()
     strips: list = ()
     name: tuple | None = None       # x, y, size
@@ -296,23 +349,27 @@ def _units(values):
     return tuple(v * UNITS_PER_MM for v in values)
 
 
-SHAPES = ("rect", "circle", "knob", "fader", "jog", "encoder")
-
-
 def _control(c):
-    shape = next(s for s in SHAPES if s in c)
-    kind = c.get("kind", "rect" if shape in ("rect", "circle") else "")
-    return Control(c.get("action", ""), c.get("deck", 1), shape, _units(c[shape]), label=c.get("label", ""),
+    shape = next(s for s in Shape if s.value in c)
+    kind = c.get("kind", "rect" if shape in (Shape.RECT, Shape.CIRCLE) else "")
+    return Control(c.get("action", ""), c.get("deck", 1), shape, _units(c[shape.value]), label=c.get("label", ""),
                    kind=kind, color=c.get("color", ""), symbol=c.get("symbol", ""),
                    font=c.get("font", 9), lamp=c.get("lamp", ""), rest=c.get("rest", 0.0),
                    cap=_units(c.get("cap", Control.cap)), ticks=c.get("ticks", 0),
-                   numbers=tuple(c.get("numbers", ())))
+                   numbers=tuple(c.get("numbers", ())), ring=c.get("ring", ""),
+                   display=c.get("display", False), rgb=c.get("rgb", ""), center=c.get("center", False))
 
 
 def _plate(p):
     if isinstance(p, dict):
         return _units(p["box"]), p.get("material", "matte"), p.get("radius", 3) * UNITS_PER_MM
     return _units(p), "matte", 3 * UNITS_PER_MM
+
+
+def _meter(m):
+    if isinstance(m, dict):
+        return Meter(_units(m["box"]), m["segments"], m.get("level", ""), m.get("deck", 1))
+    return Meter(_units(m[:4]), m[4])
 
 
 def _word(t, size=7.5):
@@ -332,7 +389,9 @@ def _load_console(d):
         sections=[(_units(s["box"]), s.get("title", ""), s.get("size", 7)) for s in d.get("sections", [])],
         pills=[_word(t) for t in d.get("pills", [])], frames=[_word(t) for t in d.get("frames", [])],
         recesses=[_units(box) for box in d.get("recesses", [])],
-        meters=[(_units(m[:4]), m[4]) for m in d.get("meters", [])],
+        meters=[_meter(m) for m in d.get("meters", [])],
+        leds=[Led(_units(e.get("circle") or e["rect"]), e.get("color", "white"), e.get("lamp", ""),
+                  e.get("deck", 1), LampLevel(e.get("rest", 0))) for e in d.get("leds", [])],
         ports=[_units(box) for box in d.get("ports", [])], strips=[_units(box) for box in d.get("strips", [])],
         name=_units(d["name"][:2]) + (d["name"][2],) if "name" in d else None)
 

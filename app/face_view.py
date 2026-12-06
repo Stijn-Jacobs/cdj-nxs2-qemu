@@ -405,8 +405,8 @@ class FaceDeckView:
         pass
 
 
-HOW = {"jog": "drag round to turn it", "encoder": "wheel or drag to turn",
-       "knob": "drag up/down or scroll to turn it", "fader": "drag or scroll to move it"}
+HOW = {F.Shape.JOG: "drag round to turn it", F.Shape.ENCODER: "wheel or drag to turn",
+       F.Shape.KNOB: "drag up/down or scroll to turn it", F.Shape.FADER: "drag or scroll to move it"}
 
 
 class ConsoleView:
@@ -426,19 +426,27 @@ class ConsoleView:
         self.player = C.A.player_actions(face.actions)
         self.looks = {c.name: C.look_for(c.action, face.actions) for c in face.controls}
         self.per_deck = {c.action for c in face.controls if c.deck != 1}
+        self.rgb_lamps = getattr(self.player, "RGB_LAMPS", {})
         self.keys, self.levels, self.jogs, self.encoders = {}, {}, {}, {}
         for c in face.controls:
             send = self._sender(c.deck)
-            if c.shape in ("rect", "circle"):
+            if c.shape in (F.Shape.RECT, F.Shape.CIRCLE):
                 self.keys[c.name] = C.KeyControl(c.action, send, face.actions)
-            elif c.shape in ("knob", "fader"):
-                self.levels[c.name] = C.Level(self.player.resolve(c.action), send, c.rest)
-            elif c.shape == "jog":
+            elif c.shape in (F.Shape.KNOB, F.Shape.FADER):
+                self.levels[c.name] = C.Level(self.player.resolve(c.action), send, c.rest, center=c.center)
+            elif c.shape == F.Shape.JOG:
                 jog = C.Jog(send, self.player.resolve(c.action).platter())
                 jog.start()
                 self.jogs[c.name] = jog
-            elif c.shape == "encoder":
+            elif c.shape == F.Shape.ENCODER:
                 self.encoders[c.name] = 0
+        # Pads and pad-mode keys take their colour from a lamp role the player
+        # sends as three RGB bytes; a jog with a centre display shows a pointer
+        # host-drawn from the platter's own counter.
+        self.pads = [c for c in face.controls if c.rgb]
+        self.pad_rgb = {}               # name -> the (r, g, b) last shown
+        self.jog_displays = [c for c in face.controls if c.shape == F.Shape.JOG and c.display]
+        self.jog_step = {}              # name -> the pointer step last shown, or None
         self.held = None                # the control the mouse holds
         self.grab = None                # where its drag is: an angle, or a knob's (y, pos) at the start
         self.turn_acc = 0.0
@@ -480,35 +488,48 @@ class ConsoleView:
         self.lcd = None
         self.screen.set_views({"face": self.lcd_size})
         self.layers = {}
+        self.pad_rgb = {}
+        self.jog_step = {}
         for c in self.face.controls:
-            if c.shape == "jog":
-                img, pos = self.art.platter_centre(c)
-                self.layers[c.name + " centre"] = (gfx.surface(img), pos)
             self._draw(c)
         self.dirty = [self.surf.get_rect()]
 
-    def _draw(self, c, down=False):
-        """Put a control's moving part, or its pressed or lit key, in its layer."""
-        if c.shape == "jog":
-            img, pos = self.art.platter_sprite(c, self.jogs[c.name].angle % self.art.JOG_PHASES)
-        elif c.shape == "encoder":
-            img, pos = self.art.encoder_sprite(c, self.encoders[c.name], down)
-        elif c.shape == "knob":
-            img, pos = self.art.knob_sprite(c, self.levels[c.name].pos)
-        elif c.shape == "fader":
-            img, pos = self.art.cap_sprite(c, self.levels[c.name].pos)
-        else:
-            lit = c.name in self.lit
-            img, pos = self.art.key_sprite(c, lit, down, "live")
-            if not (lit or down):
-                self.dirty.append(pygame.Rect(pos, img.size))
-                self.layers.pop(c.name, None)
-                return
-        old = self.layers.get(c.name)
+    def _set_layer(self, key, sprite, pos):
+        old = self.layers.get(key)
         if old:
             self.dirty.append(pygame.Rect(old[1], old[0].get_size()))
-        self.layers[c.name] = (gfx.surface(img), pos)
-        self.dirty.append(pygame.Rect(pos, img.size))
+        self.layers[key] = (sprite, pos)
+        self.dirty.append(pygame.Rect(pos, sprite.get_size()))
+
+    def _drop_layer(self, key):
+        old = self.layers.pop(key, None)
+        if old:
+            self.dirty.append(pygame.Rect(old[1], old[0].get_size()))
+
+    def _draw(self, c, down=False):
+        """Put a control's moving part, or its pressed, lit or colour-lit key,
+        in its layer; drop the layer when a key is neither held nor lit."""
+        if c.shape == F.Shape.JOG:
+            img, pos = self.art.platter_sprite(c, self.jogs[c.name].angle % self.art.JOG_PHASES)
+        elif c.shape == F.Shape.ENCODER:
+            img, pos = self.art.encoder_sprite(c, self.encoders[c.name], down)
+        elif c.shape == F.Shape.KNOB:
+            img, pos = self.art.knob_sprite(c, self.levels[c.name].pos)
+        elif c.shape == F.Shape.FADER:
+            img, pos = self.art.cap_sprite(c, self.levels[c.name].pos)
+        elif c.rgb:
+            rgb = self.pad_rgb.get(c.name, (0, 0, 0))
+            if not (any(rgb) or down):
+                self._drop_layer(c.name)
+                return
+            img, pos = self.art.rgb_sprite(c, rgb, down)
+        else:
+            lit = c.name in self.lit
+            if not (lit or down):
+                self._drop_layer(c.name)
+                return
+            img, pos = self.art.key_sprite(c, lit, down, "live")
+        self._set_layer(c.name, gfx.surface(img), pos)
 
     def _redraw(self, rect):
         s = self.surf
@@ -539,8 +560,39 @@ class ConsoleView:
             if c.name in changed:
                 self._draw(c, c is self.held)
 
+    def _colour_pads(self):
+        """Pads and pad-mode keys lit in the RGB their lamp role carries in the
+        deck's frame; black is unlit."""
+        for c in self.pads:
+            st = self.link.state(f"{self.tag}{c.deck}")
+            off = self.rgb_lamps.get(c.rgb)
+            rgb = (self.player.pad_rgb(st.pnl, off)
+                   if st.live and st.pnl is not None and off is not None else (0, 0, 0))
+            if rgb != self.pad_rgb.get(c.name, (0, 0, 0)):
+                self.pad_rgb[c.name] = rgb
+                self._draw(c, c is self.held)
+
+    def _jog_centre(self):
+        """The jog's centre display: its pointer at the platter counter's
+        position while the deck is up, host-drawn over the platter (there is no
+        jog feedback line to read it from)."""
+        steps = self.art.JOG_POINTER_STEPS
+        for c in self.jog_displays:
+            st = self.link.state(f"{self.tag}{c.deck}")
+            step = round(self.jogs[c.name].angle / 360 * steps) % steps if st.live else None
+            if step == self.jog_step.get(c.name):
+                continue
+            self.jog_step[c.name] = step
+            if step is None:
+                self._drop_layer(c.name + " display")
+            else:
+                img, pos = self.art.jog_display_sprite(c, step / steps)
+                self._set_layer(c.name + " display", gfx.surface(img), pos)
+
     def tick(self, now):
         self._light()
+        self._colour_pads()
+        self._jog_centre()
         frame = self.screen.take_frame()
         if frame is None:
             return
@@ -599,17 +651,17 @@ class ConsoleView:
         if c.name in self.keys:
             if self.keys[c.name].press():
                 self._draw(c, True)
-        elif c.shape in ("jog", "encoder"):
+        elif c.shape in (F.Shape.JOG, F.Shape.ENCODER):
             self.grab = _angle(x, y, c.at)
             self.turn_acc = 0.0
-        elif c.shape == "fader":
+        elif c.shape == F.Shape.FADER:
             self._level(c, x, y)
         else:
             self.grab = (y, self.levels[c.name].pos)
 
     def _level(self, c, x, y):
         level = self.levels[c.name]
-        if c.shape == "fader":
+        if c.shape == F.Shape.FADER:
             level.set(c.share(x, y))
         else:
             start_y, initial = self.grab
@@ -623,12 +675,12 @@ class ConsoleView:
             self._touch(x, y, True)
         elif c is None or c.name in self.keys:
             return
-        elif c.shape == "jog":
+        elif c.shape == F.Shape.JOG:
             angle = _angle(x, y, c.at)
             self.jogs[c.name].turn(_turned(angle, self.grab), time.monotonic())
             self.grab = angle
             self._draw(c)
-        elif c.shape == "encoder":
+        elif c.shape == F.Shape.ENCODER:
             angle = _angle(x, y, c.at)
             self.turn_acc += _turned(angle, self.grab)
             self.grab = angle
@@ -654,7 +706,7 @@ class ConsoleView:
             return
         if c.name in self.keys and self.keys[c.name].release():
             self._draw(c, False)
-        elif c.shape == "jog":
+        elif c.shape == F.Shape.JOG:
             self.jogs[c.name].release(time.monotonic())
 
     def wheel(self, pos, sign):
@@ -664,10 +716,10 @@ class ConsoleView:
         c = self._at(x, y, keys=False)
         if c is None:
             return
-        if c.shape == "jog":
+        if c.shape == F.Shape.JOG:
             self.jogs[c.name].nudge(4.0 * sign, time.monotonic())
             self._draw(c)
-        elif c.shape == "encoder":
+        elif c.shape == F.Shape.ENCODER:
             self._turn(c, -sign)
         else:
             level = self.levels[c.name]

@@ -9,6 +9,7 @@
  *   crc_len=<n>     the CRC covers the first n bytes (default: all before crc=)
  *   crc_swap32=1    ... read as byte-swapped 32-bit words, as the i.MX6
  *                   players compute it
+ *   crc_be=1        the CRC is stored big-endian, as the CDJ-1500X reads it
  *   period=<us>     the link is always readable and each read takes this
  *                   long, for a player that waits for the MCU's frame before
  *                   it sends its own
@@ -55,8 +56,8 @@ static void seal(StandinDev *d)
     }
     crc = crc_x25(body, d->crc_len);
 
-    d->rx[d->crc_at] = crc & 0xff;
-    d->rx[d->crc_at + 1] = crc >> 8;
+    d->rx[d->crc_at + d->crc_be] = crc & 0xff;
+    d->rx[d->crc_at + !d->crc_be] = crc >> 8;
 }
 
 /*
@@ -603,6 +604,7 @@ static void framelink_open(StandinDev *d)
     d->crc_at = standin_arg_ul(d->row, "crc", 0);
     d->crc_len = standin_arg_ul(d->row, "crc_len", d->crc_at);
     d->crc_swap32 = standin_arg_ul(d->row, "crc_swap32", 0);
+    d->crc_be = standin_arg_ul(d->row, "crc_be", 0) != 0;
     d->period = standin_arg_ul(d->row, "period", 0);
     if (d->size > STANDIN_FRAME_MAX || d->crc_at + 2 > d->size || d->crc_len > d->crc_at) {
         standin_log("standin %s: frame size 0x%x with its CRC at 0x%x over 0x%x bytes does not fit\n",

@@ -7,7 +7,9 @@
       linux/unpack/ that opens it, <kernel> where the Image is in the
       decrypted image (MODEL_LINUX_KERNEL, "<file in the image>:<file in that
       tar.gz>", or "<image in the image>:<file in it>:<file in that tar.gz>"
-      for an update that carries the player's image inside its own)
+      for an update that carries the player's image inside its own, or one
+      file of the image taken as it is, such as a FIT image holding the
+      kernel and its initramfs)
   python -m linux.prepare kernel_payload <Image> <outdir>
       its initramfs.cpio, and kernel.config when the Image carries one, into
       <outdir>; the Image is deleted once they are out
@@ -36,6 +38,11 @@ def decrypt(container, kernel, keyfile, upd, out):
     *iso_paths, tar_path = kernel.split(":")
     with open(upd, "rb") as f:
         image = _open_update(container, keyfile, upd, f)
+        if not iso_paths:
+            with open(out, "wb") as dest:
+                shutil.copyfileobj(iso9660.member(image, tar_path), dest, 1 << 20)
+            print("%s: %d bytes, from %s" % (os.path.basename(out), os.path.getsize(out), kernel))
+            return
         for iso_path in iso_paths[:-1]:
             image = iso9660.member(image, iso_path)
         member = iso9660.member(image, iso_paths[-1])

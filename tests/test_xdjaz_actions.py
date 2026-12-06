@@ -96,3 +96,31 @@ def test_a_one_deck_player_keeps_the_cdj_table(monkeypatch):
 
 def test_a_cdj_has_no_key_table():
     assert ca.key_table("cdj2000nxs2") == ""
+
+
+def test_the_new_status_lamps_are_the_bits_measured_on_the_player():
+    assert az.LAMPS["master"] == (0x00, 0x30)
+    assert az.LAMPS["quantize"] == (0x02, 0x0C)
+    assert az.LAMPS["sync"] == (0x01, 0xC0)
+
+
+def test_the_pad_mode_lamps_are_four_colour_entries_on_a_4_byte_stride():
+    assert list(az.PAD_MODE_LAMPS.values()) == [0x06, 0x0a, 0x0e, 0x12]
+    assert set(az.PAD_MODE_LAMPS) == {a.name for a in az.ACTIONS.values() if a.name.startswith("pad_mode_")}
+
+
+def test_the_eight_pad_lamps_sit_at_0x16_on_a_4_byte_stride():
+    assert az.PAD_LAMPS == {"pad_%d" % i: 0x16 + 4 * (i - 1) for i in range(1, 9)}
+    assert max(az.PAD_LAMPS.values()) + 3 <= 0x38
+
+
+def test_a_pad_colour_is_the_three_rgb_bytes_at_its_offset():
+    frame = bytes(range(0x38))
+    assert az.pad_rgb(frame, 0x16) == (0x16, 0x17, 0x18)
+    assert az.pad_rgb(frame, 0x37) == (0, 0, 0)
+
+
+def test_rgb_lamps_maps_each_pad_and_pad_mode_role_to_its_block_offset():
+    assert az.RGB_LAMPS == {**az.PAD_MODE_LAMPS, **az.PAD_LAMPS}
+    assert len(az.RGB_LAMPS) == 12 and az.RGB_LAMPS["pad_1"] == 0x16
+    assert az.RGB_LAMPS["pad_mode_hot_cue"] == 0x06
