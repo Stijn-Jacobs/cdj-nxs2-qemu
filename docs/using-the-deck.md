@@ -43,14 +43,11 @@ On the CDJ-2000 and CDJ-2000NXS most of these keys come from the firmware's own
 key table and have not all been tried on a running deck yet; the deck's log
 marks those `[unverified]` when pressed.
 
-### The XDJ-AZ and the other Linux players
+### Two-deck players
 
-A Linux player's window takes the keyboard too: the player's stand-in in the
-virtual machine plays each key on the front panel, so it works in the plain
-QEMU window on every host (macOS included) and over VNC. A one-deck player
-takes the table above. An all-in-one has two decks in one window, so one
-`Space` cannot say which deck to play: each side's deck has a hand of its own,
-and both can be played at once.
+An all-in-one has two decks in one window, so one `Space` cannot say which
+deck to play: each side's deck has a hand of its own, and both can be played
+at once.
 
 | left deck | right deck | does |
 |---|---|---|
@@ -77,7 +74,7 @@ and both can be played at once.
 The keys come from the table in `midi/cdj_actions.py` (`KEYS` for one deck,
 `TWO_DECK_KEYS` for two), and each player takes the rows whose action its
 `midi/<model>_actions.py` has, so a player gets keys once its panel fields
-are mapped there. So far that is the XDJ-AZ.
+are mapped there.
 
 The keyboard is not the only way in. The tempo fader, the jog and the other
 controls a player's keyboard map lacks are on its face in the

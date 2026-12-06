@@ -165,3 +165,22 @@ def test_a_package_without_every_guest_arch_fails_its_check(tmp_path):
         (runtime / "linux" / "arm").mkdir(exist_ok=True)
         (runtime / "linux" / "arm" / f).write_bytes(b"")
     package.check_guest(str(tmp_path))
+
+
+@pytest.mark.parametrize("kind, want", [
+    (host.MACOS, "coreaudio,model=virtio"),
+    (host.WINDOWS, "sdl,model=virtio"),
+])
+def test_the_vm_sound_has_no_deck_buffer_tuning(monkeypatch, tmp_path, kind, want):
+    from launcher import model
+    monkeypatch.setattr(host, "kind", lambda: kind)
+    monkeypatch.setattr(model, "extract_dir", lambda lay, m: str(tmp_path))
+    m = type("M", (), {"screen": "1280x800", "guest_arch": "arm64", "guest_smp": "8", "guest_mem": "2G",
+                       "title": "XDJ-AZ", "id": "xdjaz"})()
+    lay = type("L", (), {"packaged": False, "extract": str(tmp_path), "usb_image": str(tmp_path / "usb.img"), "logs": str(tmp_path),
+                         "emu": EMU})()
+    env = {"VM_QEMU": "qemu-system-aarch64", "GUI_DISPLAY": "none"}
+    argv, _env = vm.command(lay, m, env)
+    assert argv[argv.index("-audio") + 1] == want
+    argv, _env = vm.command(lay, m, dict(env, AUDIODEV="wav,path=x.wav"))
+    assert argv[argv.index("-audio") + 1] == "wav,path=x.wav,model=virtio"

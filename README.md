@@ -224,13 +224,6 @@ module's generator also needs the module built again (see [DSP module](docs/dsp-
 - **MASTER TEMPO is heavy.** It makes the DSP program do far more work per
   sample, and it is currently the most demanding thing you can ask of the
   emulator.
-- **The other players do less than the NXS2.** Not every key is mapped on
-  them yet, MIDI controllers need a mapping for the player,
-  [HID mode](docs/hid-mode.md) and most of the [mods](docs/mods.md) are the
-  NXS2's, and the experimental players have the gaps the
-  [status table](#supported-players) and its feature matrix list. Asked for
-  something a player does not support (two decks, Pro DJ Link, `--web`, ...),
-  `./start.sh` says so in one line and starts without it.
 - **The USB stick is fixed for a run.** Every player boots the stick image
   setup made (or the one `MEDIA_IMG_SRC` names, on the NXS2 and the Linux
   players) as a snapshot: what the player writes to it is thrown away when it

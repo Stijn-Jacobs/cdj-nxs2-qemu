@@ -13,7 +13,6 @@ firmware numbers.
 | [SH7263](#sh7263-family) | Renesas SH7263 (SH-2A) | CDJ-850, CDJ-350 | `deck` | experimental |
 | [RK3399](#rk3399-family) | Rockchip RK3399 (arm64), Linux 4.4 | XDJ-AZ, CDJ-3000X, probably OPUS-QUAD | `vm` | experimental |
 | [i.MX6](#imx6-family) | NXP i.MX6 (32-bit ARM), Linux 3.0.35 | XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3, XDJ-XZ, DJS-1000 | `vm` | experimental |
-| [Not started](#not-started) | R-Car, RK3326 | CDJ-3000; CDJ-1500X, XDJ-AN | | not started |
 
 "Fully supported", "supported" and "experimental" mean what they mean in the
 [status table](../README.md#supported-players): a supported player plays in real
@@ -245,16 +244,6 @@ The XDJ-XZ mixes on its DSP; the XDJ-RX3, XDJ-RX2 and XDJ-RR mix in software
 from the faders and knobs their panel processors report, so their stand-in
 panel frames hold the channel faders and master up and the knobs at their
 centres (`linux/families/imx6-pdj/frames/`).
-
-<a id="not-started"></a>
-
-### Not started
-
-- **CDJ-3000**: a Renesas R-Car Gen3 SoC (M3-W class) running a Yocto Linux 4.9.
-- **CDJ-1500X, XDJ-AN**: a Rockchip RK3326-class board, as far as their
-  published source shows.
-
-Both would fit the same `vm` launch, with a family of their own.
 
 <a id="linux-mods"></a>
 

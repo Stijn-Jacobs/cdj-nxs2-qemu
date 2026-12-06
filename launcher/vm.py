@@ -36,7 +36,7 @@ from .boot_deck import window_display
 from .chain import nonempty, remove, say
 from .host import pick_tcp_port
 from .layout import Layout
-from .rig import default_audiodev, raise_priority
+from .rig import host_audiodev, raise_priority
 
 # Per guest arch: its QEMU, the host CPUs that run it natively, and the CPU
 # QEMU emulates for it everywhere else (TCG, one host thread per vCPU).
@@ -162,7 +162,8 @@ def command(lay, m, env):
     if str(qmp) == env["CDJ_VM_PANEL_PORT"]:
         qmp = pick_tcp_port(qmp + 1)
     env["CDJ_VM_QMP_PORT"] = str(qmp)
-    audio = "none" if nonempty(env, "NOSOUND", "0") == "1" else nonempty(env, "AUDIODEV", default_audiodev())
+    # QEMU's own buffering: the decks' Core Audio tuning leaves virtio-sound silent.
+    audio = "none" if nonempty(env, "NOSOUND", "0") == "1" else nonempty(env, "AUDIODEV", host_audiodev())
     notes = []
     display = window_display(nonempty(env, "GUI_DISPLAY", "gtk"), m.id, notes)
     for _level, text in notes:

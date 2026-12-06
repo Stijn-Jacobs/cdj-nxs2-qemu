@@ -24,16 +24,14 @@ DEFAULT_GROUP = "239.77.77.1:45000"
 TAP_HOST_IP = "192.168.50.1"
 
 
-def default_audiodev():
+def host_audiodev():
+    """The host's audio backend with QEMU's own buffering."""
     k = host.kind()
     if k == host.WINDOWS:
         # QEMU has no WASAPI audiodev, but SDL2's Windows backend is WASAPI.
-        return "sdl,out.buffer-length=200000,timer-period=5000"
+        return "sdl"
     if k == host.MACOS:
-        # Core Audio's buffer-length is per buffer, times buffer-count, not the
-        # total as for pa, so pa's 200000 would queue 800 ms; 8 x 23 ms is
-        # about pa's 200 ms in all.
-        return "coreaudio,out.buffer-length=23220,out.buffer-count=8,timer-period=5000"
+        return "coreaudio"
     # WSLg's PulseAudio socket, but only when this really is a WSL guest that
     # has one: passing that path on an ordinary Linux host makes
     # pa_context_connect() fail ("Connection refused") and the deck comes up
@@ -41,8 +39,18 @@ def default_audiodev():
     # server by itself (PULSE_SERVER, or $XDG_RUNTIME_DIR/pulse/native).
     wslg = "/mnt/wslg/PulseServer"
     if os.path.exists(wslg):
-        return "pa,server=unix:%s,out.buffer-length=200000,timer-period=5000" % wslg
-    return "pa,out.buffer-length=200000,timer-period=5000"
+        return "pa,server=unix:%s" % wslg
+    return "pa"
+
+
+def default_audiodev():
+    """The decks' audiodev: about 200 ms queued and a 5 ms timer."""
+    if host.kind() == host.MACOS:
+        # Core Audio's buffer-length is per buffer, times buffer-count, not the
+        # total as for pa, so pa's 200000 would queue 800 ms; 8 x 23 ms is
+        # about pa's 200 ms in all.
+        return host_audiodev() + ",out.buffer-length=23220,out.buffer-count=8,timer-period=5000"
+    return host_audiodev() + ",out.buffer-length=200000,timer-period=5000"
 
 
 def jit_module(env, m):
