@@ -6,8 +6,8 @@ virtio devices for the rest:
 
   screen      virtio-gpu at MODEL_SCREEN, in the window (GUI_DISPLAY), or on
               VNC in the virtual deck app's (--app), which drives the panel
-  touch       virtio-tablet: the window's mouse is the touch screen, on the
-              RK3399 players (the i.MX6 family's DirectFB reads no input yet)
+  touch       virtio-tablet: the window's mouse is the touch screen (the
+              i.MX6 players' touch controller is a stand-in that reads it)
   sound       virtio-sound on the host's audio device (AUDIODEV, NOSOUND=1)
   eMMC        <extract>/emmc.img, a sparse 16 GB image the guest formats once
   USB stick   the stick image setup made, or MEDIA_IMG_SRC, as a snapshot

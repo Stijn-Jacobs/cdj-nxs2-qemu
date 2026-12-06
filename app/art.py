@@ -312,23 +312,30 @@ def dock(size, scale, slots):
         tw = text_width(text, p.n(px), True) / p.k
         p.line([(x0 + tw + 8, y), (x1, y)], PRINT_DIM, 1)
 
-    for title, (x0, y0, x1, y1) in slots:
+    for title, glass in slots:
+        x0, y0, x1, y1 = glass
         heading(x0 - B, x1 + B, y0 - B - L.DOCK_HEADER / 2, title, 11)
-        # The bezel: the display panel's gloss black and its chrome front edge.
-        p.rrect((x0 - B - 2, y0 - B - 2, x1 + B + 2, y1 + B + 5), 9, fill=(4, 4, 5))
-        p.gradient((x0 - B, y0 - B, x1 + B, y1 + B), (26, 26, 28), GLOSS, radius=8)
-        p.gradient((x0 - B + 4, y1 + B - 2, x1 + B - 4, y1 + B + 3),
-                   (170, 172, 178), (40, 41, 44), radius=2)
-        p.glow((x0 - B, y0 - B, x1 + B, y1 + B),
-               lambda d, c, x0=x0, y0=y0, y1=y1: d.polygon(
-                   [p.p(x0 - B, y1 + B), p.p(x0 - B, y0 - B),
-                    p.p(x0 + (y1 - y0) * 0.6, y0 - B), p.p(x0 + (y1 - y0) * 0.2, y1 + B)],
-                   fill=c), (255, 255, 255), 30, 0.04, over=True)
-        # The glass's own edge; the screen image covers the inside.
-        p.rrect((x0 - 2, y0 - 2, x1 + 2, y1 + 2), 3, fill=(2, 2, 3),
-                outline=(48, 49, 52), width=1)
+        bezel(p, glass, B)
 
     return p.finish().convert("RGB")
+
+
+def bezel(p, glass, B):
+    """A screen's bezel, B wide round its glass: the display panel's gloss
+    black and its chrome front edge."""
+    x0, y0, x1, y1 = glass
+    p.rrect((x0 - B - 2, y0 - B - 2, x1 + B + 2, y1 + B + 5), 9, fill=(4, 4, 5))
+    p.gradient((x0 - B, y0 - B, x1 + B, y1 + B), (26, 26, 28), GLOSS, radius=8)
+    p.gradient((x0 - B + 4, y1 + B - 2, x1 + B - 4, y1 + B + 3),
+               (170, 172, 178), (40, 41, 44), radius=2)
+    p.glow((x0 - B, y0 - B, x1 + B, y1 + B),
+           lambda d, c: d.polygon(
+               [p.p(x0 - B, y1 + B), p.p(x0 - B, y0 - B),
+                p.p(x0 + (y1 - y0) * 0.6, y0 - B), p.p(x0 + (y1 - y0) * 0.2, y1 + B)],
+               fill=c), (255, 255, 255), 30, 0.04, over=True)
+    # The glass's own edge; the screen image covers the inside.
+    p.rrect((x0 - 2, y0 - 2, x1 + 2, y1 + 2), 3, fill=(2, 2, 3),
+            outline=(48, 49, 52), width=1)
 
 
 class Art:
@@ -465,10 +472,11 @@ class Art:
             p.circle(857, top + i * (bottom - top) / 27, 1, fill=PRINT_DIM)
         p.rrect((838, 994, 850, 999), 1, fill=(200, 230, 40))
 
-    def _pill(self, p, x, y, text):
-        tw = text_width(text, p.n(7.5), True) / p.k
-        p.rrect((x - tw / 2 - 5, y - 6, x + tw / 2 + 5, y + 6), 3, fill=(190, 192, 196))
-        p.text(x, y, text, 7.5, (20, 20, 22), bold=True)
+    def _pill(self, p, x, y, text, size=7.5):
+        tw = text_width(text, p.n(size), True) / p.k
+        h = size * 0.8
+        p.rrect((x - tw / 2 - 5, y - h, x + tw / 2 + 5, y + h), 3, fill=(190, 192, 196))
+        p.text(x, y, text, size, (20, 20, 22), bold=True)
 
     def _badge(self, p, x, y, text, col):
         p.rrect((x - 19, y - 7, x + 19, y + 7), 2, fill=_mix(col, (0, 0, 0), 0.25))
@@ -484,11 +492,12 @@ class Art:
         p.gradient((x0 + 0.8, y0 + 1.2, x1 - 0.8, y1 - 0.4), (30, 30, 32), (44, 44, 47),
                    radius=r - 1)
 
-    def _frame(self, p, x, y, text):
+    def _frame(self, p, x, y, text, size=7.5):
         """A word in a printed outline, as DELETE beside CALL."""
-        tw = text_width(text, p.n(7.5), True) / p.k
-        p.rrect((x - tw / 2 - 4, y - 6, x + tw / 2 + 4, y + 6), 2, outline=PRINT, width=1)
-        p.text(x, y, text, 7.5, PRINT, bold=True)
+        tw = text_width(text, p.n(size), True) / p.k
+        h = size * 0.8
+        p.rrect((x - tw / 2 - 4, y - h, x + tw / 2 + 4, y + h), 2, outline=PRINT, width=1)
+        p.text(x, y, text, size, PRINT, bold=True)
 
     def _knob(self, p, style, cx, cy, r):
         if style == "vinyl":

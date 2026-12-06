@@ -8,6 +8,7 @@ colours are sampled from a straight-down product photo of the player. The
 manufacturer's logos and names are not drawn.
 """
 
+import hashlib
 import math
 
 from PIL import Image, ImageEnhance
@@ -36,7 +37,7 @@ class FaceArt(ART.Art):
 
     @staticmethod
     def _layout_key(k):
-        color = getattr(L, k.color.upper()) if k.color else L.LIME
+        color = _colour(k.color) if k.color else L.LIME
         # A dome or ring key shows its lamp as the centre LED art.py draws for a dot.
         return L.Key(k.name, k.kind, None, box=k.rect, circle=k.circle, label=k.label,
                      color=color, symbol=k.symbol, font=k.font, lamp=k.name if k.lamp else None,
@@ -71,7 +72,7 @@ class FaceArt(ART.Art):
         for x, y, text in self.face.pills:
             self._pill(p, x, y, text)
         for x, y, text, color in self.face.badges:
-            self._badge(p, x, y, text, getattr(L, color.upper()))
+            self._badge(p, x, y, text, _colour(color))
         for x, y, text in self.face.frames:
             self._frame(p, x, y, text)
         for pts in self.face.rules:
@@ -120,7 +121,11 @@ class FaceArt(ART.Art):
             (255, 255, 255), 30, 0.05, over=True)
 
     def _needle(self, p):
-        x0, y0, x1, y1 = self.face.needle
+        self._strip(p, self.face.needle)
+
+    def _strip(self, p, box):
+        """A touch strip: a dark stadium with a scale and an arrow at each end."""
+        x0, y0, x1, y1 = box
         mid = (y0 + y1) / 2
         p.rrect((x0 - 2, y0 - 2, x1 + 2, y1 + 3), (y1 - y0) / 2 + 2, fill=(6, 6, 7))
         p.gradient((x0, y0, x1, y1), (22, 22, 24), (8, 8, 9), radius=(y1 - y0) / 2)
@@ -138,10 +143,7 @@ class FaceArt(ART.Art):
 
     def _usb(self, p, box):
         x0, y0, x1, y1 = box
-        p.rrect(box, 5, fill=(10, 10, 11))
-        p.gradient((x0 + 2, y0 + 2, x1 - 2, y1 - 2), (200, 202, 208), (110, 112, 118), radius=4)
-        p.rrect((x0 + 9, y0 + 10, x1 - 9, y1 - 16), 3, fill=(14, 14, 15))
-        p.rrect((x0 + 15, y0 + 16, x1 - 15, y0 + 26), 1, fill=(62, 64, 68))
+        self._socket(p, box)
         cx = (x0 + x1) / 2
         if self.face.usb_label:
             p.text(cx, self.face.usb_label[1], self.face.usb_label[0], 7, ART.PRINT)
@@ -153,6 +155,15 @@ class FaceArt(ART.Art):
             sx, sy = key.circle[0] - 4, key.circle[1] - 69
             p.rrect((sx, sy, sx + 14, sy + 10), 1, outline=ART.PRINT, width=1)
             p.line([(sx - 3, sy + 12), (sx + 17, sy + 12)], ART.PRINT, 1)
+
+    @staticmethod
+    def _socket(p, box):
+        """A USB-A socket in its chrome frame."""
+        x0, y0, x1, y1 = box
+        p.rrect(box, 5, fill=(10, 10, 11))
+        p.gradient((x0 + 2, y0 + 2, x1 - 2, y1 - 2), (200, 202, 208), (110, 112, 118), radius=4)
+        p.rrect((x0 + 9, y0 + 10, x1 - 9, y1 - 16), 3, fill=(14, 14, 15))
+        p.rrect((x0 + 15, y0 + 16, x1 - 15, y0 + 26), 1, fill=(62, 64, 68))
 
     def _sd(self, p, box):
         x0, y0, x1, y1 = box
@@ -220,7 +231,13 @@ class FaceArt(ART.Art):
 
     def _slider_face(self, p):
         x, top, bottom = self.face.slider[:3]
-        above, below = self.face.slider_pad or (41, 42)
+        self._slider_plate(p, x, top, bottom, self.face.slider_pad or (41, 42), self.face.zero_mark)
+
+    @staticmethod
+    def _slider_plate(p, x, top, bottom, pad, zero_mark):
+        """The tempo slider's plate round its travel from top to bottom, pad
+        (above, below) beyond it, and the dots of its scale beside it."""
+        above, below = pad
         x0, y0, x1, y1 = x - 32, top - above, x + 32, bottom + below
         p.rrect((x0, y0, x1, y1), 5, fill=(8, 8, 9), outline=(64, 66, 70), width=1)
         p.rrect((x0 + 5, y0 + 6, x1 - 5, y1 - 22), 3, fill=(20, 21, 23))
@@ -230,7 +247,7 @@ class FaceArt(ART.Art):
         p.rrect((x - 3, y0 + 12, x + 3, y1 - 28), 3, fill=(0, 0, 0))
         for i in range(28):
             p.circle(x - 43, top + i * (bottom - top) / 27, 1, fill=ART.PRINT_DIM)
-        if self.face.zero_mark:
+        if zero_mark:
             mid = (top + bottom) / 2
             p.rrect((x - 62, mid - 2.5, x - 50, mid + 2.5), 1, fill=(200, 230, 40))
 
@@ -257,13 +274,77 @@ class FaceArt(ART.Art):
         p.img.alpha_composite(layer.img, (round(offset[0]), round(offset[1])))
 
 
+    # -- the keys of a panel with backlit rubber keys ------------------------------
+
+    def _k_soft(self, p, key, lit, down):
+        """A backlit rubber key: dark, its legend and its edge in its light."""
+        x0, y0, x1, y1 = key.box
+        r = min(3, (y1 - y0) / 4)
+        p.rrect((x0 - 1, y0 - 1, x1 + 1, y1 + 2), r + 1, fill=(0, 0, 0))
+        p.gradient(key.box, (46, 47, 50) if not down else (20, 20, 22), (16, 16, 18), radius=r)
+        self._led_outline(p, (x0 + 0.6, y0 + 0.6, x1 - 0.6, y1 - 0.6), r, key.color, lit, 1.2)
+        self._legend(p, key, (x0 + x1) / 2, (y0 + y1) / 2 + (0.6 if down else 0), lit)
+
+    def _k_button(self, p, key, lit, down):
+        """A round backlit rubber key: a lit ring round a dark top."""
+        cx, cy, r = key.circle
+        p.circle(cx, cy, r + 2, fill=(2, 2, 3))
+        if lit:
+            p.glow((cx - r, cy - r, cx + r, cy + r), lambda d, c: d.ellipse(p.c(cx, cy, r + 1), fill=c),
+                   key.color, 3, 0.8)
+        p.circle(cx, cy, r + 0.8, fill=ART._mix(key.color, (255, 255, 255), 0.2) if lit else ART._dim(key.color, 0.45))
+        p.circle(cx, cy, r - 1.2, fill=(4, 4, 5))
+        p.dome(cx, cy, r - 1.8, (10, 10, 11) if down else (26, 26, 28))
+        self._legend(p, key, cx, cy, lit)
+
+    def _legend(self, p, key, cx, cy, lit):
+        ink = (255, 255, 255) if lit else (214, 216, 220)
+        if key.symbol:
+            self._symbol(p, key.symbol, cx, cy, key.font * 0.45, ink)
+        else:
+            p.text(cx, cy, key.label, key.font, ink, bold=True)
+
+    def _k_rubber(self, p, key, lit, down):
+        """A performance pad: translucent rubber over its LED, the colour
+        faint through it while the pad is dark."""
+        x0, y0, x1, y1 = key.box
+        r = (x1 - x0) * 0.08
+        p.rrect((x0 - 2, y0 - 2, x1 + 2, y1 + 3), r + 2, fill=(2, 2, 3))
+        if lit:
+            p.glow(key.box, lambda d, c: d.rounded_rectangle(p.b(key.box), radius=p.n(r), fill=c), key.color, 6, 0.9)
+            p.gradient(key.box, ART._mix(key.color, (255, 255, 255), 0.45), key.color, radius=r)
+        else:
+            p.gradient(key.box, (38, 38, 41) if not down else (18, 18, 20), (17, 17, 19), radius=r)
+            p.rrect((x0 + 1.5, y0 + 1.5, x1 - 1.5, y1 - 1.5), r, outline=ART._dim(key.color, 0.5), width=1.6)
+        sheen = (x0 + 3, y0 + 2, x1 - 3, y0 + (y1 - y0) * 0.35)
+        p.glow(key.box, lambda d, c: d.rounded_rectangle(p.b(sheen), radius=p.n(r), fill=c),
+               (255, 255, 255), (y1 - y0) * 0.12, 0.10, over=True)
+        if key.label:
+            p.text((x0 + x1) / 2, (y0 + y1) / 2, key.label, key.font, (20, 20, 22) if lit else (150, 154, 160),
+                   bold=True)
+
+
+def _colour(c):
+    """A layout.py colour name, or [r, g, b]."""
+    return tuple(c) if isinstance(c, (list, tuple)) else getattr(L, c.upper())
+
+
+# The console's plates: base colour, the light's peak over it, brushed.
+MATERIALS = {
+    "matte": ((18, 18, 19), 26, False),
+    "gunmetal": ((36, 37, 39), 30, False),
+    "brushed": ((11, 11, 12), 64, True),
+}
+
+
 class ConsoleArt(FaceArt):
-    """A console face (face.Console): the sections' plates, the screen, and
-    each control by its shape; the keys, jogs and encoders as a one-deck
-    face draws them."""
+    """A console face (face.Console): its plates under one light from the top
+    left, the screen in a gloss bezel, the print, and each control by its
+    shape; the keys, the jogs and the encoders as a one-deck face draws them,
+    the knobs and faders as a mixer's."""
 
     KNOB_SWEEP = 300                    # degrees from a knob's 0 to its full turn
-    KNOB_STEPS = 48
+    KNOB_STEPS = 49                     # odd, so a centred knob points straight up
 
     def __init__(self, scale, face, looks):
         ART.Art.__init__(self, scale, "")
@@ -272,35 +353,127 @@ class ConsoleArt(FaceArt):
         self.size = (round(face.size[0] * scale), round(face.size[1] * scale))
         self.keys = {c.name: self._layout_key(c) for c in face.controls if c.shape in ("rect", "circle")}
         self._arts = {}
+        w, h = face.size
+        self.light = (w * 0.3, -h * 0.3, w * 0.7, h * 1.2)
 
     def body(self):
-        w, h = self.face.size
+        """The face at rest, kept on disk with the NXS2's reference images: a
+        console's plates take seconds to light at a Retina scale."""
+        with open(__file__, "rb") as fh:
+            h = hashlib.sha1(fh.read())
+        h.update(repr((self.scale, self.face, sorted(self.looks.items()))).encode())
+        return ART._stored("console-" + h.hexdigest()[:16], self._body)
+
+    def _body(self):
+        f = self.face
+        w, h = f.size
         p = Painter((0, 0, w, h), self.scale)
         p.rrect((0, 0, w, h), 10, fill=(4, 4, 5))
-        for x0, y0, x1, y1 in self.face.plates:
-            p.lit((x0, y0, x1, y1), LEFT_PLATE, 30, (x0, y0, (x1 - x0) * 1.5, (y1 - y0) * 1.5), radius=8)
-        x0, y0, x1, y1 = self.face.screen
-        p.rrect((x0 - 10, y0 - 12, x1 + 10, y1 + 10), 4, fill=(2, 2, 3), outline=(44, 45, 48), width=1)
-        for x, y, text, size in self.face.printed:
-            p.text(x, y, text, size, ART.PRINT)
-        for pts in self.face.rules:
-            p.line(pts, ART.PRINT, 1.2)
-        for c in self.face.controls:
-            if c.shape == "fader":
-                self._fader_slot(p, c)
-            elif c.shape == "knob":
-                self._knob_scale(p, c)
-            elif c.shape == "jog":
-                self._jog_surround(p, self._platter(c))
-            elif c.shape == "encoder":
-                cx, cy, r = c.at
-                p.rrect((cx - r - 12, cy - r - 12, cx + r + 12, cy + r + 12), 10, fill=(24, 25, 27),
-                        outline=(60, 62, 66), width=1)
-            elif self.looks[c.name] == "inert":
-                self._dark_key(p, self.keys[c.name])
+        for box, material, radius in f.plates:
+            self._plate(p, box, material, radius)
+        ART.bezel(p, f.screen, f.bezel)
+        for box in f.recesses:
+            self._recess(p, box)
+        for box, title, size in f.sections:
+            self._section(p, box, title, size)
+        for box, n in f.meters:
+            self._meter(p, box, n)
+        for box in f.ports:
+            self._socket(p, box)
+        for box in f.strips:
+            self._strip(p, box)
+        for x, y, text, size, style in f.printed:
+            p.text(x, y, text, size, ART.PRINT_DIM if "dim" in style else ART.PRINT, bold="bold" in style)
+        if f.name:
+            x, y, size = f.name
+            p.text(x, y, f.title, size, (196, 198, 204), bold=True)
+        for pts in f.rules:
+            p.line(pts, ART.PRINT_DIM, 1)
+        for x, y, text, size in f.pills:
+            self._pill(p, x, y, text, size)
+        for x, y, text, size in f.frames:
+            self._frame(p, x, y, text, size)
+        for c in f.controls:
+            self._fixed(p, c, self.looks[c.name] == "inert")
+        for c in f.parts:
+            self._fixed(p, c, True)
+        img = p.finish()
+        for c in f.parts:
+            sprite = self._resting(c)
+            if sprite:
+                img.alpha_composite(*sprite)
+        return img.convert("RGB")
+
+    def _plate(self, p, box, material, radius):
+        x0, y0, x1, y1 = box
+        p.rrect((x0 - 1.5, y0 - 1.5, x1 + 1.5, y1 + 3), radius + 1.5, fill=(1, 1, 2))
+        if material == "gloss":
+            p.gradient(box, (26, 26, 28), ART.GLOSS, radius=radius)
+            reach = (y1 - y0) * 0.9
+            p.glow(box, lambda d, c: d.polygon([p.p(x0, y1), p.p(x0, y0), p.p(x0 + reach, y0),
+                                                p.p(x0 + reach * 0.35, y1)], fill=c),
+                   (255, 255, 255), 30, 0.05, over=True)
+        else:
+            base, peak, brushed = MATERIALS[material]
+            p.lit(box, base, peak, self.light, radius=radius, brushed=brushed)
+        # Its top edge catches the light.
+        p.line([(x0 + radius, y0 + 0.8), (x1 - radius, y0 + 0.8)], (74, 76, 80), 0.8)
+
+    def _section(self, p, box, title, size):
+        """A printed outline with its title in a gap in the top line."""
+        x0, y0, x1, y1 = box
+        if not title:
+            p.line([(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)], ART.PRINT_DIM, 1)
+            return
+        half = ART.text_width(title, p.n(size), True) / p.k / 2 + 5
+        cx = (x0 + x1) / 2
+        p.line([(cx - half, y0), (x0, y0), (x0, y1), (x1, y1), (x1, y0), (cx + half, y0)], ART.PRINT_DIM, 1)
+        p.text(cx, y0, title, size, ART.PRINT, bold=True)
+
+    def _meter(self, p, box, n):
+        """A level meter's LEDs, unlit: green, then orange, red at the top."""
+        x0, y0, x1, y1 = box
+        p.rrect((x0 - 1, y0 - 1, x1 + 1, y1 + 1), 1, fill=(3, 3, 4), outline=(40, 41, 44), width=0.6)
+        upright = y1 - y0 > x1 - x0
+        step = ((y1 - y0) if upright else (x1 - x0)) / n
+        for i in range(n):
+            share = i / max(1, n - 1)
+            color = L.RED if share > 0.86 else L.ORANGE if share > 0.62 else L.GREEN
+            if upright:
+                seg = (x0 + 0.4, y1 - (i + 1) * step + 0.8, x1 - 0.4, y1 - i * step - 0.8)
             else:
-                self._key(p, self.keys[c.name], "live")
-        return p.finish().convert("RGB")
+                seg = (x0 + i * step + 0.8, y0 + 0.4, x0 + (i + 1) * step - 0.8, y1 - 0.4)
+            p.rrect(seg, 0.4, fill=ART._dim(color, 0.16))
+
+    def _fixed(self, p, c, inert):
+        """The part of a control that does not move, into the body."""
+        if c.shape == "fader":
+            self._fader_slot(p, c)
+        elif c.shape == "knob":
+            self._knob_scale(p, c)
+        elif c.shape == "jog":
+            self._jog_well(p, c)
+        elif c.shape == "encoder":
+            cx, cy, r = c.at
+            p.circle(cx, cy, r + 9, fill=(6, 6, 7), outline=(58, 60, 64), width=1)
+        else:
+            key = self.keys[c.name] if c.action else self._layout_key(c)
+            if inert:
+                self._dark_key(p, key)
+            else:
+                self._key(p, key, "live")
+
+    def _resting(self, c):
+        """(image, pixel position) of a part's moving piece where it rests."""
+        if c.shape == "knob":
+            return self.knob_sprite(c, c.rest)
+        if c.shape == "fader":
+            return self.cap_sprite(c, c.rest)
+        if c.shape == "encoder":
+            return self.encoder_sprite(c, 0, False)
+        if c.shape == "jog":
+            return self.platter_sprite(c, 0)
+        return None
 
     @staticmethod
     def _platter(c):
@@ -308,56 +481,111 @@ class ConsoleArt(FaceArt):
         cx, cy, r = c.at
         return cx, cy, r - 10
 
-    def _fader_slot(self, p, c):
-        x0, y0, x1, y1 = c.at
-        across = c.cap[0] / 2 + 3
-        nx, ny = (0, across) if abs(x1 - x0) > abs(y1 - y0) else (across, 0)
-        for i in range(11):
-            x, y = x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * i / 10
-            p.line([(x - nx, y - ny), (x - nx * 1.6, y - ny * 1.6)], ART.PRINT_DIM, 1)
-        p.line([(x0, y0), (x1, y1)], (0, 0, 0), 6)
-        p.line([(x0, y0), (x1, y1)], (36, 37, 40), 1.5)
+    def _jog_well(self, p, c):
+        """The jog's surround: a dark well and its ring of light ports."""
+        cx, cy, r = c.at
+        p.circle(cx, cy, r + 4, fill=(2, 2, 3))
+        p.circle(cx, cy, r, fill=(12, 12, 13), outline=(84, 86, 92), width=1)
+        for i in range(60):
+            a = math.radians(i * 6)
+            p.circle(cx + (r - 5) * math.cos(a), cy + (r - 5) * math.sin(a), 1.4, fill=(30, 31, 34))
+
+    # -- knobs ------------------------------------------------------------------------
+
+    def _knob_angle(self, share):
+        return math.radians(90 + (360 - self.KNOB_SWEEP) / 2 + share * self.KNOB_SWEEP)
 
     def _knob_scale(self, p, c):
         cx, cy, r = c.at
         for i in range(11):
-            a = math.radians(90 + (360 - self.KNOB_SWEEP) / 2 + i * self.KNOB_SWEEP / 10)
-            p.circle(cx + (r + 5) * math.cos(a), cy + (r + 5) * math.sin(a), 1.4 if i in (0, 5, 10) else 0.8,
-                     fill=ART.PRINT if i in (0, 5, 10) else ART.PRINT_DIM)
+            a = self._knob_angle(i / 10)
+            big = i in (0, 5, 10)
+            p.circle(cx + (r + 4) * math.cos(a), cy + (r + 4) * math.sin(a), 1.3 if big else 0.8,
+                     fill=ART.PRINT if big else ART.PRINT_DIM)
 
     def knob_sprite(self, c, pos):
         """(image, pixel position) of a knob turned to `pos` of its sweep."""
         step = round(pos * (self.KNOB_STEPS - 1))
-        k = ("knob", c.at[2], step)
+        k = ("knob", c.at[2], c.kind, step)
         if k not in self._sprites:
-            _, _, r = c.at
-            p = Painter((-r - 2, -r - 2, r + 2, r + 2), self.scale)
-            p.circle(0, 0, r + 1, fill=(4, 4, 5))
-            p.dome(0, 0, r, (26, 26, 28))
-            a = math.radians(90 + (360 - self.KNOB_SWEEP) / 2 + step / (self.KNOB_STEPS - 1) * self.KNOB_SWEEP)
-            p.line([(r * 0.25 * math.cos(a), r * 0.25 * math.sin(a)), (r * 0.9 * math.cos(a), r * 0.9 * math.sin(a))],
-                   (240, 240, 244), 2)
+            r = c.at[2]
+            p = Painter((-r - 4, -r - 4, r + 4, r + 4), self.scale)
+            self._knob_cap(p, r, self._knob_angle(step / (self.KNOB_STEPS - 1)), c.kind == "color")
             self._sprites[k] = p.finish()
         return self._placed(self._sprites[k], c.at[0], c.at[1])
+
+    def _knob_cap(self, p, r, a, silver):
+        """A mixer knob: a knurled rubber skirt, a smooth top (spun metal on a
+        large one) and the white line it points with."""
+        p.circle(0, 1.5, r + 1, fill=(0, 0, 0, 150))
+        p.circle(0, 0, r, fill=(5, 5, 6))
+        p.gradient((-r + 0.6, -r + 0.6, r - 0.6, r - 0.6), (64, 65, 69), (20, 20, 22), ellipse=True)
+        for i in range(40):
+            b = a + math.radians(i * 9)
+            p.line([(r * 0.8 * math.cos(b), r * 0.8 * math.sin(b)), (r * 0.97 * math.cos(b), r * 0.97 * math.sin(b))],
+                   (8, 8, 9), 0.8)
+        top = r * 0.68
+        p.circle(0, 0, top + 0.8, fill=(6, 6, 7))
+        if silver:
+            p.chrome(0, 0, top, tint=self.DARK_CHROME, lobes=3, spin=math.degrees(a))
+        else:
+            p.dome(0, 0, top, (30, 30, 33))
+        tip = (r * 0.96 * math.cos(a), r * 0.96 * math.sin(a))
+        p.line([(r * 0.12 * math.cos(a), r * 0.12 * math.sin(a)), tip], (246, 246, 250), max(1.2, r * 0.1))
+
+    # -- faders -------------------------------------------------------------------------
+
+    def _fader_slot(self, p, c):
+        x0, y0, x1, y1 = c.at
+        if c.kind == "tempo":
+            along = c.cap[1]
+            self._slider_plate(p, x0, min(y0, y1), max(y0, y1), (along * 0.73, along * 0.75), True)
+            return
+        across = c.cap[0] / 2
+        level = abs(x1 - x0) > abs(y1 - y0)
+        for i in range(c.ticks):
+            share = i / (c.ticks - 1)
+            x, y = x0 + (x1 - x0) * share, y0 + (y1 - y0) * share
+            if level:
+                p.line([(x, y - across - 4), (x, y + across + 4)], ART.PRINT_DIM, 0.9)
+            else:
+                p.line([(x - across - 4, y), (x + across + 4, y)], ART.PRINT_DIM, 0.9)
+            if i < len(c.numbers):
+                at = (x, y - across - 10) if level else (x - across - 10, y)
+                p.text(*at, c.numbers[i], 6, ART.PRINT)
+        reach = c.cap[1] / 2
+        lx0, lx1 = sorted((x0, x1))
+        ly0, ly1 = sorted((y0, y1))
+        slot = (lx0 - reach, ly0 - 2.2, lx1 + reach, ly1 + 2.2) if level else (lx0 - 2.2, ly0 - reach, lx1 + 2.2, ly1 + reach)
+        p.rrect((slot[0] - 1.2, slot[1] - 1.2, slot[2] + 1.2, slot[3] + 1.2), 3.4, fill=(46, 47, 50))
+        p.rrect(slot, 2.2, fill=(0, 0, 0))
 
     def cap_sprite(self, c, pos):
         """(image, pixel position) of a fader's cap at `pos` of its travel."""
         x0, y0, x1, y1 = c.at
+        cx, cy = x0 + (x1 - x0) * pos, y0 + (y1 - y0) * pos
+        if c.kind == "tempo":
+            return self._placed(self._nxs2(c.cap[1], self.SLIDER_CAP[1]).slider_cap(), cx, cy)
         across, along = c.cap
-        if abs(x1 - x0) > abs(y1 - y0):
-            across, along = along, across
-        k = ("cap", across, along)
+        level = abs(x1 - x0) > abs(y1 - y0)
+        w, h = (along, across) if level else (across, along)
+        k = ("cap", w, h)
         if k not in self._sprites:
-            p = Painter((-across / 2 - 2, -along / 2 - 2, across / 2 + 2, along / 2 + 2), self.scale)
-            p.rrect((-across / 2, -along / 2, across / 2, along / 2), 2, fill=(10, 10, 11))
-            p.gradient((-across / 2 + 1, -along / 2 + 1, across / 2 - 1, along / 2 - 1), (90, 92, 96), (34, 35, 38),
-                       radius=2)
-            if across > along:
-                p.line([(-across / 2 + 2, 0), (across / 2 - 2, 0)], (245, 246, 250), 1.6)
+            p = Painter((-w / 2 - 3, -h / 2 - 3, w / 2 + 3, h / 2 + 3), self.scale)
+            p.rrect((-w / 2, -h / 2 + 1.5, w / 2, h / 2 + 2), 2, fill=(0, 0, 0, 150))
+            p.rrect((-w / 2, -h / 2, w / 2, h / 2), 2, fill=(4, 4, 5))
+            p.gradient((-w / 2 + 0.8, -h / 2 + 0.8, w / 2 - 0.8, h / 2 - 0.8), (96, 98, 103), (30, 31, 34), radius=1.5)
+            for t in (-0.34, -0.2, 0.2, 0.34):
+                if level:
+                    p.line([(w * t, -h / 2 + 1.5), (w * t, h / 2 - 1.5)], (22, 22, 24), 0.9)
+                else:
+                    p.line([(-w / 2 + 1.5, h * t), (w / 2 - 1.5, h * t)], (22, 22, 24), 0.9)
+            if level:
+                p.line([(0, -h / 2 + 1), (0, h / 2 - 1)], (245, 246, 250), 1.4)
             else:
-                p.line([(0, -along / 2 + 2), (0, along / 2 - 2)], (245, 246, 250), 1.6)
+                p.line([(-w / 2 + 1, 0), (w / 2 - 1, 0)], (245, 246, 250), 1.4)
             self._sprites[k] = p.finish()
-        return self._placed(self._sprites[k], x0 + (x1 - x0) * pos, y0 + (y1 - y0) * pos)
+        return self._placed(self._sprites[k], cx, cy)
 
     def _placed(self, img, cx, cy):
         return img, (round(cx * self.scale - img.size[0] / 2), round(cy * self.scale - img.size[1] / 2))

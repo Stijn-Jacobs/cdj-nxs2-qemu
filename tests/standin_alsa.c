@@ -8,6 +8,8 @@
  * of stdin is the output it is written to, then one frame of its samples, as
  * integers or for 14 as floats. A frame of output 0 prints its two tap
  * samples the same way; a frame of a later output is held for the next one.
+ * A line "f <unit> <byte> <value>" sets a byte of that unit's sub-MCU frame
+ * instead, opening its link; no link is open at the start.
  */
 #include "../linux/standin/kinds/alsa.c"
 
@@ -24,6 +26,13 @@ void standin_log(const char *fmt, ...)
     va_start(ap, fmt);
     vfprintf(stderr, fmt, ap);
     va_end(ap);
+}
+
+static int frames[8][STANDIN_FRAME_MAX];
+
+int standin_frame_byte(unsigned unit, unsigned at)
+{
+    return frames[unit][0] < 0 ? -1 : frames[unit][at];
 }
 
 const StandinRow *standin_row(const char *kind)
@@ -101,14 +110,30 @@ int main(int argc, char **argv)
     for (int i = 4; i < argc; i++) {
         snprintf(row.args + strlen(row.args), sizeof(row.args) - strlen(row.args), "%s ", argv[i]);
     }
+    for (int u = 0; u < 8; u++) {
+        frames[u][0] = -1;
+    }
     tap_mix(&row);
     while (fgets(line, sizeof(line), stdin)) {
-        unsigned o = atoi(strtok(line, " \n"));
-        char *word = strtok(NULL, " \n");
+        unsigned o, unit;
+        int at, val;
+        char *word;
+
+        if (line[0] == 'f') {
+            sscanf(line + 1, "%u %i %i", &unit, &at, &val);
+            if (frames[unit][0] < 0) {
+                memset(frames[unit], 0, sizeof(frames[unit]));
+            }
+            frames[unit][at] = val;
+            continue;
+        }
+        o = atoi(strtok(line, " \n"));
+        word = strtok(NULL, " \n");
 
         for (unsigned c = 0; c < output_channels[o] && word; c++, word = strtok(NULL, " \n")) {
             put(frame + c * tap_bytes, word);
         }
+        tap_gains();
         if (o > 0) {
             hold(o, frame, 1, 1);
             continue;

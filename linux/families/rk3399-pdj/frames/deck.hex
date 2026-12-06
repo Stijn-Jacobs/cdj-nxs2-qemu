@@ -1,7 +1,9 @@
 # A deck MCU's idle frame (/dev/subucom_spi5.0 left, spi2.0 right), up to its
 # CRC; the rest is zero.
 # 0x00 0x01   firmware version, non-zero
-# 0x09        jog flags: bit 2, the platter at rest
+# 0x09        jog flags: bit 2, the direction (set = forward; clear negates
+#             the platter speed); bit 1, the jog control's first state
+#             (inferred to be touch), clear
 # 0x0c-0x0d   jog period 0xffff: stopped (0 reads as a fast reverse spin)
 # 0x10-0x13   the two sliders, 10 bits each (low byte, then 2 high bits): centred
 02 01 00 00 00 00 00 00  00 04 00 00 ff ff 00 00

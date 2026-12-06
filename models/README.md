@@ -16,7 +16,7 @@ of their own. The default is `cdj2000nxs2`.
 | `cdj350.conf` | CDJ-350 | SH7263 | v1.14, `C350MAIN.UPD` | experimental |
 | `cdj900.conf` | CDJ-900 | SH7763 | v4.32, four `C900*.UPD` files | experimental |
 | `cdj2000.conf` | CDJ-2000 | SH7763 | v4.33, four `C2K*.UPD` files | supported |
-| `cdj3000x.conf` | CDJ-3000X | RK3399 | v1.40, `CDJ3000Xv140.UPD` (encrypted: your own key) | experimental |
+| `cdj3000x.conf` | CDJ-3000X | RK3399 | v1.70, `CDJ3000Xv170.UPD` (encrypted: your own key) | experimental |
 | `xdjaz.conf` | XDJ-AZ | RK3399 | v2.00, `XDJAZv200.UPD` (encrypted: your own key) | experimental |
 | `xdjrx3.conf` | XDJ-RX3 | i.MX6 | v1.20, `XDJRX3.UPD` (encrypted: your own key) | experimental |
 | `xdjxz.conf` | XDJ-XZ | i.MX6 | v1.26, `XDJXZ.UPD` (encrypted: your own key) | experimental |
@@ -40,9 +40,9 @@ and how the emulator runs it.
 | `MODEL_MAIN_MACHINE` | QEMU machine for the MAIN board (`-M`) |
 | `MODEL_GUI_MACHINE` | QEMU machine for the GUI board; empty while the model boots MAIN alone |
 | `MODEL_EXTRACT` | where the images are installed, relative to the repository |
-| `MODEL_FW_VERSION` | the one update version every firmware address is for |
+| `MODEL_FW_VERSION` | the one update version every firmware address is for. On a Linux player it is the tested version, not the only one: any official firmware the user brings is installed |
 | `MODEL_UPD` | the update file names; several names mean one file per section, in section order |
-| `MODEL_UPD_SHA256` | their SHA-256s, in the same order |
+| `MODEL_UPD_SHA256` | their SHA-256s, in the same order. On an SH player a non-matching update is refused (unless `--any-firmware`); on a Linux player it is a tested reference, so a non-matching but unpackable update installs with a warning |
 | `MODEL_MAIN_SECTION`, `MODEL_GUI_SECTION` | which section holds MAIN and the GUI image |
 | `MODEL_MAIN_LZSS` | offset of MAIN's LZSS stream in the S-record image (after its 4-byte length) |
 | `MODEL_MAIN_PACKED` | the image in `extract/` the `lzss_decode` step decodes, the offset of the stream in it and, optionally, the offset where decoding stops, where that is not the MAIN section's S-record image at `MODEL_MAIN_LZSS` |

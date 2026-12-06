@@ -4,6 +4,11 @@ reads, and prove each one against its known SHA-256. What the update is, how
 it unpacks and what comes out are in the model's profile (models/<id>.conf);
 the default model is the CDJ-2000NXS2 v1.87 (C2KNXS2.UPD).
 
+For a Linux player the pinned version is a tested reference, not a gate: any
+official firmware that unpacks is installed, with a warning when it is not the
+tested version. An SH player takes only its pinned version unless --any-firmware
+is given.
+
 Only the update is needed, never a device dump.
 
 By default everything is written to a NEW directory and nothing in the
@@ -208,20 +213,33 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
     if len(m.upd) != len(m.upd_sha256):
         raise FirmwareError("models/%s.conf: MODEL_UPD and MODEL_UPD_SHA256 differ in length" % m.id)
     upd_files = _upd_files(m, upd)
+    # A Linux player accepts any official firmware the user supplies: its code
+    # is not hard-pinned to one build the way the SH players' addresses are, so
+    # a non-matching but unpackable update is installed anyway. The version pin
+    # stays a tested reference -- still verified and warned about, never a gate.
+    # --any-firmware does the same for every model, including the SH players.
+    accept_any = any_firmware or m.is_linux
     unofficial = []
     for f, want in zip(upd_files, m.upd_sha256):
         got = sha256(f)
         if got == want:
             continue
-        if not any_firmware:
+        if not accept_any:
             raise FirmwareError(
                 "%s is not the %s v%s update (sha256 %s, want %s).\n"
                 "Only v%s is supported: every address in the model and the harness is for it.\n"
                 "To try this file anyway: --any-firmware (unsupported)."
                 % (f, m.title, m.fw_version, got, want, m.fw_version))
         labels = ", ".join("Ver" + v for v in version_labels(f)) or "no version label"
-        unofficial.append("%s is not the %s v%s update (sha256 %s; labels in the file: %s)"
-                          % (os.path.basename(f), m.title, m.fw_version, got[:12], labels))
+        warning = ("%s is not the tested %s firmware (v%s). It will be unpacked and run, but "
+                   "version-specific code (audio block size, panel frames, boot patches) is built for "
+                   "v%s, so audio or boot may not work on this version (sha256 %s; labels in the file: %s)."
+                   % (os.path.basename(f), m.title, m.fw_version, m.fw_version, got[:12], labels))
+        unofficial.append(warning)
+        # A SH player reaches this only through --any-firmware, where the user
+        # opted in; a Linux player reaches it by default, so say it loudly too.
+        if not any_firmware:
+            sys.stderr.write("WARNING: " + warning + "\n")
     # A folder nobody named is removed once its images are installed, or when
     # the run fails: it can hold decrypted firmware.
     made_out = not out
@@ -303,7 +321,7 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
             got = sha256(p)
             if got == want:
                 say("  PASS  %-26s %s" % (rel, got))
-            elif any_firmware:
+            elif accept_any:
                 say("  DIFF  %-26s %s (supported: %s)" % (rel, got, want[:12]))
                 differ.append(os.path.basename(rel))
             else:
@@ -312,7 +330,7 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
         say("")
         if fail:
             raise FirmwareError("at least one image %s; nothing installed."
-                                % ("is missing" if any_firmware else "does not match"))
+                                % ("is missing" if accept_any else "does not match"))
         if differ:
             unofficial.append("images that differ from the supported update: %s" % " ".join(differ))
             say("WARNING: " + unofficial[-1])
@@ -320,7 +338,7 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
         if not install_to:
             say("%s. To use them:  %s --model %s --install%s %s"
                 % ("all images produced" if unofficial else "all images match", prog or "prepare_firmware", m.id,
-                   " --any-firmware" if unofficial else "", upd))
+                   " --any-firmware" if unofficial and not m.is_linux else "", upd))
             say("(or copy the images from %s/extract/ into the repository's %s/ by hand)" % (out, m.extract))
             keep = True
             return out

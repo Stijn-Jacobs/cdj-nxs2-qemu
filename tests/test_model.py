@@ -179,6 +179,15 @@ def test_the_cdj3000_takes_its_kernel_from_the_rk3399_image_inside_its_update():
     assert (m.screen, m.usb) == ("1280x800", ("usb1", "/media/usb/sda1"))
 
 
+def test_the_opusquad_runs_on_the_xdjaz_family_with_its_own_patches():
+    m = model.load("opusquad")
+    assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "rk3399-pdj", "RK3399")
+    assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload"])
+    assert m.linux_kernel == model.load("xdjaz").linux_kernel
+    assert (m.screen, m.usb, m.listed) == ("1280x800", ("usb1", "/media/usb/sda1"), False)
+    assert {"opus_block", "opus_standby", "opus_vsync"} <= set(m.standins)
+
+
 def test_the_xdjxz_is_a_linux_player_whose_root_file_system_is_in_its_update():
     m = model.load("xdjxz")
     assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "imx6-pdj", "i.MX6")
@@ -198,6 +207,16 @@ def test_the_other_imx6_players_share_the_xdjxz_family(mid, revision, screen):
     assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs", "bootlogo"])
     assert (m.linux_rootfs, m.linux_kernel) == (model.load("xdjxz").linux_rootfs, "images/uImage")
     assert (m.board_revision, m.screen, m.images) == (revision, screen, ("initramfs.cpio", "bootlogo.ppm"))
+
+
+def test_the_xdjrx_keeps_its_player_and_settings_in_their_own_tarballs():
+    m = model.load("xdjrx")
+    assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "imx6-pdj", "i.MX6")
+    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs", "bootlogo"])
+    assert m.linux_rootfs == ["images/rootfs.cramfs:/", "images/pioneer.tar.gz:/root", "images/gui.tar.gz:/root/gui",
+                              "images/data.tar.gz:/root/rbp", "images/user.tar.gz:/root/user"]
+    assert (m.player, m.board_revision, m.screen) == ("/root/pioneer/rbp", "63612", "800x480")
+    assert "touch" not in m.standins
 
 
 def test_a_profile_overrides_its_family(tmp_path, monkeypatch):

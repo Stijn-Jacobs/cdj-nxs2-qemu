@@ -1,4 +1,21 @@
-# The mixer MCU's idle frame (/dev/subucom_spi3.0), up to its CRC.
+# The mixer MCU's idle frame (/dev/subucom_spi3.0), up to its CRC: a unit at
+# rest with every control where a DJ leaves it, so both decks are heard.
 # 0x00-0x03   firmware versions, non-zero
 # 0x06        bit 3: a button that reads active low, released
-03 01 02 01 00 00 08
+# The analogue controls are 10-bit readings, a top byte and two low bits
+# packed with others' (the player's parsers 0x22C10E8, 0x22C1D74, 0x22C1270,
+# 0x22C1320, 0x22C13D0 take them as top << 2 | low, unscaled):
+# 0x0a-0x0e   channel faders 1-4, their low bits in 0x0e: full up (1023)
+# 0x0f 0x10   crossfader, low bits 0x10 1:0: centre (512)
+# 0x24-0x37   per channel trim, EQ hi/mid/low (+4 low bits): centre
+# 0x38-0x3c   master level and EQ hi/mid/low: centre
+# 0x3d-0x41   COLOR 1-4: centre
+# 0x42-0x4b   mic EQs centre, beat FX level/depth and booth at 0
+# 0x4c 0x4d   headphones mixing and level: centre
+# 0x4e        colour FX parameter: centre
+03 01 02 01 00 00 08 00  00 00 ff ff ff ff ff 80
+00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+00 00 00 00 80 80 80 80  00 80 80 80 80 00 80 80
+80 80 00 80 80 80 80 00  80 80 80 80 00 80 80 80
+80 00 80 80 80 00 00 80  80 80 00 00 80 80 80 00
+00

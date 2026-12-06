@@ -15,6 +15,11 @@
  *                      0 when left out. Pairs past the first output's
  *                      channels are left out, so a 2-channel output on the
  *                      same row is copied as without it
+ *   fader=<level>,...  optional: a gain on each mix= pair in turn (on channels
+ *                      0-1 without mix=), from a 10-bit control in a sub-MCU
+ *                      frame, for a player whose hardware mixer applies its
+ *                      channel faders after it: 1023 is unity, 0 silence
+ *   master=<level>     optional: a gain on the whole tap, unity at 512
  *   min_period=<n>     optional: period size requests below n frames are
  *                      raised to n
  *   rate=<Hz>          optional: the rate every rate request is set to
@@ -28,6 +33,11 @@
  *   max_channels=<n>   optional: the most channels the player is told a PCM
  *                      has (a null PCM has no limit, and the player sizes its
  *                      channel lists by it)
+ *
+ * A <level> is <unit>:<top>:<low>:<shift>, read live from the frame the
+ * framelink row of that unit serves: (byte top << 2) | (byte low >> shift & 3).
+ * While no link of the unit is open the gain is unity, so a single-deck player
+ * on the same row is copied byte for byte.
  *
  * Writes are paced to wall-clock time at the configured rate, because the
  * null PCM takes audio as fast as it comes and the player's transport clock
@@ -45,6 +55,7 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -209,26 +220,96 @@ static void *tap_pcm;
 static int tap_off, tap_format, tap_width;
 static unsigned tap_bytes;
 
+typedef struct {
+    int unit, top, low, shift;
+} TapLevel;
+
 /* The row's mix= pairs: [<output>:]<first channel>; channels 0-1 of the first output without it. */
 static struct {
     unsigned output, channel;
-} tap_pair[TAP_PAIRS_MAX];
+    TapLevel fader;
+    double gain;
+} tap_pair[TAP_PAIRS_MAX] = { { .fader.unit = -1, .gain = 1 } };
 static unsigned tap_pairs = 1;
+static TapLevel tap_master = { .unit = -1 };
+static double tap_master_gain = 1;
+
+static TapLevel level_parse(const char *s)
+{
+    TapLevel l = { .unit = -1 };
+
+    if (sscanf(s, "%i:%i:%i:%i", &l.unit, &l.top, &l.low, &l.shift) != 4) {
+        l.unit = -1;
+    }
+    return l;
+}
+
+/* A level's reading, or -1 while its unit's link is not open. */
+static int level_read(const TapLevel *l)
+{
+    int top = l->unit < 0 ? -1 : standin_frame_byte(l->unit, l->top);
+    int low = top < 0 ? -1 : standin_frame_byte(l->unit, l->low);
+
+    return low < 0 ? -1 : top << 2 | (low >> l->shift & 3);
+}
+
+/*
+ * The faders' law is a square of their travel, close to the middle channel
+ * fader curve of Pioneer's mixers: -12 dB at half travel, -24 dB at a quarter,
+ * silence at the bottom. MASTER LEVEL follows the same law with unity at its
+ * centre, where the idle frame leaves it, so the tap plays as loud as it did
+ * before the faders were applied, and full turn is +12 dB. A fader whose top
+ * byte is 0 is closed, whatever its low bits read, as a DJ mixer's fader cuts
+ * at the bottom of its travel: a controller that sets only the top byte
+ * leaves the idle low bits behind.
+ */
+static void tap_gains(void)
+{
+    int v;
+
+    for (unsigned p = 0; p < tap_pairs; p++) {
+        v = level_read(&tap_pair[p].fader);
+        tap_pair[p].gain = v < 0 ? 1 : v < 4 ? 0 : (v / 1023.0) * (v / 1023.0);
+    }
+    v = level_read(&tap_master);
+    tap_master_gain = v < 0 ? 1 : (v / 512.0) * (v / 512.0);
+}
+
+static int tap_gained(void)
+{
+    int gained = tap_master.unit >= 0;
+
+    for (unsigned p = 0; p < tap_pairs; p++) {
+        gained |= tap_pair[p].fader.unit >= 0;
+    }
+    return gained;
+}
 
 static void tap_mix(const StandinRow *row)
 {
-    char list[64], *end;
+    char list[64], faders[128], master[32], *end;
+    const char *fader = faders;
 
+    if (!standin_arg(row, "fader", faders, sizeof(faders))) {
+        faders[0] = 0;
+    }
+    if (standin_arg(row, "master", master, sizeof(master))) {
+        tap_master = level_parse(master);
+    }
     if (!standin_arg(row, "mix", list, sizeof(list))) {
+        tap_pair[0].fader = level_parse(fader);
         return;
     }
     tap_pairs = 0;
     for (const char *c = list; *c && tap_pairs < TAP_PAIRS_MAX; c = end + (*end == ',')) {
         unsigned long output = 0, channel = strtoul(c, &end, 0);
+        TapLevel level = level_parse(fader);
 
         if (end == c) {
             break;
         }
+        fader += strcspn(fader, ",");
+        fader += *fader == ',';
         if (*end == ':') {
             output = channel;
             c = end + 1;
@@ -236,7 +317,9 @@ static void tap_mix(const StandinRow *row)
         }
         if (output < TAP_OUTPUTS_MAX && (output > 0 || channel + 1 < output_channels[0])) {
             tap_pair[tap_pairs].output = output;
-            tap_pair[tap_pairs++].channel = channel;
+            tap_pair[tap_pairs].channel = channel;
+            tap_pair[tap_pairs].fader = level;
+            tap_pair[tap_pairs++].gain = 1;
         }
     }
 }
@@ -267,7 +350,8 @@ static int tap_open(const StandinRow *row, void *pcm)
     tap_mix(row);
     tap_format = format;
     tap_width = format_width(format);
-    if (tap_pairs > 1 && format != FORMAT_FLOAT_LE && (format_signed(format) != 1 || format_little(format) != 1)) {
+    if ((tap_pairs > 1 || tap_gained()) && format != FORMAT_FLOAT_LE &&
+        (format_signed(format) != 1 || format_little(format) != 1)) {
         standin_log("standin tap: format %d cannot be mixed\n", format);
         return -1;
     }
@@ -346,7 +430,8 @@ static double pairs_sum(unsigned o, const void *buf, int interleaved, long frame
 
     for (unsigned p = 0; p < tap_pairs; p++) {
         if (tap_pair[p].output == o && tap_pair[p].channel + 1 < output_channels[o]) {
-            sum += sample_get(sample_at(buf, interleaved, output_channels[o], frame, tap_pair[p].channel + side));
+            sum += tap_pair[p].gain *
+                   sample_get(sample_at(buf, interleaved, output_channels[o], frame, tap_pair[p].channel + side));
         }
     }
     return sum;
@@ -377,17 +462,19 @@ static void hold(unsigned o, const void *buf, int interleaved, long frames)
 static void tap_fill(uint8_t *out, const void *buf, int interleaved, long first, long n)
 {
     long taken = n < held_frames ? n : held_frames;
+    int copy = tap_pairs == 1 && tap_pair[0].output == 0 && tap_pair[0].gain == 1 && tap_master_gain == 1;
 
     for (long i = 0; i < n; i++) {
         for (unsigned side = 0; side < 2; side++) {
             uint8_t *to = out + (2 * i + side) * tap_bytes;
 
-            if (tap_pairs == 1 && tap_pair[0].output == 0) {
+            if (copy) {
                 memcpy(to, sample_at(buf, interleaved, output_channels[0], first + i, tap_pair[0].channel + side),
                        tap_bytes);
                 continue;
             }
-            sample_put(to, pairs_sum(0, buf, interleaved, first + i, side) + (i < taken ? held[2 * i + side] : 0));
+            sample_put(to, tap_master_gain *
+                               (pairs_sum(0, buf, interleaved, first + i, side) + (i < taken ? held[2 * i + side] : 0)));
         }
     }
     memmove(held, held + 2 * taken, (held_frames - taken) * 2 * sizeof(*held));
@@ -407,12 +494,14 @@ static void tap(const StandinRow *row, unsigned o, void *pcm, const void *buf, i
         if (!output_channels[o] && pcm_layout(pcm, &output_channels[o]) != tap_format) {
             output_channels[o] = 0;
         }
+        tap_gains();
         hold(o, buf, interleaved, frames);
         return;
     }
     if (tap_off || frames <= 0 || (!tap_pcm && tap_open(row, pcm))) {
         return;
     }
+    tap_gains();
     while (done < frames) {
         long n = frames - done < TAP_CHUNK ? frames - done : TAP_CHUNK, ret;
 

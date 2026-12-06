@@ -25,6 +25,49 @@ deck it drives it for, and the shape it has on the panel: a key (`rect` or
 `circle`), a `knob`, a `fader` (from the end that reads 0 to the full one), a
 `jog` or an `encoder`. A key with a `lamp` lights while the player's LAMPS role
 of that name is on in its deck's lamp frame.
+
+The console format, every length in millimetres from the chassis' top left
+and every text size in face units (3 a millimetre; 6-8 reads like the
+hardware's print):
+
+  size, screen          the chassis, and the screen's glass (the guest's
+                        `touch` size is fitted into it at its own aspect)
+  bezel                 the gloss frame's width round the glass, default 4
+  plates                [x0, y0, x1, y1] or {"box": [...], "material": m,
+                        "radius": r}; m is matte (default), brushed, gunmetal
+                        or gloss, all lit from the face's top left
+  sections              {"box": [...], "title": "MIC", "size": 7}: a printed
+                        outline with its title in a gap in the top line
+  print                 [x, y, text, size] or [x, y, text, size, style]:
+                        style "bold", "dim" or "bold dim"; "\n" breaks lines
+  name                  [x, y, size]: the model's name, bold
+  rules                 printed polylines; brackets are rules too
+  pills, frames         [x, y, text] or [x, y, text, size]: a word on a pale
+                        plate, or in a printed outline
+  recesses              [x0, y0, x1, y1]: a stadium well a key pair sits in
+  meters                [x0, y0, x1, y1, n]: n LED segments, along the long
+                        side, green to red, unlit
+  ports                 [x0, y0, x1, y1]: a USB-A socket
+  strips                [x0, y0, x1, y1]: a touch strip
+
+A control is drawn by its shape and `kind`:
+  rect/circle keys      art.py's key looks (src, ring, dome, loop, big,
+                        chrome, call ...) and three more: `soft` (a backlit
+                        rubber key with its label or `symbol`), `button` (the
+                        same, round) and `rubber` (a performance pad lit in
+                        its `color`). `color` is a layout.py colour name or
+                        [r, g, b]; `font` its label's size.
+  knob                  [cx, cy, r]: a knurled cap with a pointer, its scale
+                        of dots; kind `color` is the large silver-topped one.
+  fader                 its line and `cap` [across, along]; `ticks` n lines
+                        across it, `numbers` printed beside them from the 0
+                        end; kind `tempo` is a tempo slider in its plate.
+  jog, encoder          [cx, cy, r]: the platter in its surround, an
+                        endless knob.
+Every knob and fader starts at `rest`, its share of its travel (0-1), drawn
+and held there until it is moved, so it should be where the player's own
+idle reading puts it. A control without an `action` is drawn but does
+nothing: a part the player has but the face does not drive yet.
 """
 
 import importlib
@@ -143,6 +186,8 @@ class Control:
     lamp: str = ""                  # the player's LAMPS role that lights it
     rest: float = 0.0               # a level's share of its travel until it is moved: the idle frame's
     cap: tuple = (10.0, 6.0)        # a fader cap's width across its line and length along it
+    ticks: int = 0                  # a fader's scale lines
+    numbers: tuple = ()             # printed beside them, from the 0 end
 
     @property
     def name(self):
@@ -189,9 +234,19 @@ class Console:
     actions: str                    # the player whose actions module the controls name
     tag: str                        # the panel port's deck tags: <tag>1 left, <tag>2 right
     controls: list
-    plates: list                    # the sections' plates
-    printed: list                   # x, y, text, size
+    plates: list                    # box, material, radius
+    printed: list                   # x, y, text, size, style
     rules: list                     # polylines
+    parts: list = ()                # controls drawn but not driven
+    bezel: float = 12.0
+    sections: list = ()             # box, title, size
+    pills: list = ()                # x, y, text, size
+    frames: list = ()               # x, y, text, size
+    recesses: list = ()
+    meters: list = ()               # box, segments
+    ports: list = ()
+    strips: list = ()
+    name: tuple | None = None       # x, y, size
 
     @property
     def frame(self):
@@ -246,19 +301,40 @@ SHAPES = ("rect", "circle", "knob", "fader", "jog", "encoder")
 
 def _control(c):
     shape = next(s for s in SHAPES if s in c)
-    return Control(c["action"], c.get("deck", 1), shape, _units(c[shape]), label=c.get("label", ""),
-                   kind=c.get("kind", "rect"), color=c.get("color", ""), symbol=c.get("symbol", ""),
+    kind = c.get("kind", "rect" if shape in ("rect", "circle") else "")
+    return Control(c.get("action", ""), c.get("deck", 1), shape, _units(c[shape]), label=c.get("label", ""),
+                   kind=kind, color=c.get("color", ""), symbol=c.get("symbol", ""),
                    font=c.get("font", 9), lamp=c.get("lamp", ""), rest=c.get("rest", 0.0),
-                   cap=_units(c.get("cap", Control.cap)))
+                   cap=_units(c.get("cap", Control.cap)), ticks=c.get("ticks", 0),
+                   numbers=tuple(c.get("numbers", ())))
+
+
+def _plate(p):
+    if isinstance(p, dict):
+        return _units(p["box"]), p.get("material", "matte"), p.get("radius", 3) * UNITS_PER_MM
+    return _units(p), "matte", 3 * UNITS_PER_MM
+
+
+def _word(t, size=7.5):
+    return _units(t[:2]) + (t[2], t[3] if len(t) > 3 else size)
 
 
 def _load_console(d):
+    controls = [_control(c) for c in d["controls"]]
     return Console(
         title=d["title"], size=_units(d["size"]), screen=_units(d["screen"]), touch=tuple(d["touch"]["size"]),
-        actions=d["actions"], tag=d["tag"], controls=[_control(c) for c in d["controls"]],
-        plates=[_units(box) for box in d.get("plates", [])],
-        printed=[_units(t[:2]) + (t[2], t[3]) for t in d.get("print", [])],
-        rules=[[_units(pt) for pt in line] for line in d.get("rules", [])])
+        actions=d["actions"], tag=d["tag"], controls=[c for c in controls if c.action],
+        parts=[c for c in controls if not c.action],
+        plates=[_plate(p) for p in d.get("plates", [])],
+        printed=[_units(t[:2]) + (t[2], t[3], t[4] if len(t) > 4 else "") for t in d.get("print", [])],
+        rules=[[_units(pt) for pt in line] for line in d.get("rules", [])],
+        bezel=d.get("bezel", 4) * UNITS_PER_MM,
+        sections=[(_units(s["box"]), s.get("title", ""), s.get("size", 7)) for s in d.get("sections", [])],
+        pills=[_word(t) for t in d.get("pills", [])], frames=[_word(t) for t in d.get("frames", [])],
+        recesses=[_units(box) for box in d.get("recesses", [])],
+        meters=[(_units(m[:4]), m[4]) for m in d.get("meters", [])],
+        ports=[_units(box) for box in d.get("ports", [])], strips=[_units(box) for box in d.get("strips", [])],
+        name=_units(d["name"][:2]) + (d["name"][2],) if "name" in d else None)
 
 
 def _own(model, ref):

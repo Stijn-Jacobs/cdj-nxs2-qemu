@@ -194,6 +194,12 @@ virtual hardware. The plan:
 - **Bring your own key.** These updates are encrypted. `--key` takes your own
   key file; setup uses it only while unpacking, and never stores or copies it.
   As with the SH players, nothing from Pioneer is in this repository.
+- **Any official firmware.** Firmware version matters less here than on the SH
+  players, whose addresses are pinned to one build, so setup takes any official
+  update you bring, not only the version in the table. The named version is the
+  one we test; a different one is unpacked and run with a warning that
+  version-specific code (audio block size, panel frames, boot patches) may not
+  fully work on it. A file that will not unpack still fails.
 
 A Linux profile sets `MODEL_LAUNCH=vm`, and `start.sh`, `setup.sh` and the
 USB stick builder stay the same.
@@ -210,7 +216,7 @@ USB stick builder stay the same.
 | player | firmware | state |
 |---|---|---|
 | XDJ-AZ | 2.00 | experimental: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on Linux and Windows hosts; macOS untested) |
-| CDJ-3000X | 1.40 | experimental: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested) |
+| CDJ-3000X | 1.70 | experimental: boots to the player screen, loads a track from the USB stick and plays it in real time with sound (measured on a Linux host; Windows and macOS untested) |
 | OPUS-QUAD | | planned; very likely this family, not yet confirmed |
 
 The XDJ-AZ is the first Linux player. Its whole system, root file system

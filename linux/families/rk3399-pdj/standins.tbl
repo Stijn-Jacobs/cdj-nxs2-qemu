@@ -16,8 +16,17 @@ subucom          /dev/subucom_spi5.0          framelink  unit=0 size=0x98 crc=0x
 subucom          /dev/subucom_spi2.0          framelink  unit=1 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d
 subucom          /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x1c idle=frames/erp.hex lamps=az:0x08:0x38
 subucom          /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x60 idle=frames/mixer.hex
-# The CDJ-3000X has one link, for the whole panel: 64-byte frames.
-subucom_3000x    /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x3e idle=frames/erp3000x.hex
+# The CDJ-3000X has one link, for the whole panel: 64-byte frames. The
+# player's frames back carry its lamps, sent to the panel port whole.
+subucom_3000x    /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x3e idle=frames/erp3000x.hex lamps=x3:0x00:0x3e
+# The OPUS-QUAD's four, on the same devices, with its own frame sizes and CRC
+# places (EP136 v1.32 seals its own frames there, and checks the MCUs'): the
+# deck MCUs 192 bytes with the CRC at 0x16, the ErP's at 0x2c, the mixer's at
+# 0x64.
+subucom_opus     /dev/subucom_spi5.0          framelink  unit=0 size=0xc0 crc=0x16 idle=frames/deck.hex rest=0x09,0x0c,0x0d
+subucom_opus     /dev/subucom_spi2.0          framelink  unit=1 size=0xc0 crc=0x16 idle=frames/deck.hex rest=0x09,0x0c,0x0d
+subucom_opus     /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x2c idle=frames/erp.hex
+subucom_opus     /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x64 idle=frames/mixer.hex
 # Changes to those frames from the host, on the virtio-serial port the
 # launcher opens: lines "<unit> <byte> <bit> <0|1>", or a controller
 # bridge's "<tag> <field>:<val>:<op>", whose field letters a player's own
@@ -25,6 +34,8 @@ subucom_3000x    /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x
 # 0x10+n right), d<off> the deck's own MCU, m<off> the mixer MCU.
 panel            /dev/virtio-ports/cdj.panel  panel
 panel_xdjaz      /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x10 d=0:1 m=3
+# The CDJ-3000X's: e<off> byte <off> of its one frame.
+panel_3000x      /dev/virtio-ports/cdj.panel  panel      e=2
 # GPIO inputs idle high: the USB over-current lines are active low.
 gpiodrv          /dev/gpiodrv                 gpio       byte0=1
 # The vendor kernel's /proc/udev_<name> mailboxes, which its udev rules write
@@ -36,10 +47,15 @@ udev             /proc/udev_*                 mailbox    dir=/run/cdj
 # it). The XDJ-AZ writes deck 1 to channels 0-1 and deck 2 to 2-3 for its
 # hardware mixer, so both pairs are summed into the virtio sound card; the
 # single-deck players' 2 channels have no pair at 2 and are copied as they
-# are. The card is opened with 100 ms of buffer. Writes are paced to
-# wall-clock time, because the player's transport follows its audio device.
-# The card fails with I/O errors on periods below 1024 frames.
-alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2
+# are. That mixer also applies channel faders 1 and 2 (mixer frame 0x0a and
+# 0x0b, low bits 0x0e 7:6 and 5:4) and MASTER LEVEL (0x38, low bits 0x3c 7:6),
+# read live from the mixer link; a player without that link is copied
+# unchanged. The crossfader is not applied: its channel assign is a player
+# setting that the mixer frame does not carry. The card is opened with 100 ms
+# of buffer. Writes are paced to wall-clock time, because the player's
+# transport follows its audio device. The card fails with I/O errors on
+# periods below 1024 frames.
+alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2 fader=3:0x0a:0x0e:6,3:0x0b:0x0e:4 master=3:0x38:0x3c:6
 #
 # XDJ-AZ EP147 v2.00 code patches, applied only where the instruction before
 # the site and the one at it are as listed (prev, old), so another build is
@@ -82,6 +98,13 @@ c3000_vsync      -                            patch      at=0x18b8124 prev=0x17f
 c3000_vsync      -                            patch      at=0x18b8864 prev=0x910243f8 old=0x9120c37b new=0x1400004e
 c3000_vsync      -                            patch      at=0x18b8860 prev=0x90002bdb old=0x910243f8 new=0x9406078c
 c3000_vsync      -                            patch      at=0x18b885c prev=0xd65f03c0 old=0x90002bdb new=0x9101e3e0
+#
+# OPUS-QUAD EP136 v1.32: the XDJ-AZ's three patches, at the same
+# instructions. Its standby request has a nop before it, not the AZ's branch.
+opus_block       -                            patch      at=0x15ee4cc prev=0xf2e81ca2 old=0x52800803 new=0x52804003
+opus_standby     -                            patch      at=0x1dd8ca0 prev=0xd503201f old=0xa9b37bfd new=0xd65f03c0
+opus_vsync       -                            patch      at=0x1ce5a78 prev=0x910123f4 old=0x90002be1 new=0x17fffffa
+opus_vsync       -                            patch      at=0x1ce5a74 prev=0xd65f03c0 old=0x910123f4 new=0x2f00e408
 #
 # rekordbox OneLibrary sticks: the player's key for exportLibrary.db comes
 # from a file each unit is given at the factory, so on media under these

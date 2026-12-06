@@ -70,6 +70,10 @@ extern const StandinKind standin_i2creg;
 extern const StandinKind standin_console;
 extern const StandinKind standin_mem;
 extern const StandinKind standin_fbdev;
+extern const StandinKind standin_tsc;
+
+/* Byte `at` of the frame a sub-MCU unit's link now returns; -1 while no link of that unit is open. */
+int standin_frame_byte(unsigned unit, unsigned at);
 
 const char *standin_mailbox(const char *path, char *buf, size_t len, int *flags);
 void standin_patch_all(void);

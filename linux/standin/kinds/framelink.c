@@ -171,6 +171,22 @@ static void put(unsigned unit, unsigned at, long val, const char *op)
     pthread_mutex_unlock(&frame_lock);
 }
 
+int standin_frame_byte(unsigned unit, unsigned at)
+{
+    int v = -1;
+
+    pthread_mutex_lock(&frame_lock);
+    for (int fd = 0; fd < STANDIN_MAX_FD && v < 0; fd++) {
+        StandinDev *d = standin_devs[fd];
+
+        if (d && d->kind == &standin_framelink && d->unit == unit && at < d->crc_len) {
+            v = d->rx[at];
+        }
+    }
+    pthread_mutex_unlock(&frame_lock);
+    return v;
+}
+
 /* The unit a field letter names for one deck, moving `at` to that deck's bytes. */
 static int field_unit(char field, int right, int *at)
 {

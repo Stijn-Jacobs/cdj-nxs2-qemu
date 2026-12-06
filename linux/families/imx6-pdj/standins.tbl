@@ -20,6 +20,10 @@ subucom          /dev/subucom_spi_rdy1.0      framelink  unit=4 size=0x18 crc=0x
 # Changes to those frames from the host: lines "<unit> <byte> <bit> <0|1>"
 # on the virtio-serial port the launcher opens.
 panel            /dev/virtio-ports/cdj.panel  panel
+# The XDJ-XZ's fields (midi/xdjxz_actions.py): e the EUP frame, each deck's
+# block 0x0c bytes on from the left one's; m the mixer frame; j each deck's
+# jog CPU, the left deck's on spi_rdy2.0.
+panel_xdjxz      /dev/virtio-ports/cdj.panel  panel      e=0:0:0x0c m=2 j=3:4
 # GPIO inputs idle high. One that reads low reports USB over-current before
 # the panel thread runs, and the player waits for that thread forever.
 gpiodrv          /dev/gpiodrv                 gpio       byte0=1
@@ -66,6 +70,11 @@ subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x18 crc=0x
 # The touch controller and the USB audio gadget: the player sets them up by
 # ioctl, and the player stops when one of those fails.
 touch            /dev/tsc2007_2-0048          console    ioctl=1
+# The XDJ-XZ's touch screen on the same controller, driven from the virtual
+# machine's tablet: x and y are the player's own calibration for the TI
+# controller (TouchPanel::ti_tsc_ table, set up at 0x17498 in v1.26), whose
+# x runs from the screen's right edge.
+tsc2007          /dev/tsc2007_2-0048          tsc        screen=800x480 x=75:3904:1 y=88:3868
 usbaudio         /dev/paudiog0                console    ioctl=1
 # Their audio cards, picked by the board revision: the RX3's and the RX2's
 # three stereo outputs and an ESAI input card, the RR's two outputs. Told
@@ -73,3 +82,11 @@ usbaudio         /dev/paudiog0                console    ioctl=1
 alsa_cs4344      -                            alsa       card=cs4344audiorev8,esaics4344audio pcm=null tap=plughw:SoundCard,0 max_channels=2
 alsa_ak4384      -                            alsa       card=ak4384audiorev7,esaiak4384audio pcm=null tap=plughw:SoundCard,0 max_channels=2
 alsa_ak4382      -                            alsa       card=ak4382audiorev6 pcm=null tap=plughw:SoundCard,0 max_channels=2
+#
+# The XDJ-RX, on the same driver: one panel MCU for both decks and the mixer,
+# the EUP's 100-byte frame with its CRC word at 0x60, and no SUB MCU; its
+# jogs are kernel counters (the jog row). Its Apple coprocessor is on i2c-3,
+# and its one card, picked by name, has three stereo outputs.
+subucom_eup_xdjrx /dev/subucom_spi1.0         framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/xdjrx-eup.hex
+authchip_i2c3    /dev/i2c-3                   i2creg     regs=050102000000020000
+alsa_ak4387      -                            alsa       card=ak4387audio pcm=null tap=plughw:SoundCard,0 max_channels=2

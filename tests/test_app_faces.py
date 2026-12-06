@@ -871,3 +871,53 @@ def test_a_console_key_lights_from_its_decks_lamp_frame(az_app):
     view.link._feed("az2 state pnl " + bytes(0x38).hex())
     view.tick(time.monotonic())
     assert view.lit == set()
+
+
+# The XDJ-AZ's idle mixer frame: the channel faders full up, the beat FX level
+# and the booth level at 0, every other knob (and the crossfader) centred.
+AZ_AT_ZERO = {"beat_fx_level_depth", "booth_monitor"}
+
+
+def az_rest(action):
+    if action.endswith("_fader"):
+        return 1.0
+    return 0.0 if action in AZ_AT_ZERO else 0.5
+
+
+def test_every_az_knob_and_fader_starts_at_the_idle_reading(az_app):
+    view = az_app.decks[0]
+    levels = [c for c in view.face.controls if c.shape in ("knob", "fader")]
+    assert {c.action for c in levels} >= {"ch1_fader", "crossfader", "master_level", "headphones_level", "tempo"}
+    for c in levels:
+        assert c.rest == az_rest(c.action), c.name
+        assert view.levels[c.name].pos == c.rest, c.name
+
+
+def test_a_centred_knob_is_drawn_pointing_straight_up(az_app):
+    art = az_app.decks[0].art
+    step = round(0.5 * (art.KNOB_STEPS - 1))
+    assert math.degrees(art._knob_angle(step / (art.KNOB_STEPS - 1))) % 360 == pytest.approx(270)
+
+
+def test_grabbing_a_fader_at_rest_sends_the_idle_reading_and_a_drag_moves_its_field(az_app):
+    import xdjaz_actions
+
+    view = az_app.decks[0]
+    fader = control(view, "ch1_fader 1")
+    assert xdjaz_actions.resolve("ch1_fader").field == "m0x0a"
+    view.down(middle(view, fader, 1.0))
+    view.drag(middle(view, fader, 0.0))
+    view.drag(middle(view, fader, 1.0))
+    view.up((0, 0))
+    knob = control(view, "ch3_eq_mid 1")
+    view.down(middle(view, knob))
+    view.drag(middle(view, knob))
+    view.up((0, 0))
+    # 255 and 128 are the top eight bits of 1020 and 512 on the 10-bit reading.
+    assert view.sent == ["az1 m0x0a:255:w8", "az1 m0x0a:0:w8", "az1 m0x0a:255:w8", "az1 m0x30:128:w8"]
+
+
+def test_a_console_part_without_an_action_is_drawn_and_not_driven():
+    face = FACE.load("xdjaz")
+    assert face.parts and all(not p.action for p in face.parts)
+    assert all(c.action for c in face.controls)

@@ -86,7 +86,7 @@ emulated.
 | **CDJ-900** | [SH7763](docs/platforms.md#sh7763-family) | 4.32 | 🧪 Experimental |
 | **CDJ-850** | [SH7263](docs/platforms.md#sh7263-family) | 1.13 | 🧪 Experimental |
 | **CDJ-350** | [SH7263](docs/platforms.md#sh7263-family) | 1.14 | 🧪 Experimental |
-| **CDJ-3000X** | [RK3399](docs/platforms.md#rk3399-family) | 1.40 | 🧪 Experimental: plays in real time, no Pro DJ Link |
+| **CDJ-3000X** | [RK3399](docs/platforms.md#rk3399-family) | 1.70 | 🧪 Experimental: plays in real time, no Pro DJ Link |
 | **XDJ-AZ** | [RK3399](docs/platforms.md#rk3399-family) | 2.00 | 🧪 Experimental: plays in real time, no Pro DJ Link |
 | **XDJ-RX3** | [i.MX6](docs/platforms.md#imx6-family) | 1.20 | 🧪 Experimental: plays in real time, no Pro DJ Link or touch |
 | **XDJ-XZ** | [i.MX6](docs/platforms.md#imx6-family) | 1.26 | 🧪 Experimental: plays in real time, no Pro DJ Link or touch |
@@ -114,29 +114,30 @@ tempo and jog work; two of them link.
 | Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | · | · | · | · | · |
 | **Transport** | | | | | | | | | | | | | | | | |
 | PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | · | · |
+| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | · |
 | **Tempo** | | | | | | | | | | | | | | | | |
-| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | · | · | · | · |
-| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | ✅ | · | · | · | · | · | · |
+| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ⚠️<sup>2</sup> | · | · | · | · | · |
+| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | ✅ | ✅ | · | · | · | · | · |
 | **Jog** | | | | | | | | | | | | | | | | |
 | Pitch bend | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | · | · | · | · |
 | Vinyl / scratch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | · | · | · | · |
 | Needle search | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | · | ➖ | ➖ | · | · | · | · | · | · |
 | **Performance** | | | | | | | | | | | | | | | | |
-| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | · | ➖ | ➖ | · | · | · | · | · | · |
-| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | ✅ | · | · | · | · | · | · |
+| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | · | ➖ | ➖ | ✅ | · | · | · | · | · |
+| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | ✅ | ✅ | · | · | · | · | · |
 | Beat jump | ✅ | · | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | · | · | · | · | · | · |
 | Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ➖ | ➖ | ➖ | · | · | · | · | · | · |
 | **Interface** | | | | | | | | | | | | | | | | |
-| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ❌<sup>2</sup> | ❌<sup>2</sup> | · | · |
+| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ❌<sup>3</sup> | ✅ | · | · |
 | **Pro DJ Link** | | | | | | | | | | | | | | | | |
-| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ❌<sup>3</sup> | ❌<sup>3</sup> | ❌<sup>3</sup> | ❌<sup>3</sup> | ❌<sup>3</sup> | ❌<sup>3</sup> |
+| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ❌<sup>4</sup> | ❌<sup>4</sup> | ❌<sup>4</sup> | ❌<sup>4</sup> | ❌<sup>4</sup> | ❌<sup>4</sup> |
 
-Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33, CDJ-850 1.13, CDJ-350 1.14, CDJ-3000X 1.40, XDJ-AZ 2.00, XDJ-RX3 1.20, XDJ-XZ 1.26, XDJ-RR 1.08, XDJ-RX2 1.43.
+Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33, CDJ-850 1.13, CDJ-350 1.14, CDJ-3000X 1.70, XDJ-AZ 2.00, XDJ-RX3 1.20, XDJ-XZ 1.26, XDJ-RR 1.08, XDJ-RX2 1.43.
 
 1. Shows a playing-address bar, not a waveform.
-2. Not yet: the i.MX6 players' screen takes no input in the virtual machine.
-3. No Pro DJ Link network in the virtual machine yet (--net reaches only the internet).
+2. The app's tempo slider moves TEMPO, but its scale is not centred yet.
+3. Not yet: the i.MX6 players' screen takes no input in the virtual machine.
+4. No Pro DJ Link network in the virtual machine yet (--net reaches only the internet).
 
 </details>
 <!-- feature-matrix:end -->

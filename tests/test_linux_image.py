@@ -235,6 +235,7 @@ def test_every_players_name_has_glyphs():
     ("xdjrx3", [100, 104, 24, 24], [0x62, 0x1a, 0x16, 0x16]),
     ("xdjrx2", [100, 104], [0x62, 0x1a]),
     ("xdjrr", [100], [0x62]),
+    ("xdjrx", [100], [0x62]),
 ])
 def test_the_other_imx6_players_links_are_sealed_where_their_frames_put_the_crc(mid, sizes, crcs):
     m = model.load(mid)
@@ -268,7 +269,39 @@ def test_the_rx_mixers_idle_with_the_decks_selected_and_the_faders_up(mid):
     assert (u10(eup, 0x4a), u10(sub, 0x0e), u10(sub, 0x12), u10(sub, 0x16)) == (1023, 1023, 1023, 512)
 
 
+def test_the_xdjrx_mixer_idles_with_the_decks_selected_and_the_faders_up():
+    eup = idle_frames("xdjrx")["/dev/subucom_spi1.0"]
+    assert (eup[0x24 + 0xf], eup[0x34 + 0xf]) == (0x80, 0x80)
+    assert [u10(eup, ch + knob) for ch in (0x24, 0x34) for knob in (0, 2, 4, 6, 0xa)] == [512] * 10
+    assert (u10(eup, 0x2c), u10(eup, 0x3c), u10(eup, 0x4a), u10(eup, 0x4e)) == (1023, 1023, 1023, 512)
+
+
 def test_the_rr_mixer_idles_with_the_faders_up():
     eup = idle_frames("xdjrr")["/dev/subucom_spi1.0"]
     assert [u10(eup, ch + knob) for ch in (0x24, 0x30) for knob in (0, 2, 4, 6, 0xa)] == [512] * 10
     assert (u10(eup, 0x2c), u10(eup, 0x38), u10(eup, 0x42), u10(eup, 0x52)) == (1023, 1023, 1023, 512)
+
+
+def az_level(frame, top, low, shift):
+    return frame[top] << 2 | frame[low] >> shift & 3
+
+
+def test_the_xdjaz_mixer_idles_with_the_faders_up_and_the_knobs_centred():
+    mixer = idle_frames("xdjaz")["/dev/subucom_spi3.0"]
+    faders = [az_level(mixer, 0x0a + n, 0x0e, 6 - 2 * n) for n in range(4)]
+    knobs = [az_level(mixer, 0x24 + 5 * ch + k, 0x28 + 5 * ch, 6 - 2 * k) for ch in range(4) for k in range(4)]
+    assert faders == [1023] * 4
+    assert knobs == [512] * 16
+    assert (az_level(mixer, 0x0f, 0x10, 0), az_level(mixer, 0x38, 0x3c, 6)) == (512, 512)
+
+
+def test_the_xdjaz_tap_levels_read_its_mixer_link():
+    m = model.load("xdjaz")
+    rows = [line.split() for line in image.standin_table(image.family_dir(m.linux_family), m.standins).splitlines()]
+    alsa = dict(a.split("=", 1) for a in next(r for r in rows if r[2] == "alsa")[3:])
+    links = {int(a["unit"]): a for a in (dict(x.split("=", 1) for x in r[3:]) for r in rows if r[2] == "framelink")}
+    levels = alsa["fader"].split(",") + [alsa["master"]]
+    assert len(levels) - 1 == len(alsa["mix"].split(","))
+    for level in levels:
+        unit, top, low, shift = (int(v, 0) for v in level.split(":"))
+        assert max(top, low) < int(links[unit]["crc"], 0) and shift in (0, 2, 4, 6)

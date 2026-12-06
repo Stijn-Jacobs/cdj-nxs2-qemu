@@ -201,9 +201,16 @@ The keys each player has so far are listed under
 
 ## Another firmware version, or a modded update
 
-Setup refuses an update file that is not the supported version (1.87 for the
-CDJ-2000NXS2, the table above for the others). To try
-another version, or an update that was already modded, add `--any-firmware`:
+On a Linux player (the RK3399 and i.MX6 players) firmware version matters less,
+so setup takes any official firmware you bring: the version in the table is the
+one we test, and a different official update is unpacked and run with a warning
+that version-specific code may not fully work on it. A file it cannot unpack
+still fails.
+
+An SH player is pinned: setup refuses an update file that is not the supported
+version (1.87 for the CDJ-2000NXS2, the table above for the others). To try
+another version, or an update that was already modded, add `--any-firmware`
+(it also forces another version onto an SH player):
 
 ```sh
 ./setup.sh --firmware path/to/C2KNXS2.UPD --any-firmware

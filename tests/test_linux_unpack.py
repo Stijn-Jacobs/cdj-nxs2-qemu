@@ -7,6 +7,7 @@ The keys are made up here; no Pioneer bytes are involved.
 """
 import gzip
 import hashlib
+import hmac
 import io
 import os
 import stat
@@ -26,7 +27,7 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes  # 
 
 from helpers import cpio_entries  # noqa: E402
 from linux import prepare  # noqa: E402
-from linux.unpack import KeyMismatch, aescbc_sector_iso, cramfs, iso9660, luks1_iso, open_image  # noqa: E402
+from linux.unpack import KeyMismatch, aescbc_sector_iso, atcfw, cramfs, iso9660, luks1_iso, open_image  # noqa: E402
 
 SECTOR = 512
 CONFIG = b"#\n# Automatically generated file; DO NOT EDIT.\nCONFIG_TEST=y\n"
@@ -235,6 +236,22 @@ def test_the_steps_write_the_payloads_and_nothing_of_the_key(luks, tmp_path, cap
             assert secret not in (out / name).read_bytes()
 
 
+def test_payload_allows_a_kernel_without_a_config(tmp_path):
+    # The CDJ-3000X's vendor kernel from v1.70 carries no embedded config.
+    image = tmp_path / "Image"
+    image.write_bytes(b"\0" * 4096 + gzip.compress(CPIO, mtime=0) + b"\0" * 64)
+    prepare.payload(str(image), str(tmp_path))
+    assert sorted(os.listdir(tmp_path)) == ["initramfs.cpio"]
+    assert (tmp_path / "initramfs.cpio").read_bytes() == CPIO
+
+
+def test_payload_still_needs_the_initramfs(tmp_path):
+    image = tmp_path / "Image"
+    image.write_bytes(b"\0" * 4096 + gzip.compress(CONFIG, mtime=0) + b"\0" * 64)
+    with pytest.raises(SystemExit, match="no gzip stream holding initramfs.cpio"):
+        prepare.payload(str(image), str(tmp_path))
+
+
 def test_decrypt_names_a_missing_kernel(luks, tmp_path):
     upd, key = luks
     with pytest.raises(SystemExit, match="holds no vmlinux"):
@@ -407,3 +424,75 @@ def test_bootlogo_names_a_kernel_without_one(tmp_path):
     with pytest.raises(SystemExit, match="images/uImage holds no boot logo"):
         prepare.main(["bootlogo", "aescbc_sector_iso", "images/uImage", "--key", str(keyfile), str(upd),
                       str(tmp_path / "bootlogo.ppm")])
+
+
+# -- ATCFW001 container (the newer RK3399 updates' GCM-wrapped kernel tarball) --
+
+def _fake_updater(secret):
+    """A minimal aarch64 ELF whose read-only data carries the ATCFW001 magic
+    and four constants that fold to `secret`, laid out as the real updater
+    has them (magic at base+0x30, constants at base+0xe0..+0x120)."""
+    e0, f0 = os.urandom(16), os.urandom(16)
+    c100 = bytes(a ^ b for a, b in zip(e0, secret[:16]))
+    c110 = bytes(a ^ b for a, b in zip(f0, secret[16:]))
+    ro = bytearray(0x200)
+    ro[0x30:0x38] = b"ATCFW001"
+    ro[0xe0:0xf0], ro[0xf0:0x100], ro[0x100:0x110], ro[0x110:0x120] = e0, f0, c100, c110
+    eh, sh = 0x40, 0x40
+    shoff = eh + len(ro)
+    out = bytearray(shoff + 2 * sh)
+    out[:4], out[4], out[5] = b"\x7fELF", 2, 1
+    struct.pack_into("<Q", out, 0x28, shoff)
+    struct.pack_into("<HHH", out, 0x3a, sh, 2, 0)
+    out[eh:eh + len(ro)] = ro
+    struct.pack_into("<IIQQQQ", out, shoff + sh, 0, 1, 0, 0x10000, eh, len(ro))
+    return bytes(out)
+
+
+def _atcfw_container(plaintext, secret, chunk=4096):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    hdr = bytearray(0x80)
+    hdr[:8] = b"ATCFW001"
+    hdr[0x10:0x24] = os.urandom(0x14)
+    count = -(-len(plaintext) // chunk)
+    struct.pack_into("<I", hdr, 0x24, len(plaintext))
+    struct.pack_into("<I", hdr, 0x2c, chunk)
+    struct.pack_into("<I", hdr, 0x30, count)
+    nonce = os.urandom(8)
+    hdr[0x38:0x40] = nonce
+    key = hmac.new(secret, b"ATCFW001-KDF\x00" + bytes(hdr[0x10:0x14]) + bytes(hdr[0x14:0x24]),
+                   hashlib.sha256).digest()
+    g = AESGCM(key)
+    body = bytearray()
+    for i in range(count):
+        piece = plaintext[i * chunk:(i + 1) * chunk]
+        aad = b"ATCFW001-CHUNK-AAD\x00" + bytes(hdr) + struct.pack("<II", i, len(piece))
+        ctt = g.encrypt(nonce + struct.pack("<I", i), piece, aad)
+        body += struct.pack("<I", len(ctt) - 16) + ctt
+    return bytes(hdr) + bytes(body)
+
+
+def test_atcfw_folds_the_secret_from_the_updater():
+    secret = hashlib.sha256(b"seed").digest()
+    assert atcfw._secret(_fake_updater(secret)) == secret
+
+
+def test_atcfw_decrypts_a_multi_chunk_container():
+    secret = hashlib.sha256(b"seed").digest()
+    up = _fake_updater(secret)
+    pt = bytes(i & 0xFF for i in range(9000))
+    assert atcfw.decrypt(_atcfw_container(pt, secret), up) == pt
+
+
+def test_atcfw_plain_tarball_passes_a_plain_gzip_through():
+    up = _fake_updater(hashlib.sha256(b"seed").digest())
+    plain = io.BytesIO(b"\x1f\x8b\x08 a plain gzip stream")
+    assert atcfw.plain_tarball(plain, lambda: io.BytesIO(up)).read() == b"\x1f\x8b\x08 a plain gzip stream"
+
+
+def test_atcfw_plain_tarball_decrypts_a_container():
+    secret = hashlib.sha256(b"seed").digest()
+    up = _fake_updater(secret)
+    pt = bytes(i & 0xFF for i in range(5000))
+    out = atcfw.plain_tarball(io.BytesIO(_atcfw_container(pt, secret)), lambda: io.BytesIO(up))
+    assert out.read() == pt

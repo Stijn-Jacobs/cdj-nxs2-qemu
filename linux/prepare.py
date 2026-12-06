@@ -9,8 +9,8 @@
       tar.gz>", or "<image in the image>:<file in it>:<file in that tar.gz>"
       for an update that carries the player's image inside its own)
   python -m linux.prepare kernel_payload <Image> <outdir>
-      its initramfs.cpio and kernel.config into <outdir>; the Image is
-      deleted once both are out
+      its initramfs.cpio, and kernel.config when the Image carries one, into
+      <outdir>; the Image is deleted once they are out
   python -m linux.prepare rootfs <container> --key <keyfile> <update> <initramfs.cpio> <part>...
       the player's root file system as one newc archive, for a player whose
       update carries it as file system images rather than in its kernel:
@@ -29,15 +29,19 @@ import sys
 import tarfile
 
 from .cpio import Writer
-from .unpack import KeyMismatch, cramfs, iso9660, kernel_payload, open_image
+from .unpack import KeyMismatch, atcfw, cramfs, iso9660, kernel_payload, open_image
 
 
 def decrypt(container, kernel, keyfile, upd, out):
     *iso_paths, tar_path = kernel.split(":")
     with open(upd, "rb") as f:
-        member = _open_update(container, keyfile, upd, f)
-        for iso_path in iso_paths:
-            member = iso9660.member(member, iso_path)
+        image = _open_update(container, keyfile, upd, f)
+        for iso_path in iso_paths[:-1]:
+            image = iso9660.member(image, iso_path)
+        member = iso9660.member(image, iso_paths[-1])
+        # Newer updates wrap the kernel tarball in a signed GCM container; its
+        # key comes from the player's own updater, a file beside it here.
+        member = atcfw.plain_tarball(member, lambda: iso9660.member(image, "Updater"))
         with tarfile.open(fileobj=member, mode="r|gz") as tar:
             for entry in tar:
                 if entry.isfile() and entry.name.lstrip("./") == tar_path:
@@ -45,7 +49,7 @@ def decrypt(container, kernel, keyfile, upd, out):
                         shutil.copyfileobj(tar.extractfile(entry), dest, 1 << 20)
                     print("%s: %d bytes, from %s" % (os.path.basename(out), entry.size, kernel))
                     return
-    raise SystemExit("%s holds no %s" % (iso_path, tar_path))
+    raise SystemExit("%s holds no %s" % (iso_paths[-1], tar_path))
 
 
 def _open_update(container, keyfile, upd, f):
@@ -115,11 +119,15 @@ def bootlogo(container, kernel, keyfile, upd, out):
 def payload(image, outdir):
     config, cpio = os.path.join(outdir, "kernel.config"), os.path.join(outdir, "initramfs.cpio")
     found = kernel_payload.extract(image, config, cpio)
+    if cpio not in found:
+        raise SystemExit("%s: no gzip stream holding %s" % (image, os.path.basename(cpio)))
+    # The embedded kernel.config is only hash-checked downstream; the guest
+    # build takes its configuration from linux/kernel/. Some vendor kernels
+    # (CDJ-3000X from v1.70) carry no config, which is allowed.
     for path in (config, cpio):
-        if path not in found:
-            raise SystemExit("%s: no gzip stream holding %s" % (image, os.path.basename(path)))
-        print("%s: %d bytes, from %s+0x%x" % (os.path.basename(path), os.path.getsize(path),
-                                             os.path.basename(image), found[path]))
+        if path in found:
+            print("%s: %d bytes, from %s+0x%x" % (os.path.basename(path), os.path.getsize(path),
+                                                 os.path.basename(image), found[path]))
     os.remove(image)
 
 

@@ -165,6 +165,57 @@ def test_a_foreign_update_is_refused_unless_any_firmware_is_given(tmp_path):
         firmware.prepare(str(upd), model=model.load(), say=lambda s: None)
 
 
+def _one_image_linux_model(monkeypatch, official_image):
+    m = model.load("xdjxz")  # a Linux (byok) player
+    monkeypatch.setattr(m, "fw_steps", ["sections"])
+    monkeypatch.setattr(m, "expected", (("extract/main_unpacked.bin", _sha256(official_image)),))
+    monkeypatch.setattr(m, "key", "none")  # the fake unpack skips the real decryption
+    return m
+
+
+def test_a_linux_model_installs_a_different_official_firmware_with_a_warning(tmp_path, monkeypatch, capsys):
+    m = _one_image_linux_model(monkeypatch, b"official")
+    _fake_unpack(monkeypatch, b"modded")
+    upd = tmp_path / "XDJXZ.UPD"
+    upd.write_bytes(b"Ver9.99")
+    dest = tmp_path / "extract"
+    said = []
+    firmware.prepare(str(upd), out=str(tmp_path / "out"), install_to=str(dest), model=m, say=said.append)
+    assert (dest / "main_unpacked.bin").read_bytes() == b"modded"
+    assert any("is not the tested XDJ-XZ firmware (v1.26)" in line and "Ver9.99" in line for line in said)
+    # The Linux default was not opted into with a flag, so it is also on stderr.
+    assert "is not the tested XDJ-XZ firmware" in capsys.readouterr().err
+
+
+def test_a_linux_model_without_a_flag_keeps_the_matching_version_quiet(tmp_path, monkeypatch, capsys):
+    m = _one_image_linux_model(monkeypatch, b"official")
+    _fake_unpack(monkeypatch, b"official")
+    monkeypatch.setattr(m, "upd_sha256", [_sha256(b"Ver1.26")])
+    upd = tmp_path / "XDJXZ.UPD"
+    upd.write_bytes(b"Ver1.26")
+    said = []
+    firmware.prepare(str(upd), out=str(tmp_path / "out"), install_to=str(tmp_path / "extract"), model=m,
+                     say=said.append)
+    assert not any("WARNING" in line for line in said)
+    assert capsys.readouterr().err == ""
+
+
+def test_a_linux_model_still_fails_on_a_file_it_cannot_unpack(tmp_path, monkeypatch):
+    m = _one_image_linux_model(monkeypatch, b"official")
+
+    def cannot_unpack(py, tools, out, upd_files, log, whole=False):
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("not an XDJ-XZ update: decrypt failed\n")
+        return False
+    monkeypatch.setattr(firmware, "_do_sections", cannot_unpack)
+    upd = tmp_path / "XDJXZ.UPD"
+    upd.write_bytes(b"not firmware at all")
+    with pytest.raises(firmware.FirmwareError):
+        firmware.prepare(str(upd), out=str(tmp_path / "out"), install_to=str(tmp_path / "extract"), model=m,
+                         say=lambda s: None)
+    assert not (tmp_path / "extract").exists()
+
+
 def test_any_firmware_installs_a_different_image_and_it_shows_as_differing(tmp_path, monkeypatch):
     m = _one_image_model(monkeypatch, b"official")
     _fake_unpack(monkeypatch, b"modded")
