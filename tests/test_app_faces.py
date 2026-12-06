@@ -871,6 +871,37 @@ def test_a_console_key_lights_from_its_decks_lamp_frame(az_app):
     assert view.lit == set()
 
 
+def test_a_decks_meter_reading_comes_from_its_vu_state(az_app):
+    view = az_app.decks[0]
+    view.link._feed("az2 state vu 640 120")
+    st = view.link.state("az2")
+    assert st.meter("l") == pytest.approx(0.64) and st.meter("r") == pytest.approx(0.12)
+
+
+def test_the_channel_and_master_meters_follow_the_decks_vu(az_app):
+    view = az_app.decks[0]
+    view.link._feed("az1 state vu 800 800")     # channel 1 = deck 1
+    view.link._feed("az2 state vu 300 300")     # channel 2 = deck 2
+    view.link._feed("az3 state vu 900 100")     # master L/R = the summed mix
+    view.tick(time.monotonic())
+    # Channels 1 and 2 (meters 1, 2) and master L/R (meters 4, 5) light; the
+    # external channels 3 and 4 (meters 0, 3) have no level and stay dark.
+    assert {"meter 1", "meter 2", "meter 4", "meter 5"} <= set(view.layers)
+    assert "meter 0" not in view.layers and "meter 3" not in view.layers
+    assert view.meter_seg[1] > view.meter_seg[2]        # the louder channel lights more
+    assert view.meter_seg[4] > view.meter_seg[5]        # master L above R
+
+
+def test_a_meter_falls_back_to_nothing_when_the_audio_stops(az_app):
+    view = az_app.decks[0]
+    view.link._feed("az1 state vu 900 900")
+    view.tick(time.monotonic())
+    assert "meter 1" in view.layers
+    view.link.state("az1").vu_seen -= 10                # audio stopped long ago
+    view.tick(time.monotonic())
+    assert "meter 1" not in view.layers
+
+
 # The XDJ-AZ's idle mixer frame: the channel faders full up, the beat FX level
 # and the booth level at 0, every other knob (and the crossfader) centred.
 AZ_AT_ZERO = {"beat_fx_level_depth", "booth_monitor"}

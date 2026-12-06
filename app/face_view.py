@@ -451,6 +451,7 @@ class ConsoleView:
         # and blinking bright from its `flash` lamp role (end of track).
         self.jog_rings = [c for c in face.controls if c.shape == F.Shape.JOG and c.ring and c.display == "screen"]
         self.jog_ring_white = {}        # name -> the white level last shown, or None
+        self.meter_seg = {}             # meter index -> the segment count last lit
         self.shifts = [c for c in face.controls if c.action == "shift" and c.name in self.keys]
         self.held = None                # the control the mouse holds
         self.grab = None                # where its drag is: an angle, or a knob's (y, pos) at the start
@@ -496,6 +497,7 @@ class ConsoleView:
         self.pad_rgb = {}
         self.jog_step = {}
         self.jog_ring_white = {}
+        self.meter_seg = {}
         for c in self.face.controls:
             self._draw(c)
         self.dirty = [self.surf.get_rect()]
@@ -610,11 +612,29 @@ class ConsoleView:
                 img, pos = self.art.jog_display_sprite(c, step / steps)
                 self._set_layer(c.name + " display", gfx.surface(img), pos)
 
+    def _meters(self):
+        """The level meters: each follows its `level` role of its deck's state,
+        lit in segments from the bottom; the body holds the dark bar beneath."""
+        for i, m in enumerate(self.face.meters):
+            if not m.level:
+                continue
+            share = self.link.state(f"{self.tag}{m.deck}").meter(m.level)
+            seg = round(max(0.0, min(1.0, share)) * m.segments)
+            if seg == self.meter_seg.get(i):
+                continue
+            self.meter_seg[i] = seg
+            if seg == 0:
+                self._drop_layer(f"meter {i}")
+            else:
+                img, pos = self.art.meter_sprite(m, share)
+                self._set_layer(f"meter {i}", gfx.surface(img), pos)
+
     def tick(self, now):
         self._light()
         self._colour_pads()
         self._jog_ring()
         self._jog_centre()
+        self._meters()
         frame = self.screen.take_frame()
         if frame is None:
             return

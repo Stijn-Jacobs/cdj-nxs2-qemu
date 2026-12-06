@@ -55,6 +55,7 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -234,6 +235,12 @@ static unsigned tap_pairs = 1;
 static TapLevel tap_master = { .unit = -1 };
 static double tap_master_gain = 1;
 
+/* The level meters: a deck number to publish each output-0 pair's post-fader
+ * level under, and one for the summed master. vu=<tag>:<deck,...>:<master>. */
+static char vu_tag[16];
+static int vu_pair_deck[TAP_PAIRS_MAX];
+static int vu_master_deck = -1;
+
 static TapLevel level_parse(const char *s)
 {
     TapLevel l = { .unit = -1 };
@@ -324,6 +331,27 @@ static void tap_mix(const StandinRow *row)
     }
 }
 
+static void tap_vu(const StandinRow *row)
+{
+    char vu[64], *end;
+    const char *p;
+
+    if (!standin_arg(row, "vu", vu, sizeof(vu))) {
+        return;
+    }
+    p = vu + strcspn(vu, ":");
+    snprintf(vu_tag, sizeof(vu_tag), "%.*s", (int)(p - vu), vu);
+    p += *p == ':';
+    for (unsigned i = 0; i < tap_pairs && *p && *p != ':'; i++) {
+        vu_pair_deck[i] = (int)strtol(p, &end, 0);
+        p = end + (*end == ',');
+    }
+    p += strcspn(p, ":");
+    if (*p == ':') {
+        vu_master_deck = (int)strtol(p + 1, NULL, 0);
+    }
+}
+
 static int tap_open(const StandinRow *row, void *pcm)
 {
     int (*physical_width)(int) = dlsym(RTLD_DEFAULT, "snd_pcm_format_physical_width");
@@ -348,6 +376,7 @@ static int tap_open(const StandinRow *row, void *pcm)
         return -1;
     }
     tap_mix(row);
+    tap_vu(row);
     tap_format = format;
     tap_width = format_width(format);
     if ((tap_pairs > 1 || tap_gained()) && format != FORMAT_FLOAT_LE &&
@@ -437,6 +466,69 @@ static double pairs_sum(unsigned o, const void *buf, int interleaved, long frame
     return sum;
 }
 
+/* This block's peak level per output-0 pair (post fader) and the summed master
+ * (post master), each 0-1: the channel meters and the L/R master meters. */
+static void vu_levels(const void *buf, int interleaved, long frames, double *pair_peak, double *ml, double *mr)
+{
+    *ml = *mr = 0;
+    for (unsigned p = 0; p < tap_pairs; p++) {
+        pair_peak[p] = 0;
+    }
+    for (long i = 0; i < frames; i++) {
+        double l = fabs(tap_master_gain * pairs_sum(0, buf, interleaved, i, 0));
+        double r = fabs(tap_master_gain * pairs_sum(0, buf, interleaved, i, 1));
+
+        *ml = l > *ml ? (l > 1 ? 1 : l) : *ml;
+        *mr = r > *mr ? (r > 1 ? 1 : r) : *mr;
+        for (unsigned p = 0; p < tap_pairs; p++) {
+            if (tap_pair[p].output == 0 && tap_pair[p].channel + 1 < output_channels[0]) {
+                double a = fabs(sample_get(sample_at(buf, interleaved, output_channels[0], i, tap_pair[p].channel)));
+                double b = fabs(sample_get(sample_at(buf, interleaved, output_channels[0], i, tap_pair[p].channel + 1)));
+                double m = tap_pair[p].gain * (a > b ? a : b);
+
+                pair_peak[p] = m > pair_peak[p] ? (m > 1 ? 1 : m) : pair_peak[p];
+            }
+        }
+    }
+}
+
+/* The meters follow the peak with a slow fall, the ballistics of a hardware VU,
+ * and are published a few dozen times a second. */
+static void vu_post(const void *buf, int interleaved, long frames)
+{
+    static double env[TAP_PAIRS_MAX], env_ml, env_mr, posted;
+    double peak[TAP_PAIRS_MAX], ml, mr, decay, t;
+    char line[48];
+
+    if (!vu_tag[0] || frames <= 0 || !pcm_rate) {
+        return;
+    }
+    vu_levels(buf, interleaved, frames, peak, &ml, &mr);
+    decay = exp(-((double)frames / pcm_rate) / 0.3);
+    for (unsigned p = 0; p < tap_pairs; p++) {
+        env[p] = peak[p] > env[p] * decay ? peak[p] : env[p] * decay;
+    }
+    env_ml = ml > env_ml * decay ? ml : env_ml * decay;
+    env_mr = mr > env_mr * decay ? mr : env_mr * decay;
+    t = now();
+    if (t - posted < 0.045) {
+        return;
+    }
+    posted = t;
+    for (unsigned p = 0; p < tap_pairs; p++) {
+        if (vu_pair_deck[p] > 0) {
+            snprintf(line, sizeof(line), "%s%d state vu %d %d\n", vu_tag, vu_pair_deck[p],
+                     (int)(env[p] * 1000), (int)(env[p] * 1000));
+            standin_panel_post(line);
+        }
+    }
+    if (vu_master_deck > 0) {
+        snprintf(line, sizeof(line), "%s%d state vu %d %d\n", vu_tag, vu_master_deck,
+                 (int)(env_ml * 1000), (int)(env_mr * 1000));
+        standin_panel_post(line);
+    }
+}
+
 /*
  * The later outputs' share of the tap, summed until the first output's next
  * write takes it; when that one stops, only the latest TAP_HELD frames are kept.
@@ -502,6 +594,7 @@ static void tap(const StandinRow *row, unsigned o, void *pcm, const void *buf, i
         return;
     }
     tap_gains();
+    vu_post(buf, interleaved, frames);
     while (done < frames) {
         long n = frames - done < TAP_CHUNK ? frames - done : TAP_CHUNK, ret;
 

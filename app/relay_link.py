@@ -50,14 +50,27 @@ class DeckState:
     # in bits 1:0.
     RING_BYTE = 2
 
+    # A meter follows its audio, not a once-a-second lamp frame: a level this
+    # old means the audio has stopped, so the meter falls back to nothing.
+    VU_STALE_S = 0.5
+
     def __init__(self):
         self.pnl = None
         self.frm = {}
+        self.vu = (0.0, 0.0)
         self.seen = float("-inf")
+        self.vu_seen = float("-inf")
 
     @property
     def live(self):
         return time.monotonic() - self.seen < leds.STALE_S
+
+    def meter(self, side):
+        """The level a channel or master meter last published, 0-1: side 'l' or
+        'r' (a channel meter publishes the same in both)."""
+        if time.monotonic() - self.vu_seen > self.VU_STALE_S:
+            return 0.0
+        return self.vu[1] if side == "r" else self.vu[0]
 
     def lamp(self, role, lamps=leds.LAMPS):
         """True while the deck lights this lamp: a role of the NXS2's LAMPS, or
@@ -167,3 +180,6 @@ class RelayLink:
             st.pnl = value
         elif kind == "frm":
             st.frm = value
+        elif kind == "vu":
+            st.vu = value
+            st.vu_seen = st.seen

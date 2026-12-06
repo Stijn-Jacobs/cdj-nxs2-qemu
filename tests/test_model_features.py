@@ -130,7 +130,7 @@ def _start(tmp_path, monkeypatch, mid, feature):
     for knob, value in env.items():
         monkeypatch.setenv(knob, value)
     monkeypatch.setattr(setup, "gaps", lambda lay, m, env: {})
-    monkeypatch.setattr(start, "_offer_rebuild", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
     monkeypatch.setattr(start, "_app_python", lambda *a, **k: [sys.executable])
     monkeypatch.setattr(start, "_midi_python", lambda *a: [sys.executable])
     taken = []

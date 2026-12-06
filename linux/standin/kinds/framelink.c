@@ -314,6 +314,20 @@ static void release_all(void)
     pthread_mutex_unlock(&frame_lock);
 }
 
+void standin_panel_post(const char *line)
+{
+    struct pollfd p = { .events = POLLOUT };
+
+    pthread_mutex_lock(&panel_lock);
+    p.fd = panel_fd;
+    if (panel_fd >= 0 && poll(&p, 1, 0) == 1 && p.revents == POLLOUT) {
+        if (write(panel_fd, line, strlen(line)) < 0) {
+            /* The host side went away; its reader reconnects. */
+        }
+    }
+    pthread_mutex_unlock(&panel_lock);
+}
+
 static void report_lamps(const uint8_t *setup)
 {
     static uint8_t last[2][STANDIN_FRAME_MAX];

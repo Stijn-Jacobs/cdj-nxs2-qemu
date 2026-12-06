@@ -147,20 +147,20 @@ def test_stop_ends_the_linux_players_qemu_it_started(tmp_path, monkeypatch):
     assert not (tmp_path / "cdj-vm-xdjxz.pid").exists()
 
 
-def test_start_offers_the_guest_rebuild_for_the_players_arch(tmp_path, monkeypatch):
+def test_start_rebuilds_the_stale_guest_for_the_players_arch(tmp_path, monkeypatch):
     from launcher import start
     lay = type("L", (), {"emu": EMU})()
     monkeypatch.setattr(vm, "stale_guest", lambda lay, arch: ["/x/extract/linux/%s/standin.so" % arch])
-    monkeypatch.setattr(start, "stdin_is_tty", lambda: True)
-    prompts, ran = [], []
-    monkeypatch.setattr("builtins.input", lambda prompt: prompts.append(prompt) or "")
+    said, ran = [], []
+    monkeypatch.setattr(start, "say", lambda *a: said.append(" ".join(str(x) for x in a)))
+    monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("rebuild must not prompt"))
     monkeypatch.setenv("LINUX_BUILD", "/x/linux-build")
     monkeypatch.setattr(host, "find_bash", lambda: "bash")
     monkeypatch.setattr(host, "posix", lambda path: path)
     monkeypatch.setattr(start.subprocess, "run",
                         lambda argv, env: ran.append((argv, env)) or type("R", (), {"returncode": 0})())
-    assert start._offer_rebuild(lay, {}, False, "arm")
-    assert "a few minutes" in prompts[0]
+    assert start._rebuild_if_stale(lay, {}, False, "arm")
+    assert any("a few minutes" in m for m in said)
     argv, env = ran[0]
     assert argv[-1] == "linux" and (env["GUEST_ARCH"], env["LINUX_BUILD"]) == ("arm", "/x/linux-build")
 

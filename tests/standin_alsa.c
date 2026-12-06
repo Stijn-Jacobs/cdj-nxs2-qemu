@@ -28,6 +28,11 @@ void standin_log(const char *fmt, ...)
     va_end(ap);
 }
 
+void standin_panel_post(const char *line)
+{
+    fputs(line, stdout);
+}
+
 static int frames[8][STANDIN_FRAME_MAX];
 
 int standin_frame_byte(unsigned unit, unsigned at)
@@ -101,7 +106,10 @@ int main(int argc, char **argv)
     StandinRow row = {0};
     uint8_t frame[16 * TAP_SAMPLE_MAX], out[2 * TAP_SAMPLE_MAX];
     char line[1024];
+    int vu_mode = argc > 1 && !strcmp(argv[1], "vu");
 
+    argv += vu_mode;
+    argc -= vu_mode;
     tap_format = atoi(argv[1]);
     output_channels[0] = atoi(argv[2]);
     output_channels[1] = atoi(argv[3]);
@@ -114,6 +122,7 @@ int main(int argc, char **argv)
         frames[u][0] = -1;
     }
     tap_mix(&row);
+    tap_vu(&row);
     while (fgets(line, sizeof(line), stdin)) {
         unsigned o, unit;
         int at, val;
@@ -136,6 +145,16 @@ int main(int argc, char **argv)
         tap_gains();
         if (o > 0) {
             hold(o, frame, 1, 1);
+            continue;
+        }
+        if (vu_mode) {
+            double peak[TAP_PAIRS_MAX], ml, mr;
+
+            vu_levels(frame, 1, 1, peak, &ml, &mr);
+            for (unsigned p = 0; p < tap_pairs; p++) {
+                printf("%g ", peak[p]);
+            }
+            printf("%g %g\n", ml, mr);
             continue;
         }
         tap_fill(out, frame, 1, 0, 1);

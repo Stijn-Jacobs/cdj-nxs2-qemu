@@ -89,6 +89,25 @@ def list_models():
     return sorted(ids, key=lambda m: (m != DEFAULT, -_released(m)))
 
 
+def series(title):
+    """The player's series: the title up to its first '-' (CDJ, XDJ, OPUS, DJS)."""
+    return title.split("-", 1)[0]
+
+
+def group_by_series(ids, titles):
+    """`ids` grouped into (series, [ids]) by series(title), each group and its
+    members kept in the order given, so the default player's series leads."""
+    groups = []
+    for model_id in ids:
+        key = series(titles[model_id])
+        members = next((m for head, m in groups if head == key), None)
+        if members is None:
+            groups.append((key, [model_id]))
+        else:
+            members.append(model_id)
+    return groups
+
+
 def _family_values(name):
     """A Linux family's family.conf, which the model's own fields override."""
     from linux import image

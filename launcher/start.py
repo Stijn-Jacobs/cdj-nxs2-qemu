@@ -134,11 +134,13 @@ def _stale_builds(lay, env):
     return [line for line in out.splitlines() if line.strip()]
 
 
-def _offer_rebuild(lay, env, dry, guest_arch=""):
+def _rebuild_if_stale(lay, env, dry, guest_arch=""):
     """The boards and patches are compiled into the QEMU binaries, so after a
     pull that changed them the decks would run the old code; a Linux player's
-    (guest_arch) guest kernel and stand-in likewise. Offers the rebuild;
-    False only when one ran and failed. STALE_CHECK=0 skips it."""
+    (guest_arch) guest kernel and stand-in likewise. Rebuilds automatically
+    when the source has changed since the last build, so a stale build never
+    runs silently. False only when the rebuild ran and failed. STALE_CHECK=0
+    skips the check."""
     if env.get("STALE_CHECK", "1") != "1":
         return True
     stale = vm.stale_guest(lay, guest_arch) if guest_arch else _stale_builds(lay, env)
@@ -151,22 +153,13 @@ def _offer_rebuild(lay, env, dry, guest_arch=""):
     say("the emulator's source has changed since it was last built:")
     for s in stale:
         say("    " + s)
-    ans = None
-    if not dry and stdin_is_tty():
-        # MSYS reports /dev/null as a terminal, so the prompt can still hit EOF.
-        try:
-            ans = input("rebuild now (%s)? [Y/n] " % (
-                "10-30 min" if any(p.endswith("/Image") for p in stale) else "a few minutes")).strip() or "y"
-        except EOFError:
-            print()
-    if ans is None:
-        say("run %s to pick the changes up" % shown)
-    elif ans[:1] in "Yy":
-        return subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh"))] + phases,
-                              env=env).returncode == 0
-    else:
-        say("starting the old build (%s rebuilds it)" % shown)
-    return True
+    if dry:
+        say("%s would run to pick the changes up" % shown)
+        return True
+    say("rebuilding now (%s), or set STALE_CHECK=0 to start the old build:" % (
+        "10-30 min" if any(p.endswith("/Image") for p in stale) else "a few minutes"))
+    return subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh"))] + phases,
+                          env=env).returncode == 0
 
 
 def _finish_setup(lay, player, missing, dry, named):
@@ -309,7 +302,7 @@ def main(argv):
         if c["QEMU_BUILD"]:
             env["QEMU_BUILD"] = c["QEMU_BUILD"]
         mods.apply(mods.load(lay, player.id), c, env)
-        if not _offer_rebuild(lay, env, dry, player.guest_arch):
+        if not _rebuild_if_stale(lay, env, dry, player.guest_arch):
             return 1
         use_app = (c["CDJ_APP"] == "1" if app is None else app) and bool(player.app_face)
         app_cmd = _face_app(lay, c, player, env) if use_app else []
@@ -379,7 +372,7 @@ def main(argv):
         env["PLAYERNO"] = nonempty(env, "PLAYERNO", "%N%")
     launch = chain.script_argv("live_linked" if decks == "2" else "live", [c["CDJ_NAME"], decks])
 
-    if not _offer_rebuild(lay, env, dry):
+    if not _rebuild_if_stale(lay, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
 
@@ -515,7 +508,7 @@ def _start_deck(lay, player, c, dry, app=False):
     mods.apply(mods.load(lay, player.id), c, env)
     if c["CDJ_AUDIO"] != "1":
         env["NOSOUND"] = "1"
-    if not _offer_rebuild(lay, env, dry):
+    if not _rebuild_if_stale(lay, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
     decks = 2 if c["CDJ_DECKS"] == "2" else 1

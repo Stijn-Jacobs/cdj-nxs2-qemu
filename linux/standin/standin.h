@@ -76,6 +76,10 @@ extern const StandinKind standin_touch;
 /* Byte `at` of the frame a sub-MCU unit's link now returns; -1 while no link of that unit is open. */
 int standin_frame_byte(unsigned unit, unsigned at);
 
+/* One line back on the panel port (the lamp relay and the audio meters both
+ * publish state this way); dropped while the port is closed or not writable. */
+void standin_panel_post(const char *line);
+
 const char *standin_mailbox(const char *path, char *buf, size_t len, int *flags);
 void standin_patch_all(void);
 void standin_refresh_all(void);

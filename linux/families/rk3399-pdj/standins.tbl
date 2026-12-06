@@ -61,7 +61,10 @@ udev             /proc/udev_*                 mailbox    dir=/run/cdj
 # of buffer. Writes are paced to wall-clock time, because the player's
 # transport follows its audio device. The card fails with I/O errors on
 # periods below 1024 frames.
-alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2 fader=3:0x0a:0x0e:6,3:0x0b:0x0e:4 master=3:0x38:0x3c:6
+# vu= publishes the level meters off the same taps: channel 1 is deck 1's
+# post-fader peak, channel 2 is deck 2's, and the summed post-master output is
+# the master L/R, as the app's meters read them (relayed as decks 1, 2 and 3).
+alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2 fader=3:0x0a:0x0e:6,3:0x0b:0x0e:4 master=3:0x38:0x3c:6 vu=az:1,2:3
 #
 # XDJ-AZ EP147 v2.00 code patches, applied only where the instruction before
 # the site and the one at it are as listed (prev, old), so another build is

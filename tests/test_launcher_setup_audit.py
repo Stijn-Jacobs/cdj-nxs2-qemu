@@ -51,7 +51,7 @@ def test_a_setup_that_never_asked_for_sound_does_not_mute_start():
 def test_an_older_players_start_has_sound_after_its_own_setup(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(start.deck, "start", lambda player, env, dry, app_cmd, decks: seen.update(env))
-    monkeypatch.setattr(start, "_offer_rebuild", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
     start._start_deck(Layout(), model.load("xdj1000"),
                       conf.with_start_defaults(conf.parse(conf.render({"CDJ_MODEL": "xdj1000"}))), True)
     assert seen.get("NOSOUND") != "1"
@@ -375,7 +375,7 @@ def test_a_linux_player_says_which_saved_answers_it_does_not_take(tmp_path, monk
     _bare_tree(tmp_path, monkeypatch, "CDJ_MODEL=xdjxz\nCDJ_DECKS=2\nCDJ_DJLINK=1\nCDJ_SERVICE=1\n"
                                       "CDJ_CONTROLLER=roland-dj-202\nCDJ_AUDIO=1\n")
     monkeypatch.setattr(setup, "gaps", lambda lay, m, env: {})
-    monkeypatch.setattr(start, "_offer_rebuild", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
     started = []
     monkeypatch.setattr(vm, "start", lambda m, env, dry, bridge=None, app=(), net=False: started.append((m.id, bridge)) or 0)
     assert start.main([]) == 0

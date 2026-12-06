@@ -114,7 +114,7 @@ def test_one_deck_says_what_it_starts(tree, monkeypatch, capsys):
 def test_start_passes_the_decks_setting_and_leaves_the_app_out_of_two(tmp_path, monkeypatch, capsys):
     lay = SimpleNamespace(emu=EMU, packaged=False, logs=str(tmp_path))
     m = model.load("xdj1000mk2")
-    monkeypatch.setattr(start, "_offer_rebuild", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
     got = []
     monkeypatch.setattr(start.deck, "start", lambda m, env, dry, app_cmd, decks: got.append((app_cmd, decks)) or 0)
     c = {"CDJ_DECKS": "2", "CDJ_DJLINK": "0", "CDJ_GROUP": "", "CDJ_AUDIO": "0", "CDJ_NAME": "show",

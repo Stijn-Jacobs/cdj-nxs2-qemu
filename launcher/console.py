@@ -91,17 +91,37 @@ class Console:
     def ask_yn(self, q, default):
         return self.ask(q + " (y/n)", default).lower() in ("y", "yes")
 
-    def choose(self, q, default, *options, aliases=None):
-        """One of `options`; `aliases` maps other lowercase spellings to one."""
+    def choose(self, q, default, *options, aliases=None, groups=None, labels=None):
+        """One of `options`; `aliases` maps other lowercase spellings to one.
+        With `groups` -- a list of (heading, [options]) -- the options are
+        printed as a numbered menu under their headings and a number picks one,
+        while the option ids and aliases keep working."""
+        if groups is not None:
+            options = tuple(o for _, opts in groups for o in opts)
+            self._menu(groups, options, default, labels or {})
+        hint = "number or name" if groups is not None else " ".join(options)
         while True:
-            a = self.ask("%s (%s)" % (q, " ".join(options)), default).lower()
+            a = self.ask("%s (%s)" % (q, hint), default).lower()
             if a in options:
                 return a
             if aliases and a in aliases:
                 return aliases[a]
+            if groups is not None and a.isdigit() and 1 <= int(a) <= len(options):
+                return options[int(a) - 1]
             if not self.interactive:
                 return default
-            sys.stderr.write("  %splease answer one of: %s%s\n" % (self.Y, " ".join(options), self.N))
+            sys.stderr.write("  %splease answer one of: %s%s\n" % (self.Y, hint, self.N))
+
+    def _menu(self, groups, order, default, labels):
+        """Print `groups` -- (heading, [options]) -- as a numbered menu, the
+        options numbered by their place in `order` and named from `labels`."""
+        pos = {o: i + 1 for i, o in enumerate(order)}
+        width = max((len(labels.get(o, o)) for o in order), default=0)
+        for heading, opts in groups:
+            self._p("  %s%s%s" % (self.B, heading, self.N))
+            for o in opts:
+                mark = "  %s(default)%s" % (self.G, self.N) if o == default else ""
+                self._p("   %2d  %-*s  %s%s%s%s" % (pos[o], width, labels.get(o, o), self.D, o, self.N, mark))
 
     def run_phase(self, label, log, hint, argv, rel=None, env=None, cwd=None):
         """Run a noisy command with its output in `log`. On a terminal: a

@@ -78,6 +78,22 @@ def test_fresh_setup_takes_the_players_name(tmp_path, monkeypatch):
     assert s.model.id == "cdj2000" and s.c["CDJ_MODEL"] == "cdj2000"
 
 
+def test_the_player_menu_groups_by_series_and_takes_a_number(tmp_path, monkeypatch, capsys):
+    known = model.list_models()
+    titles = {m: model.load(m).title for m in known}
+    groups = model.group_by_series(known, titles)
+    order = [mid for _, ids in groups for mid in ids]
+    _answer(monkeypatch, "3\n")
+    s = _setup(tmp_path, answers=True)
+    s.choose_model()
+    assert s.model.id == order[2]
+    out = capsys.readouterr().out
+    heads = [h for h, _ in groups]
+    assert heads[0] == "CDJ"  # the default player's series leads
+    assert set(("CDJ", "XDJ", "OPUS", "DJS")) <= set(heads)
+    assert out.index("CDJ") < out.index("XDJ")
+
+
 def test_model_option_skips_the_question(tmp_path, monkeypatch, capsys):
     _answer(monkeypatch, "")
     s = _setup(tmp_path, answers=True, model="cdj2000nxs")
@@ -371,7 +387,7 @@ def test_start_app_for_an_older_deck_passes_the_app_through(tmp_path, monkeypatc
 def test_start_app_builds_the_older_decks_app_command(tmp_path, monkeypatch):
     lay = SimpleNamespace(emu=EMU, packaged=False, logs=str(tmp_path))
     m = model.load("cdj2000nxs")
-    monkeypatch.setattr(start, "_offer_rebuild", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
     monkeypatch.setattr(start, "_app_python", lambda lay, c: ["py"])
     monkeypatch.setattr(start.host, "pick_port_block", lambda want, n: want)
     monkeypatch.setattr(start.host, "pick_udp_port", lambda want: want)
@@ -403,7 +419,7 @@ def _rig_tree(tmp_path, monkeypatch, mid):
                           extract=str(tmp_path / "extract"), usb_image=str(tmp_path / "extract" / "usbmedia3.img"),
                           tmp=str(tmp_path))
     monkeypatch.setattr(start, "Layout", lambda: lay)
-    monkeypatch.setattr(start, "_offer_rebuild", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
     monkeypatch.setattr(start, "_app_python", lambda lay, c: ["py"])
     monkeypatch.setattr(start.host, "pick_port_block", lambda want, n: want)
 

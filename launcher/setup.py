@@ -257,8 +257,8 @@ class Setup:
                 if con.interactive and (fresh or o.reconfigure or con.ask_yn(
                         "player: %s. choose a different one?" % model.load(stored).title, "n")):
                     titles = {m: model.load(m).title for m in known}
-                    con.info("Players: %s" % ", ".join("%s (%s)" % (m, t) for m, t in titles.items()))
-                    wanted = con.choose("which player?", stored, *known,
+                    wanted = con.choose("which player?", stored,
+                                        groups=model.group_by_series(known, titles), labels=titles,
                                         aliases={t.lower(): m for m, t in titles.items()})
             self.model = model.load(wanted)
         except model.ModelError as e:

@@ -33,5 +33,5 @@ else
 fi
 mkdir -p "$(dirname "$out")"
 "${zig[@]}" cc -target "$target" -O2 -s -shared -fPIC -Wall -o "$out" "${ldflags[@]}" \
-    "$S/core.c" "$S"/kinds/*.c -ldl -lpthread
+    "$S/core.c" "$S"/kinds/*.c -ldl -lpthread -lm
 echo "== $out"

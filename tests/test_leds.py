@@ -50,7 +50,12 @@ def test_parse_pnl_hex():
     assert kind == "pnl" and value[:2] == b"\x01\x02" and len(value) == 40
 
 
-@pytest.mark.parametrize("payload", ["pnl zz", "hello world", ""])
+def test_parse_vu_reads_two_per_thousand_levels():
+    assert leds.parse_state("vu 1000 500") == ("vu", (1.0, 0.5))
+    assert leds.parse_state("vu 0 0") == ("vu", (0.0, 0.0))
+
+
+@pytest.mark.parametrize("payload", ["pnl zz", "hello world", "", "vu one two", "vu 500"])
 def test_parse_rejects_what_it_does_not_know(payload):
     assert leds.parse_state(payload) == (None, None)
 

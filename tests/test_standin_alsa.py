@@ -21,12 +21,13 @@ def tap(tmp_path_factory):
     if not CC or os.name == "nt":
         pytest.skip("no C compiler with dlfcn")
     out = str(tmp_path_factory.mktemp("standin") / "standin_alsa")
-    subprocess.run([CC, "-O1", "-Wall", "-o", out, os.path.join(EMU, "tests", "standin_alsa.c"), "-ldl"],
+    subprocess.run([CC, "-O1", "-Wall", "-o", out, os.path.join(EMU, "tests", "standin_alsa.c"), "-ldl", "-lm"],
                    check=True)
 
-    def run(fmt, channels, frames, *args, later=(0, []), frame=()):
+    def run(fmt, channels, frames, *args, later=(0, []), frame=(), vu=False):
         """frames of the first output, each after the later output's frame of the same index, if any.
-        frame: (unit, byte, value) settings of the sub-MCU frames, before them."""
+        frame: (unit, byte, value) settings of the sub-MCU frames, before them. vu: print the meter
+        levels (each pair's post-fader peak, then the master L and R) instead of the tap's samples."""
         lines = ["f %d %d %d" % f for f in frame]
         for i, f in enumerate(frames):
             if isinstance(f, str):
@@ -35,8 +36,8 @@ def tap(tmp_path_factory):
             if i < len(later[1]):
                 lines.append("1 " + " ".join(str(v) for v in later[1][i]))
             lines.append("0 " + " ".join(str(v) for v in f))
-        r = subprocess.run([out, str(fmt), str(channels), str(later[0]), *args], input="\n".join(lines) + "\n",
-                           capture_output=True, text=True, check=True)
+        cmd = [out] + (["vu"] if vu else []) + [str(fmt), str(channels), str(later[0]), *args]
+        r = subprocess.run(cmd, input="\n".join(lines) + "\n", capture_output=True, text=True, check=True)
         return [[float(v) for v in line.split()] for line in r.stdout.splitlines()]
     return run
 
@@ -128,3 +129,30 @@ def test_levels_without_their_link_leave_a_copy(tap):
 
 def test_a_fader_with_its_top_byte_at_0_is_closed(tap):
     assert tap(FLOAT_LE, 4, [[0.5, 0.5, 0, 0]], *AZ_LEVELS, frame=AZ_REST + [(3, 0x0a, 0)]) == [[0, 0]]
+
+
+# The XDJ-AZ's meters: vu=az:1,2:3 publishes channel 1's level as deck 1, channel
+# 2's as deck 2, and the summed master as deck 3's L and R.
+AZ_VU = AZ_LEVELS + ("vu=az:1,2:3",)
+
+
+def test_each_channel_meter_is_its_own_decks_peak_post_fader(tap):
+    # Deck 1 louder on the left, deck 2 louder on the right; at rest the faders
+    # are unity and the master centred, so each channel peak is its own max.
+    pair1, pair2, ml, mr = tap(FLOAT_LE, 4, [[0.8, -0.2, 0.3, -0.6]], *AZ_VU, frame=AZ_REST, vu=True)[0]
+    assert pair1 == pytest.approx(0.8) and pair2 == pytest.approx(0.6)
+    # The master sums both decks: left 0.8 + 0.3, right -0.2 + -0.6, clipped.
+    assert ml == pytest.approx(1.0) and mr == pytest.approx(0.8)
+
+
+def test_a_closed_channel_fader_drops_its_meter(tap):
+    shut = AZ_REST + [(3, 0x0a, 0)]
+    pair1, pair2, ml, mr = tap(FLOAT_LE, 4, [[0.8, -0.8, 0.3, -0.3]], *AZ_VU, frame=shut, vu=True)[0]
+    assert pair1 == 0 and pair2 == pytest.approx(0.3)
+    assert ml == pytest.approx(0.3) and mr == pytest.approx(0.3)
+
+
+def test_the_master_meter_follows_master_level(tap):
+    quiet = AZ_REST + [(3, 0x38, 0x40)]     # half travel: (256/512)^2 = 0.25 on a 0.8 peak
+    _, _, ml, mr = tap(FLOAT_LE, 4, [[0.8, -0.8, 0, 0]], *AZ_VU, frame=quiet, vu=True)[0]
+    assert ml == pytest.approx(0.2) and mr == pytest.approx(0.2)

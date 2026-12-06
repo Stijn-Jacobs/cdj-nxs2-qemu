@@ -182,13 +182,20 @@ def panel_page(kind):
 
 def parse_state(payload):
     """'frm beat=3 bpm=1280' -> ('frm', {'beat': 3, 'bpm': 1280}); 'pnl <hex>' or
-    'pnl<N> <hex>' -> bytes."""
+    'pnl<N> <hex>' -> bytes; 'vu <l> <r>' -> ('vu', (l, r)), each a level 0-1
+    from a meter's per-thousand reading."""
     kind, _, rest = payload.partition(" ")
     if panel_page(kind):
         try:
             return kind, bytes.fromhex(rest.strip())
         except ValueError:
             return None, None
+    if kind == "vu":
+        try:
+            l, r = (int(v) for v in rest.split()[:2])
+        except ValueError:
+            return None, None
+        return kind, (l / 1000.0, r / 1000.0)
     if kind == "frm":
         fields = {}
         for item in rest.split():
@@ -266,7 +273,7 @@ class DeckLeds:
             print(f"leds: {self.deck} ({self.tag}) is publishing state")
         if kind == "frm":
             self.frm = value
-        else:
+        elif panel_page(kind) is not None:
             page = panel_page(kind)
             if panel_diff and page in self.pages:
                 self._print_panel_diff(value, self.pages[page], kind)
