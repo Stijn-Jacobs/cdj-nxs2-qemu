@@ -69,6 +69,7 @@ class RfbClient(FrameSource):
         self.absolute = True
         self._want = True           # ask for screen updates
         self._screen_size = (800, 480)
+        self._buttons = 0           # the button mask the server last got
         self.sock = None
         self.send_lock = threading.Lock()
         self.closed = False
@@ -114,7 +115,15 @@ class RfbClient(FrameSource):
         w, h = self.size()
         x = max(0, min(w - 1, int(x)))
         y = max(0, min(h - 1, int(y)))
-        self._send(struct.pack(">BBHH", 5, 1 if down else 0, x, y))
+        buttons = 1 if down else 0
+        if buttons != self._buttons:
+            # QEMU hands the guest a button change ahead of the position that
+            # came with it, and the Linux players' libinput acts on a button
+            # as it reads it but on a position only at the end of the batch:
+            # the press would land where the last touch ended. Move first.
+            self._send(struct.pack(">BBHH", 5, self._buttons, x, y))
+            self._buttons = buttons
+        self._send(struct.pack(">BBHH", 5, buttons, x, y))
 
     def key(self, keysym, down):
         """An X11 keysym (gfx.keysym maps the window's keys to one)."""
@@ -226,6 +235,7 @@ class RfbClient(FrameSource):
             self.frame = Image.new("RGB", (w, h))
             self.dirty = True
         s.settimeout(None)
+        self._buttons = 0                               # a new connection starts released
         self.sock = s
         self.error = None
         self.status = f"screen: {self.addr[0]}:{self.addr[1]}"

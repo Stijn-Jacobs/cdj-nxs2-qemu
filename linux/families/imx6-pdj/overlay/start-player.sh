@@ -13,12 +13,11 @@ mkdir -p /dev/pts /dev/shm
 mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /dev/shm
 # The boot logo built into the unit's kernel, which it shows until the player
-# draws; setup took it out of the update. With no console on it, the display
-# stays off until a mode is set, so the mode it has is set again first.
-if [ -f /usr/lib/cdj/bootlogo.fb ]; then
-    cat /sys/class/graphics/fb0/bits_per_pixel > /sys/class/graphics/fb0/bits_per_pixel
-    cat /usr/lib/cdj/bootlogo.fb > /dev/fb0
-fi
+# draws; setup took it out of the update (or, without one, the player's
+# loading screen). With no console on it, the display stays off until a mode
+# is set, so the mode it has is set again first.
+cat /sys/class/graphics/fb0/bits_per_pixel > /sys/class/graphics/fb0/bits_per_pixel
+cat /usr/lib/cdj/bootlogo.fb > /dev/fb0
 # The player reads a medium's file system type from /etc/mtab.
 ln -sf /proc/mounts /etc/mtab
 # The firmware's mke2fs fails to write an ext4 journal on this disk: ext2.

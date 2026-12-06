@@ -17,6 +17,14 @@ A chassis that is not drawn the common way names its art class in `art`, and
 a jog with a display of its own names the decoder of that display's fields in
 `jog.display`, both as "module.Class" of a module in the face's own folder,
 app/faces/<model>/.
+
+A player with more than one deck in it (an all-in-one: decks, a mixer and one
+screen) has a console face instead: a file with `controls`, each of which names
+the action of the player's own (midi/<actions>_actions.py) it drives and the
+deck it drives it for, and the shape it has on the panel: a key (`rect` or
+`circle`), a `knob`, a `fader` (from the end that reads 0 to the full one), a
+`jog` or an `encoder`. A key with a `lamp` lights while the player's LAMPS role
+of that name is on in its deck's lamp frame.
 """
 
 import importlib
@@ -100,19 +108,7 @@ class Face:
 
     @property
     def lcd(self):
-        """The part of `screen` the frame fills: the frame's own aspect, centred,
-        with the bezel's black around it."""
-        x0, y0, x1, y1 = self.screen
-        if not self.frame:
-            return self.screen
-        w, h = x1 - x0, y1 - y0
-        fw, fh = self.frame
-        if w * fh > h * fw:
-            w = h * fw / fh
-        else:
-            h = w * fh / fw
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        return cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
+        return _fit(self.screen, self.frame)
 
     @property
     def jog_mode_box(self):
@@ -130,12 +126,139 @@ class Face:
         return f"0x{self.rotary_off:02x}:{int(detents)}:0:rot" if self.rotary_off is not None else None
 
 
-def available():
+@dataclass
+class Control:
+    """One control of a console face. `at` is a key's rect, the centre and
+    radius of a round key, knob, jog or encoder, or a fader's line from its 0
+    end to its full one."""
+    action: str
+    deck: int
+    shape: str                      # rect, circle, knob, fader, jog, encoder
+    at: tuple
+    label: str = ""
+    kind: str = "rect"              # art.py's key look
+    color: str = ""
+    symbol: str = ""
+    font: int = 9
+    lamp: str = ""                  # the player's LAMPS role that lights it
+    rest: float = 0.0               # a level's share of its travel until it is moved: the idle frame's
+    cap: tuple = (10.0, 6.0)        # a fader cap's width across its line and length along it
+
+    @property
+    def name(self):
+        return f"{self.action} {self.deck}"
+
+    @property
+    def rect(self):
+        return self.at if self.shape == "rect" else None
+
+    @property
+    def circle(self):
+        return self.at if self.shape != "rect" and self.shape != "fader" else None
+
+    def hit(self, x, y):
+        if self.shape == "fader":
+            along, across, length = self._on_line(x, y)
+            reach = self.cap[0] / 2
+            return across <= reach and -reach <= along <= length + reach
+        if self.shape == "rect":
+            x0, y0, x1, y1 = self.at
+            return x0 <= x <= x1 and y0 <= y <= y1
+        cx, cy, r = self.at
+        return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
+
+    def share(self, x, y):
+        """A fader's share of its travel at (x, y), 0 to 1."""
+        along, _, length = self._on_line(x, y)
+        return min(1.0, max(0.0, along / length))
+
+    def _on_line(self, x, y):
+        """How far (x, y) is along a fader's line and away from it, and its length."""
+        x0, y0, x1, y1 = self.at
+        dx, dy = x1 - x0, y1 - y0
+        length = (dx * dx + dy * dy) ** 0.5
+        return (((x - x0) * dx + (y - y0) * dy) / length, abs((x - x0) * dy - (y - y0) * dx) / length, length)
+
+
+@dataclass
+class Console:
+    title: str
+    size: tuple
+    screen: tuple
+    touch: tuple                    # the screen's pointer space, pixels
+    actions: str                    # the player whose actions module the controls name
+    tag: str                        # the panel port's deck tags: <tag>1 left, <tag>2 right
+    controls: list
+    plates: list                    # the sections' plates
+    printed: list                   # x, y, text, size
+    rules: list                     # polylines
+
+    @property
+    def frame(self):
+        return self.touch
+
+    @property
+    def lcd(self):
+        return _fit(self.screen, self.frame)
+
+
+def _fit(screen, frame):
+    """The part of `screen` the frame fills: the frame's own aspect, centred,
+    with the bezel's black around it."""
+    x0, y0, x1, y1 = screen
+    if not frame:
+        return screen
+    w, h = x1 - x0, y1 - y0
+    fw, fh = frame
+    if w * fh > h * fw:
+        w = h * fw / fh
+    else:
+        h = w * fh / fw
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    return cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2
+
+
+def _read(model):
+    with open(os.path.join(HERE, "faces", model + ".json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _names():
     return sorted(f[:-5] for f in os.listdir(os.path.join(HERE, "faces")) if f.endswith(".json"))
+
+
+def available():
+    """The one-deck faces."""
+    return [m for m in _names() if "controls" not in _read(m)]
+
+
+def consoles():
+    """The faces of the players with more than one deck in them."""
+    return [m for m in _names() if "controls" in _read(m)]
 
 
 def _units(values):
     return tuple(v * UNITS_PER_MM for v in values)
+
+
+SHAPES = ("rect", "circle", "knob", "fader", "jog", "encoder")
+
+
+def _control(c):
+    shape = next(s for s in SHAPES if s in c)
+    return Control(c["action"], c.get("deck", 1), shape, _units(c[shape]), label=c.get("label", ""),
+                   kind=c.get("kind", "rect"), color=c.get("color", ""), symbol=c.get("symbol", ""),
+                   font=c.get("font", 9), lamp=c.get("lamp", ""), rest=c.get("rest", 0.0),
+                   cap=_units(c.get("cap", Control.cap)))
+
+
+def _load_console(d):
+    return Console(
+        title=d["title"], size=_units(d["size"]), screen=_units(d["screen"]), touch=tuple(d["touch"]["size"]),
+        actions=d["actions"], tag=d["tag"], controls=[_control(c) for c in d["controls"]],
+        plates=[_units(box) for box in d.get("plates", [])],
+        printed=[_units(t[:2]) + (t[2], t[3]) for t in d.get("print", [])],
+        rules=[[_units(pt) for pt in line] for line in d.get("rules", [])])
 
 
 def _own(model, ref):
@@ -143,8 +266,9 @@ def _own(model, ref):
 
 
 def load(model):
-    with open(os.path.join(HERE, "faces", model + ".json"), encoding="utf-8") as f:
-        d = json.load(f)
+    d = _read(model)
+    if "controls" in d:
+        return _load_console(d)
     keys = [FaceKey(k["name"], k["label"],
                     rect=_units(k["rect"]) if "rect" in k else None,
                     circle=_units(k["circle"]) if "circle" in k else None,

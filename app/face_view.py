@@ -25,7 +25,7 @@ import pygame
 import controls as C
 import face as F
 import gfx
-from face_art import make_face_art
+from face_art import ConsoleArt, make_face_art
 
 DETENT_DEG = 15
 LEVEL_DRAG_UNITS = 180
@@ -397,6 +397,297 @@ class FaceDeckView:
             text = "Jog  ·  drag round to bend or scrub, the top plate is touch-sensitive"
         elif self._in_jog(x, y):
             text = "Jog  ·  drag round to turn it, not wired on this player"
+        else:
+            text = ""
+        self.on_hover(self, text)
+
+    def popup(self, pos):
+        pass
+
+
+HOW = {"jog": "drag round to turn it", "encoder": "wheel or drag to turn",
+       "knob": "drag up/down or scroll to turn it", "fader": "drag or scroll to move it"}
+
+
+class ConsoleView:
+    """A player with more than one deck in it, on a console face (face.Console):
+    every control drives its action of the player's own for its deck, over the
+    relay line to the player's panel port (`<tag><deck> <datagram>`), and a key
+    lights while that deck's lamp frame has its LAMPS role on. The interface to
+    the window is FaceDeckView's."""
+
+    def __init__(self, face, number, tag, link, screen, on_hover):
+        self.face = face
+        self.number = number
+        self.tag = tag
+        self.link = link
+        self.screen = screen
+        self.on_hover = on_hover
+        self.player = C.A.player_actions(face.actions)
+        self.looks = {c.name: C.look_for(c.action, face.actions) for c in face.controls}
+        self.per_deck = {c.action for c in face.controls if c.deck != 1}
+        self.keys, self.levels, self.jogs, self.encoders = {}, {}, {}, {}
+        for c in face.controls:
+            send = self._sender(c.deck)
+            if c.shape in ("rect", "circle"):
+                self.keys[c.name] = C.KeyControl(c.action, send, face.actions)
+            elif c.shape in ("knob", "fader"):
+                self.levels[c.name] = C.Level(self.player.resolve(c.action), send, c.rest)
+            elif c.shape == "jog":
+                jog = C.Jog(send, self.player.resolve(c.action).platter())
+                jog.start()
+                self.jogs[c.name] = jog
+            elif c.shape == "encoder":
+                self.encoders[c.name] = 0
+        self.held = None                # the control the mouse holds
+        self.grab = None                # where its drag is: an angle, or a knob's (y, pos) at the start
+        self.turn_acc = 0.0
+        self.finger = False
+        self.lit = set()
+        self.frames_shown = []
+        self.scale = self.ratio = None
+        self.surf = None
+        self.lcd = None
+        self.layers = {}                # control name -> (sprite, position)
+        self.dirty = []
+
+    def _sender(self, deck):
+        tag = f"{self.tag}{deck}"
+        return lambda datagram: self.link.send(tag, datagram)
+
+    @property
+    def size(self):
+        return round(self.face.size[0] * self.scale), round(self.face.size[1] * self.scale)
+
+    @property
+    def px(self):
+        return self.scale * self.ratio
+
+    def close(self):
+        for jog in self.jogs.values():
+            jog.stop()
+
+    # -- drawing --------------------------------------------------------------
+
+    def rescale(self, scale, ratio):
+        self.scale, self.ratio = scale, ratio
+        self.art = ConsoleArt(self.px, self.face, self.looks)
+        self.body = gfx.surface(self.art.body())
+        self.surf = self.body.copy()
+        x0, y0, x1, y1 = [round(v * self.px) for v in self.face.lcd]
+        self.lcd_size = (x1 - x0, y1 - y0)
+        self.lcd_pos = (x0, y0)
+        self.lcd = None
+        self.screen.set_views({"face": self.lcd_size})
+        self.layers = {}
+        for c in self.face.controls:
+            if c.shape == "jog":
+                img, pos = self.art.platter_centre(c)
+                self.layers[c.name + " centre"] = (gfx.surface(img), pos)
+            self._draw(c)
+        self.dirty = [self.surf.get_rect()]
+
+    def _draw(self, c, down=False):
+        """Put a control's moving part, or its pressed or lit key, in its layer."""
+        if c.shape == "jog":
+            img, pos = self.art.platter_sprite(c, self.jogs[c.name].angle % self.art.JOG_PHASES)
+        elif c.shape == "encoder":
+            img, pos = self.art.encoder_sprite(c, self.encoders[c.name], down)
+        elif c.shape == "knob":
+            img, pos = self.art.knob_sprite(c, self.levels[c.name].pos)
+        elif c.shape == "fader":
+            img, pos = self.art.cap_sprite(c, self.levels[c.name].pos)
+        else:
+            lit = c.name in self.lit
+            img, pos = self.art.key_sprite(c, lit, down, "live")
+            if not (lit or down):
+                self.dirty.append(pygame.Rect(pos, img.size))
+                self.layers.pop(c.name, None)
+                return
+        old = self.layers.get(c.name)
+        if old:
+            self.dirty.append(pygame.Rect(old[1], old[0].get_size()))
+        self.layers[c.name] = (gfx.surface(img), pos)
+        self.dirty.append(pygame.Rect(pos, img.size))
+
+    def _redraw(self, rect):
+        s = self.surf
+        s.set_clip(rect)
+        s.blit(self.body, rect.topleft, area=rect)
+        if self.lcd:
+            s.blit(self.lcd, self.lcd_pos)
+        for sprite, pos in self.layers.values():
+            s.blit(sprite, pos)
+        s.set_clip(None)
+
+    def compose(self):
+        bounds = self.surf.get_rect()
+        rects = [r.clip(bounds) for r in self.dirty]
+        self.dirty = []
+        rects = [r for r in rects if r.w and r.h]
+        for r in rects:
+            self._redraw(r)
+        return rects
+
+    def _light(self):
+        lit = set()
+        for c in self.face.controls:
+            if c.lamp and self.link.state(f"{self.tag}{c.deck}").lamp(c.lamp, self.player.LAMPS):
+                lit.add(c.name)
+        changed, self.lit = lit ^ self.lit, lit
+        for c in self.face.controls:
+            if c.name in changed:
+                self._draw(c, c is self.held)
+
+    def tick(self, now):
+        self._light()
+        frame = self.screen.take_frame()
+        if frame is None:
+            return
+        shown = frame.get("face")
+        if shown is not None and shown.size == self.lcd_size:
+            self.lcd = gfx.surface(shown, self.surf)
+            self.dirty.append(pygame.Rect(self.lcd_pos, self.lcd_size))
+        self.frames_shown = [t for t in self.frames_shown if now - t < 2.0] + [now]
+
+    def fps(self):
+        return len(self.frames_shown) / 2.0
+
+    def health(self):
+        if not self.screen.connected:
+            why = self.screen.trouble(time.monotonic())
+            return self.face.title, f"No screen  ·  {why}" if why else "Waiting for the screen", False
+        return self.face.title, f"Running  ·  {self.fps():.0f} fps  ·  {self.link.status}", True
+
+    def status(self):
+        scr = self.screen
+        screen = (f"screen via {scr.via()} {scr.updates.rate(time.monotonic()):.0f} upd/s, "
+                  f"{self.fps():.0f} fps shown" if scr.connected else scr.status)
+        return f"{self.face.title}: {screen}; {self.link.status}"
+
+    # -- the mouse, in points from the face's top left ----------------------------
+
+    def units(self, pos):
+        return pos[0] / self.scale, pos[1] / self.scale
+
+    def _at(self, x, y, keys=True):
+        """The control under (x, y): a key before the encoder or jog it sits
+        in, or with keys=False the encoder or jog."""
+        hits = [c for c in self.face.controls if c.hit(x, y) and (keys or c.name not in self.keys)]
+        return next((c for c in hits if c.name in self.keys), hits[0] if hits else None)
+
+    def _in_screen(self, x, y):
+        x0, y0, x1, y1 = self.face.lcd
+        return x0 <= x < x1 and y0 <= y < y1
+
+    def _touch(self, x, y, down):
+        x0, y0, x1, y1 = self.face.lcd
+        w, h = self.face.touch
+        self.screen.pointer(min(max(int((x - x0) / (x1 - x0) * w), 0), w - 1),
+                            min(max(int((y - y0) / (y1 - y0) * h), 0), h - 1), down)
+
+    def down(self, pos):
+        x, y = self.units(pos)
+        if self._in_screen(x, y):
+            self.finger = True
+            self._touch(x, y, True)
+            return
+        c = self._at(x, y)
+        if c is None:
+            return
+        self.held = c
+        if c.name in self.keys:
+            if self.keys[c.name].press():
+                self._draw(c, True)
+        elif c.shape in ("jog", "encoder"):
+            self.grab = _angle(x, y, c.at)
+            self.turn_acc = 0.0
+        elif c.shape == "fader":
+            self._level(c, x, y)
+        else:
+            self.grab = (y, self.levels[c.name].pos)
+
+    def _level(self, c, x, y):
+        level = self.levels[c.name]
+        if c.shape == "fader":
+            level.set(c.share(x, y))
+        else:
+            start_y, initial = self.grab
+            level.set(initial + (start_y - y) / LEVEL_DRAG_UNITS)
+        self._draw(c)
+
+    def drag(self, pos):
+        x, y = self.units(pos)
+        c = self.held
+        if self.finger:
+            self._touch(x, y, True)
+        elif c is None or c.name in self.keys:
+            return
+        elif c.shape == "jog":
+            angle = _angle(x, y, c.at)
+            self.jogs[c.name].turn(_turned(angle, self.grab), time.monotonic())
+            self.grab = angle
+            self._draw(c)
+        elif c.shape == "encoder":
+            angle = _angle(x, y, c.at)
+            self.turn_acc += _turned(angle, self.grab)
+            self.grab = angle
+            detents = int(self.turn_acc / DETENT_DEG)
+            if detents:
+                self.turn_acc -= detents * DETENT_DEG
+                self._turn(c, detents)
+        else:
+            self._level(c, x, y)
+
+    def _turn(self, c, detents):
+        self.encoders[c.name] += detents
+        self._sender(c.deck)(self.player.resolve(c.action).datagram(detents))
+        self._draw(c)
+
+    def up(self, pos):
+        if self.finger:
+            self.finger = False
+            self._touch(*self.units(pos), False)
+        c, self.held = self.held, None
+        self.grab = None
+        if c is None:
+            return
+        if c.name in self.keys and self.keys[c.name].release():
+            self._draw(c, False)
+        elif c.shape == "jog":
+            self.jogs[c.name].release(time.monotonic())
+
+    def wheel(self, pos, sign):
+        """One notch: +1 up. Over a level it moves it, over a jog it nudges
+        the platter, over an encoder it turns it down the list."""
+        x, y = self.units(pos)
+        c = self._at(x, y, keys=False)
+        if c is None:
+            return
+        if c.shape == "jog":
+            self.jogs[c.name].nudge(4.0 * sign, time.monotonic())
+            self._draw(c)
+        elif c.shape == "encoder":
+            self._turn(c, -sign)
+        else:
+            level = self.levels[c.name]
+            level.set(level.pos + sign * LEVEL_WHEEL_STEP / 255)
+            self._draw(c)
+
+    def hover(self, pos):
+        x, y = self.units(pos)
+        c = self._at(x, y)
+        if c is not None:
+            parts = [c.action.replace("_", " ").capitalize()]
+            if c.action in self.per_deck:
+                parts.append(f"deck {c.deck}")
+            if c.shape in HOW:
+                parts.append(HOW[c.shape])
+            if self.looks[c.name] == C.INERT:
+                parts.append("no known panel signal, not wired")
+            text = "  ·  ".join(parts)
+        elif self._in_screen(x, y):
+            text = "Touch screen  ·  click and drag to use it"
         else:
             text = ""
         self.on_hover(self, text)

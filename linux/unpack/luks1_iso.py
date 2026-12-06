@@ -2,7 +2,9 @@
 """The RK3399 players' updates (the XDJ-AZ's, the CDJ-3000X's): a LUKS1
 volume (aes, xts-plain64, sha256, a 64-byte master key) whose payload is an
 ISO 9660 image in 512-byte sectors. A 16-byte trailer after it names the
-model and version and is not part of the image.
+model and version and is not part of the image. The CDJ-3000X's and the
+CDJ-1500X's updates put a decoy LUKS1 header first, whose slots no key opens,
+and the real volume one sector later.
 
 The key file is the passphrase of a key slot, all of it, newlines included,
 as cryptsetup --key-file reads it; a file holding the 64-byte master key
@@ -23,10 +25,13 @@ SECTOR = 512
 MAGIC = b"LUKS\xba\xbe"
 KEY_ENABLED = 0x00AC71F3
 SLOTS = 8
+# Where the volume may begin: at the start, or behind a one-sector decoy header.
+VOLUME_STARTS = (0, SECTOR)
 
 
 class Header:
-    def __init__(self, hdr):
+    def __init__(self, hdr, start=0):
+        self.start = start
         if hdr[:6] != MAGIC or struct.unpack(">H", hdr[6:8])[0] != 1:
             raise ValueError("not a LUKS1 volume")
         field = lambda a, b: hdr[a:b].split(b"\0")[0].decode("ascii")
@@ -53,7 +58,7 @@ class Header:
         for iterations, salt, km_sector, stripes in self.slots:
             slot_key = hashlib.pbkdf2_hmac("sha256", passphrase, salt, iterations, self.key_bytes)
             size = self.key_bytes * stripes
-            f.seek(km_sector * SECTOR)
+            f.seek(self.start + km_sector * SECTOR)
             material = f.read(-(-size // SECTOR) * SECTOR)
             key = af_merge(xts_decrypt(slot_key, material, 0)[:size], self.key_bytes, stripes)
             if self.is_master_key(key):
@@ -112,12 +117,19 @@ def master_key(hdr, f, keyfile):
 
 
 def open_image(f, keyfile):
-    hdr = Header(f.read(1024))
-    key = master_key(hdr, f, keyfile)
-    if key is None:
+    for volume_start in VOLUME_STARTS:
+        f.seek(volume_start)
+        try:
+            hdr = Header(f.read(1024), volume_start)
+        except ValueError:
+            continue
+        key = master_key(hdr, f, keyfile)
+        if key is not None:
+            break
+    else:
         raise KeyMismatch("%s does not unlock this update: neither its master key nor a key slot passphrase"
                           % keyfile)
     f.seek(0, 2)
-    start = hdr.payload_sector * SECTOR
+    start = hdr.start + hdr.payload_sector * SECTOR
     return SectorImage(f, start, (f.tell() - start) // SECTOR * SECTOR, SECTOR,
                        lambda data, first: xts_decrypt(key, data, first))

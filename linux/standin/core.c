@@ -110,6 +110,7 @@ __attribute__((constructor)) static void standin_init(void)
     load_table();
     standin_patch_all();
     standin_refresh_all();
+    standin_loading();
 }
 
 static const StandinRow *device_row(const char *path, const StandinKind **kind)

@@ -27,8 +27,8 @@
 #   usage: scripts/test/quick.sh [--tier2] [unit|c6x|decks|decks2|snap|nxs2 ...]
 #
 #   CDJ_TEST_OUT      logs and frames (default $TMPDIR/cdj-quick)
-#   CDJ_TEST_PYTHON   a Python with pytest (default: the first that has it)
-#   UNIT_SHARDS       pytest processes side by side (default 4)
+#   CDJ_TEST_PYTHON   a Python with pytest and pytest-xdist (default: the first that has them)
+#   UNIT_SHARDS       pytest workers side by side (default 4)
 #   CDJ_TEST_C6REC    .c6rec files, space separated
 #   C6REC_CYCLES      default 200000000
 #   CDJ_TEST_DECKS    a deck_smoke.py table
@@ -53,27 +53,19 @@ fi
 
 pick_python() {
     for py in "${CDJ_TEST_PYTHON:-}" python3 python py; do
-        [ -n "$py" ] && "$py" -c 'import pytest' > /dev/null 2>&1 && { echo "$py"; return; }
+        [ -n "$py" ] && "$py" -c 'import pytest, xdist' > /dev/null 2>&1 && { echo "$py"; return; }
     done
 }
 
 run_unit() {
-    local py n i f files rc=0
+    local py rc=0
     py="$(pick_python)"
-    [ -n "$py" ] || { echo "SKIP no Python with pytest (pip install -r requirements-dev.txt)"; return; }
-    # The suite is mostly process start-up and small compiles, so it shards
-    # well: each shard takes every n-th test file.
-    n="${UNIT_SHARDS:-4}"
-    for i in $(seq 0 $((n - 1))); do
-        files=""
-        for f in $(cd "$EMU" && ls tests/test_*.py | awk -v n="$n" -v i="$i" 'NR % n == i'); do files="$files $f"; done
-        (cd "$EMU" && "$py" -m pytest $files -q -p no:cacheprovider) > "$OUT/unit-$i.log" 2>&1 &
-    done
-    for i in $(seq 0 $((n - 1))); do wait -n || rc=1; done
+    [ -n "$py" ] || { echo "SKIP no Python with pytest and pytest-xdist (pip install -r requirements-dev.txt)"; return; }
+    (cd "$EMU" && "$py" -m pytest tests -n "${UNIT_SHARDS:-4}" -q -p no:cacheprovider) > "$OUT/unit.log" 2>&1 || rc=1
     local passed failed
-    passed=$(cat "$OUT"/unit-*.log | grep -aoE '[0-9]+ passed' | awk '{s += $1} END {print s + 0}')
-    failed=$(cat "$OUT"/unit-*.log | grep -aoE '[0-9]+ (failed|error)' | awk '{s += $1} END {print s + 0}')
-    if [ $rc = 0 ]; then echo "PASS $passed tests"; else echo "FAIL $failed of $((passed + failed)) tests (unit-*.log)"; fi
+    passed=$(grep -aoE '[0-9]+ passed' "$OUT/unit.log" | awk '{s += $1} END {print s + 0}')
+    failed=$(grep -aoE '[0-9]+ (failed|error)' "$OUT/unit.log" | awk '{s += $1} END {print s + 0}')
+    if [ $rc = 0 ]; then echo "PASS $passed tests"; else echo "FAIL $failed of $((passed + failed)) tests (unit.log)"; fi
 }
 
 run_c6x() {

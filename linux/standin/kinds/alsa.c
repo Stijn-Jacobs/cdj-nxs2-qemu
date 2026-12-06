@@ -7,6 +7,14 @@
  *   tap=<pcm>          channels 0-1 of every write to it are copied to this
  *                      PCM, opened in the same sample format with 100 ms of
  *                      buffer
+ *   mix=[<o>:]<c>,...  optional: the stereo pairs starting at channel c of
+ *                      output o are summed into the tap instead, clipped at
+ *                      full scale, for a player that writes each deck to its
+ *                      own pair or its own PCM for a hardware mixer. Output o
+ *                      is the o-th PCM named pcm= that the player writes to,
+ *                      0 when left out. Pairs past the first output's
+ *                      channels are left out, so a 2-channel output on the
+ *                      same row is copied as without it
  *   min_period=<n>     optional: period size requests below n frames are
  *                      raised to n
  *   rate=<Hz>          optional: the rate every rate request is set to
@@ -24,8 +32,9 @@
  * Writes are paced to wall-clock time at the configured rate, because the
  * null PCM takes audio as fast as it comes and the player's transport clock
  * follows its audio device. Only the first PCM named pcm= that the player
- * writes to is paced and tapped: a player that writes each period to two
- * outputs in turn would otherwise run at half speed.
+ * writes to is paced, and without mix= only it is tapped: a player that
+ * writes each period to two outputs in turn would otherwise run at half
+ * speed.
  *
  * The hw_params calls are looked up at ALSA_0.9.0rc4, the version the
  * players link: the unversioned name can bind libasound's older by-value
@@ -47,8 +56,12 @@
 #define ACCESS_RW_INTERLEAVED 3
 #define ACCESS_RW_NONINTERLEAVED 4
 #define PCM_NONBLOCK 1
+#define FORMAT_FLOAT_LE 14
 #define TAP_SAMPLE_MAX 8
 #define TAP_CHUNK 256
+#define TAP_PAIRS_MAX 8
+#define TAP_OUTPUTS_MAX 4
+#define TAP_HELD 8192
 
 static void *hw_params_fn(const char *sym)
 {
@@ -150,61 +163,120 @@ static void pace(long frames)
     }
 }
 
-/* The PCM paced and tapped: the first one named pcm= that the player writes to. */
-static int is_output(const StandinRow *row, void *pcm)
+/* Every PCM named pcm= that the player writes to, in the order of its first write. */
+static void *outputs[TAP_OUTPUTS_MAX];
+static unsigned output_channels[TAP_OUTPUTS_MAX];
+
+static int output_index(const StandinRow *row, void *pcm)
 {
-    static void *output;
     const char *(*name)(void *) = dlsym(RTLD_DEFAULT, "snd_pcm_name");
     char out[64];
+    int i;
 
-    if (!output && standin_arg(row, "pcm", out, sizeof(out)) && !strcmp(name(pcm), out)) {
-        output = pcm;
+    for (i = 0; i < TAP_OUTPUTS_MAX && outputs[i]; i++) {
+        if (outputs[i] == pcm) {
+            return i;
+        }
     }
-    return pcm == output;
+    if (i == TAP_OUTPUTS_MAX || !standin_arg(row, "pcm", out, sizeof(out)) || strcmp(name(pcm), out)) {
+        return -1;
+    }
+    outputs[i] = pcm;
+    return i;
 }
 
-static long (*tap_writei)(void *, const void *, unsigned long);
-static void *tap_pcm;
-static int tap_off;
-static unsigned tap_channels, tap_bytes;
-
-static int tap_open(const StandinRow *row, void *pcm)
+static int pcm_layout(void *pcm, unsigned *channels)
 {
     int (*params_malloc)(void **) = dlsym(RTLD_DEFAULT, "snd_pcm_hw_params_malloc");
     void (*params_free)(void *) = dlsym(RTLD_DEFAULT, "snd_pcm_hw_params_free");
     int (*params_current)(void *, void *) = dlsym(RTLD_DEFAULT, "snd_pcm_hw_params_current");
     int (*get_format)(void *, int *) = hw_params_fn("snd_pcm_hw_params_get_format");
     int (*get_channels)(void *, unsigned *) = hw_params_fn("snd_pcm_hw_params_get_channels");
+    void *params;
+    int format = -1;
+
+    if (params_malloc(&params) == 0) {
+        params_current(pcm, params);
+        get_format(params, &format);
+        get_channels(params, channels);
+        params_free(params);
+    }
+    return format;
+}
+
+static long (*tap_writei)(void *, const void *, unsigned long);
+static void *tap_pcm;
+static int tap_off, tap_format, tap_width;
+static unsigned tap_bytes;
+
+/* The row's mix= pairs: [<output>:]<first channel>; channels 0-1 of the first output without it. */
+static struct {
+    unsigned output, channel;
+} tap_pair[TAP_PAIRS_MAX];
+static unsigned tap_pairs = 1;
+
+static void tap_mix(const StandinRow *row)
+{
+    char list[64], *end;
+
+    if (!standin_arg(row, "mix", list, sizeof(list))) {
+        return;
+    }
+    tap_pairs = 0;
+    for (const char *c = list; *c && tap_pairs < TAP_PAIRS_MAX; c = end + (*end == ',')) {
+        unsigned long output = 0, channel = strtoul(c, &end, 0);
+
+        if (end == c) {
+            break;
+        }
+        if (*end == ':') {
+            output = channel;
+            c = end + 1;
+            channel = strtoul(c, &end, 0);
+        }
+        if (output < TAP_OUTPUTS_MAX && (output > 0 || channel + 1 < output_channels[0])) {
+            tap_pair[tap_pairs].output = output;
+            tap_pair[tap_pairs++].channel = channel;
+        }
+    }
+}
+
+static int tap_open(const StandinRow *row, void *pcm)
+{
     int (*physical_width)(int) = dlsym(RTLD_DEFAULT, "snd_pcm_format_physical_width");
+    int (*format_width)(int) = dlsym(RTLD_DEFAULT, "snd_pcm_format_width");
+    int (*format_signed)(int) = dlsym(RTLD_DEFAULT, "snd_pcm_format_signed");
+    int (*format_little)(int) = dlsym(RTLD_DEFAULT, "snd_pcm_format_little_endian");
     int (*pcm_open)(void **, const char *, int, int) = dlsym(RTLD_DEFAULT, "snd_pcm_open");
     int (*set_params)(void *, int, int, unsigned, unsigned, int, unsigned) =
         dlsym(RTLD_DEFAULT, "snd_pcm_set_params");
     char dev[64];
-    void *params;
-    int format = -1, err;
+    int format, err;
 
     tap_off = 1;
     if (!standin_arg(row, "tap", dev, sizeof(dev))) {
         return -1;
     }
-    if (params_malloc(&params) == 0) {
-        params_current(pcm, params);
-        get_format(params, &format);
-        get_channels(params, &tap_channels);
-        params_free(params);
-    }
+    format = pcm_layout(pcm, &output_channels[0]);
     tap_bytes = format >= 0 ? physical_width(format) / 8 : 0;
-    if (tap_bytes < 1 || tap_bytes > TAP_SAMPLE_MAX || tap_channels < 2) {
+    if (tap_bytes < 1 || tap_bytes > TAP_SAMPLE_MAX || output_channels[0] < 2) {
         standin_log("standin tap: the output is format %d, %u channels; 2 or more channels of up to %d bytes needed\n",
-                    format, tap_channels, TAP_SAMPLE_MAX);
+                    format, output_channels[0], TAP_SAMPLE_MAX);
+        return -1;
+    }
+    tap_mix(row);
+    tap_format = format;
+    tap_width = format_width(format);
+    if (tap_pairs > 1 && format != FORMAT_FLOAT_LE && (format_signed(format) != 1 || format_little(format) != 1)) {
+        standin_log("standin tap: format %d cannot be mixed\n", format);
         return -1;
     }
     err = pcm_open(&tap_pcm, dev, 0, PCM_NONBLOCK);
     if (!err) {
         err = set_params(tap_pcm, format, ACCESS_RW_INTERLEAVED, 2, pcm_rate, 1, 100000);
     }
-    standin_log("standin tap: %u channels of format %d -> %s at %u Hz: %d\n", tap_channels, format, dev, pcm_rate,
-                err);
+    standin_log("standin tap: %u channels of format %d, %u pairs -> %s at %u Hz: %d\n", output_channels[0], format,
+                tap_pairs, dev, pcm_rate, err);
     if (err) {
         return -1;
     }
@@ -214,33 +286,137 @@ static int tap_open(const StandinRow *row, void *pcm)
 }
 
 /* buf is the interleaved block, or for writen the array of channel buffers. */
-static void tap(const StandinRow *row, void *pcm, const void *buf, int interleaved, long frames)
+static const uint8_t *sample_at(const void *buf, int interleaved, unsigned channels, long frame, unsigned channel)
+{
+    if (interleaved) {
+        return (const uint8_t *)buf + ((size_t)frame * channels + channel) * tap_bytes;
+    }
+    return ((const uint8_t *const *)buf)[channel] + (size_t)frame * tap_bytes;
+}
+
+/* A sample as a fraction of full scale: float, or a signed little-endian integer. */
+static double sample_get(const uint8_t *p)
+{
+    int64_t v = 0;
+    float f;
+
+    if (tap_format == FORMAT_FLOAT_LE) {
+        memcpy(&f, p, sizeof(f));
+        return f;
+    }
+    for (unsigned i = tap_bytes; i--;) {
+        v = v << 8 | p[i];
+    }
+    v = (int64_t)((uint64_t)v << (64 - tap_width)) >> (64 - tap_width);
+    return (double)v / ((int64_t)1 << (tap_width - 1));
+}
+
+static void sample_put(uint8_t *p, double v)
+{
+    int64_t full = (int64_t)1 << (tap_width - 1), i;
+    float f;
+
+    v = v > 1 ? 1 : v < -1 ? -1 : v;
+    if (tap_format == FORMAT_FLOAT_LE) {
+        f = (float)v;
+        memcpy(p, &f, sizeof(f));
+        return;
+    }
+    i = (int64_t)(v * full);
+    i = i < full ? i : full - 1;
+    for (unsigned b = 0; b < tap_bytes; b++, i >>= 8) {
+        p[b] = (uint8_t)i;
+    }
+}
+
+static int mixed(unsigned o)
+{
+    for (unsigned p = 0; p < tap_pairs; p++) {
+        if (tap_pair[p].output == o) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* One side of one frame of output o, summed over its pairs. */
+static double pairs_sum(unsigned o, const void *buf, int interleaved, long frame, unsigned side)
+{
+    double sum = 0;
+
+    for (unsigned p = 0; p < tap_pairs; p++) {
+        if (tap_pair[p].output == o && tap_pair[p].channel + 1 < output_channels[o]) {
+            sum += sample_get(sample_at(buf, interleaved, output_channels[o], frame, tap_pair[p].channel + side));
+        }
+    }
+    return sum;
+}
+
+/*
+ * The later outputs' share of the tap, summed until the first output's next
+ * write takes it; when that one stops, only the latest TAP_HELD frames are kept.
+ */
+static double held[2 * TAP_HELD];
+static long held_frames;
+
+static void hold(unsigned o, const void *buf, int interleaved, long frames)
+{
+    long keep = frames < TAP_HELD ? frames : TAP_HELD, drop = held_frames + keep - TAP_HELD;
+
+    if (drop > 0) {
+        memmove(held, held + 2 * drop, (held_frames - drop) * 2 * sizeof(*held));
+        held_frames -= drop;
+    }
+    for (long i = frames - keep; i < frames; i++, held_frames++) {
+        held[2 * held_frames] = pairs_sum(o, buf, interleaved, i, 0);
+        held[2 * held_frames + 1] = pairs_sum(o, buf, interleaved, i, 1);
+    }
+}
+
+/* n frames of the tap's two channels, from the first output's frame first on. */
+static void tap_fill(uint8_t *out, const void *buf, int interleaved, long first, long n)
+{
+    long taken = n < held_frames ? n : held_frames;
+
+    for (long i = 0; i < n; i++) {
+        for (unsigned side = 0; side < 2; side++) {
+            uint8_t *to = out + (2 * i + side) * tap_bytes;
+
+            if (tap_pairs == 1 && tap_pair[0].output == 0) {
+                memcpy(to, sample_at(buf, interleaved, output_channels[0], first + i, tap_pair[0].channel + side),
+                       tap_bytes);
+                continue;
+            }
+            sample_put(to, pairs_sum(0, buf, interleaved, first + i, side) + (i < taken ? held[2 * i + side] : 0));
+        }
+    }
+    memmove(held, held + 2 * taken, (held_frames - taken) * 2 * sizeof(*held));
+    held_frames -= taken;
+}
+
+static void tap(const StandinRow *row, unsigned o, void *pcm, const void *buf, int interleaved, long frames)
 {
     int (*recover)(void *, int, int) = dlsym(RTLD_DEFAULT, "snd_pcm_recover");
-    const uint8_t *left, *right;
-    size_t stride;
     uint8_t out[2 * TAP_SAMPLE_MAX * TAP_CHUNK];
     long done = 0;
 
-    if (tap_off || frames <= 0 || (!tap_pcm && tap_open(row, pcm))) {
+    if (o > 0) {
+        if (!tap_pcm || tap_off || frames <= 0 || !mixed(o)) {
+            return;
+        }
+        if (!output_channels[o] && pcm_layout(pcm, &output_channels[o]) != tap_format) {
+            output_channels[o] = 0;
+        }
+        hold(o, buf, interleaved, frames);
         return;
     }
-    if (interleaved) {
-        left = buf;
-        right = left + tap_bytes;
-        stride = tap_channels * tap_bytes;
-    } else {
-        left = ((const uint8_t *const *)buf)[0];
-        right = ((const uint8_t *const *)buf)[1];
-        stride = tap_bytes;
+    if (tap_off || frames <= 0 || (!tap_pcm && tap_open(row, pcm))) {
+        return;
     }
     while (done < frames) {
         long n = frames - done < TAP_CHUNK ? frames - done : TAP_CHUNK, ret;
 
-        for (long i = 0; i < n; i++) {
-            memcpy(out + 2 * i * tap_bytes, left + (done + i) * stride, tap_bytes);
-            memcpy(out + (2 * i + 1) * tap_bytes, right + (done + i) * stride, tap_bytes);
-        }
+        tap_fill(out, buf, interleaved, done, n);
         ret = tap_writei(tap_pcm, out, n);
         if (ret == -EAGAIN) {
             break;
@@ -254,37 +430,43 @@ static void tap(const StandinRow *row, void *pcm, const void *buf, int interleav
     }
 }
 
+static void output_write(void *pcm, const void *buf, int interleaved, long frames)
+{
+    const StandinRow *row = alsa_row();
+    int o = row ? output_index(row, pcm) : -1;
+
+    if (o < 0) {
+        return;
+    }
+    tap(row, o, pcm, buf, interleaved, frames);
+    if (o == 0) {
+        pace(frames);
+    }
+}
+
 long snd_pcm_writei(void *pcm, const void *buf, unsigned long size)
 {
     static long (*real)(void *, const void *, unsigned long);
-    const StandinRow *row = alsa_row();
     long ret;
 
     if (!real) {
         real = dlsym(RTLD_NEXT, "snd_pcm_writei");
     }
     ret = real(pcm, buf, size);
-    if (row && is_output(row, pcm)) {
-        tap(row, pcm, buf, 1, ret);
-        pace(ret);
-    }
+    output_write(pcm, buf, 1, ret);
     return ret;
 }
 
 long snd_pcm_writen(void *pcm, void **bufs, unsigned long size)
 {
     static long (*real)(void *, void **, unsigned long);
-    const StandinRow *row = alsa_row();
     long ret;
 
     if (!real) {
         real = dlsym(RTLD_NEXT, "snd_pcm_writen");
     }
     ret = real(pcm, bufs, size);
-    if (row && is_output(row, pcm)) {
-        tap(row, pcm, bufs, 0, ret);
-        pace(ret);
-    }
+    output_write(pcm, bufs, 0, ret);
     return ret;
 }
 

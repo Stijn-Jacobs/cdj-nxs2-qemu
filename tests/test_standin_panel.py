@@ -118,6 +118,16 @@ def test_the_fields_reach_the_mixer_and_each_deck(az):
     assert int.from_bytes(right[0x0C:0x0E], "little") == 0xFFFF
 
 
+def test_a_level_step_stops_at_either_end_of_its_byte(az):
+    az.line("az1 m0x0a:240:w8")
+    az.line("az1 m0x0a:26:add8")
+    az.line("az1 m0x0a:26:add8")
+    az.line("az1 m0x0b:-26:add8")
+    az.read(MIXER)
+    (mixer,), _ = az.run()
+    assert (mixer[0x0A], mixer[0x0B], mixer[0x0C]) == (0xFF, 0, 0)
+
+
 def test_the_bit_lines_still_work_beside_the_bridge(az):
     az.line("3 6 3 0")
     az.read(MIXER)

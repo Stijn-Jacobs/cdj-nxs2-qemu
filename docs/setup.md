@@ -86,6 +86,7 @@ skipped when it is already done:
 ./start.sh --app | --no-app     the virtual deck app, or the plain window
 ./start.sh --web [lan]          the deck in a web page as well, this PC or the LAN (CDJ-2000NXS2)
 ./start.sh --service | --no-service   boot into SERVICE MODE or not (CDJ-2000NXS2)
+./start.sh --net                a network card to the internet (XDJ-AZ, CDJ-3000X)
 ./start.sh stop                 stop the running decks from another shell
 ./start.sh --dry-run            show what would be started
 ./build.sh [source|patches|main|display|dsp|vm|linux]   one build phase at a time
@@ -150,6 +151,11 @@ Step 6 asks about sound and a MIDI controller. A controller needs a mapping
 for the player (`midi/mappings/<controller>-<player>.json`; the Roland DJ-202
 has one for the XDJ-AZ): `./start.sh` then runs the bridge on the virtual
 machine's panel port, which also sends the player's lamps back to it.
+
+`./start.sh --net` gives an RK3399 player (the XDJ-AZ, the CDJ-3000X) a
+network card behind QEMU's NAT, so the player reaches the internet for its
+online features; without it the virtual machine has no network. It is not a
+LAN, so it brings no Pro DJ Link.
 
 Step 2 builds three things instead of the SH emulators: the virtual machine's
 QEMU (`qemu-system-aarch64`, or `qemu-system-arm` for the i.MX6 players) from

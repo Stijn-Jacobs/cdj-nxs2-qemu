@@ -23,6 +23,18 @@ def test_mixer_levels_assign_the_top_byte_of_their_10_bit_reading(name, msb):
     assert level.datagram(127) == f"m0x{msb:02x}:255:w8"
 
 
+def test_a_drawn_level_sends_its_share_at_the_fields_whole_resolution():
+    assert az.resolve("ch1_fader").at(0.5) == "m0x0a:128:w8"
+    assert az.resolve("tempo").at(1.0) == "d0x10:1023:w10"
+    assert az.resolve("ch1_fader").datagram(64) == az.resolve("ch1_fader").at(64 / 127)
+
+
+def test_the_two_channel_faders_step_a_tenth_from_their_own_keys():
+    table = ca.key_table("xdjaz").splitlines()
+    assert "20 down kb1 m0x0a:26:add8" in table and "34 down kb1 m0x0a:-26:add8" in table
+    assert "21 down kb1 m0x0b:26:add8" in table and "49 down kb1 m0x0b:-26:add8" in table
+
+
 def test_the_az_actions_come_through_the_model_seam():
     assert ca.resolve("ch1_fader", model="xdjaz") is az.ACTIONS["ch1_fader"]
 

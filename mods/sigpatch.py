@@ -329,7 +329,8 @@ def referenced(img, lo, hi):
     # table entries, not an address
     points = [(w >> 24 in (cached, cached | 0xA0) and w >> 24 != (w >> 8) & 0xFF
                and 0 <= (w & mask) - base < len(img.d)) for w in words]
-    pooled = {lit // 4 for _, lit, width in literal_pool_reads(img) if width == 4}
+    reads = literal_pool_reads(img)
+    pooled = {lit // 4 for _, lit, width in reads if width == 4}
     hits, i = [], 0
     while i < n:
         if not points[i]:
@@ -341,7 +342,7 @@ def referenced(img, lo, hi):
         table = j - i >= 3
         hits += [4 * k for k in range(i, j) if (table or k in pooled) and lo <= (words[k] & mask) - base < hi]
         i = j
-    return hits + [lit for _, lit, _ in literal_pool_reads(img) if lo <= lit < hi]
+    return hits + [lit for _, lit, _ in reads if lo <= lit < hi]
 
 
 def unproven(img, lo, hi):

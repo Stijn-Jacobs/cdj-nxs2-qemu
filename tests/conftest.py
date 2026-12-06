@@ -7,6 +7,7 @@ imports its siblings by bare name, so the tests do the same.
 import os
 import sys
 
+import filelock
 import pytest
 
 TESTS = os.path.dirname(os.path.abspath(__file__))
@@ -19,6 +20,8 @@ for sub in ("midi", "scripts/run", "scripts/net", "scripts/firmware", "scripts/d
         sys.path.insert(0, path)
 if TESTS not in sys.path:
     sys.path.insert(0, TESTS)
+
+XDJ700_UPD = os.path.join(ROOT, "..", "fw", "crossmodel", "XDJ700_v115", "XDJ700.UPD")
 
 
 @pytest.fixture
@@ -35,12 +38,42 @@ def xdj700_main():
     """The unpacked MAIN of the XDJ-700 v1.15 update."""
     import main_decode
     import modelfw
-    update = os.path.join(ROOT, "..", "fw", "crossmodel", "XDJ700_v115", "XDJ700.UPD")
-    if not os.path.exists(update):
+    if not os.path.exists(XDJ700_UPD):
         pytest.skip("XDJ700.UPD 1.15 not present")
-    with open(update, "rb") as f:
+    with open(XDJ700_UPD, "rb") as f:
         data = f.read()
     sizes, header = modelfw.parse_manifest(data)
     _, _, _, image = main_decode.decode(data[header:header + sizes[0]], modelfw.load("xdj700").main_off,
                                         verify=False)
     return bytes(image)
+
+
+@pytest.fixture(scope="session")
+def built_once(tmp_path_factory):
+    """build(name, make) -> the file make(path) wrote, made once per run and
+    shared by every xdist worker: patching a real update takes minutes, too
+    long to repeat in each worker whose tests need it."""
+    root = tmp_path_factory.getbasetemp()
+    if os.environ.get("PYTEST_XDIST_WORKER"):
+        root = root.parent
+
+    def build(name, make):
+        out = root / name
+        with filelock.FileLock(str(out) + ".lock"):
+            if not out.exists():
+                part = root / ("part-" + name)
+                make(part)
+                part.replace(out)
+        return out
+    return build
+
+
+@pytest.fixture
+def xdj700_track_filter(built_once):
+    """The XDJ-700 v1.15 update patched with the track_filter cave mod."""
+    from helpers import run_script
+
+    def make(out):
+        r = run_script("mods/patch_update.py", "--model", "xdj700", XDJ700_UPD, out, "track_filter")
+        assert r.returncode == 0, r.stdout[-2000:] + r.stderr
+    return built_once("xdj700-track_filter.UPD", make)

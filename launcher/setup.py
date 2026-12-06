@@ -182,6 +182,14 @@ def _yesno(v):
     return "on" if v == "1" else "off"
 
 
+def shown_path(lay, path):
+    """`path` as setup prints it: relative to the checkout when it can be (a
+    path on another Windows drive has no relative form)."""
+    if lay.packaged or os.path.splitdrive(path)[0].lower() != os.path.splitdrive(lay.root)[0].lower():
+        return path
+    return os.path.relpath(path, lay.root)
+
+
 class Setup:
     def __init__(self, o, start_after=True):
         self.o = o
@@ -462,30 +470,32 @@ class Setup:
                          "      Free some space there, or build elsewhere: ./setup.sh --build-dir <a folder on a disk "
                          "with room>" % (need_gb, build, free_gb))
 
-    def repair_display_data(self, gui):
+    def repair_keymaps(self):
         """The display-board QEMU needs its keymaps before its VNC server starts,
-        and the deck's screen is that VNC server. A development build leaves the
+        and the deck's screen is that VNC server; so does a Linux player's QEMU
+        when --app puts its screen on VNC. A development build leaves the
         keymaps in qemu-bundle/ as links into a source tree that was never
         installed, so the links dangle and QEMU refuses to start: the deck then
         waits for a screen that never comes. Copy real files in their place."""
         con = self.con
-        if not gui or not os.path.exists(gui):
+        main, gui, _ = self.binaries()
+        exe, tree = (main, vm.build_tree(self.c)) if self.model.is_linux else (gui, self.c["QEMU_EB_BUILD"])
+        if not exe or not os.path.exists(exe):
             return
         if getattr(self.o, "dry", False):
-            con.dim("display keymaps: would be copied beside %s" % os.path.basename(gui))
+            con.dim("keymaps: would be copied beside %s" % os.path.basename(exe))
             return
         try:
-            written = qemudata.ensure_keymaps(gui, self.c["QEMU_EB_BUILD"],
-                                              source_tree=os.path.join(self.lay.root, "qemu-src"))
+            written = qemudata.ensure_keymaps(exe, tree, source_tree=os.path.join(self.lay.root, "qemu-src"))
         except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
-            con.fail("display keymaps: %s" % exc)
+            con.fail("keymaps: %s" % exc)
             return
-        con.dim("display keymaps: %d copied beside %s" % (len(written), os.path.basename(gui)))
+        con.dim("keymaps: %d copied beside %s" % (len(written), os.path.basename(exe)))
 
     def step_build(self):
         con, o, lay = self.con, self.o, self.lay
         con.step(2, "Build the emulators")
-        main, gui, _ = self.binaries()
+        main, _, _ = self.binaries()
         if lay.packaged:
             con.good("prebuilt: %s" % os.path.dirname(main))
             return
@@ -497,7 +507,7 @@ class Setup:
             con.info("build trees: %s" % ", ".join(trees))
         if o.skip_build:
             con.dim("skipped (--skip-build)")
-            self.repair_display_data(gui)
+            self.repair_keymaps()
             return
         bash = host.find_bash() or "bash"
         out = self.outputs()
@@ -555,12 +565,12 @@ class Setup:
             if not con.run_phase(label, log, hint, [bash, host.posix(os.path.join(lay.emu, "build.sh")), name],
                                  rel=lay.emu, env=env):
                 con.die("the build stopped at phase 2.%d" % n)
-        self.repair_display_data(gui)
+        self.repair_keymaps()
 
     def step_firmware(self):
         con, o, lay, m = self.con, self.o, self.lay, self.model
         con.step(3, "Firmware (your own update file)")
-        shown = os.path.relpath(self.fw_dir, lay.root) if not lay.packaged else self.fw_dir
+        shown = shown_path(lay, self.fw_dir)
         if self.firmware_ready() and not o.firmware:
             con.good("firmware images in %s/ (checked when they were installed)" % shown)
             return
@@ -664,7 +674,7 @@ class Setup:
                 con.fail("no Python with pyfatfs (see step 1)")
                 return False
             py = "<a python with pyfatfs>"
-        shown = os.path.relpath(lay.usb_image, lay.root) if not lay.packaged else lay.usb_image
+        shown = shown_path(lay, lay.usb_image)
         stage = tempfile.mkdtemp(prefix="cdj-baken-")
         try:
             xml_path = os.path.join(stage, "collection.xml")
@@ -708,7 +718,7 @@ class Setup:
     def step_usb(self):
         con, o, lay = self.con, self.o, self.lay
         con.step(4, "USB stick (your own music)")
-        shown = os.path.relpath(lay.usb_image, lay.root) if not lay.packaged else lay.usb_image
+        shown = shown_path(lay, lay.usb_image)
         if o.music and o.tracks:
             con.die("--music and --tracks name two different sources; pass only one")
         music, tracks = o.music, o.tracks
@@ -1183,9 +1193,10 @@ def missing_prerequisites(platform, guest=()):
     tools += ["python", "diff"] if platform == host.WINDOWS else ["python3"]
     # The window: GTK on Windows and Linux, macOS's own Cocoa there. The sound:
     # SDL2 (WASAPI) on Windows, PulseAudio on Linux, Core Audio on macOS.
-    libs = {host.WINDOWS: ["glib-2.0", "pixman-1", "zlib", "gtk+-3.0", "sdl2"],
-            host.MACOS: ["glib-2.0", "pixman-1", "zlib"]}.get(
-        platform, ["glib-2.0", "pixman-1", "zlib", "gtk+-3.0", "libpulse"])
+    # slirp: the Linux players' network card (--net).
+    libs = {host.WINDOWS: ["glib-2.0", "pixman-1", "zlib", "slirp", "gtk+-3.0", "sdl2"],
+            host.MACOS: ["glib-2.0", "pixman-1", "zlib", "slirp"]}.get(
+        platform, ["glib-2.0", "pixman-1", "zlib", "slirp", "gtk+-3.0", "libpulse"])
     missing = [t for t in tools if not shutil.which(t)]
     # QEMU's configure takes distlib from the Python it runs on, and MSYS2's
     # Python no longer brings it along with pip.
@@ -1266,16 +1277,16 @@ def _pkg_for(platform, x):
         return {"gcc": "mingw-w64-x86_64-gcc", "ninja": "mingw-w64-x86_64-ninja",
                 "meson": "mingw-w64-x86_64-meson", "pkg-config": "mingw-w64-x86_64-pkgconf",
                 "python": "mingw-w64-x86_64-python", "glib-2.0": "mingw-w64-x86_64-glib2",
-                "pixman-1": "mingw-w64-x86_64-pixman", "zlib": "mingw-w64-x86_64-zlib",
+                "pixman-1": "mingw-w64-x86_64-pixman", "zlib": "mingw-w64-x86_64-zlib", "slirp": "mingw-w64-x86_64-libslirp",
                 "gtk+-3.0": "mingw-w64-x86_64-gtk3", "sdl2": "mingw-w64-x86_64-SDL2",
                 "distlib": "mingw-w64-x86_64-python-distlib", "diff": "diffutils",
                 "ld.lld": "lld", "llvm-objcopy": "llvm", "elf.h": "msys2-runtime-devel"}.get(x, x)
     if platform == host.MACOS:
         return {"pkg-config": "pkgconf", "python3": "python", "glib-2.0": "glib", "patch": "gpatch",
-                "pixman-1": "pixman", "clang": "llvm", "ld.lld": "lld", "gmake": "make"}.get(x, x)
+                "pixman-1": "pixman", "slirp": "libslirp", "clang": "llvm", "ld.lld": "lld", "gmake": "make"}.get(x, x)
     return {"gcc": "build-essential", "make": "build-essential", "ninja": "ninja-build",
             "python3": "python3 python3-venv python3-pip", "glib-2.0": "libglib2.0-dev",
-            "pixman-1": "libpixman-1-dev", "zlib": "zlib1g-dev", "gtk+-3.0": "libgtk-3-dev libepoxy-dev",
+            "pixman-1": "libpixman-1-dev", "zlib": "zlib1g-dev", "slirp": "libslirp-dev", "gtk+-3.0": "libgtk-3-dev libepoxy-dev",
             "libpulse": "libpulse-dev", "aarch64-linux-gnu-gcc": "gcc-aarch64-linux-gnu",
             "arm-linux-gnueabihf-gcc": "gcc-arm-linux-gnueabihf"}.get(x, x)
 

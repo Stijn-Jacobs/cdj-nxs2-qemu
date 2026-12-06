@@ -74,5 +74,6 @@ extern const StandinKind standin_fbdev;
 const char *standin_mailbox(const char *path, char *buf, size_t len, int *flags);
 void standin_patch_all(void);
 void standin_refresh_all(void);
+void standin_loading(void);
 
 #endif

@@ -59,6 +59,7 @@ at once.
 | `A` / `S` | `K` / `L` | nudge slower / faster while held (`Shift` for more) |
 | `D` / `F` | `H` / `J` | TRACK previous / next |
 | `Q` / `W` / `E` | `U` / `I` / `O` | LOOP IN / OUT / RELOOP |
+| `T` / `G` | `Y` / `N` | its channel fader up / down a tenth (held: all the way) |
 
 | key | does |
 |---|---|
@@ -106,7 +107,9 @@ Ctrl-C, stops the decks.
 Every supported player has a face of its own in the app. On the players other
 than the CDJ-2000NXS2 the app draws one deck (with two in `cdj.conf` they start
 as two plain windows), its screen comes from the player's one emulator, and the drawn
-controls go to the same panel port as the keyboard. The rest of this section,
+controls go to the same panel port as the keyboard. A two-deck player is drawn
+whole: both decks, the mixer between them and the screen; its faders and knobs
+follow a drag or the wheel. The rest of this section,
 and the web page, are the CDJ-2000NXS2's.
 
 `./start.sh --web` serves the same face as a web page with the screen live in

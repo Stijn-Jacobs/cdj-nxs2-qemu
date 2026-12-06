@@ -159,9 +159,10 @@ Pioneer's newer players run Linux on ARM. Six of them run here, all
 experimental: they set up and start like the SH players
 ([Setup](setup.md#linux-players)), and each plays a track from the USB stick
 in real time with sound. What they do not do yet: Pro DJ Link (the virtual
-machine has no network card), two players at once, the web deck, SERVICE
-MODE, a saved start, and touch on the i.MX6 players. `./start.sh` says so when
-it is asked for one of these and starts without it. This section says how they
+machine's only network card is `--net`'s NAT to the internet, on the RK3399
+players), two players at once, the web deck, SERVICE MODE, a saved start, and
+touch on the i.MX6 players. `./start.sh` says so when it is asked for one of
+these and starts without it. This section says how they
 run and where each one stands; it is not a schedule.
 
 The SH players need a model of every chip, because their firmware drives the
@@ -187,8 +188,9 @@ virtual hardware. The plan:
 - **Virtual hardware** for the rest: virtio for the screen, sound, the USB
   stick image and, on the RK3399 players, touch (the window's mouse). The stick
   is attached for the whole run as a snapshot, so the player's writes to it are
-  thrown away and it cannot be swapped while the player runs. There is no
-  network card, so no Pro DJ Link, yet.
+  thrown away and it cannot be swapped while the player runs. With `--net`
+  an RK3399 player also gets virtio-net behind QEMU's NAT, for its online
+  features; it is not a LAN, so no Pro DJ Link, yet.
 - **Bring your own key.** These updates are encrypted. `--key` takes your own
   key file; setup uses it only while unpacking, and never stores or copies it.
   As with the SH players, nothing from Pioneer is in this repository.

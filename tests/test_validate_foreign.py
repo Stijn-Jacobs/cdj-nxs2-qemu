@@ -260,10 +260,7 @@ def test_an_older_deck_version_with_no_stock_is_not_shown_safe():
 
 
 @needs(REAL_XDJ700)
-def test_our_own_patcher_output_passes_and_is_recognised(tmp_path):
-    out = tmp_path / "XDJ700.UPD"
-    r = run_script("mods/patch_update.py", "--model", "xdj700", REAL_XDJ700, out, "track_filter")
-    assert r.returncode == 0, r.stdout[-2000:] + r.stderr
-    code, text = run_validate(out)
+def test_our_own_patcher_output_passes_and_is_recognised(xdj700_track_filter):
+    code, text = run_validate(xdj700_track_filter)
     assert code == 0, text
     assert "writes the same bytes as our patcher does for: track_filter" in text, text

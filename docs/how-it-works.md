@@ -153,7 +153,7 @@ so it takes as long as `decks2`; after that a deck takes a minute and a half.
 | `scripts/debug/` | the display processor's debugging aids: `bfin_trace.py` reads `CDJ_BF531_TRACE` tracepoint files, `gui_dump.py` dumps a GUI runtime's state over the `CDJ_BF531_GDB` debugger |
 | `midi/` | the MIDI controller bridge, controller profiles, mappings and the learn tool |
 | `app/` | the [virtual deck app](using-the-deck.md#virtual-deck): the drawn player around the emulated screen |
-| `tests/`, `scripts/test/` | the offline unit tests (`python -m pytest tests`, no firmware needed) and the quick check: `scripts/test/quick.sh` runs them beside a replay of DSP recordings and a headless boot of each deck to its first stable screen (`deck_smoke.py`), in a couple of minutes; `mod_check.py` compares a modified MAIN image's screens with stock |
+| `tests/`, `scripts/test/` | the offline unit tests (`python -m pytest tests -n auto`, no firmware needed) and the quick check: `scripts/test/quick.sh` runs them beside a replay of DSP recordings and a headless boot of each deck to its first stable screen (`deck_smoke.py`), in a couple of minutes; `mod_check.py` compares a modified MAIN image's screens with stock |
 | `docs/` | these pages; `docs/img/` holds their screenshots and the README's |
 
 The board sources are copied into the QEMU tree on every build; edit them here,

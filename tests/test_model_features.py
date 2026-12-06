@@ -99,6 +99,7 @@ ASK = {
     "app": (["--app"], "", {}),
     "web": (["--web"], "", {}),
     "service": (["--service"], "", {}),
+    "net": (["--net"], "", {}),
     "midi": ([], "CDJ_CONTROLLER=roland-dj-202\n", {}),
     "snapshot": ([], "", {"SNAPSHOT": "idle"}),
     "stick_image": ([], "", {"MEDIA_IMG_SRC": "other.img"}),
@@ -133,7 +134,8 @@ def _start(tmp_path, monkeypatch, mid, feature):
     monkeypatch.setattr(start, "_app_python", lambda *a, **k: [sys.executable])
     monkeypatch.setattr(start, "_midi_python", lambda *a: [sys.executable])
     taken = []
-    monkeypatch.setattr(start.vm, "start", lambda m, env, dry, bridge=None: taken.append(("vm", env)) or 0)
+    monkeypatch.setattr(start.vm, "start",
+                        lambda m, env, dry, bridge=None, app=(), net=False: taken.append(("vm", dict(env, net=net))) or 0)
     monkeypatch.setattr(start, "_start_deck",
                         lambda lay, player, c, dry, app=False: taken.append(("deck", dict(os.environ, **c))) or 0)
     assert start.main(["--model", mid, "--dry-run"] + flags) == 0
@@ -153,6 +155,11 @@ def test_start_says_once_which_option_the_player_does_not_support(tmp_path, monk
         if taken:
             _path, env = taken[0]
             assert env.get("CDJ_DECKS", "1") == "1" and env.get("CDJ_DJLINK", "0") != "1"
+
+
+def test_net_gives_only_an_rk3399_player_its_network_card(tmp_path, monkeypatch):
+    assert _start(tmp_path, monkeypatch, "xdjaz", "net")[0][1]["net"] is True
+    assert _start(tmp_path, monkeypatch, "xdjxz", "net")[0][1]["net"] is False
 
 
 def test_a_linux_player_boots_the_stick_media_img_src_names(monkeypatch, tmp_path):

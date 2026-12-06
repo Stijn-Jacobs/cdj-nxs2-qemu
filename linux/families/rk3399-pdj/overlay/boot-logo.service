@@ -1,0 +1,10 @@
+[Unit]
+Description=Loading screen on the framebuffer
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'cat /usr/lib/cdj/bootlogo.fb > /dev/fb0'
+
+[Install]
+WantedBy=sysinit.target

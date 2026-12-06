@@ -36,7 +36,7 @@ jobs:
       - name: Install test dependencies
         run: python -m pip install -r requirements-dev.txt
       - name: Run the tests
-        run: python -m pytest tests -ra
+        run: python -m pytest tests -n auto -ra
 
   c66x:
     name: C66x core and SoC models

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """app/ faces for the older players: the face file against the board's key
 table, and the window drawn off screen with the mouse driven by posted events."""
+import math
 import os
 import re
 import sys
@@ -755,3 +756,118 @@ def test_the_cdj2000_lamps_are_the_bits_measured_on_its_panel_frame():
     assert lamps == {"PLAY/PAUSE": (0x01, 0x20), "CUE": (0x01, 0x10), "LOOP IN": (0x01, 0x02),
                      "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x01, 0x40), "MASTER TEMPO": (0x02, 0x20),
                      "TEMPO RESET": (0x01, 0x80), "LINK": (0x03, 0x80), "SD": (0x03, 0x08), "DISC": (0x03, 0x02)}
+
+
+# -- console faces: a player with its decks and mixer in one unit ----------------
+
+@pytest.mark.parametrize("model", FACE.consoles())
+def test_every_console_control_is_inside_it_and_names_an_action_of_its_player(model):
+    from launcher import model as profiles
+    import cdj_actions
+
+    face = FACE.load(model)
+    player = cdj_actions.player_actions(face.actions)
+    assert profiles.load(model).app_face == model
+    w, h = face.size
+    for c in face.controls:
+        if c.shape == "fader":
+            x0, y0, x1, y1 = c.at
+        elif c.shape == "rect":
+            x0, y0, x1, y1 = c.at
+        else:
+            x0, y0, x1, y1 = c.at[0] - c.at[2], c.at[1] - c.at[2], c.at[0] + c.at[2], c.at[1] + c.at[2]
+        assert 0 <= min(x0, x1) and max(x0, x1) <= w and 0 <= min(y0, y1) and max(y0, y1) <= h, c.name
+        assert player.resolve(c.action), c.name
+        assert not c.lamp or c.lamp in player.LAMPS, c.name
+    assert len({c.name for c in face.controls}) == len(face.controls)
+
+
+@pytest.fixture
+def az_app(tmp_path, monkeypatch):
+    monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    a = V.App(V.parse_args(["--model", "xdjaz", "--decks", "1", "--relay", "127.0.0.1:1", "--vnc-base", "1",
+                            "--hidden"]))
+    view = a.decks[0]
+    view.sent = []
+    view.link.send = lambda tag, dg: view.sent.append(f"{tag} {dg}")
+    yield a
+    a.close()
+
+
+def control(view, name):
+    return next(c for c in view.face.controls if c.name == name)
+
+
+def middle(view, c, share=0.5):
+    """A point on a control in the view's points: a fader's at `share` of its line."""
+    x0, y0, x1, y1 = c.at if c.shape in ("rect", "fader") else (c.at[0], c.at[1]) * 2
+    if c.shape == "rect":
+        share = 0.5
+    return (x0 + (x1 - x0) * share) * view.scale, (y0 + (y1 - y0) * share) * view.scale
+
+
+def test_a_console_key_holds_its_decks_frame_bit(az_app):
+    view = az_app.decks[0]
+    assert az_app.window.title == "XDJ-AZ Virtual Deck"
+    view.down(middle(view, control(view, "play_pause 2")))
+    view.up((0, 0))
+    view.down(middle(view, control(view, "load_1 1")))
+    view.up((0, 0))
+    assert view.sent == ["az2 e2:0x02:hold", "az2 e2:0x02:rel", "az1 m0x21:0x08:hold", "az1 m0x21:0x08:rel"]
+
+
+def test_a_fader_drag_sends_its_reading_at_the_fields_resolution(az_app):
+    view = az_app.decks[0]
+    fader = control(view, "ch2_fader 1")
+    view.down(middle(view, fader, 0.25))
+    view.drag(middle(view, fader, 1.0))
+    view.up((0, 0))
+    tempo = control(view, "tempo 2")
+    view.down(middle(view, tempo, 0.0))
+    view.up((0, 0))
+    assert view.sent == ["az1 m0x0b:64:w8", "az1 m0x0b:255:w8", "az2 d0x10:0:w10"]
+
+
+def test_a_knob_turns_with_a_drag_up_and_the_wheel(az_app):
+    view = az_app.decks[0]
+    knob = control(view, "ch1_eq_hi 1")
+    view.down(middle(view, knob))
+    view.drag((middle(view, knob)[0], middle(view, knob)[1] - 45 * view.scale))
+    view.up((0, 0))
+    view.wheel(middle(view, knob), -1)
+    assert view.sent == ["az1 m0x25:191:w8", "az1 m0x25:183:w8"]
+
+
+def test_the_encoder_turns_under_its_push_and_the_push_is_a_key(az_app):
+    view = az_app.decks[0]
+    centre = middle(view, control(view, "select_turn 1"))
+    view.wheel(centre, -1)
+    view.down(centre)
+    view.up((0, 0))
+    assert view.sent == ["az1 m0x22:1:add16", "az1 m0x1f:0x01:hold", "az1 m0x1f:0x01:rel"]
+
+
+def test_a_jog_drag_turns_its_own_decks_platter(az_app):
+    view = az_app.decks[0]
+    cx, cy, r = control(view, "jog 2").at
+    s = view.scale
+    view.down(((cx + r * 0.8) * s, cy * s))
+    for i in range(1, 4):
+        time.sleep(0.02)
+        view.drag(((cx + r * 0.8 * math.cos(i / 10)) * s, (cy + r * 0.8 * math.sin(i / 10)) * s))
+    view.up((0, 0))
+    turned = [dg for dg in view.sent if dg.startswith("az2 d0x0a:")]
+    assert turned and all(dg.endswith(":w16") for dg in turned)
+    assert not any(dg.startswith("az1") for dg in view.sent)
+
+
+def test_a_console_key_lights_from_its_decks_lamp_frame(az_app):
+    view = az_app.decks[0]
+    play = bytearray(0x38)
+    play[0x03] = 0x02                   # PLAY lit, deck 2
+    view.link._feed("az2 state pnl " + play.hex())
+    view.tick(time.monotonic())
+    assert view.lit == {"play_pause 2"}
+    view.link._feed("az2 state pnl " + bytes(0x38).hex())
+    view.tick(time.monotonic())
+    assert view.lit == set()

@@ -170,6 +170,15 @@ def test_the_xdjaz_is_a_linux_player_with_its_family_settings():
     assert m.usb == ("usb1", "/media/usb/sda1")
 
 
+def test_the_cdj3000_takes_its_kernel_from_the_rk3399_image_inside_its_update():
+    m = model.load("cdj3000")
+    assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "rk3399-pdj", "RK3399")
+    assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload"])
+    assert m.linux_kernel == "images/CDJ3K-RK3399.iso:images/images.tar.gz:Image"
+    assert m.images == ("initramfs.cpio", "kernel.config")
+    assert (m.screen, m.usb) == ("1280x800", ("usb1", "/media/usb/sda1"))
+
+
 def test_the_xdjxz_is_a_linux_player_whose_root_file_system_is_in_its_update():
     m = model.load("xdjxz")
     assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "imx6-pdj", "i.MX6")

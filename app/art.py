@@ -301,7 +301,7 @@ def dock(size, scale, slots):
     being where the screen image goes.
     """
     w, h = size
-    B, pad = L.DOCK_BEZEL, L.DOCK_PAD
+    B = L.DOCK_BEZEL
     p = Painter((0, 0, w, h), scale)
     p.rrect((0, 0, w, h), 10, fill=(6, 6, 7))
     p.gradient((2, 2, w - 2, h - 2), GUNMETAL_TOP, GUNMETAL_BOTTOM, radius=8)

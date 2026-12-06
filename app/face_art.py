@@ -8,6 +8,8 @@ colours are sampled from a straight-down product photo of the player. The
 manufacturer's logos and names are not drawn.
 """
 
+import math
+
 from PIL import Image, ImageEnhance
 
 import art as ART
@@ -253,6 +255,124 @@ class FaceArt(ART.Art):
         layer.img = Image.merge("RGBA", (*rgb.split(), alpha))
         offset = ((layer.px[0] - p.px[0]) * ART.SS, (layer.px[1] - p.px[1]) * ART.SS)
         p.img.alpha_composite(layer.img, (round(offset[0]), round(offset[1])))
+
+
+class ConsoleArt(FaceArt):
+    """A console face (face.Console): the sections' plates, the screen, and
+    each control by its shape; the keys, jogs and encoders as a one-deck
+    face draws them."""
+
+    KNOB_SWEEP = 300                    # degrees from a knob's 0 to its full turn
+    KNOB_STEPS = 48
+
+    def __init__(self, scale, face, looks):
+        ART.Art.__init__(self, scale, "")
+        self.face = face
+        self.looks = looks              # control name -> controls.look_for's look
+        self.size = (round(face.size[0] * scale), round(face.size[1] * scale))
+        self.keys = {c.name: self._layout_key(c) for c in face.controls if c.shape in ("rect", "circle")}
+        self._arts = {}
+
+    def body(self):
+        w, h = self.face.size
+        p = Painter((0, 0, w, h), self.scale)
+        p.rrect((0, 0, w, h), 10, fill=(4, 4, 5))
+        for x0, y0, x1, y1 in self.face.plates:
+            p.lit((x0, y0, x1, y1), LEFT_PLATE, 30, (x0, y0, (x1 - x0) * 1.5, (y1 - y0) * 1.5), radius=8)
+        x0, y0, x1, y1 = self.face.screen
+        p.rrect((x0 - 10, y0 - 12, x1 + 10, y1 + 10), 4, fill=(2, 2, 3), outline=(44, 45, 48), width=1)
+        for x, y, text, size in self.face.printed:
+            p.text(x, y, text, size, ART.PRINT)
+        for pts in self.face.rules:
+            p.line(pts, ART.PRINT, 1.2)
+        for c in self.face.controls:
+            if c.shape == "fader":
+                self._fader_slot(p, c)
+            elif c.shape == "knob":
+                self._knob_scale(p, c)
+            elif c.shape == "jog":
+                self._jog_surround(p, self._platter(c))
+            elif c.shape == "encoder":
+                cx, cy, r = c.at
+                p.rrect((cx - r - 12, cy - r - 12, cx + r + 12, cy + r + 12), 10, fill=(24, 25, 27),
+                        outline=(60, 62, 66), width=1)
+            elif self.looks[c.name] == "inert":
+                self._dark_key(p, self.keys[c.name])
+            else:
+                self._key(p, self.keys[c.name], "live")
+        return p.finish().convert("RGB")
+
+    @staticmethod
+    def _platter(c):
+        """The platter inside a jog's surround, as FaceArt measures it."""
+        cx, cy, r = c.at
+        return cx, cy, r - 10
+
+    def _fader_slot(self, p, c):
+        x0, y0, x1, y1 = c.at
+        across = c.cap[0] / 2 + 3
+        nx, ny = (0, across) if abs(x1 - x0) > abs(y1 - y0) else (across, 0)
+        for i in range(11):
+            x, y = x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * i / 10
+            p.line([(x - nx, y - ny), (x - nx * 1.6, y - ny * 1.6)], ART.PRINT_DIM, 1)
+        p.line([(x0, y0), (x1, y1)], (0, 0, 0), 6)
+        p.line([(x0, y0), (x1, y1)], (36, 37, 40), 1.5)
+
+    def _knob_scale(self, p, c):
+        cx, cy, r = c.at
+        for i in range(11):
+            a = math.radians(90 + (360 - self.KNOB_SWEEP) / 2 + i * self.KNOB_SWEEP / 10)
+            p.circle(cx + (r + 5) * math.cos(a), cy + (r + 5) * math.sin(a), 1.4 if i in (0, 5, 10) else 0.8,
+                     fill=ART.PRINT if i in (0, 5, 10) else ART.PRINT_DIM)
+
+    def knob_sprite(self, c, pos):
+        """(image, pixel position) of a knob turned to `pos` of its sweep."""
+        step = round(pos * (self.KNOB_STEPS - 1))
+        k = ("knob", c.at[2], step)
+        if k not in self._sprites:
+            _, _, r = c.at
+            p = Painter((-r - 2, -r - 2, r + 2, r + 2), self.scale)
+            p.circle(0, 0, r + 1, fill=(4, 4, 5))
+            p.dome(0, 0, r, (26, 26, 28))
+            a = math.radians(90 + (360 - self.KNOB_SWEEP) / 2 + step / (self.KNOB_STEPS - 1) * self.KNOB_SWEEP)
+            p.line([(r * 0.25 * math.cos(a), r * 0.25 * math.sin(a)), (r * 0.9 * math.cos(a), r * 0.9 * math.sin(a))],
+                   (240, 240, 244), 2)
+            self._sprites[k] = p.finish()
+        return self._placed(self._sprites[k], c.at[0], c.at[1])
+
+    def cap_sprite(self, c, pos):
+        """(image, pixel position) of a fader's cap at `pos` of its travel."""
+        x0, y0, x1, y1 = c.at
+        across, along = c.cap
+        if abs(x1 - x0) > abs(y1 - y0):
+            across, along = along, across
+        k = ("cap", across, along)
+        if k not in self._sprites:
+            p = Painter((-across / 2 - 2, -along / 2 - 2, across / 2 + 2, along / 2 + 2), self.scale)
+            p.rrect((-across / 2, -along / 2, across / 2, along / 2), 2, fill=(10, 10, 11))
+            p.gradient((-across / 2 + 1, -along / 2 + 1, across / 2 - 1, along / 2 - 1), (90, 92, 96), (34, 35, 38),
+                       radius=2)
+            if across > along:
+                p.line([(-across / 2 + 2, 0), (across / 2 - 2, 0)], (245, 246, 250), 1.6)
+            else:
+                p.line([(0, -along / 2 + 2), (0, along / 2 - 2)], (245, 246, 250), 1.6)
+            self._sprites[k] = p.finish()
+        return self._placed(self._sprites[k], x0 + (x1 - x0) * pos, y0 + (y1 - y0) * pos)
+
+    def _placed(self, img, cx, cy):
+        return img, (round(cx * self.scale - img.size[0] / 2), round(cy * self.scale - img.size[1] / 2))
+
+    def platter_sprite(self, c, phase):
+        cx, cy, r = self._platter(c)
+        return self._centred(self._nxs2(r, L.JOG[2]).jog_sprite(phase), cx, cy)
+
+    def platter_centre(self, c):
+        cx, cy, r = self._platter(c)
+        return self._centred(self._nxs2(r, L.JOG[2]).centre_sprite(False), cx, cy)
+
+    def encoder_sprite(self, c, phase, down):
+        cx, cy, r = c.at
+        return self._centred(self._nxs2(r, L.SELECT[2]).select_sprite(phase, down), cx, cy)
 
 
 def make_face_art(scale, face, deck_label):

@@ -59,11 +59,12 @@ class DeckState:
     def live(self):
         return time.monotonic() - self.seen < leds.STALE_S
 
-    def lamp(self, role):
-        """True while the NXS2 would light this lamp (a LAMPS role)."""
-        if not self.live or self.pnl is None or role not in leds.ROLE_NAMES:
+    def lamp(self, role, lamps=leds.LAMPS):
+        """True while the deck lights this lamp: a role of the NXS2's LAMPS, or
+        of the `lamps` of a player that has its own."""
+        if not self.live or self.pnl is None or role not in lamps:
             return False
-        return leds.lamp_lit(self.pnl, role)
+        return leds.lamp_lit(self.pnl, role, lamps)
 
     def pointer_turns(self):
         """The centre display's pointer as a fraction of a turn, or None."""

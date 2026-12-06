@@ -25,6 +25,10 @@ dir   /home/root/settings                             0755
 file  /etc/systemd/system/x11-only.sh                 x11-only.sh      0755
 dir   /etc/systemd/system/x11-only.service.d          0755
 file  /etc/systemd/system/x11-only.service.d/cdj-vm.conf x11.conf      0644
+# The loading screen on the framebuffer from early boot, until X takes the
+# display; the stand-in then shows it on X until the player's window is up.
+file  /etc/systemd/system/boot-logo.service           boot-logo.service 0644
+slink /etc/systemd/system/sysinit.target.wants/boot-logo.service /etc/systemd/system/boot-logo.service
 # X in the panel's 1280x800 (both players of this family have that panel).
 # A host window offers its own size as the preferred mode, and this X can
 # neither add a mode with xrandr nor take touches in a taller one.
@@ -48,3 +52,10 @@ slink /etc/systemd/system/set-affinity.service        /dev/null
 slink /etc/systemd/system/enable-mlan.service         /dev/null
 slink /etc/systemd/system/NexusPortTP.service         /dev/null
 slink /etc/systemd/system/LnkNewImx.service           /dev/null
+
+# The NAT interface the launcher adds with CDJ_VM_NET=user, brought up for the
+# player's online features (rekordbox cloud, streaming). A no-op without it, so
+# it is harmless when the launcher leaves the interface out.
+file  /usr/lib/cdj/net-up.sh                          net-up.sh        0755
+file  /etc/systemd/system/net-up.service              net-up.service   0644
+slink /etc/systemd/system/sysinit.target.wants/net-up.service /etc/systemd/system/net-up.service

@@ -46,9 +46,10 @@ printk           /dev/printkdrv0              console
 screen           /dev/fb0                     fbdev
 #
 # The audio card (the D810 DSP on the i.MX6 SSI), opened by name for two
-# outputs and two inputs: alsa-lib's null PCM instead, the first output's
-# channels 0-1 copied to the virtio sound card.
-alsa_d810        -                            alsa       card=d810audiorev8 pcm=null tap=plughw:SoundCard,0 max_channels=8
+# outputs and two inputs: alsa-lib's null PCM instead. The XDJ-XZ writes
+# deck 1 to the first output and deck 2 to the second, so channels 0-1 of
+# both are summed into the virtio sound card.
+alsa_d810        -                            alsa       card=d810audiorev8 pcm=null tap=plughw:SoundCard,0 max_channels=8 mix=0,1:0
 #
 # The XDJ-RX3, XDJ-RX2 and XDJ-RR, on the same driver as the XDJ-XZ: an EUP
 # panel MCU of 100-byte frames, its CRC word at 0x60; on the RX3 and RX2 a SUB

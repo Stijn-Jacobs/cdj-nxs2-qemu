@@ -6,7 +6,8 @@
       the vendor kernel Image out of the update: <container> is the module of
       linux/unpack/ that opens it, <kernel> where the Image is in the
       decrypted image (MODEL_LINUX_KERNEL, "<file in the image>:<file in that
-      tar.gz>")
+      tar.gz>", or "<image in the image>:<file in it>:<file in that tar.gz>"
+      for an update that carries the player's image inside its own)
   python -m linux.prepare kernel_payload <Image> <outdir>
       its initramfs.cpio and kernel.config into <outdir>; the Image is
       deleted once both are out
@@ -32,10 +33,12 @@ from .unpack import KeyMismatch, cramfs, iso9660, kernel_payload, open_image
 
 
 def decrypt(container, kernel, keyfile, upd, out):
-    iso_path, tar_path = kernel.split(":")
+    *iso_paths, tar_path = kernel.split(":")
     with open(upd, "rb") as f:
-        iso = _open_update(container, keyfile, upd, f)
-        with tarfile.open(fileobj=iso9660.member(iso, iso_path), mode="r|gz") as tar:
+        member = _open_update(container, keyfile, upd, f)
+        for iso_path in iso_paths:
+            member = iso9660.member(member, iso_path)
+        with tarfile.open(fileobj=member, mode="r|gz") as tar:
             for entry in tar:
                 if entry.isfile() and entry.name.lstrip("./") == tar_path:
                     with open(out, "wb") as dest:

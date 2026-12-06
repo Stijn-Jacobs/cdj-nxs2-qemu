@@ -273,8 +273,9 @@ class UnboundAction(Action):
 # The tag's last digit is the deck (1 left, 2 right). A field is a letter and
 # a byte offset; the player's panel row in its family's standins.tbl says which
 # MCU each letter is and where each deck's bytes start in it. Ops: hold/rel set
-# and clear the bits of val, w8 assigns a byte, w10 a 10-bit field (low byte,
-# then two high bits), w16 a little-endian word, add16 adds to one.
+# and clear the bits of val, w8 assigns a byte, add8 adds to one (stopping at 0
+# and 0xff), w10 a 10-bit field (low byte, then two high bits), w16 a
+# little-endian word, add16 adds to one.
 # midi/<model>_actions.py holds a player's fields as instances of these.
 
 class FrameKey(Action):
@@ -316,8 +317,15 @@ class FrameByte(Action):
         self.field = field
 
     def datagram(self, value=64, dur_ms=0):
-        value = max(0, min(127, value))
-        return f"{self.field}:{round(value * 0xFF / 127)}:w8"
+        return self.at(max(0, min(127, value)) / 127)
+
+    def at(self, share):
+        """The byte at `share` (0-1) of its travel, at the byte's own resolution."""
+        return f"{self.field}:{round(share * 0xFF)}:w8"
+
+    def step(self, delta):
+        """The byte moved by `delta`, held at its ends."""
+        return f"{self.field}:{int(delta)}:add8"
 
 
 class FrameSlider(Action):
@@ -334,7 +342,11 @@ class FrameSlider(Action):
         value = max(0, min(127, value))
         if self.invert:
             value = 127 - value
-        return f"{self.field}:{round(value * 0x3FF / 127)}:w10"
+        return self.at(value / 127)
+
+    def at(self, share):
+        """The reading at `share` (0-1) of the slider's travel, all 10 bits of it."""
+        return f"{self.field}:{round(share * 0x3FF)}:w10"
 
 
 class FramePlatter(Platter):
@@ -417,8 +429,17 @@ def player_actions(model):
 # keyboard and sends each key's datagrams to the panel as the bridge's would,
 # so the plain window and the app's VNC view both play the deck. Rows are
 # (key, deck, action[, value]): deck 1 is the left one (or the only one), 2
-# the right, and a value is an encoder's detents or a level's 0-127. A
-# player takes the rows whose action it has.
+# the right, and a value is an encoder's detents, a level's 0-127 or a Step of
+# a level's byte. A player takes the rows whose action it has.
+
+
+class Step(int):
+    """A key row's value that moves a level by this much of its byte, rather
+    than setting it."""
+
+
+# A tenth of a level's travel.
+FADER_STEP = 26
 #
 # One deck: the CDJ keyboard table (docs/using-the-deck.md#keyboard).
 KEYS = [
@@ -450,7 +471,8 @@ def _deck_hand(deck, cue, play, sync, master, nudge, track, loop, slip):
 # each side's deck has a hand of its own and both play at once. The browse
 # keys are the CDJ table's; 1-4 LOAD decks 1-4, F1-F4 select decks 1-4 on a
 # four-deck player's sides (1 and 3 left, 2 and 4 right), 5/6/7 put the
-# crossfader left, centre and right.
+# crossfader left, centre and right, T/G and Y/N move channel faders 1 and 2
+# up and down.
 TWO_DECK_KEYS = [
     *_deck_hand(1, "Z", "X", "C", "V", ("A", "S"), ("D", "F"), ("Q", "W", "E"), "R"),
     *_deck_hand(2, "COMMA", "DOT", "SLASH", "M", ("K", "L"), ("H", "J"), ("U", "I", "O"), "P"),
@@ -462,6 +484,8 @@ TWO_DECK_KEYS = [
     ("F1", 1, "deck_select"), ("F3", 1, "deck_select_3_4"),
     ("F2", 2, "deck_select"), ("F4", 2, "deck_select_3_4"),
     ("5", 1, "crossfader", 0), ("6", 1, "crossfader", 64), ("7", 1, "crossfader", 127),
+    ("T", 1, "ch1_fader", Step(FADER_STEP)), ("G", 1, "ch1_fader", Step(-FADER_STEP)),
+    ("Y", 1, "ch2_fader", Step(FADER_STEP)), ("N", 1, "ch2_fader", Step(-FADER_STEP)),
 ]
 
 # Linux input key codes (linux/input-event-codes.h).
@@ -482,6 +506,8 @@ def _key_datagrams(action, value):
     NUDGE_TICK_MS while it is held; a `shift+` key is the one with Shift down."""
     if isinstance(action, FrameKey):
         return [("down", "", action.hold_datagram()), ("up", "", action.release_datagram())]
+    if isinstance(action, FrameByte) and isinstance(value, Step):
+        return [("down", "", action.step(value))]
     if isinstance(action, (FrameEncoder, FrameByte)):
         return [("down", "", action.datagram(value))]
     if isinstance(action, FrameJog):

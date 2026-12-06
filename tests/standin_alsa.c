@@ -1,0 +1,123 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * The alsa kind's tap on the host, for tests/test_standin_alsa.py:
+ *
+ *   standin_alsa <format> <channels of output 0> <of output 1> <row args...>
+ *
+ * format is 2 (S16_LE), 6 (S24_LE), 10 (S32_LE) or 14 (FLOAT_LE). Each line
+ * of stdin is the output it is written to, then one frame of its samples, as
+ * integers or for 14 as floats. A frame of output 0 prints its two tap
+ * samples the same way; a frame of a later output is held for the next one.
+ */
+#include "../linux/standin/kinds/alsa.c"
+
+#include <stdarg.h>
+#include <stdio.h>
+
+StandinRow standin_rows[STANDIN_MAX_ROWS];
+int standin_nrows;
+
+void standin_log(const char *fmt, ...)
+{
+    va_list ap;
+
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+}
+
+const StandinRow *standin_row(const char *kind)
+{
+    return NULL;
+}
+
+int standin_arg(const StandinRow *row, const char *key, char *buf, size_t len)
+{
+    size_t klen = strlen(key);
+
+    for (const char *p = row->args; *p; ) {
+        size_t n = strcspn(p, " ");
+
+        if (n > klen && !strncmp(p, key, klen) && p[klen] == '=') {
+            snprintf(buf, len, "%.*s", (int)(n - klen - 1), p + klen + 1);
+            return 1;
+        }
+        p += n;
+        p += strspn(p, " ");
+    }
+    return 0;
+}
+
+unsigned long standin_arg_ul(const StandinRow *row, const char *key, unsigned long dflt)
+{
+    char v[32];
+
+    return standin_arg(row, key, v, sizeof(v)) ? strtoul(v, NULL, 0) : dflt;
+}
+
+static void put(uint8_t *p, const char *word)
+{
+    float f;
+    long long v;
+
+    if (tap_format == FORMAT_FLOAT_LE) {
+        f = strtof(word, NULL);
+        memcpy(p, &f, sizeof(f));
+        return;
+    }
+    v = strtoll(word, NULL, 0);
+    for (unsigned b = 0; b < tap_bytes; b++, v >>= 8) {
+        p[b] = (uint8_t)v;
+    }
+}
+
+static void print(const uint8_t *p)
+{
+    float f;
+    int64_t v = 0;
+
+    if (tap_format == FORMAT_FLOAT_LE) {
+        memcpy(&f, p, sizeof(f));
+        printf("%g", f);
+        return;
+    }
+    for (unsigned i = tap_bytes; i--;) {
+        v = v << 8 | p[i];
+    }
+    printf("%lld", (long long)((int64_t)((uint64_t)v << (64 - 8 * tap_bytes)) >> (64 - 8 * tap_bytes)));
+}
+
+int main(int argc, char **argv)
+{
+    StandinRow row = {0};
+    uint8_t frame[16 * TAP_SAMPLE_MAX], out[2 * TAP_SAMPLE_MAX];
+    char line[1024];
+
+    tap_format = atoi(argv[1]);
+    output_channels[0] = atoi(argv[2]);
+    output_channels[1] = atoi(argv[3]);
+    tap_bytes = tap_format == 2 ? 2 : 4;
+    tap_width = tap_format == 2 ? 16 : tap_format == 6 ? 24 : 32;
+    for (int i = 4; i < argc; i++) {
+        snprintf(row.args + strlen(row.args), sizeof(row.args) - strlen(row.args), "%s ", argv[i]);
+    }
+    tap_mix(&row);
+    while (fgets(line, sizeof(line), stdin)) {
+        unsigned o = atoi(strtok(line, " \n"));
+        char *word = strtok(NULL, " \n");
+
+        for (unsigned c = 0; c < output_channels[o] && word; c++, word = strtok(NULL, " \n")) {
+            put(frame + c * tap_bytes, word);
+        }
+        if (o > 0) {
+            hold(o, frame, 1, 1);
+            continue;
+        }
+        tap_fill(out, frame, 1, 0, 1);
+        print(out);
+        putchar(' ');
+        print(out + tap_bytes);
+        putchar('\n');
+    }
+    return 0;
+}

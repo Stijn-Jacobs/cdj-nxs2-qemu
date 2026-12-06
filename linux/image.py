@@ -25,7 +25,8 @@ STANDIN_TABLE = "/etc/cdj-standin.tbl"
 # The player's keyboard, as linux/standin/kinds/framelink.c plays it.
 KEY_TABLE = "/etc/cdj-keys.tbl"
 # The boot logo setup took out of the vendor kernel, and the frame of the
-# guest's framebuffer the start script shows it in.
+# guest's framebuffer the guest shows while the player starts: that logo, or
+# the player's loading screen when its update has none.
 BOOT_LOGO_PPM = "bootlogo.ppm"
 BOOT_LOGO = "/usr/lib/cdj/bootlogo.fb"
 
@@ -91,9 +92,64 @@ def boot_logo_frame(ppm, screen):
     return bytes(frame)
 
 
+# 5x7 capitals, digits and the marks of the players' names, for the loading
+# screen of a player whose update carries no boot logo.
+GLYPHS = {ch: rows.split() for ch, rows in {
+    "A": ".###. #...# #...# ##### #...# #...# #...#", "B": "####. #...# #...# ####. #...# #...# ####.",
+    "C": ".###. #...# #.... #.... #.... #...# .###.", "D": "####. #...# #...# #...# #...# #...# ####.",
+    "E": "##### #.... #.... ####. #.... #.... #####", "F": "##### #.... #.... ####. #.... #.... #....",
+    "G": ".###. #...# #.... #.### #...# #...# .####", "H": "#...# #...# #...# ##### #...# #...# #...#",
+    "I": ".###. ..#.. ..#.. ..#.. ..#.. ..#.. .###.", "J": "..### ...#. ...#. ...#. ...#. #..#. .##..",
+    "K": "#...# #..#. #.#.. ##... #.#.. #..#. #...#", "L": "#.... #.... #.... #.... #.... #.... #####",
+    "M": "#...# ##.## #.#.# #.#.# #...# #...# #...#", "N": "#...# #...# ##..# #.#.# #..## #...# #...#",
+    "O": ".###. #...# #...# #...# #...# #...# .###.", "P": "####. #...# #...# ####. #.... #.... #....",
+    "Q": ".###. #...# #...# #...# #.#.# #..#. .##.#", "R": "####. #...# #...# ####. #.#.. #..#. #...#",
+    "S": ".#### #.... #.... .###. ....# ....# ####.", "T": "##### ..#.. ..#.. ..#.. ..#.. ..#.. ..#..",
+    "U": "#...# #...# #...# #...# #...# #...# .###.", "V": "#...# #...# #...# #...# #...# .#.#. ..#..",
+    "W": "#...# #...# #...# #.#.# #.#.# #.#.# .#.#.", "X": "#...# #...# .#.#. ..#.. .#.#. #...# #...#",
+    "Y": "#...# #...# .#.#. ..#.. ..#.. ..#.. ..#..", "Z": "##### ....# ...#. ..#.. .#... #.... #####",
+    "0": ".###. #...# #..## #.#.# ##..# #...# .###.", "1": "..#.. .##.. ..#.. ..#.. ..#.. ..#.. .###.",
+    "2": ".###. #...# ....# ...#. ..#.. .#... #####", "3": "##### ...#. ..#.. ...#. ....# #...# .###.",
+    "4": "...#. ..##. .#.#. #..#. ##### ...#. ...#.", "5": "##### #.... ####. ....# ....# #...# .###.",
+    "6": "..##. .#... #.... ####. #...# #...# .###.", "7": "##### ....# ...#. ..#.. .#... .#... .#...",
+    "8": ".###. #...# #...# .###. #...# #...# .###.", "9": ".###. #...# #...# .#### ....# ...#. .##..",
+    "-": "..... ..... ..... ##### ..... ..... .....", ".": "..... ..... ..... ..... ..... .##.. .##..",
+    " ": "..... ..... ..... ..... ..... ..... .....",
+}.items()}
+LOADING_BACK = (16, 16, 18)
+LOADING_TITLE = (210, 212, 216)
+LOADING_LINE = (120, 122, 128)
+
+
+def title_frame(title, screen):
+    """The loading screen of a player with no boot logo, as one frame of the
+    guest's framebuffer (XRGB8888 at the screen's size): its name, and under
+    it that it is starting, on a dark screen."""
+    screen_w, screen_h = map(int, screen.split("x"))
+    frame = bytearray(bytes(LOADING_BACK[::-1]) + b"\0") * (screen_w * screen_h)
+
+    def text(line, scale, top, colour):
+        pixel = bytes(colour[::-1]) + b"\0"
+        left = (screen_w - (6 * len(line) - 1) * scale) // 2
+        for i, ch in enumerate(line):
+            for y, row in enumerate(GLYPHS[ch]):
+                for x, dot in enumerate(row):
+                    if dot == "#":
+                        for dy in range(scale):
+                            at = ((top + y * scale + dy) * screen_w + left + (6 * i + x) * scale) * 4
+                            frame[at:at + 4 * scale] = pixel * scale
+    title_scale = max(2, min(screen_w // (6 * len(title) * 2), screen_h // 50))
+    line_scale = max(1, title_scale // 3)
+    top = (screen_h - 7 * title_scale - 12 * line_scale) // 2
+    text(title, title_scale, top, LOADING_TITLE)
+    text("STARTING...", line_scale, top + 7 * title_scale + 5 * line_scale, LOADING_LINE)
+    return bytes(frame)
+
+
 def overlay(m, standin_so, logo=None):
     """overlay.cpio for the profile m, with the stand-in built at standin_so
-    and the boot logo at logo, a PPM, when there is one."""
+    and the boot logo at logo, a PPM, when there is one, else its loading
+    screen."""
     family = family_dir(m.linux_family)
     usb_name, usb_mount = m.usb
     subs = {"@PLAYER@": m.player, "@PLAYER_UNIT@": m.player_unit, "@USB_NAME@": usb_name, "@USB_MOUNT@": usb_mount,
@@ -121,8 +177,7 @@ def overlay(m, standin_so, logo=None):
     keys = cdj_actions.key_table(m.id)
     if keys:
         w.file(KEY_TABLE, keys.encode("utf-8"), 0o644)
-    if logo:
-        w.file(BOOT_LOGO, boot_logo_frame(logo, m.screen), 0o644)
+    w.file(BOOT_LOGO, boot_logo_frame(logo, m.screen) if logo else title_frame(m.title, m.screen), 0o644)
     with open(standin_so, "rb") as f:
         w.file(STANDIN_SO, f.read(), 0o755)
     w.close()

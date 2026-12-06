@@ -75,17 +75,19 @@ def iso_image(files):
 
 def kernel_image():
     """A stand-in vendor Image: code, then its gzip config and initramfs."""
-    return b"\0" * 4096 + gzip.compress(CONFIG) + b"\xaa" * 100 + gzip.compress(CPIO) + b"\0" * 64
+    return b"\0" * 4096 + gzip.compress(CONFIG, mtime=0) + b"\xaa" * 100 + gzip.compress(CPIO, mtime=0) + b"\0" * 64
 
 
 def payload():
-    tgz = io.BytesIO()
-    with tarfile.open(fileobj=tgz, mode="w:gz") as tar:
+    tar_bytes = io.BytesIO()
+    with tarfile.open(fileobj=tar_bytes, mode="w") as tar:
         data = kernel_image()
         info = tarfile.TarInfo("./Image")
         info.size = len(data)
         tar.addfile(info, io.BytesIO(data))
-    image = iso_image({"images/images.tar.gz": tgz.getvalue(), "images/app.rev": b"2.00\n"})
+    # mtime=0: "w:gz" stamps the clock into the gzip header, so two calls a second apart differ.
+    tgz = gzip.compress(tar_bytes.getvalue(), mtime=0)
+    image = iso_image({"images/images.tar.gz": tgz, "images/app.rev": b"2.00\n"})
     return image + b"\0" * (-len(image) % SECTOR)
 
 
@@ -180,6 +182,16 @@ def test_luks1_refuses_another_key(luks, tmp_path):
         open_image("luks1_iso", f, str(wrong))
 
 
+def test_luks1_opens_the_volume_behind_a_decoy_header(tmp_path):
+    decoy = luks1_update(MASTER_KEY[::-1], b"decoy")[:SECTOR]
+    upd = tmp_path / "CDJ3000X.UPD"
+    upd.write_bytes(decoy + luks1_update(MASTER_KEY, PASSPHRASE))
+    key = tmp_path / "test.key"
+    key.write_bytes(PASSPHRASE)
+    with open(upd, "rb") as f:
+        assert open_image("luks1_iso", f, str(key)).read() == payload()
+
+
 def test_aescbc_sector_image_opens_with_the_first_line_of_the_key_file(tmp_path):
     key = b"0123456789abcdefghijklmnopqrstu"
     upd = tmp_path / "XZ.UPD"
@@ -227,6 +239,19 @@ def test_decrypt_names_a_missing_kernel(luks, tmp_path):
     upd, key = luks
     with pytest.raises(SystemExit, match="holds no vmlinux"):
         prepare.decrypt("luks1_iso", "images/images.tar.gz:vmlinux", str(key), str(upd), str(tmp_path / "Image"))
+
+
+def test_decrypt_takes_the_kernel_from_an_image_inside_the_image(tmp_path):
+    # The CDJ-3000's update carries its RK3399 system as an ISO inside its own.
+    outer = iso_image({"images/INNER.iso": payload(), "images/app.rev": b"3.22\n"})
+    key = b"0123456789abcdefghijklmnopqrstu"
+    upd = tmp_path / "C3K.UPD"
+    upd.write_bytes(cbc_update(key.ljust(32, b"\0"), outer + bytes(-len(outer) % SECTOR)))
+    keyfile = tmp_path / "c3k.key"
+    keyfile.write_bytes(key + b"\n")
+    prepare.decrypt("aescbc_sector_iso", "images/INNER.iso:images/images.tar.gz:Image", str(keyfile), str(upd),
+                    str(tmp_path / "Image"))
+    assert (tmp_path / "Image").read_bytes() == kernel_image()
 
 
 def cramfs_image(tree):

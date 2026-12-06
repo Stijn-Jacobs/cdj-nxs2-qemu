@@ -45,4 +45,9 @@ for arg in $(cat /proc/cmdline); do
 done
 cd "$(dirname @PLAYER@)" || exit 1
 echo "start-player: starting @PLAYER@"
+# The player's window takes some fifty seconds to appear; until then the
+# stand-in keeps the loading screen on X. Only the player may see this: a
+# command run under the stand-in with it would leave the screen's process
+# holding that command's output, and $(cat ...) above would never return.
+export STANDIN_LOADING=/usr/lib/cdj/bootlogo.fb
 exec @PLAYER@

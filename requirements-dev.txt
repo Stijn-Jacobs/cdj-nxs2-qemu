@@ -1,12 +1,16 @@
 # What the unit tests need (tests/, run by .github/workflows/tests.yml):
 #
 #   python -m pip install -r requirements-dev.txt
-#   python -m pytest tests
+#   python -m pytest tests -n auto
 #
 # No firmware, no QEMU build and no MIDI device are needed. mido is the pure
 # Python half of the MIDI stack; python-rtmidi (the device backend in
 # requirements.txt) is deliberately left out, since the tests never open a port.
 pytest>=7
+# -n auto: the tests side by side, one worker per core.
+pytest-xdist>=3.2
+# tests/conftest.py: a patched update the workers share is made once, under a lock.
+filelock>=3.0
 mido>=1.2
 Pillow>=9.0
 pyfatfs>=1.0

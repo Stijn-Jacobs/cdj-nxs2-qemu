@@ -164,13 +164,14 @@ needs_sh4_as = pytest.mark.skipif(not shutil.which('sh4-linux-gnu-as'),
 
 
 @needs_sh4_as
-def test_patch_main_assemble_rebuilds_the_committed_blob(tmp_path):
-    blob = patch_main.blob_path('wave3data')
-    before = open(blob, 'rb').read()
-    r = run_script('mods/patch_main.py', '--assemble')
-    assert r.returncode == 0, r.stderr
-    after = open(blob, 'rb').read()
-    assert after == before
+def test_patch_main_assemble_rebuilds_the_committed_blob(tmp_path, monkeypatch):
+    committed = open(patch_main.blob_path('wave3data'), 'rb').read()
+    # Into tmp_path, not over the committed blobs, which the tests running beside this one read.
+    monkeypatch.setattr(patch_main, 'blob_path', lambda name, model: str(tmp_path / ('%s-%s.bin' % (model, name))))
+    monkeypatch.setattr(patch_main, 'dsp_blob_path',
+                        lambda name, model: str(tmp_path / ('dsp-%s-%s.bin' % (model, name))))
+    patch_main.assemble()
+    assert (tmp_path / 'cdj2000nxs2-wave3data.bin').read_bytes() == committed
 
 
 def test_patch_main_unknown_mod_prints_usage(tmp_path):

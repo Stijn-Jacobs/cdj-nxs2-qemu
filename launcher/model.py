@@ -39,6 +39,7 @@ FEATURES = {
     "app": "the virtual deck app (--app)",
     "web": "the web deck (--web)",
     "service": "SERVICE MODE (--service)",
+    "net": "a network card to the internet (--net)",
     "midi": "a MIDI controller (CDJ_CONTROLLER)",
     "snapshot": "a saved start (SNAPSHOT)",
     "stick_image": "another stick image (MEDIA_IMG_SRC)",

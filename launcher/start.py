@@ -18,6 +18,9 @@ bridge. Ctrl-C stops everything.
          ./start.sh --service   boot into the service manual's SERVICE MODE
                                  screen instead of the player (see "Service
                                  mode" in docs/using-the-deck.md)
+         ./start.sh --net       give the player a network card to the
+                                 internet, for its online features (the
+                                 RK3399 Linux players)
          ./start.sh stop        stop the running players from another shell
          ./start.sh --dry-run   show what would be started
   env:   every knob of scripts/run/rig.sh still works (AUDIODEV=, NOSOUND=1,
@@ -236,7 +239,7 @@ def stop(lay):
 
 
 def main(argv):
-    dry, app, service, model_id, web = False, None, None, "", ""
+    dry, app, service, model_id, web, net = False, None, None, "", "", False
     args = iter(argv)
     for a in args:
         if a == "stop":
@@ -255,6 +258,8 @@ def main(argv):
             service = True
         elif a == "--no-service":
             service = False
+        elif a == "--net":
+            net = True
         elif a == "--model":
             model_id = next(args, "")
             if not model_id:
@@ -284,8 +289,8 @@ def main(argv):
         missing.pop("stick", None)
     if missing:
         return main(argv) if _finish_setup(lay, player, missing, dry, bool(model_id)) else 1
-    flags = _leave_out_unsupported(player, c, {"app": app, "web": web, "service": service})
-    app, web, service = flags["app"], flags["web"], flags["service"]
+    flags = _leave_out_unsupported(player, c, {"app": app, "web": web, "service": service, "net": net})
+    app, web, service, net = flags["app"], flags["web"], flags["service"], flags["net"]
     left_off = mods.left_off(lay, player.id, c, os.environ)
     if left_off:
         say("not made for the %s, so left off: %s (docs/mods.md)" % (player.title, ", ".join(m.key for m in left_off)))
@@ -306,7 +311,16 @@ def main(argv):
         mods.apply(mods.load(lay, player.id), c, env)
         if not _offer_rebuild(lay, env, dry, player.guest_arch):
             return 1
-        return vm.start(player, env, dry, _vm_bridge(lay, player, c))
+        use_app = (c["CDJ_APP"] == "1" if app is None else app) and bool(player.app_face)
+        app_cmd = _face_app(lay, c, player, env) if use_app else []
+        if app_cmd is None:
+            return 1
+        bridge = _vm_bridge(lay, player, c)
+        if bridge and app_cmd:
+            # The panel port takes one client at a time.
+            say("the virtual deck app drives the %s's panel, so the controller bridge stays off" % player.title)
+            bridge = None
+        return vm.start(player, env, dry, bridge, app_cmd, net)
     if not player.is_rig:
         use_app = c["CDJ_APP"] == "1" if app is None else app
         return _start_deck(lay, player, c, dry, use_app and bool(player.app_face))
@@ -433,14 +447,15 @@ _KNOBS_OFF = {"service": ("SERVICE",), "snapshot": ("SNAPSHOT",), "stick_image":
 
 def _leave_out_unsupported(player, c, flags):
     """Says, one line each, which model.FEATURES this start is asked for (by
-    cdj.conf `c`, the flags {app, web, service} or the environment) that the
-    player does not support, and leaves them out. Returns the flags."""
+    cdj.conf `c`, the flags {app, web, service, net} or the environment) that
+    the player does not support, and leaves them out. Returns the flags."""
     env = os.environ
     asked = {"two_decks": c["CDJ_DECKS"] == "2", "djlink": c["CDJ_DJLINK"] == "1",
              "app": c["CDJ_APP"] == "1" if flags["app"] is None else flags["app"],
              "web": bool(flags["web"]),
              "service": (c["CDJ_SERVICE"] == "1" or env.get("SERVICE") == "1") if flags["service"] is None
              else flags["service"],
+             "net": flags["net"],
              "midi": c["CDJ_CONTROLLER"] != "none", "snapshot": bool(env.get("SNAPSHOT")),
              "stick_image": bool(env.get("MEDIA_IMG_SRC")),
              "stick_folder": nonempty(env, "MEDIA_MODE", "img") != "img", "prio": bool(env.get("PRIO"))}
@@ -510,23 +525,33 @@ def _start_deck(lay, player, c, dry, app=False):
         app = False
     app_cmd = []
     if app:
-        app_py = _app_python(lay, c)
-        if app_py is None:
+        app_cmd = _face_app(lay, c, player, env)
+        if app_cmd is None:
             return 1
-        vnc_want = int(nonempty(env, "CDJ_APP_VNC_BASE", "5920"))
-        vnc_base = host.pick_port_block(vnc_want, 1)
-        if vnc_base != vnc_want:
-            say("TCP %d+ is reserved or in use here; the deck app's VNC screen uses %d+ instead" % (
-                vnc_want, vnc_base))
-        env["GUI_DISPLAY"] = "vnc=127.0.0.1:%d" % (vnc_base + 1 - 5900)
         env["CDJ_PANEL_KEYSOCK"] = nonempty(env, "CDJ_PANEL_KEYSOCK", str(host.pick_udp_port(deck.PANEL_KEY_PORT)))
         env["CDJ_PANEL_STATESOCK"] = nonempty(env, "CDJ_PANEL_STATESOCK",
                                               str(host.pick_udp_port(deck.PANEL_STATE_PORT)))
-        env["CDJ_APP_LOG"] = env.get("CDJ_APP_LOG") or os.path.join(lay.logs, "app.log")
-        app_cmd = app_py + [os.path.join(lay.emu, "app", "virtual_deck.py"), "--model", player.app_face,
-                            "--decks", "1", "--prefix", c["CDJ_NAME"], "--vnc-base", str(vnc_base),
-                            "--panel-port", env["CDJ_PANEL_KEYSOCK"], "--state-port", env["CDJ_PANEL_STATESOCK"]]
+        app_cmd += ["--panel-port", env["CDJ_PANEL_KEYSOCK"], "--state-port", env["CDJ_PANEL_STATESOCK"]]
     return deck.start(player, env, dry, app_cmd, decks)
+
+
+def _face_app(lay, c, player, env):
+    """The virtual deck app's command for a player with a face file, with the
+    player's screen moved to a VNC server on loopback (GUI_DISPLAY in env);
+    the caller adds where the app finds the panel. None once it has said what
+    the app's Python lacks."""
+    app_py = _app_python(lay, c)
+    if app_py is None:
+        return None
+    vnc_want = int(nonempty(env, "CDJ_APP_VNC_BASE", "5920"))
+    vnc_base = host.pick_port_block(vnc_want, 1)
+    if vnc_base != vnc_want:
+        say("TCP %d+ is reserved or in use here; the deck app's VNC screen uses %d+ instead" % (
+            vnc_want, vnc_base))
+    env["GUI_DISPLAY"] = "vnc=127.0.0.1:%d" % (vnc_base + 1 - 5900)
+    env["CDJ_APP_LOG"] = env.get("CDJ_APP_LOG") or os.path.join(lay.logs, "app.log")
+    return app_py + [os.path.join(lay.emu, "app", "virtual_deck.py"), "--model", player.app_face,
+                     "--decks", "1", "--prefix", c["CDJ_NAME"], "--vnc-base", str(vnc_base)]
 
 
 def _shown(argv):

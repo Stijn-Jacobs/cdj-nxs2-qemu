@@ -33,11 +33,13 @@ udev             /proc/udev_*                 mailbox    dir=/run/cdj
 #
 # The audio: the XDJ-AZ's 10-channel "outs" is a null PCM in the overlay's
 # asound.conf (the CDJ-3000X writes 2 channels to "default", which plays into
-# it), and channels 0-1 of every write to it are copied to the virtio sound
-# card, opened with 100 ms of buffer. Writes are paced to wall-clock time,
-# because the player's transport follows its audio device. The card fails
-# with I/O errors on periods below 1024 frames.
-alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024
+# it). The XDJ-AZ writes deck 1 to channels 0-1 and deck 2 to 2-3 for its
+# hardware mixer, so both pairs are summed into the virtio sound card; the
+# single-deck players' 2 channels have no pair at 2 and are copied as they
+# are. The card is opened with 100 ms of buffer. Writes are paced to
+# wall-clock time, because the player's transport follows its audio device.
+# The card fails with I/O errors on periods below 1024 frames.
+alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2
 #
 # XDJ-AZ EP147 v2.00 code patches, applied only where the instruction before
 # the site and the one at it are as listed (prev, old), so another build is
@@ -65,6 +67,21 @@ xdjaz_vsync      -                            patch      at=0x229c3c4 prev=0xd65
 # time, with 512 in real time.
 x3000_block      -                            patch      at=0x19ea088 prev=0xf2e81ee2 old=0x52800803 new=0x52804003
 x3000_standby    -                            patch      at=0x22e12f0 prev=0x17fffff1 old=0xa9b37bfd new=0xd65f03c0
+#
+# CDJ-3000 EP122 v3.22: the same 96 kHz engine and 64-frame block in its
+# application constructor. Its display timer reads the vsync parameter
+# itself, and without it logs two errors and restarts at once, every frame;
+# here the missing-file branch frees the File and goes straight to that
+# restart (add x0,sp,#0x78; bl File::~File; b to the restart), written last
+# word first so each row's word before is still the original. The timer has
+# two copies of that callback, one per base class, so both are patched.
+c3000_block      -                            patch      at=0x137cea0 prev=0xd2ce0000 old=0x52800803 new=0x52804003
+c3000_vsync      -                            patch      at=0x18b812c prev=0x910243f7 old=0x9120c37b new=0x1400004e
+c3000_vsync      -                            patch      at=0x18b8128 prev=0x90002bdb old=0x910243f7 new=0x9406095a
+c3000_vsync      -                            patch      at=0x18b8124 prev=0x17ffffb4 old=0x90002bdb new=0x9101e3e0
+c3000_vsync      -                            patch      at=0x18b8864 prev=0x910243f8 old=0x9120c37b new=0x1400004e
+c3000_vsync      -                            patch      at=0x18b8860 prev=0x90002bdb old=0x910243f8 new=0x9406078c
+c3000_vsync      -                            patch      at=0x18b885c prev=0xd65f03c0 old=0x90002bdb new=0x9101e3e0
 #
 # rekordbox OneLibrary sticks: the player's key for exportLibrary.db comes
 # from a file each unit is given at the factory, so on media under these

@@ -39,7 +39,7 @@ import face as FACE  # noqa: E402
 import gfx  # noqa: E402
 import layout as L  # noqa: E402
 from deck_view import DeckView  # noqa: E402
-from face_view import FaceDeckView  # noqa: E402
+from face_view import ConsoleView, FaceDeckView  # noqa: E402
 from frames import FrameFile, Screen  # noqa: E402
 from panel_link import PanelLink  # noqa: E402
 from screen_view import LCD_H, LCD_W, DockView, ScreenWindow  # noqa: E402
@@ -132,12 +132,15 @@ class App:
         pygame.display.init()
         self.args = args
         # The NXS2's face is drawn in layout.py; every other player has a
-        # face file (face.py), a screen of its own and no relay.
+        # face file (face.py) and a screen of its own; a one-deck face has
+        # no relay, a console face (a player with its decks in one unit) the
+        # player's panel port as its relay.
         self.face = None if args.model == NXS2 else FACE.load(args.model)
+        console = isinstance(self.face, FACE.Console)
         self.face_w, self.face_h = self.face.size if self.face else (L.W, L.H)
         self.window = pygame.Window(self.face.title + " Virtual Deck" if self.face else TITLE,
                                     (640, 480), allow_high_dpi=True, resizable=True, hidden=True)
-        if self.face:
+        if self.face and not console:
             self.relay = PanelLink(args.panel_port, args.state_port)
         else:
             host, _, port = args.relay.partition(":")
@@ -167,7 +170,9 @@ class App:
                          if args.frame_dir else None)
             screen = Screen(RfbClient(args.vnc_host, args.vnc_base + n, f"deck{n}",
                                       port_file), frames)
-            if self.face:
+            if console:
+                self.decks.append(ConsoleView(self.face, n, self.face.tag, self.relay, screen, self._hover))
+            elif self.face:
                 self.decks.append(FaceDeckView(self.face, n, tag, self.relay, screen, self._hover))
             else:
                 self.decks.append(DeckView(n, tag, self.relay, screen, self._hover,
@@ -562,7 +567,7 @@ def parse_args(argv=None):
     ap.add_argument("--decks", type=int, default=int(os.environ.get("CDJ_DECKS", "1")),
                     choices=(1, 2), help="how many decks (env CDJ_DECKS)")
     ap.add_argument("--model", default=os.environ.get("CDJ_APP_MODEL", NXS2),
-                    choices=[NXS2] + FACE.available(),
+                    choices=[NXS2] + FACE.available() + FACE.consoles(),
                     help="the player to draw: the NXS2, or one with a face file "
                          "in app/faces/ (env CDJ_APP_MODEL)")
     ap.add_argument("--panel-port", type=int, default=int(os.environ.get("CDJ_PANEL_KEYSOCK", "0") or 0),
@@ -575,7 +580,8 @@ def parse_args(argv=None):
                     help="machine tag prefix; deck N is <prefix>N (env CDJ_NAME)")
     ap.add_argument("--relay",
                     default=f"127.0.0.1:{os.environ.get('RELAY_PORT', '7202')}",
-                    help="host:port of scripts/run/midi_relay.py (env RELAY_PORT)")
+                    help="host:port of scripts/run/midi_relay.py, or of a Linux "
+                         "player's panel port (env RELAY_PORT)")
     ap.add_argument("--vnc-host", default="127.0.0.1")
     ap.add_argument("--vnc-base", type=int,
                     default=int(os.environ.get("CDJ_APP_VNC_BASE", "5920")),

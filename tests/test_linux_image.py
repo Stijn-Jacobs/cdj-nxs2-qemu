@@ -126,6 +126,18 @@ def test_the_vsync_patch_writes_its_branch_while_the_word_before_is_original(xdj
     assert branch["prev"] == movi["old"]
 
 
+def test_the_cdj3000_vsync_patch_is_written_last_word_first():
+    m = model.load("cdj3000")
+    rows = [dict(a.split("=", 1) for a in line.split()[3:])
+            for line in image.standin_table(image.family_dir(m.linux_family), m.standins).splitlines()
+            if line.startswith("c3000_vsync ")]
+    assert [int(r["at"], 0) for r in rows] == [0x18b812c, 0x18b8128, 0x18b8124, 0x18b8864, 0x18b8860, 0x18b885c]
+    # In each copy, a row's prev is the word the next row then overwrites, still original.
+    for copy in (rows[:3], rows[3:]):
+        for later, earlier in zip(copy, copy[1:]):
+            assert later["prev"] == earlier["old"]
+
+
 def test_the_start_script_hands_the_kernel_command_lines_knobs_to_the_player(xdjaz, standin_so):
     start = cpio_entries(image.overlay(xdjaz, standin_so))["usr/lib/cdj/start-player.sh"][1].decode()
     assert "/proc/cmdline" in start and 'CDJ_*=*) export "$arg"' in start
@@ -177,7 +189,46 @@ def test_the_boot_logo_is_drawn_top_left_on_a_black_screen_sized_frame(xdjxz, st
     image.guest_initrd(xdjxz, str(tmp_path), standin_so)
     got = cpio_entries((tmp_path / "overlay.cpio").read_bytes())
     assert got["usr/lib/cdj/bootlogo.fb"] == (stat.S_IFREG | 0o644, bytes(800 * 480 * 4))
-    assert "usr/lib/cdj/bootlogo.fb" not in cpio_entries(image.overlay(xdjxz, standin_so))
+    # Without a logo, the player's loading screen takes its place.
+    assert cpio_entries(image.overlay(xdjxz, standin_so))["usr/lib/cdj/bootlogo.fb"][1] == \
+        image.title_frame("XDJ-XZ", "800x480")
+
+
+@pytest.mark.parametrize("title,screen", [("XDJ-AZ", "1280x800"), ("CDJ-3000X", "1280x800"),
+                                          ("CDJ-2000NXS2", "800x480"), ("XDJ-1000MK2", "800x480")])
+def test_the_loading_screen_names_the_player_centred_on_a_dark_screen(title, screen):
+    width, height = map(int, screen.split("x"))
+    frame = image.title_frame(title, screen)
+    assert len(frame) == width * height * 4
+    pixels = [frame[i:i + 4] for i in range(0, len(frame), 4)]
+    back = bytes(image.LOADING_BACK[::-1]) + b"\0"
+    assert pixels[0] == pixels[-1] == back
+    lit = [i for i, p in enumerate(pixels) if p == bytes(image.LOADING_TITLE[::-1]) + b"\0"]
+    xs, ys = [i % width for i in lit], [i // width for i in lit]
+    # The name spans most of the width, centred both ways; nothing else is drawn in its colour.
+    assert abs((min(xs) + max(xs)) - width) <= 2 and max(xs) - min(xs) > width // 3
+    assert min(ys) > height // 4 and max(ys) < height // 2 + height // 8
+    assert set(pixels) == {back, bytes(image.LOADING_TITLE[::-1]) + b"\0", bytes(image.LOADING_LINE[::-1]) + b"\0"}
+
+
+def test_the_xdjaz_shows_its_loading_screen_until_the_players_window(xdjaz, standin_so):
+    got = cpio_entries(image.overlay(xdjaz, standin_so))
+    assert got["usr/lib/cdj/bootlogo.fb"][1] == image.title_frame("XDJ-AZ", "1280x800")
+    # On the framebuffer from early boot, then on X by the stand-in, from the frame.
+    unit = got["etc/systemd/system/boot-logo.service"][1]
+    assert b"cat /usr/lib/cdj/bootlogo.fb > /dev/fb0" in unit and b"DefaultDependencies=no" in unit
+    assert got["etc/systemd/system/sysinit.target.wants/boot-logo.service"][1] ==         b"/etc/systemd/system/boot-logo.service"
+    start = got["usr/lib/cdj/start-player.sh"][1].decode()
+    assert "STANDIN_LOADING=/usr/lib/cdj/bootlogo.fb" in start
+    # Set for the player alone, after the last command the script runs under the stand-in.
+    assert start.index("STANDIN_LOADING") < start.index("exec /home/root/pdj/EP147")
+    assert "$(" not in start[start.index("STANDIN_LOADING"):]
+
+
+def test_every_players_name_has_glyphs():
+    for mid in model.list_models():
+        title = model.load(mid).title
+        assert set(title) <= set(image.GLYPHS), title
 
 
 @pytest.mark.parametrize("mid,sizes,crcs", [

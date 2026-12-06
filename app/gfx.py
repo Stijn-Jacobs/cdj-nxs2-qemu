@@ -56,7 +56,3 @@ def keysym(key):
         return key
     return None
 
-
-def key_name(key):
-    """pygame's name for a key code ('f2', 'return', ...)."""
-    return pygame.key.name(key)

@@ -4,7 +4,8 @@ player's own root file system boots in a QEMU virt machine on the guest kernel
 built from linux/kernel/, with the overlay of its family (linux/image.py) and
 virtio devices for the rest:
 
-  screen      virtio-gpu at MODEL_SCREEN, in the window (GUI_DISPLAY)
+  screen      virtio-gpu at MODEL_SCREEN, in the window (GUI_DISPLAY), or on
+              VNC in the virtual deck app's (--app), which drives the panel
   touch       virtio-tablet: the window's mouse is the touch screen, on the
               RK3399 players (the i.MX6 family's DirectFB reads no input yet)
   sound       virtio-sound on the host's audio device (AUDIODEV, NOSOUND=1)
@@ -16,6 +17,8 @@ virtio devices for the rest:
               "<tag> <field>:<val>:<op>", change the frames the stand-in
               returns for the player's sub-MCUs; the lamps come back on it
   QMP         TCP CDJ_VM_QMP_PORT on loopback, for screenshots and input
+  network     with --net, virtio-net behind QEMU's NAT, for the player's
+              online features (rekordbox cloud, streaming); none otherwise
 
 The serial console goes to logs/<model>.log. The same command runs on
 Windows, macOS and Linux: only the accelerator (accel()), the window and the
@@ -28,6 +31,7 @@ import platform
 import shlex
 import shutil
 import subprocess
+import time
 
 from linux import image
 
@@ -150,9 +154,9 @@ def create_sparse(path, size):
         f.write(bytes(1))
 
 
-def command(lay, m, env):
-    """(argv, env) of the player's QEMU. The guest initrd and the eMMC image
-    it names are made by prepare()."""
+def command(lay, m, env, net=False):
+    """(argv, env) of the player's QEMU, with `net` its network card. The
+    guest initrd and the eMMC image it names are made by prepare()."""
     folder = model.extract_dir(lay, m)
     width, height = m.screen.split("x")
     env = dict(env)
@@ -176,13 +180,18 @@ def command(lay, m, env):
     # overlay's start script hands them to the player's stand-in.
     knobs = ["%s=%s" % (name, env[name]) for mod in mods.load(lay, m.id)
              for name in mods.env_names(mod.env) if env.get(name)]
+    # net.ifnames=0 keeps the network card eth0, the name the player's own
+    # network code expects.
+    cmdline = ["console=ttyAMA0 rdinit=/init logo.nologo vt.global_cursor_default=0"]
+    if net:
+        cmdline.append("net.ifnames=0")
     # The kernel talks on the serial port only: on the screen, no penguins and
     # no blinking cursor before the start script draws there.
     argv = [host.native(qemu_binary(lay, m.guest_arch, env)), "-M", "virt"] + accel(m.guest_arch) + [
         "-smp", m.guest_smp, "-m", m.guest_mem, "-name", m.title,
         "-kernel", host.native(kernel(lay, m.guest_arch)),
         "-initrd", host.native(os.path.join(folder, "guest-initrd.cpio")),
-        "-append", " ".join(["console=ttyAMA0 rdinit=/init logo.nologo vt.global_cursor_default=0"] + knobs),
+        "-append", " ".join(cmdline + knobs),
         "-device", "virtio-gpu-pci,xres=%s,yres=%s" % (width, height),
         "-device", "virtio-keyboard-pci", "-device", "virtio-tablet-pci",
         # vda, then vdb: the order the overlay's start script mounts them in.
@@ -195,6 +204,9 @@ def command(lay, m, env):
         "-qmp", "tcp:127.0.0.1:%s,server=on,wait=off" % env["CDJ_VM_QMP_PORT"],
         "-serial", "file:" + host.native(os.path.join(lay.logs, m.id + ".log")),
         "-display", display, "-no-reboot"]
+    # SLIRP serves the interface DHCP; the overlay's net-up unit brings it up.
+    if net:
+        argv += ["-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0"]
     return argv, env
 
 
@@ -208,18 +220,25 @@ def prepare(lay, m):
         create_sparse(emmc, EMMC_SIZE)
 
 
-def start(m, env, dry, bridge=None):
+def start(m, env, dry, bridge=None, app=(), net=False):
     """Run the player until its window closes or Ctrl-C; with `bridge`, the
-    controller bridge's command, that bridge too, on the panel port.
+    controller bridge's command, that bridge too, on the panel port; with
+    `app`, the virtual deck app's command (GUI_DISPLAY then puts the screen on
+    VNC), which is the window and drives the panel port; with `net`, the
+    network card.
     start.main has checked that setup made everything it needs (setup.gaps)."""
     lay = Layout()
-    argv, env = command(lay, m, env)
+    argv, env = command(lay, m, env, net)
     if bridge:
         bridge = bridge + ["--relay", "127.0.0.1:" + env["CDJ_VM_PANEL_PORT"]]
+    if app:
+        app = app + ["--relay", "127.0.0.1:" + env["CDJ_VM_PANEL_PORT"]]
     if dry:
         say("would build %s/guest-initrd.cpio, then run:  %s" % (m.extract, " ".join(shlex.quote(a) for a in argv)))
         if bridge:
             say("and:        %s > logs/bridge.log" % " ".join(shlex.quote(a) for a in bridge))
+        if app:
+            say("with:       %s" % " ".join(shlex.quote(a) for a in app))
         return 0
     os.makedirs(lay.logs, exist_ok=True)
     prepare(lay, m)
@@ -236,14 +255,20 @@ def start(m, env, dry, bridge=None):
         with open(os.path.join(lay.logs, "bridge.log"), "wb") as log:
             helper = subprocess.Popen(bridge, stdout=log, stderr=subprocess.STDOUT)
         say("controller bridge on the panel port (log: logs/bridge.log)")
+    window = subprocess.Popen(app, env=env) if app else None
     try:
-        qemu.wait()
+        # With the app, closing its window stops the player.
+        while qemu.poll() is None and not (window and window.poll() is not None):
+            time.sleep(0.5)
     except KeyboardInterrupt:
-        qemu.terminate()
-        qemu.wait()
+        pass
     finally:
-        if helper:
-            helper.terminate()
+        if qemu.poll() is None:
+            qemu.terminate()
+            qemu.wait()
+        for p in (helper, window):
+            if p:
+                p.terminate()
         remove(pid_file(lay, m))
     say("stopped.")
     return 0

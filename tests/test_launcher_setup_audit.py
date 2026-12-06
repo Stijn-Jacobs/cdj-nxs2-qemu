@@ -312,7 +312,7 @@ def test_a_linux_players_bridge_drives_its_panel_with_its_own_mapping(tmp_path, 
     # The mapping's own tags are the ones the panel's lamp reports carry.
     assert "--prefix" not in bridge and "--relay" not in bridge
 
-    monkeypatch.setattr(vm, "command", lambda lay, m, env: (["qemu"], dict(env, CDJ_VM_PANEL_PORT="40150")))
+    monkeypatch.setattr(vm, "command", lambda lay, m, env, net=False: (["qemu"], dict(env, CDJ_VM_PANEL_PORT="40150")))
     monkeypatch.setattr(vm, "Layout", lambda: type("L", (), {"usb_image": __file__})())
     assert vm.start(player, {}, True, bridge) == 0
     assert "--relay 127.0.0.1:40150 > logs/bridge.log" in capsys.readouterr().out
@@ -377,7 +377,7 @@ def test_a_linux_player_says_which_saved_answers_it_does_not_take(tmp_path, monk
     monkeypatch.setattr(setup, "gaps", lambda lay, m, env: {})
     monkeypatch.setattr(start, "_offer_rebuild", lambda *a: True)
     started = []
-    monkeypatch.setattr(vm, "start", lambda m, env, dry, bridge=None: started.append((m.id, bridge)) or 0)
+    monkeypatch.setattr(vm, "start", lambda m, env, dry, bridge=None, app=(), net=False: started.append((m.id, bridge)) or 0)
     assert start.main([]) == 0
     out = capsys.readouterr().out
     for said in ("two decks (CDJ_DECKS=2)", "Pro DJ Link (CDJ_DJLINK=1)", "SERVICE MODE (--service)",

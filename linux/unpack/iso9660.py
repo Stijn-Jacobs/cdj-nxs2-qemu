@@ -49,10 +49,17 @@ def files(iso):
 
 
 class Member:
-    """One file of the image as a readable file of its own."""
+    """One file of the image as a readable file of its own, seekable so that
+    an image inside the image can be read the same way."""
 
     def __init__(self, iso, offset, size):
         self.iso, self.offset, self.size, self.pos = iso, offset, size, 0
+
+    def seek(self, pos):
+        self.pos = pos
+
+    def tell(self):
+        return self.pos
 
     def read(self, n=-1):
         n = self.size - self.pos if n < 0 else min(n, self.size - self.pos)

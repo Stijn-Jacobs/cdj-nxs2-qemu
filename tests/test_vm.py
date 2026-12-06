@@ -93,6 +93,23 @@ def test_the_mods_knobs_go_on_the_kernel_command_line(monkeypatch, tmp_path):
     assert argv[argv.index("-append") + 1] == "console=ttyAMA0 rdinit=/init logo.nologo vt.global_cursor_default=0"
 
 
+def test_net_adds_a_nat_interface(monkeypatch, tmp_path):
+    from launcher import model
+    monkeypatch.setattr(model, "extract_dir", lambda lay, m: str(tmp_path))
+    m = type("M", (), {"screen": "1280x800", "guest_arch": "arm64", "guest_smp": "8", "guest_mem": "2G",
+                       "title": "XDJ-AZ", "id": "xdjaz"})()
+    lay = type("L", (), {"packaged": False, "extract": str(tmp_path), "usb_image": str(tmp_path / "usb.img"), "logs": str(tmp_path),
+                         "emu": EMU})()
+    env = {"VM_QEMU": "qemu-system-aarch64", "NOSOUND": "1", "GUI_DISPLAY": "none"}
+    argv, _env = vm.command(lay, m, env)
+    assert "-netdev" not in argv
+    assert "net.ifnames=0" not in argv[argv.index("-append") + 1]
+    argv, _env = vm.command(lay, m, env, net=True)
+    assert argv[argv.index("-netdev") + 1] == "user,id=net0"
+    assert "virtio-net-pci,netdev=net0" in argv
+    assert "net.ifnames=0" in argv[argv.index("-append") + 1]
+
+
 def _stamp(sources):
     script = '. "%s"; cdj_source_stamp "%s" %s' % (host.posix(os.path.join(EMU, "scripts", "build", "source_stamp.sh")),
                                                   host.posix(EMU), sources)

@@ -75,9 +75,10 @@ static void seal(StandinDev *d)
  *   <left>:<right>            a unit per deck
  *   <unit>:<left>:<right>     one unit, with each deck's bytes from its offset
  *
- * Ops: hold/rel set and clear the bits of val, w8 assigns a byte, w10 a 10-bit
- * field (the low byte, then the two low bits of the next), w16 a little-endian
- * word, add16 adds to one. When the bridge disconnects, the keys it held are
+ * Ops: hold/rel set and clear the bits of val, w8 assigns a byte, add8 adds to
+ * one and stops at 0 and 0xff, w10 a 10-bit field (the low byte, then the two
+ * low bits of the next), w16 a little-endian word, add16 adds to one. When the
+ * bridge disconnects, the keys it held are
  * released and each unit row's rest= bytes return to their idle values.
  *
  * A framelink row with lamps=<tag>:<offset>:<size> sends the lamps back on the
@@ -146,6 +147,8 @@ static void put(unsigned unit, unsigned at, long val, const char *op)
             f[at] &= ~(val & ~latch[unit].unseen[at]);
         } else if (!strcmp(op, "w8")) {
             f[at] = val;
+        } else if (!strcmp(op, "add8")) {
+            f[at] = f[at] + val < 0 ? 0 : f[at] + val > 0xff ? 0xff : f[at] + val;
         } else if (!strcmp(op, "w10")) {
             f[at] = val & 0xff;
             f[at + 1] = (f[at + 1] & ~3) | ((val >> 8) & 3);
@@ -205,8 +208,8 @@ static void panel_line(const char *line)
         return;
     }
     if (sscanf(line, "%15s %c%i:%li:%7s", tag, &field, &at, &val, op) != 5 || at < 0 ||
-        (strcmp(op, "hold") && strcmp(op, "rel") && strcmp(op, "w8") && strcmp(op, "w10") &&
-         strcmp(op, "w16") && strcmp(op, "add16"))) {
+        (strcmp(op, "hold") && strcmp(op, "rel") && strcmp(op, "w8") && strcmp(op, "add8") &&
+         strcmp(op, "w10") && strcmp(op, "w16") && strcmp(op, "add16"))) {
         standin_log("standin panel: bad line '%s'\n", line);
         return;
     }

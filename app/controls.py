@@ -2,8 +2,9 @@
 """What the deck face's controls do: panel datagrams, nothing on screen.
 
 Every control here resolves its action in midi/cdj_actions.py, which is the
-one table of front-panel report bits, and sends through a `send(datagram)`
-callable (the relay, for one deck's tag). The drawing and the mouse live in
+one table of front-panel report bits, or for a player without the CDJ report
+in that player's own actions (cdj_actions.player_actions), and sends through a
+`send(datagram)` callable (the relay, for one deck's tag). The drawing and the mouse live in
 deck_view.py; this module is toolkit-free.
 """
 
@@ -20,7 +21,7 @@ import cdj_actions as A  # noqa: E402
 LIVE, UNTESTED, INERT = "live", "untested", "inert"
 
 
-def look_for(action_name):
+def look_for(action_name, model=None):
     """How a control with this action is drawn and whether it responds.
 
     confirmed and partial actions work; decoded ones work too but carry the
@@ -29,7 +30,7 @@ def look_for(action_name):
     """
     if not action_name:
         return INERT
-    status = A.resolve(action_name).status
+    status = A.resolve(action_name, model=model).status
     if status in (A.CONFIRMED, A.PARTIAL):
         return LIVE
     if status == A.DECODED:
@@ -48,15 +49,15 @@ def describe(key):
 class KeyControl:
     """A panel key, down exactly as long as the mouse button is."""
 
-    def __init__(self, action_name, send):
+    def __init__(self, action_name, send, model=None):
         self.send = send
-        self.look = look_for(action_name)
-        self.action = A.resolve(action_name) if action_name else None
+        self.look = look_for(action_name, model)
+        self.action = A.resolve(action_name, model=model) if action_name else None
         self.down = False
 
     @property
     def live(self):
-        return self.look != INERT and isinstance(self.action, A.KeyAction)
+        return self.look != INERT and isinstance(self.action, (A.KeyAction, A.FrameKey))
 
     def press(self):
         if not self.live or self.down:
@@ -92,9 +93,9 @@ class Jog:
     HOLD_S = 0.25
     FIRST_EVENT_S = 0.03            # the gap assumed before a drag's first move
 
-    def __init__(self, send, **platter):
+    def __init__(self, send, platter=None, **counter):
         self.send = send
-        self.platter = A.Platter(**platter)
+        self.platter = platter or A.Platter(**counter)
         self.ticks_per_degree = self.platter.nominal_tps / self.NOMINAL_DEG_S
         self.carry = 0.0
         self.angle = 0.0                # degrees turned, for the drawing
@@ -169,6 +170,24 @@ class Jog:
             out = self.platter.datagrams(now)
         for g in out:
             self.send(g)
+
+
+class Level:
+    """A fader or knob of a player that reads it from a frame field: `pos` is
+    its share of the travel, 0 to 1, sent at the field's whole resolution."""
+
+    def __init__(self, action, send, pos=0.0):
+        self.action = action
+        self.send = send
+        self.pos = pos
+        self.sent = None
+
+    def set(self, pos):
+        self.pos = max(0.0, min(1.0, pos))
+        datagram = self.action.at(self.pos)
+        if datagram != self.sent:
+            self.sent = datagram
+            self.send(datagram)
 
 
 class Selector:

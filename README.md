@@ -113,7 +113,7 @@ tempo and jog work; two of them link.
 | Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ➖<sup>1</sup> | ✅ | ✅ | ✅ | ✅ | · | · |
 | Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | · | · | · | · | · |
 | **Transport** | | | | | | | | | | | | | | | | |
-| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> |
+| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | · | · |
 | **Tempo** | | | | | | | | | | | | | | | | |
 | Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | · | · | · | · |
@@ -128,16 +128,15 @@ tempo and jog work; two of them link.
 | Beat jump | ✅ | · | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | · | · | · | · | · | · |
 | Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ➖ | ➖ | ➖ | · | · | · | · | · | · |
 | **Interface** | | | | | | | | | | | | | | | | |
-| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ❌<sup>3</sup> | ❌<sup>3</sup> | · | · |
+| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ❌<sup>2</sup> | ❌<sup>2</sup> | · | · |
 | **Pro DJ Link** | | | | | | | | | | | | | | | | |
-| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ❌<sup>4</sup> | ❌<sup>4</sup> | ❌<sup>4</sup> | ❌<sup>4</sup> | ❌<sup>4</sup> | ❌<sup>4</sup> |
+| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ❌<sup>3</sup> | ❌<sup>3</sup> | ❌<sup>3</sup> | ❌<sup>3</sup> | ❌<sup>3</sup> | ❌<sup>3</sup> |
 
 Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33, CDJ-850 1.13, CDJ-350 1.14, CDJ-3000X 1.40, XDJ-AZ 2.00, XDJ-RX3 1.20, XDJ-XZ 1.26, XDJ-RR 1.08, XDJ-RX2 1.43.
 
 1. Shows a playing-address bar, not a waveform.
-2. A track starts playing as it loads.
-3. Not yet: the i.MX6 players' screen takes no input in the virtual machine.
-4. No network card in the virtual machine yet.
+2. Not yet: the i.MX6 players' screen takes no input in the virtual machine.
+3. No Pro DJ Link network in the virtual machine yet (--net reaches only the internet).
 
 </details>
 <!-- feature-matrix:end -->

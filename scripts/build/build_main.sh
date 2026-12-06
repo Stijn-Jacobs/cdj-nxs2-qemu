@@ -84,8 +84,10 @@ fi
 # --disable-fuse: macFUSE 5 headers broke QEMU 9.1 block/export/fuse.c, and
 # nothing here exports block devices.
 CFG_ARGS="--target-list=$TARGETS --disable-werror --disable-docs --disable-tools --disable-libnfs --disable-fuse"
+[ "$TARGET" = vm ] && CFG_ARGS="$CFG_ARGS --enable-slirp"
 # Ask explicitly for the UI and sound backends, so a missing dependency fails
-# loudly instead of quietly producing a binary with no window or no sound. On
+# loudly instead of quietly producing a binary with no window or no sound; and
+# for the virtual machines, slirp, the network card behind --net. On
 # macOS they are Cocoa and Core Audio, which need nothing beyond the SDK, and
 # the virtual machines run on HVF. The virtual machines' sound on Windows is
 # SDL's (WASAPI).
