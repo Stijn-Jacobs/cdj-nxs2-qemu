@@ -444,18 +444,18 @@ def test_the_kernel_build_stops_early_when_its_disk_is_too_full(tmp_path, monkey
     (host.LINUX, "arm", "sudo apt-get install -y bc bison flex gcc-arm-linux-gnueabihf)"),
 ])
 def test_the_kernel_build_hint_is_the_hosts_own(platform, arch, command):
-    from launcher import setup
+    from launcher import prerequisites
 
-    assert command in setup.guest_tools_hint(platform, arch)
+    assert command in prerequisites.guest_tools_hint(platform, arch)
 
 
 def test_a_linux_host_needs_the_cross_compiler_of_each_guest_arch(monkeypatch):
-    from launcher import setup
+    from launcher import prerequisites
 
-    monkeypatch.setattr(setup.shutil, "which", lambda tool: None)
-    assert setup.missing_guest_tools(host.LINUX, ["arm"]) == ["arm-linux-gnueabihf-gcc", "bc"]
-    missing = setup.missing_guest_tools(host.LINUX, ["arm64", "arm"])
-    assert setup.packages_for(host.LINUX, missing) == ["bc", "gcc-aarch64-linux-gnu", "gcc-arm-linux-gnueabihf"]
+    monkeypatch.setattr(prerequisites.shutil, "which", lambda tool: None)
+    assert prerequisites.missing_guest_tools(host.LINUX, ["arm"]) == ["arm-linux-gnueabihf-gcc", "bc"]
+    missing = prerequisites.missing_guest_tools(host.LINUX, ["arm64", "arm"])
+    assert prerequisites.packages_for(host.LINUX, missing) == ["bc", "gcc-aarch64-linux-gnu", "gcc-arm-linux-gnueabihf"]
 
 
 def test_a_full_disk_is_named_instead_of_the_phase_hint(tmp_path, capsys):
@@ -474,11 +474,11 @@ def test_a_full_disk_is_named_instead_of_the_phase_hint(tmp_path, capsys):
     ("== fetching Linux 6.12.120\n== building Image\n== /x/extract/linux/arm64/Image\nbuild: no zig\n", "needs zig"),
 ])
 def test_the_kernel_phase_hint_follows_how_far_its_log_got(tmp_path, capsys, log, says):
-    from launcher import setup
+    from launcher import prerequisites
 
     path = tmp_path / "build.log"
     con = Console(dry=False, interactive=False)
-    assert not con.run_phase("kernel", str(path), setup.kernel_phase_hint(host.MACOS, "arm64"),
+    assert not con.run_phase("kernel", str(path), prerequisites.kernel_phase_hint(host.MACOS, "arm64"),
                              [sys.executable, "-c", "import sys; sys.stdout.write(%r); exit(1)" % log])
     out = capsys.readouterr().out
     assert says in out

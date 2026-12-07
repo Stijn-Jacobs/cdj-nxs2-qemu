@@ -57,10 +57,20 @@ ACTIONS = {a.name: a for a in [
     *bits("m0x5b", [None, None, ("beat_fx_on", _D), ("beat_fx_tap", _D)]),
 ]}
 
-# The lamps go back to the EUP and SUB MCUs in the player's TX frames
-# (EupMiconTx::formatDeck 0x279c98, SubMiconTx::formatDeck 0x27bfcc), not yet
-# captured on this player, so none is bound.
-LAMPS = {}
+# The lamps go back to the EUP MCU in the player's TX frame, a 4-byte block a
+# deck (EupMiconTx::formatDeck 0x279c98; the left deck's at frame byte 0, the
+# right deck's at 4), as (byte, mask) in the block. Bound here are the lamps a
+# key press on the VM lit within a second of it and put out with the second
+# press; MASTER's stays lit, as a deck stays master once made so. The pad-mode
+# LEDs are full-colour LEDs on the SUB MCU's frame, which is not relayed yet.
+LAMPS = {
+    "sync": (0x01, 0x40),
+    "master": (0x01, 0x20),
+    "slip_mode": (0x01, 0x80),
+    "jog_mode": (0x02, 0x08),
+    "master_tempo": (0x03, 0x08),
+    "direction_rev": (0x03, 0x01),
+}
 
 
 def resolve(name):

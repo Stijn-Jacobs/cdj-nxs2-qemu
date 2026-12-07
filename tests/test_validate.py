@@ -15,6 +15,7 @@ import bootcrit
 import modelfw
 import patch_main
 import sigpatch
+import updformat
 import validate
 from players import cdj2000nxs2 as nxs2
 from helpers import path, run_script
@@ -247,7 +248,7 @@ def test_the_nxs2_free_range_is_proven_free_where_the_routines_sit(patched_nxs2)
 
 
 def validate_image(data, fw):
-    u = validate.Upd(data, fw)
+    u = updformat.Upd(data, fw)
     return validate.main_decode.decode(u.sections[fw.sections["main"] - 1], fw.main_off, verify=False)[3]
 
 
@@ -263,9 +264,9 @@ def test_a_second_pass_over_a_patched_update_changes_nothing(patched_nxs2, tmp_p
 @needs_nxs2
 def test_a_stored_sum_that_does_not_match_is_caught(patched_nxs2):
     fw = modelfw.load("cdj2000nxs2")
-    u = validate.Upd(patched_nxs2, fw)
+    u = updformat.Upd(patched_nxs2, fw)
     section = u.sections[fw.sections["main"] - 1]
-    parsed = validate.Srec(section)
+    parsed = updformat.Srec(section)
     run, _ = parsed.run(fw.main_off)
     sum_at = fw.main_off + 4 + struct.unpack_from("<I", run, 0)[0]
     lines = list(parsed.lines)
@@ -275,8 +276,8 @@ def test_a_stored_sum_that_does_not_match_is_caught(patched_nxs2):
             rec[4 + sum_at - addr] ^= 1
             rec[-1] = (~sum(rec[:-1])) & 0xFF
             lines[i] = b"S2" + rec.hex().upper().encode()
-    body = section[:validate.LABEL_SIZE] + b"\r\n".join(lines) + b"\r\n"
-    tampered = body + struct.pack("<H", validate.crc16(body))
+    body = section[:updformat.LABEL_SIZE] + b"\r\n".join(lines) + b"\r\n"
+    tampered = body + struct.pack("<H", updformat.crc16(body))
     start = u.header + sum(u.sizes[:fw.sections["main"] - 1])
     broken = patched_nxs2[:start] + tampered + patched_nxs2[start + len(section):]
     rep = verify(open(REAL_NXS2, "rb").read(), broken)
@@ -286,9 +287,9 @@ def test_a_stored_sum_that_does_not_match_is_caught(patched_nxs2):
 @needs_nxs2
 def test_a_changed_boot_loader_byte_is_caught(patched_nxs2):
     fw = modelfw.load("cdj2000nxs2")
-    u = validate.Upd(patched_nxs2, fw)
+    u = updformat.Upd(patched_nxs2, fw)
     section = bytearray(u.sections[fw.sections["main"] - 1])
-    parsed = validate.Srec(bytes(section))
+    parsed = updformat.Srec(bytes(section))
     line = parsed.lines[1]                                  # the first record after the S0 header
     at = bytes(section).index(line)
     section[at + 12] = ord("0") if section[at + 12] != ord("0") else ord("1")
@@ -302,15 +303,15 @@ def main_sections(shrink_stock):
     """(stock section, output section) of the NXS2 MAIN; the stock one with its
     last data record dropped when `shrink_stock`, so the output is longer."""
     fw = modelfw.load("cdj2000nxs2")
-    u = validate.Upd(open(REAL_NXS2, "rb").read(), fw)
+    u = updformat.Upd(open(REAL_NXS2, "rb").read(), fw)
     section = u.sections[fw.sections["main"] - 1]
     if not shrink_stock:
         return fw, section, section
-    parsed = validate.Srec(section)
+    parsed = updformat.Srec(section)
     last = max(i for i, addr in enumerate(parsed.addrs) if addr is not None)
     kept = [l for i, l in enumerate(parsed.lines) if i != last]
-    body = section[:validate.LABEL_SIZE] + b"\r\n".join(kept) + b"\r\n"
-    return fw, body + struct.pack("<H", validate.crc16(body)), section
+    body = section[:updformat.LABEL_SIZE] + b"\r\n".join(kept) + b"\r\n"
+    return fw, body + struct.pack("<H", updformat.crc16(body)), section
 
 
 @needs_nxs2
@@ -388,7 +389,7 @@ def test_the_cdj2000nxs_closure_is_found_from_its_own_base():
 
 def test_the_files_next_to_a_bare_main_file_must_be_there_and_hold_together(tmp_path, monkeypatch):
     shipped = b"CDJ-2000 DRIV   Ver1.01         S9030000FC\r\n"
-    crc = validate.crc16(shipped)
+    crc = updformat.crc16(shipped)
     shipped += struct.pack("<H", crc)
     (tmp_path / "C2KDRIV.UPD").write_bytes(shipped)
     (tmp_path / "C2KPANL.UPD").write_bytes(shipped[:-1] + b"\x00")

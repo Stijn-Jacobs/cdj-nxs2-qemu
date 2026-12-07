@@ -37,7 +37,7 @@ typedef struct c66x_operand {
     uint8_t kind;
     uint8_t size;       /* bytes: 1, 2, 4, 5 (40-bit pair) or 8        */
     uint8_t rw;         /* tic6x_rw                                    */
-    uint8_t low_first, high_first;   /* the cycle each half is written (binutils) */
+    uint8_t low_first, high_first;   /* the cycle each half is read or written (binutils) */
     uint8_t reg, reg_hi;
     uint8_t mem_mode;   /* binutils mem_mode: 0 -, 1 +, 8 --x, 9 ++x, 10 x--, 11 x++, |4 = register offset */
     uint8_t mem_offreg;

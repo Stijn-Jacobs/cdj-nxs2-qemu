@@ -50,6 +50,7 @@ at once.
 | `Enter` / `→` | push the knob |
 | `Esc` / `←` / `Backspace` | BACK |
 | `B` | BROWSE |
+| `0` | SOURCE (the XDJ-RX3 browses nothing until it has picked the stick there) |
 | `1`-`4` | LOAD to deck 1-4 |
 | `F1` / `F3` | the left side plays deck 1 / deck 3 (four-deck players) |
 | `F2` / `F4` | the right side plays deck 2 / deck 4 |
@@ -121,7 +122,7 @@ without that key the page refuses. `--app --web` gives both.
 <details>
 <summary><b>Lamps</b></summary>
 
-The lamps are the deck's own: PLAY, CUE, SLIP, MASTER TEMPO and the jog ring
+The lamps are the deck's own: PLAY, CUE, SLIP, MASTER TEMPO, VINYL and the jog ring
 light and blink from MAIN's panel-lamp frame, and the jog's centre display
 shows what MAIN sends it in the same frame: the pointer at the playing
 position, the cue mark, VINYL, jog touch and the audio memory status. Keys whose report bit is decoded from

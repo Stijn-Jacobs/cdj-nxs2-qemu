@@ -161,9 +161,13 @@ def face_lamps(face):
 
 
 def lamp_lit(frame, name, lamps=LAMPS):
-    """True while the panel `frame` lights the named lamp."""
+    """True while the panel `frame` lights the named lamp. A negative mask
+    names bits the MCU sets while the lamp is dark (the XDJ-XZ's full-colour
+    LEDs flag a dark LED, and their colour bytes stay dim rather than zero)."""
     byte, mask = lamps[name][:2]
-    return byte < len(frame) and bool(frame[byte] & mask)
+    if byte >= len(frame):
+        return False
+    return not frame[byte] & -mask if mask < 0 else bool(frame[byte] & mask)
 
 
 def lamp_page(lamps, name):

@@ -53,8 +53,10 @@ if [ -f build.ninja ] && [ "$(cat "$SRC/VERSION")" != "$(cat .cdj-qemu-version 2
 fi
 if [ "$need_configure" = "1" ]; then
     rm -f build.ninja
+    # As in build_main.sh: subprojects must be cloned without autocrlf.
     # shellcheck disable=SC2086
-    "$SRC/configure" $CFG_ARGS
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false \
+        "$SRC/configure" $CFG_ARGS
     printf '%s' "$CFG_ARGS" > .cdj-eb-cfg-args
     cp "$SRC/VERSION" .cdj-qemu-version
 fi

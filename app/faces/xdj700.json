@@ -55,7 +55,7 @@
     {"name": "LOOP IN", "label": "", "circle": [15.9, 132.8, 8.8], "off": "0x10", "mask": 16, "kind": "loop", "font": 9, "color": "orange", "lamp": ["0x01", 2]},
     {"name": "LOOP OUT", "label": "", "circle": [41.3, 132.8, 8.8], "off": "0x10", "mask": 8, "kind": "loop", "font": 9, "color": "orange", "lamp": ["0x01", 4]},
     {"name": "RELOOP/EXIT", "label": "", "circle": [71.9, 132.8, 7.75], "off": "0x10", "mask": 4, "kind": "ring", "font": 9, "color": "orange", "lamp": ["0x02", 128]},
-    {"name": "VINYL MODE", "label": "", "circle": [191.5, 132.8, 7.75], "off": "0x15", "mask": 1, "kind": "ring", "font": 9, "color": "blue"},
+    {"name": "VINYL MODE", "label": "", "circle": [191.5, 132.8, 7.75], "off": "0x15", "mask": 1, "lamp": ["0x03", 4], "kind": "ring", "font": 9, "color": "blue"},
     {"name": "TEMPO RANGE", "label": "", "circle": [217.5, 132.7, 4.8], "off": "0x15", "mask": 8, "kind": "dome", "font": 9},
     {"name": "MASTER TEMPO", "label": "", "circle": [217.5, 149.7, 4.8], "off": "0x15", "mask": 16, "kind": "dome", "font": 9, "color": "red", "lamp": ["0x02", 8]},
     {"name": "TRACK -", "label": "", "circle": [15.5, 164.6, 5.8], "off": "0x12", "mask": 4, "kind": "chrome", "font": 9, "symbol": "track_rev"},

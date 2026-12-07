@@ -58,6 +58,7 @@ static void test_pipeline(const char *path)
     CHECK("SPLOOP copy: a1 after loop", c66x_get_reg(c, C66X_A(9)), 0x00810020);
     CHECK("SPLOOPW strcpy bytes", rd32(l2 + 0x10400), rd32((const uint8_t *)"abc"));
     CHECK("SPLOOPW strcpy: dst pointer", c66x_get_reg(c, C66X_B(10)), 0x00810403);
+    CHECK("ADDDP: source high word read in E2", c66x_get_reg(c, C66X_A(23)), 0x40100000);
     c66x_free(c);
 }
 

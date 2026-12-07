@@ -32,12 +32,14 @@ FILES=(
     audio/coreaudio.m
     chardev/char-win-stdio.c
     configure
+    hw/audio/virtio-snd.c
     hw/char/sh_serial.c
     hw/intc/sh_intc.c
     hw/sh4/Kconfig
     hw/sh4/meson.build
     hw/timer/sh_timer.c
     include/accel/tcg/getpc.h
+    include/hw/audio/virtio-snd.h
     include/hw/sh4/sh_intc.h
     include/qemu/event_notifier.h
     include/system/cpu-timers.h
@@ -81,7 +83,7 @@ FILES=(
 
 # Warn about edits to files not on the list: they would be built but never
 # captured. New files count too, except the two that are copied whole.
-WATCHED=('configure' 'meson.build' 'meson_options.txt' 'accel/tcg/**' 'audio/**' 'chardev/**' 'hw/char/**' 'hw/intc/**' 'hw/sh4/**' 'hw/timer/**'
+WATCHED=('configure' 'meson.build' 'meson_options.txt' 'accel/tcg/**' 'audio/**' 'chardev/**' 'hw/audio/**' 'hw/char/**' 'hw/intc/**' 'hw/sh4/**' 'hw/timer/**'
     'include/**' 'io/**' 'migration/**' 'net/**' 'scripts/**' 'system/**' 'target/sh4/**' 'tcg/**' 'ui/**' 'util/**')
 mapfile -t SEEN < <({ git -C "$SRC" diff --name-only -- "${WATCHED[@]}"
                       git -C "$SRC" ls-files --others --exclude-standard -- "${WATCHED[@]}"; } 2>/dev/null \

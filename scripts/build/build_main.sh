@@ -3,8 +3,8 @@
 #
 # Configure and build qemu-system-sh4 with the CDJ-2000NXS2 board, or with
 # "vm" qemu-system-aarch64 and qemu-system-arm, the virtual machines the Linux
-# players (MODEL_LAUNCH=vm) boot in: stock QEMU from the same source tree,
-# without the board sources.
+# players (MODEL_LAUNCH=vm) boot in: stock QEMU from the same source tree, plus
+# the imxrt10xx machine (hw/cdj/imxrt/) for the players' MCU images.
 #
 # The source is the untracked QEMU checkout in qemu-src/; the build tree lives
 # elsewhere ($QEMU_BUILD) because a DrvFs mount is slow to compile onto.
@@ -30,11 +30,10 @@ esac
 
 [ -f "$SRC/configure" ] || { echo "no QEMU source at $SRC" >&2; exit 1; }
 
-if [ "$TARGET" = main ]; then
-    [ -d "$SRC/hw/sh4" ] || { echo "no QEMU source at $SRC" >&2; exit 1; }
-    # Refresh the board file from the project copy before every build.
-    "$HERE/install_machine.sh" "$SRC"
-fi
+# Refresh the board files from the project copy before every build; the vm
+# build takes the imxrt10xx machine from the same tree.
+[ -d "$SRC/hw/sh4" ] || { echo "no QEMU source at $SRC" >&2; exit 1; }
+"$HERE/install_machine.sh" "$SRC"
 
 missing=""
 for t in ninja meson pkg-config flex bison; do
@@ -84,7 +83,10 @@ fi
 # --disable-fuse: macFUSE 5 headers broke QEMU 9.1 block/export/fuse.c, and
 # nothing here exports block devices.
 CFG_ARGS="--target-list=$TARGETS --disable-werror --disable-docs --disable-tools --disable-libnfs --disable-fuse"
-[ "$TARGET" = vm ] && CFG_ARGS="$CFG_ARGS --enable-slirp"
+# MSYS2 has no libslirp for MINGW64: there the players build without --net.
+if [ "$TARGET" = vm ] && { [ -z "$MSYSTEM" ] || pkg-config --exists slirp; }; then
+    CFG_ARGS="$CFG_ARGS --enable-slirp"
+fi
 # Ask explicitly for the UI and sound backends, so a missing dependency fails
 # loudly instead of quietly producing a binary with no window or no sound; and
 # for the virtual machines, slirp, the network card behind --net. On
@@ -130,8 +132,11 @@ fi
 
 if [ "$need_configure" = "1" ]; then
     rm -f build.ninja
+    # configure clones subprojects (slirp, ...) with git; a global
+    # core.autocrlf=true gives them CRLF scripts and meson then fails on them.
     # shellcheck disable=SC2086
-    "$SRC/configure" $CFG_ARGS
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false \
+        "$SRC/configure" $CFG_ARGS
     printf '%s' "$CFG_ARGS" > .cdj-cfg-args
     cp "$SRC/VERSION" .cdj-qemu-version
 fi

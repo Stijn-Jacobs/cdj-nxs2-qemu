@@ -97,6 +97,8 @@ class FaceDeckView:
                             else F.named(face.jog_display) if face.jog_display else None)
         self.jog_display = None
         self.jog_display_layer = None
+        self.ring = (0, 0)              # the ring light's white and red levels, 0-3
+        self.ring_layer = None
         self.finger = False             # the mouse is down on the touch screen
         self.scale = self.ratio = None
         self.surf = None
@@ -144,6 +146,7 @@ class FaceDeckView:
         if self.level_key:
             self._draw_level()
         self._draw_jog_display()
+        self._draw_ring()
         self.warm = list(range(1, self.art.JOG_PHASES))
         self._draw_select(False)
         for name in self.latched | self.lit:
@@ -196,6 +199,16 @@ class FaceDeckView:
             self.jog_display_layer = (gfx.surface(img), pos)
             self.dirty.append(pygame.Rect(pos, img.size))
 
+    def _draw_ring(self):
+        if self.ring_layer:
+            sprite, pos = self.ring_layer
+            self.dirty.append(pygame.Rect(pos, sprite.get_size()))
+        self.ring_layer = None
+        if self.ring != (0, 0):
+            img, pos = self.art.ring_sprite(*self.ring)
+            self.ring_layer = (gfx.surface(img), pos)
+            self.dirty.append(pygame.Rect(pos, img.size))
+
     def _draw_select(self, down):
         img, pos = self.art.select_sprite(self.detents, down)
         self.select_layer = (gfx.surface(img), pos)
@@ -225,7 +238,7 @@ class FaceDeckView:
         s = self.surf
         s.set_clip(rect)
         s.blit(self.body, rect.topleft, area=rect)
-        for sprite, pos in filter(None, (self.jog_layer, self.cap_layer, self.centre,
+        for sprite, pos in filter(None, (self.jog_layer, self.ring_layer, self.cap_layer, self.centre,
                                          self.jog_display_layer, self.level_layer)):
             s.blit(sprite, pos)
         if self.lcd:
@@ -258,6 +271,12 @@ class FaceDeckView:
             if display != self.jog_display:
                 self.jog_display = display
                 self._draw_jog_display()
+        if self.face.jog_ring is not None:
+            frame = self.link.latest_frame(now)
+            b = frame[self.face.jog_ring] if frame and len(frame) > self.face.jog_ring else 0
+            if ((b >> 2) & 3, b & 3) != self.ring:
+                self.ring = (b >> 2) & 3, b & 3
+                self._draw_ring()
         frame = self.screen.take_frame()
         if frame is None:
             if self.warm:

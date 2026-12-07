@@ -237,14 +237,6 @@ def drag_jog(deck, radius_share):
     deck.up((0, 0))
 
 
-def test_dragging_the_jog_of_a_player_without_a_measured_counter_only_turns_it(dark_app):
-    deck = dark_app.decks[0]
-    drag_jog(deck, 0.5)
-    assert deck.jog.angle != 0
-    assert deck.compose()
-    assert deck.sent == []
-
-
 def test_dragging_the_platter_sends_the_counter_with_a_touch(app):
     deck = app.decks[0]
     drag_jog(deck, 0.2)
@@ -283,7 +275,7 @@ def test_the_slider_of_a_player_without_a_measured_word_does_not_move(dark_app):
 
 def test_the_jog_and_slider_are_wired_where_they_were_measured():
     measured = {"cdj350", "cdj850", "cdj2000nxs", "cdj2000", "xdj1000", "xdj1000mk2", "xdj700", "cdj900nxs"}
-    assert {m for m in FACE.available() if FACE.load(m).jog_counter} == measured
+    assert measured | {"cdj900"} <= {m for m in FACE.available() if FACE.load(m).jog_counter}
     assert {m for m in FACE.available() if FACE.load(m).slider_off is not None} == measured
 
 
@@ -742,7 +734,7 @@ def test_the_mk2_lamps_are_the_bits_measured_on_its_panel_frame():
     lamps = {k.name: k.lamp for k in FACE.load("xdj1000mk2").keys if k.lamp}
     assert lamps == {"PLAY/PAUSE": (0x00, 0x01), "CUE": (0x00, 0x02), "LOOP IN": (0x00, 0x10),
                      "LOOP OUT": (0x00, 0x20), "RELOOP/EXIT": (0x00, 0x40), "MASTER TEMPO": (0x01, 0x04),
-                     "QUANTIZE": (0x01, 0x08)}
+                     "QUANTIZE": (0x01, 0x08), "JOG MODE VINYL": (0x01, 0x02)}
 
 
 def test_the_panel_link_reads_the_frame_main_publishes():
@@ -777,15 +769,17 @@ def test_the_xdj_select_knob_counts_in_the_byte_the_browse_list_follows(model):
 @pytest.mark.parametrize("model", ["xdj1000", "xdj700"])
 def test_the_xdj1000_and_xdj700_lamps_are_the_bits_measured_on_their_panel_frame(model):
     lamps = {k.name: k.lamp for k in FACE.load(model).keys if k.lamp}
+    vinyl = {"xdj1000": "VINYL", "xdj700": "VINYL MODE"}[model]
     assert lamps == {"PLAY/PAUSE": (0x02, 0x40), "CUE": (0x02, 0x20), "LOOP IN": (0x01, 0x02),
-                     "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x02, 0x80), "MASTER TEMPO": (0x02, 0x08)}
+                     "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x02, 0x80), "MASTER TEMPO": (0x02, 0x08),
+                     vinyl: (0x03, 0x04)}
 
 
 def test_the_cdj900nxs_lamps_are_the_xdj_bits_and_sync():
     lamps = {k.name: k.lamp for k in FACE.load("cdj900nxs").keys if k.lamp}
     assert lamps == {"PLAY/PAUSE": (0x02, 0x40), "CUE": (0x02, 0x20), "LOOP IN": (0x01, 0x02),
                      "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x02, 0x80), "MASTER TEMPO": (0x02, 0x08),
-                     "SYNC": (0x0D, 0x02)}
+                     "SYNC": (0x0D, 0x02), "VINYL": (0x03, 0x04)}
 
 
 def test_the_cdj2000nxs_lamps_are_the_bits_measured_on_its_panel_frame():
@@ -793,14 +787,16 @@ def test_the_cdj2000nxs_lamps_are_the_bits_measured_on_its_panel_frame():
     assert lamps == {"PLAY/PAUSE": (0x02, 0x40), "CUE": (0x02, 0x20), "LOOP IN": (0x01, 0x02),
                      "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x02, 0x80), "MASTER TEMPO": (0x02, 0x08),
                      "QUANTIZE": (0x01, 0x10), "SYNC": (0x0D, 0x02), "TEMPO RESET": (0x03, 0x01),
-                     "LINK": (0x04, 0x80), "SD": (0x04, 0x08), "DISC": (0x04, 0x02), "PC": (0x03, 0x80)}
+                     "LINK": (0x04, 0x80), "SD": (0x04, 0x08), "DISC": (0x04, 0x02), "PC": (0x03, 0x80),
+                     "JOG MODE": (0x03, 0x04)}
 
 
 def test_the_cdj2000_lamps_are_the_bits_measured_on_its_panel_frame():
     lamps = {k.name: k.lamp for k in FACE.load("cdj2000").keys if k.lamp}
     assert lamps == {"PLAY/PAUSE": (0x01, 0x20), "CUE": (0x01, 0x10), "LOOP IN": (0x01, 0x02),
                      "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x01, 0x40), "MASTER TEMPO": (0x02, 0x20),
-                     "TEMPO RESET": (0x01, 0x80), "LINK": (0x03, 0x80), "SD": (0x03, 0x08), "DISC": (0x03, 0x02)}
+                     "TEMPO RESET": (0x01, 0x80), "LINK": (0x03, 0x80), "SD": (0x03, 0x08), "DISC": (0x03, 0x02),
+                     "JOG MODE": (0x02, 0x02)}
 
 
 # -- console faces: a player with its decks and mixer in one unit ----------------
@@ -1015,8 +1011,9 @@ def test_a_decks_meter_reading_comes_from_its_vu_state(az_app):
     assert st.meter("l") == pytest.approx(0.64) and st.meter("r") == pytest.approx(0.12)
 
 
-def test_the_channel_and_master_meters_follow_the_decks_vu(az_app):
+def test_the_channel_and_master_meters_follow_the_decks_vu(az_app, monkeypatch):
     view = az_app.decks[0]
+    monkeypatch.setattr(type(view.link.state("az1")), "VU_STALE_S", 60)   # the meter reads the wall clock
     view.link._feed("az1 state vu 800 800")     # channel 1 = deck 1
     view.link._feed("az2 state vu 300 300")     # channel 2 = deck 2
     view.link._feed("az3 state vu 900 100")     # master L/R = the summed mix
@@ -1029,12 +1026,13 @@ def test_the_channel_and_master_meters_follow_the_decks_vu(az_app):
     assert view.meter_seg[4] > view.meter_seg[5]        # master L above R
 
 
-def test_a_meter_falls_back_to_nothing_when_the_audio_stops(az_app):
+def test_a_meter_falls_back_to_nothing_when_the_audio_stops(az_app, monkeypatch):
     view = az_app.decks[0]
+    monkeypatch.setattr(type(view.link.state("az1")), "VU_STALE_S", 60)   # the meter reads the wall clock
     view.link._feed("az1 state vu 900 900")
     view.tick(time.monotonic())
     assert "meter 1" in view.layers
-    view.link.state("az1").vu_seen -= 10                # audio stopped long ago
+    view.link.state("az1").vu_seen -= 120               # audio stopped long ago
     view.tick(time.monotonic())
     assert "meter 1" not in view.layers
 

@@ -173,7 +173,8 @@ def _net_backend_ok(qemu):
 
 
 _LIBSLIRP_HINT = ("install libslirp (macOS: brew install libslirp; "
-                  "Debian/Ubuntu: apt install libslirp-dev) and retry, or start without --net")
+                  "Debian/Ubuntu: apt install libslirp-dev) and retry, or start without --net; "
+                  "MSYS2's MINGW64 has no libslirp, so on Windows --net is not available yet")
 
 
 def _ensure_net_backend(lay, player, env, dry):

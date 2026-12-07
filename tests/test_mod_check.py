@@ -131,7 +131,7 @@ def test_the_cdj900nxs_face_wires_every_key_the_plan_presses():
 def test_every_one_window_deck_with_a_face_can_be_planned():
     for mid in model.list_models():
         m = model.load(mid)
-        if m.is_rig or not m.load_steps:
+        if m.is_rig or m.is_linux or not m.load_steps:
             continue
         steps, _ = mod_check.plan(m, mod_check.load_face(m.app_face) if m.app_face else None)
         assert mod_check.shots(steps)[:2] == ["01-idle", "02-load"]
@@ -140,6 +140,12 @@ def test_every_one_window_deck_with_a_face_can_be_planned():
 def test_the_rig_is_refused(monkeypatch):
     args = SimpleNamespace(model="cdj2000nxs2", image="x", media="")
     with pytest.raises(mod_check.CheckError, match="two-board rig"):
+        mod_check.prepare(args)
+
+
+def test_a_linux_player_is_refused():
+    args = SimpleNamespace(model="xdjaz", image="x", media="")
+    with pytest.raises(mod_check.CheckError, match="Linux player"):
         mod_check.prepare(args)
 
 

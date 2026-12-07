@@ -1,0 +1,300 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Saved points of a Linux player (SNAPSHOT=idle or loaded, launcher/vm.py).
+
+A point is the machine's state, main.vm, and the two disks as they were at
+that moment: emmc.qcow2 and stick.qcow2, overlays of the eMMC image and the
+stick image that QEMU froze when it saved the state. A start from the point
+runs on throwaway overlays of those (snapshot=on), so it never changes them.
+
+The run that saves a point starts paused. The driver here (Reach) first moves
+both disks onto fresh overlays in the point's folder, so the eMMC image and
+the stick are never written again in that run, then lets the player boot,
+waits MODEL_IDLE_S and then for the screen to settle (with MODEL_IDLE_LIT's
+pixel lit), and for 'loaded' runs MODEL_LOAD_STEPS. At each point it
+stops the machine, moves the disks onto the next overlays (which freezes the
+ones it leaves), writes the state and lets it run on.
+
+The folder is keyed as the SH decks' (snapshot.py) by the QEMU binary, guest
+kernel, guest initrd and stick, and the options that shape the machine; but
+by each file's path, size and modification time rather than its content: the
+four come to 700 MB, which a busy host takes 15 s to hash, as long as the
+restore itself. A rebuild, a new overlay or a new stick rewrites its file. The
+eMMC image changes between runs, so it is left out of the key and a point
+records its size and modification time instead (emmc.stamp): a run without
+SNAPSHOT that wrote to it makes the point stale.
+"""
+
+import hashlib
+import json
+import os
+import socket
+import threading
+import time
+
+from . import host, snapshot
+from .chain import say
+
+# A point is complete once main.vm is there; it is written last.
+FILES = ("emmc.qcow2", "stick.qcow2", "emmc.stamp", "main.vm")
+
+# Options that name host-side ends (ports, log and sound files, the window)
+# or disk files, which are keyed separately: none of them shapes the guest.
+_HOST_SIDE = {"-qmp", "-monitor", "-serial", "-display", "-audio", "-chardev", "-drive", "-kernel", "-initrd"}
+
+MIGRATE_TIMEOUT_S = 300
+
+# A booting player redraws its screen in steps; the browser it ends on, with
+# the stick listed, then stays put. How long a screen has to stay unchanged
+# to be that one, checked every SETTLE_POLL_S once MODEL_IDLE_S has passed.
+# A loading screen can stay up longer than that (the XDJ-AZ's, 40 s), so a
+# profile can name a pixel only the settled screen lights (MODEL_IDLE_LIT).
+SETTLE_S = 20
+SETTLE_POLL_S = 2
+SETTLE_TIMEOUT_S = 300
+
+# QMP's range of an absolute axis, which a tap is scaled to.
+ABS_MAX = 0x7FFF
+
+
+def _arg(argv, flag):
+    return argv[argv.index(flag) + 1]
+
+
+def machine_options(argv):
+    """argv[1:] without the host-side options: what makes a saved state fit."""
+    out, skip = [], False
+    for a in argv[1:]:
+        if skip:
+            skip = False
+        elif a in _HOST_SIDE:
+            skip = True
+        else:
+            out.append(a)
+    return " ".join(out)
+
+
+def point_dir(tmp, argv, emmc, stick, point):
+    """Where a player started with argv (vm.command) keeps a saved point."""
+    files = [argv[0], _arg(argv, "-kernel"), _arg(argv, "-initrd"), stick]
+    options = " ".join([machine_options(argv), "emmc=" + host.native(emmc)]
+                       + ["%s=%s" % (host.native(f), stamp(f)) for f in files])
+    return os.path.join(snapshot.root(tmp, [], options), point)
+
+
+def stamp(path):
+    """A file's size and modification time."""
+    st = os.stat(path)
+    return "%d %d" % (st.st_size, st.st_mtime_ns)
+
+
+def saved(where, emmc):
+    """True when every file of the point is there and the eMMC image is the
+    one it was saved over."""
+    if not all(os.path.isfile(os.path.join(where, f)) for f in FILES):
+        return False
+    with open(os.path.join(where, "emmc.stamp")) as f:
+        return f.read().strip() == stamp(emmc)
+
+
+def parse_steps(text):
+    """MODEL_LOAD_STEPS of a Linux player, ';'-separated: 'wait <s>',
+    'click <x> <y>' (a tap on the touch screen), 'ctl <unit> <byte> <bit> <0|1>'
+    (a line on the panel port) and 'key <qcode>'. ValueError names a step it
+    cannot read."""
+    shapes = {"wait": (float,), "click": (int, int), "ctl": (int, int, int, int), "key": (str,)}
+    steps = []
+    for words in (s.split() for s in text.split(";") if s.strip()):
+        kinds = shapes.get(words[0])
+        try:
+            if kinds is None or len(words) != len(kinds) + 1:
+                raise ValueError
+            steps.append((words[0],) + tuple(k(w) for k, w in zip(kinds, words[1:])))
+        except ValueError:
+            raise ValueError("MODEL_LOAD_STEPS: cannot read step '%s'" % " ".join(words)) from None
+    return steps
+
+
+def _lit(ppm, x, y):
+    """Whether pixel x,y of a P6 screendump is bright."""
+    _magic, width, height, _maxval, _rest = ppm.split(maxsplit=4)
+    at = len(ppm) - int(height) * int(width) * 3 + (y * int(width) + x) * 3
+    return max(ppm[at:at + 3]) > 60
+
+
+class Qmp:
+    """QMP over the driver's own socket (scripts/run/cdj_monsock.py's
+    transport), one command at a time."""
+
+    def __init__(self, monsock, mon, timeout=120.0):
+        if not monsock.wait_up(mon, timeout):
+            raise OSError("the player's QMP socket never came up")
+        self.sock = monsock.connect(mon, timeout=None)
+        self.io = self.sock.makefile("rw")
+        self.io.readline()
+        self.call("qmp_capabilities")
+
+    def call(self, name, **args):
+        self.io.write(json.dumps({"execute": name, "arguments": args}) + "\n")
+        self.io.flush()
+        while True:
+            reply = json.loads(self.io.readline())
+            if "error" in reply:
+                raise RuntimeError("%s: %s" % (name, reply["error"].get("desc", reply["error"])))
+            if "return" in reply:
+                return reply["return"]
+
+    def close(self):
+        self.sock.close()
+
+
+class Reach:
+    """Drives a run that starts paused, with QMP on `mon`, to `point` and
+    saves it there ('loaded' saves 'idle' on the way). after_dir takes the
+    overlays that hold what the run writes once the last point is saved."""
+
+    def __init__(self, monsock, mon, root, point, after_dir, idle_s, steps, panel_port, screen, emmc, idle_lit=""):
+        self.monsock, self.mon, self.root, self.after_dir = monsock, mon, root, after_dir
+        self.points = ["idle", "loaded"] if point == "loaded" else ["idle"]
+        self.idle_s, self.steps, self.panel_port = idle_s, parse_steps(steps) if point == "loaded" else [], panel_port
+        self.width, self.height = (int(v) for v in screen.split("x"))
+        self.emmc_stamp = stamp(emmc)
+        self.idle_lit = tuple(int(v) for v in idle_lit.split()) if idle_lit else None
+        self.thread = None
+
+    @property
+    def uses_panel(self):
+        return any(s[0] == "ctl" for s in self.steps)
+
+    def start(self):
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    def done(self):
+        return self.thread is None or not self.thread.is_alive()
+
+    def clean(self):
+        """Removes what the run wrote after its last point, once QEMU is gone."""
+        for drive in ("emmc", "stick"):
+            try:
+                os.unlink(os.path.join(self.after_dir, drive + ".qcow2"))
+            except FileNotFoundError:
+                pass
+        try:
+            os.rmdir(self.after_dir)
+        except OSError:
+            pass
+
+    def _move_disks(self, qmp, folder):
+        for drive in ("emmc", "stick"):
+            qmp.call("blockdev-snapshot-sync", device=drive, format="qcow2",
+                     **{"snapshot-file": host.native(os.path.join(folder, drive + ".qcow2"))})
+
+    def run(self):
+        try:
+            qmp = Qmp(self.monsock, self.mon)
+        except (OSError, ValueError) as e:
+            say("snapshot: %s" % e)
+            return
+        try:
+            self._run(qmp)
+        except (OSError, RuntimeError, ValueError) as e:
+            say("snapshot: not saved (%s)" % e)
+            try:
+                qmp.call("cont")
+            except (OSError, RuntimeError, ValueError):
+                pass
+        finally:
+            qmp.close()
+
+    def _run(self, qmp):
+        dirs = [os.path.join(self.root, p) for p in self.points]
+        os.makedirs(self.after_dir, exist_ok=True)
+        for d in dirs:
+            os.makedirs(d, exist_ok=True)
+            for name in ("main.vm", "emmc.stamp"):
+                try:
+                    os.unlink(os.path.join(d, name))
+                except FileNotFoundError:
+                    pass
+        try:
+            self._move_disks(qmp, dirs[0])
+        except RuntimeError:
+            # Running on would write the stick image itself.
+            qmp.call("quit")
+            raise
+        qmp.call("cont")
+        time.sleep(float(self.idle_s))
+        self._settle(qmp)
+        for n, d in enumerate(dirs):
+            if n:
+                self._load(qmp)
+            self._save(qmp, d, dirs[n + 1] if n + 1 < len(dirs) else self.after_dir)
+
+    def _settle(self, qmp):
+        """Returns once the screen has not changed for SETTLE_S, with the
+        idle_lit pixel lit, or after SETTLE_TIMEOUT_S."""
+        shot = os.path.join(self.after_dir, "screen.ppm")
+        start = time.time()
+        shown, since = None, start
+        while time.time() - start < SETTLE_TIMEOUT_S:
+            qmp.call("screendump", filename=host.native(shot))
+            with open(shot, "rb") as f:
+                raw = f.read()
+            digest = hashlib.md5(raw).digest()
+            if self.idle_lit and not _lit(raw, *self.idle_lit):
+                shown = None
+            elif digest != shown:
+                shown, since = digest, time.time()
+            elif time.time() - since >= SETTLE_S:
+                break
+            time.sleep(SETTLE_POLL_S)
+        os.unlink(shot)
+
+    def _save(self, qmp, where, next_dir):
+        t0 = time.time()
+        qmp.call("stop")
+        try:
+            self._move_disks(qmp, next_dir)
+            part = os.path.join(where, "main.vm.part")
+            qmp.call("migrate", uri="file:" + host.native(part))
+            deadline = time.time() + MIGRATE_TIMEOUT_S
+            status = qmp.call("query-migrate")
+            while status.get("status") not in ("completed", "failed", "cancelled") and time.time() < deadline:
+                time.sleep(0.5)
+                status = qmp.call("query-migrate")
+            if status.get("status") != "completed":
+                raise RuntimeError("migration %s%s" % (status.get("status", "never started"),
+                                                       ": " + status["error-desc"] if "error-desc" in status else ""))
+            with open(os.path.join(where, "emmc.stamp"), "w") as f:
+                f.write(self.emmc_stamp + "\n")
+            os.replace(part, os.path.join(where, "main.vm"))
+        finally:
+            qmp.call("cont")
+        say("snapshot: '%s' saved in %.1f s -> %s" % (os.path.basename(where), time.time() - t0, host.native(where)))
+
+    def _load(self, qmp):
+        panel = socket.create_connection(("127.0.0.1", self.panel_port)) if self.uses_panel else None
+        try:
+            for step in self.steps:
+                if step[0] == "wait":
+                    time.sleep(step[1])
+                elif step[0] == "click":
+                    self._touch(qmp, step[1], step[2], True)
+                    time.sleep(0.08)
+                    self._touch(qmp, step[1], step[2], False)
+                elif step[0] == "ctl":
+                    panel.sendall(("%d %d %d %d\n" % step[1:]).encode())
+                elif step[0] == "key":
+                    for down in (True, False):
+                        qmp.call("input-send-event", events=[
+                            {"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": step[1]}}}])
+                        time.sleep(0.1)
+        finally:
+            if panel:
+                panel.close()
+
+    def _touch(self, qmp, x, y, down):
+        qmp.call("input-send-event", events=[
+            {"type": "abs", "data": {"axis": "x", "value": x * ABS_MAX // (self.width - 1)}},
+            {"type": "abs", "data": {"axis": "y", "value": y * ABS_MAX // (self.height - 1)}},
+            {"type": "btn", "data": {"button": "left", "down": down}}])

@@ -71,8 +71,8 @@ import modelfw
 import patch_gui
 import patch_main
 import sigpatch
+import updformat
 
-LABEL_SIZE = 32
 EMERGENCY_OFF = 0x10000
 MAX_SITE_BYTES = 32
 KNOWN_GUI_SITES = ('wave3', 'wave3ov', 'phrase', 'x3000trainpos')
@@ -83,8 +83,6 @@ KNOWN_GUI_TABLES = ('x3000keepwave',)
 VECTOR_COPY_DEST = 0xFFF84000
 RECORD_BYTES = 12
 SHOWN = 8
-
-ADDRESS_BYTES = {b'0': 2, b'1': 2, b'2': 3, b'3': 4, b'7': 4, b'8': 3, b'9': 2}
 
 
 class Report:
@@ -125,130 +123,6 @@ class Report:
         return '\n'.join(out)
 
 
-def _crc_table():
-    table = []
-    for byte in range(256):
-        crc = byte << 8
-        for _ in range(8):
-            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
-        table.append(crc)
-    return table
-
-
-CRC_TABLE = _crc_table()
-
-
-def crc16(data):
-    """CRC-16/XMODEM."""
-    crc = 0
-    for byte in data:
-        crc = ((crc << 8) & 0xFFFF) ^ CRC_TABLE[(crc >> 8) ^ byte]
-    return crc
-
-
-def sum16(data):
-    return sum(data) & 0xFFFF
-
-
-class Upd:
-    def __init__(self, data, fw):
-        self.data = data
-        if fw.bare:
-            self.sizes, self.header = [len(data)], 0
-        else:
-            self.sizes, self.header = modelfw.parse_manifest(data)
-        self.sections, pos = [], self.header
-        for size in self.sizes:
-            self.sections.append(data[pos:pos + size])
-            pos += size
-        self.trailer = data[pos:]
-        self.complete = pos <= len(data)
-
-
-def section_kind(section):
-    """'srec' (Motorola records with a CRC-16 trailer), 'blob' (big-endian
-    length, LZSS stream, CRC-16) or 'opaque'."""
-    body = section[LABEL_SIZE:LABEL_SIZE + 2]
-    if body[:1] == b'S' and body[1:2].isdigit():
-        return 'srec'
-    if len(section) >= LABEL_SIZE + 6 and struct.unpack_from('>I', section, LABEL_SIZE)[0] + LABEL_SIZE + 6 == len(section):
-        return 'blob'
-    return 'opaque'
-
-
-class Srec:
-    """A section of S-record lines, parsed from its bytes."""
-
-    def __init__(self, section):
-        self.label = section[:LABEL_SIZE]
-        self.errors = []
-        self.crc_ok = crc16(section[:-2]) == struct.unpack('<H', section[-2:])[0]
-        body = section[LABEL_SIZE:-2]
-        if not body.endswith(b'\r\n'):
-            self.errors.append('body does not end with a line break')
-        self.lines = body.split(b'\r\n')[:-1]
-        self.data = []          # (address, bytes, line) for S1-S3
-        self.addrs = []         # per line: its address if it carries data
-        for line in self.lines:
-            before = len(self.data)
-            self._record(line)
-            self.addrs.append(self.data[-1][0] if len(self.data) > before else None)
-
-    def _record(self, line):
-        kind = line[1:2]
-        try:
-            rec = bytes.fromhex(line[2:].decode('ascii'))
-        except ValueError:
-            self.errors.append('not hex: %r' % line[:20])
-            return
-        if line[:1] != b'S' or kind not in ADDRESS_BYTES:
-            self.errors.append('unknown record %r' % line[:6])
-        elif rec[0] != len(rec) - 1:
-            self.errors.append('length byte wrong: %r' % line[:20])
-        elif sum(rec) & 0xFF != 0xFF:
-            self.errors.append('checksum wrong: %r' % line[:20])
-        elif kind in (b'1', b'2', b'3'):
-            n = ADDRESS_BYTES[kind]
-            self.data.append((int.from_bytes(rec[1:1 + n], 'big'), rec[1 + n:-1], line))
-
-    def in_front(self, off):
-        """Every line that is not part of the packed application at `off`."""
-        return [line for line, addr in zip(self.lines, self.addrs) if addr is None or addr < off]
-
-    def run(self, off):
-        """(bytes of the packed application, errors): the records from `off`
-        up, which must follow each other without a gap."""
-        out, pos = bytearray(), off
-        for addr, data, _ in self.data:
-            if addr < off:
-                continue
-            if addr != pos:
-                return bytes(out), ['packed run has a gap or overlap at %#x' % addr]
-            out += data
-            pos += len(data)
-        return bytes(out), []
-
-    def prefix(self, off):
-        """The bytes of everything below `off`, 0xFF where nothing is written."""
-        flat = bytearray(b'\xff' * off)
-        for addr, data, _ in self.data:
-            if addr < off:
-                flat[addr:addr + len(data)] = data
-        return bytes(flat)
-
-
-def stream_fields(flat, off):
-    """(length word, stored sum, computed sum) of a length + stream + sum16
-    block at `off` of a flat flash buffer, or None if it runs off the end."""
-    if off + 4 > len(flat):
-        return None
-    length = struct.unpack_from('<I', flat, off)[0]
-    end = off + 4 + length
-    if end + 2 > len(flat):
-        return None
-    return length, struct.unpack_from('<H', flat, end)[0], sum16(flat[off:end])
-
-
 def sha(data):
     return hashlib.sha256(data).hexdigest()[:16]
 
@@ -277,7 +151,7 @@ def check_untouched(stock, out, fw, targets, rep):
     rep.ok('section table: %d sections, %s bytes of header' % (len(out.sections), out.header))
     allowed = {fw.sections[t] - 1 for t in fw.sections if targets is None or t in targets}
     container = modelfw.container(fw)
-    span = container.LABEL if container else slice(0, LABEL_SIZE)
+    span = container.LABEL if container else slice(0, updformat.LABEL_SIZE)
     for i, (a, b) in enumerate(zip(stock.sections, out.sections)):
         label = section_label(a, container)
         if a[span] != b[span]:
@@ -294,8 +168,8 @@ def check_untouched(stock, out, fw, targets, rep):
 
 
 def check_srec_section(i, stock_sec, out_sec, fw, model, rep):
-    name = 'section %d (%s)' % (i + 1, out_sec[:LABEL_SIZE].decode('latin1').rstrip())
-    s, o = (Srec(stock_sec) if stock_sec else None), Srec(out_sec)
+    name = 'section %d (%s)' % (i + 1, out_sec[:updformat.LABEL_SIZE].decode('latin1').rstrip())
+    s, o = (updformat.Srec(stock_sec) if stock_sec else None), updformat.Srec(out_sec)
     off = fw.main_off
     if s and s.errors:
         rep.fail('%s: the stock section does not parse (%s)' % (name, s.errors[0]))
@@ -309,7 +183,7 @@ def check_srec_section(i, stock_sec, out_sec, fw, model, rep):
         rep.ok('%s: CRC-16 trailer and %d S-record checksums verify' % (name, len(o.lines)))
     else:
         rep.fail('%s: CRC-16 trailer does not verify' % name)
-    if out_sec[LABEL_SIZE - 1:LABEL_SIZE] != b'0':
+    if out_sec[updformat.LABEL_SIZE - 1:updformat.LABEL_SIZE] != b'0':
         rep.fail('%s: label byte 31 is not 0, so the updater would write the boot loader too' % name)
 
     if s:
@@ -328,7 +202,7 @@ def check_srec_section(i, stock_sec, out_sec, fw, model, rep):
         if sec is None:
             continue
         flat = sec.prefix(off)
-        got = stream_fields(flat, EMERGENCY_OFF)
+        got = updformat.stream_fields(flat, EMERGENCY_OFF)
         if got is None:
             continue
         length, stored, computed = got
@@ -345,7 +219,7 @@ def check_srec_section(i, stock_sec, out_sec, fw, model, rep):
         return None
     if min(a for a, _, _ in o.data if a >= off) != off:
         rep.fail('%s: packed application does not start at %#x' % (name, off))
-    got = stream_fields(o_run, 0)
+    got = updformat.stream_fields(o_run, 0)
     if got is None:
         rep.fail('%s: the packed length word runs past the records' % name)
         return None
@@ -374,27 +248,27 @@ def check_srec_section(i, stock_sec, out_sec, fw, model, rep):
 
 
 def check_blob_section(i, stock_sec, out_sec, rep):
-    name = 'section %d (%s)' % (i + 1, out_sec[:LABEL_SIZE].decode('latin1').rstrip())
-    if section_kind(out_sec) != 'blob':
+    name = 'section %d (%s)' % (i + 1, out_sec[:updformat.LABEL_SIZE].decode('latin1').rstrip())
+    if updformat.section_kind(out_sec) != 'blob':
         rep.fail('%s: length word does not match the section size' % name)
         return None
-    if crc16(out_sec[:-2]) == struct.unpack('>H', out_sec[-2:])[0]:
+    if updformat.crc16(out_sec[:-2]) == struct.unpack('>H', out_sec[-2:])[0]:
         rep.ok('%s: CRC-16 trailer verifies' % name)
     else:
         rep.fail('%s: CRC-16 trailer does not verify' % name)
     if stock_sec is None:
         return None
-    if section_kind(stock_sec) != 'blob':
+    if updformat.section_kind(stock_sec) != 'blob':
         rep.fail('%s: the stock section is not a length + stream + CRC blob' % name)
         return None
-    if crc16(stock_sec[:-2]) != struct.unpack('>H', stock_sec[-2:])[0]:
+    if updformat.crc16(stock_sec[:-2]) != struct.unpack('>H', stock_sec[-2:])[0]:
         rep.fail('%s: the stock CRC-16 trailer does not verify, so the input is damaged or edited by hand' % name)
         return None
     return gui_decode.decode(out_sec)[3], gui_decode.decode(stock_sec)[3]
 
 
 def section_label(section, container=None):
-    return container.label(section) if container else section[:LABEL_SIZE].decode('latin1').rstrip()
+    return container.label(section) if container else section[:updformat.LABEL_SIZE].decode('latin1').rstrip()
 
 
 def decode_pair(stock, out, fw, model, targets, rep):
@@ -410,7 +284,7 @@ def decode_pair(stock, out, fw, model, targets, rep):
             pair = container.check_section(i, stock.sections[i], out.sections[i],
                                            modelfw.update_window_end(model), rep)
         else:
-            kind = section_kind(out.sections[i])
+            kind = updformat.section_kind(out.sections[i])
             if kind == 'srec':
                 pair = check_srec_section(i, stock.sections[i], out.sections[i], fw, model, rep)
             elif kind == 'blob':
@@ -766,9 +640,9 @@ def check_other_files(directory, model, rep):
         found.append((name, path))
         if hashlib.sha256(data).hexdigest() == digest:
             rep.ok('%s: the shipped file, sha256 %s' % (name, digest[:12]))
-        elif section_kind(data) == 'srec' and Srec(data).crc_ok:
+        elif updformat.section_kind(data) == 'srec' and updformat.Srec(data).crc_ok:
             rep.note('%s: not the shipped file, but its CRC-16 verifies' % name)
-        elif section_kind(data) == 'srec':
+        elif updformat.section_kind(data) == 'srec':
             rep.fail('%s: not the shipped file and its CRC-16 does not verify' % name)
         else:
             rep.note('%s: not the shipped file and its format has no checksum to verify' % name)
@@ -782,7 +656,7 @@ def verify(stock_data, out_data, model, targets=None, spans=None, profiles=None)
     is {target: ImageProfile}."""
     rep = Report()
     fw = modelfw.load(model)
-    stock, out = Upd(stock_data, fw), Upd(out_data, fw)
+    stock, out = updformat.Upd(stock_data, fw), updformat.Upd(out_data, fw)
     if not stock.complete or not out.complete:
         rep.fail('the section table is longer than the file')
         return rep
@@ -794,14 +668,15 @@ def verify(stock_data, out_data, model, targets=None, spans=None, profiles=None)
         for i, (a, b) in enumerate(zip(stock.sections, out.sections)):
             if a != b:
                 rep.note('section %d (%s): changed, %d -> %d bytes (%+d)'
-                         % (i + 1, a[:LABEL_SIZE].decode('latin1').rstrip(), len(a), len(b), len(b) - len(a)))
+                         % (i + 1, a[:updformat.LABEL_SIZE].decode('latin1').rstrip(), len(a), len(b), len(b) - len(a)))
     images = decode_pair(stock, out, fw, model, targets, rep)
     for target, (stock_img, out_img) in images.items():
         profile = profiles.get(target)
         if spans.get(target) is None:
             sec = stock.sections[fw.sections[target] - 1]
             container = modelfw.container(fw)
-            version = container.version(sec) if container else label_version(sec[:LABEL_SIZE].decode('latin1'))
+            version = (container.version(sec) if container
+                       else label_version(sec[:updformat.LABEL_SIZE].decode('latin1')))
             match_known_mods(target, stock_img, out_img, model, version, rep)
         if target == 'main':
             profile = profile or default_main_profile(model)
@@ -846,7 +721,7 @@ def identify(data):
     sizes, pos = modelfw.parse_manifest(data)
     labels, at = [], pos
     for size in sizes or [len(data)]:
-        labels.append(data[at:at + LABEL_SIZE].decode('latin1'))
+        labels.append(data[at:at + updformat.LABEL_SIZE].decode('latin1'))
         at += size
     found = [m for m in map(LABEL.match, labels) if m]
     found.sort(key=lambda m: m.group(2) != 'MAIN')
@@ -881,7 +756,7 @@ def check_alone(data, model, rep):
     the packed MAIN against the window of the player's updater."""
     fw = modelfw.load(model)
     container = modelfw.container(fw)
-    upd = Upd(data, fw)
+    upd = updformat.Upd(data, fw)
     if not upd.complete or not upd.sections:
         rep.fail('the section table is longer than the file, or there is none')
         return
@@ -891,15 +766,15 @@ def check_alone(data, model, rep):
         if container:
             container.check_section(i, None, section, modelfw.update_window_end(model), rep)
             continue
-        name = 'section %d (%s)' % (i + 1, section[:LABEL_SIZE].decode('latin1').rstrip())
-        kind = section_kind(section)
+        name = 'section %d (%s)' % (i + 1, section[:updformat.LABEL_SIZE].decode('latin1').rstrip())
+        kind = updformat.section_kind(section)
         if i == fw.sections['main'] - 1:
             if kind == 'srec':
                 check_srec_section(i, None, section, fw, model, rep)
             else:
                 rep.fail('%s: the MAIN section is not S-records' % name)
         elif kind == 'srec':
-            parsed = Srec(section)
+            parsed = updformat.Srec(section)
             if parsed.errors:
                 rep.fail('%s: %s' % (name, parsed.errors[0]))
             elif parsed.crc_ok:

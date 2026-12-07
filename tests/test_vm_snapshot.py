@@ -1,0 +1,258 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""SNAPSHOT for the Linux players (launcher/vm.py, launcher/vm_snapshot.py):
+which saved point a start uses, when one is stale, the command lines of the
+run that restores and of the run that saves, and the order of the save."""
+import os
+import sys
+
+import pytest
+
+EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if EMU not in sys.path:
+    sys.path.insert(0, EMU)
+
+from launcher import host, model, vm, vm_snapshot  # noqa: E402
+
+STEPS = "click 360 115; wait 0; ctl 3 33 3 1; key ret"
+
+
+def _player(**kw):
+    fields = {"screen": "1280x800", "guest_arch": "arm64", "guest_smp": "8", "guest_mem": "2G",
+              "title": "XDJ-AZ", "id": "xdjaz", "idle_s": "70", "load_steps": STEPS, "idle_lit": ""}
+    fields.update(kw)
+    return type("M", (), fields)()
+
+
+@pytest.fixture
+def setup(monkeypatch, tmp_path):
+    """A player's files (QEMU, kernel, initrd, stick, eMMC) and its command."""
+    folder = tmp_path / "extract"
+    folder.mkdir()
+    monkeypatch.setattr(model, "extract_dir", lambda lay, m: str(folder))
+    monkeypatch.setattr(vm, "kernel", lambda lay, arch: str(tmp_path / "Image"))
+    for name, data in (("qemu", b"q"), ("Image", b"k"), ("usb.img", b"s")):
+        (tmp_path / name).write_bytes(data)
+    (folder / "guest-initrd.cpio").write_bytes(b"i")
+    (folder / "emmc.img").write_bytes(b"e")
+    lay = type("L", (), {"packaged": False, "extract": str(tmp_path), "usb_image": str(tmp_path / "usb.img"),
+                         "logs": str(tmp_path), "emu": EMU, "tmp": str(tmp_path / "tmp"),
+                         "run": os.path.join(EMU, "scripts", "run")})()
+    env = {"VM_QEMU": str(tmp_path / "qemu"), "AUDIODEV": "wav,path=a.wav", "GUI_DISPLAY": "none"}
+    return lay, env, folder
+
+
+def _command(lay, env, m=None):
+    return vm.command(lay, m or _player(), env)
+
+
+def _drives(argv):
+    return [argv[i + 1] for i, a in enumerate(argv) if a == "-drive"]
+
+
+def test_host_side_options_do_not_move_the_point(setup):
+    lay, env, folder = setup
+    argv, _ = _command(lay, env)
+    where = vm_snapshot.point_dir(lay.tmp, argv, str(folder / "emmc.img"), lay.usb_image, "idle")
+    other, _ = _command(lay, dict(env, AUDIODEV="wav,path=b.wav", CDJ_VM_PANEL_PORT="40470",
+                                  CDJ_VM_QMP_PORT="40471", GUI_DISPLAY="vnc=:3"))
+    assert vm_snapshot.point_dir(lay.tmp, other, str(folder / "emmc.img"), lay.usb_image, "idle") == where
+    assert os.path.basename(where) == "idle"
+
+
+def test_the_machine_the_guest_and_the_stick_move_the_point(setup, tmp_path):
+    lay, env, folder = setup
+    emmc = str(folder / "emmc.img")
+    argv, _ = _command(lay, env)
+    where = vm_snapshot.point_dir(lay.tmp, argv, emmc, lay.usb_image, "idle")
+    bigger, _ = _command(lay, env, _player(guest_mem="4G"))
+    assert vm_snapshot.point_dir(lay.tmp, bigger, emmc, lay.usb_image, "idle") != where
+    knob, _ = _command(lay, env, _player())
+    knob[knob.index("-append") + 1] += " CDJ_GUI_FRAME_MS=6"
+    assert vm_snapshot.point_dir(lay.tmp, knob, emmc, lay.usb_image, "idle") != where
+    (folder / "guest-initrd.cpio").write_bytes(b"another overlay")
+    assert vm_snapshot.point_dir(lay.tmp, argv, emmc, lay.usb_image, "idle") != where
+    (tmp_path / "usb.img").write_bytes(b"another stick")
+    assert vm_snapshot.point_dir(lay.tmp, argv, emmc, lay.usb_image, "idle") != where
+
+
+def _save_point(where, emmc):
+    os.makedirs(where)
+    for name in vm_snapshot.FILES:
+        with open(os.path.join(where, name), "w") as f:
+            f.write(vm_snapshot.stamp(emmc) if name == "emmc.stamp" else "x")
+
+
+def test_a_point_is_stale_once_the_emmc_image_was_written(setup, tmp_path):
+    _lay, _env, folder = setup
+    emmc = str(folder / "emmc.img")
+    where = str(tmp_path / "point")
+    _save_point(where, emmc)
+    assert vm_snapshot.saved(where, emmc)
+    st = os.stat(emmc)
+    os.utime(emmc, ns=(st.st_atime_ns, st.st_mtime_ns + 1000))
+    assert not vm_snapshot.saved(where, emmc)
+
+
+def test_a_point_without_its_state_is_not_saved(setup, tmp_path):
+    _lay, _env, folder = setup
+    emmc = str(folder / "emmc.img")
+    where = str(tmp_path / "point")
+    _save_point(where, emmc)
+    os.unlink(os.path.join(where, "main.vm"))
+    assert not vm_snapshot.saved(where, emmc)
+
+
+def test_a_saved_point_starts_on_throwaway_overlays_of_its_disks(setup):
+    lay, env, folder = setup
+    argv, env = _command(lay, env)
+    where = vm_snapshot.point_dir(lay.tmp, argv, str(folder / "emmc.img"), lay.usb_image, "loaded")
+    _save_point(where, str(folder / "emmc.img"))
+    assert vm.plan_snapshot(lay, _player(), argv, dict(env, SNAPSHOT="loaded")) is None
+    emmc, stick = _drives(argv)
+    assert emmc.startswith("file=" + host.native(os.path.join(where, "emmc.qcow2")))
+    assert "format=qcow2" in emmc and "id=emmc" in emmc and emmc.endswith(",snapshot=on")
+    assert stick.startswith("file=" + host.native(os.path.join(where, "stick.qcow2")))
+    assert "id=stick" in stick and stick.endswith(",snapshot=on")
+    assert argv[-2:] == ["-incoming", "file:%s/main.vm" % host.native(where)]
+    assert "-S" not in argv
+
+
+def test_a_point_not_saved_yet_boots_paused_for_the_driver(setup):
+    lay, env, folder = setup
+    argv, env = _command(lay, env)
+    reach = vm.plan_snapshot(lay, _player(), argv, dict(env, SNAPSHOT="loaded"))
+    emmc, stick = _drives(argv)
+    assert "format=raw" in emmc and "id=emmc" in emmc
+    assert "snapshot=on" not in stick and "id=stick" in stick
+    assert "-S" in argv and "-qmp" in argv and "-incoming" not in argv
+    assert argv[-2:] == ["-global", "migration.store-global-state=off"]
+    assert reach.points == ["idle", "loaded"] and reach.uses_panel
+    assert reach.panel_port == int(env["CDJ_VM_PANEL_PORT"])
+    idle = vm.plan_snapshot(lay, _player(), _command(lay, env)[0], dict(env, SNAPSHOT="idle"))
+    assert idle.points == ["idle"] and not idle.uses_panel
+
+
+@pytest.mark.parametrize("point, player, error", [
+    ("warm", _player(), "known points"),
+    ("idle", _player(idle_s=""), "MODEL_IDLE_S"),
+    ("loaded", _player(load_steps=""), "MODEL_LOAD_STEPS"),
+])
+def test_a_point_the_profile_cannot_reach_is_refused(setup, point, player, error):
+    lay, env, _folder = setup
+    argv, env = _command(lay, env)
+    with pytest.raises(SystemExit, match=error):
+        vm.plan_snapshot(lay, player, argv, dict(env, SNAPSHOT=point))
+
+
+def test_load_steps():
+    assert vm_snapshot.parse_steps(STEPS) == [("click", 360, 115), ("wait", 0.0), ("ctl", 3, 33, 3, 1),
+                                              ("key", "ret")]
+    for bad in ("click 360", "ctl 3 33 x 1", "sendkey u 400"):
+        with pytest.raises(ValueError, match="cannot read step"):
+            vm_snapshot.parse_steps(bad)
+
+
+class FakeQmp:
+    def __init__(self, migration="completed", screens=()):
+        self.calls, self.migration, self.screens = [], migration, list(screens)
+
+    def call(self, name, **args):
+        self.calls.append((name, args))
+        if name == "migrate":
+            with open(args["uri"][len("file:"):], "w") as f:
+                f.write("state")
+        if name == "screendump":
+            with open(args["filename"], "wb") as f:
+                f.write(self.screens.pop(0) if len(self.screens) > 1 else self.screens[0] if self.screens else b"P6")
+        if name == "query-migrate":
+            return {"status": self.migration, "error-desc": "virtio-sound is unmigratable"}
+        return {}
+
+
+def _reach(tmp_path, emmc, point="idle", idle_lit=""):
+    return vm_snapshot.Reach(None, "mon", str(tmp_path / "root"), point, str(tmp_path / "after"), "0", STEPS,
+                             0, "1280x800", emmc, idle_lit)
+
+
+def test_a_save_freezes_the_disks_before_the_state_and_runs_on(setup, tmp_path):
+    _lay, _env, folder = setup
+    emmc = str(folder / "emmc.img")
+    where, after = tmp_path / "root" / "idle", tmp_path / "after"
+    where.mkdir(parents=True)
+    qmp = FakeQmp()
+    _reach(tmp_path, emmc)._save(qmp, str(where), str(after))
+    assert [c[0] for c in qmp.calls] == ["stop", "blockdev-snapshot-sync", "blockdev-snapshot-sync", "migrate",
+                                         "query-migrate", "cont"]
+    assert qmp.calls[1][1]["snapshot-file"] == host.native(str(after / "emmc.qcow2"))
+    assert qmp.calls[2][1]["device"] == "stick"
+    assert (where / "main.vm").read_text() == "state"
+    assert (where / "emmc.stamp").read_text().strip() == vm_snapshot.stamp(emmc)
+
+
+def test_a_failed_save_leaves_no_state_and_runs_on(setup, tmp_path):
+    _lay, _env, folder = setup
+    where = tmp_path / "root" / "idle"
+    where.mkdir(parents=True)
+    qmp = FakeQmp("failed")
+    with pytest.raises(RuntimeError, match="unmigratable"):
+        _reach(tmp_path, str(folder / "emmc.img"))._save(qmp, str(where), str(tmp_path / "after"))
+    assert qmp.calls[-1][0] == "cont"
+    assert not (where / "main.vm").exists()
+
+
+def test_loaded_saves_idle_on_the_way_and_chains_the_overlays(setup, tmp_path, monkeypatch):
+    _lay, _env, folder = setup
+    monkeypatch.setattr(vm_snapshot.time, "sleep", lambda s: None)
+    monkeypatch.setattr(vm_snapshot, "SETTLE_S", 0)
+    reach = _reach(tmp_path, str(folder / "emmc.img"), "loaded")
+    reach.steps = [s for s in reach.steps if s[0] != "ctl"]
+    qmp = FakeQmp()
+    reach._run(qmp)
+    frozen = [c[1]["snapshot-file"] for c in qmp.calls if c[0] == "blockdev-snapshot-sync"][::2]
+    assert [os.path.basename(os.path.dirname(f)) for f in frozen] == ["idle", "loaded", "after"]
+    assert (tmp_path / "root" / "idle" / "main.vm").exists() and (tmp_path / "root" / "loaded" / "main.vm").exists()
+    assert [c[0] for c in qmp.calls][2] == "cont"
+
+
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, s):
+        self.now += s
+
+
+def test_idle_waits_for_the_screen_to_settle(setup, tmp_path, monkeypatch):
+    _lay, _env, folder = setup
+    clock = Clock()
+    monkeypatch.setattr(vm_snapshot, "time", clock)
+    reach = _reach(tmp_path, str(folder / "emmc.img"))
+    os.makedirs(reach.after_dir)
+    # Booting for 30 s (a new picture every poll), then the browser.
+    qmp = FakeQmp(screens=[b"boot%d" % i for i in range(15)] + [b"browser"])
+    reach._settle(qmp)
+    assert 30 + vm_snapshot.SETTLE_S <= clock.now <= 30 + vm_snapshot.SETTLE_S + 2 * vm_snapshot.SETTLE_POLL_S
+    assert os.listdir(reach.after_dir) == []
+
+
+def _screen(lit):
+    """A 4x2 P6 screendump whose pixel 1,1 is bright or dark."""
+    pixels = bytearray(4 * 2 * 3)
+    if lit:
+        pixels[(1 * 4 + 1) * 3] = 200
+    return b"P6\n4 2\n255\n" + bytes(pixels)
+
+
+def test_a_still_loading_screen_is_not_idle_while_its_pixel_is_dark(setup, tmp_path, monkeypatch):
+    _lay, _env, folder = setup
+    clock = Clock()
+    monkeypatch.setattr(vm_snapshot, "time", clock)
+    reach = _reach(tmp_path, str(folder / "emmc.img"), idle_lit="1 1")
+    os.makedirs(reach.after_dir)
+    # A loading screen that stays put for 60 s, then the browser.
+    qmp = FakeQmp(screens=[_screen(False)] * 30 + [_screen(True)])
+    reach._settle(qmp)
+    assert 60 + vm_snapshot.SETTLE_S <= clock.now <= 60 + vm_snapshot.SETTLE_S + 2 * vm_snapshot.SETTLE_POLL_S

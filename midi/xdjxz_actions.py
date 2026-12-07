@@ -99,34 +99,37 @@ ACTIONS = {a.name: a for a in [
 ]}
 
 # The deck front-panel lamps go to the EUP MCU in 0x34-byte blocks, one per
-# deck, inside the 0x74-byte EUP TX frame (deck byte 0x04 on, deck 2's block
-# 0x34 bytes further; EupMiconTx::formatDeck 0x26bd70, getDataFormatSize
-# 0x26ca28). The stand-in relays each block back as the deck's `pnl` state with
-# the panel row's lamps= arg, so LAMPS offsets are from the block start.
+# deck, at the start of the 0x74-byte EUP TX frame, deck 2's block 0x34 bytes
+# on (EupMiconTx::formatDeck 0x26bd70, getDataFormatSize 0x26ca28). The
+# stand-in relays each block back as the deck's `pnl` state with the panel
+# row's lamps= arg, so LAMPS offsets are from the block start.
 #
-# The block (formatDeck, deck 2's object block 0x34 bytes on from deck 1's):
+# The block:
 #   +0x00..0x2f   twelve full-colour LEDs, 4 bytes each (setFullColorLed
-#                 0x26caf8): a flag byte then three colour bytes (B, G, R),
-#                 each scaled to a small level; the flag's bit 0 is set when the
-#                 LED is dark. Any colour byte non-zero means lit. In order:
-#                 the four pad-mode LEDs (LedDef IDs 0x0e-0x11) then pads 1-8
-#                 (IDs 0x12-0x19).
+#                 0x26caf8): a flag byte, whose bit 0 is set while the LED is
+#                 dark, then three colour bytes (B, G, R), dim but not zero when
+#                 dark. In order: the four pad-mode LEDs (HOT CUE, BEAT LOOP,
+#                 SLIP LOOP, BEAT JUMP, as each key lit its own on the VM) then
+#                 pads 1-8.
 #   +0x30 bit 0   a USB LED (from ui::s_usb_led_sts, per deck).
-#   +0x32 bits 0-7  eight single-bit deck status LEDs (SLIP, SYNC, MASTER,
-#                 MASTER TEMPO, JOG MODE and the loop group), each a 2-D lookup
-#                 into the LedStat map. Which bit is which role is not resolved:
-#                 the player does not send this EUP frame under the emulator
-#                 (its panel-link TX thread is signalled only on an LED change
-#                 and never posts one here, idle or playing), so no block could
-#                 be captured to tie the bits to names. PLAY/CUE are on the jog
-#                 assembly, driven on the jog-CPU frame, not here.
+#   +0x32         single-bit deck status LEDs. Bound below are those a key
+#                 press on the VM lit within a second of it; bit 4 came on 4 s
+#                 after SYNC with no track loaded (MASTER, by the timing) and
+#                 the MASTER key alone lit nothing, so it is left unbound. PLAY
+#                 and CUE are on the jog assembly, driven on the jog-CPU frame.
 #
-# role -> (byte, mask) in the block, as midi/leds.py lamp_lit reads it. The
-# eight status bits in byte 0x32 are left unbound: their roles are not yet
-# known (see above) and the project wires only lamps the firmware is measured
-# to send.
+# role -> (byte, mask) in the block, as midi/leds.py lamp_lit reads it; the
+# pad-mode LEDs by their dark flag, a negative mask.
 LAMPS = {
+    "pad_mode_hot_cue": (0x00, -0x01),
+    "pad_mode_beat_loop": (0x04, -0x01),
+    "pad_mode_slip_loop": (0x08, -0x01),
+    "pad_mode_beat_jump": (0x0c, -0x01),
     "usb": (0x30, 0x01),
+    "slip_mode": (0x32, 0x02),
+    "jog_mode": (0x32, 0x08),
+    "sync": (0x32, 0x20),
+    "master_tempo": (0x32, 0x40),
 }
 
 

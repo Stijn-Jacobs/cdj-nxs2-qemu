@@ -94,7 +94,7 @@
     {"name": "ROTARY PUSH", "label": "", "circle": [253.9, 60.0, 9.5], "off": "0x11", "mask": 1, "keycap": "Enter", "kind": "dome", "font": 9},
     {"name": "DISC EJECT", "label": "", "circle": [297.0, 59.9, 10.4], "off": "0x14", "mask": 64, "kind": "chrome", "font": 9, "color": "green", "symbol": "eject"},
     {"name": "TOUCH/RELEASE", "label": "", "circle": [296.9, 115.0, 8.1], "kind": "vinyl", "font": 9},
-    {"name": "VINYL", "label": "VINYL", "rect": [289.4, 147.4, 304.6, 156.4], "off": "0x15", "mask": 1, "kind": "rect", "font": 8, "color": "blue"},
+    {"name": "VINYL", "label": "VINYL", "rect": [289.4, 147.4, 304.6, 156.4], "off": "0x15", "mask": 1, "lamp": ["0x03", 4], "kind": "rect", "font": 8, "color": "blue"},
     {"name": "BEAT DIVIDE 3/4", "label": "", "circle": [22.9, 87.8, 4.9], "kind": "ring", "font": 9, "color": "orange"},
     {"name": "BEAT DIVIDE 1/3", "label": "", "circle": [22.9, 108.0, 4.9], "kind": "ring", "font": 9, "color": "orange"},
     {"name": "BEAT DIVIDE 1/2", "label": "", "circle": [22.9, 127.6, 4.9], "kind": "ring", "font": 9, "color": "orange"},

@@ -20,6 +20,12 @@ virtio devices for the rest:
   network     with --net, virtio-net behind QEMU's NAT, for the player's
               online features (rekordbox cloud, streaming); none otherwise
 
+SNAPSHOT=<point> (idle or loaded) starts the player from that saved point;
+when it is not saved yet the player boots as usual and vm_snapshot.Reach
+drives it there and saves it (the profile's MODEL_IDLE_S, MODEL_IDLE_LIT and
+MODEL_LOAD_STEPS). Points are cached per QEMU, guest, stick, eMMC image and
+machine options (vm_snapshot.py).
+
 The serial console goes to logs/<model>.log. The same command runs on
 Windows, macOS and Linux: only the accelerator (accel()), the window and the
 sound backend differ per host; on Windows PRIO raises its priority as it does
@@ -35,8 +41,8 @@ import time
 
 from linux import image
 
-from . import host, mods, model
-from .boot_deck import window_display
+from . import host, mods, model, snapshot, vm_snapshot
+from .boot_deck import _monsock, window_display
 from .chain import nonempty, remove, say
 from .host import pick_tcp_port
 from .layout import Layout
@@ -136,6 +142,14 @@ def _opt(path):
     return host.native(path).replace(",", ",,")
 
 
+def _drive(path, drive_id, fmt, extra=""):
+    return "file=%s,format=%s,if=virtio,id=%s%s" % (_opt(path), fmt, drive_id, extra)
+
+
+def _drive_at(argv, drive_id):
+    return next(i for i, a in enumerate(argv) if a.startswith("file=") and (",id=%s," % drive_id) in a + ",")
+
+
 def create_sparse(path, size):
     """A file of `size` zero bytes that takes no disk space until written.
     NTFS has to be asked for a sparse file first. Its length is set by
@@ -195,8 +209,8 @@ def command(lay, m, env, net=False):
         "-device", "virtio-gpu-pci,xres=%s,yres=%s" % (width, height),
         "-device", "virtio-keyboard-pci", "-device", "virtio-tablet-pci",
         # vda, then vdb: the order the overlay's start script mounts them in.
-        "-drive", "file=%s,format=raw,if=virtio,cache=unsafe" % _opt(os.path.join(folder, "emmc.img")),
-        "-drive", "file=%s,format=raw,if=virtio,snapshot=on" % _opt(nonempty(env, "MEDIA_IMG_SRC", lay.usb_image)),
+        "-drive", _drive(os.path.join(folder, "emmc.img"), "emmc", "raw", ",cache=unsafe"),
+        "-drive", _drive(stick(lay, env), "stick", "raw", ",snapshot=on"),
         "-audio", audio + ",model=virtio",
         "-device", "virtio-serial-pci",
         "-chardev", "socket,id=panel,host=127.0.0.1,port=%s,server=on,wait=off" % env["CDJ_VM_PANEL_PORT"],
@@ -210,6 +224,41 @@ def command(lay, m, env, net=False):
     return argv, env
 
 
+def stick(lay, env):
+    return nonempty(env, "MEDIA_IMG_SRC", lay.usb_image)
+
+
+def plan_snapshot(lay, m, argv, env):
+    """Adds what SNAPSHOT asks for to argv, once prepare() has made the guest
+    initrd the point is keyed by. Returns the vm_snapshot.Reach that reaches
+    and saves the point, or None when it starts from the saved one."""
+    point = env.get("SNAPSHOT", "")
+    if point not in snapshot.POINTS:
+        raise SystemExit("SNAPSHOT point %r: known points are %s" % (point, ", ".join(snapshot.POINTS)))
+    if not m.idle_s or (point == "loaded" and not m.load_steps):
+        raise SystemExit("SNAPSHOT: models/%s.conf sets no MODEL_IDLE_S%s to reach a point"
+                         % (m.id, " and MODEL_LOAD_STEPS" if point == "loaded" else ""))
+    emmc = os.path.join(model.extract_dir(lay, m), "emmc.img")
+    where = vm_snapshot.point_dir(lay.tmp, argv, emmc, stick(lay, env), point)
+    if vm_snapshot.saved(where, emmc):
+        argv[_drive_at(argv, "emmc")] = _drive(os.path.join(where, "emmc.qcow2"), "emmc", "qcow2",
+                                               ",cache=unsafe,snapshot=on")
+        argv[_drive_at(argv, "stick")] = _drive(os.path.join(where, "stick.qcow2"), "stick", "qcow2", ",snapshot=on")
+        argv += snapshot.restore_args(where)
+        say("starting from the saved '%s' point %s" % (point, host.native(where)))
+        return None
+    # Paused at power-on until the driver has moved both disks onto the
+    # point's overlays, so the stick image needs no throwaway one of its own.
+    monsock = _monsock(lay)
+    mon = "%s/cdj-vm-%s-snap.sock" % (lay.tmp, m.id)
+    i = _drive_at(argv, "stick")
+    argv[i] = argv[i].replace(",snapshot=on", "")
+    argv += ["-S", "-qmp", monsock.spec(mon)] + snapshot.SAVE_ARGS
+    say("no saved '%s' point yet: the player boots and saves it on the way" % point)
+    return vm_snapshot.Reach(monsock, mon, os.path.dirname(where), point, os.path.join(lay.tmp, "cdj-vm-%s-after" % m.id),
+                             m.idle_s, m.load_steps, int(env["CDJ_VM_PANEL_PORT"]), m.screen, emmc, m.idle_lit)
+
+
 def prepare(lay, m):
     """The guest initrd for the installed firmware and the current overlay,
     and a blank eMMC image the first time."""
@@ -218,6 +267,17 @@ def prepare(lay, m):
     emmc = os.path.join(folder, "emmc.img")
     if not os.path.isfile(emmc):
         create_sparse(emmc, EMMC_SIZE)
+
+
+def _helpers(lay, env, bridge, app):
+    """The controller bridge and the app window, those asked for."""
+    helper = None
+    if bridge:
+        # It connects once QEMU listens, and again whenever the link drops.
+        with open(os.path.join(lay.logs, "bridge.log"), "wb") as log:
+            helper = subprocess.Popen(bridge, stdout=log, stderr=subprocess.STDOUT)
+        say("controller bridge on the panel port (log: logs/bridge.log)")
+    return helper, subprocess.Popen(app, env=env) if app else None
 
 
 def start(m, env, dry, bridge=None, app=(), net=False):
@@ -235,6 +295,8 @@ def start(m, env, dry, bridge=None, app=(), net=False):
         app = app + ["--relay", "127.0.0.1:" + env["CDJ_VM_PANEL_PORT"]]
     if dry:
         say("would build %s/guest-initrd.cpio, then run:  %s" % (m.extract, " ".join(shlex.quote(a) for a in argv)))
+        if env.get("SNAPSHOT"):
+            say("from the saved '%s' point when there is one (or saving it on the way)" % env["SNAPSHOT"])
         if bridge:
             say("and:        %s > logs/bridge.log" % " ".join(shlex.quote(a) for a in bridge))
         if app:
@@ -242,6 +304,7 @@ def start(m, env, dry, bridge=None, app=(), net=False):
         return 0
     os.makedirs(lay.logs, exist_ok=True)
     prepare(lay, m)
+    reach = plan_snapshot(lay, m, argv, env) if env.get("SNAPSHOT") else None
     say("%s: a virtual machine with the USB stick; its console is logs/%s.log." % (m.title, m.id))
     say("panel port 127.0.0.1:%s, QMP 127.0.0.1:%s" % (env["CDJ_VM_PANEL_PORT"], env["CDJ_VM_QMP_PORT"]))
     say("the first boot takes a minute; close the window or press Ctrl-C to stop.")
@@ -249,16 +312,17 @@ def start(m, env, dry, bridge=None, app=(), net=False):
     qemu = subprocess.Popen(argv, env=env)
     with open(pid_file(lay, m), "w") as f:
         f.write(str(qemu.pid))
-    helper = None
-    if bridge:
-        # It connects once QEMU listens, and again whenever the link drops.
-        with open(os.path.join(lay.logs, "bridge.log"), "wb") as log:
-            helper = subprocess.Popen(bridge, stdout=log, stderr=subprocess.STDOUT)
-        say("controller bridge on the panel port (log: logs/bridge.log)")
-    window = subprocess.Popen(app, env=env) if app else None
+    helper = window = None
+    if reach:
+        reach.start()
+        if reach.uses_panel and (bridge or app):
+            # The panel port takes one client at a time, and the load steps need it.
+            say("the %s opens once the point is saved" % ("virtual deck app" if app else "controller bridge"))
     try:
-        # With the app, closing its window stops the player.
         while qemu.poll() is None and not (window and window.poll() is not None):
+            if (bridge or app) and not (helper or window) and not (reach and reach.uses_panel and not reach.done()):
+                helper, window = _helpers(lay, env, bridge, app)
+            # With the app, closing its window stops the player.
             time.sleep(0.5)
     except KeyboardInterrupt:
         pass
@@ -270,5 +334,7 @@ def start(m, env, dry, bridge=None, app=(), net=False):
             if p:
                 p.terminate()
         remove(pid_file(lay, m))
+        if reach:
+            reach.clean()
     say("stopped.")
     return 0

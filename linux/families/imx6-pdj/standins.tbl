@@ -12,7 +12,7 @@
 # upper half. The player waits for each frame before it sends its own, one
 # frame period apart (10 ms, the jog CPUs 4 ms); an all-zero body is a
 # valid idle frame. unit= is the number the panel channel addresses the MCU by.
-subucom          /dev/subucom_spi3.0          framelink  unit=0 size=0x24 crc=0x22 crc_len=0x20 crc_swap32=1 period=10000 idle=frames/eup.hex
+subucom          /dev/subucom_spi3.0          framelink  unit=0 size=0x24 crc=0x22 crc_len=0x20 crc_swap32=1 period=10000 idle=frames/eup.hex lamps=xz:0:0x34
 subucom          /dev/subucom_spi3.1          framelink  unit=1 size=0x14 crc=0x12 crc_len=0x10 crc_swap32=1 period=10000
 subucom          /dev/subucom_spi_rdy4.0      framelink  unit=2 size=0x38 crc=0x36 crc_len=0x34 crc_swap32=1 period=10000
 subucom          /dev/subucom_spi_rdy2.0      framelink  unit=3 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
@@ -61,9 +61,9 @@ alsa_d810        -                            alsa       card=d810audiorev8 pcm=
 # 0x18; on the RX3 two jog CPUs. These players mix in software from the
 # faders and knobs in the panel frames, so an all-zero frame is silence:
 # their idle frames hold the channel faders up and the knobs at their centres.
-subucom_eup_rx   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx-eup.hex
+subucom_eup_rx   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx-eup.hex lamps=rx2:0:4
 # The XDJ-RX3's own idle frame also centres its tempo sliders.
-subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex
+subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex lamps=rx3:0:4
 subucom_eup_rr   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rr-eup.hex lamps=rr:0:4
 subucom_sub      /dev/subucom_spi2.0          framelink  unit=1 size=0x68 crc=0x1a crc_len=0x18 crc_swap32=1 period=10000 idle=frames/rx-sub.hex
 subucom_jog      /dev/subucom_spi_rdy3.0      framelink  unit=2 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000

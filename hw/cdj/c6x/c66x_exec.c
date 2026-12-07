@@ -96,6 +96,8 @@ static uint64_t opval(c66x_core *c, const c66x_operand *o, uint32_t pce1)
     case C66X_OPK_PAIR:
         if (o->size == 5)
             return ((uint64_t)(c->reg[o->reg_hi] & 0xff) << 32) | c->reg[o->reg];
+        if (o->rw == tic6x_rw_read && o->high_first > 1)
+            return ((uint64_t)c66x_late_read(c, o->reg_hi, o->high_first) << 32) | c->reg[o->reg];
         return ((uint64_t)c->reg[o->reg_hi] << 32) | c->reg[o->reg];
     case C66X_OPK_CONST: return (uint64_t)(int64_t)o->val;
     case C66X_OPK_ADDR:  return (uint32_t)o->val;

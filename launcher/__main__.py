@@ -52,9 +52,9 @@ def main(argv=None):
         from . import dsp_module
         return dsp_module.main(rest)
     if cmd == "packages":
-        from . import host, setup, vm
-        missing = setup.missing_prerequisites(host.kind(), list(vm.ARCH) if "--guest" in rest else ())
-        print(" ".join(setup.packages_for(host.kind(), missing)))
+        from . import host, prerequisites, vm
+        missing = prerequisites.missing_prerequisites(host.kind(), list(vm.ARCH) if "--guest" in rest else ())
+        print(" ".join(prerequisites.packages_for(host.kind(), missing)))
         return 0
     if cmd == "zig":
         from . import zig

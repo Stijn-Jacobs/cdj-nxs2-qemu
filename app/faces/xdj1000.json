@@ -66,7 +66,7 @@
     {"name": "CUE", "label": "CUE", "circle": [23.2, 300.9, 15.9], "off": "0x10", "mask": 2, "kind": "big", "font": 13, "color": "orange", "lamp": ["0x02", 32]},
     {"name": "PLAY/PAUSE", "label": "", "circle": [23.2, 345.2, 15.9], "off": "0x10", "mask": 1, "keycap": "Space", "kind": "big", "font": 13, "color": "green", "symbol": "play", "lamp": ["0x02", 64]},
     {"name": "TOUCH/RELEASE", "label": "", "circle": [282.3, 143.2, 6.2], "kind": "vinyl", "font": 9},
-    {"name": "VINYL", "label": "VINYL", "rect": [275.3, 166.7, 289.9, 174.8], "off": "0x15", "mask": 1, "kind": "rect", "font": 8, "color": "blue"},
+    {"name": "VINYL", "label": "VINYL", "rect": [275.3, 166.7, 289.9, 174.8], "off": "0x15", "mask": 1, "lamp": ["0x03", 4], "kind": "rect", "font": 8, "color": "blue"},
     {"name": "TEMPO RANGE", "label": "", "circle": [282.5, 197.9, 4.2], "off": "0x15", "mask": 8, "kind": "ring", "font": 9},
     {"name": "MASTER TEMPO", "label": "", "circle": [282.5, 221.3, 4.2], "off": "0x15", "mask": 16, "kind": "ring", "font": 9, "color": "red", "lamp": ["0x02", 8]}
   ],

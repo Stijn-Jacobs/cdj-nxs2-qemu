@@ -11,22 +11,22 @@
 
 </div>
 
-Ten SH players boot here from their own firmware, from the 2009 CDJ-2000
-to the CDJ-2000NXS2 and the XDJ-1000MK2, and six newer Linux players, from the
-XDJ-RX2 to the CDJ-3000X, run their own Linux system in a virtual machine.
-Each one mounts a virtual USB stick and loads and plays tracks from it: the
-time counts down, the waveform scrolls on the players that have one, and on
-the SH players the sound you hear is computed by the player's own DSP program
-on an emulated DSP. Start two SH players and they find each other on an
-emulated Pro DJ Link network, where MASTER and SYNC work between them. Use the
+This emulator runs the DJ players of Pioneer DJ, now AlphaTheta, from their
+own, unmodified firmware. It does not imitate a player: it emulates the chips inside
+one, the main CPU, the DSP and the display and panel processors, and lets the
+firmware run on them, whether that is an SH-based CDJ from 2009 or a Linux
+all-in-one of today. The aim is every player the company has built.
+
+A player boots, mounts a virtual USB stick and loads and plays tracks from it
+as the real unit does: the time counts down, the waveform scrolls and the sound
+comes from the player's own program. Players find each other on an emulated Pro
+DJ Link network, where MASTER and SYNC work between them. Play it with the
 keyboard, the [virtual deck](docs/using-the-deck.md#virtual-deck) or a MIDI
 controller.
 
-The **CDJ-2000NXS2** is the default and the most complete player. Six more are
-supported and nine are experimental; the
-[status table](#supported-players) says which, and
-[Platforms](docs/platforms.md) how each family of players is built and
-emulated.
+How far each player runs is in the [status table](#supported-players), and
+[Platforms](docs/platforms.md) explains how each family of players is built and
+emulated. The CDJ-2000NXS2 is the default.
 
 ## Features
 
@@ -74,27 +74,36 @@ emulated.
 
 ## Supported players
 
-| player | family | firmware | state |
+| CDJ players | family | firmware | state |
 |---|---|---|---|
-| **CDJ-2000NXS2** | [SH7724](docs/platforms.md#sh7724-family) | 1.87 | ✅ Fully supported, the default |
+| **CDJ-3000X** | [RK3399](docs/platforms.md#rk3399-family) | 1.70 | 🧪 Experimental |
+| **CDJ-2000NXS2** | [SH7724](docs/platforms.md#sh7724-family) | 1.87 | ✅ Supported, the default |
+| **CDJ-900NXS** | [SH7724](docs/platforms.md#sh7724-family) | 1.31 | ✅ Supported |
+| **CDJ-2000NXS** | [SH7763](docs/platforms.md#sh7763-family) | 1.44 | ✅ Supported |
+| **CDJ-850** | [SH7263](docs/platforms.md#sh7263-family) | 1.13 | 🧪 Experimental |
+| **CDJ-350** | [SH7263](docs/platforms.md#sh7263-family) | 1.14 | 🧪 Experimental |
+| **CDJ-900** | [SH7763](docs/platforms.md#sh7763-family) | 4.32 | 🧪 Experimental |
+| **CDJ-2000** | [SH7763](docs/platforms.md#sh7763-family) | 4.33 | ✅ Supported |
+
+| XDJ players (decks, no mixer) | family | firmware | state |
+|---|---|---|---|
 | **XDJ-1000MK2** | [SH7724](docs/platforms.md#sh7724-family) | 1.45 | ✅ Supported |
 | **XDJ-700** | [SH7724](docs/platforms.md#sh7724-family) | 1.15 | ✅ Supported |
 | **XDJ-1000** | [SH7724](docs/platforms.md#sh7724-family) | 1.13 | ✅ Supported |
-| **CDJ-900NXS** | [SH7724](docs/platforms.md#sh7724-family) | 1.31 | ✅ Supported |
-| **CDJ-2000NXS** | [SH7763](docs/platforms.md#sh7763-family) | 1.44 | ✅ Supported |
-| **CDJ-2000** | [SH7763](docs/platforms.md#sh7763-family) | 4.33 | ✅ Supported |
-| **CDJ-900** | [SH7763](docs/platforms.md#sh7763-family) | 4.32 | 🧪 Experimental |
-| **CDJ-850** | [SH7263](docs/platforms.md#sh7263-family) | 1.13 | 🧪 Experimental |
-| **CDJ-350** | [SH7263](docs/platforms.md#sh7263-family) | 1.14 | 🧪 Experimental |
-| **CDJ-3000X** | [RK3399](docs/platforms.md#rk3399-family) | 1.70 | 🧪 Experimental: plays in real time, no Pro DJ Link |
-| **XDJ-AZ** | [RK3399](docs/platforms.md#rk3399-family) | 2.00 | 🧪 Experimental: plays in real time, no Pro DJ Link |
-| **XDJ-RX3** | [i.MX6](docs/platforms.md#imx6-family) | 1.20 | 🧪 Experimental: plays in real time, no Pro DJ Link or touch |
-| **XDJ-XZ** | [i.MX6](docs/platforms.md#imx6-family) | 1.26 | 🧪 Experimental: plays in real time, no Pro DJ Link or touch |
-| **XDJ-RR** | [i.MX6](docs/platforms.md#imx6-family) | 1.08 | 🧪 Experimental: plays in real time, no Pro DJ Link; a track starts as it loads |
-| **XDJ-RX2** | [i.MX6](docs/platforms.md#imx6-family) | 1.43 | 🧪 Experimental: plays in real time, no Pro DJ Link; a track starts as it loads |
 
-A supported player plays from USB in real time with sound, and its transport,
-tempo and jog work; two of them link.
+| All-in-one systems | family | firmware | state |
+|---|---|---|---|
+| **XDJ-AZ** | [RK3399](docs/platforms.md#rk3399-family) | 2.00 | 🧪 Experimental |
+| **XDJ-RX3** | [i.MX6](docs/platforms.md#imx6-family) | 1.20 | 🧪 Experimental |
+| **XDJ-XZ** | [i.MX6](docs/platforms.md#imx6-family) | 1.26 | 🧪 Experimental |
+| **XDJ-RR** | [i.MX6](docs/platforms.md#imx6-family) | 1.08 | 🧪 Experimental |
+| **XDJ-RX2** | [i.MX6](docs/platforms.md#imx6-family) | 1.43 | 🧪 Experimental |
+| **XDJ-RX** | [i.MX6](docs/platforms.md#imx6-family) | 2.21 | 🧪 Experimental |
+
+Every player plays from USB in real time with sound, and its transport, tempo
+and jog work, except the XDJ-RX2, which does not list its USB stick yet. The CDJ-3000X and the all-in-one systems have no Pro DJ Link yet,
+and the XDJ-RR, XDJ-RX2 and XDJ-RX start a track as soon as it loads. The
+feature matrix below has the rest, player by player.
 
 <!-- feature-matrix:start -->
 <details>
@@ -102,42 +111,51 @@ tempo and jog work; two of them link.
 
 ✅ works, measured &nbsp; ⚠️ partly, see the note &nbsp; ❌ does not work &nbsp; ➖ the player does not have it &nbsp; · not tested yet
 
-| | CDJ-2000NXS2 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | CDJ-900NXS | CDJ-2000NXS | CDJ-900 | CDJ-2000 | CDJ-850 | CDJ-350 | CDJ-3000X | XDJ-AZ | XDJ-RX3 | XDJ-XZ | XDJ-RR | XDJ-RX2 |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| **Media** | | | | | | | | | | | | | | | | |
-| USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Playback** | | | | | | | | | | | | | | | | |
-| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Display** | | | | | | | | | | | | | | | | |
-| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ➖<sup>1</sup> | ✅ | ✅ | ✅ | ✅ | · | · |
-| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | · | · | · | · | · |
-| **Transport** | | | | | | | | | | | | | | | | |
-| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | · | · |
-| **Tempo** | | | | | | | | | | | | | | | | |
-| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ⚠️<sup>2</sup> | · | · | · | · | · |
-| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | ✅ | ✅ | · | · | · | · | · |
-| **Jog** | | | | | | | | | | | | | | | | |
-| Pitch bend | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | · | · | · | · |
-| Vinyl / scratch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | · | · | · | · |
-| Needle search | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | · | ➖ | ➖ | · | · | · | · | · | · |
-| **Performance** | | | | | | | | | | | | | | | | |
-| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | · | ➖ | ➖ | ✅ | · | · | · | · | · |
-| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · | ✅ | ✅ | ✅ | · | · | · | · | · |
-| Beat jump | ✅ | · | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | · | · | · | · | · | · |
-| Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ➖ | ➖ | ➖ | · | · | · | · | · | · |
-| **Interface** | | | | | | | | | | | | | | | | |
-| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ❌<sup>3</sup> | ✅ | · | · |
-| **Pro DJ Link** | | | | | | | | | | | | | | | | |
-| Link with other players | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ❌<sup>4</sup> | ❌<sup>4</sup> | ❌<sup>4</sup> | ❌<sup>4</sup> | ❌<sup>4</sup> | ❌<sup>4</sup> |
+| | CDJ-3000X | CDJ-2000NXS2 | CDJ-900NXS | CDJ-2000NXS | CDJ-850 | CDJ-350 | CDJ-900 | CDJ-2000 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | XDJ-AZ | XDJ-RX3 | XDJ-XZ | XDJ-RR | XDJ-RX2 | XDJ-RX |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **Media** | | | | | | | | | | | | | | | | | |
+| USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌<sup>1</sup> | ✅ |
+| **Playback** | | | | | | | | | | | | | | | | | |
+| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Display** | | | | | | | | | | | | | | | | | |
+| Waveform / overview | ✅ | ✅ | ✅ | ✅ | · | ➖<sup>2</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · |
+| Tempo and BPM readout | · | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | · |
+| **Transport** | | | | | | | | | | | | | | | | | |
+| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>3</sup> |
+| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | · |
+| **Tempo** | | | | | | | | | | | | | | | | | |
+| Tempo fader | ⚠️<sup>4</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ⚠️<sup>5</sup> | ⚠️<sup>5</sup> | · |
+| MASTER TEMPO | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | · |
+| **Jog** | | | | | | | | | | | | | | | | | |
+| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | ⚠️<sup>6</sup> | ❌<sup>7</sup> | · | · | · |
+| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | · | ❌<sup>8</sup> | · | · | · |
+| Needle search | · | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | · | ✅ | ✅ | ✅ | · | · | · | · | · | · |
+| **Performance** | | | | | | | | | | | | | | | | | |
+| Hot cues | ✅ | ✅ | ➖ | · | ➖ | ➖ | ➖ | · | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | · |
+| Loops | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | · |
+| Beat jump | · | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | · | ✅ | ✅ | · | · | · |
+| Slip | · | ✅ | · | ✅ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | · | · | · | · | · | · |
+| **Interface** | | | | | | | | | | | | | | | | | |
+| Touch screen | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖<sup>9</sup> | · | ➖ |
+| **Pro DJ Link** | | | | | | | | | | | | | | | | | |
+| Link with other players | ❌<sup>10</sup> | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌<sup>10</sup> | ❌<sup>10</sup> | ❌<sup>10</sup> | ❌<sup>10</sup> | ❌<sup>10</sup> | ❌<sup>10</sup> |
+| **Jog** | | | | | | | | | | | | | | | | | |
+| On-jog display | ✅ | · | · | · | · | · | · | · | · | · | · | ⚠️<sup>11</sup> | · | · | · | · | · |
 
-Firmware: CDJ-2000NXS2 1.87, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-900 4.32, CDJ-2000 4.33, CDJ-850 1.13, CDJ-350 1.14, CDJ-3000X 1.70, XDJ-AZ 2.00, XDJ-RX3 1.20, XDJ-XZ 1.26, XDJ-RR 1.08, XDJ-RX2 1.43.
+Firmware: CDJ-3000X 1.70, CDJ-2000NXS2 1.87, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-850 1.13, CDJ-350 1.14, CDJ-900 4.32, CDJ-2000 4.33, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, XDJ-AZ 2.00, XDJ-RX3 1.20, XDJ-XZ 1.26, XDJ-RR 1.08, XDJ-RX2 1.43, XDJ-RX 2.21.
 
-1. Shows a playing-address bar, not a waveform.
-2. The app's tempo slider moves TEMPO, but its scale is not centred yet.
-3. Not yet: the i.MX6 players' screen takes no input in the virtual machine.
-4. No Pro DJ Link network in the virtual machine yet (--net reaches only the internet).
+1. stick never listed (NO USB through 422 s)
+2. Shows a playing-address bar, not a waveform.
+3. A track starts playing as it loads.
+4. The app's tempo slider moves TEMPO, but its scale is not centred yet.
+5. moves the TEMPO readout; rate unmeasured, no track loaded
+6. bends both ways on the VM; the app drives the direction bit inverted
+7. no bend from the platter fields, N=2 runs
+8. touch and backward turn do nothing, N=1
+9. the XDJ-RR has no touch screen
+10. No Pro DJ Link network in the virtual machine yet (--net reaches only the internet).
+11. artwork from the player on both decks (stop-gap, no MCU model); pointer not yet from the play position
 
 </details>
 <!-- feature-matrix:end -->

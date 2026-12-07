@@ -508,6 +508,8 @@ TWO_DECK_KEYS = [
     ("PAGEUP", 1, "select_turn", -10), ("PAGEDOWN", 1, "select_turn", 10),
     ("ENTER", 1, "rotary_push"), ("RIGHT", 1, "rotary_push"),
     ("ESC", 1, "back"), ("LEFT", 1, "back"), ("BACKSPACE", 1, "back"), ("B", 1, "browse"),
+    # The XDJ-RX3's BROWSE shows nothing until SOURCE has picked a medium.
+    ("0", 1, "source"),
     ("1", 1, "load_1"), ("2", 1, "load_2"), ("3", 1, "load_3"), ("4", 1, "load_4"),
     ("F1", 1, "deck_select"), ("F3", 1, "deck_select_3_4"),
     ("F2", 2, "deck_select"), ("F4", 2, "deck_select_3_4"),

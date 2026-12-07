@@ -15,6 +15,7 @@ import bootcrit
 import main_decode
 import main_encode
 import modelfw
+import updformat
 import validate
 from helpers import path, run_script
 
@@ -32,7 +33,7 @@ def needs(*files):
 
 
 def label(text):
-    return text.encode("latin1").ljust(validate.LABEL_SIZE, b" ")
+    return text.encode("latin1").ljust(updformat.LABEL_SIZE, b" ")
 
 
 def container(*labels):
@@ -155,7 +156,7 @@ def remake(real, model, edit):
     """The update `real` with its MAIN image changed by edit(bytearray), the
     section re-encoded so every sum in the file is right again."""
     fw = modelfw.load(model)
-    upd = validate.Upd(open(real, "rb").read(), fw)
+    upd = updformat.Upd(open(real, "rb").read(), fw)
     at = fw.sections["main"] - 1
     section = upd.sections[at]
     image = bytearray(main_decode.decode(section, fw.main_off, verify=False)[3])
@@ -168,7 +169,7 @@ def remake(real, model, edit):
 
 def main_image(real, model):
     fw = modelfw.load(model)
-    section = validate.Upd(open(real, "rb").read(), fw).sections[fw.sections["main"] - 1]
+    section = updformat.Upd(open(real, "rb").read(), fw).sections[fw.sections["main"] - 1]
     return main_decode.decode(section, fw.main_off, verify=False)[3]
 
 

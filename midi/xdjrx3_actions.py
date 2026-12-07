@@ -131,8 +131,20 @@ ACTIONS = {a.name: a for a in [
     *_keys("m", 0x58, [(None, None)] * 6 + [("link_cue", GUESS), ("master_cue", _D)]),
 ]}
 
-# The player's lamp frames to the panel MCUs are not decoded yet.
-LAMPS = {}
+# The lamps go back to the EUP MCU in the player's TX frame, a 4-byte block a
+# deck (EupMiconTx::formatDeck 0x2dd9d0; the left deck's at frame byte 0, the
+# right deck's at 4), as (byte, mask) in the block. Bound here are the lamps a
+# key press on the VM lit within a second of it and, but for MASTER TEMPO, put
+# out again with the second press. SYNC is not among them: byte 2 bit 3, lit
+# at power-on, goes out with SYNC on and comes back with it off, which is not
+# yet known to be the SYNC lamp itself.
+LAMPS = {
+    "slip_mode": (0x01, 0x02),
+    "master_tempo": (0x01, 0x20),
+    "master": (0x01, 0x40),
+    "jog_mode": (0x01, 0x80),
+    "direction_rev": (0x03, 0x08),
+}
 
 
 def resolve(name):

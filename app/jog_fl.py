@@ -15,6 +15,8 @@ from dataclasses import dataclass
 
 JOG_FRAMES = 135
 CUE_SEGMENTS = 85
+# 0x10 is set and cleared with VINYL by the same lamp command (NXS2 MAIN
+# 0x08468DB2), so it has nothing of its own to light.
 VINYL = 0x08
 TOUCH = 0x20
 AUDIO_MEMORY = 0x40

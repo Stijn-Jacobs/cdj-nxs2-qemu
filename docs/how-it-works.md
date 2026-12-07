@@ -36,7 +36,7 @@ NXS2's SH7724 MAIN, which draws their screen itself, with a C6747 DSP
 (`hw/cdj/boards/xdj1000/`). The launcher starts each older player as one
 QEMU process with its own window (see [Other players](setup.md#other-players)).
 [Platforms](platforms.md) covers every family, the CDJ-900, CDJ-850 and
-CDJ-350 included, and the experimental Linux players.
+CDJ-350 included, and the Linux players.
 
 None of the three knows it is emulated. MAIN talks to the display processor
 over the same SPI link, to the DSP over the same host port and McBSP audio bus,
@@ -120,6 +120,11 @@ A save only comes back into the machine that wrote it, so a device that gains
 state needs that state in its `VMStateDescription` before saves of it restore
 correctly. The USB image is not part of a save: the stick is attached as a
 read-only-in-practice snapshot and comes back as the original file.
+
+A Linux player's save holds its disks as well: the run that saves moves the
+eMMC and the stick onto overlays in the save's folder before the player boots,
+so a restore sees exactly the disks the state was saved with. A start without
+`SNAPSHOT` that wrote to the eMMC makes the saves over it stale.
 
 `scripts/test/quick.sh snap` is the same thing as a test: with the deck table
 of `deck_smoke.py` it restores each deck's loaded point and checks that the

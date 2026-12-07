@@ -107,10 +107,18 @@ fft-test: $(O)/fft_test $(O)/fft_test_scalar
 copy-burst-test:
 	CC="$(CC)" python3 tests/test_jit_copy_burst.py
 
+# c6747run's linked SPI master, looped back through a scripted MIXER_CONT.
+c6747-spilink-test: $(O)/c6747run
+	python3 tests/test_c6747_spilink.py $(O) $(TIC6X)
+
+# A double-precision source read late, interpreted and from a compiled module.
+jit-dpread-test: $(O)/libc66x.so
+	CC="$(CC)" python3 tests/test_jit_dpread.py $(O) $(TIC6X)
+
 m1: $(O)/c6xdis
 	python3 tools/c1_m1diff.py $(O)/c6xdis $(MAIN_UNPACKED)
 
 clean:
 	rm -rf $(O)
 
-.PHONY: all m1 core-test ext-test native-test fft-test copy-burst-test clean
+.PHONY: all m1 core-test ext-test native-test fft-test copy-burst-test jit-dpread-test c6747-spilink-test clean

@@ -439,6 +439,28 @@ static inline int irq_possible(const c66x_core *c)
     return (c->ifr & c->cr[CR_IER] & reachable) != 0;
 }
 
+/* A register as read at E<cyc>: the writes that land before then. The C67x
+ * double-precision units read a source pair's high word late (ADDDP/SUBDP at
+ * E2, MPYDP at E2-E4), and compiled code issues them one cycle before that word
+ * is written: an XDJ-AZ mixer biquad feeds an ADDDP result to an MPYDP issued
+ * at the ADDDP's E7, and diverges if the old high word is used. */
+static inline uint32_t c66x_late_read(const c66x_core *c, unsigned reg, unsigned cyc)
+{
+    uint32_t val = c->reg[reg];
+
+    for (unsigned ahead = 0; ahead + 2 <= cyc; ahead++) {
+        unsigned s = wq_slot(c, (int)ahead);
+        for (unsigned i = 0; i < c->wqn[s]; i++)
+            if (c->wq[s][i].kind == WK_REG && c->wq[s][i].idx == reg)
+                val = c->wq[s][i].val;
+        if (ahead == 0)
+            for (unsigned i = 0; i < c->imm_n; i++)
+                if (c->imm[i].kind == WK_REG && c->imm[i].idx == reg)
+                    val = c->imm[i].val;
+    }
+    return val;
+}
+
 /* A region's commit of the ring slot landing now, for writes scheduled before
  * the region was entered (commit_writes' ring half). Returns 1 when it
  * committed a control-register write, after which an interrupt may be

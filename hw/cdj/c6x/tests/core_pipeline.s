@@ -65,6 +65,22 @@ over2:
         stb     .D2T2 b0, *b4
         mv      .L2 b4, b10
 
+; 5. ADDDP reads its sources' low words in E1 and high words in E2 (SPRUFE8
+;    ADDDP), so a consumer issued in the cycle the producer's low word becomes
+;    readable still gets the new high word, written one cycle later.
+        zero    .L1 a16
+        mvkl    .S1 0x3ff00000, a17      ; 1.0
+        mvkh    .S1 0x3ff00000, a17
+        zero    .L1 a18
+        mvkl    .S1 0x40000000, a19      ; 2.0
+        mvkh    .S1 0x40000000, a19
+        zero    .L1 a20
+        zero    .L1 a21
+        adddp   .L1 a17:a16, a19:a18, a21:a20   ; i: 3.0, low in i+5, high in i+6
+        nop     5
+        adddp   .L1 a21:a20, a17:a16, a23:a22   ; i+6: 3.0 + 1.0
+        nop     6
+
         idle
         nop
         nop

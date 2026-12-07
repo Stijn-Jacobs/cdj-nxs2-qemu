@@ -6,6 +6,8 @@
 #                    cache, the host panel-key channel)
 #   boards/<model>/  one machine each, with its SoC and device models
 #   c6x/             the TI C66x DSP core library
+#   imxrt/           the NXP i.MX RT10xx machine for the players' MCU images
+#                    (qemu-system-arm, not sh4)
 #
 # New board source files are added in their board's meson.build, not in a patch.
 
@@ -32,6 +34,7 @@ subdir('common')
 if not cdj_web
   subdir('bfin')
   subdir('m16c')
+  subdir('imxrt')
 endif
 subdir('boards/nxs2')
 if not cdj_web

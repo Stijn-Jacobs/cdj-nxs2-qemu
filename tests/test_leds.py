@@ -7,6 +7,7 @@ import pytest
 pytest.importorskip("mido")
 import leds  # noqa: E402
 import state_watch  # noqa: E402
+import xdjxz_actions  # noqa: E402
 
 
 def note(number, led=True):
@@ -301,3 +302,20 @@ def test_state_watch_lamp_word_for_a_face_page():
     assert "cue=." in tokens
     assert "master_tempo=." in tokens
     assert state_watch.lamp_word(frame, 1, CDJ850) == ""
+
+
+def test_a_negative_mask_reads_a_lamp_lit_while_its_bits_are_clear():
+    lamps = {"lit_by_set": (1, 0x01), "lit_by_clear": (1, -0x01)}
+    assert leds.lamp_lit(b"\x00\x01", "lit_by_set", lamps) is True
+    assert leds.lamp_lit(b"\x00\x01", "lit_by_clear", lamps) is False
+    assert leds.lamp_lit(b"\x00\x00", "lit_by_clear", lamps) is True
+    assert leds.lamp_lit(b"\x00", "lit_by_clear", lamps) is False
+
+
+def test_the_xz_pad_mode_leds_read_lit_by_their_clear_dark_flag():
+    # The block's first 16 bytes at power-on on the VM: HOT CUE lit, the
+    # other three pad-mode LEDs dark but dim.
+    block = bytes.fromhex("00100f0a010003050112000001000006")
+    lit = {r for r in xdjxz_actions.LAMPS
+           if r.startswith("pad_mode_") and leds.lamp_lit(block, r, xdjxz_actions.LAMPS)}
+    assert lit == {"pad_mode_hot_cue"}

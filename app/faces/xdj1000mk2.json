@@ -76,7 +76,7 @@
     {"name": "CUE", "label": "CUE", "circle": [23.0, 300.5, 16.5], "off": "0x10", "mask": 2, "kind": "big", "font": 13, "color": "orange", "lamp": ["0x00", 2]},
     {"name": "PLAY/PAUSE", "label": "", "circle": [23.0, 344.5, 16.5], "off": "0x10", "mask": 1, "keycap": "Space", "kind": "big", "font": 13, "color": "green", "symbol": "play", "lamp": ["0x00", 1]},
     {"name": "VINYL SPEED ADJUST", "label": "", "circle": [282.6, 142.9, 7.0], "kind": "vinyl", "font": 9},
-    {"name": "JOG MODE VINYL", "label": "VINYL", "rect": [275.7, 166.0, 289.5, 173.9], "off": "0x14", "mask": 1, "kind": "rect", "font": 7, "color": "blue"},
+    {"name": "JOG MODE VINYL", "label": "VINYL", "rect": [275.7, 166.0, 289.5, 173.9], "off": "0x14", "mask": 1, "lamp": ["0x01", 2], "kind": "rect", "font": 7, "color": "blue"},
     {"name": "TEMPO RANGE", "label": "", "circle": [282.7, 197.9, 5.15], "off": "0x14", "mask": 2, "kind": "dome", "font": 9},
     {"name": "MASTER TEMPO", "label": "", "circle": [282.7, 217.9, 5.15], "off": "0x14", "mask": 4, "kind": "dome", "font": 9, "color": "red", "lamp": ["0x01", 4]}
   ]

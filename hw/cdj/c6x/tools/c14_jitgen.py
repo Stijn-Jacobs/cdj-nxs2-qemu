@@ -42,7 +42,7 @@ import sys
 # Bumped whenever the generated C changes what a module computes (not when it only
 # changes speed or size); launcher/dsp_module.py stamps it beside an installed
 # module, and start-up refuses a module built by another version.
-GENERATOR_VERSION = 1
+GENERATOR_VERSION = 2
 
 # Bumped whenever the generated C only gets faster or smaller; start-up still
 # loads an older module and offers to build the faster one.
@@ -428,6 +428,9 @@ class RegionGen:
         self.ret_cap = 0          # --ret-predict: return addresses carried into one pc (0 = off)
         self.ret_seen = {}        # pc -> return addresses already carried into it
         self.cur_ret = None       # B3's tracked value during the cycle being emitted
+        self.cur_ring = []        # writes in flight from earlier cycles, after this cycle's commit
+        self.cur_pre = 0          # writes scheduled before entry may still be in the core's ring
+        self.cur_new = ([], [])   # this cycle's writes so far: ring, delay-0
 
     def t(self):
         self.tmp += 1
@@ -616,6 +619,7 @@ class RegionGen:
             e("    c->exec_pc = %s;" % u32(pk.pc))
             order, first_store = stores_last([(ins, pk) for ins in pk.insns])
             self.cur_ret = ret
+            self.cur_ring, self.cur_pre = ring, st.pre
             for ins, _ in order:
                 if ins is first_store:
                     e("    c->store_now = 1;")
@@ -732,9 +736,22 @@ class RegionGen:
         self.emit(ind + "}")
 
     # --- instructions
+    def late_read(self, reg, cyc):
+        """exec_insn's c66x_late_read: the register as read at E<cyc>, with the
+        writes this region holds that land by then, in the order they land"""
+        x = "c66x_late_read(c, %d, %d)" % (reg, cyc) if self.cur_pre else "c->reg[%d]" % reg
+        new_ring, new_imm = self.cur_new
+        timed = ([(w["land"], w) for w in self.cur_ring] + [(1, w) for w in new_imm]
+                 + [(w["land"] + 1, w) for w in new_ring])
+        for when, w in sorted(timed, key=lambda tw: tw[0]):
+            if when <= cyc - 1 and w["kind"] == WK_REG and w["idx"] == reg:
+                x = "(%s ? (uint32_t)%s : %s)" % (w["flag"], w["val"], x) if w["flag"] else "(uint32_t)%s" % w["val"]
+        return x
+
     def insn(self, ins, pk, ring, imm, queue, known):
         e = self.emit
         f = ins.fop
+        self.cur_new = (ring, imm)
         if f == "nop":
             return
         ops = ins.ops
@@ -928,7 +945,9 @@ class RegionGen:
             if (constmask >> i) & 1:
                 return "(uint64_t)(int64_t)%d" % o.val
             if o.kind == OPK_PAIR:
-                hi = "(c->reg[%d] & 0xff)" % o.reg_hi if o.size == 5 else "c->reg[%d]" % o.reg_hi
+                hi = ("(c->reg[%d] & 0xff)" % o.reg_hi if o.size == 5
+                      else self.late_read(o.reg_hi, o.high_first) if o.rw == 1 and o.high_first > 1
+                      else "c->reg[%d]" % o.reg_hi)
                 return "(((uint64_t)%s << 32) | c->reg[%d])" % (hi, o.reg)
             if o.kind == OPK_ADDR:
                 return "(uint64_t)%s" % u32(o.val)
@@ -1652,6 +1671,7 @@ class KernelGen(RegionGen):
         dummy = Rec()
         dummy.next = 0
         order, first_store = stores_last([(ins, dummy) for ins in lst])
+        self.cur_ring, self.cur_pre = ring, st.pre
         for ins, _ in order:
             if ins is first_store:
                 e("    c->store_now = 1;")
@@ -1991,6 +2011,7 @@ class LoopGen(KernelGen):
             e("    c->mcnop = %d;" % (st.mcnop - 1))
         if pm is not None:
             e("    c->exec_pc = %s; c->pc = %s;" % (u32(pm.pc), u32(pm.next)))
+        self.cur_ring, self.cur_pre = ring, st.pre
         for ins, owner in order:
             if ins is first_store:
                 e("    c->store_now = 1;")
@@ -2091,6 +2112,7 @@ class LoopGen(KernelGen):
         known = {}
         pm_ins = [ins for ins in pk0.insns if ins.name not in LOOP_SKIP]
         order, first_store = stores_last([(ins, pk0) for ins in pm_ins])
+        self.cur_ring, self.cur_pre = [], PRE_CYCLES
         for ins, _ in order:
             if ins is first_store:
                 e("    c->store_now = 1;")

@@ -534,8 +534,9 @@ def load_face(name):
         import importlib.util
         spec = importlib.util.spec_from_file_location("face", os.path.join(EMU, "app", "face.py"))
         mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        # Its dataclasses look their module up in sys.modules while it runs.
         sys.modules["face"] = mod
+        spec.loader.exec_module(mod)
     return sys.modules["face"].load(name)
 
 
@@ -545,6 +546,9 @@ def prepare(args):
     if m.is_rig:
         raise CheckError("the %s starts as the two-board rig; mod_check.py runs one-window decks "
                          "(MODEL_LAUNCH=deck)" % m.title)
+    if m.is_linux:
+        raise CheckError("the %s is a Linux player that starts as a virtual machine; mod_check.py runs "
+                         "one-window decks (MODEL_LAUNCH=deck)" % m.title)
     if not m.idle_s:
         raise CheckError("models/%s.conf sets no MODEL_IDLE_S, the seconds to its idle screen" % m.id)
     lay = Layout()
