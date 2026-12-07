@@ -590,29 +590,18 @@ static void cdj_c6x_build(void)
     c66x_map_ram(c->core, C6X_L2_BASE, C6X_L2_SIZE, c->l2);
     c66x_map_ram(c->core, C6X_L2_ALIAS, C6X_L2_SIZE, c->l2);
     c66x_map_ram(c->core, C6X_DDR_BASE, C6X_DDR_SIZE, c->ddr);
-    {
-        /* CDJ_C6X_IDLE=<head>:<stack_lo>:<stack_hi>[:<reads>], "0" off: the
-         * core's busy-wait skip for the app's polling main loop. The default
-         * stack range is the 64 KB below the data page stage 1 sets (B15
-         * 0x008BC668, B14 0x008BC670); a range that included a global would
-         * make a real store look idle. */
-        const char *idle = getenv("CDJ_C6X_IDLE");
-        unsigned long h = 0x80076F00, lo = 0x008AC668, hi = 0x008BC670;
-        int reads = 0;
-
-        if (idle && !strcmp(idle, "0")) {
-            h = 0;
-        } else if (idle) {
-            sscanf(idle, "%lx:%lx:%lx:%d", &h, &lo, &hi, &reads);
-        }
-        if (h) {
-            c66x_set_idle_loop(c->core, h, lo, hi, reads);
-            /* CDJ_C6X_IDLE_IDEMP=1: treat the main loop's GPIO SET_DATA write
-             * (0x02320018, pc 0x00801808) as side-effect free. Default off. */
-            if (getenv("CDJ_C6X_IDLE_IDEMP") &&
-                strcmp(getenv("CDJ_C6X_IDLE_IDEMP"), "0")) {
-                c66x_idle_idempotent_write(c->core, 0x02320018);
-            }
+    /* CDJ_C6X_IDLE=<head>:<stack_lo>:<stack_hi>[:<reads>], "0" off: the
+     * core's busy-wait skip for the app's polling main loop. The default
+     * stack range is the 64 KB below the data page stage 1 sets (B15
+     * 0x008BC668, B14 0x008BC670); a range that included a global would
+     * make a real store look idle. */
+    if (c66x_set_idle_loop_spec(c->core, getenv("CDJ_C6X_IDLE"), 0x80076F00,
+                                0x008AC668, 0x008BC670)) {
+        /* CDJ_C6X_IDLE_IDEMP=1: treat the main loop's GPIO SET_DATA write
+         * (0x02320018, pc 0x00801808) as side-effect free. Default off. */
+        if (getenv("CDJ_C6X_IDLE_IDEMP") &&
+            strcmp(getenv("CDJ_C6X_IDLE_IDEMP"), "0")) {
+            c66x_idle_idempotent_write(c->core, 0x02320018);
         }
     }
     cdj_c6x_diag_arm(c);

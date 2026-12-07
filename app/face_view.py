@@ -17,14 +17,17 @@ decoder reads from MAIN's panel frame, and a knob with a report byte (`level`)
 sends its position as a level.
 """
 
+import io
 import math
 import time
 
 import pygame
+from PIL import Image
 
 import controls as C
 import face as F
 import gfx
+import jog_fl
 from face_art import ConsoleArt, make_face_art
 
 DETENT_DEG = 15
@@ -90,7 +93,8 @@ class FaceDeckView:
         self.level = 0
         self.grab_level = None
         self.double_click = C.DoubleClick()
-        self.jog_decoder = F.named(face.jog_display) if face.jog_display else None
+        self.jog_decoder = (jog_fl.PanelFields(**face.jog_display) if isinstance(face.jog_display, dict)
+                            else F.named(face.jog_display) if face.jog_display else None)
         self.jog_display = None
         self.jog_display_layer = None
         self.finger = False             # the mouse is down on the touch screen
@@ -249,7 +253,8 @@ class FaceDeckView:
     def tick(self, now):
         self._light()
         if self.jog_decoder:
-            display = self.jog_decoder.from_frame(self.link.latest_frame(now))
+            display = self.jog_decoder.from_frame(
+                self.link.latest_frame(now, self.jog_decoder.page))
             if display != self.jog_display:
                 self.jog_display = display
                 self._draw_jog_display()
@@ -468,11 +473,12 @@ class ConsoleView:
         self.double_click = C.DoubleClick()
         for c in face.controls:
             send = self._sender(c.deck)
-            if c.shape in (F.Shape.RECT, F.Shape.CIRCLE):
+            if c.shape in (F.Shape.RECT, F.Shape.CIRCLE) and not c.positions:
                 action = "rotary_push" if c.action in self.dialog_loads else c.action
                 self.keys[c.name] = C.KeyControl(action, send, face.actions)
-            elif c.shape in (F.Shape.KNOB, F.Shape.FADER):
-                self.levels[c.name] = C.Level(self.player.resolve(c.action), send, c.rest, center=c.center)
+            elif c.shape in (F.Shape.KNOB, F.Shape.FADER, F.Shape.RECT):
+                self.levels[c.name] = C.Level(self.player.resolve(c.action), send, c.rest, center=c.center,
+                                              stops=c.positions)
             elif c.shape == F.Shape.JOG:
                 jog = C.Jog(send, self.player.resolve(c.action).platter())
                 jog.start()
@@ -485,7 +491,8 @@ class ConsoleView:
         self.pads = [c for c in face.controls if c.rgb]
         self.pad_rgb = {}               # name -> the (r, g, b) last shown
         self.jog_displays = [c for c in face.controls if c.shape == F.Shape.JOG and c.display]
-        self.jog_step = {}              # name -> the (pointer step, lit indicators) last shown, or None
+        self.jog_step = {}              # name -> the (pointer step, lit indicators, picture) last shown, or None
+        self.jog_pictures = {}          # name -> (sequence number, image) of the player's own picture
         # A screen jog's ring is its own layer, lit white while the deck is up.
         self.jog_rings = [c for c in face.controls if c.shape == F.Shape.JOG and c.ring and c.display == "screen"]
         self.jog_ring_white = {}        # name -> the white level last shown, or None
@@ -574,6 +581,8 @@ class ConsoleView:
             img, pos = self.art.knob_sprite(c, self.levels[c.name].pos)
         elif c.shape == F.Shape.FADER:
             img, pos = self.art.cap_sprite(c, self.levels[c.name].pos)
+        elif c.name in self.levels:
+            img, pos = self.art.slide_sprite(c, self.levels[c.name].pos)
         elif c.rgb:
             rgb = self.pad_rgb.get(c.name, (0, 0, 0))
             if not (any(rgb) or down):
@@ -616,7 +625,11 @@ class ConsoleView:
         changed, self.lit = lit ^ self.lit, lit
         for c in self.face.controls:
             if c.name in changed:
-                self._draw(c, c is self.held)
+                self._draw(c, self._down(c))
+
+    def _down(self, c):
+        """Whether a control is drawn pressed: held by the mouse, or a lever left over."""
+        return c is self.held or (c.name in self.keys and self.keys[c.name].down)
 
     def _colour_pads(self):
         """Pads and pad-mode keys lit in the RGB their lamp role carries in the
@@ -628,7 +641,7 @@ class ConsoleView:
                    if st.live and st.pnl is not None and off is not None else (0, 0, 0))
             if rgb != self.pad_rgb.get(c.name, (0, 0, 0)):
                 self.pad_rgb[c.name] = rgb
-                self._draw(c, c is self.held)
+                self._draw(c, self._down(c))
 
     def _jog_ring(self):
         """A screen jog's ring light: lit white while the deck is up."""
@@ -651,15 +664,32 @@ class ConsoleView:
         for c in self.jog_displays:
             st = self.link.state(f"{self.tag}{c.deck}")
             lit = frozenset(r for r in self.art.JOG_SCREEN_ROLES if st.lamp(r, self.player.LAMPS))
-            shown = (round(self.jogs[c.name].angle / 360 * steps) % steps, lit) if st.live else None
+            picture = self._jog_picture(c, st)
+            shown = (round(self.jogs[c.name].angle / 360 * steps) % steps, lit,
+                     picture and picture[0]) if st.live else None
             if shown == self.jog_step.get(c.name):
                 continue
             self.jog_step[c.name] = shown
             if shown is None:
                 self._drop_layer(c.name + " display")
             else:
-                img, pos = self.art.jog_display_sprite(c, shown[0] / steps, lit)
+                img, pos = self.art.jog_display_sprite(c, shown[0] / steps, lit, picture and picture[1])
                 self._set_layer(c.name + " display", gfx.surface(img), pos)
+
+    def _jog_picture(self, c, st):
+        """(sequence number, PIL image) of what the player last sent of this
+        jog's display, decoded once, or None: then the face draws it itself."""
+        if not c.picture or st.jog is None:
+            return None
+        fmt, data, seq = st.jog
+        held = self.jog_pictures.get(c.name)
+        if held is None or held[0] != seq:
+            try:
+                held = (seq, Image.open(io.BytesIO(data)).convert("RGB"))
+            except (OSError, ValueError):
+                return held
+            self.jog_pictures[c.name] = held
+        return held
 
     def _meters(self):
         """The level meters: each follows its `level` role of its deck's state,
@@ -758,7 +788,13 @@ class ConsoleView:
         if c is None:
             return
         self.held = c
-        if c.name in self.keys:
+        if c.name in self.keys and c.kind == "lever" and self.keys[c.name].down:
+            # A lever stays where it was put: the click that moved it over
+            # left its bit held, and the next click puts it back.
+            self.held = None
+            if self._release(c):
+                self._draw(c, False)
+        elif c.name in self.keys:
             if c.group:
                 self.chosen[c.group] = None if self.chosen.get(c.group) == c.name else c.name
                 self._light()
@@ -767,18 +803,21 @@ class ConsoleView:
         elif c.shape in (F.Shape.JOG, F.Shape.ENCODER):
             self.grab = _angle(x, y, c.at)
             self.turn_acc = 0.0
+            if c.shape == F.Shape.JOG:
+                cx, cy, r = c.at
+                self.jogs[c.name].touch(math.hypot(x - cx, y - cy) <= r * self.art.platter_edge(c)[1])
         elif self.double_click.hit(c, pos, time.monotonic()):
             self.held = None
             self.levels[c.name].set(c.rest)
             self._draw(c)
-        elif c.shape == F.Shape.FADER:
+        elif c.shape in (F.Shape.FADER, F.Shape.RECT):
             self._level(c, x, y)
         else:
             self.grab = (y, self.levels[c.name].pos)
 
     def _level(self, c, x, y):
         level = self.levels[c.name]
-        if c.shape == F.Shape.FADER:
+        if c.shape in (F.Shape.FADER, F.Shape.RECT):
             level.set(c.share(x, y))
         else:
             start_y, initial = self.grab
@@ -821,10 +860,12 @@ class ConsoleView:
         self.grab = None
         if c is None:
             return
-        if c.name in self.keys and self._release(c):
-            self._draw(c, False)
+        if c.name in self.keys:
+            if c.kind != "lever" and self._release(c):
+                self._draw(c, False)
         elif c.shape == F.Shape.JOG:
             self.jogs[c.name].release(time.monotonic())
+            self.jogs[c.name].touch(False)
 
     def _release(self, c):
         if not self.keys[c.name].release():
@@ -860,9 +901,12 @@ class ConsoleView:
     def key(self, sym, down):
         """A keyboard shortcut: fire the player's KEYS row(s) for this key down
         the relay, the same path a click takes, so the deck plays from the
-        keyboard too (the VNC forward stays, for the LCD)."""
-        for c, value in self.key_rows.get(_KEY_NAMES.get(sym), ()):
+        keyboard too. True when the key drove a control: the window then keeps
+        it from the guest, whose own key table would play it a second time."""
+        rows = self.key_rows.get(_KEY_NAMES.get(sym), ())
+        for c, value in rows:
             self._key_control(c, value, down)
+        return bool(rows)
 
     def _key_control(self, c, value, down):
         if c.name in self.keys:
@@ -876,9 +920,12 @@ class ConsoleView:
         elif c.shape == F.Shape.JOG:
             self.jogs[c.name].nudge(4.0 * (value or 1), time.monotonic())
             self._draw(c)
-        elif c.shape in (F.Shape.FADER, F.Shape.KNOB):
+        elif c.name in self.levels:
             level = self.levels[c.name]
-            level.set(level.pos + value / 255 if isinstance(value, C.A.Step) else (value or 0) / 127)
+            if isinstance(value, C.A.Step):
+                level.nudge(value / 255)
+            else:
+                level.set((value or 0) / 127)
             self._draw(c)
 
     def wheel(self, pos, sign):
@@ -894,8 +941,7 @@ class ConsoleView:
         elif c.shape == F.Shape.ENCODER:
             self._turn(c, -sign)
         else:
-            level = self.levels[c.name]
-            level.set(level.pos + sign * LEVEL_WHEEL_STEP / 255)
+            self.levels[c.name].nudge(sign * LEVEL_WHEEL_STEP / 255)
             self._draw(c)
 
     def hover(self, pos):

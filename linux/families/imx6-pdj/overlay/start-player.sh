@@ -34,14 +34,17 @@ for port in /sys/class/virtio-ports/*; do
     [ -f "$port/name" ] && ln -sf "/dev/${port##*/}" "/dev/virtio-ports/$(cat "$port/name")"
 done
 # The stick is announced as the unit's udev rules announce it, once the
-# player is far enough into its start-up to take it. Mounted as the unit
-# mounts it, writable: the player opens its database read-write, and the
-# image is a snapshot that QEMU throws away.
+# player is far enough into its start-up to take it: one "mount <path>" in
+# the slot's mailbox, which is all the player's reader (read_sf_rbp) takes
+# there. A "connect" written before it is not one of its words, and when the
+# player reads late the two arrive as one message, "connectmount ...", so the
+# stick is never mounted and USB shows 'NO USB'. Mounted as the unit mounts
+# it, writable: the player opens its database read-write, and the image is a
+# snapshot that QEMU throws away.
 if [ -b /dev/vdb1 ] &&
     mount -t vfat -o flush,dmask=000,fmask=000,shortname=mixed,utf8,noatime /dev/vdb1 @USB_MOUNT@; then
     (until [ -p /run/cdj/udev_@USB_NAME@ ]; do sleep 1; done
-     sleep 30; printf connect > /run/cdj/udev_@USB_NAME@
-     sleep 4; printf "mount @USB_MOUNT@" > /run/cdj/udev_@USB_NAME@) &
+     sleep 30; printf "mount @USB_MOUNT@" > /run/cdj/udev_@USB_NAME@) &
 fi
 export HOME=/root LD_PRELOAD=/usr/lib/cdj/standin.so
 # The mods' knobs (CDJ_<NAME>=<value>) come on the kernel command line, for

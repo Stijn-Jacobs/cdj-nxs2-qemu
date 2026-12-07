@@ -2,8 +2,11 @@
 # is zero.
 # 0x00 0x01   firmware version, non-zero
 # 0x10        bit 7: the power switch, on (1 -> 0 starts a shutdown)
+# 0x18 0x1a   the TEMPO slider's centre and its position, 16-bit
+#             little-endian, both 0x8000: tempo 0.00 % (with the centre at 0
+#             the slider's middle reads +8.10 %)
 # 0x20-0x21   jog period 0xffff: stopped
 # 0x22        jog flags: bit 2, the platter at rest
 00 01 00 00 00 00 00 00  00 00 00 00 00 00 00 00
-80 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+80 00 00 00 00 00 00 00  00 80 00 80 00 00 00 00
 ff ff 04

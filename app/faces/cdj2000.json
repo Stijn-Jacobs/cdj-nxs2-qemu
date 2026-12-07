@@ -6,7 +6,7 @@
   "frame": [480, 255],
   "needle": [90.7, 116.7, 229.3, 128.7],
   "rotary": {"center": [250.6, 55.3], "radius": 14.0, "turn_off": "0x0E"},
-  "jog": {"center": [160.1, 261.5], "radius": 108.1, "platter": 40.45, "counter": {"pulses_per_tick": 72, "nominal_tps": 25}},
+  "jog": {"center": [160.1, 261.5], "radius": 108.1, "platter": 40.45, "display": {"at": 6}, "counter": {"pulses_per_tick": 72, "nominal_tps": 25}},
   "slider": {"x": 296.4, "top": 268.3, "bottom": 373.1, "cap": [18.0, 20.0], "report": "0x04"},
   "slots": [[5.6, 27.4, 26.2, 46.1], [6.4, 66.3, 40.4, 82.7]],
   "print": [

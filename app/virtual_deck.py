@@ -543,12 +543,11 @@ class App:
             shift = getattr(self.focus, "shift", None)
             if shift:
                 shift(down)
-        sym = gfx.keysym(e.key)
-        if sym is not None:
-            self.focus.screen.key(sym, down)
         dispatch = getattr(self.focus, "key", None)
-        if dispatch is not None:
-            dispatch(e.key, down)
+        played = dispatch(e.key, down) if dispatch is not None else False
+        sym = gfx.keysym(e.key)
+        if sym is not None and not played:
+            self.focus.screen.key(sym, down)
 
     def snapshot(self):
         """The window as it is drawn, faces, docked screens and status strip,

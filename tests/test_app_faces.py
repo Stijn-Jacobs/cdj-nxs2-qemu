@@ -20,6 +20,8 @@ if APP not in sys.path:
 
 import face as FACE  # noqa: E402
 import virtual_deck as V  # noqa: E402
+from face_art import make_face_art  # noqa: E402
+from PIL import Image  # noqa: E402
 
 
 def board_keys(source, table):
@@ -403,6 +405,49 @@ def test_cdj850_jog_display_uses_panel_state_without_a_lcd_frame(cdj850_app):
     assert deck.jog_display_layer is None
 
 
+# Where each older player's MAIN puts the jog display's three bytes in its panel frame.
+JOG_DISPLAY_AT = {"cdj2000": 6, "cdj900": 6, "cdj2000nxs": 7, "cdj900nxs": 7, "xdj1000": 7, "xdj1000mk2": 7}
+
+
+@pytest.mark.parametrize("model", sorted(JOG_DISPLAY_AT))
+def test_jog_display_lights_from_mains_panel_frame(model):
+    app = make_app(model)
+    try:
+        deck = app.decks[0]
+        deck.screen.take_frame = lambda: None
+        at = JOG_DISPLAY_AT[model]
+        now = time.monotonic()
+        frame = bytearray(32)
+        # Captured on the MK2: the cue set at position 119, VINYL, the platter touched.
+        frame[at:at + 3] = bytes((0x4b, 0x78, 0x19))
+        deck.link.pages[1] = bytes(frame), now
+        deck.tick(now)
+        shown = deck.jog_display
+        assert (shown.position, shown.cue) == (24, 74)
+        assert shown.vinyl and shown.touch and shown.audio_memory
+        lit = pygame.image.tobytes(deck.jog_display_layer[0], "RGBA")
+
+        frame[at:at + 3] = bytes((0x4b, 0x40, 0x1a))
+        deck.link.pages[1] = bytes(frame), now
+        deck.tick(now)
+        assert deck.jog_display.position == 25 and not deck.jog_display.vinyl
+        assert pygame.image.tobytes(deck.jog_display_layer[0], "RGBA") != lit
+        deck.tick(now + 4)
+        assert deck.jog_display_layer is None
+    finally:
+        app.close()
+
+
+def test_a_player_without_a_jog_display_draws_none():
+    face = FACE.load("xdj700")
+    assert not face.jog_display
+    img, _ = make_face_art(1.0, face, "DECK 1").centre_sprite(True)
+    shown = Image.new("RGB", img.size)
+    shown.paste(img, mask=img.getchannel("A"))
+    # A plain grey top: no lit ticks, no blue centre.
+    assert max(hi for _, hi in shown.getextrema()) < 90
+
+
 def test_cdj850_mode_lamps_and_rev_button_follow_firmware(cdj850_app):
     deck = cdj850_app.decks[0]
     deck.screen.take_frame = lambda: None
@@ -780,6 +825,43 @@ def test_every_console_control_is_inside_it_and_names_an_action_of_its_player(mo
     assert len({c.name for c in face.controls}) == len(face.controls)
 
 
+@pytest.mark.parametrize("model", FACE.consoles())
+def test_every_well_is_centred_on_the_keys_it_holds(model):
+    """A well names its keys rather than giving a box of its own, so it
+    cannot drift off them: centred within half a pixel at a Retina scale."""
+    raw = FACE._read(model).get("recesses", [])
+    assert all(isinstance(r, dict) and r["around"] for r in raw)
+    face = FACE.load(model)
+    named = {c.name: c for c in face.controls}
+    half_pixel = 0.5 / 2.0
+    for r, (box, _) in zip(raw, face.recesses):
+        keys = [FACE.extent(named[n]) for n in r["around"]]
+        cx = (min(k[0] for k in keys) + max(k[2] for k in keys)) / 2
+        cy = (min(k[1] for k in keys) + max(k[3] for k in keys)) / 2
+        assert abs((box[0] + box[2]) / 2 - cx) <= half_pixel, r["around"]
+        assert abs((box[1] + box[3]) / 2 - cy) <= half_pixel, r["around"]
+
+
+def test_a_level_with_stops_rests_only_on_them():
+    import controls as C
+    sent = []
+    action = type("Field", (), {"at": lambda self, pos: round(pos * 13)})()
+    level = C.Level(action, sent.append, 0.0, stops=14)
+    level.set(0.3)
+    assert level.pos == 4 / 13 and sent == [4]
+    level.nudge(-8 / 255)               # a wheel notch moves one stop, not a share
+    assert level.pos == 3 / 13
+    level.nudge(1)
+    assert level.pos == 4 / 13
+
+
+def test_a_slide_switch_takes_the_stop_under_the_click():
+    switch = FACE.Control("cf_curve", 1, FACE.Shape.RECT, (0, 0, 30, 9), positions=3)
+    assert [round(switch.share(x, 4) * 2) for x in (2, 15, 29)] == [0, 1, 2]
+    upright = FACE.Control("input", 1, FACE.Shape.RECT, (0, 0, 9, 30), positions=2)
+    assert round(upright.share(4, 28)) == 1
+
+
 @pytest.fixture
 def az_app(tmp_path, monkeypatch):
     monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
@@ -952,7 +1034,7 @@ def test_a_meter_falls_back_to_nothing_when_the_audio_stops(az_app):
 
 # The XDJ-AZ's idle mixer frame: the channel faders full up, the beat FX level
 # and the booth level at 0, every other knob (and the crossfader) centred.
-AZ_AT_ZERO = {"beat_fx_level_depth", "booth_monitor"}
+AZ_AT_ZERO = {"beat_fx_level_depth", "booth_monitor", "beat_fx_select"}
 
 
 def az_rest(action):
@@ -1009,11 +1091,14 @@ def test_the_cdj3000x_jog_is_a_colour_on_jog_screen():
     face = FACE.load("cdj3000x")
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
     assert jog.display == "screen" and jog.ring == "white"
+    # Its rubber rim carries its own dome count, so the platter repeats
+    # with the domes.
+    assert jog.dimples == 30
     art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
     # The on-jog LCD glass sits in the platter, so the centre is lit at rest
     # where a bare platter leaves it a black well.
     screen, _ = art.platter_sprite(jog, 0)
-    bare, _ = art.platter_sprite(dataclasses.replace(jog, ring="", display=False), 0)
+    bare, _ = art.platter_sprite(dataclasses.replace(jog, ring="", display=False, dimples=0), 0)
     mid = (screen.width // 2, screen.height // 2)
     assert screen.getpixel(mid)[:3] != (0, 0, 0)
     assert bare.getpixel(mid)[:3] == (0, 0, 0)
@@ -1023,6 +1108,7 @@ def test_the_cdj3000x_jog_is_a_colour_on_jog_screen():
     right, _ = art.jog_display_sprite(jog, 0.25)
     assert top.size == right.size and top.tobytes() != right.tobytes()
     assert art.ring_light_sprite(jog, 2)[0].getbbox()
+    assert art.JOG_PHASES == 360 // jog.dimples
 
 
 def test_a_screen_jogs_ring_light_sits_at_the_platter_edge_inside_its_rim():
@@ -1035,10 +1121,10 @@ def test_a_screen_jogs_ring_light_sits_at_the_platter_edge_inside_its_rim():
     ring, _ = art.ring_light_sprite(jog, 2)
     mid = ring.width / 2
     r = jog.at[2] * 0.5
-    assert ring.getpixel((round(mid + r * ConsoleArt.PLATTER), round(mid)))[3] > 80
-    assert ring.getpixel((min(ring.width - 1, round(mid + r * 0.9)), round(mid)))[3] == 0
-    # 24 domes round the rim: the platter repeats every 15 degrees.
-    assert art.JOG_PHASES == 15
+    edge = art.platter_edge(jog)[0]
+    assert max(ring.getpixel((round(mid + r * edge) + dx, round(mid)))[3] for dx in (-1, 0, 1)) > 80
+    assert ring.getpixel((min(ring.width - 1, round(mid + r * 0.95)), round(mid)))[3] == 0
+    assert art.JOG_PHASES == 360 // jog.dimples
 
 
 def test_a_tick_disc_jog_bakes_its_ring_and_centre_into_the_platter():
@@ -1052,9 +1138,9 @@ def test_a_tick_disc_jog_bakes_its_ring_and_centre_into_the_platter():
     art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
     # A jog whose display is the NXS2 tick disc (display true) keeps its ring
     # light and centre inside the platter, unlike a screen jog's own layers.
-    tick = dataclasses.replace(jog, display=True)
+    tick = dataclasses.replace(jog, display=True, dimples=0)
     lit, at = art.platter_sprite(tick, 0)
-    bare, _ = art.platter_sprite(dataclasses.replace(jog, ring="", display=False), 0)
+    bare, _ = art.platter_sprite(dataclasses.replace(jog, ring="", display=False, dimples=0), 0)
     cx, cy = at[0] + lit.width / 2, at[1] + lit.height / 2
     r = (jog.at[2] - 10) * 0.5
     ring_px = (round(cx + r - 2 - at[0]), round(cy - at[1]))
@@ -1327,6 +1413,19 @@ def test_the_app_routes_keyboard_shortcuts_to_the_focused_console(az_app):
                          "az2 e2:0x04:hold", "az2 e2:0x04:rel",
                          "az1 m0x22:-1:add16",
                          "az2 e0:0x01:hold", "az2 e0:0x01:rel"]
+
+
+def test_a_shortcut_the_console_plays_is_not_also_sent_to_the_guest(az_app, monkeypatch):
+    view = az_app.decks[0]
+    az_app.focus = view
+    forwarded = []
+    monkeypatch.setattr(view.screen, "key", lambda sym, down: forwarded.append((sym, down)))
+    az_app._event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_UP, window=az_app.window))
+    tap(az_app, pygame.K_x)
+    assert view.sent == ["az1 m0x22:-1:add16", "az1 e2:0x02:hold", "az1 e2:0x02:rel"]
+    assert forwarded == []
+    tap(az_app, pygame.K_F12)
+    assert [down for _, down in forwarded] == [True, False]
 
 
 def test_a_pressed_shortcut_lights_its_control_down(az_app):

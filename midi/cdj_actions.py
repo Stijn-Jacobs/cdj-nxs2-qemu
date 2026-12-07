@@ -353,19 +353,24 @@ class FramePlatter(Platter):
     """One deck's jog as a position counter (u16 at `position`, `counts_per_turn`
     a turn), a pulse period (u16 at `period`; `nominal_period` is the platter at
     33 1/3 rpm and `stopped` none turning) and a direction bit (`direction`,
-    (field, mask), set = forward). The controller reports ticks, so the tick
+    (field, mask), set = forward, or set = reverse with `set_is_reverse`), and
+    where the player reads one, a touch bit (`touch`, (field, mask), set while a
+    hand is on the top plate). The controller reports ticks, so the tick
     rate `nominal_tps` counts as 33 1/3 rpm and each tick moves the counter by
     the matching share of a turn.
     """
 
     NOMINAL_TURNS_S = 100 / 3 / 60
 
-    def __init__(self, nominal_tps, position, period, direction, counts_per_turn, nominal_period, stopped=0xFFFF):
+    def __init__(self, nominal_tps, position, period, direction, counts_per_turn, nominal_period, stopped=0xFFFF,
+                 set_is_reverse=False, touch=None):
         super().__init__(nominal_tps)
+        self.touch_key = FrameKey("jog_touch", *touch, CONFIRMED) if touch else None
         self.position_field, self.period_field = position, period
         self.direction_field, self.forward = direction
         self.nominal_period = nominal_period
         self.stopped = stopped
+        self.set_is_reverse = set_is_reverse
         self.position = 0.0
         self.counts_per_tick = counts_per_turn * self.NOMINAL_TURNS_S / nominal_tps
 
@@ -373,14 +378,18 @@ class FramePlatter(Platter):
         self.position += delta * self.counts_per_tick
         self.ticks.append((now, delta))
 
+    def direction(self, forward):
+        """The direction bit's datagram for turning forward or back."""
+        op = "hold" if forward != self.set_is_reverse else "rel"
+        return f"{self.direction_field}:0x{self.forward:02x}:{op}"
+
     def datagrams(self, now, dur_ms=0):
         motion = self.motion(now)
-        forward = f"{self.direction_field}:0x{self.forward:02x}"
         if motion is None:
             if not self.moving:
                 return []
             self.moving = False
-            return [f"{self.period_field}:{self.stopped}:w16", forward + ":hold"]
+            return [f"{self.period_field}:{self.stopped}:w16", self.direction(True)]
         self.moving = True
         net, rate = motion
         period = int(round(self.nominal_period * self.nominal_tps / max(rate, 1e-3)))
@@ -388,7 +397,7 @@ class FramePlatter(Platter):
         self.last_rate, self.last_period = rate, period
         return [f"{self.position_field}:{int(self.position) & 0xFFFF}:w16",
                 f"{self.period_field}:{period}:w16",
-                forward + (":hold" if net >= 0 else ":rel")]
+                self.direction(net >= 0)]
 
 
 class FrameJog(JogAction):
@@ -406,14 +415,13 @@ class FrameJog(JogAction):
         back or 1 forward: the datagrams of one tick of `tick_ms`, and those
         that stop it."""
         lay = self.layout
+        platter = self.platter()
         speed = 2 if hard else 1
         step = round(lay["counts_per_turn"] * FramePlatter.NOMINAL_TURNS_S * tick_ms / 1000) * speed
-        field, forward = lay["direction"]
-        forward = f"{field}:0x{forward:02x}"
         return ([f"{lay['position']}:{step * direction}:add16",
                  f"{lay['period']}:{round(lay['nominal_period'] / speed)}:w16",
-                 forward + (":hold" if direction > 0 else ":rel")],
-                [f"{lay['period']}:0xffff:w16", forward + ":hold"])
+                 platter.direction(direction > 0)],
+                [f"{lay['period']}:0xffff:w16", platter.direction(True)])
 
 
 def player_actions(model):
@@ -472,7 +480,7 @@ def _deck_hand(deck, cue, play, sync, master, nudge, track, loop, slip):
 # keys are the CDJ table's; 1-4 LOAD decks 1-4, F1-F4 select decks 1-4 on a
 # four-deck player's sides (1 and 3 left, 2 and 4 right), 5/6/7 put the
 # crossfader left, centre and right, T/G and Y/N move channel faders 1 and 2
-# up and down.
+# up and down, and Tab is TIME MODE, which held turns AUTO CUE on or off.
 TWO_DECK_KEYS = [
     *_deck_hand(1, "Z", "X", "C", "V", ("A", "S"), ("D", "F"), ("Q", "W", "E"), "R"),
     *_deck_hand(2, "COMMA", "DOT", "SLASH", "M", ("K", "L"), ("H", "J"), ("U", "I", "O"), "P"),
@@ -486,6 +494,7 @@ TWO_DECK_KEYS = [
     ("5", 1, "crossfader", 0), ("6", 1, "crossfader", 64), ("7", 1, "crossfader", 127),
     ("T", 1, "ch1_fader", Step(FADER_STEP)), ("G", 1, "ch1_fader", Step(-FADER_STEP)),
     ("Y", 1, "ch2_fader", Step(FADER_STEP)), ("N", 1, "ch2_fader", Step(-FADER_STEP)),
+    ("TAB", 1, "time_mode"),
 ]
 
 # Linux input key codes (linux/input-event-codes.h).

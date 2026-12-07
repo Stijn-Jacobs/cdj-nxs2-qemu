@@ -70,8 +70,7 @@ EXPECTED = _DEFAULT.expected
 # (step name -> tool, its arguments relative to <outdir>). "sections" is not
 # here: it either runs split_update.py on a one-file update or just copies the
 # update's files (several, or one with a container of its own), so it is
-# handled on its own below. Nor is a step named <player>/<tool>: a tool of
-# that player's own folder, run on the extract folder.
+# handled on its own below.
 STEPS = {
     "srec_coverage": lambda m: ("srec_coverage.py", ["extract/section%s.bin" % m.main_section]),
     "lzss_decode": lambda m: ("lzss_decode.py", ["extract/" + m.main_packed[0]] + m.main_packed[1:]),
@@ -283,7 +282,7 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
         say("steps:")
         for name in m.fw_steps:
             t0 = time.time()
-            log = os.path.join(out, "log", name.replace("/", "-") + ".log")
+            log = os.path.join(out, "log", name + ".log")
             env = None
             if name == "sections":
                 ok = _do_sections(py, tools, out, upd_files, log, whole=bool(m.container))
@@ -295,8 +294,6 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
                 elif name in STEPS:
                     tool, args = STEPS[name](m)
                     argv = py + [os.path.join(tools, tool)] + [str(a) for a in args]
-                elif "/" in name:
-                    argv = py + [os.path.join(tools, name + ".py"), "extract"]
                 else:
                     raise FirmwareError("models/%s.conf: unknown step '%s'" % (m.id, name))
                 with open(log, "wb") as f:

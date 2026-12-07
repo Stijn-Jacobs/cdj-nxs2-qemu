@@ -8,6 +8,7 @@ in that player's own actions (cdj_actions.player_actions), and sends through a
 deck_view.py; this module is toolkit-free.
 """
 
+import math
 import os
 import sys
 import threading
@@ -124,7 +125,8 @@ class Jog:
             return
         self.touched = on
         key = self.platter.touch_key
-        self.send(key.hold_datagram() if on else key.release_datagram())
+        if key:
+            self.send(key.hold_datagram() if on else key.release_datagram())
 
     def turn(self, degrees, now):
         """The hand moved the platter by `degrees` since its last move."""
@@ -176,19 +178,34 @@ class Level:
     """A fader or knob of a player that reads it from a frame field: `pos` is
     its share of the travel, 0 to 1, sent at the field's whole resolution. A
     `center` one (a tempo slider, an EQ knob) snaps to its middle within a
-    detent or when moved across it, as the hardware's detent catches it."""
+    detent or when moved across it, as the hardware's detent catches it.
+    One with `stops` (a slide switch, a multi-position selector) rests only
+    on them, evenly spread from 0 to 1."""
 
     DETENT = 0.015
 
-    def __init__(self, action, send, pos=0.0, center=False):
+    def __init__(self, action, send, pos=0.0, center=False, stops=0):
         self.action = action
         self.send = send
-        self.pos = pos
         self.center = center
+        self.stops = stops
+        self.pos = self._snap(pos)
         self.sent = None
 
-    def set(self, pos):
+    def _snap(self, pos):
         pos = max(0.0, min(1.0, pos))
+        if self.stops > 1:
+            pos = round(pos * (self.stops - 1)) / (self.stops - 1)
+        return pos
+
+    def nudge(self, delta):
+        """Move by `delta` of the travel, or one stop in its direction."""
+        if self.stops > 1 and delta:
+            delta = math.copysign(1 / (self.stops - 1), delta)
+        self.set(self.pos + delta)
+
+    def set(self, pos):
+        pos = self._snap(pos)
         if self.center and (abs(pos - 0.5) < self.DETENT or (pos - 0.5) * (self.pos - 0.5) < 0):
             pos = 0.5
         self.pos = pos

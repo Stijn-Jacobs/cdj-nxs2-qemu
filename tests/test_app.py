@@ -125,3 +125,22 @@ def test_the_jog_outer_ring_lights_in_the_colour_main_sends(app):
     assert red[0] > 200 and red[1] < 80 and red[2] < 80
     assert max(dark) < max(dim) < min(white)
     assert ring_at(0x00) == dark            # and back off
+
+
+def test_the_centre_display_shows_the_cue_mark_and_flags_main_sends(app):
+    deck = app.decks[0]
+    st = deck.relay.state(deck.tag)
+    frame = bytearray(40)
+    frame[7:10] = bytes((0x4b, 0x40, 0x19))     # a cue mark, audio memory, position 24
+    st.pnl, st.seen = bytes(frame), time.monotonic()
+    shown = st.jog_display()
+    assert (shown.position, shown.cue, shown.audio_memory) == (24, 74, True)
+    assert not shown.vinyl and not shown.touch
+    deck.tick(time.monotonic())
+    centre = (round(L.JOG[0] * deck.px), round(L.JOG[1] * deck.px))
+    plain = deck.snapshot().getpixel(centre)
+    frame[8] = 0x78                             # VINYL, the platter touched
+    st.pnl = bytes(frame)
+    assert st.jog_display().vinyl and st.jog_display().touch
+    deck.tick(time.monotonic())
+    assert deck.snapshot().getpixel(centre) != plain     # the VINYL segment in the middle

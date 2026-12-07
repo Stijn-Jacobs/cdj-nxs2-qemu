@@ -13,16 +13,17 @@ XDJ-AZ: h(name) = sum(ord(c) * 137**i) mod 0x1de5d6e3f8868a2, kept as
 (h << 8) | deck in 64 bits. The button parser 0x22579a8 reads bytes 0x08-0x10;
 the jog converter 0x2256d90 reads 0x1e-0x22 (the XDJ-AZ deck parser's layout,
 moved); 0x22570c0 the rotary selector; the handler itself the tempo slider
-(0x18 and 0x1a) and VINYL SPEED ADJ. (0x1c). A key marked CONFIRMED was pressed
-on a running player and its effect seen (screen or lamp).
+(0x18 and 0x1a) and VINYL SPEED ADJUST (0x1c). A key marked CONFIRMED was
+pressed on a running player and its effect seen (screen, lamp or playhead).
 """
 
-from cdj_actions import CONFIRMED, DECODED, GUESS, FrameEncoder, FrameJog, FrameKey, FrameSlider, UnboundAction
+from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, FrameSlider
 
 # The jog converter is the XDJ-AZ's: a position counter (u16 at 0x1e), a pulse
-# period (u16 at 0x20; 0xffff is stopped) and the direction (0x22 bit 2, set =
-# forward). The turn and speed scales are the XDJ-AZ's, assumed unchanged.
-JOG = {"position": "e0x1e", "period": "e0x20", "direction": ("e0x22", 0x04),
+# period (u16 at 0x20; 0xffff is stopped), the direction (0x22 bit 2, set =
+# forward) and the top plate's touch (0x22 bit 1). The turn and speed scales
+# are the XDJ-AZ's, assumed unchanged.
+JOG = {"position": "e0x1e", "period": "e0x20", "direction": ("e0x22", 0x04), "touch": ("e0x22", 0x02),
        "counts_per_turn": 3240, "nominal_period": 555.5556}
 
 
@@ -45,61 +46,89 @@ ACTIONS = {a.name: a for a in [
     # The firmware calls the deck keys by their own names: SEARCH is search,
     # TRACK SEARCH trackSearch, CUE/LOOP CALL memoryCueRev/Fwd, DELETE
     # memoryCueDelete, MEMORY memoryCueMemory, BEAT SYNC beatSync.
-    *_keys(0x09, [("play_pause", _C), ("cue", _D), ("scan_fwd", _D), ("scan_rev", _D),
-                  ("track_fwd", _D), ("track_rev", _D), ("beat_jump_fwd", _D), ("beat_jump_rev", _D)]),
+    *_keys(0x09, [("play_pause", _C), ("cue", _C), ("scan_fwd", _C), ("scan_rev", _C),
+                  ("track_fwd", _D), ("track_rev", _C), ("beat_jump_fwd", _C), ("beat_jump_rev", _C)]),
+    # BEAT SYNC and MASTER answer 'No LINKED Players found.' on a player alone.
     *_keys(0x0a, [("tempo_reset", _C), ("master_tempo", _C), ("tempo_range", _C), None,
-                  ("key_sync", _C), ("sync", _D), ("master", _D)]),
+                  ("key_sync", _C), ("sync", _C), ("master", _C)]),
     *_keys(0x0b, [("loop_in", _C), ("loop_out", _C), ("reloop_exit", _C), None,
-                  ("four_beat_loop", _C), ("eight_beat_loop", _D), None, ("slip_mode", _C)]),
-    *_keys(0x0c, [("memory", _D), ("delete", _D), ("call_fwd", _D), ("call_rev", _D), None,
-                  ("hot_cue_call_delete", _D)]),
+                  ("four_beat_loop", _C), ("eight_beat_loop", _C), None, ("slip_mode", _C)]),
+    *_keys(0x0c, [("memory", _C), ("delete", _C), ("call_fwd", _C), ("call_rev", _C), None,
+                  ("hot_cue_call_delete", _C)]),
     # Eight slots the parser fills from one byte, which the panel object frees
     # as one array: the HOT CUE pads A-H. Their names are not in the binary;
     # bit 0 sets hot cue A.
-    *_keys(0x0d, [("hot_cue_a", _C)] + [(f"hot_cue_{pad}", _D) for pad in "bcdefgh"]),
+    *_keys(0x0d, [(f"hot_cue_{pad}", _C) for pad in "abcdefgh"]),
     *_keys(0x0e, [("source", _C), ("browse", _C), ("taglist", _C), ("playlist", _C),
-                  ("search", _C), ("menu_utility", _D), None, ("jog_mode", _C)]),
-    *_keys(0x0f, [("back", _C), ("tagtrack", _D), ("track_filter", _D), ("shortcut", _C),
+                  ("search", _C), ("menu_utility", _C), None, ("jog_mode", _C)]),
+    *_keys(0x0f, [("back", _C), ("tagtrack", _D), ("track_filter", _C), ("shortcut", _C),
                   ("rotary_push", _C), None, None, ("quantize", _C)]),
-    # usb1Stop; usb2Stop (0x10 bit 2) has no key on this panel.
+    # usb1Stop and usb2Stop: the STOP keys under the two USB ports.
     FrameKey("usb_stop", "e0x10", 0x02, _D),
-    # The DIRECTION lever is a 2-bit field at 0x08 bits 1:0 (the control
-    # "direction"); which value is REV and which SLIP REV is not known.
-    FrameKey("direction_rev", "e0x08", 0x01, GUESS),
-    FrameKey("slip_reverse", "e0x08", 0x02, GUESS),
+    FrameKey("usb2_stop", "e0x10", 0x04, _D),
+    # The SLIP REV / FWD / REV lever, the 2-bit control "direction" at 0x08
+    # bits 1:0: 0 FWD, 1 REV (the track plays backwards), 2 SLIP REV
+    # (backwards over a forward-running slip position it returns to); 3 plays
+    # forward.
+    FrameKey("direction_rev", "e0x08", 0x01, _C),
+    FrameKey("slip_reverse", "e0x08", 0x02, _C),
 
     # rotarySelector: a counter the player differences between frames.
     FrameEncoder("select_turn", "e0x12", _D),
     FrameJog("jog", _C, **JOG),
-    # The converter's first flag, as on the XDJ-AZ; that it is touch is inferred.
-    FrameKey("jog_touch", "e0x22", 0x02, GUESS),
-    # tempoSlider: two words, at 0x18 and 0x1a. Writing 0x1a moves TEMPO and
-    # 0x18 alone does not, but the reading depends on both: with 0x18 at 0,
-    # 0x1a's 0x8000 shows +8.1% where 0x8000 in both shows 0%. Until that
-    # conversion is read, the slider writes 0x1a alone.
-    FrameWord("tempo", "e0x1a", _D),
-    FrameWord("tempo_inverted", "e0x1a", _D, invert=True),
+    # The top plate: held in VINYL mode it stops a playing track.
+    FrameKey("jog_touch", *JOG["touch"], _C),
+    # tempoSlider: the slider's position at 0x1a, read against the centre
+    # word at 0x18 that the idle frame sets to 0x8000: 0 is -range, 0x8000
+    # 0.00 % and 0xffc0 +range.
+    FrameWord("tempo", "e0x1a", _C),
+    FrameWord("tempo_inverted", "e0x1a", _C, invert=True),
     FrameWord("vinyl_speed_adjust", "e0x1c", _D),
-    # Nothing in the frame handler reads TIME MODE/AUTO CUE (nor JOG ADJUST).
-    UnboundAction("time_mode_auto_cue"),
 ]}
 
 
 # The lamps, from the player's frames back (the panel port's `pnl` state),
 # seen to follow the keys on a running player: whole bytes for PLAY and CUE,
-# which blink while paused, single bits for the rest. 0x18-0x2f are the eight
-# pads' colours, three bytes each.
+# which blink while paused, single bits for the rest. Most keys have a pair of
+# bits, the lower one their dim backlight and the upper one lit: QUANTIZE
+# 0x09 bits 6/7, SLIP 4/5, the lever's REV 0x0f bits 3/4; the screen keys
+# light for the screen shown.
 LAMPS = {
     "quantize": (0x09, 0x80),
+    "slip": (0x09, 0x20),
+    "source": (0x0a, 0x02),
+    "browse": (0x0a, 0x08),
+    "taglist": (0x0a, 0x20),
+    "playlist": (0x0a, 0x80),
+    "search": (0x0b, 0x02),
+    "menu": (0x0b, 0x08),
     "loop_in": (0x0d, 0x08),
     "loop_out": (0x0d, 0x10),
     "reloop": (0x0d, 0x20),
     "tempo_reset": (0x0e, 0x08),
     "master_tempo": (0x0e, 0x10),
+    # VINYL; 0x40 is CDJ.
     "jog_mode": (0x0e, 0x80),
+    "reverse": (0x0f, 0x10),
     "play": (0x13, 0xFF),
     "cue": (0x15, 0xFF),
 }
+
+
+# The HOT CUE keys' colours in the same frame: an (R, G, B) triple per key from
+# 0x18, read off a running player: a hot cue lights its key green (29, 243, 0),
+# one set during a loop orange (255, 85, 0), the manual's colours with [Hot Cue
+# Color] off; a key without one holds the player's empty level (9, 9, 12),
+# which the manual calls no light; with SLIP pressed the keys Slip can use
+# flash blue (0, 0, 255).
+RGB_LAMPS = {f"hot_cue_{pad}": 0x18 + 3 * i for i, pad in enumerate("abcdefgh")}
+EMPTY_LEVEL = 0x10
+
+
+def pad_rgb(frame, off):
+    """The (r, g, b) a HOT CUE key shows at frame offset `off`; the empty level is unlit."""
+    rgb = tuple(frame[off:off + 3]) if off + 3 <= len(frame) else (0, 0, 0)
+    return rgb if max(rgb) >= EMPTY_LEVEL else (0, 0, 0)
 
 
 def resolve(name):

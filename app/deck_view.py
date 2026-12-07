@@ -19,6 +19,7 @@ SLIP, MASTER TEMPO and the light in the jog's outer ring (white, or red), and
 its jog pointer drives the centre display.
 """
 
+import dataclasses
 import math
 import time
 
@@ -31,7 +32,6 @@ import layout as L
 
 LCD_SIZE = (800, 480)
 BG = (5, 5, 5)
-POINTER_RED = (255, 42, 32)
 
 
 class DeckView:
@@ -154,7 +154,7 @@ class DeckView:
             pygame.draw.polygon(s, (0, 0, 0), gap)
             width = max(1, round(1.6 * self.px))
             for line in marks:
-                pygame.draw.line(s, POINTER_RED, line[0], line[1], width)
+                pygame.draw.line(s, ART.POINTER_RED, line[0], line[1], width)
         s.set_clip(None)
 
     def compose(self):
@@ -206,10 +206,14 @@ class DeckView:
 
     def _draw_centre(self):
         st = self.relay.state(self.tag)
-        if st.live != self.centre_state:
-            self.centre_state = st.live
-            img, pos = self.art.centre_sprite(st.live)
-            self._sprite("centre", img, pos, key=("centre", st.live))
+        # The pointer moves on the canvas (below); the display's other
+        # segments change seldom and are drawn into the disc.
+        display = st.jog_display()
+        marks = display and dataclasses.replace(display, position=None)
+        if (st.live, marks) != self.centre_state:
+            self.centre_state = (st.live, marks)
+            img, pos = self.art.jog_display_sprite(marks) if marks else self.art.centre_sprite(st.live)
+            self._sprite("centre", img, pos, key=("centre", st.live, marks))
             self.pointer_step = None
         turns = st.pointer_turns()
         step = -1 if turns is None else round(turns * 135)

@@ -15,7 +15,9 @@ the statuses.
 
 Every bit is one the player's own parsers turn into a key code (v1.20
 addresses): EupRxDataCheck::checkDeckData 0x37eecc, ::checkOtherData
-0x37fb04 and SubRxDataCheck::checkDeckData 0x37e570. A key's name is the one
+0x37fb04 and SubRxDataCheck::checkDeckData 0x37e570. checkOtherData tests
+some bits out of line, after a branch on the byte, so a bit's byte is the one
+tested before the branch, not the one loaded last. A key's name is the one
 the player's debug console gives its code (allinone_debug::button 0x1df3c);
 where the console has no name for a code, the name is the key left over on
 the panel in the bit's place and the action is a GUESS.
@@ -43,11 +45,9 @@ def _keys(field, off, names):
 # 0) and a direction bit (bit 1) that the player's speed guesser
 # (JogSpeedGuesser::notifyJogMove 0x36624c) negates the speed by. That bit is
 # set for a backward turn: with it set a forward-counting platter slows the
-# playing deck, with it clear speeds it up. The frame platter holds its
-# direction bit for forward, so until it can be told the opposite this jog
-# bends the wrong way. Neither the counts per turn nor the period at 33 1/3
-# rpm has been measured.
-JOG = {"position": "e0x0e", "period": "e0x0c", "direction": ("e0x10", 0x02),
+# playing deck, with it clear speeds it up. Neither the counts per turn nor
+# the period at 33 1/3 rpm has been measured.
+JOG = {"position": "e0x0e", "period": "e0x0c", "direction": ("e0x10", 0x02), "set_is_reverse": True,
        "counts_per_turn": 3240, "nominal_period": 555.5556}
 
 
@@ -89,13 +89,11 @@ ACTIONS = {a.name: a for a in [
     # FILTER/EDIT are the keys left beside the selector.
     *_keys("m", 0x5d, [(None, None), (None, None), ("shortcut", GUESS), ("track_filter", GUESS),
                        ("rotary_push", CONFIRMED), ("load_2", CONFIRMED), ("load_1", CONFIRMED)]),
-    # Bits 4 and 3 both send USB STOP (0x8002), one per USB port; 0x401 has
-    # no console name, MASTER REC is left over.
-    *_keys("m", 0x5e, [("back", _D), ("track_mark", _D), ("master_rec", GUESS), ("usb2_stop", GUESS),
-                       ("usb1_stop", GUESS)]),
-    # The same bit is read for TAG TRACK (0x420e) and the headphones' MASTER
-    # CUE (0x4407); which key it is was not settled.
-    FrameKey("tagtrack", "m0x58", 0x80, GUESS),
+    # Bits 4 and 3 both send USB STOP (0x8002), one per USB port, which port
+    # each is not decoded; 0x401 has no console name, MASTER REC is left over.
+    *_keys("m", 0x5e, [("back", _D), ("track_mark", _D), ("master_rec", GUESS), ("usb2_stop", _D),
+                       ("usb1_stop", _D)]),
+    FrameKey("tagtrack", "m0x5d", 0x80, _D),
     # The first change after the player starts only seeds its reference.
     FrameEncoder("select_turn", "m0x56", CONFIRMED),
 
@@ -105,6 +103,32 @@ ACTIONS = {a.name: a for a in [
     FrameSlider("master_level", "m0x4a", _D),
     FrameSlider("headphones_level", "m0x50", _D),
     FrameSlider("headphones_mixing", "m0x52", _D),
+    FrameSlider("mic_eq_hi", "m0x46", _D),
+    FrameSlider("mic_eq_low", "m0x44", _D),
+    FrameSlider("beat_fx_level_depth", "m0x4c", _D),
+    # Codes 0x50a7 (sent for both channels) and 0x440a have no console names:
+    # PARAMETER and AUX TRIM are the knobs left over. The MIC LEVEL knobs are
+    # not reported.
+    FrameSlider("color_fx_parameter", "m0x4e", GUESS),
+    FrameSlider("aux_trim", "m0x40", GUESS),
+    # The other counter beside the selector's; BEAT FX TIME is the encoder
+    # left over.
+    FrameEncoder("beat_fx_time", "m0x54", GUESS),
+
+    # The mixer keys. SOUND COLOR FX: codes 0x50a1-0x50a6 run in the DJM's
+    # order, of which the console names DUB ECHO, SWEEP, NOISE and FILTER;
+    # 0x50a1 and 0x50a5 are SPACE and CRUSH by their place in it.
+    *_keys("m", 0x59, [(None, None), (None, None), ("color_fx_crush", GUESS), ("color_fx_space", GUESS),
+                       ("color_fx_filter", _D), ("color_fx_sweep", _D), ("color_fx_dub_echo", _D),
+                       ("color_fx_noise", _D)]),
+    # Code 0x5020 has no console name; it is sent for channel 1 (bit 1) and 2
+    # (bit 0), beside each channel's fader code 0x501e: the channel CUE keys.
+    *_keys("m", 0x5b, [("ch2_cue", GUESS), ("ch1_cue", GUESS), ("beat_fx_on", _D), ("beat_fx_tap", _D)]),
+    # Codes 0x4490 and 0x4491 have no console names; BEAT < and > are the keys
+    # left beside TAP. 0x4408, beside MASTER CUE's 0x4407, is the headphones
+    # section's other CUE.
+    *_keys("m", 0x5a, [("beat_fx_beat_up", GUESS), ("beat_fx_beat_down", GUESS)]),
+    *_keys("m", 0x58, [(None, None)] * 6 + [("link_cue", GUESS), ("master_cue", _D)]),
 ]}
 
 # The player's lamp frames to the panel MCUs are not decoded yet.

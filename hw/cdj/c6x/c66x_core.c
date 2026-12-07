@@ -414,6 +414,22 @@ void c66x_set_idle_loop(c66x_core *c, uint32_t head_pc, uint32_t stack_lo,
     idle_rs_clear(c);
 }
 
+int c66x_set_idle_loop_spec(c66x_core *c, const char *spec, uint32_t head_pc,
+                            uint32_t stack_lo, uint32_t stack_hi)
+{
+    unsigned long h = head_pc, lo = stack_lo, hi = stack_hi;
+    int reads = 0;
+
+    if (spec && !strcmp(spec, "0"))
+        h = 0;
+    else if (spec)
+        sscanf(spec, "%lx:%lx:%lx:%d", &h, &lo, &hi, &reads);
+    if (!h)
+        return 0;
+    c66x_set_idle_loop(c, h, lo, hi, reads);
+    return 1;
+}
+
 void c66x_idle_idempotent_write(c66x_core *c, uint32_t addr)
 {
     if (c->idle_nidem < IDLE_IDEM)

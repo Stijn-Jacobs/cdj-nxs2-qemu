@@ -4,9 +4,11 @@
 # centre at +6, 16-bit little-endian, both at 0x2000: tempo 0.00 % with the
 # slider free to move either way (the player reads (0x3ff0 - slider) /
 # (0x3ff0 - centre), so a zero centre leaves only the minus half).
+# Past rx-eup.hex, AUX TRIM (0x40), the MIC EQ LOW and HI (0x44, 0x46) and
+# the SOUND COLOR FX PARAMETER (0x4e) rest at their centres.
 00 00 00 00 00 20 00 00  00 00 00 20 00 00 00 00
 00 00 00 00 00 20 00 00  00 00 00 20 00 00 00 00
 00 00 00 00 00 02 00 02  00 02 00 02 00 00 00 02
 00 00 00 80 00 02 00 02  00 02 00 02 00 00 00 02
-00 00 00 80 00 00 00 00  00 00 ff 03 00 00 00 00
+00 02 00 80 00 02 00 02  00 00 ff 03 00 00 00 02
 00 00 00 02

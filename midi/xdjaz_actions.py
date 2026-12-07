@@ -46,6 +46,18 @@ def _level(name, msb, status):
     return FrameByte(name, f"m0x{msb:02x}", status)
 
 
+class _BeatFxSelect(FrameByte):
+    """BEAT FX SELECT, a 14-position switch: the mixer reports its position in
+    the top four bits of 0x55 (read at 0x22C1A88), so a knob's travel is cut
+    into the 14 positions."""
+
+    def at(self, share):
+        return f"{self.field}:{round(share * 13) << 4}:w8"
+
+    def step(self, delta):
+        return f"{self.field}:{16 * int(delta)}:add8"
+
+
 def _deck_keys(n, names):
     """ErP deck byte n's named bits, bit 0 first."""
     return [FrameKey(name, f"e{n}", 1 << bit, status)
@@ -106,6 +118,7 @@ ACTIONS = {a.name: a for a in [
     FrameEncoder("select_turn", "m0x22", _D),
     FrameKey("rotary_push", "m0x1f", 0x01, _D),
     FrameEncoder("beat_fx_time", "m0x1a", _D),
+    _BeatFxSelect("beat_fx_select", "m0x55", _D),
 
     *_mixer_channel(1), *_mixer_channel(2), *_mixer_channel(3), *_mixer_channel(4),
     # Its low bits are 0x10 bits 1:0, not a 5-byte group.
@@ -121,14 +134,15 @@ ACTIONS = {a.name: a for a in [
     _level("color_fx_parameter", 0x4e, _D),
 
     # The mixer keys, momentary bits the mixer MCU reports at 0x14-0x18. Its
-    # lamps are its own: nothing in MAIN's frame lights them. Of the SOUND
-    # COLOR FX keys only FILTER's bit is decoded; which effect each of the
-    # other four bits picks is a guess.
-    FrameKey("color_fx_space", "m0x15", 0x20, GUESS),
-    FrameKey("color_fx_dub_echo", "m0x15", 0x10, GUESS),
-    FrameKey("color_fx_crush", "m0x15", 0x08, GUESS),
-    FrameKey("color_fx_sweep", "m0x15", 0x04, GUESS),
-    FrameKey("color_fx_noise", "m0x15", 0x02, GUESS),
+    # lamps are its own: nothing in MAIN's frame lights them. SOUND COLOR FX:
+    # 0x15 bits 5-0 are the player's soundColorFxButton[0-5] (parser
+    # 0x22C1580), taken here in the panel's reading order, as BEAT FX CH
+    # SELECT's are; FILTER, the last, is the one the stand-in mixer plays.
+    FrameKey("color_fx_space", "m0x15", 0x20, _D),
+    FrameKey("color_fx_dub_echo", "m0x15", 0x10, _D),
+    FrameKey("color_fx_crush", "m0x15", 0x08, _D),
+    FrameKey("color_fx_sweep", "m0x15", 0x04, _D),
+    FrameKey("color_fx_noise", "m0x15", 0x02, _D),
     FrameKey("color_fx_filter", "m0x15", 0x01, _D),
     FrameKey("beat_fx_on", "m0x16", 0x01, _D),
     FrameKey("beat_fx_beat_down", "m0x14", 0x20, _D),
@@ -152,6 +166,14 @@ ACTIONS = {a.name: a for a in [
     FrameKey("link_cue", "m0x15", 0x80, _D),
     FrameKey("talk_over", "m0x18", 0x20, _D),
     FrameKey("mixer_settings", "m0x18", 0x10, _D),
+    # MIC 1 and MIC 2, the player's MicPanel<0> and <1>: ON is 0x18 bits 7
+    # and 6, HI/MID/LOW the levels at 0x42-0x44 and 0x47-0x49 (low bits 0x46
+    # and 0x4b). Their LEVEL knobs are not reported: the mixer applies them.
+    *[a for n, on, eq in ((1, 0x80, 0x42), (2, 0x40, 0x47)) for a in (
+        FrameKey(f"mic{n}_on", "m0x18", on, _D),
+        _level(f"mic{n}_eq_hi", eq, _D),
+        _level(f"mic{n}_eq_mid", eq + 1, _D),
+        _level(f"mic{n}_eq_low", eq + 2, _D))],
 
     FrameJog("jog", CONFIRMED, **JOG),
     # The jog converter's first flag, which the jog control keeps as its first

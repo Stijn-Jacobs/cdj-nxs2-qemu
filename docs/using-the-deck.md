@@ -10,7 +10,7 @@ No controller needed: click a deck's window and play it from the keyboard.
 Each window drives its own deck. On a player with a touch screen the mouse is
 the touch screen.
 
-The table is the CDJ-2000NXS2's:
+A one-deck player (a CDJ or an XDJ with one deck) takes this table:
 
 | key | does | key | does |
 |---|---|---|---|
@@ -25,23 +25,6 @@ The table is the CDJ-2000NXS2's:
 | `K` | MASTER TEMPO | `P` | TEMPO RANGE |
 | `V` | SLIP | `Z` | REVERSE |
 | `J` | JOG MODE | | |
-
-The other players have fewer keys on the keyboard so far. Every one has the
-browse knob (`↑` / `↓`, `PgUp` / `PgDn`) and the nudge (`-` / `=`, `Shift` for
-more); beyond those, each has these:
-
-| player | keys |
-|---|---|
-| XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS | `Space` PLAY, `Enter` / `→` push the knob, `U` USB. `U` and seven `Enter`s load the first track |
-| CDJ-2000NXS | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `Q` / `W` / `E`, `B`, `T`, `I`, `M`, `U` / `L` / `D`, `F` (SD), `J` JOG MODE, `P` TEMPO RANGE, `K` MASTER TEMPO |
-| CDJ-2000 | as the CDJ-2000NXS, without the loop keys, `J`, `P` and `K` |
-| CDJ-900 | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `B`, `T`, `I`, `M`, `U` / `L` / `D`. `U` and four `Enter`s load the first track. As on the CDJ-2000, `C` (CUE) does nothing in play until a cue is set: pause, press `C`, and from then on `C` returns there |
-| CDJ-850 | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `Q` / `W` / `E`, `1`-`4` auto beat loops of 1/2/4/8 beats, `Z` REVERSE, `J` VINYL, `P` TEMPO RANGE, `K` MASTER TEMPO, `B`, `T`, `I`, `M`, `U` / `L` / `D` |
-| CDJ-350 | `Space`, `C`, `Enter` / `→`, `,` / `.`, `[` / `]`, `Esc` / `←` / `Backspace`, `Q` / `W` / `E`, `1` / `2` LOOP DIVIDE, `U` USB, `L` COMPUTER, `D` DISC, `S` USB STOP, `X` EJECT, `A` PLAYLIST, `T` TIME, `M` DISPLAY, `B` BPM LOCK, `J` VINYL, `P` TEMPO RANGE, `K` MASTER TEMPO |
-
-On the CDJ-2000 and CDJ-2000NXS most of these keys come from the firmware's own
-key table and have not all been tried on a running deck yet; the deck's log
-marks those `[unverified]` when pressed.
 
 ### Two-deck players
 
@@ -71,11 +54,9 @@ at once.
 | `F1` / `F3` | the left side plays deck 1 / deck 3 (four-deck players) |
 | `F2` / `F4` | the right side plays deck 2 / deck 4 |
 | `5` / `6` / `7` | crossfader left / centre / right |
+| `Tab` | TIME MODE; held for a second, AUTO CUE on / off |
 
-The keys come from the table in `midi/cdj_actions.py` (`KEYS` for one deck,
-`TWO_DECK_KEYS` for two), and each player takes the rows whose action its
-`midi/<model>_actions.py` has, so a player gets keys once its panel fields
-are mapped there.
+A key works when its control is on the player; the others do nothing.
 
 The keyboard is not the only way in. The tempo fader, the jog and the other
 controls a player's keyboard map lacks are on its face in the
@@ -142,7 +123,8 @@ without that key the page refuses. `--app --web` gives both.
 
 The lamps are the deck's own: PLAY, CUE, SLIP, MASTER TEMPO and the jog ring
 light and blink from MAIN's panel-lamp frame, and the jog's centre display
-turns with the firmware's own pointer. Keys whose report bit is decoded from
+shows what MAIN sends it in the same frame: the pointer at the playing
+position, the cue mark, VINYL, jog touch and the audio memory status. Keys whose report bit is decoded from
 the firmware but not yet tried on a running deck carry a small amber ring;
 keys with no known report bit (BANK, QUANTIZE, TRACK FILTER, SHORT
 CUT, the vinyl speed knobs, the needle strip) are drawn but do nothing.

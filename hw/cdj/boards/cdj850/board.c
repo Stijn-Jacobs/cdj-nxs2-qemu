@@ -17,6 +17,7 @@
 #include "xc/scif.h"
 #include "xc/ser.h"
 #include "xc/ssi.h"
+#include "xc/trace.h"
 #include "xc/usb.h"
 #include "xc/vfd.h"
 /*
@@ -219,25 +220,6 @@ static void cdj850_reset(void *opaque)
  * high-speed bank the reset stack lives in plus the retention bank. */
 #define CDJ850_OCRAM_BASE   0xFFF80000
 #define CDJ850_OCRAM_SIZE   (256 * KiB)
-
-/* CDJ850_TRACE=1 logs every access to the modelled devices with the guest
- * PC and virtual time, for bring-up gap analysis. */
-static bool cdj850_trace(void)
-{
-    static int trace = -1;
-
-    if (trace < 0) {
-        const char *e = getenv("CDJ850_TRACE");
-
-        trace = e && *e != '0';
-    }
-    return trace;
-}
-
-static uint64_t cdj850_vms(void)
-{
-    return qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / 1000000;
-}
 
 /*
  * Cache control word at 0xFFFC1000: the first register the boot block

@@ -65,6 +65,8 @@ class Key:
     symbol: str = ""                    # arrow glyph drawn on the key
     font: int = 11
     keycap: str = ""                    # the host key that presses it too
+    legend: str = ""                    # "box": its label printed in an outline on it
+    thumb: tuple = ()                   # a slide switch: (stop, stops)
 
     def bounds(self):
         if self.box:

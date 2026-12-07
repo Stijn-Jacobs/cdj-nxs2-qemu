@@ -58,14 +58,13 @@ alsa_d810        -                            alsa       card=d810audiorev8 pcm=
 # The XDJ-RX3, XDJ-RX2 and XDJ-RR, on the same driver as the XDJ-XZ: an EUP
 # panel MCU of 100-byte frames, its CRC word at 0x60; on the RX3 and RX2 a SUB
 # panel MCU, read 104 bytes at a time, whose 28-byte frame has its CRC word at
-# 0x18; on the RX3 two jog CPUs. The RR's jogs are kernel counters (the jog
-# row). These players mix in software from the faders and knobs in the panel
-# frames, so an all-zero frame is silence: their idle frames hold the
-# channel faders up and the knobs at their centres.
+# 0x18; on the RX3 two jog CPUs. These players mix in software from the
+# faders and knobs in the panel frames, so an all-zero frame is silence:
+# their idle frames hold the channel faders up and the knobs at their centres.
 subucom_eup_rx   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx-eup.hex
 # The XDJ-RX3's own idle frame also centres its tempo sliders.
 subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex
-subucom_eup_rr   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rr-eup.hex
+subucom_eup_rr   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rr-eup.hex lamps=rr:0:4
 subucom_sub      /dev/subucom_spi2.0          framelink  unit=1 size=0x68 crc=0x1a crc_len=0x18 crc_swap32=1 period=10000 idle=frames/rx-sub.hex
 subucom_jog      /dev/subucom_spi_rdy3.0      framelink  unit=2 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
 subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
@@ -75,13 +74,21 @@ subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x18 crc=0x
 # right deck) and f the SUB frame's faders. Its jog CPUs only drive the jog
 # displays: the platters are in the EUP deck blocks.
 panel_xdjrx3     /dev/virtio-ports/cdj.panel  panel      e=0:0:0x10 m=0 s=1:0:4 f=1
+# The XDJ-RR's and XDJ-RX2's (midi/xdjrr_actions.py, xdjrx2_actions.py): e
+# each deck's block of the EUP frame (frame byte 0x04 for the left deck, 0x14
+# for the right), with its tempo slider and platter, m the EUP frame's shared
+# bytes; on the RX2 s each deck's block of the SUB frame (0x04 and 0x08) and
+# f the SUB frame's faders.
+panel_xdjrr      /dev/virtio-ports/cdj.panel  panel      e=0:4:0x14 m=0
+panel_xdjrx2     /dev/virtio-ports/cdj.panel  panel      e=0:4:0x14 m=0 s=1:4:8 f=1
 # The touch controller and the USB audio gadget: the player sets them up by
 # ioctl, and the player stops when one of those fails.
 touch            /dev/tsc2007_2-0048          console    ioctl=1
-# The XDJ-XZ's touch screen on the same controller, driven from the virtual
-# machine's tablet: x and y are the player's own calibration for the TI
-# controller (TouchPanel::ti_tsc_ table, set up at 0x17498 in v1.26), whose
-# x runs from the screen's right edge.
+# The XDJ-XZ's and XDJ-RX2's touch screen on the same controller, driven from
+# the virtual machine's tablet: x and y are the player's own calibration for
+# the TI controller (TouchPanel::ti_tsc_ table, set up at 0x17498 in XZ v1.26
+# and to the same values at 0x19978 in RX2 v1.43), whose x runs from the
+# screen's right edge.
 tsc2007          /dev/tsc2007_2-0048          tsc        screen=800x480 x=75:3904:1 y=88:3868
 # The XDJ-RX3's: the player's calibration for it at 0x26861d8 in v1.20 (set
 # up at 0x1a518), 1280x800, x from the screen's right edge.

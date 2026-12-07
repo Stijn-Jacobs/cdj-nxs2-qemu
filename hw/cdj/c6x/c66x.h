@@ -110,6 +110,12 @@ void c66x_invalidate(c66x_core *c, uint32_t addr, uint32_t len);
  * changes only at a peripheral event. */
 void c66x_set_idle_loop(c66x_core *c, uint32_t head_pc, uint32_t stack_lo,
                         uint32_t stack_hi, int allow_bus_reads);
+/* The same from a knob's text, over a board's default loop: NULL keeps the
+ * default, "0" sets none, "<head>:<stack_lo>:<stack_hi>[:<reads>]" (hex,
+ * reads decimal) replaces the fields it gives. A head of 0 sets nothing.
+ * Returns whether a loop was set. */
+int c66x_set_idle_loop_spec(c66x_core *c, const char *spec, uint32_t head_pc,
+                            uint32_t stack_lo, uint32_t stack_hi);
 /* Advance the time-stamp counter as if n idle cycles ran. */
 void c66x_skip_cycles(c66x_core *c, uint64_t n);
 

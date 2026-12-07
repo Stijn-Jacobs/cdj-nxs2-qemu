@@ -58,6 +58,10 @@ typedef struct DspMcasps {
 typedef struct CdjDspHost {
     const char *name;
     c66x_core *core;
+    /* The busy-wait loop the core skips, CDJ_<PREFIX>_IDLE overriding it
+     * (see c66x_set_idle_loop_spec); head 0 is none. */
+    uint32_t idle_head, idle_lo, idle_hi;
+    char *idle_knob;
     bool enabled, running;
     c66x_stop last_stop;
     uint32_t trap_pc;
@@ -113,12 +117,14 @@ typedef struct CdjDspHost {
     DspAddrTable busr, busw;
 } CdjDspHost;
 
-/* CDJ_<PREFIX>=0 turns the core off; CDJ_<PREFIX>_MHZ sets its clock. */
+/* CDJ_<PREFIX>=0 turns the core off; CDJ_<PREFIX>_MHZ sets its clock;
+ * CDJ_<PREFIX>_IDLE overrides the busy-wait loop the core skips. */
 void cdj_dsp_host_init(CdjDspHost *h, const char *name, const char *env_prefix,
                        unsigned default_mhz,
                        void (*set_pins)(void *chip, unsigned bits), void *chip);
-/* A core on @bus with nothing mapped yet; the chip maps its RAM, then
- * cdj_dsp_host_run() starts it at @entry. */
+/* A core on @bus with nothing mapped yet, recording to CDJ_C6X_RECORD when
+ * that names a file (for c6xreplay) and skipping the idle loop; the chip
+ * maps its RAM, then cdj_dsp_host_run() starts it at @entry. */
 c66x_core *cdj_dsp_host_core(CdjDspHost *h, const c66x_bus *bus);
 void cdj_dsp_host_run(CdjDspHost *h, uint32_t entry);
 

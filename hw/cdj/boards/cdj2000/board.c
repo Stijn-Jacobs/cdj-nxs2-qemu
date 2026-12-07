@@ -68,7 +68,7 @@ static const CdjBoardDesc cdj2000nxs_board = {
     .exit_report = cdj_sh7763_intc_report,
 };
 
-static const CdjBoardDesc cdj2000_board = {
+const CdjBoardDesc cdj2000_board = {
     .name = "cdj2000",
     .dram_phys = 0x04000000,
     .dram_size = 64 * MiB,

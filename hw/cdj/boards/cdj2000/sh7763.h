@@ -106,6 +106,7 @@ struct Cdj2000Display {
 };
 
 extern const Cdj2000Display cdj2000_display, cdj2000nxs_display;
+extern const CdjBoardDesc cdj2000_board;
 bool cdj2000_display_init(const Cdj2000Display *desc);
 /* One MAIN packet for it: the 64-byte fixed part or an extension part. */
 void cdj2000_display_send(const uint8_t *pkt, size_t len);

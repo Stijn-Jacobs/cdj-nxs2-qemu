@@ -28,6 +28,18 @@ def test_the_deck_keys_and_platter_are_in_each_decks_eup_block():
     assert rx3.resolve("tempo").at(0.5) == "e0x04:8192:w16"
 
 
+def test_the_platters_direction_bit_is_set_for_a_backward_turn():
+    jog = rx3.resolve("jog")
+    forward, stop = jog.nudge(1, 100)
+    back, _ = jog.nudge(-1, 100)
+    assert forward[-1] == "e0x10:0x02:rel"
+    assert back[-1] == "e0x10:0x02:hold"
+    assert stop[-1] == "e0x10:0x02:rel"
+    platter = jog.platter()
+    platter.tick(-1, 0.0)
+    assert platter.datagrams(0.01)[-1] == "e0x10:0x02:hold"
+
+
 def test_the_faders_are_ten_bit_readings():
     assert rx3.resolve("ch1_fader").at(1.0) == "f0x0e:1023:w10"
     assert rx3.resolve("ch2_fader").at(0.0) == "f0x12:0:w10"

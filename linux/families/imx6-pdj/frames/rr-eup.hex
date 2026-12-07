@@ -4,8 +4,11 @@
 # 0x30: EQ high +0, trim +2, EQ low +4, EQ mid +6 and colour +0xa at their
 # centres, the fader +8 up. Booth 0x40 down, master 0x42 up,
 # headphones level 0x48 down, crossfader 0x52 at its centre.
-00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
-00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+# Each deck's block (deck 1 at 0x04, deck 2 at 0x14) holds its tempo slider
+# at +0 and the slider's centre at +6, 16-bit little-endian, both at 0x2000:
+# tempo 0.00 %, the slider free to move either way.
+00 00 00 00 00 20 00 00  00 00 00 20 00 00 00 00
+00 00 00 00 00 20 00 00  00 00 00 20 00 00 00 00
 00 00 00 00 00 02 00 02  00 02 00 02 ff 03 00 02
 00 02 00 02 00 02 00 02  ff 03 00 02 00 00 00 00
 00 00 ff 03 00 00 00 00  00 00 00 00 00 00 00 00

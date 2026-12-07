@@ -3,16 +3,21 @@
 
 The app is one more client of the relay, exactly like midi/bridge.py: it sends
 `<tag> <off>:<val>:<dur_ms>:<op>` lines and reads back the `<tag> state ...`
-lines each deck publishes (see midi/README.md, "LEDs"). A controller bridge
+lines each deck publishes (see midi/README.md, "LEDs"), and the `<tag> jog ...`
+pictures of a Linux player's on-jog display (linux/standin/kinds/joglcd.c). A controller bridge
 can be connected at the same time; the relay fans the lamps out to both.
 """
 
+import base64
+import binascii
 import os
 import socket
 import sys
 import threading
 import time
 import types
+
+import jog_fl
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "midi"))
@@ -49,6 +54,8 @@ class DeckState:
     # The jog ring light (pnl byte 2): the white level in bits 3:2, the red
     # in bits 1:0.
     RING_BYTE = 2
+    # The centre display's cue mark, flags and pointer: pnl bytes 7-9.
+    JOG_FIELDS = jog_fl.PanelFields(7)
 
     # A meter follows its audio, not a once-a-second lamp frame: a level this
     # old means the audio has stopped, so the meter falls back to nothing.
@@ -60,6 +67,10 @@ class DeckState:
         self.vu = (0.0, 0.0)
         self.seen = float("-inf")
         self.vu_seen = float("-inf")
+        # The on-jog display's picture as the player last drew it: (format,
+        # bytes, sequence number), and the parts of the next one so far.
+        self.jog = None
+        self.jog_parts = None
 
     @property
     def live(self):
@@ -85,6 +96,12 @@ class DeckState:
             return None
         return (self.pnl[self.POINTER_BYTE] % self.POINTER_STEPS) / self.POINTER_STEPS
 
+    def jog_display(self):
+        """The centre display's fields (jog_fl, from pnl byte 7), or None."""
+        if not self.live or self.pnl is None:
+            return None
+        return self.JOG_FIELDS.from_frame(self.pnl)
+
     def ring(self):
         """The jog ring light as (white, red) levels, each 0-3."""
         if not self.live or self.pnl is None or len(self.pnl) <= self.RING_BYTE:
@@ -95,6 +112,26 @@ class DeckState:
     def bpm(self):
         v = self.frm.get("bpm") if self.live else None
         return v / 10 if v else None
+
+    def jog_part(self, payload):
+        """One part of a jog picture, `<format> <seq> <part> <parts> <base64>`;
+        the picture is taken when its last part arrives after all the others."""
+        try:
+            fmt, seq, part, parts, data = payload.split(" ", 4)
+            seq, part, parts = int(seq), int(part), int(parts)
+            data = base64.b64decode(data)
+        except (ValueError, binascii.Error):
+            return
+        if part == 0:
+            self.jog_parts = (fmt, seq, [data])
+        elif self.jog_parts and self.jog_parts[1] == seq and len(self.jog_parts[2]) == part:
+            self.jog_parts[2].append(data)
+        else:
+            self.jog_parts = None
+            return
+        if part == parts - 1:
+            self.jog = (fmt, b"".join(self.jog_parts[2]), seq)
+            self.jog_parts = None
 
 
 class RelayLink:
@@ -169,6 +206,9 @@ class RelayLink:
     def _feed(self, line):
         tag, _, rest = line.partition(" ")
         word, _, payload = rest.partition(" ")
+        if word == "jog":
+            self.state(tag).jog_part(payload)
+            return
         if word != "state":
             return
         kind, value = parse_state(payload)

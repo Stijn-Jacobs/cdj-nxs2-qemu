@@ -52,30 +52,16 @@ static const Cdj2000Display cdj900_display = {
     .link_byte = cdj900_gui_link_byte,
 };
 
-static const CdjBoardDesc cdj900_board = {
-    .name = "cdj900",
-    .dram_phys = 0x04000000,
-    .dram_size = 64 * MiB,
-    /* Sector tables at 0x040697AC and 0x040698C8, the CDJ-2000's 71
-     * sectors. */
-    .flash_phys = 0x00000000,
-    .flash_size = 4 * MiB,
-    .flash = { { 63, 64 * KiB }, { 8, 8 * KiB } },
-    .flash_id = { 0x0001, 0x227e, 0x2220, 0x2200 },
-    .fw_entry = 0xA4000800,
-    .init_sp = 0xA7FFFFC8,
-    .init_sr = 0x500000F0,
-    /* Written at 0x042EB9D0, restored at 0x042EB9E0 and 0x042EB9EC. */
-    .sr_seed_slot = 0x04FC287C,
-    .sr_seed = 0x400000F0,
-    .periph_hz = 54000000,
-    .ccn_trace_lo = 0x640,
-    .ccn_trace_hi = 0x6A0,
-    .exit_report = cdj_sh7763_intc_report,
-};
+/* The CDJ-2000's board with its flash sector tables at 0x040697AC and
+ * 0x040698C8 (the same 71 sectors); only the SR seed slot moved. */
+static CdjBoardDesc cdj900_board;
 
 static void cdj900_init(MachineState *machine)
 {
+    cdj900_board = cdj2000_board;
+    cdj900_board.name = "cdj900";
+    /* Written at 0x042EB9D0, restored at 0x042EB9E0 and 0x042EB9EC. */
+    cdj900_board.sr_seed_slot = 0x04FC287C;
     cdj2000_latch_watch(cdj900_latch_watch);
     cdj2000_latch_answer_pin(cdj900_gui_answer_valid, LINK_GUI_ANSWER);
     /* The DSP program is the CDJ-2000's byte for byte, so its main loop

@@ -11,8 +11,9 @@ from PIL import Image, ImageChops
 
 import art as ART
 from art import Painter
-from .jog import CUE_SEGMENTS, JOG_FRAMES
 from face_art import FaceArt
+import jog_fl
+from jog_fl import CUE_SEGMENTS, JOG_FRAMES
 
 
 class CDJ850Art(FaceArt):
@@ -149,40 +150,16 @@ class CDJ850Art(FaceArt):
             fl = r * 0.58
             for count, inner, outer in ((JOG_FRAMES, 0.60, 1.0), (CUE_SEGMENTS, 0.40, 0.58)):
                 for i in range(count):
-                    self._jog_tick(p, cx, cy, fl, i / count, inner, outer, (44, 45, 45), 0.7)
+                    jog_fl.tick(p, cx, cy, fl, i / count, inner, outer, (44, 45, 45), 0.7)
             p.circle(cx, cy, fl * 0.25, fill=(12, 13, 14), outline=(49, 52, 55), width=1)
             self._sprites[k] = (p.finish(), p.px)
         return self._sprites[k]
-
-    @staticmethod
-    def _jog_tick(p, cx, cy, r, turn, inner, outer, color, width):
-        angle = math.tau * turn - math.pi / 2
-        dx, dy = math.cos(angle) * r, math.sin(angle) * r
-        p.line([(cx + dx * inner, cy + dy * inner), (cx + dx * outer, cy + dy * outer)],
-               color, width)
 
     def jog_display_sprite(self, display):
         cx, cy, _ = self.jog
         r = self.face.platter_radius * 0.47 * 0.58
         p = Painter((cx - r - 2, cy - r - 2, cx + r + 2, cy + r + 2), self.scale)
-        white = (237, 239, 235)
-        if display.position is not None:
-            # Leave a short moving gap in the outer operation ring.
-            for i in range(1, JOG_FRAMES - 5):
-                turn = (display.position + i) / JOG_FRAMES
-                self._jog_tick(p, cx, cy, r, turn, 0.60, 1.0, white, 1.25)
-        if display.cue is not None:
-            self._jog_tick(p, cx, cy, r, display.cue / CUE_SEGMENTS,
-                           0.40, 0.58, (255, 61, 49), 2.6)
-        if display.audio_memory:
-            for a in range(0, 360, 90):
-                p.d.arc(p.c(cx, cy, r * 0.34), a + 2, a + 88, fill=white, width=p.w(1.6))
-        if display.touch:
-            for a in range(0, 360, 45):
-                p.d.arc(p.c(cx, cy, r * 0.27), a + 3, a + 42, fill=white, width=p.w(1.8))
-        if display.vinyl:
-            p.circle(cx, cy, r * 0.235, fill=(49, 101, 157))
-            p.text(cx, cy, "Vinyl", r * 0.17, (237, 244, 251), bold=True)
+        jog_fl.draw(p, cx, cy, r, display)
         return p.finish(), p.px
 
     def select_sprite(self, phase, down):

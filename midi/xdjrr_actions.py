@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The XDJ-RR side of the controller map: its front panel as the player reads it.
+
+The XDJ-RR's player (rbp, firmware v1.08) reads one sub-microcontroller
+frame, the EUP's, for both decks and the mixer: each deck's block carries its
+buttons, tempo slider and jog, the bytes after the blocks the browse section,
+the LOAD keys and the mixer. Its panel row
+(linux/families/imx6-pdj/standins.tbl) names the fields: e<off> is the deck's
+block (frame byte 0x04 on for the left deck, 0x14 for the right) and m<off> a
+byte of the whole frame, shared by both decks. cdj_actions.py defines the
+frame actions, the line format and the statuses.
+
+Every bit is one the player's own parsers turn into a key code (v1.08
+addresses): EupRxDataCheck::checkDeckData 0x2cb970, checkBrowseData 0x2cc7e0,
+checkMixerChData 0x2cb018 and checkMixerData 0x2cd30c. A key's name is the
+one the player's debug console gives its code (allinone_debug::button
+0x1fcb4); where the console has no name for a code, the name is inferred
+from the keys left over on the panel and the action is a GUESS. The mixer
+is the player's own: it mixes in software from the faders and knobs here.
+"""
+
+from cdj_actions import CONFIRMED, DECODED, GUESS, TWO_DECK_KEYS, FrameEncoder, FrameJog, FrameKey, FrameSlider
+from xdjxz_actions import TempoSlider
+
+KEYS = TWO_DECK_KEYS
+
+# The deck block's jog, read as the XDJ-XZ's jog CPU frame is: a position
+# counter (u16 at 0x0a), a pulse period (u16 at 0x08) and the direction in
+# bit 1 of 0x0c, which go to the jog speed guesser together; bit 0 of 0x0c
+# is the platter's touch sensor (code 0x4306). The guesser negates the speed
+# when the direction bit is set (JogSpeedGuesser::notifyJogMove 0x2f2d30 on
+# the RR, 0x32093c on the RX2), so set is a backward turn. The counts per
+# turn and the period at 33 1/3 rpm are the XZ's, not measured on this player.
+JOG = {"position": "e0x0a", "period": "e0x08", "direction": ("e0x0c", 0x02), "set_is_reverse": True,
+       "counts_per_turn": 3240, "nominal_period": 555.5556}
+
+_D = DECODED
+
+
+def bits(field, names):
+    """A frame byte's named bits, bit 0 first: (name, status) or None."""
+    return [FrameKey(entry[0], field, 1 << bit, entry[1]) for bit, entry in enumerate(names) if entry]
+
+
+def level(name, field):
+    """A fader or knob: a 10-bit little-endian reading, 0-1023."""
+    return FrameSlider(name, field, _D)
+
+
+def mixer_channel(n, block, knobs):
+    """Mixer channel n's strip at frame byte `block`: the knobs at the
+    offsets `knobs` gives them."""
+    return [level(f"ch{n}_{knob}", f"m0x{block + off:02x}") for knob, off in knobs.items()]
+
+
+# Both players' channel strips: EQ high, trim, EQ low and EQ mid, then COLOR.
+KNOBS = {"eq_hi": 0x0, "trim": 0x2, "eq_low": 0x4, "eq_mid": 0x6, "color": 0xa}
+
+
+def deck_keys():
+    """The deck block bits the XDJ-RR and XDJ-RX2 share."""
+    return [
+        *bits("e0x0d", [None, None, None, None, ("scan_fwd", _D), ("scan_rev", _D),
+                        ("track_fwd", _D), ("track_rev", _D)]),
+        # Bit 6 is the VINYL key (code 0x4104), which the other players call JOG MODE.
+        *bits("e0x0e", [("shift", _D), None, ("master_tempo", _D), ("tempo_range", _D),
+                        ("master", _D), ("sync", _D), ("jog_mode", _D), ("reloop_exit", _D)]),
+        # Bit 1 (code 0x410d) has no console name; LOOP IN is left over beside LOOP OUT.
+        *bits("e0x0f", [("loop_out", _D), ("loop_in", GUESS), ("memory", _D), ("delete", _D),
+                        ("call_fwd", _D), ("call_rev", _D)]),
+        TempoSlider("tempo", "e0x00", _D),
+        FrameKey("jog_touch", "e0x0c", 0x01, _D),
+        FrameJog("jog", GUESS, **JOG),
+    ]
+
+
+ACTIONS = {a.name: a for a in [
+    *deck_keys(),
+    # The RR has four pads a deck, and its pad-mode keys in the same block.
+    *bits("e0x0c", [None, None, None, None, ("pad_4", _D), ("pad_3", _D), ("pad_2", _D), ("pad_1", _D)]),
+    *bits("e0x0d", [("pad_mode_beat_jump", _D), ("pad_mode_slip_loop", _D),
+                    ("pad_mode_beat_loop", _D), ("pad_mode_hot_cue", _D)]),
+    *bits("e0x0f", [None] * 6 + [("play_pause", _D), ("cue", _D)]),
+
+    *bits("m0x59", [None, None, None, None, ("rotary_push", CONFIRMED), ("load_2", CONFIRMED),
+                    ("load_1", CONFIRMED), ("tagtrack", _D)]),
+    # TIME MODE: held, AUTO CUE on or off.
+    *bits("m0x5a", [("back", _D), None, None, None, None, ("quantize", _D), None, ("time_mode", _D)]),
+    *bits("m0x5b", [("menu_utility", _D), ("info", _D), ("taglist", _D), ("browse", CONFIRMED),
+                    ("usb2", CONFIRMED), ("usb1", CONFIRMED), ("midi", CONFIRMED), ("rekordbox", CONFIRMED)]),
+    # The first change after the player starts only seeds its reference.
+    FrameEncoder("select_turn", "m0x5e", _D),
+
+    *mixer_channel(1, 0x24, {**KNOBS, "fader": 0x8}),
+    *mixer_channel(2, 0x30, {**KNOBS, "fader": 0x8}),
+    # The player also reads a BOOTH MONITOR level at m0x40, a knob the RR
+    # does not have: the idle frame keeps it down.
+    level("master_level", "m0x42"),
+    level("headphones_level", "m0x48"),
+    level("crossfader", "m0x52"),
+    *bits("m0x55", [None, None, None, None, ("color_fx_filter", _D), ("color_fx_pitch", _D),
+                    ("color_fx_dub_echo", _D), ("color_fx_noise", _D)]),
+    *bits("m0x57", [None, None, ("beat_fx_on", _D), ("beat_fx_tap", _D)]),
+]}
+
+# The lamps go back to the EUP MCU in the player's TX frame, a 4-byte block a
+# deck (EupMiconTx::formatDeck 0x259af8; the left deck's at frame byte 0, the
+# right deck's at 4), as (byte, mask) in the block. Bound here are the lamps a
+# key press on the VM lit within a second of it; bits 3-0 of byte 1 are the
+# four pad-mode lamps, one lit at a time, in an order not yet pinned down.
+LAMPS = {
+    "jog_mode": (0x01, 0x80),
+    "sync": (0x01, 0x40),
+}
+
+
+def resolve(name):
+    if name in ACTIONS:
+        return ACTIONS[name]
+    raise KeyError(f"unknown XDJ-RR action {name!r}; known: {', '.join(sorted(ACTIONS))}")

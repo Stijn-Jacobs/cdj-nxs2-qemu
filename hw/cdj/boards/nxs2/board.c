@@ -255,23 +255,10 @@ static void cdj2000nxs2_init(MachineState *machine)
         qemu_irq *sink = qemu_allocate_irqs(cdj_irq_sink, NULL, 6);
 
         info_report("cdj2000nxs2: TMU interrupts sinked -- no preemptive tick");
-        cdj_tmu_init(sysmem, 0x1FD80000,
-                     cdj_count_irq(sink[0], "TMU0 TUNI0"),
-                     cdj_count_irq(sink[1], "TMU0 TUNI1"),
-                     cdj_count_irq(sink[2], "TMU0 TUNI2"));
-        cdj_tmu_init(sysmem, 0x1FD90000,
-                     cdj_count_irq(sink[3], "TMU1 TUNI0"),
-                     cdj_count_irq(sink[4], "TMU1 TUNI1"),
-                     cdj_count_irq(sink[5], "TMU1 TUNI2"));
+        cdj_tmu_pair_init(sysmem, 0x1FD80000, 0x1FD90000, sink);
     } else {
-        cdj_tmu_init(sysmem, 0x1FD80000,
-                     cdj_count_irq(cdj_intc.irqs[CDJ_TMU0_TUNI0], "TMU0 TUNI0"),
-                     cdj_count_irq(cdj_intc.irqs[CDJ_TMU0_TUNI1], "TMU0 TUNI1"),
-                     cdj_count_irq(cdj_intc.irqs[CDJ_TMU0_TUNI2], "TMU0 TUNI2"));
-        cdj_tmu_init(sysmem, 0x1FD90000,
-                     cdj_count_irq(cdj_intc.irqs[CDJ_TMU1_TUNI0], "TMU1 TUNI0"),
-                     cdj_count_irq(cdj_intc.irqs[CDJ_TMU1_TUNI1], "TMU1 TUNI1"),
-                     cdj_count_irq(cdj_intc.irqs[CDJ_TMU1_TUNI2], "TMU1 TUNI2"));
+        cdj_tmu_pair_init(sysmem, 0x1FD80000, 0x1FD90000,
+                          &cdj_intc.irqs[CDJ_TMU0_TUNI0]);
     }
     cdj_irqcount_exit.notify = cdj_irqcount_dump;
     qemu_add_exit_notifier(&cdj_irqcount_exit);

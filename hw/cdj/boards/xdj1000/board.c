@@ -6,7 +6,6 @@
 #include "usb_r8a66597.h"
 #include "cdj_pnl_link.h"
 #include "cdj_pnl_touch.h"
-#include "cdj_pnl_stateout.h"
 #include "cdj_gui_keys.h"
 #include "hw/char/serial-mm.h"
 /*
@@ -28,9 +27,7 @@
 #define SH7724_PNL_SYNC  0x8F
 
 typedef struct Sh7724PanelExtra {
-    unsigned frame_len;
     bool lever_fwd;
-    bool tempo_centre;
     CdjPnlTouch touch;
 } Sh7724PanelExtra;
 
@@ -42,13 +39,6 @@ typedef struct Sh7724PanelExtra {
  * would run backwards from its first frame and look frozen. The lever sits at
  * FWD, where the bit reads 1.
  */
-/*
- * The CDJ-900NXS tempo slider, as on the CDJ-2000 and NXS2: bytes 4-5 are the
- * position, bytes 6-7 the centre reference (fw 1.31 decodes them at
- * 0x08B63278 into 0x0B2E82AC and 0x0B2E82B0). With the centre at 0 TEMPO stays
- * at 0.00 % wherever the slider is. Both default to mid travel (0.00 %); a
- * live lvl overrides them.
- */
 static void sh7724_panel_defaults(CdjPnlLinkState *s, void *extra, uint8_t *rx)
 {
     Sh7724PanelExtra *e = extra;
@@ -56,19 +46,6 @@ static void sh7724_panel_defaults(CdjPnlLinkState *s, void *extra, uint8_t *rx)
     if (e->lever_fwd) {
         rx[0x0F] |= 0x02;
     }
-    if (e->tempo_centre) {
-        rx[4] = 0x80;
-        rx[6] = 0x80;
-    }
-}
-
-/* MAIN's frame carries the panel's lamps; the app lights the face from it. */
-static void sh7724_panel_on_frame(CdjPnlLinkState *s, void *extra,
-                                  const uint8_t *frame)
-{
-    Sh7724PanelExtra *e = extra;
-
-    cdj_pnl_stateout(frame, e->frame_len);
 }
 
 static void sh7724_panel_last(CdjPnlLinkState *s, void *extra, uint8_t *rx,
@@ -205,7 +182,8 @@ typedef struct Sh7724Deck {
     unsigned pnl_frame;
     bool pwm_ram;
     bool lever_fwd;             /* idle frame reports the direction lever at FWD */
-    bool tempo_centre;          /* idle frame reports the tempo slider's centre */
+    bool tempo_centre;          /* idle frame reports the tempo slider's centre
+                                 * (CDJ-900NXS fw 1.31 decodes it at 0x08B63278) */
     bool touch_screen;          /* resistive panel digitised by the panel MCU */
     int auth_iic;               /* IIC channel of the auth chip, or -1 */
     bool scif0_irq;             /* console on SCIF0 is interrupt driven */
@@ -286,14 +264,8 @@ static void sh7724_deck_init(MachineState *machine, const Sh7724Deck *deck)
      * linked decks do not both announce the blank flash's address. */
     cdj_mpoke_init();
 
-    cdj_tmu_init(sysmem, 0x1FD80000,
-                 cdj_count_irq(cdj_intc.irqs[CDJ_TMU0_TUNI0], "TMU0 TUNI0"),
-                 cdj_count_irq(cdj_intc.irqs[CDJ_TMU0_TUNI1], "TMU0 TUNI1"),
-                 cdj_count_irq(cdj_intc.irqs[CDJ_TMU0_TUNI2], "TMU0 TUNI2"));
-    cdj_tmu_init(sysmem, 0x1FD90000,
-                 cdj_count_irq(cdj_intc.irqs[CDJ_TMU1_TUNI0], "TMU1 TUNI0"),
-                 cdj_count_irq(cdj_intc.irqs[CDJ_TMU1_TUNI1], "TMU1 TUNI1"),
-                 cdj_count_irq(cdj_intc.irqs[CDJ_TMU1_TUNI2], "TMU1 TUNI2"));
+    cdj_tmu_pair_init(sysmem, 0x1FD80000, 0x1FD90000,
+                      &cdj_intc.irqs[CDJ_TMU0_TUNI0]);
     cdj_irqcount_exit.notify = cdj_irqcount_dump;
     cdj_add_exit_report(&cdj_irqcount_exit);
 
@@ -324,26 +296,26 @@ static void sh7724_deck_init(MachineState *machine, const Sh7724Deck *deck)
                            DEVICE_LITTLE_ENDIAN);
         }
     }
-    static const CdjPnlLinkHooks panel_hooks = {
-        .on_frame = sh7724_panel_on_frame,
+    static CdjPnlLinkHooks panel_hooks = {
         .build_defaults = sh7724_panel_defaults,
         .build_last = sh7724_panel_last,
         .drain_extra = sh7724_panel_drain,
         .summary = sh7724_panel_summary,
+        .stateout = true,       /* MAIN's frame carries the panel's lamps */
     };
+
+    panel_hooks.tempo_centre = deck->tempo_centre;
     Sh7724PanelExtra *panel = cdj_pnl_link_init(sysmem, CDJ_SCIF2_ADDR,
                                                 "sh7724.scif2-panel",
                                                 deck->pnl_frame,
                                                 SH7724_PNL_SYNC, &panel_hooks,
                                                 sizeof(*panel));
 
-    panel->frame_len = deck->pnl_frame;
     panel->lever_fwd = deck->lever_fwd;
-    panel->tempo_centre = deck->tempo_centre;
     cdj_gui_keys_init(sh7724_deck_keys, ARRAY_SIZE(sh7724_deck_keys),
                       deck->name);
     if (deck->touch_screen) {
-        cdj_pnl_touch_init(&panel->touch);
+        cdj_pnl_touch_init(&panel->touch, true);
         cdj_pnl_touch_pointer_init(&panel->touch);
     } else {
         cdj_gui_pointer_init();

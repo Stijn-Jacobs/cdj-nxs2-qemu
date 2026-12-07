@@ -10,13 +10,15 @@
  *   crc_swap32=1    ... read as byte-swapped 32-bit words, as the i.MX6
  *                   players compute it
  *   crc_be=1        the CRC is stored big-endian, as the CDJ-1500X reads it
- *   period=<us>     the link is always readable and each read takes this
- *                   long, for a player that waits for the MCU's frame before
- *                   it sends its own
+ *   period=<us>     the MCU sends a frame every period: the link turns
+ *                   readable once a period and a read waits for it, for a
+ *                   player that waits for the MCU's frame before it sends
+ *                   its own
  */
 #define _GNU_SOURCE
 #include <fcntl.h>
 #include <linux/input.h>
+#include <linux/sockios.h>
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -607,6 +609,24 @@ static void panel_start(void)
     }
 }
 
+/* The MCU's frame clock: one byte on the link a period, none while the last
+ * is unread. A link that stayed readable would starve the i.MX6 players'
+ * PanelComPeerLinux thread, which runs its timers, the panel TX among them,
+ * only when its epoll_wait times out. */
+static void *frame_clock(void *dev)
+{
+    StandinDev *d = dev;
+    int queued;
+
+    for (;;) {
+        usleep(d->period);
+        if (ioctl(d->peer, SIOCOUTQ, &queued) == 0 && queued == 0) {
+            send(d->peer, "", 1, MSG_DONTWAIT);
+        }
+    }
+    return NULL;
+}
+
 static void framelink_open(StandinDev *d)
 {
     static pthread_once_t panel_once = PTHREAD_ONCE_INIT;
@@ -637,8 +657,9 @@ static void framelink_open(StandinDev *d)
         lamp_row = d->row;
     }
     if (d->period) {
-        /* Never received, so poll always finds the link readable. */
-        send(d->peer, "", 1, 0);
+        pthread_t t;
+
+        pthread_create(&t, NULL, frame_clock, d);
     }
     pthread_once(&panel_once, panel_start);
 }
@@ -708,10 +729,11 @@ static ssize_t framelink_read(StandinDev *d, int fd, void *buf, size_t n)
     uint8_t drain[64];
 
     if (d->period) {
-        usleep(d->period);
-    } else {
-        while (recv(fd, drain, sizeof(drain), MSG_DONTWAIT) > 0) {
-        }
+        struct pollfd p = { .fd = fd, .events = POLLIN };
+
+        poll(&p, 1, -1);
+    }
+    while (recv(fd, drain, sizeof(drain), MSG_DONTWAIT) > 0) {
     }
     if (n > d->size) {
         n = d->size;
