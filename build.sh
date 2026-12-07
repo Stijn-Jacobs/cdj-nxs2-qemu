@@ -139,13 +139,13 @@ phase_linux() {
     if [ ! -f "$out/Image" ] || cdj_guest_stale "$out/Image" "$arch"; then
         bash "$E/linux/kernel/build_kernel.sh" "$arch" "${LINUX_BUILD:-$HOME/linux-build}" "$out/Image"
         # shellcheck disable=SC2046
-        cdj_source_stamp "$E" $(cdj_guest_sources Image "$arch") > "$out/Image.stamp"
+        cdj_source_stamp "$E" $(cdj_guest_sources Image "$arch") > "$out/Image.src.stamp"
     else
         echo "== $out/Image is up to date"
     fi
     bash "$E/linux/standin/build.sh" "$arch" "$out/standin.so"
     # shellcheck disable=SC2046
-    cdj_source_stamp "$E" $(cdj_guest_sources standin.so "$arch") > "$out/standin.so.stamp"
+    cdj_source_stamp "$E" $(cdj_guest_sources standin.so "$arch") > "$out/standin.so.src.stamp"
 }
 
 [ "$#" -gt 0 ] || set -- all

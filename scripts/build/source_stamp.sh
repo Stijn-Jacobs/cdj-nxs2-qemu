@@ -30,18 +30,22 @@ cdj_build_dirs() {
 # on Windows. Paths are relative, so the stamp does not depend on the checkout.
 # In a git checkout only tracked files count (their working copies, so local
 # edits still do): untracked strays such as macOS's .DS_Store would otherwise
-# change the stamp after every build and ask for a rebuild forever.
+# change the stamp after every build and ask for a rebuild forever. The paths
+# after the tree default to the boards' sources.
 cdj_source_files() {
-    if git -C "$1" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
-        git -C "$1" ls-files -z -- hw/cdj patches
+    local tree=$1
+    shift
+    [ "$#" -gt 0 ] || set -- hw/cdj patches
+    if git -C "$tree" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+        git -C "$tree" ls-files -z -- "$@"
     else
-        ( cd "$1" && find hw/cdj patches -type f ! -path '*/__pycache__/*' ! -name '*.pyc' \
+        ( cd "$tree" && find "$@" -type f ! -path '*/__pycache__/*' ! -name '*.pyc' \
             ! -name '.DS_Store' -print0 )
     fi
 }
 
 cdj_source_stamp() {
-    ( cd "$1" && cdj_source_files "$1" | LC_ALL=C sort -z | xargs -0 cksum | cksum | cut -d' ' -f1 )
+    ( cd "$1" && cdj_source_files "$@" | LC_ALL=C sort -z | xargs -0 cksum | cksum | cut -d' ' -f1 )
 }
 
 CDJ_STAMP_NAME="cdj-source.stamp"
@@ -76,13 +80,14 @@ cdj_guest_sources() {
     esac
 }
 
-# Stamped as <file>.stamp; one without a stamp is judged by date, as above.
+# Stamped as <file>.src.stamp; one without a stamp is judged by date, as above
+# (a .stamp from before was taken over the boards' sources, not the file's own).
 cdj_guest_stale() {
     local file=$1 sources
     sources="$(cdj_guest_sources "$1" "$2")"
-    if [ -f "$file.stamp" ]; then
+    if [ -f "$file.src.stamp" ]; then
         # shellcheck disable=SC2086
-        [ "$(cat "$file.stamp")" != "$(cdj_source_stamp "$CDJ_EMU_DIR" $sources)" ]
+        [ "$(cat "$file.src.stamp")" != "$(cdj_source_stamp "$CDJ_EMU_DIR" $sources)" ]
     else
         # shellcheck disable=SC2086
         [ -n "$(cd "$CDJ_EMU_DIR" && find $sources -type f -newer "$file" -print 2>/dev/null | head -1)" ]

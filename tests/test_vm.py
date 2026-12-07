@@ -125,12 +125,17 @@ def test_a_stand_in_change_marks_only_the_stand_in_stale(tmp_path):
     guest.mkdir(parents=True)
     for f in ("Image", "standin.so"):
         (guest / f).write_bytes(b"")
-    (guest / "Image.stamp").write_text(
+    (guest / "Image.src.stamp").write_text(
         _stamp("linux/kernel/VERSION linux/kernel/build_kernel.sh linux/kernel/arm.config") + "\n")
-    (guest / "standin.so.stamp").write_text("0\n")
+    (guest / "standin.so.src.stamp").write_text("0\n")
     assert [os.path.basename(p) for p in vm.stale_guest(lay, "arm")] == ["standin.so"]
-    (guest / "standin.so.stamp").write_text(_stamp("linux/standin") + "\n")
+    (guest / "standin.so.src.stamp").write_text(_stamp("linux/standin") + "\n")
     assert vm.stale_guest(lay, "arm") == []
+
+
+@pytest.mark.skipif(not host.find_bash(), reason="needs bash")
+def test_each_guest_file_is_stamped_from_its_own_sources():
+    assert len({_stamp("linux/standin"), _stamp("linux/kernel/VERSION"), _stamp("")}) == 3
 
 
 def test_stop_ends_the_linux_players_qemu_it_started(tmp_path, monkeypatch):
