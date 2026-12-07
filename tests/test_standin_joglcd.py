@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The on-jog display stand-in (linux/standin/kinds/joglcd.c). On the CDJ-3000X's
+row the player finds its panel, maps its buffers and flips them as it does on
+the unit, and what it put on screen reaches the app as a picture the face
+decodes (app/relay_link.py); on the XDJ-AZ's the artwork the player sends its
+deck MCUs reaches the app as that JPEG. Built on the host from
+tests/standin_joglcd.c."""
+import io
+import os
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+for p in (EMU, os.path.join(EMU, "app")):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+from linux import image  # noqa: E402
+
+CC = shutil.which("gcc") or shutil.which("cc")
+
+
+@pytest.fixture(scope="module")
+def runner(tmp_path_factory):
+    if not CC or os.name == "nt":
+        pytest.skip("no C compiler with POSIX sockets and threads")
+    out = str(tmp_path_factory.mktemp("standin") / "standin_joglcd")
+    subprocess.run([CC, "-O1", "-Wall", "-o", out, os.path.join(EMU, "tests", "standin_joglcd.c"),
+                    "-lpthread", "-ldl"], check=True)
+    return out
+
+
+def run(runner, steps, row="joglcd_3000x"):
+    table = image.standin_table(image.family_dir("rk3399-pdj"), [row]).strip()
+    script = "\n".join(["row " + table] + (["modeset"] if row == "joglcd_3000x" else []) + steps) + "\n"
+    return subprocess.run([runner], input=script, capture_output=True, text=True, check=True).stdout.splitlines()
+
+
+def pictures(lines):
+    """The pictures the app takes from the panel port's jog lines, per tag."""
+    relay_link = pytest.importorskip("relay_link")
+    Image = pytest.importorskip("PIL.Image")
+
+    states, out = {}, []
+    for line in lines:
+        tag, word, payload = line.split(" ", 2) if line.count(" ") >= 2 else (line, "", "")
+        if word != "jog":
+            continue
+        st = states.setdefault(tag, relay_link.DeckState())
+        before = st.jog
+        st.jog_part(payload)
+        if st.jog is not before:
+            out.append((tag, st.jog[0], Image.open(io.BytesIO(st.jog[1])).convert("RGB")))
+    return out
+
+
+def test_the_player_finds_its_panel_on_dsi_2_in_its_mode(runner):
+    # DRM_MODE_CONNECTOR_DSI is 16; EP145 asks for "DSI-2" and mode "1280x240".
+    assert run(runner, [])[0] == "16-2 1280x240 FB_ID"
+
+
+def test_a_commit_flips_and_reports_the_flip(runner):
+    out = run(runner, ["commit 0", "commit 1"])
+    assert out[1:] == ["readable 1 event 32 2 0x1234", "readable 1 event 32 2 0x1235"]
+
+
+def test_the_buffer_on_the_plane_reaches_the_app_as_the_panel_shows_it(runner):
+    # EP145 draws a 320x240 picture four times as wide and turned 256 pixels
+    # left: its ring's centre column, x 380-387, is the picture's middle.
+    out = run(runner, ["fill 0 ff0000", "fill 0 0000ff 380 0 8 240", "fill 1 00ff00",
+                       "commit 0", "send", "commit 1", "send", "send"])
+    shown = pictures(out)
+    assert [(tag, fmt, img.size) for tag, fmt, img in shown] == [("x31", "tga", (320, 240)), ("x31", "tga", (320, 240))]
+    first, second = shown[0][2], shown[1][2]
+    assert first.getpixel((160, 120)) == (0, 0, 255) and first.getpixel((10, 10)) == (255, 0, 0)
+    assert first.getpixel((162, 120)) == (255, 0, 0)
+    assert second.getpixel((300, 200)) == (0, 255, 0)
+
+
+def test_nothing_goes_out_until_a_buffer_is_on_the_plane(runner):
+    assert pictures(run(runner, ["fill 0 ff0000", "send"])) == []
+
+
+def art_frames(unit, deck, jpeg, skip=()):
+    """The XDJ-AZ's deck-link TX frames carrying `jpeg` as the artwork, as
+    EP147 cuts it: 58-byte pieces at byte 0x4c, type 0x33."""
+    data = len(jpeg).to_bytes(3, "little") + jpeg
+    count = -(-len(data) // 58)
+    out = []
+    for n in range(1, count + 1):
+        if n in skip:
+            continue
+        piece = data[(n - 1) * 58:n * 58].ljust(58, b"\0")
+        head = bytes([1, 0, n & 0xff, 0, deck << 4, 0x33]) + n.to_bytes(2, "little") + count.to_bytes(2, "little")
+        frame = bytes(0x4c) + head + piece + bytes(0x98 - 0x4c - 10 - 58)
+        out.append(f"tx {unit} {frame.hex()}")
+    return out
+
+
+def jpeg(colour):
+    Image = pytest.importorskip("PIL.Image")
+    out = io.BytesIO()
+    Image.new("RGB", (181, 181), colour).save(out, "JPEG")
+    return out.getvalue()
+
+
+def test_the_az_artwork_reaches_the_app_as_the_player_sent_it(runner):
+    red, blue = jpeg((220, 20, 20)), jpeg((20, 20, 220))
+    out = run(runner, art_frames(0, 1, red) + art_frames(1, 2, blue) + ["send"], row="joglcd_xdjaz")
+    shown = {tag: img for tag, fmt, img in pictures(out)}
+    assert sorted(shown) == ["az1", "az2"]
+    assert shown["az1"].size == (181, 181) and shown["az1"].getpixel((90, 90))[0] > 180
+    assert shown["az2"].getpixel((90, 90))[2] > 180
+
+
+def test_an_az_artwork_with_a_piece_missing_is_dropped(runner):
+    out = run(runner, art_frames(0, 1, jpeg((220, 20, 20)), skip={3}) + ["send"], row="joglcd_xdjaz")
+    assert pictures(out) == []

@@ -81,7 +81,8 @@ def test_the_readme_and_the_platforms_page_name_every_player(mid):
     rows = {cells[0].strip().strip("*"): cells for cells in _supported_players_rows()}
     assert m.title in rows, mid
     assert m.fw_version in rows[m.title][2]
-    assert re.search(r"\|\s*%s\s*\|" % re.escape(m.title), _read("docs/platforms.md")), mid
+    family_rows = [line for line in _read("docs/platforms.md").splitlines() if line.startswith("| [")]
+    assert any(re.search(r"[|,;]\s*%s\s*[|,;]" % re.escape(m.title), row) for row in family_rows), mid
 
 
 def test_every_family_cell_of_the_supported_players_table_links_its_section():

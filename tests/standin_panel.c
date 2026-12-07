@@ -21,6 +21,10 @@ StandinRow standin_rows[STANDIN_MAX_ROWS];
 int standin_nrows;
 StandinDev *standin_devs[STANDIN_MAX_FD];
 
+void standin_joglcd_tx(unsigned unit, const uint8_t *setup)
+{
+}
+
 void standin_log(const char *fmt, ...)
 {
     va_list ap;

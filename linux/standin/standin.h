@@ -72,6 +72,8 @@ extern const StandinKind standin_mem;
 extern const StandinKind standin_fbdev;
 extern const StandinKind standin_tsc;
 extern const StandinKind standin_touch;
+extern const StandinKind standin_joglcd;
+void standin_joglcd_tx(unsigned unit, const uint8_t *setup);
 
 /* Byte `at` of the frame a sub-MCU unit's link now returns; -1 while no link of that unit is open. */
 int standin_frame_byte(unsigned unit, unsigned at);

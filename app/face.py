@@ -45,7 +45,8 @@ hardware's print):
                         AlphaTheta-era panels use
   plates                [x0, y0, x1, y1] or {"box": [...], "material": m,
                         "radius": r}; m is matte (default), charcoal, satin,
-                        brushed, hairline, gunmetal, dotted (a grille of
+                        brushed, hairline, pale brushed, pale hairline
+                        (the lighter grey metal panels), gunmetal, dotted (a grille of
                         fine dots) or gloss, all lit by one
                         light: from above the face's top left, or from
                         `light` [x, y, reach across, reach down] if it says
@@ -95,7 +96,9 @@ A control is drawn by its shape and `kind`:
                         chrome, call ...) and three more: `soft` (a backlit
                         rubber key with its label or `symbol`), `button` (the
                         same, round), `lens` (translucent, lit through its
-                        whole face) and `rubber` (a performance pad lit in
+                        whole face), `bright` (CUE/PLAY with a polished chrome
+                        cap and its label in its colour) and `rubber` (a
+                        performance pad lit in
                         its `color`). `color` is a layout.py colour name or
                         [r, g, b]; `font` its label's size. A key with `rgb`
                         takes its light's colour from that role instead, as
@@ -148,8 +151,14 @@ A control is drawn by its shape and `kind`:
                         it is not 0.772; the rubber band starts at `rim` of
                         the radius (just outside the platter unless it says)
                         and its domes run `dome` of the band's width (0.92);
-                        `platter_finish` "silver" makes its top spun
-                        aluminium instead of black vinyl.
+                        `platter_finish` "silver" or "graphite" makes its top spun
+                        aluminium instead of black vinyl, in a silver collar;
+                        `recessed` makes the dimples hollows and
+                        `dome_aspect` sets how wide they are for their
+                        length (1.3), `dome_light` how bright a raised
+                        dome's top is (112);
+                        `edge` e a silver band round the outside, e of
+                        the radius wide.
 Every knob and fader starts at `rest`, its share of its travel (0-1), drawn
 and held there until it is moved, so it should be where the player's own
 idle reading puts it; a double-click puts it back there. A control without
@@ -307,7 +316,11 @@ class Control:
     platter: float = 0.0            # the newer rim's platter edge, a share of its radius
     rim: float = 0.0                # its rubber band's inner edge, a share of its radius
     dome: float = 0.0               # its domes' length, a share of the band's width
-    platter_finish: str = ""        # "silver": a spun-aluminium platter top, not black vinyl
+    platter_finish: str = ""        # "silver"/"graphite": a spun-metal platter top, not black vinyl
+    recessed: bool = False          # the rim's dimples are hollows, not raised domes
+    dome_aspect: float = 1.3        # a dome's width across the rim over its length along a radius
+    dome_light: int = 112           # how bright a raised dome's lit top is
+    edge: float = 0.0               # a silver outer band round the rim, a share of its radius
     group: str = ""                 # keys of which the face lights the one last chosen
     sub: tuple = ()                 # the legend printed under it: text, style, size, gap
     legend: str = ""                # "box": its own label in a printed outline on it
@@ -479,7 +492,9 @@ def _control(c):
                    display=c.get("display", False), picture=c.get("picture", ""), screen=_screen(c.get("screen", {})), rgb=c.get("rgb", ""), center=c.get("center", centred),
                    dimples=c.get("dimples", 0), platter=c.get("platter", 0.0),
                    rim=c.get("rim", 0.0), dome=c.get("dome", 0.0),
-                   platter_finish=c.get("platter_finish", ""), group=c.get("group", ""), sub=_sub(c.get("sub")),
+                   platter_finish=c.get("platter_finish", ""), edge=c.get("edge", 0.0),
+                   recessed=c.get("recessed", False), dome_aspect=c.get("dome_aspect", 1.3),
+                   dome_light=c.get("dome_light", 112), group=c.get("group", ""), sub=_sub(c.get("sub")),
                    legend=c.get("legend", ""), positions=c.get("positions", 0),
                    plate=c.get("plate", 0) * UNITS_PER_MM, scale_side=c.get("scale_side", ""),
                    dish=c.get("dish", 0) * UNITS_PER_MM)

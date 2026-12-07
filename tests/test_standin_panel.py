@@ -130,6 +130,29 @@ def test_a_level_step_stops_at_either_end_of_its_byte(az):
     assert (mixer[0x0A], mixer[0x0B], mixer[0x0C]) == (0xFF, 0, 0x40)
 
 
+def test_a_switch_writes_its_bit_field_and_leaves_the_rest_of_the_byte(az):
+    az.line("az1 m0x0a:0xff:w8")
+    az.line("az1 m0x0a:1:f0x30")
+    az.line("az1 m0x0b:0:w8")
+    az.line("az1 m0x0b:5:f0x1c")
+    az.line("az1 m0x0b:2:f0xc0")
+    az.line("az1 m0x0b:0x1f:f0x03")
+    az.read(MIXER)
+    (mixer,), _ = az.run()
+    assert mixer[0x0A] == 0xDF
+    assert mixer[0x0B] == 0x80 | 5 << 2 | 3
+
+
+def test_a_bit_field_op_needs_a_mask_of_one_byte(az):
+    az.line("az1 m0x0a:0x55:w8")
+    az.read(MIXER)
+    for op in ("f", "f0", "f0x100", "fx"):
+        az.line("az1 m0x0a:0:%s" % op)
+    az.read(MIXER)
+    (before, after), _ = az.run()
+    assert after == before
+
+
 def test_the_bit_lines_still_work_beside_the_bridge(az):
     az.line("3 6 3 0")
     az.read(MIXER)

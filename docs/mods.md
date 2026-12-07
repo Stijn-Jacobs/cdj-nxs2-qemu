@@ -44,7 +44,7 @@ switched on for another player (in `cdj.conf` or the environment) is left off.
 **Every other player** (CDJ-3000X, XDJ-XZ, XDJ-RX3, XDJ-RR, XDJ-RX2,
 XDJ-1000MK2, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-350, CDJ-900, CDJ-2000)
 has no mod yet. The firmware patches above are code written for one player's
-firmware and verified against it; another player, a Linux one included, needs
+firmware and verified against it; another player needs
 its own. A mod runs only on the players its `mod.conf` lists in `MOD_MODELS`.
 
 Each mod has a page of its own: its knobs and what it patches. `osc` needs a relay on the emulator

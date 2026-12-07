@@ -86,7 +86,7 @@ ACTIONS = {a.name: a for a in [
     *bits("m0x59", [None, None, None, None, ("rotary_push", CONFIRMED), ("load_2", CONFIRMED),
                     ("load_1", CONFIRMED), ("tagtrack", _D)]),
     # TIME MODE: held, AUTO CUE on or off.
-    *bits("m0x5a", [("back", _D), None, None, None, None, ("quantize", _D), None, ("time_mode", _D)]),
+    *bits("m0x5a", [("back", _D), None, None, None, None, ("quantize", _D), None, ("time_mode", CONFIRMED)]),
     *bits("m0x5b", [("menu_utility", _D), ("info", _D), ("taglist", _D), ("browse", CONFIRMED),
                     ("usb2", CONFIRMED), ("usb1", CONFIRMED), ("midi", CONFIRMED), ("rekordbox", CONFIRMED)]),
     # The first change after the player starts only seeds its reference.
@@ -107,11 +107,16 @@ ACTIONS = {a.name: a for a in [
 # The lamps go back to the EUP MCU in the player's TX frame, a 4-byte block a
 # deck (EupMiconTx::formatDeck 0x259af8; the left deck's at frame byte 0, the
 # right deck's at 4), as (byte, mask) in the block. Bound here are the lamps a
-# key press on the VM lit within a second of it; bits 3-0 of byte 1 are the
-# four pad-mode lamps, one lit at a time, in an order not yet pinned down.
+# key press on the VM lit or put out within a second of it, twice where the
+# key toggles.
 LAMPS = {
     "jog_mode": (0x01, 0x80),
     "sync": (0x01, 0x40),
+    "pad_mode_hot_cue": (0x01, 0x08),
+    "pad_mode_beat_loop": (0x01, 0x04),
+    "pad_mode_slip_loop": (0x01, 0x02),
+    "pad_mode_beat_jump": (0x01, 0x01),
+    "master_tempo": (0x03, 0x20),
 }
 
 

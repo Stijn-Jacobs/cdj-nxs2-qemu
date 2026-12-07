@@ -275,7 +275,8 @@ class UnboundAction(Action):
 # MCU each letter is and where each deck's bytes start in it. Ops: hold/rel set
 # and clear the bits of val, w8 assigns a byte, add8 adds to one (stopping at 0
 # and 0xff), w10 a 10-bit field (low byte, then two high bits), w16 a
-# little-endian word, add16 adds to one.
+# little-endian word, add16 adds to one, f<mask> writes val into the bits of the
+# mask (f0x30) and leaves the rest of the byte.
 # midi/<model>_actions.py holds a player's fields as instances of these.
 
 class FrameKey(Action):
@@ -326,6 +327,25 @@ class FrameByte(Action):
     def step(self, delta):
         """The byte moved by `delta`, held at its ends."""
         return f"{self.field}:{int(delta)}:add8"
+
+
+class FrameField(Action):
+    """A selector or slide switch in bits `hi`..`lo` of a byte shared with
+    other controls, with `positions` stops: the stop k of a control that calls
+    at(k / (positions - 1)) writes k and leaves the byte's other bits."""
+
+    def __init__(self, name, field, status, hi, lo, positions):
+        super().__init__(name, status)
+        self.field = field
+        self.mask = (1 << hi + 1) - (1 << lo)
+        self.positions = positions
+
+    def datagram(self, value=0, dur_ms=0):
+        return f"{self.field}:{max(0, min(self.positions - 1, int(value)))}:f0x{self.mask:02x}"
+
+    def at(self, share):
+        """The stop nearest `share` (0-1) of the switch's travel."""
+        return self.datagram(round(share * (self.positions - 1)))
 
 
 class FrameSlider(Action):

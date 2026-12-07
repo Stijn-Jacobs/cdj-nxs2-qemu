@@ -806,6 +806,13 @@ def test_the_cdj2000_lamps_are_the_bits_measured_on_its_panel_frame():
 # -- console faces: a player with its decks and mixer in one unit ----------------
 
 @pytest.mark.parametrize("model", FACE.consoles())
+def test_a_console_face_prints_no_maker_name(model):
+    path = os.path.join(os.path.dirname(FACE.__file__), "faces", model + ".json")
+    with open(path, encoding="utf-8") as f:
+        assert "pioneer" not in f.read().lower()
+
+
+@pytest.mark.parametrize("model", FACE.consoles())
 def test_every_console_control_is_inside_it_and_names_an_action_of_its_player(model):
     from launcher import model as profiles
     import cdj_actions

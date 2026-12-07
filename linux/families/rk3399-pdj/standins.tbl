@@ -69,7 +69,11 @@ udev             /proc/udev_*                 mailbox    dir=/run/cdj
 # 7:6 and 5:4): the mixer MCU, not the player, keeps which of the six effect
 # buttons (0x15 bits 5-0, the player's soundColorFx[0-5]) is selected, so the
 # tap latches their presses itself. Only FILTER (bit 0, the last of the six)
-# is played, its resonance on PARAMETER (0x4e, low bits 0x50 3:2).
+# is played, its resonance on PARAMETER (0x4e, low bits 0x50 3:2); SPACE, DUB
+# ECHO, CRUSH, SWEEP and NOISE pass the sound unchanged. This mixer is a
+# stop-gap imitation of the unit's D810 DSP program (MIXER_CONT_UCOM's AIS
+# image), which computes the faders, EQ, trim and effects on the real unit,
+# and it goes once that program runs in the emulator.
 # vu= publishes the level meters off the same taps: channel 1 is deck 1's
 # post-fader peak, channel 2 is deck 2's, and the summed post-master output is
 # the master L/R, as the app's meters read them (relayed as decks 1, 2 and 3).
@@ -129,6 +133,19 @@ opus_block       -                            patch      at=0x15ee4cc prev=0xf2e
 opus_standby     -                            patch      at=0x1dd8ca0 prev=0xd503201f old=0xa9b37bfd new=0xd65f03c0
 opus_vsync       -                            patch      at=0x1ce5a78 prev=0x910123f4 old=0x90002be1 new=0x17fffffa
 opus_vsync       -                            patch      at=0x1ce5a74 prev=0xd65f03c0 old=0x910123f4 new=0x2f00e408
+#
+# The on-jog display (kinds/joglcd.c). The CDJ-3000X draws its own: it opens
+# the DRM driver "rockchip" and puts 1280x240 XRGB8888 frames on the plane of
+# connector DSI-2, here a device of the stand-in's whose frames go to the panel
+# port. Its frames are a 320x240 picture drawn four times as wide, turned 256
+# pixels to the left (its ring is centred at x 383.5 with a 4:1 radius ratio),
+# so they go as 320x240, turned back.
+joglcd_3000x     /dev/dri/joglcd              joglcd     tag=x3 drm=rockchip connector=DSI-2 mode=1280x240 hz=60 scale=4,1 roll=256
+# The XDJ-AZ has no such device: each deck's MCU draws its display from what
+# the player sends on that deck's link, the artwork among it as a JPEG in
+# 58-byte pieces at byte 0x4c of the TX frames (type 0x33). Without a model
+# of that MCU the stand-in passes the JPEG on and the face draws the rest.
+joglcd_xdjaz     -                            joglcd     tag=az link=0,1 at=0x4c art=0x33
 #
 # rekordbox OneLibrary sticks: the player's key for exportLibrary.db comes
 # from a file each unit is given at the factory, so on media under these

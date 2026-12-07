@@ -86,7 +86,7 @@ skipped when it is already done:
 ./start.sh --app | --no-app     the virtual deck app, or the plain window
 ./start.sh --web [lan]          the deck in a web page as well, this PC or the LAN (CDJ-2000NXS2)
 ./start.sh --service | --no-service   boot into SERVICE MODE or not (CDJ-2000NXS2)
-./start.sh --net                a network card to the internet (XDJ-AZ, CDJ-3000X)
+./start.sh --net                a network card to the internet
 ./start.sh stop                 stop the running decks from another shell
 ./start.sh --dry-run            show what would be started
 ./build.sh [source|patches|main|display|dsp|vm|linux]   one build phase at a time
@@ -135,9 +135,8 @@ has a profile in `models/`.
 
 ### Linux players
 
-The Linux players (see [Platforms](platforms.md#linux-players)) are
-experimental. Each sets up with the same two commands, the XDJ-AZ for
-example:
+A Linux player (see [Platforms](platforms.md#linux-players)) sets up with the
+same two commands, the XDJ-AZ for example:
 
 ```sh
 ./setup.sh --model xdjaz --firmware path/to/XDJAZv200.UPD --key path/to/your.key
@@ -148,15 +147,8 @@ Their updates are encrypted: `--key` takes the key file from your own player.
 Setup reads it only while it unpacks the update, and never copies or stores
 it.
 
-Step 6 asks about sound and a MIDI controller. A controller needs a mapping
-for the player (`midi/mappings/<controller>-<player>.json`; the Roland DJ-202
-has one for the XDJ-AZ): `./start.sh` then runs the bridge on the virtual
-machine's panel port, which also sends the player's lamps back to it.
-
-`./start.sh --net` gives an RK3399 player (the XDJ-AZ, the CDJ-3000X) a
-network card behind QEMU's NAT, so the player reaches the internet for its
-online features; without it the virtual machine has no network. It is not a
-LAN, so it brings no Pro DJ Link.
+`./start.sh --net` gives the player a network card behind QEMU's NAT, so it
+reaches the internet for its online features.
 
 Step 2 builds three things instead of the SH emulators: the virtual machine's
 QEMU (`qemu-system-aarch64`, or `qemu-system-arm` for the i.MX6 players) from
@@ -186,9 +178,7 @@ configuration moved.
 
 Unlike the USB stick (see [Limits](../README.md#limits)), the eMMC image keeps
 what the player writes there, its track caches among it, from one run to the
-next. One Linux player runs per start, with no Pro DJ Link; `./start.sh` says
-which option it leaves out.
-
+next. 
 To take a Linux player off again, delete what setup and start made for it:
 its firmware folder (`extract/<id>/`, with the unpacked root file system, the
 `guest-initrd.cpio` start rebuilds each time and the eMMC image, up to 16 GB
@@ -197,16 +187,10 @@ once the player has filled it), the guest kernel and stand-in in
 build folder (`~/linux-build`, about 3.5 GB, which the guest kernel does not
 need once it is built).
 
-The keys each player has so far are listed under
-[Keyboard](using-the-deck.md#keyboard).
-
 ## Another firmware version, or a modded update
 
-On a Linux player (the RK3399 and i.MX6 players) firmware version matters less,
-so setup takes any official firmware you bring: the version in the table is the
-one we test, and a different official update is unpacked and run with a warning
-that version-specific code may not fully work on it. A file it cannot unpack
-still fails.
+A Linux player takes any official firmware you bring: the version in the table
+is the one we test, and a different one is unpacked and run with a warning.
 
 An SH player is pinned: setup refuses an update file that is not the supported
 version (1.87 for the CDJ-2000NXS2, the table above for the others). To try

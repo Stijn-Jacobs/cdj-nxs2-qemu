@@ -40,6 +40,27 @@ static int shadow_fd = -1;
 static int redraw = 1;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
+/*
+ * Whether two rows hold the same pixels. Not memcmp: the i.MX6 players' C
+ * library compares a byte at a time, and a 1280x800 page took it some 100 ms
+ * of a virtual CPU, so the copy never rested and starved the audio thread.
+ * Eight bytes at a time, four to a test, it is a quarter of that and less. The
+ * rows start word aligned.
+ */
+static int same_row(const uint8_t *a, const uint8_t *b, size_t n)
+{
+    typedef uint64_t __attribute__((may_alias)) word;
+    const word *x = (const word *)a, *y = (const word *)b;
+    size_t i = 0;
+
+    for (; i + 4 <= n / 8; i += 4) {
+        if ((x[i] ^ y[i]) | (x[i + 1] ^ y[i + 1]) | (x[i + 2] ^ y[i + 2]) | (x[i + 3] ^ y[i + 3])) {
+            return 0;
+        }
+    }
+    return !memcmp(a + i * 8, b + i * 8, n - i * 8);
+}
+
 static void copy_row(uint32_t *out, const uint8_t *in, unsigned width, unsigned bpp)
 {
     if (bpp == 32) {
@@ -78,7 +99,7 @@ static void *blit_thread(void *unused)
                 const uint8_t *row = shadow + first + (size_t)y * pitch;
                 uint8_t *last = shown + (size_t)y * real_var.xres * 4;
 
-                if (!redraw && !memcmp(last, row, width * bpp / 8)) {
+                if (!redraw && same_row(last, row, width * bpp / 8)) {
                     continue;
                 }
                 memcpy(last, row, width * bpp / 8);

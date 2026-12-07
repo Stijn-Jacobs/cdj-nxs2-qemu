@@ -266,3 +266,10 @@ def test_platter_period_is_clamped():
     now = _spin(fast, 2)
     fast.datagrams(now)
     assert fast.last_period == 1
+
+
+@pytest.mark.parametrize("hi, lo, positions, share, line", [(7, 6, 3, 0, "m0x5b:0:f0xc0"), (7, 6, 3, 0.5, "m0x5b:1:f0xc0"),
+                                                            (7, 6, 3, 1, "m0x5b:2:f0xc0"), (5, 4, 2, 1, "m0x5b:1:f0x30"),
+                                                            (3, 0, 16, 1, "m0x5b:15:f0x0f")])
+def test_a_field_stop_is_written_into_its_bits_alone(hi, lo, positions, share, line):
+    assert ca.FrameField("sel", "m0x5b", ca.CONFIRMED, hi, lo, positions).at(share) == line

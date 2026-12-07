@@ -467,9 +467,15 @@ MATERIALS = {
     "gunmetal": ((36, 37, 39), 30, False, 0),
     "brushed": ((11, 11, 12), 64, True, 0),
     "hairline": ((20, 20, 21), 40, "across", 0),
+    "pale brushed": ((26, 26, 28), 56, True, 0),
+    "pale hairline": ((30, 30, 32), 44, "across", 0),
     # A perforated grille: dark, with a fine grid of raised dots.
-    "dotted": ((14, 14, 15), 10, False, 0),
+    "dotted": ((20, 20, 22), 10, False, 0),
 }
+
+
+# A metal platter's finish: the grey its spun lobes soften towards.
+PLATTER_WASH = {"silver": (118, 119, 122), "graphite": (52, 53, 56)}
 
 
 class ConsoleArt(FaceArt):
@@ -555,7 +561,8 @@ class ConsoleArt(FaceArt):
 
     def _plate(self, p, box, material, radius):
         x0, y0, x1, y1 = box
-        p.rrect((x0 - 1.5, y0 - 1.5, x1 + 1.5, y1 + 3), radius + 1.5, fill=(1, 1, 2))
+        if material != "dotted":
+            p.rrect((x0 - 1.5, y0 - 1.5, x1 + 1.5, y1 + 3), radius + 1.5, fill=(1, 1, 2))
         if material == "gloss":
             p.gradient(box, (26, 26, 28), ART.GLOSS, radius=radius)
             reach = (y1 - y0) * 0.9
@@ -569,7 +576,8 @@ class ConsoleArt(FaceArt):
             pitch = 0.85 * F.UNITS_PER_MM
             for j in range(int((y1 - y0) / pitch)):
                 for i in range(int((x1 - x0) / pitch)):
-                    p.circle(x0 + (i + 0.5) * pitch, y0 + (j + 0.5) * pitch, pitch * 0.24, fill=(46, 46, 49))
+                    p.circle(x0 + (i + 0.5) * pitch, y0 + (j + 0.5) * pitch, pitch * 0.24, fill=(62, 62, 66))
+            return
         # Its top edge catches the light.
         p.line([(x0 + radius, y0 + 0.8), (x1 - radius, y0 + 0.8)], (74, 76, 80), 0.8)
 
@@ -816,7 +824,11 @@ class ConsoleArt(FaceArt):
             self._sprites[k] = (p.finish(), p.px)
         return self._sprites[k]
 
-    def _k_big(self, p, key, lit, down):
+    def _k_bright(self, p, key, lit, down):
+        """CUE and PLAY with a polished chrome cap, the label in its colour."""
+        self._k_big(p, key, lit, down, polished=True)
+
+    def _k_big(self, p, key, lit, down, polished=False):
         """CUE and PLAY: a grey spun-metal cap, a black gap and its lit ring."""
         cx, cy, r = key.circle
         ring = r * 0.13
@@ -826,10 +838,14 @@ class ConsoleArt(FaceArt):
         p.circle(cx, cy, r, fill=ART._mix(key.color, (255, 255, 255), 0.15) if lit else ART._dim(key.color, 0.42))
         p.circle(cx, cy, r - ring, fill=(4, 4, 5))
         cap = r - ring - 3
-        p.chrome(cx, cy, cap, tint=(-40, -40, -38), lobes=4, spin=10 if down else 0)
-        p.glow((cx - cap, cy - cap, cx + cap, cy + cap), lambda d, c: d.ellipse(p.c(cx, cy, cap), fill=c),
-               (30, 30, 32), 0.3, 0.55, over=True)
-        ink = (150, 151, 154)
+        if polished:
+            p.chrome(cx, cy, cap, tint=(-6, -6, -4), lobes=4, spin=10 if down else 0)
+            ink = ART._dim(key.color, 0.9)
+        else:
+            p.chrome(cx, cy, cap, tint=(-40, -40, -38), lobes=4, spin=10 if down else 0)
+            p.glow((cx - cap, cy - cap, cx + cap, cy + cap), lambda d, c: d.ellipse(p.c(cx, cy, cap), fill=c),
+                   (30, 30, 32), 0.3, 0.55, over=True)
+            ink = (150, 151, 154)
         if key.symbol:
             self._symbol(p, key.symbol, cx, cy, r * 0.16, ink)
         p.text(cx, cy, key.label, key.font, ink, bold=True)
@@ -1114,7 +1130,8 @@ class ConsoleArt(FaceArt):
         if k not in self._sprites:
             # Drawn about the origin, so the decks' jogs of one size share it.
             r = c.at[2]
-            disc = ("rim disc", r, self._domes(c), c.platter, c.rim, c.dome, phase)
+            disc = ("rim disc", r, self._domes(c), c.platter, c.rim, c.dome, c.edge, c.platter_finish, c.recessed,
+                    c.dome_aspect, c.dome_light, phase)
             if disc not in self._sprites:
                 local = dataclasses.replace(c, at=(0, 0, r))
                 p = Painter((-r - 1, -r - 1, r + 1, r + 1), self.scale, self.narrow)
@@ -1134,21 +1151,36 @@ class ConsoleArt(FaceArt):
         cx, cy, r = c.at
         # A bright chrome band round the outside, lit at its lower right.
         p.circle(cx, cy, r, fill=(6, 6, 7))
-        p.chrome(cx, cy, r - 0.4, tint=(-52, -52, -50), lobes=1, spin=10)
-        p.circle(cx, cy, r * 0.966, fill=(6, 6, 7))
-        out, inner = r * 0.96, r * self.platter_edge(c)[1]
-        p.gradient((cx - out, cy - out, cx + out, cy + out), (50, 50, 52), (32, 32, 34), ellipse=True)
+        if c.edge:
+            # A broad silver band round the outside instead.
+            p.chrome(cx, cy, r - 0.4, tint=(-12, -12, -10), lobes=1, spin=10)
+            p.circle(cx, cy, r * (1 - c.edge), fill=(6, 6, 7))
+            out = r * (1 - c.edge) - r * 0.006
+        else:
+            p.chrome(cx, cy, r - 0.4, tint=(-52, -52, -50), lobes=1, spin=10)
+            p.circle(cx, cy, r * 0.966, fill=(6, 6, 7))
+            out = r * 0.96
+        inner = r * self.platter_edge(c)[1]
+        # A dimpled band is grey cast metal; a domed one is black rubber.
+        band = ((86, 86, 89), (58, 58, 61)) if c.recessed else ((50, 50, 52), (32, 32, 34))
+        p.gradient((cx - out, cy - out, cx + out, cy + out), *band, ellipse=True)
         n = self._domes(c)
         step = 360 / n
         mid, depth = (out + inner) / 2, out - inner
         half_len = depth * (c.dome or 0.92) / 2
-        half_wid = min(half_len * 1.3, math.radians(step) * mid * 0.42)
+        half_wid = min(half_len * c.dome_aspect, math.radians(step) * mid * 0.42)
         stud = min(depth * 0.075, half_wid * 0.22)
         for i in range(n):
             a = math.radians(i * step + phase - 90)
             x, y = cx + mid * math.cos(a), cy + mid * math.sin(a)
-            self._bump(p, x, y + depth * 0.04, a, half_len * 1.08, half_wid * 1.06, (14, 14, 15), (18, 18, 19))
-            self._bump(p, x, y, a, half_len, half_wid, (50, 50, 52), (112, 112, 116))
+            if c.recessed:
+                # A hollow: a dark lip where the rim's edge shades its upper
+                # wall, and light caught on the lower wall facing the lamp.
+                self._bump(p, x, y, a, half_len * 1.04, half_wid * 1.04, (30, 30, 32), (30, 30, 32))
+                self._bump(p, x, y + depth * 0.07, a, half_len * 0.95, half_wid * 0.95, (56, 56, 59), (122, 122, 126))
+            else:
+                self._bump(p, x, y + depth * 0.04, a, half_len * 1.08, half_wid * 1.06, (14, 14, 15), (18, 18, 19))
+                self._bump(p, x, y, a, half_len, half_wid, (50, 50, 52), (c.dome_light,) * 2 + (c.dome_light + 4,))
             # A short radial row of studs between each pair of domes.
             b = math.radians((i + 0.5) * step + phase - 90)
             for f in (0.27, 0.73):
@@ -1157,6 +1189,10 @@ class ConsoleArt(FaceArt):
                 p.circle(sx, sy - stud * 0.2, stud * 0.78, fill=(78, 78, 81))
                 p.circle(sx, sy, stud * 0.42, fill=(30, 30, 32))
         p.circle(cx, cy, inner, fill=(4, 4, 5))
+        if c.platter_finish in PLATTER_WASH:
+            # A silver platter sits in a silver collar between it and the
+            # rubber band.
+            p.chrome(cx, cy, inner - r * 0.006, tint=(-34, -34, -32), lobes=1, spin=200)
 
     def _vinyl(self, c):
         """The platter, which looks the same at any angle: black vinyl, its
@@ -1168,13 +1204,13 @@ class ConsoleArt(FaceArt):
             top = r * self.platter_edge(c)[0]
             p = Painter((cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1), self.scale, self.narrow)
             p.circle(cx, cy, top + r * 0.008, fill=(150, 152, 156))
-            silver = c.platter_finish == "silver"
+            silver = c.platter_finish in PLATTER_WASH
             if silver:
                 p.chrome(cx, cy, top, tint=(-40, -40, -38), lobes=5, spin=25)
-                # Spun aluminium under a matt clear coat: the lobes soften
-                # towards one mid grey.
+                # Spun aluminium under a clear coat: the lobes soften towards
+                # one grey, mid for silver, dark for graphite.
                 p.glow((cx - top, cy - top, cx + top, cy + top), lambda d, col: d.ellipse(p.c(cx, cy, top), fill=col),
-                       (118, 119, 122), 0.5, 0.5, over=True)
+                       PLATTER_WASH[c.platter_finish], 0.5, 0.5, over=True)
             else:
                 p.gradient((cx - top, cy - top, cx + top, cy + top), (26, 26, 28), (10, 10, 11), ellipse=True)
             grooves = Image.new("RGBA", p.img.size, (0, 0, 0, 0))
@@ -1259,7 +1295,7 @@ class ConsoleArt(FaceArt):
         image: the jog's `picture` says whether it is the whole display
         (`"panel"`) or the artwork in its middle (`"art"`)."""
         if c.display == "screen" and picture is not None and c.picture == "panel":
-            return self._jog_panel(c, picture)
+            return self._jog_panel(c, picture, frozenset(lit))
         if c.display == "screen":
             return self._jog_screen(c, turns, frozenset(lit), picture)
         step = round(turns * self.JOG_POINTER_STEPS) % self.JOG_POINTER_STEPS
@@ -1311,20 +1347,14 @@ class ConsoleArt(FaceArt):
                          ("SYNC", 228, (156, 156, 156), (250, 250, 250), "sync"),
                          ("SLIP", 312, (144, 45, 60), (250, 40, 40), "slip"))
     JOG_SCREEN_ROLES = tuple(role for *_, role in JOG_SCREEN_LABELS if role)
+    SCREEN_RED = (237, 0, 0)             # the ring round the artwork
+    SCREEN_BLUE = (42, 99, 141)          # the side segments
+    SCREEN_WHITE = (228, 228, 228)       # the ring the pointer runs on
     SCREEN_CORNER = 0.3                  # a square window's corner, a share of its half-width
 
     def _screen_labels(self, c):
         names = c.screen[2]
         return [label for label in self.JOG_SCREEN_LABELS if names is None or label[0] in names]
-
-    def _screen_mask(self, c, r):
-        """paste() arguments that clip a picture of half-width `r` to the window."""
-        if c.screen[0] == "square":
-            return {"radius": r * self.SCREEN_CORNER}
-        return {"ellipse": True}
-    SCREEN_RED = (237, 0, 0)             # the ring round the artwork
-    SCREEN_BLUE = (42, 99, 141)          # the side segments
-    SCREEN_WHITE = (228, 228, 228)       # the ring the pointer runs on
 
     def _jog_screen_base(self, c):
         """The still part of a screen jog's on-jog display, laid out as the
@@ -1370,13 +1400,28 @@ class ConsoleArt(FaceArt):
         lr, a = radius * 0.86, math.radians(deg - 90)
         p.text(cx + lr * math.cos(a), cy + lr * math.sin(a), name, radius * 0.085, ink, bold=True)
 
-    def _jog_panel(self, c, picture):
-        """The player's own picture of the whole display, in the display's circle."""
-        cx, cy, radius, box = self._screen_box(c)
-        p = Painter(box, self.scale, self.narrow)
-        p._paste(lambda w, h: picture.convert("RGBA").resize((w, h), Image.LANCZOS),
-                 box, **self._screen_mask(c, radius))
-        return p.finish(), p.px
+    # The CDJ-3000X's LCD, a 4:3 picture, as a share of the display's radius:
+    # on the unit its half-height is 0.91 of the label ring's radius and its
+    # blue bands reach the display's edge.
+    PANEL_HALF = (1.04, 0.78)
+
+    def _jog_panel(self, c, picture, lit):
+        """The player's own picture of its LCD in the middle of the display,
+        under the printed labels, those whose lamp roles are in `lit` lit (kept
+        until the next picture)."""
+        k = (id(picture), lit)
+        if self._sprites.get(("jog panel", c.at), (None,))[0] != k:
+            cx, cy, radius, _ = self._screen_box(c)
+            hw, hh = (radius * v for v in self.PANEL_HALF)
+            half = max(radius, hw)
+            p = Painter((cx - half, cy - radius, cx + half, cy + radius), self.scale, self.narrow)
+            p.circle(cx, cy, radius, fill=(0, 0, 0))
+            p._paste(lambda w, h: picture.convert("RGBA").resize((w, h), Image.LANCZOS),
+                     (cx - hw, cy - hh, cx + hw, cy + hh))
+            for name, deg, ink, lit_ink, role in self._screen_labels(c):
+                self._jog_label(p, c, name, deg, lit_ink if role in lit else ink)
+            self._sprites[("jog panel", c.at)] = (k, (p.finish(), p.px))
+        return self._sprites[("jog panel", c.at)][1]
 
     def _jog_screen(self, c, turns, lit, art=None):
         """The on-jog display with its pointer, a dark notch in the white ring

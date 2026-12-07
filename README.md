@@ -224,11 +224,8 @@ module's generator also needs the module built again (see [DSP module](docs/dsp-
   sample, and it is currently the most demanding thing you can ask of the
   emulator.
 - **The USB stick is fixed for a run.** Every player boots the stick image
-  setup made (or the one `MEDIA_IMG_SRC` names, on the NXS2 and the Linux
-  players) as a snapshot: what the player writes to it is thrown away when it
+  setup made (or the one `MEDIA_IMG_SRC` names) as a snapshot: what the player writes to it is thrown away when it
   stops, and the stick cannot be pulled or swapped while the player runs.
-- **The Linux players run one at a time, without Pro DJ Link.** Their virtual
-  machine has no network card yet. Touch works on the RK3399 players only so far.
 
 ## Documentation
 

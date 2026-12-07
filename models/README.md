@@ -4,24 +4,24 @@ One file per supported player. The firmware and launch scripts read the
 profile named by `CDJ_MODEL` (or `--model`), so they carry no model specifics
 of their own. The default is `cdj2000nxs2`.
 
-| profile | player | family | update | state |
-|---|---|---|---|---|
-| `cdj2000nxs2.conf` | CDJ-2000NXS2 | SH7724 | v1.87, `C2KNXS2.UPD` | plays |
-| `xdj1000mk2.conf` | XDJ-1000MK2 | SH7724 | v1.45, `XDJ1KMK2.UPD` | supported |
-| `xdj700.conf` | XDJ-700 | SH7724 | v1.15, `XDJ700.UPD` | supported |
-| `xdj1000.conf` | XDJ-1000 | SH7724 | v1.13, `XDJ1000.UPD` | supported |
-| `cdj900nxs.conf` | CDJ-900NXS | SH7724 | v1.31, `C900NXS.UPD` | supported |
-| `cdj2000nxs.conf` | CDJ-2000NXS | SH7763 | v1.44, `C2KNXS.UPD` | supported |
-| `cdj850.conf` | CDJ-850 | SH7263 | v1.13, `C850MAIN.UPD` | experimental |
-| `cdj350.conf` | CDJ-350 | SH7263 | v1.14, `C350MAIN.UPD` | experimental |
-| `cdj900.conf` | CDJ-900 | SH7763 | v4.32, four `C900*.UPD` files | experimental |
-| `cdj2000.conf` | CDJ-2000 | SH7763 | v4.33, four `C2K*.UPD` files | supported |
-| `cdj3000x.conf` | CDJ-3000X | RK3399 | v1.70, `CDJ3000Xv170.UPD` (encrypted: your own key) | experimental |
-| `xdjaz.conf` | XDJ-AZ | RK3399 | v2.00, `XDJAZv200.UPD` (encrypted: your own key) | experimental |
-| `xdjrx3.conf` | XDJ-RX3 | i.MX6 | v1.20, `XDJRX3.UPD` (encrypted: your own key) | experimental |
-| `xdjxz.conf` | XDJ-XZ | i.MX6 | v1.26, `XDJXZ.UPD` (encrypted: your own key) | experimental |
-| `xdjrr.conf` | XDJ-RR | i.MX6 | v1.08, `XDJRR.UPD` (encrypted: your own key) | experimental |
-| `xdjrx2.conf` | XDJ-RX2 | i.MX6 | v1.43, `XDJRX2.UPD` (encrypted: your own key) | experimental |
+| profile | player | family | update |
+|---|---|---|---|
+| `cdj2000nxs2.conf` | CDJ-2000NXS2 | SH7724 | v1.87, `C2KNXS2.UPD` |
+| `xdj1000mk2.conf` | XDJ-1000MK2 | SH7724 | v1.45, `XDJ1KMK2.UPD` |
+| `xdj700.conf` | XDJ-700 | SH7724 | v1.15, `XDJ700.UPD` |
+| `xdj1000.conf` | XDJ-1000 | SH7724 | v1.13, `XDJ1000.UPD` |
+| `cdj900nxs.conf` | CDJ-900NXS | SH7724 | v1.31, `C900NXS.UPD` |
+| `cdj2000nxs.conf` | CDJ-2000NXS | SH7763 | v1.44, `C2KNXS.UPD` |
+| `cdj850.conf` | CDJ-850 | SH7263 | v1.13, `C850MAIN.UPD` |
+| `cdj350.conf` | CDJ-350 | SH7263 | v1.14, `C350MAIN.UPD` |
+| `cdj900.conf` | CDJ-900 | SH7763 | v4.32, four `C900*.UPD` files |
+| `cdj2000.conf` | CDJ-2000 | SH7763 | v4.33, four `C2K*.UPD` files |
+| `cdj3000x.conf` | CDJ-3000X | RK3399 | v1.70, `CDJ3000Xv170.UPD` (encrypted: your own key) |
+| `xdjaz.conf` | XDJ-AZ | RK3399 | v2.00, `XDJAZv200.UPD` (encrypted: your own key) |
+| `xdjrx3.conf` | XDJ-RX3 | i.MX6 | v1.20, `XDJRX3.UPD` (encrypted: your own key) |
+| `xdjxz.conf` | XDJ-XZ | i.MX6 | v1.26, `XDJXZ.UPD` (encrypted: your own key) |
+| `xdjrr.conf` | XDJ-RR | i.MX6 | v1.08, `XDJRR.UPD` (encrypted: your own key) |
+| `xdjrx2.conf` | XDJ-RX2 | i.MX6 | v1.43, `XDJRX2.UPD` (encrypted: your own key) |
 
 The table lists the default first, then the others newest first by `MODEL_RELEASED`.
 
@@ -71,7 +71,8 @@ and how the emulator runs it.
 | `MODEL_APP_FACE` | a model the virtual deck app can draw: the face file in `app/faces/` (`<name>.json`). A model other than a `rig` one supports `app` only with a face |
 | `MODEL_SUPPORTS`, `MODEL_UNSUPPORTED` | what `./start.sh` may be asked for on this player, one word each from `FEATURES` in `launcher/model.py`: `two_decks` (`CDJ_DECKS=2`), `djlink` (`CDJ_DJLINK=1`), `app` (`--app`), `web` (`--web`), `service` (`--service`), `net` (`--net`), `midi` (`CDJ_CONTROLLER`), `snapshot` (`SNAPSHOT`), `stick_image` (`MEDIA_IMG_SRC`), `stick_folder` (`MEDIA_MODE`), `prio` (`PRIO`). Every feature is in exactly one of the two; asked for an unsupported one, start says "<feature> is not supported on the <player>" and starts without it. A Linux family's `family.conf` decides them for the family, and a profile's own lines override it feature by feature |
 | `MODEL_TABLET_PEER` | `1`: the rig also starts `scripts/net/tablet_peer.py` on the Pro DJ Link segment (a player that forwards its browse keys to a tablet until one tells it not to) |
-| `MODEL_IDLE_S`, `MODEL_LOAD_STEPS` | how a `deck` model reaches its snapshot points (`SNAPSHOT=idle\|loaded`): seconds from power-on to the settled screen, then the `;`-separated steps that load a track (`sendkey <key> <ms>`, `key <panel payload>`, `wait <s>`; see `scripts/run/snapshot_deck.py`). The plays `build_dsp_module.sh` profiles load their track with the same steps |
+| `MODEL_IDLE_S`, `MODEL_LOAD_STEPS` | how a `deck` model reaches its snapshot points (`SNAPSHOT=idle\|loaded`): seconds from power-on to the settled screen, then the `;`-separated steps that load a track (`sendkey <key> <ms>`, `key <panel payload>`, `wait <s>`; see `scripts/run/snapshot_deck.py`). The plays `build_dsp_module.sh` profiles load their track with the same steps. A Linux player's steps are `wait <s>`, `click <x> <y>` (a tap on the touch screen), `ctl <unit> <byte> <bit> <0\|1>` (a line on the panel port) and `key <qcode>` (`launcher/vm_snapshot.py`) |
+| `MODEL_IDLE_LIT` | a Linux player only: `<x> <y>` of a pixel that only the settled screen lights, for a player whose loading screen stays unchanged long enough to pass for it |
 | `MODEL_PROFILE_STEPS` | steps of the same kind that a one-window player's profiling play runs as it starts playing (`scripts/run/play_deck.py`), so the DSP module also learns the code that path runs, such as MASTER TEMPO |
 | `MODEL_LISTED` | `no` keeps a player out of the README's tables and the platforms page while it is not ready to be named |
 | `MODEL_SNAPSHOT` | `no` when a saved point of this player would be incomplete; `SNAPSHOT=` is then refused |
