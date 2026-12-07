@@ -72,6 +72,13 @@ class FrameSource:
             self.views = {}
             self.dirty = self.frame is not None
 
+    def pixel(self, x, y):
+        """The screen's (r, g, b) at (x, y), or None before the first frame."""
+        with self.lock:
+            if self.frame is None or not (0 <= x < self.frame.width and 0 <= y < self.frame.height):
+                return None
+            return self.frame.getpixel((x, y))[:3]
+
     def take_frame(self):
         """{view name: scaled screen} when it changed since the last call,
         else None."""
@@ -269,6 +276,9 @@ class Screen:
         src = self.source()
         with src.lock:
             src.dirty = src.frame is not None
+
+    def pixel(self, x, y):
+        return self.source().pixel(x, y)
 
     def pointer(self, x, y, down):
         self.rfb.pointer(x, y, down)

@@ -29,6 +29,18 @@
  *                      also for a pair left out). A side is at unity from its
  *                      own end to the centre and closes towards the far end
  *                      on the faders' law
+ *   trim=<level>,...   optional: a gain on each mix= pair in turn, unity at
+ *                      512, +9 dB at 1023 and the faders' law below the centre
+ *   color=<level>,...  optional: each mix= pair's COLOR knob, for the SOUND
+ *                      COLOR FX after its EQ
+ *   color_fx=<unit>:<byte>:<mask>:<bit>  optional: the SOUND COLOR FX
+ *                      buttons, the bits of mask in that byte of the unit's
+ *                      frame. A press selects its effect and a second press
+ *                      releases it; bit is FILTER, the one effect played: a
+ *                      low-pass left of the COLOR knob's centre, a high-pass
+ *                      right of it
+ *   color_parameter=<level>  optional: the FILTER's resonance, Q 0.7 at 0 to
+ *                      4 at 1023 (1.5 without it)
  *   min_period=<n>     optional: period size requests below n frames are
  *                      raised to n
  *   rate=<Hz>          optional: the rate every rate request is set to
@@ -248,15 +260,21 @@ enum { EQ_HI, EQ_MID, EQ_LOW, EQ_BANDS };
 /* The row's mix= pairs: [<output>:]<first channel>; channels 0-1 of the first output without it. */
 static struct {
     unsigned output, channel;
-    TapLevel fader;
-    TapBand eq[EQ_BANDS];
+    TapLevel fader, trim;
+    TapBand eq[EQ_BANDS], color;
     char side;
     double gain;
-} tap_pair[TAP_PAIRS_MAX] = { { .fader.unit = -1, .eq = { { .level.unit = -1 }, { .level.unit = -1 },
-                                                          { .level.unit = -1 } }, .gain = 1 } };
+} tap_pair[TAP_PAIRS_MAX] = { { .fader.unit = -1, .trim.unit = -1,
+                                .eq = { { .level.unit = -1 }, { .level.unit = -1 }, { .level.unit = -1 } },
+                                .color.level.unit = -1, .gain = 1 } };
 static unsigned tap_pairs = 1;
-static TapLevel tap_master = { .unit = -1 }, tap_xfader = { .unit = -1 };
+static TapLevel tap_master = { .unit = -1 }, tap_xfader = { .unit = -1 }, tap_color_parameter = { .unit = -1 };
 static double tap_master_gain = 1;
+
+/* The SOUND COLOR FX buttons, the last state of their byte, and the selected one's bit (-1 for none). */
+static struct {
+    int unit, at, mask, filter, held, selected;
+} tap_color_fx = { .unit = -1, .selected = -1 };
 
 /* Each pair's samples of the block being tapped, after its EQ and gain:
  * [frame][pair][side]. */
@@ -339,6 +357,59 @@ static void band_set(TapBand *b, int band, int v)
     b->a2 = ((a + 1) - h * (a - 1) * c - k) / a0;
 }
 
+/* TRIM's gain: unity at the centre, +9 dB at full turn, the faders' law to silence below. */
+static double trim_gain(int v)
+{
+    return v < 0 ? 1 : v >= 512 ? pow(10, 9.0 * (v - 512) / 511 / 20) : (v / 512.0) * (v / 512.0);
+}
+
+/* A press of a SOUND COLOR FX button selects its effect, or releases it if it was the one selected. */
+static void color_select(void)
+{
+    int now = tap_color_fx.unit < 0 ? -1 : standin_frame_byte(tap_color_fx.unit, tap_color_fx.at), pressed;
+
+    if (now < 0) {
+        return;
+    }
+    pressed = now & ~tap_color_fx.held & tap_color_fx.mask;
+    tap_color_fx.held = now;
+    for (int bit = 0; bit < 8; bit++) {
+        if (pressed >> bit & 1) {
+            tap_color_fx.selected = tap_color_fx.selected == bit ? -1 : bit;
+        }
+    }
+}
+
+/*
+ * FILTER on a COLOR knob at v, with resonance from PARAMETER at q: the
+ * cookbook low-pass, its corner swept down from 20 kHz to 50 Hz over the left
+ * half of the knob, or high-pass, swept up from 20 Hz to 10 kHz over the right
+ * half, both on a log scale. The centre detent is a few steps wide, and there,
+ * or with FILTER not selected, the channel passes through.
+ */
+static void filter_set(TapBand *b, int key, int v, int q)
+{
+    double t = fabs(v - 512.0) / 511, hz, w, c, s, al, a0;
+    int on = key >= 0 && v >= 0 && fabs(v - 512.0) > 12;
+
+    b->read = key;
+    if (!on) {
+        *b = (TapBand){ .level = b->level, .read = key, .b0 = 1 };
+        return;
+    }
+    hz =v < 512 ? 20000 * pow(50 / 20000.0, t) : 20 * pow(10000 / 20.0, t);
+    hz = hz < 0.45 * pcm_rate ? hz : 0.45 * pcm_rate;
+    w = 2 * M_PI * hz / pcm_rate;
+    c = cos(w);
+    s = sin(w);
+    al = s / (2 * (q < 0 ? 1.5 : 0.7 + 3.3 * q / 1023));
+    a0 = 1 + al;
+    b->b0 = b->b2 = (v < 512 ? 1 - c : 1 + c) / 2 / a0;
+    b->b1 = (v < 512 ? 1 - c : -(1 + c)) / a0;
+    b->a1 = -2 * c / a0;
+    b->a2 = (1 - al) / a0;
+}
+
 static double band_run(TapBand *b, unsigned side, double x)
 {
     double *z = b->z[side], y = b->b0 * x + b->b1 * z[0] + b->b2 * z[1] - b->a1 * z[2] - b->a2 * z[3];
@@ -362,16 +433,24 @@ static double band_run(TapBand *b, unsigned side, double x)
  */
 static void tap_gains(void)
 {
-    int v, x = level_read(&tap_xfader);
+    int v, x = level_read(&tap_xfader), q = level_read(&tap_color_parameter), key, filtering;
 
+    color_select();
+    filtering = tap_color_fx.selected >= 0 && tap_color_fx.selected == tap_color_fx.filter;
     for (unsigned p = 0; p < tap_pairs; p++) {
         v = level_read(&tap_pair[p].fader);
-        tap_pair[p].gain = (v < 0 ? 1 : travel_gain(v)) * side_gain(tap_pair[p].side, x);
+        tap_pair[p].gain = (v < 0 ? 1 : travel_gain(v)) * side_gain(tap_pair[p].side, x) *
+                           trim_gain(level_read(&tap_pair[p].trim));
         for (int b = 0; b < EQ_BANDS; b++) {
             v = level_read(&tap_pair[p].eq[b].level);
             if (tap_pair[p].eq[b].level.unit >= 0 && v != tap_pair[p].eq[b].read) {
                 band_set(&tap_pair[p].eq[b], b, v);
             }
+        }
+        v = level_read(&tap_pair[p].color.level);
+        key = filtering && v >= 0 ? v << 11 | (q & 0x7ff) : -1;
+        if (tap_pair[p].color.level.unit >= 0 && key != tap_pair[p].color.read) {
+            filter_set(&tap_pair[p].color, key, v, q);
         }
     }
     v = level_read(&tap_master);
@@ -383,7 +462,8 @@ static int tap_gained(void)
     int gained = tap_master.unit >= 0 || tap_xfader.unit >= 0;
 
     for (unsigned p = 0; p < tap_pairs; p++) {
-        gained |= tap_pair[p].fader.unit >= 0 || tap_pair[p].eq[0].level.unit >= 0;
+        gained |= tap_pair[p].fader.unit >= 0 || tap_pair[p].eq[0].level.unit >= 0 || tap_pair[p].trim.unit >= 0 ||
+                  tap_pair[p].color.level.unit >= 0;
     }
     return gained;
 }
@@ -398,26 +478,33 @@ static const char *list_next(const char **list)
     return item;
 }
 
-/* Pair p's fader, EQ bands (<hi>/<mid>/<low>) and crossfader side, each the next item of its list. */
-static void pair_levels(unsigned p, const char **fader, const char **eq, const char **side)
+/* The row's per-pair lists, each moved past an item as a pair takes it. */
+typedef struct {
+    const char *fader, *eq, *side, *trim, *color;
+} PairLists;
+
+/* Pair p's fader, EQ bands (<hi>/<mid>/<low>), crossfader side, trim and COLOR, each the next item of its list. */
+static void pair_levels(unsigned p, PairLists *l)
 {
     char bands[128];
-    const char *b = bands, *item = list_next(eq);
+    const char *b = bands, *item = list_next(&l->eq);
 
-    tap_pair[p].fader = level_parse(list_next(fader));
+    tap_pair[p].fader = level_parse(list_next(&l->fader));
+    tap_pair[p].trim = level_parse(list_next(&l->trim));
+    tap_pair[p].color = (TapBand){ .level = level_parse(list_next(&l->color)), .read = -2 };
     snprintf(bands, sizeof(bands), "%.*s", (int)strcspn(item, ","), item);
     for (int i = 0; i < EQ_BANDS; i++) {
         tap_pair[p].eq[i] = (TapBand){ .level = level_parse(b), .read = -2 };
         b += strcspn(b, "/");
         b += *b == '/';
     }
-    tap_pair[p].side = *list_next(side);
+    tap_pair[p].side = *list_next(&l->side);
 }
 
 static void tap_mix(const StandinRow *row)
 {
-    char list[64], faders[128], eqs[320], xfader[64], master[32], *end;
-    const char *fader = faders, *eq = eqs, *side = "";
+    char list[64], faders[128], eqs[320], trims[128], colors[128], xfader[64], master[32], param[32], fx[32], *end;
+    PairLists l = { faders, eqs, "", trims, colors };
 
     if (!standin_arg(row, "fader", faders, sizeof(faders))) {
         faders[0] = 0;
@@ -425,19 +512,32 @@ static void tap_mix(const StandinRow *row)
     if (!standin_arg(row, "eq", eqs, sizeof(eqs))) {
         eqs[0] = 0;
     }
+    if (!standin_arg(row, "trim", trims, sizeof(trims))) {
+        trims[0] = 0;
+    }
+    if (!standin_arg(row, "color", colors, sizeof(colors))) {
+        colors[0] = 0;
+    }
     if (standin_arg(row, "master", master, sizeof(master))) {
         tap_master = level_parse(master);
     }
+    if (standin_arg(row, "color_parameter", param, sizeof(param))) {
+        tap_color_parameter = level_parse(param);
+    }
+    if (standin_arg(row, "color_fx", fx, sizeof(fx)) &&
+        sscanf(fx, "%i:%i:%i:%i", &tap_color_fx.unit, &tap_color_fx.at, &tap_color_fx.mask, &tap_color_fx.filter) != 4) {
+        tap_color_fx.unit = -1;
+    }
     if (standin_arg(row, "xfader", xfader, sizeof(xfader))) {
         tap_xfader = level_parse(xfader);
-        side = xfader;
+        l.side = xfader;
         for (int i = 0; i < 4; i++) {
-            side += strcspn(side, ":");
-            side += *side == ':';
+            l.side += strcspn(l.side, ":");
+            l.side += *l.side == ':';
         }
     }
     if (!standin_arg(row, "mix", list, sizeof(list))) {
-        pair_levels(0, &fader, &eq, &side);
+        pair_levels(0, &l);
         return;
     }
     tap_pairs = 0;
@@ -447,7 +547,7 @@ static void tap_mix(const StandinRow *row)
         if (end == c) {
             break;
         }
-        pair_levels(tap_pairs, &fader, &eq, &side);
+        pair_levels(tap_pairs, &l);
         if (*end == ':') {
             output = channel;
             c = end + 1;
@@ -611,6 +711,9 @@ static int pairs_run(unsigned o, const void *buf, int interleaved, long frames)
                 for (int b = 0; b < EQ_BANDS && tap_pair[p].eq[b].level.unit >= 0; b++) {
                     x = band_run(&tap_pair[p].eq[b], side, x);
                 }
+                if (tap_pair[p].color.level.unit >= 0) {
+                    x = band_run(&tap_pair[p].color, side, x);
+                }
                 pair_block[(i * TAP_PAIRS_MAX + p) * 2 + side] = tap_pair[p].gain * x;
             }
         }
@@ -720,7 +823,7 @@ static void tap_fill(uint8_t *out, const void *buf, int interleaved, long first,
 {
     long taken = n < held_frames ? n : held_frames;
     int copy = tap_pairs == 1 && tap_pair[0].output == 0 && tap_pair[0].gain == 1 && tap_master_gain == 1 &&
-               tap_pair[0].eq[0].level.unit < 0;
+               tap_pair[0].eq[0].level.unit < 0 && tap_pair[0].color.level.unit < 0;
 
     for (long i = 0; i < n; i++) {
         for (unsigned side = 0; side < 2; side++) {

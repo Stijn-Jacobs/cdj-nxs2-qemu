@@ -83,8 +83,11 @@ ACTIONS = {a.name: a for a in [
                     ("pad_mode_slip_loop", _D), ("pad_mode_beat_jump", _D)]),
     *_deck_keys(6, [(f"pad_{i}", _D) for i in range(1, 9)]),
 
+    # Only LOAD 1 loads on the virtual machine: bits 2-0, held 0.15 s or 1 s
+    # on the cursor track, load nothing, so a face loads decks 2-4 through
+    # LOAD_BY_DIALOG instead.
     FrameKey("load_1", "m0x21", 0x08, CONFIRMED),
-    FrameKey("load_2", "m0x21", 0x04, CONFIRMED),
+    FrameKey("load_2", "m0x21", 0x04, _D),
     FrameKey("load_3", "m0x21", 0x02, _D),
     FrameKey("load_4", "m0x21", 0x01, _D),
     FrameKey("shortcut", "m0x21", 0x10, _D),
@@ -117,6 +120,39 @@ ACTIONS = {a.name: a for a in [
     _level("headphones_level", 0x4d, _D),
     _level("color_fx_parameter", 0x4e, _D),
 
+    # The mixer keys, momentary bits the mixer MCU reports at 0x14-0x18. Its
+    # lamps are its own: nothing in MAIN's frame lights them. Of the SOUND
+    # COLOR FX keys only FILTER's bit is decoded; which effect each of the
+    # other four bits picks is a guess.
+    FrameKey("color_fx_space", "m0x15", 0x20, GUESS),
+    FrameKey("color_fx_dub_echo", "m0x15", 0x10, GUESS),
+    FrameKey("color_fx_crush", "m0x15", 0x08, GUESS),
+    FrameKey("color_fx_sweep", "m0x15", 0x04, GUESS),
+    FrameKey("color_fx_noise", "m0x15", 0x02, GUESS),
+    FrameKey("color_fx_filter", "m0x15", 0x01, _D),
+    FrameKey("beat_fx_on", "m0x16", 0x01, _D),
+    FrameKey("beat_fx_beat_down", "m0x14", 0x20, _D),
+    FrameKey("beat_fx_beat_up", "m0x14", 0x10, _D),
+    FrameKey("beat_fx_tap", "m0x14", 0x80, _D),
+    FrameKey("beat_fx_auto_tap", "m0x18", 0x08, _D),
+    FrameKey("fx_quantize", "m0x18", 0x04, _D),
+    FrameKey("fx_freq_hi", "m0x16", 0x08, _D),
+    FrameKey("fx_freq_mid", "m0x16", 0x04, _D),
+    FrameKey("fx_freq_low", "m0x16", 0x02, _D),
+    # BEAT FX CH SELECT: the eight bits are decoded, which channel each picks
+    # is not; the face labels them 3, 1, 2, 4, MIC, CF.A, CF.B, MST in index
+    # order, the order the keys sit on the panel.
+    *[FrameKey(f"beat_fx_ch_{i}", "m0x17", mask, _D)
+      for i, mask in enumerate((0x20, 0x80, 0x40, 0x10, 0x01, 0x08, 0x04, 0x02))],
+    FrameKey("ch1_cue", "m0x14", 0x08, _D),
+    FrameKey("ch2_cue", "m0x14", 0x04, _D),
+    FrameKey("ch3_cue", "m0x14", 0x02, _D),
+    FrameKey("ch4_cue", "m0x14", 0x01, _D),
+    FrameKey("master_cue", "m0x15", 0x40, _D),
+    FrameKey("link_cue", "m0x15", 0x80, _D),
+    FrameKey("talk_over", "m0x18", 0x20, _D),
+    FrameKey("mixer_settings", "m0x18", 0x10, _D),
+
     FrameJog("jog", CONFIRMED, **JOG),
     # The jog converter's first flag, which the jog control keeps as its first
     # state and reports with its own change flag; that it is touch is inferred.
@@ -134,9 +170,11 @@ ACTIONS = {a.name: a for a in [
 # slip, master, master_tempo, sync, quantize, tempo_reset and jog_mode toggle
 # the bits below. loop_in/loop_out/reloop/play/cue light from the deck's loop
 # and transport state, not from a key alone, so they were not seen toggle here.
-# eot is byte 0x03 bit 0x20: it is clear through the body of a track and blinks
-# at ~1 Hz once playback nears the end, the end-of-track warning the real unit
-# flashes on the jog ring.
+# Byte 0x03 bits 5:4 blink with no track loaded and while paused on one (and
+# on the left deck while it plays), so they are no end-of-track signal. Played
+# to its end at normal speed, a track changes nothing in either deck's block
+# through its last 30 s or after it ends: the end-of-track warning is not a
+# lamp here, and the jog ring has no role to flash from.
 LAMPS = {
     "slip": (0x00, 0x03),
     "master_tempo": (0x00, 0x0C),
@@ -149,7 +187,6 @@ LAMPS = {
     "loop_in": (0x02, 0xC0),
     "play": (0x03, 0x03),
     "cue": (0x03, 0x0C),
-    "eot": (0x03, 0x20),
     "jog_mode": (0x04, 0x30),
 }
 
@@ -171,6 +208,16 @@ PAD_LAMPS = {"pad_%d" % i: 0x16 + 4 * (i - 1) for i in range(1, 9)}
 # its `rgb`: the four pad-mode keys and the eight pads. The app reads the three
 # colour bytes there with pad_rgb.
 RGB_LAMPS = {**PAD_MODE_LAMPS, **PAD_LAMPS}
+
+
+# The LOAD keys a face drives through the player's own deck-select dialog: a
+# rotary push on the cursor track raises 'Select Deck To Load', whose DECK 3,
+# 1, 2 and 4 buttons run left to right across the bottom of the touch screen;
+# a touch on the deck's button loads it. Each key's button, in screen pixels.
+LOAD_BY_DIALOG = {"load_2": (798, 652), "load_3": (162, 652), "load_4": (1115, 652)}
+# The dialog takes seconds to rise, longer on a busy host; it is up once its
+# close box shows its blue at this pixel, which is grey in the lists beneath.
+LOAD_DIALOG_MARK = ((1253, 588), (20, 115, 235))
 
 
 def pad_rgb(frame, off):

@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""midi/xdjrx3_actions.py: the XDJ-RX3's frame fields as the app and the keyboard send them."""
+import cdj_actions as ca
+import xdjrx3_actions as rx3
+
+from linux import image
+
+
+def test_the_load_keys_and_browse_section_are_eup_frame_bits():
+    assert rx3.resolve("load_1").hold_datagram() == "m0x5d:0x40:hold"
+    assert rx3.resolve("load_2").hold_datagram() == "m0x5d:0x20:hold"
+    assert rx3.resolve("source").hold_datagram() == "m0x5c:0x80:hold"
+    assert rx3.resolve("rotary_push").hold_datagram() == "m0x5d:0x10:hold"
+    assert rx3.resolve("select_turn").datagram(-2) == "m0x56:-2:add16"
+
+
+def test_play_cue_and_the_pads_are_in_each_decks_sub_block():
+    assert rx3.resolve("play_pause").hold_datagram() == "s0x07:0x40:hold"
+    assert rx3.resolve("cue").hold_datagram() == "s0x07:0x80:hold"
+    assert rx3.resolve("pad_mode_hot_cue").hold_datagram() == "s0x07:0x08:hold"
+    assert rx3.resolve("pad_8").hold_datagram() == "s0x06:0x80:hold"
+
+
+def test_the_deck_keys_and_platter_are_in_each_decks_eup_block():
+    assert rx3.resolve("master_tempo").hold_datagram() == "e0x12:0x04:hold"
+    assert rx3.resolve("loop_out").hold_datagram() == "e0x13:0x01:hold"
+    assert rx3.resolve("jog_touch").hold_datagram() == "e0x10:0x01:hold"
+    assert rx3.resolve("tempo").at(0.5) == "e0x04:8192:w16"
+
+
+def test_the_faders_are_ten_bit_readings():
+    assert rx3.resolve("ch1_fader").at(1.0) == "f0x0e:1023:w10"
+    assert rx3.resolve("ch2_fader").at(0.0) == "f0x12:0:w10"
+    assert rx3.resolve("crossfader").at(0.5) == "f0x16:512:w10"
+    assert rx3.resolve("ch2_eq_mid").at(0.5) == "m0x3a:512:w10"
+
+
+def test_no_two_actions_share_a_bit():
+    keys = [(a.field, a.mask) for a in rx3.ACTIONS.values() if isinstance(a, ca.FrameKey)]
+    assert len(keys) == len(set(keys))
+
+
+def test_the_panel_row_names_every_field_letter_the_actions_use():
+    row = image.standin_table(image.family_dir("imx6-pdj"), ["panel_xdjrx3"]).splitlines()[0]
+    letters = {w.split("=")[0] for w in row.split()[3:]}
+    used = {a.field[0] for a in rx3.ACTIONS.values() if hasattr(a, "field")}
+    assert used <= letters
+
+
+def test_the_idle_frame_centres_both_tempo_sliders():
+    row = image.standin_table(image.family_dir("imx6-pdj"), ["subucom_eup_rx3"]).splitlines()[0]
+    frame = bytes.fromhex(next(w for w in row.split() if w.startswith("idle="))[5:])
+    for block in (0x04, 0x14):
+        assert frame[block:block + 2] == frame[block + 6:block + 8] == b"\x00\x20"
+
+
+def test_each_side_of_the_rx3_plays_from_its_own_hand():
+    table = ca.key_table("xdjrx3").splitlines()
+    assert "45 down kb1 s0x07:0x40:hold" in table and "52 down kb2 s0x07:0x40:hold" in table
+    assert "2 down kb1 m0x5d:0x40:hold" in table and "3 down kb1 m0x5d:0x20:hold" in table

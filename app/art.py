@@ -195,10 +195,12 @@ class Painter:
             return Image.blend(base, ImageChops.add(base, lit, 1.6), 0.5).convert("RGBA")
         self._paste(fill, box, radius)
 
-    def lit(self, box, base, peak, light, radius=0, brushed=False, seed=7):
+    def lit(self, box, base, peak, light, radius=0, brushed=False, seed=7, grain=0):
         """A surface under the face's light: base colour plus `peak` more at
         the light, falling off with distance -- light = (x, y, reach across,
-        reach down) in face units. brushed adds the plate's fine streaks."""
+        reach down) in face units. brushed adds the plate's fine streaks,
+        top to bottom, or side to side if it is "across"; grain a matte
+        finish's speckle of that many levels."""
         lx, ly, rx, ry = light
         x0, y0, x1, y1 = box
 
@@ -215,12 +217,16 @@ class Painter:
             out = Image.composite(hi, lo, mask)
             if brushed:
                 rnd = random.Random(seed)
-                cols = max(1, w // SS)
-                streak = Image.new("L", (cols, 1))
-                streak.putdata([rnd.randint(90, 255) for _ in range(cols)])
+                across = brushed == "across"
+                n = max(1, (h if across else w) // SS)
+                streak = Image.new("L", (1, n) if across else (n, 1))
+                streak.putdata([rnd.randint(90, 255) for _ in range(n)])
                 streak = streak.resize((w, h), Image.NEAREST)
                 streaks = ImageChops.multiply(out, Image.merge("RGB", [streak] * 3))
                 out = Image.blend(out, ImageChops.add(out, streaks, 1.6), 0.5)
+            if grain:
+                speck = Image.effect_noise((max(1, w // SS), max(1, h // SS)), grain).resize((w, h), Image.NEAREST)
+                out = ImageChops.add(out, Image.merge("RGB", [speck] * 3), 1, -128)
             return out.convert("RGBA")
         self._paste(fill, box, radius)
 
@@ -815,8 +821,8 @@ class Art:
                  width=0.8)
         return p.finish(), p.px
 
-    def _bump(self, p, x, y, a, half_len, half_wid):
-        """One pillow of the rim: dark at its edge, lit toward the top."""
+    def _bump(self, p, x, y, a, half_len, half_wid, edge=(30, 31, 34), light=(62, 64, 68)):
+        """One pillow of the rim: `edge` at its edge, `light` toward the top."""
         steps = 10
         for k in range(steps):
             t = k / (steps - 1)
@@ -829,7 +835,7 @@ class Art:
                 u, v = half_len * f * math.cos(tr), half_wid * f * math.sin(tr)
                 pts.append(p.p(x + ox + u * math.cos(a) - v * math.sin(a),
                                y + oy + u * math.sin(a) + v * math.cos(a)))
-            p.d.polygon(pts, fill=_mix((30, 31, 34), (62, 64, 68), t ** 1.2))
+            p.d.polygon(pts, fill=_mix(edge, light, t ** 1.2))
 
     def _stud(self, p, x, y):
         p.circle(x, y, 3.4, fill=(22, 22, 24))

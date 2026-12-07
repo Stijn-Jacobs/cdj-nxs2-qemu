@@ -175,8 +175,8 @@ class Jog:
 class Level:
     """A fader or knob of a player that reads it from a frame field: `pos` is
     its share of the travel, 0 to 1, sent at the field's whole resolution. A
-    `center` fader (a centred tempo slider) snaps to its middle within a
-    detent, as the NXS2-series tempo faders do."""
+    `center` one (a tempo slider, an EQ knob) snaps to its middle within a
+    detent or when moved across it, as the hardware's detent catches it."""
 
     DETENT = 0.015
 
@@ -189,13 +189,31 @@ class Level:
 
     def set(self, pos):
         pos = max(0.0, min(1.0, pos))
-        if self.center and abs(pos - 0.5) < self.DETENT:
+        if self.center and (abs(pos - 0.5) < self.DETENT or (pos - 0.5) * (self.pos - 0.5) < 0):
             pos = 0.5
         self.pos = pos
         datagram = self.action.at(self.pos)
         if datagram != self.sent:
             self.sent = datagram
             self.send(datagram)
+
+
+class DoubleClick:
+    """Tells a second click on the same control at the same spot, soon after
+    the first, from a new one."""
+
+    WINDOW_S = 0.4
+    SLOP_PX = 4
+
+    def __init__(self):
+        self.last = (None, (0, 0), float("-inf"))
+
+    def hit(self, target, pos, now):
+        prev, (px, py), at = self.last
+        double = (target is prev and now - at < self.WINDOW_S
+                  and abs(pos[0] - px) <= self.SLOP_PX and abs(pos[1] - py) <= self.SLOP_PX)
+        self.last = (None, (0, 0), float("-inf")) if double else (target, pos, now)
+        return double
 
 
 class Selector:

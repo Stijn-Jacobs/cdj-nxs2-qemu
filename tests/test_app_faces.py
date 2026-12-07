@@ -814,6 +814,38 @@ def test_a_console_key_holds_its_decks_frame_bit(az_app):
     assert view.sent == ["az2 e2:0x02:hold", "az2 e2:0x02:rel", "az1 m0x21:0x08:hold", "az1 m0x21:0x08:rel"]
 
 
+def test_load_2_pushes_the_selector_then_touches_the_dialogs_deck_2_button(az_app, monkeypatch):
+    import face_view
+    view = az_app.decks[0]
+    touches, mark = [], {"rgb": (60, 60, 60)}
+    monkeypatch.setattr(view.screen, "pointer", lambda x, y, down: touches.append((x, y, down)))
+    monkeypatch.setattr(view.screen, "pixel", lambda x, y: mark["rgb"] if (x, y) == (1253, 588) else None)
+    view.down(middle(view, control(view, "load_2 1")))
+    view.up((0, 0))
+    assert view.sent == ["az1 m0x1f:0x01:hold", "az1 m0x1f:0x01:rel"]
+    now = time.monotonic()
+    view.tick(now)
+    assert touches == []                 # the dialog is still rising
+    mark["rgb"] = (22, 118, 230)         # its close box shows
+    view.tick(now + 1)
+    assert touches == []                 # not while it may still be rising
+    view.tick(now + 1 + face_view.DIALOG_SETTLE_S)
+    view.tick(now + 1 + face_view.DIALOG_SETTLE_S + face_view.DIALOG_TAP_S)
+    assert touches == [(798, 652, True), (798, 652, False)]
+
+
+def test_a_load_dialog_that_never_rises_is_given_up(az_app, monkeypatch):
+    import face_view
+    view = az_app.decks[0]
+    touches = []
+    monkeypatch.setattr(view.screen, "pointer", lambda x, y, down: touches.append((x, y, down)))
+    monkeypatch.setattr(view.screen, "pixel", lambda x, y: (60, 60, 60))
+    view.down(middle(view, control(view, "load_2 1")))
+    view.up((0, 0))
+    view.tick(time.monotonic() + face_view.DIALOG_WAIT_S + 1)
+    assert view.dialog_wait is None and touches == []
+
+
 def test_a_fader_drag_sends_its_reading_at_the_fields_resolution(az_app):
     view = az_app.decks[0]
     fader = control(view, "ch2_fader 1")
@@ -868,6 +900,22 @@ def test_a_console_key_lights_from_its_decks_lamp_frame(az_app):
     assert view.lit == {"play_pause 2"}
     view.link._feed("az2 state pnl " + bytes(0x38).hex())
     view.tick(time.monotonic())
+    assert view.lit == set()
+
+
+def test_a_sound_color_fx_key_stays_lit_until_pressed_again_or_another_takes_over(az_app):
+    view = az_app.decks[0]
+
+    def press(name):
+        view.down(middle(view, control(view, name)))
+        view.up((0, 0))
+
+    press("color_fx_filter 1")
+    assert view.sent == ["az1 m0x15:0x01:hold", "az1 m0x15:0x01:rel"]
+    assert view.lit == {"color_fx_filter 1"}
+    press("color_fx_space 1")
+    assert view.lit == {"color_fx_space 1"}
+    press("color_fx_space 1")
     assert view.lit == set()
 
 
@@ -969,12 +1017,28 @@ def test_the_cdj3000x_jog_is_a_colour_on_jog_screen():
     mid = (screen.width // 2, screen.height // 2)
     assert screen.getpixel(mid)[:3] != (0, 0, 0)
     assert bare.getpixel(mid)[:3] == (0, 0, 0)
-    # Its position ring sweeps with the counter, and the ring light is its own
+    # Its pointer turns with the counter, and the ring light is its own
     # layer, lit while the deck is up.
     top, _ = art.jog_display_sprite(jog, 0.0)
     right, _ = art.jog_display_sprite(jog, 0.25)
     assert top.size == right.size and top.tobytes() != right.tobytes()
     assert art.ring_light_sprite(jog, 2)[0].getbbox()
+
+
+def test_a_screen_jogs_ring_light_sits_at_the_platter_edge_inside_its_rim():
+    import controls as C
+    from face_art import ConsoleArt
+
+    face = FACE.load("xdjaz")
+    jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
+    art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
+    ring, _ = art.ring_light_sprite(jog, 2)
+    mid = ring.width / 2
+    r = jog.at[2] * 0.5
+    assert ring.getpixel((round(mid + r * ConsoleArt.PLATTER), round(mid)))[3] > 80
+    assert ring.getpixel((min(ring.width - 1, round(mid + r * 0.9)), round(mid)))[3] == 0
+    # 24 domes round the rim: the platter repeats every 15 degrees.
+    assert art.JOG_PHASES == 15
 
 
 def test_a_tick_disc_jog_bakes_its_ring_and_centre_into_the_platter():
@@ -1015,8 +1079,11 @@ def test_the_live_primitives_light_meters_leds_rgb_keys_and_the_jog_display():
     pad = control_named(face, "pad_1 1")
     red, at = art.rgb_sprite(pad, (255, 0, 0), False)
     blue, _ = art.rgb_sprite(pad, (0, 0, 255), False)
-    mid = (red.width // 2, red.height // 2)
-    assert red.getpixel(mid)[0] > red.getpixel(mid)[2] and blue.getpixel(mid)[2] > blue.getpixel(mid)[0]
+    # The pad's LED lights its edge: the sprite's brightest pixel is its colour.
+    r, _, b = max(red.convert("RGB").getdata(), key=sum)
+    assert r > b
+    r, _, b = max(blue.convert("RGB").getdata(), key=sum)
+    assert b > r
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
     top, _ = art.jog_display_sprite(jog, 0.0)
     right, _ = art.jog_display_sprite(jog, 0.25)
@@ -1053,6 +1120,17 @@ def test_pads_and_pad_mode_keys_light_in_the_rgb_the_frame_carries(az_app):
     assert view.pad_rgb["pad_mode_hot_cue 1"] == (0, 255, 0) and "pad_mode_hot_cue 1" in view.layers
     # A pad the frame leaves black is unlit: no layer over the body's dark pad.
     assert view.pad_rgb.get("pad_2 1", (0, 0, 0)) == (0, 0, 0) and "pad_2 1" not in view.layers
+
+
+def test_a_pad_at_rest_is_dark_until_the_player_lights_it():
+    from face_art import ConsoleArt
+    import controls as C
+
+    face = FACE.load("xdjaz")
+    art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
+    pad = control_named(face, "pad_1 1")
+    dark, _ = art.rgb_sprite(pad, (0, 0, 0), False)
+    assert all(max(px[:3]) - min(px[:3]) < 12 for px in dark.getdata() if px[3] > 200)
 
 
 def test_a_pad_goes_dark_again_when_the_frame_clears_its_colour(az_app):
@@ -1097,6 +1175,81 @@ def test_the_centred_tempo_fader_snaps_to_its_middle_and_a_plain_fader_does_not(
     assert view.levels["ch1_fader 1"].pos == pytest.approx(0.505, abs=0.01)
 
 
+def test_the_on_jog_display_lights_slip_and_master_from_the_decks_lamps(az_app):
+    import xdjaz_actions
+
+    view = az_app.decks[0]
+    view.link._feed("az1 state pnl " + bytes(0x38).hex())
+    view.tick(time.monotonic())
+    dark = pygame.image.tobytes(view.layers["jog 1 display"][0], "RGBA")
+    frame = bytearray(0x38)
+    for role in ("slip", "master"):
+        byte, mask = xdjaz_actions.LAMPS[role]
+        frame[byte] |= mask & 0xAA
+    view.link._feed("az1 state pnl " + bytes(frame).hex())
+    view.tick(time.monotonic())
+    assert view.jog_step["jog 1"][1] == {"slip", "master"}
+    assert pygame.image.tobytes(view.layers["jog 1 display"][0], "RGBA") != dark
+
+
+def test_eq_trim_and_color_knobs_have_a_centre_detent_unless_the_face_says_not():
+    for name in FACE.consoles():
+        for c in FACE.load(name).controls:
+            if c.shape == FACE.Shape.KNOB and FACE.CENTRED_KNOB.search(c.action):
+                assert c.center, (name, c.name)
+    plain = FACE._control({"action": "ch1_eq_hi", "knob": [1, 1, 1], "center": False})
+    assert not plain.center
+    assert not FACE._control({"action": "master_level", "knob": [1, 1, 1]}).center
+
+
+def test_a_centred_knob_snaps_to_its_middle_near_it_and_when_wheeled_across_it(az_app):
+    view = az_app.decks[0]
+    eq = control(view, "ch1_eq_mid 1")
+    level = view.levels[eq.name]
+    level.set(0.49)
+    assert level.pos == 0.5
+    level.set(0.61)
+    while level.pos > 0.5:
+        view.wheel(middle(view, eq), -1)
+    assert level.pos == 0.5
+    view.wheel(middle(view, eq), -1)
+    assert level.pos < 0.5
+
+
+def test_a_double_click_puts_a_knob_or_fader_back_at_rest_and_sends_it(az_app):
+    view = az_app.decks[0]
+    for name, moved in (("ch1_eq_low 1", 0.0), ("ch1_fader 1", 0.2), ("tempo 1", 0.9)):
+        c = control(view, name)
+        view.levels[name].set(moved)
+        view.sent.clear()
+        for _ in range(2):
+            view.down(middle(view, c, moved))
+            view.up((0, 0))
+        assert view.levels[name].pos == c.rest, name
+        assert view.sent[-1].endswith(" " + view.player.resolve(c.action).at(c.rest)), name
+
+
+def test_a_second_click_elsewhere_or_late_is_no_double_click():
+    import controls as C
+
+    click = C.DoubleClick()
+    assert not click.hit("knob", (10, 10), 1.0)
+    assert not click.hit("knob", (30, 10), 1.1)
+    assert not click.hit("knob", (30, 10), 2.0)
+    assert click.hit("knob", (31, 11), 2.2)
+    assert not click.hit("knob", (31, 11), 2.3)
+
+
+def test_a_double_click_on_a_cdj_tempo_slider_centres_it(app):
+    deck = app.decks[0]
+    x, top, bottom = deck.face.slider[:3]
+    at = (x * deck.scale, (top + (bottom - top) * 0.9) * deck.scale)
+    for _ in range(2):
+        deck.down(at)
+        deck.up((0, 0))
+    assert deck.slider.pos == 0.5 and deck.sent[-2:] == ["0x04:128:0:lvl", "0x05:0:0:lvl"]
+
+
 def test_the_jog_centre_display_is_host_drawn_over_the_platter_when_the_deck_is_up(az_app):
     view = az_app.decks[0]
     assert "jog 1 display" not in view.layers       # nothing published yet
@@ -1108,41 +1261,33 @@ def test_the_jog_centre_display_is_host_drawn_over_the_platter_when_the_deck_is_
     assert order.index("jog 1 display") > order.index("jog 1")
 
 
-def test_the_az_jog_is_a_screen_with_an_eot_flash_ring():
+def test_the_az_jog_is_a_screen_with_a_ring_light():
     import controls as C
     from face_art import ConsoleArt
 
     face = FACE.load("xdjaz")
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
-    assert jog.display == "screen" and jog.ring == "white" and jog.flash == "eot"
+    assert jog.display == "screen" and jog.ring == "white"
     art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
-    # The LCD's position ring sweeps with the counter.
+    # The pointer turns with the counter.
     top, _ = art.jog_display_sprite(jog, 0.0)
     right, _ = art.jog_display_sprite(jog, 0.25)
     assert top.size == right.size and top.tobytes() != right.tobytes()
-    # The ring light is its own layer, brighter on the end-of-track blink.
     lit, _ = art.ring_light_sprite(jog, 2)
-    flash, _ = art.ring_light_sprite(jog, 3)
-    assert lit.size == flash.size and lit.tobytes() != flash.tobytes()
+    assert lit.getbbox()
 
 
-def test_the_az_jog_ring_lights_white_and_flashes_at_end_of_track(az_app):
+def test_the_az_jog_ring_lights_white_and_stays_steady_through_the_deck_blink(az_app):
     view = az_app.decks[0]
     view.link._feed("az1 state pnl " + bytes(0x38).hex())
     view.tick(time.monotonic())
     assert view.jog_ring_white["jog 1"] == 2
     order = list(view.layers)
     assert order.index("jog 1") < order.index("jog 1 ring") < order.index("jog 1 display")
-    steady = pygame.image.tobytes(view.layers["jog 1 ring"][0], "RGBA")
 
     frame = bytearray(0x38)
-    frame[0x03] = 0x20                   # the eot bit set: the ring brightens
+    frame[0x03] = 0x2a                   # playing, with byte 3's ever-present blink on
     view.link._feed("az1 state pnl " + bytes(frame).hex())
-    view.tick(time.monotonic())
-    assert view.jog_ring_white["jog 1"] == 3
-    assert pygame.image.tobytes(view.layers["jog 1 ring"][0], "RGBA") != steady
-
-    view.link._feed("az1 state pnl " + bytes(0x38).hex())
     view.tick(time.monotonic())
     assert view.jog_ring_white["jog 1"] == 2
 

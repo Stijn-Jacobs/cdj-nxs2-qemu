@@ -1,0 +1,12 @@
+# The XDJ-RX3's EUP panel MCU idle frame (/dev/subucom_spi1.0), up to 0x54;
+# the rest is zero. The mixer bytes are rx-eup.hex's. Each deck's block (deck
+# 1 at 0x04, deck 2 at 0x14) holds its tempo slider at +0 and the slider's
+# centre at +6, 16-bit little-endian, both at 0x2000: tempo 0.00 % with the
+# slider free to move either way (the player reads (0x3ff0 - slider) /
+# (0x3ff0 - centre), so a zero centre leaves only the minus half).
+00 00 00 00 00 20 00 00  00 00 00 20 00 00 00 00
+00 00 00 00 00 20 00 00  00 00 00 20 00 00 00 00
+00 00 00 00 00 02 00 02  00 02 00 02 00 00 00 02
+00 00 00 80 00 02 00 02  00 02 00 02 00 00 00 02
+00 00 00 80 00 00 00 00  00 00 ff 03 00 00 00 00
+00 00 00 02

@@ -90,7 +90,7 @@ def test_the_player_menu_groups_by_series_and_takes_a_number(tmp_path, monkeypat
     out = capsys.readouterr().out
     heads = [h for h, _ in groups]
     assert heads[0] == "CDJ"  # the default player's series leads
-    assert set(("CDJ", "XDJ", "OPUS", "DJS")) <= set(heads)
+    assert set(("CDJ", "XDJ", "OPUS")) <= set(heads)
     assert out.index("CDJ") < out.index("XDJ")
 
 

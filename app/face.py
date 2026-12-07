@@ -24,7 +24,9 @@ the action of the player's own (midi/<actions>_actions.py) it drives and the
 deck it drives it for, and the shape it has on the panel: a key (`rect` or
 `circle`), a `knob`, a `fader` (from the end that reads 0 to the full one), a
 `jog` or an `encoder`. A key with a `lamp` lights while the player's LAMPS role
-of that name is on in its deck's lamp frame.
+of that name is on in its deck's lamp frame. Keys sharing a `group` are lit
+by the face instead, for lamps the player does not drive: a press lights the
+key and puts out the group's others, a second press puts it out.
 
 The console format, every length in millimetres from the chassis' top left
 and every text size in face units (3 a millimetre; 6-8 reads like the
@@ -46,13 +48,17 @@ hardware's print):
                         plate, or in a printed outline
   recesses              [x0, y0, x1, y1]: a stadium well a key pair sits in
   meters                [x0, y0, x1, y1, n], or {"box": [...], "segments": n,
-                        "level": role, "deck": d}: n LED segments along the
-                        long side, green to red, lit up to the share of
-                        full scale the player's `level` role reads
+                        "level": role, "deck": d, "split": [g, a, r]}: n LED
+                        segments along the long side, green to red (g green,
+                        a amber, r red where `split` says), lit up to the
+                        share of full scale the player's `level` role reads
   leds                  {"circle": [cx, cy, r] or "rect": [...], "color": c,
                         "lamp": role, "deck": d, "rest": 0-2}: a status
                         light, off, dim or on at the level its role reads
-  ports                 [x0, y0, x1, y1]: a USB-A socket
+  ports                 [x0, y0, x1, y1]: a USB-A socket in a chrome frame,
+                        or {"box": [...], "kind": k, "led": colour}: kind
+                        "dark" a USB-A socket in a dark square well, "c" a
+                        USB-C socket; `led` a lamp bar under it
   strips                [x0, y0, x1, y1]: a touch strip
 
 A control is drawn by its shape and `kind`:
@@ -65,7 +71,12 @@ A control is drawn by its shape and `kind`:
                         takes its light's colour from that role instead, as
                         the player sends it (a pad's three colour bytes).
   knob                  [cx, cy, r]: a knurled cap with a pointer, its scale
-                        of dots; kind `color` is the large silver-topped one.
+                        of dots; kind `color` is the large knurled chrome
+                        one, `skirt` a black top in a bright silver skirt
+                        (EQ, LEVEL), `grey` a grey cap (TRIM).
+                        `center` true gives it a centre detent: it snaps to
+                        its middle when moved near or across it. EQ, TRIM
+                        and COLOR knobs have one unless it says false.
   fader                 its line and `cap` [across, along]; `ticks` n lines
                         across it, `numbers` printed beside them from the 0
                         end; kind `tempo` is a tempo slider in the NXS2's
@@ -74,22 +85,25 @@ A control is drawn by its shape and `kind`:
   jog, encoder          [cx, cy, r]: the platter in its surround, an
                         endless knob. A jog with `display` shows its centre
                         display lit: `true` draws the NXS2's tick disc with a
-                        pointer, `"screen"` a colour LCD (a position ring that
-                        sweeps with the platter counter over a centre area).
-                        One with `ring` ("white" or "red") has a ring light;
-                        on a `"screen"` jog a `flash` lamp role blinks it
-                        bright while that role's bit is set (the end-of-track
-                        warning), otherwise it stays lit.
+                        pointer, `"screen"` a colour on-jog display (its
+                        printed ring of mode labels, an artwork tile and a
+                        pointer that turns with the platter counter). One
+                        with `ring` ("white" or "red") has a ring light.
+                        A screen jog, or one with `dimples` n, has the newer
+                        rim: n rubber domes (24 unless it says), its ring
+                        light at the platter's edge and a grooved platter.
 Every knob and fader starts at `rest`, its share of its travel (0-1), drawn
 and held there until it is moved, so it should be where the player's own
-idle reading puts it. A control without an `action` is drawn but does
-nothing: a part the player has but the face does not drive yet.
+idle reading puts it; a double-click puts it back there. A control without
+an `action` is drawn but does nothing: a part the player has but the face
+does not drive yet.
 """
 
 import enum
 import importlib
 import json
 import os
+import re
 from dataclasses import dataclass
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -227,8 +241,9 @@ class Control:
     ring: str = ""                  # a jog's ring light, lit: white or red
     display: object = False         # a jog's centre display: True (tick disc) or "screen" (LCD)
     rgb: str = ""                   # the role whose colour bytes light a key
-    center: bool = False            # a fader that rests and snaps to its middle
-    flash: str = ""                 # a screen jog's ring blinks while this lamp role is set
+    center: bool = False            # a knob or fader that snaps to its middle
+    dimples: int = 0                # a jog rim's domes, where it is the newer rim
+    group: str = ""                 # keys of which the face lights the one last chosen
 
     @property
     def name(self):
@@ -272,6 +287,14 @@ class Meter:
     segments: int
     level: str = ""                 # the role whose reading lights it
     deck: int = 1
+    split: tuple = ()               # green, amber and red segments, bottom up
+
+
+@dataclass
+class Port:
+    box: tuple
+    kind: str = "a"                 # a: USB-A in chrome; dark: USB-A in a dark well; c: USB-C
+    led: str = ""                   # the colour of the lamp bar under it
 
 
 @dataclass
@@ -355,16 +378,22 @@ def _units(values):
     return tuple(v * UNITS_PER_MM for v in values)
 
 
+# The knobs with a centre detent on the hardware, by action: the channel and
+# master EQs, TRIM and COLOR.
+CENTRED_KNOB = re.compile(r"_(eq_(hi|mid|low)|trim|color)$")
+
+
 def _control(c):
     shape = next(s for s in Shape if s.value in c)
+    centred = shape == Shape.KNOB and bool(CENTRED_KNOB.search(c.get("action", "")))
     kind = c.get("kind", "rect" if shape in (Shape.RECT, Shape.CIRCLE) else "")
     return Control(c.get("action", ""), c.get("deck", 1), shape, _units(c[shape.value]), label=c.get("label", ""),
                    kind=kind, color=c.get("color", ""), symbol=c.get("symbol", ""),
                    font=c.get("font", 9), lamp=c.get("lamp", ""), rest=c.get("rest", 0.0),
                    cap=_units(c.get("cap", Control.cap)), ticks=c.get("ticks", 0),
                    numbers=tuple(c.get("numbers", ())), ring=c.get("ring", ""),
-                   display=c.get("display", False), rgb=c.get("rgb", ""), center=c.get("center", False),
-                   flash=c.get("flash", ""))
+                   display=c.get("display", False), rgb=c.get("rgb", ""), center=c.get("center", centred),
+                   dimples=c.get("dimples", 0), group=c.get("group", ""))
 
 
 def _plate(p):
@@ -375,8 +404,15 @@ def _plate(p):
 
 def _meter(m):
     if isinstance(m, dict):
-        return Meter(_units(m["box"]), m["segments"], m.get("level", ""), m.get("deck", 1))
+        return Meter(_units(m["box"]), m["segments"], m.get("level", ""), m.get("deck", 1),
+                     tuple(m.get("split", ())))
     return Meter(_units(m[:4]), m[4])
+
+
+def _port(p):
+    if isinstance(p, dict):
+        return Port(_units(p["box"]), p.get("kind", "a"), p.get("led", ""))
+    return Port(_units(p))
 
 
 def _word(t, size=7.5):
@@ -399,7 +435,7 @@ def _load_console(d):
         meters=[_meter(m) for m in d.get("meters", [])],
         leds=[Led(_units(e.get("circle") or e["rect"]), e.get("color", "white"), e.get("lamp", ""),
                   e.get("deck", 1), LampLevel(e.get("rest", 0))) for e in d.get("leds", [])],
-        ports=[_units(box) for box in d.get("ports", [])], strips=[_units(box) for box in d.get("strips", [])],
+        ports=[_port(p) for p in d.get("ports", [])], strips=[_units(box) for box in d.get("strips", [])],
         name=_units(d["name"][:2]) + (d["name"][2],) if "name" in d else None)
 
 

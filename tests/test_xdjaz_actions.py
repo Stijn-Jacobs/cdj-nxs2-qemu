@@ -41,16 +41,13 @@ def test_the_az_actions_come_through_the_model_seam():
 
 def test_each_lamp_masks_one_2_bit_level_in_the_first_five_block_bytes():
     for role, (byte, mask) in az.LAMPS.items():
-        if role == "eot":               # a single-bit blink, not a 2-bit LED level
-            continue
         assert byte < 5 and mask in (0x03, 0x0C, 0x30, 0xC0), role
 
 
-def test_the_eot_lamp_is_the_single_end_of_track_blink_bit():
-    # Byte 0x03 bit 0x20, clear through a track and blinking ~1 Hz near its end;
-    # it shares the byte with play and cue but none of their bits.
-    assert az.LAMPS["eot"] == (0x03, 0x20)
-    assert not (0x20 & (az.LAMPS["play"][1] | az.LAMPS["cue"][1]))
+def test_no_lamp_role_reads_the_byte_3_blink():
+    # Byte 0x03 bits 5:4 blink with no track and while paused on one, so no
+    # role may read them as a lamp.
+    assert all(not (byte == 0x03 and mask & 0x30) for byte, mask in az.LAMPS.values())
 
 
 def test_a_players_actions_are_found_by_its_model_id():
@@ -133,3 +130,25 @@ def test_rgb_lamps_maps_each_pad_and_pad_mode_role_to_its_block_offset():
     assert az.RGB_LAMPS == {**az.PAD_MODE_LAMPS, **az.PAD_LAMPS}
     assert len(az.RGB_LAMPS) == 12 and az.RGB_LAMPS["pad_1"] == 0x16
     assert az.RGB_LAMPS["pad_mode_hot_cue"] == 0x06
+
+
+@pytest.mark.parametrize("name, field, mask", [
+    ("color_fx_filter", "m0x15", 0x01), ("color_fx_space", "m0x15", 0x20), ("beat_fx_on", "m0x16", 0x01),
+    ("beat_fx_tap", "m0x14", 0x80), ("fx_freq_hi", "m0x16", 0x08), ("beat_fx_ch_0", "m0x17", 0x20),
+    ("beat_fx_ch_7", "m0x17", 0x02), ("ch1_cue", "m0x14", 0x08), ("link_cue", "m0x15", 0x80),
+    ("talk_over", "m0x18", 0x20), ("mixer_settings", "m0x18", 0x10)])
+def test_the_mixer_keys_hold_their_bit_in_the_mixer_frame(name, field, mask):
+    key = az.resolve(name)
+    assert key.hold_datagram() == f"{field}:0x{mask:02x}:hold"
+    assert key.release_datagram() == f"{field}:0x{mask:02x}:rel"
+
+
+def test_no_two_mixer_keys_share_a_bit():
+    bits = [(a.field, a.mask) for a in az.ACTIONS.values() if isinstance(a, ca.FrameKey) and a.field.startswith("m")]
+    assert len(bits) == len(set(bits))
+
+
+def test_the_beat_fx_level_and_colour_fx_parameter_read_their_decoded_bytes():
+    assert az.resolve("beat_fx_level_depth").field == "m0x45"
+    assert az.resolve("color_fx_parameter").field == "m0x4e"
+    assert [az.resolve(f"ch{n}_color").field for n in range(1, 5)] == ["m0x3d", "m0x3e", "m0x3f", "m0x40"]

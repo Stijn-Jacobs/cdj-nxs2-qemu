@@ -6,7 +6,8 @@ later ones and clips at full scale, and a pair the first output does not have
 is left out. fader= and master= scale the pairs by 10-bit controls read live
 from a sub-MCU frame, and leave the tap as it was while that link is closed;
 eq= filters each pair by its three EQ knobs and xfader= scales it by its side
-of the crossfader."""
+of the crossfader; trim= scales it by its TRIM, and color= runs it through the
+SOUND COLOR FX FILTER once color_fx= has seen FILTER pressed."""
 import math
 import os
 import shutil
@@ -220,3 +221,78 @@ def test_the_crossfader_scales_each_deck_by_its_side(tap, top, low, deck1, deck2
 def test_a_pair_left_out_of_the_crossfader_goes_through(tap):
     levels = ("mix=0,2", "xfader=3:0x0f:0x10:0:A")
     assert tap(FLOAT_LE, 4, [[0.5, 0, 0, 0.5]], *levels, frame=[(3, 0x0f, 0xff), (3, 0x10, 3)]) == [[0, 0.5]]
+
+
+# The XDJ-AZ's TRIM and SOUND COLOR FX: per channel n TRIM at 0x24 + 5(n-1)
+# (low bits 0x28 + 5(n-1) at 7:6), COLOR at 0x3c + n (low bits 0x41), the six
+# SOUND COLOR FX buttons at 0x15 bits 5-0 with FILTER at bit 0, PARAMETER at
+# 0x4e (low bits 0x50 3:2).
+AZ_FX = AZ_EQ + ("trim=3:0x24:0x28:6,3:0x29:0x2d:6", "color=3:0x3d:0x41:6,3:0x3e:0x41:4",
+                 "color_fx=3:0x15:0x3f:0", "color_parameter=3:0x4e:0x50:2")
+AZ_FX_REST = AZ_EQ_REST + [(3, at, 0x80) for at in (0x24, 0x29, 0x3d, 0x3e, 0x4e)]
+PRESS_FILTER = ["f 3 0x15 1", [0, 0, 0, 0], "f 3 0x15 0"]
+
+
+def _fx_db(tap, hz, frame, deck=1, before=(), frames=4410):
+    """As _sine_db, through the AZ_FX row, after the lines in before."""
+    rows = list(before)
+    for i in range(frames):
+        v = 0.25 * math.sin(2 * math.pi * hz * i / RATE)
+        rows.append([v, v, 0, 0] if deck == 1 else [0, 0, v, v])
+    out = tap(FLOAT_LE, 4, rows, *AZ_FX, frame=frame)[-(frames // 2):]
+    rms = math.sqrt(sum(l * l for l, _ in out) / len(out))
+    return 20 * math.log10(max(rms, 1e-12) / (0.25 / math.sqrt(2)))
+
+
+def test_trim_and_color_at_rest_pass_the_tap_through(tap):
+    frames = [[0.5, -0.25, 0.125, 0.125], [0.1, 0.2, -0.3, 0.4]]
+    assert tap(FLOAT_LE, 4, PRESS_FILTER + frames, *AZ_FX, frame=AZ_FX_REST)[1:] == [[0.625, -0.125], [-0.2, 0.6]]
+
+
+@pytest.mark.parametrize("top, low, gain", [(0xff, 0xc0, 10 ** (9 / 20)), (0x40, 0, 0.25), (0, 0, 0)],
+                         ids=["full", "quarter", "bottom"])
+def test_trim_scales_only_its_own_channel(tap, top, low, gain):
+    frame = AZ_FX_REST + [(3, 0x24, top), (3, 0x28, low)]
+    left, right = tap(FLOAT_LE, 4, [[0.1, 0, 0, 0.1]], *AZ_FX, frame=frame)[0]
+    assert left == pytest.approx(0.1 * gain, rel=1e-5, abs=1e-9) and right == pytest.approx(0.1)
+
+
+def test_color_does_nothing_until_filter_is_selected(tap):
+    assert abs(_fx_db(tap, 1000, AZ_FX_REST + [(3, 0x3d, 0)])) < 0.01
+
+
+def test_filter_left_is_a_low_pass_closing_as_the_knob_turns(tap):
+    half_left = AZ_FX_REST + [(3, 0x3d, 0x40)]
+    assert abs(_fx_db(tap, 200, half_left, before=PRESS_FILTER)) < 2
+    assert _fx_db(tap, 5000, half_left, before=PRESS_FILTER) < -20
+    assert _fx_db(tap, 1000, AZ_FX_REST + [(3, 0x3d, 0)], before=PRESS_FILTER) < -40
+
+
+def test_filter_right_is_a_high_pass(tap):
+    full_right = AZ_FX_REST + [(3, 0x3d, 0xff), (3, 0x41, 0xc0)]
+    assert _fx_db(tap, 200, full_right, before=PRESS_FILTER) < -30
+    assert abs(_fx_db(tap, 16000, full_right, before=PRESS_FILTER)) < 4
+
+
+def test_filter_at_the_centre_detent_passes_through(tap):
+    assert abs(_fx_db(tap, 1000, AZ_FX_REST + [(3, 0x3d, 0x81)], before=PRESS_FILTER)) < 0.01
+
+
+def test_filter_shapes_only_the_channel_whose_color_is_turned(tap):
+    ch1_left = AZ_FX_REST + [(3, 0x3d, 0)]
+    assert abs(_fx_db(tap, 1000, ch1_left, deck=2, before=PRESS_FILTER)) < 0.01
+    assert _fx_db(tap, 1000, AZ_FX_REST + [(3, 0x3e, 0)], deck=2, before=PRESS_FILTER) < -40
+
+
+@pytest.mark.parametrize("second", ["f 3 0x15 1", "f 3 0x15 0x20"], ids=["filter again", "space"])
+def test_a_second_press_or_another_effect_releases_filter(tap, second):
+    before = PRESS_FILTER + [[0, 0, 0, 0], second, [0, 0, 0, 0], "f 3 0x15 0"]
+    assert abs(_fx_db(tap, 1000, AZ_FX_REST + [(3, 0x3d, 0)], before=before)) < 0.01
+
+
+def test_parameter_raises_the_filters_resonance(tap):
+    # Half left the corner is 1 kHz: there the cookbook filter's gain is Q.
+    low_q = _fx_db(tap, 1000, AZ_FX_REST + [(3, 0x3d, 0x40), (3, 0x4e, 0)], before=PRESS_FILTER)
+    high_q = _fx_db(tap, 1000, AZ_FX_REST + [(3, 0x3d, 0x40), (3, 0x4e, 0xff), (3, 0x50, 0x0c)], before=PRESS_FILTER)
+    assert low_q == pytest.approx(20 * math.log10(0.7), abs=1)
+    assert high_q == pytest.approx(20 * math.log10(4), abs=1)

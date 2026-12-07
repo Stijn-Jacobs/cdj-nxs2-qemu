@@ -102,8 +102,7 @@ ACTIONS = {a.name: a for a in [
 # deck, inside the 0x74-byte EUP TX frame (deck byte 0x04 on, deck 2's block
 # 0x34 bytes further; EupMiconTx::formatDeck 0x26bd70, getDataFormatSize
 # 0x26ca28). The stand-in relays each block back as the deck's `pnl` state with
-# the panel row's lamps= arg, so LAMPS and PAD_COLOURS offsets are from the
-# block start.
+# the panel row's lamps= arg, so LAMPS offsets are from the block start.
 #
 # The block (formatDeck, deck 2's object block 0x34 bytes on from deck 1's):
 #   +0x00..0x2f   twelve full-colour LEDs, 4 bytes each (setFullColorLed
@@ -122,16 +121,6 @@ ACTIONS = {a.name: a for a in [
 #                 be captured to tie the bits to names. PLAY/CUE are on the jog
 #                 assembly, driven on the jog-CPU frame, not here.
 #
-# PAD_COLOURS: role -> the 4-byte colour LED's offset in the block. The pads
-# render lit/colour from (block[off+1], block[off+2], block[off+3]) = (B, G, R).
-PAD_COLOURS = {
-    "pad_mode_hot_cue": 0x00,
-    "pad_mode_beat_loop": 0x04,
-    "pad_mode_slip_loop": 0x08,
-    "pad_mode_beat_jump": 0x0c,
-    **{f"pad_{i}": 0x10 + 4 * (i - 1) for i in range(1, 9)},
-}
-
 # role -> (byte, mask) in the block, as midi/leds.py lamp_lit reads it. The
 # eight status bits in byte 0x32 are left unbound: their roles are not yet
 # known (see above) and the project wires only lamps the firmware is measured

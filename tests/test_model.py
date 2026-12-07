@@ -225,7 +225,7 @@ def test_the_xdjrx_keeps_its_player_and_settings_in_their_own_tarballs():
     assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs", "bootlogo"])
     assert m.linux_rootfs == ["images/rootfs.cramfs:/", "images/pioneer.tar.gz:/root", "images/gui.tar.gz:/root/gui",
                               "images/data.tar.gz:/root/rbp", "images/user.tar.gz:/root/user"]
-    assert (m.player, m.board_revision, m.screen) == ("/root/pioneer/rbp", "63612", "800x480")
+    assert (m.player, m.board_revision, m.screen) == ("/root/pioneer/rbp -b 512", "63612", "800x480")
     assert "touch" not in m.standins
 
 

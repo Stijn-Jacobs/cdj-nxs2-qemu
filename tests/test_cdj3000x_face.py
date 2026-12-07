@@ -84,11 +84,35 @@ def test_a_wheel_up_over_the_selector_moves_up_the_list(x3_app):
     assert view.sent == ["x31 e0x12:-1:add16"]
 
 
-def test_time_mode_is_drawn_but_sends_nothing(x3_app):
+def test_the_3000x_has_two_usb_ports_and_no_sd_slot_or_time_mode_key():
+    face = FACE.load("cdj3000x")
+    assert [p.kind for p in face.ports] == ["dark", "c"]
+    assert not any(c.action == "time_mode_auto_cue" for c in face.controls)
+    assert not any(t[2] in ("SD", "TIME MODE", "UTILITY", "MULTI PLAYER") for t in face.printed)
+
+
+def test_the_usb_ports_and_quantize_and_slip_stack_left_of_the_screen():
+    face = FACE.load("cdj3000x")
+    ys = [control_at(face, a)[1] for a in ("usb_stop", "quantize", "slip_mode")]
+    assert ys == sorted(ys)
+    assert all(control_at(face, a)[2] < face.screen[0] for a in ("usb_stop", "quantize", "slip_mode"))
+
+
+def test_the_vinyl_cdj_window_lights_vinyl_with_the_jog_mode_lamp(x3_app):
     view = x3_app.decks[0]
-    view.down(middle(view, control(view, "time_mode_auto_cue")))
-    view.up((0, 0))
-    assert view.sent == []
+    jog_mode = control(view, "jog_mode")
+    unlit, _ = view.art.key_sprite(jog_mode, False, False, "live")
+    lit, _ = view.art.key_sprite(jog_mode, True, False, "live")
+    assert jog_mode.kind == "jogmode" and unlit.tobytes() != lit.tobytes()
+
+
+def test_the_tempo_reset_bar_lights_from_the_decks_lamp_frame(x3_app):
+    view = x3_app.decks[0]
+    frame = bytearray(0x3e)
+    frame[0x0e] = 0x08                          # TEMPO RESET
+    view.link._feed("x31 state pnl " + frame.hex())
+    view.tick(time.monotonic())
+    assert "led 0" in view.layers
 
 
 def test_play_and_the_loop_keys_light_from_the_decks_lamp_frame(x3_app):
