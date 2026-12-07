@@ -4,7 +4,10 @@ tests/standin_alsa.c): without mix= it copies channels 0-1 of the first
 output, with mix= it sums the listed stereo pairs of the first output and of
 later ones and clips at full scale, and a pair the first output does not have
 is left out. fader= and master= scale the pairs by 10-bit controls read live
-from a sub-MCU frame, and leave the tap as it was while that link is closed."""
+from a sub-MCU frame, and leave the tap as it was while that link is closed;
+eq= filters each pair by its three EQ knobs and xfader= scales it by its side
+of the crossfader."""
+import math
 import os
 import shutil
 import subprocess
@@ -156,3 +159,64 @@ def test_the_master_meter_follows_master_level(tap):
     quiet = AZ_REST + [(3, 0x38, 0x40)]     # half travel: (256/512)^2 = 0.25 on a 0.8 peak
     _, _, ml, mr = tap(FLOAT_LE, 4, [[0.8, -0.8, 0, 0]], *AZ_VU, frame=quiet, vu=True)[0]
     assert ml == pytest.approx(0.2) and mr == pytest.approx(0.2)
+
+
+# The XDJ-AZ's channel EQs: per channel n the HI/MID/LOW tops at 0x25/0x26/0x27
+# + 5(n-1), low bits in 0x28 + 5(n-1) at 5:4, 3:2, 1:0; the crossfader at 0x0f,
+# low bits 0x10 1:0, with deck 1 on side A and deck 2 on side B.
+AZ_EQ = AZ_LEVELS + ("eq=3:0x25:0x28:4/3:0x26:0x28:2/3:0x27:0x28:0,3:0x2a:0x2d:4/3:0x2b:0x2d:2/3:0x2c:0x2d:0",
+                     "xfader=3:0x0f:0x10:0:A,B")
+AZ_EQ_REST = AZ_REST + [(3, at, 0x80) for at in (0x25, 0x26, 0x27, 0x2a, 0x2b, 0x2c, 0x0f)]
+RATE = 44100
+
+
+def _sine_db(tap, hz, frame, deck=1, frames=4410):
+    """The tap's level of a 0.25 sine at hz on one deck (the other silent), in dB
+    of the input, over its last half (past the filters' settling)."""
+    rows = []
+    for i in range(frames):
+        v = 0.25 * math.sin(2 * math.pi * hz * i / RATE)
+        rows.append([v, v, 0, 0] if deck == 1 else [0, 0, v, v])
+    out = tap(FLOAT_LE, 4, rows, *AZ_EQ, frame=frame)[frames // 2:]
+    rms = math.sqrt(sum(l * l for l, _ in out) / len(out))
+    return 20 * math.log10(rms / (0.25 / math.sqrt(2)))
+
+
+def test_eq_and_crossfader_at_rest_pass_the_tap_through(tap):
+    frames = [[0.5, -0.25, 0.125, 0.125], [0.1, 0.2, -0.3, 0.4]]
+    assert tap(FLOAT_LE, 4, frames, *AZ_EQ, frame=AZ_EQ_REST) == [[0.625, -0.125], [-0.2, 0.6]]
+
+
+@pytest.mark.parametrize("at, hz, untouched", [(0x25, 13000, 300), (0x26, 1000, 13000), (0x27, 70, 5000)],
+                         ids=["hi", "mid", "low"])
+def test_a_band_at_its_bottom_cuts_26_db_at_its_frequency_only(tap, at, hz, untouched):
+    cut = AZ_EQ_REST + [(3, at, 0)]
+    assert _sine_db(tap, hz, cut) == pytest.approx(-26, abs=1)
+    assert abs(_sine_db(tap, untouched, cut)) < 1
+
+
+def test_a_band_full_up_boosts_6_db(tap):
+    assert _sine_db(tap, 13000, AZ_EQ_REST + [(3, 0x25, 0xff), (3, 0x28, 0x30)]) == pytest.approx(6, abs=0.5)
+
+
+def test_an_eq_shapes_only_its_own_channel(tap):
+    low_cut_ch1 = AZ_EQ_REST + [(3, 0x27, 0)]
+    assert abs(_sine_db(tap, 70, low_cut_ch1, deck=2)) < 0.1
+    assert _sine_db(tap, 70, AZ_EQ_REST + [(3, 0x2c, 0)], deck=2) == pytest.approx(-26, abs=1)
+
+
+@pytest.mark.parametrize("top, low, deck1, deck2", [
+    (0x80, 0, 1, 1),                        # centre: both sides open
+    (0, 0, 1, 0),                           # hard left: side B closed
+    (0xff, 3, 0, 1),                        # hard right: side A closed
+    (0xc0, 0, (255 * 2 / 1023) ** 2, 1),    # three quarters right: A at half its law
+])
+def test_the_crossfader_scales_each_deck_by_its_side(tap, top, low, deck1, deck2):
+    frame = AZ_EQ_REST + [(3, 0x0f, top), (3, 0x10, low)]
+    left, right = tap(FLOAT_LE, 4, [[0.5, 0, 0, 0.5]], *AZ_EQ, frame=frame)[0]
+    assert left == pytest.approx(0.5 * deck1, abs=1e-6) and right == pytest.approx(0.5 * deck2, abs=1e-6)
+
+
+def test_a_pair_left_out_of_the_crossfader_goes_through(tap):
+    levels = ("mix=0,2", "xfader=3:0x0f:0x10:0:A")
+    assert tap(FLOAT_LE, 4, [[0.5, 0, 0, 0.5]], *levels, frame=[(3, 0x0f, 0xff), (3, 0x10, 3)]) == [[0, 0.5]]

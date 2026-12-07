@@ -152,6 +152,6 @@
     {"action": "master_tempo", "circle": [301.5, 296.9, 4.2], "kind": "button", "color": "red", "lamp": "master_tempo"},
     {"action": "tempo", "fader": [301.5, 319.7, 301.5, 422.5], "cap": [11.0, 7.5], "rest": 0.5, "kind": "pitch", "ticks": 9},
     {"action": "tempo_reset", "circle": [270.3, 372.2, 4.5], "kind": "button", "color": "lime", "lamp": "tempo_reset"},
-    {"action": "jog", "jog": [164.2, 310.6, 113.9], "ring": "white", "display": true}
+    {"action": "jog", "jog": [164.2, 310.6, 113.9], "ring": "white", "display": "screen"}
   ]
 }

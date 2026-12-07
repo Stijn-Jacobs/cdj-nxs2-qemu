@@ -143,14 +143,15 @@ int main(int argc, char **argv)
             put(frame + c * tap_bytes, word);
         }
         tap_gains();
+        pairs_run(o, frame, 1, 1);
         if (o > 0) {
-            hold(o, frame, 1, 1);
+            hold(o, 1);
             continue;
         }
         if (vu_mode) {
             double peak[TAP_PAIRS_MAX], ml, mr;
 
-            vu_levels(frame, 1, 1, peak, &ml, &mr);
+            vu_levels(1, peak, &ml, &mr);
             for (unsigned p = 0; p < tap_pairs; p++) {
                 printf("%g ", peak[p]);
             }

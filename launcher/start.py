@@ -162,6 +162,41 @@ def _rebuild_if_stale(lay, env, dry, guest_arch=""):
                           env=env).returncode == 0
 
 
+def _net_backend_ok(qemu):
+    """True when this QEMU has the 'user' (slirp) netdev that --net needs. A vm
+    QEMU built without libslirp lists no 'user' backend."""
+    try:
+        out = subprocess.run([qemu, "-netdev", "help"], capture_output=True, text=True)
+    except OSError:
+        return False
+    return "user" in (out.stdout + out.stderr).split()
+
+
+_LIBSLIRP_HINT = ("install libslirp (macOS: brew install libslirp; "
+                  "Debian/Ubuntu: apt install libslirp-dev) and retry, or start without --net")
+
+
+def _ensure_net_backend(lay, player, env, dry):
+    """--net puts the player behind QEMU's 'user' (slirp) NAT. A vm QEMU built
+    before libslirp was required has no such backend; rebuild it (./build.sh vm)
+    and re-check. False when it is still missing (libslirp absent)."""
+    if lay.packaged or dry:
+        return True
+    qemu = vm.qemu_binary(lay, player.guest_arch, env)
+    if qemu and _net_backend_ok(qemu):
+        return True
+    say("the virtual machine's QEMU has no 'user' network backend, which --net needs; rebuilding it")
+    if subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh")), "vm"],
+                      env=env).returncode != 0:
+        chain.err("the vm QEMU build failed; " + _LIBSLIRP_HINT)
+        return False
+    qemu = vm.qemu_binary(lay, player.guest_arch, env)
+    if qemu and _net_backend_ok(qemu):
+        return True
+    chain.err("the rebuilt QEMU still has no 'user' backend; " + _LIBSLIRP_HINT)
+    return False
+
+
 def _finish_setup(lay, player, missing, dry, named):
     """Says what setup has not made for the player yet (setup.gaps) and, at a
     terminal, offers to run setup now: True once it has made everything.
@@ -303,6 +338,8 @@ def main(argv):
             env["QEMU_BUILD"] = c["QEMU_BUILD"]
         mods.apply(mods.load(lay, player.id), c, env)
         if not _rebuild_if_stale(lay, env, dry, player.guest_arch):
+            return 1
+        if net and not _ensure_net_backend(lay, player, env, dry):
             return 1
         use_app = (c["CDJ_APP"] == "1" if app is None else app) and bool(player.app_face)
         app_cmd = _face_app(lay, c, player, env) if use_app else []

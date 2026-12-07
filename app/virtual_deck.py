@@ -533,7 +533,9 @@ class App:
             if down:
                 win.fullscreen()
             return
-        if e.key in self.APP_KEYS:
+        # F2/F3 dock and window-switch only the NXS2's multi-screen layout; on a
+        # face or console deck they do nothing, so they fall through to the deck.
+        if e.key in self.APP_KEYS and self.face is None:
             if down:
                 getattr(self, self.APP_KEYS[e.key])()
             return
@@ -544,6 +546,9 @@ class App:
         sym = gfx.keysym(e.key)
         if sym is not None:
             self.focus.screen.key(sym, down)
+        dispatch = getattr(self.focus, "key", None)
+        if dispatch is not None:
+            dispatch(e.key, down)
 
     def snapshot(self):
         """The window as it is drawn, faces, docked screens and status strip,

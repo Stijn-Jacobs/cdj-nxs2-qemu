@@ -690,9 +690,20 @@ class ConsoleArt(FaceArt):
     def platter_sprite(self, c, phase):
         cx, cy, r = self._platter(c)
         art = self._nxs2(r, L.JOG[2])
-        # A screen jog's ring and LCD are their own layers (they flash and sweep
-        # on their own), so its platter is bare.
-        if c.display == "screen" or not (c.ring or c.display):
+        if c.display == "screen":
+            # The on-jog LCD glass sits in the platter, so the screen is there
+            # at rest and never an empty well; its position ring sweeps and its
+            # ring light blink over it as their own live layers.
+            k = ("screen platter", c.at, int(phase) % self.JOG_PHASES)
+            if k not in self._sprites:
+                jog, _ = art.jog_sprite(phase)
+                base, _ = self._jog_screen_base(c)
+                img = jog.copy()
+                img.alpha_composite(base, ((jog.width - base.width) // 2,
+                                           (jog.height - base.height) // 2))
+                self._sprites[k] = img
+            return self._placed(self._sprites[k], cx, cy)
+        if not (c.ring or c.display):
             return self._centred(art.jog_sprite(phase), cx, cy)
         k = ("platter", c.at, c.ring, c.display, int(phase) % self.JOG_PHASES)
         if k not in self._sprites:
@@ -757,17 +768,21 @@ class ConsoleArt(FaceArt):
         return cx, cy, radius, (cx - radius, cy - radius, cx + radius, cy + radius)
 
     def _jog_screen_base(self, c):
-        """The still part of a screen jog's LCD: the dark glass, the centre's
-        art placeholder and the dim full track ring the position arc runs on."""
+        """The still part of a screen jog's on-jog display: the dark glass, the
+        dim full track the position arc sweeps on, and the centred artwork tile
+        the real unit shows a loaded track's art in (a glossy dark disc here)."""
         k = ("jog screen base", c.at)
         if k not in self._sprites:
             cx, cy, radius, box = self._screen_box(c)
             p = Painter(box, self.scale)
-            p.circle(cx, cy, radius, fill=(3, 4, 8))
-            cr = radius * 0.46
-            p.gradient((cx - cr, cy - cr, cx + cr, cy + cr), (26, 30, 46), (6, 7, 12), ellipse=True)
-            p.circle(cx, cy, cr, outline=(60, 66, 88), width=0.8)
-            p.circle(cx, cy, radius * 0.86, outline=(40, 44, 62), width=1.6)
+            p.circle(cx, cy, radius, fill=(4, 6, 11))
+            p.circle(cx, cy, radius * 0.86, outline=(40, 46, 68), width=1.6)
+            ar = radius * 0.6
+            p.gradient((cx - ar, cy - ar, cx + ar, cy + ar), (44, 50, 72), (12, 15, 26), ellipse=True)
+            p.circle(cx, cy, ar, outline=(74, 82, 110), width=1)
+            p.glow((cx - ar, cy - ar, cx + ar, cy + ar),
+                   lambda d, col: d.pieslice(p.c(cx, cy, ar - 2), 200, 320, fill=col),
+                   (255, 255, 255), ar * 0.3, 0.12, over=True)
             self._sprites[k] = (p.finish(), p.px)
         return self._sprites[k]
 

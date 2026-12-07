@@ -8,8 +8,7 @@
 #   usage: linux/standin/build.sh <arch> <standin.so>
 #
 #   arch   arm64 or arm
-#   zig is taken from PATH, else from tools/zig (where ./setup.sh fetches it),
-#   else from Python's ziglang package (pip install ziglang).
+#   zig is taken from PATH, else from tools/zig (where ./setup.sh fetches it).
 set -euo pipefail
 S="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ "$#" -eq 2 ] || { sed -n '/^#   usage:/,/^#   zig is/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
@@ -25,8 +24,6 @@ if command -v zig >/dev/null; then
     zig=(zig)
 elif [ -x "$S/../../tools/zig/zig" ]; then
     zig=("$S/../../tools/zig/zig")
-elif python3 -c 'import ziglang' 2>/dev/null; then
-    zig=(python3 -m ziglang)
 else
     echo "build: no zig (./setup.sh fetches it, or put zig from ziglang.org/download on PATH)" >&2
     exit 1

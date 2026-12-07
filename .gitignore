@@ -8,6 +8,8 @@
 /logs/
 /.venv/
 /tools/
+# A firmware key kept inside the checkout.
+*.key
 __pycache__/
 *.pyc
 

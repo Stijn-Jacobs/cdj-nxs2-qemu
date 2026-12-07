@@ -94,11 +94,12 @@ skipped when it is already done:
 
 ## Other players
 
-Every supported player is an SH player, from one of the three families in
-[Platforms](platforms.md). The XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS,
-CDJ-2000NXS, CDJ-900, CDJ-2000, CDJ-850 and CDJ-350 start from the same two
-commands with `--model`; plain `./setup.sh` also asks which player you want
-(Enter keeps the CDJ-2000NXS2). Pass the update file as `--firmware`:
+Besides the [Linux players](#linux-players) below, every supported player is an
+SH player, from one of the three families in [Platforms](platforms.md). The
+XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-900, CDJ-2000,
+CDJ-850 and CDJ-350 start from the same two commands with `--model`; plain
+`./setup.sh` also asks which player you want (Enter keeps the CDJ-2000NXS2).
+Pass the update file as `--firmware`:
 
 | `--model` | update file | firmware |
 |---|---|---|

@@ -952,25 +952,51 @@ def test_a_console_part_without_an_action_is_drawn_and_not_driven():
     assert all(c.action for c in face.controls)
 
 
-def test_a_jog_with_a_ring_and_a_display_draws_them_over_its_platter():
+def test_the_cdj3000x_jog_is_a_colour_on_jog_screen():
     import dataclasses
 
     import controls as C
     from face_art import ConsoleArt
 
     face = FACE.load("cdj3000x")
-    art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
-    assert jog.ring == "white" and jog.display
-    lit, at = art.platter_sprite(jog, 0)
-    dark, dark_at = art.platter_sprite(dataclasses.replace(jog, ring="", display=False), 0)
-    cx, cy = (at[0] + lit.width / 2, at[1] + lit.height / 2)
+    assert jog.display == "screen" and jog.ring == "white"
+    art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
+    # The on-jog LCD glass sits in the platter, so the centre is lit at rest
+    # where a bare platter leaves it a black well.
+    screen, _ = art.platter_sprite(jog, 0)
+    bare, _ = art.platter_sprite(dataclasses.replace(jog, ring="", display=False), 0)
+    mid = (screen.width // 2, screen.height // 2)
+    assert screen.getpixel(mid)[:3] != (0, 0, 0)
+    assert bare.getpixel(mid)[:3] == (0, 0, 0)
+    # Its position ring sweeps with the counter, and the ring light is its own
+    # layer, lit while the deck is up.
+    top, _ = art.jog_display_sprite(jog, 0.0)
+    right, _ = art.jog_display_sprite(jog, 0.25)
+    assert top.size == right.size and top.tobytes() != right.tobytes()
+    assert art.ring_light_sprite(jog, 2)[0].getbbox()
+
+
+def test_a_tick_disc_jog_bakes_its_ring_and_centre_into_the_platter():
+    import dataclasses
+
+    import controls as C
+    from face_art import ConsoleArt
+
+    face = FACE.load("cdj3000x")
+    jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
+    art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
+    # A jog whose display is the NXS2 tick disc (display true) keeps its ring
+    # light and centre inside the platter, unlike a screen jog's own layers.
+    tick = dataclasses.replace(jog, display=True)
+    lit, at = art.platter_sprite(tick, 0)
+    bare, _ = art.platter_sprite(dataclasses.replace(jog, ring="", display=False), 0)
+    cx, cy = at[0] + lit.width / 2, at[1] + lit.height / 2
     r = (jog.at[2] - 10) * 0.5
     ring_px = (round(cx + r - 2 - at[0]), round(cy - at[1]))
     assert sum(lit.getpixel(ring_px)[:3]) > 600
-    centre = (round(cx - at[0]), round(cy - at[1]))
-    assert lit.getpixel(centre)[:3] != (0, 0, 0)
-    assert dark.width < lit.width
+    assert lit.getpixel((round(cx - at[0]), round(cy - at[1])))[:3] != (0, 0, 0)
+    assert lit.width > bare.width
 
 
 def test_the_live_primitives_light_meters_leds_rgb_keys_and_the_jog_display():
@@ -1138,3 +1164,62 @@ def test_the_app_routes_the_keyboard_shift_key_to_the_focused_face(az_app):
     assert "shift 1" in view.layers
     az_app._event(pygame.event.Event(pygame.KEYUP, key=pygame.K_RSHIFT, window=az_app.window))
     assert "shift 1" not in view.layers
+
+
+def tap(app, key):
+    for down in (True, False):
+        app._event(pygame.event.Event(pygame.KEYDOWN if down else pygame.KEYUP, key=key, window=app.window))
+
+
+def test_the_app_routes_keyboard_shortcuts_to_the_focused_console(az_app):
+    view = az_app.decks[0]
+    az_app.focus = view
+    tap(az_app, pygame.K_x)                 # play deck 1
+    tap(az_app, pygame.K_COMMA)             # cue deck 2
+    az_app._event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_UP, window=az_app.window))  # browse up
+    tap(az_app, pygame.K_F2)                # deck_select 2 (not swallowed as an app key)
+    assert view.sent == ["az1 e2:0x02:hold", "az1 e2:0x02:rel",
+                         "az2 e2:0x04:hold", "az2 e2:0x04:rel",
+                         "az1 m0x22:-1:add16",
+                         "az2 e0:0x01:hold", "az2 e0:0x01:rel"]
+
+
+def test_a_pressed_shortcut_lights_its_control_down(az_app):
+    view = az_app.decks[0]
+    az_app.focus = view
+    az_app._event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_x, window=az_app.window))
+    assert "play_pause 1" in view.layers
+    az_app._event(pygame.event.Event(pygame.KEYUP, key=pygame.K_x, window=az_app.window))
+    assert "play_pause 1" not in view.layers
+
+
+def make_console(model, tmp_path, monkeypatch):
+    monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    a = V.App(V.parse_args(["--model", model, "--decks", "1", "--relay", "127.0.0.1:1",
+                            "--vnc-base", "1", "--hidden"]))
+    view = a.decks[0]
+    view.sent = []
+    view.link.send = lambda tag, dg: view.sent.append(f"{tag} {dg}")
+    return a
+
+
+@pytest.mark.parametrize("model,key,action,deck", [
+    ("xdjaz", pygame.K_x, "play_pause", 1), ("xdjaz", pygame.K_z, "cue", 1),
+    ("xdjxz", pygame.K_x, "play_pause", 1), ("xdjxz", pygame.K_COMMA, "cue", 2),
+    ("cdj3000x", pygame.K_SPACE, "play_pause", 1), ("cdj3000x", pygame.K_c, "cue", 1),
+])
+def test_a_console_shortcut_matches_a_click_on_the_same_control(model, key, action, deck,
+                                                                tmp_path, monkeypatch):
+    a = make_console(model, tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        c = control(view, f"{action} {deck}")
+        view.down(middle(view, c))
+        view.up((0, 0))
+        clicked = list(view.sent)
+        view.sent.clear()
+        view.key(key, True)
+        view.key(key, False)
+        assert view.sent == clicked and clicked
+    finally:
+        a.close()

@@ -122,10 +122,12 @@ def test_a_level_step_stops_at_either_end_of_its_byte(az):
     az.line("az1 m0x0a:240:w8")
     az.line("az1 m0x0a:26:add8")
     az.line("az1 m0x0a:26:add8")
+    az.line("az1 m0x0b:10:w8")
+    az.line("az1 m0x0c:0x40:w8")
     az.line("az1 m0x0b:-26:add8")
     az.read(MIXER)
     (mixer,), _ = az.run()
-    assert (mixer[0x0A], mixer[0x0B], mixer[0x0C]) == (0xFF, 0, 0)
+    assert (mixer[0x0A], mixer[0x0B], mixer[0x0C]) == (0xFF, 0, 0x40)
 
 
 def test_the_bit_lines_still_work_beside_the_bridge(az):

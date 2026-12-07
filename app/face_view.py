@@ -29,6 +29,22 @@ from face_art import ConsoleArt, make_face_art
 
 DETENT_DEG = 15
 LEVEL_DRAG_UNITS = 180
+
+# A pygame key code to the name a Linux player's KEYS table (cdj_actions) uses,
+# so a key pressed in the window fires the same shortcut the guest's stand-in
+# would. None for a key no row names.
+_KEY_NAMES = {
+    pygame.K_SPACE: "SPACE", pygame.K_RETURN: "ENTER", pygame.K_KP_ENTER: "ENTER",
+    pygame.K_ESCAPE: "ESC", pygame.K_BACKSPACE: "BACKSPACE", pygame.K_TAB: "TAB",
+    pygame.K_UP: "UP", pygame.K_DOWN: "DOWN", pygame.K_LEFT: "LEFT", pygame.K_RIGHT: "RIGHT",
+    pygame.K_PAGEUP: "PAGEUP", pygame.K_PAGEDOWN: "PAGEDOWN",
+    pygame.K_COMMA: "COMMA", pygame.K_PERIOD: "DOT", pygame.K_SLASH: "SLASH",
+    pygame.K_MINUS: "MINUS", pygame.K_EQUALS: "EQUAL",
+    pygame.K_LEFTBRACKET: "LEFTBRACE", pygame.K_RIGHTBRACKET: "RIGHTBRACE",
+}
+_KEY_NAMES.update({getattr(pygame, "K_" + c.lower()): c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"})
+_KEY_NAMES.update({getattr(pygame, "K_" + n): n for n in "0123456789"})
+_KEY_NAMES.update({getattr(pygame, "K_F%d" % n): "F%d" % n for n in range(1, 13)})
 LEVEL_WHEEL_STEP = 8
 
 
@@ -453,6 +469,14 @@ class ConsoleView:
         self.jog_ring_white = {}        # name -> the white level last shown, or None
         self.meter_seg = {}             # meter index -> the segment count last lit
         self.shifts = [c for c in face.controls if c.action == "shift" and c.name in self.keys]
+        # The keyboard shortcuts: the player's KEYS table mapped to the controls
+        # on this face, so a pressed key drives the same control a click does.
+        by_action = {(c.action, c.deck): c for c in face.controls}
+        self.key_rows = {}              # key name -> list of (control, value)
+        for kname, deck, action, *value in getattr(self.player, "KEYS", C.A.KEYS):
+            c = by_action.get((action, deck))
+            if c is not None:
+                self.key_rows.setdefault(kname, []).append((c, value[0] if value else None))
         self.held = None                # the control the mouse holds
         self.grab = None                # where its drag is: an angle, or a knob's (y, pos) at the start
         self.turn_acc = 0.0
@@ -758,6 +782,30 @@ class ConsoleView:
             kc = self.keys[c.name]
             if kc.press() if down else kc.release():
                 self._draw(c, down)
+
+    def key(self, sym, down):
+        """A keyboard shortcut: fire the player's KEYS row(s) for this key down
+        the relay, the same path a click takes, so the deck plays from the
+        keyboard too (the VNC forward stays, for the LCD)."""
+        for c, value in self.key_rows.get(_KEY_NAMES.get(sym), ()):
+            self._key_control(c, value, down)
+
+    def _key_control(self, c, value, down):
+        if c.name in self.keys:
+            kc = self.keys[c.name]
+            if kc.press() if down else kc.release():
+                self._draw(c, down)
+        elif not down:
+            return
+        elif c.shape == F.Shape.ENCODER:
+            self._turn(c, value or 1)
+        elif c.shape == F.Shape.JOG:
+            self.jogs[c.name].nudge(4.0 * (value or 1), time.monotonic())
+            self._draw(c)
+        elif c.shape in (F.Shape.FADER, F.Shape.KNOB):
+            level = self.levels[c.name]
+            level.set(level.pos + value / 255 if isinstance(value, C.A.Step) else (value or 0) / 127)
+            self._draw(c)
 
     def wheel(self, pos, sign):
         """One notch: +1 up. Over a level it moves it, over a jog it nudges

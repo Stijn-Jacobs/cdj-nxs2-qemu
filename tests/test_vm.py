@@ -165,6 +165,38 @@ def test_start_rebuilds_the_stale_guest_for_the_players_arch(tmp_path, monkeypat
     assert argv[-1] == "linux" and (env["GUEST_ARCH"], env["LINUX_BUILD"]) == ("arm", "/x/linux-build")
 
 
+def test_net_backend_rebuilds_a_slirpless_vm_qemu(monkeypatch):
+    from launcher import start
+    lay = type("L", (), {"emu": EMU, "packaged": False})()
+    player = type("P", (), {"guest_arch": "arm64"})()
+    monkeypatch.setattr(vm, "qemu_binary", lambda lay, arch, env: "/x/qemu-system-aarch64")
+    present = iter([False, True])  # slirpless before the rebuild, present after
+    monkeypatch.setattr(start, "_net_backend_ok", lambda q: next(present))
+    monkeypatch.setattr(host, "find_bash", lambda: "bash")
+    monkeypatch.setattr(host, "posix", lambda p: p)
+    ran = []
+    monkeypatch.setattr(start.subprocess, "run",
+                        lambda argv, env: ran.append(argv) or type("R", (), {"returncode": 0})())
+    assert start._ensure_net_backend(lay, player, {}, False)
+    assert ran and ran[0][-1] == "vm"
+
+
+def test_net_backend_fails_clearly_without_libslirp(monkeypatch):
+    from launcher import start
+    lay = type("L", (), {"emu": EMU, "packaged": False})()
+    player = type("P", (), {"guest_arch": "arm64"})()
+    monkeypatch.setattr(vm, "qemu_binary", lambda lay, arch, env: "/x/qemu-system-aarch64")
+    monkeypatch.setattr(start, "_net_backend_ok", lambda q: False)  # never gains slirp
+    monkeypatch.setattr(host, "find_bash", lambda: "bash")
+    monkeypatch.setattr(host, "posix", lambda p: p)
+    monkeypatch.setattr(start.subprocess, "run",
+                        lambda argv, env: type("R", (), {"returncode": 0})())
+    errs = []
+    monkeypatch.setattr(start.chain, "err", lambda *a: errs.append(" ".join(str(x) for x in a)))
+    assert not start._ensure_net_backend(lay, player, {}, False)
+    assert any("libslirp" in e for e in errs)
+
+
 def test_a_package_without_every_guest_arch_fails_its_check(tmp_path):
     import importlib.util
     spec = importlib.util.spec_from_file_location("package", os.path.join(EMU, "packaging", "package.py"))

@@ -45,7 +45,7 @@ UHID_DATA_SIZE = 4096
 EVENT_SIZE = 4376                     # sizeof(struct uhid_event)
 BUS_USB = 0x03
 
-# the simple header's handshake types (see docs/rekordbox-usb-protocol.md)
+# the simple header's handshake types, as docs/hid-mode.md names them
 HANDSHAKE = {0x11: "announce", 0x12: "host challenge", 0x13: "deck reply",
              0x14: "host reply", 0x15: "ack"}
 
