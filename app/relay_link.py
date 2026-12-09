@@ -68,8 +68,10 @@ class DeckState:
         self.seen = float("-inf")
         self.vu_seen = float("-inf")
         # The on-jog display's picture as the player last drew it: (format,
+        # bytes, sequence number), the changed parts sent since, each (x, y,
         # bytes, sequence number), and the parts of the next one so far.
         self.jog = None
+        self.jog_patches = []
         self.jog_parts = None
 
     @property
@@ -115,7 +117,9 @@ class DeckState:
 
     def jog_part(self, payload):
         """One part of a jog picture, `<format> <seq> <part> <parts> <base64>`;
-        the picture is taken when its last part arrives after all the others."""
+        the picture is taken when its last part arrives after all the others.
+        A `tga@<x>,<y>` picture is a changed part of the last whole one; one
+        that does not follow on from the patches before it is dropped."""
         try:
             fmt, seq, part, parts, data = payload.split(" ", 4)
             seq, part, parts = int(seq), int(part), int(parts)
@@ -130,8 +134,16 @@ class DeckState:
             self.jog_parts = None
             return
         if part == parts - 1:
-            self.jog = (fmt, b"".join(self.jog_parts[2]), seq)
+            data = b"".join(self.jog_parts[2])
             self.jog_parts = None
+            kind, _, at = fmt.partition("@")
+            if not at:
+                self.jog, self.jog_patches = (fmt, data, seq), []
+                return
+            last = self.jog_patches[-1][3] if self.jog_patches else self.jog and self.jog[2]
+            if last is not None and seq == last + 1:
+                x, _, y = at.partition(",")
+                self.jog_patches = self.jog_patches + [(int(x), int(y), data, seq)]
 
 
 class RelayLink:

@@ -10,7 +10,7 @@ one screen transport QEMU offers on every host. Over it the app gets:
   * the touch screen: the board registers an absolute pointer while CDJ_TOUCH
     is on, so a pointer event is a finger at an LCD pixel, and the board
     forwards it to MAIN exactly as a click in the QEMU window would be;
-  * the keyboard: key events reach the board's own key map (sh7269gui.c,
+  * the keyboard: key events reach the board's own key map (sh7269_lcd.c,
     "Host keyboard to front panel"), so the app's keys are the deck window's.
 
 Only what QEMU needs is implemented: protocol 3.8 (3.3 accepted), security

@@ -100,8 +100,8 @@ emulated. The CDJ-2000NXS2 is the default.
 | **XDJ-RX2** | [i.MX6](docs/platforms.md#imx6-family) | 1.43 | 🧪 Experimental |
 | **XDJ-RX** | [i.MX6](docs/platforms.md#imx6-family) | 2.21 | 🧪 Experimental |
 
-Every player plays from USB in real time with sound, and its transport, tempo
-and jog work, except the XDJ-RX2, which does not list its USB stick yet. The CDJ-3000X and the all-in-one systems have no Pro DJ Link yet,
+Every player plays from USB with sound, and its transport, tempo and jog work;
+the XDJ-RR and XDJ-RX2 do not hold real time yet. The CDJ-3000X and the all-in-one systems have no Pro DJ Link yet,
 and the XDJ-RR, XDJ-RX2 and XDJ-RX start a track as soon as it loads. The
 feature matrix below has the rest, player by player.
 
@@ -114,22 +114,22 @@ feature matrix below has the rest, player by player.
 | | CDJ-3000X | CDJ-2000NXS2 | CDJ-900NXS | CDJ-2000NXS | CDJ-850 | CDJ-350 | CDJ-900 | CDJ-2000 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | XDJ-AZ | XDJ-RX3 | XDJ-XZ | XDJ-RR | XDJ-RX2 | XDJ-RX |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | **Media** | | | | | | | | | | | | | | | | | |
-| USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌<sup>1</sup> | ✅ |
+| USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Playback** | | | | | | | | | | | | | | | | | |
 | Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Real time with the setup DSP module | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ⚠️<sup>2</sup> | ✅ |
 | **Display** | | | | | | | | | | | | | | | | | |
-| Waveform / overview | ✅ | ✅ | ✅ | ✅ | · | ➖<sup>2</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | · |
-| Tempo and BPM readout | · | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | · |
+| Waveform / overview | ✅ | ✅ | ✅ | ✅ | · | ➖<sup>3</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · |
+| Tempo and BPM readout | · | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · |
 | **Transport** | | | | | | | | | | | | | | | | | |
-| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>3</sup> |
+| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>4</sup> |
 | CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | · |
 | **Tempo** | | | | | | | | | | | | | | | | | |
-| Tempo fader | ⚠️<sup>4</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ⚠️<sup>5</sup> | ⚠️<sup>5</sup> | · |
+| Tempo fader | ⚠️<sup>5</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ⚠️<sup>6</sup> | ⚠️<sup>7</sup> | · |
 | MASTER TEMPO | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | · |
 | **Jog** | | | | | | | | | | | | | | | | | |
-| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | ⚠️<sup>6</sup> | ❌<sup>7</sup> | · | · | · |
-| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | · | ❌<sup>8</sup> | · | · | · |
+| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | ⚠️<sup>8</sup> | ❌<sup>9</sup> | · | · | · |
+| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | · | ❌<sup>10</sup> | · | · | · |
 | Needle search | · | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | · | ✅ | ✅ | ✅ | · | · | · | · | · | · |
 | **Performance** | | | | | | | | | | | | | | | | | |
 | Hot cues | ✅ | ✅ | ➖ | · | ➖ | ➖ | ➖ | · | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | · |
@@ -137,25 +137,27 @@ feature matrix below has the rest, player by player.
 | Beat jump | · | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | · | ✅ | ✅ | · | · | · |
 | Slip | · | ✅ | · | ✅ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | · | · | · | · | · | · |
 | **Interface** | | | | | | | | | | | | | | | | | |
-| Touch screen | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖<sup>9</sup> | · | ➖ |
+| Touch screen | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖<sup>11</sup> | · | ➖ |
 | **Pro DJ Link** | | | | | | | | | | | | | | | | | |
-| Link with other players | ❌<sup>10</sup> | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌<sup>10</sup> | ❌<sup>10</sup> | ❌<sup>10</sup> | ❌<sup>10</sup> | ❌<sup>10</sup> | ❌<sup>10</sup> |
+| Link with other players | ❌<sup>12</sup> | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ❌<sup>12</sup> | ❌<sup>12</sup> | ❌<sup>12</sup> | ❌<sup>12</sup> | ❌<sup>12</sup> | ❌<sup>12</sup> |
 | **Jog** | | | | | | | | | | | | | | | | | |
-| On-jog display | ✅ | · | · | · | · | · | · | · | · | · | · | ⚠️<sup>11</sup> | · | · | · | · | · |
+| On-jog display | ✅ | · | · | · | · | · | · | · | · | · | · | ⚠️<sup>13</sup> | · | · | · | · | · |
 
 Firmware: CDJ-3000X 1.70, CDJ-2000NXS2 1.87, CDJ-900NXS 1.31, CDJ-2000NXS 1.44, CDJ-850 1.13, CDJ-350 1.14, CDJ-900 4.32, CDJ-2000 4.33, XDJ-1000MK2 1.45, XDJ-700 1.15, XDJ-1000 1.13, XDJ-AZ 2.00, XDJ-RX3 1.20, XDJ-XZ 1.26, XDJ-RR 1.08, XDJ-RX2 1.43, XDJ-RX 2.21.
 
-1. stick never listed (NO USB through 422 s)
-2. Shows a playing-address bar, not a waveform.
-3. A track starts playing as it loads.
-4. The app's tempo slider moves TEMPO, but its scale is not centred yet.
-5. moves the TEMPO readout; rate unmeasured, no track loaded
-6. bends both ways on the VM; the app drives the direction bit inverted
-7. no bend from the platter fields, N=2 runs
-8. touch and backward turn do nothing, N=1
-9. the XDJ-RR has no touch screen
-10. No Pro DJ Link network in the virtual machine yet (--net reaches only the internet).
-11. artwork from the player on both decks (stop-gap, no MCU model); pointer not yet from the play position
+1. 0.97-1.01x on a host at load 5-7, 0.75-0.95x at load 10
+2. 0.97x on the no-PAN kernel (N=1, load 6-9); 0.6-0.7x on the PAN-on kernel
+3. Shows a playing-address bar, not a waveform.
+4. A track starts playing as it loads.
+5. The app's tempo slider moves TEMPO, but its scale is not centred yet.
+6. moves the TEMPO readout of a loaded, playing track on the stand-in and through the EUP's own firmware; rate unmeasured
+7. moves the TEMPO readout; rate unmeasured, no track loaded
+8. bends both ways on the VM; the app drives the direction bit inverted
+9. no bend from the platter fields, N=2 runs
+10. touch and backward turn do nothing, N=1
+11. the XDJ-RR has no touch screen
+12. No Pro DJ Link network in the virtual machine yet (--net reaches only the internet).
+13. artwork from the player on both decks (stop-gap, no MCU model); pointer not yet from the play position
 
 </details>
 <!-- feature-matrix:end -->

@@ -35,13 +35,13 @@ switched on for another player (in `cdj.conf` or the environment) is left off.
 | [`tempo_wide`](../mods/tempo_wide/cdj850/patch.py) | WIDE tempo on USB: TEMPO cycles ±6 % → ±10 % → ±16 % → WIDE (±100 %) → ±6 %, and enables overflow-safe WIDE pitch scaling on USB. |
 | [`dsp_probe`](../mods/dsp_probe/cdj850/patch.py) | DSP56371 segment probe: routes a main-loop NOP slot in the audio DSP program through an unused vector subroutine (`P:$0080`). |
 
-**XDJ-AZ**
+**XDJ-AZ, CDJ-1500X, OPUS-QUAD, CDJ-3000X**
 
 | mod | what it does |
 |---|---|
-| [`high_fps`](../mods/high_fps/README.md) | Lets the player repaint on every refresh of its panel instead of every second one (on by default). |
+| [`high_fps`](../mods/high_fps/README.md) | Lets the player repaint up to about 60 times a second: on every refresh of its panel instead of every second one, on the CDJ-3000X every 16 ms instead of 21 (on by default). |
 
-**Every other player** (CDJ-3000X, XDJ-XZ, XDJ-RX3, XDJ-RR, XDJ-RX2,
+**Every other player** (XDJ-XZ, XDJ-RX3, XDJ-RR, XDJ-RX2,
 XDJ-1000MK2, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-350, CDJ-900, CDJ-2000)
 has no mod yet. The firmware patches above are code written for one player's
 firmware and verified against it; another player needs
@@ -221,30 +221,25 @@ stand-in table, in its folder for that player:
 
 ```
 mods/high_fps/
-  mod.conf                  MOD_MODELS=cdj2000nxs2,xdjaz
+  mod.conf                  MOD_MODELS=cdj2000nxs2,xdjaz,...
   xdjaz/
     standins.tbl            rows added to the XDJ-AZ's stand-in table
 ```
 
-The rows have the form of `linux/families/<family>/standins.tbl`, and each
-names its mod's knob (`knob=`, one of the knobs in `MOD_ENV`). The launcher
-passes the knob on the guest's kernel command line and the stand-in applies
-the row only while it is on, so switching the mod needs no new guest image.
-Two kinds of row:
-
-| kind | args | what it does |
-|---|---|---|
-| `patch` | `at=` `prev=` `old=` `new=` `knob=` | writes the 32-bit instruction `new` at `at`, if the word before it is `prev` and the word at it `old` |
-| `refresh` | `at=` `hz=` `knob=` `every=` | rewrites the panel rate the player paces its repaints by, a double that must hold `hz`, from the knob's frame length in ms |
+The rows have the form of `linux/families/<family>/standins.tbl`, kind
+`patch`: `at=<address> prev=<word> old=<word> new=<word> knob=<name>` writes
+the 32-bit instruction `new` at `at` if the word before it is `prev` and the
+word at it `old`. `knob=` is one of the knobs in the mod's `MOD_ENV`. The
+launcher passes the knob on the guest's kernel command line and the stand-in
+writes the row only while it is set and not 0, so switching the mod needs no
+new guest image.
 
 The addresses are the player's own virtual addresses in the firmware version
 its profile names (`MODEL_FW_VERSION`), the only update setup installs. Any
 other code at the site is left alone, and the stand-in writes `standin <row>:
 not the code the mod was made for ..., left alone` to the player's console log
 (`logs/<model>.log`). `patch_update.py --model <id>` refuses a Linux player:
-nothing is written into its update. The knobs reach the stand-in through the
-family's start script, which exports every `CDJ_*` on the kernel command line;
-the RK3399 one does, the i.MX6 one does not yet.
+nothing is written into its update.
 
 ### What a mod author needs per player
 

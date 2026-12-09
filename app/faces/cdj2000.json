@@ -67,8 +67,8 @@
   ],
   "badges": [
     [36.8, 226.5, "REV", "red"],
-    [285.9, 181.9, "VINYL", "blue"],
-    [285.9, 189.3, "CDJ", "yellow"]
+    [285.9, 181.9, "VINYL", "blue", ["0x02", 2]],
+    [285.9, 189.3, "CDJ", "yellow", ["0x02", 1]]
   ],
   "frames": [
     [216.4, 136.7, "CUE/LOOP"]
@@ -115,7 +115,7 @@
     {"name": "DELETE", "label": "", "circle": [246.8, 146.7, 5.8], "off": "0x15", "mask": 4, "kind": "ring", "font": 9},
     {"name": "MEMORY", "label": "", "circle": [264.8, 146.7, 4.95], "off": "0x15", "mask": 8, "kind": "ring", "font": 9},
     {"name": "JOG ADJUST", "label": "", "circle": [250.6, 174.7, 7.0], "kind": "jog_adjust", "font": 9},
-    {"name": "JOG MODE", "label": "JOG\nMODE", "rect": [297.0, 179.5, 311.6, 191.7], "off": "0x12", "mask": 64, "lamp": ["0x02", 2], "kind": "rect", "font": 8, "color": "blue"},
+    {"name": "JOG MODE", "label": "JOG\nMODE", "rect": [297.0, 179.5, 311.6, 191.7], "off": "0x12", "mask": 64, "kind": "rect", "font": 8, "color": "blue"},
     {"name": "TEMPO RANGE", "label": "", "circle": [296.4, 221.4, 5.45], "off": "0x12", "mask": 128, "kind": "cdome", "font": 9},
     {"name": "MASTER TEMPO", "label": "", "circle": [296.4, 245.3, 5.45], "off": "0x13", "mask": 64, "kind": "cdome", "font": 9, "color": "red", "lamp": ["0x02", 32]},
     {"name": "TEMPO RESET", "label": "", "circle": [264.7, 320.0, 5.2], "off": "0x13", "mask": 128, "kind": "dome", "font": 9, "lamp": ["0x01", 128]},

@@ -43,6 +43,10 @@ cpuinfo          /proc/cpuinfo                mailbox    dir=/run/cdj
 authchip         /dev/i2c-1                   i2creg     regs=050102000000020000
 # SoC registers mapped through /dev/mem (the GPT timer).
 devmem           /dev/mem                     mem
+# The players pin all but their audio threads to CPU 0, which one emulated
+# CPU cannot carry: the masks are left unapplied (a stop-gap for the emulated
+# CPU's speed; the unit keeps them).
+affinity         -                            affinity
 # The player's log driver.
 printk           /dev/printkdrv0              console
 # The screen: DirectFB draws in RGB16, which virtio-gpu's framebuffer cannot

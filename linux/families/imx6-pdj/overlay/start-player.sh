@@ -44,7 +44,8 @@ done
 if [ -b /dev/vdb1 ] &&
     mount -t vfat -o flush,dmask=000,fmask=000,shortname=mixed,utf8,noatime /dev/vdb1 @USB_MOUNT@; then
     (until [ -p /run/cdj/udev_@USB_NAME@ ]; do sleep 1; done
-     sleep 30; printf "mount @USB_MOUNT@" > /run/cdj/udev_@USB_NAME@) &
+     sleep 30; printf "mount @USB_MOUNT@" > /run/cdj/udev_@USB_NAME@
+     echo "start-player: USB stick mounted at @USB_MOUNT@") &
 fi
 export HOME=/root LD_PRELOAD=/usr/lib/cdj/standin.so
 # The mods' knobs (CDJ_<NAME>=<value>) come on the kernel command line, for

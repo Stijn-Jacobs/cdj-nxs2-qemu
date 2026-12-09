@@ -68,8 +68,8 @@
     [216.4, 154.4, "LOOP"]
   ],
   "badges": [
-    [287.0, 162.5, "VINYL", "blue"],
-    [287.0, 170.0, "CDJ", "yellow"],
+    [287.0, 162.5, "VINYL", "blue", ["0x03", 4]],
+    [287.0, 170.0, "CDJ", "yellow", ["0x03", 2]],
     [36.8, 226.5, "REV", "red"]
   ],
   "frames": [
@@ -119,7 +119,7 @@
     {"name": "DELETE", "label": "", "circle": [246.8, 146.7, 5.8], "off": "0x13", "mask": 64, "kind": "ring", "font": 9},
     {"name": "MEMORY", "label": "", "circle": [264.8, 146.7, 4.95], "off": "0x13", "mask": 128, "kind": "ring", "font": 9},
     {"name": "JOG ADJUST", "label": "", "circle": [250.8, 174.7, 8.5], "kind": "jog_adjust", "font": 9},
-    {"name": "JOG MODE", "label": "JOG\nMODE", "rect": [297.3, 160.1, 312.1, 172.3], "off": "0x15", "mask": 1, "lamp": ["0x03", 4], "keycap": "J", "kind": "rect", "font": 8, "color": "blue"},
+    {"name": "JOG MODE", "label": "JOG\nMODE", "rect": [297.3, 160.1, 312.1, 172.3], "off": "0x15", "mask": 1, "keycap": "J", "kind": "rect", "font": 8, "color": "blue"},
     {"name": "SYNC", "label": "SYNC", "circle": [286.7, 198.6, 8.6], "off": "0x15", "mask": 2, "kind": "plate", "font": 8, "color": "white", "lamp": ["0x0D", 2]},
     {"name": "MASTER", "label": "MASTER", "circle": [306.7, 198.6, 8.6], "off": "0x15", "mask": 4, "kind": "plate", "font": 7, "color": "orange"},
     {"name": "TEMPO RANGE", "label": "", "circle": [296.7, 222.6, 5.45], "off": "0x15", "mask": 8, "keycap": "P", "kind": "cdome", "font": 9},

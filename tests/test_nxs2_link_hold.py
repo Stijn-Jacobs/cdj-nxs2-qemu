@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """How a transfer on the NXS2's MAIN <-> display link ends on each board.
 
-The DMA models are cut out of hw/cdj/boards/nxs2/sh7269gui.c (the display's
-DMAC, with rspi_xfer_ns) and dma1_link.c (MAIN's DMA1, with its state from
+The DMA models are cut out of hw/cdj/boards/nxs2/sh7269_dmac.c (the
+display's DMAC, with rspi_xfer_ns from sh7269_periph.c) and dma1_link.c (MAIN's DMA1, with its state from
 cdj.h) and compiled with stubs for the guest memory, the socket, the timers
 and the virtual clock. A script of register writes and clock steps drives
 them and every "?" prints the two link channels. Skips when there is no C
@@ -204,6 +204,7 @@ static void spilink_hash_sync(void) {}
 static void spilink_rxdump(const uint8_t *buf, unsigned len) {}
 static void spilink_consume_hashes(unsigned len) {}
 static void lcd_mark_dirty(void) {}
+int64_t rspi_xfer_ns(uint32_t words);
 """
 
 DISPLAY_MAIN = r"""
@@ -311,10 +312,10 @@ def source(*parts):
 
 
 def display_program():
-    src = source("sh7269gui.c")
+    src = source("sh7269_dmac.c")
     return (STUBS + DISPLAY_STUBS
             + between(src, "#define SH7269_DMAC_BASE", "static const MemoryRegionOps dmac_ops")
-            + between(src, "static int64_t rspi_xfer_ns(uint32_t words)\n{", "static void rspi_init")
+            + between(source("sh7269_periph.c"), "int64_t rspi_xfer_ns(uint32_t words)\n{", "void rspi_init")
             + between(src, "static int dmac_pre_load", "static const VMStateDescription vmstate_dmac")
             + DISPLAY_MAIN + LOOP)
 

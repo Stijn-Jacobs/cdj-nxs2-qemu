@@ -404,11 +404,6 @@ def bezel(p, glass, B):
     p.gradient((x0 - B, y0 - B, x1 + B, y1 + B), (26, 26, 28), GLOSS, radius=8)
     p.gradient((x0 - B + 4, y1 + B - 2, x1 + B - 4, y1 + B + 3),
                (170, 172, 178), (40, 41, 44), radius=2)
-    p.glow((x0 - B, y0 - B, x1 + B, y1 + B),
-           lambda d, c: d.polygon(
-               [p.p(x0 - B, y1 + B), p.p(x0 - B, y0 - B),
-                p.p(x0 + (y1 - y0) * 0.6, y0 - B), p.p(x0 + (y1 - y0) * 0.2, y1 + B)],
-               fill=c), (255, 255, 255), 30, 0.04, over=True)
     # The glass's own edge; the screen image covers the inside.
     p.rrect((x0 - 2, y0 - 2, x1 + 2, y1 + 2), 3, fill=(2, 2, 3),
             outline=(48, 49, 52), width=1)
@@ -555,9 +550,11 @@ class Art:
         p.rrect((x - tw / 2 - 5, y - h, x + tw / 2 + 5, y + h), 3, fill=(190, 192, 196))
         p.text(x, y, text, size, (20, 20, 22), bold=True)
 
-    def _badge(self, p, x, y, text, col):
-        p.rrect((x - 19, y - 7, x + 19, y + 7), 2, fill=_mix(col, (0, 0, 0), 0.25))
-        p.text(x, y, text, 8, (240, 240, 245), bold=True)
+    def _badge(self, p, x, y, text, col, lit=True):
+        """A coloured printed box; one that is a lamp is a grey window until
+        lit, as the CDJ-2000's unlit CDJ indicator."""
+        p.rrect((x - 19, y - 7, x + 19, y + 7), 2, fill=_mix(col, (0, 0, 0), 0.25) if lit else (80, 85, 100))
+        p.text(x, y, text, 8, (240, 240, 245) if lit else (36, 39, 50), bold=True)
 
     def _recess(self, p, box):
         """A well a key group sits in: a shallow stadium, its top edge in

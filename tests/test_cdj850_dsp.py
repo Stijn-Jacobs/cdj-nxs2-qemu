@@ -38,6 +38,7 @@ static CdjHostAudio *cdj_host_audio_open(const CdjHostAudioCfg *cfg) { return NU
 static void cdj_host_audio_put(CdjHostAudio *a, int16_t l, int16_t r) { audio_frames++; }
 """
 HARNESS = r"""
+#include "DSP_CORE"
 #include "DSP_SOURCE"
 static bool pin7;
 static uint16_t main_pfdrh, main_pfdrl;
@@ -413,8 +414,9 @@ def test_dsp_instruction_and_peripheral_paths(tmp_path):
     (tmp_path / "cdj_host_audio.h").write_text(AUDIO)
     (tmp_path / "qemu").mkdir()
     (tmp_path / "qemu/timer.h").write_text("")
+    core = ROOT / "hw/cdj/boards/cdj850/dsp56300_core.c"
     source = ROOT / "hw/cdj/boards/cdj850/dsp56300.c"
-    (tmp_path / "harness.c").write_text(HARNESS.replace("DSP_SOURCE", str(source)))
+    (tmp_path / "harness.c").write_text(HARNESS.replace("DSP_CORE", str(core)).replace("DSP_SOURCE", str(source)))
     exe = tmp_path / "dsp-test"
     subprocess.run([cc, "-std=gnu11", "-O1", "-I", str(tmp_path),
                     str(tmp_path / "harness.c"), "-o", str(exe)], check=True,

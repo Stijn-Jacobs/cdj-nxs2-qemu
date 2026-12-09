@@ -21,7 +21,7 @@
  *
  * Row args:
  *   tag=<tag>                the deck tag of the lines (deck n is <tag><n>)
- *   fps=<n>                  at most this many pictures a second (default 10)
+ *   fps=<n>                  at most this many pictures a second (default 60)
  *   drm=<driver> connector=<type>-<n> mode=<w>x<h> hz=<flips a second>
  *   scale=<x>[,<y>]          a drm picture goes at 1/x of its width and 1/y of
  *                            its height (default 2, y as x)
@@ -29,8 +29,11 @@
  *   link=<unit>[,<unit>] at=<offset of the piece in a TX frame> art=<its type>
  *
  * Each picture goes out in parts of at most 3 KB of base64:
- *   <tag><deck> jog <tga|jpeg> <seq> <part> <parts> <base64>
- * A tga is run-length coded true colour, bottom row first.
+ *   <tag><deck> jog <tga|tga@<x>,<y>|jpeg> <seq> <part> <parts> <base64>
+ * A tga is run-length coded true colour, bottom row first; a tga@x,y is the
+ * part of the drm picture that changed since the last one sent, to go at x,y
+ * over it. The whole picture goes again every KEY_S seconds, so a part lost
+ * on the way spoils it only until then.
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -53,13 +56,26 @@
 #define LINE_B64 3072
 
 static char tag[16];
-static unsigned fps = 10;
+static unsigned fps = 60;
+
+/* Each flip and each new link picture wakes the sender. */
+static pthread_mutex_t wake_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wake_cond;
+static unsigned wakes;
+
+static void wake_sender(void)
+{
+    pthread_mutex_lock(&wake_lock);
+    wakes++;
+    pthread_cond_signal(&wake_cond);
+    pthread_mutex_unlock(&wake_lock);
+}
 
 /* The picture each deck shows now, and the sequence number last sent. */
 static struct {
     uint8_t *data;
     size_t len, cap;
-    const char *format;
+    char format[32];
     unsigned seq, sent;
 } shown[MAX_DECKS];
 static pthread_mutex_t shown_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -70,14 +86,14 @@ static void show(unsigned deck, const char *format, const uint8_t *data, size_t 
         return;
     }
     pthread_mutex_lock(&shown_lock);
-    if (len != shown[deck].len || memcmp(data, shown[deck].data, len)) {
+    if (len != shown[deck].len || memcmp(data, shown[deck].data, len) || strcmp(format, shown[deck].format)) {
         if (len > shown[deck].cap) {
             shown[deck].data = realloc(shown[deck].data, len);
             shown[deck].cap = len;
         }
         memcpy(shown[deck].data, data, len);
         shown[deck].len = len;
-        shown[deck].format = format;
+        snprintf(shown[deck].format, sizeof(shown[deck].format), "%s", format);
         shown[deck].seq++;
     }
     pthread_mutex_unlock(&shown_lock);
@@ -126,13 +142,13 @@ static void sender_tick(void)
 
     drm_capture();
     for (unsigned deck = 0; deck < MAX_DECKS; deck++) {
-        const char *format;
+        char format[32];
         unsigned seq;
         size_t len = 0;
 
         pthread_mutex_lock(&shown_lock);
         seq = shown[deck].seq;
-        format = shown[deck].format;
+        memcpy(format, shown[deck].format, sizeof(format));
         if (seq != shown[deck].sent) {
             len = shown[deck].len;
             if (len > cap) {
@@ -149,12 +165,37 @@ static void sender_tick(void)
     }
 }
 
+static void timespec_add(struct timespec *t, long ns)
+{
+    t->tv_nsec += ns;
+    if (t->tv_nsec >= 1000000000L) {
+        t->tv_sec++;
+        t->tv_nsec -= 1000000000L;
+    }
+}
+
+/* A tick after each flip or link picture, at most fps a second, and once a
+ * second without either so the whole picture still goes every KEY_S. */
 static void *sender(void *unused)
 {
-    struct timespec tick = { 0, 1000000000L / fps };
+    struct timespec until, earliest;
+    unsigned seen = 0;
 
+    clock_gettime(CLOCK_MONOTONIC, &earliest);
     for (;;) {
-        nanosleep(&tick, NULL);
+        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &earliest, NULL);
+        clock_gettime(CLOCK_MONOTONIC, &until);
+        until.tv_sec++;
+        pthread_mutex_lock(&wake_lock);
+        while (wakes == seen) {
+            if (pthread_cond_timedwait(&wake_cond, &wake_lock, &until)) {
+                break;
+            }
+        }
+        seen = wakes;
+        pthread_mutex_unlock(&wake_lock);
+        clock_gettime(CLOCK_MONOTONIC, &earliest);
+        timespec_add(&earliest, 1000000000L / fps);
         sender_tick();
     }
     return unused;
@@ -168,8 +209,8 @@ static void joglcd_configure(const StandinRow *row)
     char list[32], *p = list;
 
     standin_arg(row, "tag", tag, sizeof(tag));
-    fps = standin_arg_ul(row, "fps", 10);
-    fps = fps ? fps : 10;
+    fps = standin_arg_ul(row, "fps", 60);
+    fps = fps ? fps : 60;
     if (standin_arg(row, "link", list, sizeof(list))) {
         for (unsigned deck = 0; *p && deck < MAX_DECKS; deck++) {
             link_units[deck] = strtoul(p, &p, 0);
@@ -183,8 +224,12 @@ static void joglcd_configure(const StandinRow *row)
 static void start_once(void)
 {
     const StandinRow *row = standin_row("joglcd");
+    pthread_condattr_t attr;
     pthread_t t;
 
+    pthread_condattr_init(&attr);
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    pthread_cond_init(&wake_cond, &attr);
     if (row) {
         joglcd_configure(row);
         pthread_create(&t, NULL, sender, NULL);
@@ -258,6 +303,7 @@ void standin_joglcd_tx(unsigned unit, const uint8_t *setup)
 
         if (jpeg + 3 <= art[deck].len) {
             show(deck, "jpeg", d + 3, jpeg);
+            wake_sender();
         }
         art[deck].next = 0;
     }
@@ -300,6 +346,7 @@ static struct {
     struct timespec next_flip;
     struct drm_event_vblank event;
     int event_pending;
+    unsigned flips;
 } drm;
 static pthread_mutex_t drm_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -426,6 +473,8 @@ static void queue_flip(uint64_t user_data, uint32_t flags)
 {
     struct timespec now;
 
+    drm.flips++;
+    wake_sender();
     if (!(flags & DRM_MODE_PAGE_FLIP_EVENT)) {
         return;
     }
@@ -713,36 +762,23 @@ static void joglcd_open(StandinDev *d)
     standin_log("standin %s: a %s panel %ux%u at %u Hz\n", d->row->path, conn, drm.width, drm.height, drm.hz);
 }
 
-/* The picture on the plane, rolled and shrunk by the row's roll and scale, as a
- * run-length coded TGA. */
-static const uint8_t *shown_pixel(int i, uint32_t x, uint32_t y)
-{
-    uint32_t w = drm.buf[i].width;
-    uint32_t from = (x * drm.scale_x + w - drm.roll % w) % w;
+#define KEY_S 2
 
-    return drm.buf[i].mem + (size_t)y * drm.scale_y * drm.buf[i].pitch + (size_t)from * 4;
+static double seconds(void)
+{
+    struct timespec t;
+
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
 }
 
-static void drm_capture(void)
+/* The w x h RGB rectangle of `img` (row length `stride`) at x0,y0, as a
+ * run-length coded TGA in `tga`; its length. */
+static size_t tga_rle(uint8_t *tga, const uint8_t *img, uint32_t stride, uint32_t x0, uint32_t y0,
+                      uint32_t w, uint32_t h)
 {
-    static uint8_t *tga;
-    static size_t tga_cap;
-    uint32_t w, h;
     size_t o = 18;
-    int i;
 
-    pthread_mutex_lock(&drm_lock);
-    i = drm.fb ? buffer_of_fb(drm.fb) : -1;
-    pthread_mutex_unlock(&drm_lock);
-    if (i < 0) {
-        return;
-    }
-    w = drm.buf[i].width / drm.scale_x;
-    h = drm.buf[i].height / drm.scale_y;
-    if (tga_cap < 18 + (size_t)w * h * 4 + h) {
-        tga_cap = 18 + (size_t)w * h * 4 + h;
-        tga = realloc(tga, tga_cap);
-    }
     memset(tga, 0, 18);
     tga[2] = 10;
     tga[12] = w & 0xff;
@@ -751,16 +787,17 @@ static void drm_capture(void)
     tga[15] = h >> 8;
     tga[16] = 24;
     for (uint32_t y = h; y-- > 0;) {
+        const uint8_t *row = img + ((size_t)(y0 + y) * stride + x0) * 3;
+
         for (uint32_t x = 0; x < w;) {
-            const uint8_t *px = shown_pixel(i, x, y);
             uint32_t run = 1;
 
-            while (x + run < w && run < 128 && !memcmp(px, shown_pixel(i, x + run, y), 3)) {
+            while (x + run < w && run < 128 && !memcmp(row + x * 3, row + (x + run) * 3, 3)) {
                 run++;
             }
             if (run > 1) {
                 tga[o++] = 0x80 | (run - 1);
-                memcpy(tga + o, px, 3);
+                memcpy(tga + o, row + x * 3, 3);
                 o += 3;
                 x += run;
                 continue;
@@ -768,21 +805,95 @@ static void drm_capture(void)
             /* A raw packet up to the next pair of equal pixels. */
             size_t head = o++;
             run = 0;
-            while (x < w && run < 128 &&
-                   (x + 1 >= w || memcmp(shown_pixel(i, x, y), shown_pixel(i, x + 1, y), 3))) {
-                memcpy(tga + o, shown_pixel(i, x, y), 3);
+            while (x < w && run < 128 && (x + 1 >= w || memcmp(row + x * 3, row + (x + 1) * 3, 3))) {
+                memcpy(tga + o, row + x * 3, 3);
                 o += 3;
                 x++;
                 run++;
             }
-            if (!run) {
-                o = head;
-                continue;
-            }
             tga[head] = run - 1;
         }
     }
-    show(0, "tga", tga, o);
+    return o;
+}
+
+/* The picture on the plane, rolled and shrunk by the row's roll and scale:
+ * the part of it that changed since the last one, or all of it every KEY_S
+ * seconds or when most of it changed. */
+static void drm_capture(void)
+{
+    static uint8_t *now, *last, *tga;
+    static size_t size, bytes;
+    static double key_at, count_at;
+    static unsigned pictures;
+    static char format[32];
+    uint32_t w, h, x0, y0, x1 = 0, y1 = 0;
+    size_t len;
+    int i;
+
+    pthread_mutex_lock(&drm_lock);
+    i = drm.fb ? buffer_of_fb(drm.fb) : -1;
+    pthread_mutex_unlock(&drm_lock);
+    if (i < 0) {
+        return;
+    }
+    if (!count_at) {
+        count_at = seconds();
+    } else if (seconds() - count_at >= 10) {
+        standin_log("standin joglcd: %u flips, %u pictures, %zu KB in %.2f s\n", drm.flips, pictures, bytes / 1024,
+                    seconds() - count_at);
+        drm.flips = pictures = bytes = 0;
+        count_at = seconds();
+    }
+    w = drm.buf[i].width / drm.scale_x;
+    h = drm.buf[i].height / drm.scale_y;
+    if (size < (size_t)w * h * 3) {
+        size = (size_t)w * h * 3;
+        now = realloc(now, size);
+        last = calloc(size, 1);
+        tga = realloc(tga, 18 + size + size / 3 + h);
+        key_at = 0;
+    }
+    for (uint32_t y = 0; y < h; y++) {
+        const uint8_t *row = drm.buf[i].mem + (size_t)y * drm.scale_y * drm.buf[i].pitch;
+
+        for (uint32_t x = 0; x < w; x++) {
+            uint32_t from = (x * drm.scale_x + drm.buf[i].width - drm.roll % drm.buf[i].width) % drm.buf[i].width;
+
+            memcpy(now + ((size_t)y * w + x) * 3, row + (size_t)from * 4, 3);
+        }
+    }
+    x0 = w;
+    y0 = h;
+    for (uint32_t y = 0; y < h; y++) {
+        const uint8_t *a = now + (size_t)y * w * 3, *b = last + (size_t)y * w * 3;
+
+        if (!memcmp(a, b, (size_t)w * 3)) {
+            continue;
+        }
+        for (uint32_t x = 0; x < w; x++) {
+            if (memcmp(a + x * 3, b + x * 3, 3)) {
+                x0 = x < x0 ? x : x0;
+                x1 = x + 1 > x1 ? x + 1 : x1;
+            }
+        }
+        y0 = y < y0 ? y : y0;
+        y1 = y + 1;
+    }
+    if (seconds() - key_at >= KEY_S || (x0 < x1 && (size_t)(x1 - x0) * (y1 - y0) * 2 > (size_t)w * h)) {
+        key_at = seconds();
+        len = tga_rle(tga, now, w, 0, 0, w, h);
+        show(0, "tga", tga, len);
+        pictures++;
+        bytes += len;
+    } else if (x0 < x1) {
+        snprintf(format, sizeof(format), "tga@%u,%u", x0, y0);
+        len = tga_rle(tga, now, w, x0, y0, x1 - x0, y1 - y0);
+        show(0, format, tga, len);
+        pictures++;
+        bytes += len;
+    }
+    memcpy(last, now, size);
 }
 
 /* drmOpen of the row's driver opens the row's own device. */

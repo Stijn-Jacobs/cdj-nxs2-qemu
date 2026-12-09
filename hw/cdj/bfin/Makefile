@@ -6,7 +6,7 @@ CC     ?= gcc
 CFLAGS ?= -O2 -g -Wall -Wextra -Wno-unused-parameter
 CFLAGS += -std=gnu11 -I.
 
-CORE   = bfin_core.c bfin_exec.c bfin_dsp.c bf531.c bfin_gdb.c
+CORE   = bfin_core.c bfin_exec.c bfin_dsp.c bf531.c bf531_flash.c bfin_gdb.c
 OBJS   = $(patsubst %.c,$(O)/%.o,$(CORE))
 HDRS   = $(wildcard *.h)
 

@@ -134,7 +134,7 @@ def test_main_uses_the_displays_registers():
     display firmware programs, and the display its live registers at the
     offsets of SPBR, SPCMD0, SPCKD, SSLND and SPND."""
     main = source("hw", "cdj", "boards", "nxs2", "dma1_link.c")
-    gui = source("hw", "cdj", "boards", "nxs2", "sh7269gui.c")
+    gui = source("hw", "cdj", "boards", "nxs2", "sh7269_periph.c")
     call = re.compile(r"cdj_rspi_word_ns\(([^;]*?)\);", re.S)
     assert [re.sub(r"\s+", " ", a) for a in call.findall(main)] == [
         "CDJ_GUI_RSPI_SPBR, CDJ_GUI_RSPI_SPCMD0, CDJ_GUI_RSPI_SPCKD, 0, 0"]
@@ -143,13 +143,13 @@ def test_main_uses_the_displays_registers():
 
 
 def test_both_boards_read_the_same_knob():
-    for name in ("dma1_link.c", "sh7269gui.c"):
+    for name in ("dma1_link.c", "sh7269_periph.c"):
         assert 'getenv("CDJ_SPILINK_WIRE")' in source("hw", "cdj", "boards", "nxs2", name)
 
 
 @pytest.mark.parametrize("name, state, fields", [
     ("dma1_link.c", "CdjDma1State", ("wire_end", "on_wire", "wire")),
-    ("sh7269gui.c", "Sh7269Dmac", ("wire_end", "wire")),
+    ("sh7269_dmac.c", "Sh7269Dmac", ("wire_end", "wire")),
 ])
 def test_transfer_in_flight_is_saved(name, state, fields):
     """The end time, and the timer that fires at it, travel with a saved

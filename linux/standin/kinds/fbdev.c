@@ -7,7 +7,12 @@
  * sets whatever 16 or 32 bits per pixel geometry fits, maps it, pans it, and a
  * thread copies the visible page into the real /dev/fb0 thirty times a
  * second, converting RGB565 to XRGB8888 on the way. Only the rows that
- * changed since the last copy are converted.
+ * changed since the last copy are converted, and a copy that changed any is
+ * flushed to the screen at once: the DRM framebuffer passes mapped writes on
+ * only every 50 ms by itself (deferred I/O at HZ / 20), 20 frames a second.
+ *
+ * A wait for vsync ends at the next refresh of the 60 Hz panel, as on the
+ * unit, whatever the copy's rate.
  *
  * Row args: none. The real /dev/fb0's size is the screen's, and the player's
  * framebuffer holds three pages of it at 32 bits per pixel, in a deleted file
@@ -28,14 +33,14 @@
 #include "../standin.h"
 
 #define PAGES 3
-#define FRAME_NS (1000000000L / 30)
+#define REFRESH_NS (1000000000L / 60)
 #define FBIO_WAITFORVSYNC_REQ 0x40044620
 
 static struct fb_var_screeninfo var, real_var;
 static struct fb_fix_screeninfo real_fix;
 static uint8_t *shadow, *shown, *screen;
 static size_t shadow_len;
-static int shadow_fd = -1;
+static int shadow_fd = -1, screen_fd = -1;
 /* Set by a new geometry: every row is copied again, whatever it held. */
 static int redraw = 1;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -75,19 +80,30 @@ static void copy_row(uint32_t *out, const uint8_t *in, unsigned width, unsigned 
     }
 }
 
+/*
+ * Sleeps to the next tick of a grid of period_ns. A player that draws and then
+ * waits for vsync flips at the next refresh, as on the unit; a whole frame's
+ * sleep after its drawing made each of its frames that much longer.
+ */
+static void wait_tick(long period_ns)
+{
+    struct timespec t;
+    long long ns;
+
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    ns = ((long long)t.tv_sec * 1000000000L + t.tv_nsec) / period_ns * period_ns + period_ns;
+    t.tv_sec = ns / 1000000000L;
+    t.tv_nsec = ns % 1000000000L;
+    clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, NULL);
+}
+
 static void *blit_thread(void *unused)
 {
-    struct timespec next;
-
     (void)unused;
-    clock_gettime(CLOCK_MONOTONIC, &next);
     for (;;) {
-        next.tv_nsec += FRAME_NS;
-        if (next.tv_nsec >= 1000000000L) {
-            next.tv_nsec -= 1000000000L;
-            next.tv_sec++;
-        }
-        clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &next, NULL);
+        int copied = 0;
+
+        wait_tick(2 * REFRESH_NS);
         pthread_mutex_lock(&lock);
         unsigned bpp = var.bits_per_pixel, pitch = var.xres_virtual * bpp / 8;
         unsigned width = var.xres < real_var.xres ? var.xres : real_var.xres;
@@ -104,10 +120,14 @@ static void *blit_thread(void *unused)
                 }
                 memcpy(last, row, width * bpp / 8);
                 copy_row((uint32_t *)(screen + (size_t)y * real_fix.line_length), row, width, bpp);
+                copied = 1;
             }
             redraw = 0;
         }
         pthread_mutex_unlock(&lock);
+        if (copied) {
+            fsync(screen_fd);
+        }
     }
     return NULL;
 }
@@ -131,6 +151,7 @@ static void fbdev_open(StandinDev *d)
     real_var.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
     ioctl(fd, FBIOPUT_VSCREENINFO, &real_var);
     screen = mmap(NULL, real_fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    screen_fd = fd;
     shadow_len = (size_t)real_var.xres * real_var.yres * 4 * PAGES;
     shadow_fd = real_open("/dev/shm/cdj-fbdev", O_RDWR | O_CREAT | O_TRUNC, 0600);
     unlink("/dev/shm/cdj-fbdev");
@@ -151,7 +172,6 @@ static int fbdev_ioctl(StandinDev *d, unsigned long req, void *arg)
 {
     struct fb_var_screeninfo *v = arg;
     struct fb_fix_screeninfo *fix = arg;
-    struct timespec frame = { 0, FRAME_NS };
 
     switch (req) {
     case FBIOGET_VSCREENINFO:
@@ -184,7 +204,7 @@ static int fbdev_ioctl(StandinDev *d, unsigned long req, void *arg)
         fix->ypanstep = 1;
         return 0;
     case FBIO_WAITFORVSYNC_REQ:
-        nanosleep(&frame, NULL);
+        wait_tick(REFRESH_NS);
         return 0;
     }
     /* Colour maps, blanking and the SoC's own requests: nothing to do. */

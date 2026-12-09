@@ -30,7 +30,12 @@
  * given with -tone; transmit slots are written to one WAV file per McASP.
  * SPI0 has a master on the other end: from the first -spi word on, it
  * clocks a 128-word frame each time the DSP toggles GP5[3], its ready line,
- * and takes the DSP's reply on the same clocks.
+ * and takes the DSP's reply on the same clocks. SPI0 receives as the
+ * TRM (SPRUFM4) has it: only while SPIGCR1.ENABLE is set, into SPIBUF and
+ * behind it the one-word internal RXBUF, a receive DMA event each time a
+ * word reaches SPIBUF while SPIINT0.DMAREQEN is set, and a word arriving
+ * with both full overwrites RXBUF and sets OVRNINTFLG, an interrupt when
+ * OVRNINTENA is set (event 37, SPI0_INT1, as the program's SPILVL routes it).
  *
  * With -spilink the master is another emulator instead, the XDJ-AZ's
  * MIXER_CONT on its LPSPI4: the runner listens on that loopback TCP port
@@ -41,12 +46,13 @@
  * core waits for the 128 words its receive DMA is armed for. Nothing frames
  * the words but that DMA, as on the DSP's three-pin port: every word the
  * master sends reaches SPI0. -spiready listens on a second port and sends
- * the ready line's level, '0' or '1', at each edge. Start the runner first;
+ * the ready line's level, '0' or '1', at each edge, behind the reply the
+ * DSP has loaded for the frame that edge cues. Start the runner first;
  * it accepts both connections before the core runs, and ends when the
  * master hangs up.
  *
  * usage: c6747run [-c cycles] [-sdram MiB] [-osc Hz] [-fs Hz] [-until pc]
- *                 [-log file] [-hot n] [-isr line] [-watch lo-hi]
+ *                 [-count pc] [-log file] [-hot n] [-isr line] [-watch lo-hi]
  *                 [-tone mcasp.ser.slot:Hz[:dBFS]]... [-wav prefix]
  *                 [-spi word=value[@s]]... [-spilink port] [-spiready port]
  *                 [-spilog file] [-dump file] <image>
@@ -54,6 +60,7 @@
  *   -fs    the audio frame rate; default 44.1 kHz
  *   -until stop when the core first runs the execute packet at pc (the
  *          program's main loop, say) and report the cycle it got there
+ *   -count how many times the core runs the execute packet at pc
  *   -log   every bus write in order: "<pc> <addr> <value> <size>"
  *   -hot   print the n most sampled execute-packet addresses
  *   -isr   time spent serving CPU interrupt line, per entry and per second
@@ -157,11 +164,17 @@
 #define SPI0_BASE   0x01C41000u
 #define SPI_GCR1    0x04
 #define SPI_INT0    0x08
+#define SPI_FLG     0x10
 #define SPI_DAT1    0x3C
 #define SPI_BUF     0x40
 #define GCR1_ENABLE    (1u << 24)
 #define INT0_DMAREQEN  (1u << 16)
+#define INT0_OVRNINTENA (1u << 6)
+#define FLG_OVRNINTFLG (1u << 6)
+#define FLG_RXINTFLG   (1u << 8)
 #define SPIBUF_RXEMPTY (1u << 31)
+#define SPIBUF_RXOVR   (1u << 30)
+#define EVT_SPI0_INT1  37
 #define SPI_FRAME_WORDS 128
 /* EDMA3 events of SPI0 receive and transmit. */
 #define EVT_SPI0_RX 14
@@ -173,9 +186,13 @@
 /* How long after that cue the master's frame has arrived. */
 #define SPI_FRAME_US    100
 /* A linked master clocks a frame as one burst: a pause this long after the
- * DSP's 128 words ends it, so the words past them (MIXER_CONT sends 130)
- * reach SPI0 before the DSP re-arms. */
+ * receive DMA has its 128 words ends it, so any words past them reach SPI0
+ * before the DSP re-arms. */
 #define SPI_LINK_GAP_MS 20
+/* How long the core waits for the master's frame before it runs on without
+ * it, as the DSP does on the board: the master clocks only on a ready edge,
+ * so a frame that came short would otherwise stop both ends. */
+#define SPI_LINK_WAIT_MS 2000
 
 #define INTMUX1     0x01800104u
 /* C6747 DSP interrupt controller event of the EDMA3 CC's region 1
@@ -250,13 +267,17 @@ static struct {
     uint32_t i2c_slave;
     const char *wav_prefix;
     uint16_t spi_frame[SPI_FRAME_WORDS], spi_reply[SPI_FRAME_WORDS];
-    uint32_t spi_buf;
+    uint32_t spi_buf, spi_rxbuf, spi_flg;
+    int spi_rxbuf_full;
+    uint64_t spi_reads, spi_dropped, spi_overruns;
     unsigned spi_replied;
     spi_set spi_sets[8192];
     unsigned nspi_sets;
     uint64_t spi_due, spi_frames;
     int spi_link, spi_ready;    /* the linked master's sockets, -1 for none */
-    unsigned spi_wanted;        /* words the core waits for */
+    char spi_edge;              /* the ready level still to send, 0 for none */
+    unsigned spi_wanted;        /* words the receive DMA waits for */
+    uint64_t spi_stalls;
     int spi_half;               /* a word's first byte when it came alone, else -1 */
     int spi_closed;
     FILE *spi_log;
@@ -688,6 +709,92 @@ static int cmp_access(const void *a, const void *b)
     return x->pc < y->pc ? -1 : x->pc > y->pc;
 }
 
+static int event_line(unsigned evt);
+
+static int spi_enabled(void)
+{
+    return reg(SPI0_BASE + SPI_GCR1)->val & GCR1_ENABLE;
+}
+
+static void spi_irq(void)
+{
+    int line = event_line(EVT_SPI0_INT1);
+
+    if (line)
+        c66x_set_irq(B.core, line, (B.spi_flg & FLG_OVRNINTFLG) &&
+                     (reg(SPI0_BASE + SPI_INT0)->val & INT0_OVRNINTENA));
+}
+
+/* SPIBUF read by the CPU or the DMA: what RXBUF holds moves up into it. */
+static uint32_t spi_buf_read(void)
+{
+    uint32_t val = B.spi_buf;
+
+    if (val & SPIBUF_RXEMPTY)
+        return val;
+    B.spi_reads++;
+    if (B.spi_rxbuf_full) {
+        B.spi_buf = B.spi_rxbuf | (val & SPIBUF_RXOVR);
+        B.spi_rxbuf_full = 0;
+    } else {
+        B.spi_buf = SPIBUF_RXEMPTY | (val & SPIBUF_RXOVR);
+        B.spi_flg &= ~FLG_RXINTFLG;
+    }
+    return val;
+}
+
+/* A receive DMA event for each word that reaches SPIBUF, as long as the DMA
+ * takes it. */
+static void spi_revt(void)
+{
+    while (!(B.spi_buf & SPIBUF_RXEMPTY) &&
+           (reg(SPI0_BASE + SPI_INT0)->val & INT0_DMAREQEN)) {
+        uint64_t reads = B.spi_reads;
+
+        cdj_edma3_event(&B.edma, EVT_SPI0_RX);
+        if (B.spi_reads == reads)
+            break;
+    }
+}
+
+/* A word the master clocks into SPI0. */
+static void spi_receive(uint32_t word)
+{
+    if (!spi_enabled()) {
+        B.spi_dropped++;
+    } else if (B.spi_buf & SPIBUF_RXEMPTY) {
+        B.spi_buf = word | (B.spi_buf & SPIBUF_RXOVR);
+        B.spi_flg |= FLG_RXINTFLG;
+        spi_revt();
+    } else if (!B.spi_rxbuf_full) {
+        B.spi_rxbuf = word;
+        B.spi_rxbuf_full = 1;
+    } else {
+        B.spi_rxbuf = word;
+        B.spi_buf |= SPIBUF_RXOVR;
+        B.spi_flg |= FLG_OVRNINTFLG;
+        B.spi_overruns++;
+        spi_irq();
+    }
+}
+
+static void spi_write(uint32_t addr, uint32_t val)
+{
+    if (addr == SPI0_BASE + SPI_GCR1 && !(val & GCR1_ENABLE)) {
+        B.spi_buf = SPIBUF_RXEMPTY;
+        B.spi_rxbuf_full = 0;
+        B.spi_flg = 0;
+    } else if (addr == SPI0_BASE + SPI_FLG) {
+        /* Clearing RXINTFLG before reading SPIBUF drops its word. */
+        if (val & FLG_RXINTFLG)
+            spi_buf_read();
+        if (val & FLG_OVRNINTFLG)
+            B.spi_buf &= ~SPIBUF_RXOVR;
+        B.spi_flg &= ~(val & FLG_OVRNINTFLG);
+    }
+    spi_irq();
+}
+
 static uint32_t bus_read(void *opaque, uint32_t addr, unsigned size)
 {
     uint8_t *host = watched(addr);
@@ -716,9 +823,11 @@ static uint32_t bus_read(void *opaque, uint32_t addr, unsigned size)
     else if (addr == I2C0_BASE + I2C_ICDRR)
         val = 0;
     else if (addr == SPI0_BASE + SPI_BUF) {
-        val = B.spi_buf;
-        B.spi_buf = SPIBUF_RXEMPTY;
+        val = spi_buf_read();
+        spi_revt();
     }
+    else if (addr == SPI0_BASE + SPI_FLG)
+        val = B.spi_flg;
     else if (mcasp_reg(addr, &n, &off) && mcasp_gbl(off))
         val = B.gblctl[n];
     else if (mcasp_reg(addr, &n, &off) && mcasp_stat(off))
@@ -775,6 +884,13 @@ static void link_send(int fd, const uint8_t *buf, size_t len)
     }
 }
 
+static void spi_send_edge(void)
+{
+    if (B.spi_edge && B.spi_ready >= 0)
+        link_send(B.spi_ready, (const uint8_t *)&B.spi_edge, 1);
+    B.spi_edge = 0;
+}
+
 static void bus_write(void *opaque, uint32_t addr, uint32_t val, unsigned size)
 {
     uint8_t *host = watched(addr);
@@ -790,14 +906,21 @@ static void bus_write(void *opaque, uint32_t addr, uint32_t val, unsigned size)
     unsigned n;
 
     if (addr == GPIO_OUT_DATA45 && ((r->val ^ val) & SPI_READY)) {
-        if (B.spi_ready >= 0)
-            link_send(B.spi_ready, (const uint8_t *)(val & SPI_READY ? "1" : "0"), 1);
+        B.spi_edge = val & SPI_READY ? '1' : '0';
+        /* A linked master gets the edge with the frame's cue (spi_transfer),
+         * after the reply the DSP has already loaded for it. */
+        if (B.spi_link < 0)
+            spi_send_edge();
         if (B.nspi_sets || B.spi_link >= 0)
             B.spi_due = c66x_get_cycle(B.core) + dsp_hz() / 1000000 * SPI_FRAME_US;
     }
     r->val = val;
     r->writes++;
-    if (addr - EDMA3_BASE < EDMA3_SIZE) {
+    if (addr == SPI0_BASE + SPI_GCR1 || addr == SPI0_BASE + SPI_INT0 ||
+        addr == SPI0_BASE + SPI_FLG) {
+        r->modelled = 1;
+        spi_write(addr, val);
+    } else if (addr - EDMA3_BASE < EDMA3_SIZE) {
         r->modelled = 1;
         cdj_edma3_write(&B.edma, addr, val);
     } else if ((t = timer_reg(addr, &off)) &&
@@ -873,8 +996,7 @@ static void spi_scripted_frame(double t)
     B.spi_frame[SPI_FRAME_WORDS - 1] = ~sum;
     for (unsigned i = 0; i < SPI_FRAME_WORDS; i++) {
         cdj_edma3_event(&B.edma, EVT_SPI0_TX);
-        B.spi_buf = B.spi_frame[i];
-        cdj_edma3_event(&B.edma, EVT_SPI0_RX);
+        spi_receive(B.spi_frame[i]);
     }
 }
 
@@ -891,20 +1013,30 @@ static void spi_linked_frame(void)
         wire[2 * i + 1] = B.spi_reply[i];
     }
     link_send(B.spi_link, wire, 2 * B.spi_replied);
+    spi_send_edge();
     B.spi_wanted = SPI_FRAME_WORDS;
 }
 
 /* The linked master's words, each into SPI0 as it is clocked in. While the
- * core waits for a frame this blocks, and once the frame is in it takes the
- * rest of the burst; otherwise only what has already arrived. */
+ * receive DMA waits for its frame this blocks (up to SPI_LINK_WAIT_MS), and
+ * once the DMA has it, it takes the rest of the burst; otherwise only what
+ * has already arrived. */
 static void spi_link_receive(void)
 {
     struct pollfd p = { .fd = B.spi_link, .events = POLLIN };
     uint8_t buf[512];
     int burst = 0;
 
-    while (!B.spi_closed &&
-           poll(&p, 1, B.spi_wanted ? -1 : burst ? SPI_LINK_GAP_MS : 0) > 0) {
+    for (;;) {
+        int ready = poll(&p, 1, B.spi_wanted ? SPI_LINK_WAIT_MS : burst ? SPI_LINK_GAP_MS : 0);
+
+        if (B.spi_closed || ready <= 0) {
+            if (B.spi_wanted && !ready) {
+                B.spi_stalls++;
+                B.spi_wanted = 0;
+            }
+            break;
+        }
         ssize_t n = read(B.spi_link, buf, sizeof(buf));
 
         if (n <= 0) {
@@ -916,10 +1048,11 @@ static void spi_link_receive(void)
                 B.spi_half = buf[i];
                 continue;
             }
-            B.spi_buf = B.spi_half << 8 | buf[i];
+            uint64_t reads = B.spi_reads;
+
+            spi_receive(B.spi_half << 8 | buf[i]);
             B.spi_half = -1;
-            cdj_edma3_event(&B.edma, EVT_SPI0_RX);
-            if (B.spi_wanted && !--B.spi_wanted)
+            if (B.spi_wanted && B.spi_reads > reads && !--B.spi_wanted)
                 burst = 1;
         }
     }
@@ -932,8 +1065,10 @@ static void spi_transfer(void)
 
     B.spi_due = 0;
     if (!(reg(SPI0_BASE + SPI_GCR1)->val & GCR1_ENABLE) ||
-        !(reg(SPI0_BASE + SPI_INT0)->val & INT0_DMAREQEN))
+        !(reg(SPI0_BASE + SPI_INT0)->val & INT0_DMAREQEN)) {
+        spi_send_edge();
         return;
+    }
     B.spi_replied = 0;
     if (B.spi_link >= 0)
         spi_linked_frame();
@@ -977,15 +1112,10 @@ static uint32_t edma_read_word(void *chip, uint32_t addr)
 {
     int n = mcasp_port(addr);
 
-    uint32_t val;
-
     if (n >= 0)
         return mcasp_port_read(n);
-    if (addr == SPI0_BASE + SPI_BUF) {
-        val = B.spi_buf;
-        B.spi_buf = SPIBUF_RXEMPTY;
-        return val;
-    }
+    if (addr == SPI0_BASE + SPI_BUF)
+        return spi_buf_read();
     return bus_read(NULL, addr, 4);
 }
 
@@ -1150,8 +1280,8 @@ static void census(void)
     }
 }
 
-static uint32_t until_pc;
-static uint64_t until_cycle;
+static uint32_t until_pc, count_pc;
+static uint64_t until_cycle, count_n;
 
 /* Time in one interrupt's service: from its vector to the packet at the
  * IRP it was entered with, nested interrupts included. */
@@ -1165,6 +1295,8 @@ static void trace(c66x_core *c, void *opaque, uint32_t pc)
 
     if (pc == until_pc && !until_cycle)
         until_cycle = now;
+    if (pc == count_pc)
+        count_n++;
     if (!isr_line)
         return;
     uint32_t vector = (c66x_get_creg(c, 5) & ~0x3FFu) + 0x20 * isr_line;
@@ -1213,6 +1345,8 @@ int main(int argc, char **argv)
             B.osc_hz = strtoull(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "-until") && i + 1 < argc)
             until_pc = strtoul(argv[++i], NULL, 16);
+        else if (!strcmp(argv[i], "-count") && i + 1 < argc)
+            count_pc = strtoul(argv[++i], NULL, 16);
         else if (!strcmp(argv[i], "-fs") && i + 1 < argc)
             B.fs = strtod(argv[++i], NULL);
         else if (!strcmp(argv[i], "-wav") && i + 1 < argc)
@@ -1250,6 +1384,8 @@ int main(int argc, char **argv)
                 perror(argv[i]);
                 return 1;
             }
+            /* Readable while a linked run is going. */
+            setvbuf(B.spi_log, NULL, _IOLBF, 0);
         } else if (!strcmp(argv[i], "-dump") && i + 1 < argc) {
             dump = fopen(argv[++i], "wb");
             if (!dump) {
@@ -1280,7 +1416,7 @@ int main(int argc, char **argv)
     }
     if (!path) {
         fprintf(stderr, "usage: c6747run [-c cycles] [-sdram MiB] [-osc Hz] "
-                "[-fs Hz] [-until pc] [-log file] [-hot n] [-isr line]\n"
+                "[-fs Hz] [-until pc] [-count pc] [-log file] [-hot n] [-isr line]\n"
                 "                [-tone mcasp.ser.slot:Hz[:dBFS]]... "
                 "[-wav prefix] [-watch lo-hi]\n"
                 "                [-spi word=value[@s]]... [-spilink port] "
@@ -1348,7 +1484,7 @@ int main(int argc, char **argv)
     c66x_map_ram(c, SHRAM_BASE, SHRAM_SIZE, B.shram);
     c66x_map_ram(c, SDRAM_BASE, B.sdram_size, B.sdram);
     c66x_reset(c, ais.entry);
-    if (until_pc || isr_line)
+    if (until_pc || count_pc || isr_line)
         c66x_set_trace(c, trace, NULL);
     if (link_port || ready_port) {
         int ls = link_port ? link_listen(link_port) : -1;
@@ -1409,6 +1545,8 @@ int main(int argc, char **argv)
            why[stop], total, c66x_get_pc(c), c66x_get_exec_pc(c));
     if (until_cycle)
         printf("reached 0x%08x at cycle %" PRIu64 "\n", until_pc, until_cycle);
+    if (count_pc)
+        printf("0x%08x ran %" PRIu64 " times\n", count_pc, count_n);
     if (B.spi_closed)
         printf("the SPI master hung up\n");
     if (stop == C66X_STOP_UNDEF || stop == C66X_STOP_FAULT)
@@ -1446,8 +1584,10 @@ int main(int argc, char **argv)
             fclose(B.wav[n].f);
         }
     if (B.spi_frames)
-        printf("spi: %" PRIu64 " frames sent, last reply %u words\n",
-               B.spi_frames, B.spi_replied);
+        printf("spi: %" PRIu64 " frames sent, last reply %u words; %" PRIu64
+               " words while SPI0 was disabled, %" PRIu64 " overruns, %" PRIu64
+               " frames not clocked in time\n", B.spi_frames, B.spi_replied,
+               B.spi_dropped, B.spi_overruns, B.spi_stalls);
     if (B.spi_log)
         fclose(B.spi_log);
     if (isr_count) {

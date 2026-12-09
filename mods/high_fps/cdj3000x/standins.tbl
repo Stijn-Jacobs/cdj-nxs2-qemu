@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# CDJ-3000X EP145 v1.70, rows added to its stand-in table (linux/image.py).
+#
+# name           path                         kind       args
+#
+# MainDisplayUpdateTimer repaints and then restarts itself for the period of
+# its 49.69 Hz panel rounded, plus 1 ms (add w19,w19,#1 on the rounded 20):
+# 21 ms, 47.6 frames a second. Here the period is 16 ms (mov w19,#16).
+x3000_frame      -                            patch      at=0x2277680 prev=0xaa1503e0 old=0x11000673 new=0x52800213 knob=CDJ_GUI_FRAME_MS

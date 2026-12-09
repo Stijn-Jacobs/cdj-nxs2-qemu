@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# OPUS-QUAD EP136 v1.32, rows added to its stand-in table (linux/image.py).
+#
+# name           path                         kind       args
+#
+# The XDJ-AZ's MainDisplayUpdateTimer (see ../xdjaz/standins.tbl): it repaints
+# once two refreshes of its panel have passed; comparing with 0 instead of 1
+# repaints on every refresh.
+opus_frame       -                            patch      at=0x1ce66e4 prev=0x4b000020 old=0x7100041f new=0x7100001f knob=CDJ_GUI_FRAME_MS

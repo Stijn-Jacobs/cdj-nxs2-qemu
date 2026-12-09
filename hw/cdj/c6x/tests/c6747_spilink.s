@@ -1,7 +1,7 @@
 ; An SPI0 slave the way the XDJ-AZ mixer DSP drives it, for c6747run's
-; -spilink: each frame DMA requests off, receive (event 14, 128 words) and
-; transmit (event 15, 64 words) parameter sets loaded, requests on, GP5[3]
-; toggled, then wait for the receive to complete. Both sets use one buffer and
+; -spilink: each frame SPIBUF drained, DMA requests off, receive (event 14,
+; 128 words) and transmit (event 15, 64 words) parameter sets loaded, requests
+; on, GP5[3] toggled, then wait for the receive to complete. Both sets use one buffer and
 ; the transmit runs first, so each reply is the start of the frame before.
 ; The parameter sets' image is at 0x11801000, the buffer at 0x11800800.
         .text
@@ -27,6 +27,12 @@ _start:
         mvkh    .S1 0xC000, a0
         stw     .D1T1 a0, *+a12(0x30)    ; EESR: events 14 and 15
 frame:
+drain:
+        ldw     .D1T1 *+a10(0x40), a0    ; SPIBUF, until RXEMPTY
+        nop     4
+        extu    .S1 a0, 0, 31, a0
+        [!a0]   b .S1 drain
+        nop     5
         mvk     .S1 0x5D, a0
         stw     .D1T1 a0, *+a10(8)       ; INT0: DMA requests off
         mvkl    .S1 0x11801000, a1

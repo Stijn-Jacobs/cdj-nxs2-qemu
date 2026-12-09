@@ -8,7 +8,10 @@ top-down drawing), and its controls. A control with `off` and `mask` sends
 a report bit the firmware's panel decoder recognizes. A control with
 `lamp` [byte, mask] lights while MAIN's frame to the panel MCU sets that bit;
 a third value names the status page the bit is in, on a board that sends more
-than one (`pnl<N>`). A standalone lamp has geometry and a `lamp` entry.
+than one (`pnl<N>`). A standalone lamp has geometry and a `lamp` entry, and
+a printed badge that is a lamp on the unit (the VINYL and CDJ indicators beside
+JOG MODE) gives its [byte, mask] as a fifth value: it is dark until that bit is
+set.
 A knob with `level` sets that report byte to its position, 0-255.
 A lever (`latch`) stays where it was put: a click holds its bit, the next one
 lets go.
@@ -156,9 +159,10 @@ A control is drawn by its shape and `kind`:
                         `recessed` makes the dimples hollows and
                         `dome_aspect` sets how wide they are for their
                         length (1.3), `dome_light` how bright a raised
-                        dome's top is (112);
+                        dome's top is where it faces the light (112);
                         `edge` e a silver band round the outside, e of
-                        the radius wide.
+                        the radius wide, or `lip` true no bevel there,
+                        the band running into the dark dish round it.
 Every knob and fader starts at `rest`, its share of its travel (0-1), drawn
 and held there until it is moved, so it should be where the player's own
 idle reading puts it; a double-click puts it back there. A control without
@@ -248,7 +252,7 @@ class Face:
     slots: list                     # recesses: the USB port, the SD slot
     printed: list                   # x, y, text, size
     pills: list                     # x, y, text
-    badges: list                    # x, y, text, colour name
+    badges: list                    # x, y, text, colour name, lamp (byte, mask) or None
     frames: list                    # x, y, text
     rules: list                     # polylines
     standby: tuple | None           # the standby lamp
@@ -321,6 +325,7 @@ class Control:
     dome_aspect: float = 1.3        # a dome's width across the rim over its length along a radius
     dome_light: int = 112           # how bright a raised dome's lit top is
     edge: float = 0.0               # a silver outer band round the rim, a share of its radius
+    lip: bool = False               # the rim's outside a dark lip, no chrome bevel
     group: str = ""                 # keys of which the face lights the one last chosen
     sub: tuple = ()                 # the legend printed under it: text, style, size, gap
     legend: str = ""                # "box": its own label in a printed outline on it
@@ -492,7 +497,7 @@ def _control(c):
                    display=c.get("display", False), picture=c.get("picture", ""), screen=_screen(c.get("screen", {})), rgb=c.get("rgb", ""), center=c.get("center", centred),
                    dimples=c.get("dimples", 0), platter=c.get("platter", 0.0),
                    rim=c.get("rim", 0.0), dome=c.get("dome", 0.0),
-                   platter_finish=c.get("platter_finish", ""), edge=c.get("edge", 0.0),
+                   platter_finish=c.get("platter_finish", ""), edge=c.get("edge", 0.0), lip=c.get("lip", False),
                    recessed=c.get("recessed", False), dome_aspect=c.get("dome_aspect", 1.3),
                    dome_light=c.get("dome_light", 112), group=c.get("group", ""), sub=_sub(c.get("sub")),
                    legend=c.get("legend", ""), positions=c.get("positions", 0),
@@ -602,7 +607,8 @@ def load(model):
         slots=[_units(box) for box in d["slots"]],
         printed=[_units(t[:2]) + (t[2], t[3]) for t in d["print"]],
         pills=[_units(t[:2]) + (t[2],) for t in d["pills"]],
-        badges=[_units(t[:2]) + tuple(t[2:]) for t in d["badges"]],
+        badges=[_units(t[:2]) + (t[2], t[3], (int(t[4][0], 16), t[4][1]) if len(t) > 4 else None)
+                for t in d["badges"]],
         frames=[_units(t[:2]) + (t[2],) for t in d["frames"]],
         rules=[[_units(pt) for pt in line] for line in d["rules"]],
         standby=_units(d["standby"]) if d.get("standby") else None,

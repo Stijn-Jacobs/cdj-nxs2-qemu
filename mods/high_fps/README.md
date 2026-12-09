@@ -25,19 +25,26 @@ compares against and the sleep it takes to `<ms>`, in the display processor's
 code before it runs. Animations that step once per frame would speed up with
 it, so the BROWSE list's scrolling title is held to its old pace.
 
-**On the XDJ-AZ.** The player repaints its screen at most once every two
-refreshes of its 59.24 Hz panel, 29.6 frames a second, which is what the unit
-itself shows. With the mod on it may repaint on every refresh, up to 59.2 a
-second; a value from 17 up is a shortest frame in milliseconds as above, and
-any value below one refresh (16.9 ms) means every refresh. The stand-in in
-the virtual machine rewrites the panel rate the player paces its repaints by
-(see `xdjaz/standins.tbl`). How close the emulated player
-gets depends on the host, as it draws each frame in software on an emulated
-CPU: on a 14-thread desktop about 29 frames a second with the mod off and 36
-to 39 with it on, at no measurable cost to the audio.
+**On the Linux players.** The XDJ-AZ repaints its screen at most once every
+two refreshes of its 59.24 Hz panel, 29.6 frames a second, which is what the
+unit itself shows; with the mod on it repaints on every refresh, up to 59.2 a
+second. The CDJ-1500X and the OPUS-QUAD run the same display timer. The
+CDJ-3000X repaints every 21 ms (47.6 a second); with the mod on every 16 ms.
+On these players the knob is on or off: any value but 0 is on. The stand-in in
+the virtual machine rewrites one instruction of the player's display timer as
+it starts (see `<model>/standins.tbl`). How close the emulated player gets
+depends on the host, as it draws each frame in software on an emulated CPU:
+on a 14-core host the XDJ-AZ and CDJ-3000X show 14 to 20 frames a second
+playing a track whether the mod is on or off.
+
+The i.MX6 players need no mod. The XDJ-XZ and XDJ-RX3 wait for the panel's
+vertical sync before each flip, and the virtual machine answers that wait at
+the next refresh of a 60 Hz panel, as the unit does. The XDJ-RR, XDJ-RX2 and
+XDJ-RX sleep out 50 ms per frame, but in the virtual machine they draw only
+3 to 9 frames a second anyway, so shortening that sleep gains nothing.
 
 **Emulator only.** This is a knob of the emulated display board, not a firmware
 patch: a real deck is paced by its own hardware, and the mod does not appear in
-`mods/patch_update.py`. No other player has it yet.
+`mods/patch_update.py`.
 
 Back to the [mods](../../docs/mods.md).

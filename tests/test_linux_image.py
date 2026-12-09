@@ -61,8 +61,6 @@ def test_the_table_holds_the_picked_rows_with_their_frames(xdjaz):
             assert len(args["idle"]) // 2 <= int(args["crc"], 0) <= int(args["size"], 0) - 2, r
         if r[2] == "patch":
             assert set(args) == {"at", "prev", "old", "new"}, r
-        if r[2] == "refresh":
-            assert {"at", "hz", "knob"} <= set(args) <= {"at", "hz", "knob", "every"}, r
     with pytest.raises(ValueError, match="no row named nope"):
         image.standin_table(family, ["subucom", "nope"])
 
@@ -111,9 +109,9 @@ def test_guest_initrd_is_the_initramfs_then_the_overlay(xdjaz, standin_so, tmp_p
 
 def test_the_xdjaz_paces_its_screen_by_the_high_fps_knob(xdjaz):
     rows = [line.split() for line in image.mod_table(xdjaz.id).splitlines()]
-    frame = next(r for r in rows if r[2] == "refresh")
-    assert dict(a.split("=", 1) for a in frame[3:]) == {"at": "0x31e6f88", "hz": "59.24", "knob": "CDJ_GUI_FRAME_MS",
-                                                        "every": "2"}
+    frame = next(r for r in rows if r[0] == "xdjaz_frame")
+    assert dict(a.split("=", 1) for a in frame[3:]) == {"at": "0x229d034", "prev": "0x4b000020", "old": "0x7100041f",
+                                                        "new": "0x7100001f", "knob": "CDJ_GUI_FRAME_MS"}
 
 
 def test_the_vsync_patch_writes_its_branch_while_the_word_before_is_original(xdjaz):

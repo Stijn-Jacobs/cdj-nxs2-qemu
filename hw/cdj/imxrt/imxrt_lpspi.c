@@ -241,9 +241,12 @@ static int lpspi_can_receive(void *opaque)
 
     if (s->cfgr1 & CFGR1_MASTER)
         return fifo8_num_free(&s->miso);
-    if (!(s->cr & CR_MEN))
+    if (!(s->cr & CR_MEN) || s->rx_count == FIFO)
         return 0;
-    return (FIFO - s->rx_count) * word_bytes(s) - s->in_bytes;
+    /* One word at a time, so the eDMA runs between words as it keeps pace
+     * with the clock on the chip: it refills the TX FIFO a whole frame
+     * arriving at once would otherwise find empty after its first word. */
+    return word_bytes(s) - s->in_bytes;
 }
 
 static void lpspi_receive(void *opaque, const uint8_t *buf, int size)

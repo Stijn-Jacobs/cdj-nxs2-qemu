@@ -104,9 +104,9 @@ def test_a_mods_stand_in_rows_are_for_a_linux_player_it_lists_and_switch_with_it
     assert rows
     for words in rows:
         args = dict(w.split("=", 1) for w in words[3:])
-        assert words[2] in ("patch", "refresh")
+        assert words[2] == "patch"
         assert args["knob"] in mods.env_names(row.env)
-        assert {"at", "prev", "old", "new"} <= set(args) if words[2] == "patch" else {"at", "hz"} <= set(args)
+        assert {"at", "prev", "old", "new"} <= set(args)
 
 
 def test_a_linux_player_a_mod_lists_has_the_mods_rows():
@@ -118,7 +118,7 @@ def test_a_linux_player_a_mod_lists_has_the_mods_rows():
 
 
 def test_the_xdjaz_guest_table_carries_the_high_fps_row():
-    assert "refresh at=0x31e6f88 hz=59.24 knob=CDJ_GUI_FRAME_MS every=2" in image.mod_table("xdjaz")
+    assert "at=0x229d034 prev=0x4b000020 old=0x7100041f new=0x7100001f knob=CDJ_GUI_FRAME_MS" in image.mod_table("xdjaz")
     assert image.mod_table("xdjxz") == ""
 
 

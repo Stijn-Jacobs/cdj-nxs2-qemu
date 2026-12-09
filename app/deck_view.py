@@ -8,7 +8,7 @@ screen), so it is as sharp as the display. Input takes two routes, one per kind
 of thing:
 
   * the LCD and the keyboard go over VNC (rfb.py) to the display board, whose
-    touch handler and key map (sh7269gui.c) forward them to MAIN, exactly as
+    touch handler and key map (sh7269_lcd.c) forward them to MAIN, exactly as
     they do for the QEMU window;
   * the drawn panel keys, the jog, the selector and the tempo fader go to
     the relay (relay_link.py) as panel datagrams, the path a MIDI controller

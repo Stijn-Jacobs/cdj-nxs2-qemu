@@ -80,6 +80,32 @@ def test_the_buffer_on_the_plane_reaches_the_app_as_the_panel_shows_it(runner):
     assert second.getpixel((300, 200)) == (0, 255, 0)
 
 
+def test_a_small_change_goes_out_as_that_part_alone(runner):
+    # The pointer moving is a few pixels of the panel: only their box is sent,
+    # to go over the last whole picture at its place.
+    relay_link = pytest.importorskip("relay_link")
+    Image = pytest.importorskip("PIL.Image")
+    out = run(runner, ["fill 0 ff0000", "fill 1 ff0000", "fill 1 0000ff 400 10 16 10",
+                       "commit 0", "send", "commit 1", "send"])
+    st = relay_link.DeckState()
+    for line in out:
+        if " jog " in line:
+            st.jog_part(line.split(" ", 2)[2])
+    assert st.jog[0] == "tga" and len(st.jog_patches) == 1
+    x, y, part, _ = st.jog_patches[0]
+    assert (x, y) == (164, 10) and Image.open(io.BytesIO(part)).size == (4, 10)
+
+
+def test_a_part_that_does_not_follow_on_is_dropped():
+    relay_link = pytest.importorskip("relay_link")
+    st = relay_link.DeckState()
+    st.jog_part("tga 5 0 1 AAAA")
+    st.jog_part("tga@1,2 7 0 1 AAAA")
+    assert st.jog_patches == []
+    st.jog_part("tga@1,2 6 0 1 AAAA")
+    assert [p[:2] for p in st.jog_patches] == [(1, 2)]
+
+
 def test_nothing_goes_out_until_a_buffer_is_on_the_plane(runner):
     assert pictures(run(runner, ["fill 0 ff0000", "send"])) == []
 

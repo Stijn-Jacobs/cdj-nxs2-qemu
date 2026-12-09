@@ -3,9 +3,9 @@
 #
 # name           path                         kind       args
 #
-# MainDisplayUpdateTimer repaints the screen once two refreshes of the
-# panel's 59.24 Hz (a double in read-only data) have passed since its last
-# repaint: 29.6 frames a second at most, as on the unit. CDJ_GUI_FRAME_MS=<ms>
-# raises the rate so that two of its periods make one frame of <ms>, at most
-# one per panel refresh; 0 keeps the unit's own.
-xdjaz_frame      -                            refresh    at=0x31e6f88 hz=59.24 knob=CDJ_GUI_FRAME_MS every=2
+# MainDisplayUpdateTimer counts the refreshes of the panel's 59.24 Hz grid
+# that have passed since its last repaint and repaints only once that count is
+# above 1 (cmp w0,#1; b.le waits): every second refresh, 29.6 frames a second,
+# as on the unit. Comparing with 0 repaints on every refresh; the wait branch
+# then times the next one to the following boundary.
+xdjaz_frame      -                            patch      at=0x229d034 prev=0x4b000020 old=0x7100041f new=0x7100001f knob=CDJ_GUI_FRAME_MS

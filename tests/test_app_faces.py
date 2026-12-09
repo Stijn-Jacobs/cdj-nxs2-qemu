@@ -430,6 +430,29 @@ def test_jog_display_lights_from_mains_panel_frame(model):
         app.close()
 
 
+@pytest.mark.parametrize("model, at", [("cdj2000", 0x02), ("cdj2000nxs", 0x03)])
+def test_the_vinyl_and_cdj_badges_beside_jog_mode_are_its_lamps(model, at):
+    app = make_app(model)
+    try:
+        deck = app.decks[0]
+        deck.screen.take_frame = lambda: None
+        lamps = {text: lamp for _, _, text, _, lamp in deck.face.badges if lamp}
+        assert set(lamps) == {"VINYL", "CDJ"} and {off for off, _ in lamps.values()} == {at}
+        assert not deck.face.key_named("JOG MODE").lamp
+        frame = bytearray(40)
+        frame[at] = lamps["VINYL"][1]
+        deck.link.pages[1] = bytes(frame), time.monotonic()
+        deck.tick(time.monotonic())
+        assert set(deck.badge_layers) == {"VINYL"}
+        frame[at] = lamps["CDJ"][1]
+        deck.link.pages[1] = bytes(frame), time.monotonic()
+        deck.tick(time.monotonic())
+        assert set(deck.badge_layers) == {"CDJ"}
+        assert deck.compose()
+    finally:
+        app.close()
+
+
 def test_a_player_without_a_jog_display_draws_none():
     face = FACE.load("xdj700")
     assert not face.jog_display
@@ -787,16 +810,14 @@ def test_the_cdj2000nxs_lamps_are_the_bits_measured_on_its_panel_frame():
     assert lamps == {"PLAY/PAUSE": (0x02, 0x40), "CUE": (0x02, 0x20), "LOOP IN": (0x01, 0x02),
                      "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x02, 0x80), "MASTER TEMPO": (0x02, 0x08),
                      "QUANTIZE": (0x01, 0x10), "SYNC": (0x0D, 0x02), "TEMPO RESET": (0x03, 0x01),
-                     "LINK": (0x04, 0x80), "SD": (0x04, 0x08), "DISC": (0x04, 0x02), "PC": (0x03, 0x80),
-                     "JOG MODE": (0x03, 0x04)}
+                     "LINK": (0x04, 0x80), "SD": (0x04, 0x08), "DISC": (0x04, 0x02), "PC": (0x03, 0x80)}
 
 
 def test_the_cdj2000_lamps_are_the_bits_measured_on_its_panel_frame():
     lamps = {k.name: k.lamp for k in FACE.load("cdj2000").keys if k.lamp}
     assert lamps == {"PLAY/PAUSE": (0x01, 0x20), "CUE": (0x01, 0x10), "LOOP IN": (0x01, 0x02),
                      "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x01, 0x40), "MASTER TEMPO": (0x02, 0x20),
-                     "TEMPO RESET": (0x01, 0x80), "LINK": (0x03, 0x80), "SD": (0x03, 0x08), "DISC": (0x03, 0x02),
-                     "JOG MODE": (0x02, 0x02)}
+                     "TEMPO RESET": (0x01, 0x80), "LINK": (0x03, 0x80), "SD": (0x03, 0x08), "DISC": (0x03, 0x02)}
 
 
 # -- console faces: a player with its decks and mixer in one unit ----------------
@@ -1100,8 +1121,8 @@ def test_the_cdj3000x_jog_is_a_colour_on_jog_screen():
     # with the domes.
     assert jog.dimples == 30
     art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
-    # The on-jog LCD glass sits in the platter, so the centre is lit at rest
-    # where a bare platter leaves it a black well.
+    # The on-jog LCD glass sits in the platter, so the centre is dark glass
+    # at rest where a bare platter leaves it a black well.
     screen, _ = art.platter_sprite(jog, 0)
     bare, _ = art.platter_sprite(dataclasses.replace(jog, ring="", display=False, dimples=0), 0)
     mid = (screen.width // 2, screen.height // 2)

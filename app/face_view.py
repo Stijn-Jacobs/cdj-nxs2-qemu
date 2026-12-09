@@ -106,6 +106,7 @@ class FaceDeckView:
         self.lcd = None
         self.key_layers = {}            # key name -> (sprite, position), for keys down or lit
         self.lit = set()                # names of the keys whose lamp is on
+        self.badge_layers = {}          # badge text -> (sprite, position), for lamp badges lit
         self.select_layer = None
         self.detents = 0
         self.warm = []
@@ -137,6 +138,7 @@ class FaceDeckView:
         self.lcd_pos = (x0, y0)
         self.lcd = None
         self.key_layers = {}
+        self.badge_layers = {}
         self.screen.set_views({"face": self.lcd_size})
         self._draw_jog()
         self._draw_cap()
@@ -243,7 +245,7 @@ class FaceDeckView:
             s.blit(sprite, pos)
         if self.lcd:
             s.blit(self.lcd, self.lcd_pos)
-        for sprite, pos in (*self.key_layers.values(), self.select_layer):
+        for sprite, pos in (*self.key_layers.values(), *self.badge_layers.values(), self.select_layer):
             s.blit(sprite, pos)
         s.set_clip(None)
 
@@ -262,6 +264,15 @@ class FaceDeckView:
         held = self.down_key.name if self.down_key else None
         for name in changed:
             self._draw_key(self.face.key_named(name), name in self.latched or name == held)
+        for x, y, text, color, lamp in self.face.badges:
+            lit = bool(lamp) and self.link.lit(*lamp)
+            if lit == (text in self.badge_layers):
+                continue
+            if lit:
+                img, pos = self.art.badge_sprite(x, y, text, color)
+                self.badge_layers[text] = (gfx.surface(img), pos)
+            sprite, pos = self.badge_layers[text] if lit else self.badge_layers.pop(text)
+            self.dirty.append(pygame.Rect(pos, sprite.get_size()))
 
     def tick(self, now):
         self._light()
@@ -512,6 +523,7 @@ class ConsoleView:
         self.jog_displays = [c for c in face.controls if c.shape == F.Shape.JOG and c.display]
         self.jog_step = {}              # name -> the (pointer step, lit indicators, picture) last shown, or None
         self.jog_pictures = {}          # name -> (sequence number, image) of the player's own picture
+        self.jog_shown = []             # when each of the player's jog pictures went on screen
         # A screen jog's ring is its own layer, lit white while the deck is up.
         self.jog_rings = [c for c in face.controls if c.shape == F.Shape.JOG and c.ring and c.display == "screen"]
         self.jog_ring_white = {}        # name -> the white level last shown, or None
@@ -684,8 +696,11 @@ class ConsoleView:
             st = self.link.state(f"{self.tag}{c.deck}")
             lit = frozenset(r for r in self.art.JOG_SCREEN_ROLES if st.lamp(r, self.player.LAMPS))
             picture = self._jog_picture(c, st)
-            shown = (round(self.jogs[c.name].angle / 360 * steps) % steps, lit,
-                     picture and picture[0]) if st.live else None
+            # Until the deck is up, and on a display the player draws until its
+            # first picture, the glass stays dark as on the unit.
+            panel = c.picture == "panel"
+            step = 0 if panel else round(self.jogs[c.name].angle / 360 * steps) % steps
+            shown = (step, lit, picture and picture[0]) if st.live and (picture or not panel) else None
             if shown == self.jog_step.get(c.name):
                 continue
             self.jog_step[c.name] = shown
@@ -694,21 +709,33 @@ class ConsoleView:
             else:
                 img, pos = self.art.jog_display_sprite(c, shown[0] / steps, lit, picture and picture[1])
                 self._set_layer(c.name + " display", gfx.surface(img), pos)
+                if picture:
+                    now = time.monotonic()
+                    self.jog_shown = [t for t in self.jog_shown if now - t < 2.0] + [now]
 
     def _jog_picture(self, c, st):
         """(sequence number, PIL image) of what the player last sent of this
-        jog's display, decoded once, or None: then the face draws it itself."""
+        jog's display, or None: then the face draws it itself. The whole
+        picture is decoded once and each changed part sent since is put over
+        it in turn."""
         if not c.picture or st.jog is None:
             return None
         fmt, data, seq = st.jog
+        patches = st.jog_patches
         held = self.jog_pictures.get(c.name)
-        if held is None or held[0] != seq:
-            try:
-                held = (seq, Image.open(io.BytesIO(data)).convert("RGB"))
-            except (OSError, ValueError):
-                return held
-            self.jog_pictures[c.name] = held
-        return held
+        try:
+            if held is None or held[1] != seq:
+                held = [seq, seq, Image.open(io.BytesIO(data)).convert("RGB")]
+            fresh = [p for p in patches if p[3] > held[0]]
+            if fresh:
+                picture = held[2].copy()
+                for x, y, part, n in fresh:
+                    picture.paste(Image.open(io.BytesIO(part)).convert("RGB"), (x, y))
+                held = [fresh[-1][3], seq, picture]
+        except (OSError, ValueError):
+            return None if held is None else (held[0], held[2])
+        self.jog_pictures[c.name] = held
+        return held[0], held[2]
 
     def _meters(self):
         """The level meters: each follows its `level` role of its deck's state,
@@ -771,10 +798,12 @@ class ConsoleView:
         return self.face.title, f"Running  ·  {self.fps():.0f} fps  ·  {self.link.status}", True
 
     def status(self):
-        scr = self.screen
-        screen = (f"screen via {scr.via()} {scr.updates.rate(time.monotonic()):.0f} upd/s, "
+        scr, now = self.screen, time.monotonic()
+        screen = (f"screen via {scr.via()} {scr.updates.rate(now):.0f} upd/s, "
                   f"{self.fps():.0f} fps shown" if scr.connected else scr.status)
-        return f"{self.face.title}: {screen}; {self.link.status}"
+        recent = sum(1 for t in self.jog_shown if now - t < 2.0)
+        jog = f", jog {recent / 2.0:.0f} fps shown" if self.jog_shown else ""
+        return f"{self.face.title}: {screen}{jog}; {self.link.status}"
 
     # -- the mouse, in points from the face's top left ----------------------------
 

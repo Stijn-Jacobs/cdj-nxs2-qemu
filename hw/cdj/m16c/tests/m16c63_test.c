@@ -3,7 +3,9 @@
  * The M16C/63 peripherals, set up the way the CDJ-900 GUI firmware sets them
  * up: a timer in timer mode and in one-shot mode, the display UART fed by a
  * DMA channel, the link UART as a clock-synchronous slave with DMA in both
- * directions, the CRC unit watching the receive register, and the ports.
+ * directions, the CRC unit watching the receive register, and the ports;
+ * and the way the i.MX6 players' panel MCUs do: UART0 as the link slave with
+ * a DMA channel each way, and an A/D sweep.
  * A tiny flash image supplies the main loop and one interrupt handler.
  */
 #include "../m16c63.h"
@@ -44,6 +46,11 @@ static void port_out(void *opaque, unsigned port, uint8_t latch, uint8_t dir)
     port_dir[port] = dir;
 }
 
+static uint16_t adc_in(void *opaque, unsigned channel)
+{
+    return 0x100 + channel;
+}
+
 static void check(const char *name, const char *what, uint64_t got, uint64_t want)
 {
     checks++;
@@ -63,7 +70,7 @@ static void check(const char *name, const char *what, uint64_t got, uint64_t wan
  * COUNTER[vector]. */
 static void init(void)
 {
-    static const m16c63_ops ops = { NULL, uart_tx, port_in, port_out, NULL };
+    static const m16c63_ops ops = { NULL, uart_tx, port_in, port_out, NULL, adc_in };
     static const uint8_t spin[] = { 0xfe, 0xff };
     static const uint8_t handler[] = {
         0xa7, COUNTER & 0xFF, COUNTER >> 8,     /* INC.B COUNTER */
@@ -231,6 +238,69 @@ static void test_link_slave(void)
     check("link slave", "frame interrupt taken", R8(COUNTER), 1);
 }
 
+/* A panel MCU's link: the first byte loaded by hand, the rest by DMA0 on
+ * UART0's transmit, the bytes received by DMA1, whose end interrupts. */
+static void test_panel_link(void)
+{
+    static const uint8_t tx[4] = { 0xC0, 0xC1, 0xC2, 0xC3 };
+    static const uint8_t rx[4] = { 0xD0, 0xD1, 0xD2, 0xD3 };
+    uint8_t out[4];
+
+    init();
+    for (unsigned i = 0; i < 4; i++) {
+        W8(0x2100 + i, tx[i]);
+    }
+    W8(0x248, 0x09);                            /* synchronous, external clock */
+    W8(0x24C, 0xD8);
+    W8(0x398, 0x0A);                            /* DMA0: UART0 transmit */
+    W8(0x18C, 0x11);
+    W16(0x180, 0x2101);
+    W16(0x182, 0);
+    W16(0x184, 0x24A);
+    W16(0x186, 0);
+    W16(0x188, 2);
+    W8(0x39A, 0x0B);                            /* DMA1: UART0 receive */
+    W8(0x19C, 0x21);
+    W16(0x190, 0x24E);
+    W16(0x192, 0);
+    W16(0x194, 0x2200);
+    W16(0x196, 0);
+    W16(0x198, 3);
+    W8(0x18C, 0x19);
+    W8(0x19C, 0x29);
+    W8(0x24A, 0xC0);
+    W8(0x4C, 4);                                /* DMA1 interrupt, level 4 */
+    W8(0x24D, 0x05);
+
+    for (unsigned i = 0; i < 4; i++) {
+        out[i] = m16c63_uart_clock(chip, M16C63_UART0, rx[i]);
+        m16c63_run(chip, 50);
+    }
+    for (unsigned i = 0; i < 4; i++) {
+        check("panel link", "byte shifted out", out[i], tx[i]);
+        check("panel link", "byte DMAed in", R8(0x2200 + i), rx[i]);
+    }
+    check("panel link", "frame interrupt taken", R8(COUNTER), 1);
+}
+
+static void test_ad_sweep(void)
+{
+    init();
+    W8(0x4E, 5);                                /* A/D interrupt, level 5 */
+    W8(0x3D6, 0x90);
+    W8(0x3D6, 0xD0);                            /* ADST */
+    check("A/D", "busy while converting", R8(0x3D6) & 0x40, 0x40);
+    m16c63_run(chip, 2000);
+    check("A/D", "AN0", R16(0x3C0), 0x100);
+    check("A/D", "AN7", R16(0x3CE), 0x107);
+    check("A/D", "ADST cleared", R8(0x3D6) & 0x40, 0);
+    check("A/D", "interrupt taken", R8(COUNTER), 1);
+    W8(0x3D4, 0x04);                            /* ADGSEL: port 0 group */
+    W8(0x3D6, 0xD0);
+    m16c63_run(chip, 2000);
+    check("A/D", "AN0_4", R16(0x3C8), 0x114);
+}
+
 static uint16_t crc_ccitt(const uint8_t *data, unsigned len)
 {
     uint16_t crc = 0;
@@ -292,6 +362,8 @@ int main(void)
     test_interrupt_priority();
     test_display_dma();
     test_link_slave();
+    test_panel_link();
+    test_ad_sweep();
     test_crc();
     test_ports();
     printf("%d checks, %d failures\n", checks, failures);
