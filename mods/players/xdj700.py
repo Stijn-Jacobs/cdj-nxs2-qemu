@@ -3,7 +3,7 @@
 from dsppatch import DspProfile
 from sigpatch import Cave, ImageProfile
 
-from players import cdj2000nxs2
+from players import cdj2000nxs, cdj2000nxs2
 
 # MAIN runs in place, as on the CDJ-2000NXS2, but no run of erased flash in it
 # is free: the 0xFF runs are bitmap data. Its room is four handlers of the
@@ -21,6 +21,9 @@ MAIN_PROFILE = ImageProfile(
 # The firmware stores its own MAC with the same routine as the CDJ-2000NXS2, so
 # the NXS2's anchor finds this image's MAC buffer (launcher/sites.py).
 LAUNCHER = dict(own_mac=cdj2000nxs2.LAUNCHER['own_mac'])
+
+# The CDJ-2000NXS's DSP program, in this player's build.
+DSP_IDLE = cdj2000nxs.DSP_IDLE
 
 # The DSP program MAIN copies to the C6747's SDRAM at 0xC0000000 (0x5F4C0 bytes
 # at 0xE770 of the unpacked image), found by its first eight words. The run of

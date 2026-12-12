@@ -48,3 +48,20 @@ def test_each_side_of_the_xz_plays_from_its_own_hand():
     table = ca.key_table("xdjxz").splitlines()
     assert "45 down kb1 j0x07:0x01:hold" in table and "52 down kb2 j0x07:0x01:hold" in table
     assert "2 down kb1 m0x12:0x10:hold" in table and "3 down kb1 m0x12:0x20:hold" in table
+
+
+def test_the_platters_direction_byte_is_set_for_a_backward_turn():
+    forward, stop = xz.resolve("jog").nudge(1, 100)
+    back, _ = xz.resolve("jog").nudge(-1, 100)
+    assert (forward[-1], back[-1], stop[-1]) == ("j0x05:0x01:rel", "j0x05:0x01:hold", "j0x05:0x01:rel")
+
+
+def test_a_platter_at_33_rpm_reads_the_guessers_nominal_period():
+    # One turn in 1.8 s: 3240 counts, each 1.8 s / 3240 = 289 ticks of 1.92 us.
+    held, _ = xz.resolve("jog").nudge(1, 1800)
+    assert held[:2] == ["j0x0a:3240:add16", "j0x08:289:w16"]
+
+
+def test_a_hand_on_the_apps_platter_touches_the_top_plate():
+    touch = xz.resolve("jog").platter().touch_key
+    assert (touch.hold_datagram(), touch.release_datagram()) == ("j0x04:0x01:hold", "j0x04:0x01:rel")

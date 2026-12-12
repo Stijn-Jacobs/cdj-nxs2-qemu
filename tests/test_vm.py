@@ -110,6 +110,22 @@ def test_net_adds_a_nat_interface(monkeypatch, tmp_path):
     assert "net.ifnames=0" in argv[argv.index("-append") + 1]
 
 
+def test_djlink_puts_the_player_on_the_link_segment(monkeypatch, tmp_path):
+    from launcher import model
+    monkeypatch.setattr(model, "extract_dir", lambda lay, m: str(tmp_path))
+    m = type("M", (), {"screen": "1280x800", "guest_arch": "arm64", "guest_smp": "8", "guest_mem": "2G",
+                       "title": "CDJ-3000X", "id": "cdj3000x"})()
+    lay = type("L", (), {"packaged": False, "extract": str(tmp_path), "usb_image": str(tmp_path / "usb.img"), "logs": str(tmp_path),
+                         "emu": EMU})()
+    env = {"VM_QEMU": "qemu-system-aarch64", "NOSOUND": "1", "GUI_DISPLAY": "none"}
+    argv, env = vm.command(lay, m, env, link="239.77.77.1:45000")
+    assert argv[argv.index("-netdev") + 1] == "socket,id=djlink,mcast=239.77.77.1:45000"
+    # The player's own link monitor runs only when the kernel command line says so.
+    assert "net.ifnames=0 cdj.djlink" in argv[argv.index("-append") + 1]
+    port = int(env["CDJ_VM_PANEL_PORT"])
+    assert "virtio-net-pci,netdev=djlink,mac=02:00:00:%02x:%02x:00" % (port >> 8, port & 0xFF) in argv
+
+
 def _stamp(sources):
     script = '. "%s"; cdj_source_stamp "%s" %s' % (host.posix(os.path.join(EMU, "scripts", "build", "source_stamp.sh")),
                                                   host.posix(EMU), sources)
@@ -238,3 +254,10 @@ def test_the_vm_sound_has_no_deck_buffer_tuning(monkeypatch, tmp_path, kind, wan
     assert argv[argv.index("-audio") + 1] == want
     argv, _env = vm.command(lay, m, dict(env, AUDIODEV="wav,path=x.wav"))
     assert argv[argv.index("-audio") + 1] == "wav,path=x.wav,model=virtio"
+
+def test_the_cabinet_must_be_an_unpacked_cabinet_image(tmp_path):
+    assert vm.cabinet({}) is None
+    with pytest.raises(SystemExit, match="no encryption folder"):
+        vm.cabinet({"CDJ_CABINET": str(tmp_path)})
+    (tmp_path / "encryption").mkdir()
+    assert vm.cabinet({"CDJ_CABINET": str(tmp_path)}) == str(tmp_path)

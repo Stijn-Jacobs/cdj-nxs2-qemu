@@ -1,0 +1,28 @@
+# The OPUS-QUAD's mixer MCU idle frame (/dev/subucom_spi3.0), up to its CRC:
+# the four-channel mixer at rest with every control where a DJ leaves it, so
+# all four decks are heard. Read from EP136 v1.32's frame parser (0x1D09A90)
+# and the order its Mixer control set creates the controls in (0x1D0B8CC).
+# 0x00-0x05   firmware versions, non-zero
+# 0x06        bit 3: a button that reads active low, released
+# 0x0a-0x0f   buttons, active high (beat FX, sound colour FX, cues): released
+# 0x12-0x17   encoder deltas: none
+# The analogue controls are 10-bit readings, a top byte and two low bits
+# packed with others' (top << 2 | low):
+# 0x18-0x3f   per channel k at 0x18 + 8k: trim, ISO hi/mid/low, COLOR, low
+#             bits in 0x1d + 8k and 0x1e + 8k: centre
+# 0x38-0x3a   mic 1 EQ hi/mid/low: centre
+# 0x3b        master level: centre
+# 0x3d 0x3f   booth monitor and beat FX level/depth: 0
+# 0x3e        sound colour FX parameter: centre
+# 0x40 0x43   headphones mixing and level: centre
+# 0x44        zone level: 0
+# 0x48        smooth echo: 0
+# 0x49-0x4b 0x4d  channel faders 1-4, low bits in 0x4c and 0x51: full up (1023)
+# 0x4e        crossfader: centre
+# 0x4f 0x50 0x52  mic 2 EQ hi/mid/low: centre
+03 01 02 01 00 00 08 00  00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00  80 80 80 80 80 00 00 00
+80 80 80 80 80 00 00 00  80 80 80 80 80 00 00 00
+80 80 80 80 80 00 00 00  80 80 80 80 00 00 80 00
+80 00 00 80 00 00 00 00  00 ff ff ff 3f ff 80 80
+80 c0 80 00

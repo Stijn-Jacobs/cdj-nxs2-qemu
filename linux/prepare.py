@@ -17,10 +17,14 @@
       the player's root file system as one newc archive, for a player whose
       update carries it as file system images rather than in its kernel:
       each <part> (MODEL_LINUX_ROOTFS) is "<file in the image>:<dir>", a
-      cramfs image or a tar.gz unpacked at <dir> in the order given
+      cramfs image (.cramfs), a squashfs image (.sfs) or a tar.gz unpacked
+      at <dir> in the order given
   python -m linux.prepare bootlogo <container> <kernel> --key <keyfile> <update> <bootlogo.ppm>
       the boot logo built into the vendor kernel, a uImage at <kernel> in the
       decrypted image (MODEL_LINUX_KERNEL), as a binary PPM
+  python -m linux.prepare mcu <container> --key <keyfile> <update> <outdir> <file>...
+      the sub-MCUs' firmware images (MODEL_MCU), files of the decrypted
+      image, into <outdir> under their own names
 """
 
 import os
@@ -31,7 +35,7 @@ import sys
 import tarfile
 
 from .cpio import Writer
-from .unpack import KeyMismatch, atcfw, cramfs, iso9660, kernel_payload, open_image
+from .unpack import KeyMismatch, atcfw, cramfs, iso9660, kernel_payload, open_image, squashfs
 
 
 def decrypt(container, kernel, keyfile, upd, out):
@@ -59,6 +63,21 @@ def decrypt(container, kernel, keyfile, upd, out):
     raise SystemExit("%s holds no %s" % (iso_paths[-1], tar_path))
 
 
+def mcu(container, keyfile, upd, outdir, names):
+    """The sub-MCUs' firmware images, files of the decrypted update, into outdir."""
+    with open(upd, "rb") as f:
+        image = _open_update(container, keyfile, upd, f)
+        for name in names:
+            try:
+                member = iso9660.member(image, name)
+            except KeyError as e:
+                raise SystemExit(e.args[0])
+            out = os.path.join(outdir, posixpath.basename(name))
+            with open(out, "wb") as dest:
+                shutil.copyfileobj(member, dest, 1 << 20)
+            print("%s: %d bytes, from %s" % (os.path.basename(out), os.path.getsize(out), name))
+
+
 def _open_update(container, keyfile, upd, f):
     try:
         iso = open_image(container, f, keyfile)
@@ -68,8 +87,11 @@ def _open_update(container, keyfile, upd, f):
     return iso
 
 
-def _add_cramfs(w, data, at):
-    for path, mode, payload in cramfs.entries(data):
+IMAGES = {".cramfs": cramfs, ".sfs": squashfs}
+
+
+def _add_image(w, entries, at):
+    for path, mode, payload in entries:
         name = at.rstrip("/") + path
         if stat.S_ISDIR(mode):
             w.dir(name, stat.S_IMODE(mode))
@@ -91,8 +113,11 @@ def _add_tar(w, f, at):
                 w.file(name, tar.extractfile(entry).read(), entry.mode)
             elif entry.issym():
                 w.symlink(name, entry.linkname)
+            elif entry.ischr() or entry.isblk():
+                w.node(name, (stat.S_IFCHR if entry.ischr() else stat.S_IFBLK) | entry.mode,
+                       (entry.devmajor, entry.devminor))
             else:
-                raise SystemExit("%s: %s is neither a file, a directory nor a symbolic link" % (at, entry.name))
+                raise SystemExit("%s: %s is not a file, a directory, a symbolic link or a device" % (at, entry.name))
 
 
 def rootfs(container, keyfile, upd, out, parts):
@@ -102,8 +127,9 @@ def rootfs(container, keyfile, upd, out, parts):
         for part in parts:
             member, at = part.rsplit(":", 1)
             data = iso9660.member(iso, member)
-            if member.endswith(".cramfs"):
-                _add_cramfs(w, data.read(), at)
+            image = IMAGES.get(posixpath.splitext(member)[1])
+            if image:
+                _add_image(w, image.entries(data.read()), at)
             else:
                 _add_tar(w, data, at)
             print("%s: unpacked at %s" % (member, at))
@@ -147,6 +173,8 @@ def main(argv):
         rootfs(argv[1], argv[3], argv[4], argv[5], argv[6:])
     elif argv[:1] == ["bootlogo"] and len(argv) == 7 and argv[3] == "--key":
         bootlogo(argv[1], argv[2], argv[4], argv[5], argv[6])
+    elif argv[:1] == ["mcu"] and len(argv) >= 7 and argv[2] == "--key":
+        mcu(argv[1], argv[3], argv[4], argv[5], argv[6:])
     else:
         sys.stderr.write(__doc__[__doc__.index("  python"):])
         return 2

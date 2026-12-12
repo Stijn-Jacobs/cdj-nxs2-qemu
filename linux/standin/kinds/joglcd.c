@@ -17,7 +17,10 @@
  *                  is a stop-gap: only the track's artwork, the JPEG the
  *                  player cuts into the TX frames of the framelink rows of
  *                  those units (one unit per deck, in deck order), is passed
- *                  on as it is; the face draws the rest of the display.
+ *                  on as it is, and the bit that lights the display, which
+ *                  the player drops on the off beats of its end-of-track
+ *                  warning, and the playback position; the face draws the
+ *                  rest of the display.
  *
  * Row args:
  *   tag=<tag>                the deck tag of the lines (deck n is <tag><n>)
@@ -27,13 +30,21 @@
  *                            its height (default 2, y as x)
  *   roll=<n>                 and turned n pixels to the right, wrapping round
  *   link=<unit>[,<unit>] at=<offset of the piece in a TX frame> art=<its type>
+ *   lit=<offset>:<mask>      the display's lit bit in those TX frames
+ *   pos=<offset>             the playback position there, minutes, seconds and
+ *                            u16 milliseconds, followed by the track's length
+ *                            in the same form; frames with no length carry
+ *                            other data there
  *
  * Each picture goes out in parts of at most 3 KB of base64:
  *   <tag><deck> jog <tga|tga@<x>,<y>|jpeg> <seq> <part> <parts> <base64>
  * A tga is run-length coded true colour, bottom row first; a tga@x,y is the
  * part of the drm picture that changed since the last one sent, to go at x,y
  * over it. The whole picture goes again every KEY_S seconds, so a part lost
- * on the way spoils it only until then.
+ * on the way spoils it only until then. A link deck's lit bit goes as
+ *   <tag><deck> joglit <0|1>
+ * each time it changes, and its position, at most fps times a second, as
+ *   <tag><deck> jogpos <milliseconds>
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
@@ -79,6 +90,8 @@ static struct {
     unsigned seq, sent;
 } shown[MAX_DECKS];
 static pthread_mutex_t shown_lock = PTHREAD_MUTEX_INITIALIZER;
+/* A link deck's playback position in milliseconds, -1 before the first. */
+static int64_t pos_ms[MAX_DECKS] = { -1, -1, -1, -1 };
 
 static void show(unsigned deck, const char *format, const uint8_t *data, size_t len)
 {
@@ -142,11 +155,14 @@ static void sender_tick(void)
 
     drm_capture();
     for (unsigned deck = 0; deck < MAX_DECKS; deck++) {
-        char format[32];
+        static int64_t pos_sent[MAX_DECKS] = { -1, -1, -1, -1 };
+        char format[32], line[48];
         unsigned seq;
         size_t len = 0;
+        int64_t pos;
 
         pthread_mutex_lock(&shown_lock);
+        pos = pos_ms[deck];
         seq = shown[deck].seq;
         memcpy(format, shown[deck].format, sizeof(format));
         if (seq != shown[deck].sent) {
@@ -161,6 +177,11 @@ static void sender_tick(void)
         pthread_mutex_unlock(&shown_lock);
         if (len) {
             send_picture(deck, format, seq, copy, len);
+        }
+        if (pos != pos_sent[deck]) {
+            pos_sent[deck] = pos;
+            snprintf(line, sizeof(line), "%s%u jogpos %lld\n", tag, deck + 1, (long long)pos);
+            standin_panel_post(line);
         }
     }
 }
@@ -202,7 +223,7 @@ static void *sender(void *unused)
 }
 
 static int link_units[MAX_DECKS] = { -1, -1, -1, -1 };
-static unsigned link_at, link_type;
+static unsigned link_at, link_type, lit_at, lit_mask, pos_at;
 
 static void joglcd_configure(const StandinRow *row)
 {
@@ -218,6 +239,11 @@ static void joglcd_configure(const StandinRow *row)
         }
         link_at = standin_arg_ul(row, "at", 0);
         link_type = standin_arg_ul(row, "art", 0);
+        if (standin_arg(row, "lit", list, sizeof(list))) {
+            lit_at = strtoul(list, &p, 0);
+            lit_mask = *p == ':' ? strtoul(p + 1, NULL, 0) : 0;
+        }
+        pos_at = standin_arg_ul(row, "pos", 0);
     }
 }
 
@@ -276,6 +302,33 @@ void standin_joglcd_tx(unsigned unit, const uint8_t *setup)
     }
     memcpy(&len, setup + 4, sizeof(len));
     memcpy(&buf, setup + 8, sizeof(buf));
+    if (deck < MAX_DECKS && lit_mask && len > lit_at) {
+        static int lit[MAX_DECKS] = { -1, -1, -1, -1 };
+        int on = !!(((const uint8_t *)(uintptr_t)buf)[lit_at] & lit_mask);
+
+        if (on != lit[deck]) {
+            char line[48];
+
+            lit[deck] = on;
+            snprintf(line, sizeof(line), "%s%u joglit %d\n", tag, deck + 1, on);
+            standin_panel_post(line);
+        }
+    }
+    if (deck < MAX_DECKS && pos_at && len >= pos_at + 8) {
+        const uint8_t *t = (const uint8_t *)(uintptr_t)buf + pos_at;
+
+        if (t[4] | t[5] | t[6] | t[7]) {
+            int64_t ms = (t[0] * 60 + t[1]) * 1000 + (t[2] | t[3] << 8), was;
+
+            pthread_mutex_lock(&shown_lock);
+            was = pos_ms[deck];
+            pos_ms[deck] = ms;
+            pthread_mutex_unlock(&shown_lock);
+            if (ms != was) {
+                wake_sender();
+            }
+        }
+    }
     if (deck == MAX_DECKS || len < link_at + PIECE_HEAD + PIECE) {
         return;
     }

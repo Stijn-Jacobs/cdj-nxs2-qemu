@@ -52,6 +52,10 @@ printk           /dev/printkdrv0              console
 # The screen: DirectFB draws in RGB16, which virtio-gpu's framebuffer cannot
 # take, so the player gets its own and the stand-in copies it across.
 screen           /dev/fb0                     fbdev
+# The XDJ-XZ's LINK ports sit behind a Realtek RTL8309N switch, which the
+# player reads over eth0's MDIO bus for each port's link. One cable, on the
+# first port the player looks at, when the machine has its card on the link.
+rtl8309n         eth0                         rtl8309n   ports=0
 #
 # The audio card (the D810 DSP on the i.MX6 SSI), opened by name for two
 # outputs and two inputs: alsa-lib's null PCM instead. The XDJ-XZ writes
@@ -78,11 +82,11 @@ subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x18 crc=0x
 # right deck) and f the SUB frame's faders. Its jog CPUs only drive the jog
 # displays: the platters are in the EUP deck blocks.
 panel_xdjrx3     /dev/virtio-ports/cdj.panel  panel      e=0:0:0x10 m=0 s=1:0:4 f=1
-# The XDJ-RR's and XDJ-RX2's (midi/xdjrr_actions.py, xdjrx2_actions.py): e
-# each deck's block of the EUP frame (frame byte 0x04 for the left deck, 0x14
-# for the right), with its tempo slider and platter, m the EUP frame's shared
-# bytes; on the RX2 s each deck's block of the SUB frame (0x04 and 0x08) and
-# f the SUB frame's faders.
+# The XDJ-RR's, XDJ-RX's and XDJ-RX2's (midi/xdjrr_actions.py, xdjrx_actions.py,
+# xdjrx2_actions.py): e each deck's block of the EUP frame (frame byte 0x04
+# for the left deck, 0x14 for the right), with its tempo slider and platter,
+# m the EUP frame's shared bytes; on the RX2 s each deck's block of the SUB
+# frame (0x04 and 0x08) and f the SUB frame's faders.
 panel_xdjrr      /dev/virtio-ports/cdj.panel  panel      e=0:4:0x14 m=0
 panel_xdjrx2     /dev/virtio-ports/cdj.panel  panel      e=0:4:0x14 m=0 s=1:4:8 f=1
 # The touch controller and the USB audio gadget: the player sets them up by
@@ -108,7 +112,20 @@ alsa_ak4382      -                            alsa       card=ak4382audiorev6 pc
 # The XDJ-RX, on the same driver: one panel MCU for both decks and the mixer,
 # the EUP's 100-byte frame with its CRC word at 0x60, and no SUB MCU; its
 # jogs are kernel counters (the jog row). Its Apple coprocessor is on i2c-3,
-# and its one card, picked by name, has three stereo outputs.
-subucom_eup_xdjrx /dev/subucom_spi1.0         framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/xdjrx-eup.hex
-authchip_i2c3    /dev/i2c-3                   i2creg     regs=050102000000020000
+# answering a second late: read at once, it crashed 2 boots in 48 (iPodMgr,
+# SIGSEGV storing the first report through a pointer not yet published), and
+# its one card, picked by name, has three stereo outputs.
+subucom_eup_xdjrx /dev/subucom_spi1.0         framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/xdjrx-eup.hex lamps=rx:0:4
+authchip_i2c3    /dev/i2c-3                   i2creg     regs=050102000000020000 wait_ms=1000
 alsa_ak4387      -                            alsa       card=ak4387audio pcm=null tap=plughw:SoundCard,0 max_channels=2
+#
+# The DJS-1000, on the same driver: one panel MCU of 128-byte frames whose
+# CRC-16/X-25 covers the bytes as they come, stored at 0x7c. Its CDC link
+# reports only changes, so a link that never has one is never readable.
+# Its card, opened by name, has a playback and a capture device.
+subucom_djs      /dev/subucom_spi0.1          framelink  unit=0 size=0x80 crc=0x7c crc_len=0x7c period=10000 idle=frames/djs-panel.hex
+# Its field (midi/djs1000_actions.py): p the panel frame.
+panel_djs        /dev/virtio-ports/cdj.panel  panel      p=0
+cdc_djs          /dev/cdc_spi2.0              console    ioctl=1
+backlight        /dev/backlight               console    ioctl=1
+alsa_ak4452      -                            alsa       card=ak4452audio pcm=null tap=plughw:SoundCard,0 max_channels=2

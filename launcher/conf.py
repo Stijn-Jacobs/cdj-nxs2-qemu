@@ -27,6 +27,9 @@ START_DEFAULTS = {
     # CDJ_SERVICE=1 makes start.sh boot into the service manual's SERVICE MODE
     # by default (--service/--no-service overrides).
     "CDJ_SERVICE": "0",
+    # CDJ_CABINET names the folder a Linux player's update's cabinet image was
+    # unpacked into, which the player keeps in its settings (launcher/vm.py).
+    "CDJ_CABINET": "",
 }
 
 

@@ -333,10 +333,12 @@ def main(argv):
                           *(["Switched off for it:"] + ["  - " + line for line in off] if off else []))
     if player.launch == "vm":
         env = dict(os.environ)
+        env.update(DJLINK=c["CDJ_DJLINK"], GROUP=c["CDJ_GROUP"])
         if c["CDJ_AUDIO"] != "1":
             env["NOSOUND"] = "1"
-        if c["QEMU_BUILD"]:
-            env["QEMU_BUILD"] = c["QEMU_BUILD"]
+        for k in ("QEMU_BUILD", "CDJ_CABINET"):
+            if c[k]:
+                env[k] = c[k]
         mods.apply(mods.load(lay, player.id), c, env)
         if not _rebuild_if_stale(lay, env, dry, player.guest_arch):
             return 1
@@ -472,7 +474,7 @@ def main(argv):
 # keys it resets and the environment knobs it drops (a flag is cleared).
 _CONF_OFF = {"two_decks": {"CDJ_DECKS": "1"}, "djlink": {"CDJ_DJLINK": "0"}, "app": {"CDJ_APP": "0"},
              "service": {"CDJ_SERVICE": "0"}, "midi": {"CDJ_CONTROLLER": "none"}}
-_KNOBS_OFF = {"service": ("SERVICE",), "snapshot": ("SNAPSHOT",), "stick_image": ("MEDIA_IMG_SRC",),
+_KNOBS_OFF = {"service": ("SERVICE",), "snapshot": ("SNAPSHOT",), "stick_image": ("MEDIA_IMG_SRC", "MEDIA_IMG_SRC2"),
               "stick_folder": ("MEDIA_MODE",), "prio": ("PRIO",)}
 
 
@@ -488,7 +490,7 @@ def _leave_out_unsupported(player, c, flags):
              else flags["service"],
              "net": flags["net"],
              "midi": c["CDJ_CONTROLLER"] != "none", "snapshot": bool(env.get("SNAPSHOT")),
-             "stick_image": bool(env.get("MEDIA_IMG_SRC")),
+             "stick_image": bool(env.get("MEDIA_IMG_SRC") or env.get("MEDIA_IMG_SRC2")),
              "stick_folder": nonempty(env, "MEDIA_MODE", "img") != "img", "prio": bool(env.get("PRIO"))}
     for feature in model.FEATURES:
         if asked[feature] and not player.supports(feature):

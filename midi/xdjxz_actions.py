@@ -50,10 +50,14 @@ def _mixer_keys(off, names):
 
 # The jog CPU's frame: a position counter (u16 at 0x0a), a pulse period (u16
 # at 0x08, 0 and 0xffff stopped) and a byte at 0x05 the player passes to its
-# jog speed guesser as the direction. Neither the counts per turn nor the
-# period at 33 1/3 rpm has been measured.
-JOG = {"position": "j0x0a", "period": "j0x08", "direction": ("j0x05", 0x01),
-       "counts_per_turn": 3240, "nominal_period": 555.5556}
+# jog speed guesser as the direction. The guesser negates the speed when that
+# byte is non-zero (JogSpeedGuesser::notifyJogMove 0x25bfdc), so set is a
+# backward turn. It is built for 3240 counts a turn and a period counted in
+# 1.92 us ticks (0x25c4a4), and reads 1.0 for a turn in 1.8 s (33 1/3 rpm):
+# a period of 1.8 s / 3240 / 1.92 us = 289.35. The byte at 0x04 is the top
+# plate's touch (code 0x4306).
+JOG = {"position": "j0x0a", "period": "j0x08", "direction": ("j0x05", 0x01), "set_is_reverse": True,
+       "touch": ("j0x04", 0x01), "counts_per_turn": 3240, "nominal_period": 289.35}
 
 _D = DECODED
 ACTIONS = {a.name: a for a in [
@@ -94,7 +98,7 @@ ACTIONS = {a.name: a for a in [
     # A whole byte each: any bit set is the key held.
     FrameKey("play_pause", "j0x07", 0x01, CONFIRMED),
     FrameKey("cue", "j0x06", 0x01, _D),
-    FrameKey("jog_touch", "j0x04", 0x01, _D),
+    FrameKey("jog_touch", *JOG["touch"], _D),
     FrameJog("jog", GUESS, **JOG),
 ]}
 

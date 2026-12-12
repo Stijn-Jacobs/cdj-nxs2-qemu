@@ -3,9 +3,13 @@
 # virtual machine: no NAND partitions, no USB gadget or hub, no sub-CPU
 # set-up, no U-Boot settings.
 #
-# /dev/vda keeps /root/settings, the unit's settings partition, between runs;
-# a blank one is formatted at the first boot. /dev/vdb, when there is one, is
-# the USB stick image: one FAT16 partition.
+# /dev/vda is the unit's own storage the profile names (MODEL_STORAGE), kept
+# between runs and formatted at the first boot: the settings partition at
+# /root/settings, or the DJS-1000's eMMC at /mnt/emmc, vfat as its
+# usb_gadget.sh mounts it, where the player keeps its internal samples.
+# /dev/vdb, when there is one, is the USB stick image in the first of the
+# profile's USB slots (MODEL_USB), /dev/vdc the one in the second: one FAT16
+# partition each.
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
@@ -21,13 +25,25 @@ cat /usr/lib/cdj/bootlogo.fb > /dev/fb0
 # The player reads a medium's file system type from /etc/mtab.
 ln -sf /proc/mounts /etc/mtab
 # The firmware's mke2fs fails to write an ext4 journal on this disk: ext2.
-mount -t ext2 /dev/vda /root/settings 2>/dev/null ||
-    { mke2fs -q /dev/vda && mount -t ext2 /dev/vda /root/settings; }
-mkdir -p /run/cdj/jog @USB_MOUNT@
+case @STORAGE_FS@ in
+    vfat) options=rw,dmask=000,fmask=000,shortname=mixed,utf8,noatime format="mkfs.vfat -F 32" ;;
+    *) options=rw format="mke2fs -q" ;;
+esac
+mkdir -p @STORAGE_MOUNT@
+mount -t @STORAGE_FS@ -o $options /dev/vda @STORAGE_MOUNT@ 2>/dev/null ||
+    { $format /dev/vda && mount -t @STORAGE_FS@ -o $options /dev/vda @STORAGE_MOUNT@; }
+# The folders apl_start makes for a player that keeps settings in /root/data
+# and its browse links in /root/pdj (MODEL_DIRS).
+for dir in @DIRS@; do mkdir -p "$dir"; done
+mkdir -p /run/cdj/jog
 # The player picks its sound card and controls by the board revision.
 sed 's/^Revision.*/Revision : @BOARD_REVISION@/' /proc/cpuinfo > /run/cdj/cpuinfo
 # As apl_start does: no RT throttling for the audio threads.
 sysctl -w kernel.sched_rt_runtime_us=-1 > /dev/null
+# On the Pro DJ Link segment: the player only asks the card for its link
+# (ETHTOOL_GLINK) and the switch for its ports, then takes its address with
+# udhcpc or AutoIP; it never brings the interface up itself.
+grep -qw cdj.djlink /proc/cmdline && ifconfig eth0 up
 # There is no udev to name the virtio-serial ports.
 mkdir -p /dev/virtio-ports
 for port in /sys/class/virtio-ports/*; do
@@ -41,11 +57,25 @@ done
 # stick is never mounted and USB shows 'NO USB'. Mounted as the unit mounts
 # it, writable: the player opens its database read-write, and the image is a
 # snapshot that QEMU throws away.
-if [ -b /dev/vdb1 ] &&
-    mount -t vfat -o flush,dmask=000,fmask=000,shortname=mixed,utf8,noatime /dev/vdb1 @USB_MOUNT@; then
-    (until [ -p /run/cdj/udev_@USB_NAME@ ]; do sleep 1; done
-     sleep 30; printf "mount @USB_MOUNT@" > /run/cdj/udev_@USB_NAME@
-     echo "start-player: USB stick mounted at @USB_MOUNT@") &
+set -- @USB_SLOTS@
+for disk in vdb vdc; do
+    [ $# -ge 2 ] || break
+    mkdir -p "$2"
+    if [ -b /dev/${disk}1 ] &&
+        mount -t vfat -o flush,dmask=000,fmask=000,shortname=mixed,utf8,noatime /dev/${disk}1 "$2"; then
+        (until [ -p "/run/cdj/udev_$1" ]; do sleep 1; done
+         sleep 30; printf "mount %s" "$2" > "/run/cdj/udev_$1"
+         echo "start-player: USB stick mounted at $2") &
+    fi
+    shift 2
+done
+# A player that draws through X (the DJS-1000) has fslgnome among the rc
+# services of its rc.conf, which starts X with the unit's own startx: so does
+# this.
+if grep -q '^cfg_services=.*fslgnome' /etc/rc.d/rc.conf; then
+    startx &
+    until [ -S /tmp/.X11-unix/X0 ]; do sleep 1; done
+    export DISPLAY=:0
 fi
 export HOME=/root LD_PRELOAD=/usr/lib/cdj/standin.so
 # The mods' knobs (CDJ_<NAME>=<value>) come on the kernel command line, for
@@ -58,4 +88,8 @@ for arg in $(cat /proc/cmdline); do
 done
 set -- @PLAYER@
 cd "${1%/*}" || exit 1
+# Until the player's window is up the stand-in keeps the loading screen on X.
+# Only the player may see this: a command run under the stand-in with it
+# would leave the screen's process holding that command's output.
+[ -n "$DISPLAY" ] && export STANDIN_LOADING=/usr/lib/cdj/bootlogo.fb
 exec "$@"

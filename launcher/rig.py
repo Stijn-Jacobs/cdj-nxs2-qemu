@@ -103,8 +103,10 @@ def rig_env(env, tag, ndecks, frames):
     found = sites.find(Layout(), m)
     for name, value in m.rig_env.items():
         export_default(env, name, value)
-    if m.dsp_idle and found.pinned:
-        export_default(env, m.dsp_idle_knob, m.dsp_idle)
+    if m.dsp_idle_knob and found.dsp_idle():
+        export_default(env, m.dsp_idle_knob, found.dsp_idle())
+    if found.dsp_play():
+        export_default(env, "CDJ_C6X_PLAY", found.dsp_play())
     sr_seed_slot = found.sr_seed_slot()
     if sr_seed_slot is not None:
         env["CDJ_SR_SEED_SLOT"] = sr_seed_slot

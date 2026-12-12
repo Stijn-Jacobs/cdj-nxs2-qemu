@@ -508,7 +508,7 @@ const VMStateDescription vmstate_cdj_dsp_host = {
 /*
  * C66X_JIT_PROFILE is written when the core is freed, which otherwise never
  * happens: stop the thread and free it at exit, so a live run profiles the
- * DSP for tools/c14_jitgen.py without a recording.
+ * DSP for tools/dsp_jitgen.py without a recording.
  */
 static void host_write_profile(Notifier *n, void *data)
 {
@@ -572,8 +572,7 @@ c66x_core *cdj_dsp_host_core(CdjDspHost *h, const c66x_bus *bus)
         warn_report("%s: cannot open CDJ_C6X_RECORD %s", h->name,
                     getenv("CDJ_C6X_RECORD"));
     }
-    c66x_set_idle_loop_spec(h->core, getenv(h->idle_knob), h->idle_head,
-                            h->idle_lo, h->idle_hi);
+    c66x_set_idle_loop_spec(h->core, getenv(h->idle_knob), 0, 0, 0);
     return h->core;
 }
 

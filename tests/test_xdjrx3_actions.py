@@ -70,3 +70,14 @@ def test_each_side_of_the_rx3_plays_from_its_own_hand():
     table = ca.key_table("xdjrx3").splitlines()
     assert "45 down kb1 s0x07:0x40:hold" in table and "52 down kb2 s0x07:0x40:hold" in table
     assert "2 down kb1 m0x5d:0x40:hold" in table and "3 down kb1 m0x5d:0x20:hold" in table
+
+
+def test_the_slide_switches_write_their_bits_of_the_frame_bytes_the_keys_share():
+    assert rx3.resolve("mic_switch").at(1) == "m0x5b:2:f0xc0"
+    assert rx3.resolve("crossfader_curve").at(0) == "m0x5b:1:f0x30"
+    assert rx3.resolve("aux_switch").at(1) == "m0x59:2:f0x03"
+
+
+def test_a_channels_input_switch_reads_deck_at_its_first_stop():
+    assert [rx3.resolve("ch2_input").at(k / 2) for k in range(3)] == ["m0x43:2:f0xc0", "m0x43:1:f0xc0",
+                                                                      "m0x43:0:f0xc0"]

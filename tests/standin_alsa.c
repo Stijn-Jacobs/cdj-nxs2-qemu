@@ -115,6 +115,7 @@ int main(int argc, char **argv)
     output_channels[1] = atoi(argv[3]);
     tap_bytes = tap_format == 2 ? 2 : 4;
     tap_width = tap_format == 2 ? 16 : tap_format == 6 ? 24 : 32;
+    tap_put_width = tap_format == FORMAT_S24_LE ? 32 : tap_width;
     for (int i = 4; i < argc; i++) {
         snprintf(row.args + strlen(row.args), sizeof(row.args) - strlen(row.args), "%s ", argv[i]);
     }

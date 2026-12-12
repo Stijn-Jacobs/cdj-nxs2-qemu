@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# XDJ-AZ EP147 v2.00, rows added to its stand-in table (linux/image.py).
+# XDJ-AZ EP147, rows added to its stand-in table (linux/image.py), each
+# found by its code (linux/sites.py); made on v2.00, found the same in v1.30.
 #
 # name           path                         kind       args
 #
@@ -8,4 +9,4 @@
 # above 1 (cmp w0,#1; b.le waits): every second refresh, 29.6 frames a second,
 # as on the unit. Comparing with 0 repaints on every refresh; the wait branch
 # then times the next one to the following boundary.
-xdjaz_frame      -                            patch      at=0x229d034 prev=0x4b000020 old=0x7100041f new=0x7100001f knob=CDJ_GUI_FRAME_MS
+xdjaz_frame      -                            patch      sig=1e700000,4b000020,7100041f,54?????d,f9402260 off=8 new=0x7100001f knob=CDJ_GUI_FRAME_MS

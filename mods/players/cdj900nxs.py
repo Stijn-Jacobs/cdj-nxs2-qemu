@@ -2,7 +2,7 @@
 """What the CDJ-900NXS's mods share: the shape of its MAIN image (v1.31)."""
 from sigpatch import ImageProfile
 
-from players import cdj2000nxs2
+from players import cdj2000nxs, cdj2000nxs2
 
 # MAIN runs in place, as on the CDJ-2000NXS2.
 MAIN_PROFILE = ImageProfile(
@@ -12,3 +12,6 @@ MAIN_PROFILE = ImageProfile(
 # The firmware stores its own MAC with the same routine as the CDJ-2000NXS2, so
 # the NXS2's anchor finds this image's MAC buffer (launcher/sites.py).
 LAUNCHER = dict(own_mac=cdj2000nxs2.LAUNCHER['own_mac'])
+
+# The CDJ-2000NXS's DSP program, in this player's build.
+DSP_IDLE = cdj2000nxs.DSP_IDLE

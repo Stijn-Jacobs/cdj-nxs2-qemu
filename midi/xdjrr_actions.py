@@ -30,10 +30,12 @@ KEYS = TWO_DECK_KEYS
 # bit 1 of 0x0c, which go to the jog speed guesser together; bit 0 of 0x0c
 # is the platter's touch sensor (code 0x4306). The guesser negates the speed
 # when the direction bit is set (JogSpeedGuesser::notifyJogMove 0x2f2d30 on
-# the RR, 0x32093c on the RX2), so set is a backward turn. The counts per
-# turn and the period at 33 1/3 rpm are the XZ's, not measured on this player.
+# the RR, 0x32093c on the RX2), so set is a backward turn. The RR's guesser
+# is built for 180 counts a turn and a period counted in 2.667 us ticks
+# (0x2c86a0), and reads 1.0 for a turn in 1.8 s (33 1/3 rpm): a period of
+# 1.8 s / 180 / 2.667 us = 3750.
 JOG = {"position": "e0x0a", "period": "e0x08", "direction": ("e0x0c", 0x02), "set_is_reverse": True,
-       "counts_per_turn": 3240, "nominal_period": 555.5556}
+       "touch": ("e0x0c", 0x01), "counts_per_turn": 180, "nominal_period": 3750}
 
 _D = DECODED
 
@@ -58,8 +60,9 @@ def mixer_channel(n, block, knobs):
 KNOBS = {"eq_hi": 0x0, "trim": 0x2, "eq_low": 0x4, "eq_mid": 0x6, "color": 0xa}
 
 
-def deck_keys():
-    """The deck block bits the XDJ-RR and XDJ-RX2 share."""
+def deck_keys(jog):
+    """The deck block bits the XDJ-RR and XDJ-RX2 share, with the player's
+    jog layout."""
     return [
         *bits("e0x0d", [None, None, None, None, ("scan_fwd", _D), ("scan_rev", _D),
                         ("track_fwd", _D), ("track_rev", _D)]),
@@ -70,13 +73,13 @@ def deck_keys():
         *bits("e0x0f", [("loop_out", _D), ("loop_in", GUESS), ("memory", _D), ("delete", _D),
                         ("call_fwd", _D), ("call_rev", _D)]),
         TempoSlider("tempo", "e0x00", _D),
-        FrameKey("jog_touch", "e0x0c", 0x01, _D),
-        FrameJog("jog", GUESS, **JOG),
+        FrameKey("jog_touch", *jog["touch"], _D),
+        FrameJog("jog", GUESS, **jog),
     ]
 
 
 ACTIONS = {a.name: a for a in [
-    *deck_keys(),
+    *deck_keys(JOG),
     # The RR has four pads a deck, and its pad-mode keys in the same block.
     *bits("e0x0c", [None, None, None, None, ("pad_4", _D), ("pad_3", _D), ("pad_2", _D), ("pad_1", _D)]),
     *bits("e0x0d", [("pad_mode_beat_jump", _D), ("pad_mode_slip_loop", _D),

@@ -10,10 +10,11 @@ initramfs whenever the family's files, the profile or the stand-in change.
 import glob
 import io
 import os
+import posixpath
 import shutil
 import sys
 
-from . import cpio
+from . import cpio, sites
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "midi"))
 import cdj_actions  # noqa: E402
@@ -29,6 +30,9 @@ KEY_TABLE = "/etc/cdj-keys.tbl"
 # the player's loading screen when its update has none.
 BOOT_LOGO_PPM = "bootlogo.ppm"
 BOOT_LOGO = "/usr/lib/cdj/bootlogo.fb"
+# The update's cabinet image, unpacked (CDJ_CABINET): the unit keeps it in its
+# settings, where the family's start script copies it from here.
+CABINET = "/usr/lib/cdj/cabinet"
 
 
 def family_dir(name):
@@ -146,19 +150,25 @@ def title_frame(title, screen):
     return bytes(frame)
 
 
-def overlay(m, standin_so, logo=None):
-    """overlay.cpio for the profile m, with the stand-in built at standin_so
-    and the boot logo at logo, a PPM, when there is one, else its loading
-    screen."""
+def overlay(m, standin_so, logo=None, player=None, cabinet=None):
+    """overlay.cpio for the profile m, with the stand-in built at standin_so,
+    the boot logo at logo, a PPM, when there is one, else its loading screen,
+    the patch rows placed in player, the player's ELF file, and the folder
+    cabinet, when there is one."""
     family = family_dir(m.linux_family)
-    usb_name, usb_mount = m.usb
-    subs = {"@PLAYER@": m.player, "@PLAYER_UNIT@": m.player_unit, "@USB_NAME@": usb_name, "@USB_MOUNT@": usb_mount,
+    storage_fs, storage_mount = m.storage
+    subs = {"@PLAYER@": m.player, "@PLAYER_UNIT@": m.player_unit, "@USB_SLOTS@": " ".join(sum(m.usb, ())),
+            "@STORAGE_FS@": storage_fs, "@STORAGE_MOUNT@": storage_mount, "@DIRS@": " ".join(m.dirs),
             "@BOARD_REVISION@": m.board_revision}
 
     def fill(text):
         for k, v in subs.items():
             text = text.replace(k, v)
         return text
+
+    def overlay_file(name):
+        with open(os.path.join(family, "overlay", name), encoding="utf-8") as f:
+            return fill(f.read()).encode("utf-8")
 
     out = io.BytesIO()
     w = cpio.Writer(out)
@@ -167,24 +177,35 @@ def overlay(m, standin_so, logo=None):
         if kind == "dir":
             w.dir(path, int(words[2], 8))
         elif kind == "file":
-            with open(os.path.join(family, "overlay", words[2]), encoding="utf-8") as f:
-                w.file(path, fill(f.read()).encode("utf-8"), int(words[3], 8))
+            w.file(path, overlay_file(words[2]), int(words[3], 8))
         elif kind == "slink":
             w.symlink(path, words[2])
         else:
             raise ValueError("%s/overlay.list: unknown entry '%s'" % (family, kind))
-    w.file(STANDIN_TABLE, (standin_table(family, m.standins) + mod_table(m.id)).encode("utf-8"), 0o644)
+    for name, path in m.files:
+        w.dir(posixpath.dirname(path), 0o755)
+        w.file(path, overlay_file(name), 0o644)
+    table = sites.place(standin_table(family, m.standins) + mod_table(m.id), player)
+    w.file(STANDIN_TABLE, table.encode("utf-8"), 0o644)
     keys = cdj_actions.key_table(m.id)
     if keys:
         w.file(KEY_TABLE, keys.encode("utf-8"), 0o644)
     w.file(BOOT_LOGO, boot_logo_frame(logo, m.screen) if logo else title_frame(m.title, m.screen), 0o644)
     with open(standin_so, "rb") as f:
         w.file(STANDIN_SO, f.read(), 0o755)
+    if cabinet:
+        for top, _, names in sorted(os.walk(cabinet)):
+            rel = os.path.relpath(top, cabinet)
+            at = CABINET if rel == "." else posixpath.join(CABINET, rel.replace(os.sep, "/"))
+            w.dir(at, 0o755)
+            for name in sorted(names):
+                with open(os.path.join(top, name), "rb") as f:
+                    w.file(posixpath.join(at, name), f.read(), 0o644)
     w.close()
     return out.getvalue()
 
 
-def guest_initrd(m, folder, standin_so):
+def guest_initrd(m, folder, standin_so, cabinet=None):
     """<folder>/guest-initrd.cpio: <folder>/initramfs.cpio and the overlay.
     Rewritten only when the overlay differs from the one it was built with,
     or the initramfs is newer."""
@@ -192,7 +213,7 @@ def guest_initrd(m, folder, standin_so):
     overlay_path = os.path.join(folder, "overlay.cpio")
     initrd = os.path.join(folder, "guest-initrd.cpio")
     logo = os.path.join(folder, BOOT_LOGO_PPM)
-    data = overlay(m, standin_so, logo if os.path.isfile(logo) else None)
+    data = overlay(m, standin_so, logo if os.path.isfile(logo) else None, cpio.member(initramfs, m.player), cabinet)
     try:
         with open(overlay_path, "rb") as f:
             same = f.read() == data

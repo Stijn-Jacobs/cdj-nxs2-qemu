@@ -285,13 +285,13 @@ def test_a_snapshot_is_keyed_by_the_audio_device_and_the_dsp_module(tmp_path):
     assert point_dir("a", "m1.so") != point_dir("a", "")
 
 
-def test_a_linux_player_is_asked_sound_and_a_controller_mapped_for_it(tmp_path):
-    s = _setup(tmp_path, "xdjaz", {"CDJ_MODEL": "xdjaz"}, audio="off", controller="roland-dj-202")
+def test_a_linux_player_is_asked_link_sound_and_a_controller_mapped_for_it(tmp_path):
+    s = _setup(tmp_path, "xdjaz", {"CDJ_MODEL": "xdjaz"}, djlink="on", audio="off", controller="roland-dj-202")
     s.py_midi, s.midi_fix = sys.executable, ""
     s.step_config()
     saved = conf.load(s.lay.conf)
-    assert (saved["CDJ_AUDIO"], saved["CDJ_CONTROLLER"]) == ("0", "roland-dj-202")
-    assert saved["CDJ_DECKS"] == saved["CDJ_DJLINK"] == ""
+    assert (saved["CDJ_DJLINK"], saved["CDJ_AUDIO"], saved["CDJ_CONTROLLER"]) == ("1", "0", "roland-dj-202")
+    assert saved["CDJ_DECKS"] == ""
 
 
 @pytest.mark.parametrize("player, controller", [("cdj3000x", "roland-dj-202"), ("xdjaz", "learn")])
@@ -312,7 +312,7 @@ def test_a_linux_players_bridge_drives_its_panel_with_its_own_mapping(tmp_path, 
     # The mapping's own tags are the ones the panel's lamp reports carry.
     assert "--prefix" not in bridge and "--relay" not in bridge
 
-    monkeypatch.setattr(vm, "command", lambda lay, m, env, net=False: (["qemu"], dict(env, CDJ_VM_PANEL_PORT="40150")))
+    monkeypatch.setattr(vm, "command", lambda lay, m, env, net=False, link="": (["qemu"], dict(env, CDJ_VM_PANEL_PORT="40150")))
     monkeypatch.setattr(vm, "Layout", lambda: type("L", (), {"usb_image": __file__})())
     assert vm.start(player, {}, True, bridge) == 0
     assert "--relay 127.0.0.1:40150 > logs/bridge.log" in capsys.readouterr().out
@@ -372,7 +372,7 @@ def test_start_says_once_what_setup_has_not_made_and_stops(tmp_path, monkeypatch
 def test_a_linux_player_says_which_saved_answers_it_does_not_take(tmp_path, monkeypatch, capsys):
     from launcher import setup, vm
 
-    _bare_tree(tmp_path, monkeypatch, "CDJ_MODEL=xdjxz\nCDJ_DECKS=2\nCDJ_DJLINK=1\nCDJ_SERVICE=1\n"
+    _bare_tree(tmp_path, monkeypatch, "CDJ_MODEL=xdjrx3\nCDJ_DECKS=2\nCDJ_DJLINK=1\nCDJ_SERVICE=1\n"
                                       "CDJ_CONTROLLER=roland-dj-202\nCDJ_AUDIO=1\n")
     monkeypatch.setattr(setup, "gaps", lambda lay, m, env: {})
     monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
@@ -382,8 +382,8 @@ def test_a_linux_player_says_which_saved_answers_it_does_not_take(tmp_path, monk
     out = capsys.readouterr().out
     for said in ("two decks (CDJ_DECKS=2)", "Pro DJ Link (CDJ_DJLINK=1)", "SERVICE MODE (--service)",
                  "a MIDI controller (CDJ_CONTROLLER)"):
-        assert out.count("%s is not supported on the XDJ-XZ" % said) == 1
-    assert started == [("xdjxz", None)]
+        assert out.count("%s is not supported on the XDJ-RX3" % said) == 1
+    assert started == [("xdjrx3", None)]
 
 
 def test_start_at_a_terminal_runs_setup_then_the_player(tmp_path, monkeypatch, capsys):

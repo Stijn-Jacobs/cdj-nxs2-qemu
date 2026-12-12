@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """What the CDJ-2000's mods share: the shape of its MAIN image (v4.33)."""
+from dsppatch import DspLoop
 from sigpatch import ImageProfile
 
 from players import cdj2000nxs2
@@ -14,3 +15,12 @@ MAIN_PROFILE = ImageProfile(
 # this image's slot and MAC buffer (launcher/sites.py).
 LAUNCHER = dict(sr_save_slot=cdj2000nxs2.LAUNCHER['sr_save_slot'],
                 own_mac=cdj2000nxs2.LAUNCHER['own_mac'])
+
+# The C6727's second image, which MAIN sends in 32 KiB chunks for the loader to
+# copy to SDRAM at 0x80000000, found by its first words, and in it the main
+# loop the program polls in (launcher/sites.py), B15 0x100064B0 at its head.
+DSP_IDLE = DspLoop(
+    program='0fbc1059,05bf54f5,059021a0,067d4075,063ec2f6,06100226,06fd2075,033d62f7', load=0x80000000,
+    sig='0180??6c,00006000,018c2264,00006000,01bc42f4,00002000,0200??6e,00006000,'
+        '021002e6,00006000,023c22f6,00002000,023c42e6,00006000,00102a5a,3????d10', off=0,
+    stack=(0x10005000, 0x10006600))

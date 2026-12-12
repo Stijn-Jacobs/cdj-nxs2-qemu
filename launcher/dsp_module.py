@@ -2,7 +2,7 @@
 """The stamp beside an installed DSP module (m.stamp) and the one comparison
 setup and start share. The stamp names what the module was built from:
 
-  generator  c14_jitgen.py's GENERATOR_VERSION; the generated C changed meaning
+  generator  dsp_jitgen.py's GENERATOR_VERSION; the generated C changed meaning
   revision   its GENERATOR_REVISION; the generated C only got faster
   abi        C66X_JIT_ABI, the core structs the module is compiled against
   firmware   the sha256 of the player's main_unpacked.bin, the DSP program's source
@@ -74,7 +74,7 @@ def _main_sha256(lay, m):
 def current(lay, m):
     """What a module built now would be stamped with."""
     c6x = os.path.join(lay.emu, "hw", "cdj", "c6x")
-    jitgen = os.path.join(c6x, "tools", "c14_jitgen.py")
+    jitgen = os.path.join(c6x, "tools", "dsp_jitgen.py")
     return {"generator": _constant(jitgen, r"^GENERATOR_VERSION = (\d+)"),
             "revision": _constant(jitgen, r"^GENERATOR_REVISION = (\d+)"),
             "abi": _constant(os.path.join(c6x, "c66x_core_int.h"), r"^#define C66X_JIT_ABI (\d+)"),

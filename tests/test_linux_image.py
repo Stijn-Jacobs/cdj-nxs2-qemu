@@ -60,7 +60,7 @@ def test_the_table_holds_the_picked_rows_with_their_frames(xdjaz):
             # The idle bytes stop before the CRC, which must fit in the frame.
             assert len(args["idle"]) // 2 <= int(args["crc"], 0) <= int(args["size"], 0) - 2, r
         if r[2] == "patch":
-            assert set(args) == {"at", "prev", "old", "new"}, r
+            assert set(args) == {"sig", "off", "new"}, r
     with pytest.raises(ValueError, match="no row named nope"):
         image.standin_table(family, ["subucom", "nope"])
 
@@ -73,14 +73,14 @@ def test_the_overlay_is_the_family_manifest_filled_in_for_the_model(xdjaz, stand
     start = got["usr/lib/cdj/start-player.sh"]
     assert start[0] == stat.S_IFREG | 0o755
     assert b"exec /home/root/pdj/EP147" in start[1]
-    assert b"/run/cdj/udev_usb1" in start[1] and b"mount /media/usb/sda1 vfat" in start[1]
+    assert b"set -- usb1 /media/usb/sda1 usb2 /media/usb/sdb1\n" in start[1] and b"mount $2 vfat" in start[1]
     # The settings outlast the run, on the eMMC image; X comes back if it fails.
     assert b"mount --bind /mnt/settings /home/root/settings" in start[1]
     assert b"Restart=on-failure" in got["etc/systemd/system/x11-only.service.d/cdj-vm.conf"][1]
     for name, (_, data) in got.items():
         assert not any(p in name.encode() + data for p in (b"@PLAYER", b"@USB_", b"@BOARD")), name
-    assert got["etc/cdj-standin.tbl"][1].decode() == image.standin_table(
-        image.family_dir(xdjaz.linux_family), xdjaz.standins) + image.mod_table("xdjaz")
+    assert got["etc/cdj-standin.tbl"][1].decode() == image.sites.place(image.standin_table(
+        image.family_dir(xdjaz.linux_family), xdjaz.standins) + image.mod_table("xdjaz"), None)
     assert got["etc/cdj-keys.tbl"][1].decode() == image.cdj_actions.key_table("xdjaz")
     # Same profile, same stand-in: the same bytes, on any host.
     assert image.overlay(xdjaz, standin_so) == image.overlay(xdjaz, standin_so)
@@ -107,11 +107,22 @@ def test_guest_initrd_is_the_initramfs_then_the_overlay(xdjaz, standin_so, tmp_p
     assert (tmp_path / "guest-initrd.cpio").read_bytes().endswith((tmp_path / "overlay.cpio").read_bytes())
 
 
+def test_the_cabinet_goes_where_the_start_script_copies_it_into_the_settings(standin_so, tmp_path):
+    cdj3000x = model.load("cdj3000x")
+    (tmp_path / "cabinet" / "encryption").mkdir(parents=True)
+    (tmp_path / "cabinet" / "encryption" / "cacert.pem").write_bytes(b"pem")
+    got = cpio_entries(image.overlay(cdj3000x, standin_so, cabinet=str(tmp_path / "cabinet")))
+    assert got["usr/lib/cdj/cabinet/encryption/cacert.pem"] == (stat.S_IFREG | 0o644, b"pem")
+    start = got["usr/lib/cdj/start-player.sh"][1]
+    assert start.index(b"mount --bind /mnt/settings") < start.index(b"cp -a /usr/lib/cdj/cabinet /home/root/settings/")
+    assert not any(name.startswith("usr/lib/cdj/cabinet") for name in cpio_entries(image.overlay(cdj3000x, standin_so)))
+
+
 def test_the_xdjaz_paces_its_screen_by_the_high_fps_knob(xdjaz):
     rows = [line.split() for line in image.mod_table(xdjaz.id).splitlines()]
     frame = next(r for r in rows if r[0] == "xdjaz_frame")
-    assert dict(a.split("=", 1) for a in frame[3:]) == {"at": "0x229d034", "prev": "0x4b000020", "old": "0x7100041f",
-                                                        "new": "0x7100001f", "knob": "CDJ_GUI_FRAME_MS"}
+    assert dict(a.split("=", 1) for a in frame[3:]) == {"sig": "1e700000,4b000020,7100041f,54?????d,f9402260",
+                                                        "off": "8", "new": "0x7100001f", "knob": "CDJ_GUI_FRAME_MS"}
 
 
 def test_the_vsync_patch_writes_its_branch_while_the_word_before_is_original(xdjaz):
@@ -119,9 +130,9 @@ def test_the_vsync_patch_writes_its_branch_while_the_word_before_is_original(xdj
             for line in image.standin_table(image.family_dir(xdjaz.linux_family), xdjaz.standins).splitlines()
             if line.startswith("xdjaz_vsync ")]
     branch, movi = rows
-    assert int(branch["at"], 0) == int(movi["at"], 0) + 4
-    # The branch's prev is the word the second row then overwrites.
-    assert branch["prev"] == movi["old"]
+    # The branch goes in first, on the word after the one the second row then overwrites.
+    assert branch["sig"] == movi["sig"]
+    assert int(branch["off"], 0) == int(movi["off"], 0) + 4
 
 
 def test_the_cdj3000_vsync_patch_is_written_last_word_first():
@@ -129,11 +140,10 @@ def test_the_cdj3000_vsync_patch_is_written_last_word_first():
     rows = [dict(a.split("=", 1) for a in line.split()[3:])
             for line in image.standin_table(image.family_dir(m.linux_family), m.standins).splitlines()
             if line.startswith("c3000_vsync ")]
-    assert [int(r["at"], 0) for r in rows] == [0x18b812c, 0x18b8128, 0x18b8124, 0x18b8864, 0x18b8860, 0x18b885c]
-    # In each copy, a row's prev is the word the next row then overwrites, still original.
-    for copy in (rows[:3], rows[3:]):
-        for later, earlier in zip(copy, copy[1:]):
-            assert later["prev"] == earlier["old"]
+    assert [int(r["off"], 0) for r in rows] == [8, 4, 0, 8, 4, 0]
+    # In each copy, a row's word before is the one the next row then overwrites, still original.
+    assert len({r["sig"] for r in rows[:3]}) == len({r["sig"] for r in rows[3:]}) == 1
+    assert rows[0]["sig"] != rows[3]["sig"]
 
 
 def test_the_start_script_hands_the_kernel_command_lines_knobs_to_the_player(xdjaz, standin_so):
@@ -170,7 +180,7 @@ def test_the_xdjxz_overlay_starts_the_player_from_busybox_init(xdjxz, standin_so
     assert got["etc/inittab"][1] == b"::once:/usr/lib/cdj/start-player.sh\n"
     start = got["usr/lib/cdj/start-player.sh"][1]
     assert b"set -- /root/pdj/rbp -t -r\n" in start and b"Revision : 63712/" in start
-    assert b"/run/cdj/udev_usb1" in start and b'"mount /media/usb1/sda1"' in start
+    assert b"set -- usb1 /media/usb1/sda1 usb2 /media/usb2/sdb1\n" in start and b"\"/run/cdj/udev_$1\"" in start
     assert b"disable-module=gal" in got["usr/etc/directfbrc"][1]
     for name, (_, data) in got.items():
         assert not any(p in name.encode() + data for p in (b"@PLAYER", b"@USB_", b"@BOARD")), name

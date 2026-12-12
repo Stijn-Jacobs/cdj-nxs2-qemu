@@ -1,20 +1,23 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * Offline runner for the M16C/63 model with a flash image, run from reset:
- * the CDJ-900 GUI processor with no MAIN behind it, or an i.MX6 player's
- * panel MCU with no player.
+ * Offline runner for the M16C/63 and M16C/65 models with a flash image, run
+ * from reset: the CDJ-900 GUI processor (/63) with no MAIN behind it, or an
+ * i.MX6 player's panel MCU (/65, -X) with no player.
  *
  *   m16crun [-c cycles] [-t from:to] [-b pc] [-p port=hex]... [-l frames]
  *           [-w cycles] [-i cycles] [-P cycles] [-u unit] [-S port:bit]
  *           [-a channel[/sel]=level]... [-m port:bit]... [-K port:bit,port:bit]
- *           [-k row:port:bit=0|1]... [-x port -F bytes] [-d addr:len]... [-s]
- *           image.flat base | image.mot
+ *           [-k row:port:bit=0|1]... [-x port -F bytes] [-X xin_hz]
+ *           [-d addr:len]... [-s] image.flat base | image.mot
  *
  * The flash image is a flat file loaded at base, or Motorola S-records (an
  * update's .mot), mapped from their lowest address to the top.
  *
- * -c is the run length in f1 cycles (20 per microsecond); -t traces every
- * instruction whose cycle lies in [from, to); -b stops at a PC; -p sets the
+ * -X makes the chip an M16C/65 on a main clock of xin_hz, whose f1 follows
+ * the PLL its firmware sets up; without it, an M16C/63 with f1 at 20 MHz.
+ *
+ * -c is the run length in f1 cycles; -t traces every instruction whose
+ * cycle lies in [from, to); -b stops at a PC; -p sets the
  * pin levels read on a port (0-10) and -a the level (0-1023) the A/D converter
  * reads on an analogue input (0-31, numbered as in m16c63.h; inputs not given
  * read 0); -d dumps memory (hex addr:len) at the end.
@@ -43,7 +46,7 @@
  * shifted out meanwhile are written back. Lines of -p, -a and -k on stdin
  * change the inputs meanwhile.
  */
-#include "m16c63.h"
+#include "m16c65.h"
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
@@ -59,7 +62,6 @@
 #define MAX_FRAMES   64
 #define FRAME_BYTES  4096
 #define CS_LEAD      1000
-#define F1_PER_US    20
 #define NUM_PORT     11
 #define MUX_SEL      8
 #define MATRIX_ROWS  8
@@ -388,7 +390,8 @@ static m16c_stop serve(runner *r, unsigned port, unsigned frame_bytes)
     uint8_t in[FRAME_BYTES], out[FRAME_BYTES];
     char lines[256];
     unsigned have = 0, frames = 0, line_len = 0;
-    uint64_t start;
+    uint64_t start, start_cycles = 0, due = 0;
+    uint32_t f1_hz = m16c63_f1_hz(r->chip);
     int fd, input = 0;
 
     if (frame_bytes == 0 || frame_bytes > FRAME_BYTES) {
@@ -400,8 +403,16 @@ static m16c_stop serve(runner *r, unsigned port, unsigned frame_bytes)
     start = wall_us();
     for (;;) {
         struct pollfd p[2] = { { .fd = fd, .events = POLLIN }, { .fd = input, .events = POLLIN } };
-        uint64_t now = wall_us(), due = (now - start) * F1_PER_US;
+        uint64_t now = wall_us();
         ssize_t n;
+
+        /* The firmware switching its PLL on changes the rate from here. */
+        if (m16c63_f1_hz(r->chip) != f1_hz) {
+            f1_hz = m16c63_f1_hz(r->chip);
+            start = now;
+            start_cycles = due;
+        }
+        due = start_cycles + (now - start) * f1_hz / 1000000;
 
         while (cycles_now(r) < due && wall_us() < now + 1000) {
             m16c_stop why = run_slice(r, SLICE_CYCLES);
@@ -466,6 +477,7 @@ int main(int argc, char **argv)
     uint32_t brk = 0, base;
     unsigned frame_bytes = 0;
     unsigned link_port = 0;
+    uint32_t xin_hz = 0;
     FILE *f, *trace = NULL;
     size_t len;
     int opt = 1;
@@ -503,6 +515,8 @@ int main(int argc, char **argv)
             r.cs_mask = 1u << (strtoul(strchr(argv[opt], ':') + 1, NULL, 0) & 7);
         } else if (!strcmp(argv[opt], "-x") && opt + 1 < argc) {
             link_port = strtoul(argv[++opt], NULL, 0);
+        } else if (!strcmp(argv[opt], "-X") && opt + 1 < argc) {
+            xin_hz = strtoul(argv[++opt], NULL, 0);
         } else if (!strcmp(argv[opt], "-F") && opt + 1 < argc) {
             frame_bytes = strtoul(argv[++opt], NULL, 0);
         } else if (!strcmp(argv[opt], "-d") && opt + 1 < argc && r.ndump < 8) {
@@ -516,7 +530,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "usage: %s [-c cycles] [-t from:to] [-b pc] [-p port=hex] "
                 "[-l frames] [-w cycles] [-i cycles] [-P cycles] [-u unit] [-S port:bit] "
                 "[-a channel[/sel]=level] [-m port:bit] [-K port:bit,port:bit] "
-                "[-k row:port:bit=0|1] [-x port -F bytes] [-d addr:len] [-s] "
+                "[-k row:port:bit=0|1] [-x port -F bytes] [-X xin_hz] [-d addr:len] [-s] "
                 "image.flat base | image.mot\n", argv[0]);
         return 2;
     }
@@ -530,7 +544,8 @@ int main(int argc, char **argv)
     }
     fclose(f);
 
-    r.chip = m16c63_new(flash + base, base, len, &ops);
+    r.chip = xin_hz ? m16c65_new(flash + base, base, len, xin_hz, &ops)
+                    : m16c63_new(flash + base, base, len, &ops);
     m16c_set_trace(m16c63_cpu(r.chip), trace, from, to);
     m16c_set_break(m16c63_cpu(r.chip), brk);
     if (link_port) {

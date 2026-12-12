@@ -55,7 +55,7 @@ at once.
 | `F1` / `F3` | the left side plays deck 1 / deck 3 (four-deck players) |
 | `F2` / `F4` | the right side plays deck 2 / deck 4 |
 | `5` / `6` / `7` | crossfader left / centre / right |
-| `Tab` | TIME MODE; held for a second, AUTO CUE on / off |
+| `Tab` | TIME MODE; held for a second, AUTO CUE on / off (the XDJ-RR and XDJ-RX2 leave the factory with it off, so a loaded track plays at once until it is turned on) |
 
 A key works when its control is on the player; the others do nothing.
 

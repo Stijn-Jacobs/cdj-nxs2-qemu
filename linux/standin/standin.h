@@ -28,7 +28,13 @@ typedef struct {
     ssize_t (*read)(StandinDev *d, int fd, void *buf, size_t n);
     ssize_t (*write)(StandinDev *d, const void *buf, size_t n);
     void *(*mmap)(StandinDev *d, void *addr, size_t len, int prot);
+    /* A chip on the MDIO bus of the network interface the row's path names:
+     * SIOCGMIIREG/SIOCSMIIREG on any socket, with the ifreq in arg. */
+    int (*mii)(const StandinRow *row, unsigned long req, void *arg);
 } StandinKind;
+
+#define SIOCGMIIREG 0x8948
+#define SIOCSMIIREG 0x8949
 
 /* An open stand-in device: the player holds one end of a socket pair, so
  * close, poll and fcntl behave; a byte queued on the peer end makes it poll
@@ -41,17 +47,20 @@ struct StandinDev {
 
     /* framelink */
     unsigned unit, size, crc_at, crc_len, crc_swap32, crc_be, period;
+    int mcu;
+    size_t mcu_late;            /* bytes of late MCU answers still to skip */
     uint8_t rx[STANDIN_FRAME_MAX];
     uint8_t timer_status;
     uint16_t bits_per_word;
     uint32_t reg2, reg4;
 
-    /* gpio */
+    /* gpio: the pin the last seek chose */
     uint8_t byte0;
+    off_t pin;
 
     /* i2creg */
     uint8_t regs[STANDIN_FRAME_MAX];
-    unsigned nregs, reg;
+    unsigned nregs, reg, read_wait_us;
 };
 
 extern StandinRow standin_rows[STANDIN_MAX_ROWS];
@@ -73,6 +82,10 @@ extern const StandinKind standin_fbdev;
 extern const StandinKind standin_tsc;
 extern const StandinKind standin_touch;
 extern const StandinKind standin_joglcd;
+extern const StandinKind standin_rtl8309n;
+/* A GPIO input key: held low while down (a bridge's g<pin> field), and all of them let go. */
+void standin_gpio_key(unsigned pin, int down);
+void standin_gpio_release_all(void);
 void standin_joglcd_tx(unsigned unit, const uint8_t *setup);
 
 /* Byte `at` of the frame a sub-MCU unit's link now returns; -1 while no link of that unit is open. */

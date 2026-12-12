@@ -41,6 +41,11 @@
  *                      right of it
  *   color_parameter=<level>  optional: the FILTER's resonance, Q 0.7 at 0 to
  *                      4 at 1023 (1.5 without it)
+ *                      fader= to color_parameter= are an imitation, a
+ *                      stop-gap: on the unit the mixer's DSP program computes
+ *                      them, and they go once that program runs here. A player
+ *                      that mixes in its own software reads its knobs from
+ *                      the panel frames and needs none of them.
  *   min_period=<n>     optional: period size requests below n frames are
  *                      raised to n
  *   rate=<Hz>          optional: the rate every rate request is set to
@@ -89,9 +94,11 @@
 #define ACCESS_RW_INTERLEAVED 3
 #define ACCESS_RW_NONINTERLEAVED 4
 #define PCM_NONBLOCK 1
+#define FORMAT_S24_LE 6
+#define FORMAT_S32_LE 10
 #define FORMAT_FLOAT_LE 14
 #define TAP_SAMPLE_MAX 8
-#define TAP_CHUNK 256
+#define TAP_CHUNK 1024
 #define TAP_PAIRS_MAX 8
 #define TAP_OUTPUTS_MAX 4
 #define TAP_HELD 8192
@@ -202,7 +209,7 @@ static unsigned output_channels[TAP_OUTPUTS_MAX];
 
 static int output_index(const StandinRow *row, void *pcm)
 {
-    const char *(*name)(void *) = dlsym(RTLD_DEFAULT, "snd_pcm_name");
+    static const char *(*name)(void *);
     char out[64];
     int i;
 
@@ -210,6 +217,9 @@ static int output_index(const StandinRow *row, void *pcm)
         if (outputs[i] == pcm) {
             return i;
         }
+    }
+    if (!name) {
+        name = dlsym(RTLD_DEFAULT, "snd_pcm_name");
     }
     if (i == TAP_OUTPUTS_MAX || !standin_arg(row, "pcm", out, sizeof(out)) || strcmp(name(pcm), out)) {
         return -1;
@@ -239,7 +249,7 @@ static int pcm_layout(void *pcm, unsigned *channels)
 
 static long (*tap_writei)(void *, const void *, unsigned long);
 static void *tap_pcm;
-static int tap_off, tap_format, tap_width;
+static int tap_off, tap_format, tap_width, tap_put_width;
 static unsigned tap_bytes;
 
 typedef struct {
@@ -609,6 +619,9 @@ static int tap_open(const StandinRow *row, void *pcm)
     tap_vu(row);
     tap_format = format;
     tap_width = format_width(format);
+    /* virtio-snd takes no 24-bit format: the tap widens the samples itself,
+     * which costs the audio thread less than alsa-lib's plug doing it. */
+    tap_put_width = format == FORMAT_S24_LE ? 32 : tap_width;
     if ((tap_pairs > 1 || tap_gained()) && format != FORMAT_FLOAT_LE &&
         (format_signed(format) != 1 || format_little(format) != 1)) {
         standin_log("standin tap: format %d cannot be mixed\n", format);
@@ -616,7 +629,8 @@ static int tap_open(const StandinRow *row, void *pcm)
     }
     err = pcm_open(&tap_pcm, dev, 0, PCM_NONBLOCK);
     if (!err) {
-        err = set_params(tap_pcm, format, ACCESS_RW_INTERLEAVED, 2, pcm_rate, 1, 100000);
+        err = set_params(tap_pcm, tap_put_width == tap_width ? format : FORMAT_S32_LE, ACCESS_RW_INTERLEAVED, 2,
+                         pcm_rate, 1, 100000);
     }
     standin_log("standin tap: %u channels of format %d, %u pairs -> %s at %u Hz: %d\n", output_channels[0], format,
                 tap_pairs, dev, pcm_rate, err);
@@ -656,7 +670,7 @@ static double sample_get(const uint8_t *p)
 
 static void sample_put(uint8_t *p, double v)
 {
-    int64_t full = (int64_t)1 << (tap_width - 1), i;
+    int64_t full = (int64_t)1 << (tap_put_width - 1), i;
     float f;
 
     v = v > 1 ? 1 : v < -1 ? -1 : v;
@@ -818,13 +832,34 @@ static void hold(unsigned o, long frames)
     }
 }
 
+/* Whether the tap is the first output's one pair as it is, with nothing to mix or shape. */
+static int tap_copied(void)
+{
+    return tap_pairs == 1 && tap_pair[0].output == 0 && tap_pair[0].gain == 1 && tap_master_gain == 1 &&
+           tap_pair[0].eq[0].level.unit < 0 && tap_pair[0].color.level.unit < 0;
+}
+
 /* n frames of the tap's two channels, from the first output's frame first on. */
 static void tap_fill(uint8_t *out, const void *buf, int interleaved, long first, long n)
 {
     long taken = n < held_frames ? n : held_frames;
-    int copy = tap_pairs == 1 && tap_pair[0].output == 0 && tap_pair[0].gain == 1 && tap_master_gain == 1 &&
-               tap_pair[0].eq[0].level.unit < 0 && tap_pair[0].color.level.unit < 0;
+    int copy = tap_copied();
+    uint32_t v;
 
+    if (copy && interleaved && output_channels[0] == 2) {
+        const uint8_t *in = (const uint8_t *)buf + first * 2 * tap_bytes;
+
+        if (tap_put_width == tap_width) {
+            memcpy(out, in, n * 2 * tap_bytes);
+            return;
+        }
+        for (long k = 0; k < 2 * n; k++) {
+            memcpy(&v, in + 4 * k, 4);
+            v <<= tap_put_width - tap_width;
+            memcpy(out + 4 * k, &v, 4);
+        }
+        return;
+    }
     for (long i = 0; i < n; i++) {
         for (unsigned side = 0; side < 2; side++) {
             uint8_t *to = out + (2 * i + side) * tap_bytes;
@@ -832,6 +867,11 @@ static void tap_fill(uint8_t *out, const void *buf, int interleaved, long first,
             if (copy) {
                 memcpy(to, sample_at(buf, interleaved, output_channels[0], first + i, tap_pair[0].channel + side),
                        tap_bytes);
+                if (tap_put_width != tap_width) {
+                    memcpy(&v, to, 4);
+                    v <<= tap_put_width - tap_width;
+                    memcpy(to, &v, 4);
+                }
                 continue;
             }
             sample_put(to, tap_master_gain *
@@ -842,10 +882,40 @@ static void tap_fill(uint8_t *out, const void *buf, int interleaved, long first,
     held_frames -= taken;
 }
 
+/*
+ * The tap's frames are gathered to TAP_CHUNK before they are written, because
+ * a write to the virtual sound card costs the guest much the same at any
+ * size: at the XDJ-RX3's own 64-frame block, one write per block kept it off
+ * real time (7.4-9.2 s of audio per 10 s, 9.4-10.3 with no tap at all).
+ */
+static uint8_t staged[2 * TAP_SAMPLE_MAX * TAP_CHUNK];
+static long staged_frames;
+
+static void tap_flush(void)
+{
+    static int (*recover)(void *, int, int);
+    long done = 0, ret;
+
+    if (!recover) {
+        recover = dlsym(RTLD_DEFAULT, "snd_pcm_recover");
+    }
+    while (done < staged_frames) {
+        ret = tap_writei(tap_pcm, staged + 2 * done * tap_bytes, staged_frames - done);
+        if (ret == -EAGAIN) {
+            break;
+        }
+        if (ret < 0 && recover(tap_pcm, ret, 1) < 0) {
+            standin_log("standin tap: write error %ld, tap stopped\n", ret);
+            tap_off = 1;
+            break;
+        }
+        done += ret > 0 ? ret : 0;
+    }
+    staged_frames = 0;
+}
+
 static void tap(const StandinRow *row, unsigned o, void *pcm, const void *buf, int interleaved, long frames)
 {
-    int (*recover)(void *, int, int) = dlsym(RTLD_DEFAULT, "snd_pcm_recover");
-    uint8_t out[2 * TAP_SAMPLE_MAX * TAP_CHUNK];
     long done = 0;
 
     if (o > 0) {
@@ -865,24 +935,19 @@ static void tap(const StandinRow *row, unsigned o, void *pcm, const void *buf, i
         return;
     }
     tap_gains();
-    if (!pairs_run(0, buf, interleaved, frames)) {
+    if ((!tap_copied() || vu_tag[0]) && !pairs_run(0, buf, interleaved, frames)) {
         return;
     }
     vu_post(frames);
-    while (done < frames) {
-        long n = frames - done < TAP_CHUNK ? frames - done : TAP_CHUNK, ret;
+    while (done < frames && !tap_off) {
+        long n = frames - done < TAP_CHUNK - staged_frames ? frames - done : TAP_CHUNK - staged_frames;
 
-        tap_fill(out, buf, interleaved, done, n);
-        ret = tap_writei(tap_pcm, out, n);
-        if (ret == -EAGAIN) {
-            break;
+        tap_fill(staged + 2 * staged_frames * tap_bytes, buf, interleaved, done, n);
+        staged_frames += n;
+        done += n;
+        if (staged_frames == TAP_CHUNK) {
+            tap_flush();
         }
-        if (ret < 0 && recover(tap_pcm, ret, 1) < 0) {
-            standin_log("standin tap: write error %ld, tap stopped\n", ret);
-            tap_off = 1;
-            return;
-        }
-        done += ret > 0 ? ret : 0;
     }
 }
 

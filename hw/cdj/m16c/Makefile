@@ -6,7 +6,7 @@ CC     ?= gcc
 CFLAGS ?= -O2 -g -Wall -Wextra -Wno-unused-parameter
 CFLAGS += -std=gnu11 -I.
 
-CORE   = m16c_core.c m16c_exec.c m16c_decode.c m16c63.c
+CORE   = m16c_core.c m16c_exec.c m16c_decode.c m16c63.c m16c65.c
 OBJS   = $(patsubst %.c,$(O)/%.o,$(CORE))
 HDRS   = $(wildcard *.h)
 

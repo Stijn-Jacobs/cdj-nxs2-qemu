@@ -120,7 +120,7 @@ C6X_MESON="$(mktemp)"
         # runs 11-15 % faster than with -O1, for a link of ~13 min at
         # BINARYEN_CORES=4. clean_ is spelt out per hex digit so the
         # list does not catch QEMU's cleanup_*.
-        echo "  cdjc6x_link = ['-sASYNCIFY_REMOVE=jit_fn*,jit_fop*,jit_dsp*,jit_load*,jit_store*,jit_fatal*,c66x_jit_pre_commit*,root_*,qroot_*,kernel_*,loop_*,$(printf 'clean_%x*,' $(seq 0 15) | sed 's/,$//')']"
+        echo "  cdjc6x_link = ['-sASYNCIFY_REMOVE=jit_fn*,jit_fop*,jit_dsp*,jit_load*,jit_store*,jit_fatal*,jit_pre_commit*,c66x_jit_pre_commit*,root_*,qroot_*,kernel_*,loop_*,$(printf 'clean_%x*,' $(seq 0 15) | sed 's/,$//')']"
     fi
     echo "  cdjc6x = static_library('cdjc6x', cdjc6x_src,"
     echo "    c_args: ['-O3', '-ffp-contract=off', '-Wno-error'] + cdjc6x_simd + cdjc6x_jit + ["

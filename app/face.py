@@ -47,7 +47,7 @@ hardware's print):
   font                  "narrow": all its print in the condensed cut the
                         AlphaTheta-era panels use
   plates                [x0, y0, x1, y1] or {"box": [...], "material": m,
-                        "radius": r}; m is matte (default), charcoal, satin,
+                        "radius": r}; m is matte (default), charcoal, satin, black satin (the XDJ-AZ's near-black deck bays),
                         brushed, hairline, pale brushed, pale hairline
                         (the lighter grey metal panels), gunmetal, dotted (a grille of
                         fine dots) or gloss, all lit by one
@@ -162,7 +162,7 @@ A control is drawn by its shape and `kind`:
                         dome's top is where it faces the light (112);
                         `edge` e a silver band round the outside, e of
                         the radius wide, or `lip` true no bevel there,
-                        the band running into the dark dish round it.
+                        the band running into a deep well round it, in shadow along its upper left and lit along its lower right.
 Every knob and fader starts at `rest`, its share of its travel (0-1), drawn
 and held there until it is moved, so it should be where the player's own
 idle reading puts it; a double-click puts it back there. A control without

@@ -901,14 +901,14 @@ class Art:
                  width=0.8)
         return p.finish(), p.px
 
-    def _bump(self, p, x, y, a, half_len, half_wid, edge=(30, 31, 34), light=(62, 64, 68)):
+    def _bump(self, p, x, y, a, half_len, half_wid, edge=(30, 31, 34), light=(62, 64, 68), drift=(0, -0.28)):
         """One pillow of the rim: `edge` at its edge, `light` toward the top."""
         steps = 10
         for k in range(steps):
             t = k / (steps - 1)
             f = 1 - 0.72 * t
-            # The lit centre drifts up the screen, wherever the bump is.
-            ox, oy = 0, -half_len * 0.28 * t
+            # The lit centre drifts towards the light, wherever the bump is.
+            ox, oy = half_len * drift[0] * t, half_len * drift[1] * t
             pts = []
             for deg in range(0, 360, 10):
                 tr = math.radians(deg)

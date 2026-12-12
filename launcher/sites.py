@@ -7,6 +7,8 @@ image installed for the model, the supported update or any other (another
 version, a modded update installed with --any-firmware), and a site that is not
 found exactly once stays unset, so the launcher leaves out the poke that needed
 it and start says so. A player whose module names none is poked nowhere.
+The DSP's idle loop (DSP_IDLE) and the play words the board watches (DSP_PLAY)
+are looked up the same way, by their code in the DSP program the image carries.
 """
 
 import functools
@@ -25,6 +27,8 @@ OFF = (
     (("deck_ready",), "the wait for the deck-ready word before the first key"),
     (("sr_save_slot",), "the status-register seed: the firmware may fault in its first interrupt"),
     (("native_memcmp", "native_strlen"), "the native memcmp/strlen speed-up (the machine runs the firmware's own code: slower)"),
+    (("dsp_idle",), "the DSP idle-loop skip (the DSP program is run in full: slower)"),
+    (("dsp_play",), "the pause mute: a paused deck may keep sounding its last buffers"),
 )
 
 # Switched off on the rig whenever MAIN is not the CDJ-2000NXS2 1.87 image
@@ -32,9 +36,8 @@ OFF = (
 # or to check them by. Another player built on the same machine has other
 # code at those addresses.
 UNPINNED = (
-    "the firmware log and trace taps, and the play-key holds and edge pokes of the lab runs",
+    "the firmware log and trace taps, and the play-key holds and edge pokes of the test rig",
 )
-UNPINNED_DSP_IDLE = "the DSP idle-loop skip (the DSP program is run in full: slower)"
 UNPINNED_GUI = "the display board's idle-loop halt (it keeps a host core busy)"
 
 
@@ -42,7 +45,7 @@ class Sites:
     """`values` holds every site the model's launcher looks up, None for one
     that is not found. `pinned`: the installed MAIN is the update the model's
     profile pins. `board_image`: it is the pinned MAIN of the model's machine,
-    the image the board's own defaults and the lab arms' fixed addresses were
+    the image the board's own defaults and the test rig's fixed addresses were
     measured on (for every rig model the CDJ-2000NXS2 1.87)."""
 
     def __init__(self, values, pinned, board_image, gui_pinned=True):
@@ -64,6 +67,18 @@ class Sites:
             return "0x%08X" % self.get("sr_save_slot")
         return None if self.board_image else "0"
 
+    def dsp_idle(self):
+        """The DSP idle-loop knob's value for this image (<head>:<stack_lo>:<stack_hi>),
+        or None when its program or loop is not found."""
+        loop = self.get("dsp_idle")
+        return None if loop is None else "0x%08X:0x%08X:0x%08X" % loop
+
+    def dsp_play(self):
+        """The DSP's play flag and play position as <flag>:<position>, or None
+        when the code that builds either is not found."""
+        play = self.get("dsp_play")
+        return None if play is None else "0x%08X:0x%08X" % play
+
     def native_pcs(self, *names):
         """The colon-separated addresses of the routines `names`, the value of a
         CDJ_NATIVE_* knob, or None when one of them is not found."""
@@ -78,8 +93,6 @@ class Sites:
         lines += [what for names, what in OFF if all(n in self.values for n in names) and not self.has(*names)]
         if m.is_rig and not self.board_image:
             lines += list(UNPINNED)
-        if m.dsp_idle and not self.pinned:
-            lines.append(UNPINNED_DSP_IDLE)
         return lines
 
 
@@ -99,20 +112,36 @@ def _player(emu, m):
 @functools.lru_cache(maxsize=None)
 def _found(path, mtime_ns, size, emu, player_name):
     """The launcher anchors of mods/players/<player_name>.py looked up in the
-    MAIN image at `path`; None for a site that is not found exactly once."""
+    MAIN image at `path`, its DSP idle loop as (head, stack_lo, stack_hi) and
+    its DSP play words as (flag, position); None for a site that is not found
+    exactly once."""
     folder = os.path.join(emu, "mods")
     if folder not in sys.path:
         sys.path.insert(0, folder)
+    import dsppatch
     import sigpatch
     player = importlib.import_module("players." + player_name)
     with open(path, "rb") as f:
-        img = sigpatch.Image(player.MAIN_PROFILE, f.read())
+        data = f.read()
+    img = sigpatch.Image(player.MAIN_PROFILE, data)
     values = {}
     for name, anchor in player.LAUNCHER.items():
         try:
             values[name] = sigpatch.anchor_value(img, anchor)
         except (sigpatch.NotApplied, SystemExit):
             values[name] = None
+    loop = getattr(player, "DSP_IDLE", None)
+    if loop:
+        try:
+            values["dsp_idle"] = (dsppatch.loop_head(data, loop),) + loop.stack
+        except sigpatch.NotApplied:
+            values["dsp_idle"] = None
+    play = getattr(player, "DSP_PLAY", None)
+    if play:
+        try:
+            values["dsp_play"] = tuple(dsppatch.built_address(data, place) for place in play)
+        except sigpatch.NotApplied:
+            values["dsp_play"] = None
     return values
 
 

@@ -58,9 +58,8 @@ typedef struct DspMcasps {
 typedef struct CdjDspHost {
     const char *name;
     c66x_core *core;
-    /* The busy-wait loop the core skips, CDJ_<PREFIX>_IDLE overriding it
-     * (see c66x_set_idle_loop_spec); head 0 is none. */
-    uint32_t idle_head, idle_lo, idle_hi;
+    /* CDJ_<PREFIX>_IDLE: the busy-wait loop the core skips
+     * (see c66x_set_idle_loop_spec). */
     char *idle_knob;
     bool enabled, running;
     c66x_stop last_stop;

@@ -920,36 +920,11 @@ def test_a_console_key_holds_its_decks_frame_bit(az_app):
     assert view.sent == ["az2 e2:0x02:hold", "az2 e2:0x02:rel", "az1 m0x21:0x08:hold", "az1 m0x21:0x08:rel"]
 
 
-def test_load_2_pushes_the_selector_then_touches_the_dialogs_deck_2_button(az_app, monkeypatch):
-    import face_view
+def test_load_2_sends_its_own_frame_bit(az_app):
     view = az_app.decks[0]
-    touches, mark = [], {"rgb": (60, 60, 60)}
-    monkeypatch.setattr(view.screen, "pointer", lambda x, y, down: touches.append((x, y, down)))
-    monkeypatch.setattr(view.screen, "pixel", lambda x, y: mark["rgb"] if (x, y) == (1253, 588) else None)
     view.down(middle(view, control(view, "load_2 1")))
     view.up((0, 0))
-    assert view.sent == ["az1 m0x1f:0x01:hold", "az1 m0x1f:0x01:rel"]
-    now = time.monotonic()
-    view.tick(now)
-    assert touches == []                 # the dialog is still rising
-    mark["rgb"] = (22, 118, 230)         # its close box shows
-    view.tick(now + 1)
-    assert touches == []                 # not while it may still be rising
-    view.tick(now + 1 + face_view.DIALOG_SETTLE_S)
-    view.tick(now + 1 + face_view.DIALOG_SETTLE_S + face_view.DIALOG_TAP_S)
-    assert touches == [(798, 652, True), (798, 652, False)]
-
-
-def test_a_load_dialog_that_never_rises_is_given_up(az_app, monkeypatch):
-    import face_view
-    view = az_app.decks[0]
-    touches = []
-    monkeypatch.setattr(view.screen, "pointer", lambda x, y, down: touches.append((x, y, down)))
-    monkeypatch.setattr(view.screen, "pixel", lambda x, y: (60, 60, 60))
-    view.down(middle(view, control(view, "load_2 1")))
-    view.up((0, 0))
-    view.tick(time.monotonic() + face_view.DIALOG_WAIT_S + 1)
-    assert view.dialog_wait is None and touches == []
+    assert view.sent == ["az1 m0x21:0x04:hold", "az1 m0x21:0x04:rel"]
 
 
 def test_a_fader_drag_sends_its_reading_at_the_fields_resolution(az_app):
@@ -1245,6 +1220,34 @@ def test_a_pad_at_rest_is_dark_until_the_player_lights_it():
     assert all(max(px[:3]) - min(px[:3]) < 12 for px in dark.getdata() if px[3] > 200)
 
 
+def test_an_empty_pad_at_the_players_dim_duty_still_shows_its_border():
+    from face_art import ConsoleArt
+    import controls as C
+
+    face = FACE.load("xdjaz")
+    art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
+    pad = control_named(face, "pad_1 1")
+    dim, _ = art.rgb_sprite(pad, (8, 11, 4), False)
+    r, g, b = max(dim.convert("RGB").getdata(), key=sum)
+    assert g > 45 and g > r > b
+    full, _ = art.rgb_sprite(pad, (0, 255, 0), False)
+    assert max(full.convert("RGB").getdata(), key=sum)[1] > 240
+
+
+def test_the_jog_ring_goes_dark_while_the_deck_turns_its_display_off(az_app):
+    view = az_app.decks[0]
+    view.link._feed("az2 state pnl " + bytes(0x38).hex())
+    view.tick(time.monotonic())
+    ring = next(c.name for c in view.jog_rings if c.deck == 2) + " ring"
+    assert ring in view.layers
+    view.link._feed("az2 joglit 0")
+    view.tick(time.monotonic())
+    assert ring not in view.layers
+    view.link._feed("az2 joglit 1")
+    view.tick(time.monotonic())
+    assert ring in view.layers
+
+
 def test_a_pad_goes_dark_again_when_the_frame_clears_its_colour(az_app):
     import xdjaz_actions
 
@@ -1302,6 +1305,20 @@ def test_the_on_jog_display_lights_slip_and_master_from_the_decks_lamps(az_app):
     view.tick(time.monotonic())
     assert view.jog_step["jog 1"][1] == {"slip", "master"}
     assert pygame.image.tobytes(view.layers["jog 1 display"][0], "RGBA") != dark
+
+
+def test_the_on_jog_pointer_follows_the_playback_position_the_deck_sends(az_app):
+    import face_view
+
+    view = az_app.decks[0]
+    view.link._feed("az1 state pnl " + bytes(0x38).hex())
+    steps = view.art.JOG_POINTER_STEPS
+    view.link._feed("az1 jogpos %d" % round(face_view.POSITION_TURN_S * 1000 / 4))
+    view.tick(time.monotonic())
+    assert view.jog_step["jog 1"][0] == steps // 4
+    view.link._feed("az1 jogpos %d" % round(face_view.POSITION_TURN_S * 1000 * 10.5))
+    view.tick(time.monotonic())
+    assert view.jog_step["jog 1"][0] == steps // 2
 
 
 def test_eq_trim_and_color_knobs_have_a_centre_detent_unless_the_face_says_not():

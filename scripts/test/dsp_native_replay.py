@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from launcher import model  # noqa: E402
+from launcher import model, sites  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 
 
@@ -53,7 +53,9 @@ def main():
                'modules': [{'path': str(m.resolve()), 'sha256': sha(m)} for m in a.module],
                'scope': 'complete recorded NXS workload', 'runs': {}}
     base = {k: v for k, v in os.environ.items() if not k.startswith(('C66X_', 'CDJ_', 'REPLAY_'))}
-    base.update(REPLAY_IDLE=m.dsp_idle + ':0', C66X_IDLE_ISR_FAST=m.dsp_isr_fast)
+    # Without the installed image's idle loop both runs replay it in full.
+    idle = sites.find(Layout(), m).dsp_idle()
+    base.update(REPLAY_IDLE=idle + ':0' if idle else '0', C66X_IDLE_ISR_FAST=m.dsp_isr_fast)
     for label in ('interpreter', 'native'):
         env = dict(base)
         if label == 'native':

@@ -16,7 +16,7 @@ of their own. The default is `cdj2000nxs2`.
 | `cdj350.conf` | CDJ-350 | SH7263 | v1.14, `C350MAIN.UPD` |
 | `cdj900.conf` | CDJ-900 | SH7763 | v4.32, four `C900*.UPD` files |
 | `cdj2000.conf` | CDJ-2000 | SH7763 | v4.33, four `C2K*.UPD` files |
-| `cdj3000x.conf` | CDJ-3000X | RK3399 | v1.70, `CDJ3000Xv170.UPD` (encrypted: your own key) |
+| `cdj3000x.conf` | CDJ-3000X | RK3399 | v1.83, `CDJ3000Xv183.UPD` (encrypted: your own key) |
 | `xdjaz.conf` | XDJ-AZ | RK3399 | v2.00, `XDJAZv200.UPD` (encrypted: your own key) |
 | `xdjrx3.conf` | XDJ-RX3 | i.MX6 | v1.20, `XDJRX3.UPD` (encrypted: your own key) |
 | `xdjxz.conf` | XDJ-XZ | i.MX6 | v1.26, `XDJXZ.UPD` (encrypted: your own key) |
@@ -61,7 +61,7 @@ and how the emulator runs it.
 | `MODEL_BUILD` | the `build.sh` emulator phases setup builds for the player: `main display dsp` for a `rig` model, `main` for a `deck` model when absent |
 | `MODEL_DISPLAY_UPD` | the update file the display board loads (a `deck` model only); the install keeps a copy as `display.upd` beside the main images |
 | `MODEL_DISPLAY_FLASH` | the flash image of a display processor that runs inside the MAIN emulator, named in `MODEL_EXPECTED` and cut from the GUI section by the `srec_flat` step; the deck passes it as `CDJ_M16C_GUI` |
-| `MODEL_DSP_IDLE` | a `deck` model with a generated DSP module: the C6747's busy-wait loop as `<head>:<stack_lo>:<stack_hi>`. The machine skips it (`CDJ_C6747_IDLE`; the C6727 decks, the CDJ-2000 and the CDJ-900, name theirs with `MODEL_DSP_IDLE_KNOB=CDJ_C6727_IDLE`), and `build_dsp_module.sh` generates and replays the module against the same head. A `rig` model whose C6655 program is not the NXS2's names its main loop the same way with `MODEL_DSP_IDLE_KNOB=CDJ_C6X_IDLE`; the rig then skips that loop and loads `curated-<id>` instead of the NXS2's modules |
+| `MODEL_DSP_IDLE_KNOB` | the knob that arms the machine's skip of the DSP's busy-wait loop: `CDJ_C6747_IDLE` (the CDJ-2000NXS, CDJ-900NXS and the XDJs), `CDJ_C6727_IDLE` (the CDJ-2000 and CDJ-900) or `CDJ_C6X_IDLE` (the rig's C6655). The launcher finds the loop by its code in the DSP program the installed MAIN carries (`DSP_IDLE` in `mods/players/<model>.py`) and leaves the skip off when it is not found; `build_dsp_module.sh` generates the module against the head the profile run recorded. On a `deck` model it also marks a player with a generated DSP module |
 | `MODEL_DSP_MHZ` | the C6747 clock in MHz (`CDJ_C6747_MHZ`, default 300). The XDJ decks decode ~6 s of MP3 in one burst every 5.94 s; the core runs that code at about 0.45x of the steady code on this host, so at 300 MHz it falls 0.4-0.7 s behind and the sound underruns. Below ~163 MHz the burst keeps up |
 | `MODEL_DSP_ISR_FAST` | `1` keeps the DSP's interrupt handlers on the core's fast store paths while the skip is armed (`C66X_IDLE_ISR_FAST`) |
 | `MODEL_DSP_GEN_ARGS` | generator options that model's DSP program needs, added to the common set in `build_dsp_module.sh` |
@@ -71,7 +71,7 @@ and how the emulator runs it.
 | `MODEL_APP_FACE` | a model the virtual deck app can draw: the face file in `app/faces/` (`<name>.json`). A model other than a `rig` one supports `app` only with a face |
 | `MODEL_SUPPORTS`, `MODEL_UNSUPPORTED` | what `./start.sh` may be asked for on this player, one word each from `FEATURES` in `launcher/model.py`: `two_decks` (`CDJ_DECKS=2`), `djlink` (`CDJ_DJLINK=1`), `app` (`--app`), `web` (`--web`), `service` (`--service`), `net` (`--net`), `midi` (`CDJ_CONTROLLER`), `snapshot` (`SNAPSHOT`), `stick_image` (`MEDIA_IMG_SRC`), `stick_folder` (`MEDIA_MODE`), `prio` (`PRIO`). Every feature is in exactly one of the two; asked for an unsupported one, start says "<feature> is not supported on the <player>" and starts without it. A Linux family's `family.conf` decides them for the family, and a profile's own lines override it feature by feature |
 | `MODEL_TABLET_PEER` | `1`: the rig also starts `scripts/net/tablet_peer.py` on the Pro DJ Link segment (a player that forwards its browse keys to a tablet until one tells it not to) |
-| `MODEL_IDLE_S`, `MODEL_LOAD_STEPS` | how a `deck` model reaches its snapshot points (`SNAPSHOT=idle\|loaded`): seconds from power-on to the settled screen, then the `;`-separated steps that load a track (`sendkey <key> <ms>`, `key <panel payload>`, `wait <s>`; see `scripts/run/snapshot_deck.py`). The plays `build_dsp_module.sh` profiles load their track with the same steps. A Linux player's steps are `wait <s>`, `click <x> <y>` (a tap on the touch screen), `ctl <unit> <byte> <bit> <0\|1>` (a line on the panel port) and `key <qcode>` (`launcher/vm_snapshot.py`) |
+| `MODEL_IDLE_S`, `MODEL_LOAD_STEPS` | how a `deck` model reaches its snapshot points (`SNAPSHOT=idle\|loaded`): seconds from power-on to the settled screen, then the `;`-separated steps that load a track (`sendkey <key> <ms>`, `key <panel payload>`, `wait <s>`; see `scripts/run/snapshot_deck.py`). The plays `build_dsp_module.sh` profiles load their track with the same steps. A Linux player's steps are `wait <s>`, `lit <x> <y> <timeout s>` (until that pixel is bright), `click <x> <y>` (a tap on the touch screen), `ctl <line>` (a line on the panel port: `<unit> <byte> <bit> <0\|1>` or the bridge's `<tag> <field>:<val>:<op>`) and `key <qcode>` (`launcher/vm_snapshot.py`) |
 | `MODEL_IDLE_LIT` | a Linux player only: `<x> <y>` of a pixel that only the settled screen lights, for a player whose loading screen stays unchanged long enough to pass for it |
 | `MODEL_PROFILE_STEPS` | steps of the same kind that a one-window player's profiling play runs as it starts playing (`scripts/run/play_deck.py`), so the DSP module also learns the code that path runs, such as MASTER TEMPO |
 | `MODEL_LISTED` | `no` keeps a player out of the README's tables and the platforms page while it is not ready to be named |
@@ -86,14 +86,18 @@ overrides.
 | `MODEL_LINUX_FAMILY` | its folder in `linux/families/`: the family's settings, stand-in table, idle frames and overlay |
 | `MODEL_KEY` | `none` (default) or `byok`: the update is encrypted, and setup asks for the key file from the user's own player (`--key`). The key is read while the update is unpacked and is not copied or stored |
 | `MODEL_LINUX_KERNEL` | where the vendor kernel is in the decrypted update, `<file in the image>:<file in that tar.gz>`, or `<image in the image>:<file in it>:<file in that tar.gz>` for an update that carries the player's image inside its own (the CDJ-3000), or just `<file in the image>` for a FIT image holding the kernel and its initramfs (the CDJ-1500X); the `decrypt` step takes it out and `kernel_payload` takes its initramfs and configuration from it. For the `bootlogo` step, a uImage: `<file in the image>`, whose boot logo becomes `extract/bootlogo.ppm`, shown on the screen while the guest boots |
-| `MODEL_LINUX_ROOTFS` | for a player whose update holds its root file system instead of a kernel: the `rootfs` step's parts, each `<file in the image>:<directory>`, a cramfs image or a tar.gz, unpacked in order into `extract/initramfs.cpio` |
+| `MODEL_LINUX_ROOTFS` | for a player whose update holds its root file system instead of a kernel: the `rootfs` step's parts, each `<file in the image>:<directory>`, a cramfs image (`.cramfs`), a squashfs image (`.sfs`) or a tar.gz, unpacked in order into `extract/initramfs.cpio` |
 | `MODEL_GUEST_ARCH` | `arm64` or `arm` (32-bit, soft-float userland): the QEMU, machine, guest kernel and stand-in build the player runs on |
 | `MODEL_GUEST_MEM`, `MODEL_GUEST_SMP` | the virtual machine's memory (`-m`) and CPUs (`-smp`) |
 | `MODEL_PLAYER`, `MODEL_PLAYER_UNIT` | the player program in the root file system, with its arguments, and for a systemd player the unit that starts it; the overlay replaces that unit's start command |
 | `MODEL_STANDINS` | the rows of the family's `standins.tbl` the stand-in serves for this player: its devices, its audio and its code patches |
 | `MODEL_SCREEN` | the screen, `<width>x<height>` |
 | `MODEL_BOARD_REVISION` | the `Revision` the player reads from `/proc/cpuinfo`, in which it finds its board revision |
-| `MODEL_USB` | the USB stick's `/proc/udev_<name>` mailbox name and where the player expects the stick mounted |
+| `MODEL_USB` | for each USB port, in the order the unit numbers them: its `/proc/udev_<name>` mailbox name and where the player expects the stick mounted. The stick image is in the first, `MEDIA_IMG_SRC2` in the second |
+| `MODEL_STORAGE` | the unit's own storage on the guest's first disk, `<file system> <mount point>`, kept between runs and formatted at the first boot; `ext2 /root/settings` (the settings partition) when unset, `vfat /mnt/emmc` for the DJS-1000's eMMC |
+| `MODEL_DIRS` | folders the family's start script makes before the player starts, the ones the unit's own start scripts would make |
+| `MODEL_FILES` | files the unit carries from the factory, each `<file in the family's overlay/>:<path>`, added to the overlay at that path |
+| `MODEL_MCU` | sub-MCUs that run their own firmware, one per line: `<virtio-serial port> <file in the decrypted image> <i.MX RT part> <the MCU's SPI>`. The `mcu` step copies the files out of the update; with `CDJ_MCU=1` the launcher runs each in QEMU's `imxrt10xx` machine with that SPI on the port, which the stand-in row's `mcu=` opens in the guest |
 
 ## Adding a model
 

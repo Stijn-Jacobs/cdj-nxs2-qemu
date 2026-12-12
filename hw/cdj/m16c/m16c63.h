@@ -1,10 +1,15 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * Renesas M16C/63 as the CDJ-900's GUI processor, and the M16C/65 of the
- * i.MX6 players' panel MCUs on the same SFR layout: the m16c core with its
- * flash, 27 KiB of RAM and the peripherals those firmwares use (the SFR
- * window at 0x000-0x3FF): interrupt control, six clock-synchronous UARTs,
- * four DMA channels, the timers, the CRC unit and the ports.
+ * Renesas M16C/63 as the CDJ-900's GUI processor: the m16c core with its
+ * flash, 27 KiB of RAM and the peripherals its firmware uses (the SFR window
+ * at 0x000-0x3FF): interrupt control, six clock-synchronous UARTs, four DMA
+ * channels, the timers, the CRC unit, the A/D converter and ports 0-10.
+ *
+ * The M16C/65 (m16c65.h) has the same peripherals at the same addresses; the
+ * two hardware manuals' SFR tables differ only in the clock generator, the
+ * real-time clock and the 128-pin ports 11-14. So this peripheral set serves
+ * both parts, each with its own clock generator: the part gives f1 from its
+ * main clock input and the clock registers as the firmware set them.
  *
  * The chip talks to the rest of the board through m16c63_ops: the byte-wise
  * link to its host, the serial streams it shifts out, and the port pins.
@@ -48,11 +53,21 @@ typedef struct m16c63_ops {
     uint16_t (*adc_in)(void *opaque, unsigned channel);
 } m16c63_ops;
 
+/* A part's clock generator: f1 in Hz from the main clock input f(XIN) and
+ * the SFR window. */
+typedef uint32_t m16c63_clock(uint32_t xin_hz, const uint8_t *sfr);
+
+/* The M16C/63 on a 20 MHz main clock, as on the CDJ-900. */
 m16c63 *m16c63_new(const uint8_t *flash, uint32_t base, uint32_t size,
                    const m16c63_ops *ops);
+/* This peripheral set on another part's clock generator. */
+m16c63 *m16c63_new_clocked(const uint8_t *flash, uint32_t base, uint32_t size,
+                           uint32_t xin_hz, m16c63_clock *clock,
+                           const m16c63_ops *ops);
 void    m16c63_free(m16c63 *s);
 void    m16c63_reset(m16c63 *s);
 m16c_core *m16c63_cpu(m16c63 *s);
+uint32_t m16c63_f1_hz(const m16c63 *s);
 
 /* Runs the chip for at least this many f1 cycles; returns why it stopped
  * early (undefined instruction, break address) or M16C_STOP_BUDGET. */

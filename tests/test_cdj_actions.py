@@ -273,3 +273,8 @@ def test_platter_period_is_clamped():
                                                             (3, 0, 16, 1, "m0x5b:15:f0x0f")])
 def test_a_field_stop_is_written_into_its_bits_alone(hi, lo, positions, share, line):
     assert ca.FrameField("sel", "m0x5b", ca.CONFIRMED, hi, lo, positions).at(share) == line
+
+
+def test_a_field_with_values_writes_each_stops_own_reading():
+    curve = ca.FrameField("crossfader_curve", "m0x5b", ca.GUESS, 5, 4, 3, values=(1, 0, 2))
+    assert [curve.at(k / 2) for k in range(3)] == ["m0x5b:1:f0x30", "m0x5b:0:f0x30", "m0x5b:2:f0x30"]

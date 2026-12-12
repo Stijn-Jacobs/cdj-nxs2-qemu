@@ -12,10 +12,13 @@
  *   keyrow <row>                         a row of the key table
  *   key <code> <value>                   a keyboard event: 1 press, 2 repeat, 0 release
  *   tick                                 one tick of the keys held down
+ *   gpio <row> <pin>                     the player opens row n's GPIO device on a pin
+ *   gread <row>                          whether it polls readable, then the pin's level
  */
 #include <stdarg.h>
 
 #include "../linux/standin/kinds/framelink.c"
+#include "../linux/standin/kinds/gpio.c"
 
 StandinRow standin_rows[STANDIN_MAX_ROWS];
 int standin_nrows;
@@ -137,6 +140,26 @@ int main(void)
             }
         } else if (!strcmp(line, "tick")) {
             keys_tick();
+        } else if (!strncmp(line, "gpio ", 5)) {
+            StandinDev *d = calloc(1, sizeof(*d));
+            int sv[2], row, pin;
+
+            sscanf(arg, "%d %i", &row, &pin);
+            socketpair(AF_UNIX, SOCK_STREAM, 0, sv);
+            d->row = &standin_rows[row];
+            d->kind = &standin_gpio;
+            d->peer = sv[1];
+            d->pin = pin;
+            standin_gpio.open(d);
+            standin_devs[sv[0]] = d;
+            fds[row] = sv[0];
+        } else if (!strncmp(line, "gread ", 6)) {
+            struct pollfd p = { .fd = fds[atoi(arg)], .events = POLLIN };
+            int readable = poll(&p, 1, 0);
+            uint8_t level;
+
+            standin_gpio.read(standin_devs[p.fd], p.fd, &level, 1);
+            printf("gpio %d %u\n", readable, level);
         }
     }
     return 0;

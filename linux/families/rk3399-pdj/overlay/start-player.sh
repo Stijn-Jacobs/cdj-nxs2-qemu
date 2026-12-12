@@ -8,11 +8,15 @@
 # track caches; a blank one is formatted at the first boot. The unit keeps
 # its settings on a partition of their own, empty when new; here they are a
 # folder of the data partition. /dev/vdb, when there is one, is the USB stick
-# image: one FAT16 partition.
+# image in the first of the profile's USB slots (MODEL_USB), /dev/vdc the one
+# in the second: one FAT16 partition each.
 mountpoint -q /mnt || mount -t ext4 /dev/vda /mnt 2>/dev/null ||
     { mkfs.ext4 -q /dev/vda && mount -t ext4 /dev/vda /mnt; } || echo "start-player: /dev/vda does not mount"
-mkdir -p /mnt/settings /run/cdj @USB_MOUNT@
+mkdir -p /mnt/settings /run/cdj
 mountpoint -q /home/root/settings || mount --bind /mnt/settings /home/root/settings
+# The update's cabinet, when start was given it (CDJ_CABINET), where the unit
+# keeps it: its encryption/ holds the Pro DJ Link certificates.
+[ -d /usr/lib/cdj/cabinet ] && cp -a /usr/lib/cdj/cabinet /home/root/settings/
 # As the unit's script does: no RT throttling for the audio threads.
 sysctl -w kernel.sched_rt_runtime_us=-1 > /dev/null
 echo "start-player: waiting for X"
@@ -30,10 +34,16 @@ xrandr -s 1280x800
 # The stick is in the mailbox as the unit's udev rules leave it once they have
 # mounted it. The player reads its mailbox when its start-up is done, and
 # takes the stick from it then.
-if [ -b /dev/vdb1 ] && { mountpoint -q @USB_MOUNT@ || mount -t vfat /dev/vdb1 @USB_MOUNT@; }; then
-    echo "mount @USB_MOUNT@ vfat protect:0" > /run/cdj/udev_@USB_NAME@
-    echo "start-player: USB stick mounted at @USB_MOUNT@"
-fi
+set -- @USB_SLOTS@
+for disk in vdb vdc; do
+    [ $# -ge 2 ] || break
+    mkdir -p "$2"
+    if [ -b /dev/${disk}1 ] && { mountpoint -q "$2" || mount -t vfat /dev/${disk}1 "$2"; }; then
+        echo "mount $2 vfat protect:0" > "/run/cdj/udev_$1"
+        echo "start-player: USB stick mounted at $2"
+    fi
+    shift 2
+done
 export HOME=/home/root LD_PRELOAD=/usr/lib/cdj/standin.so
 # The mods' knobs (CDJ_<NAME>=<value>) come on the kernel command line, for
 # the stand-in to read.

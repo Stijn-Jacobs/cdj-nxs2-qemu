@@ -137,12 +137,11 @@ def test_extract_dir_is_the_layout_extract_for_the_default_model():
     assert model.extract_dir(Lay(), other) == os.path.join("/repo", "extract/cdj2000")
 
 
-def test_dsp_module_models_name_their_idle_loop():
-    for mid, head in (("cdj2000nxs", "0xC004CB8C"), ("xdj1000", "0xC004CD0C"), ("xdj700", "0xC004C8CC"),
-                      ("cdj900nxs", "0xC004CD0C"), ("xdj1000mk2", "0xC004EDCC")):
+def test_dsp_module_models_name_their_idle_loop_knob():
+    for mid in ("cdj2000nxs", "xdj1000", "xdj700", "cdj900nxs", "xdj1000mk2"):
         m = model.load(mid)
         assert m.has_dsp_module
-        assert m.dsp_idle == head + ":0x11804AE0:0x11805C00"
+        assert m.dsp_idle_knob == "CDJ_C6747_IDLE"
         assert m.dsp_isr_fast == "1"
         assert m.dsp_gen_args.split() == ["--wide-mem", "--ret-predict", "16"]
         assert m.module_dir == "curated-" + mid
@@ -150,7 +149,6 @@ def test_dsp_module_models_name_their_idle_loop():
     for mid in ("cdj2000", "cdj900"):
         c6727 = model.load(mid)
         assert c6727.has_dsp_module
-        assert c6727.dsp_idle == "0x80047B80:0x10005000:0x10006600"
         assert c6727.dsp_idle_knob == "CDJ_C6727_IDLE"
         assert c6727.dsp_gen_args == model.load("cdj2000").dsp_gen_args
         assert c6727.module_dir == "curated-" + mid
@@ -166,9 +164,10 @@ def test_the_xdjaz_is_a_linux_player_with_its_family_settings():
     # family.conf fills in what the profile leaves out.
     assert (m.guest_arch, m.guest_mem, m.guest_smp) == ("arm64", "2G", "8")
     assert m.build == ["vm", "linux"]
-    assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload"])
+    assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload", "mcu"])
     assert m.images == ("initramfs.cpio", "kernel.config")
-    assert m.usb == ("usb1", "/media/usb/sda1")
+    assert m.usb == (("usb1", "/media/usb/sda1"), ("usb2", "/media/usb/sdb1"))
+    assert [mcu[0] for mcu in m.mcus] == ["cdj.deck1", "cdj.deck2"]
 
 
 def test_the_cdj3000_takes_its_kernel_from_the_rk3399_image_inside_its_update():
@@ -176,8 +175,9 @@ def test_the_cdj3000_takes_its_kernel_from_the_rk3399_image_inside_its_update():
     assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "rk3399-pdj", "RK3399")
     assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload"])
     assert m.linux_kernel == "images/CDJ3K-RK3399.iso:images/images.tar.gz:Image"
-    assert m.images == ("initramfs.cpio", "kernel.config")
-    assert (m.screen, m.usb) == ("1280x800", ("usb1", "/media/usb/sda1"))
+    # From v3.50 the kernel Image carries no embedded configuration.
+    assert (m.fw_version, m.images) == ("3.64", ("initramfs.cpio",))
+    assert (m.screen, m.usb) == ("1280x800", (("usb1", "/media/usb/sda1"),))
 
 
 def test_the_opusquad_runs_on_the_xdjaz_family_with_its_own_patches():
@@ -185,7 +185,7 @@ def test_the_opusquad_runs_on_the_xdjaz_family_with_its_own_patches():
     assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "rk3399-pdj", "RK3399")
     assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload"])
     assert m.linux_kernel == model.load("xdjaz").linux_kernel
-    assert (m.screen, m.usb, m.listed) == ("1280x800", ("usb1", "/media/usb/sda1"), False)
+    assert (m.screen, m.usb, m.listed) == ("1280x800", (("usb1", "/media/usb/sda1"), ("usb2", "/media/usb/sdb1")), False)
     assert {"opus_block", "opus_standby", "opus_vsync"} <= set(m.standins)
 
 
@@ -195,7 +195,7 @@ def test_the_cdj1500x_takes_its_kernel_and_initramfs_from_a_fit_image():
     assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload"])
     assert m.linux_kernel == "images/boot.img"
     assert m.images == ("initramfs.cpio", "kernel.config")
-    assert (m.screen, m.usb, m.listed) == ("1280x800", ("usb1", "/media/usb/sda1"), False)
+    assert (m.screen, m.usb, m.listed) == ("1280x800", (("usb1", "/media/usb/sda1"),), False)
 
 
 def test_the_xdjxz_is_a_linux_player_whose_root_file_system_is_in_its_update():
@@ -206,7 +206,7 @@ def test_the_xdjxz_is_a_linux_player_whose_root_file_system_is_in_its_update():
     assert m.linux_rootfs[0] == "images/rootfs.cramfs:/"
     assert m.linux_kernel == "images/uImage"
     assert m.images == ("initramfs.cpio", "bootlogo.ppm")
-    assert m.usb == ("usb1", "/media/usb1/sda1")
+    assert m.usb == (("usb1", "/media/usb1/sda1"), ("usb2", "/media/usb2/sdb1"))
 
 
 @pytest.mark.parametrize("mid,revision,screen", [

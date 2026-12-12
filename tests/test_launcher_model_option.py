@@ -14,7 +14,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import conf, deck, dsp_module, firmware, host, model, rig, start  # noqa: E402
+from launcher import conf, deck, dsp_module, host, model, rig, sites, start  # noqa: E402
 from launcher.console import Console  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 from launcher.setup import Options, Setup, parse_args  # noqa: E402
@@ -194,21 +194,24 @@ def test_deck_runs_another_main_image_with_the_knobs_of_that_image(tree, tmp_pat
     m = model.load("cdj900nxs")
     os.makedirs(os.path.join(tree.extract, "cdj900nxs"))
     installed = os.path.join(tree.extract, "cdj900nxs", "main_unpacked.bin")
+    # The installed image carries the C6747 program with its main loop 0x4CD0C
+    # in; the other one carries none.
+    sys.path.insert(0, os.path.join(EMU, "mods"))
+    import sigpatch
+    from players import cdj900nxs
+    loop = cdj900nxs.DSP_IDLE
+    program, loop_words = (sigpatch.word_signature(text)[0] for text in (loop.program, loop.sig))
     with open(installed, "wb") as f:
-        f.write(b"stock")
+        f.write(program.ljust(0x4CD0C - loop.off, b"\0") + loop_words)
     other = tmp_path / "under_test.bin"
     other.write_bytes(b"modified")
-    # The installed image is the supported update's; the other one is not.
-    stock = firmware.stock_main_sha256(m)
-    real = firmware.installed_sha256
-    monkeypatch.setattr(firmware, "installed_sha256",
-                        lambda path: stock if os.path.normpath(path) == os.path.normpath(installed) else real(path))
     env0 = {"MAIN_QEMU": "/q/qemu-system-sh4", "MODULE": "none"}
     argv, env = deck.command(tree, m, env0)
-    assert argv[argv.index("-kernel") + 1] == host.native(installed) and env["CDJ_C6747_IDLE"] == m.dsp_idle
+    assert argv[argv.index("-kernel") + 1] == host.native(installed)
+    assert env["CDJ_C6747_IDLE"] == "0xC004CD0C:0x11804AE0:0x11805C00"
     argv, env = deck.command(tree, m, env0, main=str(other))
     assert argv[argv.index("-kernel") + 1] == host.native(str(other))
-    # The DSP idle-loop skip is only armed on the supported update's image.
+    # The DSP idle-loop skip is only armed where its loop is found.
     assert "CDJ_C6747_IDLE" not in env
 
 
@@ -254,16 +257,17 @@ def test_start_model_needs_a_value(capsys):
 def test_deck_dsp_env_comes_from_the_profile(tree, tmp_path):
     lay = tree
     m = model.load("cdj2000nxs")
-    knobs = deck.dsp_env(lay, m, {})
+    found = sites.Sites({"dsp_idle": (0xC004CB8C, 0x11804AE0, 0x11805C00)}, True, True)
+    knobs = deck.dsp_env(lay, m, {}, found)
     assert knobs == {"CDJ_C6747_IDLE": "0xC004CB8C:0x11804AE0:0x11805C00", "C66X_IDLE_ISR_FAST": "1"}
+    assert deck.dsp_env(lay, m, {}, sites.Sites({"dsp_idle": None}, True, True)) == {}
     _install(lay, m)
     assert deck.dsp_env(lay, m, {})["C66X_JIT"].endswith("curated-cdj2000nxs/m.so")
     assert "C66X_JIT" not in deck.dsp_env(lay, m, {"MODULE": "none"})
-    assert deck.dsp_env(lay, m, {"C66X_IDLE_ISR_FAST": "0"})["C66X_IDLE_ISR_FAST"] == "0"
+    assert deck.dsp_env(lay, m, {"C66X_IDLE_ISR_FAST": "0"}, found)["C66X_IDLE_ISR_FAST"] == "0"
 
 
-RIGS_WITH_OWN_DSP = [mid for mid in model.list_models()
-                     if model.load(mid).is_rig and model.load(mid).dsp_idle]
+RIGS_WITH_OWN_DSP = [mid for mid in model.list_models() if model.load(mid).is_rig and mid != model.DEFAULT]
 
 
 @pytest.mark.parametrize("model_id", RIGS_WITH_OWN_DSP)
@@ -338,7 +342,8 @@ def test_the_recording_options_are_gone(capsys):
 
 @pytest.mark.parametrize("model_id", ("cdj2000", "cdj900"))
 def test_a_c6727_deck_names_its_idle_loop_for_the_c6727(model_id, tree):
-    knobs = deck.dsp_env(tree, model.load(model_id), {})
+    found = sites.Sites({"dsp_idle": (0x80047B80, 0x10005000, 0x10006600)}, True, True)
+    knobs = deck.dsp_env(tree, model.load(model_id), {}, found)
     assert knobs == {"CDJ_C6727_IDLE": "0x80047B80:0x10005000:0x10006600", "C66X_IDLE_ISR_FAST": "1"}
 
 

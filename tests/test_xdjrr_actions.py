@@ -55,3 +55,8 @@ def test_the_platters_direction_bit_is_set_for_a_backward_turn():
     forward, stop = rr.resolve("jog").nudge(1, 100)
     back, _ = rr.resolve("jog").nudge(-1, 100)
     assert (forward[-1], back[-1], stop[-1]) == ("e0x0c:0x02:rel", "e0x0c:0x02:hold", "e0x0c:0x02:rel")
+
+
+def test_a_platter_at_33_rpm_reads_the_guessers_nominal_period():
+    held, _ = rr.resolve("jog").nudge(1, 1800)
+    assert held[:2] == ["e0x0a:180:add16", "e0x08:3750:w16"]

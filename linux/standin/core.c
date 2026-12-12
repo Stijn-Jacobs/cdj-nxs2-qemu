@@ -30,7 +30,7 @@ StandinDev *standin_devs[STANDIN_MAX_FD];
 
 static const StandinKind *const kinds[] = {
     &standin_framelink, &standin_gpio, &standin_i2creg, &standin_console, &standin_mem,
-    &standin_fbdev, &standin_tsc, &standin_touch, &standin_joglcd,
+    &standin_fbdev, &standin_tsc, &standin_touch, &standin_joglcd, &standin_rtl8309n,
 };
 
 void standin_log(const char *fmt, ...)
@@ -213,11 +213,13 @@ FILE *fopen(const char *path, const char *mode)
 {
     static FILE *(*real)(const char *, const char *);
     char redirect[128];
+    int flags = mode[0] == 'r' && !strchr(mode, '+') ? O_RDONLY : O_WRONLY;
 
     if (!real) {
         real = standin_real("fopen");
     }
-    return real(standin_mailbox(path, redirect, sizeof(redirect), NULL), mode);
+    path = standin_mailbox(path, redirect, sizeof(redirect), &flags);
+    return real(path, mode);
 }
 
 FILE *fopen64(const char *path, const char *mode) __attribute__((alias("fopen")));
@@ -250,6 +252,17 @@ int ioctl(int fd, unsigned long req, ...)
     arg = va_arg(ap, void *);
     va_end(ap);
     if (!d) {
+        const StandinKind *kind;
+        const StandinRow *row = (req == SIOCGMIIREG || req == SIOCSMIIREG) && arg ? device_row(arg, &kind) : NULL;
+
+        /* The ifreq starts with the interface name, which a row's path names. */
+        if (row && kind->mii) {
+            if (kind->mii(row, req, arg) == 0) {
+                return 0;
+            }
+            errno = EINVAL;
+            return -1;
+        }
         if (!real) {
             real = standin_real("ioctl");
         }
@@ -306,12 +319,15 @@ ssize_t write(int fd, const void *buf, size_t n)
     return real(fd, buf, n);
 }
 
-/* The stand-in devices are character devices: a seek only moves the offset. */
+/* The stand-in devices are character devices: a seek only moves the offset,
+ * which picks the pin on a GPIO device. */
 off_t lseek(int fd, off_t off, int whence)
 {
     static off_t (*real)(int, off_t, int);
+    StandinDev *d = dev_of(fd);
 
-    if (dev_of(fd)) {
+    if (d) {
+        d->pin = off;
         return off;
     }
     if (!real) {

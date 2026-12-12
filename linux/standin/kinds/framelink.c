@@ -14,6 +14,12 @@
  *                   readable once a period and a read waits for it, for a
  *                   player that waits for the MCU's frame before it sends
  *                   its own
+ *   mcu=<port>      the MCU's own firmware answers, in an emulator on the
+ *                   host: each TX frame goes out on this virtio-serial port
+ *                   as the SPI wire carries it (a 16-bit word high byte
+ *                   first), and the bytes the MCU shifts back meanwhile are
+ *                   the next frame read; the idle frame stands until the
+ *                   first answer
  */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -71,7 +77,9 @@ static void seal(StandinDev *d)
  *                                 digit is the deck (1 left, 2 right), the
  *                                 field a letter and a byte offset in the
  *                                 unit the panel row's arg of that letter
- *                                 names (the XDJ-AZ's e<off>, d<off>, m<off>)
+ *                                 names (the XDJ-AZ's e<off>, d<off>, m<off>),
+ *                                 or g<pin>, a key on a GPIO input pin (hold
+ *                                 and rel only)
  *
  * Panel row args, one per field letter the player's fields use:
  *   <unit>                    one unit for both decks
@@ -251,6 +259,12 @@ static void panel_line(const char *line)
         standin_log("standin panel: bad line '%s'\n", line);
         return;
     }
+    if (field == 'g') {
+        if (!strcmp(op, "hold") || !strcmp(op, "rel")) {
+            standin_gpio_key(at, op[0] == 'h');
+        }
+        return;
+    }
     u = field_unit(field, tag[strlen(tag) - 1] == '2', &at);
     if (u >= 0) {
         put(u, at, val, op);
@@ -333,6 +347,7 @@ static void release_all(void)
         memset(latch[u].held, 0, sizeof(latch[u].held));
     }
     pthread_mutex_unlock(&frame_lock);
+    standin_gpio_release_all();
 }
 
 void standin_panel_post(const char *line)
@@ -646,12 +661,79 @@ static void *frame_clock(void *dev)
     return NULL;
 }
 
+/* How long the MCU's emulator may take to shift a frame back: the players
+ * send one about every 10 ms. */
+#define MCU_REPLY_MS 20
+
+/* One TX frame through the MCU's emulator, and its answer into the frame read.
+ * The MCU's SPI answers each word it is clocked with one word, so the answers
+ * stay in step with the frames by count: an answer that comes too late is
+ * skipped as it arrives, never taken for the start of the next one. */
+static void mcu_exchange(StandinDev *d, const uint8_t *setup)
+{
+    uint8_t wire[STANDIN_FRAME_MAX], late[STANDIN_FRAME_MAX];
+    struct pollfd p = { .fd = d->mcu, .events = POLLIN };
+    unsigned swap = d->bits_per_word == 16 ? 1 : d->bits_per_word == 32 ? 3 : 0;
+    const uint8_t *tx;
+    uint32_t len;
+    uint64_t buf;
+    size_t got = 0;
+    long deadline, wait;
+    ssize_t n;
+
+    memcpy(&len, setup + 4, sizeof(len));
+    memcpy(&buf, setup + 8, sizeof(buf));
+    tx = (const uint8_t *)(uintptr_t)buf;
+    len = len < d->size ? len & ~swap : d->size & ~swap;
+    for (uint32_t i = 0; i < len; i++) {
+        wire[i] = tx[i ^ swap];
+    }
+    n = write(d->mcu, wire, len);
+    if (n != (ssize_t)len) {
+        if (n > 0) {
+            d->mcu_late += n;
+        }
+        return;
+    }
+    deadline = now_ms() + MCU_REPLY_MS;
+    while (got < len && (wait = deadline - now_ms()) > 0 && poll(&p, 1, wait) == 1) {
+        if (d->mcu_late) {
+            n = read(d->mcu, late, d->mcu_late < sizeof(late) ? d->mcu_late : sizeof(late));
+        } else {
+            n = read(d->mcu, wire + got, len - got);
+        }
+        if (n <= 0) {
+            break;
+        }
+        if (d->mcu_late) {
+            d->mcu_late -= n;
+        } else {
+            got += n;
+        }
+    }
+    if (got < len) {
+        static unsigned misses;
+
+        d->mcu_late += len - got;
+        if (misses++ < 4) {
+            standin_log("standin %s: the MCU answered %zu of %u bytes in time\n", d->row->path, got, len);
+        }
+        return;
+    }
+    pthread_mutex_lock(&frame_lock);
+    for (uint32_t i = 0; i < len; i++) {
+        d->rx[i ^ swap] = wire[i];
+    }
+    pthread_mutex_unlock(&frame_lock);
+}
+
 static void framelink_open(StandinDev *d)
 {
     static pthread_once_t panel_once = PTHREAD_ONCE_INIT;
-    char idle[2 * STANDIN_FRAME_MAX + 1] = "", lamps[48];
+    char idle[2 * STANDIN_FRAME_MAX + 1] = "", lamps[48], mcu[64];
 
     d->bits_per_word = 8;
+    d->mcu = -1;
     d->unit = standin_arg_ul(d->row, "unit", 0);
     d->size = standin_arg_ul(d->row, "size", 0);
     d->crc_at = standin_arg_ul(d->row, "crc", 0);
@@ -670,6 +752,10 @@ static void framelink_open(StandinDev *d)
         sscanf(idle + 2 * i, "%2hhx", &d->rx[i]);
     }
     seal(d);
+    if (standin_arg(d->row, "mcu", mcu, sizeof(mcu))) {
+        d->mcu = open(mcu, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        standin_log("standin %s: MCU on %s%s\n", d->row->path, mcu, d->mcu < 0 ? ", which does not open" : "");
+    }
     if (standin_arg(d->row, "lamps", lamps, sizeof(lamps)) &&
         sscanf(lamps, "%15[^:]:%i:%i", lamp_tag, &lamp_at, &lamp_size) == 3 &&
         lamp_at >= 0 && lamp_size > 0 && lamp_size <= STANDIN_FRAME_MAX) {
@@ -704,6 +790,9 @@ static int framelink_ioctl(StandinDev *d, unsigned long req, void *arg)
             report_lamps(setup);
         }
         standin_joglcd_tx(d->unit, setup);
+        if (d->mcu >= 0) {
+            mcu_exchange(d, setup);
+        }
         if (!d->period) {
             send(d->peer, &tick, 1, MSG_DONTWAIT);
         }

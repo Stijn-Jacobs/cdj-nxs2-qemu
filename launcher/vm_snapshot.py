@@ -24,7 +24,6 @@ records its size and modification time instead (emmc.stamp): a run without
 SNAPSHOT that wrote to it makes the point stale.
 """
 
-import hashlib
 import json
 import os
 import socket
@@ -48,7 +47,11 @@ MIGRATE_TIMEOUT_S = 300
 # to be that one, checked every SETTLE_POLL_S once MODEL_IDLE_S has passed.
 # A loading screen can stay up longer than that (the XDJ-AZ's, 40 s), so a
 # profile can name a pixel only the settled screen lights (MODEL_IDLE_LIT).
+# A settled screen can still tick in one strip (the XDJ-RX2's deck screen
+# redraws 12 of its 480 rows every few seconds), so a change to fewer than
+# SETTLE_ROWS of its rows leaves it unchanged.
 SETTLE_S = 20
+SETTLE_ROWS = 1 / 20
 SETTLE_POLL_S = 2
 SETTLE_TIMEOUT_S = 300
 
@@ -98,12 +101,16 @@ def saved(where, emmc):
 
 def parse_steps(text):
     """MODEL_LOAD_STEPS of a Linux player, ';'-separated: 'wait <s>',
-    'click <x> <y>' (a tap on the touch screen), 'ctl <unit> <byte> <bit> <0|1>'
-    (a line on the panel port) and 'key <qcode>'. ValueError names a step it
-    cannot read."""
-    shapes = {"wait": (float,), "click": (int, int), "ctl": (int, int, int, int), "key": (str,)}
+    'lit <x> <y> <timeout s>' (until that pixel of the screen is bright),
+    'click <x> <y>' (a tap on the touch screen), 'ctl <line>' (a line on the
+    panel port, '<unit> <byte> <bit> <0|1>' or the bridge's '<tag> <field>:<val>:<op>')
+    and 'key <qcode>'. ValueError names a step it cannot read."""
+    shapes = {"wait": (float,), "lit": (int, int, float), "click": (int, int), "key": (str,)}
     steps = []
     for words in (s.split() for s in text.split(";") if s.strip()):
+        if words[0] == "ctl" and len(words) > 1:
+            steps.append(("ctl", " ".join(words[1:])))
+            continue
         kinds = shapes.get(words[0])
         try:
             if kinds is None or len(words) != len(kinds) + 1:
@@ -112,6 +119,20 @@ def parse_steps(text):
         except ValueError:
             raise ValueError("MODEL_LOAD_STEPS: cannot read step '%s'" % " ".join(words)) from None
     return steps
+
+
+def _rows(ppm):
+    """The pixel rows of a P6 screendump."""
+    _magic, width, height, _maxval, _rest = ppm.split(maxsplit=4)
+    stride = int(width) * 3
+    first = len(ppm) - int(height) * stride
+    return [ppm[at:at + stride] for at in range(first, len(ppm), stride)]
+
+
+def _redrawn(old, new):
+    """Whether screen `new` differs from `old` in more than SETTLE_ROWS of its rows."""
+    a, b = _rows(old), _rows(new)
+    return len(a) != len(b) or sum(x != y for x, y in zip(a, b)) > SETTLE_ROWS * len(a)
 
 
 def _lit(ppm, x, y):
@@ -222,6 +243,10 @@ class Reach:
             # Running on would write the stick image itself.
             qmp.call("quit")
             raise
+        # A stock QEMU's virtio-sound blocks every save: say so now, not after the boot.
+        blocked = qmp.call("query-migrate").get("blocked-reasons")
+        if blocked:
+            raise RuntimeError("%s; build the VM QEMU with ./build.sh vm" % "; ".join(blocked))
         qmp.call("cont")
         time.sleep(float(self.idle_s))
         self._settle(qmp)
@@ -240,11 +265,10 @@ class Reach:
             qmp.call("screendump", filename=host.native(shot))
             with open(shot, "rb") as f:
                 raw = f.read()
-            digest = hashlib.md5(raw).digest()
             if self.idle_lit and not _lit(raw, *self.idle_lit):
                 shown = None
-            elif digest != shown:
-                shown, since = digest, time.time()
+            elif shown is None or _redrawn(shown, raw):
+                shown, since = raw, time.time()
             elif time.time() - since >= SETTLE_S:
                 break
             time.sleep(SETTLE_POLL_S)
@@ -282,8 +306,10 @@ class Reach:
                     self._touch(qmp, step[1], step[2], True)
                     time.sleep(0.08)
                     self._touch(qmp, step[1], step[2], False)
+                elif step[0] == "lit":
+                    self._wait_lit(qmp, *step[1:])
                 elif step[0] == "ctl":
-                    panel.sendall(("%d %d %d %d\n" % step[1:]).encode())
+                    panel.sendall((step[1] + "\n").encode())
                 elif step[0] == "key":
                     for down in (True, False):
                         qmp.call("input-send-event", events=[
@@ -292,6 +318,21 @@ class Reach:
         finally:
             if panel:
                 panel.close()
+
+    def _wait_lit(self, qmp, x, y, timeout):
+        shot = os.path.join(self.after_dir, "screen.ppm")
+        deadline = time.time() + timeout
+        try:
+            while True:
+                qmp.call("screendump", filename=host.native(shot))
+                with open(shot, "rb") as f:
+                    if _lit(f.read(), x, y):
+                        return
+                if time.time() >= deadline:
+                    raise RuntimeError("pixel %d,%d still dark after %g s of the load steps" % (x, y, timeout))
+                time.sleep(SETTLE_POLL_S)
+        finally:
+            os.unlink(shot)
 
     def _touch(self, qmp, x, y, down):
         qmp.call("input-send-event", events=[

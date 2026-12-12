@@ -21,13 +21,18 @@ the player's debug console gives its code (allinone_debug::button 0x21090).
 """
 
 from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder
-from xdjrr_actions import KNOBS, bits, deck_keys, level, mixer_channel
+from xdjrr_actions import JOG as RR_JOG, KNOBS, bits, deck_keys, level, mixer_channel
 
 KEYS = TWO_DECK_KEYS
 
+# The XDJ-RR's jog fields; the RX2's guesser is built for 1620 counts a turn
+# in 2.667 us ticks (0x2f3cec): a period of 1.8 s / 1620 / 2.667 us = 416.67
+# at 33 1/3 rpm.
+JOG = {**RR_JOG, "counts_per_turn": 1620, "nominal_period": 416.67}
+
 _D = DECODED
 ACTIONS = {a.name: a for a in [
-    *deck_keys(),
+    *deck_keys(JOG),
     *bits("e0x0d", [("slip_mode", _D)]),
     *bits("e0x0e", [None, ("direction_rev", _D)]),
     *bits("s0x02", [(f"pad_{i}", _D) for i in range(1, 9)]),
@@ -71,6 +76,10 @@ LAMPS = {
     "master_tempo": (0x03, 0x08),
     "direction_rev": (0x03, 0x01),
 }
+
+# The jog display's light, byte 0 of the deck's block: 36 positions, 0x00 to
+# 0x23, stepped round once in 1.8 s while the track plays.
+JOG_POINTER = (0x00, 36)
 
 
 def resolve(name):

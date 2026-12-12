@@ -157,7 +157,8 @@ virtual hardware:
   panel microcontrollers, GPIO lines, the USB mount notice). The stand-ins are
   a table per family, so a new player on a known board is one more profile.
 - **Virtual hardware** for the rest: virtio for the screen, sound and the USB
-  stick image. With `--net` the player also gets virtio-net behind QEMU's NAT, for its online features.
+  stick image. With `--net` the player also gets virtio-net behind QEMU's NAT, for its online features;
+  with Pro DJ Link (`CDJ_DJLINK=1`), virtio-net on the [link's segment](pro-dj-link.md) instead.
 - **Bring your own key.** These updates are encrypted. `--key` takes your own
   key file; setup uses it only while unpacking, and never stores or copies it.
   As with the SH players, nothing from Pioneer is in this repository.

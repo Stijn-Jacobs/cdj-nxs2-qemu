@@ -452,6 +452,8 @@ void c66x_skip_cycles(c66x_core *c, uint64_t n)
     c->st.cycles = c->cycle;
 }
 
+int c66x_skippable(const c66x_core *c) { return !c->int_entry; }
+
 void c66x_get_idle_info(const c66x_core *c, c66x_idle_info *out) { *out = c->idle_info; }
 
 /* At the loop head: close the iteration that just ended, open the next one.

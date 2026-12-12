@@ -95,11 +95,10 @@ ACTIONS = {a.name: a for a in [
                     ("pad_mode_slip_loop", _D), ("pad_mode_beat_jump", _D)]),
     *_deck_keys(6, [(f"pad_{i}", _D) for i in range(1, 9)]),
 
-    # Only LOAD 1 loads on the virtual machine: bits 2-0, held 0.15 s or 1 s
-    # on the cursor track, load nothing, so a face loads decks 2-4 through
-    # LOAD_BY_DIALOG instead.
+    # The parser names bits 3-0 loadDeck1Button..loadDeck4Button (EasyID
+    # hashes of those names in its registration).
     FrameKey("load_1", "m0x21", 0x08, CONFIRMED),
-    FrameKey("load_2", "m0x21", 0x04, _D),
+    FrameKey("load_2", "m0x21", 0x04, CONFIRMED),
     FrameKey("load_3", "m0x21", 0x02, _D),
     FrameKey("load_4", "m0x21", 0x01, _D),
     FrameKey("shortcut", "m0x21", 0x10, _D),
@@ -230,16 +229,6 @@ PAD_LAMPS = {"pad_%d" % i: 0x16 + 4 * (i - 1) for i in range(1, 9)}
 # its `rgb`: the four pad-mode keys and the eight pads. The app reads the three
 # colour bytes there with pad_rgb.
 RGB_LAMPS = {**PAD_MODE_LAMPS, **PAD_LAMPS}
-
-
-# The LOAD keys a face drives through the player's own deck-select dialog: a
-# rotary push on the cursor track raises 'Select Deck To Load', whose DECK 3,
-# 1, 2 and 4 buttons run left to right across the bottom of the touch screen;
-# a touch on the deck's button loads it. Each key's button, in screen pixels.
-LOAD_BY_DIALOG = {"load_2": (798, 652), "load_3": (162, 652), "load_4": (1115, 652)}
-# The dialog takes seconds to rise, longer on a busy host; it is up once its
-# close box shows its blue at this pixel, which is grey in the lists beneath.
-LOAD_DIALOG_MARK = ((1253, 588), (20, 115, 235))
 
 
 def pad_rgb(frame, off):

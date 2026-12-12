@@ -11,14 +11,24 @@ virtio devices for the rest:
   sound       virtio-sound on the host's audio device (AUDIODEV, NOSOUND=1)
   eMMC        <extract>/emmc.img, a sparse 16 GB image the guest formats once
   USB stick   the stick image setup made, or MEDIA_IMG_SRC, as a snapshot
-              (the guest's writes never reach it, and it stays in for the run)
+              (the guest's writes never reach it, and it stays in for the run);
+              MEDIA_IMG_SRC2 a second one, in the second slot of MODEL_USB
   panel       a virtio-serial port, TCP CDJ_VM_PANEL_PORT on loopback: lines
               "<unit> <byte> <bit> <0|1>", or midi/bridge.py's
               "<tag> <field>:<val>:<op>", change the frames the stand-in
               returns for the player's sub-MCUs; the lamps come back on it
   QMP         TCP CDJ_VM_QMP_PORT on loopback, for screenshots and input
+  MCUs        with CDJ_MCU=1, the sub-MCUs of MODEL_MCU run their own
+              firmware, each in QEMU's imxrt10xx machine on a virtio-serial
+              port of the player (mcu_links); the stand-in's framelink sends
+              their frames there. Off by default: on the XDJ-AZ the decks
+              then play at about half the stand-in's rate
   network     with --net, virtio-net behind QEMU's NAT, for the player's
-              online features (rekordbox cloud, streaming); none otherwise
+              online features (rekordbox cloud, streaming); with Pro DJ Link
+              (DJLINK=1), virtio-net on the link's multicast segment (GROUP)
+              instead, the one every other player started with it is on:
+              the player's own link monitor takes its address there (a
+              DHCP lease, else AutoIP); none otherwise
 
 SNAPSHOT=<point> (idle or loaded) starts the player from that saved point;
 when it is not saved yet the player boots as usual and vm_snapshot.Reach
@@ -44,6 +54,7 @@ from linux import image
 from . import host, mods, model, snapshot, vm_snapshot
 from .boot_deck import _monsock, window_display
 from .chain import nonempty, remove, say
+from .deck import link_group
 from .host import pick_tcp_port
 from .layout import Layout
 from .rig import host_audiodev, raise_priority
@@ -58,6 +69,8 @@ ARCH = {
 
 PANEL_PORT = 40140
 QMP_PORT = 40141
+# The first of the MCU links' ports (mcu_links).
+MCU_PORT = 40150
 
 # The unit's eMMC data partition holds five 2 GB track caches.
 EMMC_SIZE = 16 << 30
@@ -168,9 +181,10 @@ def create_sparse(path, size):
         f.write(bytes(1))
 
 
-def command(lay, m, env, net=False):
-    """(argv, env) of the player's QEMU, with `net` its network card. The
-    guest initrd and the eMMC image it names are made by prepare()."""
+def command(lay, m, env, net=False, link=""):
+    """(argv, env) of the player's QEMU, with `net` its network card, or with
+    `link` (ip:port) one on that Pro DJ Link segment. The guest initrd and the
+    eMMC image it names are made by prepare()."""
     folder = model.extract_dir(lay, m)
     width, height = m.screen.split("x")
     env = dict(env)
@@ -197,8 +211,10 @@ def command(lay, m, env, net=False):
     # net.ifnames=0 keeps the network card eth0, the name the player's own
     # network code expects.
     cmdline = ["console=ttyAMA0 rdinit=/init logo.nologo vt.global_cursor_default=0"]
-    if net:
+    if net or link:
         cmdline.append("net.ifnames=0")
+    if link:
+        cmdline.append("cdj.djlink")
     # The kernel talks on the serial port only: on the screen, no penguins and
     # no blinking cursor before the start script draws there.
     argv = [host.native(qemu_binary(lay, m.guest_arch, env)), "-M", "virt"] + accel(m.guest_arch) + [
@@ -208,9 +224,10 @@ def command(lay, m, env, net=False):
         "-append", " ".join(cmdline + knobs),
         "-device", "virtio-gpu-pci,xres=%s,yres=%s" % (width, height),
         "-device", "virtio-keyboard-pci", "-device", "virtio-tablet-pci",
-        # vda, then vdb: the order the overlay's start script mounts them in.
+        # vda, vdb, then vdc: the order the overlay's start script mounts them in.
         "-drive", _drive(os.path.join(folder, "emmc.img"), "emmc", "raw", ",cache=unsafe"),
         "-drive", _drive(stick(lay, env), "stick", "raw", ",snapshot=on"),
+    ] + second_stick(m, env) + [
         "-audio", audio + ",model=virtio",
         "-device", "virtio-serial-pci",
         "-chardev", "socket,id=panel,host=127.0.0.1,port=%s,server=on,wait=off" % env["CDJ_VM_PANEL_PORT"],
@@ -219,13 +236,74 @@ def command(lay, m, env, net=False):
         "-serial", "file:" + host.native(os.path.join(lay.logs, m.id + ".log")),
         "-display", display, "-no-reboot"]
     # SLIRP serves the interface DHCP; the overlay's net-up unit brings it up.
-    if net:
+    if link:
+        argv += ["-netdev", "socket,id=djlink,mcast=" + link, "-device",
+                 "virtio-net-pci,netdev=djlink,mac=" + link_mac(env)]
+    elif net:
         argv += ["-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0"]
     return argv, env
 
 
+def link_mac(env):
+    """CDJ_ETHER_MAC, else one of its own for every player running here: the
+    panel port, which no two running players share, above a zero low byte.
+    Players with the same MAC drop each other's frames as their own, and an
+    all-in-one claims each of its decks and its mixer under the next MACs up
+    (the XDJ-AZ: +1 .. +4)."""
+    port = int(env["CDJ_VM_PANEL_PORT"])
+    return nonempty(env, "CDJ_ETHER_MAC", "02:00:00:%02x:%02x:00" % (port >> 8, port & 0xFF))
+
+
 def stick(lay, env):
     return nonempty(env, "MEDIA_IMG_SRC", lay.usb_image)
+
+
+def second_stick(m, env):
+    """The drive options for MEDIA_IMG_SRC2, vdc, when the player has a
+    second USB slot."""
+    if not env.get("MEDIA_IMG_SRC2"):
+        return []
+    if len(m.usb) < 2:
+        say("the %s has one USB port; starting without MEDIA_IMG_SRC2" % m.title)
+        return []
+    return ["-drive", _drive(env["MEDIA_IMG_SRC2"], "stick2", "raw", ",snapshot=on")]
+
+
+def mcu_links(lay, m, qemu):
+    """The player's sub-MCUs that run their own firmware (MODEL_MCU), those
+    whose image setup extracted: the options that give the player's QEMU a
+    virtio-serial port for each one's link, and each MCU's command, the
+    imxrt10xx machine of the same QEMU with its SPI on the far end of that
+    port."""
+    vm_args, mcus = [], []
+    port = MCU_PORT
+    for name, image_name, part, spi in m.mcus:
+        image_path = os.path.join(model.extract_dir(lay, m), image_name.rsplit("/", 1)[-1])
+        if not os.path.isfile(image_path):
+            continue
+        port = pick_tcp_port(port)
+        chardev = "mcu%d" % len(mcus)
+        # nodelay: the MCU shifts its answer back a word at a time, and Nagle
+        # would hold every word after the first until the first was acked.
+        vm_args += ["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,server=on,wait=off,nodelay=on" % (chardev, port),
+                    "-device", "virtserialport,chardev=%s,name=%s" % (chardev, name)]
+        mcus.append((name, [qemu, "-M", "imxrt10xx,part=" + part, "-kernel", host.native(image_path),
+                            "-display", "none",
+                            "-chardev", "socket,id=%s,host=127.0.0.1,port=%d,reconnect-ms=200,nodelay=on" % (spi, port)]))
+        port += 1
+    return vm_args, mcus
+
+
+def _start_mcus(lay, m, mcus):
+    """The MCUs' QEMUs, each logging to logs/<model>-<port name>.log. They
+    connect once the player's QEMU listens."""
+    procs = []
+    for name, argv in mcus:
+        with open(os.path.join(lay.logs, "%s-%s.log" % (m.id, name)), "wb") as log:
+            procs.append(subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT))
+    if mcus:
+        say("MCU firmware running: %s" % ", ".join(name for name, _argv in mcus))
+    return procs
 
 
 def plan_snapshot(lay, m, argv, env):
@@ -235,6 +313,8 @@ def plan_snapshot(lay, m, argv, env):
     point = env.get("SNAPSHOT", "")
     if point not in snapshot.POINTS:
         raise SystemExit("SNAPSHOT point %r: known points are %s" % (point, ", ".join(snapshot.POINTS)))
+    if env.get("MEDIA_IMG_SRC2"):
+        raise SystemExit("SNAPSHOT: a saved start holds one stick; start without MEDIA_IMG_SRC2")
     if not m.idle_s or (point == "loaded" and not m.load_steps):
         raise SystemExit("SNAPSHOT: models/%s.conf sets no MODEL_IDLE_S%s to reach a point"
                          % (m.id, " and MODEL_LOAD_STEPS" if point == "loaded" else ""))
@@ -259,11 +339,25 @@ def plan_snapshot(lay, m, argv, env):
                              m.idle_s, m.load_steps, int(env["CDJ_VM_PANEL_PORT"]), m.screen, emmc, m.idle_lit)
 
 
-def prepare(lay, m):
+def cabinet(env):
+    """CDJ_CABINET, the folder the update's cabinet image was unpacked into,
+    or None. Its encryption/ holds the certificates the player's Pro DJ Link
+    encrypts with, the same in every unit of a model; the update carries the
+    image in its own encryption, which setup cannot open."""
+    folder = env.get("CDJ_CABINET")
+    if not folder:
+        return None
+    if not os.path.isdir(os.path.join(folder, "encryption")):
+        raise SystemExit("CDJ_CABINET names %s, which has no encryption folder: point it at the folder "
+                         "your update's cabinet image was unpacked into" % folder)
+    return folder
+
+
+def prepare(lay, m, env):
     """The guest initrd for the installed firmware and the current overlay,
     and a blank eMMC image the first time."""
     folder = model.extract_dir(lay, m)
-    image.guest_initrd(m, folder, standin(lay, m.guest_arch))
+    image.guest_initrd(m, folder, standin(lay, m.guest_arch), cabinet(env))
     emmc = os.path.join(folder, "emmc.img")
     if not os.path.isfile(emmc):
         create_sparse(emmc, EMMC_SIZE)
@@ -285,10 +379,19 @@ def start(m, env, dry, bridge=None, app=(), net=False):
     controller bridge's command, that bridge too, on the panel port; with
     `app`, the virtual deck app's command (GUI_DISPLAY then puts the screen on
     VNC), which is the window and drives the panel port; with `net`, the
-    network card.
+    network card; with DJLINK=1 in env, on the Pro DJ Link segment GROUP.
     start.main has checked that setup made everything it needs (setup.gaps)."""
     lay = Layout()
-    argv, env = command(lay, m, env, net)
+    link = link_group(env)
+    if link and net:
+        say("Pro DJ Link and --net would share the player's one network port; it goes on the link")
+        net = False
+    argv, env = command(lay, m, env, net, link)
+    if link:
+        say("Pro DJ Link on %s, MAC %s: the player takes a DHCP lease there, else an AutoIP address"
+            % (link, link_mac(env)))
+    links, mcus = mcu_links(lay, m, argv[0]) if env.get("CDJ_MCU") == "1" else ([], [])
+    argv += links
     if bridge:
         bridge = bridge + ["--relay", "127.0.0.1:" + env["CDJ_VM_PANEL_PORT"]]
     if app:
@@ -301,9 +404,11 @@ def start(m, env, dry, bridge=None, app=(), net=False):
             say("and:        %s > logs/bridge.log" % " ".join(shlex.quote(a) for a in bridge))
         if app:
             say("with:       %s" % " ".join(shlex.quote(a) for a in app))
+        for name, mcu in mcus:
+            say("and %s:  %s" % (name, " ".join(shlex.quote(a) for a in mcu)))
         return 0
     os.makedirs(lay.logs, exist_ok=True)
-    prepare(lay, m)
+    prepare(lay, m, env)
     reach = plan_snapshot(lay, m, argv, env) if env.get("SNAPSHOT") else None
     say("%s: a virtual machine with the USB stick; its console is logs/%s.log." % (m.title, m.id))
     say("panel port 127.0.0.1:%s, QMP 127.0.0.1:%s" % (env["CDJ_VM_PANEL_PORT"], env["CDJ_VM_QMP_PORT"]))
@@ -312,6 +417,7 @@ def start(m, env, dry, bridge=None, app=(), net=False):
     qemu = subprocess.Popen(argv, env=env)
     with open(pid_file(lay, m), "w") as f:
         f.write(str(qemu.pid))
+    mcu_procs = _start_mcus(lay, m, mcus)
     helper = window = None
     if reach:
         reach.start()
@@ -330,7 +436,7 @@ def start(m, env, dry, bridge=None, app=(), net=False):
         if qemu.poll() is None:
             qemu.terminate()
             qemu.wait()
-        for p in (helper, window):
+        for p in [helper, window] + mcu_procs:
             if p:
                 p.terminate()
         remove(pid_file(lay, m))

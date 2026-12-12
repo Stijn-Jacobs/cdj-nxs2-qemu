@@ -309,22 +309,36 @@ static void cdj_c6x_sample(CdjC6x *c)
  * stops. A cue preview or a jog moves the position, so they stay audible; a
  * jog at 0.03x still steps it every 190-220 ms, so the stillness that counts as
  * a pause has to be well above that.
- * Both words are only trusted once the position has been seen moving with the
- * flag set, so a DSP image that keeps them elsewhere never mutes. */
-#define C6X_PLAY_FLAG       0x008A738Cu
-#define C6X_PLAY_POS        0x008A7802u
+ * CDJ_C6X_PLAY=<flag>:<position> names the two words; the launcher finds them
+ * by the code in the DSP program that builds their addresses, and without it
+ * nothing mutes. They are only trusted once the position has been seen moving
+ * with the flag set. */
 #define C6X_HELD_POLLS      40u         /* 10 ms polls, so a stopped position for 400 ms */
 
 bool cdj_c6x_deck_held(void)
 {
+    static uint32_t flag_addr, pos_addr;
+    static bool parsed;
     static uint16_t last_pos;
     static unsigned still;
     static bool seen_playing;
-    uint8_t *flag = cdj_c6x_ram(C6X_PLAY_FLAG, 4);
-    uint8_t *pos = cdj_c6x_ram(C6X_PLAY_POS, 2);
+    uint8_t *flag, *pos;
     bool play;
     uint16_t now;
 
+    if (!parsed) {
+        const char *knob = getenv("CDJ_C6X_PLAY");
+
+        parsed = true;
+        if (knob && sscanf(knob, "%" SCNx32 ":%" SCNx32, &flag_addr, &pos_addr) != 2) {
+            flag_addr = pos_addr = 0;
+        }
+    }
+    if (!flag_addr) {
+        return false;
+    }
+    flag = cdj_c6x_ram(flag_addr, 4);
+    pos = cdj_c6x_ram(pos_addr, 2);
     if (!flag || !pos) {
         return false;
     }
@@ -588,13 +602,11 @@ static void cdj_c6x_build(void)
     c66x_map_ram(c->core, C6X_L2_BASE, C6X_L2_SIZE, c->l2);
     c66x_map_ram(c->core, C6X_L2_ALIAS, C6X_L2_SIZE, c->l2);
     c66x_map_ram(c->core, C6X_DDR_BASE, C6X_DDR_SIZE, c->ddr);
-    /* CDJ_C6X_IDLE=<head>:<stack_lo>:<stack_hi>[:<reads>], "0" off: the
-     * core's busy-wait skip for the app's polling main loop. The default
-     * stack range is the 64 KB below the data page stage 1 sets (B15
-     * 0x008BC668, B14 0x008BC670); a range that included a global would
-     * make a real store look idle. */
-    if (c66x_set_idle_loop_spec(c->core, getenv("CDJ_C6X_IDLE"), 0x80076F00,
-                                0x008AC668, 0x008BC670)) {
+    /* CDJ_C6X_IDLE=<head>:<stack_lo>:<stack_hi>[:<reads>]: the core's
+     * busy-wait skip for the app's polling main loop. The loop is in the
+     * firmware's DSP program, so the launcher finds it there; unset, the
+     * program runs in full. */
+    if (c66x_set_idle_loop_spec(c->core, getenv("CDJ_C6X_IDLE"), 0, 0, 0)) {
         /* CDJ_C6X_IDLE_IDEMP=1: treat the main loop's GPIO SET_DATA write
          * (0x02320018, pc 0x00801808) as side-effect free. Default off. */
         if (getenv("CDJ_C6X_IDLE_IDEMP") &&

@@ -84,7 +84,7 @@ fi
 # nothing here exports block devices.
 CFG_ARGS="--target-list=$TARGETS --disable-werror --disable-docs --disable-tools --disable-libnfs --disable-fuse"
 # MSYS2 has no libslirp for MINGW64: there the players build without --net.
-if [ "$TARGET" = vm ] && { [ -z "$MSYSTEM" ] || pkg-config --exists slirp; }; then
+if [ "$TARGET" = vm ] && { [ -z "${MSYSTEM:-}" ] || pkg-config --exists slirp; }; then
     CFG_ARGS="$CFG_ARGS --enable-slirp"
 fi
 # Ask explicitly for the UI and sound backends, so a missing dependency fails

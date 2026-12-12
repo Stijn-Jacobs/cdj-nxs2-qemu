@@ -172,6 +172,11 @@ def test_a_linux_player_boots_the_stick_media_img_src_names(monkeypatch, tmp_pat
     assert any("other.img" in a and "snapshot=on" in a for a in argv)
     argv, _env = vm.command(lay, model.load("xdjaz"), env)
     assert any("usb.img" in a and "snapshot=on" in a for a in argv)
+    second = dict(env, MEDIA_IMG_SRC2=str(tmp_path / "second.img"))
+    argv, _env = vm.command(lay, model.load("xdjrx"), second)
+    assert [a for a in argv if a.startswith("file=")][2].endswith("second.img,format=raw,if=virtio,id=stick2,snapshot=on")
+    argv, _env = vm.command(lay, model.load("djs1000"), second)
+    assert not any("second.img" in a for a in argv)
 
 
 def test_the_32_bit_players_run_under_tcg_on_apple_silicon(monkeypatch):

@@ -35,6 +35,14 @@ class FrameWord(FrameSlider):
         return f"{self.field}:{round(share * 0x3FF) << 6}:w16"
 
 
+class FrameLevel(FrameSlider):
+    """A reading the player takes as a word but divides by 0xff (VINYL SPEED
+    ADJUST: its converter 0x230e590 clamps word / 0xff to 0-1), so 0-255."""
+
+    def at(self, share):
+        return f"{self.field}:{round(share * 0xFF)}:w16"
+
+
 def _keys(byte, names):
     """Frame byte `byte`'s named bits, bit 0 first; None for a bit nothing reads."""
     return [FrameKey(key[0], f"e0x{byte:02x}", 1 << bit, key[1])
@@ -83,7 +91,7 @@ ACTIONS = {a.name: a for a in [
     # 0.00 % and 0xffc0 +range.
     FrameWord("tempo", "e0x1a", _C),
     FrameWord("tempo_inverted", "e0x1a", _C, invert=True),
-    FrameWord("vinyl_speed_adjust", "e0x1c", _D),
+    FrameLevel("vinyl_speed_adjust", "e0x1c", _D),
 ]}
 
 

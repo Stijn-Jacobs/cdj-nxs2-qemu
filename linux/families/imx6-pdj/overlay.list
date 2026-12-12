@@ -7,8 +7,9 @@
 #   file  <path> <file in overlay/> <mode>
 #   slink <path> <target>
 #
-# @PLAYER@ (the player and its arguments), @USB_NAME@ and @USB_MOUNT@ and
-# @BOARD_REVISION@ are the profile's MODEL_PLAYER, MODEL_USB and
+# @PLAYER@ (the player and its arguments), @USB_SLOTS@ (name and mount of each),
+# @STORAGE_FS@ and @STORAGE_MOUNT@, @DIRS@ and @BOARD_REVISION@ are the
+# profile's MODEL_PLAYER, MODEL_USB, MODEL_STORAGE, MODEL_DIRS and
 # MODEL_BOARD_REVISION, here and in the files. The stand-in itself
 # (/usr/lib/cdj/standin.so), its table (/etc/cdj-standin.tbl) and the
 # player's key table (/etc/cdj-keys.tbl) are added by image.py.

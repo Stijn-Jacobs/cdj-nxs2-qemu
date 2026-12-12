@@ -117,15 +117,24 @@ def shift(dsp, n):
 
 # -- the edits ---------------------------------------------------------------------
 
-def test_every_edit_changes_its_word_and_aims_at_its_entry():
-    targets = {0x80005EB0: KS_MT, 0x8000D424: KS_MT_PLAY, 0x80046CF0: KS_HOP_A, 0x8004F3B8: KS_HOP_B, 0x8003E4E0: KS_PULL,
-               0x80046C2C: KS_APPEND, 0x8004F2EC: KS_APPEND}
-    for pc, old, new in KEYSHIFT.edits:
-        assert old != new
-        if pc in targets:
-            disp = dsppatch.sign_extend(new >> 7 & 0x1FFFFF, 21)
-            assert (pc & ~31) + 4 * disp == targets[pc]
-            assert new & 1 == old & 1                       # the execute packet keeps its shape
+# Where each edit's signature lands in the 1.87 program, and the entry its branch aims at.
+EDITED = {0x80005EB0: KS_MT, 0x8000D424: KS_MT_PLAY, 0x80046CF0: KS_HOP_A, 0x8004F3B8: KS_HOP_B, 0x8003E4E0: KS_PULL,
+          0x8003E4E4: None, 0x80046C2C: KS_APPEND, 0x8004F2EC: KS_APPEND}
+
+
+def test_every_edit_changes_its_word_and_aims_at_an_entry():
+    entries = {KS_MT, KS_MT_PLAY, KS_HOP_A, KS_HOP_B, KS_PULL, KS_APPEND}
+    for edit in KEYSHIFT.edits:
+        if isinstance(edit.new, dsppatch.DspBranch):
+            assert edit.new.target in entries
+            assert edit.new.base & 1 == edit.old & 1        # the execute packet keeps its shape
+        else:
+            assert edit.new != edit.old
+
+
+def test_a_branch_edit_counts_its_displacement_from_its_fetch_packet():
+    word = dsppatch.branch_word(dsppatch.DspBranch(0x10000012, KS_MT), 0x80005EB0)
+    assert word == 0x10000012 | ((KS_MT - 0x80005EA0) >> 2) << 7
 
 
 def test_the_code_fits_the_cave():
@@ -141,9 +150,13 @@ def test_the_real_program_holds_each_stock_word_and_takes_the_mod_once():
         data = f.read()
     start = dsppatch.find_blob(data, nxs2.DSP_PROFILE)
     blob = data[start:start + nxs2.DSP_PROFILE.length]
-    for pc, old, _ in KEYSHIFT.edits:
+    words = dsppatch.edit_words(nxs2.DSP_PROFILE, blob, KEYSHIFT)
+    assert [pc for pc, _, _ in words] == list(EDITED)
+    for pc, old, new in words:
         at = dsppatch.program_offset(nxs2.DSP_PROFILE, blob, pc)
         assert struct.unpack_from('<I', blob, at)[0] == old, hex(pc)
+        if EDITED[pc]:
+            assert (pc & ~31) + 4 * dsppatch.sign_extend(new >> 7 & 0x1FFFFF, 21) == EDITED[pc]
     assert dsppatch.cave_is_stock(nxs2.DSP_PROFILE, blob)
     report, spans = {}, {}
     out = patch_main.patch(data, ['keyshiftdsp'], report=report, spans=spans)
@@ -164,8 +177,13 @@ def test_the_setter_sees_master_tempo_on_whenever_there_is_a_shift(dsp, mt, n, w
     assert reg['b4'] == want
 
 
+@needs_main
 def test_the_play_setter_edit_replaces_its_mt_test():
-    assert (0x8000D424, 0x02340A5A, 0x10AFE512) in KEYSHIFT.edits
+    with open(REAL_MAIN, 'rb') as f:
+        data = f.read()
+    start = dsppatch.find_blob(data, nxs2.DSP_PROFILE)
+    blob = data[start:start + nxs2.DSP_PROFILE.length]
+    assert (0x8000D424, 0x02340A5A, 0x10AFE512) in dsppatch.edit_words(nxs2.DSP_PROFILE, blob, KEYSHIFT)
 
 
 # Every register the setter keeps across 0x8000D424, set to a value of its own.

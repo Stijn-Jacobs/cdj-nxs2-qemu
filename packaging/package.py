@@ -71,7 +71,7 @@ PY_PACKAGES = ["Pillow", "pyfatfs", "setuptools<81", "mido", "python-rtmidi", "p
 # firmware profiles firmware.py reads by name.
 APP_TREES = ["launcher", "app", "midi", "mods", "scripts", "models", "linux"]
 C6X = os.path.join("hw", "cdj", "c6x")
-# c14_jitgen.py's flags, as it passes them to the compiler.
+# dsp_jitgen.py's flags, as it passes them to the compiler.
 JIT_FLAGS = ["-O2", "-std=gnu11", "-fPIC", "-fvisibility=hidden", "-ffp-contract=off", "-frounding-math",
              "-march=native", "-w"]
 
@@ -239,10 +239,10 @@ def _prelude():
     """The C every generated module starts with, its #includes above all."""
     sys.path.insert(0, os.path.join(EMU, C6X, "tools"))
     try:
-        import c14_jitgen
+        import dsp_jitgen
     finally:
         sys.path.pop(0)
-    return c14_jitgen.PRELUDE
+    return dsp_jitgen.PRELUDE
 
 
 def _copy(src, dst):
@@ -429,7 +429,7 @@ def add_app(app):
         shutil.copytree(os.path.join(EMU, d), os.path.join(app, d), ignore=ignore)
     c6x = os.path.join(app, C6X)
     os.makedirs(os.path.join(c6x, "tools"))
-    shutil.copy2(os.path.join(EMU, C6X, "tools", "c14_jitgen.py"), os.path.join(c6x, "tools"))
+    shutil.copy2(os.path.join(EMU, C6X, "tools", "dsp_jitgen.py"), os.path.join(c6x, "tools"))
     for root, _, files in os.walk(os.path.join(EMU, C6X)):
         for f in files:
             if f.endswith(".h"):

@@ -60,7 +60,11 @@ def test_mix_sums_the_listed_pairs(tap):
 def test_a_sum_past_full_scale_is_clipped(tap):
     assert tap(FLOAT_LE, 4, [[0.75, -0.75, 0.5, -0.5]], "mix=0,2") == [[1, -1]]
     assert tap(S16_LE, 4, [[30000, -30000, 10000, -10000]], "mix=0,2") == [[32767, -32768]]
-    assert tap(S24_LE, 4, [[-0x400000, 0x100000, -0x400000, 0x200000]], "mix=0,2") == [[-0x800000, 0x300000]]
+    assert tap(S24_LE, 4, [[-0x400000, 0x100000, -0x400000, 0x200000]], "mix=0,2") == [[-0x80000000, 0x30000000]]
+
+
+def test_24_bit_samples_go_to_the_tap_as_32_bit(tap):
+    assert tap(S24_LE, 2, [[0x123456, -0x123456]]) == [[0x12345600, -0x12345600]]
 
 
 def test_a_pair_the_output_lacks_is_left_out(tap):

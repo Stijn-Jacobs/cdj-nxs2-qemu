@@ -27,9 +27,8 @@ read -r -a ARGS <<< "$SUPPLEMENT_ARGS"
 JOBS="${JOBS:-6}"
 t0=$SECONDS
 make -C "$C6X" -j"$JOBS" "O=$LIBDIR" "$LIBDIR/libc66x.so"
-python3 "$C6X/tools/c14_jitgen.py" "$(native "$PROF")" "$(native "$OUT")/m" \
-    --lib "$(native "$LIBDIR/libc66x.so")" "${ARGS[@]}" --idle-head "${MODEL_DSP_IDLE%%:*}" \
-    --jobs "$JOBS" --no-cc
+python3 "$C6X/tools/dsp_jitgen.py" "$(native "$PROF")" "$(native "$OUT")/m" \
+    --lib "$(native "$LIBDIR/libc66x.so")" "${ARGS[@]}" --jobs "$JOBS" --no-cc
 FLAGS=(-O2 -std=gnu11 -fPIC -fvisibility=hidden -ffp-contract=off -frounding-math
        -march=native -w -I "$(native "$C6X")")
 for f in "$OUT"/m.*.c; do printf '%s\n' "$(native "$f")"; done |

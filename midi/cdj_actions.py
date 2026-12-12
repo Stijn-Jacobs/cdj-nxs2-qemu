@@ -332,16 +332,20 @@ class FrameByte(Action):
 class FrameField(Action):
     """A selector or slide switch in bits `hi`..`lo` of a byte shared with
     other controls, with `positions` stops: the stop k of a control that calls
-    at(k / (positions - 1)) writes k and leaves the byte's other bits."""
+    at(k / (positions - 1)) writes k and leaves the byte's other bits, or
+    `values`[k], for a switch whose printed order is not the order of its
+    readings."""
 
-    def __init__(self, name, field, status, hi, lo, positions):
+    def __init__(self, name, field, status, hi, lo, positions, values=None):
         super().__init__(name, status)
         self.field = field
         self.mask = (1 << hi + 1) - (1 << lo)
         self.positions = positions
+        self.values = values or range(positions)
 
     def datagram(self, value=0, dur_ms=0):
-        return f"{self.field}:{max(0, min(self.positions - 1, int(value)))}:f0x{self.mask:02x}"
+        value = self.values[max(0, min(self.positions - 1, int(value)))]
+        return f"{self.field}:{value}:f0x{self.mask:02x}"
 
     def at(self, share):
         """The stop nearest `share` (0-1) of the switch's travel."""

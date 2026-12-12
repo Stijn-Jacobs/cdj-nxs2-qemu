@@ -211,6 +211,21 @@ def test_lines_the_panel_cannot_place_are_dropped(az):
     assert (erp_after, mixer_after) == (erp, mixer)
 
 
+def test_a_gpio_key_pulls_its_pin_low_and_its_tap_is_read_once(runner):
+    steps = ["row gpiodrv /dev/gpiodrv gpio byte0=1", "gpio 0 0x95",
+             "row gpiodrv /dev/gpiodrv gpio byte0=1", "gpio 1 0x92",
+             "gread 0", "line rx1 g0x95:0x01:hold", "line rx1 g0x95:0x01:rel",
+             "gread 1", "gread 0", "gread 0", "gread 0",
+             "line rx1 g0x92:0x01:hold", "gone", "gread 1", "gread 1"]
+    out = subprocess.run([runner], input="\n".join(steps) + "\n", capture_output=True, text=True,
+                         check=True).stdout.splitlines()
+    assert out == ["gpio 0 1",
+                   # Another pin sees nothing; the tap is held until read, then let go.
+                   "gpio 0 1", "gpio 1 0", "gpio 1 1", "gpio 0 1",
+                   # A bridge that goes away lets its key go, once the press is read.
+                   "gpio 1 0", "gpio 1 1"]
+
+
 class Keys(Az):
     """The XDJ-AZ's links with its key table loaded, played from the keyboard."""
 

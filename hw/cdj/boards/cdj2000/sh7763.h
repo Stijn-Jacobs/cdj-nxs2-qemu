@@ -61,11 +61,6 @@ void cdj2000_latch_answer_pin(bool (*level)(void), uint16_t mask);
 /* The CDJ-2000NXS's C6747-class DSP, behind its host port on MAIN's area 3;
  * returns its end of the latch wires. */
 const CdjDspWires *cdj_c6747_init(MemoryRegion *sysmem, hwaddr hpi_base);
-/* The DSP application's polling main loop, which the core skips while it is
- * a fixed point (c66x_set_idle_loop): its head and the stack range its
- * passes may store to. Per firmware image; none by default. */
-void cdj_c6747_set_idle_loop(uint32_t head, uint32_t stack_lo,
-                             uint32_t stack_hi);
 /* The clock of the DSP's Timer64P0 where the board's differs from the
  * CDJ-2000NXS's 16.9344 MHz. */
 void cdj_c6747_set_timer_clock(uint32_t hz);
@@ -75,9 +70,6 @@ typedef void CdjHpiWatch(char kind, uint32_t addr, uint32_t val);
 void cdj_c6747_watch_hpi(CdjHpiWatch *watch);
 /* The CDJ-2000's C6727, behind a full-address host port on area 3. */
 const CdjDspWires *cdj_c6727_init(MemoryRegion *sysmem, hwaddr hpi_base);
-/* As cdj_c6747_set_idle_loop, for the C6727. */
-void cdj_c6727_set_idle_loop(uint32_t head, uint32_t stack_lo,
-                             uint32_t stack_hi);
 
 typedef struct Cdj2000Display Cdj2000Display;
 

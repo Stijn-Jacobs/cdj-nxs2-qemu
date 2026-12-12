@@ -43,6 +43,12 @@ def test_the_selector_counts_at_0x12_and_the_slider_writes_its_word_at_0x1a():
     assert x3.resolve("tempo_inverted").datagram(127) == "e0x1a:0:w16"
 
 
+def test_vinyl_speed_adjust_sweeps_the_0_to_255_its_player_divides_by():
+    knob = x3.resolve("vinyl_speed_adjust")
+    assert [knob.at(s) for s in (0, 0.25, 0.5, 1.0)] == [
+        "e0x1c:0:w16", "e0x1c:64:w16", "e0x1c:128:w16", "e0x1c:255:w16"]
+
+
 def test_the_jog_reports_on_the_moved_xdj_az_layout():
     held, stop = x3.resolve("jog").nudge(1, ca.NUDGE_TICK_MS)
     assert held == ["e0x1e:72:add16", "e0x20:556:w16", "e0x22:0x04:hold"]

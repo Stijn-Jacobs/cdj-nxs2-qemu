@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run tests/jit_dpread.s interpreted, compile its hot loop with c14_jitgen.py,
+"""Run tests/jit_dpread.s interpreted, compile its hot loop with dsp_jitgen.py,
 run it again from the module, and check both sum 1..N exactly."""
 import os
 from pathlib import Path
@@ -65,7 +65,7 @@ def main():
         env = {k: v for k, v in os.environ.items() if not k.startswith('C66X_JIT')}
         (d / 'prof').mkdir()
         stop, interp, _ = run(d / 'drv', d / 'p.bin', dict(env, C66X_JIT_PROFILE=str(d / 'prof')))
-        subprocess.run([sys.executable, str(core / 'tools/c14_jitgen.py'), str(d / 'prof'), str(d / 'm'),
+        subprocess.run([sys.executable, str(core / 'tools/dsp_jitgen.py'), str(d / 'prof'), str(d / 'm'),
                         '--lib', str(out_dir / 'libc66x.so'), '--min', '1000'],
                        check=True, capture_output=True)
         jstop, jitted, jit_cycles = run(d / 'drv', d / 'p.bin', dict(env, C66X_JIT=str(d / 'm.so')))

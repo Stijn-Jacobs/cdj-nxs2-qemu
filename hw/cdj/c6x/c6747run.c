@@ -55,7 +55,9 @@
  *                 [-count pc] [-log file] [-hot n] [-isr line] [-watch lo-hi]
  *                 [-tone mcasp.ser.slot:Hz[:dBFS]]... [-wav prefix]
  *                 [-spi word=value[@s]]... [-spilink port] [-spiready port]
- *                 [-spilog file] [-dump file] <image>
+ *                 [-spifree] [-spilog file] [-spirxlog file] [-dump file]
+ *                 [-pollskip]
+ *                 <image>
  *   -osc   the oscillator (OSCIN, AUXCLK); default 22.5792 MHz
  *   -fs    the audio frame rate; default 44.1 kHz
  *   -until stop when the core first runs the execute packet at pc (the
@@ -74,7 +76,21 @@
  *   -spilink the master's wire on 127.0.0.1:port, in place of -spi
  *   -spiready the ready line's edges on 127.0.0.1:port
  *   -spilog every reply: "<seconds> <word>..."
+ *   -spifree with -spilink, the core never waits for the master, which an
+ *          emulated MCU cannot keep up with at 2000 frames a second: each
+ *          cue takes the master's latest whole frame (the first 128 words
+ *          after an edge), and only once the master has clocked that many
+ *          does it get the next edge, with the DSP's latest reply; until the
+ *          first frame the link is in step
+ *   -spirxlog every frame the master clocked since the cue before, as the
+ *          DSP received it: "<seconds> <word>..."
  *   -dump  L2 then shared RAM, raw, as they are when the run ends
+ *   -pollskip  while the core is in the XDJ-AZ mixer program's main loop
+ *          with no interrupt pending, move the clock on to the next
+ *          McASP slot instead of running the loop. The loop only polls
+ *          the timer for its pass statistics and a 1,000,000-tick LED
+ *          toggle; all audio work is in the interrupts, so only those
+ *          counters differ from a full run. The loop is found by its code.
  */
 #include <arpa/inet.h>
 #include <inttypes.h>
@@ -185,10 +201,6 @@
 #define SPI_READY       (1u << 19)
 /* How long after that cue the master's frame has arrived. */
 #define SPI_FRAME_US    100
-/* A linked master clocks a frame as one burst: a pause this long after the
- * receive DMA has its 128 words ends it, so any words past them reach SPI0
- * before the DSP re-arms. */
-#define SPI_LINK_GAP_MS 20
 /* How long the core waits for the master's frame before it runs on without
  * it, as the DSP does on the board: the master clocks only on a ready edge,
  * so a frame that came short would otherwise stop both ends. */
@@ -200,6 +212,16 @@
 #define EVT_EDMA_CC0_INT1 8
 
 #define SAMPLE_CYCLES 10000
+
+/* The XDJ-AZ mixer program's main loop: callp to its timer-statistics
+ * routine, the argument move beside it, the compare against the
+ * 1,000,000-tick LED period, and the loop's branch back to its head. The
+ * words are position independent (PC-relative branches). */
+static const struct { uint32_t off, word; } poll_sig[] = {
+    { 0x00, 0x1fffc493 }, { 0x04, 0x02280fd8 }, { 0x08, 0x002c89f8 },
+    { 0x44, 0x0ff16120 },
+};
+#define POLL_LOOP_LEN 0x64
 
 typedef struct reg_entry {
     uint32_t addr, val, first_pc;
@@ -255,7 +277,7 @@ static struct {
     uint32_t gblctl[3];
     mcasp_dir rx[3], tx[3];
     wav_out wav[3];
-    tone tones[16];
+    tone tones[64];
     unsigned ntones;
     double fs;
     CdjEdma3 edma;
@@ -267,6 +289,8 @@ static struct {
     uint32_t i2c_slave;
     const char *wav_prefix;
     uint16_t spi_frame[SPI_FRAME_WORDS], spi_reply[SPI_FRAME_WORDS];
+    uint16_t spi_rx[2 * SPI_FRAME_WORDS];
+    unsigned spi_nrx;
     uint32_t spi_buf, spi_rxbuf, spi_flg;
     int spi_rxbuf_full;
     uint64_t spi_reads, spi_dropped, spi_overruns;
@@ -279,9 +303,17 @@ static struct {
     unsigned spi_wanted;        /* words the receive DMA waits for */
     uint64_t spi_stalls;
     int spi_half;               /* a word's first byte when it came alone, else -1 */
+    char spi_level;             /* the ready level last sent */
+    int spi_free;               /* -spifree */
+    uint16_t free_frame[SPI_FRAME_WORDS], free_next[SPI_FRAME_WORDS];
+    unsigned free_got;          /* words the master has clocked since its edge */
+    int free_have;              /* free_frame holds a whole frame */
     int spi_closed;
-    FILE *spi_log;
+    FILE *spi_log, *spi_rxlog;
     FILE *log;
+    uint32_t poll_head;         /* -pollskip's loop, 0 for none */
+    int poll_reached;
+    uint64_t poll_skipped;
 } B;
 
 static const struct { uint32_t base, size; const char *name; } blocks[] = {
@@ -342,18 +374,38 @@ static uint8_t *ram(uint32_t addr)
     return NULL;
 }
 
-/* Registers are few and touched in bursts: a linear table is enough. */
+/* The McASP model reads its format registers for every word, and a program
+ * touches a few hundred registers: they are found through an open-addressed
+ * index into the table, which stays in first-touch order for the census. */
+static unsigned *reg_index, reg_slots;     /* entry + 1, 0 for empty */
+
+static unsigned *reg_slot(uint32_t addr)
+{
+    unsigned h = (addr >> 2) * 2654435761u & (reg_slots - 1);
+
+    while (reg_index[h] && B.regs[reg_index[h] - 1].addr != addr)
+        h = (h + 1) & (reg_slots - 1);
+    return &reg_index[h];
+}
+
 static reg_entry *reg(uint32_t addr)
 {
-    for (unsigned i = 0; i < B.nregs; i++)
-        if (B.regs[i].addr == addr)
-            return &B.regs[i];
+    unsigned *slot;
+
+    if (reg_slots && *(slot = reg_slot(addr)))
+        return &B.regs[*slot - 1];
     if (B.nregs == B.cap) {
         B.cap = B.cap ? 2 * B.cap : 256;
         B.regs = realloc(B.regs, B.cap * sizeof(*B.regs));
+        free(reg_index);
+        reg_slots = 4 * B.cap;
+        reg_index = calloc(reg_slots, sizeof(*reg_index));
+        for (unsigned i = 0; i < B.nregs; i++)
+            *reg_slot(B.regs[i].addr) = i + 1;
     }
     reg_entry *r = &B.regs[B.nregs++];
     *r = (reg_entry){ .addr = addr, .first_pc = c66x_get_exec_pc(B.core) };
+    *reg_slot(addr) = B.nregs;
     return r;
 }
 
@@ -760,6 +812,8 @@ static void spi_revt(void)
 /* A word the master clocks into SPI0. */
 static void spi_receive(uint32_t word)
 {
+    if (B.spi_nrx < sizeof(B.spi_rx) / sizeof(B.spi_rx[0]))
+        B.spi_rx[B.spi_nrx++] = word;
     if (!spi_enabled()) {
         B.spi_dropped++;
     } else if (B.spi_buf & SPIBUF_RXEMPTY) {
@@ -886,8 +940,10 @@ static void link_send(int fd, const uint8_t *buf, size_t len)
 
 static void spi_send_edge(void)
 {
-    if (B.spi_edge && B.spi_ready >= 0)
+    if (B.spi_edge && B.spi_ready >= 0) {
         link_send(B.spi_ready, (const uint8_t *)&B.spi_edge, 1);
+        B.spi_level = B.spi_edge;
+    }
     B.spi_edge = 0;
 }
 
@@ -1015,20 +1071,65 @@ static void spi_linked_frame(void)
     link_send(B.spi_link, wire, 2 * B.spi_replied);
     spi_send_edge();
     B.spi_wanted = SPI_FRAME_WORDS;
+    B.free_got = 0;
+}
+
+/* -spifree's turn: the master's latest frame clocked in at once, and the
+ * master cued again only when it has finished the frame before. */
+static void spi_free_frame(void)
+{
+    uint8_t wire[2 * SPI_FRAME_WORDS];
+
+    for (unsigned i = 0; i < SPI_FRAME_WORDS; i++) {
+        cdj_edma3_event(&B.edma, EVT_SPI0_TX);
+        spi_receive(B.free_frame[i]);
+    }
+    if (B.free_got < SPI_FRAME_WORDS) {
+        B.spi_edge = 0;
+        return;
+    }
+    for (unsigned i = 0; i < B.spi_replied; i++) {
+        wire[2 * i] = B.spi_reply[i] >> 8;
+        wire[2 * i + 1] = B.spi_reply[i];
+    }
+    link_send(B.spi_link, wire, 2 * B.spi_replied);
+    B.spi_edge = B.spi_level == '1' ? '0' : '1';
+    spi_send_edge();
+    B.free_got = 0;
+}
+
+/* A word from the linked master: into SPI0 while the link is in step, and
+ * the first SPI_FRAME_WORDS after each edge kept for -spifree. */
+static void spi_link_word(uint32_t word)
+{
+    if (!B.free_have) {
+        uint64_t reads = B.spi_reads;
+
+        spi_receive(word);
+        if (B.spi_wanted && B.spi_reads > reads)
+            B.spi_wanted--;
+    }
+    if (!B.spi_free || B.free_got >= SPI_FRAME_WORDS)
+        return;
+    B.free_next[B.free_got++] = word;
+    if (B.free_got == SPI_FRAME_WORDS) {
+        memcpy(B.free_frame, B.free_next, sizeof(B.free_frame));
+        B.free_have = 1;
+    }
 }
 
 /* The linked master's words, each into SPI0 as it is clocked in. While the
- * receive DMA waits for its frame this blocks (up to SPI_LINK_WAIT_MS), and
- * once the DMA has it, it takes the rest of the burst; otherwise only what
- * has already arrived. */
+ * receive DMA waits for its frame this blocks (up to SPI_LINK_WAIT_MS);
+ * otherwise it takes only what has already arrived, so words past the frame
+ * reach SPI0 at the core's next step, still before the DSP re-arms: the
+ * master sends a frame faster than the core runs to its next cue. */
 static void spi_link_receive(void)
 {
     struct pollfd p = { .fd = B.spi_link, .events = POLLIN };
     uint8_t buf[512];
-    int burst = 0;
 
     for (;;) {
-        int ready = poll(&p, 1, B.spi_wanted ? SPI_LINK_WAIT_MS : burst ? SPI_LINK_GAP_MS : 0);
+        int ready = poll(&p, 1, B.spi_wanted ? SPI_LINK_WAIT_MS : 0);
 
         if (B.spi_closed || ready <= 0) {
             if (B.spi_wanted && !ready) {
@@ -1048,12 +1149,8 @@ static void spi_link_receive(void)
                 B.spi_half = buf[i];
                 continue;
             }
-            uint64_t reads = B.spi_reads;
-
-            spi_receive(B.spi_half << 8 | buf[i]);
+            spi_link_word(B.spi_half << 8 | buf[i]);
             B.spi_half = -1;
-            if (B.spi_wanted && B.spi_reads > reads && !--B.spi_wanted)
-                burst = 1;
         }
     }
 }
@@ -1063,14 +1160,25 @@ static void spi_transfer(void)
 {
     double t = (double)c66x_get_cycle(B.core) / dsp_hz();
 
+    if (B.free_have)
+        spi_link_receive();
     B.spi_due = 0;
+    if (B.spi_rxlog && B.spi_nrx) {
+        fprintf(B.spi_rxlog, "%.6f", t);
+        for (unsigned i = 0; i < B.spi_nrx; i++)
+            fprintf(B.spi_rxlog, " %04x", B.spi_rx[i]);
+        fprintf(B.spi_rxlog, "\n");
+    }
+    B.spi_nrx = 0;
     if (!(reg(SPI0_BASE + SPI_GCR1)->val & GCR1_ENABLE) ||
         !(reg(SPI0_BASE + SPI_INT0)->val & INT0_DMAREQEN)) {
         spi_send_edge();
         return;
     }
     B.spi_replied = 0;
-    if (B.spi_link >= 0)
+    if (B.free_have)
+        spi_free_frame();
+    else if (B.spi_link >= 0)
         spi_linked_frame();
     else
         spi_scripted_frame(t);
@@ -1152,11 +1260,18 @@ static uint8_t *slurp(const char *path, size_t *len)
     return buf;
 }
 
+static int hexdigit(char c)
+{
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 :
+           c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+
+/* Not sscanf: glibc's measures the whole rest of the file on every call. */
 static int hexbyte(const char *s)
 {
-    unsigned v;
+    int hi = hexdigit(s[0]), lo = hexdigit(s[1]);
 
-    return sscanf(s, "%2x", &v) == 1 ? (int)v : -1;
+    return hi < 0 || lo < 0 ? -1 : hi << 4 | lo;
 }
 
 /* S1/S2/S3 records flattened over their lowest to highest address, gaps
@@ -1314,6 +1429,44 @@ static void trace(c66x_core *c, void *opaque, uint32_t pc)
     }
 }
 
+static uint32_t find_poll_loop(void)
+{
+    uint32_t found = 0;
+
+    for (uint32_t at = 0; at + POLL_LOOP_LEN <= L2_SIZE; at += 4) {
+        unsigned k;
+
+        for (k = 0; k < sizeof(poll_sig) / sizeof(poll_sig[0]); k++) {
+            uint32_t w;
+
+            memcpy(&w, B.l2 + at + poll_sig[k].off, 4);
+            if (w != poll_sig[k].word)
+                break;
+        }
+        if (k == sizeof(poll_sig) / sizeof(poll_sig[0])) {
+            if (found)
+                return 0;
+            found = L2_BASE + at;
+        }
+    }
+    return found;
+}
+
+/* Outside the interrupt (CSR.GIE set: entry clears it, the handler never
+ * sets it) once the loop has been reached, with no enabled interrupt
+ * waiting. The loop never returns, so from then on the
+ * interrupted code is always the loop or a routine it calls. */
+static int polling(c66x_core *c)
+{
+    if (!B.poll_reached) {
+        if (c66x_get_pc(c) - B.poll_head >= POLL_LOOP_LEN)
+            return 0;
+        B.poll_reached = 1;
+    }
+    return (c66x_get_creg(c, 1) & 1) && c66x_skippable(c) &&
+           !(c66x_get_creg(c, 2) & c66x_get_creg(c, 4) & ~0xFu);
+}
+
 typedef struct hot_pc { uint32_t pc; uint64_t n; } hot_pc;
 
 static int cmp_hot(const void *a, const void *b)
@@ -1327,6 +1480,7 @@ int main(int argc, char **argv)
 {
     uint64_t max_cycles = 500000000ull;
     unsigned sdram_mib = 64, nhot = 0;
+    int pollskip = 0;
     const char *path = NULL;
     FILE *dump = NULL;
     const char *link_port = NULL, *ready_port = NULL;
@@ -1376,6 +1530,8 @@ int main(int argc, char **argv)
             w->val = val;
         } else if (!strcmp(argv[i], "-spilink") && i + 1 < argc)
             link_port = argv[++i];
+        else if (!strcmp(argv[i], "-spifree"))
+            B.spi_free = 1;
         else if (!strcmp(argv[i], "-spiready") && i + 1 < argc)
             ready_port = argv[++i];
         else if (!strcmp(argv[i], "-spilog") && i + 1 < argc) {
@@ -1386,6 +1542,13 @@ int main(int argc, char **argv)
             }
             /* Readable while a linked run is going. */
             setvbuf(B.spi_log, NULL, _IOLBF, 0);
+        } else if (!strcmp(argv[i], "-spirxlog") && i + 1 < argc) {
+            B.spi_rxlog = fopen(argv[++i], "w");
+            if (!B.spi_rxlog) {
+                perror(argv[i]);
+                return 1;
+            }
+            setvbuf(B.spi_rxlog, NULL, _IOLBF, 0);
         } else if (!strcmp(argv[i], "-dump") && i + 1 < argc) {
             dump = fopen(argv[++i], "wb");
             if (!dump) {
@@ -1401,7 +1564,9 @@ int main(int argc, char **argv)
             }
             watch_lo -= L2_BASE;
             watch_hi -= L2_BASE;
-        } else if (!strcmp(argv[i], "-isr") && i + 1 < argc)
+        } else if (!strcmp(argv[i], "-pollskip"))
+            pollskip = 1;
+        else if (!strcmp(argv[i], "-isr") && i + 1 < argc)
             isr_line = strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "-hot") && i + 1 < argc)
             nhot = strtoul(argv[++i], NULL, 0);
@@ -1421,7 +1586,7 @@ int main(int argc, char **argv)
                 "[-wav prefix] [-watch lo-hi]\n"
                 "                [-spi word=value[@s]]... [-spilink port] "
                 "[-spiready port]\n"
-                "                [-spilog file] [-dump file] <image>\n");
+                "                [-spifree] [-spilog file] [-spirxlog file] [-dump file] [-pollskip] <image>\n");
         return 2;
     }
     if (link_port && B.nspi_sets) {
@@ -1468,6 +1633,10 @@ int main(int argc, char **argv)
     if (load_ais(&ais))
         return 1;
     free(file);
+    if (pollskip && !(B.poll_head = find_poll_loop())) {
+        fprintf(stderr, "-pollskip: no single main loop of the XDJ-AZ mixer program in L2\n");
+        return 1;
+    }
     if (watch_hi) {
         c66x_map_ram(c, L2_BASE, watch_lo, B.l2);
         c66x_map_ram(c, L2_BASE + watch_hi, L2_SIZE - watch_hi,
@@ -1515,7 +1684,8 @@ int main(int argc, char **argv)
 
         if (B.spi_due && B.spi_due <= now)
             spi_transfer();
-        if (B.spi_link >= 0)
+        /* Running free, the master's words are only wanted at a cue. */
+        if (B.spi_link >= 0 && !B.free_have)
             spi_link_receive();
         if (B.spi_closed)
             break;
@@ -1523,10 +1693,21 @@ int main(int argc, char **argv)
             due = B.spi_due;
         uint64_t budget = due - now < SAMPLE_CYCLES ? due - now : SAMPLE_CYCLES;
 
+        if (B.poll_head && budget && polling(c)) {
+            if (budget > max_cycles - total)
+                budget = max_cycles - total;
+            c66x_skip_cycles(c, budget);
+            total += budget;
+            B.poll_skipped += budget;
+            continue;
+        }
+
         stop = c66x_step(c, budget ? budget : 1, &ran);
         total += ran;
         if (stop != C66X_STOP_BUDGET || until_cycle)
             break;
+        if (!nhot)
+            continue;
         uint32_t pc = c66x_get_exec_pc(c);
         unsigned k;
         for (k = 0; k < nh && hot[k].pc != pc; k++)
@@ -1549,6 +1730,9 @@ int main(int argc, char **argv)
         printf("0x%08x ran %" PRIu64 " times\n", count_pc, count_n);
     if (B.spi_closed)
         printf("the SPI master hung up\n");
+    if (B.poll_head)
+        printf("main loop 0x%08x: %" PRIu64 " cycles skipped\n", B.poll_head,
+               B.poll_skipped);
     if (stop == C66X_STOP_UNDEF || stop == C66X_STOP_FAULT)
         printf("trap pc 0x%08x\n", c66x_trap_pc(c));
     printf("IER 0x%08x CSR 0x%08x ISTP 0x%08x\n", c66x_get_creg(c, 4),
@@ -1590,6 +1774,8 @@ int main(int argc, char **argv)
                B.spi_dropped, B.spi_overruns, B.spi_stalls);
     if (B.spi_log)
         fclose(B.spi_log);
+    if (B.spi_rxlog)
+        fclose(B.spi_rxlog);
     if (isr_count) {
         double run_s = (double)total / dsp_hz();
 
@@ -1598,6 +1784,10 @@ int main(int argc, char **argv)
                isr_line, isr_count, (double)isr_cycles / isr_count, isr_max,
                isr_cycles / run_s / 1e6, 100.0 * isr_cycles / total);
     }
+    char jit[512];
+    c66x_jit_report(c, jit, sizeof(jit));
+    if (*jit)
+        printf("%s\n", jit);
     printf("edma: %" PRIu64 " events, %" PRIu64 " transfers complete, %"
            PRIu64 " words to a peripheral port\n", B.edma.events,
            B.edma.completions, B.port_words);
@@ -1614,5 +1804,7 @@ int main(int argc, char **argv)
     census();
     if (B.log)
         fclose(B.log);
+    /* Writes C66X_JIT_PROFILE's profile, the DSP module generator's input. */
+    c66x_free(c);
     return 0;
 }

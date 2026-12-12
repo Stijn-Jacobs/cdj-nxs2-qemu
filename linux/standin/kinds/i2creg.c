@@ -5,10 +5,18 @@
  * past the last, and moves the pointer on. Choosing the chip's address
  * (I2C_SLAVE, I2C_SLAVE_FORCE) is taken.
  *
- * Row args: regs=<hex bytes from register 0>
+ * wait_ms holds the first read of each open that long. The XDJ-RX's player
+ * starts the thread that reads its authentication chip before it publishes
+ * the object that thread's first report is stored in (a race the unit's CPU
+ * never loses): an emulated CPU that stalls the publishing thread for longer
+ * than the chip's reset and reads take crashes the player. A stop-gap for
+ * the emulated CPU's stalls.
+ *
+ * Row args: regs=<hex bytes from register 0> [wait_ms=<ms>]
  */
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "../standin.h"
 
@@ -24,6 +32,7 @@ static void i2creg_open(StandinDev *d)
         sscanf(regs + 2 * d->nregs, "%2hhx", &d->regs[d->nregs]);
         d->nregs++;
     }
+    d->read_wait_us = standin_arg_ul(d->row, "wait_ms", 0) * 1000;
 }
 
 static int i2creg_ioctl(StandinDev *d, unsigned long req, void *arg)
@@ -36,6 +45,10 @@ static int i2creg_ioctl(StandinDev *d, unsigned long req, void *arg)
 static ssize_t i2creg_read(StandinDev *d, int fd, void *buf, size_t n)
 {
     (void)fd;
+    if (d->read_wait_us) {
+        usleep(d->read_wait_us);
+        d->read_wait_us = 0;
+    }
     for (size_t i = 0; i < n; i++, d->reg++) {
         ((uint8_t *)buf)[i] = d->reg < d->nregs ? d->regs[d->reg] : 0;
     }

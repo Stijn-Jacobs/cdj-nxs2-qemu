@@ -5,7 +5,7 @@ while MASTER TEMPO is held, sent to the DSP in the low half of the speed
 block's word 5, which the builder leaves 0, and cleared on every track load.
 The DSP program keeps its MASTER TEMPO vocoder running under a shift and feeds
 it the stream resampled by 2^(n/12) (dsp_keyshiftdsp.s)."""
-from dsppatch import DspMod
+from dsppatch import DspBranch, DspEdit, DspMod
 from sigpatch import Anchor, FreeEnd, Mod
 
 # The call that writes the finished speed block to the DSP, 0x08BF3720 with
@@ -68,28 +68,27 @@ CODE = 0xC0053000
 KS_MT, KS_MT_LOAD, KS_HOP, KS_PULL, KS_APPEND = (CODE + 8 * k for k in range(5))
 
 
-def displacement(pc, target):
-    """The 21-bit field of a b or callp at pc, counted in words from its fetch packet."""
-    return ((target - (pc & ~31)) >> 2 & 0x1FFFFF) << 7
+# The words a b or callp into the code is built on: its opcode, unit and p-bit.
+CALLP = 0x10000012
+B_S1 = 0x00000010
 
-
-def callp(pc, target):
-    return 0x10000012 | displacement(pc, target)
-
-
-def branch_s1(pc, target):
-    return 0x00000010 | displacement(pc, target)
-
-
+# Each edit is found by the program's own words around it (on 1.15 at the
+# address in its comment), the mod's other edited words left out.
 DSP_EDITS = (
-    # state handler: the setter call, in parallel with ldw *+a4(0),a6
-    (0xC00033C0, 0x000D5591, branch_s1(0xC00033C0, KS_MT) | 1),
-    # load path: the setter call
-    (0xC00040B0, 0x000B5310, branch_s1(0xC00040B0, KS_MT_LOAD)),
-    # the step's call of the append, its speed read for the hop, its hop read for the pulls
-    (0xC001CC30, 0x1FFFEC12, callp(0xC001CC30, KS_APPEND)),
-    (0xC001CC34, 0x03004F6E, callp(0xC001CC34, KS_HOP)),
-    (0xC001CD34, 0x04007C6E, callp(0xC001CD34, KS_PULL)),
+    # 0xC00033C0, state handler: the setter call, in parallel with ldw *+a4(0),a6
+    DspEdit('201ca120,01b8bdc1,02378058,e1000000,*1,03100264,020c0266,02300fd8,01854162', 16,
+            0x000D5591, DspBranch(B_S1 | 1, KS_MT)),
+    # 0xC00040B0, load path: the setter call
+    DspEdit('022e9dc2,0608c169,031262e4,01b00265,*1,031282e6,01894162,0200a359,020c1fda', 16,
+            0x000B5310, DspBranch(B_S1, KS_MT_LOAD)),
+    # 0xC001CC30, 0xC001CC34 and 0xC001CD34: the step's call of the append, its
+    # speed read for the hop, its hop read for the pulls
+    DspEdit('22e0036a,2208c168,2180dca0,01840162,*1,*1,0280a35a,029d006a,05a60626', 16,
+            0x1FFFEC12, DspBranch(CALLP, KS_APPEND)),
+    DspEdit('22e0036a,2208c168,2180dca0,01840162,*1,*1,0280a35a,029d006a,05a60626', 20,
+            0x03004F6E, DspBranch(CALLP, KS_HOP)),
+    DspEdit('03b31d45,0f802a5a,0480e0fa,00002000,*1,0381034e,e0440008,3356b828,00002000', 16,
+            0x04007C6E, DspBranch(CALLP, KS_PULL)),
 )
 
 MODS = {

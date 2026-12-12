@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# CDJ-1500X EP166 v1.10, rows added to its stand-in table (linux/image.py).
+# CDJ-1500X EP166, rows added to its stand-in table (linux/image.py), each
+# found by its code (linux/sites.py); made on v1.10.
 #
 # name           path                         kind       args
 #
 # The XDJ-AZ's MainDisplayUpdateTimer (see ../xdjaz/standins.tbl): it repaints
 # once two refreshes of its panel have passed; comparing with 0 instead of 1
 # repaints on every refresh.
-c1500x_frame     -                            patch      at=0x23f7314 prev=0x4b000020 old=0x7100041f new=0x7100001f knob=CDJ_GUI_FRAME_MS
+c1500x_frame     -                            patch      sig=1e700000,4b000020,7100041f,54?????d,f9402260 off=8 new=0x7100001f knob=CDJ_GUI_FRAME_MS

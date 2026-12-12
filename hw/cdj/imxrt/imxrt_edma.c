@@ -25,7 +25,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(ImxrtEdma, IMXRT_EDMA)
 enum {
     CR = 0x00, ES = 0x04, ERQ = 0x0C, EEI = 0x14, CEEI = 0x18, SEEI = 0x19,
     CERQ = 0x1A, SERQ = 0x1B, CDNE = 0x1C, SSRT = 0x1D, CERR = 0x1E,
-    CINT = 0x1F, INT = 0x24, ERR = 0x2C, HRS = 0x34, EARS = 0x44,
+    CINT = 0x1F, INTR = 0x24, ERR = 0x2C, HRS = 0x34, EARS = 0x44,
     DCHPRI = 0x100, TCD = 0x1000,
 };
 
@@ -235,7 +235,7 @@ static uint64_t edma_read(void *opaque, hwaddr off, unsigned size)
     case ES:  return s->es;
     case ERQ: return s->erq;
     case EEI: return s->eei;
-    case INT: return s->intr;
+    case INTR: return s->intr;
     case ERR: return s->err;
     case HRS: {
         uint32_t hrs = 0;
@@ -303,7 +303,7 @@ static void edma_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
         case CR:  s->cr = val & 0x000300FE; break;
         case ERQ: s->erq = val; break;
         case EEI: s->eei = val; break;
-        case INT: s->intr &= ~val; break;
+        case INTR: s->intr &= ~val; break;
         case ERR: s->err &= ~val; break;
         default:
             qemu_log_mask(LOG_UNIMP, "imxrt.edma: write of 0x%03x\n",

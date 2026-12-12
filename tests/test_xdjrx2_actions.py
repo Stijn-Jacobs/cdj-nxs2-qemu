@@ -49,3 +49,12 @@ def test_the_panel_row_names_every_field_letter_the_actions_use():
 def test_its_touch_screen_is_the_tsc_on_the_xzs_calibration():
     rows = image.standin_table(image.family_dir("imx6-pdj"), model.load("xdjrx2").standins)
     assert "screen=800x480 x=75:3904:1 y=88:3868" in rows
+
+
+def test_the_platter_counts_the_rx2s_own_turn():
+    held, _ = rx2.resolve("jog").nudge(-1, 1800)
+    assert held == ["e0x0a:-1620:add16", "e0x08:417:w16", "e0x0c:0x02:hold"]
+
+
+def test_a_hand_on_the_apps_platter_touches_the_top_plate():
+    assert rx2.resolve("jog").platter().touch_key.hold_datagram() == "e0x0c:0x01:hold"

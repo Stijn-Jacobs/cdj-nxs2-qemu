@@ -428,16 +428,18 @@ def test_bootlogo_names_a_kernel_without_one(tmp_path):
 
 # -- ATCFW001 container (the newer RK3399 updates' GCM-wrapped kernel tarball) --
 
-def _fake_updater(secret):
+def _fake_updater(secret, fold=(0xe0, 0x100, 0x110, 0xf0)):
     """A minimal aarch64 ELF whose read-only data carries the ATCFW001 magic
-    and four constants that fold to `secret`, laid out as the real updater
-    has them (magic at base+0x30, constants at base+0xe0..+0x120)."""
-    e0, f0 = os.urandom(16), os.urandom(16)
-    c100 = bytes(a ^ b for a, b in zip(e0, secret[:16]))
-    c110 = bytes(a ^ b for a, b in zip(f0, secret[16:]))
+    and four constants that fold to `secret`, laid out as the real updater has
+    them (magic at base+0x30, constants at the `fold` offsets)."""
+    a, b, c, d = fold
+    block_a, block_c = os.urandom(16), os.urandom(16)
+    block_b = bytes(x ^ y for x, y in zip(block_a, secret[:16]))
+    block_d = bytes(x ^ y for x, y in zip(block_c, secret[16:]))
     ro = bytearray(0x200)
     ro[0x30:0x38] = b"ATCFW001"
-    ro[0xe0:0xf0], ro[0xf0:0x100], ro[0x100:0x110], ro[0x110:0x120] = e0, f0, c100, c110
+    for off, val in ((a, block_a), (b, block_b), (c, block_c), (d, block_d)):
+        ro[off:off + 16] = val
     eh, sh = 0x40, 0x40
     shoff = eh + len(ro)
     out = bytearray(shoff + 2 * sh)
@@ -449,7 +451,8 @@ def _fake_updater(secret):
     return bytes(out)
 
 
-def _atcfw_container(plaintext, secret, chunk=4096):
+def _atcfw_container(plaintext, secret, chunk=4096,
+                     kdf_label=b"ATCFW001-KDF\x00", aad_label=b"ATCFW001-CHUNK-AAD\x00"):
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     hdr = bytearray(0x80)
     hdr[:8] = b"ATCFW001"
@@ -460,13 +463,13 @@ def _atcfw_container(plaintext, secret, chunk=4096):
     struct.pack_into("<I", hdr, 0x30, count)
     nonce = os.urandom(8)
     hdr[0x38:0x40] = nonce
-    key = hmac.new(secret, b"ATCFW001-KDF\x00" + bytes(hdr[0x10:0x14]) + bytes(hdr[0x14:0x24]),
+    key = hmac.new(secret, kdf_label + bytes(hdr[0x10:0x14]) + bytes(hdr[0x14:0x24]),
                    hashlib.sha256).digest()
     g = AESGCM(key)
     body = bytearray()
     for i in range(count):
         piece = plaintext[i * chunk:(i + 1) * chunk]
-        aad = b"ATCFW001-CHUNK-AAD\x00" + bytes(hdr) + struct.pack("<II", i, len(piece))
+        aad = aad_label + bytes(hdr) + struct.pack("<II", i, len(piece))
         ctt = g.encrypt(nonce + struct.pack("<I", i), piece, aad)
         body += struct.pack("<I", len(ctt) - 16) + ctt
     return bytes(hdr) + bytes(body)
@@ -482,6 +485,15 @@ def test_atcfw_decrypts_a_multi_chunk_container():
     up = _fake_updater(secret)
     pt = bytes(i & 0xFF for i in range(9000))
     assert atcfw.decrypt(_atcfw_container(pt, secret), up) == pt
+
+
+def test_atcfw_decrypts_the_rk3399_fw_build():
+    secret = hashlib.sha256(b"seed").digest()
+    kdf_label, aad_label, fold = atcfw.SCHEMES[1]
+    up = _fake_updater(secret, fold)
+    pt = bytes(i & 0xFF for i in range(9000))
+    container = _atcfw_container(pt, secret, kdf_label=kdf_label, aad_label=aad_label)
+    assert atcfw.decrypt(container, up) == pt
 
 
 def test_atcfw_plain_tarball_passes_a_plain_gzip_through():

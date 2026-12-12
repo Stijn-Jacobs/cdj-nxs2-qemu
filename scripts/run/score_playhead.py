@@ -88,6 +88,12 @@ LAYOUTS = {
     # The CDJ-3000X, 1280x800: the overview across the bottom, REMAIN above
     # its middle; the playhead is a white column over the strip.
     "cdj3000x": Layout((1280, 800), (128, 695, 1155, 752), (510, 598, 780, 668), 20),
+    # The CDJ-3000, 1280x800: the overview across the bottom, higher than the
+    # CDJ-3000X's, REMAIN above its middle.
+    "cdj3000": Layout((1280, 800), (128, 644, 1152, 716), (440, 540, 730, 615), 20),
+    # The CDJ-1500X, 1280x800: the overview across the bottom, REMAIN left of
+    # its middle.
+    "cdj1500x": Layout((1280, 800), (120, 690, 1160, 760), (400, 600, 640, 665), 20),
 }
 # The right-hand deck of a player with two side by side (--deck 2).
 RIGHT = {
@@ -98,15 +104,19 @@ MODELS = {
     "cdj2000": LAYOUTS["cdj2000"],
     "cdj2000nxs": LAYOUTS["cdj2000"],
     "xdj1000": LAYOUTS["xdj"],
+    "xdj1000mk2": LAYOUTS["xdj"],
     "xdj700": LAYOUTS["xdj"],
     "cdj900nxs": LAYOUTS["cdj900nxs"],
     "cdj900": LAYOUTS["cdj900"],
     "xdjxz": LAYOUTS["imx6"],
     "xdjrr": LAYOUTS["imx6"],
     "xdjrx2": LAYOUTS["imx6"],
+    "xdjrx": LAYOUTS["imx6"],
     "xdjrx3": LAYOUTS["xdjrx3"],
     "xdjaz": LAYOUTS["xdjaz"],
     "cdj3000x": LAYOUTS["cdj3000x"],
+    "cdj3000": LAYOUTS["cdj3000"],
+    "cdj1500x": LAYOUTS["cdj1500x"],
 }
 
 

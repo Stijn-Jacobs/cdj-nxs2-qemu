@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * C66x core: compiled regions (loading, lookup, profile, C66X_JIT_AUTO) and
- * what tools/c14_jitgen.py asks the core.
+ * what tools/dsp_jitgen.py asks the core.
  */
 #include "c66x_priv.h"
 
@@ -17,7 +17,7 @@
 
 
 
-/* The same names for c66x_jit_describe (tools/c14_jitgen.py matches on them). */
+/* The same names for c66x_jit_describe (tools/dsp_jitgen.py matches on them). */
 static const char *const fop_names[] = {
     "none", "nop", "mvk", "mvkh", "mv", "addk", "addkpc",
     "add", "sub", "and", "or", "xor", "cmpeq", "cmpgt", "cmplt", "cmpgtu", "cmpltu",
@@ -413,7 +413,7 @@ void jit_prof(c66x_core *c, uint32_t pc)
     }
 }
 
-/* What tools/c14_jitgen.py reads: <dir>/profile.txt and the mapped RAM as
+/* What tools/dsp_jitgen.py reads: <dir>/profile.txt and the mapped RAM as
  * <dir>/ram_<id>.bin. The profile is the fast loop's packet counts (C66X_JIT_PROFILE)
  * or the packet cache's hit counters (C66X_JIT_AUTO); "have" names roots already
  * compiled. With sparse set, only 4 KB pages that hold decoded code (and their
@@ -727,7 +727,7 @@ void jit_init(c66x_core *c)
         j->auto_dir = strdup(adir);
         if (!j->kprof)
             j->kprof = calloc(4096, sizeof j->kprof[0]);
-        j->auto_gen = strdup(jit_env("C66X_JIT_GEN", C66X_JIT_TOOLS "/c14_jitgen.py"));
+        j->auto_gen = strdup(jit_env("C66X_JIT_GEN", C66X_JIT_TOOLS "/dsp_jitgen.py"));
         j->auto_lib = strdup(jit_env("C66X_JIT_LIB", C66X_JIT_LIBDIR "/libc66x.so"));
         j->auto_interval = atof(jit_env("C66X_JIT_AUTO_S", "5"));
         j->auto_min = (unsigned)atoi(jit_env("C66X_JIT_AUTO_MIN", "20000"));

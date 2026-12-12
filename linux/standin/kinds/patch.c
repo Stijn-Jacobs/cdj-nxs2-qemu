@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * patch: one instruction of the player rewritten when it starts. Row args:
- * at=<address> prev=<word before it> old=<word at it> new=<word written>. The
- * site is only written when both words match, so another build of the
- * player, or any other program the stand-in is loaded into, is left alone.
+ * at=<address> prev=<word before it> old=<word at it> new=<word written>, which
+ * the launcher writes from the row's signature and the player's own file
+ * (linux/sites.py). The site is only written when both words match, so any
+ * other program the stand-in is loaded into is left alone.
  * A mod's row also names its knob (knob=<name>), and is written only while
  * that environment variable is set and not 0.
  */

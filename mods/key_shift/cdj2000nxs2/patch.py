@@ -5,7 +5,7 @@ is held, sent to the DSP in a field of the id-block that the stock program
 never reads, cleared on every track load and shown in the title bar's key;
 and on the DSP program MAIN carries, the resampler in front of the MASTER
 TEMPO vocoder that turns it into a pitch shift (dsp_keyshiftdsp.s)."""
-from dsppatch import DspMod
+from dsppatch import DspBranch, DspEdit, DspMod
 from players.cdj2000nxs2 import DSP_PROFILE, PAD_MODES, PADS
 from sigpatch import Anchor, FreeEnd, Mod
 
@@ -84,37 +84,35 @@ CODE = DSP_PROFILE.cave[0]
 KS_MT, KS_HOP_A, KS_HOP_B, KS_PULL, KS_APPEND, KS_MT_PLAY = (CODE + 8 * k for k in range(6))
 
 
-def displacement(pc, target):
-    """The 21-bit field of a b or callp at pc, counted in words from its fetch packet."""
-    return ((target - (pc & ~31)) >> 2 & 0x1FFFFF) << 7
+# The words a b or callp into the code is built on: its opcode, unit and p-bit.
+CALLP = 0x10000012
+B_S1, B_S2 = 0x00000010, 0x00000012
 
-
-def callp(pc, target):
-    return 0x10000012 | displacement(pc, target)
-
-
-def branch_s1(pc, target):
-    return 0x00000010 | displacement(pc, target)
-
-
-def branch_s2(pc, target):
-    return 0x00000012 | displacement(pc, target)
-
-
+# Each edit is found by the program's own words around it (on 1.87 at the
+# address in its comment), the mod's other edited words left out.
 DSP_EDITS = (
-    # state handler: the setter's MT argument, ldw *+a12(0),b4
-    (0x80005EB0, 0x02300266, callp(0x80005EB0, KS_MT)),
-    # the play-path setter's one read of its MT argument, cmpeq .L2 0,b13,b4
-    (0x8000D424, 0x02340A5A, callp(0x8000D424, KS_MT_PLAY)),
-    # engine A and B hop: the nop 3 after r is formed
-    (0x80046CF0, 0x00004000, callp(0x80046CF0, KS_HOP_A)),
-    (0x8004F3B8, 0x00004000, callp(0x8004F3B8, KS_HOP_B)),
-    # the stream puller's ldw *+b14(1076),b4 and the nop 4 after it
-    (0x8003E4E0, 0x02010D6E, branch_s2(0x8003E4E0, KS_PULL)),
-    (0x8003E4E4, 0x00006000, 0x00008000),
-    # engine A and B append: the b .S1 0x8007D0B0, in parallel with what follows
-    (0x80046C2C, 0x006C9211, branch_s1(0x80046C2C, KS_APPEND) | 1),
-    (0x8004F2EC, 0x005BBA11, branch_s1(0x8004F2EC, KS_APPEND) | 1),
+    # 0x80005EB0, state handler: the setter's MT argument, ldw *+a12(0),b4
+    DspEdit('0201d85e,0639c228,06004569,01b69dc0,*1,000deb11,030e6264,030e8266,01824162', 16,
+            0x02300266, DspBranch(CALLP, KS_MT)),
+    # 0x8000D424, the play-path setter's one read of its MT argument, cmpeq .L2 0,b13,b4
+    DspEdit('03004b6c,00015f6e,0680a358,06c00068,*1,01a80a58,00107ff8,c728a120,0201626f', 16,
+            0x02340A5A, DspBranch(CALLP, KS_MT_PLAY)),
+    # 0x80046CF0 and 0x8004F3B8, engine A and B hop: the nop 3 after r is formed
+    DspEdit('039ac06a,0200a358,0210ee02,02220068,*1,01909e00,02109e00,00004000,00189ea0', 16,
+            0x00004000, DspBranch(CALLP, KS_HOP_A)),
+    DspEdit('039ac06a,0200a358,0294ee02,02224068,*1,01949e00,02149e00,00004000,00189ea0', 16,
+            0x00004000, DspBranch(CALLP, KS_HOP_B)),
+    # 0x8003E4E0, the stream puller's ldw *+b14(1076),b4 and the nop 4 after it
+    DspEdit('0201077e,008ca362,02460647,e8001000,*1,*1,0890ada2,c039a121,0382254e', 16,
+            0x02010D6E, DspBranch(B_S2, KS_PULL)),
+    DspEdit('0201077e,008ca362,02460647,e8001000,*1,*1,0890ada2,c039a121,0382254e', 20,
+            0x00006000, 0x00008000),
+    # 0x80046C2C and 0x8004F2EC, engine A and B append: the b .S1 0x8007D0B0, in
+    # parallel with what follows
+    DspEdit('e5a00003,02010d6e,12276c6e,302aa120,*1,02e5382a,01c80029,0280456a,e0400000', 16,
+            0x006C9211, DspBranch(B_S1 | 1, KS_APPEND)),
+    DspEdit('e5a00003,02010d6e,12276c6e,3028a120,*1,02e5382b,0180a358,0280456b,e0400000', 16,
+            0x005BBA11, DspBranch(B_S1 | 1, KS_APPEND)),
 )
 
 MODS = {

@@ -90,6 +90,8 @@ LINUX_STEPS = {
     "kernel_payload": lambda m, upd, key: ["extract/Image", "extract"],
     "rootfs": lambda m, upd, key: [m.container, "--key", key, upd[0], "extract/initramfs.cpio"] + m.linux_rootfs,
     "bootlogo": lambda m, upd, key: [m.container, m.linux_kernel, "--key", key, upd[0], "extract/bootlogo.ppm"],
+    "mcu": lambda m, upd, key: [m.container, "--key", key, upd[0], "extract"]
+    + sorted({image for _port, image, _part, _spi in m.mcus}),
 }
 
 
@@ -350,6 +352,12 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
         for rel, _ in m.expected:
             shutil.copyfile(os.path.join(out, rel), os.path.join(install_to, os.path.basename(rel)))
             say("installed %s/%s" % (m.extract, rel[len("extract/"):]))
+        # The sub-MCUs' own firmware is not pinned in MODEL_EXPECTED: the
+        # player runs without it (stand-in frames), so an install from before
+        # the mcu step is still a whole install.
+        for name in sorted({image.rsplit("/", 1)[-1] for _port, image, _part, _spi in m.mcus}):
+            shutil.copyfile(os.path.join(out, "extract", name), os.path.join(install_to, name))
+            say("installed %s/%s" % (m.extract, name))
         if m.display_upd:
             shutil.copyfile(next(f for f in upd_files if os.path.basename(f) == m.display_upd),
                             os.path.join(install_to, _model.DISPLAY_UPD_IMAGE))

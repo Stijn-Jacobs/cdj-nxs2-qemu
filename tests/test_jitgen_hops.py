@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""c14_jitgen cuts the compiled DSP code into jit_fn0..N, and control flow
+"""dsp_jitgen cuts the compiled DSP code into jit_fn0..N, and control flow
 crosses freely between them. Each of those functions reserves kilobytes of
 frame for its spilled state, so one may never *call* another: written as a tail
 call it is still compiled as a real one at these sizes, and a run that hops
@@ -17,7 +17,7 @@ import pytest
 from helpers import path
 
 sys.path.insert(0, path("hw", "cdj", "c6x", "tools"))
-c14_jitgen = pytest.importorskip("c14_jitgen")
+dsp_jitgen = pytest.importorskip("dsp_jitgen")
 
 
 class Positional:
@@ -30,7 +30,7 @@ class Positional:
 def module_gen(code):
     """A ModuleGen holding `code` (label -> lines) and nothing else, built
     without __init__ so no decoder, profile or firmware is needed."""
-    mg = object.__new__(c14_jitgen.ModuleGen)
+    mg = object.__new__(dsp_jitgen.ModuleGen)
     mg.fn_nodes = 1                      # one state per function, so 0 and 1 are apart
     mg.clean = False
     mg.clean_entries = {}
@@ -70,4 +70,4 @@ def test_no_generated_function_calls_another():
     for f, src in enumerate(srcs):
         for other in range(nfn):
             assert "jit_fn%d(c, end" % other not in src, "jit_fn%d calls jit_fn%d" % (f, other)
-    assert "jit_fns[fn](c, end, entry, gen);" in c14_jitgen.HOP_RUN
+    assert "jit_fns[fn](c, end, entry, gen);" in dsp_jitgen.HOP_RUN

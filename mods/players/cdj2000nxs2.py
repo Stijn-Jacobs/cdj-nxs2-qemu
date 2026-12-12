@@ -21,7 +21,7 @@ own; no two mods may take the same bytes.
 SoC registers (0xFFD90018 TCNT4, 0xA4D90040 USB1 INTSTS0, 0xFFE7FFFF fpscr
 mask) are the chip's, not the firmware's, and stay in the routines.
 """
-from dsppatch import DspTable
+from dsppatch import DspAddress, DspLoop, DspTable
 from sigpatch import Anchor, ImageProfile
 
 # MAIN runs in place from 0x08000000. The routines go into the largest run of
@@ -42,6 +42,27 @@ DSP_PROFILE = DspTable(
     head=(0x00800200, 0x0000BFC0, 0x00802000, 0x07BE09C2, 0x0201416E, 0x04001E2A, 0x04105FEA, 0x04A0805A),
     length=0x8DD54,
     cave=(0x80065320, 0x80065854, '44fcd723a4018ecf920f45e2b17ba6e454f961da952e93b3880d2501729fc869'))
+
+# The program's polling main loop, which the machine skips while a pass changes
+# nothing (launcher/sites.py): one fetch packet, found in the boot table by its
+# code (the table by its entry and first section's load address). Another player
+# carries its own build of the program, with the loop at another address. Its
+# stack is the 64 KB below the data page the first stage sets (B15 0x008BC668,
+# B14 0x008BC670); a range that included a global would make a real store look
+# idle.
+DSP_PROGRAM = '00800200,????????,00802000'
+DSP_IDLE = DspLoop(
+    program=DSP_PROGRAM, load=None,
+    sig='0fffde10,01828162,a32a0246,0ff9??10,01858162,0000a120,0f39??10,e0808000', off=0,
+    stack=(0x008AC668, 0x008BC670))
+
+# The DSP's play flag and its play position in 1/75 s, which the board reads to
+# tell a paused deck (CDJ_C6X_PLAY): the addresses as the code that loads them
+# builds them, 0x008A738C and 0x008A7802 on 1.87.
+DSP_PLAY = (
+    DspAddress(program=DSP_PROGRAM, load=None, sig='e8002000,0202a05e,0?????28,0?????69,0382a74e,018c0265', at=8),
+    DspAddress(program=DSP_PROGRAM, load=None, sig='0206791e,0?????2a,0?????28,0?????68,0?????28,0210ae82', at=8),
+)
 
 GUI_PROFILE = ImageProfile(
     flash_base=0x30000, loadtab_off=0x10, loadtab_n=20,

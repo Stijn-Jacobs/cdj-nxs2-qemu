@@ -11,6 +11,7 @@
 #include "trace.h"
 #include "vfd.h"
 #include <errno.h>
+#include <fcntl.h>
 
 /*
  * Panel CPU (IC1007) as the clock master of the SCIF1 link to MAIN.
@@ -233,7 +234,13 @@ static void panel_capture_open(void)
     if (!path || !*path) {
         return;
     }
-    capture.file = fopen(path, "wbx");
+    /* fopen's "x" mode is C11; the MINGW64 runtime rejects it as EINVAL. */
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, 0644);
+
+    capture.file = fd < 0 ? NULL : fdopen(fd, "wb");
     if (!capture.file) {
         info_report("cdj850: cannot create SCIF1 capture %s: %s",
                     path, strerror(errno));

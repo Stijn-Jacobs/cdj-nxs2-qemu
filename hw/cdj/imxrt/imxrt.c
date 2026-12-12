@@ -196,6 +196,7 @@ static const uint32_t lpspi_base[4] = {
     0x40394000, 0x40398000, 0x4039C000, 0x403A0000,
 };
 static const unsigned lpspi_dma_rx[4] = { 13, 77, 15, 79 };
+static const unsigned lpuart_dma_rx[8] = { 3, 67, 5, 69, 7, 71, 9, 73 };
 static const uint32_t gpio_base[5] = {
     0x401B8000, 0x401BC000, 0x401C0000, 0x401C4000, 0x400C0000,
 };
@@ -748,7 +749,7 @@ static void imxrt_init(MachineState *ms)
     ImxrtMachine *m = IMXRT_MACHINE(ms);
     const ImxrtPart *part = imxrt_part(m);
     MemoryRegion *sys = get_system_memory();
-    DeviceState *armv7m, *dev, *clocks, *edma;
+    DeviceState *armv7m, *dev, *clocks, *edma, *lpuart[8];
 
     if (!part) {
         error_report("imxrt: unknown part '%s' (1010, 1020, 1050, 1060 or "
@@ -828,7 +829,7 @@ static void imxrt_init(MachineState *ms)
                                         &m->dwt.demcr_mr, 1);
 
     for (int i = 0; i < 8; i++) {
-        dev = qdev_new(TYPE_IMXRT_LPUART);
+        dev = lpuart[i] = qdev_new(TYPE_IMXRT_LPUART);
         qdev_prop_set_chr(dev, "chardev", serial_hd(i));
         sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, 0x40184000 + i * 0x4000);
@@ -844,6 +845,9 @@ static void imxrt_init(MachineState *ms)
                            qdev_get_gpio_in(armv7m, IRQ_DMA0 + i));
     sysbus_connect_irq(SYS_BUS_DEVICE(edma), 16,
                        qdev_get_gpio_in(armv7m, IRQ_DMA_ERROR));
+    for (int i = 0; i < 8; i++)
+        qdev_connect_gpio_out_named(lpuart[i], "dma-rx", 0,
+                                    qdev_get_gpio_in(edma, lpuart_dma_rx[i]));
 
     /* An LPSPI's far end is the chardev with id lpspi1 to lpspi4. */
     for (int i = 0; i < 4; i++) {

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * C66x core internals shared by the core (c66x_*.c) and the compiled regions that
- * the block compiler (tools/c14_jitgen.py) generates: the core struct and the
+ * the block compiler (tools/dsp_jitgen.py) generates: the core struct and the
  * few constants a generated region reads. A region is built against this exact
  * header; C66X_JIT_ABI changes whenever the struct does, and the loader refuses
  * a region built for another ABI.
@@ -44,7 +44,7 @@ typedef struct c66x_jit_region c66x_jit_region;
 
 /* Writes an instruction scheduled, captured instead of queued: a region runs
  * the interpreter's own handler for instructions it has no native form for and
- * lands the writes itself (tools/c14_jitgen.py knows their shape statically). */
+ * lands the writes itself (tools/dsp_jitgen.py knows their shape statically). */
 #define C66X_JIT_CAP 16
 typedef struct c66x_jit_cap {
     unsigned n;
@@ -258,7 +258,7 @@ struct c66x_core {
     /* compiled regions */
     const struct c66x_jit_api *api;
     uint64_t code_gen;              /* bumped when decoded code is dropped */
-    uint64_t jit_exit[16];          /* region exits by reason (tools/c14_jitgen.py EXIT_*) */
+    uint64_t jit_exit[16];          /* region exits by reason (tools/dsp_jitgen.py EXIT_*) */
     c66x_jit_cap *jit_cap;          /* non-NULL: sched() captures instead of queueing */
     uint8_t  jit_committed;         /* a region returned after this cycle's commit */
     /* A compiled state handed from one generated function to another: the

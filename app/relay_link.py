@@ -73,6 +73,11 @@ class DeckState:
         self.jog = None
         self.jog_patches = []
         self.jog_parts = None
+        # Whether the deck lights its on-jog display and its playback position
+        # in milliseconds, for a player whose deck MCU draws that display
+        # (`<tag> joglit`, `<tag> jogpos`); None from any other player.
+        self.jog_lit = None
+        self.jog_pos = None
 
     @property
     def live(self):
@@ -92,11 +97,12 @@ class DeckState:
             return False
         return leds.lamp_lit(self.pnl, role, lamps)
 
-    def pointer_turns(self):
-        """The centre display's pointer as a fraction of a turn, or None."""
-        if not self.live or self.pnl is None or len(self.pnl) <= self.POINTER_BYTE:
+    def pointer_turns(self, byte=POINTER_BYTE, steps=POINTER_STEPS):
+        """The centre display's pointer as a fraction of a turn, or None: the
+        NXS2's unless a player sends its own as `steps` positions in `byte`."""
+        if not self.live or self.pnl is None or len(self.pnl) <= byte:
             return None
-        return (self.pnl[self.POINTER_BYTE] % self.POINTER_STEPS) / self.POINTER_STEPS
+        return (self.pnl[byte] % steps) / steps
 
     def jog_display(self):
         """The centre display's fields (jog_fl, from pnl byte 7), or None."""
@@ -220,6 +226,15 @@ class RelayLink:
         word, _, payload = rest.partition(" ")
         if word == "jog":
             self.state(tag).jog_part(payload)
+            return
+        if word == "joglit":
+            self.state(tag).jog_lit = payload == "1"
+            return
+        if word == "jogpos":
+            try:
+                self.state(tag).jog_pos = int(payload)
+            except ValueError:
+                pass
             return
         if word != "state":
             return

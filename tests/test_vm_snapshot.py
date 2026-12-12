@@ -13,7 +13,7 @@ if EMU not in sys.path:
 
 from launcher import host, model, vm, vm_snapshot  # noqa: E402
 
-STEPS = "click 360 115; wait 0; ctl 3 33 3 1; key ret"
+STEPS = "click 360 115; wait 0; ctl 3 33 3 1; key ret; ctl zr1 m0x5f:0x20:hold; lit 35 80 120"
 
 
 def _player(**kw):
@@ -145,16 +145,16 @@ def test_a_point_the_profile_cannot_reach_is_refused(setup, point, player, error
 
 
 def test_load_steps():
-    assert vm_snapshot.parse_steps(STEPS) == [("click", 360, 115), ("wait", 0.0), ("ctl", 3, 33, 3, 1),
-                                              ("key", "ret")]
-    for bad in ("click 360", "ctl 3 33 x 1", "sendkey u 400"):
+    assert vm_snapshot.parse_steps(STEPS) == [("click", 360, 115), ("wait", 0.0), ("ctl", "3 33 3 1"),
+                                              ("key", "ret"), ("ctl", "zr1 m0x5f:0x20:hold"), ("lit", 35, 80, 120.0)]
+    for bad in ("click 360", "ctl", "lit 35 80", "sendkey u 400"):
         with pytest.raises(ValueError, match="cannot read step"):
             vm_snapshot.parse_steps(bad)
 
 
 class FakeQmp:
-    def __init__(self, migration="completed", screens=()):
-        self.calls, self.migration, self.screens = [], migration, list(screens)
+    def __init__(self, migration="completed", screens=(), blocked=()):
+        self.calls, self.migration, self.screens, self.blocked = [], migration, list(screens), list(blocked)
 
     def call(self, name, **args):
         self.calls.append((name, args))
@@ -163,10 +163,15 @@ class FakeQmp:
                 f.write("state")
         if name == "screendump":
             with open(args["filename"], "wb") as f:
-                f.write(self.screens.pop(0) if len(self.screens) > 1 else self.screens[0] if self.screens else b"P6")
+                f.write(self.screens.pop(0) if len(self.screens) > 1 else self.screens[0] if self.screens else _frame(0))
         if name == "query-migrate":
-            return {"status": self.migration, "error-desc": "virtio-sound is unmigratable"}
+            if self.migration_started():
+                return {"status": self.migration, "error-desc": "virtio-sound is unmigratable"}
+            return {"blocked-reasons": self.blocked} if self.blocked else {}
         return {}
+
+    def migration_started(self):
+        return any(c[0] == "migrate" for c in self.calls)
 
 
 def _reach(tmp_path, emmc, point="idle", idle_lit=""):
@@ -205,13 +210,23 @@ def test_loaded_saves_idle_on_the_way_and_chains_the_overlays(setup, tmp_path, m
     monkeypatch.setattr(vm_snapshot.time, "sleep", lambda s: None)
     monkeypatch.setattr(vm_snapshot, "SETTLE_S", 0)
     reach = _reach(tmp_path, str(folder / "emmc.img"), "loaded")
-    reach.steps = [s for s in reach.steps if s[0] != "ctl"]
+    reach.steps = [s for s in reach.steps if s[0] not in ("ctl", "lit")]
     qmp = FakeQmp()
     reach._run(qmp)
     frozen = [c[1]["snapshot-file"] for c in qmp.calls if c[0] == "blockdev-snapshot-sync"][::2]
     assert [os.path.basename(os.path.dirname(f)) for f in frozen] == ["idle", "loaded", "after"]
     assert (tmp_path / "root" / "idle" / "main.vm").exists() and (tmp_path / "root" / "loaded" / "main.vm").exists()
-    assert [c[0] for c in qmp.calls][2] == "cont"
+    assert [c[0] for c in qmp.calls][2:4] == ["query-migrate", "cont"]
+
+
+def test_a_qemu_that_cannot_save_is_named_before_the_boot(setup, tmp_path, monkeypatch):
+    _lay, _env, folder = setup
+    monkeypatch.setattr(vm_snapshot.time, "sleep", lambda s: None)
+    reach = _reach(tmp_path, str(folder / "emmc.img"))
+    qmp = FakeQmp(blocked=["non-migratable device: 0000:00:01.0/virtio-sound-device"])
+    with pytest.raises(RuntimeError, match="virtio-sound-device; build the VM QEMU"):
+        reach._run(qmp)
+    assert [c[0] for c in qmp.calls] == ["blockdev-snapshot-sync", "blockdev-snapshot-sync", "query-migrate"]
 
 
 class Clock:
@@ -232,9 +247,39 @@ def test_idle_waits_for_the_screen_to_settle(setup, tmp_path, monkeypatch):
     reach = _reach(tmp_path, str(folder / "emmc.img"))
     os.makedirs(reach.after_dir)
     # Booting for 30 s (a new picture every poll), then the browser.
-    qmp = FakeQmp(screens=[b"boot%d" % i for i in range(15)] + [b"browser"])
+    qmp = FakeQmp(screens=[_frame(i) for i in range(15)] + [_frame(99)])
     reach._settle(qmp)
     assert 30 + vm_snapshot.SETTLE_S <= clock.now <= 30 + vm_snapshot.SETTLE_S + 2 * vm_snapshot.SETTLE_POLL_S
+    assert os.listdir(reach.after_dir) == []
+
+
+def test_a_screen_that_ticks_in_one_strip_has_settled(setup, tmp_path, monkeypatch):
+    _lay, _env, folder = setup
+    clock = Clock()
+    monkeypatch.setattr(vm_snapshot, "time", clock)
+    reach = _reach(tmp_path, str(folder / "emmc.img"))
+    os.makedirs(reach.after_dir)
+    qmp = FakeQmp(screens=[_frame(1, tick=i % 2) for i in range(30)])
+    reach._settle(qmp)
+    assert clock.now <= vm_snapshot.SETTLE_S + 2 * vm_snapshot.SETTLE_POLL_S
+
+
+def _frame(picture, tick=0):
+    """A 4x40 P6 screendump: every row coloured by `picture`, the last row by `tick`."""
+    rows = [bytes([picture % 256]) * 12] * 39 + [bytes([tick]) * 12]
+    return b"P6\n4 40\n255\n" + b"".join(rows)
+
+
+def test_a_lit_step_waits_for_its_pixel_and_gives_up_at_its_timeout(setup, tmp_path, monkeypatch):
+    _lay, _env, folder = setup
+    clock = Clock()
+    monkeypatch.setattr(vm_snapshot, "time", clock)
+    reach = _reach(tmp_path, str(folder / "emmc.img"))
+    os.makedirs(reach.after_dir)
+    reach._wait_lit(FakeQmp(screens=[_screen(False)] * 5 + [_screen(True)]), 1, 1, 60)
+    assert clock.now == 5 * vm_snapshot.SETTLE_POLL_S
+    with pytest.raises(RuntimeError, match="still dark"):
+        reach._wait_lit(FakeQmp(screens=[_screen(False)]), 1, 1, 10)
     assert os.listdir(reach.after_dir) == []
 
 

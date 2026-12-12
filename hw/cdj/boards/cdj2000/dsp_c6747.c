@@ -33,8 +33,9 @@
  *   CDJ_C6X_RECORD=<path>   record what the core receives, for c6xreplay
  *   CDJ_NXS_DSP_EVENTS=<path> append the NXS host-port JSON-lines transcript
  *   CDJ_C6747_IDLE=<head>:<stack_lo>:<stack_hi>[:<reads>]  the busy-wait
- *                           loop the core skips (c66x_set_idle_loop) in
- *                           place of the board's; 0 turns the skip off
+ *                           loop the core skips (c66x_set_idle_loop); it
+ *                           is in the firmware's DSP program, so the
+ *                           launcher finds it there and the board has none
  *   CDJ_HPI_DUMP=<dir>      at exit, save each run of host-port writes as
  *                           <dir>/hpi_<addr>.bin, and L2 and the first MiB
  *                           of SDRAM as <dir>/l2.bin and <dir>/sdram.bin
@@ -624,14 +625,6 @@ static void c6747_exit_report(Notifier *n, void *data)
         s->host.event_log = NULL;
     }
     cdj_dsp_host_unlock(&s->host);
-}
-
-void cdj_c6747_set_idle_loop(uint32_t head, uint32_t stack_lo,
-                             uint32_t stack_hi)
-{
-    c6747.host.idle_head = head;
-    c6747.host.idle_lo = stack_lo;
-    c6747.host.idle_hi = stack_hi;
 }
 
 void cdj_c6747_set_timer_clock(uint32_t hz)

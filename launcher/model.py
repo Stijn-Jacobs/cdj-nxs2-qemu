@@ -42,7 +42,7 @@ FEATURES = {
     "net": "a network card to the internet (--net)",
     "midi": "a MIDI controller (CDJ_CONTROLLER)",
     "snapshot": "a saved start (SNAPSHOT)",
-    "stick_image": "another stick image (MEDIA_IMG_SRC)",
+    "stick_image": "another stick image (MEDIA_IMG_SRC, MEDIA_IMG_SRC2)",
     "stick_folder": "a folder as the stick (MEDIA_MODE)",
     "prio": "the QEMU priority (PRIO)",
 }
@@ -166,13 +166,13 @@ class Model:
         self.build = (values.get("MODEL_BUILD", "").split()
                       or {"rig": ["main", "display", "dsp"], "vm": ["vm", "linux"]}.get(self.launch, ["main"]))
         self.app_face = values.get("MODEL_APP_FACE", "")
-        self.dsp_idle = values.get("MODEL_DSP_IDLE", "")
-        self.dsp_idle_knob = values.get("MODEL_DSP_IDLE_KNOB") or "CDJ_C6747_IDLE"
+        self.dsp_idle_knob = values.get("MODEL_DSP_IDLE_KNOB", "")
         self.dsp_isr_fast = values.get("MODEL_DSP_ISR_FAST", "")
         self.dsp_mhz = values.get("MODEL_DSP_MHZ", "")
         self.dsp_gen_args = values.get("MODEL_DSP_GEN_ARGS", "")
         self.idle_s = values.get("MODEL_IDLE_S", "")
         self.load_steps = values.get("MODEL_LOAD_STEPS", "")
+        self.idle_lit = values.get("MODEL_IDLE_LIT", "")
         self.snapshot = values.get("MODEL_SNAPSHOT") != "no"
         self.listed = values.get("MODEL_LISTED") != "no"
         self.profile_steps = values.get("MODEL_PROFILE_STEPS", "")
@@ -193,7 +193,12 @@ class Model:
         self.standins = values.get("MODEL_STANDINS", "").split()
         self.screen = values.get("MODEL_SCREEN", "")
         self.board_revision = values.get("MODEL_BOARD_REVISION", "")
-        self.usb = tuple(values.get("MODEL_USB", "").split())
+        usb = values.get("MODEL_USB", "").split()
+        self.usb = tuple(zip(usb[::2], usb[1::2]))
+        self.storage = tuple(values.get("MODEL_STORAGE", "ext2 /root/settings").split())
+        self.dirs = tuple(values.get("MODEL_DIRS", "").split())
+        self.files = tuple(tuple(item.split(":", 1)) for item in values.get("MODEL_FILES", "").split())
+        self.mcus = tuple(tuple(line.split()) for line in values.get("MODEL_MCU", "").splitlines() if line.strip())
         self.features = features or {}
 
     def supports(self, feature):
@@ -248,13 +253,13 @@ class Model:
     @property
     def has_dsp_module(self):
         """A one-window model whose DSP runs through a generated module."""
-        return not self.is_rig and bool(self.dsp_idle)
+        return not self.is_rig and bool(self.dsp_idle_knob)
 
     @property
     def builds_dsp_module(self):
         """Setup builds this player's DSP module: the rig players, and a
-        one-window model whose profile names its DSP's idle loop."""
-        return self.is_rig or bool(self.dsp_idle)
+        one-window model whose profile names its DSP's idle-loop knob."""
+        return self.is_rig or bool(self.dsp_idle_knob)
 
     @property
     def module_dir(self):

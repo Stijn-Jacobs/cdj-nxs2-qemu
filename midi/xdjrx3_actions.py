@@ -27,8 +27,8 @@ readings (EupRxDataCheck::checkMixerData 0x37ebf8, SubRxDataCheck::checkMixerDat
 0x37eb10), so the faders and knobs here change the sound.
 """
 
-from cdj_actions import (CONFIRMED, DECODED, GUESS, TWO_DECK_KEYS, FrameEncoder, FrameJog, FrameKey,
-                         FrameSlider)
+from cdj_actions import (CONFIRMED, DECODED, GUESS, TWO_DECK_KEYS, FrameEncoder, FrameField, FrameJog,
+                         FrameKey, FrameSlider)
 from xdjxz_actions import TempoSlider
 
 KEYS = TWO_DECK_KEYS
@@ -48,7 +48,7 @@ def _keys(field, off, names):
 # playing deck, with it clear speeds it up. Neither the counts per turn nor
 # the period at 33 1/3 rpm has been measured.
 JOG = {"position": "e0x0e", "period": "e0x0c", "direction": ("e0x10", 0x02), "set_is_reverse": True,
-       "counts_per_turn": 3240, "nominal_period": 555.5556}
+       "touch": ("e0x10", 0x01), "counts_per_turn": 1620, "nominal_period": 416.67}
 
 
 def _mixer_channel(n):
@@ -59,7 +59,10 @@ def _mixer_channel(n):
             FrameSlider(f"ch{n}_eq_low", f"m0x{block + 4:02x}", DECODED),
             FrameSlider(f"ch{n}_eq_mid", f"m0x{block + 6:02x}", DECODED),
             FrameSlider(f"ch{n}_color", f"m0x{block + 0x0a:02x}", DECODED),
-            FrameSlider(f"ch{n}_fader", f"f0x{0x0e + 4 * (n - 1):02x}", DECODED)]
+            FrameSlider(f"ch{n}_fader", f"f0x{0x0e + 4 * (n - 1):02x}", DECODED),
+            # Bits 7-6 of +0xf: 2 plays the deck, which the panel prints
+            # first; 1 and 0 silence it.
+            FrameField(f"ch{n}_input", f"m0x{block + 0x0f:02x}", CONFIRMED, 7, 6, 3, values=(2, 1, 0))]
 
 
 _D = DECODED
@@ -74,7 +77,7 @@ ACTIONS = {a.name: a for a in [
     *_keys("e", 0x13, [("loop_out", _D), ("loop_in", GUESS), ("memory", _D), ("delete", _D),
                        ("call_fwd", _D), ("call_rev", _D)]),
     TempoSlider("tempo", "e0x04", _D),
-    FrameKey("jog_touch", "e0x10", 0x01, _D),
+    FrameKey("jog_touch", *JOG["touch"], _D),
     FrameJog("jog", GUESS, **JOG),
 
     *_keys("s", 0x06, [(f"pad_{i}", _D) for i in range(1, 9)]),
@@ -115,6 +118,15 @@ ACTIONS = {a.name: a for a in [
     # left over.
     FrameEncoder("beat_fx_time", "m0x54", GUESS),
 
+    # The slide switches: MIC OFF/ON/TALK OVER, CROSSFADER CURVE and AUX
+    # OFF/LINE/PORTABLE, in the bits of the keys' bytes that the keys leave
+    # over. The curve is printed THRU, smooth, sharp: on the VM 1 leaves
+    # channel 1 at full level across the crossfader, 0 and 2 cut it at the far
+    # end, and at the centre 0 has it 3 dB down and 2 at full level.
+    FrameField("mic_switch", "m0x5b", GUESS, 7, 6, 3),
+    FrameField("crossfader_curve", "m0x5b", CONFIRMED, 5, 4, 3, values=(1, 0, 2)),
+    FrameField("aux_switch", "m0x59", GUESS, 1, 0, 3),
+
     # The mixer keys. SOUND COLOR FX: codes 0x50a1-0x50a6 run in the DJM's
     # order, of which the console names DUB ECHO, SWEEP, NOISE and FILTER;
     # 0x50a1 and 0x50a5 are SPACE and CRUSH by their place in it.
@@ -133,17 +145,15 @@ ACTIONS = {a.name: a for a in [
 
 # The lamps go back to the EUP MCU in the player's TX frame, a 4-byte block a
 # deck (EupMiconTx::formatDeck 0x2dd9d0; the left deck's at frame byte 0, the
-# right deck's at 4), as (byte, mask) in the block. Bound here are the lamps a
-# key press on the VM lit within a second of it and, but for MASTER TEMPO, put
-# out again with the second press. SYNC is not among them: byte 2 bit 3, lit
-# at power-on, goes out with SYNC on and comes back with it off, which is not
-# yet known to be the SYNC lamp itself.
+# right deck's at 4), as (byte, mask) in the block, each lit and put out by
+# its key on a running player. REV lit nothing there; block byte 3 bit 0, the
+# XDJ-RX2's REV, flashes at 5 Hz whenever a track is cued.
 LAMPS = {
-    "slip_mode": (0x01, 0x02),
-    "master_tempo": (0x01, 0x20),
-    "master": (0x01, 0x40),
-    "jog_mode": (0x01, 0x80),
-    "direction_rev": (0x03, 0x08),
+    "sync": (0x01, 0x40),
+    "master": (0x01, 0x20),
+    "slip_mode": (0x01, 0x80),
+    "jog_mode": (0x02, 0x08),
+    "master_tempo": (0x03, 0x08),
 }
 
 

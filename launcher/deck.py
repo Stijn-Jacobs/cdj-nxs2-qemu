@@ -57,8 +57,9 @@ def dsp_env(lay, m, env, found=None):
     stamp fits) unless MODULE=none or C66X_JIT names one by hand. `found` is the
     sites of the MAIN image that runs (sites.find), the installed one's when None."""
     knobs = {}
-    if (found or sites.find(lay, m)).pinned:
-        knobs[m.dsp_idle_knob] = nonempty(env, m.dsp_idle_knob, m.dsp_idle)
+    idle = (found or sites.find(lay, m)).dsp_idle()
+    if m.dsp_idle_knob and idle:
+        knobs[m.dsp_idle_knob] = nonempty(env, m.dsp_idle_knob, idle)
         if m.dsp_isr_fast:
             knobs["C66X_IDLE_ISR_FAST"] = nonempty(env, "C66X_IDLE_ISR_FAST", m.dsp_isr_fast)
     if m.dsp_mhz:

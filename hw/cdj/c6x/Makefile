@@ -21,7 +21,7 @@ CORE    = c66x_decode.c c66x_image.c c66x_ais.c c66x_core.c c66x_mem.c c66x_exec
 CORE_O  = $(patsubst %.c,$(O)/%.o,$(CORE))
 HDRS    = $(wildcard *.h binutils/*.h)
 
-# libc66x.so is the core tools/c14_jitgen.py describes packets with: it must be
+# libc66x.so is the core tools/dsp_jitgen.py describes packets with: it must be
 # rebuilt with the core, or the generator plans against an older one.
 all: $(O)/c6xdis $(O)/c6xrun $(O)/c6747run $(O)/c6xreplay $(O)/libc66x.so
 
@@ -54,7 +54,7 @@ $(O)/c6747run: c6747run.c ../boards/cdj2000/dsp_edma3.c $(CORE_O) | $(O)
 $(O)/c6xreplay: c6xreplay.c $(CORE_O) | $(O)
 	$(CC) $(CFLAGS) $^ -o $@ -lm $(GLIB_LIBS)
 
-# The core as a shared library, for tools/c14_jitgen.py (ctypes): the generator
+# The core as a shared library, for tools/dsp_jitgen.py (ctypes): the generator
 # asks the real decoder for every packet it compiles.
 $(O)/libc66x.so: $(CORE) $(HDRS) | $(O)
 	$(CC) $(CFLAGS) -fPIC -shared $(CORE) -o $@ -lm $(GLIB_LIBS)

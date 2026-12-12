@@ -44,3 +44,20 @@ class Writer:
 
     def close(self):
         self._entry(TRAILER, 0)
+
+
+def member(path, name):
+    """The bytes of the file `name` in the newc archive at path, or None."""
+    with open(path, "rb") as f:
+        while True:
+            head = f.read(110)
+            if len(head) < 110 or head[:6] != MAGIC:
+                return None
+            size, namesize = int(head[54:62], 16), int(head[94:102], 16)
+            entry = f.read(namesize)[:-1].decode("utf-8", "replace")
+            f.seek(-(110 + namesize) % 4, 1)
+            if entry == TRAILER:
+                return None
+            if entry.lstrip("./") == name.lstrip("/"):
+                return f.read(size)
+            f.seek(size + (-size % 4), 1)

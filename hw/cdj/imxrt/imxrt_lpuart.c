@@ -2,7 +2,8 @@
 /*
  * i.MX RT10xx LPUART, to a chardev. Transmission is instant, so TDRE and TC
  * always read set; received bytes wait in the 4-word FIFO the RT1050's
- * LPUART PARAM reports.
+ * LPUART PARAM reports, and with BAUD.RDMAE set raise the receive DMA
+ * request while any wait.
  */
 #include "qemu/osdep.h"
 #include "qemu/log.h"
@@ -23,6 +24,7 @@ enum {
     FIFO = 0x28, WATER = 0x2C,
 };
 
+#define BAUD_RDMAE (1u << 21)
 #define STAT_TDRE (1u << 23)
 #define STAT_TC   (1u << 22)
 #define STAT_RDRF (1u << 21)
@@ -46,7 +48,7 @@ struct ImxrtLpuart {
     SysBusDevice parent_obj;
     MemoryRegion mr;
     CharFrontend chr;
-    qemu_irq irq;
+    qemu_irq irq, dma_rx;
     uint32_t baud, stat, ctrl, fifo, water, modir, match, pincfg;
     uint8_t rx[RXFIFO];
     unsigned rx_head, rx_count;
@@ -65,6 +67,7 @@ static void lpuart_update(ImxrtLpuart *s)
                          ((s->ctrl & CTRL_TCIE) && (s->stat & STAT_TC)) ||
                          ((s->ctrl & CTRL_RIE) && (s->stat & STAT_RDRF)) ||
                          ((s->ctrl & CTRL_ILIE) && (s->stat & STAT_IDLE)));
+    qemu_set_irq(s->dma_rx, (s->baud & BAUD_RDMAE) && s->rx_count);
 }
 
 static void lpuart_reset(DeviceState *dev)
@@ -124,7 +127,7 @@ static void lpuart_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
             lpuart_reset(DEVICE(s));
         return;
     case PINCFG: s->pincfg = val; return;
-    case BAUD:   s->baud = val; return;
+    case BAUD:   s->baud = val; break;
     case MATCH:  s->match = val; return;
     case MODIR:  s->modir = val; return;
     case WATER:  s->water = val & 0x00030003; return;
@@ -197,6 +200,7 @@ static void lpuart_init(Object *obj)
                           0x4000);
     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->mr);
     sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
+    qdev_init_gpio_out_named(DEVICE(obj), &s->dma_rx, "dma-rx", 1);
 }
 
 static const Property lpuart_properties[] = {

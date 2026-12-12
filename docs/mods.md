@@ -227,19 +227,29 @@ mods/high_fps/
 ```
 
 The rows have the form of `linux/families/<family>/standins.tbl`, kind
-`patch`: `at=<address> prev=<word> old=<word> new=<word> knob=<name>` writes
-the 32-bit instruction `new` at `at` if the word before it is `prev` and the
-word at it `old`. `knob=` is one of the knobs in the mod's `MOD_ENV`. The
-launcher passes the knob on the guest's kernel command line and the stand-in
-writes the row only while it is set and not 0, so switching the mod needs no
-new guest image.
+`patch`: `sig=<words> off=<n> new=<word> knob=<name>` writes the 32-bit
+instruction `new` at the word `off` bytes into the code `sig` names.
+`knob=` is one of the knobs in the mod's `MOD_ENV`. The launcher passes the
+knob on the guest's kernel command line and the stand-in writes the row only
+while it is set and not 0, so switching the mod needs no new guest image.
 
-The addresses are the player's own virtual addresses in the firmware version
-its profile names (`MODEL_FW_VERSION`), the only update setup installs. Any
-other code at the site is left alone, and the stand-in writes `standin <row>:
-not the code the mod was made for ..., left alone` to the player's console log
-(`logs/<model>.log`). `patch_update.py --model <id>` refuses a Linux player:
-nothing is written into its update.
+A row names its site by the player's own instructions there, not by an
+address, so a new update of the player needs no new row as long as that code
+is still in it. `sig=` is a comma-separated list of 32-bit words as the
+player holds them; a `?` is a hex digit the code may have otherwise (the
+offset of a branch, `adrp` or literal load, which moves between builds) and
+`*<n>` is n words of anything. `new=bl@<n>` writes a call to wherever the
+call `n` bytes into the signature goes. When the launcher builds the guest
+image it looks for the signature in the player's executable segments
+(`linux/sites.py`) and puts the row in the guest's table with the address it
+found and the two words before and at it. A signature found other than
+exactly once leaves its row out, with `stand-in <row> left out: ...` on the
+launcher's output, and the player starts without it. The stand-in in turn
+writes a site only while the running player holds those two words there, and
+otherwise logs `standin <row>: not the code the mod was made for ..., left
+alone` to the player's console log (`logs/<model>.log`).
+`patch_update.py --model <id>` refuses a Linux player: nothing is written
+into its update.
 
 ### What a mod author needs per player
 

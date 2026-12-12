@@ -142,6 +142,24 @@ def test_the_az_artwork_reaches_the_app_as_the_player_sent_it(runner):
     assert shown["az2"].getpixel((90, 90))[2] > 180
 
 
+def test_an_az_decks_display_light_goes_out_on_each_change_of_its_bit(runner):
+    def frame(unit, lit):
+        return f"tx {unit} {(bytes(6) + bytes([lit]) + bytes(0x98 - 7)).hex()}"
+    out = run(runner, [frame(1, 1), frame(1, 1), frame(1, 0), frame(1, 1), frame(0, 1)], row="joglcd_xdjaz")
+    assert [line for line in out if " joglit " in line] == ["az2 joglit 1", "az2 joglit 0", "az2 joglit 1",
+                                                            "az1 joglit 1"]
+
+
+def test_an_az_decks_position_goes_out_from_the_frames_that_carry_a_length(runner):
+    def frame(unit, pos, length):
+        return f"tx {unit} {(bytes(0x19) + pos + length + bytes(0x98 - 0x21)).hex()}"
+    length = bytes([2, 26, 0x90, 0x01])
+    out = run(runner, [frame(0, bytes([1, 59, 0xc8, 0x03]), length), "send",
+                       frame(0, bytes([2, 0, 0xdf, 0]), bytes(4)), "send",
+                       frame(1, bytes([0, 0, 0x8c, 0x02]), length), "send"], row="joglcd_xdjaz")
+    assert [line for line in out if " jogpos " in line] == ["az1 jogpos 119968", "az2 jogpos 652"]
+
+
 def test_an_az_artwork_with_a_piece_missing_is_dropped(runner):
     out = run(runner, art_frames(0, 1, jpeg((220, 20, 20)), skip={3}) + ["send"], row="joglcd_xdjaz")
     assert pictures(out) == []

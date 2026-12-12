@@ -246,11 +246,6 @@ static void sh7724_deck_init(MachineState *machine, const Sh7724Deck *deck)
 
     /* The DSP's host port is on area 6, four registers 256 KiB apart. */
     dsp = cdj_c6747_init(sysmem, CDJ_AREA6_PHYS);
-    /* fw 1.13's DSP application idles in a 36-cycle loop at 0xC004CD0C that
-     * polls a flag its interrupt handlers set; a pass touches no bus address
-     * and stores only to its stack (B15 0x11805AE0 at the head). It is about
-     * two thirds of the DSP's cycles during playback. */
-    cdj_c6747_set_idle_loop(0xC004CD0C, 0x11804AE0, 0x11805C00);
     if (deck->dsp_timer_hz) {
         cdj_c6747_set_timer_clock(deck->dsp_timer_hz);
     }

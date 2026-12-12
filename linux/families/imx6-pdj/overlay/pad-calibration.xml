@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- SPDX-License-Identifier: GPL-2.0-or-later
+     The DJS-1000's pad calibration, /root/data/PadCalibration.xml, as its
+     production-line calibration leaves it: each pad's threshold, which the
+     player takes only between 217 and 454. 300 is a value inside that
+     window, not a measured one. -->
+<PadCalibrationData
+    Pad01_Final="300"
+    Pad02_Final="300"
+    Pad03_Final="300"
+    Pad04_Final="300"
+    Pad05_Final="300"
+    Pad06_Final="300"
+    Pad07_Final="300"
+    Pad08_Final="300"
+    Pad09_Final="300"
+    Pad10_Final="300"
+    Pad11_Final="300"
+    Pad12_Final="300"
+    Pad13_Final="300"
+    Pad14_Final="300"
+    Pad15_Final="300"
+    Pad16_Final="300"/>

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * M16C/63 peripherals as the CDJ-900 GUI firmware and the M16C/65 panel MCUs
- * of the i.MX6 players drive them (the two parts share this SFR layout). The
+ * of the i.MX6 players drive them (the same peripherals on both parts). The
  * register layout is the one the firmwares' init code writes: interrupt
  * control registers at 0x40 + vector, DMA channels at 0x180 + 0x10 * n, UARTs
  * at 0x248, 0x258, 0x272, 0x288, 0x298 and 0x2A8 (MR, BRG, TB, C0, C1, RB),
@@ -15,7 +15,8 @@
 #define SFR_SIZE   0x400
 #define RAM_BASE   0x400
 #define RAM_SIZE   0x6C00
-#define F1_PER_FC32 19531   /* f1 = 20 MHz, fC32 = 32.768 kHz / 32 */
+#define FC32_HZ     1024    /* 32.768 kHz / 32 */
+#define M16C63_XIN  20000000
 #define NEVER      UINT64_MAX
 
 #define IC_BASE    0x40
@@ -86,6 +87,8 @@ typedef struct timer {
 struct m16c63 {
     m16c_core *cpu;
     m16c63_ops ops;
+    uint32_t xin_hz;
+    m16c63_clock *clock;
     uint8_t ram[RAM_SIZE];
     uint8_t sfr[SFR_SIZE];
     uint8_t touched[SFR_SIZE];
@@ -99,6 +102,7 @@ struct m16c63 {
 
 static void update_irq(m16c63 *s);
 static void dma_request(m16c63 *s, unsigned dsel);
+static void timer_resync(m16c63 *s, unsigned vec);
 
 static uint64_t now(const m16c63 *s)
 {
@@ -132,6 +136,7 @@ static void bus_ack(void *opaque, unsigned vec)
     m16c63 *s = opaque;
 
     s->ic[vec] &= ~IC_IR;
+    timer_resync(s, vec);
     update_irq(s);
 }
 
@@ -227,12 +232,18 @@ static void crc_snoop(m16c63 *s, uint32_t addr, int write, uint8_t byte)
     }
 }
 
-/* Time for the UART to shift one byte out with its own clock. */
-static uint64_t uart_byte_cycles(const uart *u)
+/* f1 cycles per tick of a count source: f1, f8, f32 or fC32. */
+static unsigned source_div(const m16c63 *s, unsigned source)
 {
-    static const unsigned div[4] = { 1, 8, 32, F1_PER_FC32 };
+    static const unsigned div[3] = { 1, 8, 32 };
 
-    return 8ull * 2 * (u->brg + 1) * div[u->c0 & 3];
+    return source < 3 ? div[source] : m16c63_f1_hz(s) / FC32_HZ;
+}
+
+/* Time for the UART to shift one byte out with its own clock. */
+static uint64_t uart_byte_cycles(const m16c63 *s, const uart *u)
+{
+    return 8ull * 2 * (u->brg + 1) * source_div(s, u->c0 & 3);
 }
 
 static void uart_start_shift(m16c63 *s, unsigned unit, uint64_t start)
@@ -242,7 +253,7 @@ static void uart_start_shift(m16c63 *s, unsigned unit, uint64_t start)
     u->shift_byte = u->tb;
     u->tb_full = 0;
     u->shifting = 1;
-    u->shift_end = start + uart_byte_cycles(u);
+    u->shift_end = start + uart_byte_cycles(s, u);
     if (uart_dsel_tx[unit]) {
         dma_request(s, uart_dsel_tx[unit]);
     }
@@ -290,9 +301,7 @@ uint8_t m16c63_link_clock(m16c63 *s, uint8_t in)
 
 static uint64_t timer_ticks(const m16c63 *s, unsigned n)
 {
-    static const unsigned div[4] = { 1, 8, 32, F1_PER_FC32 };
-
-    return div[s->sfr[timer_mode_reg[n]] >> 6];
+    return source_div(s, s->sfr[timer_mode_reg[n]] >> 6);
 }
 
 static uint16_t timer_reload(const m16c63 *s, unsigned n)
@@ -318,11 +327,43 @@ static void timer_start(m16c63 *s, unsigned n)
     }
 }
 
+/* An underflow while the timer's interrupt request is still pending changes
+ * nothing, so such a timer is not scheduled: the XDJ panels leave timer B2
+ * running on f1 with a reload of 0, which would otherwise stop the core on
+ * every cycle. Once the request is cleared the timer goes on from its next
+ * underflow. */
+static int timer_pending(const m16c63 *s, unsigned n)
+{
+    return s->ic[timer_vec[n]] & IC_IR;
+}
+
+static void timer_resync(m16c63 *s, unsigned vec)
+{
+    for (unsigned n = 0; n < NUM_TIMER; n++) {
+        timer *t = &s->timer[n];
+
+        if (timer_vec[n] != vec || !t->running) {
+            continue;
+        }
+        /* The core's deadline was set without this timer. */
+        m16c_yield(s->cpu);
+        if (t->next_fire > now(s)) {
+            continue;
+        }
+        if (timer_mod(s, n) == 2) {
+            t->running = 0;
+            continue;
+        }
+        t->period = (timer_reload(s, n) + 1ull) * timer_ticks(s, n);
+        t->next_fire += ((now(s) - t->next_fire) / t->period + 1) * t->period;
+    }
+}
+
 static void timer_service(m16c63 *s, unsigned n)
 {
     timer *t = &s->timer[n];
 
-    while (t->running && t->next_fire <= now(s)) {
+    while (t->running && !timer_pending(s, n) && t->next_fire <= now(s)) {
         raise_irq(s, timer_vec[n]);
         if (timer_mod(s, n) == 2) {
             t->running = 0;
@@ -530,6 +571,9 @@ static void sfr_write8(m16c63 *s, uint32_t addr, uint8_t val)
         uint8_t *ic = &s->ic[addr - IC_BASE];
 
         *ic = (val & 0x37) | (*ic & val & IC_IR);
+        if (!(*ic & IC_IR)) {
+            timer_resync(s, addr - IC_BASE);
+        }
         update_irq(s);
         return;
     }
@@ -601,18 +645,33 @@ static void bus_write(void *opaque, uint32_t addr, uint32_t val, unsigned size)
     }
 }
 
-m16c63 *m16c63_new(const uint8_t *flash, uint32_t base, uint32_t size,
-                   const m16c63_ops *ops)
+m16c63 *m16c63_new_clocked(const uint8_t *flash, uint32_t base, uint32_t size,
+                           uint32_t xin_hz, m16c63_clock *clock,
+                           const m16c63_ops *ops)
 {
     m16c63 *s = calloc(1, sizeof(*s));
     m16c_bus bus = { s, bus_read, bus_write, bus_ack };
 
     s->ops = *ops;
+    s->xin_hz = xin_hz;
+    s->clock = clock;
     s->cpu = m16c_new(&bus);
     m16c_map_rom(s->cpu, base, (size + 1023) & ~1023u, flash);
     m16c_map_ram(s->cpu, RAM_BASE, RAM_SIZE, s->ram);
     m16c63_reset(s);
     return s;
+}
+
+/* The /63 has no PLL: f1 is the main clock undivided. */
+static uint32_t m16c63_clock_main(uint32_t xin_hz, const uint8_t *sfr)
+{
+    return xin_hz;
+}
+
+m16c63 *m16c63_new(const uint8_t *flash, uint32_t base, uint32_t size,
+                   const m16c63_ops *ops)
+{
+    return m16c63_new_clocked(flash, base, size, M16C63_XIN, m16c63_clock_main, ops);
 }
 
 void m16c63_free(m16c63 *s)
@@ -624,6 +683,11 @@ void m16c63_free(m16c63 *s)
 m16c_core *m16c63_cpu(m16c63 *s)
 {
     return s->cpu;
+}
+
+uint32_t m16c63_f1_hz(const m16c63 *s)
+{
+    return s->clock(s->xin_hz, s->sfr);
 }
 
 void m16c63_reset(m16c63 *s)
@@ -667,7 +731,7 @@ static uint64_t next_event(const m16c63 *s)
         }
     }
     for (unsigned n = 0; n < NUM_TIMER; n++) {
-        if (s->timer[n].running && s->timer[n].next_fire < due) {
+        if (s->timer[n].running && !timer_pending(s, n) && s->timer[n].next_fire < due) {
             due = s->timer[n].next_fire;
         }
     }

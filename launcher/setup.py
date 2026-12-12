@@ -56,7 +56,8 @@ options:
                          warns about what differs and may not boot
   --music <folder>       the rekordbox USB export to image (re-makes the stick)
   --tracks <folder>      a plain folder of music to image instead, analysed by baken
-  --decks 1|2            --name <deck name>    --djlink on|off   (CDJ-2000NXS2)
+  --decks 1|2            --name <deck name>    (CDJ-2000NXS2)
+  --djlink on|off        Pro DJ Link (CDJ-2000NXS2, CDJ-3000X, XDJ-AZ, XDJ-XZ)
   --audio on|off         sound
   --controller none|<profile>|learn            a MIDI controller (learn: CDJ-2000NXS2)
   --relay-port <port>    the controller relay's TCP port (CDJ-2000NXS2)
@@ -929,21 +930,26 @@ class Setup:
         c["CDJ_DECKS"] = o.decks or con.choose("how many decks?", c["CDJ_DECKS"] or "1", "1", "2")
         name = o.name or con.ask("a name for the deck windows and logs:", c["CDJ_NAME"] or "show")
         c["CDJ_NAME"] = re.sub(r"[^A-Za-z0-9]", "", name) or "show"
-        if o.djlink:
-            c["CDJ_DJLINK"] = _onoff(o.djlink)
-        else:
-            djlink = c["CDJ_DJLINK"] or ("1" if c["CDJ_DECKS"] == "2" else "0")
-            c["CDJ_DJLINK"] = _onoff(con.choose("Pro DJ Link network?", _yesno(djlink), "on", "off"))
+        self._ask_djlink("1" if c["CDJ_DECKS"] == "2" else "0")
         self._ask_sound()
         self._ask_controller(self._profiles(), learn=True)
 
         # Windows reserves whole port ranges for Hyper-V and WSL, and a bind
-        # inside one fails (the relay's TCP port, Pro DJ Link's UDP one).
+        # inside one fails.
         want = int(o.relay or c["CDJ_RELAY_PORT"] or 7202)
         port = host.pick_tcp_port(want)
         c["CDJ_RELAY_PORT"] = str(port)
         if port != want:
             con.warn("TCP %d is reserved or in use here; the controller relay uses %d" % (want, port))
+
+    def _ask_djlink(self, default):
+        con, o, c = self.con, self.o, self.c
+        if o.djlink:
+            c["CDJ_DJLINK"] = _onoff(o.djlink)
+        else:
+            djlink = c["CDJ_DJLINK"] or default
+            c["CDJ_DJLINK"] = _onoff(con.choose("Pro DJ Link network?", _yesno(djlink), "on", "off"))
+        # Windows reserves whole UDP port ranges for Hyper-V and WSL, and a bind inside one fails.
         group_ip, _, group_port = (c["CDJ_GROUP"] or "239.77.77.1:45000").rpartition(":")
         gport = int(group_port or 45000)
         gfree = host.pick_udp_port(gport)
@@ -1017,9 +1023,12 @@ class Setup:
             con.warn("  %s" % self.midi_fix)
 
     def _linux_questions(self):
-        """A Linux player has one window and no Pro DJ Link: sound, and a
-        controller where one is mapped for it (midi/mappings/<controller>-<player>.json)."""
+        """A Linux player has one window: Pro DJ Link where it supports it,
+        sound, and a controller where one is mapped for it
+        (midi/mappings/<controller>-<player>.json)."""
         con, o, c, lay = self.con, self.o, self.c, self.lay
+        if self.model.supports("djlink"):
+            self._ask_djlink("0")
         self._ask_sound()
         mapped = [p for p in self._profiles() if vm.mapping(lay, self.model, p)]
         if mapped:
@@ -1039,6 +1048,9 @@ class Setup:
         if not self.model.is_rig:
             con.info("player       %s" % self.model.title)
             if self.model.is_linux:
+                if self.model.supports("djlink"):
+                    djl = c["CDJ_DJLINK"] or "0"
+                    con.info("Pro DJ Link  %s%s" % (_yesno(djl), " (%s)" % c["CDJ_GROUP"] if djl == "1" else ""))
                 con.info("sound        %s" % _yesno(c["CDJ_AUDIO"] or "1"))
                 ctl = c["CDJ_CONTROLLER"] or "none"
                 con.info("controller   %s%s" % (ctl, " (on the player's panel port)" if ctl != "none" else ""))

@@ -5,10 +5,11 @@
  * DMA channel, the link UART as a clock-synchronous slave with DMA in both
  * directions, the CRC unit watching the receive register, and the ports;
  * and the way the i.MX6 players' panel MCUs do: UART0 as the link slave with
- * a DMA channel each way, and an A/D sweep.
+ * a DMA channel each way, an A/D sweep, and the M16C/65's PLL set up as
+ * they set it.
  * A tiny flash image supplies the main loop and one interrupt handler.
  */
-#include "../m16c63.h"
+#include "../m16c65.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -67,8 +68,8 @@ static void check(const char *name, const char *what, uint64_t got, uint64_t wan
 #define R16(a)    m16c_read(cpu, a, 2)
 
 /* The main loop spins in place; the handler for every vector counts in
- * COUNTER[vector]. */
-static void init(void)
+ * COUNTER[vector]. A main clock of xin_hz makes the chip an M16C/65. */
+static void init_part(uint32_t xin_hz)
 {
     static const m16c63_ops ops = { NULL, uart_tx, port_in, port_out, NULL, adc_in };
     static const uint8_t spin[] = { 0xfe, 0xff };
@@ -95,7 +96,8 @@ static void init(void)
         flash[at + 2] = HANDLER >> 16;
         flash[at + 3] = 0;
     }
-    chip = m16c63_new(flash, FLASH_BASE, FLASH_SIZE, &ops);
+    chip = xin_hz ? m16c65_new(flash, FLASH_BASE, FLASH_SIZE, xin_hz, &ops)
+                  : m16c63_new(flash, FLASH_BASE, FLASH_SIZE, &ops);
     cpu = m16c63_cpu(chip);
     m16c_set_reg(cpu, M16C_INTB, 0xFFD00);
     m16c_set_reg(cpu, M16C_ISP, 0x6000);
@@ -103,6 +105,11 @@ static void init(void)
     memset(tx_count, 0, sizeof(tx_count));
     memset(pins, 0, sizeof(pins));
     W8(COUNTER, 0);
+}
+
+static void init(void)
+{
+    init_part(0);
 }
 
 static void test_timer_mode(void)
@@ -355,6 +362,42 @@ static void test_ports(void)
     check("port", "direction seen by the board", port_dir[4], 0xF0);
 }
 
+/* The panel MCUs' set-up: PLC0 0xA3 (PLL on, multiply by 6, reference
+ * divided by 4) and CM1 0x22 (PLL clock) on a 16 MHz main clock. */
+static void test_pll_clock(void)
+{
+    init();
+    check("M16C/63", "f1", m16c63_f1_hz(chip), 20000000);
+    init_part(16000000);
+    check("M16C/65", "f1 at reset is the main clock", m16c63_f1_hz(chip), 16000000);
+    W8(0x1C, 0xA3);
+    W8(0x07, 0x22);
+    check("M16C/65", "f1 from the PLL", m16c63_f1_hz(chip), 24000000);
+    W8(0x57, 5);                                /* TA2 interrupt, level 5 */
+    W8(0x338, 0xC0);                            /* TA2: timer mode, fC32 */
+    W16(0x32A, 0);
+    W8(0x320, 0x04);
+    m16c63_run(chip, 24000000 / 1024 * 3 + 100);
+    check("M16C/65", "fC32 ticks every f1 / 1024", R8(COUNTER), 3);
+}
+
+/* A timer left running with a reload of 0 and its request pending, as the
+ * XDJ panels leave timer B2, costs nothing until the request is cleared;
+ * then it interrupts again. */
+static void test_pending_timer(void)
+{
+    init();
+    W8(0x5C, 0);                                /* TB2 interrupt, level 0 */
+    W8(0x33D, 0x00);                            /* TB2: timer mode, f1 */
+    W16(0x334, 0);
+    W8(0x320, 0x80);
+    m16c63_run(chip, 100000);
+    check("TB2 reload 0", "request pending", R8(0x5C) & 0x08, 0x08);
+    W8(0x5C, 5);                                /* clear it, level 5 */
+    m16c63_run(chip, 200);
+    check("TB2 reload 0", "interrupts again once cleared", R8(COUNTER) > 0, 1);
+}
+
 int main(void)
 {
     test_timer_mode();
@@ -366,6 +409,8 @@ int main(void)
     test_ad_sweep();
     test_crc();
     test_ports();
+    test_pll_clock();
+    test_pending_timer();
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

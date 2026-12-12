@@ -8,8 +8,9 @@ by its first words and patched in place, so MAIN stays the same length and the
 section is re-encoded the way patch_main does it.
 
 A mod is a list of word edits and some code. Each edit names a 32-bit word of
-the program by its address in the DSP's memory and the stock word it holds;
-the code is placed at fixed addresses inside the program's own erased run.
+the program by the program's own words around it (DspEdit), or by its address
+in the DSP's memory, and the stock word it holds; the code is placed at fixed
+addresses inside the program's own erased run.
 The image is taken as it comes:
 
   an edit whose word is neither the stock word nor the new one means the
@@ -91,6 +92,9 @@ class DspProfile(_C6xProgram, collections.namedtuple('DspProfile', 'load length 
     def address(self, blob, offset):
         return self.load + offset
 
+    def spans(self, blob):
+        return [(0, len(blob), self.load)]
+
     def references(self, blob, lo, hi):
         return references(blob, self.load, lo, hi)
 
@@ -128,6 +132,9 @@ class DspTable(_C6xProgram, collections.namedtuple('DspTable', 'head length cave
             if at <= offset < at + size:
                 return load + offset - at
         raise sigpatch.NotApplied('offset %#x of the boot table is no section byte' % offset)
+
+    def spans(self, blob):
+        return [(at, size, load) for load, at, size in sections(blob)]
 
     def references(self, blob, lo, hi):
         return sorted(set(ref for load, at, size in sections(blob)
@@ -199,10 +206,28 @@ class DspShiProfile(collections.namedtuple('DspShiProfile', 'head length seg_cou
         return shi_references(shi_words(blob, data_off, count), lo, hi)
 
 
+# A word edit at a place of the program found by its code.
+# sig   the words around the word (sigpatch.word_signature), the edited words
+#       of the mod left out (*1) so that a patched program still holds it;
+#       found exactly once in the program
+# off   bytes from the start of sig to the word
+# old   the stock word
+# new   the word written, or a DspBranch
+DspEdit = collections.namedtuple('DspEdit', 'sig off old new')
+
+# A b or callp into the mod's code, written where the edit's word is found:
+# `base` holds the opcode, unit and p-bit, and the 21-bit displacement, in
+# words from the edited word's fetch packet, goes to `target`.
+DspBranch = collections.namedtuple('DspBranch', 'base target')
+
+
+def branch_word(branch, pc):
+    return branch.base | ((branch.target - (pc & ~(FETCH_PACKET - 1))) >> 2 & 0x1FFFFF) << 7
+
 # what          human name, printed by --list
 # target        'dsp'
-# fw_versions   the MAIN version strings the addresses were read from
-# edits         ((address, stock word, new word), ...)
+# fw_versions   the MAIN version strings the mod was made on
+# edits         (DspEdit, ...) or ((address, stock word, new word), ...)
 # code          ((address, (word, ...) or the name of an assembled dsp_<name>.s), ...)
 #               placed in the profile's free run or cave
 DspMod = collections.namedtuple('DspMod', 'what target fw_versions edits code')
@@ -213,6 +238,65 @@ EDGE = 512
 # a pair of constants (mvk, mvkh) written to one register this close together
 # is read as one address
 PAIR_WINDOW = 16
+
+
+# A loop of the DSP program MAIN carries, found by its own code: the main loop
+# the machine skips while the program only polls (launcher/sites.py).
+# program  the program's first words, which find it in MAIN (sigpatch.word_signature)
+# load     the DSP address a flat program is copied to; None for a TI boot
+#          table, whose sections say where each part goes
+# sig      the loop's words, the same way; a ? digit for what moves between
+#          builds (branch displacements, data offsets)
+# off      bytes from the start of sig to the loop's head
+# stack    (lo, hi): the range the stack pointer stays in during a pass
+DspLoop = collections.namedtuple('DspLoop', 'program load sig off stack')
+
+# A data address of the same program, read from the mvk / mvkh pair that builds
+# it in a place found by its code. program, load and sig as DspLoop's, sig with
+# the pair's constants left out; at is the byte offset of the mvk in sig, the
+# mvkh the word after it.
+DspAddress = collections.namedtuple('DspAddress', 'program load sig at')
+
+
+def program_spans(data, program, load):
+    """(offset in `data`, bytes, DSP address) of each part of the DSP program
+    whose first words are `program`; NotApplied unless it is found once."""
+    want, mask = sigpatch.word_signature(program)
+    starts = sigpatch.masked_hits(data, want, mask, step=4)
+    if len(starts) != 1:
+        raise sigpatch.NotApplied('the DSP program was found %d times' % len(starts))
+    start = starts[0]
+    if load is None:
+        return [(start + at, size, load) for load, at, size in sections(data[start:])]
+    return [(start, len(data) - start, load)]
+
+
+def loop_head(data, loop):
+    """The DSP address of `loop`'s head in the MAIN image `data`; NotApplied
+    unless the program and the loop in it are each found exactly once."""
+    spans = program_spans(data, loop.program, loop.load)
+    return code_address(data, spans, loop.sig, 'the DSP loop') + loop.off
+
+
+def built_address(data, place):
+    """The address the mvk / mvkh pair of `place` (a DspAddress) builds."""
+    spans = program_spans(data, place.program, place.load)
+    pc = code_address(data, spans, place.sig, 'the code that builds a DSP address') + place.at
+    at = next(at + pc - load for at, size, load in spans if load <= pc < load + size)
+    low, high = struct.unpack_from('<II', data, at)
+    return (high >> 7 & 0xFFFF) << 16 | (low >> 7 & 0xFFFF)
+
+
+def code_address(data, spans, sig, what):
+    """The DSP address of the one place in `spans` ((offset in `data`, bytes,
+    DSP address) of each part of a program) that holds the words `sig`;
+    NotApplied when there is not exactly one."""
+    want, mask = sigpatch.word_signature(sig)
+    hits = [load + hit - at for at, size, load in spans
+            for hit in sigpatch.masked_hits(data, want, mask, at, at + size, 4)]
+    if len(hits) != 1:
+        raise sigpatch.NotApplied('%s was found %d times' % (what, len(hits)))
+    return hits[0]
 
 
 def find_blob(data, profile):
@@ -377,6 +461,22 @@ def references(blob, load, lo, hi):
     return sorted(set(hits))
 
 
+def edit_words(profile, blob, mod):
+    """(address, stock word, new word) of each edit of `mod` in the program
+    `blob`; NotApplied when the place of one is not found exactly once."""
+    words = []
+    for edit in mod.edits:
+        if isinstance(edit, DspEdit):
+            addr = code_address(blob, profile.spans(blob), edit.sig, 'the place of an edit') + edit.off
+            new = branch_word(edit.new, addr) if isinstance(edit.new, DspBranch) else edit.new
+            words.append((addr, edit.old, new))
+        elif len(edit) == 3:
+            words.append(tuple(edit))
+        else:
+            words.append(((edit[0], edit[1]),) + tuple(edit[2:]))
+    return words
+
+
 def patch(profile, data, mods, names, tag='dsppatch', report=None, spans=None, blob_path=None):
     """Apply mods[name] for each name in names to data (a MAIN image). A mod
     that cannot go in is left out and the others still go in; `report`, when
@@ -417,8 +517,7 @@ def patch(profile, data, mods, names, tag='dsppatch', report=None, spans=None, b
         already); NotApplied when the mod cannot go in."""
         room = profile.room()
         writes, pieces, here = [], [], 0
-        for edit in mod.edits:
-            addr, old, new = edit if len(edit) == 3 else ((edit[0], edit[1]),) + tuple(edit[2:])
+        for addr, old, new in edit_words(profile, blob, mod):
             if word(addr) == new:
                 here += 1
             elif word(addr) == old:

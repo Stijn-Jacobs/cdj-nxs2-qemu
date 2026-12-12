@@ -307,13 +307,28 @@ class FaceArt(ART.Art):
     # -- the keys of a panel with backlit rubber keys ------------------------------
 
     def _k_soft(self, p, key, lit, down):
-        """A backlit rubber key: dark, its legend and its edge in its light."""
+        """A backlit rubber key: dark, its legend and its edge in its light.
+        Lit, the edge is a broad band whose light bleeds into the rubber."""
         x0, y0, x1, y1 = key.box
         r = min(3, (y1 - y0) / 4)
-        p.rrect((x0 - 1, y0 - 1, x1 + 1, y1 + 2), r + 1, fill=(0, 0, 0))
-        p.gradient(key.box, (46, 47, 50) if not down else (20, 20, 22), (16, 16, 18), radius=r)
-        self._led_outline(p, (x0 + 0.6, y0 + 0.6, x1 - 0.6, y1 - 0.6), r, key.color, lit, 1.2)
+        edge = (x0 + 0.6, y0 + 0.6, x1 - 0.6, y1 - 0.6)
+        p.rrect((x0 - 1, y0 - 1, x1 + 1, y1 + 2), r + 1, fill=self._gap(key.color, lit))
+        top, bottom = (46, 47, 50) if not down else (20, 20, 22), (16, 16, 18)
+        if lit:
+            top, bottom = ART._mix((30, 31, 34), key.color, 0.1), ART._mix(bottom, key.color, 0.12)
+        p.gradient(key.box, top, bottom, radius=r)
+        if lit:
+            band = lambda d, c: d.rounded_rectangle(p.b(edge), radius=p.n(r), outline=c, width=p.w(3))
+            p.glow(edge, band, key.color, 2, 1.0)
+            p.glow(edge, band, key.color, 1.8, 0.8, over=True)
+        self._led_outline(p, edge, r, key.color, lit, 2.6 if lit else 1.2)
         self._legend(p, key, (x0 + x1) / 2, (y0 + y1) / 2 + (0.6 if down else 0), lit)
+
+    @staticmethod
+    def _gap(color, lit):
+        """The gap round a key in the panel: black, or with the key lit, its
+        light coming through."""
+        return ART._mix((0, 0, 0), color, 0.4) if lit else (0, 0, 0)
 
     def _k_slide(self, p, key, lit, down):
         """A slide switch: a dark slot along its long side, the thumb at its stop."""
@@ -342,10 +357,16 @@ class FaceArt(ART.Art):
         faint in it."""
         x0, y0, x1, y1 = key.box
         r = min(2.4, (y1 - y0) / 4)
-        p.rrect((x0 - 1, y0 - 1, x1 + 1, y1 + 2), r + 1, fill=(0, 0, 0))
+        p.rrect((x0 - 1, y0 - 1, x1 + 1, y1 + 2), r + 1, fill=self._gap(key.color, lit))
         if lit:
-            p.glow(key.box, lambda d, c: d.rounded_rectangle(p.b(key.box), radius=p.n(r), fill=c), key.color, 3, 0.7)
-            p.gradient(key.box, ART._mix(key.color, (255, 255, 255), 0.35), key.color, radius=r)
+            # Saturated through and through, deepest at its edges, and
+            # spilling its colour round it.
+            p.glow(key.box, lambda d, c: d.rounded_rectangle(p.b(key.box), radius=p.n(r), fill=c),
+                   ART._mix(key.color, (255, 60, 0), 0.3), 3, 1.0)
+            p.rrect(key.box, r, fill=ART._mix(key.color, (160, 40, 0), 0.3))
+            inner = (x0 + 2.2, y0 + 1.8, x1 - 2.2, y1 - 1.8)
+            p.glow(inner, lambda d, c: d.rounded_rectangle(p.b(inner), radius=p.n(r), fill=c),
+                   key.color, 1.5, 1.0, over=True)
             ink = ART._mix(key.color, (0, 0, 0), 0.75)
         else:
             p.gradient(key.box, ART._dim(key.color, 0.3 if not down else 0.18), ART._dim(key.color, 0.14), radius=r)
@@ -460,6 +481,17 @@ class FaceArt(ART.Art):
                    bold=True)
 
 
+def _led_shade(rgb):
+    """The screen colour of an LED the player drives at `rgb` (PWM duty, 0-255
+    a channel). Duty is linear light and screen values are sRGB, so a dim LED
+    shows brighter than its bytes: the XDJ-AZ's empty pads at (8, 11, 4), about
+    4% duty, glow as a faint border instead of black. The hue is kept by
+    scaling all three channels by the brightest one's correction."""
+    peak = max(rgb) / 255
+    shown = 12.92 * peak if peak <= 0.0031308 else 1.055 * peak ** (1 / 2.4) - 0.055
+    return tuple(min(255, round(v * shown / peak)) for v in rgb)
+
+
 def _colour(c):
     """A layout.py colour name, or [r, g, b]."""
     return tuple(c) if isinstance(c, (list, tuple)) else getattr(L, c.upper())
@@ -473,6 +505,8 @@ MATERIALS = {
     "charcoal": ((26, 26, 28), 8, False, 2),
     # The same panel where a bright reflection lies across part of it.
     "satin": ((27, 27, 29), 52, False, 3),
+    # The XDJ-AZ's deck bays: as satin, nearer black, the reflection fainter.
+    "black satin": ((22, 22, 24), 42, False, 3),
     "gunmetal": ((36, 37, 39), 30, False, 0),
     "brushed": ((11, 11, 12), 64, True, 0),
     "hairline": ((20, 20, 21), 40, "across", 0),
@@ -481,6 +515,17 @@ MATERIALS = {
     # A perforated grille: dark, with a fine grid of raised dots.
     "dotted": ((20, 20, 22), 10, False, 0),
 }
+
+
+def _toward_light(w, h, away, facing):
+    """A w x h fill from `away` at the upper left to `facing` at the lower
+    right, most of the way dark: a slope lit across from the light."""
+    n = 64
+    img = Image.new("L", (n, n))
+    img.putdata([round(255 * ((i % n + i // n) / (2 * n - 2)) ** 2) for i in range(n * n)])
+    img = img.resize((w, h), Image.BILINEAR)
+    return Image.merge("RGB", [img.point(lambda v, a=a, b=b: round(a + (b - a) * v / 255))
+                               for a, b in zip(away, facing)]).convert("RGBA")
 
 
 # A metal platter's finish: the grey its spun lobes soften towards.
@@ -823,7 +868,7 @@ class ConsoleArt(FaceArt):
         rgb = tuple(rgb)
         k = (c.name, rgb, down)
         if k not in self._sprites:
-            key = dataclasses.replace(self.keys[c.name], color=rgb if any(rgb) else _colour(c.color or "white"))
+            key = dataclasses.replace(self.keys[c.name], color=_led_shade(rgb) if any(rgb) else _colour(c.color or "white"))
             p = Painter(self.key_box(key), self.scale, self.narrow)
             self._key(p, key, "live", any(rgb), down)
             self._sprites[k] = (p.finish(), p.px)
@@ -900,8 +945,17 @@ class ConsoleArt(FaceArt):
 
     def _jog_well(self, p, c):
         """The jog's surround: a dark well and its ring of light ports, or for
-        the newer rim the shallow dish the panel dips into round it."""
+        the newer rim the shallow dish the panel dips into round it, or round
+        a lipped rim a deep well, its wall in shadow along the upper left and
+        facing the light along the lower right."""
         cx, cy, r = c.at
+        if c.lip:
+            dish = r * 1.072
+            p.circle(cx, cy, dish + 0.8, fill=(58, 59, 62))
+            p._paste(lambda w, h: _toward_light(w, h, (2, 2, 3), (112, 112, 116)),
+                     (cx - dish, cy - dish, cx + dish, cy + dish), ellipse=True)
+            p.circle(cx, cy, r * 1.025, fill=(2, 2, 3))
+            return
         if self._rimmed(c):
             dish = r * 1.035
             p.circle(cx, cy, dish + 0.8, fill=(58, 59, 62))
@@ -1170,7 +1224,7 @@ class ConsoleArt(FaceArt):
             p.circle(cx, cy, r * (1 - c.edge), fill=(6, 6, 7))
             out = r * (1 - c.edge) - r * 0.006
         elif c.lip:
-            out = r * 0.985
+            out = r * 0.993
         else:
             p.chrome(cx, cy, r - 0.4, tint=(-52, -52, -50), lobes=1, spin=10)
             p.circle(cx, cy, r * 0.966, fill=(6, 6, 7))
@@ -1182,7 +1236,7 @@ class ConsoleArt(FaceArt):
         if not c.recessed:
             # The band slopes up to its outer edge: its upper left faces the
             # light, its right turns away from it.
-            for lo, hi, ink, strength in ((-175, -95, (255, 255, 255), 0.22), (-40, 40, (0, 0, 0), 0.35)):
+            for lo, hi, ink, strength in ((-175, -95, (255, 255, 255), 0.34), (-40, 40, (0, 0, 0), 0.35)):
                 p.glow((cx - out, cy - out, cx + out, cy + out),
                        lambda d, col, lo=lo, hi=hi: d.pieslice(p.c(cx, cy, out), lo, hi, fill=col),
                        ink, (out - inner) * 0.6, strength, over=True)
@@ -1201,11 +1255,15 @@ class ConsoleArt(FaceArt):
                 self._bump(p, x, y, a, half_len * 1.04, half_wid * 1.04, (30, 30, 32), (30, 30, 32))
                 self._bump(p, x, y + depth * 0.07, a, half_len * 0.95, half_wid * 0.95, (56, 56, 59), (122, 122, 126))
             else:
-                # Domes on the upper left catch the light, those on the right
-                # turn away from it.
-                light = round(c.dome_light * (0.28 + 0.72 * self._facing(a) ** 2))
-                self._bump(p, x, y + depth * 0.04, a, half_len * 1.08, half_wid * 1.06, (14, 14, 15), (18, 18, 19))
-                self._bump(p, x, y, a, half_len, half_wid, (50, 50, 52), (light,) * 2 + (light + 4,))
+                # Domes on the upper left catch the light, those on the lower
+                # right less, and those across the light least: a dome's top
+                # lies along the band. Each one's highlight sits on its side
+                # towards the light and its far flank falls into shadow.
+                facing = self._facing(a) * 2 - 1
+                light = round(c.dome_light * (0.24 + 0.76 * facing ** 2 * (1 if facing > 0 else 0.45)))
+                self._bump(p, x + depth * 0.035, y + depth * 0.045, a, half_len * 1.08, half_wid * 1.06,
+                           (10, 10, 11), (14, 14, 15))
+                self._bump(p, x, y, a, half_len, half_wid, (34, 34, 36), (light,) * 2 + (light + 4,), (-0.2, -0.26))
             # A short radial row of studs between each pair of domes.
             b = math.radians((i + 0.5) * step + phase - 90)
             for f in (0.27, 0.73):
@@ -1245,8 +1303,8 @@ class ConsoleArt(FaceArt):
             else:
                 # A polished bevel round the vinyl: bright where it faces up,
                 # dark along the bottom.
-                p.chrome(cx, cy, top + r * 0.018, tint=(10, 10, 12), lobes=1, spin=235)
-                p.gradient((cx - top, cy - top, cx + top, cy + top), (26, 26, 28), (10, 10, 11), ellipse=True)
+                p.chrome(cx, cy, top + r * 0.008, tint=(-20, -20, -18), lobes=1, spin=235)
+                p.gradient((cx - top, cy - top, cx + top, cy + top), (17, 17, 19), (6, 6, 7), ellipse=True)
             grooves = Image.new("RGBA", p.img.size, (0, 0, 0, 0))
             d = ImageDraw.Draw(grooves)
             pitch = max(1.0, 3.0 / self.scale)
@@ -1261,7 +1319,7 @@ class ConsoleArt(FaceArt):
             box = (cx - top, cy - top, cx + top, cy + top)
             # The grooves throw the light back in a bow tie: a broad bright
             # wedge towards the light, a fainter one opposite.
-            sheen = ((-130, -70, 0.2), (50, 110, 0.12)) if silver else ((-170, -120, 0.34), (10, 60, 0.26))
+            sheen = ((-130, -70, 0.2), (50, 110, 0.12)) if silver else ((-170, -120, 0.28), (10, 60, 0.12))
             for lo, hi, strength in sheen:
                 p.glow(box, lambda d, col, lo=lo, hi=hi: d.pieslice(p.c(cx, cy, top * 0.96), lo, hi, fill=col),
                        (255, 255, 255), top * 0.12, strength, over=True)

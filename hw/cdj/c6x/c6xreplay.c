@@ -25,9 +25,9 @@
  * CDJ-2000's hook on its control register 9 routine does in the machine; without
  * it the replay runs the routine's instructions and stops on one the core lacks.
  *
- * REPLAY_IDLE arms the core's busy-wait skip the way the machine does: 1 is
- * the NXS2's (head 0x80076F00, stack 0x008AC668..0x008BC670), or give the
- * head, stack range and bus-read flag as <head>:<stack_lo>:<stack_hi>[:<reads>].
+ * REPLAY_IDLE arms the core's busy-wait skip the way the machine does: the
+ * head, stack range and bus-read flag as <head>:<stack_lo>:<stack_hi>[:<reads>],
+ * the value of the machine's idle knob in the recorded run.
  * The recording machine ran with it, so the core stops exactly at the
  * recorded skips, and the replay then pays the same idle-tracking cost the
  * machine pays, which it otherwise does not.
@@ -59,7 +59,7 @@ static uint64_t n_read, n_write, bad_write, n_hash, bad_hash, n_irq, n_store, n_
 static uint64_t write_hash = 1469598103934665603ull;
 static int stop_now;
 static uint64_t n_steps, step_hist[64];     /* c66x_step calls by log2 budget */
-static unsigned long idle_head = 0x80076F00, idle_lo = 0x008AC668, idle_hi = 0x008BC670;
+static unsigned long idle_head, idle_lo, idle_hi;
 static int replay_idle, idle_reads;
 static uint32_t return_at;
 
@@ -269,9 +269,12 @@ int main(int argc, char **argv)
     const char *ra = getenv("REPLAY_RETURN_AT");
     return_at = ra ? strtoul(ra, NULL, 0) : 0;
     const char *ie = getenv("REPLAY_IDLE");
-    replay_idle = ie && strcmp(ie, "0");
-    if (replay_idle && strcmp(ie, "1"))
-        sscanf(ie, "%lx:%lx:%lx:%d", &idle_head, &idle_lo, &idle_hi, &idle_reads);
+    if (ie && strcmp(ie, "0") &&
+        sscanf(ie, "%lx:%lx:%lx:%d", &idle_head, &idle_lo, &idle_hi, &idle_reads) < 3) {
+        fprintf(stderr, "REPLAY_IDLE: want <head>:<stack_lo>:<stack_hi>[:<reads>], not %s\n", ie);
+        return 2;
+    }
+    replay_idle = idle_head != 0;
     uint64_t idle_stuck = 0;
     const char *we = getenv("REPLAY_WINDOW");
     uint64_t win = we ? strtoull(we, NULL, 0) : 0, win_end = win, win_exec0 = 0;

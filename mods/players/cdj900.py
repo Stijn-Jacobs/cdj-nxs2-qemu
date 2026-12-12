@@ -2,7 +2,7 @@
 """What the CDJ-900's mods share: the shape of its MAIN image (v4.32)."""
 from sigpatch import ImageProfile
 
-from players import cdj2000nxs2
+from players import cdj2000, cdj2000nxs2
 
 # MAIN is unpacked to DRAM at 0x04000000 and runs from there.
 MAIN_PROFILE = ImageProfile(
@@ -14,3 +14,6 @@ MAIN_PROFILE = ImageProfile(
 # this image's slot and MAC buffer (launcher/sites.py).
 LAUNCHER = dict(sr_save_slot=cdj2000nxs2.LAUNCHER['sr_save_slot'],
                 own_mac=cdj2000nxs2.LAUNCHER['own_mac'])
+
+# The DSP program is the CDJ-2000's byte for byte.
+DSP_IDLE = cdj2000.DSP_IDLE
