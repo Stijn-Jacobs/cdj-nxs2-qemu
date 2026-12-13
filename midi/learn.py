@@ -197,7 +197,7 @@ def capture_bursts(ports, seconds, gap):
     """Split a capture window into one burst per control, on the silences.
 
     `learn` asks you to press ENTER between controls. That needs a terminal
-    on stdin, which an agent driving this from a tool call does not have. So
+    on stdin, which a run started by another program does not have. So
     this mode segments on the pauses instead: touch a control, pause, touch
     the next. Anything separated by more than `gap` seconds of silence is a
     different control.

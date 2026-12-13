@@ -19,7 +19,7 @@ switched on for another player (in `cdj.conf` or the environment) is left off.
 | [`gate_cue`](../mods/gate_cue/README.md) | Gate Cue, CDJ-3000 style: from pause, a hot cue pad plays only while held and letting go returns to the cue. |
 | [`beat_jump_long`](../mods/beat_jump_long/README.md) | Long beat jumps, CDJ-3000 style: the 2 and 4 beat jump keys jump 32 and 64 beats. |
 | [`key_shift`](../mods/key_shift/README.md) | Key shift, CDJ-3000 style: hold MASTER TEMPO and press pad A or B to move the key a semitone down or up, pad C to reset, while the tempo stays put. |
-| [`cdj3000x`](../mods/cdj3000x/README.md) | Experimental. Serato DJ Pro sees the deck as a CDJ-3000X and shows its browse list, detail waveform, beat boxes and key on it. |
+| [`serato`](../mods/serato/README.md) | Experimental. Serato DJ Pro sees the deck as a CDJ-3000X and shows its browse list, detail waveform, beat boxes and key on it. |
 
 **XDJ-700**
 
@@ -171,7 +171,7 @@ in both (idle, the browser, a cued track, the menus), and passes when the image
 matches stock outside the `--allow` regions the change is meant to touch:
 
 ```sh
-python scripts/test/mod_check.py --model cdj900nxs my_main.bin /tmp/check \
+python scripts/dev/test/mod_check.py --model cdj900nxs my_main.bin /tmp/check \
     --allow 131,144,662,262
 ```
 
@@ -202,7 +202,7 @@ routine, keyed by the routine's name, whose knob is `CDJ_MAIN_<NAME>` or
 `CDJ_GUI_<NAME>` (list them all in `MOD_ENV`, joined by `+`). What a mod finds
 in the firmware by signature and needs only for itself stays in its own
 `patch.py`. What several mods of one player share lives in
-`mods/players/<player>.py`, where each mod imports it from: the image profile,
+`players/<player>/firmware.py`, where each mod imports it from: the image profile,
 a hook site two mods sit on (both are then called from one stub at that site),
 and an address more than one mod imports (`malloc`, `free`, the tick word, the
 UDP send wrapper, ...). Words a mod's routines hand each other at the end of
@@ -267,7 +267,7 @@ into its update.
 
 The version column is the firmware a player's mods were verified against;
 `patch_update.py` refuses another one without `--force-version`. Each player's
-shared firmware addresses and image profile are in `mods/players/<player>.py`.
+shared firmware addresses and image profile are in `players/<player>/firmware.py`.
 
 ### Finding room for a routine
 
@@ -337,5 +337,5 @@ python3 mods/patch_main.py --model cdj850 --flash extract/cdj850/flash_cdj850.bi
 ```
 
 The last line patches an installed flash image for the emulator to boot
-instead of a real update. `python3 -m pytest tests/test_cdj850_mods.py` runs a
+instead of a real update. `python3 -m pytest tests/mods/test_cdj850_mods.py` runs a
 player's mod tests, which include a live boot under `-icount`.

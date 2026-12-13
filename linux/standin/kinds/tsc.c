@@ -17,6 +17,8 @@
  *   period=<us>             between samples while pressed (default 10000)
  *   min_down=<n>            pressed samples a tap lasts at least (default 5)
  * The set-up ioctls are taken; one that reads is answered with zeros.
+ * A framelink row with touch= takes the same args and samples, for a player
+ * whose panel MCU has the touch panel's counts in its frame.
  */
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -41,7 +43,7 @@ struct axis {
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static StandinDev *dev;
 static struct axis ax[2];
-static uint8_t sample[6];
+static uint8_t sample[STANDIN_TOUCH_SAMPLE];
 static unsigned read_down;      /* pressed samples the player has read */
 static int tablet_started;
 
@@ -163,27 +165,42 @@ static void *tablet_thread(void *arg)
     return NULL;
 }
 
-static void tsc_open(StandinDev *d)
+void standin_touch_start(const StandinRow *row)
 {
     char screen[32];
     pthread_t t;
 
-    if (standin_arg(d->row, "screen", screen, sizeof(screen))) {
+    if (standin_arg(row, "screen", screen, sizeof(screen))) {
         sscanf(screen, "%ux%u", &ax[0].pixels, &ax[1].pixels);
     }
-    parse_axis(d->row, "x", &ax[0]);
-    parse_axis(d->row, "y", &ax[1]);
+    parse_axis(row, "x", &ax[0]);
+    parse_axis(row, "y", &ax[1]);
     if (!ax[0].pixels || !ax[1].pixels) {
-        standin_log("standin %s: no screen=<w>x<h>, so no touches\n", d->row->path);
+        standin_log("standin %s: no screen=<w>x<h>, so no touches\n", row->path);
         return;
     }
+    if (!tablet_started) {
+        tablet_started = 1;
+        pthread_create(&t, NULL, tablet_thread, (void *)row);
+    }
+}
+
+void standin_touch_sample(uint8_t *out)
+{
+    pthread_mutex_lock(&lock);
+    memcpy(out, sample, sizeof(sample));
+    if (sample[0]) {
+        read_down++;
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+static void tsc_open(StandinDev *d)
+{
     pthread_mutex_lock(&lock);
     dev = d;
     pthread_mutex_unlock(&lock);
-    if (!tablet_started) {
-        tablet_started = 1;
-        pthread_create(&t, NULL, tablet_thread, (void *)d->row);
-    }
+    standin_touch_start(d->row);
 }
 
 static int tsc_ioctl(StandinDev *d, unsigned long req, void *arg)
@@ -198,20 +215,16 @@ static int tsc_ioctl(StandinDev *d, unsigned long req, void *arg)
 
 static ssize_t tsc_read(StandinDev *d, int fd, void *buf, size_t n)
 {
-    uint8_t drain[64];
+    uint8_t drain[64], now[STANDIN_TOUCH_SAMPLE];
 
     (void)d;
     while (recv(fd, drain, sizeof(drain), MSG_DONTWAIT) > 0) {
     }
-    if (n > sizeof(sample)) {
-        n = sizeof(sample);
+    if (n > sizeof(now)) {
+        n = sizeof(now);
     }
-    pthread_mutex_lock(&lock);
-    memcpy(buf, sample, n);
-    if (sample[0]) {
-        read_down++;
-    }
-    pthread_mutex_unlock(&lock);
+    standin_touch_sample(now);
+    memcpy(buf, now, n);
     return n;
 }
 

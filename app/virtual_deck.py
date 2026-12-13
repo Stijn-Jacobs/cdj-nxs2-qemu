@@ -171,7 +171,11 @@ class App:
             screen = Screen(RfbClient(args.vnc_host, args.vnc_base + n, f"deck{n}",
                                       port_file), frames)
             if console:
-                self.decks.append(ConsoleView(self.face, n, self.face.tag, self.relay, screen, self._hover))
+                jogs = {}
+                for spec in args.jog_screen:
+                    deck, _, port = spec.partition("=")
+                    jogs[int(deck)] = RfbClient(args.vnc_host, int(port), f"jog{deck}")
+                self.decks.append(ConsoleView(self.face, n, self.face.tag, self.relay, screen, self._hover, jogs))
             elif self.face:
                 self.decks.append(FaceDeckView(self.face, n, tag, self.relay, screen, self._hover))
             else:
@@ -577,7 +581,7 @@ def parse_args(argv=None):
     ap.add_argument("--model", default=os.environ.get("CDJ_APP_MODEL", NXS2),
                     choices=[NXS2] + FACE.available() + FACE.consoles(),
                     help="the player to draw: the NXS2, or one with a face file "
-                         "in app/faces/ (env CDJ_APP_MODEL)")
+                         "in players/ (env CDJ_APP_MODEL)")
     ap.add_argument("--panel-port", type=int, default=int(os.environ.get("CDJ_PANEL_KEYSOCK", "0") or 0),
                     help="an older player's panel key port, where its keys go "
                          "(env CDJ_PANEL_KEYSOCK)")
@@ -595,6 +599,9 @@ def parse_args(argv=None):
                     default=int(os.environ.get("CDJ_APP_VNC_BASE", "5920")),
                     help="deck N's screen is on VNC port <base>+N "
                          "(env CDJ_APP_VNC_BASE)")
+    ap.add_argument("--jog-screen", action="append", default=[], metavar="DECK=PORT",
+                    help="deck DECK's on-jog display is the LCD its own MCU "
+                         "draws, on VNC port PORT (repeatable)")
     ap.add_argument("--frame-dir", default=os.environ.get("CDJ_APP_FRAME_DIR", ""),
                     help="where the display boards write cdj-lcd-<tag>.bin "
                          "(GUI_DISPLAY=vnc; env CDJ_APP_FRAME_DIR); without it "

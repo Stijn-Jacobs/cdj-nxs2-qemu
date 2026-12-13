@@ -234,8 +234,11 @@ int close(int fd)
     }
     if (d) {
         standin_log("standin close %s (reads %u writes %u)\n", d->row->path, d->reads, d->writes);
-        real(d->peer);
         standin_devs[fd] = NULL;
+        if (d->kind->close) {
+            d->kind->close(d);
+        }
+        real(d->peer);
         free(d);
     }
     return real(fd);

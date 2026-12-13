@@ -388,7 +388,7 @@ def main():
                     help="print every change in MAIN's frames to the panel "
                          "micro -- for decoding the NXS2's own lamps")
     ap.add_argument("--face", default=None,
-                    help="the player's face in app/faces/, whose measured lamps "
+                    help="the player's face in players/, whose measured lamps "
                          "the LEDs mirror (default: the NXS2's)")
     args = ap.parse_args()
 

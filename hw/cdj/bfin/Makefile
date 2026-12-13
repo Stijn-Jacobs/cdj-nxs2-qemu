@@ -56,7 +56,7 @@ check: $(O)/gdb_test $(O)/byteops_test $(O)/trace_test $(O)/flash_test $(O)/spor
 	$(O)/clock_test
 	$(O)/watchdog_test
 	$(O)/ppi_delay_test
-	python3 $(CURDIR)/../../../scripts/debug/bfin_trace_test.py
+	cd $(CURDIR)/../../.. && python3 -m pytest -q -p no:cacheprovider tests/scripts/test_bfin_trace.py
 	$(O)/byteops_test
 
 # tests/gdb_prog.h is checked in; this regenerates it from gdb_prog.s.

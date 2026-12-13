@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The firmware addresses the launcher pokes while it runs a player.
 
-Each player's module (mods/players/<model>.py) names them in LAUNCHER, as
+Each player's module (players/<model>/firmware.py) names them in LAUNCHER, as
 anchors: the instructions around each place. They are looked up in the MAIN
 image installed for the model, the supported update or any other (another
 version, a modded update installed with --any-firmware), and a site that is not
@@ -102,25 +102,29 @@ def _player(emu, m):
     platform); None for a player with neither."""
     folder = os.path.join(emu, "mods")
     for name in (m.id, m.main_machine):
-        if os.path.isfile(os.path.join(folder, "players", name + ".py")):
+        if os.path.isfile(os.path.join(emu, "players", name, "firmware.py")):
             if folder not in sys.path:
                 sys.path.insert(0, folder)
-            return importlib.import_module("players." + name)
+            if emu not in sys.path:
+                sys.path.append(emu)
+            return importlib.import_module("players.%s.firmware" % name)
     return None
 
 
 @functools.lru_cache(maxsize=None)
 def _found(path, mtime_ns, size, emu, player_name):
-    """The launcher anchors of mods/players/<player_name>.py looked up in the
+    """The launcher anchors of players/<player_name>/firmware.py looked up in the
     MAIN image at `path`, its DSP idle loop as (head, stack_lo, stack_hi) and
     its DSP play words as (flag, position); None for a site that is not found
     exactly once."""
     folder = os.path.join(emu, "mods")
     if folder not in sys.path:
         sys.path.insert(0, folder)
+    if emu not in sys.path:
+        sys.path.append(emu)
     import dsppatch
     import sigpatch
-    player = importlib.import_module("players." + player_name)
+    player = importlib.import_module("players.%s.firmware" % player_name)
     with open(path, "rb") as f:
         data = f.read()
     img = sigpatch.Image(player.MAIN_PROFILE, data)
@@ -175,5 +179,5 @@ def find(lay, m=None, main=None):
     if player is None or not getattr(player, "LAUNCHER", None) or not os.path.isfile(path):
         return Sites({}, pinned, board_image, gui_pinned)
     st = os.stat(path)
-    name = player.__name__.split(".")[-1]
+    name = player.__name__.split(".")[1]
     return Sites(dict(_found(path, st.st_mtime_ns, st.st_size, lay.emu, name)), pinned, board_image, gui_pinned)

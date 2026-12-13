@@ -38,7 +38,7 @@ The CDJ-850's DSP is a DSP56371 instead, whose routines --assemble leaves alone.
 Each mod declares its routines in its own folder, mods/<mod>/<model>/patch.py
 (a MODS dict of sigpatch.Mod), next to their assembly; what several mods of a
 player share (the image profile, the hook sites and imports more than one of
-them use) is in mods/players/<model>.py. Most MAIN mods are hooks (Mod.hook):
+them use) is in players/<model>/firmware.py. Most MAIN mods are hooks (Mod.hook):
 several of them can sit on one firmware site, which is defined once in the
 player's file and shared by every mod on it. The patch engine moves the
 site's span into one trampoline that runs it once and then calls each selected

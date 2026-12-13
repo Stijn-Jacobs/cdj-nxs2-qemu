@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The CDJ side of the controller map: what a virtual deck can be told.
 
@@ -37,6 +36,7 @@ key for each unnamed bit of the bytes the decoder tests (KEY_BYTES).
 import importlib
 import os
 import re
+import sys
 
 CONFIRMED = "confirmed"
 PARTIAL = "partial"
@@ -277,7 +277,7 @@ class UnboundAction(Action):
 # and 0xff), w10 a 10-bit field (low byte, then two high bits), w16 a
 # little-endian word, add16 adds to one, f<mask> writes val into the bits of the
 # mask (f0x30) and leaves the rest of the byte.
-# midi/<model>_actions.py holds a player's fields as instances of these.
+# players/<model>/actions.py holds a player's fields as instances of these.
 
 class FrameKey(Action):
     """A front-panel button: its bit is set while held."""
@@ -450,11 +450,13 @@ class FrameJog(JogAction):
 
 def player_actions(model):
     """The action module of a player without the CDJ panel report,
-    midi/<model>_actions.py, or None for a CDJ."""
-    if not model or not os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                                    f"{model}_actions.py")):
+    players/<model>/actions.py, or None for a CDJ."""
+    emu = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if not model or not os.path.isfile(os.path.join(emu, "players", model, "actions.py")):
         return None
-    return importlib.import_module(f"{model}_actions")
+    if emu not in sys.path:
+        sys.path.append(emu)
+    return importlib.import_module(f"players.{model}.actions")
 
 
 # A Linux player's keyboard: the guest's stand-in reads the virtual machine's

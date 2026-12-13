@@ -9,7 +9,7 @@ bridge. Ctrl-C stops everything.
                                  an older one, or a Linux player: see models/);
                                  setup.sh stores the one you chose in cdj.conf
          ./start.sh --app       start with the virtual deck app as the window
-                                 (every player that has a face in app/faces/; a player
+                                 (every player that has a face in players/; a player
                                  without one keeps its plain window)
          ./start.sh --web [lan] serve the deck as a web page as well: on this
                                  PC only, or with "lan" on its LAN address with
@@ -24,7 +24,8 @@ bridge. Ctrl-C stops everything.
          ./start.sh stop        stop the running players from another shell
          ./start.sh --dry-run   show what would be started
   env:   every knob of scripts/run/rig.sh still works (AUDIODEV=, NOSOUND=1,
-         GUI_DISPLAY=, PRIO=, TBFAST=0, ...).
+         GUI_DISPLAY=, PRIO=, TBFAST=0, ...). CDJ_MCU=0 starts an XDJ-AZ
+         without its deck microcontrollers' own firmware.
 """
 
 import glob

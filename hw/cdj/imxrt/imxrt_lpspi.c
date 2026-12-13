@@ -7,13 +7,17 @@
  * As master a word leaves the moment it is written to TDR; the word clocked
  * in at the same time is the next one the far end has sent, or 0 when it has
  * sent none. As slave every word the far end sends is clocked in, and the
- * word in the TX FIFO (0 on underrun) goes back to it, so the far end reads
- * as many bytes as it writes. FIFOs are the RT's 16 words; the DMA request
- * lines follow TDF and RDF.
+ * word in the TX FIFO goes back to it, so the far end reads as many bytes as
+ * it writes. A slave with no word to send holds the far end off, before a
+ * frame and within one: the players' MCUs raise a ready line once the next
+ * transfer is set up, and the master clocks no frame before it. What the far
+ * end sends early waits here until it can be clocked in. FIFOs are the RT's 16
+ * words; the DMA request lines follow TDF and RDF.
  */
 #include "qemu/osdep.h"
 #include "qemu/fifo8.h"
 #include "qemu/log.h"
+#include "qemu/timer.h"
 #include "chardev/char-fe.h"
 #include "hw/core/irq.h"
 #include "hw/core/qdev-properties.h"
@@ -40,7 +44,6 @@ enum {
 #define SR_WCF    (1u << 8)
 #define SR_FCF    (1u << 9)
 #define SR_TCF    (1u << 10)
-#define SR_TEF    (1u << 11)
 #define SR_REF    (1u << 12)
 #define SR_W1C    0x3F00u
 #define DER_TDDE  (1u << 0)
@@ -51,6 +54,10 @@ enum {
 #define TCR_RXMSK (1u << 19)
 #define RSR_RXEMPTY (1u << 1)
 
+/* How long a slave keeps the words of an unfinished transfer before it sends
+ * them on: the far end may stop short of the length the firmware set up. */
+#define OUT_WAIT_NS (1 * SCALE_MS)
+
 struct ImxrtLpspi {
     SysBusDevice parent_obj;
     MemoryRegion mr;
@@ -59,9 +66,10 @@ struct ImxrtLpspi {
     uint32_t cr, sr, ier, der, cfgr0, cfgr1, dmr0, dmr1, ccr, fcr, tcr;
     uint32_t tx[FIFO], rx[FIFO];
     unsigned tx_head, tx_count, rx_head, rx_count;
-    Fifo8 miso;                 /* master: bytes the far end has sent */
-    uint32_t in_word;           /* slave: the word being clocked in */
-    unsigned in_bytes;
+    Fifo8 in;                   /* bytes the far end has sent, not yet shifted */
+    uint8_t out[256];           /* words shifted out, not yet on the chardev */
+    unsigned out_len;
+    QEMUTimer *out_timer;
 };
 
 static unsigned word_bytes(ImxrtLpspi *s)
@@ -106,14 +114,31 @@ static uint32_t tx_pop(ImxrtLpspi *s)
     return word;
 }
 
-static void send_word(ImxrtLpspi *s, uint32_t word)
+static void out_flush(void *opaque)
 {
-    unsigned n = word_bytes(s);
-    uint8_t b[4];
+    ImxrtLpspi *s = opaque;
 
-    for (unsigned i = 0; i < n; i++)
-        b[i] = word >> (8 * (n - 1 - i));
-    qemu_chr_fe_write_all(&s->chr, b, n);
+    timer_del(s->out_timer);
+    if (s->out_len)
+        qemu_chr_fe_write_all(&s->chr, s->out, s->out_len);
+    s->out_len = 0;
+}
+
+static void out_word(ImxrtLpspi *s, uint32_t word)
+{
+    if (s->out_len + 4 > sizeof(s->out))
+        out_flush(s);
+    for (int i = word_bytes(s) - 1; i >= 0; i--)
+        s->out[s->out_len++] = word >> (8 * i);
+}
+
+static uint32_t in_word(ImxrtLpspi *s)
+{
+    uint32_t word = 0;
+
+    for (unsigned i = 0; i < word_bytes(s); i++)
+        word = word << 8 | fifo8_pop(&s->in);
+    return word;
 }
 
 /* Master: clocks out every queued word. */
@@ -124,26 +149,52 @@ static void master_shift(ImxrtLpspi *s)
     while (s->tx_count) {
         uint32_t in = 0;
 
-        send_word(s, tx_pop(s));
-        if (fifo8_num_used(&s->miso) >= n)
-            for (unsigned i = 0; i < n; i++)
-                in = in << 8 | fifo8_pop(&s->miso);
+        out_word(s, tx_pop(s));
+        if (fifo8_num_used(&s->in) >= n)
+            in = in_word(s);
         rx_push(s, in);
         s->sr |= SR_WCF;
     }
+    out_flush(s);
     s->sr |= SR_TCF | (s->tcr & TCR_CONT ? 0 : SR_FCF);
+}
+
+/* Slave: clocks in what the far end has sent, as far as the FIFOs go. */
+static void slave_shift(ImxrtLpspi *s)
+{
+    unsigned n = word_bytes(s);
+    bool shifted = false;
+
+    if (!(s->cr & CR_MEN) || (s->cfgr1 & CFGR1_MASTER))
+        return;
+    while (fifo8_num_used(&s->in) >= n && s->rx_count < FIFO &&
+           (s->tx_count || (s->tcr & TCR_TXMSK))) {
+        rx_push(s, in_word(s));
+        out_word(s, s->tx_count ? tx_pop(s) : 0);
+        shifted = true;
+    }
+    if (!shifted)
+        return;
+    s->sr |= SR_WCF;
+    if (fifo8_is_empty(&s->in))
+        out_flush(s);
+    else
+        timer_mod(s->out_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + OUT_WAIT_NS);
+    qemu_chr_fe_accept_input(&s->chr);
 }
 
 static void lpspi_reset(DeviceState *dev)
 {
     ImxrtLpspi *s = IMXRT_LPSPI(dev);
 
+    /* What the far end of a slave has yet to be clocked for stays on its wire. */
+    if (s->cfgr1 & CFGR1_MASTER)
+        fifo8_reset(&s->in);
     s->cr = s->sr = s->ier = s->der = s->cfgr0 = s->cfgr1 = 0;
     s->dmr0 = s->dmr1 = s->ccr = s->fcr = 0;
     s->tcr = 0x1F;
     s->tx_head = s->tx_count = s->rx_head = s->rx_count = 0;
-    s->in_word = s->in_bytes = 0;
-    fifo8_reset(&s->miso);
+    out_flush(s);
     lpspi_update(s);
 }
 
@@ -174,8 +225,8 @@ static uint64_t lpspi_read(void *opaque, hwaddr off, unsigned size)
         v = s->rx[s->rx_head];
         s->rx_head = (s->rx_head + 1) % FIFO;
         s->rx_count--;
+        slave_shift(s);
         lpspi_update(s);
-        qemu_chr_fe_accept_input(&s->chr);
         return v;
     }
     qemu_log_mask(LOG_UNIMP, "imxrt.lpspi: read of 0x%02x\n", (unsigned)off);
@@ -198,6 +249,7 @@ static void lpspi_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
         if (val & CR_RRF)
             s->rx_head = s->rx_count = 0;
         s->cr = val & 0xB;
+        slave_shift(s);
         break;
     case SR:    s->sr &= ~(val & SR_W1C); break;
     case IER:   s->ier = val; break;
@@ -210,12 +262,15 @@ static void lpspi_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
     case FCR:   s->fcr = val & 0x000F000F; break;
     case TCR:
         s->tcr = val;
+        slave_shift(s);
         break;
     case TDR:
         if (s->tx_count < FIFO)
             s->tx[(s->tx_head + s->tx_count++) % FIFO] = val;
         if ((s->cr & CR_MEN) && (s->cfgr1 & CFGR1_MASTER))
             master_shift(s);
+        else
+            slave_shift(s);
         break;
     default:
         qemu_log_mask(LOG_UNIMP, "imxrt.lpspi: write of 0x%02x\n",
@@ -239,39 +294,15 @@ static int lpspi_can_receive(void *opaque)
 {
     ImxrtLpspi *s = opaque;
 
-    if (s->cfgr1 & CFGR1_MASTER)
-        return fifo8_num_free(&s->miso);
-    if (!(s->cr & CR_MEN) || s->rx_count == FIFO)
-        return 0;
-    /* One word at a time, so the eDMA runs between words as it keeps pace
-     * with the clock on the chip: it refills the TX FIFO a whole frame
-     * arriving at once would otherwise find empty after its first word. */
-    return word_bytes(s) - s->in_bytes;
+    return fifo8_num_free(&s->in);
 }
 
 static void lpspi_receive(void *opaque, const uint8_t *buf, int size)
 {
     ImxrtLpspi *s = opaque;
-    unsigned n = word_bytes(s);
 
-    if (s->cfgr1 & CFGR1_MASTER) {
-        fifo8_push_all(&s->miso, buf, MIN(size, fifo8_num_free(&s->miso)));
-        return;
-    }
-    for (int i = 0; i < size; i++) {
-        s->in_word = s->in_word << 8 | buf[i];
-        if (++s->in_bytes < n)
-            continue;
-        rx_push(s, s->in_word);
-        if (s->tx_count) {
-            send_word(s, tx_pop(s));
-        } else {
-            s->sr |= SR_TEF;
-            send_word(s, 0);
-        }
-        s->in_word = s->in_bytes = 0;
-        s->sr |= SR_WCF;
-    }
+    fifo8_push_all(&s->in, buf, size);
+    slave_shift(s);
     lpspi_update(s);
 }
 
@@ -279,7 +310,8 @@ static void lpspi_realize(DeviceState *dev, Error **errp)
 {
     ImxrtLpspi *s = IMXRT_LPSPI(dev);
 
-    fifo8_create(&s->miso, 4096);
+    fifo8_create(&s->in, 4096);
+    s->out_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, out_flush, s);
     qemu_chr_fe_set_handlers(&s->chr, lpspi_can_receive, lpspi_receive,
                              NULL, NULL, s, NULL, true);
 }

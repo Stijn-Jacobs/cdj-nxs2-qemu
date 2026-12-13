@@ -29,7 +29,7 @@ def main():
     ap.add_argument("--relay", default="127.0.0.1:7202")
     ap.add_argument("--seconds", type=float, default=60)
     ap.add_argument("--face", default=None,
-                    help="a player's face in app/faces/ whose lamps to decode (default: the NXS2's)")
+                    help="a player's face in players/ whose lamps to decode (default: the NXS2's)")
     args = ap.parse_args()
     lamps = leds.face_lamps(args.face) if args.face else leds.LAMPS
     host, _, port = args.relay.partition(":")

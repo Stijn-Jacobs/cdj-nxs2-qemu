@@ -126,7 +126,7 @@ eMMC and the stick onto overlays in the save's folder before the player boots,
 so a restore sees exactly the disks the state was saved with. A start without
 `SNAPSHOT` that wrote to the eMMC makes the saves over it stale.
 
-`scripts/test/quick.sh snap` is the same thing as a test: with the deck table
+`scripts/dev/test/quick.sh snap` is the same thing as a test: with the deck table
 of `deck_smoke.py` it restores each deck's loaded point and checks that the
 playhead moves (`deck_smoke.py --snapshot`). The first run saves the points,
 so it takes as long as `decks2`; after that a deck takes a minute and a half.
@@ -154,11 +154,12 @@ so it takes as long as `decks2`; after that a deck takes a minute and a half.
 | `scripts/media/` | the USB stick image builder; `collection_xml.py` and `bpm_estimate.py` turn a plain folder of music into the XML [baken](https://github.com/M-Igashi/baken) reads for the other USB step; `make_test_stick.py` builds a stick of synthetic test tracks whose grid, key and cues are known exactly |
 | `scripts/run/` | the run chain behind the launchers, the panel and monitor sockets, the controller relay and the run reports |
 | `scripts/net/` | the Pro DJ Link segment: DHCP server, capture, capture scorer, `tempo_master.py` (a tempo master player the decks can sync to), and `tap_setup.ps1` for the [TAP adapter](pro-dj-link.md#rekordbox-ableton) |
-| `scripts/ghidra/` | Ghidra annotations of the CDJ-850 and CDJ-350 firmware and the script that applies them to your own imports ([guide](../scripts/ghidra/README.md)) |
-| `scripts/debug/` | the display processor's debugging aids: `bfin_trace.py` reads `CDJ_BF531_TRACE` tracepoint files, `gui_dump.py` dumps a GUI runtime's state over the `CDJ_BF531_GDB` debugger |
+| `scripts/dev/ghidra/` | Ghidra annotations of the CDJ-850 and CDJ-350 firmware and the script that applies them to your own imports ([guide](../scripts/dev/ghidra/README.md)) |
+| `scripts/dev/debug/` | the display processor's debugging aids: `bfin_trace.py` reads `CDJ_BF531_TRACE` tracepoint files, `gui_dump.py` dumps a GUI runtime's state over the `CDJ_BF531_GDB` debugger |
 | `midi/` | the MIDI controller bridge, controller profiles, mappings and the learn tool |
+| `players/` | a folder per player with what is that player's own: `face.json` (and its art) for the virtual deck app, `actions.py` for a player without the CDJ panel report (its sub-MCU frame fields, keys and lamps), `firmware.py` with the firmware addresses and image shapes its mods and the launcher share |
 | `app/` | the [virtual deck app](using-the-deck.md#virtual-deck): the drawn player around the emulated screen |
-| `tests/`, `scripts/test/` | the offline unit tests (`python -m pytest tests -n auto`, no firmware needed) and the quick check: `scripts/test/quick.sh` runs them beside a replay of DSP recordings and a headless boot of each deck to its first stable screen (`deck_smoke.py`), in a couple of minutes; `mod_check.py` compares a modified MAIN image's screens with stock |
+| `tests/`, `scripts/dev/test/` | the offline unit tests (`python -m pytest tests -n auto`, no firmware needed) and the quick check: `scripts/dev/test/quick.sh` runs them beside a replay of DSP recordings and a headless boot of each deck to its first stable screen (`deck_smoke.py`), in a couple of minutes; `mod_check.py` compares a modified MAIN image's screens with stock |
 | `docs/` | these pages; `docs/img/` holds their screenshots and the README's |
 
 The board sources are copied into the QEMU tree on every build; edit them here,

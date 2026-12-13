@@ -191,6 +191,8 @@ static const struct {
 #define IRQ_PXP       44
 #define IRQ_GPT1      100
 #define IRQ_PIT       122
+#define IRQ_ADC_ETC   118       /* 118-120, DONE0-2 */
+#define IRQ_TMR1      133       /* 133-136 */
 
 static const uint32_t lpspi_base[4] = {
     0x40394000, 0x40398000, 0x4039C000, 0x403A0000,
@@ -207,13 +209,18 @@ static const unsigned gpio_irq[5] = { 80, 82, 84, 86, 88 };
 #define CCM_CBCDR  0x14
 #define CCM_CSCMR1 0x1C
 
+uint32_t imxrt_ipg_hz(void)
+{
+    ImxrtMachine *m = IMXRT_MACHINE(qdev_get_machine());
+
+    return m->hz / (extract32(imxrt_regs_get(m->ccm, CCM_CBCDR), 8, 2) + 1);
+}
+
 uint32_t imxrt_perclk_hz(void)
 {
     ImxrtMachine *m = IMXRT_MACHINE(qdev_get_machine());
-    uint32_t cbcdr = imxrt_regs_get(m->ccm, CCM_CBCDR);
     uint32_t cscmr1 = imxrt_regs_get(m->ccm, CCM_CSCMR1);
-    uint32_t src = (cscmr1 & (1u << 6)) ? 24000000
-                                        : m->hz / (extract32(cbcdr, 8, 2) + 1);
+    uint32_t src = (cscmr1 & (1u << 6)) ? 24000000 : imxrt_ipg_hz();
 
     return src / (extract32(cscmr1, 0, 6) + 1);
 }
@@ -340,6 +347,77 @@ static void imxrt_pins_attach(DeviceState *gpio, unsigned bank)
                                  NULL, NULL, p, NULL, true);
         qdev_connect_gpio_out(gpio, bit, qemu_allocate_irq(pin_out, p, 0));
     }
+}
+
+/* A key matrix the MCU scans: a shift register, fed by one pin and clocked by
+ * another, drives the eight columns, and a key held on the driven column
+ * pulls its row's pin low. The chardev with id
+ * matrix<bank>.<data>.<clock>.<row>.<row> takes the keys held, a byte for
+ * each row in turn, bit n for the column n clocks after the first. */
+#define MATRIX_ROWS 2
+
+typedef struct ImxrtMatrix {
+    CharFrontend chr;
+    qemu_irq row[MATRIX_ROWS];
+    uint8_t held[MATRIX_ROWS];
+    uint8_t columns;
+    unsigned next;
+    int data, clock;
+} ImxrtMatrix;
+
+static void matrix_data(void *opaque, int n, int level)
+{
+    ImxrtMatrix *x = opaque;
+
+    x->data = !!level;
+}
+
+static void matrix_clock(void *opaque, int n, int level)
+{
+    ImxrtMatrix *x = opaque;
+
+    if (level && !x->clock) {
+        x->columns = x->columns << 1 | x->data;
+        for (unsigned i = 0; i < MATRIX_ROWS; i++) {
+            qemu_set_irq(x->row[i], !(x->held[i] & x->columns));
+        }
+    }
+    x->clock = !!level;
+}
+
+static void matrix_receive(void *opaque, const uint8_t *buf, int size)
+{
+    ImxrtMatrix *x = opaque;
+
+    for (int i = 0; i < size; i++) {
+        x->held[x->next] = buf[i];
+        x->next = (x->next + 1) % MATRIX_ROWS;
+    }
+}
+
+static int imxrt_matrix_attach(Object *obj, void *opaque)
+{
+    ImxrtMachine *m = opaque;
+    unsigned bank, data, clock, row[MATRIX_ROWS];
+    ImxrtMatrix *x;
+    DeviceState *gpio;
+
+    if (sscanf(object_get_canonical_path_component(obj), "matrix%u.%u.%u.%u.%u",
+               &bank, &data, &clock, &row[0], &row[1]) != 5 ||
+        bank - 1 >= ARRAY_SIZE(m->gpio)) {
+        return 0;
+    }
+    gpio = m->gpio[bank - 1];
+    x = g_new0(ImxrtMatrix, 1);
+    for (unsigned i = 0; i < MATRIX_ROWS; i++) {
+        x->row[i] = qdev_get_gpio_in(gpio, row[i]);
+    }
+    qemu_chr_fe_init(&x->chr, CHARDEV(obj), &error_fatal);
+    qemu_chr_fe_set_handlers(&x->chr, pin_can_receive, matrix_receive,
+                             NULL, NULL, x, NULL, true);
+    qdev_connect_gpio_out(gpio, data, qemu_allocate_irq(matrix_data, x, 0));
+    qdev_connect_gpio_out(gpio, clock, qemu_allocate_irq(matrix_clock, x, 0));
+    return 0;
 }
 
 /* eLCDIF CTRL and its SET/CLR/TOG aliases, in front of QEMU's eLCDIF: a
@@ -749,7 +827,7 @@ static void imxrt_init(MachineState *ms)
     ImxrtMachine *m = IMXRT_MACHINE(ms);
     const ImxrtPart *part = imxrt_part(m);
     MemoryRegion *sys = get_system_memory();
-    DeviceState *armv7m, *dev, *clocks, *edma, *lpuart[8];
+    DeviceState *armv7m, *dev, *clocks, *edma, *enc, *lpuart[8];
 
     if (!part) {
         error_report("imxrt: unknown part '%s' (1010, 1020, 1050, 1060 or "
@@ -889,6 +967,32 @@ static void imxrt_init(MachineState *ms)
     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
                        qdev_get_gpio_in(armv7m, IRQ_PIT));
 
+    /* ENC1's encoder is the chardev with id enc1. The firmware that uses it
+     * has XBAR1 carry its PHASEA to TMR1's counter 0 input as well. */
+    enc = qdev_new(TYPE_IMXRT_ENC);
+    qdev_prop_set_chr(enc, "chardev", qemu_chr_find("enc1"));
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(enc), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(enc), 0, 0x403C8000);
+    for (int i = 0; i < 4; i++) {
+        dev = qdev_new(TYPE_IMXRT_QTMR);
+        if (i == 0) {
+            object_property_set_link(OBJECT(dev), "pin0", OBJECT(enc), &error_abort);
+            qdev_connect_gpio_out_named(enc, "moved", 0, qdev_get_gpio_in_named(dev, "pin0-moved", 0));
+        }
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+        sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, 0x401DC000 + i * 0x4000);
+        sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
+                           qdev_get_gpio_in(armv7m, IRQ_TMR1 + i));
+    }
+    dev = qdev_new(TYPE_IMXRT_ADC);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, 0x403B0000);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 1, 0x400C4000);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 2, 0x400C8000);
+    for (int i = 0; i < 3; i++)
+        sysbus_connect_irq(SYS_BUS_DEVICE(dev), i,
+                           qdev_get_gpio_in(armv7m, IRQ_ADC_ETC + i));
+
     clocks = qdev_new(TYPE_IMXRT_CLOCKS);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(clocks), &error_fatal);
     for (int i = 0; i < 2; i++) {
@@ -915,6 +1019,8 @@ static void imxrt_init(MachineState *ms)
                            qdev_get_gpio_in(armv7m, gpio_irq[i] + 1));
         imxrt_pins_attach(dev, i + 1);
     }
+    object_child_foreach(object_resolve_path("/chardevs", NULL),
+                         imxrt_matrix_attach, m);
 
     armv7m_load_kernel(m->armv7m.cpu, NULL, 0, 0);
     m->idle_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, idle_check, m);

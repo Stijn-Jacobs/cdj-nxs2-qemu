@@ -59,6 +59,14 @@
  *   max_channels=<n>   optional: the most channels the player is told a PCM
  *                      has (a null PCM has no limit, and the player sizes its
  *                      channel lists by it)
+ *   dsp=<port>         optional: the mixer's own DSP program mixes instead,
+ *                      in an emulator on the host at the far end of this
+ *                      virtio-serial port: the mix= pairs go there as they
+ *                      are (up to four, 8 little-endian 32-bit samples a
+ *                      frame, full scale), and the tap plays the main out it
+ *                      sends back (2 such samples a frame). fader= to
+ *                      color_parameter= and vu= are left out then. Without
+ *                      the port the row mixes as above
  *
  * A <level> is <unit>:<top>:<low>:<shift>, read live from the frame the
  * framelink row of that unit serves: (byte top << 2) | (byte low >> shift & 3).
@@ -81,6 +89,7 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -99,6 +108,7 @@
 #define FORMAT_FLOAT_LE 14
 #define TAP_SAMPLE_MAX 8
 #define TAP_CHUNK 1024
+#define TAP_STALL 0.3
 #define TAP_PAIRS_MAX 8
 #define TAP_OUTPUTS_MAX 4
 #define TAP_HELD 8192
@@ -251,6 +261,13 @@ static long (*tap_writei)(void *, const void *, unsigned long);
 static void *tap_pcm;
 static int tap_off, tap_format, tap_width, tap_put_width;
 static unsigned tap_bytes;
+
+/* dsp=: the port, and the main out's bytes read but not yet a whole frame. */
+#define DSP_DECKS 4
+#define DSP_FRAME (2 * DSP_DECKS * sizeof(int32_t))
+static int dsp_fd = -1;
+static uint8_t dsp_in[2 * 4 * TAP_CHUNK];
+static size_t dsp_have;
 
 typedef struct {
     int unit, top, low, shift;
@@ -601,7 +618,7 @@ static int tap_open(const StandinRow *row, void *pcm)
     int (*pcm_open)(void **, const char *, int, int) = dlsym(RTLD_DEFAULT, "snd_pcm_open");
     int (*set_params)(void *, int, int, unsigned, unsigned, int, unsigned) =
         dlsym(RTLD_DEFAULT, "snd_pcm_set_params");
-    char dev[64];
+    char dev[64], port[64];
     int format, err;
 
     tap_off = 1;
@@ -616,7 +633,13 @@ static int tap_open(const StandinRow *row, void *pcm)
         return -1;
     }
     tap_mix(row);
-    tap_vu(row);
+    if (standin_arg(row, "dsp", port, sizeof(port))) {
+        dsp_fd = open(port, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        standin_log("standin tap: the mixer's DSP on %s%s\n", port, dsp_fd < 0 ? ", which does not open" : "");
+    }
+    if (dsp_fd < 0) {
+        tap_vu(row);
+    }
     tap_format = format;
     tap_width = format_width(format);
     /* virtio-snd takes no 24-bit format: the tap widens the samples itself,
@@ -891,6 +914,35 @@ static void tap_fill(uint8_t *out, const void *buf, int interleaved, long first,
 static uint8_t staged[2 * TAP_SAMPLE_MAX * TAP_CHUNK];
 static long staged_frames;
 
+/*
+ * The virtual sound card can stop for good with its buffer full. Its driver
+ * gives the position played to as an offset into the buffer, so when the host
+ * plays the whole buffer between two reads of it (a busy host, or one that
+ * was asleep), the offset is the same as before: ALSA sees a full buffer of
+ * which nothing is played, refuses every frame and reports no underrun. Only
+ * a restart ends that; a working card takes frames again within its 0.1 s.
+ */
+static double refused_since;
+
+static void tap_refused(void)
+{
+    int (*drop)(void *), (*prepare)(void *);
+    double t = now();
+
+    if (!refused_since) {
+        refused_since = t;
+    }
+    if (t - refused_since < TAP_STALL) {
+        return;
+    }
+    drop = dlsym(RTLD_DEFAULT, "snd_pcm_drop");
+    prepare = dlsym(RTLD_DEFAULT, "snd_pcm_prepare");
+    drop(tap_pcm);
+    standin_log("standin tap: the sound card took nothing for %.1f s, restarted: %d\n", t - refused_since,
+                prepare(tap_pcm));
+    refused_since = 0;
+}
+
 static void tap_flush(void)
 {
     static int (*recover)(void *, int, int);
@@ -902,8 +954,10 @@ static void tap_flush(void)
     while (done < staged_frames) {
         ret = tap_writei(tap_pcm, staged + 2 * done * tap_bytes, staged_frames - done);
         if (ret == -EAGAIN) {
+            tap_refused();
             break;
         }
+        refused_since = 0;
         if (ret < 0 && recover(tap_pcm, ret, 1) < 0) {
             standin_log("standin tap: write error %ld, tap stopped\n", ret);
             tap_off = 1;
@@ -912,6 +966,68 @@ static void tap_flush(void)
         done += ret > 0 ? ret : 0;
     }
     staged_frames = 0;
+}
+
+/* The decks out to the mixer's DSP, whole frames only, and its main out
+ * so far into the tap. */
+static void dsp_tap(const void *buf, int interleaved, long frames)
+{
+    int32_t decks[2 * DSP_DECKS * TAP_CHUNK];
+    long done = 0;
+    ssize_t n;
+
+    while (done < frames) {
+        long chunk = frames - done < TAP_CHUNK ? frames - done : TAP_CHUNK;
+        size_t len = chunk * DSP_FRAME, sent;
+
+        memset(decks, 0, len);
+        for (unsigned p = 0; p < tap_pairs && p < DSP_DECKS; p++) {
+            if (tap_pair[p].output != 0 || tap_pair[p].channel + 1 >= output_channels[0]) {
+                continue;
+            }
+            for (long i = 0; i < chunk; i++) {
+                for (unsigned side = 0; side < 2; side++) {
+                    double x = sample_get(sample_at(buf, interleaved, output_channels[0], done + i,
+                                                    tap_pair[p].channel + side));
+
+                    decks[(i * DSP_DECKS + p) * 2 + side] = (int32_t)lrint(x * 2147483647.0);
+                }
+            }
+        }
+        n = write(dsp_fd, decks, len);
+        sent = n > 0 ? n : 0;
+        /* A frame cut short would shift every later one: finish it. */
+        while (sent % DSP_FRAME) {
+            n = write(dsp_fd, (uint8_t *)decks + sent, DSP_FRAME - sent % DSP_FRAME);
+            if (n > 0) {
+                sent += n;
+            } else if (errno != EAGAIN) {
+                break;
+            }
+        }
+        done += chunk;
+    }
+    while ((n = read(dsp_fd, dsp_in + dsp_have, sizeof(dsp_in) - dsp_have)) > 0) {
+        long whole;
+        int32_t v;
+
+        dsp_have += n;
+        whole = dsp_have / 8;
+        for (long i = 0; i < whole && !tap_off; i++) {
+            for (unsigned side = 0; side < 2; side++) {
+                memcpy(&v, dsp_in + 8 * i + 4 * side, 4);
+                sample_put(staged + (2 * staged_frames + side) * tap_bytes, v / 2147483648.0);
+            }
+            if (++staged_frames == TAP_CHUNK) {
+                tap_flush();
+            }
+        }
+        memmove(dsp_in, dsp_in + 8 * whole, dsp_have - 8 * whole);
+        dsp_have -= 8 * whole;
+    }
+    if (staged_frames) {
+        tap_flush();
+    }
 }
 
 static void tap(const StandinRow *row, unsigned o, void *pcm, const void *buf, int interleaved, long frames)
@@ -932,6 +1048,10 @@ static void tap(const StandinRow *row, unsigned o, void *pcm, const void *buf, i
         return;
     }
     if (tap_off || frames <= 0 || (!tap_pcm && tap_open(row, pcm))) {
+        return;
+    }
+    if (dsp_fd >= 0) {
+        dsp_tap(buf, interleaved, frames);
         return;
     }
     tap_gains();

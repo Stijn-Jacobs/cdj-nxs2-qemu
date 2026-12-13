@@ -13,13 +13,19 @@ import pytest
 TESTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TESTS)
 
-for sub in ("midi", "scripts/run", "scripts/net", "scripts/firmware", "scripts/debug/cdj850",
-            "scripts/media", "mods"):
+for sub in ("midi", "scripts/run", "scripts/net", "scripts/firmware", "scripts/media",
+            "scripts/dev/debug", "scripts/dev/debug/cdj850", "mods"):
     path = os.path.join(ROOT, *sub.split("/"))
     if path not in sys.path:
         sys.path.insert(0, path)
-if TESTS not in sys.path:
-    sys.path.insert(0, TESTS)
+# The tests import each other by bare name, across the folders they are kept in.
+for folder in [TESTS] + [os.path.join(TESTS, d) for d in sorted(os.listdir(TESTS))
+                         if os.path.isdir(os.path.join(TESTS, d)) and not d.startswith(("_", "."))]:
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+# players/<model>/ is imported as the package players.<model>.
+if ROOT not in sys.path:
+    sys.path.append(ROOT)
 
 XDJ700_UPD = os.path.join(ROOT, "..", "fw", "crossmodel", "XDJ700_v115", "XDJ700.UPD")
 

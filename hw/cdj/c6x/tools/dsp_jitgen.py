@@ -26,7 +26,7 @@ exits after it (an interrupt a control-register write made deliverable, a
 stall) also hand over the commit's stall mask and set jit_committed.
 
 Exactness is checked by replaying a DSP recording under the interpreter and
-under the module (scripts/test/dsp_native_replay.py).
+under the module (scripts/dev/test/dsp_native_replay.py).
 
 usage: dsp_jitgen.py <profile dir> <out prefix> [--roots N] [--min N] [--nodes N]
 """

@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """tcnet on the CDJ-2000NXS2's MAIN 1.87: Opt-IN and Status once a second,
 Time every 20 ms, and the listener that answers Metrics and MetaData."""
-from players.cdj2000nxs2 import (DEVICE, PLAYER_RECORDS, STATUS_SEND, TICK, TICK_GETTER,
-                                 UDP_SND_DAT, UDP_WRAP)
+from players.cdj2000nxs2.firmware import DEVICE, PLAYER_RECORDS, STATUS_SEND, TICK, TICK_GETTER, UDP_SND_DAT, UDP_WRAP
 from sigpatch import Anchor, Mod
 
 # The DJcont output task's loop (the task at 0x082D86AC), after the call that

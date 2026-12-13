@@ -2,6 +2,8 @@
 #ifndef STANDIN_H
 #define STANDIN_H
 
+#include <pthread.h>
+#include <time.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
@@ -24,6 +26,7 @@ typedef struct StandinDev StandinDev;
 typedef struct {
     const char *kind;
     void (*open)(StandinDev *d);
+    void (*close)(StandinDev *d);
     int (*ioctl)(StandinDev *d, unsigned long req, void *arg);
     ssize_t (*read)(StandinDev *d, int fd, void *buf, size_t n);
     ssize_t (*write)(StandinDev *d, const void *buf, size_t n);
@@ -47,9 +50,26 @@ struct StandinDev {
 
     /* framelink */
     unsigned unit, size, crc_at, crc_len, crc_swap32, crc_be, period;
-    int mcu;
-    size_t mcu_late;            /* bytes of late MCU answers still to skip */
+    int mcu, controls;
+    uint8_t controls_sent[STANDIN_FRAME_MAX];
+    time_t controls_at;
+    int touch[2], touch_step;   /* where the frame carries the touch panel's x and y, 0 for none */
+    uint16_t finger[2];         /* the counts it carries now */
+    int touched;
+    pthread_t mcu_thread;       /* runs from the player's first TX frame, mcu_len then set */
+    uint8_t mcu_tx[STANDIN_FRAME_MAX]; /* that frame or the newest since, as the wire carries it */
+    uint32_t mcu_len;
+    unsigned hold_crc, hold_deck, holds;
+    struct {                    /* hold='s fields, with each deck's last value */
+        unsigned at, len;
+        struct {
+            uint8_t value[8];
+            struct timespec sent;
+        } last[8];
+    } hold[6];
     uint8_t rx[STANDIN_FRAME_MAX];
+    uint8_t answer[STANDIN_FRAME_MAX]; /* the MCU's last frame, once answered */
+    int answered;
     uint8_t timer_status;
     uint16_t bits_per_word;
     uint32_t reg2, reg4;
@@ -86,6 +106,11 @@ extern const StandinKind standin_rtl8309n;
 /* A GPIO input key: held low while down (a bridge's g<pin> field), and all of them let go. */
 void standin_gpio_key(unsigned pin, int down);
 void standin_gpio_release_all(void);
+/* The tablet as a touch panel's counts, for a row with tsc.c's args; the
+ * sample is { u8 pressed, pad, u16 x, u16 y }. */
+#define STANDIN_TOUCH_SAMPLE 6
+void standin_touch_start(const StandinRow *row);
+void standin_touch_sample(uint8_t *out);
 void standin_joglcd_tx(unsigned unit, const uint8_t *setup);
 
 /* Byte `at` of the frame a sub-MCU unit's link now returns; -1 while no link of that unit is open. */

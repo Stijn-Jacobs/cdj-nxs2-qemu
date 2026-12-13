@@ -9,8 +9,9 @@ it is unzipped, with nothing to install, and its archive.
   CDJ-Emulator/
       CDJ-Emulator.exe       Windows (packaging/cdj_launch.c); CDJ-Emulator.app
                              on macOS, a CDJ-Emulator script on Linux
-      app/                   launcher/, app/, midi/, mods/, scripts/ and the DSP code
-                             generator with the core headers it compiles against
+      app/                   launcher/, app/, midi/, mods/, players/, scripts/
+                             and the DSP code generator with the core headers
+                             it compiles against
       runtime/python/        python-build-standalone, with Pillow, pyfatfs,
                              mido and python-rtmidi
       runtime/qemu/          the four QEMUs from this machine's build trees
@@ -69,8 +70,9 @@ PY_PACKAGES = ["Pillow", "pyfatfs", "setuptools<81", "mido", "python-rtmidi", "p
 # The parts of emulator/ the program runs. hw/cdj/c6x contributes only the
 # code generator and the headers generated modules include. models/ is the
 # firmware profiles firmware.py reads by name.
-APP_TREES = ["launcher", "app", "midi", "mods", "scripts", "models", "linux"]
+APP_TREES = ["launcher", "app", "midi", "mods", "players", "scripts", "models", "linux"]
 C6X = os.path.join("hw", "cdj", "c6x")
+HYPERVISOR = b"com.apple.security.hypervisor"
 # dsp_jitgen.py's flags, as it passes them to the compiler.
 JIT_FLAGS = ["-O2", "-std=gnu11", "-fPIC", "-fvisibility=hidden", "-ffp-contract=off", "-frounding-math",
              "-march=native", "-w"]
@@ -296,7 +298,7 @@ def add_qemu(runtime, lay):
                 if not os.path.exists(os.path.join(q, os.path.basename(dll))):
                     shutil.copy2(dll, q)
     elif k == host.MACOS:
-        _bundle_dylibs(q, [os.path.join(q, os.path.basename(f)) for f in bins + [lib]])
+        _bundle_dylibs(q, bins + [lib])
     else:
         _bundle_sos(q, [os.path.join(q, os.path.basename(f)) for f in bins + [lib]])
     add_keymaps(os.path.join(q, os.path.basename(bins[1])), host.native(eb_dir))
@@ -333,11 +335,11 @@ def check_display_qemu(runtime):
 
 
 def check_vm_qemu(runtime):
-    """Each of the Linux players' packaged QEMUs has the devices and the sound
-    their launcher asks for: without one of them a player would only fail on a
-    user's machine, at its first start."""
+    """Each of the Linux players' packaged QEMUs has the devices, the MCUs'
+    machine and the sound their launcher asks for: without one of them a
+    player would only fail on a user's machine, at its first start."""
     sound = {host.WINDOWS: "sdl", host.MACOS: "coreaudio", host.LINUX: "pa"}[host.kind()]
-    for name, _native, _cpu in vm.ARCH.values():
+    for name, native, _cpu in vm.ARCH.values():
         exe = os.path.join(runtime, "qemu", name + host.exe_suffix())
         devices = subprocess.run([exe, "-M", "virt", "-device", "help"], capture_output=True, text=True).stdout
         audio = subprocess.run([exe, "-audiodev", "help"], capture_output=True, text=True).stdout.split()
@@ -345,6 +347,10 @@ def check_vm_qemu(runtime):
                                "virtserialport", "virtio-blk-pci") if '"%s"' % d not in devices]
         if sound not in audio:
             lacking.append("the %s audio backend" % sound)
+        if not vm.has_mcu_machine(exe):
+            lacking.append("the imxrt10xx machine")
+        if host.kind() == host.MACOS and platform.machine() in native and HYPERVISOR not in _entitlements(exe):
+            lacking.append("the hypervisor entitlement, without which HVF refuses it")
         if lacking:
             sys.exit("the packaged %s lacks %s" % (name, ", ".join(lacking)))
 
@@ -365,10 +371,29 @@ def add_guest(runtime, guest):
         version, version.split(".")[0], version, pin["LINUX_SHA256"])
 
 
-def _bundle_dylibs(q, files):
+def _entitlements(f):
+    """The entitlements `f` is signed with, as a property list; empty without any."""
+    return subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", f], capture_output=True).stdout
+
+
+def _sign(f, entitlements=b""):
+    argv = ["codesign", "--force", "-s", "-"]
+    with tempfile.TemporaryDirectory() as work:
+        if entitlements:
+            plist = os.path.join(work, "entitlements.plist")
+            with open(plist, "wb") as p:
+                p.write(entitlements)
+            argv += ["--entitlements", plist]
+        subprocess.run(argv + [f], check=True)
+
+
+def _bundle_dylibs(q, built):
     """Copy the Homebrew libraries into qemu/lib and point every load command
     at them, then sign ad hoc: arm64 macOS runs no binary whose signature the
-    rewrite broke."""
+    rewrite broke. Signing anew drops the entitlements QEMU's build gave the
+    binaries (the one for the hypervisor), so they come from `built`, the
+    files in the build trees."""
+    files = [os.path.join(q, os.path.basename(f)) for f in built]
     libdir = os.path.join(q, "lib")
     os.makedirs(libdir, exist_ok=True)
     todo, seen = list(files), set()
@@ -389,8 +414,10 @@ def _bundle_dylibs(q, files):
                 todo.append(dst)
             ref = "@loader_path/" + name if os.path.dirname(f) == libdir else "@loader_path/lib/" + name
             subprocess.run(["install_name_tool", "-change", dep, ref, f], check=True)
-    for f in files + [os.path.join(libdir, n) for n in seen]:
-        subprocess.run(["codesign", "--force", "-s", "-", f], check=True)
+    for f, original in zip(files, built):
+        _sign(f, _entitlements(original))
+    for name in seen:
+        _sign(os.path.join(libdir, name))
 
 
 def _bundle_sos(q, files):

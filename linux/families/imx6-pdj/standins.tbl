@@ -20,7 +20,7 @@ subucom          /dev/subucom_spi_rdy1.0      framelink  unit=4 size=0x18 crc=0x
 # Changes to those frames from the host: lines "<unit> <byte> <bit> <0|1>"
 # on the virtio-serial port the launcher opens.
 panel            /dev/virtio-ports/cdj.panel  panel
-# The XDJ-XZ's fields (midi/xdjxz_actions.py): e the EUP frame, each deck's
+# The XDJ-XZ's fields (players/xdjxz/actions.py): e the EUP frame, each deck's
 # block 0x0c bytes on from the left one's; m the mixer frame; j each deck's
 # jog CPU, the left deck's on spi_rdy2.0.
 panel_xdjxz      /dev/virtio-ports/cdj.panel  panel      e=0:0:0x0c m=2 j=3:4
@@ -53,9 +53,11 @@ printk           /dev/printkdrv0              console
 # take, so the player gets its own and the stand-in copies it across.
 screen           /dev/fb0                     fbdev
 # The XDJ-XZ's LINK ports sit behind a Realtek RTL8309N switch, which the
-# player reads over eth0's MDIO bus for each port's link. One cable, on the
-# first port the player looks at, when the machine has its card on the link.
-rtl8309n         eth0                         rtl8309n   ports=0
+# player reads over eth0's MDIO bus for each port's link and for the
+# jack a linked player is on: the first gets PLAYER 3, on port 4, the second
+# PLAYER 4, on port 2. All three jacks are cabled while the machine has its
+# card on the link.
+rtl8309n         eth0                         rtl8309n   ports=4,2,0
 #
 # The audio card (the D810 DSP on the i.MX6 SSI), opened by name for two
 # outputs and two inputs: alsa-lib's null PCM instead. The XDJ-XZ writes
@@ -76,14 +78,14 @@ subucom_eup_rr   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x
 subucom_sub      /dev/subucom_spi2.0          framelink  unit=1 size=0x68 crc=0x1a crc_len=0x18 crc_swap32=1 period=10000 idle=frames/rx-sub.hex
 subucom_jog      /dev/subucom_spi_rdy3.0      framelink  unit=2 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
 subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
-# The XDJ-RX3's fields (midi/xdjrx3_actions.py): e each deck's block of the
+# The XDJ-RX3's fields (players/xdjrx3/actions.py): e each deck's block of the
 # EUP frame (frame byte off, 0x10 on for the right deck), m the EUP frame's
 # shared bytes, s each deck's block of the SUB frame (4 bytes on for the
 # right deck) and f the SUB frame's faders. Its jog CPUs only drive the jog
 # displays: the platters are in the EUP deck blocks.
 panel_xdjrx3     /dev/virtio-ports/cdj.panel  panel      e=0:0:0x10 m=0 s=1:0:4 f=1
-# The XDJ-RR's, XDJ-RX's and XDJ-RX2's (midi/xdjrr_actions.py, xdjrx_actions.py,
-# xdjrx2_actions.py): e each deck's block of the EUP frame (frame byte 0x04
+# The XDJ-RR's, XDJ-RX's and XDJ-RX2's (players/xdjrr/actions.py, players/xdjrx/actions.py,
+# players/xdjrx2/actions.py): e each deck's block of the EUP frame (frame byte 0x04
 # for the left deck, 0x14 for the right), with its tempo slider and platter,
 # m the EUP frame's shared bytes; on the RX2 s each deck's block of the SUB
 # frame (0x04 and 0x08) and f the SUB frame's faders.
@@ -123,8 +125,12 @@ alsa_ak4387      -                            alsa       card=ak4387audio pcm=nu
 # CRC-16/X-25 covers the bytes as they come, stored at 0x7c. Its CDC link
 # reports only changes, so a link that never has one is never readable.
 # Its card, opened by name, has a playback and a capture device.
-subucom_djs      /dev/subucom_spi0.1          framelink  unit=0 size=0x80 crc=0x7c crc_len=0x7c period=10000 idle=frames/djs-panel.hex
-# Its field (midi/djs1000_actions.py): p the panel frame.
+# The touch panel's counts come in the same frame; x and y are the player's
+# own map for a unit without a calibration file (players/djs1000/actions.py)
+# over the whole screen, x from the right edge. It takes a jump of more than
+# 32 counts between two frames as a release.
+subucom_djs      /dev/subucom_spi0.1          framelink  unit=0 size=0x80 crc=0x7c crc_len=0x7c period=10000 idle=frames/djs-panel.hex touch=0x5e:0x60:30 screen=800x480 x=24:964:1 y=31:923
+# Its field (players/djs1000/actions.py): p the panel frame.
 panel_djs        /dev/virtio-ports/cdj.panel  panel      p=0
 cdc_djs          /dev/cdc_spi2.0              console    ioctl=1
 backlight        /dev/backlight               console    ioctl=1

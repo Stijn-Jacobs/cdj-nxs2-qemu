@@ -36,13 +36,24 @@ const char *imxrt_periph_name(hwaddr addr);
  * serial NOR flash. */
 void imxrt_flexspi_new(MemoryRegion *parent, hwaddr base, MemoryRegion *xip);
 
-/* PERCLK, which clocks the PIT and GPT, as the firmware has set the CCM up. */
+/* PERCLK, which clocks the PIT and GPT, and the IP bus clock, which clocks
+ * the quad timers, as the firmware has set the CCM up. */
 uint32_t imxrt_perclk_hz(void);
+uint32_t imxrt_ipg_hz(void);
 
 #define TYPE_IMXRT_LPUART "imxrt.lpuart"
 #define TYPE_IMXRT_LPSPI  "imxrt.lpspi"
 #define TYPE_IMXRT_PIT    "imxrt.pit"
 #define TYPE_IMXRT_EDMA   "imxrt.edma"
 #define TYPE_IMXRT_PXP    "imxrt.pxp"
+#define TYPE_IMXRT_QTMR   "imxrt.qtmr"
+#define TYPE_IMXRT_ENC    "imxrt.enc"
+#define TYPE_IMXRT_ADC    "imxrt.adc"
+
+OBJECT_DECLARE_SIMPLE_TYPE(ImxrtEnc, IMXRT_ENC)
+
+/* The time, after `after`, of the next PHASEA cycle of the encoder's wheel as
+ * it is turning now, or INT64_MAX when it stops before that. */
+int64_t imxrt_enc_next_cycle(ImxrtEnc *s, int64_t after);
 
 #endif

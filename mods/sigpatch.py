@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The signature-patch engine shared by every image-specific mod tool
 (patch_gui.py, patch_main.py).

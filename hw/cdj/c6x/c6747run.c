@@ -55,8 +55,8 @@
  *                 [-count pc] [-log file] [-hot n] [-isr line] [-watch lo-hi]
  *                 [-tone mcasp.ser.slot:Hz[:dBFS]]... [-wav prefix]
  *                 [-spi word=value[@s]]... [-spilink port] [-spiready port]
- *                 [-spifree] [-spilog file] [-spirxlog file] [-dump file]
- *                 [-pollskip]
+ *                 [-spifree] [-pcmlink port] [-spilog file] [-spirxlog file]
+ *                 [-dump file] [-pollskip]
  *                 <image>
  *   -osc   the oscillator (OSCIN, AUXCLK); default 22.5792 MHz
  *   -fs    the audio frame rate; default 44.1 kHz
@@ -82,6 +82,15 @@
  *          after an edge), and only once the master has clocked that many
  *          does it get the next edge, with the DSP's latest reply; until the
  *          first frame the link is in step
+ *   -pcmlink audio in and out on 127.0.0.1:port, for a player's decks:
+ *          each frame in is 8 little-endian 32-bit samples, full scale,
+ *          added to McASP1 receive serializers AXR1[0..3], slots 0 and 1;
+ *          each frame out is McASP1's first transmit serializer, slots 0
+ *          and 1 (the main out), the same way. A frame in is taken per
+ *          receive frame: the core waits up to PCM_WAIT_MS for it, so it
+ *          keeps the sender's pace, and runs on with silence after that;
+ *          input more than PCM_LAG_FRAMES behind is dropped. Output the
+ *          far end is not reading is dropped too
  *   -spirxlog every frame the master clocked since the cue before, as the
  *          DSP received it: "<seconds> <word>..."
  *   -dump  L2 then shared RAM, raw, as they are when the run ends
@@ -206,6 +215,14 @@
  * so a frame that came short would otherwise stop both ends. */
 #define SPI_LINK_WAIT_MS 2000
 
+/* -pcmlink: samples per frame each way, how long the core waits for a frame
+ * in, and how far behind the sender the input may fall. */
+#define PCM_IN_CH       8
+#define PCM_OUT_CH      2
+#define PCM_WAIT_MS     20
+#define PCM_LAG_FRAMES  4410
+#define PCM_OUT_FRAMES  256
+
 #define INTMUX1     0x01800104u
 /* C6747 DSP interrupt controller event of the EDMA3 CC's region 1
  * completion interrupt (EDMA3_CC0_INT1). */
@@ -310,6 +327,12 @@ static struct {
     int free_have;              /* free_frame holds a whole frame */
     int spi_closed;
     FILE *spi_log, *spi_rxlog;
+    int pcm;                    /* -pcmlink's connection, -1 for none */
+    uint8_t pcm_buf[4 * PCM_IN_CH * 2 * PCM_LAG_FRAMES];
+    size_t pcm_at, pcm_have;    /* unread bytes are pcm_buf[pcm_at, pcm_have) */
+    int32_t pcm_in[PCM_IN_CH], pcm_out[PCM_OUT_CH * PCM_OUT_FRAMES];
+    unsigned pcm_nout;
+    uint64_t pcm_starved, pcm_dropped, pcm_lost;
     FILE *log;
     uint32_t poll_head;         /* -pollskip's loop, 0 for none */
     int poll_reached;
@@ -572,6 +595,70 @@ static void wav_open(unsigned n)
     printf("\n");
 }
 
+/* What the -pcmlink sender has sent so far, as far as the buffer holds. */
+static void pcm_fill(void)
+{
+    ssize_t n;
+
+    if (B.pcm_at > sizeof(B.pcm_buf) / 2) {
+        memmove(B.pcm_buf, B.pcm_buf + B.pcm_at, B.pcm_have - B.pcm_at);
+        B.pcm_have -= B.pcm_at;
+        B.pcm_at = 0;
+    }
+    while (B.pcm_have < sizeof(B.pcm_buf) &&
+           (n = recv(B.pcm, B.pcm_buf + B.pcm_have, sizeof(B.pcm_buf) - B.pcm_have, MSG_DONTWAIT)) > 0)
+        B.pcm_have += n;
+}
+
+/* The next frame in, at the start of a McASP1 receive frame. */
+static void pcm_next(void)
+{
+    const size_t frame = sizeof(B.pcm_in), lag = frame * PCM_LAG_FRAMES;
+    struct pollfd p = { .fd = B.pcm, .events = POLLIN };
+    static unsigned frames;
+
+    /* Read ahead now and then, so the lag below is measured. */
+    if (B.pcm_have - B.pcm_at < frame || ++frames % 1024 == 0)
+        pcm_fill();
+    while (B.pcm_have - B.pcm_at < frame) {
+        size_t had = B.pcm_have - B.pcm_at;
+
+        /* Nothing in time, or the sender has hung up: silence. */
+        if (poll(&p, 1, PCM_WAIT_MS) <= 0 || (pcm_fill(), B.pcm_have - B.pcm_at == had)) {
+            memset(B.pcm_in, 0, sizeof(B.pcm_in));
+            B.pcm_starved++;
+            return;
+        }
+    }
+    if (B.pcm_have - B.pcm_at > lag) {
+        size_t skip = (B.pcm_have - B.pcm_at - lag / 2) / frame * frame;
+
+        B.pcm_at += skip;
+        B.pcm_dropped += skip / frame;
+    }
+    memcpy(B.pcm_in, B.pcm_buf + B.pcm_at, frame);
+    B.pcm_at += frame;
+}
+
+static void pcm_flush(void)
+{
+    size_t len = B.pcm_nout * PCM_OUT_CH * 4;
+    ssize_t n = send(B.pcm, B.pcm_out, len, MSG_DONTWAIT);
+
+    if (n < 0)
+        n = 0;
+    /* A frame cut short would shift every later one: finish it. */
+    while (n % (PCM_OUT_CH * 4)) {
+        ssize_t more = send(B.pcm, (uint8_t *)B.pcm_out + n, PCM_OUT_CH * 4 - n % (PCM_OUT_CH * 4), 0);
+
+        if (more <= 0)
+            break;
+        n += more;
+    }
+    B.pcm_lost += (len - n) / (PCM_OUT_CH * 4);
+    B.pcm_nout = 0;
+}
+
 /* The receive word a serializer's slot carries: the tones on it, 24-bit
  * left-justified in the 32-bit slot, through the program's receive format
  * (mask, then rotate right). */
@@ -587,6 +674,8 @@ static uint32_t mcasp_rx_word(unsigned n, unsigned ser, unsigned slot)
         if (t->mcasp == n && t->ser == ser && t->slot == slot)
             v += t->amp * sin(t->phase);
     }
+    if (B.pcm >= 0 && n == 1 && ser < PCM_IN_CH / 2 && slot < 2)
+        v += B.pcm_in[2 * ser + slot] / 2147483648.0;
     int32_t sample = lrint(v * 8388607.0);
     if (sample > 8388607)
         sample = 8388607;
@@ -656,6 +745,8 @@ static void mcasp_slot(unsigned n, int tx)
     wav_out *w = &B.wav[n];
 
     d->slot = (d->slot + 1) % d->slots;
+    if (B.pcm >= 0 && n == 1 && !tx && d->slot == 0)
+        pcm_next();
     if (d->active >> d->slot & 1) {
         for (unsigned i = 0; i < d->nser; i++) {
             if (!tx) {
@@ -667,12 +758,16 @@ static void mcasp_slot(unsigned n, int tx)
                            reg(base + MCASP_XMASK)->val;
             if (w->frame)
                 w->frame[i * d->slots + d->slot] = val;
+            if (B.pcm >= 0 && n == 1 && i == 0 && d->slot < PCM_OUT_CH)
+                B.pcm_out[B.pcm_nout * PCM_OUT_CH + d->slot] = (int32_t)val;
         }
         mcasp_dma(n, tx);
     }
     if (d->slot != d->slots - 1)
         return;
     d->frames++;
+    if (B.pcm >= 0 && n == 1 && tx && ++B.pcm_nout == PCM_OUT_FRAMES)
+        pcm_flush();
     if (tx && w->f) {
         fwrite(w->frame, 4, w->channels, w->f);
         w->frames++;
@@ -1483,12 +1578,12 @@ int main(int argc, char **argv)
     int pollskip = 0;
     const char *path = NULL;
     FILE *dump = NULL;
-    const char *link_port = NULL, *ready_port = NULL;
+    const char *link_port = NULL, *ready_port = NULL, *pcm_port = NULL;
 
     B.osc_hz = 22579200;
     B.fs = 44100;
     B.spi_buf = SPIBUF_RXEMPTY;
-    B.spi_link = B.spi_ready = B.spi_half = -1;
+    B.spi_link = B.spi_ready = B.spi_half = B.pcm = -1;
 
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-c") && i + 1 < argc)
@@ -1530,6 +1625,8 @@ int main(int argc, char **argv)
             w->val = val;
         } else if (!strcmp(argv[i], "-spilink") && i + 1 < argc)
             link_port = argv[++i];
+        else if (!strcmp(argv[i], "-pcmlink") && i + 1 < argc)
+            pcm_port = argv[++i];
         else if (!strcmp(argv[i], "-spifree"))
             B.spi_free = 1;
         else if (!strcmp(argv[i], "-spiready") && i + 1 < argc)
@@ -1586,7 +1683,7 @@ int main(int argc, char **argv)
                 "[-wav prefix] [-watch lo-hi]\n"
                 "                [-spi word=value[@s]]... [-spilink port] "
                 "[-spiready port]\n"
-                "                [-spifree] [-spilog file] [-spirxlog file] [-dump file] [-pollskip] <image>\n");
+                "                [-spifree] [-pcmlink port] [-spilog file] [-spirxlog file] [-dump file] [-pollskip] <image>\n");
         return 2;
     }
     if (link_port && B.nspi_sets) {
@@ -1655,11 +1752,12 @@ int main(int argc, char **argv)
     c66x_reset(c, ais.entry);
     if (until_pc || count_pc || isr_line)
         c66x_set_trace(c, trace, NULL);
-    if (link_port || ready_port) {
+    if (link_port || ready_port || pcm_port) {
         int ls = link_port ? link_listen(link_port) : -1;
         int rs = ready_port ? link_listen(ready_port) : -1;
+        int ps = pcm_port ? link_listen(pcm_port) : -1;
 
-        if ((link_port && ls < 0) || (ready_port && rs < 0))
+        if ((link_port && ls < 0) || (ready_port && rs < 0) || (pcm_port && ps < 0))
             return 1;
         signal(SIGPIPE, SIG_IGN);
         fprintf(stderr, "waiting for the SPI master on%s%s%s%s\n",
@@ -1669,6 +1767,13 @@ int main(int argc, char **argv)
             (ready_port && (B.spi_ready = link_accept(rs)) < 0)) {
             perror("accept");
             return 1;
+        }
+        if (pcm_port) {
+            fprintf(stderr, "waiting for the audio on port %s\n", pcm_port);
+            if ((B.pcm = link_accept(ps)) < 0) {
+                perror("accept");
+                return 1;
+            }
         }
     }
 
@@ -1772,6 +1877,9 @@ int main(int argc, char **argv)
                " words while SPI0 was disabled, %" PRIu64 " overruns, %" PRIu64
                " frames not clocked in time\n", B.spi_frames, B.spi_replied,
                B.spi_dropped, B.spi_overruns, B.spi_stalls);
+    if (B.pcm >= 0)
+        printf("pcm: %" PRIu64 " frames in waited for in vain, %" PRIu64 " dropped behind, %" PRIu64
+               " frames out not taken\n", B.pcm_starved, B.pcm_dropped, B.pcm_lost);
     if (B.spi_log)
         fclose(B.spi_log);
     if (B.spi_rxlog)

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """ableton_link on the CDJ-2000NXS2's MAIN 1.87: the announcements on the
 beat and the replies to Link's measurement pings."""
-from players.cdj2000nxs2 import BEAT_SEND, DEVICE, TICK, TICK_GETTER, UDP_SND_DAT
+from players.cdj2000nxs2.firmware import BEAT_SEND, DEVICE, TICK, TICK_GETTER, UDP_SND_DAT
 from sigpatch import Anchor, Mod
 
 # The Pro DJ Link receive task, right after udp_rcv_dat has filled its 128-byte

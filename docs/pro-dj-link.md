@@ -28,11 +28,12 @@ CDJ-2000NXS2 lists the NXS2's stick under LINK and loads and plays from it,
 and the NXS2's LINK key browses the CDJ-3000X's stick and loads from it.
 
 The XDJ-XZ reaches its LINK ports through a Realtek RTL8309N switch, which
-the stand-in models for it; it takes a player number and exchanges status and
-beats with the other players, but does not share its USB yet: its own NFS
-server does not start. The XDJ-AZ takes a player number but sends no
-status yet, and gives way to a player that already holds the number it asks
-for. The other i.MX6 players are not on the link yet.
+the stand-in models for it; it numbers the other players by the jack they are
+on. A CDJ-2000NXS2 lists the XDJ-XZ's USB under LINK and loads and plays from
+it; the XDJ-XZ playing from another player's USB is not confirmed yet. The
+XDJ-AZ takes a player number but sends no status yet, and gives way to a
+player that already holds the number it asks for. The other all-in-one
+systems have no link to other players.
 
 <a id="rekordbox-ableton"></a>
 

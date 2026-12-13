@@ -6,7 +6,7 @@ never reads, cleared on every track load and shown in the title bar's key;
 and on the DSP program MAIN carries, the resampler in front of the MASTER
 TEMPO vocoder that turns it into a pitch shift (dsp_keyshiftdsp.s)."""
 from dsppatch import DspBranch, DspEdit, DspMod
-from players.cdj2000nxs2 import DSP_PROFILE, PAD_MODES, PADS
+from players.cdj2000nxs2.firmware import DSP_PROFILE, PAD_MODES, PADS
 from sigpatch import Anchor, FreeEnd, Mod
 
 # DSPoutCTL's compare of its speed block against the mirror it last sent: the
@@ -74,7 +74,7 @@ KEY_FIELD = (0x0B540ED0, Anchor(sig=[0x604C, 0x8801, 0x8B54, 0xDB38, 0xEE02, 0xE
 SHIFT = (0x081FFFEC, FreeEnd(-20))
 PADS_DOWN = (0x081FFFE8, FreeEnd(-24))
 # The track's own key and the text the readout last wrote, each a length and
-# its UTF-16 units; below cdj3000x's words, which reach down to -0x4AE0.
+# its UTF-16 units; below serato's words, which reach down to -0x4AE0.
 KEY_TEXT = (0x081FB500, FreeEnd(-0x4B00))
 
 # The DSP code goes at the start of the program's cave; its first six

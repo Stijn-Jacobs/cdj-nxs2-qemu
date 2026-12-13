@@ -118,20 +118,23 @@ def _conic(lobes, spin, tint):
     return img.filter(ImageFilter.GaussianBlur(1.0))
 
 
-def selector(p, cx, cy, r, turn, down, flutes=18, dish=1.32, chrome=False):
+def selector(p, cx, cy, r, turn, down, flutes=18, dish=1.32, chrome=False, ring=True, black=False):
     """The rotary selector of the NXS2 and the players after it: a dark gloss
     dish, the white light ring in it, and a black knob fluted round its skirt
     under a spun chrome top, turned `turn` degrees. `r` reaches the ring's
-    outside edge; `chrome` a bright spun-metal dish instead of a dark one."""
+    outside edge; `chrome` a bright spun-metal dish instead of a dark one,
+    `black` a darker one, `ring` False a selector without the light."""
     d = r * dish
     p.circle(cx, cy + 1.5, d + 1, fill=(0, 0, 0, 170))
     p.circle(cx, cy, d, fill=(2, 2, 3))
-    p.chrome(cx, cy, d - 0.8, tint=(-18, -18, -16) if chrome else (-62, -62, -60), lobes=2, spin=-25)
+    shade = 18 if chrome else 112 if black or not ring else 62
+    p.chrome(cx, cy, d - 0.8, tint=(-shade, -shade, 2 - shade), lobes=2, spin=-25)
     p.circle(cx, cy, r + 1.4, fill=(4, 4, 5))
-    p.glow((cx - r, cy - r, cx + r, cy + r),
-           lambda dr, col: dr.ellipse(p.c(cx, cy, r * 0.93), outline=col, width=p.w(r * 0.16)),
-           (235, 240, 255), r * 0.06, 0.9)
-    p.circle(cx, cy, r * 0.93, outline=(248, 250, 255), width=r * 0.13)
+    if ring:
+        p.glow((cx - r, cy - r, cx + r, cy + r),
+               lambda dr, col: dr.ellipse(p.c(cx, cy, r * 0.93), outline=col, width=p.w(r * 0.16)),
+               (235, 240, 255), r * 0.06, 0.9)
+        p.circle(cx, cy, r * 0.93, outline=(248, 250, 255), width=r * 0.13)
     fluted_knob(p, cx, cy, r * 0.72, turn, down, flutes)
 
 
@@ -258,7 +261,8 @@ class Painter:
         the light, falling off with distance -- light = (x, y, reach across,
         reach down) in face units. brushed adds the plate's fine streaks,
         top to bottom, or side to side if it is "across"; grain a matte
-        finish's speckle of that many levels."""
+        finish's speckle of that many levels, drawn out along the streaks of a
+        brushed one."""
         lx, ly, rx, ry = light
         x0, y0, x1, y1 = box
 
@@ -283,7 +287,9 @@ class Painter:
                 streaks = ImageChops.multiply(out, Image.merge("RGB", [streak] * 3))
                 out = Image.blend(out, ImageChops.add(out, streaks, 1.6), 0.5)
             if grain:
-                speck = Image.effect_noise((max(1, w // SS), max(1, h // SS)), grain).resize((w, h), Image.NEAREST)
+                long_x, long_y = (1, 1) if not brushed else (90, 1) if brushed == "across" else (1, 90)
+                speck = Image.effect_noise((max(1, w // SS // long_x), max(1, h // SS // long_y)), grain).resize(
+                    (w, h), Image.BILINEAR if brushed else Image.NEAREST)
                 out = ImageChops.add(out, Image.merge("RGB", [speck] * 3), 1, -128)
             return out.convert("RGBA")
         self._paste(fill, box, radius)
@@ -322,6 +328,19 @@ class Painter:
             for ch in line:
                 self.d.text((x0, cy), ch, font=f, fill=fill, anchor="l" + anchor[1])
                 x0 += f.getlength(ch) + TRACKING * n
+
+    def char(self, cx, cy, r, deg, ch, px, fill, flip=False):
+        """One bold character of print that follows a circle: centred `deg`
+        clockwise from the top at radius r, its foot to the centre, or away
+        from it with `flip`."""
+        n = self.n(px)
+        side = round(n * 2)
+        cell = Image.new("RGBA", (side, side), fill[:3] + (0,))
+        ImageDraw.Draw(cell).text((side / 2, side / 2), ch, font=font(n, True, self.narrow), fill=fill, anchor="mm")
+        cell = cell.rotate(-(deg - 180 if flip else deg), Image.BICUBIC)
+        a = math.radians(deg - 90)
+        x, y = self.p(cx + r * math.cos(a), cy + r * math.sin(a))
+        self.img.alpha_composite(cell, (round(x - side / 2), round(y - side / 2)))
 
     def glow(self, box, draw_fn, color, blur, strength=1.0, over=False):
         """A soft light: draw_fn's shape (inside box) in color, blurred.
@@ -787,6 +806,84 @@ class Art:
             self._symbol(p, key.symbol, cx, cy, r * 0.16, (40, 40, 42))
         p.text(cx, cy, key.label, key.font, (40, 40, 42), bold=True)
 
+    def _k_sunk(self, p, key, lit, down):
+        """A small dome deep in a wide black collar, its LED in its centre."""
+        cx, cy, r = key.circle
+        p.circle(cx, cy, r, fill=(74, 75, 78))
+        p.circle(cx, cy, r - 0.9, fill=(16, 16, 17))
+        p.circle(cx, cy, r * 0.72, fill=(2, 2, 3))
+        p.dome(cx, cy, r * 0.6, (8, 8, 9) if down else (20, 20, 21))
+        if key.dot:
+            self._led(p, cx, cy, r * 0.22, key.dot, lit)
+
+    def _k_seek(self, p, key, lit, down, ink=(236, 238, 242)):
+        """A search key: dark spun metal in a black collar, its icon white or `ink`."""
+        cx, cy, r = key.circle
+        p.circle(cx, cy, r, fill=(3, 3, 4))
+        p.chrome(cx, cy, r - 1.6, tint=(-104, -104, -102), lobes=2, spin=62 if down else 50)
+        self._symbol(p, key.symbol, cx, cy, r * 0.3, ink)
+
+    def _k_spun(self, p, key, lit, down, tint=(-8, -8, -7)):
+        """CUE and PLAY as one spun-metal cap in a black collar: only their
+        legend lights."""
+        cx, cy, r = key.circle
+        cap = r * 0.82
+        p.circle(cx, cy, r, fill=(52, 53, 56))
+        p.circle(cx, cy, r - 1, fill=(12, 12, 13))
+        p.circle(cx, cy, cap + 2, fill=(2, 2, 3))
+        p.chrome(cx, cy, cap, tint=tint, lobes=2, spin=68 if down else 58)
+        ink = key.color if lit else _dim(key.color, 0.62)
+        if lit:
+            p.glow((cx - cap * 0.6, cy - cap * 0.3, cx + cap * 0.6, cy + cap * 0.3),
+                   lambda d, c: d.ellipse(p.b((cx - cap * 0.45, cy - cap * 0.12, cx + cap * 0.45, cy + cap * 0.12)), fill=c),
+                   key.color, cap * 0.12, 0.35, over=True)
+        if key.symbol:
+            self._symbol(p, key.symbol, cx, cy, key.font * 0.62, ink)
+        p.text(cx, cy, key.label, key.font, ink, bold=True)
+
+    def _k_dark_spun(self, p, key, lit, down):
+        """The same cap in black metal."""
+        self._k_spun(p, key, lit, down, tint=(-124, -124, -123))
+
+    def _k_tag(self, p, key, lit, down):
+        """A dark rubber cap with its name on a small window that its lamp lights."""
+        cx, cy, r = key.circle
+        p.circle(cx, cy, r, fill=(2, 2, 3))
+        p.gradient((cx - r + 1.2, cy - r + 1.2, cx + r - 1.2, cy + r - 1.2), (66, 67, 70) if not down else (34, 34, 36),
+                   (16, 16, 18), ellipse=True)
+        w, h = r * 0.72, r * 0.32
+        window = (cx - w, cy - h, cx + w, cy + h)
+        if lit:
+            p.glow(window, lambda d, c: d.rounded_rectangle(p.b(window), radius=p.n(h * 0.4), fill=c), key.color, 2, 0.6,
+                   over=True)
+        p.rrect(window, h * 0.4, fill=_mix(key.color, (255, 255, 255), 0.15) if lit else _mix((30, 30, 32), key.color, 0.22))
+        p.text(cx, cy, key.label, key.font, (16, 14, 12), bold=True)
+
+    def _k_lamp(self, p, key, lit, down):
+        """A round translucent key lit through its whole face."""
+        cx, cy, r = key.circle
+        p.circle(cx, cy, r, fill=(70, 72, 76))
+        p.circle(cx, cy, r - 0.9, fill=(14, 14, 15))
+        p.circle(cx, cy, r * 0.84, fill=(2, 2, 3))
+        lens = r * 0.78
+        box = (cx - lens, cy - lens, cx + lens, cy + lens)
+        if lit:
+            p.glow(box, lambda d, c: d.ellipse(p.b(box), fill=c), key.color, 4, 0.7, over=True)
+            p.gradient(box, _mix(key.color, (255, 255, 255), 0.3), key.color, ellipse=True)
+        else:
+            p.gradient(box, _dim(key.color, 0.5), _dim(key.color, 0.3), ellipse=True)
+
+    def _k_window(self, p, key, lit, down):
+        """A performance pad: a black frame, a square line of light in it and
+        a dark top."""
+        x0, y0, x1, y1 = key.box
+        p.rrect((x0 - 0.8, y0 - 0.8, x1 + 0.8, y1 + 1.2), 3, fill=(52, 53, 56))
+        p.rrect(key.box, 2.4, fill=(6, 6, 7))
+        m = 5
+        line = (x0 + m, y0 + m, x1 - m, y1 - m)
+        p.gradient(line, (40, 40, 42) if not down else (24, 24, 26), (28, 28, 30))
+        self._led_outline(p, line, 0.5, key.color if lit else (74, 75, 80), lit, 4 if lit else 3)
+
     def _k_arc(self, p, key, lit, down):
         x0, y0, x1, y1 = key.box
         p.rrect(key.box, 9, fill=(4, 4, 5))
@@ -901,9 +998,8 @@ class Art:
                  width=0.8)
         return p.finish(), p.px
 
-    def _bump(self, p, x, y, a, half_len, half_wid, edge=(30, 31, 34), light=(62, 64, 68), drift=(0, -0.28)):
+    def _bump(self, p, x, y, a, half_len, half_wid, edge=(30, 31, 34), light=(62, 64, 68), drift=(0, -0.28), steps=10):
         """One pillow of the rim: `edge` at its edge, `light` toward the top."""
-        steps = 10
         for k in range(steps):
             t = k / (steps - 1)
             f = 1 - 0.72 * t

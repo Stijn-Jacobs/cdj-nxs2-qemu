@@ -25,6 +25,7 @@ cat /usr/lib/cdj/bootlogo.fb > /dev/fb0
 # The player reads a medium's file system type from /etc/mtab.
 ln -sf /proc/mounts /etc/mtab
 # The firmware's mke2fs fails to write an ext4 journal on this disk: ext2.
+# shellcheck disable=SC2194  # filled in from the profile
 case @STORAGE_FS@ in
     vfat) options=rw,dmask=000,fmask=000,shortname=mixed,utf8,noatime format="mkfs.vfat -F 32" ;;
     *) options=rw format="mke2fs -q" ;;
@@ -34,6 +35,7 @@ mount -t @STORAGE_FS@ -o $options /dev/vda @STORAGE_MOUNT@ 2>/dev/null ||
     { $format /dev/vda && mount -t @STORAGE_FS@ -o $options /dev/vda @STORAGE_MOUNT@; }
 # The folders apl_start makes for a player that keeps settings in /root/data
 # and its browse links in /root/pdj (MODEL_DIRS).
+# shellcheck disable=SC2043  # @DIRS@ is a list
 for dir in @DIRS@; do mkdir -p "$dir"; done
 mkdir -p /run/cdj/jog
 # The player picks its sound card and controls by the board revision.
@@ -42,8 +44,14 @@ sed 's/^Revision.*/Revision : @BOARD_REVISION@/' /proc/cpuinfo > /run/cdj/cpuinf
 sysctl -w kernel.sched_rt_runtime_us=-1 > /dev/null
 # On the Pro DJ Link segment: the player only asks the card for its link
 # (ETHTOOL_GLINK) and the switch for its ports, then takes its address with
-# udhcpc or AutoIP; it never brings the interface up itself.
-grep -qw cdj.djlink /proc/cmdline && ifconfig eth0 up
+# udhcpc or AutoIP; it never brings the interface up itself. The portmapper,
+# mountd and NFS server in the player register through 127.0.0.1:111: with the
+# loopback down they end with "Transport Regist Fail" and the other players
+# cannot read its USB sticks.
+if grep -qw cdj.djlink /proc/cmdline; then
+    ifconfig lo 127.0.0.1 up
+    ifconfig eth0 up
+fi
 # There is no udev to name the virtio-serial ports.
 mkdir -p /dev/virtio-ports
 for port in /sys/class/virtio-ports/*; do

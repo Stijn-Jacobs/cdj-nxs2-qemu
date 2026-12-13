@@ -110,11 +110,12 @@ class DeckState:
             return None
         return self.JOG_FIELDS.from_frame(self.pnl)
 
-    def ring(self):
-        """The jog ring light as (white, red) levels, each 0-3."""
-        if not self.live or self.pnl is None or len(self.pnl) <= self.RING_BYTE:
+    def ring(self, byte=RING_BYTE):
+        """The jog ring light as (white, red) levels, each 0-3: the NXS2's
+        unless a player sends its own in `byte`."""
+        if not self.live or self.pnl is None or len(self.pnl) <= byte:
             return 0, 0
-        b = self.pnl[self.RING_BYTE]
+        b = self.pnl[byte]
         return (b >> 2) & 3, b & 3
 
     def bpm(self):

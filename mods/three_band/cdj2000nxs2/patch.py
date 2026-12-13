@@ -2,8 +2,7 @@
 """three_band on the CDJ-2000NXS2: four MAIN routines (1.87) that fetch the
 track's PWV7/PWV6 and write them into what MAIN sends the display, and two
 display routines (1.81) that draw them."""
-from players.cdj2000nxs2 import (FREE, MALLOC, MEMSET, OVERVIEW_PUBLISH, OVERVIEW_SLOT,
-                                 PREVIEW_READ, TAG_FETCH)
+from players.cdj2000nxs2.firmware import FREE, MALLOC, MEMSET, OVERVIEW_PUBLISH, OVERVIEW_SLOT, PREVIEW_READ, TAG_FETCH
 from sigpatch import Anchor, FreeEnd, Mod
 
 # The waveform requester's success path after the firmware has re-encoded the

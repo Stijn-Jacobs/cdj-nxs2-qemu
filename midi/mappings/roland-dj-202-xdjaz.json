@@ -1,7 +1,7 @@
 {
   "_about": [
     "The DJ-202 on the XDJ-AZ: its two decks are the AZ's deck 1 and deck 2. Actions",
-    "come from xdjaz_actions.py (the AZ's sub-CPU frames), selected by 'model'.",
+    "come from players/xdjaz/actions.py (the AZ's sub-CPU frames), selected by 'model'.",
     "The AZ is one unit with one browse section and a LOAD key per deck, so LOAD",
     "loads and the browse encoder needs no focus. The mixer section will drive the",
     "AZ's own mixer once the profile has learned it (see _mixer_once_learned)."
@@ -101,7 +101,7 @@
   },
 
   "leds": {
-    "_note": "role -> control name; the roles are the AZ's own lamps (LAMPS in xdjaz_actions.py), each on the DJ-202 key bound to it.",
+    "_note": "role -> control name; the roles are the AZ's own lamps (LAMPS in players/xdjaz/actions.py), each on the DJ-202 key bound to it.",
     "cdjA": {
       "play": "deck1/play",
       "cue": "deck1/cue",

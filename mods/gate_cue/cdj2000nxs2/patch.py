@@ -2,7 +2,7 @@
 """gate_cue on the CDJ-2000NXS2's MAIN 1.87: a hook on the hot cue recall that
 notes a pad pressed while the deck is paused, and a hook on the Player's pad
 pass that sends the deck back to that cue and pauses it when the pad is let go."""
-from players.cdj2000nxs2 import PAD_MODES, PADS
+from players.cdj2000nxs2.firmware import PAD_MODES, PADS
 from sigpatch import Anchor, FreeEnd, Mod
 
 # The hot cue recall 0x08435384 (r4 = the Player slot), at its entry: the

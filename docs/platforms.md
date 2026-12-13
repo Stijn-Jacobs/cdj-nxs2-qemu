@@ -11,7 +11,7 @@ firmware numbers.
 | [SH7724](#sh7724-family) | Renesas SH7724 (SH-4A) | CDJ-2000NXS2; XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS | `rig` (NXS2), `deck` |
 | [SH7763](#sh7763-family) | Renesas SH7763 / SH7764 (SH-4A) | CDJ-2000NXS, CDJ-2000, CDJ-900 | `deck` |
 | [SH7263](#sh7263-family) | Renesas SH7263 (SH-2A) | CDJ-850, CDJ-350 | `deck` |
-| [RK3399](#rk3399-family) | Rockchip RK3399 (arm64), Linux 4.4 | XDJ-AZ, CDJ-3000X, probably OPUS-QUAD | `vm` |
+| [RK3399](#rk3399-family) | Rockchip RK3399 (arm64), Linux 4.4 | XDJ-AZ, CDJ-3000X, CDJ-3000, OPUS-QUAD; CDJ-1500X, on an RK3566 | `vm` |
 | [i.MX6](#imx6-family) | NXP i.MX6 (32-bit ARM), Linux 3.0.35 | XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3, XDJ-XZ, DJS-1000 | `vm` |
 
 How far each player runs is in the [status table](../README.md#supported-players).
@@ -175,8 +175,21 @@ USB stick builder stay the same.
 | Rockchip RK3399 (arm64), Linux 4.4 | everything: the player is one program that draws the screen with X11 and decodes audio in software, with no separate DSP |
 | NXP i.MX RT (Cortex-M7) microcontrollers on SPI | on the XDJ-AZ, four of them, for the deck and mixer sections; the player exchanges fixed-size frames with each |
 
+The XDJ-AZ's two deck microcontrollers run their own firmware, which setup
+takes from the same update. They read the jog wheel and the tempo slider and
+draw the display in the jog wheel. Each needs about one processor core of your
+computer; on a slow one, `CDJ_MCU=0 ./start.sh --model xdjaz` starts without
+them, and the emulator then answers in their place. With four processor threads
+or fewer the player takes about twice as long to start with them.
+
 The XDJ-AZ is the first Linux player. Its whole system, root file system
-included, is an initramfs inside the kernel image of the update.
+included, is an initramfs inside the kernel image of the update. The CDJ-3000X
+and the OPUS-QUAD are built the same way.
+
+The CDJ-3000's update carries two systems, one for its first boards (Renesas
+R-Car M3-W) and one for the later ones (RK3399); the emulator runs the second.
+The CDJ-1500X has a Rockchip RK3566 and Linux 4.19, but the same root file
+system and devices as the CDJ-3000X, so it runs in this family.
 
 <a id="imx6-family"></a>
 

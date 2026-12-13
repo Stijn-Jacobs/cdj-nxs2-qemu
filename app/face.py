@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""A player's face as data: app/faces/<model>.json.
+"""A player's face as data: players/<model>/face.json.
 
 The CDJ-2000NXS2's face is laid out in layout.py and drawn by art.py. Every
 other player gets a file instead: its size and the position of every part in
@@ -19,15 +19,22 @@ lets go.
 A chassis that is not drawn the common way names its art class in `art`, and
 a jog with a display of its own names the decoder of that display's fields in
 `jog.display`, both as "module.Class" of a module in the face's own folder,
-app/faces/<model>/. A jog display whose fields are the usual three bytes of
+players/<model>/. A jog display whose fields are the usual three bytes of
 MAIN's panel frame (app/jog_fl.py) gives where they start instead:
 {"at": byte} (and "page" where it is not status page 1). `jog.ring` is the byte
 of the jog's ring light in that frame, the NXS2's: white level in bits 3:2,
 red in bits 1:0.
 
+A chassis that does not look like the NXS2 has a `look`: the plates, light,
+recesses, `leds` and `name` of the console format below, how that format would
+draw its `jog`, `slider` and `selector` (where they are comes from the entries
+above), and `deck_label` [x, y, size], where the deck's number goes. `foot`
+[left, right, top] is the gap under the chassis' front edge, `screen` in its
+`jog` how far the display's ticks reach. A badge without a text is a plain lamp.
+
 A player with more than one deck in it (an all-in-one: decks, a mixer and one
 screen) has a console face instead: a file with `controls`, each of which names
-the action of the player's own (midi/<actions>_actions.py) it drives and the
+the action of the player's own (players/<model>/actions.py) it drives and the
 deck it drives it for, and the shape it has on the panel: a key (`rect` or
 `circle`), a `knob`, a `fader` (from the end that reads 0 to the full one), a
 `jog` or an `encoder`. A key with a `lamp` lights while the player's LAMPS role
@@ -41,16 +48,24 @@ hardware's print):
 
   size, screen          the chassis, and the screen's glass (the guest's
                         `touch` size is fitted into it at its own aspect)
-  bezel                 the gloss frame's width round the glass, default 4
+  bezel                 the gloss frame's width round the glass, default 4,
+                        or [left, top, right, bottom]: the reach of a bevel
+                        the glass sits at the foot of
   glass                 true: the bezel is the screen's front glass, black
-                        edge to edge with a light streak across it
+                        edge to edge in a thin metal frame
   font                  "narrow": all its print in the condensed cut the
-                        AlphaTheta-era panels use
+                        AlphaTheta-era panels use; "bold": all of it bold
   plates                [x0, y0, x1, y1] or {"box": [...], "material": m,
                         "radius": r}; m is matte (default), charcoal, satin, black satin (the XDJ-AZ's near-black deck bays),
                         brushed, hairline, pale brushed, pale hairline
-                        (the lighter grey metal panels), gunmetal, dotted (a grille of
-                        fine dots) or gloss, all lit by one
+                        (the lighter grey metal panels), black brushed, black
+                        hairline, bright brushed (a hard light at its
+                        corner), fine brushed, gunmetal, leather, dotted (a
+                        grille of fine dots), dot frame (a printed square two
+                        dots wide), canted (a housing with a sloping top and
+                        foot, the XDJ-RX3's selector), gloss or mirror (gloss
+                        with a straight-edged reflection; neither reflects
+                        where the screen sits in it), all lit by one
                         light: from above the face's top left, or from
                         `light` [x, y, reach across, reach down] if it says
   ink                   [r, g, b]: the colour of its print (the NXS2's
@@ -70,7 +85,8 @@ hardware's print):
                         it that INST. DOUBLES has ("corner:low" turned
                         down, as └); "\n" breaks lines
   name                  [x, y, size]: the model's name, bold
-  rules                 printed polylines; brackets are rules too
+  rules                 printed polylines; brackets are rules too. A heavier
+                        one is {"line": [...], "width": mm}
   pills, frames         [x, y, text] or [x, y, text, size]: print in style
                         "pill" or "box"
   recesses              {"around": ["action deck", ...], "margin": m,
@@ -102,7 +118,14 @@ A control is drawn by its shape and `kind`:
                         whole face), `bright` (CUE/PLAY with a polished chrome
                         cap and its label in its colour) and `rubber` (a
                         performance pad lit in
-                        its `color`). `color` is a layout.py colour name or
+                        its `color`), `window` (a pad with a square line of
+                        light in it), `flat` (dark rubber, no lamp), `name` (dark
+                        rubber, only its legend lights), `metal` (a small
+                        spun-metal one), `lamp` (a round translucent key), `tag` (a cap whose name
+                        lights), `sunk` (a small dome in a wide collar), `seek`
+                        (a spun-metal search key, `amber_seek` with
+                        amber icons), `spun` and `dark_spun`
+                        (CUE/PLAY as one metal cap). `color` is a layout.py colour name or
                         [r, g, b]; `font` its label's size. A key with `rgb`
                         takes its light's colour from that role instead, as
                         the player sends it (a pad's three colour bytes).
@@ -117,24 +140,33 @@ A control is drawn by its shape and `kind`:
   knob                  [cx, cy, r]: a knurled cap with a pointer, its scale
                         of dots; kind `color` is the large knurled chrome
                         one, `skirt` a black top in a bright silver skirt
-                        (EQ, LEVEL), `grey` a grey cap (TRIM).
+                        (EQ, LEVEL), `grey` a grey cap (TRIM), `flat` a
+                        plain scalloped black one, `capped` that under a
+                        spun-metal top, `selector` a rotary switch's bar.
+                        `sweep` [from, to] is its travel in degrees from the
+                        top, where it is not the -150 to 150 of a mixer's.
                         `center` true gives it a centre detent: it snaps to
                         its middle when moved near or across it. EQ, TRIM
                         and COLOR knobs have one unless it says false.
-  fader                 its line and `cap` [across, along]; `ticks` n lines
+  fader                 its line and `cap` [across, along], kind `broad` one
+                        with a heavy white line; `ticks` n lines
                         across it, `numbers` printed beside them from the 0
                         end; kind `tempo` is a tempo slider in the NXS2's
                         plate and cap, kind `pitch` a long thin one whose
                         plate a little wider than its `cap` (or `plate` mm
                         wide), a dotted scale with "0" at its left;
                         `scale_side` "left" prints a fader's numbers on
-                        its left.
+                        its left; kind `ruled` is a tempo slider in a sunk
+                        plate (`plate` [width, above, below] its travel) with
+                        `ticks` lines, dots from "−" over "0" to "+" at
+                        its left; `reach` how far a fader's lines go out.
   jog, encoder          [cx, cy, r]: the platter in its surround; the
                         rotary selector as the NXS2 draws it, r out to its
                         light ring, in a dark gloss dish (kind `chrome`: a
-                        bright spun-metal one) of `dish` mm radius if it
+                        bright spun-metal one, `gloss` a blacker one) of `dish` mm radius if it
                         says (kind `black`: an endless knob with a chrome
-                        top, `plain` an all-black one). A jog with `display` shows its centre
+                        top, `plain` an all-black one, `dark` the selector
+                        without its light ring). A jog with `display` shows its centre
                         display lit: `true` draws the NXS2's tick disc with a
                         pointer, `"screen"` a colour on-jog display (its
                         printed ring of mode labels, an artwork tile and a
@@ -142,27 +174,27 @@ A control is drawn by its shape and `kind`:
                         `picture` says what a Linux player sends of that
                         display while it runs: `"panel"` the whole display
                         as it drew it, shown instead, `"art"` the track's
-                        artwork, shown in the tile. `screen` lays out the
-                        LCD: its `shape` ("round", or "square" for a rounded
-                        window with glowing side bands), its `size` as a share
-                        of the jog's radius and the `labels` printed on it. One
+                        artwork, shown in the tile. `screen` is the
+                        LCD's radius, a share of the jog's. One
                         with `ring` ("white" or "red") has a ring light.
                         A screen jog, or one with `dimples` n, has the newer
-                        rim: n rubber domes (24 unless it says), its ring
-                        light at the platter's edge and a grooved platter,
-                        whose edge is at `platter` of the jog's radius where
-                        it is not 0.772; the rubber band starts at `rim` of
-                        the radius (just outside the platter unless it says)
-                        and its domes run `dome` of the band's width (0.92);
-                        `platter_finish` "silver" or "graphite" makes its top spun
-                        aluminium instead of black vinyl, in a silver collar;
-                        `recessed` makes the dimples hollows and
-                        `dome_aspect` sets how wide they are for their
-                        length (1.3), `dome_light` how bright a raised
-                        dome's top is where it faces the light (112);
-                        `edge` e a silver band round the outside, e of
-                        the radius wide, or `lip` true no bevel there,
-                        the band running into a deep well round it, in shadow along its upper left and lit along its lower right.
+                        rim, the same wheel on every player that has it: a
+                        black rubber band of n oval hollows (24) with `studs`
+                        (3) small studs in each gap (`color` "pale": a grey one), round a platter with the
+                        ring light at its edge. `platter` is that edge's
+                        share of the radius (0.75) and `rim` the band's inner
+                        edge (0.787); a wider space between them shows as a
+                        plain grey collar. `dome` is a hollow's length as a
+                        share of the band's width (0.81), `dome_aspect` its
+                        width for its length (1.32). `edge` e is a silver
+                        band round the outside, e of the radius wide; without
+                        it there is a dark well. `platter_finish`: "vinyl",
+                        "spun" (black), "matte", "graphite", "silver", "steel", "pale", "slate" or "gloss", a
+                        record with a straight-edged reflection `glare` of
+                        the radius from its centre. `hub` is the radius of a
+                        black disc in the platter's middle, which a tick
+                        disc fills, `hub_ring` true a silver ring round it,
+                        `hub_dots` [inner, outer] a printed ring of dots on it.
 Every knob and fader starts at `rest`, its share of its travel (0-1), drawn
 and held there until it is moved, so it should be where the player's own
 idle reading puts it; a double-click puts it back there. A control without
@@ -175,9 +207,11 @@ import importlib
 import json
 import os
 import re
-from dataclasses import dataclass
+import sys
+from dataclasses import dataclass, replace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+PLAYERS = os.path.join(os.path.dirname(HERE), "players")
 
 
 class Shape(enum.Enum):
@@ -270,6 +304,7 @@ class Face:
     jog_display: object = ""        # the jog's own display: its decoder, "module.Class", or its bytes in MAIN's frame, {"at": n}
     jog_ring: int | None = None     # the byte of the jog's ring light in MAIN's frame, where it has one
     art: str = ""                   # the art class of a chassis drawn its own way, "module.Class"
+    look: object = None             # its Console, where the file has a `look`
 
     @property
     def lcd(self):
@@ -313,25 +348,30 @@ class Control:
     ring: str = ""                  # a jog's ring light, lit: white or red
     display: object = False         # a jog's centre display: True (tick disc) or "screen" (LCD)
     picture: str = ""               # what the player sends of a screen jog: "panel" or "art"
-    screen: tuple = ("round", 0.0, None)  # a screen jog's LCD window: shape, radius share, labels
+    screen: float = 0.0             # a screen jog's LCD window, a share of its radius
     rgb: str = ""                   # the role whose colour bytes light a key
     center: bool = False            # a knob or fader that snaps to its middle
     dimples: int = 0                # a jog rim's domes, where it is the newer rim
     platter: float = 0.0            # the newer rim's platter edge, a share of its radius
     rim: float = 0.0                # its rubber band's inner edge, a share of its radius
-    dome: float = 0.0               # its domes' length, a share of the band's width
-    platter_finish: str = ""        # "silver"/"graphite": a spun-metal platter top, not black vinyl
-    recessed: bool = False          # the rim's dimples are hollows, not raised domes
-    dome_aspect: float = 1.3        # a dome's width across the rim over its length along a radius
-    dome_light: int = 112           # how bright a raised dome's lit top is
+    dome: float = 0.81              # its hollows' length, a share of the band's width
+    dome_aspect: float = 1.32       # a hollow's width across the rim over its length along a radius
+    studs: int = 3                  # small studs in each gap between two hollows
+    platter_finish: str = ""        # the platter's top, one of face_art.PLATTERS: vinyl unless it says
+    glare: float = 0.2              # a "gloss" top's reflection: its edge from the centre, a share of the radius
+    hub: float = 0.0                # a black disc in the platter's middle, a share of the radius
+    hub_ring: bool = False          # a silver ring round it
+    hub_dots: tuple = ()            # a ring of dots printed on it, its inner and outer share of the radius
     edge: float = 0.0               # a silver outer band round the rim, a share of its radius
-    lip: bool = False               # the rim's outside a dark lip, no chrome bevel
     group: str = ""                 # keys of which the face lights the one last chosen
     sub: tuple = ()                 # the legend printed under it: text, style, size, gap
     legend: str = ""                # "box": its own label in a printed outline on it
     positions: int = 0              # a slide switch's stops; its thumb rests at `rest` of them
-    plate: float = 0.0              # a pitch slider's plate width, where it is not its cap's
+    plate: object = 0.0             # a pitch slider's plate width, where it is not its cap's, or a ruled
+                                    # one's width and its reach above and below the travel
+    reach: float = 0.0              # how far a fader's scale lines go out, where not by its cap
     scale_side: str = ""            # "left": a fader's numbers on its left
+    sweep: tuple = ()               # a knob's first and last angle, degrees from the top
     dish: float = 0.0               # a rotary selector's dish radius, where it is not the NXS2's
 
     @property
@@ -410,9 +450,9 @@ class Console:
     controls: list
     plates: list                    # box, material, radius
     printed: list                   # x, y, text, size, style
-    rules: list                     # polylines
+    rules: list                     # polyline, width
     parts: list = ()                # controls drawn but not driven
-    bezel: float = 12.0
+    bezel: object = 12.0            # or a bevel's (left, top, right, bottom)
     glass: bool = False
     sections: list = ()             # box, title, size, kind
     pills: list = ()                # x, y, text, size
@@ -423,9 +463,11 @@ class Console:
     ports: list = ()
     strips: list = ()
     name: tuple | None = None       # x, y, size
-    font: str = ""                  # "narrow": the print's condensed cut
+    font: str = ""                  # "narrow": the condensed cut, "bold": all bold
     ink: tuple = ()                 # the print's colour, where it is not the NXS2's
     light: tuple = ()               # where the plates' light falls from, and its reach
+    deck_label: tuple | None = None # a one-deck look's: x, y, size of the deck's number
+    foot: tuple = ()                # a one-deck look's: left, right and top of the gap between its feet
 
     @property
     def frame(self):
@@ -453,12 +495,12 @@ def _fit(screen, frame):
 
 
 def _read(model):
-    with open(os.path.join(HERE, "faces", model + ".json"), encoding="utf-8") as f:
+    with open(os.path.join(PLAYERS, model, "face.json"), encoding="utf-8") as f:
         return json.load(f)
 
 
 def _names():
-    return sorted(f[:-5] for f in os.listdir(os.path.join(HERE, "faces")) if f.endswith(".json"))
+    return sorted(m for m in os.listdir(PLAYERS) if os.path.isfile(os.path.join(PLAYERS, m, "face.json")))
 
 
 def available():
@@ -480,11 +522,6 @@ def _units(values):
 CENTRED_KNOB = re.compile(r"_(eq_(hi|mid|low)|trim|color)$")
 
 
-def _screen(s):
-    labels = s.get("labels")
-    return s.get("shape", "round"), s.get("size", 0.0), None if labels is None else tuple(labels)
-
-
 def _control(c):
     shape = next(s for s in Shape if s.value in c)
     centred = shape == Shape.KNOB and bool(CENTRED_KNOB.search(c.get("action", "")))
@@ -494,15 +531,18 @@ def _control(c):
                    font=c.get("font", 9), lamp=c.get("lamp", ""), rest=c.get("rest", 0.0),
                    cap=_units(c.get("cap", Control.cap)), ticks=c.get("ticks", 0),
                    numbers=tuple(c.get("numbers", ())), ring=c.get("ring", ""),
-                   display=c.get("display", False), picture=c.get("picture", ""), screen=_screen(c.get("screen", {})), rgb=c.get("rgb", ""), center=c.get("center", centred),
+                   display=c.get("display", False), picture=c.get("picture", ""), screen=c.get("screen", 0.0), rgb=c.get("rgb", ""), center=c.get("center", centred),
                    dimples=c.get("dimples", 0), platter=c.get("platter", 0.0),
-                   rim=c.get("rim", 0.0), dome=c.get("dome", 0.0),
-                   platter_finish=c.get("platter_finish", ""), edge=c.get("edge", 0.0), lip=c.get("lip", False),
-                   recessed=c.get("recessed", False), dome_aspect=c.get("dome_aspect", 1.3),
-                   dome_light=c.get("dome_light", 112), group=c.get("group", ""), sub=_sub(c.get("sub")),
+                   rim=c.get("rim", 0.0), dome=c.get("dome", Control.dome),
+                   dome_aspect=c.get("dome_aspect", Control.dome_aspect), studs=c.get("studs", Control.studs),
+                   platter_finish=c.get("platter_finish", ""), glare=c.get("glare", Control.glare),
+                   hub=c.get("hub", 0.0), hub_ring=c.get("hub_ring", False),
+                   hub_dots=tuple(c.get("hub_dots", ())), edge=c.get("edge", 0.0),
+                   group=c.get("group", ""), sub=_sub(c.get("sub")),
                    legend=c.get("legend", ""), positions=c.get("positions", 0),
-                   plate=c.get("plate", 0) * UNITS_PER_MM, scale_side=c.get("scale_side", ""),
-                   dish=c.get("dish", 0) * UNITS_PER_MM)
+                   plate=_units(c["plate"]) if isinstance(c.get("plate"), list) else c.get("plate", 0) * UNITS_PER_MM,
+                   reach=c.get("reach", 0) * UNITS_PER_MM, scale_side=c.get("scale_side", ""),
+                   sweep=tuple(c.get("sweep", ())), dish=c.get("dish", 0) * UNITS_PER_MM)
 
 
 def _sub(s):
@@ -514,6 +554,12 @@ def _plate(p):
     if isinstance(p, dict):
         return _units(p["box"]), p.get("material", "matte"), p.get("radius", 3) * UNITS_PER_MM
     return _units(p), "matte", 3 * UNITS_PER_MM
+
+
+def _rule(r):
+    if isinstance(r, dict):
+        return [_units(pt) for pt in r["line"]], r["width"] * UNITS_PER_MM
+    return [_units(pt) for pt in r], 1
 
 
 def _meter(m):
@@ -558,8 +604,8 @@ def _load_console(d):
         parts=[c for c in controls if not c.action],
         plates=[_plate(p) for p in d.get("plates", [])],
         printed=[_units(t[:2]) + (t[2], t[3], t[4] if len(t) > 4 else "") for t in d.get("print", [])],
-        rules=[[_units(pt) for pt in line] for line in d.get("rules", [])],
-        bezel=d.get("bezel", 4) * UNITS_PER_MM, glass=d.get("glass", False),
+        rules=[_rule(r) for r in d.get("rules", [])],
+        bezel=_units(d["bezel"]) if isinstance(d.get("bezel"), list) else d.get("bezel", 4) * UNITS_PER_MM, glass=d.get("glass", False),
         sections=[(_units(s["box"]), s.get("title", ""), s.get("size", 7), s.get("kind", "outline"))
                   for s in d.get("sections", [])],
         pills=[_word(t) for t in d.get("pills", [])], frames=[_word(t) for t in d.get("frames", [])],
@@ -569,11 +615,27 @@ def _load_console(d):
                   e.get("deck", 1), LampLevel(e.get("rest", 0))) for e in d.get("leds", [])],
         ports=[_port(p) for p in d.get("ports", [])], strips=[_units(box) for box in d.get("strips", [])],
         name=_units(d["name"][:2]) + (d["name"][2],) if "name" in d else None, font=d.get("font", ""),
-        ink=tuple(d.get("ink", ())), light=_units(d.get("light", ())))
+        ink=tuple(d.get("ink", ())), light=_units(d.get("light", ())),
+        deck_label=_units(d["deck_label"][:2]) + (d["deck_label"][2],) if "deck_label" in d else None,
+        foot=_units(d.get("foot", ())))
+
+
+def _load_look(d):
+    """The Console a one-deck face with a `look` is drawn as: its jog, tempo
+    slider and selector in that order, everything else in its still parts."""
+    look, jog, slider, rotary = d["look"], d["jog"], d["slider"], d["rotary"]
+    moving = [{"action": "jog", "jog": jog["center"] + [jog["radius"]], **look["jog"]},
+              {"action": "tempo", "fader": [slider["x"], slider["top"], slider["x"], slider["bottom"]],
+               "cap": slider["cap"], **look["slider"]},
+              {"action": "select", "encoder": rotary["center"] + [rotary["radius"]], **look["selector"]}]
+    keys = [{"action": k["name"], **{shape: k[shape] for shape in ("rect", "circle") if shape in k}} for k in d["keys"]]
+    console = _load_console({**d, **look, "actions": "", "tag": "", "touch": {"size": ()},
+                             "controls": moving + keys})
+    return replace(console, controls=console.controls[:3])
 
 
 def _own(model, ref):
-    return "faces.%s.%s" % (model, ref) if ref else ""
+    return "players.%s.%s" % (model, ref) if ref else ""
 
 
 def load(model):
@@ -591,7 +653,8 @@ def load(model):
             for k in d["keys"]]
     r, jog, sl, touch = d["rotary"], d["jog"], d["slider"], d.get("touch")
     return Face(
-        title=d["title"], art=_own(model, d.get("art", "")), size=_units(d["size"]), panel=_units(d["panel"]), screen=_units(d["screen"]),
+        title=d["title"], art="deck_art.DeckArt" if "look" in d else _own(model, d.get("art", "")),
+        look=_load_look(d) if "look" in d else None, size=_units(d["size"]), panel=_units(d["panel"]), screen=_units(d["screen"]),
         needle=_units(d["needle"]) if d.get("needle") else None,
         rotary=_units(r["center"]), rotary_radius=r["radius"] * UNITS_PER_MM,
         rotary_off=int(r["turn_off"], 16) if "turn_off" in r else None,
@@ -610,7 +673,7 @@ def load(model):
         badges=[_units(t[:2]) + (t[2], t[3], (int(t[4][0], 16), t[4][1]) if len(t) > 4 else None)
                 for t in d["badges"]],
         frames=[_units(t[:2]) + (t[2],) for t in d["frames"]],
-        rules=[[_units(pt) for pt in line] for line in d["rules"]],
+        rules=[_rule(line)[0] for line in d["rules"]],
         standby=_units(d["standby"]) if d.get("standby") else None,
         touch=tuple(touch["size"]) if touch else None, touch_via=touch["via"] if touch else "",
         usb_label=(d["usb_label"]["text"], d["usb_label"]["y"] * UNITS_PER_MM) if "usb_label" in d else None,
@@ -620,6 +683,8 @@ def load(model):
 
 
 def named(ref):
-    """The class a face names as "module.Class", from its folder in app/faces/."""
+    """The class a face names as "module.Class", from its folder in players/."""
     module, _, name = ref.rpartition(".")
+    if os.path.dirname(PLAYERS) not in sys.path:
+        sys.path.append(os.path.dirname(PLAYERS))
     return getattr(importlib.import_module(module), name)

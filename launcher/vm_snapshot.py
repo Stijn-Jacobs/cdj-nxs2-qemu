@@ -47,6 +47,8 @@ MIGRATE_TIMEOUT_S = 300
 # to be that one, checked every SETTLE_POLL_S once MODEL_IDLE_S has passed.
 # A loading screen can stay up longer than that (the XDJ-AZ's, 40 s), so a
 # profile can name a pixel only the settled screen lights (MODEL_IDLE_LIT).
+# A busy host took over 7 minutes to light the XDJ-AZ's; past LIT_TIMEOUT_S
+# nothing is saved, since every later start would begin half booted.
 # A settled screen can still tick in one strip (the XDJ-RX2's deck screen
 # redraws 12 of its 480 rows every few seconds), so a change to fewer than
 # SETTLE_ROWS of its rows leaves it unchanged.
@@ -54,6 +56,7 @@ SETTLE_S = 20
 SETTLE_ROWS = 1 / 20
 SETTLE_POLL_S = 2
 SETTLE_TIMEOUT_S = 300
+LIT_TIMEOUT_S = 1200
 
 # QMP's range of an absolute axis, which a tap is scaled to.
 ABS_MAX = 0x7FFF
@@ -180,6 +183,7 @@ class Reach:
         self.width, self.height = (int(v) for v in screen.split("x"))
         self.emmc_stamp = stamp(emmc)
         self.idle_lit = tuple(int(v) for v in idle_lit.split()) if idle_lit else None
+        self.overlaid = False           # both disks are on the first point's overlays
         self.thread = None
 
     @property
@@ -211,21 +215,37 @@ class Reach:
                      **{"snapshot-file": host.native(os.path.join(folder, drive + ".qcow2"))})
 
     def run(self):
+        qmp = None
         try:
             qmp = Qmp(self.monsock, self.mon)
-        except (OSError, ValueError) as e:
-            say("snapshot: %s" % e)
-            return
-        try:
             self._run(qmp)
         except (OSError, RuntimeError, ValueError) as e:
             say("snapshot: not saved (%s)" % e)
+            if not self._release(qmp):
+                say("snapshot: the player is left paused; stop it and start it again")
+        finally:
+            if qmp:
+                qmp.close()
+
+    def _release(self, qmp):
+        """Lets a player that a failed save left paused run on, or stops it
+        while its disks are not on overlays yet: it would write the stick
+        image itself. A lost connection is tried once more."""
+        if not self.overlaid:
+            say("snapshot: stopping the player; start it again")
+        for attempt in range(2):
             try:
-                qmp.call("cont")
+                if attempt:
+                    qmp = Qmp(self.monsock, self.mon, timeout=5.0)
+                if qmp:
+                    qmp.call("cont" if self.overlaid else "quit")
+                    return True
             except (OSError, RuntimeError, ValueError):
                 pass
-        finally:
-            qmp.close()
+            finally:
+                if attempt and qmp:
+                    qmp.close()
+        return False
 
     def _run(self, qmp):
         dirs = [os.path.join(self.root, p) for p in self.points]
@@ -237,12 +257,8 @@ class Reach:
                     os.unlink(os.path.join(d, name))
                 except FileNotFoundError:
                     pass
-        try:
-            self._move_disks(qmp, dirs[0])
-        except RuntimeError:
-            # Running on would write the stick image itself.
-            qmp.call("quit")
-            raise
+        self._move_disks(qmp, dirs[0])
+        self.overlaid = True
         # A stock QEMU's virtio-sound blocks every save: say so now, not after the boot.
         blocked = qmp.call("query-migrate").get("blocked-reasons")
         if blocked:
@@ -256,23 +272,27 @@ class Reach:
             self._save(qmp, d, dirs[n + 1] if n + 1 < len(dirs) else self.after_dir)
 
     def _settle(self, qmp):
-        """Returns once the screen has not changed for SETTLE_S, with the
-        idle_lit pixel lit, or after SETTLE_TIMEOUT_S."""
+        """Returns once the screen has not changed for SETTLE_S, or after
+        SETTLE_TIMEOUT_S, both counted with the idle_lit pixel lit."""
         shot = os.path.join(self.after_dir, "screen.ppm")
-        start = time.time()
-        shown, since = None, start
-        while time.time() - start < SETTLE_TIMEOUT_S:
-            qmp.call("screendump", filename=host.native(shot))
-            with open(shot, "rb") as f:
-                raw = f.read()
-            if self.idle_lit and not _lit(raw, *self.idle_lit):
-                shown = None
-            elif shown is None or _redrawn(shown, raw):
-                shown, since = raw, time.time()
-            elif time.time() - since >= SETTLE_S:
-                break
-            time.sleep(SETTLE_POLL_S)
-        os.unlink(shot)
+        began = lit = time.time()
+        shown, since = None, began
+        try:
+            while time.time() - lit < SETTLE_TIMEOUT_S:
+                qmp.call("screendump", filename=host.native(shot))
+                with open(shot, "rb") as f:
+                    raw = f.read()
+                if self.idle_lit and not _lit(raw, *self.idle_lit):
+                    shown, lit = None, time.time()
+                    if lit - began >= LIT_TIMEOUT_S:
+                        raise RuntimeError("the player was not ready after %d minutes" % (LIT_TIMEOUT_S // 60))
+                elif shown is None or _redrawn(shown, raw):
+                    shown, since = raw, time.time()
+                elif time.time() - since >= SETTLE_S:
+                    break
+                time.sleep(SETTLE_POLL_S)
+        finally:
+            os.unlink(shot)
 
     def _save(self, qmp, where, next_dir):
         t0 = time.time()
