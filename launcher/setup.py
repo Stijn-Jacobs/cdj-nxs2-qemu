@@ -789,7 +789,7 @@ class Setup:
             return
         con.info("The %s's DSP program runs through a native module generated from your" % m.title)
         con.info("own firmware and installed in %s/%s. Without it the sound gaps." % (shown, m.module_dir))
-        if os.path.isfile(os.path.join(lay.jit_cache, m.module_dir, "m.so")):
+        if not lay.packaged and os.path.isfile(os.path.join(lay.jit_cache, m.module_dir, "m.so")):
             con.warn("the installed module was not built from this code, so it is built again")
         if o.skip_dsp:
             con.dim("skipped (--skip-dsp): %s builds it later" % dsp_module.build_command(lay, m))

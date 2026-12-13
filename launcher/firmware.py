@@ -155,7 +155,8 @@ def version_labels(path):
 
 
 def _python():
-    if os.environ.get("PYTHON"):
+    # The packaged program's own Python has what the steps import.
+    if os.environ.get("PYTHON") and not Layout().packaged:
         return [os.environ["PYTHON"]]
     from . import host
 

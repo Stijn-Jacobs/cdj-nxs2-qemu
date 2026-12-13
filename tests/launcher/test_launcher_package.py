@@ -93,3 +93,28 @@ def test_a_player_whose_qemu_does_not_start_fails_the_package(package, tmp_path)
     argv = [sys.executable, "-c", "import sys; sys.exit('failed to find romfile')"]
     with pytest.raises(SystemExit, match="(?s)XDJ-AZ does not start its kernel.*failed to find romfile"):
         package._wait_for_kernel(argv, dict(os.environ), str(tmp_path / "xdjaz.log"), "XDJ-AZ")
+
+
+def test_every_packaged_qemu_has_to_start_a_vnc_server(package, tmp_path, monkeypatch):
+    started = []
+
+    class Qemu:
+        returncode = 1
+
+        def __init__(self, argv, **_kw):
+            started.append(os.path.basename(argv[0]).split(".")[0])
+
+        def communicate(self, timeout):
+            if started[-1] == "qemu-system-arm":
+                return b"could not read keymap file: 'en-us'", None
+            raise subprocess.TimeoutExpired("qemu", timeout)
+
+        def kill(self):
+            pass
+
+        wait = kill
+
+    monkeypatch.setattr(package.subprocess, "Popen", Qemu)
+    with pytest.raises(SystemExit, match="qemu-system-arm did not start its VNC server"):
+        package.check_vnc(str(tmp_path))
+    assert started == ["qemu-system-sh4", "qemu-system-sh4eb", "qemu-system-aarch64", "qemu-system-arm"]

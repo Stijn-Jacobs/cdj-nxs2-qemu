@@ -380,6 +380,19 @@ def test_net_backend_fails_clearly_without_libslirp(monkeypatch):
     assert any("libslirp" in e for e in errs)
 
 
+def test_net_in_a_package_without_libslirp_is_refused_and_builds_nothing(monkeypatch):
+    from launcher import start
+    lay = type("L", (), {"emu": EMU, "packaged": True})()
+    player = type("P", (), {"guest_arch": "arm64"})()
+    monkeypatch.setattr(vm, "qemu_binary", lambda lay, arch, env: "/x/qemu-system-aarch64")
+    monkeypatch.setattr(start, "_net_backend_ok", lambda q: False)
+    monkeypatch.setattr(start.subprocess, "run", lambda *a, **kw: pytest.fail("ran %s" % (a,)))
+    errs = []
+    monkeypatch.setattr(start.chain, "err", errs.append)
+    assert not start._ensure_net_backend(lay, player, {}, False)
+    assert "start without --net" in errs[0]
+
+
 def test_a_package_without_every_guest_arch_fails_its_check(tmp_path):
     import importlib.util
     spec = importlib.util.spec_from_file_location("package", os.path.join(EMU, "packaging", "package.py"))

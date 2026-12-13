@@ -352,22 +352,23 @@ def add_keymaps(exe, eb_dir):
         sys.exit(str(exc))
 
 
-def check_display_qemu(runtime):
-    """Start the packaged display QEMU with a VNC server, as the virtual deck
-    app has it, and fail the build if it does not stay up: a missing data
-    file (the keymaps) or library otherwise only shows on a user's machine,
-    as a deck that waits for its screen forever."""
-    exe = os.path.join(runtime, "qemu", "qemu-system-sh4eb" + host.exe_suffix())
-    p = subprocess.Popen([exe, "-M", "none", "-display", "vnc=127.0.0.1:40,to=99", "-monitor", "none",
-                          "-serial", "none"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    try:
-        out, _ = p.communicate(timeout=3)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
-        return
-    sys.exit("the packaged display QEMU did not start its VNC server (exit %s):\n%s"
-             % (p.returncode, out.decode("utf-8", "replace")))
+def check_vnc(runtime):
+    """Start each packaged QEMU with a VNC server, as the virtual deck app has
+    the player's screen and a deck MCU's, and fail the build if it does not
+    stay up: a missing data file (the keymaps) or library otherwise only shows
+    on a user's machine, as a deck that waits for its screen forever."""
+    for name in ["qemu-system-sh4", "qemu-system-sh4eb"] + [qemu for qemu, _native, _cpu in vm.ARCH.values()]:
+        p = subprocess.Popen([os.path.join(runtime, "qemu", name + host.exe_suffix()), "-M", "none", "-display",
+                              "vnc=127.0.0.1:40,to=99", "-monitor", "none", "-serial", "none"],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            out, _ = p.communicate(timeout=3)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.wait()
+            continue
+        sys.exit("the packaged %s did not start its VNC server (exit %s):\n%s"
+                 % (name, p.returncode, out.decode("utf-8", "replace")))
 
 
 def check_vm_qemu(runtime):
@@ -697,7 +698,7 @@ def main():
     add_app(app)
     check_modules(add_python(runtime, pbs, a.cache), app)
     stamp = add_qemu(runtime, lay)
-    check_display_qemu(runtime)
+    check_vnc(runtime)
     check_vm_qemu(runtime)
     kernel_source = add_guest(runtime, a.guest)
     check_guest_boots(runtime)

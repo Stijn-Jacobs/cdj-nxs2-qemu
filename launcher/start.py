@@ -182,11 +182,15 @@ def _ensure_net_backend(lay, player, env, dry):
     """--net puts the player behind QEMU's 'user' (slirp) NAT. A vm QEMU built
     before libslirp was required has no such backend; rebuild it (./build.sh vm)
     and re-check. False when it is still missing (libslirp absent)."""
-    if lay.packaged or dry:
+    if dry:
         return True
     qemu = vm.qemu_binary(lay, player.guest_arch, env)
     if qemu and _net_backend_ok(qemu):
         return True
+    if lay.packaged:
+        chain.err("--net does not work in this package: its QEMU was built without libslirp (MSYS2 has none for "
+                  "Windows); start without --net")
+        return False
     say("the virtual machine's QEMU has no 'user' network backend, which --net needs; rebuilding it")
     if subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh")), "vm"],
                       env=env).returncode != 0:
