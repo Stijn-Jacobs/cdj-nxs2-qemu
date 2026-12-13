@@ -13,7 +13,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import boot_decks, firmware, host, instrumented_batch, model, play_real_dsp, rig, sites  # noqa: E402
+from launcher import boot_decks, dsp_module, firmware, host, instrumented_batch, model, play_real_dsp, rig, sites  # noqa: E402
 
 REAL_MAIN = os.path.join(EMU, "..", "extract", "main_unpacked.bin")
 needs_real_main = pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason="extract/main_unpacked.bin not present")
@@ -163,6 +163,19 @@ def test_the_rig_arms_the_dsp_skips_only_where_their_code_is_found(monkeypatch):
     env = dict(base)
     rig.rig_env(env, "t", "1", "120")
     assert "CDJ_C6X_IDLE" not in env and "CDJ_C6X_PLAY" not in env
+
+
+def test_modules_compiled_while_playing_are_kept_per_generator_version(monkeypatch):
+    monkeypatch.setattr(host, "windows_reserved_ranges", lambda proto: [])
+    monkeypatch.setattr(sites, "find", lambda lay, m: sites.Sites({}, False, False))
+    monkeypatch.setattr(rig, "jit_module", lambda env, m: "")
+    folders = []
+    for version in ("1", "2"):
+        monkeypatch.setattr(dsp_module, "_generator", lambda lay, version=version: version)
+        env = {"NOSOUND": "1", "DJLINK": "0"}
+        rig.rig_env(env, "t", "1", "120")
+        folders.append(env["C66X_JIT_AUTO"])
+    assert [os.path.basename(f) for f in folders] == ["auto-1", "auto-2"]
 
 
 def test_the_load_poke_needs_both_its_sites(tmp_path):

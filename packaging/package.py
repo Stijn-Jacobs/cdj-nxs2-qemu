@@ -12,8 +12,8 @@ it is unzipped, with nothing to install, and its archive.
       app/                   launcher/, app/, midi/, mods/, players/, scripts/
                              and the DSP code generator with the core headers
                              it compiles against
-      runtime/python/        python-build-standalone, with Pillow, pyfatfs,
-                             mido and python-rtmidi
+      runtime/python/        python-build-standalone, with what requirements.txt
+                             lists
       runtime/qemu/          the four QEMUs from this machine's build trees
                              (the SH emulators and the Linux players'
                              qemu-system-aarch64 and qemu-system-arm), their
@@ -46,6 +46,7 @@ own flags before anything is archived.
 """
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -55,18 +56,19 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import zipfile
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EMU = os.path.dirname(HERE)
 sys.path.insert(0, EMU)
-from launcher import conf, host, qemudata, vm, zig  # noqa: E402
+from launcher import conf, host, model, qemudata, vm, zig  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 
 PBS_TAG, PYTHON_VERSION = "20260924", "3.12.14"
 PBS_URL = "https://github.com/astral-sh/python-build-standalone/releases/download/%s/%s"
-PY_PACKAGES = ["Pillow", "pyfatfs", "setuptools<81", "mido", "python-rtmidi", "pygame-ce"]
 # The parts of emulator/ the program runs. hw/cdj/c6x contributes only the
 # code generator and the headers generated modules include. models/ is the
 # firmware profiles firmware.py reads by name.
@@ -131,13 +133,47 @@ def add_python(runtime, pbs, cache):
     unpack(fetch(PBS_URL % (PBS_TAG, name), cache, sha), runtime)
     exe = os.path.join(runtime, "python", "python.exe" if host.is_windows() else os.path.join("bin", "python3"))
     subprocess.run([exe, "-m", "pip", "install", "--disable-pip-version-check", "--no-warn-script-location",
-                    "--no-compile"] + PY_PACKAGES, check=True)
+                    "--no-compile", "-r", os.path.join(EMU, "requirements.txt")], check=True)
     lib = os.path.dirname(subprocess.run([exe, "-c", "import os; print(os.__file__)"], capture_output=True,
                                          text=True, check=True).stdout.strip())
     # Only for installing, which the program never does.
     for d in ("ensurepip", "idlelib", "lib2to3", "pydoc_data", os.path.join("site-packages", "pip")):
         shutil.rmtree(os.path.join(lib, d), ignore_errors=True)
     return exe
+
+
+def outside_modules(app):
+    """The top-level modules the program's Python files import, anywhere in
+    them, that are neither Python's own nor the program's. scripts/dev/ is for
+    work on the emulator itself and needs tools of its own."""
+    files, own = [], set()
+    for top, dirs, names in os.walk(app):
+        dirs[:] = [d for d in dirs if d not in ("tests", "packaging", "__pycache__", ".venv")
+                   and os.path.relpath(os.path.join(top, d), app) != os.path.join("scripts", "dev")]
+        own.update(dirs)
+        for name in names:
+            if name.endswith(".py"):
+                own.add(name[:-3])
+                files.append(os.path.join(top, name))
+    found = set()
+    for path in files:
+        with open(path, encoding="utf-8") as f:
+            tree = ast.parse(f.read(), path)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                found.update(a.name.split(".")[0] for a in node.names)
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                found.add(node.module.split(".")[0])
+    return sorted(found - own - set(sys.stdlib_module_names))
+
+
+def check_modules(exe, app):
+    """Import every module the program uses with the packaged Python. Most are
+    imported only when a step needs them, so a missing one otherwise first
+    shows in the middle of a user's setup."""
+    for name in outside_modules(app):
+        if subprocess.run([exe, "-c", "import " + name], env=dict(os.environ, PYTHONNOUSERSITE="1")).returncode:
+            sys.exit("the packaged Python cannot import %s, which the program uses (requirements.txt)" % name)
 
 
 def add_zig(runtime, zig_target, cache):
@@ -371,6 +407,56 @@ def add_guest(runtime, guest):
         version, version.split(".")[0], version, pin["LINUX_SHA256"])
 
 
+# A player of each guest arch, for check_guest_boots.
+BOOT_MODELS = ("cdj3000x", "xdjrx3")
+
+
+def check_guest_boots(runtime):
+    """Start the packaged QEMU with the launcher's own command line for a
+    player, with and without its network card, on blank disks: the guest
+    kernel has to get as far as looking for a system to start. A file QEMU
+    misses is otherwise found in the build tree here and nowhere on a user's
+    machine."""
+    # --net's NAT is not in the Windows QEMU; the Pro DJ Link's card is.
+    card = {"link": "230.0.0.1:41414"} if host.is_windows() else {"net": True}
+    for model_id in BOOT_MODELS:
+        m = model.load(model_id)
+        for network in ({}, card):
+            with tempfile.TemporaryDirectory(prefix="cdj-boot-", ignore_cleanup_errors=True) as work:
+                lay = SimpleNamespace(packaged=True, runtime=runtime, root=work, extract=work, logs=work, emu=EMU,
+                                      usb_image=os.path.join(work, "stick.img"))
+                folder = model.extract_dir(lay, m)
+                os.makedirs(folder, exist_ok=True)
+                for f in (lay.usb_image, os.path.join(folder, "emmc.img"), os.path.join(folder, "guest-initrd.cpio")):
+                    with open(f, "wb") as blank:
+                        blank.write(bytes(1 << 20))
+                argv, env = vm.command(lay, m, dict(os.environ, GUI_DISPLAY="none", NOSOUND="1"), **network)
+                _wait_for_kernel(argv, env, os.path.join(work, m.id + ".log"), m.title)
+
+
+def _wait_for_kernel(argv, env, console, title):
+    said = console + ".qemu"
+    with open(said, "wb") as out:
+        p = subprocess.Popen(argv, env=env, stdout=out, stderr=subprocess.STDOUT)
+    try:
+        give_up = time.monotonic() + 300
+        while p.poll() is None and time.monotonic() < give_up:
+            if os.path.isfile(console) and b"Kernel panic" in _read(console):
+                return
+            time.sleep(0.5)
+    finally:
+        p.kill()
+        p.wait()
+    sys.exit("the packaged %s does not start its kernel (exit %s):\n%s\n%s" % (
+        title, p.returncode, _read(said).decode("utf-8", "replace"),
+        _read(console)[-2000:].decode("utf-8", "replace") if os.path.isfile(console) else "no console output"))
+
+
+def _read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
 def _entitlements(f):
     """The entitlements `f` is signed with, as a property list; empty without any."""
     return subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", f], capture_output=True).stdout
@@ -456,7 +542,8 @@ def add_app(app):
         shutil.copytree(os.path.join(EMU, d), os.path.join(app, d), ignore=ignore)
     c6x = os.path.join(app, C6X)
     os.makedirs(os.path.join(c6x, "tools"))
-    shutil.copy2(os.path.join(EMU, C6X, "tools", "dsp_jitgen.py"), os.path.join(c6x, "tools"))
+    for f in ("dsp_jitgen.py", "copy_fusion.py"):
+        shutil.copy2(os.path.join(EMU, C6X, "tools", f), os.path.join(c6x, "tools"))
     for root, _, files in os.walk(os.path.join(EMU, C6X)):
         for f in files:
             if f.endswith(".h"):
@@ -608,11 +695,12 @@ def main():
     runtime, app = os.path.join(folder, "runtime"), os.path.join(folder, "app")
     os.makedirs(runtime)
     add_app(app)
-    add_python(runtime, pbs, a.cache)
+    check_modules(add_python(runtime, pbs, a.cache), app)
     stamp = add_qemu(runtime, lay)
     check_display_qemu(runtime)
     check_vm_qemu(runtime)
     kernel_source = add_guest(runtime, a.guest)
+    check_guest_boots(runtime)
     cc = add_zig(runtime, zig_target, a.cache) if cc_kind == "zig" else add_mingw_gcc(runtime)
     check_compiler(runtime, cc, app)
     with open(os.path.join(runtime, "portable.txt"), "w", newline="\n") as f:

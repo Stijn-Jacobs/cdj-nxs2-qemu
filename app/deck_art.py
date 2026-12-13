@@ -313,21 +313,14 @@ class DeckArt(ConsoleArt):
     def _platter_top(self, p, c, top):
         if c.platter_finish != "grooved":
             return super()._platter_top(p, c, top)
-        # Cut too finely to catch the light like a record: it lies across the top.
         cx, cy, _ = c.at
-        light = Image.linear_gradient("L").rotate(90).point(lambda v: 44 + v * 54 // 255)
-        x0, y0, x1, y1 = p.b((cx - top, cy - top, cx + top, cy + top))
-        size = round(x1 - x0), round(y1 - y0)
-        mask = Image.new("L", size)
-        ImageDraw.Draw(mask).ellipse((0, 0, size[0] - 1, size[1] - 1), fill=255)
-        p.img.paste(light.resize(size).convert("RGB"), (round(x0), round(y0)), mask)
+        p.circle(cx, cy, top, fill=(71, 71, 71))
         grooves = Image.new("RGBA", p.img.size)
         d = ImageDraw.Draw(grooves)
         for i in range(1, int(top / 2.5)):
             d.ellipse(p.c(cx, cy, top - i * 2.5), outline=(0, 0, 0, 44), width=p.w(0.9))
         p.img.alpha_composite(grooves)
         p.circle(cx, cy, top, outline=(104, 104, 106), width=0.9)
-        p.d.arc(p.c(cx, cy, top), 200, 285, fill=(190, 190, 192), width=p.w(1.1))
 
     def ring_sprite(self, white, red):
         return self.ring_light_sprite(self.jog, white, red)

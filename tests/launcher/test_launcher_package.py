@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The macOS package: its QEMUs keep the entitlements QEMU's build signed them
-with, and a QEMU without the hypervisor's fails the build."""
+"""The packages: their Python has every module the program imports, their
+QEMUs need no file that is only in the build tree, and the macOS one's keep the
+entitlements QEMU's build signed them with."""
 
 import importlib.util
 import os
+import re
 import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -16,11 +19,16 @@ KEY = b"<key>com.apple.security.hypervisor</key><true/>"
 
 
 @pytest.fixture
-def mac(monkeypatch):
-    """package.py on an arm64 Mac whose codesign keeps each file's entitlements in `signed`."""
+def package():
     spec = importlib.util.spec_from_file_location("package", os.path.join(EMU, "packaging", "package.py"))
-    package = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(package)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def mac(package, monkeypatch):
+    """package.py on an arm64 Mac whose codesign keeps each file's entitlements in `signed`."""
     package.signed = {}
 
     def run(argv, **_kw):
@@ -64,3 +72,24 @@ def test_the_packaged_qemus_keep_their_entitlements(mac, tmp_path, monkeypatch):
 def test_a_mac_package_without_the_hypervisor_entitlement_fails(mac, tmp_path):
     with pytest.raises(SystemExit, match="qemu-system-aarch64 lacks the hypervisor entitlement"):
         mac.check_vm_qemu(str(tmp_path))
+
+
+def test_every_module_the_program_imports_is_in_requirements(package):
+    with open(os.path.join(EMU, "requirements.txt"), encoding="utf-8") as f:
+        listed = {re.match(r"[\w-]+", line).group().lower() for line in f if line.strip() and line[0] != "#"}
+    distribution = {"PIL": "pillow", "pygame": "pygame-ce", "rtmidi": "python-rtmidi"}
+    modules = package.outside_modules(EMU)
+    assert "cryptography" in modules
+    assert [m for m in modules if distribution.get(m, m) not in listed] == []
+
+
+def test_a_package_whose_python_lacks_a_module_fails(package, tmp_path):
+    (tmp_path / "late.py").write_text("def step():\n    import json, no_such_module\n")
+    with pytest.raises(SystemExit, match="cannot import no_such_module"):
+        package.check_modules(sys.executable, str(tmp_path))
+
+
+def test_a_player_whose_qemu_does_not_start_fails_the_package(package, tmp_path):
+    argv = [sys.executable, "-c", "import sys; sys.exit('failed to find romfile')"]
+    with pytest.raises(SystemExit, match="(?s)XDJ-AZ does not start its kernel.*failed to find romfile"):
+        package._wait_for_kernel(argv, dict(os.environ), str(tmp_path / "xdjaz.log"), "XDJ-AZ")

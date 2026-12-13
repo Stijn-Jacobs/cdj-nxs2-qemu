@@ -142,7 +142,7 @@ def rig_env(env, tag, ndecks, frames):
     # mid-session. AUTOJIT=1 keeps it on beside a module, AUTOJIT=0 turns it off.
     chosen = bool(env.get("C66X_JIT") or env.get("MODULE"))
     env["C66X_JIT"] = jit_module(env, m)
-    export_default(env, "C66X_JIT_AUTO", host.native(Layout().jit_cache))
+    export_default(env, "C66X_JIT_AUTO", host.native(dsp_module.auto_cache(Layout())))
     autojit = env.get("AUTOJIT", "")
     if autojit == "0" or (autojit != "1" and env["C66X_JIT"]):
         chain.unset(env, "C66X_JIT_AUTO")

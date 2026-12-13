@@ -65,6 +65,15 @@ def test_a_missing_module_says_how_to_build_it(lay):
     assert found.path == "" and "./setup.sh --model cdj2000" in " ".join(found.notice)
 
 
+def test_the_packaged_program_does_not_send_the_user_to_its_own_setup(lay):
+    lay.packaged = True
+    m = model.load("xdj1000")
+    missing = dsp_module.check(lay, m)
+    _install(lay, m, generator="0")
+    for found in (missing, dsp_module.check(lay, m)):
+        assert "a source checkout's ./setup.sh --model xdj1000" in " ".join(found.notice)
+
+
 def test_start_up_leaves_a_stale_module_out(lay, capsys):
     m = model.load("xdj1000")
     _install(lay, m, generator="0")

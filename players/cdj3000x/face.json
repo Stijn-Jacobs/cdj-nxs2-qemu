@@ -147,6 +147,6 @@
     {"action": "master_tempo", "circle": [302.2, 317.4, 3.6], "kind": "cdome", "color": "red", "lamp": "master_tempo"},
     {"action": "tempo", "fader": [302.4, 342.2, 302.4, 437], "cap": [16.4, 19], "rest": 0.5, "kind": "pitch", "plate": 19.8, "center": true},
     {"action": "tempo_reset", "circle": [273, 389.7, 5.2], "kind": "ring"},
-    {"action": "jog", "jog": [164.5, 330.5, 104.4], "ring": "white", "display": "screen", "picture": "panel", "platter": 0.75, "dimples": 24, "platter_finish": "gloss", "glare": 0.54}
+    {"action": "jog", "jog": [164.5, 330.5, 104.4], "ring": "white", "display": "screen", "picture": "panel", "platter": 0.75, "dimples": 24, "platter_finish": "gloss"}
   ]
 }

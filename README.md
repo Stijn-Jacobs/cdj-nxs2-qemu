@@ -126,8 +126,8 @@ emulated. The CDJ-2000NXS2 is the default.
 
 Every player plays from USB with sound, and its transport, tempo and jog work;
 the XDJ-RR, XDJ-RX2 and XDJ-RX fall behind on a busy computer. The CDJ-1500X and
-OPUS-QUAD are the newest here: they load and play, without a virtual deck yet,
-and the OPUS-QUAD plays its decks 1 and 2 only. Two CDJ-3000Xs load
+OPUS-QUAD are the newest here: they load and play, and the OPUS-QUAD plays its
+decks 1 and 2 only. These two and the DJS-1000 have no virtual deck yet. Two CDJ-3000Xs load
 tracks from each other's USB over Pro DJ Link, and a CDJ-2000NXS2 plays from
 an XDJ-XZ's; the XDJ-AZ joins the link but shares no tracks yet. The feature
 matrix below has the rest, player by player.

@@ -189,9 +189,8 @@ A control is drawn by its shape and `kind`:
                         width for its length (1.32). `edge` e is a silver
                         band round the outside, e of the radius wide; without
                         it there is a dark well. `platter_finish`: "vinyl",
-                        "spun" (black), "matte", "graphite", "silver", "steel", "pale", "slate" or "gloss", a
-                        record with a straight-edged reflection `glare` of
-                        the radius from its centre. `hub` is the radius of a
+                        "spun" (black), "matte", "graphite", "silver", "steel", "pale", "slate" or "gloss" (a
+                        black record). `hub` is the radius of a
                         black disc in the platter's middle, which a tick
                         disc fills, `hub_ring` true a silver ring round it,
                         `hub_dots` [inner, outer] a printed ring of dots on it.
@@ -358,7 +357,6 @@ class Control:
     dome_aspect: float = 1.32       # a hollow's width across the rim over its length along a radius
     studs: int = 3                  # small studs in each gap between two hollows
     platter_finish: str = ""        # the platter's top, one of face_art.PLATTERS: vinyl unless it says
-    glare: float = 0.2              # a "gloss" top's reflection: its edge from the centre, a share of the radius
     hub: float = 0.0                # a black disc in the platter's middle, a share of the radius
     hub_ring: bool = False          # a silver ring round it
     hub_dots: tuple = ()            # a ring of dots printed on it, its inner and outer share of the radius
@@ -535,7 +533,7 @@ def _control(c):
                    dimples=c.get("dimples", 0), platter=c.get("platter", 0.0),
                    rim=c.get("rim", 0.0), dome=c.get("dome", Control.dome),
                    dome_aspect=c.get("dome_aspect", Control.dome_aspect), studs=c.get("studs", Control.studs),
-                   platter_finish=c.get("platter_finish", ""), glare=c.get("glare", Control.glare),
+                   platter_finish=c.get("platter_finish", ""),
                    hub=c.get("hub", 0.0), hub_ring=c.get("hub_ring", False),
                    hub_dots=tuple(c.get("hub_dots", ())), edge=c.get("edge", 0.0),
                    group=c.get("group", ""), sub=_sub(c.get("sub")),

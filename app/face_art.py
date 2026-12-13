@@ -561,22 +561,11 @@ WELL = (25, 15, 15, 62, 190, 200, 80, 15, 10, 9, 22, 36)
 SILVER = (112, 132, 160, 182, 206, 206, 182, 168, 150, 114, 98, 97)
 RUBBER = (52, 28, 28, 36, 46, 48, 44, 32, 32, 48, 92, 102)
 PALE_RUBBER = (160, 165, 92, 52, 70, 124, 118, 68, 48, 38, 46, 86)
-COLLAR = (95, 80, 70, 70, 72, 74, 74, 78, 85, 98, 104, 100)
-BEVEL = (30, 80, 170, 240, 170, 80) * 4
-PLATTERS = {
-    "vinyl": (44, 28, 21, 17, 15, 14, 18, 30, 44, 52, 42, 30, 34, 27, 20, 19, 17, 21, 32, 48, 70, 80, 60, 40),
-    "matte": (42, 28, 23, 20, 20, 19, 22, 25, 26, 34, 27, 27, 31, 24, 21, 21, 20, 25, 38, 52, 56, 72, 50, 39),
-    "spun": (44, 45, 43, 34, 22, 12, 10, 16, 42, 80, 81, 41, 28, 22, 17, 13, 10, 13, 33, 66, 105, 125, 109, 67),
-    "graphite": (60, 56, 54, 46, 49, 36, 50, 52, 94, 85, 94, 86, 57, 53, 52, 45, 52, 39, 55, 57, 102, 105, 114, 100),
-    "silver": (129, 86, 68, 60, 57, 55, 63, 73, 80, 108, 78, 81, 92, 70, 62, 63, 58, 66, 86, 106, 141, 152, 140, 129),
-    # A smooth top: pale grey, dark grey, and brushed steel.
-    "pale": (148, 155, 167, 178, 187, 185, 179, 167, 153, 145, 140, 138, 135, 133, 134, 135, 139, 148, 154, 159, 157, 154, 146, 143),
-    "slate": (73, 69, 66, 64, 63, 64, 67, 72, 77, 82, 87, 93, 97, 99, 97, 95, 95, 96, 97, 93, 88, 83, 79, 76),
-    "steel": (76, 77, 92, 103, 98, 85, 89, 101, 119, 142, 151, 116, 97, 84, 91, 99, 94, 80, 77, 81, 102, 128, 142, 99),
-    # A glossy record: black, but for what lies in the reflection across it.
-    "gloss": (5, 5, 5, 5, 6, 7, 9, 14, 19, 22, 21, 19, 15, 11, 8, 6, 5, 5, 5, 6, 8, 10, 9, 7),
-}
-REFLECTION = (36, 35, 30, 20, 12, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 10, 16, 26, 40, 48, 46, 41)
+COLLAR = (82, 82, 82)
+BEVEL = (112, 112, 114)
+# A platter top's grey, the same all over: the app draws no light on it.
+PLATTERS = {"vinyl": 34, "matte": 32, "spun": 45, "graphite": 66, "silver": 88,
+            "pale": 153, "slate": 82, "steel": 101, "gloss": 10}
 
 
 def _round(levels, degrees):
@@ -1432,7 +1421,7 @@ class ConsoleArt(FaceArt):
             _turned_disc(p, cx, cy, r * (0.994 - width), self._rubber(c))
             top, inner = self.platter_edge(c)
             p.circle(cx, cy, r * (inner + 0.004), fill=(14, 14, 15))
-            _turned_disc(p, cx, cy, r * inner, COLLAR)
+            p.circle(cx, cy, r * inner, fill=COLLAR)
             if c.ring:
                 # The ring light, off: a dark translucent band.
                 lo, hi = self._light_band(c)
@@ -1441,12 +1430,12 @@ class ConsoleArt(FaceArt):
             elif c.platter_finish in ("", "gloss", "spun", "steel"):
                 # A polished bevel.
                 p.circle(cx, cy, r * (inner - 0.007), fill=(10, 10, 11))
-                _turned_disc(p, cx, cy, r * (inner - 0.012), BEVEL)
+                p.circle(cx, cy, r * (inner - 0.012), fill=BEVEL)
             p.circle(cx, cy, r * (top + 0.004), fill=(4, 4, 5))
             self._platter_top(p, c, r * top)
             if c.hub:
                 if c.hub_ring:
-                    _turned_disc(p, cx, cy, r * (c.hub + 0.012), BEVEL)
+                    p.circle(cx, cy, r * (c.hub + 0.012), fill=BEVEL)
                 p.circle(cx, cy, r * c.hub, fill=(3, 3, 4))
                 for row in range(6 if c.hub_dots else 0):
                     at = r * (c.hub_dots[0] + (c.hub_dots[1] - c.hub_dots[0]) * row / 5)
@@ -1460,18 +1449,9 @@ class ConsoleArt(FaceArt):
     def _platter_top(p, c, top):
         cx, cy, r = c.at
         finish = c.platter_finish or "vinyl"
-        _turned_disc(p, cx, cy, top, PLATTERS[finish])
+        p.circle(cx, cy, top, fill=(PLATTERS[finish],) * 3)
         if finish in ("steel", "pale", "slate"):
             return
-        if finish == "gloss":
-            # A straight-edged reflection over its upper left.
-            dark = p.img.copy()
-            _turned_disc(p, cx, cy, top, REFLECTION)
-            reach = top - c.glare * r
-            mask = Image.new("L", dark.size, 255)
-            ImageDraw.Draw(mask).polygon([p.p(cx - top, cy - top), p.p(cx + reach, cy - top),
-                                          p.p(cx - top, cy + reach)], fill=0)
-            p.img.paste(dark, mask=mask)
         grooves = Image.new("RGBA", p.img.size, (0, 0, 0, 0))
         d = ImageDraw.Draw(grooves)
         # A record's are wide enough to see; a spun top's only a texture.

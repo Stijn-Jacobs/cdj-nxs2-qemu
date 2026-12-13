@@ -9,11 +9,11 @@ import math
 
 import art as ART
 from art import Painter
-from face_art import FaceArt, _turned_disc
+from face_art import FaceArt
 
 
-# The spun top's brightness round its turn, clockwise from the right.
-SPUN_TOP = (46, 47, 47, 43, 46, 50, 48, 48, 59, 81, 89, 86, 66, 36, 29, 23, 24, 26, 27, 29, 31, 37, 42, 45)
+# The spun top's grey.
+SPUN_TOP = (45, 45, 45)
 
 
 class CDJ350Art(FaceArt):
@@ -104,7 +104,7 @@ class CDJ350Art(FaceArt):
         x, y = self.face.jog[:2]
         r = self.face.platter_radius
         p = Painter((x - r - 1, y - r - 1, x + r + 1, y + r + 1), self.scale)
-        _turned_disc(p, x, y, r, SPUN_TOP)
+        p.circle(x, y, r, fill=SPUN_TOP)
         for rr in range(5, int(r), 3):
             p.circle(x, y, rr, outline=(0, 0, 0, 60), width=0.6)
         p.circle(x, y, r, outline=(21, 21, 24), width=1.2)

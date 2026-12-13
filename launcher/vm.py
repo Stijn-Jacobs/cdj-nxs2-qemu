@@ -240,6 +240,9 @@ def command(lay, m, env, net=False, link=""):
         "-kernel", host.native(kernel(lay, m.guest_arch)),
         "-initrd", host.native(os.path.join(folder, "guest-initrd.cpio")),
         "-append", " ".join(cmdline + knobs),
+        # The network card's ROM is for booting over the network, and the
+        # packaged program does not have it. The virt machine adds a card itself.
+        "-global", "virtio-net-pci.romfile=",
         "-device", "virtio-gpu-pci,xres=%s,yres=%s" % (width, height),
         "-device", "virtio-keyboard-pci", "-device", "virtio-tablet-pci",
         # vda, vdb, then vdc: the order the overlay's start script mounts them in.
