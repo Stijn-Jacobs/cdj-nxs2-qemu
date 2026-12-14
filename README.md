@@ -28,26 +28,6 @@ How far each player runs is in the [status table](#supported-players), and
 [Platforms](docs/platforms.md) explains how each family of players is built and
 emulated. The CDJ-2000NXS2 is the default.
 
-## Repository layout
-
-| folder | what is in it |
-|---|---|
-| `launcher/` | what `setup.sh` and `start.sh` run: setup, the player profiles' reader, starting the decks, the app and the bridge |
-| `models/` | one profile per player (`<model>.conf`): its board, its firmware and what it supports ([guide](models/README.md)) |
-| `players/` | each player's own files, a folder per player: its face in the virtual deck app (`face.json`), its keys and lamps for the keyboard, the app and MIDI (`actions.py`), and the firmware addresses its mods share (`firmware.py`) |
-| `hw/cdj/` | the emulated boards and the cores they add to QEMU: SH MAIN boards, Blackfin and M16C display processors, the C66x DSP |
-| `patches/` | the changes to QEMU 11.1.2 itself |
-| `linux/` | the Linux players: unpacking their update, the guest kernel and the stand-ins for their hardware |
-| `app/` | the [virtual deck app](docs/using-the-deck.md#virtual-deck) |
-| `midi/` | the [MIDI controller](midi/README.md) bridge, controller profiles and mappings, and the learn tool |
-| `mods/` | the [mods](docs/mods.md), a folder each, and the tools that patch them into the firmware |
-| `scripts/` | the tools behind the launchers: `build/`, `firmware/`, `media/` (USB sticks), `run/`, `net/` (Pro DJ Link); `dev/` holds the developers' debugging, test and Ghidra tools |
-| `packaging/` | the portable program and the release build |
-| `tests/` | the offline unit tests, a folder per part of the tree (`python -m pytest tests -n auto`) |
-| `docs/` | the documentation pages and their images |
-
-[How it works](docs/how-it-works.md#repository-layout) describes each folder in more detail.
-
 ## Features
 
 | | |
@@ -317,3 +297,23 @@ describes the files' licences; it is not legal advice.
 the TI C6x opcode tables; [minimp3](https://github.com/lieff/minimp3);
 [baken](https://github.com/M-Igashi/baken) (MIT), which writes the USB export
 for the folder-of-music setup step.
+
+## Repository layout
+
+| folder | what is in it |
+|---|---|
+| `launcher/` | what `setup.sh` and `start.sh` run: setup, the player profiles' reader, starting the decks, the app and the bridge |
+| `models/` | one profile per player (`<model>.conf`): its board, its firmware and what it supports ([guide](models/README.md)) |
+| `players/` | each player's own files, a folder per player: its face in the virtual deck app (`face.json`), its keys and lamps for the keyboard, the app and MIDI (`actions.py`), and the firmware addresses its mods share (`firmware.py`) |
+| `hw/cdj/` | the emulated boards and the cores they add to QEMU: SH MAIN boards, Blackfin and M16C display processors, the C66x DSP |
+| `patches/` | the changes to QEMU 11.1.2 itself |
+| `linux/` | the Linux players: unpacking their update, the guest kernel and the stand-ins for their hardware |
+| `app/` | the [virtual deck app](docs/using-the-deck.md#virtual-deck) |
+| `midi/` | the [MIDI controller](midi/README.md) bridge, controller profiles and mappings, and the learn tool |
+| `mods/` | the [mods](docs/mods.md), a folder each, and the tools that patch them into the firmware |
+| `scripts/` | the tools behind the launchers: `build/`, `firmware/`, `media/` (USB sticks), `run/`, `net/` (Pro DJ Link); `dev/` holds the developers' debugging, test and Ghidra tools |
+| `packaging/` | the portable program and the release build |
+| `tests/` | the offline unit tests, a folder per part of the tree (`python -m pytest tests -n auto`) |
+| `docs/` | the documentation pages and their images |
+
+[How it works](docs/how-it-works.md#repository-layout) describes each folder in more detail.
