@@ -132,6 +132,8 @@ static void seal(StandinDev *d)
  * A framelink row with lamps=<tag>:<offset>:<size> sends the lamps back on the
  * same port: each TX frame's blocks of <size> bytes from <offset>, one per
  * deck, as "<tag><deck> state pnl <hex>", when they change and once a second.
+ * Each ,<offset>:<size> after it adds bytes the decks share, the mixer's
+ * lamps, to the end of both decks' blocks.
  */
 #define PANEL_UNITS 8
 
@@ -154,6 +156,10 @@ static pthread_mutex_t panel_lock = PTHREAD_MUTEX_INITIALIZER;
 static const StandinRow *lamp_row;
 static char lamp_tag[16];
 static int lamp_at, lamp_size;
+static struct {
+    int at, size;
+} lamp_shared[4];
+static int lamp_shared_n;
 
 static void set_bit(unsigned unit, unsigned byte, unsigned bit, unsigned on)
 {
@@ -417,19 +423,26 @@ static void report_lamps(const uint8_t *setup)
     stale = now.tv_sec != sent;
     pthread_mutex_lock(&panel_lock);
     for (int deck = 0; deck < 2 && panel_fd >= 0 && (uint32_t)(lamp_at + lamp_size * (deck + 1)) <= len; deck++) {
-        const uint8_t *block = tx + lamp_at + lamp_size * deck;
+        uint8_t block[STANDIN_FRAME_MAX];
         struct pollfd p = { .fd = panel_fd, .events = POLLOUT };
-        int n;
+        int n, size = lamp_size;
 
-        if (!stale && !memcmp(block, last[deck], lamp_size)) {
+        memcpy(block, tx + lamp_at + lamp_size * deck, lamp_size);
+        for (int i = 0; i < lamp_shared_n; i++) {
+            if ((uint32_t)(lamp_shared[i].at + lamp_shared[i].size) <= len) {
+                memcpy(block + size, tx + lamp_shared[i].at, lamp_shared[i].size);
+                size += lamp_shared[i].size;
+            }
+        }
+        if (!stale && !memcmp(block, last[deck], size)) {
             continue;
         }
         if (poll(&p, 1, 0) != 1 || p.revents != POLLOUT) {
             break;
         }
-        memcpy(last[deck], block, lamp_size);
+        memcpy(last[deck], block, size);
         n = snprintf(line, sizeof(line), "%s%d state pnl ", lamp_tag, deck + 1);
-        for (int i = 0; i < lamp_size; i++) {
+        for (int i = 0; i < size; i++) {
             n += sprintf(line + n, "%02x", block[i]);
         }
         line[n++] = '\n';
@@ -1061,6 +1074,17 @@ static void framelink_open(StandinDev *d)
     if (standin_arg(d->row, "lamps", lamps, sizeof(lamps)) &&
         sscanf(lamps, "%15[^:]:%i:%i", lamp_tag, &lamp_at, &lamp_size) == 3 &&
         lamp_at >= 0 && lamp_size > 0 && lamp_size <= STANDIN_FRAME_MAX) {
+        int size = lamp_size;
+
+        for (const char *s = strchr(lamps, ','); s && lamp_shared_n < (int)(sizeof(lamp_shared) / sizeof(lamp_shared[0])); s = strchr(s + 1, ',')) {
+            int at, n;
+
+            if (sscanf(s + 1, "%i:%i", &at, &n) == 2 && at >= 0 && n > 0 && size + n <= STANDIN_FRAME_MAX) {
+                lamp_shared[lamp_shared_n].at = at;
+                lamp_shared[lamp_shared_n++].size = n;
+                size += n;
+            }
+        }
         lamp_row = d->row;
     }
     if (standin_arg(d->row, "touch", touch, sizeof(touch)) &&

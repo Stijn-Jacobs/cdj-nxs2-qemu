@@ -78,12 +78,13 @@ alsa_d810        -                            alsa       card=d810audiorev8 pcm=
 # faders and knobs in the panel frames, so an all-zero frame is silence:
 # their idle frames hold the channel faders up and the knobs at their centres.
 subucom_eup_rx   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx-eup.hex lamps=rx2:0:4
-# The XDJ-RX3's own idle frame also centres its tempo sliders.
-subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex lamps=rx3:0:4
+# The XDJ-RX3's own idle frame also centres its tempo sliders. Its lamp
+# frame's byte 0x13 holds the effect keys' lamps.
+subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex lamps=rx3:0:4,0x13:1
 subucom_eup_rr   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rr-eup.hex lamps=rr:0:4
 subucom_sub      /dev/subucom_spi2.0          framelink  unit=1 size=0x68 crc=0x1a crc_len=0x18 crc_swap32=1 period=10000 idle=frames/rx-sub.hex
-subucom_jog      /dev/subucom_spi_rdy3.0      framelink  unit=2 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
-subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
+subucom_jog      /dev/subucom_spi_rdy3.0      framelink  unit=2 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck1 queue=0x92:0x08+0x44:0x08
+subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck2 queue=0x92:0x08+0x44:0x08
 # The XDJ-RX3's fields (players/xdjrx3/actions.py): e each deck's block of the
 # EUP frame (frame byte off, 0x10 on for the right deck), m the EUP frame's
 # shared bytes, s each deck's block of the SUB frame (4 bytes on for the

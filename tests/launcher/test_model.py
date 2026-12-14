@@ -215,7 +215,9 @@ def test_the_xdjxz_is_a_linux_player_whose_root_file_system_is_in_its_update():
 def test_the_other_imx6_players_share_the_xdjxz_family(mid, revision, screen):
     m = model.load(mid)
     assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "imx6-pdj", "i.MX6")
-    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs", "bootlogo"])
+    jog_cpus = mid == "xdjrx3"
+    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs", "bootlogo"] + ["mcu"] * jog_cpus)
+    assert [mcu[0] for mcu in m.mcus] == ["cdj.deck1", "cdj.deck2"] * jog_cpus
     assert (m.linux_rootfs, m.linux_kernel) == (model.load("xdjxz").linux_rootfs, "images/uImage")
     assert (m.board_revision, m.screen, m.images) == (revision, screen, ("initramfs.cpio", "bootlogo.ppm"))
 

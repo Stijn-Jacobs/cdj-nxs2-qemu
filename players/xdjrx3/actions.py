@@ -116,6 +116,17 @@ ACTIONS = {a.name: a for a in [
     # The other counter beside the selector's; BEAT FX TIME is the encoder
     # left over.
     FrameEncoder("beat_fx_time", "m0x54", GUESS),
+    # The BEAT FX selector (code 0x448b) is a 4-bit Gray code: the player's
+    # table at 0x4e0a08 turns codes 0, 1, 3, 2, ... into effects 0, 1, 2, 3,
+    # ..., and leaves only the last two codes, 9 and 8, unused, so the 14
+    # stops from DELAY clockwise are the first 14 codes. The channel selector
+    # (code 0x448c) reads 0-6, which the table at 0x4e0a48 turns into the
+    # player's channel numbers; BeatFxChColor 0x124be4 names those by the
+    # channels it checks for each (1, 2, MIC, A as 1, B as 2, MASTER, AUX).
+    # Its stops run CROSS FADER A, B, MIC, AUX, 1, 2, MASTER.
+    FrameField("beat_fx_select", "m0x58", DECODED, 3, 0, 14,
+               values=(0, 1, 3, 2, 6, 7, 5, 4, 12, 13, 15, 14, 10, 11)),
+    FrameField("beat_fx_channel", "m0x5a", DECODED, 4, 2, 7, values=(5, 6, 4, 3, 2, 1, 0)),
 
     # The slide switches: MIC OFF/ON/TALK OVER, CROSSFADER CURVE and AUX
     # OFF/LINE/PORTABLE, in the bits of the keys' bytes that the keys leave
@@ -146,13 +157,17 @@ ACTIONS = {a.name: a for a in [
 # deck (EupMiconTx::formatDeck 0x2dd9d0; the left deck's at frame byte 0, the
 # right deck's at 4), as (byte, mask) in the block, each lit and put out by
 # its key on a running player. REV lit nothing there; block byte 3 bit 0, the
-# XDJ-RX2's REV, flashes at 5 Hz whenever a track is cued.
+# XDJ-RX2's REV, flashes at 5 Hz whenever a track is cued. The stand-in adds
+# the frame's byte 0x13 to both blocks, at 0x04: EupMiconTx::formatCommon
+# 0x2dea50 puts LED 48 in its bit 6, the LED Mixer::checkLedStat 0x2d0874
+# flashes while the mixer reports BEAT FX on, set while it is dark.
 LAMPS = {
     "sync": (0x01, 0x40),
     "master": (0x01, 0x20),
     "slip": (0x01, 0x80),
     "jog_mode": (0x02, 0x08),
     "master_tempo": (0x03, 0x08),
+    "beat_fx_on": (0x04, -0x40),
 }
 
 

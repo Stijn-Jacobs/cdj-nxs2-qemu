@@ -212,3 +212,9 @@ The XDJ-XZ mixes on its DSP; the XDJ-RX3, XDJ-RX2, XDJ-RR and XDJ-RX mix in
 software from the faders and knobs their panel processors report, so their
 stand-in panel frames hold the channel faders and master up and the knobs at
 their centres (`linux/families/imx6-pdj/frames/`).
+
+The XDJ-RX3's jog displays have a microcontroller each (an i.MX RT1050), and
+these run their own firmware, from the same update, to draw the ring, the
+playhead and the track's artwork. Each takes up to one processor core;
+`CDJ_MCU=0` starts without them, and the emulator draws the displays in their
+place.

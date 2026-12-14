@@ -240,7 +240,7 @@ def test_every_players_name_has_glyphs():
 
 
 @pytest.mark.parametrize("mid,sizes,crcs", [
-    ("xdjrx3", [100, 104, 24, 24], [0x62, 0x1a, 0x16, 0x16]),
+    ("xdjrx3", [100, 104, 148, 148], [0x62, 0x1a, 0x16, 0x16]),
     ("xdjrx2", [100, 104], [0x62, 0x1a]),
     ("xdjrr", [100], [0x62]),
     ("xdjrx", [100], [0x62]),
@@ -251,7 +251,8 @@ def test_the_other_imx6_players_links_are_sealed_where_their_frames_put_the_crc(
     links = [dict(a.split("=", 1) for a in r[3:]) for r in rows if r[2] == "framelink"]
     assert [int(a["unit"]) for a in links] == list(range(len(sizes)))
     assert [int(a["size"], 0) for a in links] == sizes
-    # The SUB MCU is read 104 bytes at a time; its 28-byte frame ends in the CRC word.
+    # The SUB MCU is read 104 bytes at a time; its 28-byte frame ends in the CRC word,
+    # as a jog CPU's 24 bytes do within the 148 the player clocks.
     assert [int(a["crc"], 0) for a in links] == crcs
     assert [int(a["crc_len"], 0) for a in links] == [c - 2 for c in crcs]
     assert len([r for r in rows if r[2] == "alsa"]) == 1

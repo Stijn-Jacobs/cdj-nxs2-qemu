@@ -403,3 +403,21 @@ int shmget(key_t key, size_t size, int flags)
     }
     return real(key, size, flags | 0600);
 }
+
+#ifdef __arm__
+/*
+ * The XDJ-XZ rebuilds its LED table in one thread, every entry cleared and
+ * then copied back, while each deck's jog CPU thread reads it unlocked and
+ * divides by a blinking LED's period to find its phase. A reader caught in
+ * that gap divides by zero, which the player's libgcc turns into SIGFPE: the
+ * player died as the end-of-track warning started to blink. On the unit the
+ * gap lasts nanoseconds; on an emulated CPU a reader can sit in it far longer.
+ * libgcc calls this on a 64-bit division by zero and returns its result as the
+ * quotient: the saturated one it passes in.
+ */
+long long __aeabi_ldiv0(long long saturated)
+{
+    standin_log("standin: 64-bit division by zero from %p\n", __builtin_return_address(0));
+    return saturated;
+}
+#endif

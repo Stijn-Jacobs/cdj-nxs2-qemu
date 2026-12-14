@@ -199,6 +199,17 @@ def test_the_deck_lamps_go_back_when_they_change(az):
     assert all(line in first or line.startswith("az1 ") for line in lamps[2:-1])
 
 
+def test_the_mixer_lamps_go_back_with_both_decks(runner):
+    # The XDJ-RX3's mixer lamps are not in either deck's block: its row adds
+    # the frame's byte 0x13 to the end of both.
+    row = image.standin_table(image.family_dir("imx6-pdj"), ["subucom_eup_rx3"]).splitlines()[0]
+    sent = bytearray(0x64)
+    sent[0x01], sent[0x05], sent[0x13] = 0x40, 0x20, 0x40
+    out = subprocess.run([runner], input="row %s\nopen 0\ntx 0 %s\n" % (row, sent.hex()), capture_output=True,
+                         text=True, check=True).stdout.splitlines()
+    assert out == ["rx31 state pnl 0040000040", "rx32 state pnl 0020000040"]
+
+
 def test_lines_the_panel_cannot_place_are_dropped(az):
     az.read(ERP)
     az.read(MIXER)

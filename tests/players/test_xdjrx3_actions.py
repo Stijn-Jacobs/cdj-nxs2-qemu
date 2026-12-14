@@ -81,3 +81,11 @@ def test_the_slide_switches_write_their_bits_of_the_frame_bytes_the_keys_share()
 def test_a_channels_input_switch_reads_deck_at_its_first_stop():
     assert [rx3.resolve("ch2_input").at(k / 2) for k in range(3)] == ["m0x43:2:f0xc0", "m0x43:1:f0xc0",
                                                                       "m0x43:0:f0xc0"]
+
+
+def test_the_beat_fx_selectors_send_the_readings_their_stops_give():
+    select = [rx3.resolve("beat_fx_select").at(k / 13) for k in range(14)]
+    assert select[:4] == ["m0x58:0:f0x0f", "m0x58:1:f0x0f", "m0x58:3:f0x0f", "m0x58:2:f0x0f"]
+    assert select[-1] == "m0x58:11:f0x0f"
+    assert rx3.resolve("beat_fx_channel").at(0) == "m0x5a:5:f0x1c"
+    assert rx3.resolve("beat_fx_channel").at(1) == "m0x5a:0:f0x1c"

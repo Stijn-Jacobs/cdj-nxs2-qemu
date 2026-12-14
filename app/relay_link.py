@@ -36,7 +36,12 @@ def _import_leds():
         if e.name != "mido":
             raise
         sys.modules["mido"] = types.ModuleType("mido")
-        import leds
+        try:
+            import leds
+        finally:
+            # Only leds may see the stand-in: anything that imports mido later
+            # must still find it missing.
+            del sys.modules["mido"]
     return leds
 
 
