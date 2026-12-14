@@ -352,15 +352,22 @@ static void cdj_usb_dcp_fetch(CdjUsbState *s)
 
 /* PID = BUF on the DCP: run the data or status stage of the control transfer.
  * DCPCFG DIR gives the data stage direction; CCPL marks the status stage, a
- * zero-length packet in the opposite direction. */
+ * zero-length packet in the opposite direction (see below). */
 static void cdj_usb_dcp_run(CdjUsbState *s)
 {
     bool out = (s->reg[CDJ_USB_DCPCFG / 2] & CDJ_USB_DIR) != 0;
     int n;
 
     if (s->reg[CDJ_USB_DCPCTR / 2] & CDJ_USB_CCPL) {
-        /* Status stage: opposite direction, zero length. */
-        n = cdj_usb_ep0(s, out ? USB_TOKEN_IN : USB_TOKEN_OUT, NULL, 0);
+        /* Status stage: a zero-length packet opposite to the data stage, IN
+         * when there was none. Taken from the SETUP packet (USBREQ, USBLENG
+         * still hold it), not DCPCFG DIR: drivers differ in what they leave
+         * there. Some leave the data stage's direction; Linux's r8a66597-hcd,
+         * and FreeDJ, set the status packet's own. */
+        bool data_in = (s->reg[CDJ_USB_USBREQ / 2] & 0x80) != 0;
+        bool status_in = !data_in || s->reg[CDJ_USB_USBLENG / 2] == 0;
+
+        n = cdj_usb_ep0(s, status_in ? USB_TOKEN_IN : USB_TOKEN_OUT, NULL, 0);
         if (cdj_usb_debug()) {
             info_report("usb: control status stage -> %d", n);
         }
@@ -837,8 +844,17 @@ static const MemoryRegionOps cdj_usb_ops = {
 
 static void cdj_usb_port_attach(USBPort *port)
 {
-    /* Reported by the attach timer instead: usb-storage attaches during
-     * machine init, before the driver has armed BCHGE. */
+    CdjUsbState *s = port->opaque;
+
+    /* usb-storage attaching during machine init is reported by the attach
+     * timer when the driver arms BCHGE. A hot-plug: a device plugged in
+     * (device_add) after the driver has armed BCHGE pulls the line to J
+     * and latches BCHG at once, as on the real controller. */
+    if (s->attach_timer && !s->attached &&
+        (s->reg[CDJ_USB_INTENB1 / 2] & CDJ_USB_BCHG) &&
+        !timer_pending(s->attach_timer)) {
+        timer_mod(s->attach_timer, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 1);
+    }
 }
 
 static void cdj_usb_port_detach(USBPort *port)
