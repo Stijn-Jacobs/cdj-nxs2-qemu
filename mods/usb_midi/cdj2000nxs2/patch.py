@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """usb_midi on the CDJ-2000NXS2's MAIN 1.87: the sending half in the USB-MIDI
 task, the timing half on the 1 ms timer."""
-from players.cdj2000nxs2 import DEVICE, PLAYER_RECORDS, set_flag
+from players.cdj2000nxs2.firmware import DEVICE, PLAYER_RECORDS, set_flag
 from sigpatch import Anchor, Mod
 
 # The USB-MIDI task's event loop, at its top: the task-state read, the load of

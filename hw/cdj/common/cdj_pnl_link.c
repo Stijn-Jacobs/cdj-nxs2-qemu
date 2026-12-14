@@ -5,6 +5,7 @@
 #endif
 #include "cdj_getenv.h"
 #include "cdj_panelkeys.h"
+#include "cdj_pnl_stateout.h"
 #include "qemu/timer.h"
 
 #define CDJ_PNL_LINK_SIZE 0x1000
@@ -322,6 +323,10 @@ static void cdj_pnl_link_build_reply(CdjPnlLinkState *s)
     memset(s->rx, 0, s->frame_len);
     /* Board defaults and live analogue overrides go before the keys, which
      * OR into the payload. */
+    if (s->hooks && s->hooks->tempo_centre) {
+        s->rx[4] = 0x80;
+        s->rx[6] = 0x80;
+    }
     if (s->hooks && s->hooks->build_defaults) {
         s->hooks->build_defaults(s, s->extra, s->rx);
     }
@@ -459,6 +464,9 @@ static void cdj_pnl_link_write(void *opaque, hwaddr off, uint64_t val,
                 }
                 info_report("panel: MAIN frame #%" PRIu64 ": %s",
                             s->frames_recv, hex);
+            }
+            if (s->hooks && s->hooks->stateout) {
+                cdj_pnl_stateout(s->tx, s->frame_len);
             }
             if (s->hooks && s->hooks->on_frame) {
                 s->hooks->on_frame(s, s->extra, s->tx);

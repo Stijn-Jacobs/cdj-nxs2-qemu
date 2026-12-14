@@ -11,6 +11,7 @@
 #include "trace.h"
 #include "vfd.h"
 #include <errno.h>
+#include <fcntl.h>
 
 /*
  * Panel CPU (IC1007) as the clock master of the SCIF1 link to MAIN.
@@ -233,7 +234,13 @@ static void panel_capture_open(void)
     if (!path || !*path) {
         return;
     }
-    capture.file = fopen(path, "wbx");
+    /* fopen's "x" mode is C11; the MINGW64 runtime rejects it as EINVAL. */
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, 0644);
+
+    capture.file = fd < 0 ? NULL : fdopen(fd, "wb");
     if (!capture.file) {
         info_report("cdj850: cannot create SCIF1 capture %s: %s",
                     path, strerror(errno));
@@ -1061,9 +1068,16 @@ static void panel_end_transaction(void)
     panel_capture_transaction(end_ns);
     if (panel.frame >= 2) {
         panel.transactions++;
-        /* Log MAIN's status changes independently of the text display. */
+        /*
+         * Log MAIN's status changes independently of the text display.
+         * Byte 3 advances on almost every transaction during play, so it is
+         * left out: logging it wrote ~33 lines/s from the main loop, and one
+         * write that stalls (8-26 ms seen on Windows) holds the BQL long
+         * enough that MAIN answers the DSP's block requests late and the
+         * output drops to silence.
+         */
         if (panel.cur_tx[0][0] == 0x01 &&
-            memcmp(panel.logged_status, panel.cur_tx[0], 4)) {
+            memcmp(panel.logged_status, panel.cur_tx[0], 3)) {
             info_report("cdj850-panel: MAIN status %02x %02x %02x %02x "
                         "(%" PRIu64 " ms)", panel.cur_tx[0][0],
                         panel.cur_tx[0][1], panel.cur_tx[0][2],

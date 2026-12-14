@@ -388,12 +388,21 @@ void cdj900_gui_link_end(void)
 /*
  * Host keyboard to front panel (cdj_gui_keys.c). MAIN decodes the same report
  * bytes as the CDJ-2000; the 900 has no SD slot, so the source keys are LINK,
- * USB and DISC. Keys seen to act on the screen are confirmed; CUE and BACK did
- * nothing and TRACK + has no second track to go to on the test stick.
+ * USB and DISC. Keys seen to act on the screen are confirmed; TRACK + has no
+ * second track to go to on the test stick.
+ *
+ * MAIN keeps bytes 0-1 of the panel's first report as its version (stored at
+ * 0x04C06228 by 0x042926C8), and its decoder (0x042942CA) swaps two pairs of
+ * keys on it. At 9 or below, which this board's zero bytes give, Return
+ * (BACK) is 0x14/0x20 and 0x14/0x10 is AddPrepare (TAG TRACK).
+ *
+ * CUE only acts once a cue point exists, as on the CDJ-2000: pressed while
+ * paused it sets one, pressed in play it returns there. Pressed in play
+ * straight after a load, with AUTO CUE off, it does nothing.
  */
 static const CdjGuiKey cdj900_keys[] = {
     { Q_KEY_CODE_SPC,           0x10, 0x01, "PLAY/PAUSE",   true  },
-    { Q_KEY_CODE_C,             0x10, 0x02, "CUE",          false },
+    { Q_KEY_CODE_C,             0x10, 0x02, "CUE",          true  },
     { Q_KEY_CODE_RET,           0x11, 0x01, "ROTARY PUSH",  true  },
     { Q_KEY_CODE_KP_ENTER,      0x11, 0x01, "ROTARY PUSH",  true  },
     { Q_KEY_CODE_RIGHT,         0x11, 0x01, "ROTARY PUSH",  true  },
@@ -408,9 +417,9 @@ static const CdjGuiKey cdj900_keys[] = {
     { Q_KEY_CODE_T,             0x14, 0x02, "TAG LIST",     true  },
     { Q_KEY_CODE_I,             0x14, 0x04, "INFO",         true  },
     { Q_KEY_CODE_M,             0x14, 0x08, "MENU",         true  },
-    { Q_KEY_CODE_ESC,           0x14, 0x10, "BACK",         false },
-    { Q_KEY_CODE_LEFT,          0x14, 0x10, "BACK",         false },
-    { Q_KEY_CODE_BACKSPACE,     0x14, 0x10, "BACK",         false },
+    { Q_KEY_CODE_ESC,           0x14, 0x20, "BACK",         true  },
+    { Q_KEY_CODE_LEFT,          0x14, 0x20, "BACK",         true  },
+    { Q_KEY_CODE_BACKSPACE,     0x14, 0x20, "BACK",         true  },
 };
 
 /* CDJ_M16C_GUI=<GUI flash image, based at 0xC0000> is the display

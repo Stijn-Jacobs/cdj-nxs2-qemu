@@ -6,6 +6,8 @@
 #                    cache, the host panel-key channel)
 #   boards/<model>/  one machine each, with its SoC and device models
 #   c6x/             the TI C66x DSP core library
+#   imxrt/           the NXP i.MX RT10xx machine for the players' MCU images
+#                    (qemu-system-arm, not sh4)
 #
 # New board source files are added in their board's meson.build, not in a patch.
 
@@ -19,7 +21,9 @@ sh4_ss.add(declare_dependency(include_directories: include_directories('.', 'com
 cdj_web = host_os == 'emscripten'
 if cdj_web and 'sh4-softmmu' not in target_dirs
   sh4_ss.add(when: 'CONFIG_SH7269GUI', if_true: files(
-    'boards/nxs2/sh7269gui.c', 'boards/nxs2/web_display.c',
+    'boards/nxs2/sh7269gui.c', 'boards/nxs2/sh7269_dmac.c', 'boards/nxs2/sh7269_gui_patch.c',
+    'boards/nxs2/sh7269_lcd.c', 'boards/nxs2/sh7269_periph.c', 'boards/nxs2/sh7269_spilink.c',
+    'boards/nxs2/web_display.c',
     'common/cdj_env.c', 'common/cdj_gui_keys.c', 'common/cdj_link_ring.c', 'common/cdj_web.c',
   ))
   subdir_done()
@@ -32,6 +36,7 @@ subdir('common')
 if not cdj_web
   subdir('bfin')
   subdir('m16c')
+  subdir('imxrt')
 endif
 subdir('boards/nxs2')
 if not cdj_web

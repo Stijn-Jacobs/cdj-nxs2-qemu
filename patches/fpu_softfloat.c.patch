@@ -1,0 +1,28 @@
+diff --git a/fpu/softfloat.c b/fpu/softfloat.c
+index bc244a4..c002544 100644
+--- a/fpu/softfloat.c
++++ b/fpu/softfloat.c
+@@ -1855,11 +1855,22 @@ static double hard_f64_mul(double a, double b)
+     return a * b;
+ }
+ 
++/*
++ * A product with a zero operand is an exact signed zero and raises nothing,
++ * so only a product of two non-zero inputs needs the soft path's underflow
++ * handling. The add/sub check sent every 0 * x (silent audio through a NEON
++ * gain stage, for one) down the soft path.
++ */
++static bool f32_mul_post(union_float32 a, union_float32 b)
++{
++    return !(float32_is_zero(a.s) || float32_is_zero(b.s));
++}
++
+ float32 QEMU_FLATTEN
+ float32_mul(float32 a, float32 b, float_status *s)
+ {
+     return float32_gen2(a, b, s, hard_f32_mul, soft_f32_mul,
+-                        f32_is_zon2, f32_addsubmul_post);
++                        f32_is_zon2, f32_mul_post);
+ }
+ 
+ float64 QEMU_FLATTEN

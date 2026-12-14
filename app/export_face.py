@@ -5,7 +5,7 @@
     python app/export_face.py <dir> [model ...]
 
 writes into <dir>, for each model (default cdj2000nxs2; the others are the
-names in app/faces/):
+names in players/):
 
   * face-<model>.json: the face's geometry in face units, each key's look,
     its keycap, its lamp and its sprites, and the lamp table, so the page
@@ -103,7 +103,7 @@ def face(looks, scale, sprites):
 
 
 def face_file(model, scale, sprites):
-    """An older player's JSON document, from app/faces/<model>.json."""
+    """An older player's JSON document, from players/<model>/face.json."""
     f = F.load(model)
     keys = _face_keys(f)
     for k in keys:

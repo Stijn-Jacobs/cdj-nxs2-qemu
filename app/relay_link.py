@@ -3,16 +3,21 @@
 
 The app is one more client of the relay, exactly like midi/bridge.py: it sends
 `<tag> <off>:<val>:<dur_ms>:<op>` lines and reads back the `<tag> state ...`
-lines each deck publishes (see midi/README.md, "LEDs"). A controller bridge
+lines each deck publishes (see midi/README.md, "LEDs"), and the `<tag> jog ...`
+pictures of a Linux player's on-jog display (linux/standin/kinds/joglcd.c). A controller bridge
 can be connected at the same time; the relay fans the lamps out to both.
 """
 
+import base64
+import binascii
 import os
 import socket
 import sys
 import threading
 import time
 import types
+
+import jog_fl
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "midi"))
@@ -31,7 +36,12 @@ def _import_leds():
         if e.name != "mido":
             raise
         sys.modules["mido"] = types.ModuleType("mido")
-        import leds
+        try:
+            import leds
+        finally:
+            # Only leds may see the stand-in: anything that imports mido later
+            # must still find it missing.
+            del sys.modules["mido"]
     return leds
 
 
@@ -49,38 +59,103 @@ class DeckState:
     # The jog ring light (pnl byte 2): the white level in bits 3:2, the red
     # in bits 1:0.
     RING_BYTE = 2
+    # The centre display's cue mark, flags and pointer: pnl bytes 7-9.
+    JOG_FIELDS = jog_fl.PanelFields(7)
+
+    # A meter follows its audio, not a once-a-second lamp frame: a level this
+    # old means the audio has stopped, so the meter falls back to nothing.
+    VU_STALE_S = 0.5
 
     def __init__(self):
         self.pnl = None
         self.frm = {}
+        self.vu = (0.0, 0.0)
         self.seen = float("-inf")
+        self.vu_seen = float("-inf")
+        # The on-jog display's picture as the player last drew it: (format,
+        # bytes, sequence number), the changed parts sent since, each (x, y,
+        # bytes, sequence number), and the parts of the next one so far.
+        self.jog = None
+        self.jog_patches = []
+        self.jog_parts = None
+        # Whether the deck lights its on-jog display and its playback position
+        # in milliseconds, for a player whose deck MCU draws that display
+        # (`<tag> joglit`, `<tag> jogpos`); None from any other player.
+        self.jog_lit = None
+        self.jog_pos = None
 
     @property
     def live(self):
         return time.monotonic() - self.seen < leds.STALE_S
 
-    def lamp(self, role):
-        """True while the NXS2 would light this lamp (a LAMPS role)."""
-        if not self.live or self.pnl is None or role not in leds.ROLE_NAMES:
+    def meter(self, side):
+        """The level a channel or master meter last published, 0-1: side 'l' or
+        'r' (a channel meter publishes the same in both)."""
+        if time.monotonic() - self.vu_seen > self.VU_STALE_S:
+            return 0.0
+        return self.vu[1] if side == "r" else self.vu[0]
+
+    def lamp(self, role, lamps=leds.LAMPS):
+        """True while the deck lights this lamp: a role of the NXS2's LAMPS, or
+        of the `lamps` of a player that has its own."""
+        if not self.live or self.pnl is None or role not in lamps:
             return False
-        return leds.lamp_lit(self.pnl, role)
+        return leds.lamp_lit(self.pnl, role, lamps)
 
-    def pointer_turns(self):
-        """The centre display's pointer as a fraction of a turn, or None."""
-        if not self.live or self.pnl is None or len(self.pnl) <= self.POINTER_BYTE:
+    def pointer_turns(self, byte=POINTER_BYTE, steps=POINTER_STEPS):
+        """The centre display's pointer as a fraction of a turn, or None: the
+        NXS2's unless a player sends its own as `steps` positions in `byte`."""
+        if not self.live or self.pnl is None or len(self.pnl) <= byte:
             return None
-        return (self.pnl[self.POINTER_BYTE] % self.POINTER_STEPS) / self.POINTER_STEPS
+        return (self.pnl[byte] % steps) / steps
 
-    def ring(self):
-        """The jog ring light as (white, red) levels, each 0-3."""
-        if not self.live or self.pnl is None or len(self.pnl) <= self.RING_BYTE:
+    def jog_display(self):
+        """The centre display's fields (jog_fl, from pnl byte 7), or None."""
+        if not self.live or self.pnl is None:
+            return None
+        return self.JOG_FIELDS.from_frame(self.pnl)
+
+    def ring(self, byte=RING_BYTE):
+        """The jog ring light as (white, red) levels, each 0-3: the NXS2's
+        unless a player sends its own in `byte`."""
+        if not self.live or self.pnl is None or len(self.pnl) <= byte:
             return 0, 0
-        b = self.pnl[self.RING_BYTE]
+        b = self.pnl[byte]
         return (b >> 2) & 3, b & 3
 
     def bpm(self):
         v = self.frm.get("bpm") if self.live else None
         return v / 10 if v else None
+
+    def jog_part(self, payload):
+        """One part of a jog picture, `<format> <seq> <part> <parts> <base64>`;
+        the picture is taken when its last part arrives after all the others.
+        A `tga@<x>,<y>` picture is a changed part of the last whole one; one
+        that does not follow on from the patches before it is dropped."""
+        try:
+            fmt, seq, part, parts, data = payload.split(" ", 4)
+            seq, part, parts = int(seq), int(part), int(parts)
+            data = base64.b64decode(data)
+        except (ValueError, binascii.Error):
+            return
+        if part == 0:
+            self.jog_parts = (fmt, seq, [data])
+        elif self.jog_parts and self.jog_parts[1] == seq and len(self.jog_parts[2]) == part:
+            self.jog_parts[2].append(data)
+        else:
+            self.jog_parts = None
+            return
+        if part == parts - 1:
+            data = b"".join(self.jog_parts[2])
+            self.jog_parts = None
+            kind, _, at = fmt.partition("@")
+            if not at:
+                self.jog, self.jog_patches = (fmt, data, seq), []
+                return
+            last = self.jog_patches[-1][3] if self.jog_patches else self.jog and self.jog[2]
+            if last is not None and seq == last + 1:
+                x, _, y = at.partition(",")
+                self.jog_patches = self.jog_patches + [(int(x), int(y), data, seq)]
 
 
 class RelayLink:
@@ -155,6 +230,18 @@ class RelayLink:
     def _feed(self, line):
         tag, _, rest = line.partition(" ")
         word, _, payload = rest.partition(" ")
+        if word == "jog":
+            self.state(tag).jog_part(payload)
+            return
+        if word == "joglit":
+            self.state(tag).jog_lit = payload == "1"
+            return
+        if word == "jogpos":
+            try:
+                self.state(tag).jog_pos = int(payload)
+            except ValueError:
+                pass
+            return
         if word != "state":
             return
         kind, value = parse_state(payload)
@@ -166,3 +253,6 @@ class RelayLink:
             st.pnl = value
         elif kind == "frm":
             st.frm = value
+        elif kind == "vu":
+            st.vu = value
+            st.vu_seen = st.seen

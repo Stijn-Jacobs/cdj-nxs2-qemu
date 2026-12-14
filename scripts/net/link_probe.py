@@ -441,7 +441,7 @@ def check_alive(alives, beats, args):
     results.append((abs(gap) <= 1, 'alive_per_beat', '%d ALIVE, %d beat packets' % (len(alives), len(beats))))
 
     beat_stamps = [p.stamp for p in beats]
-    bad, origins, tempo_error, earlier = [], [], 0.0, None
+    bad, origins, tempo_error = [], [], 0.0
     for p in alives:
         message = decode_discovery(p.payload)
         player = beats[0].payload[0x5F] if beats else message.node[7]

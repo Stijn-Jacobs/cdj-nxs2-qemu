@@ -112,8 +112,8 @@ def container(fw):
 
 
 def player(model):
-    """What the mods of `model` share: mods/players/<model>.py."""
-    return importlib.import_module('players.' + model)
+    """What the mods of `model` share: players/<model>/firmware.py."""
+    return importlib.import_module('players.%s.firmware' % model)
 
 
 def dsp_profile(model):

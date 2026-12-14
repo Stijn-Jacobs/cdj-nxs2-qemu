@@ -25,11 +25,13 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
+import jog_fl
 import layout as L
 
 SS = 3                                   # supersampling factor
 
 PRINT = (225, 228, 232)                  # panel lettering
+POINTER_RED = (255, 42, 32)              # the jog display's pointer marks
 PRINT_DIM = (150, 154, 160)
 GUNMETAL_TOP = (50, 51, 54)
 GUNMETAL_BOTTOM = (30, 31, 33)
@@ -51,13 +53,21 @@ _FONT_FILES = {
             ("DejaVuSans.ttf", None)],
 }
 TRACKING = 0.05                          # letter spacing, a fraction of the size
+# The condensed cut the AlphaTheta-era panels print in.
+_NARROW_FILES = {
+    True: [("/System/Library/Fonts/Supplemental/Arial Narrow Bold.ttf", None), ("ARIALNB.TTF", None),
+           ("LiberationSansNarrow-Bold.ttf", None), ("NimbusSansNarrow-Bold.otf", None)],
+    False: [("/System/Library/Fonts/Supplemental/Arial Narrow.ttf", None), ("ARIALN.TTF", None),
+            ("LiberationSansNarrow-Regular.ttf", None), ("NimbusSansNarrow-Regular.otf", None)],
+}
 
 
 @lru_cache(maxsize=None)
-def font(px, bold=False):
-    """A TrueType font at px pixels, whichever this system has."""
+def font(px, bold=False, narrow=False):
+    """A TrueType font at px pixels, whichever this system has; `narrow` its
+    condensed cut where there is one."""
     px = max(4, int(round(px)))
-    for name, style in _FONT_FILES[bold]:
+    for name, style in (_NARROW_FILES[bold] if narrow else []) + _FONT_FILES[bold]:
         try:
             if isinstance(style, int):
                 return ImageFont.truetype(name, px, index=style)
@@ -73,9 +83,9 @@ def font(px, bold=False):
         return ImageFont.load_default()
 
 
-def text_width(text, px, bold=False):
+def text_width(text, px, bold=False, narrow=False):
     """How wide `text` prints at px pixels, letter spacing included."""
-    f = font(px, bold)
+    f = font(px, bold, narrow)
     return sum(f.getlength(ch) for ch in text) + TRACKING * px * max(0, len(text) - 1)
 
 
@@ -108,11 +118,62 @@ def _conic(lobes, spin, tint):
     return img.filter(ImageFilter.GaussianBlur(1.0))
 
 
+def selector(p, cx, cy, r, turn, down, flutes=18, dish=1.32, chrome=False, ring=True, black=False):
+    """The rotary selector of the NXS2 and the players after it: a dark gloss
+    dish, the white light ring in it, and a black knob fluted round its skirt
+    under a spun chrome top, turned `turn` degrees. `r` reaches the ring's
+    outside edge; `chrome` a bright spun-metal dish instead of a dark one,
+    `black` a darker one, `ring` False a selector without the light."""
+    d = r * dish
+    p.circle(cx, cy + 1.5, d + 1, fill=(0, 0, 0, 170))
+    p.circle(cx, cy, d, fill=(2, 2, 3))
+    shade = 18 if chrome else 112 if black or not ring else 62
+    p.chrome(cx, cy, d - 0.8, tint=(-shade, -shade, 2 - shade), lobes=2, spin=-25)
+    p.circle(cx, cy, r + 1.4, fill=(4, 4, 5))
+    if ring:
+        p.glow((cx - r, cy - r, cx + r, cy + r),
+               lambda dr, col: dr.ellipse(p.c(cx, cy, r * 0.93), outline=col, width=p.w(r * 0.16)),
+               (235, 240, 255), r * 0.06, 0.9)
+        p.circle(cx, cy, r * 0.93, outline=(248, 250, 255), width=r * 0.13)
+    fluted_knob(p, cx, cy, r * 0.72, turn, down, flutes)
+
+
+def fluted_knob(p, cx, cy, r, turn, down, flutes, chrome=True):
+    """A black endless knob fluted round its skirt under a spun chrome top,
+    or a black one."""
+    p.circle(cx, cy, r + 0.6, fill=(0, 0, 0))
+    p.gradient((cx - r, cy - r, cx + r, cy + r), (70, 70, 74), (18, 18, 20), ellipse=True)
+    for i in range(flutes):
+        a = math.radians(i * 360 / flutes + turn)
+        p.circle(cx + r * 0.98 * math.cos(a), cy + r * 0.98 * math.sin(a), r * 0.12, fill=(8, 8, 9))
+    top = r * 0.74
+    p.circle(cx, cy, top + 0.9, fill=(6, 6, 7))
+    if chrome:
+        p.chrome(cx, cy, top, tint=(-40, -40, -38), lobes=3, spin=turn + (15 if down else 0))
+    else:
+        p.dome(cx, cy, top, (12, 12, 13) if down else (24, 24, 26))
+
+
+# The light's falloff exp(-d) as a table, FALLOFF_STEPS pixels a unit of d,
+# its centre at (128, 128): mapping a plate onto it is one affine transform
+# where working exp() out per pixel cost seconds a face.
+FALLOFF_STEPS = 24
+
+
+@lru_cache(maxsize=1)
+def _falloff():
+    table = Image.new("L", (256, 256))
+    table.putdata([int(255 * math.exp(-math.hypot(i % 256 + 0.5 - 128, i // 256 + 0.5 - 128) / FALLOFF_STEPS))
+                   for i in range(256 * 256)])
+    return table
+
+
 class Painter:
     """A supersampled RGBA canvas over a box of face units."""
 
-    def __init__(self, box, scale):
+    def __init__(self, box, scale, narrow=False):
         self.scale = scale
+        self.narrow = narrow            # print in the condensed cut
         self.k = scale * SS
         x0, y0, x1, y1 = box
         self.px = (round(x0 * scale), round(y0 * scale))
@@ -195,32 +256,41 @@ class Painter:
             return Image.blend(base, ImageChops.add(base, lit, 1.6), 0.5).convert("RGBA")
         self._paste(fill, box, radius)
 
-    def lit(self, box, base, peak, light, radius=0, brushed=False, seed=7):
+    def lit(self, box, base, peak, light, radius=0, brushed=False, seed=7, grain=0):
         """A surface under the face's light: base colour plus `peak` more at
         the light, falling off with distance -- light = (x, y, reach across,
-        reach down) in face units. brushed adds the plate's fine streaks."""
+        reach down) in face units. brushed adds the plate's fine streaks,
+        top to bottom, or side to side if it is "across"; grain a matte
+        finish's speckle of that many levels, drawn out along the streaks of a
+        brushed one."""
         lx, ly, rx, ry = light
         x0, y0, x1, y1 = box
 
         def fill(w, h):
             sw, sh = max(1, w // 8), max(1, h // 8)
-            mask = Image.new("L", (sw, sh))
-            mask.putdata([int(255 * math.exp(-math.hypot(
-                ((x0 + (i % sw + 0.5) / sw * (x1 - x0)) - lx) / rx,
-                ((y0 + (i // sw + 0.5) / sh * (y1 - y0)) - ly) / ry)))
-                for i in range(sw * sh)])
+            across, down = (x1 - x0) / sw / rx * FALLOFF_STEPS, (y1 - y0) / sh / ry * FALLOFF_STEPS
+            mask = _falloff().transform(
+                (sw, sh), Image.AFFINE,
+                (across, 0, 128 + (x0 - lx) / rx * FALLOFF_STEPS, 0, down, 128 + (y0 - ly) / ry * FALLOFF_STEPS),
+                Image.BILINEAR, fillcolor=0)
             mask = mask.resize((w, h), Image.BILINEAR)
             lo = Image.new("RGB", (w, h), base)
             hi = Image.new("RGB", (w, h), tuple(min(255, c + peak) for c in base))
             out = Image.composite(hi, lo, mask)
             if brushed:
                 rnd = random.Random(seed)
-                cols = max(1, w // SS)
-                streak = Image.new("L", (cols, 1))
-                streak.putdata([rnd.randint(90, 255) for _ in range(cols)])
+                across = brushed == "across"
+                n = max(1, (h if across else w) // SS)
+                streak = Image.new("L", (1, n) if across else (n, 1))
+                streak.putdata([rnd.randint(90, 255) for _ in range(n)])
                 streak = streak.resize((w, h), Image.NEAREST)
                 streaks = ImageChops.multiply(out, Image.merge("RGB", [streak] * 3))
                 out = Image.blend(out, ImageChops.add(out, streaks, 1.6), 0.5)
+            if grain:
+                long_x, long_y = (1, 1) if not brushed else (90, 1) if brushed == "across" else (1, 90)
+                speck = Image.effect_noise((max(1, w // SS // long_x), max(1, h // SS // long_y)), grain).resize(
+                    (w, h), Image.BILINEAR if brushed else Image.NEAREST)
+                out = ImageChops.add(out, Image.merge("RGB", [speck] * 3), 1, -128)
             return out.convert("RGBA")
         self._paste(fill, box, radius)
 
@@ -250,14 +320,27 @@ class Painter:
                                  "s": lead * (len(lines) - 1),
                                  "b": lead * (len(lines) - 1),
                                  "d": lead * (len(lines) - 1)}[anchor[1]]
-        f = font(n, bold)
+        f = font(n, bold, self.narrow)
         for i, line in enumerate(lines):
-            w = text_width(line, n, bold)
+            w = text_width(line, n, bold, self.narrow)
             x0 = self.p(x, y)[0] - {"l": 0, "m": w / 2, "r": w}[anchor[0]]
             cy = top + i * lead
             for ch in line:
                 self.d.text((x0, cy), ch, font=f, fill=fill, anchor="l" + anchor[1])
                 x0 += f.getlength(ch) + TRACKING * n
+
+    def char(self, cx, cy, r, deg, ch, px, fill, flip=False):
+        """One bold character of print that follows a circle: centred `deg`
+        clockwise from the top at radius r, its foot to the centre, or away
+        from it with `flip`."""
+        n = self.n(px)
+        side = round(n * 2)
+        cell = Image.new("RGBA", (side, side), fill[:3] + (0,))
+        ImageDraw.Draw(cell).text((side / 2, side / 2), ch, font=font(n, True, self.narrow), fill=fill, anchor="mm")
+        cell = cell.rotate(-(deg - 180 if flip else deg), Image.BICUBIC)
+        a = math.radians(deg - 90)
+        x, y = self.p(cx + r * math.cos(a), cy + r * math.sin(a))
+        self.img.alpha_composite(cell, (round(x - side / 2), round(y - side / 2)))
 
     def glow(self, box, draw_fn, color, blur, strength=1.0, over=False):
         """A soft light: draw_fn's shape (inside box) in color, blurred.
@@ -279,7 +362,15 @@ class Painter:
             draw_fn(ImageDraw.Draw(layer), color + (int(255 * strength),))
         finally:
             self.off = (0, 0)
-        layer = layer.filter(ImageFilter.GaussianBlur(self.n(blur)))
+        # A wide blur runs on a smaller copy: the result is as smooth, and
+        # blurring at full supersampled size cost most of a face's build.
+        shrink = max(1, int(self.n(blur) // 4))
+        if shrink > 1:
+            size = layer.size
+            layer = layer.resize((max(1, size[0] // shrink), max(1, size[1] // shrink)), Image.BOX)
+            layer = layer.filter(ImageFilter.GaussianBlur(self.n(blur) / shrink)).resize(size, Image.BILINEAR)
+        else:
+            layer = layer.filter(ImageFilter.GaussianBlur(self.n(blur)))
         under = self.img.crop((x0, y0, x1, y1))
         if over:
             out = Image.alpha_composite(under, _clip_alpha(layer, under))
@@ -287,6 +378,10 @@ class Painter:
             out = Image.alpha_composite(layer, under)
         self.img.paste(out, (x0, y0))
         self.d = ImageDraw.Draw(self.img)
+
+    def width(self, text, px, bold=True):
+        """How wide `text` prints at px, in face units."""
+        return text_width(text, self.n(px), bold, self.narrow) / self.k
 
     def finish(self):
         return self.img.resize(self.size, Image.LANCZOS)
@@ -301,7 +396,7 @@ def dock(size, scale, slots):
     being where the screen image goes.
     """
     w, h = size
-    B, pad = L.DOCK_BEZEL, L.DOCK_PAD
+    B = L.DOCK_BEZEL
     p = Painter((0, 0, w, h), scale)
     p.rrect((0, 0, w, h), 10, fill=(6, 6, 7))
     p.gradient((2, 2, w - 2, h - 2), GUNMETAL_TOP, GUNMETAL_BOTTOM, radius=8)
@@ -309,32 +404,35 @@ def dock(size, scale, slots):
     def heading(x0, x1, y, text, px):
         """A printed title with a rule after it, as the face prints '— SEARCH'."""
         p.text(x0, y, text, px, PRINT, anchor="lm", bold=True)
-        tw = text_width(text, p.n(px), True) / p.k
+        tw = p.width(text, px)
         p.line([(x0 + tw + 8, y), (x1, y)], PRINT_DIM, 1)
 
-    for title, (x0, y0, x1, y1) in slots:
+    for title, glass in slots:
+        x0, y0, x1, y1 = glass
         heading(x0 - B, x1 + B, y0 - B - L.DOCK_HEADER / 2, title, 11)
-        # The bezel: the display panel's gloss black and its chrome front edge.
-        p.rrect((x0 - B - 2, y0 - B - 2, x1 + B + 2, y1 + B + 5), 9, fill=(4, 4, 5))
-        p.gradient((x0 - B, y0 - B, x1 + B, y1 + B), (26, 26, 28), GLOSS, radius=8)
-        p.gradient((x0 - B + 4, y1 + B - 2, x1 + B - 4, y1 + B + 3),
-                   (170, 172, 178), (40, 41, 44), radius=2)
-        p.glow((x0 - B, y0 - B, x1 + B, y1 + B),
-               lambda d, c, x0=x0, y0=y0, y1=y1: d.polygon(
-                   [p.p(x0 - B, y1 + B), p.p(x0 - B, y0 - B),
-                    p.p(x0 + (y1 - y0) * 0.6, y0 - B), p.p(x0 + (y1 - y0) * 0.2, y1 + B)],
-                   fill=c), (255, 255, 255), 30, 0.04, over=True)
-        # The glass's own edge; the screen image covers the inside.
-        p.rrect((x0 - 2, y0 - 2, x1 + 2, y1 + 2), 3, fill=(2, 2, 3),
-                outline=(48, 49, 52), width=1)
+        bezel(p, glass, B)
 
     return p.finish().convert("RGB")
+
+
+def bezel(p, glass, B):
+    """A screen's bezel, B wide round its glass: the display panel's gloss
+    black and its chrome front edge."""
+    x0, y0, x1, y1 = glass
+    p.rrect((x0 - B - 2, y0 - B - 2, x1 + B + 2, y1 + B + 5), 9, fill=(4, 4, 5))
+    p.gradient((x0 - B, y0 - B, x1 + B, y1 + B), (26, 26, 28), GLOSS, radius=8)
+    p.gradient((x0 - B + 4, y1 + B - 2, x1 + B - 4, y1 + B + 3),
+               (170, 172, 178), (40, 41, 44), radius=2)
+    # The glass's own edge; the screen image covers the inside.
+    p.rrect((x0 - 2, y0 - 2, x1 + 2, y1 + 2), 3, fill=(2, 2, 3),
+            outline=(48, 49, 52), width=1)
 
 
 class Art:
     """Every image of one deck face at one scale."""
 
     GLOW = 12                           # margin around a key for its light
+    narrow = False                      # its print in the condensed cut
 
     def __init__(self, scale, deck_label):
         self.scale = scale
@@ -346,7 +444,7 @@ class Art:
 
     def body(self, keys_rest):
         """The whole face at rest. keys_rest: [(Key, look)] to bake in."""
-        p = Painter((0, 0, L.W, L.H), self.scale)
+        p = Painter((0, 0, L.W, L.H), self.scale, self.narrow)
         self._chassis(p)
         self._display_panel(p)
         self._left_column(p)
@@ -465,14 +563,17 @@ class Art:
             p.circle(857, top + i * (bottom - top) / 27, 1, fill=PRINT_DIM)
         p.rrect((838, 994, 850, 999), 1, fill=(200, 230, 40))
 
-    def _pill(self, p, x, y, text):
-        tw = text_width(text, p.n(7.5), True) / p.k
-        p.rrect((x - tw / 2 - 5, y - 6, x + tw / 2 + 5, y + 6), 3, fill=(190, 192, 196))
-        p.text(x, y, text, 7.5, (20, 20, 22), bold=True)
+    def _pill(self, p, x, y, text, size=7.5):
+        tw = p.width(text, size)
+        h = size * 0.8
+        p.rrect((x - tw / 2 - 5, y - h, x + tw / 2 + 5, y + h), 3, fill=(190, 192, 196))
+        p.text(x, y, text, size, (20, 20, 22), bold=True)
 
-    def _badge(self, p, x, y, text, col):
-        p.rrect((x - 19, y - 7, x + 19, y + 7), 2, fill=_mix(col, (0, 0, 0), 0.25))
-        p.text(x, y, text, 8, (240, 240, 245), bold=True)
+    def _badge(self, p, x, y, text, col, lit=True):
+        """A coloured printed box; one that is a lamp is a grey window until
+        lit, as the CDJ-2000's unlit CDJ indicator."""
+        p.rrect((x - 19, y - 7, x + 19, y + 7), 2, fill=_mix(col, (0, 0, 0), 0.25) if lit else (80, 85, 100))
+        p.text(x, y, text, 8, (240, 240, 245) if lit else (36, 39, 50), bold=True)
 
     def _recess(self, p, box):
         """A well a key group sits in: a shallow stadium, its top edge in
@@ -484,11 +585,12 @@ class Art:
         p.gradient((x0 + 0.8, y0 + 1.2, x1 - 0.8, y1 - 0.4), (30, 30, 32), (44, 44, 47),
                    radius=r - 1)
 
-    def _frame(self, p, x, y, text):
+    def _frame(self, p, x, y, text, size=7.5):
         """A word in a printed outline, as DELETE beside CALL."""
-        tw = text_width(text, p.n(7.5), True) / p.k
-        p.rrect((x - tw / 2 - 4, y - 6, x + tw / 2 + 4, y + 6), 2, outline=PRINT, width=1)
-        p.text(x, y, text, 7.5, PRINT, bold=True)
+        tw = p.width(text, size)
+        h = size * 0.8
+        p.rrect((x - tw / 2 - 4, y - h, x + tw / 2 + 4, y + h), 2, outline=PRINT, width=1)
+        p.text(x, y, text, size, PRINT, bold=True)
 
     def _knob(self, p, style, cx, cy, r):
         if style == "vinyl":
@@ -538,7 +640,7 @@ class Art:
         """(image, pixel position) of one key in one state."""
         k = (key.name, lit, down, look)
         if k not in self._sprites:
-            p = Painter(self.key_box(key), self.scale)
+            p = Painter(self.key_box(key), self.scale, self.narrow)
             self._key(p, key, look, lit, down)
             self._sprites[k] = (p.finish(), p.px)
         return self._sprites[k]
@@ -644,7 +746,7 @@ class Art:
         p.circle(cx, cy, r + 3, fill=(4, 4, 5))
         p.chrome(cx, cy, r - 1, spin=8 if down else 0)
         face = key.color if lit else _mix((40, 40, 42), key.color, 0.55)
-        tw = text_width(key.label, p.n(7), True) / p.k
+        tw = p.width(key.label, 7)
         p.rrect((cx - tw / 2 - 4, cy - 6, cx + tw / 2 + 4, cy + 6), 3, fill=face)
         p.text(cx, cy, key.label, 7, (24, 20, 16), bold=True)
 
@@ -704,6 +806,84 @@ class Art:
             self._symbol(p, key.symbol, cx, cy, r * 0.16, (40, 40, 42))
         p.text(cx, cy, key.label, key.font, (40, 40, 42), bold=True)
 
+    def _k_sunk(self, p, key, lit, down):
+        """A small dome deep in a wide black collar, its LED in its centre."""
+        cx, cy, r = key.circle
+        p.circle(cx, cy, r, fill=(74, 75, 78))
+        p.circle(cx, cy, r - 0.9, fill=(16, 16, 17))
+        p.circle(cx, cy, r * 0.72, fill=(2, 2, 3))
+        p.dome(cx, cy, r * 0.6, (8, 8, 9) if down else (20, 20, 21))
+        if key.dot:
+            self._led(p, cx, cy, r * 0.22, key.dot, lit)
+
+    def _k_seek(self, p, key, lit, down, ink=(236, 238, 242)):
+        """A search key: dark spun metal in a black collar, its icon white or `ink`."""
+        cx, cy, r = key.circle
+        p.circle(cx, cy, r, fill=(3, 3, 4))
+        p.chrome(cx, cy, r - 1.6, tint=(-104, -104, -102), lobes=2, spin=62 if down else 50)
+        self._symbol(p, key.symbol, cx, cy, r * 0.3, ink)
+
+    def _k_spun(self, p, key, lit, down, tint=(-8, -8, -7)):
+        """CUE and PLAY as one spun-metal cap in a black collar: only their
+        legend lights."""
+        cx, cy, r = key.circle
+        cap = r * 0.82
+        p.circle(cx, cy, r, fill=(52, 53, 56))
+        p.circle(cx, cy, r - 1, fill=(12, 12, 13))
+        p.circle(cx, cy, cap + 2, fill=(2, 2, 3))
+        p.chrome(cx, cy, cap, tint=tint, lobes=2, spin=68 if down else 58)
+        ink = key.color if lit else _dim(key.color, 0.62)
+        if lit:
+            p.glow((cx - cap * 0.6, cy - cap * 0.3, cx + cap * 0.6, cy + cap * 0.3),
+                   lambda d, c: d.ellipse(p.b((cx - cap * 0.45, cy - cap * 0.12, cx + cap * 0.45, cy + cap * 0.12)), fill=c),
+                   key.color, cap * 0.12, 0.35, over=True)
+        if key.symbol:
+            self._symbol(p, key.symbol, cx, cy, key.font * 0.62, ink)
+        p.text(cx, cy, key.label, key.font, ink, bold=True)
+
+    def _k_dark_spun(self, p, key, lit, down):
+        """The same cap in black metal."""
+        self._k_spun(p, key, lit, down, tint=(-124, -124, -123))
+
+    def _k_tag(self, p, key, lit, down):
+        """A dark rubber cap with its name on a small window that its lamp lights."""
+        cx, cy, r = key.circle
+        p.circle(cx, cy, r, fill=(2, 2, 3))
+        p.gradient((cx - r + 1.2, cy - r + 1.2, cx + r - 1.2, cy + r - 1.2), (66, 67, 70) if not down else (34, 34, 36),
+                   (16, 16, 18), ellipse=True)
+        w, h = r * 0.72, r * 0.32
+        window = (cx - w, cy - h, cx + w, cy + h)
+        if lit:
+            p.glow(window, lambda d, c: d.rounded_rectangle(p.b(window), radius=p.n(h * 0.4), fill=c), key.color, 2, 0.6,
+                   over=True)
+        p.rrect(window, h * 0.4, fill=_mix(key.color, (255, 255, 255), 0.15) if lit else _mix((30, 30, 32), key.color, 0.22))
+        p.text(cx, cy, key.label, key.font, (16, 14, 12), bold=True)
+
+    def _k_lamp(self, p, key, lit, down):
+        """A round translucent key lit through its whole face."""
+        cx, cy, r = key.circle
+        p.circle(cx, cy, r, fill=(70, 72, 76))
+        p.circle(cx, cy, r - 0.9, fill=(14, 14, 15))
+        p.circle(cx, cy, r * 0.84, fill=(2, 2, 3))
+        lens = r * 0.78
+        box = (cx - lens, cy - lens, cx + lens, cy + lens)
+        if lit:
+            p.glow(box, lambda d, c: d.ellipse(p.b(box), fill=c), key.color, 4, 0.7, over=True)
+            p.gradient(box, _mix(key.color, (255, 255, 255), 0.3), key.color, ellipse=True)
+        else:
+            p.gradient(box, _dim(key.color, 0.5), _dim(key.color, 0.3), ellipse=True)
+
+    def _k_window(self, p, key, lit, down):
+        """A performance pad: a black frame, a square line of light in it and
+        a dark top."""
+        x0, y0, x1, y1 = key.box
+        p.rrect((x0 - 0.8, y0 - 0.8, x1 + 0.8, y1 + 1.2), 3, fill=(52, 53, 56))
+        p.rrect(key.box, 2.4, fill=(6, 6, 7))
+        m = 5
+        line = (x0 + m, y0 + m, x1 - m, y1 - m)
+        p.gradient(line, (40, 40, 42) if not down else (24, 24, 26), (28, 28, 30))
+        self._led_outline(p, line, 0.5, key.color if lit else (74, 75, 80), lit, 4 if lit else 3)
+
     def _k_arc(self, p, key, lit, down):
         x0, y0, x1, y1 = key.box
         p.rrect(key.box, 9, fill=(4, 4, 5))
@@ -748,6 +928,18 @@ class Art:
             for dx in (0.45, 1.0):
                 p.rrect((cx + s * dx, cy - s * 0.8, cx + s * (dx + 0.32), cy + s * 0.8),
                         0, fill=col)
+        elif name == "power":
+            w = max(0.9, s * 0.2)
+            p.d.arc(p.c(cx, cy, s * 0.8), -60, 240, fill=col, width=p.w(w))
+            p.line([(cx, cy - s * 1.05), (cx, cy - s * 0.2)], col, w)
+        elif name == "gear":
+            outline = []
+            for t in range(8):
+                for rr, da in ((0.7, -17), (1.0, -9), (1.0, 9), (0.7, 17)):
+                    a = math.radians(t * 45 + da)
+                    outline.append(p.p(cx + s * rr * math.cos(a), cy + s * rr * math.sin(a)))
+            p.d.polygon(outline, fill=col)
+            p.circle(cx, cy, s * 0.3, fill=(12, 12, 13))
         elif name == "eject":
             p.d.polygon([p.p(cx - s, cy + s * 0.2), p.p(cx, cy - s * 0.9),
                          p.p(cx + s, cy + s * 0.2)], fill=col)
@@ -772,7 +964,7 @@ class Art:
 
     def _jog(self, phase):
         cx, cy, r = L.JOG
-        p = Painter(self.jog_box(), self.scale)
+        p = Painter(self.jog_box(), self.scale, self.narrow)
         # The outer chrome ring, broad and bright, between two dark seams.
         p.circle(cx, cy, r, fill=(6, 6, 7))
         p.chrome(cx, cy, r - 1.5, lobes=2, spin=-10)
@@ -806,21 +998,20 @@ class Art:
                  width=0.8)
         return p.finish(), p.px
 
-    def _bump(self, p, x, y, a, half_len, half_wid):
-        """One pillow of the rim: dark at its edge, lit toward the top."""
-        steps = 10
+    def _bump(self, p, x, y, a, half_len, half_wid, edge=(30, 31, 34), light=(62, 64, 68), drift=(0, -0.28), steps=10):
+        """One pillow of the rim: `edge` at its edge, `light` toward the top."""
         for k in range(steps):
             t = k / (steps - 1)
             f = 1 - 0.72 * t
-            # The lit centre drifts up the screen, wherever the bump is.
-            ox, oy = 0, -half_len * 0.28 * t
+            # The lit centre drifts towards the light, wherever the bump is.
+            ox, oy = half_len * drift[0] * t, half_len * drift[1] * t
             pts = []
             for deg in range(0, 360, 10):
                 tr = math.radians(deg)
                 u, v = half_len * f * math.cos(tr), half_wid * f * math.sin(tr)
                 pts.append(p.p(x + ox + u * math.cos(a) - v * math.sin(a),
                                y + oy + u * math.sin(a) + v * math.cos(a)))
-            p.d.polygon(pts, fill=_mix((30, 31, 34), (62, 64, 68), t ** 1.2))
+            p.d.polygon(pts, fill=_mix(edge, light, t ** 1.2))
 
     def _stud(self, p, x, y):
         p.circle(x, y, 3.4, fill=(22, 22, 24))
@@ -860,16 +1051,39 @@ class Art:
                            cy * s + (r_in + 11 * s) * math.sin(a))])
         return gap, marks
 
+    def jog_display_sprite(self, display):
+        """The centre display lit with the fields MAIN sends (jog_fl): the
+        tick disc, the pointer's gap and red marks at the playing position,
+        and the cue mark, touch, audio memory and VINYL segments."""
+        cx, cy, _ = L.JOG
+        base, px = self._centre_base(True)
+        p = Painter(self.centre_box(), self.scale, self.narrow)
+        if display.position is not None:
+            r_in, r_out = self.CENTRE_R
+            a0 = display.position * 360 / jog_fl.JOG_FRAMES - 90
+            arc = [math.radians(a0 + self.CENTRE_GAP * i / 8) for i in range(9)]
+            p.d.polygon([p.p(cx + (r_out + 1) * math.cos(a), cy + (r_out + 1) * math.sin(a)) for a in arc]
+                        + [p.p(cx + (r_in - 0.5) * math.cos(a), cy + (r_in - 0.5) * math.sin(a))
+                           for a in reversed(arc)], fill=(0, 0, 0))
+            for da in (-1.2, 1.2):
+                jog_fl.tick(p, cx, cy, r_in, (a0 + da + 90) / 360, 1 + 1.5 / r_in, 1 + 11 / r_in,
+                            POINTER_RED, 1.6)
+        r = self.CENTRE_R[1]
+        jog_fl.draw(p, cx, cy, r, display, ring=False,
+                    at=jog_fl.Rings(cue=(29 / r, 34 / r), touch=self.CENTRE_TOUCH_R / r))
+        return Image.alpha_composite(base, p.finish()), px
+
     CENTRE_TICKS = 180
     CENTRE_R = (35, 60)                  # the tick band's inner and outer radius
     CENTRE_GAP = 24                      # degrees of ticks the pointer clears
+    CENTRE_TOUCH_R = 25                  # the ring of eight jog touch segments
 
     def _centre_base(self, live):
         k = ("centre-base", live)
         if k in self._sprites:
             return self._sprites[k]
         cx, cy, _ = L.JOG
-        p = Painter(self.centre_box(), self.scale)
+        p = Painter(self.centre_box(), self.scale, self.narrow)
         p.circle(cx, cy, L.JOG_DISPLAY - 2, fill=(0, 0, 0))
         r_in, r_out = self.CENTRE_R
         tick = (228, 230, 236) if live else (70, 72, 76)
@@ -881,8 +1095,10 @@ class Art:
         # Concentric seams through the ticks: the display's fine mesh.
         for rr in range(r_in + 4, r_out, 4):
             p.circle(cx, cy, rr, outline=(0, 0, 0), width=0.6)
+        # The jog touch segments, lit over this only while MAIN says so.
         for i in range(8):
-            p.d.arc(p.c(cx, cy, 25), i * 45 + 8, i * 45 + 40, fill=tick, width=p.w(3.4))
+            p.d.arc(p.c(cx, cy, self.CENTRE_TOUCH_R), i * 45 + 8, i * 45 + 40, fill=(70, 72, 76),
+                    width=p.w(3.4))
         p.gradient((cx - 18, cy - 18, cx + 18, cy + 18), (150, 180, 215), (70, 105, 150),
                    ellipse=True)
         p.circle(cx, cy, 18, outline=(30, 40, 60), width=1)
@@ -904,7 +1120,7 @@ class Art:
         k = ("ring", white, red)
         if k not in self._sprites:
             cx, cy, r = L.JOG
-            p = Painter(self.ring_box(), self.scale)
+            p = Painter(self.ring_box(), self.scale, self.narrow)
             for color, level in ((self.RING_WHITE, white), (self.RING_RED, red)):
                 if level:
                     strength = level / 3
@@ -918,29 +1134,22 @@ class Art:
 
     # -- the rotary selector and the tempo slider --------------------------------
 
-    SELECT_NOTCHES = 24                  # repeats every 15 degrees
-    SELECT_PHASES = 3                    # 5 degrees a detent
+    SELECT_FLUTES = 18                   # the knob's skirt repeats every 20 degrees
+    SELECT_PHASES = 4                    # 5 degrees a detent
+    SELECT_DISH = 1.32                   # the dish round the knob, a share of its radius
 
     def select_box(self):
         cx, cy, r = L.SELECT
-        return (cx - r - 12, cy - r - 12, cx + r + 12, cy + r + 12)
+        reach = r * self.SELECT_DISH + 3
+        return (cx - reach, cy - reach, cx + reach, cy + reach)
 
     def select_sprite(self, phase, down):
         phase = int(phase) % self.SELECT_PHASES
         k = ("select", phase, down)
         if k not in self._sprites:
-            cx, cy, r = L.SELECT
-            p = Painter(self.select_box(), self.scale)
-            p.circle(cx, cy, r + 10, fill=(4, 4, 5), outline=(64, 66, 70), width=1)
-            p.chrome(cx, cy, r, spin=phase * 5)
-            for i in range(self.SELECT_NOTCHES):
-                a = math.radians(i * 15 + phase * 5)
-                p.line([(cx + (r - 6) * math.cos(a), cy + (r - 6) * math.sin(a)),
-                        (cx + r * math.cos(a), cy + r * math.sin(a))], (60, 62, 66), 1.4)
-            ri = r * 0.62
-            p.circle(cx, cy, ri + 2, fill=(20, 20, 22))
-            p.chrome(cx, cy, ri, lobes=3, spin=phase * 5 + (15 if down else 0))
-            p.circle(cx, cy, ri * 0.55, fill=(30, 31, 34) if not down else (14, 14, 15))
+            p = Painter(self.select_box(), self.scale, self.narrow)
+            selector(p, *L.SELECT, phase * 360 / self.SELECT_FLUTES / self.SELECT_PHASES, down,
+                     self.SELECT_FLUTES, self.SELECT_DISH)
             self._sprites[k] = (p.finish(), p.px)
         return self._sprites[k]
 
@@ -950,7 +1159,7 @@ class Art:
         k = ("cap",)
         if k not in self._sprites:
             w, h = self.SLIDER_CAP
-            p = Painter((0, 0, w + 8, h + 8), self.scale)
+            p = Painter((0, 0, w + 8, h + 8), self.scale, self.narrow)
             p.rrect((2, 5, w + 6, h + 8), 4, fill=(0, 0, 0, 170))
             p.gradient((4, 4, w + 4, h + 4), (78, 80, 84), (26, 27, 29), radius=3)
             for i in range(7):
@@ -1059,6 +1268,11 @@ class ScaledArt(Art):
     def centre_sprite(self, live):
         return self._fit(f"centre-{int(live)}", self.centre_box(),
                          lambda: self.ref.centre_sprite(live)[0])
+
+    def jog_display_sprite(self, display):
+        d = display
+        return self._fit(f"jogfl-{d.position}-{d.cue}-{d.vinyl:d}{d.touch:d}{d.audio_memory:d}", self.centre_box(),
+                         lambda: self.ref.jog_display_sprite(display)[0])
 
     def ring_sprite(self, white, red):
         return self._fit(f"ring-{white}{red}", self.ring_box(),

@@ -33,8 +33,9 @@
  *   CDJ_C6X_RECORD=<path>   record what the core receives, for c6xreplay
  *   CDJ_NXS_DSP_EVENTS=<path> append the NXS host-port JSON-lines transcript
  *   CDJ_C6747_IDLE=<head>:<stack_lo>:<stack_hi>[:<reads>]  the busy-wait
- *                           loop the core skips (c66x_set_idle_loop) in
- *                           place of the board's; 0 turns the skip off
+ *                           loop the core skips (c66x_set_idle_loop); it
+ *                           is in the firmware's DSP program, so the
+ *                           launcher finds it there and the board has none
  *   CDJ_HPI_DUMP=<dir>      at exit, save each run of host-port writes as
  *                           <dir>/hpi_<addr>.bin, and L2 and the first MiB
  *                           of SDRAM as <dir>/l2.bin and <dir>/sdram.bin
@@ -139,7 +140,6 @@ typedef struct CdjC6747 {
     DspMcasps mcasps;
     CdjEdma3 edma;
     DspTimer64 timer0;
-    uint32_t idle_head, idle_lo, idle_hi;
 
     Notifier exit;
 } CdjC6747;
@@ -395,31 +395,12 @@ static void dsp_attach(CdjC6747 *s)
     c66x_bus bus = { s, dsp_bus_read, dsp_bus_write };
     c66x_core *core = cdj_dsp_host_core(&s->host, &bus);
 
-    if (c66x_record_open(core, getenv("CDJ_C6X_RECORD"))) {
-        warn_report("c6747: cannot open CDJ_C6X_RECORD %s",
-                    getenv("CDJ_C6X_RECORD"));
-    }
-
     c66x_map_ram(core, L2_BASE, L2_SIZE, s->l2);
     c66x_map_ram(core, L2_ALIAS, L2_SIZE, s->l2);
     c66x_map_ram(core, SDRAM_BASE, SDRAM_SIZE, s->sdram);
     c66x_map_ram(core, SHRAM_BASE, SHRAM_SIZE, s->shram);
     c66x_map_ram(core, L1P_BASE, L1_SIZE, s->l1p);
     c66x_map_ram(core, L1D_BASE, L1_SIZE, s->l1d);
-    {
-        const char *idle = getenv("CDJ_C6747_IDLE");
-        unsigned long h = s->idle_head, lo = s->idle_lo, hi = s->idle_hi;
-        int reads = 0;
-
-        if (idle && !strcmp(idle, "0")) {
-            h = 0;
-        } else if (idle) {
-            sscanf(idle, "%lx:%lx:%lx:%d", &h, &lo, &hi, &reads);
-        }
-        if (h) {
-            c66x_set_idle_loop(core, h, lo, hi, reads);
-        }
-    }
 }
 
 /* A fresh core at the boot word's entry, as the chip does on the first
@@ -644,14 +625,6 @@ static void c6747_exit_report(Notifier *n, void *data)
         s->host.event_log = NULL;
     }
     cdj_dsp_host_unlock(&s->host);
-}
-
-void cdj_c6747_set_idle_loop(uint32_t head, uint32_t stack_lo,
-                             uint32_t stack_hi)
-{
-    c6747.idle_head = head;
-    c6747.idle_lo = stack_lo;
-    c6747.idle_hi = stack_hi;
 }
 
 void cdj_c6747_set_timer_clock(uint32_t hz)

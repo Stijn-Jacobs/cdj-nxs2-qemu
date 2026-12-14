@@ -1,14 +1,17 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "dsp_edma3.h"
-#include "qemu/bswap.h"
-#include "qemu/error-report.h"
+
+#include <string.h>
 /*
  * The C674x's EDMA3, as far as the CDJ-2000NXS's DSP uses it: the two
  * McASP transmit channels, event 3 (McASP1) and event 5 (McASP2), each a
  * linked pair of A-synchronised parameter sets that moves one 16-frame half
  * of a planar ping-pong buffer to the serializer's data port, one sample per
  * event, and raises the completion flag of its TCC. The QDMA channels carry
- * the DSP's sector copies from L2 to SDRAM and back.
+ * the DSP's sector copies from L2 to SDRAM and back. AB-synchronised
+ * channels (the XDJ-AZ's McASP and its AFIFO, one event per slot across all
+ * serializers) move a whole frame of arrays per event. Words from a
+ * peripheral's data port come from read_word, when the chip has one.
  *
  * The McASP events are paced here, on the DSP's own clock, one half buffer
  * per 16 frames at 44.1 kHz, so a core slower than the chip never has its
@@ -80,16 +83,25 @@ static void move_array(CdjEdma3 *e, uint32_t src, uint32_t dst, uint32_t len)
 {
     uint8_t *from = e->ram(e->chip, src);
     uint8_t *to = e->ram(e->chip, dst);
+    uint32_t word = 0;
 
+    if (!from && e->read_word && len <= 4) {
+        word = e->read_word(e->chip, src);
+    } else if (from) {
+        memcpy(&word, from, len < 4 ? len : 4);
+    }
     if (to) {
         if (from) {
             memmove(to, from, len);
         } else {
             memset(to, 0, len);
+            memcpy(to, &word, len < 4 ? len : 4);
         }
         e->stored(e->chip, dst, len);
     } else if (len == 4) {
-        e->write_word(e->chip, dst, from ? ldl_le_p(from) : 0);
+        e->write_word(e->chip, dst, word);
+    } else if (len < 4 && e->write_port) {
+        e->write_port(e->chip, dst, word & ((1u << 8 * len) - 1), len);
     }
 }
 
@@ -106,17 +118,29 @@ static void channel_event(CdjEdma3 *e, unsigned ch)
     if (!acnt || !bcnt || !ccnt) {
         return;
     }
-    move_array(e, src, dst, acnt);
     e->events++;
-    if (--bcnt) {
-        src += src_bidx;
-        dst += dst_bidx;
-    } else {
-        /* After a frame's last array the frame index counts from that array. */
+    if (opt & OPT_SYNCDIM) {
+        uint32_t b;
+
+        for (b = 0; b < bcnt; b++) {
+            move_array(e, src + b * src_bidx, dst + b * dst_bidx, acnt);
+        }
         src += src_cidx;
         dst += dst_cidx;
-        bcnt = bcnt_reload;
         ccnt--;
+    } else {
+        move_array(e, src, dst, acnt);
+        if (--bcnt) {
+            src += src_bidx;
+            dst += dst_bidx;
+        } else {
+            /* After a frame's last array the frame index counts from that
+             * array. */
+            src += src_cidx;
+            dst += dst_cidx;
+            bcnt = bcnt_reload;
+            ccnt--;
+        }
     }
     p[1] = src;
     p[3] = dst;
@@ -193,6 +217,13 @@ static void qdma_trigger(CdjEdma3 *e, unsigned set, int word)
     }
 }
 
+void cdj_edma3_event(CdjEdma3 *e, unsigned ch)
+{
+    if (ch < CHANNELS && *reg_word(e, REG_EER) & (1u << ch)) {
+        channel_event(e, ch);
+    }
+}
+
 uint32_t cdj_edma3_read(const CdjEdma3 *e, uint32_t addr)
 {
     uint32_t off = (addr - EDMA3_BASE) & ~3u;
@@ -266,7 +297,8 @@ void cdj_edma3_paced(CdjEdma3 *e, int64_t dsp_ns)
     }
     /* Carried, not restarted from dsp_ns: the core is stepped in 100 us chunks,
      * and rounding each 362.8 us half buffer up to 400 us would play at 40 kHz. */
-    e->deadline_ns = MAX(e->deadline_ns + NS_PER_HALF, dsp_ns);
+    e->deadline_ns = e->deadline_ns + NS_PER_HALF > dsp_ns ?
+                     e->deadline_ns + NS_PER_HALF : dsp_ns;
     for (ch = 0; ch < CHANNELS; ch++) {
         if (enabled & (1u << ch)) {
             for (n = 0; n < 2 * AUDIO_FRAMES; n++) {

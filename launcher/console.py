@@ -91,23 +91,43 @@ class Console:
     def ask_yn(self, q, default):
         return self.ask(q + " (y/n)", default).lower() in ("y", "yes")
 
-    def choose(self, q, default, *options, aliases=None):
-        """One of `options`; `aliases` maps other lowercase spellings to one."""
+    def choose(self, q, default, *options, aliases=None, groups=None, labels=None):
+        """One of `options`; `aliases` maps other lowercase spellings to one.
+        With `groups` -- a list of (heading, [options]) -- the options are
+        printed as a numbered menu under their headings and a number picks one,
+        while the option ids and aliases keep working."""
+        if groups is not None:
+            options = tuple(o for _, opts in groups for o in opts)
+            self._menu(groups, options, default, labels or {})
+        hint = "number or name" if groups is not None else " ".join(options)
         while True:
-            a = self.ask("%s (%s)" % (q, " ".join(options)), default).lower()
+            a = self.ask("%s (%s)" % (q, hint), default).lower()
             if a in options:
                 return a
             if aliases and a in aliases:
                 return aliases[a]
+            if groups is not None and a.isdigit() and 1 <= int(a) <= len(options):
+                return options[int(a) - 1]
             if not self.interactive:
                 return default
-            sys.stderr.write("  %splease answer one of: %s%s\n" % (self.Y, " ".join(options), self.N))
+            sys.stderr.write("  %splease answer one of: %s%s\n" % (self.Y, hint, self.N))
+
+    def _menu(self, groups, order, default, labels):
+        """Print `groups` -- (heading, [options]) -- as a numbered menu, the
+        options numbered by their place in `order` and named from `labels`."""
+        pos = {o: i + 1 for i, o in enumerate(order)}
+        width = max((len(labels.get(o, o)) for o in order), default=0)
+        for heading, opts in groups:
+            self._p("  %s%s%s" % (self.B, heading, self.N))
+            for o in opts:
+                mark = "  %s(default)%s" % (self.G, self.N) if o == default else ""
+                self._p("   %2d  %-*s  %s%s%s%s" % (pos[o], width, labels.get(o, o), self.D, o, self.N, mark))
 
     def run_phase(self, label, log, hint, argv, rel=None, env=None, cwd=None):
         """Run a noisy command with its output in `log`. On a terminal: a
         spinner, the elapsed time and the build's own progress ([n/m] from
         ninja); without one a line every 30 s. On failure: the log's tail and
-        the hint. Returns True on success."""
+        the hint, or what hint(log) makes of the log. Returns True on success."""
         shown = os.path.relpath(log, rel) if rel else log
         if self.dry:
             self.would("%s > %s" % (" ".join(argv), shown))
@@ -144,10 +164,14 @@ class Console:
             self.good("%s  %s(%s, log %s)%s" % (label, self.D, _elapsed(t0), shown, self.N))
             return True
         self.fail("%s failed after %s -- the end of %s:" % (label, _elapsed(t0), shown))
-        for line in _tail(log, 25):
+        tail = _tail(log, 25)
+        for line in tail:
             self._p("      " + line)
-        if hint:
-            self.warn(hint)
+        if any("No space left on device" in line for line in tail):
+            self.warn("the disk filled up: free some space on it and run ./setup.sh again "
+                      "(./setup.sh --build-dir <folder> builds on another disk)")
+        elif hint:
+            self.warn(hint(log) if callable(hint) else hint)
         return False
 
 

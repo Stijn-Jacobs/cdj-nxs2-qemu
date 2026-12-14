@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The board devices the i.MX6 players open, as the stand-in in the guest
+# serves them. A profile's MODEL_STANDINS picks rows by name; the overlay puts
+# the picked rows into the guest's /etc/cdj-standin.tbl, with each idle=
+# frame file replaced by its bytes.
+#
+# name           path                         kind       args
+#
+# The sub-CPU links (the subucom_spi driver): the front-panel MCUs, the mixer
+# CPU and the two jog CPUs. Each read returns one frame, whose last 32-bit
+# word holds a CRC-16/X-25 over the rest read as byte-swapped words, in its
+# upper half. The player waits for each frame before it sends its own, one
+# frame period apart (10 ms, the jog CPUs 4 ms); an all-zero body is a
+# valid idle frame. unit= is the number the panel channel addresses the MCU by.
+subucom          /dev/subucom_spi3.0          framelink  unit=0 size=0x24 crc=0x22 crc_len=0x20 crc_swap32=1 period=10000 idle=frames/eup.hex lamps=xz:0:0x34
+subucom          /dev/subucom_spi3.1          framelink  unit=1 size=0x14 crc=0x12 crc_len=0x10 crc_swap32=1 period=10000
+subucom          /dev/subucom_spi_rdy4.0      framelink  unit=2 size=0x38 crc=0x36 crc_len=0x34 crc_swap32=1 period=10000
+subucom          /dev/subucom_spi_rdy2.0      framelink  unit=3 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
+subucom          /dev/subucom_spi_rdy1.0      framelink  unit=4 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
+# Changes to those frames from the host: lines "<unit> <byte> <bit> <0|1>"
+# on the virtio-serial port the launcher opens.
+panel            /dev/virtio-ports/cdj.panel  panel
+# The XDJ-XZ's fields (players/xdjxz/actions.py): e the EUP frame, each deck's
+# block 0x0c bytes on from the left one's; m the mixer frame; j each deck's
+# jog CPU, the left deck's on spi_rdy2.0.
+panel_xdjxz      /dev/virtio-ports/cdj.panel  panel      e=0:0:0x0c m=2 j=3:4
+# What the player sends the jog CPUs' displays, for the face (kinds/joglcd.c):
+# the artwork, a JPEG in 58-byte pieces at byte 8 of the frames on the wire
+# (type 0x33), the playback position and the track's length at byte 0x17 of
+# those with the deck's state (type 0x21), and the jog ring's light, byte 7
+# bit 0.
+joglcd_xdjxz     -                            joglcd     tag=xz fps=30 link=3,4 swap32=1 at=8 art=0x33 pos=0x17:0x21 lit=7:0x01
+# GPIO inputs idle high. One that reads low reports USB over-current before
+# the panel thread runs, and the player waits for that thread forever.
+gpiodrv          /dev/gpiodrv                 gpio       byte0=1
+# The vendor kernel's /proc/udev_<name> entries, which its udev rules write
+# USB events into: the player waits in poll() for each event and reads it as
+# one message, so they are named pipes the start script writes.
+udev             /proc/udev_*                 mailbox    dir=/run/cdj fifo=1
+# The jog driver's counters (/proc/jog/), unused with the jog CPUs on the
+# links above: empty files.
+jog              /proc/jog/*                  mailbox    dir=/run/cdj/jog
+# The unit's board revision is bits 8-11 of the cpuinfo Revision: the player
+# picks its sound card and play engine by it. The start script writes the
+# virtual machine's cpuinfo with the profile's MODEL_BOARD_REVISION.
+cpuinfo          /proc/cpuinfo                mailbox    dir=/run/cdj
+# The Apple authentication coprocessor 2.0B on i2c-1: device version 5,
+# firmware 1, protocol 2.0, device ID 0x00000200. Anything else is E-7206.
+authchip         /dev/i2c-1                   i2creg     regs=050102000000020000
+# SoC registers mapped through /dev/mem (the GPT timer).
+devmem           /dev/mem                     mem
+# The players pin all but their audio threads to CPU 0, which one emulated
+# CPU cannot carry: the masks are left unapplied (a stop-gap for the emulated
+# CPU's speed; the unit keeps them).
+affinity         -                            affinity
+# The player's log driver.
+printk           /dev/printkdrv0              console
+# The screen: DirectFB draws in RGB16, which virtio-gpu's framebuffer cannot
+# take, so the player gets its own and the stand-in copies it across.
+screen           /dev/fb0                     fbdev
+# The XDJ-XZ's LINK ports sit behind a Realtek RTL8309N switch, which the
+# player reads over eth0's MDIO bus for each port's link and for the
+# jack a linked player is on: the first gets PLAYER 3, on port 4, the second
+# PLAYER 4, on port 2. All three jacks are cabled while the machine has its
+# card on the link.
+rtl8309n         eth0                         rtl8309n   ports=4,2,0
+#
+# The audio card (the D810 DSP on the i.MX6 SSI), opened by name for two
+# outputs and two inputs: alsa-lib's null PCM instead. The XDJ-XZ writes
+# deck 1 to the first output and deck 2 to the second, so channels 0-1 of
+# both are summed into the virtio sound card.
+alsa_d810        -                            alsa       card=d810audiorev8 pcm=null tap=plughw:SoundCard,0 max_channels=8 mix=0,1:0
+#
+# The XDJ-RX3, XDJ-RX2 and XDJ-RR, on the same driver as the XDJ-XZ: an EUP
+# panel MCU of 100-byte frames, its CRC word at 0x60; on the RX3 and RX2 a SUB
+# panel MCU, read 104 bytes at a time, whose 28-byte frame has its CRC word at
+# 0x18; on the RX3 two jog CPUs. These players mix in software from the
+# faders and knobs in the panel frames, so an all-zero frame is silence:
+# their idle frames hold the channel faders up and the knobs at their centres.
+subucom_eup_rx   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx-eup.hex lamps=rx2:0:4
+# The XDJ-RX3's own idle frame also centres its tempo sliders. Its lamp
+# frame's byte 0x13 holds the effect keys' lamps.
+subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex lamps=rx3:0:4,0x13:1
+subucom_eup_rr   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rr-eup.hex lamps=rr:0:4
+subucom_sub      /dev/subucom_spi2.0          framelink  unit=1 size=0x68 crc=0x1a crc_len=0x18 crc_swap32=1 period=10000 idle=frames/rx-sub.hex
+subucom_jog      /dev/subucom_spi_rdy3.0      framelink  unit=2 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck1 queue=0x92:0x08+0x44:0x08
+subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck2 queue=0x92:0x08+0x44:0x08
+# The XDJ-RX3's fields (players/xdjrx3/actions.py): e each deck's block of the
+# EUP frame (frame byte off, 0x10 on for the right deck), m the EUP frame's
+# shared bytes, s each deck's block of the SUB frame (4 bytes on for the
+# right deck) and f the SUB frame's faders. Its jog CPUs only drive the jog
+# displays: the platters are in the EUP deck blocks.
+panel_xdjrx3     /dev/virtio-ports/cdj.panel  panel      e=0:0:0x10 m=0 s=1:0:4 f=1
+# Its jog displays' artwork and position, as the XDJ-XZ's. The jogs have no ring light.
+joglcd_xdjrx3    -                            joglcd     tag=rx3 fps=30 link=2,3 swap32=1 at=8 art=0x33 pos=0x17:0x21
+# The XDJ-RR's, XDJ-RX's and XDJ-RX2's (players/xdjrr/actions.py, players/xdjrx/actions.py,
+# players/xdjrx2/actions.py): e each deck's block of the EUP frame (frame byte 0x04
+# for the left deck, 0x14 for the right), with its tempo slider and platter,
+# m the EUP frame's shared bytes; on the RX2 s each deck's block of the SUB
+# frame (0x04 and 0x08) and f the SUB frame's faders.
+panel_xdjrr      /dev/virtio-ports/cdj.panel  panel      e=0:4:0x14 m=0
+panel_xdjrx2     /dev/virtio-ports/cdj.panel  panel      e=0:4:0x14 m=0 s=1:4:8 f=1
+# The touch controller and the USB audio gadget: the player sets them up by
+# ioctl, and the player stops when one of those fails.
+touch            /dev/tsc2007_2-0048          console    ioctl=1
+# The XDJ-XZ's and XDJ-RX2's touch screen on the same controller, driven from
+# the virtual machine's tablet: x and y are the player's own calibration for
+# the TI controller (TouchPanel::ti_tsc_ table, set up at 0x17498 in XZ v1.26
+# and to the same values at 0x19978 in RX2 v1.43), whose x runs from the
+# screen's right edge.
+tsc2007          /dev/tsc2007_2-0048          tsc        screen=800x480 x=75:3904:1 y=88:3868
+# The XDJ-RX3's: the player's calibration for it at 0x26861d8 in v1.20 (set
+# up at 0x1a518), 1280x800, x from the screen's right edge.
+tsc2007_rx3      /dev/tsc2007_2-0048          tsc        screen=1280x800 x=37:3976:1 y=72:3856
+usbaudio         /dev/paudiog0                console    ioctl=1
+# Their audio cards, picked by the board revision: the RX3's and the RX2's
+# three stereo outputs and an ESAI input card, the RR's two outputs. Told
+# of more than two channels, the player sets three and still writes two.
+alsa_cs4344      -                            alsa       card=cs4344audiorev8,esaics4344audio pcm=null tap=plughw:SoundCard,0 max_channels=2
+alsa_ak4384      -                            alsa       card=ak4384audiorev7,esaiak4384audio pcm=null tap=plughw:SoundCard,0 max_channels=2
+alsa_ak4382      -                            alsa       card=ak4382audiorev6 pcm=null tap=plughw:SoundCard,0 max_channels=2
+#
+# The XDJ-RX, on the same driver: one panel MCU for both decks and the mixer,
+# the EUP's 100-byte frame with its CRC word at 0x60, and no SUB MCU; its
+# jogs are kernel counters (the jog row). Its Apple coprocessor is on i2c-3,
+# answering a second late: read at once, it crashed 2 boots in 48 (iPodMgr,
+# SIGSEGV storing the first report through a pointer not yet published), and
+# its one card, picked by name, has three stereo outputs.
+subucom_eup_xdjrx /dev/subucom_spi1.0         framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/xdjrx-eup.hex lamps=rx:0:4
+authchip_i2c3    /dev/i2c-3                   i2creg     regs=050102000000020000 wait_ms=1000
+alsa_ak4387      -                            alsa       card=ak4387audio pcm=null tap=plughw:SoundCard,0 max_channels=2
+#
+# The DJS-1000, on the same driver: one panel MCU of 128-byte frames whose
+# CRC-16/X-25 covers the bytes as they come, stored at 0x7c. Its CDC link
+# reports only changes, so a link that never has one is never readable.
+# Its card, opened by name, has a playback and a capture device.
+# The touch panel's counts come in the same frame; x and y are the player's
+# own map for a unit without a calibration file (players/djs1000/actions.py)
+# over the whole screen, x from the right edge. It takes a jump of more than
+# 32 counts between two frames as a release.
+subucom_djs      /dev/subucom_spi0.1          framelink  unit=0 size=0x80 crc=0x7c crc_len=0x7c period=10000 idle=frames/djs-panel.hex touch=0x5e:0x60:30 screen=800x480 x=24:964:1 y=31:923
+# Its field (players/djs1000/actions.py): p the panel frame.
+panel_djs        /dev/virtio-ports/cdj.panel  panel      p=0
+cdc_djs          /dev/cdc_spi2.0              console    ioctl=1
+backlight        /dev/backlight               console    ioctl=1
+alsa_ak4452      -                            alsa       card=ak4452audio pcm=null tap=plughw:SoundCard,0 max_channels=2

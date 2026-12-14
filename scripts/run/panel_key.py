@@ -17,7 +17,6 @@ not decoder facts. The select knob is in NO identified byte -- finding it is
 what `sweep` is for.
 """
 import os
-import socket
 import sys
 import time
 

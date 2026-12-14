@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "sh7763.h"
 #include "cdj_pnl_link.h"
-#include "cdj_pnl_stateout.h"
 /*
  * SCIF2 (0xFFE20000): the front-panel MCU link. Same register layout and
  * DMA-fed exchange as the CDJ-2000NXS2's panel (cdj_panel.c, common/), but a
@@ -68,28 +67,6 @@ static void cdj2000_panel_lever(CdjPnlLinkState *s, void *extra,
     }
 }
 
-static void cdj2000_panel_on_frame(CdjPnlLinkState *s, void *extra,
-                                   const uint8_t *frame)
-{
-    cdj_pnl_stateout(frame, CDJ2000_PNL_FRAME);
-}
-
-/*
- * The panel's analogue fields. Until these were set the tempo slider did
- * nothing at all: MAIN's conversion is skipped while the slider's centre
- * reference is zero (the NXS2's cdj_pnl_build_defaults() reports the same two
- * bytes, and cdj_pnl_link.h notes the firmware skips the conversion on a zero
- * centre), so a live "lvl" on the position byte was converted from nothing.
- *
- * Tempo slider: bytes 4-5 position, bytes 6-7 the centre reference. Both at
- * mid travel is 0.00 %; a live lvl overrides the position.
- */
-static void cdj2000_panel_defaults(CdjPnlLinkState *s, void *extra, uint8_t *rx)
-{
-    rx[4] = 0x80;
-    rx[6] = 0x80;
-}
-
 static bool cdj2000_panel_link_selected(void *extra)
 {
     return cdj2000_panel_gui->link_selected();
@@ -103,9 +80,7 @@ static uint8_t cdj2000_panel_link_byte(void *extra, uint8_t tx)
 void cdj2000_panel_init(MemoryRegion *sysmem, hwaddr addr,
                         const Cdj2000Display *display)
 {
-    static CdjPnlLinkHooks hooks = { .on_frame = cdj2000_panel_on_frame };
-
-    hooks.build_defaults = cdj2000_panel_defaults;
+    static CdjPnlLinkHooks hooks = { .tempo_centre = true, .stateout = true };
 
     if (display->lever_fwd) {
         hooks.build_last = cdj2000_panel_lever;

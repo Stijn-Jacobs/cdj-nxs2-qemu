@@ -1,54 +1,67 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""From a fresh clone to a running, customised player, in one command: the
-CDJ-2000NXS2 by default, or an older one with --model.
+"""From a fresh clone to a running, customised player, in one command, for
+every player in models/: asked, or named with --model.
 
   ./setup.sh                 walk through everything, asking as it goes
   ./setup.sh --dry-run       show every step and command, change nothing
 
 Seven steps, each one safe to re-run and each one skipped when its result is
-already there:
+already there or the player does not need it:
 
   1 prerequisites   compilers, libraries and Python packages, with the exact
                     pacman / apt / brew command for whatever is missing
-  2 build           QEMU 11.1.2 fetched and patched, the MAIN and display-board
-                    emulators, the DSP core library (logs in logs/)
-  3 firmware        your own C2KNXS2.UPD (v1.87) turned into the images the
-                    emulator boots, each checked against a known SHA-256
+  2 build           what the player runs on (logs in logs/). An SH player:
+                    QEMU 11.1.2 fetched and patched into its emulators, and
+                    for the CDJ-2000NXS2 the DSP core library too. A Linux
+                    player: QEMU for its virtual machine, the guest kernel and
+                    the stand-in for the player's devices.
+                    The packaged program brings them all prebuilt
+  3 firmware        your own update file for the player, turned into the
+                    images the emulator boots, each checked against a known
+                    SHA-256. A Linux player's update is encrypted: it is
+                    unpacked with the key file from your own player
   4 USB stick       a disk image made from a folder of your own music: either
                     a rekordbox USB export, or a plain folder of music files
                     that baken (github.com/M-Igashi/baken, MIT) analyses --
                     no rekordbox needed
-  5 DSP module      the DSP's hot code compiled to a native module in ~/c14gen
-                    from two 60 s plays of your own firmware (20-40 min; asked,
-                    or skipped with --skip-dsp). Built again when it was made
-                    from other code
-  6 your setup      one deck or two, Pro DJ Link, audio, a MIDI controller,
-                    saved to cdj.conf -- which ./start.sh then uses
-  7 mods            small on/off tweaks to how the deck behaves (see
-                    mods/<mod>/mod.conf), all defaults in one answer or one
-                    at a time, saved alongside your setup
+  5 DSP module      for an SH player with a DSP profile: the DSP's hot code
+                    compiled to a native module in ~/c14gen from two short
+                    plays of your own firmware (20-40 min; asked, or skipped
+                    with --skip-dsp). Built again when it was made from other
+                    code. The Linux players need none
+  6 your setup      the CDJ-2000NXS2: one deck or two, Pro DJ Link, sound, a
+                    MIDI controller. A Linux player: sound, and a MIDI
+                    controller where one is mapped for it. The other players
+                    ask nothing. Saved to cdj.conf, which ./start.sh then uses
+  7 mods            small on/off tweaks to how the player behaves, the ones
+                    made for it (see mods/<mod>/mod.conf), all defaults in
+                    one answer or one at a time, saved alongside your setup
 
 options:
   --dry-run              print what would happen; run and write nothing
   -y, --yes              never ask: take the defaults and the options below
   --skip-build           leave step 2 out (a build tree you made yourself)
-  --rebuild              run step 2 even when the emulators are already built
+  --rebuild              run step 2 even when it is already built
   --skip-dsp             leave step 5 out (./start.sh says how to build the module later)
   --reconfigure          ask the step 6 and 7 questions again
-  --model <id>           the player: cdj2000nxs2 (default) or an older one in models/;
-                         asked when not given. An older player gets steps 1-4,
-                         the mods made for it (step 7) and a DSP module (step 5)
-                         for the ones with a DSP profile; step 6 asks nothing
+  --model <id>           the player, one of models/ (cdj2000nxs2 by default);
+                         asked when not given
   --firmware <file>      your update file for that player (re-installs the images);
                          C2KNXS2.UPD for the CDJ-2000NXS2
+  --key <file>           with --firmware, for a player whose update is encrypted:
+                         the key file from your own player, read while the update
+                         is unpacked and not stored anywhere
   --any-firmware         with --firmware: install any update for that player, not just the
                          supported version (a modded file or another version); unsupported,
                          warns about what differs and may not boot
   --music <folder>       the rekordbox USB export to image (re-makes the stick)
   --tracks <folder>      a plain folder of music to image instead, analysed by baken
-  --decks 1|2            --name <deck name>    --djlink on|off   --audio on|off
-  --controller none|<profile>|learn            --relay-port <port>
-  --build-dir <dir>      where the two QEMU build trees go
+  --decks 1|2            --name <deck name>    (CDJ-2000NXS2)
+  --djlink on|off        Pro DJ Link (CDJ-2000NXS2, CDJ-3000X, XDJ-AZ, XDJ-XZ)
+  --audio on|off         sound
+  --controller none|<profile>|learn            a MIDI controller (learn: CDJ-2000NXS2)
+  --relay-port <port>    the controller relay's TCP port (CDJ-2000NXS2)
+  --build-dir <dir>      where the QEMU build trees go
   -h, --help
 
 Nothing from Pioneer DJ / AlphaTheta is in this repository: the firmware file
@@ -64,13 +77,14 @@ import sys
 import tempfile
 import time
 
-from . import baken, chain, conf, dsp_module, firmware, host, model, mods, pythons, qemudata
+from . import baken, chain, conf, dsp_module, firmware, host, model, mods, prerequisites, pythons, qemudata, vm, zig
 from .console import Console, dropped_path, stdin_is_tty
 from .layout import Layout
 
 USAGE = __doc__[__doc__.index("  ./setup.sh  "):__doc__.index("  -h, --help") + len("  -h, --help")] + "\n"
 
-VALUE_OPTS = {"--model": ("model", "a player"), "--firmware": ("firmware", "a file"), "--music": ("music", "a folder"),
+VALUE_OPTS = {"--model": ("model", "a player"), "--firmware": ("firmware", "a file"), "--key": ("key", "a file"),
+              "--music": ("music", "a folder"),
               "--tracks": ("tracks", "a folder"),
               "--decks": ("decks", "1 or 2"), "--name": ("name", "a word"),
               "--djlink": ("djlink", "on or off"), "--audio": ("audio", "on or off"),
@@ -85,7 +99,7 @@ class Options:
     def __init__(self):
         self.dry = self.yes = self.skip_build = self.rebuild = self.skip_dsp = self.reconfigure = False
         self.any_firmware = False
-        self.model = self.firmware = self.music = self.tracks = self.decks = self.name = self.djlink = ""
+        self.model = self.firmware = self.key = self.music = self.tracks = self.decks = self.name = self.djlink = ""
         self.audio = self.controller = self.relay = self.build_dir = ""
 
 
@@ -148,6 +162,9 @@ def _mb(path):
 
 
 STICK_MAX_MB = 2000  # FAT16's limit, as make_usb_image.py formats it
+# The guest kernel's source (1.7 GB unpacked) and one arch's objects (1.6 GB),
+# with room to spare.
+KERNEL_BUILD_GB = 5
 
 
 def stick_size_mb(folder):
@@ -166,13 +183,22 @@ def _yesno(v):
     return "on" if v == "1" else "off"
 
 
+def shown_path(lay, path):
+    """`path` as setup prints it: relative to the checkout when it can be (a
+    path on another Windows drive has no relative form)."""
+    if lay.packaged or os.path.splitdrive(path)[0].lower() != os.path.splitdrive(lay.root)[0].lower():
+        return path
+    return os.path.relpath(path, lay.root)
+
+
 class Setup:
-    def __init__(self, o):
+    def __init__(self, o, start_after=True):
         self.o = o
         self.lay = Layout()
         self.con = Console(dry=o.dry, interactive=not o.yes and stdin_is_tty())
         self.platform = host.kind()
         self.ts = time.strftime("%Y%m%d-%H%M%S")
+        self.start_after = start_after
 
     def run(self):
         con, lay, o = self.con, self.lay, self.o
@@ -185,15 +211,12 @@ class Setup:
             c["QEMU_BUILD"] = ""
         # The build trees are a checkout's; the packaged program brings its QEMUs.
         if not lay.packaged:
-            base = o.build_dir or self._default_build_base()
-            default_build = os.path.join(base, "qemu-build-mingw" if self.platform == host.WINDOWS else "qemu-build")
-            c["QEMU_BUILD"] = c["QEMU_BUILD"] or default_build.replace("\\", "/")
+            c["QEMU_BUILD"] = c["QEMU_BUILD"] or default_build(lay, o.build_dir)
             c["QEMU_EB_BUILD"] = c["QEMU_EB_BUILD"] or c["QEMU_BUILD"] + "-eb"
-            self.jit_libdir = os.environ.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x")
+            self.jit_libdir = jit_libdir(os.environ)
             os.environ.update({"QEMU_BUILD": c["QEMU_BUILD"], "QEMU_EB_BUILD": c["QEMU_EB_BUILD"],
                                "C66X_JIT_LIBDIR": self.jit_libdir})
         self.c = c
-        self.configured = os.path.isfile(lay.conf) and bool(c["CDJ_DECKS"])
 
         con._p("%sCDJ emulator setup%s" % (con.B, con.N))
         con.dim("the real firmware of a Pioneer CDJ, on emulated hardware")
@@ -206,13 +229,19 @@ class Setup:
             con.die("only Windows (MSYS2), Linux and macOS are supported.")
 
         self.choose_model()
-        self.step_prerequisites()
-        self.step_build()
-        self.step_firmware()
-        self.step_usb()
-        self.step_dsp()
-        self.step_config()
-        self.step_mods()
+        try:
+            self.step_prerequisites()
+            self.step_build()
+            self.step_firmware()
+            self.step_usb()
+            self.step_dsp()
+            self.step_config()
+            self.step_mods()
+        except SystemExit as e:
+            if e.code and not o.dry:
+                con.fail("the %s is not set up yet: ./setup.sh --model %s again, once that is fixed, finishes it"
+                         % (self.model.title, self.model.id))
+            raise
         return self.summary()
 
     def choose_model(self):
@@ -229,8 +258,8 @@ class Setup:
                 if con.interactive and (fresh or o.reconfigure or con.ask_yn(
                         "player: %s. choose a different one?" % model.load(stored).title, "n")):
                     titles = {m: model.load(m).title for m in known}
-                    con.info("Players: %s" % ", ".join("%s (%s)" % (m, t) for m, t in titles.items()))
-                    wanted = con.choose("which player?", stored, *known,
+                    wanted = con.choose("which player?", stored,
+                                        groups=model.group_by_series(known, titles), labels=titles,
                                         aliases={t.lower(): m for m, t in titles.items()})
             self.model = model.load(wanted)
         except model.ModelError as e:
@@ -240,7 +269,13 @@ class Setup:
         # player, say) would otherwise leave cdj.conf on the old one.
         if self.model.id != stored and not o.dry and os.path.isfile(self.lay.conf):
             conf.save(self.lay.conf, dict(self.values, CDJ_MODEL=self.model.id))
-        if not self.model.is_rig:
+        # A rig's step 6 always saves a deck count, a Linux player's a
+        # controller; a player chosen anew gets its own questions.
+        self.configured = self.model.id == stored and os.path.isfile(self.lay.conf) and bool(
+            c.get("CDJ_DECKS" if self.model.is_rig else "CDJ_CONTROLLER"))
+        if self.model.is_linux:
+            con.info("player: %s (a virtual machine; no deck setup, no DSP module)" % self.model.title)
+        elif not self.model.is_rig:
             con.info("player: %s (one window; no deck setup%s)"
                      % (self.model.title, "" if self.model.has_dsp_module else ", no DSP code"))
 
@@ -257,14 +292,6 @@ class Setup:
         if self.platform == host.MACOS:
             return "brew" if shutil.which("brew") else ""
         return next((p for p in ("apt-get", "dnf", "pacman", "zypper") if shutil.which(p)), "")
-
-    def _default_build_base(self):
-        # On Windows QEMU's tracetool cannot relate paths across drives, so
-        # the build trees must share this source's drive (and be on NTFS).
-        if self.platform == host.WINDOWS:
-            drive = host.native(self.lay.emu)[:1].lower() or "c"
-            return "/" + drive
-        return host.home()
 
     def step_prerequisites(self):
         con, o = self.con, self.o
@@ -300,12 +327,13 @@ class Setup:
                 if not o.dry:
                     raise SystemExit(1)
 
-        missing = missing_prerequisites(self.platform)
+        missing = prerequisites.missing_prerequisites(self.platform,
+                                                      [self.model.guest_arch] if "linux" in self.model.build else ())
         if not missing:
             con.good("build tools and libraries")
         else:
             con.fail("missing: %s" % " ".join(missing))
-            pk = " ".join(packages_for(self.platform, missing)) + " "
+            pk = " ".join(prerequisites.packages_for(self.platform, missing)) + " "
             if self.platform == host.WINDOWS:
                 con.info("install them:  %spacman -S --needed %s%s" % (con.B, pk, con.N))
             elif self.platform == host.MACOS:
@@ -316,6 +344,8 @@ class Setup:
                 con.info("install the equivalents of: %s(Debian package names)" % pk)
             if not o.skip_build and not o.dry:
                 con.die("install the packages above, then run ./setup.sh again.")
+        if "linux" in self.model.build:
+            zig.ensure(con, self.lay)
 
         c = self.c
         self.py = pythons.Pythons(self.lay.emu, c["CDJ_MIDI_PYTHON"], c["CDJ_TOOLS_PYTHON"])
@@ -354,6 +384,8 @@ class Setup:
         # offer here. The module is what `import` names, the package pip's.
         needs = {"mutagen": "a folder-of-music USB step",
                  "pygame": "the virtual deck app (--app)"}
+        if self.model.key == "byok":
+            needs["cryptography"] = "unpacking the %s's encrypted update" % self.model.title
         missing = [m for m in needs if self.py_tools and not pythons.has(self.py_tools, m)]
         if missing:
             fix = self.py.pip_fix("-r requirements.txt")
@@ -388,16 +420,17 @@ class Setup:
                 con.dim(win_hint)
             con.dim("for one:  %s" % midi_fix)
 
-        if pythons.has("python3", "PIL"):
-            con.good("Pillow for the playhead scorer (python3)")
-        else:
-            fix = {host.WINDOWS: "pacman -S --needed mingw-w64-x86_64-python-pillow",
-                   # The scorer runs on python3 itself, not .venv; Homebrew's
-                   # refuses a plain --user install (PEP 668).
-                   host.MACOS: "python3 -m pip install --user --break-system-packages Pillow"}.get(
-                self.platform, "sudo apt-get install -y python3-pil" if self.pkg == "apt-get"
-                else "python3 -m pip install --user Pillow")
-            con.dim("no Pillow for python3: the rig runs, only its end-of-run playhead score fails (%s)" % fix)
+        if self.model.is_rig:
+            if pythons.has("python3", "PIL"):
+                con.good("Pillow for the playhead scorer (python3)")
+            else:
+                fix = {host.WINDOWS: "pacman -S --needed mingw-w64-x86_64-python-pillow",
+                       # The scorer runs on python3 itself, not .venv; Homebrew's
+                       # refuses a plain --user install (PEP 668).
+                       host.MACOS: "python3 -m pip install --user --break-system-packages Pillow"}.get(
+                    self.platform, "sudo apt-get install -y python3-pil" if self.pkg == "apt-get"
+                    else "python3 -m pip install --user Pillow")
+                con.dim("no Pillow for python3: the rig runs, only its end-of-run playhead score fails (%s)" % fix)
 
         # The build trees and the DSP code cache take about 3 GB.
         where = os.path.dirname(host.native(c["QEMU_BUILD"]))
@@ -410,59 +443,76 @@ class Setup:
         if self.cores < 4:
             con.warn("%d CPU threads: one deck may not keep up with real time" % self.cores)
 
+    def env(self):
+        """The environment with this setup's build trees, as start gets them from cdj.conf."""
+        return dict(os.environ, **{k: v for k, v in self.c.items() if v})
+
     def outputs(self):
-        """{build.sh phase: the file it builds} for the three emulator phases."""
-        sfx = host.exe_suffix()
-        return {"main": os.path.join(host.native(self.c["QEMU_BUILD"]), "qemu-system-sh4" + sfx),
-                "display": os.path.join(host.native(self.c["QEMU_EB_BUILD"]), "qemu-system-sh4eb" + sfx),
-                "dsp": os.path.join(self.jit_libdir, "libc66x.so")}
+        return outputs(self.lay, self.model, self.env())
 
     def binaries(self):
-        if self.lay.packaged:
-            main, gui = self.lay.qemu_binaries()
-            return main, gui, os.path.join(self.lay.runtime, "qemu", "libc66x.so")
-        out = self.outputs()
-        if not self.model.is_rig:
-            # A big-endian MAIN runs on the display board's sh4eb build.
-            return out["display" if self.model.main_is_eb else "main"], "", ""
-        return out["main"], out["display"], out["dsp"]
+        return binaries(self.lay, self.model, self.env())
 
-    def repair_display_data(self, gui):
+    def check_kernel_space(self, build):
+        """Stops setup before the guest kernel build when the disk it goes on
+        cannot hold it: its source and objects take KERNEL_BUILD_GB, less what
+        an earlier run left there (on macOS a sparse disk image, which grows on
+        the same disk)."""
+        where = host.native(build)
+        while not os.path.isdir(where) and os.path.dirname(where) != where:
+            where = os.path.dirname(where)
+        try:
+            free_gb = shutil.disk_usage(where).free / (1 << 30)
+        except OSError:
+            return
+        need_gb = KERNEL_BUILD_GB - _mb(host.native(build)) / 1024
+        if free_gb < need_gb:
+            self.con.die("the guest kernel's build needs about %.0f GB more free in %s, and that disk has %.1f GB.\n"
+                         "      Free some space there, or build elsewhere: ./setup.sh --build-dir <a folder on a disk "
+                         "with room>" % (need_gb, build, free_gb))
+
+    def repair_keymaps(self):
         """The display-board QEMU needs its keymaps before its VNC server starts,
-        and the deck's screen is that VNC server. A development build leaves the
+        and the deck's screen is that VNC server; so does a Linux player's QEMU
+        when --app puts its screen on VNC. A development build leaves the
         keymaps in qemu-bundle/ as links into a source tree that was never
         installed, so the links dangle and QEMU refuses to start: the deck then
         waits for a screen that never comes. Copy real files in their place."""
         con = self.con
-        if not gui or not os.path.exists(gui):
+        main, gui, _ = self.binaries()
+        exe, tree = (main, vm.build_tree(self.c)) if self.model.is_linux else (gui, self.c["QEMU_EB_BUILD"])
+        if not exe or not os.path.exists(exe):
             return
         if getattr(self.o, "dry", False):
-            con.dim("display keymaps: would be copied beside %s" % os.path.basename(gui))
+            con.dim("keymaps: would be copied beside %s" % os.path.basename(exe))
             return
         try:
-            written = qemudata.ensure_keymaps(gui, self.c["QEMU_EB_BUILD"],
-                                              source_tree=os.path.join(self.lay.root, "qemu-src"))
+            written = qemudata.ensure_keymaps(exe, tree, source_tree=os.path.join(self.lay.root, "qemu-src"))
         except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
-            con.fail("display keymaps: %s" % exc)
+            con.fail("keymaps: %s" % exc)
             return
-        con.dim("display keymaps: %d copied beside %s" % (len(written), os.path.basename(gui)))
+        con.dim("keymaps: %d copied beside %s" % (len(written), os.path.basename(exe)))
 
     def step_build(self):
         con, o, lay = self.con, self.o, self.lay
         con.step(2, "Build the emulators")
-        main, gui, _ = self.binaries()
+        main, _, _ = self.binaries()
         if lay.packaged:
             con.good("prebuilt: %s" % os.path.dirname(main))
             return
-        con.info("build trees: %s" % ", ".join(self.c[knob] for phase, knob in
-                                               (("main", "QEMU_BUILD"), ("display", "QEMU_EB_BUILD"))
-                                               if phase in self.model.build))
+        trees = [self.c[knob] for phase, knob in (("main", "QEMU_BUILD"), ("display", "QEMU_EB_BUILD"))
+                 if phase in self.model.build]
+        if "vm" in self.model.build:
+            trees.append(host.posix(vm.build_tree(self.c)))
+        if trees:
+            con.info("build trees: %s" % ", ".join(trees))
         if o.skip_build:
             con.dim("skipped (--skip-build)")
-            self.repair_display_data(gui)
+            self.repair_keymaps()
             return
         bash = host.find_bash() or "bash"
         out = self.outputs()
+        qemu = vm.ARCH[self.model.guest_arch][0] if self.model.is_linux else ""
         phases = (
             (1, "source", os.path.join(lay.root, "qemu-src", "hw", "sh4"),
              "needs git and network access to gitlab.com; delete a half-cloned qemu-src/ and retry",
@@ -478,25 +528,50 @@ class Setup:
              "the SH-2A emulator (the display board, and an SH-2A MAIN)"),
             (5, "dsp", out["dsp"], "the DSP library needs only gcc and make",
              "the DSP core library for the run-time JIT"),
+            (6, "vm", out.get("vm"),
+             "a missing library shows as a meson 'Dependency ... not found' above; step 1 lists the package",
+             "the virtual machine the player runs in (%s; 10-30 min)" % qemu),
+            (7, "linux", out.get("linux"),
+             prerequisites.kernel_phase_hint(self.platform, self.model.guest_arch),
+             "the guest kernel and the stand-in for the player's devices (10-30 min)"),
         )
+        # The VM's QEMU is stock: it needs the source, not the patches.
+        needs_source = bool({"main", "display", "vm"} & set(self.model.build))
+        needs_patches = bool({"main", "display"} & set(self.model.build))
+
+        def built(name, artifact):
+            # The linux phase makes two files; the kernel is the long one.
+            # After a pull that changed their sources it rebuilds what changed.
+            if name == "linux":
+                stale = vm.stale_guest(lay, self.model.guest_arch)
+                if stale:
+                    con.dim("changed since it was built: %s" % ", ".join(os.path.basename(p) for p in stale))
+                    return False
+            also = [vm.standin(lay, self.model.guest_arch)] if name == "linux" else []
+            return artifact and all(os.path.exists(p) for p in [artifact] + also)
+
         for n, name, artifact, hint, label in phases:
-            if name in out and name not in self.model.build:
+            if (name in ("main", "display", "dsp", "vm", "linux") and name not in self.model.build) or (
+                    name == "source" and not needs_source) or (name == "patches" and not needs_patches):
                 continue
-            if artifact and os.path.exists(artifact) and not o.rebuild:
+            if built(name, artifact) and not o.rebuild:
                 con.good("%s  %s(already built: %s)%s" % (label, con.D, artifact, con.N))
                 continue
             con._p("  %s2.%d%s %s" % (con.B, n, con.N, label))
             log = os.path.join(lay.logs, "build-%s-%d-%s.log" % (self.ts, n, name))
-            env = dict(os.environ, JOBS=str(self.cores))
+            env = dict(os.environ, JOBS=str(self.cores), GUEST_ARCH=self.model.guest_arch,
+                       LINUX_BUILD=linux_build(o.build_dir))
+            if name == "linux" and not o.dry:
+                self.check_kernel_space(env["LINUX_BUILD"])
             if not con.run_phase(label, log, hint, [bash, host.posix(os.path.join(lay.emu, "build.sh")), name],
                                  rel=lay.emu, env=env):
                 con.die("the build stopped at phase 2.%d" % n)
-        self.repair_display_data(gui)
+        self.repair_keymaps()
 
     def step_firmware(self):
         con, o, lay, m = self.con, self.o, self.lay, self.model
         con.step(3, "Firmware (your own update file)")
-        shown = os.path.relpath(self.fw_dir, lay.root) if not lay.packaged else self.fw_dir
+        shown = shown_path(lay, self.fw_dir)
         if self.firmware_ready() and not o.firmware:
             con.good("firmware images in %s/ (checked when they were installed)" % shown)
             return
@@ -518,14 +593,36 @@ class Setup:
                 con.warn("no such file: %s" % upd)
             upd = dropped_path(con.ask("path to %s (drag the file here):" % m.upd[0], ""),
                                self.platform == host.WINDOWS)
+        key = o.key
+        if m.key == "byok":
+            con.info("The update is encrypted. It opens with the key file from your own %s;" % m.title)
+            con.info("the key is read while the update is unpacked, and not copied or stored.")
+            while not key or not os.path.isfile(key):
+                if not con.interactive:
+                    if o.dry:
+                        con.would("scripts/firmware/prepare_firmware.sh --model %s --install --key <your key file> %s"
+                                  % (m.id, upd))
+                        return
+                    con.die("no key: pass --key /path/to/your %s key file" % m.title)
+                if key:
+                    con.warn("no such file: %s" % key)
+                key = dropped_path(con.ask("path to your %s key file (drag the file here):" % m.title, ""),
+                                   self.platform == host.WINDOWS)
         force = any(os.path.exists(os.path.join(self.fw_dir, f)) for f in m.images)
         label = "unpacking and verifying %s" % os.path.basename(upd)
         log = os.path.join(lay.logs, "firmware.log")
         argv, env = launcher_cmd("firmware", "--model", m.id, "--install", *(["--force"] if force else []),
-                                 *(["--any-firmware"] if o.any_firmware else []), upd)
+                                 *(["--any-firmware"] if o.any_firmware else []),
+                                 *(["--key", key] if m.key == "byok" else []), upd)
         hint = ("the log says what could not be unpacked" if o.any_firmware else
                 "only the v%s update (sha256 %s...) is supported; the log says which image differed; "
                 "--any-firmware installs another one anyway" % (m.fw_version, m.upd_sha256[0][:8]))
+        if m.key == "byok" and self.py:
+            # The decryption needs cryptography, which the launcher's own Python may lack.
+            crypto_py = self.py.first_with("cryptography")
+            if not crypto_py and not o.dry:
+                con.die("no Python with the cryptography package (see step 1): %s" % self.py.pip_fix("cryptography"))
+            env["PYTHON"] = crypto_py or ""
         if not con.run_phase(label, log, hint, argv, rel=lay.emu, env=env):
             con.die("the firmware was not installed; nothing in %s/ changed" % shown)
         if self.firmware_ready() and not o.dry:
@@ -578,7 +675,7 @@ class Setup:
                 con.fail("no Python with pyfatfs (see step 1)")
                 return False
             py = "<a python with pyfatfs>"
-        shown = os.path.relpath(lay.usb_image, lay.root) if not lay.packaged else lay.usb_image
+        shown = shown_path(lay, lay.usb_image)
         stage = tempfile.mkdtemp(prefix="cdj-baken-")
         try:
             xml_path = os.path.join(stage, "collection.xml")
@@ -622,7 +719,7 @@ class Setup:
     def step_usb(self):
         con, o, lay = self.con, self.o, self.lay
         con.step(4, "USB stick (your own music)")
-        shown = os.path.relpath(lay.usb_image, lay.root) if not lay.packaged else lay.usb_image
+        shown = shown_path(lay, lay.usb_image)
         if o.music and o.tracks:
             con.die("--music and --tracks name two different sources; pass only one")
         music, tracks = o.music, o.tracks
@@ -667,9 +764,8 @@ class Setup:
             con.die("no USB image was made")
 
     def deck_ready(self):
-        main, gui, dsp = self.binaries()
-        return all(os.path.exists(p) for p in (main, gui, dsp) if p) and self.firmware_ready() \
-            and os.path.isfile(self.lay.usb_image)
+        dsp = self.binaries()[2]
+        return not gaps(self.lay, self.model, self.env()) and (not dsp or os.path.exists(dsp))
 
     def _stop_background(self):
         # Ctrl-C reached the headless deck too, which stops in order.
@@ -680,7 +776,8 @@ class Setup:
         con, o, lay, m = self.con, self.o, self.lay, self.model
         con.step(5, "DSP module")
         if not m.builds_dsp_module:
-            con.dim("not needed for the %s: its DSP is not emulated" % m.title)
+            con.dim("not needed for the %s: %s" % (m.title, "its sound comes from the player's own Linux"
+                                                   if m.is_linux else "its DSP is not emulated"))
             return
         if not m.is_rig and firmware.differing_images(self.fw_dir, m):
             con.dim("not built for unsupported firmware: the generator needs the DSP idle loop of the supported update")
@@ -692,7 +789,7 @@ class Setup:
             return
         con.info("The %s's DSP program runs through a native module generated from your" % m.title)
         con.info("own firmware and installed in %s/%s. Without it the sound gaps." % (shown, m.module_dir))
-        if os.path.isfile(os.path.join(lay.jit_cache, m.module_dir, "m.so")):
+        if not lay.packaged and os.path.isfile(os.path.join(lay.jit_cache, m.module_dir, "m.so")):
             con.warn("the installed module was not built from this code, so it is built again")
         if o.skip_dsp:
             con.dim("skipped (--skip-dsp): %s builds it later" % dsp_module.build_command(lay, m))
@@ -735,7 +832,7 @@ class Setup:
     def step_config(self):
         con, o, c, lay = self.con, self.o, self.c, self.lay
         con.step(6, "Your setup")
-        if not self.model.is_rig:
+        if not self.model.is_rig and not self.model.is_linux:
             con.dim("nothing to ask: the %s starts as one window with your stick" % self.model.title)
             self.ask5 = self._conf_differs()
             return
@@ -746,7 +843,13 @@ class Setup:
         else:
             self.ask5 = True
         if self.ask5:
-            self._questions()
+            if self.model.is_rig:
+                self._questions()
+            else:
+                self._linux_questions()
+            if not lay.packaged:
+                c["CDJ_MIDI_PYTHON"] = host.posix(self.py_midi or "")
+                c["CDJ_TOOLS_PYTHON"] = host.posix(self.py_tools or "")
             if not o.dry:
                 conf.save(lay.conf, self._conf_values(mods.load(lay, self.model.id)))
         # A kept setup still takes the Pythons found now, e.g. after installing mido.
@@ -787,6 +890,9 @@ class Setup:
         con, o, c, lay = self.con, self.o, self.c, self.lay
         con.step(7, "Mods")
         mod_list = mods.load(lay, self.model.id)
+        other = [m.key for m in mods.load(lay) if m not in mod_list]
+        if other:
+            con.dim("not made for the %s: %s (docs/mods.md)" % (self.model.title, ", ".join(other)))
         if not mod_list:
             con.dim("no mods are offered for the %s yet: skipped" % self.model.title)
             if self.ask5:
@@ -816,7 +922,7 @@ class Setup:
             self._save_conf(mod_list)
 
     def _questions(self):
-        con, o, c, lay = self.con, self.o, self.c, self.lay
+        con, o, c = self.con, self.o, self.c
         con.info("Two decks run on a shared Pro DJ Link network and SYNC to each other, but")
         con.info("need roughly twice the CPU of one (this machine: %d threads)." % self.cores)
         if o.decks not in ("", "1", "2"):
@@ -824,20 +930,49 @@ class Setup:
         c["CDJ_DECKS"] = o.decks or con.choose("how many decks?", c["CDJ_DECKS"] or "1", "1", "2")
         name = o.name or con.ask("a name for the deck windows and logs:", c["CDJ_NAME"] or "show")
         c["CDJ_NAME"] = re.sub(r"[^A-Za-z0-9]", "", name) or "show"
+        self._ask_djlink("1" if c["CDJ_DECKS"] == "2" else "0")
+        self._ask_sound()
+        self._ask_controller(self._profiles(), learn=True)
+
+        # Windows reserves whole port ranges for Hyper-V and WSL, and a bind
+        # inside one fails.
+        want = int(o.relay or c["CDJ_RELAY_PORT"] or 7202)
+        port = host.pick_tcp_port(want)
+        c["CDJ_RELAY_PORT"] = str(port)
+        if port != want:
+            con.warn("TCP %d is reserved or in use here; the controller relay uses %d" % (want, port))
+
+    def _ask_djlink(self, default):
+        con, o, c = self.con, self.o, self.c
         if o.djlink:
             c["CDJ_DJLINK"] = _onoff(o.djlink)
         else:
-            djlink = c["CDJ_DJLINK"] or ("1" if c["CDJ_DECKS"] == "2" else "0")
+            djlink = c["CDJ_DJLINK"] or default
             c["CDJ_DJLINK"] = _onoff(con.choose("Pro DJ Link network?", _yesno(djlink), "on", "off"))
+        # Windows reserves whole UDP port ranges for Hyper-V and WSL, and a bind inside one fails.
+        group_ip, _, group_port = (c["CDJ_GROUP"] or "239.77.77.1:45000").rpartition(":")
+        gport = int(group_port or 45000)
+        gfree = host.pick_udp_port(gport)
+        if gfree != gport and c["CDJ_DJLINK"] == "1":
+            con.warn("UDP %d is reserved by Windows; Pro DJ Link uses %d" % (gport, gfree))
+        c["CDJ_GROUP"] = "%s:%d" % (group_ip or "239.77.77.1", gfree)
+
+    def _profiles(self):
+        return sorted(os.path.splitext(os.path.basename(f))[0]
+                      for f in glob.glob(os.path.join(self.lay.emu, "midi", "controllers", "*.json")))
+
+    def _ask_sound(self):
+        con, o, c = self.con, self.o, self.c
         if o.audio:
             c["CDJ_AUDIO"] = _onoff(o.audio)
         else:
             c["CDJ_AUDIO"] = _onoff(con.choose("sound?", "on" if (c["CDJ_AUDIO"] or "1") == "1" else "off",
                                                "on", "off"))
 
-        # The controller: a profile from midi/controllers/, none, or learn one now.
-        profiles = sorted(os.path.splitext(os.path.basename(f))[0]
-                          for f in glob.glob(os.path.join(lay.emu, "midi", "controllers", "*.json")))
+    def _ask_controller(self, profiles, learn):
+        """CDJ_CONTROLLER: none, one of `profiles` (midi/controllers/), or with
+        `learn` a new one taught now."""
+        con, o, c, lay = self.con, self.o, self.c, self.lay
         detected = ""
         if self.py_midi:
             r = subprocess.run(pythons.argv_of(self.py_midi) + [
@@ -852,9 +987,12 @@ class Setup:
                     break
             if detected:
                 con.good("found a connected controller: %s" % detected)
-        con.info("MIDI controller: 'none', one of: %s, or 'learn' to teach it a new one" % " ".join(profiles))
+        if learn:
+            con.info("MIDI controller: 'none', one of: %s, or 'learn' to teach it a new one" % " ".join(profiles))
+        else:
+            con.info("MIDI controller: 'none', or one of: %s" % " ".join(profiles))
         ctl = o.controller or con.ask("controller?", c["CDJ_CONTROLLER"] or detected or "none")
-        if ctl == "learn":
+        if ctl == "learn" and learn:
             if not self.py_midi and not o.dry:
                 con.warn("learning needs a Python with mido + python-rtmidi (%s);" % self.midi_fix)
                 con.warn("no controller for now -- run ./setup.sh --reconfigure after installing them")
@@ -875,37 +1013,47 @@ class Setup:
                     if not ok:
                         con.warn("the learn session did not finish; the controller is saved as far as it got")
                 ctl = cname
-        elif ctl != "none" and not os.path.isfile(os.path.join(lay.emu, "midi", "controllers", ctl + ".json")):
-            con.warn("no profile midi/controllers/%s.json -- no controller for now" % ctl)
+        elif ctl != "none" and ctl not in profiles:
+            con.warn("%s has no %s -- no controller for now"
+                     % (ctl, "profile in midi/controllers/" if learn else "mapping for the " + self.model.title))
             ctl = "none"
         c["CDJ_CONTROLLER"] = ctl
         if ctl != "none" and not self.py_midi:
             con.warn("the bridge needs a Python with mido + python-rtmidi; until then ./start.sh runs without it")
             con.warn("  %s" % self.midi_fix)
 
-        # Windows reserves whole port ranges for Hyper-V and WSL, and a bind
-        # inside one fails (the relay's TCP port, Pro DJ Link's UDP one).
-        want = int(o.relay or c["CDJ_RELAY_PORT"] or 7202)
-        port = host.pick_tcp_port(want)
-        c["CDJ_RELAY_PORT"] = str(port)
-        if port != want:
-            con.warn("TCP %d is reserved or in use here; the controller relay uses %d" % (want, port))
-        group_ip, _, group_port = (c["CDJ_GROUP"] or "239.77.77.1:45000").rpartition(":")
-        gport = int(group_port or 45000)
-        gfree = host.pick_udp_port(gport)
-        if gfree != gport and c["CDJ_DJLINK"] == "1":
-            con.warn("UDP %d is reserved by Windows; Pro DJ Link uses %d" % (gport, gfree))
-        c["CDJ_GROUP"] = "%s:%d" % (group_ip or "239.77.77.1", gfree)
-        if not lay.packaged:
-            c["CDJ_MIDI_PYTHON"] = host.posix(self.py_midi or "")
-            c["CDJ_TOOLS_PYTHON"] = host.posix(self.py_tools or "")
+    def _linux_questions(self):
+        """A Linux player has one window: Pro DJ Link where it supports it,
+        sound, and a controller where one is mapped for it
+        (midi/mappings/<controller>-<player>.json)."""
+        con, o, c, lay = self.con, self.o, self.c, self.lay
+        if self.model.supports("djlink"):
+            self._ask_djlink("0")
+        self._ask_sound()
+        mapped = [p for p in self._profiles() if vm.mapping(lay, self.model, p)]
+        if mapped:
+            self._ask_controller(mapped, learn=False)
+        else:
+            if o.controller not in ("", "none"):
+                con.warn("no MIDI controller is mapped for the %s yet -- no controller" % self.model.title)
+            c["CDJ_CONTROLLER"] = "none"
 
     def summary(self):
         con, c, lay, o = self.con, self.c, self.lay, self.o
+        missing = {} if o.dry else gaps(lay, self.model, self.env())
+        if missing:
+            return self.not_ready(missing)
         con._p("\n%sReady.%s" % (con.B + con.G, con.N))
         run = "CDJ-Emulator" if lay.packaged else "./start.sh"
         if not self.model.is_rig:
             con.info("player       %s" % self.model.title)
+            if self.model.is_linux:
+                if self.model.supports("djlink"):
+                    djl = c["CDJ_DJLINK"] or "0"
+                    con.info("Pro DJ Link  %s%s" % (_yesno(djl), " (%s)" % c["CDJ_GROUP"] if djl == "1" else ""))
+                con.info("sound        %s" % _yesno(c["CDJ_AUDIO"] or "1"))
+                ctl = c["CDJ_CONTROLLER"] or "none"
+                con.info("controller   %s%s" % (ctl, " (on the player's panel port)" if ctl != "none" else ""))
             if self.model.has_dsp_module:
                 con.info("DSP module   %s" % self._module_summary())
             con.info("start it:    %s%s%s      stop: Ctrl-C (or close the window)" % (con.B, run, con.N))
@@ -933,10 +1081,23 @@ class Setup:
             return "built before modules were stamped; %s rebuilds it" % dsp_module.build_command(self.lay, self.model)
         return "none usable yet: the sound will gap (%s builds it)" % dsp_module.build_command(self.lay, self.model)
 
+    def not_ready(self, missing):
+        """The closing word of a setup that left the player without something
+        it needs: what, and the command that makes each part."""
+        con, m = self.con, self.model
+        con._p("\n%sNot ready:%s the %s still needs %s." % (con.B + con.R, con.N, m.title, describe(m, missing)))
+        rerun = {"build": "./setup.sh --model %s%s" % (m.id, " (without --skip-build)" if self.o.skip_build else ""),
+                 "firmware": "./setup.sh --model %s --firmware <%s>%s"
+                             % (m.id, m.upd[0], " --key <your key file>" if m.key == "byok" else ""),
+                 "stick": "./setup.sh --model %s --music <your rekordbox USB folder>" % m.id}
+        for part in missing:
+            con.info("%-22s %s%s%s" % (PARTS[part] + ":", con.B, rerun[part], con.N))
+        con.info("./start.sh starts it once they are there.")
+        return 1
+
     def offer_start(self):
-        con, lay = self.con, self.lay
-        if (not self.o.dry and con.interactive and self.firmware_ready() and os.path.isfile(lay.usb_image)
-                and os.path.exists(self.binaries()[0]) and con.ask_yn("start the deck now?", "y")):
+        con = self.con
+        if not self.o.dry and con.interactive and self.start_after and con.ask_yn("start the deck now?", "y"):
             from . import start
 
             return start.main([])
@@ -950,57 +1111,90 @@ def ready(lay):
         player = model.load(conf.load(lay.conf).get("CDJ_MODEL") or None)
     except model.ModelError:
         return False
-    return firmware.installed(model.extract_dir(lay, player), player.id) and os.path.isfile(lay.usb_image)
+    return not gaps(lay, player, start_env(conf.load(lay.conf)))
 
 
-def missing_prerequisites(platform):
-    """The tools and pkg-config modules building the emulator needs that this
-    machine lacks."""
-    tools = ["gcc", "make", "ninja", "meson", "pkg-config", "flex", "bison", "git", "patch"]
-    tools += ["python", "diff"] if platform == host.WINDOWS else ["python3"]
-    # The window: GTK on Windows and Linux, macOS's own Cocoa there. The sound:
-    # SDL2 (WASAPI) on Windows, PulseAudio on Linux, Core Audio on macOS.
-    libs = {host.WINDOWS: ["glib-2.0", "pixman-1", "zlib", "gtk+-3.0", "sdl2"],
-            host.MACOS: ["glib-2.0", "pixman-1", "zlib"]}.get(
-        platform, ["glib-2.0", "pixman-1", "zlib", "gtk+-3.0", "libpulse"])
-    missing = [t for t in tools if not shutil.which(t)]
-    # QEMU's configure takes distlib from the Python it runs on, and MSYS2's
-    # Python no longer brings it along with pip.
-    py = shutil.which("python3") or shutil.which("python")
-    if platform == host.WINDOWS and py and subprocess.run([py, "-c", "import distlib"],
-                                                          capture_output=True).returncode:
-        missing.append("distlib")
-    # build.sh needs bash 4; macOS's own is 3.2.
-    if platform == host.MACOS and not host.find_bash():
-        missing.append("bash")
-    if not shutil.which("pkg-config"):
-        return missing + libs
-    return missing + [lib for lib in libs
-                      if subprocess.run(["pkg-config", "--exists", lib], capture_output=True).returncode]
+PARTS = {"build": "the emulator build", "firmware": "your firmware", "stick": "the USB stick"}
 
 
-def packages_for(platform, missing):
-    """The packages that provide them, in this OS's package manager's names
-    (Debian's on Linux)."""
-    return sorted({p for x in missing for p in _pkg_for(platform, x).split()})
+def describe(m, missing):
+    """The parts of gaps() in words: "the emulator build and your firmware"."""
+    words = [PARTS[p] + (" and key" if p == "firmware" and m.key == "byok" else "") for p in missing]
+    return " and ".join(words) if len(words) < 3 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
-def _pkg_for(platform, x):
-    """The package that provides a tool or pkg-config module here."""
-    if platform == host.WINDOWS:
-        return {"gcc": "mingw-w64-x86_64-gcc", "ninja": "mingw-w64-x86_64-ninja",
-                "meson": "mingw-w64-x86_64-meson", "pkg-config": "mingw-w64-x86_64-pkgconf",
-                "python": "mingw-w64-x86_64-python", "glib-2.0": "mingw-w64-x86_64-glib2",
-                "pixman-1": "mingw-w64-x86_64-pixman", "zlib": "mingw-w64-x86_64-zlib",
-                "gtk+-3.0": "mingw-w64-x86_64-gtk3", "sdl2": "mingw-w64-x86_64-SDL2",
-                "distlib": "mingw-w64-x86_64-python-distlib", "diff": "diffutils"}.get(x, x)
-    if platform == host.MACOS:
-        return {"pkg-config": "pkgconf", "python3": "python", "glib-2.0": "glib",
-                "pixman-1": "pixman"}.get(x, x)
-    return {"gcc": "build-essential", "make": "build-essential", "ninja": "ninja-build",
-            "python3": "python3 python3-venv python3-pip", "glib-2.0": "libglib2.0-dev",
-            "pixman-1": "libpixman-1-dev", "zlib": "zlib1g-dev", "gtk+-3.0": "libgtk-3-dev libepoxy-dev",
-            "libpulse": "libpulse-dev"}.get(x, x)
+def start_env(values):
+    """The environment with cdj.conf's settings (its build trees) over it."""
+    return dict(os.environ, **{k: v for k, v in values.items() if v})
+
+
+def default_build(lay, base=""):
+    """Where the MAIN emulator's build tree goes when cdj.conf names none:
+    under `base`, else the home folder. On Windows QEMU's tracetool cannot
+    relate paths across drives, so there the build trees share this source's
+    drive (and must be on NTFS)."""
+    windows = host.kind() == host.WINDOWS
+    if not base:
+        base = "/" + (host.native(lay.emu)[:1].lower() or "c") if windows else host.home()
+    return os.path.join(base, "qemu-build-mingw" if windows else "qemu-build").replace("\\", "/")
+
+
+def jit_libdir(env):
+    return env.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x")
+
+
+def outputs(lay, m, env):
+    """{build.sh phase: the file it builds} for the emulator phases, in the
+    build trees `env` names (QEMU_BUILD, QEMU_EB_BUILD, C66X_JIT_LIBDIR)."""
+    sfx = host.exe_suffix()
+    main = env.get("QEMU_BUILD") or default_build(lay)
+    out = {"main": os.path.join(host.native(main), "qemu-system-sh4" + sfx),
+           "display": os.path.join(host.native(env.get("QEMU_EB_BUILD") or main + "-eb"), "qemu-system-sh4eb" + sfx),
+           "dsp": os.path.join(jit_libdir(env), "libc66x.so")}
+    if m.is_linux:
+        out["vm"] = os.path.join(vm.build_tree(env), vm.ARCH[m.guest_arch][0] + sfx)
+        out["linux"] = vm.kernel(lay, m.guest_arch)
+    return out
+
+
+def binaries(lay, m, env):
+    """(MAIN, display, DSP library) the player runs on; "" for what it does not use."""
+    if lay.packaged:
+        if m.is_linux:
+            return vm.qemu_binary(lay, m.guest_arch, env), "", ""
+        main, gui = lay.qemu_binaries()
+        return main, gui, os.path.join(lay.runtime, "qemu", "libc66x.so")
+    out = outputs(lay, m, env)
+    if m.is_linux:
+        return vm.qemu_binary(lay, m.guest_arch, env) or out["vm"], "", ""
+    if not m.is_rig:
+        # A big-endian MAIN runs on the display board's sh4eb build.
+        return out["display" if m.main_is_eb else "main"], "", ""
+    return out["main"], out["display"], out["dsp"]
+
+
+def gaps(lay, m, env):
+    """What setup has not made yet for the player m, by the part of setup that
+    makes it: {"build" | "firmware" | "stick": [paths]}, only the parts with
+    something missing. `env` is the one the player starts with, so MAIN_QEMU
+    and GUI_QEMU count as a build. Starting needs no DSP library."""
+    main, gui, _dsp = binaries(lay, m, env)
+    need = [env.get("MAIN_QEMU") or main, gui and (env.get("GUI_QEMU") or gui)]
+    if m.is_linux:
+        need += [vm.kernel(lay, m.guest_arch), vm.standin(lay, m.guest_arch)]
+    folder = model.extract_dir(lay, m)
+    missing = {"build": [p for p in need if p and not os.path.exists(p)],
+               "firmware": [m.extract + "/" + n for n in m.images if not os.path.isfile(os.path.join(folder, n))],
+               "stick": [] if os.path.isfile(lay.usb_image) else [lay.usb_image]}
+    return {part: paths for part, paths in missing.items() if paths}
+
+
+def linux_build(build_dir=""):
+    """Where build.sh builds the guest kernel: LINUX_BUILD, else under
+    --build-dir beside the QEMU build trees, else build.sh's ~/linux-build."""
+    if os.environ.get("LINUX_BUILD"):
+        return os.environ["LINUX_BUILD"]
+    return host.posix(os.path.join(build_dir or host.home(), "linux-build"))
 
 
 def _is_wsl():
@@ -1032,10 +1226,11 @@ def _run_fix(fix, cwd):
     return subprocess.run(["/bin/sh", "-c", fix], cwd=cwd).returncode == 0
 
 
-def main(argv):
+def main(argv, start_after=True):
+    """Run setup; with start_after False it does not offer to start the player."""
     o = parse_args(argv)
     try:
-        return Setup(o).run()
+        return Setup(o, start_after).run()
     except KeyboardInterrupt:
         sys.stderr.write("\n")
         return 130

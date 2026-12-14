@@ -17,6 +17,7 @@ stream matters (the CDJ-850 repack proves itself by reproducing it).
 
     usage: lzss_encode.py [--tree] <infile> <outfile>
 """
+import collections
 import sys
 
 RING = 4096
@@ -30,14 +31,14 @@ CHAIN_DEPTH = 48
 def pack(data):
     """The decompressed bytes, encoded to the stream unpack() reads back."""
     cb = bytes([FILL]) * START + data
-    chains = {}
+    chains = collections.defaultdict(collections.deque)
 
     def key(pos):
         return (cb[pos] << 16) | (cb[pos + 1] << 8) | cb[pos + 2]
 
     def insert(pos):
         if pos + 3 <= len(cb):
-            chains.setdefault(key(pos), []).append(pos)
+            chains[key(pos)].append(pos)
 
     for pos in range(START):
         insert(pos)
@@ -57,7 +58,7 @@ def pack(data):
             if cands is not None:
                 lo = a - RING
                 while cands and cands[0] < lo:
-                    cands.pop(0)
+                    cands.popleft()
                 checked = 0
                 for p in reversed(cands):
                     length = 0

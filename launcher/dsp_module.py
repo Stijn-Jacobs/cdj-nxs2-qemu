@@ -2,7 +2,7 @@
 """The stamp beside an installed DSP module (m.stamp) and the one comparison
 setup and start share. The stamp names what the module was built from:
 
-  generator  c14_jitgen.py's GENERATOR_VERSION; the generated C changed meaning
+  generator  dsp_jitgen.py's GENERATOR_VERSION; the generated C changed meaning
   revision   its GENERATOR_REVISION; the generated C only got faster
   abi        C66X_JIT_ABI, the core structs the module is compiled against
   firmware   the sha256 of the player's main_unpacked.bin, the DSP program's source
@@ -71,11 +71,22 @@ def _main_sha256(lay, m):
     return firmware.stock_main_sha256(m)
 
 
+def _generator(lay):
+    return _constant(os.path.join(lay.emu, "hw", "cdj", "c6x", "tools", "dsp_jitgen.py"), r"^GENERATOR_VERSION = (\d+)")
+
+
+def auto_cache(lay):
+    """Where the core keeps the modules it builds while a deck plays. It loads
+    every one it finds there and cannot tell which generator built it, so each
+    generator version has a folder of its own."""
+    return os.path.join(lay.jit_cache, "auto-%s" % _generator(lay))
+
+
 def current(lay, m):
     """What a module built now would be stamped with."""
     c6x = os.path.join(lay.emu, "hw", "cdj", "c6x")
-    jitgen = os.path.join(c6x, "tools", "c14_jitgen.py")
-    return {"generator": _constant(jitgen, r"^GENERATOR_VERSION = (\d+)"),
+    jitgen = os.path.join(c6x, "tools", "dsp_jitgen.py")
+    return {"generator": _generator(lay),
             "revision": _constant(jitgen, r"^GENERATOR_REVISION = (\d+)"),
             "abi": _constant(os.path.join(c6x, "c66x_core_int.h"), r"^#define C66X_JIT_ABI (\d+)"),
             "firmware": _main_sha256(lay, m),
@@ -133,7 +144,8 @@ def decline_upgrade(lay, m):
 
 
 def build_command(lay, m):
-    return "the program's setup" if lay.packaged else "./setup.sh --model %s" % m.id
+    # The packaged program's own setup has no build for it.
+    return ("a source checkout's " if lay.packaged else "") + "./setup.sh --model %s" % m.id
 
 
 def check(lay, m):

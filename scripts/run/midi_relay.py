@@ -33,7 +33,6 @@ import argparse
 import os
 import re
 import select
-import socket
 import socketserver
 import sys
 

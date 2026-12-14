@@ -11,7 +11,7 @@ Each mod is a routine written in SH-2A assembly (gui_<mod>.s, assembled to
 gui_<mod>.bin, which is kept next to it so patching needs no cross tools) and
 a stretch of firmware code it replaces with a call to that routine, declared
 beside them in mods/<mod>/<model>/patch.py; the display image's profile is in
-mods/players/<model>.py. The patch is made to the image, the way a firmware
+players/<model>/firmware.py. The patch is made to the image, the way a firmware
 update would carry it:
 
   1. The routines go into the erased flash right after the on-chip RAM

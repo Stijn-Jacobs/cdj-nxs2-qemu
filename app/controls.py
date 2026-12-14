@@ -2,11 +2,13 @@
 """What the deck face's controls do: panel datagrams, nothing on screen.
 
 Every control here resolves its action in midi/cdj_actions.py, which is the
-one table of front-panel report bits, and sends through a `send(datagram)`
-callable (the relay, for one deck's tag). The drawing and the mouse live in
+one table of front-panel report bits, or for a player without the CDJ report
+in that player's own actions (cdj_actions.player_actions), and sends through a
+`send(datagram)` callable (the relay, for one deck's tag). The drawing and the mouse live in
 deck_view.py; this module is toolkit-free.
 """
 
+import math
 import os
 import sys
 import threading
@@ -20,7 +22,7 @@ import cdj_actions as A  # noqa: E402
 LIVE, UNTESTED, INERT = "live", "untested", "inert"
 
 
-def look_for(action_name):
+def look_for(action_name, model=None):
     """How a control with this action is drawn and whether it responds.
 
     confirmed and partial actions work; decoded ones work too but carry the
@@ -29,7 +31,7 @@ def look_for(action_name):
     """
     if not action_name:
         return INERT
-    status = A.resolve(action_name).status
+    status = A.resolve(action_name, model=model).status
     if status in (A.CONFIRMED, A.PARTIAL):
         return LIVE
     if status == A.DECODED:
@@ -48,15 +50,15 @@ def describe(key):
 class KeyControl:
     """A panel key, down exactly as long as the mouse button is."""
 
-    def __init__(self, action_name, send):
+    def __init__(self, action_name, send, model=None):
         self.send = send
-        self.look = look_for(action_name)
-        self.action = A.resolve(action_name) if action_name else None
+        self.look = look_for(action_name, model)
+        self.action = A.resolve(action_name, model=model) if action_name else None
         self.down = False
 
     @property
     def live(self):
-        return self.look != INERT and isinstance(self.action, A.KeyAction)
+        return self.look != INERT and isinstance(self.action, (A.KeyAction, A.FrameKey))
 
     def press(self):
         if not self.live or self.down:
@@ -92,9 +94,9 @@ class Jog:
     HOLD_S = 0.25
     FIRST_EVENT_S = 0.03            # the gap assumed before a drag's first move
 
-    def __init__(self, send, **platter):
+    def __init__(self, send, platter=None, **counter):
         self.send = send
-        self.platter = A.Platter(**platter)
+        self.platter = platter or A.Platter(**counter)
         self.ticks_per_degree = self.platter.nominal_tps / self.NOMINAL_DEG_S
         self.carry = 0.0
         self.angle = 0.0                # degrees turned, for the drawing
@@ -123,7 +125,8 @@ class Jog:
             return
         self.touched = on
         key = self.platter.touch_key
-        self.send(key.hold_datagram() if on else key.release_datagram())
+        if key:
+            self.send(key.hold_datagram() if on else key.release_datagram())
 
     def turn(self, degrees, now):
         """The hand moved the platter by `degrees` since its last move."""
@@ -169,6 +172,65 @@ class Jog:
             out = self.platter.datagrams(now)
         for g in out:
             self.send(g)
+
+
+class Level:
+    """A fader or knob of a player that reads it from a frame field: `pos` is
+    its share of the travel, 0 to 1, sent at the field's whole resolution. A
+    `center` one (a tempo slider, an EQ knob) snaps to its middle within a
+    detent or when moved across it, as the hardware's detent catches it.
+    One with `stops` (a slide switch, a multi-position selector) rests only
+    on them, evenly spread from 0 to 1."""
+
+    DETENT = 0.015
+
+    def __init__(self, action, send, pos=0.0, center=False, stops=0):
+        self.action = action
+        self.send = send
+        self.center = center
+        self.stops = stops
+        self.pos = self._snap(pos)
+        self.sent = None
+
+    def _snap(self, pos):
+        pos = max(0.0, min(1.0, pos))
+        if self.stops > 1:
+            pos = round(pos * (self.stops - 1)) / (self.stops - 1)
+        return pos
+
+    def nudge(self, delta):
+        """Move by `delta` of the travel, or one stop in its direction."""
+        if self.stops > 1 and delta:
+            delta = math.copysign(1 / (self.stops - 1), delta)
+        self.set(self.pos + delta)
+
+    def set(self, pos):
+        pos = self._snap(pos)
+        if self.center and (abs(pos - 0.5) < self.DETENT or (pos - 0.5) * (self.pos - 0.5) < 0):
+            pos = 0.5
+        self.pos = pos
+        datagram = self.action.at(self.pos)
+        if datagram != self.sent:
+            self.sent = datagram
+            self.send(datagram)
+
+
+class DoubleClick:
+    """Tells a second click on the same control at the same spot, soon after
+    the first, from a new one."""
+
+    WINDOW_S = 0.4
+    SLOP_PX = 4
+
+    def __init__(self):
+        self.last = (None, (0, 0), float("-inf"))
+
+    def hit(self, target, pos, now):
+        prev, (px, py), at = self.last
+        double = (target is prev and now - at < self.WINDOW_S
+                  and abs(pos[0] - px) <= self.SLOP_PX and abs(pos[1] - py) <= self.SLOP_PX)
+        self.last = (None, (0, 0), float("-inf")) if double else (target, pos, now)
+        return double
 
 
 class Selector:

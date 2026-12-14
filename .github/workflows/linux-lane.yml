@@ -1,0 +1,77 @@
+# The Linux players' build from source, as setup.sh runs it, on every host the
+# emulator supports: the VM's QEMUs (./build.sh vm), the guest kernel and the
+# stand-in (./build.sh linux; the i.MX6 players' GUEST_ARCH=arm on Linux
+# only). Runs when they or their scripts change, or by hand. Nothing from
+# Pioneer DJ / AlphaTheta is needed or made.
+name: linux-lane
+
+on:
+  push:
+    paths:
+      - "linux/**"
+      - "scripts/build/build_main.sh"
+      - "scripts/build/build_windows.sh"
+      - "build.sh"
+      - ".github/workflows/linux-lane.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a branch supersedes the run still going for the last one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: windows-x86_64, os: windows-2022, shell: "msys2 {0}"}
+          - {name: macos-arm64, os: macos-15, shell: bash}
+          - {name: linux-x86_64, os: ubuntu-24.04, shell: bash}
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: MSYS2 MINGW64 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2.27.0
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-python
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: "3.12"
+      - name: Prerequisites, as setup.sh lists them
+        run: |
+          pkgs="$(PYTHONPATH=. python3 -m launcher packages --guest 2>/dev/null || PYTHONPATH=. python -m launcher packages --guest)"
+          echo "missing: ${pkgs:-nothing}"
+          case "$RUNNER_OS" in
+            Windows) [ -z "$pkgs" ] || pacman -S --needed --noconfirm $pkgs ;;
+            # The Intel image ships python.org links in /usr/local/bin, so the
+            # newer Homebrew Python a dependency pulls in installs but cannot link.
+            macOS) [ -z "$pkgs" ] || brew install $pkgs ||
+                     brew link --overwrite $(brew list --formula | grep '^python@') ;;
+            Linux) sudo apt-get update
+                   sudo apt-get install -y --no-install-recommends $pkgs ;;
+          esac
+          PYTHONPATH=. python3 -m launcher zig
+      - name: Build
+        run: |
+          root="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")"
+          export QEMU_VM_BUILD="$root/qemu-build-vm" LINUX_BUILD="$root/linux" JOBS=4
+          bash build.sh vm linux
+          # The arm guest builds with the same scripts; once, on the cheapest
+          # runner, is enough to keep it building.
+          if [ "$RUNNER_OS" = Linux ]; then GUEST_ARCH=arm bash build.sh linux; fi
+      - name: What was built
+        run: ls -l extract/linux/*/

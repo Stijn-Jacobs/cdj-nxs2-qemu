@@ -3,6 +3,7 @@
 scripts that do their work at import time."""
 import ast
 import os
+import stat
 import subprocess
 import sys
 
@@ -61,3 +62,23 @@ def stock_mods(mods):
     firmware addresses they were written with, because the synthetic image
     they are patched into has no firmware to find the addresses in."""
     return {name: mod._replace(imports=()) for name, mod in mods.items()}
+
+
+def cpio_entries(data):
+    """{name: (mode, data)} of a newc archive, checking its alignment; a
+    device's data is its (major, minor)."""
+    out, pos = {}, 0
+    while True:
+        assert data[pos:pos + 6] == b"070701" and pos % 4 == 0
+        fields = [int(data[pos + 6 + 8 * i:pos + 14 + 8 * i], 16) for i in range(13)]
+        mode, uid, gid, size, namesize = fields[1], fields[2], fields[3], fields[6], fields[11]
+        name = data[pos + 110:pos + 110 + namesize - 1].decode()
+        pos += 110 + namesize
+        pos += -pos % 4
+        if name == "TRAILER!!!":
+            assert pos == len(data)
+            return out
+        assert (uid, gid) == (0, 0)
+        out[name] = (mode, (fields[9], fields[10]) if stat.S_ISCHR(mode) or stat.S_ISBLK(mode)
+                     else data[pos:pos + size])
+        pos += size + -size % 4

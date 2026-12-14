@@ -33,11 +33,12 @@ They are named like any other mod and go into the same image after MAIN's own,
 so the update is re-encoded once. Their code is C6x assembly, dsp_<name>.s,
 which --assemble builds with the tic6x binutils (the prefix in $TIC6X, by
 default ~/opt/tic6x/bin/tic6x-elf-), linked at the address the mod places it.
+The CDJ-850's DSP is a DSP56371 instead, whose routines --assemble leaves alone.
 
 Each mod declares its routines in its own folder, mods/<mod>/<model>/patch.py
 (a MODS dict of sigpatch.Mod), next to their assembly; what several mods of a
 player share (the image profile, the hook sites and imports more than one of
-them use) is in mods/players/<model>.py. Most MAIN mods are hooks (Mod.hook):
+them use) is in players/<model>/firmware.py. Most MAIN mods are hooks (Mod.hook):
 several of them can sit on one firmware site, which is defined once in the
 player's file and shared by every mod on it. The patch engine moves the
 site's span into one trampoline that runs it once and then calls each selected
@@ -149,6 +150,10 @@ def assemble():
                       % (blob_path(name, model), os.path.getsize(blob_path(name, model))))
         tools = os.environ.get('TIC6X', os.path.expanduser('~/opt/tic6x/bin/tic6x-elf-'))
         for model, patches in DSP_SETS.items():
+            # A DSP56300 program (the CDJ-850's) has no binutils assembler; its .bin is the
+            # routine's words encoded by hand.
+            if isinstance(patches.profile, dsppatch.DspShiProfile):
+                continue
             for mod in patches.mods.values():
                 for at, name in mod.code:
                     if not isinstance(name, str):

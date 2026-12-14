@@ -1,9 +1,16 @@
 # Using the deck
 
+How to play a running deck: the keyboard, the virtual deck app and SERVICE
+MODE. It covers every supported player. The CDJ-2000NXS2 has the most keys and
+the full app; where another player differs, the section says so.
+
 ## Keyboard
 
 No controller needed: click a deck's window and play it from the keyboard.
-Each window drives its own deck. The mouse is the touch screen.
+Each window drives its own deck. On a player with a touch screen the mouse is
+the touch screen.
+
+A one-deck player (a CDJ or an XDJ with one deck) takes this table:
 
 | key | does | key | does |
 |---|---|---|---|
@@ -19,14 +26,44 @@ Each window drives its own deck. The mouse is the touch screen.
 | `V` | SLIP | `Z` | REVERSE |
 | `J` | JOG MODE | | |
 
-Not every key is mapped on the older players yet. On the XDJ-1000MK2, XDJ-700,
-XDJ-1000 and CDJ-900NXS only `U` (USB), `Enter` (the select knob's push) and `Space`
-(PLAY) are: `U` and seven `Enter`s load the first track. The CDJ-900 also has
-`↑` / `↓`, `,` (TRACK back), `[` / `]` (SEARCH), `B`, `T`, `I`, `M`, `L` and
-`D`; `U` and four `Enter`s load the first track. `C` (CUE) and `Esc` (BACK)
-are mapped, but the emulated CDJ-900 does not react to them yet. The CDJ-850
-has the whole table above, plus `1`-`4` for auto beat loops 1/2/4/8, and
-scripted panel events (`CDJ850_PANEL_SCRIPT`, see [Developer runs](setup.md#developer-runs-on-the-cdj-850)).
+### Two-deck players
+
+An all-in-one has two decks in one window, so one `Space` cannot say which
+deck to play: each side's deck has a hand of its own, and both can be played
+at once.
+
+| left deck | right deck | does |
+|---|---|---|
+| `X` | `.` | PLAY/PAUSE |
+| `Z` | `,` | CUE (held) |
+| `C` | `/` | SYNC |
+| `V` | `M` | MASTER |
+| `R` | `P` | SLIP |
+| `A` / `S` | `K` / `L` | nudge slower / faster while held (`Shift` for more) |
+| `D` / `F` | `H` / `J` | TRACK previous / next |
+| `Q` / `W` / `E` | `U` / `I` / `O` | LOOP IN / OUT / RELOOP |
+| `T` / `G` | `Y` / `N` | its channel fader up / down a tenth (held: all the way) |
+
+| key | does |
+|---|---|
+| `↑` / `↓`, `PgUp` / `PgDn` | turn the browse knob, one or ten rows |
+| `Enter` / `→` | push the knob |
+| `Esc` / `←` / `Backspace` | BACK |
+| `B` | BROWSE |
+| `0` | SOURCE (the XDJ-RX3 browses nothing until it has picked the stick there) |
+| `1`-`4` | LOAD to deck 1-4 |
+| `F1` / `F3` | the left side plays deck 1 / deck 3 (four-deck players) |
+| `F2` / `F4` | the right side plays deck 2 / deck 4 |
+| `5` / `6` / `7` | crossfader left / centre / right |
+| `Tab` | TIME MODE; held for a second, AUTO CUE on / off (the XDJ-RR and XDJ-RX2 leave the factory with it off, so a loaded track plays at once until it is turned on) |
+
+A key works when its control is on the player; the others do nothing.
+
+The keyboard is not the only way in. The tempo fader, the jog and the other
+controls a player's keyboard map lacks are on its face in the
+[virtual deck app](#virtual-deck), and the feature matrix in the
+[README](../README.md#supported-players) says which of them work on each
+player.
 
 <a id="virtual-deck"></a>
 
@@ -48,6 +85,14 @@ used.
 
 With two decks both stand side by side in one window. Closing the window, or
 Ctrl-C, stops the decks.
+
+Every supported player but the XDJ-RX3, XDJ-RR and XDJ-RX2 has a face of its
+own in the app. On the players other than the CDJ-2000NXS2 the app draws one
+deck (with two in `cdj.conf` they start as two plain windows), its screen
+comes from the player's one emulator, and the drawn controls go to the same
+panel port as the keyboard. A two-deck player is drawn whole: both decks, the mixer between them and the screen; its faders and knobs
+follow a drag or the wheel. The rest of this section,
+and the web page, are the CDJ-2000NXS2's.
 
 `./start.sh --web` serves the same face as a web page with the screen live in
 it: open the address it prints (`http://127.0.0.1:7210/`, deck 2 at
@@ -77,9 +122,10 @@ without that key the page refuses. `--app --web` gives both.
 <details>
 <summary><b>Lamps</b></summary>
 
-The lamps are the deck's own: PLAY, CUE, SLIP, MASTER TEMPO and the jog ring
+The lamps are the deck's own: PLAY, CUE, SLIP, MASTER TEMPO, VINYL and the jog ring
 light and blink from MAIN's panel-lamp frame, and the jog's centre display
-turns with the firmware's own pointer. Keys whose report bit is decoded from
+shows what MAIN sends it in the same frame: the pointer at the playing
+position, the cue mark, VINYL, jog touch and the audio memory status. Keys whose report bit is decoded from
 the firmware but not yet tried on a running deck carry a small amber ring;
 keys with no known report bit (BANK, QUANTIZE, TRACK FILTER, SHORT
 CUT, the vinyl speed knobs, the needle strip) are drawn but do nothing.
@@ -146,6 +192,9 @@ to the deck three ways:
 ```sh
 ./start.sh --service      # or CDJ_SERVICE=1 in cdj.conf; --no-service overrides it
 ```
+
+SERVICE MODE is the CDJ-2000NXS2's only so far; the other players start
+normally and ignore the flag.
 
 This is the service manual's own diagnostic screen: on real hardware you get
 it by holding **TEMPO RANGE** and **MEMORY** while powering the unit on, until

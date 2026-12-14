@@ -374,7 +374,7 @@ class Deck:
             # The virtual deck app: this deck's screen on a loopback VNC server
             # at CDJ_APP_VNC_BASE + its number (5921 for show1), and on a frame
             # file the app reads at the firmware's own frame rate
-            # (CDJ_GUI_FRAME_FILE, sh7269gui.c); VNC then carries the touch
+            # (CDJ_GUI_FRAME_FILE, sh7269_lcd.c); VNC then carries the touch
             # screen and the keyboard.
             port = int(nonempty(env, "CDJ_APP_VNC_BASE", "5920")) + int(self.n)
             self.gui_qemu = env.get("CDJ_APP_GUI_QEMU") or self.gui_qemu

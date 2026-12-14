@@ -4,6 +4,37 @@ Setup asks for one deck or two (`--decks 1|2`, or `CDJ_DECKS=2` in `cdj.conf`).
 Two decks find each other over an emulated Pro DJ Link network, and MASTER and
 SYNC light up between them, same as the real players.
 
+The Linux players with a network port the emulator models (the CDJ-3000X,
+the XDJ-AZ, the XDJ-XZ) go on the same network when `CDJ_DJLINK=1` (setup's
+`--djlink on`): every player started with it, in its own
+`./start.sh --model <id>`, is on the segment `CDJ_GROUP`, the same one an SH4
+deck started with Pro DJ Link uses. The player takes its own address there (a
+DHCP lease, else AutoIP). Each start of the same model needs its own copy of
+the emulator, since the player keeps its eMMC image in its folder.
+
+The CDJ-3000X encrypts the link between two of them with certificates its
+update carries in its cabinet image, which the update encrypts again with a
+key setup does not have. Unpack your own update's decrypted cabinet image into
+a folder and name it in `cdj.conf` as `CDJ_CABINET=<folder>` (the folder holds
+`encryption/`): start puts it where the unit keeps it, and two CDJ-3000X then
+number themselves PLAYER 1 and 2 and exchange status, and each mounts the
+other's USB over the unit's own encrypted NFS and lists it under SOURCE as a
+LINK device, to browse and to load and play from. Without it they still take
+their player numbers but do not talk
+to each other. An older, unencrypted player on the link brings up
+"Unencrypted connection ... Press OK to allow track sharing"; after OK the
+CDJ-3000X and that player share their USB both ways: a CDJ-3000X beside a
+CDJ-2000NXS2 lists the NXS2's stick under LINK and loads and plays from it,
+and the NXS2's LINK key browses the CDJ-3000X's stick and loads from it.
+
+The XDJ-XZ reaches its LINK ports through a Realtek RTL8309N switch, which
+the stand-in models for it; it numbers the other players by the jack they are
+on. A CDJ-2000NXS2 lists the XDJ-XZ's USB under LINK and loads and plays from
+it; the XDJ-XZ playing from another player's USB is not confirmed yet. The
+XDJ-AZ takes a player number but sends no status yet, and gives way to a
+player that already holds the number it asks for. The other all-in-one
+systems have no link to other players.
+
 <a id="rekordbox-ableton"></a>
 
 ## Connecting rekordbox and Ableton Live on this PC

@@ -1,0 +1,137 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef STANDIN_H
+#define STANDIN_H
+
+#include <pthread.h>
+#include <time.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <sys/types.h>
+
+#define STANDIN_MAX_FD 1024
+#define STANDIN_MAX_ROWS 32
+#define STANDIN_FRAME_MAX 0x100
+/* More than the link falls behind by while the XDJ-AZ sends a track's artwork,
+ * 226 pieces in about a second. */
+#define STANDIN_PIECES 256
+
+/* One row of /etc/cdj-standin.tbl: name path kind key=value... */
+typedef struct {
+    char name[32];
+    char path[64];
+    char kind[16];
+    char args[512];
+} StandinRow;
+
+typedef struct StandinDev StandinDev;
+
+/* Hooks a kind leaves NULL: ioctls fail, reads return end of file, writes are taken and logged. */
+typedef struct {
+    const char *kind;
+    void (*open)(StandinDev *d);
+    void (*close)(StandinDev *d);
+    int (*ioctl)(StandinDev *d, unsigned long req, void *arg);
+    ssize_t (*read)(StandinDev *d, int fd, void *buf, size_t n);
+    ssize_t (*write)(StandinDev *d, const void *buf, size_t n);
+    void *(*mmap)(StandinDev *d, void *addr, size_t len, int prot);
+    /* A chip on the MDIO bus of the network interface the row's path names:
+     * SIOCGMIIREG/SIOCSMIIREG on any socket, with the ifreq in arg. */
+    int (*mii)(const StandinRow *row, unsigned long req, void *arg);
+} StandinKind;
+
+#define SIOCGMIIREG 0x8948
+#define SIOCSMIIREG 0x8949
+
+/* An open stand-in device: the player holds one end of a socket pair, so
+ * close, poll and fcntl behave; a byte queued on the peer end makes it poll
+ * readable. */
+struct StandinDev {
+    const StandinRow *row;
+    const StandinKind *kind;
+    int peer;
+    unsigned reads, writes;
+
+    /* framelink */
+    unsigned unit, size, crc_at, crc_len, crc_swap32, crc_be, period;
+    int mcu, controls;
+    uint8_t controls_sent[STANDIN_FRAME_MAX];
+    time_t controls_at;
+    int touch[2], touch_step;   /* where the frame carries the touch panel's x and y, 0 for none */
+    uint16_t finger[2];         /* the counts it carries now */
+    int touched;
+    pthread_t mcu_thread;       /* runs from the player's first TX frame, mcu_len then set */
+    uint8_t mcu_tx[STANDIN_FRAME_MAX]; /* that frame or the newest since */
+    uint32_t mcu_len;
+    unsigned hold_crc, hold_deck, holds;
+    struct {                    /* hold='s fields, with each deck's last value */
+        unsigned at, len;
+        struct {
+            uint8_t value[8];
+            struct timespec sent;
+        } last[8];
+    } hold[6];
+    unsigned events_crc, events_at, events;
+    struct {                    /* events='s fields */
+        unsigned at, len;
+    } event[8];
+    int queue_crc, queue_at, queue_len, queue_count;
+    uint8_t pieces[STANDIN_PIECES][72]; /* queue='s pieces the MCU has yet to get */
+    unsigned pieces_in, pieces_out;
+    uint8_t rx[STANDIN_FRAME_MAX];
+    uint8_t answer[STANDIN_FRAME_MAX]; /* the MCU's last frame, once answered */
+    int answered;
+    uint8_t timer_status;
+    uint16_t bits_per_word;
+    uint32_t reg2, reg4;
+
+    /* gpio: the pin the last seek chose */
+    uint8_t byte0;
+    off_t pin;
+
+    /* i2creg */
+    uint8_t regs[STANDIN_FRAME_MAX];
+    unsigned nregs, reg, read_wait_us;
+};
+
+extern StandinRow standin_rows[STANDIN_MAX_ROWS];
+extern int standin_nrows;
+extern StandinDev *standin_devs[STANDIN_MAX_FD];
+
+void standin_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+void *standin_real(const char *sym);
+const StandinRow *standin_row(const char *kind);
+int standin_arg(const StandinRow *row, const char *key, char *buf, size_t len);
+unsigned long standin_arg_ul(const StandinRow *row, const char *key, unsigned long dflt);
+
+extern const StandinKind standin_framelink;
+extern const StandinKind standin_gpio;
+extern const StandinKind standin_i2creg;
+extern const StandinKind standin_console;
+extern const StandinKind standin_mem;
+extern const StandinKind standin_fbdev;
+extern const StandinKind standin_tsc;
+extern const StandinKind standin_touch;
+extern const StandinKind standin_joglcd;
+extern const StandinKind standin_rtl8309n;
+/* A GPIO input key: held low while down (a bridge's g<pin> field), and all of them let go. */
+void standin_gpio_key(unsigned pin, int down);
+void standin_gpio_release_all(void);
+/* The tablet as a touch panel's counts, for a row with tsc.c's args; the
+ * sample is { u8 pressed, pad, u16 x, u16 y }. */
+#define STANDIN_TOUCH_SAMPLE 6
+void standin_touch_start(const StandinRow *row);
+void standin_touch_sample(uint8_t *out);
+void standin_joglcd_tx(unsigned unit, const uint8_t *setup);
+
+/* Byte `at` of the frame a sub-MCU unit's link now returns; -1 while no link of that unit is open. */
+int standin_frame_byte(unsigned unit, unsigned at);
+
+/* One line back on the panel port (the lamp relay and the audio meters both
+ * publish state this way); dropped while the port is closed or not writable. */
+void standin_panel_post(const char *line);
+
+const char *standin_mailbox(const char *path, char *buf, size_t len, int *flags);
+void standin_patch_all(void);
+void standin_loading(void);
+
+#endif

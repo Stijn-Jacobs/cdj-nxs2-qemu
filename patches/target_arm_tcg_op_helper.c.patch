@@ -1,0 +1,22 @@
+diff --git a/target/arm/tcg/op_helper.c b/target/arm/tcg/op_helper.c
+index c4433be..7976755 100644
+--- a/target/arm/tcg/op_helper.c
++++ b/target/arm/tcg/op_helper.c
+@@ -787,8 +787,15 @@ uint32_t HELPER(cpsr_read)(CPUARMState *env)
+ void HELPER(cpsr_write)(CPUARMState *env, uint32_t val, uint32_t mask)
+ {
+     cpsr_write(env, val, mask, CPSRWriteByInstr);
+-    /* TODO: Not all cpsr bits are relevant to hflags.  */
+-    arm_rebuild_hflags(env);
++    /*
++     * cpsr_write() rebuilds the hflags itself when M, E or IL change; of the
++     * other CPSR bits only PAN feeds them (through the MMU index). A Linux
++     * guest's cpsid/cpsie, which change only the interrupt masks, come
++     * through here at every local_irq_disable/enable.
++     */
++    if (mask & CPSR_PAN) {
++        arm_rebuild_hflags(env);
++    }
+ }
+ 
+ /* Write the CPSR for a 32-bit exception return */

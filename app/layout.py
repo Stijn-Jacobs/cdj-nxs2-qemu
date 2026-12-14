@@ -20,8 +20,6 @@ W, H = 972, 1252
 
 LCD = (246, 110, 716, 392)              # 470 x 282: the panel's 5:3
 TOP_BLOCK = (137, 0, 835, 402)          # the gloss-black raised display panel
-LEFT_COL = (0, 52, 137, H)
-RIGHT_COL = (835, 52, W, H)
 JOG = (483, 815, 327)                   # centre x, centre y, outer radius
 JOG_RIM = 257                           # the rubber rim ends here
 JOG_TOP = 238                           # the touch-sensitive platter top
@@ -67,6 +65,8 @@ class Key:
     symbol: str = ""                    # arrow glyph drawn on the key
     font: int = 11
     keycap: str = ""                    # the host key that presses it too
+    legend: str = ""                    # "box": its label printed in an outline on it
+    thumb: tuple = ()                   # a slide switch: (stop, stops)
 
     def bounds(self):
         if self.box:

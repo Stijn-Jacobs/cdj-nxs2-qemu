@@ -1,6 +1,4 @@
 {
-  "match": "DJ-202",
-  "name": "Roland DJ-202",
   "controls": {
     "browse/encoder": {
       "also_seen": [],
@@ -154,32 +152,6 @@
       "port": "DJ-202 0",
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
-      "value_max": 127,
-      "value_min": 0
-    },
-    "deck1/knob_cc22": {
-      "also_seen": [],
-      "behaviour": "absolute",
-      "channel": 0,
-      "messages": 2,
-      "note": "unnamed per-deck knob; cc 52 moves with it (0/64, likely LSB)",
-      "number": 22,
-      "port": "DJ-202 0",
-      "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
-      "type": "cc",
-      "value_max": 127,
-      "value_min": 0
-    },
-    "deck1/knob_cc26": {
-      "also_seen": [],
-      "behaviour": "absolute",
-      "channel": 0,
-      "messages": 2,
-      "note": "unnamed per-deck knob",
-      "number": 26,
-      "port": "DJ-202 0",
-      "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
-      "type": "cc",
       "value_max": 127,
       "value_min": 0
     },
@@ -732,32 +704,6 @@
       "value_max": 127,
       "value_min": 0
     },
-    "deck2/knob_cc22": {
-      "also_seen": [],
-      "behaviour": "absolute",
-      "channel": 1,
-      "messages": 2,
-      "note": "unnamed per-deck knob; cc 52 moves with it (0/64, likely LSB)",
-      "number": 22,
-      "port": "DJ-202 0",
-      "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
-      "type": "cc",
-      "value_max": 127,
-      "value_min": 0
-    },
-    "deck2/knob_cc26": {
-      "also_seen": [],
-      "behaviour": "absolute",
-      "channel": 1,
-      "messages": 2,
-      "note": "unnamed per-deck knob",
-      "number": 26,
-      "port": "DJ-202 0",
-      "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
-      "type": "cc",
-      "value_max": 127,
-      "value_min": 0
-    },
     "deck2/load": {
       "also_seen": [],
       "behaviour": "button",
@@ -1191,6 +1137,82 @@
       "value_max": 127,
       "value_min": 0
     },
+    "mixer/ch1_eq_hi": {
+      "also_seen": [
+        "cc:0:53"
+      ],
+      "behaviour": "absolute",
+      "channel": 0,
+      "messages": 199,
+      "number": 23,
+      "port": "DJ-202 0",
+      "type": "cc",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "mixer/ch1_eq_low": {
+      "also_seen": [
+        "cc:0:55"
+      ],
+      "behaviour": "absolute",
+      "channel": 0,
+      "messages": 237,
+      "number": 25,
+      "port": "DJ-202 0",
+      "type": "cc",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "mixer/ch1_eq_mid": {
+      "also_seen": [
+        "cc:0:54"
+      ],
+      "behaviour": "absolute",
+      "channel": 0,
+      "messages": 199,
+      "number": 24,
+      "port": "DJ-202 0",
+      "type": "cc",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "mixer/ch1_fader": {
+      "also_seen": [
+        "cc:0:58"
+      ],
+      "behaviour": "absolute",
+      "channel": 0,
+      "messages": 185,
+      "number": 28,
+      "port": "DJ-202 0",
+      "type": "cc",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "mixer/ch1_filter": {
+      "also_seen": [],
+      "behaviour": "absolute",
+      "channel": 0,
+      "messages": 199,
+      "number": 26,
+      "port": "DJ-202 0",
+      "type": "cc",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "mixer/ch1_gain": {
+      "also_seen": [
+        "cc:0:52"
+      ],
+      "behaviour": "absolute",
+      "channel": 0,
+      "messages": 254,
+      "number": 22,
+      "port": "DJ-202 0",
+      "type": "cc",
+      "value_max": 127,
+      "value_min": 0
+    },
     "mixer/ch2_cue": {
       "also_seen": [],
       "behaviour": "button",
@@ -1202,6 +1224,95 @@
       "port": "DJ-202 0",
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "mixer/ch2_eq_hi": {
+      "also_seen": [
+        "cc:1:53"
+      ],
+      "behaviour": "absolute",
+      "channel": 1,
+      "messages": 199,
+      "number": 23,
+      "port": "DJ-202 0",
+      "type": "cc",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "mixer/ch2_eq_low": {
+      "also_seen": [
+        "cc:1:55"
+      ],
+      "behaviour": "absolute",
+      "channel": 1,
+      "messages": 237,
+      "number": 25,
+      "port": "DJ-202 0",
+      "type": "cc",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "mixer/ch2_eq_mid": {
+      "also_seen": [
+        "cc:1:54"
+      ],
+      "behaviour": "absolute",
+      "channel": 1,
+      "messages": 199,
+      "number": 24,
+      "port": "DJ-202 0",
+      "type": "cc",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "mixer/ch2_fader": {
+      "also_seen": [
+        "cc:1:58"
+      ],
+      "behaviour": "absolute",
+      "channel": 1,
+      "messages": 185,
+      "number": 28,
+      "port": "DJ-202 0",
+      "type": "cc",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "mixer/ch2_filter": {
+      "also_seen": [],
+      "behaviour": "absolute",
+      "channel": 1,
+      "messages": 199,
+      "number": 26,
+      "port": "DJ-202 0",
+      "type": "cc",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "mixer/ch2_gain": {
+      "also_seen": [
+        "cc:1:52"
+      ],
+      "behaviour": "absolute",
+      "channel": 1,
+      "messages": 254,
+      "number": 22,
+      "port": "DJ-202 0",
+      "type": "cc",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "mixer/crossfader": {
+      "also_seen": [
+        "cc:15:88"
+      ],
+      "behaviour": "absolute",
+      "channel": 15,
+      "messages": 114,
+      "number": 8,
+      "port": "DJ-202 0",
+      "type": "cc",
       "value_max": 127,
       "value_min": 0
     },
@@ -1222,5 +1333,7 @@
   "device": "Roland DJ-202",
   "led_output_port": "DJ-202 1",
   "led_protocol": "An LED is addressed by the SAME channel+note its button sends, on the output port: note_on velocity 127 = on, 0 = off. Verified 2026-09-18 on PLAY, CUE, pads, FX 1-3, TAP, SLIP, KEY LOCK.",
+  "match": "DJ-202",
+  "name": "Roland DJ-202",
   "note": "captured from the device by learn.py; do not hand-edit numbers, re-learn instead"
 }

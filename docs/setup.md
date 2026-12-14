@@ -1,8 +1,9 @@
 # Setup in detail
 
 The [quick start](../README.md#quick-start) covers the common path. This page has
-every step of `./setup.sh`, its options, the older players and other firmware
-versions.
+every step of `./setup.sh`, its options, what differs per player and other
+firmware versions. Setup is the same two commands for every supported player;
+where a step or an option is the CDJ-2000NXS2's alone, it says so.
 
 ## The setup steps
 
@@ -12,11 +13,19 @@ skipped when it is already done:
 1. **Prerequisites**: checks compilers, libraries and Python packages, and
    prints the exact `pacman`, `apt` or `brew` command for whatever is missing.
 2. **Build**: fetches QEMU 11.1.2, applies this project's patches and builds
-   the MAIN emulator, the display-board emulator and the DSP library, with a
-   progress line per phase and full logs in `logs/` (10–40 minutes).
-3. **Firmware**: asks for your update file (`C2KNXS2.UPD` for the CDJ-2000NXS2)
-   and turns it into the images the emulator boots, checking each against a
-   known SHA-256.
+   what your player needs, with a progress line per phase and full logs in
+   `logs/` (10–40 minutes). For the CDJ-2000NXS2 that is the MAIN emulator
+   (`qemu-system-sh4`), the display-board emulator (`qemu-system-sh4eb`) and
+   the DSP core library; for the other SH7724 and SH7763 players the MAIN
+   emulator alone; for the CDJ-850 and CDJ-350 only the big-endian emulator
+   their SH-2A MAIN runs on (see [Platforms](platforms.md)); for a
+   [Linux player](#linux-players) QEMU for its virtual machine, the guest
+   kernel and the stand-in for its devices.
+3. **Firmware**: asks for your player's update file (`C2KNXS2.UPD` for the
+   CDJ-2000NXS2; [Other players](#other-players) lists the rest) and turns it
+   into the images the emulator boots, checking each against a known SHA-256.
+   A Linux player's update is encrypted and is unpacked with the key file
+   from your own player (`--key`).
 4. **USB stick**: either a folder of your own music exported by rekordbox
    (the folder that holds `PIONEER/`), or a plain folder of music files
    (MP3, FLAC, AAC/M4A, WAV, AIFF, ALAC), which
@@ -24,11 +33,16 @@ skipped when it is already done:
    rekordbox is needed. Either way, a disk image is built from the result.
 5. **DSP module**: asks whether to build the [DSP module](dsp-module.md) now
    (about 20-40 minutes, about 2 GB of free disk while it runs; the default is
-   yes). `--skip-dsp`, or answering no, leaves it for later.
-6. **Your setup**: one deck or two, Pro DJ Link, sound, a MIDI controller;
-   saved to `cdj.conf`.
+   yes). `--skip-dsp`, or answering no, leaves it for later. The CDJ-850 and
+   CDJ-350 skip this step: their DSP56371 runs inside the machine. So do the
+   Linux players, whose sound comes from the player's own Linux.
+6. **Your setup**: on the CDJ-2000NXS2, one deck or two, Pro DJ Link, sound, a
+   MIDI controller; on a Linux player, sound and a MIDI controller where one
+   is mapped for it; saved to `cdj.conf`. The other players ask nothing here
+   (see [Other players](#other-players)).
 7. **Mods**: small on/off tweaks to how the deck behaves. Take the defaults in
    one answer or choose each (see [Mods](mods.md)); saved alongside your setup.
+   A player with no mods yet skips this step.
 
 ## On macOS
 
@@ -37,7 +51,7 @@ skipped when it is already done:
   Homebrew. `GUI_DISPLAY=sdl` and `AUDIODEV=...` choose others, as elsewhere.
 - **Pro DJ Link** runs over multicast on your network interface. The first
   time, macOS may ask whether your terminal may find devices on the local
-  network: allow it, or the two decks will not see each other.
+  network: allow it, or two decks will not see each other.
 - The DSP module compiles with Apple's clang (`gcc` on macOS is clang), and
   its profile-guided build uses clang's own with Xcode's `llvm-profdata`.
 - Python packages go into `.venv/` in this folder, since Homebrew's Python
@@ -57,28 +71,35 @@ skipped when it is already done:
 ./setup.sh --skip-dsp           leave the DSP module out (./start.sh says how to build it later)
   --model <id>                  the player (see Other players); asked when not given
   --firmware <file>             your update file for that player (re-installs the images)
+  --key <file>                  with --firmware, for an encrypted update: the key file
+                                from your own player
   --music <folder>              the rekordbox USB export to image
   --tracks <folder>             a plain folder of music to image instead, analysed by baken
-  --decks 1|2   --name <deck name>   --djlink on|off   --audio on|off
-  --controller none|<profile>|learn  --relay-port <port>
-  --build-dir <dir>             where the two QEMU build trees go
+  --decks 1|2   --name <deck name>   --djlink on|off   --relay-port <port>
+                                the "your setup" answers of the CDJ-2000NXS2
+  --audio on|off   --controller none|<profile>|learn
+                                sound and a MIDI controller (learn: CDJ-2000NXS2)
+  --build-dir <dir>             where the QEMU build trees go
 
 ./start.sh                      start what cdj.conf describes
 ./start.sh --model <id>         start that player
 ./start.sh --app | --no-app     the virtual deck app, or the plain window
-./start.sh --web [lan]          the deck in a web page as well (this PC, or the LAN)
-./start.sh --service | --no-service   boot into SERVICE MODE or not
-./start.sh stop                 stop a running rig from another shell
+./start.sh --web [lan]          the deck in a web page as well, this PC or the LAN (CDJ-2000NXS2)
+./start.sh --service | --no-service   boot into SERVICE MODE or not (CDJ-2000NXS2)
+./start.sh --net                a network card to the internet
+./start.sh stop                 stop the running decks from another shell
 ./start.sh --dry-run            show what would be started
-./build.sh [source|patches|main|display|dsp]   one build phase at a time
+./build.sh [source|patches|main|display|dsp|vm|linux]   one build phase at a time
 ```
 
 ## Other players
 
-The XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-900,
-CDJ-2000, CDJ-850 and CDJ-350 start from the same two commands with `--model`; plain `./setup.sh`
-also asks which player you want (Enter keeps the CDJ-2000NXS2). Pass the
-update file as `--firmware`:
+Besides the [Linux players](#linux-players) below, every supported player is an
+SH player, from one of the three families in [Platforms](platforms.md). The
+XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-900, CDJ-2000,
+CDJ-850 and CDJ-350 start from the same two commands with `--model`; plain
+`./setup.sh` also asks which player you want (Enter keeps the CDJ-2000NXS2).
+Pass the update file as `--firmware`:
 
 | `--model` | update file | firmware |
 |---|---|---|
@@ -98,24 +119,83 @@ update file as `--firmware`:
 ```
 
 Setup stores the player in `cdj.conf`, so `./start.sh` alone starts it from
-then on. An older player gets the build, firmware, USB and mods steps and opens
-one window with your stick. Setup asks nothing about decks for it, but
-`CDJ_DECKS=2` and `CDJ_DJLINK=1` in `cdj.conf` start two of them on one Pro DJ
-Link network, and `./start.sh --app` draws a single one in the virtual deck app.
-MIDI controllers are a CDJ-2000NXS2 feature and are skipped. The CDJ-2000,
-CDJ-900, CDJ-2000NXS, XDJ-1000, XDJ-1000MK2, XDJ-700 and CDJ-900NXS also get
-the DSP module step; the CDJ-850 and CDJ-350 run their DSP56371 inside the
-machine and build only the big-endian emulator their SH-2A MAIN runs on. Which
-players exist is whatever has a profile in `models/`.
+then on. Each of these players runs as one emulator (the `deck` launch in
+[Platforms](platforms.md)) and gets the build, firmware, USB and mods steps,
+then opens one window with your stick. Setup asks nothing about decks for it,
+but `CDJ_DECKS=2` and `CDJ_DJLINK=1` in `cdj.conf` start two of them on one Pro
+DJ Link network (not on the CDJ-850 or CDJ-350, which have no Pro DJ Link), and
+`./start.sh --app` draws a single one in the virtual deck app. MIDI
+controllers, the web page and SERVICE MODE are CDJ-2000NXS2 features and are
+skipped. The SH7724 and SH7763 players also get the DSP module step; the
+CDJ-850 and CDJ-350 run their DSP56371 inside the machine and build only the
+big-endian emulator their SH-2A MAIN runs on. Which players exist is whatever
+has a profile in `models/`.
 
-The keys each older player has so far are listed under
-[Keyboard](using-the-deck.md#keyboard).
+<a id="linux-players"></a>
+
+### Linux players
+
+A Linux player (see [Platforms](platforms.md#linux-players)) sets up with the
+same two commands, the XDJ-AZ for example:
+
+```sh
+./setup.sh --model xdjaz --firmware path/to/XDJAZv200.UPD --key path/to/your.key
+./start.sh --model xdjaz
+```
+
+Their updates are encrypted: `--key` takes the key file from your own player.
+Setup reads it only while it unpacks the update, and never copies or stores
+it.
+
+`./start.sh --net` gives the player a network card behind QEMU's NAT, so it
+reaches the internet for its online features.
+
+Step 2 builds three things instead of the SH emulators: the virtual machine's
+QEMU (`qemu-system-aarch64`, or `qemu-system-arm` for the i.MX6 players) from
+the same QEMU source, the guest kernel (kernel.org's Linux 6.12, with
+the configuration in `linux/kernel/`), and the stand-in for the player's
+devices (`linux/standin/`, with zig). The packaged program brings all three
+prebuilt. On first start the player gets a 16 GB eMMC image in its firmware
+folder, which takes only the disk space the player writes to it.
+
+| host | the virtual machine | the kernel and stand-in build needs |
+|---|---|---|
+| Windows | emulated CPU (TCG); GTK window; sound through SDL (WASAPI) | in MSYS2: `pacman -S --needed clang lld llvm gcc bc`. The kernel source has names that differ only in case, so it is built in a case-sensitive folder on NTFS, which setup makes |
+| macOS, Apple silicon | the host CPU (HVF) for the arm64 players, the emulated CPU (TCG) for the 32-bit i.MX6 ones; Cocoa window; Core Audio | `brew install llvm lld make`. The kernel is built on a case-sensitive disk image in the build folder |
+| macOS, Intel | emulated CPU (TCG); otherwise as above | as above |
+| Linux, arm64 | the host CPU (KVM, when you may open `/dev/kvm`) for the arm64 players, TCG for the i.MX6 ones | `gcc-aarch64-linux-gnu flex bison bc`; for an i.MX6 player (32-bit arm, `MODEL_GUEST_ARCH=arm`) `gcc-arm-linux-gnueabihf` in place of the first |
+| Linux, x86-64 | emulated CPU (TCG); GTK window; PulseAudio or PipeWire | as above |
+
+On Windows and macOS clang builds both guest arches. `setup.sh` checks these
+in step 1 and prints the command for what is missing. It also fetches zig
+from ziglang.org into `tools/zig/` when there is no zig on PATH. The kernel's
+build folder is `~/linux-build`, or `linux-build` in the folder `--build-dir`
+names (`LINUX_BUILD` sets it outright); it takes about 3.5 GB, and setup
+checks that its disk has room for it before the build starts. After a pull
+that changed `linux/`, `./setup.sh` and `./start.sh` rebuild what changed: the
+stand-in takes seconds, and the kernel is rebuilt only when its version or
+configuration moved.
+
+Unlike the USB stick (see [Limits](../README.md#limits)), the eMMC image keeps
+what the player writes there, its track caches among it, from one run to the
+next. 
+To take a Linux player off again, delete what setup and start made for it:
+its firmware folder (`extract/<id>/`, with the unpacked root file system, the
+`guest-initrd.cpio` start rebuilds each time and the eMMC image, up to 16 GB
+once the player has filled it), the guest kernel and stand-in in
+`extract/linux/<arch>/` once no player of that arch is left, and the kernel's
+build folder (`~/linux-build`, about 3.5 GB, which the guest kernel does not
+need once it is built).
 
 ## Another firmware version, or a modded update
 
-Setup refuses an update file that is not the supported version (1.87 for the
-CDJ-2000NXS2, the table above for the others). To try
-another version, or an update that was already modded, add `--any-firmware`:
+A Linux player takes any official firmware you bring: the version in the table
+is the one we test, and a different one is unpacked and run with a warning.
+
+An SH player is pinned: setup refuses an update file that is not the supported
+version (1.87 for the CDJ-2000NXS2, the table above for the others). To try
+another version, or an update that was already modded, add `--any-firmware`
+(it also forces another version onto an SH player):
 
 ```sh
 ./setup.sh --firmware path/to/C2KNXS2.UPD --any-firmware
@@ -138,9 +218,9 @@ start names it.
 
 Some things have no way to be looked up and are switched off for any other
 firmware, and the start-up list says so: the log and trace taps and the play-key
-holds of the lab runs, the native `memcmp`/`strlen`/`memcpy` speed-ups (the
+holds of the test rig, the native `memcmp`/`strlen`/`memcpy` speed-ups (the
 machine runs the firmware's own code, which is slower), the display board's
-idle-loop halt when the display firmware differs, and on the older players
+idle-loop halt when the display firmware differs, and on the other players
 the DSP idle-loop skip and the status-register seed (and the DSP module is not
 built). The DSP module of the CDJ-2000NXS2 is built from the installed
 firmware itself, so it follows.

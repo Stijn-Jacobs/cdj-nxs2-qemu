@@ -596,6 +596,10 @@ bool cdj_c6x_link_rx(CdjDma1State *s, unsigned ch, uint32_t dar,
                             unsigned dm, uint32_t count, uint32_t *dar_out);
 bool cdj_c6x_link_tx(CdjDma1State *s, unsigned ch, uint32_t sar,
                             unsigned sm, uint32_t count, uint32_t *sar_out);
+uint8_t *cdj_c6x_ram(uint32_t addr, unsigned size);
+bool cdj_c6x_pacing(CdjC6x *c);
+void cdj_c6x_link_kick(void);
+void cdj_c6x_kick_bh(void *opaque);
 void cdj_mprof_arm(void);
 void cdj_c6x_init(void);
 void cdj_dma1_run(CdjDma1State *s, unsigned ch);

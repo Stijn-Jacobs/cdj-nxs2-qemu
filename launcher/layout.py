@@ -117,7 +117,7 @@ class Layout:
         zig_cache = os.path.join(self.jit_cache, "zig-cache")
         return {"MAIN_QEMU": main, "GUI_QEMU": gui,
                 "C66X_JIT_PYTHON": host.native(os.path.realpath(sys.executable)),
-                "C66X_JIT_GEN": host.native(os.path.join(c6x, "tools", "c14_jitgen.py")),
+                "C66X_JIT_GEN": host.native(os.path.join(c6x, "tools", "dsp_jitgen.py")),
                 "C66X_JIT_LIB": host.native(os.path.join(self.runtime, "qemu", "libc66x.so")),
                 "C66X_JIT_CC": shlex.join(cc),
                 # zig keeps its build cache in the user's profile by default.

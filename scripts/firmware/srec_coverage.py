@@ -6,7 +6,7 @@ srec.py pre-fills the image with 0xFF; any region the S-records do not write
 stays 0xFF and will be mistaken for data. This rebuilds the image alongside a
 coverage bitmap and reports only the regions that actually came from the file.
 """
-import sys, os, re, collections, math
+import sys, os, collections, math
 
 SREC_ADDR_BYTES = {'0': 2, '1': 2, '2': 3, '3': 4, '5': 2, '7': 4, '8': 3, '9': 2}
 

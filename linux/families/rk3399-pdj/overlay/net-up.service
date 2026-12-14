@@ -1,0 +1,12 @@
+[Unit]
+Description=NAT interface for the player's online features
+DefaultDependencies=no
+Before=@PLAYER_UNIT@
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/cdj/net-up.sh
+
+[Install]
+WantedBy=sysinit.target

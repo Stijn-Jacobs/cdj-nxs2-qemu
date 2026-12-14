@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Start the decks the way setup configured them (cdj.conf): one or two
-CDJ-2000NXS2 windows, the controller relay and, if you chose a MIDI
-controller, the bridge. Ctrl-C stops everything.
+"""Start the player the way setup configured it (cdj.conf): one or two
+CDJ-2000NXS2 windows with the controller relay, an older player's window, or
+a Linux player's virtual machine, and, if you chose a MIDI controller, the
+bridge. Ctrl-C stops everything.
 
   usage: ./start.sh             start
          ./start.sh --model <id>   start that player (cdj2000nxs2, the default,
-                                 or an older one: see models/); setup.sh
-                                 stores the one you chose in cdj.conf
+                                 an older one, or a Linux player: see models/);
+                                 setup.sh stores the one you chose in cdj.conf
          ./start.sh --app       start with the virtual deck app as the window
-                                 (every player that has a face in app/faces/; a player
+                                 (every player that has a face in players/; a player
                                  without one keeps its plain window)
          ./start.sh --web [lan] serve the deck as a web page as well: on this
                                  PC only, or with "lan" on its LAN address with
@@ -17,10 +18,14 @@ controller, the bridge. Ctrl-C stops everything.
          ./start.sh --service   boot into the service manual's SERVICE MODE
                                  screen instead of the player (see "Service
                                  mode" in docs/using-the-deck.md)
-         ./start.sh stop        stop a running rig from another shell
+         ./start.sh --net       give the player a network card to the
+                                 internet, for its online features (the
+                                 RK3399 Linux players)
+         ./start.sh stop        stop the running players from another shell
          ./start.sh --dry-run   show what would be started
   env:   every knob of scripts/run/rig.sh still works (AUDIODEV=, NOSOUND=1,
-         GUI_DISPLAY=, PRIO=, TBFAST=0, ...).
+         GUI_DISPLAY=, PRIO=, TBFAST=0, ...). CDJ_MCU=0 starts an XDJ-AZ
+         without its deck microcontrollers' own firmware.
 """
 
 import glob
@@ -34,7 +39,7 @@ import subprocess
 import sys
 import time
 
-from . import chain, conf, deck, dsp_module, firmware, host, model, mods, sites
+from . import chain, conf, deck, dsp_module, firmware, host, model, mods, setup, sites, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout
@@ -130,33 +135,92 @@ def _stale_builds(lay, env):
     return [line for line in out.splitlines() if line.strip()]
 
 
-def _offer_rebuild(lay, env, dry):
+def _rebuild_if_stale(lay, env, dry, guest_arch=""):
     """The boards and patches are compiled into the QEMU binaries, so after a
-    pull that changed them the decks would run the old code. Offers the
-    rebuild; False only when one ran and failed. STALE_CHECK=0 skips it."""
+    pull that changed them the decks would run the old code; a Linux player's
+    (guest_arch) guest kernel and stand-in likewise. Rebuilds automatically
+    when the source has changed since the last build, so a stale build never
+    runs silently. False only when the rebuild ran and failed. STALE_CHECK=0
+    skips the check."""
     if env.get("STALE_CHECK", "1") != "1":
         return True
-    stale = _stale_builds(lay, env)
+    stale = vm.stale_guest(lay, guest_arch) if guest_arch else _stale_builds(lay, env)
     if not stale:
         return True
+    phases, shown = ["main", "display"], "./build.sh main display"
+    if guest_arch:
+        env = dict(env, GUEST_ARCH=guest_arch, LINUX_BUILD=setup.linux_build())
+        phases, shown = ["linux"], "GUEST_ARCH=%s ./build.sh linux" % guest_arch
     say("the emulator's source has changed since it was last built:")
     for s in stale:
         say("    " + s)
-    ans = None
-    if not dry and stdin_is_tty():
-        # MSYS reports /dev/null as a terminal, so the prompt can still hit EOF.
-        try:
-            ans = input("rebuild now (a few minutes)? [Y/n] ").strip() or "y"
-        except EOFError:
-            print()
-    if ans is None:
-        say("run ./build.sh main display to pick the changes up")
-    elif ans[:1] in "Yy":
-        return subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh")),
-                               "main", "display"], env=env).returncode == 0
-    else:
-        say("starting the old build (./build.sh main display rebuilds it)")
-    return True
+    if dry:
+        say("%s would run to pick the changes up" % shown)
+        return True
+    say("rebuilding now (%s), or set STALE_CHECK=0 to start the old build:" % (
+        "10-30 min" if any(p.endswith("/Image") for p in stale) else "a few minutes"))
+    return subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh"))] + phases,
+                          env=env).returncode == 0
+
+
+def _net_backend_ok(qemu):
+    """True when this QEMU has the 'user' (slirp) netdev that --net needs. A vm
+    QEMU built without libslirp lists no 'user' backend."""
+    try:
+        out = subprocess.run([qemu, "-netdev", "help"], capture_output=True, text=True)
+    except OSError:
+        return False
+    return "user" in (out.stdout + out.stderr).split()
+
+
+_LIBSLIRP_HINT = ("install libslirp (macOS: brew install libslirp; "
+                  "Debian/Ubuntu: apt install libslirp-dev) and retry, or start without --net; "
+                  "MSYS2's MINGW64 has no libslirp, so on Windows --net is not available yet")
+
+
+def _ensure_net_backend(lay, player, env, dry):
+    """--net puts the player behind QEMU's 'user' (slirp) NAT. A vm QEMU built
+    before libslirp was required has no such backend; rebuild it (./build.sh vm)
+    and re-check. False when it is still missing (libslirp absent)."""
+    if dry:
+        return True
+    qemu = vm.qemu_binary(lay, player.guest_arch, env)
+    if qemu and _net_backend_ok(qemu):
+        return True
+    if lay.packaged:
+        chain.err("--net does not work in this package: its QEMU was built without libslirp (MSYS2 has none for "
+                  "Windows); start without --net")
+        return False
+    say("the virtual machine's QEMU has no 'user' network backend, which --net needs; rebuilding it")
+    if subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh")), "vm"],
+                      env=env).returncode != 0:
+        chain.err("the vm QEMU build failed; " + _LIBSLIRP_HINT)
+        return False
+    qemu = vm.qemu_binary(lay, player.guest_arch, env)
+    if qemu and _net_backend_ok(qemu):
+        return True
+    chain.err("the rebuilt QEMU still has no 'user' backend; " + _LIBSLIRP_HINT)
+    return False
+
+
+def _finish_setup(lay, player, missing, dry, named):
+    """Says what setup has not made for the player yet (setup.gaps) and, at a
+    terminal, offers to run setup now: True once it has made everything.
+    `named`: the player came from --model rather than cdj.conf."""
+    chain.err("the %s is not set up yet: it still needs %s. Run ./setup.sh to finish it."
+              % (player.title, setup.describe(player, missing)))
+    if not named and "build" in missing and len(missing.get("firmware", ())) == len(player.images):
+        chain.err("(cdj.conf names the %s; for another player: ./setup.sh --model <id>)" % player.title)
+    if dry or not stdin_is_tty():
+        return False
+    try:
+        ans = input("run ./setup.sh now? [Y/n] ").strip() or "y"
+    except EOFError:
+        print()
+        return False
+    if ans[:1] not in "Yy" or setup.main(["--model", player.id], start_after=False) != 0:
+        return False
+    return not setup.gaps(lay, player, setup.start_env(conf.load(lay.conf)))
 
 
 def _offer_faster_module(lay, player, env, dry):
@@ -190,6 +254,14 @@ def stop(lay):
     deadline = time.time() + 75
     while any(os.path.exists(f) for f in requests) and time.time() < deadline:
         time.sleep(0.5)
+    # A Linux player's QEMU is a stock one, so only the one start ran is ended.
+    for f in glob.glob(os.path.join(lay.tmp, "cdj-vm-*.pid")):
+        try:
+            with open(f) as pid:
+                os.kill(int(pid.read()), signal.SIGTERM)
+        except (OSError, ValueError):
+            pass
+        chain.remove(f)
     if host.is_windows():
         subprocess.run(["taskkill", "/F", "/IM", "qemu-system-sh4.exe", "/IM", "qemu-system-sh4eb.exe"],
                        capture_output=True)
@@ -201,7 +273,7 @@ def stop(lay):
 
 
 def main(argv):
-    dry, app, service, model_id, web = False, None, None, "", ""
+    dry, app, service, model_id, web, net = False, None, None, "", "", False
     args = iter(argv)
     for a in args:
         if a == "stop":
@@ -220,6 +292,8 @@ def main(argv):
             service = True
         elif a == "--no-service":
             service = False
+        elif a == "--net":
+            net = True
         elif a == "--model":
             model_id = next(args, "")
             if not model_id:
@@ -243,18 +317,50 @@ def main(argv):
     except model.ModelError as e:
         chain.err(str(e))
         return 2
+    missing = setup.gaps(lay, player, setup.start_env(values))
+    if ((player.supports("stick_folder") and nonempty(os.environ, "MEDIA_MODE", "img") != "img")
+            or (player.supports("stick_image") and os.environ.get("MEDIA_IMG_SRC"))):
+        missing.pop("stick", None)
+    if missing:
+        return main(argv) if _finish_setup(lay, player, missing, dry, bool(model_id)) else 1
+    flags = _leave_out_unsupported(player, c, {"app": app, "web": web, "service": service, "net": net})
+    app, web, service, net = flags["app"], flags["web"], flags["service"], flags["net"]
+    left_off = mods.left_off(lay, player.id, c, os.environ)
+    if left_off:
+        say("not made for the %s, so left off: %s (docs/mods.md)" % (player.title, ", ".join(m.key for m in left_off)))
+    if app and not player.is_rig and not player.app_face:
+        say("the virtual deck app has no face for the %s yet; starting its plain window" % player.title)
     differ = firmware.differing_images(model.extract_dir(lay, player), player)
-    off = sites.find(lay, player).switched_off(player)
+    off = [] if player.is_linux else sites.find(lay, player).switched_off(player)
     if differ or off:
         chain.warn_banner("The installed firmware is not the supported update (unsupported, may not boot):",
                           *(["Not the v%s images: %s" % (player.fw_version, " ".join(differ))] if differ else []),
                           *(["Switched off for it:"] + ["  - " + line for line in off] if off else []))
+    if player.launch == "vm":
+        env = dict(os.environ)
+        env.update(DJLINK=c["CDJ_DJLINK"], GROUP=c["CDJ_GROUP"])
+        if c["CDJ_AUDIO"] != "1":
+            env["NOSOUND"] = "1"
+        for k in ("QEMU_BUILD", "CDJ_CABINET"):
+            if c[k]:
+                env[k] = c[k]
+        mods.apply(mods.load(lay, player.id), c, env)
+        if not _rebuild_if_stale(lay, env, dry, player.guest_arch):
+            return 1
+        if net and not _ensure_net_backend(lay, player, env, dry):
+            return 1
+        use_app = (c["CDJ_APP"] == "1" if app is None else app) and bool(player.app_face)
+        app_cmd = _face_app(lay, c, player, env) if use_app else []
+        if app_cmd is None:
+            return 1
+        bridge = _vm_bridge(lay, player, c)
+        if bridge and app_cmd:
+            # The panel port takes one client at a time.
+            say("the virtual deck app drives the %s's panel, so the controller bridge stays off" % player.title)
+            bridge = None
+        return vm.start(player, env, dry, bridge, app_cmd, net)
     if not player.is_rig:
-        if app and not player.app_face:
-            say("the virtual deck app has no face for the %s yet; starting its plain window" % player.title)
         use_app = c["CDJ_APP"] == "1" if app is None else app
-        if web:
-            say("the web deck draws the NXS2 only so far; starting the %s without it" % player.title)
         return _start_deck(lay, player, c, dry, use_app and bool(player.app_face))
     if app is None:
         # The packaged program's window is the virtual deck app unless the
@@ -311,19 +417,9 @@ def main(argv):
         env["PLAYERNO"] = nonempty(env, "PLAYERNO", "%N%")
     launch = chain.script_argv("live_linked" if decks == "2" else "live", [c["CDJ_NAME"], decks])
 
-    if not _offer_rebuild(lay, env, dry):
+    if not _rebuild_if_stale(lay, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
-    missing = [f for f in ("main_unpacked.bin", "gui_unpacked.bin", "flash.bin")
-               if not os.path.isfile(os.path.join(model.extract_dir(lay, player), f))]
-    if missing:
-        chain.err("missing firmware images: %s -- run ./setup.sh --firmware <%s>"
-                  % (" ".join(player.extract + "/" + f for f in missing), player.upd[0]))
-        return 1
-    if nonempty(env, "MEDIA_MODE", "img") == "img" and not env.get("MEDIA_IMG_SRC") \
-            and not os.path.isfile(lay.usb_image):
-        chain.err("no USB image yet -- run ./setup.sh --music <your rekordbox USB folder>")
-        return 1
 
     # The virtual deck app (app/virtual_deck.py) and the web deck
     # (app/web_deck.py) replace the display board's QEMU window: each deck's
@@ -351,17 +447,11 @@ def main(argv):
         if player.app_face:
             app_cmd += ["--model", player.app_face]
 
-    # The bridge runs on the Python setup recorded: on Windows a native one.
     bridge = []
-    if c["CDJ_CONTROLLER"] != "none":
-        py = _python_cmd(c["CDJ_MIDI_PYTHON"], host.python_argv() if lay.packaged else ())
-        if not py:
-            say("controller '%s' is configured but the Python with mido +" % c["CDJ_CONTROLLER"])
-            say("python-rtmidi (%s) is not there; starting" % (c["CDJ_MIDI_PYTHON"] or "none recorded"))
-            say("without it (install them, then ./setup.sh)")
-        else:
-            bridge = py + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"],
-                           "--relay", "127.0.0.1:" + env["RELAY_PORT"], "--prefix", c["CDJ_NAME"]]
+    py = _midi_python(lay, c) if c["CDJ_CONTROLLER"] != "none" else []
+    if py:
+        bridge = py + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"],
+                       "--relay", "127.0.0.1:" + env["RELAY_PORT"], "--prefix", c["CDJ_NAME"]]
 
     say("decks: %s (%s)   Pro DJ Link: %s   sound: %s   controller: %s   window: %s%s" % (
         decks, c["CDJ_NAME"], "on " + env["GROUP"] if env["DJLINK"] == "1" else "off",
@@ -385,6 +475,69 @@ def main(argv):
     return run(lay, env, launch, bridge, app_cmd, web_cmd)
 
 
+# How start leaves out a feature the player does not support: the cdj.conf
+# keys it resets and the environment knobs it drops (a flag is cleared).
+_CONF_OFF = {"two_decks": {"CDJ_DECKS": "1"}, "djlink": {"CDJ_DJLINK": "0"}, "app": {"CDJ_APP": "0"},
+             "service": {"CDJ_SERVICE": "0"}, "midi": {"CDJ_CONTROLLER": "none"}}
+_KNOBS_OFF = {"service": ("SERVICE",), "snapshot": ("SNAPSHOT",), "stick_image": ("MEDIA_IMG_SRC", "MEDIA_IMG_SRC2"),
+              "stick_folder": ("MEDIA_MODE",), "prio": ("PRIO",)}
+
+
+def _leave_out_unsupported(player, c, flags):
+    """Says, one line each, which model.FEATURES this start is asked for (by
+    cdj.conf `c`, the flags {app, web, service, net} or the environment) that
+    the player does not support, and leaves them out. Returns the flags."""
+    env = os.environ
+    asked = {"two_decks": c["CDJ_DECKS"] == "2", "djlink": c["CDJ_DJLINK"] == "1",
+             "app": c["CDJ_APP"] == "1" if flags["app"] is None else flags["app"],
+             "web": bool(flags["web"]),
+             "service": (c["CDJ_SERVICE"] == "1" or env.get("SERVICE") == "1") if flags["service"] is None
+             else flags["service"],
+             "net": flags["net"],
+             "midi": c["CDJ_CONTROLLER"] != "none", "snapshot": bool(env.get("SNAPSHOT")),
+             "stick_image": bool(env.get("MEDIA_IMG_SRC") or env.get("MEDIA_IMG_SRC2")),
+             "stick_folder": nonempty(env, "MEDIA_MODE", "img") != "img", "prio": bool(env.get("PRIO"))}
+    for feature in model.FEATURES:
+        if asked[feature] and not player.supports(feature):
+            say("%s is not supported on the %s; starting without it" % (model.FEATURES[feature], player.title))
+            c.update(_CONF_OFF.get(feature, {}))
+            for knob in _KNOBS_OFF.get(feature, ()):
+                env.pop(knob, None)
+            if feature in flags:
+                flags[feature] = False
+    return flags
+
+
+def _midi_python(lay, c):
+    """The Python the controller bridge runs on, the one setup recorded (on
+    Windows a native one), or [] once it has said that it is missing."""
+    py = _python_cmd(c["CDJ_MIDI_PYTHON"], host.python_argv() if lay.packaged else ())
+    if not py:
+        say("controller '%s' is configured but the Python with mido +" % c["CDJ_CONTROLLER"])
+        say("python-rtmidi (%s) is not there; starting" % (c["CDJ_MIDI_PYTHON"] or "none recorded"))
+        say("without it (install them, then ./setup.sh)")
+    return py
+
+
+def _vm_bridge(lay, player, c):
+    """The controller bridge's command for a Linux player, which takes its
+    lines on the player's panel port (vm.start adds it), or None."""
+    if c["CDJ_CONTROLLER"] == "none":
+        if glob.glob(os.path.join(lay.emu, "midi", "mappings", "*-%s.json" % player.id)):
+            say("a MIDI controller can play the %s: ./setup.sh --reconfigure sets one up, or run" % player.title)
+            say("midi/bridge.py --mapping <controller>-%s --relay 127.0.0.1:<the panel port below>" % player.id)
+        return None
+    mapping = vm.mapping(lay, player, c["CDJ_CONTROLLER"])
+    if not mapping:
+        say("controller '%s' has no mapping for the %s; starting without it" % (c["CDJ_CONTROLLER"], player.title))
+        return None
+    py = _midi_python(lay, c)
+    if not py:
+        return None
+    return py + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"],
+                 "--mapping", mapping]
+
+
 def _start_deck(lay, player, c, dry, app=False):
     """An older player: one window, none of the NXS2 rig around it. With the
     app, its screen goes to a VNC server and the app draws the player around
@@ -400,7 +553,7 @@ def _start_deck(lay, player, c, dry, app=False):
     mods.apply(mods.load(lay, player.id), c, env)
     if c["CDJ_AUDIO"] != "1":
         env["NOSOUND"] = "1"
-    if not _offer_rebuild(lay, env, dry):
+    if not _rebuild_if_stale(lay, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
     decks = 2 if c["CDJ_DECKS"] == "2" else 1
@@ -410,23 +563,33 @@ def _start_deck(lay, player, c, dry, app=False):
         app = False
     app_cmd = []
     if app:
-        app_py = _app_python(lay, c)
-        if app_py is None:
+        app_cmd = _face_app(lay, c, player, env)
+        if app_cmd is None:
             return 1
-        vnc_want = int(nonempty(env, "CDJ_APP_VNC_BASE", "5920"))
-        vnc_base = host.pick_port_block(vnc_want, 1)
-        if vnc_base != vnc_want:
-            say("TCP %d+ is reserved or in use here; the deck app's VNC screen uses %d+ instead" % (
-                vnc_want, vnc_base))
-        env["GUI_DISPLAY"] = "vnc=127.0.0.1:%d" % (vnc_base + 1 - 5900)
         env["CDJ_PANEL_KEYSOCK"] = nonempty(env, "CDJ_PANEL_KEYSOCK", str(host.pick_udp_port(deck.PANEL_KEY_PORT)))
         env["CDJ_PANEL_STATESOCK"] = nonempty(env, "CDJ_PANEL_STATESOCK",
                                               str(host.pick_udp_port(deck.PANEL_STATE_PORT)))
-        env["CDJ_APP_LOG"] = env.get("CDJ_APP_LOG") or os.path.join(lay.logs, "app.log")
-        app_cmd = app_py + [os.path.join(lay.emu, "app", "virtual_deck.py"), "--model", player.app_face,
-                            "--decks", "1", "--prefix", c["CDJ_NAME"], "--vnc-base", str(vnc_base),
-                            "--panel-port", env["CDJ_PANEL_KEYSOCK"], "--state-port", env["CDJ_PANEL_STATESOCK"]]
+        app_cmd += ["--panel-port", env["CDJ_PANEL_KEYSOCK"], "--state-port", env["CDJ_PANEL_STATESOCK"]]
     return deck.start(player, env, dry, app_cmd, decks)
+
+
+def _face_app(lay, c, player, env):
+    """The virtual deck app's command for a player with a face file, with the
+    player's screen moved to a VNC server on loopback (GUI_DISPLAY in env);
+    the caller adds where the app finds the panel. None once it has said what
+    the app's Python lacks."""
+    app_py = _app_python(lay, c)
+    if app_py is None:
+        return None
+    vnc_want = int(nonempty(env, "CDJ_APP_VNC_BASE", "5920"))
+    vnc_base = host.pick_port_block(vnc_want, 1)
+    if vnc_base != vnc_want:
+        say("TCP %d+ is reserved or in use here; the deck app's VNC screen uses %d+ instead" % (
+            vnc_want, vnc_base))
+    env["GUI_DISPLAY"] = "vnc=127.0.0.1:%d" % (vnc_base + 1 - 5900)
+    env["CDJ_APP_LOG"] = env.get("CDJ_APP_LOG") or os.path.join(lay.logs, "app.log")
+    return app_py + [os.path.join(lay.emu, "app", "virtual_deck.py"), "--model", player.app_face,
+                     "--decks", "1", "--prefix", c["CDJ_NAME"], "--vnc-base", str(vnc_base)]
 
 
 def _shown(argv):

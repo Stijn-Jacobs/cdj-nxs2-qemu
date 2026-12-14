@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * C66x core internals shared by the core (c66x_*.c) and the compiled regions that
- * the block compiler (tools/c14_jitgen.py) generates: the core struct and the
+ * the block compiler (tools/dsp_jitgen.py) generates: the core struct and the
  * few constants a generated region reads. A region is built against this exact
  * header; C66X_JIT_ABI changes whenever the struct does, and the loader refuses
  * a region built for another ABI.
@@ -44,7 +44,7 @@ typedef struct c66x_jit_region c66x_jit_region;
 
 /* Writes an instruction scheduled, captured instead of queued: a region runs
  * the interpreter's own handler for instructions it has no native form for and
- * lands the writes itself (tools/c14_jitgen.py knows their shape statically). */
+ * lands the writes itself (tools/dsp_jitgen.py knows their shape statically). */
 #define C66X_JIT_CAP 16
 typedef struct c66x_jit_cap {
     unsigned n;
@@ -258,7 +258,7 @@ struct c66x_core {
     /* compiled regions */
     const struct c66x_jit_api *api;
     uint64_t code_gen;              /* bumped when decoded code is dropped */
-    uint64_t jit_exit[16];          /* region exits by reason (tools/c14_jitgen.py EXIT_*) */
+    uint64_t jit_exit[16];          /* region exits by reason (tools/dsp_jitgen.py EXIT_*) */
     c66x_jit_cap *jit_cap;          /* non-NULL: sched() captures instead of queueing */
     uint8_t  jit_committed;         /* a region returned after this cycle's commit */
     /* A compiled state handed from one generated function to another: the
@@ -437,6 +437,28 @@ static inline int irq_possible(const c66x_core *c)
 {
     uint32_t reachable = (c->cr[CR_TSR] & TSR_GIE) ? 0xfff0u | IER_NMIE : IER_NMIE;
     return (c->ifr & c->cr[CR_IER] & reachable) != 0;
+}
+
+/* A register as read at E<cyc>: the writes that land before then. The C67x
+ * double-precision units read a source pair's high word late (ADDDP/SUBDP at
+ * E2, MPYDP at E2-E4), and compiled code issues them one cycle before that word
+ * is written: an XDJ-AZ mixer biquad feeds an ADDDP result to an MPYDP issued
+ * at the ADDDP's E7, and diverges if the old high word is used. */
+static inline uint32_t c66x_late_read(const c66x_core *c, unsigned reg, unsigned cyc)
+{
+    uint32_t val = c->reg[reg];
+
+    for (unsigned ahead = 0; ahead + 2 <= cyc; ahead++) {
+        unsigned s = wq_slot(c, (int)ahead);
+        for (unsigned i = 0; i < c->wqn[s]; i++)
+            if (c->wq[s][i].kind == WK_REG && c->wq[s][i].idx == reg)
+                val = c->wq[s][i].val;
+        if (ahead == 0)
+            for (unsigned i = 0; i < c->imm_n; i++)
+                if (c->imm[i].kind == WK_REG && c->imm[i].idx == reg)
+                    val = c->imm[i].val;
+    }
+    return val;
 }
 
 /* A region's commit of the ring slot landing now, for writes scheduled before

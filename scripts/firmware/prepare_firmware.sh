@@ -26,8 +26,8 @@
 #              (the CDJ-2000) the folder holding them
 #   --model    a profile in models/ (default: $CDJ_MODEL, else cdj2000nxs2)
 #   outdir     must not exist yet, or be empty; default: a new mktemp dir.
-#              It may not be the repository root or lie inside its extract/,
-#              fw/ or notes/ -- use --install for that.
+#              It may not be the repository root or lie inside its extract/
+#              or fw/ -- use --install for that.
 #   PYTHON=    interpreter to use (default: the one running the launcher).
 #              Only the standard library is needed.
 #

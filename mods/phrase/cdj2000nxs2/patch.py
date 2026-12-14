@@ -2,8 +2,7 @@
 """phrase on the CDJ-2000NXS2: two MAIN routines (1.87) that read the track's
 PSSI and put it into the overview payload, and the display routine (1.81) that
 draws the band."""
-from players.cdj2000nxs2 import (FREE, MALLOC, MEMSET, OVERVIEW_PUBLISH, OVERVIEW_SLOT,
-                                 PREVIEW_READ, TAG_FETCH)
+from players.cdj2000nxs2.firmware import FREE, MALLOC, MEMSET, OVERVIEW_PUBLISH, OVERVIEW_SLOT, PREVIEW_READ, TAG_FETCH
 from sigpatch import Anchor, FreeEnd, Mod
 
 # The display mod's merge point and the context around it (see its entry below).

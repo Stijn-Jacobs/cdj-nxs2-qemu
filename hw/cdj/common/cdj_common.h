@@ -124,6 +124,10 @@ void cdj_unimp(const char *name, hwaddr addr, hwaddr size);
 void cdj_ccn_init(MemoryRegion *sysmem, SuperHCPU *cpu);
 void cdj_tmu_init(MemoryRegion *sysmem, hwaddr base,
                   qemu_irq ch0, qemu_irq ch1, qemu_irq ch2);
+/* Two TMU blocks (SH7724: TMU0 and TMU1), tuni[] their six underflow
+ * lines in order, each counted for the exit report as "TMUn TUNIm". */
+void cdj_tmu_pair_init(MemoryRegion *sysmem, hwaddr base0, hwaddr base1,
+                       const qemu_irq *tuni);
 void cdj_scif(MemoryRegion *sysmem, const char *id,
               hwaddr addr, Chardev *chr);
 /* As cdj_scif(), with the SCIF's RXI and TXI ORed onto one interrupt line

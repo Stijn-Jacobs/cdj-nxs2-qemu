@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "xdj1000.h"
 #include "cdj_getenv.h"
-#include "qemu/timer.h"
 #include "hw/core/irq.h"
 #include "qemu/log.h"
 #include "system/address-spaces.h"
@@ -13,7 +12,10 @@
  * buffer addresses to 0x48, 0x50 and 0x54, a length to 0x5C, then 1 to 0x08 and
  * 0x00. Its driver waits for the transfer-end interrupt (TRI): the handler
  * reads bit 0 of the status word at 0x04 and clears it by writing 1 to 0x08.
- * The model sets that bit shortly after the start and draws nothing.
+ * The model runs the list at the start and sets that bit as it ends. gui_task
+ * waits for the interrupt after each of the ~90 lists of a screen, so a bit
+ * set from a timer instead, which the Windows main loop runs about 1 ms late,
+ * held the screen at 6 frames a second against the firmware's own 20.
  */
 #define ICB_BASE        0xE8000000
 #define ICB_SIZE        0x1000
@@ -25,7 +27,6 @@
 #define GFX2D_STATUS    0x04
 #define GFX2D_STATUS_CLR 0x08
 #define GFX2D_TRI       (1u << 0)
-#define GFX2D_RUN_NS    100000
 
 typedef struct XdjRegs {
     MemoryRegion iomem;
@@ -79,7 +80,6 @@ static void regs_init(MemoryRegion *sysmem, const char *name, hwaddr base,
 typedef struct XdjGfx2d {
     XdjRegs regs;
     qemu_irq irq;
-    QEMUTimer *done_timer;
 } XdjGfx2d;
 
 static void gfx2d_update_irq(XdjGfx2d *s)
@@ -87,10 +87,8 @@ static void gfx2d_update_irq(XdjGfx2d *s)
     qemu_set_irq(s->irq, ldl_le_p(&s->regs.reg[GFX2D_STATUS]) & GFX2D_TRI);
 }
 
-static void gfx2d_done(void *opaque)
+static void gfx2d_done(XdjGfx2d *s)
 {
-    XdjGfx2d *s = opaque;
-
     stl_le_p(&s->regs.reg[GFX2D_STATUS],
              ldl_le_p(&s->regs.reg[GFX2D_STATUS]) | GFX2D_TRI);
     gfx2d_update_irq(s);
@@ -325,8 +323,7 @@ static void gfx2d_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
     regs_write(&s->regs, off, val, size);
     if (off == GFX2D_START && (val & 1)) {
         gfx2d_run_list(s);
-        timer_mod(s->done_timer,
-                  qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + GFX2D_RUN_NS);
+        gfx2d_done(s);
     }
 }
 
@@ -346,11 +343,10 @@ static const MemoryRegionOps gfx2d_ops = {
 
 static const VMStateDescription vmstate_gfx2d = {
     .name = "xdj1000-2dg",
-    .version_id = 1,
-    .minimum_version_id = 1,
+    .version_id = 2,
+    .minimum_version_id = 2,
     .fields = (const VMStateField[]) {
         VMSTATE_STRUCT(regs, XdjGfx2d, 1, vmstate_xdj_regs, XdjRegs),
-        VMSTATE_TIMER_PTR(done_timer, XdjGfx2d),
         VMSTATE_END_OF_LIST()
     }
 };
@@ -362,7 +358,6 @@ static void gfx2d_init(MemoryRegion *sysmem, qemu_irq irq)
     s->regs.reg = g_malloc0(GFX2D_SIZE);
     s->regs.size = GFX2D_SIZE;
     s->irq = irq;
-    s->done_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, gfx2d_done, s);
     vmstate_register_any(NULL, &vmstate_gfx2d, s);
     memory_region_init_io(&s->regs.iomem, NULL, &gfx2d_ops, s, "sh7724.2dg",
                           GFX2D_SIZE);

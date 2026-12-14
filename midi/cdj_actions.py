@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The CDJ side of the controller map: what a virtual deck can be told.
 
@@ -34,8 +33,10 @@ single bit of the report, `level_0xOFF` any whole analogue byte and
 key for each unnamed bit of the bytes the decoder tests (KEY_BYTES).
 """
 
+import importlib
 import os
 import re
+import sys
 
 CONFIRMED = "confirmed"
 PARTIAL = "partial"
@@ -129,6 +130,10 @@ class JogAction(Action):
         mask = self.MOV | (self.ROUND_FWD if value > 0 else 0)
         return f"0x{self.OFF:02x}:{mask}:{dur_ms}:or"
 
+    def platter(self, nominal_tps=160.0, pulses_per_tick=48):
+        """The per-deck state the bridge feeds this platter's ticks into."""
+        return Platter(nominal_tps, pulses_per_tick)
+
 
 class Platter:
     """One deck's platter as the NXS2 panel CPU reports it: position + period.
@@ -177,18 +182,25 @@ class Platter:
         self.count = (self.count + delta * self.pulses_per_tick) & 0xFFFF
         self.ticks.append((now, delta))
 
-    def datagrams(self, now, dur_ms=150):
-        """The report fields to (re)send now, or [] when nothing changed."""
+    def motion(self, now):
+        """(net ticks, ticks per second) over the recent window, or None once stopped."""
         self.ticks = [(t, d) for t, d in self.ticks if now - t <= self.WINDOW_S]
         if not self.ticks or now - self.ticks[-1][0] > self.STOP_S:
+            return None
+        return (sum(d for _, d in self.ticks),
+                sum(abs(d) for _, d in self.ticks) / self.WINDOW_S)
+
+    def datagrams(self, now, dur_ms=150):
+        """The report fields to (re)send now, or [] when nothing changed."""
+        motion = self.motion(now)
+        if motion is None:
             if not self.moving:
                 return []
             self.moving = False
             return [f"0x{self.period_off:02x}:0:0:lvl",
                     f"0x{self.period_off + 1:02x}:0:0:lvl"]
         self.moving = True
-        net = sum(d for _, d in self.ticks)
-        rate = sum(abs(d) for _, d in self.ticks) / self.WINDOW_S
+        net, rate = motion
         period = int(round(self.nominal_period * self.nominal_tps / max(rate, 1e-3)))
         period = max(1, min(0xFFFE, period))
         self.last_rate, self.last_period = rate, period
@@ -249,6 +261,315 @@ class UnboundAction(Action):
 
     def __init__(self, name):
         super().__init__(name, UNBOUND)
+
+
+# A Linux player has no CDJ panel report: its player reads frames from its
+# sub-microcontrollers, and its actions name fields in them. The virtual
+# machine's panel port (linux/standin/kinds/framelink.c) applies one line per
+# change to the frame the player reads next:
+#
+#     <tag> <field>:<val>:<op>        e.g.  az1 e2:0x02:hold
+#
+# The tag's last digit is the deck (1 left, 2 right). A field is a letter and
+# a byte offset; the player's panel row in its family's standins.tbl says which
+# MCU each letter is and where each deck's bytes start in it. Ops: hold/rel set
+# and clear the bits of val, w8 assigns a byte, add8 adds to one (stopping at 0
+# and 0xff), w10 a 10-bit field (low byte, then two high bits), w16 a
+# little-endian word, add16 adds to one, f<mask> writes val into the bits of the
+# mask (f0x30) and leaves the rest of the byte.
+# players/<model>/actions.py holds a player's fields as instances of these.
+
+class FrameKey(Action):
+    """A front-panel button: its bit is set while held."""
+
+    def __init__(self, name, field, mask, status):
+        super().__init__(name, status)
+        self.field = field
+        self.mask = mask
+
+    def hold_datagram(self):
+        return f"{self.field}:0x{self.mask:02x}:hold"
+
+    def release_datagram(self):
+        return f"{self.field}:0x{self.mask:02x}:rel"
+
+
+class FrameEncoder(Action):
+    """A rotary encoder: a 16-bit counter the player differences between frames.
+
+    The first frame after the player starts only sets the reference, so every
+    detent sent after that moves it.
+    """
+
+    def __init__(self, name, field, status):
+        super().__init__(name, status)
+        self.field = field
+
+    def datagram(self, value=1, dur_ms=0):
+        return f"{self.field}:{int(value)}:add16"
+
+
+class FrameByte(Action):
+    """A fader or knob whose reading the player takes from one byte (the top
+    eight bits of a 10-bit reading, say): MIDI's 7 bits over the byte's 8."""
+
+    def __init__(self, name, field, status):
+        super().__init__(name, status)
+        self.field = field
+
+    def datagram(self, value=64, dur_ms=0):
+        return self.at(max(0, min(127, value)) / 127)
+
+    def at(self, share):
+        """The byte at `share` (0-1) of its travel, at the byte's own resolution."""
+        return f"{self.field}:{round(share * 0xFF)}:w8"
+
+    def step(self, delta):
+        """The byte moved by `delta`, held at its ends."""
+        return f"{self.field}:{int(delta)}:add8"
+
+
+class FrameField(Action):
+    """A selector or slide switch in bits `hi`..`lo` of a byte shared with
+    other controls, with `positions` stops: the stop k of a control that calls
+    at(k / (positions - 1)) writes k and leaves the byte's other bits, or
+    `values`[k], for a switch whose printed order is not the order of its
+    readings."""
+
+    def __init__(self, name, field, status, hi, lo, positions, values=None):
+        super().__init__(name, status)
+        self.field = field
+        self.mask = (1 << hi + 1) - (1 << lo)
+        self.positions = positions
+        self.values = values or range(positions)
+
+    def datagram(self, value=0, dur_ms=0):
+        value = self.values[max(0, min(self.positions - 1, int(value)))]
+        return f"{self.field}:{value}:f0x{self.mask:02x}"
+
+    def at(self, share):
+        """The stop nearest `share` (0-1) of the switch's travel."""
+        return self.datagram(round(share * (self.positions - 1)))
+
+
+class FrameSlider(Action):
+    """A 10-bit reading, such as a tempo slider: MIDI's 7 bits spread over the
+    10, and `invert` turns the slider round for a controller whose minus end
+    sends 127."""
+
+    def __init__(self, name, field, status, invert=False):
+        super().__init__(name, status)
+        self.field = field
+        self.invert = invert
+
+    def datagram(self, value=64, dur_ms=0):
+        value = max(0, min(127, value))
+        if self.invert:
+            value = 127 - value
+        return self.at(value / 127)
+
+    def at(self, share):
+        """The reading at `share` (0-1) of the slider's travel, all 10 bits of it."""
+        return f"{self.field}:{round(share * 0x3FF)}:w10"
+
+
+class FramePlatter(Platter):
+    """One deck's jog as a position counter (u16 at `position`, `counts_per_turn`
+    a turn), a pulse period (u16 at `period`; `nominal_period` is the platter at
+    33 1/3 rpm and `stopped` none turning) and a direction bit (`direction`,
+    (field, mask), set = forward, or set = reverse with `set_is_reverse`), and
+    where the player reads one, a touch bit (`touch`, (field, mask), set while a
+    hand is on the top plate). The controller reports ticks, so the tick
+    rate `nominal_tps` counts as 33 1/3 rpm and each tick moves the counter by
+    the matching share of a turn.
+    """
+
+    NOMINAL_TURNS_S = 100 / 3 / 60
+
+    def __init__(self, nominal_tps, position, period, direction, counts_per_turn, nominal_period, stopped=0xFFFF,
+                 set_is_reverse=False, touch=None):
+        super().__init__(nominal_tps)
+        self.touch_key = FrameKey("jog_touch", *touch, CONFIRMED) if touch else None
+        self.position_field, self.period_field = position, period
+        self.direction_field, self.forward = direction
+        self.nominal_period = nominal_period
+        self.stopped = stopped
+        self.set_is_reverse = set_is_reverse
+        self.position = 0.0
+        self.counts_per_tick = counts_per_turn * self.NOMINAL_TURNS_S / nominal_tps
+
+    def tick(self, delta, now):
+        self.position += delta * self.counts_per_tick
+        self.ticks.append((now, delta))
+
+    def direction(self, forward):
+        """The direction bit's datagram for turning forward or back."""
+        op = "hold" if forward != self.set_is_reverse else "rel"
+        return f"{self.direction_field}:0x{self.forward:02x}:{op}"
+
+    def datagrams(self, now, dur_ms=0):
+        motion = self.motion(now)
+        if motion is None:
+            if not self.moving:
+                return []
+            self.moving = False
+            return [f"{self.period_field}:{self.stopped}:w16", self.direction(True)]
+        self.moving = True
+        net, rate = motion
+        period = int(round(self.nominal_period * self.nominal_tps / max(rate, 1e-3)))
+        period = max(1, min(self.stopped - 1, period))
+        self.last_rate, self.last_period = rate, period
+        return [f"{self.position_field}:{int(self.position) & 0xFFFF}:w16",
+                f"{self.period_field}:{period}:w16",
+                self.direction(net >= 0)]
+
+
+class FrameJog(JogAction):
+    """The platter of a FramePlatter layout (its keyword arguments)."""
+
+    def __init__(self, name, status, **layout):
+        super().__init__(name, status)
+        self.layout = layout
+
+    def platter(self, nominal_tps=160.0, pulses_per_tick=48):
+        return FramePlatter(nominal_tps, **self.layout)
+
+    def nudge(self, direction, tick_ms, hard=False):
+        """The platter turned by hand at 33 1/3 rpm (twice that `hard`), -1
+        back or 1 forward: the datagrams of one tick of `tick_ms`, and those
+        that stop it."""
+        lay = self.layout
+        platter = self.platter()
+        speed = 2 if hard else 1
+        step = round(lay["counts_per_turn"] * FramePlatter.NOMINAL_TURNS_S * tick_ms / 1000) * speed
+        return ([f"{lay['position']}:{step * direction}:add16",
+                 f"{lay['period']}:{round(lay['nominal_period'] / speed)}:w16",
+                 platter.direction(direction > 0)],
+                [f"{lay['period']}:0xffff:w16", platter.direction(True)])
+
+
+def player_actions(model):
+    """The action module of a player without the CDJ panel report,
+    players/<model>/actions.py, or None for a CDJ."""
+    emu = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if not model or not os.path.isfile(os.path.join(emu, "players", model, "actions.py")):
+        return None
+    if emu not in sys.path:
+        sys.path.append(emu)
+    return importlib.import_module(f"players.{model}.actions")
+
+
+# A Linux player's keyboard: the guest's stand-in reads the virtual machine's
+# keyboard and sends each key's datagrams to the panel as the bridge's would,
+# so the plain window and the app's VNC view both play the deck. Rows are
+# (key, deck, action[, value]): deck 1 is the left one (or the only one), 2
+# the right, and a value is an encoder's detents, a level's 0-127 or a Step of
+# a level's byte. A player takes the rows whose action it has.
+
+
+class Step(int):
+    """A key row's value that moves a level by this much of its byte, rather
+    than setting it."""
+
+
+# A tenth of a level's travel.
+FADER_STEP = 26
+#
+# One deck: the CDJ keyboard table (docs/using-the-deck.md#keyboard).
+KEYS = [
+    ("SPACE", 1, "play_pause"), ("C", 1, "cue"),
+    ("UP", 1, "select_turn", -1), ("DOWN", 1, "select_turn", 1),
+    ("PAGEUP", 1, "select_turn", -10), ("PAGEDOWN", 1, "select_turn", 10),
+    ("ENTER", 1, "rotary_push"), ("RIGHT", 1, "rotary_push"),
+    ("ESC", 1, "back"), ("LEFT", 1, "back"), ("BACKSPACE", 1, "back"),
+    ("COMMA", 1, "track_rev"), ("DOT", 1, "track_fwd"),
+    ("LEFTBRACE", 1, "scan_rev"), ("RIGHTBRACE", 1, "scan_fwd"),
+    ("MINUS", 1, "jog", -1), ("EQUAL", 1, "jog", 1),
+    ("Q", 1, "loop_in"), ("W", 1, "loop_out"), ("E", 1, "reloop_exit"),
+    ("B", 1, "browse"), ("M", 1, "menu_utility"), ("U", 1, "source"), ("T", 1, "taglist"),
+    ("S", 1, "sync"), ("A", 1, "master"), ("K", 1, "master_tempo"), ("P", 1, "tempo_range"),
+    ("V", 1, "slip_mode"), ("J", 1, "jog_mode"),
+]
+
+
+def _deck_hand(deck, cue, play, sync, master, nudge, track, loop, slip):
+    """One deck's keys under one hand, each pair or row of keys left to right."""
+    return [(cue, deck, "cue"), (play, deck, "play_pause"), (sync, deck, "sync"),
+            (master, deck, "master"), (slip, deck, "slip_mode"),
+            (nudge[0], deck, "jog", -1), (nudge[1], deck, "jog", 1),
+            (track[0], deck, "track_rev"), (track[1], deck, "track_fwd"),
+            (loop[0], deck, "loop_in"), (loop[1], deck, "loop_out"), (loop[2], deck, "reloop_exit")]
+
+
+# Two decks in one window (an all-in-one): one Space cannot say which deck, so
+# each side's deck has a hand of its own and both play at once. The browse
+# keys are the CDJ table's; 1-4 LOAD decks 1-4, F1-F4 select decks 1-4 on a
+# four-deck player's sides (1 and 3 left, 2 and 4 right), 5/6/7 put the
+# crossfader left, centre and right, T/G and Y/N move channel faders 1 and 2
+# up and down, and Tab is TIME MODE, which held turns AUTO CUE on or off.
+TWO_DECK_KEYS = [
+    *_deck_hand(1, "Z", "X", "C", "V", ("A", "S"), ("D", "F"), ("Q", "W", "E"), "R"),
+    *_deck_hand(2, "COMMA", "DOT", "SLASH", "M", ("K", "L"), ("H", "J"), ("U", "I", "O"), "P"),
+    ("UP", 1, "select_turn", -1), ("DOWN", 1, "select_turn", 1),
+    ("PAGEUP", 1, "select_turn", -10), ("PAGEDOWN", 1, "select_turn", 10),
+    ("ENTER", 1, "rotary_push"), ("RIGHT", 1, "rotary_push"),
+    ("ESC", 1, "back"), ("LEFT", 1, "back"), ("BACKSPACE", 1, "back"), ("B", 1, "browse"),
+    # The XDJ-RX3's BROWSE shows nothing until SOURCE has picked a medium.
+    ("0", 1, "source"),
+    ("1", 1, "load_1"), ("2", 1, "load_2"), ("3", 1, "load_3"), ("4", 1, "load_4"),
+    ("F1", 1, "deck_select"), ("F3", 1, "deck_select_3_4"),
+    ("F2", 2, "deck_select"), ("F4", 2, "deck_select_3_4"),
+    ("5", 1, "crossfader", 0), ("6", 1, "crossfader", 64), ("7", 1, "crossfader", 127),
+    ("T", 1, "ch1_fader", Step(FADER_STEP)), ("G", 1, "ch1_fader", Step(-FADER_STEP)),
+    ("Y", 1, "ch2_fader", Step(FADER_STEP)), ("N", 1, "ch2_fader", Step(-FADER_STEP)),
+    ("TAB", 1, "time_mode"),
+]
+
+# Linux input key codes (linux/input-event-codes.h).
+KEY_CODES = {"ESC": 1, **{str(n): n + 1 for n in range(1, 10)}, "0": 11, "MINUS": 12, "EQUAL": 13,
+             "BACKSPACE": 14, "TAB": 15, **{c: 16 + i for i, c in enumerate("QWERTYUIOP")},
+             "LEFTBRACE": 26, "RIGHTBRACE": 27, "ENTER": 28, **{c: 30 + i for i, c in enumerate("ASDFGHJKL")},
+             **{c: 44 + i for i, c in enumerate("ZXCVBNM")}, "COMMA": 51, "DOT": 52, "SLASH": 53,
+             "SPACE": 57, **{f"F{n}": 58 + n for n in range(1, 11)},
+             "UP": 103, "PAGEUP": 104, "LEFT": 105, "RIGHT": 106, "DOWN": 108, "PAGEDOWN": 109}
+
+# A held nudge key turns the platter one tick this often.
+NUDGE_TICK_MS = 40
+
+
+def _key_datagrams(action, value):
+    """(when, key prefix, datagram) of one key: `down` on the press and the
+    key's repeats, `up` on the release, `held` on the press and every
+    NUDGE_TICK_MS while it is held; a `shift+` key is the one with Shift down."""
+    if isinstance(action, FrameKey):
+        return [("down", "", action.hold_datagram()), ("up", "", action.release_datagram())]
+    if isinstance(action, FrameByte) and isinstance(value, Step):
+        return [("down", "", action.step(value))]
+    if isinstance(action, (FrameEncoder, FrameByte)):
+        return [("down", "", action.datagram(value))]
+    if isinstance(action, FrameJog):
+        out = []
+        for prefix, hard in (("", False), ("shift+", True)):
+            held, stop = action.nudge(value, NUDGE_TICK_MS, hard)
+            out += [("held", prefix, d) for d in held] + [("up", prefix, d) for d in stop]
+        return out
+    return []
+
+
+def key_table(model):
+    """The stand-in's key table for a Linux player, one line per datagram,
+    "<[shift+]code> <down|up|held> <tag><deck> <datagram>": its actions module's
+    KEYS rows (KEYS by default) whose action it has. Empty for a CDJ."""
+    player = player_actions(model)
+    if not player:
+        return ""
+    lines = []
+    for key, deck, name, *value in getattr(player, "KEYS", KEYS):
+        action = player.ACTIONS.get(name)
+        if action:
+            lines += [f"{prefix}{KEY_CODES[key]} {when} kb{deck} {datagram}"
+                      for when, prefix, datagram in _key_datagrams(action, value[0] if value else None)]
+    return "".join(line + "\n" for line in lines)
 
 
 # Key bits and names come from the firmware: the service console's key table
@@ -385,14 +706,18 @@ def resolve(name, spec=None, model=None):
     `spec` is the mapping entry, for the actions that take a parameter from it
     (touch_tap's pixel). The raw names build an action for any bit or byte.
     `model` is the player (default $CDJ_MODEL), for the keys an older deck
-    reports elsewhere.
+    reports elsewhere, or a Linux player's own actions (player_actions).
     """
     spec = spec or {}
+    model = model or os.environ.get("CDJ_MODEL", "")
+    player = player_actions(model)
+    if player:
+        return player.resolve(name)
     if name == "touch_tap":
         base = ACTIONS[name]
         return TouchTapAction(name, base.status,
                               spec.get("x", 400), spec.get("y", 240))
-    moved = MODEL_ACTIONS.get(model or os.environ.get("CDJ_MODEL", ""), {})
+    moved = MODEL_ACTIONS.get(model, {})
     if name in moved:
         return moved[name]
     if name in ACTIONS:

@@ -72,6 +72,13 @@ typedef struct CdjPnlLinkHooks {
      * and what the key socket writes at pos_off is not reported. NULL leaves
      * the counter bytes to the key socket. */
     const CdjPnlLinkJog *jog;
+    /* Report the tempo slider at mid travel (0.00 %) until a live 'lvl'
+     * moves it: bytes 4-5 the position, bytes 6-7 the centre reference.
+     * MAIN skips the slider conversion while the centre reads 0, so without
+     * it TEMPO stays at 0.00 % wherever the slider is. */
+    bool tempo_centre;
+    /* Publish every frame MAIN sends on the panel state socket. */
+    bool stateout;
 } CdjPnlLinkHooks;
 
 /*

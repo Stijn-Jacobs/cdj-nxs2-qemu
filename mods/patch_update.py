@@ -70,7 +70,6 @@ a service-mode recovery or worse.
 import os
 import re
 import shutil
-import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -132,6 +131,10 @@ def die(msg):
 
 def main():
     model, args = modelfw.model_id(sys.argv[1:])
+    profile = modelfw.cdj_model.load(model)
+    if profile.launch == 'vm':
+        die('the %s runs Linux: its mods patch the player in the virtual machine as it starts '
+            '(mods/<mod>/%s/standins.tbl), nothing is written into its update' % (profile.title, model))
     force_version = '--force-version' in args
     args = [a for a in args if a != '--force-version']
     bump = None

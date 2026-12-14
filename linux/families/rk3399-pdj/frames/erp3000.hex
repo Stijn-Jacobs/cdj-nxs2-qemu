@@ -1,0 +1,10 @@
+# The CDJ-3000's one sub-MCU (/dev/subucom_spi1.0), up to its CRC; the rest
+# is zero. The CDJ-3000X's frame four bytes earlier.
+# 0x00 0x01   firmware version, non-zero
+# 0x0c        bit 7: the power switch, on (1 -> 0 starts a shutdown)
+# 0x14 0x16   the TEMPO slider's centre and its position, 16-bit
+#             little-endian, both 0x8000: tempo 0.00 %
+# 0x1c-0x1d   jog period 0xffff: stopped
+# 0x1e        jog flags: bit 2, the platter at rest
+00 01 00 00 00 00 00 00  00 00 00 00 80 00 00 00
+00 00 00 00 00 80 00 80  00 00 00 00 ff ff 04

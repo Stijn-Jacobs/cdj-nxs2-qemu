@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The signature-patch engine shared by every image-specific mod tool
 (patch_gui.py, patch_main.py).
@@ -182,35 +181,59 @@ def word_matches(img, off, want):
     return op == want or (is_pcrel_load(want) and op & 0xFF00 == want & 0xFF00)
 
 
-def sig_hits(img, sig, after=0):
-    """File offsets of every place `sig` occurs behind file offset `after`.
-    A mov.l @(disp,pc) matches on opcode and register only. The image is
-    searched for the longest run of exact halfwords and each find is checked
-    against the whole signature."""
-    order = img.p.byteorder
+def masked_hits(data, want, mask, lo=0, hi=None, step=1):
+    """Offsets in data[lo:hi], `step` apart from lo, where the bytes hold
+    `want` in every bit `mask` sets. The data is searched for the longest run
+    of fully masked bytes and each find is checked against the whole pattern."""
+    hi = len(data) if hi is None else hi
     runs, start = [], None
-    for k, want in enumerate(sig + [None]):
-        if want is not None and not is_pcrel_load(want):
+    for k, m in enumerate(bytes(mask) + b'\0'):
+        if m == 0xFF:
             start = k if start is None else start
         elif start is not None:
             runs.append((k - start, start))
             start = None
     if not runs:
-        raise SystemExit('a signature of nothing but literal loads cannot be searched for')
+        raise SystemExit('a signature without a single whole byte cannot be searched for')
     length, first = max(runs)
-    probe = struct.pack('%s%dH' % (order, length), *sig[first:first + length])
+    probe = bytes(want[first:first + length])
+    hits = []
+    at = data.find(probe, lo + first, hi)
+    while at >= 0 and at - first + len(want) <= hi:
+        off = at - first
+        if (off - lo) % step == 0 and all((data[off + k] ^ w) & m == 0 for k, (w, m) in enumerate(zip(want, mask))):
+            hits.append(off)
+        at = data.find(probe, at + 1, hi)
+    return hits
+
+
+def word_signature(text):
+    """A signature over 32-bit little-endian words as the bytes to find and the
+    mask of the bits that must match: words in hex, comma-separated; a ? is a
+    digit the code may have otherwise (the offset of a branch moves between
+    builds), *<n> is n words that may hold anything."""
+    want, mask = bytearray(), bytearray()
+    for word in text.split(','):
+        if word.startswith('*'):
+            want += bytes(4 * int(word[1:]))
+            mask += bytes(4 * int(word[1:]))
+            continue
+        want += struct.pack('<I', int(word.replace('?', '0'), 16))
+        mask += struct.pack('<I', int(''.join('0' if c == '?' else 'f' for c in word), 16))
+    return bytes(want), bytes(mask)
+
+
+def sig_hits(img, sig, after=0):
+    """File offsets of every place `sig` occurs behind file offset `after`.
+    A mov.l @(disp,pc) matches on opcode and register only."""
+    order = img.p.byteorder
+    want = struct.pack('%s%dH' % (order, len(sig)), *sig)
+    mask = struct.pack('%s%dH' % (order, len(sig)), *(0xFF00 if is_pcrel_load(w) else 0xFFFF for w in sig))
     hits = []
     for _, dest, src, size in img.copies():
         if dest >= 0xFFF80000:      # the on-chip data copy, not code
             continue
-        end = src + size - 2 * len(sig)
-        at = img.d.find(probe, max(src, after) + 2 * first)
-        while 0 <= at - 2 * first <= end:
-            off = at - 2 * first
-            if (off - src) % 2 == 0 and off >= max(src, after) and all(
-                    word_matches(img, off + 2 * k, want) for k, want in enumerate(sig)):
-                hits.append(off)
-            at = img.d.find(probe, at + 1)
+        hits += masked_hits(img.d, want, mask, max(src, after), src + size, 2)
     return hits
 
 
@@ -329,7 +352,8 @@ def referenced(img, lo, hi):
     # table entries, not an address
     points = [(w >> 24 in (cached, cached | 0xA0) and w >> 24 != (w >> 8) & 0xFF
                and 0 <= (w & mask) - base < len(img.d)) for w in words]
-    pooled = {lit // 4 for _, lit, width in literal_pool_reads(img) if width == 4}
+    reads = literal_pool_reads(img)
+    pooled = {lit // 4 for _, lit, width in reads if width == 4}
     hits, i = [], 0
     while i < n:
         if not points[i]:
@@ -341,7 +365,7 @@ def referenced(img, lo, hi):
         table = j - i >= 3
         hits += [4 * k for k in range(i, j) if (table or k in pooled) and lo <= (words[k] & mask) - base < hi]
         i = j
-    return hits + [lit for _, lit, _ in literal_pool_reads(img) if lo <= lit < hi]
+    return hits + [lit for _, lit, _ in reads if lo <= lit < hi]
 
 
 def unproven(img, lo, hi):

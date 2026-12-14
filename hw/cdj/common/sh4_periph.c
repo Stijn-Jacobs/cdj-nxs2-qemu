@@ -83,6 +83,19 @@ void cdj_tmu_init(MemoryRegion *sysmem, hwaddr base,
                 ch0, ch1, ch2, NULL);
 }
 
+void cdj_tmu_pair_init(MemoryRegion *sysmem, hwaddr base0, hwaddr base1,
+                       const qemu_irq *tuni)
+{
+    qemu_irq ch[6];
+
+    for (int i = 0; i < 6; i++) {
+        ch[i] = cdj_count_irq(tuni[i], g_strdup_printf("TMU%d TUNI%d",
+                                                       i / 3, i % 3));
+    }
+    cdj_tmu_init(sysmem, base0, ch[0], ch[1], ch[2]);
+    cdj_tmu_init(sysmem, base1, ch[3], ch[4], ch[5]);
+}
+
 /* RXI and TXI share one INTC source: keep both levels, drive their OR. */
 typedef struct CdjScifIrq {
     qemu_irq out;

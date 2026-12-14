@@ -1,0 +1,194 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The board devices the RK3399 players open, as the stand-in in the guest
+# serves them. A profile's MODEL_STANDINS picks rows by name; the overlay puts
+# the picked rows into the guest's /etc/cdj-standin.tbl, with each idle=
+# frame file replaced by its bytes.
+#
+# name           path                         kind       args
+#
+# The sub-MCU SPI links (the subucom_spi driver): fixed-size frames, each
+# sealed with a CRC-16/X-25 over the bytes before crc=. unit= is the number
+# the panel channel addresses the MCU by.
+# The XDJ-AZ has four: a deck MCU per deck, whose jog (0x09, 0x0c-0x0d) stops
+# when a controller bridge disconnects, the ErP MCU, whose frames from the
+# player carry the deck lamps in two 0x38-byte blocks from 0x08, and the mixer.
+# The deck MCUs answer from their own firmware when the launcher runs it
+# (MODEL_MCU), each on its virtio-serial port, and so does the mixer MCU, with
+# CDJ_MIXER_DSP=1: the controls set on the panel port then go to the host as
+# the MCU's input, and the player reads what the MCU makes of them.
+# Some of what the player sends them is in one frame only: to a deck MCU the
+# artwork and the like, in pieces of 0x44 bytes, and to the mixer each deck's
+# position and tempo, flagged in 0x27.
+subucom          /dev/subucom_spi5.0          framelink  unit=0 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1 hold=0x94:0x08:0x19+8,0x24+4,0x31+4,0x38+4,0x3c+4 queue=0x94:0x4c+0x44
+subucom          /dev/subucom_spi2.0          framelink  unit=1 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2 hold=0x94:0x08:0x19+8,0x24+4,0x31+4,0x38+4,0x3c+4 queue=0x94:0x4c+0x44
+subucom          /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x1c idle=frames/erp.hex lamps=az:0x08:0x38
+subucom          /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x60 idle=frames/mixer.hex mcu=/dev/virtio-ports/cdj.mixer controls=/dev/virtio-ports/cdj.mixpanel events=0x68:0x27:0x58+4,0x5c+4,0x60+4,0x64+4,0x28+12,0x34+12,0x40+12,0x4c+12
+# The CDJ-3000X has one link, for the whole panel: 64-byte frames. The
+# player's frames back carry its lamps, sent to the panel port whole.
+subucom_3000x    /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x3e idle=frames/erp3000x.hex lamps=x3:0x00:0x3e
+# The CDJ-3000's link is the CDJ-3000X's, its frame the same fields four
+# bytes earlier (EP122 v3.64 reads the buttons from 0x04, the jog at 0x1a).
+# The frames back carry its lamps, six bytes earlier than there.
+subucom_3000     /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x3e idle=frames/erp3000.hex lamps=x3:0x00:0x3e
+# The OPUS-QUAD's four, on the same devices, with its own frame sizes and CRC
+# places (EP136 v1.32 seals its own frames there, and checks the MCUs'): the
+# deck MCUs 192 bytes with the CRC at 0x16, the ErP's at 0x2c, the mixer's at
+# 0x64.
+subucom_opus     /dev/subucom_spi5.0          framelink  unit=0 size=0xc0 crc=0x16 idle=frames/deck.hex rest=0x09,0x0c,0x0d
+subucom_opus     /dev/subucom_spi2.0          framelink  unit=1 size=0xc0 crc=0x16 idle=frames/deck.hex rest=0x09,0x0c,0x0d
+subucom_opus     /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x2c idle=frames/erp.hex
+subucom_opus     /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x64 idle=frames/opusmixer.hex
+# The CDJ-1500X's one link is on spi3.0: 32-byte frames whose CRC, over the
+# 0x18 bytes before it, the player reads big-endian.
+subucom_1500x    /dev/subucom_spi3.0          framelink  unit=2 size=0x20 crc=0x18 crc_be=1 idle=frames/erp1500x.hex
+# Changes to those frames from the host, on the virtio-serial port the
+# launcher opens: lines "<unit> <byte> <bit> <0|1>", or a controller
+# bridge's "<tag> <field>:<val>:<op>", whose field letters a player's own
+# panel row names. The XDJ-AZ's: e<n> deck n's ErP button byte (0x08+n left,
+# 0x10+n right), d<off> the deck's own MCU, m<off> the mixer MCU.
+panel            /dev/virtio-ports/cdj.panel  panel
+panel_xdjaz      /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x10 d=0:1 m=3
+# The CDJ-3000X's and the CDJ-1500X's: e<off> byte <off> of their one frame.
+panel_3000x      /dev/virtio-ports/cdj.panel  panel      e=2
+# The CDJ-1500X reads its touch panel (a Goodix GT928) itself, as multi-touch
+# events in screen pixels; here they come from the tablet.
+touch_1500x      /dev/input/by-id/gt928       touch      w=1280 h=800
+# GPIO inputs idle high: the USB over-current lines are active low.
+gpiodrv          /dev/gpiodrv                 gpio       byte0=1
+# The vendor kernel's /proc/udev_<name> mailboxes, which its udev rules write
+# USB and SD events into, and FuseFilsine the NFS mount of a Pro DJ Link
+# peer's media; served from plain files the start script writes. The player
+# opens them again for every look, so each message is taken once.
+udev             /proc/udev_*                 mailbox    dir=/run/cdj once=1
+#
+# The audio: the XDJ-AZ's 10-channel "outs" is a null PCM in the overlay's
+# asound.conf (the CDJ-3000X writes 2 channels to "default", which plays into
+# it). The XDJ-AZ writes deck 1 to channels 0-1 and deck 2 to 2-3 for its
+# hardware mixer, so both pairs are summed into the virtio sound card; the
+# single-deck players' 2 channels have no pair at 2 and are copied as they
+# are. That mixer also applies channel faders 1 and 2 (mixer frame 0x0a and
+# 0x0b, low bits 0x0e 7:6 and 5:4) and MASTER LEVEL (0x38, low bits 0x3c 7:6),
+# read live from the mixer link; a player without that link is copied
+# unchanged. Before its fader each channel takes its HI/MID/LOW EQ (0x25-0x27
+# and 0x2a-0x2c, low bits 0x28 and 0x2d 5:4, 3:2, 1:0) and its side of the
+# crossfader (0x0f, low bits 0x10 1:0). The crossfader assign is a player
+# setting the mixer frame does not carry, so deck 1 is put on side A and
+# deck 2 on side B, as a two-deck set is played. The card is opened with 100 ms
+# of buffer. Writes are paced to wall-clock time, because the player's
+# transport follows its audio device. The card fails with I/O errors on
+# periods below 1024 frames.
+# Each channel also takes its TRIM (0x24 and 0x29, low bits 0x28 and 0x2d
+# 7:6) and the SOUND COLOR FX on its COLOR knob (0x3d and 0x3e, low bits 0x41
+# 7:6 and 5:4): the mixer MCU, not the player, keeps which of the six effect
+# buttons (0x15 bits 5-0, the player's soundColorFx[0-5]) is selected, so the
+# tap latches their presses itself. Only FILTER (bit 0, the last of the six)
+# is played, its resonance on PARAMETER (0x4e, low bits 0x50 3:2); SPACE, DUB
+# ECHO, CRUSH, SWEEP and NOISE pass the sound unchanged. This mixer is a
+# stop-gap imitation of the unit's D810 DSP program (MIXER_CONT_UCOM's AIS
+# image), which computes the faders, EQ, trim and effects on the real unit,
+# and it goes once that program runs in the emulator.
+# With CDJ_MIXER_DSP=1 that program does run: dsp= sends the two decks to
+# it on the host and plays its main out instead of all of the above.
+# vu= publishes the level meters off the same taps: channel 1 is deck 1's
+# post-fader peak, channel 2 is deck 2's, and the summed post-master output is
+# the master L/R, as the app's meters read them (relayed as decks 1, 2 and 3).
+alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2 fader=3:0x0a:0x0e:6,3:0x0b:0x0e:4 master=3:0x38:0x3c:6 eq=3:0x25:0x28:4/3:0x26:0x28:2/3:0x27:0x28:0,3:0x2a:0x2d:4/3:0x2b:0x2d:2/3:0x2c:0x2d:0 xfader=3:0x0f:0x10:0:A,B trim=3:0x24:0x28:6,3:0x29:0x2d:6 color=3:0x3d:0x41:6,3:0x3e:0x41:4 color_fx=3:0x15:0x3f:0 color_parameter=3:0x4e:0x50:2 vu=az:1,2:3 dsp=/dev/virtio-ports/cdj.audio
+# The OPUS-QUAD's "outs": its mixer frame's bytes are not the XDJ-AZ's (0x0a and
+# 0x0b are buttons there), so its tap sums pairs 0 and 2 as they are.
+alsa_opus        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2
+#
+# Code patches, each row's site found by the instructions around it
+# (linux/sites.py): sig= the words there, ? a digit another build may have
+# otherwise, *<n> n words of anything; off= the site's place in them. Not
+# found exactly once, the row is left out and the player starts without it.
+#
+# XDJ-AZ EP147 (made on v2.00, all found the same in v1.30).
+# The JUCE audio block, a constant 64 frames in the application constructor
+# (mov w3,#64 after the movk that ends the 48 kHz rate, passed to
+# AudioSystem::initialise), raised to 512.
+# A stop-gap goes with it: the player sends its deck MCUs a deck's position
+# once per block, so at 512 two of three frames have none, and the MCU then
+# draws the jog display's needle at its rest position. hold= on their rows
+# fills in the position the player last sent. It goes once the block can stay 64.
+xdjaz_block      -                            patch      sig=f2e81ca2,52800803 off=4 new=0x52804003
+# ShutdownController::requestToStandby returns at once. On the virtual
+# machine a standby request arrives at the end of start-up and shuts down the
+# storage and library services, so browsing the USB stick times out. Its
+# prologue is the same in the two other AsyncTask builders beside it; it is the
+# last of the three, the one after the short functions ending in a branch.
+xdjaz_standby    -                            patch      sig=1???????,aa0003f3,1???????,aa0003f3,1???????,a9b37bfd,910003fd,a90153f3,aa0003f3,a9025bf5,f940a014 off=20 new=0xd65f03c0
+# VsyncTime::retrieveLastVsyncMsec reads the last vsync from a parameter of
+# the vendor display driver (/sys/module/rockchipdrm/parameters/vsync_time).
+# Without it, it returns 0, but logs an error first, about four times per
+# drawn frame; on the virtual machine that log held the screen to 10-12
+# frames a second. Here it returns 0 at once: movi d8,#0, then a branch back
+# to its epilogue, the signature's first word. The branch goes in first, while
+# the word before it is still the original.
+xdjaz_vsync      -                            patch      sig=1e604100,fd401fe8,a94153f3,a8c87bfd,d65f03c0,910123f4,?0?????1,aa1403e0,91????21,a9025bf5 off=24 new=0x17fffffa
+xdjaz_vsync      -                            patch      sig=1e604100,fd401fe8,a94153f3,a8c87bfd,d65f03c0,910123f4,?0?????1,aa1403e0,91????21,a9025bf5 off=20 new=0x2f00e408
+#
+# The same three in CDJ-3000X EP145 (made on v1.40, all found the same in
+# v1.70 and v1.83). Its engine runs at 96 kHz, a constant beside the block
+# that the player's track timing also assumes, so it stays; with 64-frame
+# blocks the virtual machine plays at a third of real time, with 512 in real
+# time. Without the vsync patch it logs about 50 errors a second while
+# playing.
+x3000_block      -                            patch      sig=f2e81ee2,52800803 off=4 new=0x52804003
+x3000_standby    -                            patch      sig=1???????,aa0003f3,1???????,aa0003f3,1???????,a9b37bfd,910003fd,a90153f3,aa0003f3,a9025bf5,f940a014 off=20 new=0xd65f03c0
+x3000_vsync      -                            patch      sig=1e604100,fd401fe8,a94153f3,a8c87bfd,d65f03c0,910123f4,?0?????1,aa1403e0,91????21,a9025bf5 off=24 new=0x17fffffa
+x3000_vsync      -                            patch      sig=1e604100,fd401fe8,a94153f3,a8c87bfd,d65f03c0,910123f4,?0?????1,aa1403e0,91????21,a9025bf5 off=20 new=0x2f00e408
+# The same two in CDJ-1500X EP166 v1.10: without the patch it logs 40-60
+# errors a second while playing.
+c1500x_vsync     -                            patch      sig=1e604100,fd401fe8,a94153f3,a8c87bfd,d65f03c0,910123f4,?0?????1,aa1403e0,91????21,a9025bf5 off=24 new=0x17fffffa
+c1500x_vsync     -                            patch      sig=1e604100,fd401fe8,a94153f3,a8c87bfd,d65f03c0,910123f4,?0?????1,aa1403e0,91????21,a9025bf5 off=20 new=0x2f00e408
+#
+# The same two in CDJ-1500X EP166 (made on v1.10).
+c1500x_block     -                            patch      sig=f2e81ca2,52800803 off=4 new=0x52804003
+c1500x_standby   -                            patch      sig=1???????,aa0003f3,1???????,aa0003f3,1???????,a9b37bfd,910003fd,a90153f3,aa0003f3,a9025bf5,f940a014 off=20 new=0xd65f03c0
+#
+# CDJ-3000 EP122 (made on v3.22): the same 96 kHz engine and 64-frame block in
+# its application constructor. Its display timer reads the vsync parameter
+# itself, and without it logs two errors and restarts at once, every frame;
+# here the missing-file branch frees the File and goes straight to that
+# restart (add x0,sp,#0x78; bl File::~File; b to the restart), written last
+# word first so each row's word before is still the original. The signature
+# runs from the branch to the restart, 0x140 bytes on, and the call goes where
+# the timer's own add x0,sp,#0x78; bl File::~File at 0xa8 calls. The timer has
+# two copies of that callback, one per base class, so both are patched.
+c3000_block      -                            patch      sig=d2ce0000,52800803,f2e81ee0 off=4 new=0x52804003
+c3000_vsync      -                            patch      sig=?0?????b,910243f7,91????7b,aa1703e0,aa1b03e1,*37,9101e3e0,94??????,*36,fd4?????,d2e86700,9e670001,1e612800,1e260001 off=8 new=0x1400004e
+c3000_vsync      -                            patch      sig=?0?????b,910243f7,91????7b,aa1703e0,aa1b03e1,*37,9101e3e0,94??????,*36,fd4?????,d2e86700,9e670001,1e612800,1e260001 off=4 new=bl@0xac
+c3000_vsync      -                            patch      sig=?0?????b,910243f7,91????7b,aa1703e0,aa1b03e1,*37,9101e3e0,94??????,*36,fd4?????,d2e86700,9e670001,1e612800,1e260001 off=0 new=0x9101e3e0
+c3000_vsync      -                            patch      sig=?0?????b,910243f8,91????7b,aa1803e0,aa1b03e1,*37,9101e3e0,94??????,*36,fd4?????,d2e86700,9e670001,1e612800,1e260001 off=8 new=0x1400004e
+c3000_vsync      -                            patch      sig=?0?????b,910243f8,91????7b,aa1803e0,aa1b03e1,*37,9101e3e0,94??????,*36,fd4?????,d2e86700,9e670001,1e612800,1e260001 off=4 new=bl@0xac
+c3000_vsync      -                            patch      sig=?0?????b,910243f8,91????7b,aa1803e0,aa1b03e1,*37,9101e3e0,94??????,*36,fd4?????,d2e86700,9e670001,1e612800,1e260001 off=0 new=0x9101e3e0
+#
+# OPUS-QUAD EP136 (made on v1.32): the XDJ-AZ's three patches, at the same
+# instructions. Its requestToStandby has a nop before it, not the AZ's branch.
+opus_block       -                            patch      sig=f2e81ca2,52800803 off=4 new=0x52804003
+opus_standby     -                            patch      sig=52800001,1???????,d503201f,a9b37bfd,910003fd,a90153f3 off=12 new=0xd65f03c0
+opus_vsync       -                            patch      sig=1e604100,fd401fe8,a94153f3,a8c87bfd,d65f03c0,910123f4,?0?????1,aa1403e0,91????21,a9025bf5 off=24 new=0x17fffffa
+opus_vsync       -                            patch      sig=1e604100,fd401fe8,a94153f3,a8c87bfd,d65f03c0,910123f4,?0?????1,aa1403e0,91????21,a9025bf5 off=20 new=0x2f00e408
+#
+# The on-jog display (kinds/joglcd.c). The CDJ-3000X and the CDJ-3000 draw
+# their own, with one size and turn: the player opens
+# the DRM driver "rockchip" and puts 1280x240 XRGB8888 frames on the plane of
+# connector DSI-2, here a device of the stand-in's whose frames go to the panel
+# port. Its frames are a 320x240 picture drawn four times as wide, turned 256
+# pixels to the left (its ring is centred at x 383.5 with a 4:1 radius ratio),
+# so they go as 320x240, turned back, one for each flip.
+joglcd_3000x     /dev/dri/joglcd              joglcd     tag=x3 drm=rockchip connector=DSI-2 mode=1280x240 hz=60 scale=4,1 roll=256
+# The XDJ-AZ has no such device: each deck's MCU draws its display from what
+# the player sends on that deck's link, the artwork among it as a JPEG in
+# 58-byte pieces at byte 0x4c of the TX frames (type 0x33). Without a model
+# of that MCU the stand-in passes the JPEG on and the face draws the rest.
+# Byte 0x06 bit 0 lights the display: set while the deck is up, cleared on
+# the off beats of the end-of-track warning (about 1 Hz over the last 30 s).
+# Bytes 0x19-0x20 of the frames that carry it are the playback position and
+# the track's length, each minutes, seconds, u16 milliseconds.
+joglcd_xdjaz     -                            joglcd     tag=az fps=30 link=0,1 at=0x4c art=0x33 lit=0x06:0x01 pos=0x19
+#
+# rekordbox OneLibrary sticks: the player's key for exportLibrary.db comes
+# from a file each unit is given at the factory, so on media under these
+# folders sqlite3_key gets rekordbox's own export passphrase instead.
+onelibrary       -                            onelibrary under=/media/usb/,/media/sd/

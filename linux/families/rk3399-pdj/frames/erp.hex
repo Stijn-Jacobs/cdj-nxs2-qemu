@@ -1,0 +1,5 @@
+# The ErP MCU's idle frame (/dev/subucom_spi1.0), up to its CRC.
+# 0x00 0x01   firmware version, non-zero
+# 0x18        bit 0: the power switch, on (1 -> 0 starts a shutdown)
+00 01 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00  01

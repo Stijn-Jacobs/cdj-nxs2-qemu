@@ -32,7 +32,6 @@ why the first time it is touched, then stays quiet; guessed bindings are
 marked on every send. Nothing is dropped silently.
 """
 import argparse
-import json
 import os
 import select
 import socket
@@ -67,6 +66,9 @@ class Relay:
         try:
             self.sock = socket.create_connection(self.addr, timeout=2)
             self.sock.settimeout(None)
+            # One short line per key: without this, Nagle holds a press back
+            # behind the previous one's ACK.
+            self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             print(f"relay connected: {self.addr[0]}:{self.addr[1]}")
             return True
         except OSError as e:
@@ -106,7 +108,7 @@ class Relay:
 class Binding:
     """One captured control joined to one CDJ action."""
 
-    def __init__(self, name, capture, spec):
+    def __init__(self, name, capture, spec, model=None):
         self.name = name
         self.capture = capture
         self.spec = spec
@@ -115,7 +117,7 @@ class Binding:
         self.action_name = spec["action"]
         self.is_focus_switch = self.action_name == "set_focus"
         self.action = (None if self.is_focus_switch
-                       else cdj_actions.resolve(self.action_name, spec))
+                       else cdj_actions.resolve(self.action_name, spec, model))
         self.warned = False
         self.last_sent = 0.0
         self.last_value = 0
@@ -149,7 +151,7 @@ class Bridge:
             if name not in controls:
                 print(f"  {name}: in the map but never learned -- ignored")
                 continue
-            binding = Binding(name, controls[name], spec)
+            binding = Binding(name, controls[name], spec, mapping.get("model"))
             c = binding.capture
             self.index[(c["port"], c["type"], c["channel"], c["number"])] = binding
 
@@ -273,7 +275,7 @@ class Bridge:
             deck, _ = self._tag(binding)
             platter = self.platters.get(deck)
             if platter is None:
-                platter = self.platters[deck] = cdj_actions.Platter(**self.platter_args)
+                platter = self.platters[deck] = binding.action.platter(**self.platter_args)
             platter.tick(delta * binding.scale, time.time())
             return
 
@@ -347,7 +349,8 @@ def choose_controller(args, input_names):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--relay", default="127.0.0.1:7202", help="host:port of midi_relay.py")
+    ap.add_argument("--relay", default="127.0.0.1:7202",
+                    help="host:port of midi_relay.py, or of a Linux player's panel port")
     ap.add_argument("--controller", default=None,
                     help="profile name in controllers/ (or a path); default: "
                          "the one whose ports are connected, else "
@@ -385,7 +388,7 @@ def main():
                     help="print every change in MAIN's frames to the panel "
                          "micro -- for decoding the NXS2's own lamps")
     ap.add_argument("--face", default=None,
-                    help="the player's face in app/faces/, whose measured lamps "
+                    help="the player's face in players/, whose measured lamps "
                          "the LEDs mirror (default: the NXS2's)")
     args = ap.parse_args()
 
@@ -427,9 +430,15 @@ def main():
     if not args.no_leds:
         led_port = capture.get("led_output_port", "")
         if args.dry_run or led_port in mido.get_output_names():
+            player = cdj_actions.player_actions(mapping.get("model"))
+            if args.face:
+                table = leds.face_lamps(args.face)
+            elif player:
+                table = player.LAMPS
+            else:
+                table = leds.LAMPS
             lamps = leds.Leds(capture["controls"], mapping, led_port,
-                              args.dry_run, args.panel_diff,
-                              leds.face_lamps(args.face) if args.face else leds.LAMPS)
+                              args.dry_run, args.panel_diff, table)
             lamps.hello()
             print(f"  LEDs on {led_port}")
         else:

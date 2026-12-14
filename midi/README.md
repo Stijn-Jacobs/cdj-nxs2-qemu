@@ -34,7 +34,8 @@ with the decks and, when a controller is configured, the bridge too.
 |---|---|---|
 | `controllers/<name>.json` | the **profile**: every control by name, with its MIDI port, type (`note` / `cc` / `pitch`), channel, number and behaviour; the port-name word the bridge looks for (`match`); the LED output port, if the unit has lamps | **captured off the device** by `learn.py` |
 | `mappings/<name>.json` | the **mapping**: control name → CDJ action and deck. No MIDI numbers in it | written by `learn.py map`, or by hand |
-| `cdj_actions.py` | every CDJ action and how sure this project is that it works | the firmware's own panel decoder and key-name table |
+| `cdj_actions.py` | every CDJ action and how sure this project is that it works; the frame actions a Linux player's actions are made of | the firmware's own panel decoder and key-name table |
+| `players/<model>/actions.py` | a Linux player's actions (`ACTIONS`) and lamps (`LAMPS`), as fields of its sub-MCU frames; a mapping whose `"model"` is `<model>` uses it (`players/xdjaz/actions.py`: the XDJ-AZ) | the player's own frame parsers |
 
 Re-learning a controller rewrites its profile and the mapping keeps working.
 No published MIDI chart is transcribed anywhere: the numbers come from the
@@ -237,6 +238,8 @@ second and throttled to 50 Hz:
 | byte 0 bit 7 | SLIP | `0x0B54C08C` / `0x084DC32C` |
 | byte 1 bit 2 | MASTER TEMPO | getter `0x084DC628` |
 | byte 2 bits 3:2, 1:0 | jog ring light, two 2-bit levels | slots `0x0B54C09C` / `0x0B54C0A0`, set from JOG BRIGHTNESS (`0x0A35F6E0`) |
+| byte 7 | centre jog display cue mark, 1-85 (0 with no cue) | `0x08450270` |
+| byte 8 | centre jog display flags: 0x40 audio memory (blinks while loading), 0x08 VINYL (0x10 is set and cleared with it, by the same lamp command, so it says nothing more), 0x20 jog touch | `0x08450270` |
 | byte 9 | centre jog display pointer, 135 positions | `0x08450270` |
 | byte 2 bit 0x10 | TEMPO RESET indicator | not yet traced |
 | byte 3 bit 0x02 | SD source lamp | `0x084DC1C0` family |

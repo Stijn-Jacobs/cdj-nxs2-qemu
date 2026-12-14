@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Deck state -> DJ-202 LEDs. The way back through the bridge.
 
@@ -84,7 +83,7 @@ import time
 
 import mido
 
-FACES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "faces")
+PLAYERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "players")
 
 # pnl byte, mask: the lamp is lit while any masked bit is set. A role mapped in
 # the mapping but missing here stays dark -- SYNC, which needs a second deck
@@ -118,7 +117,7 @@ LAMPS = {
 # (the port indicator next to the slot, not the source-select key) and does
 # have a measured bit.
 ROLE_NAMES = tuple(LAMPS)
-# The face key whose measured lamp (app/faces/<model>.json) each role mirrors,
+# The face key whose measured lamp (players/<model>/face.json) each role mirrors,
 # on a player that names its face: its lamps are those the face lights.
 FACE_KEYS = {
     "play": "PLAY/PAUSE",
@@ -152,18 +151,22 @@ STALE_S = 3.0           # no state for this long: the deck is gone, go dark
 
 
 def face_lamps(face):
-    """{role: (byte, mask, page)} for the FACE_KEYS lamps app/faces/<face>.json
+    """{role: (byte, mask, page)} for the FACE_KEYS lamps players/<face>/face.json
     has measured."""
-    with open(os.path.join(FACES, face + ".json"), encoding="utf-8") as f:
+    with open(os.path.join(PLAYERS, face, "face.json"), encoding="utf-8") as f:
         lamps = {k["name"]: k["lamp"] for k in json.load(f)["keys"] if "lamp" in k}
     return {role: (int(lamps[key][0], 16), lamps[key][1], (lamps[key][2:] or [1])[0])
             for role, key in FACE_KEYS.items() if key in lamps}
 
 
 def lamp_lit(frame, name, lamps=LAMPS):
-    """True while the panel `frame` lights the named lamp."""
+    """True while the panel `frame` lights the named lamp. A negative mask
+    names bits the MCU sets while the lamp is dark (the XDJ-XZ's full-colour
+    LEDs flag a dark LED, and their colour bytes stay dim rather than zero)."""
     byte, mask = lamps[name][:2]
-    return byte < len(frame) and bool(frame[byte] & mask)
+    if byte >= len(frame):
+        return False
+    return not frame[byte] & -mask if mask < 0 else bool(frame[byte] & mask)
 
 
 def lamp_page(lamps, name):
@@ -182,13 +185,20 @@ def panel_page(kind):
 
 def parse_state(payload):
     """'frm beat=3 bpm=1280' -> ('frm', {'beat': 3, 'bpm': 1280}); 'pnl <hex>' or
-    'pnl<N> <hex>' -> bytes."""
+    'pnl<N> <hex>' -> bytes; 'vu <l> <r>' -> ('vu', (l, r)), each a level 0-1
+    from a meter's per-thousand reading."""
     kind, _, rest = payload.partition(" ")
     if panel_page(kind):
         try:
             return kind, bytes.fromhex(rest.strip())
         except ValueError:
             return None, None
+    if kind == "vu":
+        try:
+            l, r = (int(v) for v in rest.split()[:2])
+        except ValueError:
+            return None, None
+        return kind, (l / 1000.0, r / 1000.0)
     if kind == "frm":
         fields = {}
         for item in rest.split():
@@ -266,7 +276,7 @@ class DeckLeds:
             print(f"leds: {self.deck} ({self.tag}) is publishing state")
         if kind == "frm":
             self.frm = value
-        else:
+        elif panel_page(kind) is not None:
             page = panel_page(kind)
             if panel_diff and page in self.pages:
                 self._print_panel_diff(value, self.pages[page], kind)

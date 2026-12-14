@@ -6,7 +6,7 @@
 /*
  * The panel MCU sends two raw 10-bit values: X = BE16 report[0x16..0x17],
  * Y = BE16 report[0x18..0x19]. MAIN's key decoder reads them there on the
- * XDJ-1000 (fw 1.13, 0x08CF90B2), the XDJ-1000MK2 (fw 1.45, 0x0949CD3A) and
+ * CDJ-2000NXS2 (0x0844E164), the XDJ-1000 (fw 1.13, 0x08CF90B2), the XDJ-1000MK2 (fw 1.45, 0x0949CD3A) and
  * the XDJ-700 (fw 1.15, 0x08D52340), calls the pen-up filter and then the
  * calibration (0x08D4FB38 in 1.13), whose default constants are the NXS2's:
  *
@@ -15,7 +15,7 @@
  * Either raw value below 32 is pen-up. The filter drops the first three
  * pen-down frames and repeats the last position for up to 12 pen-up frames, so
  * each press is held for at least CDJ_TOUCH_MIN_FRAMES frames and presses are
- * spaced by CDJ_TOUCH_GAP_FRAMES pen-up frames. CDJ_TOUCH=0 turns the model off.
+ * spaced by CDJ_TOUCH_GAP_FRAMES pen-up frames.
  */
 #define PEN_UP_BELOW   32
 #define RAW_X          0x16
@@ -37,7 +37,7 @@ static int cal_y(int ry)
 }
 
 /* Invert one axis, nudging by one count so the firmware's truncating forward
- * transform lands on the pixel. */
+ * transform lands on the pixel. (400,240) -> 01 fd 01 f6. */
 static uint16_t invert(int px, double approx, int (*cal)(int))
 {
     static const int nudge[] = { 0, 1, -1 };
@@ -59,11 +59,11 @@ static unsigned env_frames(const char *name, unsigned dflt)
     return v && *v ? (unsigned)strtoul(v, NULL, 0) : dflt;
 }
 
-void cdj_pnl_touch_init(CdjPnlTouch *t)
+void cdj_pnl_touch_init(CdjPnlTouch *t, bool default_on)
 {
     const char *v = getenv(CDJ_TOUCH_ENV);
 
-    t->on = !(v && !strcmp(v, "0"));
+    t->on = v && *v ? strcmp(v, "0") != 0 : default_on;
     if (!t->on) {
         return;
     }

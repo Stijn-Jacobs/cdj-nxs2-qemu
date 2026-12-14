@@ -21,7 +21,7 @@
 #   1 tools     the DSP core library (libc66x.so) the generator plans against
 #   2 profile   one headless deck plays with no module (scripts/run/warm_jit.sh)
 #               and writes C66X_JIT_PROFILE
-#   3 generate  hw/cdj/c6x/tools/c14_jitgen.py turns the profile into C
+#   3 generate  hw/cdj/c6x/tools/dsp_jitgen.py turns the profile into C
 #   4 PGO       an instrumented build, a second play with it for the
 #               profile-guided counts, then the build that uses them
 #
@@ -59,12 +59,10 @@ LIBDIR="${C66X_JIT_LIBDIR:-$HOME/build/c6x}"
 # The default model's module is "curated"; launcher/model.py names the others alike.
 CURATED=curated; [ "$MODEL_ID" = cdj2000nxs2 ] || CURATED="curated-$MODEL_ID"
 export CDJ_MODEL="$MODEL_ID"
-IDLE_SPEC="${MODEL_DSP_IDLE:-}"
-IDLE_HEAD="${IDLE_SPEC%%:*}"; IDLE_HEAD="${IDLE_HEAD:-0x80076F00}"
-# A one-window deck's machine profiles differently from the rig's;
-# a rig player with its own DSP program names the main loop it
-# skips in the same field and is built the way the default player is.
-OLDER=0; [ -z "$IDLE_SPEC" ] || [ "${MODEL_LAUNCH:-rig}" = rig ] || OLDER=1
+# A one-window deck's machine profiles differently from the rig's. The idle
+# head the generator builds against is the one the profile run recorded: the
+# launcher found it in the installed image.
+OLDER=0; [ -z "${MODEL_DSP_IDLE_KNOB:-}" ] || [ "${MODEL_LAUNCH:-rig}" = rig ] || OLDER=1
 WORK="${WORK:-$CDJ_ROOT/extract/dsp-module${CURATED#curated}}"
 PROF="$WORK/profile"
 GEN="$WORK/gen"
@@ -214,16 +212,16 @@ stage "3/4 generating C from the profile"
 GEN_ARGS=(--roots 1300 --min 20000 --kernels 48 --loops 24 --lmin 0 --qroots 160 --qmin 4000 --cold 2000)
 if [ "$OLDER" = 1 ]; then
     # shellcheck disable=SC2206  # the profile's options are words
-    GEN_ARGS+=(--idle-head "$IDLE_HEAD" $MODEL_DSP_GEN_ARGS)
+    GEN_ARGS+=($MODEL_DSP_GEN_ARGS)
 else
     # The rig players' DSP program never sets a directed rounding mode, so their
     # float ops compile to plain host ops.
     # shellcheck disable=SC2206  # the profile's options are words
-    GEN_ARGS+=(--idle-head "$IDLE_HEAD" --clean-prof "$(native "$PROF")" --clean-roots 2000
+    GEN_ARGS+=(--clean-prof "$(native "$PROF")" --clean-roots 2000
                --qprof "$(native "$PROF")" --nearest $MODEL_DSP_GEN_ARGS)
 fi
 [ "$WEB" = 0 ] || GEN_ARGS+=(--fn-nodes 150)
-run python3 "$C6X/tools/c14_jitgen.py" "$(native "$PROF")" "$(native "$GEN")/m" \
+run python3 "$C6X/tools/dsp_jitgen.py" "$(native "$PROF")" "$(native "$GEN")/m" \
     --lib "$(native "$LIBDIR/libc66x.so")" --no-cc "${GEN_ARGS[@]}" \
     --jobs "$JOBS" || die "the generator failed"
 if [ "$DRY" = 0 ]; then
@@ -236,7 +234,7 @@ fi
 
 stage "4/4 profile-guided build ($JOBS parallel gcc)"
 PGO_DIR="$OBJ/prof"
-# The flags c14_jitgen.py compiles with. -ffp-contract=off and -frounding-math
+# The flags dsp_jitgen.py compiles with. -ffp-contract=off and -frounding-math
 # keep the DSP's arithmetic exact; -I is for the generated C's core header.
 FLAGS=(-O2 -std=gnu11 -fPIC -fvisibility=hidden -ffp-contract=off -frounding-math
        -march=native -w -I "$(native "$C6X")")

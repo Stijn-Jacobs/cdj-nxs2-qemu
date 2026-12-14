@@ -14,7 +14,7 @@ def main():
 #include <string.h>
 #include <assert.h>
 #include "c66x_core_int.h"
-#include "tools/c14_copy_burst.h"
+#include "tools/copy_burst.h"
 
 static void scalar(c66x_core *c, unsigned k, uint32_t dst,
                    uint64_t q0, uint64_t q1, uint64_t tail[2]) {

@@ -174,7 +174,7 @@ def pick_tcp_port(wanted):
     """`wanted`, or the next port that is neither reserved nor in use."""
     ranges = windows_reserved_ranges("tcp")
     p = wanted
-    for _ in range(8):
+    for _ in range(64):
         p = _unreserved(p, 1, ranges)
         if p == -1:
             break

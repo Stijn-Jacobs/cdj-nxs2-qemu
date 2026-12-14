@@ -29,9 +29,10 @@ those decks the strip is judged by the playhead marker's column instead of the
 strip hash: a paused deck's marker turns red in place, which changes the hash
 without moving anything. Their runs are filmed from boot, so the frames before
 the first waveform are listed but not scored. The error banner is only known
-on the NXS2.
+on the NXS2. On a player with two decks side by side, --deck 2 scores the
+right-hand one.
 
-usage: score_playhead.py [--model ID] <tag|dir|glob> [...]
+usage: score_playhead.py [--model ID [--deck 2]] <tag|dir|glob> [...]
        a tag reads /tmp/<tag>/z89-<tag>-*-f*.ppm; FRAMES_ROOT=<dir> overrides
        /tmp (a native Python reads /tmp as C:/tmp). A directory or a glob reads
        those frames (.ppm, .png, or raw RGB565 .fb dumps) in the order of the
@@ -77,15 +78,45 @@ LAYOUTS = {
     # and its playhead is the dot under it, row 44.
     "cdj900": Layout((900, 295), (115, 180, 615, 220), (180, 225, 575, 295), 5,
                      (115, 220, 615, 225), True),
+    # The i.MX6 all-in-ones, deck 1: its overview under the deck 1 readout,
+    # REMAIN beside TRACK. The XDJ-RX3 draws the same at 1280x800.
+    "imx6": Layout((800, 480), (10, 425, 311, 463), (130, 360, 310, 410), 20),
+    "xdjrx3": Layout((1280, 800), (108, 716, 620, 768), (200, 660, 380, 712), 20),
+    # The XDJ-AZ, 1280x800: each side's overview at the bottom of its half,
+    # REMAIN above it; the playhead is a white column over the strip.
+    "xdjaz": Layout((1280, 800), (20, 720, 620, 768), (120, 615, 340, 695), 20),
+    # The CDJ-3000X, 1280x800: the overview across the bottom, REMAIN above
+    # its middle; the playhead is a white column over the strip.
+    "cdj3000x": Layout((1280, 800), (128, 695, 1155, 752), (510, 598, 780, 668), 20),
+    # The CDJ-3000, 1280x800: the overview across the bottom, higher than the
+    # CDJ-3000X's, REMAIN above its middle.
+    "cdj3000": Layout((1280, 800), (128, 644, 1152, 716), (440, 540, 730, 615), 20),
+    # The CDJ-1500X, 1280x800: the overview across the bottom, REMAIN left of
+    # its middle.
+    "cdj1500x": Layout((1280, 800), (120, 690, 1160, 760), (400, 600, 640, 665), 20),
+}
+# The right-hand deck of a player with two side by side (--deck 2).
+RIGHT = {
+    "xdjaz": Layout((1280, 800), (660, 720, 1260, 768), (760, 615, 980, 695), 20),
 }
 MODELS = {
     "cdj2000nxs2": NXS2,
     "cdj2000": LAYOUTS["cdj2000"],
     "cdj2000nxs": LAYOUTS["cdj2000"],
     "xdj1000": LAYOUTS["xdj"],
+    "xdj1000mk2": LAYOUTS["xdj"],
     "xdj700": LAYOUTS["xdj"],
     "cdj900nxs": LAYOUTS["cdj900nxs"],
     "cdj900": LAYOUTS["cdj900"],
+    "xdjxz": LAYOUTS["imx6"],
+    "xdjrr": LAYOUTS["imx6"],
+    "xdjrx2": LAYOUTS["imx6"],
+    "xdjrx": LAYOUTS["imx6"],
+    "xdjrx3": LAYOUTS["xdjrx3"],
+    "xdjaz": LAYOUTS["xdjaz"],
+    "cdj3000x": LAYOUTS["cdj3000x"],
+    "cdj3000": LAYOUTS["cdj3000"],
+    "cdj1500x": LAYOUTS["cdj1500x"],
 }
 
 
@@ -164,7 +195,9 @@ def frames_of(arg):
     return sorted(files, key=lambda f: [int(n) for n in re.findall(r"\d+", os.path.basename(f))])
 
 
-def layout_of(model, first):
+def layout_of(model, first, deck=1):
+    if deck == 2:
+        return RIGHT[model]
     if model:
         return MODELS[model]
     if not first.endswith(".fb") and Image.open(first).size == LAYOUTS["cdj2000"].size:
@@ -214,6 +247,8 @@ def score_marker(lay, frames):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", choices=sorted(MODELS))
+    ap.add_argument("--deck", type=int, choices=(1, 2), default=1,
+                    help="the right-hand deck of --model %s" % " or ".join(sorted(RIGHT)))
     ap.add_argument("runs", nargs="+")
     args = ap.parse_args()
     for tag in args.runs:
@@ -223,7 +258,9 @@ def main():
         if not frames:
             print("  no frames -- instrument dead, not a measurement")
             continue
-        lay = layout_of(args.model, frames[0])
+        if args.deck == 2 and args.model not in RIGHT:
+            ap.error("--deck 2 needs --model %s" % " or ".join(sorted(RIGHT)))
+        lay = layout_of(args.model, frames[0], args.deck)
         if lay is not NXS2:
             score_marker(lay, frames)
             continue

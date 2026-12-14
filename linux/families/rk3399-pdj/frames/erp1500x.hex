@@ -1,0 +1,10 @@
+# The CDJ-1500X's one sub-MCU (/dev/subucom_spi3.0), up to its CRC; the rest
+# is zero.
+# 0x00 0x01   firmware version, non-zero
+# 0x04-0x07   two 14-bit controls: centred
+# 0x0c-0x0f   jog: stopped
+# 0x10        buttons: bit 6 PLAY, bit 7 CUE
+# 0x13        bit 2, the platter at rest
+# 0x17        bit 0, the power switch: on
+00 01 00 00 20 00 20 00  00 00 00 00 ff ff ff ff
+00 00 00 04 00 00 00 01

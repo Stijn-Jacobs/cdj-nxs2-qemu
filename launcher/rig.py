@@ -24,16 +24,14 @@ DEFAULT_GROUP = "239.77.77.1:45000"
 TAP_HOST_IP = "192.168.50.1"
 
 
-def default_audiodev():
+def host_audiodev():
+    """The host's audio backend with QEMU's own buffering."""
     k = host.kind()
     if k == host.WINDOWS:
         # QEMU has no WASAPI audiodev, but SDL2's Windows backend is WASAPI.
-        return "sdl,out.buffer-length=200000,timer-period=5000"
+        return "sdl"
     if k == host.MACOS:
-        # Core Audio's buffer-length is per buffer, times buffer-count, not the
-        # total as for pa, so pa's 200000 would queue 800 ms; 8 x 23 ms is
-        # about pa's 200 ms in all.
-        return "coreaudio,out.buffer-length=23220,out.buffer-count=8,timer-period=5000"
+        return "coreaudio"
     # WSLg's PulseAudio socket, but only when this really is a WSL guest that
     # has one: passing that path on an ordinary Linux host makes
     # pa_context_connect() fail ("Connection refused") and the deck comes up
@@ -41,8 +39,18 @@ def default_audiodev():
     # server by itself (PULSE_SERVER, or $XDG_RUNTIME_DIR/pulse/native).
     wslg = "/mnt/wslg/PulseServer"
     if os.path.exists(wslg):
-        return "pa,server=unix:%s,out.buffer-length=200000,timer-period=5000" % wslg
-    return "pa,out.buffer-length=200000,timer-period=5000"
+        return "pa,server=unix:%s" % wslg
+    return "pa"
+
+
+def default_audiodev():
+    """The decks' audiodev: about 200 ms queued and a 5 ms timer."""
+    if host.kind() == host.MACOS:
+        # Core Audio's buffer-length is per buffer, times buffer-count, not the
+        # total as for pa, so pa's 200000 would queue 800 ms; 8 x 23 ms is
+        # about pa's 200 ms in all.
+        return host_audiodev() + ",out.buffer-length=23220,out.buffer-count=8,timer-period=5000"
+    return host_audiodev() + ",out.buffer-length=200000,timer-period=5000"
 
 
 def jit_module(env, m):
@@ -95,8 +103,10 @@ def rig_env(env, tag, ndecks, frames):
     found = sites.find(Layout(), m)
     for name, value in m.rig_env.items():
         export_default(env, name, value)
-    if m.dsp_idle and found.pinned:
-        export_default(env, m.dsp_idle_knob, m.dsp_idle)
+    if m.dsp_idle_knob and found.dsp_idle():
+        export_default(env, m.dsp_idle_knob, found.dsp_idle())
+    if found.dsp_play():
+        export_default(env, "CDJ_C6X_PLAY", found.dsp_play())
     sr_seed_slot = found.sr_seed_slot()
     if sr_seed_slot is not None:
         env["CDJ_SR_SEED_SLOT"] = sr_seed_slot
@@ -132,7 +142,7 @@ def rig_env(env, tag, ndecks, frames):
     # mid-session. AUTOJIT=1 keeps it on beside a module, AUTOJIT=0 turns it off.
     chosen = bool(env.get("C66X_JIT") or env.get("MODULE"))
     env["C66X_JIT"] = jit_module(env, m)
-    export_default(env, "C66X_JIT_AUTO", host.native(Layout().jit_cache))
+    export_default(env, "C66X_JIT_AUTO", host.native(dsp_module.auto_cache(Layout())))
     autojit = env.get("AUTOJIT", "")
     if autojit == "0" or (autojit != "1" and env["C66X_JIT"]):
         chain.unset(env, "C66X_JIT_AUTO")
@@ -248,6 +258,20 @@ def rig_env(env, tag, ndecks, frames):
     return dhcp
 
 
+def raise_priority(lay, env, tag):
+    """PRIO=AboveNormal|High|Normal: Windows priority class for every QEMU
+    this start runs. A busy desktop otherwise keeps the vCPUs off the CPU."""
+    prio = nonempty(env, "PRIO", "AboveNormal")
+    if host.is_windows() and prio != "Normal":
+        ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
+                          "powershell.exe")
+        with open(os.path.join(lay.tmp, "%s-prio.txt" % tag), "wb") as log:
+            subprocess.Popen([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                              os.path.join(lay.run, "raise_priority.ps1"), "-Seconds", "0", "-Class", prio],
+                             stdout=log, stderr=subprocess.STDOUT)
+        chain.say("[%s] QEMU priority %s (PRIO=Normal to disable; log /tmp/%s-prio.txt)" % (tag, prio, tag))
+
+
 def main(argv):
     tag = argv[0] if argv else "show"
     frames = argv[1] if len(argv) > 1 else "120"
@@ -263,17 +287,7 @@ def main(argv):
         with open(os.path.join(lay.tmp, "cdj-%s-dhcpd.log" % tag), "wb") as log:
             helpers.append(subprocess.Popen(host.python_argv() + [
                 os.path.join(lay.scripts, "net", "dhcp_server.py"), group], stdout=log, stderr=subprocess.STDOUT))
-    # PRIO=AboveNormal|High|Normal: Windows priority class for the rig's
-    # QEMUs. A busy desktop otherwise keeps MAIN's vCPU off the CPU.
-    prio = nonempty(env, "PRIO", "AboveNormal")
-    if host.is_windows() and prio != "Normal":
-        ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
-                          "powershell.exe")
-        with open(os.path.join(lay.tmp, "%s-prio.txt" % tag), "wb") as log:
-            subprocess.Popen([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                              os.path.join(lay.run, "raise_priority.ps1"), "-Seconds", "0", "-Class", prio],
-                             stdout=log, stderr=subprocess.STDOUT)
-        chain.say("[%s] QEMU priority %s (PRIO=Normal to disable; log /tmp/%s-prio.txt)" % (tag, prio, tag))
+    raise_priority(lay, env, tag)
     if cdj_model.load().tablet_peer:
         if group and not group.startswith("tap:"):
             with open(os.path.join(lay.tmp, "cdj-%s-tablet.log" % tag), "wb") as log:

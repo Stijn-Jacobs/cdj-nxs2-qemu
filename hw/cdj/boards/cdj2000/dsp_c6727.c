@@ -43,8 +43,9 @@
  *   CDJ_C6727=0             no core: the window is plain memory
  *   CDJ_C6X_RECORD=<path>   record what the core receives, for c6xreplay
  *   CDJ_C6727_IDLE=<head>:<stack_lo>:<stack_hi>[:<reads>]  the busy-wait
- *                           loop the core skips (c66x_set_idle_loop) in
- *                           place of the board's; 0 turns the skip off
+ *                           loop the core skips (c66x_set_idle_loop); it
+ *                           is in the firmware's DSP program, so the
+ *                           launcher finds it there and the board has none
  *   CDJ_HPI_DUMP=<dir>      at exit, save internal RAM and the first MiB of
  *                           SDRAM as <dir>/iram.bin and <dir>/sdram.bin
  */
@@ -99,7 +100,6 @@ typedef struct CdjC6727 {
     uint64_t dspint_writes;     /* MAIN raising HPIC.DSPINT */
     uint32_t creg9_last;
     DspAddrTable polls;
-    uint32_t idle_head, idle_lo, idle_hi;
 
     Notifier exit;
 } CdjC6727;
@@ -232,27 +232,9 @@ static void dsp_attach(CdjC6727 *s)
     c66x_bus bus = { s, dsp_bus_read, dsp_bus_write };
     c66x_core *core = cdj_dsp_host_core(&s->host, &bus);
 
-    if (c66x_record_open(core, getenv("CDJ_C6X_RECORD"))) {
-        warn_report("c6727: cannot open CDJ_C6X_RECORD %s",
-                    getenv("CDJ_C6X_RECORD"));
-    }
-
     c66x_map_ram(core, IRAM_BASE, IRAM_SIZE, s->iram);
     c66x_map_ram(core, SDRAM_BASE, SDRAM_SIZE, s->sdram);
     c66x_hook_pc(core, CREG9_FUNC, creg9_hook, s);
-
-    const char *idle = getenv("CDJ_C6727_IDLE");
-    unsigned long h = s->idle_head, lo = s->idle_lo, hi = s->idle_hi;
-    int reads = 0;
-
-    if (idle && !strcmp(idle, "0")) {
-        h = 0;
-    } else if (idle) {
-        sscanf(idle, "%lx:%lx:%lx:%d", &h, &lo, &hi, &reads);
-    }
-    if (h) {
-        c66x_set_idle_loop(core, h, lo, hi, reads);
-    }
 }
 
 static void dsp_start(CdjC6727 *s)
@@ -389,14 +371,6 @@ static const VMStateDescription vmstate_c6727 = {
         VMSTATE_END_OF_LIST()
     }
 };
-
-void cdj_c6727_set_idle_loop(uint32_t head, uint32_t stack_lo,
-                             uint32_t stack_hi)
-{
-    c6727.idle_head = head;
-    c6727.idle_lo = stack_lo;
-    c6727.idle_hi = stack_hi;
-}
 
 const CdjDspWires *cdj_c6727_init(MemoryRegion *sysmem, hwaddr hpi_base)
 {

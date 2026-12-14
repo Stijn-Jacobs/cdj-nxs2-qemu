@@ -3,7 +3,8 @@
 Optional changes to the firmware, each with a folder of its own under `mods/`
 (see [adding a mod](#adding-a-mod)). Two small display fixes are on by default;
 the mods below are off until you switch them on. Setup and start offer a player
-only the mods made for it.
+only the mods made for it, and name in one line the ones that are not: a mod
+switched on for another player (in `cdj.conf` or the environment) is left off.
 
 **CDJ-2000NXS2**
 
@@ -18,7 +19,7 @@ only the mods made for it.
 | [`gate_cue`](../mods/gate_cue/README.md) | Gate Cue, CDJ-3000 style: from pause, a hot cue pad plays only while held and letting go returns to the cue. |
 | [`beat_jump_long`](../mods/beat_jump_long/README.md) | Long beat jumps, CDJ-3000 style: the 2 and 4 beat jump keys jump 32 and 64 beats. |
 | [`key_shift`](../mods/key_shift/README.md) | Key shift, CDJ-3000 style: hold MASTER TEMPO and press pad A or B to move the key a semitone down or up, pad C to reset, while the tempo stays put. |
-| [`cdj3000x`](../mods/cdj3000x/README.md) | Experimental. Serato DJ Pro sees the deck as a CDJ-3000X and shows its browse list, detail waveform, beat boxes and key on it. |
+| [`serato`](../mods/serato/README.md) | Experimental. Serato DJ Pro sees the deck as a CDJ-3000X and shows its browse list, detail waveform, beat boxes and key on it. |
 
 **XDJ-700**
 
@@ -33,6 +34,18 @@ only the mods made for it.
 |---|---|
 | [`tempo_wide`](../mods/tempo_wide/cdj850/patch.py) | WIDE tempo on USB: TEMPO cycles ±6 % → ±10 % → ±16 % → WIDE (±100 %) → ±6 %, and enables overflow-safe WIDE pitch scaling on USB. |
 | [`dsp_probe`](../mods/dsp_probe/cdj850/patch.py) | DSP56371 segment probe: routes a main-loop NOP slot in the audio DSP program through an unused vector subroutine (`P:$0080`). |
+
+**XDJ-AZ, CDJ-1500X, OPUS-QUAD, CDJ-3000X**
+
+| mod | what it does |
+|---|---|
+| [`high_fps`](../mods/high_fps/README.md) | Lets the player repaint up to about 60 times a second: on every refresh of its panel instead of every second one, on the CDJ-3000X every 16 ms instead of 21 (on by default). |
+
+**Every other player** (XDJ-XZ, XDJ-RX3, XDJ-RR, XDJ-RX2,
+XDJ-1000MK2, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-350, CDJ-900, CDJ-2000)
+has no mod yet. The firmware patches above are code written for one player's
+firmware and verified against it; another player needs
+its own. A mod runs only on the players its `mod.conf` lists in `MOD_MODELS`.
 
 Each mod has a page of its own: its knobs and what it patches. `osc` needs a relay on the emulator
 (`python3 scripts/net/osc_relay.py`, see its page); `ableton_link` is reached
@@ -158,7 +171,7 @@ in both (idle, the browser, a cued track, the menus), and passes when the image
 matches stock outside the `--allow` regions the change is meant to touch:
 
 ```sh
-python scripts/test/mod_check.py --model cdj900nxs my_main.bin /tmp/check \
+python scripts/dev/test/mod_check.py --model cdj900nxs my_main.bin /tmp/check \
     --allow 131,144,662,262
 ```
 
@@ -189,13 +202,54 @@ routine, keyed by the routine's name, whose knob is `CDJ_MAIN_<NAME>` or
 `CDJ_GUI_<NAME>` (list them all in `MOD_ENV`, joined by `+`). What a mod finds
 in the firmware by signature and needs only for itself stays in its own
 `patch.py`. What several mods of one player share lives in
-`mods/players/<player>.py`, where each mod imports it from: the image profile,
+`players/<player>/firmware.py`, where each mod imports it from: the image profile,
 a hook site two mods sit on (both are then called from one stub at that site),
 and an address more than one mod imports (`malloc`, `free`, the tick word, the
 UDP send wrapper, ...). Words a mod's routines hand each other at the end of
 the free space (`FreeEnd`) belong to that mod; no two mods may take the same
 bytes, which the tests check. An emulator-only knob (`high_fps`) has just its
 `mod.conf` and page.
+
+<a id="linux-player"></a>
+
+### A Linux player
+
+A Linux player's program is patched in its virtual machine as it starts, by
+the stand-in the guest loads into it ([Linux players](platforms.md#linux-players)),
+not in its update file, which is encrypted. A mod adds rows to the player's
+stand-in table, in its folder for that player:
+
+```
+mods/high_fps/
+  mod.conf                  MOD_MODELS=cdj2000nxs2,xdjaz,...
+  xdjaz/
+    standins.tbl            rows added to the XDJ-AZ's stand-in table
+```
+
+The rows have the form of `linux/families/<family>/standins.tbl`, kind
+`patch`: `sig=<words> off=<n> new=<word> knob=<name>` writes the 32-bit
+instruction `new` at the word `off` bytes into the code `sig` names.
+`knob=` is one of the knobs in the mod's `MOD_ENV`. The launcher passes the
+knob on the guest's kernel command line and the stand-in writes the row only
+while it is set and not 0, so switching the mod needs no new guest image.
+
+A row names its site by the player's own instructions there, not by an
+address, so a new update of the player needs no new row as long as that code
+is still in it. `sig=` is a comma-separated list of 32-bit words as the
+player holds them; a `?` is a hex digit the code may have otherwise (the
+offset of a branch, `adrp` or literal load, which moves between builds) and
+`*<n>` is n words of anything. `new=bl@<n>` writes a call to wherever the
+call `n` bytes into the signature goes. When the launcher builds the guest
+image it looks for the signature in the player's executable segments
+(`linux/sites.py`) and puts the row in the guest's table with the address it
+found and the two words before and at it. A signature found other than
+exactly once leaves its row out, with `stand-in <row> left out: ...` on the
+launcher's output, and the player starts without it. The stand-in in turn
+writes a site only while the running player holds those two words there, and
+otherwise logs `standin <row>: not the code the mod was made for ..., left
+alone` to the player's console log (`logs/<model>.log`).
+`patch_update.py --model <id>` refuses a Linux player: nothing is written
+into its update.
 
 ### What a mod author needs per player
 
@@ -213,7 +267,7 @@ bytes, which the tests check. An emulator-only knob (`high_fps`) has just its
 
 The version column is the firmware a player's mods were verified against;
 `patch_update.py` refuses another one without `--force-version`. Each player's
-shared firmware addresses and image profile are in `mods/players/<player>.py`.
+shared firmware addresses and image profile are in `players/<player>/firmware.py`.
 
 ### Finding room for a routine
 
@@ -283,5 +337,5 @@ python3 mods/patch_main.py --model cdj850 --flash extract/cdj850/flash_cdj850.bi
 ```
 
 The last line patches an installed flash image for the emulator to boot
-instead of a real update. `python3 -m pytest tests/test_cdj850_mods.py` runs a
+instead of a real update. `python3 -m pytest tests/mods/test_cdj850_mods.py` runs a
 player's mod tests, which include a live boot under `-icount`.

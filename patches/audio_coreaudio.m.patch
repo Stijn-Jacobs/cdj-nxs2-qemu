@@ -1,0 +1,117 @@
+diff --git a/audio/coreaudio.m b/audio/coreaudio.m
+index e4ec1df..cf75ae9 100644
+--- a/audio/coreaudio.m
++++ b/audio/coreaudio.m
+@@ -49,6 +49,12 @@
+     UInt32 device_frame_size;
+     AudioDeviceIOProcID ioprocid;
+     bool enabled;
++    /*
++     * Whether our IOProc runs. The device's own DeviceIsRunning is no stand-in:
++     * it can still read 1 just after AudioDeviceStop, and a start skipped on
++     * that left the voice silent for good after a guest stop/start.
++     */
++    bool started;
+ } CoreaudioVoiceOut;
+ 
+ static const AudioObjectPropertyAddress voice_out_addr = {
+@@ -139,23 +145,6 @@ static OSStatus coreaudio_set_out_streamformat(AudioDeviceID id,
+                                       d);
+ }
+ 
+-static OSStatus coreaudio_get_out_isrunning(AudioDeviceID id, UInt32 *result)
+-{
+-    UInt32 size = sizeof(*result);
+-    AudioObjectPropertyAddress addr = {
+-        kAudioDevicePropertyDeviceIsRunning,
+-        kAudioDevicePropertyScopeOutput,
+-        kAudioObjectPropertyElementMain
+-    };
+-
+-    return AudioObjectGetPropertyData(id,
+-                                      &addr,
+-                                      0,
+-                                      NULL,
+-                                      &size,
+-                                      result);
+-}
+-
+ static void coreaudio_logstatus(OSStatus status)
+ {
+     const char *str = "BUG";
+@@ -480,22 +469,14 @@ static OSStatus init_out_device(CoreaudioVoiceOut *core)
+ static void fini_out_device(CoreaudioVoiceOut *core)
+ {
+     OSStatus status;
+-    UInt32 isrunning;
+ 
+     /* stop playback */
+-    status = coreaudio_get_out_isrunning(core->device_id, &isrunning);
+-    if (status != kAudioHardwareBadObjectError) {
+-        if (status != kAudioHardwareNoError) {
+-            coreaudio_logerr(status,
+-                             "Could not determine whether device is playing");
+-        }
+-
+-        if (isrunning) {
+-            status = AudioDeviceStop(core->device_id, core->ioprocid);
+-            if (status != kAudioHardwareBadDeviceError && status != kAudioHardwareNoError) {
+-                coreaudio_logerr(status, "Could not stop playback");
+-            }
++    if (core->started) {
++        status = AudioDeviceStop(core->device_id, core->ioprocid);
++        if (status != kAudioHardwareBadDeviceError && status != kAudioHardwareNoError) {
++            coreaudio_logerr(status, "Could not stop playback");
+         }
++        core->started = false;
+     }
+ 
+     /* remove callback */
+@@ -510,35 +491,23 @@ static void fini_out_device(CoreaudioVoiceOut *core)
+ static void update_out_device_playback_state(CoreaudioVoiceOut *core)
+ {
+     OSStatus status;
+-    UInt32 isrunning;
+-
+-    status = coreaudio_get_out_isrunning(core->device_id, &isrunning);
+-    if (status != kAudioHardwareNoError) {
+-        if (status != kAudioHardwareBadObjectError) {
+-            coreaudio_logerr(status,
+-                             "Could not determine whether device is playing");
+-        }
+-
+-        return;
+-    }
+ 
+-    if (core->enabled) {
++    if (core->enabled && !core->started) {
+         /* start playback */
+-        if (!isrunning) {
+-            status = AudioDeviceStart(core->device_id, core->ioprocid);
+-            if (status != kAudioHardwareBadDeviceError && status != kAudioHardwareNoError) {
+-                coreaudio_logerr(status, "Could not resume playback");
+-            }
++        status = AudioDeviceStart(core->device_id, core->ioprocid);
++        if (status == kAudioHardwareNoError) {
++            core->started = true;
++        } else if (status != kAudioHardwareBadDeviceError) {
++            coreaudio_logerr(status, "Could not resume playback");
+         }
+-    } else {
++    } else if (!core->enabled && core->started) {
+         /* stop playback */
+-        if (isrunning) {
+-            status = AudioDeviceStop(core->device_id,
+-                                     core->ioprocid);
+-            if (status != kAudioHardwareBadDeviceError && status != kAudioHardwareNoError) {
+-                coreaudio_logerr(status, "Could not pause playback");
+-            }
++        status = AudioDeviceStop(core->device_id,
++                                 core->ioprocid);
++        if (status != kAudioHardwareBadDeviceError && status != kAudioHardwareNoError) {
++            coreaudio_logerr(status, "Could not pause playback");
+         }
++        core->started = false;
+     }
+ }
+ 

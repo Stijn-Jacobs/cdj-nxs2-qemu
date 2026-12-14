@@ -508,7 +508,7 @@ const VMStateDescription vmstate_cdj_dsp_host = {
 /*
  * C66X_JIT_PROFILE is written when the core is freed, which otherwise never
  * happens: stop the thread and free it at exit, so a live run profiles the
- * DSP for tools/c14_jitgen.py without a recording.
+ * DSP for tools/dsp_jitgen.py without a recording.
  */
 static void host_write_profile(Notifier *n, void *data)
 {
@@ -538,6 +538,7 @@ void cdj_dsp_host_init(CdjDspHost *h, const char *name, const char *env_prefix,
     const char *slack;
 
     h->name = name;
+    h->idle_knob = g_strdup_printf("CDJ_%s_IDLE", env_prefix);
     h->enabled = !(on && !strcmp(on, "0"));
     h->cycles_per_chunk = (mhz ? strtoull(mhz, NULL, 0) : default_mhz)
                           * CHUNK_NS / 1000;
@@ -567,6 +568,11 @@ void cdj_dsp_host_init(CdjDspHost *h, const char *name, const char *env_prefix,
 c66x_core *cdj_dsp_host_core(CdjDspHost *h, const c66x_bus *bus)
 {
     h->core = c66x_new(bus);
+    if (c66x_record_open(h->core, getenv("CDJ_C6X_RECORD"))) {
+        warn_report("%s: cannot open CDJ_C6X_RECORD %s", h->name,
+                    getenv("CDJ_C6X_RECORD"));
+    }
+    c66x_set_idle_loop_spec(h->core, getenv(h->idle_knob), 0, 0, 0);
     return h->core;
 }
 
