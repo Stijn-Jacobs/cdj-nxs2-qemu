@@ -57,14 +57,14 @@ mkdir -p /dev/virtio-ports
 for port in /sys/class/virtio-ports/*; do
     [ -f "$port/name" ] && ln -sf "/dev/${port##*/}" "/dev/virtio-ports/$(cat "$port/name")"
 done
-# The stick is announced as the unit's udev rules announce it, once the
-# player is far enough into its start-up to take it: one "mount <path>" in
-# the slot's mailbox, which is all the player's reader (read_sf_rbp) takes
-# there. A "connect" written before it is not one of its words, and when the
-# player reads late the two arrive as one message, "connectmount ...", so the
-# stick is never mounted and USB shows 'NO USB'. Mounted as the unit mounts
-# it, writable: the player opens its database read-write, and the image is a
-# snapshot that QEMU throws away.
+# The stick is announced as the unit's udev rules announce it, as soon as
+# the player has opened the slot's mailbox: one "mount <path>" in it, which
+# is all the player's reader (read_sf_rbp) takes there. A "connect" written
+# before it is not one of its words, and when the player reads late the two
+# arrive as one message, "connectmount ...", so the stick is never mounted
+# and USB shows 'NO USB'. Mounted as the unit mounts it, writable: the
+# player opens its database read-write, and the image is a snapshot that
+# QEMU throws away.
 set -- @USB_SLOTS@
 for disk in vdb vdc; do
     [ $# -ge 2 ] || break
@@ -72,7 +72,7 @@ for disk in vdb vdc; do
     if [ -b /dev/${disk}1 ] &&
         mount -t vfat -o flush,dmask=000,fmask=000,shortname=mixed,utf8,noatime /dev/${disk}1 "$2"; then
         (until [ -p "/run/cdj/udev_$1" ]; do sleep 1; done
-         sleep 30; printf "mount %s" "$2" > "/run/cdj/udev_$1"
+         printf "mount %s" "$2" > "/run/cdj/udev_$1"
          echo "start-player: USB stick mounted at $2") &
     fi
     shift 2
