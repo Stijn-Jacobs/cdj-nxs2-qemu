@@ -18,7 +18,7 @@ concurrency:
 jobs:
   python:
     name: python ${{ matrix.python }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -40,7 +40,7 @@ jobs:
 
   c66x:
     name: C66x core and SoC models
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install glib
@@ -54,7 +54,7 @@ jobs:
 
   mods:
     name: display firmware mods
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       # Each mod's .bin is committed so patching needs no cross tools; this is
@@ -66,7 +66,7 @@ jobs:
 
   lint:
     name: shell and python syntax
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

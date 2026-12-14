@@ -131,9 +131,10 @@ jobs:
           echo "missing: ${pkgs:-nothing}"
           case "$RUNNER_OS" in
             Windows) [ -z "$pkgs" ] || pacman -S --needed --noconfirm $pkgs ;;
-            # The Intel image ships python.org links in /usr/local/bin, and a
-            # dependency that pulls in a newer Homebrew Python cannot link over them.
-            macOS) [ -z "$pkgs" ] || brew install --overwrite $pkgs ;;
+            # The Intel image ships python.org links in /usr/local/bin, so the
+            # newer Homebrew Python a dependency pulls in installs but cannot link.
+            macOS) [ -z "$pkgs" ] || brew install $pkgs ||
+                     brew link --overwrite $(brew deps $pkgs | grep '^python@') ;;
             Linux) sudo apt-get update
                    sudo apt-get install -y --no-install-recommends $pkgs patchelf ;;
           esac
