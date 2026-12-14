@@ -11,6 +11,9 @@
 #define STANDIN_MAX_FD 1024
 #define STANDIN_MAX_ROWS 32
 #define STANDIN_FRAME_MAX 0x100
+/* More than the link falls behind by while the XDJ-AZ sends a track's artwork,
+ * 226 pieces in about a second. */
+#define STANDIN_PIECES 256
 
 /* One row of /etc/cdj-standin.tbl: name path kind key=value... */
 typedef struct {
@@ -57,7 +60,7 @@ struct StandinDev {
     uint16_t finger[2];         /* the counts it carries now */
     int touched;
     pthread_t mcu_thread;       /* runs from the player's first TX frame, mcu_len then set */
-    uint8_t mcu_tx[STANDIN_FRAME_MAX]; /* that frame or the newest since, as the wire carries it */
+    uint8_t mcu_tx[STANDIN_FRAME_MAX]; /* that frame or the newest since */
     uint32_t mcu_len;
     unsigned hold_crc, hold_deck, holds;
     struct {                    /* hold='s fields, with each deck's last value */
@@ -67,6 +70,13 @@ struct StandinDev {
             struct timespec sent;
         } last[8];
     } hold[6];
+    unsigned events_crc, events_at, events;
+    struct {                    /* events='s fields */
+        unsigned at, len;
+    } event[8];
+    int queue_crc, queue_at, queue_len, queue_count;
+    uint8_t pieces[STANDIN_PIECES][72]; /* queue='s pieces the MCU has yet to get */
+    unsigned pieces_in, pieces_out;
     uint8_t rx[STANDIN_FRAME_MAX];
     uint8_t answer[STANDIN_FRAME_MAX]; /* the MCU's last frame, once answered */
     int answered;

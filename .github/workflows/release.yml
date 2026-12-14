@@ -134,7 +134,7 @@ jobs:
             # The Intel image ships python.org links in /usr/local/bin, so the
             # newer Homebrew Python a dependency pulls in installs but cannot link.
             macOS) [ -z "$pkgs" ] || brew install $pkgs ||
-                     brew link --overwrite $(brew deps $pkgs | grep '^python@') ;;
+                     brew link --overwrite $(brew deps --include-build $pkgs | grep '^python@') ;;
             Linux) sudo apt-get update
                    sudo apt-get install -y --no-install-recommends $pkgs patchelf ;;
           esac

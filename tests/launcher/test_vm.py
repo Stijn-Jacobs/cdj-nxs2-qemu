@@ -93,7 +93,7 @@ def test_each_deck_mcu_gets_its_own_inputs_and_screen(monkeypatch):
     monkeypatch.setattr(vm, "pick_tcp_port", lambda p: p)
     mcus = [("cdj.deck1", ["q", "-display", "none"]), ("cdj.mixer", ["q", "-display", "none"]),
             ("cdj.deck2", ["q", "-display", "none"])]
-    vm_args, panels = vm.deck_controls(mcus)
+    vm_args, panels = vm.deck_controls(types.SimpleNamespace(mcus=MCU_ROWS), mcus)
     assert [a for a in vm_args if "virtserialport" in a] == [
         "virtserialport,chardev=deckpanel1,name=cdj.deckpanel1",
         "virtserialport,chardev=deckpanel2,name=cdj.deckpanel2"]
@@ -148,6 +148,22 @@ def test_a_computer_with_few_threads_is_told_how_to_leave_the_deck_mcus_out(monk
     vm.mcu_links(None, types.SimpleNamespace(mcus=MCU_ROWS, extract="extract/xdjaz"), "qemu", env)
     out = capsys.readouterr()
     assert ("CDJ_MCU=0" in out.out + out.err) == told
+
+
+def test_an_mcu_that_only_draws_gets_its_strap_and_screen_but_no_controls(monkeypatch, tmp_path):
+    monkeypatch.setattr(vm, "pick_tcp_port", lambda p: p)
+    monkeypatch.setattr(vm, "has_mcu_machine", lambda qemu, env: True)
+    monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
+    (tmp_path / "LCD.bin").write_bytes(b"")
+    m = types.SimpleNamespace(mcus=[("cdj.deck1", "images/LCD.bin", "1050", "lpspi3", "display", "high=gpio5.2"),
+                                    ("cdj.deck2", "images/LCD.bin", "1050", "lpspi3", "display")],
+                              extract="extract/xdjrx3")
+    _vm_args, mcus = vm.mcu_links(None, m, "qemu", {})
+    assert [argv[2] for _name, argv in mcus] == ["imxrt10xx,part=1050,high=gpio5.2", "imxrt10xx,part=1050"]
+    before = [list(argv) for _name, argv in mcus]
+    assert vm.deck_controls(m, mcus) == ([], [])
+    assert [argv for _name, argv in mcus] == before
+    assert vm.jog_screens(mcus) == ["--jog-screen", "1=5941", "--jog-screen", "2=5942"]
 
 
 def test_a_point_saved_without_the_mcus_is_not_the_one_with_them(tmp_path):
@@ -211,7 +227,7 @@ def test_a_deck_without_its_controls_program_goes_to_the_stand_in_whole(tmp_path
 
 @pytest.mark.parametrize("name, point", [("cdj.deck1", None), ("cdj.mixer", "idle")])
 def test_a_start_with_the_deck_mcus_uses_no_saved_point(monkeypatch, capsys, name, point):
-    m = types.SimpleNamespace(id="xdjaz", extract="extract/xdjaz")
+    m = types.SimpleNamespace(id="xdjaz", extract="extract/xdjaz", mcus=())
     env = {"SNAPSHOT": "idle"}
     monkeypatch.setattr(vm, "Layout", lambda: None)
     monkeypatch.setattr(vm, "command", lambda *a: (["qemu"], env))

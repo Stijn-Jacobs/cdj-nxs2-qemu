@@ -16,10 +16,13 @@
 # (MODEL_MCU), each on its virtio-serial port, and so does the mixer MCU, with
 # CDJ_MIXER_DSP=1: the controls set on the panel port then go to the host as
 # the MCU's input, and the player reads what the MCU makes of them.
-subucom          /dev/subucom_spi5.0          framelink  unit=0 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1 hold=0x94:0x08:0x19+8,0x24+4,0x31+4,0x38+4,0x3c+4
-subucom          /dev/subucom_spi2.0          framelink  unit=1 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2 hold=0x94:0x08:0x19+8,0x24+4,0x31+4,0x38+4,0x3c+4
+# Some of what the player sends them is in one frame only: to a deck MCU the
+# artwork and the like, in pieces of 0x44 bytes, and to the mixer each deck's
+# position and tempo, flagged in 0x27.
+subucom          /dev/subucom_spi5.0          framelink  unit=0 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1 hold=0x94:0x08:0x19+8,0x24+4,0x31+4,0x38+4,0x3c+4 queue=0x94:0x4c+0x44
+subucom          /dev/subucom_spi2.0          framelink  unit=1 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2 hold=0x94:0x08:0x19+8,0x24+4,0x31+4,0x38+4,0x3c+4 queue=0x94:0x4c+0x44
 subucom          /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x1c idle=frames/erp.hex lamps=az:0x08:0x38
-subucom          /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x60 idle=frames/mixer.hex mcu=/dev/virtio-ports/cdj.mixer controls=/dev/virtio-ports/cdj.mixpanel
+subucom          /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x60 idle=frames/mixer.hex mcu=/dev/virtio-ports/cdj.mixer controls=/dev/virtio-ports/cdj.mixpanel events=0x68:0x27:0x58+4,0x5c+4,0x60+4,0x64+4,0x28+12,0x34+12,0x40+12,0x4c+12
 # The CDJ-3000X has one link, for the whole panel: 64-byte frames. The
 # player's frames back carry its lamps, sent to the panel port whole.
 subucom_3000x    /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x3e idle=frames/erp3000x.hex lamps=x3:0x00:0x3e

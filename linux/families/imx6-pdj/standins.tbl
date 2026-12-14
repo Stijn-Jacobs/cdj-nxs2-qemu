@@ -24,6 +24,12 @@ panel            /dev/virtio-ports/cdj.panel  panel
 # block 0x0c bytes on from the left one's; m the mixer frame; j each deck's
 # jog CPU, the left deck's on spi_rdy2.0.
 panel_xdjxz      /dev/virtio-ports/cdj.panel  panel      e=0:0:0x0c m=2 j=3:4
+# What the player sends the jog CPUs' displays, for the face (kinds/joglcd.c):
+# the artwork, a JPEG in 58-byte pieces at byte 8 of the frames on the wire
+# (type 0x33), the playback position and the track's length at byte 0x17 of
+# those with the deck's state (type 0x21), and the jog ring's light, byte 7
+# bit 0.
+joglcd_xdjxz     -                            joglcd     tag=xz fps=30 link=3,4 swap32=1 at=8 art=0x33 pos=0x17:0x21 lit=7:0x01
 # GPIO inputs idle high. One that reads low reports USB over-current before
 # the panel thread runs, and the player waits for that thread forever.
 gpiodrv          /dev/gpiodrv                 gpio       byte0=1
@@ -84,6 +90,8 @@ subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x18 crc=0x
 # right deck) and f the SUB frame's faders. Its jog CPUs only drive the jog
 # displays: the platters are in the EUP deck blocks.
 panel_xdjrx3     /dev/virtio-ports/cdj.panel  panel      e=0:0:0x10 m=0 s=1:0:4 f=1
+# Its jog displays' artwork and position, as the XDJ-XZ's. The jogs have no ring light.
+joglcd_xdjrx3    -                            joglcd     tag=rx3 fps=30 link=2,3 swap32=1 at=8 art=0x33 pos=0x17:0x21
 # The XDJ-RR's, XDJ-RX's and XDJ-RX2's (players/xdjrr/actions.py, players/xdjrx/actions.py,
 # players/xdjrx2/actions.py): e each deck's block of the EUP frame (frame byte 0x04
 # for the left deck, 0x14 for the right), with its tempo slider and platter,

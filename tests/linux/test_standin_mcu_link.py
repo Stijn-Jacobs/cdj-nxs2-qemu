@@ -360,3 +360,131 @@ def test_a_position_is_not_held_once_the_deck_sends_none(send):
 def test_a_frame_whose_crc_is_wrong_goes_out_as_it_is(send):
     send(deck_frame(2, 1, POSITION))
     assert send(deck_frame(2, 2, sealed=False)) == deck_frame(2, 2, sealed=False)
+
+
+def link_to(runner, args):
+    near, path = port()
+    mcu = Mcu(near)
+    mcu.start()
+    return Player(runner, "subucom /dev/link framelink unit=0 size=0x80 crc=0x60 %s mcu=%s" % (args, path)), mcu
+
+
+def seal_at(frame, at):
+    frame[at:at + 2] = crc_x25(frame[:at]).to_bytes(2, "little")
+    return "tx 0 " + frame.hex()
+
+
+def swapped(body):
+    return b"".join(body[i:i + 4][::-1] for i in range(0, len(body), 4))
+
+
+def wait_for(mcu, n):
+    """Until the MCU has the player's frame n."""
+    end = time.time() + 5
+    while not (mcu.frames and mcu.frames[-1][TX_N] == n):
+        assert time.time() < end
+        time.sleep(0.005)
+
+
+def piece_frame(n, count):
+    """The player's frame n with the piece of this count, none for 0."""
+    frame = bytearray(SIZE)
+    frame[TX_N] = n
+    if count:
+        frame[0x4C], frame[0x4E:0x50], frame[0x6F] = 1, count.to_bytes(2, "little"), count & 0xFF
+    return seal_at(frame, 0x70)
+
+
+def test_every_piece_reaches_a_slow_mcu_once_and_in_order(runner):
+    player, mcu = link_to(runner, "queue=0x70:0x4c+0x24")
+    mcu.delay = 0.010
+    start = time.time()
+    for n in range(1, 101):
+        player.say(piece_frame(n, 300 + n))
+    player.say(piece_frame(101, 0))
+    player.read()
+    assert time.time() - start < 0.5
+    time.sleep(3)
+    frames = list(mcu.frames)
+    player.p.kill()
+    pieces = [f for f in frames if f[0x4C]]
+    assert [int.from_bytes(f[0x4E:0x50], "little") for f in pieces] == list(range(301, 401))
+    assert all(f[0x6F] == f[0x4E] for f in pieces)
+    assert all(f[0x70:0x72] == crc_x25(f[:0x70]).to_bytes(2, "little") for f in frames)
+    assert frames[-1][TX_N] == 101 and not any(frames[-1][0x4C:0x70])
+
+
+def test_a_piece_the_player_repeats_is_queued_once_and_repeated(runner):
+    """As the XDJ-RX3 sends them: the last piece in every frame until the next,
+    the CRC over the frame's 32-bit words swapped."""
+    player, mcu = link_to(runner, "crc_swap32=1 queue=0x72:0x4c+0x24:0x4e")
+    mcu.delay = 0.010
+    for n in range(1, 101):
+        frame = bytearray(SIZE)
+        frame[TX_N] = n
+        frame[0x4C], frame[0x4E:0x50] = 1, ((n + 1) // 2).to_bytes(2, "little")
+        frame[0x72:0x74] = crc_x25(swapped(frame[:0x70])).to_bytes(2, "little")
+        player.say("tx 0 " + frame.hex())
+    time.sleep(3)
+    frames = list(mcu.frames)
+    player.p.kill()
+    counts = [int.from_bytes(f[0x4E:0x50], "little") for f in frames]
+    assert list(dict.fromkeys(counts)) == list(range(1, 51))
+    assert counts[-3:] == [50] * 3
+    assert all(f[0x72:0x74] == crc_x25(swapped(f[:0x70])).to_bytes(2, "little") for f in frames)
+
+
+def test_pieces_for_a_stopped_mcu_do_not_hold_the_player(runner):
+    player, mcu = link_to(runner, "queue=0x70:0x4c+0x24")
+    mcu.running.clear()
+    start = time.time()
+    for n in range(600):
+        player.say(piece_frame(n % 250, 300 + n))
+    player.read()
+    assert time.time() - start < 1.5
+    player.p.kill()
+
+
+EVENTS = "events=0x68:0x27:0x58+4,0x5c+4,0x28+12,0x34+12"
+
+
+def event_frame(n, **fields):
+    """The player's frame n; e0 and e1 are four bytes, e2 and e3 twelve."""
+    frame = bytearray(SIZE)
+    frame[TX_N] = n
+    for name, value in fields.items():
+        bit = int(name[1])
+        at, size = ((0x58, 4), (0x5C, 4), (0x28, 12), (0x34, 12))[bit]
+        frame[0x27] |= 1 << bit
+        frame[at:at + size] = bytes([value]) * size
+    return seal_at(frame, 0x68)
+
+
+def test_what_a_replaced_frame_says_once_goes_out_with_the_next(runner):
+    player, mcu = link_to(runner, EVENTS)
+    player.say(event_frame(1))
+    wait_for(mcu, 1)
+    mcu.delay = 0.3
+    time.sleep(0.05)
+    before = len(mcu.frames)
+    player.say(event_frame(2, e0=1, e2=7))
+    player.say(event_frame(3, e0=2, e3=8))
+    player.say(event_frame(4))
+    time.sleep(1.5)
+    told = [f for f in mcu.frames[before:] if f[0x27]]
+    player.p.kill()
+    assert len(told) == 1
+    frame = told[0]
+    assert (frame[TX_N], frame[0x27]) == (4, 0b1101)
+    assert (frame[0x58], frame[0x28], frame[0x33], frame[0x34], frame[0x3F]) == (2, 7, 7, 8, 8)
+    assert frame[0x68:0x6A] == crc_x25(frame[:0x68]).to_bytes(2, "little")
+
+
+def test_a_frame_sent_again_does_not_say_it_again(runner):
+    player, mcu = link_to(runner, EVENTS)
+    player.say(event_frame(1, e2=7))
+    time.sleep(0.3)
+    frames = list(mcu.frames)
+    player.p.kill()
+    assert len(frames) > 5
+    assert [f[0x27] for f in frames] == [4] + [0] * (len(frames) - 1)

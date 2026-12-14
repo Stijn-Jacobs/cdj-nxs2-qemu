@@ -33,6 +33,19 @@
  *                   value it last had in a frame of the same deck, the high
  *                   four bits of the byte at <deck>, for half a second, and
  *                   the frame's CRC at <crc> is made again
+ *   events=<crc>:<flags>:<at>+<len>,...  with mcu=, for a player that tells
+ *                   the MCU of a change in one frame only: a bit of the byte
+ *                   at <flags> for each field, from bit 0, says that it is
+ *                   new. A frame replaced before it went out leaves its new
+ *                   fields to the next one
+ *   queue=<crc>:<at>+<len>  with mcu=, for longer data the player cuts up,
+ *                   such as artwork: a block at this offset whose first byte
+ *                   is not 0 is a piece, in one frame only. Every piece goes
+ *                   out, in order, one in each frame on the wire. With
+ *                   :<count> after it, for a player that repeats a piece until
+ *                   the next: a piece is new when the two bytes at <count>,
+ *                   its number, change, and it goes out again while there is
+ *                   no newer one
  *   touch=<x>:<y>:<step>  the frame carries the touch panel's counts, two
  *                   little-endian words at these offsets, 0 while nothing
  *                   presses it: the virtual machine's tablet, by tsc.c's
@@ -69,19 +82,22 @@ static uint16_t crc_x25(const uint8_t *p, size_t n)
     return ~crc;
 }
 
-static void seal(StandinDev *d)
+static uint16_t frame_crc(const StandinDev *d, const uint8_t *frame, unsigned len)
 {
     uint8_t swapped[STANDIN_FRAME_MAX];
-    const uint8_t *body = d->rx;
-    uint16_t crc;
 
-    if (d->crc_swap32) {
-        for (unsigned i = 0; i < d->crc_len; i++) {
-            swapped[i] = d->rx[(i & ~3u) + 3 - (i & 3)];
-        }
-        body = swapped;
+    if (!d->crc_swap32) {
+        return crc_x25(frame, len);
     }
-    crc = crc_x25(body, d->crc_len);
+    for (unsigned i = 0; i < len; i++) {
+        swapped[i] = frame[(i & ~3u) + 3 - (i & 3)];
+    }
+    return crc_x25(swapped, len);
+}
+
+static void seal(StandinDev *d)
+{
+    uint16_t crc = frame_crc(d, d->rx, d->crc_len);
 
     d->rx[d->crc_at + d->crc_be] = crc & 0xff;
     d->rx[d->crc_at + !d->crc_be] = crc >> 8;
@@ -683,10 +699,11 @@ static void *frame_clock(void *dev)
 /* The player's driver waits this long for the MCU's ready line before it
  * tries again. */
 #define MCU_READY_MS 750
-/* Its pause between two frames. Every player sets its timer to 1 ms, but each
- * frame costs the host time that the player's audio and screen need. With 3 ms
- * the XDJ-AZ starts as fast as with fewer exchanges, and five in six of the
- * 205 new frames a second it makes for a deck go out. */
+/* Its pause between two frames on a row without period=. The players there set
+ * their timer to 1 ms, but each frame costs the host time that the player's
+ * audio and screen need. With 3 ms the XDJ-AZ starts as fast as with fewer
+ * exchanges, and five in six of the 205 new frames a second it makes for a
+ * deck go out. */
 #define MCU_GAP_MS 3
 /* An MCU that has sent nothing for this long owes no more answers. */
 #define MCU_QUIET_MS 100
@@ -702,6 +719,22 @@ static int mcu_reads(StandinDev *d, int ms)
     return poll(p, 2, ms) > 0 && !p[1].revents;
 }
 
+/* The CRC in a player's frame covers the whole 32-bit words before it. */
+static int sealed(const StandinDev *d, const uint8_t *frame, unsigned crc_at)
+{
+    uint16_t crc = frame_crc(d, frame, crc_at & ~3u);
+
+    return frame[crc_at] == (crc & 0xff) && frame[crc_at + 1] == crc >> 8;
+}
+
+static void seal_tx(const StandinDev *d, uint8_t *frame, unsigned crc_at)
+{
+    uint16_t crc = frame_crc(d, frame, crc_at & ~3u);
+
+    frame[crc_at] = crc & 0xff;
+    frame[crc_at + 1] = crc >> 8;
+}
+
 static void mcu_drain(StandinDev *d)
 {
     uint8_t owed[STANDIN_FRAME_MAX];
@@ -713,7 +746,8 @@ static void mcu_drain(StandinDev *d)
 /*
  * The driver's thread, on a link whose MCU runs in an emulator. A TX ioctl
  * only leaves the newest frame; this thread clocks it, whole, when the MCU is
- * ready for one, and again until there is a newer one. The emulated SPI holds
+ * ready for one, and again until there is a newer one, then without what the
+ * player says only once (events=, queue=). The emulated SPI holds
  * a frame until the MCU is ready, so waiting for each answer before the next
  * frame keeps the two in step, however slow the MCU is. Its answers carry no
  * mark of where they start, so once one did not come in time, or more came
@@ -730,12 +764,12 @@ static void *mcu_link(void *dev)
 
     clock_gettime(CLOCK_MONOTONIC, &heard);
     mcu_drain(d);
-    while (poll(&closed, 1, MCU_GAP_MS) == 0) {
+    while (poll(&closed, 1, d->period ? d->period / 1000 : MCU_GAP_MS) == 0) {
         static const uint8_t tick = 1;
         unsigned swap = d->bits_per_word == 16 ? 1 : d->bits_per_word == 32 ? 3 : 0;
-        uint8_t wire[STANDIN_FRAME_MAX];
+        uint8_t frame[STANDIN_FRAME_MAX], wire[STANDIN_FRAME_MAX];
         uint32_t len, got = 0;
-        int changed;
+        int changed, whole, piece, sent;
         ssize_t n;
 
         clock_gettime(CLOCK_MONOTONIC, &now);
@@ -751,11 +785,28 @@ static void *mcu_link(void *dev)
         }
         pthread_mutex_lock(&frame_lock);
         len = d->mcu_len;
-        memcpy(wire, d->mcu_tx, len);
-        pthread_mutex_unlock(&frame_lock);
+        memcpy(frame, d->mcu_tx, len);
+        whole = d->queue_len && len == d->size && sealed(d, frame, d->queue_crc);
+        piece = whole && d->pieces_in != d->pieces_out;
+        if (piece || (whole && d->queue_count)) {
+            memcpy(frame + d->queue_at, d->pieces[(d->pieces_out - !piece) % STANDIN_PIECES], d->queue_len);
+            seal_tx(d, frame, d->queue_crc);
+        }
+        for (uint32_t i = 0; i < len; i++) {
+            wire[i] = frame[i ^ swap];
+        }
         /* The port takes a frame whole, or none of it when its queue is full
          * or the host's end is not connected. */
-        if (write(d->mcu, wire, len) != (ssize_t)len) {
+        sent = write(d->mcu, wire, len) == (ssize_t)len;
+        if (sent) {
+            d->pieces_out += piece;
+            if (d->events && d->mcu_tx[d->events_at] && sealed(d, d->mcu_tx, d->events_crc)) {
+                d->mcu_tx[d->events_at] = 0;
+                seal_tx(d, d->mcu_tx, d->events_crc);
+            }
+        }
+        pthread_mutex_unlock(&frame_lock);
+        if (!sent) {
             continue;
         }
         while (got < len && mcu_reads(d, MCU_READY_MS) && (n = read(d->mcu, wire + got, len - got)) > 0) {
@@ -798,13 +849,9 @@ static void *mcu_link(void *dev)
 static void hold_fields(StandinDev *d, uint8_t *frame)
 {
     static const uint8_t empty[sizeof(d->hold[0].last[0].value)];
-    uint16_t crc = crc_x25(frame, d->hold_crc);
     unsigned deck = frame[d->hold_deck] >> 4 & 7;
     struct timespec now;
 
-    if (frame[d->hold_crc] != (crc & 0xff) || frame[d->hold_crc + 1] != crc >> 8) {
-        return;
-    }
     clock_gettime(CLOCK_MONOTONIC, &now);
     for (unsigned i = 0; i < d->holds; i++) {
         uint8_t *field = frame + d->hold[i].at, *value = d->hold[i].last[deck].value;
@@ -817,9 +864,7 @@ static void hold_fields(StandinDev *d, uint8_t *frame)
             memcpy(field, value, d->hold[i].len);
         }
     }
-    crc = crc_x25(frame, d->hold_crc);
-    frame[d->hold_crc] = crc & 0xff;
-    frame[d->hold_crc + 1] = crc >> 8;
+    seal_tx(d, frame, d->hold_crc);
 }
 
 static void hold_open(StandinDev *d)
@@ -837,6 +882,57 @@ static void hold_open(StandinDev *d)
     }
 }
 
+static void events_open(StandinDev *d)
+{
+    char arg[96], *p = arg;
+
+    if (!standin_arg(d->row, "events", arg, sizeof(arg))) {
+        return;
+    }
+    d->events_crc = strtoul(p, &p, 0);
+    d->events_at = strtoul(p + 1, &p, 0);
+    while (*p && d->events < sizeof(d->event) / sizeof(d->event[0])) {
+        d->event[d->events].at = strtoul(p + 1, &p, 0);
+        d->event[d->events++].len = strtoul(p + 1, &p, 0);
+    }
+}
+
+/* What the frame before this one still had to say, unless this one says it
+ * anew; with frame_lock held. */
+static void carry_events(StandinDev *d, uint8_t *frame)
+{
+    unsigned left = d->mcu_tx[d->events_at] & ~frame[d->events_at];
+
+    if (!left || !sealed(d, d->mcu_tx, d->events_crc)) {
+        return;
+    }
+    for (unsigned i = 0; i < d->events; i++) {
+        if (left >> i & 1) {
+            memcpy(frame + d->event[i].at, d->mcu_tx + d->event[i].at, d->event[i].len);
+        }
+    }
+    frame[d->events_at] |= left;
+    seal_tx(d, frame, d->events_crc);
+}
+
+/* Takes the piece out of a frame; with frame_lock held. While the MCU takes
+ * none, the oldest go. */
+static void queue_piece(StandinDev *d, uint8_t *frame)
+{
+    const uint8_t *last = d->pieces[(d->pieces_in - 1) % STANDIN_PIECES];
+
+    if (d->queue_count ? !memcmp(frame + d->queue_count, last + d->queue_count - d->queue_at, 2)
+                       : !frame[d->queue_at]) {
+        return;
+    }
+    if (d->pieces_in - d->pieces_out == STANDIN_PIECES) {
+        d->pieces_out++;
+    }
+    memcpy(d->pieces[d->pieces_in++ % STANDIN_PIECES], frame + d->queue_at, d->queue_len);
+    memset(frame + d->queue_at, 0, d->queue_len);
+    seal_tx(d, frame, d->queue_crc);
+}
+
 static void mcu_send(StandinDev *d, const uint8_t *setup)
 {
     unsigned swap = d->bits_per_word == 16 ? 1 : d->bits_per_word == 32 ? 3 : 0;
@@ -848,13 +944,17 @@ static void mcu_send(StandinDev *d, const uint8_t *setup)
     memcpy(&buf, setup + 8, sizeof(buf));
     len = (len < d->size ? len : d->size) & ~swap;
     memcpy(tx, (const uint8_t *)(uintptr_t)buf, len);
-    if (d->holds && len == d->size) {
+    if (d->holds && len == d->size && sealed(d, tx, d->hold_crc)) {
         hold_fields(d, tx);
     }
     pthread_mutex_lock(&frame_lock);
-    for (uint32_t i = 0; i < len; i++) {
-        d->mcu_tx[i] = tx[i ^ swap];
+    if (d->events && len == d->size && sealed(d, tx, d->events_crc)) {
+        carry_events(d, tx);
     }
+    if (d->queue_len && len == d->size && sealed(d, tx, d->queue_crc)) {
+        queue_piece(d, tx);
+    }
+    memcpy(d->mcu_tx, tx, len);
     if (d->mcu_len || !pthread_create(&d->mcu_thread, NULL, mcu_link, d)) {
         d->mcu_len = len;
     }
@@ -920,7 +1020,7 @@ static void put_touch(StandinDev *d)
 static void framelink_open(StandinDev *d)
 {
     static pthread_once_t panel_once = PTHREAD_ONCE_INIT;
-    char idle[2 * STANDIN_FRAME_MAX + 1] = "", lamps[48], mcu[64], controls[64], touch[24];
+    char idle[2 * STANDIN_FRAME_MAX + 1] = "", lamps[48], mcu[64], controls[64], touch[24], queue[24];
 
     d->bits_per_word = 8;
     d->mcu = d->controls = -1;
@@ -947,6 +1047,12 @@ static void framelink_open(StandinDev *d)
         standin_log("standin %s: MCU on %s%s\n", d->row->path, mcu, d->mcu < 0 ? ", which does not open" : "");
     }
     hold_open(d);
+    events_open(d);
+    if (standin_arg(d->row, "queue", queue, sizeof(queue)) &&
+        sscanf(queue, "%i:%i+%i:%i", &d->queue_crc, &d->queue_at, &d->queue_len, &d->queue_count) >= 3 &&
+        d->queue_len > (int)sizeof(d->pieces[0])) {
+        d->queue_len = 0;
+    }
     if (d->mcu >= 0 && standin_arg(d->row, "controls", controls, sizeof(controls))) {
         d->controls = open(controls, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
         standin_log("standin %s: controls to %s%s\n", d->row->path, controls,

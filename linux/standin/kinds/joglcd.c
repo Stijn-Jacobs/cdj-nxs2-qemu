@@ -13,14 +13,14 @@
  *                  mode-setting ioctls as that one panel would, and the buffer
  *                  last put on the plane is the picture.
  *   link=<units>   the deck's own MCU draws the display from data the player
- *                  sends it (the XDJ-AZ). Without a model of that MCU this
- *                  is a stop-gap: only the track's artwork, the JPEG the
- *                  player cuts into the TX frames of the framelink rows of
- *                  those units (one unit per deck, in deck order), is passed
- *                  on as it is, and the bit that lights the display, which
- *                  the player drops on the off beats of its end-of-track
- *                  warning, and the playback position; the face draws the
- *                  rest of the display.
+ *                  sends it (the XDJ-AZ, the XDJ-XZ, the XDJ-RX3). Without
+ *                  that MCU running this is a stop-gap: only the track's
+ *                  artwork, the JPEG the player cuts into the TX frames of the
+ *                  framelink rows of those units (one unit per deck, in deck
+ *                  order), is passed on as it is, and the bit that lights the
+ *                  display, which the player drops on the off beats of its
+ *                  end-of-track warning, and the playback position; the face
+ *                  draws the rest of the display.
  *
  * Row args:
  *   tag=<tag>                the deck tag of the lines (deck n is <tag><n>)
@@ -30,11 +30,14 @@
  *                            its height (default 2, y as x)
  *   roll=<n>                 and turned n pixels to the right, wrapping round
  *   link=<unit>[,<unit>] at=<offset of the piece in a TX frame> art=<its type>
+ *   swap32=1                 the link sends each 32-bit word of a TX frame
+ *                            high byte first, and the offsets are the wire's
  *   lit=<offset>:<mask>      the display's lit bit in those TX frames
- *   pos=<offset>             the playback position there, minutes, seconds and
+ *   pos=<offset>[:<type>]    the playback position there, minutes, seconds and
  *                            u16 milliseconds, followed by the track's length
- *                            in the same form; frames with no length carry
- *                            other data there
+ *                            in the same form; frames with no length, or with
+ *                            a piece of another type at=, carry other data
+ *                            there
  *
  * Each picture goes out in parts of at most 3 KB of base64:
  *   <tag><deck> jog <tga|tga@<x>,<y>|jpeg> <seq> <part> <parts> <base64>
@@ -223,7 +226,7 @@ static void *sender(void *unused)
 }
 
 static int link_units[MAX_DECKS] = { -1, -1, -1, -1 };
-static unsigned link_at, link_type, lit_at, lit_mask, pos_at;
+static unsigned link_at, link_type, link_swap, lit_at, lit_mask, pos_at, pos_type;
 
 static void joglcd_configure(const StandinRow *row)
 {
@@ -239,11 +242,15 @@ static void joglcd_configure(const StandinRow *row)
         }
         link_at = standin_arg_ul(row, "at", 0);
         link_type = standin_arg_ul(row, "art", 0);
+        link_swap = standin_arg_ul(row, "swap32", 0) ? 3 : 0;
         if (standin_arg(row, "lit", list, sizeof(list))) {
             lit_at = strtoul(list, &p, 0);
             lit_mask = *p == ':' ? strtoul(p + 1, NULL, 0) : 0;
         }
-        pos_at = standin_arg_ul(row, "pos", 0);
+        if (standin_arg(row, "pos", list, sizeof(list))) {
+            pos_at = strtoul(list, &p, 0);
+            pos_type = *p == ':' ? strtoul(p + 1, NULL, 0) : 0;
+        }
     }
 }
 
@@ -292,7 +299,8 @@ static struct {
 /* One TX frame of a framelink unit, its ioctl's {u32, u32 length, u64 buffer}. */
 void standin_joglcd_tx(unsigned unit, const uint8_t *setup)
 {
-    const uint8_t *piece;
+    uint8_t wire[STANDIN_FRAME_MAX];
+    const uint8_t *piece, *tx;
     unsigned deck, number, count;
     uint32_t len;
     uint64_t buf;
@@ -302,9 +310,17 @@ void standin_joglcd_tx(unsigned unit, const uint8_t *setup)
     }
     memcpy(&len, setup + 4, sizeof(len));
     memcpy(&buf, setup + 8, sizeof(buf));
+    tx = (const uint8_t *)(uintptr_t)buf;
+    if (deck < MAX_DECKS && link_swap) {
+        len = len < sizeof(wire) ? len & ~link_swap : sizeof(wire);
+        for (uint32_t i = 0; i < len; i++) {
+            wire[i] = tx[i ^ link_swap];
+        }
+        tx = wire;
+    }
     if (deck < MAX_DECKS && lit_mask && len > lit_at) {
         static int lit[MAX_DECKS] = { -1, -1, -1, -1 };
-        int on = !!(((const uint8_t *)(uintptr_t)buf)[lit_at] & lit_mask);
+        int on = !!(tx[lit_at] & lit_mask);
 
         if (on != lit[deck]) {
             char line[48];
@@ -314,11 +330,12 @@ void standin_joglcd_tx(unsigned unit, const uint8_t *setup)
             standin_panel_post(line);
         }
     }
-    if (deck < MAX_DECKS && pos_at && len >= pos_at + 8) {
-        const uint8_t *t = (const uint8_t *)(uintptr_t)buf + pos_at;
+    if (deck < MAX_DECKS && pos_at && len >= pos_at + 8 && (!pos_type || tx[link_at + 5] == pos_type)) {
+        const uint8_t *t = tx + pos_at;
 
         if (t[4] | t[5] | t[6] | t[7]) {
-            int64_t ms = (t[0] * 60 + t[1]) * 1000 + (t[2] | t[3] << 8), was;
+            /* The top bits of the minutes and seconds are flags of the i.MX6 players. */
+            int64_t ms = ((t[0] & 0x7f) * 60 + (t[1] & 0x7f)) * 1000 + (t[2] | t[3] << 8), was;
 
             pthread_mutex_lock(&shown_lock);
             was = pos_ms[deck];
@@ -329,10 +346,10 @@ void standin_joglcd_tx(unsigned unit, const uint8_t *setup)
             }
         }
     }
-    if (deck == MAX_DECKS || len < link_at + PIECE_HEAD + PIECE) {
+    if (deck == MAX_DECKS || !link_type || len < link_at + PIECE_HEAD + PIECE) {
         return;
     }
-    piece = (const uint8_t *)(uintptr_t)buf + link_at;
+    piece = tx + link_at;
     number = piece[6] | piece[7] << 8;
     count = piece[8] | piece[9] << 8;
     if (!piece[0] || piece[5] != link_type || !number || number > count) {

@@ -168,6 +168,7 @@ def test_the_xdjaz_is_a_linux_player_with_its_family_settings():
     assert m.images == ("initramfs.cpio", "kernel.config")
     assert m.usb == (("usb1", "/media/usb/sda1"), ("usb2", "/media/usb/sdb1"))
     assert [mcu[0] for mcu in m.mcus] == ["cdj.deck1", "cdj.deck2", "cdj.mixer"]
+    assert [mcu[4:] for mcu in m.mcus] == [("high=gpio5.1",), (), ("dsp",)]
 
 
 def test_the_cdj3000_takes_its_kernel_from_the_rk3399_image_inside_its_update():

@@ -310,18 +310,18 @@ def mcu_links(lay, m, qemu, env):
     port = MCU_PORT
     qemu = env.get("CDJ_MCU_QEMU") or qemu
     wanted = [row for row in m.mcus
-              if (env.get("CDJ_MIXER_DSP") == "1" if row[4:] == ("dsp",) else env.get("CDJ_MCU") != "0")]
+              if (env.get("CDJ_MIXER_DSP") == "1" if "dsp" in row[4:] else env.get("CDJ_MCU") != "0")]
     if wanted and not has_mcu_machine(qemu, env):
         say("%s has no imxrt10xx machine (./build.sh vm builds one that has): "
             "the stand-in answers for the MCUs" % host.native(qemu))
         return vm_args, mcus
     missing = set()
-    for name, image_name, part, spi, *role in wanted:
+    for name, image_name, part, spi, *marks in wanted:
         image_path = os.path.join(model.extract_dir(lay, m), image_name.rsplit("/", 1)[-1])
         if not os.path.isfile(image_path):
             missing.add(os.path.basename(image_path))
             continue
-        extra = mixer_dsp.chain(image_path, env) if role == ["dsp"] else ([], [], [])
+        extra = mixer_dsp.chain(image_path, env) if "dsp" in marks else ([], [], [])
         if not extra:
             continue
         port = pick_tcp_port(port)
@@ -330,7 +330,8 @@ def mcu_links(lay, m, qemu, env):
         # the first was acked.
         vm_args += ["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,server=on,wait=off,nodelay=on" % (chardev, port),
                     "-device", "virtserialport,chardev=%s,name=%s" % (chardev, name)] + extra[0]
-        mcus.append((name, [qemu, "-M", "imxrt10xx,part=" + part, "-kernel", host.native(image_path),
+        straps = [mark for mark in marks if mark.startswith("high=")]
+        mcus.append((name, [qemu, "-M", ",".join(["imxrt10xx", "part=" + part] + straps), "-kernel", host.native(image_path),
                             "-display", "none",
                             "-chardev", "socket,id=%s,host=127.0.0.1,port=%d,reconnect-ms=200,nodelay=on" % (spi, port)]
                      + extra[1]))
@@ -353,16 +354,18 @@ def deck_number(name):
     return int(deck.group(1)) if deck else None
 
 
-def deck_controls(mcus):
+def deck_controls(m, mcus):
     """Each deck MCU's jog wheel, touch electrode and tempo slider: the
     player's QEMU options for the ports the stand-in forwards the decks'
     controls on (cdj.deckpanel<n>), and the programs that turn them into the
-    MCU's inputs (deck_panel.py), whose options are added to its command."""
+    MCU's inputs (deck_panel.py), whose options are added to its command. An
+    MCU whose row is marked display has none: it only draws."""
     vm_args, panels = [], []
     port = DECK_PORT
+    displays = [row[0] for row in m.mcus if "display" in row[4:]]
     for name, argv in mcus:
         deck = deck_number(name)
-        if not deck:
+        if not deck or name in displays:
             continue
         ports = []
         for _ in range(5):
@@ -525,7 +528,7 @@ def start(m, env, dry, bridge=None, app=(), net=False):
         say("SNAPSHOT does not work with the deck microcontrollers running, so this is an ordinary start; "
             "start with CDJ_MCU=0 to use it")
         del env["SNAPSHOT"]
-    controls, panels = deck_controls(mcus)
+    controls, panels = deck_controls(m, mcus)
     argv += links + controls
     mcus += panels
     if bridge:

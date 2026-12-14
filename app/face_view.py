@@ -497,6 +497,7 @@ class ConsoleView:
         self.rgb_lamps = getattr(self.player, "RGB_LAMPS", {})
         self.jog_pointer = getattr(self.player, "JOG_POINTER", None)
         self.jog_ring_byte = getattr(self.player, "JOG_RING", None)
+        self.jog_lcd_turned = getattr(self.player, "JOG_LCD_TURNED", False)
         self.keys, self.levels, self.jogs, self.encoders = {}, {}, {}, {}
         self.double_click = C.DoubleClick()
         for c in face.controls:
@@ -767,15 +768,16 @@ class ConsoleView:
 
     def _jog_lcd(self, c, client):
         """(when it last changed, PIL image) of the LCD a deck's MCU draws, or
-        None until it has drawn. The panel is mounted upside down in the
-        platter, so the MCU draws its picture that way round."""
+        None until it has drawn. Where the panel is mounted upside down in the
+        platter the MCU draws its picture that way round."""
         with client.lock:
             if client.frame is None:
                 return None
             changed = client.updates.last()
             held = self.jog_pictures.get(c.name)
             if held is None or held[0] != changed:
-                held = (changed, client.frame.transpose(Image.Transpose.ROTATE_180))
+                frame = client.frame
+                held = (changed, frame.transpose(Image.Transpose.ROTATE_180) if self.jog_lcd_turned else frame.copy())
         self.jog_pictures[c.name] = held
         return held
 

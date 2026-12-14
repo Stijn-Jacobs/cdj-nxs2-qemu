@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="docs/img/hero-lineup.png"><img src="docs/img/hero-animated.webp" alt="CDJ &amp; XDJ Emulator. Original firmware. Emulated hardware. Two emulated CDJ-2000NXS2s play in SYNC over Pro DJ Link, waveforms scrolling and time counting down, above every player the emulator runs, grouped by platform and marked supported or experimental" width="100%"></a>
+<a href="docs/img/hero-lineup.png"><img src="docs/img/hero-animated.webp" alt="CDJ &amp; XDJ Emulator. Original firmware. Emulated hardware. A CDJ-2000NXS2 and a CDJ-3000X play on one Pro DJ Link network, waveforms scrolling and time counting down, above every player the emulator runs, grouped by platform and marked supported or experimental" width="100%"></a>
 
 [![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue.svg)](LICENSE)
 [![Platform: Windows | Linux | macOS](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#quick-start)
@@ -158,7 +158,7 @@ matrix below has the rest, player by player.
 | Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Needle search | · | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ➖ |
-| On-jog display | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | ✅ | ➖ | ✅ | ⚠️<sup>3</sup> | · | ⚠️<sup>4</sup> | ❌ | ➖ | ✅ | ✅ |
+| On-jog display | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | ✅ | ➖ | ✅ | ✅ | · | ⚠️<sup>3</sup> | ✅ | ➖ | ✅ | ✅ |
 | **Performance** | | | | | | | | | | | | | | | | | | | | | |
 | Hot cues | · | ✅ | ✅ | ✅ | ➖ | · | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Loops | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -167,14 +167,13 @@ matrix below has the rest, player by player.
 | **Interface** | | | | | | | | | | | | | | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ |
 | **Pro DJ Link** | | | | | | | | | | | | | | | | | | | | | |
-| Link with other players | · | ✅ | · | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ⚠️<sup>5</sup> | · | ➖ | ⚠️<sup>6</sup> | ➖ | ➖ | ➖ |
+| Link with other players | · | ✅ | · | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ⚠️<sup>4</sup> | · | ➖ | ⚠️<sup>5</sup> | ➖ | ➖ | ➖ |
 
 1. BEAT FX does not run in real time yet.
 2. Falls behind when the computer is busy.
-3. The position marker does not follow the track yet.
-4. Drawn by the app, not by the player itself.
-5. Joins the network but shares no tracks yet.
-6. Shares its USB; playing from another player's is not confirmed.
+3. Drawn by the app, not by the player itself.
+4. Joins the network but shares no tracks yet.
+5. Shares its USB; playing from another player's is not confirmed.
 
 </details>
 <!-- feature-matrix:end -->

@@ -43,6 +43,7 @@
 #include "chardev/char.h"
 #include "chardev/char-fe.h"
 #include "system/address-spaces.h"
+#include "system/reset.h"
 #include "system/system.h"
 #include "imxrt.h"
 #include "imxrt_image.h"
@@ -84,11 +85,12 @@ OBJECT_DECLARE_SIMPLE_TYPE(ImxrtMachine, IMXRT_MACHINE)
 
 struct ImxrtMachine {
     MachineState parent_obj;
-    char *part;
+    char *part, *high;
     ARMv7MState armv7m;
     Clock *cpuclk, *refclk;
     MemoryRegion itcm, dtcm, ocram, rom, flexspi, flash2, lcdif_ctrl;
     DeviceState *gpio[5];
+    qemu_irq high_pin;
     ImxrtDwt dwt;
     QEMUTimer *idle_timer;
     ImxrtRegs *ccm;
@@ -1022,9 +1024,40 @@ static void imxrt_init(MachineState *ms)
     object_child_foreach(object_resolve_path("/chardevs", NULL),
                          imxrt_matrix_attach, m);
 
+    if (m->high) {
+        unsigned bank, bit;
+
+        if (sscanf(m->high, "gpio%u.%u", &bank, &bit) != 2 ||
+            bank - 1 >= ARRAY_SIZE(m->gpio) || bit > 31) {
+            error_report("imxrt: high=%s is no pin gpio<bank>.<bit>", m->high);
+            exit(1);
+        }
+        m->high_pin = qdev_get_gpio_in(m->gpio[bank - 1], bit);
+    }
+
     armv7m_load_kernel(m->armv7m.cpu, NULL, 0, 0);
     m->idle_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, idle_check, m);
     timer_mod(m->idle_timer, IDLE_CHECK_NS);
+}
+
+/* The GPIO's own reset takes every input low. */
+static void imxrt_reset(MachineState *machine, ResetType type)
+{
+    qemu_devices_reset(type);
+    qemu_set_irq(IMXRT_MACHINE(machine)->high_pin, 1);
+}
+
+static char *imxrt_get_high(Object *obj, Error **errp)
+{
+    return g_strdup(IMXRT_MACHINE(obj)->high);
+}
+
+static void imxrt_set_high(Object *obj, const char *value, Error **errp)
+{
+    ImxrtMachine *m = IMXRT_MACHINE(obj);
+
+    g_free(m->high);
+    m->high = g_strdup(value);
 }
 
 static char *imxrt_get_part(Object *obj, Error **errp)
@@ -1055,6 +1088,7 @@ static void imxrt_class_init(ObjectClass *oc, const void *data)
 
     mc->desc = "NXP i.MX RT10xx (Cortex-M7), booting a FlexSPI image";
     mc->init = imxrt_init;
+    mc->reset = imxrt_reset;
     mc->default_cpu_type = ARM_CPU_TYPE_NAME("cortex-m7");
     mc->valid_cpu_types = valid_cpu_types;
     mc->default_ram_size = 32 * MiB;
@@ -1062,6 +1096,9 @@ static void imxrt_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_str(oc, "part", imxrt_get_part, imxrt_set_part);
     object_class_property_set_description(oc, "part",
         "The RT10xx part: 1010, 1020, 1050 (default), 1060 or 1064");
+    object_class_property_add_str(oc, "high", imxrt_get_high, imxrt_set_high);
+    object_class_property_set_description(oc, "high",
+        "An input pin, gpio<bank>.<bit>, the board ties high");
 }
 
 static const TypeInfo imxrt_machine_info = {

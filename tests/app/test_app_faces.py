@@ -1448,6 +1448,53 @@ def test_a_deck_whose_mcu_draws_its_jog_display_shows_that_lcd_whole(tmp_path, m
         a.close()
 
 
+@pytest.mark.parametrize("model, tag", [("xdjxz", "xz"), ("xdjrx3", "rx3")])
+def test_an_imx6_players_jog_lcd_is_shown_the_way_up_its_cpu_draws_it(tmp_path, monkeypatch, model, tag):
+    from PIL import Image
+
+    monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    a = V.App(V.parse_args(["--model", model, "--decks", "1", "--relay", "127.0.0.1:1", "--vnc-base", "1",
+                            "--jog-screen", "1=1", "--hidden"]))
+    try:
+        view = a.decks[0]
+        lcd = view.jog_screens[1]
+        lcd.down_since = time.monotonic() + 3600
+        view.link._feed(tag + "1 state pnl " + bytes(0x38).hex())
+        with lcd.lock:
+            lcd.frame = Image.new("RGB", (320, 240), (0, 0, 255))
+            lcd.frame.paste((255, 128, 0), (0, 0, 90, 50))
+            lcd._publish()
+        view.tick(time.monotonic())
+        assert "jog 1 display" in view.layers
+        assert view.jog_pictures["jog 1"][1].getpixel((20, 20)) == (255, 128, 0)
+    finally:
+        a.close()
+
+
+@pytest.mark.parametrize("model, tag", [("xdjxz", "xz"), ("xdjrx3", "rx3")])
+def test_an_imx6_players_jog_display_shows_the_artwork_the_player_sends(tmp_path, monkeypatch, model, tag):
+    import base64
+    import io
+
+    from PIL import Image
+
+    monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    a = V.App(V.parse_args(["--model", model, "--decks", "1", "--relay", "127.0.0.1:1", "--vnc-base", "1",
+                            "--hidden"]))
+    try:
+        view = a.decks[0]
+        view.link._feed(tag + "1 state pnl " + bytes(0x38).hex())
+        view.tick(time.monotonic())
+        assert view.jog_step["jog 1"][2] is None
+        out = io.BytesIO()
+        Image.new("RGB", (240, 240), (220, 20, 20)).save(out, "JPEG")
+        view.link._feed(tag + "1 jog jpeg 1 0 1 " + base64.b64encode(out.getvalue()).decode())
+        view.tick(time.monotonic())
+        assert view.jog_step["jog 1"][2] is not None
+    finally:
+        a.close()
+
+
 def test_the_az_jog_is_a_screen_with_a_ring_light():
     import controls as C
     from face_art import ConsoleArt

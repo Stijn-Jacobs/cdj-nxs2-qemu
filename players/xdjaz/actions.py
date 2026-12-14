@@ -27,6 +27,8 @@ KEYS = TWO_DECK_KEYS
 # set = forward).
 JOG = {"position": "d0x0a", "period": "d0x0c", "direction": ("d0x09", 0x04), "touch": ("d0x09", 0x02),
        "counts_per_turn": 3240, "nominal_period": 555.5556}
+# The jogs' LCDs are mounted upside down in the platters.
+JOG_LCD_TURNED = True
 
 
 def _tempo(name, invert=False):

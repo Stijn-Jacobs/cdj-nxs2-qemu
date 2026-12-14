@@ -102,7 +102,7 @@ overrides.
 | `MODEL_STORAGE` | the unit's own storage on the guest's first disk, `<file system> <mount point>`, kept between runs and formatted at the first boot; `ext2 /root/settings` (the settings partition) when unset, `vfat /mnt/emmc` for the DJS-1000's eMMC |
 | `MODEL_DIRS` | folders the family's start script makes before the player starts, the ones the unit's own start scripts would make |
 | `MODEL_FILES` | files the unit carries from the factory, each `<file in the family's overlay/>:<path>`, added to the overlay at that path |
-| `MODEL_MCU` | sub-MCUs that run their own firmware, one per line: `<virtio-serial port> <file in the decrypted image> <i.MX RT part> <the MCU's SPI>`. The `mcu` step copies the files out of the update; the launcher runs each in QEMU's `imxrt10xx` machine with that SPI on the port, which the stand-in row's `mcu=` opens in the guest. `CDJ_MCU=0` leaves them to the stand-in; a row ending in `dsp` runs only with `CDJ_MIXER_DSP=1` |
+| `MODEL_MCU` | sub-MCUs that run their own firmware, one per line: `<virtio-serial port> <file in the decrypted image> <i.MX RT part> <the MCU's SPI>`. The `mcu` step copies the files out of the update; the launcher runs each in QEMU's `imxrt10xx` machine with that SPI on the port, which the stand-in row's `mcu=` opens in the guest. `CDJ_MCU=0` leaves them to the stand-in; a row ending in `dsp` runs only with `CDJ_MIXER_DSP=1`; one marked `display` only draws its deck's jog display and gets no controls; `high=gpio<bank>.<bit>` names an input the board ties high |
 
 ## Adding a model
 

@@ -33,8 +33,8 @@ def runner(tmp_path_factory):
     return out
 
 
-def run(runner, steps, row="joglcd_3000x"):
-    table = image.standin_table(image.family_dir("rk3399-pdj"), [row]).strip()
+def run(runner, steps, row="joglcd_3000x", family="rk3399-pdj"):
+    table = image.standin_table(image.family_dir(family), [row]).strip()
     script = "\n".join(["row " + table] + (["modeset"] if row == "joglcd_3000x" else []) + steps) + "\n"
     return subprocess.run([runner], input=script, capture_output=True, text=True, check=True).stdout.splitlines()
 
@@ -163,3 +163,54 @@ def test_an_az_decks_position_goes_out_from_the_frames_that_carry_a_length(runne
 def test_an_az_artwork_with_a_piece_missing_is_dropped(runner):
     out = run(runner, art_frames(0, 1, jpeg((220, 20, 20)), skip={3}) + ["send"], row="joglcd_xdjaz")
     assert pictures(out) == []
+
+
+def swapped_frames(unit, deck, jpeg):
+    """The frames an i.MX6 player sends a jog CPU with `jpeg` as the artwork:
+    the AZ's pieces, at byte 8 on a link that swaps each 32-bit word."""
+    out = []
+    for line in art_frames(unit, deck, jpeg):
+        piece = bytes.fromhex(line.split()[2])[0x4c:0x4c + 68]
+        wire = (bytes(8) + piece).ljust(0x94, b"\0")
+        out.append(f"tx {unit} {bytes(wire[i ^ 3] for i in range(len(wire))).hex()}")
+    return out
+
+
+@pytest.mark.parametrize("row, tag, units", [("joglcd_xdjxz", "xz", (3, 4)), ("joglcd_xdjrx3", "rx3", (2, 3))])
+def test_the_artwork_for_an_imx6_players_jog_cpus_reaches_the_app(runner, row, tag, units):
+    red, blue = jpeg((220, 20, 20)), jpeg((20, 20, 220))
+    out = run(runner, swapped_frames(units[0], 1, red) + swapped_frames(units[1], 2, blue) + ["send"], row=row,
+              family="imx6-pdj")
+    shown = {name: img for name, fmt, img in pictures(out)}
+    assert sorted(shown) == [tag + "1", tag + "2"]
+    assert shown[tag + "1"].getpixel((90, 90))[0] > 180 and shown[tag + "2"].getpixel((90, 90))[2] > 180
+
+
+def test_the_xz_ring_light_follows_byte_4_of_the_players_frame(runner):
+    def frame(unit, lit):
+        return f"tx {unit} {(bytes(4) + bytes([lit]) + bytes(0x94 - 5)).hex()}"
+    out = run(runner, [frame(3, 1), frame(3, 3), frame(3, 2), frame(4, 1)], row="joglcd_xdjxz", family="imx6-pdj")
+    assert [line for line in out if " joglit " in line] == ["xz1 joglit 1", "xz1 joglit 0", "xz2 joglit 1"]
+
+
+def test_a_row_without_artwork_takes_no_frame_for_a_piece_of_it(runner):
+    row = "joglcd - joglcd tag=xz link=3 lit=0:0x01"
+    frame = bytes([1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 3]) + bytes(0x94 - 11)
+    out = subprocess.run([runner], input=f"row {row}\ntx 3 {frame.hex()}\nsend\n", capture_output=True, text=True,
+                         check=True).stdout.splitlines()
+    assert out == ["xz1 joglit 1"]
+
+
+@pytest.mark.parametrize("row, tag, units, flag", [("joglcd_xdjxz", "xz", (3, 4), 0),
+                                                   ("joglcd_xdjrx3", "rx3", (2, 3), 1)])
+def test_an_imx6_decks_position_goes_out_from_its_state_alone(runner, row, tag, units, flag):
+    def frame(unit, kind, pos):
+        wire = bytearray(0x94)
+        wire[0x08], wire[0x0c], wire[0x0d] = 1, 0x10, kind
+        wire[0x17:0x1f] = pos + bytes([2, 48, 0x95, 0x02])
+        return f"tx {unit} {bytes(wire[i ^ 3] for i in range(len(wire))).hex()}"
+    flagged = bytearray([1, 59, 0xc8, 0x03])
+    flagged[flag] |= 0x80
+    out = run(runner, [frame(units[0], 0x21, flagged), "send", frame(units[0], 0x2c, bytes([9, 9, 9, 0])), "send",
+                       frame(units[1], 0x21, bytes([0, 0, 0x8c, 0x02])), "send"], row=row, family="imx6-pdj")
+    assert [line for line in out if " jogpos " in line] == [tag + "1 jogpos 119968", tag + "2 jogpos 652"]
