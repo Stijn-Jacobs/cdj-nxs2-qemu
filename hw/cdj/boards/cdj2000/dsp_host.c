@@ -30,6 +30,12 @@
  * raises the next one before the loader, still waiting for the drop
  * (0x1180292C), has looked.
  *
+ * CDJ_<chip>_STALL_MS=n is a test hook: once the virtual clock passes n ms
+ * the core runs no more cycles and the chip's paced work (its EDMA, McASP and
+ * timer, after_chunk) stops with it, as when the DSP program has crashed or
+ * been overwritten. Its RAM stays where MAIN can read and write it, and its
+ * clock goes on, so MAIN and the slack timer never wait on it.
+ *
  * CDJ_<chip>_SLACK_US=n keeps the core from falling more than n microseconds
  * behind: a virtual-clock timer holds MAIN back until it has caught up. Off,
  * the core only ever lags, by minutes once a track plays.
@@ -128,6 +134,21 @@ static void host_apply_posted(CdjDspHost *h)
     }
 }
 
+/* CDJ_<chip>_STALL_MS: the core has reached the time it freezes at. */
+static bool host_stalled(CdjDspHost *h)
+{
+    if (!h->stall_ns || h->dsp_ns < h->stall_ns) {
+        return false;
+    }
+    if (!h->stall_reported) {
+        h->stall_reported = true;
+        warn_report("%s: stalled at %" PRId64 " ms (CDJ_%s_STALL_MS): no more "
+                    "cycles, DMA or timer ticks", h->name,
+                    h->stall_ns / SCALE_MS, h->env_prefix);
+    }
+    return true;
+}
+
 static void *host_thread(void *opaque)
 {
     CdjDspHost *h = opaque;
@@ -153,6 +174,18 @@ static void *host_thread(void *opaque)
         if (qatomic_read(&h->paused)) {
             qemu_mutex_unlock(&h->lock);
             g_usleep(1000);
+            continue;
+        }
+        if (host_stalled(h)) {
+            /* MAIN's writes still land; the clock moves on without the core. */
+            if (qatomic_read(&h->nposted)) {
+                host_apply_posted(h);
+            }
+            qemu_mutex_unlock(&h->lock);
+            qemu_mutex_lock(&h->progress_lock);
+            h->dsp_ns += CHUNK_NS;
+            qemu_cond_broadcast(&h->progress);
+            qemu_mutex_unlock(&h->progress_lock);
             continue;
         }
         h->lag_max_ns = MAX(h->lag_max_ns, virt - h->dsp_ns);
@@ -344,7 +377,8 @@ static void host_react(CdjDspHost *h)
     uint64_t edges = h->hint_edges, reads = h->pin_reads, total = 0, done;
 
     /* An idle core reads no pins, so only an interrupt gets it to answer. */
-    while (h->running && !host_answered(h, edges, reads) && total < REACT_MAX) {
+    while (h->running && !host_stalled(h) && !host_answered(h, edges, reads)
+           && total < REACT_MAX) {
         done = 0;
         if (host_stopped(h, c66x_step(h->core, REACT_STEP, &done))
             || h->last_stop == C66X_STOP_IDLE) {
@@ -451,14 +485,16 @@ static void host_vm_state(void *opaque, bool running, RunState state)
     }
     /* A machine on its way out is never saved. */
     if (state != RUN_STATE_SHUTDOWN) {
-        while (h->core && h->running && !c66x_quiet(h->core) && run < max) {
+        while (h->core && h->running && !host_stalled(h)
+               && !c66x_quiet(h->core) && run < max) {
             done = 0;
             if (host_stopped(h, c66x_step(h->core, QUIET_STEP, &done))) {
                 break;
             }
             run += QUIET_STEP;
         }
-        if (h->core && h->running && !c66x_quiet(h->core)) {
+        if (h->core && h->running && !host_stalled(h)
+            && !c66x_quiet(h->core)) {
             warn_report("%s: no quiet point within %" PRIu64 " cycles, pc "
                         "0x%08x: the machine cannot be saved now", h->name,
                         run, c66x_get_pc(h->core));
@@ -535,9 +571,12 @@ void cdj_dsp_host_init(CdjDspHost *h, const char *name, const char *env_prefix,
     const char *on = getenv(on_var);
     const char *mhz = getenv(mhz_var);
     g_autofree char *slack_var = g_strdup_printf("CDJ_%s_SLACK_US", env_prefix);
-    const char *slack;
+    g_autofree char *stall_var = g_strdup_printf("CDJ_%s_STALL_MS", env_prefix);
+    const char *slack, *stall = getenv(stall_var);
 
     h->name = name;
+    h->env_prefix = env_prefix;
+    h->stall_ns = stall ? strtoll(stall, NULL, 0) * SCALE_MS : 0;
     h->idle_knob = g_strdup_printf("CDJ_%s_IDLE", env_prefix);
     h->enabled = !(on && !strcmp(on, "0"));
     h->cycles_per_chunk = (mhz ? strtoull(mhz, NULL, 0) : default_mhz)

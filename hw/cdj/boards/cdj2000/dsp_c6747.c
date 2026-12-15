@@ -36,6 +36,11 @@
  *                           loop the core skips (c66x_set_idle_loop); it
  *                           is in the firmware's DSP program, so the
  *                           launcher finds it there and the board has none
+ *   CDJ_C6747_STALL_MS=<n>  freeze the core, its EDMA and its timer once the
+ *                           virtual clock passes n ms (dsp_host.c), as a
+ *                           crashed DSP program: a test hook
+ *   CDJ_C6747_SDRAM_MIB=<n> the SDRAM's size in MiB, 32 or 64, in place
+ *                           of the board's (cdj_c6747_set_sdram_size)
  *   CDJ_HPI_DUMP=<dir>      at exit, save each run of host-port writes as
  *                           <dir>/hpi_<addr>.bin, and L2 and the first MiB
  *                           of SDRAM as <dir>/l2.bin and <dir>/sdram.bin
@@ -49,7 +54,13 @@
 #define L1_SIZE         (32 * KiB)
 #define SHRAM_BASE      0x80000000u
 #define SHRAM_SIZE      (128 * KiB)
+/* EMIFB's SDRAM: 64 MiB on the CDJ-2000NXS and the XDJ-1000MK2, 32 MiB on the
+ * XDJ-700 (stock 1.15 sets SDCR 0x00814621 and clears exactly 32 MiB). The
+ * chip decodes the window's address bits above the part's size to nothing,
+ * so a smaller part shows again above itself: on the XDJ-700, 0xC2000000 is
+ * 0xC0000000. Modelled over the first 64 MiB of the window. */
 #define SDRAM_BASE      0xC0000000u
+#define SDRAM_WINDOW    (64 * MiB)
 #define SDRAM_SIZE      (64 * MiB)
 
 /* MAIN's DSPINT is INT15: the application maps event 0x22 there (INTMUX3 =
@@ -127,6 +138,7 @@ typedef struct CdjC6747 {
     /* QEMU RAM, so a snapshot carries them */
     MemoryRegion l2_ram, l1p_ram, l1d_ram, shram_ram, sdram_ram;
     uint8_t *l2, *l1p, *l1d, *shram, *sdram;
+    uint32_t sdram_size;        /* 32 or 64 MiB */
     CdjDspHost host;
 
     uint32_t hpia;
@@ -144,7 +156,7 @@ typedef struct CdjC6747 {
     Notifier exit;
 } CdjC6747;
 
-static CdjC6747 c6747 = { .timer0.hz = TIMER0_HZ };
+static CdjC6747 c6747 = { .timer0.hz = TIMER0_HZ, .sdram_size = SDRAM_SIZE };
 
 /* The host pointer behind a DSP address, NULL for anything that is not RAM. */
 static uint8_t *dsp_ram(CdjC6747 *s, uint32_t addr)
@@ -155,8 +167,8 @@ static uint8_t *dsp_ram(CdjC6747 *s, uint32_t addr)
     if (addr - L2_ALIAS < L2_SIZE) {
         return s->l2 + (addr - L2_ALIAS);
     }
-    if (addr - SDRAM_BASE < SDRAM_SIZE) {
-        return s->sdram + (addr - SDRAM_BASE);
+    if (addr - SDRAM_BASE < SDRAM_WINDOW) {
+        return s->sdram + ((addr - SDRAM_BASE) & (s->sdram_size - 1));
     }
     if (addr - SHRAM_BASE < SHRAM_SIZE) {
         return s->shram + (addr - SHRAM_BASE);
@@ -397,7 +409,12 @@ static void dsp_attach(CdjC6747 *s)
 
     c66x_map_ram(core, L2_BASE, L2_SIZE, s->l2);
     c66x_map_ram(core, L2_ALIAS, L2_SIZE, s->l2);
-    c66x_map_ram(core, SDRAM_BASE, SDRAM_SIZE, s->sdram);
+    /* A smaller SDRAM once for each time it shows in the window: the core's
+     * stores and fetches through either address see the same bytes, and a
+     * store through one drops the code decoded through the other. */
+    for (uint32_t at = 0; at < SDRAM_WINDOW; at += s->sdram_size) {
+        c66x_map_ram(core, SDRAM_BASE + at, s->sdram_size, s->sdram);
+    }
     c66x_map_ram(core, SHRAM_BASE, SHRAM_SIZE, s->shram);
     c66x_map_ram(core, L1P_BASE, L1_SIZE, s->l1p);
     c66x_map_ram(core, L1D_BASE, L1_SIZE, s->l1d);
@@ -627,6 +644,12 @@ static void c6747_exit_report(Notifier *n, void *data)
     cdj_dsp_host_unlock(&s->host);
 }
 
+void cdj_c6747_set_sdram_size(uint32_t bytes)
+{
+    assert(!c6747.sdram);
+    c6747.sdram_size = bytes;
+}
+
 void cdj_c6747_set_timer_clock(uint32_t hz)
 {
     c6747.timer0.hz = hz;
@@ -671,7 +694,20 @@ const CdjDspWires *cdj_c6747_init(MemoryRegion *sysmem, hwaddr hpi_base)
     s->l1p = cdj_dsp_ram(&s->l1p_ram, "c6747.l1p", L1_SIZE);
     s->l1d = cdj_dsp_ram(&s->l1d_ram, "c6747.l1d", L1_SIZE);
     s->shram = cdj_dsp_ram(&s->shram_ram, "c6747.shram", SHRAM_SIZE);
-    s->sdram = cdj_dsp_ram(&s->sdram_ram, "c6747.sdram", SDRAM_SIZE);
+    {
+        const char *mib = getenv("CDJ_C6747_SDRAM_MIB");
+
+        if (mib) {
+            s->sdram_size = strtoul(mib, NULL, 0) * MiB;
+        }
+        /* The core maps at most 8 regions: 5 besides the SDRAM's copies. */
+        if (s->sdram_size != 32 * MiB && s->sdram_size != SDRAM_WINDOW) {
+            error_report("c6747: SDRAM of %u bytes: 32 or 64 MiB",
+                         s->sdram_size);
+            exit(1);
+        }
+    }
+    s->sdram = cdj_dsp_ram(&s->sdram_ram, "c6747.sdram", s->sdram_size);
     cdj_dsp_host_events_init(&s->host, getenv("CDJ_NXS_DSP_EVENTS"));
     cdj_dsp_host_init(&s->host, "c6747", "C6747", 300, set_command_pins, s);
     cdj_dsp_audio_arm();
