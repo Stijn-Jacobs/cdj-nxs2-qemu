@@ -18,11 +18,21 @@ the console has no name for a code, the name is inferred from the keys left
 over on the panel and the action is a GUESS.
 
 The mixer itself (faders, EQs, COLOR, the effects, headphones and mics) runs
-on the mixer CPU, which does not report those controls to the player.
+on the mixer CPU, which does not report those controls to the player. The
+face's mixer controls therefore name their own fields, in a controls frame of
+their own (field letter `x`): mixer_fields.json lists each control by name and
+kind, and its `layout` says where in the frame each one sits. The faders and
+the BROWSE counter in it are the mixer MCU's own inputs, not the panel chip's
+(mixer_panel.json's `inputs` says which pin each moves). A control the
+layout does not place yet is an unbound action that carries its name and
+sends nothing.
 """
 
-from cdj_actions import (CONFIRMED, DECODED, GUESS, TWO_DECK_KEYS, FrameEncoder, FrameJog, FrameKey,
-                         FrameSlider)
+import json
+import os
+
+from cdj_actions import (CONFIRMED, DECODED, GUESS, TWO_DECK_KEYS, UNBOUND, Action, FrameByte, FrameEncoder,
+                         FrameField, FrameJog, FrameKey, FrameSlider, resolver)
 
 KEYS = TWO_DECK_KEYS
 
@@ -103,6 +113,57 @@ ACTIONS = {a.name: a for a in [
     FrameJog("jog", GUESS, **JOG),
 ]}
 
+class Unplaced(Action):
+    """A mixer control whose place in the controls frame is not known yet: it
+    has a name (`slot`) and sends nothing, so the stand-in is never given a
+    field it cannot parse."""
+
+    def __init__(self, name):
+        super().__init__(name, UNBOUND)
+        self.slot = f"x.{name}"
+
+    def datagram(self, value=0, dur_ms=0):
+        return ""
+
+    at = step = hold_datagram = release_datagram = datagram
+
+
+def _read_fields():
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mixer_fields.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def mixer_actions(spec):
+    """The mixer controls of `spec` (mixer_fields.json's content) as actions. A
+    layout entry is {"off": byte, "status": "decoded"|...} plus, by kind, "mask"
+    for a key or "bits": [hi, lo] for a switch, with "values", the readings
+    of its stops in printed order when they are not 0, 1, 2 (a selector the
+    MCU is sent as a code has one value per position, the code of each); a
+    level takes the whole byte as a drawn control's share of its travel, an
+    encoder a 16-bit counter, little-endian, or big-endian for "encoder_be"."""
+    letter, layout = spec["frame"], spec["layout"]
+    actions = {}
+    for name, kind in spec["controls"].items():
+        place = layout.get(name)
+        if place is None:
+            actions[name] = Unplaced(name)
+            continue
+        field, status = f"{letter}0x{place['off']:02x}", place.get("status", DECODED)
+        if kind == "key":
+            actions[name] = FrameKey(name, field, place["mask"], status)
+        elif kind.startswith("encoder"):
+            actions[name] = FrameEncoder(name, field, status, big_endian=kind == "encoder_be")
+        elif kind.startswith("switch"):
+            hi, lo = place["bits"]
+            actions[name] = FrameField(name, field, status, hi, lo, int(kind[6:]), place.get("values"))
+        else:
+            actions[name] = FrameByte(name, field, status)
+    return actions
+
+
+MIXER = _read_fields()
+ACTIONS.update(mixer_actions(MIXER))
+
 # The deck front-panel lamps go to the EUP MCU in 0x34-byte blocks, one per
 # deck, at the start of the 0x74-byte EUP TX frame, deck 2's block 0x34 bytes
 # on (EupMiconTx::formatDeck 0x26bd70, getDataFormatSize 0x26ca28). The
@@ -137,8 +198,16 @@ LAMPS = {
     "master_tempo": (0x32, 0x40),
 }
 
+# The mixer's lamps, by the role a face control names in its `lamp`: (byte,
+# mask) in the lamp block the mixer MCU sends, as the layout places them. A
+# role listed in mixer_fields.json that the layout does not place stays out of
+# LAMPS, so its lamp reads dark: a lamp is only lit from a byte the firmware
+# sends.
+# They arrive as the state page the stand-in's mixpanel row publishes
+# (mixer_fields.json's lamp_page), not in a deck's frame.
+MIXER_LAMP_ROLES = tuple(MIXER["lamps"])
+MIXER_LAMP_PAGE = MIXER["lamp_page"]
+LAMPS.update({role: tuple(at) for role, at in MIXER["lamp_layout"].items()})
 
-def resolve(name):
-    if name in ACTIONS:
-        return ACTIONS[name]
-    raise KeyError(f"unknown XDJ-XZ action {name!r}; known: {', '.join(sorted(ACTIONS))}")
+
+resolve = resolver("XDJ-XZ", ACTIONS)

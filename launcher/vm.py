@@ -18,13 +18,13 @@ virtio devices for the rest:
               "<tag> <field>:<val>:<op>", change the frames the stand-in
               returns for the player's sub-MCUs; the lamps come back on it
   QMP         TCP CDJ_VM_QMP_PORT on loopback, for screenshots and input
-  MCUs        the sub-MCUs of MODEL_MCU run their own firmware, each in
-              QEMU's imxrt10xx machine on a virtio-serial port of the player
-              (mcu_links); the stand-in's framelink sends their frames there.
-              Each takes about one host core; with CDJ_MCU=0, or without
-              their firmware or that machine, the stand-in answers for them.
-              CDJ_MCU_QEMU names a QEMU with the machine when the player's
-              has none
+  MCUs        the sub-MCUs of MODEL_MCU run their own firmware, each in the
+              QEMU machine of its chip (mcu_chips.py) on a virtio-serial
+              port of the player (mcu_links); the stand-in's framelink sends
+              their frames there. Each takes about one host core; with
+              CDJ_MCU=0, or without their firmware or that machine, the
+              stand-in answers for them. CDJ_MCU_QEMU names a QEMU with the
+              machine when the player's has none
   mixer DSP   with CDJ_MIXER_DSP=1, the mixer MCU of MODEL_MCU (its row
               marked dsp) runs too, with the mixer's DSP program in
               c6747run on its DSP link mixing the decks (mixer_dsp.py).
@@ -40,8 +40,8 @@ SNAPSHOT=<point> (idle or loaded) starts the player from that saved point;
 when it is not saved yet the player boots as usual and vm_snapshot.Reach
 drives it there and saves it (the profile's MODEL_IDLE_S, MODEL_IDLE_LIT and
 MODEL_LOAD_STEPS). Points are cached per QEMU, guest, stick, eMMC image and
-machine options (vm_snapshot.py). Not with the deck MCUs running: the player
-then boots as usual and saves nothing.
+machine options (vm_snapshot.py). Not with deck MCUs running that read the
+deck's controls: the player then boots as usual and saves nothing.
 
 The serial console goes to logs/<model>.log. The same command runs on
 Windows, macOS and Linux: only the accelerator (accel()), the window and the
@@ -61,7 +61,7 @@ import time
 
 from linux import image
 
-from . import host, mixer_dsp, mods, model, snapshot, vm_snapshot
+from . import deck_panel, host, mcu_chips, mixer_dsp, mods, model, snapshot, vm_snapshot
 from .boot_deck import _monsock, window_display
 from .chain import nonempty, remove, say
 from .deck import link_group
@@ -87,9 +87,6 @@ DECK_PORT = 40190
 MCU_SCREEN_PORT = 5941
 # Up to here the player and its deck MCUs together keep every thread busy.
 FEW_THREADS = 4
-
-# The unit's eMMC data partition holds five 2 GB track caches.
-EMMC_SIZE = 16 << 30
 
 
 def guest_dir(lay, arch):
@@ -290,38 +287,59 @@ def second_stick(m, env):
     return ["-drive", _drive(env["MEDIA_IMG_SRC2"], "stick2", "raw", ",snapshot=on")]
 
 
-def has_mcu_machine(qemu, env=None):
-    """Whether that QEMU was built with the MCUs' machine."""
-    try:
-        machines = subprocess.run([qemu, "-M", "help"], capture_output=True, text=True, env=env).stdout
-    except OSError:
-        return False
-    return "imxrt10xx" in machines
+def player_chips():
+    """The chips that run in the player's own QEMU and can run now."""
+    return [c for c in mcu_chips.CHIPS.values() if not c.qemu and not c.unavailable]
+
+
+def has_mcu_machine(qemu, env=None, chip=None):
+    """Whether that QEMU was built with the machine of `chip` (a mcu_chips
+    entry), or of every chip that runs in the player's QEMU."""
+    return all(mcu_chips.has_machine(c, qemu, env) for c in ([chip] if chip else player_chips()))
+
+
+def mcu_qemu(lay, chip, player_qemu, env):
+    """The QEMU that runs `chip`: CDJ_MCU_QEMU, else the player's own, for a
+    chip that has no QEMU of its own; else the program of its build tree."""
+    if not chip.qemu:
+        return env.get("CDJ_MCU_QEMU") or player_qemu
+    program, knob, tree = chip.qemu
+    program += host.exe_suffix()
+    if lay is not None and lay.packaged:
+        return os.path.join(lay.runtime, "qemu", program)
+    build = env.get(knob) or ("/c/%s-mingw" % tree if host.is_windows() else os.path.join(host.home(), tree))
+    return os.path.join(host.native(build), program)
 
 
 def mcu_links(lay, m, qemu, env):
     """The player's sub-MCUs that run their own firmware (MODEL_MCU), unless
-    CDJ_MCU=0 (a row marked dsp: with CDJ_MIXER_DSP=1): the options that give
-    the player's QEMU a virtio-serial port for each one's link, and each
-    MCU's command, the imxrt10xx machine of the same QEMU with its SPI on the
-    far end of that port, with the programs a dsp row's chain adds after it.
-    Says why one that should run does not."""
+    CDJ_MCU=0 (a row with a dsp= mark: with CDJ_MIXER_DSP=1): the options that
+    give the player's QEMU a virtio-serial port for each one's link, and each
+    MCU's command, the machine of its chip in the same QEMU with its SPI on
+    the far end of that port, with the programs a dsp row's chain adds after
+    it. Says why one that should run does not."""
     vm_args, mcus = [], []
     port = MCU_PORT
-    qemu = env.get("CDJ_MCU_QEMU") or qemu
     wanted = [row for row in m.mcus
-              if (env.get("CDJ_MIXER_DSP") == "1" if "dsp" in row[4:] else env.get("CDJ_MCU") != "0")]
-    if wanted and not has_mcu_machine(qemu, env):
-        say("%s has no imxrt10xx machine (./build.sh vm builds one that has): "
-            "the stand-in answers for the MCUs" % host.native(qemu))
-        return vm_args, mcus
+              if (env.get("CDJ_MIXER_DSP") == "1" if mcu_chips.mark(row, "dsp") else env.get("CDJ_MCU") != "0")]
+    for chip in {row.chip.name: row.chip for row in wanted if row.chip.unavailable}.values():
+        say("the %s cannot run yet, %s: the stand-in answers for its MCUs" % (chip.name, chip.unavailable))
+    wanted = [row for row in wanted if not row.chip.unavailable]
+    qemus = {row.chip.name: mcu_qemu(lay, row.chip, qemu, env) for row in wanted}
+    absent = {row.chip.name: row.chip for row in wanted if not has_mcu_machine(qemus[row.chip.name], env, row.chip)}
+    if absent:
+        for chip in absent.values():
+            say("%s has no %s machine (./build.sh vm builds one that has): "
+                "the stand-in answers for the MCUs" % (host.native(qemus[chip.name]), chip.machine))
+        wanted = [row for row in wanted if row.chip.name not in absent]
     missing = set()
-    for name, image_name, part, spi, *marks in wanted:
-        image_path = os.path.join(model.extract_dir(lay, m), image_name.rsplit("/", 1)[-1])
+    ran = []
+    for row in wanted:
+        image_path = os.path.join(model.extract_dir(lay, m), row.image.rsplit("/", 1)[-1])
         if not os.path.isfile(image_path):
             missing.add(os.path.basename(image_path))
             continue
-        extra = mixer_dsp.chain(image_path, env) if "dsp" in marks else ([], [], [])
+        extra = mixer_dsp.chain(row, image_path, env, m.id) if mcu_chips.mark(row, "dsp") else ([], [], [])
         if not extra:
             continue
         port = pick_tcp_port(port)
@@ -329,73 +347,80 @@ def mcu_links(lay, m, qemu, env):
         # nodelay: Nagle would hold the rest of an answer sent in pieces until
         # the first was acked.
         vm_args += ["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,server=on,wait=off,nodelay=on" % (chardev, port),
-                    "-device", "virtserialport,chardev=%s,name=%s" % (chardev, name)] + extra[0]
-        straps = [mark for mark in marks if mark.startswith("high=")]
-        mcus.append((name, [qemu, "-M", ",".join(["imxrt10xx", "part=" + part] + straps), "-kernel", host.native(image_path),
-                            "-display", "none",
-                            "-chardev", "socket,id=%s,host=127.0.0.1,port=%d,reconnect-ms=200,nodelay=on" % (spi, port)]
+                    "-device", "virtserialport,chardev=%s,name=%s" % (chardev, row.name)] + extra[0]
+        # icount=<shift>: an MCU whose firmware needs its own time to pass
+        # by the instructions it runs, as on the chip, not by the host's clock.
+        icount = ["-icount", "shift=" + row.icount] if row.icount else []
+        mcus.append((row.name, [qemus[row.chip.name], "-M", mcu_chips.machine_option(row.chip, row.straps),
+                                row.chip.image_option, host.native(image_path), "-display", "none"] + icount
+                     + ["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,reconnect-ms=200,nodelay=on" % (row.link, port)]
                      + extra[1]))
         mcus += extra[2]
+        ran.append(row)
         port += 1
     if missing:
         say("no %s in %s (setup takes it from the update file): the stand-in answers for that MCU"
             % (", ".join(sorted(missing)), m.extract))
     threads = os.cpu_count()
-    if threads and threads <= FEW_THREADS and any(deck_number(name) for name, _argv in mcus):
+    if threads and threads <= FEW_THREADS and any(row.deck for row in ran):
         say("this computer has %d processor threads: if the sound stutters, start with CDJ_MCU=0, "
             "which leaves out the deck microcontrollers" % threads)
     return vm_args, mcus
 
 
-def deck_number(name):
-    """n for an MCU on port cdj.deck<n>, where the stand-in table puts deck
-    n's link; None for another."""
-    deck = re.fullmatch(r"cdj\.deck(\d)", name)
-    return int(deck.group(1)) if deck else None
+def deck_mcus(m, mcus):
+    """The rows of MODEL_MCU that are a deck's, by port name, for those of
+    `mcus` (as mcu_links gave them) that run."""
+    running = {name for name, _argv in mcus}
+    return {row.name: row for row in m.mcus if row.deck and row.name in running}
 
 
 def deck_controls(m, mcus):
-    """Each deck MCU's jog wheel, touch electrode and tempo slider: the
-    player's QEMU options for the ports the stand-in forwards the decks'
-    controls on (cdj.deckpanel<n>), and the programs that turn them into the
-    MCU's inputs (deck_panel.py), whose options are added to its command. An
-    MCU whose row is marked display has none: it only draws."""
+    """Each deck MCU's own inputs, its jog wheel, touch, tempo slider and
+    keys as the player's MODEL_DECK_PANEL wires them: the player's QEMU
+    options for the ports the stand-in forwards the decks' controls on
+    (cdj.deckpanel<n>), and the programs that turn them into the MCU's inputs
+    (deck_panel.py), whose options are added to its command. An MCU whose
+    row is marked display has none: it only draws."""
     vm_args, panels = [], []
     port = DECK_PORT
-    displays = [row[0] for row in m.mcus if "display" in row[4:]]
+    board = m.deck_panel
+    decks = deck_mcus(m, mcus)
     for name, argv in mcus:
-        deck = deck_number(name)
-        if not deck or name in displays:
+        row = decks.get(name)
+        if not row or row.display or not board:
             continue
+        pins = deck_panel.inputs(board)
         ports = []
-        for _ in range(5):
+        for _ in range(1 + len(pins)):
             port = pick_tcp_port(port)
             ports.append(port)
             port += 1
         server = "socket,id=%s,host=127.0.0.1,port=%d,server=on,wait=off,nodelay=on"
-        vm_args += ["-chardev", server % ("deckpanel%d" % deck, ports[0]),
-                    "-device", "virtserialport,chardev=deckpanel%d,name=cdj.deckpanel%d" % (deck, deck)]
-        for pin, pin_port in zip(("enc1", "adc1.0", "adc1.3", "adc1.13"), ports[1:]):
+        vm_args += ["-chardev", server % ("deckpanel%d" % row.deck, ports[0]),
+                    "-device", "virtserialport,chardev=deckpanel%d,name=cdj.deckpanel%d" % (row.deck, row.deck)]
+        for pin, pin_port in zip(pins, ports[1:]):
             argv += ["-chardev", server % (pin, pin_port)]
-        panels.append(("deck%d-panel" % deck,
-                       [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "deck_panel.py")]
+        panels.append(("deck%d-panel" % row.deck,
+                       [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "deck_panel.py"), m.id]
                        + [str(p) for p in ports]))
     return vm_args, panels
 
 
-def jog_screens(mcus):
-    """With the app: the LCD of each deck's MCU on a loopback VNC server of
-    its own instead of no display, and the app's options that show each as
-    that deck's on-jog display."""
+def jog_screens(m, mcus):
+    """With the app: the LCD of each MCU whose row says screen on a loopback
+    VNC server of its own instead of no display, and the app's options that
+    show each as its deck's on-jog display."""
     opts = []
     port = MCU_SCREEN_PORT
+    rows = {row.name: row for row in m.mcus if row.screen}
     for name, argv in mcus:
-        deck = deck_number(name)
-        if not deck:
+        row = rows.get(name)
+        if not row:
             continue
         port = pick_tcp_port(port)
         argv[argv.index("-display") + 1] = "vnc=127.0.0.1:%d" % (port - 5900)
-        opts += ["--jog-screen", "%s=%d" % (deck, port)]
+        opts += ["--jog-screen", "%s=%d" % (row.deck, port)]
         port += 1
     return opts
 
@@ -492,7 +517,9 @@ def prepare(lay, m, env):
     image.guest_initrd(m, folder, standin(lay, m.guest_arch), cabinet(env))
     emmc = os.path.join(folder, "emmc.img")
     if not os.path.isfile(emmc):
-        create_sparse(emmc, EMMC_SIZE)
+        if not m.emmc_size:
+            raise SystemExit("models/%s.conf sets no MODEL_EMMC_SIZE, the size of the unit's eMMC" % m.id)
+        create_sparse(emmc, m.emmc_size)
 
 
 def _helpers(lay, env, bridge, app):
@@ -523,8 +550,10 @@ def start(m, env, dry, bridge=None, app=(), net=False):
         say("Pro DJ Link on %s, MAC %s: the player takes a DHCP lease there, else an AutoIP address"
             % (link, link_mac(env)))
     links, mcus = mcu_links(lay, m, argv[0], env)
-    if env.get("SNAPSHOT") and any(deck_number(name) for name, _argv in mcus):
-        # A player restored with their links takes no keys from the panel port.
+    if env.get("SNAPSHOT") and not all(row.display for row in deck_mcus(m, mcus).values()):
+        # A player restored with the links of MCUs that read the deck's controls
+        # takes no keys from the panel port. One that only draws starts again
+        # at its splash and draws what the player sends it from then on.
         say("SNAPSHOT does not work with the deck microcontrollers running, so this is an ordinary start; "
             "start with CDJ_MCU=0 to use it")
         del env["SNAPSHOT"]
@@ -534,7 +563,7 @@ def start(m, env, dry, bridge=None, app=(), net=False):
     if bridge:
         bridge = bridge + ["--relay", "127.0.0.1:" + env["CDJ_VM_PANEL_PORT"]]
     if app:
-        app = app + ["--relay", "127.0.0.1:" + env["CDJ_VM_PANEL_PORT"]] + jog_screens(mcus)
+        app = app + ["--relay", "127.0.0.1:" + env["CDJ_VM_PANEL_PORT"]] + jog_screens(m, mcus)
     if dry:
         say("would build %s/guest-initrd.cpio, then run:  %s" % (m.extract, " ".join(shlex.quote(a) for a in argv)))
         if env.get("SNAPSHOT"):

@@ -8,6 +8,7 @@ each variable means.
 import os
 import re
 
+from . import deck_panel, mcu_chips
 from .layout import Layout
 
 DEFAULT = "cdj2000nxs2"
@@ -56,6 +57,15 @@ _FIELD = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=", re.MULTILINE)
 
 class ModelError(Exception):
     pass
+
+
+def _size(text, where):
+    """The bytes of a size written 16G, 512M or 64K; 0 for none."""
+    if not text:
+        return 0
+    if not re.fullmatch(r"\d+[KMG]", text):
+        raise ModelError("%s: MODEL_EMMC_SIZE is '%s', not a size like 16G" % (where, text))
+    return int(text[:-1]) << {"K": 10, "M": 20, "G": 30}[text[-1]]
 
 
 def models_dir():
@@ -151,6 +161,7 @@ class Model:
         self.fw_version = values["MODEL_FW_VERSION"]
         self.upd = values["MODEL_UPD"].split()
         self.upd_sha256 = values["MODEL_UPD_SHA256"].split()
+        self.upd_url = values.get("MODEL_UPD_URL", "")
         self.main_section = values.get("MODEL_MAIN_SECTION", "")
         self.gui_section = values.get("MODEL_GUI_SECTION") or "1"
         self.main_lzss = values.get("MODEL_MAIN_LZSS", "")
@@ -198,7 +209,13 @@ class Model:
         self.storage = tuple(values.get("MODEL_STORAGE", "ext2 /root/settings").split())
         self.dirs = tuple(values.get("MODEL_DIRS", "").split())
         self.files = tuple(tuple(item.split(":", 1)) for item in values.get("MODEL_FILES", "").split())
-        self.mcus = tuple(tuple(line.split()) for line in values.get("MODEL_MCU", "").splitlines() if line.strip())
+        where = "model profile models/%s.conf" % model_id
+        try:
+            self.mcus = mcu_chips.parse_rows(values.get("MODEL_MCU", ""))
+            self.deck_panel = deck_panel.parse(values.get("MODEL_DECK_PANEL", ""))
+        except ValueError as e:
+            raise ModelError("%s: %s" % (where, e)) from None
+        self.emmc_size = _size(values.get("MODEL_EMMC_SIZE", ""), where)
         self.features = features or {}
 
     def supports(self, feature):

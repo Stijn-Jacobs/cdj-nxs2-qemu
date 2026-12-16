@@ -168,7 +168,9 @@ def test_the_xdjaz_is_a_linux_player_with_its_family_settings():
     assert m.images == ("initramfs.cpio", "kernel.config")
     assert m.usb == (("usb1", "/media/usb/sda1"), ("usb2", "/media/usb/sdb1"))
     assert [mcu[0] for mcu in m.mcus] == ["cdj.deck1", "cdj.deck2", "cdj.mixer"]
-    assert [mcu[4:] for mcu in m.mcus] == [("high=gpio5.1",), (), ("dsp",)]
+    assert [(mcu.chip.name, mcu.deck, mcu.straps) for mcu in m.mcus] == [
+        ("imxrt1050", 1, ("gpio5.1",)), ("imxrt1050", 2, ()), ("imxrt1060", None, ())]
+    assert m.emmc_size == 16 << 30
 
 
 def test_the_cdj3000_takes_its_kernel_from_the_rk3399_image_inside_its_update():
@@ -203,7 +205,8 @@ def test_the_xdjxz_is_a_linux_player_whose_root_file_system_is_in_its_update():
     m = model.load("xdjxz")
     assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "imx6-pdj", "i.MX6")
     assert (m.guest_arch, m.guest_mem, m.guest_smp) == ("arm", "1G", "4")
-    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs", "bootlogo"])
+    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs", "bootlogo", "mcu"])
+    assert [mcu[0] for mcu in m.mcus] == ["cdj.deck1", "cdj.deck2", "cdj.mixer"]
     assert m.linux_rootfs[0] == "images/rootfs.cramfs:/"
     assert m.linux_kernel == "images/uImage"
     assert m.images == ("initramfs.cpio", "bootlogo.ppm")

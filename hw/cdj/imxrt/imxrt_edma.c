@@ -5,13 +5,15 @@
  * selects that source and whose ERQ bit is set then runs minor loops until
  * the request drops or the major loop ends. TCD set-up follows the reference
  * manual: offsets, SLAST/DLAST, DREQ, scatter-gather, minor and major
- * channel links, the half and major interrupts. Channels run one at a time
- * from a bottom half, so a peripheral's own register access never recurses
- * into a transfer.
+ * channel links, the half and major interrupts. Channels run one at a time,
+ * in the access or request that lets them start; one that a transfer's own
+ * accesses let start runs after it, in the same pass. (From a bottom half,
+ * each register write woke the main loop, whose lock the core's next access
+ * then waited for: the SDK's TCD set-up, a few microseconds on the chip,
+ * took hundreds.)
  */
 #include "qemu/osdep.h"
 #include "qemu/log.h"
-#include "qemu/main-loop.h"
 #include "hw/core/irq.h"
 #include "hw/core/sysbus.h"
 #include "system/address-spaces.h"
@@ -53,7 +55,7 @@ struct ImxrtEdma {
     SysBusDevice parent_obj;
     MemoryRegion mr, mux_mr;
     qemu_irq irq[16], err_irq;
-    QEMUBH *bh;
+    bool running;
     uint32_t cr, es, erq, eei, intr, err, mux[NCH];
     uint8_t dchpri[NCH];
     uint8_t tcd[NCH][32];
@@ -191,12 +193,14 @@ static void edma_minor(ImxrtEdma *s, int ch)
     edma_update_irq(s);
 }
 
-static void edma_run(void *opaque)
+static void edma_run(ImxrtEdma *s)
 {
-    ImxrtEdma *s = opaque;
     bool progress = true;
     int budget = 1 << 16;
 
+    if (s->running)
+        return;
+    s->running = true;
     while (progress && budget-- > 0) {
         progress = false;
         for (int ch = 0; ch < NCH; ch++) {
@@ -210,6 +214,7 @@ static void edma_run(void *opaque)
             }
         }
     }
+    s->running = false;
 }
 
 /* GPIO input n is the request of DMAMUX source n. */
@@ -219,7 +224,7 @@ static void edma_request_in(void *opaque, int source, int level)
 
     s->source[source] = level;
     if (level)
-        qemu_bh_schedule(s->bh);
+        edma_run(s);
 }
 
 static uint64_t edma_read(void *opaque, hwaddr off, unsigned size)
@@ -311,7 +316,7 @@ static void edma_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
         }
     }
     edma_update_irq(s);
-    qemu_bh_schedule(s->bh);
+    edma_run(s);
 }
 
 static const MemoryRegionOps edma_ops = {
@@ -335,7 +340,7 @@ static void mux_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
 
     if (off / 4 < NCH)
         s->mux[off / 4] = val & (MUX_ENBL | MUX_A_ON | (1u << 30) | 0x7F);
-    qemu_bh_schedule(s->bh);
+    edma_run(s);
 }
 
 static const MemoryRegionOps mux_ops = {
@@ -371,7 +376,6 @@ static void edma_init(Object *obj)
         sysbus_init_irq(sbd, &s->irq[i]);
     sysbus_init_irq(sbd, &s->err_irq);
     qdev_init_gpio_in(DEVICE(obj), edma_request_in, NSOURCES);
-    s->bh = qemu_bh_new(edma_run, s);
 }
 
 static void edma_class_init(ObjectClass *klass, const void *data)

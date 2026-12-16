@@ -554,7 +554,8 @@ class ConsoleView:
 
     def _sender(self, deck):
         tag = f"{self.tag}{deck}"
-        return lambda datagram: self.link.send(tag, datagram)
+        # A control with no place in the player's frame yet has no datagram to send.
+        return lambda datagram: bool(datagram) and self.link.send(tag, datagram)
 
     @property
     def size(self):
@@ -650,10 +651,18 @@ class ConsoleView:
             self._redraw(r)
         return rects
 
+    def _lamp_state(self, role, deck):
+        """The state page a lamp role is read from: the page the player names
+        for its mixer's lamps (MIXER_LAMP_PAGE, with the roles in
+        MIXER_LAMP_ROLES), else the deck's own."""
+        page = getattr(self.player, "MIXER_LAMP_PAGE", None)
+        mixer = page and role in getattr(self.player, "MIXER_LAMP_ROLES", ())
+        return self.link.state(f"{self.tag}{page if mixer else deck}")
+
     def _light(self):
         lit = set()
         for c in self.face.controls:
-            if c.lamp and self.link.state(f"{self.tag}{c.deck}").lamp(c.lamp, self.player.LAMPS):
+            if c.lamp and self._lamp_state(c.lamp, c.deck).lamp(c.lamp, self.player.LAMPS):
                 lit.add(c.name)
         lit.update(filter(None, self.chosen.values()))
         changed, self.lit = lit ^ self.lit, lit
@@ -804,7 +813,7 @@ class ConsoleView:
         for i, led in enumerate(self.face.leds):
             if not led.lamp:
                 continue
-            st = self.link.state(f"{self.tag}{led.deck}")
+            st = self._lamp_state(led.lamp, led.deck)
             level = F.LampLevel.LIT if st.lamp(led.lamp, self.player.LAMPS) else led.rest
             if level == self.led_level.get(i, led.rest):
                 continue

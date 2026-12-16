@@ -24,7 +24,7 @@ pressing its bit did on the VM: CONFIRMED where the screen it opened is
 titled with the key's name, GUESS where the effect only suggests the key.
 """
 
-from cdj_actions import CONFIRMED, GUESS, FrameEncoder, FrameKey, FrameSlider
+from cdj_actions import CONFIRMED, GUESS, FrameEncoder, FrameKey, FrameSlider, resolver
 
 # The keyboard's rows (cdj_actions.KEYS's form) for the keys bound here.
 KEYS = [
@@ -68,7 +68,4 @@ ACTIONS = {a.name: a for a in [
 ]}
 
 
-def resolve(name):
-    if name in ACTIONS:
-        return ACTIONS[name]
-    raise KeyError(f"unknown DJS-1000 action {name!r}; known: {', '.join(sorted(ACTIONS))}")
+resolve = resolver("DJS-1000", ACTIONS)

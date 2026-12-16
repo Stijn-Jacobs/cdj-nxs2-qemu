@@ -8,6 +8,9 @@ import cdj_actions as ca
 from players.xdjaz import actions as az
 from launcher import mixer_panel
 
+LAYOUT = mixer_panel.layout("xdjaz")
+PANEL, MATRIX = LAYOUT["frames"][0], LAYOUT["matrix"]
+
 
 def test_the_browse_encoder_is_the_rotary_selector_counter_and_its_push():
     assert az.resolve("select_turn").datagram(-3) == "m0x22:-3:add16"
@@ -166,9 +169,9 @@ def test_the_mixer_mcu_reads_the_effect_the_face_selects():
     # MIXER_CONT v2.00's effect for each switch position from 2 (0x26E0).
     effects = (2, 1, 6, 5, 3, 4, 0, 13, 11, 12, 7, 8, 10, 9)
     for effect in range(14):
-        controls = bytearray(mixer_panel.FRAME)
+        controls = bytearray(LAYOUT["controls"])
         controls[0x55] = effect << 4
-        position = mixer_panel.panel_frame(controls)[0x0A ^ 3] >> 4
+        position = mixer_panel.build(PANEL, controls)[0x0A ^ 3] >> 4
         assert effects[position - 2] == effect
 
 
@@ -176,10 +179,10 @@ def test_every_browse_and_load_key_is_one_key_of_the_mixer_mcus_matrix():
     names = [a.name for a in az.ACTIONS.values() if getattr(a, "field", "") in ("m0x20", "m0x21")]
     held = []
     for name in names:
-        controls = bytearray(mixer_panel.FRAME)
+        controls = bytearray(LAYOUT["controls"])
         field, mask, _ = az.resolve(name).hold_datagram().split(":")
         controls[int(field[1:], 0)] = int(mask, 0)
-        held.append(mixer_panel.held_keys(controls))
+        held.append(mixer_panel.held_keys(MATRIX, controls))
     assert all(sum(row.bit_count() for row in keys) == 1 for keys in held)
     assert len(set(held)) == len(names) == 14
     assert held[names.index("load_1")] == b"\x00\x04"

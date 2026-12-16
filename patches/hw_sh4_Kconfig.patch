@@ -1,8 +1,8 @@
 diff --git a/hw/sh4/Kconfig b/hw/sh4/Kconfig
-index 1660d292..1d8de357 100644
+index 1660d29..3b487a2 100644
 --- a/hw/sh4/Kconfig
 +++ b/hw/sh4/Kconfig
-@@ -18,3 +18,42 @@ config SH7750
+@@ -18,3 +18,56 @@ config SH7750
      select SH_INTC
      select SH_SCI
      select SH_TIMER
@@ -40,8 +40,22 @@ index 1660d292..1d8de357 100644
 +    depends on SH4
 +    select CDJ_COMMON
 +
++# The Renesas SH7269 (SH-2A) blocks its boards share (hw/cdj/sh7269/).
++config SH7269
++    bool
++    select UNIMP
++
++# The CDJ-2000NXS2 display processor, machine sh7269gui.
 +config SH7269GUI
 +    bool
 +    default y
 +    depends on SH4
-+    select UNIMP
++    select SH7269
++
++# The XDJ-XZ mixer MCU, machine sh7269mixer.
++config SH7269MIXER
++    bool
++    default y
++    depends on SH4
++    select SH7269
++    select I2C

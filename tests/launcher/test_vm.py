@@ -12,12 +12,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import host, vm  # noqa: E402
-
-# A program of its own, which finds mixer_panel beside it.
-sys.path.insert(0, os.path.join(EMU, "launcher"))
-import deck_panel  # noqa: E402
-sys.path.remove(os.path.join(EMU, "launcher"))
+from launcher import deck_panel, host, mcu_chips, model, vm  # noqa: E402
 
 
 @pytest.mark.parametrize("kind, machine, kvm, want", [
@@ -93,7 +88,7 @@ def test_each_deck_mcu_gets_its_own_inputs_and_screen(monkeypatch):
     monkeypatch.setattr(vm, "pick_tcp_port", lambda p: p)
     mcus = [("cdj.deck1", ["q", "-display", "none"]), ("cdj.mixer", ["q", "-display", "none"]),
             ("cdj.deck2", ["q", "-display", "none"])]
-    vm_args, panels = vm.deck_controls(types.SimpleNamespace(mcus=MCU_ROWS), mcus)
+    vm_args, panels = vm.deck_controls(types.SimpleNamespace(mcus=MCU_ROWS, id="xdjaz", deck_panel=AZ_BOARD), mcus)
     assert [a for a in vm_args if "virtserialport" in a] == [
         "virtserialport,chardev=deckpanel1,name=cdj.deckpanel1",
         "virtserialport,chardev=deckpanel2,name=cdj.deckpanel2"]
@@ -102,14 +97,19 @@ def test_each_deck_mcu_gets_its_own_inputs_and_screen(monkeypatch):
     for (_, argv), (_, panel) in zip((mcus[0], mcus[2]), panels):
         pins = [a.split(",") for a in argv if a.startswith("socket,")]
         assert [pin[1] for pin in pins] == ["id=enc1", "id=adc1.0", "id=adc1.3", "id=adc1.13"]
+        assert panel[2] == "xdjaz"
         assert ["port=" + p for p in panel[-4:]] == [pin[3] for pin in pins]
-    assert vm.jog_screens(mcus) == ["--jog-screen", "1=5941", "--jog-screen", "2=5942"]
+    assert vm.jog_screens(types.SimpleNamespace(mcus=MCU_ROWS), mcus) == [
+        "--jog-screen", "1=5941", "--jog-screen", "2=5942"]
     assert mcus[2][1][2] == "vnc=127.0.0.1:42"
 
 
-MCU_ROWS = [("cdj.deck1", "images/DECK.mot.gz", "1050", "lpspi1"),
-            ("cdj.deck2", "images/DECK.mot.gz", "1050", "lpspi1"),
-            ("cdj.mixer", "images/MIXER.mot.gz", "1060", "lpspi3", "dsp")]
+MIXER_PINS = "dsp=spi:lpspi4 ready=gpio2.5 panel=lpspi1 request=gpio2.3 push=gpio2.0 matrix=3.2.4.3.1 faders=serial8"
+MCU_ROWS = mcu_chips.parse_rows("""
+cdj.deck1 images/DECK.mot.gz imxrt1050 lpspi1 deck=1 screen
+cdj.deck2 images/DECK.mot.gz imxrt1050 lpspi1 deck=2 screen
+cdj.mixer images/MIXER.mot.gz imxrt1060 lpspi3 """ + MIXER_PINS)
+AZ_BOARD = model.load("xdjaz").deck_panel
 
 
 @pytest.mark.parametrize("env, firmware, machine, runs, says", [
@@ -122,7 +122,7 @@ MCU_ROWS = [("cdj.deck1", "images/DECK.mot.gz", "1050", "lpspi1"),
 def test_the_deck_mcus_run_unless_turned_off_or_a_part_is_missing(monkeypatch, tmp_path, capsys, env, firmware,
                                                                 machine, runs, says):
     monkeypatch.setattr(vm, "pick_tcp_port", lambda p: p)
-    monkeypatch.setattr(vm, "has_mcu_machine", lambda qemu, env: machine)
+    monkeypatch.setattr(vm, "has_mcu_machine", lambda qemu, env, chip: machine)
     monkeypatch.setattr(vm.os, "cpu_count", lambda: 8)
     monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
     if firmware:
@@ -141,7 +141,7 @@ def test_the_deck_mcus_run_unless_turned_off_or_a_part_is_missing(monkeypatch, t
 def test_a_computer_with_few_threads_is_told_how_to_leave_the_deck_mcus_out(monkeypatch, tmp_path, capsys,
                                                                            threads, env, told):
     monkeypatch.setattr(vm, "pick_tcp_port", lambda p: p)
-    monkeypatch.setattr(vm, "has_mcu_machine", lambda qemu, env: True)
+    monkeypatch.setattr(vm, "has_mcu_machine", lambda qemu, env, chip: True)
     monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
     monkeypatch.setattr(vm.os, "cpu_count", lambda: threads)
     (tmp_path / "DECK.mot.gz").write_bytes(b"")
@@ -152,18 +152,37 @@ def test_a_computer_with_few_threads_is_told_how_to_leave_the_deck_mcus_out(monk
 
 def test_an_mcu_that_only_draws_gets_its_strap_and_screen_but_no_controls(monkeypatch, tmp_path):
     monkeypatch.setattr(vm, "pick_tcp_port", lambda p: p)
-    monkeypatch.setattr(vm, "has_mcu_machine", lambda qemu, env: True)
+    monkeypatch.setattr(vm, "has_mcu_machine", lambda qemu, env, chip: True)
     monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
     (tmp_path / "LCD.bin").write_bytes(b"")
-    m = types.SimpleNamespace(mcus=[("cdj.deck1", "images/LCD.bin", "1050", "lpspi3", "display", "high=gpio5.2"),
-                                    ("cdj.deck2", "images/LCD.bin", "1050", "lpspi3", "display")],
-                              extract="extract/xdjrx3")
+    m = types.SimpleNamespace(mcus=mcu_chips.parse_rows("""
+cdj.deck1 images/LCD.bin imxrt1050 lpspi3 deck=1 screen display high=gpio5.2
+cdj.deck2 images/LCD.bin imxrt1050 lpspi3 deck=2 screen display"""),
+                              extract="extract/xdjrx3", id="xdjrx3", deck_panel=None)
     _vm_args, mcus = vm.mcu_links(None, m, "qemu", {})
     assert [argv[2] for _name, argv in mcus] == ["imxrt10xx,part=1050,high=gpio5.2", "imxrt10xx,part=1050"]
     before = [list(argv) for _name, argv in mcus]
     assert vm.deck_controls(m, mcus) == ([], [])
     assert [argv for _name, argv in mcus] == before
-    assert vm.jog_screens(mcus) == ["--jog-screen", "1=5941", "--jog-screen", "2=5942"]
+    assert vm.jog_screens(m, mcus) == ["--jog-screen", "1=5941", "--jog-screen", "2=5942"]
+
+
+def test_the_xdjxz_jog_cpus_run_on_counted_time_with_their_keys_and_wheel(monkeypatch, tmp_path):
+    monkeypatch.setattr(vm, "pick_tcp_port", lambda p: p)
+    monkeypatch.setattr(vm, "has_mcu_machine", lambda qemu, env, chip: True)
+    monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
+    (tmp_path / "LCD_RT.bin").write_bytes(b"")
+    m = vm.model.load("xdjxz")
+    _vm_args, mcus = vm.mcu_links(None, m, "qemu", {})
+    assert [argv[argv.index("-icount") + 1] for _name, argv in mcus] == ["shift=4", "shift=4"]
+    vm_args, panels = vm.deck_controls(m, mcus)
+    assert [a for a in vm_args if "virtserialport" in a] == [
+        "virtserialport,chardev=deckpanel1,name=cdj.deckpanel1",
+        "virtserialport,chardev=deckpanel2,name=cdj.deckpanel2"]
+    for (_, argv), (_, panel) in zip(mcus, panels):
+        pins = [a.split(",")[1] for a in argv if a.startswith("socket,") and "server=on" in a]
+        assert pins == ["id=enc1", "id=gpio3.4", "id=gpio2.26", "id=gpio2.27"]
+        assert panel[2] == "xdjxz"
 
 
 def test_a_point_saved_without_the_mcus_is_not_the_one_with_them(tmp_path):
@@ -182,15 +201,25 @@ def test_a_point_saved_without_the_mcus_is_not_the_one_with_them(tmp_path):
     assert where(40150) == where(40151)
 
 
-@pytest.mark.parametrize("last, position, period, want", [
-    (10, 20, 555, (1040, 555000)),
-    (3, 0xFFFF, 1000, (984, 1000000)),      # back through zero
-    (0xFFFF, 1, 0xFFFF, (1008, 700)),       # stopped with distance left: at the last speed
+@pytest.mark.parametrize("player, last, position, period, want", [
+    ("xdjaz", 10, 20, 555, (1040, 555000)),
+    ("xdjaz", 3, 0xFFFF, 1000, (984, 1000000)),      # back through zero
+    ("xdjaz", 0xFFFF, 1, 0xFFFF, (1008, 700)),       # stopped with distance left: at the last speed
+    ("xdjxz", 10, 20, 289, (1020, 554880)),          # 33 1/3 rpm in the player's 1.92 us ticks
 ])
-def test_the_jog_wheel_turns_by_the_controls_position(last, position, period, want):
-    controls = bytearray(deck_panel.FRAME)
-    struct.pack_into("<HH", controls, 0x0A, position, period)
-    assert deck_panel.wheel(last, controls, 1000, 700) == want
+def test_the_jog_wheel_turns_by_the_controls_position(player, last, position, period, want):
+    board = model.load(player).deck_panel
+    controls = bytearray(board["frame"])
+    struct.pack_into("<H", controls, board["wheel"][0], position)
+    struct.pack_into("<H", controls, board["wheel"][1], period)
+    assert deck_panel.wheel(board, last, controls, 1000, 700) == want
+
+
+def test_the_xdjxz_jog_cpu_keys_pull_their_pins_low():
+    board = model.load("xdjxz").deck_panel
+    controls = bytearray(board["frame"])
+    controls[0x07] = 0x01
+    assert deck_panel.readings(board, controls) == {"gpio3.4": b"1", "gpio2.26": b"1", "gpio2.27": b"0"}
 
 
 def test_an_mcu_that_quits_is_reported_with_its_last_line(tmp_path, capsys):
@@ -227,7 +256,7 @@ def test_a_deck_without_its_controls_program_goes_to_the_stand_in_whole(tmp_path
 
 @pytest.mark.parametrize("name, point", [("cdj.deck1", None), ("cdj.mixer", "idle")])
 def test_a_start_with_the_deck_mcus_uses_no_saved_point(monkeypatch, capsys, name, point):
-    m = types.SimpleNamespace(id="xdjaz", extract="extract/xdjaz", mcus=())
+    m = types.SimpleNamespace(id="xdjaz", extract="extract/xdjaz", mcus=MCU_ROWS, deck_panel=None)
     env = {"SNAPSHOT": "idle"}
     monkeypatch.setattr(vm, "Layout", lambda: None)
     monkeypatch.setattr(vm, "command", lambda *a: (["qemu"], env))
@@ -238,6 +267,19 @@ def test_a_start_with_the_deck_mcus_uses_no_saved_point(monkeypatch, capsys, nam
     assert ("CDJ_MCU=0" in out.out + out.err) == (point is None)
 
 
+def test_a_start_with_jog_cpus_that_only_draw_keeps_its_saved_point(monkeypatch, capsys):
+    rows = mcu_chips.parse_rows("cdj.deck1 images/LCD_RT.bin imxrt1050 lpspi3 deck=1 screen display")
+    m = types.SimpleNamespace(id="xdjrx3", extract="extract/xdjrx3", mcus=rows, deck_panel=None)
+    env = {"SNAPSHOT": "idle"}
+    monkeypatch.setattr(vm, "Layout", lambda: None)
+    monkeypatch.setattr(vm, "command", lambda *a: (["qemu"], env))
+    monkeypatch.setattr(vm, "mcu_links", lambda *a: ([], [("cdj.deck1", ["qemu"])]))
+    assert vm.start(m, env, True) == 0
+    assert env.get("SNAPSHOT") == "idle"
+    out = capsys.readouterr()
+    assert "CDJ_MCU=0" not in out.out + out.err
+
+
 @pytest.mark.parametrize("ends, says", [
     ("raise SystemExit(3)", "QEMU stopped by itself (exit code 3)"),
     ("pass", ""),                                           # its window was closed
@@ -245,7 +287,7 @@ def test_a_start_with_the_deck_mcus_uses_no_saved_point(monkeypatch, capsys, nam
 ])
 def test_only_a_qemu_that_fails_is_said_to_have_stopped_by_itself(monkeypatch, tmp_path, capsys, ends, says):
     lay = types.SimpleNamespace(logs=str(tmp_path), tmp=str(tmp_path))
-    m = types.SimpleNamespace(id="xdjaz", title="XDJ-AZ", mcus=())
+    m = types.SimpleNamespace(id="xdjaz", title="XDJ-AZ", mcus=(), deck_panel=None)
     env = dict(os.environ, CDJ_VM_PANEL_PORT="1", CDJ_VM_QMP_PORT="2")
     env.pop("SNAPSHOT", None)
     monkeypatch.setattr(vm, "Layout", lambda: lay)

@@ -3,22 +3,7 @@
  * (sh7269_*.c): what one file uses of another. */
 #ifndef SH7269GUI_H
 #define SH7269GUI_H
-#include "qemu/osdep.h"
-#include "qemu/units.h"
-#include "qemu/timer.h"
-#include "qemu/thread.h"
-#include "qemu/error-report.h"
-#include "qapi/error.h"
-#include "cpu.h"
-#include "hw/core/sysbus.h"
-#include "hw/core/boards.h"
-#include "hw/core/loader.h"
-#include "hw/misc/unimp.h"
-#include "system/system.h"
-#include "system/reset.h"
-#include "system/address-spaces.h"
-#include "system/physmem.h"
-#include "chardev/char-fe.h"
+#include "sh7269.h"
 #include "ui/console.h"
 #include "ui/input.h"
 #include "migration/vmstate.h"
@@ -66,35 +51,6 @@ void spilink_consume_hashes(uint32_t n);
 void spilink_rxdump(const uint8_t *p, uint32_t n);
 void gui_wall_report(const char *what, const int64_t *wall, size_t n);
 
-#define SH2A_IRQ_QUEUE_LEN  32
-
-typedef struct {
-    uint16_t vec;
-    uint8_t level;
-    bool used;
-} Sh2aIrq;
-
-struct Sh2aIrqQueue {
-    Sh2aIrq q[SH2A_IRQ_QUEUE_LEN];
-    unsigned head, tail;
-    QEMUTimer *pump;
-    SuperHCPU *cpu;
-    unsigned dropped;
-    uint16_t cur_vec;        /* vector last handed to the CPU */
-    uint8_t cur_level;
-    bool cur_valid;          /* ... and not yet taken or cancelled */
-    unsigned stolen;         /* foreign acknowledgements refused */
-    unsigned presented;
-    int64_t present_ns;
-    int64_t warn_ns;
-    unsigned warned_stuck;
-};
-
-extern struct Sh2aIrqQueue sh2a_irq;
-
-void sh2a_ack(SuperHCPU *cpu, uint16_t vec);
-void sh2a_raise(SuperHCPU *cpu, uint16_t vec, uint8_t level);
-
 /* LCD frame memory; the DMAC marks a new frame when a transfer lands here. */
 #define SH7269_LCD_BASE     0x2C000000
 #define SH7269_LCD_SIZE     (4 * MiB)
@@ -104,13 +60,10 @@ void lcd_init(MemoryRegion *sysmem, MemoryRegion *sdram);
 void vdc_init(MemoryRegion *sysmem);
 void vdcsys_init(MemoryRegion *sysmem, SuperHCPU *cpu);
 
-void cmt_init(MemoryRegion *sysmem, SuperHCPU *cpu);
-void portf_init(MemoryRegion *sysmem, SuperHCPU *cpu);
-void rspi_init(MemoryRegion *sysmem);
-int64_t rspi_xfer_ns(uint32_t words);
-void intc_init(MemoryRegion *sysmem);
-
-void dmac_init(MemoryRegion *sysmem, SuperHCPU *cpu);
+/* RSPI channel 1, the link to MAIN, and the DMAC that carries it
+ * (sh7269_dmalink.c). */
+extern Sh7269Rspi *gui_rspi1;
+void gui_dmac_init(MemoryRegion *sysmem, SuperHCPU *cpu);
 
 #define GUI_LOADTAB_MAX     20
 struct GuiCode {

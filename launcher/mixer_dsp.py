@@ -1,52 +1,160 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """CDJ_MIXER_DSP=1: an all-in-one player's mixer on its own chips. The mixer
-MCU (a MODEL_MCU row marked dsp) runs its firmware in QEMU's imxrt10xx
-machine as the deck MCUs do; the DSP program its update carries for the
-mixer DSP runs in c6747run (CDJ_MIXER_DSP_RUNNER, with the module C66X_JIT
-names) on the MCU's DSP link, and mixes the decks the stand-in's alsa row
-sends it on the player's cdj.audio port, its main out going back the same
-way. The mixer's panel is the user's hands: mixer_panel.py hands the MCU the
-controls the stand-in forwards on cdj.mixpanel, as its panel MCU and fader
-board would."""
+MCU (a MODEL_MCU row with a dsp= mark) runs its firmware in QEMU as the deck
+MCUs do; the DSP program its update carries for the mixer DSP runs in
+c6747run (CDJ_MIXER_DSP_RUNNER, with the module C66X_JIT names) on the MCU's
+DSP link, and mixes the decks the stand-in's alsa row sends it on the
+player's cdj.audio port, its main out going back the same way. The mixer's
+panel is the user's hands: mixer_panel.py hands the MCU the controls the
+stand-in forwards on cdj.mixpanel, as its panel MCU and fader board would,
+as the player's mixer_panel.json lays them out.
+
+The row's marks wire the MCU's pins (mcu_chips.py names the pins of a chip):
+
+  dsp=<link>:<pin>  the DSP link, its kind and the MCU's pin it is on; the
+                    DSP's boot and host port are links of their own, joined
+                    with +: dsp=ais:aisboot+hpi:hpi
+  ready=<pin>       the DSP's ready line, an input of the MCU (a spi link's)
+  panel=<pin>       the panel MCU's SPI, which the MCU takes the panel frame from
+  request=<pin>     the panel MCU's request line, one exchange per falling edge
+  push=<pin>        the MCU's own rotary push, active low
+  matrix=<keys>     the MCU's key matrix of the browse and LOAD keys
+  faders=serial<n>  the serial port of the MCU the fader board is on
+  panelm=<port>     the MCU's serial link to its panel controller
+  pcmin=<lanes> pcmout=<lanes>
+                    the DSP's audio lanes (c6747run's -pcmin and -pcmout),
+                    mcasp.serializer.slot each; without them its own default
+"""
 import os
+import re
 import sys
+from collections import namedtuple
 
 from . import host
 from .chain import say
 from .host import pick_tcp_port
+from .mcu_chips import ChipError, mark, pin_ok
+from .mixer_panel import endpoints, layout
 
 # The first of the chain's TCP ports, past the MCU links' (vm.MCU_PORT).
 PORT = 40170
 
+# c6747run's options for each kind of DSP link: the option that takes the
+# port the MCU's end is on, the option for the line that says the DSP is
+# ready (or ""), the options the link brings along, and the option that names
+# the image the link's far end holds (or "": the image is the runner's own
+# argument). A DSP the MCU boots by an AIS link takes no image of its own.
+Link = namedtuple("Link", "port ready flags image")
+LINKS = {"spi": Link("-spilink", "-spiready", ("-spifree",), ""),
+         "ais": Link("-aisboot", "", (), "-aisimage"),
+         "hpi": Link("-hpilink", "", (), "")}
 
-def chain(image_path, env):
-    """For the MCU on image_path: (the player's QEMU options, the MCU's QEMU
-    options, the other programs as (name, argv)), or None without a runner."""
+LANES = r"\d\.\d+\.\d+(,\d\.\d+\.\d+)*"
+
+
+# What kind of pin of the chip each endpoint of a panel layout is, in the order
+# the chain takes its ports in (the host's controls link comes after the
+# serial ones that sit before it, as it always has).
+ENDPOINTS = {"panel": "spi", "request": "gpio", "faders": "serial", "push": "gpio", "matrix": "matrix",
+             "panelm": "serial"}
+
+
+def wiring(row, player):
+    """The row's marks as ([(link kind, pin)], {name: pin}), for the endpoints
+    the player's panel layout names; ChipError for a row that leaves one out or
+    names a pin its chip has not, or a link kind with no runner option yet."""
+    where = "MODEL_MCU row %s" % row.name
+    links = []
+    for part in mark(row, "dsp").split("+"):
+        kind, _colon, pin = part.partition(":")
+        if kind not in LINKS or not pin or any(kind == k for k, _p in links):
+            raise ChipError("%s: dsp=%s names a link kind that is not one of: %s"
+                            % (where, mark(row, "dsp") or "(missing)", ", ".join(LINKS)))
+        if not pin_ok(row.chip, kind, pin):
+            raise ChipError("%s: dsp=%s:%s is not a %s pin of the %s" % (where, kind, pin, kind, row.chip.name))
+        links.append((kind, pin))
+    named = endpoints(layout(player))
+    if named - set(ENDPOINTS):
+        raise ChipError("%s: players/%s/mixer_panel.json names endpoints with no pin kind here: %s"
+                        % (where, player, ", ".join(sorted(named - set(ENDPOINTS)))))
+    wanted = {name: ENDPOINTS[name] for name in ENDPOINTS if name in named}
+    if any(LINKS[kind].ready for kind, _pin in links):
+        wanted = {"ready": "gpio", **wanted}
+    pins = {}
+    for key, pin_kind in wanted.items():
+        pins[key] = mark(row, key)
+        if not pins[key]:
+            raise ChipError("%s: a dsp row needs %s=" % (where, key))
+        if pin_kind == "serial" and not pin_ok(row.chip, pin_kind, pins[key]):
+            raise ChipError("%s: %s=%s is not a serial port of the %s" % (where, key, pins[key], row.chip.name))
+        if pin_kind != "serial" and not pin_ok(row.chip, pin_kind, pins[key]):
+            raise ChipError("%s: %s=%s is not a %s pin of the %s" % (where, key, pins[key], pin_kind, row.chip.name))
+    for key in ("pcmin", "pcmout"):
+        if mark(row, key) and not re.fullmatch(LANES, mark(row, key)):
+            raise ChipError("%s: %s=%s is not a list of mcasp.serializer.slot lanes" % (where, key, mark(row, key)))
+    return links, pins
+
+
+def chain(row, image_path, env, player):
+    """For the MCU of that row, on image_path, in that player (whose
+    players/<id>/mixer_panel.json lays out its panel): (the player's QEMU options, the
+    MCU's QEMU options, the other programs as (name, argv)), or None without
+    a runner."""
+    links, pins = wiring(row, player)
     runner = env.get("CDJ_MIXER_DSP_RUNNER", "")
     if not os.path.isfile(runner):
         say("CDJ_MIXER_DSP=1 needs CDJ_MIXER_DSP_RUNNER, the path of a built c6747run; the stand-in mixer plays")
         return None
-    ports, port = [], PORT
-    for _ in range(9):
+    # A port for each DSP link, the ready line and the audio, then one for each
+    # endpoint of the layout and the stand-in's controls link, which comes
+    # before the keys' as it always has.
+    names = [kind for kind, _pin in links] + (["ready"] if "ready" in pins else []) + ["pcm"]
+    names += [n for n in ENDPOINTS if n in pins and n in ("panel", "request", "faders")]
+    names += ["controls"] + [n for n in ENDPOINTS if n in pins and n not in ("panel", "request", "faders")]
+    ports, port = {}, PORT
+    for name in names:
         port = pick_tcp_port(port)
-        ports.append(port)
+        ports[name] = port
         port += 1
-    spi, ready, pcm, panel, request, faders, controls, push, matrix = ports
     client = "socket,id=%s,host=127.0.0.1,port=%d,reconnect-ms=200,nodelay=on"
     server = "socket,id=%s,host=127.0.0.1,port=%d,server=on,wait=off,nodelay=on"
-    vm_args = ["-chardev", client % ("mixaudio", pcm), "-device", "virtserialport,chardev=mixaudio,name=cdj.audio",
-               "-chardev", server % ("mixpanel", controls),
+    vm_args = ["-chardev", client % ("mixaudio", ports["pcm"]), "-device", "virtserialport,chardev=mixaudio,name=cdj.audio",
+               "-chardev", server % ("mixpanel", ports["controls"]),
                "-device", "virtserialport,chardev=mixpanel,name=cdj.mixpanel"]
-    # The MCU's DSP link and ready line; its panel MCU's SPI and request line
-    # (GPIO2_IO03); its own keys: the rotary push (GPIO2_IO00), active low, and
-    # the key matrix on GPIO3 (column data 2, clock 4, rows 3 and 1); the
-    # fader board on its eighth serial port.
-    mcu_args = ["-chardev", client % ("lpspi4", spi), "-chardev", client % ("gpio2.5", ready),
-                "-chardev", server % ("lpspi1", panel), "-chardev", server % ("gpio2.3", request),
-                "-chardev", server % ("gpio2.0", push), "-chardev", server % ("matrix3.2.4.3.1", matrix)]
-    mcu_args += ["-serial", "null"] * 7 + ["-serial", "tcp:127.0.0.1:%d,server=on,wait=off,nodelay=on" % faders]
-    dsp = [runner, "-c", "1000000000000000", "-pollskip", "-spifree", "-spilink", str(spi), "-spiready", str(ready),
-           "-pcmlink", str(pcm), host.native(image_path)]
+    # The MCU's DSP link and ready line; the panel MCU's SPI and request line,
+    # its own keys, the rotary push and the key matrix, as the layout has them;
+    # a serial port for each endpoint that is one (the fader board), the
+    # others unconnected.
+    mcu_args = []
+    for kind, pin in links:
+        mcu_args += ["-chardev", client % (pin, ports[kind])]
+    if "ready" in pins:
+        mcu_args += ["-chardev", client % (pins["ready"], ports["ready"])]
+    # A serial endpoint is one of the MCU's numbered serial ports (-serial), or
+    # a port of a chip that names them as chardevs.
+    numbered = {n for n in ENDPOINTS if n in pins and ENDPOINTS[n] == "serial" and re.fullmatch(r"serial\d+", pins[n])}
+    for name in ("panel", "request", "push", "matrix", "panelm"):
+        if name in pins:
+            mcu_args += ["-chardev", server % (("matrix" if name == "matrix" else "") + pins[name], ports[name])]
+    serials = {int(pins[n][len("serial"):]): ports[n] for n in numbered}
+    for number in range(1, max(serials, default=0) + 1):
+        mcu_args += ["-serial", "tcp:127.0.0.1:%d,server=on,wait=off,nodelay=on" % serials[number]
+                     if number in serials else "null"]
+    image = host.native(image_path)
+    dsp = [runner, "-c", "1000000000000000", "-pollskip"]
+    for kind, _pin in links:
+        link = LINKS[kind]
+        dsp += list(link.flags) + [link.port, str(ports[kind])]
+        if link.ready:
+            dsp += [link.ready, str(ports["ready"])]
+        if link.image:
+            dsp += [link.image, image]
+    dsp += ["-pcmlink", str(ports["pcm"])]
+    for option, key in (("-pcmin", "pcmin"), ("-pcmout", "pcmout")):
+        if mark(row, key):
+            dsp += [option, mark(row, key)]
+    if not any(LINKS[kind].image for kind, _pin in links):
+        dsp.append(image)
     panel_source = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "mixer_panel.py"),
-                    str(controls), str(panel), str(request), str(faders), str(push), str(matrix)]
+                    player, str(ports["controls"])] + ["%s=%d" % (n, ports[n]) for n in ENDPOINTS if n in pins]
     return vm_args, mcu_args, [("mixer-dsp", dsp), ("mixer-panel", panel_source)]

@@ -1,0 +1,156 @@
+# Starts each SH-4 player the way a user does (screen up, track loaded,
+# playhead moving, sound with its speed) on the packages release.yml built for
+# the same commit, and keeps the result table.
+#
+# These players' updates are not encrypted, so each job fetches the vendor's
+# own download of its player at run time (models/<id>.conf MODEL_UPD_URL),
+# checks it against the profile's pinned SHA-256, sets the player up from it
+# and deletes it again. Nothing of the vendor's is cached, stored in the
+# repository or uploaded: the only artifact is result.json and result.txt,
+# whose cells and faults are verdicts and error codes. Logs and screens stay
+# on the runner. The Linux players (encrypted updates, a key of your own) are
+# not checked here: run scripts/dev/test/release_check.sh on a machine that
+# has them (docs/developing.md).
+#
+# It needs a Linux package of the commit: run release.yml on it first (by
+# hand, or by publishing the release), or give its run's id below. A push to
+# main without one is skipped.
+#
+#   gh workflow run release-check.yml --ref main -f players=xdj700,cdj350
+name: release-check
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      players:
+        description: "only these players, comma-separated (empty: all that can be fetched)"
+        required: false
+        default: ""
+      checks:
+        description: "checks to make (start, load, playhead, sound, app)"
+        required: false
+        default: "start,load,playhead,sound"
+      package_run:
+        description: "id of the release.yml run whose linux-x86_64 package to use (empty: the one of this commit)"
+        required: false
+        default: ""
+
+# No pull_request trigger: a pull request must not make runs of this.
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      players: ${{ steps.players.outputs.players }}
+      run: ${{ steps.package.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+      # The players whose profile has an update URL and no key, from the
+      # profiles themselves: a new SH-4 player is checked once it has one.
+      - id: players
+        env:
+          ONLY: ${{ inputs.players }}
+        run: |
+          list="$(PYTHONPATH=. python3 - <<'PY'
+          import json, os
+          from launcher import model
+          only = {p.strip() for p in os.environ["ONLY"].split(",") if p.strip()}
+          ids = [i for i in model.list_models()
+                 if model.load(i).upd_url and model.load(i).key != "byok" and (not only or i in only)]
+          print(json.dumps(ids))
+          PY
+          )"
+          echo "players=$list" >> "$GITHUB_OUTPUT"
+      - id: package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIVEN: ${{ inputs.package_run }}
+        run: |
+          run="$GIVEN"
+          [ -n "$run" ] || run="$(gh run list --workflow release.yml --commit "$GITHUB_SHA" --status success \
+                                   --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -z "$run" ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+            echo "::notice::no release.yml run of this commit: nothing to check"
+          elif [ -z "$run" ]; then
+            echo "::error::no successful release.yml run of $GITHUB_SHA: run it first"
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: plan
+    if: needs.plan.outputs.run != ''
+    name: ${{ matrix.player }}
+    runs-on: ubuntu-24.04
+    # Setup builds the player's DSP module with the package's compiler, which
+    # is most of this job; a player that plays its track at a fraction of
+    # real time (the older decks) then needs minutes of film.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        player: ${{ fromJSON(needs.plan.outputs.players) }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: The commit's Linux package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.plan.outputs.run }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/pkg"
+          gh run download "$RUN" --name CDJ-Emulator-linux-x86_64 --dir "$RUNNER_TEMP/dl"
+          tar -xf "$RUNNER_TEMP"/dl/CDJ-Emulator-*.tar* -C "$RUNNER_TEMP/pkg"
+          echo "PKG=$(echo "$RUNNER_TEMP"/pkg/CDJ-Emulator*)" >> "$GITHUB_ENV"
+      - name: Fetch the update and check it against the profile
+        run: |
+          py="$PKG/runtime/python/bin/python3"
+          "$py" scripts/dev/test/fetch_update.py "${{ matrix.player }}" "$RUNNER_TEMP/update" > "$RUNNER_TEMP/update.path"
+      # Three synthetic tracks with a known grid, keys and cues, rendered by
+      # ffmpeg and exported by baken: no one's music is involved.
+      - name: Test stick from synthetic tracks
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          "$PKG/runtime/python/bin/python3" scripts/media/make_test_stick.py --out "$RUNNER_TEMP/export"
+      - name: Set the player up
+        run: |
+          "$PKG/CDJ-Emulator" setup --model "${{ matrix.player }}" \
+            --firmware "$(cat "$RUNNER_TEMP/update.path")" --music "$RUNNER_TEMP/export/device"
+      - name: Check the player
+        env:
+          CHECKS: ${{ inputs.checks || 'start,load,playhead,sound' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          status=0
+          "$PKG/CDJ-Emulator" run release_check --only "${{ matrix.player }}" --checks "$CHECKS" \
+            --out "$RUNNER_TEMP/out" || status=$?
+          # The table has verdicts and error codes only.
+          cat "$RUNNER_TEMP/out/result.txt" >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - name: Keep the table
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/keep"
+          cp "$RUNNER_TEMP/out/result.json" "$RUNNER_TEMP/out/result.txt" "$RUNNER_TEMP/keep/" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4.6.2
+        if: always()
+        with:
+          name: release-check-${{ matrix.player }}
+          path: ${{ runner.temp }}/keep
+          if-no-files-found: ignore
+      # The runner is thrown away, but the update goes at once all the same.
+      - name: Remove the update
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/update" "$RUNNER_TEMP/out" "$RUNNER_TEMP/export"

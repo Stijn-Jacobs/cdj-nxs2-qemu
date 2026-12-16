@@ -65,3 +65,117 @@ def test_a_platter_at_33_rpm_reads_the_guessers_nominal_period():
 def test_a_hand_on_the_apps_platter_touches_the_top_plate():
     touch = xz.resolve("jog").platter().touch_key
     assert (touch.hold_datagram(), touch.release_datagram()) == ("j0x04:0x01:hold", "j0x04:0x01:rel")
+
+
+# The mixer controls: named in mixer_fields.json, placed in the controls frame by its layout.
+
+def _face_actions(face):
+    return {c.action for c in face.controls}
+
+
+def test_every_mixer_control_of_the_face_is_a_named_action():
+    from app import face as face_module
+    face = face_module.load("xdjxz")
+    mixer = set(xz.MIXER["controls"])
+    # The BROWSE counter is the mixer MCU's encoder input; the face's turn of
+    # that knob is the player's own select_turn.
+    assert mixer - {"browse_turn"} <= _face_actions(face) <= set(xz.ACTIONS) and mixer <= set(xz.ACTIONS)
+    assert {"ch3_trim", "ch4_fader", "crossfader", "master_level", "headphones_level", "beat_fx_on",
+            "color_fx_filter", "ch1_cue", "booth_monitor"} <= mixer
+
+
+def test_a_control_the_layout_does_not_place_sends_nothing():
+    # The MIC LEVEL knobs are not digitised by any firmware: the face draws
+    # them as art, so no action carries their name.
+    assert "mic1_level" not in xz.ACTIONS and "mic2_level" not in xz.ACTIONS
+    unplaced = xz.Unplaced("future_knob")
+    assert (unplaced.slot, unplaced.status) == ("x.future_knob", ca.UNBOUND)
+    assert unplaced.at(0.5) == unplaced.datagram(64) == unplaced.hold_datagram() == ""
+
+
+def test_a_placed_control_sends_its_field_as_the_deck_keys_do():
+    spec = {"frame": "x",
+            "controls": {"a_level": "level", "a_key": "key", "a_turn": "encoder", "a_slide": "switch3"},
+            "layout": {"a_level": {"off": 0x10}, "a_key": {"off": 0x20, "mask": 4},
+                       "a_turn": {"off": 0x30}, "a_slide": {"off": 0x40, "bits": [5, 4]}}}
+    placed = xz.mixer_actions(spec)
+    assert placed["a_level"].at(1.0) == "x0x10:255:w8"
+    assert placed["a_key"].hold_datagram() == "x0x20:0x04:hold"
+    assert placed["a_turn"].datagram(-1) == "x0x30:-1:add16"
+    assert placed["a_slide"].at(1.0) == "x0x40:2:f0x30"
+
+
+def test_the_face_lights_only_lamps_the_player_names():
+    from app import face as face_module
+    face = face_module.load("xdjxz")
+    roles = {c.lamp for c in face.controls if c.lamp}
+    assert roles and roles <= set(xz.MIXER_LAMP_ROLES) | set(xz.LAMPS)
+    # A placed lamp is one of the roles the mixer names, in the lamp bytes the
+    # mixer MCU sends; a role the layout does not place reads dark.
+    placed = set(xz.MIXER["lamp_layout"])
+    assert placed <= set(xz.MIXER_LAMP_ROLES)
+    assert all(at < 24 and 0 < mask < 256 for at, mask in map(tuple, xz.MIXER["lamp_layout"].values()))
+    assert not (roles & set(xz.MIXER_LAMP_ROLES)) - placed & set(xz.LAMPS)
+
+
+def test_the_mixers_lamps_are_read_from_the_page_the_stand_in_publishes():
+    table = image.standin_table(image.family_dir("imx6-pdj"), ["panel_xdjxz", "mixpanel_xdjxz"]).splitlines()
+    args = {r.split()[0]: dict(w.split("=", 1) for w in r.split()[3:]) for r in table}
+    panel, mix = args["panel_xdjxz"], args["mixpanel_xdjxz"]
+    assert panel["x"] == mix["unit"]
+    assert mix["lamps"].split(":")[0] == "xz" + xz.MIXER_LAMP_PAGE
+    placed_bytes = {at for at, _ in xz.MIXER["lamp_layout"].values()}
+    assert max(placed_bytes) < int(mix["lamps"].split(":")[2])
+    assert max(p["off"] for p in xz.MIXER["layout"].values()) < int(mix["size"])
+
+
+def test_a_switch_stop_sends_the_reading_the_mixer_firmware_gives_it():
+    # MIXER.bin reads the input selectors USB / LINE / PHONO as 1 / 0 / 2 and
+    # MIC 1 OFF / ON as 1 / 0, so a stop is not its position on the face.
+    assert list(xz.resolve("ch3_input_select").values) == [1, 0, 2]
+    assert list(xz.resolve("mic1_on").values) == [1, 0]
+
+
+def test_a_selector_the_mixer_is_sent_as_a_code_writes_the_code_of_each_stop():
+    # BEAT FX SELECT and CH SELECT put a 4-bit code in the low nibble of
+    # bytes 0x4A / 0x4B; the codes are the ones MIXER.bin's tables
+    # (0x1C091F64 / 0x1C091F54) map to a position, 14 and 11 of the 16.
+    select, ch = xz.resolve("beat_fx_select"), xz.resolve("beat_fx_ch_select")
+    assert [select.datagram(k) for k in (0, 6, 13)] == ["x0x4a:1:f0x0f", "x0x4a:7:f0x0f", "x0x4a:15:f0x0f"]
+    assert [ch.datagram(k) for k in (0, 10)] == ["x0x4b:2:f0x0f", "x0x4b:15:f0x0f"]
+    assert select.at(1.0) == select.datagram(13) and ch.at(0.0) == ch.datagram(0)
+    select_codes, ch_codes = list(select.values), list(ch.values)
+    assert (len(select_codes), len(ch_codes)) == (14, 11)
+    # The mixer reads 0x00 and 0x08 of BEAT FX SELECT and 0, 1, 3, 8, 9 of
+    # CH SELECT as no position.
+    assert not {0, 8} & set(select_codes) and not {0, 1, 3, 8, 9} & set(ch_codes)
+    assert select_codes == sorted(select_codes) and ch_codes == sorted(ch_codes)
+    assert select.status == ch.status == ca.GUESS
+
+
+def test_beat_fx_time_counts_big_endian_and_auto_tap_is_the_firmwares_tap_key():
+    assert xz.resolve("beat_fx_time").datagram(2) == "x0x48:2:add16be"
+    assert xz.resolve("beat_fx_auto_tap").hold_datagram() == "x0x51:0x10:hold"
+    assert xz.resolve("beat_fx_auto_tap").release_datagram() == "x0x51:0x10:rel"
+
+
+def test_a_big_endian_encoder_differs_from_a_little_endian_one_only_in_its_op():
+    spec = {"frame": "x", "controls": {"a": "encoder", "b": "encoder_be"}, "layout": {"a": {"off": 4}, "b": {"off": 6}}}
+    placed = xz.mixer_actions(spec)
+    assert placed["a"].datagram(-1) == "x0x04:-1:add16" and placed["b"].datagram(-1) == "x0x06:-1:add16be"
+
+
+def test_the_faders_and_the_browse_counter_sit_where_the_mixer_panel_reads_its_own_inputs():
+    from launcher import mixer_panel
+    lay = mixer_panel.layout("xdjxz")
+    placed = {"x0x%02x" % xz.MIXER["layout"][spec["name"]]["off"]: spec["name"] for spec in lay["inputs"]}
+    assert len(placed) == len(lay["inputs"]) == 6
+    for spec in lay["inputs"]:
+        assert xz.resolve(spec["name"]).field == "x0x%02x" % spec["from"]
+        assert xz.MIXER["layout"][spec["name"]]["off"] == spec["from"] < lay["controls"]
+    # The converter channels, in the order MIXER.bin's scan stores them:
+    # channel 0 the crossfader, 1-4 the channel faders.
+    assert [(s["name"], s["pin"]) for s in lay["inputs"][:5]] == [
+        ("crossfader", "adc.0"), ("ch1_fader", "adc.1"), ("ch2_fader", "adc.2"), ("ch3_fader", "adc.3"),
+        ("ch4_fader", "adc.4")]
+    assert xz.resolve("ch2_fader").at(1.0) == "x0x26:255:w8"

@@ -35,6 +35,13 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - name: Install test dependencies
         run: python -m pip install -r requirements-dev.txt
+      # tests/web runs the browser build's own .mjs tests in Node: pinned here
+      # rather than taken from whatever the runner image ships. Under CI those
+      # tests fail instead of skipping when node is missing
+      # (tests/web/webnode.py), so losing it cannot pass unnoticed.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Run the tests
         run: python -m pytest tests -n auto -ra
 
