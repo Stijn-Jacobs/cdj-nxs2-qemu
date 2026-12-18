@@ -32,15 +32,26 @@ PANEL_KEY_PORT = 40124
 PANEL_STATE_PORT = 40024
 
 
+def m68k_build_tree(env):
+    """Where ./build.sh m68k puts qemu-system-m68k: QEMU_M68K_BUILD, else
+    beside the SH emulators' tree."""
+    main = nonempty(env, "QEMU_BUILD", "/c/qemu-build-mingw" if host.is_windows()
+                    else os.path.join(host.home(), "qemu-build"))
+    return host.native(nonempty(env, "QEMU_M68K_BUILD", main + "-m68k"))
+
+
 def main_qemu(lay, env, m):
     """The MAIN emulator: MAIN_QEMU, else the one in QEMU_BUILD. The older
     boards are machines of the same qemu-system-sh4 as the NXS2's MAIN; a
     big-endian MAIN (MODEL_MAIN_ARCH=sh4eb) is one of the display board's
-    qemu-system-sh4eb, in QEMU_EB_BUILD."""
+    qemu-system-sh4eb, in QEMU_EB_BUILD, and a ColdFire MAIN
+    (MODEL_MAIN_ARCH=m68k) one of qemu-system-m68k, in QEMU_M68K_BUILD."""
     if lay.packaged:
         return lay.qemu_binaries()[1 if m.main_is_eb else 0]
     if env.get("MAIN_QEMU"):
         return host.native(env["MAIN_QEMU"])
+    if m.main_is_m68k:
+        return os.path.join(m68k_build_tree(env), "qemu-system-m68k" + host.exe_suffix())
     knob, tree = ("QEMU_EB_BUILD", "qemu-build-eb") if m.main_is_eb else ("QEMU_BUILD", "qemu-build")
     build = env.get(knob) or ("/c/%s-mingw" % tree if host.is_windows() else os.path.join(host.home(), tree))
     return os.path.join(host.native(build), "qemu-system-%s%s" % (m.main_arch, host.exe_suffix()))
@@ -262,7 +273,7 @@ def start(m, env, dry, app_cmd=(), decks=1):
         say("the firmware's own MAC was not found in this image, "
             "so two linked decks may not settle their device numbers.")
     if dry:
-        knobs = ["CDJ_ATA", "CDJ_BF531_UPD", "CDJ_M16C_GUI", "CDJ_PANEL_KEYSOCK", "CDJ_DSP_AUDIO", "CDJ_C6747_IDLE",
+        knobs = ["CDJ_ATA", "CDJ_BF531_UPD", "CDJ_M16C_GUI", "CDJ_PANEL_KEYSOCK", "CDJ_PANEL_STATESOCK", "CDJ_DSP_AUDIO", "CDJ_C6747_IDLE",
                  "CDJ_C6727_IDLE", "C66X_IDLE_ISR_FAST", "C66X_JIT", "CDJ_ETHER_MAC", "CDJ_MPOKE"]
         for argv, deck_env in runs:
             say("would run:  %s %s" % (" ".join("%s=%s" % (k, deck_env[k]) for k in knobs if k in deck_env),

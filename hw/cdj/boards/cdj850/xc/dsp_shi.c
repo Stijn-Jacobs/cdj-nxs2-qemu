@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "cdj_common.h"
-#include "../dsp56300.h"
+#include "dsp56300.h"
 #include "dsp_shi.h"
 #include "trace.h"
 

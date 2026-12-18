@@ -18,7 +18,8 @@ skipped when it is already done:
    (`qemu-system-sh4`), the display-board emulator (`qemu-system-sh4eb`) and
    the DSP core library; for the other SH7724 and SH7763 players the MAIN
    emulator alone; for the CDJ-850 and CDJ-350 only the big-endian emulator
-   their SH-2A MAIN runs on (see [Platforms](platforms.md)); for a
+   their SH-2A MAIN runs on (see [Platforms](platforms.md)); for the CDJ-400
+   the ColdFire emulator (`qemu-system-m68k`); for a
    [Linux player](#linux-players) QEMU for its virtual machine, the guest
    kernel and the stand-in for its devices.
 3. **Firmware**: asks for your player's update file (`C2KNXS2.UPD` for the
@@ -33,8 +34,8 @@ skipped when it is already done:
    rekordbox is needed. Either way, a disk image is built from the result.
 5. **DSP module**: asks whether to build the [DSP module](dsp-module.md) now
    (about 20-40 minutes, about 2 GB of free disk while it runs; the default is
-   yes). `--skip-dsp`, or answering no, leaves it for later. The CDJ-850 and
-   CDJ-350 skip this step: their DSP56371 runs inside the machine. So do the
+   yes). `--skip-dsp`, or answering no, leaves it for later. The CDJ-850,
+   CDJ-350 and CDJ-400 skip this step: their DSP56371 runs inside the machine. So do the
    Linux players, whose sound comes from the player's own Linux.
 6. **Your setup**: on the CDJ-2000NXS2, one deck or two, Pro DJ Link, sound, a
    MIDI controller; on a Linux player, sound and a MIDI controller where one
@@ -95,9 +96,10 @@ skipped when it is already done:
 ## Other players
 
 Besides the [Linux players](#linux-players) below, every supported player is an
-SH player, from one of the three families in [Platforms](platforms.md). The
-XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-900, CDJ-2000,
-CDJ-850 and CDJ-350 start from the same two commands with `--model`; plain
+SH player, from one of the three SH families in [Platforms](platforms.md), or
+the ColdFire CDJ-400. The XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS,
+CDJ-2000NXS, CDJ-900, CDJ-2000, CDJ-850, CDJ-350 and CDJ-400 start from the
+same two commands with `--model`; plain
 `./setup.sh` also asks which player you want (Enter keeps the CDJ-2000NXS2).
 Pass the update file as `--firmware`:
 
@@ -112,6 +114,7 @@ Pass the update file as `--firmware`:
 | `cdj2000` | `C2KGUI.UPD`, `C2KDRIV.UPD`, `C2KMAIN.UPD`, `C2KPANL.UPD` | 4.33 |
 | `cdj850` | `C850MAIN.UPD` | 1.13 |
 | `cdj350` | `C350MAIN.UPD` | 1.14 |
+| `cdj400` | `CDJ400.HEX` | 1.33 |
 
 ```sh
 ./setup.sh --model cdj2000 --firmware path/to/C2KGUI.UPD   # the other three files beside it
@@ -123,12 +126,15 @@ then on. Each of these players runs as one emulator (the `deck` launch in
 [Platforms](platforms.md)) and gets the build, firmware, USB and mods steps,
 then opens one window with your stick. Setup asks nothing about decks for it,
 but `CDJ_DECKS=2` and `CDJ_DJLINK=1` in `cdj.conf` start two of them on one Pro
-DJ Link network (not on the CDJ-850 or CDJ-350, which have no Pro DJ Link), and
+DJ Link network (not on the CDJ-850, CDJ-350 or CDJ-400, which have no Pro DJ
+Link), and
 `./start.sh --app` draws a single one in the virtual deck app. MIDI
 controllers, the web page and SERVICE MODE are CDJ-2000NXS2 features and are
 skipped. The SH7724 and SH7763 players also get the DSP module step; the
 CDJ-850 and CDJ-350 run their DSP56371 inside the machine and build only the
-big-endian emulator their SH-2A MAIN runs on. Which players exist is whatever
+big-endian emulator their SH-2A MAIN runs on; the CDJ-400 does the same on the
+ColdFire emulator. The CDJ-400 has no screen of its own to show: the app draws
+its fluorescent display from the frame MAIN sends the panel. Which players exist is whatever
 has a profile in `models/`.
 
 <a id="linux-players"></a>

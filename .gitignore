@@ -16,6 +16,7 @@ __pycache__/
 # Local build trees and run output.
 /qemu-build/
 /qemu-build-eb/
+/qemu-build-m68k/
 /build/
 /runs/
 /env.sh

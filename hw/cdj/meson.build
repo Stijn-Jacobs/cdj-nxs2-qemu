@@ -8,12 +8,15 @@
 #   c6x/             the TI C66x DSP core library
 #   imxrt/           the NXP i.MX RT10xx machine for the players' MCU images
 #                    (qemu-system-arm, not sh4)
+#   boards/cdj400/   the CDJ-400's ColdFire MCF5249 board (qemu-system-m68k,
+#                    not sh4)
 #
 # New board source files are added in their board's meson.build, not in a patch.
 
 # Board sources include the shared headers by name ("cdj_common.h",
 # "cdj_getenv.h", "c6x/c66x.h") from wherever they sit in the tree.
 sh4_ss.add(declare_dependency(include_directories: include_directories('.', 'common')))
+m68k_ss.add(declare_dependency(include_directories: include_directories('.', 'common')))
 
 # The browser build (Emscripten) is the NXS2 only, one module per board: a
 # qemu-system-sh4eb build is the display alone, a qemu-system-sh4 build is
@@ -45,4 +48,5 @@ if not cdj_web
   subdir('boards/xdj1000')
   subdir('boards/cdj850')
   subdir('boards/cdj350')
+  subdir('boards/cdj400')
 endif

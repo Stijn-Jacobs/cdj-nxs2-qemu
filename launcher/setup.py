@@ -77,7 +77,7 @@ import sys
 import tempfile
 import time
 
-from . import baken, chain, conf, dsp_module, firmware, host, model, mods, prerequisites, pythons, qemudata, vm, zig
+from . import baken, chain, conf, deck, dsp_module, firmware, host, model, mods, prerequisites, pythons, qemudata, vm, zig
 from .console import Console, dropped_path, stdin_is_tty
 from .layout import Layout
 
@@ -504,6 +504,8 @@ class Setup:
                  if phase in self.model.build]
         if "vm" in self.model.build:
             trees.append(host.posix(vm.build_tree(self.c)))
+        if "m68k" in self.model.build:
+            trees.append(host.posix(os.path.dirname(self.outputs()["m68k"])))
         if trees:
             con.info("build trees: %s" % ", ".join(trees))
         if o.skip_build:
@@ -534,10 +536,13 @@ class Setup:
             (7, "linux", out.get("linux"),
              prerequisites.kernel_phase_hint(self.platform, self.model.guest_arch),
              "the guest kernel and the stand-in for the player's devices (10-30 min)"),
+            (8, "m68k", out.get("m68k"),
+             "a missing library shows as a meson 'Dependency ... not found' above; step 1 lists the package",
+             "the ColdFire emulator (qemu-system-m68k with the CDJ-400 board; 5-20 min)"),
         )
         # The VM's QEMU is stock: it needs the source, not the patches.
-        needs_source = bool({"main", "display", "vm"} & set(self.model.build))
-        needs_patches = bool({"main", "display"} & set(self.model.build))
+        needs_source = bool({"main", "display", "vm", "m68k"} & set(self.model.build))
+        needs_patches = bool({"main", "display", "m68k"} & set(self.model.build))
 
         def built(name, artifact):
             # The linux phase makes two files; the kernel is the long one.
@@ -551,7 +556,7 @@ class Setup:
             return artifact and all(os.path.exists(p) for p in [artifact] + also)
 
         for n, name, artifact, hint, label in phases:
-            if (name in ("main", "display", "dsp", "vm", "linux") and name not in self.model.build) or (
+            if (name in ("main", "display", "dsp", "vm", "linux", "m68k") and name not in self.model.build) or (
                     name == "source" and not needs_source) or (name == "patches" and not needs_patches):
                 continue
             if built(name, artifact) and not o.rebuild:
@@ -1151,6 +1156,8 @@ def outputs(lay, m, env):
     out = {"main": os.path.join(host.native(main), "qemu-system-sh4" + sfx),
            "display": os.path.join(host.native(env.get("QEMU_EB_BUILD") or main + "-eb"), "qemu-system-sh4eb" + sfx),
            "dsp": os.path.join(jit_libdir(env), "libc66x.so")}
+    if m.main_is_m68k:
+        out["m68k"] = os.path.join(deck.m68k_build_tree(dict(env, QEMU_BUILD=main)), "qemu-system-m68k" + sfx)
     if m.is_linux:
         out["vm"] = os.path.join(vm.build_tree(env), vm.ARCH[m.guest_arch][0] + sfx)
         out["linux"] = vm.kernel(lay, m.guest_arch)
@@ -1168,8 +1175,9 @@ def binaries(lay, m, env):
     if m.is_linux:
         return vm.qemu_binary(lay, m.guest_arch, env) or out["vm"], "", ""
     if not m.is_rig:
-        # A big-endian MAIN runs on the display board's sh4eb build.
-        return out["display" if m.main_is_eb else "main"], "", ""
+        # A big-endian MAIN runs on the display board's sh4eb build, a ColdFire
+        # MAIN on the m68k build.
+        return out["m68k" if m.main_is_m68k else "display" if m.main_is_eb else "main"], "", ""
     return out["main"], out["display"], out["dsp"]
 
 

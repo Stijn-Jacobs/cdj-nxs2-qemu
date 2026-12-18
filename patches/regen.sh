@@ -36,6 +36,7 @@ FILES=(
     hw/audio/virtio-snd.c
     hw/char/sh_serial.c
     hw/intc/sh_intc.c
+    hw/m68k/Kconfig
     hw/sh4/Kconfig
     hw/sh4/meson.build
     hw/timer/sh_timer.c
@@ -57,6 +58,10 @@ FILES=(
     system/main.c
     system/runstate.c
     target/arm/tcg/op_helper.c
+    target/m68k/cpu.c
+    target/m68k/cpu.h
+    target/m68k/helper.c
+    target/m68k/translate.c
     target/sh4/cpu.c
     target/sh4/cpu.h
     target/sh4/cpu-qom.h
@@ -85,8 +90,8 @@ FILES=(
 
 # Warn about edits to files not on the list: they would be built but never
 # captured. New files count too, except the two that are copied whole.
-WATCHED=('configure' 'meson.build' 'meson_options.txt' 'accel/tcg/**' 'audio/**' 'chardev/**' 'fpu/**' 'hw/audio/**' 'hw/char/**' 'hw/intc/**' 'hw/sh4/**' 'hw/timer/**'
-    'include/**' 'io/**' 'migration/**' 'net/**' 'scripts/**' 'system/**' 'target/arm/**' 'target/sh4/**' 'tcg/**' 'ui/**' 'util/**')
+WATCHED=('configure' 'meson.build' 'meson_options.txt' 'accel/tcg/**' 'audio/**' 'chardev/**' 'fpu/**' 'hw/audio/**' 'hw/char/**' 'hw/intc/**' 'hw/m68k/**' 'hw/sh4/**' 'hw/timer/**'
+    'include/**' 'io/**' 'migration/**' 'net/**' 'scripts/**' 'system/**' 'target/arm/**' 'target/m68k/**' 'target/sh4/**' 'tcg/**' 'ui/**' 'util/**')
 mapfile -t SEEN < <({ git -C "$SRC" diff --name-only -- "${WATCHED[@]}"
                       git -C "$SRC" ls-files --others --exclude-standard -- "${WATCHED[@]}"; } 2>/dev/null \
     | grep -vE '^hw/sh4/cdj/|^include/exec/cdj-pcring\.h$' \

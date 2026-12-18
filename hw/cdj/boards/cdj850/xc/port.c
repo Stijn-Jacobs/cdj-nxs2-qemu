@@ -2,7 +2,7 @@
 #include "cdj_common.h"
 #include "hw/block/flash.h"
 #include "hw/core/sysbus.h"
-#include "../dsp56300.h"
+#include "dsp56300.h"
 #include "../dsp56371.h"
 #include "intc.h"
 #include "loader.h"

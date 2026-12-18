@@ -168,8 +168,13 @@ class App:
             # display board's VNC server took there (boot_deck.py).
             port_file = (os.path.join(args.frame_dir, f"cdj-vnc-{tag}.port")
                          if args.frame_dir else None)
-            screen = Screen(RfbClient(args.vnc_host, args.vnc_base + n, f"deck{n}",
-                                      port_file), frames)
+            if getattr(self.face, "display", ""):
+                # No framebuffer (the CDJ-400's VFD): the face's display
+                # class draws the screen from MAIN's panel frame.
+                screen = FACE.named(self.face.display)(self.relay)
+            else:
+                screen = Screen(RfbClient(args.vnc_host, args.vnc_base + n, f"deck{n}",
+                                          port_file), frames)
             if console:
                 jogs = {}
                 for spec in args.jog_screen:

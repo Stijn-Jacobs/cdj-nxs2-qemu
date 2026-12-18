@@ -1,11 +1,14 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "cdj_host_audio.h"
-#include "cdj_common.h"
+#include "cdj_getenv.h"
 #include "qemu/audio.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
+#include "qemu/notify.h"
 #include "qemu/thread.h"
 #include "qemu/timer.h"
+#include "system/runstate.h"
+#include "system/system.h"
 
 struct CdjHostAudio {
     CdjHostAudioCfg cfg;
