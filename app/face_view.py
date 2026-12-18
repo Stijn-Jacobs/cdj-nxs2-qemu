@@ -99,6 +99,8 @@ class FaceDeckView:
         self.jog_display_layer = None
         self.ring = (0, 0)              # the ring light's white and red levels, 0-3
         self.ring_layer = None
+        self.led_ring = None            # the bytes of the art's JOG_RING_SLICE, as drawn
+        self.led_ring_layer = None
         self.finger = False             # the mouse is down on the touch screen
         self.scale = self.ratio = None
         self.surf = None
@@ -107,6 +109,8 @@ class FaceDeckView:
         self.key_layers = {}            # key name -> (sprite, position), for keys down or lit
         self.lit = set()                # names of the keys whose lamp is on
         self.badge_layers = {}          # badge text -> (sprite, position), for lamp badges lit
+        self.indicator_layers = {}      # indicator name -> (sprite, position), for the art's INDICATORS lit
+        self.lit_indicators = set()
         self.select_layer = None
         self.detents = 0
         self.warm = []
@@ -139,11 +143,15 @@ class FaceDeckView:
         self.lcd = None
         self.key_layers = {}
         self.badge_layers = {}
+        self.indicator_layers = {}
+        self.led_ring_layer = None
         self.screen.set_views({"face": self.lcd_size})
         self._draw_jog()
         self._draw_cap()
-        img, pos = self.art.centre_sprite(False)
-        self.centre = (gfx.surface(img), pos)
+        if self.art.CENTRE_PHASES <= 1:
+            self._draw_centre()
+        if self.led_ring:
+            self._draw_led_ring()
         self.level_layer = None
         if self.level_key:
             self._draw_level()
@@ -153,12 +161,42 @@ class FaceDeckView:
         self._draw_select(False)
         for name in self.latched | self.lit:
             self._draw_key(self.face.key_named(name), name in self.latched)
+        for name in self.lit_indicators:
+            self._draw_indicator(name, True)
         self.dirty = [self.surf.get_rect()]
+
+    def _draw_centre(self):
+        if self.art.CENTRE_PHASES > 1:
+            img, pos = self.art.centre_sprite(False, self.jog.angle)
+        else:
+            img, pos = self.art.centre_sprite(False)
+        self.centre = (gfx.surface(img), pos)
+        self.dirty.append(pygame.Rect(pos, img.size))
 
     def _draw_jog(self):
         img, pos = self.art.jog_sprite(self.jog.angle % self.art.JOG_PHASES)
         self.jog_layer = (gfx.surface(img), pos)
         self.dirty.append(pygame.Rect(pos, self.jog_layer[0].get_size()))
+        if self.art.CENTRE_PHASES > 1:
+            self._draw_centre()
+
+    def _draw_led_ring(self):
+        if self.led_ring_layer:
+            sprite, pos = self.led_ring_layer
+            self.dirty.append(pygame.Rect(pos, sprite.get_size()))
+        self.led_ring_layer = None
+        if self.led_ring and any(self.led_ring):
+            img, pos = self.art.jog_ring_sprite(self.led_ring)
+            self.led_ring_layer = (gfx.surface(img), pos)
+            self.dirty.append(pygame.Rect(pos, img.size))
+
+    def _draw_indicator(self, name, on):
+        img, pos = self.art.indicator_sprite(name)
+        if on:
+            self.indicator_layers[name] = (gfx.surface(img), pos)
+        else:
+            self.indicator_layers.pop(name, None)
+        self.dirty.append(pygame.Rect(pos, img.size))
 
     def _draw_cap(self):
         if not self.slider:
@@ -240,12 +278,14 @@ class FaceDeckView:
         s = self.surf
         s.set_clip(rect)
         s.blit(self.body, rect.topleft, area=rect)
-        for sprite, pos in filter(None, (self.jog_layer, self.ring_layer, self.cap_layer, self.centre,
+        for sprite, pos in filter(None, (self.jog_layer, self.ring_layer, self.led_ring_layer,
+                                         self.cap_layer, self.centre,
                                          self.jog_display_layer, self.level_layer)):
             s.blit(sprite, pos)
         if self.lcd:
             s.blit(self.lcd, self.lcd_pos)
-        for sprite, pos in (*self.key_layers.values(), *self.badge_layers.values(), self.select_layer):
+        for sprite, pos in (*self.key_layers.values(), *self.badge_layers.values(),
+                            *self.indicator_layers.values(), self.select_layer):
             s.blit(sprite, pos)
         s.set_clip(None)
 
@@ -273,6 +313,11 @@ class FaceDeckView:
                 self.badge_layers[text] = (gfx.surface(img), pos)
             sprite, pos = self.badge_layers[text] if lit else self.badge_layers.pop(text)
             self.dirty.append(pygame.Rect(pos, sprite.get_size()))
+        if self.art.INDICATORS:
+            on = {name for name, spec in self.art.INDICATORS.items() if self.link.lit(spec[0], spec[1])}
+            changed, self.lit_indicators = on ^ self.lit_indicators, on
+            for name in changed:
+                self._draw_indicator(name, name in on)
 
     def tick(self, now):
         self._light()
@@ -288,6 +333,13 @@ class FaceDeckView:
             if ((b >> 2) & 3, b & 3) != self.ring:
                 self.ring = (b >> 2) & 3, b & 3
                 self._draw_ring()
+        if self.art.JOG_RING_SLICE:
+            lo, hi = self.art.JOG_RING_SLICE
+            frame = self.link.latest_frame(now)
+            ring = bytes(frame[lo:hi]) if frame and len(frame) >= hi else b""
+            if ring != self.led_ring:
+                self.led_ring = ring
+                self._draw_led_ring()
         frame = self.screen.take_frame()
         if frame is None:
             if self.warm:

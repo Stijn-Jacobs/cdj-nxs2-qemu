@@ -274,7 +274,8 @@ def test_the_slider_of_a_player_without_a_measured_word_does_not_move(dark_app):
 
 
 def test_the_jog_and_slider_are_wired_where_they_were_measured():
-    measured = {"cdj350", "cdj850", "cdj2000nxs", "cdj2000", "xdj1000", "xdj1000mk2", "xdj700", "cdj900nxs"}
+    measured = {"cdj350", "cdj400", "cdj850", "cdj2000nxs", "cdj2000", "xdj1000", "xdj1000mk2", "xdj700",
+                "cdj900nxs"}
     assert measured | {"cdj900"} <= {m for m in FACE.available() if FACE.load(m).jog_counter}
     assert {m for m in FACE.available() if FACE.load(m).slider_off is not None} == measured
 

@@ -66,7 +66,7 @@ def test_every_profile_names_a_known_family():
     # The families docs/platforms.md describes, one section each; the
     # CDJ-1500X's RK3566 is in the RK3399 players' section.
     for mid in model.list_models():
-        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "RK3399", "RK3566", "i.MX6"), mid
+        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "MCF5249", "RK3399", "RK3566", "i.MX6"), mid
 
 
 def test_the_nxs2_platform_models_start_the_two_board_rig():

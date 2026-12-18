@@ -1,6 +1,6 @@
 # CDJ Ghidra annotations
 
-Two bundles record the hand-authored function names, labels, and listing
+The bundles record the hand-authored function names, labels, and listing
 comments from the analysis projects. The SHA-256 hashes identify the local
 inputs. The bundles contain annotation metadata only.
 
@@ -8,11 +8,14 @@ inputs. The bundles contain annotation metadata only.
 | --- | --- | --- |
 | `cdj850-annotations.json` | CDJ-850 v1.13 (`C850MAIN.UPD`) | boot loader, MAIN, all four DSP stages |
 | `cdj350-annotations.json` | CDJ-350 v1.14 (`C350MAIN.UPD`) | MAIN |
+| `cdj400-annotations.json` | CDJ-400 v1.33 (`CDJ400.HEX`) | flash and MAIN (see [the CDJ-400 notes](../../../docs/cdj400.md)) |
 
 1. Prepare your own firmware extracts. See the
    [firmware layout](../../../hw/cdj/boards/cdj850/board.c) and
    [DSP bootstrap](../../../hw/cdj/boards/cdj850/xc/dsp_shi.c) notes in the board
-   source; the CDJ-350 update has the same layout.
+   source; the CDJ-350 update has the same layout. The CDJ-400's are in
+   `extract/cdj400/` once setup has prepared its firmware
+   ([CDJ-400 notes](../../../docs/cdj400.md#4-build--run)).
 2. Import the files you want to annotate into a local Ghidra project as raw
    binaries. Use the default compiler spec and set **Base Address** in the
    import options.
@@ -23,6 +26,8 @@ inputs. The bundles contain annotation metadata only.
    | `main_unpacked.bin` | `SuperH:BE:32:SH-2A` | `0c000000` |
    | `dsp_seg*.bin` | `DSP56300:LE:24:default` | `P:000000` |
    | CDJ-350 `main_unpacked.bin` (from `extract/cdj350/`) | `SuperH:BE:32:SH-2A` | `0c000000` |
+   | CDJ-400 `flash_cdj400.bin` | `68000:BE:32:Coldfire` | `00000000` |
+   | CDJ-400 `main_unpacked.bin` (from `extract/cdj400/`) | `68000:BE:32:Coldfire` | `31000000` |
 
    `boot.bin` is the first 0x40000 bytes of the prepared flash image:
    `head -c 262144 extract/cdj850/flash_cdj850.bin > boot.bin`.

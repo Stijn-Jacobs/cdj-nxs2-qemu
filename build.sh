@@ -24,6 +24,8 @@
 #                    stand-in for their devices (linux/standin/), into
 #                    extract/linux/<arch>/. The kernel only when its sources
 #                    changed since it was built. Not part of all
+#           m68k     qemu-system-m68k with the boards whose profiles set
+#                    MODEL_MAIN_ARCH=m68k (the CDJ-400). Not part of all
 #   env:    QEMU_BUILD / QEMU_EB_BUILD   build trees. Windows default
 #                                        /c/qemu-build-mingw[-eb]: they must be on
 #                                        the same drive as this source, on NTFS.
@@ -31,6 +33,7 @@
 #           C66X_JIT_LIBDIR              where libc66x.so goes (~/build/c6x)
 #           LINUX_BUILD                  the guest kernel's build tree (~/linux-build)
 #           GUEST_ARCH                   the linux phase's guest arch (arm64)
+#           QEMU_M68K_BUILD              the m68k build tree (~/qemu-build-m68k)
 #           JOBS                         parallel make jobs for the DSP library
 #
 # The C66x DSP is interpreted except where native code has been compiled for
@@ -148,6 +151,14 @@ phase_linux() {
     cdj_source_stamp "$E" $(cdj_guest_sources standin.so "$arch") > "$out/standin.so.src.stamp"
 }
 
+phase_m68k() {
+    [ "${PATCHED:-0}" = 1 ] || phase_patches
+    # Beside the SH emulators' tree, where the launcher looks for it.
+    export QEMU_M68K_BUILD="${QEMU_M68K_BUILD:-${QEMU_BUILD:+$QEMU_BUILD-m68k}}"
+    echo "== building the CDJ-400's QEMU ($(uname -s))"
+    bash "$E/scripts/build/build_main.sh" m68k
+}
+
 [ "$#" -gt 0 ] || set -- all
 for phase in "$@"; do
     case "$phase" in
@@ -159,8 +170,9 @@ for phase in "$@"; do
         dsp)     phase_dsp ;;
         vm)      phase_vm ;;
         linux)   phase_linux ;;
+        m68k)    phase_m68k ;;
         -h | --help) sed -n '/^#   usage:/,/^#           JOBS/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "unknown phase '$phase' (source, patches, main, display, dsp, vm, linux or all)" >&2; exit 2 ;;
+        *) echo "unknown phase '$phase' (source, patches, main, display, dsp, vm, linux, m68k or all)" >&2; exit 2 ;;
     esac
 done
 
