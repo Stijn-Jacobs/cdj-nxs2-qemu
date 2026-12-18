@@ -1,11 +1,21 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* The DSP56300 interpreter's state and what the chip around it (dsp56300.c)
  * calls in the interpreter (dsp56300_core.c). */
-#ifndef CDJ850_DSP56300_CORE_H
-#define CDJ850_DSP56300_CORE_H
-#include "cdj_common.h"
+#ifndef CDJ_DSP56300_CORE_H
+#define CDJ_DSP56300_CORE_H
+#ifdef DSP_TEST_COMMON
+#include <cdj_common.h>
+#include <cdj_host_audio.h>
+#else
+#include "qemu/osdep.h"
+#include "qemu/error-report.h"
+#include "qemu/notify.h"
+#include "migration/vmstate.h"
 #include "cdj_host_audio.h"
+#include "cdj_getenv.h"
+#endif
 #include "qemu/timer.h"
+#include "dsp56300.h"
 #ifndef DSP_TEST_COMMON
 #include "qemu/main-loop.h"
 #include "qemu/thread.h"
@@ -67,6 +77,8 @@
 #define XIO_ESAI_RCR    IO_OFF(0xFFFFB7)
 #define XIO_ESAI_RCCR   IO_OFF(0xFFFFB8)
 /* Y peripherals */
+#define YIO_ESAI1_RX0   IO_OFF(0xFFFF88)
+#define YIO_ESAI1_RCR   IO_OFF(0xFFFF97)
 #define YIO_PEDR        IO_OFF(0xFFFF9D)
 #define YIO_PEDDR       IO_OFF(0xFFFF9E)
 #define YIO_PECR        IO_OFF(0xFFFF9F)
@@ -190,7 +202,21 @@ typedef struct {
 #endif
 } DspInsn;
 
-typedef struct {
+typedef struct Dsp56300 Dsp56300;
+
+/*
+ * The basic-block JIT (dsp56300_jit_x64.h) on x86-64 hosts other than
+ * Windows; everywhere else the interpreter alone. CDJ_DSP_NOJIT=1 turns it
+ * off at run time.
+ */
+#if defined(__x86_64__) && !defined(_WIN32)
+#define DSP_JIT_X64 1
+#define DSP_JIT_TYPES_ONLY
+#include "dsp56300_jit_x64.h"
+#undef DSP_JIT_TYPES_ONLY
+#endif
+
+struct Dsp56300 {
     /* Data ALU */
     union {
         struct {
@@ -232,8 +258,8 @@ typedef struct {
     uint32_t shi_tx_word;
     unsigned shi_tx_bytes_left;
 
-    /* SSI -> ESAI RX FIFOs (0 = SSI0/RX0, 1 = SSI1/RX1) */
-    DspFifo ssi_rx[2];
+    /* The board's serial inputs -> ESAI RX FIFOs (0..3 = RX0..RX3) */
+    DspFifo ssi_rx[4];
 
     /* Audio output */
     CdjHostAudio *audio_sink;
@@ -258,7 +284,7 @@ typedef struct {
      * output. The stopped loop cannot be skipped (it keeps clearing its
      * rings), and at 2048 it runs behind real time on a desktop host, which
      * leaves the host ring short when play starts.
-     * $CDJ850_DSP_IPS overrides. */
+     * The board's ops can set another; $CDJ850_DSP_IPS overrides. */
     unsigned slot_budget;
     /*
      * The main loop (P:011E..01FB, ~72 instructions when nothing is due) runs
@@ -270,7 +296,8 @@ typedef struct {
      * a status rebuild each time A1 passes $7FFFFF), so the check sits on
      * that routine's NOP at P:0C4D, leaves A and X:$2C out, and adds the
      * skipped passes to A, so the status is rebuilt as often as on the chip.
-     * $CDJ850_DSP_IDLE_PC=0 turns it off.
+     * That is the CDJ-850's program: the board's ops name the PC for its own,
+     * $CDJ850_DSP_IDLE_PC another, and $CDJ850_DSP_IDLE_PC=0 turns it off.
      */
     uint32_t idle_pc;
     bool idle_seen, idle_dirty;
@@ -279,13 +306,21 @@ typedef struct {
     bool play_pf_override;
     unsigned play_pf_bit;
     bool dspdreq_pin;
+    /*
+     * $CDJ_DSP_RTSTAT: worker pacing report every 5 s of virtual time, to
+     * tell a DSP that falls behind the clock (host CPU) from a pacing fault.
+     */
+    bool rtstat;
+    int64_t rt_next_ns, rt_virt0, rt_wall0, rt_cpu0;
+    uint64_t rt_frames, rt_lost, rt_busy_ns, rt_skipped;
+    Dsp56300BoardOps ops;
 
     /* Cross-thread state for non-icount worker mode */
     bool threaded;
     uint32_t main_pfdr;         /* atomic mirror: (pfdrh << 16) | pfdrl */
 #ifndef DSP_TEST_COMMON
     QemuMutex lock;             /* protects DSP core state & SHI FIFOs */
-    QemuMutex rx_lock;          /* leaf lock for ssi_rx[0..1] & esai_rx_words */
+    QemuMutex rx_lock;          /* leaf lock for ssi_rx[0..3] & esai_rx_words */
     QemuMutex irq_lock;         /* leaf lock for irq7_q */
     QEMUBH *irq_bh;
     uint8_t irq7_q[32];
@@ -305,7 +340,52 @@ typedef struct {
     uint32_t y[DSP_DRAM_SIZE];
     uint32_t x_io[DSP_IO_SIZE];
     uint32_t y_io[DSP_IO_SIZE];
-} Dsp56300;
+#ifdef DSP_JIT_X64
+    DspJitState jit;            /* host code; after the spans vmstate saves */
+#endif
+};
+
+#ifdef DSP_JIT_X64
+/* P-RAM changed: the JIT drops its blocks before it next runs one. */
+static inline void dsp_jit_invalidate(Dsp56300 *d)
+{
+    d->jit.stale = true;
+}
+#endif
+
+static inline const char *dsp_label(const Dsp56300 *d)
+{
+    return (d && d->ops.label) ? d->ops.label : "dsp56300";
+}
+
+static inline uint64_t dsp_vms(Dsp56300 *d)
+{
+    if (d && d->ops.vms) {
+        return d->ops.vms(d->ops.opaque);
+    }
+#ifdef DSP_TEST_COMMON
+    return 0;
+#else
+    return (uint64_t)qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL);
+#endif
+}
+
+static inline bool dsp_trace_enabled(Dsp56300 *d)
+{
+    return d && d->ops.trace_enabled && d->ops.trace_enabled(d->ops.opaque);
+}
+
+static inline void dsp_set_dspdreq(Dsp56300 *d, bool level)
+{
+    if (d->ops.set_dspdreq) {
+        d->ops.set_dspdreq(d->ops.opaque, level);
+    }
+}
+
+static inline bool dsp_get_dspdreq(Dsp56300 *d)
+{
+    return d->ops.get_dspdreq && d->ops.get_dspdreq(d->ops.opaque);
+}
 
 static inline int32_t sext24(uint32_t v)
 {
@@ -325,6 +405,9 @@ static inline void mem_write_p(Dsp56300 *d, uint32_t addr, uint32_t val)
             d->icache[addr - 1].handler = d->decode_handler;
             d->icache[addr - 1].kind = DSP_OP_INVALID;
         }
+#ifdef DSP_JIT_X64
+        dsp_jit_invalidate(d);
+#endif
     }
 }
 
