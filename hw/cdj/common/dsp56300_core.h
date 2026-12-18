@@ -202,7 +202,21 @@ typedef struct {
 #endif
 } DspInsn;
 
-typedef struct {
+typedef struct Dsp56300 Dsp56300;
+
+/*
+ * The basic-block JIT (dsp56300_jit_x64.h) on x86-64 hosts other than
+ * Windows; everywhere else the interpreter alone. CDJ_DSP_NOJIT=1 turns it
+ * off at run time.
+ */
+#if defined(__x86_64__) && !defined(_WIN32)
+#define DSP_JIT_X64 1
+#define DSP_JIT_TYPES_ONLY
+#include "dsp56300_jit_x64.h"
+#undef DSP_JIT_TYPES_ONLY
+#endif
+
+struct Dsp56300 {
     /* Data ALU */
     union {
         struct {
@@ -326,7 +340,18 @@ typedef struct {
     uint32_t y[DSP_DRAM_SIZE];
     uint32_t x_io[DSP_IO_SIZE];
     uint32_t y_io[DSP_IO_SIZE];
-} Dsp56300;
+#ifdef DSP_JIT_X64
+    DspJitState jit;            /* host code; after the spans vmstate saves */
+#endif
+};
+
+#ifdef DSP_JIT_X64
+/* P-RAM changed: the JIT drops its blocks before it next runs one. */
+static inline void dsp_jit_invalidate(Dsp56300 *d)
+{
+    d->jit.stale = true;
+}
+#endif
 
 static inline const char *dsp_label(const Dsp56300 *d)
 {
@@ -380,6 +405,9 @@ static inline void mem_write_p(Dsp56300 *d, uint32_t addr, uint32_t val)
             d->icache[addr - 1].handler = d->decode_handler;
             d->icache[addr - 1].kind = DSP_OP_INVALID;
         }
+#ifdef DSP_JIT_X64
+        dsp_jit_invalidate(d);
+#endif
     }
 }
 
