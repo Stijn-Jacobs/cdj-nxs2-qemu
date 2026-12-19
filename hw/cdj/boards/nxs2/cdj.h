@@ -76,11 +76,10 @@
  * enters the image with that: MD=1, BL=1, RB=0, IMASK=0. */
 #define CDJ_INIT_SR         0x50000000
 
-/* The RTOS restores SR from this global, not the stack (0x085129E0 and
- * 0x085129EC restore it; only 0x085129D0 writes it). A restore before the
+/* The RTOS restores SR from a global, not the stack. A restore before the
  * first write would load 0, drop to user mode and fault on the next P2
- * access, so the board seeds it. The firmware overwrites it later. */
-#define CDJ_SR_SAVE_SLOT    0x0AB87D8C
+ * access, so the board seeds it. The launcher finds the global in the
+ * firmware (CDJ_SR_SEED_SLOT); the firmware overwrites it later. */
 #define CDJ_SR_SEED         0x400000F0   /* MD=1, BL=0, RB=0, IMASK=0xF */
 
 #define CDJ_SCIF0_ADDR      0xFFE00000

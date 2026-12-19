@@ -33,9 +33,10 @@
  * the INT6 handler (vector at 0x100000C0, ISTP 0x10000000) is the one that
  * takes MAIN's command block and then writes 1 to HPIC.DSPINT to clear it.
  *
- * Image B's 0x8004CDA0 moves A4 into control register 9 (mvc at 0x8004CDB0),
+ * Image B has a function that moves A4 into control register 9 (an mvc),
  * which the core does not decode; a hook stands in for that function and
- * counts the values.
+ * counts the values. Its entry is in the firmware's DSP program, so the
+ * launcher finds it there (CDJ_C6727_CREG9=<entry>) and the board has none.
  *
  * Unmodelled DSP bus addresses read 0; the busiest are listed at exit.
  *
@@ -46,6 +47,7 @@
  *                           loop the core skips (c66x_set_idle_loop); it
  *                           is in the firmware's DSP program, so the
  *                           launcher finds it there and the board has none
+ *   CDJ_C6727_CREG9=<entry> the function the creg9 hook stands in for (below)
  *   CDJ_HPI_DUMP=<dir>      at exit, save internal RAM and the first MiB of
  *                           SDRAM as <dir>/iram.bin and <dir>/sdram.bin
  */
@@ -79,7 +81,6 @@
 #define WIN_SIZE        0x10000
 
 #define MCASP_TX_UP     0x1F00u         /* XCLKRST..XFRST all released */
-#define CREG9_FUNC      0x8004CDA0u
 #define REG_A4          4
 #define REG_B3          (32 + 3)
 
@@ -231,10 +232,13 @@ static void dsp_attach(CdjC6727 *s)
 {
     c66x_bus bus = { s, dsp_bus_read, dsp_bus_write };
     c66x_core *core = cdj_dsp_host_core(&s->host, &bus);
+    const char *creg9 = getenv("CDJ_C6727_CREG9");
 
     c66x_map_ram(core, IRAM_BASE, IRAM_SIZE, s->iram);
     c66x_map_ram(core, SDRAM_BASE, SDRAM_SIZE, s->sdram);
-    c66x_hook_pc(core, CREG9_FUNC, creg9_hook, s);
+    if (creg9 && *creg9) {
+        c66x_hook_pc(core, strtoul(creg9, NULL, 0), creg9_hook, s);
+    }
 }
 
 static void dsp_start(CdjC6727 *s)

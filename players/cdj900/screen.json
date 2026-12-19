@@ -5,5 +5,7 @@
   "marker": 5,
   "head": [115, 220, 615, 225],
   "lit": true,
-  "note": "The glass is 180x45 dots drawn 5x5 with the readout dots below: the overview fills dot columns 23-122 of the last text band (rows 36-43) and its playhead is the dot under it, row 44."
+  "dark": [115, 130, 615, 185],
+  "loaded_view": true,
+  "note": "The glass is 180x45 dots drawn 5x5 with the readout dots below: the overview fills dot columns 23-122 of the last text band (rows 36-43) and its playhead is the dot under it, row 44. The dot blinks: it is drawn on about two shots in three. The browse lists draw their divider and scroll bar down through that row, so the player view is also told by the blank band between the artist row and the overview (dark), which every list fills."
 }

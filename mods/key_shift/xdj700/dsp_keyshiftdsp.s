@@ -51,6 +51,9 @@
 ; Every float operation is waited out in full (3 delay slots for MPYSP,
 ; ADDSP, SUBSP, INTSP and SPINT, 4 for a load, 5 for a branch).
 
+; The program's own addresses, as MAIN 1.15 has them. The assembled words are
+; patched at the mvkl / mvkh pairs that build them (DSP_SYMBOLS in patch.py)
+; with the addresses of the program being patched.
         .set    PUBLISHED_SHIFT, 0x1182DEBE
         .set    SETTER, 0xC0009E6C
         .set    SETTER_LOAD, 0xC0009B38

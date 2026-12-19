@@ -181,6 +181,7 @@ class Model:
         self.dsp_isr_fast = values.get("MODEL_DSP_ISR_FAST", "")
         self.dsp_mhz = values.get("MODEL_DSP_MHZ", "")
         self.dsp_gen_args = values.get("MODEL_DSP_GEN_ARGS", "")
+        self.mixer_dsp_gen_args = values.get("MODEL_MIXER_DSP_GEN_ARGS", "")
         self.idle_s = values.get("MODEL_IDLE_S", "")
         self.load_steps = values.get("MODEL_LOAD_STEPS", "")
         self.idle_lit = values.get("MODEL_IDLE_LIT", "")
@@ -288,6 +289,12 @@ class Model:
         """The folder of the jit cache that holds this model's built module;
         the default model's is the one build_dsp_module.sh calls curated."""
         return "curated" if self.id == DEFAULT else "curated-" + self.id
+
+    @property
+    def mixer_module_dir(self):
+        """The jit-cache folder of the module of the mixer's own DSP (the
+        MODEL_MCU row with a dsp= mark), beside the model's other modules."""
+        return self.module_dir + "-mixer"
 
     @property
     def images(self):

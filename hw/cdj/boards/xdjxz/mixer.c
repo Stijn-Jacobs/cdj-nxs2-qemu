@@ -17,8 +17,9 @@
  * SDRAM; its only external area is CS1, the D810's host port.
  *
  * What leaves the machine, by chardev id:
- *   scif3   the i.MX6 link, clocked synchronous slave (PJ13 is its ready
- *           line: low while both DMAs are armed)
+ *   scif3   the i.MX6 link, clocked synchronous slave: the wire as the
+ *           i.MX6 clocks it, each byte most significant bit first, and
+ *           only while the ready line PJ13 is low (both DMAs armed)
  *   scif4   the PANELM link, clocked synchronous master, 0x60 bytes each
  *           2 ms with PJ9 low around it
  *   aisboot the D810's SPI boot ROM on SCIF7 (master), c6747run -aisboot's
@@ -35,6 +36,7 @@
 #include "sh7269.h"
 #include "chardev/char.h"
 #include "hw/i2c/i2c.h"
+#include "qemu/host-utils.h"
 #include "xdjxz.h"
 
 #define MIXER_FLASH_SIZE    (2 * MiB)
@@ -81,6 +83,81 @@ static uint32_t mixer_ssif_ready(void *opaque)
     return 0;
 }
 
+/*
+ * The i.MX6 link. The i.MX6 shifts each byte most significant bit first,
+ * the SCIF least significant first, so every byte crosses reversed (the
+ * firmware reverses its frames itself, 0x1C013EAA). The i.MX6 clocks a
+ * transfer only once PJ13 is low; what it sends before that waits in the
+ * chardev.
+ */
+typedef struct {
+    CharFrontend chr;
+    Sh7269Scif *scif;
+    GByteArray *answer;
+    bool ready;
+    int left;                   /* bytes of this PJ13-low window still due */
+} PlayerLink;
+
+/* The DMA channel moves 0x60 bytes, and the i.MX6 clocks no more than that
+ * before PJ13 rises again. */
+#define PLAYER_LINK_FRAME 0x60
+
+static void player_link_send(void *opaque, uint8_t byte)
+{
+    PlayerLink *l = opaque;
+    uint8_t wire = revbit8(byte);
+
+    g_byte_array_append(l->answer, &wire, 1);
+}
+
+static int player_link_can_receive(void *opaque)
+{
+    PlayerLink *l = opaque;
+
+    return l->ready ? l->left : 0;
+}
+
+static void player_link_receive(void *opaque, const uint8_t *buf, int size)
+{
+    PlayerLink *l = opaque;
+    int i;
+
+    for (i = 0; i < size; i++) {
+        uint8_t byte = revbit8(buf[i]);
+
+        sh7269_scif_receive(l->scif, &byte, 1);
+    }
+    l->left -= size;
+    qemu_chr_fe_write_all(&l->chr, l->answer->data, l->answer->len);
+    g_byte_array_set_size(l->answer, 0);
+}
+
+static void player_link_ready(void *opaque, int n, int level)
+{
+    PlayerLink *l = opaque;
+
+    l->ready = !level;
+    if (l->ready) {
+        l->left = PLAYER_LINK_FRAME;
+        qemu_chr_fe_accept_input(&l->chr);
+    }
+}
+
+static void player_link_init(Sh7269Scif *scif, Sh7269Port *port, Chardev *chr)
+{
+    PlayerLink *l = g_new0(PlayerLink, 1);
+    Sh7269ScifPeer peer = { player_link_send, l };
+
+    l->scif = scif;
+    l->answer = g_byte_array_new();
+    sh7269_scif_set_peer(scif, &peer);
+    qemu_chr_fe_init(&l->chr, chr, &error_fatal);
+    qemu_chr_fe_set_handlers(&l->chr, player_link_can_receive,
+                             player_link_receive, NULL, NULL, l, NULL, true);
+    sh7269_port_connect(port, SH7269_PIN('J', 13),
+                        qemu_allocate_irq(player_link_ready, l, 0));
+}
+
 static void mixer_init(MachineState *machine)
 {
     MemoryRegion *sysmem = get_system_memory();
@@ -92,8 +169,8 @@ static void mixer_init(MachineState *machine)
     Sh7269Rspi *rspi0;
     Sh7269Port *port;
     UhpiLink *hpi;
-    Sh7269Scif *scif7;
-    Chardev *d810_boot;
+    Sh7269Scif *scif3, *scif7;
+    Chardev *d810_boot, *player;
     I2CBus *iic;
     uint8_t *flash;
     gsize len;
@@ -146,7 +223,11 @@ static void mixer_init(MachineState *machine)
     rspi0 = sh7269_rspi_init(sysmem, 0xE800E000, 0, dmac);
     sh7269_spiflash_attach(rspi0, flash, MIXER_FLASH_SIZE, mixer_flash_id);
 
-    sh7269_scif_init(sysmem, 0xE8008800, 3, dmac, qemu_chr_find("scif3"));
+    scif3 = sh7269_scif_init(sysmem, 0xE8008800, 3, dmac, NULL);
+    player = qemu_chr_find("scif3");
+    if (player) {
+        player_link_init(scif3, port, player);
+    }
     sh7269_scif_init(sysmem, 0xE8009000, 4, dmac, qemu_chr_find("scif4"));
     d810_boot = qemu_chr_find("aisboot");
     scif7 = sh7269_scif_init(sysmem, 0xE800A800, 7, dmac,

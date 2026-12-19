@@ -9,7 +9,11 @@ Plain json, so launcher/probe.py can read it without PIL. The keys:
   right                        wave and remain of the right-hand deck
   fields                       the regions read_fields.py reads
   loaded_view                  the marker column tells the player view
+  dark                         a box the player view leaves undrawn, so a
+                               browse list crossing the playhead row is not it
   colour                       draws colour waveforms
+  text                         a text display with no waveform: the loaded
+                               view starts where the playhead first shows
 Boxes are (x0, y0, x1, y1).
 """
 import json

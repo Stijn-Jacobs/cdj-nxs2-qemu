@@ -194,3 +194,61 @@ def test_start_up_never_asks_without_a_terminal_or_a_module_to_replace(old_modul
     monkeypatch.setattr("builtins.input", lambda prompt="": pytest.fail("asked"))
     start._offer_faster_module(lay, m, env, dry)
     assert not ran and dsp_module.upgrade_due(lay, m)
+
+
+def _mixer(lay, **changed):
+    """An installed XDJ-AZ mixer module beside its mixer program."""
+    from launcher import mixer_dsp
+    m = model.load("xdjaz")
+    image = dsp_module.mixer_image(lay, m)
+    os.makedirs(os.path.dirname(image))
+    with open(image, "wb") as f:
+        f.write(b"mixer program")
+    folder = os.path.join(lay.jit_cache, m.mixer_module_dir)
+    os.makedirs(folder)
+    with open(os.path.join(folder, "m.so"), "wb"):
+        pass
+    dsp_module.write(folder, dict(dsp_module.mixer_current(lay, m), **changed))
+    return m, mixer_dsp
+
+
+def test_the_mixer_recipe_is_the_models_data():
+    m = model.load("xdjaz")
+    args = m.mixer_dsp_gen_args.split()
+    assert m.mixer_module_dir == "curated-xdjaz-mixer"
+    for option, value in (("--loops", "400"), ("--kernels", "200"), ("--kmin", "100000")):
+        assert args[args.index(option) + 1] == value
+    assert not model.load("xdj1000").mixer_dsp_gen_args
+
+
+def test_the_mixer_stamp_names_the_mixer_program_not_main(lay):
+    m, _ = _mixer(lay)
+    stamp = dsp_module.mixer_current(lay, m)
+    assert stamp["firmware"] == dsp_module.firmware.sha256(dsp_module.mixer_image(lay, m))
+    assert stamp["model"] == "xdjaz"
+
+
+def test_an_installed_mixer_module_is_found_and_runs_the_runner(lay):
+    m, mixer_dsp = _mixer(lay)
+    path = dsp_module.mixer_module(lay, m)
+    assert path.endswith("curated-xdjaz-mixer" + os.sep + "m.so")
+    assert mixer_dsp.runner_env(lay, m, {})["C66X_JIT"] == host.native(path)
+
+
+@pytest.mark.parametrize("key", ["generator", "abi", "firmware"])
+def test_a_mixer_module_of_another_build_is_not_loaded(lay, key):
+    m, mixer_dsp = _mixer(lay, **{key: "other"})
+    assert dsp_module.mixer_module(lay, m) == ""
+    assert "C66X_JIT" not in mixer_dsp.runner_env(lay, m, {})
+
+
+def test_a_named_module_and_a_profile_run_override_the_installed_one(lay):
+    m, mixer_dsp = _mixer(lay)
+    assert mixer_dsp.runner_env(lay, m, {"C66X_JIT": "mine.so"})["C66X_JIT"] == "mine.so"
+    profiling = mixer_dsp.runner_env(lay, m, {"CDJ_MIXER_DSP_PROFILE": "prof", "C66X_JIT": "mine.so"})
+    assert "C66X_JIT" not in profiling and profiling["C66X_JIT_PROFILE"] == host.native("prof")
+
+
+def test_a_model_without_a_recipe_has_no_mixer_module(lay):
+    m = model.load("xdj1000")
+    assert dsp_module.mixer_image(lay, m) == "" and dsp_module.mixer_module(lay, m) == ""

@@ -55,8 +55,7 @@ def test_player_view_rejects_a_file_that_is_not_a_screendump(tmp_path):
 def test_which_players_the_probe_drives():
     assert probe.can_probe(model.load("cdj2000nxs2")) == (True, "")
     assert probe.can_probe(model.load("cdj2000nxs")) == (True, "")
-    ok, why = probe.can_probe(model.load("cdj900nxs"))     # a deck without a load test yet
-    assert not ok and "CDJ-900NXS" in why
+    assert probe.can_probe(model.load("cdj900")) == (True, "")      # a glass told by its dark band
     assert probe.can_probe(model.load("cdj3000x")) == (True, "")     # a Linux VM with a saved start
     ok, why = probe.can_probe(model.load("xdjrx"))         # a Linux VM with none to load a track by
     assert not ok and "saved start" in why
@@ -115,3 +114,104 @@ def test_track_lists():
             assert "track" in str(e)
         else:
             raise AssertionError(bad)
+
+
+def test_run_stems_differ_between_processes_and_between_calls():
+    import random
+    a = probe.run_stem("rc", pid=4242, rng=random.Random(1))
+    b = probe.run_stem("rc", pid=4243, rng=random.Random(1))
+    c = probe.run_stem("rc", pid=4242, rng=random.Random(2))
+    assert a.startswith("rc39u") and a != b and a != c
+    assert a.isalnum() and a == a.lower()
+    assert probe.run_stem("pb", pid=0, rng=random.Random(1)).startswith("pb0")
+
+
+def test_a_deck_key_port_held_by_another_run_is_passed_over():
+    held = {40124, 40123}
+    assert deck.free_udp_block(40124, free=lambda p: p not in held, reserved=[]) == 40122
+    assert deck.free_udp_block(40124, 2, free=lambda p: p not in held, reserved=[(40121, 40121)]) == 40119
+    assert deck.free_udp_block(40124, free=lambda p: True, reserved=[]) == 40124
+
+
+def test_the_big_endian_main_is_looked_for_where_the_windows_build_puts_it(monkeypatch):
+    class Lay:
+        packaged = False
+    m = model.load("cdj2000")
+    monkeypatch.setattr(deck.host, "is_windows", lambda: True)
+    monkeypatch.setattr(deck.host, "native", lambda p: p)
+    want = "qemu-build-mingw-eb" if m.main_is_eb else "qemu-build-mingw"
+    assert os.path.basename(os.path.dirname(deck.main_qemu(Lay(), {}, m))) == want
+    eb = type("M", (), {"main_is_eb": True, "main_arch": "sh4eb"})()
+    assert deck.main_qemu(Lay(), {}, eb).replace("\\", "/").startswith("/c/qemu-build-mingw-eb/")
+    le = type("M", (), {"main_is_eb": False, "main_arch": "sh4"})()
+    assert deck.main_qemu(Lay(), {}, le).replace("\\", "/").startswith("/c/qemu-build-mingw/")
+
+
+def glass(path, w, h, paint):
+    px = bytearray(w * h * 3)
+    for (x, y), rgb in paint.items():
+        px[(y * w + x) * 3:(y * w + x) * 3 + 3] = bytes(rgb)
+    with open(path, "wb") as f:
+        f.write(b"P6\n%d %d\n255\n" % (w, h) + bytes(px))
+    return str(path)
+
+
+def test_a_lit_glass_is_told_by_its_playhead_row():
+    """The CDJ-850: a green playing-address bar under the overview, judged
+    on the blue channel in the screen map's head box."""
+    view = screen.load("cdj850")
+    w, h = view["size"]
+    x0, y0, x1, y1 = view["head"]
+    green = (60, 255, 180)
+    bar = {(x, y): green for x in range(x0 + 100, x0 + 101) for y in range(y0, y1)}
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        assert probe.player_view(glass(os.path.join(d, "a.ppm"), w, h, bar), "cdj850")
+        dim = {k: (60, 255, 40) for k in bar}      # green with no blue: not lit
+        assert not probe.player_view(glass(os.path.join(d, "b.ppm"), w, h, dim), "cdj850")
+        assert not probe.player_view(glass(os.path.join(d, "c.ppm"), w, h, {}), "cdj850")
+
+
+def test_a_frame_of_another_size_is_not_the_players_screen(tmp_path):
+    # the CDJ-2000NXS's marker, in a frame one pixel wider than its screen
+    x0, y0, x1, y1 = screen.load("cdj2000nxs")["wave"]
+    paint = {(80, y): WHITE for y in range(y0, y1)}
+    assert probe.player_view(glass(tmp_path / "a.ppm", W, H, paint), "cdj2000nxs")
+    assert not probe.player_view(glass(tmp_path / "b.ppm", W + 1, H, paint), "cdj2000nxs")
+    assert probe.ppm_size(glass(tmp_path / "c.ppm", W + 1, H, {})) == (W + 1, H)
+    assert probe.ppm_size(str(tmp_path / "none.ppm")) is None
+
+
+def test_a_rig_with_a_tablet_peer_runs_with_dj_link():
+    m = model.load("cdj2000nxs2")
+    assert probe.rig_djlink(m) == "0"
+    m.tablet_peer = "1"
+    assert probe.rig_djlink(m) == "1"
+
+
+def test_a_players_own_key_bit_replaces_the_nxs2_action():
+    assert probe.press_name("track_fwd", {"track_fwd": "0x12:0x04"}) == "key_0x12_0x04"
+    assert probe.press_name("track_rev", {"track_fwd": "0x12:0x04"}) == "track_rev"
+    try:
+        probe.press_name("track_fwd", {"track_fwd": "18:4"})
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a bit not written 0xOFF:0xMASK was taken")
+
+
+def test_a_deck_that_never_showed_a_screen_says_what_became_of_its_qemu(tmp_path):
+    log = tmp_path / "qemu.log"
+    log.write_text("info: started\nqemu-system-sh4: fatal: out of memory\n")
+
+    class Gone:
+        def poll(self):
+            return -11
+
+    class Running:
+        def poll(self):
+            return None
+
+    assert probe.qemu_fate(Gone(), str(log)) == "the QEMU exited with code -11: qemu-system-sh4: fatal: out of memory"
+    assert probe.qemu_fate(Running(), str(log)).startswith("the QEMU still runs but gave no screendump")
+    assert probe.qemu_fate(Gone(), str(tmp_path / "none.log")).endswith("(its log is empty)")

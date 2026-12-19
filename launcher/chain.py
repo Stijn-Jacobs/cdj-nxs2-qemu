@@ -92,6 +92,11 @@ def launcher_env(env):
     env = dict(env)
     emu = Layout().emu
     env["PYTHONPATH"] = emu + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    # A script started from a shell that is not MSYS2's (Git Bash) must see
+    # the home the tools were built in, as the launcher itself does.
+    h = host.msys2_home(env) if host.is_windows() else None
+    if h and env.get("HOME") and not host.in_msys2(host.native(env["HOME"])):
+        env["HOME"] = h
     return env
 
 

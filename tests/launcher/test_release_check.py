@@ -14,7 +14,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import chain, model, release_check, wavcheck  # noqa: E402
+from launcher import chain, model, probe, release_check, wavcheck  # noqa: E402
 
 SPEC = release_check.DEFAULT_SPEC
 
@@ -74,7 +74,8 @@ def run(**kw):
 
 def test_a_good_run_passes_every_cell():
     cells = release_check.judge(run(), SPEC)
-    assert {c: r for c, (r, _d) in cells.items()} == dict.fromkeys(("start", "load", "playhead", "sound"), "pass")
+    assert {c: r for c, (r, _d) in cells.items()} == dict(dict.fromkeys(("start", "load", "playhead", "sound"), "pass"),
+                                                          functions="n/a")
 
 
 def test_a_static_playhead_or_a_slow_deck_fails_its_own_cell_only():
@@ -98,13 +99,23 @@ def test_no_wav_fails_sound():
     assert release_check.judge(run(sound={"error": "not 16-bit"}), SPEC)["sound"] == ("FAIL", "not 16-bit")
 
 
+def test_without_a_dsp_module_only_the_level_is_judged():
+    slow = {"seconds": 30, "first_sound_s": 2.0, "rms": 3772.0, "speed": 0.35}
+    assert release_check.judge(run(sound=slow), SPEC)["sound"][0] == "FAIL"
+    assert release_check.judge(run(sound=slow, dsp_module=True), SPEC)["sound"][0] == "FAIL"
+    assert release_check.judge(run(sound=slow, dsp_module=False), SPEC)["sound"][0] == "pass"
+    quiet = dict(slow, rms=12.0)
+    assert release_check.judge(run(sound=quiet, dsp_module=False), SPEC)["sound"][0] == "FAIL"
+
+
 def test_the_table_has_the_columns_and_a_row_per_player():
     rows = [{"player": "cdj2000nxs2", "result": "pass", "load_before": "0.4", "load_after": "0.9", "fault": "",
              "cells": {"start": ("pass", ""), "load": ("pass", ""), "playhead": ("pass", ""), "sound": ("pass", "")},
              "sound": {"rms": 4000.0, "speed": 0.97}},
             {"player": "xdjaz", "result": "skip", "load_before": "0.4", "cells": {}, "fault": "not set up: firmware"}]
     lines = release_check.table("abc1234", rows).splitlines()
-    assert lines[0].split()[:9] == ["commit", "player", "start", "load", "playhead", "sound/speed", "app", "host", "load"]
+    assert lines[0].split()[:10] == ["commit", "player", "start", "load", "playhead", "sound/speed", "functions", "app",
+                                     "host", "load"]
     assert "pass 0.97" in lines[1] and "0.4>0.9" in lines[1]
     assert "skip" in lines[2] and "not set up: firmware" in lines[2]
 
@@ -122,3 +133,267 @@ def test_the_wav_judge_hears_level_and_speed(tmp_path):
 def test_the_wav_judge_names_a_file_it_cannot_read(tmp_path):
     (tmp_path / "d.wav").write_bytes(b"not a wav")
     assert "error" in wavcheck.judge(str(tmp_path / "d.wav"))
+
+
+def test_the_wav_judge_can_stop_where_the_functions_start(tmp_path):
+    write_wav(tmp_path / "e.wav", [(1, 0), (4, 8000), (4, 0)])     # the deck paused on purpose after 5 s
+    assert wavcheck.judge(str(tmp_path / "e.wav"))["speed"] < 0.6
+    assert wavcheck.judge(str(tmp_path / "e.wav"), until_s=5)["speed"] == 1.0
+
+
+# --- the functions check
+
+STEPS = [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "cue"},
+    {"name": "cue set", "press": "cue", "expect": ["returns:cue"]},
+    {"name": "play", "press": "play_pause", "expect": ["moves"]},
+    {"name": "cue return", "press": "cue", "expect": ["returns:cue"]},
+    {"name": "tempo", "slide": 0.1, "expect": ["changes:tempo"]},
+    {"name": "tempo centre", "slide": 0.5, "expect": ["restores:tempo@cue"]},
+    {"name": "loop out", "press": "loop_out", "expect": ["back"]},
+]
+Q = dict(probe.STEP_DEFAULTS, window_s=2.0)
+
+
+def look(t, x, tempo="t0"):
+    return {"t": t, "x": x, "sigs": {"tempo": tempo}}
+
+
+def test_moves_needs_move_px_past_where_the_playhead_was():
+    before = look(0, 100)
+    assert not probe.condition("moves", before, [look(1, 102), look(2, 103)], {}, Q)
+    assert probe.condition("moves", before, [look(1, 102), look(2, 104)], {}, Q)
+    # a playhead that is not drawn cannot move
+    assert not probe.condition("moves", look(0, -1), [look(1, 104)], {}, Q)
+
+
+def test_stops_and_returns_need_a_hold_of_window_s():
+    seen = [look(0.5, 100), look(1.0, 102), look(1.5, 104), look(2.5, 104)]
+    assert not probe.condition("stops", look(0, 100), seen, {}, Q)          # within 2 px of 104 for 1.5 s of 2
+    seen.append(look(3.6, 104))
+    assert probe.condition("stops", look(0, 100), seen, {}, Q)              # 1.0 .. 3.6
+    assert not probe.condition("stops", look(0, 100), seen + [look(4, 110)], {}, Q)
+    marks = {"cue": look(0, 50)}
+    assert not probe.condition("returns:cue", look(0, 100), seen, marks, Q)
+    back = [look(1, 100), look(1.5, 51), look(2.5, 50), look(3.6, 50)]
+    assert probe.condition("returns:cue", look(0, 100), back, marks, Q)
+    assert not probe.condition("returns:cue", look(0, 100), back[:3], marks, Q)
+
+
+def test_back_is_a_jump_behind_the_furthest_point():
+    assert not probe.condition("back", look(0, 100), [look(1, 101), look(2, 103), look(3, 102)], {}, Q)
+    assert probe.condition("back", look(0, 100), [look(1, 104), look(2, 106), look(3, 101)], {}, Q)
+
+
+def test_changes_and_restores_need_two_looks_that_agree():
+    before = look(0, 100, tempo="centre")
+    assert not probe.condition("changes:tempo", before, [look(1, 100, tempo="moving")], {}, Q)
+    assert not probe.condition("changes:tempo", before, [look(1, 100, tempo="a"), look(2, 100, tempo="b")], {}, Q)
+    assert probe.condition("changes:tempo", before, [look(1, 100, tempo="b"), look(2, 100, tempo="b")], {}, Q)
+    marks = {"cue": before}
+    assert probe.condition("restores:tempo@cue", look(0, 1, tempo="b"),
+                           [look(1, 1, tempo="centre"), look(2, 1, tempo="centre")], marks, Q)
+    assert not probe.condition("restores:tempo@cue", look(0, 1, tempo="b"),
+                               [look(1, 1, tempo="b"), look(2, 1, tempo="b")], marks, Q)
+
+
+class Deck:
+    """A deck the steps can drive: it plays at `rate` px/s, and PLAY, CUE,
+    the tempo slider and LOOP OUT do what a CDJ does with them; `broken`
+    names a control it ignores."""
+
+    def __init__(self, rate=3.0, broken=()):
+        self.t, self.x, self.playing, self.rate = 0.0, 40.0, True, rate
+        self.cue, self.tempo, self.broken, self.loop_from = None, "centre", broken, None
+
+    def now(self):
+        return self.t
+
+    def nap(self, s):
+        self.t += s
+        if self.playing:
+            self.x += self.rate * s
+
+    def look(self):
+        return look(self.t, int(self.x), self.tempo)
+
+    def act(self, step):
+        what = step.get("press") or ("slide" if "slide" in step else "")
+        if what in self.broken:
+            return
+        if what == "play_pause":
+            self.playing = not self.playing
+        elif what == "cue":
+            if self.playing:
+                self.x, self.playing = self.cue, False
+            else:
+                self.cue = self.x
+        elif what == "slide":
+            self.tempo = "centre" if step["slide"] == 0.5 else "moved"
+        elif what == "loop_out":
+            self.x -= 6
+
+
+def test_the_steps_pass_on_a_deck_that_does_what_its_controls_say():
+    deck = Deck()
+    out = probe.run_functions(STEPS, deck.look, deck.act, {}, deck.now, deck.nap)
+    assert [s["result"] for s in out] == ["pass"] * len(STEPS)
+    assert all(s["s"] < 5 for s in out)       # each step passes as soon as it is seen, not after a fixed wait
+
+
+def test_a_slow_deck_holds_longer_before_stops_passes():
+    fast, slow = Deck(rate=3.0), Deck(rate=0.5)
+    t_fast = probe.run_functions(STEPS[:1], fast.look, fast.act, {}, fast.now, fast.nap)[0]["s"]
+    t_slow = probe.run_functions(STEPS[:1], slow.look, slow.act, {}, slow.now, slow.nap)[0]["s"]
+    assert t_slow > t_fast and t_slow >= (Q["tol_px"] + Q["move_px"]) / 0.5
+
+
+def test_a_control_that_does_nothing_fails_its_step_and_the_rest_do_not_run():
+    deck = Deck(broken=("cue",))
+    out = probe.run_functions(STEPS, deck.look, deck.act, {"within_s": 8}, deck.now, deck.nap)
+    assert [s["result"] for s in out] == ["pass", "pass", "pass", "FAIL", "not run", "not run", "not run"]
+    cells = release_check.judge(run(functions=out), dict(SPEC, steps=STEPS))
+    assert cells["functions"][0] == "FAIL" and cells["functions"][1].startswith("cue return after")
+
+
+def test_a_deck_that_never_plays_fails_before_the_first_step():
+    deck = Deck(rate=0.0)
+    out = probe.run_functions(STEPS, deck.look, deck.act, {"within_s": 5}, deck.now, deck.nap)
+    assert out[0]["step"] == "playing" and out[0]["result"] == "FAIL"
+    assert {s["result"] for s in out[1:]} == {"not run"}
+
+
+def test_the_functions_cell():
+    spec = dict(SPEC, steps=STEPS)
+    ok = [{"step": s["name"], "result": "pass", "s": 2.0, "detail": ""} for s in STEPS]
+    assert release_check.judge(run(functions=ok), spec)["functions"] == ("pass", "7 steps in 14 s")
+    assert release_check.judge(run(), spec)["functions"][0] == "n/a"              # the probe could not run them
+    assert release_check.judge(run(functions=ok), SPEC)["functions"][0] == "n/a"  # none listed
+    assert release_check.judge(run(loaded=False, functions=None), spec)["functions"][0] == "FAIL"
+    assert release_check.judge(run(functions=ok[:3]), spec)["functions"] == ("FAIL", "3 of 7 steps ran")
+
+
+def test_a_step_list_that_cannot_run_is_refused(tmp_path, monkeypatch):
+    (tmp_path / "x").mkdir()
+    monkeypatch.setattr(release_check.screen, "PLAYERS", str(tmp_path))
+
+    def given(steps, **kw):
+        (tmp_path / "x" / "check.json").write_text(json.dumps(dict({"steps": steps, "regions": {"tempo": [0, 0, 1, 1]}},
+                                                                   **kw)))
+        return release_check.check_spec("x")
+    assert len(given(STEPS)["steps"]) == len(STEPS)
+    for bad, why in ((STEPS[1:], "no earlier step marks cue"),
+                     ([{"name": "a", "press": "cue", "slide": 0.1, "expect": ["moves"]}], "at most one of press/slide/tap"),
+                     ([{"name": "a", "press": "cue", "expect": ["spins"]}], "unknown condition spins"),
+                     ([{"name": "a", "press": "cue", "expect": ["changes:bpm"]}], "no region bpm"),
+                     ([{"name": "a", "press": "cue", "expect": ["moves"], "hold": 1}], "unknown key hold")):
+        with pytest.raises(ValueError, match=why):
+            given(bad)
+
+
+def ppm(path, w, h, paint):
+    px = bytearray(w * h * 3)
+    for (x, y), rgb in paint.items():
+        px[(y * w + x) * 3:(y * w + x) * 3 + 3] = bytes(rgb)
+    path.write_bytes(b"P6\n%d %d\n255\n" % (w, h) + bytes(px))
+    return str(path)
+
+
+def test_a_look_finds_the_playhead_white_or_red_and_digests_the_regions(tmp_path):
+    view = {"wave": (0, 0, 20, 10), "marker": 8, "regions": {"tempo": (0, 10, 20, 12)}}
+    white = {(7, y): (255, 255, 255) for y in range(10)}
+    a = probe.observe(ppm(tmp_path / "a.ppm", 20, 12, white), view, 1.0)
+    assert a["x"] == 7
+    red = {(12, y): (230, 20, 20) for y in range(10)}
+    red[(3, 10)] = (9, 9, 9)
+    b = probe.observe(ppm(tmp_path / "b.ppm", 20, 12, red), view, 2.0)
+    assert b["x"] == 12 and b["sigs"]["tempo"] != a["sigs"]["tempo"]
+    short = {(5, y): (255, 255, 255) for y in range(4)}
+    assert probe.observe(ppm(tmp_path / "c.ppm", 20, 12, short), view, 3.0)["x"] == -1
+    # a binary body that starts with a whitespace byte is still read whole
+    assert probe.read_ppm(ppm(tmp_path / "d.ppm", 2, 1, {(0, 0): (10, 32, 32)}))[2][:3] == bytes((10, 32, 32))
+
+
+def test_a_blinking_playhead_holds_across_the_looks_that_miss_it():
+    blink = dict(Q, blink=True)
+    seen = [look(0.5, 100), look(1.0, -1), look(1.5, 100), look(2.0, -1), look(2.6, 100)]
+    assert not probe.condition("stops", look(0, 100), seen, {}, Q)
+    assert probe.condition("stops", look(0, 100), seen, {}, blink)
+    assert not probe.condition("stops", look(0, 100), seen + [look(3, -1), look(3.5, 110)], {}, blink)
+    # the mark keeps where the playhead was last drawn
+    assert probe.shown(seen + [look(3, -1)], blink)["x"] == 100
+    assert probe.shown(seen + [look(3, -1)], Q)["x"] == -1
+
+
+def test_a_list_crossing_the_playhead_row_is_not_the_player_view(tmp_path, monkeypatch):
+    view = {"size": [20, 12], "wave": [0, 0, 20, 10], "head": [0, 10, 20, 12], "marker": 2, "lit": True,
+            "dark": [0, 2, 20, 6]}
+    monkeypatch.setattr(probe.screen, "load", lambda _m: view)
+    dot = {(7, 10): (0, 0, 255), (7, 11): (0, 0, 255)}
+    assert probe.player_view(ppm(tmp_path / "a.ppm", 20, 12, dot), "x")
+    divider = {(7, y): (0, 0, 255) for y in range(12)}
+    assert not probe.player_view(ppm(tmp_path / "b.ppm", 20, 12, divider), "x")
+
+
+def test_the_table_lists_each_players_steps_under_it():
+    steps = [{"step": "pause", "result": "pass", "s": 2.1, "detail": "x 1 -> 1"},
+             {"step": "cue set", "result": "FAIL", "s": 30.0, "detail": "x 1 -> 9"},
+             {"step": "play", "result": "not run", "s": 0, "detail": ""}]
+    rows = [{"player": "cdj2000", "result": "FAIL", "load_before": "1", "load_after": "2", "fault": "functions: cue set",
+             "cells": {"functions": ("FAIL", "cue set")}, "functions": steps}]
+    lines = release_check.table("abc1234", rows).splitlines()
+    assert "FAIL 1/3" in lines[1]
+    assert lines[-1] == "cdj2000 functions: pause pass 2.1 s, cue set FAIL 30 s, play not run"
+
+
+def test_only_names_a_player_that_is_not_listed():
+    unlisted = [i for i in model.list_models() if not model.load(i).listed]
+    assert unlisted, "every player is listed"
+    assert release_check.players({unlisted[0]}) == [unlisted[0]]
+    assert unlisted[0] not in release_check.players(set())
+    with pytest.raises(SystemExit):
+        release_check.players({"nosuchplayer"})
+
+
+def test_a_check_files_key_bits_must_be_written_as_report_bits(tmp_path, monkeypatch):
+    monkeypatch.setattr(release_check.screen, "PLAYERS", str(tmp_path))
+    os.makedirs(tmp_path / "p")
+    (tmp_path / "p" / "check.json").write_text(json.dumps({"key_bits": {"track_fwd": "0x12:0x04"}}))
+    assert release_check.check_spec("p")["key_bits"] == {"track_fwd": "0x12:0x04"}
+    (tmp_path / "p" / "check.json").write_text(json.dumps({"key_bits": {"track_fwd": "18"}}))
+    with pytest.raises(ValueError):
+        release_check.check_spec("p")
+
+
+def test_a_player_held_back_from_the_hosted_check_says_so_in_its_check_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(release_check.screen, "PLAYERS", str(tmp_path))
+    os.makedirs(tmp_path / "p")
+    (tmp_path / "p" / "check.json").write_text(json.dumps({"ci": False}))
+    assert release_check.check_spec("p")["ci"] is False
+    monkeypatch.undo()
+    assert release_check.check_spec("cdj2000nxs2")["ci"] is True
+    assert release_check.check_spec("cdj2000nxs2")["ci"] is True
+
+
+def test_the_markdown_table_has_a_row_per_player_and_folds_the_steps():
+    good = {"player": "cdj2000nxs2", "result": "pass", "fault": "",
+            "cells": {"start": ("pass", ""), "load": ("pass", ""), "playhead": ("pass", ""), "sound": ("pass", ""),
+                      "functions": ("pass", "")},
+            "sound": {"rms": 4000.0, "speed": 0.97},
+            "functions": [{"step": "pause", "result": "pass", "s": 2.5}, {"step": "play", "result": "pass", "s": 3.0}]}
+    bad = {"player": "xdj700", "result": "FAIL", "fault": "load: no film frames",
+           "cells": {"start": ("pass", ""), "load": ("FAIL", "no film frames")}}
+    skipped = {"player": "cdj900", "result": "skip", "fault": "not set up: firmware", "cells": {}}
+    md = release_check.markdown([{"commit": "abc12345ff", "rows": [good]}, {"commit": "abc12345ff", "rows": [bad, skipped]}])
+    lines = md.splitlines()
+    assert lines[0] == "### Release check, commit `abc12345`"
+    rows = [x for x in lines if x.startswith("| ") and "|---" not in x and not x.startswith("| player") and not x.startswith("| step")]
+    assert len([x for x in rows if "pause" not in x and "| play |" not in x]) == 3
+    assert "0.97×" in md and "2/2" in md and "load: no film frames" in md and "not set up: firmware" in md
+    assert "<details><summary>" in md and "2 steps, 6 s" in md
+
+
+def test_a_start_with_no_screen_carries_what_the_probe_found_out():
+    cells = release_check.judge(run(screen_up=False, loaded=False, no_screen="the QEMU exited with code 1"), SPEC)
+    assert cells["start"] == ("FAIL", "no screen: the QEMU exited with code 1")
+    assert release_check.judge(run(screen_up=False, loaded=False), SPEC)["start"] == ("FAIL", "no screen")

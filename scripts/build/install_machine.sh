@@ -137,8 +137,13 @@ C6X_MESON="$(mktemp)"
     # -march=native is bit-exact and a few percent faster. C66X_JIT_AUTO runs
     # the generator from this tree against the offline core library
     # (make -C hw/cdj/c6x O=~/build/c6x ~/build/c6x/libc66x.so).
+    # A portable package must not be built for the build machine: on an
+    # AVX-512 runner the compiler puts an EVEX store (vpmovqd, in the
+    # sscanf of c66x_core.c's idle-loop spec) into the QEMU, which then dies
+    # with an invalid opcode at the DSP's boot on any CPU without AVX-512.
+    # CDJ_MARCH names the baseline instead (release.yml sets it).
     echo "cdjc6x = static_library('cdjc6x', cdjc6x_src,"
-    echo "   c_args: ['-O3', '-march=native', '-ffp-contract=off', '-frounding-math', '-Wno-error',"
+    echo "   c_args: ['-O3', '-march=${CDJ_MARCH:-native}', '-ffp-contract=off', '-frounding-math', '-Wno-error',"
     echo "           '-DC66X_JIT_TOOLS=\"$JIT_TOOLS\"', '-DC66X_JIT_LIBDIR=\"$JIT_LIBDIR\"'],"
     echo "   build_by_default: false)"
     echo "sh4_ss.add(when: 'CONFIG_CDJ2000NXS2',"

@@ -24,17 +24,20 @@ The row's marks wire the MCU's pins (mcu_chips.py names the pins of a chip):
   pcmin=<lanes> pcmout=<lanes>
                     the DSP's audio lanes (c6747run's -pcmin and -pcmout),
                     mcasp.serializer.slot each; without them its own default
+
+The MCU's own inputs the layout names (its converter channels, its encoder's
+timer) are pins of their own, which mixer_panel.py drives.
 """
 import os
 import re
 import sys
 from collections import namedtuple
 
-from . import host
+from . import dsp_module, host
 from .chain import say
 from .host import pick_tcp_port
 from .mcu_chips import ChipError, mark, pin_ok
-from .mixer_panel import endpoints, layout
+from .mixer_panel import endpoints, inputs, layout
 
 # The first of the chain's TCP ports, past the MCU links' (vm.MCU_PORT).
 PORT = 40170
@@ -92,7 +95,28 @@ def wiring(row, player):
     for key in ("pcmin", "pcmout"):
         if mark(row, key) and not re.fullmatch(LANES, mark(row, key)):
             raise ChipError("%s: %s=%s is not a list of mcasp.serializer.slot lanes" % (where, key, mark(row, key)))
+    for pin in inputs(layout(player)):
+        if not any(pin_ok(row.chip, kind, pin) for kind in row.chip.pins):
+            raise ChipError("%s: players/%s/mixer_panel.json has an input on %s, which is not a pin of the %s"
+                            % (where, player, pin, row.chip.name))
     return links, pins
+
+
+def runner_env(lay, m, env):
+    """The environment of the DSP runner: `env` with the installed mixer module
+    as C66X_JIT, unless the caller named one; CDJ_MIXER_DSP_PROFILE=<folder>
+    runs it without a module and has it write its profile there when it
+    exits, the input of build_mixer_dsp_module.sh."""
+    out = dict(env)
+    profile = env.get("CDJ_MIXER_DSP_PROFILE")
+    if profile:
+        out.pop("C66X_JIT", None)
+        out["C66X_JIT_PROFILE"] = host.native(profile)
+    elif not env.get("C66X_JIT"):
+        path = dsp_module.mixer_module(lay, m)
+        if path:
+            out["C66X_JIT"] = host.native(path)
+    return out
 
 
 def chain(row, image_path, env, player):
@@ -101,6 +125,7 @@ def chain(row, image_path, env, player):
     MCU's QEMU options, the other programs as (name, argv)), or None without
     a runner."""
     links, pins = wiring(row, player)
+    own_inputs = inputs(layout(player))
     runner = env.get("CDJ_MIXER_DSP_RUNNER", "")
     if not os.path.isfile(runner):
         say("CDJ_MIXER_DSP=1 needs CDJ_MIXER_DSP_RUNNER, the path of a built c6747run; the stand-in mixer plays")
@@ -111,6 +136,7 @@ def chain(row, image_path, env, player):
     names = [kind for kind, _pin in links] + (["ready"] if "ready" in pins else []) + ["pcm"]
     names += [n for n in ENDPOINTS if n in pins and n in ("panel", "request", "faders")]
     names += ["controls"] + [n for n in ENDPOINTS if n in pins and n not in ("panel", "request", "faders")]
+    names += own_inputs
     ports, port = {}, PORT
     for name in names:
         port = pick_tcp_port(port)
@@ -136,6 +162,8 @@ def chain(row, image_path, env, player):
     for name in ("panel", "request", "push", "matrix", "panelm"):
         if name in pins:
             mcu_args += ["-chardev", server % (("matrix" if name == "matrix" else "") + pins[name], ports[name])]
+    for pin in own_inputs:
+        mcu_args += ["-chardev", server % (pin, ports[pin])]
     serials = {int(pins[n][len("serial"):]): ports[n] for n in numbered}
     for number in range(1, max(serials, default=0) + 1):
         mcu_args += ["-serial", "tcp:127.0.0.1:%d,server=on,wait=off,nodelay=on" % serials[number]
@@ -157,4 +185,5 @@ def chain(row, image_path, env, player):
         dsp.append(image)
     panel_source = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "mixer_panel.py"),
                     player, str(ports["controls"])] + ["%s=%d" % (n, ports[n]) for n in ENDPOINTS if n in pins]
+    panel_source += ["%s=%d" % (pin, ports[pin]) for pin in own_inputs]
     return vm_args, mcu_args, [("mixer-dsp", dsp), ("mixer-panel", panel_source)]

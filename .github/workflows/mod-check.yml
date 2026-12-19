@@ -1,0 +1,170 @@
+# Checks the mods a push added or edited: each one is switched on in a player
+# it is made for, which then has to start, load a track, move its playhead and
+# play with sound, and work the steps the mod lists in mods/<mod>/check.json
+# (the release check's own checks, with the mod's knobs on).
+#
+# Which mods: the plan job diffs the push (before..after) against mods/<mod>/.
+# A change to the shared patch tools (mods/*.py), the mod registry or the check
+# itself selects every mod; a README alone selects none. Only players that the
+# release check runs in CI are used (public, unencrypted updates, fetched at run
+# time and checked against the profile's pinned SHA-256 as there). The Linux
+# players' keys never come here, so a mod made only for those is checked on
+# the machine that has them.
+#
+# It needs a Linux package of the commit, like release-check.yml: run
+# release.yml first, or give its run's id. A push without one is skipped.
+#
+#   gh workflow run mod-check.yml --ref main -f mods=gate_cue,key_shift
+name: mod-check
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mods/**"
+      - "launcher/mods.py"
+      - "launcher/mod_regress.py"
+      - "launcher/release_check.py"
+      - "launcher/probe.py"
+      - "launcher/deck.py"
+      - "launcher/rig.py"
+      - "launcher/sites.py"
+      - ".github/workflows/mod-check.yml"
+  workflow_dispatch:
+    inputs:
+      mods:
+        description: "only these mods, comma-separated (empty: every mod)"
+        required: false
+        default: ""
+      package_run:
+        description: "id of the release.yml run whose linux-x86_64 package to use (empty: the one of this commit)"
+        required: false
+        default: ""
+
+# No pull_request trigger, as for the release check.
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      pairs: ${{ steps.pairs.outputs.pairs }}
+      run: ${{ steps.package.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          fetch-depth: 0
+      # {"mod", "player"} for each mod the push touched and each CI player it
+      # is checked on; a dispatch with no mods named takes every mod.
+      - id: pairs
+        env:
+          BASE: ${{ github.event.before }}
+          NAMED: ${{ inputs.mods }}
+        run: |
+          pairs="$(PYTHONPATH=. python3 -m launcher.mod_regress plan --hosted --base "$BASE" --head "$GITHUB_SHA" --mods "$NAMED")"
+          echo "pairs=$pairs" >> "$GITHUB_OUTPUT"
+          echo "$pairs" | python3 -c 'import json,sys; [print(p["mod"], "on", p["player"]) for p in json.load(sys.stdin)]'
+      - id: package
+        if: steps.pairs.outputs.pairs != '[]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIVEN: ${{ inputs.package_run }}
+        run: |
+          run="$GIVEN"
+          [ -n "$run" ] || run="$(gh run list --workflow release.yml --commit "$GITHUB_SHA" --status success \
+                                   --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -z "$run" ] && [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "::notice::no release.yml run of this commit: nothing to check"
+          elif [ -z "$run" ]; then
+            echo "::error::no successful release.yml run of $GITHUB_SHA: run it first"
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  # The test stick is the same for every run: made once, beside the plan.
+  stick:
+    needs: plan
+    if: needs.plan.outputs.run != ''
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: ./.github/actions/package
+        with:
+          run: ${{ needs.plan.outputs.run }}
+          token: ${{ github.token }}
+      - uses: ./.github/actions/test-stick
+
+  check:
+    needs: [plan, stick]
+    if: needs.plan.outputs.run != ''
+    name: ${{ matrix.pair.mod }} on ${{ matrix.pair.player }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        pair: ${{ fromJSON(needs.plan.outputs.pairs) }}
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: ./.github/actions/package
+        with:
+          run: ${{ needs.plan.outputs.run }}
+          token: ${{ github.token }}
+      - uses: ./.github/actions/setup-player
+        with:
+          player: ${{ matrix.pair.player }}
+      - name: Check the mod
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          status=0
+          "$PY" -m launcher run release_check --mod "${{ matrix.pair.mod }}" --only "${{ matrix.pair.player }}" \
+            --strict --out "$RUNNER_TEMP/out" || status=$?
+          cat "$RUNNER_TEMP/out/result.md" >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - name: Keep the table
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/keep"
+          cp "$RUNNER_TEMP/out/result.json" "$RUNNER_TEMP/out/result.txt" "$RUNNER_TEMP/out/result.md" \
+            "$RUNNER_TEMP/keep/" 2>/dev/null || true
+      - name: Keep the logs of a failed run
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/keep/logs"
+          (cd "$RUNNER_TEMP/out" && find . -type f \( -name '*.log' -o -name 'score.txt' -o -name '*.jsonl' \) \
+            -exec cp --parents {} "$RUNNER_TEMP/keep/logs/" \;) || true
+      - uses: actions/upload-artifact@v4.6.2
+        if: always()
+        with:
+          name: mod-check-${{ matrix.pair.mod }}-${{ matrix.pair.player }}
+          path: ${{ runner.temp }}/keep
+          if-no-files-found: ignore
+      - name: Remove the update
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/update" "$RUNNER_TEMP/out" "$RUNNER_TEMP/export"
+
+  summary:
+    needs: check
+    if: always() && needs.check.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/download-artifact@v4.1.8
+        with:
+          pattern: mod-check-*
+          path: ${{ runner.temp }}/results
+      - name: The table
+        run: |
+          set -- "$RUNNER_TEMP"/results/*/result.json
+          [ -e "$1" ] || { echo "no run wrote a result" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          PYTHONPATH=. python3 -m launcher run release_check --markdown "$@" >> "$GITHUB_STEP_SUMMARY"

@@ -12,9 +12,11 @@
 # upper half. The player waits for each frame before it sends its own, one
 # frame period apart (10 ms, the jog CPUs 4 ms); an all-zero body is a
 # valid idle frame. unit= is the number the panel channel addresses the MCU by.
+# The mixer CPU's transfer is 0x60 bytes each way, of which the player reads
+# the first 0x38 (wire=); its own firmware answers when the launcher runs it.
 subucom          /dev/subucom_spi3.0          framelink  unit=0 size=0x24 crc=0x22 crc_len=0x20 crc_swap32=1 period=10000 idle=frames/eup.hex lamps=xz:0:0x34
 subucom          /dev/subucom_spi3.1          framelink  unit=1 size=0x14 crc=0x12 crc_len=0x10 crc_swap32=1 period=10000
-subucom          /dev/subucom_spi_rdy4.0      framelink  unit=2 size=0x38 crc=0x36 crc_len=0x34 crc_swap32=1 period=10000
+subucom          /dev/subucom_spi_rdy4.0      framelink  unit=2 size=0x38 crc=0x36 crc_len=0x34 crc_swap32=1 period=10000 wire=0x60 mcu=/dev/virtio-ports/cdj.mixer
 subucom          /dev/subucom_spi_rdy2.0      framelink  unit=3 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1 queue=0x92:0x08+0x44:0x08
 subucom          /dev/subucom_spi_rdy1.0      framelink  unit=4 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2 queue=0x92:0x08+0x44:0x08
 # Changes to those frames from the host: lines "<unit> <byte> <bit> <0|1>"
@@ -86,9 +88,10 @@ alsa_d810        -                            alsa       card=d810audiorev8 pcm=
 # their idle frames hold the channel faders up and the knobs at their centres.
 subucom_eup_rx   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx-eup.hex lamps=rx2:0:4
 # The XDJ-RX3's own idle frame also centres its tempo sliders. Its lamp
-# frame's byte 0x13 holds the effect keys' lamps, its bytes 0x2c-0x5f the
-# left deck's pad and pad-mode LEDs.
-subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex lamps=rx3:0:4,0x13:1,0x2c:0x34
+# frame's byte 0x13 holds the effect keys' lamps; each deck's pad and
+# pad-mode LEDs are in the SUB MCU's TX frame (unit 1), the left deck's at
+# 0x00-0x2f, the right deck's at 0x30-0x5f.
+subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex lamps=rx3:0:4,0x13:1,u1:0:0x30
 subucom_eup_rr   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rr-eup.hex lamps=rr:0:4
 subucom_sub      /dev/subucom_spi2.0          framelink  unit=1 size=0x68 crc=0x1a crc_len=0x18 crc_swap32=1 period=10000 idle=frames/rx-sub.hex
 subucom_jog      /dev/subucom_spi_rdy3.0      framelink  unit=2 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck1 queue=0x92:0x08+0x44:0x08

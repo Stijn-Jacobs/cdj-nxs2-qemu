@@ -70,7 +70,7 @@ hardware's print):
                         hairline, bright brushed (a hard light at its
                         corner), fine brushed, gunmetal, leather, dotted (a
                         grille of fine dots), dot frame (a printed square two
-                        dots wide), canted (a housing with a sloping top and
+                        dots wide), silver (polished bright metal), canted (a housing with a sloping top and
                         foot, the XDJ-RX3's selector), gloss or mirror (gloss
                         with a straight-edged reflection; neither reflects
                         where the screen sits in it), all lit by one
@@ -78,6 +78,8 @@ hardware's print):
                         `light` [x, y, reach across, reach down] if it says
   ink                   [r, g, b]: the colour of its print (the NXS2's
                         near-white unless it says)
+  cuts                  [[x, y], ...]: polygons cut out of the plates back to
+                        the dark round them, where the chassis' sides slope
   sections              {"box": [...], "title": "MIC", "size": 7}: a printed
                         outline with its title in a gap in the top line; kind
                         "tab" a rule along its top and down its right side,
@@ -133,7 +135,9 @@ A control is drawn by its shape and `kind`:
                         lights), `sunk` (a small dome in a wide collar), `seek`
                         (a spun-metal search key, `amber_seek` with
                         amber icons), `spun` and `dark_spun`
-                        (CUE/PLAY as one metal cap). `color` is a layout.py colour name or
+                        (CUE/PLAY as one metal cap), `bezel` (a round dark key
+                        in a raised grey bezel, its legend lit in its
+                        colour). `color` is a layout.py colour name or
                         [r, g, b]; `font` its label's size. A key with `rgb`
                         takes its light's colour from that role instead, as
                         the player sends it (a pad's three colour bytes).
@@ -172,7 +176,8 @@ A control is drawn by its shape and `kind`:
                         rotary selector as the NXS2 draws it, r out to its
                         light ring, in a dark gloss dish (kind `chrome`: a
                         bright spun-metal one, `gloss` a blacker one) of `dish` mm radius if it
-                        says (kind `black`: an endless knob with a chrome
+                        says (kind `knurled`: a chrome-skirted knob with a
+                        fine-toothed edge, kind `black`: an endless knob with a chrome
                         top, `plain` an all-black one, `dark` the selector
                         without its light ring). A jog with `display` shows its centre
                         display lit: `true` draws the NXS2's tick disc with a
@@ -197,11 +202,15 @@ A control is drawn by its shape and `kind`:
                         width for its length (1.32). `edge` e is a silver
                         band round the outside, e of the radius wide; without
                         it there is a dark well. `platter_finish`: "vinyl",
-                        "spun" (black), "matte", "graphite", "silver", "steel", "pale", "slate" or "gloss" (a
-                        black record). `hub` is the radius of a
+                        "spun" (black), "matte", "graphite", "silver", "steel", "pale", "slate", "flat" (a
+                        plain mid grey) or "gloss" (a black record). `knurl`
+                        true makes the band diamond-knurled instead of
+                        hollowed, "dark" a black knurled band. `hub` is the radius of a
                         black disc in the platter's middle, which a tick
                         disc fills, `hub_ring` true a silver ring round it,
-                        `hub_dots` [inner, outer] a printed ring of dots on it.
+                        `hub_dots` [inner, outer] a printed ring of dots on it,
+                        `hub_segments` [n, inner, outer] n unlit radial light
+                        segments under it.
 Every knob and fader starts at `rest`, its share of its travel (0-1), drawn
 and held there until it is moved, so it should be where the player's own
 idle reading puts it; a double-click puts it back there. A control without
@@ -370,6 +379,8 @@ class Control:
     hub: float = 0.0                # a black disc in the platter's middle, a share of the radius
     hub_ring: bool = False          # a silver ring round it
     hub_dots: tuple = ()            # a ring of dots printed on it, its inner and outer share of the radius
+    hub_segments: tuple = ()        # unlit light segments under it: their count, inner and outer share
+    knurl: object = False           # the rim's band diamond-knurled instead of its hollows; "dark" a black one
     edge: float = 0.0               # a silver outer band round the rim, a share of its radius
     group: str = ""                 # keys of which the face lights the one last chosen
     sub: tuple = ()                 # the legend printed under it: text, style, size, gap
@@ -476,6 +487,7 @@ class Console:
     light: tuple = ()               # where the plates' light falls from, and its reach
     deck_label: tuple | None = None # a one-deck look's: x, y, size of the deck's number
     foot: tuple = ()                # a one-deck look's: left, right and top of the gap between its feet
+    cuts: list = ()                 # polygons of the background cut out of the plates: a sloping side
 
     @property
     def frame(self):
@@ -545,7 +557,8 @@ def _control(c):
                    dome_aspect=c.get("dome_aspect", Control.dome_aspect), studs=c.get("studs", Control.studs),
                    platter_finish=c.get("platter_finish", ""),
                    hub=c.get("hub", 0.0), hub_ring=c.get("hub_ring", False),
-                   hub_dots=tuple(c.get("hub_dots", ())), edge=c.get("edge", 0.0),
+                   hub_dots=tuple(c.get("hub_dots", ())), hub_segments=tuple(c.get("hub_segments", ())),
+                   knurl=c.get("knurl", False), edge=c.get("edge", 0.0),
                    group=c.get("group", ""), sub=_sub(c.get("sub")),
                    legend=c.get("legend", ""), positions=c.get("positions", 0),
                    plate=_units(c["plate"]) if isinstance(c.get("plate"), list) else c.get("plate", 0) * UNITS_PER_MM,
@@ -625,7 +638,7 @@ def _load_console(d):
         name=_units(d["name"][:2]) + (d["name"][2],) if "name" in d else None, font=d.get("font", ""),
         ink=tuple(d.get("ink", ())), light=_units(d.get("light", ())),
         deck_label=_units(d["deck_label"][:2]) + (d["deck_label"][2],) if "deck_label" in d else None,
-        foot=_units(d.get("foot", ())))
+        foot=_units(d.get("foot", ())), cuts=[tuple(_units(pt) for pt in poly) for poly in d.get("cuts", [])])
 
 
 def _load_look(d):

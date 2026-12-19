@@ -1,0 +1,26 @@
+{
+ "checks": ["start", "load", "playhead", "sound", "functions", "app"],
+ "track": 1,
+ "frames": 20,
+ "blink": true,
+ "key_bits": {
+  "track_rev": "0x12:0x02",
+  "track_fwd": "0x12:0x04"
+ },
+ "regions": {
+  "minutes": [170, 228, 270, 292]
+ },
+ "steps": [
+  {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "cue"},
+  {"name": "cue set", "press": "cue", "expect": ["returns:cue"]},
+  {"name": "play", "press": "play_pause", "expect": ["moves"]},
+  {"name": "cue return", "press": "cue", "expect": ["returns:cue"]},
+  {"name": "play from cue", "press": "play_pause", "expect": ["moves"]},
+  {"name": "loop in", "press": "loop_in", "expect": ["moves"], "move_px": 8},
+  {"name": "loop out", "press": "loop_out", "expect": ["back"]},
+  {"name": "loop exit", "press": "reloop_exit", "expect": ["moves"], "move_px": 16},
+  {"name": "track next", "press": "track_fwd", "expect": ["back", "changes:minutes"]},
+  {"name": "plays on", "expect": ["moves"], "move_px": 5, "mark": "next"},
+  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:minutes@next"]}
+ ]
+}

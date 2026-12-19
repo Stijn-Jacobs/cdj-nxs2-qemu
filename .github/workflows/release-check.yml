@@ -1,5 +1,6 @@
 # Starts each SH-4 player the way a user does (screen up, track loaded,
-# playhead moving, sound with its speed) on the packages release.yml built for
+# playhead moving, sound with its speed, then its own controls pressed one by
+# one, each judged on the screen) on the packages release.yml built for
 # the same commit, and keeps the result table.
 #
 # These players' updates are not encrypted, so each job fetches the vendor's
@@ -30,9 +31,9 @@ on:
         required: false
         default: ""
       checks:
-        description: "checks to make (start, load, playhead, sound, app)"
+        description: "checks to make (start, load, playhead, sound, functions, app)"
         required: false
-        default: "start,load,playhead,sound"
+        default: "start,load,playhead,sound,functions,app"
       package_run:
         description: "id of the release.yml run whose linux-x86_64 package to use (empty: the one of this commit)"
         required: false
@@ -56,18 +57,21 @@ jobs:
       run: ${{ steps.package.outputs.run }}
     steps:
       - uses: actions/checkout@v4.2.2
-      # The players whose profile has an update URL and no key, from the
-      # profiles themselves: a new SH-4 player is checked once it has one.
+      # The players whose profile has an update URL and no key, that the probe
+      # can drive, that have a screen map and whose check.json does not say
+      # "ci": false, from the profiles themselves: a new SH-4 player is
+      # checked once it has all of those.
       - id: players
         env:
           ONLY: ${{ inputs.players }}
         run: |
           list="$(PYTHONPATH=. python3 - <<'PY'
           import json, os
-          from launcher import model
+          from launcher import model, probe, release_check, screen
           only = {p.strip() for p in os.environ["ONLY"].split(",") if p.strip()}
           ids = [i for i in model.list_models()
-                 if model.load(i).upd_url and model.load(i).key != "byok" and (not only or i in only)]
+                 if model.load(i).upd_url and model.load(i).key != "byok" and probe.can_probe(model.load(i))[0] and screen.load(i)
+                 and release_check.check_spec(i)["ci"] and (not only or i in only)]
           print(json.dumps(ids))
           PY
           )"
@@ -88,67 +92,73 @@ jobs:
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
-  check:
+  # The test stick is the same for every player: made once, beside the plan.
+  stick:
     needs: plan
     if: needs.plan.outputs.run != ''
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: ./.github/actions/package
+        with:
+          run: ${{ needs.plan.outputs.run }}
+          token: ${{ github.token }}
+      - uses: ./.github/actions/test-stick
+
+  check:
+    needs: [plan, stick]
+    if: needs.plan.outputs.run != ''
     name: ${{ matrix.player }}
-    runs-on: ubuntu-24.04
+    # The package's QEMUs are built on 22.04 and bundle only part of what
+    # they link (libpcre.so.3 is not there, nor on 24.04): they run where the
+    # rest of the libraries are the ones they were built against.
+    runs-on: ubuntu-22.04
     # Setup builds the player's DSP module with the package's compiler, which
     # is most of this job; a player that plays its track at a fraction of
     # real time (the older decks) then needs minutes of film.
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 20
       matrix:
         player: ${{ fromJSON(needs.plan.outputs.players) }}
     steps:
       - uses: actions/checkout@v4.2.2
-      - name: The commit's Linux package
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN: ${{ needs.plan.outputs.run }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/pkg"
-          # A run for a published release attaches the packages to the release
-          # instead of keeping them as artifacts: take them from its tag then.
-          if ! gh run download "$RUN" --name CDJ-Emulator-linux-x86_64 --dir "$RUNNER_TEMP/dl"; then
-            tag=$(gh run view "$RUN" --json headBranch --jq .headBranch)
-            gh release download "$tag" --pattern 'CDJ-Emulator-linux-x86_64.tar*' --dir "$RUNNER_TEMP/dl"
-          fi
-          tar -xf "$RUNNER_TEMP"/dl/CDJ-Emulator-*.tar* -C "$RUNNER_TEMP/pkg"
-          echo "PKG=$(echo "$RUNNER_TEMP"/pkg/CDJ-Emulator*)" >> "$GITHUB_ENV"
-      - name: Fetch the update and check it against the profile
-        run: |
-          py="$PKG/runtime/python/bin/python3"
-          "$py" scripts/dev/test/fetch_update.py "${{ matrix.player }}" "$RUNNER_TEMP/update" > "$RUNNER_TEMP/update.path"
-      # Three synthetic tracks with a known grid, keys and cues, rendered by
-      # ffmpeg and exported by baken: no one's music is involved.
-      - name: Test stick from synthetic tracks
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg
-          "$PKG/runtime/python/bin/python3" scripts/media/make_test_stick.py --out "$RUNNER_TEMP/export"
-      - name: Set the player up
-        run: |
-          "$PKG/CDJ-Emulator" setup --model "${{ matrix.player }}" \
-            --firmware "$(cat "$RUNNER_TEMP/update.path")" --music "$RUNNER_TEMP/export/device"
+      - uses: ./.github/actions/package
+        with:
+          run: ${{ needs.plan.outputs.run }}
+          token: ${{ github.token }}
+      - uses: ./.github/actions/setup-player
+        with:
+          player: ${{ matrix.player }}
       - name: Check the player
         env:
-          CHECKS: ${{ inputs.checks || 'start,load,playhead,sound' }}
+          CHECKS: ${{ inputs.checks || 'start,load,playhead,sound,functions,app' }}
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           status=0
-          "$PKG/CDJ-Emulator" run release_check --only "${{ matrix.player }}" --checks "$CHECKS" \
-            --out "$RUNNER_TEMP/out" || status=$?
+          "$PY" -m launcher run release_check --only "${{ matrix.player }}" --checks "$CHECKS" \
+            --strict --out "$RUNNER_TEMP/out" || status=$?
           # The table has verdicts and error codes only.
-          cat "$RUNNER_TEMP/out/result.txt" >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/out/result.md" >> "$GITHUB_STEP_SUMMARY"
           exit $status
       - name: Keep the table
         if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/keep"
-          cp "$RUNNER_TEMP/out/result.json" "$RUNNER_TEMP/out/result.txt" "$RUNNER_TEMP/keep/" 2>/dev/null || true
+          cp "$RUNNER_TEMP/out/result.json" "$RUNNER_TEMP/out/result.txt" "$RUNNER_TEMP/out/result.md" \
+            "$RUNNER_TEMP/keep/" 2>/dev/null || true
+      # What a failed run leaves to measure from: each deck's QEMU and
+      # serial logs and score notes (no film frames or sound files), and the
+      # logs the launcher wrote beside the data folder.
+      - name: Keep the logs of a failed run
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/keep/logs"
+          (cd "$RUNNER_TEMP/out" && find . -type f \( -name '*.log' -o -name 'score.txt' -o -name '*.jsonl' \) \
+            -exec cp --parents {} "$RUNNER_TEMP/keep/logs/" \;) || true
+          cp -r "$(dirname "$GITHUB_WORKSPACE")/data/logs" "$RUNNER_TEMP/keep/launcher-logs" 2>/dev/null || true
       - uses: actions/upload-artifact@v4.6.2
         if: always()
         with:
@@ -159,3 +169,21 @@ jobs:
       - name: Remove the update
         if: always()
         run: rm -rf "$RUNNER_TEMP/update" "$RUNNER_TEMP/out" "$RUNNER_TEMP/export"
+
+  # One table over every player's result, on the run's own page.
+  summary:
+    needs: check
+    if: always() && needs.check.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/download-artifact@v4.1.8
+        with:
+          pattern: release-check-*
+          path: ${{ runner.temp }}/results
+      - name: The table
+        run: |
+          set -- "$RUNNER_TEMP"/results/*/result.json
+          [ -e "$1" ] || { echo "no player wrote a result" >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          PYTHONPATH=. python3 -m launcher run release_check --markdown "$@" >> "$GITHUB_STEP_SUMMARY"

@@ -188,6 +188,7 @@ static const struct {
 #define IRQ_DMA0      0         /* 0-15, each for channels n and n + 16 */
 #define IRQ_DMA_ERROR 16
 #define IRQ_LPUART1   20
+#define IRQ_LPI2C1    28
 #define IRQ_LPSPI1    32
 #define IRQ_LCDIF     42
 #define IRQ_PXP       44
@@ -946,6 +947,14 @@ static void imxrt_init(MachineState *ms)
                                                      lpspi_dma_rx[i] + 1));
     }
 
+    for (int i = 0; i < 4; i++) {
+        dev = qdev_new(TYPE_IMXRT_LPI2C);
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+        sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, 0x403F0000 + i * 0x4000);
+        sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
+                           qdev_get_gpio_in(armv7m, IRQ_LPI2C1 + i));
+    }
+
     /* The RT1050's eLCDIF is the i.MX6UL's. */
     dev = qdev_new(TYPE_IMX6UL_LCDIF);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
@@ -975,6 +984,11 @@ static void imxrt_init(MachineState *ms)
     qdev_prop_set_chr(enc, "chardev", qemu_chr_find("enc1"));
     sysbus_realize_and_unref(SYS_BUS_DEVICE(enc), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(enc), 0, 0x403C8000);
+    /* ENC2's, with id enc2: the OPUS-QUAD's deck MCU reads both. */
+    dev = qdev_new(TYPE_IMXRT_ENC);
+    qdev_prop_set_chr(dev, "chardev", qemu_chr_find("enc2"));
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, 0x403CC000);
     for (int i = 0; i < 4; i++) {
         dev = qdev_new(TYPE_IMXRT_QTMR);
         if (i == 0) {

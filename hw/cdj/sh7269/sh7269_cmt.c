@@ -23,12 +23,19 @@
  * covers a whole 15.6 ms default Windows timer quantum, the longest ordinary
  * main-loop wakeup gap; a longer stall would replay every RTOS timeout due
  * in it back to back.
+ *
+ * CMCOR = 0 is a running channel, as on the chip: the count matches on
+ * every clock. The mixer starts CMT1 that way (0x1C019874 writes CMCOR_1 = 0
+ * and sets CMSTR bit 1) and its first CMI1 sets the real period. A period
+ * is never shorter than CMT_MIN_NS, so a channel left at a few counts with
+ * CMIE set cannot take the whole host. CMCOR resets to 0xFFFF.
  */
 #include "sh7269.h"
 
 #define SH7269_CMT_BASE     0xFFFEC000
 #define SH7269_CMI_VECTOR   188         /* CMI0, CMI1 is 189 */
 #define CMT_MAX_LAG         16
+#define CMT_MIN_NS          10000
 #define CMT_CMF             0x80
 #define CMT_CMIE            0x40
 
@@ -74,14 +81,14 @@ static int64_t cmt_period_ns(CmtChannel *c)
     if (pct && pct != 100 && ns < 50000) {
         ns = 50000;
     }
-    return MAX(ns, 1000);
+    return MAX(ns, CMT_MIN_NS);
 }
 
 static uint16_t cmt_count(CmtChannel *c)
 {
     int64_t left, n;
 
-    if (!cmt_running(c) || !c->cmcor) {
+    if (!cmt_running(c)) {
         return c->cmcnt;
     }
     left = (int64_t)c->next_ns - qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
@@ -99,7 +106,7 @@ static void cmt_start(CmtChannel *c, uint16_t from)
     int64_t counts = from <= c->cmcor ? c->cmcor - from
                                       : 0x10000 - from + c->cmcor;
 
-    if (!cmt_running(c) || !c->cmcor) {
+    if (!cmt_running(c)) {
         timer_del(c->timer);
         return;
     }
@@ -130,7 +137,7 @@ static void cmt_match(CmtChannel *c)
     int64_t period = cmt_period_ns(c);
     int64_t late = now - (int64_t)c->next_ns;
 
-    if (!cmt_running(c) || !c->cmcor || late < 0 || (c->cmcsr & CMT_CMF)) {
+    if (!cmt_running(c) || late < 0 || (c->cmcsr & CMT_CMF)) {
         return;
     }
     if (late > CMT_MAX_LAG * period) {
@@ -273,6 +280,7 @@ void sh7269_cmt_init(MemoryRegion *sysmem, const Sh7269CmtOptions *opt)
     for (i = 0; i < 2; i++) {
         s->ch[i].cmt = s;
         s->ch[i].n = i;
+        s->ch[i].cmcor = 0xffff;
         s->ch[i].timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, cmt_fire, &s->ch[i]);
     }
     vmstate_register_any(NULL, &vmstate_cmt, s);

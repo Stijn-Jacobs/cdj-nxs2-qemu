@@ -2,6 +2,7 @@
 """The Linux players' QEMU command (launcher/vm.py) on each host: the
 accelerator, the QEMU it finds, and paths QEMU's option parser would split."""
 import os
+import re
 import struct
 import sys
 import types
@@ -183,6 +184,22 @@ def test_the_xdjxz_jog_cpus_run_on_counted_time_with_their_keys_and_wheel(monkey
         pins = [a.split(",")[1] for a in argv if a.startswith("socket,") and "server=on" in a]
         assert pins == ["id=enc1", "id=gpio3.4", "id=gpio2.26", "id=gpio2.27"]
         assert panel[2] == "xdjxz"
+
+
+def test_the_mcu_links_start_at_the_port_the_run_names(monkeypatch, tmp_path):
+    monkeypatch.setattr(vm, "pick_tcp_port", lambda p: p)
+    monkeypatch.setattr(vm, "has_mcu_machine", lambda qemu, env, chip: True)
+    monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
+    (tmp_path / "LCD_RT.bin").write_bytes(b"")
+    m = vm.model.load("xdjxz")
+
+    def ports(env):
+        vm_args, _mcus = vm.mcu_links(None, m, "qemu", env)
+        return [int(re.search(r"port=(\d+)", a).group(1)) for a in vm_args if a.startswith("socket,")]
+
+    assert ports({})[0] == vm.MCU_PORT
+    assert ports({"CDJ_MCU_PORT": "39000"})[0] == 39000
+    assert ports({"CDJ_MCU_PORT": "39000"}) == [p - vm.MCU_PORT + 39000 for p in ports({})]
 
 
 def test_a_point_saved_without_the_mcus_is_not_the_one_with_them(tmp_path):

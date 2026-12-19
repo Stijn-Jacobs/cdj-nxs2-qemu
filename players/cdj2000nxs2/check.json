@@ -1,7 +1,127 @@
 {
-  "checks": ["start", "load", "playhead", "sound", "app"],
+  "checks": [
+    "start",
+    "load",
+    "playhead",
+    "sound",
+    "functions",
+    "app"
+  ],
   "track": 1,
   "frames": 12,
   "min_rms": 300,
-  "min_speed": 0.6
+  "min_speed": 0.6,
+  "regions": {
+    "tempo": [
+      560,
+      325,
+      660,
+      372
+    ],
+    "track": [
+      100,
+      318,
+      150,
+      368
+    ]
+  },
+  "marker": 48,
+  "steps": [
+    {
+      "name": "pause",
+      "press": "play_pause",
+      "expect": [
+        "stops"
+      ],
+      "mark": "cue"
+    },
+    {
+      "name": "cue set",
+      "press": "cue",
+      "expect": [
+        "returns:cue"
+      ]
+    },
+    {
+      "name": "play",
+      "press": "play_pause",
+      "expect": [
+        "moves"
+      ]
+    },
+    {
+      "name": "cue return",
+      "press": "cue",
+      "expect": [
+        "returns:cue"
+      ]
+    },
+    {
+      "name": "play from cue",
+      "press": "play_pause",
+      "expect": [
+        "moves"
+      ]
+    },
+    {
+      "name": "tempo slider",
+      "slide": 0.1,
+      "expect": [
+        "changes:tempo"
+      ]
+    },
+    {
+      "name": "tempo centre",
+      "slide": 0.5,
+      "expect": [
+        "restores:tempo@cue"
+      ]
+    },
+    {
+      "name": "loop in",
+      "press": "loop_in",
+      "expect": [
+        "moves"
+      ],
+      "move_px": 8
+    },
+    {
+      "name": "loop out",
+      "press": "loop_out",
+      "expect": [
+        "back"
+      ]
+    },
+    {
+      "name": "loop exit",
+      "press": "reloop_exit",
+      "expect": [
+        "moves"
+      ],
+      "move_px": 16
+    },
+    {
+      "name": "track next",
+      "press": "track_fwd",
+      "expect": [
+        "changes:track"
+      ],
+      "mark": "next"
+    },
+    {
+      "name": "plays on",
+      "expect": [
+        "moves"
+      ],
+      "move_px": 6
+    },
+    {
+      "name": "track start",
+      "press": "track_rev",
+      "expect": [
+        "back",
+        "restores:track@next"
+      ]
+    }
+  ]
 }
