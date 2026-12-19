@@ -347,16 +347,13 @@ static inline void stack_pop(Dsp56300 *d, uint32_t *h, uint32_t *l)
     d->sp = (d->sp & ~0xFu) | ((idx - 1) & 0xF);
 }
 
-/* AGU address register update with modulo support */
-static inline __attribute__((always_inline)) uint32_t
-agu_add(Dsp56300 *d, unsigned reg, int32_t delta)
+/*
+ * AGU address register update with modulo support. The general modulo
+ * case is out of line (agu_add_mod), so the JIT can call it from its blocks.
+ */
+static __attribute__((noinline)) uint32_t
+agu_add_mod(uint32_t r, uint32_t m, int32_t delta)
 {
-    uint32_t r = d->r[reg] & DSP_MASK24;
-    uint32_t m = d->m[reg] & DSP_MASK24;
-
-    if (m == DSP_MASK24 || m >= 0x8000u) {
-        return (r + (uint32_t)delta) & DSP_MASK24;
-    }
     if ((m & (m + 1)) == 0) {
         return ((r & ~m) | ((r + (uint32_t)delta) & m)) & DSP_MASK24;
     }
@@ -381,6 +378,21 @@ agu_add(Dsp56300 *d, unsigned reg, int32_t delta)
         }
     }
     return (base + (uint32_t)off) & DSP_MASK24;
+}
+
+static inline __attribute__((always_inline)) uint32_t
+agu_add(Dsp56300 *d, unsigned reg, int32_t delta)
+{
+    uint32_t r = d->r[reg] & DSP_MASK24;
+    uint32_t m = d->m[reg] & DSP_MASK24;
+
+    if (__builtin_expect(m == DSP_MASK24 || m >= 0x8000u, 1)) {
+        return (r + (uint32_t)delta) & DSP_MASK24;
+    }
+    if (__builtin_expect((m & (m + 1)) == 0, 1)) {
+        return ((r & ~m) | ((r + (uint32_t)delta) & m)) & DSP_MASK24;
+    }
+    return agu_add_mod(r, m, delta);
 }
 
 /* Compute EA from 6-bit MMM RRR (does not handle mode 6 ext unless passed) */
@@ -2367,6 +2379,9 @@ void dsp_clear_icache(Dsp56300 *d)
     for (unsigned pc = 0; pc < DSP_PRAM_SIZE; pc++) {
         d->icache[pc] = (DspInsn) { .handler = d->decode_handler };
     }
+#ifdef DSP_JIT_X64
+    dsp_jit_invalidate(d);
+#endif
 }
 
 /* Skip as many whole passes of pass_len instructions as fit in budget
@@ -2395,10 +2410,18 @@ static bool dsp_at_pass_count(const Dsp56300 *d, uint32_t pc)
     return d->p[pc - 1] == 0x200060u && d->p[pc + 1] == 0x542C00u;
 }
 
-static bool dsp_exec(Dsp56300 *d, unsigned budget, int32_t stop_sp)
-{
-    unsigned idle_budget = 0;       /* budget at the last idle_pc visit */
+#ifdef DSP_JIT_X64
+#include "dsp56300_jit_x64.h"
+#endif
 
+/*
+ * The interpreter. do_idle: skip whole idle passes at idle_pc (the JIT runs
+ * single steps there without, and does the skipping itself); idle_budget:
+ * the budget at the last idle_pc visit, carried over from the JIT.
+ */
+static bool dsp_exec_c(Dsp56300 *d, unsigned budget, int32_t stop_sp,
+                       bool do_idle, unsigned idle_budget)
+{
     if (__builtin_expect(d->halted || d->wait_mode || d->stop_mode || !budget, 0)) {
         return false;
     }
@@ -2745,7 +2768,7 @@ lbl_PAR_CLASS1: {
 }
 
 lbl_NOP:
-    if (__builtin_expect(pc == d->idle_pc && d->idle_pc, 0)) {
+    if (do_idle && __builtin_expect(pc == d->idle_pc && d->idle_pc, 0)) {
         if (dsp_idle_pass(d) && idle_budget && dsp_at_pass_count(d, pc)) {
             unsigned skipped = dsp_idle_skip(d, budget - 1,
                                              idle_budget - budget);
@@ -3018,6 +3041,15 @@ lbl_step_slow:
 #undef DSP_CHECK_PROGRAM_WRITE
 #undef DSP_FETCH
 #undef DSP_STEP_END
+}
+
+static inline bool dsp_exec(Dsp56300 *d, unsigned budget, int32_t stop_sp)
+{
+#ifdef DSP_JIT_X64
+    return dsp_jit_exec(d, budget, stop_sp);
+#else
+    return dsp_exec_c(d, budget, stop_sp, true, 0);
+#endif
 }
 
 bool step_one(Dsp56300 *d)
