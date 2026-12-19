@@ -13,6 +13,11 @@ Two workloads:
            modifiers; they reach every instruction kind, branches, DO and REP
            loops, modulo addressing and P-memory writes (the JIT's
            invalidation) without firmware.
+  idle     the pass counter loop the CDJ-850's and CDJ-350's DSP program idles
+           in (the three instructions at P:$0C4C..$0C4E of their program, here
+           at P:$4C), clocked slot by slot with their idle skip and slot
+           budget, with the loop broken from outside now and then and P memory
+           written elsewhere. Needs no firmware.
   cdj400   the CDJ-400's own DSP program, booted over SHI from the four
            segments in your firmware's MAIN image (extract/cdj400/), then
            idle, PLAY with a tone into ESAI RX, pause, an effect and play
@@ -182,6 +187,41 @@ static int run_random(uint64_t seed, unsigned programs, unsigned steps)
     return 0;
 }
 
+/* idle <seed> <slots>: the CDJ-850's idle loop (add x1,a / nop / move
+ * a1,x:<$2c / jmp) with its default idle PC and slot budget, one ESAI slot
+ * at a time. */
+static int run_idle(uint64_t seed, unsigned slots)
+{
+    rng ^= seed * 0x2545F4914F6CDD1Dull;
+    Dsp56300 *d = fresh();
+    d->boot_state = BOOT_RUN;
+    d->halted = false;
+    d->ops.set_dspdreq = h_set_dreq;
+    d->ops.get_dspdreq = h_get_dreq;
+    d->slot_budget = 1024;
+    d->idle_pc = 0x4d;
+    d->audio_sink = (CdjHostAudio *)1;
+    mem_write_p(d, 0x4c, 0x200060);                 /* add x1,a */
+    mem_write_p(d, 0x4d, 0x000000);                 /* nop: the idle PC */
+    mem_write_p(d, 0x4e, 0x542C00);                 /* move a1,x:<$2c */
+    mem_write_p(d, 0x4f, 0x0C004C);                 /* jmp $4c */
+    d->x1 = 0x000100 + (next_rand() & 0xFF);
+    d->a = (uint64_t)0x800000 << 24;
+    d->pc = 0x4c;
+    for (unsigned slot = 0; slot < slots; slot++) {
+        if (slot % 500 == 250) { d->r[3] = next_rand() & 0xFFFF; }          /* something other than the pass count changes */
+        if (slot % 700 == 350) { mem_write_p(d, 0x60 + slot % 8, next_rand() & DSP_MASK24); }  /* P memory written, not under the loop */
+        while (d->ssi_rx[0].count < 8) {
+            dsp56300_esai_rx_push_pair(true, next_rand() & DSP_MASK24, true, next_rand() & DSP_MASK24);
+        }
+        dsp_run_slot(d);
+        printf("slot %u %016" PRIx64 "\n", slot, digest(d, slot % 64 == 63));
+    }
+    printf("end %016" PRIx64 "\n", digest(d, true));
+    free(d);
+    return 0;
+}
+
 static void shi_frame(uint32_t w0, uint32_t w1)
 {
     uint8_t b[6] = { w0 >> 16, w0 >> 8, w0, w1 >> 16, w1 >> 8, w1 };
@@ -254,6 +294,9 @@ int main(int argc, char **argv)
     if (argc >= 5 && !strcmp(argv[1], "random")) {
         return run_random(strtoull(argv[2], NULL, 0), atoi(argv[3]), atoi(argv[4]));
     }
+    if (argc >= 4 && !strcmp(argv[1], "idle")) {
+        return run_idle(strtoull(argv[2], NULL, 0), atoi(argv[3]));
+    }
     if (argc >= 4 && !strcmp(argv[1], "cdj400")) {
         return run_cdj400(argv[2], strtoul(argv[3], NULL, 0), argc - 4, argv + 4);
     }
@@ -303,6 +346,14 @@ def _first_difference(interp, jit):
 def test_the_jit_runs_random_programs_like_the_interpreter(harness, seed):
     interp, jit = _both(harness, ["random", str(seed), "40", "400"], timeout=120)
     assert len(interp) > 1000
+    assert _first_difference(interp, jit) is None
+
+
+@pytest.mark.parametrize("seed", [1, 2])
+def test_the_jit_runs_the_cdj850_idle_loop_like_the_interpreter(harness, seed):
+    interp, jit = _both(harness, ["idle", str(seed), "3000"], timeout=120)
+    assert interp[-1].startswith("end")
+    assert len(interp) > 3000
     assert _first_difference(interp, jit) is None
 
 
