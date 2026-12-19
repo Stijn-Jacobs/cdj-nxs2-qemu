@@ -216,8 +216,8 @@ uint32_t io_read_y(Dsp56300 *d, uint32_t addr)
          * PF10 is the PLAY input; PF0..9 are outputs (PRRF = 0x3ff). A board
          * can say how PLAY is driven (is_play_held); otherwise it follows
          * MAIN's port bit mirrored into main_pfdr: on the CDJ-850 (service
-         * manual 10.2/10.4) MAIN PF16, PFDRH bit 0, unless $CDJ850_DSP_PLAY_PF
-         * picks another.
+         * manual 10.2/10.4) MAIN PF16, PFDRH bit 0, unless $CDJ_DSP56K_PLAY_PF
+         * (or the older $CDJ850_DSP_PLAY_PF) picks another.
          */
         bool play;
 

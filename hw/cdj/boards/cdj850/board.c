@@ -419,7 +419,6 @@ static uint64_t cdj850_dsp_vms(void *opaque)
 static const Dsp56300BoardOps cdj850_dsp_ops = {
     .label = "cdj850-dsp",
     .voice = "cdj850-dsp-esai0",
-    .vmstate_name = "cdj850-dsp56300",
     .default_idle_pc = 0x000C4D,
     .set_dspdreq = cdj850_dsp_set_dreq,
     .get_dspdreq = cdj850_dsp_get_dreq,
