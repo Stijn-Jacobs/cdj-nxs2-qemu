@@ -4,5 +4,6 @@
   "remain": [135, 158, 300, 185],
   "marker": 15,
   "loaded_view": true,
+  "ready": {"box": [0, 110, 40, 210], "min": 200},
   "note": "480x255 screendumps: the overview strip under the readout, the marker starting at x=40, REMAIN as minutes, seconds and frames."
 }

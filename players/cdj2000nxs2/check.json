@@ -23,6 +23,12 @@
       318,
       150,
       368
+    ],
+    "beatrow": [
+      18,
+      207,
+      782,
+      279
     ]
   },
   "marker": 48,
@@ -122,6 +128,105 @@
         "back",
         "restores:track@next"
       ]
+    },
+    {
+      "name": "jog pause",
+      "press": "play_pause",
+      "expect": [
+        "stops"
+      ]
+    },
+    {
+      "name": "jog forward",
+      "jog": 15,
+      "jog_s": 4,
+      "expect": [
+        "moves"
+      ],
+      "move_px": 6
+    },
+    {
+      "name": "jog back",
+      "jog": -15,
+      "jog_s": 1,
+      "expect": [
+        "back"
+      ],
+      "back_px": 3
+    },
+    {
+      "name": "jog on",
+      "jog": 15,
+      "jog_s": 4,
+      "expect": [
+        "moves"
+      ],
+      "move_px": 6
+    },
+    {
+      "name": "pad A sets a hot cue",
+      "press": "hot_cue_a",
+      "expect": [
+        "stops"
+      ],
+      "mark": "hotcue"
+    },
+    {
+      "name": "play away from the hot cue",
+      "press": "play_pause",
+      "expect": [
+        "moves"
+      ],
+      "move_px": 14
+    },
+    {
+      "name": "pad A returns to the hot cue",
+      "press": "hot_cue_a",
+      "expect": [
+        "back",
+        "near:hotcue"
+      ],
+      "back_px": 8,
+      "near_px": 8
+    },
+    {
+      "name": "beat jump pause",
+      "press": "play_pause",
+      "expect": [
+        "stops"
+      ]
+    },
+    {
+      "name": "beat jump row",
+      "tap": [
+        748,
+        81
+      ],
+      "expect": [
+        "changes:beatrow"
+      ]
+    },
+    {
+      "name": "beat jump back 8",
+      "tap": [
+        451,
+        243
+      ],
+      "expect": [
+        "back"
+      ],
+      "back_px": 5
+    },
+    {
+      "name": "beat jump forward 8",
+      "tap": [
+        547,
+        243
+      ],
+      "expect": [
+        "moves"
+      ],
+      "move_px": 5
     }
   ]
 }

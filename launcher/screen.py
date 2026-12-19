@@ -11,6 +11,11 @@ Plain json, so launcher/probe.py can read it without PIL. The keys:
   loaded_view                  the marker column tells the player view
   dark                         a box the player view leaves undrawn, so a
                                browse list crossing the playhead row is not it
+  ready                        {"box", "min"}: the deck takes keys once its
+                               idle screen draws at least min pixels in box
+                               (the last thing it draws after power-on); a
+                               key pressed earlier is lost. Pixels are
+                               counted as "lit" says
   colour                       draws colour waveforms
   text                         a text display with no waveform: the loaded
                                view starts where the playhead first shows

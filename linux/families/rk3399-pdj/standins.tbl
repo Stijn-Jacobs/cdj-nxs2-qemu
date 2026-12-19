@@ -40,7 +40,7 @@ subucom_opus     /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x
 subucom_opus     /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x64 idle=frames/opusmixer.hex
 # The CDJ-1500X's one link is on spi3.0: 32-byte frames whose CRC, over the
 # 0x18 bytes before it, the player reads big-endian.
-subucom_1500x    /dev/subucom_spi3.0          framelink  unit=2 size=0x20 crc=0x18 crc_be=1 idle=frames/erp1500x.hex
+subucom_1500x    /dev/subucom_spi3.0          framelink  unit=2 size=0x20 crc=0x18 crc_be=1 idle=frames/erp1500x.hex lamps=x15:0:0x20
 # Changes to those frames from the host, on the virtio-serial port the
 # launcher opens: lines "<unit> <byte> <bit> <0|1>", or a controller
 # bridge's "<tag> <field>:<val>:<op>", whose field letters a player's own
