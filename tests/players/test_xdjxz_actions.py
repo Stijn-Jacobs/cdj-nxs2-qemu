@@ -168,14 +168,16 @@ def test_a_big_endian_encoder_differs_from_a_little_endian_one_only_in_its_op():
 def test_the_faders_and_the_browse_counter_sit_where_the_mixer_panel_reads_its_own_inputs():
     from launcher import mixer_panel
     lay = mixer_panel.layout("xdjxz")
-    placed = {"x0x%02x" % xz.MIXER["layout"][spec["name"]]["off"]: spec["name"] for spec in lay["inputs"]}
-    assert len(placed) == len(lay["inputs"]) == 6
-    for spec in lay["inputs"]:
+    # The key ladders on AN5-AN7 carry panel keys, not a control of the face.
+    inputs = [spec for spec in lay["inputs"] if spec["kind"] != "ladder"]
+    placed = {"x0x%02x" % xz.MIXER["layout"][spec["name"]]["off"]: spec["name"] for spec in inputs}
+    assert len(placed) == len(inputs) == 6
+    for spec in inputs:
         assert xz.resolve(spec["name"]).field == "x0x%02x" % spec["from"]
         assert xz.MIXER["layout"][spec["name"]]["off"] == spec["from"] < lay["controls"]
     # The converter channels, in the order MIXER.bin's scan stores them:
     # channel 0 the crossfader, 1-4 the channel faders.
-    assert [(s["name"], s["pin"]) for s in lay["inputs"][:5]] == [
+    assert [(s["name"], s["pin"]) for s in inputs[:5]] == [
         ("crossfader", "adc.0"), ("ch1_fader", "adc.1"), ("ch2_fader", "adc.2"), ("ch3_fader", "adc.3"),
         ("ch4_fader", "adc.4")]
     assert xz.resolve("ch2_fader").at(1.0) == "x0x26:255:w8"

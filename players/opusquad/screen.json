@@ -1,0 +1,11 @@
+{
+  "size": [1280, 800],
+  "wave": [20, 525, 620, 618],
+  "remain": [530, 450, 632, 485],
+  "marker": 20,
+  "right": {
+    "wave": [660, 525, 1260, 618],
+    "remain": [1170, 450, 1272, 485]
+  },
+  "note": "The WAVEFORM screen: under the four-deck waveforms each side's overview, REMAIN at the right of the title above it. right is the right-hand deck."
+}

@@ -19,11 +19,13 @@ handler with their writes captured (the shape of those writes is asked of the
 core at generation time and checked at run time).
 
 A region exits where the static state cannot follow: a branch to a value not
-known at compile time, a packet it cannot compile, the end of the budget, an
-interrupt, code being dropped, a possible stall. Exits before a cycle's commit
-put every write and branch in flight back where the interpreter keeps them;
-exits after it (an interrupt a control-register write made deliverable, a
-stall) also hand over the commit's stall mask and set jit_committed.
+known at compile time (unless it lands with nothing in flight where a clean
+state is compiled, which a module enters directly), a packet it cannot
+compile, the end of the budget, an interrupt, code being dropped. A stall is
+compiled, under the condition of the write it waits on. Exits before a cycle's
+commit put every write and branch in flight back where the interpreter keeps
+them; exits after it (an interrupt a control-register write made deliverable)
+also hand over the commit's stall mask and set jit_committed.
 
 Exactness is checked by replaying a DSP recording under the interpreter and
 under the module (scripts/dev/test/dsp_native_replay.py).
@@ -46,7 +48,7 @@ GENERATOR_VERSION = 2
 
 # Bumped whenever the generated C only gets faster or smaller; start-up still
 # loads an older module and offers to build the faster one.
-GENERATOR_REVISION = 4
+GENERATOR_REVISION = 5
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CORE_DIR = os.path.dirname(HERE)
@@ -478,6 +480,7 @@ class RegionGen:
                 self.emit(ind + "if (__builtin_expect(%s == %s, 1)) {" % (st.pc_expr, u32(st.pred)))
                 self.transition(State(st.pred, st.mcnop, st.queue, st.ring, st.imm, st.pre, {}), ind + "    ")
                 self.emit(ind + "}")
+            self.dispatch(st, ind)
             self.materialize(st, st.pc_expr, ind, EXIT_DYNPC, (self.cur_pc, "dynamic pc (from here)"))
             return
         if st.ret is not None:
@@ -538,6 +541,9 @@ class RegionGen:
     def goto(self, label):
         return "goto L%d;" % label
 
+    def dispatch(self, st, ind):
+        pass
+
     def worth_predicting(self, pc):
         return True
 
@@ -570,12 +576,7 @@ class RegionGen:
         post_used = False
         if not root:
             e("    if (__builtin_expect(c->cycle >= end, 0)) { c->jit_exit[%d]++; goto X%d; }" % (EXIT_BUDGET, label))
-            e("    if (__builtin_expect(JIT_CALLED(c), 0)) {")
-            e("        JIT_CALLED(c) = 0;")
-            e("        if (__builtin_expect(c->code_gen != gen, 0)) { c->jit_exit[%d]++; goto X%d; }" % (EXIT_GEN, label))
-            e("        if (__builtin_expect(irq_possible(c) && pending_interrupt(c), 0)) { c->jit_exit[%d]++; goto X%d; }"
-              % (EXIT_IRQ, label))
-            e("    }")
+            e("    if (__builtin_expect(JIT_CALLED(c), 0) && jit_called(c, gen)) goto X%d;" % label)
             # the commit: writes from before entry, this cycle's ring slot, last cycle's delay-0 writes
             ctrl = []
             if st.pre:
@@ -608,9 +609,13 @@ class RegionGen:
                     self.stubs(label, st, post_used)
                     return
                 if hits:
-                    e("    if (__builtin_expect(%s, 0)) { c->jit_exit[%d]++; goto P%d; }"
-                      % (" || ".join(w["flag"] for w in hits), EXIT_STALL, label))
-                    post_used = True
+                    # The same stall cycle as above, taken when the condition
+                    # of a write it waits on held.
+                    e("    if (__builtin_expect(%s, 0)) {" % " || ".join(w["flag"] for w in hits))
+                    e("        c->st.stalls++; c->wq_base--; c->cycle++;")
+                    self.transition(State(st.pc, st.mcnop, [dict(q) for q in st.queue], [dict(w) for w in ring], [],
+                                          st.pre, self.trim(known), ret), "        ")
+                    e("    }")
                 elif not st.pre and not ring:
                     self.fill_batch(pk, st, known)
         pre = max(st.pre - 1, 0)
@@ -1341,6 +1346,7 @@ class RegionGen:
 FN_NODES = 1500
 COLD = 20000                          # profile count below which a packet's states are left to the interpreter
 XS_R, XS_M, XS_B = 0, 32, 48          # c->jit_xs slots of r<i>, m<j>, bt<k> (and their flags)
+DISPATCHED = 1 << 31                  # jit_fn entry numbers of clean states entered by jit_dispatch
 
 
 class ModuleGen(RegionGen):
@@ -1366,6 +1372,14 @@ class ModuleGen(RegionGen):
 
     def goto(self, label):
         return "\x01%d\x01" % label
+
+    def dispatch(self, st, ind):
+        """A computed branch landing with nothing in flight: enter the clean
+        state at its target here, as the core would right after the exit. With
+        no call into the core since the last state's test, nothing the core
+        checks before entering a region can have changed."""
+        if self.clean and not (st.queue or st.ring or st.imm or st.mcnop or st.pre):
+            self.emit(ind + "if (!JIT_CALLED(c) && jit_dispatch(c, %s)) return;" % st.pc_expr)
 
     def root_label(self, label):
         return label in self.entry_labels
@@ -1537,6 +1551,11 @@ class ModuleGen(RegionGen):
                     head.append("    case %d: %s if (__builtin_expect(!(jit_vf%d.core == c && jit_vf%d.gen == "
                                 "c->code_gen + 1), 0) && !jit_verify_fn%d(c)) goto X%d; goto L%d;"
                                 % (l, loads, f, f, f, l, l))
+                if l in clean_labels and l not in self.entry_labels:
+                    # jit_dispatch: entered from compiled code, so checked as a hop is
+                    head.append("    case %du: if (__builtin_expect(!(jit_vf%d.core == c && jit_vf%d.gen == "
+                                "c->code_gen + 1), 0) && !jit_verify_fn%d(c)) goto X%d; goto L%d;"
+                                % (l | DISPATCHED, f, f, f, l, l))
             head.append("    default: return;")
             head.append("    }")
             deps = sorted(set().union(*(self.node_deps[l] for l in labs)))
@@ -1565,6 +1584,23 @@ class ModuleGen(RegionGen):
 # state is keyed by the offset instead of a pc.
 
 H_SPLOOPW = None   # filled from the profile's kind numbers at run time (see KernelGen.boundary)
+
+
+def dispatch_table(mg):
+    """jit_dispatch: the clean state at a pc, as an open-addressed table of
+    (pc, function, entry), as jit_run enters a hop."""
+    targets = [(pc, lab) for pc, lab in sorted(mg.clean_entries.items()) if lab not in mg.entry_labels]
+    size = 1
+    while size < 2 * len(targets):
+        size *= 2
+    slots = [None] * size
+    for pc, lab in targets:
+        s = ((pc >> 2) * 2654435761) % (1 << 32) % size
+        while slots[s] is not None:
+            s = (s + 1) % size
+        slots[s] = (pc, lab // mg.fn_nodes, lab | DISPATCHED)
+    rows = ["    { %s, %d, %du }," % (u32(t[0]), t[1], t[2]) if t else "    { 0xffffffffu, 0, 0 }," for t in slots]
+    return DISPATCH % ("\n".join(rows), size - 1)
 
 
 def kernel_compilable(dec, k):
@@ -2178,6 +2214,30 @@ static void jit_run(c66x_core *c, uint64_t end, int fn, unsigned entry, uint64_t
     jit_round(c, 0);
 }'''
 
+DISPATCH = r'''
+static const struct { uint32_t pc; int fn; unsigned entry; } jit_dtab[] = {
+%s
+};
+
+/* A computed branch landing with nothing in flight, entered as a hop when a
+ * clean state is compiled at its target: what the core does after the exit,
+ * minus the exit. No hooked packet is entered this way, as the core enters
+ * none either. */
+int jit_dispatch(c66x_core *c, uint32_t pc)
+{
+    if (c->nhooks)
+        return 0;
+    for (unsigned s = ((pc >> 2) * 2654435761u) & %du;; s = (s + 1) & (sizeof jit_dtab / sizeof jit_dtab[0] - 1)) {
+        if (jit_dtab[s].pc == pc) {
+            jit_hop_fn = jit_dtab[s].fn;
+            jit_hop_entry = jit_dtab[s].entry;
+            return 1;
+        }
+        if (jit_dtab[s].pc == 0xffffffffu)
+            return 0;
+    }
+}'''
+
 PRELUDE = r'''/* Generated by hw/cdj/c6x/tools/dsp_jitgen.py -- do not edit. */
 #include <fenv.h>
 #include <math.h>
@@ -2190,6 +2250,7 @@ PRELUDE = r'''/* Generated by hw/cdj/c6x/tools/dsp_jitgen.py -- do not edit. */
  * The generated functions are far too large to call one another directly. */
 extern _Thread_local int jit_hop_fn;
 extern _Thread_local unsigned jit_hop_entry;
+int jit_dispatch(c66x_core *c, uint32_t pc);
 
 /* exec_insn's host_round, but lazy. A C674x firmware runs its filters in a
  * directed mode, and switching MXCSR there and back around every float op was
@@ -2520,12 +2581,18 @@ static __attribute__((noinline)) int jit_pre_commit(c66x_core *c)
     return ctrl;
 }
 
-/* fop_run's F_LOAD inline RAM read */
-static inline uint32_t jit_load(c66x_core *c, uint32_t ea, unsigned n)
+/* Whether [ea, ea + n) lies in RAM region rr; the offset is ea - rr->base. */
+static inline int jit_in_ram(const ramreg *rr, uint32_t ea, unsigned n)
+{
+    return (uint64_t)(uint32_t)(ea - rr->base) + n <= rr->size;
+}
+
+/* fop_run's F_LOAD inline RAM read, which an armed idle loop (outside its
+ * interrupts, until a side effect) sends through the core */
+static __attribute__((noinline, cold)) uint32_t jit_load_slow(c66x_core *c, uint32_t ea, unsigned n)
 {
     ramreg *rr = &c->ram[c->last_ram];
-    if ((!c->idle_armed || c->isr_depth || c->idle_fx)
-        && ea - rr->base <= rr->size - n && rr->size >= n) {
+    if ((!c->idle_armed || c->isr_depth || c->idle_fx) && jit_in_ram(rr, ea, n)) {
         const uint8_t *m = rr->host + (ea - rr->base);
         return n == 4 ? m[0] | (m[1] << 8) | (m[2] << 16) | ((uint32_t)m[3] << 24)
              : n == 2 ? (uint32_t)(m[0] | (m[1] << 8)) : m[0];
@@ -2533,12 +2600,24 @@ static inline uint32_t jit_load(c66x_core *c, uint32_t ea, unsigned n)
     return JIT_API(c)->mem_read(c, ea, n);
 }
 
-/* fop_run's F_STORE inline RAM store */
-static inline void jit_store(c66x_core *c, uint32_t ea, uint32_t v, unsigned n)
+/* The common case inline, everything else in jit_load_slow: a third of the
+ * code a load compiled to was its rare paths. */
+static inline uint32_t jit_load(c66x_core *c, uint32_t ea, unsigned n)
 {
     ramreg *rr = &c->ram[c->last_ram];
-    if (c->store_now && !c->watch_fn && (!c->idle_armed || c->idle_fx)
-        && ea - rr->base <= rr->size - n && rr->size >= n) {
+    if (__builtin_expect(!c->idle_armed && jit_in_ram(rr, ea, n), 1)) {
+        const uint8_t *m = rr->host + (ea - rr->base);
+        return n == 4 ? m[0] | (m[1] << 8) | (m[2] << 16) | ((uint32_t)m[3] << 24)
+             : n == 2 ? (uint32_t)(m[0] | (m[1] << 8)) : m[0];
+    }
+    return jit_load_slow(c, ea, n);
+}
+
+/* fop_run's F_STORE inline RAM store */
+static __attribute__((noinline, cold)) void jit_store_slow(c66x_core *c, uint32_t ea, uint32_t v, unsigned n)
+{
+    ramreg *rr = &c->ram[c->last_ram];
+    if (c->store_now && !c->watch_fn && (!c->idle_armed || c->idle_fx) && jit_in_ram(rr, ea, n)) {
         uint8_t *m = rr->host + (ea - rr->base);
         m[0] = v;
         if (n > 1) m[1] = v >> 8;
@@ -2552,6 +2631,22 @@ static inline void jit_store(c66x_core *c, uint32_t ea, uint32_t v, unsigned n)
         return;
     }
     JIT_API(c)->store_defer(c, ea, v, n);
+}
+
+/* As jit_load: a store to a page with no decoded code inline, the rest in
+ * jit_store_slow. */
+static inline void jit_store(c66x_core *c, uint32_t ea, uint32_t v, unsigned n)
+{
+    ramreg *rr = &c->ram[c->last_ram];
+    if (__builtin_expect(c->store_now && !c->watch_fn && !c->idle_armed && jit_in_ram(rr, ea, n)
+                         && !rr->codepage[(ea - rr->base) >> FP_PAGE_SHIFT], 1)) {
+        uint8_t *m = rr->host + (ea - rr->base);
+        m[0] = v;
+        if (n > 1) m[1] = v >> 8;
+        if (n > 2) { m[2] = v >> 16; m[3] = v >> 24; }
+        return;
+    }
+    jit_store_slow(c, ea, v, n);
 }
 
 /* One store of a fill loop: first address, step per iteration, value (a
@@ -2620,6 +2715,26 @@ static void jit_fatal(c66x_core *c, uint32_t addr, unsigned got, unsigned want)
 '''
 
 
+CALLED = r'''
+/* What a state tests after a call into the core: whether that call dropped
+ * code or raised an interrupt, either of which ends the region. A call, because
+ * inlined into every state it was a seventh of the module's code. */
+static __attribute__((noinline, cold)) int jit_called(c66x_core *c, uint64_t gen)
+{
+    JIT_CALLED(c) = 0;
+    if (c->code_gen != gen) {
+        c->jit_exit[%d]++;
+        return 1;
+    }
+    if (irq_possible(c) && pending_interrupt(c)) {
+        c->jit_exit[%d]++;
+        return 1;
+    }
+    return 0;
+}
+'''
+
+
 WIDE_PRELUDE = r'''
 /* Both words must hit the same cached RAM region. Keep MMIO, idle tracking,
  * deferred stores, watch callbacks and code invalidation on the word path.
@@ -2640,8 +2755,7 @@ static __attribute__((noinline)) void jit_store64_slow(c66x_core *c, uint32_t ea
 static inline uint64_t jit_load64(c66x_core *c, uint32_t ea)
 {
     const ramreg *rr = &c->ram[c->last_ram];
-    if ((!c->idle_armed || c->isr_depth || c->idle_fx)
-        && rr->size >= 8 && ea - rr->base <= rr->size - 8) {
+    if (__builtin_expect(!c->idle_armed && jit_in_ram(rr, ea, 8), 1)) {
         uint64_t v;
         memcpy(&v, rr->host + (ea - rr->base), 8);
 #if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
@@ -2655,10 +2769,9 @@ static inline uint64_t jit_load64(c66x_core *c, uint32_t ea)
 static inline void jit_store64(c66x_core *c, uint32_t ea, uint32_t lo, uint32_t hi)
 {
     ramreg *rr = &c->ram[c->last_ram];
-    if (c->store_now && !c->watch_fn && (!c->idle_armed || c->idle_fx)
-        && rr->size >= 8 && ea - rr->base <= rr->size - 8
-        && !rr->codepage[(ea - rr->base) >> FP_PAGE_SHIFT]
-        && !rr->codepage[(ea + 7 - rr->base) >> FP_PAGE_SHIFT]) {
+    if (__builtin_expect(c->store_now && !c->watch_fn && !c->idle_armed && jit_in_ram(rr, ea, 8)
+                         && !rr->codepage[(ea - rr->base) >> FP_PAGE_SHIFT]
+                         && !rr->codepage[(ea + 7 - rr->base) >> FP_PAGE_SHIFT], 1)) {
         uint64_t v = ((uint64_t)hi << 32) | lo;
 #if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
         v = __builtin_bswap64(v);
@@ -2773,7 +2886,8 @@ def main():
     NEAREST = a.nearest
     if a.copy_burst and not WIDE_MEM:
         ap.error("--copy-burst requires --wide-mem")
-    prelude = ("#define JIT_NEAREST 1\n" if NEAREST else "") + PRELUDE + (WIDE_PRELUDE if WIDE_MEM else "")
+    prelude = (("#define JIT_NEAREST 1\n" if NEAREST else "") + PRELUDE + CALLED % (EXIT_GEN, EXIT_IRQ)
+               + (WIDE_PRELUDE if WIDE_MEM else ""))
     if a.copy_burst:
         prelude += open(os.path.join(os.path.dirname(__file__), "copy_burst.h")).read()
     for path in a.only_file or []:
@@ -3011,6 +3125,7 @@ def main():
     main_parts.append("static const c66x_jit_region regions[] = {\n%s\n};" % "\n".join(table or ["    { 0 }"]))
     main_parts.append("static const c66x_jit_kernel kernels[] = {\n%s\n};" % "\n".join(ktable or ["    { 0 }"]))
     main_parts.append("static const c66x_jit_region regions0[] = {\n%s\n};" % "\n".join(table0 or ["    { 0 }"]))
+    main_parts.append(dispatch_table(mg))
     main_parts.append("static const c66x_jit_loop loops[] = {\n%s\n};" % "\n".join(ltable or ["    { 0 }"]))
     main_parts.append("static const c66x_jit_qregion qregions[] = {\n%s\n};" % "\n".join(qtable or ["    { { 0 } }"]))
     # C66X_JIT_SITES=<file>: the counted exit sites, written when the module unloads

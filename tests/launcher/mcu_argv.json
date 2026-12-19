@@ -443,6 +443,84 @@
     ]
    ],
    [
+    "cdj.mixer",
+    [
+     "C:/qemu-build-eb-mingw/qemu-system-sh4eb.exe",
+     "-M",
+     "sh7269mixer",
+     "-kernel",
+     "{dir}/MIXER.bin",
+     "-display",
+     "none",
+     "-chardev",
+     "socket,id=scif3,host=127.0.0.1,port=40152,reconnect-ms=200,nodelay=on",
+     "-chardev",
+     "socket,id=aisboot,host=127.0.0.1,port=40170,reconnect-ms=200,nodelay=on",
+     "-chardev",
+     "socket,id=hpi,host=127.0.0.1,port=40171,reconnect-ms=200,nodelay=on",
+     "-chardev",
+     "socket,id=scif4,host=127.0.0.1,port=40174,server=on,wait=off,nodelay=on",
+     "-chardev",
+     "socket,id=adc.0,host=127.0.0.1,port=40175,server=on,wait=off,nodelay=on",
+     "-chardev",
+     "socket,id=adc.1,host=127.0.0.1,port=40176,server=on,wait=off,nodelay=on",
+     "-chardev",
+     "socket,id=adc.2,host=127.0.0.1,port=40177,server=on,wait=off,nodelay=on",
+     "-chardev",
+     "socket,id=adc.3,host=127.0.0.1,port=40178,server=on,wait=off,nodelay=on",
+     "-chardev",
+     "socket,id=adc.4,host=127.0.0.1,port=40179,server=on,wait=off,nodelay=on",
+     "-chardev",
+     "socket,id=mtu2.2,host=127.0.0.1,port=40180,server=on,wait=off,nodelay=on",
+     "-chardev",
+     "socket,id=adc.7,host=127.0.0.1,port=40181,server=on,wait=off,nodelay=on",
+     "-chardev",
+     "socket,id=adc.6,host=127.0.0.1,port=40182,server=on,wait=off,nodelay=on",
+     "-chardev",
+     "socket,id=adc.5,host=127.0.0.1,port=40183,server=on,wait=off,nodelay=on"
+    ]
+   ],
+   [
+    "mixer-dsp",
+    [
+     "{dir}/c6747run.exe",
+     "-c",
+     "1000000000000000",
+     "-pollskip",
+     "-aisboot",
+     "40170",
+     "-aisimage",
+     "{dir}/MIXER.bin",
+     "-hpilink",
+     "40171",
+     "-pcmlink",
+     "40172",
+     "-pcmin",
+     "0.0.0,0.0.1,0.1.0,0.1.1",
+     "-pcmout",
+     "0.3.0,0.3.1"
+    ]
+   ],
+   [
+    "mixer-panel",
+    [
+     "{python}",
+     "{launcher}/mixer_panel.py",
+     "xdjxz",
+     "40173",
+     "panelm=40174",
+     "adc.0=40175",
+     "adc.1=40176",
+     "adc.2=40177",
+     "adc.3=40178",
+     "adc.4=40179",
+     "mtu2.2=40180",
+     "adc.7=40181",
+     "adc.6=40182",
+     "adc.5=40183"
+    ]
+   ],
+   [
     "deck1-panel",
     [
      "{python}",
@@ -483,7 +561,19 @@
    "-chardev",
    "socket,id=mcu1,host=127.0.0.1,port=40151,server=on,wait=off,nodelay=on",
    "-device",
-   "virtserialport,chardev=mcu1,name=cdj.deck2"
+   "virtserialport,chardev=mcu1,name=cdj.deck2",
+   "-chardev",
+   "socket,id=mcu2,host=127.0.0.1,port=40152,server=on,wait=off,nodelay=on",
+   "-device",
+   "virtserialport,chardev=mcu2,name=cdj.mixer",
+   "-chardev",
+   "socket,id=mixaudio,host=127.0.0.1,port=40172,reconnect-ms=200,nodelay=on",
+   "-device",
+   "virtserialport,chardev=mixaudio,name=cdj.audio",
+   "-chardev",
+   "socket,id=mixpanel,host=127.0.0.1,port=40173,server=on,wait=off,nodelay=on",
+   "-device",
+   "virtserialport,chardev=mixpanel,name=cdj.mixpanel"
   ]
  },
  "xdjxz/plain": {

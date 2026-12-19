@@ -5,6 +5,7 @@ before the layout was data: mixer_panel_golden.json holds, for 56 fixed
 controls frames, the panel frame, the fader frame and the held keys."""
 import json
 import os
+import struct
 import sys
 
 import pytest
@@ -88,28 +89,49 @@ def test_the_xz_lamp_frames_are_relayed_only_when_their_crc_holds():
 
 def test_the_xz_faders_and_browse_encoder_reach_the_mixers_own_pins():
     lay = mixer_panel.layout("xdjxz")
-    assert mixer_panel.inputs(lay) == ["adc.0", "adc.1", "adc.2", "adc.3", "adc.4", "mtu2.2"]
+    assert mixer_panel.inputs(lay) == ["adc.0", "adc.1", "adc.2", "adc.3", "adc.4", "mtu2.2", "adc.7", "adc.6", "adc.5"]
     # The panel's own frame is not where they are: they sit past the 36 knobs.
-    assert all(spec["from"] >= 36 for spec in lay["inputs"])
+    assert all(spec.get("from", 43) >= 36 for spec in lay["inputs"])
     # Each pin is one the SH7269 names: a converter channel or a timer's count.
     chip = mcu_chips.CHIPS["sh7269"]
-    kinds = {"reading": "adc", "counter": "mtu2"}
+    kinds = {"reading": "adc", "counter": "mtu2", "ladder": "adc"}
     assert all(mcu_chips.pin_ok(chip, kinds[spec["kind"]], spec["pin"]) for spec in lay["inputs"])
     assert not mcu_chips.pin_ok(chip, "adc", "adc.8") and not mcu_chips.pin_ok(chip, "adc", "mtu2.2")
     controls = bytearray(lay["controls"])
     controls[36:41] = bytes([0x80, 0, 0x40, 0xFF, 0x10])
-    words = {pin: int.from_bytes(w, "little") for pin, w in mixer_panel.readings(lay, controls).items()}
-    # A level byte is the top eight bits of the converter's 10-bit result,
-    # which its data register holds left-aligned in 16.
-    assert [words["adc.%d" % n] for n in range(5)] == [0x8000, 0, 0x4000, 0xFF00, 0x1000]
-    # The BROWSE count starts at the timer's 0x8000 and the firmware reads it negated.
-    assert words["mtu2.2"] == 0x8000
+    records = mixer_panel.readings(lay, controls)
+    # A level byte is the top eight bits of the converter's 10-bit result.
+    assert [int.from_bytes(records["adc.%d" % n], "little") for n in range(5)] == [0x200, 0, 0x100, 0x3FC, 0x40]
+    # The BROWSE count goes to the timer as the encoder's position, negated
+    # because the firmware reads the timer negated; the second word is unread.
+    assert records["mtu2.2"] == bytes(8)
     controls[41:43] = (3).to_bytes(2, "little")
-    assert int.from_bytes(mixer_panel.readings(lay, controls)["mtu2.2"], "little") == 0x8000 - 3
-    controls[41:43] = (0xFFFF).to_bytes(2, "little")
-    assert int.from_bytes(mixer_panel.readings(lay, controls)["mtu2.2"], "little") == 0x8001
+    assert struct.unpack("<iI", mixer_panel.readings(lay, controls)["mtu2.2"]) == (-3, 0)
     with pytest.raises(ValueError, match="'frob'"):
         mixer_panel.readings({"inputs": [{"pin": "p", "kind": "frob", "from": 0}]}, bytes(4))
+
+
+def _ladder_position(reading):
+    """The position MIXER.bin's table 0xFFF85988 gives a 10-bit reading."""
+    index = reading >> 2
+    return next((n for n, top in enumerate((16, 47, 78, 113, 152, 191), 1) if index <= top), 0)
+
+
+def test_the_xz_browse_keys_read_on_their_ladders_as_the_firmware_tells_them_apart():
+    lay = mixer_panel.layout("xdjxz")
+    controls = bytearray(lay["controls"])
+    idle = mixer_panel.readings(lay, controls)
+    # Nothing held reads past every key: a dead channel would read 0, LOAD 1 and 2 held.
+    assert {_ladder_position(int.from_bytes(idle["adc.%d" % n], "little")) for n in (5, 6, 7)} == {0}
+    controls[45] = 0x10 | 0x20                  # LOAD 1 and LOAD 2, as the player reads them
+    held = mixer_panel.readings(lay, controls)
+    assert _ladder_position(int.from_bytes(held["adc.7"], "little")) == 1
+    assert _ladder_position(int.from_bytes(held["adc.6"], "little")) == 1
+    controls[45] = 0x01                         # BACK
+    assert _ladder_position(int.from_bytes(mixer_panel.readings(lay, controls)["adc.6"], "little")) == 5
+    for spec in (s for s in lay["inputs"] if s["kind"] == "ladder"):
+        assert [_ladder_position(level) for _b, _m, level in spec["keys"]] == sorted(
+            {_ladder_position(level) for _b, _m, level in spec["keys"]})
 
 
 def test_a_layout_without_inputs_has_none():

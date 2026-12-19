@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """What the CDJ-2000's mods share: the shape of its MAIN image (v4.33)."""
-from dsppatch import DspLoop
+from dsppatch import DspFunction, DspLoop
 from sigpatch import ImageProfile
 
 from players.cdj2000nxs2 import firmware as cdj2000nxs2
@@ -24,3 +24,10 @@ DSP_IDLE = DspLoop(
     sig='0180??6c,00006000,018c2264,00006000,01bc42f4,00002000,0200??6e,00006000,'
         '021002e6,00006000,023c22f6,00002000,023c42e6,00006000,00102a5a,3????d10', off=0,
     stack=(0x10005000, 0x10006600))
+
+# The function that moves its argument into control register 9, which the DSP
+# core does not decode (its mvc is at +0x10 of the sig): the dMAX trigger the
+# board stands in for (CDJ_C6727_CREG9).
+DSP_CREG9 = DspFunction(
+    program=DSP_IDLE.program, load=DSP_IDLE.load,
+    sig='07bd09c2,023c22f4,00002000,029011a2,049403a2,00002000,000c0362,07bd0942', off=0)

@@ -9,6 +9,10 @@ Each deck N is the machine tagged <prefix>N (show1, show2), with its screen on
 VNC port <vnc-base>+N and its panel through the relay. The decks need not be
 up yet: the window shows them as they arrive.
 
+CDJ_APP_DRIVE=<file> works the face from a script of clicks, drags and keys
+on named controls, through the same events a user's mouse makes (drive.py);
+the release check uses it. Without it nothing of that runs.
+
 Keys typed into the window go to the deck under the mouse (the last one it
 was over), through the same key map as the QEMU window: Space play/pause,
 arrows browse, Enter load, - = nudge ... (docs/using-the-deck.md, "Keyboard").
@@ -35,6 +39,7 @@ import pygame  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import drive  # noqa: E402
 import face as FACE  # noqa: E402
 import gfx  # noqa: E402
 import layout as L  # noqa: E402
@@ -213,6 +218,8 @@ class App:
         self.relay.start()
         for d in self.decks:
             d.screen.start()
+        # A script of clicks and keys, when CDJ_APP_DRIVE names one (drive.py).
+        self.driver = drive.from_env(self)
 
     # -- layout ---------------------------------------------------------------
     #
@@ -408,6 +415,8 @@ class App:
             self._present(status_due)
             for win in list(self.windows.values()):
                 win.present()
+            if self.driver:
+                self.driver.tick(now)
             pygame.time.wait(TICK_MS)
 
     # -- events -------------------------------------------------------------------
@@ -566,6 +575,8 @@ class App:
         return gfx.image(self.window.get_surface())
 
     def close(self):
+        if self.driver:
+            self.driver.close()
         for d in self.decks:
             d.close()
             d.screen.close()

@@ -75,7 +75,6 @@ static const CdjBoardDesc cdj2000nxs2_board = {
     /* From the reset value's bank 1 the RTOS's first SR restore drops to user
      * mode once _start's DMA clear of the BSS has zeroed the saved SR. */
     .init_sr = CDJ_INIT_SR,
-    .sr_seed_slot = CDJ_SR_SAVE_SLOT,
     .sr_seed = CDJ_SR_SEED,
     /* The firmware programs TCOR0 = 10415 with TPSC = P0/4, which is exactly
      * a 1 kHz RTOS tick at 41.666667 MHz. The GUI link times out if MAIN's

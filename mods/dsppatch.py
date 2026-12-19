@@ -251,6 +251,11 @@ PAIR_WINDOW = 16
 # stack    (lo, hi): the range the stack pointer stays in during a pass
 DspLoop = collections.namedtuple('DspLoop', 'program load sig off stack')
 
+# A function of the same program the machine stands in for, found by its code:
+# program, load and sig as DspLoop's, off the bytes from the start of sig to the
+# function's entry.
+DspFunction = collections.namedtuple('DspFunction', 'program load sig off')
+
 # A data address of the same program, read from the mvk / mvkh pair that builds
 # it in a place found by its code. program, load and sig as DspLoop's, sig with
 # the pair's constants left out; at is the byte offset of the mvk in sig, the
@@ -276,6 +281,14 @@ def loop_head(data, loop):
     unless the program and the loop in it are each found exactly once."""
     spans = program_spans(data, loop.program, loop.load)
     return code_address(data, spans, loop.sig, 'the DSP loop') + loop.off
+
+
+def function_head(data, function):
+    """The DSP address of `function`'s entry (a DspFunction) in the MAIN image
+    `data`; NotApplied unless the program and the code in it are each found
+    exactly once."""
+    spans = program_spans(data, function.program, function.load)
+    return code_address(data, spans, function.sig, 'the DSP function') + function.off
 
 
 def built_address(data, place):
@@ -528,7 +541,9 @@ def patch(profile, data, mods, names, tag='dsppatch', report=None, spans=None, b
         for addr, code in mod.code:
             if isinstance(code, str):
                 with open(blob_path(code), 'rb') as f:
-                    code = profile.code_words(f.read())
+                    words = profile.code_words(f.read())
+                code = code.relocate(profile, blob, edit_words(profile, blob, mod), words) \
+                    if isinstance(code, DspCode) else words
             end = addr + profile.STEP * len(code)
             if room is None or not (room[0] <= addr and end <= room[1]):
                 raise sigpatch.NotApplied('code at %#x is not inside the %s %#x-%#x'
@@ -577,3 +592,95 @@ def patch(profile, data, mods, names, tag='dsppatch', report=None, spans=None, b
     if errors:
         raise SystemExit('%s: the edited DSP program would not boot: %s' % (tag, '; '.join(errors)))
     return bytes(out)
+
+
+# A routine of a mod's own code (dsp_<name>.s) that holds addresses of the
+# program it goes into: the constants of the pairs of mvkl / mvkh, which the
+# assembled words carry as the values `symbols` names and which are found in
+# the program being patched. It is the routine's name, so it is read and
+# assembled as one.
+# symbols  ((value in the assembled words, where the program has it), ...), each
+#          place a DspBuilt, DspCallTarget or DspSite
+class DspCode(str):
+    def __new__(cls, name, symbols):
+        self = str.__new__(cls, name)
+        self.symbols = tuple(symbols)
+        return self
+
+    def relocate(self, profile, blob, found, words):
+        """`words` with each pair that builds a value of the symbols built for
+        the program `blob` instead; `found` is the mod's edit_words."""
+        return relocated(words, [(value, symbol_address(profile, blob, found, place))
+                                 for value, place in self.symbols], self)
+
+
+# An address built by an mvkl / mvkh pair somewhere in the program: sig is the
+# words around it with the pair's own as *1, lo and hi the byte offsets of the
+# two words in it, delta added to what they build.
+DspBuilt = collections.namedtuple('DspBuilt', 'sig lo hi delta', defaults=(0,))
+
+# What the stock word of an edit (the n-th of the mod's edits) branches or
+# calls to; every edit of the mod's that names the same n must agree, so a
+# list of them is given.
+DspCallTarget = collections.namedtuple('DspCallTarget', 'edits')
+
+# The address of the n-th edit's word, delta bytes on.
+DspSite = collections.namedtuple('DspSite', 'edit delta')
+
+
+def symbol_address(profile, blob, found, place):
+    """The address in the program `blob` that `place` names; NotApplied when it
+    is not found exactly once or the edits that name it differ."""
+    if isinstance(place, DspSite):
+        return found[place.edit][0] + place.delta
+    if isinstance(place, DspCallTarget):
+        targets = set()
+        for n in place.edits:
+            pc, old, _ = found[n]
+            if old & 0x7C != 0x10:
+                raise sigpatch.NotApplied('the stock word at %#x is no branch or call' % pc)
+            targets.add((pc & ~(FETCH_PACKET - 1)) + 4 * sign_extend(old >> 7 & 0x1FFFFF, 21))
+        if len(targets) != 1:
+            raise sigpatch.NotApplied('the edits at %s do not aim at one address' % ', '.join(hex(found[n][0]) for n in place.edits))
+        return targets.pop()
+    at = code_address(blob, profile.spans(blob), place.sig, 'the code that builds a DSP address')
+    low, high = (program_word(profile, blob, at + place.lo), program_word(profile, blob, at + place.hi))
+    if low & 0x7C != 0x28 or high & 0x7C != 0x68 or (low >> 23 & 0x1F, low >> 1 & 1) != (high >> 23 & 0x1F, high >> 1 & 1):
+        raise sigpatch.NotApplied('%#x holds no mvkl / mvkh pair' % at)
+    return ((high >> 7 & 0xFFFF) << 16 | (low >> 7 & 0xFFFF)) + place.delta
+
+
+def program_word(profile, blob, addr):
+    return struct.unpack_from('<I', blob, program_offset(profile, blob, addr))[0]
+
+
+def relocated(words, values, name='the routine'):
+    """`words` with the pair of mvkl / mvkh (within PAIR_WINDOW instructions, one
+    register) that builds each old value of `values` ((old, new), ...) changed
+    to build the new; NotApplied when a value is built by no pair."""
+    words = list(words)
+    wanted = {}
+    for old, new in values:
+        wanted[old] = new
+    uses = dict.fromkeys(wanted, 0)
+    recent = {}
+    for n, w in enumerate(words):
+        if w & 0x7C not in (0x28, 0x68):
+            continue
+        kind, reg, const = w & 0x7C, (w >> 1 & 1, w >> 23 & 0x1F), w >> 7 & 0xFFFF
+        other = recent.pop((0x28 if kind == 0x68 else 0x68, reg), None)
+        if other is None or n - other[0] > PAIR_WINDOW:
+            recent[kind, reg] = (n, const)
+            continue
+        low, high = (const, other[1]) if kind == 0x28 else (other[1], const)
+        value = high << 16 | low
+        if value in wanted:
+            new = wanted[value]
+            for at, half in ((n, new & 0xFFFF if kind == 0x28 else new >> 16),
+                             (other[0], new >> 16 if kind == 0x28 else new & 0xFFFF)):
+                words[at] = words[at] & ~(0xFFFF << 7) | half << 7
+            uses[value] += 1
+    for value, count in uses.items():
+        if not count:
+            raise sigpatch.NotApplied('%s builds no %#x' % (name, value))
+    return tuple(words)

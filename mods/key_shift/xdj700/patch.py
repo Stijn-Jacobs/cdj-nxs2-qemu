@@ -5,7 +5,7 @@ while MASTER TEMPO is held, sent to the DSP in the low half of the speed
 block's word 5, which the builder leaves 0, and cleared on every track load.
 The DSP program keeps its MASTER TEMPO vocoder running under a shift and feeds
 it the stream resampled by 2^(n/12) (dsp_keyshiftdsp.s)."""
-from dsppatch import DspBranch, DspEdit, DspMod
+from dsppatch import DspBranch, DspBuilt, DspCallTarget, DspCode, DspEdit, DspMod
 from sigpatch import Anchor, FreeEnd, Mod
 
 # The call that writes the finished speed block to the DSP, 0x08BF3720 with
@@ -91,6 +91,26 @@ DSP_EDITS = (
             0x04007C6E, DspBranch(CALLP, KS_PULL)),
 )
 
+# The addresses dsp_keyshiftdsp.s is written with are the ones MAIN 1.15's
+# program has; the words assembled from it carry them as the constants of
+# mvkl / mvkh pairs, and each is replaced by where the program being patched
+# has it: the halfword the speed block's word 5 is published to, and the two
+# stream rings, from the pairs that build them; the setters and the append,
+# which the stock calls of edits 0, 1 and 2 aim at.
+# The code's own place (above) and its scratch, which sits inside it, are a
+# choice of free memory, not addresses of the program.
+DSP_SYMBOLS = (
+    (0x1182DEBE, DspBuilt('020c3744,08034000,*1,*1,004c0204,04140fd8,0280256e,00002000,12a7ae6a',
+                          lo=8, hi=12, delta=2)),
+    (0x80000000, DspBuilt('00000000,0001024f,*1,0208002b,01a0a358,*1,0240006a,02f3bc29,0410fca2',
+                          lo=8, hi=20)),
+    (0x80001000, DspBuilt('0001024f,03800029,*1,01a0a358,03c00069,*1,02f3bc29,0410fca2,0220807b',
+                          lo=8, hi=20)),
+    (0xC0009E6C, DspCallTarget((0,))),
+    (0xC0009B38, DspCallTarget((1,))),
+    (0xC001CB80, DspCallTarget((2,))),
+)
+
 MODS = {
     'keyshift': Mod(
         what='key shift: the shift sent to the DSP in the speed block',
@@ -127,6 +147,6 @@ MODS = {
         target='dsp',
         fw_versions=('1.15',),
         edits=DSP_EDITS,
-        code=((CODE, 'keyshiftdsp'),),
+        code=((CODE, DspCode('keyshiftdsp', DSP_SYMBOLS)),),
     ),
 }

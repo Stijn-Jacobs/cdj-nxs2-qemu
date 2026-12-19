@@ -186,19 +186,20 @@ LAMPS = {
     "beat_fx_tap": (0x04, -0x80),
 }
 
-# The stand-in also adds the frame's bytes 0x2c-0x5f to both blocks, from
-# block byte 0x05: full-colour LEDs of four bytes, a flag whose bit 0 is set
-# while the LED is dark and then the colour as B, G, R. In order: the left
-# deck's HOT CUE, BEAT LOOP, SLIP LOOP and BEAT JUMP keys and its pads 1-8,
-# each lit by its key on the VM. The right deck's LEDs are not in this frame
-# (only its HOT CUE key, at 0x5c), so its pads and pad-mode keys stay dark.
-_LED = 0x05 - 0x2c
+# The pads' LEDs go to the SUB MCU: SubMiconTx::formatDeck 0x2dfc50 fills
+# twelve full-colour LEDs a deck, the left deck's at SUB TX frame byte 0x00,
+# the right deck's at 0x30. The stand-in adds each deck's twelve to its block
+# from block byte 0x05: four bytes an LED, a flag whose bit 0 is set while the
+# LED is dark and then the colour as B, G, R. In order: the deck's HOT CUE,
+# BEAT LOOP, SLIP LOOP and BEAT JUMP keys and its pads 1-8, each lit by its key
+# on the VM.
+_LED = 0x05
 RGB_LAMPS = {
-    "pad_mode_hot_cue": _LED + 0x2c,
-    "pad_mode_beat_loop": _LED + 0x30,
-    "pad_mode_slip_loop": _LED + 0x34,
-    "pad_mode_beat_jump": _LED + 0x38,
-    **{f"pad_{i}": _LED + 0x3c + 4 * (i - 1) for i in range(1, 9)},
+    "pad_mode_hot_cue": _LED,
+    "pad_mode_beat_loop": _LED + 0x04,
+    "pad_mode_slip_loop": _LED + 0x08,
+    "pad_mode_beat_jump": _LED + 0x0c,
+    **{f"pad_{i}": _LED + 0x10 + 4 * (i - 1) for i in range(1, 9)},
 }
 
 

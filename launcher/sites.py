@@ -28,6 +28,7 @@ OFF = (
     (("sr_save_slot",), "the status-register seed: the firmware may fault in its first interrupt"),
     (("native_memcmp", "native_strlen"), "the native memcmp/strlen speed-up (the machine runs the firmware's own code: slower)"),
     (("dsp_idle",), "the DSP idle-loop skip (the DSP program is run in full: slower)"),
+    (("dsp_creg9",), "the stand-in for the DSP's control register 9 write: the DSP core stops at its first use"),
     (("dsp_play",), "the pause mute: a paused deck may keep sounding its last buffers"),
 )
 
@@ -61,17 +62,23 @@ class Sites:
         return all(self.values.get(n) is not None for n in names)
 
     def sr_seed_slot(self):
-        """CDJ_SR_SEED_SLOT for this image: the slot found in it, else None to
-        keep the board's on the image the board was built around, else nothing."""
+        """CDJ_SR_SEED_SLOT for this image: the slot found in it, else 0 (seed
+        nothing)."""
         if self.has("sr_save_slot"):
             return "0x%08X" % self.get("sr_save_slot")
-        return None if self.board_image else "0"
+        return "0"
 
     def dsp_idle(self):
         """The DSP idle-loop knob's value for this image (<head>:<stack_lo>:<stack_hi>),
         or None when its program or loop is not found."""
         loop = self.get("dsp_idle")
         return None if loop is None else "0x%08X:0x%08X:0x%08X" % loop
+
+    def dsp_creg9(self):
+        """CDJ_C6727_CREG9's value, the entry of the function that writes control
+        register 9, or None when it is not found."""
+        entry = self.get("dsp_creg9")
+        return None if entry is None else "0x%08X" % entry
 
     def dsp_play(self):
         """The DSP's play flag and play position as <flag>:<position>, or None
@@ -140,6 +147,12 @@ def _found(path, mtime_ns, size, emu, player_name):
             values["dsp_idle"] = (dsppatch.loop_head(data, loop),) + loop.stack
         except sigpatch.NotApplied:
             values["dsp_idle"] = None
+    function = getattr(player, "DSP_CREG9", None)
+    if function:
+        try:
+            values["dsp_creg9"] = dsppatch.function_head(data, function)
+        except sigpatch.NotApplied:
+            values["dsp_creg9"] = None
     play = getattr(player, "DSP_PLAY", None)
     if play:
         try:

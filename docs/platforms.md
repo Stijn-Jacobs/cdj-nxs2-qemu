@@ -206,7 +206,9 @@ takes from the same update. They read the jog wheel and the tempo slider and
 draw the display in the jog wheel. Each needs about one processor core of your
 computer; on a slow one, `CDJ_MCU=0 ./start.sh --model xdjaz` starts without
 them, and the emulator then answers in their place. With four processor threads
-or fewer the player takes about twice as long to start with them.
+or fewer the player takes about twice as long to start with them. The
+OPUS-QUAD's two deck sections run the same microcontroller with its own
+firmware, the left one for decks 1 and 3, the right one for decks 2 and 4.
 
 The XDJ-AZ is the first Linux player. Its whole system, root file system
 included, is an initramfs inside the kernel image of the update. The CDJ-3000X

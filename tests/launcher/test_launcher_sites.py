@@ -59,7 +59,7 @@ def test_an_image_without_the_sites_leaves_every_poke_out(tmp_path):
     assert not found.pinned and not found.board_image
     assert found.values == dict.fromkeys(NXS2_187)
     off = found.switched_off(model.load())
-    assert len(off) == len(sites.OFF) + len(sites.UNPINNED)
+    assert len(off) == len([1 for names, _ in sites.OFF if all(n in found.values for n in names)]) + len(sites.UNPINNED)
     assert any("load poke" in line for line in off)
     assert found.sr_seed_slot() == "0"
 
@@ -145,7 +145,7 @@ def test_the_native_copy_tier_is_opt_in_and_needs_all_its_routines(monkeypatch):
 
 def test_the_seed_slot_is_the_found_one_else_the_boards_on_the_boards_own_image():
     assert sites.Sites({"sr_save_slot": 0x0AB87D8C}, True, True).sr_seed_slot() == "0x0AB87D8C"
-    assert sites.Sites({"sr_save_slot": None}, True, True).sr_seed_slot() is None
+    assert sites.Sites({"sr_save_slot": None}, True, True).sr_seed_slot() == "0"
     assert sites.Sites({}, False, False).sr_seed_slot() == "0"
 
 
@@ -220,13 +220,15 @@ def test_the_signatures_find_the_supported_addresses_in_the_supported_image(tmp_
 # What the older players' launcher anchors find in their stock MAIN image: the
 # SR seed slot the SH7763 boards (hw/cdj/boards/cdj2000, cdj900) default to,
 # the buffer the firmware keeps its own MAC in, and the DSP's busy-wait loop
-# with its stack range (measured by sampling the PC of recorded plays).
+# with its stack range, and the entry of the function the C6727 board hooks (measured by sampling the PC of recorded plays).
 C6727_STACK = (0x10005000, 0x10006600)
 C6747_STACK = (0x11804AE0, 0x11805C00)
 OLDER_STOCK = {
-    "cdj2000": {"sr_save_slot": 0x04FC45F0, "own_mac": 0x04C0878C, "dsp_idle": (0x80047B80,) + C6727_STACK},
+    "cdj2000": {"sr_save_slot": 0x04FC45F0, "own_mac": 0x04C0878C, "dsp_idle": (0x80047B80,) + C6727_STACK,
+                "dsp_creg9": 0x8004CDA0},
     "cdj2000nxs": {"sr_save_slot": 0x04D13694, "own_mac": 0x04CF2498, "dsp_idle": (0xC004CB8C,) + C6747_STACK},
-    "cdj900": {"sr_save_slot": 0x04FC287C, "own_mac": 0x04C06398, "dsp_idle": (0x80047B80,) + C6727_STACK},
+    "cdj900": {"sr_save_slot": 0x04FC287C, "own_mac": 0x04C06398, "dsp_idle": (0x80047B80,) + C6727_STACK,
+               "dsp_creg9": 0x8004CDA0},
     "cdj900nxs": {"own_mac": 0x0A4DEA6C, "dsp_idle": (0xC004CD0C,) + C6747_STACK},
     "xdj1000": {"own_mac": 0x0D2BE5C0, "dsp_idle": (0xC004CD0C,) + C6747_STACK},
     "xdj1000mk2": {"own_mac": 0x0C7A491C, "dsp_idle": (0xC004EDCC,) + C6747_STACK},
@@ -268,3 +270,22 @@ def test_a_dsp_address_is_the_one_its_mvk_and_mvkh_build():
     mvk = 0x01800028 | 0x738C << 7
     mvkh = 0x01800068 | 0x008A << 7
     assert dsppatch.built_address(word(0x11111111) + word(0x33333333) + word(mvk) + word(mvkh), place) == 0x008A738C
+
+
+def test_a_dsp_function_is_found_once_by_its_code():
+    sys.path.insert(0, os.path.join(EMU, "mods"))
+    import dsppatch
+    import sigpatch
+    function = dsppatch.DspFunction(program="11111111,22222222", load=0x80000000, sig="33333333,4444??44", off=4)
+    word = lambda w: w.to_bytes(4, "little")
+    image = word(0x11111111) + word(0x22222222) + word(0x33333333) + word(0x44441244)
+    assert dsppatch.function_head(image, function) == 0x8000000C
+    for bad in (image[8:], image + image[8:], image + image):
+        with pytest.raises(sigpatch.NotApplied):
+            dsppatch.function_head(bad, function)
+
+
+def test_the_creg9_stand_in_is_armed_where_the_function_is_found():
+    assert sites.Sites({"dsp_creg9": 0x8004CDA0}, True, True).dsp_creg9() == "0x8004CDA0"
+    assert sites.Sites({"dsp_creg9": None}, True, True).dsp_creg9() is None
+    assert sites.Sites({}, True, True).dsp_creg9() is None

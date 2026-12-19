@@ -1,0 +1,50 @@
+{
+  "title": "CDJ-1500X",
+  "size": [252.1, 374.7],
+  "actions": "cdj1500x",
+  "tag": "x15",
+  "screen": [16.2, 22.0, 236.5, 157.2],
+  "touch": {"size": [1280, 800]},
+  "bezel": 13,
+  "glass": true,
+  "name": [229.9, 366.9, 15.5],
+  "light": [10, 60, 200, 330],
+  "plates": [
+    {"box": [0, 0, 252.1, 374.7], "material": "gunmetal", "radius": 3},
+    {"box": [0.6, 0.4, 251.5, 9.4], "material": "matte", "radius": 2}
+  ],
+  "print": [
+    [22.1, 176.6, "DELETE", 10, "bold"],
+    [126.3, 175.4, "HOT CUE", 10.4, "bold"],
+    [222.9, 177, "BACK", 9.4, "bold"],
+    [236.6, 176.4, "TAG\nTRACK", 9.4, "bold"],
+    [22.1, 197.9, "BEAT LOOP", 10.4, "bold"],
+    [229.9, 197.9, "BROWSE", 10.4, "bold"]
+  ],
+  "frames": [
+    [22.1, 230.2, "RELOOP", 9.6]
+  ],
+  "leds": [
+    {"circle": [11.1, 185.4, 0.8], "color": "white"}
+  ],
+  "controls": [
+    {"circle": [22.0, 185.4, 4.4], "kind": "sunk"},
+    {"rect": [44.5, 179.6, 60.6, 191.0], "label": "A", "font": 9.2, "kind": "name", "color": [225, 150, 40]},
+    {"rect": [65.6, 179.6, 81.7, 191.0], "label": "B", "font": 9.2, "kind": "name", "color": [225, 150, 40]},
+    {"rect": [86.7, 179.6, 102.8, 191.0], "label": "C", "font": 9.2, "kind": "name", "color": [225, 150, 40]},
+    {"rect": [107.8, 179.6, 123.9, 191.0], "label": "D", "font": 9.2, "kind": "name", "color": [225, 150, 40]},
+    {"rect": [128.9, 179.6, 145.0, 191.0], "label": "E", "font": 9.2, "kind": "name", "color": [225, 150, 40]},
+    {"rect": [150.0, 179.6, 166.1, 191.0], "label": "F", "font": 9.2, "kind": "name", "color": [225, 150, 40]},
+    {"rect": [171.1, 179.6, 187.2, 191.0], "label": "G", "font": 9.2, "kind": "name", "color": [225, 150, 40]},
+    {"rect": [192.2, 179.6, 208.3, 191.0], "label": "H", "font": 9.2, "kind": "name", "color": [225, 150, 40]},
+    {"rect": [216.6, 181.5, 229.6, 189.5], "label": "–", "font": 8, "kind": "soft", "color": "white"},
+    {"rect": [230.2, 181.5, 243.2, 189.5], "kind": "soft", "color": "white"},
+    {"encoder": [22.1, 213.5, 8.6], "kind": "knurled"},
+    {"encoder": [229.9, 213.5, 8.6], "kind": "knurled"},
+    {"rect": [15.2, 273.9, 34.8, 282.1], "label": "SHIFT", "font": 9.6, "kind": "soft", "color": "white", "legend": "box"},
+    {"action": "cue", "circle": [25.2, 311.5, 13], "label": "CUE", "font": 13, "kind": "bezel", "color": [232, 140, 40]},
+    {"action": "play_pause", "circle": [25.2, 351.3, 13], "symbol": "play", "font": 13, "kind": "bezel", "color": [55, 216, 54]},
+    {"fader": [230.1, 351.3, 230.1, 244.6], "cap": [17.6, 19.8], "rest": 0.5, "kind": "ruled", "plate": [19.9, 9, 9.1], "center": true},
+    {"jog": [126.2, 283.0, 77.9], "knurl": true, "dimples": 220, "platter": 0.82, "rim": 0.82, "platter_finish": "flat", "hub": 0.4, "hub_segments": [72, 0.263, 0.34]}
+  ]
+}

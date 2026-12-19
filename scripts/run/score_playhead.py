@@ -64,8 +64,10 @@ COLLAPSE = 0.5
 # wave is the overview strip; on the decks with a marker it is also where the
 # marker is looked for (head, when the marker has a row of its own), and a
 # column needs `marker` marker pixels to count. A monochrome glass has no white
-# or red marker: its marker is a lit dot.
-Layout = namedtuple("Layout", "size wave remain marker head lit", defaults=(None, False))
+# or red marker: its marker is a lit dot. A text display (text) has no
+# waveform at all: its loaded view starts with the first frame that shows the
+# playhead, and no blue is ever lost.
+Layout = namedtuple("Layout", "size wave remain marker head lit text", defaults=(None, False, False))
 
 
 def layout(model, deck=1):
@@ -74,7 +76,7 @@ def layout(model, deck=1):
     if deck == 2:
         j = {**j, **j["right"]}
     return Layout(tuple(j["size"]), tuple(j["wave"]), tuple(j["remain"]), j.get("marker", 0),
-                  tuple(j["head"]) if "head" in j else None, j.get("lit", False))
+                  tuple(j["head"]) if "head" in j else None, j.get("lit", False), j.get("text", False))
 
 
 def load(path, size=(800, 480)):
@@ -169,7 +171,7 @@ def score_marker(lay, frames):
                      hashlib.sha1(crop_bytes(img, lay.remain)).hexdigest()[:8]))
     # The browse and source screens before the load are much brighter or
     # darker than the player's, and would read as collapses.
-    start = next((i for i, r in enumerate(rows) if r[1]), len(rows))
+    start = next((i for i, r in enumerate(rows) if (r[2] >= 0 if lay.text else r[1])), len(rows))
     best = max([r[0] for r in rows[start:]] or [1])
     print("  %-4s %-9s %-7s %-9s %s" % ("#", "full", "wave", "playhead", "remain-sig"))
     for i, (fu, wv, x, rs) in enumerate(rows):
@@ -185,7 +187,7 @@ def score_marker(lay, frames):
     elif len(healthy) < len(loaded):
         print("  VERDICT: CORRUPT -- %d/%d frames collapsed. This is "
               "'we broke it', not a hit." % (len(loaded) - len(healthy), len(loaded)))
-    elif min(r[1] for r in healthy) == 0:
+    elif not lay.text and min(r[1] for r in healthy) == 0:
         print("  VERDICT: WAVELOST -- the strip had a waveform (%d px) and "
               "lost it (%d px). Something REPAINTED the strip; it is not a "
               "playhead." % (max(r[1] for r in healthy),

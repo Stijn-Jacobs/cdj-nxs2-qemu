@@ -33,19 +33,24 @@ player's players/<id>/mixer_panel.json, which says:
               lamps (size, optional header to align on, optional checksum as
               in fill: a frame that fails it is dropped), relayed whole back
               on the controls link, whenever they change, for the stand-in to
-              publish; the endpoint is not also a "clocked" one
+              publish; the endpoint may also be a "clocked" one
   level_keys  single keys, one pin level for down and one for up
   inputs      optional: the MCU's own analogue and counter inputs, which no
               panel link carries, each a chip pin (a chardev id) and the
               controls bytes it reads:
-                reading   a controls byte <from> as the top bits of a 16-bit
-                          register, <shift> places up (a converter result
-                          left-aligned in its data register)
+                reading   a controls byte <from>, <shift> places up: the
+                          converter's result, sent as a little-endian 16-bit
+                          word
                 counter   the little-endian count in controls <from>, <sign>
-                          times it from <base>, as the timer count the MCU
-                          counts a turned encoder in
-              each goes out as a little-endian 16-bit word, when it changes,
-              to the pin's port if the command line names one
+                          times it, as the encoder's position the MCU's timer
+                          counts: a little-endian 32-bit count and a 32-bit
+                          word the timer does not read
+                ladder    keys on one converter channel through a resistor
+                          ladder: <keys> lists [controls byte, mask, reading]
+                          from the lowest reading up, the first held one
+                          wins, <idle> with none held; sent as a reading
+              each goes out when it changes, to the pin's port if the command
+              line names one
   matrix      the key matrix: the controls byte of each row and the key on each
               of its eight columns, sent as a byte per row
 
@@ -85,17 +90,19 @@ def inputs(lay):
 
 def readings(lay, controls):
     """What each of the MCU's own inputs reads for these controls, as the
-    16-bit word its pin takes."""
+    record its pin takes."""
     out = {}
     for spec in lay.get("inputs", []):
-        at = spec["from"]
         if spec["kind"] == "reading":
-            word = controls[at] << spec["shift"]
+            out[spec["pin"]] = struct.pack("<H", controls[spec["from"]] << spec["shift"] & 0xFFFF)
         elif spec["kind"] == "counter":
-            word = spec["base"] + spec["sign"] * struct.unpack_from("<H", controls, at)[0]
+            count = struct.unpack_from("<H", controls, spec["from"])[0]
+            out[spec["pin"]] = struct.pack("<iI", spec["sign"] * count, 0)
+        elif spec["kind"] == "ladder":
+            level = next((level for byte, mask, level in spec["keys"] if controls[byte] & mask), spec["idle"])
+            out[spec["pin"]] = struct.pack("<H", level)
         else:
             raise ValueError("mixer panel input '%s' is not one this knows" % spec["kind"])
-        out[spec["pin"]] = struct.pack("<H", word & 0xFFFF)
     return out
 
 
@@ -209,14 +216,19 @@ def main():
     push_inputs()
     sel = selectors.DefaultSelector()
     sel.register(controls_link, selectors.EVENT_READ, ("controls", None))
-    clocked_frames = {f["endpoint"]: f for f in lay["frames"] if f["send"] == "clocked"}
-    for name, frame in clocked_frames.items():
-        sel.register(links[name], selectors.EVENT_READ, ("clocked", frame))
-        clocked[name] = 0
-        links[name].sendall(build(frame, controls))
+    # What the MCU sends on an endpoint clocks its next frame, carries its
+    # lamps, or both.
+    heard = {}
+    for frame in lay["frames"]:
+        if frame["send"] == "clocked":
+            heard.setdefault(frame["endpoint"], {})["clocked"] = frame
+            clocked[frame["endpoint"]] = 0
+            links[frame["endpoint"]].sendall(build(frame, controls))
     lamps = lay.get("lamps")
     if lamps:
-        sel.register(links[lamps["endpoint"]], selectors.EVENT_READ, ("lamps", lamps))
+        heard.setdefault(lamps["endpoint"], {})["lamps"] = lamps
+    for name, parts in heard.items():
+        sel.register(links[name], selectors.EVENT_READ, ("mcu", parts))
     timers = [[time.monotonic(), f["send"]["every"], f] for f in lay["frames"] if f["send"] != "clocked"]
     request = lay.get("request")
     if request:
@@ -230,7 +242,7 @@ def main():
             data = key.fileobj.recv(65536)
             if not data:
                 return
-            kind, spec = key.data
+            kind, parts = key.data
             if kind == "controls":
                 pending += data
                 whole = len(pending) // size * size
@@ -238,15 +250,17 @@ def main():
                     controls = pending[whole - size:whole]
                     pending = pending[whole:]
                     push_inputs()
-            elif kind == "clocked":
+                continue
+            spec = parts.get("clocked")
+            if spec:
                 name = spec["endpoint"]
                 clocked[name] += len(data)
                 while clocked[name] >= spec["size"]:
                     clocked[name] -= spec["size"]
                     links[name].sendall(build(spec, controls))
-            else:
+            if "lamps" in parts:
                 lamp_bytes += data
-                whole, lamp_bytes = lamp_frames(spec, lamp_bytes)
+                whole, lamp_bytes = lamp_frames(parts["lamps"], lamp_bytes)
                 for lamp in whole[-1:]:
                     if lamp != lamp_sent:
                         lamp_sent = lamp

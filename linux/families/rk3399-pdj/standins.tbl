@@ -33,9 +33,9 @@ subucom_3000     /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x
 # The OPUS-QUAD's four, on the same devices, with its own frame sizes and CRC
 # places (EP136 v1.32 seals its own frames there, and checks the MCUs'): the
 # deck MCUs 192 bytes with the CRC at 0x16, the ErP's at 0x2c, the mixer's at
-# 0x64.
-subucom_opus     /dev/subucom_spi5.0          framelink  unit=0 size=0xc0 crc=0x16 idle=frames/deck.hex rest=0x09,0x0c,0x0d
-subucom_opus     /dev/subucom_spi2.0          framelink  unit=1 size=0xc0 crc=0x16 idle=frames/deck.hex rest=0x09,0x0c,0x0d
+# 0x64. The deck MCUs' idle frame has the XDJ-AZ's jog fields two bytes on.
+subucom_opus     /dev/subucom_spi5.0          framelink  unit=0 size=0xc0 crc=0x16 idle=frames/deckopus.hex rest=0x0b,0x0e,0x0f mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1
+subucom_opus     /dev/subucom_spi2.0          framelink  unit=1 size=0xc0 crc=0x16 idle=frames/deckopus.hex rest=0x0b,0x0e,0x0f mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2
 subucom_opus     /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x2c idle=frames/erp.hex
 subucom_opus     /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x64 idle=frames/opusmixer.hex
 # The CDJ-1500X's one link is on spi3.0: 32-byte frames whose CRC, over the
@@ -48,6 +48,9 @@ subucom_1500x    /dev/subucom_spi3.0          framelink  unit=2 size=0x20 crc=0x
 # 0x10+n right), d<off> the deck's own MCU, m<off> the mixer MCU.
 panel            /dev/virtio-ports/cdj.panel  panel
 panel_xdjaz      /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x10 d=0:1 m=3
+# The OPUS-QUAD's: e<n> deck n's ErP button byte (0x08+n left, 0x18+n
+# right), d<off> the deck section's own MCU, decks 1 and 2.
+panel_opus       /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x18 d=0:1
 # The CDJ-3000X's and the CDJ-1500X's: e<off> byte <off> of their one frame.
 panel_3000x      /dev/virtio-ports/cdj.panel  panel      e=2
 # The CDJ-1500X reads its touch panel (a Goodix GT928) itself, as multi-touch

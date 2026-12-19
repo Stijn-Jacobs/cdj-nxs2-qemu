@@ -33,7 +33,7 @@ emulated. The CDJ-2000NXS2 is the default.
 | | |
 |---|---|
 | 🎛️ **The real firmware** | Every processor that runs Pioneer's code runs it here: MAIN, the display processor where the player has one, and the audio DSP. |
-| 🔊 **The DSP's own sound** | A C66x emulator with a JIT runs the DSP program MAIN uploads at boot (a C6655 on the NXS2, a C6727 or C6747 on most older players; the CDJ-850, CDJ-350 and CDJ-400 have a DSP56371 core of their own). The audio you hear is its output. |
+| 🔊 **The DSP's own sound** | A C66x emulator with a JIT runs the DSP program MAIN uploads at boot (a C6655 on the NXS2, a C6727 or C6747 on most older players; the CDJ-850 and CDJ-350 have a DSP56371 core of their own). The audio you hear is its output. |
 | 📈 **Load and play** | A track from the stick loads and plays; the waveform and playhead move, the time counts down. |
 | 🔗 **Pro DJ Link** | Two decks take their own addresses from a small DHCP server, announce themselves, and MASTER and SYNC work between them. |
 | 🎚️ **Any MIDI controller** | A profile of what the controller sends plus a mapping to the player's controls. A Roland DJ-202 mapping is included, with its LEDs mirroring the player's lamps. |
@@ -84,7 +84,6 @@ emulated. The CDJ-2000NXS2 is the default.
 | **CDJ-2000NXS** | [SH7763](docs/platforms.md#sh7763-family) | 1.44 | ✅ Supported |
 | **CDJ-850** | [SH7263](docs/platforms.md#sh7263-family) | 1.13 | 🧪 Experimental |
 | **CDJ-350** | [SH7263](docs/platforms.md#sh7263-family) | 1.14 | 🧪 Experimental |
-| **CDJ-400** | [MCF5249](docs/platforms.md#mcf5249-family) | 1.33 | 🧪 Experimental |
 | **CDJ-900** | [SH7763](docs/platforms.md#sh7763-family) | 4.32 | 🧪 Experimental |
 | **CDJ-2000** | [SH7763](docs/platforms.md#sh7763-family) | 4.33 | ✅ Supported |
 
@@ -128,33 +127,36 @@ matrix below has the rest, player by player.
 | Real time | · | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>2</sup> | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> |
 | **Display** | | | | | | | | | | | | | | | | | | | | | | |
 | Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Tempo and BPM readout | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Transport** | | | | | | | | | | | | | | | | | | | | | | |
 | PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Tempo** | | | | | | | | | | | | | | | | | | | | | | |
-| Tempo fader | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| MASTER TEMPO | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Jog** | | | | | | | | | | | | | | | | | | | | | | |
-| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Needle search | · | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ➖ |
-| On-jog display | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ➖ | ✅ | ➖ | ✅ | ✅ | · | ⚠️<sup>3</sup> | ✅ | ➖ | ✅ | ✅ |
+| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ❌<sup>3</sup> | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>4</sup> | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Needle search | ❌<sup>5</sup> | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ➖ |
+| On-jog display | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ➖ | ✅ | ➖ | ✅ | ✅ | · | ⚠️<sup>6</sup> | ✅ | ➖ | ✅ | ✅ |
 | **Performance** | | | | | | | | | | | | | | | | | | | | | | |
-| Hot cues | · | ✅ | ✅ | ✅ | ➖ | · | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Loops | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Beat jump | · | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ➖ |
-| Slip | · | ✅ | ✅ | ✅ | · | ✅ | ➖ | ➖ | ➖ | · | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Beat jump | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ➖ |
+| Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ➖ | ➖ | · | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Interface** | | | | | | | | | | | | | | | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ |
 | **Pro DJ Link** | | | | | | | | | | | | | | | | | | | | | | |
-| Link with other players | · | ✅ | · | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ⚠️<sup>4</sup> | · | ➖ | ⚠️<sup>5</sup> | ➖ | ➖ | ➖ |
+| Link with other players | · | ✅ | · | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ⚠️<sup>7</sup> | · | ➖ | ⚠️<sup>8</sup> | ➖ | ➖ | ➖ |
 
 1. BEAT FX does not run in real time yet.
 2. Falls behind when the computer is busy.
-3. Drawn by the app, not by the player itself.
-4. Joins the network but shares no tracks yet.
-5. Shares its USB; playing from another player's is not confirmed.
+3. untouched 4x turn, rate unchanged with or without bit 3
+4. scale
+5. a touch on the overview is drawn but does not move the paused deck
+6. Drawn by the app, not by the player itself.
+7. Joins the network but shares no tracks yet.
+8. Shares its USB; playing from another player's is not confirmed.
 
 </details>
 <!-- feature-matrix:end -->
@@ -258,6 +260,7 @@ The pages describe the CDJ-2000NXS2 unless they say otherwise.
   the DJ-202 mapping and its LEDs, the deck's own USB-MIDI port
 - [Pro DJ Link](docs/pro-dj-link.md): two decks, and rekordbox and Ableton Live
   on this PC
+- [Club check](docs/club-check.md): will your USB stick load and play on the club's players
 - [Mods](docs/mods.md): what each one does, patching and checking a real
   firmware update, adding a mod
 - [HID mode](docs/hid-mode.md): the deck as a HID controller over its USB-B port

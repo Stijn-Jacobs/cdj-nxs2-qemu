@@ -49,11 +49,10 @@ CHIPS = {chip.name: chip for chip in (
     # The SH-2A of the XDJ-XZ's mixer MCU: a machine of the big-endian SH
     # build, not of the player's QEMU. -kernel is its serial flash image. Its
     # pins are chardev ids of that machine: SCIF ports carrying a link, the
-    # D810's boot wire (aisboot) and host port (hpi), and port pins
-    # (p<port><bit>). Clear `unavailable` when the machine is built in.
+    # D810's boot wire (aisboot) and host port (hpi), port pins
+    # (p<port><bit>), converter channels and the timer's encoder.
     Chip("sh7269", "sh7269mixer", (), "-kernel", "sh7269mixer", _SH7269_PINS,
-         ("qemu-system-sh4eb", "QEMU_EB_BUILD", "qemu-build-eb"),
-         "its machine, sh7269mixer, is not built into any QEMU yet"),
+         ("qemu-system-sh4eb", "QEMU_EB_BUILD", "qemu-build-eb"), ""),
 )}
 
 # The marks that take a value, and those that stand alone.

@@ -1,0 +1,35 @@
+# Sets one player up from the vendor's own download of its update, on the
+# package and the test stick: fetched at run time, checked against the
+# profile's pinned SHA-256, deleted by the caller's last step. Needs PY (the
+# package action) and the test-stick artifact.
+name: Set the player up
+inputs:
+  player:
+    description: "the player's id"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Fetch the update and check it against the profile
+      shell: bash
+      run: |
+        "$PY" scripts/dev/test/fetch_update.py "${{ inputs.player }}" "$RUNNER_TEMP/update" > "$RUNNER_TEMP/update.path"
+    # The package bundles its QEMUs' own libraries but takes the sound and
+    # display ones (PulseAudio, X11, Wayland, libdrm) from the desktop it
+    # runs on, which a bare runner is not.
+    - name: The desktop libraries the package expects
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libpulse0 libx11-6 libxcb1 libdrm2 \
+          libwayland-client0 libwayland-cursor0 libwayland-egl1 libwayland-server0
+    - name: The test stick
+      uses: actions/download-artifact@v4.1.8
+      with:
+        name: test-stick
+        path: ${{ runner.temp }}/export
+    - name: Set the player up
+      shell: bash
+      run: |
+        "$PY" -m launcher setup --model "${{ inputs.player }}" \
+          --firmware "$(cat "$RUNNER_TEMP/update.path")" --music "$RUNNER_TEMP/export/device"

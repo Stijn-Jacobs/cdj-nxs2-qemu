@@ -305,6 +305,34 @@ def _dll_closure(exe):
     return subprocess.run([cygpath, "-m"] + names, capture_output=True, text=True, check=True).stdout.split()
 
 
+# DLLs that a bundled DLL loads by name at run time, which ldd cannot see.
+# MSYS2's SDL2.dll is now sdl2-compat, a shim that loads SDL3.dll and puts up
+# a "failed loading SDL3 library" box for every QEMU when it is not beside it.
+LOADED_AT_RUN_TIME = {"SDL2.dll": ["SDL3.dll"]}
+
+
+def _add_loaded_dlls(q):
+    """Copy what LOADED_AT_RUN_TIME names, with its own DLLs, from the
+    MSYS2 the bundled DLL came from."""
+    mingw = os.path.dirname(shutil.which("ldd") or "")
+    for dll, loads in LOADED_AT_RUN_TIME.items():
+        have = os.path.join(q, dll)
+        if not os.path.exists(have):
+            continue
+        with open(have, "rb") as fh:
+            body = fh.read()
+        for name in loads:
+            if name.encode() not in body or os.path.exists(os.path.join(q, name)):
+                continue
+            src = os.path.join(host.native(mingw).replace("usr/bin", "mingw64/bin"), name)
+            if not os.path.isfile(src):
+                sys.exit("%s loads %s at run time, and %s has none" % (dll, name, os.path.dirname(src)))
+            shutil.copy2(src, q)
+            for dep in _dll_closure(src):
+                if not os.path.exists(os.path.join(q, os.path.basename(dep))):
+                    shutil.copy2(dep, q)
+
+
 def add_qemu(runtime, lay):
     values = conf.load(lay.conf)
     main_dir = os.environ.get("QEMU_BUILD") or values.get("QEMU_BUILD") or (
@@ -333,6 +361,7 @@ def add_qemu(runtime, lay):
             for dll in _dll_closure(f):
                 if not os.path.exists(os.path.join(q, os.path.basename(dll))):
                     shutil.copy2(dll, q)
+        _add_loaded_dlls(q)
     elif k == host.MACOS:
         _bundle_dylibs(q, bins + [lib])
     else:
@@ -526,6 +555,25 @@ def _bundle_sos(q, files):
             if path and not name.startswith(system) and not os.path.exists(os.path.join(libdir, name)):
                 shutil.copy2(path, os.path.join(libdir, name))
         subprocess.run(["patchelf", "--set-rpath", "$ORIGIN/lib", f], check=True)
+    # A library finds its own dependencies beside itself. The binaries' RUNPATH
+    # does not reach them: a newer loader searches it for the binary's direct
+    # needs only, so an unpatched library's own needs went unresolved.
+    for name in os.listdir(libdir):
+        subprocess.run(["patchelf", "--set-rpath", "$ORIGIN", os.path.join(libdir, name)], check=True)
+    _check_sos(q, files, libdir)
+
+
+def _check_sos(q, files, libdir):
+    """Fail when any bundled program or library has a dependency the loader
+    cannot find without LD_LIBRARY_PATH."""
+    env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
+    missing = []
+    for f in files + [os.path.join(libdir, n) for n in sorted(os.listdir(libdir))]:
+        out = subprocess.run(["ldd", f], capture_output=True, text=True, env=env).stdout
+        missing += ["%s: %s" % (os.path.relpath(f, q), l.split("=>")[0].strip())
+                    for l in out.splitlines() if "not found" in l]
+    if missing:
+        sys.exit("REFUSING TO PACKAGE: unresolved shared libraries:\n  " + "\n  ".join(missing))
 
 
 def _source_stamp(lay):
