@@ -10,6 +10,7 @@
 #ifndef C66X_H
 #define C66X_H
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 
@@ -39,8 +40,9 @@ c66x_core *c66x_new(const c66x_bus *bus);
 void       c66x_free(c66x_core *c);
 
 /* Host memory the core reads and writes directly, bypassing the bus. Code
- * executed from here is predecoded; writes into it invalidate the cache. */
-void c66x_map_ram(c66x_core *c, uint32_t base, uint32_t size, uint8_t *host);
+ * executed from here is predecoded; writes into it invalidate the cache.
+ * The core holds 8 regions: false once they are taken, with nothing mapped. */
+bool c66x_map_ram(c66x_core *c, uint32_t base, uint32_t size, uint8_t *host);
 
 void      c66x_reset(c66x_core *c, uint32_t pc);
 c66x_stop c66x_step(c66x_core *c, uint64_t budget, uint64_t *executed);
