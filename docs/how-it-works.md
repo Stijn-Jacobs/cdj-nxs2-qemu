@@ -73,6 +73,7 @@ observable and every part of it adjustable, without touching a real deck:
 | ✏️ **Change it while it runs** | `CDJ_MPOKE` holds memory at a value, `CDJ_PPOKE` writes one when a chosen instruction executes, and `CDJ_PCALL2` calls any firmware function from inside a running task. |
 | 🕹️ **Drive it from outside** | Every front-panel key, the jog, the pots and the touch screen are one datagram away (`scripts/run/panel_key.py`, `midi/bridge.py`), so input can be scripted, remapped or generated. |
 | 🔁 **Replay the DSP** | The DSP core can record its execution and replay it deterministically, so a change to the audio path can be tested against a recording. |
+| 🧪 **Break the DSP** | `CDJ_C6747_STALL_MS=<n>` (`CDJ_C6727_STALL_MS` on the older decks) freezes the DSP core, its DMA and its timers once the virtual clock passes n ms, as a crashed DSP program, to see what the player's watchdog does; it is off unless set. `CDJ_C6747_SDRAM_MIB=32` or `64` sets the C6747's SDRAM size in place of the player's (the XDJ-700 has 32 MiB, the other C6747 players 64 MiB; a 32 MiB part shows twice in the DSP's address window). |
 
 From here, new behaviour is a question of finding the right code and writing
 the right change: remapping controls, adding features to the deck, studying the

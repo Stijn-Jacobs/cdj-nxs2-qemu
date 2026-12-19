@@ -61,6 +61,7 @@ typedef struct CdjDspHost {
     /* CDJ_<PREFIX>_IDLE: the busy-wait loop the core skips
      * (see c66x_set_idle_loop_spec). */
     char *idle_knob;
+    const char *env_prefix;     /* C6747: names its CDJ_C6747_* knobs */
     bool enabled, running;
     c66x_stop last_stop;
     uint32_t trap_pc;
@@ -81,6 +82,10 @@ typedef struct CdjDspHost {
     int64_t report_ns, report_lag_ns, report_busy_ns;
     uint64_t report_skipped, report_cycle, report_jit;
     int64_t slack_ns;           /* 0: the core may lag without bound */
+    /* CDJ_<PREFIX>_STALL_MS: the virtual time the core freezes at, 0 for
+     * never; see host_stalled. */
+    int64_t stall_ns;
+    bool stall_reported;
     QEMUTimer *slack_timer;
     QemuMutex progress_lock;    /* @dsp_ns, for the slack timer's wait */
     QemuCond progress;
@@ -117,7 +122,9 @@ typedef struct CdjDspHost {
 } CdjDspHost;
 
 /* CDJ_<PREFIX>=0 turns the core off; CDJ_<PREFIX>_MHZ sets its clock;
- * CDJ_<PREFIX>_IDLE overrides the busy-wait loop the core skips. */
+ * CDJ_<PREFIX>_IDLE overrides the busy-wait loop the core skips;
+ * CDJ_<PREFIX>_STALL_MS=n freezes the core, its DMA and its timers once the
+ * virtual clock passes n ms, as a crashed DSP program (a test hook). */
 void cdj_dsp_host_init(CdjDspHost *h, const char *name, const char *env_prefix,
                        unsigned default_mhz,
                        void (*set_pins)(void *chip, unsigned bits), void *chip);
