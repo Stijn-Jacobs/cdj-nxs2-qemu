@@ -25,6 +25,14 @@ MAIN's panel frame (app/jog_fl.py) gives where they start instead:
 of the jog's ring light in that frame, the NXS2's: white level in bits 3:2,
 red in bits 1:0.
 
+A face's art class can take its numbers and colours from the file: `draw` is
+handed to it as it stands (the CDJ-400's lamp glows, indicators and LED ring).
+
+A board with no framebuffer to read its screen from (the CDJ-400's VFD) names
+in `display` the class that draws the screen from MAIN's panel frame, as
+"module.Class" in the face's folder; it takes the relay link and stands in for
+the VNC screen (frames.Screen).
+
 A chassis that does not look like the NXS2 has a `look`: the plates, light,
 recesses, `leds` and `name` of the console format below, how that format would
 draw its `jog`, `slider` and `selector` (where they are comes from the entries
@@ -217,7 +225,7 @@ import json
 import os
 import re
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLAYERS = os.path.join(os.path.dirname(HERE), "players")
@@ -313,7 +321,9 @@ class Face:
     jog_display: object = ""        # the jog's own display: its decoder, "module.Class", or its bytes in MAIN's frame, {"at": n}
     jog_ring: int | None = None     # the byte of the jog's ring light in MAIN's frame, where it has one
     art: str = ""                   # the art class of a chassis drawn its own way, "module.Class"
+    display: str = ""               # the screen drawn from MAIN's panel frame, "module.Class", where there is no framebuffer
     look: object = None             # its Console, where the file has a `look`
+    draw: dict = field(default_factory=dict)    # numbers and colours its art class draws from, where the file has a `draw`
 
     @property
     def lcd(self):
@@ -674,6 +684,7 @@ def load(model):
         jog_counter=jog.get("counter"),
         jog_display=jog["display"] if isinstance(jog.get("display"), dict) else _own(model, jog.get("display", "")),
         jog_ring=jog.get("ring"),
+        display=_own(model, d.get("display", "")), draw=d.get("draw", {}),
         slider=_units([sl["x"], sl["top"], sl["bottom"]] + sl["cap"]),
         slider_pad=_units(sl["pad"]) if "pad" in sl else None, zero_mark=sl.get("zero_mark", True),
         slider_off=int(sl["report"], 16) if "report" in sl else None,

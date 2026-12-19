@@ -356,6 +356,26 @@ def _deck_tree(tree, mid):
     return m
 
 
+def _unix_path(path):
+    """A path as the MSYS shell spells it: /b/... for B:/..., forward slashes,
+    no .exe."""
+    drive, rest = os.path.splitdrive(path)
+    path = (("/" + drive[0].lower()) if drive else "") + rest.replace("\\", "/")
+    return path[:-4] if path.endswith(".exe") else path
+
+
+def test_the_cdj400_is_one_coldfire_qemu_booting_its_flash_with_the_stick(tree):
+    m = _deck_tree(tree, "cdj400")
+    assert m.main_is_m68k
+    argv, env = deck.command(tree, m, {"QEMU_BUILD": "/b/qemu-build"})
+    assert _unix_path(argv[0]) == "/b/qemu-build-m68k/qemu-system-m68k" and argv[1:3] == ["-M", "cdj400"]
+    assert "-kernel" not in argv
+    assert any(a.startswith("if=pflash,") and a.endswith("flash_cdj400.bin,snapshot=on") for a in argv)
+    assert "usb-storage,drive=usbstk,port=1" in argv
+    argv, _ = deck.command(tree, m, {"QEMU_M68K_BUILD": "/m"})
+    assert _unix_path(argv[0]) == "/m/qemu-system-m68k"
+
+
 def test_app_dry_run_for_the_cdj2000nxs_shows_the_display_on_vnc_and_the_app(tree, capsys):
     m = _deck_tree(tree, "cdj2000nxs")
     app_cmd = ["python", "app/virtual_deck.py", "--model", m.app_face, "--panel-port", "40124"]

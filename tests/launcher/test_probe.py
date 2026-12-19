@@ -141,9 +141,9 @@ def test_the_big_endian_main_is_looked_for_where_the_windows_build_puts_it(monke
     monkeypatch.setattr(deck.host, "native", lambda p: p)
     want = "qemu-build-mingw-eb" if m.main_is_eb else "qemu-build-mingw"
     assert os.path.basename(os.path.dirname(deck.main_qemu(Lay(), {}, m))) == want
-    eb = type("M", (), {"main_is_eb": True, "main_arch": "sh4eb"})()
+    eb = type("M", (), {"main_is_eb": True, "main_is_m68k": False, "main_arch": "sh4eb"})()
     assert deck.main_qemu(Lay(), {}, eb).replace("\\", "/").startswith("/c/qemu-build-mingw-eb/")
-    le = type("M", (), {"main_is_eb": False, "main_arch": "sh4"})()
+    le = type("M", (), {"main_is_eb": False, "main_is_m68k": False, "main_arch": "sh4"})()
     assert deck.main_qemu(Lay(), {}, le).replace("\\", "/").startswith("/c/qemu-build-mingw/")
 
 

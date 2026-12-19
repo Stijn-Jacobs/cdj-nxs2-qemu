@@ -11,6 +11,7 @@ firmware numbers.
 | [SH7724](#sh7724-family) | Renesas SH7724 (SH-4A) | CDJ-2000NXS2; XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS | `rig` (NXS2), `deck` |
 | [SH7763](#sh7763-family) | Renesas SH7763 / SH7764 (SH-4A) | CDJ-2000NXS, CDJ-2000, CDJ-900 | `deck` |
 | [SH7263](#sh7263-family) | Renesas SH7263 (SH-2A) | CDJ-850, CDJ-350 | `deck` |
+| [MCF5249](#mcf5249-family) | Freescale ColdFire MCF5249 (m68k) | CDJ-400 | `deck` |
 | [RK3399](#rk3399-family) | Rockchip RK3399 (arm64), Linux 4.4 | XDJ-AZ, CDJ-3000X, CDJ-3000, OPUS-QUAD; CDJ-1500X, on an RK3566 | `vm` |
 | [i.MX6](#imx6-family) | NXP i.MX6 (32-bit ARM), Linux 3.0.35 | XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3, XDJ-XZ, DJS-1000 | `vm` |
 
@@ -119,7 +120,7 @@ whatever MAIN tells the panel to show.
 | part | job | here |
 |---|---|---|
 | Renesas SH7263 (SH-2A, big-endian) | MAIN, booting through Pioneer's own bootloader in the NOR flash | machines `cdj850`, `cdj350` on `qemu-system-sh4eb`; `hw/cdj/boards/cdj850/`, its device models in `xc/` |
-| Freescale DSP56371 | audio DSP, fed PCM over SSI | `boards/cdj850/dsp56300.c`, `dsp56371.c` |
+| Freescale DSP56371 | audio DSP, fed PCM over SSI | the core in `hw/cdj/common/dsp56300*.c` (shared with the CDJ-400), `boards/cdj850/dsp56371.c` |
 | panel CPU (IC1007 on the CDJ-850, IC501 on the CDJ-350) | keys, jog, faders, the DATA and JOG fluorescent displays | `boards/cdj850/xc/panel_peer.c`; the CDJ-350's own in `hw/cdj/boards/cdj350/panel.c` |
 
 The update is the flash image itself, not S-record sections: setup lays it
@@ -128,6 +129,31 @@ real unit does. The CDJ-350 is the CDJ-850's MAIN board with its own panel CPU,
 so its machine is the same board with the CDJ-350's panel. Neither player has
 Pro DJ Link. Setup builds only the big-endian emulator for them; the DSP56371
 runs inside the machine and needs no DSP module.
+
+<a id="mcf5249-family"></a>
+
+## MCF5249 family
+
+The CDJ-400 is not an SH player. Its MAIN is a Freescale ColdFire MCF5249
+running Express Logic's ThreadX, with the CDJ-850's DSP56371 beside it and a
+Spartan-3 FPGA between MAIN, the panel and the DSP's audio input. Like the
+SH7263 players it has no display processor: the panel CPU drives the
+fluorescent display from the 114-byte frame MAIN sends it.
+
+| part | job | here |
+|---|---|---|
+| Freescale MCF5249 (ColdFire V2) | MAIN, booting from its 2 MB NOR flash | machine `cdj400` on `qemu-system-m68k` (`./build.sh m68k`), the `m5249` CPU in `patches/`; `hw/cdj/boards/cdj400/mcf5249.c` |
+| Freescale DSP56371 | audio DSP, booted and commanded over SHI from MAIN's QSPI | the shared core in `hw/cdj/common/dsp56300*.c`; the CDJ-400's wiring in `boards/cdj400/dsp_shi.c` |
+| Xilinx XC3S50 FPGA | the panel link and the 44.1 kHz audio FIFO into the DSP | `boards/cdj400/fpga.c` |
+| TransDimension TD242LP | USB OTG: the USB-A stick (host) and the rear USB-B port (device) | `boards/cdj400/td242lp.c`, the device side through `hw/cdj/common/usbf_host.c` |
+| panel CPU (IC1100) | keys, jog, tempo slider, the VFD and the lamps | the FPGA's panel link; the app draws the VFD from the frame (`players/cdj400/vfd.py`) |
+
+The update (`CDJ400.HEX`) is Intel HEX for the flash. Setup turns it into the
+flash image, and the machine boots from the flash's reset vector, as the real
+unit does. The board is built into its own `qemu-system-m68k` tree, beside the
+SH emulators' (`QEMU_M68K_BUILD`, by default `<QEMU_BUILD>-m68k`). The player
+has no Pro DJ Link and no disc drive here: it plays from the USB stick. More
+detail is in the [CDJ-400 notes](cdj400.md).
 
 <a id="linux-players"></a>
 

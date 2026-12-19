@@ -28,6 +28,16 @@ PRINT_RED = (226, 44, 44)               # red panel print, as REV
 
 
 class FaceArt(ART.Art):
+    # What an art class drawing more of the frame than the common face says
+    # (players/cdj400/art.py): CENTRE_PHASES > 1, the centre turns with the
+    # platter, centre_sprite(live, angle); JOG_RING_SLICE (lo, hi), the bytes
+    # of MAIN's frame jog_ring_sprite(ring bytes) draws the jog's LED ring
+    # from; INDICATORS {name: (byte, mask, ...)}, lamps that are not keys,
+    # drawn lit by indicator_sprite(name) while the frame sets the bit.
+    CENTRE_PHASES = 1
+    JOG_RING_SLICE = None
+    INDICATORS = {}
+
     def __init__(self, scale, face, deck_label):
         super().__init__(scale, deck_label)
         self.face = face

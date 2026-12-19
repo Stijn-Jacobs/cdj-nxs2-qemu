@@ -33,6 +33,14 @@ PANEL_KEY_PORT = 40124
 PANEL_STATE_PORT = 40024
 
 
+def m68k_build_tree(env):
+    """Where ./build.sh m68k puts qemu-system-m68k: QEMU_M68K_BUILD, else
+    beside the SH emulators' tree."""
+    main = nonempty(env, "QEMU_BUILD", "/c/qemu-build-mingw" if host.is_windows()
+                    else os.path.join(host.home(), "qemu-build"))
+    return host.native(nonempty(env, "QEMU_M68K_BUILD", main + "-m68k"))
+
+
 def udp_free(port):
     """True when nothing on this host holds UDP `port` on loopback."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -61,11 +69,14 @@ def main_qemu(lay, env, m):
     """The MAIN emulator: MAIN_QEMU, else the one in QEMU_BUILD. The older
     boards are machines of the same qemu-system-sh4 as the NXS2's MAIN; a
     big-endian MAIN (MODEL_MAIN_ARCH=sh4eb) is one of the display board's
-    qemu-system-sh4eb, in QEMU_EB_BUILD."""
+    qemu-system-sh4eb, in QEMU_EB_BUILD, and a ColdFire MAIN
+    (MODEL_MAIN_ARCH=m68k) one of qemu-system-m68k, in QEMU_M68K_BUILD."""
     if lay.packaged:
         return lay.qemu_binaries()[1 if m.main_is_eb else 0]
     if env.get("MAIN_QEMU"):
         return host.native(env["MAIN_QEMU"])
+    if m.main_is_m68k:
+        return os.path.join(m68k_build_tree(env), "qemu-system-m68k" + host.exe_suffix())
     # The trees build_windows.sh and build.sh make.
     knob, win, unix = (("QEMU_EB_BUILD", "/c/qemu-build-mingw-eb", "qemu-build-eb") if m.main_is_eb
                        else ("QEMU_BUILD", "/c/qemu-build-mingw", "qemu-build"))

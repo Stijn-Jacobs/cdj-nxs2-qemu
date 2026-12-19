@@ -2,7 +2,7 @@
 #include "cdj_common.h"
 #include "exec/icount.h"
 #include "qemu/main-loop.h"
-#include "../dsp56300.h"
+#include "dsp56300.h"
 #include "dmac.h"
 #include "ssi.h"
 #include "trace.h"

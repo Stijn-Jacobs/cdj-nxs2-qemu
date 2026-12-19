@@ -83,6 +83,12 @@ STEPS = {
                              + m.flash_inputs + ["extract/section%s.bin" % m.main_section]),
 }
 
+# Steps that read the update file itself rather than its sections:
+# (model, update files) -> (tool, its arguments relative to <outdir>).
+UPD_STEPS = {
+    "c400_decode": lambda m, upd: ("c400_decode.py", [upd[0], "extract", "--flash", m.main_flash]),
+}
+
 # A Linux player's steps, run as python -m linux.prepare <step> (see
 # linux/prepare.py): (model, update files, key file) -> its arguments.
 LINUX_STEPS = {
@@ -294,8 +300,8 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
                     argv = py + ["-m", "linux.prepare", name] + LINUX_STEPS[name](m, upd_files, key)
                     env = dict(os.environ, PYTHONPATH=os.pathsep.join(
                         p for p in (Layout().emu, os.environ.get("PYTHONPATH")) if p))
-                elif name in STEPS:
-                    tool, args = STEPS[name](m)
+                elif name in STEPS or name in UPD_STEPS:
+                    tool, args = STEPS[name](m) if name in STEPS else UPD_STEPS[name](m, upd_files)
                     argv = py + [os.path.join(tools, tool)] + [str(a) for a in args]
                 else:
                     raise FirmwareError("models/%s.conf: unknown step '%s'" % (m.id, name))

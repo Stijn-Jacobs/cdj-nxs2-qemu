@@ -1,8 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "dsp56300_core.h"
-#include "xc/intc.h"
-#include "xc/port.h"
-#include "xc/trace.h"
 
 
 static inline int64_t sext56(uint64_t v)
@@ -60,7 +57,7 @@ static void dsp_flush_irq7_bql(Dsp56300 *d)
         d->irq7_head = (d->irq7_head + 1) % ARRAY_SIZE(d->irq7_q);
         d->irq7_count--;
         qemu_mutex_unlock(&d->irq_lock);
-        cdj850_intc_set_pin(7, lvl != 0);
+        dsp_set_dspdreq(d, lvl != 0);
     }
 }
 
@@ -72,7 +69,7 @@ void dsp_irq_bh(void *opaque)
 
 static void update_pedr_dspdreq(Dsp56300 *d)
 {
-    /* Port E bit 4 (PE4) = DSPDREQ -> MAIN IRQ7 when configured as GPIO out */
+    /* Port E bit 4 (PE4) drives the board's DSPDREQ as a GPIO output. */
     uint32_t pedr = d->y_io[YIO_PEDR];
     uint32_t peddr = d->y_io[YIO_PEDDR];
     uint32_t pecr = d->y_io[YIO_PECR];
@@ -81,8 +78,8 @@ static void update_pedr_dspdreq(Dsp56300 *d)
         bool lvl = (pedr & (1u << 4)) != 0;
         if (d->dspdreq_pin != lvl) {
             if (d->debug_enabled) {
-                info_report("cdj850-dsp: DSPDREQ=%d at P:%06x (%" PRIu64 " ms)",
-                            lvl, d->pc, cdj850_vms());
+                info_report("%s: DSPDREQ=%d at P:%06x (%" PRIu64 " ms)",
+                            dsp_label(d), lvl, d->pc, dsp_vms(d));
             }
             d->dspdreq_pin = lvl;
             /* Let MAIN observe the GPIO edge before another interpreter burst. */
@@ -101,10 +98,10 @@ static void update_pedr_dspdreq(Dsp56300 *d)
                 if (d->threaded) {
                     dsp_flush_irq7_bql(d);
                 }
-                cdj850_intc_set_pin(7, lvl);
+                dsp_set_dspdreq(d, lvl);
             }
 #else
-            cdj850_intc_set_pin(7, lvl);
+            dsp_set_dspdreq(d, lvl);
 #endif
         }
     }
@@ -181,8 +178,8 @@ static void io_write_x(Dsp56300 *d, uint32_t addr, uint32_t val)
     case XIO_HTX:
         if (d->debug_enabled && d->shi_tx_logged < 40 &&
             (!d->shi_tx_logged || d->shi_last_tx != val)) {
-            info_report("cdj850-dsp: SHI TX 0x%06x at P:%06x (%" PRIu64 " ms)",
-                        val, d->pc, cdj850_vms());
+            info_report("%s: SHI TX 0x%06x at P:%06x (%" PRIu64 " ms)",
+                        dsp_label(d), val, d->pc, dsp_vms(d));
             d->shi_last_tx = val;
             d->shi_tx_logged++;
         }
@@ -215,19 +212,27 @@ uint32_t io_read_y(Dsp56300 *d, uint32_t addr)
         return 0;
     }
     if (off == YIO_PDRF) {
-        /* Service manual 10.2/10.4: MAIN PF16 (PFDRH bit 0) -> PLAY -> DSP PF10.
-         * PF0..9 are outputs (PRRF = 0x3ff); PF10 is the PLAY input.
+        /*
+         * PF10 is the PLAY input; PF0..9 are outputs (PRRF = 0x3ff). A board
+         * can say how PLAY is driven (is_play_held); otherwise it follows
+         * MAIN's port bit mirrored into main_pfdr: on the CDJ-850 (service
+         * manual 10.2/10.4) MAIN PF16, PFDRH bit 0, unless $CDJ_DSP56K_PLAY_PF
+         * (or the older $CDJ850_DSP_PLAY_PF) picks another.
          */
+        bool play;
+
+        if (d->ops.is_play_held) {
+            play = d->ops.is_play_held(d->ops.opaque);
+        } else {
 #ifdef DSP_TEST_COMMON
-        bool play = d->play_pf_override
-            ? ((cdj850_port_pfdrl() & (1u << d->play_pf_bit)) != 0)
-            : ((cdj850_port_pfdrh() & 1u) != 0);
+            uint32_t pf = d->main_pfdr;
 #else
-        uint32_t pf = qatomic_read(&d->main_pfdr);
-        bool play = d->play_pf_override
-            ? ((pf & (1u << d->play_pf_bit)) != 0)
-            : (((pf >> 16) & 1u) != 0);
+            uint32_t pf = qatomic_read(&d->main_pfdr);
 #endif
+            play = d->play_pf_override
+                ? ((pf & (1u << d->play_pf_bit)) != 0)
+                : (((pf >> 16) & 1u) != 0);
+        }
 
         return (d->y_io[off] & ~(1u << 10)) | (play ? 1u << 10 : 0);
     }
@@ -1905,8 +1910,8 @@ step_one_cold(Dsp56300 *d, const DspInsn *ins, uint32_t pc, uint32_t *next_pc_ou
             next_pc = (la + 1) & DSP_MASK24;
         } else {
             if (d->debug_enabled) {
-                info_report("cdj850-dsp: DO at P:%06x op=0x%06x cnt=%u la=0x%06x",
-                            pc, mem_read_p(d, pc), cnt, la);
+                info_report("%s: DO at P:%06x op=0x%06x cnt=%u la=0x%06x",
+                            dsp_label(d), pc, mem_read_p(d, pc), cnt, la);
             }
             stack_push(d, d->la, d->lc);
             stack_push(d, pc + 2, d->sr);
@@ -2269,8 +2274,8 @@ step_one_cold(Dsp56300 *d, const DspInsn *ins, uint32_t pc, uint32_t *next_pc_ou
     default:
         if (d->unimp_logged < 20) {
             d->unimp_logged++;
-            info_report("cdj850-dsp: unimplemented op 0x%06x at P:%06x",
-                        mem_read_p(d, pc), pc);
+            info_report("%s: unimplemented op 0x%06x at P:%06x",
+                        dsp_label(d), mem_read_p(d, pc), pc);
         }
         break;
     }
@@ -2327,9 +2332,9 @@ dsp_icache_decode(Dsp56300 *d, uint32_t pc, uint32_t op)
     if (__builtin_expect(pc >= 0x1000u && pc != DSP_BOOT_ROM &&
                          !d->unimp_logged, 0)) {
         d->unimp_logged = 1;
-        info_report("cdj850-dsp: WILD PC P:%06x (op=0x%06x, sp=0x%x, "
+        info_report("%s: WILD PC P:%06x (op=0x%06x, sp=0x%x, "
                     "sr=0x%06x, la=0x%06x, lc=0x%x)",
-                    pc, op, d->sp, d->sr, d->la, d->lc);
+                    dsp_label(d), pc, op, d->sp, d->sr, d->la, d->lc);
     }
     dsp_decode_insn(slot, pc, op);
     return slot;
@@ -2742,7 +2747,11 @@ lbl_PAR_CLASS1: {
 lbl_NOP:
     if (__builtin_expect(pc == d->idle_pc && d->idle_pc, 0)) {
         if (dsp_idle_pass(d) && idle_budget && dsp_at_pass_count(d, pc)) {
-            budget -= dsp_idle_skip(d, budget - 1, idle_budget - budget);
+            unsigned skipped = dsp_idle_skip(d, budget - 1,
+                                             idle_budget - budget);
+
+            budget -= skipped;
+            d->rt_skipped += skipped;
         }
         idle_budget = budget;
     }

@@ -16,7 +16,7 @@
 #               players' qemu-system-aarch64, about 1 GB more.
 #   SKIP_PATCH_REGEN
 #               on by default, so a Windows build does not rewrite patches/.
-#   usage: scripts/build/build_windows.sh [main|eb|both|vm]     (default: both)
+#   usage: scripts/build/build_windows.sh [main|eb|both|vm|m68k]     (default: both)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -26,6 +26,7 @@ export PATH="/mingw64/bin:$PATH"
 export QEMU_BUILD="${QEMU_BUILD:-/c/qemu-build-mingw}"
 export QEMU_EB_BUILD="${QEMU_EB_BUILD:-/c/qemu-build-mingw-eb}"
 export QEMU_VM_BUILD="${QEMU_VM_BUILD:-/c/qemu-build-mingw-vm}"
+export QEMU_M68K_BUILD="${QEMU_M68K_BUILD:-$QEMU_BUILD-m68k}"
 export SKIP_PATCH_REGEN="${SKIP_PATCH_REGEN:-1}"
 
 missing=""
@@ -46,8 +47,8 @@ fi
 echo "gcc:      $(gcc -dumpversion)  ($(command -v gcc))"
 echo "glib:     $(pkg-config --modversion glib-2.0)"
 echo "gtk3:     $(pkg-config --modversion gtk+-3.0 2>/dev/null || echo 'ABSENT -- no window')"
-echo "build:    $QEMU_BUILD  (eb: $QEMU_EB_BUILD, vm: $QEMU_VM_BUILD)"
-mkdir -p "$(dirname "$QEMU_BUILD")" "$(dirname "$QEMU_EB_BUILD")" "$(dirname "$QEMU_VM_BUILD")"
+echo "build:    $QEMU_BUILD  (eb: $QEMU_EB_BUILD, vm: $QEMU_VM_BUILD, m68k: $QEMU_M68K_BUILD)"
+mkdir -p "$(dirname "$QEMU_BUILD")" "$(dirname "$QEMU_EB_BUILD")" "$(dirname "$QEMU_VM_BUILD")" "$(dirname "$QEMU_M68K_BUILD")"
 df -h "$(dirname "$QEMU_BUILD")" | tail -1
 
 # A cross-drive build otherwise dies deep in the build with a ValueError from
@@ -57,6 +58,7 @@ case "$WHICH" in
     main) dirs=("$QEMU_BUILD") ;;
     eb)   dirs=("$QEMU_EB_BUILD") ;;
     vm)   dirs=("$QEMU_VM_BUILD") ;;
+    m68k) dirs=("$QEMU_M68K_BUILD") ;;
     *)    dirs=("$QEMU_BUILD" "$QEMU_EB_BUILD") ;;
 esac
 for d in "${dirs[@]}"; do
@@ -74,5 +76,6 @@ case "$WHICH" in
     eb)   bash "$HERE/build_display.sh" ;;
     both) bash "$HERE/build_main.sh" && bash "$HERE/build_display.sh" ;;
     vm)   bash "$HERE/build_main.sh" vm ;;
-    *)    echo "usage: $0 [main|eb|both|vm]" >&2; exit 2 ;;
+    m68k) bash "$HERE/build_main.sh" m68k ;;
+    *)    echo "usage: $0 [main|eb|both|vm|m68k]" >&2; exit 2 ;;
 esac
