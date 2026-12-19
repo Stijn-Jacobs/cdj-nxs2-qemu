@@ -188,6 +188,7 @@ typedef struct Sh7724Deck {
     int auth_iic;               /* IIC channel of the auth chip, or -1 */
     bool scif0_irq;             /* console on SCIF0 is interrupt driven */
     uint32_t dsp_timer_hz;      /* the DSP's Timer64P0 clock, 0 for 16.9344 MHz */
+    uint32_t dsp_sdram;         /* the DSP's SDRAM in bytes, 0 for 64 MiB */
 } Sh7724Deck;
 
 /*
@@ -245,6 +246,9 @@ static void sh7724_deck_init(MachineState *machine, const Sh7724Deck *deck)
     }
 
     /* The DSP's host port is on area 6, four registers 256 KiB apart. */
+    if (deck->dsp_sdram) {
+        cdj_c6747_set_sdram_size(deck->dsp_sdram);
+    }
     dsp = cdj_c6747_init(sysmem, CDJ_AREA6_PHYS);
     if (deck->dsp_timer_hz) {
         cdj_c6747_set_timer_clock(deck->dsp_timer_hz);
@@ -351,6 +355,9 @@ static const Sh7724Deck xdj700_deck = {
     .pnl_frame = 32,
     .touch_screen = true,
     .auth_iic = 0,
+    /* fw 1.15 sets EMIFB SDCR 0x00814621 and clears 32 MiB from
+     * 0xC0000000: half the XDJ-1000MK2's, so 0xC2000000 is 0xC0000000 */
+    .dsp_sdram = 32 * MiB,
 };
 
 static const Sh7724Deck xdj1000mk2_deck = {

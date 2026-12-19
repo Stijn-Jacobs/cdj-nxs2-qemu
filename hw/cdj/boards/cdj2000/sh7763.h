@@ -64,6 +64,9 @@ const CdjDspWires *cdj_c6747_init(MemoryRegion *sysmem, hwaddr hpi_base);
 /* The clock of the DSP's Timer64P0 where the board's differs from the
  * CDJ-2000NXS's 16.9344 MHz. */
 void cdj_c6747_set_timer_clock(uint32_t hz);
+/* The DSP's SDRAM where the board's differs from 64 MiB: 32 MiB, shown
+ * again above itself at 0xC2000000. Before cdj_c6747_init. */
+void cdj_c6747_set_sdram_size(uint32_t bytes);
 /* Called with every word MAIN reads ('R') or writes ('W') through the
  * C6747's host port data register, and the DSP address it went to. */
 typedef void CdjHpiWatch(char kind, uint32_t addr, uint32_t val);
