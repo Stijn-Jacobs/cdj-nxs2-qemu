@@ -3,10 +3,7 @@
  "track": 1,
  "frames": 12,
  "marker": 24,
- "key_bits": {
-  "track_rev": "0x12:0x01",
-  "track_fwd": "0x12:0x02"
- },
+ "key_bits": {"track_rev": "0x12:0x01", "track_fwd": "0x12:0x02"},
  "regions": {
   "tempo": [505, 345, 622, 385],
   "track": [110, 340, 175, 385]
@@ -19,6 +16,10 @@
   {"name": "play from cue", "press": "play_pause", "expect": ["moves"]},
   {"name": "tempo slider", "slide": 0.1, "expect": ["changes:tempo"]},
   {"name": "tempo centre", "slide": 0.5, "expect": ["restores:tempo@cue"]},
+  {"name": "jog pause", "press": "play_pause", "expect": ["stops"]},
+  {"name": "jog forward", "jog": 15, "jog_s": 4, "expect": ["moves"], "move_px": 4},
+  {"name": "jog back", "jog": -15, "jog_s": 2, "expect": ["back"], "back_px": 3},
+  {"name": "jog play", "press": "play_pause", "expect": ["moves"]},
   {"name": "loop in", "press": "loop_in", "expect": ["moves"], "move_px": 8},
   {"name": "loop out", "press": "loop_out", "expect": ["back"]},
   {"name": "loop exit", "press": "reloop_exit", "expect": ["moves"], "move_px": 16},

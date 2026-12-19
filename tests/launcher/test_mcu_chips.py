@@ -37,6 +37,8 @@ def _built(monkeypatch, tmp_path, m, env):
     monkeypatch.setattr(mixer_dsp, "pick_tcp_port", lambda p: p)
     monkeypatch.setattr(vm, "has_mcu_machine", lambda qemu, env, chip: True)
     monkeypatch.setattr(vm.os, "cpu_count", lambda: 4)
+    monkeypatch.setattr(vm.host, "exe_suffix", lambda: "")
+    env = dict(env, QEMU_EB_BUILD=str(tmp_path / "qemu-build-eb"))
     monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
     for row in m.mcus:
         (tmp_path / row.image.rsplit("/", 1)[-1]).write_bytes(b"")

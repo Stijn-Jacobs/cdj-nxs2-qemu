@@ -37,6 +37,13 @@ def test_the_first_deck_is_named_as_before(tree):
     assert env["CDJ_ETHER_MAC"] == "02:00:00:00:00:01"
 
 
+def test_a_run_can_name_its_own_serial_log(tree, tmp_path):
+    m = model.load("xdj1000mk2")
+    own = str(tmp_path / "run" / "serial.log")
+    argv, _env = deck.command(tree, m, dict(QEMU, CDJ_SERIAL_LOG=own))
+    assert _arg(argv, "-serial") == "file:" + host.native(own)
+
+
 def test_each_deck_has_its_own_log_window_panel_port_and_mac(tree):
     m = model.load("xdj1000mk2")
     shared = dict(QEMU, DJLINK="1", CDJ_PANEL_KEYSOCK="40124")

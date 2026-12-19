@@ -214,14 +214,15 @@ def test_the_deck_lamps_go_back_when_they_change(az):
 
 
 def test_the_mixer_lamps_go_back_with_both_decks(runner):
-    # The XDJ-RX3's mixer lamps (byte 0x13) and pad LEDs (0x2c..0x5f) are not
-    # in either deck's 4-byte block: its row adds both to the end of each.
+    # The XDJ-RX3's mixer lamps (byte 0x13) are not in either deck's 4-byte
+    # block: its row adds them to the end of each, then the pad LEDs, which come
+    # from another unit's frame and read zero until that unit has sent one.
     row = image.standin_table(image.family_dir("imx6-pdj"), ["subucom_eup_rx3"]).splitlines()[0]
     sent = bytearray(0x64)
-    sent[0x01], sent[0x05], sent[0x13], sent[0x2c] = 0x40, 0x20, 0x40, 0x01
+    sent[0x01], sent[0x05], sent[0x13] = 0x40, 0x20, 0x40
     out = subprocess.run([runner], input="row %s\nopen 0\ntx 0 %s\n" % (row, sent.hex()), capture_output=True,
                          text=True, check=True).stdout.splitlines()
-    shared = sent[0x13:0x14] + sent[0x2c:0x60]
+    shared = sent[0x13:0x14] + bytes(0x30)
     assert out == ["rx31 state pnl " + (sent[0:4] + shared).hex(), "rx32 state pnl " + (sent[4:8] + shared).hex()]
 
 

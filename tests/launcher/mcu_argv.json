@@ -445,7 +445,7 @@
    [
     "cdj.mixer",
     [
-     "C:/qemu-build-eb-mingw/qemu-system-sh4eb.exe",
+     "{dir}/qemu-build-eb/qemu-system-sh4eb",
      "-M",
      "sh7269mixer",
      "-kernel",

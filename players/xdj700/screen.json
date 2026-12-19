@@ -4,5 +4,6 @@
   "remain": [290, 360, 470, 400],
   "marker": 20,
   "loaded_view": true,
+  "ready": {"box": [0, 0, 120, 80], "min": 900},
   "note": "The XDJ touch screen: overview at the bottom left, REMAIN beside TRACK."
 }

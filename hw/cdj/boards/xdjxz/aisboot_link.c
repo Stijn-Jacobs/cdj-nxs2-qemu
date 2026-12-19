@@ -13,6 +13,12 @@
  *
  * The ready line is the MCU's "DSP ready" input: dsp_ini polls PC5 every
  * 1 ms after the boot (0x1C008B80).
+ *
+ * On the board the boot ROM is powered with the MCU and hears every byte.
+ * Here c6747run may connect after the MCU has started: what the MCU sends
+ * before then waits in pending[] and goes out behind the hello. Dropped, the
+ * reset or the first AIS word would leave dsp_ini polling SCIF7 for an
+ * answer that never comes (0x1C0085DC has no timeout).
  */
 #include "sh7269.h"
 #include "chardev/char.h"
@@ -27,6 +33,8 @@ struct AisbootLink {
     qemu_irq ready;
     QEMUBH *flush;
     bool open;
+    bool up;
+    GByteArray *pending;
     unsigned hello_left;
     uint8_t out[AISBOOT_RECORD_MAX];
     unsigned nout;
@@ -41,6 +49,16 @@ static uint8_t bit_reverse(uint8_t b)
     return (b & 0xaa) >> 1 | (b & 0x55) << 1;
 }
 
+/* To the boot ROM, or to pending[] while c6747run is not connected. */
+static void link_write(AisbootLink *s, const uint8_t *buf, unsigned len)
+{
+    if (s->up) {
+        qemu_chr_fe_write_all(&s->chr, buf, len);
+    } else {
+        g_byte_array_append(s->pending, buf, len);
+    }
+}
+
 static void link_flush(void *opaque)
 {
     AisbootLink *s = opaque;
@@ -49,8 +67,8 @@ static void link_flush(void *opaque)
     if (!s->nout) {
         return;
     }
-    qemu_chr_fe_write_all(&s->chr, hdr, 2);
-    qemu_chr_fe_write_all(&s->chr, s->out, s->nout);
+    link_write(s, hdr, 2);
+    link_write(s, s->out, s->nout);
     s->nout = 0;
 }
 
@@ -126,10 +144,14 @@ static void link_event(void *opaque, QEMUChrEvent event)
     AisbootLink *s = opaque;
 
     if (event == CHR_EVENT_OPENED) {
+        s->up = true;
         s->hello_left = 4;
         s->nin = 0;
         qemu_chr_fe_write_all(&s->chr, (const uint8_t *)"AIS1", 4);
+        qemu_chr_fe_write_all(&s->chr, s->pending->data, s->pending->len);
+        g_byte_array_set_size(s->pending, 0);
     } else if (event == CHR_EVENT_CLOSED) {
+        s->up = false;
         s->open = false;
     }
 }
@@ -140,7 +162,7 @@ static void link_reset_pin(void *opaque, int n, int level)
     uint8_t rec[3] = { 'P', 0, !!level };
 
     link_flush(s);
-    qemu_chr_fe_write_all(&s->chr, rec, 3);
+    link_write(s, rec, 3);
 }
 
 qemu_irq aisboot_link_reset_pin(AisbootLink *s)
@@ -156,6 +178,7 @@ AisbootLink *aisboot_link_init(Sh7269Scif *scif, Chardev *chr, qemu_irq ready)
     s->scif = scif;
     s->ready = ready;
     s->flush = qemu_bh_new(link_flush, s);
+    s->pending = g_byte_array_new();
     qemu_chr_fe_init(&s->chr, chr, &error_fatal);
     qemu_chr_fe_set_handlers(&s->chr, link_can_receive, link_receive,
                              link_event, NULL, s, NULL, true);

@@ -47,6 +47,7 @@ import socket
 import string
 import subprocess
 import sys
+import threading
 import time
 
 from . import chain, host, screen, wavcheck
@@ -239,9 +240,12 @@ STEP_DEFAULTS = {
     "within_s": 30,     # the bound for a step (or three of its holds, if longer); it passes as soon as its
                         # condition is seen
     "poll_s": 0.3,      # the pause between two looks at the screen
+    "jog_s": 2.0,       # a "jog" control turns the platter this long
+    "near_px": 6,       # "near": the playhead came within this many pixels of the mark
+    "rate_ratio": 1.3,  # "faster" / "slower": the playhead's speed against its speed before the steps
     "blink": False,     # the playhead blinks: a look that does not show it says nothing about where it is
 }
-CONDITIONS = ("moves", "stops", "returns", "back", "changes", "restores")
+CONDITIONS = ("moves", "stops", "returns", "back", "changes", "restores", "faster", "slower", "near")
 
 
 def held(seen, at, q):
@@ -270,6 +274,10 @@ def condition(cond, before, seen, marks, q):
       stops              it held still for window_s
       returns:<mark>     it holds within tol_px of where it was at <mark>
       back               it jumped back_px behind its furthest point
+      near:<mark>        it came within near_px of where it was at <mark> (the look before the control was
+                         further away)
+      faster / slower    over the looks it moved rate_ratio times faster / slower than q["rate"], the
+                         px a second it moved at before the steps (at least three looks)
       changes:<region>   the region's digest changed and kept its new value for two looks
       restores:<region>@<mark>   it is back to its digest at <mark>, for two looks
     """
@@ -288,6 +296,15 @@ def condition(cond, before, seen, marks, q):
                 return True
             peak = max(peak, x)
         return False
+    if kind == "near":
+        return abs(before["x"] - marks[arg]["x"]) > q["near_px"] and any(
+            0 <= o["x"] and abs(o["x"] - marks[arg]["x"]) <= q["near_px"] for o in seen)
+    if kind in ("faster", "slower"):
+        run = [o for o in seen if o["x"] >= 0]
+        if len(run) < 3 or run[-1]["t"] <= run[0]["t"]:
+            return False
+        ratio = (run[-1]["x"] - run[0]["x"]) / (run[-1]["t"] - run[0]["t"]) / q["rate"]
+        return ratio >= q["rate_ratio"] if kind == "faster" else ratio <= 1 / q["rate_ratio"]
     if kind in ("changes", "restores"):
         region, _, mark = arg.partition("@")
         sigs = [o["sigs"].get(region) for o in seen]
@@ -295,6 +312,15 @@ def condition(cond, before, seen, marks, q):
             return False
         return sigs[-1] != before["sigs"].get(region) if kind == "changes" else sigs[-1] == marks[mark]["sigs"].get(region)
     raise ValueError("unknown condition %r" % cond)
+
+
+def watched_rate(seen):
+    """px a second the playhead moved over the looks of a step (at least three
+    that show it, going forward), or None."""
+    run = [o for o in seen if o["x"] >= 0]
+    if len(run) < 3 or run[-1]["t"] <= run[0]["t"] or run[-1]["x"] <= run[0]["x"]:
+        return None
+    return (run[-1]["x"] - run[0]["x"]) / (run[-1]["t"] - run[0]["t"])
 
 
 def track(seen):
@@ -316,7 +342,10 @@ def run_functions(steps, look, act, knobs, now=time.time, nap=time.sleep):
     """Run the steps on a loaded, playing deck: [{"step", "result", "s",
     "detail"}], result pass, FAIL or "not run". look() is the screen now
     (observe's dict) or None, act(step) works the step's control. The
-    playhead's rate before the first step sets how long a hold must last."""
+    playhead's rate before the first step sets how long a hold must last, and
+    is measured again over each step that is only watched. A step named in
+    knobs["without"] is run without its control and passes when its
+    conditions are never met: the control a step has to fail on."""
     q0 = dict(STEP_DEFAULTS, **{k: v for k, v in knobs.items() if k in STEP_DEFAULTS})
     out = []
     t0, first, o = now(), None, None
@@ -336,24 +365,26 @@ def run_functions(steps, look, act, knobs, now=time.time, nap=time.sleep):
     before, marks = o, {}
     for n, step in enumerate(steps):
         q = dict(q0, **{k: v for k, v in step.items() if k in STEP_DEFAULTS})
+        q["rate"] = rate
         q["window_s"] = max(q["still_s"], (q["tol_px"] + q["move_px"]) / rate)
         # A deck far below real time (no DSP module) needs longer to show anything.
         bound = max(q["within_s"], 3 * q["window_s"])
         t = now()
-        act(step)
+        absent = step["name"] in knobs.get("without", ())
+        if not absent:
+            act(step)
         seen = []
         while True:
             nap(q["poll_s"])
             o = look()
             if o:
                 seen.append(o)
-            if seen and all(condition(c, before, seen, marks, q) for c in step["expect"]):
-                ok = True
+            met = bool(seen) and all(condition(c, before, seen, marks, q) for c in step["expect"])
+            if met or now() - t > bound:
+                ok = met != absent
                 break
-            if now() - t > bound:
-                ok = False
-                break
-        out.append({"step": step["name"], "result": "pass" if ok else "FAIL", "s": round(now() - t, 1),
+        out.append({"step": step["name"], "result": ("control" if absent else "pass") if ok else "FAIL",
+                    "s": round(now() - t, 1),
                     "detail": "x %s -> %s" % (before["x"], track(seen)),
                     "looks": [[round(o["t"] - t, 1), o["x"]] + sorted(o["sigs"].items())
                               for o in seen]})
@@ -363,6 +394,8 @@ def run_functions(steps, look, act, knobs, now=time.time, nap=time.sleep):
         if step.get("mark"):
             marks[step["mark"]] = seen[-1]
         before = seen[-1]
+        if not any(k in step for k in ("press", "slide", "tap", "jog")):
+            rate = watched_rate(seen) or rate
     return out
 
 
@@ -398,10 +431,21 @@ def actor(m, send, fn):
     slider to a position 0..1 (the 16-bit word at report byte "slider" and
     its centre reference after it, as the app's WordSlider sends), or "tap"
     the touch screen at [x, y]; a step with none of them only waits. A press
-    uses fn["key_bits"]'s bit for its action when the player has one there."""
+    uses fn["key_bits"]'s bit for its action when the player has one there.
+    A "jog" turns the platter at that many times nominal speed (negative:
+    back) for jog_s seconds, from a thread, so the looks run through the turn."""
     A = _actions()
+    platter, turning = [None], []
+
+    def stop_turn():
+        """End the turn the last jog step started, so two never run at once."""
+        for thread, stop in turning:
+            stop.set()
+            thread.join()
+        turning.clear()
 
     def act(step):
+        stop_turn()
         hold = step.get("hold_s", fn.get("hold_s", STEP_DEFAULTS["hold_s"]))
         if "press" in step:
             a = A.resolve(press_name(step["press"], fn.get("key_bits", {})), model=m.id)
@@ -416,7 +460,44 @@ def actor(m, send, fn):
         elif "tap" in step:
             x, y = step["tap"]
             send("%d:%d:%d:tap" % (x, y, hold * 1000))
+        elif "jog" in step:
+            seconds = step.get("jog_s", fn.get("jog_s", STEP_DEFAULTS["jog_s"]))
+            if platter[0] is None:
+                # one platter for the deck: its position counter goes on from where the last turn left it
+                platter[0] = A.resolve("jog", model=m.id).platter()
+            stop = threading.Event()
+            thread = threading.Thread(target=turn_jog, args=(platter[0], send, step["jog"], seconds, stop), daemon=True)
+            turning.append((thread, stop))
+            thread.start()
     return act
+
+
+def turn_jog(platter, send, speed, seconds, stop=None, now=time.monotonic, nap=time.sleep):
+    """Turn a deck's platter for `seconds` at `speed` times its nominal speed,
+    forward when positive and back when negative, the way the app's jog does:
+    ticks at a steady 10 ms into the platter's own datagrams, then until it
+    reads as stopped. `stop`, an Event, ends the turn early."""
+    t0 = last = now()
+    carry = 0.0
+    sign = 1 if speed >= 0 else -1
+    while now() - t0 < seconds and not (stop and stop.is_set()):
+        t = now()
+        carry += abs(speed) * platter.nominal_tps * (t - last)
+        last = t
+        whole = int(carry)
+        if whole:
+            carry -= whole
+            platter.tick(sign * whole, t)
+        for datagram in platter.datagrams(t):
+            send(datagram)
+        nap(0.01)
+    while True:
+        nap(0.02)
+        out = platter.datagrams(now())
+        for datagram in out:
+            send(datagram)
+        if not platter.moving:
+            return
 
 
 def function_view(m, fn):
@@ -609,6 +690,14 @@ def _scripts(lay):
 # Seconds a deck may take from its load keys to the player view.
 LOAD_WAIT_S = 90
 
+# A deck whose screen.json has a "ready" box is waited for as long as its
+# screen keeps changing (its WAIT hourglass turns), up to READY_LIMIT times its
+# MODEL_IDLE_S, the idle the same deck needs on an unloaded host: a starved
+# host has held that screen for over ten times the idle. A screen that stays
+# the same for READY_STILL times the idle is a deck that is not coming up.
+READY_LIMIT = 30
+READY_STILL = 15
+
 
 def player_view(path, model_id):
     """True when the frame at path shows the player view, told by the playhead
@@ -629,6 +718,21 @@ def player_view(path, model_id):
         return False
     best, _x = marker_column(img, view.get("head") or view["wave"], lit)
     return best >= view["marker"]
+
+
+def deck_ready(path, model_id):
+    """True when the frame at path shows the deck up and taking keys, told by
+    screen.json's "ready" box: the power-on screen leaves it undrawn and the
+    deck's idle screen draws at least "min" pixels in it. A key pressed
+    before that is lost, and the deck then sits on its WAIT screen for good.
+    False for a frame of another size than the screen map's, or when the map
+    has no "ready"."""
+    view = screen.load(model_id) or {}
+    ready = view.get("ready")
+    img = read_ppm(path)
+    if not ready or not img or not size_fits(img, view):
+        return False
+    return lit_pixels(img, ready["box"], view.get("lit", False)) >= ready["min"]
 
 
 def lit_pixels(img, box, lit=False):
@@ -679,10 +783,11 @@ def qemu_fate(q, log_path):
 
 def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, functions=None, app=None):
     """A one-board deck (MODEL_LAUNCH=deck) booted cold on the stick: wait
-    MODEL_IDLE_S, press MODEL_LOAD_STEPS (without their closing wait), take a
-    screendump every 2 s until the player view is up, then film nframes one a
-    second. Its audio always goes to <rundir>/audio.wav. Returns (frames,
-    run facts, error lines, cleanup)."""
+    until its screen shows it ready (screen.json "ready"; MODEL_IDLE_S
+    seconds when the map has none), press MODEL_LOAD_STEPS (without their
+    closing wait), take a screendump every 2 s until the player view is up,
+    then film nframes one a second. Its audio always goes to
+    <rundir>/audio.wav. Returns (frames, run facts, error lines, cleanup)."""
     from . import deck as cdj_deck, vm
     monsock, steps = _scripts(lay)
     env = dict(os.environ, CDJ_MODEL=m.id, GUI_DISPLAY="none", CDJ_REPORT="1", SNAPSHOT="",
@@ -694,6 +799,10 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
         cdj_deck.PANEL_KEY_PORT - random.randrange(0, 1000, 8))))
     # Likewise its own MCU link ports, below the defaults.
     env.setdefault("CDJ_MCU_PORT", str(host.pick_tcp_port(vm.MCU_PORT - random.randrange(0, 1000, 8))))
+    # And its own serial log: the QEMU of the run before can still hold the
+    # shared one for a moment after it quits, and this one then exits at once.
+    serial = os.path.join(rundir, "serial.log")
+    env["CDJ_SERIAL_LOG"] = serial
     if app:
         app.prepare(env)
     argv, env = cdj_deck.command(lay, m, env)
@@ -738,7 +847,27 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
             facts["note"] = "the deck's monitor never came up"
             facts["no_screen"] = qemu_fate(q, os.path.join(rundir, "qemu.log"))
             return frames, facts, [], lambda: None
-        chain.sleep(float(m.idle_s or 60))
+        idle = float(m.idle_s or 60)
+        if (screen.load(m.id) or {}).get("ready"):
+            # Keys go in as soon as the idle screen is up, not after a fixed
+            # idle; MODEL_IDLE_S only sets how long a deck may take.
+            t_up = last_change = time.time()
+            ready = seen = None
+            while (time.time() < t_up + idle * READY_LIMIT and time.time() < last_change + idle * READY_STILL
+                   and q.poll() is None and not chain.stop_requested()):
+                path = shot()
+                if path:
+                    if deck_ready(path, m.id):
+                        ready = round(time.time() - t_up, 1)
+                        break
+                    with open(path, "rb") as f:
+                        look = hashlib.md5(f.read()).digest()
+                    if look != seen:
+                        seen, last_change = look, time.time()
+                time.sleep(1)
+            facts["ready_s"] = ready
+        else:
+            chain.sleep(idle)
         # A key pressed before the deck takes keys is lost, and the deck then
         # sits on its empty "Not Loaded." view: press the steps once more.
         loaded = None
@@ -797,10 +926,7 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
         if q.poll() is None:
             q.kill()
     facts["wall_s"] = round(time.time() - t0, 1)
-    serial = os.path.join(lay.logs, cdj_deck.deck_tag(m, 1) + ".log")
     errors = log_errors(serial)
-    if os.path.isfile(serial):
-        shutil.copy(serial, os.path.join(rundir, "serial.log"))
     return frames, facts, errors, lambda: shutil.rmtree(shots, ignore_errors=True)
 
 

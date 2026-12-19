@@ -685,6 +685,10 @@ class Art:
         p.text((x0 + x1) / 2, (y0 + y1) / 2, key.label, key.font, (230, 232, 236),
                bold=True)
 
+    def _k_bare(self, p, key, lit, down):
+        """A key with no look of its own: the push of an encoder that is drawn
+        under it, which stays as it is when the key is held."""
+
     def _k_dome(self, p, key, lit, down):
         cx, cy, r = key.circle
         p.circle(cx, cy, r + 3, fill=(70, 72, 76))

@@ -346,11 +346,18 @@ def test_the_table_lists_each_players_steps_under_it():
     assert lines[-1] == "cdj2000 functions: pause pass 2.1 s, cue set FAIL 30 s, play not run"
 
 
-def test_only_names_a_player_that_is_not_listed():
-    unlisted = [i for i in model.list_models() if not model.load(i).listed]
-    assert unlisted, "every player is listed"
-    assert release_check.players({unlisted[0]}) == [unlisted[0]]
-    assert unlisted[0] not in release_check.players(set())
+def test_only_names_a_player_that_is_not_listed(monkeypatch):
+    hidden = model.list_models()[0]
+    load = model.load
+
+    def load_unlisted(i):
+        m = load(i)
+        if i == hidden:
+            m.listed = False
+        return m
+    monkeypatch.setattr(release_check.cdj_model, "load", load_unlisted)
+    assert release_check.players({hidden}) == [hidden]
+    assert hidden not in release_check.players(set())
     with pytest.raises(SystemExit):
         release_check.players({"nosuchplayer"})
 
@@ -397,3 +404,40 @@ def test_a_start_with_no_screen_carries_what_the_probe_found_out():
     cells = release_check.judge(run(screen_up=False, loaded=False, no_screen="the QEMU exited with code 1"), SPEC)
     assert cells["start"] == ("FAIL", "no screen: the QEMU exited with code 1")
     assert release_check.judge(run(screen_up=False, loaded=False), SPEC)["start"] == ("FAIL", "no screen")
+
+
+def test_near_needs_a_look_close_to_the_mark_after_one_far_from_it():
+    marks = {"cue": look(0, 100)}
+    q = dict(Q, near_px=6)
+    assert probe.condition("near:cue", look(0, 130), [look(1, 105)], marks, q)
+    assert not probe.condition("near:cue", look(0, 130), [look(1, 120)], marks, q)
+    # already there before the control: nothing was done
+    assert not probe.condition("near:cue", look(0, 102), [look(1, 104)], marks, q)
+
+
+def test_a_step_run_without_its_control_passes_only_when_nothing_happens():
+    pause = {"name": "pause", "press": "play_pause", "expect": ["stops"]}
+    play = {"name": "play", "press": "play_pause", "expect": ["moves"]}
+    deck = Deck()
+    out = probe.run_functions([pause, play], deck.look, deck.act, {"within_s": 8, "without": ["play"]}, deck.now, deck.nap)
+    assert [s["result"] for s in out] == ["pass", "control"]
+    # a deck that moves without the control does not pass the control
+    deck = Deck()
+    out = probe.run_functions([dict(play, press="cue")], deck.look, deck.act, {"within_s": 8, "without": ["play"]},
+                              deck.now, deck.nap)
+    assert [s["result"] for s in out] == ["FAIL"]
+    cells = release_check.judge(run(functions=[{"step": "a", "result": "control", "s": 1.0, "detail": ""}]),
+                                dict(SPEC, steps=[play]))
+    assert cells["functions"] == ("pass", "1 steps in 1 s, 1 without their control")
+
+
+def test_a_watched_step_sets_the_rate_the_next_faster_is_judged_against():
+    deck = Deck(rate=3.0)
+    steps = [{"name": "plays", "expect": ["moves"], "move_px": 12},
+             {"name": "bend", "jog": 2, "expect": ["faster"]}]
+
+    def act(step):
+        if "jog" in step:
+            deck.rate = 6.0
+    out = probe.run_functions(steps, deck.look, act, {"within_s": 20}, deck.now, deck.nap)
+    assert [s["result"] for s in out] == ["pass", "pass"]
