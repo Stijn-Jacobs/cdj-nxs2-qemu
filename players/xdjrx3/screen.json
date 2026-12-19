@@ -1,0 +1,7 @@
+{
+  "size": [1280, 800],
+  "wave": [108, 716, 620, 768],
+  "remain": [200, 660, 380, 712],
+  "marker": 20,
+  "note": "Draws the same as the i.MX6 players at 1280x800."
+}

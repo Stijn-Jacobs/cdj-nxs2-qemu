@@ -25,6 +25,10 @@ def _shift(dx, dy):
     return (1, 0, 0, 1, dx, dy)
 
 
+def _colour(rgb):
+    return tuple(rgb) if rgb else None
+
+
 class CDJ400Art(FaceArt):
     """The CDJ-400, drawn from faceplate.svg beside it (svgart.py).
 
@@ -41,54 +45,36 @@ class CDJ400Art(FaceArt):
     JOG_PHASES = 15                     # the grips repeat every 15 degrees
     CENTRE_PHASES = 360                 # the platter + screws turn through the full circle
     CENTRE_CACHE_MAX = 90
-    JOG_RING_SLICE = (108, 114)         # 24 amber-red rotary LEDs, 2 bits each, LSB-first
-    JOG_RING_LEDS = 24
-    JOG_RING_R = 61.35                  # mm, matches #jog-ring in faceplate.svg
     RING_CACHE_MAX = 256
-    RING_LEVEL_RGB = (
-        (205, 58, 26),
-        (242, 102, 38),
-        (255, 162, 82),
-    )
     PRESS = 0.25                        # mm a pressed control sinks
     DARK = (30, 26, 24)                 # what an unlit lamp fades towards
     FADE = 0.62
-    # control -> (colour lit if the file draws it unlit, colour unlit if the file
-    # sets it, glow colour)
-    LAMPS = {
-        "USB": (None, None, (255, 190, 90)),
-        "DISC": (None, None, (190, 235, 90)),
-        "JET / BUBBLE": (None, (0x75, 0x33, 0x31), (255, 133, 89)),
-        "ROLL / TRANS": ((255, 133, 89), None, (255, 133, 89)),
-        "WAH": ((255, 133, 89), None, (255, 133, 89)),
-        "DIRECTION REV": (None, None, (255, 120, 90)),
-        "VINYL MODE": (None, None, (110, 150, 255)),
-        "LOOP IN": (None, None, (255, 205, 90)),
-        "LOOP OUT": (None, None, (255, 205, 90)),
-        "RELOOP / EXIT": (None, None, (255, 205, 90)),
-        "MASTER TEMPO": (None, None, (255, 120, 70)),
-        "CUE": (None, None, (255, 190, 80)),
-        "PLAY/PAUSE": (None, None, (190, 235, 90)),
-    }
-    # Standalone LED indicators (not clickable buttons):
-    # svg id -> (tx byte, mask, lit colour or None, unlit colour or None, glow colour)
-    INDICATORS = {
-        "usb-memory-indicator": (106, 0x04, (255, 195, 95), (0x41, 0x37, 0x38), (255, 180, 80)),
-        "pc-indicator": (106, 0x02, (255, 195, 95), (0x41, 0x37, 0x38), (255, 180, 80)),
-        "beat-loop-indicator": (104, 0x02, None, None, (255, 205, 90)),
-        "disc-in-indicator": (105, 0x20, (190, 235, 90), None, (165, 235, 90)),
-        "jog-touch-top": (104, 0x01, (255, 96, 48), (0x29, 0x1a, 0x19), (255, 72, 32)),
-        "jog-touch-bottom": (106, 0x01, (255, 96, 48), (0x29, 0x1a, 0x19), (255, 72, 32)),
-    }
+
+    # What face.json's `draw` says of this deck: its lamps (a lamp's nodes in
+    # the control's group, the colour it is lit and unlit if the file does not
+    # give it, its glow), its standalone LED indicators (svg id -> (frame
+    # byte, mask, lit, unlit, glow)) and the LED ring of the jog.
 
     def __init__(self, scale, face, deck_label):
         super().__init__(scale, face, deck_label)
         self.SLIDER_CAP = face.slider[3:]
+        draw = face.draw
+        self.LAMPS = {name: (_colour(d.get("lit")), _colour(d.get("unlit")), _colour(d["glow"]))
+                      for name, d in draw["lamps"].items()}
+        self.INDICATORS = {name: (*d["at"], _colour(d.get("lit")), _colour(d.get("unlit")), _colour(d["glow"]))
+                           for name, d in draw["indicators"].items()}
+        self.indicator_jog_box = {name: d["jog_box"] for name, d in draw["indicators"].items() if "jog_box" in d}
+        ring = draw["jog_ring"]
+        self.JOG_RING_SLICE = tuple(ring["bytes"])
+        self.JOG_RING_LEDS = ring["leds"]
+        self.JOG_RING_R, self.JOG_RING_RIM = ring["radius"], ring["rim_radius"]
+        self.RING_LEVEL_RGB = [tuple(c) for c in ring["levels"]]
         self.svg = _faceplate(self.SVG)
         self.k = scale * L_MM                  # pixels a millimetre
         self.ss = 3 if self.k < 4 else 2
         self.controls = self.svg.controls()
-        self.lamps = {name: self._lamp_nodes(name, self.controls[name]) for name in self.LAMPS}
+        self.lamps = {name: self._lamp_nodes(draw["lamps"][name]["nodes"], self.controls[name])
+                      for name in self.LAMPS}
         self.indicator_nodes = {name: self.svg.ids[name] for name in self.INDICATORS}
         self._node_look = {node: self.LAMPS[name][:2]
                            for name, nodes in self.lamps.items() for node in nodes}
@@ -108,16 +94,16 @@ class CDJ400Art(FaceArt):
         self._centre_cache = OrderedDict()
         self._ring_cache = OrderedDict()
 
-    def _lamp_nodes(self, name, group):
-        svg = self.svg
-        rects, circles, texts = svg.find(group, "rect"), svg.find(group, "circle"), svg.find(group, "text")
-        if name in ("JET / BUBBLE", "ROLL / TRANS", "WAH"):
-            return [rects[-1]]
-        if name in ("DIRECTION REV", "VINYL MODE", "USB", "DISC"):
-            return texts
-        if name in ("LOOP IN", "LOOP OUT"):
-            return circles[1:]
-        return circles if name != "RELOOP / EXIT" else circles[-1:]
+    def _lamp_nodes(self, spec, group):
+        """The nodes of a control's group a lamp is: "tag" for all of that
+        element, "tag:a:b" for a slice of them, "tag:-1" for the last."""
+        tag, *bounds = spec.split(":")
+        nodes = self.svg.find(group, tag)
+        if not bounds:
+            return nodes
+        if len(bounds) == 1:
+            return [nodes[int(bounds[0])]]
+        return nodes[slice(*(int(b) if b else None for b in bounds))]
 
     # -- drawing --------------------------------------------------------------
 
@@ -189,8 +175,9 @@ class CDJ400Art(FaceArt):
         return self._sprites["jog", phase]
 
     def jog_ring_sprite(self, ring_bytes):
-        """The 24-LED jog ring for the 6 TX ring bytes (tx[108..113])."""
-        ring_bytes = bytes(ring_bytes or b"")[:6].ljust(6, b"\x00")
+        """The jog's LED ring for the frame bytes of JOG_RING_SLICE, two bits an LED."""
+        size = self.JOG_RING_SLICE[1] - self.JOG_RING_SLICE[0]
+        ring_bytes = bytes(ring_bytes or b"")[:size].ljust(size, b"\x00")
         cached = self._ring_cache.get(ring_bytes)
         if cached is not None:
             self._ring_cache.move_to_end(ring_bytes)
@@ -208,7 +195,7 @@ class CDJ400Art(FaceArt):
             cx_px = (cx * self.scale - x0) * ss
             cy_px = (cy * self.scale - y0) * ss
             r = self.JOG_RING_R * L_MM * self.scale * ss
-            r_in = 61.0 * L_MM * self.scale * ss
+            r_in = self.JOG_RING_RIM * L_MM * self.scale * ss
             glow = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
             core = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
             dg, dc = ImageDraw.Draw(glow), ImageDraw.Draw(core)
@@ -321,12 +308,10 @@ class CDJ400Art(FaceArt):
 
     def _indicator_box(self, name, node):
         pad = 3.0 * L_MM
-        if name == "jog-touch-top":
+        if name in self.indicator_jog_box:
             cx, cy, _ = self.face.jog
-            return (cx - 38 * L_MM, cy - 78 * L_MM, cx + 38 * L_MM, cy - 60 * L_MM)
-        if name == "jog-touch-bottom":
-            cx, cy, _ = self.face.jog
-            return (cx - 38 * L_MM, cy + 60 * L_MM, cx + 38 * L_MM, cy + 78 * L_MM)
+            x0, y0, x1, y1 = self.indicator_jog_box[name]
+            return (cx + x0 * L_MM, cy + y0 * L_MM, cx + x1 * L_MM, cy + y1 * L_MM)
         x = float(node.get("x", 0)) * L_MM
         y = float(node.get("y", 0)) * L_MM
         w = float(node.get("width", 0)) * L_MM

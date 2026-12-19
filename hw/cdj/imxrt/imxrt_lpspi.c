@@ -323,6 +323,8 @@ static void lpspi_init(Object *obj)
 
     memory_region_init_io(&s->mr, obj, &lpspi_ops, s, TYPE_IMXRT_LPSPI,
                           0x4000);
+    /* The eDMA a DER write starts moves the words through TDR and RDR. */
+    s->mr.disable_reentrancy_guard = true;
     sysbus_init_mmio(sbd, &s->mr);
     sysbus_init_irq(sbd, &s->irq);
     qdev_init_gpio_out_named(DEVICE(obj), &s->dma_tx, "dma-tx", 1);

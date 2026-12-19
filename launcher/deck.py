@@ -150,6 +150,12 @@ def patched_flash(lay, m, env, flash, tag):
     return dest, "on"
 
 
+def stick_image(lay, env):
+    """The stick image the deck boots: MEDIA_IMG_SRC, else the one setup made.
+    It is attached as a snapshot, so the image itself is never written."""
+    return nonempty(env, "MEDIA_IMG_SRC", lay.usb_image)
+
+
 def command(lay, m, env, n=1, main=None):
     """(argv, env) of deck n's QEMU. The stick is a snapshot, so the
     firmware's writes to it never reach the image. `main` runs another MAIN
@@ -180,7 +186,7 @@ def command(lay, m, env, n=1, main=None):
     env["MAIN_IMAGE"] = host.native(image)
     argv = [main_qemu(lay, env, m), "-M", m.main_machine, "-name", m.title if n == 1 else "%s %d" % (m.title, n)] + boot + [
             "-serial", "file:" + os.path.join(lay.logs, tag + ".log"),
-            "-drive", "if=none,id=usbstk,file=%s,format=raw,snapshot=on" % host.native(lay.usb_image),
+            "-drive", "if=none,id=usbstk,file=%s,format=raw,snapshot=on" % host.native(stick_image(lay, env)),
             "-device", "usb-storage,drive=usbstk,port=1"]
     notes = []
     display = window_display(deck_display(nonempty(env, "GUI_DISPLAY", "gtk"), n), m.id, notes)
@@ -234,7 +240,7 @@ def plan_snapshot(lay, m, argv, env, n=1):
         raise SystemExit("SNAPSHOT: a saved point of the %s would come back without its display" % m.title)
     if not (m.idle_s and m.load_steps):
         raise SystemExit("SNAPSHOT: models/%s.conf sets no MODEL_IDLE_S and MODEL_LOAD_STEPS to reach a point" % m.id)
-    where = point_dir(lay.tmp, argv, env, lay.usb_image, point)
+    where = point_dir(lay.tmp, argv, env, stick_image(lay, env), point)
     if snapshot.saved(where, ("main.vm",)):
         argv += snapshot.restore_args(where)
         say("starting from the saved '%s' point %s" % (point, host.native(where)))

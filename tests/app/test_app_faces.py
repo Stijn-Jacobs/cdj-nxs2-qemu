@@ -846,7 +846,8 @@ def test_every_console_control_is_inside_it_and_names_an_action_of_its_player(mo
             x0, y0, x1, y1 = c.at[0] - c.at[2], c.at[1] - c.at[2], c.at[0] + c.at[2], c.at[1] + c.at[2]
         assert 0 <= min(x0, x1) and max(x0, x1) <= w and 0 <= min(y0, y1) and max(y0, y1) <= h, c.name
         assert player.resolve(c.action), c.name
-        assert not c.lamp or c.lamp in player.LAMPS, c.name
+        # A lamp the player names but has no byte for yet reads dark.
+        assert not c.lamp or c.lamp in player.LAMPS or c.lamp in getattr(player, "MIXER_LAMP_ROLES", ()), c.name
     assert len({c.name for c in face.controls}) == len(face.controls)
 
 

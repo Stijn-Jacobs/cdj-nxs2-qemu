@@ -35,7 +35,7 @@ $(O)/c6xdis: tools/c6xdis.c $(O)/c66x_decode.o $(O)/c66x_image.o | $(O)
 	$(CC) $(CFLAGS) $^ -o $@
 
 # SoC models, linked when present.
-SOC_SRC = $(wildcard soc_*.c)
+SOC_SRC = $(filter-out soc_uhpi.c,$(wildcard soc_*.c))
 SOC_O   = $(patsubst %.c,$(O)/%.o,$(SOC_SRC))
 
 # The scripted MAIN peer for corpus replay, when present.
@@ -47,7 +47,7 @@ $(O)/c6xrun: c6xrun.c $(CORE_O) $(SOC_O) $(PEER_O) | $(O)
 
 # A C6747-class DSP booted from a TI AIS image (raw, or in gzip'd S-records).
 # Its EDMA3 is the C6747 decks' model.
-$(O)/c6747run: c6747run.c ../boards/cdj2000/dsp_edma3.c $(CORE_O) | $(O)
+$(O)/c6747run: c6747run.c soc_uhpi.c soc_aisboot.c ../boards/cdj2000/dsp_edma3.c $(CORE_O) | $(O)
 	$(CC) $(CFLAGS) -I../boards/cdj2000 $^ -o $@ -lm -lz $(GLIB_LIBS)
 
 # Re-runs a c66x_record_open log with no SoC: the core's benchmark and oracle.
@@ -111,6 +111,14 @@ copy-burst-test:
 c6747-spilink-test: $(O)/c6747run
 	python3 tests/test_c6747_spilink.py $(O) $(TIC6X)
 
+# c6747run's UHPI host, played by a script that boots a three-section program.
+c6747-hpilink-test: $(O)/c6747run
+	python3 tests/test_c6747_hpilink.py $(O) $(TIC6X)
+
+# c6747run's boot ROM, driven by a script that plays the master MCU.
+c6747-aisboot-test: $(O)/c6747run
+	python3 tests/test_c6747_aisboot.py $(O) $(TIC6X)
+
 # A double-precision source read late, interpreted and from a compiled module.
 jit-dpread-test: $(O)/libc66x.so
 	CC="$(CC)" python3 tests/test_jit_dpread.py $(O) $(TIC6X)
@@ -121,4 +129,13 @@ m1: $(O)/c6xdis
 clean:
 	rm -rf $(O)
 
-.PHONY: all m1 core-test ext-test native-test fft-test copy-burst-test jit-dpread-test c6747-spilink-test clean
+# c6747run's -pcmlink lane options, over a program that passes McASP0's words through.
+c6747-pcmlanes-test: $(O)/c6747run
+	python3 tests/test_c6747_pcmlanes.py $(O) $(TIC6X)
+
+# c6747run's -pollskip loop search, over the mixer programs in MIXER_CONT_UCOM_IMAGE
+# and MIXER_BIN_XZ_IMAGE when they are given.
+c6747-pollskip-test: $(O)/c6747run
+	python3 tests/test_c6747_pollskip.py $(O)
+
+.PHONY: all m1 core-test ext-test native-test fft-test copy-burst-test jit-dpread-test c6747-spilink-test c6747-hpilink-test c6747-aisboot-test c6747-pcmlanes-test c6747-pollskip-test clean

@@ -67,6 +67,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../frame_op.h"
 #include "../standin.h"
 
 static uint16_t crc_x25(const uint8_t *p, size_t n)
@@ -123,9 +124,10 @@ static void seal(StandinDev *d)
  *
  * Ops: hold/rel set and clear the bits of val, w8 assigns a byte, add8 adds to
  * one and stops at 0 and 0xff, w10 a 10-bit field (the low byte, then the two
- * low bits of the next), w16 a little-endian word, add16 adds to one, f<mask>
- * (f0x30) writes val into the bits of the mask, shifted down to its lowest set
- * bit, and leaves the rest of the byte, for a selector that shares its byte.
+ * low bits of the next), w16 a little-endian word, add16 adds to one,
+ * add16be adds to a big-endian one, f<mask> (f0x30) writes val into the bits
+ * of the mask, shifted down to its lowest set bit, and leaves the rest of the
+ * byte, for a selector that shares its byte.
  * When the bridge disconnects, the keys it held are
  * released and each unit row's rest= bytes return to their idle values.
  *
@@ -179,56 +181,24 @@ static void set_bit(unsigned unit, unsigned byte, unsigned bit, unsigned on)
     pthread_mutex_unlock(&frame_lock);
 }
 
-/* The mask of an f<mask> op, 0 when op is not one. */
-static unsigned field_mask(const char *op)
-{
-    char *end;
-    unsigned long mask;
-
-    if (op[0] != 'f' || !op[1]) {
-        return 0;
-    }
-    mask = strtoul(op + 1, &end, 0);
-    return *end || mask > 0xff ? 0 : mask;
-}
-
 static void put(unsigned unit, unsigned at, long val, const char *op)
 {
-    unsigned width = strcmp(op, "w10") && strcmp(op, "w16") && strcmp(op, "add16") ? 1 : 2;
+    unsigned width = frame_op_width(op);
 
     if (unit >= PANEL_UNITS || at + width > STANDIN_FRAME_MAX) {
+        return;
+    }
+    if (standin_mixpanel_put(unit, at, val, op)) {
         return;
     }
     pthread_mutex_lock(&frame_lock);
     for (int fd = 0; fd < STANDIN_MAX_FD; fd++) {
         StandinDev *d = standin_devs[fd];
-        uint8_t *f;
 
         if (!d || d->kind != &standin_framelink || d->unit != unit || at + width > d->crc_len) {
             continue;
         }
-        f = d->rx;
-        if (!strcmp(op, "hold")) {
-            f[at] |= val;
-        } else if (!strcmp(op, "rel")) {
-            f[at] &= ~(val & ~latch[unit].unseen[at]);
-        } else if (!strcmp(op, "w8")) {
-            f[at] = val;
-        } else if (!strcmp(op, "add8")) {
-            f[at] = f[at] + val < 0 ? 0 : f[at] + val > 0xff ? 0xff : f[at] + val;
-        } else if (field_mask(op)) {
-            unsigned mask = field_mask(op);
-
-            f[at] = (f[at] & ~mask) | ((val * (mask & -mask)) & mask);
-        } else if (!strcmp(op, "w10")) {
-            f[at] = val & 0xff;
-            f[at + 1] = (f[at + 1] & ~3) | ((val >> 8) & 3);
-        } else {
-            uint16_t v = !strcmp(op, "w16") ? val : (f[at] | f[at + 1] << 8) + val;
-
-            f[at] = v & 0xff;
-            f[at + 1] = v >> 8;
-        }
+        frame_op(d->rx + at, val, op, latch[unit].unseen[at]);
         seal(d);
     }
     if (!strcmp(op, "hold")) {
@@ -295,8 +265,7 @@ static void panel_line(const char *line)
         return;
     }
     if (sscanf(line, "%15s %c%i:%li:%7s", tag, &field, &at, &val, op) != 5 || at < 0 ||
-        (strcmp(op, "hold") && strcmp(op, "rel") && strcmp(op, "w8") && strcmp(op, "add8") &&
-         strcmp(op, "w10") && strcmp(op, "w16") && strcmp(op, "add16") && !field_mask(op))) {
+        !frame_op_known(op)) {
         standin_log("standin panel: bad line '%s'\n", line);
         return;
     }
@@ -683,6 +652,7 @@ static void panel_start(void)
     const StandinRow *row = standin_row("panel");
     pthread_t t;
 
+    standin_mixpanel_start();
     if (row) {
         pthread_create(&t, NULL, panel_thread, (void *)row->path);
         if (keys_load()) {

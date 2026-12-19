@@ -6,6 +6,7 @@
 #include "dsp_shi.h"
 #include "dsp56300.h"
 #include "mcf5249.h"
+#include "qemu/error-report.h"
 
 typedef struct CDJ400DspShiState {
     DeviceState *soc;
@@ -18,7 +19,7 @@ typedef struct CDJ400DspShiState {
     uint64_t boot_bytes;
     uint64_t runtime_xfers;
     uint64_t runtime_bytes;
-    bool log_changes;           /* CDJ400_SHI_LOG: print each new command */
+    bool log_changes;           /* CDJ400_SHI_LOG: print the boot segments and each new command */
     uint8_t last_cmd[6];
 } CDJ400DspShiState;
 
@@ -49,7 +50,6 @@ static bool cdj400_dsp_is_play_held(void *opaque)
 static const Dsp56300BoardOps cdj400_dsp_ops = {
     .label = "cdj400-dsp",
     .voice = "cdj400-dsp-esai0",
-    .vmstate_name = "cdj400-dsp56300",
     .default_idle_pc = 0x0c0d,
     .slot_budget = 384,
     .esai1_rx0_valid = true,
@@ -107,24 +107,24 @@ static void dsp_shi_cs(void *opaque, bool active)
         uint32_t addr = ((uint32_t)d->frame_hdr[3] << 16) |
                         ((uint32_t)d->frame_hdr[4] << 8) |
                         d->frame_hdr[5];
-        fprintf(stderr,
-                "cdj400.dsp_shi: boot seg %u/4 bytes=%u (hdr cnt=0x%06x addr=0x%06x)\n",
-                d->seg_count, d->frame_bytes, cnt, addr);
+        if (d->log_changes) {
+            info_report("cdj400.dsp_shi: boot seg %u/4 bytes=%u (hdr cnt=0x%06x addr=0x%06x)",
+                        d->seg_count, d->frame_bytes, cnt, addr);
+        }
     } else {
         d->runtime_xfers++;
         d->runtime_bytes += d->frame_bytes;
-        if (d->runtime_xfers <= 8) {
-            fprintf(stderr,
-                    "cdj400.dsp_shi: runtime xfer #%" PRIu64 " bytes=%u hdr=%02x %02x %02x\n",
-                    d->runtime_xfers, d->frame_bytes,
-                    d->frame_hdr[0], d->frame_hdr[1], d->frame_hdr[2]);
+        if (d->log_changes && d->runtime_xfers <= 8) {
+            info_report("cdj400.dsp_shi: runtime xfer #%" PRIu64 " bytes=%u hdr=%02x %02x %02x",
+                        d->runtime_xfers, d->frame_bytes,
+                        d->frame_hdr[0], d->frame_hdr[1], d->frame_hdr[2]);
         }
         if (d->log_changes && d->frame_bytes == sizeof(d->frame_hdr) &&
             memcmp(d->last_cmd, d->frame_hdr, sizeof(d->last_cmd))) {
             memcpy(d->last_cmd, d->frame_hdr, sizeof(d->last_cmd));
-            fprintf(stderr, "cdj400.dsp_shi: cmd %02x%02x%02x %02x%02x%02x\n",
-                    d->frame_hdr[0], d->frame_hdr[1], d->frame_hdr[2],
-                    d->frame_hdr[3], d->frame_hdr[4], d->frame_hdr[5]);
+            info_report("cdj400.dsp_shi: cmd %02x%02x%02x %02x%02x%02x",
+                        d->frame_hdr[0], d->frame_hdr[1], d->frame_hdr[2],
+                        d->frame_hdr[3], d->frame_hdr[4], d->frame_hdr[5]);
         }
     }
 }
@@ -164,9 +164,8 @@ void cdj400_dsp_shi_init(DeviceState *soc)
 
 void cdj400_dsp_shi_exit_report(void)
 {
-    fprintf(stderr,
-            "cdj400.dsp_shi: segs=%u boot_bytes=%" PRIu64
-            " runtime_xfers=%" PRIu64 " runtime_bytes=%" PRIu64 "\n",
-            dsp_shi.seg_count, dsp_shi.boot_bytes,
-            dsp_shi.runtime_xfers, dsp_shi.runtime_bytes);
+    info_report("cdj400.dsp_shi: segs=%u boot_bytes=%" PRIu64
+                " runtime_xfers=%" PRIu64 " runtime_bytes=%" PRIu64,
+                dsp_shi.seg_count, dsp_shi.boot_bytes,
+                dsp_shi.runtime_xfers, dsp_shi.runtime_bytes);
 }

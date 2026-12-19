@@ -2,7 +2,7 @@
 """What the scripts under scripts/run/ share now that they run in Python.
 
 Each script there (live.sh, rig.sh, play_real_dsp.sh, instrumented_batch.sh,
-boot_decks.sh, boot_deck.sh, warm_jit.sh) is a shim over a module of this
+boot_decks.sh, boot_deck.sh, warm_jit.sh, probe.sh) is a shim over a module of this
 package with the same name, and they still start each other through those
 shims: callers find and stop a run by its command line
 (pgrep -f 'run/rig.sh <tag> '), so the process tree looks as it did. Without
@@ -19,7 +19,7 @@ from .console import Console
 from .layout import Layout
 
 SCRIPTS = ("live", "live_linked", "rig", "play_real_dsp", "instrumented_batch", "boot_decks",
-           "boot_deck", "warm_jit")
+           "boot_deck", "warm_jit", "probe", "mod_gate", "release_check")
 
 
 def nonempty(env, name, default):

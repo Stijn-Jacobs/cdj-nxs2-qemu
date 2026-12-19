@@ -267,7 +267,7 @@ struct Dsp56300 {
     uint32_t audio_tick;
     int64_t audio_last_ns;      /* virtual time frames were counted up to */
     uint64_t audio_frac;        /* frame fraction, in ns * 44100 units */
-    int64_t debug_next_ns;      /* next CDJ850_DSP_DEBUG status line */
+    int64_t debug_next_ns;      /* next CDJ_DSP56K_DEBUG status line */
     int16_t left_sample;
     bool have_left;
     bool tfs_slot;
@@ -284,7 +284,7 @@ struct Dsp56300 {
      * output. The stopped loop cannot be skipped (it keeps clearing its
      * rings), and at 2048 it runs behind real time on a desktop host, which
      * leaves the host ring short when play starts.
-     * The board's ops can set another; $CDJ850_DSP_IPS overrides. */
+     * The board's ops can set another; $CDJ_DSP56K_IPS overrides. */
     unsigned slot_budget;
     /*
      * The main loop (P:011E..01FB, ~72 instructions when nothing is due) runs
@@ -297,7 +297,7 @@ struct Dsp56300 {
      * that routine's NOP at P:0C4D, leaves A and X:$2C out, and adds the
      * skipped passes to A, so the status is rebuilt as often as on the chip.
      * That is the CDJ-850's program: the board's ops name the PC for its own,
-     * $CDJ850_DSP_IDLE_PC another, and $CDJ850_DSP_IDLE_PC=0 turns it off.
+     * $CDJ_DSP56K_IDLE_PC another, and $CDJ_DSP56K_IDLE_PC=0 turns it off.
      */
     uint32_t idle_pc;
     bool idle_seen, idle_dirty;

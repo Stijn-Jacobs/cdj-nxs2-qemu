@@ -1,0 +1,7 @@
+{
+ "name": "Two CDJ-2000NXS2",
+ "about": "The booth most clubs have had since 2016: a pair of CDJ-2000NXS2 on their last firmware.",
+ "players": [
+  {"model": "cdj2000nxs2", "firmware": "1.87", "count": 2, "checkable": true}
+ ]
+}

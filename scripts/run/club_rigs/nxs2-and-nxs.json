@@ -1,0 +1,8 @@
+{
+ "name": "Two CDJ-2000NXS2 and two CDJ-2000NXS",
+ "about": "A four-deck booth that kept its older pair: the CDJ-2000NXS reads an older analysis format than the NXS2.",
+ "players": [
+  {"model": "cdj2000nxs2", "firmware": "1.87", "count": 2, "checkable": true},
+  {"model": "cdj2000nxs", "firmware": "1.44", "count": 2, "checkable": true}
+ ]
+}

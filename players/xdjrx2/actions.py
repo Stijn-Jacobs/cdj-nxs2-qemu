@@ -19,7 +19,7 @@ checkMixerData 0x2f759c and checkOtherData 0x2f6f4c. A key's name is the one
 the player's debug console gives its code (allinone_debug::button 0x21090).
 """
 
-from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder
+from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, resolver
 from players.xdjrr.actions import JOG as RR_JOG, KNOBS, bits, deck_keys, level, mixer_channel
 
 KEYS = TWO_DECK_KEYS
@@ -81,7 +81,4 @@ LAMPS = {
 JOG_POINTER = (0x00, 36)
 
 
-def resolve(name):
-    if name in ACTIONS:
-        return ACTIONS[name]
-    raise KeyError(f"unknown XDJ-RX2 action {name!r}; known: {', '.join(sorted(ACTIONS))}")
+resolve = resolver("XDJ-RX2", ACTIONS)

@@ -16,6 +16,24 @@
 static Dsp56300 *dsp;
 
 /*
+ * The DSP's tuning knobs are CDJ_DSP56K_<name>. The CDJ-850 and CDJ-350 took
+ * them as CDJ850_DSP_<name> first, and that spelling is still read.
+ */
+static const char *dsp_getenv(const char *name)
+{
+    char var[48];
+    const char *v;
+
+    snprintf(var, sizeof(var), "CDJ_DSP56K_%s", name);
+    v = getenv(var);
+    if (!v) {
+        snprintf(var, sizeof(var), "CDJ850_DSP_%s", name);
+        v = getenv(var);
+    }
+    return v;
+}
+
+/*
  * The serial slots run in bursts, one tick at a time. Two things matter:
  * - Frames are counted from the virtual clock, so a late tick catches up
  *   instead of losing audio time (a fixed 44/45 frames per tick produced
@@ -416,10 +434,16 @@ static bool dsp_has_timer(void *opaque, int version_id)
     return d->audio_timer != NULL;
 }
 
-static VMStateDescription vmstate_dsp56300 = {
-    .name = "cdj850-dsp56300",
-    .version_id = 1,
-    .minimum_version_id = 1,
+/*
+ * Version 2: ssi_rx grew from two FIFOs to four, which lengthens the span
+ * saved first, so a version 1 snapshot (CDJ-850/350) is refused rather than
+ * read at the wrong offsets. The name is shared by the boards; each board
+ * is its own QEMU binary, so they never register it together.
+ */
+static const VMStateDescription vmstate_dsp56300 = {
+    .name = "cdj-dsp56300",
+    .version_id = 2,
+    .minimum_version_id = 2,
     .post_load = dsp_post_load,
     .fields = (const VMStateField[]) {
         DSP_VMSTATE_SPAN(Dsp56300, a, ssi_rx),
@@ -740,20 +764,20 @@ void dsp56300_init_ops(const Dsp56300BoardOps *ops)
     d->dspdreq_pin = dsp_get_dspdreq(d);
 
     {
-        const char *e = getenv("CDJ850_DSP_IPS");
+        const char *e = dsp_getenv("IPS");
         unsigned budget = ops->slot_budget ? ops->slot_budget : 1024;
 
         d->slot_budget = e && atoi(e) > 0 ? (unsigned)atoi(e) : budget;
     }
     {
-        const char *e = getenv("CDJ850_DSP_IDLE_PC");
+        const char *e = dsp_getenv("IDLE_PC");
 
         d->idle_pc = e ? (uint32_t)strtoul(e, NULL, 0) : ops->default_idle_pc;
     }
-    d->debug_enabled = getenv("CDJ850_DSP_DEBUG") != NULL;
+    d->debug_enabled = dsp_getenv("DEBUG") != NULL;
     d->rtstat = getenv("CDJ_DSP_RTSTAT") != NULL;
     {
-        const char *e = getenv("CDJ850_DSP_PLAY_PF");
+        const char *e = dsp_getenv("PLAY_PF");
 
         if (e) {
             d->play_pf_override = true;
@@ -769,9 +793,6 @@ void dsp56300_init_ops(const Dsp56300BoardOps *ops)
     qemu_mutex_init(&d->rx_lock);
     qemu_mutex_init(&d->irq_lock);
     qemu_register_reset(dsp56300_reset, d);
-    if (ops->vmstate_name) {
-        vmstate_dsp56300.name = ops->vmstate_name;
-    }
     vmstate_register_any(NULL, &vmstate_dsp56300, d);
     d->threaded = !icount_enabled();
     if (d->threaded) {

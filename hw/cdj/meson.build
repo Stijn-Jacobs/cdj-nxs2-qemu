@@ -8,6 +8,8 @@
 #   c6x/             the TI C66x DSP core library
 #   imxrt/           the NXP i.MX RT10xx machine for the players' MCU images
 #                    (qemu-system-arm, not sh4)
+#   sh7269/          the Renesas SH7269 blocks its boards share (the NXS2
+#                    display processor, the XDJ-XZ mixer MCU)
 #   boards/cdj400/   the CDJ-400's ColdFire MCF5249 board (qemu-system-m68k,
 #                    not sh4)
 #
@@ -15,7 +17,7 @@
 
 # Board sources include the shared headers by name ("cdj_common.h",
 # "cdj_getenv.h", "c6x/c66x.h") from wherever they sit in the tree.
-sh4_ss.add(declare_dependency(include_directories: include_directories('.', 'common')))
+sh4_ss.add(declare_dependency(include_directories: include_directories('.', 'common', 'sh7269')))
 m68k_ss.add(declare_dependency(include_directories: include_directories('.', 'common')))
 
 # The browser build (Emscripten) is the NXS2 only, one module per board: a
@@ -24,9 +26,11 @@ m68k_ss.add(declare_dependency(include_directories: include_directories('.', 'co
 cdj_web = host_os == 'emscripten'
 if cdj_web and 'sh4-softmmu' not in target_dirs
   sh4_ss.add(when: 'CONFIG_SH7269GUI', if_true: files(
-    'boards/nxs2/sh7269gui.c', 'boards/nxs2/sh7269_dmac.c', 'boards/nxs2/sh7269_gui_patch.c',
-    'boards/nxs2/sh7269_lcd.c', 'boards/nxs2/sh7269_periph.c', 'boards/nxs2/sh7269_spilink.c',
+    'boards/nxs2/sh7269gui.c', 'boards/nxs2/sh7269_dmalink.c', 'boards/nxs2/sh7269_gui_patch.c',
+    'boards/nxs2/sh7269_lcd.c', 'boards/nxs2/sh7269_spilink.c',
     'boards/nxs2/web_display.c',
+    'sh7269/sh7269_cmt.c', 'sh7269/sh7269_dmac.c', 'sh7269/sh7269_intc.c',
+    'sh7269/sh7269_irq.c', 'sh7269/sh7269_port.c', 'sh7269/sh7269_rspi.c',
     'common/cdj_env.c', 'common/cdj_gui_keys.c', 'common/cdj_link_ring.c', 'common/cdj_web.c',
   ))
   subdir_done()
@@ -41,8 +45,10 @@ if not cdj_web
   subdir('m16c')
   subdir('imxrt')
 endif
+subdir('sh7269')
 subdir('boards/nxs2')
 if not cdj_web
+  subdir('boards/xdjxz')
   subdir('boards/cdj2000')
   subdir('boards/cdj900')
   subdir('boards/xdj1000')

@@ -1,0 +1,11 @@
+{
+  "size": [1280, 800],
+  "wave": [20, 720, 620, 768],
+  "remain": [120, 615, 340, 695],
+  "marker": 20,
+  "right": {
+    "wave": [660, 720, 1260, 768],
+    "remain": [760, 615, 980, 695]
+  },
+  "note": "Each side's overview at the bottom of its half, REMAIN above it; the playhead is a white column over the strip. right is the right-hand deck."
+}

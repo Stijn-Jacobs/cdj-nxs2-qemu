@@ -12,6 +12,7 @@
  */
 #include "mcf5249.h"
 #include "qapi/error.h"
+#include "qemu/error-report.h"
 #include "qemu/log.h"
 #include "qemu/timer.h"
 #include "hw/core/ptimer.h"
@@ -1263,14 +1264,13 @@ void mcf5249_soc_set_gpio7(DeviceState *dev, bool level)
 void mcf5249_soc_exit_report(DeviceState *dev)
 {
     MCF5249State *s = MCF5249_SOC(dev);
-    fprintf(stderr,
-            "cdj400: timer0_irqs=%" PRIu64 " timer1_irqs=%" PRIu64
-            " gpio0_irqs=%" PRIu64 " gpio1_irqs=%" PRIu64
-            " gpio2_irqs=%" PRIu64 " gpio7_irqs=%" PRIu64
-            " adc_irqs=%" PRIu64
-            " ipr=0x%08x imr=0x%08x unimp_logs=%u\n",
-            s->timer[0].irq_count, s->timer[1].irq_count,
-            s->gpio0_irqs, s->gpio1_irqs, s->gpio2_irqs, s->gpio7_irqs,
-            s->adc_irqs,
-            s->ipr, s->imr, s->unimp_log_count);
+    info_report("cdj400: timer0_irqs=%" PRIu64 " timer1_irqs=%" PRIu64
+                " gpio0_irqs=%" PRIu64 " gpio1_irqs=%" PRIu64
+                " gpio2_irqs=%" PRIu64 " gpio7_irqs=%" PRIu64
+                " adc_irqs=%" PRIu64
+                " ipr=0x%08x imr=0x%08x unimp_logs=%u",
+                s->timer[0].irq_count, s->timer[1].irq_count,
+                s->gpio0_irqs, s->gpio1_irqs, s->gpio2_irqs, s->gpio7_irqs,
+                s->adc_irqs,
+                s->ipr, s->imr, s->unimp_log_count);
 }

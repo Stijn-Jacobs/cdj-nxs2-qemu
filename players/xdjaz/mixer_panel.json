@@ -1,0 +1,149 @@
+{
+  "about": "What the XDJ-AZ mixer MCU's panel MCU and fader board send it, from the 0x80-byte controls frame the stand-in forwards. Offsets are decimal; see launcher/mixer_panel.py for the ops.",
+  "controls": 128,
+  "request": {
+    "endpoint": "request",
+    "every": 0.01,
+    "levels": "10"
+  },
+  "frames": [
+    {
+      "endpoint": "panel",
+      "size": 128,
+      "send": "clocked",
+      "wire_xor": 3,
+      "fill": [
+        {
+          "op": "literal",
+          "at": 4,
+          "hex": "FECA"
+        },
+        {
+          "op": "copy",
+          "at": 8,
+          "from": 20,
+          "len": 8
+        },
+        {
+          "op": "nibble",
+          "at": 10,
+          "shift": 4,
+          "from": 85,
+          "from_shift": 4,
+          "table": [
+            8,
+            3,
+            2,
+            6,
+            7,
+            5,
+            4,
+            12,
+            13,
+            15,
+            14,
+            10,
+            11,
+            9,
+            0,
+            0
+          ]
+        },
+        {
+          "op": "copy",
+          "at": 16,
+          "from": 36,
+          "len": 48
+        },
+        {
+          "op": "copy",
+          "at": 64,
+          "from": 28,
+          "len": 3
+        },
+        {
+          "op": "checksum",
+          "algo": "crc16_x25",
+          "over": [
+            0,
+            68
+          ],
+          "at": 68,
+          "size": 2,
+          "order": "little"
+        }
+      ],
+      "about": "Panel SPI: one exchange per falling edge of the request line; the emulated LPSPI shifts a 32-bit word most significant byte first, so each word's bytes go out last to first (wire_xor 3). Select table: the SELECT position the MCU reads as each effect number. CRC-16/X-25 over 0x44 bytes."
+    },
+    {
+      "endpoint": "faders",
+      "size": 8,
+      "send": {
+        "every": 0.01
+      },
+      "fill": [
+        {
+          "op": "copy",
+          "at": 0,
+          "from": 10,
+          "len": 6
+        },
+        {
+          "op": "bits",
+          "at": 6,
+          "from": 16,
+          "mask": 3,
+          "shift": 6
+        },
+        {
+          "op": "checksum",
+          "algo": "sum8_carry_not",
+          "over": [
+            0,
+            7
+          ],
+          "at": 7,
+          "size": 1
+        }
+      ],
+      "about": "Fader board serial frame: faders 1-4 and the crossfader, byte 6 the crossfader's top bits, byte 7 the inverted end-around-carry sum of bytes 0-6."
+    }
+  ],
+  "level_keys": [
+    {
+      "endpoint": "push",
+      "at": 31,
+      "mask": 1,
+      "down": "0",
+      "up": "1",
+      "about": "Rotary push, active low."
+    }
+  ],
+  "matrix": {
+    "endpoint": "matrix",
+    "at": 32,
+    "rows": [
+      [
+        7,
+        6,
+        5,
+        4,
+        3,
+        2,
+        1,
+        0
+      ],
+      [
+        1,
+        0,
+        3,
+        2,
+        5,
+        4,
+        6,
+        7
+      ]
+    ],
+    "about": "Browse and LOAD keys: the key on each of eight columns, as its bit in the controls byte of that row."
+  }
+}

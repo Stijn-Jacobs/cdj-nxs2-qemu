@@ -13,6 +13,7 @@
 #include "mcf5249.h"
 #include "cdj_usbf.h"
 #include "qapi/error.h"
+#include "qemu/error-report.h"
 #include "hw/core/irq.h"
 #include "hw/usb/usb.h"
 #include "qemu/log.h"
@@ -394,10 +395,10 @@ static void td242lp_complete_packet(CDJ400TD242LPState *s)
 
     s->pending = false;
     if (s->log_packets) {
-        fprintf(stderr, "cdj400.td242lp: etd%u %s ep%u len=%u status=%d remain=%u\n",
-                index, p->pid == USB_TOKEN_IN ? "IN" :
-                p->pid == USB_TOKEN_OUT ? "OUT" : "SETUP",
-                p->ep ? p->ep->nr : 0, s->packet_len, p->status, remain);
+        info_report("cdj400.td242lp: etd%u %s ep%u len=%u status=%d remain=%u",
+                    index, p->pid == USB_TOKEN_IN ? "IN" :
+                    p->pid == USB_TOKEN_OUT ? "OUT" : "SETUP",
+                    p->ep ? p->ep->nr : 0, s->packet_len, p->status, remain);
     }
     if (p->status == USB_RET_NAK) {
         return;
@@ -1052,15 +1053,14 @@ DeviceState *cdj400_td242lp_init(MemoryRegion *sysmem, DeviceState *mcf5249_soc)
 void cdj400_td242lp_dump_stats(DeviceState *dev)
 {
     CDJ400TD242LPState *s = CDJ400_TD242LP(dev);
-    fprintf(stderr,
-            "cdj400.td242lp: reads=%" PRIu64 " writes=%" PRIu64
-            " f8_reads=%" PRIu64 " host_packets=%" PRIu64
-            " host_completions=%" PRIu64 " dev_packets=%" PRIu64
-            " dev_irqs=%" PRIu64 " dev_addr=%" PRIu32 " port2=0x%08" PRIx32
-            " unimp_logs=%u\n",
-            s->reads, s->writes, s->f8_reads, s->host_packets,
-            s->host_completions, s->dev_packets, s->dev_irqs,
-            td242lp_reg(s, TD242LP_REG_DEV_ADDR),
-            td242lp_reg(s, TD242LP_REG_PORT_2),
-            s->unimp_logs);
+    info_report("cdj400.td242lp: reads=%" PRIu64 " writes=%" PRIu64
+                " f8_reads=%" PRIu64 " host_packets=%" PRIu64
+                " host_completions=%" PRIu64 " dev_packets=%" PRIu64
+                " dev_irqs=%" PRIu64 " dev_addr=%" PRIu32 " port2=0x%08" PRIx32
+                " unimp_logs=%u",
+                s->reads, s->writes, s->f8_reads, s->host_packets,
+                s->host_completions, s->dev_packets, s->dev_irqs,
+                td242lp_reg(s, TD242LP_REG_DEV_ADDR),
+                td242lp_reg(s, TD242LP_REG_PORT_2),
+                s->unimp_logs);
 }

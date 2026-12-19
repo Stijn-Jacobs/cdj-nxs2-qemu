@@ -106,5 +106,86 @@
     {"name": "SEARCH +", "label": "", "circle": [32.4, 153.8, 7.05], "kind": "chrome", "symbol": "scan_fwd", "off": "0x0f", "mask": 16},
     {"name": "CUE", "label": "CUE", "circle": [20.4, 223.1, 14.8], "kind": "big", "color": "amber", "off": "0x0e", "mask": 64, "lamp": ["0x69", 8]},
     {"name": "PLAY/PAUSE", "label": "", "circle": [20.4, 264.9, 14.8], "kind": "big", "color": "lime", "symbol": "play", "off": "0x0e", "mask": 32, "lamp": ["0x69", 16]}
-  ]
+  ],
+  "vfd": {
+    "frame": 114,
+    "unlit": "#2b2226",
+    "dim": ["#2b2226", "#342022"],
+    "segment_bits": {"a": 1, "b": 2, "f": 4, "g": 8, "c": 16, "e": 32, "d": 64},
+    "digits": {
+      "track-1": 14,
+      "track-2": 13,
+      "track-3": 12,
+      "minutes-1": 32,
+      "minutes-2": 31,
+      "minutes-3": 30,
+      "seconds-1": 51,
+      "seconds-2": 50,
+      "frames-1": 49,
+      "frames-2": 48,
+      "tempo-1": 68,
+      "tempo-2": 67,
+      "tempo-3": 66,
+      "bpm-1": 71,
+      "bpm-2": 70,
+      "bpm-3": 69
+    },
+    "flags": {
+      "remain": [34, 64],
+      "auto-cue": [88, 64],
+      "auto-cue-outline": [88, 64],
+      "master-tempo": [103, 8],
+      "range-6": [102, 2],
+      "range-10": [102, 4],
+      "range-16": [102, 8],
+      "wide": [102, 64],
+      "separator-3": [103, 32],
+      "separator-4": [103, 16],
+      "memory": [16, 128]
+    },
+    "parts": {
+      "tempo-leading-one": {"b": [103, 128], "c": [103, 128]}
+    },
+    "sign": {"unit": "tempo-sign", "at": 103, "plus": 1, "minus": 2},
+    "bars": {"at": 84, "count": 32},
+    "cells": {"count": 12, "glyph_bytes": 5, "rows": 7, "cols": 5, "per_pair": 18, "second": 6},
+    "lit": {
+      "auto-cue-outline": "#a3b5b7",
+      "range-6": "#dc593d",
+      "range-10": "#dc593d",
+      "range-16": "#dc593d",
+      "wide": "#dc593d"
+    },
+    "unlit_of": {
+      "range-6": "#342022",
+      "range-10": "#342022",
+      "range-16": "#342022"
+    }
+  },
+  "draw": {
+    "jog_ring": {"bytes": [108, 114], "leds": 24, "radius": 61.35, "rim_radius": 61.0, "levels": [[205, 58, 26], [242, 102, 38], [255, 162, 82]]},
+    "lamps": {
+      "USB": {"nodes": "texts", "glow": [255, 190, 90]},
+      "DISC": {"nodes": "texts", "glow": [190, 235, 90]},
+      "JET / BUBBLE": {"nodes": "rect:-1", "unlit": [117, 51, 49], "glow": [255, 133, 89]},
+      "ROLL / TRANS": {"nodes": "rect:-1", "lit": [255, 133, 89], "glow": [255, 133, 89]},
+      "WAH": {"nodes": "rect:-1", "lit": [255, 133, 89], "glow": [255, 133, 89]},
+      "DIRECTION REV": {"nodes": "text", "glow": [255, 120, 90]},
+      "VINYL MODE": {"nodes": "text", "glow": [110, 150, 255]},
+      "LOOP IN": {"nodes": "circle:1:", "glow": [255, 205, 90]},
+      "LOOP OUT": {"nodes": "circle:1:", "glow": [255, 205, 90]},
+      "RELOOP / EXIT": {"nodes": "circle:-1:", "glow": [255, 205, 90]},
+      "MASTER TEMPO": {"nodes": "circle", "glow": [255, 120, 70]},
+      "CUE": {"nodes": "circle", "glow": [255, 190, 80]},
+      "PLAY/PAUSE": {"nodes": "circle", "glow": [190, 235, 90]}
+    },
+    "indicators": {
+      "usb-memory-indicator": {"at": [106, 4], "lit": [255, 195, 95], "unlit": [65, 55, 56], "glow": [255, 180, 80]},
+      "pc-indicator": {"at": [106, 2], "lit": [255, 195, 95], "unlit": [65, 55, 56], "glow": [255, 180, 80]},
+      "beat-loop-indicator": {"at": [104, 2], "glow": [255, 205, 90]},
+      "disc-in-indicator": {"at": [105, 32], "lit": [190, 235, 90], "glow": [165, 235, 90]},
+      "jog-touch-top": {"at": [104, 1], "lit": [255, 96, 48], "unlit": [41, 26, 25], "glow": [255, 72, 32], "jog_box": [-38, -78, 38, -60]},
+      "jog-touch-bottom": {"at": [106, 1], "lit": [255, 96, 48], "unlit": [41, 26, 25], "glow": [255, 72, 32], "jog_box": [-38, 60, 38, 78]}
+    }
+  }
 }

@@ -269,6 +269,85 @@ The version column is the firmware a player's mods were verified against;
 `patch_update.py` refuses another one without `--force-version`. Each player's
 shared firmware addresses and image profile are in `players/<player>/firmware.py`.
 
+<a id="mod-template"></a>
+
+### Starting from the template
+
+[`docs/mod-template/`](mod-template/README.md) is a CDJ-2000NXS2 mod that
+does nothing yet: a `mod.conf`, a page, and a `cdj2000nxs2/` folder with a
+`patch.py` that hooks one MAIN routine, `main_example.s`, on the status send
+several mods already share, and its assembled `.bin`. Copy it to
+`mods/<your_mod>/` and follow the steps at the top of its page. It sits under
+`docs/` rather than `mods/` because every tool finds mods by globbing
+`mods/*/mod.conf` and `mods/*/<player>/patch.py`: there it would be offered at
+setup, patched in, exported to the browser page and tested as a real mod.
+
+<a id="before-you-flash"></a>
+
+### Before you flash
+
+A mod goes onto a real deck as a patched `.UPD`, and a broken one can leave
+the deck needing service mode's recovery. Two kinds of check come first.
+
+**Static, no firmware run.** These need no emulator and run anywhere:
+
+```sh
+python3 mods/patch_main.py --assemble          # .s -> .bin (patch_gui.py for a display routine)
+python3 mods/patch_gui.py --check              # every display .bin is its .s assembled (also a CI job)
+python3 -m pytest tests/mods tests/launcher/test_launcher_mods.py tests/web
+python3 mods/patch_update.py C2KNXS2.UPD out.UPD <your_mod>
+python3 mods/validate.py out.UPD
+```
+
+`patch_update.py` runs the validator on what it is about to write and writes
+nothing when that fails; `validate.py` on its own checks any `.UPD`, yours
+or someone else's ([Checking an update someone else
+modded](#patching-a-real-firmware-update) has what it checks and its exit
+codes). It also says whether the patched bytes are the ones our patcher
+writes, which is what ties the file to the dynamic check below.
+
+**Dynamic: does the deck still boot, load and play.** The validator never
+boots anything. `scripts/run/mod_gate.sh` does, on the emulator:
+
+```sh
+bash scripts/run/mod_gate.sh <your_mod> stick.img        # or a folder of tracks
+bash scripts/run/mod_gate.sh <your_mod> stick.img --runs 3 --out gate-out
+```
+
+It runs `scripts/run/probe.sh` for two arms of `--runs` runs each (two by
+default, never fewer): first with every knob of the mod at its `MOD_OFF`
+value, the control, then at its `MOD_ON` value, with every other mod the same
+in both. Each run boots the player headless on a copy of the stick, loads the
+first track and plays it. The gate passes (exit 0) only when, in both arms,
+every run loaded the track and played it, judged by the minimap playhead
+moving (`score_playhead.py`), and the runs of each arm agree. Runs that
+disagree fail the gate with "run it again", not with a verdict on the mod.
+For a firmware patch the on arm's logs must also show the patcher doing
+something the off arm's do not, and no `not applied` line the off arm lacks:
+a patch left out would turn the on arm into a second control. Whether a
+waveform is drawn and whether REMAIN counts down are in each arm's report
+but decide nothing; REMAIN can change on screen without the deck playing.
+`<out>/gate.json` has the verdict and its reasons, and `<out>/off/` and
+`<out>/on/` each arm's `report.json` and run logs. Every run is a full boot
+of the player, one at a time, so the default four take a while.
+
+The gate boots the launcher's own patch of the installed image (the same
+patch code `patch_update.py` writes into a `.UPD`), not the `.UPD` itself;
+`validate.py`'s comparison with our patcher's bytes covers that gap. It can
+only boot the CDJ-2000NXS2 for now, and refuses a mod whose `MOD_MODELS`
+does not list it. For another player, `mod_check.py` (under [Then run
+it](#patching-a-real-firmware-update)) compares a modified MAIN with stock
+picture by picture.
+
+**Where it can run.** The dynamic gate needs the player's firmware, which this
+project does not ship and must not fetch: setup installs it from your own
+copy. So it cannot run on GitHub-hosted runners. Run it on your own machine,
+or as a job on a self-hosted runner that has the firmware installed; the
+hosted `tests` workflow runs only the static checks and the unit tests, which
+need no firmware. Passing both is not the same as working on a real deck: the
+emulator is not the hardware, and nobody has yet flashed a patched update
+into an actual player.
+
 ### Finding room for a routine
 
 Every MAIN image is an `ImageProfile` in its player file. Where the image has

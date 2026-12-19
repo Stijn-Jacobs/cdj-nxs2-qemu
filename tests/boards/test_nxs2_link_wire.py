@@ -134,7 +134,7 @@ def test_main_uses_the_displays_registers():
     display firmware programs, and the display its live registers at the
     offsets of SPBR, SPCMD0, SPCKD, SSLND and SPND."""
     main = source("hw", "cdj", "boards", "nxs2", "dma1_link.c")
-    gui = source("hw", "cdj", "boards", "nxs2", "sh7269_periph.c")
+    gui = source("hw", "cdj", "boards", "nxs2", "sh7269_dmalink.c")
     call = re.compile(r"cdj_rspi_word_ns\(([^;]*?)\);", re.S)
     assert [re.sub(r"\s+", " ", a) for a in call.findall(main)] == [
         "CDJ_GUI_RSPI_SPBR, CDJ_GUI_RSPI_SPCMD0, CDJ_GUI_RSPI_SPCKD, 0, 0"]
@@ -143,20 +143,25 @@ def test_main_uses_the_displays_registers():
 
 
 def test_both_boards_read_the_same_knob():
-    for name in ("dma1_link.c", "sh7269_periph.c"):
+    for name in ("dma1_link.c", "sh7269_dmalink.c"):
         assert 'getenv("CDJ_SPILINK_WIRE")' in source("hw", "cdj", "boards", "nxs2", name)
 
 
-@pytest.mark.parametrize("name, state, fields", [
-    ("dma1_link.c", "CdjDma1State", ("wire_end", "on_wire", "wire")),
-    ("sh7269_dmac.c", "Sh7269Dmac", ("wire_end", "wire")),
-])
-def test_transfer_in_flight_is_saved(name, state, fields):
+def test_transfer_in_flight_is_saved():
     """The end time, and the timer that fires at it, travel with a saved
     state, as fields older states do not have."""
-    src = source("hw", "cdj", "boards", "nxs2", name)
-    for field in fields:
-        assert re.search(r"VMSTATE_\w+_V\(%s, %s,(?: \w+,)? 2\)" % (field, state), src), field
-    desc = src[src.index("VMStateDescription vmstate_%s " % {
-        "CdjDma1State": "cdj_dma1", "Sh7269Dmac": "dmac"}[state]):]
+    src = source("hw", "cdj", "boards", "nxs2", "dma1_link.c")
+    for field in ("wire_end", "on_wire", "wire"):
+        assert re.search(r"VMSTATE_\w+_V\(%s, CdjDma1State,(?: \w+,)? 2\)" % field, src), field
+    desc = src[src.index("VMStateDescription vmstate_cdj_dma1 "):]
     assert re.search(r"\.version_id = 2,\s+\.minimum_version_id = 1,", desc[:300])
+
+
+def test_the_displays_transfer_in_flight_is_saved():
+    """The display's link device saves the end time of each channel and the
+    timer that fires at it."""
+    src = source("hw", "cdj", "boards", "nxs2", "sh7269_dmalink.c")
+    desc = src[src.index("VMStateDescription vmstate_dmalink "):]
+    desc = desc[:desc.index("VMSTATE_END_OF_LIST")]
+    assert "VMSTATE_INT64_ARRAY(wire_end, GuiDmaLink," in desc
+    assert "VMSTATE_TIMER_PTR(wire, GuiDmaLink)" in desc

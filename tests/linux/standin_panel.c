@@ -25,6 +25,7 @@
 
 #include "../../linux/standin/kinds/framelink.c"
 #include "../../linux/standin/kinds/gpio.c"
+#include "../../linux/standin/kinds/mixpanel.c"
 #include "../../linux/standin/kinds/tsc.c"
 
 StandinRow standin_rows[STANDIN_MAX_ROWS];

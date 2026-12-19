@@ -11,7 +11,17 @@ def test_the_load_keys_and_browse_section_are_eup_frame_bits():
     assert rx3.resolve("load_2").hold_datagram() == "m0x5d:0x20:hold"
     assert rx3.resolve("source").hold_datagram() == "m0x5c:0x80:hold"
     assert rx3.resolve("rotary_push").hold_datagram() == "m0x5d:0x10:hold"
-    assert rx3.resolve("select_turn").datagram(-2) == "m0x56:-2:add16"
+    assert rx3.resolve("select_turn").datagram(-2) == "m0x54:-2:add16"
+    assert rx3.resolve("beat_fx_time").datagram(1) == "m0x56:1:add16"
+
+
+def test_a_full_colour_led_is_black_while_its_dark_flag_is_set():
+    block = bytearray(5 + 0x34)
+    block[rx3.RGB_LAMPS["pad_1"]:rx3.RGB_LAMPS["pad_1"] + 4] = b"\x00\x00\x11\x19"
+    block[rx3.RGB_LAMPS["pad_2"]:rx3.RGB_LAMPS["pad_2"] + 4] = b"\x01\x01\x1e\x15"
+    assert rx3.pad_rgb(block, rx3.RGB_LAMPS["pad_1"]) == (0x19, 0x11, 0x00)
+    assert rx3.pad_rgb(block, rx3.RGB_LAMPS["pad_2"]) == (0, 0, 0)
+    assert rx3.pad_rgb(block[:5], rx3.RGB_LAMPS["pad_mode_hot_cue"]) == (0, 0, 0)
 
 
 def test_play_cue_and_the_pads_are_in_each_decks_sub_block():

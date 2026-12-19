@@ -1,0 +1,50 @@
+{
+ "model": "cdj2000nxs2",
+ "stick": "C:/sticks/my-usb.img",
+ "image": "C:/sticks/my-usb.img",
+ "frames": 20,
+ "summary": {
+  "loaded": false,
+  "played": null,
+  "wave_present": null,
+  "time_counted_down": null,
+  "wave_detail": null,
+  "wave_overview": null,
+  "errors": [
+   "E-8305 CANNOT PLAY"
+  ],
+  "runs": 2,
+  "agree": true,
+  "fields_agree": true
+ },
+ "runs": [
+  {
+   "tag": "pbeee11",
+   "wall_s": 70.0,
+   "timed_out": false,
+   "title_bar_loaded": false,
+   "frames": 0,
+   "loaded": false,
+   "verdict": "MOTION",
+   "errors": [
+    "E-8305 CANNOT PLAY"
+   ],
+   "played": null,
+   "note": "no film frames: the load walk never finished, so this run measures nothing"
+  },
+  {
+   "tag": "pbeee21",
+   "wall_s": 70.0,
+   "timed_out": false,
+   "title_bar_loaded": false,
+   "frames": 0,
+   "loaded": false,
+   "verdict": "MOTION",
+   "errors": [
+    "E-8305 CANNOT PLAY"
+   ],
+   "played": null,
+   "note": "no film frames: the load walk never finished, so this run measures nothing"
+  }
+ ]
+}

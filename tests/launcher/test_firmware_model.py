@@ -169,6 +169,7 @@ def _one_image_linux_model(monkeypatch, official_image):
     m = model.load("xdjxz")  # a Linux (byok) player
     monkeypatch.setattr(m, "fw_steps", ["sections"])
     monkeypatch.setattr(m, "expected", (("extract/main_unpacked.bin", _sha256(official_image)),))
+    monkeypatch.setattr(m, "mcus", ())
     monkeypatch.setattr(m, "key", "none")  # the fake unpack skips the real decryption
     return m
 

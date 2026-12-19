@@ -15,15 +15,22 @@
 subucom          /dev/subucom_spi3.0          framelink  unit=0 size=0x24 crc=0x22 crc_len=0x20 crc_swap32=1 period=10000 idle=frames/eup.hex lamps=xz:0:0x34
 subucom          /dev/subucom_spi3.1          framelink  unit=1 size=0x14 crc=0x12 crc_len=0x10 crc_swap32=1 period=10000
 subucom          /dev/subucom_spi_rdy4.0      framelink  unit=2 size=0x38 crc=0x36 crc_len=0x34 crc_swap32=1 period=10000
-subucom          /dev/subucom_spi_rdy2.0      framelink  unit=3 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
-subucom          /dev/subucom_spi_rdy1.0      framelink  unit=4 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
+subucom          /dev/subucom_spi_rdy2.0      framelink  unit=3 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1 queue=0x92:0x08+0x44:0x08
+subucom          /dev/subucom_spi_rdy1.0      framelink  unit=4 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2 queue=0x92:0x08+0x44:0x08
 # Changes to those frames from the host: lines "<unit> <byte> <bit> <0|1>"
 # on the virtio-serial port the launcher opens.
 panel            /dev/virtio-ports/cdj.panel  panel
 # The XDJ-XZ's fields (players/xdjxz/actions.py): e the EUP frame, each deck's
 # block 0x0c bytes on from the left one's; m the mixer frame; j each deck's
-# jog CPU, the left deck's on spi_rdy2.0.
-panel_xdjxz      /dev/virtio-ports/cdj.panel  panel      e=0:0:0x0c m=2 j=3:4
+# jog CPU, the left deck's on spi_rdy2.0; x the mixer's own panel controls,
+# a unit of the mixpanel row's, which no link of the player carries.
+panel_xdjxz      /dev/virtio-ports/cdj.panel  panel      e=0:0:0x0c m=2 j=3:4 x=6
+# The mixer MCU's panel chip (mixpanel.c): the 92 bytes of controls its host
+# program turns into the chip's frame, the first 36 bytes its knob levels,
+# which start centred because a chip that is missing reads every knob as
+# minimum; and its lamp frames' first 24 bytes, published as the state page
+# xzmix.
+mixpanel_xdjxz   -                            mixpanel   port=/dev/virtio-ports/cdj.mixpanel unit=6 size=92 centre=0+36:0x80 lamps=xzmix:96:24
 # What the player sends the jog CPUs' displays, for the face (kinds/joglcd.c):
 # the artwork, a JPEG in 58-byte pieces at byte 8 of the frames on the wire
 # (type 0x33), the playback position and the track's length at byte 0x17 of
@@ -79,8 +86,9 @@ alsa_d810        -                            alsa       card=d810audiorev8 pcm=
 # their idle frames hold the channel faders up and the knobs at their centres.
 subucom_eup_rx   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx-eup.hex lamps=rx2:0:4
 # The XDJ-RX3's own idle frame also centres its tempo sliders. Its lamp
-# frame's byte 0x13 holds the effect keys' lamps.
-subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex lamps=rx3:0:4,0x13:1
+# frame's byte 0x13 holds the effect keys' lamps, its bytes 0x2c-0x5f the
+# left deck's pad and pad-mode LEDs.
+subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex lamps=rx3:0:4,0x13:1,0x2c:0x34
 subucom_eup_rr   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rr-eup.hex lamps=rr:0:4
 subucom_sub      /dev/subucom_spi2.0          framelink  unit=1 size=0x68 crc=0x1a crc_len=0x18 crc_swap32=1 period=10000 idle=frames/rx-sub.hex
 subucom_jog      /dev/subucom_spi_rdy3.0      framelink  unit=2 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck1 queue=0x92:0x08+0x44:0x08

@@ -927,7 +927,7 @@ static void vdcsys_fire(void *opaque)
             continue;
         }
         s->int2 |= sources[i].bit;           /* INT_STAn: an interrupt occurred */
-        sh2a_raise(s->cpu, sources[i].vec, SH7269_VLINE_PRIO);
+        sh7269_irq_raise(sources[i].vec, SH7269_VLINE_PRIO);
         if (getenv("CDJ_GUI_VLINE_DEBUG") && s->fired < 40) {
             info_report("vdcsys: %s #%u vec=%d int2=0x%08x int4=0x%08x",
                         sources[i].name, s->fired, sources[i].vec,

@@ -13,11 +13,12 @@ from collections import namedtuple
 import pytest
 
 from helpers import lift, run_script
+from launcher import screen
 
 Image = pytest.importorskip("PIL.Image")
 
 NS = lift("scripts/run/score_playhead.py",
-          ["WAVE", "REMAIN", "ERR", "THR", "red_count", "blue_count", "full_count"])
+          ["ERR", "THR", "red_count", "blue_count", "full_count"])
 W, H = 800, 480
 
 
@@ -29,7 +30,7 @@ def canvas():
 
 
 def with_wave(img, x_marker=None):
-    x0, y0, x1, y1 = NS["WAVE"]
+    x0, y0, x1, y1 = screen.load("cdj2000nxs2")["wave"]
     img.paste((20, 40, 220), (x0, y0 + 10, x1, y1 - 10))
     if x_marker is not None:
         img.paste((255, 255, 255), (x_marker, y0, x_marker + 2, y1))
@@ -123,8 +124,8 @@ def test_no_frames_is_an_instrument_failure(frames_dir):
 #
 # Their frames come from a directory or a glob, so these run on Windows too.
 
-OLD = lift("scripts/run/score_playhead.py", ["THR", "Layout", "NXS2", "LAYOUTS", "marker_x"],
-           {"namedtuple": namedtuple, "WAVE": None, "REMAIN": None})
+OLD = lift("scripts/run/score_playhead.py", ["THR", "Layout", "layout", "marker_x"],
+           {"namedtuple": namedtuple, "screen": screen})
 
 
 def player(lay, x=None, colour=(255, 255, 255), wave=True):
@@ -155,59 +156,59 @@ def score_dir(tmp_path, images, *opts, ext="ppm"):
 
 
 def test_marker_is_the_whitest_or_reddest_strip_column():
-    lay = OLD["LAYOUTS"]["cdj2000"]
+    lay = OLD["layout"]("cdj2000")
     assert OLD["marker_x"](player(lay, 120), lay) == 120
     assert OLD["marker_x"](player(lay, 77, (230, 20, 20)), lay) == 77
     assert OLD["marker_x"](player(lay), lay) == -1
 
 
 def test_a_short_column_is_not_a_marker():
-    lay = OLD["LAYOUTS"]["xdj"]
+    lay = OLD["layout"]("xdj1000")
     img = player(lay)
     img.paste((255, 255, 255), (300, lay.wave[1], 301, lay.wave[1] + lay.marker - 1))
     assert OLD["marker_x"](img, lay) == -1
 
 
 def test_480x255_frames_pick_the_cdj2000_layout_and_a_moving_marker_is_motion(tmp_path):
-    lay = OLD["LAYOUTS"]["cdj2000"]
+    lay = OLD["layout"]("cdj2000")
     out = score_dir(tmp_path, [player(lay, x) for x in (40, 46, 52)])
     assert "** MOTION **" in out and "(x 40 46 52)" in out
 
 
 def test_a_marker_that_only_turns_red_is_static(tmp_path):
-    lay = OLD["LAYOUTS"]["cdj2000"]
+    lay = OLD["layout"]("cdj2000")
     out = score_dir(tmp_path, [player(lay, 40), player(lay, 40, (230, 20, 20))])
     assert "VERDICT: STATIC -- playhead at x=40" in out
 
 
 def test_frames_before_the_load_are_not_scored(tmp_path):
-    lay = OLD["LAYOUTS"]["cdj2000"]
+    lay = OLD["layout"]("cdj2000")
     browse = Image.new("RGB", lay.size, (255, 255, 255))
     out = score_dir(tmp_path, [browse, player(lay, 40), player(lay, 44)])
     assert "(before the load)" in out and "** MOTION **" in out
 
 
 def test_a_deck_that_never_loads_is_nowave(tmp_path):
-    lay = OLD["LAYOUTS"]["cdj2000"]
+    lay = OLD["layout"]("cdj2000")
     out = score_dir(tmp_path, [player(lay, wave=False) for _ in range(3)])
     assert "VERDICT: NOWAVE" in out
 
 
 def test_xdj_frame_buffer_dumps_score_with_the_model(tmp_path):
-    lay = OLD["LAYOUTS"]["xdj"]
+    lay = OLD["layout"]("xdj1000")
     out = score_dir(tmp_path, [player(lay, x) for x in (120, 128)], "--model", "xdj1000", ext="fb")
     assert "** MOTION **" in out and "(x 120 128)" in out
 
 
 def test_cdj900nxs_strip_lost_is_a_repaint(tmp_path):
-    lay = OLD["LAYOUTS"]["cdj900nxs"]
+    lay = OLD["layout"]("cdj900nxs")
     out = score_dir(tmp_path, [player(lay, 130), player(lay, wave=False)], "--model", "cdj900nxs")
     assert "VERDICT: WAVELOST" in out
 
 
 def glass(x=None):
     """A CDJ-900 screen: a lit waveform band and, when x is given, the playhead dot under it."""
-    lay = OLD["LAYOUTS"]["cdj900"]
+    lay = OLD["layout"]("cdj900")
     img = Image.new("RGB", lay.size, (16, 32, 42))
     img.paste((159, 232, 255), (0, 0, lay.size[0], 45))
     img.paste((159, 232, 255), (lay.wave[0], lay.wave[1] + 20, lay.wave[2], lay.wave[3]))
@@ -222,7 +223,7 @@ def test_cdj900_playhead_dot_moving_is_motion(tmp_path):
 
 
 def test_cdj900_waveform_bars_are_not_the_playhead():
-    lay = OLD["LAYOUTS"]["cdj900"]
+    lay = OLD["layout"]("cdj900")
     assert OLD["marker_x"](glass(), lay) == -1
 
 

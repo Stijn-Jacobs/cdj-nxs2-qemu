@@ -20,7 +20,6 @@
 typedef struct Dsp56300BoardOps {
     const char *label;          /* log prefix and thread name, e.g. "cdj850-dsp" */
     const char *voice;          /* host audio voice name */
-    const char *vmstate_name;   /* VMState identifier */
     uint32_t default_idle_pc;   /* idle-skip PC, 0 = none */
     unsigned slot_budget;       /* instructions per ESAI slot, 0 = 1024 */
     bool esai1_rx0_valid;       /* ESAI_1 RX0 carries the board's data-valid strobe */

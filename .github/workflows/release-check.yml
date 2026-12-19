@@ -13,13 +13,16 @@
 # has them (docs/developing.md).
 #
 # It needs a Linux package of the commit: run release.yml on it first (by
-# hand, or by publishing the release), or give its run's id below. It runs
-# only when started by hand.
+# hand, or by publishing the release), or give its run's id below. A push to
+# main without one is skipped.
 #
 #   gh workflow run release-check.yml --ref main -f players=xdj700,cdj350
 name: release-check
 
 on:
+  push:
+    branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       players:
@@ -107,7 +110,12 @@ jobs:
           RUN: ${{ needs.plan.outputs.run }}
         run: |
           mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/pkg"
-          gh run download "$RUN" --name CDJ-Emulator-linux-x86_64 --dir "$RUNNER_TEMP/dl"
+          # A run for a published release attaches the packages to the release
+          # instead of keeping them as artifacts: take them from its tag then.
+          if ! gh run download "$RUN" --name CDJ-Emulator-linux-x86_64 --dir "$RUNNER_TEMP/dl"; then
+            tag=$(gh run view "$RUN" --json headBranch --jq .headBranch)
+            gh release download "$tag" --pattern 'CDJ-Emulator-linux-x86_64.tar*' --dir "$RUNNER_TEMP/dl"
+          fi
           tar -xf "$RUNNER_TEMP"/dl/CDJ-Emulator-*.tar* -C "$RUNNER_TEMP/pkg"
           echo "PKG=$(echo "$RUNNER_TEMP"/pkg/CDJ-Emulator*)" >> "$GITHUB_ENV"
       - name: Fetch the update and check it against the profile

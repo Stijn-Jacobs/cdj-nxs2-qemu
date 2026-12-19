@@ -1,0 +1,348 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "soc_uhpi.h"
+
+#include <inttypes.h>
+#include <poll.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#define HPIC_HWOB   (1u << 0)
+#define HPIC_DSPINT (1u << 1)
+#define HPIC_HINT   (1u << 2)
+#define HPIC_HRDY   (1u << 3)
+
+/* What the host reads of the HPIC: bits 6 and 3 are fixed, HWOB is also in
+ * HWOBSTAT (bit 8), HRDY is always set. */
+#define HPIC_HOST_FIXED 0x48
+
+#define HOST_PIN_RESET  0
+
+enum { CYCLE, PIN, BURST, SYNC };
+enum { HCNTL_HPIC, HCNTL_HPIA, HCNTL_HPID_INC, HCNTL_HPID };
+
+/* The longest record: a burst of 65535 half-words. */
+#define IN_SIZE     (4 + 2 * 65535)
+
+struct uhpi {
+    uhpi_ops ops;
+    void *opaque;
+    int fd, hello;
+    FILE *log;
+    uint32_t hpic, hpia, data;
+    int fetched;                /* data holds the word a read cycle began */
+    uint16_t host_hpic;         /* what the host was last told */
+    int hint_level;             /* the pin as the host was last told, -1 for never */
+    uint8_t *in;
+    size_t nin;
+    const c66x_ais *script;
+    uint8_t *seen[64];          /* per script section, a word's byte: written */
+    unsigned bad, good;
+    uint32_t bad_addr, bad_got, bad_want;
+};
+
+uhpi *uhpi_new(const uhpi_ops *ops, void *opaque, int fd, FILE *log)
+{
+    uhpi *h = calloc(1, sizeof(*h));
+
+    h->ops = *ops;
+    h->opaque = opaque;
+    h->fd = fd;
+    h->log = log;
+    h->hint_level = -1;
+    h->in = malloc(IN_SIZE);
+    return h;
+}
+
+void uhpi_log(uhpi *h, const char *fmt, ...)
+{
+    va_list ap;
+
+    if (!h->log)
+        return;
+    va_start(ap, fmt);
+    vfprintf(h->log, fmt, ap);
+    va_end(ap);
+    fputc('\n', h->log);
+}
+
+void uhpi_close(uhpi *h)
+{
+    if (h->log)
+        fclose(h->log);
+    close(h->fd);
+    for (unsigned i = 0; i < 64; i++)
+        free(h->seen[i]);
+    free(h->in);
+    free(h);
+}
+
+static void send_bytes(uhpi *h, const uint8_t *rec)
+{
+    if (write(h->fd, rec, 4) != 4)
+        shutdown(h->fd, SHUT_RDWR);
+}
+
+static void send_record(uhpi *h, uint8_t tag, uint8_t a, uint16_t data)
+{
+    const uint8_t rec[4] = { tag, a, data, data >> 8 };
+
+    send_bytes(h, rec);
+}
+
+static uint16_t hpic_for_host(const uhpi *h)
+{
+    return HPIC_HOST_FIXED | (h->hpic & HPIC_HWOB ? 0x101 : 0) |
+           (h->hpic & (HPIC_DSPINT | HPIC_HINT));
+}
+
+/* Tells the host what changed in the HPIC, and of HINT as a pin. */
+static void push_hpic(uhpi *h)
+{
+    uint16_t now = hpic_for_host(h);
+    int hint = !(h->hpic & HPIC_HINT);
+
+    if (now != h->host_hpic) {
+        h->host_hpic = now;
+        send_record(h, 'C', 0, now);
+    }
+    if (hint != h->hint_level) {
+        if (h->hint_level >= 0)
+            uhpi_log(h, "hint %d", !hint);
+        h->hint_level = hint;
+        send_record(h, 'P', 0, hint);
+    }
+}
+
+static void verify_word(uhpi *h, uint32_t addr, uint32_t val);
+
+static void word_write(uhpi *h, unsigned hcntl)
+{
+    uint32_t addr = h->hpia & ~3u;
+
+    if (h->script)
+        verify_word(h, addr, h->data);
+    uhpi_log(h, "hpid%s w %08x %08x", hcntl == HCNTL_HPID_INC ? "+" : "", addr,
+             h->data);
+    h->ops.write(h->opaque, addr, h->data);
+}
+
+/* One half-word cycle. The most significant half-word comes first unless
+ * HWOB is set. */
+static uint16_t cycle(uhpi *h, unsigned hcntl, unsigned hhwil, int read,
+                      uint16_t data)
+{
+    int ms = hhwil == (h->hpic & HPIC_HWOB);
+    unsigned shift = ms ? 16 : 0;
+    uint16_t out = 0;
+
+    switch (hcntl) {
+    case HCNTL_HPIC:
+        if (read)
+            return hpic_for_host(h);
+        uhpi_log(h, "hpic w %04x", data);
+        h->hpic = (h->hpic & ~HPIC_HWOB) | (data & HPIC_HWOB);
+        h->hpic &= ~(data & HPIC_HINT);
+        if (data & HPIC_DSPINT) {
+            int rising = !(h->hpic & HPIC_DSPINT);
+
+            h->hpic |= HPIC_DSPINT;
+            push_hpic(h);
+            if (rising) {
+                uhpi_log(h, "dspint 1");
+                h->ops.dspint(h->opaque, 1);
+            }
+        }
+        push_hpic(h);
+        return 0;
+    case HCNTL_HPIA:
+        if (read)
+            return h->hpia >> shift;
+        h->hpia = (h->hpia & ~(0xFFFFu << shift)) | (uint32_t)data << shift;
+        if (hhwil)
+            uhpi_log(h, "hpia w %08x", h->hpia);
+        return 0;
+    default:
+        break;
+    }
+    if (read) {
+        if (!hhwil || !h->fetched) {
+            h->data = h->ops.read(h->opaque, h->hpia & ~3u);
+            h->fetched = 1;
+        }
+        out = h->data >> shift;
+    } else {
+        h->data = (h->data & ~(0xFFFFu << shift)) | (uint32_t)data << shift;
+    }
+    if (hhwil) {
+        if (read)
+            uhpi_log(h, "hpid%s r %08x %08x", hcntl == HCNTL_HPID_INC ? "+" : "",
+                     h->hpia & ~3u, h->data);
+        else
+            word_write(h, hcntl);
+        h->fetched = 0;
+        if (hcntl == HCNTL_HPID_INC)
+            h->hpia += 4;
+    }
+    return out;
+}
+
+static void pin(uhpi *h, unsigned id, unsigned level)
+{
+    uhpi_log(h, "pin %u %u", id, level);
+    if (id == HOST_PIN_RESET)
+        h->ops.reset(h->opaque, level);
+}
+
+/* One record from the front of the input; returns its length, 0 when only
+ * part of it has arrived. */
+static size_t record(uhpi *h, const uint8_t *p, size_t avail)
+{
+    unsigned hcntl = p[0] >> 5 & 3, hhwil = p[0] >> 4 & 1;
+    uint16_t data = p[1] | p[2] << 8;
+
+    if (avail < 4)
+        return 0;
+    switch (p[0] & 3) {
+    case CYCLE:
+        if (p[0] & 0x80)
+            send_record(h, 'R', p[3], cycle(h, hcntl, hhwil, 1, 0));
+        else
+            cycle(h, hcntl, hhwil, 0, data);
+        return 4;
+    case PIN:
+        pin(h, p[1], p[2]);
+        return 4;
+    case BURST:
+        if (avail < 4 + 2 * (size_t)data)
+            return 0;
+        for (unsigned i = 0; i < data; i++)
+            cycle(h, hcntl, hhwil ^ (i & 1), 0, p[4 + 2 * i] | p[5 + 2 * i] << 8);
+        return 4 + 2 * (size_t)data;
+    default:
+        send_record(h, 'S', p[3], 0);
+        return 4;
+    }
+}
+
+int uhpi_serve(uhpi *h, int timeout_ms)
+{
+    struct pollfd pfd = { .fd = h->fd, .events = POLLIN };
+    ssize_t n;
+    size_t at = 0;
+
+    if (poll(&pfd, 1, timeout_ms) <= 0)
+        return 0;
+    n = read(h->fd, h->in + h->nin, IN_SIZE - h->nin);
+    if (n <= 0)
+        return -1;
+    h->nin += n;
+    if (!h->hello) {
+        if (h->nin < 4)
+            return 0;
+        if (memcmp(h->in, "HPI1", 4)) {
+            fprintf(stderr, "the HPI host does not say HPI1\n");
+            return -1;
+        }
+        send_bytes(h, (const uint8_t *)"HPI1");
+        h->hello = 1;
+        h->host_hpic = hpic_for_host(h);
+        send_record(h, 'C', 0, h->host_hpic);
+        uhpi_log(h, "hello");
+        at = 4;
+    }
+    for (size_t len; at < h->nin && (len = record(h, h->in + at, h->nin - at)); )
+        at += len;
+    memmove(h->in, h->in + at, h->nin - at);
+    h->nin -= at;
+    return 0;
+}
+
+uint32_t uhpi_dsp_read(uhpi *h, uint32_t off)
+{
+    return off == UHPI_HPIC ? h->hpic | HPIC_HRDY : h->hpia;
+}
+
+/* The DSP's own HPIC: a 1 in DSPINT clears it, a 1 in HINT sets it. */
+void uhpi_dsp_write(uhpi *h, uint32_t val)
+{
+    int cleared = h->hpic & val & HPIC_DSPINT;
+
+    h->hpic = (h->hpic & ~(val & HPIC_DSPINT)) | (val & HPIC_HINT);
+    push_hpic(h);
+    if (cleared) {
+        uhpi_log(h, "dspint 0");
+        h->ops.dspint(h->opaque, 0);
+    }
+}
+
+void uhpi_verify(uhpi *h, const c66x_ais *ais)
+{
+    h->script = ais;
+    for (unsigned i = 0; i < ais->ncmds; i++)
+        if (ais->cmds[i].kind == C66X_AIS_LOAD || ais->cmds[i].kind == C66X_AIS_FILL)
+            h->seen[i] = calloc(1, (ais->cmds[i].size + 3) / 4);
+}
+
+static uint32_t le32(const uint8_t *p, unsigned n)
+{
+    uint32_t v = 0;
+
+    while (n--)
+        v = v << 8 | p[n];
+    return v;
+}
+
+/* Checks the word the host writes at addr against the script. */
+static void verify_word(uhpi *h, uint32_t addr, uint32_t val)
+{
+    for (unsigned i = 0; i < h->script->ncmds; i++) {
+        const c66x_ais_cmd *c = &h->script->cmds[i];
+        uint32_t want, mask = 0xFFFFFFFFu;
+
+        if (c->kind == C66X_AIS_SET && c->addr == addr) {
+            want = c->arg[1];
+            mask = 0xFFFFFFFFu >> (32 - (8u << (c->arg[0] & 3)));
+        } else if ((c->kind == C66X_AIS_LOAD || c->kind == C66X_AIS_FILL) &&
+                   addr - c->addr < c->size) {
+            uint32_t off = addr - c->addr;
+            unsigned n = c->size - off < 4 ? c->size - off : 4;
+
+            want = c->kind == C66X_AIS_LOAD ? le32(c->data + off, n) : c->arg[1];
+            mask = 0xFFFFFFFFu >> (32 - 8 * n);
+            h->seen[i][off / 4] = 1;
+        } else {
+            continue;
+        }
+        if ((val ^ want) & mask) {
+            if (!h->bad++) {
+                h->bad_addr = addr;
+                h->bad_got = val & mask;
+                h->bad_want = want & mask;
+            }
+            return;
+        }
+        h->good++;
+        return;
+    }
+}
+
+unsigned uhpi_verify_report(const uhpi *h, uint32_t start)
+{
+    unsigned missing = 0;
+
+    for (unsigned i = 0; i < h->script->ncmds; i++)
+        for (unsigned w = 0; h->seen[i] && w < (h->script->cmds[i].size + 3) / 4; w++)
+            missing += !h->seen[i][w];
+    printf("hpi verify: %u words written as the script has them, %u differ, "
+           "%u script words never written\n", h->good, h->bad, missing);
+    if (h->bad)
+        printf("hpi verify: first difference at 0x%08x: got 0x%08x, script 0x%08x\n",
+               h->bad_addr, h->bad_got, h->bad_want);
+    if (start && start != h->script->entry)
+        printf("hpi verify: core started at 0x%08x, script jumps to 0x%08x\n",
+               start, h->script->entry);
+    return h->bad;
+}
