@@ -155,8 +155,13 @@ phase_m68k() {
     [ "${PATCHED:-0}" = 1 ] || phase_patches
     # Beside the SH emulators' tree, where the launcher looks for it.
     export QEMU_M68K_BUILD="${QEMU_M68K_BUILD:-${QEMU_BUILD:+$QEMU_BUILD-m68k}}"
-    echo "== building the CDJ-400's QEMU ($(uname -s))"
-    bash "$E/scripts/build/build_main.sh" m68k
+    if on_windows; then
+        echo "== building the CDJ-400's QEMU (Windows, MSYS2)"
+        bash "$E/scripts/build/build_windows.sh" m68k
+    else
+        echo "== building the CDJ-400's QEMU ($(uname -s))"
+        bash "$E/scripts/build/build_main.sh" m68k
+    fi
 }
 
 [ "$#" -gt 0 ] || set -- all
