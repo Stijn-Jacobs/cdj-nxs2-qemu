@@ -59,9 +59,9 @@ def test_home_off_windows_is_home(monkeypatch):
 
 def test_qemu_dlls_go_first_on_a_git_bash_path(fake_msys2):
     dlls = str(fake_msys2 / "mingw64" / "bin")
-    git = "C:/Program Files/Git/mingw64/bin"
-    env = host.with_qemu_dlls({"PATH": os.pathsep.join([git, dlls, "C:/Windows"])})
-    assert env["PATH"].split(os.pathsep) == [dlls, git, "C:/Windows"]
+    git = "/git/mingw64/bin"
+    env = host.with_qemu_dlls({"PATH": os.pathsep.join([git, dlls, "/windows"])})
+    assert env["PATH"].split(os.pathsep) == [dlls, git, "/windows"]
 
 
 def test_qemu_dlls_added_when_missing(fake_msys2):

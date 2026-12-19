@@ -129,7 +129,8 @@ A control is drawn by its shape and `kind`:
                         amber icons), `spun` and `dark_spun`
                         (CUE/PLAY as one metal cap), `bezel` (a round dark key
                         in a raised grey bezel, its legend lit in its
-                        colour). `color` is a layout.py colour name or
+                        colour), `bare` (nothing drawn: the push of an
+                        encoder that is drawn under it). `color` is a layout.py colour name or
                         [r, g, b]; `font` its label's size. A key with `rgb`
                         takes its light's colour from that role instead, as
                         the player sends it (a pad's three colour bytes).

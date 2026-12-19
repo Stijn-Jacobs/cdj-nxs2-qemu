@@ -18,6 +18,9 @@ write what each one did to a folder: a JSON file and a short table.
     --allow-others   start although other QEMUs are running
     --mod NAME       check the player with that mod switched on, on the
                      mod's own steps (mods/NAME/check.json, see mod_regress)
+    --without A,B    run these function steps (by name) without their control: each
+                     passes only when its conditions are never met, the control
+                     a step has to fail on
     --mod-off        with --mod: the same steps on the stock player (the mod's
                      knobs at their off value), the control a step has to fail on
     --watch REMOTE   poll REMOTE's tags (git ls-remote) and check the
@@ -89,7 +92,8 @@ DEFAULT_SPEC = {
     "app_within_s": 900,
     # The functions: "steps" in order, each {"name", a control ("press" an
     # action of midi/cdj_actions.py, "slide" the tempo slider 0..1, "tap"
-    # [x, y]) or none (the step waits for its conditions), "expect"
+    # [x, y], "jog" the platter at that many times nominal speed, negative
+    # back, for jog_s seconds) or none (the step waits for its conditions), "expect"
     # [conditions of probe.condition], optionally "mark"
     # (save the look it passed on under that name) and its own step knobs}.
     "steps": [],
@@ -119,6 +123,10 @@ DEFAULT_SPEC = {
 DEFAULT_SPEC.update(probe.STEP_DEFAULTS)
 
 
+# The steps --without leaves their control out of.
+WITHOUT = ()
+
+
 def check_spec(model_id):
     """The defaults with players/<id>/check.json over them. The file is
     plain JSON with any of DEFAULT_SPEC's keys; "checks" names the checks
@@ -137,6 +145,10 @@ def check_spec(model_id):
         spec.update(given)
     check_steps(path, spec)
     cdj_app_check.check_app_steps(path, spec)
+    names = {s["name"] for s in spec["steps"]}
+    if set(WITHOUT) - names:
+        raise ValueError("--without: no step %s in %s" % (", ".join(sorted(set(WITHOUT) - names)), path))
+    spec["without"] = list(WITHOUT)
     return spec
 
 
@@ -148,8 +160,8 @@ def check_steps(path, spec):
     marks = set()
     for i, step in enumerate(spec["steps"]):
         where = "%s: step %d (%s)" % (path, i + 1, step.get("name", "no name"))
-        controls = [k for k in ("press", "slide", "tap") if k in step]
-        unknown = set(step) - {"name", "press", "slide", "tap", "expect", "mark"} - set(probe.STEP_DEFAULTS)
+        controls = [k for k in ("press", "slide", "tap", "jog") if k in step]
+        unknown = set(step) - {"name", "press", "slide", "tap", "jog", "expect", "mark"} - set(probe.STEP_DEFAULTS)
         if "name" not in step or len(controls) > 1 or not step.get("expect") or unknown:
             raise ValueError("%s: needs a name, at most one of press/slide/tap and an expect list%s" % (
                 where, "; unknown key %s" % ", ".join(sorted(unknown)) if unknown else ""))
@@ -160,7 +172,7 @@ def check_steps(path, spec):
                 raise ValueError("%s: unknown condition %s" % (where, cond))
             if kind in ("changes", "restores") and region not in spec["regions"]:
                 raise ValueError("%s: no region %s" % (where, region))
-            needed = arg if kind == "returns" else mark if kind == "restores" else None
+            needed = arg if kind in ("returns", "near") else mark if kind == "restores" else None
             if needed is not None and needed not in marks:
                 raise ValueError("%s: no earlier step marks %s" % (where, needed or "?"))
         if step.get("mark"):
@@ -235,7 +247,9 @@ def judge_functions(run, spec):
         return "FAIL", "%s after %g s (%s)" % (s["step"], s["s"], s["detail"])
     if len(steps) < len(spec["steps"]):
         return "FAIL", "%d of %d steps ran" % (len(steps), len(spec["steps"]))
-    return "pass", "%d steps in %.0f s" % (len(steps), sum(s["s"] for s in steps))
+    left_out = sum(s["result"] == "control" for s in steps)
+    return "pass", "%d steps in %.0f s%s" % (len(steps), sum(s["s"] for s in steps),
+                                              ", %d without their control" % left_out if left_out else "")
 
 
 def running_qemus():
@@ -671,6 +685,7 @@ def main(argv):
     ap.add_argument("--strict", action="store_true")
     ap.add_argument("--allow-others", action="store_true")
     ap.add_argument("--mod", default="")
+    ap.add_argument("--without", default="")
     ap.add_argument("--mod-off", action="store_true")
     ap.add_argument("--watch", metavar="REMOTE")
     ap.add_argument("--every", type=int, default=600)
@@ -686,6 +701,8 @@ def main(argv):
         # UTF-8 whatever the console's code page: the marks are not in cp1252.
         sys.stdout.buffer.write((markdown(results) + "\n").encode("utf-8"))
         return 0
+    global WITHOUT
+    WITHOUT = tuple(n for n in a.without.split(",") if n)
     wanted = {c for c in a.checks.split(",") if c}
     if wanted - set(CHECKS):
         raise SystemExit("unknown check(s): %s (known: %s)" % (", ".join(sorted(wanted - set(CHECKS))), ", ".join(CHECKS)))

@@ -21,6 +21,9 @@ import virtual_deck as V  # noqa: E402
 
 
 def make_app(model, monkeypatch, tmp_path, drive=True):
+    # The face's scale follows the screen, so a drag lands on whole pixels that
+    # differ from one desktop to the next: pin one.
+    monkeypatch.setattr(V, "work_area", lambda: (0, 0, 1920, 1080))
     monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
     if drive:
         monkeypatch.setenv("CDJ_APP_DRIVE", str(tmp_path / "drive.jsonl"))
@@ -77,7 +80,10 @@ def test_a_scripted_click_and_slide_send_the_faces_datagrams(monkeypatch, tmp_pa
         assert sent[:2] == ["0x10:1:0:hold", "0x10:1:0:rel"]
         # The slider's centre reference first, then the word falling toward the top.
         assert sent[2:4] == ["0x06:128:0:lvl", "0x07:0:0:lvl"]
-        assert sent[-2:] == ["0x04:25:0:lvl", "0x05:157:0:lvl"]
+        # A tenth of the way down is 0x1999 of the word; the drag lands on a
+        # whole pixel of the window, within a 200th of the slider's travel.
+        high, low = (int(s.split(":")[1]) for s in sent[-2:])
+        assert abs(high * 256 + low - 0x1999) < 0x10000 / 200
     finally:
         a.close()
 

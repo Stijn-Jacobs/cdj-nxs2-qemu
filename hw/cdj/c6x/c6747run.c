@@ -1816,6 +1816,16 @@ static int cmp_hot(const void *a, const void *b)
     return x->n < y->n ? 1 : x->n > y->n ? -1 : 0;
 }
 
+/* SIGTERM or SIGINT ends the run where it is, with the exit report and the
+ * JIT profile written, instead of killing the process. */
+static volatile sig_atomic_t stop_asked;
+
+static void stop_signal(int sig)
+{
+    (void)sig;
+    stop_asked = 1;
+}
+
 int main(int argc, char **argv)
 {
     uint64_t max_cycles = 500000000ull;
@@ -2130,12 +2140,15 @@ int main(int argc, char **argv)
             uhpi_verify(B.hpi, &verify_ais);
     }
 
+    signal(SIGTERM, stop_signal);
+    signal(SIGINT, stop_signal);
+
     hot_pc *hot = NULL;
     unsigned nh = 0, hcap = 0;
     uint64_t total = 0;
     c66x_stop stop = C66X_STOP_BUDGET;
 
-    while (total < max_cycles) {
+    while (total < max_cycles && !stop_asked) {
         uint64_t ran = 0;
 
         /* A held core waits for the host's jump or DSPINT as long as it takes. */

@@ -4,5 +4,6 @@
   "remain": [380, 295, 540, 340],
   "marker": 20,
   "loaded_view": true,
+  "ready": {"box": [70, 270, 170, 370], "min": 700},
   "note": "The overview above the bottom edge, REMAIN centre right."
 }

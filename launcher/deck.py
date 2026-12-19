@@ -176,6 +176,13 @@ def stick_image(lay, env):
     return nonempty(env, "MEDIA_IMG_SRC", lay.usb_image)
 
 
+def serial_log(lay, env, tag):
+    """Where deck `tag`'s serial console goes: CDJ_SERIAL_LOG, else
+    logs/<tag>.log. A run that must not share the file with the one before it
+    (QEMU on Windows can still hold it for a moment after quit) names its own."""
+    return nonempty(env, "CDJ_SERIAL_LOG", os.path.join(lay.logs, tag + ".log"))
+
+
 def command(lay, m, env, n=1, main=None):
     """(argv, env) of deck n's QEMU. The stick is a snapshot, so the
     firmware's writes to it never reach the image. `main` runs another MAIN
@@ -205,7 +212,7 @@ def command(lay, m, env, n=1, main=None):
     # point_dir() keys a saved point by it.
     env["MAIN_IMAGE"] = host.native(image)
     argv = [main_qemu(lay, env, m), "-M", m.main_machine, "-name", m.title if n == 1 else "%s %d" % (m.title, n)] + boot + [
-            "-serial", "file:" + os.path.join(lay.logs, tag + ".log"),
+            "-serial", "file:" + host.native(serial_log(lay, env, tag)),
             "-drive", "if=none,id=usbstk,file=%s,format=raw,snapshot=on" % host.native(stick_image(lay, env)),
             "-device", "usb-storage,drive=usbstk,port=1"]
     notes = []
