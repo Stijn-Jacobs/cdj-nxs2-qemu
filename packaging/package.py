@@ -384,8 +384,8 @@ def check_vm_qemu(runtime):
                                "virtserialport", "virtio-blk-pci") if '"%s"' % d not in devices]
         if sound not in audio:
             lacking.append("the %s audio backend" % sound)
-        if not vm.has_mcu_machine(exe):
-            lacking.append("the imxrt10xx machine")
+        lacking += ["the %s machine" % chip.machine for chip in vm.player_chips()
+                    if not vm.has_mcu_machine(exe, None, chip)]
         if host.kind() == host.MACOS and platform.machine() in native and HYPERVISOR not in _entitlements(exe):
             lacking.append("the hypervisor entitlement, without which HVF refuses it")
         if lacking:

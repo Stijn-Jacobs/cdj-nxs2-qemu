@@ -198,6 +198,8 @@ static void lpuart_init(Object *obj)
 
     memory_region_init_io(&s->mr, obj, &lpuart_ops, s, TYPE_IMXRT_LPUART,
                           0x4000);
+    /* The eDMA a BAUD write starts reads the bytes through DATA. */
+    s->mr.disable_reentrancy_guard = true;
     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->mr);
     sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
     qdev_init_gpio_out_named(DEVICE(obj), &s->dma_rx, "dma-rx", 1);

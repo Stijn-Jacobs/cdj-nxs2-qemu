@@ -275,8 +275,9 @@ class UnboundAction(Action):
 # MCU each letter is and where each deck's bytes start in it. Ops: hold/rel set
 # and clear the bits of val, w8 assigns a byte, add8 adds to one (stopping at 0
 # and 0xff), w10 a 10-bit field (low byte, then two high bits), w16 a
-# little-endian word, add16 adds to one, f<mask> writes val into the bits of the
-# mask (f0x30) and leaves the rest of the byte.
+# little-endian word, add16 adds to one, add16be adds to a big-endian one,
+# f<mask> writes val into the bits of the mask (f0x30) and leaves the rest of
+# the byte.
 # players/<model>/actions.py holds a player's fields as instances of these.
 
 class FrameKey(Action):
@@ -298,15 +299,17 @@ class FrameEncoder(Action):
     """A rotary encoder: a 16-bit counter the player differences between frames.
 
     The first frame after the player starts only sets the reference, so every
-    detent sent after that moves it.
+    detent sent after that moves it. `big_endian` is for a counter the MCU
+    reads most significant byte first.
     """
 
-    def __init__(self, name, field, status):
+    def __init__(self, name, field, status, big_endian=False):
         super().__init__(name, status)
         self.field = field
+        self.op = "add16be" if big_endian else "add16"
 
     def datagram(self, value=1, dur_ms=0):
-        return f"{self.field}:{int(value)}:add16"
+        return f"{self.field}:{int(value)}:{self.op}"
 
 
 class FrameByte(Action):
@@ -698,6 +701,16 @@ def named_bit(off, mask):
         if type(a) is KeyAction and a.name == name and a.off == off and a.mask == mask:
             return a
     return None
+
+
+def resolver(title, actions):
+    """A Linux player's resolve(name): its action from `actions`, or a KeyError
+    that lists them."""
+    def resolve(name):
+        if name in actions:
+            return actions[name]
+        raise KeyError(f"unknown {title} action {name!r}; known: {', '.join(sorted(actions))}")
+    return resolve
 
 
 def resolve(name, spec=None, model=None):

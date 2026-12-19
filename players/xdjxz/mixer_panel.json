@@ -1,0 +1,30 @@
+{
+  "about": "What the XDJ-XZ mixer MCU's PANELM sends it: a 0x60-byte frame every 2 ms over a clocked serial link in which the MCU is the clock master, 36 10-bit big-endian knob words at 0, key and selector bytes at 0x48-0x5B, a big-endian CRC-16/X-25 at 0x5C. The controls frame the stand-in forwards holds each knob as an 8-bit level at its word number, and the key bytes at their own offsets. The MCU's own inputs, which this link does not carry, are `inputs`: its local converter (channel 0 the crossfader, 1-4 the channel faders) and its BROWSE encoder (timer channel 2, which the firmware reads negated). The MCU answers with its lamps in the same 0x60-byte exchange: lamp bytes 0-0x17, a big-endian CRC-16/X-25 at 0x18.",
+  "controls": 92,
+  "initial": [
+    {"op": "literal", "at": 0, "hex": "808080808080808080808080808080808080808080808080808080808080808080808080"},
+    {"op": "literal", "at": 36, "hex": "80ffffffff"}
+  ],
+  "inputs": [
+    {"name": "crossfader", "pin": "adc.0", "kind": "reading", "from": 36, "shift": 8},
+    {"name": "ch1_fader", "pin": "adc.1", "kind": "reading", "from": 37, "shift": 8},
+    {"name": "ch2_fader", "pin": "adc.2", "kind": "reading", "from": 38, "shift": 8},
+    {"name": "ch3_fader", "pin": "adc.3", "kind": "reading", "from": 39, "shift": 8},
+    {"name": "ch4_fader", "pin": "adc.4", "kind": "reading", "from": 40, "shift": 8},
+    {"name": "browse_turn", "pin": "mtu2.2", "kind": "counter", "from": 41, "base": 32768, "sign": -1}
+  ],
+  "frames": [
+    {
+      "endpoint": "panelm", "size": 96, "send": {"every": 0.002},
+      "fill": [
+        {"op": "levels10", "at": 0, "from": 0, "count": 36, "order": "big"},
+        {"op": "copy", "at": 72, "from": 72, "len": 20},
+        {"op": "checksum", "algo": "crc16_x25", "over": [0, 92], "at": 92, "size": 2, "order": "big"}
+      ]
+    }
+  ],
+  "lamps": {
+    "endpoint": "panelm", "size": 96,
+    "checksum": {"algo": "crc16_x25", "over": [0, 24], "at": 24, "size": 2, "order": "big"}
+  }
+}

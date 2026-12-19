@@ -1,0 +1,8 @@
+{
+  "size": [480, 255],
+  "wave": [30, 198, 446, 222],
+  "remain": [135, 158, 300, 185],
+  "marker": 15,
+  "loaded_view": true,
+  "note": "480x255 screendumps: the overview strip under the readout, the marker starting at x=40, REMAIN as minutes, seconds and frames."
+}

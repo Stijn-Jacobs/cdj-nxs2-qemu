@@ -162,11 +162,12 @@ def test_the_xdjxz_links_are_sealed_over_swapped_words_one_period_apart(xdjxz):
                                                          xdjxz.standins).splitlines()]
     links = [dict(a.split("=", 1) for a in r[3:]) for r in rows if r[2] == "framelink"]
     assert [int(a["unit"]) for a in links] == [0, 1, 2, 3, 4]
-    assert [int(a["size"], 0) for a in links] == [36, 20, 56, 24, 24]
+    assert [int(a["size"], 0) for a in links] == [36, 20, 56, 148, 148]
+    # The CRC sits in the upper half of the last 32-bit word, over the words before it;
+    # a jog CPU's 24 bytes end so within the 148 the player clocks.
+    assert [int(a["crc"], 0) for a in links] == [34, 18, 54, 22, 22]
     for a in links:
-        # The CRC sits in the upper half of the last 32-bit word, over the words before it.
-        assert int(a["crc"], 0) == int(a["size"], 0) - 2
-        assert int(a["crc_len"], 0) == int(a["size"], 0) - 4
+        assert int(a["crc_len"], 0) == int(a["crc"], 0) - 2
         assert a["crc_swap32"] == "1" and int(a["period"]) > 0
     # Both decks' tempo sliders sit on their centres.
     assert links[0]["idle"] == "0020000000000020" "0000000000200000" "00000020"

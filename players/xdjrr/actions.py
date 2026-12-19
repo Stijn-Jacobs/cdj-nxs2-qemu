@@ -19,7 +19,8 @@ from the keys left over on the panel and the action is a GUESS. The mixer
 is the player's own: it mixes in software from the faders and knobs here.
 """
 
-from cdj_actions import CONFIRMED, DECODED, GUESS, TWO_DECK_KEYS, FrameEncoder, FrameJog, FrameKey, FrameSlider
+from cdj_actions import (CONFIRMED, DECODED, GUESS, TWO_DECK_KEYS, FrameEncoder, FrameJog, FrameKey, FrameSlider,
+                         resolver)
 from players.xdjxz.actions import TempoSlider
 
 KEYS = TWO_DECK_KEYS
@@ -122,7 +123,4 @@ LAMPS = {
 }
 
 
-def resolve(name):
-    if name in ACTIONS:
-        return ACTIONS[name]
-    raise KeyError(f"unknown XDJ-RR action {name!r}; known: {', '.join(sorted(ACTIONS))}")
+resolve = resolver("XDJ-RR", ACTIONS)

@@ -61,6 +61,9 @@ C6X_FILES=(c66x.h c66x_core_int.h c66x_priv.h c66x_native_int.h c66x_decode.c c6
            c66x_core.c c66x_mem.c c66x_exec.c c66x_step.c c66x_jit.c c66x_native.c c66x_native_play.c c66x_native_engine.c c66x_native_ring.c c66x_native_levels.c c66x_native_phase.c c66x_native_fft.c c66x_native_vocoder.c c66x_native_c6747.c)
 C6X_SRCS=(c66x_core.c c66x_mem.c c66x_exec.c c66x_step.c c66x_jit.c c66x_native.c c66x_native_play.c c66x_native_engine.c c66x_native_ring.c c66x_native_levels.c c66x_native_phase.c c66x_native_fft.c c66x_native_vocoder.c c66x_native_c6747.c c66x_decode.c)
 for f in "$HERE"/../../hw/cdj/c6x/soc_*.[ch]; do
+    # The host-port and SPI boot-ROM models are c6747run's alone: they speak
+    # to their host over a socket and read the AIS script with c66x_ais.h.
+    case "$f" in */soc_uhpi.[ch]|*/soc_aisboot.[ch]) continue ;; esac
     C6X_FILES+=("${f#$HERE/../../hw/cdj/c6x/}")
     case "$f" in *.c) C6X_SRCS+=("${f#$HERE/../../hw/cdj/c6x/}") ;; esac
 done
@@ -220,11 +223,25 @@ config CDJ850
     depends on SH4
     select CDJ_COMMON
 
+# The Renesas SH7269 (SH-2A) blocks its boards share (hw/cdj/sh7269/).
+config SH7269
+    bool
+    select UNIMP
+
+# The CDJ-2000NXS2 display processor, machine sh7269gui.
 config SH7269GUI
     bool
     default y
     depends on SH4
-    select UNIMP
+    select SH7269
+
+# The XDJ-XZ mixer MCU, machine sh7269mixer.
+config SH7269MIXER
+    bool
+    default y
+    depends on SH4
+    select SH7269
+    select I2C
 EOF
     echo "patched hw/sh4/Kconfig"
 fi

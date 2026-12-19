@@ -27,7 +27,7 @@ readings (EupRxDataCheck::checkMixerData 0x37ebf8, SubRxDataCheck::checkMixerDat
 """
 
 from cdj_actions import (CONFIRMED, DECODED, GUESS, TWO_DECK_KEYS, FrameEncoder, FrameField, FrameJog,
-                         FrameKey, FrameSlider)
+                         FrameKey, FrameSlider, resolver)
 from players.xdjxz.actions import TempoSlider
 
 KEYS = TWO_DECK_KEYS
@@ -96,8 +96,14 @@ ACTIONS = {a.name: a for a in [
     *_keys("m", 0x5e, [("back", _D), ("track_mark", _D), ("master_rec", GUESS), ("usb2_stop", _D),
                        ("usb1_stop", _D)]),
     FrameKey("tagtrack", "m0x5d", 0x80, _D),
-    # The first change after the player starts only seeds its reference.
-    FrameEncoder("select_turn", "m0x56", CONFIRMED),
+    # The two 16-bit counters (checkOtherData 0x37fe90, 0x37ff3c): the one at
+    # 0x54 sends 0x420c, the code the browser scrolls by
+    # (KeyInput::isCursorScroll), the one at 0x56 sends 0x448e, a mixer code
+    # beside the BEAT FX selectors' 0x448b and 0x448c: BEAT FX TIME, which
+    # moves the effect's time readout by one a detent. The first change after
+    # the player starts only seeds a counter's reference.
+    FrameEncoder("select_turn", "m0x54", DECODED),
+    FrameEncoder("beat_fx_time", "m0x56", DECODED),
 
     *_mixer_channel(1), *_mixer_channel(2),
     FrameSlider("crossfader", "f0x16", _D),
@@ -113,9 +119,6 @@ ACTIONS = {a.name: a for a in [
     # not reported.
     FrameSlider("color_fx_parameter", "m0x4e", GUESS),
     FrameSlider("aux_trim", "m0x40", GUESS),
-    # The other counter beside the selector's; BEAT FX TIME is the encoder
-    # left over.
-    FrameEncoder("beat_fx_time", "m0x54", GUESS),
     # The BEAT FX selector (code 0x448b) is a 4-bit Gray code: the player's
     # table at 0x4e0a08 turns codes 0, 1, 3, 2, ... into effects 0, 1, 2, 3,
     # ..., and leaves only the last two codes, 9 and 8, unused, so the 14
@@ -160,18 +163,50 @@ ACTIONS = {a.name: a for a in [
 # XDJ-RX2's REV, flashes at 5 Hz whenever a track is cued. The stand-in adds
 # the frame's byte 0x13 to both blocks, at 0x04: EupMiconTx::formatCommon
 # 0x2dea50 puts LED 48 in its bit 6, the LED Mixer::checkLedStat 0x2d0874
-# flashes while the mixer reports BEAT FX on, set while it is dark.
+# flashes while the mixer reports BEAT FX on, set while it is dark. The
+# byte's other bits are dark while set too: the SOUND COLOR FX key last
+# pressed flashes in its own bit (LEDs 41-46) and TAP clears bit 7 (LED 47)
+# for each tap. QUANTIZE is lit at power-on and goes dark and lit again with
+# its key; VINYL SPEED ADJ. lights and goes dark with its.
 LAMPS = {
     "sync": (0x01, 0x40),
     "master": (0x01, 0x20),
     "slip": (0x01, 0x80),
+    "quantize": (0x01, 0x04),
+    "vinyl_speed_adjust": (0x01, 0x02),
     "jog_mode": (0x02, 0x08),
     "master_tempo": (0x03, 0x08),
+    "color_fx_filter": (0x04, -0x01),
+    "color_fx_sweep": (0x04, -0x02),
+    "color_fx_dub_echo": (0x04, -0x04),
+    "color_fx_noise": (0x04, -0x08),
+    "color_fx_crush": (0x04, -0x10),
+    "color_fx_space": (0x04, -0x20),
     "beat_fx_on": (0x04, -0x40),
+    "beat_fx_tap": (0x04, -0x80),
+}
+
+# The stand-in also adds the frame's bytes 0x2c-0x5f to both blocks, from
+# block byte 0x05: full-colour LEDs of four bytes, a flag whose bit 0 is set
+# while the LED is dark and then the colour as B, G, R. In order: the left
+# deck's HOT CUE, BEAT LOOP, SLIP LOOP and BEAT JUMP keys and its pads 1-8,
+# each lit by its key on the VM. The right deck's LEDs are not in this frame
+# (only its HOT CUE key, at 0x5c), so its pads and pad-mode keys stay dark.
+_LED = 0x05 - 0x2c
+RGB_LAMPS = {
+    "pad_mode_hot_cue": _LED + 0x2c,
+    "pad_mode_beat_loop": _LED + 0x30,
+    "pad_mode_slip_loop": _LED + 0x34,
+    "pad_mode_beat_jump": _LED + 0x38,
+    **{f"pad_{i}": _LED + 0x3c + 4 * (i - 1) for i in range(1, 9)},
 }
 
 
-def resolve(name):
-    if name in ACTIONS:
-        return ACTIONS[name]
-    raise KeyError(f"unknown XDJ-RX3 action {name!r}; known: {', '.join(sorted(ACTIONS))}")
+def pad_rgb(frame, off):
+    """The (r, g, b) of the LED at block offset `off`; black while it is dark or off-block."""
+    if off + 4 > len(frame) or frame[off] & 0x01:
+        return (0, 0, 0)
+    return frame[off + 3], frame[off + 2], frame[off + 1]
+
+
+resolve = resolver("XDJ-RX3", ACTIONS)

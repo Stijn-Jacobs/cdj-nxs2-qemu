@@ -51,12 +51,30 @@
  * it accepts both connections before the core runs, and ends when the
  * master hangs up.
  *
+ * -hpilink gives the UHPI a host on the other end (soc_uhpi.h): the host
+ * pushes words through HPID, to RAM or to any peripheral register, and the
+ * DSP sees the HPIC at 0x01E10030. A host's DSPINT is the CPU interrupt
+ * INTMUX routes event 0x22 to. -hpiboot holds the core until the first
+ * DSPINT and starts it at the word at 0x11800000, which the host has loaded
+ * with the program and the entry; no image is read. -hpipreload loads the
+ * image's AIS as -spilink's runs do, then holds the core the same way and
+ * starts it at the AIS entry. The run ends when the host hangs up.
+ *
+ * -aisboot gives the core the boot ROM of a DSP that boots as an SPI slave
+ * (soc_aisboot.h): the master MCU clocks the AIS in, the runner applies each
+ * command as the ROM would and starts the core at the jump. The core is held
+ * until then; no image is read. The reset pin the master drives stops the
+ * core and restarts the handshake. -hpilink may be given too, for what the
+ * host does over the UHPI once the core runs.
+ *
  * usage: c6747run [-c cycles] [-sdram MiB] [-osc Hz] [-fs Hz] [-until pc]
  *                 [-count pc] [-log file] [-hot n] [-isr line] [-watch lo-hi]
  *                 [-tone mcasp.ser.slot:Hz[:dBFS]]... [-wav prefix]
  *                 [-spi word=value[@s]]... [-spilink port] [-spiready port]
- *                 [-spifree] [-pcmlink port] [-spilog file] [-spirxlog file]
- *                 [-dump file] [-pollskip]
+ *                 [-spifree] [-pcmlink port] [-pcmin lanes] [-pcmout lanes]
+ *                 [-spilog file] [-spirxlog file] [-dump file] [-pollskip] [-hpilink port] [-hpiboot]
+ *                 [-hpipreload] [-hpiverify image] [-hpilog file]
+ *                 [-aisboot port] [-aisimage image] [-aislog file]
  *                 <image>
  *   -osc   the oscillator (OSCIN, AUXCLK); default 22.5792 MHz
  *   -fs    the audio frame rate; default 44.1 kHz
@@ -83,23 +101,46 @@
  *          does it get the next edge, with the DSP's latest reply; until the
  *          first frame the link is in step
  *   -pcmlink audio in and out on 127.0.0.1:port, for a player's decks:
- *          each frame in is 8 little-endian 32-bit samples, full scale,
- *          added to McASP1 receive serializers AXR1[0..3], slots 0 and 1;
- *          each frame out is McASP1's first transmit serializer, slots 0
- *          and 1 (the main out), the same way. A frame in is taken per
- *          receive frame: the core waits up to PCM_WAIT_MS for it, so it
- *          keeps the sender's pace, and runs on with silence after that;
- *          input more than PCM_LAG_FRAMES behind is dropped. Output the
- *          far end is not reading is dropped too
+ *          each frame in is little-endian 32-bit samples, full scale; sample
+ *          k is added to the receive word of lane k of -pcmin, and each
+ *          frame out is the transmit words of the -pcmout lanes, sample k
+ *          from lane k. A lane is mcasp.serializer.slot, the serializer by
+ *          its AXR number and the slot of its TDM frame. Without them the
+ *          frame in is 8 samples, McASP1 AXR1[0..3] slots 0 and 1
+ *          (-pcmin 1.0.0,1.0.1,1.1.0,1.1.1,1.2.0,1.2.1,1.3.0,1.3.1), and
+ *          the frame out 2 samples, the first transmit serializer of
+ *          McASP1, AXR1[5], slots 0 and 1 (-pcmout 1.5.0,1.5.1). A frame in
+ *          is taken at slot 0 of the receive McASP of the first -pcmin lane,
+ *          and the output flushed with the transmit frames of the McASP of
+ *          the first -pcmout lane: the core waits up to PCM_WAIT_MS for a
+ *          frame, so it keeps the sender's pace, and runs on with silence
+ *          after that; input more than PCM_LAG_FRAMES behind is dropped.
+ *          Output the far end is not reading is dropped too
  *   -spirxlog every frame the master clocked since the cue before, as the
  *          DSP received it: "<seconds> <word>..."
  *   -dump  L2 then shared RAM, raw, as they are when the run ends
- *   -pollskip  while the core is in the XDJ-AZ mixer program's main loop
+ *   -pollskip  while the core is in the XDJ mixer programs' main loop
  *          with no interrupt pending, move the clock on to the next
  *          McASP slot instead of running the loop. The loop only polls
  *          the timer for its pass statistics and a 1,000,000-tick LED
  *          toggle; all audio work is in the interrupts, so only those
- *          counters differ from a full run. The loop is found by its code.
+ *          counters differ from a full run. The loop is found by its code;
+ *          a program without it runs unskipped.
+ *   -hpilink the UHPI host's wire on 127.0.0.1:port (soc_uhpi.h), accepted
+ *          before the core runs
+ *   -hpiboot hold the core until DSPINT, then start it at the boot word; no
+ *          <image>
+ *   -hpipreload with an <image>, load it and hold the core until DSPINT,
+ *          then start it at the image's entry
+ *   -hpiverify compare each word the host writes with the AIS in image, and
+ *          report at the end how they differ, which script words the host did
+ *          not write and where the core started
+ *   -hpilog the host's cycles as the UHPI model applies them, one per line
+ *   -aisboot the SPI master's boot wire on 127.0.0.1:port (soc_aisboot.h),
+ *          accepted before the core runs; the core starts at the AIS's jump
+ *   -aisimage the AIS the master will send: a RequestCRC is answered with
+ *          the CRC the image holds for it
+ *   -aislog the boot ROM's transcript, one command per line
  */
 #include <arpa/inet.h>
 #include <inttypes.h>
@@ -118,6 +159,8 @@
 #include "c66x.h"
 #include "c66x_ais.h"
 #include "dsp_edma3.h"
+#include "soc_aisboot.h"
+#include "soc_uhpi.h"
 
 #define L2_BASE     0x11800000u
 #define L2_ALIAS    0x00800000u
@@ -142,6 +185,8 @@
 #define MCASP_XMASK   0xA4
 #define MCASP_XFMT    0xA8
 #define MCASP_AFSXCTL 0xAC
+#define MCASP_ACLKXCTL 0xB0
+#define ACLKXCTL_ASYNC (1u << 6)
 #define MCASP_XTDM    0xB8
 #define MCASP_XSTAT   0xC0
 #define MCASP_SRCTL   0x180
@@ -215,13 +260,17 @@
  * so a frame that came short would otherwise stop both ends. */
 #define SPI_LINK_WAIT_MS 2000
 
-/* -pcmlink: samples per frame each way, how long the core waits for a frame
- * in, and how far behind the sender the input may fall. */
-#define PCM_IN_CH       8
-#define PCM_OUT_CH      2
+/* -pcmlink: the most lanes a frame carries each way, how long the core
+ * waits for a frame in, and how far behind the sender the input may fall. */
+#define PCM_LANES       32
 #define PCM_WAIT_MS     20
 #define PCM_LAG_FRAMES  4410
 #define PCM_OUT_FRAMES  256
+
+#define UHPI_BASE   0x01E10000u
+/* The word the host loads the entry into; the core starts there on DSPINT. */
+#define BOOT_WORD   0x11800000u
+#define EVT_HPI_DSPINT 0x22
 
 #define INTMUX1     0x01800104u
 /* C6747 DSP interrupt controller event of the EDMA3 CC's region 1
@@ -230,13 +279,14 @@
 
 #define SAMPLE_CYCLES 10000
 
-/* The XDJ-AZ mixer program's main loop: callp to its timer-statistics
- * routine, the argument move beside it, the compare against the
- * 1,000,000-tick LED period, and the loop's branch back to its head. The
- * words are position independent (PC-relative branches). */
+/* The mixer programs' main loop: a callp to the timer-statistics routine,
+ * then the argument move and the compare against the 1,000,000-tick LED
+ * period. Those two words are the same in every build of the loop; the
+ * callp and the branch back to the head are PC-relative and their
+ * displacements differ from build to build, so they are not part of the
+ * signature. The head is the callp, the word before the first match. */
 static const struct { uint32_t off, word; } poll_sig[] = {
-    { 0x00, 0x1fffc493 }, { 0x04, 0x02280fd8 }, { 0x08, 0x002c89f8 },
-    { 0x44, 0x0ff16120 },
+    { 0x04, 0x02280fd8 }, { 0x08, 0x002c89f8 },
 };
 #define POLL_LOOP_LEN 0x64
 
@@ -259,6 +309,11 @@ typedef struct mcasp_dir {
     uint64_t start, slots_run;  /* slots clocked since core cycle start */
     uint64_t frames;
 } mcasp_dir;
+
+/* One sample of a -pcmlink frame: the serializer and slot it is carried on. */
+typedef struct pcm_lane {
+    unsigned mcasp, ser, slot;
+} pcm_lane;
 
 /* A test tone into one receive serializer's slot. */
 typedef struct tone {
@@ -328,15 +383,27 @@ static struct {
     int spi_closed;
     FILE *spi_log, *spi_rxlog;
     int pcm;                    /* -pcmlink's connection, -1 for none */
-    uint8_t pcm_buf[4 * PCM_IN_CH * 2 * PCM_LAG_FRAMES];
+    pcm_lane pcm_in_lane[PCM_LANES], pcm_out_lane[PCM_LANES];
+    unsigned pcm_nin, pcm_nlout;    /* lanes, so samples, per frame each way */
+    uint8_t pcm_buf[4 * PCM_LANES * 2 * PCM_LAG_FRAMES];
     size_t pcm_at, pcm_have;    /* unread bytes are pcm_buf[pcm_at, pcm_have) */
-    int32_t pcm_in[PCM_IN_CH], pcm_out[PCM_OUT_CH * PCM_OUT_FRAMES];
+    int32_t pcm_in[PCM_LANES], pcm_out[PCM_LANES * PCM_OUT_FRAMES];
     unsigned pcm_nout;
     uint64_t pcm_starved, pcm_dropped, pcm_lost;
     FILE *log;
     uint32_t poll_head;         /* -pollskip's loop, 0 for none */
     int poll_reached;
     uint64_t poll_skipped;
+    uhpi *hpi;                  /* -hpilink's host, NULL for none */
+    int hpi_held;               /* the core waits for DSPINT */
+    int hpi_preload;            /* it starts at hpi_entry, not the boot word */
+    uint32_t hpi_entry, hpi_started;
+    int hpi_dspint, hpi_line;   /* DSPINT, and the CPU line it is raising */
+    int hpi_closed;
+    aisboot *ais;              /* -aisboot's master, NULL for none */
+    int ais_held;              /* the core waits for the boot ROM's jump */
+    int ais_closed;
+    int pollskip;
 } B;
 
 static const struct { uint32_t base, size; const char *name; } blocks[] = {
@@ -556,6 +623,15 @@ static void mcasp_setup(unsigned n, int tx)
         d->numevt = d->depth;
     d->start = c66x_get_cycle(B.core);
     d->slots_run = 0;
+    /* With ASYNC clear the transmitter has no clock of its own: its frame
+     * sync and bit clock are the receiver's, so its slots are the
+     * receiver's, whenever it was released from reset. */
+    if (tx && !(reg(base + MCASP_ACLKXCTL)->val & ACLKXCTL_ASYNC) &&
+        mcasp_running(n, 0) && B.rx[n].slots == d->slots) {
+        d->start = B.rx[n].start;
+        d->slots_run = B.rx[n].slots_run;
+        d->slot = B.rx[n].slot;
+    }
 }
 
 static void wav_header(wav_out *w)
@@ -613,7 +689,7 @@ static void pcm_fill(void)
 /* The next frame in, at the start of a McASP1 receive frame. */
 static void pcm_next(void)
 {
-    const size_t frame = sizeof(B.pcm_in), lag = frame * PCM_LAG_FRAMES;
+    const size_t frame = 4 * B.pcm_nin, lag = frame * PCM_LAG_FRAMES;
     struct pollfd p = { .fd = B.pcm, .events = POLLIN };
     static unsigned frames;
 
@@ -625,7 +701,7 @@ static void pcm_next(void)
 
         /* Nothing in time, or the sender has hung up: silence. */
         if (poll(&p, 1, PCM_WAIT_MS) <= 0 || (pcm_fill(), B.pcm_have - B.pcm_at == had)) {
-            memset(B.pcm_in, 0, sizeof(B.pcm_in));
+            memset(B.pcm_in, 0, frame);
             B.pcm_starved++;
             return;
         }
@@ -642,20 +718,20 @@ static void pcm_next(void)
 
 static void pcm_flush(void)
 {
-    size_t len = B.pcm_nout * PCM_OUT_CH * 4;
+    size_t out = 4 * B.pcm_nlout, len = B.pcm_nout * out;
     ssize_t n = send(B.pcm, B.pcm_out, len, MSG_DONTWAIT);
 
     if (n < 0)
         n = 0;
     /* A frame cut short would shift every later one: finish it. */
-    while (n % (PCM_OUT_CH * 4)) {
-        ssize_t more = send(B.pcm, (uint8_t *)B.pcm_out + n, PCM_OUT_CH * 4 - n % (PCM_OUT_CH * 4), 0);
+    while (n % out) {
+        ssize_t more = send(B.pcm, (uint8_t *)B.pcm_out + n, out - n % out, 0);
 
         if (more <= 0)
             break;
         n += more;
     }
-    B.pcm_lost += (len - n) / (PCM_OUT_CH * 4);
+    B.pcm_lost += (len - n) / out;
     B.pcm_nout = 0;
 }
 
@@ -674,8 +750,13 @@ static uint32_t mcasp_rx_word(unsigned n, unsigned ser, unsigned slot)
         if (t->mcasp == n && t->ser == ser && t->slot == slot)
             v += t->amp * sin(t->phase);
     }
-    if (B.pcm >= 0 && n == 1 && ser < PCM_IN_CH / 2 && slot < 2)
-        v += B.pcm_in[2 * ser + slot] / 2147483648.0;
+    if (B.pcm >= 0)
+        for (unsigned k = 0; k < B.pcm_nin; k++) {
+            pcm_lane *l = &B.pcm_in_lane[k];
+
+            if (l->mcasp == n && l->ser == ser && l->slot == slot)
+                v += B.pcm_in[k] / 2147483648.0;
+        }
     int32_t sample = lrint(v * 8388607.0);
     if (sample > 8388607)
         sample = 8388607;
@@ -745,7 +826,7 @@ static void mcasp_slot(unsigned n, int tx)
     wav_out *w = &B.wav[n];
 
     d->slot = (d->slot + 1) % d->slots;
-    if (B.pcm >= 0 && n == 1 && !tx && d->slot == 0)
+    if (B.pcm >= 0 && !tx && d->slot == 0 && n == B.pcm_in_lane[0].mcasp)
         pcm_next();
     if (d->active >> d->slot & 1) {
         for (unsigned i = 0; i < d->nser; i++) {
@@ -758,15 +839,22 @@ static void mcasp_slot(unsigned n, int tx)
                            reg(base + MCASP_XMASK)->val;
             if (w->frame)
                 w->frame[i * d->slots + d->slot] = val;
-            if (B.pcm >= 0 && n == 1 && i == 0 && d->slot < PCM_OUT_CH)
-                B.pcm_out[B.pcm_nout * PCM_OUT_CH + d->slot] = (int32_t)val;
+            if (B.pcm >= 0)
+                for (unsigned k = 0; k < B.pcm_nlout; k++) {
+                    pcm_lane *l = &B.pcm_out_lane[k];
+
+                    if (l->mcasp == n && l->ser == d->ser[i] &&
+                        l->slot == d->slot)
+                        B.pcm_out[B.pcm_nout * B.pcm_nlout + k] = (int32_t)val;
+                }
         }
         mcasp_dma(n, tx);
     }
     if (d->slot != d->slots - 1)
         return;
     d->frames++;
-    if (B.pcm >= 0 && n == 1 && tx && ++B.pcm_nout == PCM_OUT_FRAMES)
+    if (B.pcm >= 0 && tx && n == B.pcm_out_lane[0].mcasp &&
+        ++B.pcm_nout == PCM_OUT_FRAMES)
         pcm_flush();
     if (tx && w->f) {
         fwrite(w->frame, 4, w->channels, w->f);
@@ -857,6 +945,9 @@ static int cmp_access(const void *a, const void *b)
 }
 
 static int event_line(unsigned evt);
+static void hpi_route(void);
+static int load_ais(const c66x_ais *ais);
+static void poll_init(void);
 
 static int spi_enabled(void)
 {
@@ -977,6 +1068,8 @@ static uint32_t bus_read(void *opaque, uint32_t addr, unsigned size)
     }
     else if (addr == SPI0_BASE + SPI_FLG)
         val = B.spi_flg;
+    else if (B.hpi && addr - (UHPI_BASE + UHPI_HPIC) < UHPI_DSP_REGS)
+        val = uhpi_dsp_read(B.hpi, addr - UHPI_BASE);
     else if (mcasp_reg(addr, &n, &off) && mcasp_gbl(off))
         val = B.gblctl[n];
     else if (mcasp_reg(addr, &n, &off) && mcasp_stat(off))
@@ -1074,6 +1167,11 @@ static void bus_write(void *opaque, uint32_t addr, uint32_t val, unsigned size)
     } else if (addr - EDMA3_BASE < EDMA3_SIZE) {
         r->modelled = 1;
         cdj_edma3_write(&B.edma, addr, val);
+    } else if (B.hpi && addr == UHPI_BASE + UHPI_HPIC) {
+        r->modelled = 1;
+        uhpi_dsp_write(B.hpi, val);
+    } else if (B.hpi && addr - INTMUX1 < 12) {
+        hpi_route();
     } else if ((t = timer_reg(addr, &off)) &&
                (off == TIM_TIM12 || off == TIM_TIM34 || off == TIM_TCR)) {
         r->modelled = 1;
@@ -1119,6 +1217,96 @@ static int event_line(unsigned evt)
     }
     return 0;
 }
+
+/* The host's words go to RAM as stores the core did not make, and to
+ * anything else as the core's own bus accesses. */
+static uint32_t hpi_read(void *opaque, uint32_t addr)
+{
+    uint8_t *host = ram(addr);
+    uint32_t val;
+
+    if (!host)
+        return bus_read(NULL, addr, 4);
+    memcpy(&val, host, 4);
+    return val;
+}
+
+static void hpi_write(void *opaque, uint32_t addr, uint32_t val)
+{
+    uint8_t *host = ram(addr);
+
+    if (!host) {
+        bus_write(NULL, addr, val, 4);
+        return;
+    }
+    memcpy(host, &val, 4);
+    c66x_invalidate(B.core, addr, 4);
+}
+
+/* DSPINT holds its CPU interrupt line while it is set. */
+static void hpi_route(void)
+{
+    int line = B.hpi_dspint ? event_line(EVT_HPI_DSPINT) : 0;
+
+    if (line == B.hpi_line)
+        return;
+    if (B.hpi_line)
+        c66x_set_irq(B.core, B.hpi_line, 0);
+    if (line)
+        c66x_set_irq(B.core, line, 1);
+    B.hpi_line = line;
+}
+
+static void hpi_dspint(void *opaque, int level)
+{
+    B.hpi_dspint = level;
+    if (level && B.hpi_held) {
+        B.hpi_started = B.hpi_entry;
+        if (!B.hpi_preload)
+            memcpy(&B.hpi_started, B.l2 + BOOT_WORD - L2_BASE, 4);
+        uhpi_log(B.hpi, "start %08x", B.hpi_started);
+        c66x_reset(B.core, B.hpi_started);
+        B.hpi_held = 0;
+        poll_init();
+    }
+    hpi_route();
+}
+
+/* A host that pulls the reset pin low holds the core, memory kept, until
+ * the next DSPINT. */
+static void hpi_reset(void *opaque, int level)
+{
+    if (level)
+        return;
+    B.hpi_held = 1;
+    B.hpi_dspint = 0;
+    hpi_route();
+}
+
+static int ais_command(void *opaque, const c66x_ais *one)
+{
+    return load_ais(one);
+}
+
+static void ais_start(void *opaque, uint32_t entry)
+{
+    B.hpi_entry = entry;
+    c66x_reset(B.core, entry);
+    B.ais_held = 0;
+    poll_init();
+}
+
+/* The master's reset pin: low stops the core, to be started again by the
+ * next jump. */
+static void ais_reset(void *opaque, int level)
+{
+    if (!level)
+        B.ais_held = 1;
+}
+
+static const aisboot_ops ais_ops = { ais_command, ais_start, ais_reset };
+
+static const uhpi_ops hpi_ops = { hpi_read, hpi_write, hpi_dspint, hpi_reset };
 
 static uint8_t *edma_ram(void *chip, uint32_t addr)
 {
@@ -1524,6 +1712,27 @@ static void trace(c66x_core *c, void *opaque, uint32_t pc)
     }
 }
 
+/* A -pcmin / -pcmout list: mcasp.serializer.slot, comma separated. */
+static int parse_lanes(const char *arg, pcm_lane *lane, unsigned *count)
+{
+    unsigned n = 0;
+    int used;
+
+    while (*arg) {
+        pcm_lane *l = &lane[n];
+
+        if (n == PCM_LANES ||
+            sscanf(arg, "%u.%u.%u%n", &l->mcasp, &l->ser, &l->slot, &used) < 3 ||
+            l->mcasp > 2 || l->ser >= MCASP_SERIALIZERS || l->slot >= 32 ||
+            (arg[used] && arg[used] != ','))
+            return -1;
+        n++;
+        arg += used + (arg[used] == ',');
+    }
+    *count = n;
+    return n ? 0 : -1;
+}
+
 static uint32_t find_poll_loop(void)
 {
     uint32_t found = 0;
@@ -1562,6 +1771,42 @@ static int polling(c66x_core *c)
            !(c66x_get_creg(c, 2) & c66x_get_creg(c, 4) & ~0xFu);
 }
 
+/* The AIS script in an image file, which *file holds the bytes of. */
+static int read_ais(const char *path, uint8_t **file, c66x_ais *ais)
+{
+    size_t len, flat_len;
+    uint8_t *buf = slurp(path, &len);
+
+    if (!buf) {
+        fprintf(stderr, "cannot read %s\n", path);
+        return -1;
+    }
+    uint8_t *flat = srec_flatten(buf, len, &flat_len);
+    if (flat) {
+        free(buf);
+        buf = flat;
+        len = flat_len;
+    }
+    long at = c66x_ais_find(buf, len);
+    if (at < 0 || c66x_ais_parse(ais, buf + at, len - at)) {
+        fprintf(stderr, "%s: no AIS script that ends in a jump\n", path);
+        return -1;
+    }
+    printf("AIS at +0x%lx: %u commands, %u CRC requests, entry 0x%08x\n",
+           at, ais->ncmds, ais->crc_requests, ais->entry);
+    *file = buf;
+    return 0;
+}
+
+/* -pollskip, once the program is in L2: a program without the loop runs on
+ * unskipped. */
+static void poll_init(void)
+{
+    if (B.pollskip && !(B.poll_head = find_poll_loop()))
+        fprintf(stderr, "-pollskip: no single main loop of the XDJ mixer "
+                "program in L2; running without it\n");
+}
+
 typedef struct hot_pc { uint32_t pc; uint64_t n; } hot_pc;
 
 static int cmp_hot(const void *a, const void *b)
@@ -1579,6 +1824,11 @@ int main(int argc, char **argv)
     const char *path = NULL;
     FILE *dump = NULL;
     const char *link_port = NULL, *ready_port = NULL, *pcm_port = NULL;
+    const char *hpi_port = NULL, *hpi_verify = NULL;
+    FILE *hpi_log = NULL;
+    int hpiboot = 0;
+    const char *ais_port = NULL, *ais_image = NULL;
+    FILE *ais_log = NULL;
 
     B.osc_hz = 22579200;
     B.fs = 44100;
@@ -1627,6 +1877,45 @@ int main(int argc, char **argv)
             link_port = argv[++i];
         else if (!strcmp(argv[i], "-pcmlink") && i + 1 < argc)
             pcm_port = argv[++i];
+        else if ((!strcmp(argv[i], "-pcmin") || !strcmp(argv[i], "-pcmout")) &&
+                 i + 1 < argc) {
+            int in = !strcmp(argv[i], "-pcmin");
+
+            if (parse_lanes(argv[i + 1], in ? B.pcm_in_lane : B.pcm_out_lane,
+                            in ? &B.pcm_nin : &B.pcm_nlout)) {
+                fprintf(stderr, "%s mcasp.serializer.slot[,...], at most %u\n",
+                        argv[i], PCM_LANES);
+                return 2;
+            }
+            i++;
+        }
+        else if (!strcmp(argv[i], "-hpilink") && i + 1 < argc)
+            hpi_port = argv[++i];
+        else if (!strcmp(argv[i], "-aisboot") && i + 1 < argc)
+            ais_port = argv[++i];
+        else if (!strcmp(argv[i], "-aisimage") && i + 1 < argc)
+            ais_image = argv[++i];
+        else if (!strcmp(argv[i], "-aislog") && i + 1 < argc) {
+            ais_log = fopen(argv[++i], "w");
+            if (!ais_log) {
+                perror(argv[i]);
+                return 1;
+            }
+            setvbuf(ais_log, NULL, _IOLBF, 0);
+        } else if (!strcmp(argv[i], "-hpiboot"))
+            hpiboot = 1;
+        else if (!strcmp(argv[i], "-hpipreload"))
+            B.hpi_preload = 1;
+        else if (!strcmp(argv[i], "-hpiverify") && i + 1 < argc)
+            hpi_verify = argv[++i];
+        else if (!strcmp(argv[i], "-hpilog") && i + 1 < argc) {
+            hpi_log = fopen(argv[++i], "w");
+            if (!hpi_log) {
+                perror(argv[i]);
+                return 1;
+            }
+            setvbuf(hpi_log, NULL, _IOLBF, 0);
+        }
         else if (!strcmp(argv[i], "-spifree"))
             B.spi_free = 1;
         else if (!strcmp(argv[i], "-spiready") && i + 1 < argc)
@@ -1676,41 +1965,60 @@ int main(int argc, char **argv)
         } else
             path = argv[i];
     }
-    if (!path) {
+    if (!path && !hpiboot && !ais_port) {
         fprintf(stderr, "usage: c6747run [-c cycles] [-sdram MiB] [-osc Hz] "
                 "[-fs Hz] [-until pc] [-count pc] [-log file] [-hot n] [-isr line]\n"
                 "                [-tone mcasp.ser.slot:Hz[:dBFS]]... "
                 "[-wav prefix] [-watch lo-hi]\n"
                 "                [-spi word=value[@s]]... [-spilink port] "
                 "[-spiready port]\n"
-                "                [-spifree] [-pcmlink port] [-spilog file] [-spirxlog file] [-dump file] [-pollskip] <image>\n");
+                "                [-spifree] [-pcmlink port] [-pcmin lanes] [-pcmout lanes] [-spilog file] [-spirxlog file] [-dump file] [-pollskip]\n"
+                "                [-hpilink port] [-hpiboot] [-hpipreload] [-hpiverify image] "
+                "[-hpilog file] [-aisboot port] [-aisimage image] [-aislog file] <image>\n");
         return 2;
     }
+    if ((hpiboot || B.hpi_preload || hpi_verify || hpi_log) && !hpi_port) {
+        fprintf(stderr, "-hpiboot, -hpipreload, -hpiverify and -hpilog need -hpilink\n");
+        return 2;
+    }
+    if ((ais_image || ais_log) && !ais_port) {
+        fprintf(stderr, "-aisimage and -aislog need -aisboot\n");
+        return 2;
+    }
+    if (ais_port && (path || hpiboot || B.hpi_preload)) {
+        fprintf(stderr, "-aisboot reads no image and is not -hpiboot or -hpipreload\n");
+        return 2;
+    }
+    if (hpiboot && (path || B.hpi_preload)) {
+        fprintf(stderr, "-hpiboot reads no image and is not -hpipreload\n");
+        return 2;
+    }
+    if (B.hpi_preload && !path) {
+        fprintf(stderr, "-hpipreload needs an <image>\n");
+        return 2;
+    }
+    if (!pcm_port && (B.pcm_nin || B.pcm_nlout)) {
+        fprintf(stderr, "-pcmin and -pcmout need -pcmlink\n");
+        return 2;
+    }
+    if (pcm_port && !B.pcm_nin)
+        for (unsigned k = 0; k < 8; k++)
+            B.pcm_in_lane[B.pcm_nin++] = (pcm_lane){ 1, k / 2, k % 2 };
+    if (pcm_port && !B.pcm_nlout)
+        for (unsigned k = 0; k < 2; k++)
+            B.pcm_out_lane[B.pcm_nlout++] = (pcm_lane){ 1, 5, k };
     if (link_port && B.nspi_sets) {
         fprintf(stderr, "-spilink and -spi are two masters; give one\n");
         return 2;
     }
 
-    size_t len, flat_len;
-    uint8_t *file = slurp(path, &len);
-    if (!file) {
-        fprintf(stderr, "cannot read %s\n", path);
+    uint8_t *file = NULL, *verify_file = NULL;
+    c66x_ais ais = { 0 }, verify_ais;
+
+    if (path && read_ais(path, &file, &ais))
         return 1;
-    }
-    uint8_t *flat = srec_flatten(file, len, &flat_len);
-    if (flat) {
-        free(file);
-        file = flat;
-        len = flat_len;
-    }
-    long at = c66x_ais_find(file, len);
-    c66x_ais ais;
-    if (at < 0 || c66x_ais_parse(&ais, file + at, len - at)) {
-        fprintf(stderr, "%s: no AIS script that ends in a jump\n", path);
+    if (hpi_verify && read_ais(hpi_verify, &verify_file, &verify_ais))
         return 1;
-    }
-    printf("AIS at +0x%lx: %u commands, %u CRC requests, entry 0x%08x\n",
-           at, ais.ncmds, ais.crc_requests, ais.entry);
 
     B.sdram_size = sdram_mib << 20;
     B.l2 = calloc(1, L2_SIZE);
@@ -1727,13 +2035,11 @@ int main(int argc, char **argv)
                          .read_word = edma_read_word,
                          .write_port = edma_write_port,
                          .set_irq = edma_set_irq };
-    if (load_ais(&ais))
+    if (path && load_ais(&ais))
         return 1;
     free(file);
-    if (pollskip && !(B.poll_head = find_poll_loop())) {
-        fprintf(stderr, "-pollskip: no single main loop of the XDJ-AZ mixer program in L2\n");
-        return 1;
-    }
+    B.pollskip = pollskip;
+    B.hpi_entry = ais.entry;
     if (watch_hi) {
         c66x_map_ram(c, L2_BASE, watch_lo, B.l2);
         c66x_map_ram(c, L2_BASE + watch_hi, L2_SIZE - watch_hi,
@@ -1749,7 +2055,14 @@ int main(int argc, char **argv)
     c66x_map_ram(c, L1D_BASE, L1_SIZE, B.l1d);
     c66x_map_ram(c, SHRAM_BASE, SHRAM_SIZE, B.shram);
     c66x_map_ram(c, SDRAM_BASE, B.sdram_size, B.sdram);
-    c66x_reset(c, ais.entry);
+    if (ais_port)
+        B.ais_held = 1;
+    else if (hpiboot || B.hpi_preload)
+        B.hpi_held = 1;
+    else {
+        c66x_reset(c, ais.entry);
+        poll_init();
+    }
     if (until_pc || count_pc || isr_line)
         c66x_set_trace(c, trace, NULL);
     if (link_port || ready_port || pcm_port) {
@@ -1776,6 +2089,46 @@ int main(int argc, char **argv)
             }
         }
     }
+    if (ais_port) {
+        int as = link_listen(ais_port), fd;
+
+        if (as < 0)
+            return 1;
+        signal(SIGPIPE, SIG_IGN);
+        fprintf(stderr, "waiting for the AIS boot master on port %s\n", ais_port);
+        if ((fd = link_accept(as)) < 0) {
+            perror("accept");
+            return 1;
+        }
+        B.ais = aisboot_new(&ais_ops, NULL, fd, ais_log);
+        if (ais_image) {
+            size_t len;
+            uint8_t *img = slurp(ais_image, &len);
+            long at = img ? c66x_ais_find(img, len) : -1;
+
+            if (at < 0) {
+                fprintf(stderr, "%s: no AIS script\n", ais_image);
+                return 1;
+            }
+            aisboot_set_crcs(B.ais, img + at, len - at);
+            free(img);
+        }
+    }
+    if (hpi_port) {
+        int hs = link_listen(hpi_port), fd;
+
+        if (hs < 0)
+            return 1;
+        signal(SIGPIPE, SIG_IGN);
+        fprintf(stderr, "waiting for the HPI host on port %s\n", hpi_port);
+        if ((fd = link_accept(hs)) < 0) {
+            perror("accept");
+            return 1;
+        }
+        B.hpi = uhpi_new(&hpi_ops, NULL, fd, hpi_log);
+        if (hpi_verify)
+            uhpi_verify(B.hpi, &verify_ais);
+    }
 
     hot_pc *hot = NULL;
     unsigned nh = 0, hcap = 0;
@@ -1784,6 +2137,22 @@ int main(int argc, char **argv)
 
     while (total < max_cycles) {
         uint64_t ran = 0;
+
+        /* A held core waits for the host's jump or DSPINT as long as it takes. */
+        if (B.ais && aisboot_serve(B.ais, B.ais_held ? 100 : 0) < 0) {
+            if (!B.hpi || B.ais_held) {
+                B.ais_closed = 1;
+                break;
+            }
+            aisboot_close(B.ais);
+            B.ais = NULL;
+        }
+        if (B.hpi && uhpi_serve(B.hpi, B.hpi_held ? 100 : 0) < 0) {
+            B.hpi_closed = 1;
+            break;
+        }
+        if (B.hpi_held || B.ais_held)
+            continue;
 
         uint64_t due = mcasp_clock(), now = c66x_get_cycle(c);
 
@@ -1809,6 +2178,18 @@ int main(int argc, char **argv)
 
         stop = c66x_step(c, budget ? budget : 1, &ran);
         total += ran;
+        /* An idle core is waiting for an interrupt, the host's among them. */
+        if (stop == C66X_STOP_IDLE && (B.hpi || B.ais) && c66x_skippable(c)) {
+            if (B.hpi)
+                uhpi_serve(B.hpi, 1);
+            if (B.ais && aisboot_serve(B.ais, B.hpi ? 0 : 1) < 0 && !B.hpi) {
+                B.ais_closed = 1;
+                break;
+            }
+            c66x_skip_cycles(c, budget);
+            total += budget;
+            continue;
+        }
         if (stop != C66X_STOP_BUDGET || until_cycle)
             break;
         if (!nhot)
@@ -1835,6 +2216,12 @@ int main(int argc, char **argv)
         printf("0x%08x ran %" PRIu64 " times\n", count_pc, count_n);
     if (B.spi_closed)
         printf("the SPI master hung up\n");
+    if (B.hpi_closed)
+        printf("the HPI host hung up\n");
+    if (B.ais_closed)
+        printf("the AIS boot master hung up\n");
+    if (B.hpi && hpi_verify)
+        uhpi_verify_report(B.hpi, B.hpi_started);
     if (B.poll_head)
         printf("main loop 0x%08x: %" PRIu64 " cycles skipped\n", B.poll_head,
                B.poll_skipped);
@@ -1884,6 +2271,10 @@ int main(int argc, char **argv)
         fclose(B.spi_log);
     if (B.spi_rxlog)
         fclose(B.spi_rxlog);
+    if (B.hpi)
+        uhpi_close(B.hpi);
+    if (B.ais)
+        aisboot_close(B.ais);
     if (isr_count) {
         double run_s = (double)total / dsp_hz();
 

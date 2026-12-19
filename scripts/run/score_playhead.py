@@ -44,12 +44,14 @@ import hashlib
 import os
 import re
 import struct
+import sys
 from collections import namedtuple
 
 from PIL import Image
 
-WAVE = (100, 375, 700, 432)
-REMAIN = (285, 315, 495, 370)
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+from launcher import screen  # noqa: E402
+
 # The red error banner across the readout, "E-8302: CANNOT PLAY TRACK(000B)".
 # The firmware's ErrEnd log line does not always accompany it.
 # The band avoids the red centre line (y 120-270) and the red +/-10 box (x>700).
@@ -64,60 +66,15 @@ COLLAPSE = 0.5
 # column needs `marker` marker pixels to count. A monochrome glass has no white
 # or red marker: its marker is a lit dot.
 Layout = namedtuple("Layout", "size wave remain marker head lit", defaults=(None, False))
-NXS2 = Layout((800, 480), WAVE, REMAIN, 0)
-LAYOUTS = {
-    # 480x255 screendumps: the overview strip under the readout, the marker
-    # starting at x=40, REMAIN as minutes, seconds and frames.
-    "cdj2000": Layout((480, 255), (30, 198, 446, 222), (135, 158, 300, 185), 15),
-    # The XDJ touch screen: overview at the bottom left, REMAIN beside TRACK.
-    "xdj": Layout((800, 480), (105, 408, 640, 442), (290, 360, 470, 400), 20),
-    # The CDJ-900NXS: overview above the bottom edge, REMAIN centre right.
-    "cdj900nxs": Layout((800, 480), (128, 350, 632, 400), (380, 295, 540, 340), 20),
-    # The CDJ-900 glass, 180x45 dots drawn 5x5 with the readout dots below:
-    # the overview fills dot columns 23-122 of the last text band (rows 36-43)
-    # and its playhead is the dot under it, row 44.
-    "cdj900": Layout((900, 295), (115, 180, 615, 220), (180, 225, 575, 295), 5,
-                     (115, 220, 615, 225), True),
-    # The i.MX6 all-in-ones, deck 1: its overview under the deck 1 readout,
-    # REMAIN beside TRACK. The XDJ-RX3 draws the same at 1280x800.
-    "imx6": Layout((800, 480), (10, 425, 311, 463), (130, 360, 310, 410), 20),
-    "xdjrx3": Layout((1280, 800), (108, 716, 620, 768), (200, 660, 380, 712), 20),
-    # The XDJ-AZ, 1280x800: each side's overview at the bottom of its half,
-    # REMAIN above it; the playhead is a white column over the strip.
-    "xdjaz": Layout((1280, 800), (20, 720, 620, 768), (120, 615, 340, 695), 20),
-    # The CDJ-3000X, 1280x800: the overview across the bottom, REMAIN above
-    # its middle; the playhead is a white column over the strip.
-    "cdj3000x": Layout((1280, 800), (128, 695, 1155, 752), (510, 598, 780, 668), 20),
-    # The CDJ-3000, 1280x800: the overview across the bottom, higher than the
-    # CDJ-3000X's, REMAIN above its middle.
-    "cdj3000": Layout((1280, 800), (128, 644, 1152, 716), (440, 540, 730, 615), 20),
-    # The CDJ-1500X, 1280x800: the overview across the bottom, REMAIN left of
-    # its middle.
-    "cdj1500x": Layout((1280, 800), (120, 690, 1160, 760), (400, 600, 640, 665), 20),
-}
-# The right-hand deck of a player with two side by side (--deck 2).
-RIGHT = {
-    "xdjaz": Layout((1280, 800), (660, 720, 1260, 768), (760, 615, 980, 695), 20),
-}
-MODELS = {
-    "cdj2000nxs2": NXS2,
-    "cdj2000": LAYOUTS["cdj2000"],
-    "cdj2000nxs": LAYOUTS["cdj2000"],
-    "xdj1000": LAYOUTS["xdj"],
-    "xdj1000mk2": LAYOUTS["xdj"],
-    "xdj700": LAYOUTS["xdj"],
-    "cdj900nxs": LAYOUTS["cdj900nxs"],
-    "cdj900": LAYOUTS["cdj900"],
-    "xdjxz": LAYOUTS["imx6"],
-    "xdjrr": LAYOUTS["imx6"],
-    "xdjrx2": LAYOUTS["imx6"],
-    "xdjrx": LAYOUTS["imx6"],
-    "xdjrx3": LAYOUTS["xdjrx3"],
-    "xdjaz": LAYOUTS["xdjaz"],
-    "cdj3000x": LAYOUTS["cdj3000x"],
-    "cdj3000": LAYOUTS["cdj3000"],
-    "cdj1500x": LAYOUTS["cdj1500x"],
-}
+
+
+def layout(model, deck=1):
+    """The model's screen.json layout; deck 2 is its right-hand deck."""
+    j = screen.load(model)
+    if deck == 2:
+        j = {**j, **j["right"]}
+    return Layout(tuple(j["size"]), tuple(j["wave"]), tuple(j["remain"]), j.get("marker", 0),
+                  tuple(j["head"]) if "head" in j else None, j.get("lit", False))
 
 
 def load(path, size=(800, 480)):
@@ -196,13 +153,11 @@ def frames_of(arg):
 
 
 def layout_of(model, first, deck=1):
-    if deck == 2:
-        return RIGHT[model]
     if model:
-        return MODELS[model]
-    if not first.endswith(".fb") and Image.open(first).size == LAYOUTS["cdj2000"].size:
-        return LAYOUTS["cdj2000"]
-    return NXS2
+        return layout(model, deck)
+    if not first.endswith(".fb") and Image.open(first).size == layout("cdj2000").size:
+        return layout("cdj2000")
+    return layout("cdj2000nxs2")
 
 
 def score_marker(lay, frames):
@@ -246,9 +201,10 @@ def score_marker(lay, frames):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", choices=sorted(MODELS))
+    right = sorted(screen.players("right"))
+    ap.add_argument("--model", choices=sorted(screen.players("size")))
     ap.add_argument("--deck", type=int, choices=(1, 2), default=1,
-                    help="the right-hand deck of --model %s" % " or ".join(sorted(RIGHT)))
+                    help="the right-hand deck of --model %s" % " or ".join(right))
     ap.add_argument("runs", nargs="+")
     args = ap.parse_args()
     for tag in args.runs:
@@ -258,18 +214,18 @@ def main():
         if not frames:
             print("  no frames -- instrument dead, not a measurement")
             continue
-        if args.deck == 2 and args.model not in RIGHT:
-            ap.error("--deck 2 needs --model %s" % " or ".join(sorted(RIGHT)))
+        if args.deck == 2 and args.model not in right:
+            ap.error("--deck 2 needs --model %s" % " or ".join(right))
         lay = layout_of(args.model, frames[0], args.deck)
-        if lay is not NXS2:
+        if lay.marker:
             score_marker(lay, frames)
             continue
         rows = []
         for f in frames:
             img = load(f)
-            rows.append((full_count(img), blue_count(img, WAVE),
-                         hashlib.sha1(crop_bytes(img, WAVE)).hexdigest()[:8],
-                         hashlib.sha1(crop_bytes(img, REMAIN)).hexdigest()[:8],
+            rows.append((full_count(img), blue_count(img, lay.wave),
+                         hashlib.sha1(crop_bytes(img, lay.wave)).hexdigest()[:8],
+                         hashlib.sha1(crop_bytes(img, lay.remain)).hexdigest()[:8],
                          red_count(img, ERR)))
         best = max(r[0] for r in rows) or 1
         print("  %-4s %-9s %-7s %-9s %-11s %s" % ("#", "full", "wave",

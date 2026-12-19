@@ -17,7 +17,7 @@ adds TIME MODE. A key marked CONFIRMED was pressed on a running player and its
 effect seen.
 """
 
-from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey
+from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, resolver
 from players.cdj3000x.actions import FrameLevel, FrameWord, pad_rgb  # noqa: F401
 
 # The CDJ-3000X's jog layout, moved: position u16 at 0x1a, pulse period u16
@@ -105,7 +105,4 @@ JOG_RING = 0x03
 RGB_LAMPS = {f"hot_cue_{pad}": 0x0C + 3 * i for i, pad in enumerate("abcdefgh")}
 
 
-def resolve(name):
-    if name in ACTIONS:
-        return ACTIONS[name]
-    raise KeyError(f"unknown CDJ-3000 action {name!r}; known: {', '.join(sorted(ACTIONS))}")
+resolve = resolver("CDJ-3000", ACTIONS)

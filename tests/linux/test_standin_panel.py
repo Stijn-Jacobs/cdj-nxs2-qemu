@@ -118,6 +118,20 @@ def test_the_fields_reach_the_mixer_and_each_deck(az):
     assert int.from_bytes(right[0x0C:0x0E], "little") == 0xFFFF
 
 
+def test_a_big_endian_counter_moves_by_one_a_step_across_its_byte_boundary(az):
+    az.line("az1 m0x22:0:w8")
+    az.line("az1 m0x23:0:w8")
+    az.line("az1 m0x22:255:add16be")
+    az.line("az1 m0x22:2:add16be")
+    az.line("az1 m0x30:0:w8")
+    az.line("az1 m0x31:0:w8")
+    az.line("az1 m0x30:-1:add16be")
+    az.read(MIXER)
+    (mixer,), _ = az.run()
+    assert int.from_bytes(mixer[0x22:0x24], "big") == 257
+    assert int.from_bytes(mixer[0x30:0x32], "big") == 0xFFFF
+
+
 def test_a_level_step_stops_at_either_end_of_its_byte(az):
     az.line("az1 m0x0a:240:w8")
     az.line("az1 m0x0a:26:add8")
@@ -200,14 +214,15 @@ def test_the_deck_lamps_go_back_when_they_change(az):
 
 
 def test_the_mixer_lamps_go_back_with_both_decks(runner):
-    # The XDJ-RX3's mixer lamps are not in either deck's block: its row adds
-    # the frame's byte 0x13 to the end of both.
+    # The XDJ-RX3's mixer lamps (byte 0x13) and pad LEDs (0x2c..0x5f) are not
+    # in either deck's 4-byte block: its row adds both to the end of each.
     row = image.standin_table(image.family_dir("imx6-pdj"), ["subucom_eup_rx3"]).splitlines()[0]
     sent = bytearray(0x64)
-    sent[0x01], sent[0x05], sent[0x13] = 0x40, 0x20, 0x40
+    sent[0x01], sent[0x05], sent[0x13], sent[0x2c] = 0x40, 0x20, 0x40, 0x01
     out = subprocess.run([runner], input="row %s\nopen 0\ntx 0 %s\n" % (row, sent.hex()), capture_output=True,
                          text=True, check=True).stdout.splitlines()
-    assert out == ["rx31 state pnl 0040000040", "rx32 state pnl 0020000040"]
+    shared = sent[0x13:0x14] + sent[0x2c:0x60]
+    assert out == ["rx31 state pnl " + (sent[0:4] + shared).hex(), "rx32 state pnl " + (sent[4:8] + shared).hex()]
 
 
 def test_lines_the_panel_cannot_place_are_dropped(az):
@@ -298,3 +313,41 @@ def test_a_held_nudge_key_turns_the_platter_until_it_is_let_go(keys):
     assert word(turning, 0x0C) == 556
     assert (word(faster, 0x0A) - word(turning, 0x0A)) & 0xFFFF == 144 and word(faster, 0x0C) == 278
     assert word(stopped, 0x0C) == 0xFFFF
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs a pty")
+def test_the_mixer_panels_controls_go_out_on_its_port_and_its_lamps_come_back(runner):
+    """The XDJ-XZ's mixpanel row: a field of the panel row's x unit sets bytes of
+    the controls frame the host reads whole, knobs start centred, and a lamp
+    frame the host writes is published as the state page the row names."""
+    import pty
+    import select
+    import tty
+
+    master, slave = pty.openpty()
+    tty.setraw(slave)
+    table = image.standin_table(image.family_dir("imx6-pdj"), ["subucom", "panel_xdjxz", "mixpanel_xdjxz"]).splitlines()
+    table = [r.replace("/dev/virtio-ports/cdj.mixpanel", os.ttyname(slave)) for r in table]
+    steps = ["row " + r for r in table] + ["open 0", "line xz1 x0x10:0x40:w8", "line xz1 x0x53:0x04:hold"]
+    proc = subprocess.Popen([runner], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        proc.stdin.write("\n".join(steps) + "\n")
+        proc.stdin.flush()
+        got = b""
+        for _ in range(100):
+            if select.select([master], [], [], 0.1)[0]:
+                got += os.read(master, 4096)
+            if len(got) >= 92 and got[-92:][0x10] == 0x40 and got[-92:][0x53] == 0x04:
+                break
+        controls = got[-92:]
+        assert len(got) % 92 == 0 and controls[0:36] == bytes([0x80]) * 16 + bytes([0x40]) + bytes([0x80]) * 19
+        assert controls[0x53] == 0x04
+        lamps = bytes(range(96))
+        os.write(master, lamps)
+        line = proc.stdout.readline()
+        assert line == "xzmix state pnl " + lamps[:24].hex() + "\n"
+    finally:
+        proc.kill()
+        proc.wait()
+        os.close(master)
+        os.close(slave)

@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The microcontrollers a player's MODEL_MCU rows can name. A row is
+
+    <virtio-serial port> <file in the decrypted image> <chip> <link> [marks]
+
+where <chip> is a name in CHIPS, which says how that chip runs in QEMU: the
+machine and its options, how the firmware image is given, how a pin is
+written and how to tell that a QEMU has the machine. A deck whose MCUs use
+chips listed here needs only its profile's rows; a new chip is one entry.
+
+The marks, space separated:
+
+  deck=<n>          the MCU belongs to deck n: the stand-in's link of that deck
+  screen            its LCD is shown on VNC in the virtual deck app (needs deck=)
+  display           it only draws its deck's display and has no controls
+  high=<pin>        a pin the board ties high at reset (a strap), more than once
+  icount=<shift>    its time passes by the instructions it runs, 2^shift ns each
+  dsp=<link>:<pin>[+<link>:<pin>]
+                    a mixer MCU that runs with a DSP program in c6747run, on
+                    the link kinds (spi, ais, hpi) and the MCU pin each is on
+  ready=<pin> panel=<pin> request=<pin> push=<pin> matrix=<keys> faders=serial<n>
+  panelm=<port> pcmin=<lanes> pcmout=<lanes>
+                    the rest of that mixer's wiring (mixer_dsp.py)
+"""
+import re
+import subprocess
+from collections import namedtuple
+
+# `qemu` is "" for a chip that runs in the player's own QEMU, else (program,
+# the knob naming its build tree, that tree's default folder) of the QEMU that
+# has its machine. `unavailable` is why a chip cannot run yet, or "".
+Chip = namedtuple("Chip", "name machine options image_option probe pins qemu unavailable")
+
+# Pins are written as the machine's chardev ids: what a row's marks and link
+# must match to be a pin of the chip, by kind of pin.
+_IMXRT_PINS = {"spi": r"lpspi\d", "gpio": r"gpio\d\.\d+", "serial": r"serial\d+",
+               "matrix": r"\d+(\.\d+)+", "adc": r"adc\d\.\d+"}
+
+# adc.<n> is the A/D converter's channel n (PH<n>), whose data register the
+# pin sets, and mtu2.<n> the count of the multi-function timer's channel n
+# (a quadrature encoder's phase counting).
+_SH7269_PINS = {"spi": r"scif\d", "gpio": r"p[a-hj]\d{1,2}", "serial": r"scif\d",
+                "ais": "aisboot", "hpi": "hpi", "adc": r"adc\.[0-7]", "mtu2": r"mtu2\.[0-4]"}
+
+CHIPS = {chip.name: chip for chip in (
+    # i.MX RT1050 and RT1060: the same machine in QEMU, the part chosen by an option.
+    Chip("imxrt1050", "imxrt10xx", ("part=1050",), "-kernel", "imxrt10xx", _IMXRT_PINS, "", ""),
+    Chip("imxrt1060", "imxrt10xx", ("part=1060",), "-kernel", "imxrt10xx", _IMXRT_PINS, "", ""),
+    # The SH-2A of the XDJ-XZ's mixer MCU: a machine of the big-endian SH
+    # build, not of the player's QEMU. -kernel is its serial flash image. Its
+    # pins are chardev ids of that machine: SCIF ports carrying a link, the
+    # D810's boot wire (aisboot) and host port (hpi), and port pins
+    # (p<port><bit>). Clear `unavailable` when the machine is built in.
+    Chip("sh7269", "sh7269mixer", (), "-kernel", "sh7269mixer", _SH7269_PINS,
+         ("qemu-system-sh4eb", "QEMU_EB_BUILD", "qemu-build-eb"),
+         "its machine, sh7269mixer, is not built into any QEMU yet"),
+)}
+
+# The marks that take a value, and those that stand alone.
+VALUED = ("deck", "high", "icount", "dsp", "ready", "panel", "request", "push", "matrix", "faders",
+          "panelm", "pcmin", "pcmout")
+FLAGS = ("screen", "display")
+
+Row = namedtuple("Row", "name image chip link deck screen display straps icount marks")
+
+
+class ChipError(ValueError):
+    pass
+
+
+def pin_ok(chip, kind, pin):
+    """Whether `pin` is written as a pin of that kind on `chip`."""
+    pattern = chip.pins.get(kind)
+    return bool(pattern) and re.fullmatch(pattern, pin) is not None
+
+
+def _pin(row, chip, kind, pin, what):
+    if not pin_ok(chip, kind, pin):
+        raise ChipError("%s: %s '%s' is not a %s pin of the %s (one of: %s)"
+                        % (row, what, pin, kind, chip.name, ", ".join(sorted(chip.pins)) or "none"))
+    return pin
+
+
+def parse_row(line, where="MODEL_MCU"):
+    """The Row a MODEL_MCU line says; ChipError, naming the row and what is
+    wrong with it, for one that cannot run."""
+    words = line.split()
+    if len(words) < 4:
+        raise ChipError("%s: '%s' needs <port> <image> <chip> <link>" % (where, line.strip()))
+    name, image, chip_name, link, *marks = words
+    row = "%s row %s" % (where, name)
+    chip = CHIPS.get(chip_name)
+    if chip is None:
+        raise ChipError("%s: no chip '%s'; known chips: %s" % (row, chip_name, ", ".join(CHIPS)))
+    _pin(row, chip, "spi", link, "link")
+    flags, straps, values = set(), [], {}
+    for mark in marks:
+        key, eq, value = mark.partition("=")
+        if key in FLAGS and not eq:
+            flags.add(key)
+        elif key in VALUED and eq and value:
+            if key == "high":
+                straps.append(_pin(row, chip, "gpio", value, "strap"))
+            elif key in values:
+                raise ChipError("%s: mark '%s' twice" % (row, key))
+            else:
+                values[key] = value
+        else:
+            raise ChipError("%s: unknown mark '%s'; known: %s" % (
+                row, mark, " ".join(FLAGS + tuple(k + "=" for k in VALUED))))
+    for key in ("deck", "icount"):
+        if key in values and not values[key].isdigit():
+            raise ChipError("%s: %s= wants a number, not '%s'" % (row, key, values[key]))
+    if "screen" in flags and "deck" not in values:
+        raise ChipError("%s: a screen needs deck=<n>, the deck whose display it is" % row)
+    deck = int(values.pop("deck")) if "deck" in values else None
+    icount = values.pop("icount", "")
+    return Row(name, image, chip, link, deck, "screen" in flags, "display" in flags, tuple(straps), icount,
+               tuple(values.items()))
+
+
+def parse_rows(text, where="MODEL_MCU"):
+    return tuple(parse_row(line, where) for line in text.splitlines() if line.strip())
+
+
+def mark(row, key, default=""):
+    """The value of a mark of the row that the chain's code reads."""
+    return dict(row.marks).get(key, default)
+
+
+def has_machine(chip, qemu, env=None):
+    """Whether that QEMU was built with the chip's machine."""
+    try:
+        machines = subprocess.run([qemu, "-M", "help"], capture_output=True, text=True, env=env).stdout
+    except OSError:
+        return False
+    return chip.probe in machines
+
+
+def machine_option(chip, straps):
+    """The -M value that starts `chip`, with the pins tied high."""
+    return ",".join((chip.machine,) + chip.options + tuple("high=" + pin for pin in straps))

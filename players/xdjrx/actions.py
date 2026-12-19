@@ -24,7 +24,7 @@ names were checked on a running deck instead: read this way the table puts
 RELOOP on the bit that jumps to the track start.
 """
 
-from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameField, FrameKey
+from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameField, FrameKey, resolver
 from players.xdjrr.actions import KNOBS, bits, deck_keys, level, mixer_channel
 # The jog is the RX2's, not the RR's: its handler (v2.21 0x283dc4) takes 416.67
 # over the pulse period as the turn's speed, 1.0 at 33 1/3 rpm.
@@ -127,7 +127,4 @@ LAMPS = {
 JOG_POINTER = (0x00, 36)
 
 
-def resolve(name):
-    if name in ACTIONS:
-        return ACTIONS[name]
-    raise KeyError(f"unknown XDJ-RX action {name!r}; known: {', '.join(sorted(ACTIONS))}")
+resolve = resolver("XDJ-RX", ACTIONS)

@@ -1,0 +1,140 @@
+{
+ "model": "cdj2000nxs2",
+ "stick": "C:/sticks/my-usb.img",
+ "image": "C:/sticks/my-usb.img",
+ "frames": 20,
+ "summary": {
+  "loaded": true,
+  "played": "disagree",
+  "wave_present": true,
+  "time_counted_down": true,
+  "wave_detail": "colour",
+  "wave_overview": "colour",
+  "title": {
+   "shown": true,
+   "sig": "a19af680dfee",
+   "first_frame": [
+    0,
+    0
+   ],
+   "right_x": 541,
+   "crop": "crops/x.png"
+  },
+  "key": {
+   "shown": true,
+   "sig": "874e8fa96170",
+   "first_frame": [
+    0,
+    0
+   ],
+   "right_x": 745,
+   "crop": "crops/x.png"
+  },
+  "bpm": {
+   "shown": true,
+   "sig": "71af6d316ba8",
+   "first_frame": [
+    0,
+    0
+   ],
+   "right_x": 776,
+   "crop": "crops/x.png"
+  },
+  "errors": [],
+  "runs": 2,
+  "agree": false,
+  "fields_agree": true
+ },
+ "runs": [
+  {
+   "tag": "pbccc11",
+   "wall_s": 70.0,
+   "timed_out": false,
+   "title_bar_loaded": true,
+   "frames": 21,
+   "loaded": true,
+   "verdict": "MOTION",
+   "errors": [],
+   "played": true,
+   "playhead_moved": true,
+   "wave_present": true,
+   "time_counted_down": true,
+   "remain_distinct": 21,
+   "fields": {
+    "regions": "cdj2000nxs2",
+    "frame": "f0020.ppm",
+    "wave_detail": "colour",
+    "wave_overview": "colour",
+    "title": {
+     "shown": true,
+     "sig": "a19af680dfee",
+     "first_frame": 0,
+     "right_x": 541,
+     "crop": "crops/x.png",
+     "lit": 3821
+    },
+    "key": {
+     "shown": true,
+     "sig": "874e8fa96170",
+     "first_frame": 0,
+     "right_x": 745,
+     "crop": "crops/x.png",
+     "lit": 246
+    },
+    "bpm": {
+     "shown": true,
+     "sig": "71af6d316ba8",
+     "first_frame": 0,
+     "right_x": 776,
+     "crop": "crops/x.png",
+     "lit": 721
+    }
+   }
+  },
+  {
+   "tag": "pbccc21",
+   "wall_s": 70.0,
+   "timed_out": false,
+   "title_bar_loaded": true,
+   "frames": 21,
+   "loaded": true,
+   "verdict": "STILL",
+   "errors": [],
+   "played": false,
+   "playhead_moved": false,
+   "wave_present": true,
+   "time_counted_down": true,
+   "remain_distinct": 21,
+   "fields": {
+    "regions": "cdj2000nxs2",
+    "frame": "f0020.ppm",
+    "wave_detail": "colour",
+    "wave_overview": "colour",
+    "title": {
+     "shown": true,
+     "sig": "a19af680dfee",
+     "first_frame": 0,
+     "right_x": 541,
+     "crop": "crops/x.png",
+     "lit": 3821
+    },
+    "key": {
+     "shown": true,
+     "sig": "874e8fa96170",
+     "first_frame": 0,
+     "right_x": 745,
+     "crop": "crops/x.png",
+     "lit": 246
+    },
+    "bpm": {
+     "shown": true,
+     "sig": "71af6d316ba8",
+     "first_frame": 0,
+     "right_x": 776,
+     "crop": "crops/x.png",
+     "lit": 721
+    }
+   }
+  }
+ ]
+}

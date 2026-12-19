@@ -113,6 +113,10 @@ extern const StandinKind standin_tsc;
 extern const StandinKind standin_touch;
 extern const StandinKind standin_joglcd;
 extern const StandinKind standin_rtl8309n;
+extern const StandinKind standin_mixpanel;
+/* A mixer panel's controls frame (kinds/mixpanel.c): whether `unit` is its, and then the op applied. */
+int standin_mixpanel_put(unsigned unit, unsigned at, long val, const char *op);
+void standin_mixpanel_start(void);
 /* A GPIO input key: held low while down (a bridge's g<pin> field), and all of them let go. */
 void standin_gpio_key(unsigned pin, int down);
 void standin_gpio_release_all(void);

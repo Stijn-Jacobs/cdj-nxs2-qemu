@@ -131,6 +131,59 @@ of `deck_smoke.py` it restores each deck's loaded point and checks that the
 playhead moves (`deck_smoke.py --snapshot`). The first run saves the points,
 so it takes as long as `decks2`; after that a deck takes a minute and a half.
 
+### Checking every player
+
+`scripts/dev/test/release_check.sh` starts each listed player the way a user
+does, one after the other, and writes `result.json` and a short `result.txt`
+(commit, player, start, load, playhead, sound and its speed, app, host load,
+fault) to a folder. It is `probe.sh`'s run (see `launcher/probe.py`) for every
+player, and exits nonzero when a check failed:
+
+| check | what has to be true |
+|---|---|
+| start | the player's screen came up |
+| load | a track was loaded and the player view is up, and the firmware logged no error for it |
+| playhead | the minimap playhead moved (`score_playhead.py`, not the clock digits) |
+| sound | the WAV the player wrote has sound; its level (RMS) and its speed, the share of the time after the first sound that carries sound, are over the player's limits |
+| app | the virtual deck app opens its window (SDL's dummy video driver) and gets every screen of the player, and the window is still up some seconds later |
+
+```sh
+bash scripts/dev/test/release_check.sh                      # every listed player set up here
+bash scripts/dev/test/release_check.sh --only xdj700,cdj3000x --checks start,load,playhead,sound
+bash scripts/dev/test/release_check.sh --watch origin       # check whenever a new v* tag appears
+```
+
+Each player's own firmware (and, for a Linux player, its key) must be set up
+on the machine, so it runs there: a player that is not set up is skipped
+(`--strict` fails it instead), and it refuses to start beside other running
+QEMUs (`--allow-others`). The stick is the one setup made, or `--stick`. Where
+a player has a saved start (`SNAPSHOT=loaded`), the first run boots, loads a
+track and saves the point, and the app start restores it. `--watch REMOTE`
+only polls the remote's tags with `git ls-remote` and checks the checkout when
+one appears: check out the tag first. `--jobs N` runs N players side by side.
+
+`players/<id>/check.json` is what applies to one player, any of:
+
+```json
+{"checks": ["start", "load", "playhead", "sound", "app"], "track": 1, "frames": 12,
+ "min_rms": 300, "min_speed": 0.6, "app_within_s": 900, "app_alive_s": 30}
+```
+
+`checks` names the checks that apply, `track` the row of the title-sorted
+track list to load, `frames` how many film frames follow the load, `min_rms`
+and `min_speed` the sound's limits, and `app_within_s` and `app_alive_s` how
+long the app's screens may take and how long its window has to stay up. A
+player without the file takes these defaults; a player the probe cannot drive
+yet shows `n/a` for what it cannot check.
+
+`.github/workflows/release-check.yml` runs the same check on GitHub for the
+players whose update is not encrypted (the profile has a `MODEL_UPD_URL` and no
+key): each job downloads the vendor's update, checks it against
+`MODEL_UPD_SHA256`, sets the player up on the commit's Linux package from
+`release.yml` and a stick of synthetic tracks (`scripts/media/make_test_stick.py`),
+and keeps only `result.json` and `result.txt`. It has no `pull_request` trigger.
+The Linux players are only checked locally.
+
 ## Repository layout
 
 | path | what it is |
@@ -160,7 +213,7 @@ so it takes as long as `decks2`; after that a deck takes a minute and a half.
 | `midi/` | the MIDI controller bridge, controller profiles, mappings and the learn tool |
 | `players/` | a folder per player with what is that player's own: `face.json` (and its art) for the virtual deck app, `actions.py` for a player without the CDJ panel report (its sub-MCU frame fields, keys and lamps), `firmware.py` with the firmware addresses and image shapes its mods and the launcher share |
 | `app/` | the [virtual deck app](using-the-deck.md#virtual-deck): the drawn player around the emulated screen |
-| `tests/`, `scripts/dev/test/` | the offline unit tests (`python -m pytest tests -n auto`, no firmware needed) and the quick check: `scripts/dev/test/quick.sh` runs them beside a replay of DSP recordings and a headless boot of each deck to its first stable screen (`deck_smoke.py`), in a couple of minutes; `mod_check.py` compares a modified MAIN image's screens with stock |
+| `tests/`, `scripts/dev/test/` | the offline unit tests (`python -m pytest tests -n auto`, no firmware needed) and the quick check: `scripts/dev/test/quick.sh` runs them beside a replay of DSP recordings and a headless boot of each deck to its first stable screen (`deck_smoke.py`), in a couple of minutes; `mod_check.py` compares a modified MAIN image's screens with stock; `release_check.sh` checks every player (see [Checking every player](#checking-every-player)) |
 | `docs/` | these pages; `docs/img/` holds their screenshots and the README's |
 
 The board sources are copied into the QEMU tree on every build; edit them here,

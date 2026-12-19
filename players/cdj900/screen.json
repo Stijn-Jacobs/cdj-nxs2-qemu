@@ -1,0 +1,9 @@
+{
+  "size": [900, 295],
+  "wave": [115, 180, 615, 220],
+  "remain": [180, 225, 575, 295],
+  "marker": 5,
+  "head": [115, 220, 615, 225],
+  "lit": true,
+  "note": "The glass is 180x45 dots drawn 5x5 with the readout dots below: the overview fills dot columns 23-122 of the last text band (rows 36-43) and its playhead is the dot under it, row 44."
+}

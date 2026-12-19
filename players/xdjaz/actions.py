@@ -17,7 +17,7 @@ its push 0x22C1A40, the analogue groups 0x22C10E8..0x22C13D0 and the loop at
 """
 
 from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameByte, FrameEncoder, FrameJog,
-                         FrameKey, FrameSlider)
+                         FrameKey, FrameSlider, resolver)
 
 KEYS = TWO_DECK_KEYS
 
@@ -236,7 +236,4 @@ def pad_rgb(frame, off):
     return tuple(frame[off:off + 3]) if off + 3 <= len(frame) else (0, 0, 0)
 
 
-def resolve(name):
-    if name in ACTIONS:
-        return ACTIONS[name]
-    raise KeyError(f"unknown XDJ-AZ action {name!r}; known: {', '.join(sorted(ACTIONS))}")
+resolve = resolver("XDJ-AZ", ACTIONS)

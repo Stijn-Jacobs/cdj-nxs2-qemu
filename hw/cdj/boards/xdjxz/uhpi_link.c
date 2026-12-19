@@ -1,0 +1,253 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * The D810's UHPI as the mixer MCU sees it: a 16-bit bus device on CS1
+ * (0x04000000, uncached 0x24000000), which the firmware reaches with 32-bit
+ * accesses only (hpi_ini 0x1C012DB8, the block moves 0x1C012AEA and
+ * 0x1C012B6E). Address bits A2 and A3 are HCNTL1 and HCNTL0, so
+ *
+ *   +0x00, +0x10  HPIC
+ *   +0x08         HPIA (HPIC bit 11 picks HPIAR or HPIAW)
+ *   +0x04, +0x14  HPID with autoincrement
+ *   +0x0C, +0x1C  HPID without
+ *
+ * and the BSC splits each 32-bit access into two half-word cycles, A1 = 0
+ * (HHWIL 0, the high half on this big-endian bus) and then A1 = 1.
+ *
+ * The cycles go to c6747run over the chardev in the hpi1 protocol
+ * (c6x/soc_uhpi.h). Writes are posted. HPIC reads come from the last HPIC
+ * the runner reported, with this side's own writes applied at once; only
+ * HPID reads wait for the runner, with the BQL let go, so the main loop
+ * keeps delivering the chardev.
+ */
+#include "sh7269.h"
+#include "chardev/char.h"
+#include "qemu/main-loop.h"
+#include "xdjxz.h"
+
+#define HPI_WINDOW          0x20
+#define HPI_READ_WAIT_MS    5000
+
+#define HPIC_HWOB           0x0001
+#define HPIC_DSPINT         0x0002
+#define HPIC_HINT           0x0004
+/* HPIA_RW_SEL and DUALHPIA: the host's own, the runner keeps one HPIA */
+#define HPIC_HOST_BITS      0x1800
+
+enum { HCNTL_HPIC, HCNTL_HPIA, HCNTL_HPID_INC, HCNTL_HPID };
+enum { REC_CYCLE, REC_PIN };
+
+struct UhpiLink {
+    MemoryRegion iomem, alias;
+    CharFrontend chr;
+    bool open;                  /* the runner answered the hello */
+    uint8_t in[8];
+    unsigned nin;
+    unsigned hello_left;        /* bytes of "HPI1" still to come */
+    uint16_t hpic;              /* the HPIC as the host reads it */
+    uint8_t tag;
+    QemuMutex lock;
+    QemuCond reply;
+    uint16_t replies[2];
+    unsigned nreplies;
+    unsigned timeouts;
+};
+
+static void link_send(UhpiLink *s, uint8_t b0, uint8_t b1, uint8_t b2,
+                      uint8_t b3)
+{
+    const uint8_t rec[4] = { b0, b1, b2, b3 };
+
+    if (s->open) {
+        qemu_chr_fe_write_all(&s->chr, rec, 4);
+    }
+}
+
+static void link_cycle_write(UhpiLink *s, unsigned hcntl, unsigned hhwil,
+                             uint16_t data)
+{
+    link_send(s, hcntl << 5 | hhwil << 4 | REC_CYCLE, data, data >> 8, 0);
+}
+
+/* The HPIC rules the runner applies, so a write reads back at once. */
+static void link_hpic_write(UhpiLink *s, uint16_t data)
+{
+    s->hpic = (s->hpic & ~(HPIC_HWOB | 0x100 | HPIC_HOST_BITS)) |
+              (data & (HPIC_HWOB | HPIC_HOST_BITS)) |
+              (data & HPIC_HWOB ? 0x100 : 0);
+    s->hpic &= ~(data & HPIC_HINT);
+    s->hpic |= data & HPIC_DSPINT;
+}
+
+/* Two read cycles of one word, answered in order. */
+static uint32_t link_read_word(UhpiLink *s, unsigned hcntl)
+{
+    int64_t deadline = qemu_clock_get_ms(QEMU_CLOCK_REALTIME) +
+                       HPI_READ_WAIT_MS;
+    bool had_bql = bql_locked();
+    uint32_t v = 0xffffffff;
+    unsigned half;
+
+    if (!s->open) {
+        return v;
+    }
+    qemu_mutex_lock(&s->lock);
+    s->nreplies = 0;
+    qemu_mutex_unlock(&s->lock);
+    for (half = 0; half < 2; half++) {
+        link_send(s, 0x80 | hcntl << 5 | half << 4 | REC_CYCLE, 0, 0,
+                  s->tag++);
+    }
+    if (had_bql) {
+        bql_unlock();
+    }
+    qemu_mutex_lock(&s->lock);
+    while (s->nreplies < 2 &&
+           qemu_clock_get_ms(QEMU_CLOCK_REALTIME) < deadline) {
+        qemu_cond_timedwait(&s->reply, &s->lock, 100);
+    }
+    if (s->nreplies == 2) {
+        v = (uint32_t)s->replies[0] << 16 | s->replies[1];
+    } else if (s->timeouts++ < 4) {
+        warn_report("uhpi: no answer from the DSP host port in %u ms",
+                    HPI_READ_WAIT_MS);
+    }
+    qemu_mutex_unlock(&s->lock);
+    if (had_bql) {
+        bql_lock();
+    }
+    return v;
+}
+
+static uint64_t uhpi_read(void *opaque, hwaddr off, unsigned size)
+{
+    UhpiLink *s = opaque;
+    unsigned hcntl = (off >> 2 & 1) << 1 | (off >> 3 & 1);
+    uint32_t v;
+
+    if (hcntl == HCNTL_HPIC) {
+        v = (uint32_t)s->hpic << 16 | s->hpic;
+    } else if (hcntl == HCNTL_HPIA) {
+        v = 0;
+    } else {
+        v = link_read_word(s, hcntl);
+    }
+    return size == 4 ? v : (off & 2) ? v & 0xffff : v >> 16;
+}
+
+static void uhpi_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
+{
+    UhpiLink *s = opaque;
+    unsigned hcntl = (off >> 2 & 1) << 1 | (off >> 3 & 1);
+
+    if (size == 4) {
+        if (hcntl == HCNTL_HPIC) {
+            link_hpic_write(s, val);
+        }
+        link_cycle_write(s, hcntl, 0, val >> 16);
+        link_cycle_write(s, hcntl, 1, val);
+    } else {
+        if (hcntl == HCNTL_HPIC) {
+            link_hpic_write(s, val);
+        }
+        link_cycle_write(s, hcntl, off >> 1 & 1, val);
+    }
+}
+
+static const MemoryRegionOps uhpi_ops = {
+    .read = uhpi_read,
+    .write = uhpi_write,
+    .endianness = DEVICE_BIG_ENDIAN,
+    .valid = { .min_access_size = 2, .max_access_size = 4 },
+};
+
+static void link_record(UhpiLink *s, const uint8_t *r)
+{
+    uint16_t data = r[2] | r[3] << 8;
+
+    switch (r[0]) {
+    case 'R':
+        qemu_mutex_lock(&s->lock);
+        if (s->nreplies < 2) {
+            s->replies[s->nreplies++] = data;
+        }
+        qemu_cond_signal(&s->reply);
+        qemu_mutex_unlock(&s->lock);
+        break;
+    case 'C':
+        s->hpic = (data & ~HPIC_HOST_BITS) | (s->hpic & HPIC_HOST_BITS);
+        break;
+    }
+}
+
+static int link_can_receive(void *opaque)
+{
+    return 4;
+}
+
+static void link_receive(void *opaque, const uint8_t *buf, int size)
+{
+    UhpiLink *s = opaque;
+    int i;
+
+    for (i = 0; i < size; i++) {
+        if (s->hello_left) {
+            if (buf[i] == "HPI1"[4 - s->hello_left] && !--s->hello_left) {
+                s->open = true;
+                info_report("uhpi: the D810's host port is connected");
+            }
+            continue;
+        }
+        s->in[s->nin++] = buf[i];
+        if (s->nin == 4) {
+            link_record(s, s->in);
+            s->nin = 0;
+        }
+    }
+}
+
+static void link_event(void *opaque, QEMUChrEvent event)
+{
+    UhpiLink *s = opaque;
+
+    if (event == CHR_EVENT_OPENED) {
+        s->hello_left = 4;
+        s->nin = 0;
+        qemu_chr_fe_write_all(&s->chr, (const uint8_t *)"HPI1", 4);
+    } else if (event == CHR_EVENT_CLOSED) {
+        s->open = false;
+    }
+}
+
+static void link_reset_pin(void *opaque, int n, int level)
+{
+    UhpiLink *s = opaque;
+
+    link_send(s, REC_PIN, 0, !!level, 0);
+}
+
+qemu_irq uhpi_link_reset_pin(UhpiLink *s)
+{
+    return qemu_allocate_irq(link_reset_pin, s, 0);
+}
+
+UhpiLink *uhpi_link_init(MemoryRegion *sysmem, hwaddr base, hwaddr alias,
+                         Chardev *chr)
+{
+    UhpiLink *s = g_new0(UhpiLink, 1);
+
+    qemu_mutex_init(&s->lock);
+    qemu_cond_init(&s->reply);
+    s->hpic = 0x48;
+    memory_region_init_io(&s->iomem, NULL, &uhpi_ops, s, "xdjxz.uhpi",
+                          HPI_WINDOW);
+    memory_region_add_subregion(sysmem, base, &s->iomem);
+    memory_region_init_alias(&s->alias, NULL, "xdjxz.uhpi-cached", &s->iomem,
+                             0, HPI_WINDOW);
+    memory_region_add_subregion(sysmem, alias, &s->alias);
+    if (chr) {
+        qemu_chr_fe_init(&s->chr, chr, &error_fatal);
+        qemu_chr_fe_set_handlers(&s->chr, link_can_receive, link_receive,
+                                 link_event, NULL, s, NULL, true);
+    }
+    return s;
+}

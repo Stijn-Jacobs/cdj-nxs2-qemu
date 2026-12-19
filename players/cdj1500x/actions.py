@@ -12,7 +12,7 @@ bits of bytes 0x10-0x12; only PLAY and CUE are named here, both pressed on a
 running player and their effect seen on the playhead.
 """
 
-from cdj_actions import CONFIRMED, FrameKey
+from cdj_actions import CONFIRMED, FrameKey, resolver
 
 ACTIONS = {a.name: a for a in [
     FrameKey("play_pause", "e0x10", 0x40, CONFIRMED),
@@ -20,7 +20,4 @@ ACTIONS = {a.name: a for a in [
 ]}
 
 
-def resolve(name):
-    if name in ACTIONS:
-        return ACTIONS[name]
-    raise KeyError(f"unknown CDJ-1500X action {name!r}; known: {', '.join(sorted(ACTIONS))}")
+resolve = resolver("CDJ-1500X", ACTIONS)
