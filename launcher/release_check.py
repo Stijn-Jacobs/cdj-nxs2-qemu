@@ -6,29 +6,41 @@ write what each one did to a folder: a JSON file and a short table.
     --stick PATH     the stick image or folder holding the tracks to load
                      (default: the one setup made)
     --only a,b       these players only (default: every listed player)
-    --checks a,b     these checks only: start load playhead sound app
+    --checks a,b     these checks only: start load playhead sound functions app
     --out DIR        where result.json, result.txt and each run's logs go
                      (default ./release-check-<commit>-<time>)
     --frames N       film frames after the load, over the player's check.json
     --jobs N         players side by side (default 1)
     --keep           keep each run's film frames in DIR
     --strict         a player that cannot be checked here (no firmware, no
-                     build) fails the run instead of being skipped
+                     build) or has no check to make (every one n/a) fails the
+                     run instead of being skipped
     --allow-others   start although other QEMUs are running
+    --mod NAME       check the player with that mod switched on, on the
+                     mod's own steps (mods/NAME/check.json, see mod_regress)
+    --mod-off        with --mod: the same steps on the stock player (the mod's
+                     knobs at their off value), the control a step has to fail on
     --watch REMOTE   poll REMOTE's tags (git ls-remote) and check the
                      checkout whenever a new one appears; --every S (default
                      600), --pattern GLOB (default 'v*')
 
-What is checked, per player, in one start (probe.py's run) and one more
-start for the app:
+What is checked, per player, in one start (probe.py's run):
 
   start     the player's screen came up
   load      a track was loaded and its player view is up
   playhead  the minimap playhead moved (score_playhead.py's MOTION)
   sound     the audio written to a WAV has sound: its level and its speed,
             the share of the time after the first sound that carries sound
-  app       the virtual deck app opens its window (hidden: SDL's dummy
-            video driver) and gets every screen of the player
+            (up to the functions, which pause the deck on purpose)
+  functions in the same boot, after the playhead's film: the player's own
+            controls, pressed in the order its check.json lists them, each
+            judged on the screen (see probe.run_functions)
+  app       in the same boot, after the functions: the virtual deck app
+            (SDL's dummy video driver) beside the deck, its face worked by
+            the clicks, drags and keys of the player's check.json "app"
+            list, each judged on the deck's screen and on what the app
+            draws (see app_check); a player with no such list gets one more
+            start, with the app, that must show every screen of the player
 
 A player the probe cannot drive yet shows "n/a" for the checks it cannot
 make. players/<id>/check.json says what applies to a player; see
@@ -44,6 +56,7 @@ import concurrent.futures
 import datetime
 import json
 import os
+import random
 import re
 import shutil
 import signal
@@ -51,12 +64,14 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 
-from . import chain, host, probe, screen, setup
+from . import app_check as cdj_app_check
+from . import chain, host, mod_regress, mods, probe, screen, setup
 from . import model as cdj_model
 from .layout import Layout
 
-CHECKS = ("start", "load", "playhead", "sound", "app")
+CHECKS = ("start", "load", "playhead", "sound", "functions", "app")
 
 # players/<id>/check.json overrides these, key by key.
 DEFAULT_SPEC = {
@@ -72,7 +87,36 @@ DEFAULT_SPEC = {
     # seconds to wait for the screens (a first start boots the player).
     "app_alive_s": 30,
     "app_within_s": 900,
+    # The functions: "steps" in order, each {"name", a control ("press" an
+    # action of midi/cdj_actions.py, "slide" the tempo slider 0..1, "tap"
+    # [x, y]) or none (the step waits for its conditions), "expect"
+    # [conditions of probe.condition], optionally "mark"
+    # (save the look it passed on under that name) and its own step knobs}.
+    "steps": [],
+    # The regions of the screen the conditions name, [x0, y0, x1, y1].
+    "regions": {},
+    # Playhead pixels a strip column needs (0: the screen map's "marker").
+    "marker": 0,
+    # The report byte of the tempo slider's 16-bit position word.
+    "slider": 4,
+    # false: the hosted check (CI) leaves the player out; it is checked here
+    # only when named with --only.
+    "ci": True,
+    # The player's own report bits for actions it reports elsewhere than the
+    # NXS2 does, {action: "0xOFF:0xMASK"}: only bits measured on the player.
+    "key_bits": {},
+    # The app steps, worked through the virtual deck app's face in the same
+    # boot after the functions: each {"name", a control ("click" a key of the
+    # face by its name, "key" a keyboard key by pygame's name, "slide" the
+    # face's tempo slider 0..1) or none, "expect" [conditions of
+    # probe.condition, or "lit:<key>" / "dark:<key>": the key drawn lit or
+    # unlit on the face], optionally "mark" and its own step knobs}. See
+    # app_check. Empty: the app check only starts the app and waits for its
+    # screen, in a start of its own.
+    "app": [],
 }
+# The step knobs (probe.STEP_DEFAULTS) may be given for every step.
+DEFAULT_SPEC.update(probe.STEP_DEFAULTS)
 
 
 def check_spec(model_id):
@@ -91,7 +135,36 @@ def check_spec(model_id):
         if bad:
             raise ValueError("%s: unknown check %s (known: %s)" % (path, ", ".join(sorted(bad)), ", ".join(CHECKS)))
         spec.update(given)
+    check_steps(path, spec)
+    cdj_app_check.check_app_steps(path, spec)
     return spec
+
+
+def check_steps(path, spec):
+    """ValueError naming the first step that cannot be run as written."""
+    for action, bit in spec["key_bits"].items():
+        if not probe.KEY_BIT.match(str(bit)):
+            raise ValueError("%s: key %s: %r is not 0xOFF:0xMASK" % (path, action, bit))
+    marks = set()
+    for i, step in enumerate(spec["steps"]):
+        where = "%s: step %d (%s)" % (path, i + 1, step.get("name", "no name"))
+        controls = [k for k in ("press", "slide", "tap") if k in step]
+        unknown = set(step) - {"name", "press", "slide", "tap", "expect", "mark"} - set(probe.STEP_DEFAULTS)
+        if "name" not in step or len(controls) > 1 or not step.get("expect") or unknown:
+            raise ValueError("%s: needs a name, at most one of press/slide/tap and an expect list%s" % (
+                where, "; unknown key %s" % ", ".join(sorted(unknown)) if unknown else ""))
+        for cond in step["expect"]:
+            kind, _, arg = cond.partition(":")
+            region, _, mark = arg.partition("@")
+            if kind not in probe.CONDITIONS:
+                raise ValueError("%s: unknown condition %s" % (where, cond))
+            if kind in ("changes", "restores") and region not in spec["regions"]:
+                raise ValueError("%s: no region %s" % (where, region))
+            needed = arg if kind == "returns" else mark if kind == "restores" else None
+            if needed is not None and needed not in marks:
+                raise ValueError("%s: no earlier step marks %s" % (where, needed or "?"))
+        if step.get("mark"):
+            marks.add(step["mark"])
 
 
 # The firmware's own log lines say what failed; only the code in them goes
@@ -114,7 +187,8 @@ def judge(run, spec):
     n/a. Pure: the run is probe.one_run's dict."""
     cells = {}
     loaded = bool(run.get("loaded"))
-    cells["start"] = ("pass", "") if run.get("screen_up") else ("FAIL", "no screen")
+    cells["start"] = ("pass", "") if run.get("screen_up") else (
+        "FAIL", "no screen" + (": " + run["no_screen"] if run.get("no_screen") else ""))
     errors = error_codes(run.get("errors") or [])
     if not loaded:
         cells["load"] = ("FAIL", run.get("note") or "the player view never came up")
@@ -131,12 +205,37 @@ def judge(run, spec):
         cells["sound"] = ("FAIL", "no WAV written")
     elif "error" in heard:
         cells["sound"] = ("FAIL", heard["error"])
+    elif heard["rms"] >= spec["min_rms"] and run.get("dsp_module") is False:
+        # Without its DSP module the DSP runs far below real time on any host,
+        # so the speed says nothing about the package: only the level counts.
+        cells["sound"] = ("pass", "rms %.0f, speed %.2f (no DSP module, not judged)" % (
+            heard["rms"], heard["speed"]))
     elif heard["rms"] >= spec["min_rms"] and heard["speed"] >= spec["min_speed"]:
         cells["sound"] = ("pass", "rms %.0f, speed %.2f" % (heard["rms"], heard["speed"]))
     else:
         cells["sound"] = ("FAIL", "rms %.0f (needs %g), speed %.2f (needs %g)" % (
             heard["rms"], spec["min_rms"], heard["speed"], spec["min_speed"]))
+    cells["functions"] = judge_functions(run, spec)
     return cells
+
+
+def judge_functions(run, spec):
+    """(result, detail) of the steps: pass when every step passed, FAIL
+    naming the first that did not, n/a when the run could not make them."""
+    steps = run.get("functions")
+    if not spec["steps"]:
+        return "n/a", "no steps listed for this player"
+    if not run.get("loaded"):
+        return "FAIL", "not loaded"
+    if steps is None:
+        return "n/a", "the probe cannot run the steps on this player yet"
+    failed = [s for s in steps if s["result"] == "FAIL"]
+    if failed:
+        s = failed[0]
+        return "FAIL", "%s after %g s (%s)" % (s["step"], s["s"], s["detail"])
+    if len(steps) < len(spec["steps"]):
+        return "FAIL", "%d of %d steps ran" % (len(steps), len(spec["steps"]))
+    return "pass", "%d steps in %.0f s" % (len(steps), sum(s["s"] for s in steps))
 
 
 def running_qemus():
@@ -169,11 +268,15 @@ def host_load():
 
 
 def tree_commit(lay):
+    """The checkout's short commit; where there is no git (a CI step has
+    GITHUB_SHA) the environment's."""
     try:
         r = subprocess.run(["git", "-C", lay.root, "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
-        return r.stdout.strip()
+        if r.stdout.strip():
+            return r.stdout.strip()
     except OSError:
-        return ""
+        pass
+    return os.environ.get("GITHUB_SHA", "")[:8]
 
 
 def kill_tree(p):
@@ -200,8 +303,23 @@ def app_check(lay, m, img, spec, rundir):
     app's log and the window still up spec["app_alive_s"] seconds later.
     Returns (result, detail)."""
     app_log = os.path.join(rundir, "app.log")
+    # STALE_CHECK=0: the check runs the binaries that are there. A start whose
+    # source changed since the build would otherwise run build.sh on a build
+    # tree other runs share, from whatever the checkout holds.
     env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", NOSOUND="1",
-               CDJ_APP_LOG=host.native(app_log), CDJ_DECKS="1")
+               CDJ_APP_LOG=host.native(app_log), CDJ_DECKS="1", STALE_CHECK="0")
+    stale = stale_builds(lay, m, env)
+    if stale and os.environ.get("RELEASE_CHECK_STALE") != "run":
+        return "n/a", ("the build is older than its source (%s): not checked on it; build, or set "
+                       "RELEASE_CHECK_STALE=run to check the existing binaries" % ", ".join(
+                           os.path.basename(p.rstrip("/")) for p in stale[:3]))
+    if not m.is_rig:
+        # Its own panel key and state ports: a deck of another check holds the defaults.
+        from . import deck as cdj_deck
+        base = cdj_deck.free_udp_block(cdj_deck.PANEL_KEY_PORT - random.randrange(0, 1000, 8))
+        env.setdefault("CDJ_PANEL_KEYSOCK", str(base))
+        env.setdefault("CDJ_PANEL_STATESOCK", str(cdj_deck.free_udp_block(
+            cdj_deck.PANEL_STATE_PORT - random.randrange(0, 1000, 8))))
     if m.supports("stick_image"):
         env["MEDIA_IMG_SRC"] = host.native(img)
     if m.supports("snapshot") and m.launch in ("vm", "deck"):
@@ -240,6 +358,15 @@ def app_check(lay, m, img, spec, rundir):
         chain.remove(stop)
 
 
+def stale_builds(lay, m, env):
+    """The build trees (or a Linux player's guest pieces) older than their
+    source; empty in a package."""
+    from . import start, vm
+    if m.launch == "vm" and m.guest_arch:
+        return vm.stale_guest(lay, m.guest_arch)
+    return start._stale_builds(lay, env)
+
+
 def _read(path):
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -248,10 +375,42 @@ def _read(path):
         return ""
 
 
-def check_player(lay, m, img, out, wanted, keep, tag, frames=0):
+def ci_players(only=()):
+    """The players the hosted check runs: the profile has an update URL and no
+    key, the probe can drive it, it has a screen map and its check.json does
+    not say "ci": false (a new SH-4 player is checked once it has all of those)."""
+    out = []
+    for i in cdj_model.list_models():
+        m = cdj_model.load(i)
+        if (m.upd_url and m.key != "byok" and probe.can_probe(m)[0] and screen.load(i)
+                and check_spec(i)["ci"] and (not only or i in only)):
+            out.append(i)
+    return out
+
+
+def mod_spec(lay, mod, model_id):
+    """(spec, why): the player's spec for a run with `mod` on, or None and
+    why the mod is not checked on that player."""
+    check = mod_regress.mod_check(lay, mod)
+    if model_id not in check["players"]:
+        return None, "%s is not checked on this player (mods/%s/check.json)" % (mod.key, mod.key)
+    spec = mod_regress.spec_for(check_spec(model_id), check["players"][model_id])
+    check_steps("mods/%s/check.json (%s)" % (mod.key, model_id), spec)
+    return spec, ""
+
+
+def check_player(lay, m, img, out, wanted, keep, tag, frames=0, mod=None, arm="on"):
     """One player's row: the probe's run for start, load, playhead and sound,
-    then the app. `wanted` is the set of checks asked for."""
-    spec = check_spec(m.id)
+    then the app. `wanted` is the set of checks asked for. With `mod` (a
+    mods.Mod) the run has the mod's knobs on (arm "off": off) and the mod's steps."""
+    if mod:
+        spec, why = mod_spec(lay, mod, m.id)
+        if spec is None:
+            return {"player": m.id, "title": m.title, "cells": {}, "result": "skip", "fault": why, "load_before": "?"}
+        # The probe's runs start from this process's environment.
+        os.environ.update(mod_regress.knobs_on({}, mod, arm))
+    else:
+        spec = check_spec(m.id)
     if frames:
         spec["frames"] = frames
     mine = [c for c in CHECKS if c in spec["checks"] and c in wanted]
@@ -269,18 +428,44 @@ def check_player(lay, m, img, out, wanted, keep, tag, frames=0):
     os.makedirs(rundir, exist_ok=True)
     probed = [c for c in mine if c != "app"]
     ok, why = probe.can_probe(m)
-    if probed and ok:
-        run = probe.one_run(lay, m, img, tag, spec["frames"], rundir, keep, spec["track"], sound=True)
+    # The app steps run in the probe's boot, beside the deck it loaded.
+    app_run = None
+    if "app" in mine and ok and m.supports("app") and cdj_app_check.same_boot(m, spec):
+        python = app_python(lay)
+        if python is None:
+            row["cells"]["app"] = ("FAIL", "no Python with pygame and Pillow for the app")
+        else:
+            app_run = cdj_app_check.AppRun(lay, m, spec, os.path.join(rundir, tag + "1"), python)
+    if (probed or app_run) and ok:
+        functions = spec if "functions" in mine and spec["steps"] else None
+        run = probe.one_run(lay, m, img, tag, spec["frames"], rundir, keep, spec["track"], sound=True,
+                            functions=functions, app=app_run)
         run_cells = judge(run, spec)
         row["cells"].update({c: run_cells[c] for c in probed})
         row["wall_s"] = run.get("wall_s")
         row["from_snapshot"] = run.get("from_snapshot")
         row["sound"] = run.get("sound")
         row["errors"] = error_codes(run.get("errors", []))
+        if mod:
+            row["mod"] = mod.key
+            left_out = mod_regress.patch_failures(rundir)
+            if left_out:
+                row["cells"]["mod"] = ("FAIL", "; ".join(left_out))
+        row["functions"] = run.get("functions")
+        row["functions_s"] = run.get("functions_s")
+        if app_run:
+            row["cells"]["app"] = cdj_app_check.judge(run, spec)
+            row["app"] = run.get("app")
+            row["app_s"] = run.get("app_s")
+            row["app_start_s"] = run.get("app_start_s")
     else:
         row["cells"].update({c: ("n/a", why) for c in probed})
-    if "app" in mine:
-        if m.supports("app") and (m.app_face or m.is_rig):
+    if "app" in mine and "app" not in row["cells"]:
+        if not spec.get("app"):
+            # A window that only comes up proves little for a whole second
+            # boot: the app is checked where check.json lists its face steps.
+            row["cells"]["app"] = ("n/a", "no app steps in check.json for the %s yet" % m.title)
+        elif m.supports("app") and (m.app_face or m.is_rig):
             row["cells"]["app"] = app_check(lay, m, img, spec, rundir)
         else:
             row["cells"]["app"] = ("n/a", "no virtual deck app face for the %s yet" % m.title)
@@ -292,6 +477,12 @@ def check_player(lay, m, img, out, wanted, keep, tag, frames=0):
     return row
 
 
+def app_python(lay):
+    """The Python the app runs on (start's choice), None when it lacks pygame."""
+    from . import start
+    return start._app_python(lay, {"CDJ_APP_PYTHON": _conf_values(lay).get("CDJ_APP_PYTHON", "")})
+
+
 def _conf_values(lay):
     from . import conf
     return conf.load(lay.conf, warn=chain.err) if os.path.isfile(lay.conf) else {}
@@ -299,8 +490,8 @@ def _conf_values(lay):
 
 def table(commit, rows):
     """The short text table: commit, player, start, load, playhead,
-    sound/speed, app, host load, fault."""
-    head = ("commit", "player", "start", "load", "playhead", "sound/speed", "app", "host load", "fault")
+    sound/speed, functions (steps passed of those listed), app, host load, fault."""
+    head = ("commit", "player", "start", "load", "playhead", "sound/speed", "functions", "app", "host load", "fault")
     lines = []
     for r in rows:
         cells = r["cells"]
@@ -311,28 +502,99 @@ def table(commit, rows):
         sound = cell("sound")
         if heard and "rms" in heard:
             sound += " %.2f" % heard["speed"]
+        steps = r.get("functions")
+        functions = cell("functions")
+        if steps:
+            functions += " %d/%d" % (sum(s["result"] == "pass" for s in steps), len(steps))
+        app = cell("app")
+        if r.get("app"):
+            app += " %d/%d" % (sum(s["result"] == "pass" for s in r["app"]), len(r["app"]))
         if r["result"] == "skip":
-            lines.append((commit, r["player"], "skip", "", "", "", "", r["load_before"], r["fault"]))
+            lines.append((commit, r["player"], "skip", "", "", "", "", "", r["load_before"], r["fault"]))
         else:
-            lines.append((commit, r["player"], cell("start"), cell("load"), cell("playhead"), sound, cell("app"),
-                          "%s>%s" % (r["load_before"], r.get("load_after", "?")), r["fault"]))
+            lines.append((commit, r["player"], cell("start"), cell("load"), cell("playhead"), sound, functions,
+                          app, "%s>%s" % (r["load_before"], r.get("load_after", "?")), r["fault"]))
     widths = [max(len(str(x[i])) for x in [head] + lines) for i in range(len(head) - 1)]
     fmt = lambda row: "  ".join(str(v).ljust(w) for v, w in zip(row, widths)) + "  " + str(row[-1])
-    return "\n".join([fmt(head)] + [fmt(x) for x in lines])
+    steps = ["%s functions: %s" % (r["player"], ", ".join(
+        "%s %s%s" % (s["step"], s["result"], " %g s" % s["s"] if s["result"] != "not run" else "")
+        for s in r["functions"])) for r in rows if r.get("functions")]
+    steps += ["%s app (up in %s s): %s" % (r["player"], r.get("app_start_s"), ", ".join(
+        "%s %s%s" % (s["step"], s["result"], " %g s" % s["s"] if s["result"] != "not run" else "")
+        for s in r["app"])) for r in rows if r.get("app")]
+    return "\n".join([fmt(head)] + [fmt(x) for x in lines] + ([""] + steps if steps else []))
+
+
+MARK = {"pass": "\u2705", "FAIL": "\u274c", "n/a": "\u2796", "skip": "\u23ed\ufe0f", "not run": "\u2796"}
+
+
+def markdown(results):
+    """One Markdown table over every result.json given (a CI run has one per
+    player), then each player's function steps folded under it: verdicts,
+    speeds and error codes only, as in the text table."""
+    rows = sorted((r for res in results for r in res["rows"]), key=lambda r: r["player"])
+    commits = sorted({res.get("commit") or "?" for res in results})
+    names = {}
+    for r in rows:
+        try:
+            names[r["player"]] = cdj_model.load(r["player"]).title
+        except (OSError, KeyError, ValueError, SystemExit):
+            names[r["player"]] = r["player"]
+
+    def mark(cell):
+        return MARK.get(cell[0], cell[0]) if cell else "\u2796"
+    modded = sorted({res["mod"] for res in results if res.get("mod")})
+    out = ["### Release check%s, commit %s" % (", mod " + ", ".join("`%s`" % x for x in modded) if modded else "",
+                                              ", ".join("`%s`" % c[:8] for c in commits)), "",
+           "| player | result | start | load | playhead | sound | functions | app | fault |",
+           "|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|---|"]
+    for r in rows:
+        cells = r.get("cells") or {}
+        if r["result"] == "skip":
+            out.append("| %s | %s | | | | | | | %s |" % (names[r["player"]], MARK["skip"], r.get("fault", "")))
+            continue
+        heard = r.get("sound") or {}
+        sound = mark(cells.get("sound"))
+        if "speed" in heard:
+            sound += " %.2f\u00d7" % heard["speed"]
+        steps = r.get("functions") or []
+        functions = mark(cells.get("functions"))
+        if steps:
+            functions += " %d/%d" % (sum(x["result"] == "pass" for x in steps), len(steps))
+        app = mark(cells.get("app"))
+        if r.get("app"):
+            app += " %d/%d" % (sum(x["result"] == "pass" for x in r["app"]), len(r["app"]))
+        out.append("| %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+            names[r["player"]], MARK.get(r["result"], r["result"]), mark(cells.get("start")), mark(cells.get("load")),
+            mark(cells.get("playhead")), sound, functions, app, r.get("fault", "")))
+    for r, kind in [(r, k) for r in rows for k in ("functions", "app")]:
+        steps = r.get(kind) or []
+        if not steps:
+            continue
+        total = sum(x.get("s", 0) for x in steps if x["result"] != "not run")
+        out += ["", "<details><summary>%s: %d %ssteps, %.0f s</summary>" % (
+            names[r["player"]], len(steps), "" if kind == "functions" else "app ", total), "",
+                "| step | result | seconds |", "|---|:-:|--:|"]
+        out += ["| %s | %s | %s |" % (x["step"], MARK.get(x["result"], x["result"]),
+                                     "%g" % x["s"] if x["result"] != "not run" else "") for x in steps]
+        out.append("</details>")
+    return "\n".join(out)
 
 
 def players(only):
+    """The players to check: every listed one, or those named in `only`,
+    listed or not (a player not yet in the list is checked by name)."""
     ids = cdj_model.list_models()
-    out = [i for i in ids if cdj_model.load(i).listed and (not only or i in only)]
+    out = [i for i in ids if i in only] if only else [i for i in ids if cdj_model.load(i).listed]
     unknown = set(only) - set(ids)
     if unknown:
         raise SystemExit("unknown player(s): %s" % ", ".join(sorted(unknown)))
     return out
 
 
-def run_all(lay, ids, img, out, wanted, keep, jobs, strict, frames=0):
+def run_all(lay, ids, img, out, wanted, keep, jobs, strict, frames=0, mod=None, arm="on"):
     commit = tree_commit(lay)
-    stem = "rc" + time.strftime("%H%M")
+    stem = probe.run_stem("rc")
     rows = []
     lock = threading.Lock()
 
@@ -340,8 +602,11 @@ def run_all(lay, ids, img, out, wanted, keep, jobs, strict, frames=0):
         m = cdj_model.load(model_id)
         chain.err("[release-check] %s (%d of %d)" % (m.id, i + 1, len(ids)))
         try:
-            row = check_player(lay, m, img, out, wanted, keep, "%s%02d" % (stem, i), frames)
+            row = check_player(lay, m, img, out, wanted, keep, "%s%02d" % (stem, i), frames, mod, arm)
         except Exception as e:     # one player's failure must not hide the others
+            os.makedirs(os.path.join(out, m.id), exist_ok=True)
+            with open(os.path.join(out, m.id, "error.txt"), "w", encoding="utf-8") as f:
+                f.write(traceback.format_exc())
             row = {"player": m.id, "title": m.title, "cells": {}, "result": "FAIL",
                    "fault": "%s: %s" % (type(e).__name__, e), "load_before": "?"}
         with lock:
@@ -353,13 +618,17 @@ def run_all(lay, ids, img, out, wanted, keep, jobs, strict, frames=0):
     rows.sort(key=lambda r: ids.index(r["player"]))
     result = {"commit": commit, "when": datetime.datetime.now().isoformat(timespec="seconds"),
               "host": {"system": sys.platform, "load": host_load()}, "rows": rows}
+    if mod:
+        result["mod"] = mod.key if arm == "on" else "%s (off)" % mod.key
     with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
         json.dump(result, f, indent=1)
     text = table(commit, rows)
     with open(os.path.join(out, "result.txt"), "w", encoding="utf-8") as f:
         f.write(text + "\n")
+    with open(os.path.join(out, "result.md"), "w", encoding="utf-8") as f:
+        f.write(markdown([result]) + "\n")
     print(text)
-    bad = [r for r in rows if r["result"] == "FAIL" or (strict and r["result"] == "skip")]
+    bad = [r for r in rows if r["result"] == "FAIL" or (strict and r["result"] in ("skip", "n/a"))]
     return 1 if bad else 0
 
 
@@ -401,14 +670,32 @@ def main(argv):
     ap.add_argument("--keep", action="store_true")
     ap.add_argument("--strict", action="store_true")
     ap.add_argument("--allow-others", action="store_true")
+    ap.add_argument("--mod", default="")
+    ap.add_argument("--mod-off", action="store_true")
     ap.add_argument("--watch", metavar="REMOTE")
     ap.add_argument("--every", type=int, default=600)
     ap.add_argument("--pattern", default="v*")
+    ap.add_argument("--markdown", nargs="+", metavar="RESULT_JSON",
+                    help="print one Markdown table over these result.json files and exit")
     a = ap.parse_args(argv)
+    if a.markdown:
+        results = []
+        for path in a.markdown:
+            with open(path, encoding="utf-8") as f:
+                results.append(json.load(f))
+        # UTF-8 whatever the console's code page: the marks are not in cp1252.
+        sys.stdout.buffer.write((markdown(results) + "\n").encode("utf-8"))
+        return 0
     wanted = {c for c in a.checks.split(",") if c}
     if wanted - set(CHECKS):
         raise SystemExit("unknown check(s): %s (known: %s)" % (", ".join(sorted(wanted - set(CHECKS))), ", ".join(CHECKS)))
     lay = Layout()
+    mod = None
+    if a.mod:
+        found = [m for m in mods.load(lay) if m.key == a.mod]
+        if not found:
+            raise SystemExit("no mod %r (known: %s)" % (a.mod, ", ".join(m.key for m in mods.load(lay))))
+        mod = found[0]
     ids = players({p for p in a.only.split(",") if p})
     others = running_qemus()
     if others and not a.allow_others:
@@ -425,7 +712,7 @@ def main(argv):
         os.makedirs(scratch, exist_ok=True)
         try:
             img = probe.stick_image(stick, scratch)
-            rc = run_all(lay, ids, img, out, wanted, a.keep, a.jobs, a.strict, a.frames)
+            rc = run_all(lay, ids, img, out, wanted, a.keep, a.jobs, a.strict, a.frames, mod, "off" if a.mod_off else "on")
         finally:
             # The image built from a folder is this run's own; setup's image is not copied.
             shutil.rmtree(scratch, ignore_errors=True)

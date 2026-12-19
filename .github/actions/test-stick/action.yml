@@ -1,0 +1,18 @@
+# Three synthetic tracks with a known grid, keys and cues, rendered by ffmpeg
+# and exported by baken: no one's music is involved. Needs PY (the package
+# action) and uploads the stick as the artifact test-stick.
+name: Test stick from synthetic tracks
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends ffmpeg
+        "$PY" scripts/media/make_test_stick.py --out "$RUNNER_TEMP/export"
+    - uses: actions/upload-artifact@v4.6.2
+      with:
+        name: test-stick
+        path: ${{ runner.temp }}/export
+        retention-days: 1
+        include-hidden-files: true

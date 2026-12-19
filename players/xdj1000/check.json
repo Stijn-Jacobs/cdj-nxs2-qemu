@@ -1,0 +1,28 @@
+{
+ "checks": ["start", "load", "playhead", "sound", "functions", "app"],
+ "track": 1,
+ "frames": 12,
+ "marker": 24,
+ "regions": {
+  "tempo": [505, 362, 622, 398],
+  "track": [110, 355, 175, 398]
+ },
+ "app": [
+  {"name": "LOOP lamps steady", "expect": ["lit:LOOP IN", "lit:LOOP OUT"]},
+  {"name": "face LOOP IN click", "click": "LOOP IN", "expect": ["lit:LOOP IN"]},
+  {"name": "face LOOP OUT click", "click": "LOOP OUT", "expect": ["dark:LOOP OUT"]},
+  {"name": "face RELOOP/EXIT click", "click": "RELOOP/EXIT", "expect": ["lit:LOOP IN", "lit:LOOP OUT"]}
+ ],
+ "steps": [
+  {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "cue"},
+  {"name": "cue set", "press": "cue", "expect": ["returns:cue"]},
+  {"name": "play", "press": "play_pause", "expect": ["moves"]},
+  {"name": "cue return", "press": "cue", "expect": ["returns:cue"]},
+  {"name": "play from cue", "press": "play_pause", "expect": ["moves"]},
+  {"name": "tempo slider", "slide": 0.1, "expect": ["changes:tempo"]},
+  {"name": "tempo centre", "slide": 0.5, "expect": ["restores:tempo@cue"]},
+  {"name": "track next", "press": "track_fwd", "expect": ["changes:track"], "mark": "next"},
+  {"name": "plays on", "expect": ["moves"], "move_px": 6},
+  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]}
+ ]
+}

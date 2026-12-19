@@ -13,7 +13,7 @@ USAGE = """usage: python -m launcher <command> [options]
   stop                                     stop running decks
   firmware [--install [--force]] <UPD> [outdir]   prepare the firmware images
   run <script> [args]                      one of scripts/run/*.sh (rig, boot_deck, ...)
-  dsp-stamp <folder>                       stamp the DSP module installed in a folder
+  dsp-stamp [--mixer] <folder>             stamp the DSP module installed in a folder
   packages [--guest]                       the missing build prerequisites, as package names
                                            (--guest: the Linux players' kernels and stand-ins too)
   zig                                      fetch zig into tools/zig unless one is on PATH

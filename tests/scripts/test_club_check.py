@@ -52,8 +52,8 @@ def test_canned_rigs_exist_and_only_the_nxs2_and_nxs_are_checkable_today():
 def test_probe_status_reasons():
     assert club_check.probe_status("cdj2000nxs2")[0] is True
     assert club_check.probe_status("cdj2000nxs")[0] is True     # a deck the probe can drive
-    ok, why, m = club_check.probe_status("cdj900nxs")    # a deck it cannot film the load of yet
-    assert not ok and "loaded" in why and m.title == "CDJ-900NXS"
+    ok, why, m = club_check.probe_status("cdj900")    # a deck the probe drives, with no field map
+    assert not ok and "screen" in why and m.title == "CDJ-900"
     ok, why, _ = club_check.probe_status("xdjrx")        # a Linux VM with no saved start to load a track with
     assert not ok and "saved start" in why
     ok, why, _ = club_check.probe_status("cdj3000")      # a Linux VM the probe drives, with no field map

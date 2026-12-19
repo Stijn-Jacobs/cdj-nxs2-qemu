@@ -17,6 +17,7 @@ Points are cached per build, firmware, medium and MAIN_ARGS (snapshot.py).
 import os
 import shlex
 import shutil
+import socket
 import subprocess
 import time
 
@@ -32,6 +33,30 @@ PANEL_KEY_PORT = 40124
 PANEL_STATE_PORT = 40024
 
 
+def udp_free(port):
+    """True when nothing on this host holds UDP `port` on loopback."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.bind(("127.0.0.1", port))
+    except OSError:
+        return False
+    finally:
+        s.close()
+    return True
+
+
+def free_udp_block(wanted, count=1, free=udp_free, reserved=None):
+    """`wanted`, or the next base below it where wanted .. wanted+count-1 are
+    all unreserved and not held by another run: a deck's panel key port, so
+    a second deck started beside the first still gets its keys."""
+    ranges = host.windows_reserved_ranges("udp") if reserved is None else reserved
+    for base in range(wanted, wanted - 2000, -1):
+        ports = range(base, base + count)
+        if not any(host.in_ranges(p, ranges) for p in ports) and all(free(p) for p in ports):
+            return base
+    return wanted
+
+
 def main_qemu(lay, env, m):
     """The MAIN emulator: MAIN_QEMU, else the one in QEMU_BUILD. The older
     boards are machines of the same qemu-system-sh4 as the NXS2's MAIN; a
@@ -41,8 +66,10 @@ def main_qemu(lay, env, m):
         return lay.qemu_binaries()[1 if m.main_is_eb else 0]
     if env.get("MAIN_QEMU"):
         return host.native(env["MAIN_QEMU"])
-    knob, tree = ("QEMU_EB_BUILD", "qemu-build-eb") if m.main_is_eb else ("QEMU_BUILD", "qemu-build")
-    build = env.get(knob) or ("/c/%s-mingw" % tree if host.is_windows() else os.path.join(host.home(), tree))
+    # The trees build_windows.sh and build.sh make.
+    knob, win, unix = (("QEMU_EB_BUILD", "/c/qemu-build-mingw-eb", "qemu-build-eb") if m.main_is_eb
+                       else ("QEMU_BUILD", "/c/qemu-build-mingw", "qemu-build"))
+    build = env.get(knob) or (win if host.is_windows() else os.path.join(host.home(), unix))
     return os.path.join(host.native(build), "qemu-system-%s%s" % (m.main_arch, host.exe_suffix()))
 
 
@@ -57,11 +84,15 @@ def dsp_env(lay, m, env, found=None):
     stamp fits) unless MODULE=none or C66X_JIT names one by hand. `found` is the
     sites of the MAIN image that runs (sites.find), the installed one's when None."""
     knobs = {}
-    idle = (found or sites.find(lay, m)).dsp_idle()
+    found = found or sites.find(lay, m)
+    idle = found.dsp_idle()
     if m.dsp_idle_knob and idle:
         knobs[m.dsp_idle_knob] = nonempty(env, m.dsp_idle_knob, idle)
         if m.dsp_isr_fast:
             knobs["C66X_IDLE_ISR_FAST"] = nonempty(env, "C66X_IDLE_ISR_FAST", m.dsp_isr_fast)
+    creg9 = found.dsp_creg9()
+    if creg9:
+        knobs["CDJ_C6727_CREG9"] = nonempty(env, "CDJ_C6727_CREG9", creg9)
     if m.dsp_mhz:
         knobs["CDJ_C6747_MHZ"] = nonempty(env, "CDJ_C6747_MHZ", m.dsp_mhz)
     if env.get("C66X_JIT") or env.get("MODULE") == "none":
@@ -151,7 +182,7 @@ def command(lay, m, env, n=1, main=None):
     image in place of the installed one, with the sites found in it."""
     tag = deck_tag(m, n)
     folder = model.extract_dir(lay, m)
-    env = dict(env)
+    env = host.with_qemu_dlls(dict(env), lay.packaged)
     env["CDJ_ATA"] = "1"
     found = sites.find(lay, m, None if m.boots_flash else main)
     sr_seed_slot = found.sr_seed_slot()
@@ -163,7 +194,7 @@ def command(lay, m, env, n=1, main=None):
         env["CDJ_BF531_UPD"] = host.native(os.path.join(folder, model.DISPLAY_UPD_IMAGE))
     if m.display_flash:
         env["CDJ_M16C_GUI"] = host.native(os.path.join(folder, m.display_flash))
-    first_key_port = int(nonempty(env, "CDJ_PANEL_KEYSOCK", str(host.pick_udp_port(PANEL_KEY_PORT))))
+    first_key_port = int(nonempty(env, "CDJ_PANEL_KEYSOCK", str(free_udp_block(PANEL_KEY_PORT))))
     env["CDJ_PANEL_KEYSOCK"] = str(first_key_port + n - 1)
     if m.boots_flash:
         image, snap = patched_flash(lay, m, env, main or os.path.join(folder, m.main_flash), tag)
@@ -258,7 +289,7 @@ def start(m, env, dry, app_cmd=(), decks=1):
         chain.err("no USB image yet -- run ./setup.sh --music <your rekordbox USB folder>")
         return 1
     if decks > 1 and not env.get("CDJ_PANEL_KEYSOCK"):
-        env = dict(env, CDJ_PANEL_KEYSOCK=str(host.pick_udp_block(PANEL_KEY_PORT, decks)))
+        env = dict(env, CDJ_PANEL_KEYSOCK=str(free_udp_block(PANEL_KEY_PORT, decks)))
     runs = [command(lay, m, env, n) for n in range(1, decks + 1)]
     reach = plan_snapshot(lay, m, runs[0][0], runs[0][1])
     for n, (argv, deck_env) in enumerate(runs[1:], 2):
@@ -269,7 +300,7 @@ def start(m, env, dry, app_cmd=(), decks=1):
             "so two linked decks may not settle their device numbers.")
     if dry:
         knobs = ["CDJ_ATA", "CDJ_BF531_UPD", "CDJ_M16C_GUI", "CDJ_PANEL_KEYSOCK", "CDJ_DSP_AUDIO", "CDJ_C6747_IDLE",
-                 "CDJ_C6727_IDLE", "C66X_IDLE_ISR_FAST", "C66X_JIT", "CDJ_ETHER_MAC", "CDJ_MPOKE"]
+                 "CDJ_C6727_IDLE", "CDJ_C6727_CREG9", "C66X_IDLE_ISR_FAST", "C66X_JIT", "CDJ_ETHER_MAC", "CDJ_MPOKE"]
         for argv, deck_env in runs:
             say("would run:  %s %s" % (" ".join("%s=%s" % (k, deck_env[k]) for k in knobs if k in deck_env),
                                        " ".join(shlex.quote(a) for a in argv)))

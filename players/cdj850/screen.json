@@ -1,0 +1,10 @@
+{
+  "size": [1280, 480],
+  "wave": [175, 340, 1075, 380],
+  "remain": [300, 35, 760, 130],
+  "marker": 20,
+  "head": [175, 404, 1075, 432],
+  "lit": true,
+  "loaded_view": true,
+  "note": "The rendered glass: the dot-matrix overview under the two text rows, and under it the green playing-address bar, which is drawn only once a track is loaded and empties from the left as it plays, so its first lit column is the playhead. REMAIN as minutes, seconds and frames in the top row."
+}

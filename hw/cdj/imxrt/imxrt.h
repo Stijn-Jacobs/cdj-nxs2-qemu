@@ -49,6 +49,7 @@ uint32_t imxrt_ipg_hz(void);
 #define TYPE_IMXRT_QTMR   "imxrt.qtmr"
 #define TYPE_IMXRT_ENC    "imxrt.enc"
 #define TYPE_IMXRT_ADC    "imxrt.adc"
+#define TYPE_IMXRT_LPI2C  "imxrt.lpi2c"
 
 OBJECT_DECLARE_SIMPLE_TYPE(ImxrtEnc, IMXRT_ENC)
 

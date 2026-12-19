@@ -18,3 +18,4 @@ LAUNCHER = dict(sr_save_slot=cdj2000nxs2.LAUNCHER['sr_save_slot'],
 
 # The DSP program is the CDJ-2000's byte for byte.
 DSP_IDLE = cdj2000.DSP_IDLE
+DSP_CREG9 = cdj2000.DSP_CREG9

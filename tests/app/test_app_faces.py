@@ -1600,6 +1600,9 @@ def make_console(model, tmp_path, monkeypatch):
     ("xdjaz", pygame.K_x, "play_pause", 1), ("xdjaz", pygame.K_z, "cue", 1),
     ("xdjxz", pygame.K_x, "play_pause", 1), ("xdjxz", pygame.K_COMMA, "cue", 2),
     ("cdj3000x", pygame.K_SPACE, "play_pause", 1), ("cdj3000x", pygame.K_c, "cue", 1),
+    ("cdj1500x", pygame.K_SPACE, "play_pause", 1), ("cdj1500x", pygame.K_c, "cue", 1),
+    ("djs1000", pygame.K_SPACE, "play_pause", 1), ("djs1000", pygame.K_p, "project", 1),
+    ("opusquad", pygame.K_x, "play_pause", 1), ("opusquad", pygame.K_COMMA, "cue", 2),
 ])
 def test_a_console_shortcut_matches_a_click_on_the_same_control(model, key, action, deck,
                                                                 tmp_path, monkeypatch):

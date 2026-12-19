@@ -53,9 +53,9 @@ static const CdjBoardDesc cdj2000nxs_board = {
      * bank 1's r0 and returns bank 0's (zero), and the matching restore drops
      * to user mode: an illegal-instruction fault on the next stc sr. */
     .init_sr = 0x500000F0,              /* MD=1, BL=1, IMASK=0xF, RB=0 */
-    /* The NXS2's RTOS quirk, byte for byte: SR is restored from this global
-     * (0x04368888, 0x04368894) before 0x04368878 first writes it. */
-    .sr_seed_slot = 0x04D13694,
+    /* The NXS2's RTOS quirk, byte for byte: SR is restored from a global
+     * before it is first written. The launcher finds the global's address in
+     * the firmware (CDJ_SR_SEED_SLOT). */
     .sr_seed = 0x400000F0,
     .periph_hz = CDJ2000NXS_PERIPH_HZ,
     .frqcr = CDJ2000NXS_FRQCR_BOOT,
@@ -81,8 +81,6 @@ const CdjBoardDesc cdj2000_board = {
     /* 56 bytes below the top of DRAM, where the stage-2 call leaves it. */
     .init_sp = 0xA7FFFFC8,
     .init_sr = 0x500000F0,              /* bank 0, as on the NXS above */
-    /* Written at 0x042E66F8, restored at 0x042E6708 and 0x042E6714. */
-    .sr_seed_slot = 0x04FC45F0,
     .sr_seed = 0x400000F0,
     .periph_hz = SH7763_PERIPH_HZ,
     .ccn_trace_lo = 0x640,

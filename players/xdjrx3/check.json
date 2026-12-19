@@ -1,0 +1,7 @@
+{
+  "checks": ["start", "load", "playhead", "sound", "app"],
+  "frames": 12,
+  "min_rms": 300,
+  "min_speed": 0.6,
+  "app_within_s": 1200
+}

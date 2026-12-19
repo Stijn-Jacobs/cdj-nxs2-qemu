@@ -1,0 +1,13 @@
+{
+ "players": {
+  "cdj2000nxs2": {
+   "steps": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"]},
+    {"name": "pad A sets a cue", "press": "hot_cue_a", "expect": ["stops"], "mark": "cue"},
+    {"name": "play away from the cue", "press": "play_pause", "expect": ["moves"], "move_px": 12},
+    {"name": "pause away from the cue", "press": "play_pause", "expect": ["stops"]},
+    {"name": "pad A held, then let go", "press": "hot_cue_a", "hold_s": 3, "expect": ["returns:cue"]}
+   ]
+  }
+ }
+}

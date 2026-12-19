@@ -21,7 +21,8 @@ banner and the same offer as an older revision.
 A module of an older revision is the same program, only slower: start-up loads
 it and offers to build the faster one (see upgrade_due).
 
-  python -m launcher dsp-stamp <folder>   write the stamp of CDJ_MODEL's module
+  python -m launcher dsp-stamp [--mixer] <folder>   write the stamp of CDJ_MODEL's module
+                                           (--mixer: of its mixer DSP's)
 """
 
 import collections
@@ -29,7 +30,7 @@ import os
 import re
 import sys
 
-from . import firmware, host, model
+from . import firmware, host, mcu_chips, model
 from .layout import Layout
 
 STAMP = "m.stamp"
@@ -82,14 +83,15 @@ def auto_cache(lay):
     return os.path.join(lay.jit_cache, "auto-%s" % _generator(lay))
 
 
-def current(lay, m):
-    """What a module built now would be stamped with."""
+def current(lay, m, program=None):
+    """What a module built now would be stamped with; `program` is the path of
+    the DSP's program when it is not the model's MAIN."""
     c6x = os.path.join(lay.emu, "hw", "cdj", "c6x")
     jitgen = os.path.join(c6x, "tools", "dsp_jitgen.py")
     return {"generator": _generator(lay),
             "revision": _constant(jitgen, r"^GENERATOR_REVISION = (\d+)"),
             "abi": _constant(os.path.join(c6x, "c66x_core_int.h"), r"^#define C66X_JIT_ABI (\d+)"),
-            "firmware": _main_sha256(lay, m),
+            "firmware": firmware.sha256(program) if program else _main_sha256(lay, m),
             "model": m.id}
 
 
@@ -143,6 +145,32 @@ def decline_upgrade(lay, m):
         f.write(current(lay, m)["revision"] + "\n")
 
 
+def mixer_image(lay, m):
+    """The mixer DSP's program: the image of the MODEL_MCU row with a dsp=
+    mark, which the DSP runs from; "" when the model has none."""
+    for row in m.mcus:
+        if mcu_chips.mark(row, "dsp"):
+            return os.path.join(model.extract_dir(lay, m), row.image.rsplit("/", 1)[-1])
+    return ""
+
+
+def mixer_current(lay, m):
+    """What a mixer module built now would be stamped with: the stamp of the
+    model's decks, but of the mixer DSP's program."""
+    image = mixer_image(lay, m)
+    return current(lay, m, image if os.path.isfile(image) else os.devnull)
+
+
+def mixer_module(lay, m):
+    """The mixer DSP module's path when it is installed and built from this
+    code and this mixer program; else "" (the DSP then interprets)."""
+    folder = os.path.join(lay.jit_cache, m.mixer_module_dir)
+    path = os.path.join(folder, "m.so")
+    if not m.mixer_dsp_gen_args or not os.path.isfile(path):
+        return ""
+    return path if differences(folder, mixer_current(lay, m)) == [] else ""
+
+
 def build_command(lay, m):
     # The packaged program's own setup has no build for it.
     return ("a source checkout's " if lay.packaged else "") + "./setup.sh --model %s" % m.id
@@ -169,8 +197,11 @@ def check(lay, m):
 
 
 def main(argv):
+    mixer = argv[:1] == ["--mixer"]
+    argv = argv[1:] if mixer else argv
     if len(argv) != 1 or not os.path.isdir(argv[0]):
-        sys.stderr.write("usage: python -m launcher dsp-stamp <folder with the module>\n")
+        sys.stderr.write("usage: python -m launcher dsp-stamp [--mixer] <folder with the module>\n")
         return 2
-    write(argv[0], current(Layout(), model.load()))
+    lay, m = Layout(), model.load()
+    write(argv[0], (mixer_current if mixer else current)(lay, m))
     return 0

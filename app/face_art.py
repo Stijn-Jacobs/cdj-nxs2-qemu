@@ -398,6 +398,20 @@ class FaceArt(ART.Art):
         p.dome(cx, cy, r + 0.2 - ring, (10, 10, 11) if down else (26, 26, 28))
         self._legend(p, key, cx, cy, lit)
 
+    def _k_bezel(self, p, key, lit, down):
+        """A round dark key in a raised grey bezel whose lamp lights only its
+        legend, in its colour (the CDJ-1500X's CUE and PLAY)."""
+        cx, cy, r = key.circle
+        p.circle(cx, cy + 0.6, r + 0.9, fill=(2, 2, 3))
+        p.gradient((cx - r, cy - r, cx + r, cy + r), (96, 96, 100), (40, 40, 42), ellipse=True)
+        p.circle(cx, cy, r - 0.7, fill=(8, 8, 9))
+        p.dome(cx, cy, r - 1.1, (22, 22, 24) if down else (40, 40, 43))
+        ink = ART._mix(key.color, (255, 255, 255), 0.12) if lit else ART._dim(key.color, 0.6)
+        if key.symbol:
+            self._symbol(p, key.symbol, cx, cy, key.font * 0.45, ink)
+        else:
+            p.text(cx, cy, key.label, key.font, ink, bold=True)
+
     def _k_cap(self, p, key, lit, down):
         """A round grey rubber key with its legend on it, no lamp."""
         cx, cy, r = key.circle
@@ -550,6 +564,8 @@ MATERIALS = {
     "black hairline": ((9, 9, 10), 84, "across", 9),
     "pale brushed": ((26, 26, 28), 56, True, 0),
     "pale hairline": ((30, 30, 32), 44, "across", 0),
+    # Polished bright metal: the DJS-1000's frame round its pads.
+    "silver": ((150, 151, 154), 96, False, 0),
     # A perforated grille: dark, with a fine grid of raised dots.
     "dotted": ((20, 20, 22), 10, False, 0),
 }
@@ -565,7 +581,7 @@ COLLAR = (82, 82, 82)
 BEVEL = (112, 112, 114)
 # A platter top's grey, the same all over: the app draws no light on it.
 PLATTERS = {"vinyl": 34, "matte": 32, "spun": 45, "graphite": 66, "silver": 88,
-            "pale": 153, "slate": 82, "steel": 101, "gloss": 10}
+            "pale": 153, "slate": 82, "steel": 101, "gloss": 10, "flat": 62}
 
 
 def _round(levels, degrees):
@@ -634,6 +650,8 @@ class ConsoleArt(FaceArt):
         p.rrect((0, 0, w, h), 10, fill=(4, 4, 5))
         for box, material, radius in f.plates:
             self._plate(p, box, material, radius)
+        for outline in f.cuts:
+            p.d.polygon([p.p(*at) for at in outline], fill=(4, 4, 5))
         if f.glass:
             self._front_glass(p, f.screen, f.bezel)
         elif isinstance(f.bezel, tuple):
@@ -1368,7 +1386,7 @@ class ConsoleArt(FaceArt):
 
     @staticmethod
     def _rimmed(c):
-        return bool(c.dimples) or c.display == "screen"
+        return bool(c.dimples) or c.display == "screen" or c.knurl
 
     def platter_edge(self, c):
         """A rimmed jog's platter edge and the rim's inner edge, as shares of its radius."""
@@ -1397,7 +1415,7 @@ class ConsoleArt(FaceArt):
         k = ("rim jog", repr(local), phase)
         if k not in self._sprites:
             img = self._wheel(local).copy()
-            img.alpha_composite(self._hollows(local, phase))
+            img.alpha_composite(self._knurl(local, phase) if c.knurl else self._hollows(local, phase))
             if c.display == "screen":
                 glass, _ = self._jog_glass(c)
                 img.alpha_composite(glass, ((img.width - glass.width) // 2, (img.height - glass.height) // 2))
@@ -1437,6 +1455,8 @@ class ConsoleArt(FaceArt):
                 if c.hub_ring:
                     p.circle(cx, cy, r * (c.hub + 0.012), fill=BEVEL)
                 p.circle(cx, cy, r * c.hub, fill=(3, 3, 4))
+                if c.hub_segments:
+                    self._hub_segments(p, c)
                 for row in range(6 if c.hub_dots else 0):
                     at = r * (c.hub_dots[0] + (c.hub_dots[1] - c.hub_dots[0]) * row / 5)
                     for i in range(110):
@@ -1450,7 +1470,7 @@ class ConsoleArt(FaceArt):
         cx, cy, r = c.at
         finish = c.platter_finish or "vinyl"
         p.circle(cx, cy, top, fill=(PLATTERS[finish],) * 3)
-        if finish in ("steel", "pale", "slate"):
+        if finish in ("steel", "pale", "slate", "flat"):
             return
         grooves = Image.new("RGBA", p.img.size, (0, 0, 0, 0))
         d = ImageDraw.Draw(grooves)
@@ -1816,6 +1836,9 @@ class ConsoleArt(FaceArt):
                 p.circle(0, 1.2, r + 0.8, fill=(0, 0, 0, 160))
                 ART.fluted_knob(p, 0, 0, r, turn * 90 / self.ENCODER_FLUTES, down, self.ENCODER_FLUTES,
                                 chrome=c.kind == "black")
+            elif c.kind == "knurled":
+                p = Painter((-r - 3, -r - 3, r + 3, r + 3), self.scale, self.narrow)
+                self._knurled_knob(p, r, turn * 90 / self.KNURL_TEETH, down)
             else:
                 dish = c.dish / r if c.dish else self.SELECT_DISH
                 reach = r * dish + 3
@@ -1824,6 +1847,54 @@ class ConsoleArt(FaceArt):
                              chrome=c.kind == "chrome", ring=c.kind != "dark", black=c.kind == "gloss")
             self._sprites[k] = p.finish()
         return self._placed(self._sprites[k], cx, cy)
+
+    KNURL_TEETH = 72                    # the fine teeth round a knurled knob's skirt
+
+    def _knurled_knob(self, p, r, turn, down):
+        """An endless knob with a bright knurled metal skirt round a dark flat
+        top (the CDJ-1500X's BEAT LOOP and BROWSE), turned `turn` degrees."""
+        p.circle(0, 1.4, r + 1, fill=(0, 0, 0, 170))
+        p.circle(0, 0, r, fill=(24, 24, 26))
+        p.chrome(0, 0, r - 0.3, tint=(-6, -6, -4) if not down else (-50, -50, -48), lobes=2, spin=-30)
+        for i in range(self.KNURL_TEETH):
+            a = math.radians(i * 360 / self.KNURL_TEETH + turn)
+            p.line([((r - 1.2) * math.cos(a), (r - 1.2) * math.sin(a)), (r * math.cos(a), r * math.sin(a))],
+                   (20, 20, 22), 0.5)
+        top = r * 0.8
+        p.circle(0, 0, top + 0.5, fill=(6, 6, 7))
+        p.gradient((-top, -top, top, top), (54, 54, 56) if not down else (34, 34, 36), (36, 36, 38), ellipse=True)
+
+    def _knurl(self, c, phase):
+        """A rim's band of diamond knurling, turned by `phase` degrees: two
+        sets of fine slanted grooves crossing, lit from the top left."""
+        cx, cy, r = c.at
+        p = Painter((cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1), self.scale, self.narrow)
+        out, inner = r * (0.994 - (c.edge or self.WELL_WIDTH)), r * self.platter_edge(c)[1]
+        n = self._domes(c)
+        slant = 360 / n * 2.6
+        # "dark": finer grooves in a black band, catching less of the light.
+        gain = 0.7 if c.knurl == "dark" else 1.6
+        for i in range(n):
+            for sign in (1, -1):
+                a0 = math.radians(i * 360 / n + phase - 90)
+                a1 = a0 + math.radians(sign * slant)
+                tone = _round(self._rubber(c), i * 360 / n + phase)
+                for shift, ink in ((0.25, min(255, round(tone * gain + 10))), (0, round(tone * 0.25))):
+                    s0, s1 = a0 + math.radians(shift * 360 / n), a1 + math.radians(shift * 360 / n)
+                    p.line([(cx + inner * math.cos(s0), cy + inner * math.sin(s0)),
+                            (cx + out * math.cos(s1), cy + out * math.sin(s1))], (ink,) * 3 + (230,), 0.32)
+        return p.finish()
+
+    def _hub_segments(self, p, c):
+        """The unlit light segments under a glass hub: n dim radial bars
+        between two shares of the radius."""
+        cx, cy, r = c.at
+        n, lo, hi = c.hub_segments
+        for i in range(int(n)):
+            a = math.radians(i * 360 / n - 90)
+            p.line([(cx + r * lo * math.cos(a), cy + r * lo * math.sin(a)),
+                    (cx + r * hi * math.cos(a), cy + r * hi * math.sin(a))], (30, 30, 32), r * 0.011)
+
 
 def make_face_art(scale, face, deck_label):
     art_class = F.named(face.art) if face.art else FaceArt

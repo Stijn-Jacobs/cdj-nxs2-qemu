@@ -152,6 +152,10 @@ jobs:
           restore-keys: build-${{ matrix.name }}-qemu11.1.2-
 
       - name: Build and package
+        env:
+          # The QEMUs run on other people's CPUs: the runner's AVX-512, which
+          # not every runner has, must not end up in them.
+          CDJ_MARCH: ${{ runner.arch == 'X64' && 'x86-64-v2' || '' }}
         run: |
           root="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")/build"
           suffix=""; [ "$RUNNER_OS" = Windows ] && suffix="-mingw"

@@ -282,6 +282,35 @@ several mods already share, and its assembled `.bin`. Copy it to
 `mods/*/mod.conf` and `mods/*/<player>/patch.py`: there it would be offered at
 setup, patched in, exported to the browser page and tested as a real mod.
 
+### Checking a mod on every push
+
+`.github/workflows/mod-check.yml` runs the release check with a mod switched
+on for each mod a push added or edited (a change to the shared patch tools
+checks them all, a README alone none), on the players whose update is public.
+Without a `check.json` in the mod's folder a mod is checked on every player of
+its `MOD_MODELS`: the player has to start, load a track, move its playhead and
+play with sound with the mod on, and the patcher must not report a site it
+did not find. To check what the mod does, list its steps:
+
+```json
+{
+ "players": {
+  "cdj2000nxs2": {
+   "steps": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "cue"},
+    {"name": "pad A held, then let go", "press": "hot_cue_a", "hold_s": 3, "expect": ["returns:cue"]}
+   ]
+  }
+ }
+}
+```
+
+`players` is a list of player ids for a boot-only check, or an object of
+their entries (`steps`, `regions` and any of the player's own `check.json`
+keys); the steps are the ones in `players/<id>/check.json` and replace the
+player's own. `"ci": false` leaves the mod out of the hosted check. Locally,
+`bash scripts/dev/test/release_check.sh --mod gate_cue --only cdj2000nxs2`.
+
 <a id="before-you-flash"></a>
 
 ### Before you flash

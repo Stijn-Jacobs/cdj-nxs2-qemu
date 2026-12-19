@@ -70,7 +70,7 @@ def test_the_xdjaz_mixer_chain_is_wired_by_its_row_marks(monkeypatch, tmp_path):
 
 def test_every_profile_reads_and_only_the_decks_with_mcus_have_rows():
     rows = {mid: model.load(mid).mcus for mid in model.list_models()}
-    assert {mid for mid, mcus in rows.items() if mcus} == {"xdjaz", "xdjrx3", "xdjxz"}
+    assert {mid for mid, mcus in rows.items() if mcus} == {"opusquad", "xdjaz", "xdjrx3", "xdjxz"}
     assert all(row.chip.name in mcu_chips.CHIPS for mcus in rows.values() for row in mcus)
 
 
@@ -126,8 +126,9 @@ XZ_MIXER_ROW = ("cdj.mixer MIXER.bin sh7269 scif3 dsp=ais:aisboot+hpi:hpi panelm
 
 
 def test_a_chip_whose_machine_does_not_exist_yet_is_read_and_left_to_the_stand_in(monkeypatch, tmp_path, capsys):
+    monkeypatch.setitem(mcu_chips.CHIPS, "sh7269", mcu_chips.CHIPS["sh7269"]._replace(
+        unavailable="its machine, sh7269mixer, is not built into any QEMU yet"))
     rows = mcu_chips.parse_rows(XZ_MIXER_ROW)
-    assert rows[0].chip.unavailable
     monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
     (tmp_path / "MIXER.bin").write_bytes(b"")
     vm_args, mcus = vm.mcu_links(None, types.SimpleNamespace(mcus=rows, extract="x"), "qemu", {"CDJ_MIXER_DSP": "1"})
@@ -155,8 +156,7 @@ def test_the_emmc_size_is_the_profiles():
 
 
 def _xz(monkeypatch, tmp_path, env, has_machine=lambda qemu, env, chip: True):
-    """What mcu_links builds for the XDJ-XZ with the sh7269 taken as built."""
-    monkeypatch.setitem(mcu_chips.CHIPS, "sh7269", mcu_chips.CHIPS["sh7269"]._replace(unavailable=""))
+    """What mcu_links builds for the XDJ-XZ."""
     monkeypatch.setattr(vm, "pick_tcp_port", lambda p: p)
     monkeypatch.setattr(mixer_dsp, "pick_tcp_port", lambda p: p)
     monkeypatch.setattr(vm, "has_mcu_machine", has_machine)
@@ -177,13 +177,16 @@ def test_the_xdjxz_mixer_row_boots_its_dsp_over_the_ais_link_and_gives_it_the_ho
     assert mcu[0].replace("\\", "/").endswith("/eb/qemu-system-sh4eb" + vm.host.exe_suffix())
     assert mcu[1:6] == ["-M", "sh7269mixer", "-kernel", "{dir}/MIXER.bin", "-display"]
     chardevs = [a.split(",")[:2] + [a.split(",")[3]] for a in mcu if a.startswith("socket,")]
+    pins = ["adc.0", "adc.1", "adc.2", "adc.3", "adc.4", "mtu2.2", "adc.7", "adc.6", "adc.5"]
     assert chardevs == [["socket", "id=scif3", "port=40150"], ["socket", "id=aisboot", "port=40170"],
-                        ["socket", "id=hpi", "port=40171"], ["socket", "id=scif4", "port=40174"]]
+                        ["socket", "id=hpi", "port=40171"], ["socket", "id=scif4", "port=40174"]] + [
+                        ["socket", "id=" + pin, "port=%d" % (40175 + n)] for n, pin in enumerate(pins)]
     assert "-serial" not in mcu
     assert argv["mixer-dsp"][1:] == ["-c", "1000000000000000", "-pollskip", "-aisboot", "40170",
                                      "-aisimage", "{dir}/MIXER.bin", "-hpilink", "40171", "-pcmlink", "40172",
                                      "-pcmin", "0.0.0,0.0.1,0.1.0,0.1.1", "-pcmout", "0.3.0,0.3.1"]
-    assert argv["mixer-panel"][-3:] == ["xdjxz", "40173", "panelm=40174"]
+    assert argv["mixer-panel"][-12:] == ["xdjxz", "40173", "panelm=40174"] + [
+        "%s=%d" % (pin, 40175 + n) for n, pin in enumerate(pins)]
     assert "cdj.mixer" in [a.split("name=")[1] for a in vm_args if a.startswith("virtserialport")]
 
 
@@ -193,17 +196,13 @@ def test_an_unlisted_machine_leaves_the_mixer_to_the_stand_in_and_the_decks_run(
     assert "has no sh7269mixer machine" in "".join(capsys.readouterr())
 
 
-def test_the_xdjxz_mixer_row_waits_for_its_board_and_the_stand_in_answers(tmp_path, capsys):
-    m = model.load("xdjxz")
-    runner = tmp_path / "c6747run.exe"
-    runner.write_bytes(b"")
-    vm_args, mcus = vm.mcu_links(None, m, "qemu", {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": str(runner), "CDJ_MCU": "0"})
-    assert (vm_args, mcus) == ([], [])
-    assert "the sh7269 cannot run yet" in "".join(capsys.readouterr())
-    assert model.load("xdjxz").mcus[2].chip.unavailable
+def test_the_xdjxz_mixer_link_clocks_the_mcus_whole_transfer_to_the_port_its_row_names():
     standin = open(os.path.join(EMU, "linux", "families", "imx6-pdj", "standins.tbl"), encoding="utf-8").read()
     rdy4 = [l for l in standin.splitlines() if l.startswith("subucom ") and "subucom_spi_rdy4.0" in l][0]
-    assert "mcu=" not in rdy4 and "idle=" not in rdy4
+    mixer = model.load("xdjxz").mcus[2]
+    assert "mcu=/dev/virtio-ports/%s" % mixer.name in rdy4.split()
+    # The player reads 0x38 bytes of the 0x60 the MCU's SCIF3 DMAs move each way.
+    assert {"size=0x38", "wire=0x60"} <= set(rdy4.split()) and "idle=" not in rdy4
 
 
 @pytest.mark.parametrize("marks, says", [

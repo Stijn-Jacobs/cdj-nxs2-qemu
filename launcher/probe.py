@@ -37,6 +37,7 @@ MODEL_LOAD_STEPS.
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import random
@@ -67,6 +68,20 @@ SLACK_S = 420
 def frame_index(path):
     m = re.search(r"-f(\d+)\.", os.path.basename(path))
     return int(m.group(1)) if m else -1
+
+
+def run_stem(prefix, pid=None, rng=random):
+    """A tag stem no other run on this host shares: the prefix, this process's
+    id in base 36 and three random letters. The tag names a run's monitor
+    socket, film and logs, so two checks started in the same minute must
+    never get the same one."""
+    n, digits = os.getpid() if pid is None else pid, ""
+    while True:
+        n, d = divmod(n, 36)
+        digits = "0123456789abcdefghijklmnopqrstuvwxyz"[d] + digits
+        if not n:
+            break
+    return prefix + digits + "".join(rng.choice(string.ascii_lowercase) for _ in range(3))
 
 
 def stick_image(stick, out):
@@ -135,6 +150,300 @@ def stop_after(p, t0, budget, tag):
     return False
 
 
+# --- the functions check ------------------------------------------------------
+#
+# After the load and its film a run can press the player's own controls, in
+# the order its check.json lists them, with the panel datagrams the virtual
+# deck app sends (midi/cdj_actions.py), and judge each control from the
+# screen alone: the overview strip's playhead column and the signatures of
+# named screen regions. A step polls the screen and passes the moment its
+# condition is seen; its within_s is only the bound for a FAIL. The first
+# FAIL ends the sequence, since every later step starts from the state the
+# one before it left.
+
+PPM_HEAD = re.compile(rb"P6\s+(\d+)\s+(\d+)\s+\d+\s")
+
+
+def read_ppm(path):
+    """(width, height, RGB bytes) of a binary PPM, None when it is not one."""
+    try:
+        with open(path, "rb") as f:
+            data = f.read()
+    except OSError:
+        return None
+    m = PPM_HEAD.match(data)
+    if not m:
+        return None
+    w, h = int(m.group(1)), int(m.group(2))
+    px = data[m.end():]
+    return (w, h, px) if len(px) >= w * h * 3 else None
+
+
+def marker_column(img, box, lit=False):
+    """(pixels, x) of the column in box with the most playhead pixels, as
+    score_playhead.py's marker_x counts them: white while playing and red
+    while paused, or on a lit glass (lit) any dot with a bright blue channel."""
+    w, _h, px = img
+    x0, y0, x1, y1 = box
+    best, at = 0, -1
+    for x in range(x0, x1):
+        n = 0
+        for y in range(y0, y1):
+            i = (y * w + x) * 3
+            r, g, b = px[i], px[i + 1], px[i + 2]
+            if (b > LIT if lit else r > 200 and ((g > 200 and b > 200) or (g < 80 and b < 80))):
+                n += 1
+        if n > best:
+            best, at = n, x
+    return best, at
+
+
+# score_playhead.py's THR: a lit dot's blue channel is above this.
+LIT = 150
+
+
+def playhead(img, box, need, lit=False):
+    """x of the strip column with the most playhead pixels; -1 when no column
+    has `need`."""
+    best, at = marker_column(img, box, lit)
+    return at if best >= need else -1
+
+
+def region_sig(img, box):
+    """A short digest of the pixels in box."""
+    w, _h, px = img
+    x0, y0, x1, y1 = box
+    h = hashlib.sha1()
+    for y in range(y0, y1):
+        h.update(px[(y * w + x0) * 3:(y * w + x1) * 3])
+    return h.hexdigest()[:8]
+
+
+def observe(path, view, t):
+    """What one screen shows: {"t", "x", "sigs": {region: digest}}, or None."""
+    img = read_ppm(path)
+    if not img:
+        return None
+    return {"t": t, "x": playhead(img, view.get("head") or view["wave"], view["marker"], view.get("lit", False)),
+            "sigs": {k: region_sig(img, b) for k, b in view["regions"].items()}}
+
+
+# A step's knobs, check.json's values over these, a step's own over both.
+STEP_DEFAULTS = {
+    "move_px": 4,       # the playhead moved: this many pixels past where it was
+    "tol_px": 2,        # the playhead held: within this many pixels
+    "back_px": 3,       # the playhead jumped back: this many pixels behind its furthest point
+    "still_s": 1.5,     # the playhead held at least this long, and long enough to have moved move_px at the
+                        # rate it played at before the steps
+    "hold_s": 0.3,      # how long a key is held down
+    "within_s": 30,     # the bound for a step (or three of its holds, if longer); it passes as soon as its
+                        # condition is seen
+    "poll_s": 0.3,      # the pause between two looks at the screen
+    "blink": False,     # the playhead blinks: a look that does not show it says nothing about where it is
+}
+CONDITIONS = ("moves", "stops", "returns", "back", "changes", "restores")
+
+
+def held(seen, at, q):
+    """True when the playhead has stayed within tol_px of `at` (of where it is
+    now, when at is None) for window_s up to the last look. On a blinking
+    playhead (q["blink"]) the looks that do not show it are passed over."""
+    if q.get("blink"):
+        seen = [o for o in seen if o["x"] >= 0]
+    if not seen or seen[-1]["x"] < 0:
+        return False
+    ref = seen[-1]["x"] if at is None else at
+    i = len(seen)
+    while i > 0 and seen[i - 1]["x"] >= 0 and abs(seen[i - 1]["x"] - ref) <= q["tol_px"]:
+        i -= 1
+    if i == len(seen):
+        return False
+    return seen[-1]["t"] - seen[i]["t"] >= q["window_s"]
+
+
+def condition(cond, before, seen, marks, q):
+    """Whether the looks since a step's control met one of its conditions.
+    `before` is the last look ahead of the control, `marks` the looks earlier
+    steps saved by name, `q` the step's knobs with window_s.
+
+      moves              the playhead got move_px past where it was
+      stops              it held still for window_s
+      returns:<mark>     it holds within tol_px of where it was at <mark>
+      back               it jumped back_px behind its furthest point
+      changes:<region>   the region's digest changed and kept its new value for two looks
+      restores:<region>@<mark>   it is back to its digest at <mark>, for two looks
+    """
+    kind, _, arg = cond.partition(":")
+    xs = [o["x"] for o in seen if o["x"] >= 0]
+    if kind == "moves":
+        return before["x"] >= 0 and any(x >= before["x"] + q["move_px"] for x in xs)
+    if kind == "stops":
+        return held(seen, None, q)
+    if kind == "returns":
+        return held(seen, marks[arg]["x"], q)
+    if kind == "back":
+        peak = before["x"]
+        for x in xs:
+            if x <= peak - q["back_px"]:
+                return True
+            peak = max(peak, x)
+        return False
+    if kind in ("changes", "restores"):
+        region, _, mark = arg.partition("@")
+        sigs = [o["sigs"].get(region) for o in seen]
+        if len(sigs) < 2 or sigs[-1] != sigs[-2]:
+            return False
+        return sigs[-1] != before["sigs"].get(region) if kind == "changes" else sigs[-1] == marks[mark]["sigs"].get(region)
+    raise ValueError("unknown condition %r" % cond)
+
+
+def track(seen):
+    """The playhead's path in a step's detail: its distinct positions in order."""
+    out = []
+    for o in seen:
+        if not out or out[-1] != o["x"]:
+            out.append(o["x"])
+    return " ".join(map(str, out[-8:]))
+
+
+def shown(seen, q):
+    """The last look, with the playhead where it was last drawn when it blinks."""
+    xs = [o["x"] for o in seen if o["x"] >= 0]
+    return dict(seen[-1], x=xs[-1]) if q.get("blink") and xs else seen[-1]
+
+
+def run_functions(steps, look, act, knobs, now=time.time, nap=time.sleep):
+    """Run the steps on a loaded, playing deck: [{"step", "result", "s",
+    "detail"}], result pass, FAIL or "not run". look() is the screen now
+    (observe's dict) or None, act(step) works the step's control. The
+    playhead's rate before the first step sets how long a hold must last."""
+    q0 = dict(STEP_DEFAULTS, **{k: v for k, v in knobs.items() if k in STEP_DEFAULTS})
+    out = []
+    t0, first, o = now(), None, None
+    while True:
+        o = look()
+        if o and o["x"] >= 0:
+            if first is None:
+                first = o
+            elif o["x"] >= first["x"] + q0["move_px"] and o["t"] > first["t"]:
+                break
+        if now() - t0 > q0["within_s"]:
+            return [{"step": "playing", "result": "FAIL", "s": round(now() - t0, 1),
+                     "detail": "the playhead did not move before the first step (x %s)" % (o["x"] if o else "none")}] + [
+                {"step": s["name"], "result": "not run", "s": 0, "detail": ""} for s in steps]
+        nap(q0["poll_s"])
+    rate = (o["x"] - first["x"]) / (o["t"] - first["t"])
+    before, marks = o, {}
+    for n, step in enumerate(steps):
+        q = dict(q0, **{k: v for k, v in step.items() if k in STEP_DEFAULTS})
+        q["window_s"] = max(q["still_s"], (q["tol_px"] + q["move_px"]) / rate)
+        # A deck far below real time (no DSP module) needs longer to show anything.
+        bound = max(q["within_s"], 3 * q["window_s"])
+        t = now()
+        act(step)
+        seen = []
+        while True:
+            nap(q["poll_s"])
+            o = look()
+            if o:
+                seen.append(o)
+            if seen and all(condition(c, before, seen, marks, q) for c in step["expect"]):
+                ok = True
+                break
+            if now() - t > bound:
+                ok = False
+                break
+        out.append({"step": step["name"], "result": "pass" if ok else "FAIL", "s": round(now() - t, 1),
+                    "detail": "x %s -> %s" % (before["x"], track(seen)),
+                    "looks": [[round(o["t"] - t, 1), o["x"]] + sorted(o["sigs"].items())
+                              for o in seen]})
+        if not ok:
+            out += [{"step": s["name"], "result": "not run", "s": 0, "detail": ""} for s in steps[n + 1:]]
+            break
+        if step.get("mark"):
+            marks[step["mark"]] = seen[-1]
+        before = seen[-1]
+    return out
+
+
+def _actions():
+    """midi/cdj_actions.py, the one table of panel report bits."""
+    midi = os.path.join(Layout().emu, "midi")
+    if midi not in sys.path:
+        sys.path.insert(0, midi)
+    import cdj_actions
+    return cdj_actions
+
+
+KEY_BIT = re.compile(r"^0x([0-9a-fA-F]{1,2}):0x([0-9a-fA-F]{1,2})$")
+
+
+def press_name(action, keys):
+    """The cdj_actions name a step's "press" sends: the player's own report
+    bit when its check.json "key_bits" gives one for the action ("0xOFF:0xMASK",
+    where the player reports the key elsewhere than the NXS2), else the
+    action itself."""
+    bit = keys.get(action)
+    if bit is None:
+        return action
+    m = KEY_BIT.match(bit)
+    if not m:
+        raise ValueError("key %s: %r is not 0xOFF:0xMASK" % (action, bit))
+    return "key_0x%02x_0x%02x" % (int(m.group(1), 16), int(m.group(2), 16))
+
+
+def actor(m, send, fn):
+    """act(step) for run_functions: `send` takes one panel datagram. A step
+    names one control: "press" an action (held hold_s), "slide" the tempo
+    slider to a position 0..1 (the 16-bit word at report byte "slider" and
+    its centre reference after it, as the app's WordSlider sends), or "tap"
+    the touch screen at [x, y]; a step with none of them only waits. A press
+    uses fn["key_bits"]'s bit for its action when the player has one there."""
+    A = _actions()
+
+    def act(step):
+        hold = step.get("hold_s", fn.get("hold_s", STEP_DEFAULTS["hold_s"]))
+        if "press" in step:
+            a = A.resolve(press_name(step["press"], fn.get("key_bits", {})), model=m.id)
+            send(a.hold_datagram())
+            time.sleep(hold)
+            send(a.release_datagram())
+        elif "slide" in step:
+            off, word = fn["slider"], round(step["slide"] * 0xFFFF)
+            for at, v in ((off + 2, 0x8000), (off, word)):
+                send("0x%02x:%d:0:lvl" % (at, v >> 8))
+                send("0x%02x:%d:0:lvl" % (at + 1, v & 0xFF))
+        elif "tap" in step:
+            x, y = step["tap"]
+            send("%d:%d:%d:tap" % (x, y, hold * 1000))
+    return act
+
+
+def function_view(m, fn):
+    """The screen geometry the steps read: the player's screen map with the
+    check's marker and regions over it."""
+    view = screen.load(m.id)
+    return {"wave": tuple(view["wave"]), "head": tuple(view.get("head") or view["wave"]), "lit": bool(view.get("lit")),
+            "marker": fn.get("marker") or view.get("marker") or 1,
+            "regions": {k: tuple(b) for k, b in fn.get("regions", {}).items()}}
+
+
+def panel_sender(name):
+    """send(datagram) to a deck's panel key socket (a port or a name)."""
+    sock = _scripts_panelsock()
+    return lambda datagram: sock.send(name, datagram)
+
+
+def _scripts_panelsock():
+    lay = Layout()
+    sys.path.insert(0, lay.run)
+    try:
+        import cdj_panelsock
+    finally:
+        sys.path.remove(lay.run)
+    return cdj_panelsock
+
+
 # The NXS2's browse starts on the stick's root menu with [ARTIST] under the
 # cursor; [TRACK], two rows down, is every track sorted by title, the list
 # the CDJ-2000NXS's MODEL_LOAD_STEPS open too. load_track.py's own default
@@ -151,28 +460,76 @@ def deck_steps(track, steps):
     more cursor-down per row before the last ret (the load)."""
     steps = re.sub(r";\s*wait\s+[\d.]+\s*$", "", steps)
     parts = [p.strip() for p in steps.split(";")]
-    last = max(i for i, p in enumerate(parts) if p.startswith("sendkey ret"))
+    loads = [i for i, p in enumerate(parts) if p.startswith("sendkey ret")]
+    if not loads:
+        # A deck driven by panel keys: its steps open the first track only.
+        if track > 1:
+            raise SystemExit("this deck's load steps are panel keys, which load only the first track")
+        return "; ".join(parts)
+    last = max(loads)
     return "; ".join(parts[:last] + ["sendkey down 400; wait 2"] * (track - 1) + parts[last:])
 
 
-def rig_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False):
+def rig_djlink(m):
+    """DJLINK for a probe's rig run: off, unless the model's browse keys go to
+    a tablet over Pro DJ Link (MODEL_TABLET_PEER), whose peer must hand the
+    browsing back to the deck or nothing is ever loaded."""
+    return "1" if m.tablet_peer else "0"
+
+
+def app_after(facts, functions):
+    """Whether the app steps run: the functions passed, or there were none
+    (the first failing check ends the run)."""
+    steps = facts.get("functions")
+    if functions and not steps:
+        return False
+    return all(s["result"] == "pass" for s in steps or ())
+
+
+def rig_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, functions=None, app=None):
     """The NXS2 through rig.sh: it boots, walks to the first track, loads it
     and films. With `sound` its audio goes to <rundir>/audio.wav instead of
-    nowhere. Returns (frames in film order, run facts, error lines)."""
+    nowhere. With `functions` (the check's knobs and "steps") the film goes on
+    after its nframes while the steps run on its frames, and ends when they
+    are done. Returns (frames in film order, run facts, error lines)."""
     tag = deck[:-1]
     for stale in glob.glob(os.path.join(lay.tmp, deck)) + glob.glob(os.path.join(lay.tmp, "run-%s.txt" % deck)):
         shutil.rmtree(stale, ignore_errors=True) if os.path.isdir(stale) else os.remove(stale)
-    env = dict(os.environ, CDJ_MODEL=m.id, GUI_DISPLAY="none", NDECKS="1", DJLINK="0", NOSOUND="1",
+    env = dict(os.environ, CDJ_MODEL=m.id, GUI_DISPLAY="none", NDECKS="1", DJLINK=rig_djlink(m), NOSOUND="1",
                REPORTS="0", MOTION_MS="1000", MEDIA_MODE="img", MEDIA_IMG_SRC=host.native(img))
     if sound:
         env.update(NOSOUND="0", AUDIODEV="driver=wav,path=%s" % host.native(os.path.join(rundir, "audio.wav")))
     env.setdefault("PRIO", "Normal")
     env["WALK"] = rig_walk(track)
+    film_dir = os.path.join(lay.tmp, deck)
+    film = lambda: sorted(glob.glob(os.path.join(film_dir, "z89-%s-b*-f*.ppm" % deck)), key=frame_index)
+    budget = SLACK_S + nframes
+    # The module the rig will load, by the rig's own lookup.
+    from . import rig
+    facts = {"dsp_module": bool(rig.jit_module(env, m))}
+    extra = (functions_budget(functions) if functions else 0) + (app.budget() if app else 0)
+    if functions or app:
+        # The film's frames are the steps' screen; a stop file ends it.
+        stop = os.path.join(rundir, "film-stop")
+        chain.remove(stop)
+        env["STOPFILE"] = host.native(stop)
+        budget += extra
+    if app:
+        app.prepare(env)
     t0 = time.time()
     with open(os.path.join(rundir, "rig.log"), "wb") as log:
-        p = chain.start_script("rig", [tag, nframes], env, stdout=log)
-        timed_out = stop_after(p, t0, SLACK_S + nframes, tag)
-    facts = {"wall_s": round(time.time() - t0, 1), "timed_out": timed_out}
+        p = chain.start_script("rig", [tag, nframes + extra], env, stdout=log)
+        if functions:
+            facts.update(rig_functions(m, deck, p, film, nframes, functions, t0, t0 + budget))
+        if app:
+            try:
+                facts.update(rig_app(m, deck, p, film, nframes, app, functions, facts, t0, t0 + budget))
+            finally:
+                app.stop()
+        if functions or app:
+            open(stop, "a").close()
+        timed_out = stop_after(p, t0, budget, tag)
+    facts.update({"wall_s": round(time.time() - t0, 1), "timed_out": timed_out})
     txt = os.path.join(lay.tmp, "run-%s.txt" % deck)
     driver = open(txt, encoding="utf-8", errors="replace").read() if os.path.isfile(txt) else ""
     facts["title_bar_loaded"] = "VERDICT LOADED" in driver
@@ -181,8 +538,61 @@ def rig_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False):
     for name in (txt, main_log):
         if os.path.isfile(name):
             shutil.copy(name, rundir)
-    frames = sorted(glob.glob(os.path.join(lay.tmp, deck, "z89-%s-b*-f*.ppm" % deck)), key=frame_index)
-    return frames, facts, errors, lambda: shutil.rmtree(os.path.join(lay.tmp, deck), ignore_errors=True)
+    # The playhead is scored on the film up to the steps.
+    frames = film()[:nframes + 1]
+    return frames, facts, errors, lambda: shutil.rmtree(film_dir, ignore_errors=True)
+
+
+def functions_budget(fn):
+    """Seconds the film may run on for the steps: their bounds, the look before
+    them, and room for a deck far below real time; the steps end it sooner."""
+    each = fn.get("within_s", STEP_DEFAULTS["within_s"])
+    return 2 * (each + sum(s.get("within_s", each) + 2 for s in fn["steps"]))
+
+
+def rig_functions(m, deck, p, film, nframes, fn, t0, deadline):
+    """The steps on a rig deck, once its film has its nframes: the screen is
+    the film's newest frame, the controls go to the deck's panel key socket."""
+    while len(film()) <= nframes and p.poll() is None and time.time() < deadline and not chain.stop_requested():
+        time.sleep(0.5)
+    if len(film()) <= nframes:
+        return {}
+    view = function_view(m, fn)
+    seen = set()
+
+    def look():
+        frames = film()
+        if not frames or frames[-1] in seen:
+            return None
+        seen.add(frames[-1])
+        return observe(frames[-1], view, os.path.getmtime(frames[-1]))
+    t = time.time()
+    steps = run_functions(fn["steps"], look, actor(m, panel_sender("/tmp/cdj-panel-keys-%s.sock" % deck), fn), fn)
+    return {"functions": steps, "functions_s": round(time.time() - t, 1), "sound_until_s": round(t - t0, 1)}
+
+
+def rig_app(m, deck, p, film, nframes, app, functions, facts, t0, deadline):
+    """The app steps on a rig deck once its film has its nframes and the
+    functions (if any) passed: the screen is the film's newest frame."""
+    while len(film()) <= nframes and p.poll() is None and time.time() < deadline and not chain.stop_requested():
+        time.sleep(0.5)
+    if len(film()) <= nframes:
+        return {}
+    if not app_after(facts, functions):
+        return {"app_note": "not run: a functions step failed"}
+    view = function_view(m, app.spec)
+    seen = set()
+
+    def look():
+        frames = film()
+        if not frames or frames[-1] in seen:
+            return None
+        seen.add(frames[-1])
+        return observe(frames[-1], view, os.path.getmtime(frames[-1]))
+    out = {} if "sound_until_s" in facts else {"sound_until_s": round(time.time() - t0, 1)}
+    app.start(deck)
+    out.update(app.steps(look))
+    return out
 
 
 def _scripts(lay):
@@ -202,46 +612,92 @@ LOAD_WAIT_S = 90
 
 def player_view(path, model_id):
     """True when the frame at path shows the player view, told by the playhead
-    marker column in the overview strip: the browse list and its NO DISC
+    marker column in the overview strip (in the playhead row under it, on a
+    glass whose screen map has a "head"): the browse list and its NO DISC
     readout, and the browser's track preview, have none. Not by the waveform:
     a CDJ-2000NXS with no analysis file for the track plays it with an empty
-    strip that it fills in only up to the playhead as it goes. Needs no PIL:
-    QEMU's screendump is a binary PPM."""
+    strip that it fills in only up to the playhead as it goes. A frame of
+    another size than the screen map's is not the player's screen. Needs no
+    PIL: QEMU's screendump is a binary PPM."""
     view = screen.load(model_id)
-    box, marker = view["wave"], view["marker"]
-    with open(path, "rb") as f:
-        data = f.read()
-    parts = data.split(maxsplit=4)
-    if len(parts) < 5 or parts[0] != b"P6":
+    img = read_ppm(path)
+    if not img or not size_fits(img, view):
         return False
-    w = int(parts[1])
-    px = parts[4]
+    lit = view.get("lit", False)
+    if view.get("dark") and lit_pixels(img, view["dark"], lit):
+        # A list whose divider or scroll bar runs down through the playhead row.
+        return False
+    best, _x = marker_column(img, view.get("head") or view["wave"], lit)
+    return best >= view["marker"]
+
+
+def lit_pixels(img, box, lit=False):
+    """How many pixels in box are drawn: on a lit glass a dot with a bright
+    blue channel, else any pixel with a channel above 80."""
+    w, _h, px = img
     x0, y0, x1, y1 = box
-    head = 0
-    for x in range(x0, x1):
-        col = 0
-        for y in range(y0, y1):
-            i = (y * w + x) * 3
-            r, g, b = px[i], px[i + 1], px[i + 2]
-            # white while playing, red while paused (score_playhead.py marker_x)
-            if r > 200 and (min(r, g, b) > 200 or max(g, b) < 80):
-                col += 1
-        head = max(head, col)
-    return head >= marker
+    n = 0
+    for y in range(y0, y1):
+        row = px[(y * w + x0) * 3:(y * w + x1) * 3]
+        n += sum(1 for i in range(0, len(row), 3)
+                 if (row[i + 2] > LIT if lit else max(row[i], row[i + 1], row[i + 2]) > 80))
+    return n
 
 
-def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False):
+def size_fits(img, view):
+    """True when the frame (read_ppm's) has the screen map's size, or the map
+    gives none."""
+    size = (view or {}).get("size")
+    return not size or tuple(img[:2]) == tuple(size)
+
+
+def ppm_size(path):
+    """(width, height) from a binary PPM's header, None when it is not one."""
+    try:
+        with open(path, "rb") as f:
+            m = PPM_HEAD.match(f.read(64))
+    except OSError:
+        return None
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def qemu_fate(q, log_path):
+    """What became of a deck's QEMU, for a run that never showed a screen: it
+    exited with a code (a negative one is the signal that killed it), or it
+    still runs and answered no screendump; with the last line of its log."""
+    code = q.poll()
+    fate = "the QEMU still runs but gave no screendump" if code is None else "the QEMU exited with code %s" % code
+    try:
+        with open(log_path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 2000))
+            lines = [l.strip() for l in f.read().decode("utf-8", "replace").splitlines() if l.strip()]
+    except OSError:
+        lines = []
+    return fate + (": " + lines[-1][:160] if lines else " (its log is empty)")
+
+
+def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, functions=None, app=None):
     """A one-board deck (MODEL_LAUNCH=deck) booted cold on the stick: wait
     MODEL_IDLE_S, press MODEL_LOAD_STEPS (without their closing wait), take a
     screendump every 2 s until the player view is up, then film nframes one a
     second. Its audio always goes to <rundir>/audio.wav. Returns (frames,
     run facts, error lines, cleanup)."""
-    from . import deck as cdj_deck
+    from . import deck as cdj_deck, vm
     monsock, steps = _scripts(lay)
     env = dict(os.environ, CDJ_MODEL=m.id, GUI_DISPLAY="none", CDJ_REPORT="1", SNAPSHOT="",
                MEDIA_IMG_SRC=host.native(img),
                AUDIODEV="driver=wav,path=%s" % host.native(os.path.join(rundir, "audio.wav")))
+    # Its own panel key port: a deck another check started beside this one
+    # holds the default, and would get this run's keys.
+    env.setdefault("CDJ_PANEL_KEYSOCK", str(cdj_deck.free_udp_block(
+        cdj_deck.PANEL_KEY_PORT - random.randrange(0, 1000, 8))))
+    # Likewise its own MCU link ports, below the defaults.
+    env.setdefault("CDJ_MCU_PORT", str(host.pick_tcp_port(vm.MCU_PORT - random.randrange(0, 1000, 8))))
+    if app:
+        app.prepare(env)
     argv, env = cdj_deck.command(lay, m, env)
+    size = (screen.load(m.id) or {}).get("size")
     if m.has_dsp_module and not env.get("C66X_JIT"):
         chain.err("[%s] no DSP module for the %s: it will run far below real time" % (deck, m.title))
     mon = os.path.join(lay.tmp, "cdj-probe-%s-mon.sock" % deck)
@@ -249,7 +705,8 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False):
     keysock = int(env["CDJ_PANEL_KEYSOCK"])
     shots = os.path.join(rundir, "shots")
     os.makedirs(shots, exist_ok=True)
-    facts = {"timed_out": False}
+    facts = {"timed_out": False,
+             "dsp_module": not m.has_dsp_module or bool(env.get("C66X_JIT"))}
     frames = []
     t0 = time.time()
     with open(os.path.join(rundir, "qemu.log"), "wb") as log:
@@ -265,6 +722,12 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False):
                 time.sleep(1)
                 continue
             if os.path.isfile(path) and os.path.getsize(path) > 1000:
+                facts["screen_up"] = True
+                if size and ppm_size(path) != tuple(size):
+                    # Not the player's screen yet (a boot console of
+                    # another size): neither a look nor a film frame.
+                    facts["skipped_frames"] = facts.get("skipped_frames", 0) + 1
+                    return None
                 n[0] += 1
                 return path
             time.sleep(1)
@@ -273,6 +736,7 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False):
     try:
         if not monsock.wait_up(mon):
             facts["note"] = "the deck's monitor never came up"
+            facts["no_screen"] = qemu_fate(q, os.path.join(rundir, "qemu.log"))
             return frames, facts, [], lambda: None
         chain.sleep(float(m.idle_s or 60))
         # A key pressed before the deck takes keys is lost, and the deck then
@@ -298,7 +762,33 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False):
                 path = shot()
                 if path:
                     frames.append(path)
+        if loaded and functions:
+            view = function_view(m, functions)
+
+            def look():
+                path = shot()
+                return observe(path, view, time.time()) if path else None
+            t = time.time()
+            facts["sound_until_s"] = round(t - t0, 1)
+            facts["functions"] = run_functions(functions["steps"], look,
+                                               actor(m, panel_sender(env["CDJ_PANEL_KEYSOCK"]), functions), functions)
+            facts["functions_s"] = round(time.time() - t, 1)
+        if loaded and app and not app_after(facts, functions):
+            facts["app_note"] = "not run: a functions step failed"
+        elif loaded and app:
+            view = function_view(m, app.spec)
+
+            def look():
+                path = shot()
+                return observe(path, view, time.time()) if path else None
+            facts.setdefault("sound_until_s", round(time.time() - t0, 1))
+            app.start(deck, keysock)
+            facts.update(app.steps(look))
     finally:
+        if app:
+            app.stop()
+        if not facts.get("screen_up"):
+            facts["no_screen"] = qemu_fate(q, os.path.join(rundir, "qemu.log"))
         try:
             monsock.command(mon, "quit")
             q.wait(60)
@@ -352,7 +842,7 @@ VM_FIRST_BOOT_S = 3600
 VM_RESTORE_S = 600
 
 
-def vm_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False):
+def vm_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, functions=None):
     """A Linux player the way vm.start runs it, headless and from its saved
     'loaded' point: the first run boots, loads a track and saves the point,
     every later one restores it. Films nframes one every two seconds once
@@ -464,19 +954,29 @@ def can_probe(m):
     return True, ""
 
 
-def one_run(lay, m, img, tag, nframes, out, keep, track=1, sound=False):
+def one_run(lay, m, img, tag, nframes, out, keep, track=1, sound=False, functions=None, app=None):
     """One boot, load and film. With `sound` the player's audio is written to
-    a WAV and judged (wavcheck), the result in run["sound"]."""
+    a WAV and judged (wavcheck), the result in run["sound"]. With `functions`
+    (a check's knobs and its "steps") the steps run after the film, in the
+    same boot, their results in run["functions"]; a player whose capture does
+    not run them has none. With `app` (an app_check.AppRun) the virtual deck
+    app starts beside the deck once the functions passed and works its steps,
+    their results in run["app"]."""
     deck = tag + "1"
     rundir = os.path.join(out, deck)
     os.makedirs(rundir, exist_ok=True)
-    frames, facts, errors, cleanup = CAPTURE[m.launch](lay, m, img, deck, nframes, rundir, track, sound)
+    capture = CAPTURE[m.launch]
+    if app is not None and m.launch in ("rig", "deck"):
+        frames, facts, errors, cleanup = capture(lay, m, img, deck, nframes, rundir, track, sound, functions, app)
+    else:
+        frames, facts, errors, cleanup = capture(lay, m, img, deck, nframes, rundir, track, sound, functions)
     run = dict({"tag": deck}, **facts)
     run["frames"] = len(frames)
     run.setdefault("screen_up", bool(frames))
     wav = os.path.join(rundir, "audio.wav")
     if sound and os.path.isfile(wav):
-        run["sound"] = wavcheck.judge(wav)
+        # Up to the steps: a deck paused on purpose is silent.
+        run["sound"] = wavcheck.judge(wav, run.get("sound_until_s"))
         if not keep:
             os.remove(wav)
     if not frames:
@@ -607,7 +1107,7 @@ def main(argv):
     out = os.path.abspath(a.out or "probe-%s-%s" % (m.id, time.strftime("%Y%m%d-%H%M%S")))
     os.makedirs(out, exist_ok=True)
     img = stick_image(a.stick, out)
-    stem = "pb" + "".join(random.choice(string.ascii_lowercase) for _ in range(3))
+    stem = run_stem("pb")
     tracks = []
     for track in a.tracks:
         runs = []

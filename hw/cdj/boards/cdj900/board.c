@@ -53,15 +53,14 @@ static const Cdj2000Display cdj900_display = {
 };
 
 /* The CDJ-2000's board with its flash sector tables at 0x040697AC and
- * 0x040698C8 (the same 71 sectors); only the SR seed slot moved. */
+ * 0x040698C8 (the same 71 sectors); only the SR seed slot moved,
+ * and the launcher finds that. */
 static CdjBoardDesc cdj900_board;
 
 static void cdj900_init(MachineState *machine)
 {
     cdj900_board = cdj2000_board;
     cdj900_board.name = "cdj900";
-    /* Written at 0x042EB9D0, restored at 0x042EB9E0 and 0x042EB9EC. */
-    cdj900_board.sr_seed_slot = 0x04FC287C;
     cdj2000_latch_watch(cdj900_latch_watch);
     cdj2000_latch_answer_pin(cdj900_gui_answer_valid, LINK_GUI_ANSWER);
     sh7763_board_init(machine, &cdj900_board,

@@ -1,21 +1,27 @@
 {
-  "about": "What the XDJ-XZ mixer MCU's PANELM sends it: a 0x60-byte frame every 2 ms over a clocked serial link in which the MCU is the clock master, 36 10-bit big-endian knob words at 0, key and selector bytes at 0x48-0x5B, a big-endian CRC-16/X-25 at 0x5C. The controls frame the stand-in forwards holds each knob as an 8-bit level at its word number, and the key bytes at their own offsets. The MCU's own inputs, which this link does not carry, are `inputs`: its local converter (channel 0 the crossfader, 1-4 the channel faders) and its BROWSE encoder (timer channel 2, which the firmware reads negated). The MCU answers with its lamps in the same 0x60-byte exchange: lamp bytes 0-0x17, a big-endian CRC-16/X-25 at 0x18.",
+  "about": "What the XDJ-XZ mixer MCU's PANELM sends it: a 0x60-byte frame for each exchange the MCU clocks as master of their serial link, every 2 ms, 36 10-bit big-endian knob words at 0, key and selector bytes at 0x48-0x5B, a big-endian CRC-16/X-25 at 0x5C. The controls frame the stand-in forwards holds each knob as an 8-bit level at its word number, and the key bytes at their own offsets. The MCU's own inputs, which this link does not carry, are `inputs`: its local converter (channel 0 the crossfader, 1-4 the channel faders) and its BROWSE encoder (timer channel 2, which the firmware reads negated), and the browse section's keys (LOAD, BACK, BROWSE, USB, the encoder push), three resistor ladders on converter channels 5-7 that the firmware reads through its table 0xFFF85988 (reading >> 2: 0-16, 17-47, 48-78, 79-113, 114-152, 153-191 the positions 1-6, 192 and up none; channel 7 position 2 is no key). The controls hold those keys at 43-46 as the MCU's answer carries them to the player at 0x10-0x13: LOAD 1 is 45 bit 4, LOAD 2 45 bit 5, BACK 45 bit 0, BROWSE 46 bit 0, USB 46 bit 6, the encoder push 43 bit 0. The MCU answers with its lamps in the same 0x60-byte exchange: lamp bytes 0-0x17, a big-endian CRC-16/X-25 at 0x18.",
   "controls": 92,
   "initial": [
     {"op": "literal", "at": 0, "hex": "808080808080808080808080808080808080808080808080808080808080808080808080"},
     {"op": "literal", "at": 36, "hex": "80ffffffff"}
   ],
   "inputs": [
-    {"name": "crossfader", "pin": "adc.0", "kind": "reading", "from": 36, "shift": 8},
-    {"name": "ch1_fader", "pin": "adc.1", "kind": "reading", "from": 37, "shift": 8},
-    {"name": "ch2_fader", "pin": "adc.2", "kind": "reading", "from": 38, "shift": 8},
-    {"name": "ch3_fader", "pin": "adc.3", "kind": "reading", "from": 39, "shift": 8},
-    {"name": "ch4_fader", "pin": "adc.4", "kind": "reading", "from": 40, "shift": 8},
-    {"name": "browse_turn", "pin": "mtu2.2", "kind": "counter", "from": 41, "base": 32768, "sign": -1}
+    {"name": "crossfader", "pin": "adc.0", "kind": "reading", "from": 36, "shift": 2},
+    {"name": "ch1_fader", "pin": "adc.1", "kind": "reading", "from": 37, "shift": 2},
+    {"name": "ch2_fader", "pin": "adc.2", "kind": "reading", "from": 38, "shift": 2},
+    {"name": "ch3_fader", "pin": "adc.3", "kind": "reading", "from": 39, "shift": 2},
+    {"name": "ch4_fader", "pin": "adc.4", "kind": "reading", "from": 40, "shift": 2},
+    {"name": "browse_turn", "pin": "mtu2.2", "kind": "counter", "from": 41, "sign": -1},
+    {"name": "keys_an7", "pin": "adc.7", "kind": "ladder", "idle": 1023,
+     "keys": [[45, 16, 32], [46, 8, 252], [46, 4, 384], [46, 2, 532], [46, 1, 688]]},
+    {"name": "keys_an6", "pin": "adc.6", "kind": "ladder", "idle": 1023,
+     "keys": [[45, 32, 32], [43, 1, 128], [45, 8, 252], [45, 4, 384], [45, 1, 532], [45, 2, 688]]},
+    {"name": "keys_an5", "pin": "adc.5", "kind": "ladder", "idle": 1023,
+     "keys": [[45, 128, 32], [45, 64, 128], [46, 128, 252], [46, 64, 384], [46, 32, 532], [46, 16, 688]]}
   ],
   "frames": [
     {
-      "endpoint": "panelm", "size": 96, "send": {"every": 0.002},
+      "endpoint": "panelm", "size": 96, "send": "clocked",
       "fill": [
         {"op": "levels10", "at": 0, "from": 0, "count": 36, "order": "big"},
         {"op": "copy", "at": 72, "from": 72, "len": 20},

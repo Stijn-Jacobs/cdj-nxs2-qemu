@@ -186,8 +186,14 @@ def test_the_cdj3000_takes_its_kernel_from_the_rk3399_image_inside_its_update():
 def test_the_opusquad_runs_on_the_xdjaz_family_with_its_own_patches():
     m = model.load("opusquad")
     assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "rk3399-pdj", "RK3399")
-    assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload"])
+    assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload", "mcu"])
     assert m.linux_kernel == model.load("xdjaz").linux_kernel
+    # Its two deck sections' MCUs run the XDJ-AZ's part, the left one
+    # strapped; the jog's touch is a pin of theirs.
+    assert [(mcu.name, mcu.chip.name, mcu.deck, mcu.straps) for mcu in m.mcus] == [
+        ("cdj.deck1", "imxrt1050", 1, ("gpio5.1",)), ("cdj.deck2", "imxrt1050", 2, ())]
+    assert (m.deck_panel["frame"], m.deck_panel["wheel"], m.deck_panel["keys"]) == (
+        0xC0, (0x0C, 0x0E, 1000, 4), ((0x0B, 0x02, "gpio2.29"),))
     assert (m.screen, m.usb, m.listed) == ("1280x800", (("usb1", "/media/usb/sda1"), ("usb2", "/media/usb/sdb1")), True)
     assert {"opus_block", "opus_standby", "opus_vsync"} <= set(m.standins)
 

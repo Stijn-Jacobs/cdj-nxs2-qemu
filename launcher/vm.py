@@ -79,7 +79,8 @@ ARCH = {
 
 PANEL_PORT = 40140
 QMP_PORT = 40141
-# The first of the MCU links' ports (mcu_links).
+# The first of the MCU links' ports (mcu_links); CDJ_MCU_PORT moves them,
+# so players started side by side do not pick the same ones.
 MCU_PORT = 40150
 # The first of the deck MCUs' controls' ports (deck_controls), past the mixer DSP chain's.
 DECK_PORT = 40190
@@ -319,7 +320,7 @@ def mcu_links(lay, m, qemu, env):
     the far end of that port, with the programs a dsp row's chain adds after
     it. Says why one that should run does not."""
     vm_args, mcus = [], []
-    port = MCU_PORT
+    port = int(nonempty(env, "CDJ_MCU_PORT", str(MCU_PORT)))
     wanted = [row for row in m.mcus
               if (env.get("CDJ_MIXER_DSP") == "1" if mcu_chips.mark(row, "dsp") else env.get("CDJ_MCU") != "0")]
     for chip in {row.chip.name: row.chip for row in wanted if row.chip.unavailable}.values():
@@ -433,7 +434,8 @@ def _start_mcus(lay, m, mcus, env):
     for name, argv in mcus:
         path = os.path.join(lay.logs, "%s-%s.log" % (m.id, name))
         with open(path, "wb") as log:
-            started.append((name, subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env), path))
+            own = mixer_dsp.runner_env(lay, m, env) if name == "mixer-dsp" else env
+            started.append((name, subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=own), path))
     if mcus:
         say("MCU firmware started: %s" % ", ".join(name for name, _argv in mcus))
     return started

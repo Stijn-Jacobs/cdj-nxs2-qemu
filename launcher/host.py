@@ -98,14 +98,38 @@ def local_appdata():
     return os.environ.get("LOCALAPPDATA", "")
 
 
-def home():
+def msys2_home(env=None):
+    """MSYS2's own home folder for this user (C:\\msys64\\home\\<user>), where
+    ~/c14gen, the DSP modules and the build trees are, or None when there is
+    no MSYS2 or no such folder. A shell that is not MSYS2's (Git Bash) has a
+    $HOME in the Windows profile, which has none of them."""
+    root = _msys2_root()
+    env = os.environ if env is None else env
+    user = env.get("USERNAME") or env.get("USER")
+    if not (is_windows() and root and user):
+        return None
+    path = os.path.join(root, "home", user)
+    return path if os.path.isdir(path) else None
+
+
+def in_msys2(path):
+    root = _msys2_root()
+    return bool(root) and os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(root) + os.sep)
+
+
+def home(env=None):
     """The scripts' $HOME. Under MSYS2 that is C:\\msys64\\home\\<user>, where
     ~/c14gen and the build trees are, while Python's expanduser() on Windows
-    reads USERPROFILE."""
-    h = os.environ.get("HOME")
+    reads USERPROFILE. From another shell on a machine that has MSYS2 it is
+    still the MSYS2 home, as the checkout's tools were built there."""
+    env = os.environ if env is None else env
+    h = env.get("HOME")
     if h:
-        return native(h)
-    return os.path.expanduser("~")
+        h = native(h)
+        if is_windows() and not in_msys2(h):
+            return msys2_home(env) or h
+        return h
+    return msys2_home(env) or os.path.expanduser("~")
 
 
 def rig_tmp():
@@ -126,6 +150,18 @@ def qemu_dll_dir():
     other than MSYS2's own) starts a QEMU that dies before it opens its log."""
     root = _msys2_root()
     return os.path.join(root, "mingw64", "bin") if root else None
+
+
+def with_qemu_dlls(env, packaged=False):
+    """`env` with qemu_dll_dir() first on PATH, for a QEMU from a checkout's
+    build tree. Git Bash has a mingw64/bin of its own on PATH, without SDL2
+    and with other builds of the libraries both share, so being on PATH is
+    not enough: MSYS2's has to come first. A package's QEMU carries its DLLs."""
+    d = qemu_dll_dir()
+    if packaged or not d:
+        return env
+    rest = [p for p in env.get("PATH", "").split(os.pathsep) if p and os.path.normcase(p) != os.path.normcase(d)]
+    return dict(env, PATH=os.pathsep.join([d] + rest))
 
 
 def windows_reserved_ranges(proto):

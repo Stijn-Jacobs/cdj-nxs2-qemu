@@ -5,7 +5,7 @@ is held, sent to the DSP in a field of the id-block that the stock program
 never reads, cleared on every track load and shown in the title bar's key;
 and on the DSP program MAIN carries, the resampler in front of the MASTER
 TEMPO vocoder that turns it into a pitch shift (dsp_keyshiftdsp.s)."""
-from dsppatch import DspBranch, DspEdit, DspMod
+from dsppatch import DspBranch, DspBuilt, DspCallTarget, DspCode, DspEdit, DspMod, DspSite
 from players.cdj2000nxs2.firmware import DSP_PROFILE, PAD_MODES, PADS
 from sigpatch import Anchor, FreeEnd, Mod
 
@@ -115,6 +115,22 @@ DSP_EDITS = (
             0x005BBA11, DspBranch(B_S1 | 1, KS_APPEND)),
 )
 
+# The addresses dsp_keyshiftdsp.s is written with are the ones MAIN 1.87's
+# program has; the words assembled from it carry them as the constants of
+# mvkl / mvkh pairs, and each is replaced by where the program being patched
+# has it: the halfword the id-block's word 2 is published to, found from the
+# pair that builds the word's address; the stream puller's return point, 8
+# bytes past its edited load (edit 4); the EDMA copy the engines' appends
+# call, which the stock branch of edits 6 and 7 aims at.
+# The scratch (DDR3 past the program's last section) is a choice of free
+# memory, not an address of the program, and stays as assembled.
+DSP_SYMBOLS = (
+    (0x008A73CA, DspBuilt('020c5744,08034000,*1,*1,e0a40023,00480204,04940fd8,0380736e,d8aa2c6e',
+                          lo=8, hi=12, delta=2)),
+    (0x8003E4E8, DspSite(4, 8)),
+    (0x8007D0B0, DspCallTarget((6, 7))),
+)
+
 MODS = {
     'keyshift': Mod(
         what='key shift: the shift sent to the DSP in the id-block',
@@ -162,6 +178,6 @@ MODS = {
         target='dsp',
         fw_versions=('1.87',),
         edits=DSP_EDITS,
-        code=((CODE, 'keyshiftdsp'),),
+        code=((CODE, DspCode('keyshiftdsp', DSP_SYMBOLS)),),
     ),
 }

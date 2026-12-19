@@ -1,0 +1,8 @@
+# The OPUS-QUAD's deck MCU's idle frame, up to its CRC, as its own firmware
+# answers before a hand is on the deck: the XDJ-AZ's jog fields (deck.hex) two
+# bytes further on.
+# 0x0b        jog flags: bit 1 touched, bit 2 forward, bit 3 turning
+# 0x0c-0x0d   jog position, 3240 a turn
+# 0x0e-0x0f   jog period in microseconds, 0xffff stopped
+# 0x12-0x13   the count of the MCU's second quadrature decoder (ENC2)
+00 01 00 00 00 00 00 00  ff 8f 00 00 00 00 ff ff

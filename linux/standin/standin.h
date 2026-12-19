@@ -53,6 +53,7 @@ struct StandinDev {
 
     /* framelink */
     unsigned unit, size, crc_at, crc_len, crc_swap32, crc_be, period;
+    unsigned wire;              /* the bytes an MCU's transfer clocks each way */
     int mcu, controls;
     uint8_t controls_sent[STANDIN_FRAME_MAX];
     time_t controls_at;

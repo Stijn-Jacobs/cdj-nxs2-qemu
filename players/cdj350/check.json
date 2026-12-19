@@ -1,0 +1,31 @@
+{
+ "checks": ["start", "load", "playhead", "sound", "functions", "app"],
+ "track": 1,
+ "frames": 20,
+ "slider": 5,
+ "tol_px": 13,
+ "move_px": 20,
+ "back_px": 20,
+ "key_bits": {
+  "play_pause": "0x11:0x02",
+  "cue": "0x11:0x04",
+  "loop_in": "0x11:0x08",
+  "loop_out": "0x11:0x10",
+  "reloop_exit": "0x11:0x20"
+ },
+ "regions": {
+  "tempo": [640, 40, 850, 105]
+ },
+ "steps": [
+  {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "cue"},
+  {"name": "cue set", "press": "cue", "expect": ["returns:cue"]},
+  {"name": "play", "press": "play_pause", "expect": ["moves"]},
+  {"name": "cue return", "press": "cue", "expect": ["returns:cue"]},
+  {"name": "play from cue", "press": "play_pause", "expect": ["moves"]},
+  {"name": "tempo slider", "slide": 0.1, "expect": ["changes:tempo"]},
+  {"name": "tempo centre", "slide": 0.5, "expect": ["restores:tempo@cue"]},
+  {"name": "loop in", "press": "loop_in", "expect": ["moves"], "move_px": 30},
+  {"name": "loop out", "press": "loop_out", "expect": ["back"]},
+  {"name": "loop exit", "press": "reloop_exit", "expect": ["moves"], "move_px": 45}
+ ]
+}

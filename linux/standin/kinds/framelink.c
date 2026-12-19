@@ -21,6 +21,10 @@
  *                   first), and the bytes the MCU shifts back meanwhile are
  *                   the next frame read; the idle frame stands until the
  *                   first answer
+ *   wire=<bytes>    with mcu=, the length of a transfer when the MCU's link
+ *                   clocks more than the frame read back: each way that many
+ *                   bytes cross, the player's TX frame as long as it is, and
+ *                   the read takes the first size= of the MCU's
  *   controls=<port> with mcu=, the frame the panel port's changes make (the
  *                   controls the user has set, in the layout the MCU answers
  *                   in) goes out on this virtio-serial port at the player's
@@ -135,7 +139,9 @@ static void seal(StandinDev *d)
  * same port: each TX frame's blocks of <size> bytes from <offset>, one per
  * deck, as "<tag><deck> state pnl <hex>", when they change and once a second.
  * Each ,<offset>:<size> after it adds bytes the decks share, the mixer's
- * lamps, to the end of both decks' blocks.
+ * lamps, to the end of both decks' blocks, and each ,u<unit>:<offset>:<size>
+ * a block of each deck's own from another unit's TX frame (the deck's <size>
+ * bytes from <offset>, one deck after the other), for lamps that MCU carries.
  */
 #define PANEL_UNITS 8
 
@@ -159,9 +165,17 @@ static const StandinRow *lamp_row;
 static char lamp_tag[16];
 static int lamp_at, lamp_size;
 static struct {
-    int at, size;
+    int unit, at, size;                 /* unit -1: this row's frame, shared */
 } lamp_shared[4];
 static int lamp_shared_n;
+
+/* The bytes the lamp block takes from the TX frames: its own, the shared
+ * ranges and every unit's range, so the block keeps one size from the start. */
+static int lamp_total;
+
+/* Each unit's last TX frame, copied under frame_lock. */
+static uint8_t unit_tx[PANEL_UNITS][STANDIN_FRAME_MAX];
+static uint32_t unit_tx_len[PANEL_UNITS];
 
 static void set_bit(unsigned unit, unsigned byte, unsigned bit, unsigned on)
 {
@@ -396,13 +410,25 @@ static void report_lamps(const uint8_t *setup)
         struct pollfd p = { .fd = panel_fd, .events = POLLOUT };
         int n, size = lamp_size;
 
+        memset(block, 0, lamp_total);
         memcpy(block, tx + lamp_at + lamp_size * deck, lamp_size);
         for (int i = 0; i < lamp_shared_n; i++) {
-            if ((uint32_t)(lamp_shared[i].at + lamp_shared[i].size) <= len) {
-                memcpy(block + size, tx + lamp_shared[i].at, lamp_shared[i].size);
-                size += lamp_shared[i].size;
+            int u = lamp_shared[i].unit, at = lamp_shared[i].at, n = lamp_shared[i].size;
+
+            if (u < 0) {
+                if ((uint32_t)(at + n) <= len) {
+                    memcpy(block + size, tx + at, n);
+                }
+            } else {
+                pthread_mutex_lock(&frame_lock);
+                if ((uint32_t)(at + n * (deck + 1)) <= unit_tx_len[u]) {
+                    memcpy(block + size, unit_tx[u] + at + n * deck, n);
+                }
+                pthread_mutex_unlock(&frame_lock);
             }
+            size += n;
         }
+        size = lamp_total;
         if (!stale && !memcmp(block, last[deck], size)) {
             continue;
         }
@@ -925,7 +951,7 @@ static void mcu_send(StandinDev *d, const uint8_t *setup)
 
     memcpy(&len, setup + 4, sizeof(len));
     memcpy(&buf, setup + 8, sizeof(buf));
-    len = (len < d->size ? len : d->size) & ~swap;
+    len = (len < d->wire ? len : d->wire) & ~swap;
     memcpy(tx, (const uint8_t *)(uintptr_t)buf, len);
     if (d->holds && len == d->size && sealed(d, tx, d->hold_crc)) {
         hold_fields(d, tx);
@@ -1014,6 +1040,10 @@ static void framelink_open(StandinDev *d)
     d->crc_swap32 = standin_arg_ul(d->row, "crc_swap32", 0);
     d->crc_be = standin_arg_ul(d->row, "crc_be", 0) != 0;
     d->period = standin_arg_ul(d->row, "period", 0);
+    d->wire = standin_arg_ul(d->row, "wire", d->size);
+    if (d->wire < d->size || d->wire > STANDIN_FRAME_MAX) {
+        d->wire = d->size;
+    }
     if (d->size > STANDIN_FRAME_MAX || d->crc_at + 2 > d->size || d->crc_len > d->crc_at) {
         standin_log("standin %s: frame size 0x%x with its CRC at 0x%x over 0x%x bytes does not fit\n",
                     d->row->path, d->size, d->crc_at, d->crc_len);
@@ -1047,14 +1077,18 @@ static void framelink_open(StandinDev *d)
         int size = lamp_size;
 
         for (const char *s = strchr(lamps, ','); s && lamp_shared_n < (int)(sizeof(lamp_shared) / sizeof(lamp_shared[0])); s = strchr(s + 1, ',')) {
-            int at, n;
+            int unit = -1, at, n;
 
-            if (sscanf(s + 1, "%i:%i", &at, &n) == 2 && at >= 0 && n > 0 && size + n <= STANDIN_FRAME_MAX) {
+            if ((s[1] == 'u' ? sscanf(s + 2, "%i:%i:%i", &unit, &at, &n) == 3 && unit >= 0 && unit < PANEL_UNITS
+                             : sscanf(s + 1, "%i:%i", &at, &n) == 2) &&
+                at >= 0 && n > 0 && size + n <= STANDIN_FRAME_MAX) {
+                lamp_shared[lamp_shared_n].unit = unit;
                 lamp_shared[lamp_shared_n].at = at;
                 lamp_shared[lamp_shared_n++].size = n;
                 size += n;
             }
         }
+        lamp_total = size;
         lamp_row = d->row;
     }
     if (standin_arg(d->row, "touch", touch, sizeof(touch)) &&
@@ -1106,6 +1140,18 @@ static int framelink_ioctl(StandinDev *d, unsigned long req, void *arg)
                 sprintf(hex + 3 * i, " %02x", setup[i]);
             }
             standin_log("standin %s tx%s\n", d->row->path, hex);
+        }
+        if (d->unit < PANEL_UNITS) {
+            uint64_t buf;
+            uint32_t len;
+
+            memcpy(&len, setup + 4, sizeof(len));
+            memcpy(&buf, setup + 8, sizeof(buf));
+            len = len < STANDIN_FRAME_MAX ? len : STANDIN_FRAME_MAX;
+            pthread_mutex_lock(&frame_lock);
+            memcpy(unit_tx[d->unit], (const uint8_t *)(uintptr_t)buf, len);
+            unit_tx_len[d->unit] = len;
+            pthread_mutex_unlock(&frame_lock);
         }
         if (d->row == lamp_row) {
             report_lamps(setup);
