@@ -12,6 +12,7 @@
  *   0xD0000000 - 0xD000FFFF  CS3 TD242LP USB OTG
  */
 #include "mcf5249.h"
+#include "cdj_getenv.h"
 #include "dsp_shi.h"
 #include "fpga.h"
 #include "td242lp.h"
@@ -72,8 +73,8 @@ static void cdj400_exit_report(Notifier *n, void *opaque)
     CDJ400Board *b = container_of(n, CDJ400Board, exit_notifier);
     CPUM68KState *env = &b->cpu->env;
 
-    fprintf(stderr, "cdj400: exit pc=0x%08x sr=0x%04x vbr=0x%08x sp=0x%08x\n",
-            env->pc, env->sr, env->vbr, env->aregs[7]);
+    info_report("cdj400: exit pc=0x%08x sr=0x%04x vbr=0x%08x sp=0x%08x",
+                env->pc, env->sr, env->vbr, env->aregs[7]);
     mcf5249_soc_exit_report(b->soc);
     cdj400_fpga_exit_report(b->fpga);
     cdj400_td242lp_dump_stats(b->td242lp);
@@ -129,7 +130,7 @@ static void cdj400_init(MachineState *machine)
 
     qemu_register_reset(cdj400_reset, &cdj400_state);
     cdj400_state.exit_notifier.notify = cdj400_exit_report;
-    qemu_add_exit_notifier(&cdj400_state.exit_notifier);
+    cdj_add_exit_report(&cdj400_state.exit_notifier);
 }
 
 static void cdj400_machine_init(MachineClass *mc)

@@ -25,6 +25,7 @@
 #include "dsp56300.h"
 #include "mcf5249.h"
 #include "qapi/error.h"
+#include "qemu/error-report.h"
 #include "qemu/log.h"
 #include "qemu/timer.h"
 
@@ -108,6 +109,7 @@ typedef struct CDJ400LivePress {
 
 struct CDJ400FPGAState {
     SysBusDevice parent_obj;
+    bool log_tx;                /* CDJ400_FPGA_LOG: print each new panel frame */
     MemoryRegion iomem;
     DeviceState *soc;
 
@@ -323,8 +325,8 @@ static void fpga_parse_key_events(CDJ400FPGAState *s)
                     ev.active = false;
                     s->key_events[s->num_key_events++] = ev;
                 } else {
-                    fprintf(stderr, "cdj400.fpga: ignoring unknown/invalid key spec '%s'\n",
-                            tok);
+                    warn_report("cdj400.fpga: ignoring unknown/invalid key spec '%s'",
+                                tok);
                 }
             }
         }
@@ -343,8 +345,8 @@ static void fpga_eval_runtime_keys(CDJ400FPGAState *s, uint16_t *w6,
 
         if (pressed != ev->active) {
             ev->active = pressed;
-            fprintf(stderr, "cdj400.fpga: key %s %s at %" PRId64 "ms\n",
-                    ev->name, pressed ? "pressed" : "released", now_ms);
+            info_report("cdj400.fpga: key %s %s at %" PRId64 "ms",
+                        ev->name, pressed ? "pressed" : "released", now_ms);
         }
         if (pressed) {
             *w6 |= ev->w6;
@@ -502,6 +504,7 @@ static void fpga_tx_bytes(const CDJ400FPGAState *s, uint8_t *bytes)
 static void fpga_log_tx_frame(CDJ400FPGAState *s)
 {
     char ascii[128];
+    char hex[FPGA_TX_BYTES * 3 + 1];
     int n = 0;
     uint8_t bytes[FPGA_TX_BYTES];
 
@@ -513,13 +516,11 @@ static void fpga_log_tx_frame(CDJ400FPGAState *s)
     }
     ascii[n] = '\0';
 
-    fprintf(stderr, "cdj400.fpga: tx_frame #%" PRIu64 " ascii=\"%s\"\n",
-            s->tx_frames, ascii);
-    fprintf(stderr, "  hex:");
     for (int i = 0; i < (int)sizeof(bytes); i++) {
-        fprintf(stderr, " %02x", bytes[i]);
+        snprintf(hex + i * 3, 4, " %02x", bytes[i]);
     }
-    fprintf(stderr, "\n");
+    info_report("cdj400.fpga: tx_frame #%" PRIu64 " ascii=\"%s\" hex:%s",
+                s->tx_frames, ascii, hex);
 }
 
 static uint64_t cdj400_fpga_read(void *opaque, hwaddr off, unsigned size)
@@ -605,7 +606,9 @@ static void cdj400_fpga_write(void *opaque, hwaddr off, uint64_t val,
                 if (s->tx_frames == 1 ||
                     memcmp(s->last_tx, s->tx_buf, sizeof(s->last_tx)) != 0) {
                     memcpy(s->last_tx, s->tx_buf, sizeof(s->last_tx));
-                    fpga_log_tx_frame(s);
+                    if (s->log_tx) {
+                        fpga_log_tx_frame(s);
+                    }
                 }
             }
         }
@@ -681,6 +684,7 @@ static void cdj400_fpga_realize(DeviceState *dev, Error **errp)
     memory_region_init_io(&s->iomem, OBJECT(s), &cdj400_fpga_ops, s,
                           "cdj400.fpga", CDJ400_FPGA_SIZE);
     sysbus_init_mmio(SYS_BUS_DEVICE(s), &s->iomem);
+    s->log_tx = getenv("CDJ400_FPGA_LOG") != NULL;
     s->key_fd = cdj_panelkey_bind(getenv(CDJ_PANELKEY_ENV));
     s->audio_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, fpga_audio_tick, s);
 }
@@ -722,8 +726,7 @@ DeviceState *cdj400_fpga_init(MemoryRegion *sysmem, DeviceState *soc)
 void cdj400_fpga_exit_report(DeviceState *dev)
 {
     CDJ400FPGAState *s = CDJ400_FPGA(dev);
-    fprintf(stderr,
-            "cdj400.fpga: rx_frames=%" PRIu64 " tx_frames=%" PRIu64
-            " audio_frames=%" PRIu64 " unimp_logs=%u\n",
-            s->rx_frames, s->tx_frames, s->audio_frames_sent, s->unimp_logs);
+    info_report("cdj400.fpga: rx_frames=%" PRIu64 " tx_frames=%" PRIu64
+                " audio_frames=%" PRIu64 " unimp_logs=%u",
+                s->rx_frames, s->tx_frames, s->audio_frames_sent, s->unimp_logs);
 }
