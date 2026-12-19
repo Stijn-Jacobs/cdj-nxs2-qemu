@@ -281,10 +281,10 @@ void c66x_record_close(c66x_core *c)
     c->rec = NULL;
 }
 
-void c66x_map_ram(c66x_core *c, uint32_t base, uint32_t size, uint8_t *host)
+bool c66x_map_ram(c66x_core *c, uint32_t base, uint32_t size, uint8_t *host)
 {
     if (c->nram >= 8)
-        return;
+        return false;
     if (c->rec) {
         uint32_t id = c->nram;
         for (unsigned i = 0; i < c->nram; i++)
@@ -302,6 +302,7 @@ void c66x_map_ram(c66x_core *c, uint32_t base, uint32_t size, uint8_t *host)
     if (!cp)
         cp = calloc((size >> FP_PAGE_SHIFT) + 1, 1);
     c->ram[c->nram++] = (ramreg){ base, size, host, NULL, cp };
+    return true;
 }
 
 void c66x_reset(c66x_core *c, uint32_t pc)

@@ -401,23 +401,33 @@ static void dsp_bus_write(void *opaque, uint32_t addr, uint32_t val,
     cdj_dsp_count(&s->host.busw, addr, val);
 }
 
+static void dsp_map_ram(c66x_core *core, uint32_t base, uint32_t size,
+                        uint8_t *host)
+{
+    if (!c66x_map_ram(core, base, size, host)) {
+        error_report("c6747: the core holds 8 RAM regions, none left for "
+                     "0x%08x", base);
+        abort();
+    }
+}
+
 /* A core on the chip's RAM, as the boot leaves it before the first cycle. */
 static void dsp_attach(CdjC6747 *s)
 {
     c66x_bus bus = { s, dsp_bus_read, dsp_bus_write };
     c66x_core *core = cdj_dsp_host_core(&s->host, &bus);
 
-    c66x_map_ram(core, L2_BASE, L2_SIZE, s->l2);
-    c66x_map_ram(core, L2_ALIAS, L2_SIZE, s->l2);
+    dsp_map_ram(core, L2_BASE, L2_SIZE, s->l2);
+    dsp_map_ram(core, L2_ALIAS, L2_SIZE, s->l2);
     /* A smaller SDRAM once for each time it shows in the window: the core's
      * stores and fetches through either address see the same bytes, and a
      * store through one drops the code decoded through the other. */
     for (uint32_t at = 0; at < SDRAM_WINDOW; at += s->sdram_size) {
-        c66x_map_ram(core, SDRAM_BASE + at, s->sdram_size, s->sdram);
+        dsp_map_ram(core, SDRAM_BASE + at, s->sdram_size, s->sdram);
     }
-    c66x_map_ram(core, SHRAM_BASE, SHRAM_SIZE, s->shram);
-    c66x_map_ram(core, L1P_BASE, L1_SIZE, s->l1p);
-    c66x_map_ram(core, L1D_BASE, L1_SIZE, s->l1d);
+    dsp_map_ram(core, SHRAM_BASE, SHRAM_SIZE, s->shram);
+    dsp_map_ram(core, L1P_BASE, L1_SIZE, s->l1p);
+    dsp_map_ram(core, L1D_BASE, L1_SIZE, s->l1d);
 }
 
 /* A fresh core at the boot word's entry, as the chip does on the first
