@@ -11,6 +11,7 @@ for path in (EMU, os.path.join(EMU, "app")):
     if path not in sys.path:
         sys.path.insert(0, path)
 
+import svgart  # noqa: E402
 from players.cdj400 import vfd as V  # noqa: E402
 
 
@@ -110,20 +111,11 @@ def test_no_frame_is_everything_unlit_and_a_short_frame_is_padded():
     assert not V.decode(b"\xff" * 20)["bpm-1"]
 
 
-def test_the_svg_reader_handles_the_subset_the_artwork_uses():
-    (pts, closed), = V.parse_path("M-1.6-8h3.2v5h5v3.2h-5v5h-3.2v-5h-5V-3h5Z")
-    assert closed and pts[0] == (-1.6, -8) and pts[1] == pytest.approx((1.6, -8))
-    assert pts[-1] == pytest.approx((-1.6, -3)) or pts[-1] == pytest.approx((-1.6, -3.0 + 0.0))
-    (pts, _), = V.parse_path("M3.3 0H26.7L23.1 3.9H7Z")
-    assert pts == [(3.3, 0), (26.7, 0), (23.1, 3.9), (7, 3.9)]
-    (pts, closed), = V.parse_path("M167.2 153.5V184H555.2V153.5")
-    assert not closed and pts[-1] == (555.2, 153.5)
-    m = V.parse_transform("translate(73 54) scale(1.06 1.28) skewX(-7)")
-    x, y = V._apply(m, 0, 10)
+def test_the_skew_in_a_digit_transform_is_read_by_the_shared_svg_reader():
+    m = svgart.parse_transform("translate(73 54) scale(1.06 1.28) skewX(-7)")
+    x, y = svgart.apply(m, 0, 10)
     assert y == pytest.approx(54 + 12.8)
     assert x < 73                       # skewX(-7) leans the top to the right, so the bottom left
-    with pytest.raises(ValueError):
-        V.parse_path("M0 0C1 1 2 2 3 3")
 
 
 @pytest.fixture(scope="module")
@@ -143,14 +135,14 @@ def test_the_artwork_has_a_unit_for_everything_decode_names(artwork):
 def lit_at(img, vfd, uid, part=None):
     """True where the part's centre is its lit colour, False where its unlit one."""
     unit = vfd.art.units[uid]
-    if unit.text:                       # a letter's box is mostly gap: is any of it lit?
-        x0, y0, x1, y1 = [round(v) for v in unit.bbox()]
-        want = V._rgb(unit.lit)
-        return any(sum((a - b) ** 2 for a, b in zip(img.getpixel((x, y)), want)) < 900
+    lit = svgart.parse_color(unit.lit)
+    if any(vfd.art.svg.tag(n) == "text" for n in unit.nodes()):   # a letter's box is mostly gap: is any of it lit?
+        x0, y0, x1, y1 = unit.box
+        return any(sum((a - b) ** 2 for a, b in zip(img.getpixel((x, y)), lit)) < 900
                    for x in range(x0, x1) for y in range(y0, y1))
     x, y = vfd.part_center(uid, part)
     px = img.getpixel((round(x), round(y)))
-    lit, unlit = V._rgb(unit.lit), V._rgb(unit.unlit)
+    unlit = svgart.parse_color(V.UNLIT_OF.get(uid, V.UNLIT))
     d_lit = sum((a - b) ** 2 for a, b in zip(px, lit))
     d_unlit = sum((a - b) ** 2 for a, b in zip(px, unlit))
     return d_lit < d_unlit
@@ -172,9 +164,9 @@ def test_the_picture_follows_the_frame():
     assert lit_at(img, vfd, "separator-3") and not lit_at(img, vfd, "separator-4")
     assert lit_at(img, vfd, "remain")
     assert lit_at(img, vfd, "tempo-sign", "plus") and not lit_at(img, vfd, "tempo-sign", "minus")
-    assert img.getpixel((73, 154)) == V._rgb("#a3b5b7")   # auto-cue-outline lit with A.CUE
+    assert img.getpixel((73, 154)) == svgart.parse_color("#a3b5b7")   # auto-cue-outline lit with A.CUE
     # The unlit parts are the artwork's dark colour, not black: the tube shows through.
-    assert img.getpixel(tuple(round(v) for v in vfd.part_center("bpm-1", "a"))) == V._rgb(V.UNLIT)
+    assert img.getpixel(tuple(round(v) for v in vfd.part_center("bpm-1", "a"))) == svgart.parse_color(V.UNLIT)
 
 
 def test_a_changed_frame_repaints_only_what_changed_and_equals_a_full_repaint():

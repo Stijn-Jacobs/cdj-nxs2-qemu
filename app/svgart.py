@@ -4,7 +4,8 @@
 No SVG library is available, so this reads the part of SVG that file uses and
 draws it with Pillow, supersampled: svg/g/defs/use, rect, circle, ellipse,
 path (M L H V Q T A Z, either case), text, linear and radial gradients
-(objectBoundingBox), a tiled pattern, transforms (translate scale rotate),
+(objectBoundingBox), a tiled pattern, transforms (translate scale rotate
+skewX skewY matrix),
 fill/stroke/opacity, stroke-dasharray, and the font and letter-spacing the
 legends use. Nothing else is drawn.
 
@@ -61,6 +62,12 @@ def parse_transform(text):
             t = (math.cos(a), math.sin(a), -math.sin(a), math.cos(a), 0, 0)
             if len(v) == 3:
                 t = mul(mul((1, 0, 0, 1, v[1], v[2]), t), (1, 0, 0, 1, -v[1], -v[2]))
+        elif name == "skewX":
+            t = (1, 0, math.tan(math.radians(v[0])), 1, 0, 0)
+        elif name == "skewY":
+            t = (1, math.tan(math.radians(v[0])), 0, 1, 0, 0)
+        elif name == "matrix" and len(v) == 6:
+            t = tuple(v)
         else:
             continue
         m = mul(m, t)
