@@ -24,8 +24,8 @@ names were checked on a running deck instead: read this way the table puts
 RELOOP on the bit that jumps to the track start.
 """
 
-from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameField, FrameKey, resolver
-from players.xdjrr.actions import KNOBS, bits, deck_keys, level, mixer_channel
+from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameField, FrameKey, frame_bits, resolver
+from players.xdjrr.actions import KNOBS, deck_keys, level, mixer_channel
 # The jog is the RX2's, not the RR's: its handler (v2.21 0x283dc4) takes 416.67
 # over the pulse period as the turn's speed, 1.0 at 33 1/3 rpm.
 from players.xdjrx2.actions import JOG
@@ -39,22 +39,22 @@ ACTIONS = {a.name: a for a in [
     # VINYL SPEED ADJUST TOUCH/RELEASE, a 10-bit reading like the mixer's
     # (code 0x411d).
     level("vinyl_speed_adjust", "e0x02"),
-    *bits("e0x0c", [None, None, None, None, ("pad_4", _D), ("pad_3", _D), ("pad_2", _D), ("pad_1", _D)]),
-    *bits("e0x0d", [("slip_mode", _D), ("pad_mode_slip_loop", _D), ("pad_mode_beat_loop", _D),
-                    ("pad_mode_hot_cue", _D)]),
-    *bits("e0x0f", [None] * 6 + [("play_pause", CONFIRMED), ("cue", _D)]),
+    *frame_bits("e0x0c", [None, None, None, None, ("pad_4", _D), ("pad_3", _D), ("pad_2", _D), ("pad_1", _D)]),
+    *frame_bits("e0x0d", [("slip_mode", _D), ("pad_mode_slip_loop", _D), ("pad_mode_beat_loop", _D),
+                          ("pad_mode_hot_cue", _D)]),
+    *frame_bits("e0x0f", [None] * 6 + [("play_pause", CONFIRMED), ("cue", _D)]),
 
-    *bits("m0x5d", [None, None, None, None, ("rotary_push", CONFIRMED), ("load_2", CONFIRMED),
-                    ("load_1", CONFIRMED), ("tagtrack", _D)]),
+    *frame_bits("m0x5d", [None, None, None, None, ("rotary_push", CONFIRMED), ("load_2", CONFIRMED),
+                          ("load_1", CONFIRMED), ("tagtrack", _D)]),
     # Bits 4 and 3 send USB STOP (0x8002) for port 1 and 2. Bit 2 sends
     # 0x401, which the player's key-name lookup (v2.21 0x2a6218) calls 'USB
     # REC', and bit 1 0x409, 'TrackMark': pressed on a running player with a
     # stick in USB 2, MASTER REC records the master to PIONEER REC/REC001.WAV
     # there, TRACK MARK closes that file and goes on in REC002.WAV, and MASTER
     # REC again stops, as the manual has it.
-    *bits("m0x5e", [("back", _D), ("track_mark", CONFIRMED), ("master_rec", CONFIRMED),
-                    ("usb2_stop", CONFIRMED), ("usb1_stop", CONFIRMED), ("quantize", _D)]),
-    *bits("m0x5f", [("menu_utility", _D), ("info", _D), ("taglist", _D), ("browse", CONFIRMED)]),
+    *frame_bits("m0x5e", [("back", _D), ("track_mark", CONFIRMED), ("master_rec", CONFIRMED),
+                          ("usb2_stop", CONFIRMED), ("usb1_stop", CONFIRMED), ("quantize", _D)]),
+    *frame_bits("m0x5f", [("menu_utility", _D), ("info", _D), ("taglist", _D), ("browse", CONFIRMED)]),
     # The first change after the player starts only seeds its reference.
     FrameEncoder("select_turn", "m0x54", _D),
     # The keys left of the screen are not in the frame: each pulls a GPIO pin
@@ -90,20 +90,20 @@ ACTIONS = {a.name: a for a in [
     # BEAT EFFECTS TIME, read as the selector's counter is (code 0x448a).
     FrameEncoder("beat_fx_time", "m0x56", _D),
     # SOUND COLOR FX, each sent for both channels.
-    *bits("m0x59", [None, None, None, None, ("color_fx_filter", _D), ("color_fx_crush", _D),
-                    ("color_fx_gate_comp", _D), ("color_fx_noise", _D)]),
+    *frame_bits("m0x59", [None, None, None, None, ("color_fx_filter", _D), ("color_fx_crush", _D),
+                          ("color_fx_gate_comp", _D), ("color_fx_noise", _D)]),
     # BEAT > and < (codes 0x4494, 0x4493), each stepping the beat effect's
     # beat count on the screen whether the effect is on or not. Below them the
     # effect (0x448d, eight stops) and channel (0x448e, six) selectors,
     # counted from their clockwise end: ROLL and MASTER read 0, DELAY 7 and
     # channel 1 5.
-    *bits("m0x5a", [("beat_fx_beat_up", CONFIRMED), ("beat_fx_beat_down", CONFIRMED)]),
+    *frame_bits("m0x5a", [("beat_fx_beat_up", CONFIRMED), ("beat_fx_beat_down", CONFIRMED)]),
     FrameField("beat_fx_channel", "m0x5a", _D, 4, 2, 6, values=(5, 4, 3, 2, 1, 0)),
     FrameField("beat_fx_select", "m0x5a", _D, 7, 5, 8, values=(7, 6, 5, 4, 3, 2, 1, 0)),
     # The channel CUE keys (code 0x5014 for channel 1 and 2), BEAT EFFECTS
     # ON/OFF and TAP; the MIC OFF/ON/TALK OVER lever (0x803) and the
     # crossfader curve (0x6010), three stops each, in the bits left over.
-    *bits("m0x5b", [("ch2_cue", _D), ("ch1_cue", _D), ("beat_fx_on", _D), ("beat_fx_tap", _D)]),
+    *frame_bits("m0x5b", [("ch2_cue", _D), ("ch1_cue", _D), ("beat_fx_on", _D), ("beat_fx_tap", _D)]),
     FrameField("crossfader_curve", "m0x5b", _D, 5, 4, 3),
     FrameField("mic_switch", "m0x5b", _D, 7, 6, 3),
 ]}

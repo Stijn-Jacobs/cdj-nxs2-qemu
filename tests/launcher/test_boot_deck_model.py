@@ -49,7 +49,7 @@ def test_snapshot_key_follows_the_mods_and_their_source(tmp_path):
     mod.write_text("v1")
 
     def root(mods):
-        deck = SimpleNamespace(env={"SNAPSHOT": "idle"}, tag="zbdt3", notes=[], main_mon="m",
+        deck = SimpleNamespace(env={"SNAPSHOT": "idle"}, tag="zbdt3", notes=[], main_mon="m", profile=SimpleNamespace(id="zbdt"),
                                lay=SimpleNamespace(tmp=str(tmp_path), emu=str(tmp_path)), main_qemu=str(files["qemu"]),
                                gui_qemu=str(files["qemu"]), main_argv=[], gui_argv=[])
         boot_deck.Deck._plan_snapshot(deck, [str(files["main.bin"]), str(files["gui.bin"])],

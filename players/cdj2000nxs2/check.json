@@ -143,11 +143,11 @@
       "expect": [
         "moves"
       ],
-      "move_px": 6
+      "move_px": 20
     },
     {
       "name": "jog back",
-      "jog": -15,
+      "jog": -6,
       "jog_s": 1,
       "expect": [
         "back"
@@ -162,6 +162,12 @@
         "moves"
       ],
       "move_px": 6
+    },
+    {
+      "name": "jog settles",
+      "expect": [
+        "stops"
+      ]
     },
     {
       "name": "pad A sets a hot cue",

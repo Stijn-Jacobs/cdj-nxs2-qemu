@@ -7,7 +7,6 @@ release asset, checksum-verified against the release's own checksums file;
 OS/CPU or the download fails.
 """
 
-import hashlib
 import json
 import os
 import platform
@@ -67,14 +66,6 @@ def get(url, timeout):
         return r.read()
 
 
-def _sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def _extract(archive, into):
     if archive.endswith(".zip"):
         with zipfile.ZipFile(archive) as z:
@@ -102,7 +93,7 @@ def download(con, url, want, into):
     except (urllib.error.URLError, OSError) as e:
         con.warn("download failed: %s" % e)
         return False
-    got = _sha256(archive)
+    got = host.sha256_file(archive)
     if not want or got != want:
         con.warn("checksum mismatch for %s (got %s, expected %s)" % (url, got, want or "?"))
         os.remove(archive)

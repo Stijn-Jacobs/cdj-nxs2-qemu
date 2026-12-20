@@ -51,7 +51,8 @@
  *                   its number, change, and it goes out again while there is
  *                   no newer one
  *   touch=<x>:<y>:<step>  the frame carries the touch panel's counts, two
- *                   little-endian words at these offsets, 0 while nothing
+ *                   little-endian words (big-endian with touch_be=1) at
+ *                   these offsets, 0 while nothing
  *                   presses it: the virtual machine's tablet, by tsc.c's
  *                   screen=, x=, y= and min_down=. A press slides to where
  *                   the tablet is by at most step counts a frame, for a
@@ -128,7 +129,8 @@ static void seal(StandinDev *d)
  *
  * Ops: hold/rel set and clear the bits of val, w8 assigns a byte, add8 adds to
  * one and stops at 0 and 0xff, w10 a 10-bit field (the low byte, then the two
- * low bits of the next), w16 a little-endian word, add16 adds to one,
+ * low bits of the next), w16 a little-endian word, w16be a big-endian one,
+ * add16 adds to one,
  * add16be adds to a big-endian one, f<mask> (f0x30) writes val into the bits
  * of the mask, shifted down to its lowest set bit, and leaves the rest of the
  * byte, for a selector that shares its byte.
@@ -1020,8 +1022,8 @@ static void put_touch(StandinDev *d)
         int by = to[i] - d->finger[i];
 
         d->finger[i] += by > d->touch_step ? d->touch_step : by < -d->touch_step ? -d->touch_step : by;
-        d->rx[d->touch[i]] = d->touched ? d->finger[i] & 0xff : 0;
-        d->rx[d->touch[i] + 1] = d->touched ? d->finger[i] >> 8 : 0;
+        d->rx[d->touch[i] + d->touch_be] = d->touched ? d->finger[i] & 0xff : 0;
+        d->rx[d->touch[i] + !d->touch_be] = d->touched ? d->finger[i] >> 8 : 0;
     }
     seal(d);
 }
@@ -1093,6 +1095,7 @@ static void framelink_open(StandinDev *d)
     }
     if (standin_arg(d->row, "touch", touch, sizeof(touch)) &&
         sscanf(touch, "%i:%i:%i", &d->touch[0], &d->touch[1], &d->touch_step) == 3) {
+        d->touch_be = standin_arg_ul(d->row, "touch_be", 0) != 0;
         standin_touch_start(d->row);
     }
     if (d->period) {

@@ -77,6 +77,9 @@ def test_the_overlay_is_the_family_manifest_filled_in_for_the_model(xdjaz, stand
     # The settings outlast the run, on the eMMC image; X comes back if it fails.
     assert b"mount --bind /mnt/settings /home/root/settings" in start[1]
     assert b"Restart=on-failure" in got["etc/systemd/system/x11-only.service.d/cdj-vm.conf"][1]
+    # The files the unit's Wi-Fi monitor leaves in /tmp, which the player waits for.
+    assert b"/tmp/ccode      JP\n" in got["usr/lib/cdj/wifi-state.tbl"][1]
+    assert b"/usr/lib/cdj/wifi-state.tbl" in start[1]
     for name, (_, data) in got.items():
         assert not any(p in name.encode() + data for p in (b"@PLAYER", b"@USB_", b"@BOARD")), name
     assert got["etc/cdj-standin.tbl"][1].decode() == image.sites.place(image.standin_table(

@@ -19,8 +19,8 @@ checkMixerData 0x2f759c and checkOtherData 0x2f6f4c. A key's name is the one
 the player's debug console gives its code (allinone_debug::button 0x21090).
 """
 
-from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, resolver
-from players.xdjrr.actions import JOG as RR_JOG, KNOBS, bits, deck_keys, level, mixer_channel
+from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, frame_bits, resolver
+from players.xdjrr.actions import JOG as RR_JOG, KNOBS, deck_keys, level, mixer_channel
 
 KEYS = TWO_DECK_KEYS
 
@@ -32,18 +32,18 @@ JOG = {**RR_JOG, "counts_per_turn": 1620, "nominal_period": 416.67}
 _D = DECODED
 ACTIONS = {a.name: a for a in [
     *deck_keys(JOG),
-    *bits("e0x0d", [("slip_mode", _D)]),
-    *bits("e0x0e", [None, ("direction_rev", _D)]),
-    *bits("s0x02", [(f"pad_{i}", _D) for i in range(1, 9)]),
-    *bits("s0x03", [("pad_mode_beat_jump", _D), ("pad_mode_slip_loop", _D), ("pad_mode_beat_loop", _D),
-                    ("pad_mode_hot_cue", _D), None, None, ("play_pause", CONFIRMED), ("cue", _D)]),
+    *frame_bits("e0x0d", [("slip_mode", _D)]),
+    *frame_bits("e0x0e", [None, ("direction_rev", _D)]),
+    *frame_bits("s0x02", [(f"pad_{i}", _D) for i in range(1, 9)]),
+    *frame_bits("s0x03", [("pad_mode_beat_jump", _D), ("pad_mode_slip_loop", _D), ("pad_mode_beat_loop", _D),
+                          ("pad_mode_hot_cue", _D), None, None, ("play_pause", CONFIRMED), ("cue", _D)]),
 
-    *bits("m0x5d", [None, None, None, None, ("rotary_push", CONFIRMED), ("load_2", CONFIRMED),
-                    ("load_1", CONFIRMED), ("tagtrack", _D)]),
+    *frame_bits("m0x5d", [None, None, None, None, ("rotary_push", CONFIRMED), ("load_2", CONFIRMED),
+                          ("load_1", CONFIRMED), ("tagtrack", _D)]),
     # TIME MODE: held, AUTO CUE on or off.
-    *bits("m0x5e", [("back", _D), None, None, None, None, ("quantize", _D), None, ("time_mode", _D)]),
-    *bits("m0x5f", [("menu_utility", _D), ("info", _D), ("taglist", _D), ("browse", _D),
-                    ("usb2", _D), ("usb1", CONFIRMED), ("midi", _D), ("rekordbox", _D)]),
+    *frame_bits("m0x5e", [("back", _D), None, None, None, None, ("quantize", _D), None, ("time_mode", _D)]),
+    *frame_bits("m0x5f", [("menu_utility", _D), ("info", _D), ("taglist", _D), ("browse", _D),
+                          ("usb2", _D), ("usb1", CONFIRMED), ("midi", _D), ("rekordbox", _D)]),
     # The first change after the player starts only seeds its reference.
     FrameEncoder("select_turn", "m0x54", _D),
 
@@ -56,9 +56,9 @@ ACTIONS = {a.name: a for a in [
     level("ch1_fader", "f0x0e"),
     level("ch2_fader", "f0x12"),
     level("crossfader", "f0x16"),
-    *bits("m0x59", [None, None, None, None, ("color_fx_filter", _D), ("color_fx_sweep", _D),
-                    ("color_fx_dub_echo", _D), ("color_fx_noise", _D)]),
-    *bits("m0x5b", [None, None, ("beat_fx_on", _D), ("beat_fx_tap", _D)]),
+    *frame_bits("m0x59", [None, None, None, None, ("color_fx_filter", _D), ("color_fx_sweep", _D),
+                          ("color_fx_dub_echo", _D), ("color_fx_noise", _D)]),
+    *frame_bits("m0x5b", [None, None, ("beat_fx_on", _D), ("beat_fx_tap", _D)]),
 ]}
 
 # The lamps go back to the EUP MCU in the player's TX frame, a 4-byte block a

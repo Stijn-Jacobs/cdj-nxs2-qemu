@@ -73,3 +73,18 @@ def test_a_package_keeps_its_path(fake_msys2):
     env = {"PATH": "C:/Windows"}
     assert host.with_qemu_dlls(env, packaged=True) == env
 
+
+def test_a_wav_the_player_left_open_gets_its_sizes(tmp_path):
+    import struct
+    import wave
+    path = tmp_path / "run.wav"
+    head = b"RIFF" + bytes(4) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 2, 44100, 176400, 4, 16) + b"data" + bytes(4)
+    path.write_bytes(head + bytes(4000) + b"\1\2")
+    host.finish_wav("wav,id=a,path=%s,mixing-engine=off" % path)
+    with wave.open(str(path)) as w:
+        assert (w.getnchannels(), w.getframerate(), w.getnframes()) == (2, 44100, 1000)
+    done = path.read_bytes()
+    host.finish_wav("wav,path=%s" % path)
+    assert path.read_bytes() == done
+    host.finish_wav("none")
+    host.finish_wav(None)

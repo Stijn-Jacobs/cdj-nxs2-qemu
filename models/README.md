@@ -56,14 +56,26 @@ and how the emulator runs it.
 | `MODEL_MAIN_BASE` | where the unpacked MAIN image starts in the main CPU's address space: 0x04000000 on the SH7763 players, which unpack it to DRAM; 0x08000000 on the SH7724 players, which run it in place |
 | `MODEL_RAM_SNAPSHOT` | the MAIN RAM region (address:length) `scripts/run/instrumented_batch.sh` snapshots unless SNAP names one; absent = no snapshot |
 | `MODEL_UPDATE_WINDOW_END` | where the player's updater stops erasing and programming the MAIN region of a public update (see `mods/modelfw.py`); absent while the updater has not been read |
-| `MODEL_FW_STEPS` | the `prepare_firmware.sh` steps to run, in order. `c400_decode` reads the CDJ-400's Intel HEX update itself: it writes the flash image `MODEL_MAIN_FLASH` names and the SDRAM and SRAM images its bootloader copies |
+| `MODEL_FW_RECIPE` | the recipe of `firmware/recipes.tbl` the install runs: `srec_upd` (S-record sections in a .UPD), `flat_update` (the update is the flash image), `intel_hex` (the ColdFire players: `c400_decode` reads the Intel HEX update itself and writes the flash image `MODEL_MAIN_FLASH` names and the SDRAM and SRAM images its bootloader copies), `linux_kernel` or `linux_rootfs` (from the Linux family.conf) |
+| `MODEL_MAIN_BOOT` (`images`) | the machine is given its images as properties instead of `-kernel` or flash: `MODEL_MAIN_IMAGES` lists them as `name=<file in the extract folder>`, put in `-M` before `MODEL_MAIN_MACHINE_OPTS`. A profile that boots this way needs no `MODEL_MAIN_SECTION`, `MODEL_MAIN_LZSS` or `MODEL_MAIN_BASE` |
+| `MODEL_WINDOW`, `MODEL_AUDIO`, `MODEL_SERIALS` | `no` for a board with no screen (it starts with `-display none -monitor none`) or no sound output; the number of serial ports the board has (the first is logged, the others are left unconnected) |
+| `MODEL_DSPS` | the DSPs the player's own board boots over an AIS link, one `<name> <image> c6747 ais=<chardev id> [spiwords=<n>]` row each: the launcher starts a c6747run (`CDJ_MIXER_DSP_RUNNER`) per row and gives the board a socket on its boot wire, on the ports after the player's link base (`CDJ_MCU_PORT`) |
+| `MODEL_FW_RECIPE` `xor_upd` | an update scrambled with a repeating XOR (the DJ mixers): `xor_sections` unscrambles it and writes each section as `sec<N>_<name>.bin` |
+| `MODEL_FW_PARTS` | the optional steps of the recipe this player has: `gui` (decode the display section), `display_flash`, `gui_assets`, `settings` (a settings sector and a whole flash image), `mcu` (the sub-MCUs' firmware) |
 | `MODEL_EXPECTED` | each output image and its SHA-256 |
+| `MODEL_SECTIONS` | how the `sections` step makes `extract/section<N>.bin`: `manifest` (default for a one-file update) splits the update at its manifest of section lengths; `files` (default for several files) takes each `MODEL_UPD` file as one section; `whole`: the one update file is the one section (a flat flash image, or a Linux player's encrypted container). The mod tools read MAIN from such an update as it is |
+| `MODEL_FW_PIN` | `exact` (default): only the update with `MODEL_UPD_SHA256` is installed, unless `--any-firmware`. `reference`: any official update that unpacks is installed, with a warning when it is not the pinned one (the Linux players, from their family.conf) |
+| `MODEL_FLASH_ID` | what the ColdFire players' flash ID at 0x08 starts with, which `c400_decode` checks (`PioneerCDJ400`) |
 | `MODEL_LAUNCH` | `rig` (default): the NXS2's two-board real-DSP rig, started by `rig.py`. `deck`: one MAIN emulator that draws the screen itself or runs its display board inside it, started by `deck.py`; the DSP warm-up and the MIDI controller relay are skipped for it. `vm`: a Linux player's virtual machine, started by `vm.py` |
 | `MODEL_MAIN_ARCH` | `sh4` (default): MAIN runs on `qemu-system-sh4`. `sh4eb`: a big-endian SH-2A MAIN, on the display board's `qemu-system-sh4eb`. `m68k`: a ColdFire MAIN (the CDJ-400), on `qemu-system-m68k` from `./build.sh m68k` |
 | `MODEL_MAIN_BOOT`, `MODEL_MAIN_FLASH` | `kernel` (default): the deck loads `main_unpacked.bin` with `-kernel`. `flash`: MAIN boots through the bootloader in the flash image `MODEL_MAIN_FLASH` names, attached as `-drive if=pflash`. The `make_flash` step writes the image under that name (default `flash.bin`) |
-| `MODEL_FLASH_SIZE` | the size of the flash image `make_flash` writes (default 0x800000) |
+| `MODEL_FLASH_SIZE` | the size of the flash image `make_flash` writes (default 0x800000). On a ColdFire player it is also the size of the flash the machine maps, and `c400_decode` cuts its image to it (default 0x200000) |
+| `MODEL_MAIN_MACHINE_OPTS` | properties of the MAIN machine, appended to `-M` (`k=v,k=v`). The ColdFire board takes `sdram-base`, `fpga-base`, `rx-words` and `tx-words` (the panel link's packet sizes in 16-bit words), `gpio-high` and `carriage-*` (position sensors the board holds or moves), `usb-chip=off` and `dsp-chip=off`, where a deck differs from the CDJ-400 |
+| `MODEL_MAIN_RAM` | MAIN's SDRAM size, as `-m` writes it (`8M`); absent = the machine's default |
+| `MODEL_MAIN_ICOUNT` | `-icount` options for MAIN (`shift=2,sleep=off`): MAIN's clock is then the instructions it has run, so a host that falls behind slows the whole board alike instead of letting its timers outrun its CPU; the board paces that clock to the host's. Absent = the host clock. `MAIN_ARGS` can still override it |
+| `MODEL_STICK` | `no` for a deck with no USB port: the launcher attaches no stick and does not ask for a USB image |
 | `MODEL_FLASH_FLAT_END` | the update is a flat flash image rather than S-records: `make_flash` lays its first bytes up to this offset at flash 0, where the player's updater stops programming. The profile's steps leave out `make_settings` for a player with no settings sector in the image |
-| `MODEL_CONTAINER` | the module of `scripts/firmware/` that reads and writes an update that is not S-record sections (see `container()` in `mods/modelfw.py`); the update file is then its one section. `flat_update`: the update is the flash image itself (CDJ-850, CDJ-350). For a Linux player, the module of `linux/unpack/` that decrypts the update: `luks1_iso` (the RK3399 players), `aescbc_sector_iso` (the i.MX6 players) |
+| `MODEL_CONTAINER` | the module that reads (and for the mod tools writes) an update that is not S-record sections, one of those `firmware/containers.py` lists; the update file is then its one section (`MODEL_SECTIONS=whole`). `flat_update`: the update is the flash image itself (CDJ-850, CDJ-350). For a Linux player, the module of `linux/unpack/` that decrypts the update: `luks1_iso` (the RK3399 players), `aescbc_sector_iso` (the i.MX6 players) |
 | `MODEL_BOOT_SHA256` | with `MODEL_CONTAINER=flat_update`: the SHA-256 of the stock bootloader (flash 0x0-0x40000), which the mod tools refuse to change |
 | `MODEL_BUILD` | the `build.sh` emulator phases setup builds for the player: `main display dsp` for a `rig` model, `main` for a `deck` model when absent; `display` for an SH-2A MAIN, `m68k` for a ColdFire one |
 | `MODEL_DISPLAY_UPD` | the update file the display board loads (a `deck` model only); the install keeps a copy as `display.upd` beside the main images |
@@ -74,6 +86,7 @@ and how the emulator runs it.
 | `MODEL_DSP_GEN_ARGS` | generator options that model's DSP program needs, added to the common set in `build_dsp_module.sh` |
 | `MODEL_DSP_SUPPLEMENT_ARGS` | generator options for the optional second module, `m.extra.so`, that `build_dsp_module.sh` installs beside `m.so` when run with `DSP_SUPPLEMENT=1` (`scripts/build/build_dsp_supplement.sh`) |
 | `MODEL_DSP_LEFTOVER_ARGS` | generator options for an `m.extra.so` that `build_dsp_module.sh` always builds for this model, from the code the training play still interpreted with `m.so` loaded |
+| `MODEL_MIXER_DSP_HORIZON` | `-horizon` of the mixer DSP runner (c6747run): `off` (the runner's default), `shadow` or `on`; `CDJ_MIXER_DSP_HORIZON` overrides it |
 | `MODEL_MIXER_DSP_GEN_ARGS` | the generator's complete option list for the module of an all-in-one player's mixer DSP (the `MODEL_MCU` row with a `dsp=` mark), which `scripts/build/build_mixer_dsp_module.sh` builds from a profile of the mixer chain and installs as `curated-<model>-mixer`; `CDJ_MIXER_DSP=1` loads it |
 | `MODEL_RIG_ENV` | a `rig` model: `NAME=value` words the rig exports unless the caller already set them (the knobs whose NXS2 addresses do not hold in that model's MAIN) |
 | `MODEL_APP_FACE` | a model the virtual deck app can draw: the face file `players/<name>/face.json`. A model other than a `rig` one supports `app` only with a face |
@@ -83,6 +96,7 @@ and how the emulator runs it.
 | `MODEL_IDLE_LIT` | a Linux player only: `<x> <y>` of a pixel that only the settled screen lights, for a player whose loading screen stays unchanged long enough to pass for it |
 | `MODEL_PROFILE_STEPS` | steps of the same kind that a one-window player's profiling play runs as it starts playing (`scripts/run/play_deck.py`), so the DSP module also learns the code that path runs, such as MASTER TEMPO |
 | `MODEL_LISTED` | `no` keeps a player out of the README's tables and the platforms page while it is not ready to be named |
+| `MODEL_SNAPSHOT_DEFAULT` | `no` when a start only uses a saved start if `SNAPSHOT=` asks for it |
 | `MODEL_SNAPSHOT` | `no` when a saved point of this player would be incomplete; `SNAPSHOT=` is then refused |
 
 A Linux player (`MODEL_PLATFORM=linux`) also reads its family's
@@ -95,6 +109,7 @@ overrides.
 | `MODEL_KEY` | `none` (default) or `byok`: the update is encrypted, and setup asks for the key file from the user's own player (`--key`). The key is read while the update is unpacked and is not copied or stored |
 | `MODEL_LINUX_KERNEL` | where the vendor kernel is in the decrypted update, `<file in the image>:<file in that tar.gz>`, or `<image in the image>:<file in it>:<file in that tar.gz>` for an update that carries the player's image inside its own (the CDJ-3000), or just `<file in the image>` for a FIT image holding the kernel and its initramfs (the CDJ-1500X); the `decrypt` step takes it out and `kernel_payload` takes its initramfs and configuration from it. For the `bootlogo` step, a uImage: `<file in the image>`, whose boot logo becomes `extract/bootlogo.ppm`, shown on the screen while the guest boots |
 | `MODEL_LINUX_ROOTFS` | for a player whose update holds its root file system instead of a kernel: the `rootfs` step's parts, each `<file in the image>:<directory>`, a cramfs image (`.cramfs`), a squashfs image (`.sfs`) or a tar.gz, unpacked in order into `extract/initramfs.cpio` |
+| `MODEL_MODELINE` | the panel's X mode line after its name: `<dot clock MHz> <horizontal: active, sync start, sync end, total> <vertical: the same> <sync polarities>`; default the 1280x800 CVT line the RK3399 family's players share |
 | `MODEL_GUEST_ARCH` | `arm64` or `arm` (32-bit, soft-float userland): the QEMU, machine, guest kernel and stand-in build the player runs on |
 | `MODEL_GUEST_MEM`, `MODEL_GUEST_SMP` | the virtual machine's memory (`-m`) and CPUs (`-smp`) |
 | `MODEL_PLAYER`, `MODEL_PLAYER_UNIT` | the player program in the root file system, with its arguments, and for a systemd player the unit that starts it; the overlay replaces that unit's start command |
@@ -115,8 +130,8 @@ An SH player:
 
 1. Write `models/<id>.conf`. Pin `MODEL_EXPECTED` from a first run of
    `scripts/firmware/prepare_firmware.sh --model <id> <update> <outdir>`.
-2. Add its MAIN machine under `hw/cdj/boards/<board>/`, describing the board
-   with a `CdjBoardDesc` (`hw/cdj/common/cdj_common.h`), and give it a
+2. Add its MAIN machine under `hw/dj/boards/<board>/`, describing the board
+   with a `CdjBoardDesc` (`hw/dj/common/cdj_common.h`), and give it a
    Kconfig entry that selects `CDJ_COMMON`.
 3. Boot it with `CDJ_MODEL=<id> scripts/run/boot_main.sh <tag>`; its log lists
    every region the firmware touches that the board does not model yet.

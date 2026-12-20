@@ -7,6 +7,8 @@ name: linux-lane
 
 on:
   push:
+    # A bench branch only runs the release check it was pushed for.
+    branches-ignore: ["bench/**"]
     paths:
       - "linux/**"
       - "scripts/build/build_main.sh"

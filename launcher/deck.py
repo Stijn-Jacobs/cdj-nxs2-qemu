@@ -7,11 +7,15 @@ board, no DSP rig and no relay. Two decks are two such processes, each with
 its own log, panel key port (the first deck's plus one), MAC and VNC screen,
 sharing the USB stick, the DSP module and the Pro DJ Link segment.
 
-SNAPSHOT=<point> (idle or loaded) starts the deck from that saved point; when
-it is not saved yet the deck boots as usual and scripts/run/snapshot_deck.py
-drives it there and saves it (the profile's MODEL_IDLE_S and MODEL_LOAD_STEPS);
-with two decks only the first one does, the second boots plain.
-Points are cached per build, firmware, medium and MAIN_ARGS (snapshot.py).
+A deck starts from its saved ready screen: the first start with a given build,
+firmware, stick and settings boots as usual and scripts/run/snapshot_deck.py
+saves the 'idle' point once the screen shows the deck ready (players/<id>/
+screen.json "ready", else after MODEL_IDLE_S); every later start restores it.
+SNAPSHOT=loaded saves and restores the first track loaded instead (the
+profile's MODEL_LOAD_STEPS). CDJ_COLD=1 (or SNAPSHOT=none) boots cold. With
+two decks both boot plain, as each holds its own identity.
+Points are cached per build, firmware, medium, MAIN_ARGS and guest-shaping
+knobs (snapshot.py), which also drops a player's older ones.
 """
 
 import os
@@ -21,7 +25,7 @@ import socket
 import subprocess
 import time
 
-from . import chain, dsp_module, host, model, mods, sites, snapshot
+from . import chain, dsp_module, host, mixer_dsp, model, mods, sites, snapshot
 from .boot_deck import _monsock, window_display
 from .chain import nonempty, say, warn_banner
 from .layout import Layout
@@ -77,6 +81,11 @@ def main_qemu(lay, env, m):
         return host.native(env["MAIN_QEMU"])
     if m.main_is_m68k:
         return os.path.join(m68k_build_tree(env), "qemu-system-m68k" + host.exe_suffix())
+    if m.main_arch == "aarch64":
+        # The tree ./build.sh vm makes, beside the SH emulators'.
+        build = env.get("QEMU_VM_BUILD") or ("/c/qemu-build-mingw-vm" if host.is_windows()
+                                             else os.path.join(host.home(), "qemu-build-vm"))
+        return os.path.join(host.native(build), "qemu-system-aarch64" + host.exe_suffix())
     # The trees build_windows.sh and build.sh make.
     knob, win, unix = (("QEMU_EB_BUILD", "/c/qemu-build-mingw-eb", "qemu-build-eb") if m.main_is_eb
                        else ("QEMU_BUILD", "/c/qemu-build-mingw", "qemu-build"))
@@ -194,10 +203,19 @@ def serial_log(lay, env, tag):
     return nonempty(env, "CDJ_SERIAL_LOG", os.path.join(lay.logs, tag + ".log"))
 
 
-def command(lay, m, env, n=1, main=None):
+def machine_option(folder, m):
+    """-M of a machine that is given its images as properties: the machine,
+    one name=<image> for each MODEL_MAIN_IMAGES entry, then MODEL_MAIN_MACHINE_OPTS."""
+    images = ["%s=%s" % (name, host.native(os.path.join(folder, file))) for name, file in m.main_images]
+    return ",".join([m.main_machine] + images + [p for p in m.main_machine_opts.split(",") if p])
+
+
+def command(lay, m, env, n=1, main=None, extra=()):
     """(argv, env) of deck n's QEMU. The stick is a snapshot, so the
     firmware's writes to it never reach the image. `main` runs another MAIN
-    image in place of the installed one, with the sites found in it."""
+    image in place of the installed one, with the sites found in it; `extra`
+    is more QEMU options, the boot wires of the board's own DSPs
+    (mixer_dsp.board_dsps)."""
     tag = deck_tag(m, n)
     folder = model.extract_dir(lay, m)
     env = host.with_qemu_dlls(dict(env), lay.packaged)
@@ -214,7 +232,10 @@ def command(lay, m, env, n=1, main=None):
         env["CDJ_M16C_GUI"] = host.native(os.path.join(folder, m.display_flash))
     first_key_port = int(nonempty(env, "CDJ_PANEL_KEYSOCK", str(free_udp_block(PANEL_KEY_PORT))))
     env["CDJ_PANEL_KEYSOCK"] = str(first_key_port + n - 1)
-    if m.boots_flash:
+    if m.boots_images:
+        image = os.path.join(folder, dict(m.main_images)["main"])
+        boot = []
+    elif m.boots_flash:
         image, snap = patched_flash(lay, m, env, main or os.path.join(folder, m.main_flash), tag)
         boot = ["-drive", "if=pflash,format=raw,file=%s,snapshot=%s" % (host.native(image), snap)]
     else:
@@ -222,18 +243,26 @@ def command(lay, m, env, n=1, main=None):
         boot = ["-kernel", host.native(image)]
     # point_dir() keys a saved point by it.
     env["MAIN_IMAGE"] = host.native(image)
-    argv = [main_qemu(lay, env, m), "-M", m.main_machine, "-name", m.title if n == 1 else "%s %d" % (m.title, n)] + boot + [
-            "-serial", "file:" + host.native(serial_log(lay, env, tag)),
-            "-drive", "if=none,id=usbstk,file=%s,format=raw,snapshot=on" % host.native(stick_image(lay, env)),
-            "-device", "usb-storage,drive=usbstk,port=1"]
-    notes = []
-    display = window_display(deck_display(nonempty(env, "GUI_DISPLAY", "gtk"), n), m.id, notes)
-    for _level, text in notes:
-        say(text)
-    # The window has an absolute pointer (so the host never grabs the mouse),
-    # and QEMU then hides the host cursor over it unless show-cursor is on.
-    argv += ["-display", display]
-    if nonempty(env, "NOSOUND", "0") != "1":
+    machine = machine_option(folder, m) if m.boots_images else m.machine_arg
+    argv = [main_qemu(lay, env, m), "-M", machine, "-name", m.title if n == 1 else "%s %d" % (m.title, n)] + boot + [
+            "-serial", "file:" + host.native(serial_log(lay, env, tag))]
+    argv += ["-serial", "null"] * (m.serials - 1)
+    if m.main_ram:
+        argv += ["-m", m.main_ram]
+    if m.has_stick:
+        argv += ["-drive", "if=none,id=usbstk,file=%s,format=raw,snapshot=on" % host.native(stick_image(lay, env)),
+                 "-device", "usb-storage,drive=usbstk,port=1"]
+    if m.has_window:
+        notes = []
+        display = window_display(deck_display(nonempty(env, "GUI_DISPLAY", "gtk"), n), m.id, notes)
+        for _level, text in notes:
+            say(text)
+        # The window has an absolute pointer (so the host never grabs the mouse),
+        # and QEMU then hides the host cursor over it unless show-cursor is on.
+        argv += ["-display", display]
+    else:
+        argv += ["-display", "none", "-monitor", "none"]
+    if m.has_audio and nonempty(env, "NOSOUND", "0") != "1":
         # The same ring, prefill and latency cap (ms) as the NXS2's rig.
         env["CDJ_DSP_AUDIO"] = nonempty(env, "CDJ_DSP_AUDIO", "1:3000:150:450")
         argv += ["-audio", nonempty(env, "AUDIODEV", default_audiodev())]
@@ -249,6 +278,7 @@ def command(lay, m, env, n=1, main=None):
         own_mac = found.get("own_mac")
         if own_mac is not None:
             chain.hold_wire_mac(env, own_mac)
+    argv += list(extra)
     argv += shlex.split(env.get("MAIN_ARGS", ""))
     return argv, env
 
@@ -256,12 +286,14 @@ def command(lay, m, env, n=1, main=None):
 def point_dir(tmp, argv, env, media, point, left_out=()):
     """Where a deck started with (argv, env) from command() keeps a saved
     point: keyed by its QEMU, MAIN and display images, stick, DSP module,
-    MAIN_ARGS and sound device, and the knobs of command() a caller left out."""
+    MAIN_ARGS, sound device and the guest-shaping knobs, and the knobs of
+    command() a caller left out."""
     files = [argv[0], env["MAIN_IMAGE"]] + [env[k] for k in ("CDJ_BF531_UPD", "CDJ_M16C_GUI") if k in env] + [media]
     # The sound device and the DSP module shape the machine as well.
     files += dsp_module.chain_files(env)
-    audio = argv[argv.index("-audio") + 1] if "-audio" in argv else ""
-    options = env.get("MAIN_ARGS", "") + " " + audio + "".join(" -" + k for k in sorted(left_out))
+    audio = snapshot.machine_audio(argv[argv.index("-audio") + 1]) if "-audio" in argv else ""
+    options = (env.get("MAIN_ARGS", "") + " " + audio + " " + snapshot.knobs(env)
+               + "".join(" -" + k for k in sorted(left_out)))
     return os.path.join(snapshot.root(tmp, files, options), point)
 
 
@@ -269,7 +301,8 @@ def plan_snapshot(lay, m, argv, env, n=1):
     """Adds what SNAPSHOT asks for to argv. Returns the argv of the driver that
     reaches and saves the point, or None when there is nothing to save. Only
     deck 1 saves it: two decks would write the same files."""
-    point = env.get("SNAPSHOT", "")
+    asked = bool(env.get("SNAPSHOT")) and not snapshot.cold(env)
+    point = snapshot.default_point(env, m)
     if not point:
         return None
     if point not in snapshot.POINTS:
@@ -278,17 +311,25 @@ def plan_snapshot(lay, m, argv, env, n=1):
         raise SystemExit("SNAPSHOT: a saved point of the %s would come back without its display" % m.title)
     if not (m.idle_s and m.load_steps):
         raise SystemExit("SNAPSHOT: models/%s.conf sets no MODEL_IDLE_S and MODEL_LOAD_STEPS to reach a point" % m.id)
-    where = point_dir(lay.tmp, argv, env, stick_image(lay, env), point)
+    try:
+        where = point_dir(lay.tmp, argv, env, stick_image(lay, env), point)
+    except FileNotFoundError as e:
+        if asked:
+            raise
+        say("no saved start: %s is not there yet" % e.filename)
+        env["SNAPSHOT"] = ""
+        return None
     if snapshot.saved(where, ("main.vm",)):
         argv += snapshot.restore_args(where)
         say("starting from the saved '%s' point %s" % (point, host.native(where)))
         return None
     if n > 1:
         return None
+    env["SNAPSHOT_ROOT"] = host.native(os.path.dirname(where))
     mon = "%s/cdj-deck-%s-mon.sock" % (lay.tmp, m.id)
     argv += ["-monitor", _monsock(lay).spec(mon)] + snapshot.SAVE_ARGS
-    env.update({"MODEL_IDLE_S": m.idle_s, "MODEL_LOAD_STEPS": m.load_steps})
-    say("no saved '%s' point yet: the deck boots and saves it on the way" % point)
+    env.update({"MODEL_IDLE_S": m.idle_s, "MODEL_LOAD_STEPS": m.load_steps, "MODEL_READY": snapshot.ready_spec(m.id)})
+    say("no saved '%s' point for this build, firmware and knobs yet: the deck boots and saves it on the way" % point)
     return host.python_argv() + [os.path.join(lay.run, "snapshot_deck.py"), "--reach", point, mon, where]
 
 
@@ -303,12 +344,17 @@ def start(m, env, dry, app_cmd=(), decks=1):
         chain.err("missing firmware images: %s -- run ./setup.sh --model %s --firmware <the update file>"
                   % (" ".join(missing), m.id))
         return 1
-    if not os.path.isfile(lay.usb_image):
+    if m.has_stick and not os.path.isfile(lay.usb_image):
         chain.err("no USB image yet -- run ./setup.sh --music <your rekordbox USB folder>")
         return 1
     if decks > 1 and not env.get("CDJ_PANEL_KEYSOCK"):
         env = dict(env, CDJ_PANEL_KEYSOCK=str(free_udp_block(PANEL_KEY_PORT, decks)))
-    runs = [command(lay, m, env, n) for n in range(1, decks + 1)]
+    if decks > 1:
+        # Linked decks each hold their own identity (MAC, player number); one
+        # saved start would give every deck the first one's.
+        env = dict(env, SNAPSHOT=env.get("SNAPSHOT") or "none")
+    dsp_args, dsp_runners = mixer_dsp.board_dsps(m, model.extract_dir(lay, m), lay.logs, env)
+    runs = [command(lay, m, env, n, extra=dsp_args) for n in range(1, decks + 1)]
     reach = plan_snapshot(lay, m, runs[0][0], runs[0][1])
     for n, (argv, deck_env) in enumerate(runs[1:], 2):
         plan_snapshot(lay, m, argv, deck_env, n)
@@ -319,6 +365,8 @@ def start(m, env, dry, app_cmd=(), decks=1):
     if dry:
         knobs = ["CDJ_ATA", "CDJ_BF531_UPD", "CDJ_M16C_GUI", "CDJ_PANEL_KEYSOCK", "CDJ_DSP_AUDIO", "CDJ_C6747_IDLE",
                  "CDJ_C6727_IDLE", "CDJ_C6727_CREG9", "C66X_IDLE_ISR_FAST", "C66X_JIT", "CDJ_ETHER_MAC", "CDJ_MPOKE"]
+        for name, argv in dsp_runners:
+            say("would run:  %s" % " ".join(shlex.quote(a) for a in argv))
         for argv, deck_env in runs:
             say("would run:  %s %s" % (" ".join("%s=%s" % (k, deck_env[k]) for k in knobs if k in deck_env),
                                        " ".join(shlex.quote(a) for a in argv)))
@@ -326,6 +374,10 @@ def start(m, env, dry, app_cmd=(), decks=1):
             say("with:       GUI_DISPLAY=%s, then %s" % (env["GUI_DISPLAY"], " ".join(shlex.quote(a) for a in app_cmd)))
         return 0
     os.makedirs(lay.logs, exist_ok=True)
+    if reach:
+        gone = snapshot.claim(runs[0][1]["SNAPSHOT_ROOT"], m.id)
+        if gone:
+            say("%d older saved starts of the %s (other build, firmware or knobs) removed" % (gone, m.title))
     say("the first boot takes a minute; close the window or press Ctrl-C to stop.")
     dhcp = None
     if env.get("DJLINK") == "1":
@@ -336,6 +388,10 @@ def start(m, env, dry, app_cmd=(), decks=1):
                                                           runs[0][1]["GROUP"]], stdout=log, stderr=subprocess.STDOUT)
     qemus = [subprocess.Popen(argv, env=deck_env) for argv, deck_env in runs]
     driver = subprocess.Popen(reach, env=runs[0][1]) if reach else None
+    dsps = []
+    for name, argv in dsp_runners:
+        with open(os.path.join(lay.logs, "%s-%s.log" % (m.id, name)), "wb") as log:
+            dsps.append(subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env))
     window = subprocess.Popen(app_cmd, env=runs[0][1]) if app_cmd else None
     try:
         while any(q.poll() is None for q in qemus) and not (window and window.poll() is not None):
@@ -346,7 +402,7 @@ def start(m, env, dry, app_cmd=(), decks=1):
         if q.poll() is None:
             q.terminate()
         q.wait()
-    for helper in (driver, dhcp, window):
+    for helper in (driver, dhcp, window, *dsps):
         if helper:
             helper.terminate()
     say("stopped.")

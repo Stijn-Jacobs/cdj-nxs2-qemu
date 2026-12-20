@@ -57,7 +57,7 @@ struct StandinDev {
     int mcu, controls;
     uint8_t controls_sent[STANDIN_FRAME_MAX];
     time_t controls_at;
-    int touch[2], touch_step;   /* where the frame carries the touch panel's x and y, 0 for none */
+    int touch[2], touch_step, touch_be;   /* where the frame carries the touch panel's x and y, 0 for none */
     uint16_t finger[2];         /* the counts it carries now */
     int touched;
     pthread_t mcu_thread;       /* runs from the player's first TX frame, mcu_len then set */

@@ -4,7 +4,7 @@ fields: one count per pulse period of virtual time while the platter moves,
 500 * ms / P, whatever the key socket writes at the counter's own bytes.
 
 The reply builder and the key-line parser are cut out of
-hw/cdj/common/cdj_pnl_link.c and compiled with stubs, then fed key lines and
+hw/dj/common/cdj_pnl_link.c and compiled with stubs, then fed key lines and
 reply times. Skips when there is no C compiler."""
 import os
 import shutil
@@ -94,9 +94,9 @@ def link(tmp_path_factory):
     cc = os.environ.get("CC") or shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
     if not cc:
         pytest.skip("no C compiler")
-    with open(path("hw", "cdj", "common", "cdj_pnl_link.h"), encoding="utf-8") as fh:
+    with open(path("hw", "dj", "common", "cdj_pnl_link.h"), encoding="utf-8") as fh:
         header = between(fh.read(), "typedef struct CdjPnlLinkState", "/*\n * Maps the panel")
-    with open(path("hw", "cdj", "common", "cdj_pnl_link.c"), encoding="utf-8") as fh:
+    with open(path("hw", "dj", "common", "cdj_pnl_link.c"), encoding="utf-8") as fh:
         src = fh.read()
     cut = (between(src, "typedef struct CdjPnlLinkPress", "void cdj_pnl_link_press")
            + between(src, "/* One live key line", "/* Live presses from the key socket")

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """How a transfer on the NXS2's MAIN <-> display link ends on each board.
 
-The DMA models are cut out of hw/cdj/sh7269/sh7269_dmac.c with the display's
-link in hw/cdj/boards/nxs2/sh7269_dmalink.c (the display's DMAC and what
+The DMA models are cut out of hw/dj/sh7269/sh7269_dmac.c with the display's
+link in hw/dj/boards/nxs2/sh7269_dmalink.c (the display's DMAC and what
 the link adds to it) and dma1_link.c (MAIN's DMA1, with its state from
 cdj.h) and compiled with stubs for the guest memory, the socket, the timers
 and the virtual clock. A script of register writes and clock steps drives
@@ -317,7 +317,7 @@ def between(src, start, end):
 
 
 def source(*parts):
-    with open(path("hw", "cdj", "boards", "nxs2", *parts), encoding="utf-8") as fh:
+    with open(path("hw", "dj", "boards", "nxs2", *parts), encoding="utf-8") as fh:
         return fh.read()
 
 
@@ -383,7 +383,7 @@ def build(tmp_path_factory, name, program):
     env.update(TMP=str(d), TEMP=str(d), TMPDIR=str(d))
     # A MinGW gcc found late on PATH loads the wrong runtime DLLs and fails silently.
     env["PATH"] = os.path.dirname(os.path.abspath(cc)) + os.pathsep + env.get("PATH", "")
-    r = subprocess.run([cc, "-pipe", "-std=gnu11", "-O1", "-I", path("hw", "cdj", "boards", "nxs2"),
+    r = subprocess.run([cc, "-pipe", "-std=gnu11", "-O1", "-I", path("hw", "dj", "boards", "nxs2"),
                         str(prog), "-o", str(exe)], capture_output=True, text=True, env=env)
     if r.returncode:
         if sys.platform == "win32" and "error" not in r.stderr:

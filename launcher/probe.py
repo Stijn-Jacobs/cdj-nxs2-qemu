@@ -43,14 +43,14 @@ import os
 import random
 import re
 import shutil
-import socket
 import string
 import subprocess
 import sys
 import threading
 import time
 
-from . import chain, host, screen, wavcheck
+from . import chain, host, ppm, screen, snapshot, wavcheck
+from .qmp import Qmp
 from . import model as cdj_model
 from .layout import Layout
 
@@ -162,22 +162,13 @@ def stop_after(p, t0, budget, tag):
 # FAIL ends the sequence, since every later step starts from the state the
 # one before it left.
 
-PPM_HEAD = re.compile(rb"P6\s+(\d+)\s+(\d+)\s+\d+\s")
-
-
 def read_ppm(path):
     """(width, height, RGB bytes) of a binary PPM, None when it is not one."""
     try:
         with open(path, "rb") as f:
-            data = f.read()
+            return ppm.parse(f.read())
     except OSError:
         return None
-    m = PPM_HEAD.match(data)
-    if not m:
-        return None
-    w, h = int(m.group(1)), int(m.group(2))
-    px = data[m.end():]
-    return (w, h, px) if len(px) >= w * h * 3 else None
 
 
 def marker_column(img, box, lit=False):
@@ -243,8 +234,11 @@ STEP_DEFAULTS = {
     "jog_s": 2.0,       # a "jog" control turns the platter this long
     "near_px": 6,       # "near": the playhead came within this many pixels of the mark
     "rate_ratio": 1.3,  # "faster" / "slower": the playhead's speed against its speed before the steps
+    "slow": 1,          # how many times longer than a real-time deck a step may take: a deck without its
+                        # DSP module runs the track at a fraction of real time (SLOW_NO_MODULE)
     "blink": False,     # the playhead blinks: a look that does not show it says nothing about where it is
 }
+SLOW_NO_MODULE = 2.5    # slow: a DSP program run without its module plays at 0.4 to 0.7 of real time on a CI runner
 CONDITIONS = ("moves", "stops", "returns", "back", "changes", "restores", "faster", "slower", "near")
 
 
@@ -356,7 +350,7 @@ def run_functions(steps, look, act, knobs, now=time.time, nap=time.sleep):
                 first = o
             elif o["x"] >= first["x"] + q0["move_px"] and o["t"] > first["t"]:
                 break
-        if now() - t0 > q0["within_s"]:
+        if now() - t0 > q0["within_s"] * q0["slow"]:
             return [{"step": "playing", "result": "FAIL", "s": round(now() - t0, 1),
                      "detail": "the playhead did not move before the first step (x %s)" % (o["x"] if o else "none")}] + [
                 {"step": s["name"], "result": "not run", "s": 0, "detail": ""} for s in steps]
@@ -368,7 +362,14 @@ def run_functions(steps, look, act, knobs, now=time.time, nap=time.sleep):
         q["rate"] = rate
         q["window_s"] = max(q["still_s"], (q["tol_px"] + q["move_px"]) / rate)
         # A deck far below real time (no DSP module) needs longer to show anything.
-        bound = max(q["within_s"], 3 * q["window_s"])
+        bound = max(q["within_s"] * q["slow"], 3 * q["window_s"])
+        if n and "jog" in steps[n - 1] and hasattr(act, "settle"):
+            # The turn ran on while the last step's condition was being met: the next step starts
+            # from where the platter left the playhead, not from the look that met it.
+            act.settle()
+            o = look()
+            if o:
+                before = o
         t = now()
         absent = step["name"] in knobs.get("without", ())
         if not absent:
@@ -469,6 +470,7 @@ def actor(m, send, fn):
             thread = threading.Thread(target=turn_jog, args=(platter[0], send, step["jog"], seconds, stop), daemon=True)
             turning.append((thread, stop))
             thread.start()
+    act.settle = stop_turn
     return act
 
 
@@ -601,7 +603,7 @@ def rig_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, functi
     with open(os.path.join(rundir, "rig.log"), "wb") as log:
         p = chain.start_script("rig", [tag, nframes + extra], env, stdout=log)
         if functions:
-            facts.update(rig_functions(m, deck, p, film, nframes, functions, t0, t0 + budget))
+            facts.update(rig_functions(m, deck, p, film, nframes, functions, t0, t0 + budget, facts))
         if app:
             try:
                 facts.update(rig_app(m, deck, p, film, nframes, app, functions, facts, t0, t0 + budget))
@@ -614,6 +616,7 @@ def rig_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, functi
     txt = os.path.join(lay.tmp, "run-%s.txt" % deck)
     driver = open(txt, encoding="utf-8", errors="replace").read() if os.path.isfile(txt) else ""
     facts["title_bar_loaded"] = "VERDICT LOADED" in driver
+    facts["from_snapshot"] = "started from the saved" in driver
     main_log = os.path.join(lay.tmp, "bridge-main-%s.log" % deck)
     errors = log_errors(main_log)
     for name in (txt, main_log):
@@ -631,7 +634,7 @@ def functions_budget(fn):
     return 2 * (each + sum(s.get("within_s", each) + 2 for s in fn["steps"]))
 
 
-def rig_functions(m, deck, p, film, nframes, fn, t0, deadline):
+def rig_functions(m, deck, p, film, nframes, fn, t0, deadline, facts):
     """The steps on a rig deck, once its film has its nframes: the screen is
     the film's newest frame, the controls go to the deck's panel key socket."""
     while len(film()) <= nframes and p.poll() is None and time.time() < deadline and not chain.stop_requested():
@@ -648,7 +651,8 @@ def rig_functions(m, deck, p, film, nframes, fn, t0, deadline):
         seen.add(frames[-1])
         return observe(frames[-1], view, os.path.getmtime(frames[-1]))
     t = time.time()
-    steps = run_functions(fn["steps"], look, actor(m, panel_sender("/tmp/cdj-panel-keys-%s.sock" % deck), fn), fn)
+    knobs = fn if facts["dsp_module"] else dict(fn, slow=SLOW_NO_MODULE)
+    steps = run_functions(fn["steps"], look, actor(m, panel_sender("/tmp/cdj-panel-keys-%s.sock" % deck), fn), knobs)
     return {"functions": steps, "functions_s": round(time.time() - t, 1), "sound_until_s": round(t - t0, 1)}
 
 
@@ -696,6 +700,10 @@ LOAD_WAIT_S = 90
 # host has held that screen for over ten times the idle. A screen that stays
 # the same for READY_STILL times the idle is a deck that is not coming up.
 READY_LIMIT = 30
+
+# How long a start that saves its ready screen waits for the save before it
+# presses the load keys.
+SAVE_WAIT_S = 240
 READY_STILL = 15
 
 
@@ -759,10 +767,9 @@ def ppm_size(path):
     """(width, height) from a binary PPM's header, None when it is not one."""
     try:
         with open(path, "rb") as f:
-            m = PPM_HEAD.match(f.read(64))
+            return ppm.size(f.read(64))
     except OSError:
         return None
-    return (int(m.group(1)), int(m.group(2))) if m else None
 
 
 def qemu_fate(q, log_path):
@@ -790,7 +797,7 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
     <rundir>/audio.wav. Returns (frames, run facts, error lines, cleanup)."""
     from . import deck as cdj_deck, vm
     monsock, steps = _scripts(lay)
-    env = dict(os.environ, CDJ_MODEL=m.id, GUI_DISPLAY="none", CDJ_REPORT="1", SNAPSHOT="",
+    env = dict(os.environ, CDJ_MODEL=m.id, GUI_DISPLAY="none", CDJ_REPORT="1",
                MEDIA_IMG_SRC=host.native(img),
                AUDIODEV="driver=wav,path=%s" % host.native(os.path.join(rundir, "audio.wav")))
     # Its own panel key port: a deck another check started beside this one
@@ -798,7 +805,7 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
     env.setdefault("CDJ_PANEL_KEYSOCK", str(cdj_deck.free_udp_block(
         cdj_deck.PANEL_KEY_PORT - random.randrange(0, 1000, 8))))
     # Likewise its own MCU link ports, below the defaults.
-    env.setdefault("CDJ_MCU_PORT", str(host.pick_tcp_port(vm.MCU_PORT - random.randrange(0, 1000, 8))))
+    env.setdefault("CDJ_MCU_PORT", str(host.pick_tcp_port(vm.MCU_PORT - random.randrange(0, 1000, 64))))
     # And its own serial log: the QEMU of the run before can still hold the
     # shared one for a moment after it quits, and this one then exits at once.
     serial = os.path.join(rundir, "serial.log")
@@ -806,6 +813,8 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
     if app:
         app.prepare(env)
     argv, env = cdj_deck.command(lay, m, env)
+    # The deck starts from its saved ready screen; the first run boots and saves it.
+    reach = cdj_deck.plan_snapshot(lay, m, argv, env)
     size = (screen.load(m.id) or {}).get("size")
     if m.has_dsp_module and not env.get("C66X_JIT"):
         chain.err("[%s] no DSP module for the %s: it will run far below real time" % (deck, m.title))
@@ -820,6 +829,12 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
     t0 = time.time()
     with open(os.path.join(rundir, "qemu.log"), "wb") as log:
         q = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env)
+    facts["from_snapshot"] = bool(env.get("SNAPSHOT")) and reach is None
+    saver = None
+    if reach:
+        snapshot.claim(env["SNAPSHOT_ROOT"], m.id)
+        with open(os.path.join(rundir, "save.log"), "wb") as log:
+            saver = subprocess.Popen(reach, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env)
     n = [0]
 
     def shot():
@@ -868,6 +883,12 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
             facts["ready_s"] = ready
         else:
             chain.sleep(idle)
+        if saver:
+            # The keys wait for the save: a state saved after them would hold them half done.
+            try:
+                saver.wait(timeout=SAVE_WAIT_S)
+            except subprocess.TimeoutExpired:
+                facts["note"] = "the saved start was not written in %d s" % SAVE_WAIT_S
         # A key pressed before the deck takes keys is lost, and the deck then
         # sits on its empty "Not Loaded." view: press the steps once more.
         loaded = None
@@ -899,8 +920,9 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
                 return observe(path, view, time.time()) if path else None
             t = time.time()
             facts["sound_until_s"] = round(t - t0, 1)
+            knobs = dict(functions, slow=SLOW_NO_MODULE) if not facts["dsp_module"] else functions
             facts["functions"] = run_functions(functions["steps"], look,
-                                               actor(m, panel_sender(env["CDJ_PANEL_KEYSOCK"]), functions), functions)
+                                               actor(m, panel_sender(env["CDJ_PANEL_KEYSOCK"]), functions), knobs)
             facts["functions_s"] = round(time.time() - t, 1)
         if loaded and app and not app_after(facts, functions):
             facts["app_note"] = "not run: a functions step failed"
@@ -914,6 +936,8 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
             app.start(deck, keysock)
             facts.update(app.steps(look))
     finally:
+        if saver and saver.poll() is None:
+            saver.terminate()
         if app:
             app.stop()
         if not facts.get("screen_up"):
@@ -933,31 +957,21 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
 def qmp_screendump(port, path):
     """One screendump of a VM player's screen through its QMP port (TCP, on
     loopback). OSError when the player does not answer or refuses."""
-    with socket.create_connection(("127.0.0.1", port), 10) as s:
-        s.settimeout(30)
-        io = s.makefile("rw")
-        io.readline()
-        for cmd in ({"execute": "qmp_capabilities"},
-                    {"execute": "screendump", "arguments": {"filename": host.native(path)}}):
-            io.write(json.dumps(cmd) + "\n")
-            io.flush()
-            while True:
-                reply = json.loads(io.readline() or '{"error": {"desc": "closed"}}')
-                if "return" in reply:
-                    break
-                if "error" in reply:
-                    raise OSError(reply["error"].get("desc", "QMP error"))
+    qmp = Qmp.tcp(port)
+    try:
+        qmp.sock.settimeout(30)
+        qmp.call("screendump", filename=host.native(path))
+    finally:
+        qmp.close()
 
 
 def qmp_quit(port):
     try:
-        with socket.create_connection(("127.0.0.1", port), 5) as s:
-            io = s.makefile("rw")
-            io.readline()
-            for cmd in ("qmp_capabilities", "quit"):
-                io.write(json.dumps({"execute": cmd}) + "\n")
-                io.flush()
-                io.readline()
+        qmp = Qmp.tcp(port, 5)
+        try:
+            qmp.call("quit")
+        finally:
+            qmp.close()
     except OSError:
         pass
 
@@ -995,7 +1009,7 @@ def vm_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, functio
             break
         env["CDJ_MCU"] = "0"
         facts["mcu"] = "stand-in"
-    controls, panels = vm.deck_controls(m, mcus)
+    controls, panels = vm.deck_controls(m, mcus, env)
     argv += links + controls
     mcus += panels
     vm.prepare(lay, m, env)

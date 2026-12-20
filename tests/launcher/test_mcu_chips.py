@@ -4,6 +4,7 @@ from its profile alone, and a row that names no chip, or one the chip cannot
 wire, is refused with the row named."""
 import json
 import os
+import re
 import sys
 import types
 
@@ -43,7 +44,7 @@ def _built(monkeypatch, tmp_path, m, env):
     for row in m.mcus:
         (tmp_path / row.image.rsplit("/", 1)[-1]).write_bytes(b"")
     vm_args, mcus = vm.mcu_links(None, m, "qemu", env)
-    controls, panels = vm.deck_controls(m, mcus)
+    controls, panels = vm.deck_controls(m, mcus, env)
     mcus += panels
     screens = vm.jog_screens(m, mcus)
     return {"vm_args": vm_args, "mcus": [[name, argv] for name, argv in mcus], "controls": controls, "screens": screens}
@@ -70,6 +71,21 @@ def test_the_xdjaz_mixer_chain_is_wired_by_its_row_marks(monkeypatch, tmp_path):
                     "push": "gpio2.0", "matrix": "3.2.4.3.1", "faders": "serial8"}
 
 
+@pytest.mark.parametrize("env, horizon", [({}, ["-horizon", "on"]), ({"CDJ_MIXER_DSP_HORIZON": "off"}, ["-horizon", "off"])])
+def test_the_xdjaz_mixer_runner_keeps_time_by_the_models_horizon_unless_the_knob_says_otherwise(
+        monkeypatch, tmp_path, env, horizon):
+    runner = tmp_path / "c6747run.exe"
+    runner.write_bytes(b"")
+    built = _built(monkeypatch, tmp_path, model.load("xdjaz"),
+                   {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": str(runner), **env})
+    argv = dict(built["mcus"])["mixer-dsp"]
+    assert argv[argv.index("-pollskip") + 1:][:2] == horizon
+
+
+def test_the_xdjxz_mixer_runner_has_no_horizon_unless_asked(monkeypatch, tmp_path):
+    assert "-horizon" not in json.dumps(_xz(monkeypatch, tmp_path, {"CDJ_MCU": "0"})[1])
+
+
 def test_every_profile_reads_and_only_the_decks_with_mcus_have_rows():
     rows = {mid: model.load(mid).mcus for mid in model.list_models()}
     assert {mid for mid, mcus in rows.items() if mcus} == {"opusquad", "xdjaz", "xdjrx3", "xdjxz"}
@@ -94,7 +110,7 @@ def test_a_row_that_cannot_run_is_refused_with_the_row_named(line, says):
 
 def test_a_profile_with_a_made_up_chip_is_refused_by_the_model():
     values = {"MODEL_TITLE": "Fake", "MODEL_EXTRACT": "extract/fake", "MODEL_FW_VERSION": "1",
-              "MODEL_UPD": "F.UPD", "MODEL_UPD_SHA256": "00", "MODEL_FW_STEPS": "mcu",
+              "MODEL_UPD": "F.UPD", "MODEL_UPD_SHA256": "00", "MODEL_FW_RECIPE": "linux_rootfs", "MODEL_FW_PARTS": "mcu",
               "MODEL_MCU": "\ncdj.deck1 images/D.bin avr8 spi0 deck=1\n"}
     with pytest.raises(model.ModelError, match="models/fake.conf: MODEL_MCU row cdj.deck1: no chip 'avr8'"):
         model.Model("fake", values)
@@ -218,3 +234,19 @@ def test_a_wrong_xdjxz_mixer_row_is_refused_naming_what_is_wrong(marks, says):
     row = mcu_chips.parse_row("cdj.mixer M.bin sh7269 scif3 " + marks)
     with pytest.raises(mcu_chips.ChipError, match=says):
         mixer_dsp.wiring(row, "xdjxz")
+
+
+def test_every_port_of_the_mixer_chain_moves_with_the_one_base(monkeypatch, tmp_path):
+    runner = tmp_path / "c6747run.exe"
+    runner.write_bytes(b"")
+    env = {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": str(runner)}
+
+    def ports(extra):
+        built = _built(monkeypatch, tmp_path, model.load("xdjxz"), dict(env, **extra))
+        text = json.dumps(built)
+        panel = [int(p) for _name, argv in built["mcus"] if argv[1].endswith("deck_panel.py") for p in argv[3:]]
+        return [int(p) for p in re.findall(r"port=(\d+)", text)] + panel
+
+    default, moved = ports({}), ports({"CDJ_MCU_PORT": "30150"})
+    assert len(default) > 20
+    assert moved == [p - 10000 for p in default]

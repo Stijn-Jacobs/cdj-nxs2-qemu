@@ -692,7 +692,7 @@ class Setup:
                                  argv, rel=lay.emu):
                 return False
             if not o.dry:
-                for line in _read(log).splitlines():
+                for line in host.read_text(log).splitlines():
                     if line.startswith("note: "):
                         con.warn(line[len("note: "):])
             device = os.path.join(stage, "device")
@@ -789,7 +789,7 @@ class Setup:
             return
         shown = "~/c14gen" if not lay.packaged else lay.jit_cache
         module = dsp_module.check(lay, m)
-        if module.path and not module.notice:
+        if module.path:
             con.good("DSP module: %s/%s/m.so (built from this code)" % (shown, m.module_dir))
             return
         con.info("The %s's DSP program runs through a native module generated from your" % m.title)
@@ -985,7 +985,7 @@ class Setup:
                 capture_output=True, text=True)
             inputs = r.stdout.lower()
             for p in profiles:
-                m = re.search(r'"match":\s*"([^"]*)"', _read(os.path.join(lay.emu, "midi", "controllers",
+                m = re.search(r'"match":\s*"([^"]*)"', host.read_text(os.path.join(lay.emu, "midi", "controllers",
                                                                           p + ".json")))
                 if m and m.group(1).lower() in inputs:
                     detected = p
@@ -1080,10 +1080,8 @@ class Setup:
 
     def _module_summary(self):
         module = dsp_module.check(self.lay, self.model)
-        if module.path and not module.notice:
-            return "built (%s)" % self.model.module_dir
         if module.path:
-            return "built before modules were stamped; %s rebuilds it" % dsp_module.build_command(self.lay, self.model)
+            return "built (%s)" % self.model.module_dir
         return "none usable yet: the sound will gap (%s builds it)" % dsp_module.build_command(self.lay, self.model)
 
     def not_ready(self, missing):
@@ -1215,14 +1213,6 @@ def _is_wsl():
 
 def _same(a, b):
     return bool(a) and bool(b) and host.native(a) == host.native(b)
-
-
-def _read(path):
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return f.read()
-    except OSError:
-        return ""
 
 
 def _run_fix(fix, cwd):

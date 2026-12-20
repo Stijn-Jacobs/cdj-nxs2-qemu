@@ -1,0 +1,17 @@
+# The OMNIS-DUO's one sub-MCU (/dev/subucom_spi3.0), up to its CRC; the rest
+# is zero.
+# 0x00 0x01   firmware version, non-zero
+# 0x04-0x07   deck 1's two 14-bit controls (high byte first, low 6 bits of 0x04 and 0x06): centred;
+#             deck 2's the same at 0x14-0x17
+# 0x0c-0x0f   deck 1's two 16-bit jog counters, 0x1c-0x1f deck 2's: stopped
+# 0x18        bit 0: the power switch, on
+# 0x54        bit 6: external power present. Clear, the player prepares a
+#             shutdown from about 58 s, sends the MCU a power-off request and
+#             covers its home screen with a DISCONNECTING dialog; set, the
+#             battery icon shows charging
+00 01 00 00 20 00 20 00 00 00 00 00 ff ff ff ff
+00 00 00 00 20 00 20 00 01 00 00 00 ff ff ff ff
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 40

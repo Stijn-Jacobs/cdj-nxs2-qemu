@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- SPDX-License-Identifier: GPL-2.0-or-later
+     The Toraiz SP-16's touch calibration, /root/data/touchcalibration.xml: the
+     raw (x, y) counts, each under 1024, of the four calibration points the
+     player reads as CALIB_VALUE_TOUCH_X0..3 and CALIB_VALUE_TOUCH_Y0..3. The
+     player refuses the whole file unless points 0 and 2 have a raw x above 512
+     and points 1 and 3 one at or below 511, points 0 and 1 a raw y at or below
+     511 and points 2 and 3 one above 512 (x runs backwards on this panel,
+     y forwards), and then averages each side: the left and right x, the top
+     and bottom y. It maps the left x to screen column 40 and the right x to
+     column 796, the top y to row 29 and the bottom y to row 465.
+     These are the counts the touch panel row's map (x=9:1000:1, y=108:650 on
+     an 800x480 screen) gives at those columns and rows, so a tap lands where
+     the pointer is; they are not a unit's measured values. -->
+<TouchCalibrationData
+    CALIB_VALUE_TOUCH_X0="958"
+    CALIB_VALUE_TOUCH_Y0="147"
+    CALIB_VALUE_TOUCH_X1="13"
+    CALIB_VALUE_TOUCH_Y1="147"
+    CALIB_VALUE_TOUCH_X2="958"
+    CALIB_VALUE_TOUCH_Y2="738"
+    CALIB_VALUE_TOUCH_X3="13"
+    CALIB_VALUE_TOUCH_Y3="738"/>

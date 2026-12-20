@@ -315,7 +315,7 @@ class Deck:
         # A different audio device or DSP module is a different machine too.
         module = dsp_module.chain_files(env)
         root = snapshot.root(self.lay.tmp, [self.main_qemu, self.gui_qemu, media_src] + images + sources + module,
-                             ",".join(mods) + " " + env.get("CDJ_AUDIODEV", ""))
+                             ",".join(mods) + " " + snapshot.machine_audio(env.get("CDJ_AUDIODEV", "")) + " " + snapshot.knobs(env))
         env["SNAPSHOT_ROOT"] = host.native(root)
         point_dir = os.path.join(root, point) if point else ""
         if point and snapshot.saved(point_dir):
@@ -330,7 +330,9 @@ class Deck:
             points = []
         elif point:
             points.append(point)
-            self.notes.append((1, "[%s] no saved '%s' point yet: booting, and saving it on the way" % (tag, point)))
+            gone = snapshot.claim(root, self.profile.id)
+            self.notes.append((1, "[%s] no saved '%s' point for this build, firmware and knobs yet: booting, and saving it on the way%s"
+                               % (tag, point, " (%d older saved starts removed)" % gone if gone else "")))
         env["SNAPSHOT_SAVE"] = ",".join(points)
         if points:
             # The save stops both boards first, and a state that records

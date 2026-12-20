@@ -5,4 +5,7 @@ LINUX_VERSION=6.12.120
 LINUX_SHA256=00cef364529fbbb19aa0b69b28292af615d60d395caff411c76c753e3292ac24
 # On macOS, which has no <elf.h>, the kernel's host programs use musl's (MIT).
 MUSL_ELF_H_URL="https://git.musl-libc.org/cgit/musl/plain/include/elf.h?h=v1.2.5"
+# The same file from a mirror of musl's git, for when git.musl-libc.org is
+# unreachable (it often is from CI runners); the SHA-256 holds either way.
+MUSL_ELF_H_MIRROR="https://raw.githubusercontent.com/kraj/musl/v1.2.5/include/elf.h"
 MUSL_ELF_H_SHA256=ebfb1791bae850a20dbd4ede3908365d63a38c3677f89397d36ea5a706ec6f4a

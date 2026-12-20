@@ -39,9 +39,6 @@ from .host import pick_tcp_port
 from .mcu_chips import ChipError, mark, pin_ok
 from .mixer_panel import endpoints, inputs, layout
 
-# The first of the chain's TCP ports, past the MCU links' (vm.MCU_PORT).
-PORT = 40170
-
 # c6747run's options for each kind of DSP link: the option that takes the
 # port the MCU's end is on, the option for the line that says the DSP is
 # ready (or ""), the options the link brings along, and the option that names
@@ -119,11 +116,39 @@ def runner_env(lay, m, env):
     return out
 
 
-def chain(row, image_path, env, player):
+def board_dsps(m, folder, logs, env):
+    """For a player whose own board boots DSPs over AIS links (MODEL_DSPS): the
+    board's QEMU options, a socket on each DSP's boot wire, and a c6747run
+    for each as (name, argv), the boot wire on the next free port after the
+    player's link base. Without CDJ_MIXER_DSP_RUNNER the board runs with no
+    DSP."""
+    runner = env.get("CDJ_MIXER_DSP_RUNNER", "")
+    if not m.dsps:
+        return [], []
+    if not os.path.isfile(runner):
+        say("%s's DSPs need CDJ_MIXER_DSP_RUNNER, the path of a built c6747run" % m.title)
+        return [], []
+    link = LINKS["ais"]
+    args, runners = [], []
+    port = host.port_base(env) + host.CHAIN_OFFSET
+    for row in m.dsps:
+        port = pick_tcp_port(port)
+        args += ["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,reconnect-ms=200,nodelay=on" % (row.ais, port)]
+        argv = [runner, "-c", "1000000000000000", "-pollskip", link.port, str(port),
+                "-aislog", host.native(os.path.join(logs, "%s-%s.ais.log" % (m.id, row.name))),
+                link.image, host.native(os.path.join(folder, row.image))]
+        runners.append((row.name, argv + (["-spiwords", row.spiwords] if row.spiwords else [])))
+        port += 1
+    return args, runners
+
+
+def chain(row, image_path, env, player, horizon=""):
     """For the MCU of that row, on image_path, in that player (whose
     players/<id>/mixer_panel.json lays out its panel): (the player's QEMU options, the
     MCU's QEMU options, the other programs as (name, argv)), or None without
-    a runner."""
+    a runner. The runner keeps time by `horizon` (c6747run's -horizon: off,
+    shadow or on; the model's MODEL_MIXER_DSP_HORIZON) unless
+    CDJ_MIXER_DSP_HORIZON says otherwise."""
     links, pins = wiring(row, player)
     own_inputs = inputs(layout(player))
     runner = env.get("CDJ_MIXER_DSP_RUNNER", "")
@@ -137,7 +162,7 @@ def chain(row, image_path, env, player):
     names += [n for n in ENDPOINTS if n in pins and n in ("panel", "request", "faders")]
     names += ["controls"] + [n for n in ENDPOINTS if n in pins and n not in ("panel", "request", "faders")]
     names += own_inputs
-    ports, port = {}, PORT
+    ports, port = {}, host.port_base(env) + host.CHAIN_OFFSET
     for name in names:
         port = pick_tcp_port(port)
         ports[name] = port
@@ -170,6 +195,8 @@ def chain(row, image_path, env, player):
                      if number in serials else "null"]
     image = host.native(image_path)
     dsp = [runner, "-c", "1000000000000000", "-pollskip"]
+    if env.get("CDJ_MIXER_DSP_HORIZON", horizon):
+        dsp += ["-horizon", env.get("CDJ_MIXER_DSP_HORIZON", horizon)]
     for kind, _pin in links:
         link = LINKS[kind]
         dsp += list(link.flags) + [link.port, str(ports[kind])]

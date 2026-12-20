@@ -16,7 +16,8 @@ moved); 0x22570c0 the rotary selector; the handler itself the tempo slider
 pressed on a running player and its effect seen (screen, lamp or playhead).
 """
 
-from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, FrameSlider, resolver
+import cdj_actions
+from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, FrameSlider, frame_bits, resolver
 
 # The jog converter is the XDJ-AZ's: a position counter (u16 at 0x1e), a pulse
 # period (u16 at 0x20; 0xffff is stopped), the direction (0x22 bit 2, set =
@@ -42,34 +43,28 @@ class FrameLevel(FrameSlider):
         return f"{self.field}:{round(share * 0xFF)}:w16"
 
 
-def _keys(byte, names):
-    """Frame byte `byte`'s named bits, bit 0 first; None for a bit nothing reads."""
-    return [FrameKey(key[0], f"e0x{byte:02x}", 1 << bit, key[1])
-            for bit, key in enumerate(names) if key]
-
-
 _C, _D = CONFIRMED, DECODED
 ACTIONS = {a.name: a for a in [
     # The firmware calls the deck keys by their own names: SEARCH is search,
     # TRACK SEARCH trackSearch, CUE/LOOP CALL memoryCueRev/Fwd, DELETE
     # memoryCueDelete, MEMORY memoryCueMemory, BEAT SYNC beatSync.
-    *_keys(0x09, [("play_pause", _C), ("cue", _C), ("scan_fwd", _C), ("scan_rev", _C),
-                  ("track_fwd", _D), ("track_rev", _C), ("beat_jump_fwd", _C), ("beat_jump_rev", _C)]),
+    *frame_bits("e0x09", [("play_pause", _C), ("cue", _C), ("scan_fwd", _C), ("scan_rev", _C),
+                          ("track_fwd", _D), ("track_rev", _C), ("beat_jump_fwd", _C), ("beat_jump_rev", _C)]),
     # BEAT SYNC and MASTER answer 'No LINKED Players found.' on a player alone.
-    *_keys(0x0a, [("tempo_reset", _C), ("master_tempo", _C), ("tempo_range", _C), None,
-                  ("key_sync", _C), ("sync", _C), ("master", _C)]),
-    *_keys(0x0b, [("loop_in", _C), ("loop_out", _C), ("reloop_exit", _C), None,
-                  ("four_beat_loop", _C), ("eight_beat_loop", _C), None, ("slip_mode", _C)]),
-    *_keys(0x0c, [("memory", _C), ("delete", _C), ("call_fwd", _C), ("call_rev", _C), None,
-                  ("hot_cue_call_delete", _C)]),
+    *frame_bits("e0x0a", [("tempo_reset", _C), ("master_tempo", _C), ("tempo_range", _C), None,
+                          ("key_sync", _C), ("sync", _C), ("master", _C)]),
+    *frame_bits("e0x0b", [("loop_in", _C), ("loop_out", _C), ("reloop_exit", _C), None,
+                          ("four_beat_loop", _C), ("eight_beat_loop", _C), None, ("slip_mode", _C)]),
+    *frame_bits("e0x0c", [("memory", _C), ("delete", _C), ("call_fwd", _C), ("call_rev", _C), None,
+                          ("hot_cue_call_delete", _C)]),
     # Eight slots the parser fills from one byte, which the panel object frees
     # as one array: the HOT CUE pads A-H. Their names are not in the binary;
     # bit 0 sets hot cue A.
-    *_keys(0x0d, [(f"hot_cue_{pad}", _C) for pad in "abcdefgh"]),
-    *_keys(0x0e, [("source", _C), ("browse", _C), ("taglist", _C), ("playlist", _C),
-                  ("search", _C), ("menu_utility", _C), None, ("jog_mode", _C)]),
-    *_keys(0x0f, [("back", _C), ("tagtrack", _D), ("track_filter", _C), ("shortcut", _C),
-                  ("rotary_push", _C), None, None, ("quantize", _C)]),
+    *frame_bits("e0x0d", [(f"hot_cue_{pad}", _C) for pad in "abcdefgh"]),
+    *frame_bits("e0x0e", [("source", _C), ("browse", _C), ("taglist", _C), ("playlist", _C),
+                          ("search", _C), ("menu_utility", _C), None, ("jog_mode", _C)]),
+    *frame_bits("e0x0f", [("back", _C), ("tagtrack", _D), ("track_filter", _C), ("shortcut", _C),
+                          ("rotary_push", _C), None, None, ("quantize", _C)]),
     # usb1Stop and usb2Stop: the STOP keys under the two USB ports.
     FrameKey("usb_stop", "e0x10", 0x02, _D),
     FrameKey("usb2_stop", "e0x10", 0x04, _D),
@@ -140,7 +135,7 @@ EMPTY_LEVEL = 0x10
 
 def pad_rgb(frame, off):
     """The (r, g, b) a HOT CUE key shows at frame offset `off`; the empty level is unlit."""
-    rgb = tuple(frame[off:off + 3]) if off + 3 <= len(frame) else (0, 0, 0)
+    rgb = cdj_actions.pad_rgb(frame, off)
     return rgb if max(rgb) >= EMPTY_LEVEL else (0, 0, 0)
 
 

@@ -3,7 +3,7 @@
 
 Those players have no relay. Their MAIN emulator binds CDJ_PANEL_KEYSOCK and
 takes the same `<off>:<val>:<dur_ms>:<op>` datagrams the host keyboard sends
-(hw/cdj/common/cdj_panelkeys.h), and sends MAIN's own frame to the panel MCU
+(hw/dj/common/cdj_panelkeys.h), and sends MAIN's own frame to the panel MCU
 as `pnl <hex>` to CDJ_PANEL_STATESOCK (common/cdj_pnl_stateout.c). That frame
 carries the panel's lamps, which the face lights from the bits measured for
 each key. A board whose MAIN sends the panel more than one status page sends

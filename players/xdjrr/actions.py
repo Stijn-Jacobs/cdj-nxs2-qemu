@@ -20,7 +20,7 @@ is the player's own: it mixes in software from the faders and knobs here.
 """
 
 from cdj_actions import (CONFIRMED, DECODED, GUESS, TWO_DECK_KEYS, FrameEncoder, FrameJog, FrameKey, FrameSlider,
-                         resolver)
+                         frame_bits, resolver)
 from players.xdjxz.actions import TempoSlider
 
 KEYS = TWO_DECK_KEYS
@@ -38,11 +38,6 @@ JOG = {"position": "e0x0a", "period": "e0x08", "direction": ("e0x0c", 0x02), "se
        "touch": ("e0x0c", 0x01), "counts_per_turn": 180, "nominal_period": 3750}
 
 _D = DECODED
-
-
-def bits(field, names):
-    """A frame byte's named bits, bit 0 first: (name, status) or None."""
-    return [FrameKey(entry[0], field, 1 << bit, entry[1]) for bit, entry in enumerate(names) if entry]
 
 
 def level(name, field):
@@ -64,14 +59,14 @@ def deck_keys(jog):
     """The deck block bits the XDJ-RR and XDJ-RX2 share, with the player's
     jog layout."""
     return [
-        *bits("e0x0d", [None, None, None, None, ("scan_fwd", _D), ("scan_rev", _D),
-                        ("track_fwd", _D), ("track_rev", _D)]),
+        *frame_bits("e0x0d", [None, None, None, None, ("scan_fwd", _D), ("scan_rev", _D),
+                              ("track_fwd", _D), ("track_rev", _D)]),
         # Bit 6 is the VINYL key (code 0x4104), which the other players call JOG MODE.
-        *bits("e0x0e", [("shift", _D), None, ("master_tempo", _D), ("tempo_range", _D),
-                        ("master", _D), ("sync", _D), ("jog_mode", _D), ("reloop_exit", _D)]),
+        *frame_bits("e0x0e", [("shift", _D), None, ("master_tempo", _D), ("tempo_range", _D),
+                              ("master", _D), ("sync", _D), ("jog_mode", _D), ("reloop_exit", _D)]),
         # Bit 1 (code 0x410d) has no console name; LOOP IN is left over beside LOOP OUT.
-        *bits("e0x0f", [("loop_out", _D), ("loop_in", GUESS), ("memory", _D), ("delete", _D),
-                        ("call_fwd", _D), ("call_rev", _D)]),
+        *frame_bits("e0x0f", [("loop_out", _D), ("loop_in", GUESS), ("memory", _D), ("delete", _D),
+                              ("call_fwd", _D), ("call_rev", _D)]),
         TempoSlider("tempo", "e0x00", _D),
         FrameKey("jog_touch", *jog["touch"], _D),
         FrameJog("jog", GUESS, **jog),
@@ -81,17 +76,17 @@ def deck_keys(jog):
 ACTIONS = {a.name: a for a in [
     *deck_keys(JOG),
     # The RR has four pads a deck, and its pad-mode keys in the same block.
-    *bits("e0x0c", [None, None, None, None, ("pad_4", _D), ("pad_3", _D), ("pad_2", _D), ("pad_1", _D)]),
-    *bits("e0x0d", [("pad_mode_beat_jump", _D), ("pad_mode_slip_loop", _D),
-                    ("pad_mode_beat_loop", _D), ("pad_mode_hot_cue", _D)]),
-    *bits("e0x0f", [None] * 6 + [("play_pause", _D), ("cue", _D)]),
+    *frame_bits("e0x0c", [None, None, None, None, ("pad_4", _D), ("pad_3", _D), ("pad_2", _D), ("pad_1", _D)]),
+    *frame_bits("e0x0d", [("pad_mode_beat_jump", _D), ("pad_mode_slip_loop", _D),
+                          ("pad_mode_beat_loop", _D), ("pad_mode_hot_cue", _D)]),
+    *frame_bits("e0x0f", [None] * 6 + [("play_pause", _D), ("cue", _D)]),
 
-    *bits("m0x59", [None, None, None, None, ("rotary_push", CONFIRMED), ("load_2", CONFIRMED),
-                    ("load_1", CONFIRMED), ("tagtrack", _D)]),
+    *frame_bits("m0x59", [None, None, None, None, ("rotary_push", CONFIRMED), ("load_2", CONFIRMED),
+                          ("load_1", CONFIRMED), ("tagtrack", _D)]),
     # TIME MODE: held, AUTO CUE on or off.
-    *bits("m0x5a", [("back", _D), None, None, None, None, ("quantize", _D), None, ("time_mode", CONFIRMED)]),
-    *bits("m0x5b", [("menu_utility", _D), ("info", _D), ("taglist", _D), ("browse", CONFIRMED),
-                    ("usb2", CONFIRMED), ("usb1", CONFIRMED), ("midi", CONFIRMED), ("rekordbox", CONFIRMED)]),
+    *frame_bits("m0x5a", [("back", _D), None, None, None, None, ("quantize", _D), None, ("time_mode", CONFIRMED)]),
+    *frame_bits("m0x5b", [("menu_utility", _D), ("info", _D), ("taglist", _D), ("browse", CONFIRMED),
+                          ("usb2", CONFIRMED), ("usb1", CONFIRMED), ("midi", CONFIRMED), ("rekordbox", CONFIRMED)]),
     # The first change after the player starts only seeds its reference.
     FrameEncoder("select_turn", "m0x5e", _D),
 
@@ -102,9 +97,9 @@ ACTIONS = {a.name: a for a in [
     level("master_level", "m0x42"),
     level("headphones_level", "m0x48"),
     level("crossfader", "m0x52"),
-    *bits("m0x55", [None, None, None, None, ("color_fx_filter", _D), ("color_fx_pitch", _D),
-                    ("color_fx_dub_echo", _D), ("color_fx_noise", _D)]),
-    *bits("m0x57", [None, None, ("beat_fx_on", _D), ("beat_fx_tap", _D)]),
+    *frame_bits("m0x55", [None, None, None, None, ("color_fx_filter", _D), ("color_fx_pitch", _D),
+                          ("color_fx_dub_echo", _D), ("color_fx_noise", _D)]),
+    *frame_bits("m0x57", [None, None, ("beat_fx_on", _D), ("beat_fx_tap", _D)]),
 ]}
 
 # The lamps go back to the EUP MCU in the player's TX frame, a 4-byte block a

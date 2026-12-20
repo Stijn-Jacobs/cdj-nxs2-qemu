@@ -316,3 +316,64 @@ def test_the_next_step_ends_a_turn_still_running_and_the_platter_goes_on_from_it
     assert forward and back
     # the back turn never overlaps the forward one: no forward datagram after the first back one
     assert sent.index(back[0]) > max(i for i, d in enumerate(sent) if d in forward)
+
+
+def test_the_step_after_a_jog_turn_measures_from_where_the_turn_left_the_playhead():
+    # The jog back step passes as soon as the playhead is 3 px back, but the turn runs on:
+    # play must be judged against the playhead once the platter has stopped, or a deck that
+    # plays at 2 px a second needs 20 s to climb past the look that met the back step.
+    clock = [0.0]
+    head = [100]
+    log = []
+
+    def look():
+        return {"x": head[0], "t": clock[0], "sigs": {}}
+
+    def act(step):
+        log.append(step["name"])
+        if step["name"] == "back":
+            head[0] = 60                    # the platter finished its turn, far behind
+
+    def settle():
+        head[0] = 60
+
+    act.settle = settle
+
+    def nap(s):
+        clock[0] += s
+        if log and log[-1] == "play":
+            head[0] += 3                    # playing: 10 px a second
+        elif not log:
+            head[0] += 1
+
+    steps = [{"name": "back", "jog": -1, "expect": ["back"], "back_px": 3},
+             {"name": "play", "press": "play_pause", "expect": ["moves"], "move_px": 8}]
+    done = probe.run_functions(steps, look, act, {"within_s": 30}, now=lambda: clock[0], nap=nap)
+    assert [d["result"] for d in done] == ["pass", "pass"], done
+
+
+def test_a_deck_without_its_module_gets_a_longer_bound_for_a_step():
+    # The playhead starts after 40 s: a step bound of 30 s fails it, the same bound
+    # scaled by the "slow" knob of a deck far below real time passes it.
+    def run(knobs):
+        clock = [0.0]
+        head = [100]
+
+        def look():
+            return {"x": head[0], "t": clock[0], "sigs": {}}
+
+        def nap(s):
+            clock[0] += s
+            if not run.acted:
+                head[0] += 1
+            elif clock[0] - run.t0 > 40:
+                head[0] += 1
+
+        def act(step):
+            run.acted = True
+            run.t0 = clock[0]
+        run.acted = False
+        steps = [{"name": "plays on", "press": "play_pause", "expect": ["moves"], "move_px": 6}]
+        return probe.run_functions(steps, look, act, knobs, now=lambda: clock[0], nap=nap)[0]["result"]
+    assert run({"within_s": 30}) == "FAIL"
+    assert run({"within_s": 30, "slow": probe.SLOW_NO_MODULE}) == "pass"

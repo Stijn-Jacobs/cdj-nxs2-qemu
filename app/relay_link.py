@@ -192,13 +192,15 @@ class RelayLink:
         return self.states.setdefault(tag, DeckState())
 
     def send(self, tag, datagram):
-        """One panel datagram for one deck; dropped while the relay is away."""
+        """One panel datagram for one deck; dropped while the relay is away. A
+        datagram of several lines, for a control that sets more than one field,
+        goes out as one line each."""
         s = self.sock
         if s is None:
             return False
         with self.lock:
             try:
-                s.sendall(f"{tag} {datagram}\n".encode())
+                s.sendall("".join(f"{tag} {line}\n" for line in datagram.split("\n")).encode())
                 return True
             except OSError:
                 return False

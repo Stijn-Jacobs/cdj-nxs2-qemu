@@ -32,7 +32,7 @@ import json
 import os
 
 from cdj_actions import (CONFIRMED, DECODED, GUESS, TWO_DECK_KEYS, UNBOUND, Action, FrameByte, FrameEncoder,
-                         FrameField, FrameJog, FrameKey, FrameSlider, resolver)
+                         FrameField, FrameJog, FrameKey, FrameSlider, frame_bits, resolver)
 
 KEYS = TWO_DECK_KEYS
 
@@ -44,17 +44,6 @@ class TempoSlider(FrameSlider):
 
     def at(self, share):
         return f"{self.field}:{round(0x3FF0 - share * 0x3FE0)}:w16"
-
-
-def _deck_keys(off, names):
-    """EUP deck byte `off`'s named bits, bit 0 first."""
-    return [FrameKey(name, f"e0x{off:02x}", 1 << bit, status)
-            for bit, (name, status) in enumerate(names) if name]
-
-
-def _mixer_keys(off, names):
-    return [FrameKey(name, f"m0x{off:02x}", 1 << bit, status)
-            for bit, (name, status) in enumerate(names) if name]
 
 
 # The jog CPU's frame: a position counter (u16 at 0x0a), a pulse period (u16
@@ -70,22 +59,22 @@ JOG = {"position": "j0x0a", "period": "j0x08", "direction": ("j0x05", 0x01), "se
 
 _D = DECODED
 ACTIONS = {a.name: a for a in [
-    *_deck_keys(0x04, [(f"pad_{i}", _D) for i in range(1, 9)]),
-    *_deck_keys(0x05, [("pad_mode_hot_cue", _D), ("pad_mode_beat_loop", _D),
-                       ("pad_mode_slip_loop", _D), ("pad_mode_beat_jump", _D)]),
-    *_deck_keys(0x08, [("shift", _D)]),
+    *frame_bits("e0x04", [(f"pad_{i}", _D) for i in range(1, 9)]),
+    *frame_bits("e0x05", [("pad_mode_hot_cue", _D), ("pad_mode_beat_loop", _D),
+                          ("pad_mode_slip_loop", _D), ("pad_mode_beat_jump", _D)]),
+    *frame_bits("e0x08", [("shift", _D)]),
     # Bit 4 (code 0x8002, USB STOP) is in each deck's block: USB 1's on the
     # left deck's, USB 2's on the right's, by the panel's order.
-    *_deck_keys(0x09, [("scan_fwd", _D), ("scan_rev", _D), ("track_fwd", _D), ("track_rev", _D),
-                       ("usb_stop", _D)]),
+    *frame_bits("e0x09", [("scan_fwd", _D), ("scan_rev", _D), ("track_fwd", _D), ("track_rev", _D),
+                          ("usb_stop", _D)]),
     # Bit 7 (code 0x4109) has no console name; TEMPO RESET is left over.
-    *_deck_keys(0x0a, [("reloop_exit", _D), ("slip_mode", _D), ("direction_rev", _D),
-                       ("jog_mode", _D), ("master", _D), ("sync", _D), ("master_tempo", _D),
-                       ("tempo_reset", GUESS)]),
+    *frame_bits("e0x0a", [("reloop_exit", _D), ("slip_mode", _D), ("direction_rev", _D),
+                          ("jog_mode", _D), ("master", _D), ("sync", _D), ("master_tempo", _D),
+                          ("tempo_reset", GUESS)]),
     # Bit 2 (code 0x4118) has no console name; 4/8 BEAT is left over.
-    *_deck_keys(0x0b, [("loop_in", _D), ("loop_out", _D), ("four_beat_loop", GUESS),
-                       ("tempo_range", _D), ("call_fwd", _D), ("call_rev", _D),
-                       ("memory", _D), ("delete", _D)]),
+    *frame_bits("e0x0b", [("loop_in", _D), ("loop_out", _D), ("four_beat_loop", GUESS),
+                          ("tempo_range", _D), ("call_fwd", _D), ("call_rev", _D),
+                          ("memory", _D), ("delete", _D)]),
     TempoSlider("tempo", "e0x00", _D),
     # The common bytes after the deck blocks, a whole byte each
     # (EupRxDataCheck::checkOtherData 0x2ba898): 0x1a is TRACK MARK (code
@@ -96,12 +85,12 @@ ACTIONS = {a.name: a for a in [
     # 0x13 bit 5 (code 0x205) has no console name: ui::BrowseUiIfDpl::onKey
     # 0x2a9a44 gives it the key kind of UiKey_Link, which opens the linked
     # players' media, or CONTROL MODE while there is none.
-    *_mixer_keys(0x13, [("browse", CONFIRMED), ("taglist", _D), ("info", _D), ("menu_utility", _D),
-                        ("rekordbox", _D), ("link", _D), ("usb1", CONFIRMED), ("usb2", _D)]),
+    *frame_bits("m0x13", [("browse", CONFIRMED), ("taglist", _D), ("info", _D), ("menu_utility", _D),
+                          ("rekordbox", _D), ("link", _D), ("usb1", CONFIRMED), ("usb2", _D)]),
     # Bits 2 and 3 (codes 0x420d, 0x020e) have no console names either; the
     # same handler gives them the key kinds of UiKey_Filter and UiKey_Shortcut.
-    *_mixer_keys(0x12, [("back", _D), ("tagtrack", _D), ("track_filter", _D), ("shortcut", _D),
-                        ("load_1", CONFIRMED), ("load_2", CONFIRMED), ("time_mode", _D), ("quantize", _D)]),
+    *frame_bits("m0x12", [("back", _D), ("tagtrack", _D), ("track_filter", _D), ("shortcut", _D),
+                          ("load_1", CONFIRMED), ("load_2", CONFIRMED), ("time_mode", _D), ("quantize", _D)]),
     FrameKey("rotary_push", "m0x10", 0x01, CONFIRMED),
     # The first change after the player starts only seeds its reference.
     FrameEncoder("select_turn", "m0x16", CONFIRMED),

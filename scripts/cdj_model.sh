@@ -31,7 +31,7 @@ cdj_model_load() {
     . <(tr -d '\r' < "$f")
     local required="MODEL_TITLE MODEL_MAIN_MACHINE MODEL_EXTRACT MODEL_FW_VERSION
                     MODEL_UPD MODEL_UPD_SHA256 MODEL_MAIN_SECTION MODEL_MAIN_LZSS MODEL_MAIN_BASE
-                    MODEL_FW_STEPS"
+                    MODEL_FW_RECIPE"
     if [ "${MODEL_PLATFORM:-sh}" = linux ]; then
         # The family's settings first, then the profile again: its own fields win.
         local family="$CDJ_MODELS_DIR/../linux/families/${MODEL_LINUX_FAMILY:-}/family.conf"
@@ -44,7 +44,7 @@ cdj_model_load() {
         # shellcheck source=/dev/null
         . <(tr -d '\r' < "$f")
         required="MODEL_TITLE MODEL_LINUX_FAMILY MODEL_EXTRACT MODEL_FW_VERSION MODEL_UPD
-                  MODEL_UPD_SHA256 MODEL_CONTAINER MODEL_FW_STEPS MODEL_GUEST_ARCH MODEL_PLAYER"
+                  MODEL_UPD_SHA256 MODEL_CONTAINER MODEL_FW_RECIPE MODEL_GUEST_ARCH MODEL_PLAYER"
     fi
     MODEL_ID="$id"
     local v

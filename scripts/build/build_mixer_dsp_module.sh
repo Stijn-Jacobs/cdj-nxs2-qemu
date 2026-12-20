@@ -11,11 +11,11 @@
 #
 #   1 core      libc66x.so, which the generator plans against
 #   2 profile   the mixer chain runs with no module and writes its profile
-#   3 generate  hw/cdj/c6x/tools/dsp_jitgen.py turns the profile into C
+#   3 generate  hw/dj/c6x/tools/dsp_jitgen.py turns the profile into C
 #   4 PGO       an instrumented build, a second run with it for the counts,
 #               then the build that uses them
 #
-#   usage: scripts/build/build_mixer_dsp_module.sh [PROFILE_DIR]
+#   usage: scripts/build/build_mixer_dsp_module.sh [PROFILE_DIR[,PROFILE_DIR...]]
 #   env:   CDJ_MODEL=<id>   the player (needs MODEL_MIXER_DSP_GEN_ARGS)
 #          MIXER_PLAY=<cmd>  a command that runs the mixer chain with the decks
 #                  playing (CDJ_MIXER_DSP=1, the player started as usual) for a
@@ -24,6 +24,12 @@
 #                  profile (with CDJ_MIXER_DSP_PROFILE=<dir> set), unless
 #                  PROFILE_DIR names one already, and once more with
 #                  C66X_JIT=<the instrumented module> for the PGO counts.
+#                  It should switch BEAT FX on and step through the effect
+#                  numbers in MIXER_FX_TYPES (exported to it), a few seconds of
+#                  DSP time each: the module compiles only what the profile
+#                  ran, and an effect it never saw is interpreted.
+#          MIXER_FX_TYPES  the BEAT FX numbers the player offers (default 0-13,
+#                  which the model's mixer reports for its 14 effects)
 #          WORK=<dir>      generated C and objects (default extract/dsp-module-<model>-mixer)
 #          JOBS=<n>        parallel generator/gcc jobs (default min(6, threads))
 #          C66X_JIT_LIBDIR where the DSP core is built (~/build/c6x)
@@ -34,7 +40,7 @@ E="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$E/scripts/cdj_model.sh"
 cdj_model_load || exit 2
 [ -n "${MODEL_MIXER_DSP_GEN_ARGS:-}" ] || { echo "$MODEL_ID has no mixer DSP module (MODEL_MIXER_DSP_GEN_ARGS)" >&2; exit 2; }
-C6X="$E/hw/cdj/c6x"
+C6X="$E/hw/dj/c6x"
 LIBDIR="${C66X_JIT_LIBDIR:-$HOME/build/c6x}"
 CURATED=curated-$MODEL_ID-mixer
 export CDJ_MODEL="$MODEL_ID"
@@ -45,6 +51,7 @@ DEST="${DSP_MODULE_DIR:-$HOME/c14gen/$CURATED}"
 CORES="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
 JOBS="${JOBS:-$(( CORES < 6 ? CORES : 6 ))}"
 PROF="${1:-$WORK/profile}"
+export MIXER_FX_TYPES="${MIXER_FX_TYPES:-0 1 2 3 4 5 6 7 8 9 10 11 12 13}"
 WIN=0
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) WIN=1 ;; esac
 native() { if [ "$WIN" = 1 ]; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
@@ -63,13 +70,19 @@ else
     rm -rf "$PROF" && mkdir -p "$PROF"
     CDJ_MIXER_DSP_PROFILE="$(native "$PROF")" bash -c "$MIXER_PLAY" || die "the recording run failed"
 fi
-[ -s "$PROF/profile.txt" ] || die "no profile in $PROF: the mixer runner did not exit cleanly"
+# Several profile folders, comma separated, add up their counts.
+PROF_NATIVE=""
+IFS=, read -ra PROF_DIRS <<< "$PROF"
+for d in "${PROF_DIRS[@]}"; do
+    [ -s "$d/profile.txt" ] || die "no profile in $d: the mixer runner did not exit cleanly"
+    PROF_NATIVE="${PROF_NATIVE:+$PROF_NATIVE,}$(native "$d")"
+done
 
 stage "3/4 generating C from the profile"
 rm -rf "$GEN" && mkdir -p "$GEN"
 # shellcheck disable=SC2206  # the model's options are words
 GEN_ARGS=($MODEL_MIXER_DSP_GEN_ARGS)
-python3 "$C6X/tools/dsp_jitgen.py" "$(native "$PROF")" "$(native "$GEN")/m" \
+python3 "$C6X/tools/dsp_jitgen.py" "$PROF_NATIVE" "$(native "$GEN")/m" \
     --lib "$(native "$LIBDIR/libc66x.so")" --no-cc "${GEN_ARGS[@]}" --jobs "$JOBS" || die "the generator failed"
 ls "$GEN"/m.*.c > /dev/null 2>&1 || die "the generator wrote no C into $GEN"
 

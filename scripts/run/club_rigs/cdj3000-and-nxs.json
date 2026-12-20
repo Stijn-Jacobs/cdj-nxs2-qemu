@@ -3,7 +3,7 @@
  "about": "A rider mixing the newest player with the old-format floor: a stick that is perfect on the CDJ-3000 can show less on the CDJ-2000NXS.",
  "mixer": "DJM-900NXS2",
  "players": [
-  {"model": "cdj3000", "firmware": "3.64", "count": 2, "checkable": false},
+  {"model": "cdj3000", "firmware": "3.64", "count": 2, "checkable": true},
   {"model": "cdj2000nxs", "firmware": "1.44", "count": 2, "checkable": true}
  ]
 }

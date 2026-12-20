@@ -48,16 +48,16 @@ image was produced), 1 on any mismatch or error.
 """
 
 import functools
-import hashlib
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-import time
 
-from . import model as _model
+from firmware import recipes
+
+from . import host, model as _model
 from .layout import Layout
 
 # The default model's profile, read once: the update sha256 and the expected
@@ -67,51 +67,11 @@ _DEFAULT = _model.load(_model.DEFAULT)
 UPD_SHA256 = _DEFAULT.upd_sha256[0]
 EXPECTED = _DEFAULT.expected
 
-# (step name -> tool, its arguments relative to <outdir>). "sections" is not
-# here: it either runs split_update.py on a one-file update or just copies the
-# update's files (several, or one with a container of its own), so it is
-# handled on its own below.
-STEPS = {
-    "srec_coverage": lambda m: ("srec_coverage.py", ["extract/section%s.bin" % m.main_section]),
-    "lzss_decode": lambda m: ("lzss_decode.py", ["extract/" + m.main_packed[0]] + m.main_packed[1:]),
-    "gui_decode": lambda m: ("gui_decode.py", ["extract/section%s.bin" % m.gui_section, "extract/gui_unpacked.bin"]),
-    "srec_flat": lambda m: ("srec_flat.py", ["extract/section%s.bin" % m.gui_section, "extract/" + m.display_flash]),
-    "gui_resources": lambda m: ("gui_resources.py", ["extract/resblob.bin"]),
-    "gui_artwork": lambda m: ("gui_artwork.py", ["extract/artblob.bin"]),
-    "make_settings": lambda m: ("make_settings.py", ["extract/settings.bin"]),
-    "make_flash": lambda m: ("make_flash.py", m.flash_options + ["extract/" + m.main_flash]
-                             + m.flash_inputs + ["extract/section%s.bin" % m.main_section]),
-}
-
-# Steps that read the update file itself rather than its sections:
-# (model, update files) -> (tool, its arguments relative to <outdir>).
-UPD_STEPS = {
-    "c400_decode": lambda m, upd: ("c400_decode.py", [upd[0], "extract", "--flash", m.main_flash]),
-}
-
-# A Linux player's steps, run as python -m linux.prepare <step> (see
-# linux/prepare.py): (model, update files, key file) -> its arguments.
-LINUX_STEPS = {
-    "decrypt": lambda m, upd, key: [m.container, m.linux_kernel, "--key", key, upd[0], "extract/Image"],
-    "kernel_payload": lambda m, upd, key: ["extract/Image", "extract"],
-    "rootfs": lambda m, upd, key: [m.container, "--key", key, upd[0], "extract/initramfs.cpio"] + m.linux_rootfs,
-    "bootlogo": lambda m, upd, key: [m.container, m.linux_kernel, "--key", key, upd[0], "extract/bootlogo.ppm"],
-    "mcu": lambda m, upd, key: [m.container, "--key", key, upd[0], "extract"]
-    + sorted({image for _port, image, *_rest in m.mcus}),
-}
-
-
-
 class FirmwareError(Exception):
     pass
 
 
-def sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+sha256 = host.sha256_file
 
 
 def stock_main_sha256(m):
@@ -164,8 +124,6 @@ def _python():
     # The packaged program's own Python has what the steps import.
     if os.environ.get("PYTHON") and not Layout().packaged:
         return [os.environ["PYTHON"]]
-    from . import host
-
     return host.python_argv()
 
 
@@ -187,18 +145,52 @@ def _upd_files(m, src):
     return files
 
 
-def _do_sections(py, tools, out, upd_files, log, whole=False):
-    """extract/section<N>.bin, one per section, from the container or the
-    files. A `whole` update file is one section already."""
-    if len(upd_files) == 1 and not whole:
-        argv = py + [os.path.join(tools, "split_update.py"), upd_files[0], "extract"]
-        with open(log, "wb") as f:
-            return subprocess.run(argv, cwd=out, stdout=f, stderr=subprocess.STDOUT).returncode == 0
-    with open(log, "w", encoding="utf-8") as f:
-        for i, src in enumerate(upd_files, 1):
-            shutil.copyfile(src, os.path.join(out, "extract", "section%d.bin" % i))
-            f.write("section%d.bin <- %s\n" % (i, os.path.basename(src)))
-    return True
+def _run_steps(py, m, out, upd_files, key, say, temporary):
+    """Run the install's steps in one child on `py` (python -m firmware.run),
+    relaying what it says; True when every step finished."""
+    argv = (py + ["-m", "firmware.run"] + (["--temporary"] if temporary else []) + ["--model", m.id]
+            + (["--key", key] if key else []) + [out] + upd_files)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONPATH=os.pathsep.join(
+        p for p in (Layout().emu, os.environ.get("PYTHONPATH")) if p))
+    with subprocess.Popen(argv, cwd=out, stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8",
+                          errors="replace") as child:
+        for line in child.stdout:
+            say(line.rstrip("\n"))
+    return child.returncode == 0
+
+
+def plan(m, upd_files, key=None):
+    """The steps of `m`'s install, in order: (step, how, arguments), where
+    `how` is "sections", "linux" (linux.prepare <step>) or the tool in
+    scripts/firmware/ that runs it, cwd <outdir>. The tools and arguments
+    are in firmware/recipes.tbl."""
+    fields = _Fields(m, upd_files, key)
+    steps = []
+    for name in m.fw_steps:
+        row = recipes.step(m.fw_recipe, name)
+        if not row:
+            raise FirmwareError("models/%s.conf: unknown step '%s'" % (m.id, name))
+        steps.append((name, row[0], recipes.arguments(row[1], fields)))
+    return steps
+
+
+class _Fields:
+    """What the recipe table's {names} read: the profile's attributes, and
+    the update files and key of this install."""
+
+    def __init__(self, m, upd_files, key):
+        self.m, self.extra = m, {"upd": upd_files, "key": key}
+
+    def __getitem__(self, name):
+        return self.extra[name] if name in self.extra else getattr(self.m, name)
+
+
+def install_list(m):
+    """(file under <outdir>, installed name) of everything an install of `m`
+    copies: the pinned images, then the unpinned outputs of its steps."""
+    pinned = [(rel, os.path.basename(rel)) for rel, _ in m.expected]
+    fields = _Fields(m, [], None)
+    return pinned + [item for name in m.fw_steps for item in recipes.unpinned(name, fields)]
 
 
 def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, say=print, prog=None,
@@ -210,7 +202,6 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
     the key file an encrypted update needs. Raises FirmwareError with the
     script's message on any failure."""
     m = model or _model.load(None)
-    tools = os.path.join(Layout().scripts, "firmware")
     if m.key == "byok" and not key:
         raise FirmwareError("the %s update is encrypted: name the key file from your own player with --key <file>"
                             % m.title)
@@ -221,12 +212,11 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
     if len(m.upd) != len(m.upd_sha256):
         raise FirmwareError("models/%s.conf: MODEL_UPD and MODEL_UPD_SHA256 differ in length" % m.id)
     upd_files = _upd_files(m, upd)
-    # A Linux player accepts any official firmware the user supplies: its code
-    # is not hard-pinned to one build the way the SH players' addresses are, so
-    # a non-matching but unpackable update is installed anyway. The version pin
-    # stays a tested reference -- still verified and warned about, never a gate.
-    # --any-firmware does the same for every model, including the SH players.
-    accept_any = any_firmware or m.is_linux
+    # A player whose pin is a reference (MODEL_FW_PIN, the Linux players: their
+    # code is not hard-pinned to one build the way the SH players' addresses
+    # are) installs any official firmware that unpacks, with a warning.
+    # --any-firmware does the same for every model.
+    accept_any = any_firmware or m.fw_pin == "reference"
     unofficial = []
     for f, want in zip(upd_files, m.upd_sha256):
         got = sha256(f)
@@ -244,8 +234,8 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
                    "v%s, so audio or boot may not work on this version (sha256 %s; labels in the file: %s)."
                    % (os.path.basename(f), m.title, m.fw_version, m.fw_version, got[:12], labels))
         unofficial.append(warning)
-        # A SH player reaches this only through --any-firmware, where the user
-        # opted in; a Linux player reaches it by default, so say it loudly too.
+        # An exact pin reaches this only through --any-firmware, where the user
+        # opted in; a reference pin reaches it by default, so say it loudly too.
         if not any_firmware:
             sys.stderr.write("WARNING: " + warning + "\n")
     # A folder nobody named is removed once its images are installed, or when
@@ -288,32 +278,8 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
         else:
             say("update : sha256 ok (v%s)" % m.fw_version)
         say("")
-        say("steps:")
-        for name in m.fw_steps:
-            t0 = time.time()
-            log = os.path.join(out, "log", name + ".log")
-            env = None
-            if name == "sections":
-                ok = _do_sections(py, tools, out, upd_files, log, whole=bool(m.container))
-            else:
-                if m.is_linux and name in LINUX_STEPS:
-                    argv = py + ["-m", "linux.prepare", name] + LINUX_STEPS[name](m, upd_files, key)
-                    env = dict(os.environ, PYTHONPATH=os.pathsep.join(
-                        p for p in (Layout().emu, os.environ.get("PYTHONPATH")) if p))
-                elif name in STEPS or name in UPD_STEPS:
-                    tool, args = STEPS[name](m) if name in STEPS else UPD_STEPS[name](m, upd_files)
-                    argv = py + [os.path.join(tools, tool)] + [str(a) for a in args]
-                else:
-                    raise FirmwareError("models/%s.conf: unknown step '%s'" % (m.id, name))
-                with open(log, "wb") as f:
-                    ok = subprocess.run(argv, cwd=out, stdout=f, stderr=subprocess.STDOUT, env=env).returncode == 0
-            if ok:
-                say("  %-14s done (%d s)" % (name, time.time() - t0))
-            else:
-                say("  %-14s FAILED%s" % (name, "" if made_out else " -- see " + log))
-                with open(log, encoding="utf-8", errors="replace") as f:
-                    sys.stderr.write("".join(f.readlines()[-20:]))
-                raise FirmwareError(None)
+        if not _run_steps(py, m, out, upd_files, key, say, made_out):
+            raise FirmwareError(None)
         say("")
         say("verify:")
         fail = False
@@ -344,7 +310,7 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
         if not install_to:
             say("%s. To use them:  %s --model %s --install%s %s"
                 % ("all images produced" if unofficial else "all images match", prog or "prepare_firmware", m.id,
-                   " --any-firmware" if unofficial and not m.is_linux else "", upd))
+                   " --any-firmware" if unofficial and m.fw_pin == "exact" else "", upd))
             say("(or copy the images from %s/extract/ into the repository's %s/ by hand)" % (out, m.extract))
             keep = True
             return out
@@ -356,19 +322,9 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
                 raise FirmwareError("refusing to overwrite: %s (add --force to replace them)"
                                     % " ".join(m.extract + "/" + name for name in clash))
         os.makedirs(install_to, exist_ok=True)
-        for rel, _ in m.expected:
-            shutil.copyfile(os.path.join(out, rel), os.path.join(install_to, os.path.basename(rel)))
-            say("installed %s/%s" % (m.extract, rel[len("extract/"):]))
-        # The sub-MCUs' own firmware is not pinned in MODEL_EXPECTED: the
-        # player runs without it (stand-in frames), so an install from before
-        # the mcu step is still a whole install.
-        for name in sorted({image.rsplit("/", 1)[-1] for _port, image, *_rest in m.mcus}):
-            shutil.copyfile(os.path.join(out, "extract", name), os.path.join(install_to, name))
+        for rel, name in install_list(m):
+            shutil.copyfile(os.path.join(out, rel), os.path.join(install_to, name))
             say("installed %s/%s" % (m.extract, name))
-        if m.display_upd:
-            shutil.copyfile(next(f for f in upd_files if os.path.basename(f) == m.display_upd),
-                            os.path.join(install_to, _model.DISPLAY_UPD_IMAGE))
-            say("installed %s/%s" % (m.extract, _model.DISPLAY_UPD_IMAGE))
         return out
     finally:
         if not keep:

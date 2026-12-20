@@ -77,13 +77,12 @@ ARCH = {
     "arm": ("qemu-system-arm", (), "cortex-a15"),
 }
 
-PANEL_PORT = 40140
-QMP_PORT = 40141
-# The first of the MCU links' ports (mcu_links); CDJ_MCU_PORT moves them,
-# so players started side by side do not pick the same ones.
-MCU_PORT = 40150
-# The first of the deck MCUs' controls' ports (deck_controls), past the mixer DSP chain's.
-DECK_PORT = 40190
+# Every port the player opens is a fixed distance from host.port_base
+# (CDJ_MCU_PORT), so players started side by side keep to their own ranges.
+MCU_PORT = host.MCU_PORT
+PANEL_PORT = MCU_PORT + host.PANEL_OFFSET
+QMP_PORT = MCU_PORT + host.QMP_OFFSET
+DECK_PORT = MCU_PORT + host.DECK_OFFSET
 # Where the deck MCUs' LCDs go on VNC for the app, from deck 1's up.
 MCU_SCREEN_PORT = 5941
 # Up to here the player and its deck MCUs together keep every thread busy.
@@ -204,8 +203,8 @@ def command(lay, m, env, net=False, link=""):
     folder = model.extract_dir(lay, m)
     width, height = m.screen.split("x")
     env = dict(env)
-    env["CDJ_VM_PANEL_PORT"] = str(pick_tcp_port(int(nonempty(env, "CDJ_VM_PANEL_PORT", str(PANEL_PORT)))))
-    qmp = pick_tcp_port(int(nonempty(env, "CDJ_VM_QMP_PORT", str(QMP_PORT))))
+    env["CDJ_VM_PANEL_PORT"] = str(pick_tcp_port(int(nonempty(env, "CDJ_VM_PANEL_PORT", str(host.port_base(env) + host.PANEL_OFFSET)))))
+    qmp = pick_tcp_port(int(nonempty(env, "CDJ_VM_QMP_PORT", str(host.port_base(env) + host.QMP_OFFSET))))
     # A busy panel port moves the panel up, possibly onto the QMP port.
     if str(qmp) == env["CDJ_VM_PANEL_PORT"]:
         qmp = pick_tcp_port(qmp + 1)
@@ -320,7 +319,7 @@ def mcu_links(lay, m, qemu, env):
     the far end of that port, with the programs a dsp row's chain adds after
     it. Says why one that should run does not."""
     vm_args, mcus = [], []
-    port = int(nonempty(env, "CDJ_MCU_PORT", str(MCU_PORT)))
+    port = host.port_base(env)
     wanted = [row for row in m.mcus
               if (env.get("CDJ_MIXER_DSP") == "1" if mcu_chips.mark(row, "dsp") else env.get("CDJ_MCU") != "0")]
     for chip in {row.chip.name: row.chip for row in wanted if row.chip.unavailable}.values():
@@ -340,7 +339,7 @@ def mcu_links(lay, m, qemu, env):
         if not os.path.isfile(image_path):
             missing.add(os.path.basename(image_path))
             continue
-        extra = mixer_dsp.chain(row, image_path, env, m.id) if mcu_chips.mark(row, "dsp") else ([], [], [])
+        extra = mixer_dsp.chain(row, image_path, env, m.id, m.mixer_dsp_horizon) if mcu_chips.mark(row, "dsp") else ([], [], [])
         if not extra:
             continue
         port = pick_tcp_port(port)
@@ -376,7 +375,7 @@ def deck_mcus(m, mcus):
     return {row.name: row for row in m.mcus if row.deck and row.name in running}
 
 
-def deck_controls(m, mcus):
+def deck_controls(m, mcus, env):
     """Each deck MCU's own inputs, its jog wheel, touch, tempo slider and
     keys as the player's MODEL_DECK_PANEL wires them: the player's QEMU
     options for the ports the stand-in forwards the decks' controls on
@@ -384,7 +383,7 @@ def deck_controls(m, mcus):
     (deck_panel.py), whose options are added to its command. An MCU whose
     row is marked display has none: it only draws."""
     vm_args, panels = [], []
-    port = DECK_PORT
+    port = host.port_base(env) + host.DECK_OFFSET
     board = m.deck_panel
     decks = deck_mcus(m, mcus)
     for name, argv in mcus:
@@ -486,6 +485,7 @@ def plan_snapshot(lay, m, argv, env):
         argv += snapshot.restore_args(where)
         say("starting from the saved '%s' point %s" % (point, host.native(where)))
         return None
+    snapshot.claim(os.path.dirname(os.path.dirname(where)), m.id)
     # Paused at power-on until the driver has moved both disks onto the
     # point's overlays, so the stick image needs no throwaway one of its own.
     monsock = _monsock(lay)
@@ -543,6 +543,8 @@ def start(m, env, dry, bridge=None, app=(), net=False):
     network card; with DJLINK=1 in env, on the Pro DJ Link segment GROUP.
     start.main has checked that setup made everything it needs (setup.gaps)."""
     lay = Layout()
+    if snapshot.cold(env):
+        env = {k: v for k, v in env.items() if k != "SNAPSHOT"}
     link = link_group(env)
     if link and net:
         say("Pro DJ Link and --net would share the player's one network port; it goes on the link")
@@ -559,7 +561,7 @@ def start(m, env, dry, bridge=None, app=(), net=False):
         say("SNAPSHOT does not work with the deck microcontrollers running, so this is an ordinary start; "
             "start with CDJ_MCU=0 to use it")
         del env["SNAPSHOT"]
-    controls, panels = deck_controls(m, mcus)
+    controls, panels = deck_controls(m, mcus, env)
     argv += links + controls
     mcus += panels
     if bridge:
@@ -613,6 +615,7 @@ def start(m, env, dry, bridge=None, app=(), net=False):
         for p in [helper, window] + [proc for _name, proc, _log in running_mcus]:
             if p:
                 p.terminate()
+        host.finish_wav(env.get("AUDIODEV"))
         remove(pid_file(lay, m))
         if reach:
             reach.clean()

@@ -17,7 +17,7 @@ its push 0x22C1A40, the analogue groups 0x22C10E8..0x22C13D0 and the loop at
 """
 
 from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameByte, FrameEncoder, FrameJog,
-                         FrameKey, FrameSlider, resolver)
+                         FrameKey, FrameSlider, frame_bits, pad_rgb, resolver)  # noqa: F401
 
 KEYS = TWO_DECK_KEYS
 
@@ -59,12 +59,6 @@ class _BeatFxSelect(FrameByte):
         return f"{self.field}:{16 * int(delta)}:add8"
 
 
-def _deck_keys(n, names):
-    """ErP deck byte n's named bits, bit 0 first."""
-    return [FrameKey(name, f"e{n}", 1 << bit, status)
-            for bit, (name, status) in enumerate(names) if name]
-
-
 def _mixer_channel(n):
     """Mixer channel n's strip: TRIM and the three ISO EQs share the 5-byte
     group at 0x24 + 5(n-1), COLOR is in the group at 0x3d, the fader in the
@@ -80,21 +74,21 @@ def _mixer_channel(n):
 
 _D = DECODED
 ACTIONS = {a.name: a for a in [
-    *_deck_keys(0, [("deck_select", _D), ("sync", _D), ("slip_mode", _D),
-                    ("master_tempo", _D), ("master", _D), ("loop_out", _D),
-                    ("loop_in", _D), ("slip_reverse", _D)]),
-    *_deck_keys(1, [("deck_select_3_4", _D), ("key_sync", _D), ("tempo_reset", _D),
-                    ("reloop_exit", _D), ("tempo_range", _D), ("beat_jump_fwd", _D),
-                    ("beat_jump_rev", _D), ("shift", _D)]),
+    *frame_bits("e0", [("deck_select", _D), ("sync", _D), ("slip_mode", _D),
+                       ("master_tempo", _D), ("master", _D), ("loop_out", _D),
+                       ("loop_in", _D), ("slip_reverse", _D)]),
+    *frame_bits("e1", [("deck_select_3_4", _D), ("key_sync", _D), ("tempo_reset", _D),
+                       ("reloop_exit", _D), ("tempo_range", _D), ("beat_jump_fwd", _D),
+                       ("beat_jump_rev", _D), ("shift", _D)]),
     # Bit 0 is QUANTIZE, read from the left deck's byte only and applied to both.
-    *_deck_keys(2, [("quantize", _D), ("play_pause", CONFIRMED), ("cue", CONFIRMED)]),
-    *_deck_keys(3, [("scan_fwd", _D), ("scan_rev", _D), ("track_fwd", _D), ("track_rev", _D)]),
-    *_deck_keys(4, [("vinyl_speed_adjust", _D), ("jog_mode", _D), ("four_beat_loop", _D),
-                    ("eight_beat_loop", _D), ("call_fwd", _D), ("call_rev", _D),
-                    ("delete", _D), ("memory", _D)]),
-    *_deck_keys(5, [("pad_mode_hot_cue", _D), ("pad_mode_beat_loop", _D),
-                    ("pad_mode_slip_loop", _D), ("pad_mode_beat_jump", _D)]),
-    *_deck_keys(6, [(f"pad_{i}", _D) for i in range(1, 9)]),
+    *frame_bits("e2", [("quantize", _D), ("play_pause", CONFIRMED), ("cue", CONFIRMED)]),
+    *frame_bits("e3", [("scan_fwd", _D), ("scan_rev", _D), ("track_fwd", _D), ("track_rev", _D)]),
+    *frame_bits("e4", [("vinyl_speed_adjust", _D), ("jog_mode", _D), ("four_beat_loop", _D),
+                       ("eight_beat_loop", _D), ("call_fwd", _D), ("call_rev", _D),
+                       ("delete", _D), ("memory", _D)]),
+    *frame_bits("e5", [("pad_mode_hot_cue", _D), ("pad_mode_beat_loop", _D),
+                       ("pad_mode_slip_loop", _D), ("pad_mode_beat_jump", _D)]),
+    *frame_bits("e6", [(f"pad_{i}", _D) for i in range(1, 9)]),
 
     # The parser names bits 3-0 loadDeck1Button..loadDeck4Button (EasyID
     # hashes of those names in its registration).
@@ -229,11 +223,6 @@ PAD_LAMPS = {"pad_%d" % i: 0x16 + 4 * (i - 1) for i in range(1, 9)}
 # its `rgb`: the four pad-mode keys and the eight pads. The app reads the three
 # colour bytes there with pad_rgb.
 RGB_LAMPS = {**PAD_MODE_LAMPS, **PAD_LAMPS}
-
-
-def pad_rgb(frame, off):
-    """The (r, g, b) a pad-colour lamp shows at block offset `off`, 0 off-block."""
-    return tuple(frame[off:off + 3]) if off + 3 <= len(frame) else (0, 0, 0)
 
 
 resolve = resolver("XDJ-AZ", ACTIONS)

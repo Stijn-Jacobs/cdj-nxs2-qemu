@@ -36,7 +36,8 @@ per player. Options:
 | `--json` | the result as JSON instead of text |
 | `--reports DIR` | read earlier reports instead of running the players |
 
-On Windows run it from Git Bash or MSYS2; on Linux and macOS from any shell.
+On Windows run it from Git Bash or MSYS2 (the emulator itself is built in
+MSYS2, as setup describes); on Linux and macOS from any shell.
 
 ## What it tells you
 
@@ -63,7 +64,18 @@ listed but not checked.
 
 ## Which players
 
-The CDJ-2000NXS2 and the CDJ-2000NXS. The check names every other player it
-was asked about as "cannot be checked yet" with the reason, and still checks
-the rest. It runs on the firmware version the emulator uses for each player;
-the report says when your club runs another.
+Every player the emulator can boot, load a track on and film: the CDJ-2000NXS2,
+CDJ-2000NXS, CDJ-2000, CDJ-900NXS, CDJ-900, CDJ-850, CDJ-350,
+CDJ-3000, CDJ-3000X, XDJ-1000, XDJ-1000MK2, XDJ-700, XDJ-AZ and XDJ-RX3. What it
+can say about each depends on how well it can read that player's screen:
+
+- the CDJ-2000NXS2 and CDJ-2000NXS: everything listed above;
+- the others: whether the track loads and plays and whether the remaining time
+  counts down. The report says that the waveform's colour and the title, key and
+  BPM are not read on these players.
+
+The check names every other player it was asked about as "cannot be checked yet"
+with the reason, and still checks the rest. It runs on the firmware version the
+emulator uses for each player; the report says when your club runs another. A
+player needs its update files set up (see [Setup in detail](setup.md)); the
+Linux-based players (CDJ-3000 and later) need a key of your own, as setup says.

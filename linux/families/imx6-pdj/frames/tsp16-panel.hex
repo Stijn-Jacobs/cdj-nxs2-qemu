@@ -1,0 +1,4 @@
+# The Toraiz SP-16's panel MCU idle frame (/dev/subucom_spi0.1): byte 0 is the
+# frame's identifier, 1 for the panel's state; the rest is zero (the encoders
+# at 0x30-0x3c are counters, any constant is at rest).
+01

@@ -55,7 +55,7 @@ def runner(tmp_path_factory):
     glib = subprocess.run(['pkg-config', '--cflags', '--libs', 'gmodule-2.0'], capture_output=True, text=True)
     if glib.returncode:
         pytest.skip('no glib')
-    src = os.path.join(EMU, 'hw', 'cdj', 'c6x')
+    src = os.path.join(EMU, 'hw', 'dj', 'c6x')
     core = [os.path.join(src, f) for f in sorted(os.listdir(src)) if f.startswith('c66x_') and f.endswith('.c')]
     out = str(tmp_path_factory.mktemp('c6x') / 'c6x_run')
     subprocess.run([CC, '-O1', '-std=gnu11', '-ffp-contract=off', '-frounding-math', '-I', src,

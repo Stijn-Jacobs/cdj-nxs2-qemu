@@ -104,6 +104,8 @@
      "-c",
      "1000000000000000",
      "-pollskip",
+     "-horizon",
+     "on",
      "-spifree",
      "-spilink",
      "40170",

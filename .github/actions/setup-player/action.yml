@@ -13,7 +13,7 @@ runs:
     - name: Fetch the update and check it against the profile
       shell: bash
       run: |
-        "$PY" scripts/dev/test/fetch_update.py "${{ inputs.player }}" "$RUNNER_TEMP/update" > "$RUNNER_TEMP/update.path"
+        "$PY" scripts/firmware/fetch_update.py "${{ inputs.player }}" "$RUNNER_TEMP/update" > "$RUNNER_TEMP/update.path"
     # The package bundles its QEMUs' own libraries but takes the sound and
     # display ones (PulseAudio, X11, Wayland, libdrm) from the desktop it
     # runs on, which a bare runner is not.

@@ -30,6 +30,7 @@ on:
       - "launcher/rig.py"
       - "launcher/sites.py"
       - ".github/workflows/mod-check.yml"
+      - ".github/actions/**"
   workflow_dispatch:
     inputs:
       mods:
@@ -73,20 +74,10 @@ jobs:
           echo "$pairs" | python3 -c 'import json,sys; [print(p["mod"], "on", p["player"]) for p in json.load(sys.stdin)]'
       - id: package
         if: steps.pairs.outputs.pairs != '[]'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GIVEN: ${{ inputs.package_run }}
-        run: |
-          run="$GIVEN"
-          [ -n "$run" ] || run="$(gh run list --workflow release.yml --commit "$GITHUB_SHA" --status success \
-                                   --json databaseId --jq '.[0].databaseId // empty')"
-          if [ -z "$run" ] && [ "$GITHUB_EVENT_NAME" = push ]; then
-            echo "::notice::no release.yml run of this commit: nothing to check"
-          elif [ -z "$run" ]; then
-            echo "::error::no successful release.yml run of $GITHUB_SHA: run it first"
-            exit 1
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+        uses: ./.github/actions/find-package
+        with:
+          given: ${{ inputs.package_run }}
+          token: ${{ github.token }}
 
   # The test stick is the same for every run: made once, beside the plan.
   stick:

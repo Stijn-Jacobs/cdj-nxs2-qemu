@@ -48,13 +48,19 @@ def describe(key):
 
 
 class KeyControl:
-    """A panel key, down exactly as long as the mouse button is."""
+    """A panel key, down as long as the mouse button is. A key with `tap_s`
+    is down at least that long: a click quicker than that is held until then,
+    from a timer of its own so a slow frame cannot stretch it, and a button
+    held past it is a long push, released with the button."""
 
-    def __init__(self, action_name, send, model=None):
+    def __init__(self, action_name, send, model=None, tap_s=0.0):
         self.send = send
         self.look = look_for(action_name, model)
         self.action = A.resolve(action_name, model=model) if action_name else None
+        self.tap_s = tap_s
         self.down = False
+        self.since = 0.0
+        self.timer = None
 
     @property
     def live(self):
@@ -63,7 +69,9 @@ class KeyControl:
     def press(self):
         if not self.live or self.down:
             return False
+        self._let_go()
         self.down = True
+        self.since = time.monotonic()
         self.send(self.action.hold_datagram())
         return True
 
@@ -71,8 +79,20 @@ class KeyControl:
         if not self.down:
             return False
         self.down = False
-        self.send(self.action.release_datagram())
+        short = self.tap_s - (time.monotonic() - self.since)
+        if short > 0:
+            self.timer = threading.Timer(short, self._let_go)
+            self.timer.start()
+        else:
+            self.send(self.action.release_datagram())
         return True
+
+    def _let_go(self):
+        """The release a click's timer owes, now."""
+        timer, self.timer = self.timer, None
+        if timer:
+            timer.cancel()
+            self.send(self.action.release_datagram())
 
 
 class Jog:

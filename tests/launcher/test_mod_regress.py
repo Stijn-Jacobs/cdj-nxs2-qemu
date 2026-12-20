@@ -32,9 +32,19 @@ def test_a_folder_that_is_no_mod_is_ignored():
 
 
 @pytest.mark.parametrize("path", ["mods/patch_main.py", "mods/sigpatch.py", "launcher/mods.py",
-                                  "launcher/release_check.py", "launcher/mod_regress.py"])
+                                  "launcher/release_check.py", "launcher/mod_regress.py",
+                                  ".github/workflows/mod-check.yml", ".github/actions/setup-player/action.yml"])
 def test_a_shared_patch_tool_selects_every_mod(path):
     assert mod_regress.changed([path], KEYS) == KEYS
+
+
+def test_a_change_in_one_players_folder_checks_that_player_only():
+    assert mod_regress.touched_players(["mods/key_shift/xdj700/patch.py"], "key_shift", {"cdj2000nxs2", "xdj700"}) == {"xdj700"}
+    assert mod_regress.touched_players(["mods/key_shift/mod.conf"], "key_shift", {"cdj2000nxs2", "xdj700"}) == {"cdj2000nxs2", "xdj700"}
+    assert mod_regress.touched_players(["mods/key_shift/xdj700/a", "mods/key_shift/check.json"], "key_shift",
+                                       {"cdj2000nxs2", "xdj700"}) == {"cdj2000nxs2", "xdj700"}
+    got = mod_regress.pairs(Layout(), ["key_shift"], paths=["mods/key_shift/xdj700/patch.py"])
+    assert got == [{"mod": "key_shift", "player": "xdj700"}]
 
 
 def test_no_base_selects_every_mod(tmp_path):

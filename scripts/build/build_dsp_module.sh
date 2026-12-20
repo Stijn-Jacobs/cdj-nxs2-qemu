@@ -21,7 +21,7 @@
 #   1 tools     the DSP core library (libc66x.so) the generator plans against
 #   2 profile   one headless deck plays with no module (scripts/run/warm_jit.sh)
 #               and writes C66X_JIT_PROFILE
-#   3 generate  hw/cdj/c6x/tools/dsp_jitgen.py turns the profile into C
+#   3 generate  hw/dj/c6x/tools/dsp_jitgen.py turns the profile into C
 #   4 PGO       an instrumented build, a second play with it for the
 #               profile-guided counts, then the build that uses them
 #
@@ -54,7 +54,7 @@ E="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 . "$E/scripts/cdj_paths.sh"
 . "$E/scripts/cdj_model.sh"
 cdj_model_load || exit 2
-C6X="$E/hw/cdj/c6x"
+C6X="$E/hw/dj/c6x"
 LIBDIR="${C66X_JIT_LIBDIR:-$HOME/build/c6x}"
 # The default model's module is "curated"; launcher/model.py names the others alike.
 CURATED=curated; [ "$MODEL_ID" = cdj2000nxs2 ] || CURATED="curated-$MODEL_ID"

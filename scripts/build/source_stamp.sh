@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Sourced by build.sh and start.sh: a fingerprint of the sources compiled into
-# the two QEMUs (the boards in hw/cdj/ and the QEMU patches), stamped into each
+# the two QEMUs (the boards in hw/dj/ and the QEMU patches), stamped into each
 # build tree, so start.sh can tell a binary that predates a `git pull`. The
 # Linux players' guest kernel and stand-in get one each, beside them.
 #
 #   cdj_build_dirs                  sets CDJ_MAIN_BUILD / CDJ_EB_BUILD / CDJ_EXE
 #   cdj_source_stamp <dir> [path]   prints the fingerprint of <emulator dir>
-#                                   (of those paths in it; default hw/cdj patches)
+#                                   (of those paths in it; default hw/dj patches)
 #   cdj_stamp_write <dir>           records it in a build tree
 #   cdj_stale_builds                prints the build trees whose stamp differs
 #   cdj_guest_sources <file> <arch> the sources of a guest build's Image or standin.so
@@ -35,7 +35,7 @@ cdj_build_dirs() {
 cdj_source_files() {
     local tree=$1
     shift
-    [ "$#" -gt 0 ] || set -- hw/cdj patches
+    [ "$#" -gt 0 ] || set -- hw/dj patches
     if git -C "$tree" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
         git -C "$tree" ls-files -z -- "$@"
     else
@@ -65,7 +65,7 @@ cdj_stale_builds() {
         [ -f "$dir/$bin" ] || continue
         if [ -f "$dir/$CDJ_STAMP_NAME" ]; then
             [ "$(cat "$dir/$CDJ_STAMP_NAME")" = "$now" ] || echo "$dir"
-        elif [ -n "$(find "$CDJ_EMU_DIR/hw/cdj" "$CDJ_EMU_DIR/patches" -type f -newer "$dir/$bin" -print 2>/dev/null | head -1)" ]; then
+        elif [ -n "$(find "$CDJ_EMU_DIR/hw/dj" "$CDJ_EMU_DIR/patches" -type f -newer "$dir/$bin" -print 2>/dev/null | head -1)" ]; then
             echo "$dir"
         fi
     done

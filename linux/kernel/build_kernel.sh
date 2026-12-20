@@ -102,7 +102,8 @@ if [ "$host" = macos ]; then
     inc="$build/host-include"
     if [ ! -f "$inc/elf.h" ]; then
         mkdir -p "$inc"
-        curl -fsSL -o "$inc/elf.h.part" "$MUSL_ELF_H_URL"
+        curl -fsSL --connect-timeout 20 -o "$inc/elf.h.part" "$MUSL_ELF_H_URL" ||
+            curl -fsSL -o "$inc/elf.h.part" "$MUSL_ELF_H_MIRROR"
         echo "$MUSL_ELF_H_SHA256  $inc/elf.h.part" | sha256
         mv "$inc/elf.h.part" "$inc/elf.h"
         printf '#define bswap_16 __builtin_bswap16\n#define bswap_32 __builtin_bswap32\n#define bswap_64 __builtin_bswap64\n' \

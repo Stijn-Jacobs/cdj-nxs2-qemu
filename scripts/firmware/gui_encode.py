@@ -20,24 +20,11 @@ import os
 import struct
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lzss_encode import pack
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+from firmware.formats.crc import crc16_xmodem
+from firmware.formats.lzss import pack
 
 STREAM_OFF = 0x24
-
-_CRC_TABLE = []
-for _b in range(256):
-    _crc = _b << 8
-    for _ in range(8):
-        _crc = ((_crc << 1) ^ 0x1021) & 0xFFFF if _crc & 0x8000 else (_crc << 1) & 0xFFFF
-    _CRC_TABLE.append(_crc)
-
-
-def crc16_xmodem(data):
-    crc = 0
-    for b in data:
-        crc = ((crc << 8) & 0xFFFF) ^ _CRC_TABLE[((crc >> 8) ^ b) & 0xFF]
-    return crc
 
 
 def encode(header32, decoded):

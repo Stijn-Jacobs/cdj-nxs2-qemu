@@ -44,12 +44,12 @@ def xdj700_main():
     """The unpacked MAIN of the XDJ-700 v1.15 update."""
     import main_decode
     import modelfw
+    from firmware.formats import upd
     if not os.path.exists(XDJ700_UPD):
         pytest.skip("XDJ700.UPD 1.15 not present")
     with open(XDJ700_UPD, "rb") as f:
         data = f.read()
-    sizes, header = modelfw.parse_manifest(data)
-    _, _, _, image = main_decode.decode(data[header:header + sizes[0]], modelfw.load("xdj700").main_off,
+    _, _, _, image = main_decode.decode(upd.section(data, 1), modelfw.load("xdj700").main_off,
                                         verify=False)
     return bytes(image)
 

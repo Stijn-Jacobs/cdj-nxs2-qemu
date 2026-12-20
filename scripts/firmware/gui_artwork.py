@@ -69,12 +69,16 @@ def records(d, n):
               % (i, w, h, off, total))
 
 
-if __name__ == '__main__':
-    if '--list' in sys.argv:
-        n = int(sys.argv[sys.argv.index('--list') + 1])
+def main(argv):
+    if '--list' in argv:
+        n = int(argv[argv.index('--list') + 1])
         records(archive(), n)
     else:
-        out = sys.argv[1] if len(sys.argv) > 1 else 'extract/artblob.bin'
+        out = argv[0] if argv else 'extract/artblob.bin'
         d = archive()
         open(out, 'wb').write(d)
         print('%s  %d bytes' % (out, len(d)))
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

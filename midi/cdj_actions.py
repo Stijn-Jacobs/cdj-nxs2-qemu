@@ -7,7 +7,7 @@ would silently do nothing, so every action names its status, bridge.py refuses
 to send `unbound` ones, and the learn/bridge tools print the status next to
 the binding.
 
-Transport is the panel key channel (hw/cdj/common/cdj_panelkeys.h): one UDP datagram
+Transport is the panel key channel (hw/dj/common/cdj_panelkeys.h): one UDP datagram
 per press, `<off>:<val>:<dur_ms>[:<op>]`. The main ops:
 
     or    report[off] |= val   for as long as dur_ms lasts   (a held key)
@@ -293,6 +293,37 @@ class FrameKey(Action):
 
     def release_datagram(self):
         return f"{self.field}:0x{self.mask:02x}:rel"
+
+
+class FramePad(Action):
+    """A performance pad read from two 16-bit sensor words of the panel frame:
+    the player sees a pad only when both read over their threshold, so a
+    press writes both and a release zeroes both."""
+
+    def __init__(self, name, first, second, press, status, op="w16"):
+        super().__init__(name, status)
+        self.field = first
+        self.second = second
+        self.press = press
+        self.op = op
+
+    def hold_datagram(self):
+        return f"{self.field}:{self.press[0]}:{self.op}\n{self.second}:{self.press[1]}:{self.op}"
+
+    def release_datagram(self):
+        return f"{self.field}:0:{self.op}\n{self.second}:0:{self.op}"
+
+
+def frame_bits(field, names):
+    """The keys on a frame byte's bits, bit 0 first: each entry is (name, status),
+    or None / a nameless entry for a bit nothing reads."""
+    return [FrameKey(entry[0], field, 1 << bit, entry[1])
+            for bit, entry in enumerate(names) if entry and entry[0]]
+
+
+def pad_rgb(frame, off):
+    """The (r, g, b) the three lamp bytes at `off` hold, black off the frame."""
+    return tuple(frame[off:off + 3]) if off + 3 <= len(frame) else (0, 0, 0)
 
 
 class FrameEncoder(Action):

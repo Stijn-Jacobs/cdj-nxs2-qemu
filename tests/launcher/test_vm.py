@@ -89,7 +89,7 @@ def test_each_deck_mcu_gets_its_own_inputs_and_screen(monkeypatch):
     monkeypatch.setattr(vm, "pick_tcp_port", lambda p: p)
     mcus = [("cdj.deck1", ["q", "-display", "none"]), ("cdj.mixer", ["q", "-display", "none"]),
             ("cdj.deck2", ["q", "-display", "none"])]
-    vm_args, panels = vm.deck_controls(types.SimpleNamespace(mcus=MCU_ROWS, id="xdjaz", deck_panel=AZ_BOARD), mcus)
+    vm_args, panels = vm.deck_controls(types.SimpleNamespace(mcus=MCU_ROWS, id="xdjaz", deck_panel=AZ_BOARD), mcus, {})
     assert [a for a in vm_args if "virtserialport" in a] == [
         "virtserialport,chardev=deckpanel1,name=cdj.deckpanel1",
         "virtserialport,chardev=deckpanel2,name=cdj.deckpanel2"]
@@ -163,7 +163,7 @@ cdj.deck2 images/LCD.bin imxrt1050 lpspi3 deck=2 screen display"""),
     _vm_args, mcus = vm.mcu_links(None, m, "qemu", {})
     assert [argv[2] for _name, argv in mcus] == ["imxrt10xx,part=1050,high=gpio5.2", "imxrt10xx,part=1050"]
     before = [list(argv) for _name, argv in mcus]
-    assert vm.deck_controls(m, mcus) == ([], [])
+    assert vm.deck_controls(m, mcus, {}) == ([], [])
     assert [argv for _name, argv in mcus] == before
     assert vm.jog_screens(m, mcus) == ["--jog-screen", "1=5941", "--jog-screen", "2=5942"]
 
@@ -176,7 +176,7 @@ def test_the_xdjxz_jog_cpus_run_on_counted_time_with_their_keys_and_wheel(monkey
     m = vm.model.load("xdjxz")
     _vm_args, mcus = vm.mcu_links(None, m, "qemu", {})
     assert [argv[argv.index("-icount") + 1] for _name, argv in mcus] == ["shift=4", "shift=4"]
-    vm_args, panels = vm.deck_controls(m, mcus)
+    vm_args, panels = vm.deck_controls(m, mcus, {})
     assert [a for a in vm_args if "virtserialport" in a] == [
         "virtserialport,chardev=deckpanel1,name=cdj.deckpanel1",
         "virtserialport,chardev=deckpanel2,name=cdj.deckpanel2"]

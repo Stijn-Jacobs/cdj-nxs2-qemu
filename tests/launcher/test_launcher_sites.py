@@ -186,11 +186,11 @@ def test_the_load_poke_needs_both_its_sites(tmp_path):
     env = {}
     instrumented_batch.batch_env(env, sites.Sites(dict(NXS2_187), True, True), model.load())
     assert env["CDJ_PPOKE"] == "0x082f04d8:0x0994CC18:1:0"
-    assert env["CDJ_FWLOG"] == "0x0853410C,0x084933F4"
+    assert "CDJ_FWTRACE" not in env and "CDJ_FWLOG" not in env
     assert env["RAMSNAP"] == "0x09947000:0x01713000"
-    env = {"TAPS": "0x08000100"}
+    env = {"TAPS": "0x08000100", "LOGPCS": "0x08000200"}
     instrumented_batch.batch_env(env, sites.Sites({}, False, False), model.load())
-    assert env["CDJ_FWTRACE"] == "0x08000100"
+    assert env["CDJ_FWTRACE"] == "0x08000100" and env["CDJ_FWLOG"] == "0x08000200"
 
 
 def test_a_found_site_replaces_the_supported_address():
@@ -218,7 +218,7 @@ def test_the_signatures_find_the_supported_addresses_in_the_supported_image(tmp_
 
 
 # What the older players' launcher anchors find in their stock MAIN image: the
-# SR seed slot the SH7763 boards (hw/cdj/boards/cdj2000, cdj900) default to,
+# SR seed slot the SH7763 boards (hw/dj/boards/cdj2000, cdj900) default to,
 # the buffer the firmware keeps its own MAC in, and the DSP's busy-wait loop
 # with its stack range, and the entry of the function the C6727 board hooks (measured by sampling the PC of recorded plays).
 C6727_STACK = (0x10005000, 0x10006600)

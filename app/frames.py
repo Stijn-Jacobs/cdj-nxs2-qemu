@@ -4,7 +4,7 @@
 Two sources, one interface (FrameSource):
 
   * FrameFile reads the frame file the display board writes when
-    CDJ_GUI_FRAME_FILE is set (hw/cdj/boards/nxs2/sh7269_lcd.c): every frame the firmware
+    CDJ_GUI_FRAME_FILE is set (hw/dj/boards/nxs2/sh7269_lcd.c): every frame the firmware
     scans out, as soon as it changes, at up to 120 a second;
   * the VNC client (rfb.py), which works with any build but is held to 33
     updates a second by QEMU's VNC server.

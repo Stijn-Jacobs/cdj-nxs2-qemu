@@ -118,3 +118,25 @@ def test_every_packaged_qemu_has_to_start_a_vnc_server(package, tmp_path, monkey
     with pytest.raises(SystemExit, match="qemu-system-arm did not start its VNC server"):
         package.check_vnc(str(tmp_path))
     assert started == ["qemu-system-sh4", "qemu-system-sh4eb", "qemu-system-aarch64", "qemu-system-arm"]
+
+
+def test_a_package_holding_any_players_firmware_is_refused(package, tmp_path):
+    from launcher import model
+
+    # A file named as an image of a player that is not the default, and a
+    # large one whose content is another player's pinned image.
+    (tmp_path / "MIXER_CONT_UCOM.mot.gz").write_bytes(b"x")
+    with pytest.raises(SystemExit, match="MIXER_CONT_UCOM"):
+        package.check_clean(str(tmp_path))
+    (tmp_path / "MIXER_CONT_UCOM.mot.gz").unlink()
+    (tmp_path / "ok.txt").write_bytes(b"a harmless file")
+    package.check_clean(str(tmp_path))
+    assert any(model.load(mid).expected for mid in model.list_models() if mid != model.DEFAULT)
+
+
+def test_the_guest_kernels_own_config_is_not_a_players_firmware_file(package, tmp_path):
+    (tmp_path / "kernel.config").write_bytes(b"CONFIG_ARM=y")
+    with pytest.raises(SystemExit, match="kernel.config"):
+        package.check_clean(str(tmp_path))
+    (tmp_path / "Image").write_bytes(b"kernel")
+    package.check_clean(str(tmp_path))

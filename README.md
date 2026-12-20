@@ -119,36 +119,36 @@ matrix below has the rest, player by player.
 
 ✅ works, measured &nbsp; ⚠️ partly, see the note &nbsp; ❌ does not work &nbsp; ➖ the player does not have it &nbsp; · not tested yet
 
-| | CDJ-1500X | CDJ-3000X | CDJ-3000 | CDJ-2000NXS2 | CDJ-900NXS | CDJ-2000NXS | CDJ-850 | CDJ-350 | CDJ-400 | CDJ-900 | CDJ-2000 | DJS-1000 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | XDJ-AZ | OPUS-QUAD | XDJ-RX3 | XDJ-XZ | XDJ-RR | XDJ-RX2 | XDJ-RX |
+| | CDJ-1500X | CDJ-3000X | CDJ-3000 | CDJ-2000NXS2 | CDJ-900NXS | CDJ-2000NXS | CDJ-850 | CDJ-350 | CDJ-900 | CDJ-2000 | CDJ-400 | DJS-1000 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | XDJ-AZ | OPUS-QUAD | XDJ-RX3 | XDJ-XZ | XDJ-RR | XDJ-RX2 | XDJ-RX |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | **Media** | | | | | | | | | | | | | | | | | | | | | | |
 | USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Playback** | | | | | | | | | | | | | | | | | | | | | | |
 | Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Real time | · | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>2</sup> | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> |
+| Real time | · | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>2</sup> | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> |
 | **Display** | | | | | | | | | | | | | | | | | | | | | | |
-| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Transport** | | | | | | | | | | | | | | | | | | | | | | |
 | PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Tempo** | | | | | | | | | | | | | | | | | | | | | | |
-| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Jog** | | | | | | | | | | | | | | | | | | | | | | |
-| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ❌<sup>3</sup> | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>4</sup> | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Needle search | ❌<sup>5</sup> | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ➖ |
-| On-jog display | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ➖ | ✅ | ➖ | ✅ | ✅ | · | ⚠️<sup>6</sup> | ✅ | ➖ | ✅ | ✅ |
+| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ❌<sup>3</sup> | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>4</sup> | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Needle search | ❌<sup>5</sup> | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | · | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ➖ |
+| On-jog display | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | ➖ | ✅ | ➖ | ✅ | ✅ | · | ⚠️<sup>6</sup> | ✅ | ➖ | ✅ | ✅ |
 | **Performance** | | | | | | | | | | | | | | | | | | | | | | |
-| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | · | · | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | ➖ | ➖ | · | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Beat jump | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ➖ |
-| Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ➖ | ➖ | · | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ➖ | · | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Interface** | | | | | | | | | | | | | | | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ |
 | **Pro DJ Link** | | | | | | | | | | | | | | | | | | | | | | |
-| Link with other players | · | ✅ | · | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ⚠️<sup>7</sup> | · | ➖ | ⚠️<sup>8</sup> | ➖ | ➖ | ➖ |
+| Link with other players | · | ✅ | · | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ➖ | · | ✅ | ✅ | ✅ | ⚠️<sup>7</sup> | · | ➖ | ⚠️<sup>8</sup> | ➖ | ➖ | ➖ |
 
 1. BEAT FX does not run in real time yet.
 2. Falls behind when the computer is busy.
@@ -284,11 +284,11 @@ full text is in [`LICENSE`](LICENSE), and each file carries an
 <details>
 <summary><b>Third-party files and binaries</b></summary>
 
-- The C66x instruction decode tables in `hw/cdj/c6x/binutils/` are copied from
+- The C66x instruction decode tables in `hw/dj/c6x/binutils/` are copied from
   GNU binutils and licensed **GPL-3.0-or-later**. They are compiled into the
   MAIN emulator, so a binary built from this tree is distributed under
   GPL-3.0-or-later terms.
-- `hw/cdj/boards/nxs2/standin/minimp3.h` is minimp3, released into the public domain (CC0).
+- `hw/dj/boards/nxs2/standin/minimp3.h` is minimp3, released into the public domain (CC0).
 
 QEMU itself is GPL-2.0-or-later overall, with a few GPL-2.0-only files; if you
 distribute a binary, check how those parts combine with GPL-3.0. This note
@@ -310,7 +310,7 @@ for the folder-of-music setup step.
 | `launcher/` | what `setup.sh` and `start.sh` run: setup, the player profiles' reader, starting the decks, the app and the bridge |
 | `models/` | one profile per player (`<model>.conf`): its board, its firmware and what it supports ([guide](models/README.md)) |
 | `players/` | each player's own files, a folder per player: its face in the virtual deck app (`face.json`), its keys and lamps for the keyboard, the app and MIDI (`actions.py`), and the firmware addresses its mods share (`firmware.py`) |
-| `hw/cdj/` | the emulated boards and the cores they add to QEMU: SH MAIN boards, Blackfin and M16C display processors, the C66x DSP |
+| `hw/dj/` | the emulated boards and the cores they add to QEMU: SH MAIN boards, Blackfin and M16C display processors, the C66x DSP |
 | `patches/` | the changes to QEMU 11.1.2 itself |
 | `linux/` | the Linux players: unpacking their update, the guest kernel and the stand-ins for their hardware |
 | `app/` | the [virtual deck app](docs/using-the-deck.md#virtual-deck) |

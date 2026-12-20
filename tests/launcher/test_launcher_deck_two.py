@@ -81,6 +81,41 @@ def test_only_the_first_deck_saves_a_snapshot_point(tree, tmp_path):
     assert deck.plan_snapshot(tree, m, second, dict(env), 2) is None and "-monitor" not in second
 
 
+def _plan(tree, tmp_path, env, knobs=None):
+    m = model.load("xdj1000mk2")
+    qemu, kernel = tmp_path / "qemu", tmp_path / "kernel"
+    for f in (qemu, kernel, tree.usb_image):
+        open(str(f), "wb").close()
+    tree.run = str(tmp_path)
+    tree.tmp = str(tmp_path / "snap")
+    argv = [str(qemu), "-kernel", str(kernel)]
+    env = dict(env, MAIN_IMAGE=str(kernel), **(knobs or {}))
+    return m, argv, env, deck.plan_snapshot(tree, m, argv, env)
+
+
+def test_a_deck_saves_its_ready_screen_on_the_first_start_and_restores_it_on_the_next(tree, tmp_path):
+    m, argv, env, reach = _plan(tree, tmp_path, {})
+    assert reach and env["SNAPSHOT"] == "idle" and env["MODEL_READY"] == "xdj1000mk2"
+    point = os.path.join(env["SNAPSHOT_ROOT"], "idle")
+    assert os.path.normpath(reach[-1]) == os.path.normpath(point) and "-incoming" not in argv
+    os.makedirs(point)
+    open(os.path.join(point, "main.vm"), "wb").close()
+    m, argv, env, reach = _plan(tree, tmp_path, {})
+    assert reach is None and "-incoming" in argv
+
+
+def test_a_start_asked_to_boot_cold_saves_and_restores_nothing(tree, tmp_path):
+    for env in ({"CDJ_COLD": "1"}, {"SNAPSHOT": "none"}):
+        m, argv, env, reach = _plan(tree, tmp_path, env)
+        assert reach is None and "-incoming" not in argv and not env["SNAPSHOT"]
+
+
+def test_a_guest_knob_starts_a_new_saved_start_and_a_host_side_one_does_not(tree, tmp_path):
+    first = _plan(tree, tmp_path, {})[2]["SNAPSHOT_ROOT"]
+    assert _plan(tree, tmp_path, {}, {"CDJ_PANEL_KEYSOCK": "40200", "CDJ_SERIAL_LOG": "a.log"})[2]["SNAPSHOT_ROOT"] == first
+    assert _plan(tree, tmp_path, {}, {"CDJ_C6747_IDLE": "1"})[2]["SNAPSHOT_ROOT"] != first
+
+
 def test_panel_port_block_skips_a_reserved_range(monkeypatch):
     monkeypatch.setattr(host, "windows_reserved_ranges", lambda proto: [(40125, 40130)])
     assert host.pick_udp_block(40124, 1) == 40124

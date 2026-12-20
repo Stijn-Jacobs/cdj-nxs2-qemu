@@ -15,8 +15,8 @@ The core refuses a module of another ABI by itself and every compiled region
 checks its code bytes, so a module of another firmware only loses speed. A
 module of another generator version is the one that could compute wrongly, and
 the core cannot tell. Start-up therefore loads none of the three kinds of
-mismatch, and loads a module with no stamp (built before stamps existed) with a
-banner and the same offer as an older revision.
+mismatch, nor a module with no stamp: it was built before stamps existed, so by
+an older generator.
 
 A module of an older revision is the same program, only slower: start-up loads
 it and offers to build the faster one (see upgrade_due).
@@ -73,7 +73,7 @@ def _main_sha256(lay, m):
 
 
 def _generator(lay):
-    return _constant(os.path.join(lay.emu, "hw", "cdj", "c6x", "tools", "dsp_jitgen.py"), r"^GENERATOR_VERSION = (\d+)")
+    return _constant(os.path.join(lay.emu, "hw", "dj", "c6x", "tools", "dsp_jitgen.py"), r"^GENERATOR_VERSION = (\d+)")
 
 
 def auto_cache(lay):
@@ -86,7 +86,7 @@ def auto_cache(lay):
 def current(lay, m, program=None):
     """What a module built now would be stamped with; `program` is the path of
     the DSP's program when it is not the model's MAIN."""
-    c6x = os.path.join(lay.emu, "hw", "cdj", "c6x")
+    c6x = os.path.join(lay.emu, "hw", "dj", "c6x")
     jitgen = os.path.join(c6x, "tools", "dsp_jitgen.py")
     return {"generator": _generator(lay),
             "revision": _constant(jitgen, r"^GENERATOR_REVISION = (\d+)"),
@@ -129,13 +129,13 @@ def _declined(folder):
 
 def upgrade_due(lay, m):
     """True when the installed module loads but is of an older generator
-    revision (every module built before revisions or stamps existed is), and
-    the user has not already declined this revision."""
+    revision (every module built before revisions existed is), and the user has
+    not already declined this revision."""
     folder = os.path.join(lay.jit_cache, m.module_dir)
     stamp = current(lay, m)
-    if not os.path.isfile(os.path.join(folder, "m.so")) or differences(folder, stamp) not in (None, []):
+    if not os.path.isfile(os.path.join(folder, "m.so")) or differences(folder, stamp) != []:
         return False
-    built = _built(folder) or {}
+    built = _built(folder)
     return max(int(built.get("revision", 0)), _declined(folder)) < int(stamp["revision"])
 
 
@@ -188,8 +188,8 @@ def check(lay, m):
                            "(about 20-40 minutes); mods do not affect it."))
     differ = differences(folder, current(lay, m))
     if differ is None:
-        return Module(path, ("The DSP module for the %s was built before modules were stamped, so it" % m.title,
-                             "cannot be checked against this code. " + build))
+        return Module("", ("The DSP module for the %s was built by an older generator and is not loaded;" % m.title,
+                           "its DSP runs far below real time. " + build))
     if differ:
         return Module("", ("The DSP module for the %s was built from another %s and is not loaded;"
                            % (m.title, ", ".join(differ)), "its DSP runs far below real time. " + build))

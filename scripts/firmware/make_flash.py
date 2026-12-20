@@ -33,6 +33,9 @@ usage:  make_flash.py [--size <bytes>] [--flat <end>] <out.bin> [settings.bin] [
 """
 import sys, os
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+from firmware.formats import srec
+
 FLASH_SIZE = 0x800000        # 8 MB, per the firmware's geometry tables
 SETTINGS_OFF = 0x7F6000      # 8 KB parameter sector
 SETTINGS_SIZE = 0x2000
@@ -41,20 +44,8 @@ LABEL_SIZE = 32
 ERASED = 0xFF
 
 
-def srecords(section):
-    """(address, data) of every S1/S2/S3 record, checksums verified."""
-    for line in section[LABEL_SIZE:].split(b'\r\n'):
-        if line[:1] != b'S' or line[1:2] not in (b'1', b'2', b'3'):
-            continue
-        rec = bytes.fromhex(line[2:].decode('ascii'))
-        if sum(rec) & 0xFF != 0xFF:
-            raise ValueError(f"bad S-record checksum: {line[:24]!r}")
-        abytes = int(line[1:2]) + 1
-        yield int.from_bytes(rec[1:1 + abytes], 'big'), rec[1 + abytes:-1]
-
-
-def main():
-    args = sys.argv[1:]
+def main(argv):
+    args = list(argv)
     size = FLASH_SIZE
     flat_end = None
     with_settings = True
@@ -104,7 +95,7 @@ def main():
             return 1
         top = 0
         try:
-            for addr, data in srecords(section):
+            for addr, data in srec.records(srec.section_lines(section, LABEL_SIZE), verify=True):
                 if addr + len(data) > MAIN_END:
                     print(f"{main_sec}: record at 0x{addr:06X} runs past 0x{MAIN_END:06X}",
                           file=sys.stderr)
@@ -131,4 +122,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

@@ -78,23 +78,42 @@ def _models():
     return cdj_model
 
 
-def probe_status(model_id, maps=None):
+def probe_status(model_id):
     """(can the probe check it today, why not in plain words, the player's
-    profile or None). launcher/probe.py says which players it can drive,
-    and read_fields.py reads only players it has a screen map for."""
+    profile or None). launcher/probe.py says which players it can drive, from
+    the player's profile, its screen.json and its check.json. A player whose
+    screen.json has no "fields" is still checked for loading, playing and the
+    clock; see reads_fields."""
     cdj_model = _models()
     try:
         m = cdj_model.load(model_id)
     except cdj_model.ModelError as e:
         return False, "no such player in this emulator (%s)" % e, None
-    maps = screen.players("fields") if maps is None else maps
     from launcher import probe
     ok, why = probe.can_probe(m)
     if not ok:
         return False, why.replace("the probe", "the checker"), m
-    if m.id not in maps:
-        return False, "the checker cannot read the %s's screen yet" % m.title, m
     return True, "", m
+
+
+def first_track_only(model_id):
+    """True when the player's load steps are panel keys, which open the first
+    track of the stick only (probe.deck_steps refuses any other row)."""
+    from launcher import probe
+    m = _models().load(model_id)
+    if m.launch != "deck":
+        return False
+    try:
+        probe.deck_steps(2, m.load_steps)
+    except SystemExit:
+        return True
+    return False
+
+
+def reads_fields(model_id):
+    """True when the player's screen.json maps its text fields and waveform
+    parts (screen.json "fields"), so the report can say what is drawn."""
+    return model_id in screen.players("fields")
 
 
 # --- rigs --------------------------------------------------------------------
@@ -115,6 +134,9 @@ def resolve_model(name):
     hits = [m for m in known if m in ("cdj" + key, "xdj" + key)]
     if not hits:
         hits = [m for m in known if m.endswith(key)]
+    if len(hits) > 1:
+        # A bring-up player that is not listed does not take a short name.
+        hits = [m for m in hits if _models().load(m).listed] or hits
     if len(hits) == 1:
         return hits[0]
     if hits:
@@ -164,7 +186,6 @@ def validate_rig(rig):
         raise RigError("rig '%s' lists no players" % rig.get("name"))
     cdj_model = _models()
     known = set(cdj_model.list_models())
-    maps = screen.players("fields")
     out = []
     for i, p in enumerate(rig["players"]):
         if not isinstance(p, dict) or not p.get("model"):
@@ -175,11 +196,11 @@ def validate_rig(rig):
         count = p.get("count", 1)
         if not isinstance(count, int) or count < 1:
             raise RigError("rig '%s', %s: count must be a whole number of at least 1" % (rig.get("name"), p["model"]))
-        ok, why, m = probe_status(p["model"], maps)
+        ok, why, m = probe_status(p["model"])
         entry = dict(p, count=count, title=m.title if m else p["model"],
                      firmware=str(p.get("firmware") or (m.fw_version if m else "")),
                      checked_firmware=m.fw_version if m else None,
-                     probe=ok, pending_reason=why)
+                     probe=ok, pending_reason=why, reads=reads_fields(p["model"]))
         out.append(entry)
     return dict(rig, players=out)
 
@@ -341,6 +362,12 @@ def judge_player(entry, report):
     if entry["firmware"] != entry["checked_firmware"]:
         p["notes"].append("the club's players run firmware %s; this check ran %s, the version the emulator runs "
                           "for this player, so the result may differ" % (entry["firmware"], entry["checked_firmware"]))
+    if not entry["reads"]:
+        p["notes"].append("this player's screen is read for loading, playing and the clock only: the waveform's "
+                          "colour and the title, key and BPM are not read, so the check cannot say what is drawn")
+    if len(tracks_of(report)) == 1 and entry.get("tracks_asked", "1") != "1" and first_track_only(entry["model"]):
+        p["notes"].append("only the first track of the stick can be loaded on this player: the other rows "
+                          "were not checked")
     if report.get("_replaces"):
         p["notes"].append("two reports of this player were given: read the newer, %s" % report.get("_path"))
     tracks = []
@@ -403,6 +430,12 @@ def read_reports(paths):
     return reports
 
 
+def tracks_for(model_id, tracks):
+    """The rows to check on this player: all of them, or the first only when
+    that is all the player can be made to load."""
+    return "1" if first_track_only(model_id) else tracks
+
+
 def probe_argv(model_id, stick, out, runs, frames, tracks="1"):
     from launcher import chain
     return chain.script_argv("probe", [model_id, stick, "--runs", runs, "--frames", frames, "--tracks", tracks,
@@ -417,7 +450,7 @@ def run_probes(rig, stick, out, runs, frames, dry_run=False, tracks="1"):
     checkable = [m for m in distinct_models(rig) if any(p["model"] == m and p["probe"] for p in rig["players"])]
     for model_id in checkable:
         dest = os.path.join(out, model_id)
-        argv = probe_argv(model_id, stick, dest, runs, frames, tracks)
+        argv = probe_argv(model_id, stick, dest, runs, frames, tracks_for(model_id, tracks))
         if dry_run:
             print(" ".join('"%s"' % a if " " in str(a) else str(a) for a in argv))
             continue
@@ -503,6 +536,8 @@ def main(argv=None):
     except RigError as e:
         sys.stderr.write("%s\n" % e)
         return 2
+    for entry in rig["players"]:
+        entry["tracks_asked"] = a.tracks
     if a.reports:
         reports = read_reports(a.reports)
     elif stick:

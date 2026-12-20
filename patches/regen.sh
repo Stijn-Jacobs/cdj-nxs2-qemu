@@ -5,7 +5,7 @@
 #
 # qemu-src/ is an untracked v11.1.2 checkout, so these patches are the record of
 # the QEMU changes. Run this after any change under qemu-src/. The board
-# sources (hw/cdj/) and cdj-pcring.h are copied whole, not patched.
+# sources (hw/dj/) and cdj-pcring.h are copied whole, not patched.
 #
 #   usage: ./patches/regen.sh [path-to-qemu-src]
 set -euo pipefail

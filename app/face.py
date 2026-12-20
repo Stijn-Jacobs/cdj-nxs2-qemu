@@ -144,6 +144,10 @@ A control is drawn by its shape and `kind`:
                         the player sends it (a pad's three colour bytes).
                         `sub` [text, style, size, gap]: its secondary legend
                         printed gap mm (default 1) under it in a print
+                        `tap` seconds: a click is held at least that long, so a
+                        player that tells a short push from a long one by
+                        time sees a short one however quick the click; a button
+                        held longer is a long push.
                         style, a box or pill as wide as the key unless the
                         style gives a width (the SHIFT function).
                         `legend` "box": its label in an outline on it.
@@ -393,6 +397,7 @@ class Control:
     scale_side: str = ""            # "left": a fader's numbers on its left
     sweep: tuple = ()               # a knob's first and last angle, degrees from the top
     dish: float = 0.0               # a rotary selector's dish radius, where it is not the NXS2's
+    tap: float = 0.0                # a key's shortest push, seconds: a click is held this long
 
     @property
     def name(self):
@@ -564,7 +569,7 @@ def _control(c):
                    legend=c.get("legend", ""), positions=c.get("positions", 0),
                    plate=_units(c["plate"]) if isinstance(c.get("plate"), list) else c.get("plate", 0) * UNITS_PER_MM,
                    reach=c.get("reach", 0) * UNITS_PER_MM, scale_side=c.get("scale_side", ""),
-                   sweep=tuple(c.get("sweep", ())), dish=c.get("dish", 0) * UNITS_PER_MM)
+                   sweep=tuple(c.get("sweep", ())), dish=c.get("dish", 0) * UNITS_PER_MM, tap=c.get("tap", 0.0))
 
 
 def _sub(s):

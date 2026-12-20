@@ -5,7 +5,9 @@ USERPROFILE instead of the MSYS2 home, no /tmp), so it asks them here and gets
 the scripts' answers."""
 
 import functools
+import hashlib
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -61,6 +63,15 @@ def _cygpath(flag, path):
     except (OSError, subprocess.CalledProcessError):
         return None
     return out.strip() or None
+
+
+def read_text(path):
+    """What a text file holds, "" when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
 
 
 def native(path):
@@ -206,6 +217,39 @@ def _unreserved(port, step, ranges):
     return -1
 
 
+# The first TCP port of a player's links; CDJ_MCU_PORT moves all of them
+# together, so players started side by side do not pick the same ones. Each
+# group of ports sits at a fixed distance from it: the panel and QMP just
+# below, the MCU links at it, the mixer DSP chain's 20 above and the deck
+# MCUs' controls 40 above.
+MCU_PORT = 40150
+PANEL_OFFSET, QMP_OFFSET, CHAIN_OFFSET, DECK_OFFSET = -10, -9, 20, 40
+
+
+def port_base(env):
+    """The first TCP port of the player's links: CDJ_MCU_PORT, or MCU_PORT."""
+    return int(env.get("CDJ_MCU_PORT") or MCU_PORT)
+
+
+def finish_wav(audiodev):
+    """Gives the WAVE file an AUDIODEV of the form wav,path=<file> wrote its
+    sizes. QEMU's wav backend puts them in the header only when its voice
+    closes, which a player stopped with SIGTERM does not reach, so the file is
+    all samples under a header that says it holds none and no reader opens it."""
+    match = re.match(r"wav\b.*?,path=([^,]+)", audiodev or "")
+    if not match or not os.path.isfile(match.group(1)):
+        return
+    with open(match.group(1), "r+b") as f:
+        head = f.read(44)
+        size = f.seek(0, 2) - 44
+        if len(head) == 44 and head[:4] == b"RIFF" and head[36:40] == b"data" and size > 0 and head[40:44] == bytes(4):
+            size -= size % int.from_bytes(head[32:34], "little")
+            f.seek(4)
+            f.write((size + 36).to_bytes(4, "little"))
+            f.seek(40)
+            f.write(size.to_bytes(4, "little"))
+
+
 def pick_tcp_port(wanted):
     """`wanted`, or the next port that is neither reserved nor in use."""
     ranges = windows_reserved_ranges("tcp")
@@ -296,3 +340,12 @@ def python_argv():
     """How the project's scripts are run: on this interpreter, which in the
     packaged program is the bundled one."""
     return [sys.executable]
+
+
+def sha256_file(path):
+    """The hex SHA-256 of the file at `path`."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()

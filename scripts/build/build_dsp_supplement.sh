@@ -20,7 +20,7 @@ mkdir -p "$(dirname "$2")"
 mkdir "$2"
 OUT="$(cd "$2" && pwd)"
 LIBDIR="${C66X_JIT_LIBDIR:-$HOME/build/c6x}"
-C6X="$E/hw/cdj/c6x"
+C6X="$E/hw/dj/c6x"
 native() { case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) cygpath -m "$1" ;; *) printf '%s' "$1" ;; esac; }
 # Model options are whitespace-separated words, as in build_dsp_module.sh.
 read -r -a ARGS <<< "$SUPPLEMENT_ARGS"

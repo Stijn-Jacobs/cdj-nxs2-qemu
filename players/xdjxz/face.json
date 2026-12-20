@@ -712,7 +712,7 @@
     {"action": "time_mode", "circle": [327.6, 104.2, 3.9], "kind": "dome"},
     {"action": "quantize", "circle": [327.6, 121.7, 3.9], "kind": "cdome", "color": "red"},
     {"action": "select_turn", "encoder": [551.8, 65.3, 12.8], "dish": 19.2, "kind": "gloss"},
-    {"action": "rotary_push", "circle": [551.8, 65.3, 7], "kind": "dome"},
+    {"action": "rotary_push", "circle": [551.8, 65.3, 7], "kind": "dome", "tap": 0.3},
     {"action": "master_rec", "circle": [856.6, 58, 4.2], "kind": "cdome", "color": "red"},
     {"action": "track_mark", "circle": [856.6, 86.8, 4.3], "kind": "dome"},
     {"deck": 1, "knob": [277.7, 126.2, 6.8], "rest": 0.5, "kind": "flat"},

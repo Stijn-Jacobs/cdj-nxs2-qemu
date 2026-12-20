@@ -33,14 +33,20 @@ subucom_3000     /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x
 # The OPUS-QUAD's four, on the same devices, with its own frame sizes and CRC
 # places (EP136 v1.32 seals its own frames there, and checks the MCUs'): the
 # deck MCUs 192 bytes with the CRC at 0x16, the ErP's at 0x2c, the mixer's at
-# 0x64. The deck MCUs' idle frame has the XDJ-AZ's jog fields two bytes on.
+# 0x64. The ErP frame back carries each deck's lamps in 16 bytes, the left
+# deck's from 0x08 and the right deck's from 0x18. The deck MCUs' idle frame
+# has the XDJ-AZ's jog fields two bytes on.
 subucom_opus     /dev/subucom_spi5.0          framelink  unit=0 size=0xc0 crc=0x16 idle=frames/deckopus.hex rest=0x0b,0x0e,0x0f mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1
 subucom_opus     /dev/subucom_spi2.0          framelink  unit=1 size=0xc0 crc=0x16 idle=frames/deckopus.hex rest=0x0b,0x0e,0x0f mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2
-subucom_opus     /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x2c idle=frames/erp.hex
+subucom_opus     /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x2c idle=frames/erp.hex lamps=op:0x08:0x10
 subucom_opus     /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x64 idle=frames/opusmixer.hex
 # The CDJ-1500X's one link is on spi3.0: 32-byte frames whose CRC, over the
 # 0x18 bytes before it, the player reads big-endian.
 subucom_1500x    /dev/subucom_spi3.0          framelink  unit=2 size=0x20 crc=0x18 crc_be=1 idle=frames/erp1500x.hex lamps=x15:0:0x20
+# The OMNIS-DUO's one link is on spi3.0 as well, with 128-byte frames sealed
+# at 0x78 (its pre-setting.sh runs subucom_read --crc 120). Its two decks, the
+# mixer and the battery's charger are all in that one frame.
+subucom_omnisduo /dev/subucom_spi3.0          framelink  unit=2 size=0x80 crc=0x78 crc_be=1 idle=frames/erp_omnisduo.hex
 # Changes to those frames from the host, on the virtio-serial port the
 # launcher opens: lines "<unit> <byte> <bit> <0|1>", or a controller
 # bridge's "<tag> <field>:<val>:<op>", whose field letters a player's own
@@ -49,8 +55,9 @@ subucom_1500x    /dev/subucom_spi3.0          framelink  unit=2 size=0x20 crc=0x
 panel            /dev/virtio-ports/cdj.panel  panel
 panel_xdjaz      /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x10 d=0:1 m=3
 # The OPUS-QUAD's: e<n> deck n's ErP button byte (0x08+n left, 0x18+n
-# right), d<off> the deck section's own MCU, decks 1 and 2.
-panel_opus       /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x18 d=0:1
+# right), d<off> the deck section's own MCU, decks 1 and 2, m<off> the
+# mixer MCU's frame (link unit 3).
+panel_opus       /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x18 d=0:1 m=3
 # The CDJ-3000X's and the CDJ-1500X's: e<off> byte <off> of their one frame.
 panel_3000x      /dev/virtio-ports/cdj.panel  panel      e=2
 # The CDJ-1500X reads its touch panel (a Goodix GT928) itself, as multi-touch
@@ -148,6 +155,12 @@ c1500x_vsync     -                            patch      sig=1e604100,fd401fe8,a
 # The same two in CDJ-1500X EP166 (made on v1.10).
 c1500x_block     -                            patch      sig=f2e81ca2,52800803 off=4 new=0x52804003
 c1500x_standby   -                            patch      sig=1???????,aa0003f3,1???????,aa0003f3,1???????,a9b37bfd,910003fd,a90153f3,aa0003f3,a9025bf5,f940a014 off=20 new=0xd65f03c0
+#
+# The same three in OMNIS-DUO EP148 (made on v2.00).
+omnisduo_block   -                            patch      sig=f2e81ca2,52800803 off=4 new=0x52804003
+omnisduo_standby -                            patch      sig=1???????,aa0003f3,1???????,aa0003f3,1???????,a9b37bfd,910003fd,a90153f3,aa0003f3,a9025bf5,f940a014 off=20 new=0xd65f03c0
+omnisduo_vsync   -                            patch      sig=1e604100,fd401fe8,a94153f3,a8c87bfd,d65f03c0,910123f4,?0?????1,aa1403e0,91????21,a9025bf5 off=24 new=0x17fffffa
+omnisduo_vsync   -                            patch      sig=1e604100,fd401fe8,a94153f3,a8c87bfd,d65f03c0,910123f4,?0?????1,aa1403e0,91????21,a9025bf5 off=20 new=0x2f00e408
 #
 # CDJ-3000 EP122 (made on v3.22): the same 96 kHz engine and 64-frame block in
 # its application constructor. Its display timer reads the vsync parameter

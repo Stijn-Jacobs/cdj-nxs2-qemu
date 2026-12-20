@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Host tests for gui_dump.py: python3 -m pytest tests/scripts/test_gui_dump.py
-Builds hw/cdj/bfin/tests/gdb_server into a temp dir (needs cc) and assembles a
+Builds hw/dj/bfin/tests/gdb_server into a temp dir (needs cc) and assembles a
 tiny ELF with bfin-elf-as/ld (BFIN_BIN or PATH).  No emulator, no firmware."""
 import contextlib
 import io
@@ -67,7 +67,7 @@ def build_elf():
 class Server:
     def __init__(self):
         out = os.path.join(TMP, "bin")
-        subprocess.check_call(["make", "-s", "-C", os.path.join(ROOT, "hw/cdj/bfin"),
+        subprocess.check_call(["make", "-s", "-C", os.path.join(ROOT, "hw/dj/bfin"),
                                "O=" + out, out + "/gdb_server"], stdout=subprocess.DEVNULL)
 
     def start(self):

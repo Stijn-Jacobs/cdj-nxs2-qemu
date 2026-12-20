@@ -16,7 +16,7 @@ import pytest
 
 from helpers import path
 
-sys.path.insert(0, path("hw", "cdj", "c6x", "tools"))
+sys.path.insert(0, path("hw", "dj", "c6x", "tools"))
 dsp_jitgen = pytest.importorskip("dsp_jitgen")
 
 
@@ -42,11 +42,18 @@ def module_gen(code):
     mg.pos_of = {l: Positional() for l in code}
     mg.fn_deps = []
     mg.dec = types.SimpleNamespace(idle_head=0, bytes32=lambda addr: b"\0" * 32)
+    mg.qentries = {}
+    mg.pkt_of = {l: None for l in code}
     return mg
 
 
+def jump(target, source, after_packet=False):
+    """The marker ModuleGen.goto leaves for functions() to resolve."""
+    return "    \x01%d|%d|%s\x01" % (target, source, "o" if after_packet else "i")
+
+
 def test_a_jump_into_another_function_is_a_hop_not_a_call():
-    mg = module_gen({0: ["    \x011\x01"], 1: ["    /* landed */"]})
+    mg = module_gen({0: [jump(1, 0)], 1: ["    /* landed */"]})
     srcs, nfn = mg.functions()
     assert nfn == 2
     assert "jit_hop_fn = 1;" in srcs[0]
@@ -55,7 +62,7 @@ def test_a_jump_into_another_function_is_a_hop_not_a_call():
 
 
 def test_a_jump_inside_one_function_stays_a_goto():
-    mg = module_gen({0: ["    \x010\x01"]})
+    mg = module_gen({0: [jump(0, 0)]})
     srcs, nfn = mg.functions()
     assert nfn == 1
     assert "goto L0;" in srcs[0]
@@ -64,10 +71,31 @@ def test_a_jump_inside_one_function_stays_a_goto():
 
 def test_no_generated_function_calls_another():
     """Whatever the shape of the graph, jit_run is the only caller of a jit_fn."""
-    mg = module_gen({l: ["    \x01%d\x01" % ((l + 1) % 4)] for l in range(4)})
+    mg = module_gen({l: [jump((l + 1) % 4, l)] for l in range(4)})
     srcs, nfn = mg.functions()
     assert nfn == 4
     for f, src in enumerate(srcs):
         for other in range(nfn):
             assert "jit_fn%d(c, end" % other not in src, "jit_fn%d calls jit_fn%d" % (f, other)
     assert "jit_fns[fn](c, end, entry, gen);" in dsp_jitgen.HOP_RUN
+
+
+def test_a_hop_writes_what_the_core_does_not_hold():
+    """exec_pc and branch_block are written lazily: a state entered from
+    outside its function finds them in the core, so a hop after a packet with
+    a branch writes both."""
+    mg = module_gen({0: [jump(1, 0, after_packet=True)], 1: ["    /* landed */"]})
+    mg.pkt_of[0] = (0x1000, True)
+    srcs, _ = mg.functions()
+    assert "c->exec_pc = 0x00001000u;" in srcs[0]
+    assert "c->branch_block = 5;" in srcs[0]
+
+
+def test_a_goto_between_known_states_writes_nothing():
+    """Inside a function, a state whose every way in agrees on both values
+    knows them without the core holding them."""
+    mg = module_gen({0: [jump(1, 0, after_packet=True)], 1: ["    /* landed */"]})
+    mg.fn_nodes = 2
+    mg.pkt_of[0] = (0x1000, False)
+    srcs, _ = mg.functions()
+    assert "c->exec_pc" not in srcs[0] and "c->branch_block" not in srcs[0]

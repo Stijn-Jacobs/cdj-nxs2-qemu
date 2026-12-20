@@ -67,6 +67,43 @@ class ChipError(ValueError):
     pass
 
 
+# The DSPs a player's own board boots over an AIS link (MODEL_DSPS), each a
+# c6747run of its own. A row is `<name> <image> <chip> <marks>`, the chip a
+# name in DSP_CHIPS, the marks ais=<id> (the board's chardev for the DSP's
+# boot wire, as the machine names it; required) and spiwords=<n> (the words
+# in a frame the board's SPI master clocks: c6747run's -spiwords).
+DSP_CHIPS = ("c6747",)
+DSP_MARKS = ("ais", "spiwords")
+
+DspRow = namedtuple("DspRow", "name image chip ais spiwords")
+
+
+def parse_dsp_rows(text, where="MODEL_DSPS"):
+    """The DspRows MODEL_DSPS says; ChipError for a row that cannot run."""
+    rows = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        words = line.split()
+        if len(words) < 3:
+            raise ChipError("%s: '%s' needs <name> <image> <chip>" % (where, line.strip()))
+        name, image, chip, *marks = words
+        if chip not in DSP_CHIPS:
+            raise ChipError("%s row %s: no DSP chip '%s'; known: %s" % (where, name, chip, ", ".join(DSP_CHIPS)))
+        values = {}
+        for item in marks:
+            key, eq, value = item.partition("=")
+            if key not in DSP_MARKS or not eq or not value or key in values:
+                raise ChipError("%s row %s: bad mark '%s'; known: %s" % (where, name, item, " ".join(k + "=" for k in DSP_MARKS)))
+            values[key] = value
+        if "ais" not in values:
+            raise ChipError("%s row %s: needs ais=<chardev id>" % (where, name))
+        if not values.get("spiwords", "0").isdigit():
+            raise ChipError("%s row %s: spiwords= wants a number" % (where, name))
+        rows.append(DspRow(name, image, chip, values["ais"], values.get("spiwords", "")))
+    return tuple(rows)
+
+
 def pin_ok(chip, kind, pin):
     """Whether `pin` is written as a pin of that kind on `chip`."""
     pattern = chip.pins.get(kind)

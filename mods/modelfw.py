@@ -10,12 +10,13 @@ import glob
 import importlib
 import importlib.util
 import os
-import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FIRMWARE = os.path.join(HERE, '..', 'scripts', 'firmware')
 sys.path.insert(0, os.path.join(HERE, '..'))
+from firmware import containers
+from firmware.formats import upd
+import sigpatch
 from launcher import model as cdj_model
 
 DEFAULT_MODEL = cdj_model.DEFAULT
@@ -32,20 +33,10 @@ def update_window_end(model):
     return cdj_model.load(model).update_window_end
 
 
+parse_manifest = upd.manifest
+
+
 Firmware = collections.namedtuple('Firmware', 'sections main_off bare container', defaults=(False, ''))
-
-
-def parse_manifest(data):
-    """(section sizes, header length) of an update file: the manifest is one CRLF
-    decimal per section, giving its size."""
-    sizes, pos = [], 0
-    while True:
-        m = re.match(rb'(\d+)\r\n', data[pos:pos + 32])
-        if not m:
-            break
-        sizes.append(int(m.group(1)))
-        pos += m.end()
-    return sizes, pos
 
 
 def model_id(args):
@@ -61,6 +52,15 @@ def model_id(args):
 def main_base(model):
     """Address the unpacked MAIN image of `model` starts at, from its profile."""
     return cdj_model.load(model).main_base
+
+
+def main_profile(model, cave=None):
+    """The shape of the unpacked MAIN image of `model` (sigpatch.ImageProfile),
+    from its profile: where it is loaded and its byte order. `cave` is the
+    room a player's image offers a mod beyond its erased runs."""
+    return sigpatch.ImageProfile(flash_base=main_base(model), loadtab_off=0, loadtab_n=0, ram_base=None,
+                                 ram_end=None, byteorder='>' if cdj_model.load(model).main_is_eb else '<',
+                                 cave=cave)
 
 
 def other_files(model):
@@ -89,10 +89,8 @@ def load(model):
         m = cdj_model.load(model)
     except cdj_model.ModelError as e:
         raise SystemExit(str(e))
-    if m.container:
+    if m.sections != 'manifest':
         return Firmware({'main': 1}, int(m.main_lzss, 0) - 4, bare=True, container=m.container)
-    if len(m.upd) > 1:
-        return Firmware({'main': 1}, int(m.main_lzss, 0) - 4, bare=True)
     sections = {'main': int(m.main_section)}
     if m.gui_machine:
         sections['gui'] = int(m.gui_section)
@@ -100,15 +98,11 @@ def load(model):
 
 
 def container(fw):
-    """The module of scripts/firmware/ that reads and writes the update of
-    `fw`, where its profile names one (MODEL_CONTAINER: decode, encode,
-    write_flash, label, version, identify, check_section); None for the
-    S-record and LZSS sections main_decode.py and gui_decode.py read."""
-    if not fw.container:
-        return None
-    if FIRMWARE not in sys.path:
-        sys.path.insert(0, FIRMWARE)
-    return importlib.import_module(fw.container)
+    """The module that reads and writes the update of `fw`, where its profile
+    names one (MODEL_CONTAINER: decode, encode, write_flash, label, version,
+    identify, check_section); None for the S-record and LZSS sections
+    main_decode.py and gui_decode.py read."""
+    return containers.module(fw.container) if fw.container else None
 
 
 def player(model):

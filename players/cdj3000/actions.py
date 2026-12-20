@@ -17,7 +17,7 @@ adds TIME MODE. A key marked CONFIRMED was pressed on a running player and its
 effect seen.
 """
 
-from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, resolver
+from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, frame_bits, resolver
 from players.cdj3000x.actions import FrameLevel, FrameWord, pad_rgb  # noqa: F401
 
 # The CDJ-3000X's jog layout, moved: position u16 at 0x1a, pulse period u16
@@ -28,31 +28,25 @@ JOG = {"position": "e0x1a", "period": "e0x1c", "direction": ("e0x1e", 0x04), "to
        "counts_per_turn": 3240, "nominal_period": 555.5556}
 
 
-def _keys(byte, names):
-    """Frame byte `byte`'s named bits, bit 0 first; None for a bit nothing reads."""
-    return [FrameKey(key[0], f"e0x{byte:02x}", 1 << bit, key[1])
-            for bit, key in enumerate(names) if key]
-
-
 _C, _D = CONFIRMED, DECODED
 ACTIONS = {a.name: a for a in [
-    *_keys(0x05, [("play_pause", _C), ("cue", _C), ("scan_fwd", _C), ("scan_rev", _C),
-                  ("track_fwd", _C), ("track_rev", _C), ("beat_jump_fwd", _C), ("beat_jump_rev", _C)]),
+    *frame_bits("e0x05", [("play_pause", _C), ("cue", _C), ("scan_fwd", _C), ("scan_rev", _C),
+                          ("track_fwd", _C), ("track_rev", _C), ("beat_jump_fwd", _C), ("beat_jump_rev", _C)]),
     # BEAT SYNC and MASTER answer 'No LINKED Players found.' on a player alone.
-    *_keys(0x06, [("tempo_reset", _C), ("master_tempo", _C), ("tempo_range", _C), None,
-                  ("key_sync", _C), ("sync", _D), ("master", _D)]),
-    *_keys(0x07, [("loop_in", _C), ("loop_out", _C), ("reloop_exit", _C), None,
-                  ("four_beat_loop", _C), ("eight_beat_loop", _C), None, ("slip_mode", _C)]),
+    *frame_bits("e0x06", [("tempo_reset", _C), ("master_tempo", _C), ("tempo_range", _C), None,
+                          ("key_sync", _C), ("sync", _D), ("master", _D)]),
+    *frame_bits("e0x07", [("loop_in", _C), ("loop_out", _C), ("reloop_exit", _C), None,
+                          ("four_beat_loop", _C), ("eight_beat_loop", _C), None, ("slip_mode", _C)]),
     # HOT CUE CALL/DELETE held with a HOT CUE key deletes that hot cue.
-    *_keys(0x08, [("memory", _C), ("delete", _C), ("call_fwd", _C), ("call_rev", _C), None,
-                  ("hot_cue_call_delete", _C)]),
-    *_keys(0x09, [(f"hot_cue_{pad}", _C) for pad in "abcdefgh"]),
+    *frame_bits("e0x08", [("memory", _C), ("delete", _C), ("call_fwd", _C), ("call_rev", _C), None,
+                          ("hot_cue_call_delete", _C)]),
+    *frame_bits("e0x09", [(f"hot_cue_{pad}", _C) for pad in "abcdefgh"]),
     # MENU/UTILITY held opens UTILITY.
-    *_keys(0x0a, [("source", _C), ("browse", _C), ("taglist", _C), ("playlist", _C),
-                  ("search", _C), ("menu_utility", _C), None, ("jog_mode", _C)]),
+    *frame_bits("e0x0a", [("source", _C), ("browse", _C), ("taglist", _C), ("playlist", _C),
+                          ("search", _C), ("menu_utility", _C), None, ("jog_mode", _C)]),
     # TIME MODE/AUTO CUE, which the CDJ-3000X does not have: REMAIN and elapsed.
-    *_keys(0x0b, [("back", _C), ("tagtrack", _C), ("track_filter", _C), ("shortcut", _C),
-                  ("rotary_push", _C), None, ("time_mode", _C), ("quantize", _C)]),
+    *frame_bits("e0x0b", [("back", _C), ("tagtrack", _C), ("track_filter", _C), ("shortcut", _C),
+                          ("rotary_push", _C), None, ("time_mode", _C), ("quantize", _C)]),
     # Bit 0 of this byte is read too, but nothing on screen answers it: the SD
     # slot's switch, going by the SD CARD SWITCH of the player's service mode.
     FrameKey("usb_stop", "e0x0c", 0x02, _C),

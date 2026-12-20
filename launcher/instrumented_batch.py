@@ -2,22 +2,27 @@
 """A batch of boot_decks.sh runs with firmware taps, a RAMSNAP region and the
 load poke, followed by the verdict, error, tap and snapshot reports.
 
-Default taps (TAPS overrides):
-  0x082FBA6E  manager dispatch reached the `cmd == 8` test
-  0x082FBAB6  the cmd-8 arm executed -> save slot filled
-  0x082FBAD8  the cmd-8 arm's reply-builder call
-  0x082FBE56  alternative reply-builder call site
-  0x082FC216  alternative reply-builder call site
-  0x082FFEBC  reply builder reached the requester compare
-  0x082FFEC0  compare passed -> snd_mbx
-  0x0842B218  a command 8 emitted by the standby-SET builder
-  0x0842A160  the single command-post function (positive control)
+  usage: ./scripts/run/instrumented_batch.sh <tag-prefix> [n]    (n runs, default 9)
 
-FWTRACE reports absence by printing nothing, so keep a tap known to fire as a
-positive control. RAMSNAP is a single region (SNAP=<addr>:<len>); three 23 MB
-snapshots per run, so clean /tmp afterwards.
-
-  usage: ./scripts/run/instrumented_batch.sh <tag-prefix> [n]
+Knobs (environment):
+  TAPS      comma-separated MAIN addresses to trace (CDJ_FWTRACE). The batch
+            traces nothing without them: addresses are specific to one
+            firmware image, so the caller names its own. FWTRACE reports
+            absence by printing nothing, so include one tap known to fire as
+            a positive control. Only used on an image the board knows
+            (sites found) or when TAPS is set explicitly.
+  LOGPCS    comma-separated addresses whose registers are logged (CDJ_FWLOG).
+  SNAP      the RAMSNAP region, <addr>:<len>, or "none" (default: the model's
+            MODEL_RAM_SNAPSHOT). Each run takes three snapshots of that size,
+            so clean /tmp afterwards.
+  WORDS     addresses report_snapshots.sh prints from each snapshot; a word
+            outside SNAP is warned about, as its column would be dashes.
+  DUMP, WATCH, MPOKE   passed on as CDJ_FWDUMP, CDJ_MWATCH and CDJ_MPOKE.
+  NOPOKE=1  omit the load poke; W1 sets its value (default 1); PPOKEX appends
+            more poke specs to it.
+  KEYBYTE, KEYBITS     the key the load presses (default 0x10, 0x01).
+  FILMN, JOBS, RETRIES film frames (3), runs side by side (3), load retries (0).
+  REPORTS=0 skip the reports; PREFLIGHT=0 skip the checkout's tap preflight.
 """
 
 import os
@@ -26,8 +31,6 @@ import subprocess
 from . import chain, host, model, sites
 from .chain import export_default, nonempty
 from .layout import Layout
-
-TAPS = "0x082FBA6E,0x082FBAB6,0x082FBAD8,0x082FBE56,0x082FC216,0x082FFEBC,0x082FFEC0,0x0842B218,0x0842A160"
 
 
 def batch_env(env, found, m):
@@ -46,16 +49,12 @@ def batch_env(env, found, m):
     else:
         env["CDJ_PPOKE"] = "0x%08x:0x%08X:%s:0%s" % (found.get("load_poke_pc"), found.get("load_poke_addr"),
                                                      nonempty(env, "W1", "1"), "," + ppokex if ppokex else "")
-    # The default taps are addresses of the CDJ-2000NXS2 1.87 MAIN; a trace of
-    # another image has to name its own.
-    if found.board_image or env.get("LOGPCS"):
-        env["CDJ_FWLOG"] = nonempty(env, "LOGPCS", "0x0853410C,0x084933F4")
-    else:
-        chain.unset(env, "CDJ_FWLOG")
-    if found.board_image or env.get("TAPS"):
-        env["CDJ_FWTRACE"] = nonempty(env, "TAPS", TAPS)
-    else:
-        chain.unset(env, "CDJ_FWTRACE")
+    # Tap addresses belong to one firmware image, so they come from the caller.
+    for knob, var in (("LOGPCS", "CDJ_FWLOG"), ("TAPS", "CDJ_FWTRACE")):
+        if env.get(knob):
+            env[var] = env[knob]
+        else:
+            chain.unset(env, var)
     env["MAIN_MON"] = "1"
     # SNAP=none takes no snapshots (each memsave holds the machine while it
     # copies), and neither does a model whose profile names no region.
@@ -116,5 +115,7 @@ def main(argv):
     chain.bash_report("report_errors.sh", [prefix, n], env)
     chain.say("--- taps (fwtrace = %s)" % env.get("CDJ_FWTRACE", ""))
     chain.bash_report("report_taps.sh", [prefix, n], env)
+    if not env.get("WORDS") or not env["RAMSNAP"]:
+        return 0
     chain.say("--- ramsnap (region = %s)" % env["RAMSNAP"])
     return chain.bash_report("report_snapshots.sh", [prefix, n], env)

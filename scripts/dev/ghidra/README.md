@@ -11,8 +11,8 @@ inputs. The bundles contain annotation metadata only.
 | `cdj400-annotations.json` | CDJ-400 v1.33 (`CDJ400.HEX`) | flash and MAIN (see [the CDJ-400 notes](../../../docs/cdj400.md)) |
 
 1. Prepare your own firmware extracts. See the
-   [firmware layout](../../../hw/cdj/boards/cdj850/board.c) and
-   [DSP bootstrap](../../../hw/cdj/boards/cdj850/xc/dsp_shi.c) notes in the board
+   [firmware layout](../../../hw/dj/boards/cdj850/board.c) and
+   [DSP bootstrap](../../../hw/dj/boards/cdj850/xc/dsp_shi.c) notes in the board
    source; the CDJ-350 update has the same layout. The CDJ-400's are in
    `extract/cdj400/` once setup has prepared its firmware
    ([CDJ-400 notes](../../../docs/cdj400.md#4-build--run)).

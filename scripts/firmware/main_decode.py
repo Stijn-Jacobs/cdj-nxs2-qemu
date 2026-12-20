@@ -29,11 +29,12 @@ At NOR offset MAIN_IMG_OFF the reconstructed flat bytes hold:
     usage: main_decode.py <section3.bin|*.UPD> [outfile]
 """
 import os
-import re
 import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+from firmware.formats import srec, upd
 from lzss_decode import unpack
 
 MAIN_IMG_OFF = 0x50000
@@ -44,18 +45,11 @@ LABEL_SIZE = 32
 
 def srecords(body, verify=True):
     """(address, data, raw line) for every S1/S2/S3 line in the section's
-    body (the part after its 32-byte label). With verify off, a record whose
-    checksum is wrong is still yielded: the update was edited by someone who
-    did not fix it, and the re-encode writes right ones."""
-    for line in body.split(b'\r\n'):
-        if line[:1] != b'S' or line[1:2] not in (b'1', b'2', b'3'):
-            continue
-        rec = bytes.fromhex(line[2:].decode('ascii'))
-        if verify and sum(rec) & 0xFF != 0xFF:
-            raise ValueError('bad S-record checksum: %r' % line[:24])
-        abytes = int(line[1:2]) + 1
-        addr = int.from_bytes(rec[1:1 + abytes], 'big')
-        yield addr, rec[1 + abytes:-1], line
+    body (the part after its 32-byte label). A line that is not hex raises.
+    With verify off, a record whose checksum is wrong is still yielded: the
+    update was edited by someone who did not fix it, and the re-encode writes
+    right ones."""
+    return srec.records(body.split(b'\r\n'), verify=verify, strict=True, with_line=True)
 
 
 def decode_image(flat, off=MAIN_IMG_OFF, byteorder='<'):
@@ -73,17 +67,7 @@ def decode_image(flat, off=MAIN_IMG_OFF, byteorder='<'):
 def main_section_from_upd(data):
     """Carve the MAIN section out of a .UPD (manifest of CRLF decimal
     lengths); section 3 of the CDJ-2000NXS2's container."""
-    sizes, pos = [], 0
-    while True:
-        m = re.match(rb'(\d+)\r\n', data[pos:pos + 32])
-        if not m:
-            break
-        sizes.append(int(m.group(1)))
-        pos += m.end()
-    if len(sizes) < 3:
-        return None
-    off = pos + sum(sizes[:2])
-    return data[off:off + sizes[2]]
+    return upd.section(data, 3)
 
 
 def decode(section, off=MAIN_IMG_OFF, verify=True):

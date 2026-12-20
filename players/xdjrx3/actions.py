@@ -27,16 +27,10 @@ readings (EupRxDataCheck::checkMixerData 0x37ebf8, SubRxDataCheck::checkMixerDat
 """
 
 from cdj_actions import (CONFIRMED, DECODED, GUESS, TWO_DECK_KEYS, FrameEncoder, FrameField, FrameJog,
-                         FrameKey, FrameSlider, resolver)
+                         FrameKey, FrameSlider, frame_bits, resolver)
 from players.xdjxz.actions import TempoSlider
 
 KEYS = TWO_DECK_KEYS
-
-
-def _keys(field, off, names):
-    """Byte `off`'s named bits, bit 0 first, in the frame the field letter names."""
-    return [FrameKey(name, f"{field}0x{off:02x}", 1 << bit, status)
-            for bit, (name, status) in enumerate(names) if name]
 
 
 # The platter is in the deck's EUP block: a position counter (u16 at 0x0e), a
@@ -68,33 +62,34 @@ _D = DECODED
 ACTIONS = {a.name: a for a in [
     # Bit 2 (code 0x4121) has no console name; VINYL SPEED ADJ. ON/OFF is the
     # deck key left over.
-    *_keys("e", 0x11, [("slip_mode", _D), (None, None), ("vinyl_speed_adjust", GUESS), ("quantize", _D),
-                       ("scan_fwd", _D), ("scan_rev", _D), ("track_fwd", _D), ("track_rev", _D)]),
-    *_keys("e", 0x12, [("shift", _D), ("direction_rev", _D), ("master_tempo", _D), ("tempo_range", _D),
-                       ("master", _D), ("sync", _D), ("jog_mode", _D), ("reloop_exit", _D)]),
+    *frame_bits("e0x11", [("slip_mode", _D), (None, None), ("vinyl_speed_adjust", GUESS), ("quantize", _D),
+                          ("scan_fwd", _D), ("scan_rev", _D), ("track_fwd", _D), ("track_rev", _D)]),
+    *frame_bits("e0x12", [("shift", _D), ("direction_rev", _D), ("master_tempo", _D), ("tempo_range", _D),
+                          ("master", _D), ("sync", _D), ("jog_mode", _D), ("reloop_exit", _D)]),
     # Bit 1 (code 0x410c) has no console name; it sits beside LOOP OUT's 0x410d.
-    *_keys("e", 0x13, [("loop_out", _D), ("loop_in", GUESS), ("memory", _D), ("delete", _D),
-                       ("call_fwd", _D), ("call_rev", _D)]),
+    *frame_bits("e0x13", [("loop_out", _D), ("loop_in", GUESS), ("memory", _D), ("delete", _D),
+                          ("call_fwd", _D), ("call_rev", _D)]),
     TempoSlider("tempo", "e0x04", _D),
     FrameKey("jog_touch", *JOG["touch"], _D),
     FrameJog("jog", GUESS, **JOG),
 
-    *_keys("s", 0x06, [(f"pad_{i}", _D) for i in range(1, 9)]),
-    *_keys("s", 0x07, [("pad_mode_beat_jump", _D), ("pad_mode_slip_loop", _D), ("pad_mode_beat_loop", _D),
-                       ("pad_mode_hot_cue", _D), (None, None), (None, None), ("play_pause", CONFIRMED), ("cue", _D)]),
+    *frame_bits("s0x06", [(f"pad_{i}", _D) for i in range(1, 9)]),
+    *frame_bits("s0x07", [("pad_mode_beat_jump", _D), ("pad_mode_slip_loop", _D), ("pad_mode_beat_loop", _D),
+                          ("pad_mode_hot_cue", _D), (None, None), (None, None), ("play_pause", CONFIRMED),
+                          ("cue", _D)]),
 
     # The keys above the screen, in their order on the panel; codes 0x204 and
     # 0x205 have no console names.
-    *_keys("m", 0x5c, [(None, None), (None, None), ("menu_utility", _D), ("search", GUESS), ("playlist", GUESS),
-                       ("taglist", _D), ("browse", _D), ("source", CONFIRMED)]),
+    *frame_bits("m0x5c", [(None, None), (None, None), ("menu_utility", _D), ("search", GUESS), ("playlist", GUESS),
+                          ("taglist", _D), ("browse", _D), ("source", CONFIRMED)]),
     # Codes 0x210 and 0x420f have no console names: SHORTCUT and TRACK
     # FILTER/EDIT are the keys left beside the selector.
-    *_keys("m", 0x5d, [(None, None), (None, None), ("shortcut", GUESS), ("track_filter", GUESS),
-                       ("rotary_push", CONFIRMED), ("load_2", CONFIRMED), ("load_1", CONFIRMED)]),
+    *frame_bits("m0x5d", [(None, None), (None, None), ("shortcut", GUESS), ("track_filter", GUESS),
+                          ("rotary_push", CONFIRMED), ("load_2", CONFIRMED), ("load_1", CONFIRMED)]),
     # Bits 4 and 3 both send USB STOP (0x8002), one per USB port, which port
     # each is not decoded; 0x401 has no console name, MASTER REC is left over.
-    *_keys("m", 0x5e, [("back", _D), ("track_mark", _D), ("master_rec", GUESS), ("usb2_stop", _D),
-                       ("usb1_stop", _D)]),
+    *frame_bits("m0x5e", [("back", _D), ("track_mark", _D), ("master_rec", GUESS), ("usb2_stop", _D),
+                          ("usb1_stop", _D)]),
     FrameKey("tagtrack", "m0x5d", 0x80, _D),
     # The two 16-bit counters (checkOtherData 0x37fe90, 0x37ff3c): the one at
     # 0x54 sends 0x420c, the code the browser scrolls by
@@ -143,17 +138,17 @@ ACTIONS = {a.name: a for a in [
     # The mixer keys. SOUND COLOR FX: codes 0x50a1-0x50a6 run in the DJM's
     # order, of which the console names DUB ECHO, SWEEP, NOISE and FILTER;
     # 0x50a1 and 0x50a5 are SPACE and CRUSH by their place in it.
-    *_keys("m", 0x59, [(None, None), (None, None), ("color_fx_crush", GUESS), ("color_fx_space", GUESS),
-                       ("color_fx_filter", _D), ("color_fx_sweep", _D), ("color_fx_dub_echo", _D),
-                       ("color_fx_noise", _D)]),
+    *frame_bits("m0x59", [(None, None), (None, None), ("color_fx_crush", GUESS), ("color_fx_space", GUESS),
+                          ("color_fx_filter", _D), ("color_fx_sweep", _D), ("color_fx_dub_echo", _D),
+                          ("color_fx_noise", _D)]),
     # Code 0x5020 has no console name; it is sent for channel 1 (bit 1) and 2
     # (bit 0), beside each channel's fader code 0x501e: the channel CUE keys.
-    *_keys("m", 0x5b, [("ch2_cue", GUESS), ("ch1_cue", GUESS), ("beat_fx_on", _D), ("beat_fx_tap", _D)]),
+    *frame_bits("m0x5b", [("ch2_cue", GUESS), ("ch1_cue", GUESS), ("beat_fx_on", _D), ("beat_fx_tap", _D)]),
     # Codes 0x4490 and 0x4491 have no console names; BEAT < and > are the keys
     # left beside TAP. 0x4408, beside MASTER CUE's 0x4407, is the headphones
     # section's other CUE.
-    *_keys("m", 0x5a, [("beat_fx_beat_up", GUESS), ("beat_fx_beat_down", GUESS)]),
-    *_keys("m", 0x58, [(None, None)] * 6 + [("link_cue", GUESS), ("master_cue", _D)]),
+    *frame_bits("m0x5a", [("beat_fx_beat_up", GUESS), ("beat_fx_beat_down", GUESS)]),
+    *frame_bits("m0x58", [(None, None)] * 6 + [("link_cue", GUESS), ("master_cue", _D)]),
 ]}
 
 # The lamps go back to the EUP MCU in the player's TX frame, a 4-byte block a

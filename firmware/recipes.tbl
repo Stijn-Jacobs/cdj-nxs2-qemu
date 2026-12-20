@@ -1,0 +1,46 @@
+# The steps of a firmware install. A profile names its recipe
+# (MODEL_FW_RECIPE) and the optional parts it has (MODEL_FW_PARTS); a step
+# whose part is not "-" runs only for a profile that names that part. Steps
+# run in the order given here, each in the working directory <outdir>.
+#
+# tool: "sections" carves the update into extract/section<N>.bin, "linux" is
+# linux.prepare <step>, anything else is the main() of that tool in
+# scripts/firmware/.
+#
+# args: one argument per word. {name} is the profile's field of that name
+# (a list gives several arguments); {upd.0} is the first update file, {key}
+# the key file; {name.N} is item N of a list and {name.N+} the rest of it.
+# {name:flag} gives `flag name` when the field is set and nothing when it is
+# not; {name:text} on a yes/no field gives `text` when it is yes, and {!name:text}
+# when it is no. Anything else in a word is copied, with {name} filled in.
+#
+# After the steps, `install` rows say what else an install copies to the
+# player's folder besides the pinned images, unchecked, for the step named:
+# the file under <outdir> and the name it is installed as. A field that is
+# empty gives no file; a list gives one file per item.
+#
+# install        step           file                                   name
+# recipe        step            part          tool               args
+srec_upd        sections        -             sections
+srec_upd        srec_coverage   -             srec_coverage.py   extract/section{main_section}.bin
+srec_upd        lzss_decode     -             lzss_decode.py     extract/{main_packed.0} {main_packed.1+}
+srec_upd        gui_decode      gui           gui_decode.py      extract/section{gui_section}.bin extract/gui_unpacked.bin
+srec_upd        srec_flat       display_flash srec_flat.py       extract/section{gui_section}.bin extract/{display_flash}
+srec_upd        gui_resources   gui_assets    gui_resources.py   extract/resblob.bin
+srec_upd        gui_artwork     gui_assets    gui_artwork.py     extract/artblob.bin
+srec_upd        make_settings   settings      make_settings.py   extract/settings.bin
+srec_upd        make_flash      settings      make_flash.py      {flash_size:--size} {flash_flat_end:--flat} {!has_settings_sector:--no-settings} extract/{main_flash} {has_settings_sector:extract/settings.bin} extract/section{main_section}.bin
+flat_update     sections        -             sections
+flat_update     make_flash      -             make_flash.py      {flash_size:--size} {flash_flat_end:--flat} {!has_settings_sector:--no-settings} extract/{main_flash} {has_settings_sector:extract/settings.bin} extract/section{main_section}.bin
+flat_update     lzss_decode     -             lzss_decode.py     extract/{main_packed.0} {main_packed.1+}
+xor_upd         xor_sections    -             xor_sections.py    {upd.0} extract
+intel_hex       c400_decode     -             c400_decode.py     {upd.0} extract --flash {main_flash} --id {flash_id} {flash_size:--size}
+linux_kernel    decrypt         -             linux              {container} {linux_kernel} --key {key} {upd.0} extract/Image
+linux_kernel    kernel_payload  -             linux              extract/Image extract
+linux_kernel    mcu             mcu           linux              {container} --key {key} {upd.0} extract {mcu_images}
+linux_rootfs    rootfs          -             linux              {container} --key {key} {upd.0} extract/initramfs.cpio {linux_rootfs}
+linux_rootfs    bootlogo        -             linux              {container} {linux_kernel} --key {key} {upd.0} extract/bootlogo.ppm
+linux_rootfs    mcu             mcu           linux              {container} --key {key} {upd.0} extract {mcu_images}
+
+install         sections        extract/section{display_upd_section}.bin   {display_image}
+install         mcu             extract/{mcu_files}                    {mcu_files}

@@ -149,9 +149,25 @@ alsa_ak4387      -                            alsa       card=ak4387audio pcm=nu
 # own map for a unit without a calibration file (players/djs1000/actions.py)
 # over the whole screen, x from the right edge. It takes a jump of more than
 # 32 counts between two frames as a release.
-subucom_djs      /dev/subucom_spi0.1          framelink  unit=0 size=0x80 crc=0x7c crc_len=0x7c period=10000 idle=frames/djs-panel.hex touch=0x5e:0x60:30 screen=800x480 x=24:964:1 y=31:923
+subucom_djs      /dev/subucom_spi0.1          framelink  unit=0 size=0x80 crc=0x7c crc_len=0x7c period=10000 idle=frames/djs-panel.hex touch=0x5e:0x60:30 screen=800x480 x=24:964:1 y=31:923 lamps=djs:0:0x80
 # Its field (players/djs1000/actions.py): p the panel frame.
 panel_djs        /dev/virtio-ports/cdj.panel  panel      p=0
 cdc_djs          /dev/cdc_spi2.0              console    ioctl=1
 backlight        /dev/backlight               console    ioctl=1
 alsa_ak4452      -                            alsa       card=ak4452audio pcm=null tap=plughw:SoundCard,0 max_channels=2
+# The Toraiz SP-16, on the same driver and the same 128-byte frame, CRC at 0x7c,
+# with the player's fields elsewhere (read from its panel parser): bytes 1-5
+# buttons one bit each (byte 1 from bit 2), every 16-bit word most significant
+# byte first (the CRC covers the bytes as they come), the three analogue words at 0x26,
+# 0x28 and 0x2a, the touch panel's x and y words at 0x2c and 0x2e, six 16-bit
+# encoder counters at 0x30-0x3a and the select encoder's at 0x3c with its push
+# at byte 1 bit 1, the encoder-button bit at 0x3e bit 0, and the sixteen pads'
+# two sensor words, one at 0x06+2n and one at 0x3f+2n. The touch map follows
+# the calibration file the model seeds (touchcalibration.xml).
+subucom_tsp16    /dev/subucom_spi0.1          framelink  unit=0 size=0x80 crc=0x7c crc_len=0x7c period=10000 idle=frames/tsp16-panel.hex touch=0x2c:0x2e:30 touch_be=1 screen=800x480 x=9:1000:1 y=108:650 lamps=tsp:0:0x80
+# Its analogue filter's DAC,
+# which the player only writes, and its cards, opened by name: the DJS-1000's
+# ak4452audio and the ak4458audio the SP-16 plays through (one row, since the
+# stand-in takes one alsa row).
+dac_spi          /dev/dac_spi4.0              console    ioctl=1
+alsa_sp16        -                            alsa       card=ak4452audio,ak4458audio pcm=null tap=plughw:SoundCard,0 max_channels=2

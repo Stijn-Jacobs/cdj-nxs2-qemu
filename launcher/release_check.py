@@ -346,14 +346,14 @@ def app_check(lay, m, img, spec, rundir):
     try:
         while time.time() < t0 + spec["app_within_s"] and p.poll() is None and not chain.stop_requested():
             time.sleep(3)
-            if "screen connected" in _read(app_log):
+            if "screen connected" in host.read_text(app_log):
                 break
         else:
             return "FAIL", ("the start ended with code %s" % p.returncode if p.poll() is not None
                             else "no screen connected in %d s" % spec["app_within_s"])
         connected = time.time() - t0
         time.sleep(spec["app_alive_s"])
-        text = _read(app_log)
+        text = host.read_text(app_log)
         if p.poll() is not None:
             return "FAIL", "the app ended with code %s after its screen connected" % p.returncode
         if "Traceback" in text:
@@ -379,14 +379,6 @@ def stale_builds(lay, m, env):
     if m.launch == "vm" and m.guest_arch:
         return vm.stale_guest(lay, m.guest_arch)
     return start._stale_builds(lay, env)
-
-
-def _read(path):
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return f.read()
-    except OSError:
-        return ""
 
 
 def ci_players(only=()):
@@ -458,6 +450,7 @@ def check_player(lay, m, img, out, wanted, keep, tag, frames=0, mod=None, arm="o
         row["cells"].update({c: run_cells[c] for c in probed})
         row["wall_s"] = run.get("wall_s")
         row["from_snapshot"] = run.get("from_snapshot")
+        row["ready_s"] = run.get("ready_s")
         row["sound"] = run.get("sound")
         row["errors"] = error_codes(run.get("errors", []))
         if mod:

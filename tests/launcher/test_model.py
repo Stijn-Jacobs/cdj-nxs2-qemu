@@ -12,6 +12,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
+from firmware import containers  # noqa: E402
 from launcher import model  # noqa: E402
 
 
@@ -56,7 +57,7 @@ def test_every_profile_names_its_images_and_decodes_the_sparse_section():
         if m.is_linux:
             boot = "initramfs.cpio"
         else:
-            boot = m.main_flash if m.boots_flash else "main_unpacked.bin"
+            boot = m.main_flash if m.boots_flash else dict(m.main_images)["main"] if m.boots_images else "main_unpacked.bin"
         assert "extract/" + boot in [rel for rel, _ in m.expected], mid
         if "lzss_decode" in m.fw_steps and m.main_packed[0].endswith(".sparse.bin"):
             assert "srec_coverage" in m.fw_steps[:m.fw_steps.index("lzss_decode")], mid
@@ -66,7 +67,7 @@ def test_every_profile_names_a_known_family():
     # The families docs/platforms.md describes, one section each; the
     # CDJ-1500X's RK3566 is in the RK3399 players' section.
     for mid in model.list_models():
-        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "MCF5249", "RK3399", "RK3566", "i.MX6"), mid
+        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "MCF5249", "RK3399", "RK3566", "i.MX6", "AM335x"), mid
 
 
 def test_the_nxs2_platform_models_start_the_two_board_rig():
@@ -88,6 +89,22 @@ def test_deck_model_may_not_share_the_default_extract_folder(tmp_path, monkeypat
     monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
     with pytest.raises(model.ModelError, match="deck model installs to its own folder"):
         model.load("shared")
+
+
+def test_a_container_must_be_one_the_registry_knows(tmp_path, monkeypatch):
+    text = open(os.path.join(model.models_dir(), "cdj850.conf"), encoding="utf-8").read()
+    (tmp_path / "boxed.conf").write_text(text.replace("MODEL_CONTAINER=flat_update", "MODEL_CONTAINER=flat_updat"),
+                                         encoding="utf-8")
+    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    with pytest.raises(model.ModelError, match="MODEL_CONTAINER is 'flat_updat'"):
+        model.load("boxed")
+
+
+def test_every_container_a_profile_names_imports():
+    for mid in model.list_models():
+        m = model.load(mid)
+        if m.container:
+            assert containers.module(m.container).__name__.endswith(m.container)
 
 
 def test_cdj2000_update_is_four_files_in_section_order():

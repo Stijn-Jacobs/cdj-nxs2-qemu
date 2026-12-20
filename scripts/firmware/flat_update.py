@@ -5,7 +5,7 @@ and write it through mods/modelfw.container() (MODEL_CONTAINER=flat_update).
 The player is the one whose profile title is the file's label; its stock boot
 region is the one MODEL_BOOT_SHA256 pins.
 
-What the firmware itself does with the file (hw/cdj/boards/cdj850/board.c
+What the firmware itself does with the file (hw/dj/boards/cdj850/board.c
 has the flash layout and the bootloader's addresses):
 
 * The updater in MAIN (0x0C08EC44) reads C:/C850MAIN.UPD into a 0xFF-filled

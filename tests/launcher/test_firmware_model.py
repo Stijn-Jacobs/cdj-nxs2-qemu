@@ -14,6 +14,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
+from firmware import run  # noqa: E402
 from launcher import firmware, model  # noqa: E402
 
 
@@ -69,7 +70,7 @@ def test_upd_files_no_such_path(tmp_path):
         firmware._upd_files(model.load(), str(tmp_path / "missing.upd"))
 
 
-def test_do_sections_several_files_are_copied_in_order(tmp_path):
+def test_sections_several_files_are_copied_in_order(tmp_path, capsys):
     m = model.load("cdj2000")
     out = tmp_path / "out"
     (out / "extract").mkdir(parents=True)
@@ -78,32 +79,28 @@ def test_do_sections_several_files_are_copied_in_order(tmp_path):
         p = tmp_path / n
         p.write_bytes(n.encode())
         upd_files.append(str(p))
-    log = out / "log-sections.log"
-    assert firmware._do_sections([], "", str(out), upd_files, str(log))
+    run.sections(str(out), upd_files, "files")
     for i, n in enumerate(m.upd, 1):
         assert (out / "extract" / ("section%d.bin" % i)).read_bytes() == n.encode()
-    assert "section1.bin <- %s" % m.upd[0] in log.read_text()
+    assert "section1.bin <- %s" % m.upd[0] in capsys.readouterr().out
 
 
-def test_do_sections_one_file_runs_split_update(tmp_path):
+def test_sections_one_file_runs_split_update(tmp_path):
     out = tmp_path / "out"
     (out / "extract").mkdir(parents=True)
     upd = tmp_path / "C2KNXS2.UPD"
     upd.write_bytes(b"5\r\n3\r\n" + b"HELLO" + b"abc")
-    tools = os.path.join(EMU, "scripts", "firmware")
-    log = out / "log-sections.log"
-    assert firmware._do_sections([sys.executable], tools, str(out), [str(upd)], str(log))
+    run.sections(str(out), [str(upd)], "manifest")
     assert (out / "extract" / "section1.bin").read_bytes() == b"HELLO"
     assert (out / "extract" / "section2.bin").read_bytes() == b"abc"
 
 
-def test_do_sections_keeps_a_whole_file_update_as_its_one_section(tmp_path):
+def test_sections_keeps_a_whole_file_update_as_its_one_section(tmp_path):
     out = tmp_path / "out"
     (out / "extract").mkdir(parents=True)
     upd = tmp_path / "C850MAIN.UPD"
     upd.write_bytes(b"5\r\nflash image")
-    log = out / "log-sections.log"
-    assert firmware._do_sections([], "", str(out), [str(upd)], str(log), whole=True)
+    run.sections(str(out), [str(upd)], "whole")
     assert (out / "extract" / "section1.bin").read_bytes() == b"5\r\nflash image"
 
 
@@ -138,11 +135,11 @@ def test_main_model_flag_is_forwarded(tmp_path, capsys):
 
 def _fake_unpack(monkeypatch, image):
     """A one-step unpack that leaves `image` as the update's only image."""
-    def sections(py, tools, out, upd_files, log, whole=False):
+    def steps(py, m, out, upd_files, key, say, temporary):
         with open(os.path.join(out, "extract", "main_unpacked.bin"), "wb") as f:
             f.write(image)
         return True
-    monkeypatch.setattr(firmware, "_do_sections", sections)
+    monkeypatch.setattr(firmware, "_run_steps", steps)
 
 
 def _one_image_model(monkeypatch, official_image):
@@ -150,6 +147,21 @@ def _one_image_model(monkeypatch, official_image):
     monkeypatch.setattr(m, "fw_steps", ["sections"])
     monkeypatch.setattr(m, "expected", (("extract/main_unpacked.bin", _sha256(official_image)),))
     return m
+
+
+def test_the_install_copies_the_unpinned_outputs_as_well():
+    assert firmware.install_list(model.load("cdj2000")) == [
+        ("extract/main_unpacked.bin", "main_unpacked.bin"), ("extract/gui_unpacked.bin", "gui_unpacked.bin"),
+        ("extract/section1.bin", "display.upd")]
+    assert firmware.install_list(model.load("xdjaz"))[-2:] == [
+        ("extract/DECK_UCOM.mot.gz", "DECK_UCOM.mot.gz"), ("extract/MIXER_CONT_UCOM.mot.gz", "MIXER_CONT_UCOM.mot.gz")]
+
+
+@pytest.mark.parametrize("mid", model.list_models())
+def test_every_pinned_image_is_installed_under_its_own_name(mid):
+    m = model.load(mid)
+    names = [name for _rel, name in firmware.install_list(m)]
+    assert set(m.images) <= set(names) or not m.expected
 
 
 def test_version_labels_are_listed_once_in_file_order(tmp_path):
@@ -204,11 +216,7 @@ def test_a_linux_model_without_a_flag_keeps_the_matching_version_quiet(tmp_path,
 def test_a_linux_model_still_fails_on_a_file_it_cannot_unpack(tmp_path, monkeypatch):
     m = _one_image_linux_model(monkeypatch, b"official")
 
-    def cannot_unpack(py, tools, out, upd_files, log, whole=False):
-        with open(log, "w", encoding="utf-8") as f:
-            f.write("not an XDJ-XZ update: decrypt failed\n")
-        return False
-    monkeypatch.setattr(firmware, "_do_sections", cannot_unpack)
+    monkeypatch.setattr(firmware, "_run_steps", lambda py, m, out, upd_files, key, say, temporary: False)
     upd = tmp_path / "XDJXZ.UPD"
     upd.write_bytes(b"not firmware at all")
     with pytest.raises(firmware.FirmwareError):
@@ -234,7 +242,7 @@ def test_any_firmware_installs_a_different_image_and_it_shows_as_differing(tmp_p
 
 def test_any_firmware_still_fails_when_an_image_is_not_produced(tmp_path, monkeypatch):
     m = _one_image_model(monkeypatch, b"official")
-    monkeypatch.setattr(firmware, "_do_sections", lambda py, tools, out, upd_files, log, whole=False: True)
+    monkeypatch.setattr(firmware, "_run_steps", lambda py, m, out, upd_files, key, say, temporary: True)
     upd = tmp_path / "C2KNXS2.UPD"
     upd.write_bytes(b"x")
     with pytest.raises(firmware.FirmwareError, match="is missing"):

@@ -1,0 +1,5 @@
+[
+ ["sections", "sections"],
+ ["srec_coverage", "srec_coverage.py", "extract/section2.bin"],
+ ["lzss_decode", "lzss_decode.py", "extract/section2.sparse.bin", "0x40004"]
+]

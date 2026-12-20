@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The i.MX RT boot-image reader (hw/cdj/imxrt/imxrt_image.c) on synthetic
+"""The i.MX RT boot-image reader (hw/dj/imxrt/imxrt_image.c) on synthetic
 FlexSPI images: S-records and a binary placed in the flash window, the IVT
 found at 0x1000 or 0x400 with its boot data and the vector table's SP and PC,
 the DCD's writes and checks in order, and the images it has to refuse. Skips
@@ -116,7 +116,7 @@ def boot(tmp_path_factory):
     exe = d / ("imxrt.exe" if os.name == "nt" else "imxrt")
     env = dict(os.environ, TMP=str(d), TEMP=str(d), TMPDIR=str(d))
     env["PATH"] = os.path.dirname(os.path.abspath(cc)) + os.pathsep + env.get("PATH", "")
-    src = path("hw", "cdj", "imxrt")
+    src = path("hw", "dj", "imxrt")
     r = subprocess.run([cc, "-pipe", "-std=gnu11", "-O1", "-I", src, str(prog),
                         os.path.join(src, "imxrt_image.c"), "-o", str(exe)],
                        capture_output=True, text=True, env=env)

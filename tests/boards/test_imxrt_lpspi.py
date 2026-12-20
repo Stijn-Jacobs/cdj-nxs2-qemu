@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The i.MX RT LPSPI as the slave on a player's link (hw/cdj/imxrt/
+"""The i.MX RT LPSPI as the slave on a player's link (hw/dj/imxrt/
 imxrt_lpspi.c), its registers and the eDMA's driven over qtest as the players'
 MCU firmware drives them: a frame sent before the firmware has set up its
 transfer waits for it, and a whole transfer comes back in one piece. Needs a

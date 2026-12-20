@@ -47,7 +47,6 @@ own flags before anything is archived.
 
 import argparse
 import ast
-import hashlib
 import json
 import os
 import platform
@@ -69,11 +68,11 @@ from launcher.layout import Layout  # noqa: E402
 
 PBS_TAG, PYTHON_VERSION = "20260924", "3.12.14"
 PBS_URL = "https://github.com/astral-sh/python-build-standalone/releases/download/%s/%s"
-# The parts of emulator/ the program runs. hw/cdj/c6x contributes only the
+# The parts of emulator/ the program runs. hw/dj/c6x contributes only the
 # code generator and the headers generated modules include. models/ is the
 # firmware profiles firmware.py reads by name.
-APP_TREES = ["launcher", "app", "midi", "mods", "players", "scripts", "models", "linux"]
-C6X = os.path.join("hw", "cdj", "c6x")
+APP_TREES = ["launcher", "firmware", "app", "midi", "mods", "players", "scripts", "models", "linux"]
+C6X = os.path.join("hw", "dj", "c6x")
 HYPERVISOR = b"com.apple.security.hypervisor"
 # dsp_jitgen.py's flags, as it passes them to the compiler.
 JIT_FLAGS = ["-O2", "-std=gnu11", "-fPIC", "-fvisibility=hidden", "-ffp-contract=off", "-frounding-math",
@@ -93,23 +92,15 @@ def target():
 
 def fetch(url, cache, sha256):
     path = os.path.join(cache, url.rsplit("/", 1)[-1])
-    if not os.path.isfile(path) or _sha256(path) != sha256:
+    if not os.path.isfile(path) or host.sha256_file(path) != sha256:
         print("download %s" % url, flush=True)
         with urllib.request.urlopen(url) as r, open(path + ".part", "wb") as f:
             shutil.copyfileobj(r, f)
-        if _sha256(path + ".part") != sha256:
+        if host.sha256_file(path + ".part") != sha256:
             os.remove(path + ".part")
             sys.exit("%s: SHA-256 mismatch" % url)
         os.replace(path + ".part", path)
     return path
-
-
-def _sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def _read_url(url):
@@ -643,18 +634,27 @@ def check_guest(folder):
 
 def check_clean(folder):
     """Fail if anything derived from Pioneer's firmware or DSP program is in
-    the package, by name or by the firmware images' known SHA-256."""
+    the package, by name or by the known SHA-256 of any player's update or
+    firmware images."""
     import fnmatch
 
     from launcher import firmware
 
-    known = {want for _, want in firmware.EXPECTED} | {firmware.UPD_SHA256}
+    known, names = set(), set()
+    for mid in model.list_models():
+        m = model.load(mid)
+        known |= {want for _, want in m.expected} | set(m.upd_sha256)
+        names |= {name.lower() for _, name in firmware.install_list(m)}
     bad = []
     for root, _, files in os.walk(folder):
         for f in files:
             path = os.path.join(root, f)
-            if any(fnmatch.fnmatch(f.lower(), pat) for pat in FORBIDDEN_NAMES) or (
-                    os.path.getsize(path) > 65536 and _sha256(path) in known):
+            # The guest kernel's own .config is written beside its Image by our build; a
+            # player's install list names a firmware file of the same name (kernel.config)
+            # and only its content, never the name, marks that one.
+            ours = f == "kernel.config" and os.path.isfile(os.path.join(root, "Image"))
+            if (f.lower() in names and not ours) or any(fnmatch.fnmatch(f.lower(), pat) for pat in FORBIDDEN_NAMES) or (
+                    os.path.getsize(path) > 65536 and host.sha256_file(path) in known):
                 bad.append(os.path.relpath(path, folder))
     if bad:
         sys.exit("REFUSING TO PACKAGE: firmware- or DSP-derived files in %s:\n  %s" % (folder, "\n  ".join(bad)))

@@ -555,7 +555,7 @@ class ConsoleView:
         for c in face.controls:
             send = self._sender(c.deck)
             if c.shape in (F.Shape.RECT, F.Shape.CIRCLE) and not c.positions:
-                self.keys[c.name] = C.KeyControl(c.action, send, face.actions)
+                self.keys[c.name] = C.KeyControl(c.action, send, face.actions, c.tap)
             elif c.shape in (F.Shape.KNOB, F.Shape.FADER, F.Shape.RECT):
                 self.levels[c.name] = C.Level(self.player.resolve(c.action), send, c.rest, center=c.center,
                                               stops=c.positions)

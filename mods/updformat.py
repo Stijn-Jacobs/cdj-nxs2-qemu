@@ -6,34 +6,13 @@ the length + stream + sum16 blocks of the packed images."""
 import struct
 
 import modelfw
+from firmware.formats import crc, srec
 
 LABEL_SIZE = 32
-ADDRESS_BYTES = {b'0': 2, b'1': 2, b'2': 3, b'3': 4, b'7': 4, b'8': 3, b'9': 2}
 
 
-def _crc_table():
-    table = []
-    for byte in range(256):
-        crc = byte << 8
-        for _ in range(8):
-            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
-        table.append(crc)
-    return table
-
-
-CRC_TABLE = _crc_table()
-
-
-def crc16(data):
-    """CRC-16/XMODEM."""
-    crc = 0
-    for byte in data:
-        crc = ((crc << 8) & 0xFFFF) ^ CRC_TABLE[(crc >> 8) ^ byte]
-    return crc
-
-
-def sum16(data):
-    return sum(data) & 0xFFFF
+crc16 = crc.crc16_xmodem
+sum16 = crc.sum16
 
 
 class Upd:
@@ -81,21 +60,13 @@ class Srec:
             self.addrs.append(self.data[-1][0] if len(self.data) > before else None)
 
     def _record(self, line):
-        kind = line[1:2]
         try:
-            rec = bytes.fromhex(line[2:].decode('ascii'))
-        except ValueError:
-            self.errors.append('not hex: %r' % line[:20])
+            kind, addr, data = srec.parse(line)
+        except srec.RecordError as e:
+            self.errors.append(str(e))
             return
-        if line[:1] != b'S' or kind not in ADDRESS_BYTES:
-            self.errors.append('unknown record %r' % line[:6])
-        elif rec[0] != len(rec) - 1:
-            self.errors.append('length byte wrong: %r' % line[:20])
-        elif sum(rec) & 0xFF != 0xFF:
-            self.errors.append('checksum wrong: %r' % line[:20])
-        elif kind in (b'1', b'2', b'3'):
-            n = ADDRESS_BYTES[kind]
-            self.data.append((int.from_bytes(rec[1:1 + n], 'big'), rec[1 + n:-1], line))
+        if kind in srec.DATA:
+            self.data.append((addr, data, line))
 
     def in_front(self, off):
         """Every line that is not part of the packed application at `off`."""

@@ -5,25 +5,19 @@ address, gaps filled with 0xFF (the erased state of the flash it came from).
 
 usage: srec_flat.py section.bin out.flat
 """
+import os
 import sys
 
-ADDR_BYTES = {b'1': 2, b'2': 3, b'3': 4}
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+from firmware.formats import srec
 
-records = []
-for line in open(sys.argv[1], 'rb').read().split(b'\n'):
-    line = line.strip()
-    alen = ADDR_BYTES.get(line[1:2]) if line[:1] == b'S' else None
-    if alen is None:
-        continue
-    try:
-        raw = bytes.fromhex(line[2:].decode())
-    except ValueError:
-        continue
-    records.append((int.from_bytes(raw[1:1 + alen], 'big'), raw[1 + alen:-1]))
 
-base = min(a for a, _ in records)
-image = bytearray(b'\xff' * (max(a + len(b) for a, b in records) - base))
-for a, b in records:
-    image[a - base:a - base + len(b)] = b
-open(sys.argv[2], 'wb').write(image)
-print('wrote %s, base 0x%08x, %d bytes' % (sys.argv[2], base, len(image)))
+def main(argv):
+    recs = list(srec.records(open(argv[0], 'rb').read().split(b'\n')))
+    base, image = srec.flat(recs)
+    open(argv[1], 'wb').write(image)
+    print('wrote %s, base 0x%08x, %d bytes' % (argv[1], base, len(image)))
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

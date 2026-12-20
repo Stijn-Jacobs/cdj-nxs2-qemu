@@ -22,6 +22,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC="${1:-$CDJ_ROOT/qemu-src}"
 
 [ -d "$SRC/hw/sh4" ] || { echo "no QEMU source at $SRC" >&2; exit 1; }
+# Patching rewrites files a concurrent build of this tree is syncing into.
+. "$HERE/../scripts/build/src_lock.sh"
+cdj_src_lock "$SRC"
 # A checkout from before a QEMU rebase takes none of these patches.
 if [ "$(cat "$SRC/VERSION")" != 11.1.2 ]; then
     echo "$SRC is QEMU $(cat "$SRC/VERSION"); these patches are for 11.1.2." >&2

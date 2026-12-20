@@ -48,7 +48,7 @@ HERE="$E/scripts"
 . "$HERE/cdj_paths.sh"
 . "$HERE/build/source_stamp.sh"
 CDJ_EMU_DIR="$E"
-SRC="$CDJ_ROOT/qemu-src"
+SRC="${QEMU_SRC:-$CDJ_ROOT/qemu-src}"
 QEMU_VERSION=11.1.2
 # Regenerating patches/ from the tree is a maintainer step, not a build step.
 export SKIP_PATCH_REGEN=1
@@ -117,7 +117,7 @@ phase_display() {
 
 phase_dsp() {
     echo "== building the DSP core library for the auto-JIT"
-    make -C "$E/hw/cdj/c6x" -j"${JOBS:-4}" "O=${C66X_JIT_LIBDIR:-$HOME/build/c6x}" \
+    make -C "$E/hw/dj/c6x" -j"${JOBS:-4}" "O=${C66X_JIT_LIBDIR:-$HOME/build/c6x}" \
         "${C66X_JIT_LIBDIR:-$HOME/build/c6x}/libc66x.so"
 }
 

@@ -101,7 +101,7 @@ def test_the_djs1000_keys_are_bits_of_the_panel_frame_before_its_crc():
     import cdj_actions as ca
     from players.djs1000 import actions as djs
 
-    keys = [(a.field, a.mask) for a in djs.ACTIONS.values() if isinstance(a, ca.FrameKey)]
+    keys = [(a.field, a.mask) for a in djs.ACTIONS.values() if type(a) is ca.FrameKey]
     assert len(keys) == len(set(keys))
     assert all(field.startswith("p") and 1 <= int(field[1:], 0) <= 6 for field, _ in keys)
     assert djs.resolve("project").hold_datagram() == "p0x05:0x20:hold"

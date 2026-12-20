@@ -1,0 +1,4 @@
+[
+ ["rootfs", "linux", "aescbc_sector_iso", "--key", "/key/aes256.key", "/upd/XDJRX.UPD", "extract/initramfs.cpio", "images/rootfs.cramfs:/", "images/pioneer.tar.gz:/root", "images/gui.tar.gz:/root/gui", "images/data.tar.gz:/root/rbp", "images/user.tar.gz:/root/user"],
+ ["bootlogo", "linux", "aescbc_sector_iso", "images/uImage", "--key", "/key/aes256.key", "/upd/XDJRX.UPD", "extract/bootlogo.ppm"]
+]

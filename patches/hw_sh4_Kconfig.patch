@@ -7,7 +7,7 @@ index 1660d29..3b487a2 100644
      select SH_SCI
      select SH_TIMER
 +
-+# What every CDJ MAIN board shares (hw/cdj/common/).
++# What every CDJ MAIN board shares (hw/dj/common/).
 +config CDJ_COMMON
 +    bool
 +    select SH_INTC
@@ -40,7 +40,7 @@ index 1660d29..3b487a2 100644
 +    depends on SH4
 +    select CDJ_COMMON
 +
-+# The Renesas SH7269 (SH-2A) blocks its boards share (hw/cdj/sh7269/).
++# The Renesas SH7269 (SH-2A) blocks its boards share (hw/dj/sh7269/).
 +config SH7269
 +    bool
 +    select UNIMP

@@ -24,14 +24,14 @@ records its size and modification time instead (emmc.stamp): a run without
 SNAPSHOT that wrote to it makes the point stale.
 """
 
-import json
 import os
 import socket
 import threading
 import time
 
-from . import host, snapshot
+from . import host, ppm, snapshot
 from .chain import say
+from .qmp import Qmp
 
 # A point is complete once main.vm is there; it is written last.
 FILES = ("emmc.qcow2", "stick.qcow2", "emmc.stamp", "main.vm")
@@ -124,12 +124,18 @@ def parse_steps(text):
     return steps
 
 
-def _rows(ppm):
+def _screen(raw):
+    shot = ppm.parse(raw)
+    if shot is None:
+        raise ValueError("the screendump is not a whole P6 image")
+    return shot
+
+
+def _rows(raw):
     """The pixel rows of a P6 screendump."""
-    _magic, width, height, _maxval, _rest = ppm.split(maxsplit=4)
-    stride = int(width) * 3
-    first = len(ppm) - int(height) * stride
-    return [ppm[at:at + stride] for at in range(first, len(ppm), stride)]
+    width, height, px = _screen(raw)
+    stride = width * 3
+    return [px[at:at + stride] for at in range(0, height * stride, stride)]
 
 
 def _redrawn(old, new):
@@ -138,37 +144,18 @@ def _redrawn(old, new):
     return len(a) != len(b) or sum(x != y for x, y in zip(a, b)) > SETTLE_ROWS * len(a)
 
 
-def _lit(ppm, x, y):
+def _lit(raw, x, y):
     """Whether pixel x,y of a P6 screendump is bright."""
-    _magic, width, height, _maxval, _rest = ppm.split(maxsplit=4)
-    at = len(ppm) - int(height) * int(width) * 3 + (y * int(width) + x) * 3
-    return max(ppm[at:at + 3]) > 60
+    width, _height, px = _screen(raw)
+    at = (y * width + x) * 3
+    return max(px[at:at + 3]) > 60
 
 
-class Qmp:
-    """QMP over the driver's own socket (scripts/run/cdj_monsock.py's
-    transport), one command at a time."""
-
-    def __init__(self, monsock, mon, timeout=120.0):
-        if not monsock.wait_up(mon, timeout):
-            raise OSError("the player's QMP socket never came up")
-        self.sock = monsock.connect(mon, timeout=None)
-        self.io = self.sock.makefile("rw")
-        self.io.readline()
-        self.call("qmp_capabilities")
-
-    def call(self, name, **args):
-        self.io.write(json.dumps({"execute": name, "arguments": args}) + "\n")
-        self.io.flush()
-        while True:
-            reply = json.loads(self.io.readline())
-            if "error" in reply:
-                raise RuntimeError("%s: %s" % (name, reply["error"].get("desc", reply["error"])))
-            if "return" in reply:
-                return reply["return"]
-
-    def close(self):
-        self.sock.close()
+def open_qmp(monsock, mon, timeout=120.0):
+    """QMP over the driver's own socket (scripts/run/cdj_monsock.py's transport)."""
+    if not monsock.wait_up(mon, timeout):
+        raise OSError("the player's QMP socket never came up")
+    return Qmp(monsock.connect(mon, timeout=None))
 
 
 class Reach:
@@ -217,7 +204,7 @@ class Reach:
     def run(self):
         qmp = None
         try:
-            qmp = Qmp(self.monsock, self.mon)
+            qmp = open_qmp(self.monsock, self.mon)
             self._run(qmp)
         except (OSError, RuntimeError, ValueError) as e:
             say("snapshot: not saved (%s)" % e)
@@ -236,7 +223,7 @@ class Reach:
         for attempt in range(2):
             try:
                 if attempt:
-                    qmp = Qmp(self.monsock, self.mon, timeout=5.0)
+                    qmp = open_qmp(self.monsock, self.mon, timeout=5.0)
                 if qmp:
                     qmp.call("cont" if self.overlaid else "quit")
                     return True

@@ -48,7 +48,8 @@ from .layout import Layout
 # the patch tools every mod's routines go through, the registry that switches
 # them, and the checks themselves.
 SHARED = (r"mods/[^/]+\.py", "launcher/mods.py", "launcher/mod_regress.py", "launcher/release_check.py",
-          "launcher/probe.py", "launcher/deck.py", "launcher/rig.py", "launcher/sites.py")
+          "launcher/probe.py", "launcher/deck.py", "launcher/rig.py", "launcher/sites.py",
+          r"\.github/workflows/mod-check\.yml", r"\.github/actions/(?:package|setup-player|test-stick|find-package)/.+")
 # A mod's folder is mods/<key>/; a change to its README alone does not move a patch.
 DOC_ONLY = ("README.md",)
 
@@ -72,6 +73,22 @@ def changed(paths, mod_keys):
         if m and m.group(1) in keys and m.group(2) not in DOC_ONLY:
             found.add(m.group(1))
     return sorted(found)
+
+
+def touched_players(paths, key, models):
+    """The players among `models` that the changed `paths` touch in the mod
+    `key`: a file in mods/<key>/<player>/ touches that player alone, any other
+    file of the mod (its mod.conf, check.json, a helper) touches them all."""
+    only = set()
+    for p in paths:
+        m = re.match(r"mods/%s/(.+)$" % re.escape(key), p)
+        if not m or m.group(1) in DOC_ONLY:
+            continue
+        head, _, rest = m.group(1).partition("/")
+        if not rest or head not in models:
+            return set(models)
+        only.add(head)
+    return only
 
 
 def parse_check(path, text, mod):
@@ -158,10 +175,12 @@ def patch_failures(rundir):
     return sorted(left_out)
 
 
-def pairs(lay, mod_keys, ci_players=None):
+def pairs(lay, mod_keys, ci_players=None, paths=None):
     """[{"mod", "player"}] for the given mods: each player its check.json
     names (or MOD_MODELS gives), among `ci_players` when that is given. Mods
-    with "ci": false are left out."""
+    with "ci": false are left out. With `paths` (the changed files) a mod
+    whose changes are all inside players' folders is checked on those
+    players only."""
     registry = {m.key: m for m in mods.load(lay)}
     out = []
     for key in mod_keys:
@@ -169,7 +188,10 @@ def pairs(lay, mod_keys, ci_players=None):
         check = mod_check(lay, mod)
         if not check["ci"]:
             continue
-        out += [{"mod": key, "player": p} for p in sorted(check["players"]) if ci_players is None or p in ci_players]
+        players = sorted(check["players"])
+        if paths is not None:
+            players = [p for p in players if p in touched_players(paths, key, set(players))]
+        out += [{"mod": key, "player": p} for p in players if ci_players is None or p in ci_players]
     return out
 
 
@@ -192,12 +214,15 @@ def plan(lay, base="", head="HEAD", named=(), ci_players=None):
     unknown = set(named) - set(keys)
     if unknown:
         raise SystemExit("unknown mod(s): %s (known: %s)" % (", ".join(sorted(unknown)), ", ".join(keys)))
+    paths = None
     if named:
         chosen = sorted(named)
     else:
         paths = git_paths(base, head, lay.emu)
         chosen = keys if paths is None else changed(paths, keys)
-    return pairs(lay, chosen, ci_players)
+        if paths is not None and any(re.fullmatch(pat, p) for p in paths for pat in SHARED):
+            paths = None
+    return pairs(lay, chosen, ci_players, paths)
 
 
 def main(argv):

@@ -27,7 +27,7 @@ for p in "$HERE"/*.patch; do
     fi
 done
 
-# The board sources in hw/cdj/ are copied into hw/sh4/cdj/ by
+# The board sources in hw/dj/ are copied into hw/sh4/cdj/ by
 # install_machine.sh; cdj-pcring.h lives here and is copied by apply.sh.
 check_copy() {
     if diff -q --strip-trailing-cr "$1" "$2" >/dev/null 2>&1; then
@@ -40,14 +40,14 @@ check_copy() {
 CDJ="$SRC/hw/sh4/cdj"
 # Every file of the board tree, including the GUI board and shared headers.
 while IFS= read -r f; do
-    check_copy "$f" "$CDJ/${f#$HERE/../hw/cdj/}"
-done < <(find "$HERE/../hw/cdj" -path "$HERE/../hw/cdj/c6x" -prune -o -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
+    check_copy "$f" "$CDJ/${f#$HERE/../hw/dj/}"
+done < <(find "$HERE/../hw/dj" -path "$HERE/../hw/dj/c6x" -prune -o -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
 check_copy "$HERE/include_exec_cdj-pcring.h"   "$SRC/include/exec/cdj-pcring.h"
 # The C6655 DSP core, installed as whole files like the board.
-for f in "$HERE"/../hw/cdj/c6x/c66x_{core,mem,exec,step,jit}.c "$HERE"/../hw/cdj/c6x/c66x_priv.h "$HERE"/../hw/cdj/c6x/c66x_core_int.h "$HERE"/../hw/cdj/c6x/c66x_decode.[ch]          "$HERE"/../hw/cdj/c6x/c66x.h "$HERE"/../hw/cdj/c6x/c66x_ext_table.h          "$HERE"/../hw/cdj/c6x/soc_*.[ch] "$HERE"/../hw/cdj/c6x/binutils/*.h; do
+for f in "$HERE"/../hw/dj/c6x/c66x_{core,mem,exec,step,jit}.c "$HERE"/../hw/dj/c6x/c66x_priv.h "$HERE"/../hw/dj/c6x/c66x_core_int.h "$HERE"/../hw/dj/c6x/c66x_decode.[ch]          "$HERE"/../hw/dj/c6x/c66x.h "$HERE"/../hw/dj/c6x/c66x_ext_table.h          "$HERE"/../hw/dj/c6x/soc_*.[ch] "$HERE"/../hw/dj/c6x/binutils/*.h; do
     # The host-port and SPI boot-ROM models are c6747run's alone and are not installed.
     case "$f" in */soc_uhpi.[ch]|*/soc_aisboot.[ch]) continue ;; esac
-    check_copy "$f" "$CDJ/c6x/${f#$HERE/../hw/cdj/c6x/}"
+    check_copy "$f" "$CDJ/c6x/${f#$HERE/../hw/dj/c6x/}"
 done
 # A copy left by the old flat layout would not be built but would confuse
 # anyone grepping qemu-src/hw/sh4.

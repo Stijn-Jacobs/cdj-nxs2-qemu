@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Print the six RAMSNAP words per run, per snapshot, next to the load verdict.
+# Print chosen words from each RAMSNAP snapshot, per run, next to the load
+# verdict.
 #
-#   0x0B059C90  PlayerTASK's task id -- the value the reply builder compares
-#               the requester against at 0x082FFEBC
-#   0x0A35DE24  the sender-filter id, written once at init from a name lookup.
-#               A NEGATIVE value here is an RTOS error code, and would mean no
-#               0x411/0x412/0x413 message ever dispatches at all.
-#   0x099471E0  0x0AC9F0DC  0x0B058BFC  0x0B058C28   state words
+#   usage: WORDS="0xADDR 0xADDR" ./scripts/run/report_snapshots.sh <tag-prefix> <n>
 #
-#   usage: ./scripts/run/report_snapshots.sh <tag-prefix> <n>
+#   WORDS      the addresses to read (required; instrumented_batch.sh passes it on)
+#   SNAPBASE   address the snapshot starts at (default: the start of RAMSNAP)
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREFIX="${1:?usage: report_snapshots.sh <prefix> <n>}"
@@ -17,8 +14,8 @@ N="${2:?}"
 # The base must follow the region that was actually dumped, or the words are
 # read at the wrong origin.
 BASE="${SNAPBASE:-${RAMSNAP%%:*}}"
-BASE="${BASE:-0x09947000}"
-WORDS="${WORDS:-0x0B059C90 0x099471E0 0x0A35DE24 0x0AC9F0DC 0x0B058BFC 0x0B058C28}"
+BASE="${BASE:?no snapshot base: set RAMSNAP or SNAPBASE}"
+WORDS="${WORDS:?no WORDS: name the addresses to read}"
 
 # A WORDS entry outside the dumped region would print as dashes, which look like
 # an unreadable word; warn once before the table. Checks the declared RAMSNAP.

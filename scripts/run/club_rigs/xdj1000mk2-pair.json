@@ -2,6 +2,6 @@
  "name": "Two XDJ-1000MK2",
  "about": "A smaller venue's USB-only pair.",
  "players": [
-  {"model": "xdj1000mk2", "firmware": "1.45", "count": 2, "checkable": false}
+  {"model": "xdj1000mk2", "firmware": "1.45", "count": 2, "checkable": true}
  ]
 }

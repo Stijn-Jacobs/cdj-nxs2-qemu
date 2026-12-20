@@ -22,15 +22,14 @@ SoC registers (0xFFD90018 TCNT4, 0xA4D90040 USB1 INTSTS0, 0xFFE7FFFF fpscr
 mask) are the chip's, not the firmware's, and stay in the routines.
 """
 from dsppatch import DspAddress, DspLoop, DspTable
+import modelfw
 from sigpatch import Anchor, ImageProfile
 
 # MAIN runs in place from 0x08000000. The routines go into the largest run of
 # erased flash in the image (on the v1.87 image the 938,112 bytes at
 # 0x0811AF80-0x08200000, which no pc-relative load in the image reads from),
 # found by sigpatch.place_inplace() rather than named here.
-MAIN_PROFILE = ImageProfile(
-    flash_base=0x08000000, loadtab_off=0, loadtab_n=0,
-    ram_base=None, ram_end=None, byteorder='<')
+MAIN_PROFILE = modelfw.main_profile('cdj2000nxs2')
 
 # The C6655's program, the boot table MAIN streams to the DSP's first stage at
 # boot (0x8DD54 bytes at 0x080034E0 on v1.87, entry 0x00800200 and the first

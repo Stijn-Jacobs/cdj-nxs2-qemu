@@ -1,0 +1,4 @@
+[
+ ["rootfs", "linux", "aescbc_sector_iso", "--key", "/key/aes256.key", "/upd/DJS1000.UPD", "extract/initramfs.cpio", "images/rootfs1.tar.gz:/", "images/rootfs2.tar.gz:/", "images/rootfs3.tar.gz:/", "images/rootfs4.tar.gz:/", "images/pdj.tar.gz:/root", "images/lib.sfs:/usr/lib", "images/share.sfs:/usr/share", "images/bin.sfs:/usr/bin"],
+ ["bootlogo", "linux", "aescbc_sector_iso", "images/uImage", "--key", "/key/aes256.key", "/upd/DJS1000.UPD", "extract/bootlogo.ppm"]
+]

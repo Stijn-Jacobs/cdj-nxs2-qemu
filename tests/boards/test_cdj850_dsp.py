@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Execute the real DSP interpreter (hw/cdj/common/, shared by the CDJ-850 and
+"""Execute the real DSP interpreter (hw/dj/common/, shared by the CDJ-850 and
 the CDJ-400) with synthetic instructions and stub I/O."""
 import shutil
 import subprocess
@@ -26,6 +26,8 @@ typedef struct QEMUTimer { int unused; } QEMUTimer;
 #define QEMU_CLOCK_VIRTUAL 0
 #define g_new0(t, n) ((t *)calloc(n, sizeof(t)))
 #define info_report(...) ((void)0)
+#define qatomic_set(p, v) (*(p) = (v))
+#define qatomic_read(p) (*(p))
 static int64_t qemu_clock_get_ns(int c) { return 0; }
 static QEMUTimer *timer_new_ns(int c, void (*cb)(void *), void *o) { return NULL; }
 static void timer_mod(QEMUTimer *t, int64_t ns) {}
@@ -429,8 +431,8 @@ def test_dsp_instruction_and_peripheral_paths(tmp_path):
     (tmp_path / "cdj_host_audio.h").write_text(AUDIO)
     (tmp_path / "qemu").mkdir()
     (tmp_path / "qemu/timer.h").write_text("")
-    core = ROOT / "hw/cdj/common/dsp56300_core.c"
-    source = ROOT / "hw/cdj/common/dsp56300.c"
+    core = ROOT / "hw/dj/common/dsp56300_core.c"
+    source = ROOT / "hw/dj/common/dsp56300.c"
     (tmp_path / "harness.c").write_text(HARNESS.replace("DSP_CORE", str(core)).replace("DSP_SOURCE", str(source)))
     exe = tmp_path / "dsp-test"
     subprocess.run([cc, "-std=gnu11", "-O1", "-DDSP_TEST_COMMON", "-I", str(tmp_path),

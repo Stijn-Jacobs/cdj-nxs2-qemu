@@ -14,7 +14,8 @@ generator version and revision, the DSP core's interface, the firmware and the p
 `./start.sh` compares the stamp with the current code. After a `git pull` that
 changed the generator or the core's interface it does not load the module and
 shows a banner that it needs building again (`./setup.sh` rebuilds it); the
-deck runs far below real time until then. If you skipped step 5, the banner
+deck runs far below real time until then. A module with no stamp is older than
+the stamps and is left out the same way. If you skipped step 5, the banner
 says how to build the module.
 
 A generator change that only makes the module faster bumps a separate revision

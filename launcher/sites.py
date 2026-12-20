@@ -184,7 +184,8 @@ def find(lay, m=None, main=None):
         path = main
         pinned = _is_stock_main(path, m)
     board_image = pinned
-    if m.main_machine != m.id:
+    # A board that takes its images as properties has no unpacked MAIN to compare.
+    if m.main_machine != m.id and not m.boots_images:
         machine_sha = firmware.stock_main_sha256(model.load(m.main_machine))
         board_image = machine_sha == (firmware.installed_sha256(path) if os.path.isfile(path)
                                       else firmware.stock_main_sha256(m))

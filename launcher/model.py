@@ -8,6 +8,8 @@ each variable means.
 import os
 import re
 
+from firmware import containers, recipes
+
 from . import deck_panel, mcu_chips
 from .layout import Layout
 
@@ -22,9 +24,9 @@ DISPLAY_UPD_IMAGE = "display.upd"
 REQUIRED = {
     "sh": ("MODEL_TITLE", "MODEL_MAIN_MACHINE", "MODEL_EXTRACT", "MODEL_FW_VERSION",
            "MODEL_UPD", "MODEL_UPD_SHA256", "MODEL_MAIN_SECTION", "MODEL_MAIN_LZSS",
-           "MODEL_MAIN_BASE", "MODEL_FW_STEPS"),
+           "MODEL_MAIN_BASE", "MODEL_FW_RECIPE"),
     "linux": ("MODEL_TITLE", "MODEL_LINUX_FAMILY", "MODEL_EXTRACT", "MODEL_FW_VERSION",
-              "MODEL_UPD", "MODEL_UPD_SHA256", "MODEL_CONTAINER", "MODEL_FW_STEPS",
+              "MODEL_UPD", "MODEL_UPD_SHA256", "MODEL_CONTAINER", "MODEL_FW_RECIPE",
               "MODEL_GUEST_ARCH", "MODEL_PLAYER"),
 }
 
@@ -150,8 +152,17 @@ class Model:
         self.platform = values.get("MODEL_PLATFORM") or "sh"
         self.main_machine = values.get("MODEL_MAIN_MACHINE", "")
         self.main_arch = values.get("MODEL_MAIN_ARCH") or "sh4"
+        self.main_machine_opts = values.get("MODEL_MAIN_MACHINE_OPTS", "")
+        self.main_ram = values.get("MODEL_MAIN_RAM", "")
+        self.has_stick = values.get("MODEL_STICK") != "no"
         self.main_boot = values.get("MODEL_MAIN_BOOT") or "kernel"
         self.main_flash = values.get("MODEL_MAIN_FLASH") or "flash.bin"
+        # MODEL_MAIN_BOOT=images: the machine takes its images as properties,
+        # name=<file of the extract folder>.
+        self.main_images = tuple(tuple(item.split("=", 1)) for item in values.get("MODEL_MAIN_IMAGES", "").split())
+        self.has_window = values.get("MODEL_WINDOW") != "no"
+        self.has_audio = values.get("MODEL_AUDIO") != "no"
+        self.serials = int(values.get("MODEL_SERIALS") or 1)
         self.flash_size = values.get("MODEL_FLASH_SIZE", "")
         self.flash_flat_end = values.get("MODEL_FLASH_FLAT_END", "")
         self.container = values.get("MODEL_CONTAINER", "")
@@ -162,6 +173,9 @@ class Model:
         self.upd = values["MODEL_UPD"].split()
         self.upd_sha256 = values["MODEL_UPD_SHA256"].split()
         self.upd_url = values.get("MODEL_UPD_URL", "")
+        self.sections = values.get("MODEL_SECTIONS") or ("files" if len(self.upd) > 1 else "manifest")
+        self.fw_pin = values.get("MODEL_FW_PIN") or "exact"
+        self.flash_id = values.get("MODEL_FLASH_ID", "")
         self.main_section = values.get("MODEL_MAIN_SECTION", "")
         self.gui_section = values.get("MODEL_GUI_SECTION") or "1"
         self.main_lzss = values.get("MODEL_MAIN_LZSS", "")
@@ -170,7 +184,8 @@ class Model:
         self.main_base = int(values["MODEL_MAIN_BASE"], 0) if values.get("MODEL_MAIN_BASE") else None
         self.ram_snapshot = values.get("MODEL_RAM_SNAPSHOT", "")
         self.update_window_end = int(values["MODEL_UPDATE_WINDOW_END"], 0) if values.get("MODEL_UPDATE_WINDOW_END") else None
-        self.fw_steps = values["MODEL_FW_STEPS"].split()
+        self.fw_recipe = values.get("MODEL_FW_RECIPE", "")
+        self.fw_parts = values.get("MODEL_FW_PARTS", "").split()
         self.display_upd = values.get("MODEL_DISPLAY_UPD", "")
         self.display_flash = values.get("MODEL_DISPLAY_FLASH", "")
         self.launch = values.get("MODEL_LAUNCH") or "rig"
@@ -183,9 +198,11 @@ class Model:
         self.dsp_gen_args = values.get("MODEL_DSP_GEN_ARGS", "")
         self.mixer_dsp_gen_args = values.get("MODEL_MIXER_DSP_GEN_ARGS", "")
         self.idle_s = values.get("MODEL_IDLE_S", "")
+        self.mixer_dsp_horizon = values.get("MODEL_MIXER_DSP_HORIZON", "")
         self.load_steps = values.get("MODEL_LOAD_STEPS", "")
         self.idle_lit = values.get("MODEL_IDLE_LIT", "")
         self.snapshot = values.get("MODEL_SNAPSHOT") != "no"
+        self.snapshot_default = values.get("MODEL_SNAPSHOT_DEFAULT") != "no"
         self.listed = values.get("MODEL_LISTED") != "no"
         self.profile_steps = values.get("MODEL_PROFILE_STEPS", "")
         self.tablet_peer = values.get("MODEL_TABLET_PEER") == "1"
@@ -205,6 +222,7 @@ class Model:
         self.standins = values.get("MODEL_STANDINS", "").split()
         self.screen = values.get("MODEL_SCREEN", "")
         self.board_revision = values.get("MODEL_BOARD_REVISION", "")
+        self.modeline = values.get("MODEL_MODELINE", "")
         usb = values.get("MODEL_USB", "").split()
         self.usb = tuple(zip(usb[::2], usb[1::2]))
         self.storage = tuple(values.get("MODEL_STORAGE", "ext2 /root/settings").split())
@@ -212,8 +230,10 @@ class Model:
         self.files = tuple(tuple(item.split(":", 1)) for item in values.get("MODEL_FILES", "").split())
         where = "model profile models/%s.conf" % model_id
         try:
+            self.fw_steps = recipes.steps(self.fw_recipe, self.fw_parts)
             self.mcus = mcu_chips.parse_rows(values.get("MODEL_MCU", ""))
             self.deck_panel = deck_panel.parse(values.get("MODEL_DECK_PANEL", ""))
+            self.dsps = mcu_chips.parse_dsp_rows(values.get("MODEL_DSPS", ""))
         except ValueError as e:
             raise ModelError("%s: %s" % (where, e)) from None
         self.emmc_size = _size(values.get("MODEL_EMMC_SIZE", ""), where)
@@ -232,25 +252,13 @@ class Model:
         return self.platform == "linux"
 
     @property
-    def flash_options(self):
-        """make_flash.py's options for this player's flash geometry."""
-        options = []
-        if self.flash_size:
-            options += ["--size", self.flash_size]
-        if self.flash_flat_end:
-            options += ["--flat", self.flash_flat_end]
-        if not self.has_settings_sector:
-            options.append("--no-settings")
-        return options
-
-    @property
     def has_settings_sector(self):
         return "make_settings" in self.fw_steps
 
     @property
-    def flash_inputs(self):
-        """What make_flash lays besides the MAIN section."""
-        return ["extract/settings.bin"] if self.has_settings_sector else []
+    def mcu_images(self):
+        """The sub-MCU firmware images the player's update carries, by path."""
+        return sorted({image for _port, image, *_rest in self.mcus})
 
     @property
     def is_rig(self):
@@ -264,9 +272,23 @@ class Model:
         return self.main_arch == "sh4eb"
 
     @property
+    def machine_arg(self):
+        """MAIN's -M: the machine and its per-model properties. A ColdFire
+        board is told the size of the flash MODEL_FLASH_SIZE names."""
+        props = [p for p in self.main_machine_opts.split(",") if p]
+        if self.main_is_m68k and self.flash_size:
+            props.append("flash-size=" + self.flash_size)
+        return ",".join([self.main_machine] + props)
+
+    @property
     def main_is_m68k(self):
         """Whether MAIN runs on the ColdFire/m68k emulator (qemu-system-m68k)."""
         return self.main_arch == "m68k"
+
+    @property
+    def boots_images(self):
+        """Whether the machine is given its images as properties (MODEL_MAIN_IMAGES)."""
+        return self.main_boot == "images"
 
     @property
     def boots_flash(self):
@@ -297,6 +319,21 @@ class Model:
         return self.module_dir + "-mixer"
 
     @property
+    def display_upd_section(self):
+        """The section the display board's own update is, or "" for a player
+        without one."""
+        return str(self.upd.index(self.display_upd) + 1) if self.display_upd else ""
+
+    @property
+    def display_image(self):
+        return DISPLAY_UPD_IMAGE
+
+    @property
+    def mcu_files(self):
+        """The sub-MCU firmware images' file names, sorted."""
+        return sorted({image.rsplit("/", 1)[-1] for image in self.mcu_images})
+
+    @property
     def images(self):
         """What a firmware install leaves in the extract folder."""
         # A profile that has not pinned its images yet still needs the kernel.
@@ -324,7 +361,15 @@ def load(model_id=None):
                              % (path, values["MODEL_LINUX_FAMILY"]))
         features = dict(decisions(family, "the %s family.conf" % values["MODEL_LINUX_FAMILY"]), **features)
         values = dict(family, **values)
-    for v in REQUIRED[platform]:
+    container = values.get("MODEL_CONTAINER")
+    if container and container not in containers.CONTAINERS:
+        raise ModelError("model profile %s: MODEL_CONTAINER is '%s', not one of: %s"
+                         % (path, container, " ".join(containers.CONTAINERS)))
+    required = REQUIRED[platform]
+    if values.get("MODEL_MAIN_BOOT") == "images":
+        # The images are the update's own sections: no unpacked MAIN image.
+        required = tuple(v for v in required if v not in ("MODEL_MAIN_SECTION", "MODEL_MAIN_LZSS", "MODEL_MAIN_BASE"))
+    for v in required:
         if not values.get(v):
             raise ModelError("model profile %s does not set %s" % (path, v))
     launch = values.get("MODEL_LAUNCH") or "rig"

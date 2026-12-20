@@ -148,7 +148,7 @@ def _install(lay, m, **changed):
 
 @pytest.fixture
 def tree(tmp_path, monkeypatch):
-    lay = SimpleNamespace(emu=EMU, root=str(tmp_path), extract=str(tmp_path / "extract"), logs=str(tmp_path / "logs"),
+    lay = SimpleNamespace(emu=EMU, root=str(tmp_path), extract=str(tmp_path / "extract"), logs=str(tmp_path / "logs"), tmp=str(tmp_path / "tmp"),
                           usb_image=str(tmp_path / "extract" / "usbmedia3.img"), jit_cache=str(tmp_path / "c14gen"),
                           packaged=False)
     monkeypatch.setattr(deck, "Layout", lambda: lay)
@@ -277,13 +277,21 @@ def test_a_rig_player_with_its_own_dsp_program_has_its_own_module(model_id, tree
     assert not own.has_dsp_module
     _install(tree, own)
     _install(tree, model.load())
-    (tmp_path / "c14gen" / "g23n").mkdir()
-    (tmp_path / "c14gen" / "g23n" / "m.so").write_bytes(b"")
     assert rig.jit_module({}, own).replace("\\", "/").endswith("curated-%s/m.so" % model_id)
     assert rig.jit_module({}, model.load()).replace("\\", "/").endswith("c14gen/curated/m.so")
     assert rig.jit_module({"MODULE": "none"}, own) == ""
     os.remove(tmp_path / "c14gen" / ("curated-" + model_id) / "m.so")
     assert rig.jit_module({}, own) == ""
+
+
+def test_the_rig_loads_no_unstamped_module_in_place_of_a_refused_one(tree, tmp_path, monkeypatch):
+    monkeypatch.setattr(rig, "Layout", lambda: tree)
+    m = model.load()
+    _install(tree, m, generator="0")
+    (tmp_path / "c14gen" / "g23n").mkdir()
+    (tmp_path / "c14gen" / "g23n" / "m.so").write_bytes(b"")
+    assert rig.jit_module({}, m) == ""
+    assert rig.jit_module({"MODULE": "g23n"}, m).replace("\\", "/").endswith("c14gen/g23n/m.so")
 
 
 def _step_dsp(tmp_path, model_id, **opts):

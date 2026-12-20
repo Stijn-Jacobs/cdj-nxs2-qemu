@@ -10,6 +10,8 @@
 #
 # Idempotent. Everything goes into hw/sh4/cdj/, which this script owns (stale
 # files there are removed); hw/sh4/meson.build gains one line, subdir('cdj').
+# Takes the tree's sync lock (src_lock.sh) unless the caller already holds it,
+# so two syncs of one tree cannot remove each other's files.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -22,22 +24,19 @@ if [ ! -d "$Q/hw/sh4" ]; then
     echo "  git clone --depth 1 --branch v11.1.2 https://gitlab.com/qemu-project/qemu.git ~/qemu" >&2
     exit 1
 fi
+. "$HERE/src_lock.sh"
+cdj_src_lock "$Q"
 
-# Copy one file, dropping CRLF: a Windows checkout must build the same bytes.
-# Written only when the content changed: a fresh mtime on a meson.build forces
-# a reconfigure, and on a source a recompile. Every path written is recorded,
-# so anything else left in hw/sh4/cdj/ can be removed as stale at the end.
-INSTALLED=()
-put_file() {   # <temp file with the final content> <tree file>
-    mkdir -p "$(dirname "$2")"
-    if cmp -s "$1" "$2"; then rm -f "$1"; else mv "$1" "$2"; fi
-    INSTALLED+=("$2")
-}
+# Every file to install is queued as "<project file> <tree file>" and sync_files.py
+# copies them in one pass at the end: CRLF dropped, written only when the content
+# changed (a fresh mtime on a meson.build forces a reconfigure, and on a source a
+# recompile), and everything else in hw/sh4/cdj/ removed as stale.
+PY="$(command -v python3 || command -v python)"
+PAIRS="$(mktemp)"
+GENERATED="$(mktemp)"
+trap 'rm -f "$PAIRS" "$GENERATED"' EXIT
 install_src() {   # <project file> <tree file>
-    local t
-    t="$(mktemp)"
-    sed 's/\r$//' "$1" > "$t"
-    put_file "$t" "$2"
+    printf '%s\t%s\n' "$1" "$2" >> "$PAIRS"
 }
 
 # --- the old flat layout -----------------------------------------------------
@@ -48,11 +47,10 @@ rm -f "$Q/hw/sh4/cdj2000nxs2.c" "$Q/hw/sh4/sh7269gui.c" \
 
 # --- board sources ----------------------------------------------------------
 mkdir -p "$D"
-# The whole hw/cdj/ tree is installed; hw/cdj/meson.build lists what is built.
+# The whole hw/dj/ tree is installed; hw/dj/meson.build lists what is built.
 while IFS= read -r f; do
-    install_src "$f" "$D/${f#$HERE/../../hw/cdj/}"
-done < <(find "$HERE/../../hw/cdj" -path "$HERE/../../hw/cdj/c6x" -prune -o -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
-echo "installed hw/sh4/cdj/ (board sources)"
+    install_src "$f" "$D/${f#$HERE/../../hw/dj/}"
+done < <(find "$HERE/../../hw/dj" -path "$HERE/../../hw/dj/c6x" -prune -o -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
 
 # The TMS320C6655 DSP: the C66x core and the SoC models. The offline tools
 # (runner, tests, image loader) stay out of the machine. It sits under cdj/ so
@@ -60,20 +58,19 @@ echo "installed hw/sh4/cdj/ (board sources)"
 C6X_FILES=(c66x.h c66x_core_int.h c66x_priv.h c66x_native_int.h c66x_decode.c c66x_decode.h c66x_ext_table.h
            c66x_core.c c66x_mem.c c66x_exec.c c66x_step.c c66x_jit.c c66x_native.c c66x_native_play.c c66x_native_engine.c c66x_native_ring.c c66x_native_levels.c c66x_native_phase.c c66x_native_fft.c c66x_native_vocoder.c c66x_native_c6747.c)
 C6X_SRCS=(c66x_core.c c66x_mem.c c66x_exec.c c66x_step.c c66x_jit.c c66x_native.c c66x_native_play.c c66x_native_engine.c c66x_native_ring.c c66x_native_levels.c c66x_native_phase.c c66x_native_fft.c c66x_native_vocoder.c c66x_native_c6747.c c66x_decode.c)
-for f in "$HERE"/../../hw/cdj/c6x/soc_*.[ch]; do
+for f in "$HERE"/../../hw/dj/c6x/soc_*.[ch]; do
     # The host-port and SPI boot-ROM models are c6747run's alone: they speak
     # to their host over a socket and read the AIS script with c66x_ais.h.
     case "$f" in */soc_uhpi.[ch]|*/soc_aisboot.[ch]) continue ;; esac
-    C6X_FILES+=("${f#$HERE/../../hw/cdj/c6x/}")
-    case "$f" in *.c) C6X_SRCS+=("${f#$HERE/../../hw/cdj/c6x/}") ;; esac
+    C6X_FILES+=("${f#$HERE/../../hw/dj/c6x/}")
+    case "$f" in *.c) C6X_SRCS+=("${f#$HERE/../../hw/dj/c6x/}") ;; esac
 done
-for f in "$HERE"/../../hw/cdj/c6x/binutils/*.h; do
-    C6X_FILES+=("${f#$HERE/../../hw/cdj/c6x/}")
+for f in "$HERE"/../../hw/dj/c6x/binutils/*.h; do
+    C6X_FILES+=("${f#$HERE/../../hw/dj/c6x/}")
 done
 for f in "${C6X_FILES[@]}"; do
-    install_src "$HERE/../../hw/cdj/c6x/$f" "$D/c6x/$f"
+    install_src "$HERE/../../hw/dj/c6x/$f" "$D/c6x/$f"
 done
-echo "installed hw/sh4/cdj/c6x/ (${#C6X_FILES[@]} files)"
 
 # The DSP core is its own static library because its float results must be
 # IEEE-exact per operation (-ffp-contract=off). Its meson.build is generated
@@ -83,7 +80,7 @@ echo "installed hw/sh4/cdj/c6x/ (${#C6X_FILES[@]} files)"
 nativepath() {
     if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi
 }
-JIT_TOOLS="$(nativepath "$HERE/../../hw/cdj/c6x/tools")"
+JIT_TOOLS="$(nativepath "$HERE/../../hw/dj/c6x/tools")"
 JIT_LIBDIR="$(nativepath "${C66X_JIT_LIBDIR:-$HOME/build/c6x}")"
 # A browser cannot dlopen the module, so it is compiled into the binary. It is
 # generated from the user's own firmware, so it is read from where they built
@@ -93,13 +90,13 @@ if [ -n "${DSP_MODULE_C:-}" ]; then
     WEB_MODULE=("$(cd "$DSP_MODULE_C" && pwd)"/m.*.c)
     [ -f "${WEB_MODULE[0]}" ] || { echo "error: no generated m.*.c in $DSP_MODULE_C" >&2; exit 1; }
 fi
-C6X_MESON="$(mktemp)"
+C6X_MESON="$GENERATED"
 {
     echo "# GENERATED by scripts/build/install_machine.sh -- host paths; never commit or patch this"
     echo "cdjc6x_src = files("
     for f in "${C6X_SRCS[@]}"; do echo "  '$f',"; done
     echo ")"
-    # A browser build (cdj_web, set in hw/cdj/meson.build) has no -march=native
+    # A browser build (cdj_web, set in hw/dj/meson.build) has no -march=native
     # in emcc and no JIT: no dlopen, no generator, no compiler. With link_whole
     # emcc saw the objects twice; its configure does not link gmodule for us.
     # Binaryen's memory64 lowering (MEMORY64=2, emsdk 4.0.10)
@@ -136,7 +133,7 @@ C6X_MESON="$(mktemp)"
     echo "endif"
     # -march=native is bit-exact and a few percent faster. C66X_JIT_AUTO runs
     # the generator from this tree against the offline core library
-    # (make -C hw/cdj/c6x O=~/build/c6x ~/build/c6x/libc66x.so).
+    # (make -C hw/dj/c6x O=~/build/c6x ~/build/c6x/libc66x.so).
     # A portable package must not be built for the build machine: on an
     # AVX-512 runner the compiler puts an EVEX store (vpmovqd, in the
     # sscanf of c66x_core.c's idle-loop spec) into the QEMU, which then dies
@@ -149,19 +146,11 @@ C6X_MESON="$(mktemp)"
     echo "sh4_ss.add(when: 'CONFIG_CDJ2000NXS2',"
     echo "           if_true: declare_dependency(link_whole: cdjc6x))"
 } > "$C6X_MESON"
-put_file "$C6X_MESON" "$D/c6x/meson.build"
+install_src "$(nativepath "$C6X_MESON")" "$D/c6x/meson.build"
 echo "hw/sh4/cdj/c6x/meson.build: ${#C6X_SRCS[@]} sources${WEB_MODULE[0]:+, browser DSP module from $DSP_MODULE_C}"
 
-# Anything in hw/sh4/cdj/ this run did not write is stale (a file deleted from
-# the project, an old split output): remove it so it cannot be built or read.
-# Not a pipe into grep -q: with pipefail, grep's early exit can kill printf
-# with SIGPIPE, and a file that WAS installed gets removed as stale at random.
-INSTALLED_LIST="$(mktemp)"
-printf '%s\n' "${INSTALLED[@]}" > "$INSTALLED_LIST"
-while IFS= read -r f; do
-    grep -qxF -- "$f" "$INSTALLED_LIST" || { rm -f "$f"; echo "removed stale ${f#$Q/}"; }
-done < <(find "$D" -type f)
-rm -f "$INSTALLED_LIST"
+# Anything in hw/sh4/cdj/ this run did not write is stale: sync_files.py removes it.
+"$PY" "$HERE/sync_files.py" "$D" < "$PAIRS"
 
 # --- hw/sh4/meson.build -----------------------------------------------------
 # Strip every earlier form (the two flat board lines, the marked c6x block and
@@ -195,7 +184,7 @@ elif grep -q '^config CDJ2000NXS2' "$Q/hw/sh4/Kconfig"; then
 else
     cat >> "$Q/hw/sh4/Kconfig" <<'EOF'
 
-# What every CDJ MAIN board shares (hw/cdj/common/).
+# What every CDJ MAIN board shares (hw/dj/common/).
 config CDJ_COMMON
     bool
     select SH_INTC
@@ -228,7 +217,7 @@ config CDJ850
     depends on SH4
     select CDJ_COMMON
 
-# The Renesas SH7269 (SH-2A) blocks its boards share (hw/cdj/sh7269/).
+# The Renesas SH7269 (SH-2A) blocks its boards share (hw/dj/sh7269/).
 config SH7269
     bool
     select UNIMP

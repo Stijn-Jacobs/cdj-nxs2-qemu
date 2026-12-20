@@ -52,12 +52,13 @@ def test_a_module_built_from_something_else_is_not_loaded(lay, key):
     assert found.path == "" and key in " ".join(found.notice)
 
 
-def test_a_module_without_a_stamp_loads_with_a_notice(lay):
+def test_a_module_without_a_stamp_is_not_loaded(lay):
     m = model.load("xdj1000")
     folder = _install(lay, m)
     os.remove(os.path.join(folder, dsp_module.STAMP))
     found = dsp_module.check(lay, m)
-    assert found.path and "stamped" in " ".join(found.notice)
+    assert found.path == "" and "older generator" in " ".join(found.notice)
+    assert not dsp_module.upgrade_due(lay, m)
 
 
 def test_a_missing_module_says_how_to_build_it(lay):
@@ -127,14 +128,6 @@ def test_a_module_of_an_older_revision_loads_silently_and_is_due_an_upgrade(lay)
     _without_revision(folder)
     found = dsp_module.check(lay, m)
     assert found.path and not found.notice
-    assert dsp_module.upgrade_due(lay, m)
-
-
-def test_a_module_without_a_stamp_is_due_an_upgrade(lay):
-    m = model.load("xdj1000")
-    folder = _install(lay, m)
-    os.remove(os.path.join(folder, dsp_module.STAMP))
-    assert dsp_module.check(lay, m).path
     assert dsp_module.upgrade_due(lay, m)
 
 
@@ -216,7 +209,7 @@ def test_the_mixer_recipe_is_the_models_data():
     m = model.load("xdjaz")
     args = m.mixer_dsp_gen_args.split()
     assert m.mixer_module_dir == "curated-xdjaz-mixer"
-    for option, value in (("--loops", "400"), ("--kernels", "200"), ("--kmin", "100000")):
+    for option, value in (("--loops", "400"), ("--roots", "0"), ("--kernels", "0")):
         assert args[args.index(option) + 1] == value
     assert not model.load("xdj1000").mixer_dsp_gen_args
 

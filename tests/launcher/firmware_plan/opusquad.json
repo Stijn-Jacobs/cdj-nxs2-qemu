@@ -1,0 +1,5 @@
+[
+ ["decrypt", "linux", "luks1_iso", "images/images.tar.gz:Image", "--key", "/key/aes256.key", "/upd/OPUSQUADv132.UPD", "extract/Image"],
+ ["kernel_payload", "linux", "extract/Image", "extract"],
+ ["mcu", "linux", "luks1_iso", "--key", "/key/aes256.key", "/upd/OPUSQUADv132.UPD", "extract", "images/DECK_UCOM.mot.gz"]
+]

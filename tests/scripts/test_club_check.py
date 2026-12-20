@@ -41,23 +41,35 @@ def test_canned_rig_is_valid_and_honest_about_what_it_can_check(name):
         assert declared["checkable"] == p["probe"], (name, p["model"], p["pending_reason"])
 
 
-def test_canned_rigs_exist_and_only_the_nxs2_and_nxs_are_checkable_today():
+def test_canned_rigs_exist_and_every_player_the_probe_drives_is_checkable():
     assert len(club_check.list_rigs()) >= 3
-    probe = {p["model"]: p["probe"] for n in club_check.list_rigs() for p in club_check.load_rig(n)["players"]}
-    assert probe.pop("cdj2000nxs2") is True
-    assert probe.pop("cdj2000nxs") is True
-    assert not any(probe.values())
+    for n in club_check.list_rigs():
+        for p in club_check.load_rig(n)["players"]:
+            assert p["probe"] == probe_can(p["model"]), (n, p["model"])
 
 
-def test_probe_status_reasons():
-    assert club_check.probe_status("cdj2000nxs2")[0] is True
-    assert club_check.probe_status("cdj2000nxs")[0] is True     # a deck the probe can drive
-    ok, why, m = club_check.probe_status("cdj900")    # a deck the probe drives, with no field map
-    assert not ok and "screen" in why and m.title == "CDJ-900"
+def probe_can(model_id):
+    from launcher import model as cdj_model, probe
+    return probe.can_probe(cdj_model.load(model_id))[0]
+
+
+def test_probe_status_follows_the_probe_not_the_field_map():
+    assert club_check.probe_status("cdj2000nxs2")[0] is True and club_check.reads_fields("cdj2000nxs2")
+    assert club_check.probe_status("cdj2000nxs")[0] is True
+    # a deck the probe drives with no field map is checked, for loading, playing and the clock
+    ok, why, m = club_check.probe_status("cdj900")
+    assert ok and m.title == "CDJ-900" and not club_check.reads_fields("cdj900")
     ok, why, _ = club_check.probe_status("xdjrx")        # a Linux VM with no saved start to load a track with
     assert not ok and "saved start" in why
-    ok, why, _ = club_check.probe_status("cdj3000")      # a Linux VM the probe drives, with no field map
-    assert not ok and "screen" in why
+    ok, why, _ = club_check.probe_status("cdj400")       # the probe cannot tell when it has loaded
+    assert not ok and "loaded a track" in why
+
+
+def test_player_without_field_map_says_what_is_not_read():
+    rig = club_check.load_rig(players=["cdj900"])
+    report = dict(club_check.read_reports([fix("intact")])["cdj2000nxs2"], model="cdj900")
+    p = club_check.check(rig, {"cdj900": report})["players"][0]
+    assert p["status"] == "checked" and "not read" in p["notes"][0]
 
 
 def test_unknown_model_and_bad_count_are_refused(tmp_path):
@@ -141,7 +153,7 @@ def test_field_timing(ff, shown, want):
 
 
 def test_mixed_rig_reports_pending_players_and_firmware_mismatch():
-    rig = club_check.load_rig(players=["cdj2000nxs2:1.86:2", "cdj3000:3.64:2"])
+    rig = club_check.load_rig(players=["cdj2000nxs2:1.86:2", "cdj400:1.0:2"])
     result = club_check.check(rig, club_check.read_reports([fix("intact")]))
     nxs2, nxs = result["players"]
     assert nxs2["status"] == "checked" and "firmware 1.86" in nxs2["notes"][0]
@@ -151,7 +163,7 @@ def test_mixed_rig_reports_pending_players_and_firmware_mismatch():
     # A pending player does not make the stick fail.
     assert club_check.exit_code(result) == 0
     text = club_check.text_report(result)
-    assert "CDJ-3000 x2, firmware 3.64: cannot be checked yet" in text
+    assert "CDJ-400 x2, firmware 1.0: cannot be checked yet" in text
     assert "1 of 2 players checked; 1 cannot be checked yet." in text
 
 
@@ -176,14 +188,14 @@ def test_newer_report_of_one_player_wins(tmp_path):
 
 
 def test_rig_with_nothing_checkable_is_not_a_pass():
-    result = club_check.check(club_check.load_rig(players=["cdj3000", "cdj900nxs"]), {})
+    result = club_check.check(club_check.load_rig(players=["cdj400", "xdjrx"]), {})
     assert result["checked"] == 0 and club_check.exit_code(result) == 4
 
 
 # --- the command line --------------------------------------------------------
 
 def test_cli_reports_json():
-    r = run_script("scripts/run/club_check.py", "--reports", fix("no-analysis"), "nxs2", "3000", "--json")
+    r = run_script("scripts/run/club_check.py", "--reports", fix("no-analysis"), "nxs2", "cdj400", "--json")
     assert r.returncode == 1, r.stderr
     out = json.loads(r.stdout)
     assert [p["status"] for p in out["players"]] == ["checked", "pending"]
@@ -206,7 +218,7 @@ def test_cli_dry_run_probes_each_checkable_model_once(tmp_path):
 
 def test_cli_list_and_usage_errors():
     r = run_script("scripts/run/club_check.py", "--list")
-    assert r.returncode == 0 and "nxs2-pair" in r.stdout and "(pending)" in r.stdout
+    assert r.returncode == 0 and "nxs2-pair" in r.stdout and "cdj400" in r.stdout
     # a stick with no decks, a deck that does not exist, decks and --rig together
     assert run_script("scripts/run/club_check.py", "x.img").returncode == 2
     assert run_script("scripts/run/club_check.py", "x.img", "cdj9999").returncode == 2
@@ -240,3 +252,15 @@ def test_overview_drawn_while_playing_means_no_readable_analysis():
     s = {"wave_present": True, "wave_detail": "none", "wave_overview": "blue", "wave_overview_fills": True}
     (f,) = club_check.wave_findings(s, "cdj2000nxs")
     assert f["level"] == "warn" and "only as the track plays" in f["text"]
+
+
+def test_panel_key_deck_is_asked_for_its_first_track_only():
+    # the XDJ-700 loads by panel keys, which open the first track only
+    assert club_check.first_track_only("xdj700")
+    assert club_check.tracks_for("xdj700", "1-4") == "1"
+    assert club_check.tracks_for("cdj2000nxs", "1-4") == "1-4"
+    rig = club_check.load_rig(players=["xdj700"])
+    rig["players"][0]["tracks_asked"] = "1-4"
+    report = dict(club_check.read_reports([fix("intact")])["cdj2000nxs2"], model="xdj700")
+    p = club_check.check(rig, {"xdj700": report})["players"][0]
+    assert any("first track" in n for n in p["notes"])

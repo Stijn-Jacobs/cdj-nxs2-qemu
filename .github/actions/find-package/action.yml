@@ -1,0 +1,36 @@
+# The release.yml run whose Linux package a check uses: the one given, else
+# the successful run of this commit. Outputs its id, empty when a push to a
+# branch has no such run yet (nothing to check); any other trigger without
+# one fails.
+name: The release run of the commit
+inputs:
+  given:
+    description: "id of the release.yml run to use (empty: the one of this commit)"
+    required: false
+    default: ""
+  token:
+    description: "token that may list the repository's runs"
+    required: true
+outputs:
+  run:
+    description: "the run's id, or empty"
+    value: ${{ steps.find.outputs.run }}
+runs:
+  using: composite
+  steps:
+    - id: find
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GIVEN: ${{ inputs.given }}
+      run: |
+        run="$GIVEN"
+        [ -n "$run" ] || run="$(gh run list --workflow release.yml --commit "$GITHUB_SHA" --status success \
+                                 --json databaseId --jq '.[0].databaseId // empty')"
+        if [ -z "$run" ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+          echo "::notice::no release.yml run of this commit: nothing to check"
+        elif [ -z "$run" ]; then
+          echo "::error::no successful release.yml run of $GITHUB_SHA: run it first"
+          exit 1
+        fi
+        echo "run=$run" >> "$GITHUB_OUTPUT"

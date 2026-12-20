@@ -108,7 +108,7 @@ class Layout:
         Python, the code generator, the core library it plans against and the
         bundled C compiler."""
         main, gui = self.qemu_binaries()
-        c6x = os.path.join(self.emu, "hw", "cdj", "c6x")
+        c6x = os.path.join(self.emu, "hw", "dj", "c6x")
         with open(os.path.join(self.runtime, "portable.txt"), encoding="utf-8") as f:
             manifest = dict(line.rstrip("\n").split(" ", 1) for line in f if " " in line)
         runtime = host.native(self.runtime)

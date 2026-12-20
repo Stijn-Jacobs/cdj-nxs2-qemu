@@ -4,7 +4,7 @@
 Both boards end a link transfer after the time the display's RSPI, the clock
 master, takes to shift its words, and each board is its own QEMU process on
 its own clock: the two ends only agree because both compute that time with
-cdj_rspi_word_ns() in hw/cdj/boards/nxs2/rspi_link.h. The header is compiled on
+cdj_rspi_word_ns() in hw/dj/boards/nxs2/rspi_link.h. The header is compiled on
 its own here, so no QEMU tree is needed; those tests skip without a C compiler.
 The rest reads the two device models for what an emulator run cannot show
 cheaply: that a transfer in flight survives a save and that MAIN, which cannot
@@ -89,7 +89,7 @@ def c_word_ns(tmp_path_factory):
     # A MinGW gcc found late on PATH loads the wrong runtime DLLs and fails silently.
     env["PATH"] = os.path.dirname(os.path.abspath(cc)) + os.pathsep + env.get("PATH", "")
     r = subprocess.run([cc, "-pipe", "-std=gnu11", "-O1", "-Wall", "-Werror",
-                        "-I", path("hw", "cdj", "boards", "nxs2"), str(prog), "-o", str(exe)],
+                        "-I", path("hw", "dj", "boards", "nxs2"), str(prog), "-o", str(exe)],
                        capture_output=True, text=True, env=env)
     if r.returncode != 0:
         if sys.platform == "win32" and "rspi_link.h" not in r.stderr:
@@ -133,8 +133,8 @@ def test_main_uses_the_displays_registers():
     """MAIN cannot read the display's RSPI, so it must pass the values the
     display firmware programs, and the display its live registers at the
     offsets of SPBR, SPCMD0, SPCKD, SSLND and SPND."""
-    main = source("hw", "cdj", "boards", "nxs2", "dma1_link.c")
-    gui = source("hw", "cdj", "boards", "nxs2", "sh7269_dmalink.c")
+    main = source("hw", "dj", "boards", "nxs2", "dma1_link.c")
+    gui = source("hw", "dj", "boards", "nxs2", "sh7269_dmalink.c")
     call = re.compile(r"cdj_rspi_word_ns\(([^;]*?)\);", re.S)
     assert [re.sub(r"\s+", " ", a) for a in call.findall(main)] == [
         "CDJ_GUI_RSPI_SPBR, CDJ_GUI_RSPI_SPCMD0, CDJ_GUI_RSPI_SPCKD, 0, 0"]
@@ -144,13 +144,13 @@ def test_main_uses_the_displays_registers():
 
 def test_both_boards_read_the_same_knob():
     for name in ("dma1_link.c", "sh7269_dmalink.c"):
-        assert 'getenv("CDJ_SPILINK_WIRE")' in source("hw", "cdj", "boards", "nxs2", name)
+        assert 'getenv("CDJ_SPILINK_WIRE")' in source("hw", "dj", "boards", "nxs2", name)
 
 
 def test_transfer_in_flight_is_saved():
     """The end time, and the timer that fires at it, travel with a saved
     state, as fields older states do not have."""
-    src = source("hw", "cdj", "boards", "nxs2", "dma1_link.c")
+    src = source("hw", "dj", "boards", "nxs2", "dma1_link.c")
     for field in ("wire_end", "on_wire", "wire"):
         assert re.search(r"VMSTATE_\w+_V\(%s, CdjDma1State,(?: \w+,)? 2\)" % field, src), field
     desc = src[src.index("VMStateDescription vmstate_cdj_dma1 "):]
@@ -160,7 +160,7 @@ def test_transfer_in_flight_is_saved():
 def test_the_displays_transfer_in_flight_is_saved():
     """The display's link device saves the end time of each channel and the
     timer that fires at it."""
-    src = source("hw", "cdj", "boards", "nxs2", "sh7269_dmalink.c")
+    src = source("hw", "dj", "boards", "nxs2", "sh7269_dmalink.c")
     desc = src[src.index("VMStateDescription vmstate_dmalink "):]
     desc = desc[:desc.index("VMSTATE_END_OF_LIST")]
     assert "VMSTATE_INT64_ARRAY(wire_end, GuiDmaLink," in desc

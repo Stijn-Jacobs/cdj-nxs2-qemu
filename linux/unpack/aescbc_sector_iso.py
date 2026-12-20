@@ -14,8 +14,6 @@ descriptor.
 import os
 import struct
 
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-
 from . import KeyMismatch, SectorImage
 
 SECTOR = 512
@@ -29,6 +27,8 @@ def load_key(keyfile):
 
 
 def cbc_decrypt(key, data, first_sector):
+    # Imported here so a machine without the package can still load the module.
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
     aes = algorithms.AES(key)
     return b"".join(
         Cipher(aes, modes.CBC(struct.pack("<I", first_sector + off // SECTOR) + bytes(12))).decryptor().update(

@@ -8,7 +8,7 @@ it is addressed by its control's name in the controller profile
 (controllers/<name>.json).
 
 What to light comes from the deck. Each machine publishes its state through
-scripts/run/midi_relay.py (see cdj_stateout_* in hw/cdj/):
+scripts/run/midi_relay.py (see cdj_stateout_* in hw/dj/):
 
     <tag> state frm beat=3 bars=13 tempo=0 bpm=1280
     <tag> state pnl <80 hex chars>

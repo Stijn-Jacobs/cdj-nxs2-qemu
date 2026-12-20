@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The TI AIS boot-image parser (hw/cdj/c6x/c66x_ais.c) on synthetic scripts:
+"""The TI AIS boot-image parser (hw/dj/c6x/c66x_ais.c) on synthetic scripts:
 a SectionLoad, SectionFill, Set and FunctionExec ahead of a JumpClose, CRC
 requests skipped, and the malformed scripts it has to refuse. Skips when there
 is no C compiler."""
@@ -79,7 +79,7 @@ def parse(tmp_path_factory):
     exe = d / ("ais.exe" if os.name == "nt" else "ais")
     env = dict(os.environ, TMP=str(d), TEMP=str(d), TMPDIR=str(d))
     env["PATH"] = os.path.dirname(os.path.abspath(cc)) + os.pathsep + env.get("PATH", "")
-    c6x = path("hw", "cdj", "c6x")
+    c6x = path("hw", "dj", "c6x")
     r = subprocess.run([cc, "-pipe", "-std=gnu11", "-O1", "-I", c6x, str(prog),
                         os.path.join(c6x, "c66x_ais.c"), "-o", str(exe)],
                        capture_output=True, text=True, env=env)

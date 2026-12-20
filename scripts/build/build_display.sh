@@ -7,11 +7,14 @@
 # tree (sh4eb-softmmu); build_main.sh never produces it.
 #
 #   usage: scripts/build/build_display.sh
+#   env:   QEMU_EB_BUILD   the build tree (default ~/qemu-build-eb)
+#          QEMU_SRC        the QEMU source tree (default qemu-src/)
+#          CDJ_CCACHE=0    compile without ccache (ccache_cc.sh)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../cdj_paths.sh"; PROJ="$CDJ_ROOT"
-SRC="$PROJ/qemu-src"
+SRC="${QEMU_SRC:-$PROJ/qemu-src}"
 BUILD="${QEMU_EB_BUILD:-$HOME/qemu-build-eb}"
 
 [ -d "$SRC/hw/sh4" ] || { echo "no QEMU source at $SRC" >&2; exit 1; }
@@ -42,6 +45,7 @@ case "$(uname -s)" in
         fi ;;
 esac
 
+. "$HERE/ccache_cc.sh"
 need_configure=0
 [ -f build.ninja ] || need_configure=1
 [ "${QEMU_RECONFIGURE:-0}" = "1" ] && need_configure=1

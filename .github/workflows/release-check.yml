@@ -18,6 +18,10 @@
 # main without one is skipped.
 #
 #   gh workflow run release-check.yml --ref main -f players=xdj700,cdj350
+#
+# runs repeats each player's check that many times, each repeat on its own
+# runner; without leaves the named function steps without their control (the
+# step's own check); mod switches that mod on, as mod-check.yml does.
 name: release-check
 
 on:
@@ -38,6 +42,22 @@ on:
         description: "id of the release.yml run whose linux-x86_64 package to use (empty: the one of this commit)"
         required: false
         default: ""
+      runs:
+        description: "how many times to check each player"
+        required: false
+        default: "1"
+      without:
+        description: "function steps to run without their control, comma-separated"
+        required: false
+        default: ""
+      mod:
+        description: "check the players with this mod switched on"
+        required: false
+        default: ""
+      club_tracks:
+        description: "instead of the release check, run the club check on the test stick, on these rows of its track list (1, 1-3, 1,3)"
+        required: false
+        default: ""
 
 # No pull_request trigger: a pull request must not make runs of this.
 permissions:
@@ -54,43 +74,31 @@ jobs:
     timeout-minutes: 10
     outputs:
       players: ${{ steps.players.outputs.players }}
+      repeats: ${{ steps.players.outputs.repeats }}
       run: ${{ steps.package.outputs.run }}
     steps:
       - uses: actions/checkout@v4.2.2
-      # The players whose profile has an update URL and no key, that the probe
-      # can drive, that have a screen map and whose check.json does not say
-      # "ci": false, from the profiles themselves: a new SH-4 player is
-      # checked once it has all of those.
+      # The players release_check.ci_players names: a new SH-4 player is
+      # checked once it has an update URL, a probe and a screen map.
       - id: players
         env:
           ONLY: ${{ inputs.players }}
+          RUNS: ${{ inputs.runs }}
         run: |
           list="$(PYTHONPATH=. python3 - <<'PY'
           import json, os
-          from launcher import model, probe, release_check, screen
+          from launcher import release_check
           only = {p.strip() for p in os.environ["ONLY"].split(",") if p.strip()}
-          ids = [i for i in model.list_models()
-                 if model.load(i).upd_url and model.load(i).key != "byok" and probe.can_probe(model.load(i))[0] and screen.load(i)
-                 and release_check.check_spec(i)["ci"] and (not only or i in only)]
-          print(json.dumps(ids))
+          print(json.dumps(release_check.ci_players(only)))
           PY
           )"
           echo "players=$list" >> "$GITHUB_OUTPUT"
+          echo "repeats=$(python3 -c 'import json,sys; print(json.dumps(list(range(1, max(1, int(sys.argv[1] or 1)) + 1))))' "${RUNS:-1}")" >> "$GITHUB_OUTPUT"
       - id: package
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GIVEN: ${{ inputs.package_run }}
-        run: |
-          run="$GIVEN"
-          [ -n "$run" ] || run="$(gh run list --workflow release.yml --commit "$GITHUB_SHA" --status success \
-                                   --json databaseId --jq '.[0].databaseId // empty')"
-          if [ -z "$run" ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
-            echo "::notice::no release.yml run of this commit: nothing to check"
-          elif [ -z "$run" ]; then
-            echo "::error::no successful release.yml run of $GITHUB_SHA: run it first"
-            exit 1
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+        uses: ./.github/actions/find-package
+        with:
+          given: ${{ inputs.package_run }}
+          token: ${{ github.token }}
 
   # The test stick is the same for every player: made once, beside the plan.
   stick:
@@ -109,7 +117,7 @@ jobs:
   check:
     needs: [plan, stick]
     if: needs.plan.outputs.run != ''
-    name: ${{ matrix.player }}
+    name: ${{ matrix.player }} ${{ matrix.repeat }}
     # The package's QEMUs are built on 22.04 and bundle only part of what
     # they link (libpcre.so.3 is not there, nor on 24.04): they run where the
     # rest of the libraries are the ones they were built against.
@@ -123,6 +131,7 @@ jobs:
       max-parallel: 20
       matrix:
         player: ${{ fromJSON(needs.plan.outputs.players) }}
+        repeat: ${{ fromJSON(needs.plan.outputs.repeats) }}
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: ./.github/actions/package
@@ -132,13 +141,31 @@ jobs:
       - uses: ./.github/actions/setup-player
         with:
           player: ${{ matrix.player }}
+      # The club check (scripts/run/club_check.py) on the test stick: what the
+      # player does with a stick, as a DJ would ask it.
+      - name: Club check
+        if: inputs.club_tracks != ''
+        env:
+          TRACKS: ${{ inputs.club_tracks }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keep"
+          status=0
+          "$PY" scripts/run/club_check.py "$RUNNER_TEMP/export/device" "${{ matrix.player }}" \
+            --tracks "$TRACKS" --out "$RUNNER_TEMP/out" > "$RUNNER_TEMP/keep/report.txt" || status=$?
+          cat "$RUNNER_TEMP/keep/report.txt" >> "$GITHUB_STEP_SUMMARY"
+          # 0 nothing to look at, 1 something to look at: both are a finished check.
+          [ "$status" -le 1 ] || exit "$status"
       - name: Check the player
+        if: inputs.club_tracks == ''
         env:
           CHECKS: ${{ inputs.checks || 'start,load,playhead,sound,functions,app' }}
+          WITHOUT: ${{ inputs.without }}
+          MOD: ${{ inputs.mod }}
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           status=0
           "$PY" -m launcher run release_check --only "${{ matrix.player }}" --checks "$CHECKS" \
+            ${WITHOUT:+--without "$WITHOUT"} ${MOD:+--mod "$MOD"} \
             --strict --out "$RUNNER_TEMP/out" || status=$?
           # The table has verdicts and error codes only.
           cat "$RUNNER_TEMP/out/result.md" >> "$GITHUB_STEP_SUMMARY"
@@ -162,7 +189,7 @@ jobs:
       - uses: actions/upload-artifact@v4.6.2
         if: always()
         with:
-          name: release-check-${{ matrix.player }}
+          name: release-check-${{ matrix.player }}-${{ matrix.repeat }}
           path: ${{ runner.temp }}/keep
           if-no-files-found: ignore
       # The runner is thrown away, but the update goes at once all the same.

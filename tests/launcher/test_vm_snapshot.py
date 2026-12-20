@@ -246,7 +246,7 @@ def test_a_player_paused_by_a_lost_connection_is_released_over_a_new_one(setup, 
     connections = [Lost(), again]
     for qmp in connections:
         qmp.close = lambda: None
-    monkeypatch.setattr(vm_snapshot, "Qmp", lambda *a, **kw: connections.pop(0))
+    monkeypatch.setattr(vm_snapshot, "open_qmp", lambda *a, **kw: connections.pop(0))
     reach._run = save
     reach.run()
     assert [c[0] for c in again.calls] == [command]

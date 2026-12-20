@@ -26,7 +26,7 @@ from PIL import Image  # noqa: E402
 
 def board_keys(source, table):
     """{key name: (report byte, bit)} from a CdjGuiKey table in a board's source."""
-    with open(os.path.join(EMU, "hw", "cdj", "boards", *source.split("/")), encoding="utf-8") as f:
+    with open(os.path.join(EMU, "hw", "dj", "boards", *source.split("/")), encoding="utf-8") as f:
         text = f.read()
     body = text[text.index("%s[] = {" % table):]
     body = body[:body.index("};")]

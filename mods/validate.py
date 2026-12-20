@@ -526,9 +526,7 @@ def default_main_profile(model):
     """The profile of a MAIN image nobody wrote patches for: where it is
     loaded, and nothing about free space, so only erased bytes that nothing
     points into and no task reaches count as free."""
-    byteorder = '>' if modelfw.cdj_model.load(model).main_is_eb else '<'
-    return sigpatch.ImageProfile(flash_base=modelfw.main_base(model), loadtab_off=0, loadtab_n=0,
-                                 ram_base=None, ram_end=None, byteorder=byteorder)
+    return modelfw.main_profile(model)
 
 
 def summarize_writes(target, flat, base, rep):
@@ -711,8 +709,10 @@ def identify(data):
     one section each, so whichever of the four it is names it. A player whose
     update has a container of its own (MODEL_CONTAINER) is asked first."""
     for model in modelfw.cdj_model.list_models():
-        # The mods patch SH firmware; a Linux player's update is not theirs to read.
-        if modelfw.cdj_model.load(model).is_linux:
+        # The mods patch SH firmware; a Linux player's update, or a board that
+        # takes its sections as machine properties, is not theirs to read.
+        profile = modelfw.cdj_model.load(model)
+        if profile.is_linux or profile.boots_images:
             continue
         container = modelfw.container(modelfw.load(model))
         found = container.identify(data, model) if container else None

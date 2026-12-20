@@ -4,13 +4,13 @@
 # Configure and build qemu-system-sh4 with the CDJ-2000NXS2 board, or with
 # "vm" qemu-system-aarch64 and qemu-system-arm, the virtual machines the Linux
 # players (MODEL_LAUNCH=vm) boot in: stock QEMU from the same source tree, plus
-# the imxrt10xx machine (hw/cdj/imxrt/) for the players' MCU images; or with
-# "m68k" qemu-system-m68k, the ColdFire MAIN of the CDJ-400 (hw/cdj/boards/cdj400/).
+# the imxrt10xx machine (hw/dj/imxrt/) for the players' MCU images; or with
+# "m68k" qemu-system-m68k, the ColdFire MAIN of the CDJ-400 (hw/dj/boards/cdj400/).
 #
 # The source is the untracked QEMU checkout in qemu-src/; the build tree lives
 # elsewhere ($QEMU_BUILD) because a DrvFs mount is slow to compile onto.
 #
-# qemu-src/ is generated: install_machine.sh copies hw/cdj/ into it, and every
+# qemu-src/ is generated: install_machine.sh copies hw/dj/ into it, and every
 # successful build regenerates and verifies patches/ so no binary exists that
 # the patches do not describe. Never hand-edit patches/.
 #
@@ -18,11 +18,14 @@
 #   env:   SKIP_PATCH_REGEN=1  to build without touching patches/
 #          QEMU_VM_BUILD       vm's build tree (default ~/qemu-build-vm)
 #          QEMU_M68K_BUILD     m68k's build tree (default ~/qemu-build-m68k)
+#          CDJ_CCACHE=0        compile without ccache (ccache_cc.sh)
+#          QEMU_SRC            the QEMU source tree (default qemu-src/); builds
+#                              of one tree take turns syncing it
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../cdj_paths.sh"; PROJ="$CDJ_ROOT"
-SRC="$PROJ/qemu-src"
+SRC="${QEMU_SRC:-$PROJ/qemu-src}"
 TARGET="${1:-main}"
 case "$TARGET" in
     main) BUILD="${QEMU_BUILD:-$HOME/qemu-build}" ;;
@@ -120,6 +123,7 @@ case "$(uname -s)" in
         fi ;;
 esac
 
+. "$HERE/ccache_cc.sh"
 need_configure=0
 [ -f build.ninja ] || need_configure=1
 [ "${QEMU_RECONFIGURE:-0}" = "1" ] && need_configure=1

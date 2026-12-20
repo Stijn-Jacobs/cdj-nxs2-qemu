@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """One mouse click must reach the firmware as one press. The touch state
-machine in hw/cdj/common/cdj_pnl_touch.c (and the message parser in
+machine in hw/dj/common/cdj_pnl_touch.c (and the message parser in
 cdj_panelkeys.h) are cut out and compiled on their own, then fed the messages
 a click produces, including moves while the button is held. Skips when there
 is no C compiler."""
@@ -71,11 +71,11 @@ def presses(tmp_path_factory):
     cc = os.environ.get("CC") or shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
     if not cc:
         pytest.skip("no C compiler")
-    with open(path("hw", "cdj", "common", "cdj_panelkeys.h"), encoding="utf-8") as fh:
+    with open(path("hw", "dj", "common", "cdj_panelkeys.h"), encoding="utf-8") as fh:
         header = between(fh.read(), "#define CDJ_TOUCH_W", "static inline void cdj_touch_send")
-    with open(path("hw", "cdj", "common", "cdj_pnl_touch.h"), encoding="utf-8") as fh:
+    with open(path("hw", "dj", "common", "cdj_pnl_touch.h"), encoding="utf-8") as fh:
         state = between(fh.read(), "typedef struct CdjPnlTouch", "void cdj_pnl_touch_init")
-    with open(path("hw", "cdj", "common", "cdj_pnl_touch.c"), encoding="utf-8") as fh:
+    with open(path("hw", "dj", "common", "cdj_pnl_touch.c"), encoding="utf-8") as fh:
         touch = between(fh.read(), "#define PEN_UP_BELOW", "void cdj_pnl_touch_summary")
     d = tmp_path_factory.mktemp("touch")
     prog = d / "touch.c"
