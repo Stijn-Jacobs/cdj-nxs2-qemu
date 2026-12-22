@@ -225,8 +225,7 @@ start names it.
 Some things have no way to be looked up and are switched off for any other
 firmware, and the start-up list says so: the log and trace taps and the play-key
 holds of the test rig, the native `memcmp`/`strlen`/`memcpy` speed-ups (the
-machine runs the firmware's own code, which is slower), the display board's
-idle-loop halt when the display firmware differs, and on the other players
+machine runs the firmware's own code, which is slower), and on the other players
 the DSP idle-loop skip and the status-register seed (and the DSP module is not
 built). The DSP module of the CDJ-2000NXS2 is built from the installed
 firmware itself, so it follows.

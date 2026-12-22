@@ -125,9 +125,9 @@ def rig_env(env, tag, ndecks, frames):
     # guest write with the BQL held, which stalls the machine when the firmware
     # rewrites export.pdb.
     export_default(env, "MEDIA_MODE", "img")
-    # The display board's RTOS idle loop at 0x0E510588 becomes a halt, which
-    # frees most of a core. The hook checks the opcode first. Empty = no hook.
-    env["CDJ_GUI_IDLE_PC"] = ifset(env, "CDJ_GUI_IDLE_PC", "0x0E51058A" if found.gui_pinned else "")
+    # The display board's RTOS idle loop becomes a halt, which frees most of a
+    # core. The hook checks the opcode first. Empty = no hook.
+    env["CDJ_GUI_IDLE_PC"] = ifset(env, "CDJ_GUI_IDLE_PC", found.gui_idle())
     if host.is_windows():
         export_default(env, "QEMU_BUILD", "/c/qemu-build-mingw")
         export_default(env, "QEMU_EB_BUILD", "/c/qemu-build-mingw-eb")

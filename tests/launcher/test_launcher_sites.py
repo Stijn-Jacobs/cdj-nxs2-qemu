@@ -4,6 +4,7 @@ in the installed MAIN image by the anchors of the model's player module, and
 the poke that needs a site that is not found is left out."""
 
 import os
+import struct
 import sys
 from types import SimpleNamespace
 
@@ -16,6 +17,8 @@ if EMU not in sys.path:
 from launcher import boot_decks, dsp_module, firmware, host, instrumented_batch, model, play_real_dsp, rig, sites  # noqa: E402
 
 REAL_MAIN = os.path.join(EMU, "..", "extract", "main_unpacked.bin")
+REAL_GUI = os.path.join(EMU, "..", "extract", "gui_unpacked.bin")
+GUI_IDLE_LOOP = bytes.fromhex("62127201AFFC2122")    # mov.l @r1,r2 / add #1,r2 / bra back / mov.l r2,@r1
 needs_real_main = pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason="extract/main_unpacked.bin not present")
 
 # Where the anchors land in the supported update (CDJ-2000NXS2 MAIN 1.87).
@@ -163,6 +166,31 @@ def test_the_rig_arms_the_dsp_skips_only_where_their_code_is_found(monkeypatch):
     env = dict(base)
     rig.rig_env(env, "t", "1", "120")
     assert "CDJ_C6X_IDLE" not in env and "CDJ_C6X_PLAY" not in env
+
+
+@pytest.mark.parametrize("pc, knob", [(0x0E51058A, "0x0E51058A"), (None, "")])
+def test_the_rig_halts_the_display_idle_loop_only_where_it_is_found(monkeypatch, pc, knob):
+    monkeypatch.setattr(host, "windows_reserved_ranges", lambda proto: [])
+    monkeypatch.setattr(sites, "find", lambda lay, m: sites.Sites({"gui_idle": pc}, False, False))
+    env = {"NOSOUND": "1", "C66X_JIT": "", "MODULE": "none", "DJLINK": "0"}
+    rig.rig_env(env, "t", "1", "120")
+    assert env["CDJ_GUI_IDLE_PC"] == knob
+
+
+@pytest.mark.parametrize("loops, pc", [((0x40,), 0x0E500040), ((0x120,), 0x0E500120), ((), None), ((0x40, 0x120), None)])
+def test_the_display_idle_loop_is_found_by_its_code_wherever_it_is(tmp_path, loops, pc):
+    image = bytearray(0x400)
+    struct.pack_into(">III", image, 0x10, 0x0E500000, 0x30200, 0x200)    # one segment, its source at 0x200
+    for at in loops:
+        image[0x200 + at:0x208 + at] = GUI_IDLE_LOOP
+    path = tmp_path / "gui_unpacked.bin"
+    path.write_bytes(image)
+    assert sites._gui_idle(str(path), 0, 0, "cdj2000nxs2") == pc
+
+
+@pytest.mark.skipif(not os.path.exists(REAL_GUI), reason="extract/gui_unpacked.bin not present")
+def test_the_real_display_image_holds_one_idle_loop():
+    assert sites._gui_idle(REAL_GUI, 0, 0, "cdj2000nxs2") == 0x0E51058A
 
 
 def test_modules_compiled_while_playing_are_kept_per_generator_version(monkeypatch):
