@@ -56,10 +56,15 @@ void gui_wall_report(const char *what, const int64_t *wall, size_t n)
 
 static unsigned spilink_keep_frames(void)
 {
-    const char *e = getenv("SPILINK_KEEP_FRAMES");
-    unsigned n = e ? (unsigned)strtoul(e, NULL, 0) : 8;
+    static unsigned n;
 
-    return n ? n : 8;
+    if (!n) {
+        const char *e = getenv("SPILINK_KEEP_FRAMES");
+
+        n = e ? (unsigned)strtoul(e, NULL, 0) : 8;
+        n = n ? n : 8;
+    }
+    return n;
 }
 
 /* CDJ_SPILINK_OVERFLOW=1: admit one frame past a full window (default off). */
