@@ -157,12 +157,13 @@ def test_the_rig_arms_the_dsp_skips_only_where_their_code_is_found(monkeypatch):
     env = dict(base)
     rig.rig_env(env, "t", "1", "120")
     assert env["CDJ_C6X_IDLE"] == "0x80076F00:0x008AC668:0x008BC670"
+    assert env["C66X_IDLE_ISR_FAST"] == "1"
     assert env["CDJ_C6X_PLAY"] == "0x008A738C:0x008A7802"
     monkeypatch.setattr(sites, "find",
                         lambda lay, m: sites.Sites(dict(NXS2_187, dsp_idle=None, dsp_play=None), True, True))
     env = dict(base)
     rig.rig_env(env, "t", "1", "120")
-    assert "CDJ_C6X_IDLE" not in env and "CDJ_C6X_PLAY" not in env
+    assert not {"CDJ_C6X_IDLE", "C66X_IDLE_ISR_FAST", "CDJ_C6X_PLAY"} & set(env)
 
 
 def test_modules_compiled_while_playing_are_kept_per_generator_version(monkeypatch):
