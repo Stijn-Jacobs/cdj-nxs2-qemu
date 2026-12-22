@@ -22,6 +22,10 @@ from . import model as cdj_model
 from .chain import append_mpoke, export_default, hold_wire_mac, ifset, nonempty
 from .layout import Layout
 
+# QEMU's code cache is 1 GB a process by default, and Windows commits all of it
+# at the start. The players' firmware fills a fraction of this.
+CODE_CACHE = ["-accel", "tcg,tb-size=128"]
+
 
 def _monsock(lay):
     sys.path.insert(0, lay.run)
@@ -268,7 +272,7 @@ class Deck:
         # MAIN_BOOT=flash: MAIN resets into Pioneer's bootloader in the flash
         # image instead of starting from main_unpacked.bin (the default, kernel).
         boot = [] if env.get("MAIN_BOOT") == "flash" else ["-kernel", main_kernel]
-        self.main_argv = ([self.main_qemu, "-M", profile.main_machine] + boot
+        self.main_argv = ([self.main_qemu, "-M", profile.main_machine] + CODE_CACHE + boot
                           + ["-drive", "if=pflash,format=raw,file=%s,%s" % (flash, snap)] + media_args
                           + ["-chardev", "socket,id=spilink,path=%s,server=on,wait=off" % self.sock]
                           + icount + ["-nographic"] + audio + net + mon_args)
@@ -285,7 +289,8 @@ class Deck:
 
         self.gui_env = dict(env)
         display = self._display()
-        self.gui_argv = [self.gui_qemu, "-M", profile.gui_machine, "-kernel", gui_image,
+        self.gui_argv = [self.gui_qemu, "-M", profile.gui_machine] + CODE_CACHE + [
+                         "-kernel", gui_image,
                          "-chardev", "socket,id=spilink,path=%s" % self.sock,
                          "-display", display, "-serial", "null", "-monitor", mon.spec(self.gui_mon)]
         self._plan_snapshot([main_base, gui_base], main_mods + gui_mods, media_src)
