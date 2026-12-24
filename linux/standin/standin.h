@@ -9,7 +9,7 @@
 #include <sys/types.h>
 
 #define STANDIN_MAX_FD 1024
-#define STANDIN_MAX_ROWS 32
+#define STANDIN_MAX_ROWS 128
 #define STANDIN_FRAME_MAX 0x100
 /* More than the link falls behind by while the XDJ-AZ sends a track's artwork,
  * 226 pieces in about a second. */

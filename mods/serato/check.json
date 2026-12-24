@@ -1,0 +1,9 @@
+{
+ "players": {
+  "cdj2000nxs2": {
+   "steps": [
+    {"name": "the rear USB port is a CDJ-3000X", "expect": ["sends:usb=vid=2b73 pid=004e"]}
+   ]
+  }
+ }
+}

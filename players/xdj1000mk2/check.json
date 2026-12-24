@@ -6,7 +6,10 @@
  "key_bits": {"track_rev": "0x12:0x01", "track_fwd": "0x12:0x02"},
  "regions": {
   "tempo": [505, 345, 622, 385],
-  "track": [110, 340, 175, 385]
+  "track": [110, 340, 175, 385],
+  "perform": [645, 10, 781, 62],
+  "pada": [120, 155, 228, 167],
+  "mode": [18, 10, 86, 66]
  },
  "steps": [
   {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "cue"},
@@ -25,6 +28,22 @@
   {"name": "loop exit", "press": "reloop_exit", "expect": ["moves"], "move_px": 16},
   {"name": "track next", "press": "track_fwd", "expect": ["changes:track"], "mark": "next"},
   {"name": "plays on", "expect": ["moves"], "move_px": 6},
-  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]}
+  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]},
+  {"name": "perform page", "tap": [712, 36], "hold_s": 1.5, "expect": ["changes:perform"]},
+  {"name": "hot cue pause", "press": "play_pause", "expect": ["stops"]},
+  {"name": "hot cue A set", "tap": [174, 184], "hold_s": 1.5, "expect": ["changes:pada"], "mark": "hotcue"},
+  {"name": "play from hot cue", "press": "play_pause", "expect": ["moves"], "move_px": 14},
+  {"name": "hot cue A recall", "tap": [174, 184], "hold_s": 1.5, "expect": ["back", "near:hotcue"], "back_px": 8, "near_px": 8},
+  {"name": "beat jump pause", "press": "play_pause", "expect": ["stops"]},
+  {"name": "beat jump page", "tap": [52, 37], "hold_s": 0.3, "expect": ["changes:mode"]},
+  {"name": "beat jump back 4", "tap": [500, 184], "expect": ["back"], "back_px": 5},
+  {"name": "beat jump forward 4", "tap": [578, 184], "expect": ["moves"], "move_px": 5},
+  {"name": "beat jump play", "press": "play_pause", "expect": ["moves"]}
+ ],
+ "app": [
+  {"name": "PLAY lamp on the face", "expect": ["lit:PLAY/PAUSE"]},
+  {"name": "face PLAY/PAUSE click", "click": "PLAY/PAUSE", "expect": ["dark:PLAY/PAUSE"]},
+  {"name": "keyboard Space", "key": "space", "expect": ["moves", "lit:PLAY/PAUSE"]},
+  {"name": "face tempo slider", "slide": 0.1, "expect": ["changes:tempo"]}
  ]
 }

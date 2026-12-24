@@ -30,9 +30,14 @@ panel_xdjxz      /dev/virtio-ports/cdj.panel  panel      e=0:0:0x0c m=2 j=3:4 x=
 # The mixer MCU's panel chip (mixpanel.c): the 92 bytes of controls its host
 # program turns into the chip's frame, the first 36 bytes its knob levels,
 # which start centred because a chip that is missing reads every knob as
-# minimum; and its lamp frames' first 24 bytes, published as the state page
-# xzmix.
-mixpanel_xdjxz   -                            mixpanel   port=/dev/virtio-ports/cdj.mixpanel unit=6 size=92 centre=0+36:0x80 lamps=xzmix:96:24
+# minimum, the next one the crossfader, centred, and the four channel faders
+# (bytes 37-40), at their top because a closed fader mutes the mixer's DSP. MASTER
+# LEVEL (byte 32) starts full and the BEAT FX selectors (74, 75) at PING PONG and
+# channel 1, where the face draws them. The browse section's keys and encoder
+# (0x10-0x13 and 0x16 of the mixer CPU's frame) are the MCU's own inputs, so its
+# program gets those too. Its lamp frames' first 24 bytes are published as the
+# state page xzmix.
+mixpanel_xdjxz   -                            mixpanel   port=/dev/virtio-ports/cdj.mixpanel unit=6 size=92 centre=0+37:0x80,37+4:0xff,32+1:0xff,74+1:2,75+1:15 keys=2:0x10+4:43,2:0x16+2:41 lamps=xzmix:96:24
 # What the player sends the jog CPUs' displays, for the face (kinds/joglcd.c):
 # the artwork, a JPEG in 58-byte pieces at byte 8 of the frames on the wire
 # (type 0x33), the playback position and the track's length at byte 0x17 of
@@ -77,8 +82,9 @@ rtl8309n         eth0                         rtl8309n   ports=4,2,0
 # The audio card (the D810 DSP on the i.MX6 SSI), opened by name for two
 # outputs and two inputs: alsa-lib's null PCM instead. The XDJ-XZ writes
 # deck 1 to the first output and deck 2 to the second, so channels 0-1 of
-# both are summed into the virtio sound card.
-alsa_d810        -                            alsa       card=d810audiorev8 pcm=null tap=plughw:SoundCard,0 max_channels=8 mix=0,1:0
+# both are summed into the virtio sound card. With CDJ_MIXER_DSP=1 dsp= hands
+# them to the emulated D810 program instead; without it that port is not there.
+alsa_d810        -                            alsa       card=d810audiorev8 pcm=null tap=plughw:SoundCard,0 max_channels=8 mix=0,1:0 dsp=/dev/virtio-ports/cdj.audio
 #
 # The XDJ-RX3, XDJ-RX2 and XDJ-RR, on the same driver as the XDJ-XZ: an EUP
 # panel MCU of 100-byte frames, its CRC word at 0x60; on the RX3 and RX2 a SUB
@@ -155,6 +161,19 @@ panel_djs        /dev/virtio-ports/cdj.panel  panel      p=0
 cdc_djs          /dev/cdc_spi2.0              console    ioctl=1
 backlight        /dev/backlight               console    ioctl=1
 alsa_ak4452      -                            alsa       card=ak4452audio pcm=null tap=plughw:SoundCard,0 max_channels=2
+# Its audio block, 64 frames in the literals its audio settings start from,
+# raised to 512, the stack buffer its capture converts a block in and the frames
+# its effects work on: see the SP-16's below, whose player is the same there.
+djs_block        -                            patch      sig=e12fff1e,00000040,00000002,00000004 off=4 new=0x200
+djs_capture      -                            patch      sig=e1a04000,e5908040,e24ddc01 off=8 new=0xe24ddb02
+djs_capture      -                            patch      sig=e0835005,e5845040,e28ddc01,e8bd87f0 off=8 new=0xe28ddb02
+djs_fx           -                            patch      sig=e3a02040,e1a05000,eb?????? off=0 new=0xe3a02c02 count=29
+djs_fx           -                            patch      sig=e3a02040,e3a03000,e1a06000 off=0 new=0xe3a02c02 count=9
+djs_fx           -                            patch      sig=e3a01040,e30a2c44,e1a05000 off=0 new=0xe3a01c02 count=9
+djs_fx           -                            patch      sig=e3a01040,e92d4008,e30a2c44 off=0 new=0xe3a01c02 count=2
+djs_fx           -                            patch      sig=e3a01040,e30a2c44,e5903000 off=0 new=0xe3a01c02
+djs_fx           -                            patch      sig=e3a03040,e59cc048,e12fff3c off=0 new=0xe3a03c02 count=3
+djs_fx           -                            patch      sig=e3a0c040,e58d?000,e58dc004 off=0 new=0xe3a0cc02 count=2
 # The Toraiz SP-16, on the same driver and the same 128-byte frame, CRC at 0x7c,
 # with the player's fields elsewhere (read from its panel parser): bytes 1-5
 # buttons one bit each (byte 1 from bit 2), every 16-bit word most significant
@@ -168,6 +187,31 @@ subucom_tsp16    /dev/subucom_spi0.1          framelink  unit=0 size=0x80 crc=0x
 # Its analogue filter's DAC,
 # which the player only writes, and its cards, opened by name: the DJS-1000's
 # ak4452audio and the ak4458audio the SP-16 plays through (one row, since the
-# stand-in takes one alsa row).
+# stand-in takes one alsa row). It writes the ak4458 sixteen 16-bit channels
+# that carry eight 32-bit samples, the high half first. The sound is on the high
+# halves 12 and 14; 13 is the low half of the left sample, noise on its own.
 dac_spi          /dev/dac_spi4.0              console    ioctl=1
-alsa_sp16        -                            alsa       card=ak4452audio,ak4458audio pcm=null tap=plughw:SoundCard,0 max_channels=2
+alsa_sp16        -                            alsa       card=ak4452audio,ak4458audio pcm=null tap=plughw:SoundCard,0 max_channels=2 mix=12/14
+# Its audio block, a constant 64 frames (mov r3,#64 between the two halves of
+# the 44100.0 beside it, both passed to its audio device's set-up), raised to
+# 512, as on the RK3399 players (families/rk3399-pdj). Each block costs the
+# player about 2 ms on the virtual machine whatever its size, and 64 frames
+# last 1.45 ms, so at 64 it plays at under half of real time.
+tsp16_block      -                            patch      sig=e3089880,e3a03040,e34490e5,e58d3008 off=4 new=0xe3a03c02
+# The capture that starts with PLAY converts a block to 16-bit stereo on its
+# stack, in a buffer of 64 frames without a bound: a longer block overwrites the
+# return address there. The buffer (sub sp and add sp, #0x100) is made to hold
+# 512 frames too.
+tsp16_capture    -                            patch      sig=e1a04002,e5902010,e24ddc01,e5906040 off=8 new=0xe24ddb02
+tsp16_capture    -                            patch      sig=e0834004,e5854040,e28ddc01,e8bd87f0 off=8 new=0xe28ddb02
+# The insert, send and master effects work on a constant 64 frames, whatever the
+# block: each effect is made for blocks of up to 64 (the first five rows, the
+# size its buffers get) and run on 64 (the last two), which left the rest of a
+# longer block without the effect. All of them are made 512 with the block.
+tsp16_fx         -                            patch      sig=e3a02040,e1a05000,eb?????? off=0 new=0xe3a02c02 count=21
+tsp16_fx         -                            patch      sig=e3a02040,e3a03000,e1a06000 off=0 new=0xe3a02c02 count=9
+tsp16_fx         -                            patch      sig=e3a01040,e30a2c44,e1a05000 off=0 new=0xe3a01c02 count=9
+tsp16_fx         -                            patch      sig=e3a01040,e92d4008,e30a2c44 off=0 new=0xe3a01c02 count=2
+tsp16_fx         -                            patch      sig=e3a01040,e30a2c44,e5903000 off=0 new=0xe3a01c02
+tsp16_fx         -                            patch      sig=e3a03040,e59cc048,e12fff3c off=0 new=0xe3a03c02 count=3
+tsp16_fx         -                            patch      sig=e3a0c040,e58d?000,e58dc004 off=0 new=0xe3a0cc02 count=2

@@ -113,3 +113,21 @@ def test_files_and_long_names_read_back(image):
     assert fs.read("README.TXT") == b"hello"
     assert fs.read("PIONEER/rekordbox/export.pdb") == b"\x00\x01" * 3000
     assert fs.read("Contents/A Long Track Name.txt") == b"x" * 70000
+
+
+def test_names_over_127_characters(tmp_path):
+    """pyfatfs alone refuses them; FAT allows 255."""
+    src = tmp_path / "media"
+    src.mkdir()
+    names = ["a" * 124 + ".mp3", "b" * 251 + ".mp3", "\u591c" * 150 + ".mp3"]
+    for name in names:
+        try:
+            (src / name).write_bytes(name[:1].encode("utf-8"))
+        except OSError:
+            names = [n for n in names if n != name]     # the host's own limit is in bytes
+    img = tmp_path / "long.img"
+    r = run_script("scripts/media/make_usb_image.py", str(src), str(img), "64")
+    assert r.returncode == 0, r.stderr
+    fat = Fat16(img.read_bytes()[63 * SECTOR:])
+    for name in names:
+        assert fat.read(name) == name[:1].encode("utf-8")

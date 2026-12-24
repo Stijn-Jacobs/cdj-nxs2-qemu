@@ -1,0 +1,9 @@
+{
+ "players": {
+  "cdj2000nxs2": {
+   "steps": [
+    {"name": "Link ALIVE while playing", "expect": ["sends:20808=_asdp_v"]}
+   ]
+  }
+ }
+}

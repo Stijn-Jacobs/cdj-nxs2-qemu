@@ -312,6 +312,15 @@ bool c66x_map_ram(c66x_core *c, uint32_t base, uint32_t size, uint8_t *host)
     return true;
 }
 
+void c66x_map_synced(c66x_core *c, uint32_t base, uint32_t size, uint8_t *host,
+                     const uint64_t *due)
+{
+    c->sync_base = base;
+    c->sync_size = size;
+    c->sync_host = host;
+    c->sync_due = due;
+}
+
 bool c66x_unmap(c66x_core *c, uint32_t lo, uint32_t hi)
 {
     ramreg old[8];
@@ -333,6 +342,8 @@ bool c66x_unmap(c66x_core *c, uint32_t lo, uint32_t hi)
     memcpy(old, c->ram, sizeof(old));
     c->nram = 0;
     c->last_ram = 0;
+    memset(c->ram, 0, sizeof c->ram);
+    memset(c->ram_hint, 0, sizeof c->ram_hint);
     for (unsigned i = 0; i < nold; i++) {
         const ramreg *r = &old[i];
         if (hi <= r->base || lo >= r->base + r->size) {

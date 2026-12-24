@@ -82,10 +82,10 @@ emulated. The CDJ-2000NXS2 is the default.
 | **CDJ-2000NXS2** | [SH7724](docs/platforms.md#sh7724-family) | 1.87 | ✅ Supported, the default |
 | **CDJ-900NXS** | [SH7724](docs/platforms.md#sh7724-family) | 1.31 | ✅ Supported |
 | **CDJ-2000NXS** | [SH7763](docs/platforms.md#sh7763-family) | 1.44 | ✅ Supported |
-| **CDJ-850** | [SH7263](docs/platforms.md#sh7263-family) | 1.13 | 🧪 Experimental |
-| **CDJ-350** | [SH7263](docs/platforms.md#sh7263-family) | 1.14 | 🧪 Experimental |
-| **CDJ-400** | [MCF5249](docs/platforms.md#mcf5249-family) | 1.33 | 🧪 Experimental |
-| **CDJ-900** | [SH7763](docs/platforms.md#sh7763-family) | 4.32 | 🧪 Experimental |
+| **CDJ-850** | [SH7263](docs/platforms.md#sh7263-family) | 1.13 | ✅ Supported |
+| **CDJ-350** | [SH7263](docs/platforms.md#sh7263-family) | 1.14 | ✅ Supported |
+| **CDJ-400** | [MCF5249](docs/platforms.md#mcf5249-family) | 1.33 | ✅ Supported |
+| **CDJ-900** | [SH7763](docs/platforms.md#sh7763-family) | 4.32 | ✅ Supported |
 | **CDJ-2000** | [SH7763](docs/platforms.md#sh7763-family) | 4.33 | ✅ Supported |
 
 | XDJ players (decks, no mixer) | family | firmware | state |
@@ -96,6 +96,7 @@ emulated. The CDJ-2000NXS2 is the default.
 
 | All-in-one systems | family | firmware | state |
 |---|---|---|---|
+| **OMNIS-DUO** | [RK3566](docs/platforms.md#rk3399-family) | 2.00 | 🧪 Experimental |
 | **XDJ-AZ** | [RK3399](docs/platforms.md#rk3399-family) | 2.00 | 🧪 Experimental |
 | **OPUS-QUAD** | [RK3399](docs/platforms.md#rk3399-family) | 1.32 | 🧪 Experimental |
 | **XDJ-RX3** | [i.MX6](docs/platforms.md#imx6-family) | 1.20 | 🧪 Experimental |
@@ -104,14 +105,30 @@ emulated. The CDJ-2000NXS2 is the default.
 | **XDJ-RX2** | [i.MX6](docs/platforms.md#imx6-family) | 1.43 | 🧪 Experimental |
 | **XDJ-RX** | [i.MX6](docs/platforms.md#imx6-family) | 2.21 | 🧪 Experimental |
 | **DJS-1000** | [i.MX6](docs/platforms.md#imx6-family) | 1.22 | 🧪 Experimental |
+| **TORAIZ SP-16** | [i.MX6](docs/platforms.md#imx6-family) | 1.60 | 🧪 Experimental |
 
-Every player plays from USB with sound, and its transport, tempo and jog work;
-the XDJ-RR, XDJ-RX2 and XDJ-RX fall behind on a busy computer. The CDJ-1500X and
-OPUS-QUAD are the newest here: they load and play, and the OPUS-QUAD plays its
-decks 1 and 2 only. These two and the DJS-1000 have no virtual deck yet. Two CDJ-3000Xs load
-tracks from each other's USB over Pro DJ Link, and a CDJ-2000NXS2 plays from
-an XDJ-XZ's; the XDJ-AZ joins the link but shares no tracks yet. The feature
-matrix below has the rest, player by player.
+Every player plays from USB with sound, and its transport, tempo and jog work
+where it has them; the feature matrix below lists what does not and what is
+untried. The XDJ-RR, XDJ-RX2, XDJ-RX, OMNIS-DUO and TORAIZ SP-16 fall behind on
+a busy computer. The CDJ-1500X, OPUS-QUAD, OMNIS-DUO and TORAIZ SP-16 are the
+newest here. The CDJ-1500X and OPUS-QUAD load and play. On the OPUS-QUAD
+that goes for decks 1 and 2; decks 3 and 4, the jog wheels and the lamps are in
+the virtual deck but untried. Two CDJ-3000Xs load tracks from each other's USB over Pro
+DJ Link, and a CDJ-2000NXS2 plays from an XDJ-XZ's; the XDJ-AZ joins the link but
+shares no tracks yet.
+
+The **OMNIS-DUO** loads and plays both decks, and its faders, EQ, filters,
+crossfader and master act on the sound. It needs a computer with power to spare
+to keep up with real time while both decks play. Its jog wheels, lamps and level
+meters are in the virtual deck but untried, and the headphones, booth output,
+microphones and Bluetooth have no working controls there yet.
+
+The **TORAIZ SP-16** is a sampler: it loads samples from the stick, plays them
+from its pads, records and plays patterns, and its touch screen works. The
+virtual deck has its pads, PLAY, REC, the rotary selector and the six knobs under
+the screen; the other keys, the step keys, the DRIVE, MAIN OUT and HIGH PASS
+CUTOFF knobs and the lamps are there too but untried. LOW PASS CUTOFF, RESONANCE
+and the touch strip do nothing yet.
 
 <!-- feature-matrix:start -->
 <details>
@@ -119,45 +136,44 @@ matrix below has the rest, player by player.
 
 ✅ works, measured &nbsp; ⚠️ partly, see the note &nbsp; ❌ does not work &nbsp; ➖ the player does not have it &nbsp; · not tested yet
 
-| | CDJ-1500X | CDJ-3000X | CDJ-3000 | CDJ-2000NXS2 | CDJ-900NXS | CDJ-2000NXS | CDJ-850 | CDJ-350 | CDJ-900 | CDJ-2000 | CDJ-400 | DJS-1000 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | XDJ-AZ | OPUS-QUAD | XDJ-RX3 | XDJ-XZ | XDJ-RR | XDJ-RX2 | XDJ-RX |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| **Media** | | | | | | | | | | | | | | | | | | | | | | |
-| USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Playback** | | | | | | | | | | | | | | | | | | | | | | |
-| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Real time | · | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>2</sup> | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> |
-| **Display** | | | | | | | | | | | | | | | | | | | | | | |
-| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Transport** | | | | | | | | | | | | | | | | | | | | | | |
-| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Tempo** | | | | | | | | | | | | | | | | | | | | | | |
-| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ✅ | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Jog** | | | | | | | | | | | | | | | | | | | | | | |
-| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ❌<sup>3</sup> | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>4</sup> | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Needle search | ❌<sup>5</sup> | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | · | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ✅ | ➖ |
-| On-jog display | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | ➖ | ✅ | ➖ | ✅ | ✅ | · | ⚠️<sup>6</sup> | ✅ | ➖ | ✅ | ✅ |
-| **Performance** | | | | | | | | | | | | | | | | | | | | | | |
-| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | · | ➖ | ➖ | ➖ | · | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Beat jump | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ➖ |
-| Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ➖ | · | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Interface** | | | | | | | | | | | | | | | | | | | | | | |
-| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ |
-| **Pro DJ Link** | | | | | | | | | | | | | | | | | | | | | | |
-| Link with other players | · | ✅ | · | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ➖ | · | ✅ | ✅ | ✅ | ⚠️<sup>7</sup> | · | ➖ | ⚠️<sup>8</sup> | ➖ | ➖ | ➖ |
+| | CDJ-1500X | CDJ-3000X | CDJ-3000 | CDJ-2000NXS2 | CDJ-900NXS | CDJ-2000NXS | CDJ-850 | CDJ-350 | CDJ-900 | CDJ-2000 | CDJ-400 | XDJ-1000MK2 | XDJ-700 | XDJ-1000 | OMNIS-DUO | XDJ-AZ | OPUS-QUAD | XDJ-RX3 | XDJ-XZ | TORAIZ SP-16 | DJS-1000 | XDJ-RR | XDJ-RX2 | XDJ-RX |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **Media** | | | | | | | | | | | | | | | | | | | | | | | | |
+| USB | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Playback** | | | | | | | | | | | | | | | | | | | | | | | | |
+| Sound | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>1</sup> | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Real time | · | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>2</sup> | ✅ | · | ✅ | ✅ | ⚠️<sup>2</sup> | · | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> |
+| **Display** | | | | | | | | | | | | | | | | | | | | | | | | |
+| Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | ✅ |
+| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ |
+| **Transport** | | | | | | | | | | | | | | | | | | | | | | | | |
+| PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
+| **Tempo** | | | | | | | | | | | | | | | | | | | | | | | | |
+| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ |
+| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | · | · | ✅ | ✅ | ✅ |
+| **Jog** | | | | | | | | | | | | | | | | | | | | | | | | |
+| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ❌<sup>3</sup> | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
+| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
+| Needle search | ❌<sup>4</sup> | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ➖ | ➖ | ➖ | ✅ | ➖ |
+| On-jog display | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | ✅ | ➖ | ✅ | · | ✅ | · | ⚠️<sup>5</sup> | ✅ | ➖ | ➖ | ➖ | ✅ | ✅ |
+| **Performance** | | | | | | | | | | | | | | | | | | | | | | | | |
+| Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
+| Loops | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
+| Beat jump | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ➖ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ➖ |
+| Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ➖ | · | ➖ | ➖ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
+| **Interface** | | | | | | | | | | | | | | | | | | | | | | | | |
+| Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ |
+| **Pro DJ Link** | | | | | | | | | | | | | | | | | | | | | | | | |
+| Link with other players | · | ✅ | · | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | · | ⚠️<sup>6</sup> | · | ➖ | ⚠️<sup>7</sup> | · | · | ➖ | ➖ | ➖ |
 
 1. BEAT FX does not run in real time yet.
 2. Falls behind when the computer is busy.
-3. untouched 4x turn, rate unchanged with or without bit 3
-4. scale
-5. a touch on the overview is drawn but does not move the paused deck
-6. Drawn by the app, not by the player itself.
-7. Joins the network but shares no tracks yet.
-8. Shares its USB; playing from another player's is not confirmed.
+3. Turning the jog while playing does not bend the speed.
+4. A touch on the overview is drawn but does not move the paused deck.
+5. Drawn by the app, not by the player itself.
+6. Joins the network but shares no tracks yet.
+7. Shares its USB; playing from another player's is not confirmed.
 
 </details>
 <!-- feature-matrix:end -->
@@ -190,6 +206,16 @@ version per player: for the CDJ-2000NXS2, the default, that is `C2KNXS2.UPD`
 **version 1.87**; [Other players](docs/setup.md#other-players) lists the files
 and versions of the rest (another version is
 [unsupported](docs/setup.md#another-firmware-version-or-a-modded-update)).
+
+**Without building anything:** the
+[releases page](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu/releases) has the
+emulator as a ready-made program for Windows, macOS and Linux. Unpack it and open
+`CDJ-Emulator` (`./CDJ-Emulator` in a terminal on Linux). The first time it asks
+for your update file and your music, as in step 2 below; after that it starts the
+player. In a terminal, `CDJ-Emulator setup` and `CDJ-Emulator start` (on macOS the
+program inside `CDJ-Emulator.app/Contents/MacOS/`) take the same
+options as `./setup.sh` and `./start.sh`. The steps below build it from source
+instead.
 
 **1. Get a shell for your system** (only your own line applies):
 

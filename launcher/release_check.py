@@ -4,23 +4,26 @@ write what each one did to a folder: a JSON file and a short table.
 
   usage: bash scripts/dev/test/release_check.sh [options]
     --stick PATH     the stick image or folder holding the tracks to load
-                     (default: the one setup made)
+                     (default: the one setup made); a sampler always gets
+                     the check's own stick with a tone (sample_stick.py)
     --only a,b       these players only (default: every listed player)
     --checks a,b     these checks only: start load playhead sound functions app
     --out DIR        where result.json, result.txt and each run's logs go
                      (default ./release-check-<commit>-<time>)
     --frames N       film frames after the load, over the player's check.json
     --jobs N         players side by side (default 1)
-    --keep           keep each run's film frames in DIR
+    --keep           keep each run's film frames in DIR (a run that did not
+                     start or load leaves a few of its screens there anyway,
+                     in <run>/failed-screens)
     --strict         a player that cannot be checked here (no firmware, no
                      build) or has no check to make (every one n/a) fails the
                      run instead of being skipped
     --allow-others   start although other QEMUs are running
     --mod NAME       check the player with that mod switched on, on the
                      mod's own steps (mods/NAME/check.json, see mod_regress)
-    --without A,B    run these function steps (by name) without their control: each
-                     passes only when its conditions are never met, the control
-                     a step has to fail on
+    --without A,B    run these function or app steps (by name) without their
+                     control: each passes only when its conditions are never
+                     met, the control a step has to fail on
     --mod-off        with --mod: the same steps on the stock player (the mod's
                      knobs at their off value), the control a step has to fail on
     --watch REMOTE   poll REMOTE's tags (git ls-remote) and check the
@@ -37,7 +40,7 @@ What is checked, per player, in one start (probe.py's run):
             (up to the functions, which pause the deck on purpose)
   functions in the same boot, after the playhead's film: the player's own
             controls, pressed in the order its check.json lists them, each
-            judged on the screen (see probe.run_functions)
+            judged on the screen or on the sound (see probe.run_functions)
   app       in the same boot, after the functions: the virtual deck app
             (SDL's dummy video driver) beside the deck, its face worked by
             the clicks, drags and keys of the player's check.json "app"
@@ -57,6 +60,7 @@ machine that has it. Exit 0 when no check failed.
 import argparse
 import concurrent.futures
 import datetime
+import glob
 import json
 import os
 import random
@@ -70,7 +74,7 @@ import time
 import traceback
 
 from . import app_check as cdj_app_check
-from . import chain, host, mod_regress, mods, probe, screen, setup
+from . import chain, host, mod_regress, mods, probe, sample_stick, screen, setup
 from . import model as cdj_model
 from .layout import Layout
 
@@ -91,14 +95,18 @@ DEFAULT_SPEC = {
     "app_alive_s": 30,
     "app_within_s": 900,
     # The functions: "steps" in order, each {"name", a control ("press" an
-    # action of midi/cdj_actions.py, "slide" the tempo slider 0..1, "tap"
-    # [x, y], "jog" the platter at that many times nominal speed, negative
+    # action of midi/cdj_actions.py or a list of them, "slide" the tempo
+    # slider 0..1, "tap" [x, y] or a list of those, "jog" the platter at that many times nominal speed, negative
     # back, for jog_s seconds) or none (the step waits for its conditions), "expect"
-    # [conditions of probe.condition], optionally "mark"
+    # [conditions of probe.condition], optionally "deck" (a Linux player's 2,
+    # whose key it is) and "mark"
     # (save the look it passed on under that name) and its own step knobs}.
     "steps": [],
     # The regions of the screen the conditions name, [x0, y0, x1, y1].
     "regions": {},
+    # On a player without a playhead, or with one too coarse to time a step by: the region of the
+    # counter that runs while it plays.
+    "counter": "",
     # Playhead pixels a strip column needs (0: the screen map's "marker").
     "marker": 0,
     # The report byte of the tempo slider's 16-bit position word.
@@ -123,6 +131,9 @@ DEFAULT_SPEC = {
 DEFAULT_SPEC.update(probe.STEP_DEFAULTS)
 
 
+# The screens kept of a run that did not start or load, spread over it.
+FAILED_SCREENS = 6
+
 # The steps --without leaves their control out of.
 WITHOUT = ()
 
@@ -145,7 +156,7 @@ def check_spec(model_id):
         spec.update(given)
     check_steps(path, spec)
     cdj_app_check.check_app_steps(path, spec)
-    names = {s["name"] for s in spec["steps"]}
+    names = {s["name"] for s in spec["steps"] + spec["app"]}
     if set(WITHOUT) - names:
         raise ValueError("--without: no step %s in %s" % (", ".join(sorted(set(WITHOUT) - names)), path))
     spec["without"] = list(WITHOUT)
@@ -157,11 +168,13 @@ def check_steps(path, spec):
     for action, bit in spec["key_bits"].items():
         if not probe.KEY_BIT.match(str(bit)):
             raise ValueError("%s: key %s: %r is not 0xOFF:0xMASK" % (path, action, bit))
+    if spec["counter"] and spec["counter"] not in spec["regions"]:
+        raise ValueError("%s: counter: no region %s" % (path, spec["counter"]))
     marks = set()
     for i, step in enumerate(spec["steps"]):
         where = "%s: step %d (%s)" % (path, i + 1, step.get("name", "no name"))
         controls = [k for k in ("press", "slide", "tap", "jog") if k in step]
-        unknown = set(step) - {"name", "press", "slide", "tap", "jog", "expect", "mark"} - set(probe.STEP_DEFAULTS)
+        unknown = set(step) - {"name", "press", "slide", "tap", "jog", "deck", "expect", "mark"} - set(probe.STEP_DEFAULTS)
         if "name" not in step or len(controls) > 1 or not step.get("expect") or unknown:
             raise ValueError("%s: needs a name, at most one of press/slide/tap and an expect list%s" % (
                 where, "; unknown key %s" % ", ".join(sorted(unknown)) if unknown else ""))
@@ -170,7 +183,7 @@ def check_steps(path, spec):
             region, _, mark = arg.partition("@")
             if kind not in probe.CONDITIONS:
                 raise ValueError("%s: unknown condition %s" % (where, cond))
-            if kind in ("changes", "restores") and region not in spec["regions"]:
+            if kind in ("changes", "restores", "runs", "holds") and region not in spec["regions"]:
                 raise ValueError("%s: no region %s" % (where, region))
             needed = arg if kind in ("returns", "near") else mark if kind == "restores" else None
             if needed is not None and needed not in marks:
@@ -203,12 +216,17 @@ def judge(run, spec):
         "FAIL", "no screen" + (": " + run["no_screen"] if run.get("no_screen") else ""))
     errors = error_codes(run.get("errors") or [])
     if not loaded:
-        cells["load"] = ("FAIL", run.get("note") or "the player view never came up")
+        cells["load"] = ("FAIL", run.get("load_error") or run.get("note") or "the player view never came up")
+    elif run.get("load_error"):
+        cells["load"] = ("FAIL", run["load_error"])
     elif errors:
         cells["load"] = ("FAIL", "the firmware logged " + ", ".join(errors))
     else:
         cells["load"] = ("pass", "%.0f s" % run["load_s"] if run.get("load_s") else "")
-    if not loaded:
+    if not loaded and run.get("load_error"):
+        # The probe films nothing after a load step that missed.
+        cells["playhead"] = ("not run", "the load step missed")
+    elif not loaded:
         cells["playhead"] = ("FAIL", "not loaded")
     else:
         cells["playhead"] = (("pass" if run.get("played") else "FAIL"), run.get("verdict", ""))
@@ -233,12 +251,13 @@ def judge(run, spec):
 
 def judge_functions(run, spec):
     """(result, detail) of the steps: pass when every step passed, FAIL
-    naming the first that did not, n/a when the run could not make them."""
+    naming the first that did not, n/a when the run could not make them,
+    not run after a load step that missed."""
     steps = run.get("functions")
     if not spec["steps"]:
         return "n/a", "no steps listed for this player"
     if not run.get("loaded"):
-        return "FAIL", "not loaded"
+        return ("not run", "the load step missed") if run.get("load_error") else ("FAIL", "not loaded")
     if steps is None:
         return "n/a", "the probe cannot run the steps on this player yet"
     failed = [s for s in steps if s["result"] == "FAIL"]
@@ -250,6 +269,28 @@ def judge_functions(run, spec):
     left_out = sum(s["result"] == "control" for s in steps)
     return "pass", "%d steps in %.0f s%s" % (len(steps), sum(s["s"] for s in steps),
                                               ", %d without their control" % left_out if left_out else "")
+
+
+def tidy_run(lay, rundir, deck, failed, keep):
+    """After a probe run told to keep its files: when it did not start or
+    load, copy FAILED_SCREENS of its screens (the first, the last and evenly
+    between) to <rundir>/<deck>/failed-screens; then, without `keep`, remove
+    what the probe itself would have removed."""
+    run = os.path.join(rundir, deck)
+    film = os.path.join(lay.tmp, deck)     # the rig's screens; a board's are in shots
+    if failed:
+        screens = sorted(glob.glob(os.path.join(run, "shots", "*.ppm")) or glob.glob(os.path.join(film, "*.ppm")),
+                         key=os.path.getmtime)
+        picked = sorted({round(i * (len(screens) - 1) / (FAILED_SCREENS - 1))
+                         for i in range(FAILED_SCREENS)}) if screens else []
+        if picked:
+            os.makedirs(os.path.join(run, "failed-screens"), exist_ok=True)
+        for i in picked:
+            shutil.copy(screens[i], os.path.join(run, "failed-screens"))
+    if not keep:
+        for d in (os.path.join(run, "shots"), os.path.join(run, "frames"), film):
+            shutil.rmtree(d, ignore_errors=True)
+        chain.remove(os.path.join(run, "audio.wav"))
 
 
 def running_qemus():
@@ -378,13 +419,13 @@ def stale_builds(lay, m, env):
     from . import start, vm
     if m.launch == "vm" and m.guest_arch:
         return vm.stale_guest(lay, m.guest_arch)
-    return start._stale_builds(lay, env)
+    return start._stale_builds(lay, env, m.main_is_m68k)
 
 
 def ci_players(only=()):
     """The players the hosted check runs: the profile has an update URL and no
     key, the probe can drive it, it has a screen map and its check.json does
-    not say "ci": false (a new SH-4 player is checked once it has all of those)."""
+    not say "ci": false (a new player is checked once it has all of those)."""
     out = []
     for i in cdj_model.list_models():
         m = cdj_model.load(i)
@@ -433,7 +474,9 @@ def check_player(lay, m, img, out, wanted, keep, tag, frames=0, mod=None, arm="o
     rundir = os.path.join(out, m.id)
     os.makedirs(rundir, exist_ok=True)
     probed = [c for c in mine if c != "app"]
-    ok, why = probe.can_probe(m)
+    ok, why = probe.can_probe(m, samples=True)
+    if ok and probe.is_sampler(m):
+        img = sample_stick.image(lay)
     # The app steps run in the probe's boot, beside the deck it loaded.
     app_run = None
     if "app" in mine and ok and m.supports("app") and cdj_app_check.same_boot(m, spec):
@@ -444,9 +487,10 @@ def check_player(lay, m, img, out, wanted, keep, tag, frames=0, mod=None, arm="o
             app_run = cdj_app_check.AppRun(lay, m, spec, os.path.join(rundir, tag + "1"), python)
     if (probed or app_run) and ok:
         functions = spec if "functions" in mine and spec["steps"] else None
-        run = probe.one_run(lay, m, img, tag, spec["frames"], rundir, keep, spec["track"], sound=True,
+        run = probe.one_run(lay, m, img, tag, spec["frames"], rundir, True, spec["track"], sound=True,
                             functions=functions, app=app_run)
         run_cells = judge(run, spec)
+        tidy_run(lay, rundir, run["tag"], "FAIL" in (run_cells["start"][0], run_cells["load"][0]), keep)
         row["cells"].update({c: run_cells[c] for c in probed})
         row["wall_s"] = run.get("wall_s")
         row["from_snapshot"] = run.get("from_snapshot")

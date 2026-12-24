@@ -25,9 +25,10 @@ def test_a_players_actions_are_found_by_its_model_id():
 
 
 @pytest.mark.parametrize("name, field, mask", [("play_pause", "p0x02", 0x08), ("stop", "p0x02", 0x04),
-                                               ("rec", "p0x02", 0x02), ("mute", "p0x02", 0x10),
+                                               ("rec", "p0x02", 0x02), ("mute", "p0x01", 0x10), ("hold", "p0x02", 0x10),
                                                ("hot_slice", "p0x01", 0x20), ("slice", "p0x01", 0x40),
-                                               ("scale", "p0x01", 0x80), ("sync", "p0x06", 0x40),
+                                               ("scale", "p0x01", 0x80), ("sync", "p0x06", 0x20), ("master", "p0x06", 0x40), ("bar_4", "p0x05", 0x08),
+                                               ("scene", "p0x02", 0x40), ("shift", "p0x02", 0x01),
                                                ("tempo_reset", "p0x06", 0x08), ("step_1", "p0x03", 0x01),
                                                ("step_8", "p0x03", 0x80), ("step_9", "p0x04", 0x01),
                                                ("step_16", "p0x04", 0x80)])
@@ -66,13 +67,20 @@ def test_the_relay_sends_a_pads_two_lines_as_one_line_each():
     assert sent[-1] == b"djs p0x02:0x08:hold\n"
 
 
-def test_the_mode_lamps_are_lit_while_their_high_bit_is_clear():
-    idle = bytearray(0x80)
-    idle[0x65] = 0xFF
-    assert not any(ca_lamp(idle, role) for role in ("mute", "hot_slice", "slice", "scale"))
-    slice_on = bytearray(idle)
-    slice_on[0x65] = 0xDF
-    assert [r for r in ("mute", "hot_slice", "slice", "scale") if ca_lamp(slice_on, r)] == ["slice"]
+def test_a_lamp_is_lit_at_1_and_not_off_or_at_its_dim_backlight():
+    keys = ("hold", "hot_slice", "slice", "scale")
+    frame = bytearray(0x80)
+    assert not any(ca_lamp(frame, role) for role in djs.LAMPS)
+    frame[0x65] = 0xFF
+    assert not any(ca_lamp(frame, role) for role in keys)
+    frame[0x65] = 0xDF
+    assert [r for r in keys if ca_lamp(frame, r)] == ["slice"]
+
+
+def test_every_lamp_has_two_bits_of_its_own():
+    pairs = [(low[0], low[1]) for low, high in djs.LAMPS.values() if high == (low[0], -2 * low[1])]
+    assert len(set(pairs)) == len(djs.LAMPS) and {mask for _, mask in pairs} == {1, 4, 16, 64}
+    assert {byte for byte, _ in pairs} == set(range(0x61, 0x6C))
 
 
 def ca_lamp(frame, role):
@@ -82,6 +90,7 @@ def ca_lamp(frame, role):
 def test_the_transport_and_tempo_lamps():
     frame = bytearray(0x80)
     frame[0x66], frame[0x68] = 0x37, 0x40 | 0x3D
+    assert ca_lamp(frame, "play") and not ca_lamp(frame, "mute") and not ca_lamp(frame, "scene")
     assert ca_lamp(frame, "stop") and not ca_lamp(frame, "rec") and ca_lamp(frame, "tempo_reset")
     frame[0x66], frame[0x68] = 0x1F, 0x3D
     assert not ca_lamp(frame, "stop") and ca_lamp(frame, "rec") and not ca_lamp(frame, "tempo_reset")
@@ -100,7 +109,11 @@ def test_pads_and_steps_carry_three_colour_bytes_each():
 
 def test_every_control_the_face_names_has_an_action_or_lamp():
     with open(FACE, encoding="utf-8") as f:
-        controls = json.load(f)["controls"]
+        face = json.load(f)
+    controls = face["controls"]
+    # Every lamp is on the face; only the INPUT LEVEL knob is in no field.
+    assert {c["lamp"] for c in controls + face["leds"] if "lamp" in c} == set(djs.LAMPS)
+    assert [c.get("knob") for c in controls if "action" not in c] == [[300.2, 43.6, 6.0]]
     for c in controls:
         if "action" in c:
             djs.resolve(c["action"])

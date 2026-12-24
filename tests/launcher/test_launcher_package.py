@@ -117,7 +117,8 @@ def test_every_packaged_qemu_has_to_start_a_vnc_server(package, tmp_path, monkey
     monkeypatch.setattr(package.subprocess, "Popen", Qemu)
     with pytest.raises(SystemExit, match="qemu-system-arm did not start its VNC server"):
         package.check_vnc(str(tmp_path))
-    assert started == ["qemu-system-sh4", "qemu-system-sh4eb", "qemu-system-aarch64", "qemu-system-arm"]
+    assert started == ["qemu-system-sh4", "qemu-system-sh4eb", "qemu-system-m68k", "qemu-system-aarch64",
+                       "qemu-system-arm"]
 
 
 def test_a_package_holding_any_players_firmware_is_refused(package, tmp_path):

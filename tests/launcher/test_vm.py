@@ -423,6 +423,21 @@ def test_start_rebuilds_the_stale_guest_for_the_players_arch(tmp_path, monkeypat
     assert argv[-1] == "linux" and (env["GUEST_ARCH"], env["LINUX_BUILD"]) == ("arm", "/x/linux-build")
 
 
+def test_the_coldfire_emulator_is_stale_by_its_own_stamp(tmp_path):
+    from launcher import start
+    from launcher.layout import Layout
+    if not host.find_bash():
+        pytest.skip("no bash")
+    for tree, exe in (("b", "qemu-system-sh4"), ("b-m68k", "qemu-system-m68k")):
+        (tmp_path / tree).mkdir()
+        (tmp_path / tree / (exe + host.exe_suffix())).write_text("")
+        (tmp_path / tree / "cdj-source.stamp").write_text("0\n")
+    env = dict(os.environ, QEMU_BUILD=host.posix(str(tmp_path / "b")), QEMU_EB_BUILD=host.posix(str(tmp_path / "eb")))
+    env.pop("QEMU_M68K_BUILD", None)
+    assert [p.rsplit("/", 1)[1] for p in start._stale_builds(Layout(), env)] == ["b"]
+    assert [p.rsplit("/", 1)[1] for p in start._stale_builds(Layout(), env, True)] == ["b-m68k"]
+
+
 def test_net_backend_rebuilds_a_slirpless_vm_qemu(monkeypatch):
     from launcher import start
     lay = type("L", (), {"emu": EMU, "packaged": False})()

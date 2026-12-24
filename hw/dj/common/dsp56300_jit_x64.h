@@ -4,7 +4,10 @@
  *
  * dsp56300_core.h includes this with DSP_JIT_TYPES_ONLY for DspJitState, and
  * dsp56300_core.c includes it whole, after the interpreter, on x86-64 hosts
- * other than Windows (DSP_JIT_X64).
+ * (DSP_JIT_X64). The generated code is SysV on Windows too: the entry and the
+ * C helpers it calls are declared DSP_JIT_ABI, so the compiler converts at
+ * the border (argument registers, and rdi, rsi and xmm6-15, which Win64
+ * callers expect back).
  *
  * A block is up to DSP_JIT_BLOCK_MAX straight-line instructions compiled to
  * host code, plus one branch; whatever it does not compile (REP, the idle
@@ -20,8 +23,11 @@
 #define DSP_JIT_BUF_SIZE   (2048u * 1024u)
 #define DSP_JIT_BLOCK_MAX  16u
 
-typedef int (*DspJitEnterFn)(Dsp56300 *d, int32_t budget, uint32_t loop_trig,
-                             int32_t stop_sp, void *entry);
+#define DSP_JIT_ABI __attribute__((sysv_abi))
+
+typedef int (DSP_JIT_ABI *DspJitEnterFn)(Dsp56300 *d, int32_t budget,
+                                         uint32_t loop_trig, int32_t stop_sp,
+                                         void *entry);
 
 typedef struct {
     uint8_t *code;
@@ -56,7 +62,11 @@ typedef struct {
 #ifndef DSP56300_JIT_X64_H
 #define DSP56300_JIT_X64_H
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <sys/mman.h>
+#endif
 
 /* Host GPR assignments (SysV AMD64) */
 enum {
@@ -393,47 +403,47 @@ static inline void je_dispatch_pc(JitEmit *e, Dsp56300 *d, uint32_t target_pc)
 }
 
 /* C helpers called from JIT for rare/IO/cold ops */
-static uint32_t jit_c_read_acc_slow(Dsp56300 *d, uint64_t acc)
+static DSP_JIT_ABI uint32_t jit_c_read_acc_slow(Dsp56300 *d, uint64_t acc)
 {
     return read_acc24_limited(d, acc);
 }
 
-static uint32_t jit_c_agu_mod(uint32_t r, uint32_t m, int32_t delta)
+static DSP_JIT_ABI uint32_t jit_c_agu_mod(uint32_t r, uint32_t m, int32_t delta)
 {
     return agu_add_mod(r, m, delta);
 }
 
-static uint32_t jit_c_mem_read_x(Dsp56300 *d, uint32_t addr)
+static DSP_JIT_ABI uint32_t jit_c_mem_read_x(Dsp56300 *d, uint32_t addr)
 {
     return mem_read_x(d, addr);
 }
 
-static uint32_t jit_c_mem_read_y(Dsp56300 *d, uint32_t addr)
+static DSP_JIT_ABI uint32_t jit_c_mem_read_y(Dsp56300 *d, uint32_t addr)
 {
     return mem_read_y(d, addr);
 }
 
-static void jit_c_mem_write_x(Dsp56300 *d, uint32_t addr, uint32_t val)
+static DSP_JIT_ABI void jit_c_mem_write_x(Dsp56300 *d, uint32_t addr, uint32_t val)
 {
     mem_write_x(d, addr, val);
 }
 
-static uint32_t jit_c_mem_write_y_yield(Dsp56300 *d, uint32_t addr, uint32_t val)
+static DSP_JIT_ABI uint32_t jit_c_mem_write_y_yield(Dsp56300 *d, uint32_t addr, uint32_t val)
 {
     return mem_write_y_yield(d, addr, val) ? 1u : 0u;
 }
 
-static void jit_c_alu_other_cold(Dsp56300 *d, uint32_t alu)
+static DSP_JIT_ABI void jit_c_alu_other_cold(Dsp56300 *d, uint32_t alu)
 {
     exec_alu_other_cold(d, (uint8_t)alu);
 }
 
-static uint32_t jit_c_read_reg6(Dsp56300 *d, uint32_t reg)
+static DSP_JIT_ABI uint32_t jit_c_read_reg6(Dsp56300 *d, uint32_t reg)
 {
     return read_reg6(d, reg);
 }
 
-static uint64_t jit_c_step_cold(Dsp56300 *d, const DspInsn *ins, uint32_t pc)
+static DSP_JIT_ABI uint64_t jit_c_step_cold(Dsp56300 *d, const DspInsn *ins, uint32_t pc)
 {
     uint32_t next_pc = pc + ins->words;
     d->pc = pc;
@@ -474,12 +484,21 @@ static void dsp_jit_init(Dsp56300 *d)
         return;
     }
 #endif
+#ifdef _WIN32
+    uint8_t *buf = VirtualAlloc(NULL, DSP_JIT_BUF_SIZE,
+                                MEM_RESERVE | MEM_COMMIT,
+                                PAGE_EXECUTE_READWRITE);
+    if (!buf) {
+        return;
+    }
+#else
     uint8_t *buf = mmap(NULL, DSP_JIT_BUF_SIZE,
                         PROT_READ | PROT_WRITE | PROT_EXEC,
                         MAP_PRIVATE | MAP_ANON, -1, 0);
     if (buf == MAP_FAILED) {
         return;
     }
+#endif
     d->jit.code = buf;
     d->jit.cap = DSP_JIT_BUF_SIZE;
 

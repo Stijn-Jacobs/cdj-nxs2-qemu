@@ -18,7 +18,8 @@ BASE = 41000
 
 
 @pytest.fixture
-def tree(tmp_path):
+def tree(tmp_path, monkeypatch):
+    monkeypatch.setattr(mixer_dsp, "pick_tcp_port", lambda p: p)    # whatever else runs on this host
     folder = tmp_path / "extract" / "djm900nxs2"
     folder.mkdir(parents=True)
     for name in ("sec1_DJMTOPNmain.bin", "sec4_DJMTOPNdsp.bin", "sec5_DJMTOPNsdsp.bin"):

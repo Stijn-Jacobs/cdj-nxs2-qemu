@@ -57,6 +57,8 @@ from launcher import screen  # noqa: E402
 # The band avoids the red centre line (y 120-270) and the red +/-10 box (x>700).
 ERR = (200, 378, 640, 408)
 THR = 150
+# How far each channel of a marker pixel may be from the layout's own marker colour.
+MARKER_TOL = 16
 # A frame whose lit count falls below this fraction of the run's best frame is
 # treated as corrupt rather than as a change.
 COLLAPSE = 0.5
@@ -64,10 +66,11 @@ COLLAPSE = 0.5
 # wave is the overview strip; on the decks with a marker it is also where the
 # marker is looked for (head, when the marker has a row of its own), and a
 # column needs `marker` marker pixels to count. A monochrome glass has no white
-# or red marker: its marker is a lit dot. A text display (text) has no
-# waveform at all: its loaded view starts with the first frame that shows the
-# playhead, and no blue is ever lost.
-Layout = namedtuple("Layout", "size wave remain marker head lit text", defaults=(None, False, False))
+# or red marker: its marker is a lit dot. A display whose marker has a colour of
+# its own names it (rgb), and one that blinks has to move further than that
+# (blink). A text display (text) has no waveform at all: its loaded view starts
+# with the first frame that shows the playhead, and no blue is ever lost.
+Layout = namedtuple("Layout", "size wave remain marker head lit text rgb blink", defaults=(None, False, False, None, 0))
 
 
 def layout(model, deck=1):
@@ -76,7 +79,8 @@ def layout(model, deck=1):
     if deck == 2:
         j = {**j, **j["right"]}
     return Layout(tuple(j["size"]), tuple(j["wave"]), tuple(j["remain"]), j.get("marker", 0),
-                  tuple(j["head"]) if "head" in j else None, j.get("lit", False), j.get("text", False))
+                  tuple(j["head"]) if "head" in j else None, j.get("lit", False), j.get("text", False),
+                  j.get("marker_rgb"), j.get("marker_blink", 0))
 
 
 def load(path, size=(800, 480)):
@@ -128,14 +132,15 @@ def full_count(img):
 
 def marker_x(img, lay):
     """The strip column with the most white or red pixels (the playhead is
-    white playing and red paused; lit on a monochrome glass), or -1 when none
-    has lay.marker of them."""
+    white playing and red paused; lit on a monochrome glass; lay.rgb where it
+    has a colour of its own), or -1 when none has lay.marker of them."""
     x0, y0, x1, y1 = lay.head or lay.wave
     px = img.load()
     best, at = 0, -1
     for x in range(x0, x1):
         n = sum(1 for y in range(y0, y1)
-                if (px[x, y][2] > THR if lay.lit else
+                if (max(abs(c - m) for c, m in zip(px[x, y], lay.rgb)) <= MARKER_TOL if lay.rgb else
+                    px[x, y][2] > THR if lay.lit else
                     px[x, y][0] > 200 and (min(px[x, y]) > 200 or max(px[x, y][1:]) < 80)))
         if n > best:
             best, at = n, x
@@ -192,7 +197,7 @@ def score_marker(lay, frames):
               "lost it (%d px). Something REPAINTED the strip; it is not a "
               "playhead." % (max(r[1] for r in healthy),
                              min(r[1] for r in healthy)))
-    elif len(set(seen)) > 1:
+    elif seen and max(seen) - min(seen) > lay.blink:
         print("  VERDICT: ** MOTION ** -- the playhead moves across healthy "
               "frames (x %s)" % " ".join(str(x) for x in seen))
     else:

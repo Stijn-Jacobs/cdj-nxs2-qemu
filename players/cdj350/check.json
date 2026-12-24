@@ -27,5 +27,11 @@
   {"name": "loop in", "press": "loop_in", "expect": ["moves"], "move_px": 30},
   {"name": "loop out", "press": "loop_out", "expect": ["back"]},
   {"name": "loop exit", "press": "reloop_exit", "expect": ["moves"], "move_px": 45}
+ ],
+ "app": [
+  {"name": "PLAY lamp on the face", "expect": ["lit:PLAY/PAUSE"]},
+  {"name": "face PLAY/PAUSE click", "click": "PLAY/PAUSE", "expect": ["dark:PLAY/PAUSE"]},
+  {"name": "keyboard Space", "key": "space", "expect": ["moves", "lit:PLAY/PAUSE"]},
+  {"name": "face tempo slider", "slide": 0.1, "expect": ["changes:tempo"]}
  ]
 }

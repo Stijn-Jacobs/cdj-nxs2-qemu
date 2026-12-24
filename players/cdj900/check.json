@@ -22,5 +22,10 @@
   {"name": "track next", "press": "track_fwd", "expect": ["back", "changes:minutes"]},
   {"name": "plays on", "expect": ["moves"], "move_px": 5, "mark": "next"},
   {"name": "track start", "press": "track_rev", "expect": ["back", "restores:minutes@next"]}
+ ],
+ "app": [
+  {"name": "face PLAY/PAUSE click", "click": "PLAY/PAUSE", "expect": ["stops"]},
+  {"name": "keyboard Space", "key": "space", "expect": ["moves"]},
+  {"name": "face TRACK + click", "click": "TRACK +", "expect": ["back", "changes:minutes"]}
  ]
 }

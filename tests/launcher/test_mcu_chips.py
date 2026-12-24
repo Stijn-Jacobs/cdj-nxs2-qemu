@@ -62,6 +62,14 @@ def test_a_players_mcu_commands_are_what_its_profile_alone_builds(monkeypatch, t
     assert {key: _plain(value, str(tmp_path)) for key, value in built.items()} == want
 
 
+def test_the_opusquads_deck_mcus_show_their_lcds_in_the_app(monkeypatch, tmp_path):
+    built = _built(monkeypatch, tmp_path, model.load("opusquad"), {})
+    ports = [int(opt.split("=")[1]) for opt in built["screens"][1::2]]
+    assert built["screens"] == ["--jog-screen", "1=%d" % ports[0], "--jog-screen", "2=%d" % ports[1]]
+    shown = {name: argv[argv.index("-display") + 1] for name, argv in built["mcus"] if name.startswith("cdj.")}
+    assert shown == {"cdj.deck%d" % n: "vnc=127.0.0.1:%d" % (port - 5900) for n, port in zip((1, 2), ports)}
+
+
 def test_the_xdjaz_mixer_chain_is_wired_by_its_row_marks(monkeypatch, tmp_path):
     mixer = model.load("xdjaz").mcus[2]
     assert (mixer.chip.name, mixer.link) == ("imxrt1060", "lpspi3")
@@ -71,19 +79,28 @@ def test_the_xdjaz_mixer_chain_is_wired_by_its_row_marks(monkeypatch, tmp_path):
                     "push": "gpio2.0", "matrix": "3.2.4.3.1", "faders": "serial8"}
 
 
+@pytest.mark.parametrize("player", ["xdjaz", "xdjxz"])
 @pytest.mark.parametrize("env, horizon", [({}, ["-horizon", "on"]), ({"CDJ_MIXER_DSP_HORIZON": "off"}, ["-horizon", "off"])])
-def test_the_xdjaz_mixer_runner_keeps_time_by_the_models_horizon_unless_the_knob_says_otherwise(
-        monkeypatch, tmp_path, env, horizon):
+def test_a_mixer_runner_keeps_time_by_the_models_horizon_unless_the_knob_says_otherwise(
+        monkeypatch, tmp_path, env, horizon, player):
     runner = tmp_path / "c6747run.exe"
     runner.write_bytes(b"")
-    built = _built(monkeypatch, tmp_path, model.load("xdjaz"),
+    built = _built(monkeypatch, tmp_path, model.load(player),
                    {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": str(runner), **env})
     argv = dict(built["mcus"])["mixer-dsp"]
-    assert argv[argv.index("-pollskip") + 1:][:2] == horizon
+    assert argv[argv.index("-horizon"):][:2] == horizon
 
 
-def test_the_xdjxz_mixer_runner_has_no_horizon_unless_asked(monkeypatch, tmp_path):
-    assert "-horizon" not in json.dumps(_xz(monkeypatch, tmp_path, {"CDJ_MCU": "0"})[1])
+@pytest.mark.parametrize("player", ["xdjaz", "xdjxz"])
+def test_a_mixer_runner_is_told_its_programs_idle_loop_by_the_models_data(monkeypatch, tmp_path, player):
+    m = model.load(player)
+    assert m.mixer_dsp_poll_sigs
+    runner = tmp_path / "c6747run.exe"
+    runner.write_bytes(b"")
+    built = _built(monkeypatch, tmp_path, m, {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": str(runner)})
+    argv = dict(built["mcus"])["mixer-dsp"]
+    at = argv.index("-pollskip") + 1
+    assert argv[at:at + 2 * len(m.mixer_dsp_poll_sigs)] == [x for sig in m.mixer_dsp_poll_sigs for x in ("-pollsig", sig)]
 
 
 def test_every_profile_reads_and_only_the_decks_with_mcus_have_rows():
@@ -187,22 +204,36 @@ def _xz(monkeypatch, tmp_path, env, has_machine=lambda qemu, env, chip: True):
     return vm.mcu_links(None, model.load("xdjxz"), "qemu", env)
 
 
+def test_the_xdjxz_models_mixer_dsp_takes_the_stand_ins_eight_sample_frames():
+    """The player's stand-in sound card sends four stereo pairs a frame: a runner
+    with fewer lanes reads every other sixteen bytes as a frame. Deck 1 goes to
+    the lane channel 1 reads (AXR5) and deck 2 to channel 2's (AXR1), slot 1
+    first, and the master out comes back from AXR11."""
+    row = next(r for r in model.load("xdjxz").mcus if r.name == "cdj.mixer")
+    lanes = mixer_dsp.mark(row, "pcmin").split(",")
+    assert len(lanes) == 8 and lanes[:4] == ["0.5.1", "0.5.0", "0.1.1", "0.1.0"]
+    assert len(set(lanes)) == 8
+    assert mixer_dsp.mark(row, "pcmout") == "0.11.0,0.11.1"
+
+
 def test_the_xdjxz_mixer_row_boots_its_dsp_over_the_ais_link_and_gives_it_the_host_port(monkeypatch, tmp_path):
     vm_args, mcus = _xz(monkeypatch, tmp_path, {"CDJ_MCU": "0"})
     argv = {name: _plain(a, str(tmp_path)) for name, a in mcus}
     assert [name for name, _a in mcus] == ["cdj.mixer", "mixer-dsp", "mixer-panel"]
     mcu = argv["cdj.mixer"]
     assert mcu[0].replace("\\", "/").endswith("/eb/qemu-system-sh4eb" + vm.host.exe_suffix())
-    assert mcu[1:6] == ["-M", "sh7269mixer", "-kernel", "{dir}/MIXER.bin", "-display"]
+    assert mcu[1:6] == ["-M", "sh7269mixer", "-accel", "tcg,tb-size=128", "-kernel"]
+    assert mcu[6:8] == ["{dir}/MIXER.bin", "-display"]
     chardevs = [a.split(",")[:2] + [a.split(",")[3]] for a in mcu if a.startswith("socket,")]
     pins = ["adc.0", "adc.1", "adc.2", "adc.3", "adc.4", "mtu2.2", "adc.7", "adc.6", "adc.5"]
     assert chardevs == [["socket", "id=scif3", "port=40150"], ["socket", "id=aisboot", "port=40170"],
                         ["socket", "id=hpi", "port=40171"], ["socket", "id=scif4", "port=40174"]] + [
                         ["socket", "id=" + pin, "port=%d" % (40175 + n)] for n, pin in enumerate(pins)]
     assert "-serial" not in mcu
-    assert argv["mixer-dsp"][1:] == ["-c", "1000000000000000", "-pollskip", "-aisboot", "40170",
+    assert argv["mixer-dsp"][1:] == ["-c", "1000000000000000", "-pollskip", "-pollsig",
+                                     "0x64:4=0x02280fd8,8=0x002c89f8", "-horizon", "on", "-aisboot", "40170",
                                      "-aisimage", "{dir}/MIXER.bin", "-hpilink", "40171", "-pcmlink", "40172",
-                                     "-pcmin", "0.0.0,0.0.1,0.1.0,0.1.1", "-pcmout", "0.3.0,0.3.1"]
+                                     "-pcmin", "0.5.1,0.5.0,0.1.1,0.1.0,0.8.0,0.8.1,0.4.0,0.4.1", "-pcmout", "0.11.0,0.11.1"]
     assert argv["mixer-panel"][-12:] == ["xdjxz", "40173", "panelm=40174"] + [
         "%s=%d" % (pin, 40175 + n) for n, pin in enumerate(pins)]
     assert "cdj.mixer" in [a.split("name=")[1] for a in vm_args if a.startswith("virtserialport")]

@@ -45,6 +45,8 @@ typedef struct uhpi_ops {
     void (*dspint)(void *opaque, int level);
     /* the host drove the DSP's reset pin */
     void (*reset)(void *opaque, int level);
+    /* the host's bytes as they arrive, before they are applied; NULL for none */
+    void (*arrived)(void *opaque, const uint8_t *bytes, size_t n);
 } uhpi_ops;
 
 /* The host's connection on fd; log, when not NULL, gets the transcript. */
@@ -53,6 +55,10 @@ uhpi *uhpi_new(const uhpi_ops *ops, void *opaque, int fd, FILE *log);
 /* Applies what the host has sent, waiting up to timeout_ms for the first of
  * it. Returns -1 once the host has hung up. */
 int uhpi_serve(uhpi *h, int timeout_ms);
+
+/* Applies n bytes as if the host had just sent them (a recording's, on a model
+ * made with fd -1, whose answers go nowhere). Returns -1 for no "HPI1". */
+int uhpi_feed(uhpi *h, const uint8_t *bytes, size_t n);
 
 uint32_t uhpi_dsp_read(uhpi *h, uint32_t off);
 void uhpi_dsp_write(uhpi *h, uint32_t val);

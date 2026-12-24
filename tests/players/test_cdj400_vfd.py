@@ -82,7 +82,20 @@ def test_bars_are_the_bits_of_a_little_endian_word():
     f = frame()
     f[84:88] = (0b101 | 1 << 31 | 1 << 8).to_bytes(4, "little")
     lit = {n for n in range(1, 33) if V.decode(f)[f"bar-{n}"]}
-    assert lit == {1, 3, 9, 32}
+    assert lit == {32, 30, 24, 1}
+
+
+def test_the_bars_fill_from_the_left_and_empty_from_the_left():
+    # What the deck sends 0:48 into a 2:57 track: the elapsed time, then the remaining time.
+    f = frame()
+    f[84:88] = bytes.fromhex("000080ff")
+    assert [n for n in range(1, 33) if V.decode(f)[f"bar-{n}"]] == list(range(1, 10))
+    f[84:88] = bytes.fromhex("ffff7f00")
+    assert [n for n in range(1, 33) if V.decode(f)[f"bar-{n}"]] == list(range(10, 33))
+
+
+def test_half_of_the_bars_are_lit_by_two_bytes():
+    f = frame()
     f[84:88] = b"\xff\xff\x00\x00"
     assert sum(1 for n in range(1, 33) if V.decode(f)[f"bar-{n}"]) == 16
 
@@ -152,7 +165,7 @@ def test_the_picture_follows_the_frame():
     vfd = V.Vfd400(FakeLink())
     f = frame(b12=0x7F, b34=0x40, b88=0x40, b103=0x08 | 0x20 | 0x03)
     f[0:6] = bytes.fromhex("1f420fe10700")
-    f[84:88] = b"\x0f\x00\x00\x00"
+    f[84:88] = b"\x00\x00\x00\xf0"
     img = vfd.render(f)
     assert img.size == (800, 320)
     assert all(lit_at(img, vfd, "track-3", s) for s in "abcdefg")

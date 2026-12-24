@@ -1,81 +1,162 @@
 # Club check
 
-Will my USB stick play at the club? The club check boots the players a club has
-on their own firmware, loads your stick's first track on each, plays it and
-reads what the screen shows. It then tells you, per player and per track, what
-that player does with your stick.
+Will my USB stick play at the club? The club check tries your stick on copies of
+the players the club has, running on your computer. Each one starts up, loads a
+track from your stick, plays it and the check reads its screen. You get a short
+answer per player: does it load and play, is the waveform there and in colour,
+are the title, key and BPM shown.
 
-It needs a set-up emulator (see [Setup in detail](setup.md)) and the update
-files of the players you check. Firmware is never included with the emulator.
+It is a second opinion before a gig, not a promise: a real player has the last
+word.
+
+## What you need
+
+- The emulator set up once, for each player you want to check, as the
+  [quick start](../README.md#quick-start) describes. Players run on their own
+  firmware, which you download from the manufacturer yourself; none comes with
+  the emulator. The CDJ-3000 and later players also need a key of your own
+  ([Setup in detail](setup.md)).
+- Your stick as a folder or a disk image. It has to be a rekordbox export: a
+  folder with `PIONEER/rekordbox` in it. A folder or drive is first copied into
+  an image on your computer (up to 2 GB of free disk space); of a larger one only
+  a part is copied, see [Large sticks](#large-sticks). The check never writes to
+  your stick.
 
 ## Run it
 
-Name the stick (a disk image, or the folder you would copy to a stick) and the
-decks the club has:
+Name the stick, then the players the club has. On Windows use Git Bash or the
+MSYS2 shell; on Linux and macOS any terminal.
 
 ```sh
-python3 scripts/run/club_check.py my-stick.img nxs2 2000nxs
+python3 scripts/run/club_check.py /e/ nxs2 2000nxs        # Git Bash: the stick in drive E:
+python3 scripts/run/club_check.py my-stick.img nxs2       # or a disk image
 ```
 
-Decks are named by id (`cdj2000nxs2`) or a short name (`nxs2`, `2000nxs`,
-`3000`, `1000mk2`). Add the club's firmware version after a colon
-(`2000nxs:1.44`) and the report says when it differs from the version the
-emulator runs. Two decks of the same player behave the same, so each player is
-checked once. `--list` shows every deck name and the saved club rigs, and
-`--rig <name>` checks a saved rig instead of named decks.
+Players go by short name (`nxs2`, `2000nxs`, `3000`, `1000mk2`) or full name
+(`cdj2000nxs2`). `--list` shows them all. If you know which firmware version the
+club runs, add it after a colon (`2000nxs:1.44`) and the answer says when it
+differs from the version the check used. Two players of the same kind behave the
+same, so each kind is checked once.
 
-Each player boots headless, one after the other, so a check takes a few minutes
-per player. Options:
+A check takes a few minutes per player, one player after the other.
 
 | option | what it does |
 |---|---|
-| `--tracks 1-4` | check these rows of the stick's track list (default: the first) |
-| `--runs N` | boots per player (default 2); the report says when the runs disagree |
-| `--out DIR` | where the per-player reports and screenshots go |
-| `--dry-run` | print what would be run, run nothing |
-| `--json` | the result as JSON instead of text |
-| `--reports DIR` | read earlier reports instead of running the players |
+| `--rig <name>` | check a saved list of players (a club) instead of naming them; `--list` shows them |
+| `--tracks 1-4` | try these rows of the stick's track list instead of the first (some players: first only) |
+| `--runs N` | start each player N times (default 2) |
+| `--out DIR` | keep the reports and screenshots here |
+| `--against STICK` | compare with a second stick (below) |
+| `--json` | the answer as JSON |
+| `--reports DIR` | show the answer of an earlier check again |
+| `--dry-run` | show what would run, without running it |
 
-On Windows run it from Git Bash or MSYS2 (the emulator itself is built in
-MSYS2, as setup describes); on Linux and macOS from any shell.
+## Reading the answer
 
-## What it tells you
+Each line starts with one of these:
 
-Per player, each track is reported as:
+| mark | meaning |
+|---|---|
+| `ok` | fine |
+| `note` | worth knowing, nothing to do |
+| `LOOK` | it plays, but something is missing or different: a blue waveform, no BPM when the track loads |
+| `FAIL` | the player reported an error, or loaded the track and would not play it |
+| `UNSURE` | the check could not tell. It says why |
 
-- loads and plays, or does not load, or loads but does not play (the playhead
-  does not move);
-- the waveform: colour, blue only, or none, and when the zoomed waveform or
-  the overview strip is missing;
-- whether the remaining time counts down;
-- whether the title, key and BPM are drawn when the track loads, or only later
-  (a BPM that appears only once the player has analysed the track itself).
+`UNSURE` never means your stick is broken. It means the two starts did not agree,
+the player gave no picture, or the check could not get a track loaded. The check
+operates the player the way you would, with key presses and touches, and on
+some players those were made for the emulator's test stick. A different track
+list can throw them off. Try that player with a real one before you worry.
 
-Each line is marked `ok`, `note`, `LOOK` (plays, with something to look at),
-`AGAIN` (the runs disagreed or the check could not finish: run it again) or
-`FAIL`. The headline per player is the worst of its lines.
+For each track the answer says whether it loads and plays, whether the time
+counts down, and, on the CDJs and XDJs up to the CDJ-2000NXS2, whether the
+waveform, title, key and BPM appear as soon as the track loads. What a player
+does not show, or the check cannot read, is named under its heading and never
+counts against your stick; see [Which players](#which-players).
 
-The exit status is 0 when there is nothing to look at, 1 for a problem or
-something to look at, 3 when a check has to be run again, 4 when none of the
-players can be checked, and 2 for a usage error.
+The waveform is judged by what that player can draw. Of the players read in
+full, only the CDJ-2000NXS2 has colour waveforms, so only there is a blue one a
+`LOOK`. "The waveform is drawn only as the track plays" and "BPM not shown until
+the player analyses the track itself" mean the stick has no analysis for that
+track: analyse it in rekordbox and export again. "The zoomed waveform is not
+drawn" means only the older half of the analysis is there.
 
-The stick does not go into the mixer, so a mixer named in a rig profile is
-listed but not checked.
+The script ends with status 0 when there is nothing to look at, 1 when there is,
+3 when a player gave no clear answer, 4 when none of the players can be checked,
+and 2 for a mistake in the command.
+
+## Large sticks
+
+A stick or folder of more than about 1.6 GB is not copied whole. The check copies
+its whole rekordbox database and settings, and the music, waveforms and artwork
+of just the tracks it is going to load: the first rows of the track list (and of
+the artist and album lists). The answer says how many tracks that was. The
+players show the full track list, as on your stick.
+
+What this means for you:
+
+- the check says something about the tracks it loaded, not about every file on
+  the stick;
+- if a player should pick a track that was not copied, you get `UNSURE`, never
+  `FAIL`. To be sure about one playlist, export it to a folder of its own and
+  check that folder.
+
+A disk image is not copied: the players start from it directly.
+
+## How the stick is formatted
+
+The check cannot test whether a player can read your stick's file system, since
+it plays from its own copy. It warns when a drive or image is formatted:
+
+- **exFAT:** only the newer players read it (rekordbox lists CDJ-3000, CDJ-3000X,
+  CDJ-1500X, XDJ-AZ, XDJ-XZ, XDJ-RX3, OPUS-QUAD and OMNIS-DUO);
+- **NTFS:** Pioneer's player manuals rule it out.
+
+FAT32 is the safe choice for a club.
+
+## Compare two sticks
+
+If you export with a tool other than rekordbox, you can ask what the players
+show differently from a stick rekordbox made of the same songs:
+
+```sh
+python3 scripts/run/club_check.py my-stick.img nxs2 --tracks 1-4 --against rekordbox-stick.img
+```
+
+Under each track of your stick you then see what differs: a waveform in blue
+where the other stick has colour, a key shown on one only, a BPM that reads
+differently (with the two screenshots to compare). `LOOK` means your stick shows
+less, `note` that it shows more.
+
+Songs are matched by the title on the screen, so the two sticks may list them in
+a different order. On players whose title the check cannot read, and for a title
+too long for the screen, which scrolls, the rows are matched one to one: keep the
+order the same.
 
 ## Which players
 
-Every player the emulator can boot, load a track on and film: the CDJ-2000NXS2,
-CDJ-2000NXS, CDJ-2000, CDJ-900NXS, CDJ-900, CDJ-850, CDJ-350,
-CDJ-3000, CDJ-3000X, XDJ-1000, XDJ-1000MK2, XDJ-700, XDJ-AZ and XDJ-RX3. What it
-can say about each depends on how well it can read that player's screen:
+Every player is checked for loading, playing and the time. On top of that:
 
-- the CDJ-2000NXS2 and CDJ-2000NXS: everything listed above;
-- the others: whether the track loads and plays and whether the remaining time
-  counts down. The report says that the waveform's colour and the title, key and
-  BPM are not read on these players.
+| player | waveform | title | key | BPM |
+|---|---|---|---|---|
+| CDJ-2000NXS2 | yes, colour or blue | yes | yes | yes |
+| CDJ-2000NXS, CDJ-900NXS, XDJ-1000, XDJ-1000MK2, XDJ-700 | yes (these draw blue only) | yes | yes | yes |
+| CDJ-2000 | yes, the overview (blue only) | yes | yes | yes |
+| CDJ-900 | yes, the overview (one-colour display) | yes | not in its track view | not read: it is on the segment display beside the screen |
+| CDJ-850 | yes, the overview (one-colour display) | yes | not in its track view | yes |
+| CDJ-350 | has none | yes | not in its track view | yes |
+| CDJ-400 | has none | not read: it shows the file's name and a title also when the stick's database has none | not in its track view | not read: it works the BPM out itself, on every stick |
+| CDJ-3000, CDJ-3000X, CDJ-1500X, XDJ-AZ, XDJ-XZ, XDJ-RR, XDJ-RX, XDJ-RX2, XDJ-RX3, OPUS-QUAD | not read | not read | not read | not read |
 
-The check names every other player it was asked about as "cannot be checked yet"
-with the reason, and still checks the rest. It runs on the firmware version the
-emulator uses for each player; the report says when your club runs another. A
-player needs its update files set up (see [Setup in detail](setup.md)); the
-Linux-based players (CDJ-3000 and later) need a key of your own, as setup says.
+"Yes" means the check sees whether it is there; it does not read the words or
+the number. Rows other than the first (`--tracks`) can be loaded on the CDJ-2000,
+CDJ-2000NXS and CDJ-2000NXS2 only. The players in the last row of the table are
+driven with touches made for the test stick.
+
+A player that cannot be checked yet is named with the reason, and the others are
+still checked. The CDJ and XDJ-700/1000 players
+find the track list by its place in rekordbox's default menu; if your stick has
+its own menu layout, set it back to the default before the check.
+
+The check looks at the players only, not the mixer.

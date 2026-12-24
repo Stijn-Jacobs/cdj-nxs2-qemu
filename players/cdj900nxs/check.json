@@ -25,5 +25,11 @@
   {"name": "track next", "press": "track_fwd", "expect": ["changes:track"], "mark": "next"},
   {"name": "plays on", "expect": ["moves"], "move_px": 6},
   {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]}
+ ],
+ "app": [
+  {"name": "PLAY lamp on the face", "expect": ["lit:PLAY/PAUSE"]},
+  {"name": "face PLAY/PAUSE click", "click": "PLAY/PAUSE", "expect": ["dark:PLAY/PAUSE"]},
+  {"name": "keyboard Space", "key": "space", "expect": ["moves", "lit:PLAY/PAUSE"]},
+  {"name": "face tempo slider", "slide": 0.1, "expect": ["changes:tempo"]}
  ]
 }

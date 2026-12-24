@@ -32,7 +32,7 @@ def unwire(b):
     return b[2] << 24 | b[3] << 16 | b[0] << 8 | b[1]
 
 
-def test_ais(code):
+def ais_image(code):
     def load(addr, data):
         return struct.pack('<III', SECTION_LOAD, addr, len(data)) + data + bytes(-len(data) % 4)
     body = (struct.pack('<I', ENABLE_CRC) + load(CODE, code)
@@ -162,7 +162,7 @@ def main():
                         '-o', str(d / 'p.o')], check=True)
         subprocess.run([tic6x + 'objcopy', '-O', 'binary', '-j', '.text', str(d / 'p.o'), str(d / 'p.bin')],
                        check=True)
-        script, crc = test_ais((d / 'p.bin').read_bytes())
+        script, crc = ais_image((d / 'p.bin').read_bytes())
         aport, hport = free_port(), free_port()
         runner = run_runner(out_dir, ['-aisboot', str(aport), '-hpilink', str(hport)], d, d / 'ais.log')
         aconn, hconn = connect(aport), connect(hport)

@@ -9,8 +9,9 @@
 #include "qemu/timer.h"
 
 #define CDJ_PNL_LINK_SIZE 0x1000
-/* Reply bytes a second device can have queued at once. */
-#define CDJ_PNL_LINK_FIFO 128
+/* Reply bytes a second device can have queued at once. The CDJ-900's MAIN
+ * clocks a 162-byte block to its display chip before it reads the answers. */
+#define CDJ_PNL_LINK_FIFO 1024
 
 #define CDJ_PNL_LINK_SCSMR       0x00
 #define CDJ_PNL_LINK_SCBRR       0x04
@@ -116,6 +117,7 @@ struct CdjPnlLinkState {
     uint64_t frames_sent;           /* replies the panel loaded            */
     uint64_t frames_recv;            /* complete frames MAIN transmitted    */
     uint64_t starved;                /* SCFRDR reads with an empty FIFO     */
+    uint64_t overruns;               /* link answers lost to a full FIFO    */
     uint64_t reads;
     uint64_t writes;
     Notifier exit;
@@ -441,10 +443,25 @@ static void cdj_pnl_link_write(void *opaque, hwaddr off, uint64_t val,
     case CDJ_PNL_LINK_SCFTDR:
         if (s->hooks && s->hooks->link_selected &&
             s->hooks->link_selected(s->extra)) {
+            uint8_t rx = s->hooks->link_byte(s->extra, val);
+
+            /* MAIN may send a long block before it reads the answers back:
+             * the queue slides to the front of the buffer, and a byte that
+             * finds it full is lost instead of landing past its end. */
             if (!s->rxlen) {
                 s->rxhead = 0;
+            } else if (s->rxhead + s->rxlen == CDJ_PNL_LINK_FIFO) {
+                memmove(s->rx, s->rx + s->rxhead, s->rxlen);
+                s->rxhead = 0;
             }
-            s->rx[s->rxhead + s->rxlen++] = s->hooks->link_byte(s->extra, val);
+            if (s->rxlen == CDJ_PNL_LINK_FIFO) {
+                if (!s->overruns++) {
+                    warn_report("panel: link receive FIFO full, MAIN sends "
+                                "without reading; answer bytes dropped");
+                }
+                return;
+            }
+            s->rx[s->rxhead + s->rxlen++] = rx;
             return;
         }
         s->tx[s->txlen++] = (uint8_t)val;
@@ -526,9 +543,9 @@ static void cdj_pnl_link_summary(Notifier *n, void *unused)
     }
     info_report("panel: %" PRIu64 " reads, %" PRIu64 " writes, "
                 "%" PRIu64 " frames from MAIN, %" PRIu64 " replies loaded, "
-                "%" PRIu64 " starved SCFRDR reads",
+                "%" PRIu64 " starved SCFRDR reads, %" PRIu64 " link overruns",
                 s->reads, s->writes, s->frames_recv, s->frames_sent,
-                s->starved);
+                s->starved, s->overruns);
     if (s->hooks && s->hooks->summary) {
         s->hooks->summary(s, s->extra);
     }

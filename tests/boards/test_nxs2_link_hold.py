@@ -42,7 +42,7 @@ STUBS = r"""
 #define QEMU_CLOCK_REALTIME 1
 typedef unsigned guint;
 typedef uint64_t hwaddr;
-typedef struct { int unused; } MemoryRegion;
+typedef struct { int ram; } MemoryRegion;
 typedef struct { int unused; } Notifier;
 typedef struct { int unused; } CharFrontend;
 static void free_at(void *p) { free(*(void **)p); }
@@ -108,8 +108,8 @@ static void run_until(int64_t ns)
 
 /* Guest memory reads back its own page number, so a byte on the socket names
  * the buffer it came from. */
-static unsigned stored;
-static void guest_read(uint32_t addr, void *buf, unsigned len) { memset(buf, addr >> 12, len); }
+static unsigned stored, reads;
+static void guest_read(uint32_t addr, void *buf, unsigned len) { reads++; memset(buf, addr >> 12, len); }
 static void guest_write(unsigned len) { stored += len; }
 
 /* The socket: what it took in all, the first byte of the last write, and how
@@ -153,10 +153,10 @@ LOOP = r"""
         } else if (!strncmp(line, "room", 4)) {
             room = n;
         } else {
-            printf("%u %d %u %" PRId64 " %u %d %u %" PRId64 " %u %u %u %d\n",
+            printf("%u %d %u %" PRId64 " %u %d %u %" PRId64 " %u %u %u %d %u\n",
                    CHCR(TX), s.pending[TX], DEI(TX), s.wire_end[TX],
                    CHCR(RX_CH), s.pending[RX_CH], DEI(RX_CH), s.wire_end[RX_CH],
-                   sent, last, stored, s.wire->expire >= 0);
+                   sent, last, stored, s.wire->expire >= 0, reads);
         }
     }
     return 0;
@@ -176,6 +176,16 @@ typedef struct { uint8_t reg[0x100]; } Sh7269Rspi;
 static AddressSpace address_space;
 static CPUState cpu_state = { &address_space };
 static const uint8_t *sh7269_rspi_regs(Sh7269Rspi *r) { return r->reg; }
+/* Everything below the peripherals at 0xE0000000 is RAM. */
+#define RCU_READ_LOCK_GUARD() ((void)0)
+static MemoryRegion *address_space_translate(AddressSpace *as, uint32_t addr, hwaddr *offset,
+                                             hwaddr *len, bool is_write, int attrs)
+{
+    static MemoryRegion ram = { 1 }, port;
+
+    return addr < 0xE0000000 ? &ram : &port;
+}
+static bool memory_region_is_ram(MemoryRegion *mr) { return mr->ram; }
 #define CPU(cpu) (&cpu_state)
 #define SUPERH_CPU(cpu) (cpu)
 #define cpu_env(cpu) (&(cpu)->env)
@@ -308,7 +318,7 @@ int main(void)
 """
 
 State = collections.namedtuple("State", "chcr pending dei wire_end")
-Link = collections.namedtuple("Link", "tx rx sent last stored wire_timer")
+Link = collections.namedtuple("Link", "tx rx sent last stored wire_timer reads")
 
 
 def between(src, start, end):
@@ -424,6 +434,14 @@ def ended(state):
 
 def on_wire(state):
     return state.chcr & (DE | TE) == DE and state.pending
+
+
+@pytest.mark.parametrize("source, reads", [(0x3C27A060, 1), (0xE8008014, 0x40)])
+def test_a_fixed_source_is_read_once_only_when_it_is_ram(display, source, reads):
+    """An auto-request channel 0 moves 0x40 longwords from a fixed source: a
+    fill from RAM, and every word from a data port."""
+    done, = display.run([f"w 0 {source:#x}", "w 4 0x3c100000", "w 8 0x40", "w 12 0x4411", "?"])
+    assert done.reads == reads and done.stored == 0x40 * 4
 
 
 def test_a_transmit_ends_once_when_its_words_are_off_the_wire(board):

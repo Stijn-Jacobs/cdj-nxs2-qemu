@@ -27,7 +27,7 @@ import time
 
 from . import chain, dsp_module, host, mixer_dsp, model, mods, sites, snapshot
 from .boot_deck import CODE_CACHE, _monsock, window_display
-from .chain import nonempty, say, warn_banner
+from .chain import ifset, nonempty, say, warn_banner
 from .layout import Layout
 from .rig import DEFAULT_GROUP, default_audiodev
 
@@ -76,7 +76,7 @@ def main_qemu(lay, env, m):
     qemu-system-sh4eb, in QEMU_EB_BUILD, and a ColdFire MAIN
     (MODEL_MAIN_ARCH=m68k) one of qemu-system-m68k, in QEMU_M68K_BUILD."""
     if lay.packaged:
-        return lay.qemu_binaries()[1 if m.main_is_eb else 0]
+        return lay.packaged_qemu(m.main_arch)
     if env.get("MAIN_QEMU"):
         return host.native(env["MAIN_QEMU"])
     if m.main_is_m68k:
@@ -224,6 +224,8 @@ def command(lay, m, env, n=1, main=None, extra=()):
     sr_seed_slot = found.sr_seed_slot()
     if sr_seed_slot is not None:
         env["CDJ_SR_SEED_SLOT"] = sr_seed_slot
+    for name, value in found.main_idle().items():
+        env[name] = ifset(env, name, value)
     if m.has_dsp_module:
         env.update(dsp_env(lay, m, env, found))
     if m.display_upd:
@@ -244,11 +246,13 @@ def command(lay, m, env, n=1, main=None, extra=()):
     # point_dir() keys a saved point by it.
     env["MAIN_IMAGE"] = host.native(image)
     machine = machine_option(folder, m) if m.boots_images else m.machine_arg
-    argv = [main_qemu(lay, env, m), "-M", machine, "-name", m.title if n == 1 else "%s %d" % (m.title, n)] + CODE_CACHE + boot + [
-            "-serial", "file:" + host.native(serial_log(lay, env, tag))]
+    argv = [main_qemu(lay, env, m), "-M", machine, "-name", m.title if n == 1 else "%s %d" % (m.title, n),
+            *CODE_CACHE, *boot, "-serial", "file:" + host.native(serial_log(lay, env, tag))]
     argv += ["-serial", "null"] * (m.serials - 1)
     if m.main_ram:
         argv += ["-m", m.main_ram]
+    if m.main_icount:
+        argv += ["-icount", m.main_icount]
     if m.has_stick:
         argv += ["-drive", "if=none,id=usbstk,file=%s,format=raw,snapshot=on" % host.native(stick_image(lay, env)),
                  "-device", "usb-storage,drive=usbstk,port=1"]
@@ -386,12 +390,12 @@ def start(m, env, dry, app_cmd=(), decks=1):
         with open(os.path.join(lay.tmp, "cdj-%s-dhcpd.log" % m.id), "wb") as log:
             dhcp = subprocess.Popen(host.python_argv() + [os.path.join(lay.scripts, "net", "dhcp_server.py"),
                                                           runs[0][1]["GROUP"]], stdout=log, stderr=subprocess.STDOUT)
-    qemus = [subprocess.Popen(argv, env=deck_env) for argv, deck_env in runs]
-    driver = subprocess.Popen(reach, env=runs[0][1]) if reach else None
     dsps = []
     for name, argv in dsp_runners:
         with open(os.path.join(lay.logs, "%s-%s.log" % (m.id, name)), "wb") as log:
             dsps.append(subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env))
+    qemus = [subprocess.Popen(argv, env=deck_env) for argv, deck_env in runs]
+    driver = subprocess.Popen(reach, env=runs[0][1]) if reach else None
     window = subprocess.Popen(app_cmd, env=runs[0][1]) if app_cmd else None
     try:
         while any(q.poll() is None for q in qemus) and not (window and window.poll() is not None):

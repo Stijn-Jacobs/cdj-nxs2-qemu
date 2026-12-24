@@ -10,7 +10,8 @@ MAIN_PROFILE = modelfw.main_profile('xdj1000mk2')
 
 # The firmware stores its own MAC with the same routine as the CDJ-2000NXS2, so
 # the NXS2's anchor finds this image's MAC buffer (launcher/sites.py).
-LAUNCHER = dict(own_mac=cdj2000nxs2.LAUNCHER['own_mac'])
+LAUNCHER = dict(own_mac=cdj2000nxs2.LAUNCHER['own_mac'],
+                main_idle=cdj2000nxs2.MAIN_IDLE)
 
 # The CDJ-2000NXS's DSP program, in this player's build.
 DSP_IDLE = cdj2000nxs.DSP_IDLE

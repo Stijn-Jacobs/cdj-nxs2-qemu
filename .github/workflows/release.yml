@@ -17,7 +17,13 @@
 # are built once, on Linux, and go into every package; the kernel's source
 # tarball, the one both arches are built from, is attached to the release
 # beside them.
+#
+# What goes into a release is built from nothing but the sources. A run by hand
+# that only keeps its archives may take two things from an earlier run, on any
+# branch: the guest kernels, when linux/kernel/ is the same, and on Linux the
+# compiler's results (ccache). clean=1 builds those from scratch too.
 name: release
+run-name: release (${{ inputs.platforms || 'all platforms' }}) ${{ github.event.release.tag_name || inputs.tag }}
 
 on:
   release:
@@ -32,9 +38,17 @@ on:
         description: "only these, comma-separated (empty: all four)"
         required: false
         default: ""
+      clean:
+        description: "1: take nothing from earlier runs, as for a release"
+        required: false
+        default: ""
 
 permissions:
   contents: write
+  actions: read
+
+env:
+  CLEAN: ${{ (github.event_name == 'release' || inputs.tag != '' || inputs.clean == '1') && '1' || '' }}
 
 jobs:
   # A job's own condition cannot see its matrix, so the platforms input
@@ -59,36 +73,50 @@ jobs:
           echo "include=$(jq -c --arg only "$ONLY" "$filter" <<< "$ALL")" >> "$GITHUB_OUTPUT"
 
   guest:
-    name: guest kernels and stand-ins
+    name: guest kernel and stand-in, ${{ matrix.arch }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    strategy:
+      matrix:
+        include:
+          - {arch: arm64, gcc: gcc-aarch64-linux-gnu}
+          - {arch: arm, gcc: gcc-arm-linux-gnueabihf}
+    env:
+      GUEST_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@v4.2.2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Cross compiler and zig
+      - id: name
+        env:
+          SOURCES: ${{ hashFiles('linux/kernel/VERSION', 'linux/kernel/build_kernel.sh', format('linux/kernel/{0}.config', matrix.arch)) }}
+        run: echo "artifact=guest-$GUEST_ARCH-$SOURCES" >> "$GITHUB_OUTPUT"
+      - id: earlier
+        if: env.CLEAN == ''
+        uses: ./.github/actions/earlier-artifact
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: extract/linux
+          token: ${{ github.token }}
+      - name: Cross compiler
+        if: steps.earlier.outputs.run == ''
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu gcc-arm-linux-gnueabihf flex bison bc
-          PYTHONPATH=. python3 -m launcher zig
-      - uses: actions/cache@v4.2.3
-        with:
-          path: ${{ runner.temp }}/linux
-          key: guest-${{ hashFiles('linux/kernel/**') }}
-          restore-keys: guest-
+          sudo apt-get install -y --no-install-recommends ${{ matrix.gcc }} flex bison bc
+      # An earlier run's kernel carries the stamp of its sources, so this
+      # builds only the stand-in beside it.
       - name: Build
         run: |
-          for arch in arm64 arm; do
-            GUEST_ARCH=$arch LINUX_BUILD="$RUNNER_TEMP/linux" bash build.sh linux
-          done
+          PYTHONPATH=. python3 -m launcher zig
+          LINUX_BUILD="$RUNNER_TEMP/linux" bash build.sh linux
       - uses: actions/upload-artifact@v4.6.2
         with:
-          name: guest
+          name: ${{ steps.name.outputs.artifact }}
           path: extract/linux
           if-no-files-found: error
       - name: Attach the kernel's source to the release
-        if: github.event_name == 'release' || inputs.tag != ''
+        if: matrix.arch == 'arm64' && (github.event_name == 'release' || inputs.tag != '')
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
@@ -123,7 +151,8 @@ jobs:
           install: mingw-w64-x86_64-python
       - uses: actions/download-artifact@v4.3.0
         with:
-          name: guest
+          pattern: guest-*
+          merge-multiple: true
           path: ${{ runner.temp }}/guest
       - name: Prerequisites, as setup.sh lists them
         run: |
@@ -136,12 +165,22 @@ jobs:
             macOS) [ -z "$pkgs" ] || brew install $pkgs ||
                      brew link --overwrite $(brew list --formula | grep '^python@') ;;
             Linux) sudo apt-get update
-                   sudo apt-get install -y --no-install-recommends $pkgs patchelf ;;
+                   sudo apt-get install -y --no-install-recommends $pkgs patchelf $([ -n "$CLEAN" ] || echo ccache) ;;
           esac
 
-      # QEMU's own sources and the build trees: a rebuild then compiles only
-      # what the board sources and patches touch.
+      # ccache keys a result on the compiler, its flags and the preprocessed
+      # source, so another branch's results are good here.
+      - id: ccache
+        if: runner.os == 'Linux' && env.CLEAN == ''
+        uses: ./.github/actions/earlier-artifact
+        with:
+          name: ccache-${{ matrix.name }}
+          path: ${{ runner.temp }}/ccache
+          token: ${{ github.token }}
+      # Elsewhere QEMU's own sources and the build trees, for the same branch:
+      # a rebuild then compiles only what the board sources and patches touch.
       - uses: actions/cache@v4.2.3
+        if: runner.os != 'Linux' && env.CLEAN == ''
         with:
           path: |
             qemu-src
@@ -156,6 +195,14 @@ jobs:
           # The QEMUs run on other people's CPUs: the runner's AVX-512, which
           # not every runner has, must not end up in them.
           CDJ_MARCH: ${{ runner.arch == 'X64' && 'x86-64-v2' || '' }}
+          # QEMU's decodetree.py writes its decoders in a Python set's order,
+          # which is another one each run: fixed, so that two builds of the
+          # same sources give the same QEMUs.
+          PYTHONHASHSEED: "0"
+          CDJ_CCACHE: ${{ runner.os == 'Linux' && env.CLEAN == '' && '1' || '0' }}
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_COMPILERCHECK: content
+          CCACHE_MAXSIZE: 1G
         run: |
           root="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")/build"
           suffix=""; [ "$RUNNER_OS" = Windows ] && suffix="-mingw"
@@ -163,7 +210,27 @@ jobs:
           export QEMU_VM_BUILD="$root/qemu-build$suffix-vm"
           export C66X_JIT_LIBDIR="$root/c6x" JOBS=4
           guest="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")/guest"
+          if [ "$CDJ_CCACHE" = 1 ]; then ccache --zero-stats; fi
           bash packaging/release.sh --out dist --cache "$root/downloads" --guest "$guest"
+
+      # Kept when this run compiled much that no earlier one had.
+      - name: ccache's results
+        id: compiled
+        if: runner.os == 'Linux' && env.CLEAN == ''
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+        run: |
+          ccache -s
+          misses="$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')"
+          echo "misses=${misses:-0}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4.6.2
+        if: steps.compiled.outputs.misses > 200
+        with:
+          name: ccache-${{ matrix.name }}
+          path: ${{ runner.temp }}/ccache
+          include-hidden-files: true
+          compression-level: 0
+          retention-days: 30
 
       - name: Check the archives once more
         run: |

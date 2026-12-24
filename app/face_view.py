@@ -29,7 +29,7 @@ import controls as C
 import face as F
 import gfx
 import jog_fl
-from face_art import ConsoleArt, make_face_art
+from face_art import make_console_art, make_face_art
 
 DETENT_DEG = 15
 # The on-jog display's playback point turns once in this many seconds of the
@@ -533,7 +533,8 @@ class ConsoleView:
     relay line to the player's panel port (`<tag><deck> <datagram>`), and a key
     lights while that deck's lamp frame has its LAMPS role on. A deck in
     jog_screens (deck number -> RfbClient) has its on-jog display drawn by
-    its own MCU, and the face shows that LCD whole. The interface to the
+    its own MCU, and the face shows that LCD whole, as it does the display
+    beside a deck (face.DeckScreen). The interface to the
     window is FaceDeckView's."""
 
     def __init__(self, face, number, tag, link, screen, on_hover, jog_screens=None):
@@ -576,10 +577,15 @@ class ConsoleView:
         self.jog_displays = [c for c in face.controls if c.shape == F.Shape.JOG and c.display]
         self.jog_step = {}              # name -> the (pointer step, lit indicators, picture) last shown, or None
         self.jog_pictures = {}          # name -> (sequence number, image) of the player's own picture
+        self.deck_screens = {}          # deck -> the change count of the picture shown on its own display
         self.jog_shown = []             # when each of the player's jog pictures went on screen
         # A screen jog's ring is its own layer, lit while the deck is up.
         self.jog_rings = [c for c in face.controls if c.shape == F.Shape.JOG and c.ring and c.display == "screen"]
         self.jog_ring_lit = {}          # name -> the (white, red) levels last shown
+        # A jog whose player says which segments under its hub are lit.
+        self.jog_lit = [c for c in face.controls if c.shape == F.Shape.JOG and (c.hub_rows or c.hub_segments)
+                        and hasattr(self.player, "jog_lights")]
+        self.jog_lights = {}            # layer name -> what it last showed, None while dark
         self.meter_seg = {}             # meter index -> the segment count last lit
         self.led_level = {}             # led index -> the level last shown
         self.shifts = [c for c in face.controls if c.action == "shift" and c.name in self.keys]
@@ -627,7 +633,7 @@ class ConsoleView:
 
     def rescale(self, scale, ratio):
         self.scale, self.ratio = scale, ratio
-        self.art = ConsoleArt(self.px, self.face, self.looks)
+        self.art = make_console_art(self.px, self.face, self.looks)
         self.body = gfx.surface(self.art.body())
         self.surf = self.body.copy()
         x0, y0, x1, y1 = [round(v * self.px) for v in self.face.lcd]
@@ -638,7 +644,9 @@ class ConsoleView:
         self.layers = {}
         self.pad_rgb = {}
         self.jog_step = {}
+        self.deck_screens = {}
         self.jog_ring_lit = {}
+        self.jog_lights = {}
         self.meter_seg = {}
         self.led_level = {}
         for c in self.face.controls:
@@ -758,6 +766,28 @@ class ConsoleView:
                 img, pos = self.art.ring_light_sprite(c, *lit)
                 self._set_layer(c.name + " ring", gfx.surface(img), pos)
 
+    def _jog_lights(self):
+        """The segments under a jog's hub and the ring round it, lit as the
+        player's own lamp frame says, each row a layer."""
+        for c in self.jog_lit:
+            st = self.link.state(f"{self.tag}{c.deck}")
+            rows, ring = self.player.jog_lights(st.pnl if st.live and st.pnl is not None else b"")
+            for i, (segments, color) in enumerate(rows):
+                self._jog_light(f"{c.name} row {i}", self.art.hub_row_sprite, c, i, segments, color, on=segments)
+            if c.light_ring:
+                self._jog_light(f"{c.name} light ring", self.art.light_ring_sprite, c, ring, on=any(ring))
+
+    def _jog_light(self, key, sprite, c, *args, on):
+        shown = args if on else None
+        if shown == self.jog_lights.get(key):
+            return
+        self.jog_lights[key] = shown
+        if on:
+            img, pos = sprite(c, *args)
+            self._set_layer(key, gfx.surface(img), pos)
+        else:
+            self._drop_layer(key)
+
     def _jog_centre(self):
         """The jog's centre display: its pointer at the playback position the
         deck sends its display, or where the player's lamp frame puts it, else
@@ -767,10 +797,10 @@ class ConsoleView:
         for c in self.jog_displays:
             st = self.link.state(f"{self.tag}{c.deck}")
             lit = frozenset(r for r in self.art.JOG_SCREEN_ROLES if st.lamp(r, self.player.LAMPS))
-            client = self._jog_client(c)
+            client = self._mcu_client(c.deck)
             if client:
                 c = replace(c, picture="panel")
-            picture = self._jog_lcd(c, client) if client else self._jog_picture(c, st)
+            picture = self._mcu_lcd(c.name, client) if client else self._jog_picture(c, st)
             # Until the deck is up, and on a display the player draws until its
             # first picture, the glass stays dark as on the unit.
             panel = c.picture == "panel"
@@ -795,10 +825,29 @@ class ConsoleView:
                     now = time.monotonic()
                     self.jog_shown = [t for t in self.jog_shown if now - t < 2.0] + [now]
 
-    def _jog_client(self, c):
-        """The LCD of the MCU that draws this jog's display, or None: without
-        one, or once it stopped, the face draws the display."""
-        client = self.jog_screens.get(c.deck)
+    def _deck_screens(self):
+        """The displays beside the decks, each its MCU's LCD fitted to its
+        glass. Before the chip has set the LCD up, QEMU sends a picture of
+        another size, which is not shown."""
+        for s in self.face.deck_screens:
+            client = self._mcu_client(s.deck)
+            changed, picture = (client and self._mcu_lcd(f"deck screen {s.deck}", client)) or (None, None)
+            if changed is not None and picture.size != s.size:
+                changed = None
+            if changed == self.deck_screens.get(s.deck):
+                continue
+            self.deck_screens[s.deck] = changed
+            if changed is None:
+                self._drop_layer(f"deck screen {s.deck}")
+                continue
+            x0, y0, x1, y1 = [round(v * self.px) for v in s.box]
+            img = picture.resize((x1 - x0, y1 - y0), Image.Resampling.BILINEAR)
+            self._set_layer(f"deck screen {s.deck}", gfx.surface(img), (x0, y0))
+
+    def _mcu_client(self, deck):
+        """The LCD a deck's MCU draws, or None: without one, or once it
+        stopped. A jog's display is then drawn by the face."""
+        client = self.jog_screens.get(deck)
         if client and not client.connected and time.monotonic() - client.down_since > JOG_LCD_GONE_S:
             return None
         return client
@@ -827,19 +876,20 @@ class ConsoleView:
         self.jog_pictures[c.name] = held
         return held[0], held[2]
 
-    def _jog_lcd(self, c, client):
-        """(when it last changed, PIL image) of the LCD a deck's MCU draws, or
+    def _mcu_lcd(self, name, client):
+        """(its change count, PIL image) of the LCD a deck's MCU draws, or
         None until it has drawn. Where the panel is mounted upside down in the
         platter the MCU draws its picture that way round."""
         with client.lock:
             if client.frame is None:
                 return None
-            changed = client.updates.last()
-            held = self.jog_pictures.get(c.name)
-            if held is None or held[0] != changed:
+            held = self.jog_pictures.get(name)
+            if held is None or client.dirty:
+                client.dirty = False
                 frame = client.frame
-                held = (changed, frame.transpose(Image.Transpose.ROTATE_180) if self.jog_lcd_turned else frame.copy())
-        self.jog_pictures[c.name] = held
+                picture = frame.transpose(Image.Transpose.ROTATE_180) if self.jog_lcd_turned else frame.copy()
+                held = (held[0] + 1 if held else 1, picture)
+        self.jog_pictures[name] = held
         return held
 
     def _meters(self):
@@ -880,7 +930,9 @@ class ConsoleView:
         self._light()
         self._colour_pads()
         self._jog_ring()
+        self._jog_lights()
         self._jog_centre()
+        self._deck_screens()
         self._meters()
         self._leds()
         frame = self.screen.take_frame()

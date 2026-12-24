@@ -299,6 +299,7 @@ def _step_dsp(tmp_path, model_id, **opts):
     s.model = model.load(model_id)
     s.lay.jit_cache = str(tmp_path / "c14gen")
     s.lay.root = s.lay.extract = str(tmp_path)
+    s._module_lacks = lambda: []
     return s
 
 
@@ -420,7 +421,7 @@ def test_start_app_for_an_older_deck_passes_the_app_through(tmp_path, monkeypatc
 def test_start_app_builds_the_older_decks_app_command(tmp_path, monkeypatch):
     lay = SimpleNamespace(emu=EMU, packaged=False, logs=str(tmp_path))
     m = model.load("cdj2000nxs")
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     monkeypatch.setattr(start, "_app_python", lambda lay, c: ["py"])
     monkeypatch.setattr(start.host, "pick_port_block", lambda want, n: want)
     monkeypatch.setattr(start.host, "pick_udp_port", lambda want: want)
@@ -452,7 +453,7 @@ def _rig_tree(tmp_path, monkeypatch, mid):
                           extract=str(tmp_path / "extract"), usb_image=str(tmp_path / "extract" / "usbmedia3.img"),
                           tmp=str(tmp_path))
     monkeypatch.setattr(start, "Layout", lambda: lay)
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     monkeypatch.setattr(start, "_app_python", lambda lay, c: ["py"])
     monkeypatch.setattr(start.host, "pick_port_block", lambda want, n: want)
 
@@ -502,3 +503,62 @@ def test_web_lan_binds_the_lan_address_with_a_key_in_the_url(tmp_path, monkeypat
 def test_web_lan_refuses_an_address_that_is_not_private(tmp_path, monkeypatch):
     monkeypatch.setattr(start.host, "lan_address", lambda: "8.8.8.8")
     assert _start_web(tmp_path, monkeypatch, ["--web", "lan"]) == (1, None)
+
+
+@pytest.mark.parametrize("packaged", [False, True])
+@pytest.mark.parametrize("asked, builds", [("", True), ("1", True), ("0", False)])
+def test_setup_builds_the_dsp_module_unless_told_not_to(tmp_path, monkeypatch, packaged, asked, builds):
+    s = _step_dsp(tmp_path, "xdj1000")
+    s.lay.packaged, s.con.interactive, built = packaged, False, []
+    monkeypatch.setenv("CDJ_BUILD_DSP", asked)
+    monkeypatch.setattr(s, "deck_ready", lambda: True)
+    monkeypatch.setattr(s, "_build_module", lambda: built.append(1))
+    s.step_dsp()
+    assert built == ([1] if builds else [])
+
+
+def test_setup_says_how_long_the_module_takes_and_asks_with_yes(tmp_path, monkeypatch, capsys):
+    s = _step_dsp(tmp_path, "xdj1000")
+    s.con.interactive, asked = True, []
+    monkeypatch.delenv("CDJ_BUILD_DSP", raising=False)
+    monkeypatch.setattr(s, "deck_ready", lambda: True)
+    monkeypatch.setattr(s.con, "ask", lambda q, default="": asked.append((q, default)) or "n")
+    s.step_dsp()
+    out = capsys.readouterr().out
+    assert asked == [("build it now? (y/n)", "y")]
+    assert "minutes on this PC" in out and "setup.sh --model xdj1000" in out
+
+
+def test_a_pc_that_cannot_build_the_module_is_told_in_one_line(tmp_path, monkeypatch, capsys):
+    s = _step_dsp(tmp_path, "xdj1000")
+    monkeypatch.delenv("CDJ_BUILD_DSP", raising=False)
+    monkeypatch.setattr(s, "deck_ready", lambda: True)
+    monkeypatch.setattr(s, "_module_lacks", lambda: ["needs gcc on PATH", "needs more memory"])
+    monkeypatch.setattr(s, "_build_module", lambda: pytest.fail("built"))
+    s.step_dsp()
+    lines = [line for line in capsys.readouterr().out.splitlines() if "cannot be built here" in line]
+    assert len(lines) == 1 and "needs gcc on PATH; needs more memory" in lines[0]
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_setup_goes_on_after_a_failed_or_stopped_build(tmp_path, monkeypatch, capsys, stopped):
+    s = _step_dsp(tmp_path, "xdj1000")
+    s.ts = "0"
+
+    def run_phase(*a, **kw):
+        if stopped:
+            raise KeyboardInterrupt
+        return False
+
+    monkeypatch.setattr(s.con, "run_phase", run_phase)
+    s._build_module()
+    assert "setup goes on without the module" in capsys.readouterr().out
+
+
+def test_the_module_build_needs_no_bash(tmp_path, monkeypatch):
+    s = _step_dsp(tmp_path, "xdj1000")
+    s.lay.packaged, s.ts, ran = True, "0", []
+    monkeypatch.setattr(host, "find_bash", lambda: pytest.fail("asked for bash"))
+    monkeypatch.setattr(s.con, "run_phase", lambda label, log, hint, cmd, **kw: ran.append((cmd, kw["env"]["CDJ_MODEL"])))
+    s._build_module()
+    assert ran == [([sys.executable, "-m", "launcher", "run", "dsp_build"], "xdj1000")]

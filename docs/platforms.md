@@ -12,9 +12,9 @@ firmware numbers.
 | [SH7763](#sh7763-family) | Renesas SH7763 / SH7764 (SH-4A) | CDJ-2000NXS, CDJ-2000, CDJ-900 | `deck` |
 | [SH7263](#sh7263-family) | Renesas SH7263 (SH-2A) | CDJ-850, CDJ-350 | `deck` |
 | [MCF5249](#mcf5249-family) | Freescale ColdFire MCF5249 (m68k) | CDJ-400 | `deck` |
-| [RK3399](#rk3399-family) | Rockchip RK3399 (arm64), Linux 4.4 | XDJ-AZ, CDJ-3000X, CDJ-3000, OPUS-QUAD; CDJ-1500X, on an RK3566 | `vm` |
+| [RK3399](#rk3399-family) | Rockchip RK3399 (arm64), Linux 4.4 | XDJ-AZ, CDJ-3000X, CDJ-3000, OPUS-QUAD; CDJ-1500X, OMNIS-DUO, both on an RK3566 | `vm` |
 | [AM335x](#am335x-family) | TI AM335x (Cortex-A8) | DJM-900NXS2 (a mixer; not listed yet) | `deck` |
-| [i.MX6](#imx6-family) | NXP i.MX6 (32-bit ARM), Linux 3.0.35 | XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3, XDJ-XZ, DJS-1000 | `vm` |
+| [i.MX6](#imx6-family) | NXP i.MX6 (32-bit ARM), Linux 3.0.35 | XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3, XDJ-XZ, DJS-1000, TORAIZ SP-16 | `vm` |
 
 How far each player runs is in the [status table](../README.md#supported-players).
 
@@ -80,7 +80,7 @@ the XDJ board, where MAIN draws the screen itself.
 The update is one file of S-record sections. MAIN runs in place from flash at
 0x08000000; on the NXS2 the update also carries the display processor's image
 and its resource and artwork archives. The NXS2 is the one `rig` player and the
-only one with MIDI controllers, [HID mode](hid-mode.md) and most of the
+only SH player with MIDI controllers, [HID mode](hid-mode.md) and most of the
 [mods](mods.md); the four XDJ-board players run as `deck` with a
 [DSP module](dsp-module.md) generated for their own DSP program.
 
@@ -121,7 +121,7 @@ whatever MAIN tells the panel to show.
 | part | job | here |
 |---|---|---|
 | Renesas SH7263 (SH-2A, big-endian) | MAIN, booting through Pioneer's own bootloader in the NOR flash | machines `cdj850`, `cdj350` on `qemu-system-sh4eb`; `hw/dj/boards/cdj850/`, its device models in `xc/` |
-| Freescale DSP56371 | audio DSP, fed PCM over SSI | the core in `hw/dj/common/dsp56300*.c` (shared with the CDJ-400; an x86_64 JIT for Linux and macOS in `dsp56300_jit_x64.h`), `boards/cdj850/dsp56371.c` |
+| Freescale DSP56371 | audio DSP, fed PCM over SSI | the core in `hw/dj/common/dsp56300*.c` (shared with the CDJ-400; an x86_64 JIT in `dsp56300_jit_x64.h`), `boards/cdj850/dsp56371.c` |
 | panel CPU (IC1007 on the CDJ-850, IC501 on the CDJ-350) | keys, jog, faders, the DATA and JOG fluorescent displays | `boards/cdj850/xc/panel_peer.c`; the CDJ-350's own in `hw/dj/boards/cdj350/panel.c` |
 
 The update is the flash image itself, not S-record sections: setup lays it
@@ -144,7 +144,7 @@ fluorescent display from the 114-byte frame MAIN sends it.
 | part | job | here |
 |---|---|---|
 | Freescale MCF5249 (ColdFire V2) | MAIN, booting from its 2 MB NOR flash | machine `cdj400` on `qemu-system-m68k` (`./build.sh m68k`), the `m5249` CPU in `patches/`; `hw/dj/boards/cdj400/mcf5249.c` |
-| Freescale DSP56371 | audio DSP, booted and commanded over SHI from MAIN's QSPI | the shared core in `hw/dj/common/dsp56300*.c`, with an x86_64 JIT for Linux and macOS (`dsp56300_jit_x64.h`); the CDJ-400's wiring in `boards/cdj400/dsp_shi.c` |
+| Freescale DSP56371 | audio DSP, booted and commanded over SHI from MAIN's QSPI | the shared core in `hw/dj/common/dsp56300*.c`, with an x86_64 JIT (`dsp56300_jit_x64.h`); the CDJ-400's wiring in `boards/cdj400/dsp_shi.c` |
 | Xilinx XC3S50 FPGA | the panel link and the 44.1 kHz audio FIFO into the DSP | `boards/cdj400/fpga.c` |
 | TransDimension TD242LP | USB OTG: the USB-A stick (host) and the rear USB-B port (device) | `boards/cdj400/td242lp.c`, the device side through `hw/dj/common/usbf_host.c` |
 | panel CPU (IC1100) | keys, jog, tempo slider, the VFD and the lamps | the FPGA's panel link; the app draws the VFD from the frame (`players/cdj400/vfd.py`) |
@@ -225,7 +225,9 @@ computer; on a slow one, `CDJ_MCU=0 ./start.sh --model xdjaz` starts without
 them, and the emulator then answers in their place. With four processor threads
 or fewer the player takes about twice as long to start with them. The
 OPUS-QUAD's two deck sections run the same microcontroller with its own
-firmware, the left one for decks 1 and 3, the right one for decks 2 and 4.
+firmware, the left one for decks 1 and 3, the right one for decks 2 and 4. Each
+also draws the small display above its jog wheel; with `CDJ_MCU=0` these stay
+dark.
 
 The XDJ-AZ is the first Linux player. Its whole system, root file system
 included, is an initramfs inside the kernel image of the update. The CDJ-3000X
@@ -235,6 +237,10 @@ The CDJ-3000's update carries two systems, one for its first boards (Renesas
 R-Car M3-W) and one for the later ones (RK3399); the emulator runs the second.
 The CDJ-1500X has a Rockchip RK3566 and Linux 4.19, but the same root file
 system and devices as the CDJ-3000X, so it runs in this family.
+
+The OMNIS-DUO is a two-deck all-in-one on the same RK3566 system. One
+sub-microcontroller reports both decks, the mixer and the battery, and the
+player mixes in software.
 
 <a id="imx6-family"></a>
 
@@ -257,6 +263,10 @@ The XDJ-XZ mixes on its DSP; the XDJ-RX3, XDJ-RX2, XDJ-RR and XDJ-RX mix in
 software from the faders and knobs their panel processors report, so their
 stand-in panel frames hold the channel faders and master up and the knobs at
 their centres (`linux/families/imx6-pdj/frames/`).
+
+The DJS-1000 and the TORAIZ SP-16 are samplers on the same family. The SP-16
+draws through X instead of DirectFB, and its update opens with the DJS-1000's
+key.
 
 The XDJ-RX3's and XDJ-XZ's jog displays have a microcontroller each (an i.MX
 RT1050), and these run their own firmware, from the same update, to draw the

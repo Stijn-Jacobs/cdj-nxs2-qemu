@@ -114,6 +114,13 @@ void c66x_watch_writes(c66x_core *c, uint32_t lo, uint32_t hi,
 /* Host code wrote guest memory the core maps (a DMA master, a loader): drop
  * decoded instructions there. Stores made by the core itself need no call. */
 void c66x_invalidate(c66x_core *c, uint32_t addr, uint32_t len);
+/* A range off the RAM map (c66x_unmap) whose bytes at host are up to date
+ * before cycle *due: an access before it is served from them, one from *due on
+ * goes to the bus, whose owner brings them up to date. It holds no code. One
+ * range; size 0 takes it away. Not for a core that skips a busy-wait (below)
+ * or records its bus: neither would see these accesses. */
+void c66x_map_synced(c66x_core *c, uint32_t base, uint32_t size, uint8_t *host,
+                     const uint64_t *due);
 
 /* Busy-wait skipping. The app has no IDLE instruction: its main loop (head
  * 0x80076F00) polls. Declare the head; when one complete head-to-head

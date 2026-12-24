@@ -10,14 +10,19 @@
 # loads it from there.
 #
 #   1 core      libc66x.so, which the generator plans against
-#   2 profile   the mixer chain runs with no module and writes its profile
+#   2 profile   the player runs headless with the mixer chain and no module, its
+#               decks playing (launcher/mixer_play.py, the model's
+#               MODEL_MIXER_PLAY_STEPS), and the DSP's runner writes the profile
 #   3 generate  hw/dj/c6x/tools/dsp_jitgen.py turns the profile into C
 #   4 PGO       an instrumented build, a second run with it for the counts,
 #               then the build that uses them
 #
 #   usage: scripts/build/build_mixer_dsp_module.sh [PROFILE_DIR[,PROFILE_DIR...]]
 #   env:   CDJ_MODEL=<id>   the player (needs MODEL_MIXER_DSP_GEN_ARGS)
-#          MIXER_PLAY=<cmd>  a command that runs the mixer chain with the decks
+#          CDJ_MIXER_DSP_RUNNER=<c6747run>  the DSP's runner (built beside the
+#                  DSP core without it)
+#          MIXER_PLAY=<cmd>  another command than launcher/mixer_play.py that
+#                  runs the mixer chain with the decks
 #                  playing (CDJ_MIXER_DSP=1, the player started as usual) for a
 #                  few seconds of DSP time and then ends it, so the runner
 #                  exits and writes its counts. It runs once to record the
@@ -54,13 +59,31 @@ PROF="${1:-$WORK/profile}"
 export MIXER_FX_TYPES="${MIXER_FX_TYPES:-0 1 2 3 4 5 6 7 8 9 10 11 12 13}"
 WIN=0
 case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) WIN=1 ;; esac
+if [ "$WIN" = 1 ] && [ -z "${MIXER_PLAY:-}" ]; then
+    echo "the mixer DSP's runner, c6747run, does not build on Windows: build the module on Linux" >&2
+    exit 2
+fi
 native() { if [ "$WIN" = 1 ]; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 stage() { printf '\n=== %s  (%s)\n' "$1" "$(date +%H:%M:%S)"; }
 die() { echo "FAILED $*"; exit 1; }
+play() {  # the play, once more if it failed: a slow host can miss a key press
+    bash -c "$MIXER_PLAY" || { echo "the play failed; once more"; bash -c "$MIXER_PLAY"; }
+}
 t0=$SECONDS
 
+targets=("$LIBDIR/libc66x.so")
+if [ -z "${MIXER_PLAY:-}" ] && [ -n "${MODEL_MIXER_PLAY_STEPS:-}" ]; then
+    export MIXER_PLAY_STEPS="$MODEL_MIXER_PLAY_STEPS"
+    if [ -z "${CDJ_MIXER_DSP_RUNNER:-}" ]; then
+        targets+=("$LIBDIR/c6747run")
+        CDJ_MIXER_DSP_RUNNER="$(native "$LIBDIR/c6747run")"
+        export CDJ_MIXER_DSP_RUNNER
+    fi
+    MIXER_PLAY="PYTHONPATH='$(native "$E")' python3 -m launcher.mixer_play"
+fi
+
 stage "1/4 the core library"
-make -C "$C6X" -j"$JOBS" "O=$LIBDIR" "$LIBDIR/libc66x.so" || die "the DSP core did not build"
+make -C "$C6X" -j"$JOBS" "O=$LIBDIR" "${targets[@]}" || die "the DSP core did not build"
 
 stage "2/4 profile"
 if [ $# -ge 1 ]; then
@@ -68,7 +91,7 @@ if [ $# -ge 1 ]; then
 else
     [ -n "${MIXER_PLAY:-}" ] || die "no profile given and no MIXER_PLAY to record one (see this script header)"
     rm -rf "$PROF" && mkdir -p "$PROF"
-    CDJ_MIXER_DSP_PROFILE="$(native "$PROF")" bash -c "$MIXER_PLAY" || die "the recording run failed"
+    CDJ_MIXER_DSP_PROFILE="$(native "$PROF")" play || die "the recording run failed"
 fi
 # Several profile folders, comma separated, add up their counts.
 PROF_NATIVE=""
@@ -105,7 +128,7 @@ rm -rf "$OBJ" && mkdir -p "$PGO_DIR"
 build_module "instrumented" -fprofile-generate -fprofile-update=single "-fprofile-dir=$(native "$PGO_DIR")" ||
     die "the instrumented build failed"
 [ -n "${MIXER_PLAY:-}" ] || die "the PGO counts need MIXER_PLAY, a run of the mixer chain with C66X_JIT set"
-C66X_JIT="$(native "$OBJ/m.so")" bash -c "$MIXER_PLAY" || die "the training run failed"
+C66X_JIT="$(native "$OBJ/m.so")" play || die "the training run failed"
 n="$(find "$PGO_DIR" -name '*.gcda' | wc -l)"
 [ "$n" -gt 0 ] || die "the training run wrote no profile counts"
 echo "  $n profile files"

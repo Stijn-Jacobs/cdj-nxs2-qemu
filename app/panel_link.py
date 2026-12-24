@@ -83,11 +83,14 @@ class PanelLink:
                 continue
             except OSError:
                 return
-            kind, _, payload = msg.decode("ascii", "replace").partition(" ")
-            page = panel_page(kind)
-            if page is None:
-                continue
-            try:
-                self.pages[page] = bytes.fromhex(payload.strip()), time.monotonic()
-            except ValueError:
-                continue
+            self._take(msg)
+
+    def _take(self, msg):
+        kind, _, payload = msg.decode("ascii", "replace").partition(" ")
+        page = panel_page(kind)
+        if page is None:
+            return
+        try:
+            self.pages[page] = bytes.fromhex(payload.strip()), time.monotonic()
+        except ValueError:
+            pass

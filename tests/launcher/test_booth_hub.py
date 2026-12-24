@@ -203,7 +203,7 @@ def test_the_window_holds_the_hub_to_what_the_dsp_has_answered(tmp_path):
         "--pairs", "1", "--frames", str(N), "--window", str(WINDOW), "--drain", "0.2"],))
     done.start()
     conn, _ = dsp_srv.accept()
-    seen = {"taken": 0, "worst": 0}
+    seen = {"taken": 0, "answered": 0, "worst": 0}
 
     def take():
         while seen["taken"] < N:
@@ -211,15 +211,14 @@ def test_the_window_holds_the_hub_to_what_the_dsp_has_answered(tmp_path):
             if not data:
                 break
             seen["taken"] += len(data) // 8
-            seen["worst"] = max(seen["worst"], seen["taken"] - answered)
+            seen["worst"] = max(seen["worst"], seen["taken"] - seen["answered"])
     taker = threading.Thread(target=take, daemon=True)
     taker.start()
-    answered = 0
     while seen["taken"] < N and taker.is_alive():
-        if answered < seen["taken"]:
+        if seen["answered"] < seen["taken"]:
             time.sleep(0.0003)
+            seen["answered"] += 1   # before the hub can act on it
             conn.sendall(b"\0" * 8)
-            answered += 1
         else:
             time.sleep(0.001)
     conn.close()

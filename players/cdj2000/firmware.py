@@ -2,17 +2,23 @@
 """What the CDJ-2000's mods share: the shape of its MAIN image (v4.33)."""
 from dsppatch import DspFunction, DspLoop
 import modelfw
+from sigpatch import Anchor
 
 from players.cdj2000nxs2 import firmware as cdj2000nxs2
 
 # MAIN is unpacked to DRAM at 0x04000000 and runs from there.
 MAIN_PROFILE = modelfw.main_profile('cdj2000')
 
+# MAIN's idle task on the SH7763 players: the CDJ-2000NXS2's loop with two
+# checks a pass, its head jsr @r11.
+MAIN_IDLE = Anchor(sig=[0x4B0B, 0x7D01, 0x016A, 0x21E9, 0x4C0B, 0x416A, 0x046A, 0x3DA6], index=0, literal=False)
+
 # The RTOS keeps SR in the same routine as on the CDJ-2000NXS2, and the
 # firmware stores its own MAC with the same routine, so the NXS2's anchors find
 # this image's slot and MAC buffer (launcher/sites.py).
 LAUNCHER = dict(sr_save_slot=cdj2000nxs2.LAUNCHER['sr_save_slot'],
-                own_mac=cdj2000nxs2.LAUNCHER['own_mac'])
+                own_mac=cdj2000nxs2.LAUNCHER['own_mac'],
+                main_idle=MAIN_IDLE)
 
 # The C6727's second image, which MAIN sends in 32 KiB chunks for the loader to
 # copy to SDRAM at 0x80000000, found by its first words, and in it the main

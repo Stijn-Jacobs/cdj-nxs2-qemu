@@ -59,10 +59,39 @@ def cygpath_tool():
 @functools.lru_cache(maxsize=None)
 def _cygpath(flag, path):
     try:
-        out = subprocess.run([cygpath_tool(), flag, path], capture_output=True, text=True, check=True).stdout
+        out = subprocess.run([cygpath_tool(), flag, path], capture_output=True, encoding="utf-8", check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return None
     return out.strip() or None
+
+
+def free_memory_mb():
+    """The memory a new process can still take, in MB; None when the system
+    does not say."""
+    try:
+        if is_windows():
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32)] + [
+                    (name, ctypes.c_uint64) for name in ("total", "free", "commit", "commit_free",
+                                                         "virtual", "virtual_free", "extended")]
+
+            status = Status()
+            status.length = ctypes.sizeof(status)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return None
+            # The commit limit can run out before the physical memory does.
+            return min(status.free, status.commit_free) >> 20
+        if kind() == MACOS:
+            # macOS keeps most of its memory in caches it gives back, so its
+            # count of free pages says little: half of what it has.
+            r = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True)
+            return int(r.stdout) >> 21
+        with open("/proc/meminfo") as f:
+            return int(re.search(r"^MemAvailable:\s*(\d+)", f.read(), re.MULTILINE).group(1)) >> 10
+    except (OSError, ValueError, AttributeError):
+        return None
 
 
 def read_text(path):

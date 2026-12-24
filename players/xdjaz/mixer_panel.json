@@ -79,21 +79,51 @@
       "endpoint": "faders",
       "size": 8,
       "send": {
-        "every": 0.01
+        "every": 0.04,
+        "refresh": 0.5
       },
       "fill": [
         {
           "op": "copy",
           "at": 0,
           "from": 10,
-          "len": 6
+          "len": 4
         },
         {
-          "op": "bits",
+          "op": "low10",
+          "at": 4,
+          "shift": 6,
+          "from": 10
+        },
+        {
+          "op": "low10",
+          "at": 4,
+          "shift": 4,
+          "from": 11
+        },
+        {
+          "op": "low10",
+          "at": 4,
+          "shift": 2,
+          "from": 12
+        },
+        {
+          "op": "low10",
+          "at": 4,
+          "shift": 0,
+          "from": 13
+        },
+        {
+          "op": "copy",
+          "at": 5,
+          "from": 15,
+          "len": 1
+        },
+        {
+          "op": "low10",
           "at": 6,
-          "from": 16,
-          "mask": 3,
-          "shift": 6
+          "shift": 6,
+          "from": 15
         },
         {
           "op": "checksum",
@@ -106,7 +136,7 @@
           "size": 1
         }
       ],
-      "about": "Fader board serial frame: faders 1-4 and the crossfader, byte 6 the crossfader's top bits, byte 7 the inverted end-around-carry sum of bytes 0-6."
+      "about": "Fader board serial frame: faders 1-4 and the crossfader, byte 4 and byte 6 their low bits (made from the top eight, as the controls set no others: with the sharp crossfader curve the mixer cuts a side only at the very end of the travel, 0 or 1023), byte 7 the inverted end-around-carry sum of bytes 0-6. The MCU takes as few as 20 of them a second on a busy host; at the board's own rate they pile up in the link and a fader moved then reaches the MCU many seconds late, so an unchanged frame is not repeated at that rate."
     }
   ],
   "level_keys": [

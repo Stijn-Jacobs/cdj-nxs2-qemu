@@ -1,8 +1,12 @@
 {
  "checks": ["start", "load", "playhead", "sound", "functions", "app"],
+ "key_bits": {
+  "hot_cue_a": "0x10:0x20",
+  "memory": "0x12:0x02"},
  "regions": {
   "tempo": [320, 150, 420, 190],
-  "track": [45, 148, 80, 186]
+  "track": [45, 148, 80, 186],
+  "cuemarks": [30, 186, 446, 196]
  },
  "app": [
   {"name": "LOOP lamps steady", "expect": ["lit:LOOP IN", "lit:LOOP OUT"]},
@@ -24,6 +28,11 @@
   {"name": "jog play", "press": "play_pause", "expect": ["moves"]},
   {"name": "track next", "press": "track_fwd", "expect": ["changes:track"], "mark": "next"},
   {"name": "plays on", "expect": ["moves"], "move_px": 6},
-  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]}
+  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]},
+  {"name": "hot cue pause", "press": "play_pause", "expect": ["stops"]},
+  {"name": "hot cue A set", "press": ["memory", "hot_cue_a", "memory"], "expect": ["changes:cuemarks"], "mark": "hotcue"},
+  {"name": "play from hot cue", "press": "play_pause", "expect": ["moves"], "move_px": 14},
+  {"name": "hot cue A recall", "press": "hot_cue_a", "expect": ["back", "near:hotcue"], "back_px": 8, "near_px": 8},
+  {"name": "plays on from hot cue", "expect": ["moves"], "move_px": 6}
  ]
 }

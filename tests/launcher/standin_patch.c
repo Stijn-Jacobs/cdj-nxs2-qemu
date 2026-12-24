@@ -5,7 +5,8 @@
  *   standin_patch <word before> <word at> <row args...>
  *
  * puts the two words on a page of their own, runs one patch row with at= the
- * second word and the args given, and prints the word at the site after it.
+ * second word and the args given, and prints the word at the site after it,
+ * and those a run of new= words wrote behind it.
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -66,6 +67,10 @@ int main(int argc, char **argv)
         n += snprintf(row->args + n, sizeof(row->args) - n, " %s", argv[i]);
     }
     standin_patch_all();
-    printf("%#x\n", page[1]);
+    printf("%#x", page[1]);
+    for (uint32_t *p = &page[2]; *p; p++) {
+        printf(" %#x", *p);
+    }
+    printf("\n");
     return 0;
 }

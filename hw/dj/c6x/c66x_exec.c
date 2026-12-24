@@ -43,10 +43,17 @@ static inline uint32_t f2u(float f) { uint32_t v; memcpy(&v, &f, 4); return v; }
 static inline double u2d(uint64_t v) { double d; memcpy(&d, &v, 8); return d; }
 static inline uint64_t d2u(double d) { uint64_t v; memcpy(&v, &d, 8); return v; }
 
+/* What a value past the 32-bit range, an infinity or a NaN converts to: the
+ * largest integer of its sign (SPRUGH7 4.140's examples have +NaN as 7FFFFFFFh). */
+static int32_t f_sat_i32(double x)
+{
+    return signbit(x) ? INT32_MIN : INT32_MAX;
+}
+
 static int32_t f_to_i32(double x, int mode_trunc, int rm)
 {
     if (x != x || x >= 2147483648.0 || x < -2147483648.0)
-        return (int32_t)0x80000000;
+        return f_sat_i32(x);
     if (mode_trunc)
         return (int32_t)x;
     double r;
@@ -57,7 +64,7 @@ static int32_t f_to_i32(double x, int mode_trunc, int rm)
     default: r = nearbyint(x); break;
     }
     if (r >= 2147483648.0 || r < -2147483648.0)
-        return (int32_t)0x80000000;
+        return f_sat_i32(x);
     return (int32_t)r;
 }
 

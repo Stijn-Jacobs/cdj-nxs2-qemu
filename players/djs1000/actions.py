@@ -19,18 +19,20 @@ touch lands at screen x = (940 - raw x) * 720/868 + 40, y = (raw y - 87) *
 the screen, to the pixel. So the 24 pixels at the left, 10 at the top, 21 at
 the right and 30 at the bottom take no touch. The panel row puts the window's
 mouse there (touch=), so a panel line on those bytes lasts no longer than one
-frame. The firmware names none of the button ids, so a key's name is what
-pressing its bit did on the VM: CONFIRMED where the screen it opened is
-titled with the key's name, GUESS where the effect only suggests the key.
+frame. The touch strip is not in the frame: the player reads it from a port of
+its own. The button ids' names are those of the player's test page (0x58274c),
+in the ids' order. CONFIRMED is a key whose bit was pressed on the VM and
+opened the screen titled with its name, DECODED one known by its id.
 
 The player answers on the same port: a 128-byte lamp frame (LAMPS and
 RGB_LAMPS below, logged by the panel row's lamps= token). Byte 0 is 2; bytes
 0x01-0x30 are the sixteen pads' colours, three bytes each; 0x31-0x60 the sixteen
-step keys' colours, three bytes each; 0x61-0x6c flags; the CRC is at 0x7c. A
-mode key's lamp is two bits and lit while its high bit is clear.
+step keys' colours, three bytes each; 0x61-0x6b two bits a lamp; the CRC is at
+0x7c.
 """
 
-from cdj_actions import CONFIRMED, DECODED, GUESS, FrameEncoder, FrameKey, FramePad, FrameSlider, pad_rgb, resolver  # noqa: F401
+from cdj_actions import (CONFIRMED, DECODED, FrameEncoder, FrameKey, FramePad, FrameSlider, frame_bits,  # noqa: F401
+                         pad_rgb, resolver)
 
 # The keyboard's rows (cdj_actions.KEYS's form) for the keys bound here.
 KEYS = [
@@ -64,9 +66,9 @@ ACTIONS = {a.name: a for a in [
     FrameKey("live_sampling", "p0x05", 0x40, CONFIRMED),
     FrameKey("performance_fx", "p0x05", 0x80, CONFIRMED),
     # Moves the BROWSE cursor up to the folder it is in.
-    FrameKey("back", "p0x01", 0x04, GUESS),
+    FrameKey("back", "p0x01", 0x04, DECODED),
     # Leaves BROWSE for the track pads (HOME).
-    FrameKey("home", "p0x01", 0x08, GUESS),
+    FrameKey("home", "p0x01", 0x08, DECODED),
     FrameKey("slice", "p0x01", 0x40, CONFIRMED),
     FrameKey("scale", "p0x01", 0x80, CONFIRMED),
     # The TEMPO slider: the panel parser hands the words at 0x56 and 0x58 to
@@ -82,16 +84,17 @@ ACTIONS = {a.name: a for a in [
     FrameKey("tempo_range", "p0x06", 0x10, CONFIRMED),
     # Sets TEMPO to 0.00 % and back, and lights the lamp beside it.
     FrameKey("tempo_reset", "p0x06", 0x08, CONFIRMED),
-    # 'No LINKED Players found': the key that syncs to a linked player.
-    FrameKey("sync", "p0x06", 0x40, GUESS),
-    # The pattern's transport, bits 0-3 of byte 2 top to bottom: REC, STOP/GATE
-    # and PLAY each move a lamp (SHIFT, bit 0, moves none and stays unwired).
-    FrameKey("rec", "p0x02", 0x02, DECODED),
-    FrameKey("stop", "p0x02", 0x04, DECODED),
-    # The sound modes: each key lights its lamp in the one group. HOT SLICE
-    # and MUTE are known from their lamp alone, SLICE and SCALE by name.
+    # Without a linked player MASTER only shows 'No LINKED Players found'.
+    *frame_bits("p0x06", [(None, None), ("nudge_plus", DECODED), ("nudge_minus", DECODED), (None, None), (None, None),
+                          ("sync", DECODED), ("master", DECODED), ("fx_on", DECODED)]),
+    FrameKey("usb_stop", "p0x01", 0x01, DECODED),
+    FrameKey("mute", "p0x01", 0x10, DECODED),
     FrameKey("hot_slice", "p0x01", 0x20, DECODED),
-    FrameKey("mute", "p0x02", 0x10, DECODED),
+    # HOLD and MODE are the touch strip's.
+    *frame_bits("p0x02", [("shift", DECODED), ("rec", DECODED), ("stop", DECODED), (None, None), ("hold", DECODED),
+                          ("mode", DECODED), ("scene", DECODED), ("pattern", DECODED)]),
+    *frame_bits("p0x05", [(f"bar_{n}", DECODED) for n in range(1, 5)]),
+    FrameSlider("fx_level_depth", "p0x5a", DECODED),
     # The sixteen pads: a press of both sensor words selects the track.
     *[FramePad(f"pad_{n}", f"p0x{0x14 + 2 * n:02x}", f"p0x{0x34 + 2 * n:02x}", (PRESS, PRESS), CONFIRMED)
       for n in range(1, 17)],
@@ -101,13 +104,27 @@ ACTIONS = {a.name: a for a in [
 ]}
 
 
-# The lamp frame the player sends back (the panel row's lamps= block). A
-# negative mask is a lamp lit while those bits are clear: the mode lamps are
-# two-bit fields of byte 0x65 and 0x66, the high bit low for the lit key.
+# The lamp frame the player sends back (the panel row's lamps= block), built at
+# 0x553a00. A lamp's two bits are 0 off, 1 lit and 3 its dim backlight.
+def _lamps(byte, *names):
+    """The lamps of one byte, from bits 1:0 up; None is a lamp not on the face."""
+    return {name: [(byte, 1 << 2 * i), (byte, -(2 << 2 * i))] for i, name in enumerate(names) if name}
+
+
+# The strip's bars count from the bottom. Bits 5:2 of 0x69 are two lamps whose
+# names were not found; the player never lights the first.
 LAMPS = {
-    "mute": (0x65, -0x02), "hot_slice": (0x65, -0x08), "slice": (0x65, -0x20), "scale": (0x65, -0x80),
-    "rec": (0x66, -0x20), "stop": (0x66, -0x08),
-    "tempo_reset": (0x68, 0x40),
+    **_lamps(0x61, *(f"bar_{n}_playing" for n in range(1, 5))),
+    **_lamps(0x62, *(f"bar_{n}" for n in range(1, 5))),
+    **_lamps(0x63, *(f"strip_{n}" for n in range(1, 5))),
+    **_lamps(0x64, *(f"strip_{n}" for n in range(5, 9))),
+    **_lamps(0x65, "hold", "hot_slice", "slice", "scale"),
+    **_lamps(0x66, "mute", "stop", "rec"),
+    **_lamps(0x67, "strip_pitch", "strip_repeat", "strip_user1", "strip_user2"),
+    **_lamps(0x68, "play", "pattern", "scene", "tempo_reset"),
+    **_lamps(0x69, "usb_stop", None, None, "fx_on"),
+    **_lamps(0x6A, "sync", "master", "nudge", "project"),
+    **_lamps(0x6B, "live_sampling", "performance_fx"),
 }
 
 # Pads and steps carry a colour of three bytes each, red first.

@@ -1,7 +1,9 @@
 # Checks the mods a push added or edited: each one is switched on in a player
 # it is made for, which then has to start, load a track, move its playhead and
 # play with sound, and work the steps the mod lists in mods/<mod>/check.json
-# (the release check's own checks, with the mod's knobs on).
+# (the release check's own checks, with the mod's knobs on). A step judges the
+# screen, or what the deck sends on its network and USB ports ("sends"); a
+# check holds only if it fails on the stock player (release_check --mod-off).
 #
 # Which mods: the plan job diffs the push (before..after) against mods/<mod>/.
 # A change to the shared patch tools (mods/*.py), the mod registry or the check
@@ -29,6 +31,7 @@ on:
       - "launcher/deck.py"
       - "launcher/rig.py"
       - "launcher/sites.py"
+      - "launcher/wire.py"
       - ".github/workflows/mod-check.yml"
       - ".github/actions/**"
   workflow_dispatch:
@@ -99,6 +102,9 @@ jobs:
     name: ${{ matrix.pair.mod }} on ${{ matrix.pair.player }}
     runs-on: ubuntu-22.04
     timeout-minutes: 120
+    env:
+      # setup builds the DSP module unless told not to; the check does without.
+      CDJ_BUILD_DSP: "0"
     strategy:
       fail-fast: false
       max-parallel: 20
@@ -113,6 +119,14 @@ jobs:
       - uses: ./.github/actions/setup-player
         with:
           player: ${{ matrix.pair.player }}
+      # A mod whose check needs data the test stick lacks has a stick.py that
+      # adds it to the export; the player is then set up on that stick.
+      - name: The mod's stick
+        run: |
+          [ -f "mods/${{ matrix.pair.mod }}/stick.py" ] || exit 0
+          "$PY" "mods/${{ matrix.pair.mod }}/stick.py" "$RUNNER_TEMP/export/device"
+          "$PY" -m launcher setup --model "${{ matrix.pair.player }}" \
+            --firmware "$(cat "$RUNNER_TEMP/update.path")" --music "$RUNNER_TEMP/export/device"
       - name: Check the mod
         run: |
           mkdir -p "$RUNNER_TEMP/out"

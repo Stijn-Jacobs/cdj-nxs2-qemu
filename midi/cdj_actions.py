@@ -152,6 +152,12 @@ class Platter:
     counter, which must move by >= 42 per 30 firmware passes before the bend
     engages (2000 pulses/s was measured to be enough).
 
+    A board whose jog differs says so in its face.json, `jog.counter`:
+    `counts_per_rev` the counter's steps for one turn of the platter,
+    `mov_mask` / `fwd_mask` the bits for "moving" and "forward" in the byte of
+    `bits_off` (fwd_mask 0: no direction bit, the counter's delta carries the
+    direction). The CDJ-400's jog is like that.
+
     The NXS2's panel link counts the position itself, one count per period
     while JogMov is set and in the direction of the newest bits datagram, so
     there the counter sent here is not reported; the other decks still take it.
@@ -160,12 +166,17 @@ class Platter:
     POS = 0x08
     PERIOD = 0x0A
     NOMINAL_PERIOD = 27778 / 100
+    NOMINAL_TURNS_S = 100 / 3 / 60
     WINDOW_S = 0.08
     STOP_S = 0.1
 
     def __init__(self, nominal_tps=160.0, pulses_per_tick=48, pos_off=POS, period_off=PERIOD,
                  bits_off=JogAction.OFF, touch_off=JogAction.OFF, touch_mask=JogAction.TOUCH,
-                 nominal_period=NOMINAL_PERIOD):
+                 nominal_period=NOMINAL_PERIOD, mov_mask=JogAction.MOV, fwd_mask=JogAction.ROUND_FWD,
+                 counts_per_rev=None):
+        if counts_per_rev:
+            pulses_per_tick = 1
+            nominal_tps = counts_per_rev * self.NOMINAL_TURNS_S
         self.nominal_tps = nominal_tps
         self.pulses_per_tick = pulses_per_tick
         self.pos_off = pos_off
@@ -173,6 +184,7 @@ class Platter:
         self.bits_off = bits_off
         self.touch_key = KeyAction("jog_touch", touch_off, touch_mask, CONFIRMED)
         self.nominal_period = nominal_period
+        self.mov_mask, self.fwd_mask = mov_mask, fwd_mask
         self.count = 0
         self.ticks = []            # (time, delta) inside WINDOW_S
         self.moving = False
@@ -204,7 +216,7 @@ class Platter:
         period = int(round(self.nominal_period * self.nominal_tps / max(rate, 1e-3)))
         period = max(1, min(0xFFFE, period))
         self.last_rate, self.last_period = rate, period
-        bits = JogAction.MOV | (JogAction.ROUND_FWD if net >= 0 else 0)
+        bits = self.mov_mask | (self.fwd_mask if net >= 0 else 0)
         return [f"0x{self.pos_off:02x}:{self.count >> 8}:0:lvl",
                 f"0x{self.pos_off + 1:02x}:{self.count & 0xFF}:0:lvl",
                 f"0x{self.period_off:02x}:{period >> 8}:0:lvl",
@@ -413,16 +425,15 @@ class FramePlatter(Platter):
     33 1/3 rpm and `stopped` none turning) and a direction bit (`direction`,
     (field, mask), set = forward, or set = reverse with `set_is_reverse`), and
     where the player reads one, a touch bit (`touch`, (field, mask), set while a
-    hand is on the top plate). The controller reports ticks, so the tick
-    rate `nominal_tps` counts as 33 1/3 rpm and each tick moves the counter by
-    the matching share of a turn.
+    hand is on the top plate). `big_endian` words are high byte first. The
+    controller reports ticks, so the tick rate `nominal_tps` counts as 33 1/3
+    rpm and each tick moves the counter by the matching share of a turn.
     """
 
-    NOMINAL_TURNS_S = 100 / 3 / 60
-
     def __init__(self, nominal_tps, position, period, direction, counts_per_turn, nominal_period, stopped=0xFFFF,
-                 set_is_reverse=False, touch=None):
+                 set_is_reverse=False, touch=None, big_endian=False):
         super().__init__(nominal_tps)
+        self.word = "w16be" if big_endian else "w16"
         self.touch_key = FrameKey("jog_touch", *touch, CONFIRMED) if touch else None
         self.position_field, self.period_field = position, period
         self.direction_field, self.forward = direction
@@ -447,14 +458,14 @@ class FramePlatter(Platter):
             if not self.moving:
                 return []
             self.moving = False
-            return [f"{self.period_field}:{self.stopped}:w16", self.direction(True)]
+            return [f"{self.period_field}:{self.stopped}:{self.word}", self.direction(True)]
         self.moving = True
         net, rate = motion
         period = int(round(self.nominal_period * self.nominal_tps / max(rate, 1e-3)))
         period = max(1, min(self.stopped - 1, period))
         self.last_rate, self.last_period = rate, period
-        return [f"{self.position_field}:{int(self.position) & 0xFFFF}:w16",
-                f"{self.period_field}:{period}:w16",
+        return [f"{self.position_field}:{int(self.position) & 0xFFFF}:{self.word}",
+                f"{self.period_field}:{period}:{self.word}",
                 self.direction(net >= 0)]
 
 
@@ -476,10 +487,11 @@ class FrameJog(JogAction):
         platter = self.platter()
         speed = 2 if hard else 1
         step = round(lay["counts_per_turn"] * FramePlatter.NOMINAL_TURNS_S * tick_ms / 1000) * speed
-        return ([f"{lay['position']}:{step * direction}:add16",
-                 f"{lay['period']}:{round(lay['nominal_period'] / speed)}:w16",
+        add = platter.word.replace("w16", "add16")
+        return ([f"{lay['position']}:{step * direction}:{add}",
+                 f"{lay['period']}:{round(lay['nominal_period'] / speed)}:{platter.word}",
                  platter.direction(direction > 0)],
-                [f"{lay['period']}:0xffff:w16", platter.direction(True)])
+                [f"{lay['period']}:0xffff:{platter.word}", platter.direction(True)])
 
 
 def player_actions(model):

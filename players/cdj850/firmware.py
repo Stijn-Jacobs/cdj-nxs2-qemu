@@ -2,7 +2,7 @@
 """What the CDJ-850's mods share: the shape of its MAIN and DSP images (v1.13)."""
 from dsppatch import DspShiProfile
 import modelfw
-from sigpatch import Cave
+from sigpatch import Anchor, Cave
 
 # Firmware 1.13 addresses a mod is likely to need (MAIN image, load 0x0C000000).
 # Player and transport state, bytes unless noted:
@@ -37,6 +37,11 @@ MAIN_PROFILE = modelfw.main_profile('cdj850', cave=Cave(
               b'show mutex info'),
     end=b'show message buffer info',
     sha256='891c18aac15fe3179e6b6f72df866a24c9bdb443359cfdd63fe2465e0ee6bba8'))
+
+# MAIN's idle task: it calls a scan of the kernel's state until the scan returns
+# an error to print. The machine runs the loop's head, the call, as a halt until
+# the next interrupt.
+LAUNCHER = dict(main_idle=Anchor(sig=[0xB013, 0x0009, 0x2008, 0x8DFB, 0x6203, 0x66E2, 0x3620, 0x89F7], index=0, literal=False))
 
 # The DSP56371 program MAIN uploads over SHI as four contiguous big-endian
 # segments (0x0C155B28..0x0C1593A1, 0x3879 bytes). Segments 1-3 are stage

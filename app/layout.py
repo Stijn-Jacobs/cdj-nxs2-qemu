@@ -67,6 +67,8 @@ class Key:
     keycap: str = ""                    # the host key that presses it too
     legend: str = ""                    # "box": its label printed in an outline on it
     thumb: tuple = ()                   # a slide switch: (stop, stops)
+    top: tuple = ()                     # a flush key's own colour, where it is not the panel's
+    arch: tuple = ()                    # an arched key's circles: (cx, cy, inner r, outer r)
 
     def bounds(self):
         if self.box:

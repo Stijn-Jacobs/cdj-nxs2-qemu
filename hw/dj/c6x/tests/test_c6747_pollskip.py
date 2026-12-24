@@ -12,6 +12,8 @@ import tempfile
 from pathlib import Path
 
 RUN_CYCLES = 3000000
+# The signature the models carry as MODEL_MIXER_DSP_POLL_SIGS.
+SIGNATURE = '0x64:4=0x02280fd8,8=0x002c89f8'
 
 
 def main():
@@ -32,15 +34,23 @@ def main():
             if offset:
                 image = Path(directory) / 'image.bin'
                 image.write_bytes(Path(path).read_bytes()[int(offset, 0):])
-            run = subprocess.run([str(out_dir / 'c6747run'), '-c', str(RUN_CYCLES), '-pollskip', str(image)],
-                                 capture_output=True, text=True, errors='replace', timeout=120)
-            found = re.search(r'main loop 0x([0-9a-f]+)', run.stdout)
-            if 'no single main loop' in run.stderr or not found:
-                failures.append('%s: no loop found' % entry)
-            elif int(found.group(1), 16) != int(loop, 0):
-                failures.append('%s: loop at 0x%s' % (entry, found.group(1)))
-            else:
-                print('%s: loop at 0x%s' % (path, found.group(1)))
+            for extra in ([], ['-pollsig', SIGNATURE], ['-pollsig', '0x64:4=0x12345678']):
+                run = subprocess.run([str(out_dir / 'c6747run'), '-c', str(RUN_CYCLES), '-pollskip'] + extra + [str(image)],
+                                     capture_output=True, text=True, errors='replace', timeout=120)
+                found = re.search(r'main loop 0x([0-9a-f]+)', run.stdout)
+                if extra[1:] == ['0x64:4=0x12345678']:
+                    # A signature the program does not have replaces the built-in one.
+                    if found:
+                        failures.append('%s: a foreign -pollsig still found a loop' % entry)
+                elif 'no single main loop' in run.stderr or not found:
+                    failures.append('%s: no loop found with %s' % (entry, extra))
+                elif int(found.group(1), 16) != int(loop, 0):
+                    failures.append('%s: loop at 0x%s' % (entry, found.group(1)))
+                else:
+                    print('%s %s: loop at 0x%s' % (path, ' '.join(extra), found.group(1)))
+        bad = subprocess.run([str(out_dir / 'c6747run'), '-pollsig', 'nonsense'], capture_output=True, text=True)
+        if bad.returncode != 2:
+            failures.append('-pollsig nonsense exits %d, not 2' % bad.returncode)
     for f in failures:
         print('FAIL', f)
     if failures:

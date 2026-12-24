@@ -2,8 +2,9 @@
   "about": "What the XDJ-XZ mixer MCU's PANELM sends it: a 0x60-byte frame for each exchange the MCU clocks as master of their serial link, every 2 ms, 36 10-bit big-endian knob words at 0, key and selector bytes at 0x48-0x5B, a big-endian CRC-16/X-25 at 0x5C. The controls frame the stand-in forwards holds each knob as an 8-bit level at its word number, and the key bytes at their own offsets. The MCU's own inputs, which this link does not carry, are `inputs`: its local converter (channel 0 the crossfader, 1-4 the channel faders) and its BROWSE encoder (timer channel 2, which the firmware reads negated), and the browse section's keys (LOAD, BACK, BROWSE, USB, the encoder push), three resistor ladders on converter channels 5-7 that the firmware reads through its table 0xFFF85988 (reading >> 2: 0-16, 17-47, 48-78, 79-113, 114-152, 153-191 the positions 1-6, 192 and up none; channel 7 position 2 is no key). The controls hold those keys at 43-46 as the MCU's answer carries them to the player at 0x10-0x13: LOAD 1 is 45 bit 4, LOAD 2 45 bit 5, BACK 45 bit 0, BROWSE 46 bit 0, USB 46 bit 6, the encoder push 43 bit 0. The MCU answers with its lamps in the same 0x60-byte exchange: lamp bytes 0-0x17, a big-endian CRC-16/X-25 at 0x18.",
   "controls": 92,
   "initial": [
-    {"op": "literal", "at": 0, "hex": "808080808080808080808080808080808080808080808080808080808080808080808080"},
-    {"op": "literal", "at": 36, "hex": "80ffffffff"}
+    {"op": "literal", "at": 0, "hex": "8080808080808080808080808080808080808080808080808080808080808080ff808080"},
+    {"op": "literal", "at": 36, "hex": "80ffffffff"},
+    {"op": "literal", "at": 74, "hex": "020f"}
   ],
   "inputs": [
     {"name": "crossfader", "pin": "adc.0", "kind": "reading", "from": 36, "shift": 2},

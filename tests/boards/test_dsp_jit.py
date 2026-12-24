@@ -28,7 +28,6 @@ import os
 import platform
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -43,8 +42,8 @@ CDJ400_MAIN_BASE = 0x31000000
 CDJ400_SEGMENTS = ((0x3108DC88, 33), (0x3108DCAC, 270), (0x3108DDBC, 2694), (0x3108E844, 11145))
 
 pytestmark = pytest.mark.skipif(
-    platform.machine() not in ("x86_64", "AMD64") or sys.platform == "win32",
-    reason="the JIT is built for x86-64 hosts other than Windows")
+    platform.machine() not in ("x86_64", "AMD64"),
+    reason="the JIT is built for x86-64 hosts")
 
 COMMON = r"""
 #ifndef CDJ_DSP_TEST_STUBS_H
@@ -133,6 +132,15 @@ static uint32_t next_rand(void)
     return (uint32_t)(rng >> 16);
 }
 
+/* Host code the JIT made, on stderr at the end: none means the JIT run was
+ * the interpreter again. */
+static size_t jit_bytes;
+static void done(Dsp56300 *d)
+{
+    jit_bytes += d->jit.used - d->jit.preamble_used;
+    free(d);
+}
+
 static bool play_held, dreq;
 static bool h_play(void *o) { return play_held; }
 static void h_set_dreq(void *o, bool level) { dreq = level; }
@@ -184,7 +192,7 @@ static int run_random(uint64_t seed, unsigned programs, unsigned steps)
             printf("%u %u %016" PRIx64 "\n", prog, s, digest(d, last || s % 64 == 63));
             if (last) { break; }
         }
-        free(d);
+        done(d);
     }
     return 0;
 }
@@ -220,7 +228,7 @@ static int run_idle(uint64_t seed, unsigned slots)
         printf("slot %u %016" PRIx64 "\n", slot, digest(d, slot % 64 == 63));
     }
     printf("end %016" PRIx64 "\n", digest(d, true));
-    free(d);
+    done(d);
     return 0;
 }
 
@@ -287,11 +295,11 @@ static int run_cdj400(const char *path, unsigned long base, int nseg, char **seg
     }
     printf("end %016" PRIx64 "\n", digest(d, true));
     printf("frames %u tx %" PRIu64 "\n", audio_frames, d->esai_tx_words);
-    free(d);
+    done(d);
     return 0;
 }
 
-int main(int argc, char **argv)
+static int run(int argc, char **argv)
 {
     if (argc >= 5 && !strcmp(argv[1], "random")) {
         return run_random(strtoull(argv[2], NULL, 0), atoi(argv[3]), atoi(argv[4]));
@@ -304,12 +312,19 @@ int main(int argc, char **argv)
     }
     return 1;
 }
+
+int main(int argc, char **argv)
+{
+    int rc = run(argc, argv);
+    fprintf(stderr, "%zu\n", jit_bytes);
+    return rc;
+}
 """
 
 
 @pytest.fixture(scope="module")
 def harness(tmp_path_factory):
-    cc = shutil.which("cc")
+    cc = os.environ.get("CC") or shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
     if not cc:
         pytest.skip("no C compiler")
     tmp = tmp_path_factory.mktemp("dsp-jit")
@@ -317,7 +332,7 @@ def harness(tmp_path_factory):
     (tmp / "cdj_host_audio.h").write_text(AUDIO)
     (tmp / "qemu").mkdir()
     (tmp / "qemu/timer.h").write_text("")
-    (tmp / "harness.c").write_text(HARNESS.replace("DSP_CORE", str(CORE)).replace("DSP_SOURCE", str(SOURCE)))
+    (tmp / "harness.c").write_text(HARNESS.replace("DSP_CORE", CORE.as_posix()).replace("DSP_SOURCE", SOURCE.as_posix()))
     exe = tmp / "dsp-jit-test"
     subprocess.run([cc, "-std=gnu11", "-O2", "-DDSP_TEST_COMMON", "-I", str(tmp), "-I", str(CORE.parent),
                     str(tmp / "harness.c"), "-o", str(exe)], check=True, capture_output=True, text=True)
@@ -331,6 +346,7 @@ def _both(exe, args, timeout):
         env = dict(os.environ, CDJ_DSP_NOJIT=nojit)
         r = subprocess.run([str(exe)] + args, capture_output=True, text=True, timeout=timeout, env=env)
         assert r.returncode == 0, r.stderr
+        assert (int(r.stderr) > 0) == (nojit == "0"), "the JIT compiled %s bytes" % r.stderr.strip()
         runs.append(r.stdout.splitlines())
     return runs
 

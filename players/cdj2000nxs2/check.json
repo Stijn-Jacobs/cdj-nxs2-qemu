@@ -233,6 +233,43 @@
         "moves"
       ],
       "move_px": 5
+    },
+    {
+      "name": "beat jump play",
+      "press": "play_pause",
+      "expect": [
+        "moves"
+      ]
+    }
+  ],
+  "app": [
+    {
+      "name": "PLAY lamp on the face",
+      "expect": [
+        "lit:play"
+      ]
+    },
+    {
+      "name": "face PLAY/PAUSE click",
+      "click": "play",
+      "expect": [
+        "dark:play"
+      ]
+    },
+    {
+      "name": "keyboard Space",
+      "key": "space",
+      "expect": [
+        "moves",
+        "lit:play"
+      ]
+    },
+    {
+      "name": "face tempo slider",
+      "slide": 0.1,
+      "expect": [
+        "changes:tempo"
+      ]
     }
   ]
 }

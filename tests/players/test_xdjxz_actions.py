@@ -141,16 +141,18 @@ def test_a_selector_the_mixer_is_sent_as_a_code_writes_the_code_of_each_stop():
     # bytes 0x4A / 0x4B; the codes are the ones MIXER.bin's tables
     # (0x1C091F64 / 0x1C091F54) map to a position, 14 and 11 of the 16.
     select, ch = xz.resolve("beat_fx_select"), xz.resolve("beat_fx_ch_select")
-    assert [select.datagram(k) for k in (0, 6, 13)] == ["x0x4a:1:f0x0f", "x0x4a:7:f0x0f", "x0x4a:15:f0x0f"]
-    assert [ch.datagram(k) for k in (0, 10)] == ["x0x4b:2:f0x0f", "x0x4b:15:f0x0f"]
+    assert [select.datagram(k) for k in (0, 6, 13)] == ["x0x4a:1:f0x0f", "x0x4a:4:f0x0f", "x0x4a:9:f0x0f"]
+    assert [ch.datagram(k) for k in (0, 10)] == ["x0x4b:2:f0x0f", "x0x4b:11:f0x0f"]
     assert select.at(1.0) == select.datagram(13) and ch.at(0.0) == ch.datagram(0)
     select_codes, ch_codes = list(select.values), list(ch.values)
     assert (len(select_codes), len(ch_codes)) == (14, 11)
     # The mixer reads 0x00 and 0x08 of BEAT FX SELECT and 0, 1, 3, 8, 9 of
     # CH SELECT as no position.
     assert not {0, 8} & set(select_codes) and not {0, 1, 3, 8, 9} & set(ch_codes)
-    assert select_codes == sorted(select_codes) and ch_codes == sorted(ch_codes)
-    assert select.status == ch.status == ca.GUESS
+    # The switches step through a Gray code, in the order printed round them:
+    # DELAY, ECHO, PING PONG ... HELIX, and CROSS FADER A ... MASTER.
+    assert select_codes == [n ^ n >> 1 for n in range(1, 15)]
+    assert ch_codes == [n ^ n >> 1 for n in range(3, 14)]
 
 
 def test_beat_fx_time_counts_big_endian_and_auto_tap_is_the_firmwares_tap_key():

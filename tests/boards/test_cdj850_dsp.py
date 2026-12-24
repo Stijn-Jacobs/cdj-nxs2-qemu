@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Execute the real DSP interpreter (hw/dj/common/, shared by the CDJ-850 and
 the CDJ-400) with synthetic instructions and stub I/O."""
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -424,7 +425,7 @@ int main(int argc, char **argv)
 
 
 def test_dsp_instruction_and_peripheral_paths(tmp_path):
-    cc = shutil.which("cc")
+    cc = os.environ.get("CC") or shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
     if not cc:
         pytest.skip("no C compiler")
     (tmp_path / "cdj_common.h").write_text(COMMON)
@@ -433,7 +434,7 @@ def test_dsp_instruction_and_peripheral_paths(tmp_path):
     (tmp_path / "qemu/timer.h").write_text("")
     core = ROOT / "hw/dj/common/dsp56300_core.c"
     source = ROOT / "hw/dj/common/dsp56300.c"
-    (tmp_path / "harness.c").write_text(HARNESS.replace("DSP_CORE", str(core)).replace("DSP_SOURCE", str(source)))
+    (tmp_path / "harness.c").write_text(HARNESS.replace("DSP_CORE", core.as_posix()).replace("DSP_SOURCE", source.as_posix()))
     exe = tmp_path / "dsp-test"
     subprocess.run([cc, "-std=gnu11", "-O1", "-DDSP_TEST_COMMON", "-I", str(tmp_path),
                     "-I", str(source.parent),

@@ -205,11 +205,10 @@ typedef struct {
 typedef struct Dsp56300 Dsp56300;
 
 /*
- * The basic-block JIT (dsp56300_jit_x64.h) on x86-64 hosts other than
- * Windows; everywhere else the interpreter alone. CDJ_DSP_NOJIT=1 turns it
- * off at run time.
+ * The basic-block JIT (dsp56300_jit_x64.h) on x86-64 hosts; everywhere else
+ * the interpreter alone. CDJ_DSP_NOJIT=1 turns it off at run time.
  */
-#if defined(__x86_64__) && !defined(_WIN32)
+#ifdef __x86_64__
 #define DSP_JIT_X64 1
 #define DSP_JIT_TYPES_ONLY
 #include "dsp56300_jit_x64.h"

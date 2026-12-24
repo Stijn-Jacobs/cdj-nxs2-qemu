@@ -89,9 +89,18 @@ static uint32_t dmac_copy_units(Sh7269Dmac *s, uint32_t *sar, uint32_t *dar,
     return count;
 }
 
+static bool dmac_is_ram(AddressSpace *as, uint32_t addr)
+{
+    hwaddr offset, len = 1;
+
+    RCU_READ_LOCK_GUARD();
+    return memory_region_is_ram(address_space_translate(as, addr, &offset, &len, false,
+                                                        MEMTXATTRS_UNSPECIFIED));
+}
+
 /*
  * Memory to memory with an incrementing destination: copy in 64 KB chunks
- * (a fixed source is a fill, read once). Per-unit bus calls were the
+ * (a fixed source in RAM is a fill, read once). Per-unit bus calls were the
  * hottest path of the NXS2 display's frame blits.
  */
 static void dmac_copy_block(Sh7269Dmac *s, uint32_t *sar, uint32_t *dar,
@@ -235,7 +244,8 @@ void sh7269_dmac_run(Sh7269Dmac *s, unsigned ch)
         return;
     }
     if (claim == SH7269_DMA_ENGINE) {
-        if (count && dm == 1 && (sm == 1 || sm == 0)) {
+        /* A fixed source that is not RAM is a data port: each unit is read. */
+        if (count && dm == 1 && (sm == 1 || (sm == 0 && dmac_is_ram(CPU(s->cpu)->as, sar)))) {
             dmac_copy_block(s, &sar, &dar, count, unit, sm);
             units = count;
         } else {

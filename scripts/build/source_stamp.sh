@@ -4,11 +4,13 @@
 # build tree, so start.sh can tell a binary that predates a `git pull`. The
 # Linux players' guest kernel and stand-in get one each, beside them.
 #
-#   cdj_build_dirs                  sets CDJ_MAIN_BUILD / CDJ_EB_BUILD / CDJ_EXE
+#   cdj_build_dirs                  sets CDJ_MAIN_BUILD / CDJ_EB_BUILD /
+#                                   CDJ_M68K_BUILD / CDJ_EXE
 #   cdj_source_stamp <dir> [path]   prints the fingerprint of <emulator dir>
 #                                   (of those paths in it; default hw/dj patches)
 #   cdj_stamp_write <dir>           records it in a build tree
-#   cdj_stale_builds                prints the build trees whose stamp differs
+#   cdj_stale_builds [m68k]         prints the build trees whose stamp differs, of
+#                                   the SH emulators or of the ColdFire one
 #   cdj_guest_sources <file> <arch> the sources of a guest build's Image or standin.so
 #   cdj_guest_stale <file> <arch>   true when that file is older than its sources
 #   cdj_stale_guest <arch dir>      prints the stale ones of extract/linux/<arch>/
@@ -24,6 +26,7 @@ cdj_build_dirs() {
             CDJ_EB_BUILD="${QEMU_EB_BUILD:-$HOME/qemu-build-eb}"
             CDJ_EXE="" ;;
     esac
+    CDJ_M68K_BUILD="${QEMU_M68K_BUILD:-$CDJ_MAIN_BUILD-m68k}"
 }
 
 # One cksum process over every source file: a process per file takes a minute
@@ -60,7 +63,12 @@ cdj_stale_builds() {
     local now dir bin
     cdj_build_dirs
     now="$(cdj_source_stamp "$CDJ_EMU_DIR")"
-    for dir in "$CDJ_MAIN_BUILD:qemu-system-sh4" "$CDJ_EB_BUILD:qemu-system-sh4eb"; do
+    if [ "${1:-}" = m68k ]; then
+        set -- "$CDJ_M68K_BUILD:qemu-system-m68k"
+    else
+        set -- "$CDJ_MAIN_BUILD:qemu-system-sh4" "$CDJ_EB_BUILD:qemu-system-sh4eb"
+    fi
+    for dir in "$@"; do
         bin="${dir#*:}$CDJ_EXE"; dir="${dir%:*}"
         [ -f "$dir/$bin" ] || continue
         if [ -f "$dir/$CDJ_STAMP_NAME" ]; then

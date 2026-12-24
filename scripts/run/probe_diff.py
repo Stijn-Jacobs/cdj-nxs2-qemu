@@ -4,6 +4,7 @@
 stick (say one rekordbox or baken wrote) and the stick under test (one another
 tool wrote). Prints each answer that differs, and exits 1 when any does.
 
+A title that scrolls has no signature, and is compared on being shown only.
 An answer on which a report's own runs disagree is not compared: it says run
 that stick again, not that the two sticks differ.
 
@@ -57,7 +58,7 @@ def diff_summary(a, b):
             continue
         if x["shown"] != y["shown"]:
             out.append((k + " shown", x["shown"], y["shown"]))
-        elif x["shown"] and "disagree" not in (x["sig"], y["sig"]) and x["sig"] != y["sig"]:
+        elif x["shown"] and not {"disagree", None} & {x["sig"], y["sig"]} and x["sig"] != y["sig"]:
             out.append((k + " drawn differently", x.get("crop"), y.get("crop")))
     return out, unsure
 

@@ -13,7 +13,12 @@
  *                of its frame as it does those of a sub-MCU's)
  *   size=<n>     the controls frame's bytes
  *   centre=<at>+<len>:<val>  those bytes start at val, for knobs a missing
- *                panel chip would read as minimum
+ *                panel chip would read as minimum; more ranges may follow,
+ *                comma separated (a fader at its top is a range too)
+ *   keys=<unit>:<at>+<len>:<to>  changes to those bytes of that sub-MCU's
+ *                frame are made in the controls too, from byte <to> on: keys
+ *                the mixer MCU reads itself and answers the player with; more
+ *                ranges may follow, comma separated
  *   lamps=<tag>:<size>:<n>  the lamp frames are <size> bytes, and the first n
  *                of each go out as "<tag> state pnl <hex>", when they change
  *                and once a second
@@ -34,27 +39,65 @@ static const StandinRow *mix_row;
 static unsigned unit, size;
 static uint8_t controls[STANDIN_FRAME_MAX];
 
+static struct {
+    unsigned unit, at, len, to;
+} mirrors[4];
+static unsigned nmirrors;
+
 static void mix_configure(void)
 {
     char v[64];
     unsigned at, len, val;
+    int used;
 
     unit = standin_arg_ul(mix_row, "unit", 0);
     size = standin_arg_ul(mix_row, "size", 0);
     if (size > STANDIN_FRAME_MAX) {
         size = 0;
     }
-    if (standin_arg(mix_row, "centre", v, sizeof(v)) && sscanf(v, "%i+%i:%i", &at, &len, &val) == 3 &&
-        at + len <= size) {
-        memset(controls + at, val, len);
+    if (standin_arg(mix_row, "centre", v, sizeof(v))) {
+        for (const char *p = v; sscanf(p, "%i+%i:%i%n", &at, &len, &val, &used) == 3; p += used + 1) {
+            if (at + len <= size) {
+                memset(controls + at, val, len);
+            }
+            if (p[used] != ',') {
+                break;
+            }
+        }
+    }
+    if (standin_arg(mix_row, "keys", v, sizeof(v))) {
+        for (const char *p = v; nmirrors < sizeof(mirrors) / sizeof(mirrors[0]) &&
+             sscanf(p, "%i:%i+%i:%i%n", (int *)&mirrors[nmirrors].unit, (int *)&mirrors[nmirrors].at,
+                    (int *)&mirrors[nmirrors].len, (int *)&mirrors[nmirrors].to, &used) == 4; p += used + 1) {
+            nmirrors += mirrors[nmirrors].to + mirrors[nmirrors].len <= size;
+            if (p[used] != ',') {
+                break;
+            }
+        }
     }
 }
 
+static void mirror_put(unsigned u, unsigned at, long val, const char *op, unsigned width)
+{
+    for (unsigned i = 0; i < nmirrors; i++) {
+        if (u == mirrors[i].unit && at >= mirrors[i].at && at + width <= mirrors[i].at + mirrors[i].len) {
+            pthread_mutex_lock(&mix_lock);
+            frame_op(controls + mirrors[i].to + at - mirrors[i].at, val, op, 0);
+            pthread_mutex_unlock(&mix_lock);
+        }
+    }
+}
+
+/* Whether the change was to the panel chip's controls and no link's frame. */
 int standin_mixpanel_put(unsigned u, unsigned at, long val, const char *op)
 {
     unsigned width = frame_op_width(op);
 
-    if (!mix_row || u != unit) {
+    if (!mix_row) {
+        return 0;
+    }
+    if (u != unit) {
+        mirror_put(u, at, val, op, width);
         return 0;
     }
     if (at + width > size) {

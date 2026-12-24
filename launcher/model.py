@@ -154,6 +154,7 @@ class Model:
         self.main_arch = values.get("MODEL_MAIN_ARCH") or "sh4"
         self.main_machine_opts = values.get("MODEL_MAIN_MACHINE_OPTS", "")
         self.main_ram = values.get("MODEL_MAIN_RAM", "")
+        self.main_icount = values.get("MODEL_MAIN_ICOUNT", "")
         self.has_stick = values.get("MODEL_STICK") != "no"
         self.main_boot = values.get("MODEL_MAIN_BOOT") or "kernel"
         self.main_flash = values.get("MODEL_MAIN_FLASH") or "flash.bin"
@@ -196,9 +197,12 @@ class Model:
         self.dsp_isr_fast = values.get("MODEL_DSP_ISR_FAST", "")
         self.dsp_mhz = values.get("MODEL_DSP_MHZ", "")
         self.dsp_gen_args = values.get("MODEL_DSP_GEN_ARGS", "")
+        self.dsp_supplement_args = values.get("MODEL_DSP_SUPPLEMENT_ARGS", "")
+        self.dsp_leftover_args = values.get("MODEL_DSP_LEFTOVER_ARGS", "")
         self.mixer_dsp_gen_args = values.get("MODEL_MIXER_DSP_GEN_ARGS", "")
         self.idle_s = values.get("MODEL_IDLE_S", "")
         self.mixer_dsp_horizon = values.get("MODEL_MIXER_DSP_HORIZON", "")
+        self.mixer_dsp_poll_sigs = values.get("MODEL_MIXER_DSP_POLL_SIGS", "").split()
         self.load_steps = values.get("MODEL_LOAD_STEPS", "")
         self.idle_lit = values.get("MODEL_IDLE_LIT", "")
         self.snapshot = values.get("MODEL_SNAPSHOT") != "no"

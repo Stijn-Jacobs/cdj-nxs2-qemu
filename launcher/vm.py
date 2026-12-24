@@ -62,7 +62,7 @@ import time
 from linux import image
 
 from . import deck_panel, host, mcu_chips, mixer_dsp, mods, model, snapshot, vm_snapshot
-from .boot_deck import _monsock, window_display
+from .boot_deck import CODE_CACHE, _monsock, window_display
 from .chain import nonempty, remove, say
 from .deck import link_group
 from .host import pick_tcp_port
@@ -339,7 +339,7 @@ def mcu_links(lay, m, qemu, env):
         if not os.path.isfile(image_path):
             missing.add(os.path.basename(image_path))
             continue
-        extra = mixer_dsp.chain(row, image_path, env, m.id, m.mixer_dsp_horizon) if mcu_chips.mark(row, "dsp") else ([], [], [])
+        extra = mixer_dsp.chain(row, image_path, env, m.id, m.mixer_dsp_horizon, m.mixer_dsp_poll_sigs) if mcu_chips.mark(row, "dsp") else ([], [], [])
         if not extra:
             continue
         port = pick_tcp_port(port)
@@ -351,8 +351,8 @@ def mcu_links(lay, m, qemu, env):
         # icount=<shift>: an MCU whose firmware needs its own time to pass
         # by the instructions it runs, as on the chip, not by the host's clock.
         icount = ["-icount", "shift=" + row.icount] if row.icount else []
-        mcus.append((row.name, [qemus[row.chip.name], "-M", mcu_chips.machine_option(row.chip, row.straps),
-                                row.chip.image_option, host.native(image_path), "-display", "none"] + icount
+        mcus.append((row.name, [qemus[row.chip.name], "-M", mcu_chips.machine_option(row.chip, row.straps)] + CODE_CACHE
+                     + [row.chip.image_option, host.native(image_path), "-display", "none"] + icount
                      + ["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,reconnect-ms=200,nodelay=on" % (row.link, port)]
                      + extra[1]))
         mcus += extra[2]
@@ -410,7 +410,7 @@ def deck_controls(m, mcus, env):
 def jog_screens(m, mcus):
     """With the app: the LCD of each MCU whose row says screen on a loopback
     VNC server of its own instead of no display, and the app's options that
-    show each as its deck's on-jog display."""
+    show each as its deck's on-jog display, or the one beside the deck."""
     opts = []
     port = MCU_SCREEN_PORT
     rows = {row.name: row for row in m.mcus if row.screen}
@@ -485,7 +485,7 @@ def plan_snapshot(lay, m, argv, env):
         argv += snapshot.restore_args(where)
         say("starting from the saved '%s' point %s" % (point, host.native(where)))
         return None
-    snapshot.claim(os.path.dirname(os.path.dirname(where)), m.id)
+    snapshot.claim(os.path.dirname(where), m.id)
     # Paused at power-on until the driver has moved both disks onto the
     # point's overlays, so the stick image needs no throwaway one of its own.
     monsock = _monsock(lay)

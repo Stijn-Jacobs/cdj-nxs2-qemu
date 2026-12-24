@@ -1,4 +1,13 @@
 # The Toraiz SP-16's panel MCU idle frame (/dev/subucom_spi0.1): byte 0 is the
-# frame's identifier, 1 for the panel's state; the rest is zero (the encoders
-# at 0x30-0x3c are counters, any constant is at rest).
-01
+# frame's identifier, 1 for the panel's state. Two of the three analogue words
+# (most significant byte first) rest at 1023: DRIVE at 0x26 and MAIN OUT at 0x28.
+# The third, 0x2a, is HIGH PASS CUTOFF. With 0x28 at 0 the player writes only
+# silence, and with 0x26 at 0 or 512 a sample comes out clipped, at 1023 at its
+# own level. The rest is zero (the encoders at 0x30-0x3c are counters, any
+# constant is at rest).
+01 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00
+00 00 00 00 00 00 03 ff
+03 ff

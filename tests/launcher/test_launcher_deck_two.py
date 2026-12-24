@@ -44,6 +44,13 @@ def test_a_run_can_name_its_own_serial_log(tree, tmp_path):
     assert _arg(argv, "-serial") == "file:" + host.native(own)
 
 
+def test_mains_clock_is_its_instructions_only_where_the_profile_says(tree):
+    m = model.load("xdj1000mk2")
+    assert "-icount" not in deck.command(tree, m, dict(QEMU))[0]
+    m.main_icount = model.load("cdj900").main_icount
+    assert _arg(deck.command(tree, m, dict(QEMU))[0], "-icount") == "shift=2,sleep=off"
+
+
 def test_each_deck_has_its_own_log_window_panel_port_and_mac(tree):
     m = model.load("xdj1000mk2")
     shared = dict(QEMU, DJLINK="1", CDJ_PANEL_KEYSOCK="40124")
@@ -156,7 +163,7 @@ def test_one_deck_says_what_it_starts(tree, monkeypatch, capsys):
 def test_start_passes_the_decks_setting_and_leaves_the_app_out_of_two(tmp_path, monkeypatch, capsys):
     lay = SimpleNamespace(emu=EMU, packaged=False, logs=str(tmp_path))
     m = model.load("xdj1000mk2")
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     got = []
     monkeypatch.setattr(start.deck, "start", lambda m, env, dry, app_cmd, decks: got.append((app_cmd, decks)) or 0)
     c = {"CDJ_DECKS": "2", "CDJ_DJLINK": "0", "CDJ_GROUP": "", "CDJ_AUDIO": "0", "CDJ_NAME": "show",
@@ -185,6 +192,16 @@ def test_the_own_mac_hold_follows_a_pokes_already_set_and_needs_the_link(tree, m
     held = deck.command(tree, m, dict(QEMU, DJLINK="1", CDJ_MPOKE="0x100:1:1"), 1)[1]["CDJ_MPOKE"]
     assert held.startswith("0x100:1:1,0x0C7A491C:0x02:1")
     assert "CDJ_MPOKE" not in deck.command(tree, m, dict(QEMU), 1)[1]
+
+
+def test_mains_idle_loop_runs_as_a_halt_where_it_is_found_unless_the_caller_says_otherwise(tree, monkeypatch):
+    m = model.load("xdj1000mk2")
+    knobs = ("CDJ_MAIN_IDLE_PC", "CDJ_MAIN_IDLE_HEAD")
+    assert not set(knobs) & set(deck.command(tree, m, dict(QEMU), 1)[1])
+    monkeypatch.setattr(sites, "find", lambda lay, m, main=None: sites.Sites({"main_idle": (0x093F1E8E, 0x4A0B)}, True, True))
+    env = deck.command(tree, m, dict(QEMU), 1)[1]
+    assert [env[k] for k in knobs] == ["0x093F1E8E", "0x4A0B"]
+    assert deck.command(tree, m, dict(QEMU, CDJ_MAIN_IDLE_PC=""), 1)[1]["CDJ_MAIN_IDLE_PC"] == ""
 
 
 def test_two_linked_decks_say_when_the_firmwares_own_mac_was_not_found(tree, monkeypatch, capsys):

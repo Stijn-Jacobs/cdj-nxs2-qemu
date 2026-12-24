@@ -1,0 +1,16 @@
+{
+ "checks": ["start", "load", "sound", "functions"],
+ "frames": 12,
+ "counter": "counter",
+ "regions": {
+  "counter": [404, 60, 498, 82],
+  "play": [718, 8, 738, 26]
+ },
+ "steps": [
+  {"name": "pause", "press": "play_pause", "expect": ["holds:counter", "changes:play", "silent"], "mark": "paused"},
+  {"name": "pad 1 plays its sample", "press": "pad_1", "expect": ["sounds", "holds:counter"]},
+  {"name": "the sample ends", "expect": ["silent"]},
+  {"name": "play", "press": "play_pause", "expect": ["runs:counter", "changes:play", "sounds"]},
+  {"name": "pause again", "press": "play_pause", "expect": ["holds:counter", "restores:play@paused", "silent"]}
+ ]
+}

@@ -172,8 +172,7 @@ def mixer_module(lay, m):
 
 
 def build_command(lay, m):
-    # The packaged program's own setup has no build for it.
-    return ("a source checkout's " if lay.packaged else "") + "./setup.sh --model %s" % m.id
+    return ("CDJ-Emulator setup" if lay.packaged else "./setup.sh") + " --model %s" % m.id
 
 
 def check(lay, m):

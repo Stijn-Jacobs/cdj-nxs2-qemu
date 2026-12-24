@@ -96,11 +96,11 @@ class Layout:
     def usb_image(self):
         return os.path.join(self.extract, "usbmedia3.img")
 
+    def packaged_qemu(self, arch):
+        return host.native(os.path.join(self.runtime, "qemu", "qemu-system-" + arch + host.exe_suffix()))
+
     def qemu_binaries(self):
-        q = os.path.join(self.runtime, "qemu")
-        sfx = host.exe_suffix()
-        return (host.native(os.path.join(q, "qemu-system-sh4" + sfx)),
-                host.native(os.path.join(q, "qemu-system-sh4eb" + sfx)))
+        return self.packaged_qemu("sh4"), self.packaged_qemu("sh4eb")
 
     def runtime_env(self):
         """What the packaged program's runs need that a checkout gets from its

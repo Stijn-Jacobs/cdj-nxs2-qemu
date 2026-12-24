@@ -1,0 +1,26 @@
+{
+ "checks": ["start", "load", "playhead", "sound", "functions"],
+ "frames": 12,
+ "regions": {
+  "tempo": [425, 505, 505, 525],
+  "loop": [125, 486, 158, 510],
+  "time2": [785, 464, 888, 508]
+ },
+ "steps": [
+  {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "cue"},
+  {"name": "cue set", "press": "cue", "expect": ["returns:cue"]},
+  {"name": "play", "press": "play_pause", "expect": ["moves"]},
+  {"name": "cue return", "press": "cue", "expect": ["returns:cue"]},
+  {"name": "play from cue", "press": "play_pause", "expect": ["moves"]},
+  {"name": "tempo slider", "slide": 0.1, "expect": ["changes:tempo"]},
+  {"name": "tempo centre", "slide": 0.5, "expect": ["restores:tempo@cue"]},
+  {"name": "jump pause", "press": "play_pause", "expect": ["stops"]},
+  {"name": "beat jump forward", "press": "beat_jump_fwd", "expect": ["moves"], "move_px": 8},
+  {"name": "beat jump back", "press": "beat_jump_rev", "expect": ["back"], "back_px": 8},
+  {"name": "pad A sets a hot cue", "press": "hot_cue_a", "expect": ["stops"], "mark": "hotcue"},
+  {"name": "play away from the hot cue", "press": "play_pause", "expect": ["moves"], "move_px": 14},
+  {"name": "pad A returns to the hot cue", "press": "hot_cue_a", "expect": ["back", "near:hotcue"], "back_px": 8, "near_px": 8},
+  {"name": "deck 2 play", "press": "play_pause", "deck": 2, "expect": ["changes:time2"]},
+  {"name": "deck 2 cue return", "press": "cue", "deck": 2, "expect": ["restores:time2@cue"]}
+ ]
+}

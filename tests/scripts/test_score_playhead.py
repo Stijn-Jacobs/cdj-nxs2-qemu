@@ -124,7 +124,7 @@ def test_no_frames_is_an_instrument_failure(frames_dir):
 #
 # Their frames come from a directory or a glob, so these run on Windows too.
 
-OLD = lift("scripts/run/score_playhead.py", ["THR", "Layout", "layout", "marker_x"],
+OLD = lift("scripts/run/score_playhead.py", ["THR", "MARKER_TOL", "Layout", "layout", "marker_x"],
            {"namedtuple": namedtuple, "screen": screen})
 
 
@@ -230,3 +230,16 @@ def test_cdj900_waveform_bars_are_not_the_playhead():
 def test_an_800x480_frame_without_a_model_is_still_the_nxs2(tmp_path):
     out = score_dir(tmp_path, [with_wave(canvas(), x) for x in (200, 300)])
     assert "wave-sig" in out and "(2 distinct)" in out
+
+
+def test_a_blinking_marker_of_its_own_colour_has_to_go_further_than_it_blinks(tmp_path):
+    lay = OLD["layout"]("cdj400")
+    bar = tuple(lay.rgb)
+    assert OLD["marker_x"](player(lay, 210, bar, wave=False), lay) == 210
+    assert OLD["marker_x"](player(lay, 210, wave=False), lay) == -1
+    (tmp_path / "still").mkdir()
+    out = score_dir(tmp_path / "still", [player(lay, x, bar, wave=False) for x in (198, 210, 198)], "--model", "cdj400")
+    assert "VERDICT: STATIC" in out
+    (tmp_path / "runs").mkdir()
+    out = score_dir(tmp_path / "runs", [player(lay, x, bar, wave=False) for x in (198, 210, 222)], "--model", "cdj400")
+    assert "** MOTION **" in out

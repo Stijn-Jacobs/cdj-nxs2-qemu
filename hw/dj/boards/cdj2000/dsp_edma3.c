@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "dsp_edma3.h"
 
+#include <stdbool.h>
 #include <string.h>
 /*
  * The C674x's EDMA3, as far as the CDJ-2000NXS's DSP uses it: the two
@@ -105,6 +106,56 @@ static void move_array(CdjEdma3 *e, uint32_t src, uint32_t dst, uint32_t len)
     }
 }
 
+/* Where n words, stride bytes apart from addr on, lie in RAM: NULL unless all
+ * of them are in one block of it. */
+static uint8_t *ram_words(CdjEdma3 *e, uint32_t addr, int32_t stride, uint32_t n)
+{
+    int32_t far = (int32_t)(n - 1) * stride;
+    uint8_t *first = e->ram(e->chip, addr);
+    uint8_t *end = first ? e->ram(e->chip, addr + (far < 0 ? 0 : far) + 3) : NULL;
+
+    if (!end || end != first + (far < 0 ? 0 : far) + 3 ||
+        (far < 0 && e->ram(e->chip, addr + far) != first + far)) {
+        return NULL;
+    }
+    return first;
+}
+
+/* An AB-synchronised event's words between RAM and a data port, or RAM and
+ * RAM, with each side looked up once. False when a side is neither. */
+static bool move_words(CdjEdma3 *e, uint32_t src, int32_t src_step, uint32_t dst,
+                       int32_t dst_step, uint32_t n)
+{
+    uint8_t *from = ram_words(e, src, src_step, n);
+    uint8_t *to = ram_words(e, dst, dst_step, n);
+    uint32_t k, word;
+
+    if ((!from && (src_step || !e->read_word || e->ram(e->chip, src))) ||
+        (!to && (dst_step || e->ram(e->chip, dst)))) {
+        return false;
+    }
+    for (k = 0; k < n; k++) {
+        if (from) {
+            memcpy(&word, from + (int32_t)k * src_step, 4);
+        } else {
+            word = e->read_word(e->chip, src);
+        }
+        if (to) {
+            memcpy(to + (int32_t)k * dst_step, &word, 4);
+        } else {
+            e->write_word(e->chip, dst, word);
+        }
+    }
+    if (to && dst_step == 4) {
+        e->stored(e->chip, dst, 4 * n);
+    } else if (to) {
+        for (k = 0; k < n; k++) {
+            e->stored(e->chip, dst + k * dst_step, 4);
+        }
+    }
+    return true;
+}
+
 static void channel_event(CdjEdma3 *e, unsigned ch)
 {
     uint32_t *p = param_set(e, ch);
@@ -122,8 +173,10 @@ static void channel_event(CdjEdma3 *e, unsigned ch)
     if (opt & OPT_SYNCDIM) {
         uint32_t b;
 
-        for (b = 0; b < bcnt; b++) {
-            move_array(e, src + b * src_bidx, dst + b * dst_bidx, acnt);
+        if (acnt != 4 || !move_words(e, src, src_bidx, dst, dst_bidx, bcnt)) {
+            for (b = 0; b < bcnt; b++) {
+                move_array(e, src + b * src_bidx, dst + b * dst_bidx, acnt);
+            }
         }
         src += src_cidx;
         dst += dst_cidx;

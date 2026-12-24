@@ -67,13 +67,13 @@ def test_an_image_without_the_sites_leaves_every_poke_out(tmp_path):
     assert found.sr_seed_slot() == "0"
 
 
-def test_a_player_with_only_its_own_mac_site_is_warned_about_that_one(tmp_path):
+def test_a_player_is_warned_about_the_sites_it_names(tmp_path):
     xdj700 = model.load("xdj700")
     found = sites.find(layout_with(tmp_path, bytes(0x40000), xdj700), xdj700)
-    assert not found.pinned and found.values == {"own_mac": None, "dsp_idle": None}
+    assert not found.pinned and found.values == {"own_mac": None, "main_idle": None, "dsp_idle": None}
     off = dict(sites.OFF)
-    assert found.switched_off(xdj700) == [off[("own_mac",)], off[("dsp_idle",)]]
-    assert found.dsp_idle() is None
+    assert found.switched_off(xdj700) == [off[("own_mac",)], off[("dsp_idle",)], off[("main_idle",)]]
+    assert found.dsp_idle() is None and found.main_idle() == {}
 
 
 def test_an_image_run_in_place_of_the_installed_one_is_pinned_by_its_own_hash(tmp_path, monkeypatch):
@@ -253,15 +253,21 @@ def test_the_signatures_find_the_supported_addresses_in_the_supported_image(tmp_
 C6727_STACK = (0x10005000, 0x10006600)
 C6747_STACK = (0x11804AE0, 0x11805C00)
 OLDER_STOCK = {
-    "cdj2000": {"sr_save_slot": 0x04FC45F0, "own_mac": 0x04C0878C, "dsp_idle": (0x80047B80,) + C6727_STACK,
-                "dsp_creg9": 0x8004CDA0},
-    "cdj2000nxs": {"sr_save_slot": 0x04D13694, "own_mac": 0x04CF2498, "dsp_idle": (0xC004CB8C,) + C6747_STACK},
+    "cdj2000": {"sr_save_slot": 0x04FC45F0, "own_mac": 0x04C0878C, "main_idle": (0x04238BB0, 0x4B0B),
+                "dsp_idle": (0x80047B80,) + C6727_STACK, "dsp_creg9": 0x8004CDA0},
+    "cdj2000nxs": {"sr_save_slot": 0x04D13694, "own_mac": 0x04CF2498, "dsp_idle": (0xC004CB8C,) + C6747_STACK,
+                   "main_idle": (0x042855EC, 0x4B0B)},
     "cdj900": {"sr_save_slot": 0x04FC287C, "own_mac": 0x04C06398, "dsp_idle": (0x80047B80,) + C6727_STACK,
-               "dsp_creg9": 0x8004CDA0},
-    "cdj900nxs": {"own_mac": 0x0A4DEA6C, "dsp_idle": (0xC004CD0C,) + C6747_STACK},
-    "xdj1000": {"own_mac": 0x0D2BE5C0, "dsp_idle": (0xC004CD0C,) + C6747_STACK},
-    "xdj1000mk2": {"own_mac": 0x0C7A491C, "dsp_idle": (0xC004EDCC,) + C6747_STACK},
-    "xdj700": {"own_mac": 0x0A8BE5F4, "dsp_idle": (0xC004C8CC,) + C6747_STACK},
+               "dsp_creg9": 0x8004CDA0, "main_idle": (0x04239B28, 0x4B0B)},
+    "cdj900nxs": {"own_mac": 0x0A4DEA6C, "dsp_idle": (0xC004CD0C,) + C6747_STACK,
+                  "main_idle": (0x08AC2256, 0x4A0B)},
+    "xdj1000": {"own_mac": 0x0D2BE5C0, "dsp_idle": (0xC004CD0C,) + C6747_STACK,
+                "main_idle": (0x08C5D796, 0x4A0B)},
+    "xdj1000mk2": {"own_mac": 0x0C7A491C, "dsp_idle": (0xC004EDCC,) + C6747_STACK,
+                   "main_idle": (0x093F1E8E, 0x4A0B)},
+    "cdj850": {"main_idle": (0x0C0B8EAE, 0xB013)},
+    "xdj700": {"own_mac": 0x0A8BE5F4, "dsp_idle": (0xC004C8CC,) + C6747_STACK,
+               "main_idle": (0x08CB86A2, 0x4A0B)},
 }
 
 
@@ -275,6 +281,30 @@ def test_the_older_decks_find_their_sites_in_their_stock_image(model_id):
         pytest.skip("%s is not the supported update" % path)
     values = sites._found(os.path.abspath(path), 0, 0, EMU, model_id)
     assert values == OLDER_STOCK[model_id]
+
+
+@pytest.mark.parametrize("model_id", ["cdj2000", "xdj1000", "cdj850"])
+def test_the_main_idle_loop_is_found_by_its_code_wherever_it_is(tmp_path, model_id):
+    m = model.load(model_id)
+    layout_with(tmp_path, bytes(0x100), m)    # puts mods/ and players/ on the path
+    player = sites._player(EMU, m)
+    order = "big" if player.MAIN_PROFILE.byteorder == ">" else "little"
+    loop = b"".join(w.to_bytes(2, order) for w in player.LAUNCHER["main_idle"].sig)
+    head = "0x%04X" % player.LAUNCHER["main_idle"].sig[0]
+    for places, pc in (((0x40,), 0x40), ((0x1230,), 0x1230), ((), None), ((0x40, 0x1230), None)):
+        image = bytearray(0x4000)
+        for at in places:
+            image[at:at + len(loop)] = loop
+        path = tmp_path / ("main%s.bin" % "-".join(map(str, places)))
+        path.write_bytes(image)
+        values = sites._found(str(path), 0, len(image), EMU, model_id)
+        knobs = sites.Sites(values, False, False).main_idle()
+        assert knobs == ({} if pc is None else {
+            "CDJ_MAIN_IDLE_PC": "0x%08X" % (player.MAIN_PROFILE.flash_base + pc), "CDJ_MAIN_IDLE_HEAD": head})
+
+
+def test_a_main_that_counts_its_instructions_as_time_keeps_its_idle_loop():
+    assert "main_idle" not in sites._player(EMU, model.load("cdj2000nxs2")).LAUNCHER
 
 
 def test_a_dsp_loop_found_in_no_program_or_twice_is_left_out():

@@ -27,7 +27,9 @@ switch (every knob of the mod at its MOD_ON value, the other mods at their
 defaults) and the mod's steps. So a mod that bricks a player fails on start,
 load, playhead or sound whatever steps it lists, and a mod that lists steps
 also has to do what they say. "ci": false leaves the mod out of the hosted
-check (it is run only when named).
+check (it is run only when named). A mod whose check needs data the test
+stick lacks has a mods/<mod>/stick.py, which the hosted check runs on the
+export before it sets the player up.
 
 A player is checked in CI when its update is public and unencrypted (see
 release_check.ci_players); the keys of the other players never leave the
@@ -48,7 +50,7 @@ from .layout import Layout
 # the patch tools every mod's routines go through, the registry that switches
 # them, and the checks themselves.
 SHARED = (r"mods/[^/]+\.py", "launcher/mods.py", "launcher/mod_regress.py", "launcher/release_check.py",
-          "launcher/probe.py", "launcher/deck.py", "launcher/rig.py", "launcher/sites.py",
+          "launcher/probe.py", "launcher/wire.py", "launcher/deck.py", "launcher/rig.py", "launcher/sites.py",
           r"\.github/workflows/mod-check\.yml", r"\.github/actions/(?:package|setup-player|test-stick|find-package)/.+")
 # A mod's folder is mods/<key>/; a change to its README alone does not move a patch.
 DOC_ONLY = ("README.md",)

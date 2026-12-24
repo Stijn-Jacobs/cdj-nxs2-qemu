@@ -3,6 +3,7 @@
 from dsppatch import DspLoop
 import modelfw
 
+from players.cdj2000 import firmware as cdj2000
 from players.cdj2000nxs2 import firmware as cdj2000nxs2
 
 # MAIN is unpacked to DRAM at 0x04000000 and runs from there.
@@ -12,7 +13,8 @@ MAIN_PROFILE = modelfw.main_profile('cdj2000nxs')
 # firmware stores its own MAC with the same routine, so the NXS2's anchors find
 # this image's slot and MAC buffer (launcher/sites.py).
 LAUNCHER = dict(sr_save_slot=cdj2000nxs2.LAUNCHER['sr_save_slot'],
-                own_mac=cdj2000nxs2.LAUNCHER['own_mac'])
+                own_mac=cdj2000nxs2.LAUNCHER['own_mac'],
+                main_idle=cdj2000.MAIN_IDLE)
 
 # The DSP program MAIN copies to the C6747's SDRAM at 0xC0000000, found by its
 # first words, and in it the 36-cycle main loop that polls a flag the interrupt

@@ -4,6 +4,13 @@
   "head": [216, 151, 588, 171],
   "remain": [213, 47, 560, 125],
   "marker": 15,
+  "fields": {
+    "bpm": [676, 116, 832, 178],
+    "title": [208, 220, 926, 280]
+  },
+  "unread": {
+    "key": "its track view shows no key"
+  },
   "loaded_view": true,
   "text": true,
   "ready": {"box": [384, 200, 426, 285], "min": 200},

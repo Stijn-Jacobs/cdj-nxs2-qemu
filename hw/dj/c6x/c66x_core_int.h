@@ -83,6 +83,7 @@ typedef struct fpblk {
  * table over 256 MB of DDR3 was 64 MB of pointers and a cache miss per store.
  * A NULL page also means "no code here", the store fast path. */
 #define FP_PAGE_SHIFT 12
+#define RAM_HINTS 64
 typedef struct ramreg {
     uint32_t base, size;
     uint8_t *host;
@@ -295,6 +296,10 @@ struct c66x_core {
     /* Kept last, so compiled modules built before them still line up. */
     uint64_t cut;                   /* c66x_cut: the running step ends here */
     int ret_cut;                    /* c66x_cut_on_return */
+    uint32_t sync_base, sync_size;  /* c66x_map_synced */
+    uint8_t *sync_host;
+    const uint64_t *sync_due;
+    uint8_t ram_hint[RAM_HINTS];    /* the mapping last found for a page, by page number */
 };
 
 /* ------------------------------------------------------------------------ */

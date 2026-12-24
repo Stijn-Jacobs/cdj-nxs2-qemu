@@ -121,6 +121,7 @@ def test_a_point_not_saved_yet_boots_paused_for_the_driver(setup):
     lay, env, folder = setup
     argv, env = _command(lay, env)
     reach = vm.plan_snapshot(lay, _player(), argv, dict(env, SNAPSHOT="loaded"))
+    assert os.path.isfile(os.path.join(reach.root, "owner"))        # so the player's old ones are pruned
     emmc, stick = _drives(argv)
     assert "format=raw" in emmc and "id=emmc" in emmc
     assert "snapshot=on" not in stick and "id=stick" in stick
@@ -147,7 +148,8 @@ def test_a_point_the_profile_cannot_reach_is_refused(setup, point, player, error
 def test_load_steps():
     assert vm_snapshot.parse_steps(STEPS) == [("click", 360, 115), ("wait", 0.0), ("ctl", "3 33 3 1"),
                                               ("key", "ret"), ("ctl", "zr1 m0x5f:0x20:hold"), ("lit", 35, 80, 120.0)]
-    for bad in ("click 360", "ctl", "lit 35 80", "sendkey u 400"):
+    assert vm_snapshot.parse_steps("colour 46 130 1473eb 20") == [("colour", 46, 130, (0x14, 0x73, 0xeb), 20.0)]
+    for bad in ("click 360", "ctl", "lit 35 80", "sendkey u 400", "colour 46 130 blue 20", "colour 46 130 1473 20"):
         with pytest.raises(ValueError, match="cannot read step"):
             vm_snapshot.parse_steps(bad)
 
@@ -177,6 +179,17 @@ class FakeQmp:
 def _reach(tmp_path, emmc, point="idle", idle_lit=""):
     return vm_snapshot.Reach(None, "mon", str(tmp_path / "root"), point, str(tmp_path / "after"), "0", STEPS,
                              0, "1280x800", emmc, idle_lit)
+
+
+def test_a_point_that_is_not_saved_leaves_why(setup, tmp_path, monkeypatch):
+    def refuse(sock, port):
+        raise OSError("no QMP there")
+    monkeypatch.setattr(vm_snapshot, "open_qmp", refuse)
+    reach = _reach(tmp_path, str(setup[2] / "emmc.img"))
+    monkeypatch.setattr(reach, "_release", lambda qmp: True)
+    assert reach.failed == ""
+    reach.run()
+    assert reach.failed == "no QMP there"
 
 
 def test_a_save_freezes_the_disks_before_the_state_and_runs_on(setup, tmp_path):
@@ -303,6 +316,22 @@ def test_a_lit_step_waits_for_its_pixel_and_gives_up_at_its_timeout(setup, tmp_p
     assert clock.now == 5 * vm_snapshot.SETTLE_POLL_S
     with pytest.raises(RuntimeError, match="still dark"):
         reach._wait_lit(FakeQmp(screens=[_screen(False)]), 1, 1, 10)
+    assert os.listdir(reach.after_dir) == []
+
+
+def test_a_colour_step_waits_for_its_colour_on_a_screen_that_is_lit_either_way(setup, tmp_path, monkeypatch):
+    _lay, _env, folder = setup
+    clock = Clock()
+    monkeypatch.setattr(vm_snapshot, "time", clock)
+    reach = _reach(tmp_path, str(folder / "emmc.img"))
+    os.makedirs(reach.after_dir)
+
+    def screen(*rgb):
+        return b"P6\n4 2\n255\n" + bytes(3 * 5) + bytes(rgb) + bytes(3 * 2)
+    reach._wait_colour(FakeQmp(screens=[screen(245, 245, 245)] * 3 + [screen(20, 120, 230)]), 1, 1, (20, 115, 235), 60)
+    assert clock.now == 3 * vm_snapshot.SETTLE_POLL_S
+    with pytest.raises(RuntimeError, match="pixel 1,1 still not 1473eb after 10 s"):
+        reach._wait_colour(FakeQmp(screens=[screen(245, 245, 245)]), 1, 1, (0x14, 0x73, 0xeb), 10)
     assert os.listdir(reach.after_dir) == []
 
 

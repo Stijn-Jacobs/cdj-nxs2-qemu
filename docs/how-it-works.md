@@ -52,7 +52,7 @@ The code is shared; a player is the files that say how to build and run it.
 | file | what it holds |
 |---|---|
 | `models/<id>.conf` | the player's profile: its family, update file names and checksums, launch kind (`rig`, `deck` or `vm`), which features it supports, and for a Linux player its family folder, stand-in rows and sub-MCUs. The launcher and the firmware scripts read it, so they carry nothing specific to a player. Every variable is in `models/README.md`. |
-| `players/<id>/screen.json` | what the player's screen looks like to the checks: its size, where the waveform and the time readout are, and the box that shows it is ready |
+| `players/<id>/screen.json` | what the player's screen looks like to the checks: its size, where the waveform, the time readout and the title, key and BPM are, and the box that shows it is ready |
 | `players/<id>/face.json` | the drawing of the player for the virtual deck app |
 | `players/<id>/actions.py` | for a player whose panel frame is not the CDJ report: its fields as the actions MIDI controllers and the app send |
 | `players/<id>/firmware.py` | the firmware addresses and image shapes that its mods and the launcher share |
@@ -126,7 +126,9 @@ bash scripts/dev/test/release_check.sh --watch origin       # check whenever a n
 Each player's own firmware (and, for a Linux player, its key) must be set up
 on the machine, so it runs there: a player that is not set up is skipped
 (`--strict` fails it instead), and it refuses to start beside other running
-QEMUs (`--allow-others`). The stick is the one setup made, or `--stick`. Where
+QEMUs (`--allow-others`). The stick is the one setup made, or `--stick`;
+the samplers (DJS-1000, TORAIZ SP-16) always get a stick the check makes, with
+one tone on it. Where
 a player has a saved start, the first run boots, loads a track and saves the
 point, and the app start restores it. `--watch REMOTE` only polls the remote's
 tags with `git ls-remote` and checks the checkout when one appears: check out
@@ -145,8 +147,12 @@ track list to load, `frames` how many film frames follow the load, `min_rms`
 and `min_speed` the sound's limits, and `app_within_s` and `app_alive_s` how
 long the app's screens may take and how long its window has to stay up. The
 functions come from a `steps` list, the app's from an `app` list, `regions`
-and `marker` say where on the screen they look, and `"ci": false` leaves the
-player out of the hosted check. `launcher/release_check.py` documents every
+and `marker` say where on the screen they look, `counter` the region of the
+readout that runs while the player plays (for a sampler, which has no
+playhead, and for the CDJ-400, whose 32 playing-address bars move once in
+several seconds), and `"ci": false` leaves the player out of the hosted check.
+The CDJ-400 has no framebuffer: the check draws its display from the panel
+frames, as the app does (`"panel"` in its `screen.json`). `launcher/release_check.py` documents every
 key. A player without the file takes the defaults; a player the probe cannot
 drive yet shows `n/a` for what it cannot check.
 

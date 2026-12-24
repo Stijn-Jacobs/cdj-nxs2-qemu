@@ -58,6 +58,9 @@ SETTLE_POLL_S = 2
 SETTLE_TIMEOUT_S = 300
 LIT_TIMEOUT_S = 1200
 
+# How far each channel of a 'colour' step's pixel may be from the colour it names.
+COLOUR_NEAR = 24
+
 # QMP's range of an absolute axis, which a tap is scaled to.
 ABS_MAX = 0x7FFF
 
@@ -102,13 +105,23 @@ def saved(where, emmc):
         return f.read().strip() == stamp(emmc)
 
 
+def _rgb(text):
+    """(r, g, b) of 'rrggbb'."""
+    if len(text) != 6:
+        raise ValueError(text)
+    return tuple(bytes.fromhex(text))
+
+
 def parse_steps(text):
     """MODEL_LOAD_STEPS of a Linux player, ';'-separated: 'wait <s>',
     'lit <x> <y> <timeout s>' (until that pixel of the screen is bright),
+    'colour <x> <y> <rrggbb> <timeout s>' (until it has that colour, on a
+    screen whose light background is bright whatever it shows),
     'click <x> <y>' (a tap on the touch screen), 'ctl <line>' (a line on the
     panel port, '<unit> <byte> <bit> <0|1>' or the bridge's '<tag> <field>:<val>:<op>')
     and 'key <qcode>'. ValueError names a step it cannot read."""
-    shapes = {"wait": (float,), "lit": (int, int, float), "click": (int, int), "key": (str,)}
+    shapes = {"wait": (float,), "lit": (int, int, float), "colour": (int, int, _rgb, float), "click": (int, int),
+              "key": (str,)}
     steps = []
     for words in (s.split() for s in text.split(";") if s.strip()):
         if words[0] == "ctl" and len(words) > 1:
@@ -146,9 +159,27 @@ def _redrawn(old, new):
 
 def _lit(raw, x, y):
     """Whether pixel x,y of a P6 screendump is bright."""
+    return max(_pixel(raw, x, y)) > 60
+
+
+def _near(raw, x, y, rgb):
+    """Whether pixel x,y of a P6 screendump has the colour rgb."""
+    return all(abs(a - b) <= COLOUR_NEAR for a, b in zip(_pixel(raw, x, y), rgb))
+
+
+def _pixel(raw, x, y):
+    """The (r, g, b) of pixel x,y of a P6 screendump."""
     width, _height, px = _screen(raw)
     at = (y * width + x) * 3
-    return max(px[at:at + 3]) > 60
+    return tuple(px[at:at + 3])
+
+
+def touch(qmp, size, x, y, down):
+    """The finger put on, or taken off, pixel x,y of a touch screen of `size`."""
+    qmp.call("input-send-event", events=[
+        {"type": "abs", "data": {"axis": "x", "value": x * ABS_MAX // (size[0] - 1)}},
+        {"type": "abs", "data": {"axis": "y", "value": y * ABS_MAX // (size[1] - 1)}},
+        {"type": "btn", "data": {"button": "left", "down": down}}])
 
 
 def open_qmp(monsock, mon, timeout=120.0):
@@ -172,6 +203,7 @@ class Reach:
         self.idle_lit = tuple(int(v) for v in idle_lit.split()) if idle_lit else None
         self.overlaid = False           # both disks are on the first point's overlays
         self.thread = None
+        self.failed = ""                # why a point was not saved
 
     @property
     def uses_panel(self):
@@ -207,6 +239,7 @@ class Reach:
             qmp = open_qmp(self.monsock, self.mon)
             self._run(qmp)
         except (OSError, RuntimeError, ValueError) as e:
+            self.failed = str(e)
             say("snapshot: not saved (%s)" % e)
             if not self._release(qmp):
                 say("snapshot: the player is left paused; stop it and start it again")
@@ -315,6 +348,8 @@ class Reach:
                     self._touch(qmp, step[1], step[2], False)
                 elif step[0] == "lit":
                     self._wait_lit(qmp, *step[1:])
+                elif step[0] == "colour":
+                    self._wait_colour(qmp, *step[1:])
                 elif step[0] == "ctl":
                     panel.sendall((step[1] + "\n").encode())
                 elif step[0] == "key":
@@ -327,22 +362,27 @@ class Reach:
                 panel.close()
 
     def _wait_lit(self, qmp, x, y, timeout):
+        self._wait_screen(qmp, lambda raw: _lit(raw, x, y), timeout, "pixel %d,%d still dark" % (x, y))
+
+    def _wait_colour(self, qmp, x, y, rgb, timeout):
+        self._wait_screen(qmp, lambda raw: _near(raw, x, y, rgb), timeout,
+                          "pixel %d,%d still not %s" % (x, y, bytes(rgb).hex()))
+
+    def _wait_screen(self, qmp, shows, timeout, unmet):
+        """Returns once shows(screendump) is true; RuntimeError(unmet) after timeout s."""
         shot = os.path.join(self.after_dir, "screen.ppm")
         deadline = time.time() + timeout
         try:
             while True:
                 qmp.call("screendump", filename=host.native(shot))
                 with open(shot, "rb") as f:
-                    if _lit(f.read(), x, y):
+                    if shows(f.read()):
                         return
                 if time.time() >= deadline:
-                    raise RuntimeError("pixel %d,%d still dark after %g s of the load steps" % (x, y, timeout))
+                    raise RuntimeError("%s after %g s of the load steps" % (unmet, timeout))
                 time.sleep(SETTLE_POLL_S)
         finally:
             os.unlink(shot)
 
     def _touch(self, qmp, x, y, down):
-        qmp.call("input-send-event", events=[
-            {"type": "abs", "data": {"axis": "x", "value": x * ABS_MAX // (self.width - 1)}},
-            {"type": "abs", "data": {"axis": "y", "value": y * ABS_MAX // (self.height - 1)}},
-            {"type": "btn", "data": {"button": "left", "down": down}}])
+        touch(qmp, (self.width, self.height), x, y, down)

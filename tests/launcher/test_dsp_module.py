@@ -72,7 +72,7 @@ def test_the_packaged_program_does_not_send_the_user_to_its_own_setup(lay):
     missing = dsp_module.check(lay, m)
     _install(lay, m, generator="0")
     for found in (missing, dsp_module.check(lay, m)):
-        assert "a source checkout's ./setup.sh --model xdj1000" in " ".join(found.notice)
+        assert "CDJ-Emulator setup --model xdj1000" in " ".join(found.notice)
 
 
 def test_start_up_leaves_a_stale_module_out(lay, capsys):
@@ -154,9 +154,6 @@ def old_module(lay, monkeypatch):
     _without_revision(_install(lay, m))
     ran = []
     monkeypatch.setattr(start.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or SimpleNamespace(returncode=0))
-    monkeypatch.setattr(start.host, "find_bash", lambda: "bash")
-    monkeypatch.setattr(start.host, "posix", lambda p: p)
-    lay.scripts = os.path.join(EMU, "scripts")
     return lay, m, ran
 
 
@@ -169,7 +166,7 @@ def test_start_up_builds_the_faster_module_on_yes(old_module, monkeypatch):
     lay, m, ran = old_module
     _ask(monkeypatch, "y")
     start._offer_faster_module(lay, m, {}, False)
-    assert len(ran) == 1 and ran[0][1].endswith("build_dsp_module.sh")
+    assert len(ran) == 1 and ran[0][-2:] == ["run", "dsp_build"]
 
 
 def test_start_up_remembers_a_no(old_module, monkeypatch):
@@ -189,10 +186,10 @@ def test_start_up_never_asks_without_a_terminal_or_a_module_to_replace(old_modul
     assert not ran and dsp_module.upgrade_due(lay, m)
 
 
-def _mixer(lay, **changed):
-    """An installed XDJ-AZ mixer module beside its mixer program."""
+def _mixer(lay, player="xdjaz", **changed):
+    """An installed mixer module of an all-in-one player beside its mixer program."""
     from launcher import mixer_dsp
-    m = model.load("xdjaz")
+    m = model.load(player)
     image = dsp_module.mixer_image(lay, m)
     os.makedirs(os.path.dirname(image))
     with open(image, "wb") as f:
@@ -214,6 +211,12 @@ def test_the_mixer_recipe_is_the_models_data():
     assert not model.load("xdj1000").mixer_dsp_gen_args
 
 
+def test_the_xz_mixer_has_the_az_recipe_and_its_own_module_folder():
+    xz, az = model.load("xdjxz"), model.load("xdjaz")
+    assert xz.mixer_module_dir == "curated-xdjxz-mixer"
+    assert xz.mixer_dsp_gen_args == az.mixer_dsp_gen_args
+
+
 def test_the_mixer_stamp_names_the_mixer_program_not_main(lay):
     m, _ = _mixer(lay)
     stamp = dsp_module.mixer_current(lay, m)
@@ -221,10 +224,11 @@ def test_the_mixer_stamp_names_the_mixer_program_not_main(lay):
     assert stamp["model"] == "xdjaz"
 
 
-def test_an_installed_mixer_module_is_found_and_runs_the_runner(lay):
-    m, mixer_dsp = _mixer(lay)
+@pytest.mark.parametrize("player", ["xdjaz", "xdjxz"])
+def test_an_installed_mixer_module_is_found_and_runs_the_runner(lay, player):
+    m, mixer_dsp = _mixer(lay, player)
     path = dsp_module.mixer_module(lay, m)
-    assert path.endswith("curated-xdjaz-mixer" + os.sep + "m.so")
+    assert path.endswith("curated-%s-mixer%sm.so" % (player, os.sep))
     assert mixer_dsp.runner_env(lay, m, {})["C66X_JIT"] == host.native(path)
 
 

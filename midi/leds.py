@@ -162,8 +162,15 @@ def face_lamps(face):
 def lamp_lit(frame, name, lamps=LAMPS):
     """True while the panel `frame` lights the named lamp. A negative mask
     names bits the MCU sets while the lamp is dark (the XDJ-XZ's full-colour
-    LEDs flag a dark LED, and their colour bytes stay dim rather than zero)."""
-    byte, mask = lamps[name][:2]
+    LEDs flag a dark LED, and their colour bytes stay dim rather than zero). A
+    list of (byte, mask) is a lamp lit while all of them hold: one with a dim
+    level the player flags in a bit of its own."""
+    if isinstance(lamps[name], list):
+        return all(_holds(frame, *test) for test in lamps[name])
+    return _holds(frame, *lamps[name][:2])
+
+
+def _holds(frame, byte, mask):
     if byte >= len(frame):
         return False
     return not frame[byte] & -mask if mask < 0 else bool(frame[byte] & mask)
@@ -171,7 +178,7 @@ def lamp_lit(frame, name, lamps=LAMPS):
 
 def lamp_page(lamps, name):
     """The status page the named lamp's bit is in."""
-    return lamps[name][2] if len(lamps[name]) > 2 else 1
+    return lamps[name][2] if isinstance(lamps[name], tuple) and len(lamps[name]) > 2 else 1
 
 
 def panel_page(kind):

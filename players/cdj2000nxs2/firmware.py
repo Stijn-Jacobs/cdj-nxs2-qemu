@@ -71,6 +71,14 @@ GUI_PROFILE = ImageProfile(
 # (CDJ_GUI_IDLE_PC): 0x0E51058A on 1.81.
 GUI_IDLE = Anchor(sig=[0x6212, 0x7201, 0xAFFC, 0x2122], index=0, literal=False)
 
+# MAIN's idle task (priority 31) in the players of this platform whose virtual
+# clock is the host's (launcher/sites.py): the loop over a self-check list, a
+# scan of every task stack's canary and a pass counter, which readies no task.
+# The machine runs its head, jsr @r10, as a halt until the next interrupt.
+# This player's own MAIN counts instructions as time and runs slower with it,
+# so it is not in LAUNCHER.
+MAIN_IDLE = Anchor(sig=[0x4A0B, 0x7D01, 0x016A, 0x21E9, 0x4B0B, 0x416A, 0x046A, 0xE602], index=0, literal=False)
+
 # -- MAIN sites hooked by more than one mod -----------------------------------
 
 # The beat loop's call to the UDP send wrapper: the wrapper's literal, the

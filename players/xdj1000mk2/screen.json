@@ -3,6 +3,14 @@
   "wave": [105, 408, 640, 442],
   "remain": [290, 360, 470, 400],
   "marker": 20,
+  "fields": {
+    "bpm": [704, 406, 776, 438],
+    "detail": [116, 190, 616, 310],
+    "key": [664, 70, 770, 97],
+    "overview": [116, 392, 616, 427],
+    "title": [138, 70, 630, 97]
+  },
+  "ink": {"key": [[170, 170, 170], [255, 255, 255]], "title": [[170, 170, 170], [255, 255, 255]]},
   "loaded_view": true,
   "ready": {"box": [0, 310, 120, 410], "min": 750},
   "note": "The XDJ touch screen: overview at the bottom left, REMAIN beside TRACK."

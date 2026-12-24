@@ -165,6 +165,9 @@ typedef struct CdjDmacDei {
 void cdj_dmac_init(MemoryRegion *sysmem, const char *name, hwaddr base,
                    hwaddr dreq_base, hwaddr dreq_size, const CdjDmacDei *dei);
 void cdj_dmac_dei_connect(unsigned ch, qemu_irq irq);
+/* Raise a guest-started channel's DEI from a virtual-clock timer, not a
+ * bottom half, so its time follows the guest's under -icount. */
+void cdj_dmac_dei_clocked(void);
 /* Optional fixed FIFO endpoint; returns false until a complete burst is ready. */
 void cdj_dmac_fifo_connect(hwaddr port,
                           bool (*transfer)(bool, uint8_t *, unsigned));

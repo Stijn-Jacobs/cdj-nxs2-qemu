@@ -11,17 +11,44 @@
  * A line "f <unit> <byte> <value>" sets a byte of that unit's sub-MCU frame
  * instead, opening its link; no link is open at the start.
  *
+ *   standin_alsa dsp <format> <channels of output 0> <of output 1> <row args...>
+ *
+ * the same with the mixer's DSP on: a frame of output 0 prints the eight
+ * samples the DSP is sent, whose main out stays silent.
+ *
  *   standin_alsa card <blocks>
  *
  * writes a block to a sound card every 20 ms and prints what the card did
  * with each: a it took the block, r it refused it. A letter of <blocks> per
  * block: a takes it, r refuses it, x has run out before it, s stops the card
  * with a full buffer, which then refuses every block until it is restarted.
+ *
+ *   standin_alsa scan <row args...>
+ *
+ * walks the sound cards the way a player's scan does: a line per card with
+ * its id, name and devices, over the one real card 0 of standin_alsa_real.c.
+ *
+ *   standin_alsa hints <row args...>
+ *
+ * prints the device list a player gets from snd_device_name_hint("pcm"), one
+ * hint per line (a newline inside a description shown as /), and for each
+ * hw: name the card id its control device reports.
+ *
+ *   standin_alsa opens <name>[+<name>...] <row args...>
+ *
+ * opens each name in turn, asks for its hw params and closes it, printing a
+ * line per name: the name libasound was given and the channels the params
+ * are held to (any if none).
+ *
+ *   standin_alsa links <name> <name> <row args...>
+ *
+ * opens both names and prints what snd_pcm_link of the two returns.
  */
 #include "../../linux/standin/kinds/alsa.c"
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <sys/socket.h>
 
 StandinRow standin_rows[STANDIN_MAX_ROWS];
 int standin_nrows;
@@ -47,9 +74,11 @@ int standin_frame_byte(unsigned unit, unsigned at)
     return frames[unit][0] < 0 ? -1 : frames[unit][at];
 }
 
+static const StandinRow *scan_row;
+
 const StandinRow *standin_row(const char *kind)
 {
-    return NULL;
+    return scan_row;
 }
 
 int standin_arg(const StandinRow *row, const char *key, char *buf, size_t len)
@@ -153,18 +182,149 @@ static int card_run(const char *blocks)
     return 0;
 }
 
+static int scan_run(int argc, char **argv)
+{
+    static StandinRow row;
+    int card = -1;
+
+    for (int i = 2; i < argc; i++) {
+        snprintf(row.args + strlen(row.args), sizeof(row.args) - strlen(row.args), "%s ", argv[i]);
+    }
+    scan_row = &row;
+    while (snd_card_next(&card) == 0 && card >= 0) {
+        char name[16], info[CARD_INFO_SIZE];
+        void *ctl;
+        int device = -1;
+
+        snprintf(name, sizeof(name), "hw:%d", card);
+        if (snd_ctl_open(&ctl, name, 0) || snd_ctl_card_info(ctl, info)) {
+            return 1;
+        }
+        printf("%d %s | %s |", card, info + 8, info + 40);
+        while (snd_ctl_pcm_next_device(ctl, &device) == 0 && device >= 0) {
+            printf(" %d", device);
+        }
+        putchar('\n');
+        snd_ctl_close(ctl);
+    }
+    return 0;
+}
+
+static int hints_run(int argc, char **argv)
+{
+    static StandinRow row;
+    void **hints;
+
+    for (int i = 2; i < argc; i++) {
+        snprintf(row.args + strlen(row.args), sizeof(row.args) - strlen(row.args), "%s ", argv[i]);
+    }
+    scan_row = &row;
+    if (snd_device_name_hint(-1, "pcm", &hints)) {
+        return 1;
+    }
+    for (char **h = (char **)hints; *h; h++) {
+        char info[CARD_INFO_SIZE], name[64];
+        void *ctl;
+
+        for (char *c = *h; *c; c++) {
+            putchar(*c == '\n' ? '/' : *c);
+        }
+        if (sscanf(*h, "NAME%63[^|]", name) == 1 && !strncmp(name, "hw:", 3)
+            && !snd_ctl_open(&ctl, name, 0) && !snd_ctl_card_info(ctl, info)) {
+            printf(" -> card %s", info + 8);
+            snd_ctl_close(ctl);
+        }
+        putchar('\n');
+    }
+    return 0;
+}
+
+static int opens_run(int argc, char **argv)
+{
+    static StandinRow row;
+    char names[256];
+
+    for (int i = 3; i < argc; i++) {
+        snprintf(row.args + strlen(row.args), sizeof(row.args) - strlen(row.args), "%s ", argv[i]);
+    }
+    scan_row = &row;
+    snprintf(names, sizeof(names), "%s", argv[2]);
+    for (char *name = strtok(names, "+"); name; name = strtok(NULL, "+")) {
+        unsigned params;
+        void *pcm;
+
+        if (snd_pcm_open(&pcm, name, 1, 0) || snd_pcm_hw_params_any(pcm, &params) < 0) {
+            return 1;
+        }
+        if (params) {
+            printf("%s %u\n", (char *)pcm, params);
+        } else {
+            printf("%s any\n", (char *)pcm);
+        }
+        snd_pcm_close(pcm);
+    }
+    return 0;
+}
+
+static int links_run(int argc, char **argv)
+{
+    static StandinRow row;
+    void *pcm1, *pcm2;
+
+    for (int i = 4; i < argc; i++) {
+        snprintf(row.args + strlen(row.args), sizeof(row.args) - strlen(row.args), "%s ", argv[i]);
+    }
+    scan_row = &row;
+    if (snd_pcm_open(&pcm1, argv[2], 0, 0) || snd_pcm_open(&pcm2, argv[3], 1, 0)) {
+        return 1;
+    }
+    printf("%d\n", snd_pcm_link(pcm1, pcm2));
+    return 0;
+}
+
+static void dsp_print(int host)
+{
+    int32_t v[2 * DSP_DECKS];
+
+    while (recv(host, v, sizeof(v), MSG_DONTWAIT) == sizeof(v)) {
+        for (int i = 0; i < 2 * DSP_DECKS; i++) {
+            printf("%d ", v[i]);
+        }
+        putchar('\n');
+    }
+}
+
 int main(int argc, char **argv)
 {
     StandinRow row = {0};
     uint8_t frame[16 * TAP_SAMPLE_MAX], out[2 * TAP_SAMPLE_MAX];
     char line[1024];
-    int vu_mode = argc > 1 && !strcmp(argv[1], "vu");
+    int vu_mode = argc > 1 && !strcmp(argv[1], "vu"), dsp_mode = argc > 1 && !strcmp(argv[1], "dsp");
+    int port[2];
 
+    if (argc > 1 && !strcmp(argv[1], "scan")) {
+        return scan_run(argc, argv);
+    }
+    if (argc > 1 && !strcmp(argv[1], "hints")) {
+        return hints_run(argc, argv);
+    }
+    if (argc > 3 && !strcmp(argv[1], "links")) {
+        return links_run(argc, argv);
+    }
+    if (argc > 2 && !strcmp(argv[1], "opens")) {
+        return opens_run(argc, argv);
+    }
     if (argc > 2 && !strcmp(argv[1], "card")) {
         return card_run(argv[2]);
     }
-    argv += vu_mode;
-    argc -= vu_mode;
+    argv += vu_mode + dsp_mode;
+    argc -= vu_mode + dsp_mode;
+    if (dsp_mode) {
+        if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, port)) {
+            return 1;
+        }
+        dsp_fd = port[0];
+    }
     tap_format = atoi(argv[1]);
     output_channels[0] = atoi(argv[2]);
     output_channels[1] = atoi(argv[3]);
@@ -197,6 +357,15 @@ int main(int argc, char **argv)
 
         for (unsigned c = 0; c < output_channels[o] && word; c++, word = strtok(NULL, " \n")) {
             put(frame + c * tap_bytes, word);
+        }
+        if (dsp_mode) {
+            if (o > 0) {
+                dsp_hold(o, frame, 1, 1);
+            } else {
+                dsp_tap(frame, 1, 1);
+                dsp_print(port[1]);
+            }
+            continue;
         }
         tap_gains();
         pairs_run(o, frame, 1, 1);

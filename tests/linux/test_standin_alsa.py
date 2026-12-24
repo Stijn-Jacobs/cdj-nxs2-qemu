@@ -8,7 +8,8 @@ from a sub-MCU frame, and leave the tap as it was while that link is closed;
 eq= filters each pair by its three EQ knobs and xfader= scales it by its side
 of the crossfader; trim= scales it by its TRIM, and color= runs it through the
 SOUND COLOR FX FILTER once color_fx= has seen FILTER pressed. A sound card
-that stops taking frames is restarted."""
+that stops taking frames is restarted. With dsp= the pairs go to the mixer's
+DSP unmixed, each in the place of its position in mix=."""
 import math
 import os
 import shutil
@@ -18,25 +19,30 @@ import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CC = shutil.which("gcc") or shutil.which("cc")
-FLOAT_LE, S16_LE, S24_LE = 14, 2, 6
+FLOAT_LE, S16_LE, S24_LE, S32_LE = 14, 2, 6, 10
 
 
 @pytest.fixture(scope="module")
 def runner(tmp_path_factory):
     if not CC or os.name == "nt":
         pytest.skip("no C compiler with dlfcn")
-    out = str(tmp_path_factory.mktemp("standin") / "standin_alsa")
-    subprocess.run([CC, "-O1", "-Wall", "-rdynamic", "-o", out, os.path.join(EMU, "tests", "linux", "standin_alsa.c"),
-                    "-ldl", "-lm"], check=True)
+    d = tmp_path_factory.mktemp("standin")
+    here = os.path.join(EMU, "tests", "linux")
+    out = str(d / "standin_alsa")
+    subprocess.run([CC, "-shared", "-fPIC", "-o", str(d / "libreal.so"), os.path.join(here, "standin_alsa_real.c")],
+                   check=True)
+    subprocess.run([CC, "-O1", "-Wall", "-rdynamic", "-o", out, os.path.join(here, "standin_alsa.c"),
+                    "-L" + str(d), "-Wl,--no-as-needed", "-lreal", "-Wl,-rpath," + str(d), "-ldl", "-lm"], check=True)
     return out
 
 
 @pytest.fixture(scope="module")
 def tap(runner):
-    def run(fmt, channels, frames, *args, later=(0, []), frame=(), vu=False):
+    def run(fmt, channels, frames, *args, later=(0, []), frame=(), vu=False, dsp=False):
         """frames of the first output, each after the later output's frame of the same index, if any.
         frame: (unit, byte, value) settings of the sub-MCU frames, before them. vu: print the meter
-        levels (each pair's post-fader peak, then the master L and R) instead of the tap's samples."""
+        levels (each pair's post-fader peak, then the master L and R) instead of the tap's samples.
+        dsp: print the eight samples the mixer's DSP is sent."""
         lines = ["f %d %d %d" % f for f in frame]
         for i, f in enumerate(frames):
             if isinstance(f, str):
@@ -45,7 +51,7 @@ def tap(runner):
             if i < len(later[1]):
                 lines.append("1 " + " ".join(str(v) for v in later[1][i]))
             lines.append("0 " + " ".join(str(v) for v in f))
-        cmd = [runner] + (["vu"] if vu else []) + [str(fmt), str(channels), str(later[0]), *args]
+        cmd = [runner] + (["vu"] if vu else ["dsp"] if dsp else []) + [str(fmt), str(channels), str(later[0]), *args]
         r = subprocess.run(cmd, input="\n".join(lines) + "\n", capture_output=True, text=True, check=True)
         return [[float(v) for v in line.split()] for line in r.stdout.splitlines()]
     return run
@@ -62,10 +68,26 @@ def test_mix_sums_the_listed_pairs(tap):
     assert tap(FLOAT_LE, 10, frames, "mix=0,2") == [[0.5, -0.25], [0.125, 0.375], [0.5, -0.25]]
 
 
+def test_a_pair_can_name_its_right_channel(tap):
+    frames = [[1000, 7, -2000, 9], [-3, 30000, 4, -30000]]
+    assert tap(S16_LE, 4, frames, "mix=0/2") == [[1000, -2000], [-3, 4]]
+    assert tap(S16_LE, 4, frames, "mix=2/0,0/2") == [[-1000, -1000], [1, 1]]
+
+
 def test_a_sum_past_full_scale_is_clipped(tap):
     assert tap(FLOAT_LE, 4, [[0.75, -0.75, 0.5, -0.5]], "mix=0,2") == [[1, -1]]
     assert tap(S16_LE, 4, [[30000, -30000, 10000, -10000]], "mix=0,2") == [[32767, -32768]]
     assert tap(S24_LE, 4, [[-0x400000, 0x100000, -0x400000, 0x200000]], "mix=0,2") == [[-0x80000000, 0x30000000]]
+
+
+@pytest.mark.parametrize("fmt,full", [(S16_LE, 1 << 15), (S24_LE, 1 << 23), (S32_LE, 1 << 31)])
+def test_a_plain_sum_is_the_same_as_one_through_a_color_knob_at_rest(tap, fmt, full):
+    """A plain sum is taken in integers, one through a pair's COLOR in doubles."""
+    values = [0, 1, -1, 1234, -full, full - 1, full // 2, -(full // 2), 77 - full // 3]
+    frames = [[a, b, b, a] for a in values for b in values]
+    plain = tap(fmt, 4, frames, "mix=0,2")
+    assert len(plain) == len(frames)
+    assert plain == tap(fmt, 4, frames, "mix=0,2", "color=3:0x3d:0x41:6")
 
 
 def test_24_bit_samples_go_to_the_tap_as_32_bit(tap):
@@ -84,6 +106,27 @@ def test_mix_adds_a_later_output(tap):
 
 def test_a_later_output_is_not_heard_without_mix(tap):
     assert tap(S16_LE, 2, [[100, 200]], later=(2, [[3000, 4000]])) == [[100, 200]]
+
+
+def test_the_dsp_gets_each_pair_in_its_place_unscaled(tap):
+    az = [[1000, -2000, 3000, -4000, 5, 6, 7, 8, 9, 10]]
+    faders_down = [(3, 0x0a, 0), (3, 0x0b, 0), (3, 0x0e, 0), (3, 0x38, 0x80)]
+    sent = tap(S16_LE, 10, az, "mix=0,2", "fader=3:0x0a:0x0e:6,3:0x0b:0x0e:4", frame=faders_down, dsp=True)
+    assert [[round(v / 65536) for v in f] for f in sent] == [[1000, -2000, 3000, -4000, 0, 0, 0, 0]]
+
+
+def test_the_dsp_gets_a_later_outputs_pair_with_the_first_outputs_next_frame(tap):
+    deck1 = [[1000, -1000], [0, 0], [3000, -3000], [4000, -4000]]
+    deck2 = [[500, -500], [600, -600], [700, -700]]
+    sent = tap(S16_LE, 2, deck1, "mix=0,1:0", later=(2, deck2), dsp=True)
+    assert [[round(v / 65536) for v in f] for f in sent] == [
+        [1000, -1000, 500, -500, 0, 0, 0, 0], [0, 0, 600, -600, 0, 0, 0, 0],
+        [3000, -3000, 700, -700, 0, 0, 0, 0], [4000, -4000, 0, 0, 0, 0, 0, 0]]
+
+
+def test_the_order_of_mix_is_the_order_of_the_dsps_places(tap):
+    sent = tap(S16_LE, 4, [[1, 2, 3, 4]], "mix=1:0,2,0", later=(2, [[5, 6]]), dsp=True)
+    assert [[round(v / 65536) for v in f] for f in sent] == [[5, 6, 3, 4, 1, 2, 0, 0]]
 
 
 # The XDJ-AZ row's levels: channel faders 1 and 2 (mixer 0x0a/0x0b, low bits in
@@ -327,3 +370,84 @@ def test_a_card_that_is_only_full_for_a_moment_is_left_alone(runner):
 
 def test_an_underrun_loses_no_block(runner):
     assert card(runner, "aaxaa") == ("aaaaa", [])
+
+
+def scan(runner, *row):
+    r = subprocess.run([runner, "scan", *row], capture_output=True, text=True, check=True)
+    return r.stdout.splitlines()
+
+
+def test_a_row_without_a_card_lists_only_the_real_one(runner):
+    assert scan(runner, "pcm=outs") == ["0 Real | Real card | 0"]
+
+
+def test_a_numeric_card_of_the_row_is_listed_after_the_real_one(runner):
+    assert scan(runner, "card=1", "pcm=outs", "max_channels=8") == [
+        "0 Real | Real card | 0", "1 1 | Virtual card 1 | 0"]
+
+
+def test_every_numeric_card_of_the_row_is_listed_once_in_order(runner):
+    assert [line.split()[0] for line in scan(runner, "card=3,0,1,name")] == ["0", "1", "3"]
+
+
+def hints(runner, *row):
+    r = subprocess.run([runner, "hints", *row], capture_output=True, text=True, check=True)
+    return r.stdout.splitlines()
+
+
+def test_a_row_without_a_card_leaves_the_device_list_alone(runner):
+    assert hints(runner, "pcm=outs") == ["NAMEnull|DESCDiscard all samples"]
+
+
+def test_a_numeric_card_of_the_row_is_a_hw_entry_that_opens_its_control_device(runner):
+    assert hints(runner, "card=1", "pcm=outs") == [
+        "NAMEnull|DESCDiscard all samples",
+        "NAMEhw:CARD=1,DEV=0|DESCVirtual card 1, Virtual/Direct hardware device without any conversions -> card 1"]
+
+
+def test_every_numeric_card_gets_one_entry_and_a_name_card_none(runner):
+    names = [line.split("|")[0] for line in hints(runner, "card=3,1,name")]
+    assert names == ["NAMEnull", "NAMEhw:CARD=3,DEV=0", "NAMEhw:CARD=1,DEV=0"]
+
+
+def opens(runner, names, *row):
+    r = subprocess.run([runner, "opens", names, *row], capture_output=True, text=True, check=True)
+    return r.stdout.splitlines()
+
+
+OMNIS = ("card=1", "pcm=outs", "max_channels=8", "hw_as=0:null:2")
+
+
+@pytest.mark.parametrize("name", ["hw:0,0", "hw:0", "hw:CARD=0,DEV=0"])
+def test_a_hw_as_card_opens_as_its_pcm_held_to_its_channels(runner, name):
+    assert opens(runner, name, *OMNIS) == ["null 2"]
+
+
+def test_a_card_of_the_row_still_opens_as_pcm(runner):
+    assert opens(runner, "hw:1,0", *OMNIS) == ["outs any"]
+
+
+def test_without_hw_as_the_vms_card_opens_as_it_is(runner):
+    assert opens(runner, "hw:0,0+hw:10,0", "card=1", "pcm=outs") == ["hw:0,0 any", "hw:10,0 any"]
+
+
+def test_a_closed_hw_as_pcm_does_not_hold_the_next_one(runner):
+    assert opens(runner, "hw:0,0+hw:2,0+plughw:0,0", *OMNIS) == ["null 2", "hw:2,0 any", "plughw:0,0 any"]
+
+
+def link(runner, a, b, *row):
+    r = subprocess.run([runner, "links", a, b, *row], capture_output=True, text=True, check=True)
+    return int(r.stdout)
+
+
+def test_with_link_two_stood_in_pcms_link(runner):
+    assert link(runner, "hw:1,0", "hw:1,0", *OMNIS, "link=1") == 0
+    assert link(runner, "hw:0,0", "hw:1,0", *OMNIS, "link=1") == 0
+
+
+def test_without_link_the_null_pcms_link_fails_as_it_does(runner):
+    assert link(runner, "hw:1,0", "hw:1,0", *OMNIS) == -38
+
+
+def test_link_leaves_a_pcm_the_row_does_not_stand_in_for_alone(runner):
+    assert link(runner, "hw:1,0", "plughw:0,0", *OMNIS, "link=1") == -38

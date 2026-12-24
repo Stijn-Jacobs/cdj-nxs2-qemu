@@ -1,0 +1,14 @@
+{
+ "players": {
+  "cdj2000nxs2": {
+   "regions": {"key": [716, 12, 790, 40]},
+   "hold_s": 0.8,
+   "steps": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "plain"},
+    {"name": "MASTER TEMPO + pad B shifts the key up", "press": "master_tempo+hot_cue_b", "expect": ["changes:key"]},
+    {"name": "MASTER TEMPO + pad C resets it", "press": "master_tempo+hot_cue_c", "expect": ["restores:key@plain"]}
+   ]
+  },
+  "xdj700": {}
+ }
+}

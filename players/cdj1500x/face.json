@@ -3,50 +3,48 @@
   "size": [252.1, 374.7],
   "actions": "cdj1500x",
   "tag": "x15",
-  "screen": [16.2, 22.0, 236.5, 157.2],
+  "screen": [17.8, 22.8, 234.4, 158.2],
   "touch": {"size": [1280, 800]},
-  "bezel": 13,
+  "bezel": [14.6, 13.7, 14.6, 12.1],
   "glass": true,
-  "name": [229.9, 366.9, 15.5],
-  "light": [10, 60, 200, 330],
+  "ink": [206, 206, 206],
+  "name": [229.9, 367.0, 14.1],
+  "light": [0, 145, 200, 200],
   "plates": [
-    {"box": [0, 0, 252.1, 374.7], "material": "gunmetal", "radius": 3},
-    {"box": [0.6, 0.4, 251.5, 9.4], "material": "matte", "radius": 2}
+    {"box": [0, 0, 252.1, 374.7], "material": "moulded", "radius": 3}
   ],
   "print": [
-    [22.1, 176.6, "DELETE", 10, "bold"],
-    [126.3, 175.4, "HOT CUE", 10.4, "bold"],
-    [222.9, 177, "BACK", 9.4, "bold"],
-    [236.6, 176.4, "TAG\nTRACK", 9.4, "bold"],
-    [22.1, 197.9, "BEAT LOOP", 10.4, "bold"],
-    [229.9, 197.9, "BROWSE", 10.4, "bold"]
-  ],
-  "frames": [
-    [22.1, 230.2, "RELOOP", 9.6]
+    [22.0, 176.7, "DELETE", 10.4, "bold"],
+    [126.2, 175.4, "HOT CUE", 10.8, "bold"],
+    [223.1, 177.0, "BACK", 8.4, "bold"],
+    [236.7, 176.8, "TAG\nTRACK", 8.3, "bold"],
+    [22.1, 198.1, "BEAT LOOP", 10.6, "bold"],
+    [230.0, 198.1, "BROWSE", 10.6, "bold"],
+    [22.1, 230.3, "RELOOP", 9.2, "stadium:20.8"]
   ],
   "leds": [
-    {"circle": [11.1, 185.4, 0.8], "color": "white"}
+    {"circle": [11.0, 185.5, 0.6], "color": "white", "lamp": "wake_up"}
   ],
   "controls": [
-    {"action": "delete", "circle": [22.0, 185.4, 4.4], "kind": "sunk"},
-    {"action": "hot_cue_a", "rect": [44.5, 179.6, 60.6, 191.0], "label": "A", "font": 9.2, "kind": "name", "lamp": "hot_cue_a", "color": [225, 150, 40]},
-    {"action": "hot_cue_b", "rect": [65.6, 179.6, 81.7, 191.0], "label": "B", "font": 9.2, "kind": "name", "lamp": "hot_cue_b", "color": [225, 150, 40]},
-    {"action": "hot_cue_c", "rect": [86.7, 179.6, 102.8, 191.0], "label": "C", "font": 9.2, "kind": "name", "lamp": "hot_cue_c", "color": [225, 150, 40]},
-    {"action": "hot_cue_d", "rect": [107.8, 179.6, 123.9, 191.0], "label": "D", "font": 9.2, "kind": "name", "lamp": "hot_cue_d", "color": [225, 150, 40]},
-    {"action": "hot_cue_e", "rect": [128.9, 179.6, 145.0, 191.0], "label": "E", "font": 9.2, "kind": "name", "lamp": "hot_cue_e", "color": [225, 150, 40]},
-    {"action": "hot_cue_f", "rect": [150.0, 179.6, 166.1, 191.0], "label": "F", "font": 9.2, "kind": "name", "lamp": "hot_cue_f", "color": [225, 150, 40]},
-    {"action": "hot_cue_g", "rect": [171.1, 179.6, 187.2, 191.0], "label": "G", "font": 9.2, "kind": "name", "lamp": "hot_cue_g", "color": [225, 150, 40]},
-    {"action": "hot_cue_h", "rect": [192.2, 179.6, 208.3, 191.0], "label": "H", "font": 9.2, "kind": "name", "lamp": "hot_cue_h", "color": [225, 150, 40]},
-    {"action": "back", "rect": [216.6, 181.5, 229.6, 189.5], "label": "–", "font": 8, "kind": "soft", "color": "white"},
-    {"action": "tag_track", "rect": [230.2, 181.5, 243.2, 189.5], "kind": "soft", "color": "white"},
-    {"action": "beat_loop_turn", "encoder": [22.1, 213.5, 8.6], "kind": "knurled"},
-    {"action": "beat_loop", "circle": [22.1, 213.5, 6], "kind": "bare"},
-    {"action": "select_turn", "encoder": [229.9, 213.5, 8.6], "kind": "knurled"},
-    {"action": "rotary_push", "circle": [229.9, 213.5, 6], "kind": "bare"},
-    {"rect": [15.2, 273.9, 34.8, 282.1], "label": "SHIFT", "font": 9.6, "kind": "soft", "color": "white", "legend": "box"},
-    {"action": "cue", "circle": [25.2, 311.5, 13], "label": "CUE", "font": 13, "kind": "bezel", "color": [232, 140, 40], "lamp": "cue"},
-    {"action": "play_pause", "circle": [25.2, 351.3, 13], "symbol": "play", "font": 13, "kind": "bezel", "color": [55, 216, 54], "lamp": "play"},
-    {"action": "tempo", "fader": [230.1, 244.6, 230.1, 351.3], "cap": [17.6, 19.8], "rest": 0.5, "kind": "ruled", "plate": [19.9, 9, 9.1], "center": true},
-    {"jog": [126.2, 283.0, 77.9], "knurl": true, "dimples": 220, "platter": 0.82, "rim": 0.82, "platter_finish": "flat", "hub": 0.4, "hub_segments": [72, 0.263, 0.34]}
+    {"action": "delete", "circle": [22.0, 185.5, 4.1], "kind": "flush"},
+    {"action": "hot_cue_a", "rect": [44.4, 180.1, 60.8, 190.6], "label": "A", "font": 9.6, "kind": "flush", "legend": "corner", "lamp": "hot_cue_a", "color": [250, 150, 28]},
+    {"action": "hot_cue_b", "rect": [65.4, 180.1, 81.8, 190.6], "label": "B", "font": 9.6, "kind": "flush", "legend": "corner", "lamp": "hot_cue_b", "color": [250, 150, 28]},
+    {"action": "hot_cue_c", "rect": [86.5, 180.1, 102.9, 190.6], "label": "C", "font": 9.6, "kind": "flush", "legend": "corner", "lamp": "hot_cue_c", "color": [250, 150, 28]},
+    {"action": "hot_cue_d", "rect": [107.5, 180.1, 123.9, 190.6], "label": "D", "font": 9.6, "kind": "flush", "legend": "corner", "lamp": "hot_cue_d", "color": [250, 150, 28]},
+    {"action": "hot_cue_e", "rect": [128.5, 180.1, 144.9, 190.6], "label": "E", "font": 9.6, "kind": "flush", "legend": "corner", "lamp": "hot_cue_e", "color": [250, 150, 28]},
+    {"action": "hot_cue_f", "rect": [149.6, 180.1, 165.9, 190.6], "label": "F", "font": 9.6, "kind": "flush", "legend": "corner", "lamp": "hot_cue_f", "color": [250, 150, 28]},
+    {"action": "hot_cue_g", "rect": [170.6, 180.1, 187.0, 190.6], "label": "G", "font": 9.6, "kind": "flush", "legend": "corner", "lamp": "hot_cue_g", "color": [250, 150, 28]},
+    {"action": "hot_cue_h", "rect": [191.6, 180.1, 208.0, 190.6], "label": "H", "font": 9.6, "kind": "flush", "legend": "corner", "lamp": "hot_cue_h", "color": [250, 150, 28]},
+    {"action": "back", "rect": [217.1, 181.6, 228.9, 189.3], "kind": "flush_left", "legend": "raised"},
+    {"action": "tag_track", "rect": [231.2, 181.6, 242.8, 189.3], "kind": "flush_right"},
+    {"action": "beat_loop_turn", "encoder": [22.1, 213.5, 9.1], "kind": "machined"},
+    {"action": "beat_loop", "circle": [22.1, 213.5, 6.6], "kind": "bare"},
+    {"action": "select_turn", "encoder": [230.0, 213.5, 9.1], "kind": "machined"},
+    {"action": "rotary_push", "circle": [230.0, 213.5, 6.6], "kind": "bare"},
+    {"action": "shift", "rect": [15.2, 274.4, 34.8, 282.1], "label": "SHIFT", "font": 11, "kind": "flush_pill", "legend": "stadium"},
+    {"action": "cue", "circle": [25.1, 311.7, 12.6], "label": "CUE", "font": 12.6, "kind": "flush", "legend": "under:start", "color": [250, 150, 28], "lamp": "cue"},
+    {"action": "play_pause", "circle": [25.1, 351.8, 12.6], "symbol": "play_low", "font": 9, "kind": "flush", "color": [30, 240, 24], "lamp": "play"},
+    {"action": "tempo", "fader": [230.0, 248.1, 230.0, 348.1], "cap": [17.7, 20.0], "rest": 0.5, "kind": "sunk", "plate": [20.6, 12.4, 12.3], "ticks": 16, "center": true},
+    {"action": "jog", "jog": [126.2, 283.0, 77.6], "knurl": "pyramids", "dimples": 180, "color": "even", "gap": 0.0062, "platter": 0.866, "rim": 0.866, "platter_finish": "flat", "groove": 0.829, "hub": 0.405, "hub_segments": [72, 0.254, 0.339, "pairs"]}
   ]
 }

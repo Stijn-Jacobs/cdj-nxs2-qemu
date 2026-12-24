@@ -32,6 +32,7 @@ OFF = (
     (("dsp_idle",), "the DSP idle-loop skip (the DSP program is run in full: slower)"),
     (("dsp_creg9",), "the stand-in for the DSP's control register 9 write: the DSP core stops at its first use"),
     (("dsp_play",), "the pause mute: a paused deck may keep sounding its last buffers"),
+    (("main_idle",), "MAIN's idle-loop halt (it keeps a host core busy)"),
     (("gui_idle",), "the display board's idle-loop halt (it keeps a host core busy)"),
 )
 
@@ -86,6 +87,13 @@ class Sites:
         when the code that builds either is not found."""
         play = self.get("dsp_play")
         return None if play is None else "0x%08X:0x%08X" % play
+
+    def main_idle(self):
+        """The knobs that run MAIN's idle task as a halt: the head of its loop
+        and the instruction there; none for a player that names no anchor or an
+        image it is not found in."""
+        idle = self.get("main_idle")
+        return {} if idle is None else {"CDJ_MAIN_IDLE_PC": "0x%08X" % idle[0], "CDJ_MAIN_IDLE_HEAD": "0x%04X" % idle[1]}
 
     def gui_idle(self):
         """CDJ_GUI_IDLE_PC for this image, empty (no halt) when the display
@@ -147,6 +155,9 @@ def _found(path, mtime_ns, size, emu, player_name):
             values[name] = sigpatch.anchor_value(img, anchor)
         except (sigpatch.NotApplied, SystemExit):
             values[name] = None
+    if values.get("main_idle") is not None:    # with the instruction the machine checks for there
+        anchor = player.LAUNCHER["main_idle"]
+        values["main_idle"] = (values["main_idle"], anchor.sig[anchor.index])
     loop = getattr(player, "DSP_IDLE", None)
     if loop:
         try:

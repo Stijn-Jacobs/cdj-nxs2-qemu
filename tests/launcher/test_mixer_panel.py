@@ -2,11 +2,14 @@
 """launcher/mixer_panel.py builds a mixer MCU's input frames from a player's
 layout data. The XDJ-AZ's layout must give the bytes its panel code gave
 before the layout was data: mixer_panel_golden.json holds, for 56 fixed
-controls frames, the panel frame, the fader frame and the held keys."""
+controls frames, the panel frame and the held keys."""
 import json
 import os
+import socket
 import struct
+import subprocess
 import sys
+import time
 
 import pytest
 
@@ -41,10 +44,22 @@ def controls_set():
 
 def test_the_az_layout_builds_the_bytes_the_hardcoded_panel_did():
     lay = mixer_panel.layout("xdjaz")
-    panel, faders = lay["frames"]
-    got = [[mixer_panel.build(panel, c).hex(), mixer_panel.build(faders, c).hex(),
-            mixer_panel.held_keys(lay["matrix"], c).hex()] for c in controls_set()]
+    panel = lay["frames"][0]
+    got = [[mixer_panel.build(panel, c).hex(), mixer_panel.held_keys(lay["matrix"], c).hex()] for c in controls_set()]
     assert got == GOLDEN
+
+
+def test_the_az_fader_board_reads_each_fader_over_its_full_travel():
+    faders = mixer_panel.layout("xdjaz")["frames"][1]
+    controls = bytearray(128)
+    for levels in ([255, 0, 0, 0, 0], [0, 255, 0, 128, 255], [255, 255, 255, 255, 128], [0, 0, 255, 0, 0]):
+        controls[10:14], controls[15] = levels[:4], levels[4]
+        f = mixer_panel.build(faders, controls)
+        # The MCU's own unpacking of the frame, at its ITCM address 0x614.
+        read = [f[n] << 2 | f[4] >> 6 - 2 * n & 3 for n in range(4)] + [f[5] << 2 | f[6] >> 6]
+        assert [r for r, v in zip(read, levels) if v in (0, 255)] == [v // 255 * 1023 for v in levels if v in (0, 255)]
+        assert all(0x200 <= r <= 0x203 for r, v in zip(read, levels) if v == 128)
+        assert f[7] == mixer_panel.sum8_carry_not(f[:7])
 
 
 def test_a_frame_is_built_by_its_ops_and_a_layout_names_its_checksum():
@@ -136,3 +151,38 @@ def test_the_xz_browse_keys_read_on_their_ladders_as_the_firmware_tells_them_apa
 
 def test_a_layout_without_inputs_has_none():
     assert mixer_panel.inputs({"frames": []}) == [] and mixer_panel.readings({"frames": []}, b"") == {}
+
+
+def test_the_az_fader_frames_do_not_pile_up_in_front_of_a_slow_mcu():
+    lay = mixer_panel.layout("xdjaz")
+    faders = lay["frames"][1]
+    names = ["controls"] + sorted(mixer_panel.endpoints(lay))
+    servers = {name: socket.create_server(("127.0.0.1", 0)) for name in names}
+    ports = {name: s.getsockname()[1] for name, s in servers.items()}
+    source = subprocess.Popen([sys.executable, mixer_panel.__file__, "xdjaz", str(ports["controls"])]
+                              + ["%s=%d" % (name, ports[name]) for name in names[1:]])
+    conns = {}
+    try:
+        for name, server in servers.items():
+            server.settimeout(20)
+            conns[name] = server.accept()[0]
+        idle = mixer_panel.build(faders, bytes(lay["controls"]))
+        # Nothing moves for two seconds: a frame now and then, not one per period.
+        time.sleep(2)
+        waiting = conns["faders"].recv(65536)
+        assert waiting and waiting == idle * (len(waiting) // len(idle)) and len(waiting) <= 8 * len(idle)
+        # A fader moved is the next frame, or the one after a refresh.
+        controls = bytearray(lay["controls"])
+        controls[0x0A] = 0xFF
+        conns["controls"].sendall(controls)
+        moved = mixer_panel.build(faders, controls)
+        conns["faders"].settimeout(5)
+        got = b""
+        while not got.endswith(moved):
+            got += conns["faders"].recv(len(idle))
+        assert len(got) <= 3 * len(idle)
+    finally:
+        source.kill()
+        source.wait()
+        for s in [*conns.values(), *servers.values()]:
+            s.close()

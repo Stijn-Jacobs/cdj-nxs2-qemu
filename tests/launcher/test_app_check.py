@@ -11,7 +11,7 @@ def spec(steps, regions=("tempo",)):
 
 
 def test_every_listed_players_app_steps_parse():
-    for player in ("xdj700", "cdj2000"):
+    for player in ("xdj700", "cdj2000", "cdj400"):
         assert R.check_spec(player)["app"], player
 
 
@@ -37,6 +37,13 @@ def test_lamp_conditions_need_two_lit_looks_or_one_dark():
     assert not A.lamp_condition("lit:play", [look(0.2), look(0.0)])
     assert A.lamp_condition("dark:play", [look(0.2), look(0.0)])
     assert not A.lamp_condition("dark:play", [look(0.2), {"t": 1}])
+    # a face that draws its dark key apart from the body: half of what the lamp has shown
+    assert A.lamp_condition("dark:play", [look(0.07)], {"play": 0.29})
+    assert not A.lamp_condition("lit:play", [look(0.07), look(0.07)], {"play": 0.29})
+    # a small lamp on a large key
+    assert not A.lamp_condition("lit:play", [look(0.01), look(0.01)])
+    assert A.lamp_condition("lit:play", [look(0.01), look(0.01)], share=0.005)
+    assert A.lamp_condition("dark:play", [look(0.01), look(0.0)], share=0.005)
 
 
 class Deck:
@@ -84,6 +91,37 @@ def test_the_first_failure_ends_the_list():
     out = A.run_steps(STEPS, d.look, d.act, {"within_s": 5}, now=d.now, nap=d.nap)
     assert [s["result"] for s in out] == ["pass", "FAIL", "not run"]
     assert d.acts == ["pause"]
+
+
+def test_a_slow_deck_gets_longer_to_show_that_it_plays():
+    for slow, first in ((1, "playing"), (2.5, "lamp")):
+        d = Deck()
+        d.x -= 90                       # the playhead's column is not drawn past the strip's start yet
+        d.look = lambda keys, look=d.look: dict(look(keys), x=max(100, int(d.x)))
+        out = A.run_steps(STEPS[:1], d.look, d.act, {"slow": slow}, now=d.now, nap=d.nap)
+        assert out[0]["step"] == first
+
+
+def test_a_step_left_out_passes_only_when_nothing_happens():
+    d = Deck()
+    out = A.run_steps(STEPS[1:2], d.look, d.act, {"within_s": 5, "without": ["pause"]}, now=d.now, nap=d.nap)
+    assert [s["result"] for s in out] == ["control"] and d.acts == []
+    d = Deck()
+    out = A.run_steps(STEPS[:1], d.look, d.act, {"within_s": 5, "without": ["lamp"]}, now=d.now, nap=d.nap)
+    assert [s["result"] for s in out] == ["FAIL"]
+
+
+def test_a_player_with_a_counter_is_judged_on_it():
+    steps = [{"name": "pause", "click": "play", "expect": ["holds:time", "dark:play"]},
+             {"name": "play", "click": "play", "expect": ["runs:time", "lit:play"]}]
+    d = Deck()
+    # the playhead blinks one step on and never says how fast the track runs
+    d.look = lambda keys, look=d.look: dict(look(keys), x=100 + 12 * (int(d.t) % 2), sigs={"time": str(d.x)})
+    out = A.run_steps(steps, d.look, d.act, {"counter": "time"}, now=d.now, nap=d.nap)
+    assert [s["result"] for s in out] == ["pass"] * 2
+    d.playing = False
+    out = A.run_steps(steps, d.look, d.act, {"counter": "time", "within_s": 5}, now=d.now, nap=d.nap)
+    assert out[0]["step"] == "playing" and out[0]["detail"].startswith("the counter did not run")
 
 
 def test_an_app_that_cannot_act_fails_the_step_with_its_reason():

@@ -14,10 +14,11 @@ it is unzipped, with nothing to install, and its archive.
                              it compiles against
       runtime/python/        python-build-standalone, with what requirements.txt
                              lists
-      runtime/qemu/          the four QEMUs from this machine's build trees
-                             (the SH emulators and the Linux players'
-                             qemu-system-aarch64 and qemu-system-arm), their
-                             libraries, and libc66x.so
+      runtime/qemu/          the five QEMUs from this machine's build trees
+                             (the SH emulators, the Linux players'
+                             qemu-system-aarch64 and qemu-system-arm, and the
+                             CDJ-400's qemu-system-m68k), their libraries,
+                             and libc66x.so
       runtime/linux/<arch>/  the Linux players' guest kernel (Image, with the
                              kernel.config it was built with) and stand-in,
                              for arm64 and for arm (the i.MX6 players)
@@ -30,7 +31,7 @@ it is unzipped, with nothing to install, and its archive.
 Nothing from Pioneer DJ / AlphaTheta goes in, and no DSP module either: those
 are translations of the firmware's DSP program, so the user's machine builds
 them on first run with the bundled compiler. The QEMUs come from the build
-trees (./build.sh all vm); the Python and zig downloads are pinned and checked
+trees (./build.sh all vm m68k); the Python and zig downloads are pinned and checked
 against their SHA-256. The guest kernel and stand-in come from --guest, a
 folder holding what ./build.sh linux makes for each guest arch
 (extract/linux by default): the release workflow builds them once, on Linux,
@@ -330,15 +331,17 @@ def add_qemu(runtime, lay):
         "/c/qemu-build-mingw" if host.is_windows() else os.path.join(host.home(), "qemu-build"))
     eb_dir = os.environ.get("QEMU_EB_BUILD") or values.get("QEMU_EB_BUILD") or main_dir + "-eb"
     vm_dir = os.environ.get("QEMU_VM_BUILD") or main_dir + "-vm"
+    m68k_dir = os.environ.get("QEMU_M68K_BUILD") or main_dir + "-m68k"
     sfx = host.exe_suffix()
     bins = [os.path.join(host.native(main_dir), "qemu-system-sh4" + sfx),
             os.path.join(host.native(eb_dir), "qemu-system-sh4eb" + sfx),
             os.path.join(host.native(vm_dir), "qemu-system-aarch64" + sfx),
-            os.path.join(host.native(vm_dir), "qemu-system-arm" + sfx)]
+            os.path.join(host.native(vm_dir), "qemu-system-arm" + sfx),
+            os.path.join(host.native(m68k_dir), "qemu-system-m68k" + sfx)]
     lib = os.path.join(os.environ.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x"), "libc66x.so")
     for f in bins + [lib]:
         if not os.path.isfile(f):
-            sys.exit("%s is missing: build it first (./build.sh main display dsp vm)" % f)
+            sys.exit("%s is missing: build it first (./build.sh main display dsp vm m68k)" % f)
     q = os.path.join(runtime, "qemu")
     os.makedirs(q)
     for f in bins + [lib]:
@@ -377,7 +380,7 @@ def check_vnc(runtime):
     the player's screen and a deck MCU's, and fail the build if it does not
     stay up: a missing data file (the keymaps) or library otherwise only shows
     on a user's machine, as a deck that waits for its screen forever."""
-    for name in ["qemu-system-sh4", "qemu-system-sh4eb"] + [qemu for qemu, _native, _cpu in vm.ARCH.values()]:
+    for name in ["qemu-system-sh4", "qemu-system-sh4eb", "qemu-system-m68k"] + [qemu for qemu, _native, _cpu in vm.ARCH.values()]:
         p = subprocess.Popen([os.path.join(runtime, "qemu", name + host.exe_suffix()), "-M", "none", "-display",
                               "vnc=127.0.0.1:40,to=99", "-monitor", "none", "-serial", "none"],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

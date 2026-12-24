@@ -94,6 +94,16 @@ def test_no_load_fails_load_and_playhead_and_a_firmware_error_fails_load():
     assert cells["load"] == ("FAIL", "the firmware logged E-8302, ErrEnd")
 
 
+def test_a_load_step_that_did_not_get_there_fails_load_whatever_the_screen_shows():
+    cells = release_check.judge(run(load_error="pixel 290,750 still not 2a7faa after 180 s of the load steps"), SPEC)
+    assert cells["load"] == ("FAIL", "pixel 290,750 still not 2a7faa after 180 s of the load steps")
+    assert cells["playhead"][0] == "pass"
+    cells = release_check.judge(run(loaded=False, played=None, load_error="pixel 290,750 still not 2a7faa"),
+                                dict(SPEC, steps=[{"name": "pause"}]))
+    assert cells["load"][0] == "FAIL"
+    assert cells["playhead"][0] == cells["functions"][0] == "not run"
+
+
 def test_no_wav_fails_sound():
     assert release_check.judge(run(sound=None), SPEC)["sound"][0] == "FAIL"
     assert release_check.judge(run(sound={"error": "not 16-bit"}), SPEC)["sound"] == ("FAIL", "not 16-bit")
@@ -254,6 +264,48 @@ def test_a_control_that_does_nothing_fails_its_step_and_the_rest_do_not_run():
     assert [s["result"] for s in out] == ["pass", "pass", "pass", "FAIL", "not run", "not run", "not run"]
     cells = release_check.judge(run(functions=out), dict(SPEC, steps=STEPS))
     assert cells["functions"][0] == "FAIL" and cells["functions"][1].startswith("cue return after")
+
+
+class ReloadingDeck(Deck):
+    """Back to the track's start by a reload: the deck plays on by itself two
+    seconds later, and a PLAY/PAUSE press before that is lost."""
+    starts = None
+
+    def nap(self, s):
+        super().nap(s)
+        if self.starts is not None and self.t >= self.starts:
+            self.playing, self.starts = True, None
+
+    def act(self, step):
+        if step.get("press") == "track_rev":
+            self.x, self.playing, self.starts = 40.0, False, self.t + 2
+        elif self.starts is None:
+            super().act(step)
+
+
+TRACK_START = [{"name": "play on", "expect": ["moves"], "move_px": 8},
+               {"name": "track start", "press": "track_rev", "expect": ["back"]},
+               {"name": "pause", "press": "play_pause", "expect": ["stops"]}]
+
+
+def test_a_pause_waits_until_the_deck_plays_after_a_reload():
+    deck = ReloadingDeck()
+    out = probe.run_functions(TRACK_START, deck.look, deck.act, {}, deck.now, deck.nap)
+    assert [s["result"] for s in out] == ["pass"] * 3 and not deck.playing
+
+
+def test_a_pause_that_does_nothing_still_fails_after_a_reload():
+    deck = ReloadingDeck(broken=("play_pause",))
+    out = probe.run_functions(TRACK_START, deck.look, deck.act, {"within_s": 8}, deck.now, deck.nap)
+    assert [s["result"] for s in out] == ["pass", "pass", "FAIL"]
+
+
+def test_a_pause_on_a_deck_that_already_stands_still_fails():
+    deck = Deck()
+    steps = [STEPS[0], dict(STEPS[0], name="pause again"), {"name": "after", "expect": ["moves"]}]
+    out = probe.run_functions(steps, deck.look, deck.act, {"within_s": 8}, deck.now, deck.nap)
+    assert [s["result"] for s in out] == ["pass", "FAIL", "not run"]
+    assert "not playing" in out[1]["detail"] and not deck.playing      # the key was never pressed
 
 
 def test_a_deck_that_never_plays_fails_before_the_first_step():
@@ -441,3 +493,88 @@ def test_a_watched_step_sets_the_rate_the_next_faster_is_judged_against():
             deck.rate = 6.0
     out = probe.run_functions(steps, deck.look, act, {"within_s": 20}, deck.now, deck.nap)
     assert [s["result"] for s in out] == ["pass", "pass"]
+
+
+def test_a_failed_run_keeps_a_few_screens_and_tidies_the_rest(tmp_path):
+    lay = type("L", (), {"tmp": str(tmp_path / "tmp")})
+    shots = tmp_path / "out" / "d1" / "shots"
+    shots.mkdir(parents=True)
+    for i in range(20):
+        path = shots / ("s%04d.ppm" % i)
+        path.write_bytes(b"x")
+        os.utime(path, (i, i))
+    (tmp_path / "out" / "d1" / "audio.wav").write_bytes(b"x")
+    release_check.tidy_run(lay, str(tmp_path / "out"), "d1", True, False)
+    kept = sorted(os.listdir(tmp_path / "out" / "d1" / "failed-screens"))
+    assert len(kept) == release_check.FAILED_SCREENS and kept[0] == "s0000.ppm" and kept[-1] == "s0019.ppm"
+    assert os.listdir(tmp_path / "out" / "d1") == ["failed-screens"]
+
+
+def test_a_good_run_keeps_no_screens(tmp_path):
+    lay = type("L", (), {"tmp": str(tmp_path / "tmp")})
+    shots = tmp_path / "out" / "d1" / "shots"
+    shots.mkdir(parents=True)
+    (shots / "s0000.ppm").write_bytes(b"x")
+    release_check.tidy_run(lay, str(tmp_path / "out"), "d1", False, False)
+    assert os.listdir(tmp_path / "out" / "d1") == []
+
+
+class Sampler:
+    """A player with a pattern counter and no playhead: PLAY starts and stops
+    the pattern, a pad plays its sample for one second."""
+
+    def __init__(self, broken=()):
+        self.t, self.playing, self.heard_until, self.broken = 0.0, True, 0.0, broken
+
+    def now(self):
+        return self.t
+
+    def nap(self, s):
+        self.t += s
+
+    def look(self):
+        step = int(self.t * 8) if self.playing else 0
+        sounding = self.playing or self.t < self.heard_until + 0.3
+        return {"t": self.t, "x": -1, "sigs": {"counter": str(step)}, "peak": 9000 if sounding else 0}
+
+    def act(self, step):
+        what = step.get("press")
+        if what in self.broken:
+            return
+        if what == "play_pause":
+            self.playing = not self.playing
+        elif what == "pad_1":
+            self.heard_until = self.t + 1.0
+
+
+SAMPLER_STEPS = [{"name": "pause", "press": "play_pause", "expect": ["holds:counter", "silent"]},
+                 {"name": "pad", "press": "pad_1", "expect": ["sounds", "holds:counter"]},
+                 {"name": "ends", "expect": ["silent"]},
+                 {"name": "play", "press": "play_pause", "expect": ["runs:counter", "sounds"]},
+                 {"name": "pause again", "press": "play_pause", "expect": ["holds:counter", "silent"]}]
+
+
+def sampler_steps(player):
+    out = probe.run_functions(SAMPLER_STEPS, player.look, player.act, {"counter": "counter", "within_s": 8},
+                              player.now, player.nap)
+    return [s["result"] for s in out]
+
+
+def test_a_sampler_is_judged_on_its_counter_and_its_sound():
+    assert sampler_steps(Sampler()) == ["pass"] * 5
+    assert sampler_steps(Sampler(broken=("pad_1",))) == ["pass", "FAIL"] + ["not run"] * 3
+    assert sampler_steps(Sampler(broken=("play_pause",)))[0] == "FAIL"
+
+
+def test_a_sampler_whose_pattern_never_runs_fails_before_the_first_step():
+    player = Sampler()
+    player.playing = False
+    out = probe.run_functions(SAMPLER_STEPS, player.look, player.act, {"counter": "counter", "within_s": 8},
+                              player.now, player.nap)
+    assert out[0]["step"] == "playing" and out[0]["detail"].startswith("the counter did not run")
+
+
+def test_a_counter_needs_a_region():
+    spec = dict(release_check.DEFAULT_SPEC, counter="counter")
+    with pytest.raises(ValueError, match="no region counter"):
+        release_check.check_steps("x", spec)

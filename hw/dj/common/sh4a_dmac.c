@@ -30,6 +30,7 @@ typedef struct CdjDmacState {
      * silenced with one warning instead of starving the boot. */
     unsigned dei_max[DMAC_CHANNELS];
     bool dei_capped[DMAC_CHANNELS];
+    bool dei_clocked;               /* cdj_dmac_dei_clocked() */
     /* Channels armed against a peripheral FIFO and waiting for its DREQ,
      * one bit per register block. */
     uint32_t dreq_pending;
@@ -69,6 +70,11 @@ static int cdj_dmac_chan_num(hwaddr chan)
  * retires. A DREQ-driven channel raises it inline at the end of the transfer,
  * as hardware does; deferring it there loses a race in the firmware's
  * udp_vcre_cep().
+ *
+ * The main loop runs a bottom half at host time, so under -icount a host that
+ * falls behind delays the interrupt by guest time it never ran. A board that
+ * calls cdj_dmac_dei_clocked() raises it from a virtual-clock timer instead,
+ * due at once: it still fires after the store retires, at the guest's time.
  */
 static void cdj_dmac_complete(CdjDmacState *s, hwaddr chan, bool from_dreq)
 {
@@ -98,6 +104,8 @@ static void cdj_dmac_complete(CdjDmacState *s, hwaddr chan, bool from_dreq)
                       (int64_t)atoi(us) * 1000);
         } else if (from_dreq && !getenv("CDJ_DMAC_DEI_BH")) {
             qemu_set_irq(s->dei[ch], 1);
+        } else if (s->dei_clocked && s->dei_timer[ch]) {
+            timer_mod(s->dei_timer[ch], qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
         } else {
             qemu_bh_schedule(s->dei_bh[ch]);
         }
@@ -294,6 +302,9 @@ static void cdj_dmac_write(void *opaque, hwaddr off, uint64_t val, unsigned size
             if (s->dei_bh[ch]) {
                 qemu_bh_cancel(s->dei_bh[ch]);
             }
+            if (s->dei_clocked && s->dei_timer[ch]) {
+                timer_del(s->dei_timer[ch]);
+            }
             s->dei_acked[ch]++;
             qemu_set_irq(s->dei[ch], 0);
             if (getenv("CDJ_DMAC_DEBUG") && current_cpu) {
@@ -425,6 +436,12 @@ void cdj_dmac_dei_connect(unsigned ch, qemu_irq irq)
 {
     assert(cdj_dmac && ch >= 4 && ch < DMAC_CHANNELS);
     cdj_dmac_dei_attach(cdj_dmac, ch, irq, 0);
+}
+
+void cdj_dmac_dei_clocked(void)
+{
+    assert(cdj_dmac);
+    cdj_dmac->dei_clocked = true;
 }
 
 void cdj_dmac_fifo_connect(hwaddr port,

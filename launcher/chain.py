@@ -19,7 +19,7 @@ from .console import Console
 from .layout import Layout
 
 SCRIPTS = ("live", "live_linked", "rig", "play_real_dsp", "instrumented_batch", "boot_decks",
-           "boot_deck", "warm_jit", "probe", "mod_gate", "release_check")
+           "boot_deck", "warm_jit", "dsp_build", "probe", "mod_gate", "release_check")
 
 
 def nonempty(env, name, default):

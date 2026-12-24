@@ -39,7 +39,7 @@ import subprocess
 import sys
 import time
 
-from . import chain, conf, deck, dsp_module, firmware, host, model, mods, setup, sites, vm
+from . import chain, conf, deck, dsp_build, dsp_module, firmware, host, model, mods, setup, sites, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout
@@ -123,31 +123,34 @@ def _web_command(lay, c, env, decks, web):
     return argv, url
 
 
-def _stale_builds(lay, env):
-    """Build trees older than the board sources, judged by
-    scripts/build/source_stamp.sh, which build.sh stamps them with."""
+def _stale_builds(lay, env, m68k=False):
+    """Build trees older than the board sources, of the SH emulators or (m68k)
+    of the ColdFire one, judged by scripts/build/source_stamp.sh, which
+    build.sh stamps them with."""
     bash = host.find_bash()
     if lay.packaged or not bash:
         return []
-    script = '. "%s"; CDJ_EMU_DIR="%s"; cdj_stale_builds' % (
-        host.posix(os.path.join(lay.scripts, "build", "source_stamp.sh")), host.posix(lay.emu))
+    script = '. "%s"; CDJ_EMU_DIR="%s"; cdj_stale_builds%s' % (
+        host.posix(os.path.join(lay.scripts, "build", "source_stamp.sh")), host.posix(lay.emu), " m68k" if m68k else "")
     out = subprocess.run([bash, "-c", script], env=env, capture_output=True, text=True).stdout
     return [line for line in out.splitlines() if line.strip()]
 
 
-def _rebuild_if_stale(lay, env, dry, guest_arch=""):
+def _rebuild_if_stale(lay, env, dry, guest_arch="", m68k=False):
     """The boards and patches are compiled into the QEMU binaries, so after a
     pull that changed them the decks would run the old code; a Linux player's
-    (guest_arch) guest kernel and stand-in likewise. Rebuilds automatically
+    (guest_arch) guest kernel and stand-in, and the emulator of a ColdFire
+    player (m68k) likewise. Rebuilds automatically
     when the source has changed since the last build, so a stale build never
     runs silently. False only when the rebuild ran and failed. STALE_CHECK=0
     skips the check."""
     if env.get("STALE_CHECK", "1") != "1":
         return True
-    stale = vm.stale_guest(lay, guest_arch) if guest_arch else _stale_builds(lay, env)
+    stale = vm.stale_guest(lay, guest_arch) if guest_arch else _stale_builds(lay, env, m68k)
     if not stale:
         return True
-    phases, shown = ["main", "display"], "./build.sh main display"
+    phases = ["m68k"] if m68k else ["main", "display"]
+    shown = "./build.sh " + " ".join(phases)
     if guest_arch:
         env = dict(env, GUEST_ARCH=guest_arch, LINUX_BUILD=setup.linux_build())
         phases, shown = ["linux"], "GUEST_ARCH=%s ./build.sh linux" % guest_arch
@@ -226,12 +229,13 @@ def _finish_setup(lay, player, missing, dry, named):
 def _offer_faster_module(lay, player, env, dry):
     """The installed DSP module still loads, but the generator has since got
     faster. Asks once per revision, and only at a terminal."""
-    if (dry or lay.packaged or not player.builds_dsp_module or not stdin_is_tty()
+    if (dry or not player.builds_dsp_module or not stdin_is_tty()
             or env.get("C66X_JIT") or env.get("MODULE") == "none" or not dsp_module.upgrade_due(lay, player)):
         return
     say("the DSP module for the %s was built by an older generator; a new one runs faster." % player.title)
     try:
-        ans = input("build it now (about 30 minutes)? [y/N] ").strip().lower()
+        ans = input("build it now (about %d minutes)? [y/N] " % dsp_build.build_minutes(
+            dsp_build.default_jobs(host.free_memory_mb(), os.cpu_count()))).strip().lower()
     except EOFError:
         print()
         return
@@ -239,8 +243,8 @@ def _offer_faster_module(lay, player, env, dry):
         dsp_module.decline_upgrade(lay, player)
         say("keeping the old module (%s builds the faster one)" % dsp_module.build_command(lay, player))
         return
-    script = host.posix(os.path.join(lay.scripts, "build", "build_dsp_module.sh"))
-    if subprocess.run([host.find_bash(), script], env=dict(env, CDJ_MODEL=player.id)).returncode != 0:
+    if subprocess.run(chain.launcher_argv() + ["run", "dsp_build"],
+                      env=chain.launcher_env(dict(env, CDJ_MODEL=player.id))).returncode != 0:
         chain.err("the DSP module build failed; starting with the old one")
 
 
@@ -544,7 +548,7 @@ def _start_deck(lay, player, c, dry, app=False):
     it, sending the drawn keys to the panel socket the host keyboard uses."""
     env = dict(os.environ)
     if lay.packaged:
-        env["MAIN_QEMU"] = lay.qemu_binaries()[0]
+        env["MAIN_QEMU"] = lay.packaged_qemu(player.main_arch)
     elif not env.get("MAIN_QEMU"):
         for k in ("QEMU_BUILD", "QEMU_EB_BUILD"):
             if c[k]:
@@ -553,7 +557,7 @@ def _start_deck(lay, player, c, dry, app=False):
     mods.apply(mods.load(lay, player.id), c, env)
     if c["CDJ_AUDIO"] != "1":
         env["NOSOUND"] = "1"
-    if not _rebuild_if_stale(lay, env, dry):
+    if not _rebuild_if_stale(lay, env, dry, m68k=player.main_is_m68k):
         return 1
     _offer_faster_module(lay, player, env, dry)
     decks = 2 if c["CDJ_DECKS"] == "2" else 1

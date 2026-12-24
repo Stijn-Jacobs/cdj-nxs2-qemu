@@ -162,6 +162,8 @@ phase_m68k() {
         echo "== building the CDJ-400's QEMU ($(uname -s))"
         bash "$E/scripts/build/build_main.sh" m68k
     fi
+    cdj_build_dirs
+    cdj_stamp_write "$CDJ_M68K_BUILD"
 }
 
 [ "$#" -gt 0 ] || set -- all

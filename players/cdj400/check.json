@@ -1,0 +1,54 @@
+{
+ "checks": ["start", "load", "playhead", "sound", "functions", "app"],
+ "track": 1,
+ "frames": 20,
+ "slider": 4,
+ "counter": "time",
+ "back_px": 18,
+ "lit_share": 0.005,
+ "key_bits": {
+  "play_pause": "0x0e:0x20",
+  "cue": "0x0e:0x40",
+  "loop_in": "0x0e:0x10",
+  "loop_out": "0x0e:0x08",
+  "reloop_exit": "0x0e:0x04",
+  "track_rev": "0x0f:0x04",
+  "track_fwd": "0x0f:0x08",
+  "search_fwd": "0x0f:0x10",
+  "master_tempo": "0x10:0x01"
+ },
+ "regions": {
+  "time": [205, 68, 530, 126],
+  "track": [65, 50, 190, 126],
+  "tempo": [555, 68, 682, 126],
+  "master tempo": [630, 53, 656, 68]
+ },
+ "steps": [
+  {"name": "pause", "press": "play_pause", "expect": ["holds:time"], "mark": "cue"},
+  {"name": "cue set and play", "press": ["cue", "play_pause"], "expect": ["runs:time"]},
+  {"name": "cue return", "press": "cue", "expect": ["restores:time@cue"]},
+  {"name": "play from cue", "press": "play_pause", "expect": ["runs:time"]},
+  {"name": "tempo slider", "slide": 0.1, "expect": ["changes:tempo"]},
+  {"name": "tempo centre", "slide": 0.5, "expect": ["restores:tempo@cue"]},
+  {"name": "master tempo", "press": "master_tempo", "expect": ["changes:master tempo"]},
+  {"name": "master tempo off", "press": "master_tempo", "expect": ["restores:master tempo@cue"]},
+  {"name": "loop", "press": ["loop_in", "loop_out"], "expect": ["stops", "runs:time"], "tol_px": 25, "still_s": 24},
+  {"name": "loop exit", "press": "reloop_exit", "expect": ["moves"], "move_px": 42, "within_s": 60},
+  {"name": "reloop", "press": "reloop_exit", "expect": ["back"]},
+  {"name": "track next", "press": "track_fwd", "expect": ["changes:track", "runs:time"], "mark": "next"},
+  {"name": "search forward", "press": "search_fwd", "hold_s": 3, "expect": ["moves"], "move_px": 48, "within_s": 7},
+  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]},
+  {"name": "pause again", "press": "play_pause", "expect": ["holds:time"]},
+  {"name": "jog forward", "jog": 2, "jog_s": 20, "expect": ["moves"], "move_px": 18},
+  {"name": "jog back", "jog": -2, "jog_s": 20, "expect": ["back"]},
+  {"name": "play", "press": "play_pause", "expect": ["runs:time"]}
+ ],
+ "app": [
+  {"name": "PLAY lamp on the face", "expect": ["lit:PLAY/PAUSE"]},
+  {"name": "face PLAY/PAUSE click", "click": "PLAY/PAUSE", "expect": ["holds:time", "dark:PLAY/PAUSE"]},
+  {"name": "face PLAY/PAUSE again", "click": "PLAY/PAUSE", "expect": ["runs:time", "lit:PLAY/PAUSE"]},
+  {"name": "face MASTER TEMPO", "click": "MASTER TEMPO", "expect": ["changes:master tempo", "lit:MASTER TEMPO"]},
+  {"name": "face tempo slider", "slide": 0.1, "expect": ["changes:tempo"]},
+  {"name": "face TRACK + click", "click": "TRACK +", "expect": ["changes:track"]}
+ ]
+}

@@ -206,11 +206,12 @@ def test_the_opusquad_runs_on_the_xdjaz_family_with_its_own_patches():
     assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload", "mcu"])
     assert m.linux_kernel == model.load("xdjaz").linux_kernel
     # Its two deck sections' MCUs run the XDJ-AZ's part, the left one
-    # strapped; the jog's touch is a pin of theirs.
+    # strapped; the jog's touch and the section's 13 keys are pins of theirs.
     assert [(mcu.name, mcu.chip.name, mcu.deck, mcu.straps) for mcu in m.mcus] == [
         ("cdj.deck1", "imxrt1050", 1, ("gpio5.1",)), ("cdj.deck2", "imxrt1050", 2, ())]
-    assert (m.deck_panel["frame"], m.deck_panel["wheel"], m.deck_panel["keys"]) == (
-        0xC0, (0x0C, 0x0E, 1000, 4), ((0x0B, 0x02, "gpio2.29"),))
+    assert (m.deck_panel["frame"], m.deck_panel["wheel"], m.deck_panel["keys"][0]) == (
+        0xC0, (0x0C, 0x0E, 1000, 4), (0x0B, 0x02, "gpio2.29"))
+    assert len(m.deck_panel["keys"]) == 14 and len({pin for _at, _mask, pin in m.deck_panel["keys"]}) == 14
     assert (m.screen, m.usb, m.listed) == ("1280x800", (("usb1", "/media/usb/sda1"), ("usb2", "/media/usb/sdb1")), True)
     assert {"opus_block", "opus_standby", "opus_vsync"} <= set(m.standins)
 

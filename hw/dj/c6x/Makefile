@@ -116,6 +116,10 @@ c6747-spilink-test: $(O)/c6747run
 c6747-hpilink-test: $(O)/c6747run
 	python3 tests/test_c6747_hpilink.py $(O) $(TIC6X)
 
+# c6747run's -record and -replay, over the same program and host.
+c6747-replay-test: $(O)/c6747run
+	python3 tests/test_c6747_replay.py $(O) $(TIC6X)
+
 # c6747run's boot ROM, driven by a script that plays the master MCU.
 c6747-aisboot-test: $(O)/c6747run
 	python3 tests/test_c6747_aisboot.py $(O) $(TIC6X)
@@ -134,9 +138,13 @@ clean:
 c6747-pcmlanes-test: $(O)/c6747run
 	python3 tests/test_c6747_pcmlanes.py $(O) $(TIC6X)
 
+# c6747run's -pcmlink with a sender that connects and stays quiet a while.
+c6747-pcmquiet-test: $(O)/c6747run
+	python3 tests/test_c6747_pcmquiet.py $(O) $(TIC6X)
+
 # c6747run's -pollskip loop search, over the mixer programs in MIXER_CONT_UCOM_IMAGE
 # and MIXER_BIN_XZ_IMAGE when they are given.
 c6747-pollskip-test: $(O)/c6747run
 	python3 tests/test_c6747_pollskip.py $(O)
 
-.PHONY: all m1 core-test ext-test native-test fft-test copy-burst-test jit-dpread-test c6747-spilink-test c6747-hpilink-test c6747-aisboot-test c6747-pcmlanes-test c6747-pollskip-test clean
+.PHONY: all m1 core-test ext-test native-test fft-test copy-burst-test jit-dpread-test c6747-spilink-test c6747-hpilink-test c6747-replay-test c6747-aisboot-test c6747-pcmlanes-test c6747-pcmquiet-test c6747-pollskip-test clean

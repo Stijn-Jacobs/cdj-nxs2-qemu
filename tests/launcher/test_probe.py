@@ -3,8 +3,13 @@
 waits on, which players it can drive, the scorer's two row formats, and the
 summary's agreement rules."""
 import os
+import sys
+import wave
+from array import array
 
-from launcher import deck, model, probe, screen
+import pytest
+
+from launcher import deck, model, probe, release_check, screen, vm_snapshot
 from launcher.layout import Layout
 
 W, H = 480, 255
@@ -57,8 +62,9 @@ def test_which_players_the_probe_drives():
     assert probe.can_probe(model.load("cdj2000nxs")) == (True, "")
     assert probe.can_probe(model.load("cdj900")) == (True, "")      # a glass told by its dark band
     assert probe.can_probe(model.load("cdj3000x")) == (True, "")     # a Linux VM with a saved start
-    ok, why = probe.can_probe(model.load("xdjrx"))         # a Linux VM with none to load a track by
-    assert not ok and "saved start" in why
+    ok, why = probe.can_probe(model.load("djs1000"))       # a sampler
+    assert not ok and "plays samples" in why
+    assert probe.can_probe(model.load("djs1000"), samples=True) == (True, "")
 
 
 def test_both_scorer_row_formats():
@@ -377,3 +383,184 @@ def test_a_deck_without_its_module_gets_a_longer_bound_for_a_step():
         return probe.run_functions(steps, look, act, knobs, now=lambda: clock[0], nap=nap)[0]["result"]
     assert run({"within_s": 30}) == "FAIL"
     assert run({"within_s": 30, "slow": probe.SLOW_NO_MODULE}) == "pass"
+
+
+def test_a_step_works_a_list_of_keys_or_taps_in_turn(monkeypatch):
+    monkeypatch.setattr(probe, "KEY_GAP_S", 0)
+    sent, taps = [], []
+    act = probe.actor(model.load("omnisduo"), lambda d, deck=1: sent.append(d), {"hold_s": 0},
+                      lambda x, y, s: taps.append((x, y)))
+    act({"name": "cue then play", "press": ["cue", "play_pause"]})
+    act({"name": "two taps", "tap": [[10, 20], [30, 40]]})
+    assert sent == ["e0x10:0x80:hold", "e0x10:0x80:rel", "e0x10:0x40:hold", "e0x10:0x40:rel"]
+    assert taps == [(10, 20), (30, 40)]
+
+
+def test_a_linux_players_steps_use_its_own_actions_deck_and_touch_screen():
+    sent, taps = [], []
+    act = probe.actor(model.load("omnisduo"), lambda d, deck=1: sent.append((deck, d)), {"hold_s": 0},
+                      lambda x, y, s: taps.append((x, y, s)))
+    act({"name": "play", "press": "play_pause"})
+    act({"name": "deck 2 cue", "press": "cue", "deck": 2})
+    act({"name": "tempo", "slide": 1})
+    act({"name": "tap", "tap": [10, 20]})
+    assert sent == [(1, "e0x10:0x40:hold"), (1, "e0x10:0x40:rel"), (2, "e0x10:0x80:hold"), (2, "e0x10:0x80:rel"),
+                    (1, "e0x04:0:w16be")]
+    assert taps == [(10, 20, 0)]
+
+
+@pytest.mark.parametrize("player", [p for p in model.list_models() if model.load(p).launch == "vm"])
+def test_every_linux_players_steps_and_load_steps_name_controls_it_has(player):
+    m = model.load(player)
+    vm_snapshot.parse_steps(m.load_steps)
+    act = probe.actor(m, lambda d, deck=1: None, {"hold_s": 0}, lambda x, y, s: None)
+    for step in release_check.check_spec(player)["steps"]:
+        act(step)
+
+
+def test_a_vm_panel_writes_each_datagram_as_a_line_of_the_decks_tag():
+    import socket
+    server = socket.create_server(("127.0.0.1", 0))
+    panel = probe.VmPanel(model.load("omnisduo"),
+                          {"CDJ_VM_PANEL_PORT": str(server.getsockname()[1]), "CDJ_VM_QMP_PORT": "1"})
+    peer = server.accept()[0]
+    panel.send("e0x10:0x40:hold", 2)
+    panel.send("a:1:w8\nb:2:w8")
+    panel.close()
+    assert peer.makefile().read() == "check2 e0x10:0x40:hold\ncheck1 a:1:w8\ncheck1 b:2:w8\n"
+    peer.close()
+    server.close()
+
+
+def test_a_linux_players_wav_can_be_read_after_the_run(tmp_path, monkeypatch):
+    """QEMU leaves the sizes out of the header when a player is stopped with its sound card open."""
+    from types import SimpleNamespace
+
+    from launcher import mods, vm
+    m = model.load("omnisduo")
+    child = ("import struct, sys; open(sys.argv[1], 'wb').write(struct.pack('<4sI8sIHHIIHH4sI', b'RIFF', 0, b'WAVEfmt ',"
+             " 16, 1, 2, 44100, 176400, 4, 16, b'data', 0) + bytes((16, 39)) * 88200)")
+    monkeypatch.setattr(mods, "load", lambda lay, model_id: [])
+    monkeypatch.setattr(mods, "apply", lambda *a: None)
+    monkeypatch.setattr(vm, "command", lambda lay, m, env: (
+        [sys.executable, "-c", child, env["AUDIODEV"].split("path=")[1]], dict(env, CDJ_VM_QMP_PORT="1")))
+    monkeypatch.setattr(vm, "mcu_links", lambda *a: ([], []))
+    monkeypatch.setattr(vm, "deck_mcus", lambda *a: {})
+    monkeypatch.setattr(vm, "deck_controls", lambda *a: ([], []))
+    monkeypatch.setattr(vm, "prepare", lambda *a: None)
+    monkeypatch.setattr(vm, "plan_snapshot", lambda *a: None)
+    monkeypatch.setattr(vm, "_start_mcus", lambda *a: [])
+    monkeypatch.setattr(probe, "qmp_quit", lambda port: None)
+    monkeypatch.setattr(probe, "qmp_screendump", lambda port, path: None)
+    lay = SimpleNamespace(conf=str(tmp_path / "none.conf"), logs=str(tmp_path))
+    probe.vm_capture(lay, m, str(tmp_path / "stick.img"), 1, 1, str(tmp_path), sound=True)
+    heard = probe.wavcheck.judge(str(tmp_path / "audio.wav"))
+    assert heard["seconds"] == 1.0 and heard["rms"] == 10000.0
+
+
+def test_load_steps_that_miss_film_nothing(tmp_path, monkeypatch):
+    """What is on the screen after a step that never matched says nothing about the stick."""
+    from types import SimpleNamespace
+
+    from launcher import mods, vm
+    m = model.load("cdj3000")
+
+    class Missed:
+        failed = "pixel 1,1 still not ffffff after 60 s of the load steps"
+        start = clean = lambda self: None
+        done = lambda self: True
+    monkeypatch.setattr(mods, "load", lambda lay, model_id: [])
+    monkeypatch.setattr(mods, "apply", lambda *a: None)
+    monkeypatch.setattr(vm, "command", lambda lay, m, env: ([sys.executable, "-c", "import time; time.sleep(5)"],
+                                                            dict(env, CDJ_VM_QMP_PORT="1")))
+    monkeypatch.setattr(vm, "mcu_links", lambda *a: ([], []))
+    monkeypatch.setattr(vm, "deck_mcus", lambda *a: {})
+    monkeypatch.setattr(vm, "deck_controls", lambda *a: ([], []))
+    monkeypatch.setattr(vm, "prepare", lambda *a: None)
+    monkeypatch.setattr(vm, "plan_snapshot", lambda *a: Missed())
+    monkeypatch.setattr(vm, "_start_mcus", lambda *a: [])
+    monkeypatch.setattr(probe.time, "sleep", lambda s: None)
+    monkeypatch.setattr(probe, "qmp_quit", lambda port: None)
+    monkeypatch.setattr(probe, "qmp_screendump", lambda port, path: open(path, "wb").write(b"P6 " * 500))
+    monkeypatch.setattr(probe, "player_view", lambda path, model_id: True)
+    lay = SimpleNamespace(conf=str(tmp_path / "none.conf"), logs=str(tmp_path))
+    frames, facts, _errors, _cleanup = probe.vm_capture(lay, m, str(tmp_path / "stick.img"), 1, 1, str(tmp_path))
+    assert frames == [] and facts["load_error"] == Missed.failed and facts["screen_up"]
+
+
+def test_a_linux_player_is_probed_on_its_first_track_only(tmp_path):
+    with pytest.raises(SystemExit, match="first track"):
+        probe.main(["cdj3000", str(tmp_path), "--tracks", "1-4", "--out", str(tmp_path / "out")])
+
+
+def test_a_folder_too_large_to_copy_whole_is_imaged_in_part(tmp_path, monkeypatch):
+    pytest.importorskip("pyfatfs")
+    from launcher import partial_stick
+    from test_partial_stick import make_stick
+    stick, out = make_stick(tmp_path / "stick", ["t%02d" % i for i in range(30)]), tmp_path / "out"
+    out.mkdir()
+    monkeypatch.setattr(partial_stick, "larger_than", lambda folder: True)
+    img = probe.stick_image(str(stick), str(out), rows=2)
+    got = probe.partial_of(img)
+    assert got["tracks"] == 30 and 0 < got["copied"] < 30
+    assert os.path.isfile(img) and not (out / "stick-copy").exists()
+
+
+def test_a_growing_wav_gives_the_loudest_sample_since_the_last_look(tmp_path):
+    path = tmp_path / "audio.wav"
+    tail = probe.wavcheck.Tail(str(path))
+    assert tail.peak() == 0                                     # no file yet
+    path.write_bytes(b"\0" * 44 + array("h", [500, -900]).tobytes())
+    assert tail.peak() == 0                                     # what was there before the first look
+    with open(path, "ab") as f:
+        f.write(array("h", [3, -700, 20]).tobytes() + b"\x01")  # half a sample is left for the next look
+    assert tail.peak() == 700
+    assert tail.peak() == 0
+
+
+def test_a_player_without_a_strip_is_told_by_its_loaded_box(tmp_path):
+    view = screen.load("tsp16")
+    x0, y0, _x1, _y1 = view["loaded"]["box"]
+    w, h = view["size"]
+    name = {(x, y): WHITE for x in range(x0, x0 + 5) for y in range(y0, y0 + 10)}
+    assert probe.player_view(glass(tmp_path / "a.ppm", w, h, name), "tsp16")
+    assert not probe.player_view(glass(tmp_path / "b.ppm", w, h, {}), "tsp16")
+
+
+def test_sound_before_the_loaded_view_is_left_out(tmp_path):
+    """A sampler's browser plays a sample seconds before the pattern: that gap is not the player's."""
+    path = tmp_path / "audio.wav"
+    assert probe.wavcheck.written_s(str(path)) is None
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(1000)
+        w.writeframes(array("h", [900] * 1000 + [0] * 4000 + [500] * 5000).tobytes())
+    assert probe.wavcheck.written_s(str(path)) == 10.0
+    assert probe.wavcheck.judge(str(path))["speed"] == 0.6
+    heard = probe.wavcheck.judge(str(path), 10.0, 5.0)
+    assert heard["speed"] == 1.0 and heard["rms"] == 500.0 and heard["seconds"] == 5.0
+
+
+def test_the_jog_turns_the_platter_the_players_face_describes():
+    A = probe._actions()
+    own = probe.deck_platter(model.load("cdj400"), A)
+    assert (own.bits_off, own.mov_mask, own.fwd_mask) == (0x0C, 0x80, 0)
+    assert probe.deck_platter(model.load("cdj850"), A).mov_mask == A.JogAction.MOV
+
+
+def test_a_red_overview_under_a_running_clock_is_no_error_banner():
+    def rows(clocks, red):
+        return [(str(i), "50000", "0", "aa", c, str(red)) for i, c in enumerate(clocks)]
+    assert probe.banner_frames(rows(["a1", "a2", "a3"], 9000)) == 0
+    assert probe.banner_frames(rows(["a1", "a1", "a1"], 9000)) == 2
+    assert probe.banner_frames(rows(["a1", "a1"], 0)) == 0
+
+
+def test_the_playhead_is_told_without_a_waveform():
+    def rows(*columns):
+        return [(str(i), "13000", "0", str(x), "0a1b2c3d") for i, x in enumerate(columns)]
+    assert probe.playhead_moves(rows(130, -1, 131))
+    assert not probe.playhead_moves(rows(130, -1, 130))
+    # the CDJ-2000NXS2's rows have no marker column
+    assert not probe.playhead_moves([("0", "1", "0", "aa", "bb", "0"), ("1", "1", "0", "cc", "dd", "0")])

@@ -71,12 +71,15 @@
  *                 [-count pc] [-log file] [-hot n] [-isr line] [-watch lo-hi]
  *                 [-tone mcasp.ser.slot:Hz[:dBFS]]... [-wav prefix]
  *                 [-spi word=value[@s]]... [-spilink port] [-spiready port]
- *                 [-spifree] [-pcmlink port] [-pcmwait ms] [-pcmin lanes] [-pcmout lanes]
+ *                 [-spifree] [-pcmlink port] [-pcmwait ms] [-pace s] [-pcmin lanes] [-pcmout lanes]
  *                 [-spilog file] [-spirxlog file] [-dump file] [-pollskip]
  *                 [-horizon off|shadow|on] [-hpilink port] [-hpiboot]
  *                 [-hpipreload] [-hpiverify image] [-hpilog file]
  *                 [-aisboot port] [-aisimage image] [-aislog file]
- *                 <image>
+ *                 [-record file] [-replay file] <image>
+ *   -c     the cycle budget; default 500,000,000, or without limit when
+ *          -hpilink or -aisboot gives the core a host, which ends the run by
+ *          hanging up
  *   -osc   the oscillator (OSCIN, AUXCLK); default 22.5792 MHz
  *   -fs    the audio frame rate; default 44.1 kHz
  *   -until stop when the core first runs the execute packet at pc (the
@@ -118,8 +121,18 @@
  *          the first -pcmout lane: the core waits up to PCM_WAIT_MS (-pcmwait
  *          ms; negative waits as long as the sender is there) for a
  *          frame, so it keeps the sender's pace, and runs on with silence
- *          after that; input more than PCM_LAG_FRAMES behind is dropped.
+ *          after that. A sender that has let a wait run out is quiet: the
+ *          core does not wait for it again, but runs on silence and looks
+ *          for its input every PCM_QUIET_FRAMES frames, until it sends
+ *          again (a player sends nothing until its audio starts, and a
+ *          wait on every frame held the core to 50 frames a second for
+ *          that long). Input more than PCM_LAG_FRAMES behind is dropped.
  *          Output the far end is not reading is dropped too
+ *   -pace  every <s> DSP seconds, the DSP seconds per host second over
+ *          that stretch, the share of a host core the runner had and the
+ *          host time it spent waiting for the pcm sender; default 10 with
+ *          -pcmlink, else 0 (none). The run's totals since the core
+ *          started are printed at the end either way
  *   -spirxlog every frame the master clocked since the cue before, as the
  *          DSP received it: "<seconds> <word>..."
  *   -dump  L2 then shared RAM, raw, as they are when the run ends
@@ -129,8 +142,12 @@
  *          the timer for its pass statistics and a 1,000,000-tick LED
  *          toggle; all audio work is in the interrupts, so only those
  *          counters differ from a full run. The loop is found by its code
- *          (poll_sigs, one entry per program); a program without one runs
- *          unskipped.
+ *          (builtin_poll_sigs, one entry per program); a program without
+ *          one runs unskipped.
+ *   -pollsig <len>:<offset>=<word>[,<offset>=<word>...]  a loop of <len>
+ *          bytes whose code has those words at those offsets from its head;
+ *          repeat it for several programs. Given any, the built-in
+ *          signatures are not used.
  *   -horizon how the core and the McASPs keep time. off, the default: the
  *          core runs to the next slot of any McASP. on: it runs to the next
  *          cycle a slot can raise an interrupt at, found by a dry run of the
@@ -156,6 +173,12 @@
  *   -aisimage the AIS the master will send: a RequestCRC is answered with
  *          the CRC the image holds for it
  *   -aislog the boot ROM's transcript, one command per line
+ *   -record what a run with -hpilink and -pcmlink gets from outside: the host's
+ *          UHPI bytes, each lot with the core's cycle, and the audio frames in
+ *   -replay a -record file in place of both links, with the <image> and the
+ *          -pcmin and -pcmout lanes the recorded run had: the same input at
+ *          the same cycles as fast as the core runs, so two builds, or a module
+ *          and the interpreter, can be compared on a player's own traffic
  */
 #include <arpa/inet.h>
 #include <inttypes.h>
@@ -168,6 +191,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 #include <zlib.h>
 
@@ -287,6 +311,7 @@
 #define PCM_WAIT_MS     20
 #define PCM_LAG_FRAMES  4410
 #define PCM_OUT_FRAMES  256
+#define PCM_QUIET_FRAMES 64
 
 static int pcm_wait_ms = PCM_WAIT_MS;
 
@@ -318,10 +343,41 @@ typedef struct poll_sig {
     unsigned nw;
 } poll_sig;
 
-static const poll_sig poll_sigs[] = {
+static const poll_sig builtin_poll_sigs[] = {
     { "XDJ-AZ mixer main loop", 0x64,
       { { 0x04, 0x02280fd8 }, { 0x08, 0x002c89f8 } }, 2 },
 };
+
+/* The signatures -pollsig gave, which replace the built-in ones. */
+#define MAX_POLL_SIGS 8
+static poll_sig given_poll_sigs[MAX_POLL_SIGS];
+static unsigned ngiven_poll_sigs;
+
+/* -pollsig <len>:<offset>=<word>[,<offset>=<word>...], numbers in any base C
+ * reads, at most four words. */
+static int parse_poll_sig(const char *spec)
+{
+    poll_sig *sig = &given_poll_sigs[ngiven_poll_sigs];
+    char *end;
+
+    if (ngiven_poll_sigs == MAX_POLL_SIGS)
+        return -1;
+    sig->name = "-pollsig loop";
+    sig->len = strtoul(spec, &end, 0);
+    sig->nw = 0;
+    while (*end == ':' || *end == ',') {
+        if (sig->nw == sizeof(sig->w) / sizeof(sig->w[0]))
+            return -1;
+        sig->w[sig->nw].off = strtoul(end + 1, &end, 0);
+        if (*end++ != '=')
+            return -1;
+        sig->w[sig->nw++].word = strtoul(end, &end, 0);
+    }
+    if (*end || !sig->len || !sig->nw)
+        return -1;
+    ngiven_poll_sigs++;
+    return 0;
+}
 
 typedef struct reg_entry {
     uint32_t addr, val, first_pc;
@@ -343,6 +399,8 @@ typedef struct mcasp_dir {
     uint64_t due;               /* the cycle slot slots_run is due */
     double due_frame;           /* the frame length due was set with; 0: stale */
     uint64_t frames;
+    unsigned fmt_reg, mask_reg; /* its format registers' places in B.regs */
+    uint32_t pcm_slots;         /* the slots a -pcmin or -pcmout lane is in */
 } mcasp_dir;
 
 /* One sample of a -pcmlink frame: the serializer and slot it is carried on. */
@@ -374,6 +432,26 @@ typedef struct timer64 {
     uint64_t base, cycle0;      /* the count was base at core cycle cycle0 */
     int running;
 } timer64;
+
+/* -record's file: chunks of { kind, bytes, cycle } and the bytes. 'H' is what
+ * the UHPI host sent, applied at that cycle; 'P' is audio frames in, which
+ * need no cycle: one is taken per receive frame. */
+typedef struct rec_chunk {
+    uint32_t kind, len;
+    uint64_t cycle;
+} rec_chunk;
+
+/* Audio frames in one 'P' chunk. */
+#define REC_FRAMES 1024
+
+static struct {
+    FILE *out;
+    int32_t frames[REC_FRAMES * PCM_LANES];
+    unsigned nframes;
+    uint8_t *in;                /* -replay's file, NULL for none */
+    size_t len, hpi_at, pcm_at; /* the next chunk of each kind */
+    size_t pcm_used;            /* bytes taken of the chunk at pcm_at */
+} R;
 
 static struct {
     c66x_core *core;
@@ -421,6 +499,7 @@ static struct {
     int spi_closed;
     FILE *spi_log, *spi_rxlog;
     int pcm;                    /* -pcmlink's connection, -1 for none */
+    int pcm_on;                 /* audio in and out: -pcmlink or -replay */
     pcm_lane pcm_in_lane[PCM_LANES], pcm_out_lane[PCM_LANES];
     unsigned pcm_nin, pcm_nlout;    /* lanes, so samples, per frame each way */
     uint8_t pcm_buf[4 * PCM_LANES * 2 * PCM_LAG_FRAMES];
@@ -428,6 +507,13 @@ static struct {
     int32_t pcm_in[PCM_LANES], pcm_out[PCM_LANES * PCM_OUT_FRAMES];
     unsigned pcm_nout;
     uint64_t pcm_starved, pcm_dropped, pcm_lost;
+    int pcm_quiet;              /* the sender let a wait run out */
+    uint64_t pcm_silent;        /* frames run on silence without a wait */
+    double pcm_waited;          /* host seconds spent waiting for it */
+    double pace_every;          /* -pace, in DSP seconds; 0 for none */
+    double host_start, cpu_start;   /* when the core started, -1 before */
+    double pace_host, pace_cpu, pace_waited;   /* at the last -pace line */
+    uint64_t start_cycle, pace_cycle, pace_next;
     FILE *log;
     uint32_t poll_head;         /* -pollskip's loop, 0 for none */
     uint32_t poll_len;
@@ -446,6 +532,8 @@ static struct {
     int horizon;                /* -horizon: HZ_OFF, HZ_SHADOW or HZ_ON */
     uint64_t hz_at;             /* the horizon, valid while !hz_stale */
     int hz_stale;
+    uint64_t hz_moves;          /* writes that made it stale */
+    unsigned hz_quiet;          /* McASP events whose channel raises no interrupt */
     int stepping;               /* inside c66x_step */
     uint64_t step_end;          /* where that step ends */
     int catching;               /* clocking slots: the EDMA's own accesses */
@@ -551,6 +639,14 @@ static reg_entry *reg(uint32_t addr)
     *r = (reg_entry){ .addr = addr, .first_pc = c66x_get_exec_pc(B.core) };
     *reg_slot(addr) = B.nregs;
     return r;
+}
+
+/* Its place in B.regs, which stays when the table grows. */
+static unsigned reg_number(uint32_t addr)
+{
+    const reg_entry *r = reg(addr);
+
+    return r - B.regs;
 }
 
 static int mcasp_reg(uint32_t addr, unsigned *n, uint32_t *off)
@@ -675,6 +771,15 @@ static void mcasp_setup(unsigned n, int tx)
     d->numevt = fifoctl & FIFOCTL_ENA ? fifoctl >> 8 & 0xFF : d->nser;
     if (!d->numevt || d->numevt > d->depth)
         d->numevt = d->depth;
+    d->fmt_reg = reg_number(base + (tx ? MCASP_XFMT : MCASP_RFMT));
+    d->mask_reg = reg_number(base + (tx ? MCASP_XMASK : MCASP_RMASK));
+    d->pcm_slots = 0;
+    for (unsigned k = 0; B.pcm_on && k < (tx ? B.pcm_nlout : B.pcm_nin); k++) {
+        const pcm_lane *l = tx ? &B.pcm_out_lane[k] : &B.pcm_in_lane[k];
+
+        if (l->mcasp == n)
+            d->pcm_slots |= 1u << l->slot;
+    }
     d->start = c66x_get_cycle(B.core);
     d->slots_run = 0;
     d->due_frame = 0;
@@ -726,6 +831,16 @@ static void wav_open(unsigned n)
     printf("\n");
 }
 
+/* Host seconds on a clock: CLOCK_MONOTONIC for time passed,
+ * CLOCK_PROCESS_CPUTIME_ID for the time this runner had a core. */
+static double host_s(clockid_t clock)
+{
+    struct timespec t;
+
+    clock_gettime(clock, &t);
+    return t.tv_sec + t.tv_nsec / 1e9;
+}
+
 /* What the -pcmlink sender has sent so far, as far as the buffer holds. */
 static void pcm_fill(void)
 {
@@ -741,23 +856,94 @@ static void pcm_fill(void)
         B.pcm_have += n;
 }
 
-/* The next frame in, at the start of a McASP1 receive frame. */
-static void pcm_next(void)
+static void rec_write(uint32_t kind, const void *bytes, size_t n)
+{
+    rec_chunk k = { kind, n, c66x_get_cycle(B.core) };
+
+    fwrite(&k, sizeof(k), 1, R.out);
+    fwrite(bytes, 1, n, R.out);
+}
+
+static void rec_flush_frames(void)
+{
+    if (R.nframes)
+        rec_write('P', R.frames, R.nframes * 4 * B.pcm_nin);
+    R.nframes = 0;
+}
+
+static void rec_frame(void)
+{
+    memcpy(R.frames + R.nframes * B.pcm_nin, B.pcm_in, 4 * B.pcm_nin);
+    if (++R.nframes == REC_FRAMES)
+        rec_flush_frames();
+}
+
+/* The first chunk of a kind from *at on; *at is left on it, or at the end. */
+static const rec_chunk *rec_find(uint32_t kind, size_t *at)
+{
+    while (*at + sizeof(rec_chunk) <= R.len) {
+        const rec_chunk *k = (const rec_chunk *)(R.in + *at);
+
+        if (R.len - *at - sizeof(*k) < k->len)
+            break;
+        if (k->kind == kind)
+            return k;
+        *at += sizeof(*k) + k->len;
+    }
+    *at = R.len;
+    return NULL;
+}
+
+/* The recording's next frame, silence after its last. */
+static void rec_next_frame(void)
+{
+    const size_t frame = 4 * B.pcm_nin;
+    const rec_chunk *k = rec_find('P', &R.pcm_at);
+
+    if (!k) {
+        memset(B.pcm_in, 0, frame);
+        return;
+    }
+    memcpy(B.pcm_in, (const uint8_t *)(k + 1) + R.pcm_used, frame);
+    R.pcm_used += frame;
+    if (R.pcm_used + frame > k->len) {
+        R.pcm_at += sizeof(*k) + k->len;
+        R.pcm_used = 0;
+    }
+}
+
+/* The next frame in from the -pcmlink sender. */
+static void pcm_link_frame(void)
 {
     const size_t frame = 4 * B.pcm_nin, lag = frame * PCM_LAG_FRAMES;
     struct pollfd p = { .fd = B.pcm, .events = POLLIN };
-    static unsigned frames;
+    static unsigned frames, quiet;
 
-    /* Read ahead now and then, so the lag below is measured. */
-    if (B.pcm_have - B.pcm_at < frame || ++frames % 1024 == 0)
+    /* Read ahead now and then, so the lag below is measured; a quiet
+     * sender only every PCM_QUIET_FRAMES. */
+    if (B.pcm_have - B.pcm_at < frame ? !B.pcm_quiet || ++quiet % PCM_QUIET_FRAMES == 0
+                                      : ++frames % 1024 == 0)
         pcm_fill();
+    if (B.pcm_have - B.pcm_at >= frame)
+        B.pcm_quiet = 0;
     while (B.pcm_have - B.pcm_at < frame) {
         size_t had = B.pcm_have - B.pcm_at;
+        double t;
+        int ready;
 
+        if (B.pcm_quiet) {
+            memset(B.pcm_in, 0, frame);
+            B.pcm_silent++;
+            return;
+        }
+        t = host_s(CLOCK_MONOTONIC);
+        ready = poll(&p, 1, pcm_wait_ms);
+        B.pcm_waited += host_s(CLOCK_MONOTONIC) - t;
         /* Nothing in time, or the sender has hung up: silence. */
-        if (poll(&p, 1, pcm_wait_ms) <= 0 || (pcm_fill(), B.pcm_have - B.pcm_at == had)) {
+        if (ready <= 0 || (pcm_fill(), B.pcm_have - B.pcm_at == had)) {
             memset(B.pcm_in, 0, frame);
             B.pcm_starved++;
+            B.pcm_quiet = 1;
             return;
         }
     }
@@ -771,11 +957,28 @@ static void pcm_next(void)
     B.pcm_at += frame;
 }
 
+/* The next frame in, at the start of a receive frame of the first lane's
+ * McASP. */
+static void pcm_next(void)
+{
+    if (R.in)
+        rec_next_frame();
+    else
+        pcm_link_frame();
+    if (R.out)
+        rec_frame();
+}
+
 static void pcm_flush(void)
 {
     size_t out = 4 * B.pcm_nlout, len = B.pcm_nout * out;
-    ssize_t n = send(B.pcm, B.pcm_out, len, MSG_DONTWAIT);
+    ssize_t n;
 
+    if (B.pcm < 0) {
+        B.pcm_nout = 0;
+        return;
+    }
+    n = send(B.pcm, B.pcm_out, len, MSG_DONTWAIT);
     if (n < 0)
         n = 0;
     /* A frame cut short would shift every later one: finish it. */
@@ -804,7 +1007,7 @@ static uint32_t mcasp_rx_word(unsigned n, unsigned ser, unsigned slot,
         if (t->mcasp == n && t->ser == ser && t->slot == slot)
             v += t->amp * sin(t->phase);
     }
-    if (B.pcm >= 0)
+    if (B.pcm_on)
         for (unsigned k = 0; k < B.pcm_nin; k++) {
             pcm_lane *l = &B.pcm_in_lane[k];
 
@@ -874,25 +1077,27 @@ static void mcasp_port_write(unsigned n, uint32_t val)
  * slot, serializer-major. The last slot closes a frame. */
 static void mcasp_slot(unsigned n, int tx)
 {
-    uint32_t base = MCASP_BASE + n * MCASP_STRIDE;
     mcasp_dir *d = tx ? &B.tx[n] : &B.rx[n];
     wav_out *w = &B.wav[n];
-    uint32_t fmt = reg(base + (tx ? MCASP_XFMT : MCASP_RFMT))->val;
-    uint32_t mask = reg(base + (tx ? MCASP_XMASK : MCASP_RMASK))->val;
+    uint32_t fmt = B.regs[d->fmt_reg].val, mask = B.regs[d->mask_reg].val;
+    int pcm;
 
-    d->slot = (d->slot + 1) % d->slots;
-    if (B.pcm >= 0 && !tx && d->slot == 0 && n == B.pcm_in_lane[0].mcasp)
+    if (++d->slot >= d->slots)
+        d->slot = 0;
+    pcm = d->pcm_slots >> d->slot & 1;
+    if (B.pcm_on && !tx && d->slot == 0 && n == B.pcm_in_lane[0].mcasp)
         pcm_next();
     if (d->active >> d->slot & 1) {
         for (unsigned i = 0; i < d->nser; i++) {
             if (!tx) {
-                fifo_push(d, mcasp_rx_word(n, d->ser[i], d->slot, fmt, mask));
+                fifo_push(d, pcm || B.ntones ?
+                          mcasp_rx_word(n, d->ser[i], d->slot, fmt, mask) : 0);
                 continue;
             }
             uint32_t val = ror32(fifo_pop(d), 4 * (fmt & 7)) & mask;
             if (w->frame)
                 w->frame[i * d->slots + d->slot] = val;
-            if (B.pcm >= 0)
+            if (pcm)
                 for (unsigned k = 0; k < B.pcm_nlout; k++) {
                     pcm_lane *l = &B.pcm_out_lane[k];
 
@@ -906,7 +1111,7 @@ static void mcasp_slot(unsigned n, int tx)
     if (d->slot != d->slots - 1)
         return;
     d->frames++;
-    if (B.pcm >= 0 && tx && n == B.pcm_out_lane[0].mcasp &&
+    if (B.pcm_on && tx && n == B.pcm_out_lane[0].mcasp &&
         ++B.pcm_nout == PCM_OUT_FRAMES)
         pcm_flush();
     if (tx && w->f) {
@@ -966,8 +1171,9 @@ static uint64_t mcasp_clock(void)
  * accesses counted. */
 enum { HZ_OFF, HZ_SHADOW, HZ_ON };
 
-/* How far the dry run looks ahead for an interrupt, in slots. */
-#define HZ_SLOTS 4096
+/* How far the dry run looks ahead for an interrupt, in slots of one McASP
+ * direction. */
+#define HZ_SLOTS 512
 
 #define EDMA_EER   (EDMA3_BASE + 0x1020)
 #define EDMA_PARAM (EDMA3_BASE + 0x4000)
@@ -1000,28 +1206,34 @@ static uint64_t mcasp_due(mcasp_dir *d, double frame)
  * the control's order. */
 static void mcasp_catch_up(uint64_t now)
 {
-    double frame;
+    double frame = 0;
+    uint64_t dues[6], moves = B.hz_moves - 1;
 
     if (B.catching || now < B.next_due)
         return;
-    frame = dsp_hz() / B.fs;
     B.catching = 1;
     for (;;) {
-        unsigned first = 6;
-        uint64_t due = UINT64_MAX;
+        unsigned first = 0;
 
-        for (unsigned i = 0; i < 6; i++)
-            if (mcasp_event_live(i) && mcasp_due(mcasp_event_dir(i), frame) < due) {
-                due = mcasp_event_dir(i)->due;
+        /* At the start, and after a slot whose transfers moved the clocks. */
+        if (moves != B.hz_moves) {
+            moves = B.hz_moves;
+            frame = dsp_hz() / B.fs;
+            for (unsigned i = 0; i < 6; i++)
+                dues[i] = mcasp_event_live(i) ? mcasp_due(mcasp_event_dir(i), frame)
+                                              : UINT64_MAX;
+        }
+        for (unsigned i = 1; i < 6; i++)
+            if (dues[i] < dues[first])
                 first = i;
-            }
-        if (first == 6 || due > now) {
-            B.next_due = due;
+        if (dues[first] == UINT64_MAX || dues[first] > now) {
+            B.next_due = dues[first];
             break;
         }
         mcasp_slot(first / 2, first & 1);
         mcasp_event_dir(first)->slots_run++;
         mcasp_event_dir(first)->due_frame = 0;
+        dues[first] = mcasp_due(mcasp_event_dir(first), frame);
     }
     B.catching = 0;
 }
@@ -1031,27 +1243,16 @@ static uint32_t edma_word(uint32_t addr)
     return cdj_edma3_read(&B.edma, addr);
 }
 
-/* The dry run: each McASP direction's slot clock and FIFO count, and its
+/* The dry run of one McASP direction: its slot clock and FIFO count, and its
  * channel's parameter set (event i is set i), moved on as mcasp_slot,
- * mcasp_dma and the EDMA would move them, with no data. */
+ * mcasp_dma and the EDMA would move them, with no data. The directions run
+ * apart: a transfer that reaches another one's FIFO or set is one the dry run
+ * cannot follow. */
 typedef struct hz_run {
-    uint64_t due[6], slots_run[6];
-    unsigned slot[6], count[6];
-    uint32_t p[6][8];
+    unsigned i, slot, count;
+    uint32_t p[8];
     int unsure;                 /* a transfer the dry run cannot follow */
 } hz_run;
-
-static void hz_push(hz_run *r, unsigned i)
-{
-    if (r->count[i] < mcasp_event_dir(i)->depth)
-        r->count[i]++;
-}
-
-static void hz_pop(hz_run *r, unsigned i)
-{
-    if (r->count[i])
-        r->count[i]--;
-}
 
 /* What move_array does to the FIFOs through one side of an array: the
  * McASP direction whose FIFO it pops (src) or fills (dst), -1 for nothing,
@@ -1075,11 +1276,16 @@ static void hz_arrays(hz_run *r, int src, int dst, uint32_t count)
         r->unsure = 1;
         return;
     }
-    for (uint32_t k = 0; k < count; k++) {
-        if (src >= 0)
-            hz_pop(r, src);
-        if (dst >= 0)
-            hz_push(r, dst);
+    if ((src >= 0 && src != (int)r->i) || (dst >= 0 && dst != (int)r->i)) {
+        r->unsure = 1;
+        return;
+    }
+    if (src >= 0)
+        r->count -= count < r->count ? count : r->count;
+    if (dst >= 0) {
+        unsigned room = mcasp_event_dir(r->i)->depth - r->count;
+
+        r->count += count < room ? count : room;
     }
 }
 
@@ -1090,9 +1296,9 @@ static void hz_array(hz_run *r, uint32_t src, uint32_t dst, uint32_t len)
 
 /* channel_event on the dry run's copy: 1 when it completes a transfer that
  * raises its completion interrupt. */
-static int hz_event(hz_run *r, unsigned ch)
+static int hz_event(hz_run *r)
 {
-    uint32_t *p = r->p[ch];
+    uint32_t *p = r->p;
     uint32_t opt = p[0], src = p[1], dst = p[3];
     uint32_t acnt = p[2] & 0xFFFF, bcnt = p[2] >> 16;
     int16_t src_bidx = p[4], dst_bidx = p[4] >> 16;
@@ -1100,7 +1306,7 @@ static int hz_event(hz_run *r, unsigned ch)
     int16_t src_cidx = p[6], dst_cidx = p[6] >> 16;
     uint32_t ccnt = p[7] & 0xFFFF;
 
-    if (!(edma_word(EDMA_EER) >> ch & 1) || !acnt || !bcnt || !ccnt)
+    if (!(edma_word(EDMA_EER) >> r->i & 1) || !acnt || !bcnt || !ccnt)
         return 0;
     if (opt & EDMA_OPT_SYNCDIM && !src_bidx && !dst_bidx) {
         hz_arrays(r, hz_side(src, acnt, 0), hz_side(dst, acnt, 1), bcnt);
@@ -1150,41 +1356,42 @@ static int hz_event(hz_run *r, unsigned ch)
     if (link >= 0x4000 && link < 0x4000 + 512 * 0x20) {
         unsigned set = (link - 0x4000) / 0x20;
 
-        for (unsigned k = 0; k < 8; k++)
-            p[k] = set < 6 ? r->p[set][k] : edma_word(EDMA_PARAM + set * 0x20 + 4 * k);
+        if (set < 6 && set != r->i)
+            r->unsure = 1;
+        for (unsigned k = 0; k < 8 && set != r->i; k++)
+            p[k] = edma_word(EDMA_PARAM + set * 0x20 + 4 * k);
     }
     return !!(opt & EDMA_OPT_TCINTEN);
 }
 
-static int hz_dma(hz_run *r, unsigned i)
+static int hz_dma(hz_run *r)
 {
-    const mcasp_dir *d = mcasp_event_dir(i);
+    const mcasp_dir *d = mcasp_event_dir(r->i);
     int irq = 0;
 
-    while (i & 1 ? d->depth - r->count[i] >= d->numevt : r->count[i] >= d->numevt) {
-        unsigned before = r->count[i];
+    while (r->i & 1 ? d->depth - r->count >= d->numevt : r->count >= d->numevt) {
+        unsigned before = r->count;
 
-        irq |= hz_event(r, i);
-        if (r->count[i] == before)
+        irq |= hz_event(r);
+        if (r->count == before)
             break;
     }
     return irq;
 }
 
-static int hz_slot(hz_run *r, unsigned i)
+static int hz_slot(hz_run *r)
 {
-    const mcasp_dir *d = mcasp_event_dir(i);
+    const mcasp_dir *d = mcasp_event_dir(r->i);
 
-    r->slot[i] = (r->slot[i] + 1) % d->slots;
-    if (!(d->active >> r->slot[i] & 1))
+    if (++r->slot >= d->slots)
+        r->slot = 0;
+    if (!(d->active >> r->slot & 1))
         return 0;
-    for (unsigned k = 0; k < d->nser; k++) {
-        if (i & 1)
-            hz_pop(r, i);
-        else
-            hz_push(r, i);
-    }
-    return hz_dma(r, i);
+    if (r->i & 1)
+        r->count -= d->nser < r->count ? d->nser : r->count;
+    else
+        r->count = r->count + d->nser < d->depth ? r->count + d->nser : d->depth;
+    return hz_dma(r);
 }
 
 /* An L2 address in the L2_BASE view. */
@@ -1256,6 +1463,8 @@ static int hz_unmap(uint32_t lo, uint32_t hi)
         return 0;
     B.guard[g][0] = lo;
     B.guard[g][1] = hi;
+    if (B.horizon == HZ_ON && ram_block(lo) == 0)
+        c66x_map_synced(B.core, lo, hi - lo, ram(lo), &B.next_due);
     B.nguard += g == B.nguard;
     B.hz_installs++;
     /* Off in one view only, the range still reads and writes right here,
@@ -1266,24 +1475,33 @@ static int hz_unmap(uint32_t lo, uint32_t hi)
 
 /* Whether all RAM the running McASPs' channels move, the sets they link to
  * included, is off the core's map. Between steps what is missing is taken
- * off. */
+ * off. On the way it finds the channels that raise no interrupt: none of the
+ * sets has one, and they only move words between RAM and their own FIFO. */
 static int hz_guard(void)
 {
     if (B.guard_failed)
         return 0;
     memset(B.hz_chain, 0, sizeof(B.hz_chain));
+    B.hz_quiet = 0;
     for (unsigned i = 0; i < 6; i++) {
         unsigned set = i, seen[8], nseen = 0;
+        int quiet = 1, ends = 0;
 
-        if (!mcasp_event_live(i) || !(edma_word(EDMA_EER) >> i & 1))
+        if (!mcasp_event_live(i))
             continue;
+        if (!(edma_word(EDMA_EER) >> i & 1)) {
+            B.hz_quiet |= 1u << i;
+            continue;
+        }
         for (unsigned hop = 0; hop < 8; hop++) {
             uint32_t p[8], lo, hi;
 
             for (unsigned k = 0; k < 8; k++)
                 p[k] = edma_word(EDMA_PARAM + set * 0x20 + 4 * k);
+            quiet &= !(p[0] & EDMA_OPT_TCINTEN);
             for (int side = 0; side < 2; side++) {
                 uint32_t at = side ? p[3] : p[1];
+                int fifo = hz_side(at, p[2] & 0xFFFF, side);
                 int16_t bidx = side ? p[4] >> 16 : p[4];
                 int16_t cidx = side ? p[6] >> 16 : p[6];
 
@@ -1296,69 +1514,63 @@ static int hz_guard(void)
                     B.guard_missed[1] = hi;
                     return 0;
                 }
+                quiet &= fifo == (int)i || (fifo == -1 && ram(at));
             }
             seen[nseen++] = set;
             B.hz_chain[set / 32] |= 1u << set % 32;
             uint32_t link = p[5] & 0xFFFF;
-            if (link < 0x4000 || link >= 0x4000 + 512 * 0x20)
+            if (link < 0x4000 || link >= 0x4000 + 512 * 0x20) {
+                ends = 1;
                 break;
+            }
             set = (link - 0x4000) / 0x20;
             unsigned k = 0;
             while (k < nseen && seen[k] != set)
                 k++;
-            if (k < nseen)
+            if (k < nseen) {
+                ends = 1;
                 break;
+            }
         }
+        B.hz_quiet |= (unsigned)(quiet && ends) << i;
     }
     return 1;
 }
 
-/* The horizon from the present state: the due cycle of the first slot whose
- * transfers raise a completion interrupt, or that the dry run cannot follow;
- * the next slot due while the channels' RAM is still on the map. */
+/* The due cycle of direction i's first slot whose transfers raise a completion
+ * interrupt, or that the dry run cannot follow, or that it does not reach. */
+static uint64_t hz_direction(unsigned i, double frame)
+{
+    const mcasp_dir *d = mcasp_event_dir(i);
+    hz_run r = { .i = i, .slot = d->slot, .count = d->count };
+    unsigned s = HZ_SLOTS;
+
+    if (!(B.hz_quiet >> i & 1)) {
+        for (unsigned k = 0; k < 8; k++)
+            r.p[k] = edma_word(EDMA_PARAM + i * 0x20 + 4 * k);
+        for (s = 0; s < HZ_SLOTS && !hz_slot(&r) && !r.unsure; s++)
+            ;
+        B.hz_unsure += r.unsure;
+    }
+    return d->start + llround(frame * (d->slots_run + s) / d->slots);
+}
+
+/* The horizon from the present state: the earliest of the directions'; the
+ * next slot due while the channels' RAM is still on the map. */
 static uint64_t hz_predict(void)
 {
     double frame = dsp_hz() / B.fs;
     uint64_t first = UINT64_MAX;
-    hz_run r;
+    int guarded = hz_guard();
 
     B.hz_preds++;
     for (unsigned i = 0; i < 6; i++) {
-        mcasp_dir *d = mcasp_event_dir(i);
-
-        r.due[i] = mcasp_event_live(i) ? mcasp_due(d, frame) : UINT64_MAX;
-        r.slots_run[i] = d->slots_run;
-        r.slot[i] = d->slot;
-        r.count[i] = d->count;
-        for (unsigned k = 0; k < 8; k++)
-            r.p[i][k] = edma_word(EDMA_PARAM + i * 0x20 + 4 * k);
-        first = r.due[i] < first ? r.due[i] : first;
-    }
-    r.unsure = 0;
-    if (!hz_guard())
-        return first;
-    for (unsigned s = 0; s < HZ_SLOTS; s++) {
-        unsigned i = 6;
         uint64_t due = UINT64_MAX;
 
-        for (unsigned k = 0; k < 6; k++)
-            if (r.due[k] < due) {
-                due = r.due[k];
-                i = k;
-            }
-        if (i == 6)
-            return UINT64_MAX;
-        if (hz_slot(&r, i) || r.unsure) {
-            B.hz_unsure += r.unsure;
-            return due;
-        }
-        r.slots_run[i]++;
-        r.due[i] = mcasp_event_dir(i)->start +
-                   llround(frame * r.slots_run[i] / mcasp_event_dir(i)->slots);
+        if (mcasp_event_live(i))
+            due = guarded ? hz_direction(i, frame) : mcasp_due(mcasp_event_dir(i), frame);
+        first = due < first ? due : first;
     }
-    first = UINT64_MAX;
-    for (unsigned k = 0; k < 6; k++)
-        first = r.due[k] < first ? r.due[k] : first;
     return first;
 }
 
@@ -1397,6 +1609,7 @@ static int hz_edma_moves(uint32_t addr)
  * GBLCTL, the PLL): a step running past the new one is cut short there. */
 static void hz_moved(void)
 {
+    B.hz_moves++;
     if (B.horizon == HZ_OFF)
         return;
     B.hz_stale = 1;
@@ -1857,6 +2070,24 @@ static void hpi_reset(void *opaque, int level)
     hpi_route();
 }
 
+static void hpi_arrived(void *opaque, const uint8_t *bytes, size_t n)
+{
+    if (R.out)
+        rec_write('H', bytes, n);
+}
+
+/* What the recorded host had sent by now; the cycle it sends more at. */
+static uint64_t rec_serve(uint64_t now)
+{
+    const rec_chunk *k;
+
+    while ((k = rec_find('H', &R.hpi_at)) && k->cycle <= now) {
+        uhpi_feed(B.hpi, (const uint8_t *)(k + 1), k->len);
+        R.hpi_at += sizeof(*k) + k->len;
+    }
+    return k ? k->cycle : UINT64_MAX;
+}
+
 static int ais_command(void *opaque, const c66x_ais *one)
 {
     return load_ais(one);
@@ -1933,7 +2164,7 @@ static const aisboot_ops ais_ops = { ais_command, ais_start, ais_reset,
                                      ais_pin, ais_spi };
 
 
-static const uhpi_ops hpi_ops = { hpi_read, hpi_write, hpi_dspint, hpi_reset };
+static const uhpi_ops hpi_ops = { hpi_read, hpi_write, hpi_dspint, hpi_reset, hpi_arrived };
 
 static uint8_t *edma_ram(void *chip, uint32_t addr)
 {
@@ -2388,10 +2619,13 @@ static int parse_lanes(const char *arg, pcm_lane *lane, unsigned *count)
  * for more than one. */
 static uint32_t find_poll_loop(void)
 {
+    const poll_sig *sigs = ngiven_poll_sigs ? given_poll_sigs : builtin_poll_sigs;
+    unsigned n = ngiven_poll_sigs ? ngiven_poll_sigs
+                                  : sizeof(builtin_poll_sigs) / sizeof(builtin_poll_sigs[0]);
     uint32_t found = 0;
 
-    for (unsigned s = 0; s < sizeof(poll_sigs) / sizeof(poll_sigs[0]); s++) {
-        const poll_sig *sig = &poll_sigs[s];
+    for (unsigned s = 0; s < n; s++) {
+        const poll_sig *sig = &sigs[s];
 
         for (uint32_t at = 0; at + sig->len <= L2_SIZE; at += 4) {
             unsigned k;
@@ -2474,6 +2708,36 @@ static int cmp_hot(const void *a, const void *b)
     return x->n < y->n ? 1 : x->n > y->n ? -1 : 0;
 }
 
+/* The host clocks when the core first runs, from which the pace counts. */
+static void pace_start(uint64_t now)
+{
+    B.host_start = B.pace_host = host_s(CLOCK_MONOTONIC);
+    B.cpu_start = B.pace_cpu = host_s(CLOCK_PROCESS_CPUTIME_ID);
+    B.start_cycle = B.pace_cycle = now;
+    B.pace_next = now + (uint64_t)(B.pace_every * dsp_hz());
+}
+
+/* -pace: the stretch since the line before. A pace under 1 with most of a
+ * core is the core's own speed; with little of one, the host's other work
+ * or the waits took the rest. */
+static void pace_line(uint64_t now)
+{
+    double host = host_s(CLOCK_MONOTONIC), cpu = host_s(CLOCK_PROCESS_CPUTIME_ID);
+    double dsp = (double)(now - B.pace_cycle) / dsp_hz(), dt = host - B.pace_host;
+
+    printf("pace: %.1f DSP s in %.1f host s: %.3f DSP s per host s over the last %.1f,"
+           " %.2f of a core, %.2f host s waiting for pcm in, %" PRIu64 " frames on silence\n",
+           (double)(now - B.start_cycle) / dsp_hz(), host - B.host_start,
+           dt > 0 ? dsp / dt : 0, dsp, dt > 0 ? (cpu - B.pace_cpu) / dt : 0,
+           B.pcm_waited - B.pace_waited, B.pcm_silent);
+    fflush(stdout);
+    B.pace_host = host;
+    B.pace_cpu = cpu;
+    B.pace_waited = B.pcm_waited;
+    B.pace_cycle = now;
+    B.pace_next = now + (uint64_t)(B.pace_every * dsp_hz());
+}
+
 /* SIGTERM or SIGINT ends the run where it is, with the exit report and the
  * JIT profile written, instead of killing the process. */
 static volatile sig_atomic_t stop_asked;
@@ -2487,6 +2751,7 @@ static void stop_signal(int sig)
 int main(int argc, char **argv)
 {
     uint64_t max_cycles = 500000000ull;
+    int budget_given = 0;
     unsigned sdram_mib = 64, nhot = 0;
     int pollskip = 0;
     const char *path = NULL;
@@ -2495,19 +2760,22 @@ int main(int argc, char **argv)
     const char *hpi_port = NULL, *hpi_verify = NULL;
     FILE *hpi_log = NULL;
     int hpiboot = 0;
-    const char *ais_port = NULL, *ais_image = NULL;
+    const char *ais_port = NULL, *ais_image = NULL, *replay = NULL;
     FILE *ais_log = NULL;
 
     B.osc_hz = 22579200;
     B.fs = 44100;
     B.spi_buf = SPIBUF_RXEMPTY;
     B.spi_link = B.spi_ready = B.spi_half = B.pcm = -1;
+    B.pace_every = -1;
+    B.host_start = -1;
     B.spi_words = SPI_FRAME_WORDS;
 
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "-c") && i + 1 < argc)
+        if (!strcmp(argv[i], "-c") && i + 1 < argc) {
             max_cycles = strtoull(argv[++i], NULL, 0);
-        else if (!strcmp(argv[i], "-sdram") && i + 1 < argc)
+            budget_given = 1;
+        } else if (!strcmp(argv[i], "-sdram") && i + 1 < argc)
             sdram_mib = strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "-osc") && i + 1 < argc)
             B.osc_hz = strtoull(argv[++i], NULL, 0);
@@ -2548,6 +2816,8 @@ int main(int argc, char **argv)
             pcm_port = argv[++i];
         else if (!strcmp(argv[i], "-pcmwait") && i + 1 < argc)
             pcm_wait_ms = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-pace") && i + 1 < argc)
+            B.pace_every = atof(argv[++i]);
         else if ((!strcmp(argv[i], "-pcmin") || !strcmp(argv[i], "-pcmout")) &&
                  i + 1 < argc) {
             int in = !strcmp(argv[i], "-pcmin");
@@ -2573,7 +2843,15 @@ int main(int argc, char **argv)
                 return 1;
             }
             setvbuf(ais_log, NULL, _IOLBF, 0);
-        } else if (!strcmp(argv[i], "-hpiboot"))
+        } else if (!strcmp(argv[i], "-record") && i + 1 < argc) {
+            R.out = fopen(argv[++i], "wb");
+            if (!R.out) {
+                perror(argv[i]);
+                return 1;
+            }
+        } else if (!strcmp(argv[i], "-replay") && i + 1 < argc)
+            replay = argv[++i];
+        else if (!strcmp(argv[i], "-hpiboot"))
             hpiboot = 1;
         else if (!strcmp(argv[i], "-hpipreload"))
             B.hpi_preload = 1;
@@ -2627,6 +2905,12 @@ int main(int argc, char **argv)
             }
             watch_lo -= L2_BASE;
             watch_hi -= L2_BASE;
+        } else if (!strcmp(argv[i], "-pollsig") && i + 1 < argc) {
+            if (parse_poll_sig(argv[++i])) {
+                fprintf(stderr, "-pollsig len:offset=word[,offset=word...]: "
+                        "at most 4 words, 8 signatures\n");
+                return 2;
+            }
         } else if (!strcmp(argv[i], "-pollskip"))
             pollskip = 1;
         else if (!strcmp(argv[i], "-horizon") && i + 1 < argc) {
@@ -2661,14 +2945,19 @@ int main(int argc, char **argv)
                 "[-wav prefix] [-watch lo-hi]\n"
                 "                [-spi word=value[@s]]... [-spilink port] "
                 "[-spiready port]\n"
-                "                [-spifree] [-pcmlink port] [-pcmwait ms] [-pcmin lanes] [-pcmout lanes] [-spilog file] [-spirxlog file] [-dump file] [-pollskip]\n"
-                "                [-horizon off|shadow|on]\n"
+                "                [-spifree] [-pcmlink port] [-pcmwait ms] [-pcmin lanes] [-pcmout lanes] [-spilog file] [-spirxlog file] [-dump file] [-pollskip] [-pollsig len:off=word,...]\n"
+                "                [-horizon off|shadow|on] [-pace s]\n"
                 "                [-hpilink port] [-hpiboot] [-hpipreload] [-hpiverify image] "
-                "[-hpilog file] [-aisboot port] [-aisimage image] [-aislog file] <image>\n");
+                "[-hpilog file] [-aisboot port] [-aisimage image] [-aislog file] "
+                "[-record file] [-replay file] <image>\n");
         return 2;
     }
-    if ((hpiboot || B.hpi_preload || hpi_verify || hpi_log) && !hpi_port) {
-        fprintf(stderr, "-hpiboot, -hpipreload, -hpiverify and -hpilog need -hpilink\n");
+    if ((hpiboot || hpi_verify || hpi_log) && !hpi_port) {
+        fprintf(stderr, "-hpiboot, -hpiverify and -hpilog need -hpilink\n");
+        return 2;
+    }
+    if (B.hpi_preload && !hpi_port && !replay) {
+        fprintf(stderr, "-hpipreload needs -hpilink or -replay\n");
         return 2;
     }
     if ((ais_image || ais_log) && !ais_port) {
@@ -2683,20 +2972,30 @@ int main(int argc, char **argv)
         fprintf(stderr, "-hpiboot reads no image and is not -hpipreload\n");
         return 2;
     }
+    /* A DSP with a host on a wire runs until the host hangs up. */
+    if (!budget_given && (hpi_port || ais_port))
+        max_cycles = UINT64_MAX;
     if (B.hpi_preload && !path) {
         fprintf(stderr, "-hpipreload needs an <image>\n");
         return 2;
     }
-    if (!pcm_port && (B.pcm_nin || B.pcm_nlout)) {
-        fprintf(stderr, "-pcmin and -pcmout need -pcmlink\n");
+    if (replay && (!path || hpi_port || pcm_port || link_port || R.out)) {
+        fprintf(stderr, "-replay needs an <image> and takes the place of the links\n");
         return 2;
     }
-    if (pcm_port && !B.pcm_nin)
+    B.pcm_on = pcm_port || replay;
+    if (!B.pcm_on && (B.pcm_nin || B.pcm_nlout)) {
+        fprintf(stderr, "-pcmin and -pcmout need -pcmlink or -replay\n");
+        return 2;
+    }
+    if (B.pcm_on && !B.pcm_nin)
         for (unsigned k = 0; k < 8; k++)
             B.pcm_in_lane[B.pcm_nin++] = (pcm_lane){ 1, k / 2, k % 2 };
-    if (pcm_port && !B.pcm_nlout)
+    if (B.pcm_on && !B.pcm_nlout)
         for (unsigned k = 0; k < 2; k++)
             B.pcm_out_lane[B.pcm_nlout++] = (pcm_lane){ 1, 5, k };
+    if (B.pace_every < 0)
+        B.pace_every = pcm_port ? 10 : 0;
     if (link_port && B.nspi_sets) {
         fprintf(stderr, "-spilink and -spi are two masters; give one\n");
         return 2;
@@ -2824,6 +3123,14 @@ int main(int argc, char **argv)
         if (hpi_verify)
             uhpi_verify(B.hpi, &verify_ais);
     }
+    if (replay) {
+        R.in = slurp(replay, &R.len);
+        if (!R.in) {
+            fprintf(stderr, "cannot read %s\n", replay);
+            return 1;
+        }
+        B.hpi = uhpi_new(&hpi_ops, NULL, -1, NULL);
+    }
 
     signal(SIGTERM, stop_signal);
     signal(SIGINT, stop_signal);
@@ -2845,15 +3152,23 @@ int main(int argc, char **argv)
             aisboot_close(B.ais);
             B.ais = NULL;
         }
-        if (B.hpi && uhpi_serve(B.hpi, B.hpi_held ? 100 : 0) < 0) {
+        if (B.hpi && !R.in && uhpi_serve(B.hpi, B.hpi_held ? 100 : 0) < 0) {
             B.hpi_closed = 1;
             break;
         }
-        if (B.hpi_held || B.ais_held)
-            continue;
 
         uint64_t now = c66x_get_cycle(c), due;
+        uint64_t host_due = R.in ? rec_serve(now) : UINT64_MAX;
 
+        if (B.hpi_held || B.ais_held) {
+            if (R.in)
+                break;          /* the recording ends before it starts the core */
+            continue;
+        }
+        if (B.host_start < 0)
+            pace_start(now);
+        else if (B.pace_every > 0 && now >= B.pace_next)
+            pace_line(now);
         B.hz_iters++;
         if (B.horizon == HZ_ON) {
             mcasp_catch_up(now);
@@ -2873,6 +3188,8 @@ int main(int argc, char **argv)
             break;
         if (B.spi_due && B.spi_due < due)
             due = B.spi_due;
+        if (host_due < due)
+            due = host_due;
         uint64_t budget = due - now;
 
         /* -hot samples where steps end. */
@@ -2898,7 +3215,7 @@ int main(int argc, char **argv)
         total += ran;
         /* An idle core is waiting for an interrupt, the host's among them. */
         if (stop == C66X_STOP_IDLE && (B.hpi || B.ais) && c66x_skippable(c)) {
-            if (B.hpi)
+            if (B.hpi && !R.in)
                 uhpi_serve(B.hpi, 1);
             if (B.ais && aisboot_serve(B.ais, B.hpi ? 0 : 1) < 0 && !B.hpi) {
                 B.ais_closed = 1;
@@ -2924,6 +3241,10 @@ int main(int argc, char **argv)
         hot[k].n++;
     }
 
+    if (R.out) {
+        rec_flush_frames();
+        fclose(R.out);
+    }
     /* The slots the control clocks before its last step: all due before
      * the cycle the run ends at. */
     if (B.horizon == HZ_ON)
@@ -2952,7 +3273,7 @@ int main(int argc, char **argv)
                " horizons worked out (%" PRIu64 " ended at a transfer the dry run"
                " cannot follow), %" PRIu64 " of %" PRIu64 " slot interrupts before"
                " the horizon, %" PRIu64 " steps cut short, %" PRIu64
-               " accesses to RAM off the map%s\n",
+               " accesses at the bus to RAM off the map%s\n",
                B.horizon == HZ_ON ? "on" : "shadow", B.hz_iters, B.hz_preds,
                B.hz_unsure, B.hz_misses, B.hz_rises, B.hz_cuts, B.hz_guarded,
                B.guard_failed ? "; the channels' RAM could not all be taken off,"
@@ -3007,6 +3328,17 @@ int main(int argc, char **argv)
     if (B.pcm >= 0)
         printf("pcm: %" PRIu64 " frames in waited for in vain, %" PRIu64 " dropped behind, %" PRIu64
                " frames out not taken\n", B.pcm_starved, B.pcm_dropped, B.pcm_lost);
+    if (B.host_start >= 0) {
+        double host = host_s(CLOCK_MONOTONIC) - B.host_start;
+        double cpu = host_s(CLOCK_PROCESS_CPUTIME_ID) - B.cpu_start;
+        double dsp = (double)(c66x_get_cycle(c) - B.start_cycle) / dsp_hz();
+
+        printf("host: %.1f DSP s in %.1f host s since the core started, %.3f DSP s per"
+               " host s, %.2f of a core; %.1f host s waiting for pcm in, %" PRIu64
+               " frames on silence from a quiet sender\n", dsp, host,
+               host > 0 ? dsp / host : 0, host > 0 ? cpu / host : 0, B.pcm_waited,
+               B.pcm_silent);
+    }
     if (B.spi_log)
         fclose(B.spi_log);
     if (B.spi_rxlog)

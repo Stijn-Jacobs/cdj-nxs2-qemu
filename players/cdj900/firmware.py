@@ -10,9 +10,11 @@ MAIN_PROFILE = modelfw.main_profile('cdj900')
 
 # The RTOS keeps SR in the same routine as on the CDJ-2000NXS2, and the
 # firmware stores its own MAC with the same routine, so the NXS2's anchors find
-# this image's slot and MAC buffer (launcher/sites.py).
+# this image's slot and MAC buffer (launcher/sites.py). Its idle task is the
+# CDJ-2000's, so that anchor finds the loop MAIN may halt in.
 LAUNCHER = dict(sr_save_slot=cdj2000nxs2.LAUNCHER['sr_save_slot'],
-                own_mac=cdj2000nxs2.LAUNCHER['own_mac'])
+                own_mac=cdj2000nxs2.LAUNCHER['own_mac'],
+                main_idle=cdj2000.MAIN_IDLE)
 
 # The DSP program is the CDJ-2000's byte for byte.
 DSP_IDLE = cdj2000.DSP_IDLE

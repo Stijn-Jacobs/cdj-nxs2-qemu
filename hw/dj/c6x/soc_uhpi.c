@@ -72,7 +72,8 @@ void uhpi_close(uhpi *h)
 {
     if (h->log)
         fclose(h->log);
-    close(h->fd);
+    if (h->fd >= 0)
+        close(h->fd);
     for (unsigned i = 0; i < 64; i++)
         free(h->seen[i]);
     free(h->in);
@@ -81,7 +82,7 @@ void uhpi_close(uhpi *h)
 
 static void send_bytes(uhpi *h, const uint8_t *rec)
 {
-    if (write(h->fd, rec, 4) != 4)
+    if (h->fd >= 0 && write(h->fd, rec, 4) != 4)
         shutdown(h->fd, SHUT_RDWR);
 }
 
@@ -227,18 +228,11 @@ static size_t record(uhpi *h, const uint8_t *p, size_t avail)
     }
 }
 
-int uhpi_serve(uhpi *h, int timeout_ms)
+/* The whole records of the input. */
+static int apply(uhpi *h)
 {
-    struct pollfd pfd = { .fd = h->fd, .events = POLLIN };
-    ssize_t n;
     size_t at = 0;
 
-    if (poll(&pfd, 1, timeout_ms) <= 0)
-        return 0;
-    n = read(h->fd, h->in + h->nin, IN_SIZE - h->nin);
-    if (n <= 0)
-        return -1;
-    h->nin += n;
     if (!h->hello) {
         if (h->nin < 4)
             return 0;
@@ -257,6 +251,37 @@ int uhpi_serve(uhpi *h, int timeout_ms)
         at += len;
     memmove(h->in, h->in + at, h->nin - at);
     h->nin -= at;
+    return 0;
+}
+
+int uhpi_serve(uhpi *h, int timeout_ms)
+{
+    struct pollfd pfd = { .fd = h->fd, .events = POLLIN };
+    ssize_t n;
+
+    if (poll(&pfd, 1, timeout_ms) <= 0)
+        return 0;
+    n = read(h->fd, h->in + h->nin, IN_SIZE - h->nin);
+    if (n <= 0)
+        return -1;
+    if (h->ops.arrived)
+        h->ops.arrived(h->opaque, h->in + h->nin, n);
+    h->nin += n;
+    return apply(h);
+}
+
+int uhpi_feed(uhpi *h, const uint8_t *bytes, size_t n)
+{
+    while (n) {
+        size_t part = n < IN_SIZE - h->nin ? n : IN_SIZE - h->nin;
+
+        memcpy(h->in + h->nin, bytes, part);
+        h->nin += part;
+        bytes += part;
+        n -= part;
+        if (apply(h) < 0)
+            return -1;
+    }
     return 0;
 }
 

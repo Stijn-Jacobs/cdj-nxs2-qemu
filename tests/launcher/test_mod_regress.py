@@ -145,3 +145,18 @@ def test_a_patch_that_found_no_site_is_named(tmp_path):
     assert mod_regress.patch_failures(str(tmp_path)) == ["patch_main: gate cue press not applied: no site"]
     (tmp_path / "run-x.txt").write_text("[pb1] patch_main: gate cue at 0x1\n")
     assert mod_regress.patch_failures(str(tmp_path)) == []
+
+
+# The mods whose effect no screen, network or USB step can tell from the stock
+# player: high_fps and live_clock only draw more often,
+# and dsp_probe by design changes nothing.
+UNOBSERVABLE = {"high_fps", "live_clock", "dsp_probe"}
+
+
+def test_every_published_mod_proves_its_effect():
+    lay = Layout()
+    for mod in mods.load(lay):
+        if mod.key in UNOBSERVABLE:
+            continue
+        check = mod_regress.mod_check(lay, mod)
+        assert any(entry.get("steps") for entry in check["players"].values()), mod.key

@@ -2,7 +2,8 @@
 """CDJ_MIXER_DSP=1: an all-in-one player's mixer on its own chips. The mixer
 MCU (a MODEL_MCU row with a dsp= mark) runs its firmware in QEMU as the deck
 MCUs do; the DSP program its update carries for the mixer DSP runs in
-c6747run (CDJ_MIXER_DSP_RUNNER, with the module C66X_JIT names) on the MCU's
+c6747run (CDJ_MIXER_DSP_RUNNER, or the one build_mixer_dsp_module.sh builds
+beside the DSP core, with the module C66X_JIT names) on the MCU's
 DSP link, and mixes the decks the stand-in's alsa row sends it on the
 player's cdj.audio port, its main out going back the same way. The mixer's
 panel is the user's hands: mixer_panel.py hands the MCU the controls the
@@ -99,6 +100,17 @@ def wiring(row, player):
     return links, pins
 
 
+def runner_path(env):
+    """The c6747run to start: the one CDJ_MIXER_DSP_RUNNER names, else the one
+    build_mixer_dsp_module.sh leaves beside the DSP core ("" without either)."""
+    if env.get("CDJ_MIXER_DSP_RUNNER"):
+        built = [env["CDJ_MIXER_DSP_RUNNER"]]
+    else:
+        folder = env.get("C66X_JIT_LIBDIR") or os.path.join(os.path.expanduser("~"), "build", "c6x")
+        built = [os.path.join(folder, name) for name in ("c6747run", "c6747run.exe")]
+    return next((path for path in built if os.path.isfile(path)), "")
+
+
 def runner_env(lay, m, env):
     """The environment of the DSP runner: `env` with the installed mixer module
     as C66X_JIT, unless the caller named one; CDJ_MIXER_DSP_PROFILE=<folder>
@@ -142,18 +154,21 @@ def board_dsps(m, folder, logs, env):
     return args, runners
 
 
-def chain(row, image_path, env, player, horizon=""):
+def chain(row, image_path, env, player, horizon="", poll_sigs=()):
     """For the MCU of that row, on image_path, in that player (whose
     players/<id>/mixer_panel.json lays out its panel): (the player's QEMU options, the
     MCU's QEMU options, the other programs as (name, argv)), or None without
     a runner. The runner keeps time by `horizon` (c6747run's -horizon: off,
     shadow or on; the model's MODEL_MIXER_DSP_HORIZON) unless
-    CDJ_MIXER_DSP_HORIZON says otherwise."""
+    CDJ_MIXER_DSP_HORIZON says otherwise. poll_sigs are the idle loops of the
+    DSP program (the model's MODEL_MIXER_DSP_POLL_SIGS), the runner's -pollsig
+    values; without them the runner knows only its built-in ones."""
     links, pins = wiring(row, player)
     own_inputs = inputs(layout(player))
-    runner = env.get("CDJ_MIXER_DSP_RUNNER", "")
-    if not os.path.isfile(runner):
-        say("CDJ_MIXER_DSP=1 needs CDJ_MIXER_DSP_RUNNER, the path of a built c6747run; the stand-in mixer plays")
+    runner = runner_path(env)
+    if not runner:
+        say("CDJ_MIXER_DSP=1 needs c6747run, which scripts/build/build_mixer_dsp_module.sh builds "
+            "(or CDJ_MIXER_DSP_RUNNER, the path of one); the stand-in mixer plays")
         return None
     # A port for each DSP link, the ready line and the audio, then one for each
     # endpoint of the layout and the stand-in's controls link, which comes
@@ -195,6 +210,8 @@ def chain(row, image_path, env, player, horizon=""):
                      if number in serials else "null"]
     image = host.native(image_path)
     dsp = [runner, "-c", "1000000000000000", "-pollskip"]
+    for sig in poll_sigs:
+        dsp += ["-pollsig", sig]
     if env.get("CDJ_MIXER_DSP_HORIZON", horizon):
         dsp += ["-horizon", env.get("CDJ_MIXER_DSP_HORIZON", horizon)]
     for kind, _pin in links:

@@ -13,6 +13,9 @@ control, the panel datagram, or the keyboard over VNC to the deck. One step
 for each kind of control is enough; the functions steps have already
 checked what the firmware does with each datagram.
 
+As a functions step, a step named in --without is run without its control and
+passes when its conditions are never met.
+
 Each step is judged as a functions step is (probe.condition: the screen's
 playhead and regions), and on what the app draws: "lit:<key>" holds once
 two looks in a row find the key drawn lit on the window (its lamp from the
@@ -29,10 +32,12 @@ import time
 
 from . import chain, host, probe
 
-# A key is drawn lit when this share of its box differs from the unlit face.
-# Measured on the faces with the panel frame's lamp bit set and clear: the
-# CDJ-2000's PLAY 0.26 and 0, the XDJ-700's 0.04 and 0, the NXS2's 0.25.
-LIT_SHARE = 0.02
+# A key is drawn lit when this share of its box ("lit_share" sets another)
+# differs from the unlit face, and half of the most its own lamp has shown in
+# the run: some faces draw a dark key a little apart from the body. Measured
+# with the panel frame's lamp bit set and clear: the CDJ-2000's PLAY 0.26 and
+# 0, the XDJ-700's 0.04 and 0, the NXS2's 0.29 and 0.07.
+LIT_SHARE = probe.STEP_DEFAULTS["lit_share"]
 CONTROLS = ("click", "key", "slide")
 LAMP_CONDITIONS = ("lit", "dark")
 # Seconds the app may take from its start to its first drawn window.
@@ -74,19 +79,21 @@ def lamp_keys(step):
     return [c.partition(":")[2] for c in step["expect"] if c.partition(":")[0] in LAMP_CONDITIONS]
 
 
-def lamp_condition(cond, seen):
+def lamp_condition(cond, seen, peaks=None, share=LIT_SHARE):
     """Whether the looks since the step's control (each with "lamps":
-    {key: drive.py's look}) met a lit:/dark: condition."""
+    {key: drive.py's look}) met a lit:/dark: condition. `peaks` is the largest
+    share each key has shown in the steps before."""
     kind, _, key = cond.partition(":")
     shares = [o["lamps"][key]["changed"] for o in seen if key in o.get("lamps", {})]
+    lit = max(share, max(shares + [(peaks or {}).get(key, 0)]) / 2)
     if kind == "lit":
-        return len(shares) >= 2 and min(shares[-2:]) >= LIT_SHARE
-    return any(s < LIT_SHARE for s in shares)
+        return len(shares) >= 2 and min(shares[-2:]) >= lit
+    return any(s < lit for s in shares)
 
 
-def met(cond, before, seen, marks, q):
+def met(cond, before, seen, marks, q, peaks=None):
     if cond.partition(":")[0] in LAMP_CONDITIONS:
-        return lamp_condition(cond, seen)
+        return lamp_condition(cond, seen, peaks, q["lit_share"])
     screen = [o for o in seen if o.get("x") is not None]
     return bool(screen) and probe.condition(cond, before, screen, marks, q)
 
@@ -97,47 +104,45 @@ def run_steps(steps, look, act, knobs, now=time.time, nap=time.sleep):
     (probe.observe's dict, or None) with "lamps" {key: look} for `keys`;
     act(step) works the step's control through the app and raises
     RuntimeError when the app could not."""
-    q0 = dict(probe.STEP_DEFAULTS, **{k: v for k, v in knobs.items() if k in probe.STEP_DEFAULTS})
-    t0, first, o = now(), None, None
-    while True:
-        o = look([])
-        if o and o["x"] >= 0:
-            if first is None:
-                first = o
-            elif o["x"] >= first["x"] + q0["move_px"] and o["t"] > first["t"]:
-                break
-        if now() - t0 > q0["within_s"]:
-            return [{"step": "playing", "result": "FAIL", "s": round(now() - t0, 1),
-                     "detail": "the playhead did not move before the first step (x %s)" % (o["x"] if o else "none")}] + [
-                {"step": s["name"], "result": "not run", "s": 0, "detail": ""} for s in steps]
-        nap(q0["poll_s"])
-    rate = (o["x"] - first["x"]) / (o["t"] - first["t"])
-    before, marks, out = o, {}, []
+    q0 = dict(probe.STEP_DEFAULTS, **{k: v for k, v in knobs.items() if k in probe.STEP_DEFAULTS or k == "counter"})
+    t0 = now()
+    first, o = probe.wait_playing(lambda: look([]), q0, now, nap)
+    if first is None:
+        return [{"step": "playing", "result": "FAIL", "s": round(now() - t0, 1),
+                 "detail": probe.not_playing(q0, o)}] + [
+            {"step": s["name"], "result": "not run", "s": 0, "detail": ""} for s in steps]
+    rate = probe.play_rate(first, o, q0)
+    before, marks, peaks, out = o, {}, {}, []
     for n, step in enumerate(steps):
         q = dict(q0, **{k: v for k, v in step.items() if k in probe.STEP_DEFAULTS})
-        q["window_s"] = max(q["still_s"], (q["tol_px"] + q["move_px"]) / rate)
+        q["window_s"] = probe.hold_window(q, rate)
         bound = max(q["within_s"], 3 * q["window_s"])
         keys = lamp_keys(step)
+        absent = step["name"] in knobs.get("without", ())
         t = now()
         seen, ok, why = [], False, ""
         try:
-            act(step)
+            if not absent:
+                act(step)
         except RuntimeError as e:
             why = str(e)
         while not why:
             nap(q["poll_s"])
             o = look(keys)
             if o:
-                seen.append(o)
-            if seen and all(met(c, before, seen, marks, q) for c in step["expect"]):
-                ok = True
+                probe.add_look(seen, o)
+            done = bool(seen) and all(met(c, before, seen, marks, q, peaks) for c in step["expect"])
+            if done or now() - t > bound:
+                ok = done != absent
                 break
-            if now() - t > bound:
-                break
+        for o in seen:
+            for k, v in o.get("lamps", {}).items():
+                peaks[k] = max(peaks.get(k, 0), v["changed"])
         shown = [o for o in seen if o.get("x") is not None]
         lamps = " ".join("%s %s" % (k, ",".join("%.2f" % o["lamps"][k]["changed"] for o in seen[-6:]
                                                   if k in o.get("lamps", {}))) for k in keys)
-        out.append({"step": step["name"], "result": "pass" if ok else "FAIL", "s": round(now() - t, 1),
+        out.append({"step": step["name"], "result": ("control" if absent else "pass") if ok else "FAIL",
+                    "s": round(now() - t, 1),
                     "detail": why or ("x %s -> %s%s" % (before["x"], probe.track(shown), "; lamp " + lamps if keys else ""))})
         if not ok:
             out += [{"step": s["name"], "result": "not run", "s": 0, "detail": ""} for s in steps[n + 1:]]
@@ -182,7 +187,7 @@ class AppRun:
         self.n = 0
         self.at = 0
         self.replies = {}
-        self.env = {}
+        self.state_port = ""
 
     def budget(self):
         """Seconds the deck's film may run on for the app: its start and its
@@ -201,9 +206,9 @@ class AppRun:
         else:
             from . import deck as cdj_deck
             env["GUI_DISPLAY"] = "vnc=127.0.0.1:%d" % (base + 1 - 5900)
-            env["CDJ_PANEL_STATESOCK"] = str(cdj_deck.free_udp_block(
+            self.state_port = str(cdj_deck.free_udp_block(
                 cdj_deck.PANEL_STATE_PORT - random.randrange(0, 1000, 8)))
-        self.env = env
+            env["CDJ_PANEL_STATESOCK"] = self.state_port
 
     def start(self, tag, keysock=None):
         """The app on deck `tag` (the rig's machine tag, or a one-board
@@ -225,7 +230,7 @@ class AppRun:
             argv += ["--prefix", prefix, "--relay", "127.0.0.1:" + relay]
         else:
             argv += ["--model", self.m.app_face, "--panel-port", str(keysock),
-                     "--state-port", self.env["CDJ_PANEL_STATESOCK"]]
+                     "--state-port", self.state_port]
         env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", CDJ_APP_DRIVE=self.drive,
                    CDJ_APP_LOG=host.native(os.path.join(self.rundir, "app.log")))
         self.t0 = time.time()
@@ -283,10 +288,12 @@ class AppRun:
             if k in step:
                 self.command({k: step[k], "hold_s": hold})
 
-    def steps(self, screen_look):
+    def steps(self, screen_look, slow=1):
         """Start the app's steps once it is up: {"app": [...], "app_s",
         "app_start_s"} for the run's facts, or {"app_note"} when the app never
-        came up. screen_look() is probe.observe's dict of the screen now, or None."""
+        came up. screen_look() is probe.observe's dict of the screen now, or None;
+        `slow` is how many times longer than a real-time deck this one gets to
+        show that it plays."""
         try:
             up = self.wait_ready()
         except RuntimeError as e:
@@ -300,7 +307,7 @@ class AppRun:
                 return {"t": time.time(), "lamps": lamps} if keys else None
             return dict(o, lamps=lamps)
         t = time.time()
-        steps = run_steps(self.spec["app"], look, self.act, self.spec)
+        steps = run_steps(self.spec["app"], look, self.act, dict(self.spec, slow=slow))
         return {"app": steps, "app_s": round(time.time() - t, 1), "app_start_s": up}
 
     def stop(self):

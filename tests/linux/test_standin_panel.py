@@ -226,6 +226,20 @@ def test_the_mixer_lamps_go_back_with_both_decks(runner):
     assert out == ["rx31 state pnl " + (sent[0:4] + shared).hex(), "rx32 state pnl " + (sent[4:8] + shared).hex()]
 
 
+def test_the_opusquads_lamps_come_from_three_mcus_frames(runner):
+    # Rows: the left and right deck MCU, the ErP, the mixer's. The deck MCUs'
+    # bytes are each deck's own unit's, the mixer's the deck's turn of four.
+    rows = image.standin_table(image.family_dir("rk3399-pdj"), ["subucom_opus"]).splitlines()
+    left, right, mixer, erp = (bytes([base + i % 0x40 for i in range(size)])
+                               for base, size in ((0x40, 0xC0), (0x80, 0xC0), (0xC0, 0x80), (0x00, 0x80)))
+    steps = ["row " + r for r in rows] + ["open %d" % u for u in range(4)]
+    steps += ["tx %d %s" % (u, f.hex()) for u, f in ((0, left), (1, right), (3, mixer), (2, erp))]
+    out = subprocess.run([runner], input="\n".join(steps) + "\n", capture_output=True, text=True,
+                         check=True).stdout.splitlines()
+    assert out == ["op1 state pnl " + (erp[0x08:0x18] + left[:0x2E] + mixer[0x1C:0x20]).hex(),
+                   "op2 state pnl " + (erp[0x18:0x28] + right[:0x2E] + mixer[0x20:0x24]).hex()]
+
+
 def test_lines_the_panel_cannot_place_are_dropped(az):
     az.read(ERP)
     az.read(MIXER)
@@ -319,7 +333,7 @@ def test_a_held_nudge_key_turns_the_platter_until_it_is_let_go(keys):
 @pytest.mark.skipif(os.name == "nt", reason="needs a pty")
 def test_the_mixer_panels_controls_go_out_on_its_port_and_its_lamps_come_back(runner):
     """The XDJ-XZ's mixpanel row: a field of the panel row's x unit sets bytes of
-    the controls frame the host reads whole, knobs start centred, and a lamp
+    the controls frame the host reads whole, knobs start centred and faders at the top, and a lamp
     frame the host writes is published as the state page the row names."""
     import pty
     import select
@@ -341,8 +355,13 @@ def test_the_mixer_panels_controls_go_out_on_its_port_and_its_lamps_come_back(ru
             if len(got) >= 92 and got[-92:][0x10] == 0x40 and got[-92:][0x53] == 0x04:
                 break
         controls = got[-92:]
-        assert len(got) % 92 == 0 and controls[0:36] == bytes([0x80]) * 16 + bytes([0x40]) + bytes([0x80]) * 19
+        assert len(got) % 92 == 0 and controls[0:36] == bytes([0x80]) * 16 + bytes([0x40]) + bytes([0x80]) * 15 + b"\xff" + bytes([0x80]) * 3
         assert controls[0x53] == 0x04
+        # The crossfader (byte 36) starts centred and the four channel faders (37-40) at the
+        # top: a closed fader writes zero to the D810 and mutes the deck.
+        assert controls[36] == 0x80 and controls[37:41] == bytes([0xFF]) * 4
+        # The BEAT FX selectors rest at PING PONG and channel 1; MASTER LEVEL (32) at full.
+        assert controls[41:0x53] == bytes(33) + bytes([2, 15]) + bytes(0x53 - 76)
         lamps = bytes(range(96))
         os.write(master, lamps)
         line = proc.stdout.readline()
@@ -352,3 +371,17 @@ def test_the_mixer_panels_controls_go_out_on_its_port_and_its_lamps_come_back(ru
         proc.wait()
         os.close(master)
         os.close(slave)
+
+
+def test_the_browse_keys_reach_the_mixer_mcu_that_reads_them_itself(runner):
+    """The XDJ-XZ's rows: with its mixer MCU running, the player reads that MCU's
+    answer instead of the stand-in's frame, so the keys go to its own inputs."""
+    with open(os.path.join(EMU, "linux", "families", "imx6-pdj", "standins.tbl"), encoding="utf-8") as f:
+        rows = [line for line in f if line.startswith(("panel_xdjxz ", "mixpanel_xdjxz "))]
+    lines = ["row " + " ".join(row.split()) for row in rows]
+    lines += ["line xz1 m0x13:0x01:hold", "line xz1 m0x12:0x10:hold", "line xz1 m0x16:3:add16", "line xz1 m0x05:0xff:w8",
+              "controls", "line xz1 m0x13:0x01:rel", "line xz1 x0x24:7:w8", "controls"]
+    r = subprocess.run([runner], input="\n".join(lines) + "\n", capture_output=True, text=True, check=True, timeout=30)
+    held, released = (bytes.fromhex(s) for s in r.stdout.split())
+    assert held[41:47] == bytes([3, 0, 0, 0, 0x10, 0x01]) and held[5] == 0x80
+    assert released[46] == 0 and released[45] == 0x10 and released[36] == 7

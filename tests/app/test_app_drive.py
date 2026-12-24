@@ -109,3 +109,20 @@ def test_a_look_tells_a_lamp_lit_by_the_panel_frame_from_one_dark(monkeypatch, t
         assert lamp["lit"] and lamp["changed"] > 0.02
     finally:
         a.close()
+
+
+def test_the_cdj400s_dot_lamps_clear_its_own_lit_share(monkeypatch, tmp_path):
+    with open(os.path.join(EMU, "players", "cdj400", "check.json"), encoding="utf-8") as f:
+        share = json.load(f)["lit_share"]
+    keys = ["PLAY/PAUSE", "MASTER TEMPO"]
+    a = make_app("cdj400", monkeypatch, tmp_path)
+    try:
+        got, _ = work(a, tmp_path, {"id": 1, "look": keys})
+        assert all(got[1]["lamps"][k]["changed"] == 0.0 for k in keys)
+        frame = bytearray(114)
+        frame[0x69] = 0x10 | 0x80
+        a.relay.pages[1] = bytes(frame), time.monotonic() + 60
+        got, _ = work(a, tmp_path, {"id": 2, "look": keys})
+        assert all(got[2]["lamps"][k]["changed"] >= share for k in keys)
+    finally:
+        a.close()

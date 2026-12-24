@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """app/ faces for the older players: the face file against the board's key
 table, and the window drawn off screen with the mouse driven by posted events."""
+import dataclasses
 import math
 import os
 import re
@@ -128,7 +129,10 @@ def app(tmp_path, monkeypatch):
 
 @pytest.fixture
 def dark_app(tmp_path, monkeypatch):
+    """A deck whose tempo slider has no measured word yet."""
     monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    load = FACE.load
+    monkeypatch.setattr(FACE, "load", lambda name: dataclasses.replace(load(name), slider_off=None))
     a = make_app("cdj900")
     yield a
     a.close()
@@ -275,8 +279,8 @@ def test_the_slider_of_a_player_without_a_measured_word_does_not_move(dark_app):
 
 def test_the_jog_and_slider_are_wired_where_they_were_measured():
     measured = {"cdj350", "cdj400", "cdj850", "cdj2000nxs", "cdj2000", "xdj1000", "xdj1000mk2", "xdj700",
-                "cdj900nxs"}
-    assert measured | {"cdj900"} <= {m for m in FACE.available() if FACE.load(m).jog_counter}
+                "cdj900", "cdj900nxs"}
+    assert measured <= {m for m in FACE.available() if FACE.load(m).jog_counter}
     assert {m for m in FACE.available() if FACE.load(m).slider_off is not None} == measured
 
 
@@ -900,6 +904,22 @@ def az_app(tmp_path, monkeypatch):
     a.close()
 
 
+def test_the_cdj1500x_shows_its_playback_point_under_the_jogs_glass(tmp_path, monkeypatch):
+    monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    a = V.App(V.parse_args(["--model", "cdj1500x", "--relay", "127.0.0.1:1", "--vnc-base", "1", "--hidden"]))
+    try:
+        view = a.decks[0]
+        jog = next(c.name for c in view.face.controls if c.shape == FACE.Shape.JOG)
+        shown = []
+        for at in (0x2C, 0x2C, 0x35, 0x00):
+            view.link._feed("x151 state pnl " + bytes([0, 0, 0, at, *bytes(28)]).hex())
+            view.tick(time.monotonic())
+            shown.append(view.layers.get(jog + " row 0"))
+        assert shown[0] is shown[1] and shown[2] not in (None, shown[0]) and shown[3] is None
+    finally:
+        a.close()
+
+
 def control(view, name):
     return next(c for c in view.face.controls if c.name == name)
 
@@ -1059,6 +1079,13 @@ def test_a_centred_knob_is_drawn_pointing_straight_up(az_app):
     art = az_app.decks[0].art
     step = round(0.5 * (art.KNOB_STEPS - 1))
     assert math.degrees(art._knob_angle(step / (art.KNOB_STEPS - 1))) % 360 == pytest.approx(270)
+    drawn = []
+    knob = control(az_app.decks[0], "ch1_eq_mid 1")
+    canvas = type("Canvas", (), {"__getattr__": lambda self, name: lambda *a, **k: None,
+                                 "line": lambda self, pts, *a: drawn.append(pts)})()
+    art._knob_cap(canvas, 10, art._knob_angle(0.5), knob.kind)
+    (foot, _), (tip, _) = drawn[-1]
+    assert foot == tip
 
 
 def test_grabbing_a_fader_at_rest_sends_the_idle_reading_and_a_drag_moves_its_field(az_app):
@@ -1450,6 +1477,51 @@ def test_a_deck_whose_mcu_draws_its_jog_display_shows_that_lcd_whole(tmp_path, m
         a.close()
 
 
+def test_the_opusquads_deck_displays_show_their_mcus_lcd_on_the_glass_beside_the_deck(tmp_path, monkeypatch):
+    from PIL import Image
+
+    monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    a = V.App(V.parse_args(["--model", "opusquad", "--decks", "1", "--relay", "127.0.0.1:1", "--vnc-base", "1",
+                            "--jog-screen", "1=1", "--jog-screen", "2=1", "--hidden"]))
+    try:
+        view = a.decks[0]
+        lcd = view.jog_screens[2]
+        lcd.down_since = time.monotonic() + 3600        # its MCU is starting
+
+        def draw(size, colour):
+            with lcd.lock:
+                lcd.frame = Image.new("RGB", size, colour)
+                lcd._publish()
+            view.tick(time.monotonic())
+
+        view.tick(time.monotonic())
+        assert "deck screen 2" not in view.layers       # dark until the MCU has drawn
+        draw((640, 480), (200, 200, 200))
+        assert "deck screen 2" not in view.layers       # the note QEMU shows until the LCD is set up
+        draw((480, 272), (255, 128, 0))
+        sprite, pos = view.layers["deck screen 2"]
+        x0, y0, x1, y1 = [v * view.px for v in view.face.deck_screens[1].box]
+        assert pos == (round(x0), round(y0)) and sprite.get_size() == (round(x1) - round(x0), round(y1) - round(y0))
+        assert sprite.get_at((5, 5))[:3] == (255, 128, 0)
+        assert "deck screen 1" not in view.layers
+        view.tick(time.monotonic())
+        assert view.layers["deck screen 2"][0] is sprite        # an unchanged picture is not drawn again
+        lcd.down_since = time.monotonic() - 60          # it stopped: the glass goes dark
+        view.tick(time.monotonic())
+        assert "deck screen 2" not in view.layers
+    finally:
+        a.close()
+
+
+def test_the_opusquads_deck_display_boxes_are_its_glass_windows_in_the_lcds_shape():
+    face = FACE.load("opusquad")
+    windows = [tuple(p[0]) for p in face.plates if p[1] == "window"]
+    assert [s.box for s in face.deck_screens] == windows and [s.deck for s in face.deck_screens] == [1, 2]
+    for s in face.deck_screens:
+        x0, y0, x1, y1 = s.box
+        assert (x1 - x0) / (y1 - y0) == pytest.approx(s.size[0] / s.size[1], rel=0.01)
+
+
 @pytest.mark.parametrize("model, tag", [("xdjxz", "xz"), ("xdjrx3", "rx3")])
 def test_an_imx6_players_jog_lcd_is_shown_the_way_up_its_cpu_draws_it(tmp_path, monkeypatch, model, tag):
     from PIL import Image
@@ -1603,6 +1675,7 @@ def make_console(model, tmp_path, monkeypatch):
     ("cdj3000x", pygame.K_SPACE, "play_pause", 1), ("cdj3000x", pygame.K_c, "cue", 1),
     ("cdj1500x", pygame.K_SPACE, "play_pause", 1), ("cdj1500x", pygame.K_c, "cue", 1),
     ("djs1000", pygame.K_SPACE, "play_pause", 1), ("djs1000", pygame.K_p, "project", 1),
+    ("tsp16", pygame.K_SPACE, "play_pause", 1), ("tsp16", pygame.K_RETURN, "select_push", 1),
     ("opusquad", pygame.K_x, "play_pause", 1), ("opusquad", pygame.K_COMMA, "cue", 2),
 ])
 def test_a_console_shortcut_matches_a_click_on_the_same_control(model, key, action, deck,
@@ -1618,6 +1691,38 @@ def test_a_console_shortcut_matches_a_click_on_the_same_control(model, key, acti
         view.key(key, True)
         view.key(key, False)
         assert view.sent == clicked and clicked
+    finally:
+        a.close()
+
+
+@pytest.mark.parametrize("model", ["djs1000", "tsp16"])
+def test_a_click_on_a_samplers_pad_writes_both_its_sensor_words(model, tmp_path, monkeypatch):
+    a = make_console(model, tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        for n in (1, 16):
+            pad = view.player.resolve(f"pad_{n}")
+            tag = f"{view.tag}1 "
+            view.sent.clear()
+            view.down(middle(view, control(view, f"pad_{n} 1")))
+            assert view.sent == [tag + pad.hold_datagram()]
+            view.up((0, 0))
+            assert view.sent == [tag + pad.hold_datagram(), tag + pad.release_datagram()]
+    finally:
+        a.close()
+
+
+@pytest.mark.parametrize("deck", [1, 2])
+def test_the_opusquads_beat_jump_keys_send_their_decks_bits(deck, tmp_path, monkeypatch):
+    a = make_console("opusquad", tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        for name in ("beat_jump_rev", "beat_jump_fwd"):
+            key = view.player.resolve(name)
+            view.sent.clear()
+            view.down(middle(view, control(view, f"{name} {deck}")))
+            view.up((0, 0))
+            assert view.sent == [f"op{deck} {key.hold_datagram()}", f"op{deck} {key.release_datagram()}"]
     finally:
         a.close()
 
@@ -1648,3 +1753,53 @@ def test_the_cdj3000x_jog_ring_follows_the_levels_its_player_sends():
     frame[X.JOG_RING] = 0xd3
     st.pnl = bytes(frame)
     assert st.ring(X.JOG_RING) == (0, 3)
+
+
+def test_a_tinted_console_is_dyed_and_keeps_its_black_and_its_colours():
+    import dataclasses
+
+    from face_art import TintedConsoleArt, make_console_art
+
+    face = dataclasses.replace(FACE.load("opusquad"), tint=(33, 60, 86))
+    art = make_console_art(0.5, face, {})
+    assert isinstance(art, TintedConsoleArt)
+    strip = Image.new("RGBA", (4, 1))
+    for x, px in enumerate([(0, 0, 0, 255), (30, 30, 30, 255), (255, 255, 255, 255), (255, 40, 0, 90)]):
+        strip.putpixel((x, 0), px)
+    assert [art._dye(strip).getpixel((x, 0)) for x in range(4)] == \
+        [(0, 0, 0, 255), (33, 60, 86, 255), (255, 255, 255, 255), (255, 40, 0, 90)]
+    knob = next(c for c in face.controls + face.parts if c.shape == FACE.Shape.KNOB)
+    assert art.knob_sprite(knob, 0.5)[0] is art.knob_sprite(knob, 0.5)[0]
+    assert type(make_console_art(0.5, FACE.load("opusquad"), {})).__name__ == "ConsoleArt"
+
+
+def test_a_rule_can_be_a_circle_or_an_arc_in_degrees_from_the_top():
+    points, width = FACE._rule({"circle": [10, 20, 5], "width": 0.5})
+    assert points[0] == pytest.approx((30, 45)) and points[-1] == pytest.approx(points[0])
+    assert width == 0.5 * FACE.UNITS_PER_MM
+    points, _ = FACE._rule({"arc": [10, 20, 5, 90, 180], "width": 0.5})
+    assert points[0] == pytest.approx((45, 60)) and points[-1] == pytest.approx((30, 75))
+
+
+@pytest.mark.parametrize("model", ["djs1000", "tsp16"])
+def test_the_samplers_picture_fills_their_glass(model):
+    face = FACE.load(model)
+    assert face.lcd == face.screen
+    x0, y0, x1, y1 = face.screen
+    assert (x1 - x0) / (y1 - y0) == pytest.approx(1.82, abs=0.03)
+
+
+def test_a_backlit_legend_and_a_pads_whole_face_light():
+    from face_art import ConsoleArt
+
+    face = FACE.load("tsp16")
+    art = ConsoleArt(1.0, face, {c.name: "live" for c in face.controls})
+    led = next(e for e in face.leds if e.text == "PITCH")
+    off, lit = (max(art.led_sprite(led, level)[0].convert("RGB").getdata(), key=sum)
+                for level in (FACE.LampLevel.OFF, FACE.LampLevel.LIT))
+    assert sum(lit) > 3 * sum(off)
+    pad = next(c for c in face.controls if c.action == "pad_1")
+    dark, red = (art.rgb_sprite(pad, rgb, False)[0] for rgb in ((0, 0, 0), (255, 0, 0)))
+    middle = dark.width // 2, dark.height // 2
+    assert max(dark.getpixel(middle)[:3]) < 90
+    assert red.getpixel(middle)[0] > 240

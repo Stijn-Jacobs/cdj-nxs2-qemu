@@ -130,12 +130,12 @@ def patch_row(tmp_path_factory):
     out = str(tmp_path_factory.mktemp("standin") / "standin_patch")
     subprocess.run([CC, "-O1", "-Wall", "-o", out, os.path.join(EMU, "tests", "launcher", "standin_patch.c")], check=True)
 
-    def run(prev, old, *args, knob=None):
+    def run(prev, old, *args, knob=None, new="0xd65f03c0"):
         env = dict(os.environ)
         env.pop("CDJ_TEST_MOD", None)
         if knob is not None:
             env["CDJ_TEST_MOD"] = knob
-        r = subprocess.run([out, prev, old, "new=0xd65f03c0", *args], env=env, capture_output=True, text=True,
+        r = subprocess.run([out, prev, old, "new=" + new, *args], env=env, capture_output=True, text=True,
                            check=True)
         return r.stdout.strip(), r.stderr
     return run
@@ -157,3 +157,8 @@ def test_a_mods_patch_row_leaves_other_code_alone_and_says_so(patch_row):
 
 def test_a_patch_row_without_a_knob_is_always_written(patch_row):
     assert patch_row("0x17fffff1", "0xa9b37bfd", "prev=0x17fffff1", "old=0xa9b37bfd")[0] == "0xd65f03c0"
+
+
+def test_a_patch_row_writes_a_run_of_words(patch_row):
+    assert patch_row("0x17fffff1", "0xa9b37bfd", "prev=0x17fffff1", "old=0xa9b37bfd",
+                     new="0xd503201f,0xd65f03c0")[0] == "0xd503201f 0xd65f03c0"

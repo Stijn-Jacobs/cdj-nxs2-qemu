@@ -5,7 +5,9 @@
  "marker": 24,
  "regions": {
   "tempo": [505, 362, 622, 398],
-  "track": [110, 355, 175, 398]
+  "track": [110, 355, 175, 398],
+  "perform": [645, 10, 781, 62],
+  "pada": [120, 234, 210, 246]
  },
  "app": [
   {"name": "LOOP lamps steady", "expect": ["lit:LOOP IN", "lit:LOOP OUT"]},
@@ -27,6 +29,15 @@
   {"name": "jog play", "press": "play_pause", "expect": ["moves"]},
   {"name": "track next", "press": "track_fwd", "expect": ["changes:track"], "mark": "next"},
   {"name": "plays on", "expect": ["moves"], "move_px": 6},
-  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]}
+  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]},
+  {"name": "perform page", "tap": [712, 36], "hold_s": 0.3, "expect": ["changes:perform"]},
+  {"name": "hot cue pause", "press": "play_pause", "expect": ["stops"]},
+  {"name": "hot cue A set", "tap": [[499, 262], [166, 262], [499, 262]], "hold_s": 1.5, "expect": ["changes:pada"], "mark": "hotcue"},
+  {"name": "play from hot cue", "press": "play_pause", "expect": ["moves"], "move_px": 14},
+  {"name": "hot cue A recall", "tap": [166, 262], "hold_s": 1.5, "expect": ["back", "near:hotcue"], "back_px": 8, "near_px": 8},
+  {"name": "beat jump pause", "press": "play_pause", "expect": ["stops"]},
+  {"name": "beat jump back 4", "tap": [500, 175], "expect": ["back"], "back_px": 5},
+  {"name": "beat jump forward 4", "tap": [578, 175], "expect": ["moves"], "move_px": 5},
+  {"name": "beat jump play", "press": "play_pause", "expect": ["moves"]}
  ]
 }

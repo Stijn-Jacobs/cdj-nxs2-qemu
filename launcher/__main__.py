@@ -58,7 +58,8 @@ def main(argv=None):
     # redirected stream would otherwise get CRLF.
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(newline="\n", line_buffering=True)
+            # A path under a user's name may hold what the code page lacks.
+            stream.reconfigure(newline="\n", line_buffering=True, errors="backslashreplace")
     from .layout import Layout
     lay = Layout()
     if lay.packaged:

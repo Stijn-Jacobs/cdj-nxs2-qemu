@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "../cdj2000/sh7763.h"
+#include "exec/icount.h"
+#include "qemu/timer.h"
 #include "display_m16c.h"
 /*
  * Pioneer CDJ-900 MAIN board (Renesas SH7764, R5S77641) -- bring-up.
@@ -52,6 +54,56 @@ static const Cdj2000Display cdj900_display = {
     .link_byte = cdj900_gui_link_byte,
 };
 
+/*
+ * The display chip runs on the virtual clock, and MAIN's link timeouts count
+ * its kernel ticks there too. With the host's clock as the virtual clock, a
+ * MAIN that falls behind (a busy or slow host) clocks its link frames 20-40 ms
+ * apart instead of about 2.5 ms, the chip never sends its first requests, and
+ * the deck shows WAIT for good after the USB key.
+ *
+ * Under -icount sleep=off (MODEL_MAIN_ICOUNT) the virtual clock is MAIN's
+ * instruction count, so every clock on the board slows with MAIN. The DMA-end
+ * interrupts must follow it as well: raised from a bottom half they come at
+ * host time, and a slowed MAIN still hung on WAIT with them. This timer then
+ * holds the virtual clock to the host's, so a host that keeps up runs the
+ * deck, and its sound, in real time. It only ever waits: time MAIN falls
+ * behind beyond PACE_MAXLAG_NS is forgiven, not raced back.
+ *
+ * It waits with the BQL held, a period at most, like the DSP's slack timer:
+ * stopping the machine waits for the running timers holding the BQL.
+ */
+#define PACE_NS         (1 * SCALE_MS)
+#define PACE_MAXLAG_NS  (250 * SCALE_MS)
+
+static QEMUTimer *pace_timer;
+static int64_t pace_base;
+
+static void cdj900_pace(void *opaque)
+{
+    int64_t virt = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    int64_t ahead = virt - (qemu_clock_get_ns(QEMU_CLOCK_REALTIME) - pace_base);
+
+    /* Armed first: with the guest running, MAIN goes on while this waits. */
+    timer_mod(pace_timer, virt + PACE_NS);
+    if (ahead < -PACE_MAXLAG_NS) {
+        pace_base += -PACE_MAXLAG_NS - ahead;
+    } else if (ahead > 0) {
+        g_usleep(MIN(ahead, PACE_NS) / SCALE_US);
+    }
+}
+
+static void cdj900_clock_init(void)
+{
+    if (!icount_enabled()) {
+        return;
+    }
+    cdj_dmac_dei_clocked();
+    pace_base = qemu_clock_get_ns(QEMU_CLOCK_REALTIME) -
+                qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    pace_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, cdj900_pace, NULL);
+    timer_mod(pace_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + PACE_NS);
+}
+
 /* The CDJ-2000's board with its flash sector tables at 0x040697AC and
  * 0x040698C8 (the same 71 sectors); only the SR seed slot moved,
  * and the launcher finds that. */
@@ -66,6 +118,7 @@ static void cdj900_init(MachineState *machine)
     sh7763_board_init(machine, &cdj900_board,
                       cdj_c6727_init,
                       &cdj900_display, false);
+    cdj900_clock_init();
 }
 
 static void cdj900_machine_init(MachineClass *mc)

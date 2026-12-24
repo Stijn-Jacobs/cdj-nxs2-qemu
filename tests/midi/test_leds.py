@@ -319,3 +319,9 @@ def test_the_xz_pad_mode_leds_read_lit_by_their_clear_dark_flag():
     lit = {r for r in xdjxz_actions.LAMPS
            if r.startswith("pad_mode_") and leds.lamp_lit(block, r, xdjxz_actions.LAMPS)}
     assert lit == {"pad_mode_hot_cue"}
+
+
+def test_a_lamp_with_several_tests_is_lit_while_all_of_them_hold():
+    lamps = {"play": [(0, 0x01), (1, -0x01)]}
+    assert [leds.lamp_lit(bytes(f), "play", lamps) for f in ((0, 0), (1, 0), (1, 1), (0, 1))] == [False, True, False, False]
+    assert leds.lamp_page(lamps, "play") == 1

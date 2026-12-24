@@ -5,8 +5,17 @@
   "marker": 5,
   "head": [115, 220, 615, 225],
   "lit": true,
-  "dark": [115, 130, 615, 185],
+  "dark": [115, 175, 615, 180],
+  "fields": {
+    "overview": [115, 180, 615, 220],
+    "title": [75, 50, 900, 90]
+  },
+  "ink": {"title": [[0, 0, 0], [100, 100, 100]]},
+  "unread": {
+    "key": "its track view shows no key",
+    "bpm": "it is on the segment display beside the screen, which the check does not see"
+  },
   "loaded_view": true,
   "ready": {"box": [60, 0, 250, 45], "min": 1000},
-  "note": "The glass is 180x45 dots drawn 5x5 with the readout dots below: the overview fills dot columns 23-122 of the last text band (rows 36-43) and its playhead is the dot under it, row 44. The dot blinks: it is drawn on about two shots in three. The browse lists draw their divider and scroll bar down through that row, so the player view is also told by the blank band between the artist row and the overview (dark), which every list fills."
+  "note": "The glass is 180x45 dots drawn 5x5 with the readout dots below: the overview fills dot columns 23-122 of the last text band (rows 36-43) and its playhead is the dot under it, row 44. The dot blinks: it is drawn on about two shots in three. The browse lists draw their divider and scroll bar down through that row, so the player view is also told by the blank dot row right above the overview (dark), under the album row's glyphs, which that divider and an inverted list row fill."
 }

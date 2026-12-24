@@ -53,6 +53,7 @@ _FONT_FILES = {
             ("DejaVuSans.ttf", None)],
 }
 TRACKING = 0.05                          # letter spacing, a fraction of the size
+PLAIN = "plain"                          # the cut (Painter.narrow) printed without it
 # The condensed cut the AlphaTheta-era panels print in.
 _NARROW_FILES = {
     True: [("/System/Library/Fonts/Supplemental/Arial Narrow Bold.ttf", None), ("ARIALNB.TTF", None),
@@ -65,9 +66,9 @@ _NARROW_FILES = {
 @lru_cache(maxsize=None)
 def font(px, bold=False, narrow=False):
     """A TrueType font at px pixels, whichever this system has; `narrow` its
-    condensed cut where there is one."""
+    condensed cut where there is one, or PLAIN."""
     px = max(4, int(round(px)))
-    for name, style in (_NARROW_FILES[bold] if narrow else []) + _FONT_FILES[bold]:
+    for name, style in (_NARROW_FILES[bold] if narrow and narrow != PLAIN else []) + _FONT_FILES[bold]:
         try:
             if isinstance(style, int):
                 return ImageFont.truetype(name, px, index=style)
@@ -83,10 +84,14 @@ def font(px, bold=False, narrow=False):
         return ImageFont.load_default()
 
 
+def _tracking(narrow):
+    return 0.0 if narrow == PLAIN else TRACKING
+
+
 def text_width(text, px, bold=False, narrow=False):
     """How wide `text` prints at px pixels, letter spacing included."""
     f = font(px, bold, narrow)
-    return sum(f.getlength(ch) for ch in text) + TRACKING * px * max(0, len(text) - 1)
+    return sum(f.getlength(ch) for ch in text) + _tracking(narrow) * px * max(0, len(text) - 1)
 
 
 def _mix(a, b, t):
@@ -327,7 +332,7 @@ class Painter:
             cy = top + i * lead
             for ch in line:
                 self.d.text((x0, cy), ch, font=f, fill=fill, anchor="l" + anchor[1])
-                x0 += f.getlength(ch) + TRACKING * n
+                x0 += f.getlength(ch) + _tracking(self.narrow) * n
 
     def char(self, cx, cy, r, deg, ch, px, fill, flip=False):
         """One bold character of print that follows a circle: centred `deg`
@@ -926,12 +931,51 @@ class Art:
                     fill=col)
         elif name in ("left", "right"):
             tri(cx, cy, s * 1.3, name == "right")
+        elif name == "stop":
+            p.rrect((cx - s * 0.8, cy - s * 0.8, cx + s * 0.8, cy + s * 0.8), 0, fill=col)
+        elif name == "rec":
+            p.circle(cx, cy, s * 0.95, fill=col)
+        elif name == "return":
+            w = max(0.9, s * 0.22)
+            p.line([(cx - s, cy - s * 0.35), (cx + s * 1.1, cy - s * 0.35), (cx + s * 1.5, cy),
+                    (cx + s * 1.5, cy + s * 0.2), (cx + s * 1.1, cy + s * 0.6), (cx - s * 0.3, cy + s * 0.6)], col, w)
+            p.d.polygon([p.p(cx - s * 1.9, cy - s * 0.35), p.p(cx - s * 0.6, cy - s * 0.95),
+                         p.p(cx - s * 0.6, cy + s * 0.05)], fill=col)
+        elif name == "usb":
+            w = max(0.7, s * 0.16)
+            p.line([(cx - s * 1.9, cy), (cx + s * 1.8, cy)], col, w)
+            p.circle(cx - s * 1.9, cy, s * 0.36, fill=col)
+            p.d.polygon([p.p(cx + s * 1.5, cy - s * 0.36), p.p(cx + s * 2.3, cy), p.p(cx + s * 1.5, cy + s * 0.36)],
+                        fill=col)
+            p.line([(cx - s * 1.1, cy), (cx - s * 0.3, cy - s * 0.75), (cx + s * 0.4, cy - s * 0.75)], col, w)
+            p.circle(cx + s * 0.5, cy - s * 0.75, s * 0.24, fill=col)
+            p.line([(cx - s * 0.5, cy), (cx + s * 0.3, cy + s * 0.75), (cx + s * 0.9, cy + s * 0.75)], col, w)
+            p.rrect((cx + s * 0.8, cy + s * 0.53, cx + s * 1.24, cy + s * 0.97), 0, fill=col)
+        elif name == "dc":
+            w = max(0.7, s * 0.2)
+            p.line([(cx - s, cy - s * 0.3), (cx + s, cy - s * 0.3)], col, w)
+            for i in (-1, 0, 1):
+                p.line([(cx + (i * 0.72 - 0.26) * s, cy + s * 0.3), (cx + (i * 0.72 + 0.26) * s, cy + s * 0.3)], col, w)
+        elif name == "laptop":
+            w = max(0.7, s * 0.16)
+            p.rrect((cx - s * 0.8, cy - s * 0.9, cx + s * 0.8, cy + s * 0.25), s * 0.15, outline=col, width=w)
+            p.line([(cx - s * 0.9, cy + s * 0.4), (cx - s * 1.3, cy + s * 0.9), (cx + s * 1.3, cy + s * 0.9),
+                    (cx + s * 0.9, cy + s * 0.4), (cx - s * 0.9, cy + s * 0.4)], col, w)
         elif name == "play":
             tri(cx - s * 1.1, cy, s * 1.5, True)
             p.line([(cx - s * 0.2, cy + s * 0.8), (cx + s * 0.15, cy - s * 0.8)], col, 1.2)
             for dx in (0.45, 1.0):
                 p.rrect((cx + s * dx, cy - s * 0.8, cx + s * (dx + 0.32), cy + s * 0.8),
                         0, fill=col)
+        elif name == "play_low":
+            # The same signs drawn low and wide.
+            p.d.polygon([p.p(cx - s * 3.3, cy - s), p.p(cx - s * 0.9, cy), p.p(cx - s * 3.3, cy + s)], fill=col)
+            p.line([(cx - s * 0.55, cy + s), (cx + s * 0.45, cy - s)], col, s * 0.24)
+            for dx in (1.2, 2.4):
+                p.rrect((cx + s * dx, cy - s, cx + s * (dx + 0.92), cy + s), 0, fill=col)
+        elif name == "start":
+            tri(cx + s * 0.15, cy, s * 1.6, False)
+            p.rrect((cx - s * 1.3, cy - s, cx - s * 0.95, cy + s), 0, fill=col)
         elif name == "power":
             w = max(0.9, s * 0.2)
             p.d.arc(p.c(cx, cy, s * 0.8), -60, 240, fill=col, width=p.w(w))
@@ -944,6 +988,35 @@ class Art:
                     outline.append(p.p(cx + s * rr * math.cos(a), cy + s * rr * math.sin(a)))
             p.d.polygon(outline, fill=col)
             p.circle(cx, cy, s * 0.3, fill=(12, 12, 13))
+        elif name in ("up", "down"):
+            d = 1 if name == "down" else -1
+            p.d.polygon([p.p(cx - s * 0.7, cy - d * s * 0.6), p.p(cx + s * 0.7, cy - d * s * 0.6),
+                         p.p(cx, cy + d * s * 0.7)], fill=col)
+        elif name == "dot":
+            p.circle(cx, cy, s, fill=col)
+        elif name == "minus_infinity":
+            w = max(0.9, s * 0.24)
+            p.line([(cx - s * 2.1, cy), (cx - s * 1.2, cy)], col, w)
+            for dx in (-0.35, 0.95):
+                p.d.ellipse(p.b((cx + s * (dx - 0.62), cy - s * 0.58, cx + s * (dx + 0.72), cy + s * 0.58)),
+                            outline=col, width=p.w(w))
+        elif name == "headphones":
+            w = max(0.9, s * 0.22)
+            p.d.arc(p.c(cx, cy, s), 130, 410, fill=col, width=p.w(w))
+            for dx in (-0.72, 0.72):
+                p.rrect((cx + s * dx - s * 0.2, cy + s * 0.25, cx + s * dx + s * 0.2, cy + s * 1.05), s * 0.15, fill=col)
+        elif name == "bluetooth":
+            pts = ((-0.5, -0.5), (0.5, 0.5), (0, 1), (0, -1), (0.5, -0.5), (-0.5, 0.5))
+            p.line([(cx + s * x, cy + s * y) for x, y in pts], col, max(0.9, s * 0.2))
+        elif name in ("curve_slow", "curve_fast"):
+            # How the platter comes to a stop: at once, or slowing down.
+            pts = ((-0.7, -0.8), (-0.1, -0.8), (-0.1, 0.8), (0.7, 0.8)) if name == "curve_slow" else (
+                (-0.9, -0.8), (-0.4, -0.8), (0.5, 0.8), (1, 0.8))
+            p.line([(cx + s * x, cy + s * y) for x, y in pts], col, max(0.9, s * 0.22))
+        elif name == "direct_current":
+            p.line([(cx - s, cy - s * 0.3), (cx + s, cy - s * 0.3)], col, max(0.8, s * 0.2))
+            for dx in (-0.8, 0, 0.8):
+                p.line([(cx + s * (dx - 0.22), cy + s * 0.3), (cx + s * (dx + 0.22), cy + s * 0.3)], col, max(0.8, s * 0.2))
         elif name == "eject":
             p.d.polygon([p.p(cx - s, cy + s * 0.2), p.p(cx, cy - s * 0.9),
                          p.p(cx + s, cy + s * 0.2)], fill=col)

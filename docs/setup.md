@@ -32,11 +32,15 @@ skipped when it is already done:
    (MP3, FLAC, AAC/M4A, WAV, AIFF, ALAC), which
    [baken](https://github.com/M-Igashi/baken) analyses instead, so no
    rekordbox is needed. Either way, a disk image is built from the result.
-5. **DSP module**: asks whether to build the [DSP module](dsp-module.md) now
-   (about 20-40 minutes, about 2 GB of free disk while it runs; the default is
-   yes). `--skip-dsp`, or answering no, leaves it for later. The CDJ-850,
-   CDJ-350 and CDJ-400 skip this step: their DSP56371 runs inside the machine. So do the
-   Linux players, whose sound comes from the player's own Linux.
+5. **DSP module**: builds the [DSP module](dsp-module.md), which the deck
+   needs to keep up with real time. Setup says about how long that takes on
+   your PC (15 to 40 minutes or more, about 2 GB of free disk while it runs)
+   and asks, with yes as the default; a setup that cannot ask builds it.
+   `--skip-dsp`, `CDJ_BUILD_DSP=0` or answering no leaves it for later, and
+   running setup again builds it. A PC that cannot build it is told why, and
+   setup goes on. The CDJ-850, CDJ-350 and CDJ-400 skip this step: their
+   DSP56371 runs inside the machine. So do the Linux players, whose sound comes
+   from the player's own Linux.
 6. **Your setup**: on the CDJ-2000NXS2, one deck or two, Pro DJ Link, sound, a
    MIDI controller; on a Linux player, sound and a MIDI controller where one
    is mapped for it; saved to `cdj.conf`. The other players ask nothing here
@@ -95,7 +99,7 @@ skipped when it is already done:
 
 ## Other players
 
-Besides the [Linux players](#linux-players) below, every supported player is an
+Besides the [Linux players](#linux-players) below, every player is an
 SH player, from one of the three SH families in [Platforms](platforms.md), or
 the ColdFire CDJ-400. The XDJ-1000MK2, XDJ-700, XDJ-1000, CDJ-900NXS,
 CDJ-2000NXS, CDJ-900, CDJ-2000, CDJ-850, CDJ-350 and CDJ-400 start from the
@@ -153,6 +157,22 @@ Their updates are encrypted: `--key` takes the key file from your own player.
 Setup reads it only while it unpacks the update, and never copies or stores
 it.
 
+| player | `--model` | update file | firmware |
+|---|---|---|---|
+| CDJ-1500X | `cdj1500x` | `CDJ1500Xv110.UPD` | 1.10 |
+| CDJ-3000X | `cdj3000x` | `CDJ3000Xv183.UPD` | 1.83 |
+| CDJ-3000 | `cdj3000` | `CDJ3Kv364.UPD` | 3.64 |
+| OMNIS-DUO | `omnisduo` | `OMNISDUOv200.UPD` | 2.00 |
+| XDJ-AZ | `xdjaz` | `XDJAZv200.UPD` | 2.00 |
+| OPUS-QUAD | `opusquad` | `OPUSQUADv132.UPD` | 1.32 |
+| XDJ-RX3 | `xdjrx3` | `XDJRX3.UPD` | 1.20 |
+| XDJ-XZ | `xdjxz` | `XDJXZ.UPD` | 1.26 |
+| XDJ-RR | `xdjrr` | `XDJRR.UPD` | 1.08 |
+| XDJ-RX2 | `xdjrx2` | `XDJRX2.UPD` | 1.43 |
+| XDJ-RX | `xdjrx` | `XDJRX.UPD` | 2.21 |
+| DJS-1000 | `djs1000` | `DJS1000.UPD` | 1.22 |
+| TORAIZ SP-16 | `tsp16` | `TORAIZSP16.UPD` | 1.60 |
+
 `./start.sh --net` gives the player a network card behind QEMU's NAT, so it
 reaches the internet for its online features.
 
@@ -195,8 +215,8 @@ need once it is built).
 
 ## Another firmware version, or a modded update
 
-A Linux player takes any official firmware you bring: the version in the table
-is the one we test, and a different one is unpacked and run with a warning.
+A Linux player takes any official firmware you bring: the version in
+[its table](#linux-players) is the one we test, and a different one is unpacked and run with a warning.
 
 An SH player is pinned: setup refuses an update file that is not the supported
 version (1.87 for the CDJ-2000NXS2, the table above for the others). To try
@@ -225,7 +245,6 @@ start names it.
 Some things have no way to be looked up and are switched off for any other
 firmware, and the start-up list says so: the log and trace taps and the play-key
 holds of the test rig, the native `memcmp`/`strlen`/`memcpy` speed-ups (the
-machine runs the firmware's own code, which is slower), and on the other players
-the DSP idle-loop skip and the status-register seed (and the DSP module is not
-built). The DSP module of the CDJ-2000NXS2 is built from the installed
-firmware itself, so it follows.
+machine runs the firmware's own code, which is slower). The DSP module of the
+CDJ-2000NXS2 is built from the installed firmware itself, so it follows; the
+other players' modules are built for the supported firmware only.

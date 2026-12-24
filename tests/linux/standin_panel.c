@@ -13,6 +13,7 @@
  *   close <row>                          the player closes the device of row n
  *   threads                              the threads the stand-in runs
  *   gone                                 the panel port's host side closed
+ *   controls                             the mixpanel row's controls frame, in hex
  *   keyrow <row>                         a row of the key table
  *   key <code> <value>                   a keyboard event: 1 press, 2 repeat, 0 release
  *   tick                                 one tick of the keys held down
@@ -111,7 +112,15 @@ int main(void)
             standin_devs[sv[0]] = d;
             fds[atoi(arg)] = sv[0];
         } else if (!strncmp(line, "line ", 5)) {
+            if (!mix_row && (mix_row = standin_row("mixpanel"))) {
+                mix_configure();
+            }
             panel_line(arg);
+        } else if (!strcmp(line, "controls")) {
+            for (unsigned i = 0; i < size; i++) {
+                printf("%02x", controls[i]);
+            }
+            putchar('\n');
         } else if (!strncmp(line, "read ", 5)) {
             uint8_t frame[STANDIN_FRAME_MAX];
 

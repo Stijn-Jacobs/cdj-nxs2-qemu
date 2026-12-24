@@ -801,7 +801,7 @@ void jit_free(c66x_core *c)
                 j->auto_cached, j->auto_batch, j->auto_modules, j->auto_failed);
     fprintf(stderr, "c66x jit: code generations %llu (%llu from a full xpk table)\n",
             (unsigned long long)c->code_gen, (unsigned long long)c->xpk_flushes);
-    if (j->nregions || j->nkern)
+    if (j->nregions || j->nregions0 || j->nkern)
         fprintf(stderr, "c66x jit: %u regions + %u clean, %llu entries + %llu clean, %llu cycles in regions, "
                 "%llu verify failures\n", j->nregions, j->nregions0, (unsigned long long)j->entries,
                 (unsigned long long)j->entries0, (unsigned long long)j->cycles,
@@ -817,7 +817,7 @@ void jit_free(c66x_core *c)
         fprintf(stderr, "c66x jit: %u loops, %llu entries, %llu cycles in loops, %llu declined\n", j->nloops,
                 (unsigned long long)j->lentries, (unsigned long long)j->lcycles,
                 (unsigned long long)j->ldeclined);
-    if (j->nregions) {
+    if (j->nregions || j->nregions0) {
         static const char *const why[] = { "stub", "dynamic pc", "uncompilable", "queue", "node limit",
                                            "budget", "code dropped", "interrupt", "interrupt after commit", "stall",
                                            "chain" };

@@ -15,11 +15,39 @@ import os
 import struct
 import sys
 
+from pyfatfs.FATDirectoryEntry import FATLongDirectoryEntry
 from pyfatfs.PyFat import PyFat
 from pyfatfs.PyFatFS import PyFatFS
 
 SECTOR = 512
 PART_LBA = 63
+LFN_PART = 26  # name bytes in one long-name entry
+
+
+def allow_long_names():
+    """pyfatfs counts a long name's UTF-16 bytes against FAT's limit of 255
+    characters, so it refuses names over 127, which music files do have.
+    Builds the entries for those here."""
+    fatfs = sys.modules[PyFatFS.__module__]
+    short_names_only = fatfs.make_lfn_entry
+
+    def make_lfn_entry(dir_name, short_name):
+        name = dir_name.encode("utf-16-le")
+        if not 255 < len(name) <= 510:
+            return short_names_only(dir_name, short_name)
+        if len(name) % LFN_PART:
+            name += b"\0\0"
+        name += b"\xff" * (-len(name) % LFN_PART)
+        entry, parts = FATLongDirectoryEntry(), len(name) // LFN_PART
+        for i in range(parts):
+            part = name[i * LFN_PART:(i + 1) * LFN_PART]
+            entry.add_lfn_entry(LDIR_Ord=(i + 1) | (0x40 if i == parts - 1 else 0), LDIR_Name1=part[:10],
+                                LDIR_Attr=0x0F, LDIR_Type=0, LDIR_Chksum=short_name.checksum(),
+                                LDIR_Name2=part[10:22], LDIR_FstClusLO=0, LDIR_Name3=part[22:])
+        return entry
+
+    fatfs.make_lfn_entry = make_lfn_entry
+
 
 src, out = sys.argv[1], sys.argv[2]
 size = int(sys.argv[3] if len(sys.argv) > 3 else 256) * 1024 * 1024
@@ -32,6 +60,7 @@ pf = PyFat()
 pf.mkfs(part, PyFat.FAT_TYPE_FAT16, size=part_sectors * SECTOR, label='CDJ')
 pf.close()
 
+allow_long_names()
 fs = PyFatFS(part, preserve_case=True)
 n = 0
 for root, dirs, files in os.walk(src):

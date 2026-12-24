@@ -5,13 +5,17 @@
 #             deck 2's the same at 0x14-0x17
 # 0x0c-0x0f   deck 1's two 16-bit jog counters, 0x1c-0x1f deck 2's: stopped
 # 0x18        bit 0: the power switch, on
+# 0x24-0x2f   channel 1's mixer controls, 10 bits each, high byte first: TRIM, EQ HI, MID, LOW and
+#             COLOR centred, the fader open; channel 2's the same at 0x30-0x3b
+# 0x3c-0x4b   MIC 1 and MIC 2 closed, MASTER open, BOOTH closed, HEADPHONES MIXING and LEVEL,
+#             BEAT FX LEVEL/DEPTH and the crossfader centred
 # 0x54        bit 6: external power present. Clear, the player prepares a
 #             shutdown from about 58 s, sends the MCU a power-off request and
 #             covers its home screen with a DISCONNECTING dialog; set, the
 #             battery icon shows charging
 00 01 00 00 20 00 20 00 00 00 00 00 ff ff ff ff
 00 00 00 00 20 00 20 00 01 00 00 00 ff ff ff ff
-00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
-00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 02 00 02 00 02 00 02 00 02 00 03 ff
+02 00 02 00 02 00 02 00 02 00 03 ff 00 00 00 00
+03 ff 00 00 02 00 02 00 02 00 02 00 00 00 00 00
 00 00 00 00 40

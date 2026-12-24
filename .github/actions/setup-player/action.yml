@@ -20,9 +20,12 @@ runs:
     - name: The desktop libraries the package expects
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends libpulse0 libx11-6 libxcb1 libdrm2 \
-          libwayland-client0 libwayland-cursor0 libwayland-egl1 libwayland-server0
+        # A mirror that stalls would hold the job until its time limit.
+        for try in 1 2 3; do
+          sudo timeout -k 10 120 apt-get update &&
+            sudo timeout -k 10 300 apt-get install -y --no-install-recommends libpulse0 libx11-6 libxcb1 libdrm2 \
+              libwayland-client0 libwayland-cursor0 libwayland-egl1 libwayland-server0 && break
+        done
     - name: The test stick
       uses: actions/download-artifact@v4.1.8
       with:

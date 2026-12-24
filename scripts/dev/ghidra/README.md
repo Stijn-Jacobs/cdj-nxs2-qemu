@@ -15,7 +15,7 @@ inputs. The bundles contain annotation metadata only.
    [DSP bootstrap](../../../hw/dj/boards/cdj850/xc/dsp_shi.c) notes in the board
    source; the CDJ-350 update has the same layout. The CDJ-400's are in
    `extract/cdj400/` once setup has prepared its firmware
-   ([CDJ-400 notes](../../../docs/cdj400.md#4-build--run)).
+   ([CDJ-400 notes](../../../docs/cdj400.md#2-build-and-run)).
 2. Import the files you want to annotate into a local Ghidra project as raw
    binaries. Use the default compiler spec and set **Base Address** in the
    import options.

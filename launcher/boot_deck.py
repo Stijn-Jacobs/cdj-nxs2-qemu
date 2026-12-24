@@ -23,7 +23,9 @@ from .chain import append_mpoke, export_default, hold_wire_mac, ifset, nonempty
 from .layout import Layout
 
 # QEMU's code cache is 1 GB a process by default, and Windows commits all of it
-# at the start. The players' firmware fills a fraction of this.
+# at the start. A CDJ-2000NXS2 fills about half of this, the MCUs a Linux player
+# runs beside its own QEMU (vm.py) far less; a machine that fills it all goes on
+# with an emptied cache.
 CODE_CACHE = ["-accel", "tcg,tb-size=128"]
 
 
@@ -289,8 +291,7 @@ class Deck:
 
         self.gui_env = dict(env)
         display = self._display()
-        self.gui_argv = [self.gui_qemu, "-M", profile.gui_machine] + CODE_CACHE + [
-                         "-kernel", gui_image,
+        self.gui_argv = [self.gui_qemu, "-M", profile.gui_machine, *CODE_CACHE, "-kernel", gui_image,
                          "-chardev", "socket,id=spilink,path=%s" % self.sock,
                          "-display", display, "-serial", "null", "-monitor", mon.spec(self.gui_mon)]
         self._plan_snapshot([main_base, gui_base], main_mods + gui_mods, media_src)

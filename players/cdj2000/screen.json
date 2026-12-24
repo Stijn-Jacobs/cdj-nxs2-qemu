@@ -3,7 +3,14 @@
   "wave": [30, 198, 446, 222],
   "remain": [135, 158, 300, 185],
   "marker": 15,
+  "fields": {
+    "bpm": [416, 149, 476, 172],
+    "key": [270, 82, 340, 97],
+    "overview": [40, 198, 440, 219],
+    "title": [34, 20, 238, 132]
+  },
+  "ink": {"key": [[0, 0, 0], [100, 100, 100]], "title": [[0, 100, 0], [120, 190, 130]]},
   "loaded_view": true,
   "ready": {"box": [0, 110, 40, 210], "min": 200},
-  "note": "480x255 screendumps: the overview strip under the readout, the marker starting at x=40, REMAIN as minutes, seconds and frames."
+  "note": "480x255 screendumps: the overview strip under the readout, the marker starting at x=40, REMAIN as minutes, seconds and frames. The title is the loaded track's green row in the list, the key the dark text in the panel beside it."
 }

@@ -144,6 +144,8 @@ static void seal(StandinDev *d)
  * lamps, to the end of both decks' blocks, and each ,u<unit>:<offset>:<size>
  * a block of each deck's own from another unit's TX frame (the deck's <size>
  * bytes from <offset>, one deck after the other), for lamps that MCU carries.
+ * With an MCU a deck, ,u<left>+<right>:<offset>:<size> takes the same bytes of
+ * each deck's own unit.
  */
 #define PANEL_UNITS 8
 
@@ -167,7 +169,7 @@ static const StandinRow *lamp_row;
 static char lamp_tag[16];
 static int lamp_at, lamp_size;
 static struct {
-    int unit, at, size;                 /* unit -1: this row's frame, shared */
+    int unit[2], at, size;              /* a unit per deck; -1: this row's frame, shared */
 } lamp_shared[4];
 static int lamp_shared_n;
 
@@ -415,16 +417,19 @@ static void report_lamps(const uint8_t *setup)
         memset(block, 0, lamp_total);
         memcpy(block, tx + lamp_at + lamp_size * deck, lamp_size);
         for (int i = 0; i < lamp_shared_n; i++) {
-            int u = lamp_shared[i].unit, at = lamp_shared[i].at, n = lamp_shared[i].size;
+            int u = lamp_shared[i].unit[deck], at = lamp_shared[i].at, n = lamp_shared[i].size;
 
             if (u < 0) {
                 if ((uint32_t)(at + n) <= len) {
                     memcpy(block + size, tx + at, n);
                 }
             } else {
+                if (lamp_shared[i].unit[0] == lamp_shared[i].unit[1]) {
+                    at += n * deck;
+                }
                 pthread_mutex_lock(&frame_lock);
-                if ((uint32_t)(at + n * (deck + 1)) <= unit_tx_len[u]) {
-                    memcpy(block + size, unit_tx[u] + at + n * deck, n);
+                if ((uint32_t)(at + n) <= unit_tx_len[u]) {
+                    memcpy(block + size, unit_tx[u] + at, n);
                 }
                 pthread_mutex_unlock(&frame_lock);
             }
@@ -1079,12 +1084,21 @@ static void framelink_open(StandinDev *d)
         int size = lamp_size;
 
         for (const char *s = strchr(lamps, ','); s && lamp_shared_n < (int)(sizeof(lamp_shared) / sizeof(lamp_shared[0])); s = strchr(s + 1, ',')) {
-            int unit = -1, at, n;
+            int left = -1, right = -1, at, n, ok;
 
-            if ((s[1] == 'u' ? sscanf(s + 2, "%i:%i:%i", &unit, &at, &n) == 3 && unit >= 0 && unit < PANEL_UNITS
-                             : sscanf(s + 1, "%i:%i", &at, &n) == 2) &&
-                at >= 0 && n > 0 && size + n <= STANDIN_FRAME_MAX) {
-                lamp_shared[lamp_shared_n].unit = unit;
+            if (s[1] != 'u') {
+                ok = sscanf(s + 1, "%i:%i", &at, &n) == 2;
+            } else {
+                ok = sscanf(s + 2, "%i+%i:%i:%i", &left, &right, &at, &n) == 4;
+                if (!ok) {
+                    ok = sscanf(s + 2, "%i:%i:%i", &left, &at, &n) == 3;
+                    right = left;
+                }
+                ok = ok && left >= 0 && left < PANEL_UNITS && right >= 0 && right < PANEL_UNITS;
+            }
+            if (ok && at >= 0 && n > 0 && size + n <= STANDIN_FRAME_MAX) {
+                lamp_shared[lamp_shared_n].unit[0] = left;
+                lamp_shared[lamp_shared_n].unit[1] = right;
                 lamp_shared[lamp_shared_n].at = at;
                 lamp_shared[lamp_shared_n++].size = n;
                 size += n;

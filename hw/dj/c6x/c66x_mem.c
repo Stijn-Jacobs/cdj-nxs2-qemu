@@ -20,6 +20,10 @@ void invalidate_code(c66x_core *c, uint32_t a, uint32_t n)
         ramreg *w = &c->ram[j];
         if (a - w->base >= w->size)
             continue;
+        /* Mappings of the same bytes share codepage. */
+        uint32_t off = a - w->base, in_page = off & ((1u << FP_PAGE_SHIFT) - 1);
+        if (!(w->codepage[off >> FP_PAGE_SHIFT] & CP_CODE) && n <= (1u << FP_PAGE_SHIFT) - in_page)
+            continue;
         for (unsigned i = 0; i < c->nram; i++) {
             ramreg *r = &c->ram[i];
             if (!r->fpp || w->host != r->host || w->size != r->size)
@@ -277,7 +281,9 @@ static int idle_idempotent(const c66x_core *c, uint32_t a)
 
 uint32_t mem_read(c66x_core *c, uint32_t a, unsigned n)
 {
-    uint8_t *p = ram_ptr(c, a, n);
+    uint8_t *p = synced_ptr(c, a, n);
+    if (!p)
+        p = ram_ptr(c, a, n);
     if (p) {
         if (__builtin_expect(c->idle_armed, 0))
             idle_loop_read(c, a, n, 1);
@@ -303,7 +309,14 @@ void mem_write(c66x_core *c, uint32_t a, uint32_t v, unsigned n, int in_isr, uin
 {
     if (c->watch_fn && a <= c->watch_hi && a + n - 1 >= c->watch_lo)
         c->watch_fn(c, c->watch_opaque, a, v, n);
-    uint8_t *p = ram_ptr(c, a, n);
+    uint8_t *p = synced_ptr(c, a, n);
+    if (p) {
+        p[0] = v;
+        if (n > 1) p[1] = v >> 8;
+        if (n > 2) { p[2] = v >> 16; p[3] = v >> 24; }
+        return;
+    }
+    p = ram_ptr(c, a, n);
     /* The app republishes its status block (0x008C8950..) on every pass, so
      * storing the value already there is not a side effect. */
     if ((c->idle_armed || c->idle_isr_disarmed) && !c->idle_fx

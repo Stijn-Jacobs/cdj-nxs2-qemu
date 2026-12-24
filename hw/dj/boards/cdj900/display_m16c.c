@@ -4,6 +4,7 @@
 #include "ui/console.h"
 #include "ui/surface.h"
 #include "m16c/m16c63.h"
+#include "cdj_pnl_stateout.h"
 #include "display_m16c.h"
 /*
  * CDJ-900 display processor: the M16C/63 behind MAIN's SCIF2, in its own
@@ -57,8 +58,13 @@
 #define M16C_FRAME_BYTES 66
 /* The longest exchange logged; MAIN's extension blocks are longer than a frame. */
 #define M16C_LINK_LOG_BYTES 1024
-/* The lamp serial line sends rows of six data bytes and a 16-bit select. */
+/* The lamp serial line sends rows of six data bytes and a 16-bit select: 15
+ * rows, their selects ascending from none, whose lamps are driven all the
+ * time. */
 #define LAMP_ROW_BYTES  8
+#define LAMP_ROWS       15
+/* The lamp rows go to the virtual deck app as this status page. */
+#define LAMP_PAGE       2
 #define LAMP_SEL_MIN_SEC 0x0001
 #define LAMP_SEL_FRAMES  0x0006
 
@@ -77,6 +83,9 @@ typedef struct CdjM16cGui {
     unsigned link_len;
     uint8_t lamp[LAMP_ROW_BYTES];
     unsigned lamp_len;
+    /* The pass being clocked out, and its next row. */
+    uint8_t lamp_rows[LAMP_ROWS][LAMP_ROW_BYTES];
+    unsigned lamp_row;
     uint16_t time_words[2][3];
 } CdjM16cGui;
 
@@ -170,6 +179,23 @@ static const struct {
     [6] = { 1, 7 },   /* g, middle */
 };
 
+/* Collects a pass over the lamp rows, which starts at the row selecting
+ * nothing, and sends the whole pass to the app as one status page. */
+static void m16c_lamp_row(CdjM16cGui *s)
+{
+    if (!lduw_le_p(s->lamp + 6)) {
+        s->lamp_row = 0;
+    }
+    if (s->lamp_row == LAMP_ROWS) {
+        return;
+    }
+    memcpy(s->lamp_rows[s->lamp_row++], s->lamp, LAMP_ROW_BYTES);
+    if (s->lamp_row == LAMP_ROWS) {
+        cdj_pnl_stateout_page(LAMP_PAGE, &s->lamp_rows[0][0],
+                              LAMP_ROWS * LAMP_ROW_BYTES);
+    }
+}
+
 static void m16c_lamp_byte(CdjM16cGui *s, uint8_t byte)
 {
     unsigned sel, row;
@@ -180,6 +206,7 @@ static void m16c_lamp_byte(CdjM16cGui *s, uint8_t byte)
     }
     s->lamp_len = 0;
     sel = lduw_le_p(s->lamp + 6);
+    m16c_lamp_row(s);
     if (sel != LAMP_SEL_MIN_SEC && sel != LAMP_SEL_FRAMES) {
         return;
     }

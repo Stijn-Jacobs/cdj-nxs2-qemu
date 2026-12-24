@@ -45,7 +45,7 @@ import sys
 # Bumped whenever the generated C changes what a module computes (not when it only
 # changes speed or size); launcher/dsp_module.py stamps it beside an installed
 # module, and start-up refuses a module built by another version.
-GENERATOR_VERSION = 3
+GENERATOR_VERSION = 4
 
 # Bumped whenever the generated C only gets faster or smaller; start-up still
 # loads an older module and offers to build the faster one.
@@ -2650,11 +2650,16 @@ static inline uint64_t jit_dadd(c66x_core *c, int unit, uint64_t a, uint64_t b, 
     return ((uint64_t)o[1] << 32) | o[0];
 }
 
-/* exec_insn's f_to_i32, rounding by the unit's mode */
+/* exec_insn's f_sat_i32 and f_to_i32, rounding by the unit's mode */
+static inline int32_t jit_sat_i32(double x)
+{
+    return signbit(x) ? INT32_MIN : INT32_MAX;
+}
+
 static inline int32_t jit_f_to_i32(c66x_core *c, double x, unsigned rm)
 {
     if (x != x || x >= 2147483648.0 || x < -2147483648.0)
-        return (int32_t)0x80000000;
+        return jit_sat_i32(x);
     double r;
     switch (rm) {
     case 1: r = trunc(x); break;
@@ -2663,7 +2668,7 @@ static inline int32_t jit_f_to_i32(c66x_core *c, double x, unsigned rm)
     default: jit_round(c, 0); JIT_FENCE(x); r = nearbyint(x); JIT_FENCE(r); break;
     }
     if (r >= 2147483648.0 || r < -2147483648.0)
-        return (int32_t)0x80000000;
+        return jit_sat_i32(x);
     return (int32_t)r;
 }
 

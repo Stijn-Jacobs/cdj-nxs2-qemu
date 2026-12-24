@@ -174,9 +174,12 @@ class App:
             port_file = (os.path.join(args.frame_dir, f"cdj-vnc-{tag}.port")
                          if args.frame_dir else None)
             if getattr(self.face, "display", ""):
-                # No framebuffer (the CDJ-400's VFD): the face's display
-                # class draws the screen from MAIN's panel frame.
-                screen = FACE.named(self.face.display)(self.relay)
+                # The face's display class draws the screen from MAIN's panel
+                # frame (the CDJ-400's VFD has no framebuffer), or over the
+                # glass the deck's VNC server shows (the CDJ-900).
+                cls = FACE.named(self.face.display)
+                screen = (cls(self.relay, (args.vnc_host, args.vnc_base + n), port_file)
+                          if getattr(cls, "framebuffer", False) else cls(self.relay))
             else:
                 screen = Screen(RfbClient(args.vnc_host, args.vnc_base + n, f"deck{n}",
                                           port_file), frames)

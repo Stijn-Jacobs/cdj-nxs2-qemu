@@ -6,8 +6,8 @@
     "bpm": [682, 304, 780, 346],
     "detail": [18, 145, 782, 245],
     "key": [716, 12, 790, 40],
-    "overview": [100, 375, 700, 432],
-    "title": [40, 12, 680, 40]
+    "overview": [100, 375, 700, 421],
+    "title": [54, 12, 680, 40]
   },
   "colour": true,
   "note": "The 800x480 deck screen the readout is scored on; the error banner and the waveform colours are read off it."

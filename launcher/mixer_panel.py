@@ -15,18 +15,26 @@ player's players/<id>/mixer_panel.json, which says:
               a size, how it is sent and how it is built from the controls:
                 send "clocked"      one frame per frame's worth of bytes the
                                     MCU clocks out on that endpoint
-                send {"every": s}   every s seconds
+                send {"every": s}   every s seconds; with "refresh": r, only
+                                    when it differs from the last one sent or
+                                    r seconds have passed. An MCU that runs
+                                    slower than its links takes a serial
+                                    port's frames late, and those it has not
+                                    taken wait in front of the newest one
                 wire_xor n          byte i goes out at i ^ n (a bus that
                                     shifts a word most significant byte first)
                 fill                the ops that build it, in order: literal
                                     (hex at), copy (from controls), nibble
                                     (a 4-bit field replaced by a table entry
                                     for a field of the controls), bits (a
-                                    masked, shifted controls byte), levels10
-                                    (<count> 8-bit levels widened to 10-bit
-                                    words, as a clocked serial link carries
-                                    its knobs: the level << 2 at the word's
-                                    own <order>), checksum
+                                    masked, shifted controls byte), low10 (the
+                                    low two bits, <shift> places up, of the
+                                    10-bit reading an 8-bit level stands for:
+                                    255 is the end of the travel, 1023),
+                                    levels10 (<count> 8-bit levels widened
+                                    to 10-bit words, as a clocked serial link
+                                    carries its knobs: the level << 2 at the
+                                    word's own <order>), checksum
   initial     optional: ops of the same kinds that set the controls before the
               stand-in's first frame arrives
   lamps       optional: the frames the MCU sends an endpoint that carry its
@@ -154,6 +162,8 @@ def build(frame, controls):
             for n in range(op["count"]):
                 word = controls[op["from"] + n] << 2
                 f[at + 2 * n:at + 2 * n + 2] = word.to_bytes(2, op.get("order", "big"))
+        elif kind == "low10":
+            f[at] |= controls[op["from"]] // 85 << op["shift"]
         elif kind == "bits":
             f[at] = (controls[op["from"]] & op["mask"]) << op["shift"]
         elif kind == "checksum":
@@ -234,6 +244,7 @@ def main():
     if request:
         timers.append([time.monotonic(), request["every"], request])
     tick = 0
+    last_sent = {}
     levels = {key["endpoint"]: None for key in lay.get("level_keys", [])}
     held = None
     while True:
@@ -281,7 +292,12 @@ def main():
                     links[spec["endpoint"]].sendall(spec["levels"][tick % len(spec["levels"])].encode())
                     tick += 1
                 else:
-                    links[spec["endpoint"]].sendall(build(spec, controls))
+                    name, refresh = spec["endpoint"], spec["send"].get("refresh", 0)
+                    frame = build(spec, controls)
+                    was, at = last_sent.get(name, (None, 0))
+                    if frame != was or now - at >= refresh:
+                        last_sent[name] = frame, now
+                        links[name].sendall(frame)
                 timer[0] += timer[1]
 
 

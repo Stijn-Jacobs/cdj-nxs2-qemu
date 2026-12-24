@@ -225,14 +225,30 @@ static inline uint8_t *ram_ptr(c66x_core *c, uint32_t a, unsigned n)
     ramreg *r = &c->ram[c->last_ram];
     if (a - r->base <= r->size - n && r->size >= n)
         return r->host + (a - r->base);
+    /* A program that works in two blocks at a time changes mapping on every
+     * other access. */
+    uint8_t *hint = &c->ram_hint[(a >> FP_PAGE_SHIFT) % RAM_HINTS];
+    r = &c->ram[*hint];
+    if (a - r->base <= r->size - n && r->size >= n) {
+        c->last_ram = *hint;
+        return r->host + (a - r->base);
+    }
     for (unsigned i = 0; i < c->nram; i++) {
         r = &c->ram[i];
         if (a - r->base <= r->size - n && r->size >= n) {
-            c->last_ram = i;
+            c->last_ram = *hint = i;
             return r->host + (a - r->base);
         }
     }
     return NULL;
+}
+
+/* The bytes of an access to c66x_map_synced's range that needs no bus. */
+static inline uint8_t *synced_ptr(const c66x_core *c, uint32_t a, unsigned n)
+{
+    uint32_t off = a - c->sync_base;
+
+    return c->sync_size > n && off <= c->sync_size - n && c->cycle < *c->sync_due ? c->sync_host + off : NULL;
 }
 
 /* A side effect of the loop itself; handlers are judged by idle_isr_store.

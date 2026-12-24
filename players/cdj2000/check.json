@@ -2,11 +2,13 @@
  "checks": ["start", "load", "playhead", "sound", "functions", "app"],
  "key_bits": {
   "track_fwd": "0x12:0x04",
-  "track_rev": "0x12:0x02"
- },
+  "track_rev": "0x12:0x02",
+  "hot_cue_a": "0x10:0x20",
+  "memory": "0x12:0x01"},
  "regions": {
   "tempo": [320, 150, 420, 190],
-  "track": [45, 148, 80, 186]
+  "track": [45, 148, 80, 186],
+  "cuemarks": [30, 186, 446, 196]
  },
  "app": [
   {"name": "PLAY lamp on the face", "expect": ["lit:PLAY/PAUSE"]},
@@ -27,6 +29,11 @@
   {"name": "loop exit", "press": "reloop_exit", "expect": ["moves"], "move_px": 16},
   {"name": "track next", "press": "track_fwd", "expect": ["changes:track"], "mark": "next", "within_s": 15},
   {"name": "plays on", "expect": ["moves"], "move_px": 6},
-  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]}
+  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]},
+  {"name": "hot cue pause", "press": "play_pause", "expect": ["stops"]},
+  {"name": "hot cue A set", "press": ["memory", "hot_cue_a", "memory"], "expect": ["changes:cuemarks"], "mark": "hotcue"},
+  {"name": "play from hot cue", "press": "play_pause", "expect": ["moves"], "move_px": 14},
+  {"name": "hot cue A recall", "press": "hot_cue_a", "expect": ["back", "near:hotcue"], "back_px": 8, "near_px": 8},
+  {"name": "plays on from hot cue", "expect": ["moves"], "move_px": 6}
  ]
 }

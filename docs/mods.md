@@ -41,9 +41,7 @@ switched on for another player (in `cdj.conf` or the environment) is left off.
 |---|---|
 | [`high_fps`](../mods/high_fps/README.md) | Lets the player repaint up to about 60 times a second: on every refresh of its panel instead of every second one, on the CDJ-3000X every 16 ms instead of 21 (on by default). |
 
-**Every other player** (XDJ-XZ, XDJ-RX3, XDJ-RR, XDJ-RX2,
-XDJ-1000MK2, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-350, CDJ-900, CDJ-2000)
-has no mod yet. The firmware patches above are code written for one player's
+**Every other player** has no mod yet. The firmware patches above are code written for one player's
 firmware and verified against it; another player needs
 its own. A mod runs only on the players its `mod.conf` lists in `MOD_MODELS`.
 

@@ -107,6 +107,16 @@ int main(void)
         (unsigned[]){ C66X_A(9), C66X_A(8) }, (uint32_t[]){ 0x00000008, 0x10000001 }, 2, 0);
     run("shru xl 19", 0x021a7922u, (uint32_t[]){ 0x000000ff, 0xfff80000 }, (unsigned[]){ C66X_A(7), C66X_A(6) }, 2,
         (unsigned[]){ B5, B4 }, (uint32_t[]){ 0x00000000, 0x001fffff }, 2, 0);
+    /* DSPINT .L1 A7:A6,A3:A2 -- SPRUGH7 4.140's two NaN examples -- then SPINT
+     * .L1 A6,A2 (0x01180158) past both ends of the range: each saturates to its own sign. */
+    run("dspint snan", L1(0x14, 2, 6), (uint32_t[]){ 0x4109999a, 0x7f900000 }, (unsigned[]){ C66X_A(7), C66X_A(6) }, 2,
+        (unsigned[]){ C66X_A(3), C66X_A(2) }, (uint32_t[]){ 0x00000009, 0x7fffffff }, 2, 0);
+    run("dspint qnan", L1(0x14, 2, 6), (uint32_t[]){ 0x4109999a, 0x7fc00000 }, (unsigned[]){ C66X_A(7), C66X_A(6) }, 2,
+        (unsigned[]){ C66X_A(3), C66X_A(2) }, (uint32_t[]){ 0x00000009, 0x7fffffff }, 2, 0);
+    run("spint 2^31", 0x01180158u, (uint32_t[]){ 0x4f000000 }, (unsigned[]){ C66X_A(6) }, 1,
+        (unsigned[]){ C66X_A(2) }, (uint32_t[]){ 0x7fffffff }, 1, 0);
+    run("spint -inf", 0x01180158u, (uint32_t[]){ 0xff800000 }, (unsigned[]){ C66X_A(6) }, 1,
+        (unsigned[]){ C66X_A(2) }, (uint32_t[]){ 0x80000000 }, 1, 0);
     printf("%s: %d failure(s)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;
 }

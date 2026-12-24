@@ -213,6 +213,14 @@ def test_platter_period_formula_is_27778_over_speed():
     assert p.last_period == round(27778 / 100 * 160 / 100)
 
 
+def test_a_platter_with_its_own_bits_reports_moving_and_no_direction():
+    p = ca.Platter(counts_per_rev=3600, bits_off=0x0C, mov_mask=0x80, fwd_mask=0)
+    assert p.nominal_tps == pytest.approx(2000)
+    p.tick(-20, 0.0)
+    bits = [d for d in p.datagrams(0.01) if d.startswith("0x0c:")]
+    assert bits and all(int(d.split(":")[1], 0) == 0x80 for d in bits)
+
+
 def test_platter_counter_is_big_endian_and_scaled():
     p = ca.Platter(pulses_per_tick=48)
     now = _spin(p, 3)

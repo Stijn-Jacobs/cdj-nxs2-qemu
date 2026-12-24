@@ -20,12 +20,14 @@ of their own. The default is `cdj2000nxs2`.
 | `cdj3000x.conf` | CDJ-3000X | RK3399 | v1.83, `CDJ3000Xv183.UPD` (encrypted: your own key) |
 | `cdj3000.conf` | CDJ-3000 | RK3399 | v3.64, `CDJ3Kv364.UPD` (encrypted: your own key) |
 | `cdj1500x.conf` | CDJ-1500X | RK3566 | v1.10, `CDJ1500Xv110.UPD` (encrypted: your own key) |
+| `omnisduo.conf` | OMNIS-DUO | RK3566 | v2.00, `OMNISDUOv200.UPD` (encrypted: your own key) |
 | `xdjaz.conf` | XDJ-AZ | RK3399 | v2.00, `XDJAZv200.UPD` (encrypted: your own key) |
 | `opusquad.conf` | OPUS-QUAD | RK3399 | v1.32, `OPUSQUADv132.UPD` (encrypted: your own key) |
 | `xdjrx3.conf` | XDJ-RX3 | i.MX6 | v1.20, `XDJRX3.UPD` (encrypted: your own key) |
 | `xdjxz.conf` | XDJ-XZ | i.MX6 | v1.26, `XDJXZ.UPD` (encrypted: your own key) |
 | `xdjrr.conf` | XDJ-RR | i.MX6 | v1.08, `XDJRR.UPD` (encrypted: your own key) |
 | `djs1000.conf` | DJS-1000 | i.MX6 | v1.22, `DJS1000.UPD` (encrypted: your own key) |
+| `tsp16.conf` | TORAIZ SP-16 | i.MX6 | v1.60, `TORAIZSP16.UPD` (encrypted: your own key) |
 | `xdjrx2.conf` | XDJ-RX2 | i.MX6 | v1.43, `XDJRX2.UPD` (encrypted: your own key) |
 | `xdjrx.conf` | XDJ-RX | i.MX6 | v2.21, `XDJRX.UPD` (encrypted: your own key) |
 
@@ -87,12 +89,14 @@ and how the emulator runs it.
 | `MODEL_DSP_SUPPLEMENT_ARGS` | generator options for the optional second module, `m.extra.so`, that `build_dsp_module.sh` installs beside `m.so` when run with `DSP_SUPPLEMENT=1` (`scripts/build/build_dsp_supplement.sh`) |
 | `MODEL_DSP_LEFTOVER_ARGS` | generator options for an `m.extra.so` that `build_dsp_module.sh` always builds for this model, from the code the training play still interpreted with `m.so` loaded |
 | `MODEL_MIXER_DSP_HORIZON` | `-horizon` of the mixer DSP runner (c6747run): `off` (the runner's default), `shadow` or `on`; `CDJ_MIXER_DSP_HORIZON` overrides it |
+| `MODEL_MIXER_DSP_POLL_SIGS` | the idle loops of the mixer DSP's program, space separated, each a `-pollsig` of the mixer DSP runner (c6747run): `<loop length>:<offset>=<word>,...`, the words the loop's code has at those byte offsets from its head. The runner skips the clock to the next McASP slot while the core sits in the loop with no interrupt pending |
 | `MODEL_MIXER_DSP_GEN_ARGS` | the generator's complete option list for the module of an all-in-one player's mixer DSP (the `MODEL_MCU` row with a `dsp=` mark), which `scripts/build/build_mixer_dsp_module.sh` builds from a profile of the mixer chain and installs as `curated-<model>-mixer`; `CDJ_MIXER_DSP=1` loads it |
+| `MODEL_MIXER_PLAY_STEPS` | the play `scripts/build/build_mixer_dsp_module.sh` runs to record the mixer DSP's profile and its training counts (`launcher/mixer_play.py`): steps as `MODEL_LOAD_STEPS`, from power-on through the load to every BEAT FX type and SOUND COLOR FX on the playing deck, since the module holds only code the play ran |
 | `MODEL_RIG_ENV` | a `rig` model: `NAME=value` words the rig exports unless the caller already set them (the knobs whose NXS2 addresses do not hold in that model's MAIN) |
 | `MODEL_APP_FACE` | a model the virtual deck app can draw: the face file `players/<name>/face.json`. A model other than a `rig` one supports `app` only with a face |
 | `MODEL_SUPPORTS`, `MODEL_UNSUPPORTED` | what `./start.sh` may be asked for on this player, one word each from `FEATURES` in `launcher/model.py`: `two_decks` (`CDJ_DECKS=2`), `djlink` (`CDJ_DJLINK=1`), `app` (`--app`), `web` (`--web`), `service` (`--service`), `net` (`--net`), `midi` (`CDJ_CONTROLLER`), `snapshot` (`SNAPSHOT`), `stick_image` (`MEDIA_IMG_SRC`), `stick_folder` (`MEDIA_MODE`), `prio` (`PRIO`). Every feature is in exactly one of the two; asked for an unsupported one, start says "<feature> is not supported on the <player>" and starts without it. A Linux family's `family.conf` decides them for the family, and a profile's own lines override it feature by feature |
 | `MODEL_TABLET_PEER` | `1`: the rig also starts `scripts/net/tablet_peer.py` on the Pro DJ Link segment (a player that forwards its browse keys to a tablet until one tells it not to) |
-| `MODEL_IDLE_S`, `MODEL_LOAD_STEPS` | how a `deck` model reaches its snapshot points (`SNAPSHOT=idle\|loaded`): seconds from power-on to the settled screen, then the `;`-separated steps that load a track (`sendkey <key> <ms>`, `key <panel payload>`, `wait <s>`; see `scripts/run/snapshot_deck.py`). The plays `build_dsp_module.sh` profiles load their track with the same steps. A Linux player's steps are `wait <s>`, `lit <x> <y> <timeout s>` (until that pixel is bright), `click <x> <y>` (a tap on the touch screen), `ctl <line>` (a line on the panel port: `<unit> <byte> <bit> <0\|1>` or the bridge's `<tag> <field>:<val>:<op>`) and `key <qcode>` (`launcher/vm_snapshot.py`) |
+| `MODEL_IDLE_S`, `MODEL_LOAD_STEPS` | how a `deck` model reaches its snapshot points (`SNAPSHOT=idle\|loaded`): seconds from power-on to the settled screen, then the `;`-separated steps that load a track (`sendkey <key> <ms>`, `key <panel payload>`, `wait <s>`; see `scripts/run/snapshot_deck.py`). The plays `build_dsp_module.sh` profiles load their track with the same steps. A Linux player's steps are `wait <s>`, `lit <x> <y> <timeout s>` (until that pixel is bright), `colour <x> <y> <rrggbb> <timeout s>` (until it has that colour, for a screen with a light background), `click <x> <y>` (a tap on the touch screen), `ctl <line>` (a line on the panel port: `<unit> <byte> <bit> <0\|1>` or the bridge's `<tag> <field>:<val>:<op>`) and `key <qcode>` (`launcher/vm_snapshot.py`) |
 | `MODEL_IDLE_LIT` | a Linux player only: `<x> <y>` of a pixel that only the settled screen lights, for a player whose loading screen stays unchanged long enough to pass for it |
 | `MODEL_PROFILE_STEPS` | steps of the same kind that a one-window player's profiling play runs as it starts playing (`scripts/run/play_deck.py`), so the DSP module also learns the code that path runs, such as MASTER TEMPO |
 | `MODEL_LISTED` | `no` keeps a player out of the README's tables and the platforms page while it is not ready to be named |

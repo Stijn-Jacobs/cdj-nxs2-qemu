@@ -1,17 +1,20 @@
-# Starts each SH-4 player the way a user does (screen up, track loaded,
-# playhead moving, sound with its speed, then its own controls pressed one by
-# one, each judged on the screen) on the packages release.yml built for
-# the same commit, and keeps the result table.
+# Starts each player with a freely downloadable update (the SH-4 decks and the
+# CDJ-400) the way a user does (screen up, track loaded, playhead moving,
+# sound with its speed, then its own controls pressed one by one, each judged
+# on the screen) on the packages release.yml built for the same commit, and
+# keeps the result table.
 #
 # These players' updates are not encrypted, so each job fetches the vendor's
 # own download of its player at run time (models/<id>.conf MODEL_UPD_URL),
 # checks it against the profile's pinned SHA-256, sets the player up from it
-# and deletes it again. Nothing of the vendor's is cached, stored in the
-# repository or uploaded: the only artifact is result.json and result.txt,
-# whose cells and faults are verdicts and error codes. Logs and screens stay
-# on the runner. The Linux players (encrypted updates, a key of your own) are
-# not checked here: run scripts/dev/test/release_check.sh on a machine that
-# has them (docs/developing.md).
+# and deletes it again. Nothing of the vendor's is cached or stored in the
+# repository. The artifact is result.json and result.txt, whose cells and
+# faults are verdicts and error codes, and after a failure the logs. Film,
+# sound and screens stay on the runner, except that a start or load that
+# failed uploads six of its screens, kept for three days. The Linux players
+# (encrypted updates, a key of your own) are not checked here: run
+# scripts/dev/test/release_check.sh on a machine that has them
+# (docs/developing.md).
 #
 # It needs a Linux package of the commit: run release.yml on it first (by
 # hand, or by publishing the release), or give its run's id below. A push to
@@ -58,6 +61,10 @@ on:
         description: "instead of the release check, run the club check on the test stick, on these rows of its track list (1, 1-3, 1,3)"
         required: false
         default: ""
+      build_dsp:
+        description: "1: setup builds each DSP player's module from its firmware on the runner (CDJ_BUILD_DSP), instead of running the DSP on the interpreter"
+        required: false
+        default: ""
 
 # No pull_request trigger: a pull request must not make runs of this.
 permissions:
@@ -78,7 +85,7 @@ jobs:
       run: ${{ steps.package.outputs.run }}
     steps:
       - uses: actions/checkout@v4.2.2
-      # The players release_check.ci_players names: a new SH-4 player is
+      # The players release_check.ci_players names: a new player is
       # checked once it has an update URL, a probe and a screen map.
       - id: players
         env:
@@ -122,10 +129,12 @@ jobs:
     # they link (libpcre.so.3 is not there, nor on 24.04): they run where the
     # rest of the libraries are the ones they were built against.
     runs-on: ubuntu-22.04
-    # Setup builds the player's DSP module with the package's compiler, which
-    # is most of this job; a player that plays its track at a fraction of
-    # real time (the older decks) then needs minutes of film.
+    # The package has no DSP modules (they are generated from the firmware),
+    # so the DSP decks run on the interpreter here: a player that plays its
+    # track at a fraction of real time (the older decks) needs minutes of film.
     timeout-minutes: 120
+    env:
+      CDJ_BUILD_DSP: ${{ inputs.build_dsp == '1' && '1' || '0' }}
     strategy:
       fail-fast: false
       max-parallel: 20
@@ -191,6 +200,21 @@ jobs:
         with:
           name: release-check-${{ matrix.player }}-${{ matrix.repeat }}
           path: ${{ runner.temp }}/keep
+          if-no-files-found: ignore
+      # A failed start or load is told apart from a screen the check does not
+      # recognise only by looking: the few screens release_check keeps.
+      - name: Gather the screens of a failed start or load
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/screens"
+          (cd "$RUNNER_TEMP/out" && find . -path '*/failed-screens/*' \
+            -exec cp --parents {} "$RUNNER_TEMP/screens/" \;) || true
+      - uses: actions/upload-artifact@v4.6.2
+        if: failure()
+        with:
+          name: failed-screens-${{ matrix.player }}-${{ matrix.repeat }}
+          path: ${{ runner.temp }}/screens
+          retention-days: 3
           if-no-files-found: ignore
       # The runner is thrown away, but the update goes at once all the same.
       - name: Remove the update

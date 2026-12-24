@@ -6,7 +6,8 @@ The OPUS-QUAD's player (EP136) reads the same sub-microcontroller frames as
 the XDJ-AZ's: the ErP frame carries each deck's buttons, each deck's own frame
 its jog. Its panel row (linux/families/rk3399-pdj/standins.tbl) names the
 fields: e<n> is that deck's ErP button byte n (frame byte 0x08+n left,
-0x18+n right), d<off> the deck's own frame. cdj_actions.py defines the frame
+0x18+n right), d<off> the deck's own frame, which also has the HOT CUE, TRACK
+SEARCH and DECK keys. cdj_actions.py defines the frame
 actions, the line format and the statuses.
 
 The mixer MCU's frame is m<off> in the panel row (link unit 3). It has no
@@ -24,7 +25,7 @@ to the panel, changed at that key's hold on both decks in two runs; the others
 are decoded from the parser only.
 """
 
-from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameJog, FrameKey, frame_bits, resolver
+from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameJog, FrameKey, frame_bits, pad_rgb, resolver
 
 KEYS = TWO_DECK_KEYS
 
@@ -45,40 +46,108 @@ ACTIONS = {a.name: a for a in [
     *frame_bits("e1", [(None, _D), ("key_sync", _D), ("tempo_reset", CONFIRMED), (None, _D), ("tempo_range", _D),
                        ("beat_jump_fwd", CONFIRMED), ("beat_jump_rev", _D), ("shift", _D)]),
     *frame_bits("e2", [("quantize", CONFIRMED), ("play_pause", CONFIRMED), ("cue", CONFIRMED)]),
+    # The deck section's own keys, which the deck MCU reports (read at 0x1CEEB38).
+    # The DECK keys choose which of its two decks the section plays: 1 or 3 on
+    # the left, 2 or 4 on the right.
+    *[FrameKey(f"pad_{i}", "d0x08", 1 << (i - 1), _D) for i in range(1, 9)],
+    FrameKey("track_fwd", "d0x09", 0x01, _D),
+    FrameKey("track_rev", "d0x09", 0x02, _D),
+    FrameKey("deck_select", "d0x09", 0x04, _D),
+    FrameKey("deck_select_3_4", "d0x09", 0x08, _D),
     # The mixer section's screen keys, bits of bytes 0x0b and 0x0c of the mixer
-    # MCU's frame (m<off>). Each was held 0.4 s on its own in two runs and the
-    # player's screen went to the one it is named for (PLAYLIST, TAG LIST,
-    # SHORTCUT and SOURCE carry their names in the title; BROWSE shows the
-    # library). WAVEFORM took the screen there once and changed nothing on the
-    # waveform screen in the other, and BEAT FX opened its screen in one run and
-    # not in the other, so those two are decoded only. 0x0b bit 4 and bit 7
-    # also change the screen (back to the one before, and the library) and are
-    # not named.
-    FrameKey("browse", "m0x0b", 0x08, CONFIRMED),
-    FrameKey("waveform", "m0x0b", 0x04, DECODED),
+    # MCU's frame (m<off>), by the names the parser at 0x1D089E8 registers them
+    # under. Held 0.4 s on its own in two runs, each CONFIRMED one took the
+    # player's screen to its page. Bit 3 did go to the library too, BACK's way
+    # up, and BEAT FX opened its screen in one run and not in the other.
+    FrameKey("load_1", "m0x0b", 0x02, _D),
+    FrameKey("load_2", "m0x0b", 0x01, _D),
+    FrameKey("tagtrack", "m0x0b", 0x04, _D),
+    FrameKey("back", "m0x0b", 0x08, _D),
+    FrameKey("waveform", "m0x0b", 0x10, _D),
     FrameKey("playlist", "m0x0b", 0x20, CONFIRMED),
     FrameKey("taglist", "m0x0b", 0x40, CONFIRMED),
-    FrameKey("beat_fx", "m0x0c", 0x02, DECODED),
+    FrameKey("browse", "m0x0b", 0x80, CONFIRMED),
+    FrameKey("beat_fx", "m0x0c", 0x02, _D),
     FrameKey("shortcut", "m0x0c", 0x04, CONFIRMED),
     FrameKey("source", "m0x0c", 0x08, CONFIRMED),
     FrameJog("jog", DECODED, **JOG),
     FrameKey("jog_touch", *JOG["touch"], DECODED),
 ]}
 
-# The lamps come back in the ErP frame the player sends, 16 bytes a deck (the
-# left deck's from frame byte 0x08, the right deck's from 0x18), as (byte, mask)
-# in the block. Each was seen to go on and off with its key at the deck's
-# own press, on both decks. A lamp is a 2-bit field the player writes as 01
-# (off) or 10 (on) for MASTER and SYNC, and as 00 or 10 for MASTER TEMPO and
-# TEMPO RESET, so the mask is the upper bit. QUANTIZE starts lit and goes dark
-# with its key. JOG MODE's field swaps 10 and 01 between the two modes, which
-# of them is lit is not known, so it has no lamp here.
+# The jog's white and orange segments.
+WHITE, ORANGE = (255, 255, 255), (255, 158, 24)
+
+# The lamps, as the player sends them to its MCUs and the panel row gives them
+# back, a block for each deck section: 16 bytes of the ErP frame (builder
+# 0x1CFE800, the left deck's from frame byte 0x08, the right deck's from 0x18),
+# the first 0x2e of its deck MCU's frame (0x1CF3E38), then four of the mixer's
+# (0x1D0F188). The firmware registers each lamp under a hash of its name:
+# playPauseLed, slipRevLed, HotCueLed, jogRingLed and so on.
+#
+# Most of the ErP's are 2-bit levels, 0 off, 1 dim and 2 lit, so a role here
+# masks the upper bit; PLAY/PAUSE is a byte, 0 or 0xff. MASTER, SYNC, MASTER
+# TEMPO, TEMPO RESET and QUANTIZE were each seen to go on and off with their
+# key on both decks, and LOOP IN to blink; the others are decoded only. The
+# player makes the blinks itself, and the byte after a colour is how long the
+# MCU takes to fade to it.
+#
+# TRACK SEARCH and BEAT JUMP have lamps by name that are in no frame. SOUND
+# COLOR FX, the channels' CUE, BEAT FX ON/OFF, SMOOTH ECHO, TALKOVER and the
+# level meters are not the player's: their MCU lights them itself.
 LAMPS = {
+    "jog_mode": (0x00, 0x02),
     "master_tempo": (0x00, 0x08),
     "master": (0x00, 0x20),
-    "sync": (0x01, 0x80),
+    "slip_reverse": (0x00, 0x80),
+    "key_sync": (0x01, 0x08),
     "tempo_reset": (0x01, 0x20),
+    "sync": (0x01, 0x80),
     "quantize": (0x02, 0x08),
+    "loop_out": (0x02, 0x20),
+    "loop_in": (0x02, 0x80),
+    "play": (0x04, 0xff),
 }
+
+DECK_MCU = 0x10
+LOAD = DECK_MCU + 0x2e
+
+# Where in the block the three colour bytes of a colour-lit key are. A deck
+# section's two DECK keys light for the deck each one picks.
+RGB_LAMPS = {
+    "cue": 0x09,
+    "deck_select": DECK_MCU + 0x08,
+    "deck_select_3_4": DECK_MCU + 0x0b,
+    **{f"pad_{i}": DECK_MCU + 0x11 + 3 * (i - 1) for i in range(1, 9)},
+    "load": LOAD,
+}
+
+
+def _segments(position):
+    """The segments of a 36-segment row a meter byte lights: none at 0, one at
+    1 (the top) to 36, all of them at 0xff."""
+    return tuple(range(36)) if position == 0xff else (position - 1,) if 1 <= position <= 36 else ()
+
+
+def jog_lights(block):
+    """The jog's lights: for each of the glass' rows, from the outside in, the
+    segments lit and their colour, and the outer ring's colour. The deck MCU's
+    firmware (0x1AB9E, 0x1B86E) turns the frame into these: the playback
+    position, the current cue, loop or hot cue point, a tenth as bright while
+    byte 0 bit 4 is set, the touch light, that point's colour, and the ring,
+    off or at half by its brightness setting."""
+    deck = block[DECK_MCU:LOAD]
+    if len(deck) < LOAD - DECK_MCU:
+        return (((), WHITE),) * 4, (0, 0, 0)
+    point = pad_rgb(deck, 0x0e)
+    ring = pad_rgb(deck, 0x29)
+    brightness = deck[0x02] & 0x0f
+    if brightness < 2:
+        ring = tuple(v // 2 * brightness for v in ring)
+    orange = tuple(v // 10 for v in ORANGE) if deck[0x00] & 0x10 else ORANGE
+    return ((_segments(deck[0x06]), WHITE),
+            (_segments(deck[0x05]), orange),
+            (tuple(range(8)) if deck[0x04] & 0x01 else (), WHITE),
+            ((0,) if any(point) else (), point)), ring
+
 
 resolve = resolver("OPUS-QUAD", ACTIONS)
