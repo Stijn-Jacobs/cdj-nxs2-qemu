@@ -8,7 +8,8 @@ A controller is two JSON files, and neither knows about the other's job:
                               (note / cc / pitch), channel, number and how it
                               moves (button, absolute, one of three relative
                               encodings). Captured off the device by learn.py,
-                              never transcribed from a chart. Also the port
+                              never transcribed from a chart, unless its
+                              "status" says otherwise. Also the port
                               name to look for ("match") and, if the unit has
                               lamps, the port its LEDs listen on.
     mappings/<name>.json      the MAPPING: which control drives which CDJ
@@ -99,6 +100,14 @@ def detect(input_names):
             if prof.get("match") and any(prof["match"].lower() in n.lower()
                                          for n in input_names)]
     return hits[0] if hits else None, hits
+
+
+def output_port(profile, match, output_names):
+    """The port the controller's lamps listen on: the one the profile names, or
+    without one the first output with `match` in its name ("" when none has)."""
+    if "led_output_port" in profile:
+        return profile["led_output_port"]
+    return next((n for n in output_names if match.lower() in n.lower()), "")
 
 
 def empty_mapping(controller, prefix="show"):

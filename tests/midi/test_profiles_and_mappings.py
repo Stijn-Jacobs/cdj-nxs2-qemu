@@ -72,6 +72,13 @@ def test_detect_matches_port_names_case_insensitively():
     assert profiles.detect(["Some Keyboard"]) == (None, [])
 
 
+def test_output_port_is_the_profiles_or_the_first_that_matches():
+    names = ["loopMIDI 1", "DDJ-400 2", "DDJ-400 3"]
+    assert profiles.output_port({"led_output_port": "DJ-202 1"}, "DJ-202", names) == "DJ-202 1"
+    assert profiles.output_port({}, "ddj-400", names) == "DDJ-400 2"
+    assert profiles.output_port({}, "DDJ-FLX4", names) == ""
+
+
 def test_available_lists_every_shipped_profile():
     names = [n for n, _ in profiles.available()]
     assert names == sorted(os.path.basename(p)[:-5] for p in CONTROLLERS)
@@ -90,7 +97,7 @@ def test_profile_controls_are_well_formed_and_unique(controller):
         assert c["type"] in ("note", "cc", "pitch"), name
         assert 0 <= c["channel"] <= 15 and 0 <= c["number"] <= 127, name
         assert c["behaviour"] in BEHAVIOURS, name
-        addr = (c["port"], c["type"], c["channel"], c["number"])
+        addr = (c.get("port"), c["type"], c["channel"], c["number"])
         assert addr not in seen, "%s and %s share a MIDI address" % (name, seen.get(addr))
         seen[addr] = name
 
@@ -130,6 +137,17 @@ def test_mapping_led_roles_name_lit_note_controls(mapping_file):
             assert role == "beat" or role in LAMP_ROLES, role
             for name in (target if role == "beat" else [target]):
                 assert controls[name]["type"] == "note", name
+
+
+@pytest.mark.parametrize("name", ["pioneer-ddj-400", "pioneer-ddj-flx4"])
+def test_profiles_made_from_a_mapping_say_so(name):
+    prof = profiles.load_json(profiles.controller_path(name), "profile")
+    assert "not tried on the unit" in prof["status"]
+    assert "Mixxx" in prof["credit"] and prof["license"] == "GPL-2.0-or-later"
+    assert profiles.detect([prof["match"] + " 3"])[0] == name
+    page = path("midi", "pioneer-ddj.md")
+    with open(page, encoding="utf-8") as fh:
+        assert name in fh.read()
 
 
 def test_bridge_builds_from_the_shipped_mapping(capsys):

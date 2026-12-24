@@ -656,7 +656,7 @@ COLLAR = (82, 82, 82)
 BEVEL = (112, 112, 114)
 # A satin platter's: two broad soft lobes.
 SATIN = (40, 32, 30, 30, 36, 37, 35, 32, 30, 40, 58, 56)
-# A platter top's grey, the same all over: the app draws no light on it.
+# A platter top's grey, the same all over unless its `platter_light` says.
 PLATTERS = {"vinyl": 34, "matte": 32, "spun": 45, "graphite": 66, "silver": 88,
             "pale": 153, "slate": 82, "steel": 101, "gloss": 10, "flat": 62, "smooth": 50, "satin": 38}
 
@@ -697,7 +697,7 @@ class ConsoleArt(finish_art.Finishes, FaceArt):
     def __init__(self, scale, face, looks):
         ART.Art.__init__(self, scale, "")
         self.face = face
-        self.narrow = ART.PLAIN if face.font == "plain" else face.font == "narrow"
+        self.narrow = face.font if face.font in (ART.PLAIN, ART.HEROS, ART.MEDIUM) else face.font == "narrow"
         self.ink = face.ink or ART.PRINT
         self.ink_dim = ART._mix(self.ink, (10, 10, 11), 0.3)
         self.looks = looks              # control name -> controls.look_for's look
@@ -764,6 +764,8 @@ class ConsoleArt(finish_art.Finishes, FaceArt):
             p.text(x, y, f.title, size, (196, 198, 204), bold=True)
         for pts, width in f.rules:
             p.line(pts, self.ink if width > 1 else self.ink_dim, width)
+        for pts in f.arrows:
+            p.d.polygon([p.p(x, y) for x, y in pts], fill=self.ink)
         for x, y, text, size in f.pills:
             self._label(p, x, y, text, size, "pill")
         for x, y, text, size in f.frames:
@@ -1296,6 +1298,8 @@ class ConsoleArt(finish_art.Finishes, FaceArt):
 
     def _fixed(self, p, c, inert):
         """The part of a control that does not move, into the body."""
+        if c.shape == F.Shape.STRIP:
+            return
         drawer = {F.Shape.FADER: self._fader_slot, F.Shape.KNOB: self._knob_scale,
                   F.Shape.JOG: self._jog_well, F.Shape.ENCODER: self._encoder_well}.get(c.shape)
         if drawer:
@@ -1768,7 +1772,7 @@ class ConsoleArt(finish_art.Finishes, FaceArt):
             top, inner = self.platter_edge(c)
             if not c.gap:
                 p.circle(cx, cy, r * (inner + 0.004), fill=(14, 14, 15))
-            p.circle(cx, cy, r * inner, fill=COLLAR)
+            p.circle(cx, cy, r * inner, fill=(c.collar,) * 3 if c.collar else COLLAR)
             if c.ring:
                 # The ring light, off: a dark translucent band.
                 lo, hi = self._light_band(c)
@@ -1813,7 +1817,10 @@ class ConsoleArt(finish_art.Finishes, FaceArt):
         if finish == "satin":
             _turned_disc(p, cx, cy, top, SATIN)
             return
-        p.circle(cx, cy, top, fill=(PLATTERS[finish],) * 3)
+        if c.platter_light:
+            _turned_disc(p, cx, cy, top, c.platter_light)
+        else:
+            p.circle(cx, cy, top, fill=(PLATTERS[finish],) * 3)
         if finish in ("steel", "pale", "slate", "flat", "smooth"):
             return
         grooves = Image.new("RGBA", p.img.size, (0, 0, 0, 0))
@@ -2248,7 +2255,8 @@ class ConsoleArt(finish_art.Finishes, FaceArt):
                 reach = r * dish + 3
                 p = Painter((-reach, -reach, reach, reach), self.scale, self.narrow)
                 ART.selector(p, 0, 0, r, turn * 90 / self.SELECT_FLUTES, down, self.SELECT_FLUTES, dish,
-                             chrome=c.kind == "chrome", ring=c.kind != "dark", black=c.kind == "gloss")
+                             chrome=c.kind == "chrome", ring=c.kind not in ("dark", "dusk"), black=c.kind == "gloss",
+                             dull=c.kind == "dusk")
             self._sprites[k] = p.finish()
         return self._placed(self._sprites[k], cx, cy)
 

@@ -57,6 +57,12 @@ def test_a_pad_is_two_sensor_words_pressed_together():
     assert firsts == [f"p0x{0x16 + 2 * i:02x}" for i in range(16)]
 
 
+def test_the_touch_strip_is_a_height_and_a_finger_bit_on_a_link_of_its_own():
+    strip = djs.resolve("touch_strip")
+    assert [strip.at(share) for share in (0, 1)] == ["r0x00:0:w8", "r0x00:127:w8"]
+    assert (strip.hold_datagram(), strip.release_datagram()) == ("r0x01:0x80:hold", "r0x01:0x80:rel")
+
+
 def test_the_relay_sends_a_pads_two_lines_as_one_line_each():
     link = RelayLink("127.0.0.1", 1)
     sent = []

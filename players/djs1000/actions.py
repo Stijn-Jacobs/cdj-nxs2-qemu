@@ -3,8 +3,8 @@
 
 The DJS-1000's player (EP113_Main_R, firmware v1.22) reads one panel MCU, a
 128-byte frame on /dev/subucom_spi0.1 that it takes only with byte 0 = 1.
-Its panel row (linux/families/imx6-pdj/standins.tbl) names one field, p<off>
-the frame byte off. cdj_actions.py defines the frame actions, the line format
+Its panel row (linux/families/imx6-pdj/standins.tbl) names two fields, p<off>
+the frame byte off and r<off> the touch strip's. cdj_actions.py defines the frame actions, the line format
 and the statuses.
 
 The panel parser (0x55a0ac, v1.22 addresses) hands the frame's bytes 1-6 to
@@ -19,8 +19,15 @@ touch lands at screen x = (940 - raw x) * 720/868 + 40, y = (raw y - 87) *
 the screen, to the pixel. So the 24 pixels at the left, 10 at the top, 21 at
 the right and 30 at the bottom take no touch. The panel row puts the window's
 mouse there (touch=), so a panel line on those bytes lasts no longer than one
-frame. The touch strip is not in the frame: the player reads it from a port of
-its own. The button ids' names are those of the player's test page (0x58274c),
+frame. The touch strip is not in the frame: the player reads it from
+/dev/cdc_spi2.0 when that has news, four bytes of which it takes two
+(0x37cf64). Bit 7 of the second is a finger on the strip and the first where it
+is, 0x7f - n in the ribbon handler (0x54f660), whose pitch mode (0x1cd1f8)
+raises the pitch with n under 0x40 and lowers it over: the byte counts from the
+foot up. The words at 0x5a and 0x5c are the player's only two volumes, FX LEVEL/
+DEPTH and the headphones' (0x55a268, named by its test page at 0x581e90), so
+INPUT LEVEL is in the analogue circuit alone. Bit 0 of byte 6 is no key but the
+unit's mute status. The button ids' names are those of the player's test page (0x58274c),
 in the ids' order. CONFIRMED is a key whose bit was pressed on the VM and
 opened the screen titled with its name, DECODED one known by its id.
 
@@ -31,8 +38,8 @@ step keys' colours, three bytes each; 0x61-0x6b two bits a lamp; the CRC is at
 0x7c.
 """
 
-from cdj_actions import (CONFIRMED, DECODED, FrameEncoder, FrameKey, FramePad, FrameSlider, frame_bits,  # noqa: F401
-                         pad_rgb, resolver)
+from cdj_actions import (CONFIRMED, DECODED, FrameEncoder, FrameKey, FramePad, FrameSlider,  # noqa: F401
+                         FrameStrip, frame_bits, pad_rgb, resolver)
 
 # The keyboard's rows (cdj_actions.KEYS's form) for the keys bound here.
 KEYS = [
@@ -95,6 +102,8 @@ ACTIONS = {a.name: a for a in [
                           ("mode", DECODED), ("scene", DECODED), ("pattern", DECODED)]),
     *frame_bits("p0x05", [(f"bar_{n}", DECODED) for n in range(1, 5)]),
     FrameSlider("fx_level_depth", "p0x5a", DECODED),
+    FrameSlider("headphones_level", "p0x5c", DECODED),
+    FrameStrip("touch_strip", "r0x00", ("r0x01", 0x80), DECODED),
     # The sixteen pads: a press of both sensor words selects the track.
     *[FramePad(f"pad_{n}", f"p0x{0x14 + 2 * n:02x}", f"p0x{0x34 + 2 * n:02x}", (PRESS, PRESS), CONFIRMED)
       for n in range(1, 17)],

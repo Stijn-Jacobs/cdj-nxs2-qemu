@@ -17,6 +17,7 @@
 #              made case-sensitive (NTFS, a new folder), on macOS the tree goes
 #              into a case-sensitive disk image in it
 #   Image      where the kernel image goes; its .config goes beside it as kernel.config
+#   exit:      3 when a build tool is not installed
 #   env:       CROSS_COMPILE (default aarch64-linux-gnu-), LLVM=1 (clang
 #              instead, Linux), JOBS (default: all CPUs)
 set -euo pipefail
@@ -60,9 +61,20 @@ if [ "$host" = windows ]; then
     # "-m <emulation>" as two arguments; the kernel spells it -m<emulation>.
     toolchain+=("LD=ld.lld -m $emulation")
 fi
+missing=""
 for tool in "$make" flex bison bc curl "${compilers[@]}"; do
-    command -v "$tool" >/dev/null || { echo "build_kernel: $tool is not installed" >&2; exit 1; }
+    command -v "$tool" >/dev/null || missing="$missing $tool"
 done
+if [ -n "$missing" ]; then
+    case "$host" in
+        windows) install="pacman -S --needed clang lld llvm gcc bc flex bison make curl" ;;
+        macos) install="brew install llvm lld make" ;;
+        *) install="sudo apt-get install -y gcc-${cross%-} flex bison bc curl make" ;;
+    esac
+    echo "build_kernel: not installed:$missing" >&2
+    echo "install them:  $install" >&2
+    exit 3
+fi
 sha256() {
     if [ "$host" = macos ]; then shasum -a 256 -c --quiet; else sha256sum -c --quiet; fi
 }

@@ -1,1 +1,3 @@
-{"exfat": true}
+{"exfat": true,
+ "library": "device",
+ "formats": {"mp3": 48000, "aac": 48000, "wav": 96000, "aiff": 96000, "flac": 96000, "alac": 96000}}

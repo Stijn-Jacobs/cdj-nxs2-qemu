@@ -495,6 +495,12 @@ class Setup:
             return
         con.dim("keymaps: %d copied beside %s" % (len(written), os.path.basename(exe)))
 
+    def build_phases(self):
+        """The player's build.sh phases, with that of the QEMU its mixer's MCU
+        runs in when it is to start with CDJ_MIXER_DSP=1."""
+        chips = [] if host.is_windows() else [row.chip for row in vm.wanted_mcus(self.model, os.environ)]
+        return self.model.build + sorted({chip.qemu[3] for chip in chips if chip.qemu})
+
     def step_build(self):
         con, o, lay = self.con, self.o, self.lay
         con.step(2, "Build the emulators")
@@ -502,11 +508,12 @@ class Setup:
         if lay.packaged:
             con.good("prebuilt: %s" % os.path.dirname(main))
             return
+        needed = self.build_phases()
         trees = [self.c[knob] for phase, knob in (("main", "QEMU_BUILD"), ("display", "QEMU_EB_BUILD"))
-                 if phase in self.model.build]
-        if "vm" in self.model.build:
+                 if phase in needed]
+        if "vm" in needed:
             trees.append(host.posix(vm.build_tree(self.c)))
-        if "m68k" in self.model.build:
+        if "m68k" in needed:
             trees.append(host.posix(os.path.dirname(self.outputs()["m68k"])))
         if trees:
             con.info("build trees: %s" % ", ".join(trees))
@@ -542,9 +549,7 @@ class Setup:
              "a missing library shows as a meson 'Dependency ... not found' above; step 1 lists the package",
              "the ColdFire emulator (qemu-system-m68k with the CDJ-400 board; 5-20 min)"),
         )
-        # The VM's QEMU is stock: it needs the source, not the patches.
-        needs_source = bool({"main", "display", "vm", "m68k"} & set(self.model.build))
-        needs_patches = bool({"main", "display", "m68k"} & set(self.model.build))
+        needs_source = bool({"main", "display", "vm", "m68k"} & set(needed))
 
         def built(name, artifact):
             # The linux phase makes two files; the kernel is the long one.
@@ -558,8 +563,8 @@ class Setup:
             return artifact and all(os.path.exists(p) for p in [artifact] + also)
 
         for n, name, artifact, hint, label in phases:
-            if (name in ("main", "display", "dsp", "vm", "linux", "m68k") and name not in self.model.build) or (
-                    name == "source" and not needs_source) or (name == "patches" and not needs_patches):
+            if (name in ("main", "display", "dsp", "vm", "linux", "m68k") and name not in needed) or (
+                    name in ("source", "patches") and not needs_source):
                 continue
             if built(name, artifact) and not o.rebuild:
                 con.good("%s  %s(already built: %s)%s" % (label, con.D, artifact, con.N))

@@ -47,7 +47,7 @@ screen) has a console face instead: a file with `controls`, each of which names
 the action of the player's own (players/<model>/actions.py) it drives and the
 deck it drives it for, and the shape it has on the panel: a key (`rect` or
 `circle`), a `knob`, a `fader` (from the end that reads 0 to the full one), a
-`jog` or an `encoder`. A key with a `lamp` lights while the player's LAMPS role
+`jog`, an `encoder` or a touch `strip`. A key with a `lamp` lights while the player's LAMPS role
 of that name is on in its deck's lamp frame. Keys sharing a `group` are lit
 by the face instead, for lamps the player does not drive: a press lights the
 key and puts out the group's others, a second press puts it out.
@@ -72,7 +72,9 @@ hardware's print):
                         bright as the others
   font                  "narrow": all its print in the condensed cut the
                         AlphaTheta-era panels use; "bold": all of it bold;
-                        "plain": without letter spacing
+                        "plain": without letter spacing; "heros": in
+                        the Helvetica of fonts/, close set; "heros medium":
+                        that in one weight between its regular and bold
   plates                [x0, y0, x1, y1] or {"box": [...], "material": m,
                         "radius": r}; m is matte (default), charcoal, satin, black satin (the XDJ-AZ's near-black deck bays),
                         brushed, hairline, pale brushed, pale hairline
@@ -122,7 +124,9 @@ hardware's print):
   rules                 printed polylines; brackets are rules too. A heavier
                         one is {"line": [...], "width": mm}; instead of a
                         line it can have a "circle" [cx, cy, r] or an "arc"
-                        [cx, cy, r, from, to], in degrees clockwise from the top
+                        [cx, cy, r, from, to], in degrees clockwise from the top;
+                        an arc's `arrow` n ends it in half an arrowhead n mm long,
+                        its barb on the outside (a jog's REV and FWD)
   pills, frames         [x, y, text] or [x, y, text, size]: print in style
                         "pill" or "box"
   recesses              {"around": ["action deck", ...], "margin": m,
@@ -207,7 +211,10 @@ A control is drawn by its shape and `kind`:
                         `bordered` is a dark key in a broad frame of light,
                         `well` a small one of those in a black collar
                         (`legend` "box": no light, its label in an outline),
-                        `halo` a round one in a thin ring of light, `collar`
+                        `halo` a round one in a thin ring of light, `moat`
+                        that deep in a wide black collar, `bead` a small glossy
+                        one in a black gap (`top` the colour of the light on
+                        it), its LED in its middle, `collar`
                         the black collar round a key drawn over it, `tile`
                         a dark key without a light, `cue_line` a HOT CUE key
                         with its line of light across the middle. `arch`
@@ -254,6 +261,8 @@ A control is drawn by its shape and `kind`:
                         of the panel's colour; `plate` mm is how far their
                         slot runs past the travel. A ruled one with
                         `numbers` has those three signs instead of its dots.
+  strip                 [x0, y0, x1, y1]: an upright touch strip, drawn by the
+                        plate and leds it lies on; a drag moves the finger
   jog, encoder          [cx, cy, r]: the platter in its surround; the
                         rotary selector as the NXS2 draws it, r out to its
                         light ring, in a dark gloss dish (kind `chrome`: a
@@ -265,6 +274,7 @@ A control is drawn by its shape and `kind`:
                         wide smooth skirt, `rimmed` a black spun top in a
                         bright fluted rim, its light ring lit if it has a
                         `ring`, `dark` the selector without its light ring,
+                        `dusk` that with a dull dark top,
                         `copper`: a knurled copper collar round a black top,
                         `tall copper`: a higher one, `spun`: spun metal with
                         a ribbed edge, `scalloped`: as the knob, without a
@@ -295,7 +305,11 @@ A control is drawn by its shape and `kind`:
                         it there is a dark well. `platter_finish`: "vinyl",
                         "spun" (black), "matte", "graphite", "silver", "steel", "pale", "slate", "flat" (a
                         plain mid grey), "smooth" (moulded as the panel), "satin" (black under two
-                        soft lights) or "gloss" (a black record). `knurl`
+                        soft lights) or "gloss" (a black record).
+                        `platter_light` [grey, ...] is what light a platter of
+                        turned metal catches, in even steps clockwise from the
+                        top (one grey: the same all over), `collar` the grey
+                        of the collar round it. `knurl`
                         true makes the band diamond-knurled instead of
                         hollowed, "dark" a black knurled band, "pyramids"
                         one of small raised points, "swirl" grooves winding
@@ -347,6 +361,7 @@ class Shape(enum.Enum):
     FADER = "fader"
     JOG = "jog"
     ENCODER = "encoder"
+    STRIP = "strip"
 
 
 class LampLevel(enum.IntEnum):
@@ -484,6 +499,8 @@ class Control:
     dome_aspect: float = 1.32       # a hollow's width across the rim over its length along a radius
     studs: int = 3                  # small studs in each gap between two hollows
     platter_finish: str = ""        # the platter's top, one of face_art.PLATTERS: vinyl unless it says
+    platter_light: tuple = ()       # its greys clockwise from the top, where it is not the finish's own even one
+    collar: int = 0                 # the grey of the collar round it, where it is not the usual one
     hub: float = 0.0                # a black disc in the platter's middle, a share of the radius
     hub_ring: bool = False          # a silver ring round it
     hub_dots: tuple = ()            # a ring of dots printed on it, its inner and outer share of the radius
@@ -525,21 +542,25 @@ class Control:
 
     @property
     def circle(self):
-        return self.at if self.shape not in (Shape.RECT, Shape.FADER) else None
+        return self.at if self.shape not in (Shape.RECT, Shape.FADER, Shape.STRIP) else None
 
     def hit(self, x, y):
         if self.shape == Shape.FADER:
             along, across, length = self._on_line(x, y)
             reach = self.cap[0] / 2
             return across <= reach and -reach <= along <= length + reach
-        if self.shape == Shape.RECT:
+        if self.shape in (Shape.RECT, Shape.STRIP):
             x0, y0, x1, y1 = self.at
             return x0 <= x <= x1 and y0 <= y <= y1
         cx, cy, r = self.at
         return (x - cx) ** 2 + (y - cy) ** 2 <= r * r
 
     def share(self, x, y):
-        """A fader's or slide switch's share of its travel at (x, y), 0 to 1."""
+        """A fader's or slide switch's share of its travel at (x, y), 0 to 1, or
+        how far up a touch strip that is."""
+        if self.shape == Shape.STRIP:
+            _, top, _, foot = self.at
+            return min(1.0, max(0.0, (foot - y) / (foot - top)))
         if self.shape == Shape.RECT:
             x0, y0, x1, y1 = self.at
             along = (x - x0) / (x1 - x0) if x1 - x0 > y1 - y0 else (y - y0) / (y1 - y0)
@@ -622,7 +643,8 @@ class Console:
     strips: list = ()
     deck_screens: list = ()         # DeckScreen
     name: tuple | None = None       # x, y, size
-    font: str = ""                  # "narrow": the condensed cut, "bold": all bold, "plain": no letter spacing
+    font: str = ""                  # "narrow": the condensed cut, "bold": all bold, "plain": no letter spacing,
+                                    # "heros": TeX Gyre Heros
     ink: tuple = ()                 # the print's colour, where it is not the NXS2's
     light: tuple = ()               # where the plates' light falls from, and its reach
     deck_label: tuple | None = None # a one-deck look's: x, y, size of the deck's number
@@ -631,6 +653,7 @@ class Console:
     shapes: list = ()               # plates that are not boxes: polygon, material
     cuts: list = ()                 # polygons of the background cut out of the plates: a sloping side
     rails: list = ()                # rounded front edges, four corners each
+    arrows: list = ()               # polygons in the print's ink: the arrowheads of the arcs among the rules
     tint: tuple = ()                # the colour the chassis is moulded in, where it is not black
 
     @property
@@ -700,6 +723,7 @@ def _control(c):
                    rim=c.get("rim", 0.0), dome=c.get("dome", Control.dome),
                    dome_aspect=c.get("dome_aspect", Control.dome_aspect), studs=c.get("studs", Control.studs),
                    platter_finish=c.get("platter_finish", ""),
+                   platter_light=tuple(c.get("platter_light", ())), collar=c.get("collar", 0),
                    hub=c.get("hub", 0.0), hub_ring=c.get("hub_ring", False),
                    hub_dots=tuple(c.get("hub_dots", ())), hub_segments=tuple(c.get("hub_segments", ())),
                    gap=c.get("gap", 0.0), groove=c.get("groove", 0.0),
@@ -737,11 +761,28 @@ def _arc(cx, cy, r, start, end):
     return [(cx + r * math.sin(a), cy - r * math.cos(a)) for a in turns]
 
 
+def _neck(r, start, end, length):
+    """Where on an arc of radius r an arrowhead `length` long that ends it begins."""
+    return end + math.copysign(math.degrees(length / r), start - end)
+
+
 def _rule(r):
     if isinstance(r, dict):
-        line = r["line"] if "line" in r else _arc(*r.get("arc") or (*r["circle"], 0, 360))
+        if "arrow" in r:
+            cx, cy, radius, start, end = r["arc"]
+            line = _arc(cx, cy, radius, start, _neck(radius, start, end, r["arrow"]))
+        else:
+            line = r["line"] if "line" in r else _arc(*r.get("arc") or (*r["circle"], 0, 360))
         return [_units(pt) for pt in line], r["width"] * UNITS_PER_MM
     return [_units(pt) for pt in r], 1
+
+
+def _arrowhead(cx, cy, r, start, end, length):
+    """The half arrowhead that ends an arc: its inner side follows the arc to
+    the tip, its barb stands out from it."""
+    neck = _neck(r, start, end, length)
+    barb = _arc(cx, cy, r + length * 0.17, neck + (neck - end) * 0.1, neck)[0]
+    return [_units(pt) for pt in (barb, *_arc(cx, cy, r - length * 0.02, neck, end))]
 
 
 def _name_or_rgb(c):
@@ -768,7 +809,7 @@ def _word(t, size=7.5):
 
 def extent(c):
     """The box a control covers on the panel (a fader's: its line)."""
-    if c.shape in (Shape.RECT, Shape.FADER):
+    if c.shape in (Shape.RECT, Shape.FADER, Shape.STRIP):
         x0, y0, x1, y1 = c.at
         return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
     cx, cy, r = c.at
@@ -792,6 +833,7 @@ def _load_console(d):
         plates=[_plate(p) for p in d.get("plates", [])],
         printed=[_units(t[:2]) + (t[2], t[3], t[4] if len(t) > 4 else "") for t in d.get("print", [])],
         rules=[_rule(r) for r in d.get("rules", [])],
+        arrows=[_arrowhead(*r["arc"], r["arrow"]) for r in d.get("rules", []) if isinstance(r, dict) and "arrow" in r],
         bezel=_units(d["bezel"]) if isinstance(d.get("bezel"), list) else d.get("bezel", 4) * UNITS_PER_MM, glass=d.get("glass", False), glare=d.get("glare", True),
         undimmed=d.get("undimmed", False),
         sections=[(_units(s["box"]), s.get("title", ""), s.get("size", 7), s.get("kind", "outline"))

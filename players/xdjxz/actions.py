@@ -14,8 +14,8 @@ Every bit is one the player's own parsers turn into a key code (v1.26
 addresses): EupRxDataCheck::checkDeckData 0x2baaf8, MixerCpuCom::disassemble
 0x25d7f4 and JogCpuCom::disassemble 0x258cf8. A key's name is the one the
 player's debug console gives its code (allinone_debug::button 0x1b848); where
-the console has no name for a code, the name is inferred from the keys left
-over on the panel and the action is a GUESS.
+the console has no name for a code, KeyInput::keyCodeAsText 0x2ed794 has one,
+or the name is inferred from the keys left over on the panel.
 
 The mixer itself (faders, EQs, COLOR, the effects, headphones and mics) runs
 on the mixer CPU, which does not report those controls to the player. The
@@ -31,7 +31,7 @@ sends nothing.
 import json
 import os
 
-from cdj_actions import (CONFIRMED, DECODED, GUESS, TWO_DECK_KEYS, UNBOUND, Action, FrameByte, FrameEncoder,
+from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, UNBOUND, Action, FrameByte, FrameEncoder,
                          FrameField, FrameJog, FrameKey, FrameSlider, frame_bits, resolver)
 
 KEYS = TWO_DECK_KEYS
@@ -67,20 +67,23 @@ ACTIONS = {a.name: a for a in [
     # left deck's, USB 2's on the right's, by the panel's order.
     *frame_bits("e0x09", [("scan_fwd", _D), ("scan_rev", _D), ("track_fwd", _D), ("track_rev", _D),
                           ("usb_stop", _D)]),
-    # Bit 7 (code 0x4109) has no console name; TEMPO RESET is left over.
+    # Bit 7 (code 0x4109) has no console name; KeyInput::keyCodeAsText (0x2ed794)
+    # calls it TempoReset.
     *frame_bits("e0x0a", [("reloop_exit", _D), ("slip_mode", _D), ("direction_rev", _D),
                           ("jog_mode", _D), ("master", _D), ("sync", _D), ("master_tempo", _D),
-                          ("tempo_reset", GUESS)]),
+                          ("tempo_reset", _D)]),
     # Bit 2 (code 0x4118) has no console name; 4/8 BEAT is left over.
-    *frame_bits("e0x0b", [("loop_in", _D), ("loop_out", _D), ("four_beat_loop", GUESS),
+    *frame_bits("e0x0b", [("loop_in", _D), ("loop_out", _D), ("four_beat_loop", CONFIRMED),
                           ("tempo_range", _D), ("call_fwd", _D), ("call_rev", _D),
                           ("memory", _D), ("delete", _D)]),
     TempoSlider("tempo", "e0x00", _D),
+    # VINYL SPEED ADJUST, TouchReleaseKnob (code 0x4123): 10 bits, little-endian.
+    FrameSlider("vinyl_speed_adjust", "e0x02", _D),
     # The common bytes after the deck blocks, a whole byte each
     # (EupRxDataCheck::checkOtherData 0x2ba898): 0x1a is TRACK MARK (code
-    # 0x402); 0x1b's code 0x401 has no console name, MASTER REC is left over.
+    # 0x402); 0x1b is MASTER REC (code 0x401, USB REC in keyCodeAsText).
     FrameKey("track_mark", "e0x1a", 0x01, _D),
-    FrameKey("master_rec", "e0x1b", 0x01, GUESS),
+    FrameKey("master_rec", "e0x1b", 0x01, _D),
 
     # 0x13 bit 5 (code 0x205) has no console name: ui::BrowseUiIfDpl::onKey
     # 0x2a9a44 gives it the key kind of UiKey_Link, which opens the linked
@@ -99,7 +102,7 @@ ACTIONS = {a.name: a for a in [
     FrameKey("play_pause", "j0x07", 0x01, CONFIRMED),
     FrameKey("cue", "j0x06", 0x01, _D),
     FrameKey("jog_touch", *JOG["touch"], _D),
-    FrameJog("jog", GUESS, **JOG),
+    FrameJog("jog", CONFIRMED, **JOG),
 ]}
 
 class Unplaced(Action):
@@ -155,23 +158,19 @@ ACTIONS.update(mixer_actions(MIXER))
 
 # The deck front-panel lamps go to the EUP MCU in 0x34-byte blocks, one per
 # deck, at the start of the 0x74-byte EUP TX frame, deck 2's block 0x34 bytes
-# on (EupMiconTx::formatDeck 0x26bd70, getDataFormatSize 0x26ca28). The
-# stand-in relays each block back as the deck's `pnl` state with the panel
-# row's lamps= arg, so LAMPS offsets are from the block start.
-#
-# The block:
+# on (EupMiconTx::formatDeck 0x26bd70, getDataFormatSize 0x26ca28). PLAY, CUE
+# and the LOOP keys go to each deck's jog CPU, and the browse and source keys'
+# are on GPIO pins. The stand-in relays them all as the deck's `pnl` state (the
+# first subucom row's lamps=):
 #   +0x00..0x2f   twelve full-colour LEDs, 4 bytes each (setFullColorLed
-#                 0x26caf8): a flag byte, whose bit 0 is set while the LED is
-#                 dark, then three colour bytes (B, G, R), dim but not zero when
-#                 dark. In order: the four pad-mode LEDs (HOT CUE, BEAT LOOP,
-#                 SLIP LOOP, BEAT JUMP, as each key lit its own on the VM) then
-#                 pads 1-8.
-#   +0x30 bit 0   a USB LED (from ui::s_usb_led_sts, per deck).
-#   +0x32         single-bit deck status LEDs. Bound below are those a key
-#                 press on the VM lit within a second of it; bit 4 came on 4 s
-#                 after SYNC with no track loaded (MASTER, by the timing) and
-#                 the MASTER key alone lit nothing, so it is left unbound. PLAY
-#                 and CUE are on the jog assembly, driven on the jog-CPU frame.
+#                 0x26caf8, RGB_LAMPS below), a flag byte, whose bit 0 is set
+#                 while the LED is dark, then three colour bytes (B, G, R), dim
+#                 but not zero when dark
+#   +0x30 bit 0   a USB LED (from ui::s_usb_led_sts, per deck)
+#   +0x32         single-bit deck status LEDs
+#   +0x34         frame byte 0x6b, MASTER REC
+#   +0x35 +0x36   bytes 4 and 5 of the frame to the deck's jog CPU
+#   +0x37         the GPIO pins, a byte each
 #
 # role -> (byte, mask) in the block, as midi/leds.py lamp_lit reads it; the
 # pad-mode LEDs by their dark flag, a negative mask.
@@ -185,7 +184,43 @@ LAMPS = {
     "jog_mode": (0x32, 0x08),
     "sync": (0x32, 0x20),
     "master_tempo": (0x32, 0x40),
+    "reloop": (0x32, 0x01),
+    "direction_rev": (0x32, 0x04),
+    "master": (0x32, 0x10),
+    "tempo_reset": (0x32, 0x80),
+    "master_rec": (0x34, 0x01),
+    "play": (0x36, 0x01),
+    "cue": (0x36, 0x02),
+    "loop_in": (0x36, 0x04),
+    "loop_out": (0x36, 0x08),
+    **{key: (0x37 + i, 0x01) for i, key in enumerate((
+        "rekordbox", "link", "usb1", "usb2", "browse", "taglist", "info", "menu_utility", "quantize",
+        "load_1", "load_2"))},
 }
+
+# The full-colour LEDs, 4 bytes each: the pad-mode keys, then the pads.
+RGB_LAMPS = {key: 4 * i for i, key in enumerate((
+    "pad_mode_hot_cue", "pad_mode_beat_loop", "pad_mode_slip_loop", "pad_mode_beat_jump",
+    *(f"pad_{i}" for i in range(1, 9))))}
+
+# The duties that make white, in the frame's order: blue, green, red. An LED
+# of one colour alone goes over them.
+WHITE = (0x21, 0x1e, 0x15)
+DIM = 64                                # the brightest a dim one is shown
+
+
+def pad_rgb(frame, off):
+    """The (r, g, b) of the full-colour LED at block offset `off`: a flag, set
+    while the LED is dim or dark, then its blue, green and red duties. The
+    pad-mode keys' dim duties are a fifth of the lit ones; a dim pad's red and
+    green keep theirs, so they are taken down here."""
+    if off + 4 > len(frame):
+        return 0, 0, 0
+    flag, *duties = frame[off:off + 4]
+    b, g, r = (min(255, duty * 255 // white) for duty, white in zip(duties, WHITE))
+    if flag & 1 and max(r, g) > DIM:
+        r, g = r // 5, g // 5
+    return r, g, b
 
 # The mixer's lamps, by the role a face control names in its `lamp`: (byte,
 # mask) in the lamp block the mixer MCU sends, as the layout places them. A

@@ -2,6 +2,7 @@
 """app/ faces for the older players: the face file against the board's key
 table, and the window drawn off screen with the mouse driven by posted events."""
 import dataclasses
+import json
 import math
 import os
 import re
@@ -844,11 +845,8 @@ def test_every_console_control_is_inside_it_and_names_an_action_of_its_player(mo
     assert profiles.load(model).app_face == model
     w, h = face.size
     for c in face.controls:
-        if c.shape in (FACE.Shape.FADER, FACE.Shape.RECT):
-            x0, y0, x1, y1 = c.at
-        else:
-            x0, y0, x1, y1 = c.at[0] - c.at[2], c.at[1] - c.at[2], c.at[0] + c.at[2], c.at[1] + c.at[2]
-        assert 0 <= min(x0, x1) and max(x0, x1) <= w and 0 <= min(y0, y1) and max(y0, y1) <= h, c.name
+        x0, y0, x1, y1 = FACE.extent(c)
+        assert 0 <= x0 and x1 <= w and 0 <= y0 and y1 <= h, c.name
         assert player.resolve(c.action), c.name
         # A lamp the player names but has no byte for yet reads dark.
         assert not c.lamp or c.lamp in player.LAMPS or c.lamp in getattr(player, "MIXER_LAMP_ROLES", ()), c.name
@@ -1789,6 +1787,27 @@ def test_the_samplers_picture_fills_their_glass(model):
     assert (x1 - x0) / (y1 - y0) == pytest.approx(1.82, abs=0.03)
 
 
+@pytest.mark.parametrize("model, tag", [("djs1000", "djs1"), ("tsp16", "tsp1")])
+def test_a_finger_on_the_touch_strip_goes_where_the_mouse_does_until_it_is_let_go(model, tag, tmp_path, monkeypatch):
+    a = make_console(model, tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        strip = control(view, "touch_strip 1")
+        x0, top, x1, foot = strip.at
+        x = (x0 + x1) / 2 * view.scale
+        for _ in range(2):          # a second tap at the same place is a touch as the first
+            view.down((x, (foot - 10) * view.scale))
+            view.drag((x, top * view.scale))
+            view.drag((x, (top - 40) * view.scale))
+            view.up((x, top * view.scale))
+        low = "r0x00:5:w8"
+        assert view.sent == [f"{tag} {d}" for d in (low, "r0x01:0x80:hold", "r0x00:127:w8", "r0x01:0x80:rel")] * 2
+        view.wheel((x, (top + foot) / 2 * view.scale), 1)
+        assert len(view.sent) == 8 and strip.name not in view.layers
+    finally:
+        a.close()
+
+
 def test_a_backlit_legend_and_a_pads_whole_face_light():
     from face_art import ConsoleArt
 
@@ -1803,3 +1822,80 @@ def test_a_backlit_legend_and_a_pads_whole_face_light():
     middle = dark.width // 2, dark.height // 2
     assert max(dark.getpixel(middle)[:3]) < 90
     assert red.getpixel(middle)[0] > 240
+
+# What is printed round each rotary selector, by its stops from the first.
+_EFFECTS = "DELAY,ECHO,PING PONG,SPIRAL,REVERB,TRANS,FILTER,FLANGER,PHASER,PITCH,SLIP ROLL,ROLL,VINYL BRAKE,HELIX"
+_RX_EFFECTS = "DELAY,ECHO,SPIRAL,REVERB,TRANS,FLANGER,PITCH,ROLL"
+SELECTOR_STOPS = {
+    "xdjaz": ["DELAY,ECHO,PING PONG,SPIRAL,HELIX,REVERB,FLANGER,PHASER,FILTER,TRIPLET FILTER,TRANS,ROLL,TRIPLET ROLL,MOBIUS"],
+    "xdjxz": [_EFFECTS, "A,B,MIC 1,MIC 2,MIC 1/2,AUX,3,1,2,4,MASTER"],
+    "xdjrx": [_RX_EFFECTS, "1,2,MIC,CF.1,CF.2,MASTER"],
+    "xdjrx2": [_RX_EFFECTS, "B,A,MIC,AUX,1,2,MASTER"],
+    "xdjrx3": [_EFFECTS, "A,B,MIC,AUX,1,2,MASTER"],
+}
+
+
+def _bearing(x, y):
+    return math.degrees(math.atan2(x, -y))
+
+
+def test_a_selector_points_at_the_name_of_each_of_its_stops():
+    found = {}
+    for model in FACE.consoles():
+        face = FACE.load(model)
+        for c in (*face.controls, *face.parts):
+            if c.kind == "selector":
+                found.setdefault(model, []).append((face, c))
+    assert {model: len(knobs) for model, knobs in found.items()} == {m: len(s) for m, s in SELECTOR_STOPS.items()}
+    for model, knobs in found.items():
+        for (face, c), names in zip(knobs, SELECTOR_STOPS[model]):
+            names = names.split(",")
+            cx, cy, r = c.at
+            assert c.positions == len(names), model
+            # The bearing of the point of each name nearest to the knob.
+            at = {}
+            for x, y, text, size, _style in face.printed:
+                w, h = len(text) * size * 0.3, size * 0.35
+                near = [min(max(0, v - half), v + half) for v, half in ((x - cx, w), (y - cy, h))]
+                if text in names and math.hypot(*near) < r * 2.6 and math.hypot(*near) < at.get(text, (r * 9,))[0]:
+                    at[text] = math.hypot(*near), _bearing(*near)
+            assert set(at) == set(names), model
+            for k, name in enumerate(names):
+                points = c.sweep[0] + (c.sweep[1] - c.sweep[0]) * k / (len(names) - 1)
+                off = {n: abs((b - points + 180) % 360 - 180) for n, (_, b) in at.items()}
+                assert min(off, key=off.get) == name and off[name] < 14, (model, name, off)
+
+
+def test_a_jogs_rev_and_fwd_arcs_go_round_the_jog():
+    for model in FACE.consoles():
+        with open(os.path.join(FACE.PLAYERS, model, "face.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        turned = [c.get("jog") or c.get("encoder") for c in data["controls"]]
+        centres = {tuple(t[:2]) for t in turned if t}
+        arcs = [r["arc"] for r in data.get("rules", ()) if isinstance(r, dict) and "arrow" in r]
+        assert all(tuple(arc[:2]) in centres for arc in arcs), model
+
+
+def test_a_console_meter_follows_the_bits_the_player_lights():
+    from players.xdjrx2 import actions as rx2
+    from relay_link import DeckState
+
+    state = DeckState()
+    state.seen, state.pnl = time.monotonic(), bytes(4) + bytes([0x7F, 0x00, 0xFF, 0x0F])
+    assert state.meter("channel", rx2.METERS) == pytest.approx(7 / 12)
+    assert state.meter("master", rx2.METERS) == 1.0
+    state.seen = float("-inf")
+    assert state.meter("master", rx2.METERS) == 0.0
+
+
+def test_the_opus_quads_mixer_rests_where_its_idle_frame_puts_it():
+    from linux import image
+
+    frame = bytes.fromhex(image.frame_hex(image.family_dir("rk3399-pdj") + "/frames/opusmixer.hex"))
+    face = FACE.load("opusquad")
+    drawn = {tuple(round(v / FACE.UNITS_PER_MM, 1) for v in c.at[:2]): c.rest for c in (*face.controls, *face.parts)
+             if c.shape == FACE.Shape.KNOB or c.shape == FACE.Shape.FADER}
+    # Zone, booth, master, beat FX level, then the faders of channels 1 to 4.
+    for at, byte in (((56.4, 111.0), 0x44), ((56.3, 146.2), 0x3D), ((562.2, 193.3), 0x3B), ((562.2, 417.3), 0x3F),
+                     ((443.3, 410.3), 0x49), ((482.3, 410.3), 0x4A), ((404.3, 410.3), 0x4B), ((521.3, 410.3), 0x4D)):
+        assert drawn[at] == pytest.approx(frame[byte] / 255, abs=0.01), at

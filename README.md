@@ -119,16 +119,17 @@ shares no tracks yet.
 
 The **OMNIS-DUO** loads and plays both decks, and its faders, EQ, filters,
 crossfader and master act on the sound. It needs a computer with power to spare
-to keep up with real time while both decks play. Its jog wheels, lamps and level
-meters are in the virtual deck but untried, and the headphones, booth output,
-microphones and Bluetooth have no working controls there yet.
+to keep up with real time while both decks play. Its jog wheels, lamps, level
+meters and the headphones, booth, microphone and Bluetooth controls are in the
+virtual deck but untried.
 
 The **TORAIZ SP-16** is a sampler: it loads samples from the stick, plays them
 from its pads, records and plays patterns, and its touch screen works. The
 virtual deck has its pads, PLAY, REC, the rotary selector and the six knobs under
 the screen; the other keys, the step keys, the DRIVE, MAIN OUT and HIGH PASS
-CUTOFF knobs and the lamps are there too but untried. LOW PASS CUTOFF, RESONANCE
-and the touch strip do nothing yet.
+CUTOFF knobs, the touch strip and the lamps are there too but untried. LOW PASS
+CUTOFF and RESONANCE do nothing: on the unit they work on the analogue circuit,
+and the player never reads them.
 
 <!-- feature-matrix:start -->
 <details>
@@ -182,9 +183,9 @@ and the touch strip do nothing yet.
 
 ## Nothing from Pioneer DJ is included
 
-> **This repository distributes no firmware, no ROM or flash images, no fonts,
-> no artwork files and no manuals or schematics.** Everything here was written
-> for this project. To run it you supply your own copy of the public
+> **This repository distributes no firmware, no ROM or flash images, no fonts or
+> artwork files of theirs and no manuals or schematics.** What was not written for
+> this project is free software, named under [Licence](#licence). To run it you supply your own copy of the public
 > firmware update file for the player, which the setup unpacks on your machine, into a folder
 > that is never committed.
 >
@@ -284,10 +285,13 @@ The pages describe the CDJ-2000NXS2 unless they say otherwise.
 - [Using the deck](docs/using-the-deck.md): the keyboard, the virtual deck app
   and its web page, service mode
 - [MIDI controllers](midi/README.md): using a controller, learning a new one,
-  the DJ-202 mapping and its LEDs, the deck's own USB-MIDI port
+  the DJ-202 mapping and its LEDs, the deck's own USB-MIDI port, and
+  [layouts for the DDJ-FLX4 and DDJ-400](midi/pioneer-ddj.md), not tried on the
+  units yet
 - [Pro DJ Link](docs/pro-dj-link.md): two decks, and rekordbox and Ableton Live
   on this PC
-- [Club check](docs/club-check.md): will your USB stick load and play on the club's players
+- [Club check](docs/club-check.md): will your USB stick load and play on the club's players, and a
+  quick look at the stick that needs no firmware
 - [Mods](docs/mods.md): what each one does, patching and checking a real
   firmware update, adding a mod
 - [HID mode](docs/hid-mode.md): the deck as a HID controller over its USB-B port
@@ -315,6 +319,8 @@ full text is in [`LICENSE`](LICENSE), and each file carries an
   MAIN emulator, so a binary built from this tree is distributed under
   GPL-3.0-or-later terms.
 - `hw/dj/boards/nxs2/standin/minimp3.h` is minimp3, released into the public domain (CC0).
+- `app/fonts/` holds TeX Gyre Heros, under the [GUST Font License](app/fonts/GUST-FONT-LICENSE.txt).
+- The numbers in `midi/controllers/pioneer-ddj-*.json` are from Mixxx's mappings, GPL-2.0-or-later.
 
 QEMU itself is GPL-2.0-or-later overall, with a few GPL-2.0-only files; if you
 distribute a binary, check how those parts combine with GPL-3.0. This note
@@ -327,7 +333,8 @@ describes the files' licences; it is not legal advice.
 [QEMU](https://www.qemu.org/), which this machine plugs into; GNU binutils, for
 the TI C6x opcode tables; [minimp3](https://github.com/lieff/minimp3);
 [baken](https://github.com/M-Igashi/baken) (MIT), which writes the USB export
-for the folder-of-music setup step.
+for the folder-of-music setup step; [Mixxx](https://mixxx.org), whose mappings the
+DDJ-FLX4 and DDJ-400 layouts are [made from](midi/pioneer-ddj.md#where-the-numbers-come-from).
 
 ## Repository layout
 

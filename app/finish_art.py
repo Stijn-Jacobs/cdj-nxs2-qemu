@@ -99,6 +99,40 @@ class Finishes:
             p.circle(cx, cy, top * 0.9, fill=(24, 24, 24) if down else (37, 37, 37))
         self._legend(p, key, cx, cy, lit)
 
+    def _k_moat(self, p, key, lit, down):
+        """A round dark key deep in a wide black collar, a thin ring of light
+        round it and its legend in the same light."""
+        cx, cy, r = key.circle
+        self._gap_ring(p, cx, cy, r)
+        cap = r * 0.79
+        if lit:
+            p.glow((cx - cap, cy - cap, cx + cap, cy + cap), lambda d, c: d.ellipse(p.c(cx, cy, cap), outline=c, width=p.w(3)),
+                   key.color, 1.8, 0.6)
+        p.circle(cx, cy, cap, fill=ART._mix(key.color, (255, 255, 255), 0.12) if lit else ART._dim(key.color, 0.4))
+        p.circle(cx, cy, cap - max(1.2, r * 0.06), fill=(14, 14, 14) if down else (7, 7, 8))
+        self._legend(p, key, cx, cy, lit)
+
+    @staticmethod
+    def _gap_ring(p, cx, cy, r):
+        """The black gap round a round key, its far edge catching the light."""
+        p.gradient((cx - r - 0.9, cy - r - 0.9, cx + r + 0.9, cy + r + 0.9), (16, 16, 17), (104, 105, 108), ellipse=True)
+        p.circle(cx, cy, r, fill=(2, 2, 3))
+
+    def _k_bead(self, p, key, lit, down):
+        """A small glossy key in a black gap, the light a crescent along its
+        upper left; `top` the colour of that light. Its LED is in its middle."""
+        cx, cy, r = key.circle
+        self._gap_ring(p, cx, cy, r)
+        cap = r * 0.86
+        shine = key.top or (112, 113, 116)
+        p.gradient((cx - cap, cy - cap, cx + cap, cy + cap), ART._dim(shine, 0.5) if down else shine, (12, 12, 13),
+                   ellipse=True)
+        p.glow((cx - cap, cy - cap, cx + cap, cy + cap), lambda d, c: d.ellipse(
+            p.c(cx + cap * 0.14, cy + cap * 0.16, cap * 0.8), fill=c), (9, 9, 10), cap * 0.1, 1.0, over=True)
+        if key.dot:
+            self._led(p, cx, cy, max(2.2, r * 0.32), key.dot, lit)
+        self._legend(p, key, cx, cy, lit)
+
     def _k_collar(self, p, key, lit, down):
         """The black collar round a key that is drawn over it: no key itself."""
         cx, cy, r = key.circle
@@ -244,14 +278,14 @@ class Finishes:
 
     COPPER = (232, 158, 120)
 
-    def _copper(self, p, r, lobes, spin, y=0):
+    def _copper(self, p, r, lobes, spin):
         def fill(w, h):
             grey = ART._conic(lobes, spin, (0, 0, 0)).resize((w, h), ART.Image.BICUBIC).convert("L")
             # Its lights go to a pale gold, its shadows to a red brown.
             light, dark = ART._mix(self.COPPER, (255, 240, 214), 0.55), ART._mix(self.COPPER, (40, 14, 6), 0.6)
             curves = [grey.point(lambda v, a=a, b=b: int(a + (b - a) * v / 255)) for a, b in zip(dark, light)]
             return ART.Image.merge("RGB", curves).convert("RGBA")
-        p._paste(fill, (-r, y - r, r, y + r), ellipse=True)
+        p._paste(fill, (-r, -r, r, r), ellipse=True)
 
     TEETH = 72
 
@@ -264,21 +298,21 @@ class Finishes:
         p = self._cast(r)
         teeth = [math.radians(i * 360 / self.TEETH + turn) for i in range(self.TEETH)]
         if kind in ("copper", "tall copper"):
-            # A tall one shows its side above its top.
-            low, collar, top = (r * 0.1, 0.84, 0.77) if kind == "tall copper" else (0, 0.93, 0.62)
+            # A tall one is upright down to its top, seen from straight above.
+            collar, top = (0.84, 0.77) if kind == "tall copper" else (0.93, 0.62)
             p.circle(0, 0, r, fill=(70, 42, 30))
             self._copper(p, r - 0.4, 2, -30)
             for b in teeth:
                 p.line([(r * d * math.cos(b), r * d * math.sin(b)) for d in (collar + 0.02, 1.0)], (128, 78, 56), r * 0.02)
-            self._copper(p, r * collar, 1, -50, low)
-            if low == 0:
+            self._copper(p, r * collar, 1, -50)
+            if kind == "copper":
                 # The slope down to its top, turned the other way to the light.
                 self._copper(p, r * 0.8, 1, 130)
             top *= r
-            p.circle(0, low, top + 0.8, fill=(96, 58, 40))
-            p.circle(0, low, top, fill=(8, 8, 8))
-            p.gradient((-top + 1, low - top + 1, top - 1, low + top - 1), (10, 10, 10), (72, 72, 72), ellipse=True)
-            p.circle(0, low, top * 0.82, fill=(26, 26, 26) if down else (37, 37, 37))
+            p.circle(0, 0, top + 0.8, fill=(96, 58, 40))
+            p.circle(0, 0, top, fill=(8, 8, 8))
+            p.gradient((-top + 1, -top + 1, top - 1, top - 1), (10, 10, 10), (72, 72, 72), ellipse=True)
+            p.circle(0, 0, top * 0.82, fill=(26, 26, 26) if down else (37, 37, 37))
         else:
             p.circle(0, 0, r, fill=(20, 20, 20))
             for b in teeth:

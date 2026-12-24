@@ -59,3 +59,13 @@ def test_setup_builds_the_mixers_module_unless_told_to_skip(skip, build, why, tm
     out = capsys.readouterr().out
     assert built == ([] if why else ["xdjxz"])
     assert ("skipped (%s)" % why if why else "installed ~/c14gen/curated-xdjxz-mixer/m.so") in out
+
+
+def test_setup_builds_the_emulator_of_the_mixers_mcu_when_it_runs(monkeypatch):
+    monkeypatch.setattr(setup.host, "is_windows", lambda: False)
+    s = setup.Setup(setup.parse_args(["--yes"]))
+    s.model = model.load("xdjxz")
+    monkeypatch.delenv("CDJ_MIXER_DSP", raising=False)
+    assert s.build_phases() == ["vm", "linux"]
+    monkeypatch.setenv("CDJ_MIXER_DSP", "1")
+    assert s.build_phases() == ["vm", "linux", "display"]

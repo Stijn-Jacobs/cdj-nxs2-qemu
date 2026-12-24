@@ -155,10 +155,16 @@ def test_a_selector_the_mixer_is_sent_as_a_code_writes_the_code_of_each_stop():
     assert ch_codes == [n ^ n >> 1 for n in range(3, 14)]
 
 
-def test_beat_fx_time_counts_big_endian_and_auto_tap_is_the_firmwares_tap_key():
+def test_beat_fx_time_counts_big_endian():
     assert xz.resolve("beat_fx_time").datagram(2) == "x0x48:2:add16be"
-    assert xz.resolve("beat_fx_auto_tap").hold_datagram() == "x0x51:0x10:hold"
-    assert xz.resolve("beat_fx_auto_tap").release_datagram() == "x0x51:0x10:rel"
+
+
+def test_tap_and_auto_tap_are_the_keys_the_players_key_test_names():
+    # The table KeyTestMode (0x2dd248) fills: mixer key 0x11 "Tap", 0x0B "Auto/Tap".
+    assert xz.resolve("beat_fx_tap").hold_datagram() == "x0x51:0x10:hold"
+    assert xz.resolve("beat_fx_tap").release_datagram() == "x0x51:0x10:rel"
+    assert xz.resolve("beat_fx_auto_tap").hold_datagram() == "x0x50:0x04:hold"
+    assert xz.resolve("vinyl_speed_adjust").at(1.0) == "e0x02:1023:w10"
 
 
 def test_a_big_endian_encoder_differs_from_a_little_endian_one_only_in_its_op():
@@ -183,3 +189,9 @@ def test_the_faders_and_the_browse_counter_sit_where_the_mixer_panel_reads_its_o
         ("crossfader", "adc.0"), ("ch1_fader", "adc.1"), ("ch2_fader", "adc.2"), ("ch3_fader", "adc.3"),
         ("ch4_fader", "adc.4")]
     assert xz.resolve("ch2_fader").at(1.0) == "x0x26:255:w8"
+
+
+def test_nothing_on_the_face_is_a_guess():
+    assert xz.resolve("tempo_reset").hold_datagram() == "e0x0a:0x80:hold"
+    assert xz.resolve("master_rec").hold_datagram() == "e0x1b:0x01:hold"
+    assert not [a.name for a in xz.ACTIONS.values() if a.status == ca.GUESS]

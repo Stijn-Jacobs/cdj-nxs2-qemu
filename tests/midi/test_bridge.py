@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """midi/bridge.py: MIDI message -> datagram, with a fake relay and no device."""
+from types import SimpleNamespace
+
 import pytest
 
 mido = pytest.importorskip("mido")
@@ -190,3 +192,38 @@ def test_relay_dry_run_never_connects():
     assert r.connect()
     r.send("show1", "0x10:2:0:hold")
     assert r.sock is None and r.lines() == []
+
+
+def test_a_control_without_a_port_answers_on_any(capsys):
+    anywhere = {k: v for k, v in control("note", 0, 1, "button").items() if k != "port"}
+    capture = {"controls": {"cue": anywhere, "play": control("note", 0, 2, "button")}}
+    mapping = {"decks": {"cdjA": "show1"}, "bindings": {"cue": {"action": "cue", "deck": "cdjA"},
+                                                         "play": {"action": "play_pause", "deck": "cdjA"}}}
+    relay = FakeRelay()
+    b = bridge.Bridge(capture, mapping, relay, 150, False)
+    for note in (1, 2):
+        b.handle("Some port 4", mido.Message("note_on", channel=0, note=note, velocity=127))
+    assert relay.sent == [("show1", "0x10:2:0:hold")]
+
+
+@pytest.mark.parametrize("profile, options, nominal, pulses", [
+    ({}, (None, None), 160, 48),
+    ({"jog_ticks_per_turn": 720}, (None, None), 400, 19),
+    ({"jog_ticks_per_turn": 720}, (200.0, 5), 200, 5),
+])
+def test_a_platters_ticks_are_the_profiles_unless_told(profile, options, nominal, pulses):
+    args = SimpleNamespace(jog_nominal=options[0], jog_pulses=options[1])
+    got = bridge.platter_args(profile, args)
+    assert got["nominal_tps"] == pytest.approx(nominal) and got["pulses_per_tick"] == pulses
+
+
+@pytest.mark.parametrize("repeat, times", [(None, 1), (200, 3)])
+def test_the_units_sysex_is_sent_once_or_again_and_again(repeat, times):
+    sent = []
+    spec = {"hello": "F0 00 40 05 F7"}
+    if repeat:
+        spec["repeat_ms"] = repeat
+    s = bridge.SysEx(spec, SimpleNamespace(send=sent.append))
+    for now in (100.0, 100.1, 100.21, 100.3, 100.42):
+        s.tick(now)
+    assert [m.bytes() for m in sent] == [[0xF0, 0x00, 0x40, 0x05, 0xF7]] * times

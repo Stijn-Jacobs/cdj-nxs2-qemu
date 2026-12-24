@@ -148,7 +148,7 @@
     {
       "name": "jog back",
       "jog": -6,
-      "jog_s": 1,
+      "jog_s": 4,
       "expect": [
         "back"
       ],

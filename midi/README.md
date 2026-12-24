@@ -3,8 +3,10 @@
 Any MIDI controller can play the emulated decks. The bridge knows nothing about
 a particular unit: a controller is a **profile** (what the hardware sends) plus
 a **mapping** (which CDJ key each control presses), both plain JSON. The
-Roland DJ-202 ships with both and is the reference; another controller is two
-commands away (see *Adding your controller*).
+Roland DJ-202 ships with both and is the reference; the
+[Pioneer DJ DDJ-FLX4 and DDJ-400](pioneer-ddj.md) have both but were not tried on
+the units yet; another controller is two commands away (see *Adding your
+controller*).
 
 The path has three pieces, and each knows only its own half of the problem:
 
@@ -38,8 +40,14 @@ with the decks and, when a controller is configured, the bridge too.
 | `players/<model>/actions.py` | a Linux player's actions (`ACTIONS`) and lamps (`LAMPS`), as fields of its sub-MCU frames; a mapping whose `"model"` is `<model>` uses it (`players/xdjaz/actions.py`: the XDJ-AZ) | the player's own frame parsers |
 
 Re-learning a controller rewrites its profile and the mapping keeps working.
-No published MIDI chart is transcribed anywhere: the numbers come from the
-hardware in front of you.
+The numbers come from the hardware in front of you, not from a published chart.
+The exceptions are the two DDJ profiles, which say so in their `status`.
+
+A profile may also have `jog_ticks_per_turn` (what one turn of its platter sends;
+the DJ-202's 288 without it) and `sysex`, a message the unit wants when a program
+opens it, repeated every `repeat_ms` if that is given. A control without a `port`
+is on any of the controller's ports, and without `led_output_port` the lamps are
+on the first output whose name has the `match` word.
 
 A control's **behaviour** is one of `button` (note on/off; held for as long as
 your finger is), `absolute` (a fader or knob, 7-bit CC or 14-bit pitchwheel),
@@ -201,7 +209,7 @@ is unmapped by design: on real hardware that is a separate DJM.
 reads, plus the `JogMov` / `JogRoundFwd` level bits at byte `0x0F`. `JogTouch`
 is bound separately to the platter's touch sensor, so a resting hand does not
 claim motion. `--jog-nominal` sets which tick rate counts as nominal platter
-speed.
+speed, in place of the profile's ticks per turn.
 
 **Held keys.** A key is a bit that is set while held. The bridge sends a
 `hold` when the note goes down and a `rel` when it comes up, so a tap is as

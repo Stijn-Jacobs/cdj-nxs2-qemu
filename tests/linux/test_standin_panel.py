@@ -200,6 +200,7 @@ def test_the_deck_lamps_go_back_when_they_change(az):
     sent[0x40 + 3] = 0x08
     az.tx(ERP, bytes(sent))
     az.tx(ERP, bytes(sent))
+    az.steps.append("wait 50")
     sent[0x40 + 3] = 0x0A
     az.tx(ERP, bytes(sent))
     _, lamps = az.run()
@@ -222,8 +223,43 @@ def test_the_mixer_lamps_go_back_with_both_decks(runner):
     sent[0x01], sent[0x05], sent[0x13] = 0x40, 0x20, 0x40
     out = subprocess.run([runner], input="row %s\nopen 0\ntx 0 %s\n" % (row, sent.hex()), capture_output=True,
                          text=True, check=True).stdout.splitlines()
-    shared = sent[0x13:0x14] + bytes(0x30)
+    shared = sent[0x13:0x14] + bytes(0x30) + bytes(5 + 1 + 8)
     assert out == ["rx31 state pnl " + (sent[0:4] + shared).hex(), "rx32 state pnl " + (sent[4:8] + shared).hex()]
+
+
+def _lamp_blocks(runner, names, frames, writes=()):
+    """Each deck's last block, after `frames` (unit -> TX frame, the reporting
+    unit 0 last) and the player's levels on GPIO output pins."""
+    rows = image.standin_table(image.family_dir("imx6-pdj"), names).splitlines()
+    steps = ["row " + r for r in rows] + ["open %d" % u for u in range(len(rows))]
+    steps += ["row gpiodrv /dev/gpiodrv gpio byte0=1"]
+    for n, (pin, level) in enumerate(writes):
+        steps += ["gpio %d %d" % (len(rows), pin), "gwrite %d %d" % (len(rows), level)]
+    steps += ["tx %d %s" % (u, f.hex()) for u, f in sorted(frames.items(), reverse=True)]
+    out = subprocess.run([runner], input="\n".join(steps) + "\n", capture_output=True, text=True,
+                         check=True).stdout.splitlines()
+    return {line.split()[0][-1]: bytes.fromhex(line.split()[-1]) for line in out if " state pnl " in line}
+
+
+def test_a_lamp_blocks_ranges_step_to_the_right_decks_bytes_and_take_gpio_pins(runner):
+    # The XDJ-RX2's: the channel meters are channel 2's first in the frame, the
+    # LOOP keys' bytes the right deck's first, and its key lamps on GPIO pins.
+    eup, sub = bytes(range(1, 0x65)), bytes(range(0x80, 0x100))
+    blocks = _lamp_blocks(runner, ["subucom_eup_rx", "subucom_sub"], {0: eup, 1: sub}, [(162, 1), (161, 0), (116, 1)])
+    keys = bytes([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+    for deck, meter, leds, loop in (("1", 0x0E, 0x00, 0x63), ("2", 0x0C, 0x30, 0x62)):
+        base = 4 * (int(deck) - 1)
+        assert blocks[deck] == (eup[base:base + 4] + eup[meter:meter + 2] + eup[0x08:0x0A] + eup[0x0A:0x0B]
+                                + eup[0x13:0x14] + sub[leds:leds + 0x30] + sub[loop:loop + 1] + keys), deck
+
+
+def test_a_decks_lamps_go_out_at_most_thirty_times_a_second(runner):
+    row = image.standin_table(image.family_dir("imx6-pdj"), ["subucom_eup_rr"]).splitlines()[0]
+    steps = ["row " + row, "open 0"] + ["tx 0 %s" % (bytes([n]) + bytes(0x63)).hex() for n in range(1, 30)]
+    out = subprocess.run([runner], input="\n".join(steps + ["wait 50", "tx 0 " + (bytes([99]) + bytes(0x63)).hex()]) + "\n",
+                         capture_output=True, text=True, check=True).stdout.splitlines()
+    left = [line.split()[-1][:2] for line in out if line.startswith("rr1 ")]
+    assert left[0] == "01" and left[-1] == "63" and len(left) < 10
 
 
 def test_the_opusquads_lamps_come_from_three_mcus_frames(runner):

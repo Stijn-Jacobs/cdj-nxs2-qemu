@@ -88,9 +88,16 @@ class DeckState:
     def live(self):
         return time.monotonic() - self.seen < leds.STALE_S
 
-    def meter(self, side):
+    def meter(self, side, meters=()):
         """The level a channel or master meter last published, 0-1: side 'l' or
-        'r' (a channel meter publishes the same in both)."""
+        'r' (a channel meter publishes the same in both). A player that lights
+        its meters itself gives them in `meters`: role -> (byte, steps), a bit
+        a step from bit 0 of that byte of its lamp frame up."""
+        if side in meters:
+            if not self.live or self.pnl is None:
+                return 0.0
+            byte, steps = meters[side]
+            return (int.from_bytes(self.pnl[byte:byte + 2], "little") & ((1 << steps) - 1)).bit_count() / steps
         if time.monotonic() - self.vu_seen > self.VU_STALE_S:
             return 0.0
         return self.vu[1] if side == "r" else self.vu[0]

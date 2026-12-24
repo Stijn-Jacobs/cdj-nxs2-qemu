@@ -53,6 +53,7 @@ The code is shared; a player is the files that say how to build and run it.
 |---|---|
 | `models/<id>.conf` | the player's profile: its family, update file names and checksums, launch kind (`rig`, `deck` or `vm`), which features it supports, and for a Linux player its family folder, stand-in rows and sub-MCUs. The launcher and the firmware scripts read it, so they carry nothing specific to a player. Every variable is in `models/README.md`. |
 | `players/<id>/screen.json` | what the player's screen looks like to the checks: its size, where the waveform, the time readout and the title, key and BPM are, and the box that shows it is ready |
+| `players/<id>/media.json` | what the maker says the player reads: exFAT, which rekordbox library, and per audio format the highest sampling rate. `scripts/run/stick_check.py` names the sources |
 | `players/<id>/face.json` | the drawing of the player for the virtual deck app |
 | `players/<id>/actions.py` | for a player whose panel frame is not the CDJ report: its fields as the actions MIDI controllers and the app send |
 | `players/<id>/firmware.py` | the firmware addresses and image shapes that its mods and the launcher share |

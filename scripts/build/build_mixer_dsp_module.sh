@@ -71,11 +71,11 @@ play() {  # the play, once more if it failed: a slow host can miss a key press
 }
 t0=$SECONDS
 
-targets=("$LIBDIR/libc66x.so")
+runner=0
 if [ -z "${MIXER_PLAY:-}" ] && [ -n "${MODEL_MIXER_PLAY_STEPS:-}" ]; then
     export MIXER_PLAY_STEPS="$MODEL_MIXER_PLAY_STEPS"
     if [ -z "${CDJ_MIXER_DSP_RUNNER:-}" ]; then
-        targets+=("$LIBDIR/c6747run")
+        runner=1
         CDJ_MIXER_DSP_RUNNER="$(native "$LIBDIR/c6747run")"
         export CDJ_MIXER_DSP_RUNNER
     fi
@@ -83,7 +83,8 @@ if [ -z "${MIXER_PLAY:-}" ] && [ -n "${MODEL_MIXER_PLAY_STEPS:-}" ]; then
 fi
 
 stage "1/4 the core library"
-make -C "$C6X" -j"$JOBS" "O=$LIBDIR" "${targets[@]}" || die "the DSP core did not build"
+make -C "$C6X" -j"$JOBS" "O=$LIBDIR" "$LIBDIR/libc66x.so" || die "the DSP core did not build"
+[ "$runner" = 0 ] || JOBS="$JOBS" C66X_JIT_LIBDIR="$LIBDIR" bash "$E/build.sh" runner || die "the DSP's runner did not build"
 
 stage "2/4 profile"
 if [ $# -ge 1 ]; then

@@ -419,6 +419,31 @@ class FrameSlider(Action):
         return f"{self.field}:{round(share * 0x3FF)}:w10"
 
 
+class FrameStrip(Action):
+    """A touch strip: where the finger is along it, 0 to `full` in one byte,
+    and a bit, `touch` (field, mask), set while it is there. MIDI's 7 bits
+    are the place only, and a note bound to the strip is the finger."""
+
+    def __init__(self, name, field, touch, status, full=0x7F):
+        super().__init__(name, status)
+        self.field = field
+        self.touch = touch
+        self.full = full
+
+    def datagram(self, value=64, dur_ms=0):
+        return self.at(max(0, min(127, value)) / 127)
+
+    def at(self, share):
+        """The place at `share` (0-1) of the strip."""
+        return f"{self.field}:{round(share * self.full)}:w8"
+
+    def hold_datagram(self):
+        return f"{self.touch[0]}:0x{self.touch[1]:02x}:hold"
+
+    def release_datagram(self):
+        return f"{self.touch[0]}:0x{self.touch[1]:02x}:rel"
+
+
 class FramePlatter(Platter):
     """One deck's jog as a position counter (u16 at `position`, `counts_per_turn`
     a turn), a pulse period (u16 at `period`; `nominal_period` is the platter at

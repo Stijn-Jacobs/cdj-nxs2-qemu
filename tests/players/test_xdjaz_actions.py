@@ -7,6 +7,7 @@ import pytest
 import cdj_actions as ca
 from players.xdjaz import actions as az
 from launcher import mixer_panel
+from linux import image
 
 LAYOUT = mixer_panel.layout("xdjaz")
 PANEL, MATRIX = LAYOUT["frames"][0], LAYOUT["matrix"]
@@ -45,7 +46,8 @@ def test_the_az_actions_come_through_the_model_seam():
 
 def test_each_lamp_masks_one_2_bit_level_in_the_first_five_block_bytes():
     for role, (byte, mask) in az.LAMPS.items():
-        assert byte < 5 and mask in (0x03, 0x0C, 0x30, 0xC0), role
+        # Both bits, or for a key that is dim while not chosen the upper one.
+        assert byte < 5 and mask in (0x03, 0x0C, 0x30, 0xC0, 0x02, 0x08, 0x80), role
 
 
 def test_no_lamp_role_reads_the_byte_3_blink():
@@ -186,3 +188,11 @@ def test_every_browse_and_load_key_is_one_key_of_the_mixer_mcus_matrix():
     assert all(sum(row.bit_count() for row in keys) == 1 for keys in held)
     assert len(set(held)) == len(names) == 14
     assert held[names.index("load_1")] == b"\x00\x04"
+
+
+def test_usb_stop_is_in_the_byte_after_both_deck_blocks():
+    row = image.standin_table(image.family_dir("rk3399-pdj"), ["panel_xdjaz"]).split()
+    left = int(next(w for w in row if w.startswith("e=")).split(":")[1], 0)
+    assert left + 0x10 == 0x18
+    assert az.resolve("usb1_stop").hold_datagram() == "e0x10:0x02:hold"
+    assert az.resolve("usb2_stop").hold_datagram() == "e0x10:0x04:hold"

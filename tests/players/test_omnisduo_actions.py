@@ -58,13 +58,26 @@ def test_the_headphones_and_load_keys_have_channel_1_in_the_higher_bit():
     assert omnis.resolve("load_2").hold_datagram() == "m0x4f:0x10:hold"
 
 
-def test_the_face_drives_only_controls_tried_on_a_running_player():
+def test_the_bluetooth_keys_are_the_five_bits_the_decoder_reads():
+    keys = {name: a.mask for name, a in omnis.ACTIONS.items() if name.startswith("bt_")}
+    assert keys == {"bt_search_fwd": 0x01, "bt_search_rev": 0x02, "bt_play_pause": 0x04, "bt_cue": 0x20,
+                    "bt_pairing": 0x80}
+
+
+def test_the_headphones_and_booth_knobs_have_their_words_in_the_frames_order():
+    names = ("mic1_level", "mic2_level", "master_level", "booth_monitor", "headphones_mixing", "headphones_level",
+             "beat_fx_level_depth", "crossfader")
+    assert [omnis.resolve(name).field for name in names] == [f"m0x{at:02x}" for at in range(0x3C, 0x4C, 2)]
+
+
+def test_every_control_on_the_face_but_the_power_switch_is_driven():
     with open(os.path.join(os.path.dirname(omnis.__file__), "face.json"), encoding="utf-8") as f:
         face = json.load(f)
     driven = {(c["action"], c["deck"]) for c in face["controls"] if "action" in c}
     assert {(a, d) for a in ("play_pause", "cue", "beat_jump_rev", "tempo", "jog", "hot_cue_h") for d in (1, 2)} <= driven
-    tried = {name for name, a in omnis.ACTIONS.items() if a.status == omnis.CONFIRMED} | {"jog"}
-    assert {a for a, _ in driven} <= tried
+    assert {("shift", 1), ("shift", 2)} <= driven
+    assert {a for a, _ in driven} == set(omnis.ACTIONS) - {"jog_touch"}
+    assert [c["circle"][:2] for c in face["controls"] if "action" not in c] == [[473.8, 35.0]] * 2
 
 
 def test_the_faces_mixer_stands_as_the_idle_frame_does():

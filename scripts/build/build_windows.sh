@@ -41,7 +41,7 @@ install them from an MSYS2 shell:
   pacman -S --needed mingw-w64-x86_64-{gcc,glib2,pkgconf,ninja,meson,SDL2,gtk3,python,pixman,zlib} \\
       bison flex make diffutils patch
 EOF
-    exit 1
+    exit 3
 fi
 
 echo "gcc:      $(gcc -dumpversion)  ($(command -v gcc))"

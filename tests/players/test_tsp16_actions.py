@@ -26,6 +26,12 @@ def test_an_encoder_adds_to_a_big_endian_counter():
     assert tsp.resolve("select_turn").datagram(-1) == "p0x3c:-1:add16be"
 
 
+def test_the_touch_strip_is_a_height_and_a_finger_bit_on_a_link_of_its_own():
+    strip = tsp.resolve("touch_strip")
+    assert [strip.at(share) for share in (0, 1)] == ["r0x00:0:w8", "r0x00:127:w8"]
+    assert (strip.hold_datagram(), strip.release_datagram()) == ("r0x01:0x80:hold", "r0x01:0x80:rel")
+
+
 def test_rec_and_play_are_neighbouring_bits_of_the_transport_byte():
     assert tsp.resolve("rec").hold_datagram() == "p0x02:0x02:hold"
     assert tsp.resolve("play_pause").hold_datagram() == "p0x02:0x08:hold"

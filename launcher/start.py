@@ -38,6 +38,7 @@ import signal
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from . import chain, conf, deck, dsp_build, dsp_module, firmware, host, model, mods, setup, sites, vm
 from .chain import nonempty, say
@@ -123,47 +124,83 @@ def _web_command(lay, c, env, decks, web):
     return argv, url
 
 
-def _stale_builds(lay, env, m68k=False):
-    """Build trees older than the board sources, of the SH emulators or (m68k)
-    of the ColdFire one, judged by scripts/build/source_stamp.sh, which
-    build.sh stamps them with."""
+# What build.sh exits with when a build tool is not installed.
+NO_TOOLS = 3
+# The build.sh phases that make an emulator.
+QEMU_PHASES = ("main", "display", "vm", "m68k")
+
+
+def _stale_builds(lay, env, phases):
+    """{phase: build tree} of the build.sh phases whose build is older than its
+    sources, judged by scripts/build/source_stamp.sh, which build.sh stamps
+    them with."""
     bash = host.find_bash()
     if lay.packaged or not bash:
-        return []
-    script = '. "%s"; CDJ_EMU_DIR="%s"; cdj_stale_builds%s' % (
-        host.posix(os.path.join(lay.scripts, "build", "source_stamp.sh")), host.posix(lay.emu), " m68k" if m68k else "")
+        return {}
+    script = '. "%s"; CDJ_EMU_DIR="%s"; cdj_stale_builds %s' % (
+        host.posix(os.path.join(lay.scripts, "build", "source_stamp.sh")), host.posix(lay.emu), " ".join(phases))
     out = subprocess.run([bash, "-c", script], env=env, capture_output=True, text=True).stdout
-    return [line for line in out.splitlines() if line.strip()]
+    return dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
 
 
-def _rebuild_if_stale(lay, env, dry, guest_arch="", m68k=False):
+def _build_env(player, env):
+    """`env` with what build.sh needs to find this player's builds."""
+    if not player.is_linux:
+        return env
+    return dict(env, GUEST_ARCH=player.guest_arch, LINUX_BUILD=setup.linux_build(),
+                QEMU_VM_BUILD=host.posix(vm.build_tree(env)))
+
+
+def stale_builds(lay, player, env):
+    """{build.sh phase: [what is older than its sources]} of the emulators the
+    player runs on and, of a Linux player, its guest kernel and stand-in."""
+    phases = vm.build_phases(player, env) if player.is_linux else [p for p in player.build if p in QEMU_PHASES]
+    # Side by side: on Windows each takes a second or two.
+    with ThreadPoolExecutor() as pool:
+        guest = pool.submit(vm.stale_guest, lay, player.guest_arch) if player.is_linux else None
+        stale = {phase: [tree] for phase, tree in _stale_builds(lay, _build_env(player, env), phases).items()}
+        if guest and guest.result():
+            stale["linux"] = guest.result()
+    return stale
+
+
+def _rebuild_if_stale(lay, player, env, dry):
     """The boards and patches are compiled into the QEMU binaries, so after a
     pull that changed them the decks would run the old code; a Linux player's
-    (guest_arch) guest kernel and stand-in, and the emulator of a ColdFire
-    player (m68k) likewise. Rebuilds automatically
-    when the source has changed since the last build, so a stale build never
-    runs silently. False only when the rebuild ran and failed. STALE_CHECK=0
-    skips the check."""
+    guest kernel and stand-in and the mixer DSP's runner likewise. Rebuilds
+    what is older than its sources, so a stale build never runs silently.
+    A build whose tools are not installed is kept, with what to install said.
+    False only when the rebuild ran and failed. STALE_CHECK=0 skips the
+    check."""
     if env.get("STALE_CHECK", "1") != "1":
         return True
-    stale = vm.stale_guest(lay, guest_arch) if guest_arch else _stale_builds(lay, env, m68k)
+    stale = stale_builds(lay, player, env)
     if not stale:
         return True
-    phases = ["m68k"] if m68k else ["main", "display"]
-    shown = "./build.sh " + " ".join(phases)
-    if guest_arch:
-        env = dict(env, GUEST_ARCH=guest_arch, LINUX_BUILD=setup.linux_build())
-        phases, shown = ["linux"], "GUEST_ARCH=%s ./build.sh linux" % guest_arch
+    phases = list(stale)
+    shown = ("GUEST_ARCH=%s " % player.guest_arch if "linux" in stale else "") + "./build.sh " + " ".join(phases)
     say("the emulator's source has changed since it was last built:")
-    for s in stale:
-        say("    " + s)
+    for path in sum(stale.values(), []):
+        say("    " + path)
     if dry:
         say("%s would run to pick the changes up" % shown)
         return True
+    slow = "vm" in stale or any(p.endswith("/Image") for p in stale.get("linux", []))
     say("rebuilding now (%s), or set STALE_CHECK=0 to start the old build:" % (
-        "10-30 min" if any(p.endswith("/Image") for p in stale) else "a few minutes"))
-    return subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh"))] + phases,
-                          env=env).returncode == 0
+        "up to 30 min" if slow else "a few minutes"))
+    env = _build_env(player, env)
+    for phase in phases:
+        code = subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh")), phase],
+                              env=env).returncode
+        if code == NO_TOOLS:
+            say("starting with the old build (%s) until the tools above are installed" % ", ".join(
+                os.path.basename(p.rstrip("/")) for p in stale[phase]))
+        elif code:
+            chain.err("the rebuild failed (./build.sh %s); STALE_CHECK=0 ./start.sh starts the old build" % phase)
+            return False
+        elif phase in QEMU_PHASES:
+            env = dict(env, PATCHED="1")        # the next one finds patches/ applied
+    return True
 
 
 def _net_backend_ok(qemu):
@@ -345,11 +382,11 @@ def main(argv):
         env.update(DJLINK=c["CDJ_DJLINK"], GROUP=c["CDJ_GROUP"])
         if c["CDJ_AUDIO"] != "1":
             env["NOSOUND"] = "1"
-        for k in ("QEMU_BUILD", "CDJ_CABINET"):
+        for k in ("QEMU_BUILD", "QEMU_EB_BUILD", "CDJ_CABINET"):
             if c[k]:
                 env[k] = c[k]
         mods.apply(mods.load(lay, player.id), c, env)
-        if not _rebuild_if_stale(lay, env, dry, player.guest_arch):
+        if not _rebuild_if_stale(lay, player, env, dry):
             return 1
         if net and not _ensure_net_backend(lay, player, env, dry):
             return 1
@@ -421,7 +458,7 @@ def main(argv):
         env["PLAYERNO"] = nonempty(env, "PLAYERNO", "%N%")
     launch = chain.script_argv("live_linked" if decks == "2" else "live", [c["CDJ_NAME"], decks])
 
-    if not _rebuild_if_stale(lay, env, dry):
+    if not _rebuild_if_stale(lay, player, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
 
@@ -557,7 +594,7 @@ def _start_deck(lay, player, c, dry, app=False):
     mods.apply(mods.load(lay, player.id), c, env)
     if c["CDJ_AUDIO"] != "1":
         env["NOSOUND"] = "1"
-    if not _rebuild_if_stale(lay, env, dry, m68k=player.main_is_m68k):
+    if not _rebuild_if_stale(lay, player, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
     decks = 2 if c["CDJ_DECKS"] == "2" else 1

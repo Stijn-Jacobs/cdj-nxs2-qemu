@@ -8,6 +8,7 @@
  *   line <text>                          a line on the panel port
  *   read <row>                           the frame the player reads, in hex
  *   tx <row> <hex>                       a TX frame; lamp reports go to stdout
+ *   wait <ms>                            before the next step
  *   word <row> <bits>                    the player sets the link's word size
  *   ready <row>                          whether the link turns readable within a second
  *   close <row>                          the player closes the device of row n
@@ -20,6 +21,7 @@
  *   touch <down> <x> <y>                 a tablet sample, its range 0 to 32767
  *   gpio <row> <pin>                     the player opens row n's GPIO device on a pin
  *   gread <row>                          whether it polls readable, then the pin's level
+ *   gwrite <row> <0|1>                   the player sets the pin's output level
  */
 #include <dirent.h>
 #include <stdarg.h>
@@ -146,6 +148,8 @@ int main(void)
             memcpy(setup + 4, &len, sizeof(len));
             memcpy(setup + 8, &buf, sizeof(buf));
             standin_framelink.ioctl(standin_devs[fd], 0x40107000, setup);
+        } else if (!strncmp(line, "wait ", 5)) {
+            usleep(1000 * atoi(arg));
         } else if (!strncmp(line, "word ", 5)) {
             char *bits;
             uint16_t word;
@@ -211,6 +215,10 @@ int main(void)
 
             standin_gpio.read(standin_devs[p.fd], p.fd, &level, 1);
             printf("gpio %d %u\n", readable, level);
+        } else if (!strncmp(line, "gwrite ", 7)) {
+            uint8_t level = atoi(strchr(arg, ' '));
+
+            standin_gpio.write(standin_devs[fds[atoi(arg)]], &level, 1);
         }
     }
     return 0;

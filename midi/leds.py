@@ -336,10 +336,11 @@ class Leds:
         led_roles = mapping.get("leds", {})
         self.by_tag = {}
         for deck, tag in decks.items():
+            roles = led_roles.get(deck, {})
             pads = sorted(n for n, s in bound.items()
-                          if s.get("deck") == deck and "/pad_" in n
+                          if s.get("deck") == deck and "/pad_" in n and n not in roles.values()
                           and controls.get(n, {}).get("led"))
-            self.by_tag[tag] = DeckLeds(deck, tag, led_roles.get(deck, {}),
+            self.by_tag[tag] = DeckLeds(deck, tag, roles,
                                         self.surface, pads, lamps)
 
     def feed(self, tag, payload):

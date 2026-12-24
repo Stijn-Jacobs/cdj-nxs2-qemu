@@ -11,11 +11,11 @@
 # 0x18-0x3f   per channel k at 0x18 + 8k: trim, ISO hi/mid/low, COLOR, low
 #             bits in 0x1d + 8k and 0x1e + 8k: centre
 # 0x38-0x3a   mic 1 EQ hi/mid/low: centre
-# 0x3b        master level: centre
-# 0x3d 0x3f   booth monitor and beat FX level/depth: 0
+# 0x3b        master level: 0.7 of its travel, the 0 dB mark of its scale
+# 0x3d 0x3f   booth monitor and beat FX level/depth: centre
 # 0x3e        sound colour FX parameter: centre
 # 0x40 0x43   headphones mixing and level: centre
-# 0x44        zone level: 0
+# 0x44        zone level: 0.7 of its travel, its 0 dB mark
 # 0x48        smooth echo: 0
 # 0x49-0x4b 0x4d  channel faders 1-4, low bits in 0x4c and 0x51: full up (1023)
 # 0x4e        crossfader: centre
@@ -23,6 +23,6 @@
 03 01 02 01 00 00 08 00  00 00 00 00 00 00 00 00
 00 00 00 00 00 00 00 00  80 80 80 80 80 00 00 00
 80 80 80 80 80 00 00 00  80 80 80 80 80 00 00 00
-80 80 80 80 80 00 00 00  80 80 80 80 00 00 80 00
-80 00 00 80 00 00 00 00  00 ff ff ff 3f ff 80 80
+80 80 80 80 80 00 00 00  80 80 80 b3 00 80 80 80
+80 00 00 80 b3 00 00 00  00 ff ff ff 3f ff 80 80
 80 c0 80 00

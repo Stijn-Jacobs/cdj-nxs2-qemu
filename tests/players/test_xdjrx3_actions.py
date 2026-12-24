@@ -83,14 +83,14 @@ def test_each_side_of_the_rx3_plays_from_its_own_hand():
 
 
 def test_the_slide_switches_write_their_bits_of_the_frame_bytes_the_keys_share():
-    assert rx3.resolve("mic_switch").at(1) == "m0x5b:2:f0xc0"
+    assert rx3.resolve("mic_switch").at(1) == "m0x5b:0:f0xc0"
     assert rx3.resolve("crossfader_curve").at(0) == "m0x5b:1:f0x30"
     assert rx3.resolve("aux_switch").at(1) == "m0x59:2:f0x03"
 
 
 def test_a_channels_input_switch_reads_deck_at_its_first_stop():
-    assert [rx3.resolve("ch2_input").at(k / 2) for k in range(3)] == ["m0x43:2:f0xc0", "m0x43:1:f0xc0",
-                                                                      "m0x43:0:f0xc0"]
+    assert [rx3.resolve("ch2_input").at(k / 2) for k in range(3)] == ["m0x43:2:f0xc0", "m0x43:0:f0xc0",
+                                                                      "m0x43:1:f0xc0"]
 
 
 def test_the_beat_fx_selectors_send_the_readings_their_stops_give():
@@ -99,3 +99,30 @@ def test_the_beat_fx_selectors_send_the_readings_their_stops_give():
     assert select[-1] == "m0x58:11:f0x0f"
     assert rx3.resolve("beat_fx_channel").at(0) == "m0x5a:5:f0x1c"
     assert rx3.resolve("beat_fx_channel").at(1) == "m0x5a:0:f0x1c"
+
+
+def test_every_effect_key_answers_a_click():
+    # A key whose action is a guess is drawn, but the app ignores it.
+    keys = {"color_fx_space": "m0x59:0x08", "color_fx_dub_echo": "m0x59:0x40", "color_fx_sweep": "m0x59:0x20",
+            "color_fx_noise": "m0x59:0x80", "color_fx_crush": "m0x59:0x04", "color_fx_filter": "m0x59:0x10",
+            "beat_fx_beat_down": "m0x5a:0x02", "beat_fx_beat_up": "m0x5a:0x01",
+            "beat_fx_tap": "m0x5b:0x08", "beat_fx_on": "m0x5b:0x04"}
+    for name, bit in keys.items():
+        action = rx3.resolve(name)
+        assert action.hold_datagram() == bit + ":hold" and action.status in (ca.CONFIRMED, ca.DECODED), name
+
+
+def test_the_switches_send_the_reading_of_their_printed_stop():
+    mic, aux = rx3.resolve("mic_switch"), rx3.resolve("aux_switch")
+    assert [mic.at(k / 2) for k in range(3)] == ["m0x5b:2:f0xc0", "m0x5b:1:f0xc0", "m0x5b:0:f0xc0"]
+    assert [aux.at(k / 2) for k in range(3)] == ["m0x59:1:f0x03", "m0x59:0:f0x03", "m0x59:2:f0x03"]
+
+
+def test_the_resting_frame_has_the_mic_and_aux_switches_off():
+    idle = bytes.fromhex(image.frame_hex(image.family_dir("imx6-pdj") + "/frames/rx3-eup.hex"))
+    assert idle[0x5B] >> 6 == 2 and idle[0x59] & 3 == 1
+    assert not idle[0x59] & 0xFC and not idle[0x5B] & 0x0F      # and no key is held
+
+
+def test_nothing_on_the_face_is_a_guess():
+    assert not [a.name for a in rx3.ACTIONS.values() if a.status == ca.GUESS]

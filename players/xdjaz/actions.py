@@ -90,6 +90,11 @@ ACTIONS = {a.name: a for a in [
                        ("pad_mode_slip_loop", _D), ("pad_mode_beat_jump", _D)]),
     *frame_bits("e6", [(f"pad_{i}", _D) for i in range(1, 9)]),
 
+    # USB STOP, once for both decks: ErP frame byte 0x18, which is the left
+    # deck's e0x10, bits 1 and 2 (usb1StopButton and usb2StopButton, handler
+    # 0x22AFDC0).
+    *frame_bits("e0x10", [None, ("usb1_stop", _D), ("usb2_stop", _D)]),
+
     # The parser names bits 3-0 loadDeck1Button..loadDeck4Button (EasyID
     # hashes of those names in its registration).
     FrameKey("load_1", "m0x21", 0x08, CONFIRMED),
@@ -203,6 +208,12 @@ LAMPS = {
     "play": (0x03, 0x03),
     "cue": (0x03, 0x0C),
     "jog_mode": (0x04, 0x30),
+    # Where the player's formatter puts these; a DECK key not chosen is dim.
+    "slip_reverse": (0x00, 0x80),
+    "key_sync": (0x01, 0x08),
+    "deck_select": (0x04, 0x02),
+    "deck_select_3_4": (0x04, 0x08),
+    "vinyl_speed_adjust": (0x04, 0x80),
 }
 
 # The performance-pad colours in the same block: a 3-byte (R, G, B) triple per

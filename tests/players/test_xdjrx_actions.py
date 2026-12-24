@@ -42,3 +42,8 @@ def test_its_panel_row_names_every_field_letter_the_actions_use():
     letters = {w.split("=")[0] for w in panel.split()[3:]}
     # g<pin> is a GPIO key, which needs no row arg.
     assert {a.field[0] for a in rx.ACTIONS.values() if hasattr(a, "field")} <= letters | {"g"}
+
+
+def test_the_mic_and_curve_switches_go_out_in_their_printed_order():
+    for name in ("mic_switch", "crossfader_curve"):
+        assert [int(rx.resolve(name).at(k / 2).split(":")[1]) for k in range(3)] == [1, 0, 2]

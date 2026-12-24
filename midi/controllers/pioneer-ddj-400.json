@@ -1,0 +1,960 @@
+{
+  "controls": {
+    "browse/encoder": {
+      "behaviour": "relative",
+      "channel": 6,
+      "number": 64,
+      "type": "cc"
+    },
+    "browse/encoder_push": {
+      "behaviour": "button",
+      "channel": 6,
+      "number": 65,
+      "type": "note"
+    },
+    "browse/shift_push": {
+      "behaviour": "button",
+      "channel": 6,
+      "number": 66,
+      "type": "note"
+    },
+    "deck1/call_left": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 81,
+      "type": "note"
+    },
+    "deck1/call_right": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 83,
+      "type": "note"
+    },
+    "deck1/cue": {
+      "behaviour": "button",
+      "channel": 0,
+      "led": true,
+      "number": 12,
+      "type": "note"
+    },
+    "deck1/jog_side": {
+      "behaviour": "relative_offset",
+      "channel": 0,
+      "number": 33,
+      "type": "cc"
+    },
+    "deck1/jog_touch": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 54,
+      "type": "note"
+    },
+    "deck1/jog_turn": {
+      "behaviour": "relative_offset",
+      "channel": 0,
+      "number": 34,
+      "type": "cc"
+    },
+    "deck1/jog_turn_no_vinyl": {
+      "behaviour": "relative_offset",
+      "channel": 0,
+      "number": 35,
+      "type": "cc"
+    },
+    "deck1/load": {
+      "behaviour": "button",
+      "channel": 6,
+      "number": 70,
+      "type": "note"
+    },
+    "deck1/loop_in": {
+      "behaviour": "button",
+      "channel": 0,
+      "led": true,
+      "number": 16,
+      "type": "note"
+    },
+    "deck1/loop_out": {
+      "behaviour": "button",
+      "channel": 0,
+      "led": true,
+      "number": 17,
+      "type": "note"
+    },
+    "deck1/pad_1": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 0,
+      "type": "note"
+    },
+    "deck1/pad_2": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 1,
+      "type": "note"
+    },
+    "deck1/pad_3": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 2,
+      "type": "note"
+    },
+    "deck1/pad_4": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 3,
+      "type": "note"
+    },
+    "deck1/pad_5": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 4,
+      "type": "note"
+    },
+    "deck1/pad_6": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 5,
+      "type": "note"
+    },
+    "deck1/pad_7": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 6,
+      "type": "note"
+    },
+    "deck1/pad_8": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 7,
+      "type": "note"
+    },
+    "deck1/pad_jump_1": {
+      "behaviour": "button",
+      "channel": 7,
+      "number": 32,
+      "type": "note"
+    },
+    "deck1/pad_jump_2": {
+      "behaviour": "button",
+      "channel": 7,
+      "number": 33,
+      "type": "note"
+    },
+    "deck1/pad_jump_3": {
+      "behaviour": "button",
+      "channel": 7,
+      "number": 34,
+      "type": "note"
+    },
+    "deck1/pad_jump_4": {
+      "behaviour": "button",
+      "channel": 7,
+      "number": 35,
+      "type": "note"
+    },
+    "deck1/pad_jump_5": {
+      "behaviour": "button",
+      "channel": 7,
+      "number": 36,
+      "type": "note"
+    },
+    "deck1/pad_jump_6": {
+      "behaviour": "button",
+      "channel": 7,
+      "number": 37,
+      "type": "note"
+    },
+    "deck1/pad_jump_7": {
+      "behaviour": "button",
+      "channel": 7,
+      "number": 38,
+      "type": "note"
+    },
+    "deck1/pad_jump_8": {
+      "behaviour": "button",
+      "channel": 7,
+      "number": 39,
+      "type": "note"
+    },
+    "deck1/pad_loop_1": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 96,
+      "type": "note"
+    },
+    "deck1/pad_loop_2": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 97,
+      "type": "note"
+    },
+    "deck1/pad_loop_3": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 98,
+      "type": "note"
+    },
+    "deck1/pad_loop_4": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 99,
+      "type": "note"
+    },
+    "deck1/pad_loop_5": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 100,
+      "type": "note"
+    },
+    "deck1/pad_loop_6": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 101,
+      "type": "note"
+    },
+    "deck1/pad_loop_7": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 102,
+      "type": "note"
+    },
+    "deck1/pad_loop_8": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 103,
+      "type": "note"
+    },
+    "deck1/pad_sampler_1": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 48,
+      "type": "note"
+    },
+    "deck1/pad_sampler_2": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 49,
+      "type": "note"
+    },
+    "deck1/pad_sampler_3": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 50,
+      "type": "note"
+    },
+    "deck1/pad_sampler_4": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 51,
+      "type": "note"
+    },
+    "deck1/pad_sampler_5": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 52,
+      "type": "note"
+    },
+    "deck1/pad_sampler_6": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 53,
+      "type": "note"
+    },
+    "deck1/pad_sampler_7": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 54,
+      "type": "note"
+    },
+    "deck1/pad_sampler_8": {
+      "behaviour": "button",
+      "channel": 7,
+      "led": true,
+      "number": 55,
+      "type": "note"
+    },
+    "deck1/play": {
+      "behaviour": "button",
+      "channel": 0,
+      "led": true,
+      "number": 11,
+      "type": "note"
+    },
+    "deck1/reloop": {
+      "behaviour": "button",
+      "channel": 0,
+      "led": true,
+      "number": 77,
+      "type": "note"
+    },
+    "deck1/shift": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 63,
+      "type": "note"
+    },
+    "deck1/shift_call_left": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 62,
+      "type": "note"
+    },
+    "deck1/shift_call_right": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 61,
+      "type": "note"
+    },
+    "deck1/shift_cue": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 72,
+      "type": "note"
+    },
+    "deck1/shift_jog_touch": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 103,
+      "type": "note"
+    },
+    "deck1/shift_jog_turn": {
+      "behaviour": "relative_offset",
+      "channel": 0,
+      "number": 41,
+      "type": "cc"
+    },
+    "deck1/shift_loop_in": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 76,
+      "type": "note"
+    },
+    "deck1/shift_loop_out": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 78,
+      "type": "note"
+    },
+    "deck1/shift_play": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 71,
+      "type": "note"
+    },
+    "deck1/shift_reloop": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 80,
+      "type": "note"
+    },
+    "deck1/shift_sync": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 96,
+      "type": "note"
+    },
+    "deck1/sync": {
+      "behaviour": "button",
+      "channel": 0,
+      "led": true,
+      "number": 88,
+      "type": "note"
+    },
+    "deck1/sync_long": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 92,
+      "type": "note"
+    },
+    "deck1/tempo": {
+      "behaviour": "absolute",
+      "channel": 0,
+      "number": 0,
+      "type": "cc"
+    },
+    "deck2/call_left": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 81,
+      "type": "note"
+    },
+    "deck2/call_right": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 83,
+      "type": "note"
+    },
+    "deck2/cue": {
+      "behaviour": "button",
+      "channel": 1,
+      "led": true,
+      "number": 12,
+      "type": "note"
+    },
+    "deck2/jog_side": {
+      "behaviour": "relative_offset",
+      "channel": 1,
+      "number": 33,
+      "type": "cc"
+    },
+    "deck2/jog_touch": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 54,
+      "type": "note"
+    },
+    "deck2/jog_turn": {
+      "behaviour": "relative_offset",
+      "channel": 1,
+      "number": 34,
+      "type": "cc"
+    },
+    "deck2/jog_turn_no_vinyl": {
+      "behaviour": "relative_offset",
+      "channel": 1,
+      "number": 35,
+      "type": "cc"
+    },
+    "deck2/load": {
+      "behaviour": "button",
+      "channel": 6,
+      "number": 71,
+      "type": "note"
+    },
+    "deck2/loop_in": {
+      "behaviour": "button",
+      "channel": 1,
+      "led": true,
+      "number": 16,
+      "type": "note"
+    },
+    "deck2/loop_out": {
+      "behaviour": "button",
+      "channel": 1,
+      "led": true,
+      "number": 17,
+      "type": "note"
+    },
+    "deck2/pad_1": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 0,
+      "type": "note"
+    },
+    "deck2/pad_2": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 1,
+      "type": "note"
+    },
+    "deck2/pad_3": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 2,
+      "type": "note"
+    },
+    "deck2/pad_4": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 3,
+      "type": "note"
+    },
+    "deck2/pad_5": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 4,
+      "type": "note"
+    },
+    "deck2/pad_6": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 5,
+      "type": "note"
+    },
+    "deck2/pad_7": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 6,
+      "type": "note"
+    },
+    "deck2/pad_8": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 7,
+      "type": "note"
+    },
+    "deck2/pad_jump_1": {
+      "behaviour": "button",
+      "channel": 9,
+      "number": 32,
+      "type": "note"
+    },
+    "deck2/pad_jump_2": {
+      "behaviour": "button",
+      "channel": 9,
+      "number": 33,
+      "type": "note"
+    },
+    "deck2/pad_jump_3": {
+      "behaviour": "button",
+      "channel": 9,
+      "number": 34,
+      "type": "note"
+    },
+    "deck2/pad_jump_4": {
+      "behaviour": "button",
+      "channel": 9,
+      "number": 35,
+      "type": "note"
+    },
+    "deck2/pad_jump_5": {
+      "behaviour": "button",
+      "channel": 9,
+      "number": 36,
+      "type": "note"
+    },
+    "deck2/pad_jump_6": {
+      "behaviour": "button",
+      "channel": 9,
+      "number": 37,
+      "type": "note"
+    },
+    "deck2/pad_jump_7": {
+      "behaviour": "button",
+      "channel": 9,
+      "number": 38,
+      "type": "note"
+    },
+    "deck2/pad_jump_8": {
+      "behaviour": "button",
+      "channel": 9,
+      "number": 39,
+      "type": "note"
+    },
+    "deck2/pad_loop_1": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 96,
+      "type": "note"
+    },
+    "deck2/pad_loop_2": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 97,
+      "type": "note"
+    },
+    "deck2/pad_loop_3": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 98,
+      "type": "note"
+    },
+    "deck2/pad_loop_4": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 99,
+      "type": "note"
+    },
+    "deck2/pad_loop_5": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 100,
+      "type": "note"
+    },
+    "deck2/pad_loop_6": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 101,
+      "type": "note"
+    },
+    "deck2/pad_loop_7": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 102,
+      "type": "note"
+    },
+    "deck2/pad_loop_8": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 103,
+      "type": "note"
+    },
+    "deck2/pad_sampler_1": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 48,
+      "type": "note"
+    },
+    "deck2/pad_sampler_2": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 49,
+      "type": "note"
+    },
+    "deck2/pad_sampler_3": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 50,
+      "type": "note"
+    },
+    "deck2/pad_sampler_4": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 51,
+      "type": "note"
+    },
+    "deck2/pad_sampler_5": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 52,
+      "type": "note"
+    },
+    "deck2/pad_sampler_6": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 53,
+      "type": "note"
+    },
+    "deck2/pad_sampler_7": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 54,
+      "type": "note"
+    },
+    "deck2/pad_sampler_8": {
+      "behaviour": "button",
+      "channel": 9,
+      "led": true,
+      "number": 55,
+      "type": "note"
+    },
+    "deck2/play": {
+      "behaviour": "button",
+      "channel": 1,
+      "led": true,
+      "number": 11,
+      "type": "note"
+    },
+    "deck2/reloop": {
+      "behaviour": "button",
+      "channel": 1,
+      "led": true,
+      "number": 77,
+      "type": "note"
+    },
+    "deck2/shift": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 63,
+      "type": "note"
+    },
+    "deck2/shift_call_left": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 62,
+      "type": "note"
+    },
+    "deck2/shift_call_right": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 61,
+      "type": "note"
+    },
+    "deck2/shift_cue": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 72,
+      "type": "note"
+    },
+    "deck2/shift_jog_touch": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 103,
+      "type": "note"
+    },
+    "deck2/shift_jog_turn": {
+      "behaviour": "relative_offset",
+      "channel": 1,
+      "number": 41,
+      "type": "cc"
+    },
+    "deck2/shift_loop_in": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 76,
+      "type": "note"
+    },
+    "deck2/shift_loop_out": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 78,
+      "type": "note"
+    },
+    "deck2/shift_play": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 71,
+      "type": "note"
+    },
+    "deck2/shift_reloop": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 80,
+      "type": "note"
+    },
+    "deck2/shift_sync": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 96,
+      "type": "note"
+    },
+    "deck2/sync": {
+      "behaviour": "button",
+      "channel": 1,
+      "led": true,
+      "number": 88,
+      "type": "note"
+    },
+    "deck2/sync_long": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 92,
+      "type": "note"
+    },
+    "deck2/tempo": {
+      "behaviour": "absolute",
+      "channel": 1,
+      "number": 0,
+      "type": "cc"
+    },
+    "fx/beat_left": {
+      "behaviour": "button",
+      "channel": 4,
+      "number": 74,
+      "type": "note"
+    },
+    "fx/beat_right": {
+      "behaviour": "button",
+      "channel": 4,
+      "number": 75,
+      "type": "note"
+    },
+    "fx/ch1": {
+      "behaviour": "button",
+      "channel": 4,
+      "number": 16,
+      "type": "note"
+    },
+    "fx/ch2": {
+      "behaviour": "button",
+      "channel": 4,
+      "number": 17,
+      "type": "note"
+    },
+    "fx/level": {
+      "behaviour": "absolute",
+      "channel": 4,
+      "number": 2,
+      "type": "cc"
+    },
+    "fx/master": {
+      "behaviour": "button",
+      "channel": 4,
+      "number": 20,
+      "type": "note"
+    },
+    "fx/on": {
+      "behaviour": "button",
+      "channel": 4,
+      "number": 71,
+      "type": "note"
+    },
+    "fx/select": {
+      "behaviour": "button",
+      "channel": 4,
+      "number": 99,
+      "type": "note"
+    },
+    "fx/shift_on": {
+      "behaviour": "button",
+      "channel": 4,
+      "number": 67,
+      "type": "note"
+    },
+    "fx/shift_select": {
+      "behaviour": "button",
+      "channel": 4,
+      "number": 100,
+      "type": "note"
+    },
+    "mixer/ch1_cue": {
+      "behaviour": "button",
+      "channel": 0,
+      "led": true,
+      "number": 84,
+      "type": "note"
+    },
+    "mixer/ch1_eq_high": {
+      "behaviour": "absolute",
+      "channel": 0,
+      "number": 7,
+      "type": "cc"
+    },
+    "mixer/ch1_eq_low": {
+      "behaviour": "absolute",
+      "channel": 0,
+      "number": 15,
+      "type": "cc"
+    },
+    "mixer/ch1_eq_mid": {
+      "behaviour": "absolute",
+      "channel": 0,
+      "number": 11,
+      "type": "cc"
+    },
+    "mixer/ch1_fader": {
+      "behaviour": "absolute",
+      "channel": 0,
+      "number": 19,
+      "type": "cc"
+    },
+    "mixer/ch1_filter": {
+      "behaviour": "absolute",
+      "channel": 6,
+      "number": 23,
+      "type": "cc"
+    },
+    "mixer/ch1_shift_cue": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 104,
+      "type": "note"
+    },
+    "mixer/ch1_trim": {
+      "behaviour": "absolute",
+      "channel": 0,
+      "number": 4,
+      "type": "cc"
+    },
+    "mixer/ch2_cue": {
+      "behaviour": "button",
+      "channel": 1,
+      "led": true,
+      "number": 84,
+      "type": "note"
+    },
+    "mixer/ch2_eq_high": {
+      "behaviour": "absolute",
+      "channel": 1,
+      "number": 7,
+      "type": "cc"
+    },
+    "mixer/ch2_eq_low": {
+      "behaviour": "absolute",
+      "channel": 1,
+      "number": 15,
+      "type": "cc"
+    },
+    "mixer/ch2_eq_mid": {
+      "behaviour": "absolute",
+      "channel": 1,
+      "number": 11,
+      "type": "cc"
+    },
+    "mixer/ch2_fader": {
+      "behaviour": "absolute",
+      "channel": 1,
+      "number": 19,
+      "type": "cc"
+    },
+    "mixer/ch2_filter": {
+      "behaviour": "absolute",
+      "channel": 6,
+      "number": 24,
+      "type": "cc"
+    },
+    "mixer/ch2_shift_cue": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 104,
+      "type": "note"
+    },
+    "mixer/ch2_trim": {
+      "behaviour": "absolute",
+      "channel": 1,
+      "number": 4,
+      "type": "cc"
+    },
+    "mixer/crossfader": {
+      "behaviour": "absolute",
+      "channel": 6,
+      "number": 31,
+      "type": "cc"
+    },
+    "mixer/headphones_level": {
+      "behaviour": "absolute",
+      "channel": 6,
+      "number": 13,
+      "type": "cc"
+    }
+  },
+  "credit": "MIDI numbers from Mixxx (https://mixxx.org), res/controllers/Pioneer-DDJ-400.midi.xml and Pioneer-DDJ-400-script.js, by Warker, nschloe, dj3730, jusko and tiesjan. Copyright (C) 2001-2026 Mixxx Development Team and contributors, GPL-2.0-or-later.",
+  "device": "Pioneer DJ DDJ-400",
+  "jog_ticks_per_turn": 720,
+  "led_protocol": "A lamp is addressed by the same channel and note its button sends: velocity 127 on, 0 off.",
+  "license": "GPL-2.0-or-later",
+  "match": "DDJ-400",
+  "name": "Pioneer DDJ-400",
+  "note": "No port is named: a control answers on any of the controller's ports.",
+  "status": "not tried on the unit yet: made from Mixxx's mapping, see midi/pioneer-ddj.md",
+  "sysex": {
+    "hello": "F0 00 40 05 00 00 02 06 00 03 01 F7"
+  }
+}

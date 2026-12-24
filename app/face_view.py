@@ -524,7 +524,8 @@ class FaceDeckView:
 
 
 HOW = {F.Shape.JOG: "drag round to turn it", F.Shape.ENCODER: "wheel or drag to turn",
-       F.Shape.KNOB: "drag up/down or scroll to turn it", F.Shape.FADER: "drag or scroll to move it"}
+       F.Shape.KNOB: "drag up/down or scroll to turn it", F.Shape.FADER: "drag or scroll to move it",
+       F.Shape.STRIP: "click and drag to touch it"}
 
 
 class ConsoleView:
@@ -548,15 +549,18 @@ class ConsoleView:
         self.looks = {c.name: C.look_for(c.action, face.actions) for c in face.controls}
         self.per_deck = {c.action for c in face.controls if c.deck != 1}
         self.rgb_lamps = getattr(self.player, "RGB_LAMPS", {})
+        self.player_meters = getattr(self.player, "METERS", {})
         self.jog_pointer = getattr(self.player, "JOG_POINTER", None)
         self.jog_ring_byte = getattr(self.player, "JOG_RING", None)
         self.jog_lcd_turned = getattr(self.player, "JOG_LCD_TURNED", False)
-        self.keys, self.levels, self.jogs, self.encoders = {}, {}, {}, {}
+        self.keys, self.levels, self.jogs, self.encoders, self.strips = {}, {}, {}, {}, {}
         self.double_click = C.DoubleClick()
         for c in face.controls:
             send = self._sender(c.deck)
             if c.shape in (F.Shape.RECT, F.Shape.CIRCLE) and not c.positions:
                 self.keys[c.name] = C.KeyControl(c.action, send, face.actions, c.tap)
+            elif c.shape == F.Shape.STRIP:
+                self.strips[c.name] = C.Strip(self.player.resolve(c.action), send)
             elif c.shape in (F.Shape.KNOB, F.Shape.FADER, F.Shape.RECT):
                 self.levels[c.name] = C.Level(self.player.resolve(c.action), send, c.rest, center=c.center,
                                               stops=c.positions)
@@ -668,6 +672,8 @@ class ConsoleView:
     def _draw(self, c, down=False):
         """Put a control's moving part, or its pressed, lit or colour-lit key,
         in its layer; drop the layer when a key is neither held nor lit."""
+        if c.shape == F.Shape.STRIP:
+            return
         if c.shape == F.Shape.JOG:
             img, pos = self.art.platter_sprite(c, self.jogs[c.name].angle % self.art.JOG_PHASES)
         elif c.shape == F.Shape.ENCODER:
@@ -898,7 +904,7 @@ class ConsoleView:
         for i, m in enumerate(self.face.meters):
             if not m.level:
                 continue
-            share = self.link.state(f"{self.tag}{m.deck}").meter(m.level)
+            share = self.link.state(f"{self.tag}{m.deck}").meter(m.level, self.player_meters)
             seg = round(max(0.0, min(1.0, share)) * m.segments)
             if seg == self.meter_seg.get(i):
                 continue
@@ -1010,6 +1016,8 @@ class ConsoleView:
             if c.shape == F.Shape.JOG:
                 cx, cy, r = c.at
                 self.jogs[c.name].touch(math.hypot(x - cx, y - cy) <= r * self.art.platter_edge(c)[1])
+        elif c.shape == F.Shape.STRIP:
+            self.strips[c.name].touch(c.share(x, y))
         elif self.double_click.hit(c, pos, time.monotonic()):
             self.held = None
             self.levels[c.name].set(c.rest)
@@ -1035,6 +1043,8 @@ class ConsoleView:
             self._touch(x, y, True)
         elif c is None or c.name in self.keys:
             return
+        elif c.shape == F.Shape.STRIP:
+            self.strips[c.name].touch(c.share(x, y))
         elif c.shape == F.Shape.JOG:
             angle = _angle(x, y, c.at)
             self.jogs[c.name].turn(_turned(angle, self.grab), time.monotonic())
@@ -1070,6 +1080,8 @@ class ConsoleView:
         elif c.shape == F.Shape.JOG:
             self.jogs[c.name].release(time.monotonic())
             self.jogs[c.name].touch(False)
+        elif c.shape == F.Shape.STRIP:
+            self.strips[c.name].release()
 
     def shift(self, down):
         """The keyboard's Shift key holds the face's SHIFT control down, the
@@ -1121,7 +1133,7 @@ class ConsoleView:
             self._draw(c)
         elif c.shape == F.Shape.ENCODER:
             self._turn(c, -sign)
-        else:
+        elif c.shape != F.Shape.STRIP:
             self.levels[c.name].nudge(sign * LEVEL_WHEEL_STEP / 255)
             self._draw(c)
 

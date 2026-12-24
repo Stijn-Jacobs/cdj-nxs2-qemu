@@ -26,7 +26,7 @@ elif [ -x "$S/../../tools/zig/zig" ]; then
     zig=("$S/../../tools/zig/zig")
 else
     echo "build: no zig (./setup.sh fetches it, or put zig from ziglang.org/download on PATH)" >&2
-    exit 1
+    exit 3
 fi
 mkdir -p "$(dirname "$out")"
 "${zig[@]}" cc -target "$target" -O2 -s -shared -fPIC -Wall -o "$out" "${ldflags[@]}" \

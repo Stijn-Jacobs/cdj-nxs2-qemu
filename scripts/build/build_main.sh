@@ -54,7 +54,7 @@ install them with Homebrew:
   brew install ninja meson pkgconf glib pixman
 (flex and bison come with the Xcode Command Line Tools: xcode-select --install)
 EOF
-    exit 1
+    exit 3
 elif [ -n "$missing" ]; then
     cat >&2 <<EOF
 missing build tools:$missing
@@ -64,7 +64,7 @@ install them (needs sudo):
   sudo apt-get install -y build-essential ninja-build meson pkg-config \\
       python3-venv flex bison libglib2.0-dev libpixman-1-dev zlib1g-dev
 EOF
-    exit 1
+    exit 3
 fi
 
 mkdir -p "$BUILD"

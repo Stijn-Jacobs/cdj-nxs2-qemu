@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Draws the deck face: every pixel of the app's chrome is made here.
 
-Nothing is loaded from disk except a system font. Shapes are drawn with
+Nothing is loaded from disk except the fonts. Shapes are drawn with
 Pillow at SS times the target size and scaled down, which gives the curves
 their anti-aliasing. The materials
 follow the NXS2: a gloss-black display panel, matte gunmetal side columns,
@@ -54,6 +54,8 @@ _FONT_FILES = {
 }
 TRACKING = 0.05                          # letter spacing, a fraction of the size
 PLAIN = "plain"                          # the cut (Painter.narrow) printed without it
+HEROS = "heros"                          # the cut in the Helvetica of fonts/, the same on every system
+MEDIUM = "heros medium"                  # that in one weight between its regular and bold
 # The condensed cut the AlphaTheta-era panels print in.
 _NARROW_FILES = {
     True: [("/System/Library/Fonts/Supplemental/Arial Narrow Bold.ttf", None), ("ARIALNB.TTF", None),
@@ -61,14 +63,22 @@ _NARROW_FILES = {
     False: [("/System/Library/Fonts/Supplemental/Arial Narrow.ttf", None), ("ARIALN.TTF", None),
             ("LiberationSansNarrow-Regular.ttf", None), ("NimbusSansNarrow-Regular.otf", None)],
 }
+# TeX Gyre Heros, under the GUST Font License beside it.
+_FONTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+_HEROS_FILES = {True: [(os.path.join(_FONTS, "texgyreheros-bold.otf"), None)],
+                False: [(os.path.join(_FONTS, "texgyreheros-regular.otf"), None)]}
+_CUTS = {PLAIN: {True: [], False: []}, HEROS: _HEROS_FILES, True: _NARROW_FILES,
+         MEDIUM: dict.fromkeys((True, False), _HEROS_FILES[False])}
+_CUT_TRACKING = {PLAIN: 0.0, HEROS: 0.0, MEDIUM: 0.0}
+MEDIUM_STEM = 0.055                      # what its stems gain, a fraction of the size
 
 
 @lru_cache(maxsize=None)
 def font(px, bold=False, narrow=False):
     """A TrueType font at px pixels, whichever this system has; `narrow` its
-    condensed cut where there is one, or PLAIN."""
+    condensed cut where there is one, or one of the cuts named above."""
     px = max(4, int(round(px)))
-    for name, style in (_NARROW_FILES[bold] if narrow and narrow != PLAIN else []) + _FONT_FILES[bold]:
+    for name, style in (_CUTS[narrow][bold] if narrow else []) + _FONT_FILES[bold]:
         try:
             if isinstance(style, int):
                 return ImageFont.truetype(name, px, index=style)
@@ -85,7 +95,7 @@ def font(px, bold=False, narrow=False):
 
 
 def _tracking(narrow):
-    return 0.0 if narrow == PLAIN else TRACKING
+    return _CUT_TRACKING.get(narrow, TRACKING)
 
 
 def text_width(text, px, bold=False, narrow=False):
@@ -123,12 +133,13 @@ def _conic(lobes, spin, tint):
     return img.filter(ImageFilter.GaussianBlur(1.0))
 
 
-def selector(p, cx, cy, r, turn, down, flutes=18, dish=1.32, chrome=False, ring=True, black=False):
+def selector(p, cx, cy, r, turn, down, flutes=18, dish=1.32, chrome=False, ring=True, black=False, dull=False):
     """The rotary selector of the NXS2 and the players after it: a dark gloss
     dish, the white light ring in it, and a black knob fluted round its skirt
     under a spun chrome top, turned `turn` degrees. `r` reaches the ring's
     outside edge; `chrome` a bright spun-metal dish instead of a dark one,
-    `black` a darker one, `ring` False a selector without the light."""
+    `black` a darker one, `ring` False a selector without the light, `dull` a
+    knob whose top is dark metal."""
     d = r * dish
     p.circle(cx, cy + 1.5, d + 1, fill=(0, 0, 0, 170))
     p.circle(cx, cy, d, fill=(2, 2, 3))
@@ -140,10 +151,10 @@ def selector(p, cx, cy, r, turn, down, flutes=18, dish=1.32, chrome=False, ring=
                lambda dr, col: dr.ellipse(p.c(cx, cy, r * 0.93), outline=col, width=p.w(r * 0.16)),
                (235, 240, 255), r * 0.06, 0.9)
         p.circle(cx, cy, r * 0.93, outline=(248, 250, 255), width=r * 0.13)
-    fluted_knob(p, cx, cy, r * 0.72, turn, down, flutes)
+    fluted_knob(p, cx, cy, r * 0.72, turn, down, flutes, tint=(-112, -112, -111) if dull else (-40, -40, -38))
 
 
-def fluted_knob(p, cx, cy, r, turn, down, flutes, chrome=True):
+def fluted_knob(p, cx, cy, r, turn, down, flutes, chrome=True, tint=(-40, -40, -38)):
     """A black endless knob fluted round its skirt under a spun chrome top,
     or a black one."""
     p.circle(cx, cy, r + 0.6, fill=(0, 0, 0))
@@ -154,7 +165,7 @@ def fluted_knob(p, cx, cy, r, turn, down, flutes, chrome=True):
     top = r * 0.74
     p.circle(cx, cy, top + 0.9, fill=(6, 6, 7))
     if chrome:
-        p.chrome(cx, cy, top, tint=(-40, -40, -38), lobes=3, spin=turn + (15 if down else 0))
+        p.chrome(cx, cy, top, tint=tint, lobes=3, spin=turn + (15 if down else 0))
     else:
         p.dome(cx, cy, top, (12, 12, 13) if down else (24, 24, 26))
 
@@ -332,6 +343,8 @@ class Painter:
             cy = top + i * lead
             for ch in line:
                 self.d.text((x0, cy), ch, font=f, fill=fill, anchor="l" + anchor[1])
+                if self.narrow == MEDIUM:
+                    self.d.text((x0 + MEDIUM_STEM * n, cy), ch, font=f, fill=fill, anchor="l" + anchor[1])
                 x0 += f.getlength(ch) + _tracking(self.narrow) * n
 
     def char(self, cx, cy, r, deg, ch, px, fill, flip=False):

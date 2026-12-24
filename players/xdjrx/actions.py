@@ -102,14 +102,24 @@ ACTIONS = {a.name: a for a in [
     FrameField("beat_fx_select", "m0x5a", _D, 7, 5, 8, values=(7, 6, 5, 4, 3, 2, 1, 0)),
     # The channel CUE keys (code 0x5014 for channel 1 and 2), BEAT EFFECTS
     # ON/OFF and TAP; the MIC OFF/ON/TALK OVER lever (0x803) and the
-    # crossfader curve (0x6010), three stops each, in the bits left over.
+    # crossfader curve (0x6010), three stops each, in the bits left over. The
+    # player's switch test page (0x240a2c) names their values LEFT, CENTER,
+    # RIGHT and OFF, ON, TALKOVER; its parser makes 1, 0, 2 of both fields'
+    # bits 0, 1, 2.
     *frame_bits("m0x5b", [("ch2_cue", _D), ("ch1_cue", _D), ("beat_fx_on", _D), ("beat_fx_tap", _D)]),
-    FrameField("crossfader_curve", "m0x5b", _D, 5, 4, 3),
-    FrameField("mic_switch", "m0x5b", _D, 7, 6, 3),
+    FrameField("crossfader_curve", "m0x5b", _D, 5, 4, 3, values=(1, 0, 2)),
+    FrameField("mic_switch", "m0x5b", _D, 7, 6, 3, values=(1, 0, 2)),
 ]}
 
-# The player's lamps, per deck a 4-byte block at the head of the frame it
-# writes back (deck 1 at 0x00, deck 2 at 0x04), laid out as the XDJ-RX2's.
+# The lamps the player lights are in its frame to the panel MCU and on GPIO
+# pins, and the stand-in sends them back per deck (the subucom_eup_xdjrx row's
+# lamps=). The bits are where the player's own formatters (v2.21 0x21abe8 for a
+# deck, 0x21c880 for the rest) put each LED of its table:
+#   0x00  the deck's 4-byte block, laid out as the XDJ-RX2's
+#   0x04  the channel's level meter, 0x06 the master's
+#   0x08  frame bytes 0x0a and 0x0b, the mixer's CUE keys and the browse keys
+#   0x0a  frame byte 0x13, the effect keys
+#   0x0b  the GPIO pins, a byte each
 LAMPS = {
     "sync": (0x01, 0x40),
     "master": (0x01, 0x20),
@@ -118,9 +128,36 @@ LAMPS = {
     "pad_mode_hot_cue": (0x02, 0x04),
     "pad_mode_beat_loop": (0x02, 0x02),
     "pad_mode_slip_loop": (0x02, 0x01),
+    "pad_1": (0x02, 0x80),
+    "pad_2": (0x02, 0x40),
+    "pad_3": (0x02, 0x20),
+    "pad_4": (0x02, 0x10),
     "master_tempo": (0x03, 0x08),
     "direction_rev": (0x03, 0x01),
+    "play": (0x03, 0x02),
+    "cue": (0x03, 0x04),
+    "loop_in": (0x03, 0x40),
+    "loop_out": (0x03, 0x20),
+    "reloop": (0x03, 0x10),
+    "usb_indicator": (0x03, 0x80),
+    "ch1_cue": (0x08, 0x20),
+    "ch2_cue": (0x08, 0x10),
+    "master_rec": (0x08, 0x80),
+    "browse": (0x09, 0x80),
+    "taglist": (0x09, 0x40),
+    "info": (0x09, 0x20),
+    "menu_utility": (0x09, 0x10),
+    "color_fx_filter": (0x0a, 0x01),
+    "color_fx_crush": (0x0a, 0x02),
+    "color_fx_gate_comp": (0x0a, 0x04),
+    "color_fx_noise": (0x0a, 0x08),
+    "beat_fx_on": (0x0a, 0x40),
+    "beat_fx_tap": (0x0a, 0x80),
+    **{key: (0x0b + i, 0x01) for i, key in enumerate(("rekordbox", "midi", "usb1", "usb2"))},
 }
+
+# The level meters, twelve steps.
+METERS = {"channel": (0x04, 12), "master": (0x06, 12)}
 
 # The jog display's light, byte 0 of the deck's block: 36 positions, 0x00 to
 # 0x23, stepped round while the track plays.

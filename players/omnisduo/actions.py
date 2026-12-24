@@ -18,7 +18,8 @@ player and its effect seen on the screen or the playhead.
 The mixer's controls are 10-bit words, high byte first: six a channel from 0x24
 and 0x30, then eight they share from 0x3c; its keys are bits of 0x4e-0x50. The
 decoder hands each to the control id the player makes from its name (ChFader,
-crossFader, beatFxOnButton, ...), which is what the names here are from. The
+boothMonitorKnob, headphonesLevelKnob, beatFxOnButton, ...), which is what the
+names here are from. The
 player mixes in software (DjmDspProcessor) from these words. A level marked
 CONFIRMED was moved on a running player with one deck playing, and the master's
 sound followed it: a channel's own six act on that channel only, and the
@@ -89,9 +90,10 @@ ACTIONS = {a.name: a for a in [
     *frame_bits("m0x4e", [("beat_fx_on", _C), ("beat_fx_beat_up", _C), ("beat_fx_beat_down", _C), (None, None),
                           ("ch2_cue", _D), ("ch1_cue", _D)]),
     *frame_bits("m0x4f", [(None, None)] * 4 + [("load_2", _C), ("load_1", _C), (None, None), ("mic_on", _D)]),
-    # The Bluetooth keys. Bits 1 and 7 go to ids whose names were not found: REV and PAIRING are the keys left.
-    *frame_bits("m0x50", [("bt_search_fwd", _D), (None, None), ("bt_play_pause", _D), (None, None), (None, None),
-                          ("bt_cue", _D)]),
+    # The Bluetooth keys, made in the order PLAY, FWD, bit 1's, CUE, PAIRING. The name of bit 1's id was not found:
+    # REV is the key left.
+    *frame_bits("m0x50", [("bt_search_fwd", _D), ("bt_search_rev", _D), ("bt_play_pause", _D), (None, None),
+                          (None, None), ("bt_cue", _D), (None, None), ("bt_pairing", _D)]),
 ]}
 
 # The lamps go back in the player's TX frame (TxDataBuilder 0x1f64d88), which

@@ -9,6 +9,56 @@ are the title, key and BPM shown.
 It is a second opinion before a gig, not a promise: a real player has the last
 word.
 
+## Quick check, without firmware
+
+Some trouble can be read off the stick itself, before any player is started.
+The quick check needs only Python: no setup, no firmware, no emulator. Name the
+stick's drive or folder and the players:
+
+```sh
+python3 scripts/run/stick_check.py /e/ 900nxs nxs2 3000x
+```
+
+```
+Stick: E:/, 412 tracks, 9 playlists
+
+CDJ-900NXS: a problem
+    FAIL   2 tracks: FLAC, which this player does not play
+             Artist One - First track
+             Artist Two - Second track
+           in playlists: Friday (2 of 40)
+
+CDJ-2000NXS2: nothing found
+
+CDJ-3000X: a problem
+    FAIL   this player shows the tracks and playlists of a OneLibrary only, and the stick has just the older Device Library: ...
+```
+
+It looks for:
+
+- **formats** a player does not play: FLAC or Apple Lossless on the older
+  players, files above 48 kHz, and on four players 32-bit files;
+- **the rekordbox library** a player needs. The CDJ-3000X, CDJ-1500X, XDJ-AZ,
+  OPUS-QUAD and OMNIS-DUO read the OneLibrary, most others the older Device
+  Library; rekordbox before 7.3.0 could leave one of the two out or behind;
+- **missing music**: tracks the stick lists whose file is gone or empty, and
+  playlists that name tracks the stick does not have;
+- **how the stick is formatted**, as [below](#how-the-stick-is-formatted).
+
+Each rule is something the maker has published for that player: rekordbox's list
+of formats and devices, or the player's manual. Where the maker says nothing,
+the check does not guess: a player outside the list is `UNSURE`, and the bits
+per sample are checked on the CDJ-900, CDJ-900NXS, CDJ-2000NXS2 and XDJ-RX2 only.
+So "nothing found" is not a promise. A damaged file or an odd one can still fail,
+and the playlists inside a OneLibrary are not read.
+
+`--all` names every track, `--rig <name>` takes a saved club, `--json` prints
+JSON. It opens the stick's files for reading only. The script ends with status 0
+when it finds nothing, 1 when it does, 3 when a player's formats are not known
+and 2 for a mistake in the command.
+
+The rest of this page is about the full check, which plays your stick.
+
 ## What you need
 
 - The emulator set up once, for each player you want to check, as the

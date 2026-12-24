@@ -235,6 +235,30 @@ class Level:
             self.send(datagram)
 
 
+class Strip:
+    """A touch strip: a finger on it while the mouse button is down, at the
+    place it was put first, then wherever the mouse takes it."""
+
+    def __init__(self, action, send):
+        self.action = action
+        self.send = send
+        self.sent = None
+
+    def touch(self, pos):
+        datagram = self.action.at(pos)
+        if datagram == self.sent:
+            return
+        down, self.sent = self.sent is not None, datagram
+        self.send(datagram)
+        if not down:
+            self.send(self.action.hold_datagram())
+
+    def release(self):
+        if self.sent is not None:
+            self.sent = None
+            self.send(self.action.release_datagram())
+
+
 class DoubleClick:
     """Tells a second click on the same control at the same spot, soon after
     the first, from a new one."""

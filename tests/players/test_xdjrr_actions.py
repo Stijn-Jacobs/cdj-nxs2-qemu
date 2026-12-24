@@ -60,3 +60,25 @@ def test_the_platters_direction_bit_is_set_for_a_backward_turn():
 def test_a_platter_at_33_rpm_reads_the_guessers_nominal_period():
     held, _ = rr.resolve("jog").nudge(1, 1800)
     assert held[:2] == ["e0x0a:180:add16", "e0x08:3750:w16"]
+
+
+def test_the_browse_keys_the_debug_console_leaves_out():
+    keys = {"track_mark": 0x02, "master_rec": 0x04, "usb2_stop": 0x08, "usb1_stop": 0x10, "deck_select": 0x40}
+    for name, mask in keys.items():
+        assert rr.resolve(name).hold_datagram() == f"m0x5a:0x{mask:02x}:hold"
+
+
+def test_the_headphone_cues_and_the_beat_keys():
+    assert rr.resolve("ch1_cue").hold_datagram() == "m0x57:0x02:hold"
+    assert rr.resolve("ch2_cue").hold_datagram() == "m0x57:0x01:hold"
+    assert rr.resolve("beat_fx_beat_down").hold_datagram() == "m0x56:0x02:hold"
+    assert rr.resolve("beat_fx_beat_up").hold_datagram() == "m0x56:0x01:hold"
+
+
+def test_a_switchs_stops_go_out_in_their_printed_order():
+    def stops(name):
+        return [rr.resolve(name).at(k / 2) for k in range(3)]
+    assert stops("mic_switch") == ["m0x57:2:f0xc0", "m0x57:1:f0xc0", "m0x57:0:f0xc0"]
+    assert stops("aux_switch") == ["m0x55:1:f0x03", "m0x55:0:f0x03", "m0x55:2:f0x03"]
+    assert stops("beat_fx_select") == ["m0x56:1:f0xe0", "m0x56:0:f0xe0", "m0x56:2:f0xe0"]
+    assert stops("beat_fx_channel") == ["m0x56:1:f0x1c", "m0x56:0:f0x1c", "m0x56:2:f0x1c"]

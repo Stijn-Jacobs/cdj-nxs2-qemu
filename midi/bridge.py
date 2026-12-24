@@ -49,6 +49,9 @@ except ImportError:
     sys.exit("mido is missing:  python -m pip install mido python-rtmidi")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# The DJ-202's platter: ticks a turn, and position-counter pulses a turn.
+DJ202_TICKS_PER_TURN = 288
+DJ202_PULSES_PER_TURN = 288 * 48
 
 
 class Relay:
@@ -153,7 +156,7 @@ class Bridge:
                 continue
             binding = Binding(name, controls[name], spec, mapping.get("model"))
             c = binding.capture
-            self.index[(c["port"], c["type"], c["channel"], c["number"])] = binding
+            self.index[(c.get("port"), c["type"], c["channel"], c["number"])] = binding
 
         bound = {n for n in mapping["bindings"] if not n.startswith("_")}
         extra = sorted(set(controls) - bound)
@@ -161,6 +164,11 @@ class Bridge:
             print(f"  {len(extra)} learned control(s) not in the map "
                   f"(they do nothing): {', '.join(extra[:8])}"
                   f"{' ...' if len(extra) > 8 else ''}")
+
+    def _find(self, key):
+        """The binding at this address: on its own port, or one that names no
+        port, which is any of the controller's."""
+        return self.index.get(key) or self.index.get((None,) + key[1:])
 
     # -- resolving ---------------------------------------------------------
 
@@ -215,14 +223,14 @@ class Bridge:
             # A 14-bit fader (many controllers send their tempo slider this
             # way). Scaled to the 7 bits every other absolute control uses.
             key = (port_name, "pitch", msg.channel, 0)
-            binding = self.index.get(key)
+            binding = self._find(key)
             if binding is not None:
                 self._absolute(binding, (msg.pitch + 8192) >> 7)
             return
         else:
             return
 
-        binding = self.index.get(key)
+        binding = self._find(key)
         if binding is None:
             return
 
@@ -328,6 +336,30 @@ class Bridge:
                 self.relay.send(tag, binding.action.datagram(1, self.dur_ms))
 
 
+def platter_args(capture, args):
+    """What a platter tick is worth: the profile's "jog_ticks_per_turn", or the
+    DJ-202's, unless the command line says otherwise."""
+    ticks = capture.get("jog_ticks_per_turn", DJ202_TICKS_PER_TURN)
+    return {"nominal_tps": args.jog_nominal or ticks * cdj_actions.Platter.NOMINAL_TURNS_S,
+            "pulses_per_tick": args.jog_pulses or max(1, round(DJ202_PULSES_PER_TURN / ticks))}
+
+
+class SysEx:
+    """The message a controller wants from the program that opens it, from the
+    profile's "sysex": sent once, and every "repeat_ms" when it has one."""
+
+    def __init__(self, spec, port):
+        self.port = port
+        self.message = mido.Message("sysex", data=bytes.fromhex(spec["hello"])[1:-1])
+        self.every = spec.get("repeat_ms", 0) / 1000.0
+        self.due = 0.0
+
+    def tick(self, now):
+        if self.due is not None and now >= self.due:
+            self.port.send(self.message)
+            self.due = now + self.every if self.every else None
+
+
 def load(path, what):
     return profiles.load_json(path, what)
 
@@ -373,14 +405,15 @@ def main():
                     help="decode and print, send nothing")
     ap.add_argument("--seconds", type=float, default=0,
                     help="stop after this long; 0 runs until Ctrl-C")
-    ap.add_argument("--jog-nominal", type=float, default=160.0,
-                    help="DJ-202 jog ticks/s that count as the platter at "
-                         "nominal speed (a 1.06x bend in CDJ mode)")
+    ap.add_argument("--jog-nominal", type=float, default=None,
+                    help="jog ticks/s that count as the platter at nominal "
+                         "speed (a 1.06x bend in CDJ mode); default: the "
+                         "profile's ticks per turn at 33 1/3 rpm")
     ap.add_argument("--jog-debug", action="store_true",
                     help="print each turning platter's tick rate and period "
                          "twice a second, to calibrate --jog-nominal")
-    ap.add_argument("--jog-pulses", type=int, default=48,
-                    help="position-counter pulses per DJ-202 jog tick")
+    ap.add_argument("--jog-pulses", type=int, default=None,
+                    help="position-counter pulses per jog tick")
     ap.add_argument("-q", "--quiet", action="store_true")
     ap.add_argument("--no-leds", action="store_true",
                     help="leave the controller's LEDs alone")
@@ -397,6 +430,8 @@ def main():
     mapping = load(profiles.mapping_path(args.mapfile or controller), "mapping")
     match = args.match or capture.get("match") or "DJ-202"
     print(f"controller: {capture.get('name', controller)} ({capture_path})")
+    if capture.get("status"):
+        print(f"  {capture['status']}")
     if args.prefix:
         mapping["decks"] = {"cdjA": f"{args.prefix}1", "cdjB": f"{args.prefix}2"}
 
@@ -405,8 +440,7 @@ def main():
 
     print("binding:")
     bridge = Bridge(capture, mapping, relay, args.dur, not args.quiet)
-    bridge.platter_args = {"nominal_tps": args.jog_nominal,
-                           "pulses_per_tick": args.jog_pulses}
+    bridge.platter_args = platter_args(capture, args)
     bridge.jog_debug = args.jog_debug
     print(f"  {len(bridge.index)} control(s) live, "
           f"decks: {', '.join(f'{k}={v}' for k, v in bridge.decks.items())}, "
@@ -427,8 +461,8 @@ def main():
         relay.connect()
 
     lamps = None
+    led_port = profiles.output_port(capture, match, mido.get_output_names())
     if not args.no_leds:
-        led_port = capture.get("led_output_port", "")
         if args.dry_run or led_port in mido.get_output_names():
             player = cdj_actions.player_actions(mapping.get("model"))
             if args.face:
@@ -443,6 +477,11 @@ def main():
             print(f"  LEDs on {led_port}")
         else:
             print(f"  no MIDI output {led_port!r}: LEDs stay off")
+    sysex = out = None
+    if capture.get("sysex") and led_port and not args.dry_run:
+        # One output cannot be opened twice on Windows, so the lamps' own is used.
+        out = None if lamps else mido.open_output(led_port)
+        sysex = SysEx(capture["sysex"], lamps.surface.port if lamps else out)
     print("\nrunning; Ctrl-C to stop\n")
 
     # Re-arm holds at 60% of dur so a bit never lapses between datagrams.
@@ -459,6 +498,8 @@ def main():
                     if lamps and msg.type in ("note_on", "note_off"):
                         lamps.surface.forget(msg.channel, msg.note)
             now = time.time()
+            if sysex:
+                sysex.tick(now)
             if bridge.platters and now >= next_platter:
                 bridge.refresh_platters(now)
                 next_platter = now + 0.01
@@ -482,6 +523,8 @@ def main():
     finally:
         if lamps:
             lamps.close()
+        if out:
+            out.close()
 
 
 if __name__ == "__main__":

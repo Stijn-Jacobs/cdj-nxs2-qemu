@@ -1,0 +1,137 @@
+{
+  "_about": [
+    "The DDJ-400 on the CDJs and on the XDJ-1000, XDJ-700 and XDJ-1000MK2. No MIDI numbers",
+    "live here: they are in controllers/pioneer-ddj-400.json. midi/pioneer-ddj.md has the",
+    "whole surface as a table, with what is left out and why."
+  ],
+
+  "controller": "pioneer-ddj-400",
+
+  "decks": {
+    "_note": "deck id -> the tag its machine runs under, i.e. its key socket",
+    "cdjA": "show1",
+    "cdjB": "show2"
+  },
+
+  "focus": "cdjA",
+
+  "bindings": {
+    "_note_load": "LOAD does not load here: on a CDJ the rotary push loads. LOAD picks which deck the browse knob drives.",
+    "deck1/load": {"action": "set_focus", "deck": "cdjA"},
+    "deck2/load": {"action": "set_focus", "deck": "cdjB"},
+
+    "browse/encoder": {"action": "select_turn", "deck": "focus", "scale": 1},
+    "browse/encoder_push": {"action": "rotary_push", "deck": "focus"},
+    "browse/shift_push": {"action": "back", "deck": "focus"},
+
+    "_note_shift_touch": "The platter's touch sends another note while SHIFT is down. Both are bound, so a hand lifted with SHIFT held still lets go.",
+    "deck1/play": {"action": "play_pause", "deck": "cdjA"},
+    "deck1/shift_play": {"action": "slip_reverse", "deck": "cdjA"},
+    "deck1/cue": {"action": "cue", "deck": "cdjA"},
+    "deck1/shift_cue": {"action": "track_rev", "deck": "cdjA"},
+    "deck1/jog_turn": {"action": "jog", "deck": "cdjA"},
+    "deck1/jog_turn_no_vinyl": {"action": "jog", "deck": "cdjA"},
+    "deck1/jog_side": {"action": "jog", "deck": "cdjA"},
+    "deck1/jog_touch": {"action": "jog_touch", "deck": "cdjA"},
+    "deck1/shift_jog_touch": {"action": "jog_touch", "deck": "cdjA"},
+    "deck1/tempo": {"action": "tempo", "deck": "cdjA"},
+    "deck1/sync": {"action": "sync", "deck": "cdjA"},
+    "deck1/sync_long": {"action": "master", "deck": "cdjA"},
+    "deck1/shift_sync": {"action": "tempo_range", "deck": "cdjA"},
+
+    "deck1/loop_in": {"action": "loop_in", "deck": "cdjA"},
+    "deck1/loop_out": {"action": "loop_out", "deck": "cdjA"},
+    "deck1/reloop": {"action": "reloop_exit", "deck": "cdjA"},
+    "deck1/call_left": {"action": "call_rev", "deck": "cdjA"},
+    "deck1/call_right": {"action": "call_fwd", "deck": "cdjA"},
+    "deck1/shift_call_left": {"action": "delete", "deck": "cdjA"},
+    "deck1/shift_call_right": {"action": "memory", "deck": "cdjA"},
+
+    "deck1/pad_1": {"action": "hot_cue_a", "deck": "cdjA"},
+    "deck1/pad_2": {"action": "hot_cue_b", "deck": "cdjA"},
+    "deck1/pad_3": {"action": "hot_cue_c", "deck": "cdjA"},
+    "deck1/pad_4": {"action": "hot_cue_d", "deck": "cdjA"},
+    "deck1/pad_5": {"action": "track_rev", "deck": "cdjA"},
+    "deck1/pad_6": {"action": "track_fwd", "deck": "cdjA"},
+    "deck1/pad_7": {"action": "scan_rev", "deck": "cdjA"},
+    "deck1/pad_8": {"action": "scan_fwd", "deck": "cdjA"},
+
+    "_note_sampler": "The SAMPLER page carries the panel keys the controller has no button for.",
+    "deck1/pad_sampler_1": {"action": "browse", "deck": "cdjA"},
+    "deck1/pad_sampler_2": {"action": "taglist", "deck": "cdjA"},
+    "deck1/pad_sampler_3": {"action": "information", "deck": "cdjA"},
+    "deck1/pad_sampler_4": {"action": "menu_utility", "deck": "cdjA"},
+    "deck1/pad_sampler_5": {"action": "slip_mode", "deck": "cdjA"},
+    "deck1/pad_sampler_6": {"action": "master_tempo", "deck": "cdjA"},
+    "deck1/pad_sampler_7": {"action": "jog_mode", "deck": "cdjA"},
+    "deck1/pad_sampler_8": {"action": "time_a_cue", "deck": "cdjA"},
+
+    "_note_jump": "The BEAT JUMP and BEAT LOOP pages carry the rest.",
+    "deck1/pad_jump_1": {"action": "dev_usb", "deck": "cdjA"},
+    "deck1/pad_jump_2": {"action": "dev_link", "deck": "cdjA"},
+    "deck1/pad_jump_3": {"action": "tempo_reset", "deck": "cdjA"},
+    "deck1/pad_jump_4": {"action": "direction_rev", "deck": "cdjA"},
+    "deck1/pad_loop_5": {"action": "four_beat_loop", "deck": "cdjA"},
+
+    "deck2/play": {"action": "play_pause", "deck": "cdjB"},
+    "deck2/shift_play": {"action": "slip_reverse", "deck": "cdjB"},
+    "deck2/cue": {"action": "cue", "deck": "cdjB"},
+    "deck2/shift_cue": {"action": "track_rev", "deck": "cdjB"},
+    "deck2/jog_turn": {"action": "jog", "deck": "cdjB"},
+    "deck2/jog_turn_no_vinyl": {"action": "jog", "deck": "cdjB"},
+    "deck2/jog_side": {"action": "jog", "deck": "cdjB"},
+    "deck2/jog_touch": {"action": "jog_touch", "deck": "cdjB"},
+    "deck2/shift_jog_touch": {"action": "jog_touch", "deck": "cdjB"},
+    "deck2/tempo": {"action": "tempo", "deck": "cdjB"},
+    "deck2/sync": {"action": "sync", "deck": "cdjB"},
+    "deck2/sync_long": {"action": "master", "deck": "cdjB"},
+    "deck2/shift_sync": {"action": "tempo_range", "deck": "cdjB"},
+
+    "deck2/loop_in": {"action": "loop_in", "deck": "cdjB"},
+    "deck2/loop_out": {"action": "loop_out", "deck": "cdjB"},
+    "deck2/reloop": {"action": "reloop_exit", "deck": "cdjB"},
+    "deck2/call_left": {"action": "call_rev", "deck": "cdjB"},
+    "deck2/call_right": {"action": "call_fwd", "deck": "cdjB"},
+    "deck2/shift_call_left": {"action": "delete", "deck": "cdjB"},
+    "deck2/shift_call_right": {"action": "memory", "deck": "cdjB"},
+
+    "deck2/pad_1": {"action": "hot_cue_a", "deck": "cdjB"},
+    "deck2/pad_2": {"action": "hot_cue_b", "deck": "cdjB"},
+    "deck2/pad_3": {"action": "hot_cue_c", "deck": "cdjB"},
+    "deck2/pad_4": {"action": "hot_cue_d", "deck": "cdjB"},
+    "deck2/pad_5": {"action": "track_rev", "deck": "cdjB"},
+    "deck2/pad_6": {"action": "track_fwd", "deck": "cdjB"},
+    "deck2/pad_7": {"action": "scan_rev", "deck": "cdjB"},
+    "deck2/pad_8": {"action": "scan_fwd", "deck": "cdjB"},
+
+    "deck2/pad_sampler_1": {"action": "browse", "deck": "cdjB"},
+    "deck2/pad_sampler_2": {"action": "taglist", "deck": "cdjB"},
+    "deck2/pad_sampler_3": {"action": "information", "deck": "cdjB"},
+    "deck2/pad_sampler_4": {"action": "menu_utility", "deck": "cdjB"},
+    "deck2/pad_sampler_5": {"action": "slip_mode", "deck": "cdjB"},
+    "deck2/pad_sampler_6": {"action": "master_tempo", "deck": "cdjB"},
+    "deck2/pad_sampler_7": {"action": "jog_mode", "deck": "cdjB"},
+    "deck2/pad_sampler_8": {"action": "time_a_cue", "deck": "cdjB"},
+
+    "deck2/pad_jump_1": {"action": "dev_usb", "deck": "cdjB"},
+    "deck2/pad_jump_2": {"action": "dev_link", "deck": "cdjB"},
+    "deck2/pad_jump_3": {"action": "tempo_reset", "deck": "cdjB"},
+    "deck2/pad_jump_4": {"action": "direction_rev", "deck": "cdjB"},
+    "deck2/pad_loop_5": {"action": "four_beat_loop", "deck": "cdjB"}
+  },
+
+  "leds": {
+    "cdjA": {
+      "play": "deck1/play",
+      "cue": "deck1/cue",
+      "slip": "deck1/pad_sampler_5",
+      "master_tempo": "deck1/pad_sampler_6"
+    },
+    "cdjB": {
+      "play": "deck2/play",
+      "cue": "deck2/cue",
+      "slip": "deck2/pad_sampler_5",
+      "master_tempo": "deck2/pad_sampler_6"
+    }
+  }
+}

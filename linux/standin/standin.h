@@ -52,7 +52,7 @@ struct StandinDev {
     unsigned reads, writes;
 
     /* framelink */
-    unsigned unit, size, crc_at, crc_len, crc_swap32, crc_be, period;
+    unsigned unit, size, crc_at, crc_len, crc_swap32, crc_be, period, on_change;
     unsigned wire;              /* the bytes an MCU's transfer clocks each way */
     int mcu, controls;
     uint8_t controls_sent[STANDIN_FRAME_MAX];
@@ -121,6 +121,8 @@ void standin_mixpanel_start(void);
 /* A GPIO input key: held low while down (a bridge's g<pin> field), and all of them let go. */
 void standin_gpio_key(unsigned pin, int down);
 void standin_gpio_release_all(void);
+/* The level the player last wrote to a GPIO output pin, 0 until it has. */
+int standin_gpio_output(unsigned pin);
 /* The tablet as a touch panel's counts, for a row with tsc.c's args; the
  * sample is { u8 pressed, pad, u16 x, u16 y }. */
 #define STANDIN_TOUCH_SAMPLE 6

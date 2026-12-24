@@ -190,6 +190,17 @@ def test_leds_routes_state_by_tag_and_lights_bound_pads():
     assert all_leds.surface.lit == {}
 
 
+def test_a_pad_that_shows_a_lamp_is_not_kept_lit():
+    controls = {n: {"type": "note", "channel": 7, "number": i, "led": True}
+                for i, n in enumerate(("deck1/pad_1", "deck1/pad_2"))}
+    mapping = {"decks": {"cdjA": "show1"},
+               "bindings": {"deck1/pad_1": {"action": "slip_mode", "deck": "cdjA"},
+                            "deck1/pad_2": {"action": "cue", "deck": "cdjA"}},
+               "leds": {"cdjA": {"slip": "deck1/pad_1"}}}
+    all_leds = leds.Leds(controls, mapping, "", dry_run=True)
+    assert all_leds.by_tag["show1"].pads == ["deck1/pad_2"]
+
+
 def test_state_watch_lamp_word():
     word = state_watch.lamp_word(panel(0x01, 0x04))
     assert word == ("play=# cue=. slip=. master_tempo=# ring=. "

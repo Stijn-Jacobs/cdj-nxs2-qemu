@@ -6,8 +6,10 @@ The SP-16's player (EP085_Main_R, firmware v1.60) reads the DJS-1000's
 the VM. The other keys are known by their place in the player's parser
 (0x55767c), whose ids it hands to the same screens as the DJS-1000's do, and by
 its test pages, which name every key and the three analogue words. LOW PASS
-CUTOFF and RESONANCE are in no word the player reads here, and nor is the touch
-strip.
+CUTOFF and RESONANCE are in no word the player reads: they are in the analogue
+filter alone, of which the player drives only the high pass (DsfHipassDac, the
+one device it writes there). The touch strip has the DJS-1000's link and bytes
+(read at 0x3848c8, handled at 0x55e8b4).
 
 A pad's sensor words are big-endian 16-bit values, the analogue one at
 0x06+2n and the contact one at 0x3f+2n (n = 0..15). The handler (0x55b730)
@@ -23,8 +25,8 @@ push at byte 1 bit 1. A track's volume starts at 0, so a pad with a sample is
 silent until the first of the six is turned up.
 """
 
-from cdj_actions import (CONFIRMED, DECODED, FrameEncoder, FrameKey, FramePad, FrameSlider, frame_bits,  # noqa: F401
-                         pad_rgb, resolver)
+from cdj_actions import (CONFIRMED, DECODED, FrameEncoder, FrameKey, FramePad, FrameSlider,  # noqa: F401
+                         FrameStrip, frame_bits, pad_rgb, resolver)
 
 # The keyboard's rows (cdj_actions.KEYS's form) for the keys bound here.
 KEYS = [
@@ -74,6 +76,7 @@ ACTIONS = {a.name: a for a in [
     *frame_bits("p0x05", [*((f"bar_{n}", DECODED) for n in range(1, 5)), (None, None), ("filter_active", DECODED),
                           ("usb_stop", DECODED)]),
     Knob("drive", "p0x26", DECODED), Knob("main_out", "p0x28", DECODED), Knob("high_pass_cutoff", "p0x2a", DECODED),
+    FrameStrip("touch_strip", "r0x00", ("r0x01", 0x80), DECODED),
     *[FramePad(f"pad_{n}", f"p0x{0x04 + 2 * n:02x}", f"p0x{0x3d + 2 * n:02x}", PRESS, CONFIRMED, op="w16be")
       for n in range(1, 17)],
 ]}

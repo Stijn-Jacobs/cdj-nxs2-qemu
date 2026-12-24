@@ -363,11 +363,15 @@ def test_djlink_puts_the_player_on_the_link_segment(monkeypatch, tmp_path):
     assert "virtio-net-pci,netdev=djlink,mac=02:00:00:%02x:%02x:00" % (port >> 8, port & 0xFF) in argv
 
 
-def _stamp(sources):
-    script = '. "%s"; cdj_source_stamp "%s" %s' % (host.posix(os.path.join(EMU, "scripts", "build", "source_stamp.sh")),
-                                                  host.posix(EMU), sources)
+def _stamps(call, emu=EMU):
     import subprocess
+    script = '. "%s"; CDJ_EMU_DIR="%s"; %s' % (host.posix(os.path.join(EMU, "scripts", "build", "source_stamp.sh")),
+                                              host.posix(str(emu)), call)
     return subprocess.run([host.find_bash(), "-c", script], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _stamp(sources):
+    return _stamps('cdj_source_stamp "$CDJ_EMU_DIR" ' + sources)
 
 
 @pytest.mark.skipif(not host.find_bash(), reason="needs bash")
@@ -379,7 +383,7 @@ def test_a_stand_in_change_marks_only_the_stand_in_stale(tmp_path):
     for f in ("Image", "standin.so"):
         (guest / f).write_bytes(b"")
     (guest / "Image.src.stamp").write_text(
-        _stamp("linux/kernel/VERSION linux/kernel/build_kernel.sh linux/kernel/arm.config") + "\n")
+        _stamps("cdj_kernel_stamp arm") + "\n")
     (guest / "standin.so.src.stamp").write_text("0\n")
     assert [os.path.basename(p) for p in vm.stale_guest(lay, "arm")] == ["standin.so"]
     (guest / "standin.so.src.stamp").write_text(_stamp("linux/standin") + "\n")
@@ -388,7 +392,96 @@ def test_a_stand_in_change_marks_only_the_stand_in_stale(tmp_path):
 
 @pytest.mark.skipif(not host.find_bash(), reason="needs bash")
 def test_each_guest_file_is_stamped_from_its_own_sources():
-    assert len({_stamp("linux/standin"), _stamp("linux/kernel/VERSION"), _stamp("")}) == 3
+    assert len({_stamps("cdj_guest_stamp standin.so arm"), _stamps("cdj_guest_stamp Image arm"),
+                _stamps("cdj_guest_stamp Image arm64"), _stamp("")}) == 4
+
+
+def _kernel_tree(tmp_path):
+    """A copy of linux/kernel/ to change, and a function that says whether an
+    arm kernel stamped `stamp` is stale against it."""
+    import shutil
+    shutil.copytree(os.path.join(EMU, "linux", "kernel"), str(tmp_path / "linux" / "kernel"))
+    image = tmp_path / "Image"
+    image.write_bytes(b"")
+
+    def stale(stamp, arch="arm"):
+        (tmp_path / "Image.src.stamp").write_text(stamp + "\n")
+        return _stamps('cdj_guest_stale "%s" %s && echo stale || true' % (host.posix(str(image)), arch), tmp_path) == "stale"
+    return tmp_path / "linux" / "kernel", stale
+
+
+def _edit(path, old, new):
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new), encoding="utf-8", newline="\n")
+
+
+@pytest.mark.skipif(not host.find_bash(), reason="needs bash")
+@pytest.mark.parametrize("name, old, new, rebuilt", [
+    ("VERSION", "https://git.musl-libc.org", "https://example.org", False),
+    ("build_kernel.sh", "https://cdn.kernel.org", "https://example.org", False),
+    ("build_kernel.sh", "# Build the guest kernel", "# Builds the guest kernel", False),
+    ("arm64.config", "\n", "\n# CONFIG_X is not set\n", False),
+    ("VERSION", "LINUX_VERSION=6", "LINUX_VERSION=7", True),
+    ("arm.config", "\n", "\n# CONFIG_X is not set\n", True),
+    ("build_kernel.sh", "kmake -s defconfig", "kmake -s tinyconfig", True),
+    ("build_kernel.sh", "toolchain=(LLVM=1)", "toolchain=(LLVM=1 KCFLAGS=-O3)", True),
+])
+def test_a_kernel_is_stale_only_when_another_one_would_be_built(tmp_path, name, old, new, rebuilt):
+    kernel, stale = _kernel_tree(tmp_path)
+    stamp = _stamps("cdj_kernel_stamp arm")
+    assert not stale(stamp)
+    _edit(kernel / name, old, new)
+    assert stale(stamp) == rebuilt
+
+
+@pytest.mark.skipif(not host.find_bash(), reason="needs bash")
+@pytest.mark.parametrize("arch, stamps", [("arm", ("3377307761", "4235138812")), ("arm64", ("2165065930", "1836160568"))])
+def test_the_same_kernel_under_an_earlier_stamp_is_not_rebuilt(tmp_path, arch, stamps):
+    kernel, stale = _kernel_tree(tmp_path)
+    assert not any(stale(s, arch) for s in stamps)
+    assert stale("523500708", arch)                 # an arm kernel from before its configuration changed
+    _edit(kernel / (arch + ".config"), "\n", "\n# CONFIG_X is not set\n")
+    assert all(stale(s, arch) for s in stamps)
+
+
+def _build_copy(tmp_path):
+    """build.sh and what its linux phase uses, with no build tools on PATH but
+    a zig that writes the stand-in."""
+    import shutil
+    emu = tmp_path / "emulator"
+    emu.mkdir()
+    shutil.copy(os.path.join(EMU, "build.sh"), str(emu))
+    for d in ("scripts", "linux"):
+        shutil.copytree(os.path.join(EMU, d), str(emu / d))
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    zig = tools / "zig"
+    zig.write_text('#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\necho new > "$2"\n', newline="\n")
+    zig.chmod(0o755)
+    # What the scripts use besides the kernel's own tools.
+    for tool in ("bash", "sh", "env", "cat", "cksum", "cut", "dirname", "basename", "uname", "find", "sort", "xargs",
+                 "grep", "tr", "head", "mkdir", "sed"):
+        os.symlink(shutil.which(tool), str(tools / tool))
+    return emu, dict(os.environ, PATH=str(tools), CDJ_ROOT=str(emu), GUEST_ARCH="arm", LINUX_BUILD=str(tmp_path / "build"))
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="hides the build tools with a PATH of its own")
+def test_a_kernel_that_cannot_be_rebuilt_stays_in_use_and_the_stand_in_is_still_built(tmp_path):
+    import subprocess
+    emu, env = _build_copy(tmp_path)
+    guest = emu / "extract" / "linux" / "arm"
+    guest.mkdir(parents=True)
+    (guest / "Image").write_text("old")
+    (guest / "Image.src.stamp").write_text("1\n")
+    run = subprocess.run(["bash", str(emu / "build.sh"), "linux"], env=env, capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "sudo apt-get install -y gcc-arm-linux-gnueabihf" in run.stderr
+    assert (guest / "Image").read_text() == "old" and (guest / "Image.src.stamp").read_text() == "1\n"
+    assert (guest / "standin.so").read_text() == "new\n"
+    # With no kernel to go on with, it says so and stops.
+    (guest / "Image").unlink()
+    assert subprocess.run(["bash", str(emu / "build.sh"), "linux"], env=env, capture_output=True).returncode == 3
 
 
 def test_stop_ends_the_linux_players_qemu_it_started(tmp_path, monkeypatch):
@@ -405,10 +498,12 @@ def test_stop_ends_the_linux_players_qemu_it_started(tmp_path, monkeypatch):
     assert not (tmp_path / "cdj-vm-xdjxz.pid").exists()
 
 
-def test_start_rebuilds_the_stale_guest_for_the_players_arch(tmp_path, monkeypatch):
+def test_start_rebuilds_what_is_stale_for_the_players_arch(tmp_path, monkeypatch):
     from launcher import start
     lay = type("L", (), {"emu": EMU})()
+    player = next(m for m in map(model.load, model.list_models()) if m.is_linux and m.guest_arch == "arm")
     monkeypatch.setattr(vm, "stale_guest", lambda lay, arch: ["/x/extract/linux/%s/standin.so" % arch])
+    monkeypatch.setattr(start, "_stale_builds", lambda lay, env, phases: {"display": "/x/eb"})
     said, ran = [], []
     monkeypatch.setattr(start, "say", lambda *a: said.append(" ".join(str(x) for x in a)))
     monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("rebuild must not prompt"))
@@ -417,25 +512,76 @@ def test_start_rebuilds_the_stale_guest_for_the_players_arch(tmp_path, monkeypat
     monkeypatch.setattr(host, "posix", lambda path: path)
     monkeypatch.setattr(start.subprocess, "run",
                         lambda argv, env: ran.append((argv, env)) or type("R", (), {"returncode": 0})())
-    assert start._rebuild_if_stale(lay, {}, False, "arm")
+    assert start._rebuild_if_stale(lay, player, {"QEMU_VM_BUILD": "/x/vm"}, False)
     assert any("a few minutes" in m for m in said)
-    argv, env = ran[0]
-    assert argv[-1] == "linux" and (env["GUEST_ARCH"], env["LINUX_BUILD"]) == ("arm", "/x/linux-build")
+    assert [argv[-1] for argv, _env in ran] == ["display", "linux"]
+    env = ran[1][1]
+    assert (env["GUEST_ARCH"], env["LINUX_BUILD"], env["QEMU_VM_BUILD"]) == ("arm", "/x/linux-build", "/x/vm")
 
 
-def test_the_coldfire_emulator_is_stale_by_its_own_stamp(tmp_path):
+@pytest.mark.parametrize("code, starts", [(3, True), (1, False)])
+def test_a_build_without_its_tools_does_not_stop_the_start_but_a_failed_one_does(monkeypatch, code, starts):
+    from launcher import start
+    lay = type("L", (), {"emu": EMU})()
+    player = next(m for m in map(model.load, model.list_models()) if m.is_linux)
+    monkeypatch.setattr(vm, "stale_guest", lambda lay, arch: ["/x/standin.so"])
+    monkeypatch.setattr(start, "_stale_builds", lambda lay, env, phases: {"vm": "/x/vm"})
+    monkeypatch.setattr(host, "find_bash", lambda: "bash")
+    said, errs, ran = [], [], []
+    monkeypatch.setattr(start, "say", said.append)
+    monkeypatch.setattr(start.chain, "err", errs.append)
+    monkeypatch.setattr(start.subprocess, "run", lambda argv, env: ran.append(argv[-1]) or type(
+        "R", (), {"returncode": code if argv[-1] == "vm" else 0})())
+    assert start._rebuild_if_stale(lay, player, {}, False) == starts
+    assert ran == (["vm", "linux"] if starts else ["vm"])
+    assert any("old build" in m for m in (said if starts else errs))
+
+
+def _built(tree, name, stamp):
+    """A build from before every source file, stamped as build.sh does (None: not)."""
+    tree.mkdir()
+    (tree / name).write_text("")
+    os.utime(tree / name, (0, 0))
+    if stamp is not None:
+        (tree / "cdj-source.stamp").write_text(stamp + "\n")
+
+
+def _trees(tmp_path):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("CDJ_MIXER_DSP", "CDJ_MCU", "VM_QEMU"))}
+    for knob, tree in (("QEMU_BUILD", "main"), ("QEMU_EB_BUILD", "eb"), ("QEMU_M68K_BUILD", "m68k"),
+                       ("QEMU_VM_BUILD", "vm"), ("C66X_JIT_LIBDIR", "c6x")):
+        env[knob] = host.posix(str(tmp_path / tree))
+    return env
+
+
+@pytest.mark.skipif(not host.find_bash(), reason="needs bash")
+def test_only_the_builds_older_than_their_sources_are_stale(tmp_path):
     from launcher import start
     from launcher.layout import Layout
-    if not host.find_bash():
-        pytest.skip("no bash")
-    for tree, exe in (("b", "qemu-system-sh4"), ("b-m68k", "qemu-system-m68k")):
-        (tmp_path / tree).mkdir()
-        (tmp_path / tree / (exe + host.exe_suffix())).write_text("")
-        (tmp_path / tree / "cdj-source.stamp").write_text("0\n")
-    env = dict(os.environ, QEMU_BUILD=host.posix(str(tmp_path / "b")), QEMU_EB_BUILD=host.posix(str(tmp_path / "eb")))
-    env.pop("QEMU_M68K_BUILD", None)
-    assert [p.rsplit("/", 1)[1] for p in start._stale_builds(Layout(), env)] == ["b"]
-    assert [p.rsplit("/", 1)[1] for p in start._stale_builds(Layout(), env, True)] == ["b-m68k"]
+    exe, env = host.exe_suffix(), _trees(tmp_path)
+    boards = _stamp("")
+    _built(tmp_path / "main", "qemu-system-sh4" + exe, boards)
+    _built(tmp_path / "eb", "qemu-system-sh4eb" + exe, "0")
+    _built(tmp_path / "vm", "qemu-system-aarch64" + exe, None)
+    _built(tmp_path / "c6x", "c6747run" + exe, boards)
+    phases = ["main", "display", "m68k", "vm", "runner"]
+    stale = start._stale_builds(Layout(), env, phases)
+    assert {phase: os.path.basename(tree) for phase, tree in stale.items()} == {
+        "display": "eb", "vm": "vm", "runner": "c6x"}
+
+
+def test_a_linux_players_start_checks_the_programs_it_runs(tmp_path):
+    env = {"C66X_JIT_LIBDIR": str(tmp_path)}
+    xz = model.load("xdjxz")
+    assert vm.build_phases(xz, env) == ["vm"]
+    # Without a runner the stand-in mixes, whatever CDJ_MIXER_DSP says.
+    env["CDJ_MIXER_DSP"] = "1"
+    assert vm.build_phases(xz, env) == ["vm"]
+    (tmp_path / "c6747run").write_text("")
+    assert vm.build_phases(xz, env) == ["display", "runner", "vm"]
+    assert vm.build_phases(model.load("xdjaz"), env) == ["runner", "vm"]
+    named = dict(env, CDJ_MIXER_DSP_RUNNER=str(tmp_path / "c6747run"), VM_QEMU="/x/qemu")
+    assert vm.build_phases(xz, named) == ["display"]
 
 
 def test_net_backend_rebuilds_a_slirpless_vm_qemu(monkeypatch):

@@ -15,6 +15,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
+import cdj_actions  # noqa: E402
 from launcher import model  # noqa: E402
 from linux import image  # noqa: E402
 
@@ -128,3 +129,21 @@ def test_a_fast_drag_never_jumps_past_what_the_djs1000_takes_as_one_touch(runner
     x, y = djs_touch_pixel(out[len(down) - 1])
     assert abs(x - 700) <= 2 and abs(y - 400) <= 2
     assert set(raw[len(down):]) == {(0, 0)}
+
+
+@pytest.mark.parametrize("name", ["djs1000", "tsp16"])
+def test_the_touch_strips_link_has_news_only_when_the_finger_moves_and_no_tap_is_lost(runner, name):
+    m = model.load(name)
+    rows = image.standin_table(image.family_dir(m.linux_family), ["strip_djs", "panel_djs"]).splitlines()
+    assert {"strip_djs", "panel_djs"} <= set(m.standins)
+    strip = cdj_actions.player_actions(name).resolve("touch_strip")
+    lines = ["line t1 " + d for d in (strip.at(0.5), strip.hold_datagram())]
+    steps = ["row " + r for r in rows] + ["open 0", "ready 0", *lines, "ready 0", "read 0", "ready 0",
+                                          "line t1 " + strip.at(1), "line t1 " + strip.release_datagram(), "read 0",
+                                          "ready 0", *lines, "line t1 " + strip.release_datagram(), "read 0", "ready 0",
+                                          "read 0", "ready 0", *lines, "read 0", "gone", "ready 0", "read 0"]
+    out = subprocess.run([runner], input="\n".join(steps) + "\n", capture_output=True, text=True,
+                         check=True).stdout.splitlines()
+    # Each read as the player takes it: the height and whether a finger is there.
+    news = [line == "1" if len(line) == 1 else (bytes.fromhex(line)[0], bytes.fromhex(line)[1] >> 7) for line in out]
+    assert news == [False, True, (64, 1), False, (127, 0), False, (64, 1), True, (64, 0), False, (64, 1), True, (64, 0)]

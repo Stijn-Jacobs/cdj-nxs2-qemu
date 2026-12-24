@@ -303,12 +303,32 @@ def mcu_qemu(lay, chip, player_qemu, env):
     chip that has no QEMU of its own; else the program of its build tree."""
     if not chip.qemu:
         return env.get("CDJ_MCU_QEMU") or player_qemu
-    program, knob, tree = chip.qemu
+    program, knob, tree, _phase = chip.qemu
     program += host.exe_suffix()
     if lay is not None and lay.packaged:
         return os.path.join(lay.runtime, "qemu", program)
     build = env.get(knob) or ("/c/%s-mingw" % tree if host.is_windows() else os.path.join(host.home(), tree))
     return os.path.join(host.native(build), program)
+
+
+def wanted_mcus(m, env):
+    """The rows of MODEL_MCU this start asks for."""
+    return [row for row in m.mcus
+            if (env.get("CDJ_MIXER_DSP") == "1" if mcu_chips.mark(row, "dsp") else env.get("CDJ_MCU") != "0")]
+
+
+def build_phases(m, env):
+    """The build.sh phases that make the programs this start runs on the host:
+    the player's QEMU, that of an MCU with one of its own, and the mixer DSP's
+    runner. Those the caller names are not a build of this checkout."""
+    phases = [] if env.get("VM_QEMU") else ["vm"]
+    for row in wanted_mcus(m, env):
+        dsp = mcu_chips.mark(row, "dsp")
+        if dsp and not mixer_dsp.runner_path(env):
+            continue
+        phases += [row.chip.qemu[3]] if row.chip.qemu else []
+        phases += ["runner"] if dsp and not env.get("CDJ_MIXER_DSP_RUNNER") else []
+    return sorted(set(phases))
 
 
 def mcu_links(lay, m, qemu, env):
@@ -320,8 +340,7 @@ def mcu_links(lay, m, qemu, env):
     it. Says why one that should run does not."""
     vm_args, mcus = [], []
     port = host.port_base(env)
-    wanted = [row for row in m.mcus
-              if (env.get("CDJ_MIXER_DSP") == "1" if mcu_chips.mark(row, "dsp") else env.get("CDJ_MCU") != "0")]
+    wanted = wanted_mcus(m, env)
     for chip in {row.chip.name: row.chip for row in wanted if row.chip.unavailable}.values():
         say("the %s cannot run yet, %s: the stand-in answers for its MCUs" % (chip.name, chip.unavailable))
     wanted = [row for row in wanted if not row.chip.unavailable]
@@ -329,8 +348,8 @@ def mcu_links(lay, m, qemu, env):
     absent = {row.chip.name: row.chip for row in wanted if not has_mcu_machine(qemus[row.chip.name], env, row.chip)}
     if absent:
         for chip in absent.values():
-            say("%s has no %s machine (./build.sh vm builds one that has): "
-                "the stand-in answers for the MCUs" % (host.native(qemus[chip.name]), chip.machine))
+            say("%s has no %s machine (./build.sh %s builds one that has): the stand-in answers for the MCUs"
+                % (host.native(qemus[chip.name]), chip.machine, chip.qemu[3] if chip.qemu else "vm"))
         wanted = [row for row in wanted if row.chip.name not in absent]
     missing = set()
     ran = []

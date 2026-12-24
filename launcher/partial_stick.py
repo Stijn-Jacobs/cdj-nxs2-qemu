@@ -21,7 +21,7 @@ BUDGET = 1600 << 20
 # Rows taken beyond the asked ones, for a list order off by a few places.
 SPARE_ROWS = 3
 
-TRACKS, ARTISTS, ALBUMS, ARTWORK = 0, 2, 3, 13
+TRACKS, ARTISTS, ALBUMS, PLAYLISTS, PLAYLIST_ENTRIES, ARTWORK = 0, 2, 3, 7, 8, 13
 HEAP = 0x28
 GROUP = 0x24        # sixteen row offsets, their presence bits and a spare word
 # Indexes into a track row's string offsets, which start at TRACK_STRINGS.
@@ -68,25 +68,31 @@ def _name(page, row, near):
     return _string(page, row + offset)
 
 
+def _tables(pdb):
+    """rows(kind) over the tables of an export.pdb. ValueError when the file is
+    not such a database."""
+    with open(pdb, "rb") as f:
+        data = f.read()
+    page_len, tables = struct.unpack_from("<2I", data, 4)
+    if not 512 <= page_len <= 1 << 16:
+        raise ValueError("not a rekordbox database: page length %d" % page_len)
+    spans = {}
+    for i in range(tables):
+        kind, _, first, last = struct.unpack_from("<4I", data, 0x1C + 16 * i)
+        spans[kind] = (first, last)
+
+    def rows(kind):
+        return _rows(data, page_len, *spans[kind]) if kind in spans else ()
+    return rows
+
+
 def read_tracks(pdb):
     """The tracks of an export.pdb, in the order of its rows: dicts with
     "id", "title", "artist", "album", "number", "audio", "analysis" and
     "artwork", the last three as paths on the stick ("" without one).
     ValueError when the file is not such a database."""
-    with open(pdb, "rb") as f:
-        data = f.read()
     try:
-        page_len, tables = struct.unpack_from("<2I", data, 4)
-        if not 512 <= page_len <= 1 << 16:
-            raise ValueError("not a rekordbox database: page length %d" % page_len)
-        spans = {}
-        for i in range(tables):
-            kind, _, first, last = struct.unpack_from("<4I", data, 0x1C + 16 * i)
-            spans[kind] = (first, last)
-
-        def rows(kind):
-            return _rows(data, page_len, *spans[kind]) if kind in spans else ()
-
+        rows = _tables(pdb)
         artists = {struct.unpack_from("<I", p, r + 4)[0]: _name(p, r, 9) for p, r in rows(ARTISTS)}
         albums = {struct.unpack_from("<I", p, r + 12)[0]: _name(p, r, 0x15) for p, r in rows(ALBUMS)}
         artwork = {struct.unpack_from("<I", p, r)[0]: _string(p, r + 4) for p, r in rows(ARTWORK)}
@@ -106,6 +112,35 @@ def read_tracks(pdb):
         return out
     except (struct.error, IndexError) as e:
         raise ValueError("not a rekordbox database: %s" % e)
+
+
+def read_playlists(pdb):
+    """The playlists of an export.pdb, folders left out: dicts with "name" (the
+    folders it is in first, "Clubs / Friday") and "tracks", their ids in the
+    playlist's order. ValueError when the file is not such a database."""
+    try:
+        rows = _tables(pdb)
+        nodes = {}
+        for page, row in rows(PLAYLISTS):
+            parent, _, _, ident, folder = struct.unpack_from("<5I", page, row)
+            nodes[ident] = (parent, folder, _string(page, row + 20))
+        entries = {}
+        for page, row in rows(PLAYLIST_ENTRIES):
+            position, track, playlist = struct.unpack_from("<3I", page, row)
+            entries.setdefault(playlist, []).append((position, track))
+    except (struct.error, IndexError) as e:
+        raise ValueError("not a rekordbox database: %s" % e)
+    out = []
+    for ident, (parent, folder, name) in nodes.items():
+        if folder:
+            continue
+        seen = {ident}
+        while parent in nodes and parent not in seen:
+            seen.add(parent)
+            name = "%s / %s" % (nodes[parent][2], name)
+            parent = nodes[parent][0]
+        out.append({"name": name, "tracks": [t for _, t in sorted(entries.get(ident, []))]})
+    return out
 
 
 def _plain(text):

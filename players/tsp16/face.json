@@ -146,6 +146,7 @@
     {"action": "select_push", "circle": [406.6, 102.5, 6.5], "kind": "bare"},
     {"action": "mode", "rect": [27.2, 58.6, 43.8, 68.1], "label": "MODE", "font": 10.4, "kind": "flat"},
     {"action": "hold", "rect": [27.2, 102.5, 43.6, 112.0], "label": "HOLD", "font": 10.3, "kind": "framed", "color": "white", "lamp": "hold"},
+    {"action": "touch_strip", "strip": [23.4, 116.2, 47.4, 199.0]},
     {"action": "volume_turn", "encoder": [236.3, 165.6, 8.2], "kind": "skirted"},
     {"action": "pan_turn", "encoder": [262.8, 165.6, 8.2], "kind": "skirted"},
     {"action": "pitch_turn", "encoder": [289.4, 165.6, 8.2], "kind": "skirted"},

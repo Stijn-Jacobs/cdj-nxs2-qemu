@@ -190,6 +190,7 @@
     {"action": "scale", "rect": [200.6, 148.8, 231.8, 158.2], "label": "SCALE", "font": 9.7, "kind": "framed", "color": "white", "lamp": "scale"},
     {"action": "mode", "rect": [20.6, 169.8, 41.6, 179.2], "label": "MODE", "font": 10.1, "kind": "flat"},
     {"action": "hold", "circle": [66.8, 233.6, 5.0], "kind": "sunk", "color": "white", "led": true, "lamp": "hold"},
+    {"action": "touch_strip", "strip": [27.4, 191.2, 45.8, 275.6]},
     {"action": "pad_1", "rect": [88.4, 284.4, 119.2, 315.2], "kind": "silicone", "color": "white", "rgb": "pad_1"},
     {"action": "pad_2", "rect": [125.8, 284.4, 156.6, 315.2], "kind": "silicone", "color": "white", "rgb": "pad_2"},
     {"action": "pad_3", "rect": [163.4, 284.4, 194.2, 315.2], "kind": "silicone", "color": "white", "rgb": "pad_3"},

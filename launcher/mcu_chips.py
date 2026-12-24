@@ -27,8 +27,9 @@ import subprocess
 from collections import namedtuple
 
 # `qemu` is "" for a chip that runs in the player's own QEMU, else (program,
-# the knob naming its build tree, that tree's default folder) of the QEMU that
-# has its machine. `unavailable` is why a chip cannot run yet, or "".
+# the knob naming its build tree, that tree's default folder, the build.sh
+# phase that makes it) of the QEMU that has its machine. `unavailable` is why a
+# chip cannot run yet, or "".
 Chip = namedtuple("Chip", "name machine options image_option probe pins qemu unavailable")
 
 # Pins are written as the machine's chardev ids: what a row's marks and link
@@ -52,7 +53,7 @@ CHIPS = {chip.name: chip for chip in (
     # D810's boot wire (aisboot) and host port (hpi), port pins
     # (p<port><bit>), converter channels and the timer's encoder.
     Chip("sh7269", "sh7269mixer", (), "-kernel", "sh7269mixer", _SH7269_PINS,
-         ("qemu-system-sh4eb", "QEMU_EB_BUILD", "qemu-build-eb"), ""),
+         ("qemu-system-sh4eb", "QEMU_EB_BUILD", "qemu-build-eb", "display"), ""),
 )}
 
 # The marks that take a value, and those that stand alone.

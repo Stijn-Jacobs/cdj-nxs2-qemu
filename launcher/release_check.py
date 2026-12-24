@@ -414,12 +414,10 @@ def app_check(lay, m, img, spec, rundir):
 
 
 def stale_builds(lay, m, env):
-    """The build trees (or a Linux player's guest pieces) older than their
+    """The build trees and a Linux player's guest pieces older than their
     source; empty in a package."""
-    from . import start, vm
-    if m.launch == "vm" and m.guest_arch:
-        return vm.stale_guest(lay, m.guest_arch)
-    return start._stale_builds(lay, env, m.main_is_m68k)
+    from . import start
+    return sum(start.stale_builds(lay, m, env).values(), [])
 
 
 def ci_players(only=()):

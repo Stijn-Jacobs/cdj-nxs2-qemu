@@ -254,8 +254,10 @@ class Profile:
     def find(self, result):
         """The control name already recorded at this MIDI address, if any."""
         for name, c in self.controls.items():
-            if (c["port"], c["type"], c["channel"], c["number"]) == \
-                    (result["port"], result["type"], result["channel"], result["number"]):
+            # A control without a port is on whichever the controller has.
+            if c.get("port", result["port"]) == result["port"] and \
+                    (c["type"], c["channel"], c["number"]) == \
+                    (result["type"], result["channel"], result["number"]):
                 return name
         return None
 
@@ -285,7 +287,7 @@ def report_collisions(controls):
     """Two names on one MIDI address means one capture caught the wrong thing."""
     seen = collections.defaultdict(list)
     for name, c in controls.items():
-        seen[(c["port"], c["type"], c["channel"], c["number"])].append(name)
+        seen[(c.get("port"), c["type"], c["channel"], c["number"])].append(name)
     clashes = {k: v for k, v in seen.items() if len(v) > 1}
     if not clashes:
         return
