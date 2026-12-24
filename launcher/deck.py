@@ -26,7 +26,7 @@ import subprocess
 import time
 
 from . import chain, dsp_module, host, mixer_dsp, model, mods, sites, snapshot
-from .boot_deck import _monsock, window_display
+from .boot_deck import CODE_CACHE, _monsock, window_display
 from .chain import nonempty, say, warn_banner
 from .layout import Layout
 from .rig import DEFAULT_GROUP, default_audiodev
@@ -244,7 +244,7 @@ def command(lay, m, env, n=1, main=None, extra=()):
     # point_dir() keys a saved point by it.
     env["MAIN_IMAGE"] = host.native(image)
     machine = machine_option(folder, m) if m.boots_images else m.machine_arg
-    argv = [main_qemu(lay, env, m), "-M", machine, "-name", m.title if n == 1 else "%s %d" % (m.title, n)] + boot + [
+    argv = [main_qemu(lay, env, m), "-M", machine, "-name", m.title if n == 1 else "%s %d" % (m.title, n)] + CODE_CACHE + boot + [
             "-serial", "file:" + host.native(serial_log(lay, env, tag))]
     argv += ["-serial", "null"] * (m.serials - 1)
     if m.main_ram:

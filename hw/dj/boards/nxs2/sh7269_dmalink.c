@@ -104,6 +104,16 @@ static int64_t rspi_xfer_ns(uint32_t words)
                                     r[0x0C], r[0x0D], r[0x0E]);
 }
 
+static bool link_debug_on(void)
+{
+    static int on = -1;
+
+    if (on < 0) {
+        on = getenv("CDJ_GUI_DMA_DEBUG") != NULL;
+    }
+    return on;
+}
+
 /* Re-attempt link channels that could not end when they were enabled. */
 static void link_retry(void *opaque)
 {
@@ -156,9 +166,14 @@ static void link_retry(void *opaque)
 static uint32_t link_run_chcr(void *opaque, unsigned ch, uint32_t chcr)
 {
     GuiDmaLink *s = opaque;
-    const char *fin = getenv("CDJ_GUI_DMA_FINISH");
+    static int strict = -1;
 
-    if (s->pending[ch] && !(fin && !strcmp(fin, "0")) && !(chcr & 2)) {
+    if (strict < 0) {
+        const char *fin = getenv("CDJ_GUI_DMA_FINISH");
+
+        strict = fin && !strcmp(fin, "0");
+    }
+    if (s->pending[ch] && !strict && !(chcr & 2)) {
         chcr |= 1u;                 /* treat the in-flight transfer as armed */
         chcr |= (s->arm_chcr[ch] & 4u);
     }
@@ -301,7 +316,7 @@ static Sh7269DmaClaim link_receive(GuiDmaLink *s, unsigned ch, uint32_t chcr,
     }
 #endif
     if (spilink.rx->len < need) {
-        if (getenv("CDJ_GUI_DMA_DEBUG") && !s->pending[ch]) {
+        if (link_debug_on() && !s->pending[ch]) {
             info_report("dmac: ch%u rx deferred, have %u of %u bytes",
                         ch, spilink.rx->len, need);
         }
@@ -665,7 +680,7 @@ static void link_done(void *opaque, const Sh7269DmaXfer *x)
         lcd_mark_dirty();
     }
     link_frame_scan(x, as);
-    if (getenv("CDJ_GUI_DMA_DEBUG")) {
+    if (link_debug_on()) {
         link_debug(x, as);
     }
 }
