@@ -235,7 +235,9 @@ static inline uint8_t *ram_ptr(c66x_core *c, uint32_t a, unsigned n)
     return NULL;
 }
 
-/* A side effect of the loop itself; handlers are judged by idle_isr_store. */
+/* A side effect of the loop itself; handlers are judged by idle_isr_store.
+ * The pass cannot be a fixed point any more, so its read set goes: the marks
+ * would slow every store to those pages until the next pass. */
 static inline void idle_note(c66x_core *c, uint8_t why, uint32_t a)
 {
     if (c->idle_armed && !c->idle_fx && !c->isr_depth) {
@@ -243,6 +245,7 @@ static inline void idle_note(c66x_core *c, uint8_t why, uint32_t a)
         c->idle_fx_addr = a;
         c->idle_fx_pc = c->exec_pc;
         c->idle_fp = 0;
+        idle_rs_clear(c);
     }
 }
 

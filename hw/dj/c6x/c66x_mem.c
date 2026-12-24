@@ -319,6 +319,7 @@ void mem_write(c66x_core *c, uint32_t a, uint32_t v, unsigned n, int in_isr, uin
                 c->idle_fx_addr = a;
                 c->idle_fx_pc = pc;
                 c->idle_fp = 0;
+                idle_rs_clear(c);
             }
         }
     }

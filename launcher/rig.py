@@ -98,6 +98,8 @@ def rig_env(env, tag, ndecks, frames):
         export_default(env, name, value)
     if m.dsp_idle_knob and found.dsp_idle():
         export_default(env, m.dsp_idle_knob, found.dsp_idle())
+        if m.dsp_isr_fast:
+            export_default(env, "C66X_IDLE_ISR_FAST", m.dsp_isr_fast)
     if found.dsp_play():
         export_default(env, "CDJ_C6X_PLAY", found.dsp_play())
     sr_seed_slot = found.sr_seed_slot()
