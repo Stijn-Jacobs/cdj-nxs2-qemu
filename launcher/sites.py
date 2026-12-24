@@ -8,12 +8,14 @@ version, a modded update installed with --any-firmware), and a site that is not
 found exactly once stays unset, so the launcher leaves out the poke that needed
 it and start says so. A player whose module names none is poked nowhere.
 The DSP's idle loop (DSP_IDLE) and the play words the board watches (DSP_PLAY)
-are looked up the same way, by their code in the DSP program the image carries.
+are looked up the same way, by their code in the DSP program the image carries,
+and the display board's idle loop (GUI_IDLE) in the display image.
 """
 
 import functools
 import importlib
 import os
+import struct
 import sys
 
 from . import firmware, model
@@ -30,6 +32,7 @@ OFF = (
     (("dsp_idle",), "the DSP idle-loop skip (the DSP program is run in full: slower)"),
     (("dsp_creg9",), "the stand-in for the DSP's control register 9 write: the DSP core stops at its first use"),
     (("dsp_play",), "the pause mute: a paused deck may keep sounding its last buffers"),
+    (("gui_idle",), "the display board's idle-loop halt (it keeps a host core busy)"),
 )
 
 # Switched off on the rig whenever MAIN is not the CDJ-2000NXS2 1.87 image
@@ -39,7 +42,6 @@ OFF = (
 UNPINNED = (
     "the firmware log and trace taps, and the play-key holds and edge pokes of the test rig",
 )
-UNPINNED_GUI = "the display board's idle-loop halt (it keeps a host core busy)"
 
 
 class Sites:
@@ -49,11 +51,10 @@ class Sites:
     the image the board's own defaults and the test rig's fixed addresses were
     measured on (for every rig model the CDJ-2000NXS2 1.87)."""
 
-    def __init__(self, values, pinned, board_image, gui_pinned=True):
+    def __init__(self, values, pinned, board_image):
         self.values = values
         self.pinned = pinned
         self.board_image = board_image
-        self.gui_pinned = gui_pinned
 
     def get(self, name):
         return self.values.get(name)
@@ -86,6 +87,12 @@ class Sites:
         play = self.get("dsp_play")
         return None if play is None else "0x%08X:0x%08X" % play
 
+    def gui_idle(self):
+        """CDJ_GUI_IDLE_PC for this image, empty (no halt) when the display
+        board's idle loop is not found."""
+        pc = self.get("gui_idle")
+        return "" if pc is None else "0x%08X" % pc
+
     def native_pcs(self, *names):
         """The colon-separated addresses of the routines `names`, the value of a
         CDJ_NATIVE_* knob, or None when one of them is not found."""
@@ -96,8 +103,7 @@ class Sites:
     def switched_off(self, m):
         """What the launcher leaves out of a start of model `m` on this image,
         one line each."""
-        lines = [] if self.gui_pinned else [UNPINNED_GUI]
-        lines += [what for names, what in OFF if all(n in self.values for n in names) and not self.has(*names)]
+        lines = [what for names, what in OFF if all(n in self.values for n in names) and not self.has(*names)]
         if m.is_rig and not self.board_image:
             lines += list(UNPINNED)
         return lines
@@ -162,6 +168,19 @@ def _found(path, mtime_ns, size, emu, player_name):
     return values
 
 
+@functools.lru_cache(maxsize=None)
+def _gui_idle(path, mtime_ns, size, player_name):
+    """The display board's idle loop in the display image at `path`, None when it
+    is not found exactly once."""
+    import sigpatch
+    player = importlib.import_module("players.%s.firmware" % player_name)
+    try:
+        with open(path, "rb") as f:
+            return sigpatch.anchor_value(sigpatch.Image(player.GUI_PROFILE, f.read()), player.GUI_IDLE)
+    except (sigpatch.NotApplied, SystemExit, struct.error):    # struct: a truncated image
+        return None
+
+
 def _is_stock_main(path, m):
     """`path` is the MAIN image the supported update of `m` unpacks to (a
     profile that pins no image counts every image as that one)."""
@@ -176,7 +195,6 @@ def find(lay, m=None, main=None):
     m = m or model.load()
     folder = model.extract_dir(lay, m)
     differ = firmware.differing_images(folder, m)
-    gui_pinned = "gui_unpacked.bin" not in differ
     if main is None:
         path = os.path.join(folder, "main_unpacked.bin")
         pinned = "main_unpacked.bin" not in differ
@@ -191,7 +209,12 @@ def find(lay, m=None, main=None):
                                       else firmware.stock_main_sha256(m))
     player = _player(lay.emu, m)
     if player is None or not getattr(player, "LAUNCHER", None) or not os.path.isfile(path):
-        return Sites({}, pinned, board_image, gui_pinned)
+        return Sites({}, pinned, board_image)
     st = os.stat(path)
     name = player.__name__.split(".")[1]
-    return Sites(dict(_found(path, st.st_mtime_ns, st.st_size, lay.emu, name)), pinned, board_image, gui_pinned)
+    values = dict(_found(path, st.st_mtime_ns, st.st_size, lay.emu, name))
+    gui = os.path.join(folder, "gui_unpacked.bin")
+    if hasattr(player, "GUI_IDLE") and os.path.isfile(gui):
+        st = os.stat(gui)
+        values["gui_idle"] = _gui_idle(gui, st.st_mtime_ns, st.st_size, name)
+    return Sites(values, pinned, board_image)

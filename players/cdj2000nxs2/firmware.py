@@ -67,6 +67,10 @@ GUI_PROFILE = ImageProfile(
     flash_base=0x30000, loadtab_off=0x10, loadtab_n=20,
     ram_base=0x1C000000, ram_end=0x1C280000)
 
+# The display board's idle task, a counter loop the machine runs as a halt
+# (CDJ_GUI_IDLE_PC): 0x0E51058A on 1.81.
+GUI_IDLE = Anchor(sig=[0x6212, 0x7201, 0xAFFC, 0x2122], index=0, literal=False)
+
 # -- MAIN sites hooked by more than one mod -----------------------------------
 
 # The beat loop's call to the UDP send wrapper: the wrapper's literal, the
