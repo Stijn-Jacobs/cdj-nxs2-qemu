@@ -104,6 +104,28 @@ def test_the_opusquads_mixer_mcu_follows_the_deck_mcus_and_takes_the_dsp_when_as
     assert ("mixer-dsp" in dict(built["mcus"])) == ("cdj.audio" in ports)
 
 
+@pytest.mark.parametrize("env, module, on", [
+    ({}, "m.so", "1"),
+    ({}, "", "0"),                              # interpreted, it would not keep up
+    ({"CDJ_MIXER_DSP_RUNNER": "/none"}, "m.so", "0"),
+    ({"CDJ_MCU": "0"}, "m.so", "0"),
+    ({"CDJ_MIXER_DSP": "0"}, "m.so", "0"),
+    ({"CDJ_MIXER_DSP": "1"}, "", "1"),
+])
+def test_a_start_runs_the_mixer_dsp_once_setup_has_built_it(monkeypatch, tmp_path, env, module, on):
+    runner = tmp_path / "c6747run"
+    runner.write_bytes(b"")
+    monkeypatch.setattr(mixer_dsp.dsp_module, "mixer_module", lambda lay, m: module)
+    monkeypatch.setattr(mixer_dsp.dsp_module, "mixer_lacks", lambda lay, m: "its module is not built")
+    for player in ("xdjaz", "xdjxz", "opusquad"):
+        got = {"CDJ_MIXER_DSP_RUNNER": str(runner), **env}
+        mixer_dsp.settle(types.SimpleNamespace(packaged=False), model.load(player), got)
+        assert got["CDJ_MIXER_DSP"] == on
+    got = {}
+    mixer_dsp.settle(None, model.load("xdjrx3"), got)
+    assert got == {}
+
+
 def test_the_xdjaz_mixer_chain_is_wired_by_its_row_marks(monkeypatch, tmp_path):
     mixer = model.load("xdjaz").mcus[2]
     assert (mixer.chip.name, mixer.link) == ("imxrt1060", "lpspi3")

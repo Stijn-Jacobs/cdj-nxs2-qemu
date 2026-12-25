@@ -25,7 +25,13 @@ install `gcc` and the C library's headers first (Debian's `build-essential`),
 with the macOS one Xcode's command line tools (`xcode-select --install`). A PC
 that cannot build it is told why, and setup finishes without it. So does a build
 that fails or is stopped with Ctrl-C: a module is installed only when it is
-complete.
+complete. Setup for the same player goes on with a stopped build where it was.
+
+The all-in-one players with a mixer DSP of their own (XDJ-XZ, XDJ-AZ,
+OPUS-QUAD) get a module for that program the same way. The play it is built
+from loads both decks and steps through every effect of the mixer, so it takes
+some minutes longer. Until it is there these players start with a simple mix
+the emulator makes in place of the unit's own, and the start says why.
 
 The module is installed with a stamp naming what it was built from: the
 generator version and revision, the DSP core's interface, the firmware and the player.

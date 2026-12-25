@@ -229,6 +229,13 @@ firmware, the left one for decks 1 and 3, the right one for decks 2 and 4. Each
 also draws the small display above its jog wheel; with `CDJ_MCU=0` these stay
 dark.
 
+The mixer of the XDJ-AZ, the XDJ-XZ and the OPUS-QUAD runs too: its own
+microcontroller and the program of its sound processor, from the same update,
+mix the decks as on the unit. Setup builds a module for that program from your
+firmware, as it does for the [decks' DSPs](dsp-module.md), and a start uses it
+once it is there. Without it the player starts all the same, with a simple mix
+the emulator makes, and says so; `CDJ_MIXER_DSP=0` asks for that mix.
+
 The XDJ-AZ is the first Linux player. Its whole system, root file system
 included, is an initramfs inside the kernel image of the update. The CDJ-3000X
 and the OPUS-QUAD are built the same way.

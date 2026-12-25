@@ -280,7 +280,8 @@ class Setup:
         self.configured = self.model.id == stored and os.path.isfile(self.lay.conf) and bool(
             c.get("CDJ_DECKS" if self.model.is_rig else "CDJ_CONTROLLER"))
         if self.model.is_linux:
-            con.info("player: %s (a virtual machine; no deck setup, no DSP module)" % self.model.title)
+            con.info("player: %s (a virtual machine; no deck setup%s)"
+                     % (self.model.title, "" if self.builds_mixer_module() else ", no DSP module"))
         elif not self.model.is_rig:
             con.info("player: %s (one window; no deck setup%s)"
                      % (self.model.title, "" if self.model.has_dsp_module else ", no DSP code"))
@@ -501,8 +502,9 @@ class Setup:
 
     def build_phases(self):
         """The player's build.sh phases, with that of the QEMU its mixer's MCU
-        runs in when it is to start with CDJ_MIXER_DSP=1."""
-        chips = [] if host.is_windows() else [row.chip for row in vm.wanted_mcus(self.model, os.environ)]
+        runs in unless CDJ_MIXER_DSP=0 leaves the mixer to the stand-in."""
+        env = dict(os.environ, CDJ_MIXER_DSP=os.environ.get("CDJ_MIXER_DSP") or "1")
+        chips = [row.chip for row in vm.wanted_mcus(self.model, env)]
         return self.model.build + sorted({chip.qemu[3] for chip in chips if chip.qemu})
 
     def step_build(self):
@@ -786,10 +788,8 @@ class Setup:
     def step_dsp(self):
         con, o, lay, m = self.con, self.o, self.lay, self.model
         con.step(5, "DSP module")
-        if m.mixer_dsp_gen_args and os.environ.get("CDJ_MIXER_DSP") == "1" and not lay.packaged:
-            self._step_mixer_dsp()
-            return
-        if not m.builds_dsp_module:
+        mixer = self.builds_mixer_module()
+        if not mixer and not m.builds_dsp_module:
             con.dim("not needed for the %s: %s" % (m.title, "its sound comes from the player's own Linux"
                                                    if m.is_linux else "its DSP is not emulated"))
             return
@@ -797,13 +797,14 @@ class Setup:
             con.dim("not built for unsupported firmware: the generator needs the DSP idle loop of the supported update")
             return
         shown = "~/c14gen" if not lay.packaged else lay.jit_cache
-        module = dsp_module.check(lay, m)
-        if module.path:
-            con.good("DSP module: %s/%s/m.so (built from this code)" % (shown, m.module_dir))
+        folder = self._module_folder()
+        if dsp_module.mixer_module(lay, m) if mixer else dsp_module.check(lay, m).path:
+            con.good("DSP module: %s/%s/m.so (built from this code)" % (shown, folder))
             return
-        con.info("The %s's DSP program runs through a native module generated from your" % m.title)
-        con.info("own firmware and installed in %s/%s. Without it the sound gaps." % (shown, m.module_dir))
-        if os.path.isfile(os.path.join(lay.jit_cache, m.module_dir, "m.so")):
+        con.info("The %s's %sDSP program runs through a native module generated from your" % (m.title, "mixer's " if mixer else ""))
+        con.info("own firmware and installed in %s/%s. Without it %s." % (
+            shown, folder, "the emulator mixes in its place" if mixer else "the sound gaps"))
+        if os.path.isfile(os.path.join(lay.jit_cache, folder, "m.so")):
             con.warn("the installed module was not built from this code, so it is built again")
         build = dsp_module.build_command(lay, m)
         if o.skip_dsp or os.environ.get("CDJ_BUILD_DSP") == "0":
@@ -817,17 +818,27 @@ class Setup:
                 con.warn("no DSP module, it cannot be built here: %s" % "; ".join(lacks))
                 return
             jobs = dsp_build.default_jobs(host.free_memory_mb(), os.cpu_count())
-            con.info("Building it takes about %d minutes on this PC and ~2 GB of free disk; it can also"
-                     % dsp_build.build_minutes(jobs))
-            con.info("be done later with %s." % build)
+            minutes = dsp_build.build_minutes(jobs)
+            con.info("Building it takes about %d to %d minutes on this PC and ~2 GB of free disk. The %s"
+                     % (minutes, minutes + 10, m.title))
+            con.info("%s before it is built%s; Ctrl-C stops the build," % (
+                "plays" if mixer else "starts", ", with the simple mix" if mixer else ", but its sound gaps"))
+            con.info("and %s does it later or goes on with it." % build)
             if not con.ask_yn("build it now?", "y"):
                 con.dim("skipped; %s builds it later" % build)
             else:
                 self._build_module()
 
+    def builds_mixer_module(self):
+        """Whether the model's DSP is that of its mixer, and is to run."""
+        return bool(self.model.mixer_dsp_gen_args) and os.environ.get("CDJ_MIXER_DSP") != "0"
+
+    def _module_folder(self):
+        return self.model.mixer_module_dir if self.builds_mixer_module() else self.model.module_dir
+
     def _module_build(self):
         """The command that builds the model's module, and its environment."""
-        return (chain.launcher_argv() + ["run", "dsp_build"],
+        return (chain.launcher_argv() + ["run", "dsp_build"] + (["--mixer"] if self.builds_mixer_module() else []),
                 chain.launcher_env(dict(os.environ, CDJ_MODEL=self.model.id)))
 
     def _module_lacks(self):
@@ -836,36 +847,10 @@ class Setup:
         r = subprocess.run(cmd + ["--preflight"], capture_output=True, text=True, errors="replace", env=env)
         return (r.stdout + r.stderr).strip().splitlines() if r.returncode != 0 else []
 
-    def _step_mixer_dsp(self):
-        """The module of an all-in-one player's mixer DSP, and the runner that
-        loads it, for a player that starts with CDJ_MIXER_DSP=1."""
-        con, o, lay, m = self.con, self.o, self.lay, self.model
-        if dsp_module.mixer_module(lay, m):
-            con.good("mixer DSP module: ~/c14gen/%s/m.so (built from this code)" % m.mixer_module_dir)
-            return
-        if host.is_windows():
-            con.dim("not built: the %s's mixer DSP runs on Linux only (c6747run); the stand-in mixer plays" % m.title)
-            return
-        script = host.posix(os.path.join(lay.scripts, "build", "build_mixer_dsp_module.sh"))
-        later = "CDJ_MODEL=%s %s" % (m.id, script)
-        con.info("The %s's mixer DSP program runs through a native module generated from your" % m.title)
-        con.info("own firmware and installed in ~/c14gen/%s. Without it the sound gaps." % m.mixer_module_dir)
-        if o.skip_dsp or os.environ.get("CDJ_BUILD_DSP") == "0":
-            con.dim("skipped (%s): %s builds it later" % ("--skip-dsp" if o.skip_dsp else "CDJ_BUILD_DSP=0", later))
-        elif not o.dry and not self.deck_ready():
-            con.warn("the DSP module needs the emulators, the firmware and the USB stick first;")
-            con.warn("run %s once they are there" % later)
-        elif not con.ask_yn("build it now? (about 20-40 minutes)", "y"):
-            con.dim("skipped; %s builds it later" % later)
-        elif con.run_phase("DSP module: profile, generate, profile-guided build (20-40 minutes)",
-                           os.path.join(lay.logs, "mixer-dsp-module-%s.log" % self.ts), "%s tries again" % later,
-                           [host.find_bash() or "bash", script], rel=lay.emu, env=dict(os.environ, CDJ_MODEL=m.id)):
-            con.good("installed ~/c14gen/%s/m.so: it loads from now on" % m.mixer_module_dir)
-
     def _build_module(self):
         con, o, lay, m = self.con, self.o, self.lay, self.model
         cmd, env = self._module_build()
-        dest = os.path.join(lay.jit_cache, m.module_dir)
+        dest = os.path.join(lay.jit_cache, self._module_folder())
         log = os.path.join(lay.logs, "dsp-module-%s.log" % self.ts)
         if o.dry:
             con.would("%s > logs/dsp-module-%s.log, which runs:" % (" ".join(cmd), self.ts))
@@ -876,19 +861,20 @@ class Setup:
         later = dsp_module.build_command(lay, m)
         try:
             ok = con.run_phase("DSP module: profile, generate, profile-guided build", log,
-                               "the deck's own log is %s; %s tries again"
-                               % (os.path.join(lay.tmp, "bridge-main-prof1.log"), later),
+                               "the player's own log is %s; %s tries again"
+                               % (os.path.join(lay.logs, m.id + "-*.log") if self.builds_mixer_module() else
+                                  os.path.join(lay.tmp, "bridge-main-prof1.log"), later),
                                cmd, rel=lay.emu, env=env)
         except KeyboardInterrupt:
             # Ctrl-C reached the headless deck too, which stopped in order.
             con._p("")
-            con.warn("stopped; setup goes on without the module, %s builds it" % later)
+            con.warn("stopped; setup goes on without the module, %s goes on with the build" % later)
             return
         if not ok:
             con.warn("setup goes on without the module, %s builds it" % later)
         else:
             con.good("installed %s/m.so: it loads from now on"
-                     % (host.posix(dest) if lay.packaged else "~/c14gen/" + m.module_dir))
+                     % (host.posix(dest) if lay.packaged else "~/c14gen/" + self._module_folder()))
 
     def step_config(self):
         con, o, c, lay = self.con, self.o, self.c, self.lay
@@ -1162,7 +1148,7 @@ class Setup:
                                                     ", master %s" % c["CDJ_MASTER"] if c["CDJ_MASTER"] else ""))
                 ctl = c["CDJ_CONTROLLER"] or "none"
                 con.info("controller   %s%s" % (ctl, " (on the player's panel port)" if ctl != "none" else ""))
-            if self.model.has_dsp_module:
+            if self.model.has_dsp_module or self.builds_mixer_module():
                 con.info("DSP module   %s" % self._module_summary())
             con.info("start it:    %s%s%s      stop: Ctrl-C (or close the window)" % (con.B, run, con.N))
             return self.offer_start()
@@ -1182,6 +1168,11 @@ class Setup:
         return self.offer_start()
 
     def _module_summary(self):
+        if self.builds_mixer_module():
+            if dsp_module.mixer_module(self.lay, self.model):
+                return "built (%s)" % self.model.mixer_module_dir
+            return "none for the mixer: the emulator's simple mix plays (%s builds it)" % (
+                dsp_module.build_command(self.lay, self.model))
         module = dsp_module.check(self.lay, self.model)
         if module.path:
             return "built (%s)" % self.model.module_dir

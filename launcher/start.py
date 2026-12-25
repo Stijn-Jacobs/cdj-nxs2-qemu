@@ -29,7 +29,8 @@ bridge. Ctrl-C stops everything.
          ./start.sh --dry-run   show what would be started
   env:   every knob of scripts/run/rig.sh still works (AUDIODEV=, NOSOUND=1,
          GUI_DISPLAY=, PRIO=, TBFAST=0, ...). CDJ_MCU=0 starts an XDJ-AZ
-         or OPUS-QUAD without its deck microcontrollers' own firmware.
+         or OPUS-QUAD without its microcontrollers' own firmware,
+         CDJ_MIXER_DSP=0 without its mixer's sound processor.
 """
 
 import glob
@@ -45,7 +46,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import chain, conf, deck, dsp_build, dsp_module, firmware, host, model, mods, setup, sites, vm
+from . import chain, conf, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, setup, sites, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout
@@ -401,8 +402,9 @@ def main(argv):
                           *(["Not the v%s images: %s" % (player.fw_version, " ".join(differ))] if differ else []),
                           *(["Switched off for it:"] + ["  - " + line for line in off] if off else []))
     if player.launch == "vm":
-        env = dict(os.environ)
+        env = dict(lay.runtime_env() if lay.packaged else {}, **os.environ)
         env.update(DJLINK=c["CDJ_DJLINK"], GROUP=c["CDJ_GROUP"])
+        mixer_dsp.settle(lay, player, env)
         if c["CDJ_AUDIO"] != "1":
             env["NOSOUND"] = "1"
         env.update(CDJ_HEADPHONES=c["CDJ_HEADPHONES"], CDJ_MASTER=c["CDJ_MASTER"])

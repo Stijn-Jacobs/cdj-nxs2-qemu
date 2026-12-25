@@ -180,24 +180,19 @@
  *          the same cycles as fast as the core runs, so two builds, or a module
  *          and the interpreter, can be compared on a player's own traffic
  */
-#include <arpa/inet.h>
 #include <inttypes.h>
 #include <math.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <time.h>
-#include <unistd.h>
 #include <zlib.h>
 
 #include "c66x.h"
 #include "c66x_ais.h"
 #include "dsp_edma3.h"
+#include "host_sock.h"
 #include "soc_aisboot.h"
 #include "soc_gpio.h"
 #include "soc_uhpi.h"
@@ -852,7 +847,7 @@ static void pcm_fill(void)
         B.pcm_at = 0;
     }
     while (B.pcm_have < sizeof(B.pcm_buf) &&
-           (n = recv(B.pcm, B.pcm_buf + B.pcm_have, sizeof(B.pcm_buf) - B.pcm_have, MSG_DONTWAIT)) > 0)
+           (n = sock_recv_now(B.pcm, B.pcm_buf + B.pcm_have, sizeof(B.pcm_buf) - B.pcm_have)) > 0)
         B.pcm_have += n;
 }
 
@@ -978,12 +973,12 @@ static void pcm_flush(void)
         B.pcm_nout = 0;
         return;
     }
-    n = send(B.pcm, B.pcm_out, len, MSG_DONTWAIT);
+    n = sock_send_now(B.pcm, B.pcm_out, len);
     if (n < 0)
         n = 0;
     /* A frame cut short would shift every later one: finish it. */
     while (n % out) {
-        ssize_t more = send(B.pcm, (uint8_t *)B.pcm_out + n, out - n % out, 0);
+        ssize_t more = sock_send(B.pcm, (uint8_t *)B.pcm_out + n, out - n % out);
 
         if (more <= 0)
             break;
@@ -1863,9 +1858,11 @@ static int link_listen(const char *port)
     struct sockaddr_in a = { .sin_family = AF_INET,
                              .sin_port = htons(strtoul(port, NULL, 0)),
                              .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
-    int one = 1, s = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1, s;
 
-    if (s < 0 || setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one)) ||
+    sock_start();
+    s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0 || setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (void *)&one, sizeof(one)) ||
         bind(s, (struct sockaddr *)&a, sizeof(a)) || listen(s, 1)) {
         perror(port);
         return -1;
@@ -1878,9 +1875,9 @@ static int link_accept(int s)
 {
     int one = 1, fd = accept(s, NULL, NULL);
 
-    close(s);
+    sock_close(s);
     if (fd >= 0)
-        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (void *)&one, sizeof(one));
     return fd;
 }
 
@@ -1888,7 +1885,7 @@ static int link_accept(int s)
 static void link_send(int fd, const uint8_t *buf, size_t len)
 {
     while (len && !B.spi_closed) {
-        ssize_t n = write(fd, buf, len);
+        ssize_t n = sock_send(fd, buf, len);
 
         if (n <= 0)
             B.spi_closed = 1;
@@ -2297,7 +2294,7 @@ static void spi_link_receive(void)
             }
             break;
         }
-        ssize_t n = read(B.spi_link, buf, sizeof(buf));
+        ssize_t n = sock_recv(B.spi_link, buf, sizeof(buf));
 
         if (n <= 0) {
             B.spi_closed = 1;
@@ -3072,7 +3069,6 @@ int main(int argc, char **argv)
 
         if ((link_port && ls < 0) || (ready_port && rs < 0) || (pcm_port && ps < 0))
             return 1;
-        signal(SIGPIPE, SIG_IGN);
         fprintf(stderr, "waiting for the SPI master on%s%s%s%s\n",
                 link_port ? " port " : "", link_port ? link_port : "",
                 ready_port ? ", ready on port " : "", ready_port ? ready_port : "");
@@ -3094,7 +3090,6 @@ int main(int argc, char **argv)
 
         if (as < 0)
             return 1;
-        signal(SIGPIPE, SIG_IGN);
         fprintf(stderr, "waiting for the AIS boot master on port %s\n", ais_port);
         if ((fd = link_accept(as)) < 0) {
             perror("accept");
@@ -3120,7 +3115,6 @@ int main(int argc, char **argv)
 
         if (hs < 0)
             return 1;
-        signal(SIGPIPE, SIG_IGN);
         fprintf(stderr, "waiting for the HPI host on port %s\n", hpi_port);
         if ((fd = link_accept(hs)) < 0) {
             perror("accept");

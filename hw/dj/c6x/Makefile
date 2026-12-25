@@ -15,6 +15,10 @@ CFLAGS += -DC66X_JIT_TOOLS=\"$(abspath tools)\" -DC66X_JIT_LIBDIR=\"$(O)\"
 GLIB_CFLAGS := $(shell pkg-config --cflags gmodule-2.0 2>/dev/null)
 GLIB_LIBS   := $(shell pkg-config --libs gmodule-2.0 2>/dev/null)
 CFLAGS += $(GLIB_CFLAGS)
+# Winsock, for c6747run's links.
+ifneq ($(findstring mingw,$(shell $(CC) -dumpmachine)),)
+SOCK_LIBS = -lws2_32
+endif
 SRC     = $(abspath .)
 
 CORE    = c66x_decode.c c66x_image.c c66x_ais.c c66x_core.c c66x_mem.c c66x_exec.c c66x_step.c c66x_jit.c c66x_native.c c66x_native_play.c c66x_native_engine.c c66x_native_ring.c c66x_native_levels.c c66x_native_phase.c c66x_native_fft.c c66x_native_vocoder.c c66x_native_c6747.c
@@ -48,7 +52,7 @@ $(O)/c6xrun: c6xrun.c $(CORE_O) $(SOC_O) $(PEER_O) | $(O)
 # A C6747-class DSP booted from a TI AIS image (raw, or in gzip'd S-records).
 # Its EDMA3 is the C6747 decks' model.
 $(O)/c6747run: c6747run.c soc_uhpi.c soc_aisboot.c soc_gpio.c ../boards/cdj2000/dsp_edma3.c $(CORE_O) | $(O)
-	$(CC) $(CFLAGS) -I../boards/cdj2000 $^ -o $@ -lm -lz $(GLIB_LIBS)
+	$(CC) $(CFLAGS) -I../boards/cdj2000 $^ -o $@ -lm -lz $(GLIB_LIBS) $(SOCK_LIBS)
 
 # Re-runs a c66x_record_open log with no SoC: the core's benchmark and oracle.
 $(O)/c6xreplay: c6xreplay.c $(CORE_O) | $(O)

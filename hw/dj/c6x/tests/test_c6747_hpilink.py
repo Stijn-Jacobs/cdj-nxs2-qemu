@@ -87,6 +87,11 @@ class Host:
             self.take()
         return self.replies.pop(until)
 
+    def word(self, hcntl, first, second):
+        """Both cycles of a word in one send, as the board's link has them."""
+        self.s.sendall(b''.join(struct.pack('<BHB', hcntl << 5 | half << 4, data, 0)
+                                for half, data in enumerate((first, second))))
+
     def cycle(self, hcntl, hhwil, data=None, read=False):
         self.tag = (self.tag + 1) & 0xFF
         self.s.sendall(bytes([read << 7 | hcntl << 5 | hhwil << 4, data & 0xFF if data else 0,
@@ -104,13 +109,10 @@ class Host:
 
     def hpic_write(self, val):
         self.hwob = val & HWOB
-        self.cycle(HPIC, 0, val)
-        self.cycle(HPIC, 1, val)
+        self.word(HPIC, val, val)
 
     def hpia_write(self, addr):
-        first, second = self.halves(addr)
-        self.cycle(HPIA, 0, first)
-        self.cycle(HPIA, 1, second)
+        self.word(HPIA, *self.halves(addr))
 
     def write_words(self, addr, words, hcntl=HPID_INC):
         """A burst of HPID writes, the way a board coalesces them."""

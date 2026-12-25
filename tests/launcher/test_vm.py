@@ -719,7 +719,7 @@ def test_a_linux_players_start_checks_the_programs_it_runs(tmp_path):
     # Without a runner the stand-in mixes, whatever CDJ_MIXER_DSP says.
     env["CDJ_MIXER_DSP"] = "1"
     assert vm.build_phases(xz, env) == ["vm"]
-    (tmp_path / "c6747run").write_text("")
+    (tmp_path / ("c6747run" + host.exe_suffix())).write_text("")
     assert vm.build_phases(xz, env) == ["display", "runner", "vm"]
     assert vm.build_phases(model.load("xdjaz"), env) == ["runner", "vm"]
     # The OPUS-QUAD's mixer MCU runs without the DSP's program too.

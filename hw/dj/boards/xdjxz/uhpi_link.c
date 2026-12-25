@@ -89,6 +89,20 @@ static void link_cycle_write(UhpiLink *s, unsigned hcntl, unsigned hhwil,
     link_send(s, hcntl << 5 | hhwil << 4 | REC_CYCLE, data, data >> 8, 0);
 }
 
+/* Both cycles of a 32-bit write in one send: between two, the DSP could take
+ * and clear the DSPINT of the first half and be interrupted by the second. */
+static void link_word_write(UhpiLink *s, unsigned hcntl, uint32_t val)
+{
+    const uint8_t rec[8] = {
+        hcntl << 5 | REC_CYCLE, val >> 16, val >> 24, 0,
+        hcntl << 5 | 1 << 4 | REC_CYCLE, val, val >> 8, 0,
+    };
+
+    if (s->open) {
+        qemu_chr_fe_write_all(&s->chr, rec, sizeof(rec));
+    }
+}
+
 /* Stops serving offered words, and tells the runner how many were served so
  * its HPIA is where the MCU's would be. Before anything else goes to it. */
 static void link_ra_settle(UhpiLink *s)
@@ -217,8 +231,7 @@ static void uhpi_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
         if (hcntl == HCNTL_HPIC) {
             link_hpic_write(s, val);
         }
-        link_cycle_write(s, hcntl, 0, val >> 16);
-        link_cycle_write(s, hcntl, 1, val);
+        link_word_write(s, hcntl, val);
     } else {
         if (hcntl == HCNTL_HPIC) {
             link_hpic_write(s, val);

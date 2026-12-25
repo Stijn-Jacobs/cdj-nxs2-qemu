@@ -107,13 +107,33 @@ def wiring(row, player):
 
 def runner_path(env):
     """The c6747run to start: the one CDJ_MIXER_DSP_RUNNER names, else the one
-    build_mixer_dsp_module.sh leaves beside the DSP core ("" without either)."""
+    beside the DSP core, the package's or the built one ("" without either)."""
     if env.get("CDJ_MIXER_DSP_RUNNER"):
         built = [env["CDJ_MIXER_DSP_RUNNER"]]
     else:
-        folder = env.get("C66X_JIT_LIBDIR") or os.path.join(os.path.expanduser("~"), "build", "c6x")
-        built = [os.path.join(folder, name) for name in ("c6747run", "c6747run.exe")]
+        folder = (os.path.dirname(env.get("C66X_JIT_LIB", "")) or env.get("C66X_JIT_LIBDIR")
+                  or os.path.join(host.home(env), "build", "c6x"))
+        built = [host.native(os.path.join(folder, "c6747run" + host.exe_suffix()))]
     return next((path for path in built if os.path.isfile(path)), "")
+
+
+def settle(lay, m, env):
+    """CDJ_MIXER_DSP in `env`, where the caller set none: on when the player's
+    mixer DSP can keep up here, so with its runner and its native module built
+    (setup does both) and the MCUs not turned off (CDJ_MCU=0)."""
+    if m.mixer_dsp_gen_args and not env.get("CDJ_MIXER_DSP"):
+        env["CDJ_MIXER_DSP"] = "0"
+        if env.get("CDJ_MCU") == "0":
+            return
+        if not runner_path(env):
+            lacks = "c6747run, which runs it, is missing"
+        elif dsp_module.mixer_module(lay, m):
+            env["CDJ_MIXER_DSP"] = "1"
+            return
+        else:
+            lacks = dsp_module.mixer_lacks(lay, m)
+        say("the %s's own mixer program is off, so the emulator's simple mix plays: %s; %s puts that right"
+            % (m.title, lacks, dsp_module.build_command(lay, m)))
 
 
 def wanted(row, env):

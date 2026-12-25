@@ -202,6 +202,7 @@ class Model:
         self.dsp_supplement_args = values.get("MODEL_DSP_SUPPLEMENT_ARGS", "")
         self.dsp_leftover_args = values.get("MODEL_DSP_LEFTOVER_ARGS", "")
         self.mixer_dsp_gen_args = values.get("MODEL_MIXER_DSP_GEN_ARGS", "")
+        self.mixer_play_steps = values.get("MODEL_MIXER_PLAY_STEPS", "")
         self.idle_s = values.get("MODEL_IDLE_S", "")
         self.mixer_dsp_horizon = values.get("MODEL_MIXER_DSP_HORIZON", "")
         self.mixer_dsp_poll_sigs = values.get("MODEL_MIXER_DSP_POLL_SIGS", "").split()

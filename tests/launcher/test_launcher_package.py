@@ -46,7 +46,7 @@ def mac(package, monkeypatch):
             out = " ".join('"%s"' % d for d in ("virtio-gpu-pci", "virtio-tablet-pci", "virtio-sound-pci",
                                                 "virtio-serial-pci", "virtserialport", "virtio-blk-pci"))
         elif argv[1:] == ["-M", "help"]:
-            out = "imxrt10xx"
+            out = "imxrt10xx sh7269mixer"
         elif "-audiodev" in argv:
             out = "coreaudio"
         return SimpleNamespace(stdout=out, returncode=0)

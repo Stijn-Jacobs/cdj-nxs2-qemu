@@ -18,7 +18,7 @@ it is unzipped, with nothing to install, and its archive.
                              (the SH emulators, the Linux players'
                              qemu-system-aarch64 and qemu-system-arm, and the
                              CDJ-400's qemu-system-m68k), their libraries,
-                             and libc66x.so
+                             c6747run and libc66x.so
       runtime/linux/<arch>/  the Linux players' guest kernel (Image, with the
                              kernel.config it was built with) and stand-in,
                              for arm64 and for arm (the i.MX6 players)
@@ -64,7 +64,7 @@ from types import SimpleNamespace
 HERE = os.path.dirname(os.path.abspath(__file__))
 EMU = os.path.dirname(HERE)
 sys.path.insert(0, EMU)
-from launcher import conf, host, model, qemudata, vm, zig  # noqa: E402
+from launcher import conf, host, mcu_chips, model, qemudata, vm, zig  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 
 PBS_TAG, PYTHON_VERSION = "20260924", "3.12.14"
@@ -338,10 +338,12 @@ def add_qemu(runtime, lay):
             os.path.join(host.native(vm_dir), "qemu-system-aarch64" + sfx),
             os.path.join(host.native(vm_dir), "qemu-system-arm" + sfx),
             os.path.join(host.native(m68k_dir), "qemu-system-m68k" + sfx)]
-    lib = os.path.join(os.environ.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x"), "libc66x.so")
+    c6x = os.environ.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x")
+    bins.append(os.path.join(host.native(c6x), "c6747run" + sfx))
+    lib = os.path.join(c6x, "libc66x.so")
     for f in bins + [lib]:
         if not os.path.isfile(f):
-            sys.exit("%s is missing: build it first (./build.sh main display dsp vm m68k)" % f)
+            sys.exit("%s is missing: build it first (./build.sh main display dsp runner vm m68k)" % f)
     q = os.path.join(runtime, "qemu")
     os.makedirs(q)
     for f in bins + [lib]:
@@ -413,6 +415,21 @@ def check_vm_qemu(runtime):
             lacking.append("the hypervisor entitlement, without which HVF refuses it")
         if lacking:
             sys.exit("the packaged %s lacks %s" % (name, ", ".join(lacking)))
+    for chip in mcu_chips.CHIPS.values():
+        if chip.qemu and not mcu_chips.has_machine(chip, os.path.join(runtime, "qemu", chip.qemu[0] + host.exe_suffix())):
+            sys.exit("the packaged %s lacks the %s machine" % (chip.qemu[0], chip.machine))
+
+
+def check_runner(runtime):
+    """The mixers' DSP runner starts on its own libraries: asked to wait for a
+    host, it says so."""
+    p = subprocess.Popen([os.path.join(runtime, "qemu", "c6747run" + host.exe_suffix()), "-hpilink", "0", "-hpiboot"],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    said = p.stdout.readline()
+    p.kill()
+    p.wait()
+    if "waiting for the HPI host" not in said:
+        sys.exit("the packaged c6747run does not start: %s" % (said.strip() or "exit code %s" % p.returncode))
 
 
 GUEST_FILES = ("Image", "kernel.config", "standin.so")
@@ -751,6 +768,7 @@ def main():
     stamp = add_qemu(runtime, lay)
     check_vnc(runtime)
     check_vm_qemu(runtime)
+    check_runner(runtime)
     kernel_source = add_guest(runtime, a.guest)
     check_guest_boots(runtime)
     cc = add_zig(runtime, zig_target, a.cache) if cc_kind == "zig" else add_mingw_gcc(runtime)

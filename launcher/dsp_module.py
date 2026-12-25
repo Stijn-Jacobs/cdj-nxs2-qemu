@@ -156,9 +156,8 @@ def mixer_image(lay, m):
 
 def mixer_current(lay, m):
     """What a mixer module built now would be stamped with: the stamp of the
-    model's decks, but of the mixer DSP's program."""
-    image = mixer_image(lay, m)
-    return current(lay, m, image if os.path.isfile(image) else os.devnull)
+    model's decks, but of the mixer DSP's program, which has to be installed."""
+    return current(lay, m, mixer_image(lay, m))
 
 
 def mixer_module(lay, m):
@@ -166,9 +165,18 @@ def mixer_module(lay, m):
     code and this mixer program; else "" (the DSP then interprets)."""
     folder = os.path.join(lay.jit_cache, m.mixer_module_dir)
     path = os.path.join(folder, "m.so")
-    if not m.mixer_dsp_gen_args or not os.path.isfile(path):
+    if not m.mixer_dsp_gen_args or not os.path.isfile(path) or not os.path.isfile(mixer_image(lay, m)):
         return ""
     return path if differences(folder, mixer_current(lay, m)) == [] else ""
+
+
+def mixer_lacks(lay, m):
+    """Why mixer_module() finds none to load."""
+    if not os.path.isfile(mixer_image(lay, m)):
+        return "%s of the update is not installed" % os.path.basename(mixer_image(lay, m))
+    if os.path.isfile(os.path.join(lay.jit_cache, m.mixer_module_dir, "m.so")):
+        return "its module was built from other code or firmware"
+    return "its module is not built"
 
 
 def build_command(lay, m):
