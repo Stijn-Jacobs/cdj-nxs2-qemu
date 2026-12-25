@@ -7,6 +7,7 @@
       "messages": 5,
       "number": 0,
       "port": "DJ-202 0",
+      "shifted": 1,
       "source": "measured",
       "type": "cc",
       "value_max": 1,
@@ -19,6 +20,7 @@
       "messages": 2,
       "number": 6,
       "port": "DJ-202 0",
+      "shifted": 7,
       "source": "measured",
       "type": "note",
       "value_max": 127,
@@ -32,6 +34,7 @@
       "messages": 2,
       "number": 1,
       "port": "DJ-202 0",
+      "shifted": 5,
       "source": "measured",
       "type": "note",
       "value_max": 127,
@@ -59,6 +62,7 @@
       "messages": 2,
       "number": 0,
       "port": "DJ-202 0",
+      "shifted": 11,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -72,6 +76,7 @@
       "messages": 2,
       "number": 1,
       "port": "DJ-202 0",
+      "shifted": 12,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -85,6 +90,7 @@
       "messages": 2,
       "number": 2,
       "port": "DJ-202 0",
+      "shifted": 13,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -98,6 +104,7 @@
       "note": "cc 0/1/2 move together",
       "number": 0,
       "port": "DJ-202 0",
+      "shifted": 3,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "cc",
       "value_max": 127,
@@ -111,6 +118,7 @@
       "messages": 2,
       "number": 4,
       "port": "DJ-202 0",
+      "shifted": 10,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -150,6 +158,7 @@
       "messages": 2,
       "number": 13,
       "port": "DJ-202 0",
+      "shifted": 14,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -159,13 +168,15 @@
       "also_seen": [],
       "behaviour": "button",
       "channel": 15,
+      "layered": 4,
       "messages": 2,
       "number": 2,
       "port": "DJ-202 0",
       "source": "measured",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 19
     },
     "deck1/pad_1": {
       "also_seen": [],
@@ -175,6 +186,7 @@
       "messages": 2,
       "number": 1,
       "port": "DJ-202 0",
+      "shifted": 9,
       "source": "measured",
       "type": "note",
       "value_max": 127,
@@ -204,7 +216,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 41
     },
     "deck1/pad_2": {
       "also_seen": [],
@@ -214,6 +227,7 @@
       "messages": 2,
       "number": 2,
       "port": "DJ-202 0",
+      "shifted": 10,
       "source": "derived: pads 1/5/8 on ch4 each sent note == pad number",
       "type": "note",
       "value_max": 127,
@@ -243,7 +257,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 42
     },
     "deck1/pad_3": {
       "also_seen": [],
@@ -253,6 +268,7 @@
       "messages": 2,
       "number": 3,
       "port": "DJ-202 0",
+      "shifted": 11,
       "source": "derived: pads 1/5/8 on ch4 each sent note == pad number",
       "type": "note",
       "value_max": 127,
@@ -282,7 +298,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 43
     },
     "deck1/pad_4": {
       "also_seen": [],
@@ -292,6 +309,7 @@
       "messages": 2,
       "number": 4,
       "port": "DJ-202 0",
+      "shifted": 12,
       "source": "derived: pads 1/5/8 on ch4 each sent note == pad number",
       "type": "note",
       "value_max": 127,
@@ -321,7 +339,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 44
     },
     "deck1/pad_5": {
       "also_seen": [],
@@ -331,6 +350,7 @@
       "messages": 2,
       "number": 5,
       "port": "DJ-202 0",
+      "shifted": 13,
       "source": "measured",
       "type": "note",
       "value_max": 127,
@@ -360,7 +380,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 45
     },
     "deck1/pad_6": {
       "also_seen": [],
@@ -370,6 +391,7 @@
       "messages": 2,
       "number": 6,
       "port": "DJ-202 0",
+      "shifted": 14,
       "source": "derived: pads 1/5/8 on ch4 each sent note == pad number",
       "type": "note",
       "value_max": 127,
@@ -399,7 +421,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 46
     },
     "deck1/pad_7": {
       "also_seen": [],
@@ -409,6 +432,7 @@
       "messages": 2,
       "number": 7,
       "port": "DJ-202 0",
+      "shifted": 15,
       "source": "derived: pads 1/5/8 on ch4 each sent note == pad number",
       "type": "note",
       "value_max": 127,
@@ -438,7 +462,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 47
     },
     "deck1/pad_8": {
       "also_seen": [],
@@ -448,6 +473,7 @@
       "messages": 2,
       "number": 8,
       "port": "DJ-202 0",
+      "shifted": 16,
       "source": "measured",
       "type": "note",
       "value_max": 127,
@@ -477,7 +503,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 48
     },
     "deck1/pad_btn_69": {
       "also_seen": [],
@@ -489,6 +516,32 @@
       "number": 69,
       "port": "DJ-202 0",
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
+      "type": "note",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "deck1/param_minus": {
+      "also_seen": [],
+      "behaviour": "button",
+      "channel": 4,
+      "led": false,
+      "messages": 2,
+      "number": 67,
+      "port": "DJ-202 0",
+      "source": "measured 2026-12-25, one control at a time",
+      "type": "note",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "deck1/param_plus": {
+      "also_seen": [],
+      "behaviour": "button",
+      "channel": 4,
+      "led": false,
+      "messages": 2,
+      "number": 68,
+      "port": "DJ-202 0",
+      "source": "measured 2026-12-25, one control at a time",
       "type": "note",
       "value_max": 127,
       "value_min": 0
@@ -512,7 +565,7 @@
       "behaviour": "mode_select",
       "channel": 4,
       "messages": 2,
-      "note": "velocity names the pad mode: 3, 19, 32, 51 for the four mode buttons. The old 'stray note 0 vel 3' was the HOT CUE mode button",
+      "note": "velocity names the pad mode button: 3 HOT CUE, 19 LOOP, 32 SEQUENCER, 51 SAMPLER. In SEQUENCER mode the pads play the unit's own drum machine and send nothing",
       "number": 0,
       "port": "DJ-202 0",
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
@@ -528,6 +581,7 @@
       "messages": 2,
       "number": 0,
       "port": "DJ-202 0",
+      "shifted": 4,
       "source": "measured",
       "type": "note",
       "value_max": 127,
@@ -555,6 +609,7 @@
       "note": "LED not yet lit by hand",
       "number": 2,
       "port": "DJ-202 0",
+      "shifted": 3,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -581,6 +636,7 @@
       "messages": 2,
       "number": 1,
       "port": "DJ-202 0",
+      "shifted": 5,
       "source": "measured",
       "type": "note",
       "value_max": 127,
@@ -608,6 +664,7 @@
       "messages": 2,
       "number": 0,
       "port": "DJ-202 0",
+      "shifted": 11,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -621,6 +678,7 @@
       "messages": 2,
       "number": 1,
       "port": "DJ-202 0",
+      "shifted": 12,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -634,6 +692,7 @@
       "messages": 2,
       "number": 2,
       "port": "DJ-202 0",
+      "shifted": 13,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -647,6 +706,7 @@
       "note": "cc 0/1/2 move together",
       "number": 0,
       "port": "DJ-202 0",
+      "shifted": 3,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "cc",
       "value_max": 127,
@@ -660,6 +720,7 @@
       "messages": 2,
       "number": 4,
       "port": "DJ-202 0",
+      "shifted": 10,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -699,6 +760,7 @@
       "messages": 2,
       "number": 13,
       "port": "DJ-202 0",
+      "shifted": 14,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -708,13 +770,15 @@
       "also_seen": [],
       "behaviour": "button",
       "channel": 15,
+      "layered": 5,
       "messages": 2,
       "number": 3,
       "port": "DJ-202 0",
       "source": "measured",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 18
     },
     "deck2/pad_1": {
       "also_seen": [],
@@ -724,6 +788,7 @@
       "messages": 2,
       "number": 1,
       "port": "DJ-202 0",
+      "shifted": 9,
       "source": "measured",
       "type": "note",
       "value_max": 127,
@@ -753,7 +818,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 41
     },
     "deck2/pad_2": {
       "also_seen": [],
@@ -763,6 +829,7 @@
       "messages": 2,
       "number": 2,
       "port": "DJ-202 0",
+      "shifted": 10,
       "source": "derived: pads 1/5/8 on ch5 each sent note == pad number",
       "type": "note",
       "value_max": 127,
@@ -792,7 +859,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 42
     },
     "deck2/pad_3": {
       "also_seen": [],
@@ -802,6 +870,7 @@
       "messages": 2,
       "number": 3,
       "port": "DJ-202 0",
+      "shifted": 11,
       "source": "derived: pads 1/5/8 on ch5 each sent note == pad number",
       "type": "note",
       "value_max": 127,
@@ -831,7 +900,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 43
     },
     "deck2/pad_4": {
       "also_seen": [],
@@ -841,6 +911,7 @@
       "messages": 2,
       "number": 4,
       "port": "DJ-202 0",
+      "shifted": 12,
       "source": "derived: pads 1/5/8 on ch5 each sent note == pad number",
       "type": "note",
       "value_max": 127,
@@ -870,7 +941,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 44
     },
     "deck2/pad_5": {
       "also_seen": [],
@@ -880,6 +952,7 @@
       "messages": 2,
       "number": 5,
       "port": "DJ-202 0",
+      "shifted": 13,
       "source": "measured",
       "type": "note",
       "value_max": 127,
@@ -909,7 +982,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 45
     },
     "deck2/pad_6": {
       "also_seen": [],
@@ -919,6 +993,7 @@
       "messages": 2,
       "number": 6,
       "port": "DJ-202 0",
+      "shifted": 14,
       "source": "derived: pads 1/5/8 on ch5 each sent note == pad number",
       "type": "note",
       "value_max": 127,
@@ -948,7 +1023,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 46
     },
     "deck2/pad_7": {
       "also_seen": [],
@@ -958,6 +1034,7 @@
       "messages": 2,
       "number": 7,
       "port": "DJ-202 0",
+      "shifted": 15,
       "source": "derived: pads 1/5/8 on ch5 each sent note == pad number",
       "type": "note",
       "value_max": 127,
@@ -987,7 +1064,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 47
     },
     "deck2/pad_8": {
       "also_seen": [],
@@ -997,6 +1075,7 @@
       "messages": 2,
       "number": 8,
       "port": "DJ-202 0",
+      "shifted": 16,
       "source": "measured",
       "type": "note",
       "value_max": 127,
@@ -1026,7 +1105,8 @@
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
-      "value_min": 0
+      "value_min": 0,
+      "shifted": 48
     },
     "deck2/pad_btn_69": {
       "also_seen": [],
@@ -1038,6 +1118,32 @@
       "number": 69,
       "port": "DJ-202 0",
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
+      "type": "note",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "deck2/param_minus": {
+      "also_seen": [],
+      "behaviour": "button",
+      "channel": 5,
+      "led": false,
+      "messages": 2,
+      "number": 67,
+      "port": "DJ-202 0",
+      "source": "the left side's",
+      "type": "note",
+      "value_max": 127,
+      "value_min": 0
+    },
+    "deck2/param_plus": {
+      "also_seen": [],
+      "behaviour": "button",
+      "channel": 5,
+      "led": false,
+      "messages": 2,
+      "number": 68,
+      "port": "DJ-202 0",
+      "source": "the left side's",
       "type": "note",
       "value_max": 127,
       "value_min": 0
@@ -1061,7 +1167,7 @@
       "behaviour": "mode_select",
       "channel": 5,
       "messages": 2,
-      "note": "velocity names the pad mode: 3, 19, 32, 51 for the four mode buttons. The old 'stray note 0 vel 3' was the HOT CUE mode button",
+      "note": "velocity names the pad mode button: 3 HOT CUE, 19 LOOP, 32 SEQUENCER, 51 SAMPLER. In SEQUENCER mode the pads play the unit's own drum machine and send nothing",
       "number": 0,
       "port": "DJ-202 0",
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
@@ -1077,6 +1183,7 @@
       "messages": 2,
       "number": 0,
       "port": "DJ-202 0",
+      "shifted": 4,
       "source": "measured",
       "type": "note",
       "value_max": 127,
@@ -1104,6 +1211,7 @@
       "note": "LED not yet lit by hand",
       "number": 2,
       "port": "DJ-202 0",
+      "shifted": 3,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -1132,6 +1240,7 @@
       "note": "LED verified by eye 2026-09-18: note 27 on lights it, no side effects",
       "number": 27,
       "port": "DJ-202 0",
+      "shifted": 18,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -1222,6 +1331,7 @@
       "note": "LED verified by eye 2026-09-18: note 27 on lights it, no side effects",
       "number": 27,
       "port": "DJ-202 0",
+      "shifted": 18,
       "source": "measured 2026-09-18: guided + free sweep, LED echo verified by eye",
       "type": "note",
       "value_max": 127,
@@ -1331,9 +1441,17 @@
     }
   },
   "device": "Roland DJ-202",
+  "expected": "not captured yet: the right side's FX, CUE, SYNC, KEY LOCK and pads with SHIFT, taken to be the left's; the pads' own numbers on the second deck layer, taken to be the first's. The rest was captured from the unit: \"shifted\" (the number a control sends with SHIFT held), \"layered\" and \"layer_channels\" (what the second deck layer sends on). SHIFT held also works by its own note. First taken from Mixxx's mapping of the DJ-505 (res/controllers/Roland_DJ-505.midi.xml, GPL-2.0-or-later)",
+  "layer_channels": {
+    "0": 2,
+    "1": 3,
+    "4": 6,
+    "5": 7
+  },
   "led_output_port": "DJ-202 1",
   "led_protocol": "An LED is addressed by the SAME channel+note its button sends, on the output port: note_on velocity 127 = on, 0 = off. Verified 2026-09-18 on PLAY, CUE, pads, FX 1-3, TAP, SLIP, KEY LOCK.",
   "match": "DJ-202",
   "name": "Roland DJ-202",
-  "note": "captured from the device by learn.py; do not hand-edit numbers, re-learn instead"
+  "note": "captured from the device by learn.py; do not hand-edit numbers, re-learn instead",
+  "shift_control": "shift"
 }

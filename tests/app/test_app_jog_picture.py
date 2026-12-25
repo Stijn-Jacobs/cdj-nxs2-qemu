@@ -60,14 +60,14 @@ def test_a_lost_part_drops_that_picture_and_keeps_the_last():
 @pytest.mark.parametrize("model", ["cdj3000x", "xdjaz", "xdjrx3"])
 def test_every_label_of_a_screen_jog_has_a_lamp_of_its_player(model):
     import controls as C
-    from face_art import ConsoleArt
+    from console_art import ConsoleArt
 
     assert set(ConsoleArt.JOG_SCREEN_ROLES) <= set(C.A.player_actions(model).LAMPS)
 
 
 def art(model):
     import controls as C
-    from face_art import ConsoleArt
+    from console_art import ConsoleArt
 
     face = FACE.load(model)
     return face, ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})

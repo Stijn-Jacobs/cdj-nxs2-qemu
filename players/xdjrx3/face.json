@@ -478,7 +478,7 @@
     {"action": "crossfader", "fader": [341.8, 447.3, 386.3, 447.3], "cap": [20, 7], "rest": 0.5, "ticks": 11},
     {"action": "booth_monitor", "knob": [443.8, 221.1, 7.5]},
     {"action": "headphones_mixing", "knob": [283.8, 387.3, 7.5], "rest": 0.5},
-    {"action": "headphones_level", "knob": [283.8, 416.7, 7.5]},
+    {"action": "headphones_level", "knob": [283.8, 416.7, 7.5], "rest": 0.5},
     {"action": "ch1_cue", "deck": 1, "rect": [319.5, 331.7, 338.4, 340.1], "label": "CUE", "font": 8.1, "kind": "lens", "color": "orange", "lamp": "ch1_cue"},
     {"action": "master_cue", "deck": 1, "rect": [355.2, 331.7, 372.5, 340.1], "label": "CUE", "font": 8.1, "kind": "lens", "color": "orange", "lamp": "master_cue"},
     {"action": "ch2_cue", "deck": 1, "rect": [389.3, 331.7, 408.2, 340.1], "label": "CUE", "font": 8.1, "kind": "lens", "color": "orange", "lamp": "ch2_cue"},

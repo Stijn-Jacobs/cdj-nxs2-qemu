@@ -2163,8 +2163,15 @@ static void ais_pin(void *opaque, unsigned pin, int level)
 static const aisboot_ops ais_ops = { ais_command, ais_start, ais_reset,
                                      ais_pin, ais_spi };
 
+/* RAM reads have no side effects, so the host may be offered them ahead. */
+static int hpi_readable(void *opaque, uint32_t addr, uint32_t len)
+{
+    return ram(addr) && ram(addr + len - 4) &&
+           ram(addr + len - 4) - ram(addr) == (ptrdiff_t)len - 4;
+}
 
-static const uhpi_ops hpi_ops = { hpi_read, hpi_write, hpi_dspint, hpi_reset, hpi_arrived };
+static const uhpi_ops hpi_ops = { hpi_read, hpi_write, hpi_dspint, hpi_reset,
+                                  hpi_readable, hpi_arrived };
 
 static uint8_t *edma_ram(void *chip, uint32_t addr)
 {

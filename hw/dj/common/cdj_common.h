@@ -120,6 +120,9 @@ void cdj_board_load(MachineState *machine);
 void cdj_board_start(SuperHCPU *cpu);
 void cdj_unimp(const char *name, hwaddr addr, hwaddr size);
 
+/* cdj_plugin_regs.c: the CPU registers, for TCG plugins. */
+void cdj_plugin_regs_init(SuperHCPU *cpu);
+
 /* sh4_periph.c: the SH-4 core blocks every board has. */
 void cdj_ccn_init(MemoryRegion *sysmem, SuperHCPU *cpu);
 void cdj_tmu_init(MemoryRegion *sysmem, hwaddr base,

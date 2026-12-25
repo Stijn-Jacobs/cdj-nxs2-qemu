@@ -38,7 +38,8 @@ FILES = ("emmc.qcow2", "stick.qcow2", "emmc.stamp", "main.vm")
 
 # Options that name host-side ends (ports, log and sound files, the window)
 # or disk files, which are keyed separately: none of them shapes the guest.
-_HOST_SIDE = {"-qmp", "-monitor", "-serial", "-display", "-audio", "-chardev", "-drive", "-kernel", "-initrd"}
+_HOST_SIDE = {"-qmp", "-monitor", "-serial", "-display", "-audio", "-audiodev", "-chardev", "-drive", "-kernel",
+              "-initrd"}
 
 MIGRATE_TIMEOUT_S = 300
 

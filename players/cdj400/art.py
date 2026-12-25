@@ -11,9 +11,9 @@ from functools import lru_cache
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 import svgart
-from art import Painter
 from face import UNITS_PER_MM as L_MM
 from face_art import FaceArt
+from painter import Painter
 
 
 @lru_cache(maxsize=None)
@@ -136,7 +136,7 @@ class CDJ400Art(FaceArt):
             return ("color", off) if off else svgart.tint(p, self.DARK, self.FADE)
         return paint
 
-    def body(self, keys_rest=None):
+    def body(self):
         parts = {self.svg.ids["jog-wheel"], self.cap_node, self.controls["ROTARY PUSH"]}
         img, _ = self._draw((0, 0) + tuple(self.face.size),
                             skip=lambda n: n in parts, paint=self._look())

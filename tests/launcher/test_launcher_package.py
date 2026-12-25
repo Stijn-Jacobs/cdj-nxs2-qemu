@@ -77,7 +77,7 @@ def test_a_mac_package_without_the_hypervisor_entitlement_fails(mac, tmp_path):
 def test_every_module_the_program_imports_is_in_requirements(package):
     with open(os.path.join(EMU, "requirements.txt"), encoding="utf-8") as f:
         listed = {re.match(r"[\w-]+", line).group().lower() for line in f if line.strip() and line[0] != "#"}
-    distribution = {"PIL": "pillow", "pygame": "pygame-ce", "rtmidi": "python-rtmidi"}
+    distribution = {"hid": "hidapi", "PIL": "pillow", "pygame": "pygame-ce", "rtmidi": "python-rtmidi"}
     modules = package.outside_modules(EMU)
     assert "cryptography" in modules
     assert [m for m in modules if distribution.get(m, m) not in listed] == []

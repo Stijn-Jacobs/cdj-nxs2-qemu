@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "cdj.h"
 #include "cdj_getenv.h"
+#include "cdj_pnl_link.h"
 /* ---------------------------------------------------------------------------
  * Pin Function Controller (0xA4050000), with error-LED decoding.
  *
@@ -20,9 +21,14 @@
  */
 static const struct { hwaddr off; uint8_t bits; } cdj_pfc_ready[] = {
     { 0x162, 0x02 },   /* PUDR -- peer ready to receive */
-    { 0x12E, 0x10 },   /* bit 4: presence line polled by 0x0844F4FC; low
-                        * forces app mode 2 (0x0844F514) and no UI starts */
+    { 0x12E, 0x10 },   /* USB STOP key, not pressed */
 };
+
+/* USB STOP, low while pressed. The panel receive task samples it at 0x0844E2CC
+ * and takes three equal reads in a row as the key's state. Held at power-on it
+ * forces app mode 2 (0x0844F4FC, 0x0844F514) and no UI starts. */
+#define CDJ_USB_STOP_OFF    0x12E
+#define CDJ_USB_STOP_BIT    0x10
 
 #define CDJ_PEDR_OFF        0x128
 #define CDJ_PEDR_DONE_BIT   0x40
@@ -148,6 +154,10 @@ static uint64_t cdj_pfc_read(void *opaque, hwaddr off, unsigned size)
         }
         if (cdj_pfc_allhigh && off + i >= 0x120 && off + i < 0x1a0) {
             b |= (uint8_t)cdj_pfc_allhigh;
+        }
+        if (off + i == CDJ_USB_STOP_OFF
+            && (cdj_pnl_link_pins() & CDJ_PNL_PIN_USB_STOP)) {
+            b &= ~CDJ_USB_STOP_BIT;
         }
         v |= (uint64_t)b << (8 * i);
     }

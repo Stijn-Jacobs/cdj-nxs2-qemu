@@ -222,6 +222,12 @@ def pad_rgb(frame, off):
         r, g = r // 5, g // 5
     return r, g, b
 
+
+def pad_lit(frame, off):
+    """Whether the LED at block offset `off` is lit, for a light with no dim level."""
+    return off + 4 <= len(frame) and not frame[off] & 1
+
+
 # The mixer's lamps, by the role a face control names in its `lamp`: (byte,
 # mask) in the lamp block the mixer MCU sends, as the layout places them. A
 # role listed in mixer_fields.json that the layout does not place stays out of

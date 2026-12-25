@@ -15,7 +15,7 @@ Knobs (environment):
   SNAP      the RAMSNAP region, <addr>:<len>, or "none" (default: the model's
             MODEL_RAM_SNAPSHOT). Each run takes three snapshots of that size,
             so clean /tmp afterwards.
-  WORDS     addresses report_snapshots.sh prints from each snapshot; a word
+  WORDS     addresses printed from each snapshot; a word
             outside SNAP is warned about, as its column would be dashes.
   DUMP, WATCH, MPOKE   passed on as CDJ_FWDUMP, CDJ_MWATCH and CDJ_MPOKE.
   NOPOKE=1  omit the load poke; W1 sets its value (default 1); PPOKEX appends
@@ -28,7 +28,7 @@ Knobs (environment):
 import os
 import subprocess
 
-from . import chain, host, model, sites
+from . import batch_report, chain, host, model, sites
 from .chain import export_default, nonempty
 from .layout import Layout
 
@@ -111,11 +111,11 @@ def main(argv):
     if nonempty(env, "REPORTS", "1") == "0":
         return 0
     chain.say("--- verdicts (ppoke = %s)" % env["CDJ_PPOKE"])
-    chain.bash_report("report_load.sh", [prefix, n], env)
-    chain.bash_report("report_errors.sh", [prefix, n], env)
+    batch_report.load(prefix, n)
+    batch_report.errors(prefix, n)
     chain.say("--- taps (fwtrace = %s)" % env.get("CDJ_FWTRACE", ""))
-    chain.bash_report("report_taps.sh", [prefix, n], env)
+    batch_report.taps(prefix, n, env.get("CDJ_FWTRACE", ""))
     if not env.get("WORDS") or not env["RAMSNAP"]:
         return 0
     chain.say("--- ramsnap (region = %s)" % env["RAMSNAP"])
-    return chain.bash_report("report_snapshots.sh", [prefix, n], env)
+    return batch_report.snapshots(prefix, n, env) or 0

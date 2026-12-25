@@ -11,7 +11,7 @@
 #   LOGPCS   addresses whose registers are logged
 #   SNAP     RAMSNAP region <addr>:<len> or none (default: the model's own);
 #            three snapshots per run, so clean /tmp afterwards
-#   WORDS    addresses report_snapshots.sh prints from each snapshot
+#   WORDS    addresses printed from each snapshot
 #   DUMP, WATCH, MPOKE   passed on as CDJ_FWDUMP, CDJ_MWATCH, CDJ_MPOKE
 #   NOPOKE=1 omits the load poke, W1 sets its value, PPOKEX appends specs
 #   FILMN, JOBS, RETRIES, REPORTS=0, PREFLIGHT=0: see launcher/instrumented_batch.py

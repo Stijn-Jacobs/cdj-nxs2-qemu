@@ -4,6 +4,7 @@ waits on, which players it can drive, the scorer's two row formats, and the
 summary's agreement rules."""
 import os
 import sys
+import types
 import wave
 from array import array
 
@@ -458,6 +459,36 @@ def test_a_linux_players_wav_can_be_read_after_the_run(tmp_path, monkeypatch):
     assert heard["seconds"] == 1.0 and heard["rms"] == 10000.0
 
 
+def test_an_mcu_that_stopped_is_named_in_the_run(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from launcher import mods, vm
+    m = model.load("xdjaz")
+    start, stays = vm._start_mcus, "import time; time.sleep(%d)"
+    mcus = [("cdj.deck1", [sys.executable, "-c", "raise SystemExit('no such property')"]),
+            ("cdj.deck2", [sys.executable, "-c", stays % 60])]
+
+    def started(*a):
+        running = start(*a)
+        running[0][1].wait()
+        return running
+    monkeypatch.setattr(mods, "load", lambda lay, model_id: [])
+    monkeypatch.setattr(mods, "apply", lambda *a: None)
+    monkeypatch.setattr(vm, "command", lambda lay, m, env: ([sys.executable, "-c", stays % 3],
+                                                            dict(env, CDJ_VM_QMP_PORT="1")))
+    monkeypatch.setattr(vm, "mcu_links", lambda *a: ([], list(mcus)))
+    monkeypatch.setattr(vm, "deck_mcus", lambda *a: {})
+    monkeypatch.setattr(vm, "deck_controls", lambda *a: ([], []))
+    monkeypatch.setattr(vm, "prepare", lambda *a: None)
+    monkeypatch.setattr(vm, "plan_snapshot", lambda *a: None)
+    monkeypatch.setattr(vm, "_start_mcus", started)
+    monkeypatch.setattr(probe, "VM_RESTORE_S", 0)
+    monkeypatch.setattr(probe, "qmp_quit", lambda port: None)
+    lay = SimpleNamespace(conf=str(tmp_path / "none.conf"), logs=str(tmp_path))
+    _frames, facts, _errors, _cleanup = probe.vm_capture(lay, m, str(tmp_path / "stick.img"), 1, 1, str(tmp_path))
+    assert facts["mcu_stopped"] == "cdj.deck1 stopped with exit code 1: no such property"
+
+
 def test_load_steps_that_miss_film_nothing(tmp_path, monkeypatch):
     """What is on the screen after a step that never matched says nothing about the stick."""
     from types import SimpleNamespace
@@ -557,6 +588,12 @@ def test_a_red_overview_under_a_running_clock_is_no_error_banner():
     assert probe.banner_frames(rows(["a1", "a1"], 0)) == 0
 
 
+@pytest.mark.parametrize("rgb, at", [((255, 255, 255), 5), ((255, 0, 0), 5), ((255, 255, 0), 5), ((32, 60, 139), -1)])
+def test_the_playhead_is_white_red_while_paused_and_yellow_while_slip_is_on(rgb, at):
+    row = b"".join(bytes(rgb if x == 5 else (0, 0, 0)) for x in range(10))
+    assert probe.playhead((10, 8, row * 8), (0, 0, 10, 8), 8) == at
+
+
 def test_the_playhead_is_told_without_a_waveform():
     def rows(*columns):
         return [(str(i), "13000", "0", str(x), "0a1b2c3d") for i, x in enumerate(columns)]
@@ -564,3 +601,96 @@ def test_the_playhead_is_told_without_a_waveform():
     assert not probe.playhead_moves(rows(130, -1, 130))
     # the CDJ-2000NXS2's rows have no marker column
     assert not probe.playhead_moves([("0", "1", "0", "aa", "bb", "0"), ("1", "1", "0", "cc", "dd", "0")])
+
+
+def test_a_step_measures_from_where_a_blinking_playhead_was_last_drawn():
+    """The look that met the step before may be one the playhead is blinked out of."""
+    xs = [10, 20, 30, 40, -1, -1, 41, 50]
+    clock = [0.0]
+
+    def look():
+        clock[0] += 1.0
+        return {"t": clock[0], "x": xs.pop(0) if len(xs) > 1 else xs[0], "sigs": {}}
+
+    steps = [{"name": "ends blinked out", "expect": ["holds:time"], "blink": True},
+             {"name": "moves on", "expect": ["moves"], "blink": True}]
+    out = probe.run_functions(steps, look, lambda step: None, {"blink": True}, now=lambda: clock[0],
+                              nap=lambda s: None)
+    assert [s["result"] for s in out] == ["pass", "pass"]
+    assert not out[-1]["detail"].startswith("x -1")
+
+
+def test_a_jump_is_a_move_between_two_looks_and_a_rate_needs_a_span():
+    q = dict(probe.STEP_DEFAULTS, window_s=2.0, rate=1.0, move_px=30, still_s=10)
+    look = lambda t, x: {"t": t, "x": x, "sigs": {}}
+    jumped = [look(1, 105), look(2, -1), look(3, 140)]
+    played = [look(1, 110), look(2, 120), look(3, 135)]
+    assert probe.condition("jumps", look(0, 100), jumped, {}, q)
+    assert not probe.condition("jumps", look(0, 100), played, {}, q)
+    # 17 px a second, but over two seconds of looks: a coarse playhead has no rate yet
+    assert not probe.condition("faster", look(0, 100), played, {}, q)
+
+
+def test_a_held_key_stays_down_until_the_step_that_releases_it():
+    sent = []
+    act = probe.actor(model.load("cdj900nxs"), sent.append, {})
+    act({"hold": "beat_divide_1_2"})
+    assert sent == ["0x11:32:0:hold"]
+    act({"release": "beat_divide_1_2"})
+    assert sent[1:] == ["0x11:32:0:rel"]
+
+
+def test_a_needle_step_touches_the_strip_and_lets_go():
+    sent = []
+    m = types.SimpleNamespace(id="cdj2000")
+    probe.actor(m, sent.append, {"hold_s": 0})({"needle": 0.75})
+    assert sent == ["0x0d:127:0:lvl", "0x0c:129:0:lvl", "0x0c:0:0:lvl", "0x0d:0:0:lvl"]
+
+
+def test_a_needle_step_ends_where_the_players_own_strip_does():
+    sent = []
+    probe.actor(types.SimpleNamespace(id="cdj2000nxs"), sent.append, {"hold_s": 0})({"needle": 1})
+    assert sent[:2] == ["0x0d:141:0:lvl", "0x0c:129:0:lvl"]      # 397, and the touch bit
+
+
+def test_a_level_step_turns_a_knob_and_leaves_it():
+    sent = []
+    probe.actor(types.SimpleNamespace(id="cdj2000nxs"), sent.append, {"hold_s": 0})({"level": ["0x02", 255]})
+    assert sent == ["0x02:255:0:lvl"]
+
+
+def test_a_stick_is_pulled_put_back_and_loaded_from_again():
+    said, keys = [], []
+    m = types.SimpleNamespace(id="cdj2000nxs", load_steps="sendkey ret 400; wait 45")
+
+    def do(command):
+        said.append(command.split(",file")[0])
+        return b"OK" if command.startswith("drive_add") else b""
+    act = probe.actor(m, None, {}, stick=probe.Stick(m, "stick.img", do, keys.append))
+    assert [act(s) for s in ({"stick": "out"}, {"stick": "in"}, {"load": 1})] == [None] * 3
+    assert said == ["device_del stick", "drive_add 0 if=none,id=stick1", "device_add usb-storage,id=stick,drive=stick1,port=1"]
+    assert keys == ["sendkey ret 400"]
+    bad = probe.actor(m, None, {}, stick=probe.Stick(m, "x", lambda c: b"Error: Device 'stick' not found", keys.append))
+    assert "not found" in bad({"stick": "out"})
+    assert "cannot be pulled" in probe.actor(m, None, {})({"stick": "out"})
+
+
+def test_a_slow_stop_shows_more_of_the_counter_than_a_quick_one():
+    q = dict(probe.STEP_DEFAULTS, looks=6)
+    look = lambda t, digest: {"t": t, "x": 100, "sigs": {"remain": digest}}
+    quick = [look(t, min(t, 2)) for t in range(12)]
+    slow = [look(t, min(t, 8)) for t in range(12)]
+    assert not probe.condition("runs:remain", look(0, 0), quick, {}, q)
+    assert probe.condition("runs:remain", look(0, 0), slow, {}, q)
+
+
+def test_a_touched_jog_turn_holds_the_platter_top_for_the_turn():
+    sent = []
+    platter = probe._actions().Platter()
+    clock = [0.0]
+
+    def nap(s):
+        clock[0] += s
+    probe.turn_jog(platter, sent.append, -2, 0.5, touch=True, now=lambda: clock[0], nap=nap)
+    assert sent[0] == platter.touch_key.hold_datagram()
+    assert sent[-1] == platter.touch_key.release_datagram()

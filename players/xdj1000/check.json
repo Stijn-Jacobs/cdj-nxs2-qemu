@@ -5,6 +5,8 @@
  "marker": 24,
  "regions": {
   "tempo": [505, 362, 622, 398],
+  "title": [138, 78, 630, 102],
+  "emergency": [240, 405, 540, 430],
   "track": [110, 355, 175, 398],
   "perform": [645, 10, 781, 62],
   "pada": [120, 234, 210, 246]
@@ -13,7 +15,8 @@
   {"name": "LOOP lamps steady", "expect": ["lit:LOOP IN", "lit:LOOP OUT"]},
   {"name": "face LOOP IN click", "click": "LOOP IN", "expect": ["lit:LOOP IN"]},
   {"name": "face LOOP OUT click", "click": "LOOP OUT", "expect": ["dark:LOOP OUT"]},
-  {"name": "face RELOOP/EXIT click", "click": "RELOOP/EXIT", "expect": ["lit:LOOP IN", "lit:LOOP OUT"]}
+  {"name": "face RELOOP/EXIT click", "click": "RELOOP/EXIT", "expect": ["lit:LOOP IN", "lit:LOOP OUT"]},
+  {"name": "face USB STOP held", "click": "USB STOP", "hold_s": 3, "expect": ["changes:track"]}
  ],
  "steps": [
   {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "cue"},
@@ -38,6 +41,15 @@
   {"name": "beat jump pause", "press": "play_pause", "expect": ["stops"]},
   {"name": "beat jump back 4", "tap": [500, 175], "expect": ["back"], "back_px": 5},
   {"name": "beat jump forward 4", "tap": [578, 175], "expect": ["moves"], "move_px": 5},
-  {"name": "beat jump play", "press": "play_pause", "expect": ["moves"]}
+  {"name": "beat jump play", "press": "play_pause", "expect": ["moves"]},
+  {"name": "pause before the stick goes", "press": "play_pause", "expect": ["stops"]},
+  {"name": "stick pulled", "stick": "out", "expect": ["changes:title"]},
+  {"name": "stick back", "stick": "in", "expect": ["holds:title"], "still_s": 12},
+  {"name": "load again", "load": 1, "expect": ["restores:title@cue"]},
+  {"name": "plays after the load", "expect": ["moves"]},
+  {"name": "emergency loop: stick pulled while playing", "stick": "out", "expect": ["shows:emergency=ff0000"], "colour_px": 800},
+  {"name": "stick back after the loop", "stick": "in", "expect": ["holds:title"], "still_s": 12},
+  {"name": "load after the loop", "load": 1, "expect": ["holds:title"]},
+  {"name": "plays after the loop", "expect": ["moves"]}
  ]
 }

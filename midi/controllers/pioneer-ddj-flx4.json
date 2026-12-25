@@ -247,6 +247,30 @@
       "number": 103,
       "type": "note"
     },
+    "deck1/pad_mode_beat_jump": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 32,
+      "type": "note"
+    },
+    "deck1/pad_mode_beat_loop": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 109,
+      "type": "note"
+    },
+    "deck1/pad_mode_hot_cue": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 27,
+      "type": "note"
+    },
+    "deck1/pad_mode_sampler": {
+      "behaviour": "button",
+      "channel": 0,
+      "number": 34,
+      "type": "note"
+    },
     "deck1/pad_sampler_1": {
       "behaviour": "button",
       "channel": 7,
@@ -625,6 +649,30 @@
       "number": 103,
       "type": "note"
     },
+    "deck2/pad_mode_beat_jump": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 32,
+      "type": "note"
+    },
+    "deck2/pad_mode_beat_loop": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 109,
+      "type": "note"
+    },
+    "deck2/pad_mode_hot_cue": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 27,
+      "type": "note"
+    },
+    "deck2/pad_mode_sampler": {
+      "behaviour": "button",
+      "channel": 1,
+      "number": 34,
+      "type": "note"
+    },
     "deck2/pad_sampler_1": {
       "behaviour": "button",
       "channel": 9,
@@ -965,7 +1013,7 @@
   "match": "DDJ-FLX4",
   "name": "Pioneer DDJ-FLX4",
   "note": "No port is named: a control answers on any of the controller's ports.",
-  "status": "not tried on the unit yet: made from Mixxx's mapping, see midi/pioneer-ddj.md",
+  "status": "not tried on the unit yet: made from Mixxx's mapping",
   "sysex": {
     "hello": "F0 00 40 05 00 00 04 05 00 50 02 F7",
     "repeat_ms": 200

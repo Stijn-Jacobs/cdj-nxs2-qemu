@@ -5,6 +5,7 @@
  "marker": 36,
  "regions": {
   "tempo": [545, 305, 652, 338],
+  "title": [122, 50, 615, 78],
   "track": [150, 295, 205, 337]
  },
  "steps": [
@@ -24,12 +25,29 @@
   {"name": "loop exit", "press": "reloop_exit", "expect": ["moves"], "move_px": 16},
   {"name": "track next", "press": "track_fwd", "expect": ["changes:track"], "mark": "next"},
   {"name": "plays on", "expect": ["moves"], "move_px": 6},
-  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]}
+  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:track@next"]},
+  {"name": "slip on", "press": "slip_mode", "expect": ["moves"], "move_px": 4},
+  {"name": "slip loop in", "press": "loop_in", "expect": ["moves"], "move_px": 4},
+  {"name": "slip loop held", "press": "loop_out", "expect": ["stops"], "tol_px": 5, "move_px": 4},
+  {"name": "slip return", "press": "reloop_exit", "expect": ["jumps"], "move_px": 10},
+  {"name": "beat divide held", "hold": "beat_divide_1_2", "expect": ["stops"], "move_px": 4},
+  {"name": "beat divide released", "release": "beat_divide_1_2", "expect": ["jumps"], "move_px": 8},
+  {"name": "slip off", "press": "slip_mode", "expect": ["moves"], "move_px": 4},
+  {"name": "pause before the stick goes", "press": "play_pause", "expect": ["stops"]},
+  {"name": "stick pulled", "stick": "out", "expect": ["changes:title"]},
+  {"name": "stick back", "stick": "in", "expect": ["holds:title"], "still_s": 12},
+  {"name": "load again", "load": 1, "expect": ["restores:title@cue"]},
+  {"name": "plays after the load", "expect": ["moves"]}
  ],
  "app": [
   {"name": "PLAY lamp on the face", "expect": ["lit:PLAY/PAUSE"]},
   {"name": "face PLAY/PAUSE click", "click": "PLAY/PAUSE", "expect": ["dark:PLAY/PAUSE"]},
   {"name": "keyboard Space", "key": "space", "expect": ["moves", "lit:PLAY/PAUSE"]},
-  {"name": "face tempo slider", "slide": 0.1, "expect": ["changes:tempo"]}
+  {"name": "face tempo slider", "slide": 0.1, "expect": ["changes:tempo"]},
+  {"name": "face SLIP click", "click": "SLIP", "expect": ["lit:SLIP", "lit:BEAT DIVIDE 1/2"]},
+  {"name": "face SLIP click off", "click": "SLIP", "expect": ["dark:SLIP", "moves"]},
+  {"name": "face DIRECTION REV click", "click": "DIRECTION REV", "expect": ["back", "lit:DIRECTION REV"]},
+  {"name": "face DIRECTION REV click again", "click": "DIRECTION REV", "expect": ["moves", "dark:DIRECTION REV"]},
+  {"name": "face USB STOP held", "click": "STOP", "hold_s": 3, "expect": ["changes:track"]}
  ]
 }

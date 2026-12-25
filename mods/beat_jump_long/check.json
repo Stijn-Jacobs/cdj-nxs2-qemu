@@ -7,6 +7,23 @@
     {"name": "beat jump row", "tap": [748, 81], "expect": ["changes:beatrow"]},
     {"name": "2 beat key back jumps 32 beats", "tap": [63, 243], "back_px": 40, "expect": ["back"]},
     {"name": "2 beat key forward jumps 32 beats", "tap": [160, 243], "move_px": 40, "expect": ["moves"]}
+   ],
+   "memory": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"]},
+    {"name": "platter well into the track", "jog": 40, "jog_s": 8, "move_px": 40, "expect": ["moves"]},
+    {"name": "beat jump row", "tap": [748, 81], "expect": ["changes:beatrow"]},
+    {"name": "2 beat key back, before", "tap": [63, 243], "back_px": 40, "within_s": 8, "never": true, "expect": ["back"]},
+    {"name": "mod into the memory", "memory": "install", "expect": ["stops"]},
+    {"name": "2 beat key back jumps 32 beats", "tap": [63, 243], "back_px": 40, "expect": ["back"]},
+    {"name": "2 beat key forward jumps 32 beats", "tap": [160, 243], "move_px": 40, "expect": ["moves"]},
+    {"name": "mod out of the memory", "memory": "remove", "expect": ["stops"]},
+    {"name": "2 beat key back, after", "tap": [63, 243], "back_px": 40, "within_s": 8, "never": true, "expect": ["back"]}
+   ],
+   "restarted": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"]},
+    {"name": "platter well into the track", "jog": 40, "jog_s": 8, "move_px": 40, "expect": ["moves"]},
+    {"name": "beat jump row", "tap": [748, 81], "expect": ["changes:beatrow"]},
+    {"name": "2 beat key back, without the mod", "tap": [63, 243], "back_px": 40, "within_s": 8, "never": true, "expect": ["back"]}
    ]
   }
  }

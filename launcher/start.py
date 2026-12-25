@@ -21,6 +21,10 @@ bridge. Ctrl-C stops everything.
          ./start.sh --net       give the player a network card to the
                                  internet, for its online features (the
                                  RK3399 Linux players)
+         ./start.sh --headphones <device>|off
+                                 the player's headphones output on a second
+                                 sound device, for this start (see "Headphones"
+                                 in docs/using-the-deck.md)
          ./start.sh stop        stop the running players from another shell
          ./start.sh --dry-run   show what would be started
   env:   every knob of scripts/run/rig.sh still works (AUDIODEV=, NOSOUND=1,
@@ -31,6 +35,7 @@ bridge. Ctrl-C stops everything.
 import glob
 import ipaddress
 import os
+import re
 import secrets
 import shlex
 import shutil
@@ -44,6 +49,7 @@ from . import chain, conf, deck, dsp_build, dsp_module, firmware, host, model, m
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout
+from midi import profiles
 
 
 def _python_cmd(value, default=()):
@@ -285,36 +291,46 @@ def _offer_faster_module(lay, player, env, dry):
         chain.err("the DSP module build failed; starting with the old one")
 
 
+def _deck_qemus():
+    """The process ids of the SH players' QEMUs that run now."""
+    if host.is_windows():
+        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True).stdout
+        return {int(pid) for pid in re.findall(rb'^"qemu-system-sh4(?:eb)?\.exe","(\d+)"', out, re.M)}
+    return {int(pid) for how in (["-x", "qemu-system-sh4"], ["-f", "qemu-system-sh4eb"])
+            for pid in subprocess.run(["pgrep"] + how, capture_output=True).stdout.split()}
+
+
+def _end(pid):
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        pass
+
+
 def stop(lay):
-    """Ask every running rig to stop its decks in order, then end any QEMU
-    that is still there."""
-    requests = []
-    for f in glob.glob(os.path.join(lay.tmp, "cdj-stop-*")):
-        open(f, "a").close()
-        requests.append(f)
-    deadline = time.time() + 75
-    while any(os.path.exists(f) for f in requests) and time.time() < deadline:
-        time.sleep(0.5)
+    """Ask every running rig to stop its decks in order, then end those of
+    their QEMUs that are still there. What starts after the request runs on."""
+    qemus = _deck_qemus()
     # A Linux player's QEMU is a stock one, so only the one start ran is ended.
     for f in glob.glob(os.path.join(lay.tmp, "cdj-vm-*.pid")):
-        try:
-            with open(f) as pid:
-                os.kill(int(pid.read()), signal.SIGTERM)
-        except (OSError, ValueError):
-            pass
-        chain.remove(f)
-    if host.is_windows():
-        subprocess.run(["taskkill", "/F", "/IM", "qemu-system-sh4.exe", "/IM", "qemu-system-sh4eb.exe"],
-                       capture_output=True)
-    else:
-        subprocess.run(["pkill", "-x", "qemu-system-sh4"], capture_output=True)
-        subprocess.run(["pkill", "-f", "qemu-system-sh4eb"], capture_output=True)
+        pid = chain.RunFile.read(f)
+        if pid:
+            _end(int(pid))
+    runs = {f: chain.RunFile.read(f) for f in glob.glob(os.path.join(lay.tmp, "cdj-run-*"))}
+    runs = {f: request for f, request in runs.items() if request}
+    for request in runs.values():
+        open(request, "a").close()
+    deadline = time.time() + 75
+    while any(chain.RunFile.read(f) == request for f, request in runs.items()) and time.time() < deadline:
+        time.sleep(0.5)
+    for pid in qemus & _deck_qemus():
+        _end(pid)
     say("stopped.")
     return 0
 
 
 def main(argv):
-    dry, app, service, model_id, web, net = False, None, None, "", "", False
+    dry, app, service, model_id, web, net, phones = False, None, None, "", "", False, ""
     args = iter(argv)
     for a in args:
         if a == "stop":
@@ -335,6 +351,11 @@ def main(argv):
             service = False
         elif a == "--net":
             net = True
+        elif a == "--headphones":
+            phones = next(args, "")
+            if not phones:
+                chain.err("--headphones needs a sound device or off")
+                return 2
         elif a == "--model":
             model_id = next(args, "")
             if not model_id:
@@ -353,6 +374,8 @@ def main(argv):
         return 1
     values = conf.load(lay.conf, warn=chain.err)
     c = conf.with_start_defaults(values)
+    if phones:
+        c["CDJ_HEADPHONES"] = phones
     try:
         player = model.load(model_id or c["CDJ_MODEL"] or None)
     except model.ModelError as e:
@@ -382,6 +405,7 @@ def main(argv):
         env.update(DJLINK=c["CDJ_DJLINK"], GROUP=c["CDJ_GROUP"])
         if c["CDJ_AUDIO"] != "1":
             env["NOSOUND"] = "1"
+        env.update(CDJ_HEADPHONES=c["CDJ_HEADPHONES"], CDJ_MASTER=c["CDJ_MASTER"])
         for k in ("QEMU_BUILD", "QEMU_EB_BUILD", "CDJ_CABINET"):
             if c[k]:
                 env[k] = c[k]
@@ -394,12 +418,7 @@ def main(argv):
         app_cmd = _face_app(lay, c, player, env) if use_app else []
         if app_cmd is None:
             return 1
-        bridge = _vm_bridge(lay, player, c)
-        if bridge and app_cmd:
-            # The panel port takes one client at a time.
-            say("the virtual deck app drives the %s's panel, so the controller bridge stays off" % player.title)
-            bridge = None
-        return vm.start(player, env, dry, bridge, app_cmd, net)
+        return vm.start(player, env, dry, _vm_bridge(lay, player, c), app_cmd, net)
     if not player.is_rig:
         use_app = c["CDJ_APP"] == "1" if app is None else app
         return _start_deck(lay, player, c, dry, use_app and bool(player.app_face))
@@ -519,7 +538,8 @@ def main(argv):
 # How start leaves out a feature the player does not support: the cdj.conf
 # keys it resets and the environment knobs it drops (a flag is cleared).
 _CONF_OFF = {"two_decks": {"CDJ_DECKS": "1"}, "djlink": {"CDJ_DJLINK": "0"}, "app": {"CDJ_APP": "0"},
-             "service": {"CDJ_SERVICE": "0"}, "midi": {"CDJ_CONTROLLER": "none"}}
+             "service": {"CDJ_SERVICE": "0"}, "midi": {"CDJ_CONTROLLER": "none"},
+             "headphones": {"CDJ_HEADPHONES": "off"}}
 _KNOBS_OFF = {"service": ("SERVICE",), "snapshot": ("SNAPSHOT",), "stick_image": ("MEDIA_IMG_SRC", "MEDIA_IMG_SRC2"),
               "stick_folder": ("MEDIA_MODE",), "prio": ("PRIO",)}
 
@@ -535,7 +555,8 @@ def _leave_out_unsupported(player, c, flags):
              "service": (c["CDJ_SERVICE"] == "1" or env.get("SERVICE") == "1") if flags["service"] is None
              else flags["service"],
              "net": flags["net"],
-             "midi": c["CDJ_CONTROLLER"] != "none", "snapshot": bool(env.get("SNAPSHOT")),
+             "midi": c["CDJ_CONTROLLER"] != "none", "headphones": c["CDJ_HEADPHONES"] != "off",
+             "snapshot": bool(env.get("SNAPSHOT")),
              "stick_image": bool(env.get("MEDIA_IMG_SRC") or env.get("MEDIA_IMG_SRC2")),
              "stick_folder": nonempty(env, "MEDIA_MODE", "img") != "img", "prio": bool(env.get("PRIO"))}
     for feature in model.FEATURES:
@@ -564,9 +585,9 @@ def _vm_bridge(lay, player, c):
     """The controller bridge's command for a Linux player, which takes its
     lines on the player's panel port (vm.start adds it), or None."""
     if c["CDJ_CONTROLLER"] == "none":
-        if glob.glob(os.path.join(lay.emu, "midi", "mappings", "*-%s.json" % player.id)):
+        if any(vm.mapping(lay, player, name) for name, _ in profiles.available()):
             say("a MIDI controller can play the %s: ./setup.sh --reconfigure sets one up, or run" % player.title)
-            say("midi/bridge.py --mapping <controller>-%s --relay 127.0.0.1:<the panel port below>" % player.id)
+            say("midi/bridge.py --controller <name> --model %s --relay 127.0.0.1:<the panel port below>" % player.id)
         return None
     mapping = vm.mapping(lay, player, c["CDJ_CONTROLLER"])
     if not mapping:
@@ -576,7 +597,7 @@ def _vm_bridge(lay, player, c):
     if not py:
         return None
     return py + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"],
-                 "--mapping", mapping]
+                 "--mapping", mapping, "--model", player.id]
 
 
 def _start_deck(lay, player, c, dry, app=False):
@@ -642,6 +663,7 @@ def _shown(argv):
 def run(lay, env, launch, bridge, app_cmd, web_cmd=()):
     os.makedirs(lay.logs, exist_ok=True)
     env["LAUNCHER_STOP_FILE"] = "%s/cdj-stop-%d" % (lay.tmp, os.getpid())
+    chain.remove(env["LAUNCHER_STOP_FILE"])
     env = chain.launcher_env(env)
     stop = lambda *_: open(env["LAUNCHER_STOP_FILE"], "a").close()
     signal.signal(signal.SIGINT, stop)

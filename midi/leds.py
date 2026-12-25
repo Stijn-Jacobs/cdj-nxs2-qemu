@@ -75,7 +75,10 @@ The scheme, per deck (roles bound to controls in the mapping's "leds"):
          the LAST BAR of a phrase (the deck's own Bars countdown <= 4) they
          FILL instead -- 1, 1-2, 1-2-3, all four -- so the phrase turn is
          visible before it lands.
-  pads   a pad with a binding is lit, so the unit shows what it can do.
+  pads   a pad with a binding is lit, so the unit shows what it can do. On a
+         player whose pad LEDs are known (RGB_LAMPS or LAMPS in its
+         actions.py) a pad is lit while the player's own is, whatever its
+         colour, and a pad bound to another key shows that key's lamp.
 """
 import json
 import os
@@ -147,6 +150,7 @@ FACE_KEYS = {
     "source_disc": "DISC",
     "usb_indicator": "USB ACTIVITY",
 }
+BLINK_S = 1.5           # a lamp dark for longer than this is off, not blinking
 STALE_S = 3.0           # no state for this long: the deck is gone, go dark
 
 
@@ -218,11 +222,20 @@ def parse_state(payload):
     return None, None
 
 
+def _key(action, player):
+    """The one of a binding's action names that the player has, or None."""
+    names = [action] if isinstance(action, str) else action
+    return next((n for n in names if n in player.ACTIONS), None)
+
+
 class LedSurface:
     """The DJ-202's lamps. Sends only what changed; MIDI out is not free."""
 
-    def __init__(self, controls, port_name, dry_run=False):
+    def __init__(self, controls, port_name, dry_run=False, show=False, layer_channels=None):
         self.controls = controls
+        # On its second deck layer a unit's buttons, and so their LEDs, are on another channel.
+        self.layer_channels = {int(k): v for k, v in (layer_channels or {}).items()}
+        self.show = show            # print each change
         self.port = None if dry_run else mido.open_output(port_name)
         self.lit = {}
 
@@ -240,20 +253,27 @@ class LedSurface:
         if self.lit.get(addr) == vel:
             return
         self.lit[addr] = vel
-        if self.port:
-            self.port.send(mido.Message("note_on", channel=addr[0],
-                                        note=addr[1], velocity=vel))
+        self._send(addr, vel)
+        if self.show:
+            print(f"light {name} {'on' if on else 'off'}")
 
     def forget(self, channel, note):
         """The unit drives a button's own LED on press/release, behind our
         back, so the next render must re-send it rather than trust the cache."""
+        for own, layered in self.layer_channels.items():
+            if channel == layered:
+                self.lit.pop((own, note), None)
         self.lit.pop((channel, note), None)
 
+    def _send(self, addr, vel):
+        channel, note = addr
+        if self.port:
+            for ch in {channel, self.layer_channels.get(channel, channel)}:
+                self.port.send(mido.Message("note_on", channel=ch, note=note, velocity=vel))
+
     def all_off(self):
-        for (ch, note) in self.lit:
-            if self.port:
-                self.port.send(mido.Message("note_on", channel=ch, note=note,
-                                            velocity=0))
+        for addr in self.lit:
+            self._send(addr, 0)
         self.lit.clear()
 
     def close(self):
@@ -264,13 +284,18 @@ class LedSurface:
 class DeckLeds:
     """One deck's state and the LEDs it drives."""
 
-    def __init__(self, deck, tag, roles, surface, pads, lamps=LAMPS):
+    def __init__(self, deck, tag, roles, surface, pads, lamps=LAMPS, player_pads=None, pad_lit=None,
+                 key_pads=None):
         self.deck = deck
         self.tag = tag
         self.roles = roles
         self.surface = surface
         self.pads = pads
+        self.player_pads = player_pads or {}    # control -> where the player's own LED is in its frame
+        self.pad_lit = pad_lit
+        self.key_pads = key_pads or {}          # control -> the lamp role it shows
         self.lamps = lamps
+        self.shows = {}             # role -> the one shown in its place, on a second deck layer
         self.frm = {}
         self.pages = {}             # status page -> MAIN's latest panel frame
         self.seen = float("-inf")
@@ -317,31 +342,61 @@ class DeckLeds:
 
         for role in self.lamps:
             if role in self.roles:
-                self.surface.set(self.roles[role], live and self.lamp(role))
+                self.surface.set(self.roles[role], live and self.lamp(self.shows.get(role, role)))
         for name in self.pads:
             self.surface.set(name, True)
+        for name, at in self.player_pads.items():
+            self.surface.set(name, live and self.pad_lit(self.pages.get(1, b""), at))
+        for name, role in self.key_pads.items():
+            self.surface.set(name, live and self.lamp(role))
 
 
 class Leds:
     """Every deck's LEDs, fed from relay state lines."""
 
     def __init__(self, controls, mapping, port_name, dry_run=False,
-                 panel_diff=False, lamps=LAMPS):
-        self.surface = LedSurface(controls, port_name, dry_run)
+                 panel_diff=False, lamps=LAMPS, player=None, show=False, layer_channels=None):
+        self.surface = LedSurface(controls, port_name, dry_run, show, layer_channels)
+        self.lamps = lamps
+        self.in_mixer = getattr(player, "MIXER_LAMP_ROLES", ())
         self.panel_diff = panel_diff
         decks = {k: v for k, v in mapping["decks"].items()
                  if not k.startswith("_")}
         bound = {n: s for n, s in mapping["bindings"].items()
                  if not n.startswith("_")}
         led_roles = mapping.get("leds", {})
+        rgb = getattr(player, "RGB_LAMPS", {})
+        # A mixer MCU of its own publishes its lamps as a page beside the decks'.
+        in_mixer = getattr(player, "MIXER_LAMP_ROLES", ())
+        mixer_roles, mixer_pads = {}, {}
+        if player:
+            bound = {n: {**s, "action": _key(s["action"], player)} for n, s in bound.items()}
         self.by_tag = {}
+        self.first = next(iter(decks.values()), None)
+        self.switches = {}          # deck switch -> whether its side is on the second deck
+        self.color_fx = [role for role in lamps if role.startswith("color_fx_")]
+        self.color_fx_seen = None   # when one was last lit, or when they were first known
         for deck, tag in decks.items():
             roles = led_roles.get(deck, {})
             pads = sorted(n for n, s in bound.items()
                           if s.get("deck") == deck and "/pad_" in n and n not in roles.values()
-                          and controls.get(n, {}).get("led"))
-            self.by_tag[tag] = DeckLeds(deck, tag, roles,
-                                        self.surface, pads, lamps)
+                          and controls.get(n, {}).get("led")
+                          and s["action"])
+            player_pads = {n: rgb[bound[n]["action"]] for n in pads if bound[n]["action"] in rgb}
+            player_pads.update((n, rgb[r]) for r, n in roles.items() if r in rgb and r not in lamps)
+            key_pads = {n: bound[n]["action"] for n in pads
+                        if player and n not in player_pads and bound[n]["action"] in lamps}
+            mixer_roles.update((r, n) for r, n in roles.items() if r in in_mixer)
+            mixer_pads.update((n, r) for n, r in key_pads.items() if r in in_mixer)
+            self.by_tag[tag] = DeckLeds(
+                deck, tag, {r: n for r, n in roles.items() if r not in in_mixer}, self.surface,
+                [n for n in pads if n not in player_pads and n not in key_pads], lamps, player_pads,
+                getattr(player, "pad_lit", None) or (lambda frame, at: any(player.pad_rgb(frame, at))),
+                {n: r for n, r in key_pads.items() if r not in in_mixer})
+        if in_mixer:
+            # The decks' tags are the player's word and the deck's number.
+            tag = next(iter(decks.values()))[:-1] + player.MIXER_LAMP_PAGE
+            self.by_tag[tag] = DeckLeds("mixer", tag, mixer_roles, self.surface, [], lamps, key_pads=mixer_pads)
 
     def feed(self, tag, payload):
         deck = self.by_tag.get(tag)
@@ -350,9 +405,43 @@ class Leds:
         kind, value = parse_state(payload)
         if kind:
             deck.update(kind, value, self.panel_diff)
+            states = [self.lit(self.first, role) for role in self.color_fx]
+            if any(states) or self.color_fx_seen is None and None not in states:
+                self.color_fx_seen = time.time()
+
+    def lit(self, tag, role):
+        """Whether the player lights the role's lamp on this deck, or None while
+        it is not known: a lamp the player does not send, or none sent lately."""
+        if role in self.in_mixer:
+            tag = next(t for t, d in self.by_tag.items() if d.deck == "mixer")
+        deck = self.by_tag.get(tag)
+        if role not in self.lamps or deck is None or time.time() - deck.seen > STALE_S \
+                or lamp_page(self.lamps, role) not in deck.pages:
+            return None
+        return deck.lamp(role)
+
+    def color_fx_dark(self):
+        """Whether every SOUND COLOR FX lamp is out, and not only for the dark
+        half of a blink. None while the lamps are not known."""
+        states = [self.lit(self.first, role) for role in self.color_fx]
+        if not states or None in states:
+            return None
+        return not any(states) and time.time() - self.color_fx_seen > BLINK_S
+
+    def layer(self, switch, swap, on):
+        """One side of the controller changed decks: its switch lights, and its
+        channel CUE shows the other channel's."""
+        self.switches[switch] = on
+        for deck in self.by_tag.values():
+            for here, there in swap.items():
+                for role in deck.roles:
+                    if role.startswith(here):
+                        deck.shows[role] = there + role[len(here):] if on else role
 
     def render(self):
         now = time.time()
+        for switch, on in self.switches.items():
+            self.surface.set(switch, on)
         for deck in self.by_tag.values():
             deck.render(now)
 

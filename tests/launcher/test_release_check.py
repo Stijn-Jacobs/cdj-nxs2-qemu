@@ -78,6 +78,12 @@ def test_a_good_run_passes_every_cell():
                                                           functions="n/a")
 
 
+def test_an_mcu_that_stopped_fails_the_start():
+    gone = "cdj.deck1 stopped with exit code 1: Property 'imxrt10xx-machine.high' not found"
+    cells = release_check.judge(run(mcu_stopped=gone), SPEC)
+    assert cells["start"] == ("FAIL", gone) and cells["load"][0] == "pass"
+
+
 def test_a_static_playhead_or_a_slow_deck_fails_its_own_cell_only():
     cells = release_check.judge(run(played=False, verdict="STATIC",
                                     sound={"seconds": 30, "first_sound_s": 2, "rms": 4000.0, "speed": 0.4}), SPEC)
@@ -102,6 +108,14 @@ def test_a_load_step_that_did_not_get_there_fails_load_whatever_the_screen_shows
                                 dict(SPEC, steps=[{"name": "pause"}]))
     assert cells["load"][0] == "FAIL"
     assert cells["playhead"][0] == cells["functions"][0] == "not run"
+
+
+def test_the_dsp_output_is_judged_on_level_and_gaps():
+    heard = {"seconds": 30, "first_sound_s": 2.0, "rms": 4000.0, "speed": 0.97}
+    good = {"rms": 4000.0, "speed": 1.0}
+    for dsp, result in ((good, "pass"), (dict(good, rms=1.0), "FAIL"), (dict(good, speed=0.1), "FAIL")):
+        cells = release_check.judge(run(sound=dict(heard, dsp=dsp)), SPEC)
+        assert cells["sound"][0] == result
 
 
 def test_no_wav_fails_sound():
@@ -138,6 +152,14 @@ def test_the_wav_judge_hears_level_and_speed(tmp_path):
     assert wavcheck.judge(str(tmp_path / "b.wav"))["speed"] == pytest.approx(5 / 7, abs=0.02)
     write_wav(tmp_path / "c.wav", [(3, 0)])
     assert wavcheck.judge(str(tmp_path / "c.wav"))["speed"] == 0.0
+
+
+def test_a_running_wav_counts_from_its_first_sound(tmp_path):
+    write_wav(tmp_path / "f.wav", [(3, 0), (2, 8000), (1, 0)])
+    assert wavcheck.sounded_s(str(tmp_path / "f.wav")) == pytest.approx(3, abs=0.01)
+    write_wav(tmp_path / "g.wav", [(3, 0)])
+    assert wavcheck.sounded_s(str(tmp_path / "g.wav")) == 0
+    assert wavcheck.sounded_s(str(tmp_path / "none.wav")) is None
 
 
 def test_the_wav_judge_names_a_file_it_cannot_read(tmp_path):
@@ -338,7 +360,7 @@ def test_a_step_list_that_cannot_run_is_refused(tmp_path, monkeypatch):
                      ([{"name": "a", "press": "cue", "slide": 0.1, "expect": ["moves"]}], "at most one of press/slide/tap"),
                      ([{"name": "a", "press": "cue", "expect": ["spins"]}], "unknown condition spins"),
                      ([{"name": "a", "press": "cue", "expect": ["changes:bpm"]}], "no region bpm"),
-                     ([{"name": "a", "press": "cue", "expect": ["moves"], "hold": 1}], "unknown key hold")):
+                     ([{"name": "a", "press": "cue", "expect": ["moves"], "holding": 1}], "unknown key holding")):
         with pytest.raises(ValueError, match=why):
             given(bad)
 
@@ -481,6 +503,30 @@ def test_a_step_run_without_its_control_passes_only_when_nothing_happens():
     cells = release_check.judge(run(functions=[{"step": "a", "result": "control", "s": 1.0, "detail": ""}]),
                                 dict(SPEC, steps=[play]))
     assert cells["functions"] == ("pass", "1 steps in 1 s, 1 without their control")
+
+
+def test_a_never_step_passes_when_its_control_does_not_do_that():
+    never = {"name": "no cue return", "press": "cue", "expect": ["moves"], "never": True}
+    pause = {"name": "pause", "press": "play_pause", "expect": ["stops"]}
+    deck = Deck()
+    out = probe.run_functions([pause, never], deck.look, deck.act, {"within_s": 8}, deck.now, deck.nap)
+    assert [s["result"] for s in out] == ["pass", "pass"]
+    deck = Deck()
+    out = probe.run_functions([pause, dict(never, press="play_pause")], deck.look, deck.act, {"within_s": 8},
+                              deck.now, deck.nap)
+    assert [s["result"] for s in out] == ["pass", "FAIL"]
+
+
+def test_a_mod_that_did_not_go_into_memory_fails_its_step_with_the_reason():
+    deck = Deck()
+
+    def act(step):
+        return "the player runs MAIN 1.86" if "memory" in step else deck.act(step)
+    steps = [{"name": "pause", "press": "play_pause", "expect": ["stops"]},
+             {"name": "in", "memory": "install", "expect": ["stops"]}, {"name": "after", "expect": ["stops"]}]
+    out = probe.run_functions(steps, deck.look, act, {"within_s": 8}, deck.now, deck.nap)
+    assert [s["result"] for s in out] == ["pass", "FAIL", "not run"]
+    assert out[1]["detail"] == "the player runs MAIN 1.86"
 
 
 def test_a_watched_step_sets_the_rate_the_next_faster_is_judged_against():

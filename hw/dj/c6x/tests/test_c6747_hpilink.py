@@ -72,7 +72,9 @@ class Host:
 
     def take(self):
         """One record from the runner: HPIC and the HINT pin are kept, replies set aside."""
-        rec = self.record()
+        self.handle(self.record())
+
+    def handle(self, rec):
         if rec[0:1] == b'C':
             self.hpic = rec[2] | rec[3] << 8
         elif rec[0:1] == b'P':

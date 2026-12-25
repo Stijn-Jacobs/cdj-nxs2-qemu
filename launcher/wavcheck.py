@@ -59,6 +59,22 @@ def written_s(path):
     return round((size - 44) / (2 * channels * rate), 1)
 
 
+def sounded_s(path):
+    """Seconds the WAV of a player that is still running holds from its first sound on; None before its
+    header is there. The header's data size is only filled in at exit, so the file's own length counts."""
+    try:
+        with open(path, "rb") as f:
+            head, raw = f.read(44), f.read()
+    except OSError:
+        return None
+    if len(head) < 44:
+        return None
+    channels, rate = struct.unpack_from("<HI", head, 22)
+    samples = array("h", raw[:len(raw) & ~1])[0::channels]
+    first = next((i for i, v in enumerate(samples) if abs(v) > SILENT), len(samples))
+    return (len(samples) - first) / rate
+
+
 def blocks(path, until_s=None, from_s=None):
     """(peak of each 100 ms block, rms-sum, sample count per block, wav seconds) of the first channel,
     from from_s and up to until_s seconds into the file when they are given."""

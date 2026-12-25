@@ -107,29 +107,7 @@ emulated. The CDJ-2000NXS2 is the default.
 | **DJS-1000** | [i.MX6](docs/platforms.md#imx6-family) | 1.22 | 🧪 Experimental |
 | **TORAIZ SP-16** | [i.MX6](docs/platforms.md#imx6-family) | 1.60 | 🧪 Experimental |
 
-Every player plays from USB with sound, and its transport, tempo and jog work
-where it has them; the feature matrix below lists what does not and what is
-untried. The XDJ-RR, XDJ-RX2, XDJ-RX, OMNIS-DUO and TORAIZ SP-16 fall behind on
-a busy computer. The CDJ-1500X, OPUS-QUAD, OMNIS-DUO and TORAIZ SP-16 are the
-newest here. The CDJ-1500X and OPUS-QUAD load and play. On the OPUS-QUAD
-that goes for decks 1 and 2; decks 3 and 4, the jog wheels and the lamps are in
-the virtual deck but untried. Two CDJ-3000Xs load tracks from each other's USB over Pro
-DJ Link, and a CDJ-2000NXS2 plays from an XDJ-XZ's; the XDJ-AZ joins the link but
-shares no tracks yet.
-
-The **OMNIS-DUO** loads and plays both decks, and its faders, EQ, filters,
-crossfader and master act on the sound. It needs a computer with power to spare
-to keep up with real time while both decks play. Its jog wheels, lamps, level
-meters and the headphones, booth, microphone and Bluetooth controls are in the
-virtual deck but untried.
-
-The **TORAIZ SP-16** is a sampler: it loads samples from the stick, plays them
-from its pads, records and plays patterns, and its touch screen works. The
-virtual deck has its pads, PLAY, REC, the rotary selector and the six knobs under
-the screen; the other keys, the step keys, the DRIVE, MAIN OUT and HIGH PASS
-CUTOFF knobs, the touch strip and the lamps are there too but untried. LOW PASS
-CUTOFF and RESONANCE do nothing: on the unit they work on the analogue circuit,
-and the player never reads them.
+What works on each player is in the feature matrix below.
 
 <!-- feature-matrix:start -->
 <details>
@@ -146,23 +124,23 @@ and the player never reads them.
 | Real time | · | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️<sup>2</sup> | ✅ | · | ✅ | ✅ | ⚠️<sup>2</sup> | · | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> | ⚠️<sup>2</sup> |
 | **Display** | | | | | | | | | | | | | | | | | | | | | | | | |
 | Waveform / overview | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | · | ✅ | ✅ | ✅ |
-| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ |
+| Tempo and BPM readout | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ |
 | **Transport** | | | | | | | | | | | | | | | | | | | | | | | | |
 | PLAY / pause | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | CUE | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
 | **Tempo** | | | | | | | | | | | | | | | | | | | | | | | | |
-| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ |
-| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | · | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | · | · | ✅ | ✅ | ✅ |
+| Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ |
+| MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | · | · | ✅ | ✅ | ✅ |
 | **Jog** | | | | | | | | | | | | | | | | | | | | | | | | |
-| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ❌<sup>3</sup> | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
-| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
-| Needle search | ❌<sup>4</sup> | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | · | ➖ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ➖ | ➖ | ➖ | ✅ | ➖ |
+| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ❌<sup>3</sup> | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
+| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
+| Needle search | ❌<sup>4</sup> | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | ✅ | ➖ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ➖ | ➖ | ➖ | ✅ | ➖ |
 | On-jog display | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | ✅ | ➖ | ✅ | · | ✅ | · | ⚠️<sup>5</sup> | ✅ | ➖ | ➖ | ➖ | ✅ | ✅ |
 | **Performance** | | | | | | | | | | | | | | | | | | | | | | | | |
 | Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
 | Loops | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
 | Beat jump | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ➖ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ➖ |
-| Slip | ✅ | ✅ | ✅ | ✅ | · | ✅ | ➖ | ➖ | · | ➖ | ➖ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
+| Slip | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
 | **Interface** | | | | | | | | | | | | | | | | | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ |
 | **Pro DJ Link** | | | | | | | | | | | | | | | | | | | | | | | | |
@@ -270,11 +248,6 @@ module's generator also needs the module built again (see [DSP module](docs/dsp-
 - **MASTER TEMPO is heavy.** It makes the DSP program do far more work per
   sample, and it is currently the most demanding thing you can ask of the
   emulator.
-- **The USB stick is fixed for a run.** Every player boots the stick image
-  setup made (or the one `MEDIA_IMG_SRC` names) as a snapshot: what the player writes to it is thrown away when it
-  stops, and the stick cannot be pulled or swapped while the player runs. A Linux
-  player with a second USB port (XDJ-RX, RX2, RX3, RR, XZ, AZ, CDJ-3000X, OPUS-QUAD)
-  takes a second stick in it from `MEDIA_IMG_SRC2`.
 
 ## Documentation
 
@@ -285,9 +258,8 @@ The pages describe the CDJ-2000NXS2 unless they say otherwise.
 - [Using the deck](docs/using-the-deck.md): the keyboard, the virtual deck app
   and its web page, service mode
 - [MIDI controllers](midi/README.md): using a controller, learning a new one,
-  the DJ-202 mapping and its LEDs, the deck's own USB-MIDI port, and
-  [layouts for the DDJ-FLX4 and DDJ-400](midi/pioneer-ddj.md), not tried on the
-  units yet
+  the DJ-202 mapping and its LEDs, [the DJ-202 on the all-in-one
+  players](midi/dj-202.md), the deck's own USB-MIDI port
 - [Pro DJ Link](docs/pro-dj-link.md): two decks, and rekordbox and Ableton Live
   on this PC
 - [Club check](docs/club-check.md): will your USB stick load and play on the club's players, and a
@@ -320,7 +292,9 @@ full text is in [`LICENSE`](LICENSE), and each file carries an
   GPL-3.0-or-later terms.
 - `hw/dj/boards/nxs2/standin/minimp3.h` is minimp3, released into the public domain (CC0).
 - `app/fonts/` holds TeX Gyre Heros, under the [GUST Font License](app/fonts/GUST-FONT-LICENSE.txt).
-- The numbers in `midi/controllers/pioneer-ddj-*.json` are from Mixxx's mappings, GPL-2.0-or-later.
+- The numbers in `midi/controllers/pioneer-ddj-*.json`, and the SHIFT and deck 3/4 numbers in
+  `roland-dj-202.json`, are from [Mixxx](https://mixxx.org)'s mappings, **GPL-2.0-or-later**: the DDJ-400's by
+  Warker, nschloe, dj3730, jusko and tiesjan, the DDJ-FLX4's by Robert904, and the DJ-505's.
 
 QEMU itself is GPL-2.0-or-later overall, with a few GPL-2.0-only files; if you
 distribute a binary, check how those parts combine with GPL-3.0. This note
@@ -334,7 +308,14 @@ describes the files' licences; it is not legal advice.
 the TI C6x opcode tables; [minimp3](https://github.com/lieff/minimp3);
 [baken](https://github.com/M-Igashi/baken) (MIT), which writes the USB export
 for the folder-of-music setup step; [Mixxx](https://mixxx.org), whose mappings the
-DDJ-FLX4 and DDJ-400 layouts are [made from](midi/pioneer-ddj.md#where-the-numbers-come-from).
+DDJ-FLX4, DDJ-400 and part of the DJ-202 layouts are made from.
+FruityLemonade wrote the [cache model](docs/mods.md#caches).
+
+Taken over from their own copies of this project: work by
+[UsefulJeroen](https://github.com/UsefulJeroen), [AsmGecko](https://github.com/AsmGecko),
+[geepot](https://github.com/geepot), [Radexito](https://github.com/Radexito),
+[Matthew Salcido](https://github.com/salcido) and
+[mortalinstrument](https://github.com/mortalinstrument).
 
 ## Repository layout
 

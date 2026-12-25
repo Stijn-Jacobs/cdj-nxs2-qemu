@@ -24,8 +24,6 @@ from array import array
 
 from PIL import Image
 
-LCD_SIZE = (800, 480)
-
 log = logging.getLogger("screen")
 
 

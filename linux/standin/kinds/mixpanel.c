@@ -126,10 +126,14 @@ static void mix_send_controls(int fd, uint8_t *sent, time_t *at)
     if (now.tv_sec == *at && !memcmp(frame, sent, size)) {
         return;
     }
+    /* Without room for it, the frame goes at the next call: a short press is one frame down, one up. */
+    n = write(fd, frame, size);
+    if (n <= 0) {
+        return;
+    }
     *at = now.tv_sec;
     memcpy(sent, frame, size);
-    n = write(fd, frame, size);
-    for (done = n > 0 ? n : size; done < size; done += n) {
+    for (done = n; done < size; done += n) {
         struct pollfd p = { .fd = fd, .events = POLLOUT };
 
         if (poll(&p, 1, WRITE_MS) != 1 || (n = write(fd, frame + done, size - done)) <= 0) {
@@ -138,42 +142,68 @@ static void mix_send_controls(int fd, uint8_t *sent, time_t *at)
     }
 }
 
-static void mix_post_lamps(const char *tag, const uint8_t *frame, unsigned n, uint8_t *last, time_t *at)
+void standin_lamps_open(StandinLamps *l, const char *arg)
+{
+    memset(l, 0, sizeof(*l));
+    sscanf(arg, "%31[^:]:%i:%i", l->tag, (int *)&l->size, (int *)&l->n);
+    if (l->size > STANDIN_FRAME_MAX || l->n > l->size) {
+        l->size = 0;
+    }
+}
+
+static void post_lamps(StandinLamps *l)
 {
     char line[64 + 2 * STANDIN_FRAME_MAX];
     struct timespec now;
     int len;
 
     clock_gettime(CLOCK_MONOTONIC, &now);
-    if (now.tv_sec == *at && !memcmp(frame, last, n)) {
+    if (now.tv_sec == l->at && !memcmp(l->latest, l->shown, l->n)) {
         return;
     }
-    *at = now.tv_sec;
-    memcpy(last, frame, n);
-    len = snprintf(line, sizeof(line), "%s state pnl ", tag);
-    for (unsigned i = 0; i < n; i++) {
-        len += sprintf(line + len, "%02x", frame[i]);
+    l->at = now.tv_sec;
+    memcpy(l->shown, l->latest, l->n);
+    len = snprintf(line, sizeof(line), "%s state pnl ", l->tag);
+    for (unsigned i = 0; i < l->n; i++) {
+        len += sprintf(line + len, "%02x", l->latest[i]);
     }
     line[len++] = '\n';
     line[len] = 0;
     standin_panel_post(line);
 }
 
+ssize_t standin_lamps_read(StandinLamps *l, int fd)
+{
+    ssize_t n = read(fd, l->pending + l->have, sizeof(l->pending) - l->have);
+
+    if (n > 0) {
+        l->have += n;
+        /* The newest whole frame is the lamps now. */
+        while (l->size && l->have >= l->size) {
+            memcpy(l->latest, l->pending, l->size);
+            l->got = 1;
+            memmove(l->pending, l->pending + l->size, l->have -= l->size);
+        }
+        if (!l->size) {
+            l->have = 0;
+        }
+    }
+    if (l->got) {
+        post_lamps(l);
+    }
+    return n;
+}
+
 static void *mix_port_thread(void *unused)
 {
-    uint8_t sent[STANDIN_FRAME_MAX] = { 0 }, shown[STANDIN_FRAME_MAX] = { 0 }, latest[STANDIN_FRAME_MAX];
-    uint8_t pending[2 * STANDIN_FRAME_MAX];
-    char lamps[64], port[64], tag[32] = "";
-    unsigned lamp_size = 0, lamp_n = 0, have = 0, got = 0;
-    time_t sent_at = 0, lamp_at = 0;
+    static StandinLamps shown;
+    uint8_t sent[STANDIN_FRAME_MAX] = { 0 };
+    char lamps[64] = "", port[64];
+    time_t sent_at = 0;
     int fd;
 
-    if (standin_arg(mix_row, "lamps", lamps, sizeof(lamps))) {
-        sscanf(lamps, "%31[^:]:%i:%i", tag, (int *)&lamp_size, (int *)&lamp_n);
-    }
-    if (lamp_size > STANDIN_FRAME_MAX || lamp_n > lamp_size) {
-        lamp_size = 0;
-    }
+    standin_arg(mix_row, "lamps", lamps, sizeof(lamps));
+    standin_lamps_open(&shown, lamps);
     if (!standin_arg(mix_row, "port", port, sizeof(port))) {
         return unused;
     }
@@ -183,25 +213,11 @@ static void *mix_port_thread(void *unused)
     standin_log("standin mixpanel: controls to %s, %u bytes\n", port, size);
     for (;;) {
         struct pollfd p = { .fd = fd, .events = POLLIN };
-        ssize_t n;
 
         mix_send_controls(fd, sent, &sent_at);
-        if (poll(&p, 1, 20) == 1 && (n = read(fd, pending + have, sizeof(pending) - have)) > 0) {
-            have += n;
-            /* The newest whole frame is the lamps now. */
-            while (lamp_size && have >= lamp_size) {
-                memcpy(latest, pending, lamp_size);
-                got = 1;
-                memmove(pending, pending + lamp_size, have -= lamp_size);
-            }
-            if (!lamp_size) {
-                have = 0;
-            }
-        } else if (p.revents & (POLLHUP | POLLERR)) {
+        poll(&p, 1, 20);
+        if (standin_lamps_read(&shown, fd) <= 0 && p.revents & (POLLHUP | POLLERR)) {
             usleep(100000);
-        }
-        if (got) {
-            mix_post_lamps(tag, latest, lamp_n, shown, &lamp_at);
         }
     }
     return unused;

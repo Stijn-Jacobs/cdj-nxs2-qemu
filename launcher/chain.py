@@ -124,6 +124,8 @@ def run_main(name, args):
     own = not stop_file()
     if own:
         os.environ["LAUNCHER_STOP_FILE"] = "%s/cdj-stop-%d" % (host.rig_tmp(), os.getpid())
+        remove(stop_file())
+    running = RunFile("%s/cdj-run-%d" % (host.rig_tmp(), os.getpid()), stop_file())
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: request_stop())
     if hasattr(signal, "SIGHUP"):
@@ -134,8 +136,57 @@ def run_main(name, args):
             return live.main(args, linked=name == "live_linked")
         return importlib.import_module("launcher." + name).main(args)
     finally:
+        running.close()
         if own:
             remove(stop_file())
+
+
+class RunFile:
+    """What `start.sh stop` finds a running process by: a file with `text`,
+    locked for as long as the process lives. The system drops the lock of one
+    that was killed, so what that left behind is not taken for a running one."""
+
+    # Beyond the text, which Windows would not let others read under the lock.
+    LOCK_AT = 1 << 20
+
+    def __init__(self, path, text):
+        self.path = path
+        self.file = open(path, "wb")
+        self.file.write(text.encode())
+        self.file.flush()
+        self._lock(self.file)
+
+    def close(self):
+        self.file.close()
+        remove(self.path)
+
+    @classmethod
+    def _lock(cls, f):
+        try:
+            if host.is_windows():
+                import msvcrt
+                f.seek(cls.LOCK_AT)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        return True
+
+    @classmethod
+    def read(cls, path):
+        """The text of a running process's file; None, and the file removed,
+        when nothing holds it any more."""
+        try:
+            with open(path, "rb+") as f:
+                if not cls._lock(f):
+                    f.seek(0)
+                    return f.read().decode()
+        except OSError:
+            return None
+        remove(path)
+        return None
 
 
 def stop_file():
@@ -208,15 +259,3 @@ def loadavg():
         if out.strip():
             return " ".join(out.replace("{", "").replace("}", "").split())
     return ""
-
-
-def bash_report(name, args, env):
-    """Run one of the run reports (report_*.sh), which stay in bash: the
-    packaged program has no bash and no use for them. Its exit status, 0 when
-    skipped."""
-    bash = None if Layout().packaged else host.find_bash()
-    if not bash:
-        return 0
-    sys.stdout.flush()
-    return subprocess.run([bash, host.posix(os.path.join(Layout().run, name))] + [str(a) for a in args],
-                          env=env).returncode

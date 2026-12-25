@@ -54,12 +54,14 @@ def main_base(model):
     return cdj_model.load(model).main_base
 
 
-def main_profile(model, cave=None):
+def main_profile(model, cave=None, room=(None, None)):
     """The shape of the unpacked MAIN image of `model` (sigpatch.ImageProfile),
     from its profile: where it is loaded and its byte order. `cave` is the
-    room a player's image offers a mod beyond its erased runs."""
-    return sigpatch.ImageProfile(flash_base=main_base(model), loadtab_off=0, loadtab_n=0, ram_base=None,
-                                 ram_end=None, byteorder='>' if cdj_model.load(model).main_is_eb else '<',
+    room a player's image offers a mod beyond its erased runs; `room` is the
+    part of its erased run routines go in (start, end), where the whole run
+    starts too close behind data to be told from its literals."""
+    return sigpatch.ImageProfile(flash_base=main_base(model), loadtab_off=0, loadtab_n=0, ram_base=room[0],
+                                 ram_end=room[1], byteorder='>' if cdj_model.load(model).main_is_eb else '<',
                                  cave=cave)
 
 

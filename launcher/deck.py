@@ -255,7 +255,7 @@ def command(lay, m, env, n=1, main=None, extra=()):
         argv += ["-icount", m.main_icount]
     if m.has_stick:
         argv += ["-drive", "if=none,id=usbstk,file=%s,format=raw,snapshot=on" % host.native(stick_image(lay, env)),
-                 "-device", "usb-storage,drive=usbstk,port=1"]
+                 "-device", "usb-storage,drive=usbstk,port=1,id=stick"]
     if m.has_window:
         notes = []
         display = window_display(deck_display(nonempty(env, "GUI_DISPLAY", "gtk"), n), m.id, notes)

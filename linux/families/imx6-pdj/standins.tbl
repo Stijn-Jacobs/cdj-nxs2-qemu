@@ -136,23 +136,26 @@ usbaudio         /dev/paudiog0                console    ioctl=1
 # Their audio cards, picked by the board revision: the RX3's and the RX2's
 # three stereo outputs and an ESAI input card, the RR's two outputs. Told
 # of more than two channels, the player sets three and still writes two.
-alsa_cs4344      -                            alsa       card=cs4344audiorev8,esaics4344audio pcm=null tap=plughw:SoundCard,0 max_channels=2
-alsa_ak4384      -                            alsa       card=ak4384audiorev7,esaiak4384audio pcm=null tap=plughw:SoundCard,0 max_channels=2
-alsa_ak4382      -                            alsa       card=ak4382audiorev6 pcm=null tap=plughw:SoundCard,0 max_channels=2
+# The player's own table beside the names (RX3 v1.20: 0x53c5d0) has them as
+# master, headphone and booth, devices 0, 1 and 2: it mixes all of them.
+alsa_cs4344      -                            alsa       card=cs4344audiorev8,esaics4344audio pcm=null tap=plughw:SoundCard,0 max_channels=2 headphones=,1 booth=,2
+alsa_ak4384      -                            alsa       card=ak4384audiorev7,esaiak4384audio pcm=null tap=plughw:SoundCard,0 max_channels=2 headphones=,1 booth=,2
+alsa_ak4382      -                            alsa       card=ak4382audiorev6 pcm=null tap=plughw:SoundCard,0 max_channels=2 headphones=,1
 #
 # The XDJ-RX, on the same driver: one panel MCU for both decks and the mixer,
 # the EUP's 100-byte frame with its CRC word at 0x60, and no SUB MCU; its
 # jogs are kernel counters (the jog row). Its Apple coprocessor is on i2c-3,
 # answering a second late: read at once, it crashed 2 boots in 48 (iPodMgr,
 # SIGSEGV storing the first report through a pointer not yet published), and
-# its one card, picked by name, has three stereo outputs.
+# its one card, picked by name, has the same three stereo outputs.
 subucom_eup_xdjrx /dev/subucom_spi1.0         framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/xdjrx-eup.hex lamps=rx:0:4,0x0e:2:-2,0x08:2,0x0a:2,0x13:1,g162+163+164+165
 authchip_i2c3    /dev/i2c-3                   i2creg     regs=050102000000020000 wait_ms=1000
-alsa_ak4387      -                            alsa       card=ak4387audio pcm=null tap=plughw:SoundCard,0 max_channels=2
+alsa_ak4387      -                            alsa       card=ak4387audio pcm=null tap=plughw:SoundCard,0 max_channels=2 headphones=,1 booth=,2
 #
 # The DJS-1000, on the same driver: one panel MCU of 128-byte frames whose
 # CRC-16/X-25 covers the bytes as they come, stored at 0x7c.
-# Its card, opened by name, has a playback and a capture device.
+# Its card, opened by name, has a playback and a capture device; its table
+# (0x967cb0) has device 1 as the master output and 0 as the headphones'.
 # The touch panel's counts come in the same frame; x and y are the player's
 # own map for a unit without a calibration file (players/djs1000/actions.py)
 # over the whole screen, x from the right edge. It takes a jump of more than
@@ -166,7 +169,7 @@ strip_djs        /dev/cdc_spi2.0              framelink  unit=1 size=4 crc=2 on_
 # Its fields (players/djs1000/actions.py): p the panel frame, r the strip's.
 panel_djs        /dev/virtio-ports/cdj.panel  panel      p=0 r=1
 backlight        /dev/backlight               console    ioctl=1
-alsa_ak4452      -                            alsa       card=ak4452audio pcm=null tap=plughw:SoundCard,0 max_channels=2
+alsa_ak4452      -                            alsa       card=ak4452audio pcm=null tap=plughw:SoundCard,0 max_channels=2 headphones=,0
 # Its audio block, 64 frames in the literals its audio settings start from,
 # raised to 512, the stack buffer its capture converts a block in and the frames
 # its effects work on: see the SP-16's below, whose player is the same there.

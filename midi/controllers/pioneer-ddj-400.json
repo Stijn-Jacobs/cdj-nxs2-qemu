@@ -241,6 +241,34 @@
       "number": 103,
       "type": "note"
     },
+    "deck1/pad_mode_beat_jump": {
+      "behaviour": "button",
+      "channel": 0,
+      "note": "the DDJ-FLX4's number: Mixxx's DDJ-400 mapping does not have this button",
+      "number": 32,
+      "type": "note"
+    },
+    "deck1/pad_mode_beat_loop": {
+      "behaviour": "button",
+      "channel": 0,
+      "note": "the DDJ-FLX4's number: Mixxx's DDJ-400 mapping does not have this button",
+      "number": 109,
+      "type": "note"
+    },
+    "deck1/pad_mode_hot_cue": {
+      "behaviour": "button",
+      "channel": 0,
+      "note": "the DDJ-FLX4's number: Mixxx's DDJ-400 mapping does not have this button",
+      "number": 27,
+      "type": "note"
+    },
+    "deck1/pad_mode_sampler": {
+      "behaviour": "button",
+      "channel": 0,
+      "note": "the DDJ-FLX4's number: Mixxx's DDJ-400 mapping does not have this button",
+      "number": 34,
+      "type": "note"
+    },
     "deck1/pad_sampler_1": {
       "behaviour": "button",
       "channel": 7,
@@ -619,6 +647,34 @@
       "number": 103,
       "type": "note"
     },
+    "deck2/pad_mode_beat_jump": {
+      "behaviour": "button",
+      "channel": 1,
+      "note": "the DDJ-FLX4's number: Mixxx's DDJ-400 mapping does not have this button",
+      "number": 32,
+      "type": "note"
+    },
+    "deck2/pad_mode_beat_loop": {
+      "behaviour": "button",
+      "channel": 1,
+      "note": "the DDJ-FLX4's number: Mixxx's DDJ-400 mapping does not have this button",
+      "number": 109,
+      "type": "note"
+    },
+    "deck2/pad_mode_hot_cue": {
+      "behaviour": "button",
+      "channel": 1,
+      "note": "the DDJ-FLX4's number: Mixxx's DDJ-400 mapping does not have this button",
+      "number": 27,
+      "type": "note"
+    },
+    "deck2/pad_mode_sampler": {
+      "behaviour": "button",
+      "channel": 1,
+      "note": "the DDJ-FLX4's number: Mixxx's DDJ-400 mapping does not have this button",
+      "number": 34,
+      "type": "note"
+    },
     "deck2/pad_sampler_1": {
       "behaviour": "button",
       "channel": 9,
@@ -953,7 +1009,7 @@
   "match": "DDJ-400",
   "name": "Pioneer DDJ-400",
   "note": "No port is named: a control answers on any of the controller's ports.",
-  "status": "not tried on the unit yet: made from Mixxx's mapping, see midi/pioneer-ddj.md",
+  "status": "not tried on the unit yet: made from Mixxx's mapping",
   "sysex": {
     "hello": "F0 00 40 05 00 00 02 06 00 03 01 F7"
   }

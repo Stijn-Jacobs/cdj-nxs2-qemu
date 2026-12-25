@@ -23,6 +23,20 @@ typedef struct {
     char args[512];
 } StandinRow;
 
+/*
+ * The lamp frames an MCU answers its panel with, as the host's mixer panel
+ * program sends them back on the controls port (kinds/mixpanel.c):
+ * <tag>:<size>:<n>, the first n bytes of each <size>-byte frame published on
+ * the panel port as "<tag> state pnl <hex>", when they change and once a second.
+ */
+typedef struct StandinLamps {
+    char tag[32];
+    unsigned size, n, have;
+    int got;
+    uint8_t pending[2 * STANDIN_FRAME_MAX], latest[STANDIN_FRAME_MAX], shown[STANDIN_FRAME_MAX];
+    time_t at;
+} StandinLamps;
+
 typedef struct StandinDev StandinDev;
 
 /* Hooks a kind leaves NULL: ioctls fail, reads return end of file, writes are taken and logged. */
@@ -55,6 +69,7 @@ struct StandinDev {
     unsigned unit, size, crc_at, crc_len, crc_swap32, crc_be, period, on_change;
     unsigned wire;              /* the bytes an MCU's transfer clocks each way */
     int mcu, controls;
+    StandinLamps lamps;         /* mcu's, off the controls port; size 0 without */
     uint8_t controls_sent[STANDIN_FRAME_MAX];
     time_t controls_at;
     int touch[2], touch_step, touch_be;   /* where the frame carries the touch panel's x and y, 0 for none */
@@ -115,6 +130,11 @@ extern const StandinKind standin_touch;
 extern const StandinKind standin_joglcd;
 extern const StandinKind standin_rtl8309n;
 extern const StandinKind standin_mixpanel;
+void standin_lamps_open(StandinLamps *l, const char *arg);
+/* Takes what the port has, without waiting, and publishes the newest frame;
+ * what read() returned. */
+ssize_t standin_lamps_read(StandinLamps *l, int fd);
+
 /* A mixer panel's controls frame (kinds/mixpanel.c): whether `unit` is its, and then the op applied. */
 int standin_mixpanel_put(unsigned unit, unsigned at, long val, const char *op);
 void standin_mixpanel_start(void);

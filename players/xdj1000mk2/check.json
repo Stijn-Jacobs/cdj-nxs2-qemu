@@ -44,6 +44,9 @@
   {"name": "PLAY lamp on the face", "expect": ["lit:PLAY/PAUSE"]},
   {"name": "face PLAY/PAUSE click", "click": "PLAY/PAUSE", "expect": ["dark:PLAY/PAUSE"]},
   {"name": "keyboard Space", "key": "space", "expect": ["moves", "lit:PLAY/PAUSE"]},
-  {"name": "face tempo slider", "slide": 0.1, "expect": ["changes:tempo"]}
+  {"name": "face tempo slider", "slide": 0.1, "expect": ["changes:tempo"]},
+  {"name": "face DIRECTION REV click", "click": "DIRECTION REV", "expect": ["back", "lit:DIRECTION REV"]},
+  {"name": "face DIRECTION REV click again", "click": "DIRECTION REV", "expect": ["moves", "dark:DIRECTION REV"]},
+  {"name": "face USB STOP held", "click": "USB STOP", "hold_s": 3, "expect": ["changes:track"]}
  ]
 }

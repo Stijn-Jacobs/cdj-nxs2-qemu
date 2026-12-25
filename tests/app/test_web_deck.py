@@ -280,7 +280,7 @@ def test_a_key_press_and_release_send_its_hold_and_release(page):
 
 
 def test_inert_and_unknown_keys_send_nothing(page):
-    page.event({"k": "quantize", "d": 1})       # no action in layout.py
+    page.event({"k": "usb_indicator", "d": 1})  # no action in layout.py
     page.event({"k": "no_such_key", "d": 1})
     assert sent(page) == []
 
@@ -496,11 +496,10 @@ def test_parse_args_needs_a_frame_dir_and_refuses_a_public_bind(monkeypatch):
 def test_the_face_export_carries_layouts_geometry_and_the_lamp_table():
     import controls as C
     import export_face
-    import layout as L
+    from players.cdj2000nxs2 import layout as L
     from relay_link import leds
-    looks = {k.name: C.look_for(k.action) for k in L.KEYS}
     down = ["keys/cdj2000nxs2-cue-down.png", 10, 20]
-    face = json.loads(json.dumps(export_face.face(looks, 1.3, {"cue": {"down": down}})))
+    face = json.loads(json.dumps(export_face.face("cdj2000nxs2", 1.3, {"cue": {"down": down}})))
     assert face["units"] == [L.W, L.H] and face["lcd"] == list(L.LCD)
     assert face["lcd_pixels"] == [800, 480]
     keys = {k["name"]: k for k in face["keys"]}
@@ -509,7 +508,7 @@ def test_the_face_export_carries_layouts_geometry_and_the_lamp_table():
     assert cue["circle"] == [68, 1037, 55] and cue["sprites"] == {"down": down}
     assert cue["look"] == C.LIVE and cue["keycap"] == "C" and cue["color"] == "#ff781e"
     assert keys["browse"]["box"] == [278, 53, 370, 76]
-    assert keys["quantize"]["look"] == C.INERT and "sprites" not in keys["quantize"]
+    assert keys["usb_indicator"]["look"] == C.INERT and "sprites" not in keys["usb_indicator"]
     assert face["lamps"] == {r: list(v) for r, v in leds.LAMPS.items()}
 
 
@@ -519,7 +518,7 @@ def test_an_older_players_face_comes_from_its_face_file():
     import face as F
     f = F.load("cdj2000")
     sprites = {"CUE": {"down": ["keys/cdj2000-cue-down.png", 1, 2]}}
-    face = json.loads(json.dumps(export_face.face_file("cdj2000", 1.3, sprites)))
+    face = json.loads(json.dumps(export_face.face("cdj2000", 1.3, sprites)))
     assert face["model"] == "cdj2000" and face["title"] == "CDJ-2000"
     assert face["units"] == list(f.size) and face["lcd_pixels"] == [480, 255]
     keys = {k["name"]: k for k in face["keys"]}

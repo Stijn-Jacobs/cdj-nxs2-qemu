@@ -10,19 +10,24 @@ goes to the same name with ".out" added, one JSON line each, carrying the
 command's "id":
 
   {"id": 1, "click": "play", "hold_s": 0.3}   press a key of the face (its
-                                              name in layout.py or face.json)
-  {"id": 2, "key": "space", "hold_s": 0.3}    type a key (pygame's key name),
+                                              name in its layout.py or face.json)
+  {"id": 2, "press": "usb_stop", "hold_s": 3} press it and keep it down; done
+                                              after hold_s
+  {"id": 3, "release": "usb_stop", "hold_s": 2}  let it go; done after hold_s
+  {"id": 4, "key": "space", "hold_s": 0.3}    type a key (pygame's key name),
                                               once the deck's screen is up
-  {"id": 3, "slide": 0.1}                     drag the tempo slider's cap to
+  {"id": 5, "slide": 0.1}                     drag the tempo slider's cap to
                                               0 (top) .. 1 (bottom)
-  {"id": 4, "look": ["play", "cue"]}          each key's mean brightness on
-                                              the window and on the unlit face
+  {"id": 6, "look": ["play", "cue"]}          each key's mean brightness on
+                                              the window and on the unlit face,
+                                              and what a drawn display shows
 
 A look answers {"lamps": {name: {"drawn": d, "body": b, "changed": c,
 "lit": l}}}: d and b are the mean brightness of the key's box on the
 window as drawn and on the face's own body under it, 0-255, c the share of
 its pixels drawn other than the body, 0-1, and l the lamp state the view
-holds. The first line of the
+holds. On a player whose display the app draws from the status frame the
+answer also has "display": {unit id: its lit parts, "" when dark}. The first line of the
 .out file, {"ready": true, ...}, comes once the window is first drawn.
 The release check uses it (launcher/app_check.py); it does not change what
 the app draws.
@@ -33,8 +38,6 @@ import os
 import time
 
 import pygame
-
-import layout as L
 
 # How long a key waits for the deck's screen (keys go to the deck over VNC).
 SCREEN_WAIT_S = 60
@@ -49,7 +52,7 @@ def from_env(app):
 def _centre(key):
     if key.circle:
         return key.circle[:2]
-    x0, y0, x1, y1 = key.box if hasattr(key, "box") and key.box else key.rect
+    x0, y0, x1, y1 = key.rect
     return (x0 + x1) / 2, (y0 + y1) / 2
 
 
@@ -57,7 +60,7 @@ def _bounds(key):
     if key.circle:
         cx, cy, r = key.circle
         return cx - r, cy - r, cx + r, cy + r
-    return key.box if hasattr(key, "box") and key.box else key.rect
+    return key.rect
 
 
 class Driver:
@@ -79,11 +82,7 @@ class Driver:
         return next(d for d in self.app.decks if d.number == n)
 
     def _key(self, view, name):
-        face = getattr(view, "face", None)
-        if face is None:
-            key = view.keys.get(name)
-        else:
-            key = next((k for k in getattr(face, "keys", ()) if k.name == name), None)
+        key = next((k for k in getattr(view.face, "keys", ()) if k.name == name), None)
         if key is None:
             raise KeyError("no key %r on this face" % name)
         return key
@@ -98,12 +97,9 @@ class Driver:
         return round(ox + ux * view.scale), round(oy + uy * view.scale)
 
     def _slider(self, view):
-        face = getattr(view, "face", None)
-        if face is None:
-            return L.SLIDER
         if not getattr(view, "slider", None):
             raise KeyError("this face's tempo slider is not wired")
-        return face.slider[:3]
+        return view.face.slider[:3]
 
     # -- the events -------------------------------------------------------------
 
@@ -126,6 +122,15 @@ class Driver:
             return [(now, lambda: self._mouse(pygame.MOUSEMOTION, pos, held=False)),
                     (now, lambda: self._mouse(pygame.MOUSEBUTTONDOWN, pos)),
                     (now + hold, lambda: self._mouse(pygame.MOUSEBUTTONUP, pos))]
+        if "press" in cmd:
+            pos = self._point(view, *_centre(self._key(view, cmd["press"])))
+            return [(now, lambda: self._mouse(pygame.MOUSEMOTION, pos, held=False)),
+                    (now, lambda: self._mouse(pygame.MOUSEBUTTONDOWN, pos)),
+                    (now + hold, lambda: None)]
+        if "release" in cmd:
+            pos = self._point(view, *_centre(self._key(view, cmd["release"])))
+            return [(now, lambda: self._mouse(pygame.MOUSEBUTTONUP, pos)),
+                    (now + hold, lambda: None)]
         if "slide" in cmd:
             x, top, bottom = self._slider(view)
             y0 = top + view.slider.pos * (bottom - top)
@@ -140,7 +145,9 @@ class Driver:
             return [(now, lambda: self._post(pygame.KEYDOWN, key=code, mod=0, unicode="", scancode=0)),
                     (now + hold, lambda: self._post(pygame.KEYUP, key=code, mod=0, unicode="", scancode=0))]
         if "look" in cmd:
-            return {"lamps": {name: self._look(view, name) for name in cmd["look"]}}
+            state = getattr(view.screen, "state", {})
+            return {"lamps": {name: self._look(view, name) for name in cmd["look"]},
+                    "display": {uid: " ".join(sorted(map(str, lit))) for uid, lit in state.items()}}
         raise ValueError("nothing to do in %r" % cmd)
 
     # -- what is drawn ------------------------------------------------------------
@@ -154,12 +161,10 @@ class Driver:
         px = view.scale * r
         win = pygame.Rect(round(ox * r + x0 * px), round(oy * r + y0 * px),
                           max(1, round((x1 - x0) * px)), max(1, round((y1 - y0) * px)))
-        body = getattr(view, "body", None) or view.layers["body"][0]
         local = win.move(-round(ox * r), -round(oy * r))
-        lit = view.lit.get(name, (False,))[0] if isinstance(view.lit, dict) else name in view.lit
         drawn = _pixels(self.app.window.get_surface(), win)
-        under = _pixels(body, local)
-        return {"drawn": _mean(drawn), "body": _mean(under), "changed": _changed(drawn, under), "lit": bool(lit)}
+        under = _pixels(view.body, local)
+        return {"drawn": _mean(drawn), "body": _mean(under), "changed": _changed(drawn, under), "lit": name in view.lit}
 
     # -- the loop -----------------------------------------------------------------
 

@@ -448,6 +448,7 @@ struct c66x_jit {
     unsigned nqregions;
     uint64_t qentries, qcycles;
     void *mods[JIT_MODS];
+    uint64_t gen0;                      /* code_gen when the core was made */
     unsigned nmods, nregions;
     uint64_t entries, verify_fail, cycles;
     /* compiled kernels by SPLOOP address (a short list: a loop's body is checked) */

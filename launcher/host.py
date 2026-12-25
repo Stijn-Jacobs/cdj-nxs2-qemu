@@ -279,17 +279,25 @@ def finish_wav(audiodev):
             f.write(size.to_bytes(4, "little"))
 
 
+_PICKED = set()
+
+
 def pick_tcp_port(wanted):
-    """`wanted`, or the next port that is neither reserved nor in use."""
+    """`wanted`, or the next port that is neither reserved nor in use, nor
+    picked before by this process, whose programs may not have opened it yet."""
     ranges = windows_reserved_ranges("tcp")
     p = wanted
     for _ in range(64):
         p = _unreserved(p, 1, ranges)
         if p == -1:
             break
+        if p in _PICKED:
+            p += 1
+            continue
         s = socket.socket()
         try:
             s.bind(("127.0.0.1", p))
+            _PICKED.add(p)
             return p
         except OSError:
             p += 1

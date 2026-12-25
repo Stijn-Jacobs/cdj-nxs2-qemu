@@ -12,6 +12,7 @@ exit counters print.
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -241,7 +242,10 @@ class Deck:
         # profile run needs the monitor so it can quit cleanly.
         self.main_mon = ""
         mon_args = ["-monitor", "none"]
-        if env.get("C66X_JIT_PROFILE"):
+        # CDJ_NETDEV=vmnet-bridged,...: MAIN runs under sudo, whose process
+        # this user cannot signal, so it has to quit through the monitor.
+        self.as_root = env.get("CDJ_NETDEV", "").startswith("vmnet-bridged,")
+        if env.get("C66X_JIT_PROFILE") or self.as_root:
             env["MAIN_MON"] = "1"
         if nonempty(env, "MAIN_MON", "0") == "1":
             self.main_mon = "%s/cdj-%s-main-mon.sock" % (tmp, tag)
@@ -277,7 +281,11 @@ class Deck:
         self.main_argv = ([self.main_qemu, "-M", profile.main_machine] + CODE_CACHE + boot
                           + ["-drive", "if=pflash,format=raw,file=%s,%s" % (flash, snap)] + media_args
                           + ["-chardev", "socket,id=spilink,path=%s,server=on,wait=off" % self.sock]
-                          + icount + ["-nographic"] + audio + net + mon_args)
+                          + icount + ["-nographic"] + audio + net + mon_args
+                          + shlex.split(env.get("MAIN_ARGS", "")))
+        if self.as_root:
+            self.main_argv = root_argv(self.main_argv, env)
+            self.notes.append((1, "[%s] MAIN starts under sudo to join the network, then runs as you" % tag))
 
         # Display firmware mods are patched into a copy of the image, per run:
         # each patch_gui.py mod <name> is on when CDJ_GUI_<NAME>=1.
@@ -463,7 +471,7 @@ class Deck:
                 shutil.copyfile(src, dst)
         if self.media_copy:
             shutil.copyfile(*self.media_copy)
-        self.main = _spawn(self.main_argv, self.main_log, env)
+        self.main = _spawn(self.main_argv, self.main_log, env, same_session=self.as_root)
         # Exists, not is-a-socket: on Windows the unix socket is a reparse point.
         for _ in range(100):
             if os.path.lexists(self.sock):
@@ -471,7 +479,7 @@ class Deck:
             time.sleep(0.1)
         if not os.path.lexists(self.sock):
             chain.err("[%s] spilink socket never appeared" % tag)
-            self.main.kill()
+            _signal(self.main, "KILL")
             return False
         self._spawn_gui()
         return True
@@ -558,12 +566,12 @@ class Deck:
                     time.sleep(0.5)
         for p in (self.main, self.gui):
             if p.poll() is None:
-                p.terminate()
+                _signal(p, "TERM")
         for p in (self.main, self.gui):
             try:
                 p.wait(30)
             except subprocess.TimeoutExpired:
-                p.kill()
+                _signal(p, "KILL")
                 p.wait()
         chain.remove(self.sock)
         if self.vnc_port_file:
@@ -572,12 +580,32 @@ class Deck:
             chain.remove(self.media_img)
 
 
-def _spawn(argv, log, env):
+def root_argv(argv, env):
+    """`argv` under sudo, as far as vmnet needs it: QEMU opens the network as
+    root and then goes on as this user (-run-with). sudo drops the environment,
+    so the board model's knobs are passed on; the umask lets the display board
+    and the key senders, which never were root, reach MAIN's sockets."""
+    keep = sorted("%s=%s" % (k, v) for k, v in env.items()
+                  if k.startswith(("CDJ", "C66X_", "SPILINK_")) or k in ("PATH", "TMPDIR"))
+    return (["sudo", "-n", "/usr/bin/env"] + keep + ["/bin/sh", "-c", 'umask 000; exec "$@"', "main"] + argv
+            + ["-run-with", "user=%d:%d" % (os.getuid(), os.getgid())])
+
+
+def _signal(p, name):
+    """terminate or kill a board, also one under sudo."""
+    try:
+        p.terminate() if name == "TERM" else p.kill()
+    except PermissionError:
+        subprocess.run(["sudo", "-n", "kill", "-" + name, str(p.pid)], capture_output=True)
+
+
+def _spawn(argv, log, env, same_session=False):
     with open(log, "wb") as f:
         # Its own process group: a Ctrl-C reaches the launcher, which stops the
-        # boards in order, instead of killing them where they stand.
+        # boards in order, instead of killing them where they stand. A sudo
+        # ticket belongs to the Terminal session, so that one stays in it.
         kw = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if host.is_windows() \
-            else {"start_new_session": True}
+            else {"process_group": 0} if same_session else {"start_new_session": True}
         return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, env=env, **kw)
 
 

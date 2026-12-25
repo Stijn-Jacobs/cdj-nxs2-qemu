@@ -10,13 +10,12 @@ fields: e<n> is that deck's ErP button byte n (frame byte 0x08+n left,
 SEARCH and DECK keys. cdj_actions.py defines the frame
 actions, the line format and the statuses.
 
-The mixer MCU's frame is m<off> in the panel row (link unit 3). It has no
-actions here: with deck 1 playing, setting channel 1's fader, trim, ISO EQ
+The mixer MCU's frame is m<off> in the panel row (link unit 3). The player
+does not mix: with deck 1 playing, setting channel 1's fader, trim, ISO EQ
 band or COLOR to 0 changed the recorded sound by under 1 dB, and the
-crossfader and master level at 0 did not silence it, so none of them is a
-control the player's sound follows. Their bytes are 0x18 + 8(n-1) for channel
-n's five readings, 0x49, 0x4a, 0x4b and 0x4d for the faders, 0x4e for the
-crossfader and 0x3b for master level.
+crossfader and master level at 0 did not silence it. The mixer MCU hands its
+knobs and faders to the mixer DSP, so the face has them as controls only when
+that program runs (CDJ_MIXER_DSP=1).
 
 The firmware names every ErP bit itself (each is registered under a hash of
 its name: beatSyncButton, jogModeButton and so on), so the keys below are the
@@ -25,7 +24,8 @@ to the panel, changed at that key's hold on both decks in two runs; the others
 are decoded from the parser only.
 """
 
-from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameJog, FrameKey, frame_bits, pad_rgb, resolver
+from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameByte, FrameEncoder, FrameField, FrameJog, FrameKey,
+                         frame_bits, pad_rgb, resolver)
 
 KEYS = TWO_DECK_KEYS
 
@@ -70,6 +70,34 @@ ACTIONS = {a.name: a for a in [
     FrameKey("beat_fx", "m0x0c", 0x02, _D),
     FrameKey("shortcut", "m0x0c", 0x04, CONFIRMED),
     FrameKey("source", "m0x0c", 0x08, CONFIRMED),
+    # The mixer's own keys, which the mixer MCU takes from its panel MCU at
+    # 0x0e and 0x0f and answers the player with; it lights their lamps itself.
+    # The CUE keys are the ones whose lamps they switch. The others are read
+    # as the XDJ-AZ's, whose mixer has the same bits in the same order: the six
+    # SOUND COLOR FX in the panel's reading order, and TAP and the two arrows.
+    # SMOOTH ECHO ON is a key of the matrix with the screen keys.
+    *[FrameKey(f"ch{n}_cue", "m0x0e", 0x10 >> n, _D) for n in range(1, 5)],
+    FrameKey("beat_fx_on", "m0x0e", 0x40, _D),
+    FrameKey("beat_fx_tap", "m0x0e", 0x80, _D),
+    FrameKey("beat_fx_beat_down", "m0x0e", 0x20, _D),
+    FrameKey("beat_fx_beat_up", "m0x0e", 0x10, _D),
+    *[FrameKey(f"color_fx_{name}", "m0x0f", 0x20 >> i, _D)
+      for i, name in enumerate(("space", "dub_echo", "crush", "sweep", "noise", "filter"))],
+    FrameField("mic1_switch", "m0x0f", _D, 7, 6, 3),
+    FrameKey("smooth_echo_on", "m0x0c", 0x01, _D),
+    # The knobs and faders, the top eight bits of each 10-bit reading: a
+    # channel's five from 0x18 + 8(n-1), then the faders.
+    *[FrameByte(f"ch{n}_{name}", f"m0x{0x10 + 8 * n + i:02x}", _D)
+      for n in range(1, 5) for i, name in enumerate(("trim", "eq_hi", "eq_mid", "eq_low", "color"))],
+    *[FrameByte(f"ch{n}_fader", f"m0x{at:02x}", _D) for n, at in enumerate((0x49, 0x4a, 0x4b, 0x4d), 1)],
+    FrameByte("crossfader", "m0x4e", _D),
+    FrameByte("master_level", "m0x3b", _D),
+    FrameByte("color_fx_parameter", "m0x3e", _D),
+    FrameByte("beat_fx_level_depth", "m0x3f", _D),
+    # The two BEAT FX encoders are counters the player links by name
+    # (beatFxTime and beatFxSelect, 0xC5D55C).
+    FrameEncoder("beat_fx_time", "m0x12", _D),
+    FrameEncoder("beat_fx_select", "m0x14", _D),
     FrameJog("jog", DECODED, **JOG),
     FrameKey("jog_touch", *JOG["touch"], DECODED),
 ]}
@@ -91,9 +119,8 @@ WHITE, ORANGE = (255, 255, 255), (255, 158, 24)
 # player makes the blinks itself, and the byte after a colour is how long the
 # MCU takes to fade to it.
 #
-# TRACK SEARCH and BEAT JUMP have lamps by name that are in no frame. SOUND
-# COLOR FX, the channels' CUE, BEAT FX ON/OFF, SMOOTH ECHO, TALKOVER and the
-# level meters are not the player's: their MCU lights them itself.
+# TRACK SEARCH and BEAT JUMP have lamps by name that are in no frame. The mixer
+# section's are not the player's: the mixer MCU lights them itself (below).
 LAMPS = {
     "jog_mode": (0x00, 0x02),
     "master_tempo": (0x00, 0x08),
@@ -107,6 +134,38 @@ LAMPS = {
     "loop_in": (0x02, 0x80),
     "play": (0x04, 0xff),
 }
+
+# The mixer section's lamps, in the frame the mixer MCU sends its panel MCU
+# (builder 0x274E of its firmware), on a page of their own: a byte each, 0
+# off, 1 dim and 2 lit; the MCU makes the blinks itself. Which key's a lamp is
+# comes from the code that sets it: the four CUE keys toggle theirs (0x162CE),
+# BEAT FX ON/OFF's blinks while the effect is on (0x16546), the chosen SOUND
+# COLOR FX's of six does (0x957A), and one follows the MIC 1 switch, lit at ON
+# and blinking at TALKOVER (0x161BC). CLIP blinks on two bits of the mixer DSP's
+# answer (0x16094) and stays dark without it. SMOOTH ECHO ON's lamp is a pin of
+# the MCU, in no frame.
+MIXER_LAMP_PAGE = "mix"
+MIXER_LAMPS = {
+    **{f"ch{n}_cue": (0x07 + n, 0x02) for n in range(1, 5)},
+    "beat_fx_on": (0x0c, 0x02),
+    "clip": (0x0d, 0x02),
+    "mic1_switch": (0x0e, 0x02),
+    "color_fx_noise": (0x0f, 0x02),
+    "color_fx_dub_echo": (0x10, 0x02),
+    "color_fx_filter": (0x11, 0x02),
+    "color_fx_crush": (0x12, 0x02),
+    "color_fx_space": (0x13, 0x02),
+    "color_fx_sweep": (0x14, 0x02),
+}
+MIXER_LAMP_ROLES = tuple(MIXER_LAMPS)
+LAMPS.update(MIXER_LAMPS)
+
+# The level meters, on the same page: a 16-bit word each, a bit for each of its
+# 11 segments, these from the bottom up, the peak's among them. The MCU makes
+# them of the mixer DSP's levels (0x166CE).
+_METER_BITS = (13, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11)
+METER_LAMPS = {role: tuple((0x1c + 2 * i + bit // 8, 1 << bit % 8) for bit in _METER_BITS)
+               for i, role in enumerate(("ch1", "ch2", "ch3", "ch4", "master_l", "master_r"))}
 
 DECK_MCU = 0x10
 LOAD = DECK_MCU + 0x2e

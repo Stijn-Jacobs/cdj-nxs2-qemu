@@ -1,8 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """midi/cdj_actions.py: the wire strings, name resolution and the platter maths."""
+import json
+import os
+
 import pytest
 
 import cdj_actions as ca
+
+EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 # -- datagrams -----------------------------------------------------------------
@@ -92,8 +97,8 @@ def test_raw_level_and_rot():
     assert isinstance(rot, ca.RotaryAction) and rot.off == 0x0E and rot.status == ca.GUESS
 
 
-@pytest.mark.parametrize("model", ["cdj2000", "cdj2000nxs"])
-def test_older_decks_hold_the_direction_lever_at_0x0f(model, monkeypatch):
+@pytest.mark.parametrize("model", ["cdj2000", "cdj2000nxs", "xdj1000mk2"])
+def test_older_decks_press_the_direction_at_0x0f(model, monkeypatch):
     monkeypatch.delenv("CDJ_MODEL", raising=False)
     a = ca.resolve("direction_rev", model=model)
     assert a.hold_datagram() == "0x0f:2:0:hold"
@@ -101,11 +106,33 @@ def test_older_decks_hold_the_direction_lever_at_0x0f(model, monkeypatch):
     assert ca.resolve("direction_rev") is a
 
 
-@pytest.mark.parametrize("model", [None, "cdj2000nxs2", "xdj1000"])
+@pytest.mark.parametrize("model", [None, "cdj2000nxs2", "xdj1000", "xdj700"])
 def test_other_decks_keep_the_nxs2_direction_lever(model, monkeypatch):
     monkeypatch.delenv("CDJ_MODEL", raising=False)
     assert ca.resolve("direction_rev", model=model) is ca.ACTIONS["direction_rev"]
     assert ca.resolve("cue", model="cdj2000") is ca.ACTIONS["cue"]
+
+
+def test_the_cdj900nxs_actions_are_its_faces_keys(monkeypatch):
+    with open(os.path.join(EMU, "players", "cdj900nxs", "face.json"), encoding="utf-8") as f:
+        keys = {k["name"]: k for k in json.load(f)["keys"]}
+    for action, name in (("slip_mode", "SLIP"), ("four_beat_loop", "4-BEAT LOOP"), ("direction_rev", "DIRECTION REV"),
+                         ("track_rev", "TRACK -"), ("track_fwd", "TRACK +"), ("scan_rev", "SEARCH -"),
+                         ("scan_fwd", "SEARCH +"), ("dev_disc", "DISC"), ("time_a_cue", "TIME MODE"),
+                         ("quantize", "QUANTIZE"), ("memory", "MEMORY"), ("delete", "DELETE"), ("eject", "DISC EJECT"),
+                         ("call_rev", "CALL 1/2X"), ("call_fwd", "CALL 2X"), ("usb_stop", "STOP"),
+                         ("beat_divide_3_4", "BEAT DIVIDE 3/4"), ("beat_divide_1_3", "BEAT DIVIDE 1/3"),
+                         ("beat_divide_1_2", "BEAT DIVIDE 1/2"), ("beat_divide_1_4", "BEAT DIVIDE 1/4"),
+                         ("beat_divide_1_8", "BEAT DIVIDE 1/8")):
+        a = ca.resolve(action, model="cdj900nxs")
+        assert (a.off, a.mask) == (int(keys[name]["off"], 16), keys[name]["mask"]), name
+
+
+def test_the_cdj900_slip_is_its_faces_key():
+    with open(os.path.join(EMU, "players", "cdj900", "face.json"), encoding="utf-8") as f:
+        key = next(k for k in json.load(f)["keys"] if k["name"] == "SLIP")
+    a = ca.resolve("slip_mode", model="cdj900")
+    assert (a.off, a.mask) == (int(key["off"], 16), key["mask"]) == (0x15, 0x20)
 
 
 def test_touch_tap_takes_its_pixel_from_the_spec():

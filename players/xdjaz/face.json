@@ -663,7 +663,7 @@
     {"action": "beat_fx_time", "deck": 1, "encoder": [557.7, 398.3, 7.2], "kind": "plain"},
     {"action": "beat_fx_level_depth", "deck": 1, "knob": [557.7, 432.5, 6.8], "rest": 0.0},
     {"action": "beat_fx_on", "deck": 1, "circle": [557.7, 470.8, 9.2], "kind": "button", "label": "", "color": "blue"},
-    {"action": "master_level", "deck": 1, "knob": [658.3, 87.4, 6.8], "rest": 0.5},
+    {"action": "master_level", "deck": 1, "knob": [658.3, 87.4, 6.8], "rest": 1.0},
     {"action": "master_cue", "deck": 1, "group": "master_cue", "rect": [648.1, 111.1, 668.8, 120.3], "kind": "lens", "label": "CUE", "font": 10, "color": [251, 166, 27]},
     {"action": "master_eq_low", "deck": 1, "knob": [689.5, 115.5, 6.8], "rest": 0.5},
     {"action": "master_eq_mid", "deck": 1, "knob": [720, 115.5, 6.8], "rest": 0.5},

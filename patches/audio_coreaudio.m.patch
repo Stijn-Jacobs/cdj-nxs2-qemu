@@ -1,8 +1,24 @@
 diff --git a/audio/coreaudio.m b/audio/coreaudio.m
-index e4ec1df..cf75ae9 100644
+index e4ec1df..5be7ae6 100644
 --- a/audio/coreaudio.m
 +++ b/audio/coreaudio.m
-@@ -49,6 +49,12 @@
+@@ -30,12 +30,15 @@
+ #include "qemu/module.h"
+ #include "qemu/error-report.h"
+ #include "qemu/audio.h"
++#include "qemu/help_option.h"
+ #include "qom/object.h"
+ #include "audio_int.h"
+ 
+ #define TYPE_AUDIO_COREAUDIO "audio-coreaudio"
+ OBJECT_DECLARE_SIMPLE_TYPE(AudioCoreaudio, AUDIO_COREAUDIO)
+ 
++static AudioBackendClass *audio_coreaudio_parent_class;
++
+ struct AudioCoreaudio {
+     AudioMixengBackend parent_obj;
+ };
+@@ -49,6 +52,12 @@
      UInt32 device_frame_size;
      AudioDeviceIOProcID ioprocid;
      bool enabled;
@@ -15,7 +31,111 @@ index e4ec1df..cf75ae9 100644
  } CoreaudioVoiceOut;
  
  static const AudioObjectPropertyAddress voice_out_addr = {
-@@ -139,23 +145,6 @@ static OSStatus coreaudio_set_out_streamformat(AudioDeviceID id,
+@@ -57,10 +66,102 @@
+     kAudioObjectPropertyElementMain
+ };
+ 
+-static OSStatus coreaudio_get_voice_out(AudioDeviceID *id)
++/* The number of output channels of a device, 0 for one that only records. */
++static int coreaudio_out_channels(AudioDeviceID id)
++{
++    AudioObjectPropertyAddress addr = {
++        kAudioDevicePropertyStreamConfiguration,
++        kAudioDevicePropertyScopeOutput,
++        kAudioObjectPropertyElementMain
++    };
++    g_autofree AudioBufferList *list = NULL;
++    UInt32 size = 0;
++    int channels = 0;
++
++    if (AudioObjectGetPropertyDataSize(id, &addr, 0, NULL, &size) || !size) {
++        return 0;
++    }
++    list = g_malloc0(size);
++    if (AudioObjectGetPropertyData(id, &addr, 0, NULL, &size, list)) {
++        return 0;
++    }
++    for (UInt32 i = 0; i < list->mNumberBuffers; i++) {
++        channels += list->mBuffers[i].mNumberChannels;
++    }
++    return channels;
++}
++
++static bool coreaudio_device_name(AudioDeviceID id, char *name, size_t len)
++{
++    AudioObjectPropertyAddress addr = {
++        kAudioObjectPropertyName,
++        kAudioObjectPropertyScopeGlobal,
++        kAudioObjectPropertyElementMain
++    };
++    CFStringRef ref = NULL;
++    UInt32 size = sizeof(ref);
++    bool ok;
++
++    if (AudioObjectGetPropertyData(id, &addr, 0, NULL, &size, &ref) || !ref) {
++        return false;
++    }
++    ok = CFStringGetCString(ref, name, len, kCFStringEncodingUTF8);
++    CFRelease(ref);
++    return ok;
++}
++
++/*
++ * The playback device called want, or with want NULL none, after printing
++ * them all, one a line: the channels, a tab and the name.
++ */
++static OSStatus coreaudio_find_out(const char *want, AudioDeviceID *id)
++{
++    AudioObjectPropertyAddress addr = {
++        kAudioHardwarePropertyDevices,
++        kAudioObjectPropertyScopeGlobal,
++        kAudioObjectPropertyElementMain
++    };
++    g_autofree AudioDeviceID *ids = NULL;
++    UInt32 size = 0;
++    OSStatus status;
++
++    *id = kAudioDeviceUnknown;
++    status = AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &addr,
++                                            0, NULL, &size);
++    if (status != kAudioHardwareNoError) {
++        return status;
++    }
++    ids = g_malloc0(size + sizeof(*ids));
++    status = AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr,
++                                        0, NULL, &size, ids);
++    if (status != kAudioHardwareNoError) {
++        return status;
++    }
++    for (UInt32 i = 0; i < size / sizeof(*ids); i++) {
++        int channels = coreaudio_out_channels(ids[i]);
++        char name[256];
++
++        if (!channels || !coreaudio_device_name(ids[i], name, sizeof(name))) {
++            continue;
++        }
++        if (!want) {
++            printf("%d\t%s\n", channels, name);
++        } else if (!strcmp(name, want)) {
++            *id = ids[i];
++            return kAudioHardwareNoError;
++        }
++    }
++    return want ? kAudioHardwareBadDeviceError : kAudioHardwareNoError;
++}
++
++/* The device called name, or the default one without a name. */
++static OSStatus coreaudio_get_voice_out(const char *name, AudioDeviceID *id)
+ {
+     UInt32 size = sizeof(*id);
+ 
++    if (name) {
++        return coreaudio_find_out(name, id);
++    }
+     return AudioObjectGetPropertyData(kAudioObjectSystemObject,
+                                       &voice_out_addr,
+                                       0,
+@@ -139,23 +240,6 @@ static OSStatus coreaudio_set_out_streamformat(AudioDeviceID id,
                                        d);
  }
  
@@ -39,7 +159,29 @@ index e4ec1df..cf75ae9 100644
  static void coreaudio_logstatus(OSStatus status)
  {
      const char *str = "BUG";
-@@ -480,22 +469,14 @@ static OSStatus init_out_device(CoreaudioVoiceOut *core)
+@@ -362,6 +446,7 @@ static OSStatus init_out_device(CoreaudioVoiceOut *core)
+     AudioValueRange value_range;
+     OSStatus status;
+     UInt32 device_frame_size;
++    const char *name = core->hw.s->dev->u.coreaudio.out->name;
+ 
+     AudioStreamBasicDescription stream_basic_description = {
+         .mBitsPerChannel = audio_format_bits(core->hw.info.af),
+@@ -374,10 +459,10 @@ static OSStatus init_out_device(CoreaudioVoiceOut *core)
+         .mSampleRate = core->hw.info.freq
+     };
+ 
+-    status = coreaudio_get_voice_out(&device_id);
++    status = coreaudio_get_voice_out(name, &device_id);
+     if (status != kAudioHardwareNoError) {
+-        coreaudio_playback_logerr(status,
+-                                  "Could not get default output device");
++        coreaudio_playback_logerr(status, "Could not get output device %s",
++                                  name ?: "(default)");
+         return status;
+     }
+     if (device_id == kAudioDeviceUnknown) {
+@@ -480,22 +565,14 @@ static OSStatus init_out_device(CoreaudioVoiceOut *core)
  static void fini_out_device(CoreaudioVoiceOut *core)
  {
      OSStatus status;
@@ -67,12 +209,12 @@ index e4ec1df..cf75ae9 100644
      }
  
      /* remove callback */
-@@ -510,35 +491,23 @@ static void fini_out_device(CoreaudioVoiceOut *core)
+@@ -510,35 +587,23 @@ static void fini_out_device(CoreaudioVoiceOut *core)
  static void update_out_device_playback_state(CoreaudioVoiceOut *core)
  {
      OSStatus status;
 -    UInt32 isrunning;
--
+ 
 -    status = coreaudio_get_out_isrunning(core->device_id, &isrunning);
 -    if (status != kAudioHardwareNoError) {
 -        if (status != kAudioHardwareBadObjectError) {
@@ -82,7 +224,7 @@ index e4ec1df..cf75ae9 100644
 -
 -        return;
 -    }
- 
+-
 -    if (core->enabled) {
 +    if (core->enabled && !core->started) {
          /* start playback */
@@ -115,3 +257,33 @@ index e4ec1df..cf75ae9 100644
      }
  }
  
+@@ -650,10 +715,29 @@ static void coreaudio_enable_out(HWVoiceOut *hw, bool enable)
+     update_out_device_playback_state(core);
+ }
+ 
++static bool audio_coreaudio_realize(AudioBackend *abe, Audiodev *dev,
++                                    Error **errp)
++{
++    AudiodevCoreaudioPerDirectionOptions *out = dev->u.coreaudio.out;
++    AudioDeviceID none;
++
++    if (out && out->name && is_help_option(out->name)) {
++        coreaudio_find_out(NULL, &none);
++        exit(EXIT_SUCCESS);
++    }
++
++    return audio_coreaudio_parent_class->realize(abe, dev, errp);
++}
++
+ static void audio_coreaudio_class_init(ObjectClass *klass, const void *data)
+ {
++    AudioBackendClass *b = AUDIO_BACKEND_CLASS(klass);
+     AudioMixengBackendClass *k = AUDIO_MIXENG_BACKEND_CLASS(klass);
+ 
++    audio_coreaudio_parent_class =
++        AUDIO_BACKEND_CLASS(object_class_get_parent(klass));
++    b->realize = audio_coreaudio_realize;
++
+     k->max_voices_out = 1;
+     k->max_voices_in = 0;
+     k->voice_size_out = sizeof(CoreaudioVoiceOut);

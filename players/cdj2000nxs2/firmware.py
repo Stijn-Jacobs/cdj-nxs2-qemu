@@ -21,6 +21,7 @@ own; no two mods may take the same bytes.
 SoC registers (0xFFD90018 TCNT4, 0xA4D90040 USB1 INTSTS0, 0xFFE7FFFF fpscr
 mask) are the chip's, not the firmware's, and stay in the routines.
 """
+from deckshell import LiveMemory
 from dsppatch import DspAddress, DspLoop, DspTable
 import modelfw
 from sigpatch import Anchor, ImageProfile
@@ -78,6 +79,17 @@ GUI_IDLE = Anchor(sig=[0x6212, 0x7201, 0xAFFC, 0x2122], index=0, literal=False)
 # This player's own MAIN counts instructions as time and runs slower with it,
 # so it is not in LAUNCHER.
 MAIN_IDLE = Anchor(sig=[0x4A0B, 0x7D01, 0x016A, 0x21E9, 0x4B0B, 0x416A, 0x046A, 0xE602], index=0, literal=False)
+
+# What a mod needs to go into the running MAIN over USB (livemem.py). The task
+# control blocks are in the kernel's table at 0x0AB87268, one pointer for each
+# task number 0..130; the anchor is the interrupt entry 0x085126B0 saving the
+# running task's stack pointer into its block.
+LIVE_MEMORY = LiveMemory(
+    usb=(0x2B73, 0x0005),
+    ram=(0x08000000, 0x08573E38),
+    readable=(0x08000000, 0x0C000000),
+    tasks=Anchor(sig=[0x6120, 0xD0CC, 0x611C, 0x4108, 0x021E, 0x7FD4, 0xD1C6], index=1, literal=True),
+    ntasks=131)
 
 # -- MAIN sites hooked by more than one mod -----------------------------------
 
@@ -142,6 +154,16 @@ PAD_MODES = dict(
     end=8,
 )
 
+# The hot cue recall 0x08435384 (r4 = the Player slot), at its entry: the
+# pushes of r11-r14, pr and macl, then the frame and the first loads. The pad
+# pass calls it from 0x08442D5C on the press edge of a pad whose slot is set.
+RECALL_ENTRY = dict(
+    sig=[0x2FB6, 0x2FC6, 0x2FD6, 0x2FE6, 0x4F22, 0x4F12, 0x7FF8, 0xD660, 0xED00, 0x6C43,
+         0x6BD3, 0x6262, 0x2228, 0x8D02, 0x6ED3],
+    start=0,
+    end=6,
+)
+
 # -- MAIN addresses imported by more than one mod -----------------------------
 
 # code
@@ -163,6 +185,18 @@ PLAYER_RECORDS = (0x0A371D3C, Anchor(sig=[0xE749, 0x016A, 0x4708, 0xD977, 0x07E7
 # loads them.
 PADS = (0x0B056EDC, Anchor(sig=[0xD644, 0xE504, 0x7604, 0x6262, 0x2228, 0x8B07, 0x5261], index=0,
                            literal=True))
+
+# The Player state word, from its setter 0x084473F6; 0x084330E4 sets it to 7,
+# stopped at a cue.
+PLAYER_STATE = (0x0B058BFC, Anchor(sig=[0xD27D, 0x000B, 0x2242, 0xE209, 0x3423, 0x8901, 0xD27B, 0x2242],
+                                   index=0, literal=True))
+
+# Inside the hot cue set 0x08435A34, where it copies the main cue to a pad's slot
+# because the deck stands at the main cue; and the argument word the Player's
+# transport commands take from 0x0B058C04, which it loads first.
+HOT_CUE_SET = [0xD24D, 0x6422, 0x2F46, 0x056A, 0xD14D, 0x57F8, 0xD24B, 0x2579, 0xE700, 0x456A, 0x6412,
+               0x6673, 0x420B]
+CUE_ARG = (0x0B058C04, Anchor(sig=HOT_CUE_SET, index=0, literal=True))
 
 # data the firmware reaches only through a base a little before it
 OVERVIEW_SLOT = (0x0B569528, Anchor(sig=[0x056A, 0x61E2, 0x52E1, 0xE60E, 0xDE54, 0x4618], index=4, literal=True, delta=0x8))

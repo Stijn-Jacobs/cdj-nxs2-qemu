@@ -15,12 +15,24 @@ The marks, space separated:
   display           it only draws its deck's display and has no controls
   high=<pin>        a pin the board ties high at reset (a strap), more than once
   icount=<shift>    its time passes by the instructions it runs, 2^shift ns each
+  pace=<us>         with icount=: it is kept level with real time in steps of
+                    this many microseconds. The host then wakes once a step for
+                    all the timer interrupts due in it, where firmware with a
+                    fast scan interrupt would wake it for each; a key takes up
+                    to a step longer
   dsp=<link>:<pin>[+<link>:<pin>]
                     a mixer MCU that runs with a DSP program in c6747run, on
                     the link kinds (spi, ais, hpi) and the MCU pin each is on
   ready=<pin> panel=<pin> request=<pin> push=<pin> matrix=<keys> faders=serial<n>
   panelm=<port> pcmin=<lanes> pcmout=<lanes>
                     the rest of that mixer's wiring (mixer_dsp.py)
+  dsprom=<pin>      the SPI that mixer's firmware boots its DSP over: the machine
+                    answers there as the DSP's boot ROM. Firmware that stops
+                    without the answers needs it, and with it the MCU also runs
+                    with no DSP program behind it
+  start=<pin>:<pin> the MCU's ready pin and the pin on which the player's SPI
+                    raises an edge for each frame, of firmware that sets its
+                    transfer going on that edge
 """
 import re
 import subprocess
@@ -35,7 +47,8 @@ Chip = namedtuple("Chip", "name machine options image_option probe pins qemu una
 # Pins are written as the machine's chardev ids: what a row's marks and link
 # must match to be a pin of the chip, by kind of pin.
 _IMXRT_PINS = {"spi": r"lpspi\d", "gpio": r"gpio\d\.\d+", "serial": r"serial\d+",
-               "matrix": r"\d+(\.\d+)+", "adc": r"adc\d\.\d+"}
+               "matrix": r"\d+(\.\d+)+", "adc": r"adc\d\.\d+", "enc": r"enc\d", "dsprom": r"lpspi[1-4]",
+               "start": r"gpio\d\.\d+:gpio\d\.\d+"}
 
 # adc.<n> is the A/D converter's channel n (PH<n>), whose data register the
 # pin sets, and mtu2.<n> the count of the multi-function timer's channel n
@@ -57,8 +70,8 @@ CHIPS = {chip.name: chip for chip in (
 )}
 
 # The marks that take a value, and those that stand alone.
-VALUED = ("deck", "high", "icount", "dsp", "ready", "panel", "request", "push", "matrix", "faders",
-          "panelm", "pcmin", "pcmout")
+VALUED = ("deck", "high", "icount", "pace", "dsp", "ready", "panel", "request", "push", "matrix", "faders",
+          "panelm", "pcmin", "pcmout", "dsprom", "start")
 FLAGS = ("screen", "display")
 
 Row = namedtuple("Row", "name image chip link deck screen display straps icount marks")
@@ -145,9 +158,14 @@ def parse_row(line, where="MODEL_MCU"):
         else:
             raise ChipError("%s: unknown mark '%s'; known: %s" % (
                 row, mark, " ".join(FLAGS + tuple(k + "=" for k in VALUED))))
-    for key in ("deck", "icount"):
+    for key in ("deck", "icount", "pace"):
         if key in values and not values[key].isdigit():
             raise ChipError("%s: %s= wants a number, not '%s'" % (row, key, values[key]))
+    for key in ("dsprom", "start"):
+        if key in values:
+            _pin(row, chip, key, values[key], key)
+    if "pace" in values and "icount" not in values:
+        raise ChipError("%s: pace= needs icount=" % row)
     if "screen" in flags and "deck" not in values:
         raise ChipError("%s: a screen needs deck=<n>, the deck whose display it is" % row)
     deck = int(values.pop("deck")) if "deck" in values else None
@@ -174,6 +192,12 @@ def has_machine(chip, qemu, env=None):
     return chip.probe in machines
 
 
-def machine_option(chip, straps):
-    """The -M value that starts `chip`, with the pins tied high."""
-    return ",".join((chip.machine,) + chip.options + tuple("high=" + pin for pin in straps))
+def machine_option(row):
+    """The -M value that starts the row's chip, with its pins tied high, its
+    DSP's boot ROM and its link's start line where it has them."""
+    rom, start = mark(row, "dsprom"), mark(row, "start")
+    if rom and mark(row, "ready"):
+        rom += ":" + mark(row, "ready")
+    return ",".join((row.chip.machine,) + row.chip.options + tuple("high=" + pin for pin in row.straps)
+                    + (("dsprom=" + rom,) if rom else ())
+                    + (("start=%s:%s" % (row.link, start),) if start else ()))

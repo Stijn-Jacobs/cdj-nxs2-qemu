@@ -88,10 +88,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # Named by the kernel's own stamp, the one build.sh judges a built kernel
+      # by: a change that gives the same kernel keeps the name.
       - id: name
-        env:
-          SOURCES: ${{ hashFiles('linux/kernel/VERSION', 'linux/kernel/build_kernel.sh', format('linux/kernel/{0}.config', matrix.arch)) }}
-        run: echo "artifact=guest-$GUEST_ARCH-$SOURCES" >> "$GITHUB_OUTPUT"
+        run: |
+          CDJ_EMU_DIR="$PWD"
+          . scripts/build/source_stamp.sh
+          echo "artifact=guest-$GUEST_ARCH-$(cdj_kernel_stamp "$GUEST_ARCH")" >> "$GITHUB_OUTPUT"
       - id: earlier
         if: env.CLEAN == ''
         uses: ./.github/actions/earlier-artifact

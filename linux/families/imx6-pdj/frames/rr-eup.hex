@@ -3,9 +3,9 @@
 # little-endian values (0-1023). Channel 1's block is at 0x24, channel 2's at
 # 0x30: EQ high +0, trim +2, EQ low +4, EQ mid +6 and colour +0xa at their
 # centres, the fader +8 up. Booth 0x40 down, master 0x42 up,
-# headphones level 0x48 down, crossfader 0x52 at its centre. MIC EQ LOW and
-# HI (0x3c, 0x3e) and the headphones mix (0x4a) are centred. The switches
-# stand where the panel has them: AUX (0x55 bits 0-1 clear) on LINE, BEAT FX
+# crossfader 0x52 at its centre. MIC EQ LOW and HI (0x3c, 0x3e) and the
+# headphones level (0x48) and mix (0x4a) are centred. The switches stand
+# where the panel has them: AUX (0x55 bits 0-1 clear) on LINE, BEAT FX
 # (0x56 bits 5-7) on ECHO for MASTER (bits 2-4) and MIC (0x57 bits 6-7) OFF:
 # all bits clear would be REVERB on channel 2, and TALK OVER.
 # Each deck's block (deck 1 at 0x04, deck 2 at 0x14) holds its tempo slider
@@ -15,5 +15,5 @@
 00 00 00 00 00 20 00 00  00 00 00 20 00 00 00 00
 00 00 00 00 00 02 00 02  00 02 00 02 ff 03 00 02
 00 02 00 02 00 02 00 02  ff 03 00 02 00 02 00 02
-00 00 ff 03 00 00 00 00  00 00 00 02 00 00 00 00
+00 00 ff 03 00 00 00 00  00 02 00 02 00 00 00 00
 00 00 00 02 00 00 28 80

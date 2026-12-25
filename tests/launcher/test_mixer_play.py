@@ -5,6 +5,7 @@ DSP's profile from."""
 import os
 import re
 import sys
+import types
 
 import pytest
 
@@ -12,7 +13,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import console, mixer_play, model, setup, vm_snapshot  # noqa: E402
+from launcher import console, mixer_play, model, setup, vm, vm_snapshot  # noqa: E402
 
 PLAYERS = [m for m in model.list_models() if model.load(m).mixer_dsp_gen_args]
 
@@ -41,6 +42,15 @@ def test_a_player_with_no_play_says_so(monkeypatch, capsys):
     assert mixer_play.main() == 1
     out = capsys.readouterr()
     assert "MODEL_MIXER_PLAY_STEPS" in out.out + out.err
+
+
+def test_a_play_without_one_of_its_mcus_fails(tmp_path):
+    lay = types.SimpleNamespace(logs=str(tmp_path))
+    quits = [sys.executable, "-c", "raise SystemExit('no such property')"]
+    mcus = vm._start_mcus(lay, types.SimpleNamespace(id="xdjaz", mcus=[]), [("cdj.deck1", quits)], dict(os.environ))
+    mcus[0][1].wait()
+    with pytest.raises(RuntimeError, match="cdj.deck1 stopped with exit code 1: no such property"):
+        mixer_play.check_mcus(mcus)
 
 
 @pytest.mark.parametrize("skip,build,why", [(True, "", "--skip-dsp"), (False, "0", "CDJ_BUILD_DSP=0"), (False, "", "")])

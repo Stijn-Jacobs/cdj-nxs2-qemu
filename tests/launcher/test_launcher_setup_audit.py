@@ -308,7 +308,8 @@ def test_a_linux_players_bridge_drives_its_panel_with_its_own_mapping(tmp_path, 
                                   "CDJ_MIDI_PYTHON": sys.executable})
     player = model.load("xdjaz")
     bridge = start._vm_bridge(Layout(), player, c)
-    assert bridge[bridge.index("--mapping") + 1].endswith(os.path.join("mappings", "roland-dj-202-xdjaz.json"))
+    assert bridge[bridge.index("--mapping") + 1].endswith(os.path.join("mappings", "roland-dj-202-allinone.json"))
+    assert bridge[bridge.index("--model") + 1] == "xdjaz"
     # The mapping's own tags are the ones the panel's lamp reports carry.
     assert "--prefix" not in bridge and "--relay" not in bridge
 
@@ -321,7 +322,7 @@ def test_a_linux_players_bridge_drives_its_panel_with_its_own_mapping(tmp_path, 
 def test_a_linux_player_with_no_controller_is_told_how_to_attach_one(capsys):
     c = conf.with_start_defaults({"CDJ_MODEL": "xdjaz"})
     assert start._vm_bridge(Layout(), model.load("xdjaz"), c) is None
-    assert "--mapping <controller>-xdjaz" in capsys.readouterr().out
+    assert "--controller <name> --model xdjaz" in capsys.readouterr().out
     assert start._vm_bridge(Layout(), model.load("cdj3000x"), c) is None
     assert capsys.readouterr().out == ""
 
@@ -357,6 +358,14 @@ def test_setup_gaps_names_each_part_a_linux_player_still_needs(tmp_path, monkeyp
     assert "stick" not in setup.gaps(lay, m, env)
 
 
+def test_a_player_with_no_stick_does_not_ask_for_one(tmp_path, monkeypatch):
+    from launcher import setup
+
+    lay = _bare_tree(tmp_path, monkeypatch, "")
+    m = model.load("djm900nxs2")
+    assert "stick" not in setup.gaps(lay, m, {"MAIN_QEMU": str(tmp_path / "qemu")})
+
+
 @pytest.mark.parametrize("named", [False, True])
 def test_start_says_once_what_setup_has_not_made_and_stops(tmp_path, monkeypatch, capsys, named):
     _bare_tree(tmp_path, monkeypatch, "CDJ_MODEL=xdjaz\n")
@@ -372,7 +381,7 @@ def test_start_says_once_what_setup_has_not_made_and_stops(tmp_path, monkeypatch
 def test_a_linux_player_says_which_saved_answers_it_does_not_take(tmp_path, monkeypatch, capsys):
     from launcher import setup, vm
 
-    _bare_tree(tmp_path, monkeypatch, "CDJ_MODEL=xdjrx3\nCDJ_DECKS=2\nCDJ_DJLINK=1\nCDJ_SERVICE=1\n"
+    _bare_tree(tmp_path, monkeypatch, "CDJ_MODEL=djs1000\nCDJ_DECKS=2\nCDJ_DJLINK=1\nCDJ_SERVICE=1\n"
                                       "CDJ_CONTROLLER=roland-dj-202\nCDJ_AUDIO=1\n")
     monkeypatch.setattr(setup, "gaps", lambda lay, m, env: {})
     monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
@@ -382,8 +391,8 @@ def test_a_linux_player_says_which_saved_answers_it_does_not_take(tmp_path, monk
     out = capsys.readouterr().out
     for said in ("two decks (CDJ_DECKS=2)", "Pro DJ Link (CDJ_DJLINK=1)", "SERVICE MODE (--service)",
                  "a MIDI controller (CDJ_CONTROLLER)"):
-        assert out.count("%s is not supported on the XDJ-RX3" % said) == 1
-    assert started == [("xdjrx3", None)]
+        assert out.count("%s is not supported on the DJS-1000" % said) == 1
+    assert started == [("djs1000", None)]
 
 
 def test_start_at_a_terminal_runs_setup_then_the_player(tmp_path, monkeypatch, capsys):

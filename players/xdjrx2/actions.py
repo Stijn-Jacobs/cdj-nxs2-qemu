@@ -22,7 +22,7 @@ for a code the console does not name, KeyInput::keyCodeAsText's.
 
 from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameField, frame_bits, resolver
 from players.xdjrr.actions import JOG as RR_JOG, KNOBS, deck_keys, level, mixer_channel
-from players.xdjxz.actions import RGB_LAMPS as XZ_RGB_LAMPS, pad_rgb  # noqa: F401
+from players.xdjxz.actions import RGB_LAMPS as XZ_RGB_LAMPS, pad_lit, pad_rgb  # noqa: F401
 
 KEYS = TWO_DECK_KEYS
 
@@ -81,7 +81,8 @@ ACTIONS = {a.name: a for a in [
     # BeatNext and BeatPrev (codes 0x4492, 0x4491), then the channel and effect
     # selectors, both counted down from their clockwise end.
     *frame_bits("m0x5a", [("beat_fx_beat_up", _D), ("beat_fx_beat_down", _D)]),
-    FrameField("beat_fx_channel", "m0x5a", _D, 4, 2, 7, values=(6, 5, 4, 3, 2, 1, 0)),
+    FrameField("beat_fx_channel", "m0x5a", _D, 4, 2, 7, values=(6, 5, 4, 3, 2, 1, 0),
+               stops=("cf_b", "cf_a", "mic", "aux", "1", "2", "master")),
     FrameField("beat_fx_select", "m0x5a", _D, 7, 5, 8, values=(7, 6, 5, 4, 3, 2, 1, 0)),
     # HeadphoneCue (code 0x5020) is bit 1 for channel 1 and bit 0 for channel
     # 2; MasterCue (0x5021) has a byte of its own.

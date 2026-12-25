@@ -19,9 +19,19 @@ passes when its conditions are never met.
 Each step is judged as a functions step is (probe.condition: the screen's
 playhead and regions), and on what the app draws: "lit:<key>" holds once
 two looks in a row find the key drawn lit on the window (its lamp from the
-deck's panel frame), "dark:<key>" once one look finds it drawn unlit. A
+deck's panel frame), "dark:<key>" once one look finds it drawn unlit. On a
+display the app draws from the status frame, "unit:<id>" holds once two looks
+in a row find that unit of it lit, and "digits:<prefix>" once the units whose
+ids start with <prefix> show something else than before the step, the same in
+two looks in a row. A
 step passes the moment its conditions hold; within_s only bounds a FAIL,
 and the first FAIL ends the list.
+
+A click with its own "hold_s" is a long press. The player times it with its own
+clock, which stands still while a slow machine catches up, so the key stays
+down past hold_s until the step's conditions hold. It then stays up for
+RELEASED_S before the next step, or the player would take two presses of one
+key for one.
 """
 
 import json
@@ -40,10 +50,13 @@ from . import chain, host, probe
 LIT_SHARE = probe.STEP_DEFAULTS["lit_share"]
 CONTROLS = ("click", "key", "slide")
 LAMP_CONDITIONS = ("lit", "dark")
+DISPLAY_CONDITIONS = ("unit", "digits")
 # Seconds the app may take from its start to its first drawn window.
 READY_S = 60
 # Seconds a scripted control may take, past its hold, to be posted (a key waits for the screen).
 ACT_S = 70
+# Seconds a held key stays up before the next step.
+RELEASED_S = 2
 
 
 def check_app_steps(path, spec):
@@ -59,9 +72,9 @@ def check_app_steps(path, spec):
         for cond in step["expect"]:
             kind, _, arg = cond.partition(":")
             region, _, mark = arg.partition("@")
-            if kind in LAMP_CONDITIONS:
+            if kind in LAMP_CONDITIONS + DISPLAY_CONDITIONS:
                 if not arg:
-                    raise ValueError("%s: %s needs a key name" % (where, cond))
+                    raise ValueError("%s: %s needs a %s name" % (where, cond, "key" if kind in LAMP_CONDITIONS else "unit"))
                 continue
             if kind not in probe.CONDITIONS:
                 raise ValueError("%s: unknown condition %s" % (where, cond))
@@ -91,7 +104,23 @@ def lamp_condition(cond, seen, peaks=None, share=LIT_SHARE):
     return any(s < lit for s in shares)
 
 
+def display_condition(cond, before, seen):
+    """Whether the looks since the step's control (each with "display":
+    {unit: its lit parts}) met a unit:/digits: condition."""
+    kind, _, name = cond.partition(":")
+    shown = [o["display"] for o in seen if o.get("display")]
+    if len(shown) < 2:
+        return False
+    if kind == "unit":
+        return all(d.get(name) for d in shown[-2:])
+    read = lambda d: {k: v for k, v in d.items() if k.startswith(name)}
+    last = read(shown[-1])
+    return any(last.values()) and last == read(shown[-2]) and last != read(before.get("display") or {})
+
+
 def met(cond, before, seen, marks, q, peaks=None):
+    if cond.partition(":")[0] in DISPLAY_CONDITIONS:
+        return display_condition(cond, before, seen)
     if cond.partition(":")[0] in LAMP_CONDITIONS:
         return lamp_condition(cond, seen, peaks, q["lit_share"])
     screen = [o for o in seen if o.get("x") is not None]
@@ -121,9 +150,10 @@ def run_steps(steps, look, act, knobs, now=time.time, nap=time.sleep):
         absent = step["name"] in knobs.get("without", ())
         t = now()
         seen, ok, why = [], False, ""
+        release = None
         try:
             if not absent:
-                act(step)
+                release = act(step)
         except RuntimeError as e:
             why = str(e)
         while not why:
@@ -135,6 +165,11 @@ def run_steps(steps, look, act, knobs, now=time.time, nap=time.sleep):
             if done or now() - t > bound:
                 ok = done != absent
                 break
+        if release:
+            try:
+                release()
+            except RuntimeError as e:
+                why, ok = why or str(e), False
         for o in seen:
             for k, v in o.get("lamps", {}).items():
                 peaks[k] = max(peaks.get(k, 0), v["changed"])
@@ -143,7 +178,8 @@ def run_steps(steps, look, act, knobs, now=time.time, nap=time.sleep):
                                                   if k in o.get("lamps", {}))) for k in keys)
         out.append({"step": step["name"], "result": ("control" if absent else "pass") if ok else "FAIL",
                     "s": round(now() - t, 1),
-                    "detail": why or ("x %s -> %s%s" % (before["x"], probe.track(shown), "; lamp " + lamps if keys else ""))})
+                    "detail": why or ("x %s -> %s%s%s" % (before["x"], probe.track(shown), "; lamp " + lamps if keys else "",
+                                                          display_detail(step, seen)))})
         if not ok:
             out += [{"step": s["name"], "result": "not run", "s": 0, "detail": ""} for s in steps[n + 1:]]
             break
@@ -152,6 +188,16 @@ def run_steps(steps, look, act, knobs, now=time.time, nap=time.sleep):
         if shown:
             before = shown[-1]
     return out
+
+
+def display_detail(step, seen):
+    """What the display units a step names showed in its last look."""
+    names = [c.partition(":")[2] for c in step["expect"] if c.partition(":")[0] in DISPLAY_CONDITIONS]
+    last = next((o["display"] for o in reversed(seen) if o.get("display")), {})
+    if not names:
+        return ""
+    return "; display " + " ".join("%s=%s" % (k, v or "-") for n in names
+                                   for k, v in sorted(last.items()) if k.startswith(n))
 
 
 def judge(run, spec):
@@ -284,6 +330,9 @@ class AppRun:
 
     def act(self, step):
         hold = step.get("hold_s", self.spec.get("hold_s", probe.STEP_DEFAULTS["hold_s"]))
+        if "click" in step and "hold_s" in step:
+            self.command({"press": step["click"], "hold_s": hold})
+            return lambda: self.command({"release": step["click"], "hold_s": RELEASED_S})
         for k in CONTROLS:
             if k in step:
                 self.command({k: step[k], "hold_s": hold})
@@ -300,12 +349,15 @@ class AppRun:
             return {"app": [{"step": "app up", "result": "FAIL", "s": round(time.time() - self.t0, 1),
                              "detail": str(e)}]}
 
+        display = any(c.partition(":")[0] in DISPLAY_CONDITIONS for s in self.spec["app"] for c in s["expect"])
+
         def look(keys):
             o = screen_look()
-            lamps = self.command({"look": keys}, 10)["lamps"] if keys else {}
+            app = self.command({"look": keys}, 10) if keys or display else {}
+            drawn = {"lamps": app.get("lamps", {}), "display": app.get("display", {})}
             if o is None:
-                return {"t": time.time(), "lamps": lamps} if keys else None
-            return dict(o, lamps=lamps)
+                return dict(drawn, t=time.time()) if app else None
+            return dict(o, **drawn)
         t = time.time()
         steps = run_steps(self.spec["app"], look, self.act, dict(self.spec, slow=slow))
         return {"app": steps, "app_s": round(time.time() - t, 1), "app_start_s": up}

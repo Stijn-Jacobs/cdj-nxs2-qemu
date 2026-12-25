@@ -4,7 +4,6 @@ model.FEATURES): every profile decides every feature, a supported feature has
 what it needs, the README and the platforms page name every player, and start
 says once, on every launch path, which option it leaves out."""
 
-import glob
 import os
 import re
 import sys
@@ -43,7 +42,7 @@ def test_a_feature_decided_twice_or_misspelt_is_refused(tmp_path, monkeypatch, f
 
 
 def test_a_linux_profile_overrides_its_familys_decision():
-    assert model.load("xdjaz").supports("midi") and not model.load("xdjxz").supports("midi")
+    assert model.load("xdjaz").supports("midi") and not model.load("djs1000").supports("midi")
 
 
 @pytest.mark.parametrize("mid", MODELS)
@@ -56,6 +55,7 @@ def test_the_app_has_a_face_for_every_player_that_supports_it(mid):
 @pytest.mark.parametrize("mid", MODELS)
 def test_a_controller_has_a_mapping_and_actions_for_every_player_that_supports_it(mid):
     import cdj_actions
+    import profiles
 
     m = model.load(mid)
     if not m.supports("midi"):
@@ -63,7 +63,7 @@ def test_a_controller_has_a_mapping_and_actions_for_every_player_that_supports_i
     if m.is_rig:
         assert os.path.isfile(os.path.join(EMU, "midi", "mappings", "roland-dj-202.json"))
     else:
-        assert glob.glob(os.path.join(EMU, "midi", "mappings", "*-%s.json" % mid)), mid
+        assert profiles.mapping_for("roland-dj-202", mid), mid
         assert cdj_actions.player_actions(mid) is not None, mid
 
 
@@ -102,6 +102,7 @@ ASK = {
     "service": (["--service"], "", {}),
     "net": (["--net"], "", {}),
     "midi": ([], "CDJ_CONTROLLER=roland-dj-202\n", {}),
+    "headphones": (["--headphones", "DDJ-400"], "", {}),
     "snapshot": ([], "", {"SNAPSHOT": "idle"}),
     "stick_image": ([], "", {"MEDIA_IMG_SRC": "other.img"}),
     "stick_folder": ([], "", {"MEDIA_MODE": "rw"}),

@@ -51,6 +51,10 @@ uint32_t imxrt_ipg_hz(void);
 #define TYPE_IMXRT_ADC    "imxrt.adc"
 #define TYPE_IMXRT_LPI2C  "imxrt.lpi2c"
 
+/* Puts the boot ROM of a DSP on an LPSPI master's wire, for the boot script the
+ * MCU's flash holds. Returns 0, or -1 when the flash holds none. */
+int imxrt_lpspi_boot_dsp(DeviceState *dev, const uint8_t *flash, size_t size);
+
 OBJECT_DECLARE_SIMPLE_TYPE(ImxrtEnc, IMXRT_ENC)
 
 /* The time, after `after`, of the next PHASEA cycle of the encoder's wheel as

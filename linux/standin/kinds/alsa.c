@@ -20,7 +20,7 @@
  *                      0-1 without mix=), from a 10-bit control in a sub-MCU
  *                      frame, for a player whose hardware mixer applies its
  *                      channel faders after it: 1023 is unity, 0 silence
- *   master=<level>     optional: a gain on the whole tap, unity at 512
+ *   master=<level>     optional: a gain on the whole tap, on the faders' law
  *   eq=<hi>/<mid>/<low>,...  optional: a 3-band EQ on each mix= pair in turn,
  *                      before its fader, each band a <level>: 512 is flat,
  *                      1023 +6 dB, 0 -26 dB (a high shelf full by 13 kHz, a
@@ -85,6 +85,9 @@
  *                      color_parameter= and vu= are left out then. Without
  *                      the port the row mixes as above
  *
+ *   headphones=, booth=  optional: the player's other outputs, each on a
+ *                      sound card of its own when it is asked for: alsa_side.c
+ *
  * A <level> is <unit>:<top>:<low>:<shift>, read live from the frame the
  * framelink row of that unit serves: (byte top << 2) | (byte low >> shift & 3).
  * While no link of the unit is open the gain is unity, so a single-deck player
@@ -115,7 +118,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../standin.h"
+#include "alsa_side.h"
 
 #define HW_PARAMS_VERSION "ALSA_0.9.0rc4"
 #define ACCESS_RW_INTERLEAVED 3
@@ -256,7 +259,7 @@ static int output_index(const StandinRow *row, void *pcm)
     return i;
 }
 
-static int pcm_layout(void *pcm, unsigned *channels)
+int standin_pcm_layout(void *pcm, unsigned *channels)
 {
     int (*params_malloc)(void **) = dlsym(RTLD_DEFAULT, "snd_pcm_hw_params_malloc");
     void (*params_free)(void *) = dlsym(RTLD_DEFAULT, "snd_pcm_hw_params_free");
@@ -499,7 +502,7 @@ static void tap_gains(void)
         }
     }
     v = level_read(&tap_master);
-    tap_master_gain = v < 0 ? 1 : (v / 512.0) * (v / 512.0);
+    tap_master_gain = v < 0 ? 1 : travel_gain(v);
 }
 
 static int tap_gained(void)
@@ -645,7 +648,7 @@ static int tap_open(const StandinRow *row, void *pcm)
     if (!standin_arg(row, "tap", dev, sizeof(dev))) {
         return -1;
     }
-    format = pcm_layout(pcm, &output_channels[0]);
+    format = standin_pcm_layout(pcm, &output_channels[0]);
     tap_bytes = format >= 0 ? physical_width(format) / 8 : 0;
     if (tap_bytes < 1 || tap_bytes > TAP_SAMPLE_MAX || output_channels[0] < 2) {
         standin_log("standin tap: the output is format %d, %u channels; 2 or more channels of up to %d bytes needed\n",
@@ -739,6 +742,32 @@ static void sample_put(uint8_t *p, double v)
         return;
     }
     sample_put_int(p, (int64_t)(v * ((int64_t)1 << (tap_put_width - 1))));
+}
+
+/* A sample as the mixer's DSP takes and gives it, 32 bits at full scale. The
+ * integer formats are shifted: through a double each costs an emulated CPU
+ * several times as much, in the thread that must keep up with the sound. */
+static int32_t sample_get32(const uint8_t *p)
+{
+    uint32_t s = 0;
+
+    if (tap_format == FORMAT_FLOAT_LE) {
+        double v = sample_get(p) * 0x1p31;
+
+        return v >= INT32_MAX ? INT32_MAX : v <= INT32_MIN ? INT32_MIN : (int32_t)v;
+    }
+    memcpy(&s, p, tap_bytes);
+    return (int32_t)(s << (32 - tap_width));
+}
+
+static void sample_put32(uint8_t *p, int32_t v)
+{
+    if (tap_format == FORMAT_FLOAT_LE) {
+        sample_put(p, v * 0x1p-31);
+        return;
+    }
+    v >>= 32 - tap_put_width;
+    memcpy(p, &v, tap_bytes);
 }
 
 /* Whether pair p is of output o, on channels the output has. */
@@ -1059,6 +1088,7 @@ static void tap_flush(void)
         done += ret > 0 ? ret : 0;
     }
     staged_frames = 0;
+    standin_side_follow(tap_pcm);
 }
 
 /* A later output's pairs, as they are, for the DSP's frames of the first output's next write. */
@@ -1072,55 +1102,71 @@ static void dsp_hold(unsigned o, const void *buf, int interleaved, long frames)
         }
         for (long i = held_room(h, frames); i < frames; i++, h->frames++) {
             for (unsigned side = 0; side < 2; side++) {
-                h->s[2 * h->frames + side] =
-                    sample_get(sample_at(buf, interleaved, output_channels[o], i, tap_pair[p].channel[side]));
+                h->s[2 * h->frames + side] = 0x1p-31 *
+                    sample_get32(sample_at(buf, interleaved, output_channels[o], i, tap_pair[p].channel[side]));
             }
         }
     }
 }
 
-/* The decks out to the mixer's DSP, whole frames only, and its main out
- * so far into the tap. */
+/* The decks' frames on their way to the mixer's DSP. A write to its port, like
+ * one to the sound card, costs much the same at any size, so they are gathered
+ * to DSP_CHUNK, which is 6 ms of sound. */
+#define DSP_CHUNK 256
+static int32_t dsp_out[DSP_CHUNK][2 * DSP_DECKS];
+static long dsp_staged;
+
+/* Whole frames only: one cut short would shift every later one. */
+static void dsp_flush(void)
+{
+    const uint8_t *out = (const uint8_t *)dsp_out;
+    ssize_t n = write(dsp_fd, out, dsp_staged * DSP_FRAME);
+    size_t sent = n > 0 ? n : 0;
+
+    while (sent % DSP_FRAME) {
+        n = write(dsp_fd, out + sent, DSP_FRAME - sent % DSP_FRAME);
+        if (n > 0) {
+            sent += n;
+        } else if (errno != EAGAIN) {
+            break;
+        }
+    }
+    dsp_staged = 0;
+}
+
+/* The decks out to the mixer's DSP, and its main out so far into the tap. */
 static void dsp_tap(const void *buf, int interleaved, long frames)
 {
-    int32_t decks[2 * DSP_DECKS * TAP_CHUNK];
     long done = 0;
     ssize_t n;
 
     while (done < frames) {
-        long chunk = frames - done < TAP_CHUNK ? frames - done : TAP_CHUNK;
-        size_t len = chunk * DSP_FRAME, sent;
+        int32_t (*decks)[2 * DSP_DECKS] = dsp_out + dsp_staged;
+        long room = DSP_CHUNK - dsp_staged;
+        long chunk = frames - done < room ? frames - done : room;
 
-        memset(decks, 0, len);
+        memset(decks, 0, chunk * DSP_FRAME);
         for (unsigned p = 0; p < tap_pairs && p < DSP_DECKS; p++) {
             int first = pair_of(p, 0);
             long ready = first || held[p].frames > chunk ? chunk : held[p].frames;
 
             for (long i = 0; i < ready; i++) {
                 for (unsigned side = 0; side < 2; side++) {
-                    double x = first ? sample_get(sample_at(buf, interleaved, output_channels[0], done + i,
-                                                            tap_pair[p].channel[side]))
-                                     : held[p].s[2 * i + side];
-
-                    decks[(i * DSP_DECKS + p) * 2 + side] = (int32_t)lrint(x * 2147483647.0);
+                    decks[i][2 * p + side] = first
+                        ? sample_get32(sample_at(buf, interleaved, output_channels[0], done + i,
+                                                 tap_pair[p].channel[side]))
+                        : (int32_t)(held[p].s[2 * i + side] * 0x1p31);
                 }
             }
             if (!first) {
                 held_take(&held[p], ready);
             }
         }
-        n = write(dsp_fd, decks, len);
-        sent = n > 0 ? n : 0;
-        /* A frame cut short would shift every later one: finish it. */
-        while (sent % DSP_FRAME) {
-            n = write(dsp_fd, (uint8_t *)decks + sent, DSP_FRAME - sent % DSP_FRAME);
-            if (n > 0) {
-                sent += n;
-            } else if (errno != EAGAIN) {
-                break;
-            }
-        }
         done += chunk;
+        dsp_staged += chunk;
+        if (dsp_staged == DSP_CHUNK) {
+            dsp_flush();
+        }
     }
     while ((n = read(dsp_fd, dsp_in + dsp_have, sizeof(dsp_in) - dsp_have)) > 0) {
         long whole;
@@ -1131,7 +1177,7 @@ static void dsp_tap(const void *buf, int interleaved, long frames)
         for (long i = 0; i < whole && !tap_off; i++) {
             for (unsigned side = 0; side < 2; side++) {
                 memcpy(&v, dsp_in + 8 * i + 4 * side, 4);
-                sample_put(staged + (2 * staged_frames + side) * tap_bytes, v / 2147483648.0);
+                sample_put32(staged + (2 * staged_frames + side) * tap_bytes, v);
             }
             if (++staged_frames == TAP_CHUNK) {
                 tap_flush();
@@ -1139,9 +1185,6 @@ static void dsp_tap(const void *buf, int interleaved, long frames)
         }
         memmove(dsp_in, dsp_in + 8 * whole, dsp_have - 8 * whole);
         dsp_have -= 8 * whole;
-    }
-    if (staged_frames) {
-        tap_flush();
     }
 }
 
@@ -1153,7 +1196,7 @@ static void tap(const StandinRow *row, unsigned o, void *pcm, const void *buf, i
         if (!tap_pcm || tap_off || frames <= 0 || !mixed(o)) {
             return;
         }
-        if (!output_channels[o] && pcm_layout(pcm, &output_channels[o]) != tap_format) {
+        if (!output_channels[o] && standin_pcm_layout(pcm, &output_channels[o]) != tap_format) {
             output_channels[o] = 0;
         }
         if (dsp_fd >= 0) {
@@ -1195,6 +1238,7 @@ static void output_write(void *pcm, const void *buf, int interleaved, long frame
     const StandinRow *row = alsa_row();
     int o = row ? output_index(row, pcm) : -1;
 
+    standin_side_write(pcm, buf, interleaved, frames, pcm_rate);
     if (o < 0) {
         return;
     }
@@ -1309,6 +1353,7 @@ int snd_pcm_open(void **pcm, const char *name, int stream, int mode)
 {
     static int (*real)(void **, const char *, int, int);
     const StandinRow *row = alsa_row();
+    const char *asked = name;
     char out[64];
     unsigned channels = 0;
     int ret, stood = 0;
@@ -1333,6 +1378,9 @@ int snd_pcm_open(void **pcm, const char *name, int stream, int mode)
             stood_in[i].channels = channels;
             break;
         }
+    }
+    if (stood && ret == 0 && !stream) {
+        standin_side_opened(row, asked, *pcm);
     }
     return ret;
 }
@@ -1366,6 +1414,7 @@ int snd_pcm_close(void *pcm)
     }
     if (slot >= 0) {
         stood_in[slot].pcm = NULL;
+        standin_side_closed(pcm);
     }
     return real(pcm);
 }
@@ -1554,7 +1603,9 @@ int snd_card_next(int *card)
     if (!real) {
         real = dlsym(RTLD_NEXT, "snd_card_next");
     }
-    ret = real(card);
+    do {
+        ret = real(card);
+    } while (ret == 0 && *card > 0 && *card <= standin_side_cards(row));
     next = *card;
     if (ret < 0 || !row || !standin_arg(row, "card", cards, sizeof(cards))) {
         return ret;
@@ -1596,8 +1647,13 @@ int snd_device_name_hint(int card, const char *iface, void ***hints)
         return ret;
     }
     list = (char **)*hints;
-    while (list[have]) {
-        have++;
+    for (i = 0; list[i]; i++) {
+        /* The side outputs' own cards are left out, as in the scan. */
+        if (standin_side_cards(row) && strstr(list[i], "CARD=SoundCard_")) {
+            free(list[i]);
+        } else {
+            list[have++] = list[i];
+        }
     }
     for (id = cards; *id; id += n + (id[n] == ',')) {
         n = strcspn(id, ",");

@@ -208,6 +208,29 @@ def test_ffmpeg_argv_encodes_at_the_specs_bitrate_and_320_by_default():
     assert rate({"bitrate": 128, "tracks": [_track()]}) == "128k"
 
 
+def test_a_flac_track_has_its_bits_and_its_own_file_name():
+    def track(**kw):
+        return mts.check_spec({"tracks": [_track(**kw)]})["tracks"][0]
+    flac = track(format="flac", bits=24)
+    argv = mts.ffmpeg_argv(flac, "/x/a.flac")
+    assert argv[argv.index("-c:a") + 1] == "flac" and argv[argv.index("-sample_fmt") + 1] == "s32"
+    assert mts.file_name(2, "A", flac["format"]) == "02 A.flac"
+    assert track()["format"] == "mp3"
+    for bad in ({"format": "ogg"}, {"bits": 24}, {"format": "wav", "bits": 24}):
+        with pytest.raises(mts.SpecError):
+            track(**bad)
+
+
+def test_a_track_renders_at_its_sample_rate_and_44100_by_default():
+    def rate(**kw):
+        argv = mts.ffmpeg_argv(mts.check_spec({"tracks": [_track(**kw)]})["tracks"][0], "/x/a.wav")
+        return argv[argv.index("-i") + 1].split(":s=")[1].split(":")[0]
+    assert rate() == "44100"
+    assert rate(rate=48000) == "48000"
+    with pytest.raises(mts.SpecError):
+        mts.check_spec({"tracks": [_track(rate=96000)]})
+
+
 def test_the_bitrate_option_overrides_the_spec_and_a_bad_one_is_refused(tmp_path, monkeypatch, capsys):
     fake, record = _fake_baken(tmp_path)
     rendered = []

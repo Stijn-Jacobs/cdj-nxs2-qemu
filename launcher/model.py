@@ -44,6 +44,7 @@ FEATURES = {
     "service": "SERVICE MODE (--service)",
     "net": "a network card to the internet (--net)",
     "midi": "a MIDI controller (CDJ_CONTROLLER)",
+    "headphones": "the headphones on a sound device of their own (CDJ_HEADPHONES)",
     "snapshot": "a saved start (SNAPSHOT)",
     "stick_image": "another stick image (MEDIA_IMG_SRC, MEDIA_IMG_SRC2)",
     "stick_folder": "a folder as the stick (MEDIA_MODE)",
@@ -155,6 +156,7 @@ class Model:
         self.main_machine_opts = values.get("MODEL_MAIN_MACHINE_OPTS", "")
         self.main_ram = values.get("MODEL_MAIN_RAM", "")
         self.main_icount = values.get("MODEL_MAIN_ICOUNT", "")
+        self.main_cache = values.get("MODEL_MAIN_CACHE", "")
         self.has_stick = values.get("MODEL_STICK") != "no"
         self.main_boot = values.get("MODEL_MAIN_BOOT") or "kernel"
         self.main_flash = values.get("MODEL_MAIN_FLASH") or "flash.bin"
@@ -204,6 +206,9 @@ class Model:
         self.mixer_dsp_horizon = values.get("MODEL_MIXER_DSP_HORIZON", "")
         self.mixer_dsp_poll_sigs = values.get("MODEL_MIXER_DSP_POLL_SIGS", "").split()
         self.load_steps = values.get("MODEL_LOAD_STEPS", "")
+        ready = values.get("MODEL_MIXER_READY", "")
+        if ready and self.load_steps and os.environ.get("CDJ_MIXER_DSP") == "1":
+            self.load_steps = "%s; %s" % (ready, self.load_steps)
         self.idle_lit = values.get("MODEL_IDLE_LIT", "")
         self.snapshot = values.get("MODEL_SNAPSHOT") != "no"
         self.snapshot_default = values.get("MODEL_SNAPSHOT_DEFAULT") != "no"

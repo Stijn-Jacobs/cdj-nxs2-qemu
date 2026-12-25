@@ -145,6 +145,7 @@ SuperHCPU *cdj_board_init(MachineState *machine, const CdjBoardDesc *desc)
      * use; without it the firmware spins re-reading EXPEVT. */
     cdj_ccn_init(sysmem, cpu);
     cdj_unimp("sh4.ubc", 0xFF200000, 0x1000);
+    cdj_plugin_regs_init(cpu);
     return cpu;
 }
 

@@ -27,15 +27,21 @@ bridge resends the datagram while the note is down and stops on note_off, so
 the bit stays set for as long as the button is held. That is why the loop
 polls instead of using mido's callback.
 
+Levels: a Linux player's fader or knob may stand elsewhere than the
+controller's, so the controller's moves it only once it has been where the
+player's stands, or passed it (Level). A CDJ's tempo slider has no such wait.
+
 Every binding carries a status from cdj_actions.py. An unbound control prints
 why the first time it is touched, then stays quiet; guessed bindings are
 marked on every send. Nothing is dropped silently.
 """
 import argparse
 import os
+import queue
 import select
 import socket
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -80,7 +86,7 @@ class Relay:
             return False
 
     def send(self, tag, datagram):
-        line = f"{tag} {datagram}\n".encode()
+        line = "".join(f"{tag} {part}\n" for part in datagram.split("\n")).encode()
         if self.dry_run:
             return
         if not self.sock and not self.connect():
@@ -117,20 +123,109 @@ class Binding:
         self.spec = spec
         self.deck = spec.get("deck")
         self.scale = spec.get("scale", 1)
+        self.invert = spec.get("invert", False)
         self.action_name = spec["action"]
         self.is_focus_switch = self.action_name == "set_focus"
         self.action = (None if self.is_focus_switch
                        else cdj_actions.resolve(self.action_name, spec, model))
+        if isinstance(self.action_name, list):
+            self.action_name = self.action.name
+        # A key of the player's that is held around this one, as SHIFT is.
+        self.around = cdj_actions.resolve(spec["with"], spec, model) if "with" in spec else None
+        self.shift = None           # the Binding with the controller's SHIFT held
+        self.layer = None           # the Binding on the controller's second deck layer
+        self.counted = 0            # where a knob was at its last "per_step"
         self.warned = False
         self.last_sent = 0.0
         self.last_value = 0
+        self.waiting = False
 
     @property
     def behaviour(self):
         return self.capture["behaviour"]
 
+    @property
+    def turns(self):
+        """Whether a button here turns a selector or an encoder. "step" on an
+        action that is a key says nothing."""
+        if hasattr(self.action, "hold_datagram"):
+            return False
+        return any(word in self.spec for word in ("stop", "step", "per_step"))
+
+
+class Level:
+    """Where a fader or knob of the player stands, in a controller's 128 steps,
+    and which control moves it. A control that stands elsewhere takes it over
+    when it reaches that place or passes it, so the sound does not jump."""
+
+    NEAR = 2
+
+    def __init__(self, action, share):
+        self.action = action
+        self.put(share)
+
+    def put(self, share):
+        """The player's level is at `share` (0-1), put there by something else."""
+        self.at = round(share * 127)
+        self.holder = None
+
+    def takes(self, binding, before, value):
+        """Whether the control, moved from `before` (None at its first message)
+        to `value`, moves the level."""
+        if self.holder is not binding:
+            passed = before is not None and (before - self.at) * (value - self.at) <= 0
+            if not passed and abs(value - self.at) > self.NEAR:
+                return False
+            self.holder = binding
+        self.at = value
+        return True
+
+
+class Selector:
+    """The stop a selector of the player's is on, for the keys that turn it."""
+
+    def __init__(self, action, share):
+        self.action = action
+        self.put(share)
+
+    def put(self, share):
+        self.stop = round(share * (self.action.positions - 1))
+
+    def turn(self, spec):
+        """The datagram that puts it on the binding's "stop", or "step" stops
+        on, going round at the ends."""
+        if "stop" in spec:
+            self.stop = self.action.stops.index(spec["stop"])
+        else:
+            self.stop = (self.stop + spec["step"]) % self.action.positions
+        return self.action.at(self.stop / (self.action.positions - 1))
+
+
+class DeckLayer:
+    """The two decks of one side of the controller, changed by its deck switch
+    as DECK SELECT does on a player with four decks. "swap" says what the
+    side's mixer strip and LOAD become (action name or its start -> the
+    other's), "keys" the player's own keys for the two decks."""
+
+    def __init__(self, switch, spec, player):
+        self.switch = switch
+        self.controls = tuple(spec["controls"])
+        self.deck = spec["deck"]
+        self.keys = [player.ACTIONS.get(name) for name in spec["keys"]]
+        self.key_names = spec["keys"]
+        self.swap = spec["swap"]
+        self.on = False
+        self.lamp = None            # whether the player's second key was last lit
+
+    def other(self, name):
+        """The action `name` becomes on the second layer, or None."""
+        return next((there + name[len(here):] for here, there in self.swap.items() if name.startswith(here)), None)
+
 
 class Bridge:
+    TAP_S = 0.5                     # SHIFT let go sooner, with nothing else used, is a press of its own
+    CHORD_S = 0.03                  # a player reads its panel every 10 ms; the key around comes first
+
     def __init__(self, capture, mapping, relay, dur_ms, verbose):
         self.relay = relay
         self.dur_ms = dur_ms
@@ -139,7 +234,24 @@ class Bridge:
                       if not k.startswith("_")}
         self.focus = mapping.get("focus") or next(iter(self.decks))
         self.index = {}
+        # What the unit sends for a control with SHIFT held or on its second
+        # deck layer: address -> (the control's own address, SHIFT, layer).
+        self.other_address = {}
         self.held = {}
+        self.down = {}              # address -> the Binding its key went down for
+        self.later = []             # (when, tag, datagram)
+        shift = capture.get("shift_control")
+        c = capture["controls"].get(shift)
+        self.shift_address = (c.get("port"), c["type"], c["channel"], c["number"]) if c else None
+        self.shift_since = None     # while SHIFT is held
+        self.shift_used = False
+        self.layers = {}            # deck switch -> DeckLayer
+        self.driven = {}            # control name -> the Level it moved last
+        self.lamps = None           # leds.Leds
+        self.woke = 0.0
+        self.model = mapping.get("model")
+        self.levels = {}            # (tag, action name) -> Level
+        self.selectors = {}         # (tag, action name) -> Selector
         self.platters = {}          # deck -> cdj_actions.Platter
         self.platter_args = {}
         self.jog_debug = False
@@ -148,15 +260,54 @@ class Bridge:
 
     def _build_index(self, capture, mapping):
         controls = capture["controls"]
+        model = mapping.get("model")
+        rest, player = {}, cdj_actions.player_actions(model)
+        if player:
+            face = cdj_actions.player_face(model)
+            rest = {c["action"]: c.get("rest", 0) for c in face["controls"] if "action" in c}
+            for switch, spec in mapping.get("layers", {}).items():
+                layer = DeckLayer(switch, spec, player)
+                if all(layer.keys) or any(a.startswith(tuple(layer.swap.values())) for a in player.ACTIONS):
+                    self.layers[switch] = layer
+        self.taps_shift = mapping["bindings"].get(capture.get("shift_control"), {}).get("tap", False)
+        lacking = []
         for name, spec in mapping["bindings"].items():
             if name.startswith("_"):
                 continue
             if name not in controls:
                 print(f"  {name}: in the map but never learned -- ignored")
                 continue
-            binding = Binding(name, controls[name], spec, mapping.get("model"))
-            c = binding.capture
-            self.index[(c.get("port"), c["type"], c["channel"], c["number"])] = binding
+            if "needs" in spec and spec["needs"] not in player.ACTIONS:
+                lacking.append(name)
+                continue
+            c = controls[name]
+            address = (c.get("port"), c["type"], c["channel"], c["number"])
+            try:
+                if isinstance(spec["action"], dict):
+                    # One note whose velocity says which key it is.
+                    keys = {}
+                    for velocity, action in spec["action"].items():
+                        if player is None or action in player.ACTIONS:
+                            keys[int(velocity)] = Binding(name, c, {**spec, "action": action}, model)
+                    if not keys:
+                        raise KeyError(name)
+                    self.index[address] = keys
+                    continue
+                binding = self.index[address] = Binding(name, c, spec, model)
+            except KeyError:
+                if "models" not in mapping:
+                    raise
+                lacking.append(name)
+                continue
+            if binding.is_focus_switch:
+                continue
+            self._place(binding, rest)
+            if "shift" in spec:
+                self._add_shift(binding, address, spec["shift"], model, rest)
+            self._add_layer(binding, address, capture, model, rest)
+        if lacking:
+            print(f"  {len(lacking)} control(s) for keys the {face['title']} does not have: "
+                  f"{', '.join(lacking[:8])}{' ...' if len(lacking) > 8 else ''}")
 
         bound = {n for n in mapping["bindings"] if not n.startswith("_")}
         extra = sorted(set(controls) - bound)
@@ -164,6 +315,88 @@ class Bridge:
             print(f"  {len(extra)} learned control(s) not in the map "
                   f"(they do nothing): {', '.join(extra[:8])}"
                   f"{' ...' if len(extra) > 8 else ''}")
+
+    def _place(self, binding, rest):
+        """Where the player's level or selector that the binding moves stands at the start."""
+        name = binding.action.name
+        if name not in rest:
+            return
+        key = self._tag(binding)[1], name
+        if binding.turns:
+            if isinstance(binding.action, cdj_actions.FrameEncoder):
+                return
+            self.selectors.setdefault(key, Selector(binding.action, rest[name]))
+        elif binding.behaviour == "absolute":
+            self.levels.setdefault(key, Level(binding.action, rest[name]))
+            binding.last_value = None
+
+    def _add_shift(self, binding, address, spec, model, rest):
+        """The binding's other action, with SHIFT held. Most units send another
+        number for it, "shifted" in the profile; the rest is SHIFT's own note."""
+        spec = spec if isinstance(spec, dict) else {"action": spec}
+        try:
+            binding.shift = Binding(binding.name, binding.capture, {"deck": binding.deck, **spec}, model)
+        except KeyError:
+            return
+        self._place(binding.shift, rest)
+        if "shifted" in binding.capture:
+            self.other_address[address[:3] + (binding.capture["shifted"],)] = address, True, False
+
+    def _add_layer(self, binding, address, capture, model, rest):
+        """The binding's action on the controller's second deck layer, and
+        where the unit sends it from then."""
+        layer = self._layer_of(binding.name)
+        if not layer:
+            return
+        other = layer.other(binding.action.name)
+        if other:
+            try:
+                binding.layer = Binding(binding.name, binding.capture, {**binding.spec, "action": other}, model)
+                self._place(binding.layer, rest)
+            except KeyError:
+                pass
+        port, kind, channel, number = address
+        channel = capture.get("layer_channels", {}).get(str(channel), channel)
+        number = binding.capture.get("layered", number)
+        if (channel, number) != address[2:] and binding.name != layer.switch:
+            self.other_address[port, kind, channel, number] = address, False, True
+            if binding.shift and "shifted" in binding.capture:
+                self.other_address[port, kind, channel, binding.capture["shifted"]] = address, True, True
+
+    def _layer_of(self, name):
+        return next((layer for layer in self.layers.values() if name.startswith(layer.controls)), None)
+
+    def _now(self, binding, shift):
+        """What the control does now: with SHIFT, on its side's deck layer, or as it is."""
+        if shift and binding.shift:
+            return binding.shift
+        layer = self._layer_of(binding.name)
+        return binding.layer if layer and layer.on and binding.layer else binding
+
+    def set_layer(self, layer, on, press=True):
+        """Put one side of the controller on its first or second pair of deck and channel."""
+        if on == layer.on:
+            return
+        layer.on = on
+        key = layer.keys[on]
+        if press and key:
+            tag = self.decks[layer.deck]
+            self.relay.send(tag, key.hold_datagram())
+            self.relay.send(tag, key.release_datagram())
+        print(f"{layer.switch}: the {layer.deck} side is on its {'second' if on else 'first'} deck and channel")
+        if self.lamps:
+            self.lamps.layer(layer.switch, layer.swap, on)
+
+    def follow_layers(self):
+        """DECK SELECT pressed on the player itself takes the controller's side
+        along. Only a change of the player's lamp says so: right after the
+        controller's own press the lamp is still the old one."""
+        for layer in self.layers.values():
+            lit = self.lamps.lit(self.decks[layer.deck], layer.key_names[1])
+            if lit is not None and lit != layer.lamp:
+                before, layer.lamp = layer.lamp, lit
+                if before is not None or lit:
+                    self.set_layer(layer, lit, press=False)
 
     def _find(self, key):
         """The binding at this address: on its own port, or one that names no
@@ -230,22 +463,92 @@ class Bridge:
         else:
             return
 
+        if key not in self.index:
+            anywhere = (None,) + key[1:]
+            key, shift, second = self.other_address.get(key) or self.other_address.get(anywhere) or (key, False, False)
+        else:
+            shift = second = False
         binding = self._find(key)
+        if key == self.shift_address:
+            self._shift_key(binding, key, down)
+            return
         if binding is None:
             return
+        self.shift_used = True
+        shift = shift or self.shift_since is not None
+        if isinstance(binding, dict):
+            binding = binding.get(msg.velocity) if down else None
+            if binding is not None:
+                # The unit sends no release for it.
+                self._button(binding, key, True)
+                self._button(binding, key, False)
+            return
 
+        layer = self._layer_of(binding.name)
+        if binding.name in self.layers:
+            if down:
+                self.set_layer(layer, not layer.on)
+            return
+        if second and down:
+            # The unit is on its second layer, whatever we saw of the switch. A
+            # key let go or a platter running out may be from before a change.
+            self.set_layer(layer, True)
         if down is not None:
-            self._button(binding, key, down)
+            # A key goes up as what it went down as, though SHIFT or the layer changed.
+            if down:
+                self.down[key] = self._now(binding, shift)
+            self._button(self.down.get(key) or binding if down else self.down.pop(key, None) or binding, key, down)
         elif binding.behaviour in ("relative", "relative_offset", "relative_signbit"):
-            self._relative(binding, msg.value)
+            self._relative(self._now(binding, shift), msg.value)
         else:
-            self._absolute(binding, msg.value)
+            self._absolute(self._now(binding, shift), msg.value, binding)
+
+    def _shift_key(self, binding, key, down):
+        """SHIFT: what the other controls do while it is held, and with "tap" a
+        key of its own when it is let go at once."""
+        if binding and not self.taps_shift:
+            self._button(binding, key, down)
+        if down:
+            self.shift_since, self.shift_used = time.time(), False
+            return
+        tapped = self.shift_since is not None and not self.shift_used and time.time() - self.shift_since < self.TAP_S
+        self.shift_since = None
+        if binding and self.taps_shift and tapped:
+            self._button(binding, key, True)
+            self._button(binding, key, False)
+
+    def flush_later(self, now=float("inf")):
+        """Send what waited until `now`."""
+        while self.later and self.later[0][0] <= now:
+            _when, tag, datagram = self.later.pop(0)
+            self.relay.send(tag, datagram)
+
+    def _chord(self, binding, down):
+        """A key pressed with another of the player's held around it."""
+        _deck, tag = self._tag(binding)
+        if down:
+            self._fire(binding, datagram=binding.around.hold_datagram())
+            self.later.append((time.time() + self.CHORD_S, tag, binding.action.hold_datagram()))
+        else:
+            self.flush_later()
+            self.relay.send(tag, binding.action.release_datagram())
+            self.relay.send(tag, binding.around.release_datagram())
 
     def _button(self, binding, key, down):
         if binding.is_focus_switch:
             if down:
                 self.focus = binding.deck
                 print(f"focus -> {self.focus} ({self.decks[self.focus]})")
+            return
+        if binding.around:
+            self._chord(binding, down)
+            return
+        if binding.turns:
+            if down and isinstance(binding.action, cdj_actions.FrameEncoder):
+                self._fire(binding, value=binding.spec["step"])
+            elif down:
+                selector = self.selectors[self._tag(binding)[1], binding.action.name]
+                self._fire(binding, datagram=selector.turn(binding.spec))
             return
         # Keys that can be held for real go down on note_on and up on note_off,
         # so a tap is exactly as long as the finger; the rest keep the re-armed
@@ -299,19 +602,85 @@ class Bridge:
 
         self._fire(binding, value=delta * binding.scale)
 
-    def _absolute(self, binding, value):
+    def _absolute(self, binding, value, control=None):
         """A fader or pot: assign the field, and only when it actually moves.
 
         The DJ-202 sends its faders as an MSB/LSB pair, so the same 7-bit
         position arrives repeatedly; sending each one would be a datagram per
-        message for no change in what the deck sees.
+        message for no change in what the deck sees. `control` is the binding
+        that knows where the fader was, when this one is its SHIFT's or its
+        second layer's.
         """
+        control = control or binding
         if not binding.action.sendable:
             return self._refuse(binding)
-        if value == binding.last_value:
+        if binding.invert:
+            value = 127 - value
+        if value == control.last_value:
             return
-        binding.last_value = value
+        before, control.last_value = control.last_value, value
+        if binding.turns:
+            self._turn(binding, control, value, before)
+            return
+        level = self.levels.get((self._tag(binding)[1], binding.action.name))
+        if self.driven.get(control.name) is not level:
+            # It moved another level meanwhile, so the one it had is to be met again.
+            left = self.driven.get(control.name)
+            if isinstance(left, Level) and left.holder and left.holder.name == control.name:
+                left.holder = None
+            self.driven[control.name] = level
+            binding.waiting = False
+        if level and not level.takes(binding, before, value):
+            if not binding.waiting:
+                binding.waiting = True
+                print(f"{binding.name}: at {value} of 127, the player's {binding.action.name} is at "
+                      f"{level.at}; move it there to take it over")
+            return
+        binding.waiting = False
+        if "wakes" in binding.spec and self.lamps:
+            self._wake(binding)
         self._fire(binding, value=value, dur_ms=0)
+
+    def _turn(self, binding, control, value, before):
+        """A knob that turns a selector: a stop for every "per_step" it moves,
+        from where the knob is, so nothing has to be met."""
+        selector = self.selectors.get((self._tag(binding)[1], binding.action.name))
+        if selector is None:
+            return
+        if self.driven.get(control.name) is not selector:
+            left = self.driven.get(control.name)
+            if isinstance(left, Level) and left.holder and left.holder.name == control.name:
+                left.holder = None
+            self.driven[control.name] = selector
+            binding.counted = value if before is None else before
+        steps = int((value - binding.counted) / binding.spec["per_step"])
+        if steps:
+            binding.counted += steps * binding.spec["per_step"]
+            self._fire(binding, datagram=selector.turn({"step": steps}), dur_ms=0)
+
+    def _wake(self, binding):
+        """A FILTER knob on a player whose COLOR knobs do nothing until a SOUND
+        COLOR FX is on: press the one it "wakes" when every one of their lamps
+        is dark. A player that does not send those lamps is left alone."""
+        now = time.time()
+        if now < self.woke + 2.0 or not self.lamps.color_fx_dark():
+            return
+        self.woke = now             # the lamp takes a moment to come on
+        key = cdj_actions.resolve(binding.spec["wakes"], binding.spec, self.model)
+        self.relay.send(self._tag(binding)[1], key.hold_datagram())
+        self.relay.send(self._tag(binding)[1], key.release_datagram())
+        print(f"{binding.name}: no SOUND COLOR FX was on, so {key.name} was pressed")
+
+    def moved(self, tag, datagram):
+        """The app on the same panel port has sent this: a level or selector it
+        put somewhere is there now, and the controller's has to meet it again."""
+        for (at, _name), control in [*self.levels.items(), *self.selectors.items()]:
+            share = None
+            if at == tag:
+                share = cdj_actions.share_of(control.action, datagram,
+                                             control.action.positions if isinstance(control, Selector) else 0)
+            if share is not None:
+                control.put(share)
 
     def refresh_platters(self, now):
         """Report every turning platter's counter, period and level bits."""
@@ -320,8 +689,8 @@ class Bridge:
             if not grams:
                 continue
             tag = self.decks[deck]
-            for g in grams:
-                self.relay.send(tag, g)
+            # In one write, so the player's next frame has all of them.
+            self.relay.send(tag, "\n".join(grams))
             if self.jog_debug and platter.moving and now >= self.next_jog_print:
                 self.next_jog_print = now + 0.5
                 print(f"jog {deck}: {platter.last_rate:6.0f} ticks/s  "
@@ -360,6 +729,38 @@ class SysEx:
             self.due = now + self.every if self.every else None
 
 
+class MidiFile:
+    """A file of MIDI messages in place of a controller, one a line as mido
+    writes them, each `time` seconds after the one before:
+
+        note_on channel=0 note=11 velocity=127 time=0.5
+
+    A named pipe works too: its lines play as they are written."""
+
+    def __init__(self, path):
+        self.path = path
+        self.messages = queue.SimpleQueue()
+        self.reader = threading.Thread(target=self._read, daemon=True)
+        self.reader.start()
+
+    def _read(self):
+        with open(self.path, encoding="utf-8") as lines:
+            for line in lines:
+                text = line.partition("#")[0].strip()
+                if text:
+                    message = mido.Message.from_str(text)
+                    time.sleep(message.time)
+                    self.messages.put(message)
+
+    @property
+    def done(self):
+        return not self.reader.is_alive() and self.messages.empty()
+
+    def iter_pending(self):
+        while not self.messages.empty():
+            yield self.messages.get()
+
+
 def load(path, what):
     return profiles.load_json(path, what)
 
@@ -390,6 +791,12 @@ def main():
     ap.add_argument("--mapping", "--map", dest="mapfile", default=None,
                     help="mapping name in mappings/ (or a path); default: "
                          "mappings/<controller>.json")
+    ap.add_argument("--model", default=None,
+                    help="the Linux player to play (its folder in players/), "
+                         "for a mapping made for several")
+    ap.add_argument("--midi-file", default=None,
+                    help="play the MIDI messages in this file instead of a "
+                         "controller's, and print the lights it would get")
     ap.add_argument("--capture", default=None,
                     help="the controller profile by path (the older spelling "
                          "of --controller)")
@@ -425,9 +832,15 @@ def main():
                          "the LEDs mirror (default: the NXS2's)")
     args = ap.parse_args()
 
-    capture_path, controller = choose_controller(args, mido.get_input_names())
+    capture_path, controller = choose_controller(args, [] if args.midi_file else mido.get_input_names())
     capture = load(capture_path, "controller profile")
-    mapping = load(profiles.mapping_path(args.mapfile or controller), "mapping")
+    mapfile = args.mapfile or (args.model and profiles.mapping_for(controller, args.model)) or controller
+    mapping = load(profiles.mapping_path(mapfile), "mapping")
+    if "models" in mapping:
+        if args.model not in mapping["models"]:
+            sys.exit(f"{mapfile} plays several players; say which with --model: {', '.join(mapping['models'])}")
+        mapping = profiles.for_model(mapping, args.model, cdj_actions.player_face(args.model)["tag"],
+                                     cdj_actions.player_actions(args.model).ACTIONS)
     match = args.match or capture.get("match") or "DJ-202"
     print(f"controller: {capture.get('name', controller)} ({capture_path})")
     if capture.get("status"):
@@ -446,25 +859,33 @@ def main():
           f"decks: {', '.join(f'{k}={v}' for k, v in bridge.decks.items())}, "
           f"focus {bridge.focus}")
 
-    names = [n for n in mido.get_input_names() if match.lower() in n.lower()]
-    if not names and args.dry_run:
+    names = [] if args.midi_file else [n for n in mido.get_input_names() if match.lower() in n.lower()]
+    if not names and args.dry_run and not args.midi_file:
         # With nothing plugged in, a dry run still proves the profile and the
         # mapping load and every binding resolves -- which is what it is for.
         print(f"no MIDI input matching {match!r}; dry run ends after the binding check")
         return
-    if not names:
+    if not names and not args.midi_file:
         sys.exit(f"no MIDI input matching {match!r} -- "
                  "is the controller plugged in and on?")
     ports = [(n, mido.open_input(n)) for n in names]
+    if args.midi_file:
+        # Its messages come from the port the profile names first.
+        ports = [(next((c["port"] for c in capture["controls"].values() if "port" in c), None),
+                  MidiFile(args.midi_file))]
     print(f"  reading {len(ports)} MIDI port(s)")
     if not args.dry_run:
         relay.connect()
 
     lamps = None
-    led_port = profiles.output_port(capture, match, mido.get_output_names())
+    outputs = [] if args.midi_file else mido.get_output_names()
+    led_port = profiles.output_port(capture, match, outputs)
+    no_port = args.dry_run or bool(args.midi_file)
+    player = cdj_actions.player_actions(mapping.get("model"))
     if not args.no_leds:
-        if args.dry_run or led_port in mido.get_output_names():
-            player = cdj_actions.player_actions(mapping.get("model"))
+        dark = not no_port and led_port not in outputs
+        # A Linux player's lamps also say what its keys would do, so they are read without lights too.
+        if player or not dark:
             if args.face:
                 table = leds.face_lamps(args.face)
             elif player:
@@ -472,16 +893,22 @@ def main():
             else:
                 table = leds.LAMPS
             lamps = leds.Leds(capture["controls"], mapping, led_port,
-                              args.dry_run, args.panel_diff, table)
-            lamps.hello()
-            print(f"  LEDs on {led_port}")
+                              no_port or dark, args.panel_diff, table, player, show=bool(args.midi_file),
+                              layer_channels=capture.get("layer_channels") if bridge.layers else None)
+            bridge.lamps = lamps
+            for layer in bridge.layers.values():
+                lamps.layer(layer.switch, layer.swap, layer.on)
+            if not no_port and not dark:
+                lamps.hello()
+        if not dark:
+            print(f"  LEDs on {'this output' if no_port else led_port}")
         else:
             print(f"  no MIDI output {led_port!r}: LEDs stay off")
     sysex = out = None
-    if capture.get("sysex") and led_port and not args.dry_run:
+    if capture.get("sysex") and led_port and not no_port:
         # One output cannot be opened twice on Windows, so the lamps' own is used.
-        out = None if lamps else mido.open_output(led_port)
-        sysex = SysEx(capture["sysex"], lamps.surface.port if lamps else out)
+        out = None if lamps and lamps.surface.port else mido.open_output(led_port)
+        sysex = SysEx(capture["sysex"], out or lamps.surface.port)
     print("\nrunning; Ctrl-C to stop\n")
 
     # Re-arm holds at 60% of dur so a bit never lapses between datagrams.
@@ -498,6 +925,10 @@ def main():
                     if lamps and msg.type in ("note_on", "note_off"):
                         lamps.surface.forget(msg.channel, msg.note)
             now = time.time()
+            if args.midi_file and ports[0][1].done and stop_at is None:
+                # Long enough for the platters to be seen to stop.
+                stop_at = now + 1.0
+            bridge.flush_later(now)
             if sysex:
                 sysex.tick(now)
             if bridge.platters and now >= next_platter:
@@ -506,17 +937,22 @@ def main():
             if bridge.held and now >= next_refresh:
                 bridge.refresh_holds()
                 next_refresh = now + refresh_every
-            if lamps:
-                # The relay only talks back on a live connection, so an LED
-                # bridge cannot wait for the next key press to reconnect.
+            if lamps or player:
+                # The relay only talks back on a live connection, so a bridge
+                # that listens cannot wait for the next key press to reconnect.
                 if not relay.sock and not args.dry_run and now >= next_reconnect:
                     next_reconnect = now + 2.0
                     relay.connect()
                 for line in relay.lines():
-                    tag, _, state = line.partition(" state ")
-                    if state:
-                        lamps.feed(tag, state)
-                lamps.render()
+                    tag, word, payload = (line.split(" ", 2) + ["", ""])[:3]
+                    if word == "state" and lamps:
+                        lamps.feed(tag, payload)
+                    elif word == "sent":
+                        bridge.moved(tag, payload)
+                if lamps:
+                    if bridge.layers:
+                        bridge.follow_layers()
+                    lamps.render()
             time.sleep(0.002)
     except KeyboardInterrupt:
         print("\nstopped")

@@ -13,7 +13,7 @@ if APP not in sys.path:
     sys.path.insert(0, APP)
 
 import face as F  # noqa: E402
-from face_art import make_console_art  # noqa: E402
+from console_art import make_console_art  # noqa: E402
 from players.cdj1500x import actions as x15  # noqa: E402
 
 

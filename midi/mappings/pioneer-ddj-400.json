@@ -1,8 +1,8 @@
 {
   "_about": [
     "The DDJ-400 on the CDJs and on the XDJ-1000, XDJ-700 and XDJ-1000MK2. No MIDI numbers",
-    "live here: they are in controllers/pioneer-ddj-400.json. midi/pioneer-ddj.md has the",
-    "whole surface as a table, with what is left out and why."
+    "live here: they are in controllers/pioneer-ddj-400.json. learn.py show",
+    "prints this mapping as a table."
   ],
 
   "controller": "pioneer-ddj-400",

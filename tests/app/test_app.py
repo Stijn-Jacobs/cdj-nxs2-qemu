@@ -17,8 +17,8 @@ if APP not in sys.path:
     sys.path.insert(0, APP)
 
 import gfx  # noqa: E402
-import layout as L  # noqa: E402
 import virtual_deck as V  # noqa: E402
+from players.cdj2000nxs2 import layout as L  # noqa: E402
 
 
 def test_keysym_maps_the_decks_keys():
@@ -40,7 +40,7 @@ def app(tmp_path, monkeypatch):
                             "--hidden"]))
     deck = a.decks[0]
     deck.sent, deck.keys_sent = [], []
-    deck.relay.send = lambda tag, dg: deck.sent.append(dg)
+    a.relay.send = lambda tag, dg: deck.sent.append(dg)
     deck.screen.key = lambda sym, down: deck.keys_sent.append((sym, down))
     yield a
     a.close()
@@ -83,28 +83,51 @@ def test_keys_go_to_the_deck_and_f2_docks_the_screen(app):
     assert deck.keys_sent == [(0x20, True), (0x20, False)]
     post(app, pygame.KEYDOWN, key=pygame.K_F2, mod=0, unicode="", scancode=0)
     assert app.mode == "dock"
-    assert [type(v).__name__ for v, _ in app.views] == ["DeckView", "DockView"]
+    assert [type(v).__name__ for v, _ in app.views] == ["FaceDeckView", "DockView"]
     assert app.window.size[0] >= app.content_size[0]
 
 
-def publish_ring(deck, byte2):
-    """MAIN's panel frame for `deck`, as the relay hands it on, with byte 2 set."""
+def test_f3_opens_the_screen_in_a_touchable_window_and_closes_it(app):
+    deck, touched = app.decks[0], []
+    deck.screen.pointer = lambda x, y, down: touched.append((x, y, down))
+    post(app, pygame.KEYDOWN, key=pygame.K_F3, mod=0, unicode="", scancode=0)
+    win = app.windows[1]
+    assert win.view.size == (800, 480)
+    post(app, pygame.MOUSEBUTTONDOWN, window=win.win, pos=(400, 240), button=1)
+    post(app, pygame.MOUSEBUTTONUP, window=win.win, pos=(400, 240), button=1)
+    assert touched == [(400, 240, True), (400, 240, False)]
+    post(app, pygame.KEYDOWN, key=pygame.K_F3, mod=0, unicode="", scancode=0)
+    assert not app.windows and deck.keys_sent == []
+
+
+def test_the_selector_turns_and_pushes_over_the_keys_round_it(app):
+    deck = app.decks[0]
+    cx, cy, r = L.SELECT
+    for x, y in ((cx, cy), (cx, cy - r)):
+        post(app, pygame.MOUSEBUTTONDOWN, pos=at(app, x, y), button=1)
+        post(app, pygame.MOUSEBUTTONUP, pos=at(app, x, y), button=1)
+    app.mouse = at(app, cx, cy)
+    post(app, pygame.MOUSEWHEEL, x=0, y=-1, flipped=False)
+    assert deck.sent == ["0x11:1:0:hold", "0x11:1:0:rel", "0x0e:1:0:rot"]
+
+
+def publish_ring(app, byte2):
+    """MAIN's panel frame for the deck, as the relay hands it on, with byte 2 set."""
     frame = bytearray(40)
     frame[2] = byte2
-    st = deck.relay.state(deck.tag)
+    st = app.relay.state(app.decks[0].tag)
     st.pnl, st.seen = bytes(frame), time.monotonic()
 
 
 def test_the_jog_ring_reads_white_and_red_levels(app):
-    deck = app.decks[0]
-    st = deck.relay.state(deck.tag)
-    assert st.ring() == (0, 0)              # nothing published yet
-    publish_ring(deck, 0xCC)                # what a deck that is up sends
-    assert st.ring() == (3, 0)
-    publish_ring(deck, 0xC3)
-    assert st.ring() == (0, 3)
+    st = app.relay.state(app.decks[0].tag)
+    assert st.ring(2) == (0, 0)             # nothing published yet
+    publish_ring(app, 0xCC)                 # what a deck that is up sends
+    assert st.ring(2) == (3, 0)
+    publish_ring(app, 0xC3)
+    assert st.ring(2) == (0, 3)
     st.seen = float("-inf")                 # the deck went quiet
-    assert st.ring() == (0, 0)
+    assert st.ring(2) == (0, 0)
 
 
 def test_the_jog_outer_ring_lights_in_the_colour_main_sends(app):
@@ -113,7 +136,7 @@ def test_the_jog_outer_ring_lights_in_the_colour_main_sends(app):
     spot = (round(cx * deck.px), round((cy - r + 6) * deck.px))
 
     def ring_at(byte2):
-        publish_ring(deck, byte2)
+        publish_ring(app, byte2)
         deck.tick(time.monotonic())
         return deck.snapshot().getpixel(spot)
 
@@ -129,18 +152,18 @@ def test_the_jog_outer_ring_lights_in_the_colour_main_sends(app):
 
 def test_the_centre_display_shows_the_cue_mark_and_flags_main_sends(app):
     deck = app.decks[0]
-    st = deck.relay.state(deck.tag)
+    st = app.relay.state(app.decks[0].tag)
     frame = bytearray(40)
     frame[7:10] = bytes((0x4b, 0x40, 0x19))     # a cue mark, audio memory, position 24
     st.pnl, st.seen = bytes(frame), time.monotonic()
-    shown = st.jog_display()
-    assert (shown.position, shown.cue, shown.audio_memory) == (24, 74, True)
-    assert not shown.vinyl and not shown.touch
     deck.tick(time.monotonic())
+    shown = deck.jog_display
+    assert (deck.pointer_step, shown.cue, shown.audio_memory) == (25, 74, True)
+    assert not shown.vinyl and not shown.touch
     centre = (round(L.JOG[0] * deck.px), round(L.JOG[1] * deck.px))
     plain = deck.snapshot().getpixel(centre)
     frame[8] = 0x78                             # VINYL, the platter touched
     st.pnl = bytes(frame)
-    assert st.jog_display().vinyl and st.jog_display().touch
     deck.tick(time.monotonic())
+    assert deck.jog_display.vinyl and deck.jog_display.touch
     assert deck.snapshot().getpixel(centre) != plain     # the VINYL segment in the middle

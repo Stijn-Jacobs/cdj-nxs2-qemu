@@ -5,6 +5,7 @@ import os
 import re
 import struct
 import sys
+import time
 import types
 
 import pytest
@@ -168,6 +169,22 @@ cdj.deck2 images/LCD.bin imxrt1050 lpspi3 deck=2 screen display"""),
     assert vm.jog_screens(m, mcus) == ["--jog-screen", "1=5941", "--jog-screen", "2=5942"]
 
 
+def test_a_paced_mcu_gets_its_step_and_leaves_the_waiting_to_qemu(monkeypatch, tmp_path):
+    monkeypatch.setattr(vm, "pick_tcp_port", lambda p: p)
+    monkeypatch.setattr(vm, "has_mcu_machine", lambda qemu, env, chip: True)
+    monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
+    (tmp_path / "D.bin").write_bytes(b"")
+    m = types.SimpleNamespace(mcus=vm.mcu_chips.parse_rows("""
+cdj.deck1 images/D.bin imxrt1050 lpspi1 deck=1 icount=2 pace=500
+cdj.deck2 images/D.bin imxrt1050 lpspi1 deck=2 icount=2"""), extract="extract/fake", id="fake")
+    _vm_args, mcus = vm.mcu_links(None, m, "qemu", {})
+    assert [argv[argv.index("-icount") + 1] for _name, argv in mcus] == ["shift=2,sleep=off", "shift=2"]
+    started = []
+    monkeypatch.setattr(vm.subprocess, "Popen", lambda argv, **kw: started.append(kw["env"].get("CDJ_RR_PACE_US")))
+    vm._start_mcus(types.SimpleNamespace(logs=str(tmp_path)), m, mcus, {})
+    assert started == ["500", None]
+
+
 def test_the_xdjxz_jog_cpus_run_on_counted_time_with_their_keys_and_wheel(monkeypatch, tmp_path):
     monkeypatch.setattr(vm, "pick_tcp_port", lambda p: p)
     monkeypatch.setattr(vm, "has_mcu_machine", lambda qemu, env, chip: True)
@@ -242,7 +259,7 @@ def test_the_xdjxz_jog_cpu_keys_pull_their_pins_low():
 def test_an_mcu_that_quits_is_reported_with_its_last_line(tmp_path, capsys):
     quits = [sys.executable, "-c", "raise SystemExit('image loaded\\ncould not find keymap file')"]
     stays = [sys.executable, "-c", "import time; time.sleep(60)"]
-    lay, m = types.SimpleNamespace(logs=str(tmp_path)), types.SimpleNamespace(id="xdjaz")
+    lay, m = types.SimpleNamespace(logs=str(tmp_path)), types.SimpleNamespace(id="xdjaz", mcus=[])
     mcus = vm._start_mcus(lay, m, [("cdj.deck1", quits), ("cdj.deck2", stays)], dict(os.environ))
     try:
         mcus[0][1].wait()
@@ -257,7 +274,7 @@ def test_an_mcu_that_quits_is_reported_with_its_last_line(tmp_path, capsys):
 def test_a_deck_without_its_controls_program_goes_to_the_stand_in_whole(tmp_path, capsys):
     quits = [sys.executable, "-c", "raise SystemExit(1)"]
     stays = [sys.executable, "-c", "import time; time.sleep(60)"]
-    lay, m = types.SimpleNamespace(logs=str(tmp_path)), types.SimpleNamespace(id="xdjaz")
+    lay, m = types.SimpleNamespace(logs=str(tmp_path)), types.SimpleNamespace(id="xdjaz", mcus=[])
     mcus = vm._start_mcus(lay, m, [("cdj.deck1", stays), ("cdj.deck2", stays), ("deck1-panel", quits)],
                           dict(os.environ))
     try:
@@ -308,7 +325,7 @@ def test_only_a_qemu_that_fails_is_said_to_have_stopped_by_itself(monkeypatch, t
     env = dict(os.environ, CDJ_VM_PANEL_PORT="1", CDJ_VM_QMP_PORT="2")
     env.pop("SNAPSHOT", None)
     monkeypatch.setattr(vm, "Layout", lambda: lay)
-    monkeypatch.setattr(vm, "command", lambda *a: ([sys.executable, "-c", ends], env))
+    monkeypatch.setattr(vm, "command", lambda *a: ([sys.executable, "-c", ends, "-serial", "file:"], env))
     monkeypatch.setattr(vm, "prepare", lambda *a: None)
     monkeypatch.setattr(vm, "raise_priority", lambda *a: None)
     assert vm.start(m, {}, False) == 0
@@ -484,18 +501,141 @@ def test_a_kernel_that_cannot_be_rebuilt_stays_in_use_and_the_stand_in_is_still_
     assert subprocess.run(["bash", str(emu / "build.sh"), "linux"], env=env, capture_output=True).returncode == 3
 
 
-def test_stop_ends_the_linux_players_qemu_it_started(tmp_path, monkeypatch):
+RUN = """
+import sys, time
+from launcher.chain import RunFile
+run = RunFile(sys.argv[1], sys.argv[2])
+print("up", flush=True)
+time.sleep(60)
+"""
+
+
+@pytest.fixture
+def stoppable(tmp_path, monkeypatch):
+    """start.stop with a tmp of its own, that sees none of the SH QEMUs other
+    runs on this machine may have, and a way to start processes for it."""
     import subprocess
 
     from launcher import start
-    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    monkeypatch.setattr(start, "_deck_qemus", set)
+    started = []
+
+    def process(*args):
+        p = subprocess.Popen([sys.executable, "-c"] + [str(a) for a in args], cwd=EMU, stdout=subprocess.PIPE)
+        started.append(p)
+        return p
     lay = type("L", (), {"tmp": str(tmp_path)})()
-    (tmp_path / "cdj-vm-xdjxz.pid").write_text(str(sleeper.pid))
-    # Not the SH QEMUs other runs on this machine may have.
-    monkeypatch.setattr(start.subprocess, "run", lambda *a, **k: None)
-    assert start.stop(lay) == 0
-    assert sleeper.wait(timeout=10) is not None
-    assert not (tmp_path / "cdj-vm-xdjxz.pid").exists()
+    yield lambda: start.stop(lay), process
+    for p in started:
+        p.kill()
+        p.wait()
+        p.stdout.close()
+
+
+def test_stop_ends_the_linux_players_qemu_it_started(tmp_path, stoppable):
+    stop, process = stoppable
+    qemu = process("import time; time.sleep(60)")
+    launcher = process(RUN, tmp_path / "cdj-vm-xdjxz-1.pid", qemu.pid)
+    launcher.stdout.readline()
+    assert stop() == 0
+    assert qemu.wait(timeout=10) is not None
+
+
+def test_stop_asks_a_running_rig_and_waits_for_it(tmp_path, stoppable):
+    stop, process = stoppable
+    request = tmp_path / "cdj-stop-1"
+    rig = process(RUN.replace("time.sleep(60)", """
+import os
+while not os.path.exists(sys.argv[2]):
+    time.sleep(0.05)
+time.sleep(1)
+print("in order", flush=True)
+"""), tmp_path / "cdj-run-1", request)
+    rig.stdout.readline()
+    assert stop() == 0
+    assert rig.stdout.readline().strip() == b"in order"
+
+
+def test_stop_leaves_what_a_killed_run_left_behind(tmp_path, stoppable):
+    import time
+    stop, process = stoppable
+    # The process id a killed launcher noted is another program's by now.
+    other = process("import time; time.sleep(60)")
+    for name, text in (("cdj-vm-xdjxz-1.pid", other.pid), ("cdj-run-1", tmp_path / "cdj-stop-1")):
+        killed = process(RUN, tmp_path / name, text)
+        killed.stdout.readline()
+        killed.kill()
+        killed.wait()
+    (tmp_path / "cdj-stop-2").touch()
+    t = time.time()
+    assert stop() == 0
+    assert time.time() - t < 5
+    assert other.poll() is None
+    assert [f.name for f in tmp_path.iterdir()] == ["cdj-stop-2"]
+
+
+def test_stop_spares_the_deck_started_while_it_waits(tmp_path, stoppable, monkeypatch):
+    from launcher import start
+    stop, process = stoppable
+    old, new = (process("import time; time.sleep(60)") for _ in range(2))
+    seen = iter([{old.pid}, {old.pid, new.pid}])
+    monkeypatch.setattr(start, "_deck_qemus", lambda: next(seen))
+    assert stop() == 0
+    assert old.wait(timeout=10) is not None
+    assert new.poll() is None
+
+
+def test_the_console_log_never_holds_up_the_player(tmp_path):
+    import socket
+    import threading
+    log = vm.ConsoleLog(str(tmp_path / "player.log"))
+    disk, write = threading.Event(), log.file.write
+    log.file = type("Busy", (), {"write": lambda _s, data: disk.wait(30) and write(data), "close": log.file.close})()
+    lines = b"".join(b"line %d\n" % n for n in range(200000))
+    with socket.create_connection(("127.0.0.1", int(log.option.rsplit(":", 1)[1])), 10) as player:
+        # The whole of it is taken while the disk takes nothing.
+        player.sendall(lines)
+    assert (tmp_path / "player.log").read_bytes() == b""
+    disk.set()
+    log.close()
+    assert (tmp_path / "player.log").read_bytes() == lines
+
+
+def test_the_console_log_keeps_what_a_player_said_before_it_was_accepted(tmp_path, monkeypatch):
+    import socket
+    import threading
+    ended, read = threading.Event(), vm.ConsoleLog._read
+    monkeypatch.setattr(vm.ConsoleLog, "_read", lambda self: ended.wait(30) and read(self))
+    log = vm.ConsoleLog(str(tmp_path / "short.log"))
+    with socket.create_connection(("127.0.0.1", int(log.option.rsplit(":", 1)[1])), 10) as player:
+        player.sendall(b"last words")
+    threading.Timer(0.5, ended.set).start()
+    log.close()
+    assert (tmp_path / "short.log").read_bytes() == b"last words"
+
+
+def test_the_console_log_outlives_a_full_disk_and_a_player_that_never_came(tmp_path):
+    import socket
+    log = vm.ConsoleLog(str(tmp_path / "full.log"))
+    write, full = log.file.write, [True]
+
+    def disk(_self, data):
+        if full.pop() if full else False:
+            raise OSError(28, "No space left on device")
+        return write(data)
+    log.file = type("Full", (), {"write": disk, "close": log.file.close})()
+    with socket.create_connection(("127.0.0.1", int(log.option.rsplit(":", 1)[1])), 10) as player:
+        player.sendall(b"lost\n")
+        while full:
+            time.sleep(0.01)
+        player.sendall(b"kept\n")
+    log.writer.join(10)
+    log.close()
+    assert (tmp_path / "full.log").read_bytes() == b"kept\n"
+    never = vm.ConsoleLog(str(tmp_path / "never.log"))
+    t = time.time()
+    never.close()
+    assert time.time() - t < 3 and not never.writer.is_alive()
 
 
 def test_start_rebuilds_what_is_stale_for_the_players_arch(tmp_path, monkeypatch):
@@ -509,6 +649,7 @@ def test_start_rebuilds_what_is_stale_for_the_players_arch(tmp_path, monkeypatch
     monkeypatch.setattr("builtins.input", lambda prompt: pytest.fail("rebuild must not prompt"))
     monkeypatch.setenv("LINUX_BUILD", "/x/linux-build")
     monkeypatch.setattr(host, "find_bash", lambda: "bash")
+    monkeypatch.setattr(host, "_cygpath", lambda flag, path: path)
     monkeypatch.setattr(host, "posix", lambda path: path)
     monkeypatch.setattr(start.subprocess, "run",
                         lambda argv, env: ran.append((argv, env)) or type("R", (), {"returncode": 0})())
@@ -527,6 +668,7 @@ def test_a_build_without_its_tools_does_not_stop_the_start_but_a_failed_one_does
     monkeypatch.setattr(vm, "stale_guest", lambda lay, arch: ["/x/standin.so"])
     monkeypatch.setattr(start, "_stale_builds", lambda lay, env, phases: {"vm": "/x/vm"})
     monkeypatch.setattr(host, "find_bash", lambda: "bash")
+    monkeypatch.setattr(host, "_cygpath", lambda flag, path: path)
     said, errs, ran = [], [], []
     monkeypatch.setattr(start, "say", said.append)
     monkeypatch.setattr(start.chain, "err", errs.append)
@@ -580,6 +722,9 @@ def test_a_linux_players_start_checks_the_programs_it_runs(tmp_path):
     (tmp_path / "c6747run").write_text("")
     assert vm.build_phases(xz, env) == ["display", "runner", "vm"]
     assert vm.build_phases(model.load("xdjaz"), env) == ["runner", "vm"]
+    # The OPUS-QUAD's mixer MCU runs without the DSP's program too.
+    assert vm.build_phases(model.load("opusquad"), env) == ["runner", "vm"]
+    assert vm.build_phases(model.load("opusquad"), dict(env, CDJ_MIXER_DSP="0")) == ["vm"]
     named = dict(env, CDJ_MIXER_DSP_RUNNER=str(tmp_path / "c6747run"), VM_QEMU="/x/qemu")
     assert vm.build_phases(xz, named) == ["display"]
 
@@ -666,9 +811,34 @@ def test_the_vm_sound_has_no_deck_buffer_tuning(monkeypatch, tmp_path, kind, wan
     argv, _env = vm.command(lay, m, dict(env, AUDIODEV="wav,path=x.wav"))
     assert argv[argv.index("-audio") + 1] == "wav,path=x.wav,model=virtio"
 
+
+def test_a_headphones_card_is_the_last_device_and_saved_points_ignore_its_host_end(monkeypatch, tmp_path):
+    from launcher import model, vm_snapshot
+    monkeypatch.setattr(model, "extract_dir", lambda lay, m: str(tmp_path))
+    m = type("M", (), {"screen": "1280x800", "guest_arch": "arm", "guest_smp": "4", "guest_mem": "2G",
+                       "title": "XDJ-RX3", "id": "xdjrx3"})()
+    lay = type("L", (), {"packaged": False, "extract": str(tmp_path), "usb_image": str(tmp_path / "usb.img"),
+                         "logs": str(tmp_path), "emu": EMU})()
+    env = {"VM_QEMU": "qemu-system-arm", "GUI_DISPLAY": "none", "AUDIODEV": "wav,path=m.wav"}
+    off, _env = vm.command(lay, m, env)
+    one, _env = vm.command(lay, m, dict(env, HEADPHONES_AUDIODEV="wav,path=1.wav"))
+    two, _env = vm.command(lay, m, dict(env, HEADPHONES_AUDIODEV="wav,path=2.wav"))
+    assert one[-1] == "virtio-sound-pci,audiodev=headphones,streams=1"
+    assert one[one.index("-append") + 1] == off[off.index("-append") + 1] + " CDJ_OUTPUTS=headphones"
+    assert one[:one.index("-append")] == off[:off.index("-append")]
+    points = [vm_snapshot.machine_options(argv) for argv in (off, one, two)]
+    assert points[1] == points[2] != points[0]
+
+
 def test_the_cabinet_must_be_an_unpacked_cabinet_image(tmp_path):
     assert vm.cabinet({}) is None
     with pytest.raises(SystemExit, match="no encryption folder"):
         vm.cabinet({"CDJ_CABINET": str(tmp_path)})
     (tmp_path / "encryption").mkdir()
     assert vm.cabinet({"CDJ_CABINET": str(tmp_path)}) == str(tmp_path)
+
+
+def test_a_port_is_picked_once(monkeypatch):
+    monkeypatch.setattr(host, "_PICKED", set())
+    first = host.pick_tcp_port(42150)
+    assert host.pick_tcp_port(42150) != first

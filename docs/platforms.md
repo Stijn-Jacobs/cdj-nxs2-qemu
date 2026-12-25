@@ -265,8 +265,9 @@ stand-in panel frames hold the channel faders and master up and the knobs at
 their centres (`linux/families/imx6-pdj/frames/`).
 
 The DJS-1000 and the TORAIZ SP-16 are samplers on the same family. The SP-16
-draws through X instead of DirectFB, and its update opens with the DJS-1000's
-key.
+draws through X instead of DirectFB. Its LOW PASS CUTOFF and RESONANCE knobs do
+nothing here: on the unit they work on an analogue circuit after the player's
+own sound.
 
 The XDJ-RX3's and XDJ-XZ's jog displays have a microcontroller each (an i.MX
 RT1050), and these run their own firmware, from the same update, to draw the

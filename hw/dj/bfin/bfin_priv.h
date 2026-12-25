@@ -56,7 +56,7 @@ struct bfin_insn {
  * last instruction. */
 #define BLOCK_BYTES 32
 #define BLOCK_MAX   16
-#define BLOCK_SLOTS 2048
+#define BLOCK_SLOTS 16384
 
 typedef struct bfin_block {
     uint32_t pc;

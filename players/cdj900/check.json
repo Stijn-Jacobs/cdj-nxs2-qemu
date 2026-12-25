@@ -5,7 +5,8 @@
  "blink": true,
  "key_bits": {
   "track_rev": "0x12:0x02",
-  "track_fwd": "0x12:0x04"
+  "track_fwd": "0x12:0x04",
+  "jog_mode": "0x12:0x40"
  },
  "regions": {
   "minutes": [170, 228, 270, 292]
@@ -21,11 +22,31 @@
   {"name": "loop exit", "press": "reloop_exit", "expect": ["moves"], "move_px": 16},
   {"name": "track next", "press": "track_fwd", "expect": ["back", "changes:minutes"]},
   {"name": "plays on", "expect": ["moves"], "move_px": 5, "mark": "next"},
-  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:minutes@next"]}
+  {"name": "track start", "press": "track_rev", "expect": ["back", "restores:minutes@next"]},
+  {"name": "jog pause", "press": "play_pause", "expect": ["stops"]},
+  {"name": "jog forward", "jog": 4, "jog_s": 4, "expect": ["moves"], "move_px": 60},
+  {"name": "jog back", "jog": -4, "jog_s": 2, "expect": ["back"], "back_px": 3},
+  {"name": "jog play", "press": "play_pause", "expect": ["moves"]},
+  {"name": "plain play", "expect": ["moves"], "move_px": 60, "within_s": 90},
+  {"name": "jog bend", "jog": 8, "jog_s": 30, "expect": ["faster"], "still_s": 20},
+  {"name": "bend released", "expect": ["moves"], "move_px": 6},
+  {"name": "vinyl mode", "press": "jog_mode", "expect": ["moves"], "move_px": 6},
+  {"name": "vinyl scratch", "jog": -2, "jog_s": 10, "touch": true, "expect": ["back"], "back_px": 5},
+  {"name": "scratch released", "expect": ["moves"], "move_px": 6},
+  {"name": "slip on", "press": "slip_mode", "expect": ["moves"], "move_px": 4},
+  {"name": "slip loop in", "press": "loop_in", "expect": ["moves"], "move_px": 4},
+  {"name": "slip loop held", "press": "loop_out", "expect": ["stops"], "tol_px": 6, "move_px": 20},
+  {"name": "slip return", "press": "reloop_exit", "expect": ["jumps"], "move_px": 12},
+  {"name": "slip off", "press": "slip_mode", "expect": ["moves"], "move_px": 4}
  ],
  "app": [
   {"name": "face PLAY/PAUSE click", "click": "PLAY/PAUSE", "expect": ["stops"]},
   {"name": "keyboard Space", "key": "space", "expect": ["moves"]},
-  {"name": "face TRACK + click", "click": "TRACK +", "expect": ["back", "changes:minutes"]}
+  {"name": "face TRACK + click", "click": "TRACK +", "expect": ["back", "changes:minutes"]},
+  {"name": "face MASTER TEMPO click", "click": "MASTER TEMPO", "expect": ["unit:mt"]},
+  {"name": "face tempo slider", "slide": 0.1, "expect": ["digits:tempo", "unit:mt", "moves"]},
+  {"name": "face SLIP click", "click": "SLIP", "expect": ["lit:SLIP"]},
+  {"name": "face SLIP click off", "click": "SLIP", "expect": ["dark:SLIP"]},
+  {"name": "face USB STOP held", "click": "STOP", "hold_s": 3, "expect": ["changes:minutes"]}
  ]
 }

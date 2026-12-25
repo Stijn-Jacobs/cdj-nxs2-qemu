@@ -253,6 +253,25 @@ def test_a_lamp_blocks_ranges_step_to_the_right_decks_bytes_and_take_gpio_pins(r
                                 + eup[0x13:0x14] + sub[leds:leds + 0x30] + sub[loop:loop + 1] + keys), deck
 
 
+def test_another_mcus_lamps_stay_lit_through_one_dark_frame(runner):
+    # The XDJ-XZ's PLAY, CUE and LOOP lamps are byte 5 of the frame to a deck's
+    # jog CPU, some of them off in one frame now and then. Off for good, they
+    # go out a report later.
+    rows = image.standin_table(image.family_dir("imx6-pdj"), ["subucom"]).splitlines()
+    unit3 = next(n for n, row in enumerate(rows) if " unit=3 " in row)
+
+    def report(lamps):
+        return ["wait 50", "tx %d %s" % (unit3, (bytes(5) + bytes([lamps]) + bytes(0x8E)).hex()), "tx 0 " + bytes(0x74).hex()]
+
+    steps = ["row " + r for r in rows] + ["open 0", "open %d" % unit3]
+    for lamps in (0x0F, 0x03, 0x0F, 0x0C, 0x0C, 0x0D):
+        steps += report(lamps)
+    out = subprocess.run([runner], input="\n".join(steps) + "\n", capture_output=True, text=True, check=True).stdout
+    seen = [bytes.fromhex(line.split()[-1])[0x36] for line in out.splitlines() if line.startswith("xz1 ")]
+    # Once a second a report goes out unchanged.
+    assert [b for n, b in enumerate(seen) if n == 0 or b != seen[n - 1]] == [0x0F, 0x0C, 0x0D]
+
+
 def test_a_decks_lamps_go_out_at_most_thirty_times_a_second(runner):
     row = image.standin_table(image.family_dir("imx6-pdj"), ["subucom_eup_rr"]).splitlines()[0]
     steps = ["row " + row, "open 0"] + ["tx 0 %s" % (bytes([n]) + bytes(0x63)).hex() for n in range(1, 30)]

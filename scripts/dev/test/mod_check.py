@@ -528,16 +528,12 @@ def frames(outdir, run, shot):
 
 
 def load_face(name):
-    """players/<name>/face.json through app/face.py, which is loaded by path:
-    app/ on sys.path would put its layout.py before any other."""
-    if "face" not in sys.modules:
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("face", os.path.join(EMU, "app", "face.py"))
-        mod = importlib.util.module_from_spec(spec)
-        # Its dataclasses look their module up in sys.modules while it runs.
-        sys.modules["face"] = mod
-        spec.loader.exec_module(mod)
-    return sys.modules["face"].load(name)
+    """players/<name>/face.json through app/face.py."""
+    app = os.path.join(EMU, "app")
+    if app not in sys.path:
+        sys.path.append(app)
+    import face
+    return face.load(name)
 
 
 def prepare(args):

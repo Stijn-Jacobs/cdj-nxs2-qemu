@@ -48,7 +48,7 @@ def test_the_board_gets_its_images_as_machine_properties_and_no_window(tree):
     machine = argv[argv.index("-M") + 1]
     assert machine == ("cdj-djm900nxs2,main=%s,dsp=%s,sdsp=%s,stats=on"
                        % (path("sec1_DJMTOPNmain.bin"), path("sec4_DJMTOPNdsp.bin"), path("sec5_DJMTOPNsdsp.bin")))
-    assert "-kernel" not in argv and "-audio" not in argv and "usb-storage,drive=usbstk,port=1" not in argv
+    assert "-kernel" not in argv and "-audio" not in argv and "usb-storage,drive=usbstk,port=1,id=stick" not in argv
     assert argv[argv.index("-display") + 1] == "none" and argv[argv.index("-monitor") + 1] == "none"
     assert [a for a in argv if a == "-serial"] == ["-serial"] * 2 and argv[argv.index("null") - 1] == "-serial"
 

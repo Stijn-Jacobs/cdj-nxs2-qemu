@@ -137,6 +137,10 @@ def patch_flash(flash, names, model=modelfw.DEFAULT_MODEL, report=None):
 
 def assemble():
     with tempfile.TemporaryDirectory() as tmp:
+        # not a mod: what livemem.py runs on a player to write one into its memory
+        obj, live = os.path.join(tmp, 'livepatch.o'), os.path.join(HERE, 'memory', 'main_livepatch')
+        subprocess.run(['sh4-linux-gnu-as', '--isa=sh4', '-little', '-o', obj, live + '.s'], check=True)
+        subprocess.run(['sh4-linux-gnu-objcopy', '-O', 'binary', obj, live + '.bin'], check=True)
         for model, patches in PATCH_SETS.items():
             endian = '-big' if patches.profile.byteorder == '>' else '-little'
             for name in patches.mods:

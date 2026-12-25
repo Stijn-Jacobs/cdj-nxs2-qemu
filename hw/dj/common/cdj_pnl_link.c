@@ -94,6 +94,13 @@ static uint16_t cdj_pnl_link_jog_count(CdjPnlLinkJogState *j, int64_t now_ns,
     return j->count;
 }
 
+static unsigned cdj_pnl_pins;
+
+unsigned cdj_pnl_link_pins(void)
+{
+    return cdj_pnl_pins;
+}
+
 struct CdjPnlLinkState {
     MemoryRegion iomem;
     uint16_t reg[CDJ_PNL_LINK_SIZE / 4];
@@ -206,7 +213,9 @@ static void cdj_pnl_link_key(CdjPnlLinkState *s, const char *msg, int64_t now)
         warn_report("panel: bad live key '%s'", msg);
         return;
     }
-    if (off >= s->payload_len) {
+    if (off >= s->payload_len
+        && (off != CDJ_PNL_LINK_PINS || !strcmp(op, "rot")
+            || !strcmp(op, "lvl"))) {
         warn_report("panel: live key offset 0x%x is outside the report", off);
         return;
     }
@@ -249,8 +258,10 @@ static void cdj_pnl_link_key(CdjPnlLinkState *s, const char *msg, int64_t now)
             if (p->held && p->off == off && p->mask == (uint8_t)val) {
                 p->held = false;
                 /* At least 25 ms, so a tap shorter than a panel frame
-                 * is still seen. */
-                p->dur_ms = MAX(now - p->at_ms, 25);
+                 * is still seen; MAIN wants a port key to read the same
+                 * three frames in a row. */
+                p->dur_ms = MAX(now - p->at_ms,
+                                off == CDJ_PNL_LINK_PINS ? 75 : 25);
                 info_report("panel: report[0x%02x] &= ~0x%02x at %" PRId64
                             " ms (held %" PRId64 " ms)",
                             p->off, p->mask, now, p->dur_ms);
@@ -340,12 +351,17 @@ static void cdj_pnl_link_build_reply(CdjPnlLinkState *s)
     if (jog) {
         jog_bits = s->rx[jog->bits_off];
     }
+    cdj_pnl_pins = 0;
     for (i = 0; i < s->npress; i++) {
         CdjPnlLinkPress *p = &s->press[i];
 
         /* A held key is down from at_ms until its "rel" arrives. */
         if (now >= p->at_ms && (p->held || now < p->at_ms + p->dur_ms)) {
-            s->rx[p->off] |= p->mask;
+            if (p->off == CDJ_PNL_LINK_PINS) {
+                cdj_pnl_pins |= p->mask;
+            } else {
+                s->rx[p->off] |= p->mask;
+            }
             /* Presses only OR, so after a reversal the older press holds
              * the forward bit until it lapses: the newest one says which
              * way the platter turns now. */

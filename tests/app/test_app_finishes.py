@@ -12,10 +12,10 @@ if APP not in sys.path:
 
 import face as FACE  # noqa: E402
 import finish_art  # noqa: E402
-import layout as L  # noqa: E402
+import keys as K  # noqa: E402
 from PIL import Image, ImageStat  # noqa: E402
-from art import PLAIN, TRACKING, Painter, text_width  # noqa: E402
-from face_art import make_console_art  # noqa: E402
+from painter import PLAIN, TRACKING, Painter, text_width  # noqa: E402
+from console_art import make_console_art  # noqa: E402
 
 SCALE = 0.5
 
@@ -32,8 +32,8 @@ def grey(img, x, y):
 @pytest.mark.parametrize("kind", ["bordered", "well", "halo", "cue_line"])
 def test_a_key_with_a_light_is_brighter_lit(art, kind):
     round_key = kind == "halo"
-    key = L.Key("k", kind, None, box=None if round_key else (10, 10, 60, 40), circle=(35, 25, 20) if round_key else None,
-                label="A", color=L.WHITE)
+    key = K.Key("k", kind, None, box=None if round_key else (10, 10, 60, 40), circle=(35, 25, 20) if round_key else None,
+                label="A", color=K.WHITE)
 
     def total(lit):
         p = Painter((0, 0, 70, 50), SCALE, PLAIN)
@@ -112,6 +112,21 @@ def test_every_light_of_the_opusquads_decks_is_drawn_from_its_lamp_block(opus_vi
                                  "deck_select_3_4", "load_1", *(f"pad_{i}" for i in range(1, 9)))),
         *(f"jog 1 row {i}" for i in range(4)), "jog 1 light ring"}
     view.show(1, bytes(0x42))
+    assert set(view.layers) == dark
+
+
+def test_the_opusquads_mixer_lights_are_drawn_from_the_mixer_mcus_page(opus_view):
+    view = opus_view
+    dark = set(view.layers)
+    view.show("mix", bytes(8) + bytes([2] * 13) + bytes(7) + bytes([0xFE, 0x2E] * 6))
+    names = ("ch1_cue", "ch2_cue", "ch3_cue", "ch4_cue", "beat_fx_on", "color_fx_space", "color_fx_dub_echo",
+             "color_fx_crush", "color_fx_sweep", "color_fx_noise", "color_fx_filter")
+    assert set(view.layers) - dark == {*(name + " 1" for name in names), "led 0", *("meter %d" % i for i in range(6))}
+    assert [view.meter_seg[i] for i in range(6)] == [tuple(range(11))] * 6
+    # Channel 1's level at two segments and its peak at the top.
+    view.show("mix", bytes(0x1C) + bytes([0x02, 0x28]) + bytes(10))
+    assert set(view.layers) - dark == {"meter 1"} and view.meter_seg[1] == (0, 1, 10)
+    view.show("mix", bytes(0x28))
     assert set(view.layers) == dark
 
 

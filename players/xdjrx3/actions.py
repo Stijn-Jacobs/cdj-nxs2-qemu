@@ -127,7 +127,8 @@ ACTIONS = {a.name: a for a in [
     # Its stops run CROSS FADER A, B, MIC, AUX, 1, 2, MASTER.
     FrameField("beat_fx_select", "m0x58", DECODED, 3, 0, 14,
                values=(0, 1, 3, 2, 6, 7, 5, 4, 12, 13, 15, 14, 10, 11)),
-    FrameField("beat_fx_channel", "m0x5a", DECODED, 4, 2, 7, values=(5, 6, 4, 3, 2, 1, 0)),
+    FrameField("beat_fx_channel", "m0x5a", DECODED, 4, 2, 7, values=(5, 6, 4, 3, 2, 1, 0),
+               stops=("cf_a", "cf_b", "mic", "aux", "1", "2", "master")),
 
     # The slide switches: MIC OFF/ON/TALK OVER, CROSSFADER CURVE and AUX
     # OFF/LINE/PORTABLE, in the bits of the keys' bytes that the keys leave

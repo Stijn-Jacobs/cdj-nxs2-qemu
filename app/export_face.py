@@ -9,11 +9,10 @@ names in players/):
 
   * face-<model>.json: the face's geometry in face units, each key's look,
     its keycap, its lamp and its sprites, and the lamp table, so the page
-    retypes none of them. The NXS2's comes from layout.py and leds.py, every
-    other player's from its face file (face.py);
-  * body-<model>.png: the face at rest, drawn by art.py or face_art.py exactly
-    as the app draws it (the body, the jog, the selector, the centre display,
-    the slider cap at its centre), at art.REF_SCALE pixels a unit;
+    retypes none of them;
+  * body-<model>.png: the face at rest, drawn by its art.py or face_art.py
+    exactly as the app draws it (the body, the jog, the selector, the centre
+    display, the slider cap at its centre), at art.REF_SCALE pixels a unit;
   * keys/<model>-<key>-<state>.png: each working key pressed ("down") and,
     for a key with a lamp, lit ("lit") and both ("lit_down"), placed on the
     body at the pixel position the JSON gives.
@@ -30,14 +29,13 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.append(os.path.dirname(HERE))
 
-import art as ART  # noqa: E402
 import controls as C  # noqa: E402
 import face as F  # noqa: E402
-import layout as L  # noqa: E402
+from art import REF_SCALE  # noqa: E402
 from face_art import make_face_art  # noqa: E402
-from frames import LCD_SIZE  # noqa: E402
-from relay_link import leds  # noqa: E402
+from keys import Key  # noqa: E402
 
 NXS2 = "cdj2000nxs2"
 STATES = {"down": (False, True), "lit": (True, False), "lit_down": (True, True)}
@@ -68,49 +66,29 @@ def _shape(circle, box):
     return {"box": [x0 - 2, y0 - 2, x1 + 2, y1 + 2]}
 
 
-def _nxs2_keys(looks):
-    return [dict(name=k.name, kind=k.kind, action=k.action, look=looks[k.name], keycap=k.keycap,
-                 lamp=k.lamp, color=_hex(k.color), **_shape(k.circle, k.box)) for k in L.KEYS]
+def _drawn(face):
+    """The face's keys, but for a selector's push with no look of its own:
+    the page has that one itself."""
+    return [k for k in face.keys if k.kind != "bare"]
 
 
-def _face_keys(face):
-    return [dict(name=k.name, kind=k.kind, look=C.LIVE if k.wired else C.INERT, keycap=k.keycap,
-                 lamp=k.name if k.lamp else None, **_shape(k.circle, k.rect)) for k in face.keys]
+def _key(face, k):
+    doc = dict(name=k.name, kind=k.kind, look=k.look, keycap=k.keycap,
+               lamp=(k.lamp if face.lamps else k.name) if k.lamp else None, **_shape(k.circle, k.rect))
+    if isinstance(k, Key):
+        doc.update(action=k.action, color=_hex(k.color))
+    return doc
 
 
-def face(looks, scale, sprites):
-    """The NXS2's JSON document; sprites: key name -> {state: [file, x, y]}."""
-    keys = _nxs2_keys(looks)
-    for k in keys:
-        if k["name"] in sprites:
-            k["sprites"] = sprites[k["name"]]
-    return {
-        "model": NXS2,
-        "title": "CDJ-2000NXS2",
-        "units": [L.W, L.H],
-        "scale": scale,
-        "body": body_name(NXS2),
-        "lcd": list(L.LCD),
-        "lcd_pixels": list(LCD_SIZE),
-        "jog": list(L.JOG),
-        "jog_top": L.JOG_TOP,
-        "select": list(L.SELECT),
-        "slider": list(L.SLIDER),
-        "slider_frame": list(L.SLIDER_FRAME),
-        "keys": keys,
-        "lamps": {role: list(v) for role, v in leds.LAMPS.items()},
-    }
-
-
-def face_file(model, scale, sprites):
-    """An older player's JSON document, from players/<model>/face.json."""
+def face(model, scale, sprites):
+    """The face's JSON document; sprites: key name -> {state: [file, x, y]}."""
     f = F.load(model)
-    keys = _face_keys(f)
+    keys = [_key(f, k) for k in _drawn(f)]
     for k in keys:
         if k["name"] in sprites:
             k["sprites"] = sprites[k["name"]]
     lcd = f.lcd
-    return {
+    doc = {
         "model": model,
         "title": f.title,
         "units": list(f.size),
@@ -123,8 +101,12 @@ def face_file(model, scale, sprites):
         "select": list(f.rotary) + [f.rotary_radius],
         "slider": list(f.slider[:3]),
         "keys": keys,
-        "lamps": {k.name: list(k.lamp) for k in f.keys if k.lamp},
+        "lamps": {name: list(bits) for name, bits in
+                  (f.lamps or {k.name: k.lamp for k in f.keys if k.lamp}).items()},
     }
+    if f.slider_frame:
+        doc.update(jog_top=f.platter_radius, slider_frame=list(f.slider_frame))
+    return doc
 
 
 def _paste(base, sprite):
@@ -135,14 +117,14 @@ def _paste(base, sprite):
 def _sprites(out_dir, model, art, keys):
     """Write each working key's sprites; key name -> {state: [file, x, y]}."""
     sprites = {}
-    for key, look, lamp in keys:
-        if look == C.INERT:
+    for key in keys:
+        if key.look == C.INERT:
             continue
         states = {}
         for state, (lit, down) in STATES.items():
-            if lit and not lamp:
+            if lit and not key.lamp:
                 continue
-            img, pos = art.key_sprite(key, lit, down, look)
+            img, pos = art.key_sprite(key, lit, down, key.look)
             name = f"keys/{model}-{_slug(key.name)}-{state}.png"
             img.save(os.path.join(out_dir, name))
             states[state] = [name, *pos]
@@ -153,30 +135,17 @@ def _sprites(out_dir, model, art, keys):
 def export(out_dir, model=NXS2, deck_label="DECK 1"):
     """Write one model's face into out_dir; the path of its JSON."""
     os.makedirs(os.path.join(out_dir, "keys"), exist_ok=True)
-    scale = ART.REF_SCALE
-    if model == NXS2:
-        looks = {k.name: C.look_for(k.action) for k in L.KEYS}
-        art = ART.make_art(scale, deck_label)
-        body = art.body([(k, looks[k.name]) for k in L.KEYS]).copy()
-        _paste(body, art.jog_sprite(0))
-        x, top, bottom = L.SLIDER
-        w, h = art.SLIDER_CAP
-        _paste(body, (art.slider_cap(), (round((x - w / 2 - 4) * scale),
-                                         round((top + (bottom - top) / 2 - h / 2 - 4) * scale))))
-        keys = [(k, looks[k.name], k.lamp) for k in L.KEYS]
-    else:
-        f = F.load(model)
-        art = make_face_art(scale, f, deck_label)
-        body = art.body().convert("RGBA")
-        _paste(body, art.jog_sprite(0))
-        if f.slider_off is not None:
-            _paste(body, (art.slider_cap(), art.cap_pos(0.5)))
-        keys = [(k, C.LIVE if k.wired else C.INERT, k.lamp) for k in f.keys]
+    scale = REF_SCALE
+    f = F.load(model)
+    art = make_face_art(scale, f, deck_label)
+    body = art.body().convert("RGBA")
+    _paste(body, art.jog_sprite(0))
+    if f.slider_off is not None:
+        _paste(body, (art.slider_cap(), art.cap_pos(0.5)))
     _paste(body, art.select_sprite(0, False))
     _paste(body, art.centre_sprite(False))
     body.convert("RGB").save(os.path.join(out_dir, body_name(model)))
-    sprites = _sprites(out_dir, model, art, keys)
-    doc = face(looks, scale, sprites) if model == NXS2 else face_file(model, scale, sprites)
+    doc = face(model, scale, _sprites(out_dir, model, art, _drawn(f)))
     path = os.path.join(out_dir, face_name(model))
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(doc, fh, indent=1)

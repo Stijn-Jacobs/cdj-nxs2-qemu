@@ -2,18 +2,8 @@
 """gate_cue on the CDJ-2000NXS2's MAIN 1.87: a hook on the hot cue recall that
 notes a pad pressed while the deck is paused, and a hook on the Player's pad
 pass that sends the deck back to that cue and pauses it when the pad is let go."""
-from players.cdj2000nxs2.firmware import PAD_MODES, PADS
+from players.cdj2000nxs2.firmware import CUE_ARG, PAD_MODES, PADS, PLAYER_STATE, RECALL_ENTRY
 from sigpatch import Anchor, FreeEnd, Mod
-
-# The hot cue recall 0x08435384 (r4 = the Player slot), at its entry: the
-# pushes of r11-r14, pr and macl, then the frame and the first loads. The pad
-# pass calls it from 0x08442D5C on the press edge of a pad whose slot is set.
-RECALL_ENTRY = dict(
-    sig=[0x2FB6, 0x2FC6, 0x2FD6, 0x2FE6, 0x4F22, 0x4F12, 0x7FF8, 0xD660, 0xED00, 0x6C43,
-         0x6BD3, 0x6262, 0x2228, 0x8D02, 0x6ED3],
-    start=0,
-    end=6,
-)
 
 # The CUE key's return to the main cue, 0x084337EE after its checks: a flag
 # cleared, the Player's playing flag cleared, the cue command 0x0842ADD2(slot 0,
@@ -23,7 +13,6 @@ BACK_CUE = [0xD771, 0x470B, 0x2FE2, 0x016A, 0x21E9, 0xBBD5, 0x416A, 0x046A, 0xD7
             0xE501, 0x24E9, 0x446A, 0x6672, 0x410B, 0xE400, 0x056A, 0xD76C, 0x25E9, 0x470B,
             0x456A, 0x026A, 0xD66A, 0x22E9, 0x460B, 0x426A]
 CLEAR_FLAG = (0x0844794C, Anchor(sig=BACK_CUE, index=0, literal=True))
-CUE_ARG = (0x0B058C04, Anchor(sig=BACK_CUE, index=8, literal=True))
 CUE_COMMAND = (0x0842ADD2, Anchor(sig=BACK_CUE, index=9, literal=True))
 MODE_UPDATE = (0x0843278A, Anchor(sig=BACK_CUE, index=17, literal=True))
 LOOP_TIDY = (0x0843D712, Anchor(sig=BACK_CUE, index=22, literal=True))
@@ -35,11 +24,6 @@ STOP_STATE = dict(sig=[0x2FE6, 0x4F22, 0xD15A, 0xDE5B, 0x410B, 0x0009, 0x056A, 0
                        0xDE49, 0xD158, 0x25E9])
 PLAYER_STOP = (0x084330E4, Anchor(index=0, literal=False, **STOP_STATE))
 PAUSED = (0x0B058C10, Anchor(index=3, literal=True, **STOP_STATE))
-
-# The Player state word, from its setter 0x084473F6; 0x084330E4 sets it to 7,
-# stopped at a cue.
-PLAYER_STATE = (0x0B058BFC, Anchor(sig=[0xD27D, 0x000B, 0x2242, 0xE209, 0x3423, 0x8901, 0xD27B, 0x2242],
-                                   index=0, literal=True))
 
 # The slot the gate is armed with, between the press and the release.
 ARMED = (0x081FFFF8, FreeEnd(-8))

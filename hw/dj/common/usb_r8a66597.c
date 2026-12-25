@@ -11,6 +11,8 @@
  * device (normally usb-storage for the media stick).
  *
  *   CDJ_USB_DEBUG=1      log every register access and transfer
+ *   CDJ_USB_TRACE=1      log which blocks of the stick the player reads and writes
+ *                        (a path: into that file), for scripts/dev/debug/usb_trace.py
  *   CDJ_USB_ATTACH=1     report the port occupied even with no device
  *   CDJ_USB_ATTACH_MS=n  delay before the attach interrupt (default 500, or
  *                        0 for the first arm on a usb_attach_at_boot board)
@@ -213,6 +215,40 @@ static void cdj_usb_stats(int pid, size_t len)
     }
 }
 
+/*
+ * CDJ_USB_TRACE: one line per READ(10) or WRITE(10) the player sends a storage
+ * device, taken from the command block wrapper that carries it. A file is
+ * capped at CDJ_USB_TRACE_LIMIT lines (default 200000).
+ */
+static void cdj_usb_trace(const uint8_t *buf, unsigned len)
+{
+    static bool ready;
+    static FILE *out;
+    static unsigned long left = 200000;
+    const uint8_t *cdb = buf + 15;
+
+    if (!ready) {
+        const char *e = getenv("CDJ_USB_TRACE"), *limit = getenv("CDJ_USB_TRACE_LIMIT");
+
+        ready = true;
+        if (limit && *limit) {
+            left = strtoul(limit, NULL, 10);
+        }
+        if (e && *e && strcmp(e, "0")) {
+            out = strcmp(e, "1") ? fopen(e, "w") : stderr;
+            if (!out) {
+                error_report("CDJ_USB_TRACE: cannot write %s", e);
+            }
+        }
+    }
+    if (!out || !left || len != 31 || memcmp(buf, "USBC", 4) || (cdb[0] != 0x28 && cdb[0] != 0x2a)) {
+        return;
+    }
+    left--;
+    fprintf(out, "cdj-usb %s lba=%u bytes=%u\n", cdb[0] == 0x28 ? "read" : "write", ldl_be_p(cdb + 2), ldl_le_p(buf + 8));
+    fflush(out);
+}
+
 /* Run one transaction and return the byte count, or < 0 on a device error.
  * buf may be NULL for a zero-length status-stage packet. */
 static int cdj_usb_xfer(CdjUsbState *s, int pid, unsigned epnum, uint8_t addr,
@@ -263,6 +299,9 @@ static int cdj_usb_xfer(CdjUsbState *s, int pid, unsigned epnum, uint8_t addr,
         return s->packet.status == USB_RET_NAK ? 0 : -1;
     }
     cdj_usb_stats(pid, s->packet.actual_length);
+    if (pid == USB_TOKEN_OUT) {
+        cdj_usb_trace(buf, len);
+    }
     return (int)s->packet.actual_length;
 }
 

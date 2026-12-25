@@ -50,7 +50,7 @@ does not appear here.
        wrapping the same LZSS codec for the MAIN section.
     3. Apply every requested mod for that image in one patch() call, so they
        share one placement and cannot collide.
-    4. Re-encode (lzss_encode.py) and recompute the section's own length
+    4. Re-encode (formats.lzss pack) and recompute the section's own length
        field and checksum(s) -- gui_encode.py, main_encode.py.
     5. Rewrite the manifest (only the patched sections' sizes change) and
        concatenate the sections back into a new .UPD.

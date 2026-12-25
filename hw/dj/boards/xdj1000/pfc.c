@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "xdj1000.h"
+#include "cdj_pnl_link.h"
 /*
  * The pins MAIN's boot code bit-bangs to the DSP. They sit in the pin
  * function controller's data registers, and carry the same 2-bit command and
@@ -8,7 +9,7 @@
  *   0x164 bit 1   out: command bit 0
  *   0x16C bit 0   in:  the DSP's HINT pin, active low
  *   0x12E bit 1   in:  USB power switch overcurrent, active low
- *   0x12E bit 4   in:  USB port state, low drops the stick
+ *   0x12E bit 4   in:  the USB STOP key, active low
  * Every other register keeps what is written to it.
  */
 #define PFC_BASE        0x04050000
@@ -21,12 +22,12 @@
 #define PFC_DSP_BUSY_BIT 0x01
 /* The task at 0x08CFCD04 reads this byte every 51 ticks and, when bit 1 is
  * low, posts display message 0x92 ("USB Error. Remove the device."). Bit 4
- * is sampled with a 3-count debounce at 0x08CF8B88, and while it reads low
- * the USB stack deletes the drive right after adding it, so the stick never
- * lists. Nothing pulls either bit low here: both read high. */
+ * is the USB STOP key, sampled with a 3-count debounce at 0x08CF8B88; while
+ * it reads low the USB stack deletes the drive right after adding it, so the
+ * stick never lists. */
 #define PFC_USB_STATUS  0x12E
 #define PFC_USB_OC_BIT  0x02
-#define PFC_USB_PORT_BIT 0x10
+#define PFC_USB_STOP_BIT 0x10
 
 /* The DSP samples the pins every few cycles. MAIN changes the two command
  * bits with two byte stores, bit 1 first, so a change of both at once (0 to 3
@@ -59,7 +60,10 @@ static uint64_t pfc_read(void *opaque, hwaddr off, unsigned size)
             }
         }
         if (off + i == PFC_USB_STATUS) {
-            b |= PFC_USB_OC_BIT | PFC_USB_PORT_BIT;
+            b |= PFC_USB_OC_BIT | PFC_USB_STOP_BIT;
+            if (cdj_pnl_link_pins() & CDJ_PNL_PIN_USB_STOP) {
+                b &= ~PFC_USB_STOP_BIT;
+            }
         }
         val |= (uint64_t)b << (8 * i);
     }

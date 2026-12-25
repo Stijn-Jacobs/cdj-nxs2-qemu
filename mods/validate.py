@@ -75,7 +75,7 @@ import updformat
 
 EMERGENCY_OFF = 0x10000
 MAX_SITE_BYTES = 32
-KNOWN_GUI_SITES = ('wave3', 'wave3ov', 'phrase', 'x3000trainpos')
+KNOWN_GUI_SITES = ('wave3', 'wave3ov', 'phrase', 'x3000trainpos', 'gridtick', 'gridstrip', 'gridtag', 'gridnew')
 # Byte rewrites of display code that is equally off the boot path: the detail
 # waveform message (0x37) handler runs only when MAIN sends a loaded track's
 # waveform.
@@ -553,9 +553,10 @@ def known_gui_sites(stock_img, profile):
     """Byte ranges of the display image where a mod may rewrite code: the
     routine sites patch_gui.py ships, found in the stock image by their
     instructions, and the bytes of the known rewrites.
-    All are inside pixel renderers (the centre waveform's and the overview
-    strip's), which the display task runs only when it draws a waveform, long
-    after the load table, the vector copy and the update screen are up. The
+    All but gridnew's are inside pixel renderers (the centre waveform's and the
+    overview strip's), which the display task runs only when it draws a
+    waveform, long after the load table, the vector copy and the update screen
+    are up; gridnew's is in the code that takes a loaded track's beat grid. The
     image has no call graph, so any other site cannot be shown to stay off the
     boot path."""
     image = sigpatch.Image(profile, stock_img)

@@ -6,7 +6,7 @@ inverse of gui_decode.py.
     [32-byte ASCII header]  unchanged -- a code patch does not change what
                             section or sub-version this is
     [BE32 payload length]   recomputed from the new LZSS stream
-    [LZSS stream]           lzss_encode.pack() of the (possibly patched) image
+    [LZSS stream]           formats.lzss pack() of the (possibly patched) image
     [2-byte trailer]        recomputed, see below
 
 The trailer is CRC-16/XMODEM (poly 0x1021, init 0, no reflect, no xorout)

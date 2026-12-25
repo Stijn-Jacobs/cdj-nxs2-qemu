@@ -126,6 +126,28 @@ def test_a_mod_without_steps_runs_no_functions():
     assert {"start", "load", "playhead", "sound"} <= set(spec["checks"])
 
 
+def test_the_arms_of_a_mod_in_memory_run_their_own_steps_with_its_knobs_off():
+    base = release_check.check_spec("cdj2000nxs2")
+    entry = {name: [{"name": name, "expect": ["stops"]}] for name in ("steps", "memory", "restarted")}
+    for arm, name in (("on", "steps"), ("off", "steps"), ("memory", "memory"), ("restarted", "restarted")):
+        spec = mod_regress.spec_for(base, entry, arm)
+        assert [s["name"] for s in spec["steps"]] == [name] and "memory" not in spec
+        assert mod_regress.knobs_on({}, GATE, arm)["CDJ_MAIN_GATECUE"] == ("1" if arm == "on" else "0")
+
+
+def test_a_mod_that_goes_into_memory_shows_its_effect_and_that_it_is_gone():
+    lay = Layout()
+    for mod in mods.load(lay):
+        for player in filter(None, mod.memory.split(",")):
+            spec, why = release_check.mod_spec(lay, mod, player, "memory")
+            assert spec, why
+            work = [s.get("memory") for s in spec["steps"]]
+            before, after = work.index("install"), work.index("remove")
+            never = [n for n, s in enumerate(spec["steps"]) if s.get("never")]
+            assert min(never) < before < after < max(never) and after - before > 1
+            assert release_check.mod_spec(lay, mod, player, "restarted")[0]["steps"][-1]["never"]
+
+
 def test_every_mods_check_is_valid_for_the_players_it_names():
     lay = Layout()
     for mod in mods.load(lay):

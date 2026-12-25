@@ -4,14 +4,14 @@ what the control under the mouse does.
 
 Quiet when all is well: a running deck is one grey line, and only a deck
 that is waiting or offline says so in a warmer tone. Drawn in the face's own
-type (art.py's Helvetica-style print) so the window reads as one product, at
-the display's pixel density like the rest of the window.
+type (painter.py's Helvetica-style print) so the window reads as one product,
+at the display's pixel density like the rest of the window.
 """
 
 from PIL import Image, ImageDraw
 
-import art as ART
 import gfx
+import painter as ART
 
 BG = (11, 11, 12)
 RULE = (29, 30, 33)

@@ -5,7 +5,7 @@ Every control here resolves its action in midi/cdj_actions.py, which is the
 one table of front-panel report bits, or for a player without the CDJ report
 in that player's own actions (cdj_actions.player_actions), and sends through a
 `send(datagram)` callable (the relay, for one deck's tag). The drawing and the mouse live in
-deck_view.py; this module is toolkit-free.
+face_view.py; this module is toolkit-free.
 """
 
 import math
@@ -217,6 +217,15 @@ class Level:
         if self.stops > 1:
             pos = round(pos * (self.stops - 1)) / (self.stops - 1)
         return pos
+
+    def follow(self, datagram):
+        """Stand where a controller has put this level, sending nothing.
+        Whether the datagram is this level's."""
+        pos = A.share_of(self.action, datagram, self.stops)
+        if pos is None:
+            return False
+        self.pos, self.sent = self._snap(pos), None
+        return True
 
     def nudge(self, delta):
         """Move by `delta` of the travel, or one stop in its direction."""

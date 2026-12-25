@@ -7,6 +7,25 @@
     {"name": "play away from the cue", "press": "play_pause", "expect": ["moves"], "move_px": 12},
     {"name": "pause away from the cue", "press": "play_pause", "expect": ["stops"]},
     {"name": "pad A held, then let go", "press": "hot_cue_a", "hold_s": 3, "expect": ["returns:cue"]}
+   ],
+   "memory": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"]},
+    {"name": "pad A sets a cue", "press": "hot_cue_a", "expect": ["stops"], "mark": "cue"},
+    {"name": "play away from the cue", "press": "play_pause", "expect": ["moves"], "move_px": 12},
+    {"name": "pause away from the cue", "press": "play_pause", "expect": ["stops"]},
+    {"name": "pad A held, before", "press": "hot_cue_a", "hold_s": 3, "within_s": 8, "never": true, "expect": ["returns:cue"]},
+    {"name": "pause again", "press": "play_pause", "expect": ["stops"]},
+    {"name": "mod into the memory", "memory": "install", "expect": ["stops"]},
+    {"name": "pad A held, then let go", "press": "hot_cue_a", "hold_s": 3, "expect": ["returns:cue"]},
+    {"name": "mod out of the memory", "memory": "remove", "expect": ["stops"]},
+    {"name": "pad A held, after", "press": "hot_cue_a", "hold_s": 3, "within_s": 8, "never": true, "expect": ["returns:cue"]}
+   ],
+   "restarted": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"]},
+    {"name": "pad A sets a cue", "press": "hot_cue_a", "expect": ["stops"], "mark": "cue"},
+    {"name": "play away from the cue", "press": "play_pause", "expect": ["moves"], "move_px": 12},
+    {"name": "pause away from the cue", "press": "play_pause", "expect": ["stops"]},
+    {"name": "pad A held, without the mod", "press": "hot_cue_a", "hold_s": 3, "within_s": 8, "never": true, "expect": ["returns:cue"]}
    ]
   }
  }

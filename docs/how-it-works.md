@@ -54,8 +54,8 @@ The code is shared; a player is the files that say how to build and run it.
 | `models/<id>.conf` | the player's profile: its family, update file names and checksums, launch kind (`rig`, `deck` or `vm`), which features it supports, and for a Linux player its family folder, stand-in rows and sub-MCUs. The launcher and the firmware scripts read it, so they carry nothing specific to a player. Every variable is in `models/README.md`. |
 | `players/<id>/screen.json` | what the player's screen looks like to the checks: its size, where the waveform, the time readout and the title, key and BPM are, and the box that shows it is ready |
 | `players/<id>/media.json` | what the maker says the player reads: exFAT, which rekordbox library, and per audio format the highest sampling rate. `scripts/run/stick_check.py` names the sources |
-| `players/<id>/face.json` | the drawing of the player for the virtual deck app |
-| `players/<id>/actions.py` | for a player whose panel frame is not the CDJ report: its fields as the actions MIDI controllers and the app send |
+| `players/<id>/face.json` | the drawing of the player for the virtual deck app; the CDJ-2000NXS2's is its `layout.py` and `art.py` |
+| `players/<id>/actions.py` | for a player whose panel frame is not the CDJ report: its fields as the actions MIDI controllers and the app send (`ACTIONS`). For a CDJ that reports some keys elsewhere than the NXS2: those keys (`MOVED`) |
 | `players/<id>/firmware.py` | the firmware addresses and image shapes that its mods and the launcher share |
 | `players/<id>/check.json` | what the [release check](#checking-every-player) does to this player |
 
@@ -134,7 +134,8 @@ a player has a saved start, the first run boots, loads a track and saves the
 point, and the app start restores it. `--watch REMOTE` only polls the remote's
 tags with `git ls-remote` and checks the checkout when one appears: check out
 the tag first. `--jobs N` runs N players side by side, and `--mod NAME` checks
-a player with that [mod](mods.md) switched on.
+a player with that [mod](mods.md) switched on. `--cache` runs MAIN under a
+[model of its caches](mods.md#caches).
 
 `players/<id>/check.json` is what applies to one player, any of:
 
@@ -293,7 +294,7 @@ start and says so. Run `./setup.sh --firmware <C2KNXS2.UPD>` again to rebuild it
 | `scripts/run/` | the run chain behind the launchers, the panel and monitor sockets, the controller relay and the run reports |
 | `scripts/net/` | the Pro DJ Link segment: DHCP server, capture, capture scorer, `tempo_master.py` (a tempo master player the decks can sync to), and `tap_setup.ps1` for the [TAP adapter](pro-dj-link.md#rekordbox-ableton) |
 | `scripts/dev/ghidra/` | Ghidra annotations of the CDJ-850, CDJ-350 and CDJ-400 firmware and the script that applies them to your own imports ([guide](../scripts/dev/ghidra/README.md)) |
-| `scripts/dev/debug/` | the display processor's debugging aids: `bfin_trace.py` reads `CDJ_BF531_TRACE` tracepoint files, `gui_dump.py` dumps a GUI runtime's state over the `CDJ_BF531_GDB` debugger |
+| `scripts/dev/debug/` | the display processor's debugging aids: `bfin_trace.py` reads `CDJ_BF531_TRACE` tracepoint files, `gui_dump.py` dumps a GUI runtime's state over the `CDJ_BF531_GDB` debugger. `usb_trace.py` names the files a player read from its stick, from a `CDJ_USB_TRACE` log (the SH players); `usbip_fakehost.py` plays the USB/IP host against `usbip_server.py` |
 | `midi/` | the MIDI controller bridge, controller profiles, mappings and the learn tool |
 | `app/` | the [virtual deck app](using-the-deck.md#virtual-deck): the drawn player around the emulated screen |
 | `tests/` | the offline unit tests (`python -m pytest tests -n auto`, no firmware needed) |

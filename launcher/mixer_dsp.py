@@ -28,6 +28,11 @@ The row's marks wire the MCU's pins (mcu_chips.py names the pins of a chip):
 
 The MCU's own inputs the layout names (its converter channels, its encoder's
 timer) are pins of their own, which mixer_panel.py drives.
+
+A row with dsprom=<pin> as well runs without CDJ_MIXER_DSP=1 too, as the deck
+MCUs do: its MCU and its panel, for the lamps the MCU lights itself, and no
+DSP on the link. What it makes of the DSP's words, the level meters, stays
+dark then, and the stand-in mixes.
 """
 import os
 import re
@@ -111,6 +116,11 @@ def runner_path(env):
     return next((path for path in built if os.path.isfile(path)), "")
 
 
+def wanted(row, env):
+    """Whether this start runs the DSP program behind the row's MCU."""
+    return bool(mark(row, "dsp")) and env.get("CDJ_MIXER_DSP") == "1"
+
+
 def runner_env(lay, m, env):
     """The environment of the DSP runner: `env` with the installed mixer module
     as C66X_JIT, unless the caller named one; CDJ_MIXER_DSP_PROFILE=<folder>
@@ -165,15 +175,20 @@ def chain(row, image_path, env, player, horizon="", poll_sigs=()):
     values; without them the runner knows only its built-in ones."""
     links, pins = wiring(row, player)
     own_inputs = inputs(layout(player))
-    runner = runner_path(env)
-    if not runner:
+    alone = mark(row, "dsprom") and not wanted(row, env)
+    runner = "" if alone else runner_path(env)
+    if not runner and not alone:
         say("CDJ_MIXER_DSP=1 needs c6747run, which scripts/build/build_mixer_dsp_module.sh builds "
             "(or CDJ_MIXER_DSP_RUNNER, the path of one); the stand-in mixer plays")
-        return None
+        if not mark(row, "dsprom"):
+            return None
+    if not runner:
+        links = []
+        pins.pop("ready", None)
     # A port for each DSP link, the ready line and the audio, then one for each
     # endpoint of the layout and the stand-in's controls link, which comes
     # before the keys' as it always has.
-    names = [kind for kind, _pin in links] + (["ready"] if "ready" in pins else []) + ["pcm"]
+    names = [kind for kind, _pin in links] + (["ready"] if "ready" in pins else []) + (["pcm"] if runner else [])
     names += [n for n in ENDPOINTS if n in pins and n in ("panel", "request", "faders")]
     names += ["controls"] + [n for n in ENDPOINTS if n in pins and n not in ("panel", "request", "faders")]
     names += own_inputs
@@ -184,9 +199,11 @@ def chain(row, image_path, env, player, horizon="", poll_sigs=()):
         port += 1
     client = "socket,id=%s,host=127.0.0.1,port=%d,reconnect-ms=200,nodelay=on"
     server = "socket,id=%s,host=127.0.0.1,port=%d,server=on,wait=off,nodelay=on"
-    vm_args = ["-chardev", client % ("mixaudio", ports["pcm"]), "-device", "virtserialport,chardev=mixaudio,name=cdj.audio",
-               "-chardev", server % ("mixpanel", ports["controls"]),
+    vm_args = ["-chardev", server % ("mixpanel", ports["controls"]),
                "-device", "virtserialport,chardev=mixpanel,name=cdj.mixpanel"]
+    if runner:
+        vm_args = ["-chardev", client % ("mixaudio", ports["pcm"]),
+                   "-device", "virtserialport,chardev=mixaudio,name=cdj.audio"] + vm_args
     # The MCU's DSP link and ready line; the panel MCU's SPI and request line,
     # its own keys, the rotary push and the key matrix, as the layout has them;
     # a serial port for each endpoint that is one (the fader board), the
@@ -208,6 +225,11 @@ def chain(row, image_path, env, player, horizon="", poll_sigs=()):
     for number in range(1, max(serials, default=0) + 1):
         mcu_args += ["-serial", "tcp:127.0.0.1:%d,server=on,wait=off,nodelay=on" % serials[number]
                      if number in serials else "null"]
+    panel_source = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "mixer_panel.py"),
+                    player, str(ports["controls"])] + ["%s=%d" % (n, ports[n]) for n in ENDPOINTS if n in pins]
+    panel_source += ["%s=%d" % (pin, ports[pin]) for pin in own_inputs]
+    if not runner:
+        return vm_args, mcu_args, [("mixer-panel", panel_source)]
     image = host.native(image_path)
     dsp = [runner, "-c", "1000000000000000", "-pollskip"]
     for sig in poll_sigs:
@@ -227,7 +249,4 @@ def chain(row, image_path, env, player, horizon="", poll_sigs=()):
             dsp += [option, mark(row, key)]
     if not any(LINKS[kind].image for kind, _pin in links):
         dsp.append(image)
-    panel_source = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "mixer_panel.py"),
-                    player, str(ports["controls"])] + ["%s=%d" % (n, ports[n]) for n in ENDPOINTS if n in pins]
-    panel_source += ["%s=%d" % (pin, ports[pin]) for pin in own_inputs]
     return vm_args, mcu_args, [("mixer-dsp", dsp), ("mixer-panel", panel_source)]

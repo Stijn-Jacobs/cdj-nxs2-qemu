@@ -14,7 +14,8 @@
  *   standin_alsa dsp <format> <channels of output 0> <of output 1> <row args...>
  *
  * the same with the mixer's DSP on: a frame of output 0 prints the eight
- * samples the DSP is sent, whose main out stays silent.
+ * samples the DSP is sent, once they have gathered to a write or stdin ends;
+ * its main out stays silent.
  *
  *   standin_alsa card <blocks>
  *
@@ -45,6 +46,7 @@
  * opens both names and prints what snd_pcm_link of the two returns.
  */
 #include "../../linux/standin/kinds/alsa.c"
+#include "../../linux/standin/kinds/alsa_side.c"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -388,6 +390,10 @@ int main(int argc, char **argv)
         putchar(' ');
         print(out + tap_bytes);
         putchar('\n');
+    }
+    if (dsp_mode) {
+        dsp_flush();
+        dsp_print(port[1]);
     }
     return 0;
 }

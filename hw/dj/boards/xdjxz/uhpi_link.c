@@ -18,6 +18,14 @@
  * the runner reported, with this side's own writes applied at once; only
  * HPID reads wait for the runner, with the BQL let go, so the main loop
  * keeps delivering the chardev.
+ *
+ * Each wait is a round trip to an interpreted DSP, and the firmware reads
+ * its 256-byte blocks a word at a time, so a runner that speaks version 2
+ * offers the rest of the block with the first read, and the reads after it
+ * are served here, from the words as they were when that read was applied.
+ * They are dropped before this side sends anything else, so a write by the
+ * MCU is never read back stale; the DSP's own stores to the block are
+ * excluded by the firmware's handshake (see soc_uhpi.h).
  */
 #include "sh7269.h"
 #include "chardev/char.h"
@@ -35,6 +43,11 @@
 
 enum { HCNTL_HPIC, HCNTL_HPIA, HCNTL_HPID_INC, HCNTL_HPID };
 enum { REC_CYCLE, REC_PIN };
+enum { PIN_VERSION = 1, PIN_SETTLE };
+
+#define HPI_VERSION         2
+/* The runner offers at most 63 words after a read: two half-words each. */
+#define RA_HALVES           126
 
 struct UhpiLink {
     MemoryRegion iomem, alias;
@@ -50,6 +63,14 @@ struct UhpiLink {
     uint16_t replies[2];
     unsigned nreplies;
     unsigned timeouts;
+    /* The words offered after the last read of an autoincrementing HPID */
+    bool ra_ok;                 /* the runner speaks version 2 */
+    bool ra_live;               /* ra_halves may serve reads */
+    uint8_t ra_tag;             /* the read they follow */
+    int ra_n;                   /* half-words announced, -1 until then */
+    unsigned ra_got, ra_pos;
+    unsigned ra_served;         /* words served from them */
+    uint16_t ra_halves[RA_HALVES];
 };
 
 static void link_send(UhpiLink *s, uint8_t b0, uint8_t b1, uint8_t b2,
@@ -66,6 +87,22 @@ static void link_cycle_write(UhpiLink *s, unsigned hcntl, unsigned hhwil,
                              uint16_t data)
 {
     link_send(s, hcntl << 5 | hhwil << 4 | REC_CYCLE, data, data >> 8, 0);
+}
+
+/* Stops serving offered words, and tells the runner how many were served so
+ * its HPIA is where the MCU's would be. Before anything else goes to it. */
+static void link_ra_settle(UhpiLink *s)
+{
+    unsigned served;
+
+    qemu_mutex_lock(&s->lock);
+    s->ra_live = false;
+    served = s->ra_served;
+    s->ra_served = 0;
+    qemu_mutex_unlock(&s->lock);
+    if (served) {
+        link_send(s, REC_PIN, PIN_SETTLE, s->ra_tag, served);
+    }
 }
 
 /* The HPIC rules the runner applies, so a write reads back at once. */
@@ -89,6 +126,42 @@ static uint32_t link_read_word(UhpiLink *s, unsigned hcntl)
 
     if (!s->open) {
         return v;
+    }
+    if (hcntl != HCNTL_HPID_INC || !s->ra_ok) {
+        link_ra_settle(s);
+    } else {
+        qemu_mutex_lock(&s->lock);
+        if (s->ra_live) {
+            if (had_bql) {
+                bql_unlock();
+            }
+            while (s->ra_live && s->ra_pos + 2 > s->ra_got &&
+                   (s->ra_n < 0 || s->ra_pos < s->ra_n) &&
+                   qemu_clock_get_ms(QEMU_CLOCK_REALTIME) < deadline) {
+                qemu_cond_timedwait(&s->reply, &s->lock, 100);
+            }
+            if (had_bql) {
+                qemu_mutex_unlock(&s->lock);
+                bql_lock();
+                qemu_mutex_lock(&s->lock);
+            }
+        }
+        if (s->ra_live && s->ra_pos + 2 <= s->ra_got) {
+            v = (uint32_t)s->ra_halves[s->ra_pos] << 16 |
+                s->ra_halves[s->ra_pos + 1];
+            s->ra_pos += 2;
+            s->ra_served++;
+            qemu_mutex_unlock(&s->lock);
+            return v;
+        }
+        qemu_mutex_unlock(&s->lock);
+        link_ra_settle(s);
+        qemu_mutex_lock(&s->lock);
+        s->ra_tag = s->tag + 1;
+        s->ra_live = true;
+        s->ra_n = -1;
+        s->ra_got = s->ra_pos = 0;
+        qemu_mutex_unlock(&s->lock);
     }
     qemu_mutex_lock(&s->lock);
     s->nreplies = 0;
@@ -139,6 +212,7 @@ static void uhpi_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
     UhpiLink *s = opaque;
     unsigned hcntl = (off >> 2 & 1) << 1 | (off >> 3 & 1);
 
+    link_ra_settle(s);
     if (size == 4) {
         if (hcntl == HCNTL_HPIC) {
             link_hpic_write(s, val);
@@ -175,6 +249,31 @@ static void link_record(UhpiLink *s, const uint8_t *r)
         break;
     case 'C':
         s->hpic = (data & ~HPIC_HOST_BITS) | (s->hpic & HPIC_HOST_BITS);
+        /* the DSP touched its HPIC: whatever was offered may be out of date */
+        qemu_mutex_lock(&s->lock);
+        s->ra_live = false;
+        qemu_mutex_unlock(&s->lock);
+        break;
+    case 'P':
+        qemu_mutex_lock(&s->lock);
+        s->ra_live = false;
+        qemu_mutex_unlock(&s->lock);
+        break;
+    case 'V':
+        s->ra_ok = data >= HPI_VERSION;
+        break;
+    case 'N':
+    case 'A':
+        qemu_mutex_lock(&s->lock);
+        if (s->ra_live && r[1] == s->ra_tag) {
+            if (r[0] == 'N') {
+                s->ra_n = data <= RA_HALVES ? data : 0;
+            } else if (s->ra_got < RA_HALVES) {
+                s->ra_halves[s->ra_got++] = data;
+            }
+            qemu_cond_signal(&s->reply);
+        }
+        qemu_mutex_unlock(&s->lock);
         break;
     }
 }
@@ -194,6 +293,7 @@ static void link_receive(void *opaque, const uint8_t *buf, int size)
             if (buf[i] == "HPI1"[4 - s->hello_left] && !--s->hello_left) {
                 s->open = true;
                 info_report("uhpi: the D810's host port is connected");
+                link_send(s, REC_PIN, PIN_VERSION, HPI_VERSION, 0);
             }
             continue;
         }
@@ -215,6 +315,9 @@ static void link_event(void *opaque, QEMUChrEvent event)
         qemu_chr_fe_write_all(&s->chr, (const uint8_t *)"HPI1", 4);
     } else if (event == CHR_EVENT_CLOSED) {
         s->open = false;
+        s->ra_ok = false;
+        s->ra_live = false;
+        s->ra_served = 0;
     }
 }
 

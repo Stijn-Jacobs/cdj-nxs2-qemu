@@ -26,6 +26,13 @@ write what each one did to a folder: a JSON file and a short table.
                      met, the control a step has to fail on
     --mod-off        with --mod: the same steps on the stock player (the mod's
                      knobs at their off value), the control a step has to fail on
+    --install memory with --mod: put the mod into the running player's memory
+                     over its USB port instead of patching its firmware, on
+                     the mod's "memory" steps, then start the player once
+                     more on its "restarted" steps
+    --cache          run MAIN under the model of its CPU's caches
+                     (scripts/cache/) and fail where the real chip would have
+                     read other bytes than the emulator; several times slower
     --watch REMOTE   poll REMOTE's tags (git ls-remote) and check the
                      checkout whenever a new one appears; --every S (default
                      600), --pattern GLOB (default 'v*')
@@ -74,7 +81,7 @@ import time
 import traceback
 
 from . import app_check as cdj_app_check
-from . import chain, host, mod_regress, mods, probe, sample_stick, screen, setup
+from . import cache_check, chain, host, mod_regress, mods, probe, sample_stick, screen, setup
 from . import model as cdj_model
 from .layout import Layout
 
@@ -95,9 +102,12 @@ DEFAULT_SPEC = {
     "app_alive_s": 30,
     "app_within_s": 900,
     # The functions: "steps" in order, each {"name", a control ("press" an
-    # action of midi/cdj_actions.py or a list of them, "slide" the tempo
+    # action of midi/cdj_actions.py or a list of them, "hold" one down until a later step's "release", "slide" the tempo
     # slider 0..1, "tap" [x, y] or a list of those, "jog" the platter at that many times nominal speed, negative
-    # back, for jog_s seconds) or none (the step waits for its conditions), "expect"
+    # back, for jog_s seconds, with "touch" a hand on its top, "needle" the needle search strip at 0..1,
+    # "level" an analogue knob as [its report byte "0xOFF", 0-255],
+    # "stick" the USB stick pulled ("out") or put back ("in"), "load" that row of its track list loaded again)
+    # or none (the step waits for its conditions), "expect"
     # [conditions of probe.condition], optionally "deck" (a Linux player's 2,
     # whose key it is) and "mark"
     # (save the look it passed on under that name) and its own step knobs}.
@@ -163,6 +173,10 @@ def check_spec(model_id):
     return spec
 
 
+# What a step works of the deck, one at most (probe.actor).
+CONTROLS = ("press", "slide", "tap", "jog", "needle", "hold", "release", "level", "stick", "load")
+
+
 def check_steps(path, spec):
     """ValueError naming the first step that cannot be run as written."""
     for action, bit in spec["key_bits"].items():
@@ -173,11 +187,14 @@ def check_steps(path, spec):
     marks = set()
     for i, step in enumerate(spec["steps"]):
         where = "%s: step %d (%s)" % (path, i + 1, step.get("name", "no name"))
-        controls = [k for k in ("press", "slide", "tap", "jog") if k in step]
-        unknown = set(step) - {"name", "press", "slide", "tap", "jog", "deck", "expect", "mark"} - set(probe.STEP_DEFAULTS)
+        controls = [k for k in CONTROLS if k in step]
+        if step.get("memory", "install") not in ("install", "remove") or ("memory" in step and controls):
+            raise ValueError("%s: \"memory\" is install or remove, and the step's only control" % where)
+        unknown = (set(step) - {"name", "touch", "memory", "deck", "expect", "mark"} - set(CONTROLS)
+                   - set(probe.STEP_DEFAULTS))
         if "name" not in step or len(controls) > 1 or not step.get("expect") or unknown:
-            raise ValueError("%s: needs a name, at most one of press/slide/tap and an expect list%s" % (
-                where, "; unknown key %s" % ", ".join(sorted(unknown)) if unknown else ""))
+            raise ValueError("%s: needs a name, at most one of %s and an expect list%s" % (
+                where, "/".join(CONTROLS), "; unknown key %s" % ", ".join(sorted(unknown)) if unknown else ""))
         for cond in step["expect"]:
             kind, _, arg = cond.partition(":")
             region, _, mark = arg.partition("@")
@@ -214,6 +231,8 @@ def judge(run, spec):
     loaded = bool(run.get("loaded"))
     cells["start"] = ("pass", "") if run.get("screen_up") else (
         "FAIL", "no screen" + (": " + run["no_screen"] if run.get("no_screen") else ""))
+    if run.get("mcu_stopped"):
+        cells["start"] = ("FAIL", run["mcu_stopped"])
     errors = error_codes(run.get("errors") or [])
     if not loaded:
         cells["load"] = ("FAIL", run.get("load_error") or run.get("note") or "the player view never came up")
@@ -245,6 +264,15 @@ def judge(run, spec):
     else:
         cells["sound"] = ("FAIL", "rms %.0f (needs %g), speed %.2f (needs %g)" % (
             heard["rms"], spec["min_rms"], heard["speed"], spec["min_speed"]))
+    dsp = (heard or {}).get("dsp")
+    if dsp and "error" not in dsp:
+        # What the DSP sent the DAC, in the machine's own time: its level and how much of it, from the
+        # first sound on, is not silence. The host's speed does not reach it, so it is held to both
+        # bounds where the host's WAV cannot be held to a speed.
+        result, detail = cells["sound"]
+        if dsp["rms"] < spec["min_rms"] or dsp["speed"] < spec["min_speed"]:
+            result = "FAIL"
+        cells["sound"] = (result, "%s; DSP output rms %.0f, unbroken %.2f" % (detail, dsp["rms"], dsp["speed"]))
     cells["functions"] = judge_functions(run, spec)
     return cells
 
@@ -433,23 +461,29 @@ def ci_players(only=()):
     return out
 
 
-def mod_spec(lay, mod, model_id):
-    """(spec, why): the player's spec for a run with `mod` on, or None and
-    why the mod is not checked on that player."""
+def mod_spec(lay, mod, model_id, arm="on"):
+    """(spec, why): the player's spec for a run with `mod` (arm: see
+    check_player), or None and why the mod is not checked on that player."""
     check = mod_regress.mod_check(lay, mod)
     if model_id not in check["players"]:
         return None, "%s is not checked on this player (mods/%s/check.json)" % (mod.key, mod.key)
-    spec = mod_regress.spec_for(check_spec(model_id), check["players"][model_id])
+    entry = check["players"][model_id]
+    if arm in mod_regress.MEMORY_ARMS and arm not in entry:
+        return None, "no \"%s\" steps for this player (mods/%s/check.json)" % (arm, mod.key)
+    spec = mod_regress.spec_for(check_spec(model_id), entry, arm)
+    spec["mod"] = mod.key
     check_steps("mods/%s/check.json (%s)" % (mod.key, model_id), spec)
     return spec, ""
 
 
-def check_player(lay, m, img, out, wanted, keep, tag, frames=0, mod=None, arm="on"):
+def check_player(lay, m, img, out, wanted, keep, tag, frames=0, mod=None, arm="on", cache=False):
     """One player's row: the probe's run for start, load, playhead and sound,
     then the app. `wanted` is the set of checks asked for. With `mod` (a
-    mods.Mod) the run has the mod's knobs on (arm "off": off) and the mod's steps."""
+    mods.Mod) the run has the mod's knobs on (arm "off": off) and the mod's steps; the
+    arms "memory" and "restarted" have them off, and the steps of that name.
+    With `cache` MAIN runs under the model of its caches, a check of its own."""
     if mod:
-        spec, why = mod_spec(lay, mod, m.id)
+        spec, why = mod_spec(lay, mod, m.id, arm)
         if spec is None:
             return {"player": m.id, "title": m.title, "cells": {}, "result": "skip", "fault": why, "load_before": "?"}
         # The probe's runs start from this process's environment.
@@ -471,6 +505,13 @@ def check_player(lay, m, img, out, wanted, keep, tag, frames=0, mod=None, arm="o
     t0 = time.time()
     rundir = os.path.join(out, m.id)
     os.makedirs(rundir, exist_ok=True)
+    cache_report = os.path.join(rundir, tag + "-cache.txt")
+    if cache:
+        why = cache_check.unavailable(lay, m)
+        if why:
+            return dict(row, result="skip", fault=why)
+        spec = cache_check.slow(spec)
+        os.environ.update(cache_check.knobs(lay, m, cache_report))
     probed = [c for c in mine if c != "app"]
     ok, why = probe.can_probe(m, samples=True)
     if ok and probe.is_sampler(m):
@@ -497,9 +538,12 @@ def check_player(lay, m, img, out, wanted, keep, tag, frames=0, mod=None, arm="o
         row["errors"] = error_codes(run.get("errors", []))
         if mod:
             row["mod"] = mod.key
+            row["arm"] = arm
             left_out = mod_regress.patch_failures(rundir)
             if left_out:
                 row["cells"]["mod"] = ("FAIL", "; ".join(left_out))
+        if cache:
+            row["cells"]["cache"] = cache_check.judge(cache_report)
         row["functions"] = run.get("functions")
         row["functions_s"] = run.get("functions_s")
         if app_run:
@@ -571,6 +615,7 @@ def table(commit, rows):
     steps += ["%s app (up in %s s): %s" % (r["player"], r.get("app_start_s"), ", ".join(
         "%s %s%s" % (s["step"], s["result"], " %g s" % s["s"] if s["result"] != "not run" else "")
         for s in r["app"])) for r in rows if r.get("app")]
+    steps += ["%s cache: %s, %s" % ((r["player"],) + tuple(r["cells"]["cache"])) for r in rows if "cache" in r["cells"]]
     return "\n".join([fmt(head)] + [fmt(x) for x in lines] + ([""] + steps if steps else []))
 
 
@@ -641,17 +686,19 @@ def players(only):
     return out
 
 
-def run_all(lay, ids, img, out, wanted, keep, jobs, strict, frames=0, mod=None, arm="on"):
+def run_all(lay, ids, img, out, wanted, keep, jobs, strict, frames=0, mod=None, arms=("on",), cache=False):
     commit = tree_commit(lay)
     stem = probe.run_stem("rc")
     rows = []
     lock = threading.Lock()
 
-    def one(i, model_id):
+    todo = [(model_id, arm) for model_id in ids for arm in arms]
+
+    def one(i, model_id, arm):
         m = cdj_model.load(model_id)
-        chain.err("[release-check] %s (%d of %d)" % (m.id, i + 1, len(ids)))
+        chain.err("[release-check] %s (%d of %d)" % (m.id, i + 1, len(todo)))
         try:
-            row = check_player(lay, m, img, out, wanted, keep, "%s%02d" % (stem, i), frames, mod, arm)
+            row = check_player(lay, m, img, out, wanted, keep, "%s%02d" % (stem, i), frames, mod, arm, cache)
         except Exception as e:     # one player's failure must not hide the others
             os.makedirs(os.path.join(out, m.id), exist_ok=True)
             with open(os.path.join(out, m.id, "error.txt"), "w", encoding="utf-8") as f:
@@ -663,12 +710,12 @@ def run_all(lay, ids, img, out, wanted, keep, jobs, strict, frames=0, mod=None, 
         return row
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
-        list(pool.map(lambda a: one(*a), enumerate(ids)))
+        list(pool.map(lambda a: one(a[0], *a[1]), enumerate(todo)))
     rows.sort(key=lambda r: ids.index(r["player"]))
     result = {"commit": commit, "when": datetime.datetime.now().isoformat(timespec="seconds"),
               "host": {"system": sys.platform, "load": host_load()}, "rows": rows}
     if mod:
-        result["mod"] = mod.key if arm == "on" else "%s (off)" % mod.key
+        result["mod"] = mod.key if arms == ("on",) else "%s (%s)" % (mod.key, ", ".join(arms))
     with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
         json.dump(result, f, indent=1)
     text = table(commit, rows)
@@ -722,6 +769,8 @@ def main(argv):
     ap.add_argument("--mod", default="")
     ap.add_argument("--without", default="")
     ap.add_argument("--mod-off", action="store_true")
+    ap.add_argument("--install", choices=("update", "memory"), default="update")
+    ap.add_argument("--cache", action="store_true")
     ap.add_argument("--watch", metavar="REMOTE")
     ap.add_argument("--every", type=int, default=600)
     ap.add_argument("--pattern", default="v*")
@@ -748,6 +797,13 @@ def main(argv):
         if not found:
             raise SystemExit("no mod %r (known: %s)" % (a.mod, ", ".join(m.key for m in mods.load(lay))))
         mod = found[0]
+    if a.install == "memory" and (not mod or a.mod_off or a.jobs > 1):
+        raise SystemExit("--install memory goes with --mod, one player at a time, and not with --mod-off")
+    if a.cache:
+        if a.jobs > 1:
+            raise SystemExit("--cache goes one player at a time")
+        probe.SLACK_S *= cache_check.SLOWER
+    arms = mod_regress.MEMORY_ARMS if a.install == "memory" else ("off",) if a.mod_off else ("on",)
     ids = players({p for p in a.only.split(",") if p})
     others = running_qemus()
     if others and not a.allow_others:
@@ -764,7 +820,7 @@ def main(argv):
         os.makedirs(scratch, exist_ok=True)
         try:
             img = probe.stick_image(stick, scratch)
-            rc = run_all(lay, ids, img, out, wanted, a.keep, a.jobs, a.strict, a.frames, mod, "off" if a.mod_off else "on")
+            rc = run_all(lay, ids, img, out, wanted, a.keep, a.jobs, a.strict, a.frames, mod, arms, a.cache)
         finally:
             # The image built from a folder is this run's own; setup's image is not copied.
             shutil.rmtree(scratch, ignore_errors=True)

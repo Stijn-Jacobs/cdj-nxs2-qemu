@@ -1,0 +1,11 @@
+{
+ "players": {
+  "cdj2000nxs2": {
+   "regions": {"markers": [100, 428, 700, 441]},
+   "steps": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"]},
+    {"name": "phrase bands under the overview", "expect": ["shows:markers=003cff", "shows:markers=002dbf"]}
+   ]
+  }
+ }
+}

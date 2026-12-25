@@ -98,7 +98,8 @@ ACTIONS = {a.name: a for a in [
     # counted from their clockwise end: ROLL and MASTER read 0, DELAY 7 and
     # channel 1 5.
     *frame_bits("m0x5a", [("beat_fx_beat_up", CONFIRMED), ("beat_fx_beat_down", CONFIRMED)]),
-    FrameField("beat_fx_channel", "m0x5a", _D, 4, 2, 6, values=(5, 4, 3, 2, 1, 0)),
+    FrameField("beat_fx_channel", "m0x5a", _D, 4, 2, 6, values=(5, 4, 3, 2, 1, 0),
+               stops=("1", "2", "mic", "cf_1", "cf_2", "master")),
     FrameField("beat_fx_select", "m0x5a", _D, 7, 5, 8, values=(7, 6, 5, 4, 3, 2, 1, 0)),
     # The channel CUE keys (code 0x5014 for channel 1 and 2), BEAT EFFECTS
     # ON/OFF and TAP; the MIC OFF/ON/TALK OVER lever (0x803) and the

@@ -9,25 +9,29 @@ import os
 
 from PIL import Image, ImageDraw
 
-import art as ART
-import layout as L
-from art import Painter
-from face_art import ConsoleArt, _colour
+import keys as K
+import painter as ART
+from art import Art, _stored
+from console_art import ConsoleArt
+from face_art import _colour
+from painter import Painter
 
 
 class DeckArt(ConsoleArt):
+    KNOB_REST = 128
+
     def __init__(self, scale, face, deck_label):
         self.jog, self.tempo, self.selector = face.look.controls
         super().__init__(scale, face.look, {c.name: "live" for c in face.look.controls})
         self.deck, self.deck_label = face, deck_label
         self.keys = {k.name: self._layout_key(k) for k in face.keys}
 
-    def body(self, keys_rest=None):
+    def body(self):
         h = hashlib.sha1(repr((self.scale, self.deck, self.deck_label)).encode())
-        for name in ("deck_art.py", "face_art.py"):
+        for name in ("deck_art.py", "console_art.py", "face_art.py", "finish_art.py"):
             with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), "rb") as fh:
                 h.update(fh.read())
-        return ART._stored("deck-" + h.hexdigest()[:16], self._body)
+        return _stored("deck-" + h.hexdigest()[:16], self._body)
 
     def _body(self):
         deck = self.deck
@@ -195,8 +199,8 @@ class DeckArt(ConsoleArt):
         self._k_big(p, key, lit, down, shade=92, ink=ART.PRINT)
 
     def _k_latch(self, p, key, lit, down):
-        """A slide switch nothing reads, at its left stop."""
-        self._k_slide(p, dataclasses.replace(key, thumb=(0, 2)), lit, down)
+        """A slide switch, at its left stop until it is flipped."""
+        self._k_slide(p, dataclasses.replace(key, thumb=(int(down), 2)), lit, down)
 
     def _k_eject(self, p, key, lit, down):
         """DISC EJECT: a dark cap in a bevelled dish, its icon lit."""
@@ -280,10 +284,10 @@ class DeckArt(ConsoleArt):
         p.text((x0 + x1) / 2, (y0 + y1) / 2, key.label, key.font, ART.PRINT, bold=True)
 
     def _k_chrome(self, p, key, lit, down):
-        self._k_seek(p, key, lit, down, ink=L.AMBER)
+        self._k_seek(p, key, lit, down, ink=K.AMBER)
 
     def _knob(self, p, style, cx, cy, r):
-        """A small dial nothing reads, at twelve o'clock."""
+        """A small dial at twelve o'clock."""
         for i in range(11):
             a = math.radians(135 + i * 27)
             if style == "vinyl":
@@ -295,15 +299,31 @@ class DeckArt(ConsoleArt):
                 a = math.radians(deg)
                 p.line([(cx + rr * math.cos(a), cy + rr * math.sin(a)) for rr in (r + 3, r + 9)], self.ink, 1.2)
         p.circle(cx + 1, cy + 2, r + 1, fill=(0, 0, 0, 150))
+        self._knob_rim(p, cx, cy, r)
+        if style == "vinyl":
+            self._vinyl_cap(p, cx, cy, r, self.KNOB_REST)
+        else:
+            p.chrome(cx, cy, r * 0.84, tint=(-116, -116, -115), lobes=2, spin=20)
+            p.line([(cx, cy - r * 0.2), (cx, cy - r * 0.84)], ART.PRINT, 2.6)
+
+    def _knob_rim(self, p, cx, cy, r):
         p.circle(cx, cy, r, fill=(14, 14, 15))
         for i in range(30):
             a = math.radians(i * 12)
             p.line([(cx + rr * math.cos(a), cy + rr * math.sin(a)) for rr in (r * 0.86, r)], (52, 52, 54), 1)
-        if style == "vinyl":
-            p.gradient((cx - r * 0.84, cy - r * 0.84, cx + r * 0.84, cy + r * 0.84), (70, 70, 72), (50, 50, 52), ellipse=True)
-        else:
-            p.chrome(cx, cy, r * 0.84, tint=(-116, -116, -115), lobes=2, spin=20)
-        p.line([(cx, cy - r * 0.2), (cx, cy - r * 0.84)], ART.PRINT, 2.6)
+
+    def _vinyl_cap(self, p, cx, cy, r, value):
+        p.gradient((cx - r * 0.84, cy - r * 0.84, cx + r * 0.84, cy + r * 0.84), (70, 70, 72), (50, 50, 52), ellipse=True)
+        # 270 degrees of travel round the scale's ticks, KNOB_REST at the top.
+        a = math.radians((value - self.KNOB_REST) * 270 / 255)
+        p.line([(cx + rr * math.sin(a), cy - rr * math.cos(a)) for rr in (r * 0.2, r * 0.84)], ART.PRINT, 2.6)
+
+    def level_sprite(self, key, value):
+        cx, cy, r = key.circle
+        p = ART.Painter((cx - r, cy - r, cx + r, cy + r), self.scale)
+        self._knob_rim(p, cx, cy, r)
+        self._vinyl_cap(p, cx, cy, r, value)
+        return p.finish(), p.px
 
     # -- what moves ---------------------------------------------------------------
 
@@ -357,7 +377,7 @@ class DeckArt(ConsoleArt):
         return self._in_hub(self._disc().jog_display_sprite(display)[0])
 
     def _disc(self):
-        return self._nxs2(self.jog.at[2] * self.jog.screen, ART.Art.CENTRE_R[1])
+        return self._nxs2(self.jog.at[2] * self.jog.screen, Art.CENTRE_R[1])
 
     def _in_hub(self, disc):
         half = self.jog.at[2] * self.jog.hub * self.scale

@@ -45,6 +45,8 @@ A, B, ... in list order (at most 8). key is rekordbox's Tonality ("Am",
 constant rate in kbit/s (default 320; one of LAME's: 32, 40, 48, 56, 64, 80,
 96, 112, 128, 160, 192, 224, 256 or 320), and --bitrate overrides it. A
 lower rate makes a smaller stick: 128 takes 40% of the space of 320.
+format is "mp3" (default), "wav" or "flac", and bits 16 (default) or, for a
+FLAC track, 24. rate is the sample rate, 44100 (default) or 48000.
 
 Result: <out>/audio/ (the tracks), <out>/collection.xml, <out>/device/ (the
 export), <out>/summary.txt (every bar and cue position in seconds) and the
@@ -56,7 +58,7 @@ An --out folder that is not empty and holds no collection.xml or summary.txt
 of an earlier run is refused, since its audio/ and device/ are replaced;
 --force uses it anyway.
 
-The tracks are MP3, and LAME puts about 25 ms of padding before the first
+The tracks are MP3 unless the spec says otherwise, and LAME puts about 25 ms of padding before the first
 sample: a deck that does not skip it plays the whole grid that much late.
 
 Needs ffmpeg with libmp3lame, pyfatfs in this Python (requirements.txt), and
@@ -155,6 +157,16 @@ def check_spec(spec):
              "first_downbeat": _number(track, "first_downbeat", 0),
              "key": str(track.get("key", "")),
              "bitrate": bitrate}
+        fmt = track.get("format", "mp3")
+        if fmt not in ("mp3", "wav", "flac"):
+            raise SpecError("%s: format must be mp3, wav or flac, not %r" % (t["title"], fmt))
+        t["format"] = fmt
+        t["rate"] = track.get("rate", RATE)
+        if t["rate"] not in (44100, 48000):
+            raise SpecError("%s: rate must be 44100 or 48000, not %r" % (t["title"], t["rate"]))
+        t["bits"] = track.get("bits", 16)
+        if t["bits"] not in (16, 24) or (t["bits"] == 24 and fmt != "flac"):
+            raise SpecError("%s: bits must be 16, or 24 for a FLAC track" % t["title"])
         if "rating" in track:
             rating = track["rating"]
             if isinstance(rating, bool) or not isinstance(rating, int) or not 0 <= rating <= 5:
@@ -166,7 +178,7 @@ def check_spec(spec):
             raise SpecError("%s: bars must be a whole number from 1 up, not %r" % (t["title"], bars))
         t["bars"] = bars
         if "tone" in track:
-            t["tone"] = _number(track, "tone", 20, RATE / 2)
+            t["tone"] = _number(track, "tone", 20, t["rate"] / 2)
         for kind in ("memory_cues", "hot_cues"):
             entries = track.get(kind, [])
             if not isinstance(entries, list):
@@ -219,13 +231,17 @@ def ffmpeg_argv(track, path, length=None):
     --tracks too (title, and the BPM tag collection_xml.py reads)."""
     expr = audio_expr(track)
     length = track_length(track) if length is None else length
-    codec = (["-c:a", "pcm_s16le"] if path.lower().endswith(".wav")
-             else ["-c:a", "libmp3lame", "-b:a", "%dk" % track.get("bitrate", MP3_BITRATES[-1])])
+    if path.lower().endswith(".wav"):
+        codec = ["-c:a", "pcm_s16le"]
+    elif path.lower().endswith(".flac"):
+        codec = ["-c:a", "flac", "-sample_fmt", "s32" if track.get("bits") == 24 else "s16"]
+    else:
+        codec = ["-c:a", "libmp3lame", "-b:a", "%dk" % track.get("bitrate", MP3_BITRATES[-1])]
     meta = {"title": track["title"], "artist": ARTIST, "album": ALBUM, "TBPM": "%g" % track["bpm"]}
     if track.get("key"):
         meta["TKEY"] = track["key"]
     argv = ["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi",
-            "-i", "aevalsrc=exprs='%s|%s':s=%d:d=%.3f" % (expr, expr, RATE, length)] + codec
+            "-i", "aevalsrc=exprs='%s|%s':s=%d:d=%.3f" % (expr, expr, track.get("rate", RATE), length)] + codec
     for k, v in meta.items():
         argv += ["-metadata", "%s=%s" % (k, v)]
     return argv + [path]
@@ -243,11 +259,11 @@ def run(argv, what):
     return True
 
 
-def file_name(number, title):
+def file_name(number, title, fmt="mp3"):
     """The track's file: numbered in spec order, with what a FAT stick or
     a path cannot hold in a name replaced."""
     safe = "".join("_" if c in '\\/:*?"<>|' or ord(c) < 32 else c for c in title).strip(" .")
-    return "%02d %s.mp3" % (number, safe or "track")
+    return "%02d %s.%s" % (number, safe or "track", fmt)
 
 
 def have_ffmpeg():
@@ -264,7 +280,8 @@ def collection(spec, paths):
     for i, (track, path) in enumerate(zip(spec["tracks"], paths), start=1):
         tags = {"title": track["title"], "artist": ARTIST, "album": ALBUM, "genre": "Test",
                 "bpm": track["bpm"], "duration": int(track_length(track)),
-                "bitrate": track["bitrate"] if path.lower().endswith(".mp3") else 1411, "sample_rate": RATE}
+                "bitrate": track["bitrate"] if path.lower().endswith(".mp3") else track["rate"] * 32 // 1000,
+                "sample_rate": track["rate"]}
         entries.append(collection_xml.track_xml(
             i, path, tags, None, [], tempo=(track["bpm"], track["first_downbeat"]),
             key=track["key"], marks=marks(track), rating=track.get("rating")))
@@ -360,7 +377,7 @@ def main(argv=None):
         os.makedirs(d)
     paths = []
     for i, track in enumerate(spec["tracks"], start=1):
-        path = os.path.join(audio_dir, file_name(i, track["title"]))
+        path = os.path.join(audio_dir, file_name(i, track["title"], track.get("format", "mp3")))
         print("rendering %s (%.0f s)" % (os.path.basename(path), track_length(track)), flush=True)
         if not render_audio(track, path):
             return 1

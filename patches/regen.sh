@@ -23,6 +23,7 @@ echo "regenerating against $BASE"
 # vendored blobs and, on some checkouts, thousands of spurious changes.
 FILES=(
     accel/tcg/cpu-exec.c
+    accel/tcg/icount-common.c
     accel/tcg/tcg-accel-ops-icount.c
     accel/tcg/tcg-accel-ops-rr.c
     accel/tcg/cputlb.c
@@ -30,6 +31,7 @@ FILES=(
     accel/tcg/tb-jmp-cache.h
     accel/tcg/tb-maint.c
     audio/coreaudio.m
+    audio/sdlaudio.c
     chardev/char-win-stdio.c
     configure
     fpu/softfloat.c
@@ -41,6 +43,7 @@ FILES=(
     hw/sh4/meson.build
     hw/timer/sh_timer.c
     include/accel/tcg/getpc.h
+    include/exec/icount.h
     include/hw/audio/virtio-snd.h
     include/hw/sh4/sh_intc.h
     include/qemu/event_notifier.h
@@ -52,6 +55,7 @@ FILES=(
     meson_options.txt
     migration/file.c
     net/socket.c
+    qapi/audio.json
     scripts/meson-buildoptions.sh
     scripts/symlink-install-tree.py
     system/cpus.c

@@ -54,9 +54,9 @@ class PanelLink:
         if self.state:
             self.state.close()
 
-    @property
-    def connected(self):
-        return True
+    def trouble(self):
+        """Why no lamps come, in a few words: a panel port cannot tell."""
+        return None
 
     def send(self, tag, datagram):
         try:

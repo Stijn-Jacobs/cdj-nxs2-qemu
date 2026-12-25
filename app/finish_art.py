@@ -6,9 +6,9 @@ a jog with a grooved rim and a glass hub, and a rounded front edge."""
 
 import math
 
-import art as ART
 import face as F
-from art import Painter
+import painter as ART
+from painter import Painter
 
 DARK_WELL = (3, 3, 4)
 UNLIT_FRAME = (98, 98, 101)              # a key's frame of light, off: grey translucent plastic

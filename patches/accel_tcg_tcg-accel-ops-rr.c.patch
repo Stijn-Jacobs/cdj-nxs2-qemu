@@ -1,23 +1,99 @@
 diff --git a/accel/tcg/tcg-accel-ops-rr.c b/accel/tcg/tcg-accel-ops-rr.c
-index cdaa3e1..5cceef3 100644
+index cdaa3e1..e6d8d6f 100644
 --- a/accel/tcg/tcg-accel-ops-rr.c
 +++ b/accel/tcg/tcg-accel-ops-rr.c
-@@ -27,9 +27,11 @@
+@@ -27,9 +27,12 @@
  #include "qemu/lockable.h"
  #include "system/tcg.h"
  #include "system/replay.h"
 +#include "system/runstate.h"
  #include "exec/icount.h"
++#include "qemu/cutils.h"
  #include "qemu/main-loop.h"
  #include "qemu/notify.h"
 +#include "qemu/error-report.h"
  #include "qemu/guest-random.h"
  #include "exec/cpu-common.h"
  #include "accel/tcg/cpu-loop.h"
-@@ -122,6 +124,52 @@ static void rr_wait_io_event(void)
+@@ -122,6 +125,127 @@ static void rr_wait_io_event(void)
      }
  }
  
++/*
++ * CDJ_RR_PACE_US=<us>: under -icount sleep=off, keep QEMU_CLOCK_VIRTUAL level
++ * with real time to within this period. Whenever it is that far ahead, this
++ * thread sleeps until real time has caught up or something kicks the vCPU;
++ * in between, the timers due run back to back, each at its own virtual time.
++ * An MCU with a 25 us scan interrupt then costs the host one wake-up a period
++ * instead of 40 a millisecond, and takes every interrupt all the same. A guest
++ * that falls behind catches up; lag beyond PACE_MAXLAG_NS is forgiven.
++ *
++ * Only this thread moves the clock while the vCPU is halted. Were a timer that
++ * re-arms itself to do it, as icount_start_warp_timer() would, its next
++ * interrupt would be due before the guest had taken this one.
++ */
++#define PACE_MAXLAG_NS (100 * SCALE_MS)
++
++static QEMUTimer *rr_pace_timer;
++static int64_t rr_pace_ns, rr_pace_base;
++
++/* A deadline a period, so that a halted guest with no timer passes time too. */
++static void rr_pace_tick(void *opaque)
++{
++    timer_mod(rr_pace_timer,
++              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + rr_pace_ns);
++}
++
++static void rr_pace_start(void)
++{
++    const char *e = getenv("CDJ_RR_PACE_US");
++    unsigned us = 0;
++
++    if (!e || qemu_strtoui(e, NULL, 10, &us) || !us || !icount_vcpu_warps()) {
++        return;
++    }
++    rr_pace_ns = (int64_t)us * SCALE_US;
++    rr_pace_base = qemu_clock_get_ns(QEMU_CLOCK_REALTIME) -
++                   qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    rr_pace_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, rr_pace_tick, NULL);
++    rr_pace_tick(NULL);
++    info_report("rr: paced to real time every %u us", us);
++}
++
++static void rr_pace(void)
++{
++    int64_t ahead;
++
++    if (!rr_pace_ns) {
++        return;
++    }
++    ahead = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) -
++            (qemu_clock_get_ns(QEMU_CLOCK_REALTIME) - rr_pace_base);
++    if (ahead < -PACE_MAXLAG_NS) {
++        rr_pace_base += -PACE_MAXLAG_NS - ahead;
++    } else if (ahead >= rr_pace_ns) {
++        qemu_cond_timedwait_bql(first_cpu->halt_cond,
++                                MAX(ahead / SCALE_MS, 1));
++    }
++}
++
++/* While every vCPU is halted. False if the machine is stopped. */
++static bool rr_pace_idle(void)
++{
++    while (all_cpu_threads_idle()) {
++        if (!runstate_is_running()) {
++            return false;
++        }
++        rr_pace();
++        if (!all_cpu_threads_idle()) {
++            break;
++        }
++        icount_warp_idle();
++        icount_run_timers();
++    }
++    return true;
++}
++
 +/*
 + * CDJ_RR_IDLE_WARP=1: under -icount sleep=off, while every vCPU is halted,
 + * warp QEMU_CLOCK_VIRTUAL to its next deadline and run the due timers on this
@@ -67,12 +143,26 @@ index cdaa3e1..5cceef3 100644
  /*
   * Destroy any remaining vCPUs which have been unplugged and have
   * finished running
-@@ -230,7 +278,9 @@ static void *rr_cpu_thread_fn(void *arg)
+@@ -209,6 +333,7 @@ static void *rr_cpu_thread_fn(void *arg)
+     }
+ 
+     rr_start_kick_timer();
++    rr_pace_start();
+ 
+     cpu = first_cpu;
+ 
+@@ -225,12 +350,15 @@ static void *rr_cpu_thread_fn(void *arg)
+             qatomic_set(&cpu->exit_request, false);
+         }
+ 
++        rr_pace();
+         if (icount_enabled() && all_cpu_threads_idle()) {
+             /*
               * When all cpus are sleeping (e.g in WFI), to avoid a deadlock
               * in the main_loop, wake it up in order to start the warp timer.
               */
 -            qemu_notify_event();
-+            if (!rr_idle_warp()) {
++            if (rr_pace_ns ? !rr_pace_idle() : !rr_idle_warp()) {
 +                qemu_notify_event();
 +            }
          }

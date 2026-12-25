@@ -1,0 +1,49 @@
+diff --git a/qapi/audio.json b/qapi/audio.json
+index 2df87b9..0cb47a8 100644
+--- a/qapi/audio.json
++++ b/qapi/audio.json
+@@ -158,12 +158,16 @@
+ #
+ # @buffer-count: number of buffers
+ #
++# @name: name of the playback device; the default one is used if not
++#     set, and "help" lists them (since 11.1)
++#
+ # Since: 4.0
+ ##
+ { 'struct': 'AudiodevCoreaudioPerDirectionOptions',
+   'base': 'AudiodevPerDirectionOptions',
+   'data': {
+-    '*buffer-count': 'uint32' } }
++    '*buffer-count': 'uint32',
++    '*name':         'str' } }
+ 
+ ##
+ # @AudiodevCoreaudioOptions:
+@@ -396,12 +400,25 @@
+ #
+ # @buffer-count: number of buffers (default 4)
+ #
++# @name: name of the device; the default one is used if not set, and
++#     "help" for the playback stream lists them (since 11.1)
++#
++# @device-channels: number of channels a playback device is opened
++#     with (default: as many as the stream has); those the stream does
++#     not play on stay silent (since 11.1)
++#
++# @first-channel: the first of @device-channels the stream plays on
++#     (default 0) (since 11.1)
++#
+ # Since: 6.0
+ ##
+ { 'struct': 'AudiodevSdlPerDirectionOptions',
+   'base': 'AudiodevPerDirectionOptions',
+   'data': {
+-    '*buffer-count': 'uint32' } }
++    '*buffer-count':    'uint32',
++    '*name':            'str',
++    '*device-channels': 'uint32',
++    '*first-channel':   'uint32' } }
+ 
+ ##
+ # @AudiodevSdlOptions:

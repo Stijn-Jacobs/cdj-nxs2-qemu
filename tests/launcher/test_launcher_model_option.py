@@ -131,6 +131,14 @@ def test_reconfigure_saves_the_new_player_before_the_later_steps(tmp_path, monke
     assert saved["CDJ_MODEL"] == "xdj1000mk2" and saved["CDJ_DECKS"] == "1"
 
 
+def test_the_load_waits_for_the_mixer_mcu_only_when_it_runs(monkeypatch):
+    monkeypatch.delenv("CDJ_MIXER_DSP", raising=False)
+    plain = model.load("xdjxz").load_steps
+    monkeypatch.setenv("CDJ_MIXER_DSP", "1")
+    first, rest = model.load("xdjxz").load_steps.split("; ", 1)
+    assert first.startswith("colour ") and rest == plain
+
+
 def test_unknown_model_is_refused(tmp_path):
     s = _setup(tmp_path, model="nope")
     with pytest.raises(SystemExit):
@@ -380,7 +388,7 @@ def test_the_cdj400_is_one_coldfire_qemu_booting_its_flash_with_the_stick(tree):
     assert _unix_path(argv[0]) == "/b/qemu-build-m68k/qemu-system-m68k" and argv[1:3] == ["-M", "cdj400"]
     assert "-kernel" not in argv
     assert any(a.startswith("if=pflash,") and a.endswith("flash_cdj400.bin,snapshot=on") for a in argv)
-    assert "usb-storage,drive=usbstk,port=1" in argv
+    assert "usb-storage,drive=usbstk,port=1,id=stick" in argv
     argv, _ = deck.command(tree, m, {"QEMU_M68K_BUILD": "/m"})
     assert _unix_path(argv[0]) == "/m/qemu-system-m68k"
 

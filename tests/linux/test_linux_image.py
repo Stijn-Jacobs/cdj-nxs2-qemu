@@ -299,13 +299,14 @@ def az_level(frame, top, low, shift):
     return frame[top] << 2 | frame[low] >> shift & 3
 
 
-def test_the_xdjaz_mixer_idles_with_the_faders_up_and_the_knobs_centred():
+def test_the_xdjaz_mixer_idles_with_the_levels_up_and_the_knobs_centred():
     mixer = idle_frames("xdjaz")["/dev/subucom_spi3.0"]
     faders = [az_level(mixer, 0x0a + n, 0x0e, 6 - 2 * n) for n in range(4)]
     knobs = [az_level(mixer, 0x24 + 5 * ch + k, 0x28 + 5 * ch, 6 - 2 * k) for ch in range(4) for k in range(4)]
     assert faders == [1023] * 4
     assert knobs == [512] * 16
-    assert (az_level(mixer, 0x0f, 0x10, 0), az_level(mixer, 0x38, 0x3c, 6)) == (512, 512)
+    assert (az_level(mixer, 0x0f, 0x10, 0), az_level(mixer, 0x38, 0x3c, 6)) == (512, 1023)
+    assert [az_level(mixer, 0x39 + k, 0x3c, 4 - 2 * k) for k in range(3)] == [512] * 3
 
 
 def test_the_xdjaz_tap_levels_read_its_mixer_link():

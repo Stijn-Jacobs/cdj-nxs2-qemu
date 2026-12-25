@@ -34,6 +34,9 @@
  *                   TX when it has changed and once a second, for the host to
  *                   hand the MCU as its own panel's input; the player reads
  *                   the MCU's answer
+ *   mculamps=<tag>:<size>:<n>  with controls=, the lamp frames the MCU sends
+ *                   its panel come back on that port: the first n bytes of
+ *                   each are published as mixpanel.c's lamps= are
  *   hold=<crc>:<deck>:<at>+<len>,...  with mcu=, for a player that gives a
  *                   deck's play position only in the first frame after each
  *                   audio block: a field of its frame that is all 0 gets the
@@ -421,8 +424,23 @@ static long now_ms(void)
     return t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
+/* Lamps out of another MCU's frame, which go dark one report late, and only if
+ * they still are by then: the player clears its table of lamps before it fills
+ * it again, and a frame made in between has some off for a few milliseconds. */
+static void put_unit_lamps(uint8_t *to, const uint8_t *now, const uint8_t *shown, int n, uint8_t *late)
+{
+    int dark = 0;
+
+    for (int i = 0; i < n; i++) {
+        dark |= shown[i] & ~now[i];
+    }
+    *late = dark && !*late;
+    memcpy(to, *late ? shown : now, n);
+}
+
 static void report_lamps(const uint8_t *setup)
 {
+    static uint8_t late[2][sizeof(lamp_shared) / sizeof(lamp_shared[0])];
     static uint8_t last[2][STANDIN_FRAME_MAX];
     static long last_ms[2] = { -LAMPS_MS, -LAMPS_MS };
     static time_t sent;
@@ -457,7 +475,7 @@ static void report_lamps(const uint8_t *setup)
             } else {
                 pthread_mutex_lock(&frame_lock);
                 if ((uint32_t)(at + n) <= unit_tx_len[u]) {
-                    memcpy(block + size, unit_tx[u] + at, n);
+                    put_unit_lamps(block + size, unit_tx[u] + at, last[deck] + size, n, &late[deck][i]);
                 }
                 pthread_mutex_unlock(&frame_lock);
             }
@@ -1115,6 +1133,7 @@ static void framelink_open(StandinDev *d)
 {
     static pthread_once_t panel_once = PTHREAD_ONCE_INIT;
     char idle[2 * STANDIN_FRAME_MAX + 1] = "", lamps[192], mcu[64], controls[64], touch[24], queue[24];
+    char mculamps[64] = "";
 
     d->bits_per_word = 8;
     d->mcu = d->controls = -1;
@@ -1153,7 +1172,9 @@ static void framelink_open(StandinDev *d)
         d->queue_len = 0;
     }
     if (d->mcu >= 0 && standin_arg(d->row, "controls", controls, sizeof(controls))) {
-        d->controls = open(controls, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+        standin_arg(d->row, "mculamps", mculamps, sizeof(mculamps));
+        standin_lamps_open(&d->lamps, mculamps);
+        d->controls = open(controls, (d->lamps.size ? O_RDWR : O_WRONLY) | O_NONBLOCK | O_CLOEXEC);
         standin_log("standin %s: controls to %s%s\n", d->row->path, controls,
                     d->controls < 0 ? ", which does not open" : "");
     }
@@ -1240,6 +1261,9 @@ static int framelink_ioctl(StandinDev *d, unsigned long req, void *arg)
         }
         if (d->controls >= 0) {
             send_controls(d);
+            if (d->lamps.size) {
+                standin_lamps_read(&d->lamps, d->controls);
+            }
         }
         pthread_mutex_lock(&frame_lock);
         answered = d->answered;

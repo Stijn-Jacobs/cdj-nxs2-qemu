@@ -43,6 +43,8 @@ typedef struct CdjBf531 {
     QEMUTimer *tick;
     unsigned w, h;
     uint64_t frames;
+    uint16_t *shown;            /* the frame the surface holds, to skip one equal to it */
+    bool shown_valid;
     GByteArray *snap;           /* the chip's image, only while saving or loading */
     Notifier exit;
     /* CDJ_BF531_GDB: host-side debugger state, never migrated. */
@@ -92,7 +94,17 @@ static void cdj_bf531_frame(void *opaque, const uint16_t *px, unsigned w, unsign
         qemu_console_resize(s->con, w, h);
         s->w = w;
         s->h = h;
+        s->shown_valid = false;
     }
+    if (s->shown_valid && !memcmp(s->shown, px, (size_t)w * h * sizeof(*px))) {
+        s->frames++;
+        return;
+    }
+    if (!s->shown_valid) {      /* the first frame, or the first at a new size */
+        s->shown = g_renew(uint16_t, s->shown, (size_t)w * h);
+    }
+    memcpy(s->shown, px, (size_t)w * h * sizeof(*px));
+    s->shown_valid = true;
     ds = qemu_console_surface(s->con);
     dst = (uint32_t *)surface_data(ds);
     for (n = 0; n < (unsigned)w * h; n++) {
@@ -107,6 +119,9 @@ static void cdj_bf531_frame(void *opaque, const uint16_t *px, unsigned w, unsign
 
 static void cdj_bf531_invalidate(void *opaque)
 {
+    CdjBf531 *s = opaque;
+
+    s->shown_valid = false;     /* a full repaint is wanted: convert the next frame */
 }
 
 static bool cdj_bf531_update(void *opaque)
@@ -566,6 +581,7 @@ static int cdj_bf531_post_load(void *opaque, int version_id)
 
     if (fits) {
         bf531_load(s->chip, s->snap->data);
+        s->shown_valid = false;
     } else {
         error_report("cdj_bf531: the saved display does not fit this machine");
     }

@@ -208,7 +208,8 @@ def test_the_opusquad_runs_on_the_xdjaz_family_with_its_own_patches():
     # Its two deck sections' MCUs run the XDJ-AZ's part, the left one
     # strapped; the jog's touch and the section's 13 keys are pins of theirs.
     assert [(mcu.name, mcu.chip.name, mcu.deck, mcu.straps) for mcu in m.mcus] == [
-        ("cdj.deck1", "imxrt1050", 1, ("gpio5.1",)), ("cdj.deck2", "imxrt1050", 2, ())]
+        ("cdj.deck1", "imxrt1050", 1, ("gpio5.1",)), ("cdj.deck2", "imxrt1050", 2, ()),
+        ("cdj.mixer", "imxrt1060", None, ())]
     assert (m.deck_panel["frame"], m.deck_panel["wheel"], m.deck_panel["keys"][0]) == (
         0xC0, (0x0C, 0x0E, 1000, 4), (0x0B, 0x02, "gpio2.29"))
     assert len(m.deck_panel["keys"]) == 14 and len({pin for _at, _mask, pin in m.deck_panel["keys"]}) == 14

@@ -1,0 +1,47 @@
+{
+  "about": "What the OPUS-QUAD mixer MCU's panel MCU sends it, from the 0x80-byte controls frame the stand-in forwards, which has the layout the MCU answers the player in; and the MCU's own inputs. Offsets are decimal; see launcher/mixer_panel.py for the ops.",
+  "controls": 128,
+  "request": {"endpoint": "request", "every": 0.01, "levels": "10"},
+  "frames": [
+    {
+      "about": "Panel SPI, one exchange per falling edge of the request line, 32-bit words most significant byte first. Keys: byte 6 bits 3-0 CUE of channels 1-4, 7 TAP, 6 BEAT FX ON/OFF, 5 and 4 its arrows; byte 7 bits 5-0 SOUND COLOR FX, 7-6 the MIC 1 switch (0 OFF, 1 ON, 2 TALKOVER). Knobs from 16.",
+      "endpoint": "panel", "size": 128, "send": "clocked", "wire_xor": 3,
+      "fill": [
+        {"op": "copy", "at": 0, "from": 2, "len": 2},
+        {"op": "literal", "at": 4, "hex": "FECA"},
+        {"op": "copy", "at": 6, "from": 14, "len": 8},
+        {"op": "copy", "at": 16, "from": 24, "len": 48},
+        {"op": "checksum", "algo": "crc16_x25", "over": [0, 64], "at": 64, "size": 2, "order": "little"}
+      ]
+    }
+  ],
+  "lamps": {
+    "endpoint": "panel", "size": 128, "wire_xor": 3, "header": "EFBE", "header_at": 4,
+    "checksum": {"algo": "crc16_x25", "over": [0, 40], "at": 40, "size": 2, "order": "little"}
+  },
+  "level_keys": [
+    {"about": "Rotary push, active low.", "endpoint": "push", "at": 10, "mask": 4, "down": "0", "up": "1"}
+  ],
+  "inputs": [
+    {"name": "smooth_echo", "pin": "adc1.14", "kind": "reading", "from": 72, "shift": 4},
+    {"name": "ch1_fader", "pin": "adc1.11", "kind": "reading", "from": 73, "shift": 4},
+    {"name": "ch2_fader", "pin": "adc1.10", "kind": "reading", "from": 74, "shift": 4},
+    {"name": "ch3_fader", "pin": "adc1.12", "kind": "reading", "from": 75, "shift": 4},
+    {"name": "ch4_fader", "pin": "adc1.4", "kind": "reading", "from": 77, "shift": 4},
+    {"name": "crossfader", "pin": "adc1.15", "kind": "reading", "from": 78, "shift": 4},
+    {"name": "mic2_eq_hi", "pin": "adc1.0", "kind": "reading", "from": 79, "shift": 4},
+    {"name": "mic2_eq_mid", "pin": "adc1.13", "kind": "reading", "from": 80, "shift": 4},
+    {"name": "mic2_eq_low", "pin": "adc1.3", "kind": "reading", "from": 82, "shift": 4},
+    {"name": "browse_turn", "pin": "enc1", "kind": "counter", "from": 22, "sign": 2},
+    {"name": "mic2_switch_off", "pin": "gpio2.30", "kind": "level", "from": 10, "mask": 3, "down": "1", "up": "0"},
+    {"name": "mic2_switch_talkover", "pin": "gpio2.31", "kind": "level", "from": 10, "mask": 2, "down": "0", "up": "1"}
+  ],
+  "matrix": {
+    "about": "The screen keys and SMOOTH ECHO ON, bits of the controls bytes 11 and 12: the key on each of eight columns, for the row on GPIO3 pin 3 and the one on pin 1.",
+    "endpoint": "matrix",
+    "rows": [
+      [[12, 8], [11, 128], [11, 32], [11, 64], [11, 8], [11, 4], [11, 2], [11, 1]],
+      [[12, 128], [12, 64], [12, 32], [12, 16], [11, 16], [12, 2], [12, 4], [12, 1]]
+    ]
+  }
+}

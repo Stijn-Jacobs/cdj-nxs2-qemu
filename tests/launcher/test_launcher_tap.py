@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""DJLINK=tap:<adapter>: the deck on a host TAP-Windows6 adapter. rig_env's
+"""DJLINK=tap:<adapter>: the deck on a host TAP-Windows6 adapter, and
+DJLINK=vmnet:<interface>: the decks on a Mac's own network. rig_env's
 network knobs for it and for the multicast segment it replaces, the refusals,
 and the DHCP server's tap mode on hand-built BOOTP datagrams."""
 
@@ -8,6 +9,7 @@ import socket
 import sys
 import threading
 import time
+import types
 
 import pytest
 
@@ -16,9 +18,9 @@ if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
 import dhcp_server as dh  # noqa: E402
-from launcher import host, rig  # noqa: E402
+from launcher import boot_deck, host, rig  # noqa: E402
 
-DECK = bytes.fromhex("000000000001")
+DECK = bytes.fromhex("020000000001")  # the MAC the rig gives deck 1
 
 
 def rig_env(monkeypatch, **knobs):
@@ -87,6 +89,37 @@ def test_refuses_two_decks(monkeypatch):
     assert "carries one deck" in str(e.value)
 
 
+def mac(monkeypatch, ticket=True):
+    monkeypatch.setattr(host, "kind", lambda: host.MACOS)
+    monkeypatch.setattr(rig.subprocess, "run", lambda argv, **kw: types.SimpleNamespace(returncode=0 if ticket else 1))
+
+
+def test_vmnet_mode_joins_the_macs_network_and_its_dhcp(monkeypatch):
+    mac(monkeypatch)
+    env = {"NOSOUND": "1", "C66X_JIT": "", "MODULE": "none", "DJLINK": "vmnet:en0"}
+    assert rig.rig_env(env, "t", "1", "120") is None
+    assert env["CDJ_NETDEV"] == "vmnet-bridged,id=djlink,ifname=en0"
+    assert env["CDJ_ETHER_MAC"] == "02:00:00:00:00:0%N%"
+
+
+def test_vmnet_mode_asks_for_the_administrators_ticket_first(monkeypatch):
+    mac(monkeypatch, ticket=False)
+    with pytest.raises(SystemExit) as e:
+        rig.vmnet_interface("en0")
+    assert "sudo -v" in str(e.value)
+    monkeypatch.setattr(host, "kind", lambda: host.LINUX)
+    with pytest.raises(SystemExit, match="needs macOS"):
+        rig.vmnet_interface("en0")
+
+
+def test_a_bridged_main_gets_its_knobs_and_goes_on_as_the_user(monkeypatch):
+    monkeypatch.setattr(os, "getuid", lambda: 501, raising=False)
+    monkeypatch.setattr(os, "getgid", lambda: 20, raising=False)
+    argv = boot_deck.root_argv(["qemu", "-M", "x"], {"CDJ_ATA": "1", "PATH": "/bin", "AWS_SECRET": "s"})
+    assert argv[:5] == ["sudo", "-n", "/usr/bin/env", "CDJ_ATA=1", "PATH=/bin"]
+    assert argv[-5:] == ["qemu", "-M", "x", "-run-with", "user=501:20"]
+
+
 def test_refuses_off_windows(monkeypatch):
     monkeypatch.setattr(host, "is_windows", lambda: False)
     with pytest.raises(SystemExit):
@@ -139,4 +172,4 @@ def test_the_tap_server_offers_the_deck_its_address(capsys):
     assert offer[0] == 2 and offer[4:8] == b"4Vx"
     assert socket.inet_ntoa(offer[16:20]) == "127.0.0.10"
     assert dh.parse_bootp(offer) is None
-    assert "DISCOVER from 00:00:00:00:00:01" in capsys.readouterr().out
+    assert "DISCOVER from 02:00:00:00:00:01" in capsys.readouterr().out

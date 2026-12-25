@@ -40,4 +40,8 @@ real update (firmware 1.87).
 From pause, holding pad A plays from its cue and letting go returns to the cue
 and stops there (as after CUE), rather than paused where it was. Not tried on a real deck.
 
+It can also go into the memory of a running player over USB, until that is
+switched off: `python mods/install_mod.py --install memory gate_cue`
+([two ways](../../docs/mods.md#two-ways-to-put-a-mod-on-a-real-player)).
+
 Back to the [mods](../../docs/mods.md).

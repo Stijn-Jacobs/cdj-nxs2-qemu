@@ -4,8 +4,11 @@
  * (ADC_ETC). Modelled: a trigger chain started by software (TRIGn_CTRL
  * SW_TRIG), each of its segments converting the channel it names at once
  * into the chain's results and raising the DONE interrupt it asks for;
- * triggers 0-3 drive ADC1, 4-7 ADC2. A conversion started from the ADC's own
- * HC registers, the hardware triggers and the touch screen's are not.
+ * triggers 0-3 drive ADC1, 4-7 ADC2. CTRL's TRIG_ENABLE gates the hardware
+ * triggers only: firmware that sets the block up once per trigger leaves the
+ * bit of the last one alone there and starts them all. A conversion started
+ * from the ADC's own HC registers, the hardware triggers and the touch
+ * screen's are not.
  *
  * An input's voltage is the last record on the chardev with id
  * adc<n>.<channel>, 2 bytes little-endian, 12-bit full scale; an input
@@ -127,7 +130,7 @@ static void etc_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
         int trig = (off - TRIG) / TRIG_SIZE;
 
         s->etc[off / 4] = val & ~TCTRL_SW_TRIG;
-        if ((val & TCTRL_SW_TRIG) && (s->etc[0] & (1u << trig)))
+        if (val & TCTRL_SW_TRIG)
             etc_run_chain(s, trig);
         return;
     }

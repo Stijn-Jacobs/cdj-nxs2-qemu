@@ -52,6 +52,8 @@ class _BeatFxSelect(FrameByte):
     the top four bits of 0x55 (read at 0x22C1A88), so a knob's travel is cut
     into the 14 positions."""
 
+    positions = 14
+
     def at(self, share):
         return f"{self.field}:{round(share * 13) << 4}:w8"
 

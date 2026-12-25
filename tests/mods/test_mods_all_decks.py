@@ -188,17 +188,17 @@ MAIN_ALL = ["wave3data", "wave3detail", "wave3ovdata", "wave3ovfetch", "phrasefe
 # its image, bigger.
 PINNED = [
     ("main_unpacked.bin", patch_main, MAIN_ALL,
-     "45bf5309a7da90f43a61c291beadd5c40311c669bfd5c2a6cbfeff31614a8e2c"),
+     "9207a52bc965f9bcecd42901cb8dcb211538c4b654e7bc4155eef5dc6897dc40"),
     ("main_unpacked.bin", patch_main, ["osc", "oscbeat"],
-     "71078bb5b79e2c18735bc919584fa97c9c32aece2f48fa39b15fa97b1736972e"),
+     "859c21717b88e9d54995649ed3c9140eb7921ee74a1a0afd286abfc7e2ef6156"),
     ("main_unpacked.bin", patch_main, ["gatecue", "gatecuepress"],
-     "2a81b3f55e19b0778fe869a3353cff113e17a612b9be62da0f3de7f18630dbba"),
+     "eb60cc9fd6c6b407248864d1f02ceee5213e1f8bfc3e84b5cf21e5b4bd71e041"),
     ("main_unpacked.bin", patch_main, ["beatjumplong"],
      "c44fe3b05df50cdbacbaebc7778adbe624609e0d29cfbddd1fc2ee12359fed63"),
     ("gui_unpacked.bin", patch_gui, ["wave3", "wave3ov", "phrase"],
-     "777d3290ecca3a616cf9b470ec0d0ac724c62bce3e16bc9201339b1e9d056e5e"),
+     "e3a3ab4e82ee033c68916565736d59a68b4f5377fee8799ce500e160bb00cfd9"),
     ("gui_unpacked.bin", patch_gui, ["wave3"],
-     "07f62cdfa4e6c3064ccc5dbe0aec4ccafc326ec2e8af47b8cecfb2f9c00a4112"),
+     "f76daa137af1cabb983758e27c77b16f6471f2f60051bbdecb528edf93a16621"),
 ]
 
 
@@ -484,6 +484,17 @@ def test_the_xdj700_track_filter_takes_the_shell_room_and_is_left_as_it_is_when_
     shell = slice(0x08B4B67E - 0x08000000, 0x08B4BB0E - 0x08000000)
     assert once[shell] != stock[shell]
     assert patch_main.patch(once, ["trackfilter"], "xdj700") == once
+
+
+@needs_real
+def test_the_beat_grid_phrases_go_in_beside_the_other_waveform_and_cue_mods():
+    for tool, image, names in (
+            (patch_gui, "gui_unpacked.bin", ["wave3", "wave3ov", "phrase", "gridtick", "gridstrip", "gridnew",
+                                             "gridtag"]),
+            (patch_main, "main_unpacked.bin", MAIN_ALL + ["smartcue", "smartcuecall", "smartcueset"])):
+        report = {}
+        tool.patch(real_image(image), names, report=report)
+        assert {n: s for n, (s, _) in report.items()} == dict.fromkeys(names, "applied")
 
 
 @needs_real

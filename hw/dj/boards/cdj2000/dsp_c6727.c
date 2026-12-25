@@ -74,6 +74,36 @@
 
 #define DSPINT_IRQ      6
 
+/* The real-time interrupt module, counter block 0 and compare 0, as TI's
+ * SPRU717 has them: RTICLK steps an up counter, which at CPUC0 starts again
+ * from 0 and steps the free-running counter FRC0. When FRC0 reaches COMP0 the
+ * flag in INTFLAG is set (cleared by writing 1), the interrupt is raised if
+ * SETINT enabled it, and UDCP0 is added to COMP0 for the next one. CNT0EN in
+ * GCTRL runs the block; stopped, it keeps its count. Compare 0 is the CPU's
+ * INT4.
+ *
+ * The CDJ-900 runs it only while SLIP is on, as the clock of the background
+ * position that goes on under a loop: INT4 (handler 0x8004A198) ends each
+ * 294-frame block, and FRC0 gives the time since the last one. Read as 0 and
+ * never interrupting, it held the slip position where the loop began. The
+ * program sets CPUC0 to 1355 and takes 666 counts for a block at the play
+ * rate (0x800445A4), so RTICLK is 3072 per frame of 44.1 kHz. It enables no
+ * other compare. */
+#define RTI_BASE        0x42000000u
+#define RTI_SIZE        0x100u
+#define RTI_IRQ         4
+#define RTI_HZ          (3072 * 44100)
+#define RTI_GCTRL       0x00
+#define RTI_FRC0        0x10
+#define RTI_CPUC0       0x18
+#define RTI_COMP0       0x50
+#define RTI_UDCP0       0x54
+#define RTI_SETINT      0x80
+#define RTI_CLEARINT    0x84
+#define RTI_INTFLAG     0x88
+#define GCTRL_CNT0EN    1u
+#define RTI_INT0        1u
+
 /* MAIN's window accesses never wait for a slice, so slices can be long. */
 #define C6727_SLICE_CYCLES 8000
 
@@ -83,6 +113,14 @@
 #define MCASP_TX_UP     0x1F00u         /* XCLKRST..XFRST all released */
 #define REG_A4          4
 #define REG_B3          (32 + 3)
+
+typedef struct DspRti {
+    int64_t ns;                 /* FRC0 was @frc at DSP time @ns */
+    uint32_t frc, cpuc, gctrl;
+    uint32_t comp, udcp;
+    uint32_t seen;              /* the last count compared with @comp */
+    uint32_t inten, intflag;
+} DspRti;
 
 typedef struct CdjC6727 {
     MemoryRegion iomem;
@@ -94,6 +132,7 @@ typedef struct CdjC6727 {
     uint32_t spi_in;
     CdjDmax dmax;
     DspMcasps mcasps;
+    DspRti rti;
     uint64_t win_writes, win_reads, dropped;
     uint64_t outside;           /* MAIN accesses beyond HPIC and the window */
     hwaddr outside_last;
@@ -136,6 +175,95 @@ static void set_command_pins(void *opaque, unsigned bits)
     s->spi_in = (bits & 1 ? SPI_CMD_BIT0 : 0) | (bits & 2 ? SPI_CMD_BIT1 : 0);
 }
 
+static uint32_t rti_count(const DspRti *r, int64_t now)
+{
+    if (!(r->gctrl & GCTRL_CNT0EN)) {
+        return r->frc;
+    }
+    return r->frc + muldiv64(now - r->ns, RTI_HZ, NANOSECONDS_PER_SECOND)
+                    / ((uint64_t)r->cpuc + 1);
+}
+
+/* Takes every compare match up to @now. */
+static void rti_run(CdjC6727 *s, int64_t now)
+{
+    DspRti *r = &s->rti;
+    uint32_t count = rti_count(r, now);
+
+    while (r->comp - r->seen - 1 < count - r->seen) {
+        r->seen = r->comp;
+        r->comp += r->udcp;
+        r->intflag |= RTI_INT0;
+        if (r->inten & RTI_INT0) {
+            c66x_set_irq(s->host.core, RTI_IRQ, 1);
+            c66x_set_irq(s->host.core, RTI_IRQ, 0);
+        }
+    }
+    r->seen = count;
+}
+
+static uint32_t rti_read(CdjC6727 *s, uint32_t off)
+{
+    DspRti *r = &s->rti;
+
+    rti_run(s, s->host.dsp_ns);
+    switch (off) {
+    case RTI_GCTRL:
+        return r->gctrl;
+    case RTI_FRC0:
+        return r->seen;
+    case RTI_CPUC0:
+        return r->cpuc;
+    case RTI_COMP0:
+        return r->comp;
+    case RTI_UDCP0:
+        return r->udcp;
+    case RTI_SETINT:
+    case RTI_CLEARINT:
+        return r->inten;
+    case RTI_INTFLAG:
+        return r->intflag;
+    }
+    return 0;
+}
+
+static void rti_write(CdjC6727 *s, uint32_t off, uint32_t val)
+{
+    DspRti *r = &s->rti;
+
+    rti_run(s, s->host.dsp_ns);
+    switch (off) {
+    case RTI_GCTRL:
+    case RTI_FRC0:
+    case RTI_CPUC0:
+        r->frc = r->seen;
+        r->ns = s->host.dsp_ns;
+        if (off == RTI_GCTRL) {
+            r->gctrl = val;
+        } else if (off == RTI_CPUC0) {
+            r->cpuc = val;
+        } else {
+            r->frc = r->seen = val;
+        }
+        break;
+    case RTI_COMP0:
+        r->comp = val;
+        break;
+    case RTI_UDCP0:
+        r->udcp = val;
+        break;
+    case RTI_SETINT:
+        r->inten |= val;
+        break;
+    case RTI_CLEARINT:
+        r->inten &= ~val;
+        break;
+    case RTI_INTFLAG:
+        r->intflag &= ~val;
+        break;
+    }
+}
+
 static uint32_t dsp_bus_read(void *opaque, uint32_t addr, unsigned size)
 {
     CdjC6727 *s = opaque;
@@ -152,6 +280,8 @@ static uint32_t dsp_bus_read(void *opaque, uint32_t addr, unsigned size)
         val = s->cfg[(addr - CFG_BASE) / 4];
     } else if (addr - DMAX_BASE < DMAX_SIZE) {
         val = cdj_dmax_read(&s->dmax, addr);
+    } else if (addr - RTI_BASE < RTI_SIZE) {
+        val = rti_read(s, addr - RTI_BASE);
     } else {
         val = cdj_dsp_mcasp_read(&s->mcasps, addr);
     }
@@ -170,6 +300,8 @@ static void dsp_bus_write(void *opaque, uint32_t addr, uint32_t val,
         s->cfg[(addr - CFG_BASE) / 4] = val;
     } else if (addr - DMAX_BASE < DMAX_SIZE) {
         cdj_dmax_write(&s->dmax, addr, val);
+    } else if (addr - RTI_BASE < RTI_SIZE) {
+        rti_write(s, addr - RTI_BASE, val);
     } else {
         cdj_dsp_mcasp_write(&s->mcasps, addr, val);
         cdj_dmax_audio_tx(&s->dmax,
@@ -224,6 +356,7 @@ static void dmax_after_chunk(void *opaque, int64_t dsp_ns)
 {
     CdjC6727 *s = opaque;
 
+    rti_run(s, dsp_ns);
     cdj_dmax_audio_run(&s->dmax, dsp_ns);
 }
 
@@ -363,7 +496,7 @@ static int c6727_post_load(void *opaque, int version_id)
 
 static const VMStateDescription vmstate_c6727 = {
     .name = "cdj-c6727",
-    .version_id = 1,
+    .version_id = 2,
     .minimum_version_id = 1,
     .post_load = c6727_post_load,
     .fields = (const VMStateField[]) {
@@ -372,6 +505,15 @@ static const VMStateDescription vmstate_c6727 = {
         VMSTATE_UINT32(spi_in, CdjC6727),
         CDJ_VMSTATE_SPAN(CdjC6727, dmax.ctl, dmax.audio_overruns),
         VMSTATE_UINT32_ARRAY(mcasps.gblctl, CdjC6727, 3),
+        VMSTATE_INT64_V(rti.ns, CdjC6727, 2),
+        VMSTATE_UINT32_V(rti.frc, CdjC6727, 2),
+        VMSTATE_UINT32_V(rti.cpuc, CdjC6727, 2),
+        VMSTATE_UINT32_V(rti.gctrl, CdjC6727, 2),
+        VMSTATE_UINT32_V(rti.comp, CdjC6727, 2),
+        VMSTATE_UINT32_V(rti.udcp, CdjC6727, 2),
+        VMSTATE_UINT32_V(rti.seen, CdjC6727, 2),
+        VMSTATE_UINT32_V(rti.inten, CdjC6727, 2),
+        VMSTATE_UINT32_V(rti.intflag, CdjC6727, 2),
         VMSTATE_END_OF_LIST()
     }
 };

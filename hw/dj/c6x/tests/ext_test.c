@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "../c66x.h"
+#include "../c66x_core_int.h"
 #include "../c66x_decode.h"
 
 static uint8_t l2[0x100000];
@@ -41,6 +42,25 @@ static void run(const char *name, uint32_t insn, const uint32_t *in, const unsig
     int sat = (csr >> 9) & 1;
     if (sat != (int)csr_want) { fails++; printf("  FAIL %-10s SAT bit %d want %u\n", name, sat, csr_want); }
     c66x_free(c);
+}
+
+/* A core made after another was freed starts past every code generation the
+ * first one reached: compiled modules stay loaded and remember what they
+ * checked by the core's address and that number, and both can come back. */
+static void fresh_core(void)
+{
+    c66x_core *a = c66x_new(NULL);
+    c66x_map_ram(a, 0x00800000, sizeof l2, l2);
+    a->code_gen += 3;                   /* decoded code dropped three times */
+    uint64_t last = a->code_gen;
+    c66x_free(a);
+    c66x_core *b = c66x_new(NULL);
+    /* code_gen + 1 is what the memos hold */
+    int ok = last >= 3 && b->code_gen > last;
+    fails += !ok;
+    printf("  %s fresh core  starts at %llu, the freed one ended at %llu\n", ok ? "ok  " : "FAIL",
+           (unsigned long long)b->code_gen, (unsigned long long)last);
+    c66x_free(b);
 }
 
 int main(void)
@@ -117,6 +137,7 @@ int main(void)
         (unsigned[]){ C66X_A(2) }, (uint32_t[]){ 0x7fffffff }, 1, 0);
     run("spint -inf", 0x01180158u, (uint32_t[]){ 0xff800000 }, (unsigned[]){ C66X_A(6) }, 1,
         (unsigned[]){ C66X_A(2) }, (uint32_t[]){ 0x80000000 }, 1, 0);
+    fresh_core();
     printf("%s: %d failure(s)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;
 }

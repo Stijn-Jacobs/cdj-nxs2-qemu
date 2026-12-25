@@ -34,6 +34,7 @@ key for each unnamed bit of the bytes the decoder tests (KEY_BYTES).
 """
 
 import importlib
+import json
 import os
 import re
 import sys
@@ -380,14 +381,15 @@ class FrameField(Action):
     other controls, with `positions` stops: the stop k of a control that calls
     at(k / (positions - 1)) writes k and leaves the byte's other bits, or
     `values`[k], for a switch whose printed order is not the order of its
-    readings."""
+    readings. `stops` names them, for a mapping that puts the switch on one."""
 
-    def __init__(self, name, field, status, hi, lo, positions, values=None):
+    def __init__(self, name, field, status, hi, lo, positions, values=None, stops=()):
         super().__init__(name, status)
         self.field = field
         self.mask = (1 << hi + 1) - (1 << lo)
         self.positions = positions
         self.values = values or range(positions)
+        self.stops = stops
 
     def datagram(self, value=0, dur_ms=0):
         value = self.values[max(0, min(self.positions - 1, int(value)))]
@@ -519,15 +521,52 @@ class FrameJog(JogAction):
                 [f"{lay['period']}:0xffff:{platter.word}", platter.direction(True)])
 
 
-def player_actions(model):
-    """The action module of a player without the CDJ panel report,
-    players/<model>/actions.py, or None for a CDJ."""
+def share_of(action, datagram, stops=0):
+    """The share (0-1) of its travel, or the nearest of its `stops`, that
+    `action` sends `datagram` for, or None when that is another field's."""
+    def parts(sent):
+        field, _, rest = sent.partition(":")
+        value, _, op = rest.partition(":")
+        return (field, op), value
+
+    place, value = parts(datagram)
+    if parts(action.at(0))[0] != place:
+        return None
+    last = (stops or 256) - 1
+    return min(range(last + 1), key=lambda k: abs(int(parts(action.at(k / last))[1]) - int(value, 0))) / last
+
+
+def player_face(model):
+    """The player's face, players/<model>/face.json."""
+    emu = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(emu, "players", model, "face.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _module(model):
+    """players/<model>/actions.py, or None for a model without one."""
     emu = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if not model or not os.path.isfile(os.path.join(emu, "players", model, "actions.py")):
         return None
     if emu not in sys.path:
         sys.path.append(emu)
     return importlib.import_module(f"players.{model}.actions")
+
+
+def player_actions(model):
+    """The action module of a player without the CDJ panel report, its
+    players/<model>/actions.py with ACTIONS of its own, or None for a CDJ."""
+    module = _module(model)
+    return module if hasattr(module, "ACTIONS") else None
+
+
+def actions_of(model):
+    """What a model can be told, by name: a Linux player's own ACTIONS, else
+    the CDJ's (ACTIONS below) with the keys its actions.py has MOVED."""
+    module = _module(model)
+    if hasattr(module, "ACTIONS"):
+        return module.ACTIONS
+    return ACTIONS | getattr(module, "MOVED", {})
 
 
 # A Linux player's keyboard: the guest's stand-in reads the virtual machine's
@@ -667,6 +706,17 @@ ACTIONS = {a.name: a for a in [
     KeyAction("scan_fwd", 0x12, 0x20, CONFIRMED),
 
     KeyAction("dev_usb", 0x13, 0x04, CONFIRMED),
+    # USB STOP is not in the report: it pulls port H bit 4 (0xA405012E) low,
+    # and the board takes it on the key socket past the report's end
+    # (CDJ_PNL_LINK_PINS).
+    KeyAction("usb_stop", 0x100, 0x01, CONFIRMED),
+
+    # HotCueBank2 and HotCueBank1 in the key-state dump at 0x0844B434.
+    KeyAction("hot_cue_bank_2", 0x11, 0x10, CONFIRMED),
+    KeyAction("hot_cue_bank_1", 0x11, 0x20, CONFIRMED),
+    KeyAction("track_filter", 0x11, 0x40, CONFIRMED),
+    KeyAction("shortcut", 0x11, 0x80, CONFIRMED),
+    KeyAction("quantize", 0x12, 0x01, CONFIRMED),
 
     KeyAction("browse", 0x14, 0x01, CONFIRMED),
     KeyAction("taglist", 0x14, 0x02, CONFIRMED),
@@ -705,7 +755,9 @@ ACTIONS = {a.name: a for a in [
     # key table. Decoded, not verified on a running deck. The NXS2 decodes
     # keys the firmware itself marks "(2000 only)" anyway.
     KeyAction("sd_door_open", 0x10, 0x40, DECODED),
-    KeyAction("rec_mode", 0x12, 0x02, DECODED),
+    # The CALL/DELETE key between the BANK keys: HotCueDelete in the key-state
+    # dump at 0x0844B434, and the CDJ-2000's REC MODE bit.
+    KeyAction("rec_mode", 0x12, 0x02, CONFIRMED),
     KeyAction("dev_rekordbox", 0x13, 0x01, DECODED),
     KeyAction("dev_link", 0x13, 0x02, DECODED),
     KeyAction("dev_sd", 0x13, 0x08, DECODED),
@@ -725,7 +777,7 @@ ACTIONS = {a.name: a for a in [
     # the decoder 0x0844D690 takes the pad for 0x01/0x02/0x04/0x08 from the
     # table at 0xA80EA828 as 4/3/2/1, and 0x08 recalled a stick's hot cue A.
     # Each pad sets a cue on an empty slot and recalls a set one. The firmware
-    # also names HotCue E-H, which no decoder bit reaches; BANK is not found.
+    # also names HotCue E-H, which no decoder bit reaches.
     KeyAction("hot_cue_a", 0x1A, 0x08, CONFIRMED),
     KeyAction("hot_cue_b", 0x1A, 0x04, CONFIRMED),
     KeyAction("hot_cue_c", 0x1A, 0x02, CONFIRMED),
@@ -741,15 +793,6 @@ ACTIONS = {a.name: a for a in [
 # The bytes the panel decoder tests bit by bit. Every bit of these is listed
 # by catalogue() as a mappable key_0xOFF_0xMASK action, named or not.
 KEY_BYTES = (0x0C, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x1A)
-
-# The CDJ-2000 and CDJ-2000NXS report the DIRECTION lever at 0x0F bit 0x02
-# (key ID 1, DirectionRev, read by their decoders at 0x0428E1AE and
-# 0x042F529A). It reads 1 in FWD and their board inverts it, so holding the
-# bit is REV, as holding 0x11:0x04 is on the NXS2. Seen on both: the CDJ-2000
-# plays backwards while it is held, the CDJ-2000NXS stays at frame 0 with it
-# clear. The XDJ firmwares name DirectionRev too, at a report bit not yet known.
-MODEL_ACTIONS = {model: {"direction_rev": KeyAction("direction_rev", 0x0F, 0x02, CONFIRMED)}
-                 for model in ("cdj2000", "cdj2000nxs")}
 
 # The three names the older notes used, kept working so nothing silently
 # stops firing when a map file predates the firmware-table rewrite.
@@ -783,26 +826,26 @@ def resolver(title, actions):
 
 def resolve(name, spec=None, model=None):
     """Look an action up by mapping-file name, or raise with a usable message.
+    A list of names is the first of them that this Linux player has.
 
     `spec` is the mapping entry, for the actions that take a parameter from it
     (touch_tap's pixel). The raw names build an action for any bit or byte.
     `model` is the player (default $CDJ_MODEL), for the keys an older deck
-    reports elsewhere, or a Linux player's own actions (player_actions).
+    reports elsewhere, or a Linux player's own actions (actions_of).
     """
     spec = spec or {}
     model = model or os.environ.get("CDJ_MODEL", "")
+    actions = actions_of(model)
     player = player_actions(model)
     if player:
-        return player.resolve(name)
+        names = [name] if isinstance(name, str) else name
+        return player.resolve(next((n for n in names if n in actions), names[0]))
     if name == "touch_tap":
         base = ACTIONS[name]
         return TouchTapAction(name, base.status,
                               spec.get("x", 400), spec.get("y", 240))
-    moved = MODEL_ACTIONS.get(model, {})
-    if name in moved:
-        return moved[name]
-    if name in ACTIONS:
-        return ACTIONS[name]
+    if name in actions:
+        return actions[name]
     m = _RAW.match(name)
     if m:
         off, mask = int(m.group(1), 16), int(m.group(2), 16)

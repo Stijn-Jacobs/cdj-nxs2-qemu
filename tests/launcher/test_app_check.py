@@ -133,6 +133,17 @@ def test_an_app_that_cannot_act_fails_the_step_with_its_reason():
     assert out[0]["result"] == "FAIL" and "no key" in out[0]["detail"]
 
 
+def test_a_long_press_is_let_go_once_the_deck_has_reacted():
+    d = Deck()
+    released = []
+
+    def act(step):
+        return lambda: released.append(d.x)
+    steps = [{"name": "held", "click": "play", "hold_s": 3, "expect": ["moves"]}]
+    out = A.run_steps(steps, d.look, act, {}, now=d.now, nap=d.nap)
+    assert out[0]["result"] == "pass" and len(released) == 1 and released[0] > 100
+
+
 def test_judge_names_the_first_failed_step():
     run = {"loaded": True, "app": [{"step": "a", "result": "pass", "s": 1},
                                    {"step": "b", "result": "FAIL", "s": 2, "detail": "x"}]}
@@ -152,3 +163,21 @@ def test_the_steps_share_the_probes_boot_where_the_probe_boots_the_deck():
     assert not A.same_boot(M("deck"), {"app": [1]})
     assert not A.same_boot(M("vm", app_face="x"), {"app": [1]})
     assert not A.same_boot(M("deck", app_face="xdj700"), {"app": []})
+
+
+def test_display_conditions_read_the_units_the_app_draws():
+    before = {"display": {"tempo-1": "a b", "mt": ""}}
+    moved = {"display": {"tempo-1": "c", "mt": "on"}}
+    assert A.display_condition("digits:tempo", before, [moved, moved])
+    assert A.display_condition("unit:mt", before, [moved, moved])
+    assert not A.display_condition("digits:tempo", before, [before, before])
+    assert not A.display_condition("digits:tempo", before, [moved])
+    assert not A.display_condition("unit:mt", before, [moved, before])
+
+
+def test_a_held_key_stays_up_before_the_next_step():
+    sent = []
+    run = A.AppRun.__new__(A.AppRun)
+    run.spec, run.command = {}, sent.append
+    run.act({"click": "usb_stop", "hold_s": 3})()
+    assert sent == [{"press": "usb_stop", "hold_s": 3}, {"release": "usb_stop", "hold_s": A.RELEASED_S}]

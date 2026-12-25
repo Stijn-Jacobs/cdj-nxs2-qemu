@@ -7,9 +7,10 @@ is FaceArt's.
 
 import math
 
-import art as ART
-from art import Painter
+import painter as ART
+from art import Art
 from face_art import FaceArt
+from painter import Painter
 
 
 # The spun top's grey.
@@ -72,7 +73,7 @@ class CDJ350Art(FaceArt):
         x, y, r = self.jog
         return (x - r - 2, y - r - 2, x + r + 2, y + r + 2)
 
-    jog_sprite = ART.Art.jog_sprite
+    jog_sprite = Art.jog_sprite
 
     def _jog(self, phase):
         x, y, r = self.jog

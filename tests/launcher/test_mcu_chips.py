@@ -66,8 +66,42 @@ def test_the_opusquads_deck_mcus_show_their_lcds_in_the_app(monkeypatch, tmp_pat
     built = _built(monkeypatch, tmp_path, model.load("opusquad"), {})
     ports = [int(opt.split("=")[1]) for opt in built["screens"][1::2]]
     assert built["screens"] == ["--jog-screen", "1=%d" % ports[0], "--jog-screen", "2=%d" % ports[1]]
-    shown = {name: argv[argv.index("-display") + 1] for name, argv in built["mcus"] if name.startswith("cdj.")}
+    shown = {name: argv[argv.index("-display") + 1] for name, argv in built["mcus"] if name.startswith("cdj.deck")}
     assert shown == {"cdj.deck%d" % n: "vnc=127.0.0.1:%d" % (port - 5900) for n, port in zip((1, 2), ports)}
+
+
+def _ports(vm_args):
+    return [a.split("name=")[1] for a in vm_args if a.startswith("virtserialport")]
+
+
+def test_the_opusquads_mixer_mcu_runs_with_its_panel_and_no_dsp_program(monkeypatch, tmp_path):
+    built = _built(monkeypatch, tmp_path, model.load("opusquad"), {})
+    mcus = dict(built["mcus"])
+    assert "mixer-dsp" not in mcus and _ports(built["vm_args"])[-2:] == ["cdj.mixer", "cdj.mixpanel"]
+    mixer = mcus["cdj.mixer"]
+    assert mixer[mixer.index("-M") + 1] == "imxrt10xx,part=1060,dsprom=lpspi4:gpio2.5,start=lpspi3:gpio1.19:gpio1.20"
+    pins = {a.split("id=")[1].split(",")[0]: a.split("port=")[1].split(",")[0] for a in mixer if a.startswith("socket,")}
+    # The DSP's link and ready line are left unconnected.
+    assert {"lpspi1", "gpio2.3", "gpio2.0", "matrix3.2.4.3.1", "adc1.11", "enc1"} <= set(pins)
+    assert not {"lpspi4", "gpio2.5"} & set(pins)
+    panel = dict(a.split("=") for a in mcus["mixer-panel"][4:])
+    assert (panel["panel"], panel["push"], panel["enc1"]) == (pins["lpspi1"], pins["gpio2.0"], pins["enc1"])
+
+
+@pytest.mark.parametrize("env, ports", [
+    ({"CDJ_MCU": "0"}, []),
+    ({"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": "{runner}"},
+     ["cdj.deck1", "cdj.deck2", "cdj.mixer", "cdj.audio", "cdj.mixpanel"]),
+    # Without the DSP's program the MCU still lights its lamps.
+    ({"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": "/none"}, ["cdj.deck1", "cdj.deck2", "cdj.mixer", "cdj.mixpanel"]),
+])
+def test_the_opusquads_mixer_mcu_follows_the_deck_mcus_and_takes_the_dsp_when_asked(monkeypatch, tmp_path, env, ports):
+    runner = tmp_path / "c6747run.exe"
+    runner.write_bytes(b"")
+    env = {key: value.replace("{runner}", str(runner)) for key, value in env.items()}
+    built = _built(monkeypatch, tmp_path, model.load("opusquad"), env)
+    assert _ports(built["vm_args"]) == ports
+    assert ("mixer-dsp" in dict(built["mcus"])) == ("cdj.audio" in ports)
 
 
 def test_the_xdjaz_mixer_chain_is_wired_by_its_row_marks(monkeypatch, tmp_path):
@@ -77,6 +111,8 @@ def test_the_xdjaz_mixer_chain_is_wired_by_its_row_marks(monkeypatch, tmp_path):
     assert links == [("spi", "lpspi4")]
     assert pins == {"ready": "gpio2.5", "panel": "lpspi1", "request": "gpio2.3",
                     "push": "gpio2.0", "matrix": "3.2.4.3.1", "faders": "serial8"}
+    # The runner's default, AXR1[5], carries the mix before MASTER LEVEL and the master EQ.
+    assert mixer_dsp.mark(mixer, "pcmout") == "1.6.0,1.6.1"
 
 
 @pytest.mark.parametrize("player", ["xdjaz", "xdjxz"])
@@ -116,8 +152,12 @@ def test_every_profile_reads_and_only_the_decks_with_mcus_have_rows():
     ("cdj.deck1 DECK.bin imxrt1050 lpspi1 high=lpspi2", "strap 'lpspi2' is not a gpio pin"),
     ("cdj.deck1 DECK.bin imxrt1050 lpspi1 shiny", "unknown mark 'shiny'"),
     ("cdj.deck1 DECK.bin imxrt1050 lpspi1 deck=one", "deck= wants a number"),
+    ("cdj.deck1 DECK.bin imxrt1050 lpspi1 icount=2 pace=1ms", "pace= wants a number"),
+    ("cdj.deck1 DECK.bin imxrt1050 lpspi1 pace=1000", "pace= needs icount="),
     ("cdj.deck1 DECK.bin imxrt1050 lpspi1 screen", "a screen needs deck=<n>"),
     ("cdj.deck1 DECK.bin imxrt1050 lpspi1 deck=1 deck=2", "mark 'deck' twice"),
+    ("cdj.deck1 MIXER.bin sh7269 scif3 dsprom=scif4", "dsprom 'scif4' is not a dsprom pin of the sh7269"),
+    ("cdj.deck1 MIXER.mot imxrt1060 lpspi3 start=gpio1.19", "start 'gpio1.19' is not a start pin of the imxrt1060"),
 ])
 def test_a_row_that_cannot_run_is_refused_with_the_row_named(line, says):
     with pytest.raises(mcu_chips.ChipError) as e:

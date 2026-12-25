@@ -1,8 +1,9 @@
-# The DJS-1000's panel MCU idle frame (/dev/subucom_spi0.1), up to 0x59; the rest is zero.
+# The DJS-1000's panel MCU idle frame (/dev/subucom_spi0.1), up to 0x5d; the rest is zero.
 # Byte 0 is the frame's identifier, 1 for the panel's state; the player
 # takes the encoders at 0x08-0x15 as counters, so any constant is at rest.
 # 0x56 and 0x58 are the TEMPO slider's reference and wiper words, both at
-# mid-travel (512), where the slider reads 0.00 %.
+# mid-travel (512), where the slider reads 0.00 %. The headphones' level
+# (0x5c) is at mid-travel too.
 01 00 00 00 00 00 00 00
 00 00 00 00 00 00 00 00
 00 00 00 00 00 00 00 00
@@ -14,4 +15,4 @@
 00 00 00 00 00 00 00 00
 00 00 00 00 00 00 00 00
 00 00 00 00 00 00 00 02
-00 02
+00 02 00 00 00 02

@@ -6,7 +6,7 @@
 # up; Ctrl-C stops both.
 #
 #   usage: bash scripts/run/live.sh [prefix=show] [decks=2]
-#   The rig lives as long as play_real_dsp.sh films: FRAMES (default 240) x 5 s = ~20 min.
+#   The rig lives as long as rig.sh films: FRAMES (default 240) x 5 s = ~20 min.
 #
 # The work is done by launcher/live.py.
 . "$(dirname "${BASH_SOURCE[0]}")/../cdj_python.sh"

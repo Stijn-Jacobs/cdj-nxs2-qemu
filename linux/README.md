@@ -34,4 +34,5 @@ For a MIDI controller to play it, the player needs a panel row whose args
 name its frame fields (the XDJ-AZ's `panel_xdjaz`), its fields as the frame
 actions of `midi/cdj_actions.py` in `players/<model>/actions.py` (`ACTIONS`, and
 `LAMPS` for the lamps its framelink row's `lamps=` sends back), and a mapping,
-`midi/mappings/<controller>-<model>.json`.
+`midi/mappings/<controller>-<model>.json`, or its name in the `"models"` of one
+made for several players (`<controller>-allinone.json`).

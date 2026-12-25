@@ -116,7 +116,7 @@ ACTIONS = {a.name: a for a in [
     FrameField("aux_switch", "m0x55", _D, 1, 0, 3, values=(1, 0, 2)),
     FrameField("mic_switch", "m0x57", _D, 7, 6, 3, values=(2, 1, 0)),
     FrameField("beat_fx_select", "m0x56", _D, 7, 5, 3, values=(1, 0, 2)),
-    FrameField("beat_fx_channel", "m0x56", _D, 4, 2, 3, values=(1, 0, 2)),
+    FrameField("beat_fx_channel", "m0x56", _D, 4, 2, 3, values=(1, 0, 2), stops=("1", "2", "master")),
     # BeatNext and BeatPrev (codes 0x4492, 0x4491).
     *frame_bits("m0x56", [("beat_fx_beat_up", _D), ("beat_fx_beat_down", _D)]),
     # HeadphoneCue (code 0x5020) is bit 1 for channel 1 and bit 0 for channel 2.

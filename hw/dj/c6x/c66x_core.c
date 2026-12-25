@@ -168,6 +168,17 @@ static void ram_release(ramreg *r, int codepage)
         free(r->codepage);
 }
 
+/* Above every code_gen a freed core reached. Compiled modules memoise per
+ * (core address, code_gen) in their own statics: the regions they verified,
+ * the decoded instructions they captured (pointers into the core's blocks).
+ * They outlive the core (g_module_close does not unload an image with
+ * thread-locals on macOS, and the next core reopens the same file), and the
+ * allocator hands a freed core's address to the next one, so a fresh core
+ * counting from 0 again matched those memos: compiled code ran unverified on
+ * whatever the reset firmware put there, through dangling instruction
+ * pointers. A fresh core starts above them instead. */
+static uint64_t code_gen_floor;
+
 c66x_core *c66x_new(const c66x_bus *bus)
 {
     c66x_core *c = line_alloc(sizeof(*c));
@@ -189,6 +200,7 @@ c66x_core *c66x_new(const c66x_bus *bus)
             }
     }
     c66x_reset(c, 0);
+    c->code_gen = __atomic_load_n(&code_gen_floor, __ATOMIC_ACQUIRE);
     jit_init(c);
     native_init(c);
     /* C66X_IDLE_ISR_FAST=1: handlers keep the fast store paths while the
@@ -203,6 +215,11 @@ void c66x_free(c66x_core *c)
     if (!c)
         return;
     c66x_record_close(c);
+    /* past every code_gen (and code_gen + 1) this core's memos hold */
+    uint64_t want = c->code_gen + 1, cur = __atomic_load_n(&code_gen_floor, __ATOMIC_ACQUIRE);
+    while (cur < want && !__atomic_compare_exchange_n(&code_gen_floor, &cur, want, 0, __ATOMIC_ACQ_REL,
+                                                        __ATOMIC_ACQUIRE))
+        ;
     jit_free(c);
     native_free(c);
     kstats_dump_fwd();

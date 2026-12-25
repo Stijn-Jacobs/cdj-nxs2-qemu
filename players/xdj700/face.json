@@ -62,7 +62,7 @@
     {"line": [[53.6, 134.3], [63.2, 134.3]], "width": 0.4}
   ],
   "keys": [
-    {"name": "USB STOP", "label": "", "circle": [23, 65.7, 6.8], "kind": "halo", "font": 9},
+    {"name": "USB STOP", "label": "", "circle": [23, 65.7, 6.8], "off": "0x100", "mask": 1, "kind": "halo", "font": 9},
     {"name": "BACK", "label": "", "circle": [206.8, 35.8, 5.7], "off": "0x14", "mask": 16, "kind": "ringed", "font": 9},
     {"name": "TAG TRACK", "label": "", "circle": [224.7, 35.8, 4.6], "off": "0x14", "mask": 32, "kind": "bead", "font": 9},
     {"name": "ROTARY PUSH", "label": "", "circle": [214.9, 65.5, 8.4], "off": "0x11", "mask": 1, "keycap": "Enter", "kind": "dome", "font": 9},

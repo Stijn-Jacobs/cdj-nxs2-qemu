@@ -38,12 +38,13 @@ player's players/<id>/mixer_panel.json, which says:
   initial     optional: ops of the same kinds that set the controls before the
               stand-in's first frame arrives
   lamps       optional: the frames the MCU sends an endpoint that carry its
-              lamps (size, optional header to align on, optional checksum as
-              in fill: a frame that fails it is dropped), relayed whole back
+              lamps (size, optional header to align on, at byte header_at of
+              the frame, optional wire_xor and checksum as in the frames and
+              fill: a frame that fails it is dropped), relayed whole back
               on the controls link, whenever they change, for the stand-in to
               publish; the endpoint may also be a "clocked" one
   level_keys  single keys, one pin level for down and one for up
-  inputs      optional: the MCU's own analogue and counter inputs, which no
+  inputs      optional: the MCU's own analogue, counter and key inputs, which no
               panel link carries, each a chip pin (a chardev id) and the
               controls bytes it reads:
                 reading   a controls byte <from>, <shift> places up: the
@@ -57,10 +58,14 @@ player's players/<id>/mixer_panel.json, which says:
                           ladder: <keys> lists [controls byte, mask, reading]
                           from the lowest reading up, the first held one
                           wins, <idle> with none held; sent as a reading
+                level     a pin that is <down> while a bit of <mask> is set in
+                          the controls byte, else <up>
               each goes out when it changes, to the pin's port if the command
               line names one
   matrix      the key matrix: the controls byte of each row and the key on each
-              of its eight columns, sent as a byte per row
+              of its eight columns, sent as a byte per row. A key is a bit
+              of that byte, or [controls byte, mask] where the frame has a
+              row's keys in more than one
 
   usage: mixer_panel.py <player> <controls port> <endpoint>=<port> ...
 """
@@ -109,6 +114,8 @@ def readings(lay, controls):
         elif spec["kind"] == "ladder":
             level = next((level for byte, mask, level in spec["keys"] if controls[byte] & mask), spec["idle"])
             out[spec["pin"]] = struct.pack("<H", level)
+        elif spec["kind"] == "level":
+            out[spec["pin"]] = (spec["down"] if controls[spec["from"]] & spec["mask"] else spec["up"]).encode()
         else:
             raise ValueError("mixer panel input '%s' is not one this knows" % spec["kind"])
     return out
@@ -178,22 +185,26 @@ def build(frame, controls):
 
 def held_keys(matrix, controls):
     """The keys held, a byte for each row of the matrix."""
-    return bytes(sum((controls[matrix["at"] + n] >> bit & 1) << column for column, bit in enumerate(row))
+    def held(n, key):
+        byte, mask = key if isinstance(key, list) else (matrix["at"] + n, 1 << key)
+        return bool(controls[byte] & mask)
+
+    return bytes(sum(held(n, key) << column for column, key in enumerate(row))
                  for n, row in enumerate(matrix["rows"]))
 
 
 def lamp_frames(lamps, pending):
     """(the whole lamp frames in the bytes received so far, the rest). A frame
     that fails the layout's checksum is not one."""
-    header = bytes.fromhex(lamps.get("header", ""))
+    size, xor = lamps["size"], lamps.get("wire_xor", 0)
+    header = [(lamps.get("header_at", 0) + n ^ xor, b) for n, b in enumerate(bytes.fromhex(lamps.get("header", "")))]
     frames = []
     while True:
-        start = pending.find(header) if header else 0
-        if start < 0:
-            return frames, pending[-(len(header) - 1):] if len(header) > 1 else b""
-        if len(pending) < start + lamps["size"]:
-            return frames, pending[start:]
-        frame = pending[start:start + lamps["size"]]
+        while pending and any(at < len(pending) and pending[at] != b for at, b in header):
+            pending = pending[1:]
+        if len(pending) < size:
+            return frames, pending
+        frame = bytes(pending[i ^ xor] for i in range(size))
         check = lamps.get("checksum")
         if check:
             first, last = check["over"]
@@ -202,7 +213,7 @@ def lamp_frames(lamps, pending):
                 frame = None
         if frame:
             frames.append(frame)
-        pending = pending[start + lamps["size"]:]
+        pending = pending[size:]
 
 
 def main():

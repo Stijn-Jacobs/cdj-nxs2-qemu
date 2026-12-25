@@ -92,8 +92,8 @@ int c66x_jit_shape(c66x_core *c, uint32_t addr, char *buf, size_t len)
 
 static struct c66x_jit *jit_get(c66x_core *c)
 {
-    if (!c->jit)
-        c->jit = calloc(1, sizeof *c->jit);
+    if (!c->jit && (c->jit = calloc(1, sizeof *c->jit)))
+        c->jit->gen0 = c->code_gen;     /* jit_init, before any code is dropped */
     return c->jit;
 }
 
@@ -800,7 +800,7 @@ void jit_free(c66x_core *c)
         fprintf(stderr, "c66x jit auto: %u cached modules, %u batches, %u modules loaded, %u failed\n",
                 j->auto_cached, j->auto_batch, j->auto_modules, j->auto_failed);
     fprintf(stderr, "c66x jit: code generations %llu (%llu from a full xpk table)\n",
-            (unsigned long long)c->code_gen, (unsigned long long)c->xpk_flushes);
+            (unsigned long long)(c->code_gen - j->gen0), (unsigned long long)c->xpk_flushes);
     if (j->nregions || j->nregions0 || j->nkern)
         fprintf(stderr, "c66x jit: %u regions + %u clean, %llu entries + %llu clean, %llu cycles in regions, "
                 "%llu verify failures\n", j->nregions, j->nregions0, (unsigned long long)j->entries,

@@ -38,17 +38,16 @@ import pygame  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.append(os.path.dirname(HERE))
 
 import drive  # noqa: E402
 import face as FACE  # noqa: E402
 import gfx  # noqa: E402
-import layout as L  # noqa: E402
-from deck_view import DeckView  # noqa: E402
 from face_view import ConsoleView, FaceDeckView  # noqa: E402
 from frames import FrameFile, Screen  # noqa: E402
 from panel_link import PanelLink  # noqa: E402
-from screen_view import LCD_H, LCD_W, DockView, ScreenWindow  # noqa: E402
-from relay_link import RelayLink  # noqa: E402
+from screen_view import ScreenWindow  # noqa: E402
+from relay_link import DeckLink, RelayLink  # noqa: E402
 from rfb import RfbClient  # noqa: E402
 from status_bar import StatusBar  # noqa: E402
 
@@ -62,8 +61,6 @@ STATUS_S = 0.5
 RESCALE_S = 0.06
 # What the window's frame takes, for the first layout.
 TITLE_BAR = 32
-TITLE = "NXS2 Virtual Deck"
-NXS2 = "cdj2000nxs2"
 
 
 log = logging.getLogger("app")
@@ -136,16 +133,15 @@ class App:
         fine_timer()
         pygame.display.init()
         self.args = args
-        # The NXS2's face is drawn in layout.py; every other player has a
-        # face file (face.py) and a screen of its own; a one-deck face has
-        # no relay, a console face (a player with its decks in one unit) the
-        # player's panel port as its relay.
-        self.face = None if args.model == NXS2 else FACE.load(args.model)
+        # An older one-deck player has a panel port of its own; the NXS2's keys
+        # go over the relay, and so do those of a console face (a player with
+        # its decks in one unit), whose relay is the player's panel port.
+        self.face = FACE.load(args.model)
         console = isinstance(self.face, FACE.Console)
-        self.face_w, self.face_h = self.face.size if self.face else (L.W, L.H)
-        self.window = pygame.Window(self.face.title + " Virtual Deck" if self.face else TITLE,
+        self.face_w, self.face_h = self.face.size
+        self.window = pygame.Window((self.face.window_title or self.face.title) + " Virtual Deck",
                                     (640, 480), allow_high_dpi=True, resizable=True, hidden=True)
-        if self.face and not console:
+        if self.face.link == "panel":
             self.relay = PanelLink(args.panel_port, args.state_port)
         else:
             host, _, port = args.relay.partition(":")
@@ -164,7 +160,7 @@ class App:
         self.redraw = True
         self.no_screen = set()          # decks whose missing screen was reported
 
-        self.dock = DockView()
+        self.dock = FACE.named(self.face.dock)() if self.face.dock else None
         for n in range(1, args.decks + 1):
             tag = f"{args.prefix}{n}"
             frames = (FrameFile(os.path.join(args.frame_dir, f"cdj-lcd-{tag}.bin"))
@@ -189,11 +185,9 @@ class App:
                     deck, _, port = spec.partition("=")
                     jogs[int(deck)] = RfbClient(args.vnc_host, int(port), f"jog{deck}")
                 self.decks.append(ConsoleView(self.face, n, self.face.tag, self.relay, screen, self._hover, jogs))
-            elif self.face:
-                self.decks.append(FaceDeckView(self.face, n, tag, self.relay, screen, self._hover))
             else:
-                self.decks.append(DeckView(n, tag, self.relay, screen, self._hover,
-                                           self.toggle_window))
+                link = DeckLink(self.relay, tag) if self.face.link == "relay" else self.relay
+                self.decks.append(FaceDeckView(self.face, n, tag, link, screen, self._hover, self.toggle_window))
         self.focus = self.decks[0]
         self.status = StatusBar()
         self.views = []                 # (view, origin in points), left to right
@@ -201,7 +195,7 @@ class App:
         # The first size: most of the work area, the frame and status included.
         wx, wy, ww, wh = work_area()
         self.room = (int(ww * 0.94), int(wh * 0.94) - TITLE_BAR - StatusBar.H)
-        self.mode = "face" if self.face else args.screen
+        self.mode = args.screen if self.dock else "face"
         if self.mode == "auto":
             self.mode = "dock" if self._dock_fits(*self.room) else "face"
         self.ratio = self._ratio()
@@ -214,7 +208,7 @@ class App:
             self.window.show()
         # Keys are keys here, not text: no input method, no accent pop-up.
         pygame.key.stop_text_input()
-        if args.screen == "window" and not self.face:
+        if args.screen == "window" and self.face.screen_window:
             for d in self.decks:
                 self.toggle_window(d)
 
@@ -247,14 +241,15 @@ class App:
             return max(0.3, min(1.6, s)), 0
         # The dock's bezels and padding are in face units, so they scale with
         # s; its screens get whatever height the faces leave them.
-        ew, eh, e1 = DockView.overhead()
-        s = h / L.H
-        z = min(self.SCREEN_MAX, (h - s * (n * eh + e1)) / (n * LCD_H))
-        if n * L.W * s + LCD_W * z + ew * s + self.GAP * n > w:
-            s = (w - LCD_W * z - self.GAP * n) / (n * L.W + ew)
+        ew, eh, e1 = self.dock.overhead()
+        lcd_w, lcd_h = self.face.frame
+        s = h / self.face_h
+        z = min(self.SCREEN_MAX, (h - s * (n * eh + e1)) / (n * lcd_h))
+        if n * self.face_w * s + lcd_w * z + ew * s + self.GAP * n > w:
+            s = (w - lcd_w * z - self.GAP * n) / (n * self.face_w + ew)
         if s < self.FACE_MIN:
             s = self.FACE_MIN
-            z = (w - (n * L.W + ew) * s - self.GAP * n) / LCD_W
+            z = (w - (n * self.face_w + ew) * s - self.GAP * n) / lcd_w
         if self.args.scale:
             s = self.args.scale
         return max(0.3, s), max(0.25, z)
@@ -281,7 +276,8 @@ class App:
             # One deck: face | screen. Two: face | screens | face.
             order = [self.decks[0], self.dock] + self.decks[1:]
         else:
-            self.dock.clear(self.decks)
+            if self.dock:
+                self.dock.clear(self.decks)
             order = self.decks
         self.views, x = [], 0
         for i, view in enumerate(order):
@@ -299,7 +295,7 @@ class App:
     def toggle_mode(self):
         """Dock or undock the screens, the window growing or shrinking to the
         new layout: laid out for the room the first window had."""
-        if self.face:
+        if not self.dock:
             return
         self.mode = "face" if self.mode == "dock" else "dock"
         self.arrange(self.room)
@@ -308,7 +304,7 @@ class App:
 
     def toggle_window(self, deck):
         """Open this deck's screen in a window of its own, or close it."""
-        if self.face:
+        if not self.face.screen_window:
             return
         win = self.windows.pop(deck.number, None)
         if win:
@@ -542,8 +538,9 @@ class App:
 
     # -- the keyboard, over VNC to the focused deck ------------------------------
 
-    # The app's own keys; everything else goes to the deck.
-    APP_KEYS = {pygame.K_F2: "toggle_mode", pygame.K_F3: "window_for_focus"}
+    # The app's own keys, each with what the face must have for it;
+    # everything else goes to the deck.
+    APP_KEYS = {pygame.K_F2: ("dock", "toggle_mode"), pygame.K_F3: ("screen_window", "window_for_focus")}
 
     def window_for_focus(self):
         self.toggle_window(self.focus)
@@ -554,11 +551,12 @@ class App:
             if down:
                 win.fullscreen()
             return
-        # F2/F3 dock and window-switch only the NXS2's multi-screen layout; on a
-        # face or console deck they do nothing, so they fall through to the deck.
-        if e.key in self.APP_KEYS and self.face is None:
+        # F2 docks the screens and F3 opens one in a window; on a face without
+        # a dock or a screen window they fall through to the deck.
+        offered, action = self.APP_KEYS.get(e.key, ("", ""))
+        if offered and getattr(self.face, offered):
             if down:
-                getattr(self, self.APP_KEYS[e.key])()
+                getattr(self, action)()
             return
         if e.key in (pygame.K_LSHIFT, pygame.K_RSHIFT):
             shift = getattr(self.focus, "shift", None)
@@ -597,10 +595,9 @@ def parse_args(argv=None):
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--decks", type=int, default=int(os.environ.get("CDJ_DECKS", "1")),
                     choices=(1, 2), help="how many decks (env CDJ_DECKS)")
-    ap.add_argument("--model", default=os.environ.get("CDJ_APP_MODEL", NXS2),
-                    choices=[NXS2] + FACE.available() + FACE.consoles(),
-                    help="the player to draw: the NXS2, or one with a face file "
-                         "in players/ (env CDJ_APP_MODEL)")
+    ap.add_argument("--model", default=os.environ.get("CDJ_APP_MODEL", "cdj2000nxs2"),
+                    choices=FACE.models(),
+                    help="the player to draw, one with a face in players/ (env CDJ_APP_MODEL)")
     ap.add_argument("--panel-port", type=int, default=int(os.environ.get("CDJ_PANEL_KEYSOCK", "0") or 0),
                     help="an older player's panel key port, where its keys go "
                          "(env CDJ_PANEL_KEYSOCK)")

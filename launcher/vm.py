@@ -9,6 +9,8 @@ virtio devices for the rest:
   touch       virtio-tablet: the window's mouse is the touch screen (the
               i.MX6 players' touch controller is a stand-in that reads it)
   sound       virtio-sound on the host's audio device (AUDIODEV, NOSOUND=1)
+  headphones  with CDJ_HEADPHONES, a second virtio-sound on another device,
+              for the player's headphones output (headphones.py)
   eMMC        <extract>/emmc.img, a sparse 16 GB image the guest formats once
   USB stick   the stick image setup made, or MEDIA_IMG_SRC, as a snapshot
               (the guest's writes never reach it, and it stays in for the run);
@@ -51,22 +53,27 @@ the rig's. VM_QEMU names another qemu-system-aarch64.
 
 import os
 import platform
+import queue
 import re
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
+import threading
 import time
 
 from linux import image
+from midi import profiles
 
-from . import deck_panel, host, mcu_chips, mixer_dsp, mods, model, snapshot, vm_snapshot
+from . import deck_panel, headphones, host, mcu_chips, mixer_dsp, mods, model, snapshot, vm_snapshot
 from .boot_deck import CODE_CACHE, _monsock, window_display
-from .chain import nonempty, remove, say
+from .chain import RunFile, nonempty, say
 from .deck import link_group
 from .host import pick_tcp_port
 from .layout import Layout
+from .panel_share import PanelShare
 from .rig import host_audiodev, raise_priority
 
 # Per guest arch: its QEMU, the host CPUs that run it natively, and the CPU
@@ -113,7 +120,51 @@ def stale_guest(lay, arch):
 
 def pid_file(lay, m):
     """Where a running player's QEMU process id is, for ./start.sh stop."""
-    return os.path.join(lay.tmp, "cdj-vm-%s.pid" % m.id)
+    return os.path.join(lay.tmp, "cdj-vm-%s-%d.pid" % (m.id, os.getpid()))
+
+
+class ConsoleLog:
+    """The file the player's serial console goes to, written from here: QEMU
+    writes a -serial file: itself, a byte at a time and with its global lock
+    held, so while the disk is busy with something else the sound, the panel
+    and the MCUs' links would all wait for a line of the log."""
+
+    def __init__(self, path):
+        self.file = open(path, "wb", buffering=0)
+        self.lines = queue.SimpleQueue()
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.option = "tcp:127.0.0.1:%d" % self.listener.getsockname()[1]
+        self.writer = threading.Thread(target=self._write, daemon=True)
+        self.writer.start()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        try:
+            conn = self.listener.accept()[0]
+            with conn:
+                for data in iter(lambda: conn.recv(65536), b""):
+                    self.lines.put(data)
+        except OSError:
+            pass
+        self.lines.put(b"")
+
+    def _write(self):
+        for data in iter(self.lines.get, b""):
+            try:
+                self.file.write(data)
+            except OSError:             # a full disk: the line is lost, the player goes on
+                pass
+        self.file.close()
+
+    def close(self):
+        """Once QEMU has ended: the rest of what it said reaches the file."""
+        try:
+            # Ends an accept() still waiting; a player not yet accepted is before it in the queue.
+            socket.create_connection(self.listener.getsockname(), 1).close()
+        except OSError:
+            pass
+        self.writer.join(5)
+        self.listener.close()
 
 
 def kernel(lay, arch):
@@ -125,11 +176,10 @@ def standin(lay, arch):
 
 
 def mapping(lay, m, controller):
-    """The controller's mapping for this player, midi/mappings/<controller>-<model>.json,
-    or None: a Linux player's panel has its own fields, so a mapping made for
-    the CDJ-2000NXS2 does not drive it."""
-    path = os.path.join(lay.emu, "midi", "mappings", "%s-%s.json" % (controller, m.id))
-    return path if os.path.isfile(path) else None
+    """The controller's mapping for this player (profiles.mapping_for), or
+    None: a Linux player's panel has its own fields, so a mapping made for the
+    CDJ-2000NXS2 does not drive it."""
+    return profiles.mapping_for(controller, m.id, os.path.join(lay.emu, "midi", "mappings"))
 
 
 def build_tree(env):
@@ -196,6 +246,15 @@ def create_sparse(path, size):
         f.write(bytes(1))
 
 
+def with_dlls(lay, env):
+    """`env` with MSYS2's mingw64 on PATH, where a QEMU from a checkout's
+    build tree finds its DLLs."""
+    dll_dir = host.qemu_dll_dir()
+    if dll_dir and not lay.packaged and dll_dir.lower() not in env.get("PATH", "").lower().split(os.pathsep):
+        return dict(env, PATH=dll_dir + os.pathsep + env.get("PATH", ""))
+    return env
+
+
 def command(lay, m, env, net=False, link=""):
     """(argv, env) of the player's QEMU, with `net` its network card, or with
     `link` (ip:port) one on that Pro DJ Link segment. The guest initrd and the
@@ -215,10 +274,9 @@ def command(lay, m, env, net=False, link=""):
     display = window_display(nonempty(env, "GUI_DISPLAY", "gtk"), m.id, notes)
     for _level, text in notes:
         say(text)
-    # A QEMU from a checkout's build tree finds its DLLs in MSYS2's mingw64.
-    dll_dir = host.qemu_dll_dir()
-    if dll_dir and not lay.packaged and dll_dir.lower() not in env.get("PATH", "").lower().split(os.pathsep):
-        env["PATH"] = dll_dir + os.pathsep + env.get("PATH", "")
+    env = with_dlls(lay, env)
+    qemu = host.native(qemu_binary(lay, m.guest_arch, env))
+    audio, phones, outputs = headphones.plan(qemu, env, audio)
     # The mods' knobs reach the guest on the kernel command line; the
     # overlay's start script hands them to the player's stand-in.
     knobs = ["%s=%s" % (name, env[name]) for mod in mods.load(lay, m.id)
@@ -232,11 +290,11 @@ def command(lay, m, env, net=False, link=""):
         cmdline.append("cdj.djlink")
     # The kernel talks on the serial port only: on the screen, no penguins and
     # no blinking cursor before the start script draws there.
-    argv = [host.native(qemu_binary(lay, m.guest_arch, env)), "-M", "virt"] + accel(m.guest_arch) + [
+    argv = [qemu, "-M", "virt"] + accel(m.guest_arch) + [
         "-smp", m.guest_smp, "-m", m.guest_mem, "-name", m.title,
         "-kernel", host.native(kernel(lay, m.guest_arch)),
         "-initrd", host.native(os.path.join(folder, "guest-initrd.cpio")),
-        "-append", " ".join(cmdline + knobs),
+        "-append", " ".join(cmdline + knobs + outputs),
         # The network card's ROM is for booting over the network, and the
         # packaged program does not have it. The virt machine adds a card itself.
         "-global", "virtio-net-pci.romfile=",
@@ -259,7 +317,8 @@ def command(lay, m, env, net=False, link=""):
                  "virtio-net-pci,netdev=djlink,mac=" + link_mac(env)]
     elif net:
         argv += ["-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0"]
-    return argv, env
+    # Last, so that every other device keeps its place without it.
+    return argv + phones, env
 
 
 def link_mac(env):
@@ -312,9 +371,12 @@ def mcu_qemu(lay, chip, player_qemu, env):
 
 
 def wanted_mcus(m, env):
-    """The rows of MODEL_MCU this start asks for."""
+    """The rows of MODEL_MCU this start asks for: those with a DSP under
+    CDJ_MIXER_DSP=1, the others, and one that runs without its DSP (dsprom=),
+    unless CDJ_MCU=0."""
     return [row for row in m.mcus
-            if (env.get("CDJ_MIXER_DSP") == "1" if mcu_chips.mark(row, "dsp") else env.get("CDJ_MCU") != "0")]
+            if mixer_dsp.wanted(row, env) or env.get("CDJ_MCU") != "0"
+            and (not mcu_chips.mark(row, "dsp") or mcu_chips.mark(row, "dsprom"))]
 
 
 def build_phases(m, env):
@@ -323,7 +385,7 @@ def build_phases(m, env):
     runner. Those the caller names are not a build of this checkout."""
     phases = [] if env.get("VM_QEMU") else ["vm"]
     for row in wanted_mcus(m, env):
-        dsp = mcu_chips.mark(row, "dsp")
+        dsp = mixer_dsp.wanted(row, env)
         if dsp and not mixer_dsp.runner_path(env):
             continue
         phases += [row.chip.qemu[3]] if row.chip.qemu else []
@@ -333,7 +395,7 @@ def build_phases(m, env):
 
 def mcu_links(lay, m, qemu, env):
     """The player's sub-MCUs that run their own firmware (MODEL_MCU), unless
-    CDJ_MCU=0 (a row with a dsp= mark: with CDJ_MIXER_DSP=1): the options that
+    CDJ_MCU=0 (a row with a dsp= mark and no dsprom=: with CDJ_MIXER_DSP=1): the options that
     give the player's QEMU a virtio-serial port for each one's link, and each
     MCU's command, the machine of its chip in the same QEMU with its SPI on
     the far end of that port, with the programs a dsp row's chain adds after
@@ -369,8 +431,10 @@ def mcu_links(lay, m, qemu, env):
                     "-device", "virtserialport,chardev=%s,name=%s" % (chardev, row.name)] + extra[0]
         # icount=<shift>: an MCU whose firmware needs its own time to pass
         # by the instructions it runs, as on the chip, not by the host's clock.
-        icount = ["-icount", "shift=" + row.icount] if row.icount else []
-        mcus.append((row.name, [qemus[row.chip.name], "-M", mcu_chips.machine_option(row.chip, row.straps)] + CODE_CACHE
+        # With pace= QEMU does the waiting itself (_start_mcus), so sleep=off.
+        paced = ",sleep=off" if mcu_chips.mark(row, "pace") else ""
+        icount = ["-icount", "shift=" + row.icount + paced] if row.icount else []
+        mcus.append((row.name, [qemus[row.chip.name], "-M", mcu_chips.machine_option(row)] + CODE_CACHE
                      + [row.chip.image_option, host.native(image_path), "-display", "none"] + icount
                      + ["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,reconnect-ms=200,nodelay=on" % (row.link, port)]
                      + extra[1]))
@@ -449,31 +513,44 @@ def _start_mcus(lay, m, mcus, env):
     connect once the player's QEMU listens. Returns (name, process, log path)
     of each."""
     started = []
+    pace = {row.name: mcu_chips.mark(row, "pace") for row in m.mcus}
     for name, argv in mcus:
         path = os.path.join(lay.logs, "%s-%s.log" % (m.id, name))
         with open(path, "wb") as log:
             own = mixer_dsp.runner_env(lay, m, env) if name == "mixer-dsp" else env
+            if pace.get(name):
+                own = dict(env, CDJ_RR_PACE_US=pace[name])
             started.append((name, subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=own), path))
     if mcus:
         say("MCU firmware started: %s" % ", ".join(name for name, _argv in mcus))
     return started
 
 
-def _running_mcus(mcus):
-    """Those of _start_mcus's that still run; says of each other one that it
-    stopped, with the last line it logged. A deck's MCU and the program that
-    turns its controls into its inputs are no use without each other: where
-    one stopped the other is stopped too, and the stand-in has the deck."""
-    running, stopped = [], set()
+def stopped_mcus(mcus):
+    """(name, what it said) of each of _start_mcus's that no longer runs, with
+    the last line it logged."""
+    stopped = []
     for name, proc, path in mcus:
         if proc.poll() is None:
-            running.append((name, proc, path))
             continue
         with open(path, encoding="utf-8", errors="replace") as log:
             lines = log.read().split("\n")
         last = next((line for line in reversed(lines) if line.strip()), "no output")
-        say("%s stopped with exit code %d: %s" % (name, proc.returncode, last))
+        stopped.append((name, "%s stopped with exit code %d: %s" % (name, proc.returncode, last)))
+    return stopped
+
+
+def _running_mcus(mcus):
+    """Those of _start_mcus's that still run; says of each other one that it
+    stopped. A deck's MCU and the program that turns its controls into its
+    inputs are no use without each other: where one stopped the other is
+    stopped too, and the stand-in has the deck."""
+    stopped = set()
+    gone = stopped_mcus(mcus)
+    for name, message in gone:
+        say(message)
         stopped.update(re.findall(r"deck\d", name))
+    running = [mcu for mcu in mcus if mcu[0] not in dict(gone)]
     for name, proc, _path in running:
         if stopped.intersection(re.findall(r"deck\d", name)):
             proc.terminate()
@@ -558,7 +635,8 @@ def start(m, env, dry, bridge=None, app=(), net=False):
     """Run the player until its window closes or Ctrl-C; with `bridge`, the
     controller bridge's command, that bridge too, on the panel port; with
     `app`, the virtual deck app's command (GUI_DISPLAY then puts the screen on
-    VNC), which is the window and drives the panel port; with `net`, the
+    VNC), which is the window and drives the panel port; with both, they share
+    that port (panel_share.py); with `net`, the
     network card; with DJLINK=1 in env, on the Pro DJ Link segment GROUP.
     start.main has checked that setup made everything it needs (setup.gaps)."""
     lay = Layout()
@@ -583,10 +661,11 @@ def start(m, env, dry, bridge=None, app=(), net=False):
     controls, panels = deck_controls(m, mcus, env)
     argv += links + controls
     mcus += panels
-    if bridge:
-        bridge = bridge + ["--relay", "127.0.0.1:" + env["CDJ_VM_PANEL_PORT"]]
-    if app:
-        app = app + ["--relay", "127.0.0.1:" + env["CDJ_VM_PANEL_PORT"]] + jog_screens(m, mcus)
+    share = PanelShare(env["CDJ_VM_PANEL_PORT"]) if bridge and app else None
+    if bridge or app:
+        relay = ["--relay", "127.0.0.1:%s" % (share.port if share else env["CDJ_VM_PANEL_PORT"])]
+        bridge = bridge and bridge + relay
+        app = app and app + relay + jog_screens(m, mcus)
     if dry:
         say("would build %s/guest-initrd.cpio, then run:  %s" % (m.extract, " ".join(shlex.quote(a) for a in argv)))
         if env.get("SNAPSHOT"):
@@ -605,19 +684,22 @@ def start(m, env, dry, bridge=None, app=(), net=False):
     say("panel port 127.0.0.1:%s, QMP 127.0.0.1:%s" % (env["CDJ_VM_PANEL_PORT"], env["CDJ_VM_QMP_PORT"]))
     say("the first boot takes a minute; close the window or press Ctrl-C to stop.")
     raise_priority(lay, env, m.id)
+    console = ConsoleLog(os.path.join(lay.logs, m.id + ".log"))
+    argv[argv.index("-serial") + 1] = console.option
     qemu = subprocess.Popen(argv, env=env)
-    with open(pid_file(lay, m), "w") as f:
-        f.write(str(qemu.pid))
+    running = RunFile(pid_file(lay, m), str(qemu.pid))
     running_mcus = _start_mcus(lay, m, mcus, env)
     helper = window = None
     if reach:
         reach.start()
         if reach.uses_panel and (bridge or app):
-            # The panel port takes one client at a time, and the load steps need it.
+            # The panel port takes one connection, and the load steps need it.
             say("the %s opens once the point is saved" % ("virtual deck app" if app else "controller bridge"))
     try:
         while qemu.poll() is None and not (window and window.poll() is not None):
             if (bridge or app) and not (helper or window) and not (reach and reach.uses_panel and not reach.done()):
+                if share:
+                    share.start()
                 helper, window = _helpers(lay, env, bridge, app)
             # With the app, closing its window stops the player.
             time.sleep(0.5)
@@ -634,8 +716,12 @@ def start(m, env, dry, bridge=None, app=(), net=False):
         for p in [helper, window] + [proc for _name, proc, _log in running_mcus]:
             if p:
                 p.terminate()
+        if share:
+            share.close()
         host.finish_wav(env.get("AUDIODEV"))
-        remove(pid_file(lay, m))
+        host.finish_wav(env.get("HEADPHONES_AUDIODEV"))
+        running.close()
+        console.close()
         if reach:
             reach.clean()
     say("stopped.")

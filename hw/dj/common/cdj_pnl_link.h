@@ -94,6 +94,18 @@ void *cdj_pnl_link_init(MemoryRegion *sysmem, hwaddr addr, const char *name,
                         unsigned frame_len, uint8_t sync,
                         const CdjPnlLinkHooks *hooks, size_t extra_size);
 
+/*
+ * Keys wired to a port of MAIN's own instead of the panel MCU, which the
+ * report cannot carry. The key socket takes them at this offset, past any
+ * report, with a mask of the bits below: "0x100:1:0:hold".
+ */
+#define CDJ_PNL_LINK_PINS       0x100
+#define CDJ_PNL_PIN_USB_STOP    0x01
+
+/* The port keys down now, as of the last exchange with MAIN. The boards' port
+ * models read it. */
+unsigned cdj_pnl_link_pins(void);
+
 /* Schedules a press the board generates itself (e.g. a synthetic key tied to
  * another model's state machine), same shape as a live "or" key send. */
 void cdj_pnl_link_press(CdjPnlLinkState *s, unsigned off, uint8_t mask,

@@ -409,7 +409,7 @@
     {"action": "color_fx_noise", "lamp": "color_fx_noise", "rect": [240.4, 254.4, 249.8, 259.8], "kind": "soft", "label": "NOISE", "font": 6.2, "color": "white"},
     {"action": "color_fx_filter", "lamp": "color_fx_filter", "rect": [254.9, 254.4, 264.3, 259.8], "kind": "soft", "label": "FILTER", "font": 6.2, "color": "white"},
     {"action": "headphones_mixing", "knob": [252.2, 289.5, 7.8], "kind": "flat", "rest": 0.5},
-    {"action": "headphones_level", "knob": [252.2, 317.6, 7.8], "kind": "flat", "rest": 0.0},
+    {"action": "headphones_level", "knob": [252.2, 317.6, 7.8], "kind": "flat", "rest": 0.5},
     {"action": "ch1_cue", "lamp": "ch1_cue", "rect": [240.4, 339.4, 250.0, 346], "kind": "lens", "label": "1", "font": 10, "color": [255, 176, 0]},
     {"action": "ch2_cue", "lamp": "ch2_cue", "rect": [254.9, 339.4, 264.5, 346], "kind": "lens", "label": "2", "font": 10, "color": [255, 176, 0]},
     {"action": "master_level", "knob": [372.4, 153.4, 7.8], "kind": "flat", "rest": 1.0},

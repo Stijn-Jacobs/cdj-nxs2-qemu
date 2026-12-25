@@ -16,6 +16,37 @@
  * HCNTL is 0 HPIC, 1 HPIA, 2 HPID with autoincrement, 3 HPID without.
  * The stream starts with the host's "HPI1", answered by "HPI1".
  *
+ * Read-ahead (version 2). A host that wants it follows the hello with a pin
+ * record, pin 1, level 2 ("I speak version 2"); a model that knows version 2
+ * answers 'V' 0 2, and an older model, which ignores unknown pins, does not
+ * answer, so neither side needs to know the other's version beforehand. Once
+ * answered, a read cycle of the second half-word (HHWIL 1) of an
+ * autoincrementing HPID word is followed, after its 'R', by what comes next in
+ * the same 256-byte aligned block, never beyond it, as up to 63 further words:
+ *   'N' tag count    count half-words follow (0 when nothing is offered); tag is
+ *                    the tag of the read the words belong to
+ *   'A' tag data16   one half-word, in the order the host's next reads of
+ *                    HPID with autoincrement would return them (HWOB applied)
+ * A word is offered only from the DSP's own RAM, where a read has no side
+ * effect. The words are a snapshot taken when the read was applied. The host
+ * serves its next autoincrementing reads from them without a cycle, and must
+ * drop them, before it sends anything else to the model, on a write to HPIC,
+ * HPIA or HPID, on a read of HPID without autoincrement, on a 'C' or 'P'
+ * record (the DSP changed the HPIC), and when they run out. A record whose
+ * tag is not that of the read it last offered words for is ignored.
+ * The host's own count of words it served that way is returned in
+ *   type 1, pin 2   byte 2 the tag, byte 3 the number of words served;
+ *                   sent before the next record the host sends to the model, if
+ *                   that number is not 0. The model's HPIA had advanced by one
+ *                   word per read it saw, so it moves ahead by the served words.
+ * so the model's HPIA is where an unassisted host's would be.
+ *
+ * Why a snapshot is not stale for the D810's firmware: the DSP changes the
+ * block the host reads only while the block's first half-word (the
+ * handshake flag) is 0, and the host clears the flag with an HPID write, which
+ * drops the words. A block is therefore constant from the host's read of its
+ * flag, in the same snapshot, to that write.
+ *
  * Model to host, 4 bytes, byte 0 an ASCII tag:
  *   'R' tag data16   a read cycle's reply, in request order
  *   'C' 0 hpic16     the HPIC as the host reads it, sent whenever it changes
@@ -45,6 +76,8 @@ typedef struct uhpi_ops {
     void (*dspint)(void *opaque, int level);
     /* the host drove the DSP's reset pin */
     void (*reset)(void *opaque, int level);
+    /* len bytes at addr are plain RAM, which may be read ahead; NULL for none */
+    int (*readable)(void *opaque, uint32_t addr, uint32_t len);
     /* the host's bytes as they arrive, before they are applied; NULL for none */
     void (*arrived)(void *opaque, const uint8_t *bytes, size_t n);
 } uhpi_ops;

@@ -27,7 +27,11 @@ switch (every knob of the mod at its MOD_ON value, the other mods at their
 defaults) and the mod's steps. So a mod that bricks a player fails on start,
 load, playhead or sound whatever steps it lists, and a mod that lists steps
 also has to do what they say. "ci": false leaves the mod out of the hosted
-check (it is run only when named). A mod whose check needs data the test
+check (it is run only when named). A mod that can go into the memory of a
+running player (MOD_MEMORY) lists the steps of that check as "memory": the
+player starts without the mod and a step {"memory": "install"} or "remove"
+runs mods/install_mod.py on it; "restarted" are the steps of the start after
+it, without the mod again. release_check --install memory runs both. A mod whose check needs data the test
 stick lacks has a mods/<mod>/stick.py, which the hosted check runs on the
 export before it sets the player up.
 
@@ -57,7 +61,8 @@ DOC_ONLY = ("README.md",)
 
 # What a player's entry in a mod's check.json may change of the player's own
 # release-check spec.
-ENTRY_KEYS = {"steps", "regions", "frames", "track", "min_rms", "min_speed", "marker", "slider", "key_bits"} | \
+ENTRY_KEYS = {"steps", "regions", "frames", "track", "min_rms", "min_speed", "marker", "slider", "key_bits",
+              "memory", "restarted"} | \
     set(probe.STEP_DEFAULTS)
 
 
@@ -140,14 +145,19 @@ def model_ids():
     return model.list_models()
 
 
-def spec_for(base, entry):
+# The arms of a check of the mod in memory: the entry's list of steps each one runs.
+MEMORY_ARMS = ("memory", "restarted")
+
+
+def spec_for(base, entry, arm="on"):
     """A player's release-check spec (`base`, release_check.check_spec's) for
     a mod's run: the mod's steps instead of the player's, its regions over the
     player's, the app check left out (it starts the deck again, without the
-    mod), and the functions check only when the mod has steps."""
+    mod), and the functions check only when the mod has steps. `arm` is one of
+    MEMORY_ARMS for the steps of that check."""
     spec = dict(base)
-    spec.update({k: v for k, v in entry.items() if k not in ("steps", "regions", "key_bits")})
-    spec["steps"] = list(entry.get("steps", []))
+    spec.update({k: v for k, v in entry.items() if k not in ("steps", "regions", "key_bits") + MEMORY_ARMS})
+    spec["steps"] = list(entry.get(arm if arm in MEMORY_ARMS else "steps", []))
     spec["regions"] = dict(base["regions"], **entry.get("regions", {}))
     spec["key_bits"] = dict(base["key_bits"], **entry.get("key_bits", {}))
     spec["app"] = []
@@ -156,8 +166,8 @@ def spec_for(base, entry):
 
 
 def knobs_on(env, mod, arm="on"):
-    """`env` with every knob of `mod` at its MOD_ON value (arm "off": MOD_OFF,
-    set explicitly because an unset knob gets the registry default)."""
+    """`env` with every knob of `mod` at its MOD_ON value (any other arm:
+    MOD_OFF, set explicitly because an unset knob gets the registry default)."""
     out = dict(env)
     for name in mods.env_names(mod.env):
         out[name] = mod.on if arm == "on" else mod.off

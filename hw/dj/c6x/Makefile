@@ -115,6 +115,7 @@ c6747-spilink-test: $(O)/c6747run
 # c6747run's UHPI host, played by a script that boots a three-section program.
 c6747-hpilink-test: $(O)/c6747run
 	python3 tests/test_c6747_hpilink.py $(O) $(TIC6X)
+	python3 tests/test_c6747_hpiahead.py $(O)
 
 # c6747run's -record and -replay, over the same program and host.
 c6747-replay-test: $(O)/c6747run

@@ -1,18 +1,21 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """A player's face as data: players/<model>/face.json.
 
-The CDJ-2000NXS2's face is laid out in layout.py and drawn by art.py. Every
-other player gets a file instead: its size and the position of every part in
-millimetres from the top left of the chassis (measured on the manual's
-top-down drawing), and its controls. A control with `off` and `mask` sends
-a report bit the firmware's panel decoder recognizes. A control with
-`lamp` [byte, mask] lights while MAIN's frame to the panel MCU sets that bit;
-a third value names the status page the bit is in, on a board that sends more
-than one (`pnl<N>`). A standalone lamp has geometry and a `lamp` entry, and
-a printed badge that is a lamp on the unit (the VINYL and CDJ indicators beside
-JOG MODE) gives its [byte, mask] as a fifth value: it is dark until that bit is
-set.
+The CDJ-2000NXS2's face is the FACE of players/cdj2000nxs2/layout.py, drawn by
+the art.py beside it. Every other player gets a file instead: its size and
+the position of every part in millimetres from the top left of the chassis
+(measured on the manual's top-down drawing), and its controls. A control with
+`off` and `mask` sends a report bit the firmware's panel decoder recognizes. A
+control with `lamp` [byte, mask] lights while MAIN's frame to the panel MCU
+sets that bit; a third value names the status page the bit is in, on a board
+that sends more than one (`pnl<N>`). A standalone lamp has geometry and a
+`lamp` entry, and a printed badge that is a lamp on the unit (the VINYL and CDJ
+indicators beside JOG MODE) gives its [byte, mask] as a fifth value: it is dark
+until that bit is set.
 A knob with `level` sets that report byte to its position, 0-255.
+`needle_report` wires the needle search strip: a touch bit [byte, mask] held
+while the finger is down, and the position from 0 to `max` across the strip
+in two level bytes (`hi`, `lo`).
 A lever (`latch`) stays where it was put: a click holds its bit, the next one
 lets go.
 
@@ -34,6 +37,9 @@ in `display` the class that draws the screen from MAIN's panel frame, as
 the VNC screen (frames.Screen). A class that sets `framebuffer` also reads a
 screen over VNC and is given where it is (the CDJ-900's glass, with its readout
 drawn from the lamp rows beneath it).
+
+With `screen_window` the player's touch screen can also be opened, by F3 or a
+right click on it, in a window of its own.
 
 A chassis that does not look like the NXS2 has a `look`: the plates, light,
 recesses, `leds` and `name` of the console format below, how that format would
@@ -140,7 +146,8 @@ hardware's print):
                         "level": role, "deck": d, "split": [g, a, r]}: n LED
                         segments along the long side, green to red (g green,
                         a amber, r red where `split` says), lit up to the
-                        share of full scale the player's `level` role reads;
+                        share of full scale the player's `level` role reads
+                        (or each on its own, for a role of METER_LAMPS);
                         `colors` three others for g, a and r, `gap` the space
                         at each end of a segment as a share of its pitch,
                         `window` [across, along] how far the black goes past
@@ -159,7 +166,8 @@ hardware's print):
   deck_screens          {"box": [...], "size": [w, h], "deck": d}: the glass
                         of a deck's own display, w by h pixels, drawn by the
                         microcontroller whose MODEL_MCU row says `screen`;
-                        dark until that chip has drawn
+                        dark until that chip has drawn; `turned` where the unit
+                        has the panel in head down
 
 A control is drawn by its shape and `kind`:
   rect/circle keys      art.py's key looks (src, ring, dome, loop, big,
@@ -183,12 +191,15 @@ A control is drawn by its shape and `kind`:
                         (a black window with the legend in a translucent
                         frame that lights), `capsule` (a small black oblong
                         dome with a line on it), `bare` (nothing drawn: the push of an
-                        encoder that is drawn under it). `color` is a layout.py colour name or
+                        encoder that is drawn under it). `color` is a keys.py colour name or
                         [r, g, b]; `font` its label's size. A key with `rgb`
                         takes its light's colour from that role instead, as
                         the player sends it (a pad's three colour bytes).
                         `sub` [text, style, size, gap]: its secondary legend
                         printed gap mm (default 1) under it in a print
+                        `needs` "NAME": a control that only acts in a start
+                        with that option (an environment variable) at 1, and
+                        is a still part in any other;
                         `tap` seconds: a click is held at least that long, so a
                         player that tells a short push from a long one by
                         time sees a short one however quick the click; a button
@@ -348,6 +359,8 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 
+import controls as C
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 PLAYERS = os.path.join(os.path.dirname(HERE), "players")
 
@@ -386,7 +399,7 @@ class FaceKey:
     mask: int | None = None
     keycap: str = ""
     kind: str = "rect"              # art.py's key look
-    color: str = ""                 # layout.py's colour name
+    color: str = ""                 # keys.py's colour name
     symbol: str = ""
     font: int = 9
     latch: bool = False
@@ -396,6 +409,10 @@ class FaceKey:
     @property
     def wired(self):
         return self.off is not None
+
+    @property
+    def look(self):
+        return C.LIVE if self.wired else C.INERT
 
     def hit(self, x, y):
         if self.circle:
@@ -408,27 +425,31 @@ class FaceKey:
         return f"0x{self.off:02x}:{self.mask}:0:{op}"
 
 
-@dataclass
+@dataclass(kw_only=True)
 class Face:
     title: str
     size: tuple
-    panel: tuple
+    panel: tuple = ()
     screen: tuple
-    needle: tuple | None            # the needle search strip, where the player has one
+    needle: tuple | None = None     # the needle search strip, where the player has one
     rotary: tuple
     rotary_radius: float
-    rotary_off: int | None          # the report byte the selector counts in, where it is known
+    rotary_reach: float = 0.0       # how far past its radius the selector is grabbed
+    rotary_off: int | None = None   # the report byte the selector counts in, where it is known
     jog: tuple
     platter_radius: float
     slider: tuple                   # x, top and bottom of the cap's travel, cap w, h
+    slider_frame: tuple | None = None   # the box the slider is grabbed in, where it is more than its cap's
     keys: list
-    slots: list                     # recesses: the USB port, the SD slot
-    printed: list                   # x, y, text, size
-    pills: list                     # x, y, text
-    badges: list                    # x, y, text, colour name, lamp (byte, mask) or None
-    frames: list                    # x, y, text
-    rules: list                     # polylines
-    standby: tuple | None           # the standby lamp
+    lcd_black: bool = False         # the LCD is black until its first picture, not the drawn glass
+    lamps: dict = field(default_factory=dict)   # role -> (byte, mask), where its keys' lamps are roles
+    slots: list = ()                # recesses: the USB port, the SD slot
+    printed: list = ()              # x, y, text, size
+    pills: list = ()                # x, y, text
+    badges: list = ()               # x, y, text, colour name, lamp (byte, mask) or None
+    frames: list = ()               # x, y, text
+    rules: list = ()                # polylines
+    standby: tuple | None = None    # the standby lamp
     touch: tuple | None = None      # the LCD's touch coordinate space, pixels
     touch_via: str = ""             # "panel": the panel MCU digitises it; "vnc": the display board's pointer
     usb_label: tuple | None = None  # the USB port's rating (text, y), where the NXS2's position is not the player's
@@ -438,14 +459,21 @@ class Face:
     standby_icon: tuple = (-18.0, -29.0)    # the power symbol, from the standby lamp
     frame: tuple | None = None      # the LCD's pixels as the board draws them
     jog_counter: dict | None = None # the platter's report scale, where the jog counter has been measured
-    slider_off: int | None = None   # the report byte of the tempo slider's position word, where it has been measured
+    needle_report: dict | None = None   # how the needle search strip reports, where it is known
+    slider_off: int | None = None   # the report byte of the tempo slider's position, where it has been measured
+    slider_bits: int = 16           # that position's width: a word, or the 7 bits of the NXS2's
     slider_invert: bool = False     # the slider's word falls as it moves towards '+'
     jog_display: object = ""        # the jog's own display: its decoder, "module.Class", or its bytes in MAIN's frame, {"at": n}
+    jog_pointer: tuple | None = None    # that display's pointer in MAIN's frame, where its art turns one: byte, steps
     jog_ring: int | None = None     # the byte of the jog's ring light in MAIN's frame, where it has one
-    art: str = ""                   # the art class of a chassis drawn its own way, "module.Class"
+    art: str = ""                   # what draws a chassis drawn its own way, "module.Class"
     display: str = ""               # the screen drawn from MAIN's panel frame, "module.Class", where there is no framebuffer
     look: object = None             # its Console, where the file has a `look`
     draw: dict = field(default_factory=dict)    # numbers and colours its art class draws from, where the file has a `draw`
+    link: str = "panel"             # "panel": keys and lamps on its panel port; "relay": over the panel relay
+    window_title: str = ""          # what its window is called, where it is not the title
+    dock: str = ""                  # its panel of large screens beside the faces, "module.Class", where it has one
+    screen_window: bool = False     # its screen can have a window of its own
 
     @property
     def lcd(self):
@@ -498,7 +526,7 @@ class Control:
     dome: float = 0.81              # its hollows' length, a share of the band's width
     dome_aspect: float = 1.32       # a hollow's width across the rim over its length along a radius
     studs: int = 3                  # small studs in each gap between two hollows
-    platter_finish: str = ""        # the platter's top, one of face_art.PLATTERS: vinyl unless it says
+    platter_finish: str = ""        # the platter's top, one of console_art.PLATTERS: vinyl unless it says
     platter_light: tuple = ()       # its greys clockwise from the top, where it is not the finish's own even one
     collar: int = 0                 # the grey of the collar round it, where it is not the usual one
     hub: float = 0.0                # a black disc in the platter's middle, a share of the radius
@@ -614,6 +642,7 @@ class DeckScreen:
     box: tuple
     size: tuple                     # its LCD's pixels
     deck: int = 1
+    turned: bool = False            # the panel is in head down
 
 
 @dataclass
@@ -656,6 +685,11 @@ class Console:
     arrows: list = ()               # polygons in the print's ink: the arrowheads of the arcs among the rules
     tint: tuple = ()                # the colour the chassis is moulded in, where it is not black
 
+    # As Face's, the same for every console.
+    link = "relay"
+    window_title = dock = ""
+    screen_window = False
+
     @property
     def frame(self):
         return self.touch
@@ -673,6 +707,8 @@ def _fit(screen, frame):
         return screen
     w, h = x1 - x0, y1 - y0
     fw, fh = frame
+    if w * fh == h * fw:
+        return screen
     if w * fh > h * fw:
         w = h * fw / fh
     else:
@@ -688,6 +724,12 @@ def _read(model):
 
 def _names():
     return sorted(m for m in os.listdir(PLAYERS) if os.path.isfile(os.path.join(PLAYERS, m, "face.json")))
+
+
+def models():
+    """Every player with a face."""
+    return sorted(m for m in os.listdir(PLAYERS)
+                  if any(os.path.isfile(os.path.join(PLAYERS, m, name)) for name in ("face.json", "layout.py")))
 
 
 def available():
@@ -824,8 +866,14 @@ def _recess(r, controls):
              max(b[2] for b in boxes) + m, max(b[3] for b in boxes) + m), r.get("kind", "stadium"))
 
 
+def _acts(c):
+    """Whether a control does something in this start: `needs` names the
+    option, an environment variable set to 1, that runs what it works on."""
+    return "needs" not in c or os.environ.get(c["needs"]) == "1"
+
+
 def _load_console(d):
-    controls = [_control(c) for c in d["controls"]]
+    controls = [_control(c if _acts(c) else {**c, "action": ""}) for c in d["controls"]]
     return Console(
         title=d["title"], size=_units(d["size"]), screen=_units(d["screen"]), touch=tuple(d["touch"]["size"]),
         actions=d["actions"], tag=d["tag"], controls=[c for c in controls if c.action],
@@ -846,7 +894,7 @@ def _load_console(d):
                   e.get("symbol", ""), e.get("halo", Led.halo))
               for e in d.get("leds", [])],
         ports=[_port(p) for p in d.get("ports", [])], strips=[_units(box) for box in d.get("strips", [])],
-        deck_screens=[DeckScreen(_units(s["box"]), tuple(s["size"]), s.get("deck", 1)) for s in d.get("deck_screens", [])],
+        deck_screens=[DeckScreen(_units(s["box"]), tuple(s["size"]), s.get("deck", 1), s.get("turned", False)) for s in d.get("deck_screens", [])],
         name=_units(d["name"][:2]) + (d["name"][2],) if "name" in d else None, font=d.get("font", ""),
         rails=[tuple(_units(pt) for pt in quad) for quad in d.get("rails", [])],
         ink=tuple(d.get("ink", ())), tint=tuple(d.get("tint", ())), light=_units(d.get("light", ())),
@@ -870,11 +918,20 @@ def _load_look(d):
     return replace(console, controls=console.controls[:3])
 
 
+def _needle_report(n):
+    if not n:
+        return None
+    return {"touch": (int(n["touch"][0], 16), n["touch"][1]), "hi": int(n["hi"], 16),
+            "lo": int(n["lo"], 16), "max": n["max"]}
+
+
 def _own(model, ref):
     return "players.%s.%s" % (model, ref) if ref else ""
 
 
 def load(model):
+    if os.path.isfile(os.path.join(PLAYERS, model, "layout.py")):
+        return named(_own(model, "layout.FACE"))
     d = _read(model)
     if "controls" in d:
         return _load_console(d)
@@ -892,6 +949,7 @@ def load(model):
         title=d["title"], art="deck_art.DeckArt" if "look" in d else _own(model, d.get("art", "")),
         look=_load_look(d) if "look" in d else None, size=_units(d["size"]), panel=_units(d["panel"]), screen=_units(d["screen"]),
         needle=_units(d["needle"]) if d.get("needle") else None,
+        needle_report=_needle_report(d.get("needle_report")),
         rotary=_units(r["center"]), rotary_radius=r["radius"] * UNITS_PER_MM,
         rotary_off=int(r["turn_off"], 16) if "turn_off" in r else None,
         jog=_units(jog["center"] + [jog["radius"]]), platter_radius=jog["platter"] * UNITS_PER_MM,
@@ -916,11 +974,12 @@ def load(model):
         usb_label=(d["usb_label"]["text"], d["usb_label"]["y"] * UNITS_PER_MM) if "usb_label" in d else None,
         name_at=_units(d["name"]) if d.get("name") else None,
         standby_icon=_units(d["standby_icon"]) if "standby_icon" in d else Face.standby_icon,
-        frame=tuple(d["frame"]) if "frame" in d else tuple(touch["size"]) if touch else None)
+        frame=tuple(d["frame"]) if "frame" in d else tuple(touch["size"]) if touch else None,
+        screen_window=d.get("screen_window", False))
 
 
 def named(ref):
-    """The class a face names as "module.Class", from its folder in players/."""
+    """What a face names as "module.name", from its folder in players/."""
     module, _, name = ref.rpartition(".")
     if os.path.dirname(PLAYERS) not in sys.path:
         sys.path.append(os.path.dirname(PLAYERS))

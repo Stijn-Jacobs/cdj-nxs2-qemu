@@ -11,8 +11,14 @@
  * it writes. A slave with no word to send holds the far end off, before a
  * frame and within one: the players' MCUs raise a ready line once the next
  * transfer is set up, and the master clocks no frame before it. What the far
- * end sends early waits here until it can be clocked in. FIFOs are the RT's 16
- * words; the DMA request lines follow TDF and RDF.
+ * end sends early waits here until it can be clocked in. Some firmware sets
+ * its transfer going only on the edge of a start line the master raises for each
+ * frame: "start" rises for a frame that waits while "ready", the MCU's own
+ * line, is up. FIFOs are the RT's 16 words; the DMA request lines follow TDF
+ * and RDF.
+ *
+ * With a DSP boot ROM on its wire (imxrt_dsprom.h) a master talks to that
+ * until the DSP has started, and to the far end from then on.
  */
 #include "qemu/osdep.h"
 #include "qemu/fifo8.h"
@@ -24,6 +30,7 @@
 #include "hw/core/qdev-properties-system.h"
 #include "hw/core/sysbus.h"
 #include "imxrt.h"
+#include "imxrt_dsprom.h"
 
 OBJECT_DECLARE_SIMPLE_TYPE(ImxrtLpspi, IMXRT_LPSPI)
 
@@ -58,6 +65,15 @@ enum {
  * them on: the far end may stop short of the length the firmware set up. */
 #define OUT_WAIT_NS (1 * SCALE_MS)
 
+/* From the ready line to the start line, and to the next one while no word is
+ * clocked. The firmware raises ready before it notes that it waits for the
+ * start, and the players' masters offer a frame every millisecond. */
+#define START_WAIT_NS (100 * SCALE_US)
+#define START_AGAIN_NS (1 * SCALE_MS)
+
+/* Between two changes of the ready line of a booted DSP that nothing runs. */
+#define DSP_READY_NS (2 * SCALE_MS)
+
 struct ImxrtLpspi {
     SysBusDevice parent_obj;
     MemoryRegion mr;
@@ -70,6 +86,13 @@ struct ImxrtLpspi {
     uint8_t out[256];           /* words shifted out, not yet on the chardev */
     unsigned out_len;
     QEMUTimer *out_timer;
+    QEMUTimer *start_timer;
+    qemu_irq start;
+    bool ready;
+    imxrt_dsprom *dsprom;       /* NULL without one on the wire */
+    QEMUTimer *dsp_timer;
+    qemu_irq dsp_ready;
+    bool dsp_level;
 };
 
 static unsigned word_bytes(ImxrtLpspi *s)
@@ -124,6 +147,39 @@ static void out_flush(void *opaque)
     s->out_len = 0;
 }
 
+static void start_raise(void *opaque)
+{
+    ImxrtLpspi *s = opaque;
+
+    qemu_irq_lower(s->start);
+    qemu_irq_raise(s->start);
+    timer_mod(s->start_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + START_AGAIN_NS);
+}
+
+static void start_stop(ImxrtLpspi *s)
+{
+    timer_del(s->start_timer);
+    qemu_irq_lower(s->start);
+}
+
+static void start_offer(ImxrtLpspi *s)
+{
+    if (s->ready && !fifo8_is_empty(&s->in) && !timer_pending(s->start_timer)) {
+        timer_mod(s->start_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + START_WAIT_NS);
+    }
+}
+
+static void ready_changed(void *opaque, int n, int level)
+{
+    ImxrtLpspi *s = opaque;
+
+    s->ready = level;
+    if (s->ready)
+        start_offer(s);
+    else
+        start_stop(s);
+}
+
 static void out_word(ImxrtLpspi *s, uint32_t word)
 {
     if (s->out_len + 4 > sizeof(s->out))
@@ -141,6 +197,27 @@ static uint32_t in_word(ImxrtLpspi *s)
     return word;
 }
 
+static uint32_t dsprom_word(ImxrtLpspi *s, uint32_t word)
+{
+    uint32_t in = 0;
+
+    for (int i = word_bytes(s) - 1; i >= 0; i--)
+        in = in << 8 | imxrt_dsprom_clock(s->dsprom, word >> (8 * i));
+    return in;
+}
+
+/* The firmware sends the DSP a frame each time its ready line changes, and
+ * tasks that queue settings for it wait for that. With no program behind the
+ * booted DSP the line still changes, so the frames go, answered with zeros. */
+static void dsp_ready(void *opaque)
+{
+    ImxrtLpspi *s = opaque;
+
+    s->dsp_level = !s->dsp_level;
+    qemu_set_irq(s->dsp_ready, s->dsp_level);
+    timer_mod(s->dsp_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + DSP_READY_NS);
+}
+
 /* Master: clocks out every queued word. */
 static void master_shift(ImxrtLpspi *s)
 {
@@ -149,9 +226,15 @@ static void master_shift(ImxrtLpspi *s)
     while (s->tx_count) {
         uint32_t in = 0;
 
-        out_word(s, tx_pop(s));
-        if (fifo8_num_used(&s->in) >= n)
-            in = in_word(s);
+        if (s->dsprom && !imxrt_dsprom_started(s->dsprom)) {
+            in = dsprom_word(s, tx_pop(s));
+            if (imxrt_dsprom_started(s->dsprom) && !qemu_chr_fe_backend_connected(&s->chr))
+                timer_mod(s->dsp_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + DSP_READY_NS);
+        } else {
+            out_word(s, tx_pop(s));
+            if (fifo8_num_used(&s->in) >= n)
+                in = in_word(s);
+        }
         rx_push(s, in);
         s->sr |= SR_WCF;
     }
@@ -163,7 +246,7 @@ static void master_shift(ImxrtLpspi *s)
 static void slave_shift(ImxrtLpspi *s)
 {
     unsigned n = word_bytes(s);
-    bool shifted = false;
+    bool shifted = false, refused = fifo8_is_full(&s->in);
 
     if (!(s->cr & CR_MEN) || (s->cfgr1 & CFGR1_MASTER))
         return;
@@ -175,12 +258,15 @@ static void slave_shift(ImxrtLpspi *s)
     }
     if (!shifted)
         return;
+    start_stop(s);
     s->sr |= SR_WCF;
     if (fifo8_is_empty(&s->in))
         out_flush(s);
     else
         timer_mod(s->out_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + OUT_WAIT_NS);
-    qemu_chr_fe_accept_input(&s->chr);
+    /* Wakes the main loop, so only when there was no room for more. */
+    if (refused)
+        qemu_chr_fe_accept_input(&s->chr);
 }
 
 static void lpspi_reset(DeviceState *dev)
@@ -302,8 +388,28 @@ static void lpspi_receive(void *opaque, const uint8_t *buf, int size)
     ImxrtLpspi *s = opaque;
 
     fifo8_push_all(&s->in, buf, size);
+    start_offer(s);
     slave_shift(s);
     lpspi_update(s);
+}
+
+/* The firmware's own CR.RST leaves the DSP running; the board's reset does not. */
+static void lpspi_machine_reset(DeviceState *dev)
+{
+    ImxrtLpspi *s = IMXRT_LPSPI(dev);
+
+    if (s->dsprom)
+        imxrt_dsprom_reset(s->dsprom);
+    timer_del(s->dsp_timer);
+    lpspi_reset(dev);
+}
+
+int imxrt_lpspi_boot_dsp(DeviceState *dev, const uint8_t *flash, size_t size)
+{
+    ImxrtLpspi *s = IMXRT_LPSPI(dev);
+
+    s->dsprom = g_new0(imxrt_dsprom, 1);
+    return imxrt_dsprom_init(s->dsprom, flash, size);
 }
 
 static void lpspi_realize(DeviceState *dev, Error **errp)
@@ -312,6 +418,8 @@ static void lpspi_realize(DeviceState *dev, Error **errp)
 
     fifo8_create(&s->in, 4096);
     s->out_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, out_flush, s);
+    s->start_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, start_raise, s);
+    s->dsp_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, dsp_ready, s);
     qemu_chr_fe_set_handlers(&s->chr, lpspi_can_receive, lpspi_receive,
                              NULL, NULL, s, NULL, true);
 }
@@ -329,6 +437,9 @@ static void lpspi_init(Object *obj)
     sysbus_init_irq(sbd, &s->irq);
     qdev_init_gpio_out_named(DEVICE(obj), &s->dma_tx, "dma-tx", 1);
     qdev_init_gpio_out_named(DEVICE(obj), &s->dma_rx, "dma-rx", 1);
+    qdev_init_gpio_out_named(DEVICE(obj), &s->start, "start", 1);
+    qdev_init_gpio_out_named(DEVICE(obj), &s->dsp_ready, "dsp-ready", 1);
+    qdev_init_gpio_in_named(DEVICE(obj), ready_changed, "ready", 1);
 }
 
 static const Property lpspi_properties[] = {
@@ -340,7 +451,7 @@ static void lpspi_class_init(ObjectClass *klass, const void *data)
     DeviceClass *dc = DEVICE_CLASS(klass);
 
     dc->realize = lpspi_realize;
-    device_class_set_legacy_reset(dc, lpspi_reset);
+    device_class_set_legacy_reset(dc, lpspi_machine_reset);
     device_class_set_props(dc, lpspi_properties);
 }
 

@@ -6,8 +6,11 @@ import modelfw
 from players.cdj2000 import firmware as cdj2000
 from players.cdj2000nxs2 import firmware as cdj2000nxs2
 
-# MAIN is unpacked to DRAM at 0x04000000 and runs from there.
-MAIN_PROFILE = modelfw.main_profile('cdj2000nxs')
+# MAIN is unpacked to DRAM at 0x04000000 and runs from there. Its longest erased
+# run, 174 KiB, fills up to 0x04100000 behind a table of coefficients at
+# 0x040D57C4. Some of those read as loads of a literal just past the table, so
+# the routines go in from the next 4 KiB page on, which nothing points into.
+MAIN_PROFILE = modelfw.main_profile('cdj2000nxs', room=(0x040D6000, 0x04100000))
 
 # The RTOS keeps SR in the same routine as on the CDJ-2000NXS2, and the
 # firmware stores its own MAC with the same routine, so the NXS2's anchors find

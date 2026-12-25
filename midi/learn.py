@@ -243,6 +243,11 @@ class Profile:
     def controls(self):
         return self.data["controls"]
 
+    def put(self, name, result):
+        """Record a capture, keeping what one press of the control cannot show."""
+        kept = {k: v for k, v in self.controls.get(name, {}).items() if k in ("shifted", "layered")}
+        self.controls[name] = {**result, **kept}
+
     def save(self):
         self.data["match"] = self.match
         self.data.setdefault("note", "captured from the device by learn.py; "
@@ -390,7 +395,7 @@ def free_capture(prof, ports, settle):
             if name == "q":
                 break
             if name:
-                prof.controls[name] = result
+                prof.put(name, result)
             flush(ports)
             print()
     except (KeyboardInterrupt, EOFError):
@@ -465,7 +470,7 @@ def cmd_show(args):
         if name.startswith("_"):
             continue
         extra = {k: v for k, v in spec.items() if k not in ("action", "deck")}
-        print(f"  {name:<24} -> {spec.get('deck', ''):<6} {spec['action']:<16}"
+        print(f"  {name:<24} -> {spec.get('deck', ''):<6} {str(spec['action']):<16}"
               f"{' ' + str(extra) if extra else ''}")
 
 
@@ -606,7 +611,7 @@ def cmd_session(args):
               + (f"   also: {', '.join(result['also_seen'])}"
                  if result["also_seen"] else ""))
         if i < len(names):
-            prof.controls[label] = result
+            prof.put(label, result)
 
     if len(bursts) != len(names):
         print("\nBurst count does not match the name list, so the bindings")

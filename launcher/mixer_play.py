@@ -9,8 +9,9 @@ scripts/build/build_mixer_dsp_module.sh.
          (vm_snapshot.parse_steps)>, CDJ_MIXER_DSP_RUNNER=<c6747run>, and
          CDJ_MIXER_DSP_PROFILE=<folder> or C66X_JIT=<m.so> (mixer_dsp.runner_env)
 
-Ends with exit code 1 when a step failed or no sound came out of the mixer: a
-profile of a silent mixer leaves the playing one to the interpreter.
+Ends with exit code 1 when a step failed, an MCU's program stopped or no sound
+came out of the mixer: a profile of a silent mixer leaves the playing one to
+the interpreter.
 """
 import os
 import subprocess
@@ -50,6 +51,14 @@ def connect(port):
             time.sleep(0.5)
 
 
+def check_mcus(running):
+    """Raises when a program of vm._start_mcus's has stopped: the stand-in
+    would answer for that MCU, and the play would not be the player's."""
+    gone = vm.stopped_mcus(running)
+    if gone:
+        raise RuntimeError("; ".join(message for _name, message in gone))
+
+
 def main():
     lay, m = Layout(), model.load()
     steps = os.environ.get("MIXER_PLAY_STEPS", "")
@@ -78,8 +87,10 @@ def main():
     running = vm._start_mcus(lay, m, mcus + panels, env)
     try:
         qmp = connect(port)
+        check_mcus(running)
         Play(folder, steps, int(env["CDJ_VM_PANEL_PORT"]), m.screen).play(qmp)
         qmp.close()
+        check_mcus(running)
     except (OSError, RuntimeError, ValueError) as e:
         failed = str(e)
     finally:

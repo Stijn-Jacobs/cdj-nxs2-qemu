@@ -32,7 +32,8 @@ def runner(tmp_path_factory):
     subprocess.run([CC, "-shared", "-fPIC", "-o", str(d / "libreal.so"), os.path.join(here, "standin_alsa_real.c")],
                    check=True)
     subprocess.run([CC, "-O1", "-Wall", "-rdynamic", "-o", out, os.path.join(here, "standin_alsa.c"),
-                    "-L" + str(d), "-Wl,--no-as-needed", "-lreal", "-Wl,-rpath," + str(d), "-ldl", "-lm"], check=True)
+                    "-L" + str(d), "-Wl,--no-as-needed", "-lreal", "-Wl,-rpath," + str(d), "-ldl", "-lpthread", "-lm"],
+                   check=True)
     return out
 
 
@@ -129,10 +130,15 @@ def test_the_order_of_mix_is_the_order_of_the_dsps_places(tap):
     assert [[round(v / 65536) for v in f] for f in sent] == [[5, 6, 3, 4, 1, 2, 0, 0]]
 
 
+def test_the_dsp_gets_every_frame_in_order_across_its_writes(tap):
+    sent = tap(S16_LE, 2, [[i, -i] for i in range(600)], "mix=0", dsp=True)
+    assert [[round(v / 65536) for v in f[:2]] for f in sent] == [[i, -i] for i in range(600)]
+
+
 # The XDJ-AZ row's levels: channel faders 1 and 2 (mixer 0x0a/0x0b, low bits in
 # 0x0e 7:6 and 5:4) and MASTER LEVEL (0x38, low bits 0x3c 7:6), on unit 3.
 AZ_LEVELS = ("mix=0,2", "fader=3:0x0a:0x0e:6,3:0x0b:0x0e:4", "master=3:0x38:0x3c:6")
-AZ_REST = [(3, 0x0a, 0xff), (3, 0x0b, 0xff), (3, 0x0e, 0xf0), (3, 0x38, 0x80)]
+AZ_REST = [(3, 0x0a, 0xff), (3, 0x0b, 0xff), (3, 0x0e, 0xf0), (3, 0x38, 0xff), (3, 0x3c, 0xc0)]
 
 
 def test_levels_at_rest_are_unity(tap):
@@ -161,8 +167,12 @@ def test_channel_2_fader_scales_deck_2_on_channels_2_3(tap):
 
 
 def test_master_scales_the_sum(tap):
-    quiet = AZ_REST + [(3, 0x38, 0x40)]
-    assert tap(FLOAT_LE, 4, [[0.5, 0.5, 0.25, -0.25]], *AZ_LEVELS, frame=quiet) == [[0.1875, 0.0625]]
+    centre = AZ_REST + [(3, 0x38, 0x80), (3, 0x3c, 0)]
+    gain = (512 / 1023) ** 2
+    assert tap(FLOAT_LE, 4, [[0.5, 0.5, 0.25, -0.25]], *AZ_LEVELS, frame=centre) == [
+        pytest.approx([0.75 * gain, 0.25 * gain], rel=1e-5)]
+    # A top byte at 0 is silence, whatever low bits the frame was left with.
+    assert tap(FLOAT_LE, 4, [[0.5, 0.5, 0.25, -0.25]], *AZ_LEVELS, frame=AZ_REST + [(3, 0x38, 0)]) == [[0, 0]]
 
 
 def test_a_level_follows_the_frame_as_it_changes(tap):
@@ -194,7 +204,7 @@ AZ_VU = AZ_LEVELS + ("vu=az:1,2:3",)
 
 def test_each_channel_meter_is_its_own_decks_peak_post_fader(tap):
     # Deck 1 louder on the left, deck 2 louder on the right; at rest the faders
-    # are unity and the master centred, so each channel peak is its own max.
+    # and the master are unity, so each channel peak is its own max.
     pair1, pair2, ml, mr = tap(FLOAT_LE, 4, [[0.8, -0.2, 0.3, -0.6]], *AZ_VU, frame=AZ_REST, vu=True)[0]
     assert pair1 == pytest.approx(0.8) and pair2 == pytest.approx(0.6)
     # The master sums both decks: left 0.8 + 0.3, right -0.2 + -0.6, clipped.
@@ -209,9 +219,10 @@ def test_a_closed_channel_fader_drops_its_meter(tap):
 
 
 def test_the_master_meter_follows_master_level(tap):
-    quiet = AZ_REST + [(3, 0x38, 0x40)]     # half travel: (256/512)^2 = 0.25 on a 0.8 peak
-    _, _, ml, mr = tap(FLOAT_LE, 4, [[0.8, -0.8, 0, 0]], *AZ_VU, frame=quiet, vu=True)[0]
-    assert ml == pytest.approx(0.2) and mr == pytest.approx(0.2)
+    half = AZ_REST + [(3, 0x38, 0x80), (3, 0x3c, 0)]
+    want = pytest.approx(0.8 * (512 / 1023) ** 2, abs=2e-3)
+    _, _, ml, mr = tap(FLOAT_LE, 4, [[0.8, -0.8, 0, 0]], *AZ_VU, frame=half, vu=True)[0]
+    assert ml == want and mr == want
 
 
 # The XDJ-AZ's channel EQs: per channel n the HI/MID/LOW tops at 0x25/0x26/0x27

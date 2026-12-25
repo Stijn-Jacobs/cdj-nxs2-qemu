@@ -30,8 +30,9 @@ already there or the player does not need it:
                     with --skip-dsp). Built again when it was made from other
                     code. The Linux players need none
   6 your setup      the CDJ-2000NXS2: one deck or two, Pro DJ Link, sound, a
-                    MIDI controller. A Linux player: sound, and a MIDI
-                    controller where one is mapped for it. The other players
+                    MIDI controller. A Linux player: sound, a sound
+                    device for the headphones where the player mixes itself, and
+                    a MIDI controller where one is mapped for it. The other players
                     ask nothing. Saved to cdj.conf, which ./start.sh then uses
   7 mods            small on/off tweaks to how the player behaves, the ones
                     made for it (see mods/<mod>/mod.conf), all defaults in
@@ -60,6 +61,8 @@ options:
   --decks 1|2            --name <deck name>    (CDJ-2000NXS2)
   --djlink on|off        Pro DJ Link (CDJ-2000NXS2, CDJ-3000X, XDJ-AZ, XDJ-XZ)
   --audio on|off         sound
+  --headphones off|<device>   the player's headphones output on a second sound device, by
+                         name (the players that mix in their own software)
   --controller none|<profile>|learn            a MIDI controller (learn: CDJ-2000NXS2)
   --relay-port <port>    the controller relay's TCP port (CDJ-2000NXS2)
   --build-dir <dir>      where the QEMU build trees go
@@ -78,7 +81,7 @@ import sys
 import tempfile
 import time
 
-from . import baken, chain, conf, deck, dsp_build, dsp_module, firmware, host, model, mods
+from . import baken, chain, conf, deck, dsp_build, dsp_module, firmware, headphones, host, model, mods
 from . import prerequisites, pythons, qemudata, vm, zig
 from .console import Console, dropped_path, stdin_is_tty
 from .layout import Layout
@@ -90,6 +93,7 @@ VALUE_OPTS = {"--model": ("model", "a player"), "--firmware": ("firmware", "a fi
               "--tracks": ("tracks", "a folder"),
               "--decks": ("decks", "1 or 2"), "--name": ("name", "a word"),
               "--djlink": ("djlink", "on or off"), "--audio": ("audio", "on or off"),
+              "--headphones": ("headphones", "a sound device or off"),
               "--controller": ("controller", "a name"), "--relay-port": ("relay", "a number"),
               "--build-dir": ("build_dir", "a directory")}
 
@@ -102,7 +106,7 @@ class Options:
         self.dry = self.yes = self.skip_build = self.rebuild = self.skip_dsp = self.reconfigure = False
         self.any_firmware = False
         self.model = self.firmware = self.key = self.music = self.tracks = self.decks = self.name = self.djlink = ""
-        self.audio = self.controller = self.relay = self.build_dir = ""
+        self.audio = self.headphones = self.controller = self.relay = self.build_dir = ""
 
 
 def parse_args(argv):
@@ -893,7 +897,7 @@ class Setup:
             con.dim("nothing to ask: the %s starts as one window with your stick" % self.model.title)
             self.ask5 = self._conf_differs()
             return
-        asked = bool(o.decks or o.name or o.djlink or o.audio or o.controller or o.relay)
+        asked = bool(o.decks or o.name or o.djlink or o.audio or o.headphones or o.controller or o.relay)
         if self.configured and not o.reconfigure and not asked:
             con.good("keeping your setup in cdj.conf (./setup.sh --reconfigure to change it)")
             self.ask5 = self._conf_differs()
@@ -1026,6 +1030,48 @@ class Setup:
             c["CDJ_AUDIO"] = _onoff(con.choose("sound?", "on" if (c["CDJ_AUDIO"] or "1") == "1" else "off",
                                                "on", "off"))
 
+    def _ask_headphones(self):
+        """CDJ_HEADPHONES: off, or the sound device the player's headphones
+        output plays on beside the master's."""
+        con, o, c = self.con, self.o, self.c
+        kept = c["CDJ_HEADPHONES"] or headphones.OFF
+        if o.headphones:
+            c["CDJ_HEADPHONES"] = headphones.OFF if o.headphones.lower() in ("off", "0", "no", "n") else o.headphones
+            return
+        if (c["CDJ_AUDIO"] or "1") != "1" or o.dry:
+            c["CDJ_HEADPHONES"] = kept
+            return
+        env = vm.with_dlls(self.lay, self.env())
+        qemu = vm.qemu_binary(self.lay, self.model.guest_arch, env)
+        found = headphones.devices(host.native(qemu), env) if qemu else None
+        if not found:
+            c["CDJ_HEADPHONES"] = kept
+            return
+        con.info("the headphones output, what you cue, can play on a second sound device,")
+        con.info("the PC's own or a DJ controller's:")
+        c["CDJ_HEADPHONES"] = self._ask_device("headphones on?", headphones.OFF, headphones.choices(found), kept)
+        if c["CDJ_HEADPHONES"] == headphones.OFF or headphones.split(c["CDJ_HEADPHONES"])[1] or len(found) < 2:
+            c["CDJ_MASTER"] = ""
+            return
+        con.info("and the master, what the audience hears:")
+        c["CDJ_MASTER"] = self._ask_device("master on?", headphones.DEFAULT, [d[0] for d in found],
+                                           c["CDJ_MASTER"] or headphones.DEFAULT)
+
+    def _ask_device(self, question, first, names, kept):
+        """One of the sound devices `names`, or `first`, which is number 0."""
+        con = self.con
+        options = [first] + names + ([kept] if kept not in [first] + names else [])
+        for i, name in enumerate(options):
+            con.info("  %2d  %s%s" % (i, name, "  (not connected now)" if i > len(names) else ""))
+        while True:
+            a = con.ask(question + " (number or name)", kept)
+            pick = next((name for name in options if name.lower() == a.lower()), None)
+            if pick is None and a.isdigit() and int(a) < len(options):
+                pick = options[int(a)]
+            if pick:
+                return pick
+            con.warn("answer a number from 0 to %d" % (len(options) - 1))
+
     def _ask_controller(self, profiles, learn):
         """CDJ_CONTROLLER: none, one of `profiles` (midi/controllers/), or with
         `learn` a new one taught now."""
@@ -1087,6 +1133,8 @@ class Setup:
         if self.model.supports("djlink"):
             self._ask_djlink("0")
         self._ask_sound()
+        if self.model.supports("headphones"):
+            self._ask_headphones()
         mapped = [p for p in self._profiles() if vm.mapping(lay, self.model, p)]
         if mapped:
             self._ask_controller(mapped, learn=False)
@@ -1109,6 +1157,9 @@ class Setup:
                     djl = c["CDJ_DJLINK"] or "0"
                     con.info("Pro DJ Link  %s%s" % (_yesno(djl), " (%s)" % c["CDJ_GROUP"] if djl == "1" else ""))
                 con.info("sound        %s" % _yesno(c["CDJ_AUDIO"] or "1"))
+                if self.model.supports("headphones"):
+                    con.info("headphones   %s%s" % (c["CDJ_HEADPHONES"] or headphones.OFF,
+                                                    ", master %s" % c["CDJ_MASTER"] if c["CDJ_MASTER"] else ""))
                 ctl = c["CDJ_CONTROLLER"] or "none"
                 con.info("controller   %s%s" % (ctl, " (on the player's panel port)" if ctl != "none" else ""))
             if self.model.has_dsp_module:
@@ -1245,7 +1296,7 @@ def gaps(lay, m, env):
     folder = model.extract_dir(lay, m)
     missing = {"build": [p for p in need if p and not os.path.exists(p)],
                "firmware": [m.extract + "/" + n for n in m.images if not os.path.isfile(os.path.join(folder, n))],
-               "stick": [] if os.path.isfile(lay.usb_image) else [lay.usb_image]}
+               "stick": [lay.usb_image] if m.has_stick and not os.path.isfile(lay.usb_image) else []}
     return {part: paths for part, paths in missing.items() if paths}
 
 

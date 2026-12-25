@@ -49,6 +49,11 @@ python-rtmidi>=1.4
 # (GPL-2.0-or-later) matches this project's. Tested with 1.47.
 mutagen>=1.45
 
+# A mod into the memory of a real player, over USB, optional:
+# mods/install_mod.py --install memory. The emulated players do not need it.
+# Not tried with a player yet.
+hidapi>=0.14
+
 # Same step's BPM estimate for a track with no BPM tag: scripts/media/
 # bpm_estimate.py. Optional -- without it, and without ffmpeg on PATH, such a
 # track is still written to the stick, just with no beat grid. Deliberately

@@ -100,3 +100,26 @@ Toggle*, then press `LINK` in the transport. With the mod on, the toggle shows
   address**: the setup has not run, or the adapter was renamed.
 - **One deck only, and Windows only.** A TAP adapter carries a single deck
   (`NDECKS=1`), and `DJLINK=tap:` is refused on other systems.
+
+<a id="macos-network"></a>
+
+## Joining your real network on a Mac
+
+On macOS a CDJ-2000NXS2 can sit on the Mac's own network instead, beside real
+players and rekordbox on the same switch or router. It is off unless you ask
+for it, and it asks for administrator rights: macOS lets only an administrator
+connect a program to a network interface this way. Only MAIN, the board with
+the network port, starts with those rights, and it gives them up as soon as it
+has joined the network; the screen, the app and the launcher never have them.
+
+```sh
+sudo -v                                            # your password, once per Terminal
+DJLINK=vmnet:en0 bash scripts/run/rig.sh show
+```
+
+`en0` is the interface; `ifconfig` lists yours, and a wired one is the best
+choice. The deck gets its address from that network's DHCP server, as a real
+player does. Everything on that network can then reach the deck, so use a
+network you trust. The deck's hardware address ends in its deck number: with a
+second Mac on the same network, give that one another with
+`CDJ_ETHER_MAC=02:00:00:00:01:0%N%`.

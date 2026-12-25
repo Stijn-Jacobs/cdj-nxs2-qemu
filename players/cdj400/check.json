@@ -21,6 +21,7 @@
   "time": [205, 68, 530, 126],
   "track": [65, 50, 190, 126],
   "tempo": [555, 68, 682, 126],
+  "bpm": [578, 132, 668, 181],
   "master tempo": [630, 53, 656, 68]
  },
  "steps": [
@@ -28,8 +29,8 @@
   {"name": "cue set and play", "press": ["cue", "play_pause"], "expect": ["runs:time"]},
   {"name": "cue return", "press": "cue", "expect": ["restores:time@cue"]},
   {"name": "play from cue", "press": "play_pause", "expect": ["runs:time"]},
-  {"name": "tempo slider", "slide": 0.1, "expect": ["changes:tempo"]},
-  {"name": "tempo centre", "slide": 0.5, "expect": ["restores:tempo@cue"]},
+  {"name": "tempo slider", "slide": 0.1, "expect": ["changes:tempo", "changes:bpm"]},
+  {"name": "tempo centre", "slide": 0.5, "expect": ["restores:tempo@cue", "restores:bpm@cue"]},
   {"name": "master tempo", "press": "master_tempo", "expect": ["changes:master tempo"]},
   {"name": "master tempo off", "press": "master_tempo", "expect": ["restores:master tempo@cue"]},
   {"name": "loop", "press": ["loop_in", "loop_out"], "expect": ["stops", "runs:time"], "tol_px": 25, "still_s": 24},

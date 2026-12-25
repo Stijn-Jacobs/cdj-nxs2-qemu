@@ -18,7 +18,6 @@ import pytest
 import gui_decode
 import gui_encode
 import lzss_decode
-import lzss_encode
 import main_decode
 import main_encode
 import patch_gui
@@ -27,10 +26,11 @@ import modelfw
 import patch_update
 import sigpatch
 import validate
+from firmware.formats import lzss
 from helpers import path, run_script
 
 
-# -- lzss_encode.py: the production encoder --------------------------------------
+# -- formats.lzss: the production encoder -----------------------------------------
 
 @pytest.mark.parametrize("data", [
     b"",
@@ -41,13 +41,13 @@ from helpers import path, run_script
     (b"PUSH MEMORY rekordbox Database not found! " * 30),
 ])
 def test_lzss_encode_round_trips(data):
-    enc = lzss_encode.pack(data)
+    enc = lzss.pack(data)
     assert lzss_decode.unpack(enc, 0) == data
 
 
 def test_lzss_encode_uses_matches_on_repeated_data():
     data = b"REPEATME" * 500
-    enc = lzss_encode.pack(data)
+    enc = lzss.pack(data)
     assert len(enc) < len(data) // 4
     assert lzss_decode.unpack(enc, 0) == data
 
@@ -57,7 +57,7 @@ def test_lzss_encode_matches_reach_into_the_initial_space_fill():
     # referencing the ring's initial fill (before any real output exists)
     # must decode correctly, not just a match against prior real output.
     data = b"   " + b"padded header" + b"    trailer"
-    enc = lzss_encode.pack(data)
+    enc = lzss.pack(data)
     assert lzss_decode.unpack(enc, 0) == data
 
 

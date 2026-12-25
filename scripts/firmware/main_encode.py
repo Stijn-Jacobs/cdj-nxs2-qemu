@@ -18,7 +18,8 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lzss_encode import pack
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+from firmware.formats.lzss import pack
 from gui_encode import crc16_xmodem
 from main_decode import srecords, MAIN_IMG_OFF, LABEL_SIZE
 

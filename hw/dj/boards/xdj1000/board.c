@@ -27,25 +27,31 @@
 #define SH7724_PNL_SYNC  0x8F
 
 typedef struct Sh7724PanelExtra {
-    bool lever_fwd;
+    uint16_t id;
+    bool rev_active_low;
     CdjPnlTouch touch;
 } Sh7724PanelExtra;
 
 /*
- * The XDJ-1000MK2 decodes report byte 0x0F bit 0x02 as its DIRECTION lever
+ * The XDJ-1000MK2 decodes report byte 0x0F bit 0x02 as its DIRECTION REV key
  * (0x0949CB0A in 1.45: DirectionRev = the bit read as clear). MAIN latches the
  * reverse posture while the bit reads 0 in the first frames, posts it with
  * every PLAY and the DSP gets it as bit 31 of its play word, so a loaded track
- * would run backwards from its first frame and look frozen. The lever sits at
- * FWD, where the bit reads 1.
+ * would run backwards from its first frame and look frozen. The key at rest
+ * reads 1; a press of the bit on the key socket pulls it to 0, and each press
+ * turns the direction round.
+ *
+ * A panel names itself in the first two report bytes: bit 0x80 and its version.
+ * The CDJ-900NXS reads the bit at 0x08B62098 and, while it is clear, decodes
+ * the keys and lays out the lamps as for a CDJ-2000NXS panel, which has no SLIP
+ * or BEAT DIVIDE.
  */
 static void sh7724_panel_defaults(CdjPnlLinkState *s, void *extra, uint8_t *rx)
 {
     Sh7724PanelExtra *e = extra;
 
-    if (e->lever_fwd) {
-        rx[0x0F] |= 0x02;
-    }
+    rx[0] = e->id >> 8;
+    rx[1] = e->id;
 }
 
 static void sh7724_panel_last(CdjPnlLinkState *s, void *extra, uint8_t *rx,
@@ -53,6 +59,9 @@ static void sh7724_panel_last(CdjPnlLinkState *s, void *extra, uint8_t *rx,
 {
     Sh7724PanelExtra *e = extra;
 
+    if (e->rev_active_low) {
+        rx[0x0F] ^= 0x02;
+    }
     cdj_pnl_touch_apply(&e->touch, rx, now);
 }
 
@@ -175,13 +184,16 @@ static CdjBoardDesc xdj1000_board = {
 typedef struct Sh7724Deck {
     const char *name;
     const char *desc;
+    const CdjFlashBank *flash;  /* optional model-specific sector layout */
+    uint64_t flash_size;
     hwaddr usb_base;
     int usb_irq;
     hwaddr usb2_base;
     int usb2_irq;
     unsigned pnl_frame;
+    uint16_t pnl_id;            /* report bytes 0 and 1, as the panel MCU sends them */
     bool pwm_ram;
-    bool lever_fwd;             /* idle frame reports the direction lever at FWD */
+    bool rev_active_low;        /* DIRECTION REV reads 1 at rest */
     bool tempo_centre;          /* idle frame reports the tempo slider's centre
                                  * (CDJ-900NXS fw 1.31 decodes it at 0x08B63278) */
     bool touch_screen;          /* resistive panel digitised by the panel MCU */
@@ -209,6 +221,11 @@ static void sh7724_deck_init(MachineState *machine, const Sh7724Deck *deck)
     SuperHCPU *cpu;
 
     xdj1000_board.name = deck->name;
+    if (deck->flash) {
+        xdj1000_board.flash_size = deck->flash_size;
+        xdj1000_board.flash[0] = deck->flash[0];
+        xdj1000_board.flash[1] = deck->flash[1];
+    }
     cpu = cdj_board_init(machine, &xdj1000_board);
     qemu_irq dei[4];
     const CdjDspWires *dsp;
@@ -310,7 +327,8 @@ static void sh7724_deck_init(MachineState *machine, const Sh7724Deck *deck)
                                                 SH7724_PNL_SYNC, &panel_hooks,
                                                 sizeof(*panel));
 
-    panel->lever_fwd = deck->lever_fwd;
+    panel->id = deck->pnl_id;
+    panel->rev_active_low = deck->rev_active_low;
     cdj_gui_keys_init(sh7724_deck_keys, ARRAY_SIZE(sh7724_deck_keys),
                       deck->name);
     if (deck->touch_screen) {
@@ -336,12 +354,22 @@ static const Sh7724Deck xdj1000_deck = {
     .auth_iic = -1,
 };
 
+/* The CDJ-900NXS and XDJ-700 have an 8 MiB top-boot part, as the sector table
+ * in each MAIN has it. The small top sectors hold separate settings records;
+ * the XDJ-1000 layout would make an erase destroy neighbouring records. */
+static const CdjFlashBank top_boot_8m[] = {
+    { 127, 64 * KiB }, { 8, 8 * KiB },
+};
+
 static const Sh7724Deck cdj900nxs_deck = {
     .name = "cdj900nxs",
+    .flash = top_boot_8m,
+    .flash_size = 8 * MiB,
     .desc = "Pioneer CDJ-900NXS (Renesas SH7724), bring-up",
     .usb_base = CDJ_USB_BASE,
     .usb_irq = CDJ_USB0,
     .pnl_frame = 24,
+    .pnl_id = 0x8101,           /* PANL 1.31 writes both bytes at 0xF5EF1 */
     .tempo_centre = true,
     .auth_iic = 0,
     .scif0_irq = true,
@@ -349,6 +377,8 @@ static const Sh7724Deck cdj900nxs_deck = {
 
 static const Sh7724Deck xdj700_deck = {
     .name = "xdj700",
+    .flash = top_boot_8m,
+    .flash_size = 8 * MiB,
     .desc = "Pioneer XDJ-700 (Renesas SH7724), bring-up",
     .usb_base = CDJ_USB_BASE,
     .usb_irq = CDJ_USB0,
@@ -369,7 +399,7 @@ static const Sh7724Deck xdj1000mk2_deck = {
     .usb2_irq = CDJ_USB0,
     .pnl_frame = 32,
     .pwm_ram = true,
-    .lever_fwd = true,
+    .rev_active_low = true,
     .touch_screen = true,
     .auth_iic = 0,
     /* fw 1.45 sets PRD12 0x24C00 per 294-frame block (0xC00472BC), 512 ticks

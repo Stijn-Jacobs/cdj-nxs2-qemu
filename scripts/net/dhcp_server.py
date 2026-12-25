@@ -185,12 +185,20 @@ def main(argv):
     # MAC -> address. Handing every client the same address is fine for one
     # deck and useless for two, which is the whole point of a shared segment.
     leases = {}
-    next_host = [10]
+
+    # Deck N (MAC 02:00:00:00:00:0N) always gets .9+N, so a deck restored from a
+    # saved point keeps the address another server instance gave it; anything
+    # else counts on from .20.
+    next_host = [20]
 
     def lease_for(mac):
         if mac not in leases:
-            leases[mac] = socket.inet_aton('%s.%d' % (net, next_host[0]))
-            next_host[0] += 1
+            if mac[:5] == b'\x02\x00\x00\x00\x00' and 1 <= mac[5] <= 9:
+                host = 9 + mac[5]
+            else:
+                host = next_host[0]
+                next_host[0] += 1
+            leases[mac] = socket.inet_aton('%s.%d' % (net, host))
         return leases[mac]
     router = server_ip
     mask = socket.inet_aton('255.255.255.0')

@@ -26,12 +26,15 @@ skipped when it is already done:
    CDJ-2000NXS2; [Other players](#other-players) lists the rest) and turns it
    into the images the emulator boots, checking each against a known SHA-256.
    A Linux player's update is encrypted and is unpacked with the key file
-   from your own player (`--key`).
+   from your own player (`--key`); see [Bringing your player's key](firmware-keys.md).
 4. **USB stick**: either a folder of your own music exported by rekordbox
    (the folder that holds `PIONEER/`), or a plain folder of music files
    (MP3, FLAC, AAC/M4A, WAV, AIFF, ALAC), which
    [baken](https://github.com/M-Igashi/baken) analyses instead, so no
    rekordbox is needed. Either way, a disk image is built from the result.
+   What a player writes to it is gone when it stops. `MEDIA_IMG_SRC` names
+   another image, and `MEDIA_IMG_SRC2` a second stick for the Linux players
+   with two USB ports.
 5. **DSP module**: builds the [DSP module](dsp-module.md), which the deck
    needs to keep up with real time. Setup says about how long that takes on
    your PC (15 to 40 minutes or more, about 2 GB of free disk while it runs)
@@ -42,8 +45,9 @@ skipped when it is already done:
    DSP56371 runs inside the machine. So do the Linux players, whose sound comes
    from the player's own Linux.
 6. **Your setup**: on the CDJ-2000NXS2, one deck or two, Pro DJ Link, sound, a
-   MIDI controller; on a Linux player, sound and a MIDI controller where one
-   is mapped for it; saved to `cdj.conf`. The other players ask nothing here
+   MIDI controller; on a Linux player, sound, a second sound device for the
+   [headphones](using-the-deck.md#headphones) where the player has them, and a
+   MIDI controller where one is mapped for it; saved to `cdj.conf`. The other players ask nothing here
    (see [Other players](#other-players)).
 7. **Mods**: small on/off tweaks to how the deck behaves. Take the defaults in
    one answer or choose each (see [Mods](mods.md)); saved alongside your setup.
@@ -84,10 +88,13 @@ skipped when it is already done:
                                 the "your setup" answers of the CDJ-2000NXS2
   --audio on|off   --controller none|<profile>|learn
                                 sound and a MIDI controller (learn: CDJ-2000NXS2)
+  --headphones off|<device>     the player's headphones output on a second sound device
+                                (see Headphones in using-the-deck.md)
   --build-dir <dir>             where the QEMU build trees go
 
 ./start.sh                      start what cdj.conf describes
 ./start.sh --model <id>         start that player
+./start.sh --headphones <device>|off   the headphones' sound device, for this start
 ./start.sh --app | --no-app     the virtual deck app, or the plain window
 ./start.sh --web [lan]          the deck in a web page as well, this PC or the LAN (CDJ-2000NXS2)
 ./start.sh --service | --no-service   boot into SERVICE MODE or not (CDJ-2000NXS2)
@@ -202,8 +209,7 @@ that changed `linux/`, `./setup.sh` and `./start.sh` rebuild what changed: the
 stand-in takes seconds, and the kernel is rebuilt only when its version or
 configuration moved.
 
-Unlike the USB stick (see [Limits](../README.md#limits)), the eMMC image keeps
-what the player writes there, its track caches among it, from one run to the
+Unlike the USB stick, the eMMC image keeps what the player writes there, its track caches among it, from one run to the
 next. 
 To take a Linux player off again, delete what setup and start made for it:
 its firmware folder (`extract/<id>/`, with the unpacked root file system, the

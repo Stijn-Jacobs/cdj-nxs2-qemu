@@ -768,8 +768,17 @@ static void dma_write(bf531 *s, uint32_t off, uint32_t v)
         }
         dma_start_unit(s, d);
     } else {
-        slog(s, "DMA%u enabled, config 0x%04x, start 0x%08x, %u words", ch, v,
-             d->reg[D_START / 4], d->reg[D_XCOUNT / 4] & 0xFFFF);
+        /* CDJ_BF531_DMA_LOG=1: every start, some 35 a second while MAIN's link
+         * runs, which filled hundreds of MB of log over a long session. */
+        static int dma_log = -1;
+
+        if (dma_log < 0) {
+            dma_log = getenv("CDJ_BF531_DMA_LOG") != NULL;
+        }
+        if (dma_log) {
+            slog(s, "DMA%u enabled, config 0x%04x, start 0x%08x, %u words", ch, v,
+                 d->reg[D_START / 4], d->reg[D_XCOUNT / 4] & 0xFFFF);
+        }
         if (ch == 3) {
             d->reg[D_CURR_ADDR / 4] = d->reg[D_START / 4];
             d->reg[D_CURR_X / 4] = d->reg[D_XCOUNT / 4] & 0xFFFF;

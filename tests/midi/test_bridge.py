@@ -167,7 +167,8 @@ def test_platter_ticks_feed_the_period_counter(rig):
     assert "cdjB" in b.platters
     import time
     b.refresh_platters(time.time())
-    offsets = [g.split(":")[0] for _, g in relay.sent]
+    (_, sent), = relay.sent                 # in one write
+    offsets = [g.split(":")[0] for g in sent.split("\n")]
     assert offsets == ["0x08", "0x09", "0x0a", "0x0b", "0x0f"]
     assert {t for t, _ in relay.sent} == {"show2"}
 

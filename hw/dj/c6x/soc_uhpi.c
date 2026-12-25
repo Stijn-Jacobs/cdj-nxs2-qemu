@@ -22,6 +22,11 @@
 
 enum { CYCLE, PIN, BURST, SYNC };
 enum { HCNTL_HPIC, HCNTL_HPIA, HCNTL_HPID_INC, HCNTL_HPID };
+enum { PIN_RESET = HOST_PIN_RESET, PIN_VERSION, PIN_SETTLE };
+
+#define HPI_VERSION     2
+/* Words offered after a read: the rest of its 256-byte block, 63 at most. */
+#define READAHEAD_BLOCK 256
 
 /* The longest record: a burst of 65535 half-words. */
 #define IN_SIZE     (4 + 2 * 65535)
@@ -33,6 +38,9 @@ struct uhpi {
     FILE *log;
     uint32_t hpic, hpia, data;
     int fetched;                /* data holds the word a read cycle began */
+    int readahead;              /* the host asked for version 2 */
+    uint8_t ra_tag;             /* the read the host was last offered words after */
+    uint32_t ra_next;           /* and the address after its word */
     uint16_t host_hpic;         /* what the host was last told */
     int hint_level;             /* the pin as the host was last told, -1 for never */
     uint8_t *in;
@@ -84,6 +92,39 @@ static void send_bytes(uhpi *h, const uint8_t *rec)
 {
     if (h->fd >= 0 && write(h->fd, rec, 4) != 4)
         shutdown(h->fd, SHUT_RDWR);
+}
+
+static void send_record(uhpi *h, uint8_t tag, uint8_t a, uint16_t data);
+
+/* The words after the one a read of tag has just returned (HPIA is already past
+ * it), in the order the host's next reads give them. */
+static void offer_readahead(uhpi *h, uint8_t tag)
+{
+    uint32_t word = (h->hpia - 4) & ~3u;
+    unsigned n = ((word | (READAHEAD_BLOCK - 1)) - word) / 4;
+    uint8_t buf[4 * (1 + 2 * 63)];
+    uint8_t *p = buf;
+
+    if (!n || !h->ops.readable || !h->ops.readable(h->opaque, word + 4, 4 * n))
+        n = 0;
+    *p++ = 'N';
+    *p++ = tag;
+    *p++ = 2 * n;
+    *p++ = 0;
+    for (unsigned i = 1; i <= n; i++) {
+        uint32_t v = h->ops.read(h->opaque, word + 4 * i);
+        uint16_t first = h->hpic & HPIC_HWOB ? v : v >> 16;
+        uint16_t second = h->hpic & HPIC_HWOB ? v >> 16 : v;
+
+        *p++ = 'A'; *p++ = tag; *p++ = first; *p++ = first >> 8;
+        *p++ = 'A'; *p++ = tag; *p++ = second; *p++ = second >> 8;
+    }
+    if (write(h->fd, buf, p - buf) != p - buf)
+        shutdown(h->fd, SHUT_RDWR);
+    h->ra_tag = tag;
+    h->ra_next = word + 4;
+    if (n)
+        uhpi_log(h, "readahead %08x %u", word + 4, n);
 }
 
 static void send_record(uhpi *h, uint8_t tag, uint8_t a, uint16_t data)
@@ -208,13 +249,27 @@ static size_t record(uhpi *h, const uint8_t *p, size_t avail)
         return 0;
     switch (p[0] & 3) {
     case CYCLE:
-        if (p[0] & 0x80)
+        if (p[0] & 0x80) {
             send_record(h, 'R', p[3], cycle(h, hcntl, hhwil, 1, 0));
-        else
+            if (h->readahead && hhwil && hcntl == HCNTL_HPID_INC)
+                offer_readahead(h, p[3]);
+        } else
             cycle(h, hcntl, hhwil, 0, data);
         return 4;
     case PIN:
-        pin(h, p[1], p[2]);
+        if (p[1] == PIN_VERSION) {
+            h->readahead = p[2] >= HPI_VERSION;
+            send_record(h, 'V', 0, HPI_VERSION);
+        } else if (p[1] == PIN_SETTLE) {
+            /* the host served p[3] words itself after the read of tag p[2] */
+            if (h->readahead && h->ra_next && p[2] == h->ra_tag) {
+                h->hpia = h->ra_next + 4 * p[3];
+                h->ra_next = 0;
+                uhpi_log(h, "readahead served %u", p[3]);
+            }
+        } else {
+            pin(h, p[1], p[2]);
+        }
         return 4;
     case BURST:
         if (avail < 4 + 2 * (size_t)data)

@@ -12,14 +12,22 @@ switched on for another player (in `cdj.conf` or the environment) is left off.
 |---|---|
 | [`three_band`](../mods/three_band/README.md) | Three-band waveforms (low blue, mid amber, high white), CDJ-3000 style, from the track's own 3-band data. |
 | [`phrase`](../mods/phrase/README.md) | A coloured phrase band under the overview, CDJ-3000 style, from the track's phrase analysis. |
+| [`phrase_grid`](../mods/phrase_grid/README.md) | A mark every 32 beats of the beat grid, on the zoomed waveform and under the overview, also for tracks without phrase analysis. |
 | [`osc`](../mods/osc/README.md) | Beats, state and transport events as OSC messages, for lighting desks and scripts. |
 | [`usb_midi`](../mods/usb_midi/README.md) | MIDI clock and Start/Stop over the rear USB-B port, so a DAW or drum machine follows the deck. |
 | [`ableton_link`](../mods/ableton_link/README.md) | Joins Ableton Link, so Live or any Link app follows the deck's tempo and beat. |
 | [`tcnet`](../mods/tcnet/README.md) | A TCNet Master node, so ShowKontrol, Resolume and other TCNet receivers follow the deck. |
 | [`gate_cue`](../mods/gate_cue/README.md) | Gate Cue, CDJ-3000 style: from pause, a hot cue pad plays only while held and letting go returns to the cue. |
+| [`smart_cue`](../mods/smart_cue/README.md) | Smart Cue, CDJ-3000X style: a hot cue that is called or set also becomes the cue point, so CUE returns to it. |
 | [`beat_jump_long`](../mods/beat_jump_long/README.md) | Long beat jumps, CDJ-3000 style: the 2 and 4 beat jump keys jump 32 and 64 beats. |
 | [`key_shift`](../mods/key_shift/README.md) | Key shift, CDJ-3000 style: hold MASTER TEMPO and press pad A or B to move the key a semitone down or up, pad C to reset, while the tempo stays put. |
 | [`serato`](../mods/serato/README.md) | Experimental. Serato DJ Pro sees the deck as a CDJ-3000X and shows its browse list, detail waveform, beat boxes and key on it. |
+
+**CDJ-2000NXS**
+
+| mod | what it does |
+|---|---|
+| [`beat_jump`](../mods/beat_jump/README.md) | Beat jump on the player that never had it: hold QUANTIZE and press CUE/LOOP CALL, SEARCH, TRACK SEARCH or LOOP IN/OUT to jump 4, 8, 16 or 32 beats back or forward, on the beat and without a gap. |
 
 **XDJ-700**
 
@@ -76,10 +84,83 @@ or override any of them for one run with the environment, e.g.
 [SERVICE MODE](using-the-deck.md#service-mode) is a separate boot option, not a mod: it changes
 what the deck boots into, not how it behaves once it is up.
 
+## Two ways to put a mod on a real player
+
+`mods/install_mod.py` puts a mod on a player and lets you pick how:
+
+| | what it does | how to undo it |
+|---|---|---|
+| **memory** | writes the mod into the running player over a USB cable | switch the player off |
+| **update** | writes the mod into a firmware update (`.UPD`) that you flash | flash the official update |
+
+Memory is the default for a mod that can go in that way; nothing is flashed,
+so try a mod like this first. You do it again after every power-on. Update is
+for a mod you want to keep, and the only way for most mods today:
+
+| CDJ-2000NXS2 mod | memory | why not |
+|---|---|---|
+| `beat_jump_long`, `gate_cue`, `smart_cue` | yes | |
+| `osc`, `ableton_link`, `tcnet`, `usb_midi` | not yet | all in MAIN, but not checked for going in while the player runs |
+| `three_band`, `phrase`, `phrase_grid`, `serato` | no | they also change the display board, which the USB port does not reach |
+| `key_shift` | no | it changes the audio DSP's program, which is loaded once at start-up |
+
+On the XDJ-700 neither mod can go in this way: `track_filter` hooks code that
+runs once at start-up, and `key_shift` is in the DSP program. The CDJ-850 and
+CDJ-350 have no command that writes memory. The other SH-4 players have the
+same USB commands as the CDJ-2000NXS2. Of those only the CDJ-2000NXS has a mod,
+and `beat_jump` changes its DSP program too, so it goes in by update only.
+
+**THE MEMORY WAY HAS NOT BEEN TRIED ON A REAL PLAYER BY THIS PROJECT**, only
+on the emulated one, over its USB port. If you have a CDJ-2000NXS2 on firmware
+1.87 and want to be the first, go in this order and stop at the first message
+you do not expect. Use a player you can spare, with nothing playing to an
+audience, no rekordbox, Serato or other DJ program running, and only this one
+player on USB:
+
+```sh
+python -m pip install hidapi
+# 1. only looks, writes nothing
+python mods/install_mod.py --install memory --firmware C2KNXS2.UPD --check beat_jump_long
+# 2. runs the helper routine with nothing to change, and takes it out again
+python mods/install_mod.py --install memory --firmware C2KNXS2.UPD --self-test beat_jump_long
+# 3. with a track loaded and paused: the mod that only changes a table
+python mods/install_mod.py --install memory --firmware C2KNXS2.UPD beat_jump_long
+# 4. out again, without switching the player off
+python mods/install_mod.py --install memory --firmware C2KNXS2.UPD --remove beat_jump_long
+# 5. the mod that adds code
+python mods/install_mod.py --install memory --firmware C2KNXS2.UPD gate_cue
+```
+
+Then switch the player off and on, and run step 1 again: it has to say that
+the code is as in the firmware file. Tell us what each step printed. If the
+player hangs, switch it off; nothing of this is kept.
+
+`C2KNXS2.UPD` is the update the player runs. The player is on the cable that
+goes from its rear USB-B port to the computer. On Linux, reading a HID device
+as a normal user needs a udev rule for vendor `2b73`.
+
+What keeps it safe: the tool asks the player for its version and reads every
+byte it is about to change, and stops when one is not what the firmware file
+says. It can send five commands, none of which touches the flash, and writes
+only inside the part of RAM the firmware runs from. The mod's routines go into
+unused room and are read back before anything calls them; then a small helper
+on the player (`mods/memory/main_livepatch.s`) changes all the code in one go with
+interrupts off, and only while no task of the player is in the middle of it.
+
+The emulated player takes a mod the same way: start it with
+`CDJ_USBF_HOST=27020` and give `install_mod.py` `--emulator 27020`.
+
+`python mods/install_mod.py --list` shows which way each mod can go.
+
+The USB commands were first described by
+[Thomas Geraghty](https://github.com/Thomas-Geraghty/pioneer-dj-usb-shell), and
+[xdj-mod-studio](https://github.com/inter55/xdj-mod-studio) puts mods into an
+XDJ-700's memory with them. Both were read, no code was taken over.
+
 ## Patching a real firmware update
 
-`three_band`, `phrase`, `osc`, `usb_midi`, `ableton_link`, `tcnet`,
-`gate_cue`, `beat_jump_long` and `track_filter` are firmware code patches, not emulator knobs: the launcher applies the display ones to a copy of
+`three_band`, `phrase`, `phrase_grid`, `osc`, `usb_midi`, `ableton_link`, `tcnet`,
+`gate_cue`, `smart_cue`, `beat_jump_long` and `track_filter` are firmware code patches, not emulator knobs: the launcher applies the display ones to a copy of
 the display image at boot (`mods/patch_gui.py`) and the MAIN ones to a copy of
 the MAIN image (`mods/patch_main.py`), the same code a real update would carry.
 `mods/patch_update.py` makes the same patches to a real Pioneer `.UPD` file, so
@@ -205,7 +286,17 @@ a hook site two mods sit on (both are then called from one stub at that site),
 and an address more than one mod imports (`malloc`, `free`, the tick word, the
 UDP send wrapper, ...). Words a mod's routines hand each other at the end of
 the free space (`FreeEnd`) belong to that mod; no two mods may take the same
-bytes, which the tests check. An emulator-only knob (`high_fps`) has just its
+bytes, which the tests check.
+
+`MOD_MEMORY` in `mod.conf` names the players whose running firmware can take
+the mod over USB (`install_mod.py`). Leave it out unless all of the mod is in
+MAIN and nothing in it counts on start-up: a hook has to sit on code that runs
+again and again, a table must be read at every use, and a routine must work
+from whatever its `FreeEnd` words were left at. `check.json` then lists the
+steps of that check as `"memory"` (without the mod, `{"memory": "install"}`,
+with it, `{"memory": "remove"}`, without it) and `"restarted"`; a step with
+`"never": true` passes when its conditions are not met.
+`release_check.sh --mod <mod> --install memory` runs them. An emulator-only knob (`high_fps`) has just its
 `mod.conf` and page.
 
 <a id="linux-player"></a>
@@ -308,6 +399,25 @@ their entries (`steps`, `regions` and any of the player's own `check.json`
 keys); the steps are the ones in `players/<id>/check.json` and replace the
 player's own. `"ci": false` leaves the mod out of the hosted check. Locally,
 `bash scripts/dev/test/release_check.sh --mod gate_cue --only cdj2000nxs2`.
+
+<a id="caches"></a>
+
+### What the emulator does not show: the caches
+
+The emulated CPU reads and writes memory directly; the real one has an
+instruction and an operand cache. Code that is changed without a write-back
+(`ocbp`) and an invalidation (`icbi`) works in the emulator and can crash the
+player. `--cache` runs MAIN beside a model of those caches and reports each
+place where the real chip could have read other bytes:
+
+```sh
+bash scripts/cache/build_plugin.sh                 # once: a C compiler, pkg-config, GLib
+bash scripts/dev/test/release_check.sh --only cdj2000nxs2 --mod gate_cue --install memory --cache
+```
+
+The run is several times slower than real time. The report is
+`<run>-cache.txt` in the results folder. The model covers the CDJ-2000NXS2's
+MAIN CPU, not the display board.
 
 <a id="before-you-flash"></a>
 

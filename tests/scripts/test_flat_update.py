@@ -13,7 +13,7 @@ import types
 
 import pytest
 
-import flat_update
+from firmware import flat_update
 from helpers import run_script
 
 
@@ -52,12 +52,12 @@ def _samples():
 @pytest.mark.parametrize("data", _samples(), ids=lambda d: "len%d" % len(d))
 def test_pack_tree_round_trips(data):
     from lzss_decode import unpack
-    from lzss_encode import pack_tree
+    from firmware.formats.lzss import pack_tree
     assert unpack(pack_tree(data), 0) == data
 
 
 def test_pack_tree_is_not_larger_than_greedy_on_text():
-    from lzss_encode import pack, pack_tree
+    from firmware.formats.lzss import pack, pack_tree
     data = b"".join(b"line %05d of a repetitive log\n" % (i % 97)
                     for i in range(400))
     assert len(pack_tree(data)) <= len(pack(data))

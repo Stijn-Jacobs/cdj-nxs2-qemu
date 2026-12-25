@@ -32,4 +32,8 @@ it into a real update (firmware 1.87).
 
 Not tried on a real deck.
 
+It can also go into the memory of a running player over USB, until that is
+switched off: `python mods/install_mod.py --install memory beat_jump_long`
+([two ways](../../docs/mods.md#two-ways-to-put-a-mod-on-a-real-player)).
+
 Back to the [mods](../../docs/mods.md).

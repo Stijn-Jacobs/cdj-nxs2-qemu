@@ -15,8 +15,11 @@ pack() is a plain greedy hash-chain matcher: the decoder doesn't care how a
 match was chosen, only that offset and length describe bytes it can
 reproduce. pack_tree() is the reference tool's own search, for when the exact
 shipped stream matters (the CDJ-850 repack proves itself by reproducing it).
+
+    usage: python -m firmware.formats.lzss [--tree] <infile> <outfile>
 """
 import collections
+import sys
 
 RING = 4096
 MASK = RING - 1
@@ -266,3 +269,20 @@ def unpack(data, start, ring_init=0x20, ring_pos=4078, limit=None):
         if limit and len(out) >= limit:
             break
     return bytes(out)
+
+
+def main(argv):
+    """Encode a file."""
+    args = [a for a in argv if a != "--tree"]
+    if len(args) != 2:
+        raise SystemExit(__doc__)
+    with open(args[0], "rb") as f:
+        data = f.read()
+    out = (pack_tree if "--tree" in argv else pack)(data)
+    with open(args[1], "wb") as f:
+        f.write(out)
+    print("lzss: %d -> %d bytes" % (len(data), len(out)))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

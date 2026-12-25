@@ -6,13 +6,18 @@
  "regions": {
   "tempo": [320, 150, 420, 190],
   "track": [45, 148, 80, 186],
+  "title": [20, 3, 395, 20],
+  "remain": [135, 158, 300, 185],
   "cuemarks": [30, 186, 446, 196]
  },
  "app": [
   {"name": "LOOP lamps steady", "expect": ["lit:LOOP IN", "lit:LOOP OUT"]},
   {"name": "face LOOP IN click", "click": "LOOP IN", "expect": ["lit:LOOP IN"]},
   {"name": "face LOOP OUT click", "click": "LOOP OUT", "expect": ["dark:LOOP OUT"]},
-  {"name": "face RELOOP/EXIT click", "click": "RELOOP/EXIT", "expect": ["lit:LOOP IN", "lit:LOOP OUT"]}
+  {"name": "face RELOOP/EXIT click", "click": "RELOOP/EXIT", "expect": ["lit:LOOP IN", "lit:LOOP OUT"]},
+  {"name": "face MASTER TEMPO click", "click": "MASTER TEMPO", "expect": ["lit:MASTER TEMPO", "moves"]},
+  {"name": "tempo slider with MASTER TEMPO", "slide": 0.9, "expect": ["changes:tempo", "lit:MASTER TEMPO", "moves"]},
+  {"name": "face USB STOP held", "click": "USB STOP", "hold_s": 3, "expect": ["changes:track"]}
  ],
  "steps": [
   {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "cue"},
@@ -33,6 +38,21 @@
   {"name": "hot cue A set", "press": ["memory", "hot_cue_a", "memory"], "expect": ["changes:cuemarks"], "mark": "hotcue"},
   {"name": "play from hot cue", "press": "play_pause", "expect": ["moves"], "move_px": 14},
   {"name": "hot cue A recall", "press": "hot_cue_a", "expect": ["back", "near:hotcue"], "back_px": 8, "near_px": 8},
-  {"name": "plays on from hot cue", "expect": ["moves"], "move_px": 6}
+  {"name": "plays on from hot cue", "expect": ["moves"], "move_px": 6},
+  {"name": "vinyl mode", "press": "jog_mode", "expect": ["moves"]},
+  {"name": "TOUCH/BRAKE low stops at once", "press": "play_pause", "expect": ["runs:remain"], "looks": 6, "never": true, "within_s": 4, "tol_px": 0, "move_px": 1},
+  {"name": "play in vinyl mode", "press": "play_pause", "expect": ["moves"]},
+  {"name": "TOUCH/BRAKE high", "level": ["0x02", 255], "expect": ["moves"]},
+  {"name": "TOUCH/BRAKE high runs down", "press": "play_pause", "expect": ["runs:remain"], "looks": 6},
+  {"name": "TOUCH/BRAKE back low", "level": ["0x02", 0], "expect": ["stops"]},
+  {"name": "needle far", "needle": 0.75, "hold_s": 2, "expect": ["jumps"], "move_px": 100},
+  {"name": "needle near", "needle": 0.25, "hold_s": 2, "expect": ["back"], "back_px": 100},
+  {"name": "needle settles", "expect": ["stops"], "still_s": 4},
+  {"name": "needle play", "press": "play_pause", "expect": ["moves"]},
+  {"name": "pause before the stick goes", "press": "play_pause", "expect": ["stops"]},
+  {"name": "stick pulled", "stick": "out", "expect": ["changes:title"]},
+  {"name": "stick back", "stick": "in", "expect": ["holds:title"], "still_s": 12},
+  {"name": "load again", "load": 1, "expect": ["restores:title@cue"]},
+  {"name": "plays after the load", "expect": ["moves"]}
  ]
 }

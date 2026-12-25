@@ -292,6 +292,27 @@ def test_the_controls_go_out_when_they_change_and_once_a_second(runner):
     assert [frames[n + 0x21] for n in range(0, len(frames), SIZE)][-1] == 0x08
 
 
+def test_the_lamp_frames_the_host_sends_back_are_published(runner):
+    near, path = port()
+    panel, panel_path = port()
+    Mcu(near).start()
+    player = Player(runner, "subucom /dev/link framelink unit=3 size=0x80 crc=0x60 mcu=%s controls=%s mculamps=opmix:0x80:0x28"
+                    % (path, panel_path))
+    player.tx()
+    frames = [bytes([n]) + bytes(range(1, SIZE)) for n in (1, 2)]
+    os.write(panel, frames[0] + frames[1] + b"\x07")
+    lines = []
+    for _ in range(50):
+        time.sleep(0.01)
+        player.tx()
+        lines.append(player.ask("read 0"))
+        if "state" in lines[-1]:
+            break
+    player.p.kill()
+    # The newest whole frame, its first bytes.
+    assert lines[-1] == "opmix state pnl " + frames[1][:0x28].hex()
+
+
 HOLD = "subucom /dev/link framelink unit=0 size=0x80 crc=0x60 hold=0x70:0x08:0x19+8,0x24+4 mcu="
 
 

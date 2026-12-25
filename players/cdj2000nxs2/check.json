@@ -29,6 +29,12 @@
       207,
       782,
       279
+    ],
+    "title": [
+      20,
+      12,
+      300,
+      46
     ]
   },
   "marker": 48,
@@ -269,6 +275,45 @@
       "slide": 0.1,
       "expect": [
         "changes:tempo"
+      ]
+    },
+    {
+      "name": "face TRACK FILTER held",
+      "click": "track_filter",
+      "hold_s": 2,
+      "expect": [
+        "changes:title"
+      ]
+    },
+    {
+      "name": "face TRACK FILTER held again",
+      "click": "track_filter",
+      "hold_s": 2,
+      "expect": [
+        "changes:title"
+      ]
+    },
+    {
+      "name": "face SHORTCUT click",
+      "click": "short_cut",
+      "expect": [
+        "changes:title"
+      ]
+    },
+    {
+      "name": "face SHORTCUT click again",
+      "click": "short_cut",
+      "expect": [
+        "changes:title",
+        "moves"
+      ]
+    },
+    {
+      "name": "face USB STOP held",
+      "click": "usb_stop",
+      "hold_s": 3,
+      "expect": [
+        "changes:track"
       ]
     }
   ]

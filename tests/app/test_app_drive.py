@@ -18,6 +18,7 @@ if APP not in sys.path:
     sys.path.insert(0, APP)
 
 import virtual_deck as V  # noqa: E402
+from controls import A as cdj_actions  # noqa: E402
 
 
 def make_app(model, monkeypatch, tmp_path, drive=True):
@@ -84,6 +85,32 @@ def test_a_scripted_click_and_slide_send_the_faces_datagrams(monkeypatch, tmp_pa
         # whole pixel of the window, within a 200th of the slider's travel.
         high, low = (int(s.split(":")[1]) for s in sent[-2:])
         assert abs(high * 256 + low - 0x1999) < 0x10000 / 200
+    finally:
+        a.close()
+
+
+def test_a_pressed_key_stays_down_until_it_is_released(monkeypatch, tmp_path):
+    a = make_app("xdj700", monkeypatch, tmp_path)
+    try:
+        work(a, tmp_path, {"id": 1, "press": "PLAY/PAUSE", "hold_s": 0.05})
+        assert a.decks[0].sent == ["0x10:1:0:hold"]
+        work(a, tmp_path, {"id": 2, "release": "PLAY/PAUSE"})
+        assert a.decks[0].sent == ["0x10:1:0:hold", "0x10:1:0:rel"]
+    finally:
+        a.close()
+
+
+def test_the_nxs2s_controls_send_the_bits_of_their_actions(monkeypatch, tmp_path):
+    a = make_app("cdj2000nxs2", monkeypatch, tmp_path)
+    try:
+        got, _ = work(a, tmp_path, {"id": 1, "click": "play", "hold_s": 0.05}, {"id": 2, "slide": 0.0},
+                      {"id": 3, "look": ["play"]})
+        assert got[1]["done"] and got[2]["done"]
+        sent = a.decks[0].sent
+        assert sent[:2] == [f"0x{bit.off:02x}:{bit.mask}:0:{op}" for op in ("hold", "rel")
+                            for bit in [cdj_actions.ACTIONS["play_pause"]]]
+        assert sent[2:] and all(s.startswith("0x04:") for s in sent[2:]) and sent[-1].startswith("0x04:0:")
+        assert not got[3]["lamps"]["play"]["lit"]
     finally:
         a.close()
 

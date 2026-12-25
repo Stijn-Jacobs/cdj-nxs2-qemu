@@ -85,11 +85,11 @@ OBJECT_DECLARE_SIMPLE_TYPE(ImxrtMachine, IMXRT_MACHINE)
 
 struct ImxrtMachine {
     MachineState parent_obj;
-    char *part, *high;
+    char *part, *high, *dsprom, *start;
     ARMv7MState armv7m;
     Clock *cpuclk, *refclk;
     MemoryRegion itcm, dtcm, ocram, rom, flexspi, flash2, lcdif_ctrl;
-    DeviceState *gpio[5];
+    DeviceState *gpio[5], *lpspi[4];
     qemu_irq high_pin;
     ImxrtDwt dwt;
     QEMUTimer *idle_timer;
@@ -825,6 +825,48 @@ static void imxrt_boot(ImxrtMachine *m, const char *path)
     qdev_prop_set_uint32(DEVICE(&m->armv7m), "init-nsvtor", ivt.entry);
 }
 
+static bool imxrt_is_pin(unsigned bank, unsigned bit)
+{
+    return bank - 1 < ARRAY_SIZE(gpio_base) && bit < 32;
+}
+
+/* dsprom=: the DSP's boot ROM on an LPSPI, and its ready line when named. */
+static void imxrt_wire_dsprom(ImxrtMachine *m)
+{
+    unsigned spi, bank, bit;
+    int n = sscanf(m->dsprom, "lpspi%u:gpio%u.%u", &spi, &bank, &bit);
+
+    if ((n != 1 && n != 3) || spi - 1 >= ARRAY_SIZE(m->lpspi) ||
+        (n == 3 && !imxrt_is_pin(bank, bit))) {
+        error_report("imxrt: dsprom=%s is not lpspi<n> or lpspi<n>:gpio<bank>.<bit>", m->dsprom);
+        exit(1);
+    }
+    if (imxrt_lpspi_boot_dsp(m->lpspi[spi - 1], memory_region_get_ram_ptr(&m->flexspi), FLEXSPI_SIZE)) {
+        error_report("imxrt: dsprom=%s, but the image holds no DSP boot script", m->dsprom);
+        exit(1);
+    }
+    if (n == 3)
+        qdev_connect_gpio_out_named(m->lpspi[spi - 1], "dsp-ready", 0,
+                                    qdev_get_gpio_in(m->gpio[bank - 1], bit));
+}
+
+/* start=: the MCU's ready output to an LPSPI slave, whose master's start line
+ * comes back to an input. */
+static void imxrt_wire_start(ImxrtMachine *m)
+{
+    unsigned spi, bank[2], bit[2];
+
+    if (sscanf(m->start, "lpspi%u:gpio%u.%u:gpio%u.%u", &spi, &bank[0], &bit[0], &bank[1], &bit[1]) != 5 ||
+        spi - 1 >= ARRAY_SIZE(m->lpspi) || !imxrt_is_pin(bank[0], bit[0]) || !imxrt_is_pin(bank[1], bit[1])) {
+        error_report("imxrt: start=%s is not lpspi<n>:gpio<bank>.<bit>:gpio<bank>.<bit>", m->start);
+        exit(1);
+    }
+    qdev_connect_gpio_out(m->gpio[bank[0] - 1], bit[0],
+                          qdev_get_gpio_in_named(m->lpspi[spi - 1], "ready", 0));
+    qdev_connect_gpio_out_named(m->lpspi[spi - 1], "start", 0,
+                                qdev_get_gpio_in(m->gpio[bank[1] - 1], bit[1]));
+}
+
 static void imxrt_init(MachineState *ms)
 {
     ImxrtMachine *m = IMXRT_MACHINE(ms);
@@ -934,7 +976,7 @@ static void imxrt_init(MachineState *ms)
     for (int i = 0; i < 4; i++) {
         g_autofree char *id = g_strdup_printf("lpspi%d", i + 1);
 
-        dev = qdev_new(TYPE_IMXRT_LPSPI);
+        dev = m->lpspi[i] = qdev_new(TYPE_IMXRT_LPSPI);
         qdev_prop_set_chr(dev, "chardev", qemu_chr_find(id));
         sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, lpspi_base[i]);
@@ -1027,6 +1069,8 @@ static void imxrt_init(MachineState *ms)
                               "imxrt.gpio-sct", 0xC);
         memory_region_add_subregion(sys, gpio_base[i] + 0x84, &sct->mr);
         dev = m->gpio[i] = qdev_new(TYPE_IMX_GPIO);
+        /* Pins 16 to 31 interrupt on a line of their own. */
+        qdev_prop_set_bit(dev, "has-upper-pin-irq", true);
         sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, gpio_base[i]);
         sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
@@ -1042,12 +1086,17 @@ static void imxrt_init(MachineState *ms)
         unsigned bank, bit;
 
         if (sscanf(m->high, "gpio%u.%u", &bank, &bit) != 2 ||
-            bank - 1 >= ARRAY_SIZE(m->gpio) || bit > 31) {
+            !imxrt_is_pin(bank, bit)) {
             error_report("imxrt: high=%s is no pin gpio<bank>.<bit>", m->high);
             exit(1);
         }
         m->high_pin = qdev_get_gpio_in(m->gpio[bank - 1], bit);
     }
+
+    if (m->dsprom)
+        imxrt_wire_dsprom(m);
+    if (m->start)
+        imxrt_wire_start(m);
 
     armv7m_load_kernel(m->armv7m.cpu, NULL, 0, 0);
     m->idle_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, idle_check, m);
@@ -1072,6 +1121,32 @@ static void imxrt_set_high(Object *obj, const char *value, Error **errp)
 
     g_free(m->high);
     m->high = g_strdup(value);
+}
+
+static char *imxrt_get_dsprom(Object *obj, Error **errp)
+{
+    return g_strdup(IMXRT_MACHINE(obj)->dsprom);
+}
+
+static void imxrt_set_dsprom(Object *obj, const char *value, Error **errp)
+{
+    ImxrtMachine *m = IMXRT_MACHINE(obj);
+
+    g_free(m->dsprom);
+    m->dsprom = g_strdup(value);
+}
+
+static char *imxrt_get_start(Object *obj, Error **errp)
+{
+    return g_strdup(IMXRT_MACHINE(obj)->start);
+}
+
+static void imxrt_set_start(Object *obj, const char *value, Error **errp)
+{
+    ImxrtMachine *m = IMXRT_MACHINE(obj);
+
+    g_free(m->start);
+    m->start = g_strdup(value);
 }
 
 static char *imxrt_get_part(Object *obj, Error **errp)
@@ -1113,6 +1188,13 @@ static void imxrt_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_str(oc, "high", imxrt_get_high, imxrt_set_high);
     object_class_property_set_description(oc, "high",
         "An input pin, gpio<bank>.<bit>, the board ties high");
+    object_class_property_add_str(oc, "dsprom", imxrt_get_dsprom, imxrt_set_dsprom);
+    object_class_property_set_description(oc, "dsprom",
+        "The LPSPI, lpspi<n>, on which the machine answers as the boot ROM of the DSP the firmware boots; "
+        ":gpio<bank>.<bit> adds that DSP's ready line, for when no program runs behind it");
+    object_class_property_add_str(oc, "start", imxrt_get_start, imxrt_set_start);
+    object_class_property_set_description(oc, "start",
+        "lpspi<n>:<ready pin>:<start pin> of a slave whose master raises the second pin for each frame while the first is up");
 }
 
 static const TypeInfo imxrt_machine_info = {

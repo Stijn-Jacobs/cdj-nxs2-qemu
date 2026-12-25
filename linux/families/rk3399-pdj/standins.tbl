@@ -37,11 +37,13 @@ subucom_3000     /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x
 # frame, the left deck's from 0x08 and the right deck's from 0x18, then the
 # first 0x2e of its deck MCU's (the jog, the DECK keys and the HOT CUE colours)
 # and four of the mixer's, its LOAD key's colour. The deck MCUs' idle frame
-# has the XDJ-AZ's jog fields two bytes on.
+# has the XDJ-AZ's jog fields two bytes on. A deck's tempo and its beats go to
+# the mixer MCU in one frame each (0x1D0EF48, 0x1D0F018), 8 bytes for each of
+# the four decks, with a bit of 0x27 that says so.
 subucom_opus     /dev/subucom_spi5.0          framelink  unit=0 size=0xc0 crc=0x16 idle=frames/deckopus.hex rest=0x0b,0x0e,0x0f mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1
 subucom_opus     /dev/subucom_spi2.0          framelink  unit=1 size=0xc0 crc=0x16 idle=frames/deckopus.hex rest=0x0b,0x0e,0x0f mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2
 subucom_opus     /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x2c idle=frames/erp.hex lamps=op:0x08:0x10,u0+1:0x00:0x2e,u3:0x1c:0x04
-subucom_opus     /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x64 idle=frames/opusmixer.hex
+subucom_opus     /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x64 idle=frames/opusmixer.hex mcu=/dev/virtio-ports/cdj.mixer controls=/dev/virtio-ports/cdj.mixpanel events=0x68:0x27:0x48+8,0x50+8,0x58+8,0x60+8,0x28+8,0x30+8,0x38+8,0x40+8 mculamps=opmix:0x80:0x28
 # The CDJ-1500X's one link is on spi3.0: 32-byte frames whose CRC, over the
 # 0x18 bytes before it, the player reads big-endian.
 subucom_1500x    /dev/subucom_spi3.0          framelink  unit=2 size=0x20 crc=0x18 crc_be=1 idle=frames/erp1500x.hex lamps=x15:0:0x20
@@ -109,9 +111,12 @@ udev             /proc/udev_*                 mailbox    dir=/run/cdj once=1
 # post-fader peak, channel 2 is deck 2's, and the summed post-master output is
 # the master L/R, as the app's meters read them (relayed as decks 1, 2 and 3).
 alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2 fader=3:0x0a:0x0e:6,3:0x0b:0x0e:4 master=3:0x38:0x3c:6 eq=3:0x25:0x28:4/3:0x26:0x28:2/3:0x27:0x28:0,3:0x2a:0x2d:4/3:0x2b:0x2d:2/3:0x2c:0x2d:0 xfader=3:0x0f:0x10:0:A,B trim=3:0x24:0x28:6,3:0x29:0x2d:6 color=3:0x3d:0x41:6,3:0x3e:0x41:4 color_fx=3:0x15:0x3f:0 color_parameter=3:0x4e:0x50:2 vu=az:1,2:3 dsp=/dev/virtio-ports/cdj.audio
-# The OPUS-QUAD's "outs": its mixer frame's bytes are not the XDJ-AZ's (0x0a and
-# 0x0b are buttons there), so its tap sums pairs 0 and 2 as they are.
-alsa_opus        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2
+# The OPUS-QUAD's "outs" has the XDJ-AZ's ten channels, decks 1 to 4 on the
+# pairs from 0, 2, 4 and 6 (the player's node graph, 0x644FB0) and the preview
+# on the last. Its tap sums the four as they are, for its mixer frame's bytes
+# are not the XDJ-AZ's; with CDJ_MIXER_DSP=1 they go to the unit's own mixer
+# program, a deck in each place, which plays its main out.
+alsa_opus        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2,4,6 dsp=/dev/virtio-ports/cdj.audio
 # The OMNIS-DUO opens two cards by number: hw:1,0, 8 channels, for output and
 # capture, whose ctl is asked for a pitch element the stand-in does not have,
 # and hw:0,0, 2 channels, both ways, whose capture it reads first (the VM's
@@ -122,7 +127,7 @@ alsa_opus        -                            alsa       pcm=outs tap=plughw:Sou
 # crossfader are in it; the omnisduo_mixer patch below is what lets the mixer
 # see every frame. It links card 1's playback to its capture and drops its
 # device if that fails, which it does on null PCMs: link=1.
-alsa_omnisduo    -                            alsa       card=1 pcm=outs tap=plughw:SoundCard,0 min_period=1024 max_channels=8 hw_as=0:outs:2 link=1
+alsa_omnisduo    -                            alsa       card=1 pcm=outs tap=plughw:SoundCard,0 min_period=1024 max_channels=8 hw_as=0:outs:2 link=1 headphones=1,0 booth=1,0:2
 #
 # Code patches, each row's site found by the instructions around it
 # (linux/sites.py): sig= the words there, ? a digit another build may have

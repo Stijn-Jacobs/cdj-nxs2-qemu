@@ -31,7 +31,7 @@ SAVE_ARGS = ["-global", "migration.store-global-state=off"]
 # point's key. Every other CDJ_* and C66X_* knob can change what the guest
 # does and is in it.
 HOST_SIDE_KNOB = re.compile(
-    r"(SOCK|PORT|LOG|DUMP|DIR|FILE|PATH|DISPLAY|GROUP|MAC|VNC|APP|WEB|RELAY|TRACE|WATCH|REPORT|GOVERN|PRIO|VERBOSE|AUDIODEV)")
+    r"(SOCK|PORT|LOG|DUMP|DIR|FILE|PATH|DISPLAY|GROUP|MAC|VNC|APP|WEB|RELAY|TRACE|WATCH|REPORT|GOVERN|PRIO|VERBOSE|AUDIODEV|DSP_WAV)")
 
 # Knobs that instrument or poke the boot: a start with one of them set is
 # after what the boot does, so it is not restored by default.

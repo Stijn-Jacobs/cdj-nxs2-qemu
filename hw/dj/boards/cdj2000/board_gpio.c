@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "sh7763.h"
+#include "cdj_pnl_link.h"
 /*
  * The board's port latch at 0xFFF10000: 16-bit registers MAIN reads back and
  * modifies bit by bit. Two of them carry wires to the DSP, as the uploader
@@ -9,9 +10,11 @@
  *                        to go low
  * Both DSP boards use the same two wires (the CDJ-2000 from 0x041C743C).
  * +0x60 bit 2 is the LED the firmware blinks when it has crashed. Bit 1 is
- * an input that reads 1 while the display processor is fitted: with it clear
- * the start-up panel check (0x0428D3CC) leaves the display mode word at 0 and
- * the send task (0x04215722) never counts its idle passes towards a packet.
+ * the USB STOP key, low while it is pressed: the panel decoder (0x0428E3D2,
+ * 0x042F5A1A on the CDJ-2000NXS, 0x04294482 on the CDJ-900) takes three equal
+ * reads in a row as the key's state. Held at power-on, the start-up panel
+ * check (0x0428D3CC) leaves the display mode word at 0 and the send task
+ * (0x04215722) never counts its idle passes towards a packet.
  * Bit 4 is an active-low input that only the tick hook reads (0x042918D0,
  * 0x042FAA82 on the CDJ-2000NXS): every 51st tick that finds it low posts
  * event 0x92, which the display's message table maps to "USB Error. Remove
@@ -32,7 +35,7 @@
 #define REG_DISPLAY     0x48
 #define DISPLAY_PF1     (1u << 2)
 #define REG_PANEL       0x60
-#define PANEL_DISPLAY_UP (1u << 1)
+#define PANEL_USB_STOP_N (1u << 1)
 #define PANEL_USB_OC_N  (1u << 4)
 
 typedef struct CdjLatch {
@@ -72,7 +75,10 @@ static uint64_t latch_read(void *opaque, hwaddr off, unsigned size)
     if (off == REG_PANEL) {
         val |= PANEL_USB_OC_N;
         if (answer_pin_level) {
-            val |= PANEL_DISPLAY_UP;
+            val |= PANEL_USB_STOP_N;
+        }
+        if (cdj_pnl_link_pins() & CDJ_PNL_PIN_USB_STOP) {
+            val &= ~PANEL_USB_STOP_N;
         }
     }
     return val;
@@ -137,7 +143,7 @@ void cdj2000_latch_init(MemoryRegion *sysmem, const CdjDspWires *dsp,
     s->dsp = dsp;
     s->display = display;
     if (display) {
-        s->reg[REG_PANEL / 2] |= PANEL_DISPLAY_UP;
+        s->reg[REG_PANEL / 2] |= PANEL_USB_STOP_N;
     }
     vmstate_register_any(NULL, &vmstate_latch, s);
     memory_region_init_io(&s->iomem, NULL, &latch_ops, s, "cdj2000.latch",
