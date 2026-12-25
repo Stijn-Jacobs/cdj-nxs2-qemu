@@ -52,7 +52,8 @@ def find_keymaps(eb_dir, source_tree=None):
         for name in os.listdir(d):
             path = os.path.join(d, name)
             if "." not in name and os.path.isfile(path):
-                maps[name] = path
+                # The file itself: a link in the bundle is also the target it is copied over.
+                maps[name] = os.path.realpath(path)
     return maps
 
 

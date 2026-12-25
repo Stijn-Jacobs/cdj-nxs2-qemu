@@ -89,6 +89,43 @@ def test_is_happy_when_the_keymaps_are_already_in_place(tmp_path):
     assert first == second == ["en-us"]
 
 
+def test_links_that_resolve_are_replaced_where_they_are(tmp_path):
+    """A build tree whose source tree is there: the QEMU reads the bundle the links are in."""
+    eb_dir = tmp_path / "qemu-build-vm"
+    bundle = _bundle_keymaps(str(eb_dir))
+    os.makedirs(bundle)
+    for name in ("en-us", "sl"):
+        (tmp_path / name).write_text("keymap %s\n" % name)
+        os.symlink(str(tmp_path / name), os.path.join(bundle, name))
+
+    assert qemudata.ensure_keymaps("unused-exe", str(eb_dir), datadir=os.path.dirname(bundle)) == ["en-us", "sl"]
+    for name in ("en-us", "sl"):
+        target = os.path.join(bundle, name)
+        assert not os.path.islink(target)
+        with open(target) as f:
+            assert f.read() == "keymap %s\n" % name
+
+
+def test_a_keymap_an_earlier_setup_lost_comes_back(tmp_path):
+    """Setup once deleted a link in the bundle before it copied the file behind it."""
+    eb_dir = tmp_path / "qemu-build-vm"
+    bundle = _bundle_keymaps(str(eb_dir))
+    source = tmp_path / "qemu-src" / "pc-bios" / "keymaps"
+    os.makedirs(bundle)
+    source.mkdir(parents=True)
+    for name in ("en-us", "sl", "sv"):
+        (source / name).write_text("keymap %s\n" % name)
+    os.symlink(str(source / "sl"), os.path.join(bundle, "sl"))
+
+    for _ in range(2):
+        written = qemudata.ensure_keymaps("unused-exe", str(eb_dir), source_tree=str(tmp_path / "qemu-src"),
+                                          datadir=os.path.dirname(bundle))
+        assert written == ["en-us", "sl", "sv"]
+    for name in written:
+        with open(os.path.join(bundle, name)) as f:
+            assert f.read() == "keymap %s\n" % name
+
+
 def test_refuses_to_go_on_without_the_keymap_vnc_needs(tmp_path):
     eb_dir = tmp_path / "qemu-build-eb"
     bundle = _bundle_keymaps(str(eb_dir))

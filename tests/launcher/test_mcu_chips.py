@@ -111,8 +111,9 @@ def test_the_xdjaz_mixer_chain_is_wired_by_its_row_marks(monkeypatch, tmp_path):
     assert links == [("spi", "lpspi4")]
     assert pins == {"ready": "gpio2.5", "panel": "lpspi1", "request": "gpio2.3",
                     "push": "gpio2.0", "matrix": "3.2.4.3.1", "faders": "serial8"}
-    # The runner's default, AXR1[5], carries the mix before MASTER LEVEL and the master EQ.
-    assert mixer_dsp.mark(mixer, "pcmout") == "1.6.0,1.6.1"
+    # The runner's default, AXR1[5], carries the mix before MASTER LEVEL and the master EQ;
+    # the master lane has the two sides in the other order.
+    assert mixer_dsp.mark(mixer, "pcmout") == "1.6.1,1.6.0"
 
 
 @pytest.mark.parametrize("player", ["xdjaz", "xdjxz"])

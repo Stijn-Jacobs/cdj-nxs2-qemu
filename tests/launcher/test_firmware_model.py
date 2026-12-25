@@ -6,6 +6,7 @@ the CDJ-2000NXS2's."""
 
 import hashlib
 import os
+import subprocess
 import sys
 
 import pytest
@@ -293,3 +294,9 @@ def test_main_accepts_any_firmware(tmp_path, capsys):
     missing = str(tmp_path / "no.upd")
     assert firmware.main(["--any-firmware", missing]) == 1
     assert "no such file or folder" in capsys.readouterr().err
+
+
+def test_the_install_loads_without_cryptography():
+    """Only an encrypted update needs the package; setup asks for it only then."""
+    code = "import sys; sys.modules['cryptography'] = None; import firmware.run, linux.prepare"
+    subprocess.run([sys.executable, "-c", code], cwd=EMU, check=True)
