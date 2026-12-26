@@ -207,6 +207,13 @@ static void address_space_write(AddressSpace *as, uint32_t addr, int attrs, cons
 {
     guest_write(len);
 }
+static void address_space_rw(AddressSpace *as, uint32_t addr, int attrs, void *buf, unsigned len, bool write)
+{
+    if (write)
+        guest_write(len);
+    else
+        guest_read(addr, buf, len);
+}
 static void physical_memory_read(uint32_t addr, void *buf, unsigned len) { guest_read(addr, buf, len); }
 static uint32_t ldl_be_p(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
 static void qemu_chr_fe_write_all(CharFrontend *chr, const uint8_t *buf, int len) { socket_write(buf, len); }

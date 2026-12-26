@@ -112,6 +112,22 @@ class Finishes:
         p.circle(cx, cy, cap - max(1.2, r * 0.06), fill=(14, 14, 14) if down else (7, 7, 8))
         self._legend(p, key, cx, cy, lit)
 
+    def _k_bowl(self, p, key, lit, down):
+        """A round black key at the bottom of a wide gloss black bowl whose
+        far edge catches the light, its lamp a ring round the key and its
+        legend."""
+        cx, cy, r = key.circle
+        p.gradient((cx - r, cy - r, cx + r, cy + r), (52, 53, 55), (168, 169, 172), ellipse=True)
+        p.gradient((cx - r * 0.96, cy - r * 0.96, cx + r * 0.94, cy + r * 0.94), (34, 34, 36), (2, 2, 3), ellipse=True)
+        ring = r * 0.68
+        if lit:
+            p.glow((cx - ring, cy - ring, cx + ring, cy + ring), lambda d, c: d.ellipse(p.c(cx, cy, ring), outline=c, width=p.w(3)),
+                   key.color, 1.8, 0.6)
+        p.circle(cx, cy, ring, fill=ART._mix(key.color, (255, 255, 255), 0.12) if lit else ART._dim(key.color, 0.5))
+        p.circle(cx, cy, ring - r * 0.07, fill=(16, 16, 17) if down else (6, 6, 7))
+        ink = ART._mix(key.color, (255, 255, 255), 0.2) if lit else ART._dim(key.color, 0.95)
+        p.text(cx, cy, key.label, key.font, ink, bold=True)
+
     @staticmethod
     def _gap_ring(p, cx, cy, r):
         """The black gap round a round key, its far edge catching the light."""
@@ -169,8 +185,8 @@ class Finishes:
     def _knob_marks(self, p, c):
         """The print round a knob by the words of its `marks`: `ends` a line at
         each end stop, `middle` one at its centre, `dots` a dot a tenth of the
-        way between them, `arc` two arcs that widen to the end stops,
-        `arc:r` r mm from its centre."""
+        way between them (`dots:r` r mm from its centre), `arc` two arcs that
+        widen to the end stops, `arc:r` r mm from its centre."""
         cx, cy, r = c.at
         # The knob's shadow falls under the print.
         self._shadow(p, r, *self._fall(r, c.kind), (cx, cy), over=True)
@@ -186,10 +202,11 @@ class Finishes:
         if "middle" in words:
             line(0.5, 1, 4.6, 1.2)
         if "dots" in words:
+            out = float(words["dots"]) * F.UNITS_PER_MM if words["dots"] else r + 3.2
             for i in range(1, 10):
                 if i != 5 or "middle" not in words:
                     a = self._knob_angle(i / 10, c.sweep)
-                    p.circle(cx + (r + 3.2) * math.cos(a), cy + (r + 3.2) * math.sin(a), 0.85, fill=self.ink)
+                    p.circle(cx + out * math.cos(a), cy + out * math.sin(a), 0.85, fill=self.ink)
         if "arc" in words:
             near = float(words["arc"]) * F.UNITS_PER_MM if words["arc"] else r + 9
             for side in (-1, 1):

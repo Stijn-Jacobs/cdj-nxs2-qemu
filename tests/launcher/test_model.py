@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """models/<id>.conf as launcher/model.py reads it: the profiles committed in
-models/ must parse the way cdj_model.sh's shell sourcing does, including the
+models/ must parse as the shell assignments they are written as, including the
 one multi-line quoted field (MODEL_EXPECTED)."""
 
 import os
@@ -68,7 +68,7 @@ def test_every_profile_names_a_known_family():
     # The families docs/platforms.md describes, one section each; the
     # CDJ-1500X's RK3566 is in the RK3399 players' section.
     for mid in model.list_models():
-        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "MCF5249", "RK3399", "RK3566", "i.MX6", "AM335x"), mid
+        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "SH7269", "MCF5249", "RK3399", "RK3566", "i.MX6", "AM335x", "66AK2G"), mid
 
 
 def test_the_nxs2_platform_models_start_the_two_board_rig():
@@ -297,13 +297,3 @@ def test_a_linux_profile_needs_a_known_family_and_the_vm_launch(tmp_path, monkey
         model.load("nofamily")
     with pytest.raises(model.ModelError, match="MODEL_LAUNCH is 'deck', not vm"):
         model.load("deck")
-
-
-def test_the_shell_loader_merges_the_family_the_same_way():
-    import subprocess
-
-    script = ('. "%s"; cdj_model_load xdjaz && echo "$MODEL_PLATFORM $MODEL_GUEST_ARCH $MODEL_GUEST_SMP";'
-              'cdj_model_load cdj850 && echo "[$MODEL_PLATFORM] [$MODEL_GUEST_ARCH]"'
-              % os.path.join(EMU, "scripts", "cdj_model.sh").replace("\\", "/"))
-    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True).stdout.split("\n")
-    assert out[:2] == ["linux arm64 8", "[] []"]

@@ -149,7 +149,15 @@ def main():
                 failures.append('%s: got %s, want %s' % (what, hex(got) if isinstance(got, int) else got,
                                                          hex(want) if isinstance(want, int) else want))
 
-        check('HPIC at hello', host.hpic, 0x48)
+        # The boot ROM's HINT, which the host clears before it loads anything.
+        while not host.hint_pin:
+            host.take()
+        check('HPIC at hello', host.hpic, 0x4C)
+        check('HINT pin at hello', host.hint_pin, [(0, 0)])
+        host.hpic_write(HINT)
+        host.sync()
+        check('HINT pin acknowledged', host.hint_pin, [(0, 0), (0, 1)])
+        host.hint_pin.clear()
         # The program, most significant half-word first.
         host.write_words(CODE, struct.unpack('<%dI' % (len(code) // 4), code))
         host.write_words(OPERANDS, [A, B])
@@ -163,8 +171,8 @@ def main():
         host.write_words(BOOT_WORD, [CODE], HPID)
         host.hpic_write(HWOB | DSPINT)
         host.sync()
-        check('HPIC after DSPINT', host.hpic, 0x14B)
-        # The core writes its HPIC: DSPINT clears, HINT rises.
+        # The boot ROM clears DSPINT before it jumps; the core then writes its
+        # HPIC, and HINT rises.
         while not host.hint_pin or host.hint_pin[-1] != (0, 0):
             host.take()
         check('HPIC with HINT', host.hpic, 0x14D)

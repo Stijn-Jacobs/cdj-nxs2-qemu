@@ -1,13 +1,20 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# The Pioneer CDJ boards. scripts/install_machine.sh copies this tree to
+# The Pioneer CDJ boards. scripts/build/install_machine.sh copies this tree to
 # qemu-src/hw/sh4/cdj/; hw/sh4/meson.build only says subdir('cdj').
 #
 #   common/          what every board shares (boot, SH-4 core blocks, env
 #                    cache, the host panel-key channel)
 #   boards/<model>/  one machine each, with its SoC and device models
+#   am335x/          the TI AM335x blocks of the mixers' main CPUs
+#                    (qemu-system-aarch64, not sh4)
 #   c6x/             the TI C66x DSP core library
+#   c67x/            the TI C6747 and C6727 on it, for the older decks
+#   dsp56300/        the DSP56300 core with its JIT (the DSP56371 of the
+#                    CDJ-850, the CDJ-350 and the CDJ-400)
 #   imxrt/           the NXP i.MX RT10xx machine for the players' MCU images
 #                    (qemu-system-arm, not sh4)
+#   k2g/             the TI 66AK2G and its machine for the mixers built on it
+#                    (qemu-system-aarch64, not sh4)
 #   sh7269/          the Renesas SH7269 blocks its boards share (the NXS2
 #                    display processor, the XDJ-XZ mixer MCU)
 #   boards/cdj400/   the CDJ-400's ColdFire MCF5249 board (qemu-system-m68k,
@@ -17,8 +24,8 @@
 
 # Board sources include the shared headers by name ("cdj_common.h",
 # "cdj_getenv.h", "c6x/c66x.h") from wherever they sit in the tree.
-sh4_ss.add(declare_dependency(include_directories: include_directories('.', 'common', 'sh7269')))
-m68k_ss.add(declare_dependency(include_directories: include_directories('.', 'common')))
+sh4_ss.add(declare_dependency(include_directories: include_directories('.', 'common', 'c67x', 'dsp56300', 'sh7269')))
+m68k_ss.add(declare_dependency(include_directories: include_directories('.', 'common', 'dsp56300')))
 
 # The browser build (Emscripten), one module per board: a qemu-system-sh4 build
 # is the NXS2 MAIN with its DSP core, a qemu-system-sh4eb build is the NXS2
@@ -35,6 +42,7 @@ if cdj_web and 'sh4-softmmu' not in target_dirs
     'sh7269/sh7269_irq.c', 'sh7269/sh7269_port.c', 'sh7269/sh7269_rspi.c',
   ))
   subdir('common')
+  subdir('dsp56300')
   subdir('boards/cdj850')
   subdir('boards/cdj350')
   subdir_done()
@@ -44,15 +52,19 @@ endif
 # host-specific. It defines cdjc6x and adds it to sh4_ss.
 subdir('c6x')
 subdir('common')
+subdir('dsp56300')
 if not cdj_web
   subdir('bfin')
   subdir('m16c')
   subdir('imxrt')
+  subdir('am335x')
+  subdir('k2g')
 endif
 subdir('sh7269')
 subdir('boards/nxs2')
 if not cdj_web
   subdir('boards/xdjxz')
+  subdir('c67x')
   subdir('boards/cdj2000')
   subdir('boards/cdj900')
   subdir('boards/xdj1000')

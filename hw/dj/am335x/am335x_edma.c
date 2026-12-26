@@ -3,11 +3,14 @@
  * TI AM335x EDMA3 channel controller, as the DJM-900NXS2 main uses it: the
  * McSPI request events move words between a buffer and the SPI data
  * registers, and QDMA sets (a write to the mapped trigger word of a set)
- * copy memory. The transfer controllers are folded in.
+ * copy memory. The transfer controllers are folded in. The 66AK2G has two of
+ * the same controller, larger and with its shadow regions in use.
  */
 #include "qemu/osdep.h"
 #include "qemu/error-report.h"
+#include "qemu/host-utils.h"
 #include "qemu/log.h"
+#include "qapi/error.h"
 #include "system/address-spaces.h"
 #include "hw/core/irq.h"
 #include "hw/core/qdev-properties.h"
@@ -17,11 +20,12 @@
 #define GLOBAL_REGS     0x1000u
 #define SHADOW_REGS     0x2000u
 #define SHADOW_STRIDE   0x200u
-#define SHADOW_COUNT    8
+#define SHADOW_COUNT    AM335X_EDMA_REGIONS
+#define DRAE_BASE       0x340u
+#define QRAE_BASE       0x380u
 #define DCHMAP_BASE     0x100u
 #define QCHMAP_BASE     0x200u
 #define PARAM_BASE      0x4000u
-#define PARAM_END       (PARAM_BASE + AM335X_EDMA_PARAMS * 0x20)
 
 /* Channel registers, relative to the global or a shadow region's group;
  * the high word of a 64-bit register is 4 above. */
@@ -57,9 +61,33 @@
 #define LINK_NULL       0xffffu
 #define EDMA_TRACE_MAX  80
 
+/* The words of a PaRAM set, or NULL past the last */
+static uint32_t *edma_set(Am335xEdma *s, unsigned set)
+{
+    if (set >= s->param_sets) {
+        return NULL;
+    }
+    return set < AM335X_EDMA_PARAMS ? s->param[set]
+                                    : s->param_hi[set - AM335X_EDMA_PARAMS];
+}
+
+/* The channels a shadow region may see */
+static uint64_t region_mask(Am335xEdma *s, unsigned region)
+{
+    unsigned i = (DRAE_BASE + 8 * region) / 4;
+
+    return s->raw[i] | (uint64_t)s->raw[i + 1] << 32;
+}
+
 static void edma_update_irq(Am335xEdma *s)
 {
     qemu_set_irq(s->comp_irq, (s->ipr & s->ier) != 0);
+    if (s->regions) {
+        for (unsigned r = 0; r < SHADOW_COUNT; r++) {
+            qemu_set_irq(s->region_irq[r],
+                         (s->ipr & s->ier & region_mask(s, r)) != 0);
+        }
+    }
 }
 
 static void edma_run_channel(Am335xEdma *s, unsigned set, bool qdma,
@@ -76,6 +104,12 @@ static int group_reg(hwaddr addr)
         return (addr - SHADOW_REGS) % SHADOW_STRIDE;
     }
     return -1;
+}
+
+/* The shadow region an address goes through, or -1 */
+static int group_region(hwaddr addr)
+{
+    return addr < SHADOW_REGS ? -1 : (addr - SHADOW_REGS) / SHADOW_STRIDE;
 }
 
 /* A word of a 64-bit channel register; nothing for the high word of a
@@ -122,11 +156,7 @@ static void edma_complete(Am335xEdma *s, uint32_t opt, bool final)
         edma_update_irq(s);
     }
     if (opt & (final ? OPT_TCCHEN : OPT_ITCCHEN)) {
-        s->er |= 1ull << tcc;
-        if (s->eer >> tcc & 1) {
-            s->er &= ~(1ull << tcc);
-            edma_run_channel(s, (s->dchmap[tcc] >> 5) & 0x1ff, false, tcc);
-        }
+        s->cer |= 1ull << tcc;          /* edma_run_channel takes it */
     }
 }
 
@@ -134,7 +164,7 @@ static void edma_complete(Am335xEdma *s, uint32_t opt, bool final)
  * of arrays (AB-synchronised). Returns false when the set was spent. */
 static bool edma_unit(Am335xEdma *s, unsigned set, unsigned chan)
 {
-    uint32_t *p = s->param[set];
+    uint32_t *p = edma_set(s, set);
     uint32_t opt = p[0], src = p[1], dst = p[3];
     unsigned acnt = p[2] & 0xffff, bcnt = p[2] >> 16, ccnt = p[7] & 0xffff;
     unsigned bcntrld = p[5] >> 16, link = p[5] & 0xffff;
@@ -165,14 +195,13 @@ static bool edma_unit(Am335xEdma *s, unsigned set, unsigned chan)
         ccnt--;
         last_array = true;
     } else {
-        unsigned span = bcntrld > bcnt ? bcntrld : bcnt;
-
+        /* here the C index counts from the frame's last array, not its first */
         last_array = bcnt == 1;
         if (!(opt & OPT_SAM)) {
-            src += last_array ? scidx - (int32_t)(span - 1) * sbidx : sbidx;
+            src += last_array ? scidx : sbidx;
         }
         if (!(opt & OPT_DAM)) {
-            dst += last_array ? dcidx - (int32_t)(span - 1) * dbidx : dbidx;
+            dst += last_array ? dcidx : dbidx;
         }
         if (last_array) {
             bcnt = bcntrld;
@@ -194,20 +223,20 @@ static bool edma_unit(Am335xEdma *s, unsigned set, unsigned chan)
     if (final && !(opt & OPT_STATIC) && link != LINK_NULL) {
         unsigned next = (link - PARAM_BASE) >> 5;
 
-        if (link >= PARAM_BASE && next < AM335X_EDMA_PARAMS) {
-            memcpy(p, s->param[next], sizeof(s->param[0]));
+        if (link >= PARAM_BASE && next < s->param_sets) {
+            memcpy(p, edma_set(s, next), sizeof(s->param[0]));
             return true;
         }
     }
     return !final;
 }
 
-static void edma_run_channel(Am335xEdma *s, unsigned set, bool qdma,
-                             unsigned chan)
+static void edma_run_set(Am335xEdma *s, unsigned set, bool qdma,
+                         unsigned chan)
 {
     unsigned guard = 0;
 
-    if (set >= AM335X_EDMA_PARAMS) {
+    if (set >= s->param_sets) {
         return;
     }
     if (!qdma) {
@@ -217,6 +246,26 @@ static void edma_run_channel(Am335xEdma *s, unsigned set, bool qdma,
     /* a QDMA trigger moves the whole set: the driver chains no retrigger */
     while (edma_unit(s, set, chan) && ++guard < 65536) {
     }
+}
+
+/* Runs a channel and then what it chains to, whatever EER says of those
+ * (SPRUHY8I 10.3.6.1.3). One after the other: a set may chain to itself, once
+ * for each of its arrays. */
+static void edma_run_channel(Am335xEdma *s, unsigned set, bool qdma,
+                             unsigned chan)
+{
+    edma_run_set(s, set, qdma, chan);
+    if (s->chaining) {
+        return;
+    }
+    s->chaining = true;
+    while (s->cer) {
+        unsigned ch = ctz64(s->cer);
+
+        s->cer &= s->cer - 1;
+        edma_run_set(s, (s->dchmap[ch] >> 5) & 0x1ff, false, ch);
+    }
+    s->chaining = false;
 }
 
 static void edma_event(Am335xEdma *s, unsigned ch)
@@ -254,8 +303,8 @@ static uint64_t edma_read(void *opaque, hwaddr addr, unsigned size)
     int reg = group_reg(addr);
     bool high;
 
-    if (addr >= PARAM_BASE && addr < PARAM_END) {
-        return s->param[(addr - PARAM_BASE) >> 5][((addr - PARAM_BASE) & 31) >> 2];
+    if (addr >= PARAM_BASE && addr < PARAM_BASE + s->param_sets * 0x20) {
+        return edma_set(s, (addr - PARAM_BASE) >> 5)[((addr - PARAM_BASE) & 31) >> 2];
     }
     if (addr >= DCHMAP_BASE && addr < DCHMAP_BASE + 4 * AM335X_EDMA_CHANNELS) {
         return s->dchmap[(addr - DCHMAP_BASE) >> 2];
@@ -265,12 +314,13 @@ static uint64_t edma_read(void *opaque, hwaddr addr, unsigned size)
     }
     if (reg >= 0) {
         uint64_t *v = pair_state(s, reg, &high);
+        int r = s->regions ? group_region(addr) : -1;
 
         if (v) {
-            return word_of(*v, high);
+            return word_of(r < 0 ? *v : *v & region_mask(s, r), high);
         }
         if (reg == REG_QEER || reg == REG_QEECR || reg == REG_QEESR) {
-            return s->qeer;
+            return r < 0 ? s->qeer : s->qeer & s->raw[QRAE_BASE / 4 + r];
         }
     }
     if (addr < sizeof(s->raw)) {
@@ -280,10 +330,11 @@ static uint64_t edma_read(void *opaque, hwaddr addr, unsigned size)
 }
 
 /* Returns false for a register that is not a channel register. */
-static bool edma_group_write(Am335xEdma *s, unsigned reg, uint32_t val)
+static bool edma_group_write(Am335xEdma *s, unsigned reg, uint32_t val,
+                             uint64_t mask)
 {
     bool high = reg & 4;
-    uint64_t bits = (uint64_t)val << (high ? 32 : 0);
+    uint64_t bits = ((uint64_t)val << (high ? 32 : 0)) & mask;
 
     switch (reg & ~4u) {
     case REG_ECR: case REG_CER:
@@ -291,13 +342,13 @@ static bool edma_group_write(Am335xEdma *s, unsigned reg, uint32_t val)
         return true;
     case REG_ESR:
         for (unsigned ch = 0; ch < AM335X_EDMA_CHANNELS; ch++) {
-            if (bits >> ch & 1) {
-                edma_event(s, ch);
+            if (bits >> ch & 1) {       /* whatever EER says, 10.3.6.1.2 */
+                edma_run_channel(s, (s->dchmap[ch] >> 5) & 0x1ff, false, ch);
             }
         }
         return true;
     case REG_EER:
-        s->eer = (s->eer & ~(0xffffffffull << (high ? 32 : 0))) | bits;
+        s->eer = (s->eer & ~(0xffffffffull << (high ? 32 : 0) & mask)) | bits;
         return true;
     case REG_EECR:
         s->eer &= ~bits;
@@ -335,11 +386,11 @@ static void edma_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
     Am335xEdma *s = opaque;
     int reg = group_reg(addr);
 
-    if (addr >= PARAM_BASE && addr < PARAM_END) {
+    if (addr >= PARAM_BASE && addr < PARAM_BASE + s->param_sets * 0x20) {
         unsigned set = (addr - PARAM_BASE) >> 5;
         unsigned word = ((addr - PARAM_BASE) & 31) >> 2;
 
-        s->param[set][word] = val;
+        edma_set(s, set)[word] = val;
         edma_qdma_trigger(s, set, word);
         return;
     }
@@ -352,6 +403,11 @@ static void edma_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
         return;
     }
     if (reg >= 0) {
+        int r = s->regions ? group_region(addr) : -1;
+
+        if (r >= 0 && reg >= REG_QEER && reg <= REG_QEESR) {
+            val &= s->raw[QRAE_BASE / 4 + r];
+        }
         switch (reg) {
         case REG_QEER:
             s->qeer = val;
@@ -363,15 +419,22 @@ static void edma_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
             s->qeer |= val;
             return;
         case REG_IEVAL:
+            if (r >= 0 && val & 1) {        /* a new edge if one is due */
+                qemu_irq_lower(s->region_irq[r]);
+            }
             edma_update_irq(s);
             return;
         }
-        if (edma_group_write(s, reg, val)) {
+        if (edma_group_write(s, reg, val,
+                             r < 0 ? UINT64_MAX : region_mask(s, r))) {
             return;
         }
     }
     if (addr < sizeof(s->raw)) {
         s->raw[addr >> 2] = val;
+        if (addr >= DRAE_BASE && addr < QRAE_BASE) {
+            edma_update_irq(s);
+        }
     }
 }
 
@@ -387,8 +450,10 @@ static void edma_reset(DeviceState *dev)
     Am335xEdma *s = AM335X_EDMA(dev);
 
     s->er = s->eer = s->ier = s->ipr = s->ser = 0;
+    s->cer = 0;
     s->qeer = 0;
     memset(s->param, 0, sizeof(s->param));
+    memset(s->param_hi, 0, sizeof(s->param_hi));
     memset(s->raw, 0, sizeof(s->raw));
     memset(s->qchmap, 0, sizeof(s->qchmap));
     for (unsigned i = 0; i < AM335X_EDMA_CHANNELS; i++) {
@@ -401,21 +466,31 @@ static void edma_realize(DeviceState *dev, Error **errp)
 {
     Am335xEdma *s = AM335X_EDMA(dev);
 
+    if (s->param_sets > AM335X_EDMA_MAX_PARAMS) {
+        error_setg(errp, "param-sets is at most %d", AM335X_EDMA_MAX_PARAMS);
+        return;
+    }
     memory_region_init_io(&s->iomem, OBJECT(s), &edma_ops, s,
                           TYPE_AM335X_EDMA, 0x10000);
     sysbus_init_mmio(SYS_BUS_DEVICE(s), &s->iomem);
     sysbus_init_irq(SYS_BUS_DEVICE(s), &s->comp_irq);
+    for (unsigned r = 0; r < SHADOW_COUNT; r++) {
+        sysbus_init_irq(SYS_BUS_DEVICE(s), &s->region_irq[r]);
+    }
     qdev_init_gpio_in(dev, edma_event_in, AM335X_EDMA_CHANNELS);
 }
 
 static const Property edma_props[] = {
     DEFINE_PROP_BOOL("trace", Am335xEdma, trace, false),
     DEFINE_PROP_UINT64("base", Am335xEdma, base, 0),
+    DEFINE_PROP_UINT32("param-sets", Am335xEdma, param_sets,
+                       AM335X_EDMA_PARAMS),
+    DEFINE_PROP_BOOL("regions", Am335xEdma, regions, false),
 };
 
 static const VMStateDescription vmstate_edma = {
     .name = TYPE_AM335X_EDMA,
-    .version_id = 1,
+    .version_id = 2,
     .minimum_version_id = 1,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT64(er, Am335xEdma),
@@ -428,6 +503,9 @@ static const VMStateDescription vmstate_edma = {
         VMSTATE_UINT32_ARRAY(qchmap, Am335xEdma, AM335X_EDMA_QCHANNELS),
         VMSTATE_UINT32_2DARRAY(param, Am335xEdma, AM335X_EDMA_PARAMS, 8),
         VMSTATE_UINT32_ARRAY(raw, Am335xEdma, 0x1000 / 4),
+        VMSTATE_UINT32_2DARRAY_V(param_hi, Am335xEdma,
+                                 AM335X_EDMA_MAX_PARAMS - AM335X_EDMA_PARAMS,
+                                 8, 2),
         VMSTATE_END_OF_LIST()
     }
 };

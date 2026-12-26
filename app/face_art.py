@@ -42,7 +42,8 @@ class FaceArt(Art):
                      color=color, symbol=k.symbol, font=k.font, lamp=k.name if k.lamp else None,
                      dot=color if k.lamp or getattr(k, "led", False) else None, legend=getattr(k, "legend", ""),
                      thumb=(round(k.rest * (k.positions - 1)), k.positions) if getattr(k, "positions", 0) else (),
-                     arch=getattr(k, "arch", ()), top=getattr(k, "top", ()))
+                     arch=getattr(k, "arch", ()), top=getattr(k, "top", ()),
+                     clear=getattr(k, "clear", False))
 
     def key_sprite(self, key, lit, down, look):
         return super().key_sprite(self.keys[key.name], lit, down, look)

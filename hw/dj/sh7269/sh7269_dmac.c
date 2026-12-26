@@ -267,6 +267,59 @@ void sh7269_dmac_request(Sh7269Dmac *s, uint8_t dmars)
     }
 }
 
+static bool dmac_on_code(Sh7269Dmac *s, unsigned ch, uint8_t dmars)
+{
+    return dmac_dmars(s, ch) == dmars && (s->dmaor & 1) &&
+           (s->chcr[ch] & CHCR_DE) &&
+           ((s->chcr[ch] >> 8) & 0xf) == CHCR_RS_DMARS;
+}
+
+bool sh7269_dmac_selected(Sh7269Dmac *s, uint8_t dmars)
+{
+    unsigned ch;
+
+    for (ch = 0; ch < DMAC_CHANS; ch++) {
+        if (dmac_on_code(s, ch, dmars)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+uint32_t sh7269_dmac_stream(Sh7269Dmac *s, uint8_t dmars, uint8_t *buf,
+                            uint32_t units, unsigned unit, bool to_memory)
+{
+    uint32_t done = 0, n, sar0, dar0, chcr, *mem;
+    unsigned ch, modes = to_memory ? 1 << 2 : 1;    /* DM:SM, 1 increments */
+
+    for (ch = 0; ch < DMAC_CHANS && !dmac_on_code(s, ch, dmars); ch++) {
+    }
+    if (ch == DMAC_CHANS || s->busy[ch]) {
+        return 0;
+    }
+    mem = to_memory ? &s->dar[ch] : &s->sar[ch];
+    while (done < units) {
+        chcr = s->chcr[ch];
+        if (!s->tcr[ch] || dmac_unit[(chcr >> 3) & 3] != unit ||
+            ((chcr >> 12) & 0xf) != modes ||
+            ((chcr & CHCR_TE) && !(chcr & CHCR_TEMASK))) {
+            break;
+        }
+        n = MIN(units - done, s->tcr[ch]);
+        sar0 = s->sar[ch];
+        dar0 = s->dar[ch];
+        address_space_rw(CPU(s->cpu)->as, *mem, MEMTXATTRS_UNSPECIFIED,
+                         buf + done * unit, (uint64_t)n * unit, to_memory);
+        *mem += n * unit;
+        s->tcr[ch] -= n;
+        done += n;
+        if (!s->tcr[ch]) {
+            dmac_finish(s, ch, chcr, sar0, dar0, s->sar[ch], s->dar[ch], n);
+        }
+    }
+    return done;
+}
+
 void sh7269_dmac_peer(Sh7269Dmac *s, uint8_t dmars, const Sh7269DmaPeer *p)
 {
     s->peer[dmars] = *p;

@@ -186,7 +186,7 @@ def run_steps(steps, look, act, knobs, now=time.time, nap=time.sleep):
         if step.get("mark") and shown:
             marks[step["mark"]] = shown[-1]
         if shown:
-            before = shown[-1]
+            before = probe.shown([before] + shown, q)
     return out
 
 

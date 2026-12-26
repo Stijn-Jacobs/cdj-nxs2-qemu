@@ -1,0 +1,4 @@
+[
+ ["xor_sections", "xor_sections.py", "/upd/DJM-450_v108.upd", "extract"],
+ ["place_sections", "place_sections.py", "--size", "0x200000", "extract/flash.bin", "0x000000:sec3_DJM450BOOTN.bin", "0x002000:sec4_DJM450UPDATE0N.bin", "0x030000:sec5_DJM450UPDATE1N.bin", "0x090000:sec1_DJM450SH0Y.bin", "0x110000:sec2_DJM450SH1Y.bin", "0x190000:sec6_DJM450DSP_PY.bin:0x1FC000", "0x1D0000:sec7_DJM450DSP_DY.bin:0x1FD000"]
+]

@@ -8,6 +8,10 @@
  *   +0x14 PxDR1   +0x16 PxDR0    data
  *   +0x18 PxPR1   +0x1A PxPR0    pin level, read-only
  *
+ * PxCRn has four bits a pin, its function; which register holds a pin's is
+ * the port's own (F skips some). A pin set to its IRQ function passes its
+ * level on to the INTC.
+ *
  * An output pin drives its data bit; PR reads that, and an input pin's
  * level as the board sets it (low when nothing drives it). Edges of the
  * output pins are counted and reported at exit, with the mean period, so a
@@ -22,6 +26,16 @@
 #define PORT_IOR1           0x10
 #define PORT_DR1            0x14
 #define PORT_PR1            0x18
+
+/* Pins with an interrupt function: the pin, the offset of its PxCRn and its
+ * field there, and the function that is IRQn. The DJM-750MK2 has the edges of
+ * its other SH7269 on PC5 and its panel's request line on PF17. */
+static const struct {
+    uint8_t pin, cr, shift, mode, irq;
+} port_irqs[] = {
+    { SH7269_PIN('C', 5),  0x0C, 4, 5, 0 },     /* PCCR1 */
+    { SH7269_PIN('F', 17), 0x04, 4, 4, 5 },     /* PFCR5 */
+};
 
 typedef struct {
     Sh7269Port *s;
@@ -154,8 +168,31 @@ void sh7269_port_set_input(Sh7269Port *s, unsigned pin, bool level)
     PortBlock *p = s->port[pin >> 5];
 
     if (p) {
+        unsigned i;
+
         p->in = (p->in & ~(1u << (pin & 31))) | (uint32_t)level << (pin & 31);
+        for (i = 0; i < ARRAY_SIZE(port_irqs); i++) {
+            if (port_irqs[i].pin == pin) {
+                unsigned mode = p->reg[port_irqs[i].cr / 2] >>
+                                port_irqs[i].shift & 7;
+
+                sh7269_intc_irq_pin(port_irqs[i].irq, level,
+                                    mode == port_irqs[i].mode);
+            }
+        }
     }
+}
+
+int sh7269_port_pin(const char *name)
+{
+    char letter, end;
+    unsigned bit;
+
+    if (sscanf(name, "p%c%u%c", &letter, &bit, &end) != 2 || letter < 'a' ||
+        letter > 'j' || letter == 'i' || bit > 31) {
+        return -1;
+    }
+    return SH7269_PIN(letter - 32, bit);
 }
 
 qemu_irq sh7269_port_input(Sh7269Port *s, unsigned pin)

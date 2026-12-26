@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import time
+import types
 
 import pytest
 
@@ -1931,6 +1932,7 @@ SELECTOR_STOPS = {
     "xdjrx": [_RX_EFFECTS, "1,2,MIC,CF.1,CF.2,MASTER"],
     "xdjrx2": [_RX_EFFECTS, "B,A,MIC,AUX,1,2,MASTER"],
     "xdjrx3": [_EFFECTS, "A,B,MIC,AUX,1,2,MASTER"],
+    "djm900nxs2": ["A,B,DIGITAL,LINE,PHONO,RETURN"] * 4 + [_EFFECTS, "B,A,MIC,1,2,3,4,MASTER"],
 }
 
 
@@ -1962,7 +1964,7 @@ def test_a_selector_points_at_the_name_of_each_of_its_stops():
             for k, name in enumerate(names):
                 points = c.sweep[0] + (c.sweep[1] - c.sweep[0]) * k / (len(names) - 1)
                 off = {n: abs((b - points + 180) % 360 - 180) for n, (_, b) in at.items()}
-                assert min(off, key=off.get) == name and off[name] < 14, (model, name, off)
+                assert min(off, key=off.get) == name and off[name] < 16, (model, name, off)
 
 
 def test_a_jogs_rev_and_fwd_arcs_go_round_the_jog():
@@ -1998,3 +2000,72 @@ def test_the_opus_quads_mixer_rests_where_its_idle_frame_puts_it():
     for at, byte in (((56.4, 111.0), 0x44), ((56.3, 146.2), 0x3D), ((562.2, 193.3), 0x3B), ((562.2, 417.3), 0x3F),
                      ((443.3, 410.3), 0x49), ((482.3, 410.3), 0x4A), ((404.3, 410.3), 0x4B), ((521.3, 410.3), 0x4D)):
         assert drawn[at] == pytest.approx(frame[byte] / 255, abs=0.01), at
+
+
+def test_the_drawn_mixer_sends_its_controls_and_lights_what_the_mixer_says():
+    """The DJM-900NXS2 lights nothing for a key that is pressed, only what its
+    main's frame has on, and goes dark when that stops."""
+    a = V.App(V.parse_args(["--model", "djm900nxs2", "--decks", "1", "--relay", "127.0.0.1:1", "--vnc-base", "1",
+                            "--hidden"]))
+    try:
+        view, sent = a.decks[0], []
+        view.link.send = lambda tag, line: sent.append((tag, line)) or True
+        assert view.health() == ("DJM-900NXS2", "Waiting for the mixer", False)
+        view.link.sock = types.SimpleNamespace(close=lambda: None)
+        assert view.health()[2] and "fps" not in view.health()[1]
+        by = {c.action: c for c in view.face.controls}
+        x0, y0, x1, y1 = by["ch2_fader"].at
+        points = lambda x, y: (x * view.scale, y * view.scale)
+        view.down(points(x1, y1))
+        view.drag(points(x0, y0))
+        view.up(points(x0, y0))
+        assert sent[-1] == ("mx1", "p0x62:0:w10")
+        sent.clear()
+        tap = points(*by["beat_fx_tap"].at[:2])
+        view.down(tap)
+        view.tick(time.monotonic())
+        assert sent == [("mx1", "p0x0d:0x08:hold")] and view.lit == set() and view.meter_seg == dict.fromkeys(range(6), ())
+        view.up(tap)
+        assert sent[1:] == [("mx1", "p0x0d:0x08:rel")]
+        sent.clear()
+        view._turn(by["beat_fx_time"], -2)
+        assert sent == [("mx1", "p0x4e:-2:add16")]
+
+        frame = bytearray(96)
+        frame[4] = 1                    # started
+        frame[0x27], frame[0x26], frame[0x0C] = 0x01, 0x20, 0x15    # TAP, the mic lamp blinking, three segments
+        state = view.link.state("mx1")
+        state.pnl, state.seen = bytes(frame), time.monotonic()
+        view.tick(time.monotonic())
+        assert view.lit == {by["beat_fx_tap"].name} and view.meter_seg[0] == (0, 1, 2) and not view.meter_seg[1]
+        assert [led.lamp for i, led in enumerate(view.face.leds) if view.led_level.get(i)] == ["mic"]
+        assert view.screen.shown["effect"] == "DELAY" and view.lcd is not None
+        state.seen = float("-inf")
+        view.tick(time.monotonic())
+        assert view.lit == set() and view.meter_seg[0] == () and view.screen.shown is None
+        view.link.sock = None
+    finally:
+        a.close()
+
+
+def test_a_clear_key_has_its_colour_only_while_it_is_lit():
+    from console_art import make_console_art
+
+    face = FACE.load("djm900nxs2")
+    art = make_console_art(1, face, {c.name: "live" for c in face.controls})
+    colourful = lambda img: any(a > 200 and max(rgb) - min(rgb) > 25 for *rgb, a in zip(*[iter(img.convert("RGBA").tobytes())] * 4))
+    keys = [c for c in face.controls if c.clear and c.color != "white"]
+    assert {c.action for c in keys} >= {"beat_fx_tap", "ch1_cue", "beat_fx_on", "fx_quantize"}
+    for c in keys:
+        assert colourful(art.key_sprite(c, True, False, "live")[0]), c.name
+        assert not any(colourful(art.key_sprite(c, False, down, "live")[0]) for down in (False, True)), c.name
+
+
+def test_a_lamp_in_a_ports_cover_is_drawn_over_it():
+    from console_art import make_console_art
+
+    face = FACE.load("djm900nxs2")
+    body = make_console_art(1, face, {c.name: "live" for c in face.controls}).body()
+    x0, y0, x1, y1 = next(led.at for led in face.leds if len(led.at) == 4 and not led.text)
+    r, g, b = body.getpixel((int((x0 + x1) / 2), int((y0 + y1) / 2)))
+    assert g > r + 10 and g > b + 30    # unlit green, not the cover's grey

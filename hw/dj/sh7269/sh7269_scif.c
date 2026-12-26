@@ -23,18 +23,26 @@
  * answers in with RE set (0x1C008552). With no chardev the line idles high
  * and 0xFF comes in.
  *
+ * The DMAC writes a whole frame to SCFTDR at once, so its answers come in a
+ * burst, not one a byte time. What the receive FIFO has no room for waits
+ * (held) until it has: on the wire that byte is yet to come. Dropped as an
+ * overrun, it would shift every later frame of a program that counts bytes,
+ * as the DJM-750MK2's SH0 does. A receive FIFO reset ends the bytes clocked
+ * before it, those still on their way too.
+ *
  * Slave (external clock): the peer's bytes are the clock. Each one is
  * received (RE) and answered with the next byte of the transmit FIFO, or
  * 0xFF when it is empty.
  *
  * The DMA requests are TXI (DMARS (0x20 + n) << 2 | 1) while TIE is set and
  * the transmit FIFO has room, and RXI (| 2) while RIE is set and a byte
- * waits. A receive overrun sets ORER and, with REIE, raises BRI.
+ * waits. A slave's receive overrun sets ORER and, with REIE, raises BRI.
  */
 #include "sh7269.h"
 #include "chardev/char.h"
 
 #define SCIF_FIFO       16
+#define SCIF_HELD       1024    /* far more than a frame: nobody reads them */
 #define SCIF_BRI(n)     (258 + 4 * (n))
 
 #define SCSCR_TIE       0x80
@@ -60,6 +68,7 @@ struct Sh7269Scif {
     GByteArray *ahead;          /* master: the peer's bytes not yet clocked */
     GByteArray *owed;           /* master: per byte clocked whose answer is
                                  * not in yet, whether RE was set */
+    GByteArray *held;           /* master: received, no room in the FIFO */
 };
 
 static void fifo_push(ScifFifo *f, uint8_t v)
@@ -121,6 +130,16 @@ static void scif_out(Sh7269Scif *s, uint8_t v)
     }
 }
 
+/* The answer to a byte a master clocked while RE was set. */
+static void scif_take_answer(Sh7269Scif *s, uint8_t v)
+{
+    if (s->rx.len == SCIF_FIFO && s->held->len < SCIF_HELD) {
+        g_byte_array_append(s->held, &v, 1);
+    } else {
+        scif_receive_byte(s, v);
+    }
+}
+
 /* A master clocks one byte out, and one in. */
 static void scif_clock_out(Sh7269Scif *s, uint8_t v)
 {
@@ -129,12 +148,12 @@ static void scif_clock_out(Sh7269Scif *s, uint8_t v)
     scif_out(s, v);
     if (s->ahead->len) {
         if (keep) {
-            scif_receive_byte(s, s->ahead->data[0]);
+            scif_take_answer(s, s->ahead->data[0]);
         }
         g_byte_array_remove_index(s->ahead, 0);
     } else if (!s->peer.send && !qemu_chr_fe_backend_connected(&s->chr)) {
         if (keep) {
-            scif_receive_byte(s, 0xff);
+            scif_take_answer(s, 0xff);
         }
     } else {
         g_byte_array_append(s->owed, &keep, 1);
@@ -159,7 +178,7 @@ void sh7269_scif_receive(Sh7269Scif *s, const uint8_t *buf, int size)
             scif_out(s, out);
         } else if (s->owed->len) {
             if (s->owed->data[0]) {
-                scif_receive_byte(s, buf[i]);
+                scif_take_answer(s, buf[i]);
             }
             g_byte_array_remove_index(s->owed, 0);
         } else {
@@ -237,6 +256,10 @@ static uint64_t scif_read(void *opaque, hwaddr off, unsigned size)
         if (s->rx.len) {
             uint8_t v = fifo_pop(&s->rx);
 
+            if (s->held->len) {
+                fifo_push(&s->rx, s->held->data[0]);
+                g_byte_array_remove_index(s->held, 0);
+            }
             qemu_chr_fe_accept_input(&s->chr);
             return v;
         }
@@ -278,6 +301,8 @@ static void scif_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
         }
         if (val & 2) {
             s->rx.len = 0;
+            g_byte_array_set_size(s->held, 0);
+            memset(s->owed->data, 0, s->owed->len);
         }
         break;
     case 0x20: s->sptr = val; break;
@@ -341,6 +366,7 @@ Sh7269Scif *sh7269_scif_init(MemoryRegion *sysmem, hwaddr base, unsigned ch,
     s->dmac = dmac;
     s->ahead = g_byte_array_new();
     s->owed = g_byte_array_new();
+    s->held = g_byte_array_new();
     if (chr) {
         qemu_chr_fe_init(&s->chr, chr, &error_fatal);
         qemu_chr_fe_set_handlers(&s->chr, scif_can_receive, scif_receive,

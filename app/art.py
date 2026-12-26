@@ -14,12 +14,16 @@ import hashlib
 import math
 import os
 import tempfile
+from dataclasses import replace
 
 from PIL import Image
 
 import jog_fl
 import keys as K
 from painter import POINTER_RED, PRINT, PRINT_DIM, Painter, _dim, _mix, selector
+
+
+CLEAR = (150, 152, 156)                  # a clear key's light while its lamp is off
 
 
 class Art:
@@ -149,7 +153,9 @@ class Art:
         """look: 'live', 'untested' (decoded, not yet tried) or 'inert'. The
         face draws them alike: a mark on the key read as a lamp the real deck
         does not have, so the status bar says how sure a control is instead."""
-        getattr(self, "_k_" + key.kind)(p, key, lit or down, down)
+        if key.clear and not lit:
+            key = replace(key, color=CLEAR, dot=key.dot and CLEAR)
+        getattr(self, "_k_" + key.kind)(p, key, lit or (down and not key.clear), down)
 
     def _led_outline(self, p, box, radius, color, lit, width=1.6):
         if lit:

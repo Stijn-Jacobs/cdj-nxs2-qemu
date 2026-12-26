@@ -67,6 +67,16 @@
  * core and restarts the handshake. -hpilink may be given too, for what the
  * host does over the UHPI once the core runs.
  *
+ * -spiflash puts a serial flash with that image on SPI0 instead, for a
+ * program that is the master there and reads its data from it (commands 03
+ * and 0B). Its select is not looked at: a command starts when the program
+ * enables SPI0, and lasts until it does so again. A byte takes its eight clocks, so SPIBUF still holds the one
+ * before right after a write.
+ *
+ * -window gives EMIFA's second bank, 0x62000000, to an FPGA's shared
+ * registers (fpga_window.h) and runs in step with the chips on its other
+ * sides.
+ *
  * usage: c6747run [-c cycles] [-sdram MiB] [-osc Hz] [-fs Hz] [-until pc]
  *                 [-count pc] [-log file] [-hot n] [-isr line] [-watch lo-hi]
  *                 [-tone mcasp.ser.slot:Hz[:dBFS]]... [-wav prefix]
@@ -75,7 +85,7 @@
  *                 [-pcmin lanes] [-pcmout lanes]
  *                 [-spilog file] [-spirxlog file] [-dump file] [-pollskip]
  *                 [-horizon off|shadow|on] [-hpilink port] [-hpiboot]
- *                 [-hpipreload] [-hpiverify image] [-hpilog file]
+ *                 [-hpipreload] [-hpiverify image] [-hpiid value] [-hpilog file]
  *                 [-aisboot port] [-aisimage image] [-aislog file]
  *                 [-record file] [-replay file] <image>
  *   -c     the cycle budget; default 500,000,000, or without limit when
@@ -170,6 +180,8 @@
  *   -hpiverify compare each word the host writes with the AIS in image, and
  *          report at the end how they differ, which script words the host did
  *          not write and where the core started
+ *   -hpiid the value of the UHPI's REVID (0x01E10000), for a host that
+ *          checks it before it loads the DSP; without it the register reads 0
  *   -hpilog the host's cycles as the UHPI model applies them, one per line
  *   -aisboot the SPI master's boot wire on 127.0.0.1:port (soc_aisboot.h),
  *          accepted before the core runs; the core starts at the AIS's jump
@@ -195,6 +207,7 @@
 #include "c66x.h"
 #include "c66x_ais.h"
 #include "dsp_edma3.h"
+#include "../common/fpga_window.h"
 #include "host_sock.h"
 #include "soc_aisboot.h"
 #include "soc_gpio.h"
@@ -270,11 +283,15 @@
 #define ICSTR_IDLE  0x3C
 
 #define SPI0_BASE   0x01C41000u
+#define FPGA_BASE   0x62000000u    /* EMIFA CS3 */
 #define SPI_GCR1    0x04
 #define SPI_INT0    0x08
 #define SPI_FLG     0x10
 #define SPI_DAT1    0x3C
 #define SPI_BUF     0x40
+#define SPI_DAT0    0x38
+#define SPI_FMT0    0x50
+#define GCR1_MASTER    (1u << 0)
 #define GCR1_ENABLE    (1u << 24)
 #define INT0_DMAREQEN  (1u << 16)
 #define INT0_OVRNINTENA (1u << 6)
@@ -495,6 +512,12 @@ static struct {
     unsigned free_got;          /* words the master has clocked since its edge */
     int free_have;              /* free_frame holds a whole frame */
     int spi_closed;
+    uint8_t *flash;             /* -spiflash */
+    size_t flash_size;
+    unsigned flash_sent;        /* bytes since the command */
+    uint32_t flash_cmd, flash_at, flash_byte;
+    uint64_t flash_due;         /* the cycle its byte is in, 0 for none */
+    fpga_window *window;        /* -window */
     FILE *spi_log, *spi_rxlog;
     int pcm;                    /* -pcmlink's connection, -1 for none */
     int pcm_on;                 /* audio in and out: -pcmlink or -replay */
@@ -519,6 +542,7 @@ static struct {
     uint64_t poll_skipped;
     uhpi *hpi;                  /* -hpilink's host, NULL for none */
     int hpi_held;               /* the core waits for DSPINT */
+    uint32_t hpi_id;            /* -hpiid: what the UHPI's REVID reads */
     int hpi_preload;            /* it starts at hpi_entry, not the boot word */
     uint32_t hpi_entry, hpi_started;
     int hpi_dspint, hpi_line;   /* DSPINT, and the CPU line it is raising */
@@ -1777,12 +1801,60 @@ static void spi_receive(uint32_t word)
     }
 }
 
+/* What the flash shifts out while it takes a byte. */
+static uint8_t flash_xfer(uint8_t in)
+{
+    unsigned n = B.flash_sent++;
+    uint8_t out = 0xFF;
+
+    if (!n) {
+        B.flash_cmd = in;
+        B.flash_at = 0;
+        return out;
+    }
+    if (n < 4) {
+        B.flash_at = B.flash_at << 8 | in;
+        return out;
+    }
+    /* 0B has a dummy byte after the address */
+    if (B.flash_cmd == 0x03 || (B.flash_cmd == 0x0B && n > 4)) {
+        if (B.flash_at < B.flash_size)
+            out = B.flash[B.flash_at];
+        B.flash_at++;
+    }
+    return out;
+}
+
+/* The byte on the wire arrives when its time has come. */
+static void flash_arrive(int now)
+{
+    if (B.flash_due && (now || c66x_get_cycle(B.core) >= B.flash_due)) {
+        B.flash_due = 0;
+        B.spi_buf = B.flash_byte;
+    }
+}
+
+static void flash_write(uint32_t val)
+{
+    /* eight clocks of the module clock, half the core's, over PRESCALE + 1 */
+    unsigned div = (reg(SPI0_BASE + SPI_FMT0)->val >> 8 & 0xFF) + 1;
+    uint32_t on = GCR1_MASTER | GCR1_ENABLE;
+
+    if ((reg(SPI0_BASE + SPI_GCR1)->val & on) != on)
+        return;
+    flash_arrive(1);
+    B.flash_byte = flash_xfer(val);
+    B.flash_due = c66x_get_cycle(B.core) + 8 * 2 * div;
+}
+
 static void spi_write(uint32_t addr, uint32_t val)
 {
     if (addr == SPI0_BASE + SPI_GCR1 && !(val & GCR1_ENABLE)) {
         B.spi_buf = SPIBUF_RXEMPTY;
         B.spi_rxbuf_full = 0;
         B.spi_flg = 0;
+        B.flash_sent = 0;
+        B.flash_due = 0;
     } else if (addr == SPI0_BASE + SPI_FLG) {
         /* Clearing RXINTFLG before reading SPIBUF drops its word. */
         if (val & FLG_RXINTFLG)
@@ -1834,6 +1906,12 @@ static uint32_t bus_read(void *opaque, uint32_t addr, unsigned size)
         val = ICSTR_IDLE;
     else if (addr == I2C0_BASE + I2C_ICDRR)
         val = 0;
+    else if (addr == SPI0_BASE + SPI_BUF && B.flash) {
+        /* a byte that was read stays there, with RXEMPTY set */
+        flash_arrive(0);
+        val = B.spi_buf;
+        B.spi_buf |= SPIBUF_RXEMPTY;
+    }
     else if (addr == SPI0_BASE + SPI_BUF) {
         val = spi_buf_read();
         spi_revt();
@@ -1842,6 +1920,8 @@ static uint32_t bus_read(void *opaque, uint32_t addr, unsigned size)
         val = B.spi_flg;
     else if (gpio.driven && soc_gpio_owns(addr))
         val = soc_gpio_read(&gpio, addr);
+    else if (B.hpi_id && addr == UHPI_BASE)
+        val = B.hpi_id;
     else if (B.hpi && addr - (UHPI_BASE + UHPI_HPIC) < UHPI_DSP_REGS)
         val = uhpi_dsp_read(B.hpi, addr - UHPI_BASE);
     else if (mcasp_reg(addr, &n, &off) && mcasp_gbl(off))
@@ -1949,6 +2029,9 @@ static void bus_write(void *opaque, uint32_t addr, uint32_t val, unsigned size)
         addr == SPI0_BASE + SPI_FLG) {
         r->modelled = 1;
         spi_write(addr, val);
+    } else if (B.flash && (addr == SPI0_BASE + SPI_DAT0 || addr == SPI0_BASE + SPI_DAT1)) {
+        r->modelled = 1;
+        flash_write(val);
     } else if (addr - EDMA3_BASE < EDMA3_SIZE) {
         r->modelled = 1;
         cdj_edma3_write(&B.edma, addr, val);
@@ -2058,6 +2141,11 @@ static void hpi_dspint(void *opaque, int level)
         c66x_reset(B.core, B.hpi_started);
         B.hpi_held = 0;
         poll_init();
+        /* the boot ROM acknowledges before it jumps */
+        if (!B.hpi_preload) {
+            uhpi_dsp_write(B.hpi, UHPI_HPIC_DSPINT);
+            return;
+        }
     }
     hpi_route();
 }
@@ -2881,6 +2969,8 @@ int main(int argc, char **argv)
             hpiboot = 1;
         else if (!strcmp(argv[i], "-hpipreload"))
             B.hpi_preload = 1;
+        else if (!strcmp(argv[i], "-hpiid") && i + 1 < argc)
+            B.hpi_id = strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "-hpiverify") && i + 1 < argc)
             hpi_verify = argv[++i];
         else if (!strcmp(argv[i], "-hpilog") && i + 1 < argc) {
@@ -2902,6 +2992,14 @@ int main(int argc, char **argv)
                 fprintf(stderr, "-gpiohigh bank.bit[,...]\n");
                 return 2;
             }
+        } else if (!strcmp(argv[i], "-spiflash") && i + 1 < argc) {
+            if (!(B.flash = slurp(argv[++i], &B.flash_size))) {
+                fprintf(stderr, "cannot read %s\n", argv[i]);
+                return 1;
+            }
+        } else if (!strcmp(argv[i], "-window") && i + 1 < argc) {
+            if (!(B.window = fpga_window_open(argv[++i])))
+                return 1;
         } else if (!strcmp(argv[i], "-spifree"))
             B.spi_free = 1;
         else if (!strcmp(argv[i], "-spiready") && i + 1 < argc)
@@ -2978,7 +3076,7 @@ int main(int argc, char **argv)
                 "[-spiready port]\n"
                 "                [-spifree] [-gpiohigh pins] [-pcmlink port] [-pcmwait ms] [-pcmin lanes] [-pcmout lanes] [-spilog file] [-spirxlog file] [-dump file] [-pollskip] [-pollsig len:off=word,...]\n"
                 "                [-horizon off|shadow|on] [-pace s]\n"
-                "                [-hpilink port] [-hpiboot] [-hpipreload] [-hpiverify image] "
+                "                [-hpilink port] [-hpiboot] [-hpipreload] [-hpiverify image] [-hpiid value] "
                 "[-hpilog file] [-aisboot port] [-aisimage image] [-aislog file] "
                 "[-record file] [-replay file] <image>\n");
         return 2;
@@ -3082,6 +3180,8 @@ int main(int argc, char **argv)
     c66x_map_ram(c, L1D_BASE, L1_SIZE, B.l1d);
     c66x_map_ram(c, SHRAM_BASE, SHRAM_SIZE, B.shram);
     c66x_map_ram(c, SDRAM_BASE, B.sdram_size, B.sdram);
+    if (B.window)
+        c66x_map_ram(c, FPGA_BASE, FPGA_WINDOW_SIZE, (uint8_t *)B.window->word);
     if (ais_port)
         B.ais_held = 1;
     else if (hpiboot || B.hpi_preload)
@@ -3151,6 +3251,8 @@ int main(int argc, char **argv)
             return 1;
         }
         B.hpi = uhpi_new(&hpi_ops, NULL, fd, hpi_log);
+        if (hpiboot)
+            uhpi_boot_rom(B.hpi);
         if (hpi_verify)
             uhpi_verify(B.hpi, &verify_ais);
     }
@@ -3223,8 +3325,16 @@ int main(int argc, char **argv)
             due = host_due;
         uint64_t budget = due - now;
 
-        /* -hot samples where steps end. */
-        if ((B.horizon != HZ_ON || nhot) && budget > SAMPLE_CYCLES)
+        if (B.window) {
+            uint64_t lag = dsp_hz() / 1000000 * (FPGA_WINDOW_LAG / 1000);
+
+            fpga_window_meet(B.window, FPGA_SIDE_DSP, (double)now / dsp_hz() * 1e9);
+            if (budget > lag)
+                budget = lag;
+        }
+        /* -hot samples where steps end. With no slot to run to, a core that
+         * polls a pin its host drives still needs the links served. */
+        if ((B.horizon != HZ_ON || nhot || due == UINT64_MAX) && budget > SAMPLE_CYCLES)
             budget = SAMPLE_CYCLES;
         if (B.horizon == HZ_ON && budget > max_cycles - total)
             budget = max_cycles - total;
@@ -3272,6 +3382,8 @@ int main(int argc, char **argv)
         hot[k].n++;
     }
 
+    if (B.window)
+        fpga_window_meet(B.window, FPGA_SIDE_DSP, FPGA_WINDOW_GONE);
     if (R.out) {
         rec_flush_frames();
         fclose(R.out);

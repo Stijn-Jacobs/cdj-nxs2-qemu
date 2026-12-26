@@ -56,7 +56,8 @@ deck it drives it for, and the shape it has on the panel: a key (`rect` or
 `jog`, an `encoder` or a touch `strip`. A key with a `lamp` lights while the player's LAMPS role
 of that name is on in its deck's lamp frame. Keys sharing a `group` are lit
 by the face instead, for lamps the player does not drive: a press lights the
-key and puts out the group's others, a second press puts it out.
+key and puts out the group's others, a second press puts it out. A `clear`
+key is colourless until its lamp is on, and a press alone does not light it.
 
 The console format, every length in millimetres from the chassis' top left
 and every text size in face units (3 a millimetre; 6-8 reads like the
@@ -88,7 +89,8 @@ hardware's print):
                         hairline, front hairline (an edge turned to the
                         light), bright brushed (a hard light at its
                         corner), fine brushed, gunmetal, leather, dotted (a
-                        grille of fine dots), moulded (a smooth dark grey), smooth (charcoal
+                        grille of fine dots), pale dotted (that in grey under
+                        near-white dots), moulded (a smooth dark grey), smooth (charcoal
                         without its grain), soft lit (near black under a wide
                         soft light), glass (plain black),
                         window (only the thin outline of a display in it), dot frame (a printed square two
@@ -133,6 +135,10 @@ hardware's print):
                         [cx, cy, r, from, to], in degrees clockwise from the top;
                         an arc's `arrow` n ends it in half an arrowhead n mm long,
                         its barb on the outside (a jog's REV and FWD)
+  fills                 [[x, y], ...]: printed shapes filled with the ink (a
+                        fader curve's sign)
+  display               the class that stands in for the screen of a player
+                        without a framebuffer, "module.Class" in its folder
   pills, frames         [x, y, text] or [x, y, text, size]: print in style
                         "pill" or "box"
   recesses              {"around": ["action deck", ...], "margin": m,
@@ -161,7 +167,9 @@ hardware's print):
                         or {"box": [...], "kind": k, "led": colour}: kind
                         "dark" a USB-A socket in a dark square well, "cover"
                         one behind its sliding cover, "flap" a closed flap,
-                        "c" a USB-C socket; `led` a lamp bar under it
+                        "c" a USB-C socket, "jack" and "gold jack" a small
+                        and a large headphone socket, "screw" one of the
+                        panel's screws; `led` a lamp bar under it
   strips                [x0, y0, x1, y1]: a touch strip
   deck_screens          {"box": [...], "size": [w, h], "deck": d}: the glass
                         of a deck's own display, w by h pixels, drawn by the
@@ -222,6 +230,7 @@ A control is drawn by its shape and `kind`:
                         `bordered` is a dark key in a broad frame of light,
                         `well` a small one of those in a black collar
                         (`legend` "box": no light, its label in an outline),
+                        `bowl` a round one in a wide gloss black bowl, a ring of light round it,
                         `halo` a round one in a thin ring of light, `moat`
                         that deep in a wide black collar, `bead` a small glossy
                         one in a black gap (`top` the colour of the light on
@@ -243,7 +252,8 @@ A control is drawn by its shape and `kind`:
                         `faceted` that in spun black metal, `copper` that
                         with a copper ring, `ribbed` a finely ribbed one with
                         a dot for its pointer. `marks` says in words what is
-                        printed round it: "ends", "middle", "dots", and "arc"
+                        printed round it: "ends", "middle", "dots" (or "dots:r",
+                        r mm from its centre), and "arc"
                         or "arc:r", two arcs r mm out that widen to the ends.
                         `sweep` [from, to] is its travel in degrees from the
                         top, where it is not the -150 to 150 of a mixer's.
@@ -555,6 +565,7 @@ class Control:
     marks: str = ""                 # the print round a knob, in words, where it is not a mixer's
     top: tuple = ()                 # a flush key's own colour, where it is not the panel's
     arch: tuple = ()                # an arched key's circles: their centre, inner and outer radius
+    clear: bool = False             # its light's colour shows only while the lamp is on
     surround: tuple = ()            # a jog's still rings, (share of its radius, grey) from the outside in
     hub_rows: tuple = ()            # light segments under its hub: (count, inner and outer share, fill) a row
     light_ring: tuple = ()          # the ring in its surround that lights, its inner and outer share
@@ -620,7 +631,7 @@ class Meter:
 class Port:
     box: tuple
     kind: str = "a"                 # a: USB-A in chrome; dark: USB-A in a dark well; cover: behind a cover;
-                                    # flap: a closed flap; c: USB-C
+                                    # flap: a closed flap; c: USB-C; jack, gold jack: headphones; screw: a screw
     led: str = ""                   # the colour of the lamp bar under it
 
 
@@ -682,7 +693,8 @@ class Console:
     shapes: list = ()               # plates that are not boxes: polygon, material
     cuts: list = ()                 # polygons of the background cut out of the plates: a sloping side
     rails: list = ()                # rounded front edges, four corners each
-    arrows: list = ()               # polygons in the print's ink: the arrowheads of the arcs among the rules
+    arrows: list = ()               # polygons in the print's ink: the arrowheads of the arcs among the rules, and the fills
+    display: str = ""               # what stands in for a screen without a framebuffer, "module.Class"
     tint: tuple = ()                # the colour the chassis is moulded in, where it is not black
 
     # As Face's, the same for every console.
@@ -779,7 +791,7 @@ def _control(c):
                    sweep=tuple(c.get("sweep", ())),
                    dish=_units(c["dish"]) if isinstance(c.get("dish"), list) else c.get("dish", 0) * UNITS_PER_MM,
                    marks=c.get("marks", ""), top=tuple(c.get("top", ())), arch=_units(c.get("arch", ())),
-                   surround=tuple(map(tuple, c.get("surround", ()))),
+                   clear=c.get("clear", False), surround=tuple(map(tuple, c.get("surround", ()))),
                    hub_rows=tuple(map(tuple, c.get("hub_rows", ()))),
                    light_ring=tuple(c.get("light_ring", ())), tap=c.get("tap", 0.0))
 
@@ -872,16 +884,18 @@ def _acts(c):
     return "needs" not in c or os.environ.get(c["needs"]) == "1"
 
 
-def _load_console(d):
+def _load_console(d, model=""):
     controls = [_control(c if _acts(c) else {**c, "action": ""}) for c in d["controls"]]
     return Console(
         title=d["title"], size=_units(d["size"]), screen=_units(d["screen"]), touch=tuple(d["touch"]["size"]),
+        display=_own(model, d.get("display", "")) if model else "",
         actions=d["actions"], tag=d["tag"], controls=[c for c in controls if c.action],
         parts=[c for c in controls if not c.action],
         plates=[_plate(p) for p in d.get("plates", [])],
         printed=[_units(t[:2]) + (t[2], t[3], t[4] if len(t) > 4 else "") for t in d.get("print", [])],
         rules=[_rule(r) for r in d.get("rules", [])],
-        arrows=[_arrowhead(*r["arc"], r["arrow"]) for r in d.get("rules", []) if isinstance(r, dict) and "arrow" in r],
+        arrows=[_arrowhead(*r["arc"], r["arrow"]) for r in d.get("rules", []) if isinstance(r, dict) and "arrow" in r]
+        + [[_units(pt) for pt in poly] for poly in d.get("fills", [])],
         bezel=_units(d["bezel"]) if isinstance(d.get("bezel"), list) else d.get("bezel", 4) * UNITS_PER_MM, glass=d.get("glass", False), glare=d.get("glare", True),
         undimmed=d.get("undimmed", False),
         sections=[(_units(s["box"]), s.get("title", ""), s.get("size", 7), s.get("kind", "outline"))
@@ -934,7 +948,7 @@ def load(model):
         return named(_own(model, "layout.FACE"))
     d = _read(model)
     if "controls" in d:
-        return _load_console(d)
+        return _load_console(d, model)
     keys = [FaceKey(k["name"], k["label"],
                     rect=_units(k["rect"]) if "rect" in k else None,
                     circle=_units(k["circle"]) if "circle" in k else None,

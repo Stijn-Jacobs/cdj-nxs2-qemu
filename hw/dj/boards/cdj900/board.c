@@ -106,7 +106,9 @@ static void cdj900_clock_init(void)
 
 /* The CDJ-2000's board with its flash sector tables at 0x040697AC and
  * 0x040698C8 (the same 71 sectors); only the SR seed slot moved,
- * and the launcher finds that. */
+ * and the launcher finds that. Its clock mode is the CDJ-2000's for the same
+ * reason: MAIN picks the tick from FRQCR at 0x0426346A and gives TMU4 and
+ * TMU5 the same fixed counts at 0x042A269C. */
 static CdjBoardDesc cdj900_board;
 
 static void cdj900_init(MachineState *machine)

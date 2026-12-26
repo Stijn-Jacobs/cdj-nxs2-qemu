@@ -49,6 +49,9 @@ unsigned sh7269_irq_refused(void);
  * holds now, 0 when it is masked or has no field. */
 void sh7269_intc_init(MemoryRegion *sysmem);
 uint8_t sh7269_intc_level(uint16_t vec);
+/* The level on the pin IRQ<n>. An edge ICR1 selects requests vector 64 + n,
+ * while the pin has its IRQ function. */
+void sh7269_intc_irq_pin(unsigned n, bool level, bool selected);
 
 /*
  * Raise at the source's IPR level. A level of 0 masks the source, as on the
@@ -89,6 +92,8 @@ void sh7269_port_connect(Sh7269Port *s, unsigned pin, qemu_irq out);
 /* An input pin's level; a board input sets it, the default is low. */
 void sh7269_port_set_input(Sh7269Port *s, unsigned pin, bool level);
 qemu_irq sh7269_port_input(Sh7269Port *s, unsigned pin);
+/* The pin a name like "pg0" means, or -1. */
+int sh7269_port_pin(const char *name);
 /* Wires every pin that has a chardev p<port><bit> (pj13, pf0) out of the
  * machine, one byte '0' or '1' per edge each way. */
 void sh7269_port_attach_chardevs(Sh7269Port *s);
@@ -148,6 +153,14 @@ Sh7269Dmac *sh7269_dmac_init(MemoryRegion *sysmem, SuperHCPU *cpu,
 void sh7269_dmac_peer(Sh7269Dmac *s, uint8_t dmars, const Sh7269DmaPeer *p);
 void sh7269_dmac_request(Sh7269Dmac *s, uint8_t dmars);
 void sh7269_dmac_run(Sh7269Dmac *s, unsigned ch);
+/* An enabled channel is set to this code: its interrupt is the DMAC's, not
+ * the CPU's. */
+bool sh7269_dmac_selected(Sh7269Dmac *s, uint8_t dmars);
+/* Units a peripheral moves in one go between buf and the memory end of the
+ * channel set to its code, reloads and DEI included. Returns how many the
+ * channel took; 0 when it is not one plain run of memory. */
+uint32_t sh7269_dmac_stream(Sh7269Dmac *s, uint8_t dmars, uint8_t *buf,
+                            uint32_t units, unsigned unit, bool to_memory);
 uint32_t sh7269_dmac_reg(Sh7269Dmac *s, unsigned ch, unsigned reg);
 
 /* DMAC registers of one channel, for sh7269_dmac_reg. */
@@ -198,6 +211,29 @@ typedef struct Sh7269ScifPeer {
 
 void sh7269_scif_set_peer(Sh7269Scif *s, const Sh7269ScifPeer *peer);
 void sh7269_scif_receive(Sh7269Scif *s, const uint8_t *buf, int size);
+
+/*
+ * SSIF0-5 at 0xFFFF0000 (sh7269_ssif.c), the audio ports. A clock the board
+ * does not have is 0, and a channel set to it never moves a word.
+ */
+typedef struct Sh7269Ssif Sh7269Ssif;
+
+typedef struct Sh7269SsifClocks {
+    uint32_t x1_hz, clk_hz;     /* AUDIO_X1 and AUDIO_CLK, for a master */
+    uint32_t outside_fs;        /* frames a second a slave is clocked at */
+} Sh7269SsifClocks;
+
+/* The far end of one channel, in 32-bit FIFO words, n at a time. */
+typedef struct Sh7269SsifPeer {
+    void (*send)(void *opaque, const uint32_t *words, uint32_t n);
+    void (*receive)(void *opaque, uint32_t *words, uint32_t n);
+    void *opaque;
+} Sh7269SsifPeer;
+
+Sh7269Ssif *sh7269_ssif_init(MemoryRegion *sysmem, Sh7269Dmac *dmac,
+                             const Sh7269SsifClocks *clocks);
+void sh7269_ssif_set_peer(Sh7269Ssif *s, unsigned ch,
+                          const Sh7269SsifPeer *peer);
 
 /* MTU2 at 0xFFFE4000 (sh7269_mtu2.c): channel 2's phase counting, its
  * encoder on the chardev mtu2.2. */

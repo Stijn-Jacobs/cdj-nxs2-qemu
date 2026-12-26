@@ -68,6 +68,12 @@ def test_which_players_the_probe_drives():
     assert probe.can_probe(model.load("djs1000"), samples=True) == (True, "")
 
 
+def test_a_rig_player_with_no_map_of_its_screen_is_refused(monkeypatch):
+    monkeypatch.setattr(probe.screen, "load", lambda model_id: None)
+    ok, why = probe.can_probe(model.load("cdj2000nxs2"))
+    assert not ok and "read the screen" in why
+
+
 def test_both_scorer_row_formats():
     nxs2 = "  3    78040     668     5e7ac614  1e58f188    0"
     marker = "  2    40000     2100    120       abcdef12  f0002.ppm"

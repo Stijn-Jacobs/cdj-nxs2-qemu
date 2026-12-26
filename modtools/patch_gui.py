@@ -6,9 +6,9 @@
            patch_gui.py --list
 
 Each mod is a routine written in SH-2A assembly (gui_<mod>.s, which assemble.py
-turns into the gui_<mod>.bin next to it) and
-a stretch of firmware code it replaces with a call to that routine, declared
-beside them in mods/<mod>/<model>/patch.py; the display image's profile is in
+turns into the gui_<mod>.bin next to it) and a stretch of firmware code it
+replaces with a call to that routine, declared beside them in
+mods/<mod>/<model>/patch.py; the display image's profile is in
 players/<model>/firmware.py. The patch is made to the image, the way a firmware
 update would carry it:
 

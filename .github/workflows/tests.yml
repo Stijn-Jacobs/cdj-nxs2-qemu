@@ -51,11 +51,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install glib
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libglib2.0-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libglib2.0-dev zlib1g-dev
       - name: C66x-only instructions against the manual's worked examples
         run: make -C hw/dj/c6x -j2 O="$RUNNER_TEMP/c6x" ext-test
       - name: RAM copy fusion against a scalar pipeline
         run: make -C hw/dj/c6x copy-burst-test
+      - name: The C6747 runner's host port and shared registers
+        run: make -C hw/dj/c6x -j2 O="$RUNNER_TEMP/c6x" uhpi-test c6747-window-test
       - name: SoC model register sequences
         run: make -C hw/dj/c6x -f soc.mk -j2 O="$RUNNER_TEMP/c6x-soc" test
 

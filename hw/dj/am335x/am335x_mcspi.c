@@ -36,8 +36,8 @@
 #define STAT_TXS        (1u << 1)
 #define STAT_EOT        (1u << 2)
 #define CTRL_EN         (1u << 0)
-#define CONF_DMAR       (1u << 14)
-#define CONF_DMAW       (1u << 15)
+#define CONF_DMAW       (1u << 14)
+#define CONF_DMAR       (1u << 15)
 #define TRACE_MAX       40
 
 static unsigned word_bits(const Am335xMcspiChannel *c)
@@ -99,7 +99,7 @@ void am335x_mcspi_receive(Am335xMcspi *s, int channel, uint32_t word)
     c->rx = word & word_mask(c->bits);
     c->rx_full = true;
     c->waiting = false;
-    if (c->rx_dma || (c->conf & CONF_DMAR)) {
+    if (c->conf & CONF_DMAR) {
         s->pend_rx |= 1u << channel;
         qemu_bh_schedule(s->bh);
     }
@@ -187,7 +187,7 @@ static void mcspi_reset(DeviceState *dev)
         Am335xMcspiChannel *c = &s->ch[i];
 
         c->conf = c->ctrl = c->tx = c->rx = 0;
-        c->rx_full = c->waiting = c->tx_req = c->rx_dma = false;
+        c->rx_full = c->waiting = c->tx_req = false;
     }
 }
 
@@ -217,7 +217,6 @@ static void mcspi_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
             }
             c->bits = word_bits(c);
             c->rx_full = false;
-            c->rx_dma = c->conf & CONF_DMAR;
             if (c->peer.xfer) {
                 c->waiting = true;
                 c->peer.xfer(c->peer.opaque, val & word_mask(c->bits), c->bits);

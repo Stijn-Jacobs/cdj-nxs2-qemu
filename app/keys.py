@@ -40,6 +40,7 @@ class Key:
     thumb: tuple = ()                   # a slide switch: (stop, stops)
     top: tuple = ()                     # a flush key's own colour, where it is not the panel's
     arch: tuple = ()                    # an arched key's circles: (cx, cy, inner r, outer r)
+    clear: bool = False                 # its light's colour shows only while the lamp is on
 
     def bounds(self):
         if self.box:

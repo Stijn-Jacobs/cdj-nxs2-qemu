@@ -1122,6 +1122,8 @@ class ConsoleView:
         return len(self.frames_shown) / 2.0
 
     def health(self):
+        if hasattr(self.screen, "health"):      # a stand-in for a screen speaks for itself
+            return self.face.title, *self.screen.health()
         if not self.screen.connected:
             why = self.screen.trouble(time.monotonic())
             return self.face.title, f"No screen  ·  {why}" if why else "Waiting for the screen", False

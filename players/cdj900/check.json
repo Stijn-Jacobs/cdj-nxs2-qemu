@@ -27,7 +27,7 @@
   {"name": "jog forward", "jog": 4, "jog_s": 4, "expect": ["moves"], "move_px": 60},
   {"name": "jog back", "jog": -4, "jog_s": 2, "expect": ["back"], "back_px": 3},
   {"name": "jog play", "press": "play_pause", "expect": ["moves"]},
-  {"name": "plain play", "expect": ["moves"], "move_px": 60, "within_s": 90},
+  {"name": "plain play", "expect": ["moves"], "move_px": 120, "within_s": 90},
   {"name": "jog bend", "jog": 8, "jog_s": 30, "expect": ["faster"], "still_s": 20},
   {"name": "bend released", "expect": ["moves"], "move_px": 6},
   {"name": "vinyl mode", "press": "jog_mode", "expect": ["moves"], "move_px": 6},

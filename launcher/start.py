@@ -25,6 +25,9 @@ bridge. Ctrl-C stops everything.
                                  the player's headphones output on a second
                                  sound device, for this start (see "Headphones"
                                  in docs/using-the-deck.md)
+         ./start.sh --booth     start the mixer and the players of the booth
+                                 ./setup.sh --booth made, with the sound
+                                 from the mixer
          ./start.sh stop        stop the running players from another shell
          ./start.sh --dry-run   show what would be started
   env:   every knob of scripts/run/rig.sh still works (AUDIODEV=, NOSOUND=1,
@@ -34,6 +37,7 @@ bridge. Ctrl-C stops everything.
 
 import glob
 import ipaddress
+import json
 import os
 import re
 import secrets
@@ -45,7 +49,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import chain, conf, deck, dsp_build, dsp_module, firmware, host, model, mods, setup, sites, vm
+from . import booth_run, chain, conf, deck, dsp_build, dsp_module, firmware, host, model, mods, setup, sites, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout, commands
@@ -103,6 +107,7 @@ def _vnc_screens(lay, env, decks):
 
 
 WEB_PORT = 7210
+MIXER_APP_PORT = 7220
 
 
 def _web_command(lay, c, env, decks, web):
@@ -170,6 +175,18 @@ def stale_builds(lay, player, env):
     return stale
 
 
+def builds_current(lay, player, env):
+    """Whether the emulators of `player` are as new as their sources. When not,
+    says which are older and the command that builds them, and builds nothing
+    itself: a mixer and a booth only start (STALE_CHECK=0: the old build)."""
+    stale = stale_builds(lay, player, env) if env.get("STALE_CHECK", "1") == "1" else {}
+    if stale:
+        chain.err("the %s's emulator is older than its source." % player.title)
+        chain.err("  ./build.sh %s   builds it again" % " ".join(stale))
+        chain.err("  STALE_CHECK=0   before the command starts the old build")
+    return not stale
+
+
 def _rebuild_if_stale(lay, player, env, dry):
     """The boards and patches are compiled into the QEMU binaries, so after a
     pull that changed them the decks would run the old code; a Linux player's
@@ -178,6 +195,8 @@ def _rebuild_if_stale(lay, player, env, dry):
     A build whose tools are not installed is kept, with what to install said.
     False only when the rebuild ran and failed. STALE_CHECK=0 skips the
     check."""
+    if player.is_mixer:
+        return builds_current(lay, player, env) or dry
     if env.get("STALE_CHECK", "1") != "1":
         return True
     stale = stale_builds(lay, player, env)
@@ -331,6 +350,7 @@ def stop(lay):
 
 def main(argv):
     dry, app, service, model_id, web, net, phones = False, None, None, "", "", False, ""
+    booth = False
     args = iter(argv)
     for a in args:
         if a == "stop":
@@ -351,6 +371,8 @@ def main(argv):
             service = False
         elif a == "--net":
             net = True
+        elif a == "--booth":
+            booth = True
         elif a == "--headphones":
             phones = next(args, "")
             if not phones:
@@ -368,12 +390,21 @@ def main(argv):
             chain.err("unknown argument: %s (./start.sh --help)" % a)
             return 2
     lay = Layout()
+    if booth and model_id:
+        chain.err("--booth starts the mixer and players ./setup.sh --booth chose, so it takes no --model")
+        return 2
+    if booth and dry:
+        return booth_run.main(lay, conf.load(lay.conf, warn=chain.err), dry)
     if not os.path.isfile(lay.conf):
         chain.err("no cdj.conf yet -- run ./setup.sh first (it builds, prepares the firmware")
         chain.err("and the USB stick, and asks how you want the decks set up).")
         return 1
     values = conf.load(lay.conf, warn=chain.err)
+    if booth:
+        return booth_run.main(lay, values, dry)
     c = conf.with_start_defaults(values)
+    if os.environ.get("CDJ_BOOTH_PLAYER"):
+        c.update(booth_run.player_settings(os.environ, c))
     if phones:
         c["CDJ_HEADPHONES"] = phones
     try:
@@ -628,6 +659,13 @@ def _start_deck(lay, player, c, dry, app=False):
         app_cmd = _face_app(lay, c, player, env)
         if app_cmd is None:
             return 1
+        if player.dsps:
+            # A mixer: its controls go to its panel stand-in (launcher/mixer_relay.py).
+            port = host.pick_tcp_port(MIXER_APP_PORT)
+            with open(os.path.join(lay.emu, "players", player.app_face, "face.json"), encoding="utf-8") as f:
+                env["CDJ_MIXER_APP"] = "%s1:%d" % (json.load(f)["tag"], port)
+            app_cmd += ["--relay", "127.0.0.1:%d" % port]
+            return deck.start(player, env, dry, app_cmd, decks)
         env["CDJ_PANEL_KEYSOCK"] = nonempty(env, "CDJ_PANEL_KEYSOCK", str(host.pick_udp_port(deck.PANEL_KEY_PORT)))
         env["CDJ_PANEL_STATESOCK"] = nonempty(env, "CDJ_PANEL_STATESOCK",
                                               str(host.pick_udp_port(deck.PANEL_STATE_PORT)))
@@ -662,7 +700,8 @@ def _shown(argv):
 
 def run(lay, env, launch, bridge, app_cmd, web_cmd=()):
     os.makedirs(lay.logs, exist_ok=True)
-    env["LAUNCHER_STOP_FILE"] = "%s/cdj-stop-%d" % (lay.tmp, os.getpid())
+    # A booth names the file it stops this player by.
+    env["LAUNCHER_STOP_FILE"] = chain.stop_file() or "%s/cdj-stop-%d" % (lay.tmp, os.getpid())
     chain.remove(env["LAUNCHER_STOP_FILE"])
     env = chain.launcher_env(env)
     stop = lambda *_: open(env["LAUNCHER_STOP_FILE"], "a").close()

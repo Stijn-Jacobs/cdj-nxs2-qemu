@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The C6747's SDRAM size and wrap, and the CDJ_<chip>_STALL_MS hook's default.
 
-dsp_ram (hw/dj/boards/cdj2000/dsp_c6747.c) and host_stalled (dsp_host.c) are
+dsp_ram (hw/dj/c67x/dsp_c6747.c) and host_stalled (dsp_host.c) are
 cut out of the sources and compiled with stubs for their types, then asked
 about addresses and times. Skips when there is no C compiler."""
 import os
@@ -88,9 +88,9 @@ def probe(tmp_path_factory):
     cc = os.environ.get("CC") or shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
     if not cc:
         pytest.skip("no C compiler")
-    cdj2000 = ("hw", "dj", "boards", "cdj2000")
-    ram = between(read(*cdj2000, "dsp_c6747.c"), "static uint8_t *dsp_ram(", "static bool gpio_reg")
-    stalled = between(read(*cdj2000, "dsp_host.c"), "static bool host_stalled(", "static void *host_thread")
+    c67x = ("hw", "dj", "c67x")
+    ram = between(read(*c67x, "dsp_c6747.c"), "static uint8_t *dsp_ram(", "static bool gpio_reg")
+    stalled = between(read(*c67x, "dsp_host.c"), "static bool host_stalled(", "static void *host_thread")
     d = tmp_path_factory.mktemp("sdram")
     prog = d / "sdram.c"
     prog.write_text(STUBS + ram + stalled + MAIN, encoding="utf-8")
@@ -130,7 +130,7 @@ def test_nothing_above_the_window_is_ram(probe):
 
 
 def test_sdram_size_defaults_to_64_mib_and_is_limited_to_32_or_64():
-    src = read("hw", "dj", "boards", "cdj2000", "dsp_c6747.c")
+    src = read("hw", "dj", "c67x", "dsp_c6747.c")
     assert ".sdram_size = SDRAM_SIZE" in src
     assert "#define SDRAM_SIZE      (64 * MiB)" in src
     assert "s->sdram_size != 32 * MiB && s->sdram_size != SDRAM_WINDOW" in src
@@ -145,7 +145,7 @@ def test_sdram_size_defaults_to_64_mib_and_is_limited_to_32_or_64():
 def test_stall_is_off_unless_set(probe):
     assert probe("stall", 0, 10 ** 9) == "0"
     assert "h->stall_ns = stall ? strtoll(stall, NULL, 0) * SCALE_MS : 0;" in read(
-        "hw", "dj", "boards", "cdj2000", "dsp_host.c")
+        "hw", "dj", "c67x", "dsp_host.c")
 
 
 def test_stall_freezes_the_core_once_the_clock_passes_it(probe):

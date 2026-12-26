@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The DSP56300 JIT (hw/dj/common/dsp56300_jit_x64.h) against the interpreter.
+"""The DSP56300 JIT (hw/dj/dsp56300/dsp56300_jit_x64.h) against the interpreter.
 
 One harness binary runs the same work twice, once with CDJ_DSP_NOJIT=1, and
 prints a digest of the DSP after every step: the core registers, P, X and Y
@@ -33,8 +33,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-CORE = ROOT / "hw/dj/common/dsp56300_core.c"
-SOURCE = ROOT / "hw/dj/common/dsp56300.c"
+CORE = ROOT / "hw/dj/dsp56300/dsp56300_core.c"
+SOURCE = ROOT / "hw/dj/dsp56300/dsp56300.c"
 CDJ400_MAIN = ROOT / "extract/cdj400/main_unpacked.bin"
 CDJ400_MAIN_BASE = 0x31000000
 # The four SHI boot segments in the CDJ-400 v1.33 MAIN image, as

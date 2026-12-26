@@ -24,13 +24,16 @@
  * 0x042C5B7E and never writes it: top nibble 3 (mode 2) gives TMU0 a period
  * of 11250 counts, anything else 13500. The mode straps set FRQCR, and the
  * NXS strap is mode 3 (reset value 0x40320044, SH7764 hardware manual
- * table 10.2). NXS X2 is 26.965 MHz, PLL x12, Pphi /6: 53.93 MHz. The
- * CDJ-2000 and CDJ-900 keep 0x30000000 and 54 MHz until their straps are
- * read. */
+ * table 10.2). NXS X2 is 26.965 MHz, PLL x12, Pphi /6: 53.93 MHz.
+ *
+ * The CDJ-2000's MAIN chooses the same way (0x042604A2), and like the NXS's
+ * it gives TMU4 and TMU5 13500 and 135000 counts whatever FRQCR says
+ * (0x0429CA88): 1 and 10 ms at 54 MHz. A tick of 1 ms is then 13500 counts
+ * too, so its strap is not mode 2, which made it 0.83 ms. Which other mode
+ * the board has was not read from one; the firmware asks no more than that. */
 #define SH7763_PERIPH_HZ    54000000
-#define SH7763_FRQCR_BOOT   0x30000000
+#define SH7763_FRQCR_MODE3  0x40320044
 #define CDJ2000NXS_PERIPH_HZ 53930000
-#define CDJ2000NXS_FRQCR_BOOT 0x40320044
 
 #define CDJ2000_USBH_BASE   0xFE400000
 
@@ -58,7 +61,7 @@ static const CdjBoardDesc cdj2000nxs_board = {
      * the firmware (CDJ_SR_SEED_SLOT). */
     .sr_seed = 0x400000F0,
     .periph_hz = CDJ2000NXS_PERIPH_HZ,
-    .frqcr = CDJ2000NXS_FRQCR_BOOT,
+    .frqcr = SH7763_FRQCR_MODE3,
     /* Stock MAIN's updater gives up on media ~3 s after it starts and finds
      * a stick present at power-on ~0.2-0.3 s before that; a 500 ms first
      * attach sent it down its no-media path (phase_saved 0x80). */
@@ -83,6 +86,7 @@ const CdjBoardDesc cdj2000_board = {
     .init_sr = 0x500000F0,              /* bank 0, as on the NXS above */
     .sr_seed = 0x400000F0,
     .periph_hz = SH7763_PERIPH_HZ,
+    .frqcr = SH7763_FRQCR_MODE3,
     .ccn_trace_lo = 0x640,
     .ccn_trace_hi = 0x6A0,
     .exit_report = cdj_sh7763_intc_report,
@@ -132,7 +136,7 @@ void sh7763_board_init(MachineState *machine, const CdjBoardDesc *desc,
     qemu_irq *irq;
     bool display;
     const CdjRegInit cpg[] = {
-        { 0x00, desc->frqcr ? desc->frqcr : SH7763_FRQCR_BOOT },
+        { 0x00, desc->frqcr },
         { 0 },
     };
 

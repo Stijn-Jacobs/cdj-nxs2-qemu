@@ -30,6 +30,7 @@ FILES=(
     accel/tcg/tb-hash.h
     accel/tcg/tb-jmp-cache.h
     accel/tcg/tb-maint.c
+    accel/tcg/translator.c
     audio/coreaudio.m
     audio/sdlaudio.c
     chardev/char-win-stdio.c
@@ -44,6 +45,7 @@ FILES=(
     hw/timer/sh_timer.c
     include/accel/tcg/getpc.h
     include/exec/icount.h
+    include/exec/translation-block.h
     include/hw/audio/virtio-snd.h
     include/hw/sh4/sh_intc.h
     include/qemu/event_notifier.h

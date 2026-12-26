@@ -2022,7 +2022,9 @@ class KernelGen(RegionGen):
 # ("D", j) drain/refill cycle j after the last iteration started.
 
 PM_REFILL = 6          # c66x_core_int.h
-LOOP_SKIP = {"sploop", "sploopd", "sploopw", "spkernel", "spkernelr", "spmask", "spmaskr"}
+# SPKERNELR and SPMASKR belong to a nested loop's reload, which the interpreter
+# runs: not skipped, a loop with one in its body is refused as control flow.
+LOOP_SKIP = {"sploop", "sploopd", "sploopw", "spkernel", "spmask"}
 
 
 def loop_insn_ok(dec, ins):

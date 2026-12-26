@@ -9,6 +9,8 @@ MCU answers the player in. Everything about the player's wiring is data, the
 player's players/<id>/mixer_panel.json, which says:
 
   controls    the size of the controls frame
+  pins        optional, for a mixer whose own board the panel is on: the
+              machine's chardev id of each endpoint that is not called so there
   request     a line the panel raises for its exchanges: toggled every <every>
               seconds, <levels> being the levels it takes in turn
   frames      the frames sent to an endpoint (one of the MCU's pins), each with
@@ -34,7 +36,10 @@ player's players/<id>/mixer_panel.json, which says:
                                     levels10 (<count> 8-bit levels widened
                                     to 10-bit words, as a clocked serial link
                                     carries its knobs: the level << 2 at the
-                                    word's own <order>), checksum
+                                    word's own <order>), delta (how far
+                                    the 16-bit count at <from> moved since
+                                    the last frame sent there, a signed
+                                    little-endian word), checksum
   initial     optional: ops of the same kinds that set the controls before the
               stand-in's first frame arrives
   lamps       optional: the frames the MCU sends an endpoint that carry its
@@ -164,8 +169,9 @@ def sum16_not(data):
 CHECKSUMS = {"crc16_x25": crc_x25, "sum8_carry_not": sum8_carry_not, "sum16_not": sum16_not}
 
 
-def build(frame, controls):
-    """The frame's bytes as the MCU receives them, from the controls."""
+def build(frame, controls, before=None):
+    """The frame's bytes as the MCU receives them, from the controls and, for
+    what a frame says has moved, the controls the one before it was built from."""
     f = bytearray(frame["size"])
     for op in frame["fill"]:
         at, kind = op["at"], op["op"]
@@ -183,6 +189,9 @@ def build(frame, controls):
                 f[at + 2 * n:at + 2 * n + 2] = word.to_bytes(2, op.get("order", "big"))
         elif kind == "low10":
             f[at] |= controls[op["from"]] // 85 << op["shift"]
+        elif kind == "delta":
+            was, now = (int.from_bytes(c[op["from"]:op["from"] + 2], "little") for c in (before or controls, controls))
+            f[at:at + 2] = (now - was & 0xFFFF).to_bytes(2, "little")
         elif kind == "bits":
             f[at] = (controls[op["from"]] & op["mask"]) << op["shift"]
         elif kind == "checksum":
@@ -235,7 +244,7 @@ def main():
     size = lay["controls"]
     links = {name: connect(port) for name, port in ports.items()}
     controls_link = connect(cport) if cport else None
-    controls, pending, clocked, lamp_bytes, lamp_sent = bytes(size), b"", {}, b"", None
+    controls, pending, clocked, taken, lamp_bytes, lamp_sent = bytes(size), b"", {}, {}, b"", None
     if lay.get("initial"):
         controls = build({"size": size, "fill": lay["initial"]}, controls)
     inputs_sent = {}
@@ -257,6 +266,7 @@ def main():
         if frame["send"] == "clocked":
             heard.setdefault(frame["endpoint"], {})["clocked"] = frame
             clocked[frame["endpoint"]] = 0
+            taken[frame["endpoint"]] = controls
             links[frame["endpoint"]].sendall(build(frame, controls))
     lamps = lay.get("lamps")
     if lamps:
@@ -292,7 +302,8 @@ def main():
                 clocked[name] += len(data)
                 while clocked[name] >= spec["size"]:
                     clocked[name] -= spec["size"]
-                    links[name].sendall(build(spec, controls))
+                    links[name].sendall(build(spec, controls, taken[name]))
+                    taken[name] = controls
             if "lamps" in parts and controls_link:
                 lamp_bytes += data
                 whole, lamp_bytes = lamp_frames(parts["lamps"], lamp_bytes)

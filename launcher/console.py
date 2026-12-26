@@ -25,6 +25,7 @@ class Console:
         self.out = sys.stdout
         self.dry = dry
         self.interactive = interactive
+        self.steps = 7      # how many step() counts to; a mixer's setup has fewer
         # A Windows console sets no TERM and handles the escapes once enabled.
         self.tty = stdout_is_tty() and not os.environ.get("NO_COLOR") and \
             os.environ.get("TERM", "xterm" if os.name == "nt" else "dumb") != "dumb"
@@ -52,7 +53,7 @@ class Console:
         self.out.flush()
 
     def step(self, n, title):
-        self._p("\n%s[%s/7] %s%s" % (self.B + self.C, n, title, self.N))
+        self._p("\n%s[%s/%s] %s%s" % (self.B + self.C, n, self.steps, title, self.N))
 
     def info(self, s):
         self._p("  " + s)
@@ -93,14 +94,16 @@ class Console:
     def ask_yn(self, q, default):
         return self.ask(q + " (y/n)", default).lower() in ("y", "yes")
 
-    def choose(self, q, default, *options, aliases=None, groups=None, labels=None):
+    def choose(self, q, default, *options, aliases=None, groups=None, labels=None, menu=True):
         """One of `options`; `aliases` maps other lowercase spellings to one.
         With `groups` -- a list of (heading, [options]) -- the options are
         printed as a numbered menu under their headings and a number picks one,
-        while the option ids and aliases keep working."""
+        while the option ids and aliases keep working; `menu` off does not
+        print it again for the next question on the same options."""
         if groups is not None:
             options = tuple(o for _, opts in groups for o in opts)
-            self._menu(groups, options, default, labels or {})
+            if menu:
+                self._menu(groups, options, default, labels or {})
         hint = "number or name" if groups is not None else " ".join(options)
         while True:
             a = self.ask("%s (%s)" % (q, hint), default).lower()

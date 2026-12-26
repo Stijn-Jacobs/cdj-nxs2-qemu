@@ -63,17 +63,7 @@ def kind(section):
     return "opaque"
 
 
-def sections(data):
-    """[(offset, bytes)] of every section, in manifest order."""
-    sizes, off = manifest(data)
-    out = []
-    for size in sizes:
-        out.append((off, data[off:off + size]))
-        off += size
-    return out
-
-
 def section(data, n):
     """Section `n` (1-based), or None when the manifest has fewer."""
-    found = sections(data)
-    return found[n - 1][1] if len(found) >= n else None
+    found = Upd(data).sections
+    return found[n - 1] if len(found) >= n else None

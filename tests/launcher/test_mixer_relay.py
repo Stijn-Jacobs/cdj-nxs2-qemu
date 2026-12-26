@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The line between the drawn mixer and its panel stand-in: what the app sends
+becomes the controls frame, and only the main's own lamp frames come back."""
+
+import os
+import socket
+import sys
+
+import pytest
+
+EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if EMU not in sys.path:
+    sys.path.insert(0, EMU)
+
+from launcher import mixer_panel, mixer_relay  # noqa: E402
+
+PLAYER = "djm900nxs2"
+LAY = mixer_panel.layout(PLAYER)
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture
+def link():
+    ports = free_port(), free_port()
+    relay = mixer_relay.Relay(PLAYER, "mx1", *ports)
+    app, panel = (socket.create_connection(("127.0.0.1", p), timeout=5) for p in ports)
+    while not (relay.apps and relay.panels):
+        relay.step(1)
+    yield relay, app, panel
+    for s in (app, panel, *relay.apps, *relay.panels):
+        s.close()
+    for key in list(relay.sel.get_map().values()):
+        key.fileobj.close()
+    relay.sel.close()
+
+
+def frame(s, size):
+    data = b""
+    while len(data) < size:
+        data += s.recv(size - len(data))
+    return data
+
+
+def test_a_word_a_switch_and_a_key_move_only_their_own_bits():
+    start = mixer_relay.initial(LAY)
+    assert len(start) == LAY["controls"] and start[96:98] == b"\xff\x03"
+    after = mixer_relay.moved(start, "p0x60:0x123:w10")
+    assert after[96:98] == b"\x23\x01" and after[:96] + after[98:] == start[:96] + start[98:]
+    assert mixer_relay.moved(start, "p0x05:64:f0xc0")[5] == start[5] | 64
+    held = mixer_relay.moved(start, "p0x03:0x08:hold")
+    assert held[3] == 8 and mixer_relay.moved(held, "p0x03:0x08:rel") == start
+    turned = mixer_relay.moved(start, "p0x4e:-3:add16")
+    assert turned[78:80] == b"\xfd\xff" and mixer_relay.moved(turned, "p0x4e:3:add16") == start
+
+
+def test_a_turn_of_an_encoder_reaches_the_main_once():
+    """TIME is a running count here, and in the frame the steps since the last one."""
+    panel = LAY["frames"][0]
+    steps = lambda now, before: int.from_bytes(mixer_panel.build(panel, now, before)[78:80], "little", signed=True)
+    start = mixer_relay.initial(LAY)
+    on = mixer_relay.moved(start, "p0x4e:2:add16")
+    back = mixer_relay.moved(on, "p0x4e:-5:add16")
+    assert [steps(start, start), steps(on, start), steps(on, on), steps(back, on), steps(back, back)] == [0, 2, 0, -5, 0]
+    assert int.from_bytes(mixer_panel.build(panel, on)[78:80], "little") == 0
+
+
+@pytest.mark.parametrize("line", ["", "p0x60", "e0x60:1:w8", "p0x69:1:w10", "p0x99:1:w8", "p0x05:0x400:w10", "p0x05:300:w8", "p0x05:-1:w8", "p0x69:1:add16",
+                                  "p0x05:1:boom"])
+def test_a_line_it_does_not_know_changes_nothing(line):
+    start = mixer_relay.initial(LAY)
+    assert mixer_relay.moved(start, line) == start
+
+
+def test_the_panel_gets_the_whole_frame_at_once_and_on_every_change(link):
+    relay, app, panel = link
+    assert frame(panel, LAY["controls"]) == mixer_relay.initial(LAY)
+    app.sendall(b"mx1 p0x68:0x000:w10\nmx2 p0x60:0:w10\nmx1 p0x60:0x")
+    relay.step(1)
+    got = frame(panel, LAY["controls"])
+    assert got[104:106] == b"\0\0" and got[96:98] == b"\xff\x03"
+    app.sendall(b"200:w10\n")
+    relay.step(1)
+    assert frame(panel, LAY["controls"])[96:98] == b"\x00\x02"
+
+
+def test_the_app_hears_the_mains_lamp_frames_and_nothing_before_one(link):
+    relay, app, panel = link
+    app.sendall(b"mx1 p0x60:0:w10\n")
+    relay.step(1)
+    app.settimeout(0.05)
+    with pytest.raises(TimeoutError):
+        app.recv(1)
+    app.settimeout(5)
+    lamps = bytes(range(LAY["lamps"]["size"]))
+    panel.sendall(lamps[:50])
+    relay.step(1)
+    assert relay.lamps is None
+    panel.sendall(lamps[50:])
+    relay.step(1)
+    assert app.makefile("rb").readline() == b"mx1 state pnl " + lamps.hex().encode() + b"\n"
+    panel.close()
+    relay.step(1)
+    assert relay.lamps is None          # a mixer that stopped is not repeated

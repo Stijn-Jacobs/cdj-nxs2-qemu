@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Execute the real DSP interpreter (hw/dj/common/, shared by the CDJ-850 and
+"""Execute the real DSP interpreter (hw/dj/dsp56300/, shared by the CDJ-850 and
 the CDJ-400) with synthetic instructions and stub I/O."""
 import os
 import shutil
@@ -432,8 +432,8 @@ def test_dsp_instruction_and_peripheral_paths(tmp_path):
     (tmp_path / "cdj_host_audio.h").write_text(AUDIO)
     (tmp_path / "qemu").mkdir()
     (tmp_path / "qemu/timer.h").write_text("")
-    core = ROOT / "hw/dj/common/dsp56300_core.c"
-    source = ROOT / "hw/dj/common/dsp56300.c"
+    core = ROOT / "hw/dj/dsp56300/dsp56300_core.c"
+    source = ROOT / "hw/dj/dsp56300/dsp56300.c"
     (tmp_path / "harness.c").write_text(HARNESS.replace("DSP_CORE", core.as_posix()).replace("DSP_SOURCE", source.as_posix()))
     exe = tmp_path / "dsp-test"
     subprocess.run([cc, "-std=gnu11", "-O1", "-DDSP_TEST_COMMON", "-I", str(tmp_path),

@@ -25,5 +25,8 @@ UhpiLink *uhpi_link_init(MemoryRegion *sysmem, const UhpiConfig *cfg,
                          Chardev *chr);
 /* The DSP's reset input, for the host pin that drives it. */
 qemu_irq uhpi_link_reset_pin(UhpiLink *s);
+/* The DSP's HINT output, active low, to the host pin it is wired to: high
+ * until the DSP is there and pulls it. */
+void uhpi_link_connect_hint(UhpiLink *s, qemu_irq pin);
 
 #endif

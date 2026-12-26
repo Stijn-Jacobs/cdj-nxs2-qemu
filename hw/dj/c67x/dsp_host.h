@@ -14,7 +14,7 @@
  */
 #ifndef CDJ2000_DSP_HOST_H
 #define CDJ2000_DSP_HOST_H
-#include "sh7763.h"
+#include "c67x.h"
 #include "qemu/timer.h"
 #include "qemu/thread.h"
 #include "c6x/c66x.h"

@@ -124,6 +124,18 @@ def test_a_player_with_a_counter_is_judged_on_it():
     assert out[0]["step"] == "playing" and out[0]["detail"].startswith("the counter did not run")
 
 
+def test_a_step_starts_from_where_a_blinking_playhead_was_last_drawn():
+    steps = [{"name": "lamp", "expect": ["lit:play"]}, {"name": "plays on", "expect": ["moves"]}]
+    d = Deck()
+
+    def look(keys, look=d.look):
+        o = look(keys)
+        return dict(o, x=-1) if keys else o     # not drawn in any look of the lamp's step
+    d.look = look
+    out = A.run_steps(steps, d.look, d.act, {"within_s": 20, "blink": True}, now=d.now, nap=d.nap)
+    assert [s["result"] for s in out] == ["pass"] * 2
+
+
 def test_an_app_that_cannot_act_fails_the_step_with_its_reason():
     d = Deck()
 

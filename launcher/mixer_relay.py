@@ -1,0 +1,164 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The line between the virtual deck app and a mixer's panel stand-in
+(mixer_panel.py), for a mixer whose main CPU runs without a player beside it.
+
+The app sends a line for each control that moves, as it does to a Linux
+player's panel port (midi/cdj_actions.py):
+
+    <tag> p<off>:<val>:<op>        e.g.  mx1 p0x60:0x3ff:w10
+
+`off` is a byte of the player's controls frame (players/<id>/mixer_panel.json).
+This keeps that frame, as the layout's `initial` sets it, and sends it whole to
+the panel stand-in when it connects and whenever it changes. Ops: w8 a byte,
+w10 a 10-bit little-endian word, add16 adds to a 16-bit one, f<mask> the bits of the mask, hold and rel set
+and clear bits.
+
+The lamp frames the main CPU sends its panel come back on the same link and go
+to the app as `<tag> state pnl <hex>`, repeated every second so that it knows
+the mixer is still there.
+
+  usage: mixer_relay.py <player> <tag> <app port> <panel port>
+"""
+import os
+import re
+import selectors
+import socket
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from launcher.mixer_panel import build, layout  # noqa: E402
+
+REPEAT_S = 1.0
+LINE = re.compile(r"p(0x[0-9a-f]+):(0x[0-9a-f]+|-?\d+):(w8|w10|add16|hold|rel|f0x[0-9a-f]+)")
+
+
+def initial(lay):
+    """The controls frame before anything is moved."""
+    size = lay["controls"]
+    return build({"size": size, "fill": lay.get("initial", [])}, bytes(size))
+
+
+def moved(controls, datagram):
+    """The controls frame after one line's `<field>:<val>:<op>`; one this does
+    not know, or past the frame's end, changes nothing."""
+    m = LINE.fullmatch(datagram)
+    if not m:
+        return controls
+    off, value, op = int(m[1], 16), int(m[2], 0), m[3]
+    out = bytearray(controls)
+    if off + (2 if op in ("w10", "add16") else 1) > len(out):
+        return controls
+    if op == "add16":
+        out[off:off + 2] = (int.from_bytes(out[off:off + 2], "little") + value & 0xFFFF).to_bytes(2, "little")
+        return bytes(out)
+    if not 0 <= value <= (0x3FF if op == "w10" else 0xFF):
+        return controls
+    if op == "w10":
+        out[off] = value & 0xFF
+        out[off + 1] = out[off + 1] & 0xFC | value >> 8
+    elif op == "w8":
+        out[off] = value
+    elif op == "hold":
+        out[off] |= value
+    elif op == "rel":
+        out[off] &= ~value & 0xFF
+    else:
+        mask = int(op[1:], 16) & 0xFF
+        out[off] = out[off] & ~mask & 0xFF | value & mask
+    return bytes(out)
+
+
+class Relay:
+    def __init__(self, player, tag, app_port, panel_port):
+        lay = layout(player)
+        self.tag = tag
+        self.controls = initial(lay)
+        self.lamp_size = lay["lamps"]["size"]
+        self.lamps = None               # the last whole lamp frame, while the panel is connected
+        self.repeat = 0.0
+        self.pending = {}               # each connection: what it sent short of a whole line or frame
+        self.sel = selectors.DefaultSelector()
+        self.apps, self.panels = set(), set()
+        for port, clients in ((app_port, self.apps), (panel_port, self.panels)):
+            server = socket.create_server(("127.0.0.1", port))
+            self.sel.register(server, selectors.EVENT_READ, clients)
+
+    def run(self):
+        while True:
+            self.step(REPEAT_S)
+
+    def step(self, timeout):
+        for key, _ in self.sel.select(timeout):
+            if key.data is not None:
+                self._accept(key.fileobj, key.data)
+            else:
+                self._read(key.fileobj)
+        if self.lamps and time.monotonic() >= self.repeat:
+            self._show()
+
+    def _accept(self, server, clients):
+        s, _ = server.accept()
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        clients.add(s)
+        self.pending[s] = b""
+        self.sel.register(s, selectors.EVENT_READ, None)
+        if clients is self.panels:
+            self._send(s, self.controls)
+        elif self.lamps:
+            self._show()
+
+    def _drop(self, s):
+        if self.pending.pop(s, None) is None:
+            return
+        self.sel.unregister(s)
+        self.apps.discard(s)
+        self.panels.discard(s)
+        s.close()
+        if not self.panels:
+            self.lamps = None
+
+    def _send(self, s, data):
+        try:
+            s.sendall(data)
+        except OSError:
+            self._drop(s)
+
+    def _read(self, s):
+        if s not in self.pending:
+            return                      # dropped earlier in this step
+        try:
+            data = s.recv(65536)
+        except OSError:
+            data = b""
+        if not data:
+            self._drop(s)
+            return
+        data = self.pending[s] + data
+        if s in self.panels:
+            whole = len(data) // self.lamp_size * self.lamp_size
+            self.pending[s] = data[whole:]
+            if whole:
+                self.lamps = data[whole - self.lamp_size:whole]
+                self._show()
+            return
+        *lines, self.pending[s] = data.split(b"\n")
+        controls = self.controls
+        for line in lines:
+            tag, _, datagram = line.decode("ascii", "replace").strip().partition(" ")
+            if tag == self.tag:
+                controls = moved(controls, datagram)
+        if controls != self.controls:
+            self.controls = controls
+            for panel in list(self.panels):
+                self._send(panel, controls)
+
+    def _show(self):
+        self.repeat = time.monotonic() + REPEAT_S
+        for app in list(self.apps):
+            self._send(app, b"%s state pnl %s\n" % (self.tag.encode(), self.lamps.hex().encode()))
+
+
+if __name__ == "__main__":
+    Relay(sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])).run()

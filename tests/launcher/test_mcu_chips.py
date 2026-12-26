@@ -197,7 +197,7 @@ def test_a_mixer_runner_is_told_its_programs_idle_loop_by_the_models_data(monkey
 
 def test_every_profile_reads_and_only_the_decks_with_mcus_have_rows():
     rows = {mid: model.load(mid).mcus for mid in model.list_models()}
-    assert {mid for mid, mcus in rows.items() if mcus} == {"opusquad", "xdjaz", "xdjrx3", "xdjxz"}
+    assert {mid for mid, mcus in rows.items() if mcus} == {"opusquad", "xdjaz", "xdjrx3", "xdjxz", "djm750mk2", "djm450"}
     assert all(row.chip.name in mcu_chips.CHIPS for mcus in rows.values() for row in mcus)
 
 

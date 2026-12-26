@@ -77,8 +77,9 @@ import struct
 import sys
 import time
 
-from link_probe import arp_reply, beat_fields, join_group, split_group, udp_frame
+from link_probe import beat_fields
 from score_link import MAGIC, parse
+from segment import arp_reply, join_group, split_group, udp_frame
 
 ANNOUNCE_PORT, BEAT_PORT, STATUS_PORT = 50000, 50001, 50002
 PORTMAP_PORT = 111

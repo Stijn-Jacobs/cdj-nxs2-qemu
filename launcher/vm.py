@@ -61,6 +61,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -263,6 +264,115 @@ def with_dlls(lay, env):
     return env
 
 
+class WavFile:
+    """A WAVE file QEMU's wav backend records into, written from here through a
+    pipe: QEMU would write it with its global lock held, and a busy disk would
+    stall the player as with the console log. QEMU truncates the file each time
+    it opens it, and so does this."""
+
+    def __init__(self, path):
+        self.path = path
+        open(path, "wb").close()        # a folder that is not there fails the start, as in QEMU
+        self.chunks = queue.SimpleQueue()
+        self.closing = False
+        if host.is_windows():
+            # Two instances, each with its reader: one is listening while the other is read.
+            self.option = r"\\.\pipe\cdj-wav-%d-%d" % (os.getpid(), id(self))
+            pipes = [self._instance(), self._instance()]
+        else:
+            self.option = os.path.join(tempfile.mkdtemp(prefix="cdj-wav-"), "pipe")
+            os.mkfifo(self.option)
+            pipes = [None]
+        self.writer = threading.Thread(target=self._write, daemon=True)
+        self.writer.start()
+        self.readers = [threading.Thread(target=self._read, args=(pipe,), daemon=True) for pipe in pipes]
+        for reader in self.readers:
+            reader.start()
+
+    def _instance(self):
+        import _winapi
+        # Type 0 is a pipe of bytes.
+        return _winapi.CreateNamedPipe(self.option, _winapi.PIPE_ACCESS_INBOUND, 0, 2, 65536, 65536, 0, _winapi.NULL)
+
+    def _opened(self, pipe):
+        """Waits for the next opening of the pipe and gives what comes through it."""
+        if pipe is None:
+            with open(self.option, "rb", buffering=0) as fifo:
+                yield from iter(lambda: fifo.read(65536), b"")
+            return
+        import _winapi
+        try:
+            try:
+                _winapi.ConnectNamedPipe(pipe)
+            except OSError as e:
+                if e.winerror != 232:   # ERROR_NO_DATA: opened and closed again already
+                    raise
+            while True:
+                yield _winapi.ReadFile(pipe, 65536)[0]
+        except OSError:                 # the other end closed
+            pass
+        finally:
+            _winapi.CloseHandle(pipe)
+
+    def _read(self, pipe):
+        while True:
+            new = True
+            for chunk in self._opened(pipe):
+                if chunk:
+                    if new:
+                        self.chunks.put(None)
+                        new = False
+                    self.chunks.put(chunk)
+            # An opening that brought nothing is close() ending the wait.
+            if new and self.closing:
+                return
+            if pipe is not None:
+                pipe = self._instance()
+
+    def _write(self):
+        f = None
+        for chunk in iter(self.chunks.get, b""):
+            try:
+                if chunk is None:
+                    if f:
+                        f.close()
+                    f = open(self.path, "wb", buffering=0)
+                elif f:
+                    f.write(chunk)
+            except OSError:             # a full disk, as for the console log
+                pass
+        if f:
+            f.close()
+
+    def close(self):
+        """Once QEMU has ended: the rest of what it recorded reaches the file."""
+        self.closing = True
+        end = time.monotonic() + 5
+        while any(r.is_alive() for r in self.readers) and time.monotonic() < end:
+            try:
+                open(self.option, "wb").close()
+            except OSError:             # every instance is between two openings
+                pass
+            time.sleep(0.02)
+        self.chunks.put(b"")
+        self.writer.join(30)
+        if not host.is_windows():
+            os.remove(self.option)
+            os.rmdir(os.path.dirname(self.option))
+
+
+def wav_files(argv):
+    """A WavFile for each file a wav sound device of the player's command `argv`
+    records into, with the device sent to its pipe."""
+    files = []
+    for i, arg in enumerate(argv):
+        match = re.match(r"(?:driver=)?wav,(?:.*?,)??path=([^,]+)", arg)
+        if match:
+            files.append(WavFile(match.group(1)))
+            argv[i] = arg[:match.start(1)] + files[-1].option + arg[match.end(1):]
+    return files
+
+
 def command(lay, m, env, net=False, link=""):
     """(argv, env) of the player's QEMU, with `net` its network card, or with
     `link` (ip:port) one on that Pro DJ Link segment. The guest initrd and the
@@ -441,11 +551,8 @@ def mcu_links(lay, m, qemu, env):
                     "-device", "virtserialport,chardev=%s,name=%s" % (chardev, row.name)] + extra[0]
         # icount=<shift>: an MCU whose firmware needs its own time to pass
         # by the instructions it runs, as on the chip, not by the host's clock.
-        # With pace= QEMU does the waiting itself (_start_mcus), so sleep=off.
-        paced = ",sleep=off" if mcu_chips.mark(row, "pace") else ""
-        icount = ["-icount", "shift=" + row.icount + paced] if row.icount else []
         mcus.append((row.name, [qemus[row.chip.name], "-M", mcu_chips.machine_option(row)] + CODE_CACHE
-                     + [row.chip.image_option, host.native(image_path), "-display", "none"] + icount
+                     + [row.chip.image_option, host.native(image_path), "-display", "none"] + mcu_chips.icount_args(row)
                      + ["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,reconnect-ms=200,nodelay=on" % (row.link, port)]
                      + extra[1]))
         mcus += extra[2]
@@ -523,13 +630,10 @@ def _start_mcus(lay, m, mcus, env):
     connect once the player's QEMU listens. Returns (name, process, log path)
     of each."""
     started = []
-    pace = {row.name: mcu_chips.mark(row, "pace") for row in m.mcus}
     for name, argv in mcus:
         path = os.path.join(lay.logs, "%s-%s.log" % (m.id, name))
         with open(path, "wb") as log:
-            own = mixer_dsp.runner_env(lay, m, env) if name == "mixer-dsp" else env
-            if pace.get(name):
-                own = dict(env, CDJ_RR_PACE_US=pace[name])
+            own = mixer_dsp.runner_env(lay, m, env) if name == "mixer-dsp" else mcu_chips.own_env(m.mcus, name, env)
             started.append((name, subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=own), path))
     if mcus:
         say("MCU firmware started: %s" % ", ".join(name for name, _argv in mcus))
@@ -695,6 +799,7 @@ def start(m, env, dry, bridge=None, app=(), net=False):
     say("the first boot takes a minute; close the window or press Ctrl-C to stop.")
     raise_priority(lay, env, m.id)
     console = console_log(lay, m, argv)
+    wavs = wav_files(argv)
     qemu = subprocess.Popen(argv, env=env)
     running = RunFile(pid_file(lay, m), str(qemu.pid))
     running_mcus = _start_mcus(lay, m, mcus, env)
@@ -727,6 +832,8 @@ def start(m, env, dry, bridge=None, app=(), net=False):
                 p.terminate()
         if share:
             share.close()
+        for wav in wavs:
+            wav.close()
         host.finish_wav(env.get("AUDIODEV"))
         host.finish_wav(env.get("HEADPHONES_AUDIODEV"))
         running.close()

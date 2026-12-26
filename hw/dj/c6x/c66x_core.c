@@ -129,7 +129,7 @@ static const struct { const char *name; uint16_t h; } hmap[] = {
     { "daddsp", H_DADDSP }, { "dsubsp", H_DSUBSP }, { "dmpysp", H_DMPYSP }, { "qmpysp", H_QMPYSP }, { "cmpysp", H_CMPYSP },
     { "mpyu2", H_MPYU2 }, { "land", H_LAND }, { "landn", H_LANDN }, { "lor", H_LOR },
     { "dinthsp", H_DINTHSP }, { "dinthspu", H_DINTHSPU }, { "dspint", H_DSPINT },
-    { "dsadd2", H_DSADD2 }, { "davgnr2", H_DAVGNR2 }, { "unpkh2", H_UNPKH2 },
+    { "dsadd2", H_DSADD2 }, { "davgnr2", H_DAVGNR2 }, { "unpkh2", H_UNPKH2 }, { "unpkhu2", H_UNPKHU2 },
     { "dshl2", H_DSHL2 }, { "dcmpgt2", H_DCMPGT2 }, { "dmpy2", H_DMPY2 },
     { "qsmpy32r1", H_QSMPY32R1 },
     { "shl2", H_SHL2 }, { "dpackl4", H_DPACKL4 }, { "dccmpyr1", H_DCCMPYR1 },

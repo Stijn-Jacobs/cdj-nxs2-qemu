@@ -652,6 +652,58 @@ def test_the_console_log_outlives_a_full_disk_and_a_player_that_never_came(tmp_p
     assert time.time() - t < 3 and not never.writer.is_alive()
 
 
+def test_a_wav_device_records_through_a_pipe(tmp_path):
+    master, phones = str(tmp_path / "master.wav"), str(tmp_path / "phones.wav")
+    argv = ["-audio", "driver=wav,path=%s,model=virtio" % master, "-audiodev", "wav,id=headphones,path=" + phones,
+            "-drive", "file=a.wav,format=raw"]
+    wavs = vm.wav_files(argv)
+    try:
+        assert [w.path for w in wavs] == [master, phones]
+        assert argv[1] == "driver=wav,path=%s,model=virtio" % wavs[0].option
+        assert argv[3] == "wav,id=headphones,path=" + wavs[1].option
+        assert argv[5] == "file=a.wav,format=raw"
+    finally:
+        for w in wavs:
+            w.close()
+
+
+def test_a_wav_file_never_holds_up_the_player(tmp_path, monkeypatch):
+    import threading
+    disk, write = threading.Event(), vm.WavFile._write
+    monkeypatch.setattr(vm.WavFile, "_write", lambda self: disk.wait(30) and write(self))
+    wav = vm.WavFile(str(tmp_path / "master.wav"))
+    sound = bytes(range(256)) * 16384
+    with open(wav.option, "wb", buffering=0) as player:
+        # The whole of it is taken while the disk takes nothing.
+        for at in range(0, len(sound), 4096):
+            player.write(sound[at:at + 4096])
+    assert (tmp_path / "master.wav").read_bytes() == b""
+    disk.set()
+    wav.close()
+    assert (tmp_path / "master.wav").read_bytes() == sound
+
+
+def test_a_wav_file_starts_again_at_each_opening(tmp_path):
+    wav = vm.WavFile(str(tmp_path / "master.wav"))
+    with open(wav.option, "wb", buffering=0) as player:
+        player.write(b"the recording before")
+    end = time.time() + 10
+    while not (tmp_path / "master.wav").stat().st_size and time.time() < end:
+        time.sleep(0.01)
+    time.sleep(0.2)
+    with open(wav.option, "wb", buffering=0) as player:
+        player.write(b"the next")
+    wav.close()
+    assert (tmp_path / "master.wav").read_bytes() == b"the next"
+
+
+def test_a_wav_file_no_player_opened_closes_at_once(tmp_path):
+    wav = vm.WavFile(str(tmp_path / "never.wav"))
+    t = time.time()
+    wav.close()
+    assert time.time() - t < 3 and not wav.writer.is_alive() and not any(r.is_alive() for r in wav.readers)
+
+
 def test_start_rebuilds_what_is_stale_for_the_players_arch(tmp_path, monkeypatch):
     from launcher import start
     lay = type("L", (), {"emu": EMU})()

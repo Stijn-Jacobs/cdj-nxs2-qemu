@@ -42,6 +42,7 @@
 #include "hw/timer/imx_gpt.h"
 #include "chardev/char.h"
 #include "chardev/char-fe.h"
+#include "exec/translation-block.h"
 #include "system/address-spaces.h"
 #include "system/reset.h"
 #include "system/system.h"
@@ -941,6 +942,8 @@ static void imxrt_init(MachineState *ms)
      * out of reset. */
     imxrt_boot(m, ms->kernel_filename);
     sysbus_realize(SYS_BUS_DEVICE(&m->armv7m), &error_fatal);
+    /* The deck MCUs' firmware makes some 150,000 register accesses a second. */
+    tcg_cflags_set(CPU(m->armv7m.cpu), CF_IO_ANYWHERE);
 
     m->dwt.hz = part->hz;
     memory_region_init_io(&m->dwt.mr, NULL, &dwt_ops, &m->dwt, "imxrt.dwt",

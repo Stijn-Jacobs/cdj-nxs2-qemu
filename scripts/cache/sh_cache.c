@@ -59,7 +59,7 @@
  * bus masters than the DMAC are not checked.
  *
  * Arguments: chip=<file> (required), out=<report> (default sh-cache.txt).
- * cache_run.sh and release_check --cache load it.
+ * release_check --cache loads it.
  */
 #include <glib.h>
 #include <inttypes.h>

@@ -495,13 +495,11 @@ static size_t record(aisboot *a, const uint8_t *p, size_t len)
 
 int aisboot_serve(aisboot *a, int timeout_ms)
 {
-    struct pollfd pfd = { .fd = a->fd, .events = POLLIN };
-    ssize_t n;
+    ssize_t n = sock_recv_within(a->fd, a->in + a->nin, IN_SIZE - a->nin, timeout_ms);
     size_t at = 0;
 
-    if (poll(&pfd, 1, timeout_ms) <= 0)
+    if (n == SOCK_NOTHING)
         return 0;
-    n = sock_recv(a->fd, a->in + a->nin, IN_SIZE - a->nin);
     if (n <= 0)
         return -1;
     a->nin += n;

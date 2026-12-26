@@ -145,13 +145,14 @@ def runner_env(lay, m, env):
 
 
 def board_dsps(m, folder, logs, env):
-    """For a player whose own board boots DSPs over AIS links (MODEL_DSPS): the
-    board's QEMU options, a socket on each DSP's boot wire and host port, and
+    """For a player whose own board boots its DSPs (MODEL_DSPS): the board's
+    QEMU options, a socket on each DSP's boot wire and host port, and
     a c6747run for each as (name, argv), on the ports after the player's link
     base; and with a players/<id>/mixer_panel.json the links of its panel and
     the mixer_panel.py on them, which takes the controls from
     CDJ_MIXER_CONTROLS, the port of who sends them, or leaves them as the
-    layout sets them. Without CDJ_MIXER_DSP_RUNNER the board runs with no DSP."""
+    layout sets them. With CDJ_MIXER_APP=<tag>:<port>, where the virtual deck
+    app sends its drawn controls, mixer_relay.py is who sends them. Without CDJ_MIXER_DSP_RUNNER the board runs with no DSP."""
     if not m.dsps:
         return [], []
     args, runners = [], []
@@ -168,21 +169,37 @@ def board_dsps(m, folder, logs, env):
     if os.path.isfile(runner):
         for row in m.dsps:
             link = LINKS["ais"]
-            argv = [runner, "-c", "1000000000000000", "-pollskip", link.port, wire(row.ais, "reconnect-ms=200"),
-                    "-aislog", host.native(os.path.join(logs, "%s-%s.ais.log" % (m.id, row.name))),
-                    link.image, host.native(os.path.join(folder, row.image))]
+            argv = [runner, "-c", "1000000000000000", "-pollskip"]
+            if row.ais:
+                argv += [link.port, wire(row.ais, "reconnect-ms=200"),
+                         "-aislog", host.native(os.path.join(logs, "%s-%s.ais.log" % (m.id, row.name))),
+                         link.image, host.native(os.path.join(folder, row.image))]
             if row.hpi:
                 argv += [LINKS["hpi"].port, wire(row.hpi, "reconnect-ms=200")]
+            if not row.ais:
+                argv += ["-hpiboot"]
+            if row.hpiid:
+                argv += ["-hpiid", row.hpiid]
             for key in DSP_NUMBERS:
                 if getattr(row, key):
                     argv += ["-" + key, getattr(row, key)]
+            horizon = env.get("CDJ_MIXER_DSP_HORIZON", m.mixer_dsp_horizon)
+            if horizon:
+                argv += ["-horizon", horizon]
             runners.append((row.name, argv))
     else:
         say("%s's DSPs need CDJ_MIXER_DSP_RUNNER, the path of a built c6747run" % m.title)
     if os.path.isfile(layout_path(m.id)):
-        ports = ["%s=%s" % (name, wire(name, "server=on,wait=off")) for name in sorted(endpoints(layout(m.id)))]
+        lay = layout(m.id)
+        pins = lay.get("pins", {})
+        ports = ["%s=%s" % (name, wire(pins.get(name, name), "server=on,wait=off")) for name in sorted(endpoints(lay)) + inputs(lay)]
         program = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mixer_panel.py")
-        runners.append(("panel", [sys.executable, program, m.id, env.get("CDJ_MIXER_CONTROLS", "0")] + ports))
+        controls = env.get("CDJ_MIXER_CONTROLS", "0")
+        if env.get("CDJ_MIXER_APP"):
+            controls = str(pick_tcp_port(port))
+            relay = os.path.join(os.path.dirname(program), "mixer_relay.py")
+            runners.append(("controls", [sys.executable, relay, m.id, *env["CDJ_MIXER_APP"].split(":"), controls]))
+        runners.append(("panel", [sys.executable, program, m.id, controls] + ports))
     return args, runners
 
 

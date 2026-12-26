@@ -1,9 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * Pioneer XDJ-XZ mixer MCU: a Renesas SH7269 (SH-2A, big-endian) running
- * MIXER.bin from a 2 MB serial NOR flash on RSPI0. Machine sh7269mixer.
+ * The mixer MCU of the XDJ-XZ and the DJM-750MK2 and DJM-450: a Renesas
+ * SH7269 (SH-2A, big-endian) running from a 2 MB serial NOR flash on RSPI0.
+ * Machine sh7269mixer; the addresses below are the XDJ-XZ's MIXER.bin's
+ * unless they name another player.
  *
- * -kernel is the flash image, MIXER.bin as the update carries it. The board
+ * -kernel (or main=) is the flash image: MIXER.bin as the XDJ-XZ's update
+ * carries it, the sections of a DJM's laid out as in its flash. The board
  * boots it as the chip does in serial-flash boot mode: the boot ROM copies
  * the start of the flash to the high-speed RAM at 0xFFF80000 and runs it.
  * That is the loader (its code and literals end at 0xFFF81C00): it reads
@@ -11,6 +14,16 @@
  * and copies the image's records over RSPI0. The flash stays on RSPI0, where
  * the firmware reads the D810's boot image (flash 0x180000) and its
  * settings at run time; writes change this run's copy only.
+ *
+ * A DJM-750MK2 has two of these chips, each a machine of its own: their
+ * registers have the same addresses, and nothing is shared but wires. Both
+ * run one loader, which reads PG0 for the program (high SH0, flash 0x90000;
+ * low SH1, 0x110000) and PG26 for the updaters (high). high=pg0 straps SH0.
+ * The wires between them are chardevs: scif7 to scif7 (SH0 clocks 100-byte
+ * frames), and PJ27 of each to PC5, IRQ0, of the other. Its DSP hangs on
+ * SH0's host port like the XDJ-XZ's, and is booted over it: the program waits
+ * for PC7 to go low (1C08926E), the DSP's boot ROM saying with HINT that it is
+ * ready (hint=pc7), before it reads the port.
  *
  * Memory: the 2.5 MB large on-chip RAM at 0x1C000000 (uncached mirror
  * 0x3C000000) and the high-speed RAM at 0xFFF80000. The image sets up no
@@ -30,15 +43,31 @@
  *           its reset pin there when there is no aisboot
  *   p<port><bit>  any port pin, one byte '0'/'1' per edge (pj13, pc5, ...)
  *
- * Inside: the two codecs on IIC3 channel 0 (0x9A, 0x22) and the USB hub on
- * channel 2 (0x58), as register banks the firmware writes and reads back.
+ * The audio ports (SSIF) are clocked from outside, by the frame rate fs=.
+ * The DJM-750MK2's programs set them up as slaves and feed them by DMA, with
+ * an interrupt at the end of each block (ssi_ini, SH0 0xFFF8E428, SH1
+ * 0xFFF8E4E0). Without fs=, as on the XDJ-XZ (0x1C01A76C), no clock runs
+ * and no block ends. Nothing is connected to them yet: silence comes in.
+ *
+ * Inside: the codecs on IIC3 channel 0 (iic0=, the XDJ-XZ's 0x9A and 0x22) and
+ * the USB hub on channel 2 (0x58), as register banks the firmware writes and
+ * reads back.
  */
 #include "sh7269.h"
 #include "chardev/char.h"
 #include "hw/i2c/i2c.h"
+#include "qemu/cutils.h"
 #include "qemu/host-utils.h"
 #include "uhpi_link.h"
 #include "xdjxz.h"
+
+#define TYPE_SH7269_MIXER   MACHINE_TYPE_NAME("sh7269mixer")
+OBJECT_DECLARE_SIMPLE_TYPE(Sh7269Mixer, SH7269_MIXER)
+
+struct Sh7269Mixer {
+    MachineState parent;
+    char *main, *high, *iic0, *hint, *fs;
+};
 
 #define MIXER_FLASH_SIZE    (2 * MiB)
 #define MIXER_LRAM_BASE     0x1C000000
@@ -76,17 +105,6 @@ static void mixer_ram(MemoryRegion *sysmem, const char *name, hwaddr base,
 
     memory_region_init_ram(r, NULL, name, size, &error_fatal);
     memory_region_add_subregion(sysmem, base, r);
-}
-
-/*
- * The SSIF is not modelled, so it never requests a transfer: the audio DMAs
- * (DMARS 0x21 SSI0 transmit, 0x2B SSI2 receive, 0x2F SSI3 transmit, armed
- * by ssi_ini 0x1C01A76C) stay armed and never end, where running them at
- * once would flood DEI2-4.
- */
-static uint32_t mixer_ssif_ready(void *opaque)
-{
-    return 0;
 }
 
 /*
@@ -164,12 +182,63 @@ static void player_link_init(Sh7269Scif *scif, Sh7269Port *port, Chardev *chr)
                         qemu_allocate_irq(player_link_ready, l, 0));
 }
 
+/* The board's straps: input pins it ties high. */
+static void mixer_straps(Sh7269Port *port, const char *pins)
+{
+    g_auto(GStrv) names = g_strsplit(pins ? pins : "", "+", -1);
+    unsigned i;
+
+    for (i = 0; names[i]; i++) {
+        int pin = sh7269_port_pin(names[i]);
+
+        if (pin < 0) {
+            error_report("sh7269mixer: high=%s names no pin p<port><bit>",
+                         names[i]);
+            exit(1);
+        }
+        sh7269_port_set_input(port, pin, true);
+    }
+}
+
+/* Register banks on an I2C bus, at 8-bit addresses as firmware has them. */
+static void mixer_i2c_regs(I2CBus *bus, const char *addrs)
+{
+    g_auto(GStrv) names = g_strsplit(addrs, "+", -1);
+    unsigned i;
+
+    for (i = 0; names[i] && strcmp(names[0], "none"); i++) {
+        uint64_t addr;
+
+        if (parse_uint_full(names[i], 16, &addr) || addr > 0xfe || addr & 1) {
+            error_report("sh7269mixer: iic0=%s is no list of 8-bit write "
+                         "addresses such as 0x9a+0x22", addrs);
+            exit(1);
+        }
+        i2c_slave_create_simple(bus, TYPE_CDJ_I2C_REGS, addr >> 1);
+    }
+}
+
+static uint32_t mixer_frame_rate(const char *fs)
+{
+    uint64_t hz = 0;
+
+    if (fs && (parse_uint_full(fs, 10, &hz) || hz > 192000)) {
+        error_report("sh7269mixer: fs=%s is no frame rate up to 192000",
+                     fs);
+        exit(1);
+    }
+    return hz;
+}
+
 static void mixer_init(MachineState *machine)
 {
+    Sh7269Mixer *m = SH7269_MIXER(machine);
+    const char *image = m->main ? m->main : machine->kernel_filename;
     MemoryRegion *sysmem = get_system_memory();
     MemoryRegion *lram = g_new(MemoryRegion, 1);
     MemoryRegion *lram_mirror = g_new(MemoryRegion, 1);
     Sh7269CmtOptions cmt = { .speed_pct = 100 };
+    Sh7269SsifClocks audio = { .outside_fs = mixer_frame_rate(m->fs) };
     SuperHCPU *cpu;
     Sh7269Dmac *dmac;
     Sh7269Rspi *rspi0;
@@ -181,15 +250,14 @@ static void mixer_init(MachineState *machine)
     uint8_t *flash;
     gsize len;
 
-    if (!machine->kernel_filename) {
-        error_report("sh7269mixer: give the flash image, MIXER.bin, with "
-                     "-kernel");
+    if (!image) {
+        error_report("sh7269mixer: give the flash image with -kernel or "
+                     "main=");
         exit(1);
     }
-    if (!g_file_get_contents(machine->kernel_filename, (gchar **)&flash,
-                             &len, NULL) || len > MIXER_FLASH_SIZE) {
+    if (!g_file_get_contents(image, (gchar **)&flash, &len, NULL) || len > MIXER_FLASH_SIZE) {
         error_report("sh7269mixer: cannot read '%s' as a flash image of at "
-                     "most 2 MB", machine->kernel_filename);
+                     "most 2 MB", image);
         exit(1);
     }
     flash = g_realloc(flash, MIXER_FLASH_SIZE);
@@ -208,23 +276,12 @@ static void mixer_init(MachineState *machine)
     mixer_ram(sysmem, "sh7269.hram", MIXER_HRAM_BASE, MIXER_HRAM_SIZE);
     /* The cache address and data arrays: no cache is modelled. */
     mixer_ram(sysmem, "sh7269.cache", 0xF0000000, 0x1000000);
-    /* SSIF0-5 at 0xFFFF0000: status storage. The firmware's waits on them
-     * are bounded (0x1C01AEC4). */
-    mixer_ram(sysmem, "sh7269.ssif", 0xFFFF0000, 0x4000);
 
     sh7269_intc_init(sysmem);
     sh7269_cmt_init(sysmem, &cmt);
     dmac = sh7269_dmac_init(sysmem, cpu, NULL);
     port = sh7269_port_init(sysmem, "ABCDEFGHJ");
-    {
-        static const uint8_t ssif_dmars[] = { 0x21, 0x2B, 0x2F };
-        Sh7269DmaPeer ssif = { mixer_ssif_ready, NULL };
-        unsigned i;
-
-        for (i = 0; i < ARRAY_SIZE(ssif_dmars); i++) {
-            sh7269_dmac_peer(dmac, ssif_dmars[i], &ssif);
-        }
-    }
+    sh7269_ssif_init(sysmem, dmac, &audio);
 
     rspi0 = sh7269_rspi_init(sysmem, 0xE800E000, 0, dmac);
     sh7269_spiflash_attach(rspi0, flash, MIXER_FLASH_SIZE, mixer_flash_id);
@@ -242,8 +299,7 @@ static void mixer_init(MachineState *machine)
     sh7269_adc_init(sysmem);
 
     iic = sh7269_iic3_init(sysmem, 0xFFFEE000, 0);
-    i2c_slave_create_simple(iic, TYPE_CDJ_I2C_REGS, 0x9A >> 1);
-    i2c_slave_create_simple(iic, TYPE_CDJ_I2C_REGS, 0x22 >> 1);
+    mixer_i2c_regs(iic, m->iic0);
     iic = sh7269_iic3_init(sysmem, 0xFFFEE800, 2);
     i2c_slave_create_simple(iic, TYPE_CDJ_I2C_REGS, 0x58 >> 1);
 
@@ -258,7 +314,18 @@ static void mixer_init(MachineState *machine)
         sh7269_port_connect(port, SH7269_PIN('F', 0),
                             uhpi_link_reset_pin(hpi));
     }
+    if (m->hint) {
+        int pin = sh7269_port_pin(m->hint);
+
+        if (pin < 0) {
+            error_report("sh7269mixer: hint=%s is no pin p<port><bit>",
+                         m->hint);
+            exit(1);
+        }
+        uhpi_link_connect_hint(hpi, sh7269_port_input(port, pin));
+    }
     sh7269_port_attach_chardevs(port);
+    mixer_straps(port, m->high);
 
     create_unimplemented_device("sh7269.cpg", 0xFFFE0000, 0x10000);
     create_unimplemented_device("sh7269.bsc", 0xFFFC0000, 0x2000);
@@ -272,14 +339,69 @@ static void mixer_init(MachineState *machine)
                 (size_t)len, MIXER_HRAM_BASE);
 }
 
-static void sh7269mixer_machine_init(MachineClass *mc)
+#define MIXER_STR_PROP(field) \
+static char *mixer_get_##field(Object *obj, Error **errp) \
+{ \
+    return g_strdup(SH7269_MIXER(obj)->field); \
+} \
+static void mixer_set_##field(Object *obj, const char *value, Error **errp) \
+{ \
+    g_free(SH7269_MIXER(obj)->field); \
+    SH7269_MIXER(obj)->field = g_strdup(value); \
+}
+
+MIXER_STR_PROP(main)
+MIXER_STR_PROP(high)
+MIXER_STR_PROP(iic0)
+MIXER_STR_PROP(hint)
+MIXER_STR_PROP(fs)
+
+static void mixer_instance_init(Object *obj)
 {
-    mc->desc = "Pioneer XDJ-XZ mixer MCU (Renesas SH7269 / SH-2A)";
+    SH7269_MIXER(obj)->iic0 = g_strdup("0x9a+0x22");
+}
+
+static void mixer_class_init(ObjectClass *oc, const void *data)
+{
+    MachineClass *mc = MACHINE_CLASS(oc);
+
+    mc->desc = "Pioneer mixer MCU (Renesas SH7269 / SH-2A)";
     mc->init = mixer_init;
     mc->default_cpu_type = TYPE_SH2A_CPU;
     mc->no_floppy = 1;
     mc->no_cdrom = 1;
     mc->no_parallel = 1;
+    object_class_property_add_str(oc, "main", mixer_get_main, mixer_set_main);
+    object_class_property_set_description(oc, "main",
+        "The flash image, in place of -kernel");
+    object_class_property_add_str(oc, "high", mixer_get_high, mixer_set_high);
+    object_class_property_set_description(oc, "high",
+        "Input pins the board ties high, p<port><bit> joined with +");
+    object_class_property_add_str(oc, "iic0", mixer_get_iic0, mixer_set_iic0);
+    object_class_property_set_description(oc, "iic0",
+        "8-bit write addresses of the chips on IIC channel 0, joined with +, "
+        "or none");
+    object_class_property_add_str(oc, "hint", mixer_get_hint, mixer_set_hint);
+    object_class_property_set_description(oc, "hint",
+        "The input pin the DSP's host interrupt HINT is wired to");
+    object_class_property_add_str(oc, "fs", mixer_get_fs,
+                                  mixer_set_fs);
+    object_class_property_set_description(oc, "fs",
+        "Frames a second the board clocks the audio ports at; without it "
+        "they stand still");
 }
 
-DEFINE_MACHINE("sh7269mixer", sh7269mixer_machine_init)
+static const TypeInfo mixer_machine_info = {
+    .name = TYPE_SH7269_MIXER,
+    .parent = TYPE_MACHINE,
+    .instance_size = sizeof(Sh7269Mixer),
+    .instance_init = mixer_instance_init,
+    .class_init = mixer_class_init,
+};
+
+static void mixer_machine_register(void)
+{
+    type_register_static(&mixer_machine_info);
+}
+
+type_init(mixer_machine_register)

@@ -2,9 +2,10 @@
 /*
  * C66x core internals shared by the core (c66x_*.c) and the compiled regions that
  * the block compiler (tools/dsp_jitgen.py) generates: the core struct and the
- * few constants a generated region reads. A region is built against this exact
- * header; C66X_JIT_ABI changes whenever the struct does, and the loader refuses
- * a region built for another ABI.
+ * few constants a generated region reads. C66X_JIT_ABI changes whenever a field
+ * a region reads moves, or means something else, and the loader refuses a region
+ * built for another ABI. A field no region reads goes at the end of the struct
+ * and leaves the number alone: the core alone allocates it.
  */
 #ifndef C66X_CORE_INT_H
 #define C66X_CORE_INT_H
@@ -120,6 +121,21 @@ typedef struct spl_state {
     uint8_t  kr_checked;     /* a compiled kernel was looked up for this loop */
     const struct c66x_jit_kernel *kregion;
 } spl_state;
+
+/* spl_state.loading. The last three are a nested loop's (SPRUFE8 7.9.6): its body
+ * starting again, the same once the outer loop's branch has landed and fetch is
+ * off, and its epilog. They are states of loading so that a plain loop, which
+ * asks only whether it loads, pays nothing for them. */
+enum { SPL_LOADED, SPL_LOADING, SPL_RELOADING, SPL_RELOADING_HELD, SPL_EPILOG };
+
+/* A predicated SPLOOP(D)'s reload. The invocation before it is still draining
+ * while the next one starts, each at its own offset. */
+typedef struct spl_reload {
+    uint8_t  tested;         /* the predicate was read for this invocation */
+    uint8_t  wait;           /* it held: the next SPMASKR reloads */
+    int      old_last;       /* the draining invocation's last_iter ... */
+    uint64_t old_t0;         /* ... and t0 */
+} spl_reload;
 
 /* A running kernel's instructions per body offset once every overlapping
  * iteration is past its first (k >= ceil(dynlen/ii)): what spl_buffer_insns
@@ -300,6 +316,7 @@ struct c66x_core {
     uint8_t *sync_host;
     const uint64_t *sync_due;
     uint8_t ram_hint[RAM_HINTS];    /* the mapping last found for a page, by page number */
+    spl_reload rl;                  /* the interpreter's own: no whole loop with a predicate is compiled */
 };
 
 /* ------------------------------------------------------------------------ */

@@ -21,6 +21,8 @@ import struct
 import sys
 import time
 
+from segment import join_group, split_group
+
 running = True
 
 
@@ -32,25 +34,14 @@ def stop(_signum, _frame):
 def main(argv):
     if len(argv) < 3:
         sys.exit(__doc__)
-    group, _, port = argv[1].partition(':')
-    port = int(port)
+    group, port = split_group(argv[1])
     out = argv[2]
     seconds = float(argv[3]) if len(argv) > 3 else 0.0
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    # macOS: the decks' QEMUs bind this port with SO_REUSEPORT (see
-    # patches/net_socket.c.patch), and BSD shares a port only when every
-    # socket on it sets that.
-    if sys.platform == 'darwin':
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-    sock.bind(('', port))
-    sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
-                    struct.pack('4s4s', socket.inet_aton(group),
-                                socket.inet_aton('0.0.0.0')))
+    sock = join_group(group, port)
     sock.settimeout(0.5)
 
     n = 0

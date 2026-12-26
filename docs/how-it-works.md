@@ -30,7 +30,7 @@ code in `hw/dj/common/`, and a player is a QEMU machine for its main CPU
 (and, where the display or DSP is a separate chip, more cores in the same
 process or a second one). Where QEMU had no core for a chip, this project
 carries one: the C66x DSP (`hw/dj/c6x/`), the Blackfin BF531 (`hw/dj/bfin/`),
-the M16C (`hw/dj/m16c/`) and the DSP56300 family (`hw/dj/common/`).
+the M16C (`hw/dj/m16c/`) and the DSP56300 family (`hw/dj/dsp56300/`).
 
 **Linux players** are a different shape. The player is an ordinary program on
 a Linux system, so it runs in a full-system virtual machine (`launcher/vm.py`,

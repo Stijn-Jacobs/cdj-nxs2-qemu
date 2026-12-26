@@ -32,6 +32,8 @@ import struct
 import sys
 import time
 
+from segment import checksum, join_group, share_port
+
 running = True
 
 # Locally administered and outside the decks' 02:00:00:00:00:0N range, or the
@@ -45,17 +47,6 @@ DISCOVER, OFFER, REQUEST, ACK = 1, 2, 3, 5
 def stop(_signum, _frame):
     global running
     running = False
-
-
-def checksum(data):
-    if len(data) % 2:
-        data += b'\0'
-    total = 0
-    for i in range(0, len(data), 2):
-        total += (data[i] << 8) | data[i + 1]
-    while total >> 16:
-        total = (total & 0xFFFF) + (total >> 16)
-    return (~total) & 0xFFFF
 
 
 def parse_dhcp(frame):
@@ -206,14 +197,9 @@ def main(argv):
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    # macOS: the decks' QEMUs bind this port with SO_REUSEPORT (see
-    # patches/net_socket.c.patch), and BSD shares a port only when every
-    # socket on it sets that.
-    if sys.platform == 'darwin':
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
     if tap:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        share_port(sock)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         # A TAP adapter's address only becomes bindable once QEMU has opened
         # the adapter, which happens after this server is started.
@@ -227,11 +213,7 @@ def main(argv):
                     raise
                 time.sleep(0.5)
     else:
-        sock.bind(('', port))
-        sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
-                        struct.pack('4s4s', socket.inet_aton(group),
-                                    socket.inet_aton('0.0.0.0')))
-        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
+        sock = join_group(group, port)
     sock.settimeout(0.5)
     dest = (group, port)
 

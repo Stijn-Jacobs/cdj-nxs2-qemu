@@ -10,6 +10,7 @@
 #define SHUT_RDWR SD_BOTH
 #else
 #include <arpa/inet.h>
+#include <errno.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
@@ -62,6 +63,25 @@ static inline ssize_t sock_recv_now(int fd, void *buf, size_t len)
 #else
     return recv(fd, buf, len, MSG_DONTWAIT);
 #endif
+}
+
+/* What arrives within timeout_ms, as recv() returns it; SOCK_NOTHING for
+ * nothing. The runner looks at its links after every step, and on macOS
+ * poll() gives up the processor even with nothing to wait for: half a DSP's
+ * speed and more. */
+#define SOCK_NOTHING (-2)
+static inline ssize_t sock_recv_within(int fd, void *buf, size_t len, int timeout_ms)
+{
+    struct pollfd p = { .fd = fd, .events = POLLIN };
+
+#ifndef _WIN32
+    if (!timeout_ms) {
+        ssize_t n = sock_recv_now(fd, buf, len);
+
+        return n < 0 && (errno == EAGAIN || errno == EINTR) ? SOCK_NOTHING : n;
+    }
+#endif
+    return poll(&p, 1, timeout_ms) > 0 ? sock_recv(fd, buf, len) : SOCK_NOTHING;
 }
 
 static inline ssize_t sock_send_now(int fd, const void *buf, size_t len)

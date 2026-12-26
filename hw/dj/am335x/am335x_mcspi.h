@@ -39,10 +39,6 @@ typedef struct Am335xMcspiChannel {
     bool waiting;           /* the slave has not answered the last word */
     unsigned bits;          /* width of the word in flight */
     bool tx_req;            /* a TX DMA request is out and not yet served */
-    bool rx_dma;            /* the word in flight was clocked with DMAR set: its
-                             * RX request stands even if the driver has since
-                             * cleared DMAR, which a real word beats to the RX
-                             * register but a slave's answer does not */
     Am335xMcspiPeer peer;
 } Am335xMcspiChannel;
 

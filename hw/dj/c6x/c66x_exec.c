@@ -201,6 +201,7 @@ static void take_branch(c66x_core *c, uint32_t target, xctx *x)
 }
 
 static void spl_start(c66x_core *c, const c66x_insn *in, xctx *x);
+static void spl_reload_start(c66x_core *c);
 
 static inline void do_load(c66x_core *c, const c66x_insn *in)
 {
@@ -1209,6 +1210,9 @@ void exec_insn(c66x_core *c, c66x_insn *in, xctx *x)
         W(1, ((uint64_t)o << 32) | e);
         return;
     }
+    case H_UNPKHU2:
+        W(LAST, ((uint64_t)((uint32_t)v[0] >> 16) << 32) | (uint16_t)v[0]);
+        return;
     case H_DSADD2: case H_DAVGNR2: case H_DCMPGT2: case H_DSHL2: case H_UNPKH2: case H_DMPY2: {
         uint64_t res = 0;
         for (int k = 0; k < 4; k++) {
@@ -1282,9 +1286,10 @@ void exec_insn(c66x_core *c, c66x_insn *in, xctx *x)
         return;
     case H_SPKERNEL: case H_SPMASK:
         return;           /* handled at packet level */
-    case H_SPKERNELR: case H_SPMASKR:
+    case H_SPMASKR: spl_reload_start(c); return;
+    case H_SPKERNELR:
         c->trap_pc = in->addr;
-        x->stop = C66X_STOP_UNDEF;   /* loop reload: not used by this image */
+        x->stop = C66X_STOP_UNDEF;   /* reload at the kernel's end: no image uses it */
         return;
     }
     c->trap_pc = in->addr;
@@ -1322,6 +1327,8 @@ static void spl_start(c66x_core *c, const c66x_insn *in, xctx *x)
     s->resumed = resumed;
     if (resumed && s->kind == H_SPLOOPD)
         s->kind = H_SPLOOP;
+    if (s->creg >= 0)
+        c->rl = (spl_reload){ .old_last = -1 };
     c->cr[CR_TSR] |= TSR_SPLX;
     c->st.sploops++;
     if (s->kind == H_SPLOOP) {
@@ -1349,6 +1356,13 @@ static void spl_schedule_resume(c66x_core *c, int delay)
     spl_state *s = &c->spl;
     if (s->loading)
         return;                         /* early exit: fetch was never disabled */
+    /* A nested loop's epilog and outer code overlap cycle by cycle as SPRUFE8
+     * figure 7-8 shows; a refill here would move the reload past the drain. */
+    if (spl_nested(s)) {
+        s->loading = SPL_EPILOG;
+        spl_nested_cycle(c);
+        return;
+    }
     int epilog = s->dynlen - s->ii;
     if (epilog < 0)
         epilog = 0;
@@ -1382,6 +1396,27 @@ static inline void spl_pos(c66x_core *c, uint64_t *k, uint32_t *off)
     *off = s->pos_off;
 }
 
+/* What a nested loop's buffer issues while it reloads or drains: what is left of
+ * the invocation before, then this one's iterations, its first included. */
+static __attribute__((noinline, cold)) unsigned spl_nested_insns(c66x_core *c, c66x_insn **out, uint32_t mask)
+{
+    spl_state *s = &c->spl;
+    const struct { uint64_t t0; int last; } part[2] = {
+        { c->rl.old_t0, c->rl.old_last }, { s->t0, s->last_iter },
+    };
+    unsigned n = 0;
+    for (unsigned p = 0; p < 2; p++) {
+        int64_t r = (int64_t)(c->cycle - part[p].t0);
+        for (int64_t k = r < s->dynlen ? 0 : (r - s->dynlen) / s->ii + 1; k <= part[p].last && k * s->ii <= r; k++) {
+            const spl_ent *e = &s->body[r - k * s->ii];
+            for (unsigned i = 0; i < e->n && n < MAX_PK; i++)
+                if (e->insn[i]->unit < 0 || !(mask & (1u << e->insn[i]->unit)))
+                    out[n++] = e->insn[i];
+        }
+    }
+    return n;
+}
+
 /* Instructions the loop buffer issues this cycle, iterations k >= 1. */
 unsigned spl_buffer_insns(c66x_core *c, c66x_insn **out, uint32_t mask)
 {
@@ -1390,7 +1425,12 @@ unsigned spl_buffer_insns(c66x_core *c, c66x_insn **out, uint32_t mask)
     if (!s->active || s->initial_term || c->cycle < s->t0)
         return 0;
     int64_t r = c->cycle - s->t0;
-    int loaded = s->loading ? (int)r : s->dynlen;
+    int loaded = s->dynlen;
+    if (s->loading) {
+        if (s->loading != SPL_LOADING)
+            return spl_nested_insns(c, out, mask);
+        loaded = (int)r;
+    }
     /* Only the iterations whose body offset falls in [0, loaded) this cycle;
      * a long SPLOOPW runs millions of iterations. */
     uint64_t kq;
@@ -1414,6 +1454,60 @@ unsigned spl_buffer_insns(c66x_core *c, c66x_insn **out, uint32_t mask)
     return n;
 }
 
+/* SPMASKR in the code after a nested loop: the body starts again on the next
+ * cycle, for RILC iterations (SPRUFE8 7.9.6.1 and 7.9.6.2). */
+static __attribute__((noinline, cold)) void spl_reload_start(c66x_core *c)
+{
+    spl_state *s = &c->spl;
+    if (!s->active || s->loading != SPL_EPILOG || !c->rl.wait)
+        return;                         /* only a mask here */
+    c->rl.old_t0 = s->t0;
+    c->rl.old_last = s->last_iter;
+    c->rl.wait = c->rl.tested = 0;
+    s->t0 = c->cycle + 1;
+    s->loading = SPL_RELOADING;
+    s->kind = H_SPLOOP;                 /* RILC needs none of SPLOOPD's three free cycles */
+    s->terminated = c->cr[CR_RILC] == 0;
+    s->last_iter = s->terminated ? -1 : 0;
+    s->drain_start = s->t0;
+    if (!s->terminated)
+        c->cr[CR_ILC] = c->cr[CR_RILC] - 1;
+}
+
+/* The end of a nested loop's cycle once its body is loaded. The reload is
+ * decided at the last kernel stage boundary, or the last loading one when the
+ * loop ended before it, by the predicate 4 cycles earlier. */
+__attribute__((noinline, cold)) void spl_nested_cycle(c66x_core *c)
+{
+    spl_state *s = &c->spl;
+    int64_t r = (int64_t)(c->cycle - s->t0);
+    if (s->loading != SPL_EPILOG) {
+        if (r + 1 < s->dynlen)
+            return;
+        s->resumed = 0;                 /* the outer code's SPMASKs mask again */
+        if (s->initial_term) {
+            s->initial_term = 0;        /* no iteration ran */
+            s->last_iter = -1;
+        }
+        s->loading = s->terminated ? SPL_EPILOG : SPL_LOADED;
+        if (!s->terminated)
+            return;
+    }
+    if (!c->rl.tested && (r + 1) % s->ii == 0) {
+        c->rl.tested = 1;
+        c->rl.wait = spl_cond_true(c, c->cycle - 4);
+    }
+    if (!c->rl.tested || r + 1 < (int64_t)s->last_iter * s->ii + s->dynlen)
+        return;
+    if (!c->rl.wait) {
+        s->active = 0;
+        c->cr[CR_TSR] &= ~TSR_SPLX;
+    } else if (s->drain_start + s->fetch_delay > c->cycle + 1) {
+        /* fetch does not wait out a delay longer than the epilog (7.9.4) */
+        s->drain_start = c->cycle + 1 - s->fetch_delay;
+    }
+}
+
 /* End of a cycle: record the program-memory packet, then the stage boundary. */
 void spl_end_cycle(c66x_core *c, c66x_insn **pm, unsigned npm, uint32_t mask, int *pm_exec_mask)
 {
@@ -1422,7 +1516,7 @@ void spl_end_cycle(c66x_core *c, c66x_insn **pm, unsigned npm, uint32_t mask, in
         return;
     int64_t r = c->cycle - s->t0;
 
-    if (s->loading && r < 48) {
+    if (s->loading == SPL_LOADING && r < 48) {
         spl_ent *e = &s->body[r];
         e->n = 0;
         int kernel = 0, fstg = 0, fcyc = 0;
@@ -1435,13 +1529,13 @@ void spl_end_cycle(c66x_core *c, c66x_insn **pm, unsigned npm, uint32_t mask, in
             }
             if (in->handler == H_SPMASK || in->handler == H_BNOP || in->handler == H_NOP)
                 continue;
-            if (in->unit >= 0 && (mask & (1u << in->unit)))
+            if (in->unit >= 0 ? (mask >> in->unit) & 1 : in->handler == H_SPMASKR)
                 continue;
             if (e->n < 8)
                 e->insn[e->n++] = in;
         }
         if (kernel) {
-            s->loading = 0;
+            s->loading = spl_nested(s) ? SPL_RELOADING : SPL_LOADED;   /* spl_nested_cycle goes on */
             s->dynlen = r + 1;
             s->fetch_delay = fstg * s->ii + fcyc;
             s->kernel_cycle = c->cycle;

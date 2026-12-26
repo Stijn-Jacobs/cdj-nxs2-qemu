@@ -8,8 +8,13 @@
  * Setting ADST runs one scan over the channels: ADST clears, ADF sets and,
  * with ADIE, ADI (vector 223) is raised. The XDJ-XZ mixer starts a scan
  * from its scan path (0xFFF82900) and its ADI handler (0xFFF82934) reads
- * the eight results. The conversion takes a few microseconds on the chip;
- * here the results land 10 us after ADST. ADF is cleared by writing 0.
+ * the eight results. ADF is cleared by writing 0.
+ *
+ * How long a scan takes matters: the DJM-750MK2's handler starts the next one,
+ * so it is the rate of its interrupts. CKS (8:6), MDS (5:3) and CH (2:0) set
+ * it. The cycles a channel are the SH7264 manual's (24.3.2), which has the
+ * same register; counted in P1 clocks they give 4.6 us at that program's
+ * setting, by the converter's 4 us at the least. That clock is inferred.
  *
  * A pin's voltage is the last record on the chardev with id adc.<n> (AN<n>),
  * 2 bytes little-endian, 10-bit full scale; a pin without one reads 0.
@@ -22,6 +27,7 @@
 #define ADCSR_ADF           0x8000
 #define ADCSR_ADIE          0x4000
 #define ADCSR_ADST          0x2000
+#define ADC_CLOCK_HZ        (2 * SH7269_P0_HZ)
 
 typedef struct {
     CharFrontend chr;
@@ -53,6 +59,17 @@ static void adc_done(void *opaque)
     }
 }
 
+static int64_t adc_scan_ns(uint16_t adcsr)
+{
+    static const uint16_t cycles[8] = { 212, 276, 308, 340, 404, 548, 548, 548 };
+    unsigned channels = 1;
+
+    if (adcsr & 0x20) {         /* multi and scan: to channel CH, from 0 or 4 */
+        channels += adcsr & (adcsr & 8 ? 7 : 3);
+    }
+    return cycles[adcsr >> 6 & 7] * channels * 1000000000LL / ADC_CLOCK_HZ;
+}
+
 static uint64_t adc_read(void *opaque, hwaddr off, unsigned size)
 {
     Sh7269Adc *s = opaque;
@@ -75,7 +92,7 @@ static void adc_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
     }
     s->adcsr = (s->adcsr & val & ADCSR_ADF) | (val & ~ADCSR_ADF);
     if (s->adcsr & ADCSR_ADST && !timer_pending(s->done)) {
-        timer_mod(s->done, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 10000);
+        timer_mod(s->done, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + adc_scan_ns(s->adcsr));
     }
 }
 

@@ -2,7 +2,7 @@
 /*
  * The C674x UHPI as a host drives it, behind a TCP stream. The host's
  * half-word cycles arrive as 4-byte records ("hpi1"); this model keeps the
- * HPIC, HPIA and HPID behind them and moves 32-bit words to and from the
+ * HPIC, HPIAW, HPIAR and HPID behind them and moves 32-bit words to and from the
  * DSP's address space through the owner's callbacks, so a write to a
  * peripheral register is the owner's bus write, not a store into RAM.
  *
@@ -13,7 +13,9 @@
  *   type 2  burst  bytes 1-2 a count of half-words, then that many data16; writes
  *                  with HHWIL alternating from the one given
  *   type 3  sync   byte 3 a tag, answered by "S tag" once all before it is applied
- * HCNTL is 0 HPIC, 1 HPIA, 2 HPID with autoincrement, 3 HPID without.
+ * HCNTL is 0 HPIC, 1 HPIA, 2 HPID with autoincrement, 3 HPID without. Reads go by
+ * HPIAR and writes by HPIAW; they are one register, HPIA, until the host sets
+ * DUALHPIA (HPIC bit 9), and HPIASEL (bit 11) then says which one a HPIA cycle is.
  * The stream starts with the host's "HPI1", answered by "HPI1".
  *
  * Read-ahead (version 2). A host that wants it follows the hello with a pin
@@ -66,6 +68,7 @@
 #define UHPI_HPIAW 0x34
 #define UHPI_HPIAR 0x38
 #define UHPI_DSP_REGS 0x0C
+#define UHPI_HPIC_DSPINT 2
 
 typedef struct uhpi uhpi;
 
@@ -84,6 +87,10 @@ typedef struct uhpi_ops {
 
 /* The host's connection on fd; log, when not NULL, gets the transcript. */
 uhpi *uhpi_new(const uhpi_ops *ops, void *opaque, int fd, FILE *log);
+
+/* The DSP's boot ROM waits for the host: HINT is set at the hello and after
+ * each reset, as the C6747's ROM does (SPRABB1, 4.1), until the host clears it. */
+void uhpi_boot_rom(uhpi *h);
 
 /* Applies what the host has sent, waiting up to timeout_ms for the first of
  * it. Returns -1 once the host has hung up. */

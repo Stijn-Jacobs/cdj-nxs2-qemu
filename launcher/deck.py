@@ -25,9 +25,10 @@ import socket
 import subprocess
 import time
 
-from . import chain, dsp_module, host, mixer_dsp, model, mods, sites, snapshot
+from . import chain, dsp_module, host, mcu_chips, mixer_dsp, model, mods, sites, snapshot
 from .boot_deck import CODE_CACHE, _monsock, window_display
 from .chain import ifset, nonempty, say, warn_banner
+from .host import pick_tcp_port
 from .layout import Layout
 from .rig import DEFAULT_GROUP, default_audiodev
 
@@ -83,8 +84,9 @@ def main_qemu(lay, env, m):
         return os.path.join(m68k_build_tree(env), "qemu-system-m68k" + host.exe_suffix())
     if m.main_arch == "aarch64":
         # The tree ./build.sh vm makes, beside the SH emulators'.
-        build = env.get("QEMU_VM_BUILD") or ("/c/qemu-build-mingw-vm" if host.is_windows()
-                                             else os.path.join(host.home(), "qemu-build-vm"))
+        main = nonempty(env, "QEMU_BUILD", "/c/qemu-build-mingw" if host.is_windows()
+                        else os.path.join(host.home(), "qemu-build"))
+        build = nonempty(env, "QEMU_VM_BUILD", main + "-vm")
         return os.path.join(host.native(build), "qemu-system-aarch64" + host.exe_suffix())
     # The trees build_windows.sh and build.sh make.
     knob, win, unix = (("QEMU_EB_BUILD", "/c/qemu-build-mingw-eb", "qemu-build-eb") if m.main_is_eb
@@ -224,7 +226,7 @@ def command(lay, m, env, n=1, main=None, extra=()):
     sr_seed_slot = found.sr_seed_slot()
     if sr_seed_slot is not None:
         env["CDJ_SR_SEED_SLOT"] = sr_seed_slot
-    for name, value in found.main_idle().items():
+    for name, value in (found.main_idle() or mcu_chips.idle_env(m.main_idle)).items():
         env[name] = ifset(env, name, value)
     if m.has_dsp_module:
         env.update(dsp_env(lay, m, env, found))
@@ -285,6 +287,29 @@ def command(lay, m, env, n=1, main=None, extra=()):
     argv += list(extra)
     argv += shlex.split(env.get("MAIN_ARGS", ""))
     return argv, env
+
+
+def board_mcus(lay, m, env):
+    """The further microcontrollers of a player's board (MODEL_MCU), each the
+    machine of its chip in the QEMU that runs the board: the board's QEMU
+    options, a socket for each link and wire of theirs, and each one's command
+    as (name, argv). CDJ_MCU=0 leaves them out."""
+    args, runs = [], []
+    if env.get("CDJ_MCU") == "0":
+        return args, runs
+    port = host.port_base(env)
+    for row in m.mcus:
+        argv = [main_qemu(lay, env, m), "-M", mcu_chips.machine_option(row), *CODE_CACHE, row.chip.image_option,
+                host.native(os.path.join(model.extract_dir(lay, m), row.image.rsplit("/", 1)[-1])),
+                "-display", "none", "-monitor", "none"]
+        argv += mcu_chips.icount_args(row)
+        for near, far in ((row.name, row.link),) + row.wires:
+            port = pick_tcp_port(port)
+            args += ["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,server=on,wait=off,nodelay=on" % (near, port)]
+            argv += ["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,reconnect-ms=200,nodelay=on" % (far, port)]
+            port += 1
+        runs.append((row.name, argv))
+    return args, runs
 
 
 def point_dir(tmp, argv, env, media, point, left_out=()):
@@ -358,11 +383,14 @@ def start(m, env, dry, app_cmd=(), decks=1):
         # saved start would give every deck the first one's.
         env = dict(env, SNAPSHOT=env.get("SNAPSHOT") or "none")
     dsp_args, dsp_runners = mixer_dsp.board_dsps(m, model.extract_dir(lay, m), lay.logs, env)
-    runs = [command(lay, m, env, n, extra=dsp_args) for n in range(1, decks + 1)]
+    mcu_args, mcu_runs = board_mcus(lay, m, env)
+    dsp_runners = mcu_runs + dsp_runners
+    runs = [command(lay, m, env, n, extra=mcu_args + dsp_args) for n in range(1, decks + 1)]
     reach = plan_snapshot(lay, m, runs[0][0], runs[0][1])
     for n, (argv, deck_env) in enumerate(runs[1:], 2):
         plan_snapshot(lay, m, argv, deck_env, n)
-    say("%s: %s with the USB stick." % (m.title, "one window" if decks == 1 else "%d windows sharing one" % decks))
+    if m.has_stick:
+        say("%s: %s with the USB stick." % (m.title, "one window" if decks == 1 else "%d windows sharing one" % decks))
     if decks > 1 and runs[0][1].get("DJLINK") == "1" and not sites.find(lay, m).has("own_mac"):
         say("the firmware's own MAC was not found in this image, "
             "so two linked decks may not settle their device numbers.")
@@ -384,21 +412,23 @@ def start(m, env, dry, app_cmd=(), decks=1):
             say("%d older saved starts of the %s (other build, firmware or knobs) removed" % (gone, m.title))
     say("the first boot takes a minute; close the window or press Ctrl-C to stop.")
     dhcp = None
-    if env.get("DJLINK") == "1":
+    if env.get("DJLINK") == "1" and nonempty(env, "DJLINK_DHCP", "1") == "1":
         # The deck announces itself only once it holds a lease. One server
-        # answers every deck on the segment.
+        # answers every deck on the segment (DJLINK_DHCP=0: it runs already).
         with open(os.path.join(lay.tmp, "cdj-%s-dhcpd.log" % m.id), "wb") as log:
             dhcp = subprocess.Popen(host.python_argv() + [os.path.join(lay.scripts, "net", "dhcp_server.py"),
                                                           runs[0][1]["GROUP"]], stdout=log, stderr=subprocess.STDOUT)
     dsps = []
     for name, argv in dsp_runners:
         with open(os.path.join(lay.logs, "%s-%s.log" % (m.id, name)), "wb") as log:
-            dsps.append(subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=env))
+            dsps.append(subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT,
+                                         env=mcu_chips.own_env(m.mcus, name, env)))
     qemus = [subprocess.Popen(argv, env=deck_env) for argv, deck_env in runs]
     driver = subprocess.Popen(reach, env=runs[0][1]) if reach else None
     window = subprocess.Popen(app_cmd, env=runs[0][1]) if app_cmd else None
     try:
-        while any(q.poll() is None for q in qemus) and not (window and window.poll() is not None):
+        while (any(q.poll() is None for q in qemus) and not (window and window.poll() is not None)
+               and not chain.stop_requested()):
             time.sleep(0.5)
     except KeyboardInterrupt:
         pass

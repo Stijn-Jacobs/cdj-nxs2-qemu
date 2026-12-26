@@ -31,7 +31,7 @@ cdj_build_of() {
         m68k)    CDJ_TREE="${QEMU_M68K_BUILD:-$main-m68k}" CDJ_BIN="qemu-system-m68k$exe" ;;
         vm)      CDJ_TREE="${QEMU_VM_BUILD:-$main-vm}" CDJ_BIN="qemu-system-aarch64$exe" ;;
         runner)  CDJ_TREE="${C66X_JIT_LIBDIR:-$HOME/build/c6x}" CDJ_BIN="c6747run$exe"
-                 CDJ_SOURCES="hw/dj/c6x hw/dj/boards/cdj2000/dsp_edma3.c hw/dj/boards/cdj2000/dsp_edma3.h" ;;
+                 CDJ_SOURCES="hw/dj/c6x hw/dj/c67x/dsp_edma3.c hw/dj/c67x/dsp_edma3.h" ;;
     esac
 }
 

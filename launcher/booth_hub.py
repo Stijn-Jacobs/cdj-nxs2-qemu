@@ -208,6 +208,8 @@ def serve_deck(conn, bus, tones_taken):
                     raise ValueError("channel %d is a tone" % deck.channel)
                 bus.add(deck)
                 registered = True
+                # What launcher/booth_run.py takes for the player being up.
+                print("booth hub: deck %d connected" % deck.channel, file=sys.stderr, flush=True)
             bus.wake()
     except (OSError, ValueError) as e:
         print("booth hub: deck dropped: %s" % e, file=sys.stderr)
@@ -240,9 +242,10 @@ def read_out(dsp, writer, lanes, stats):
         pass
 
 
-def connect(port, wait):
+def connect(port, wait, stop):
+    """The DSP's socket, or None when the hub is to stop before it is there."""
     end = time.monotonic() + wait
-    while True:
+    while not stop.is_set():
         try:
             return socket.create_connection(("127.0.0.1", port))
         except OSError:
@@ -270,8 +273,11 @@ def run(args, stop):
     listener.bind((args.bind, args.listen))
     listener.listen(CHANNELS)
     listener.settimeout(0.2)
-    dsp = connect(args.dsp, args.wait)
+    dsp = connect(args.dsp, args.wait, stop)
+    if not dsp:
+        return 0
     dsp.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    print("booth hub: mixer connected", file=sys.stderr, flush=True)
     writer = None
     if args.wav:
         writer = wave.open(args.wav, "wb")

@@ -13,6 +13,9 @@ a 4-byte little-endian length, then the section. Section N is written to
 <outdir>/sec<N>_<name without punctuation>.bin, counting from the first
 section after the file's own header label.
 
+An update that is not scrambled (the DJM-750MK2's and DJM-450's) opens with a
+readable label and is carved as it is.
+
 usage: xor_sections.py <update> <outdir>
 """
 import collections
@@ -24,6 +27,8 @@ import sys
 # The bytes of the file the key is read from, and the longest period tried.
 BODY = 1 << 20
 MAX_PERIOD = 64
+
+LABEL = re.compile(rb"(?<=[\x20-\x7e]{16})Ver\.[0-9]{3,4}")
 
 
 def key_of(data):
@@ -42,6 +47,8 @@ def key_of(data):
 
 
 def decode(data):
+    if LABEL.match(data, 16):
+        return data
     period, key = key_of(data)
     plain = bytearray(b ^ key[i % period] ^ 0xFF for i, b in enumerate(data))
     for i in range(1, len(plain), 4):
@@ -51,7 +58,7 @@ def decode(data):
 
 def sections(plain):
     """[(name, version, bytes)] of the labelled sections after the header label."""
-    labels = [m.start() - 16 for m in re.finditer(rb"(?<=[\x20-\x7e]{16})Ver\.[0-9]{3,4}", plain)]
+    labels = [m.start() - 16 for m in LABEL.finditer(plain)]
     found = []
     for at in labels[1:]:
         name = plain[at:at + 16].decode("latin1").strip()

@@ -93,6 +93,8 @@ class Fence:
 
     def program(self, argv):
         words = re.findall(r'"[^"]*"|\S+', argv) if isinstance(argv, str) else [os.fsdecode(a) for a in argv]
+        if os.path.splitext(os.path.basename(words[0].strip('"')))[0].lower() == "cygpath":
+            return      # it only rewrites the name it is given
         for word in words:
             # A Windows path as bash has it, /c/..., is C:/... here.
             path = re.sub(r"^/(\w)/", r"\1:/", word.strip('"')) if host.is_windows() else word

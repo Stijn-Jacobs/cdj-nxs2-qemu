@@ -14,7 +14,7 @@
 # failed uploads six of its screens, kept for three days. The Linux players
 # (encrypted updates, a key of your own) are not checked here: run
 # scripts/dev/test/release_check.sh on a machine that has them
-# (docs/developing.md).
+# (docs/how-it-works.md).
 #
 # It needs a Linux package of the commit: run release.yml on it first (by
 # hand, or by publishing the release), or give its run's id below. A push to

@@ -19,8 +19,8 @@ DEFAULT = "cdj2000nxs2"
 # model whose display runs inside the MAIN emulator.
 DISPLAY_UPD_IMAGE = "display.upd"
 
-# Checked in this order, so a missing one is reported the same way cdj_model.sh
-# reports it: the first field a profile leaves out, not every one of them.
+# Checked in this order: what is reported is the first field a profile leaves
+# out, not every one of them.
 REQUIRED = {
     "sh": ("MODEL_TITLE", "MODEL_MAIN_MACHINE", "MODEL_EXTRACT", "MODEL_FW_VERSION",
            "MODEL_UPD", "MODEL_UPD_SHA256", "MODEL_MAIN_SECTION", "MODEL_MAIN_LZSS",
@@ -50,6 +50,11 @@ FEATURES = {
     "stick_folder": "a folder as the stick (MEDIA_MODE)",
     "prio": "the QEMU priority (PRIO)",
 }
+
+# What kind of machine a profile is, and the heading setup's menu gives it.
+KINDS = {"player": "Players", "all-in-one": "All-in-ones", "mixer": "Mixers"}
+# The channels of the largest mixer the booth's sound hub feeds (booth_hub.CHANNELS).
+MAX_CHANNELS = 4
 
 # A field starts at the beginning of a line; its value runs to the next one
 # (or the end of the file), which lets MODEL_EXPECTED hold several lines
@@ -102,23 +107,11 @@ def list_models():
     return sorted(ids, key=lambda m: (m != DEFAULT, -_released(m)))
 
 
-def series(title):
-    """The player's series: the title up to its first '-' (CDJ, XDJ, OPUS, DJS)."""
-    return title.split("-", 1)[0]
-
-
-def group_by_series(ids, titles):
-    """`ids` grouped into (series, [ids]) by series(title), each group and its
-    members kept in the order given, so the default player's series leads."""
-    groups = []
-    for model_id in ids:
-        key = series(titles[model_id])
-        members = next((m for head, m in groups if head == key), None)
-        if members is None:
-            groups.append((key, [model_id]))
-        else:
-            members.append(model_id)
-    return groups
+def group_by_kind(models):
+    """The ids of `models` as (heading, [ids]) in the order of KINDS, each group
+    in the order given; a kind none of them is has no group."""
+    groups = [(heading, [m.id for m in models if m.kind == kind]) for kind, heading in KINDS.items()]
+    return [(heading, ids) for heading, ids in groups if ids]
 
 
 def _family_values(name):
@@ -150,12 +143,16 @@ class Model:
         self.id = model_id
         self.title = values["MODEL_TITLE"]
         self.family = values.get("MODEL_FAMILY", "")
+        self.kind = values.get("MODEL_KIND") or "player"
+        self.channels = int(values.get("MODEL_CHANNELS") or 0)
+        self.host_threads = float(values.get("MODEL_HOST_THREADS") or 0)
         self.platform = values.get("MODEL_PLATFORM") or "sh"
         self.main_machine = values.get("MODEL_MAIN_MACHINE", "")
         self.main_arch = values.get("MODEL_MAIN_ARCH") or "sh4"
         self.main_machine_opts = values.get("MODEL_MAIN_MACHINE_OPTS", "")
         self.main_ram = values.get("MODEL_MAIN_RAM", "")
         self.main_icount = values.get("MODEL_MAIN_ICOUNT", "")
+        self.main_idle = values.get("MODEL_MAIN_IDLE", "")
         self.main_cache = values.get("MODEL_MAIN_CACHE", "")
         self.has_stick = values.get("MODEL_STICK") != "no"
         self.main_boot = values.get("MODEL_MAIN_BOOT") or "kernel"
@@ -167,6 +164,7 @@ class Model:
         self.has_audio = values.get("MODEL_AUDIO") != "no"
         self.serials = int(values.get("MODEL_SERIALS") or 1)
         self.flash_size = values.get("MODEL_FLASH_SIZE", "")
+        self.flash_map = values.get("MODEL_FLASH_MAP", "").split()
         self.flash_flat_end = values.get("MODEL_FLASH_FLAT_END", "")
         self.container = values.get("MODEL_CONTAINER", "")
         self.boot_sha256 = values.get("MODEL_BOOT_SHA256", "")
@@ -260,6 +258,10 @@ class Model:
     @property
     def is_linux(self):
         return self.platform == "linux"
+
+    @property
+    def is_mixer(self):
+        return self.kind == "mixer"
 
     @property
     def has_settings_sector(self):
@@ -382,6 +384,16 @@ def load(model_id=None):
     for v in required:
         if not values.get(v):
             raise ModelError("model profile %s does not set %s" % (path, v))
+    kind = values.get("MODEL_KIND") or "player"
+    if kind not in KINDS:
+        raise ModelError("model profile %s: MODEL_KIND is '%s', not one of: %s" % (path, kind, " ".join(KINDS)))
+    channels = values.get("MODEL_CHANNELS", "")
+    if kind == "mixer" and channels not in [str(n) for n in range(1, MAX_CHANNELS + 1)]:
+        raise ModelError("model profile %s: a mixer's MODEL_CHANNELS is a number from 1 to %d, not '%s'"
+                         % (path, MAX_CHANNELS, channels))
+    threads = values.get("MODEL_HOST_THREADS", "")
+    if threads and not re.fullmatch(r"\d+(\.\d+)?", threads):
+        raise ModelError("model profile %s: MODEL_HOST_THREADS is '%s', not a number" % (path, threads))
     launch = values.get("MODEL_LAUNCH") or "rig"
     if launch not in (("vm",) if platform == "linux" else ("rig", "deck")):
         raise ModelError("model profile %s: MODEL_LAUNCH is '%s', not %s"

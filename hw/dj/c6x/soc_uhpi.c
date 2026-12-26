@@ -11,6 +11,11 @@
 #define HPIC_DSPINT (1u << 1)
 #define HPIC_HINT   (1u << 2)
 #define HPIC_HRDY   (1u << 3)
+/* The host's own: two address registers instead of one, and which of them a
+ * HPIA cycle means (set: HPIAR, for reads; clear: HPIAW, for writes). */
+#define HPIC_DUALHPIA (1u << 9)
+#define HPIC_HPIASEL  (1u << 11)
+#define HPIC_HOST_BITS (HPIC_DUALHPIA | HPIC_HPIASEL)
 
 /* What the host reads of the HPIC: bits 6 and 3 are fixed, HWOB is also in
  * HWOBSTAT (bit 8), HRDY is always set. */
@@ -34,11 +39,12 @@ struct uhpi {
     void *opaque;
     int fd, hello;
     FILE *log;
-    uint32_t hpic, hpia, data;
+    uint32_t hpic, hpiaw, hpiar, data;
     int fetched;                /* data holds the word a read cycle began */
     int readahead;              /* the host asked for version 2 */
     uint8_t ra_tag;             /* the read the host was last offered words after */
     uint32_t ra_next;           /* and the address after its word */
+    int boot_rom;               /* HINT says the boot ROM waits for the host */
     uint16_t host_hpic;         /* what the host was last told */
     int hint_level;             /* the pin as the host was last told, -1 for never */
     uint8_t *in;
@@ -94,11 +100,23 @@ static void send_bytes(uhpi *h, const uint8_t *rec)
 
 static void send_record(uhpi *h, uint8_t tag, uint8_t a, uint16_t data);
 
-/* The words after the one a read of tag has just returned (HPIA is already past
+/* Moves one address register, and with it the other one while the host has
+ * them as a single HPIA. */
+static void set_hpia(uhpi *h, int read, uint32_t addr)
+{
+    int dual = h->hpic & HPIC_DUALHPIA;
+
+    if (read || !dual)
+        h->hpiar = addr;
+    if (!read || !dual)
+        h->hpiaw = addr;
+}
+
+/* The words after the one a read of tag has just returned (HPIAR is already past
  * it), in the order the host's next reads give them. */
 static void offer_readahead(uhpi *h, uint8_t tag)
 {
-    uint32_t word = (h->hpia - 4) & ~3u;
+    uint32_t word = (h->hpiar - 4) & ~3u;
     unsigned n = ((word | (READAHEAD_BLOCK - 1)) - word) / 4;
     uint8_t buf[4 * (1 + 2 * 63)];
     uint8_t *p = buf;
@@ -135,7 +153,7 @@ static void send_record(uhpi *h, uint8_t tag, uint8_t a, uint16_t data)
 static uint16_t hpic_for_host(const uhpi *h)
 {
     return HPIC_HOST_FIXED | (h->hpic & HPIC_HWOB ? 0x101 : 0) |
-           (h->hpic & (HPIC_DSPINT | HPIC_HINT));
+           (h->hpic & (HPIC_DSPINT | HPIC_HINT | HPIC_HOST_BITS));
 }
 
 /* Tells the host what changed in the HPIC, and of HINT as a pin. */
@@ -160,7 +178,7 @@ static void verify_word(uhpi *h, uint32_t addr, uint32_t val);
 
 static void word_write(uhpi *h, unsigned hcntl)
 {
-    uint32_t addr = h->hpia & ~3u;
+    uint32_t addr = h->hpiaw & ~3u;
 
     if (h->script)
         verify_word(h, addr, h->data);
@@ -176,6 +194,9 @@ static uint16_t cycle(uhpi *h, unsigned hcntl, unsigned hhwil, int read,
 {
     int ms = hhwil == (h->hpic & HPIC_HWOB);
     unsigned shift = ms ? 16 : 0;
+    /* the address register this cycle is about */
+    int rd = hcntl == HCNTL_HPIA && h->hpic & HPIC_DUALHPIA ? !!(h->hpic & HPIC_HPIASEL) : read;
+    uint32_t hpia = rd ? h->hpiar : h->hpiaw;
     uint16_t out = 0;
 
     switch (hcntl) {
@@ -183,7 +204,7 @@ static uint16_t cycle(uhpi *h, unsigned hcntl, unsigned hhwil, int read,
         if (read)
             return hpic_for_host(h);
         uhpi_log(h, "hpic w %04x", data);
-        h->hpic = (h->hpic & ~HPIC_HWOB) | (data & HPIC_HWOB);
+        h->hpic = (h->hpic & ~(HPIC_HWOB | HPIC_HOST_BITS)) | (data & (HPIC_HWOB | HPIC_HOST_BITS));
         h->hpic &= ~(data & HPIC_HINT);
         if (data & HPIC_DSPINT) {
             int rising = !(h->hpic & HPIC_DSPINT);
@@ -199,17 +220,18 @@ static uint16_t cycle(uhpi *h, unsigned hcntl, unsigned hhwil, int read,
         return 0;
     case HCNTL_HPIA:
         if (read)
-            return h->hpia >> shift;
-        h->hpia = (h->hpia & ~(0xFFFFu << shift)) | (uint32_t)data << shift;
+            return hpia >> shift;
+        hpia = (hpia & ~(0xFFFFu << shift)) | (uint32_t)data << shift;
+        set_hpia(h, rd, hpia);
         if (hhwil)
-            uhpi_log(h, "hpia w %08x", h->hpia);
+            uhpi_log(h, "hpia w %08x", hpia);
         return 0;
     default:
         break;
     }
     if (read) {
         if (!hhwil || !h->fetched) {
-            h->data = h->ops.read(h->opaque, h->hpia & ~3u);
+            h->data = h->ops.read(h->opaque, hpia & ~3u);
             h->fetched = 1;
         }
         out = h->data >> shift;
@@ -219,21 +241,43 @@ static uint16_t cycle(uhpi *h, unsigned hcntl, unsigned hhwil, int read,
     if (hhwil) {
         if (read)
             uhpi_log(h, "hpid%s r %08x %08x", hcntl == HCNTL_HPID_INC ? "+" : "",
-                     h->hpia & ~3u, h->data);
+                     hpia & ~3u, h->data);
         else
             word_write(h, hcntl);
         h->fetched = 0;
         if (hcntl == HCNTL_HPID_INC)
-            h->hpia += 4;
+            set_hpia(h, read, hpia + 4);
     }
     return out;
+}
+
+static void boot_ready(uhpi *h)
+{
+    if (h->boot_rom && h->hello) {
+        h->hpic |= HPIC_HINT;
+        push_hpic(h);
+    }
+}
+
+void uhpi_boot_rom(uhpi *h)
+{
+    h->boot_rom = 1;
+    boot_ready(h);
 }
 
 static void pin(uhpi *h, unsigned id, unsigned level)
 {
     uhpi_log(h, "pin %u %u", id, level);
-    if (id == HOST_PIN_RESET)
+    if (id == HOST_PIN_RESET) {
         h->ops.reset(h->opaque, level);
+        /* the reset clears HINT; the ROM sets it when it has started */
+        if (!level) {
+            h->hpic &= ~HPIC_HINT;
+            push_hpic(h);
+        } else {
+            boot_ready(h);
+        }
+    }
 }
 
 /* One record from the front of the input; returns its length, 0 when only
@@ -261,7 +305,7 @@ static size_t record(uhpi *h, const uint8_t *p, size_t avail)
         } else if (p[1] == PIN_SETTLE) {
             /* the host served p[3] words itself after the read of tag p[2] */
             if (h->readahead && h->ra_next && p[2] == h->ra_tag) {
-                h->hpia = h->ra_next + 4 * p[3];
+                set_hpia(h, 1, h->ra_next + 4 * p[3]);
                 h->ra_next = 0;
                 uhpi_log(h, "readahead served %u", p[3]);
             }
@@ -298,6 +342,7 @@ static int apply(uhpi *h)
         h->host_hpic = hpic_for_host(h);
         send_record(h, 'C', 0, h->host_hpic);
         uhpi_log(h, "hello");
+        boot_ready(h);
         at = 4;
     }
     for (size_t len; at < h->nin && (len = record(h, h->in + at, h->nin - at)); )
@@ -309,12 +354,10 @@ static int apply(uhpi *h)
 
 int uhpi_serve(uhpi *h, int timeout_ms)
 {
-    struct pollfd pfd = { .fd = h->fd, .events = POLLIN };
-    ssize_t n;
+    ssize_t n = sock_recv_within(h->fd, h->in + h->nin, IN_SIZE - h->nin, timeout_ms);
 
-    if (poll(&pfd, 1, timeout_ms) <= 0)
+    if (n == SOCK_NOTHING)
         return 0;
-    n = sock_recv(h->fd, h->in + h->nin, IN_SIZE - h->nin);
     if (n <= 0)
         return -1;
     if (h->ops.arrived)
@@ -340,7 +383,7 @@ int uhpi_feed(uhpi *h, const uint8_t *bytes, size_t n)
 
 uint32_t uhpi_dsp_read(uhpi *h, uint32_t off)
 {
-    return off == UHPI_HPIC ? h->hpic | HPIC_HRDY : h->hpia;
+    return off == UHPI_HPIC ? h->hpic | HPIC_HRDY : off == UHPI_HPIAR ? h->hpiar : h->hpiaw;
 }
 
 /* The DSP's own HPIC: a 1 in DSPINT clears it, a 1 in HINT sets it. */

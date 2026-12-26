@@ -67,7 +67,7 @@ def test_fresh_setup_asks_and_enter_keeps_the_nxs2(tmp_path, monkeypatch, capsys
     s.choose_model()
     assert s.model.id == "cdj2000nxs2" and s.c["CDJ_MODEL"] == "cdj2000nxs2"
     out = capsys.readouterr()
-    assert all(m in out.out for m in model.list_models())
+    assert all(m in out.out for m in model.list_models() if model.load(m).listed or not model.load(m).is_mixer)
     assert "which player?" in out.err
 
 
@@ -78,20 +78,17 @@ def test_fresh_setup_takes_the_players_name(tmp_path, monkeypatch):
     assert s.model.id == "cdj2000" and s.c["CDJ_MODEL"] == "cdj2000"
 
 
-def test_the_player_menu_groups_by_series_and_takes_a_number(tmp_path, monkeypatch, capsys):
-    known = model.list_models()
-    titles = {m: model.load(m).title for m in known}
-    groups = model.group_by_series(known, titles)
+def test_the_player_menu_groups_by_kind_and_takes_a_number(tmp_path, monkeypatch, capsys):
+    groups = model.group_by_kind([m for m in map(model.load, model.list_models()) if not m.is_mixer])
     order = [mid for _, ids in groups for mid in ids]
     _answer(monkeypatch, "3\n")
     s = _setup(tmp_path, answers=True)
     s.choose_model()
     assert s.model.id == order[2]
     out = capsys.readouterr().out
-    heads = [h for h, _ in groups]
-    assert heads[0] == "CDJ"  # the default player's series leads
-    assert set(("CDJ", "XDJ", "OPUS")) <= set(heads)
-    assert out.index("CDJ") < out.index("XDJ")
+    assert [h for h, _ in groups] == ["Players", "All-in-ones"]
+    assert order[0] == model.DEFAULT
+    assert out.index("Players") < out.index("xdj1000mk2") < out.index("All-in-ones") < out.index("xdjrx3")
 
 
 def test_model_option_skips_the_question(tmp_path, monkeypatch, capsys):

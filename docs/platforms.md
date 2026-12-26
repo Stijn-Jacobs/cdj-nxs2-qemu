@@ -14,6 +14,7 @@ firmware numbers.
 | [MCF5249](#mcf5249-family) | Freescale ColdFire MCF5249 (m68k) | CDJ-400 | `deck` |
 | [RK3399](#rk3399-family) | Rockchip RK3399 (arm64), Linux 4.4 | XDJ-AZ, CDJ-3000X, CDJ-3000, OPUS-QUAD; CDJ-1500X, OMNIS-DUO, both on an RK3566 | `vm` |
 | [AM335x](#am335x-family) | TI AM335x (Cortex-A8) | DJM-900NXS2 (a mixer; not listed yet) | `deck` |
+| [SH7269](#sh7269-family) | Renesas SH7269 (SH-2A), two of them | DJM-750MK2, DJM-450 (mixers; not listed yet) | `deck` |
 | [i.MX6](#imx6-family) | NXP i.MX6 (32-bit ARM), Linux 3.0.35 | XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3, XDJ-XZ, DJS-1000, TORAIZ SP-16 | `vm` |
 
 How far each player runs is in the [status table](../README.md#supported-players).
@@ -29,6 +30,8 @@ between them:
 |---|---|
 | `hw/dj/common/` | the boot (DRAM, NOR flash, image, reset vector), the SH-4 interrupt controller, timers and DMAC, the board descriptor every machine fills in (`cdj_common.h`), the front-panel link and touch, the ATA and USB controllers (R8A66597 host and function), the Ethernet MAC behind Pro DJ Link, the authentication chip, host audio |
 | `hw/dj/c6x/` | the C66x DSP core and its JIT. It runs the NXS2's C6655 and, since their instruction sets are subsets of the C66x's, the C6727 and C6747 of the older players |
+| `hw/dj/c67x/` | the C6747 and C6727 around that core, as the older decks' MAIN starts them: host port, EDMA3 or dMAX, sound out |
+| `hw/dj/dsp56300/` | the DSP56300 core with its x86_64 JIT, the DSP56371 of the CDJ-850, CDJ-350 and CDJ-400 |
 | `hw/dj/bfin/` | the Blackfin BF531 core, the display processor of the CDJ-2000 and CDJ-2000NXS |
 | `hw/dj/m16c/` | the M16C/63 core, the display micro of the CDJ-900 |
 | `patches/` | the changes to QEMU itself, among them an SH-2A CPU for the big-endian build |
@@ -74,7 +77,7 @@ the XDJ board, where MAIN draws the screen itself.
 | part | job | here |
 |---|---|---|
 | Renesas SH7724 (SH-4A) | MAIN, and the screen: it draws into the SoC's LCD controller | machines `xdj1000mk2`, `xdj700`, `xdj1000`, `cdj900nxs`, `hw/dj/boards/xdj1000/`, which reuses the NXS2 board's SoC models |
-| C674x-class DSP (C6747; a D810K013 part on the XDJ-1000MK2) | the audio, booted and fed by MAIN through its host port | `boards/cdj2000/dsp_c6747.c` on the C66x core |
+| C674x-class DSP (C6747; a D810K013 part on the XDJ-1000MK2) | the audio, booted and fed by MAIN through its host port | `c67x/dsp_c6747.c` on the C66x core |
 | panel microcontroller | keys, jog and the resistive touch screen on the XDJs | `boards/xdj1000/board.c` over `common/cdj_pnl_link.c` |
 
 The update is one file of S-record sections. MAIN runs in place from flash at
@@ -101,7 +104,7 @@ addresses unchanged.
 | Renesas SH7763 (CDJ-2000, CDJ-2000NXS) or SH7764 (CDJ-900), SH-4A | MAIN | machines `cdj2000`, `cdj2000nxs` in `hw/dj/boards/cdj2000/`; `cdj900` in `hw/dj/boards/cdj900/` on the same board code |
 | Analog Devices Blackfin BF531 (CDJ-2000, CDJ-2000NXS) | display processor, running its own program (ThreadX) from the update's GUI section | `hw/dj/bfin/` core, `boards/cdj2000/display_bf531.c`, inside the MAIN process |
 | Renesas M16C/63 (CDJ-900) | display micro, sharing MAIN's panel serial link | `hw/dj/m16c/` core, `boards/cdj900/display_m16c.c`, inside the MAIN process |
-| TI C6727 (CDJ-2000, CDJ-900) or C6747 (CDJ-2000NXS) | DSP, booted by MAIN through its host port | `boards/cdj2000/dsp_c6727.c`, `dsp_c6747.c` on the C66x core |
+| TI C6727 (CDJ-2000, CDJ-900) or C6747 (CDJ-2000NXS) | DSP, booted by MAIN through its host port | `c67x/dsp_c6727.c`, `dsp_c6747.c` on the C66x core |
 | panel microcontroller (an M16C) | keys, jog, LEDs | `boards/cdj2000/panel.c` over `common/cdj_pnl_link.c` |
 
 The CDJ-2000 and CDJ-900 updates come as four files, one per section (GUI,
@@ -121,7 +124,7 @@ whatever MAIN tells the panel to show.
 | part | job | here |
 |---|---|---|
 | Renesas SH7263 (SH-2A, big-endian) | MAIN, booting through Pioneer's own bootloader in the NOR flash | machines `cdj850`, `cdj350` on `qemu-system-sh4eb`; `hw/dj/boards/cdj850/`, its device models in `xc/` |
-| Freescale DSP56371 | audio DSP, fed PCM over SSI | the core in `hw/dj/common/dsp56300*.c` (shared with the CDJ-400; an x86_64 JIT in `dsp56300_jit_x64.h`), `boards/cdj850/dsp56371.c` |
+| Freescale DSP56371 | audio DSP, fed PCM over SSI | the core in `hw/dj/dsp56300/dsp56300*.c` (shared with the CDJ-400; an x86_64 JIT in `dsp56300_jit_x64.h`), `boards/cdj850/dsp56371.c` |
 | panel CPU (IC1007 on the CDJ-850, IC501 on the CDJ-350) | keys, jog, faders, the DATA and JOG fluorescent displays | `boards/cdj850/xc/panel_peer.c`; the CDJ-350's own in `hw/dj/boards/cdj350/panel.c` |
 
 The update is the flash image itself, not S-record sections: setup lays it
@@ -144,7 +147,7 @@ fluorescent display from the 114-byte frame MAIN sends it.
 | part | job | here |
 |---|---|---|
 | Freescale MCF5249 (ColdFire V2) | MAIN, booting from its 2 MB NOR flash | machine `cdj400` on `qemu-system-m68k` (`./build.sh m68k`), the `m5249` CPU in `patches/`; `hw/dj/boards/cdj400/mcf5249.c` |
-| Freescale DSP56371 | audio DSP, booted and commanded over SHI from MAIN's QSPI | the shared core in `hw/dj/common/dsp56300*.c`, with an x86_64 JIT (`dsp56300_jit_x64.h`); the CDJ-400's wiring in `boards/cdj400/dsp_shi.c` |
+| Freescale DSP56371 | audio DSP, booted and commanded over SHI from MAIN's QSPI | the shared core in `hw/dj/dsp56300/dsp56300*.c`, with an x86_64 JIT (`dsp56300_jit_x64.h`); the CDJ-400's wiring in `boards/cdj400/dsp_shi.c` |
 | Xilinx XC3S50 FPGA | the panel link and the 44.1 kHz audio FIFO into the DSP | `boards/cdj400/fpga.c` |
 | TransDimension TD242LP | USB OTG: the USB-A stick (host) and the rear USB-B port (device) | `boards/cdj400/td242lp.c`, the device side through `hw/dj/common/usbf_host.c` |
 | panel CPU (IC1100) | keys, jog, tempo slider, the VFD and the lamps | the FPGA's panel link; the app draws the VFD from the frame (`players/cdj400/vfd.py`) |
@@ -166,11 +169,53 @@ C674x DSPs from the update over SPI with the AIS loader.
 
 | part | job | here |
 |---|---|---|
-| TI AM335x | main CPU | machine `cdj-djm900nxs2` on `qemu-system-aarch64` (`./build.sh vm`), `hw/dj/boards/djm900nxs2/` |
+| TI AM335x | main CPU | machine `cdj-djm900nxs2` on `qemu-system-aarch64` (`./build.sh vm`), `hw/dj/boards/djm900nxs2/`, the chip in `hw/dj/am335x/` |
 | two TI C674x DSPs | the mixing and the second (sub) DSP | one `c6747run` each, started from the profile's `MODEL_DSPS` rows |
+| panel MCU and fader board | knobs, keys, faders and lamps | `launcher/mixer_panel.py`, from `players/djm900nxs2/mixer_panel.json`; with `--app` the drawn mixer moves them, through `launcher/mixer_relay.py` |
 
 The update is scrambled with a repeating XOR; setup unscrambles it and carves
-its sections. The board has no window, stick or audio output yet.
+its sections. The main starts the first DSP over SPI and then trades a
+block with it over its host port each millisecond: the controls one way, the
+levels the other. The board has no window, stick or audio output yet.
+
+<a id="sh7269-family"></a>
+
+## SH7269 family
+
+The DJM-750MK2 and DJM-450 are mixers with two SH7269s, big-endian SH-2A, each
+running a NORTi program from one 2 MB serial flash. The chip and its machine
+are the XDJ-XZ mixer's.
+
+| part | does | here |
+|---|---|---|
+| SH7269 "SH0" | panel, screen, effects; boots the DSP | machine `sh7269mixer` on `qemu-system-sh4eb` (`./build.sh display`), `hw/dj/boards/xdjxz/mixer.c` |
+| SH7269 "SH1" | the USB sound device | the same machine in a second QEMU, a row of `MODEL_MCU` |
+| TI C6747 type | the mix | `c6747run`, loaded by SH0 over its host port |
+| M16C | the panel | `launcher/mixer_panel.py`, from `players/<id>/mixer_panel.json`: its frames, the controls not mapped yet |
+
+Both chips run the flash's loader; pin PG0 tells it which program to take. The
+wires between the two QEMUs are sockets: SCIF7 to SCIF7, and PJ27 of each to
+PC5 (IRQ0) of the other. SH0 finishes its start only with all three others
+running: the DSP's word, a panel frame and SH1's answer. `models/djm750mk2.conf` lays out the flash.
+
+<a id="66ak2g-family"></a>
+
+## 66AK2G family
+
+The DJM-V5 is a mixer around one chip, a TI 66AK2G: a Cortex-A15 that runs a
+bare-metal NORTi application and a C66x DSP beside it. It starts from an 8 MB
+serial flash: the boot ROM loads a loader, which sets up the clocks and the
+DDR, unpacks the application and starts it.
+
+| part | job | here |
+|---|---|---|
+| Cortex-A15 | main CPU | machine `cdj-k2g` on `qemu-system-aarch64` (`./build.sh vm`), `hw/dj/k2g/` |
+| C66x | the mixing | not started yet |
+| panel MCU | knobs, keys, faders and lamps | not there; the application goes on without it after half a minute |
+
+The machine is the chip; what belongs to a board (where the update lies in
+the flash, which inputs are high) comes from the profile. This is a bring-up:
+the player is not listed, and setup does not open its update yet.
 
 <a id="linux-players"></a>
 

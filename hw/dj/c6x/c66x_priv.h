@@ -75,7 +75,7 @@ enum hid {
     H_CMPYSP,
     H_MPYU2, H_LAND, H_LANDN, H_LOR, H_DINTHSP, H_DINTHSPU, H_DSPINT, H_DSADD2,
     H_DAVGNR2, H_UNPKH2, H_DSHL2, H_DCMPGT2, H_DMPY2, H_QSMPY32R1,
-    H_SHL2, H_DPACKL4, H_DCCMPYR1, H_DINTSP, H_DINTSPU,
+    H_SHL2, H_DPACKL4, H_DCCMPYR1, H_DINTSP, H_DINTSPU, H_UNPKHU2,
     H_COUNT
 };
 
@@ -158,6 +158,7 @@ int fop_run(c66x_core *c, const c66x_insn *in, uint32_t next_pc);
 void exec_insn(c66x_core *c, c66x_insn *in, xctx *x);
 void run_late(c66x_core *c);
 unsigned spl_buffer_insns(c66x_core *c, c66x_insn **out, uint32_t mask);
+__attribute__((cold)) void spl_nested_cycle(c66x_core *c);
 void spl_end_cycle(c66x_core *c, c66x_insn **pm, unsigned npm, uint32_t mask, int *pm_exec_mask);
 
 /* c66x_step.c */
@@ -417,13 +418,27 @@ static inline void fop_exec(c66x_core *c, const c66x_insn *in, xctx *x)
         x->stop = r;
 }
 
+/* A predicate on SPLOOP(D) marks a nested loop: it asks for a reload. */
+static inline int spl_nested(const spl_state *s)
+{
+    return s->creg >= 0 && s->kind != H_SPLOOPW;
+}
+
+static inline int spl_epilog_fetches(const c66x_core *c)
+{
+    const spl_state *s = &c->spl;
+    return s->loading == SPL_EPILOG && c->rl.tested && c->cycle >= s->drain_start + s->fetch_delay;
+}
+
 static inline int spl_pm_enabled(c66x_core *c)
 {
     spl_state *s = &c->spl;
     if (c->cycle < c->pm_resume_at)
         return 0;
-    if (!s->active || s->loading)
+    if (!s->active)
         return 1;
+    if (s->loading)
+        return s->loading <= SPL_RELOADING || spl_epilog_fetches(c);
     if (s->abrupt)
         return 1;
     if (s->int_drain || !s->terminated)

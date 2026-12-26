@@ -5,6 +5,7 @@
 #include "cdj_auth_chip.h"
 #include "cdj_common.h"
 #include "cdj_gui_keys.h"
+#include "c67x.h"
 
 /* One source per interrupt event: sh_intc keeps one vector per source, so a
  * module's events are separate sources and its group shares their mask bit
@@ -36,14 +37,6 @@ extern struct intc_desc cdj_sh7763_intc;
 void cdj_sh7763_intc_init(MemoryRegion *sysmem, SuperHCPU *cpu);
 void cdj_sh7763_intc_report(void);
 
-/* The wires between the board's port latch and a DSP: MAIN drives a 2-bit
- * command, the DSP answers on a busy line. */
-typedef struct CdjDspWires {
-    void *opaque;
-    void (*command)(void *opaque, unsigned bits);
-    bool (*busy)(void *opaque);
-} CdjDspWires;
-
 /* The rear USB-B function chip (M66291GP) and its host relay. */
 void cdj2000_usbf_init(MemoryRegion *sysmem, qemu_irq irq);
 
@@ -57,22 +50,6 @@ void cdj2000_latch_watch(void (*fn)(unsigned off));
 /* A display processor that is not the BF531 answers on its own pin: latch
  * +0x48 reads level() in the bits of mask instead of the BF531's PF1. */
 void cdj2000_latch_answer_pin(bool (*level)(void), uint16_t mask);
-
-/* The CDJ-2000NXS's C6747-class DSP, behind its host port on MAIN's area 3;
- * returns its end of the latch wires. */
-const CdjDspWires *cdj_c6747_init(MemoryRegion *sysmem, hwaddr hpi_base);
-/* The clock of the DSP's Timer64P0 where the board's differs from the
- * CDJ-2000NXS's 16.9344 MHz. */
-void cdj_c6747_set_timer_clock(uint32_t hz);
-/* The DSP's SDRAM where the board's differs from 64 MiB: 32 MiB, shown
- * again above itself at 0xC2000000. Before cdj_c6747_init. */
-void cdj_c6747_set_sdram_size(uint32_t bytes);
-/* Called with every word MAIN reads ('R') or writes ('W') through the
- * C6747's host port data register, and the DSP address it went to. */
-typedef void CdjHpiWatch(char kind, uint32_t addr, uint32_t val);
-void cdj_c6747_watch_hpi(CdjHpiWatch *watch);
-/* The CDJ-2000's C6727, behind a full-address host port on area 3. */
-const CdjDspWires *cdj_c6727_init(MemoryRegion *sysmem, hwaddr hpi_base);
 
 typedef struct Cdj2000Display Cdj2000Display;
 

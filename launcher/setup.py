@@ -38,6 +38,10 @@ already there or the player does not need it:
                     made for it (see mods/<mod>/mod.conf), all defaults in
                     one answer or one at a time, saved alongside your setup
 
+A mixer has the first three steps and one of its own, the booth: which player
+is on each channel, the master and headphones outputs and a MIDI controller.
+./start.sh --booth then starts the mixer and its players.
+
 options:
   --dry-run              print what would happen; run and write nothing
   -y, --yes              never ask: take the defaults and the options below
@@ -65,6 +69,12 @@ options:
                          name (the players that mix in their own software)
   --controller none|<profile>|learn            a MIDI controller (learn: CDJ-2000NXS2)
   --relay-port <port>    the controller relay's TCP port (CDJ-2000NXS2)
+  --booth                only the booth: players on the channels of a mixer that is
+                         set up
+  --booth-mixer <id>     the booth's mixer, when more than one is set up
+  --ch1 <id>|none        the player on that channel; also --ch2, --ch3 and --ch4
+  --master default|<device>   the booth's master output, by the sound device's name;
+                         --headphones and --controller are the mixer's there
   --build-dir <dir>      where the QEMU build trees go
   -h, --help
 
@@ -75,13 +85,14 @@ and the music are yours, and they stay in extract/ on your machine.
 import glob
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import time
 
-from . import baken, chain, conf, deck, dsp_build, dsp_module, firmware, headphones, host, model, mods
+from . import baken, booth, chain, conf, deck, dsp_build, dsp_module, firmware, headphones, host, model, mods
 from . import prerequisites, pythons, qemudata, vm, zig
 from .console import Console, dropped_path, shown_log, stdin_is_tty
 from .layout import Layout, commands, program_command, shown_path
@@ -95,6 +106,9 @@ VALUE_OPTS = {"--model": ("model", "a player"), "--firmware": ("firmware", "a fi
               "--djlink": ("djlink", "on or off"), "--audio": ("audio", "on or off"),
               "--headphones": ("headphones", "a sound device or off"),
               "--controller": ("controller", "a name"), "--relay-port": ("relay", "a number"),
+              "--booth-mixer": ("booth_mixer", "a mixer"), "--master": ("master", "a sound device"),
+              "--ch1": ("ch1", "a player or none"), "--ch2": ("ch2", "a player or none"),
+              "--ch3": ("ch3", "a player or none"), "--ch4": ("ch4", "a player or none"),
               "--build-dir": ("build_dir", "a directory")}
 
 
@@ -104,9 +118,10 @@ ON_OFF = ("on", "1", "yes", "y", "off", "0", "no", "n")
 class Options:
     def __init__(self):
         self.dry = self.yes = self.skip_build = self.rebuild = self.skip_dsp = self.reconfigure = False
-        self.any_firmware = False
+        self.any_firmware = self.booth = False
         self.model = self.firmware = self.key = self.music = self.tracks = self.decks = self.name = self.djlink = ""
         self.audio = self.headphones = self.controller = self.relay = self.build_dir = ""
+        self.booth_mixer = self.master = self.ch1 = self.ch2 = self.ch3 = self.ch4 = ""
 
 
 def parse_args(argv):
@@ -128,6 +143,8 @@ def parse_args(argv):
             o.skip_dsp = True
         elif a == "--any-firmware":
             o.any_firmware = True
+        elif a == "--booth":
+            o.booth = True
         elif a in VALUE_OPTS:
             attr, what = VALUE_OPTS[a]
             if i + 1 >= len(argv) or not argv[i + 1]:
@@ -226,15 +243,14 @@ class Setup:
         if self.platform == host.UNKNOWN:
             con.die("only Windows (MSYS2), Linux and macOS are supported.")
 
+        if o.booth:
+            return self.booth_alone()
         self.choose_model()
+        steps = self.steps()
+        con.steps = len(steps)
         try:
-            self.step_prerequisites()
-            self.step_build()
-            self.step_firmware()
-            self.step_usb()
-            self.step_dsp()
-            self.step_config()
-            self.step_mods()
+            for step in steps:
+                step()
         except SystemExit as e:
             if e.code and not o.dry:
                 con.fail("the %s is not set up yet: ./setup.sh --model %s again, once that is fixed, finishes it"
@@ -242,11 +258,22 @@ class Setup:
             raise
         return self.summary()
 
+    def steps(self):
+        """The player's steps. A mixer has no stick and no mods, and those are
+        not counted either."""
+        if not self.model.is_mixer:
+            return [self.step_prerequisites, self.step_build, self.step_firmware, self.step_usb, self.step_dsp,
+                    self.step_config, self.step_mods]
+        dsp = [self.step_dsp] if self.model.builds_dsp_module or self.builds_mixer_module() else []
+        return [self.step_prerequisites, self.step_build, self.step_firmware] + dsp + [self.step_booth]
+
     def choose_model(self):
         """The player this setup is for: --model, else asked (Enter keeps the
         one in cdj.conf, or the CDJ-2000NXS2). A run that cannot ask keeps it."""
         con, o, c = self.con, self.o, self.c
-        known = model.list_models()
+        # A mixer is offered once it makes sound; a dry run shows it before.
+        known = [m for m in map(model.load, model.list_models()) if m.listed or o.dry or not m.is_mixer]
+        mixers = any(m.is_mixer for m in known)
         stored = c["CDJ_MODEL"] or model.DEFAULT
         wanted = o.model
         try:
@@ -255,13 +282,18 @@ class Setup:
                 fresh = not os.path.isfile(self.lay.conf)
                 if con.interactive and (fresh or o.reconfigure or con.ask_yn(
                         "player: %s. choose a different one?" % model.load(stored).title, "n")):
-                    titles = {m: model.load(m).title for m in known}
-                    wanted = con.choose("which player?", stored,
-                                        groups=model.group_by_series(known, titles), labels=titles,
+                    titles = {m.id: m.title for m in known}
+                    wanted = con.choose("which player or mixer?" if mixers else "which player?", stored,
+                                        groups=model.group_by_kind(known), labels=titles,
                                         aliases={t.lower(): m for m, t in titles.items()})
             self.model = model.load(wanted)
         except model.ModelError as e:
             con.die(str(e))
+        if self.model.is_mixer:
+            # ./start.sh alone still starts the player it did.
+            self.configured = False
+            con.info("mixer: %s (%d channels, for the players of a booth)" % (self.model.title, self.model.channels))
+            return
         c["CDJ_MODEL"] = self.model.id
         # Saved now: a later step that stops setup (no firmware for the new
         # player, say) would otherwise leave cdj.conf on the old one.
@@ -358,6 +390,15 @@ class Setup:
                 con.info("no Windows Python found (python.org or the Microsoft Store)")
         win_hint = "install Python 3 for Windows (python.org, or the Microsoft Store), then run:"
 
+        self.py_tools = ""
+        if not self.model.is_mixer:
+            self.check_stick_python(win_hint)
+        self.check_midi_python(win_hint)
+        self.check_room()
+
+    def check_stick_python(self, win_hint):
+        """The Python that makes the USB image, and what it reads of the music."""
+        con, o = self.con, self.o
         self.py_tools = self.py.first_with("pyfatfs")
         if self.py_tools:
             con.good("Python for the USB image builder: %s (pyfatfs)" % host.posix(self.py_tools))
@@ -410,6 +451,8 @@ class Setup:
         else:
             con.dim("no numpy, or neither ffmpeg nor pygame-ce: a track with no BPM tag loads without a beat grid")
 
+    def check_midi_python(self, win_hint):
+        con = self.con
         self.py_midi = self.py.midi()
         midi_fix = self.py.pip_fix("mido python-rtmidi") or "py -3 -m pip install mido python-rtmidi"
         self.midi_fix = midi_fix
@@ -433,8 +476,10 @@ class Setup:
                     else "python3 -m pip install --user Pillow")
                 con.dim("no Pillow for python3: the rig runs, only its end-of-run playhead score fails (%s)" % fix)
 
+    def check_room(self):
+        con = self.con
         # The build trees and the DSP code cache take about 3 GB.
-        where = os.path.dirname(host.native(c["QEMU_BUILD"]))
+        where = os.path.dirname(host.native(self.c["QEMU_BUILD"]))
         try:
             free_mb = shutil.disk_usage(where).free // (1 << 20)
         except OSError:
@@ -522,7 +567,8 @@ class Setup:
             return
         bash = host.find_bash() or "bash"
         out = self.outputs()
-        qemu = vm.ARCH[self.model.guest_arch][0] if self.model.is_linux else ""
+        qemu = os.path.basename(out.get("vm", "")).split(".")[0]
+        user = "the mixer's emulator" if self.model.is_mixer else "the virtual machine the player runs in"
         phases = (
             (1, "source", os.path.join(lay.root, "qemu-src", "hw", "sh4"),
              "needs git and network access to gitlab.com; delete a half-cloned qemu-src/ and retry",
@@ -540,13 +586,14 @@ class Setup:
              "the DSP core library for the run-time JIT"),
             (6, "vm", out.get("vm"),
              "a missing library shows as a meson 'Dependency ... not found' above; step 1 lists the package",
-             "the virtual machine the player runs in (%s; 10-30 min)" % qemu),
+             "%s (%s; 10-30 min)" % (user, qemu)),
             (7, "linux", out.get("linux"),
              prerequisites.kernel_phase_hint(self.platform, self.model.guest_arch),
              "the guest kernel and the stand-in for the player's devices (10-30 min)"),
             (8, "m68k", out.get("m68k"),
              "a missing library shows as a meson 'Dependency ... not found' above; step 1 lists the package",
              "the ColdFire emulator (qemu-system-m68k with the CDJ-400 board; 5-20 min)"),
+            (9, "runner", out.get("runner"), "it needs only gcc and make", "the runner of the mixer's DSP programs"),
         )
         needs_source = bool({"main", "display", "vm", "m68k"} & set(needed))
 
@@ -562,7 +609,7 @@ class Setup:
             return artifact and all(os.path.exists(p) for p in [artifact] + also)
 
         for n, name, artifact, hint, label in phases:
-            if (name in ("main", "display", "dsp", "vm", "linux", "m68k") and name not in needed) or (
+            if (name in ("main", "display", "dsp", "vm", "linux", "m68k", "runner") and name not in needed) or (
                     name in ("source", "patches") and not needs_source):
                 continue
             if built(name, artifact) and not o.rebuild:
@@ -780,7 +827,7 @@ class Setup:
 
     def step_dsp(self):
         con, o, lay, m = self.con, self.o, self.lay, self.model
-        con.step(5, "DSP module")
+        con.step(4 if self.model.is_mixer else 5, "DSP module")
         mixer = self.builds_mixer_module()
         if not mixer and not m.builds_dsp_module:
             con.dim("not needed for the %s: %s" % (m.title, "its sound comes from the player's own Linux"
@@ -1049,6 +1096,242 @@ class Setup:
                 return pick
             con.warn("answer a number from 0 to %d" % (len(options) - 1))
 
+    def booth_alone(self):
+        """./setup.sh --booth: the players on the channels of a mixer that is
+        set up already."""
+        con, o = self.con, self.o
+        self.py_midi = pythons.Pythons(self.lay.emu, self.c["CDJ_MIDI_PYTHON"], self.c["CDJ_TOOLS_PYTHON"]).midi() \
+            if not self.lay.packaged else sys.executable
+        self.midi_fix = "./setup.sh names the package"
+        mixers = [m for m in map(model.load, model.list_models()) if m.is_mixer and (m.listed or o.dry)]
+        if not mixers:
+            con.die("no mixer makes sound here yet.\n   ./setup.sh --booth --dry-run shows what comes.")
+        there = [m for m in mixers if self.is_ready(m)]
+        if o.booth_mixer:
+            mixer = self._named("--booth-mixer", o.booth_mixer)
+            if not mixer.is_mixer:
+                con.die("--booth-mixer %s: the %s is not a mixer." % (mixer.id, mixer.title))
+            if mixer not in mixers and mixer.id not in [m.id for m in mixers]:
+                con.die("--booth-mixer %s: the %s makes no sound here yet." % (mixer.id, mixer.title))
+            if not o.dry and not self.is_ready(mixer):
+                self._not_set_up("--booth-mixer", mixer)
+        elif not there and not o.dry:
+            con.die("no mixer is set up on this computer yet.\n   ./setup.sh --model %s sets one up."
+                    % booth.default_mixer(mixers).id)
+        else:
+            kept = self.values.get("CDJ_BOOTH_MIXER", "")
+            choice = there or mixers
+            mixer = next((m for m in choice if m.id == kept), booth.default_mixer(choice))
+            if len(there) > 1:
+                titles = {m.id: m.title for m in there}
+                mixer = model.load(con.choose("which mixer?", mixer.title, groups=model.group_by_kind(there),
+                                              labels=titles, aliases={t.lower(): i for i, t in titles.items()}))
+        con._p("\n%sYour booth%s" % (con.B + con.C, con.N))
+        if not self.ask_booth(mixer):
+            return 1
+        con._p("\nStart it with %s./start.sh --booth%s" % (con.B, con.N))
+        return 0
+
+    def step_booth(self):
+        """A mixer's last step: saves what the steps before chose, then asks
+        for the booth unless there is one."""
+        con, o, lay = self.con, self.o, self.lay
+        con.step(con.steps, "Your booth")
+        self.booth = None
+        if not lay.packaged and self.py_midi:
+            self.c["CDJ_MIDI_PYTHON"] = host.posix(self.py_midi)
+        if not o.dry:
+            self.values = self._conf_values([])
+            conf.save(lay.conf, self.values)
+        if not self.model.listed and not o.dry:
+            con.info("the %s makes no sound here yet, so there is no booth" % self.model.title)
+            con.info("to make. ./setup.sh --booth --dry-run shows what comes.")
+            return
+        named = any(getattr(o, "ch%d" % n) for n in range(1, booth.MAX_CHANNELS + 1))
+        if self.values.get("CDJ_BOOTH_MIXER") == self.model.id and not (o.reconfigure or named):
+            self.booth = booth.saved(self.values)
+            con.good("keeping your booth in cdj.conf (./setup.sh --booth changes it)")
+            return
+        con.info("A booth is a mixer with players on its channels. The sound")
+        con.info("comes from the mixer alone.")
+        if self.booth_players() and not con.ask_yn("put players on the channels now?", "y"):
+            con.dim("skipped; ./setup.sh --booth does it later")
+            return
+        self.booth = self.ask_booth(self.model)
+
+    def is_ready(self, m):
+        return not gaps(self.lay, m, self.env())
+
+    def _named(self, option, model_id):
+        try:
+            return model.load(model_id)
+        except model.ModelError as e:
+            self.con.die("%s: %s" % (option, e))
+
+    def _not_set_up(self, option, m):
+        self.con.die("%s %s: the %s is not set up yet.\n   ./setup.sh --model %s sets it up." % (option, m.id, m.title, m.id))
+
+    def booth_players(self):
+        """The players set up here that can be on a channel. A dry run on a
+        computer without any goes on with the default one."""
+        ready = [m for m in map(model.load, model.list_models()) if not booth.why_not(m) and self.is_ready(m)]
+        return ready or ([model.load(model.DEFAULT)] if self.o.dry else [])
+
+    def ask_booth(self, mixer):
+        """The booth's questions, its summary, and cdj.conf: the Booth, or None
+        when no player is there to be asked about."""
+        con, o = self.con, self.o
+        players = self.booth_players()
+        if not players:
+            con.warn("no player that goes on a channel is set up yet, so there")
+            con.info("is no booth to make. Set one up, then make the booth:")
+            con.info("  %s./setup.sh --model %s%s" % (con.B, model.DEFAULT, con.N))
+            con.info("  %s./setup.sh --booth%s" % (con.B, con.N))
+            return None
+        if o.dry and not (self.is_ready(mixer) and self.is_ready(players[0])):
+            con.warn("(dry run) shown as if the %s and" % mixer.title)
+            con.info("the %s were set up" % players[0].title)
+        try:
+            kept = booth.saved(self.values)
+        except model.ModelError as e:
+            con.warn(str(e))
+            kept = None
+        while True:
+            channels = self._ask_channels(mixer, players, kept)
+            master, phones = self._ask_booth_outputs(mixer, kept)
+            made = booth.Booth(mixer, channels, master, phones, self._ask_booth_controller(mixer, kept))
+            con._p()
+            for line in booth.drawing(made):
+                con._p(line)
+            con._p()
+            much, lines = booth.load(made, self.cores)
+            (con.warn if much else con.info)(lines[0])
+            for line in lines[1:]:
+                con.info(("   " if much else "") + line)
+            con._p()
+            # "n" asks again, with these answers as the defaults.
+            if con.ask("Save this booth? (y, n: choose again)", "y").lower() in ("y", "yes"):
+                break
+            kept = made
+            for name in ("ch1", "ch2", "ch3", "ch4", "master", "headphones", "controller"):
+                setattr(o, name, "")
+        if o.dry:
+            con.info("(dry run) would write to cdj.conf:")
+            for k, v in made.values().items():
+                con.info("    %s=%s" % (k, shlex.quote(v)))
+        else:
+            self.values = dict(self.values, **made.values())
+            conf.save(self.lay.conf, self.values)
+            con.good("saved to cdj.conf")
+        return made
+
+    def _ask_channels(self, mixer, players, kept):
+        con, o = self.con, self.o
+        ids = {m.id: m for m in players}
+        named = {n: getattr(o, "ch%d" % n) for n in range(1, booth.MAX_CHANNELS + 1) if getattr(o, "ch%d" % n)}
+        for n, want in named.items():
+            if n > mixer.channels:
+                con.die("--ch%d: the %s has %d channels." % (n, mixer.title, mixer.channels))
+            if want.lower() == booth.NONE:
+                continue
+            m = self._named("--ch%d" % n, want)
+            if booth.why_not(m):
+                con.die("--ch%d %s: the %s goes on no channel: %s." % (n, m.id, m.title, booth.why_not(m)))
+            if not o.dry and m.id not in ids:
+                self._not_set_up("--ch%d" % n, m)
+            ids.setdefault(m.id, m)
+        titles = dict({i: m.title for i, m in ids.items()}, **{booth.NONE: "not connected"})
+        groups = [("Set up on this computer", list(ids)), ("Or", [booth.NONE])]
+        aliases = {t.lower(): i for i, t in titles.items()}
+        if kept and kept.mixer.id == mixer.id:
+            wish = [m if m and m.id in ids else None for m in kept.channels]
+        else:
+            wish = None
+        menu = con.interactive or o.dry
+        if con.interactive and len(named) < mixer.channels:
+            self._say_left_out()
+        while True:
+            chosen = []
+            for n in range(1, mixer.channels + 1):
+                default = wish[n - 1] if wish else booth.default_player(
+                    n, list(ids.values()), chosen, self.c["CDJ_MODEL"] or model.DEFAULT)
+                if default and default in chosen and not booth.twice(default):
+                    default = None
+                while True:
+                    pick = named.get(n, "").lower()
+                    if not pick:
+                        pick = con.choose("channel %d?" % n, titles[default.id if default else booth.NONE],
+                                          groups=groups, labels=titles, aliases=aliases, menu=menu)
+                        menu = False
+                    m = ids.get(pick)
+                    if not m or booth.twice(m) or m not in chosen:
+                        break
+                    if n in named:
+                        con.die("--ch%d %s: the %s can be on one channel only." % (n, m.id, m.title))
+                    con.warn("the %s can be on one channel only" % m.title)
+                chosen.append(m)
+            if any(chosen):
+                return chosen
+            if not con.interactive:
+                con.die("a booth needs a player on one of its channels.")
+            con.warn("a booth needs a player on one of its channels")
+            named = {}
+
+    def _say_left_out(self):
+        """Why a player that is set up is not in the list of channels."""
+        left = [m for m in map(model.load, model.list_models())
+                if not m.is_mixer and booth.why_not(m) and self.is_ready(m)]
+        if left:
+            self.con.info("Set up here too, but not for a channel:")
+        for m in left:
+            self.con.info("  %s: %s" % (m.title, booth.why_not(m)))
+
+    def _ask_booth_outputs(self, mixer, kept):
+        """(master, headphones): the mixer's two outputs, on this computer's
+        sound devices."""
+        con, o = self.con, self.o
+        master = o.master or (kept.master if kept else headphones.DEFAULT)
+        phones = o.headphones or (kept.headphones if kept else headphones.OFF)
+        if phones.lower() in ("off", "0", "no", "n"):
+            phones = headphones.OFF
+        if (o.master and o.headphones) or not con.interactive:
+            return master, phones
+        if o.dry:
+            con.info("(dry run) the outputs are asked for here, of the sound")
+            con.info("devices of this computer")
+            return master, phones
+        env = vm.with_dlls(self.lay, self.env())
+        found = headphones.devices(host.native(binaries(self.lay, mixer, env)[0]), env)
+        if not found or len(found) < 2:
+            con.warn("only one sound device: MASTER plays on it, HEADPHONES is" if found else
+                     "the sound devices cannot be listed: MASTER plays on the")
+            con.info("off. Connect a second one to cue, then ./setup.sh --booth." if found else
+                     "default one, HEADPHONES is off.")
+            return master, phones
+        if not o.master:
+            con.info("MASTER is what the audience hears:")
+            master = self._ask_device("MASTER on?", headphones.DEFAULT, [d[0] for d in found], master)
+        if not o.headphones:
+            con.info("HEADPHONES is what you cue:")
+            phones = self._ask_device("HEADPHONES on?", headphones.OFF, headphones.choices(found), phones)
+        return master, phones
+
+    def _ask_booth_controller(self, mixer, kept):
+        """The controller that works the mixer. The question is a player's,
+        which leaves its answer in CDJ_CONTROLLER: that one is put back."""
+        con, o, c = self.con, self.o, self.c
+        mapped = [p for p in self._profiles() if vm.mapping(self.lay, mixer, p)]
+        if not mapped:
+            if o.controller not in ("", booth.NONE):
+                con.warn("no MIDI controller is mapped for the %s yet" % mixer.title)
+            else:
+                con.dim("no MIDI controller is mapped for the %s yet" % mixer.title)
+            return booth.NONE
+        own, c["CDJ_CONTROLLER"] = c["CDJ_CONTROLLER"], kept.controller if kept else ""
+        self._ask_controller(mapped, learn=False)
+        answer, c["CDJ_CONTROLLER"] = c["CDJ_CONTROLLER"], own
+        return answer
+
     def _ask_controller(self, profiles, learn):
         """CDJ_CONTROLLER: none, one of `profiles` (midi/controllers/), or with
         `learn` a new one taught now."""
@@ -1126,6 +1409,8 @@ class Setup:
         if missing:
             return self.not_ready(missing)
         con._p("\n%sReady.%s" % (con.B + con.G, con.N))
+        if self.model.is_mixer:
+            return self.mixer_summary()
         run = program_command() if lay.packaged else "./start.sh"
         if not self.model.is_rig:
             con.info("player       %s" % self.model.title)
@@ -1163,6 +1448,16 @@ class Setup:
         if dsp_module.mixer_module(self.lay, self.model) if mixer else dsp_module.check(self.lay, self.model).path:
             return "built (%s)" % self._module_folder()
         return "none usable yet: the sound will gap (%s builds it)" % dsp_module.build_command(self.lay, self.model)
+
+    def mixer_summary(self):
+        con, m = self.con, self.model
+        con.info("mixer        %s" % m.title)
+        if self.booth:
+            con.info("start it:    %s./start.sh --booth%s, with its players" % (con.B, con.N))
+        else:
+            con.info("start it:    %s./start.sh --model %s%s, the mixer alone" % (con.B, m.id, con.N))
+            con.info("a booth:     %s./setup.sh --booth%s puts players on its channels" % (con.B, con.N))
+        return 0
 
     def not_ready(self, missing):
         """The closing word of a setup that left the player without something
@@ -1236,6 +1531,10 @@ def outputs(lay, m, env):
            "dsp": os.path.join(jit_libdir(env), "libc66x.so")}
     if m.main_is_m68k:
         out["m68k"] = os.path.join(deck.m68k_build_tree(dict(env, QEMU_BUILD=main)), "qemu-system-m68k" + sfx)
+    if m.main_arch == "aarch64" and not m.is_linux:
+        out["vm"] = deck.main_qemu(lay, {k: v for k, v in env.items() if k != "MAIN_QEMU"}, m)
+    if "runner" in m.build:
+        out["runner"] = os.path.join(jit_libdir(env), "c6747run" + sfx)
     if m.is_linux:
         out["vm"] = os.path.join(vm.build_tree(env), vm.ARCH[m.guest_arch][0] + sfx)
         out["linux"] = vm.kernel(lay, m.guest_arch)
@@ -1255,6 +1554,8 @@ def binaries(lay, m, env):
     if m.is_linux:
         return vm.qemu_binary(lay, m.guest_arch, env) or out["vm"], "", ""
     if not m.is_rig:
+        if m.main_arch == "aarch64":
+            return out["vm"], "", ""
         # A big-endian MAIN runs on the display board's sh4eb build, a ColdFire
         # MAIN on the m68k build.
         return out["m68k" if m.main_is_m68k else "display" if m.main_is_eb else "main"], "", ""
@@ -1300,8 +1601,6 @@ def _same(a, b):
 def _run_fix(fix, cwd):
     """Run a pip_fix command the way the shell did (it may use shell syntax)."""
     if host.is_windows():
-        import shlex
-
         return subprocess.run(shlex.split(fix), cwd=cwd).returncode == 0
     return subprocess.run(["/bin/sh", "-c", fix], cwd=cwd).returncode == 0
 

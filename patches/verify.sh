@@ -44,7 +44,7 @@ while IFS= read -r f; do
 done < <(find "$HERE/../hw/dj" -path "$HERE/../hw/dj/c6x" -prune -o -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
 check_copy "$HERE/include_exec_cdj-pcring.h"   "$SRC/include/exec/cdj-pcring.h"
 # The C6655 DSP core, installed as whole files like the board.
-for f in "$HERE"/../hw/dj/c6x/c66x_{core,mem,exec,step,jit}.c "$HERE"/../hw/dj/c6x/c66x_priv.h "$HERE"/../hw/dj/c6x/c66x_core_int.h "$HERE"/../hw/dj/c6x/c66x_decode.[ch]          "$HERE"/../hw/dj/c6x/c66x.h "$HERE"/../hw/dj/c6x/c66x_ext_table.h          "$HERE"/../hw/dj/c6x/soc_*.[ch] "$HERE"/../hw/dj/c6x/binutils/*.h; do
+for f in "$HERE"/../hw/dj/c6x/c66x_{core,mem,exec,step,jit}.c "$HERE"/../hw/dj/c6x/c66x_native*.[ch] "$HERE"/../hw/dj/c6x/c66x_priv.h "$HERE"/../hw/dj/c6x/c66x_core_int.h "$HERE"/../hw/dj/c6x/c66x_decode.[ch]          "$HERE"/../hw/dj/c6x/c66x.h "$HERE"/../hw/dj/c6x/c66x_ext_table.h          "$HERE"/../hw/dj/c6x/soc_*.[ch] "$HERE"/../hw/dj/c6x/binutils/*.h; do
     # The host-port and SPI boot-ROM models are c6747run's alone and are not installed.
     case "$f" in */soc_uhpi.[ch]|*/soc_aisboot.[ch]) continue ;; esac
     check_copy "$f" "$CDJ/c6x/${f#$HERE/../hw/dj/c6x/}"

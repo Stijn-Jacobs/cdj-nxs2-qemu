@@ -72,6 +72,8 @@ MATERIALS = {
     "silver": ((150, 151, 154), 96, False, 0),
     # A perforated grille: dark, with a fine grid of raised dots.
     "dotted": ((20, 20, 22), 10, False, 0),
+    # The same printed grey, its dots nearly white.
+    "pale dotted": ((56, 56, 58), 34, False, 0),
 }
 
 
@@ -180,11 +182,16 @@ class ConsoleArt(finish_art.Finishes, FaceArt):
         for m in f.meters:
             self._meter(p, m)
         legends = [led for led in f.leds if led.text or led.symbol]
+        # A lamp set in a port's cover is drawn over it.
+        covered = [led for led in f.leds if any(port.box[0] <= led.at[0] <= port.box[2] and
+                                                port.box[1] <= led.at[1] <= port.box[3] for port in f.ports)]
         for led in f.leds:
-            if led not in legends:
+            if led not in legends and led not in covered:
                 self._status_led(p, led, led.rest)
         for port in f.ports:
             self._port(p, port)
+        for led in covered:
+            self._status_led(p, led, led.rest)
         for box in f.strips:
             self._touch_strip(p, box)
         if f.name:
@@ -235,7 +242,7 @@ class ConsoleArt(finish_art.Finishes, FaceArt):
         if material == "trough":
             self._trough(p, box)
             return
-        if material != "dotted":
+        if "dotted" not in material:
             p.rrect((x0 - 1.5, y0 - 1.5, x1 + 1.5, y1 + 3), radius + 1.5, fill=(1, 1, 2))
         if material == "gloss":
             p.gradient(box, (26, 26, 28), ART.GLOSS, radius=radius)
@@ -254,8 +261,8 @@ class ConsoleArt(finish_art.Finishes, FaceArt):
         else:
             base, peak, brushed, grain = MATERIALS[material]
             p.lit(box, base, peak, light or self.light, radius=radius, brushed=brushed, grain=grain)
-        if material == "dotted":
-            self._dots(p, box, (62, 62, 66))
+        if "dotted" in material:
+            self._dots(p, box, (62, 62, 66) if material == "dotted" else (148, 148, 150))
             return
         # Its top edge catches the light.
         p.line([(x0 + radius, y0 + 0.8), (x1 - radius, y0 + 0.8)], (74, 76, 80), 0.8)
@@ -467,6 +474,10 @@ class ConsoleArt(finish_art.Finishes, FaceArt):
             self._socket(p, port.box)
         elif port.kind == "flap":
             self._port_flap(p, port.box)
+        elif port.kind == "screw":
+            self._screw(p, (x0 + x1) / 2, (y0 + y1) / 2, w / 2)
+        elif port.kind in ("jack", "gold jack"):
+            self._jack(p, (x0 + x1) / 2, (y0 + y1) / 2, w / 2, port.kind == "gold jack")
         else:
             p.rrect((x0 - 0.8, y0 - 0.8, x1 + 0.8, y1 + 1.4), 2.4, fill=(64, 65, 69))
             p.rrect(port.box, 2, fill=(5, 5, 6))
@@ -496,6 +507,34 @@ class ConsoleArt(finish_art.Finishes, FaceArt):
                 return
             p.rrect((cx - w * 0.22, top, cx + w * 0.22, top + 3.6), 1.8, fill=ART._dim(_colour(port.led), 0.55),
                     outline=(2, 2, 3), width=0.6)
+
+    @staticmethod
+    def _screw(p, cx, cy, r):
+        """A black cross-head screw in its countersink, whose far side
+        catches the light."""
+        p.gradient((cx - r, cy - r, cx + r, cy + r), (74, 74, 76), (8, 8, 9), ellipse=True)
+        p.gradient((cx - r * 0.9, cy - r * 0.9, cx + r * 0.9, cy + r * 0.9), (6, 6, 7), (52, 52, 54), ellipse=True)
+        p.circle(cx, cy, r * 0.8, fill=(3, 3, 4))
+        p.circle(cx, cy, r * 0.62, fill=(27, 27, 29))
+        for dx, dy in ((0.32, 0.09), (0.09, 0.32)):
+            p.rrect((cx - r * dx, cy - r * dy, cx + r * dx, cy + r * dy), 0.2, fill=(4, 4, 5))
+
+    @staticmethod
+    def _jack(p, cx, cy, r, gold):
+        """A headphone socket: a small one in black rings, or a large one in
+        its gold ring."""
+        p.circle(cx, cy, r, fill=(30, 30, 32))
+        p.circle(cx, cy, r * 0.94, fill=(10, 10, 11))
+        if gold:
+            p.gradient((cx - r * 0.88, cy - r * 0.88, cx + r * 0.88, cy + r * 0.88), (232, 190, 40), (146, 104, 4),
+                       ellipse=True)
+            p.circle(cx, cy, r * 0.76, fill=(116, 82, 4))
+            p.circle(cx, cy, r * 0.65, fill=(2, 2, 3))
+            return
+        p.circle(cx, cy, r * 0.8, fill=(34, 34, 36))
+        p.circle(cx, cy, r * 0.7, fill=(4, 4, 5))
+        p.circle(cx, cy, r * 0.6, fill=(36, 36, 38))
+        p.circle(cx, cy, r * 0.36, fill=(2, 2, 3))
 
     def _touch_strip(self, p, box):
         """The X-PAD: dark rubber sunk in the panel, a row of blue LED dots

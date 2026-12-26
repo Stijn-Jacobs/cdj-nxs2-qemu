@@ -34,6 +34,8 @@ flat_update     sections        -             sections
 flat_update     make_flash      -             make_flash.py      {flash_size:--size} {flash_flat_end:--flat} {!has_settings_sector:--no-settings} extract/{main_flash} {has_settings_sector:extract/settings.bin} extract/section{main_section}.bin
 flat_update     lzss_decode     -             lzss_decode.py     extract/{main_packed.0} {main_packed.1+}
 xor_upd         xor_sections    -             xor_sections.py    {upd.0} extract
+nor_sections    xor_sections    -             xor_sections.py    {upd.0} extract
+nor_sections    place_sections  -             place_sections.py  {flash_size:--size} extract/{main_flash} {flash_map}
 intel_hex       c400_decode     -             c400_decode.py     {upd.0} extract --flash {main_flash} --id {flash_id} {flash_size:--size}
 linux_kernel    decrypt         -             linux              {container} {linux_kernel} --key {key} {upd.0} extract/Image
 linux_kernel    kernel_payload  -             linux              extract/Image extract

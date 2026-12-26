@@ -174,7 +174,7 @@ def identify(data):
         found = container.identify(data, model) if container else None
         if found:
             return (model,) + found
-    sections = [section for _, section in upd.sections(data)] or [data]
+    sections = upd.Upd(data).sections or [data]
     found = [m for m in map(LABEL.match, map(upd.label, sections)) if m]
     found.sort(key=lambda m: m.group(2) != 'MAIN')
     if not found or found[0].group(1) not in PLAYERS:

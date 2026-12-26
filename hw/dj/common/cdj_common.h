@@ -98,8 +98,7 @@ typedef struct CdjBoardDesc {
     uint32_t sr_seed;
 
     uint32_t periph_hz;         /* TMU input clock, CDJ_PERIPH_HZ overrides */
-    /* FRQCR as the board's clock mode straps leave it; 0 keeps the SH7763
-     * default. */
+    /* FRQCR as the board's clock mode straps leave it (the SH7763 boards). */
     uint32_t frqcr;
     /* A stick in the port at power-on attaches as soon as the driver first
      * arms BCHG, rather than 500 ms later like a plug-in. */

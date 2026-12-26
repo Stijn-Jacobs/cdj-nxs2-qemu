@@ -5,7 +5,7 @@
  * Address bits A2 and A3 are HCNTL1 and HCNTL0, so
  *
  *   +0x00, +0x10  HPIC
- *   +0x08         HPIA (HPIC bit 11 picks HPIAR or HPIAW)
+ *   +0x08         HPIA (with HPIC bit 9 set, bit 11 picks HPIAR or HPIAW)
  *   +0x04, +0x14  HPID with autoincrement
  *   +0x0C, +0x1C  HPID without
  *
@@ -45,8 +45,8 @@
 #define HPIC_HWOB           0x0001
 #define HPIC_DSPINT         0x0002
 #define HPIC_HINT           0x0004
-/* HPIA_RW_SEL and DUALHPIA: the host's own, the runner keeps one HPIA */
-#define HPIC_HOST_BITS      0x1800
+/* HPIASEL and DUALHPIA: the host's own */
+#define HPIC_HOST_BITS      0x0a00
 
 enum { HCNTL_HPIC, HCNTL_HPIA, HCNTL_HPID_INC, HCNTL_HPID };
 enum { REC_CYCLE, REC_PIN };
@@ -71,6 +71,7 @@ struct UhpiLink {
     unsigned nin;
     unsigned hello_left;        /* bytes of "HPI1" still to come */
     uint16_t hpic;              /* the HPIC as the host reads it */
+    qemu_irq hint;              /* the host pin HINT is on, or NULL */
     uint8_t tag;
     QemuMutex lock;
     QemuCond reply;
@@ -323,6 +324,9 @@ static void link_record(UhpiLink *s, const uint8_t *r)
         qemu_mutex_unlock(&s->lock);
         break;
     case 'P':
+        if (r[1] == 0) {
+            qemu_set_irq(s->hint, data);
+        }
         qemu_mutex_lock(&s->lock);
         s->ra_live = false;
         qemu_mutex_unlock(&s->lock);
@@ -383,6 +387,7 @@ static void link_event(void *opaque, QEMUChrEvent event)
         qemu_chr_fe_write_all(&s->chr, (const uint8_t *)"HPI1", 4);
     } else if (event == CHR_EVENT_CLOSED) {
         s->open = false;
+        qemu_set_irq(s->hint, 1);
         s->nout = 0;
         s->ra_ok = false;
         s->ra_live = false;
@@ -401,6 +406,12 @@ static void link_reset_pin(void *opaque, int n, int level)
 qemu_irq uhpi_link_reset_pin(UhpiLink *s)
 {
     return qemu_allocate_irq(link_reset_pin, s, 0);
+}
+
+void uhpi_link_connect_hint(UhpiLink *s, qemu_irq pin)
+{
+    s->hint = pin;
+    qemu_set_irq(pin, 1);
 }
 
 UhpiLink *uhpi_link_init(MemoryRegion *sysmem, const UhpiConfig *cfg,

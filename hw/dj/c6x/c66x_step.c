@@ -167,7 +167,7 @@ int gather_packet(c66x_core *c, uint32_t pc, c66x_insn **pk, unsigned *n,
             if (o->kind == C66X_OPK_PAIR)
                 e.xmask |= 1ULL << o->reg_hi;
         }
-        if (h == H_SPMASK && pk[i]->nops)
+        if ((h == H_SPMASK || h == H_SPMASKR) && pk[i]->nops)
             mask |= pk[i]->op[0].val;
         xread |= pk[i]->xread;
         e.load |= h == H_LOAD;
@@ -781,7 +781,7 @@ c66x_stop c66x_step(c66x_core *c, uint64_t budget, uint64_t *executed)
                 mask = pm[0]->pk_mask;
             else
                 for (unsigned i = 0; i < npm; i++)
-                    if (pm[i]->handler == H_SPMASK && pm[i]->nops)
+                    if ((pm[i]->handler == H_SPMASK || pm[i]->handler == H_SPMASKR) && pm[i]->nops)
                         mask |= pm[i]->op[0].val;
         }
 
@@ -810,7 +810,8 @@ c66x_stop c66x_step(c66x_core *c, uint64_t budget, uint64_t *executed)
         for (unsigned i = 0; i < npm; i++) {
             c66x_insn *in = pm[i];
             if (initial_term && !(in->unit >= 0 && (mask & (1u << in->unit)))
-                && in->handler != H_SPKERNEL && in->handler != H_SPMASK && in->handler != H_NOP)
+                && in->handler != H_SPKERNEL && in->handler != H_SPMASK && in->handler != H_SPMASKR
+                && in->handler != H_NOP)
                 continue;           /* ILC was 0: the body executes as NOPs */
             if (resuming && in->handler != H_SPLOOP && in->handler != H_SPLOOPD
                 && in->handler != H_SPLOOPW) {
@@ -847,8 +848,11 @@ c66x_stop c66x_step(c66x_core *c, uint64_t budget, uint64_t *executed)
             break;
         }
 
-        if (c->spl.active && (spl_was_loading || !c->spl.loading))
+        if (c->spl.active && (spl_was_loading || !c->spl.loading)) {
             spl_end_cycle(c, pm, spl_was_loading ? npm : 0, mask, NULL);
+            if (c->spl.loading > SPL_LOADING)
+                spl_nested_cycle(c);
+        }
 
         if (npm) {
             if (x.extra_nops > c->mcnop)
@@ -863,7 +867,12 @@ c66x_stop c66x_step(c66x_core *c, uint64_t budget, uint64_t *executed)
             if (c->nbr && c->br[0].remaining <= 0) {
                 c->pc = c->br[0].target;
                 c->mcnop = 0;
-                if (c->spl.active)
+                if (c->spl.active && (c->spl.loading == SPL_RELOADING || c->spl.loading == SPL_RELOADING_HELD)) {
+                    /* the outer loop's branch: it waits at its target (7.9.6.3),
+                     * its delay slots over for interrupts too */
+                    c->spl.loading = SPL_RELOADING_HELD;
+                    c->branch_block = 0;
+                } else if (c->spl.active)
                     c->spl.active = 0, c->cr[CR_TSR] &= ~TSR_SPLX;
                 memmove(c->br, c->br + 1, (c->nbr - 1) * sizeof c->br[0]);
                 c->nbr--;

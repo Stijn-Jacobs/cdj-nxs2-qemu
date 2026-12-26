@@ -8,13 +8,14 @@
  * <section> is the update's main section, the whole contents of the 8 MB
  * NOR flash from its start: first boot, boot, updater and application. dsp
  * and sdsp are the two DSP images at the NOR offsets the application
- * loads them from. The first-boot and boot stages are skipped (they only
- * set up the DDR, the PLLs and the pads and copy the application): reset
- * copies the application from the flash to the DDR the way the boot stage
- * does and starts it at its reset entry.
+ * loads them from. The first-boot and boot stages are skipped (they set up
+ * the DDR, the PLLs, the pads, the GPIO directions and McSPI0, and copy the
+ * application): reset copies the application from the flash to the DDR the
+ * way the boot stage does, leaves the GPIO and McSPI0 as those stages do and
+ * starts it at its reset entry.
  *
  * Memory map (AM335x TRM, "Memory Map", and the application's MMU table):
- *   0x01000000  8 MB    second GPMC chip select (the DSP host port)
+ *   0x01000000          second GPMC chip select (the dsp's host port)
  *   0x08000000  8 MB    NOR flash, GPMC CS0
  *   0x402F0000  192 KB  on-chip SRAM
  *   0x44E00000          clock and reset management
@@ -24,6 +25,13 @@
  *   0x80000000  128 MB  DDR
  * Everything else in 0x40000000-0x5fffffff is a catch-all that answers 0 and
  * reports each page the first time the guest touches it.
+ *
+ * What the board is wired to comes in on chardevs, by id; without them it
+ * runs alone:
+ *   dspais, sdspais     the DSPs' boot wires (c6747run -aisboot)
+ *   hpi                 the dsp's host port (c6747run -hpilink)
+ *   panel, request      the panel MCU's frames and its request line
+ *   faders              the fader board's frames
  */
 #include "qemu/osdep.h"
 #include "qemu/units.h"
@@ -40,7 +48,9 @@
 #include "hw/core/qdev-properties.h"
 #include "hw/core/sysbus.h"
 #include "system/address-spaces.h"
+#include "system/cpu-timers.h"
 #include "system/reset.h"
+#include "system/runstate.h"
 #include "system/system.h"
 #include "target/arm/cpu-qom.h"
 #include "target/arm/cpu.h"
@@ -55,6 +65,8 @@
 #include "am335x_uart_ext.h"
 #include "cdj_aisboot_chr.h"
 #include "cdj_mmio_trace.h"
+#include "cdj_panel_chr.h"
+#include "uhpi_link.h"
 
 #define TYPE_DJM_MACHINE MACHINE_TYPE_NAME("cdj-djm900nxs2")
 OBJECT_DECLARE_SIMPLE_TYPE(DjmMachine, DJM_MACHINE)
@@ -76,7 +88,10 @@ OBJECT_DECLARE_SIMPLE_TYPE(DjmMachine, DJM_MACHINE)
 #define NOR_APP_SIZE    0x00470000u
 #define NOR_DSP         0x006c0000u
 #define NOR_SDSP        0x00740000u
+/* Where the main keeps its crossfader's calibration. */
+#define NOR_CROSSFADER  0x007f2000u
 #define STATS_PERIOD_MS 250
+#define DSP_HOLD_NS     (2 * NANOSECONDS_PER_SECOND)
 #define APP_ENTRY       0x80083fa8u
 
 /* The ROM service call the application makes at its start. */
@@ -90,7 +105,8 @@ static const struct { hwaddr base; int irq; } timers[] = {
 };
 
 /* UART: base, interrupt. The first is the debug console, the second the
- * front-panel link; they take the first two -serial devices. */
+ * fader board; they take the first two -serial devices, the second unless
+ * the faders chardev is there. */
 static const struct { hwaddr base; int irq; } uarts[] = {
     { 0x481a8000, 45 }, { 0x48024000, 74 }, { 0x44e09000, 72 },
     { 0x48022000, 73 }, { 0x481a6000, 44 },
@@ -108,10 +124,14 @@ static const Am335xStubQuirk cpsw_quirks[] = {
     { STUB_WRITE_CLEAR, 0x1080, 0x80000000 }, /* MDIO USERACCESS0.GO */
 };
 
-/* GPIO0-3: base, the two interrupts */
+/* GPIO0-3: base, the two interrupts, and the inputs. The application never
+ * sets a direction: it has them from the first-boot stage, and a pin that is
+ * not an input there never shows its line. */
 static const struct { hwaddr base; int irq[2]; uint32_t inputs; } gpios[] = {
-    { 0x44e07000, { 96, 97 }, 0 }, { 0x4804c000, { 98, 99 }, 1u << 19 },
-    { 0x481ac000, { 32, 33 }, 1u << 19 }, { 0x481ae000, { 62, 63 }, 0 },
+    { 0x44e07000, { 96, 97 }, 0x00100080 },
+    { 0x4804c000, { 98, 99 }, 0x108e0f00 },
+    { 0x481ac000, { 32, 33 }, 0x83880020 },
+    { 0x481ae000, { 62, 63 }, 0x00000410 },
 };
 
 /* McSPI0 and McSPI1: the base, and the EDMA event of channel 0's transmit
@@ -120,6 +140,35 @@ static const struct { hwaddr base; int irq[2]; uint32_t inputs; } gpios[] = {
 static const struct { hwaddr base; int first_event; } mcspis[] = {
     { 0x48030000, 16 }, { 0x481a0000, 42 },
 };
+
+/* What the first-boot stage writes to McSPI0, in its order: master, 8-bit
+ * words, the panel's and the SH's channel enabled. The application only turns
+ * the channels' DMA bits on and off. McSPI1 it sets up itself. */
+static const struct { hwaddr addr; uint32_t value; } boot_writes[] = {
+    { 0x48030110, 0x00000308 }, { 0x4803011c, 0x00000000 },
+    { 0x48030124, 0x00000100 }, { 0x48030128, 0x00000180 },
+    { 0x4803012c, 0x200103e3 }, { 0x48030134, 0x00000101 },
+    { 0x48030140, 0x200103df }, { 0x48030148, 0x00000001 },
+};
+
+/* The dsp's host port, on the second GPMC chip select. */
+#define HPI_BASE    0x01000000u
+static const UhpiConfig hpi_port = { "djm.uhpi", HPI_BASE, 0, false, true };
+
+/* The panel MCU, on McSPI0's first chip select: the frame both ways, and
+ * the GPIO input it pulls low for each. */
+#define PANEL_SPI       0
+#define PANEL_CHANNEL   0
+#define PANEL_FRAME     0x60
+#define PANEL_REQ_GPIO  1
+#define PANEL_REQ_PIN   23
+
+/* The fader board, on the second UART: its frame, and the GPIO input that
+ * falls when one has been sent. */
+#define FADER_UART      1
+#define FADER_FRAME     13
+#define FADER_GPIO      2
+#define FADER_PIN       24
 
 /* EDMA3 channel controller: base, completion interrupt */
 #define EDMA_BASE   0x49000000
@@ -251,10 +300,16 @@ typedef struct DjmDsp {
  * bits, then reads one back and accepts it only when byte 0 & 0x7f repeats
  * the sequence number and byte 31 equals the sum of bytes 0..30, & 0x7f.
  * Byte 30 is the device's state: bit 4 set with the low nibble clear is the
- * answer the main waits for before it starts the 'dsp' task. That is the
- * whole of what is known about the device, so it answers with exactly that.
+ * answer the main waits for before it starts the 'dsp' task. Bytes 3..10 are
+ * settings: 3, 4 and 5, 6 one each for two units, 7..10 one for each channel's
+ * input. After it changes one the main reads frames, with no limit, until that
+ * byte comes back as it sent it; the task that fills the DSP's block waits for
+ * the first of these. So the device answers with the settings it holds. No
+ * more is known about it, and the other bytes stay 0.
  */
 #define FRAME_LEN       32
+#define FRAME_SET       3
+#define FRAME_NSET      8
 #define FRAME_STATE     30
 #define FRAME_SUM       31
 #define FRAME_READY     0x10
@@ -276,6 +331,7 @@ static void djm_frame_start(void *opaque, bool write)
 
     memset(f->rep, 0, sizeof(f->rep));
     f->rep[0] = f->req[0] & 0x7f;
+    memcpy(f->rep + FRAME_SET, f->req + FRAME_SET, FRAME_NSET);
     f->rep[FRAME_STATE] = FRAME_READY;
     for (int i = 0; i < FRAME_SUM; i++) {
         sum += f->rep[i];
@@ -305,6 +361,51 @@ static uint8_t djm_frame_read(void *opaque)
 #define CLOCK_ADDR      0x60
 #define FRAME_ADDR      0x70
 
+/*
+ * The SH that shares McSPI0 with the panel, on the second chip select. Its
+ * own program is not run here; this gives the main the answer it waits for
+ * before it starts the sources. The line it pulls low asks for an exchange of
+ * 0x80 bytes both ways, 16-bit words most significant byte first, and the
+ * main makes it after its next panel frame. It takes an answer whose bytes
+ * add up to 0xff, the carries added back in. Bit 0 of word 0 has it name
+ * itself; a 2 in word 3 then ends the start-up (0xe0 there is a failure).
+ * No more is known about the frame, and the rest stays 0.
+ */
+#define SH_FRAME        0x80
+#define SH_SUM          0x7e
+
+typedef struct DjmSh {
+    uint8_t rep[SH_FRAME];
+    unsigned pos;
+    int level;                  /* the request line; high at rest */
+    qemu_irq line;
+    QEMUTimer *timer;
+} DjmSh;
+
+static void djm_sh_fill(DjmSh *sh)
+{
+    unsigned sum = 0;
+
+    sh->rep[0] = 1;             /* word 0, little-endian as the main has it */
+    sh->rep[6] = 2;             /* word 3 */
+    for (int i = 0; i < SH_SUM; i++) {
+        sum += sh->rep[i];
+    }
+    sh->rep[SH_SUM] = 0xff - sum;
+}
+
+static uint8_t djm_sh_byte(DjmSh *sh)
+{
+    unsigned i = sh->pos++ % SH_FRAME;
+
+    return sh->rep[i ^ 1];
+}
+
+#define SH_CHANNEL      1       /* of the panel's McSPI */
+#define SH_GPIO         3
+#define SH_PIN          4
+#define SH_HALF_MS      5       /* an exchange as often as the panel's */
+
 struct DjmMachine {
     MachineState parent_obj;
 
@@ -316,6 +417,8 @@ struct DjmMachine {
     DjmDsp dsp[ARRAY_SIZE(dsps)];
     DjmLine *line[4][32];       /* by main GPIO bank and pin */
     DjmWire *xwires;
+    PanelSpi *panel;
+    DjmSh sh;
     char *dspwires;             /* src:gpio>dst:gpio,... between the DSPs */
     char *clocklock;            /* dsp:gpio:ms, see djm_clock_write */
     int lock_dsp, lock_ms, lock_level;
@@ -327,6 +430,20 @@ struct DjmMachine {
     bool stats;
     QEMUTimer *stats_timer;
 };
+
+/*
+ * The flash before the update's sections go in: erased, but for what the
+ * factory measured on the unit, the crossfader's reading at its two ends, the
+ * highest first. Without it (0x800338b0) the main never fills the tables it
+ * looks the crossfader up in, and the DSP is told that it stands at one end.
+ * The fader board here gives the whole range of its converter.
+ */
+static void djm_flash_blank(uint8_t *nor)
+{
+    memset(nor, 0xff, NOR_SIZE);
+    stw_le_p(nor + NOR_CROSSFADER, 0x3ff);
+    stw_le_p(nor + NOR_CROSSFADER + 2, 0);
+}
 
 static void djm_load(DjmMachine *m, const char *file, uint32_t off)
 {
@@ -358,6 +475,12 @@ static void djm_reset(MachineState *machine, ResetType type)
 
     if (!m->main_file) {
         return;
+    }
+    for (int i = 0; i < ARRAY_SIZE(boot_writes); i++) {
+        uint32_t v = cpu_to_le32(boot_writes[i].value);
+
+        address_space_write(&address_space_memory, boot_writes[i].addr,
+                            MEMTXATTRS_UNSPECIFIED, &v, sizeof(v));
     }
     memcpy(ddr, nor + NOR_APP, MIN(NOR_APP_SIZE, machine->ram_size));
     /* The ROM's secure-service call has nothing behind it here. */
@@ -414,6 +537,21 @@ static void djm_stats(void *opaque)
               qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + STATS_PERIOD_MS);
 }
 
+/*
+ * The main's clock stands still while a boot word is under way to the runner
+ * and back: on the wire the answer comes with the word itself. The boot is
+ * 169,000 words, and at 40 us or more each it outlasted the 8 s of its own
+ * clock the main allows for the whole start-up. A word without an answer
+ * for DSP_HOLD_NS has no runner, and the clock goes on.
+ */
+static void djm_clock_go(void)
+{
+    /* a stop that came in meanwhile keeps the clock */
+    if (runstate_is_running()) {
+        cpu_enable_ticks();
+    }
+}
+
 static void djm_dsp_xfer(void *opaque, uint32_t word, unsigned bits)
 {
     DjmDsp *d = opaque;
@@ -425,7 +563,9 @@ static void djm_dsp_xfer(void *opaque, uint32_t word, unsigned bits)
     for (unsigned i = 0; i < n; i++) {
         buf[i] = word >> (8 * (n - 1 - i));
     }
+    cpu_disable_ticks();
     aisboot_chr_send(d->link, buf, n);
+    djm_clock_go();
 }
 
 /* The runner's answer arrives in the main loop, which the vCPU thread
@@ -434,7 +574,11 @@ static void djm_dsp_wait(void *opaque)
 {
     DjmDsp *d = opaque;
 
+    if (qemu_clock_get_ns(QEMU_CLOCK_REALTIME) - d->sent_ns < DSP_HOLD_NS) {
+        cpu_disable_ticks();
+    }
     aisboot_chr_wait(d->link);
+    djm_clock_go();
 }
 
 static DjmLine *djm_line(DjmMachine *m, int bank, int pin)
@@ -556,6 +700,78 @@ static void djm_dsp_reply(void *opaque, const uint8_t *buf, unsigned len)
     am335x_mcspi_receive(d->spi, d->channel, word);
 }
 
+static void djm_panel_xfer(void *opaque, uint32_t word, unsigned bits)
+{
+    DjmMachine *m = opaque;
+
+    am335x_mcspi_receive(m->spi[PANEL_SPI], PANEL_CHANNEL,
+                         panel_spi_xfer(m->panel, word));
+}
+
+static void djm_sh_xfer(void *opaque, uint32_t word, unsigned bits)
+{
+    DjmMachine *m = opaque;
+
+    am335x_mcspi_receive(m->spi[PANEL_SPI], SH_CHANNEL, djm_sh_byte(&m->sh));
+}
+
+static void djm_sh_tick(void *opaque)
+{
+    DjmSh *sh = opaque;
+
+    sh->level = !sh->level;
+    if (!sh->level) {
+        sh->pos = 0;
+    }
+    qemu_set_irq(sh->line, sh->level);
+    timer_mod(sh->timer, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + SH_HALF_MS);
+}
+
+static void djm_sh_init(DjmMachine *m)
+{
+    Am335xMcspiPeer peer = { djm_sh_xfer, NULL, m };
+
+    djm_sh_fill(&m->sh);
+    m->sh.line = qdev_get_gpio_in(DEVICE(m->gpio[SH_GPIO]), SH_PIN);
+    m->sh.timer = timer_new_ms(QEMU_CLOCK_VIRTUAL, djm_sh_tick, &m->sh);
+    am335x_mcspi_set_peer(m->spi[PANEL_SPI], SH_CHANNEL, &peer);
+    timer_mod(m->sh.timer, SH_HALF_MS);
+}
+
+static bool djm_takes_faders(void *opaque)
+{
+    Am335xGpio *g = DJM_MACHINE(opaque)->gpio[FADER_GPIO];
+
+    return (g->enable[0] | g->enable[1]) >> FADER_PIN & 1;
+}
+
+/* The panel MCU and the fader board, when their chardevs are there; returns
+ * what the fader board's UART is to read. */
+static Chardev *djm_panel_init(DjmMachine *m)
+{
+    Chardev *panel = qemu_chr_find("panel");
+    Chardev *request = qemu_chr_find("request");
+    Chardev *faders = qemu_chr_find("faders");
+
+    if (panel) {
+        Am335xMcspiPeer peer = { djm_panel_xfer, NULL, m };
+
+        m->panel = panel_spi_new(panel, PANEL_FRAME);
+        am335x_mcspi_set_peer(m->spi[PANEL_SPI], PANEL_CHANNEL, &peer);
+    }
+    if (request) {
+        panel_line_new(request, qdev_get_gpio_in(
+                           DEVICE(m->gpio[PANEL_REQ_GPIO]), PANEL_REQ_PIN),
+                       m->panel);
+    }
+    if (!faders) {
+        return serial_hd(FADER_UART);
+    }
+    return panel_uart_new(faders, FADER_FRAME,
+                          qdev_get_gpio_in(DEVICE(m->gpio[FADER_GPIO]),
+                                           FADER_PIN), djm_takes_faders, m);
+}
+
 static void djm_trace_window(MemoryRegion *sys, const char *name,
                              uint64_t base, uint64_t size)
 {
@@ -587,12 +803,10 @@ static void djm_init(MachineState *machine)
                            &error_fatal);
     memory_region_add_subregion(sys, CONTROL_BASE, control);
 
-    /* The flash holds the update's sections; with nothing loaded it reads
-     * erased. */
+    /* The flash holds the update's sections and the unit's calibration. */
     m->nor = pflash_cfi01_register(NOR_BASE, "djm.nor", NOR_SIZE, NULL,
                                    0x10000, 2, 0, 0, 0, 0, 0);
-    memset(memory_region_get_ram_ptr(pflash_cfi01_get_memory(m->nor)), 0xff,
-           NOR_SIZE);
+    djm_flash_blank(memory_region_get_ram_ptr(pflash_cfi01_get_memory(m->nor)));
     if (m->main_file) {
         djm_load(m, m->main_file, 0);
     }
@@ -740,10 +954,15 @@ static void djm_init(MachineState *machine)
     sysbus_realize_and_unref(sbd, &error_fatal);
     sysbus_mmio_map(sbd, 0, CM_BASE);
 
+    Chardev *fader_chr = djm_panel_init(m);
+
+    djm_sh_init(m);
+
     for (int i = 0; i < ARRAY_SIZE(uarts); i++) {
         serial_mm_init(sys, uarts[i].base, 2,
                        qdev_get_gpio_in(DEVICE(m->intc), uarts[i].irq),
-                       3000000, serial_hd(i), DEVICE_LITTLE_ENDIAN);
+                       3000000, i == FADER_UART ? fader_chr : serial_hd(i),
+                       DEVICE_LITTLE_ENDIAN);
         dev = qdev_new(TYPE_AM335X_UART_EXT);
         sbd = SYS_BUS_DEVICE(dev);
         sysbus_realize_and_unref(sbd, &error_fatal);
@@ -755,7 +974,11 @@ static void djm_init(MachineState *machine)
                         stubs[i].quirks, stubs[i].nquirks);
     }
 
-    djm_trace_window(sys, "djm900nxs2 gpmc cs1", 0x01000000, 8 * MiB);
+    if (qemu_chr_find("hpi")) {
+        uhpi_link_init(sys, &hpi_port, qemu_chr_find("hpi"));
+    } else {
+        djm_trace_window(sys, "djm900nxs2 gpmc cs1", HPI_BASE, 8 * MiB);
+    }
     djm_trace_window(sys, "djm900nxs2 mmio", 0x40000000, 0x20000000);
 
     if (m->stats) {

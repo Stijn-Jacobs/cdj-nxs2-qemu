@@ -125,7 +125,14 @@ image, which is built from your own firmware).
   fstg·ii + fcyc cycles.
 - **Masking:** SPMASK masks buffer units and keeps masked program-memory
   instructions out of the buffer.
-- **Unsupported:** reload (SPKERNELR/SPMASKR) traps; the image has none.
+- **Reload (SPRUFE8 7.9.6):** a predicate on SPLOOP(D) marks a nested loop. Its
+  value 4 cycles before the last kernel stage boundary decides; the next SPMASKR
+  then starts the body again on the following cycle for RILC iterations, while
+  the epilog before it drains. The outer loop's branch lands during that and
+  waits at its target. Post-loop code of such a loop gets no refill (figure 7-8
+  shows the overlap). The generator compiles only the kernel of such a loop. Test:
+  `emulator/tests/boards/test_c6x_reload.py`.
+- **Unsupported:** SPKERNELR (reload with no delay) traps; no image has one.
   Interrupts are held while a loop is active, rather than interrupt-draining.
 - **Tests:** `tests/core_pipeline.s` runs SPRU732 Example 7-4 exactly, and 7-13
   with one fix (the printed example copies only the last byte).

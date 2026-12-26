@@ -37,6 +37,49 @@ def test_a_mixer_with_a_module_has_a_play_that_reads(model_id):
     assert set(held.values()) <= {"rel"}, "a key the play leaves held"
 
 
+# COLOR of channel 1, the byte of the SOUND COLOR FX keys, BEAT FX ON, and the
+# FX FREQUENCY keys of a player that has them.
+KNOBS = {"xdjxz": ("x16", "x82", ("x81", 0x08), ("x81", (0x04, 0x02, 0x01))),
+         "xdjaz": ("m0x3d", "m0x15", ("m0x16", 0x01), ("m0x16", (0x02, 0x04, 0x08))),
+         "opusquad": ("m0x1c", "m0x0f", ("m0x0e", 0x40), None)}
+
+
+def worked(model_id):
+    """The play's presses and settings: (field, value, COLOR, BEAT FX is on)."""
+    color, _keys, on, _freq = KNOBS[model_id]
+    at, lit, seen = 0x80, False, []
+    for field, value, op in (s[1].split()[-1].split(":") for s in steps(model_id) if s[0] == "ctl"):
+        value = int(value, 0)
+        if op == "rel":
+            continue
+        if field == color:
+            at = value
+        if (field, value) == on:
+            lit = not lit
+        seen.append((field, value, at, lit))
+    return seen
+
+
+@pytest.mark.parametrize("model_id", sorted(KNOBS))
+def test_the_play_runs_every_color_fx_with_color_centred_left_and_right(model_id):
+    """What the play leaves out is interpreted, and the sound stutters at that key."""
+    seen = worked(model_id)
+    for side in (0x80, 0x20, 0xe0):
+        assert {v for f, v, at, _on in seen if f == KNOBS[model_id][1] and at == side} == {1 << n for n in range(6)}
+
+
+@pytest.mark.parametrize("model_id", [m for m in sorted(KNOBS) if KNOBS[m][3]])
+def test_the_play_turns_each_fx_frequency_off_and_on_again(model_id):
+    field, keys = KNOBS[model_id][3]
+    pressed = [v for f, v, _at, on in worked(model_id) if f == field and on and v in keys]
+    assert sorted(pressed) == sorted(keys * 2)
+
+
+def test_the_xdj_xzs_play_puts_a_beat_fx_on_every_channel():
+    """The mixer takes eleven codes of the switch; which channel each one is, is open."""
+    assert {v for f, v, _at, on in worked("xdjxz") if f == "x75" and on} == {2, 4, 5, 6, 7, *range(10, 16)}
+
+
 def test_a_player_with_no_play_says_so(monkeypatch, capsys):
     monkeypatch.setenv("CDJ_MODEL", "xdjxz")
     monkeypatch.delenv("MIXER_PLAY_STEPS", raising=False)
@@ -109,3 +152,9 @@ def test_setup_builds_the_emulator_of_the_mixers_mcu_when_it_runs(monkeypatch):
     assert s.build_phases() == ["vm", "linux"]
     monkeypatch.setenv("CDJ_MIXER_DSP", "1")
     assert s.build_phases() == ["vm", "linux", "display"]
+
+
+def test_the_xdj_azs_play_puts_a_beat_fx_on_every_channel():
+    pressed = [v for f, v, _at, on in worked("xdjaz") if f == "m0x17" and on]
+    assert sorted(pressed) == [1 << n for n in range(8)]
+    assert pressed[-1] == 0x80, "the FX FREQUENCY keys work on channel 1's effect"

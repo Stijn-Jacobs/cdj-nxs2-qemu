@@ -20,6 +20,8 @@ The marks, space separated:
                     all the timer interrupts due in it, where firmware with a
                     fast scan interrupt would wake it for each; a key takes up
                     to a step longer
+  idle=<pc>:<word>  its idle loop starts at pc with that instruction; it is
+                    run as a halt until an interrupt comes
   dsp=<link>:<pin>[+<link>:<pin>]
                     a mixer MCU that runs with a DSP program in c6747run, on
                     the link kinds (spi, ais, hpi) and the MCU pin each is on
@@ -33,6 +35,13 @@ The marks, space separated:
   start=<pin>:<pin> the MCU's ready pin and the pin on which the player's SPI
                     raises an edge for each frame, of firmware that sets its
                     transfer going on that edge
+  opt=<name>=<value>
+                    an option of the chip's machine, more than once
+  wire=<main's>:<pin>
+                    a further line between the player's own board and the MCU,
+                    more than once: the chardev id of the board's end and the
+                    MCU's pin. Only for a MODEL_LAUNCH=deck player, whose
+                    first column is a chardev id of the board too
 """
 import re
 import subprocess
@@ -70,27 +79,30 @@ CHIPS = {chip.name: chip for chip in (
 )}
 
 # The marks that take a value, and those that stand alone.
-VALUED = ("deck", "high", "icount", "pace", "dsp", "ready", "panel", "request", "push", "matrix", "faders",
-          "panelm", "pcmin", "pcmout", "dsphigh", "dsprom", "start")
+VALUED = ("deck", "high", "icount", "pace", "idle", "dsp", "ready", "panel", "request", "push", "matrix", "faders",
+          "panelm", "pcmin", "pcmout", "dsphigh", "dsprom", "start", "opt", "wire")
 FLAGS = ("screen", "display")
 
-Row = namedtuple("Row", "name image chip link deck screen display straps icount marks")
+IDLE_LOOP = r"0x[0-9A-Fa-f]{1,8}:0x[0-9A-Fa-f]{4}"
+Row = namedtuple("Row", "name image chip link deck screen display straps icount marks options wires")
 
 
 class ChipError(ValueError):
     pass
 
 
-# The DSPs a player's own board boots over an AIS link (MODEL_DSPS), each a
-# c6747run of its own. A row is `<name> <image> <chip> <marks>`, the chip a
-# name in DSP_CHIPS, the marks ais=<id> (the board's chardev for the DSP's
-# boot wire, as the machine names it; required), hpi=<id> (the one for its
-# host port), spiwords=<n> (the words in a frame the board's SPI master
+# The DSPs a player's own board boots (MODEL_DSPS), each a c6747run of its
+# own. A row is `<name> <image> <chip> <marks>`, the chip a name in DSP_CHIPS,
+# the marks ais=<id> (the board's chardev for the DSP's boot wire, as the
+# machine names it), hpi=<id> (the one for its host port), hpiid=<value> (what
+# that port's REVID register reads, for a board that checks it), spiwords=<n> (the words in a frame the board's SPI master
 # clocks), osc=<Hz> (its oscillator) and fs=<Hz> (its audio frame rate), the
-# last three as c6747run's options of those names.
+# last three as c6747run's options of those names. A row without ais= is a DSP the
+# board boots over its host port: it needs hpi=, and its image is -, for the
+# program is all the host's.
 DSP_CHIPS = ("c6747",)
 DSP_NUMBERS = ("spiwords", "osc", "fs")
-DSP_MARKS = ("ais", "hpi") + DSP_NUMBERS
+DSP_MARKS = ("ais", "hpi", "hpiid") + DSP_NUMBERS
 
 DspRow = namedtuple("DspRow", ("name", "image", "chip") + DSP_MARKS)
 
@@ -113,8 +125,12 @@ def parse_dsp_rows(text, where="MODEL_DSPS"):
             if key not in DSP_MARKS or not eq or not value or key in values:
                 raise ChipError("%s row %s: bad mark '%s'; known: %s" % (where, name, item, " ".join(k + "=" for k in DSP_MARKS)))
             values[key] = value
-        if "ais" not in values:
-            raise ChipError("%s row %s: needs ais=<chardev id>" % (where, name))
+        if "ais" not in values and "hpi" not in values:
+            raise ChipError("%s row %s: needs ais=<chardev id>, or hpi=<chardev id> to boot over the host port" % (where, name))
+        if "ais" not in values and image != "-":
+            raise ChipError("%s row %s: the host loads all of it, so the image is -, not '%s'" % (where, name, image))
+        if not re.fullmatch(r"\d+|0x[0-9a-fA-F]+", values.get("hpiid", "0")):
+            raise ChipError("%s row %s: hpiid= wants a number" % (where, name))
         for key in DSP_NUMBERS:
             if not values.get(key, "0").isdigit():
                 raise ChipError("%s row %s: %s= wants a number" % (where, name, key))
@@ -147,7 +163,7 @@ def parse_row(line, where="MODEL_MCU"):
     if chip is None:
         raise ChipError("%s: no chip '%s'; known chips: %s" % (row, chip_name, ", ".join(CHIPS)))
     _pin(row, chip, "spi", link, "link")
-    flags, straps, values = set(), [], {}
+    flags, straps, values, options, wires = set(), [], {}, [], []
     for mark in marks:
         key, eq, value = mark.partition("=")
         if key in FLAGS and not eq:
@@ -155,6 +171,15 @@ def parse_row(line, where="MODEL_MCU"):
         elif key in VALUED and eq and value:
             if key == "high":
                 straps.append(_pin(row, chip, "gpio", value, "strap"))
+            elif key == "opt":
+                if not re.fullmatch(r"\w+=[^,\s]+", value):
+                    raise ChipError("%s: opt= wants <name>=<value>, not '%s'" % (row, value))
+                options.append(value)
+            elif key == "wire":
+                near, _, far = value.partition(":")
+                if not near:
+                    raise ChipError("%s: wire= wants <the board's>:<pin>, not '%s'" % (row, value))
+                wires.append((near, _pin(row, chip, "gpio", far, "wire")))
             elif key in values:
                 raise ChipError("%s: mark '%s' twice" % (row, key))
             else:
@@ -168,6 +193,8 @@ def parse_row(line, where="MODEL_MCU"):
     for key in ("dsprom", "start"):
         if key in values:
             _pin(row, chip, key, values[key], key)
+    if "idle" in values and not re.fullmatch(IDLE_LOOP, values["idle"]):
+        raise ChipError("%s: idle= wants <pc>:<instruction>, both 0x..., not '%s'" % (row, values["idle"]))
     if "pace" in values and "icount" not in values:
         raise ChipError("%s: pace= needs icount=" % row)
     if "screen" in flags and "deck" not in values:
@@ -175,7 +202,7 @@ def parse_row(line, where="MODEL_MCU"):
     deck = int(values.pop("deck")) if "deck" in values else None
     icount = values.pop("icount", "")
     return Row(name, image, chip, link, deck, "screen" in flags, "display" in flags, tuple(straps), icount,
-               tuple(values.items()))
+               tuple(values.items()), tuple(options), tuple(wires))
 
 
 def parse_rows(text, where="MODEL_MCU"):
@@ -185,6 +212,29 @@ def parse_rows(text, where="MODEL_MCU"):
 def mark(row, key, default=""):
     """The value of a mark of the row that the chain's code reads."""
     return dict(row.marks).get(key, default)
+
+
+def idle_env(idle):
+    """The knobs that run a chip's idle loop, <pc>:<its first instruction>, as a halt."""
+    return dict(zip(("CDJ_MAIN_IDLE_PC", "CDJ_MAIN_IDLE_HEAD"), idle.split(":"))) if idle else {}
+
+
+def own_env(rows, name, env):
+    """The environment of the row's QEMU: the paced clock's period (pace=) and its idle loop (idle=)."""
+    for row in rows:
+        if row.name == name:
+            own = idle_env(mark(row, "idle"))
+            if mark(row, "pace"):
+                own["CDJ_RR_PACE_US"] = mark(row, "pace")
+            return dict(env, **own) if own else env
+    return env
+
+
+def icount_args(row):
+    """The row's clock. With pace= QEMU does the waiting itself, so sleep=off."""
+    if not row.icount:
+        return []
+    return ["-icount", "shift=" + row.icount + (",sleep=off" if mark(row, "pace") else "")]
 
 
 def has_machine(chip, qemu, env=None):
@@ -202,6 +252,6 @@ def machine_option(row):
     rom, start = mark(row, "dsprom"), mark(row, "start")
     if rom and mark(row, "ready"):
         rom += ":" + mark(row, "ready")
-    return ",".join((row.chip.machine,) + row.chip.options + tuple("high=" + pin for pin in row.straps)
+    return ",".join((row.chip.machine,) + row.chip.options + row.options + tuple("high=" + pin for pin in row.straps)
                     + (("dsprom=" + rom,) if rom else ())
                     + (("start=%s:%s" % (row.link, start),) if start else ()))
