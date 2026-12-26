@@ -13,6 +13,7 @@ import shutil
 import urllib.error
 
 from . import baken, host
+from .layout import shown_path
 
 VERSION = "0.16.0"
 INDEX = "https://ziglang.org/download/index.json"
@@ -52,7 +53,7 @@ def fetch(con, lay):
     top = os.path.basename(entry["tarball"]).replace(".zip", "").split(".tar")[0]
     os.replace(os.path.join(lay.tools, top), install_dir)
     binary = os.path.join(install_dir, "zig" + host.exe_suffix())
-    con.good("zig %s -> %s" % (VERSION, os.path.relpath(binary, lay.root)))
+    con.good("zig %s -> %s" % (VERSION, shown_path(lay, binary)))
     return binary
 
 
@@ -63,7 +64,7 @@ def ensure(con, lay):
     if p:
         return p
     if con.dry:
-        con.would("download zig %s from ziglang.org into %s" % (VERSION, os.path.relpath(_install_dir(lay), lay.root)))
+        con.would("download zig %s from ziglang.org into %s" % (VERSION, shown_path(lay, _install_dir(lay))))
         return None
     p = fetch(con, lay)
     if not p:

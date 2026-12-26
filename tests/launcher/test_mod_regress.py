@@ -31,7 +31,7 @@ def test_a_folder_that_is_no_mod_is_ignored():
     assert mod_regress.changed(["mods/__pycache__/x.pyc", "mods/old_mod/mod.conf"], KEYS) == []
 
 
-@pytest.mark.parametrize("path", ["mods/patch_main.py", "mods/sigpatch.py", "launcher/mods.py",
+@pytest.mark.parametrize("path", ["modtools/patch_main.py", "modtools/memory/main_livepatch.bin", "launcher/mods.py",
                                   "launcher/release_check.py", "launcher/mod_regress.py",
                                   ".github/workflows/mod-check.yml", ".github/actions/setup-player/action.yml"])
 def test_a_shared_patch_tool_selects_every_mod(path):

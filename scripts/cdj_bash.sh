@@ -18,4 +18,9 @@ if [ "${BASH_VERSINFO[0]:-0}" -lt 4 ]; then
     echo "these scripts need bash 4 or newer, and this is bash $BASH_VERSION." >&2
     [ "$(uname -s)" = Darwin ] && echo "install it with:  brew install bash   (then run this again)" >&2
     exit 1
+elif [[ "$OSTYPE" = darwin* && "$(command -v bash)" = /bin/bash ]]; then
+    # Started by a newer bash's full path, as the launcher does, with /bin
+    # before Homebrew on PATH: the nested scripts would still get 3.2.
+    PATH="$(dirname "$BASH"):$PATH"
+    export PATH
 fi

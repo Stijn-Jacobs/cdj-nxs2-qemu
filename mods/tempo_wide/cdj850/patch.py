@@ -27,8 +27,6 @@ MODS = {
         what='tempo wide: USB TEMPO steps ±16% -> WIDE (CD step table)',
         target='main',
         fw_versions=('1.13',),
-        args=[],
-        literal=False,
         hook=True,
         **TEMPO_RANGE,
     ),

@@ -3,7 +3,8 @@
 notes a pad pressed while the deck is paused, and a hook on the Player's pad
 pass that sends the deck back to that cue and pauses it when the pad is let go."""
 from players.cdj2000nxs2.firmware import CUE_ARG, PAD_MODES, PADS, PLAYER_STATE, RECALL_ENTRY
-from sigpatch import Anchor, FreeEnd, Mod
+from sigfind import Anchor, FreeEnd
+from sigpatch import Mod
 
 # The CUE key's return to the main cue, 0x084337EE after its checks: a flag
 # cleared, the Player's playing flag cleared, the cue command 0x0842ADD2(slot 0,
@@ -33,8 +34,6 @@ MODS = {
         what='Gate Cue: back to the hot cue and paused when the pad is let go',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(ARMED, PADS, CLEAR_FLAG, PLAYER_STOP, CUE_ARG, CUE_COMMAND, MODE_UPDATE, LOOP_TIDY),
         hook=True,
         **PAD_MODES,
@@ -43,8 +42,6 @@ MODS = {
         what='Gate Cue: a hot cue pad pressed while paused',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(ARMED, PADS, PAUSED, PLAYER_STATE),
         hook=True,
         **RECALL_ENTRY,

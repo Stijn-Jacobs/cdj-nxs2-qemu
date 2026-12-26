@@ -56,6 +56,8 @@ import time
 
 import pytest
 
+BUILT = os.path.expanduser("~/qemu-build-eb/qemu-system-sh4eb")
+
 BASE = 0xA0000000   # P2 reset PC; direct alias of phys 0, MMU-off safe
 DATA = BASE + 0x2000
 RES = BASE + 0x1000
@@ -419,10 +421,7 @@ def build_norb_blob():
 
 
 def qemu_binary():
-    if "GUI_QEMU" in os.environ:
-        cand = os.environ["GUI_QEMU"]
-    else:
-        cand = os.path.expanduser("~/qemu-build-eb/qemu-system-sh4eb")
+    cand = os.environ.get("GUI_QEMU", BUILT)
     if not (cand and os.path.isfile(cand)):
         pytest.skip("qemu-system-sh4eb not built (looked at %s)" % cand)
     return cand

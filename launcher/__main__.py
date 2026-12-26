@@ -19,7 +19,10 @@ USAGE = """usage: python -m launcher <command> [options]
   zig                                      fetch zig into tools/zig unless one is on PATH
 """
 
-# What the releases up to v0.0.15 had in mods/ and this one has elsewhere.
+# What earlier releases had in mods/ and this one has elsewhere.
+OLD_TOOLS = ("memory/main_livepatch.s", "memory/main_livepatch.bin") + tuple("%s.py" % t for t in (
+    "bootcrit", "deckshell", "dsppatch", "install_mod", "livemem", "modelfw", "patch_gui", "patch_main",
+    "patch_update", "sigpatch", "updformat", "validate"))
 OLD_PLAYERS = tuple("players/%s.py" % p for p in (
     "cdj2000", "cdj2000nxs", "cdj2000nxs2", "cdj850", "cdj900", "cdj900nxs", "xdj1000", "xdj1000mk2", "xdj700"))
 OLD_SERATO = ("cdj3000x/keysource.py", "cdj3000x/README.md", "cdj3000x/mod.conf", "cdj3000x/cdj2000nxs2/patch.py") + tuple(
@@ -29,27 +32,21 @@ OLD_SERATO = ("cdj3000x/keysource.py", "cdj3000x/README.md", "cdj3000x/mod.conf"
 
 
 def drop_moved(emu):
-    """Unzipped over an earlier version, this one would still find that version's
-    modules and mod in mods/: remove those files, and say which other file there
-    hides a player."""
+    """Unzipped over an earlier version, this one would still have that version's
+    mod in mods/, and tools there that no longer fit the mods: remove them."""
     mods = os.path.join(emu, "mods")
     # keysource.py tells the old mod from one of the user's own by that name.
-    old = OLD_PLAYERS + (OLD_SERATO if os.path.isfile(os.path.join(mods, OLD_SERATO[0])) else ())
+    old = OLD_TOOLS + OLD_PLAYERS + (OLD_SERATO if os.path.isfile(os.path.join(mods, OLD_SERATO[0])) else ())
     old = [f for f in old if os.path.isfile(os.path.join(mods, f))]
     for f in old:
         os.remove(os.path.join(mods, f))
-    for folder in sorted({os.path.dirname(f) for f in old}, reverse=True):
+    for folder in sorted({os.path.dirname(f) for f in old} - {""}, reverse=True):
         path = os.path.join(mods, folder)
         shutil.rmtree(os.path.join(path, "__pycache__"), ignore_errors=True)
         if not os.listdir(path):
             os.rmdir(path)
     if old:
         print("removed %d files of an earlier version from %s" % (len(old), mods))
-    for f in ["players.py", "players/__init__.py"] + [
-            "players/" + p + end for p in sorted(os.listdir(os.path.join(emu, "players"))) for end in (".py", "/__init__.py")]:
-        if os.path.isfile(os.path.join(mods, f)):
-            print("%s hides the program's own %s: move it out of %s" % (
-                os.path.join(mods, f), os.path.join(emu, "players"), mods))
 
 
 def main(argv=None):
@@ -60,7 +57,7 @@ def main(argv=None):
         if hasattr(stream, "reconfigure"):
             # A path under a user's name may hold what the code page lacks.
             stream.reconfigure(newline="\n", line_buffering=True, errors="backslashreplace")
-    from .layout import Layout
+    from .layout import Layout, commands
     lay = Layout()
     if lay.packaged:
         drop_moved(lay.emu)
@@ -100,7 +97,7 @@ def main(argv=None):
     if cmd == "setup":
         from . import setup
         return setup.main(rest)
-    sys.stdout.write(USAGE)
+    sys.stdout.write(commands(USAGE))
     return 0 if cmd in ("-h", "--help") else 2
 
 

@@ -25,8 +25,8 @@ CC = shutil.which("gcc") or shutil.which("cc")
 
 @pytest.fixture(scope="module")
 def runner(tmp_path_factory):
-    if not CC or os.name == "nt":
-        pytest.skip("no C compiler with POSIX sockets and threads")
+    if not CC or not sys.platform.startswith("linux"):
+        pytest.skip("no C compiler for Linux")
     out = str(tmp_path_factory.mktemp("standin") / "standin_joglcd")
     subprocess.run([CC, "-O1", "-Wall", "-o", out, os.path.join(EMU, "tests", "linux", "standin_joglcd.c"),
                     "-lpthread", "-ldl"], check=True)

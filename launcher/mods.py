@@ -4,7 +4,7 @@ mod folder, read from its mods/<mod>/mod.conf. setup.py asks about each row
 the chosen model is offered and saves the choice to cdj.conf; start.py applies
 it; rig.py falls back to a row's own default when nothing else set the knob.
 
-A mod.conf sets, in the form of models/*.conf:
+A mod.conf sets, in the form of models/*.conf and in this order:
 
   MOD_ENV          the CDJ_* (or plain) knob the board actually reads, or
                    several '+'-joined for a mod that spans more than one image
@@ -14,10 +14,12 @@ A mod.conf sets, in the form of models/*.conf:
                    for, or * for every model; setup and start leave it out for
                    any other, and say so when it was switched on
   MOD_MEMORY       the players of MOD_MODELS whose running firmware can take the
-                   mod in memory, over USB (mods/install_mod.py); left out for
+                   mod in memory, over USB (modtools/install_mod.py); left out for
                    a mod that only works from a patched update
   MOD_DESCRIPTION  one line, asked as "<description>?" at setup and shown in
                    docs/mods.md
+  MOD_BROWSER      "no" for a mod the browser page cannot run, one that needs
+                   the network or a USB host; left out otherwise
 
 The folder's name is the row's key, used for the setup prompt. A mod that
 patches the display firmware has a routine gui_<name> in one of its player

@@ -7,7 +7,9 @@ import struct
 
 import pytest
 
+import patch_gui
 import patch_main
+import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from sigpatch import Mod
@@ -61,7 +63,7 @@ def build_image():
         struct.pack_into('<H', d, SIG_OFF + 2 * k, op)
     struct.pack_into('<I', d, (SPAN & ~3) + 4 + 0x20 * 4, COUNTER)
     d[CAVE[0]:CAVE[1]] = b'\xff' * (CAVE[1] - CAVE[0])
-    profile = sigpatch.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
                                     ram_base=CAVE[0], ram_end=CAVE[1], byteorder='<')
     return profile, bytes(d)
 
@@ -163,5 +165,41 @@ def test_real_main_takes_every_main_mod_at_once_deterministically():
     for name in ('abletonlink', 'abletonlinkpong', 'oscbeat', 'usbmidi'):
         alone = patch_main.patch(data, [name])
         mod = patch_main.MODS[name]
-        span = sigpatch.find_sig(sigpatch.Image(nxs2.MAIN_PROFILE, data), mod) + 2 * mod.start
+        span = sigfind.find_sig(sigfind.Image(nxs2.MAIN_PROFILE, data), mod) + 2 * mod.start
         assert alone[span:span + 2 * (mod.end - mod.start)] == out[span:span + 2 * (mod.end - mod.start)]
+
+
+def uses(op, r):
+    """'read' or 'write' for what a 16-bit instruction does first with a register, None when it leaves it alone."""
+    n, m, h, low = op >> 8 & 15, op >> 4 & 15, op >> 12, op & 15
+    if h in (0x9, 0xD, 0xE) or h == 0 and (low in (2, 0xA) or op & 0xFF == 0x29):
+        return 'write' if n == r else None
+    if h in (5, 6) or h == 0 and low in (0xC, 0xD, 0xE):
+        return 'read' if m == r else 'write' if n == r else None
+    if h in (1, 2, 3) or h == 0 and low in (4, 5, 6, 7):
+        return 'read' if r in (n, m) else None
+    if h in (4, 7) or h == 0 and low == 3:
+        return 'read' if n == r else None
+    return 'read' if h == 8 and n in (0, 1, 4, 5) and m == r else None
+
+
+def first_use(ops, r, sh2a):
+    """What the code does first with a register; an SH-2A instruction of 32 bits is passed over whole."""
+    ops = iter(ops)
+    for op in ops:
+        if sh2a and (op & 0xF00F == 0x3001 or op & 0xF00E == 0x0000):
+            next(ops, None)
+        elif uses(op, r):
+            return uses(op, r)
+    return None
+
+
+HOOKED = [(tool, model, name) for tool in (patch_main, patch_gui) for model, players in tool.PATCH_SETS.items()
+          for name, mod in players.mods.items() if getattr(mod, 'hook', False)]
+
+
+@pytest.mark.parametrize('tool, model, name', HOOKED, ids=['%s-%s' % h[1:] for h in HOOKED])
+def test_no_hook_takes_the_place_of_code_that_still_needs_r1(tool, model, name):
+    """The jump to the trampoline goes through r1, so what the firmware had in it is gone."""
+    mod = tool.PATCH_SETS[model].mods[name]
+    assert first_use(mod.sig[mod.start:], 1, sh2a=tool is patch_gui) != 'read'

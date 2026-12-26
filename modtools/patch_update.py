@@ -68,7 +68,6 @@ the original .UPD to restore from, and expect that a mistake here can require
 a service-mode recovery or worse.
 """
 import os
-import re
 import shutil
 import sys
 
@@ -77,15 +76,18 @@ FIRMWARE = os.path.join(HERE, '..', 'scripts', 'firmware')
 sys.path.insert(0, HERE)
 sys.path.insert(0, FIRMWARE)
 
+import check_update
 import modelfw
 import patch_gui
 import patch_main
+import routines
+import check_image
 import gui_decode
 import gui_encode
 import main_decode
 import main_encode
 import validate
-from launcher import layout, mods as mod_rows
+from firmware.formats import upd
 
 # target -> (decode(section, fw) -> (header, declared, avail, image),
 #            encode(section, image, fw) -> section, module owning mods_for()/patch())
@@ -95,7 +97,7 @@ from launcher import layout, mods as mod_rows
 # the image, which its encode() copies forward from the whole original section.
 TARGETS = {
     'gui': (lambda section, fw: gui_decode.decode(section),
-            lambda section, image, fw: gui_encode.encode(section[:32], image), patch_gui),
+            lambda section, image, fw: gui_encode.encode(section[:upd.LABEL_SIZE], image), patch_gui),
     'main': (lambda section, fw: main_decode.decode(section, fw.main_off, verify=False),
              lambda section, image, fw: main_encode.encode(section, image, fw.main_off), patch_main),
 }
@@ -110,19 +112,11 @@ def registry(model):
     return reg
 
 
-def conf_rows():
-    """{mod: the registry names of its knobs}. A knob is named CDJ_GUI_<NAME>
-    or CDJ_MAIN_<NAME> after its patch_gui/patch_main entry, so one mod
-    (three_band) stands for every patch it switches on."""
-    return {row.key: [re.sub(r'^CDJ_(GUI|MAIN)_', '', knob).lower() for knob in row.env.split('+')]
-            for row in mod_rows.load(layout.Layout())}
-
-
 def section_version(header):
-    m = re.search(r'Ver(\d+\.\d+)', header)
-    if not m:
+    version = upd.version(header)
+    if version is None:
         raise SystemExit('patch_update: no version string in section header %r' % header)
-    return m.group(1)
+    return version
 
 
 def die(msg):
@@ -146,7 +140,7 @@ def main():
         del args[i:i + 2]
 
     reg = registry(model)
-    rows = {key: [n for n in knobs if n in reg] for key, knobs in conf_rows().items()}
+    rows = {key: [n for n in knobs if n in reg] for key, knobs in routines.by_row().items()}
 
     if args == ['--list']:
         for key, patches in rows.items():
@@ -190,17 +184,10 @@ def main():
     container = modelfw.container(fw)
     if bump and not container:
         die('--version is for an update that is the flash image itself; %s has sections' % model)
-    sizes, hdrlen = modelfw.parse_manifest(data)
-    if fw.bare:
-        if sizes:
-            die('%s keeps each section in a file of its own: give the MAIN one, not a container' % model)
-        sizes = [len(data)]
-    off = hdrlen
-    sections = []
-    for size in sizes:
-        sections.append(data[off:off + size])
-        off += size
-    trailer = data[off:]
+    if fw.bare and upd.manifest(data)[0]:
+        die('%s keeps each section in a file of its own: give the MAIN one, not a container' % model)
+    update = upd.Upd(data, fw.bare)
+    sections = update.sections
 
     report, spans, profiles = {}, {}, {}
     for target, target_names in by_target.items():
@@ -234,7 +221,7 @@ def main():
         if hasattr(mod, 'PATCH_SETS') and model in mod.PATCH_SETS:
             profiles[target] = mod.PATCH_SETS[model].profile
         elif target == 'main':
-            profiles[target] = validate.default_main_profile(model)
+            profiles[target] = modelfw.main_profile(model)
         sections[idx] = container.encode(section, patched) if container else encode(section, patched, fw)
         print('patch_update: section %d (%s, Ver%s) %d -> %d bytes'
               % (idx + 1, target, version, len(section), len(sections[idx])))
@@ -251,13 +238,16 @@ def main():
             die(str(e))
         targets.add('main')
 
-    manifest = b'' if fw.bare else b''.join(b'%d\r\n' % len(s) for s in sections)
-    output = manifest + b''.join(sections) + trailer
+    output = update.build()
     checked = validate.verify(data, output, model, targets, spans, profiles)
-    others = validate.check_other_files(os.path.dirname(os.path.abspath(in_path)), model, checked) if fw.bare else []
+    others = check_update.check_other_files(os.path.dirname(os.path.abspath(in_path)), model, checked) if fw.bare else []
     print(checked.text())
     if checked.failed:
         die('%s fails validation; nothing written' % out_path)
+    # Not shown safe because of a mod of ours is no pass either.
+    opened = sorted({name for mods in spans.values() for name in mods} & set(check_image.OPEN_GUI_SITES))
+    if opened:
+        die('%s is not shown safe with %s in it; nothing written' % (out_path, ', '.join(opened)))
     with open(out_path, 'wb') as f:
         f.write(output)
     for name, path in others:

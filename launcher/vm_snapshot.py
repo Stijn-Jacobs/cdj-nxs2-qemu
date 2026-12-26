@@ -62,6 +62,16 @@ LIT_TIMEOUT_S = 1200
 # How far each channel of a 'colour' step's pixel may be from the colour it names.
 COLOUR_NEAR = 24
 
+# A 'drawn' step's waveform: a pixel is coloured when its channels are this far
+# apart, which no grey, white or black of the screen is, and the waveform is there
+# when this share of the box's columns has one. A drawn overview colours over 3/4
+# of them whatever the track, 'Not Loaded.' in its place a fifth.
+COLOURED = 60
+DRAWN_COLUMNS = 1 / 2
+
+# Every channel of a 'text' step's white is above this; no row's background is.
+WHITE = 200
+
 # QMP's range of an absolute axis, which a tap is scaled to.
 ABS_MAX = 0x7FFF
 
@@ -118,11 +128,14 @@ def parse_steps(text):
     'lit <x> <y> <timeout s>' (until that pixel of the screen is bright),
     'colour <x> <y> <rrggbb> <timeout s>' (until it has that colour, on a
     screen whose light background is bright whatever it shows),
+    'drawn <x0> <y0> <x1> <y1> <timeout s>' (until a waveform, of any track,
+    fills that box), 'text <x0> <y0> <x1> <y1> <timeout s>' (until something is
+    written in white in that box),
     'click <x> <y>' (a tap on the touch screen), 'ctl <line>' (a line on the
     panel port, '<unit> <byte> <bit> <0|1>' or the bridge's '<tag> <field>:<val>:<op>')
     and 'key <qcode>'. ValueError names a step it cannot read."""
     shapes = {"wait": (float,), "lit": (int, int, float), "colour": (int, int, _rgb, float), "click": (int, int),
-              "key": (str,)}
+              "key": (str,), "drawn": (int, int, int, int, float), "text": (int, int, int, int, float)}
     steps = []
     for words in (s.split() for s in text.split(";") if s.strip()):
         if words[0] == "ctl" and len(words) > 1:
@@ -166,6 +179,28 @@ def _lit(raw, x, y):
 def _near(raw, x, y, rgb):
     """Whether pixel x,y of a P6 screendump has the colour rgb."""
     return all(abs(a - b) <= COLOUR_NEAR for a, b in zip(_pixel(raw, x, y), rgb))
+
+
+def _columns(raw, box):
+    """The columns of box (x0, y0, x1, y1; the far edges left out) of a P6
+    screendump, each a list of (r, g, b)."""
+    width, height, px = _screen(raw)
+    x0, y0, x1, y1 = box
+    if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+        raise ValueError("the box %d,%d-%d,%d is not on the %dx%d screen" % (*box, width, height))
+    return [[tuple(px[at:at + 3]) for at in range((y0 * width + x) * 3, (y1 * width + x) * 3, width * 3)]
+            for x in range(x0, x1)]
+
+
+def _drawn(raw, box):
+    """Whether a waveform fills box of a P6 screendump."""
+    columns = _columns(raw, box)
+    return sum(any(max(p) - min(p) > COLOURED for p in c) for c in columns) > DRAWN_COLUMNS * len(columns)
+
+
+def _written(raw, box):
+    """Whether box of a P6 screendump has a white pixel."""
+    return any(min(p) > WHITE for c in _columns(raw, box) for p in c)
 
 
 def _pixel(raw, x, y):
@@ -351,6 +386,10 @@ class Reach:
                     self._wait_lit(qmp, *step[1:])
                 elif step[0] == "colour":
                     self._wait_colour(qmp, *step[1:])
+                elif step[0] == "drawn":
+                    self._wait_drawn(qmp, step[1:5], step[5])
+                elif step[0] == "text":
+                    self._wait_text(qmp, step[1:5], step[5])
                 elif step[0] == "ctl":
                     panel.sendall((step[1] + "\n").encode())
                 elif step[0] == "key":
@@ -368,6 +407,14 @@ class Reach:
     def _wait_colour(self, qmp, x, y, rgb, timeout):
         self._wait_screen(qmp, lambda raw: _near(raw, x, y, rgb), timeout,
                           "pixel %d,%d still not %s" % (x, y, bytes(rgb).hex()))
+
+    def _wait_drawn(self, qmp, box, timeout):
+        self._wait_screen(qmp, lambda raw: _drawn(raw, box), timeout,
+                          "no waveform drawn in %d,%d-%d,%d" % tuple(box))
+
+    def _wait_text(self, qmp, box, timeout):
+        self._wait_screen(qmp, lambda raw: _written(raw, box), timeout,
+                          "nothing written in %d,%d-%d,%d" % tuple(box))
 
     def _wait_screen(self, qmp, shows, timeout, unmet):
         """Returns once shows(screendump) is true; RuntimeError(unmet) after timeout s."""

@@ -5,6 +5,33 @@ every step of `./setup.sh`, its options, what differs per player and other
 firmware versions. Setup is the same two commands for every supported player;
 where a step or an option is the CDJ-2000NXS2's alone, it says so.
 
+## With the downloaded program
+
+These pages write the commands as you type them in the source version. The
+[downloaded program](../README.md#download) has the same steps and options under
+its own name, in a terminal in its folder:
+
+| in these pages | macOS | Windows | Linux |
+|---|---|---|---|
+| `./setup.sh` | `<app>/Contents/MacOS/CDJ-Emulator setup` | `.\CDJ-Emulator setup` | `./CDJ-Emulator setup` |
+| `./start.sh` | `<app>/Contents/MacOS/CDJ-Emulator start` | `.\CDJ-Emulator start` | `./CDJ-Emulator start` |
+
+`<app>` is where the app is, `/Applications/CDJ-Emulator.app` for example. The
+program without a command starts your player, or sets it up first. The CDJ-2000NXS2
+opens in the virtual deck; for another player use `start --app`, or put `CDJ_APP=1`
+in `cdj.conf`.
+
+It needs no build, so step 2 below is done already. What it makes for you is in one
+data folder: your settings (`cdj.conf`), the firmware, the USB image, the DSP
+modules and the logs. That is `data` beside the program, or, on macOS with the app
+in the Applications folder and on every system when the program cannot write beside
+itself, `CDJ-Emulator` in `~/Library/Application Support` (macOS), `%LOCALAPPDATA%`
+(Windows) or `~/.local/share` (Linux). `CDJ_DATA` names another folder. To update,
+replace the program and keep that folder.
+
+What is built or run with `bash`, `python3` or `build.sh` in these pages is for the
+source version.
+
 ## The setup steps
 
 `setup.sh` walks you through seven steps. Every one is safe to re-run and is
@@ -31,21 +58,35 @@ skipped when it is already done:
    (the folder that holds `PIONEER/`), or a plain folder of music files
    (MP3, FLAC, AAC/M4A, WAV, AIFF, ALAC), which
    [baken](https://github.com/M-Igashi/baken) analyses instead, so no
-   rekordbox is needed. Either way, a disk image is built from the result.
+   rekordbox is needed. A track's beat grid has the tempo of its BPM tag, or
+   the measured one where the tag is that rounded (128 for 127.98), and starts
+   on the first beat setup finds; from 0:00 when it finds no steady beat at
+   the tag's tempo. Without a tag, setup measures the tempo over the whole track (the first 20 minutes
+   of a longer one) and lays a grid of one steady tempo. When the tempo
+   changes or drifts, setup says so, and that grid fits part of the track at
+   most. Half or double speed, and which beat starts the bar, can come out
+   wrong. MP3, FLAC, WAV and AIFF need
+   nothing extra for that, AAC/M4A and ALAC need `ffmpeg` on Windows and
+   Linux (macOS decodes them itself). A track that ends up with no grid still
+   loads, and setup says why. Either way, a disk image is built from the result.
    What a player writes to it is gone when it stops. `MEDIA_IMG_SRC` names
    another image, and `MEDIA_IMG_SRC2` a second stick for the Linux players
    with two USB ports.
 5. **DSP module**: builds the [DSP module](dsp-module.md), which the deck
-   needs to keep up with real time. Setup says about how long that takes on
+   needs to keep up with real time, and the XDJ-XZ, XDJ-AZ and OPUS-QUAD to
+   mix on their own mixer's program. Setup says about how long that takes on
    your PC (15 to 40 minutes or more, about 2 GB of free disk while it runs)
-   and asks, with yes as the default; a setup that cannot ask builds it.
+   and asks, with yes as the default; a setup that cannot ask builds it. The
+   player starts without it too; stop the build with Ctrl-C and the next
+   setup goes on where it was.
    `--skip-dsp`, `CDJ_BUILD_DSP=0` or answering no leaves it for later, and
    running setup again builds it. A PC that cannot build it is told why, and
    setup goes on. The CDJ-850, CDJ-350 and CDJ-400 skip this step: their
-   DSP56371 runs inside the machine. So do the Linux players, whose sound comes
-   from the player's own Linux.
+   DSP56371 runs inside the machine. So do the other Linux players, whose sound
+   comes from the player's own Linux.
 6. **Your setup**: on the CDJ-2000NXS2, one deck or two, Pro DJ Link, sound, a
-   MIDI controller; on a Linux player, sound, a second sound device for the
+   MIDI controller; on a Linux player, [Pro DJ Link](pro-dj-link.md) where it has
+   it, sound, a second sound device for the
    [headphones](using-the-deck.md#headphones) where the player has them, and a
    MIDI controller where one is mapped for it; saved to `cdj.conf`. The other players ask nothing here
    (see [Other players](#other-players)).
@@ -57,7 +98,7 @@ skipped when it is already done:
 
 - The deck window is QEMU's native **Cocoa** window and the sound goes to the
   default output through **Core Audio**; neither needs anything from
-  Homebrew. `GUI_DISPLAY=sdl` and `AUDIODEV=...` choose others, as elsewhere.
+  Homebrew. The window is always Cocoa; `AUDIODEV=...` chooses another output.
 - **Pro DJ Link** runs over multicast on your network interface. The first
   time, macOS may ask whether your terminal may find devices on the local
   network: allow it, or two decks will not see each other.
@@ -84,8 +125,12 @@ skipped when it is already done:
                                 from your own player
   --music <folder>              the rekordbox USB export to image
   --tracks <folder>             a plain folder of music to image instead, analysed by baken
-  --decks 1|2   --name <deck name>   --djlink on|off   --relay-port <port>
+  --any-firmware                with --firmware: take another version or a modded file
+                                (unsupported, see the end of this page)
+  --decks 1|2   --name <deck name>   --relay-port <port>
                                 the "your setup" answers of the CDJ-2000NXS2
+  --djlink on|off               Pro DJ Link, on the CDJ-2000NXS2 and the Linux players
+                                that have it
   --audio on|off   --controller none|<profile>|learn
                                 sound and a MIDI controller (learn: CDJ-2000NXS2)
   --headphones off|<device>     the player's headphones output on a second sound device
@@ -98,10 +143,11 @@ skipped when it is already done:
 ./start.sh --app | --no-app     the virtual deck app, or the plain window
 ./start.sh --web [lan]          the deck in a web page as well, this PC or the LAN (CDJ-2000NXS2)
 ./start.sh --service | --no-service   boot into SERVICE MODE or not (CDJ-2000NXS2)
-./start.sh --net                a network card to the internet
+./start.sh --net                a network card to the internet (CDJ-3000X, CDJ-3000, CDJ-1500X,
+                                XDJ-AZ, OPUS-QUAD, OMNIS-DUO; not on Windows)
 ./start.sh stop                 stop the running decks from another shell
 ./start.sh --dry-run            show what would be started
-./build.sh [source|patches|main|display|dsp|vm|linux]   one build phase at a time
+./build.sh [source|patches|main|display|dsp|vm|linux|m68k|runner]   one build phase at a time
 ```
 
 ## Other players
@@ -140,8 +186,8 @@ but `CDJ_DECKS=2` and `CDJ_DJLINK=1` in `cdj.conf` start two of them on one Pro
 DJ Link network (not on the CDJ-850, CDJ-350 or CDJ-400, which have no Pro DJ
 Link), and
 `./start.sh --app` draws a single one in the virtual deck app. MIDI
-controllers, the web page and SERVICE MODE are CDJ-2000NXS2 features and are
-skipped. The SH7724 and SH7763 players also get the DSP module step; the
+controllers, the web page and SERVICE MODE are not made for these players and
+are skipped. The SH7724 and SH7763 players also get the DSP module step; the
 CDJ-850 and CDJ-350 run their DSP56371 inside the machine and build only the
 big-endian emulator their SH-2A MAIN runs on; the CDJ-400 does the same on the
 ColdFire emulator. The CDJ-400 has no screen of its own to show: the app draws
@@ -181,7 +227,8 @@ it.
 | TORAIZ SP-16 | `tsp16` | `TORAIZSP16.UPD` | 1.60 |
 
 `./start.sh --net` gives the player a network card behind QEMU's NAT, so it
-reaches the internet for its online features.
+reaches the internet for its online features: the CDJ-3000X, CDJ-3000,
+CDJ-1500X, XDJ-AZ, OPUS-QUAD and OMNIS-DUO. It does not work on Windows yet.
 
 Step 2 builds three things instead of the SH emulators: the virtual machine's
 QEMU (`qemu-system-aarch64`, or `qemu-system-arm` for the i.MX6 players) from
@@ -209,10 +256,12 @@ that changed `linux/`, `./setup.sh` and `./start.sh` rebuild what changed: the
 stand-in takes seconds, and the kernel is rebuilt only when its version or
 configuration moved.
 
-Unlike the USB stick, the eMMC image keeps what the player writes there, its track caches among it, from one run to the
-next. 
+Unlike the USB stick, the eMMC image keeps what the player writes there, its
+track caches among it, from one run to the next.
+
 To take a Linux player off again, delete what setup and start made for it:
-its firmware folder (`extract/<id>/`, with the unpacked root file system, the
+its firmware folder (`extract/<id>/`, or `firmware/<id>/` in the downloaded
+program's data folder, with the unpacked root file system, the
 `guest-initrd.cpio` start rebuilds each time and the eMMC image, up to 16 GB
 once the player has filled it), the guest kernel and stand-in in
 `extract/linux/<arch>/` once no player of that arch is left, and the kernel's

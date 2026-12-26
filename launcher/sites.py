@@ -121,7 +121,7 @@ def _player(emu, m):
     """The module of the player whose anchors fit model `m`: its own, else that
     of the player whose machine it runs on (a player built on the CDJ-2000NXS2
     platform); None for a player with neither."""
-    folder = os.path.join(emu, "mods")
+    folder = os.path.join(emu, "modtools")
     for name in (m.id, m.main_machine):
         if os.path.isfile(os.path.join(emu, "players", name, "firmware.py")):
             if folder not in sys.path:
@@ -138,22 +138,22 @@ def _found(path, mtime_ns, size, emu, player_name):
     MAIN image at `path`, its DSP idle loop as (head, stack_lo, stack_hi) and
     its DSP play words as (flag, position); None for a site that is not found
     exactly once."""
-    folder = os.path.join(emu, "mods")
+    folder = os.path.join(emu, "modtools")
     if folder not in sys.path:
         sys.path.insert(0, folder)
     if emu not in sys.path:
         sys.path.append(emu)
-    import dsppatch
-    import sigpatch
+    import dspfind
+    import sigfind
     player = importlib.import_module("players.%s.firmware" % player_name)
     with open(path, "rb") as f:
         data = f.read()
-    img = sigpatch.Image(player.MAIN_PROFILE, data)
+    img = sigfind.Image(player.MAIN_PROFILE, data)
     values = {}
     for name, anchor in player.LAUNCHER.items():
         try:
-            values[name] = sigpatch.anchor_value(img, anchor)
-        except (sigpatch.NotApplied, SystemExit):
+            values[name] = sigfind.anchor_value(img, anchor)
+        except (sigfind.NotApplied, SystemExit):
             values[name] = None
     if values.get("main_idle") is not None:    # with the instruction the machine checks for there
         anchor = player.LAUNCHER["main_idle"]
@@ -161,20 +161,20 @@ def _found(path, mtime_ns, size, emu, player_name):
     loop = getattr(player, "DSP_IDLE", None)
     if loop:
         try:
-            values["dsp_idle"] = (dsppatch.loop_head(data, loop),) + loop.stack
-        except sigpatch.NotApplied:
+            values["dsp_idle"] = (dspfind.loop_head(data, loop),) + loop.stack
+        except sigfind.NotApplied:
             values["dsp_idle"] = None
     function = getattr(player, "DSP_CREG9", None)
     if function:
         try:
-            values["dsp_creg9"] = dsppatch.function_head(data, function)
-        except sigpatch.NotApplied:
+            values["dsp_creg9"] = dspfind.function_head(data, function)
+        except sigfind.NotApplied:
             values["dsp_creg9"] = None
     play = getattr(player, "DSP_PLAY", None)
     if play:
         try:
-            values["dsp_play"] = tuple(dsppatch.built_address(data, place) for place in play)
-        except sigpatch.NotApplied:
+            values["dsp_play"] = tuple(dspfind.built_address(data, place) for place in play)
+        except sigfind.NotApplied:
             values["dsp_play"] = None
     return values
 
@@ -183,12 +183,12 @@ def _found(path, mtime_ns, size, emu, player_name):
 def _gui_idle(path, mtime_ns, size, player_name):
     """The display board's idle loop in the display image at `path`, None when it
     is not found exactly once."""
-    import sigpatch
+    import sigfind
     player = importlib.import_module("players.%s.firmware" % player_name)
     try:
         with open(path, "rb") as f:
-            return sigpatch.anchor_value(sigpatch.Image(player.GUI_PROFILE, f.read()), player.GUI_IDLE)
-    except (sigpatch.NotApplied, SystemExit, struct.error):    # struct: a truncated image
+            return sigfind.anchor_value(sigfind.Image(player.GUI_PROFILE, f.read()), player.GUI_IDLE)
+    except (sigfind.NotApplied, SystemExit, struct.error):    # struct: a truncated image
         return None
 
 

@@ -3,6 +3,7 @@
   "cdj2000nxs2": {
    "steps": [
     {"name": "Opt-IN broadcast", "expect": ["sends:60000=NXS2-"]},
+    {"name": "Status names the deck's layer", "expect": ["sends:60000=DECK 1"]},
     {"name": "Time packets", "expect": ["sends:60001=NXS2-"]}
    ]
   }

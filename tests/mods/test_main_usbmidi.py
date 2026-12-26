@@ -10,14 +10,15 @@ import struct
 
 import pytest
 
-import modelfw
 import patch_main
+import routines
+import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_osc import Sh4
 from helpers import mod_row
 
-USB_MIDI = modelfw.mod_patch('usb_midi', 'cdj2000nxs2')
+USB_MIDI = routines.mod_patch('usb_midi', 'cdj2000nxs2')
 
 BASE = 0x08000000
 DEVICE = 0x0AB84CFA
@@ -68,11 +69,11 @@ def test_the_timing_half_is_placed_right_after_the_sending_half():
 def test_real_main_has_each_site_once_where_the_design_puts_it():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, data)
+    img = sigfind.Image(nxs2.MAIN_PROFILE, data)
     out = patch_main.patch(data, sorted(patch_main.MODS))
     for name, at in (('usbmidi', 0x084F6250), ('usbmiditick', 0x08448F9E)):
         mod = patch_main.MODS[name]
-        assert img.addr_of(sigpatch.find_sig(img, mod) + 2 * mod.start) == at
+        assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == at
         span = at - BASE
         assert out[span:span + 12] != data[span:span + 12]
         assert out[span + 12:span + 16] == data[span + 12:span + 16]

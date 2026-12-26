@@ -3,10 +3,11 @@
   "cdj2000nxs2": {
    "steps": [
     {"name": "pause", "press": "play_pause", "expect": ["stops"]},
-    {"name": "platter well into the track", "jog": 40, "jog_s": 8, "move_px": 40, "expect": ["moves"]},
+    {"name": "platter well into the track", "jog": 40, "jog_s": 8, "move_px": 100, "expect": ["moves"]},
     {"name": "beat jump row", "tap": [748, 81], "expect": ["changes:beatrow"]},
     {"name": "2 beat key back jumps 32 beats", "tap": [63, 243], "back_px": 40, "expect": ["back"]},
-    {"name": "2 beat key forward jumps 32 beats", "tap": [160, 243], "move_px": 40, "expect": ["moves"]}
+    {"name": "2 beat key forward jumps 32 beats", "tap": [160, 243], "move_px": 40, "expect": ["moves"]},
+    {"name": "4 beat key back jumps 64 beats", "tap": [256, 243], "back_px": 80, "expect": ["back"]}
    ],
    "memory": [
     {"name": "pause", "press": "play_pause", "expect": ["stops"]},

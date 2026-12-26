@@ -50,16 +50,16 @@ python-rtmidi>=1.4
 mutagen>=1.45
 
 # A mod into the memory of a real player, over USB, optional:
-# mods/install_mod.py --install memory. The emulated players do not need it.
+# modtools/install_mod.py --install memory. The emulated players do not need it.
 # Not tried with a player yet.
 hidapi>=0.14
 
 # Same step's BPM estimate for a track with no BPM tag: scripts/media/
-# bpm_estimate.py. Optional -- without it, and without ffmpeg on PATH, such a
-# track is still written to the stick, just with no beat grid. Deliberately
-# not librosa: its own dependency closure (scipy, numba, llvmlite, soundfile,
-# audioread) is tens of megabytes beyond numpy alone for what only needs a
-# whole-track BPM and one beat's timestamp.
+# bpm_estimate.py. Optional -- without it, and without a decoder (ffmpeg,
+# pygame-ce, or macOS's afconvert), such a track is still written to the stick,
+# just with no beat grid. Deliberately not librosa: its own dependency closure
+# (scipy, numba, llvmlite, soundfile, audioread) is tens of megabytes beyond
+# numpy alone for what only needs a whole-track BPM and one beat's timestamp.
 numpy>=1.24
 
 # A Linux player's encrypted update (the XDJ-AZ): linux/unpack/ decrypts it

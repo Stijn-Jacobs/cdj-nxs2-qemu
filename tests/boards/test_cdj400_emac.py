@@ -9,11 +9,12 @@ import time
 
 import pytest
 
+BUILD = Path(os.environ.get("QEMU_M68K_BUILD", os.path.expanduser("~/qemu-build-m68k")))
+
 
 def test_mac_and_msac(tmp_path):
     root = Path(__file__).resolve().parents[2]
-    build = Path(os.environ.get("QEMU_M68K_BUILD", os.path.expanduser("~/qemu-build-m68k")))
-    qemu = build / ("qemu-system-m68k.exe" if os.name == "nt" else "qemu-system-m68k")
+    qemu = BUILD / ("qemu-system-m68k.exe" if os.name == "nt" else "qemu-system-m68k")
     if not qemu.is_file():
         pytest.skip("qemu-system-m68k not built")
 

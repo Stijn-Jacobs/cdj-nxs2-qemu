@@ -92,6 +92,7 @@ def test_without_a_runner_the_board_runs_alone(tree):
     ("dsp a.bin c6748 ais=x", "no DSP chip 'c6748'"),
     ("dsp a.bin c6747", "needs ais="),
     ("dsp a.bin c6747 ais=x spiwords=many", "spiwords= wants a number"),
+    ("dsp a.bin c6747 ais=x fs=96k", "fs= wants a number"),
     ("dsp a.bin c6747 ais=x speed=2", "bad mark 'speed=2'")])
 def test_a_dsp_row_that_cannot_run_is_refused(row, says):
     with pytest.raises(mcu_chips.ChipError, match=says):

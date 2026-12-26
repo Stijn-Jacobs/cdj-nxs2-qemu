@@ -33,6 +33,6 @@ every frame. The parts of the firmware that budget a frame still see the
 measured time.
 
 **Emulator only.** This corrects a pacing difference of the emulated board, not
-a firmware behaviour, and does not appear in `mods/patch_update.py`.
+a firmware behaviour, and does not appear in `modtools/patch_update.py`.
 
 Back to the [mods](../../docs/mods.md).

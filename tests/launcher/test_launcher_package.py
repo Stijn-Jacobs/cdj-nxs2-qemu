@@ -5,6 +5,7 @@ entitlements QEMU's build signed them with."""
 
 import importlib.util
 import os
+import plistlib
 import re
 import subprocess
 import sys
@@ -42,11 +43,13 @@ def mac(package, monkeypatch):
             out = argv[-1] + ":\n"
             if "qemu-system" in argv[-1]:
                 out += "\t%s (compatibility version 1.0.0)\n" % package.homebrew
+        elif argv[0] == "vtool":
+            out = package.builds[os.path.basename(argv[-1])]
         elif "-device" in argv:
             out = " ".join('"%s"' % d for d in ("virtio-gpu-pci", "virtio-tablet-pci", "virtio-sound-pci",
                                                 "virtio-serial-pci", "virtserialport", "virtio-blk-pci"))
         elif argv[1:] == ["-M", "help"]:
-            out = "imxrt10xx"
+            out = "imxrt10xx sh7269mixer"
         elif "-audiodev" in argv:
             out = "coreaudio"
         return SimpleNamespace(stdout=out, returncode=0)
@@ -69,9 +72,99 @@ def test_the_packaged_qemus_keep_their_entitlements(mac, tmp_path, monkeypatch):
     mac.check_vm_qemu(str(tmp_path / "runtime"))
 
 
+@pytest.fixture
+def mac_build(package, tmp_path, monkeypatch):
+    """Builds a program on a library in a Homebrew of its own, as the QEMUs'
+    build does, and packages it: mac_build(<the library's C>) is the runtime."""
+    brew = tmp_path / "brew"
+    monkeypatch.setattr(package, "HOMEBREW", (str(brew) + "/",))
+
+    def build(code):
+        brew.mkdir()
+        (tmp_path / "lib.c").write_text(code + "\nint answer(void) { return 42; }\n")
+        (tmp_path / "main.c").write_text("int answer(void);\nint main(void) { return answer(); }\n")
+        lib, exe = str(brew / "libanswer.dylib"), str(tmp_path / "qemu-system-arm")
+        subprocess.run(["cc", "-dynamiclib", "-install_name", lib, "-o", lib, str(tmp_path / "lib.c")], check=True)
+        subprocess.run(["cc", "-Wl,-rpath," + str(brew), "-Wl,-headerpad_max_install_names", "-o", exe,
+                        str(tmp_path / "main.c"), lib], check=True)
+        q = tmp_path / "runtime" / "qemu"
+        q.mkdir(parents=True)
+        package.shutil.copy2(exe, str(q))
+        package._bundle_dylibs(str(q), [exe])
+        package.shutil.rmtree(str(brew))
+        return tmp_path / "runtime"
+
+    return build
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="builds a macOS program")
+def test_a_packaged_mac_program_runs_without_homebrew_and_searches_nothing(package, mac_build):
+    runtime = mac_build("")
+    exe = str(runtime / "qemu" / "qemu-system-arm")
+    assert subprocess.run([exe]).returncode == 42
+    package.check_dylibs(str(runtime))
+    subprocess.run(["install_name_tool", "-add_rpath", "/opt/homebrew/lib", exe], check=True, capture_output=True)
+    with pytest.raises(SystemExit, match="qemu-system-arm searches /opt/homebrew/lib"):
+        package.check_dylibs(str(runtime))
+    os.remove(str(runtime / "qemu" / "lib" / "libanswer.dylib"))
+    with pytest.raises(SystemExit, match="qemu-system-arm loads @loader_path/lib/libanswer.dylib"):
+        package.check_dylibs(str(runtime))
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="builds a macOS program")
+def test_a_mac_library_that_opens_one_that_is_not_packaged_is_refused(package, mac_build):
+    runtime = mac_build('const char *const names[] = {"@loader_path/libSDL3.dylib", "libSDL3.dylib", "/usr/lib/libz.dylib"};')
+    with pytest.raises(SystemExit, match="libanswer.dylib loads libSDL3.dylib, which is not in the package") as said:
+        package.check_dylibs(str(runtime))
+    assert "libz" not in str(said.value)
+    (runtime / "qemu" / "lib" / "libSDL3.dylib").write_bytes(b"")
+    package.check_dylibs(str(runtime))
+
+
 def test_a_mac_package_without_the_hypervisor_entitlement_fails(mac, tmp_path):
     with pytest.raises(SystemExit, match="qemu-system-aarch64 lacks the hypervisor entitlement"):
         mac.check_vm_qemu(str(tmp_path))
+
+
+def test_the_mac_app_asks_for_the_macos_its_binaries_need(mac, tmp_path):
+    for folder in ("app", "runtime/lib"):
+        (tmp_path / folder).mkdir(parents=True)
+    mac.builds = {"old.so": "Load command 9\n      cmd LC_VERSION_MIN_MACOSX\n  cmdsize 16\n  version 10.13\n      sdk 14.5\n",
+                  "python3": "      cmd LC_BUILD_VERSION\n  cmdsize 32\n platform MACOS\n    minos 9.0\n      sdk 26.0\n"}
+    for name in mac.builds:
+        (tmp_path / "runtime" / "lib" / name).write_bytes(b"\xcf\xfa\xed\xfe")
+    (tmp_path / "runtime" / "lib" / "README").write_text("no program")
+    assert mac.minimum_macos(str(tmp_path)) == "10.13"
+    mac.builds["python3"] = mac.builds["python3"].replace("9.0", "15.2")
+    mac.add_entry(str(tmp_path), host.MACOS)
+    with open(tmp_path / "CDJ-Emulator.app" / "Contents" / "Info.plist", "rb") as f:
+        assert plistlib.load(f)["LSMinimumSystemVersion"] == "15.2"
+
+
+def test_a_mac_package_with_no_binaries_fails(mac, tmp_path):
+    with pytest.raises(SystemExit, match="says which macOS it needs"):
+        mac.minimum_macos(str(tmp_path))
+
+
+def test_the_packaged_readme_links_nothing_that_is_missing(package, tmp_path, monkeypatch):
+    app = tmp_path / "app"
+    (tmp_path / "COPYING").write_text("GNU GENERAL PUBLIC LICENSE")
+    monkeypatch.setattr(package, "_licence", lambda: str(tmp_path / "COPYING"))
+    package.add_app(str(app))
+    readme = (app / "README.md").read_text(encoding="utf-8")
+    links = {a or b for a, b in re.findall(r'\]\(([^)#\s]+)|(?:src|href)="([^"#]+)', readme)}
+    # The screenshots stay online.
+    here = [l for l in links if "://" not in l and not l.startswith("docs/img/")]
+    assert "LICENSE" in here
+    assert [l for l in here if not (app / l).exists()] == []
+
+
+def test_the_licence_is_the_releases_own_or_qemus(package, tmp_path, monkeypatch):
+    monkeypatch.setattr(package, "EMU", str(tmp_path))
+    monkeypatch.setattr(package, "Layout", lambda: SimpleNamespace(root=str(tmp_path)))
+    assert package._licence() == str(tmp_path / "qemu-src" / "COPYING")
+    (tmp_path / "LICENSE").write_text("")
+    assert package._licence() == str(tmp_path / "LICENSE")
 
 
 def test_every_module_the_program_imports_is_in_requirements(package):

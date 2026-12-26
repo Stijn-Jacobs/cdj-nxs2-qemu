@@ -45,7 +45,7 @@ sends the DSP that distance. The stock DSP program already has a command that
 moves the play position inside the sound it holds in memory; the player never
 uses it. `beatjumpreach` lets that command move by up to 44 seconds instead of
 4.
-`python mods/patch_update.py --model cdj2000nxs C2KNXS.UPD out.UPD beat_jump`
+`python modtools/patch_update.py --model cdj2000nxs C2KNXS.UPD out.UPD beat_jump`
 writes all three into a real update (firmware 1.44).
 
 Not tried on a real deck.

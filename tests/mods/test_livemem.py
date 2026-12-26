@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Mods in the memory of a running player (mods/install_mod.py, livemem.py,
+"""Mods in the memory of a running player (modtools/install_mod.py, livemem.py,
 deckshell.py, memory/main_livepatch.s): what may be sent and written at all, and a mod put
 in and taken out over a pretend player whose shell works on a memory and runs
 the real main_livepatch.bin on the interpreter of test_main_phrase. Where the

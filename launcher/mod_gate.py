@@ -153,7 +153,7 @@ def patch_knobs(lay, model_id):
     selects them)."""
     knobs = set()
     for tool, prefix in (("patch_main.py", "CDJ_MAIN_"), ("patch_gui.py", "CDJ_GUI_")):
-        out = subprocess.run(host.python_argv() + [os.path.join(lay.emu, "mods", tool), "--model", model_id, "--list"],
+        out = subprocess.run(host.python_argv() + [os.path.join(lay.emu, "modtools", tool), "--model", model_id, "--list"],
                              capture_output=True, text=True, check=True).stdout
         knobs |= {prefix + line.split()[0].upper() for line in out.splitlines() if line.strip()}
     return knobs

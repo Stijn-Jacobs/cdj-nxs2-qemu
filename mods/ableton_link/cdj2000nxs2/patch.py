@@ -2,7 +2,8 @@
 """ableton_link on the CDJ-2000NXS2's MAIN 1.87: the announcements on the
 beat and the replies to Link's measurement pings."""
 from players.cdj2000nxs2.firmware import BEAT_SEND, DEVICE, TICK, TICK_GETTER, UDP_SND_DAT
-from sigpatch import Anchor, Mod
+from sigfind import Anchor
+from sigpatch import Mod
 
 # The Pro DJ Link receive task, right after udp_rcv_dat has filled its 128-byte
 # buffer (r10) and the call that takes a memory block for the datagram: the
@@ -29,8 +30,6 @@ MODS = {
         what='Ableton Link announcements (UDP 20808)',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=LINK_COMMON,
         hook=True,
         **BEAT_SEND,
@@ -39,8 +38,6 @@ MODS = {
         what='Ableton Link measurement replies (UDP 50000)',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(LINK_CEP, LINK_POOL, UDP_SND_DAT, LINK_RELEASE) + LINK_COMMON,
         hook=True,
         **LINK_RECEIVE,

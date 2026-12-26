@@ -1,12 +1,10 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "soc_aisboot.h"
+#include "host_sock.h"
 
-#include <poll.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 enum {
     OP_SECTION_LOAD  = 0x58535901,
@@ -101,7 +99,7 @@ void aisboot_close(aisboot *a)
 {
     if (a->log)
         fclose(a->log);
-    close(a->fd);
+    sock_close(a->fd);
     free(a->data);
     free(a->want_crc);
     free(a);
@@ -115,7 +113,7 @@ int aisboot_booted(const aisboot *a)
 static void send_all(aisboot *a, const uint8_t *buf, size_t len)
 {
     while (len) {
-        ssize_t n = write(a->fd, buf, len);
+        ssize_t n = sock_send(a->fd, buf, len);
 
         if (n <= 0) {
             shutdown(a->fd, SHUT_RDWR);
@@ -503,7 +501,7 @@ int aisboot_serve(aisboot *a, int timeout_ms)
 
     if (poll(&pfd, 1, timeout_ms) <= 0)
         return 0;
-    n = read(a->fd, a->in + a->nin, IN_SIZE - a->nin);
+    n = sock_recv(a->fd, a->in + a->nin, IN_SIZE - a->nin);
     if (n <= 0)
         return -1;
     a->nin += n;

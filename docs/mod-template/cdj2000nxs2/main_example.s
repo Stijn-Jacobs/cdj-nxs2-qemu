@@ -12,7 +12,7 @@
 ! status record.
 !
 ! r0-r7 are free; r8-r14 are kept. After an edit, rebuild the .bin beside it
-! with python3 mods/patch_main.py --assemble.
+! with python3 modtools/assemble.py main.
 
 	.text
 example:

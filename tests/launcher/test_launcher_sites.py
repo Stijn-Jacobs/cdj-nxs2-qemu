@@ -308,40 +308,40 @@ def test_a_main_that_counts_its_instructions_as_time_keeps_its_idle_loop():
 
 
 def test_a_dsp_loop_found_in_no_program_or_twice_is_left_out():
-    sys.path.insert(0, os.path.join(EMU, "mods"))
-    import dsppatch
-    import sigpatch
-    loop = dsppatch.DspLoop(program="11111111,22222222", load=0x80000000, sig="33333333,4444??44", off=4,
+    sys.path.insert(0, os.path.join(EMU, "modtools"))
+    import dspfind
+    import sigfind
+    loop = dspfind.DspLoop(program="11111111,22222222", load=0x80000000, sig="33333333,4444??44", off=4,
                             stack=(0, 0))
     word = lambda w: w.to_bytes(4, "little")
     image = word(0x11111111) + word(0x22222222) + word(0x33333333) + word(0x44441244)
-    assert dsppatch.loop_head(image, loop) == 0x8000000C
+    assert dspfind.loop_head(image, loop) == 0x8000000C
     for bad in (image[8:], image + image[8:], image + image):
-        with pytest.raises(sigpatch.NotApplied):
-            dsppatch.loop_head(bad, loop)
+        with pytest.raises(sigfind.NotApplied):
+            dspfind.loop_head(bad, loop)
 
 
 def test_a_dsp_address_is_the_one_its_mvk_and_mvkh_build():
-    sys.path.insert(0, os.path.join(EMU, "mods"))
-    import dsppatch
-    place = dsppatch.DspAddress(program="11111111", load=0x80000000, sig="33333333,0?????28,0?????68", at=4)
+    sys.path.insert(0, os.path.join(EMU, "modtools"))
+    import dspfind
+    place = dspfind.DspAddress(program="11111111", load=0x80000000, sig="33333333,0?????28,0?????68", at=4)
     word = lambda w: w.to_bytes(4, "little")
     mvk = 0x01800028 | 0x738C << 7
     mvkh = 0x01800068 | 0x008A << 7
-    assert dsppatch.built_address(word(0x11111111) + word(0x33333333) + word(mvk) + word(mvkh), place) == 0x008A738C
+    assert dspfind.built_address(word(0x11111111) + word(0x33333333) + word(mvk) + word(mvkh), place) == 0x008A738C
 
 
 def test_a_dsp_function_is_found_once_by_its_code():
-    sys.path.insert(0, os.path.join(EMU, "mods"))
-    import dsppatch
-    import sigpatch
-    function = dsppatch.DspFunction(program="11111111,22222222", load=0x80000000, sig="33333333,4444??44", off=4)
+    sys.path.insert(0, os.path.join(EMU, "modtools"))
+    import dspfind
+    import sigfind
+    function = dspfind.DspFunction(program="11111111,22222222", load=0x80000000, sig="33333333,4444??44", off=4)
     word = lambda w: w.to_bytes(4, "little")
     image = word(0x11111111) + word(0x22222222) + word(0x33333333) + word(0x44441244)
-    assert dsppatch.function_head(image, function) == 0x8000000C
+    assert dspfind.function_head(image, function) == 0x8000000C
     for bad in (image[8:], image + image[8:], image + image):
-        with pytest.raises(sigpatch.NotApplied):
-            dsppatch.function_head(bad, function)
+        with pytest.raises(sigfind.NotApplied):
+            dspfind.function_head(bad, function)
 
 
 def test_the_creg9_stand_in_is_armed_where_the_function_is_found():

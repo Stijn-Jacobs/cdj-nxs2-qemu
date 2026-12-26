@@ -67,10 +67,13 @@ def font(px, bold=False, narrow=False):
     for name, style in (_CUTS[narrow][bold] if narrow else []) + _FONT_FILES[bold]:
         try:
             if isinstance(style, int):
-                return ImageFont.truetype(name, px, index=style)
-            f = ImageFont.truetype(name, px)
-            if style:
-                f.set_variation_by_name(style)
+                f = ImageFont.truetype(name, px, index=style)
+            else:
+                f = ImageFont.truetype(name, px)
+                if style:
+                    f.set_variation_by_name(style)
+            # macOS's Helvetica opens below 8 px and then cannot draw ("division by zero", FreeType 2.14.3)
+            f.getmask("0")
             return f
         except (OSError, ValueError):
             continue

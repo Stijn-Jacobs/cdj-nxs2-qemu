@@ -2,7 +2,8 @@
 """tcnet on the CDJ-2000NXS2's MAIN 1.87: Opt-IN and Status once a second,
 Time every 20 ms, and the listener that answers Metrics and MetaData."""
 from players.cdj2000nxs2.firmware import DEVICE, PLAYER_RECORDS, STATUS_SEND, TICK, TICK_GETTER, UDP_SND_DAT, UDP_WRAP
-from sigpatch import Anchor, Mod
+from sigfind import Anchor
+from sigpatch import Mod
 
 # The DJcont output task's loop (the task at 0x082D86AC), after the call that
 # recomputes the play position word 0x09947488 from the DSP's frame: the call
@@ -33,8 +34,6 @@ MODS = {
         what='TCNet Opt-IN and Status, once a second (UDP 60000)',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=TCNET_COMMON,
         hook=True,
         **STATUS_SEND,
@@ -43,8 +42,6 @@ MODS = {
         what='TCNet Time packets, every 20 ms (UDP 60001)',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=TCNET_RECORDS + TCNET_COMMON,
         hook=True,
         **DJCONT_PASS,
@@ -53,8 +50,6 @@ MODS = {
         what='TCNet listener (UDP 65023): Metrics and MetaData to requesting nodes',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=TCNET_RECORDS + TCNET_COMMON + (TITLE, ARTIST, UDP_VCRE_CEP, UDP_RCV_DAT, UDP_SND_DAT),
         hook=True,
         **DJCONT_PASS,

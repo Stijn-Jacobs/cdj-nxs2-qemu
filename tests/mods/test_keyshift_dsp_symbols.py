@@ -6,14 +6,15 @@ the same places elsewhere gets its own addresses."""
 import hashlib
 import os
 import re
-import struct
 
 import pytest
 
+import dspfind
 import dsppatch
 import modelfw
 import patch_main
-import sigpatch
+import routines
+import sigfind
 
 ROOT = os.path.join(os.path.dirname(__file__), '..', '..', '..')
 REAL = {
@@ -43,7 +44,7 @@ def program(model):
     with open(REAL[model], 'rb') as f:
         data = f.read()
     profile = modelfw.dsp_profile(model)
-    start = dsppatch.find_blob(data, profile)
+    start = dspfind.find_blob(data, profile)
     return data, profile, bytes(data[start:start + profile.length])
 
 
@@ -54,7 +55,7 @@ def needs(model):
 def stock_blob(model):
     name = mod_of(model).code[0][1]
     with open(patch_main.dsp_blob_path(name, model), 'rb') as f:
-        return dsppatch.words_of(f.read())
+        return dspfind.words_of(f.read())
 
 
 @pytest.mark.parametrize('model', MODELS)
@@ -62,7 +63,7 @@ def test_every_address_is_one_the_routine_builds_with_a_pair_and_has_a_symbol(mo
     code = mod_of(model).code[0][1]
     assert isinstance(code, dsppatch.DspCode)
     assert {value for value, _ in code.symbols} == set(NAMES[model])
-    source = open(modelfw.routine_source('dsp', str(code), model)).read()
+    source = open(routines.source('dsp', str(code), model)).read()
     for value, name in NAMES[model].items():
         # one pair per mvkl of the name; the replacement must reach every one
         want = len(re.findall(r'mvkl\s+\.S\d\s+%s,' % name, source))
@@ -81,7 +82,7 @@ def test_the_places_resolve_to_the_addresses_the_program_has(model, present):
     mod = mod_of(model)
     if present:
         out = patch_main.patch(data, ['keyshiftdsp'], model)
-        start = dsppatch.find_blob(out, profile)
+        start = dspfind.find_blob(out, profile)
         blob = bytes(out[start:start + profile.length])
         assert blob != program(model)[2]
     found = dsppatch.edit_words(profile, blob, mod)
@@ -117,11 +118,11 @@ def test_a_pair_is_rebuilt_for_a_new_value_and_nothing_else_changes():
 
 
 def test_a_value_no_pair_builds_is_refused():
-    with pytest.raises(sigpatch.NotApplied):
+    with pytest.raises(sigfind.NotApplied):
         dsppatch.relocated(pair(4, 0x1000), [(0x2000, 0x3000)])
     # a pair of two registers is not one
     words = [pair(4, 0x80000000)[0], pair(5, 0x80000000)[1]]
-    with pytest.raises(sigpatch.NotApplied):
+    with pytest.raises(sigfind.NotApplied):
         dsppatch.relocated(words, [(0x80000000, 1)])
 
 
@@ -131,7 +132,7 @@ def test_edits_that_call_different_places_give_no_call_target():
     found = [(0x80000000, call(8), 0), (0x80000020, call(0), 0), (0x80000040, call(9), 0)]
     place = dsppatch.DspCallTarget((0, 1))
     assert dsppatch.symbol_address(profile, b'', found, place) == 0x80000020
-    with pytest.raises(sigpatch.NotApplied):
+    with pytest.raises(sigfind.NotApplied):
         dsppatch.symbol_address(profile, b'', found, dsppatch.DspCallTarget((0, 2)))
-    with pytest.raises(sigpatch.NotApplied):
+    with pytest.raises(sigfind.NotApplied):
         dsppatch.symbol_address(profile, b'', [(0x80000000, 0x1234, 0)], dsppatch.DspCallTarget((0,)))

@@ -59,7 +59,7 @@ Three MAIN patches, `tcnet` (Opt-IN and Status, on the task that sends the
 Pro DJ Link status packet), `tcnettime` (Time, on the task that recomputes the
 play position from the DSP's position frames, right after it does) and
 `tcnetdata` (the listener, on the same task, after `tcnettime`):
-`python mods/patch_update.py C2KNXS2.UPD out.UPD tcnet` writes all three into a
+`python modtools/patch_update.py C2KNXS2.UPD out.UPD tcnet` writes all three into a
 real update (firmware 1.87). The broadcasts go through the same firmware
 routine as the Pro DJ Link beat packet, from MAIN's Pro DJ Link socket; the
 listener is a second socket of the firmware's own UDP layer, opened and polled

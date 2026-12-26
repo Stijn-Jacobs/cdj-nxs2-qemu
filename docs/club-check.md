@@ -120,8 +120,8 @@ some players those were made for the emulator's test stick. A different track
 list can throw them off. Try that player with a real one before you worry.
 
 For each track the answer says whether it loads and plays, whether the time
-counts down, and, on the CDJs and XDJs up to the CDJ-2000NXS2, whether the
-waveform, title, key and BPM appear as soon as the track loads. What a player
+counts down, and, on the players the check can read, whether the waveform,
+title, key and BPM appear as soon as the track loads. What a player
 does not show, or the check cannot read, is named under its heading and never
 counts against your stick; see [Which players](#which-players).
 
@@ -197,12 +197,20 @@ Every player is checked for loading, playing and the time. On top of that:
 | CDJ-850 | yes, the overview (one-colour display) | yes | not in its track view | yes |
 | CDJ-350 | has none | yes | not in its track view | yes |
 | CDJ-400 | has none | not read: it shows the file's name and a title also when the stick's database has none | not in its track view | not read: it works the BPM out itself, on every stick |
-| CDJ-3000, CDJ-3000X, CDJ-1500X, XDJ-AZ, XDJ-XZ, XDJ-RR, XDJ-RX, XDJ-RX2, XDJ-RX3, OPUS-QUAD | not read | not read | not read | not read |
+| OPUS-QUAD | yes (blue or colour is its own setting) | yes | yes | yes |
+| XDJ-AZ | yes (blue or colour is its own setting) | yes | not read yet | yes |
+| XDJ-RX3 | yes, the overview (blue or colour is its own setting) | yes | not read yet | not read: it works the BPM out itself, on every stick |
+| CDJ-3000, CDJ-3000X, CDJ-1500X, XDJ-XZ, XDJ-RR, XDJ-RX, XDJ-RX2, OMNIS-DUO | not read | not read | not read | not read |
 
 "Yes" means the check sees whether it is there; it does not read the words or
 the number. Rows other than the first (`--tracks`) can be loaded on the CDJ-2000,
-CDJ-2000NXS and CDJ-2000NXS2 only. The players in the last row of the table are
-driven with touches made for the test stick.
+CDJ-2000NXS and CDJ-2000NXS2 only. The players in the last
+four rows of the table are driven with touches and key presses made for the test
+stick, and are filmed some time after the load: there the check sees whether
+something is shown, not whether it was there at once.
+
+Two players in the emulator are left out. The DJS-1000 and the TORAIZ SP-16 are
+samplers: they play samples and projects, not the tracks of a rekordbox stick.
 
 A player that cannot be checked yet is named with the reason, and the others are
 still checked. The CDJ and XDJ-700/1000 players

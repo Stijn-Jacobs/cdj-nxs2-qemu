@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """What the XDJ-700's mods share: the shape of its MAIN image (v1.15)."""
-from dsppatch import DspProfile
+from dspfind import DspProfile
 import modelfw
-from sigpatch import Cave
+from sigfind import Cave
 
 from players.cdj2000nxs import firmware as cdj2000nxs
 from players.cdj2000nxs2 import firmware as cdj2000nxs2

@@ -32,6 +32,7 @@ import struct
 import sys
 
 import modelfw
+import sigfind
 
 # Tasks whose code the update path, the panel, the display link and the USB
 # stick need. A model that has no task of a name simply lacks that root.
@@ -99,18 +100,13 @@ def find_roots(img, base, byteorder='<'):
     """{task name: descriptor offset} for the task_roots() this image has."""
     roots = {}
     for name in task_roots(byteorder):
-        string = name.encode() + b'\x00'
-        pos = img.find(string)
-        while pos >= 0:
+        for pos in sigfind.all_finds(img, name.encode() + b'\x00'):
             phys = base + pos
             for alias in (0xA0000000 | (phys & 0x1FFFFFFF), phys):
-                ref = img.find(struct.pack(byteorder + 'I', alias))
-                while ref >= 0:
+                for ref in sigfind.all_finds(img, struct.pack(byteorder + 'I', alias)):
                     desc = ref - 0x10
                     if desc >= 0 and ref % 4 == 0 and _plausible_descriptor(img, base, desc, byteorder):
                         roots.setdefault(name, desc)
-                    ref = img.find(struct.pack(byteorder + 'I', alias), ref + 1)
-            pos = img.find(string, pos + 1)
     return roots
 
 

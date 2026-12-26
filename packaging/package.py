@@ -9,8 +9,8 @@ it is unzipped, with nothing to install, and its archive.
   CDJ-Emulator/
       CDJ-Emulator.exe       Windows (packaging/cdj_launch.c); CDJ-Emulator.app
                              on macOS, a CDJ-Emulator script on Linux
-      app/                   launcher/, app/, midi/, mods/, players/, scripts/
-                             and the DSP code generator with the core headers
+      app/                   launcher/, app/, midi/, mods/, modtools/,
+                             players/, scripts/ and the DSP code generator with the core headers
                              it compiles against
       runtime/python/        python-build-standalone, with what requirements.txt
                              lists
@@ -18,7 +18,7 @@ it is unzipped, with nothing to install, and its archive.
                              (the SH emulators, the Linux players'
                              qemu-system-aarch64 and qemu-system-arm, and the
                              CDJ-400's qemu-system-m68k), their libraries,
-                             and libc66x.so
+                             c6747run and libc66x.so
       runtime/linux/<arch>/  the Linux players' guest kernel (Image, with the
                              kernel.config it was built with) and stand-in,
                              for arm64 and for arm (the i.MX6 players)
@@ -51,6 +51,7 @@ import ast
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -64,7 +65,7 @@ from types import SimpleNamespace
 HERE = os.path.dirname(os.path.abspath(__file__))
 EMU = os.path.dirname(HERE)
 sys.path.insert(0, EMU)
-from launcher import conf, host, model, qemudata, vm, zig  # noqa: E402
+from launcher import conf, host, mcu_chips, model, qemudata, vm, zig  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 
 PBS_TAG, PYTHON_VERSION = "20260924", "3.12.14"
@@ -72,9 +73,10 @@ PBS_URL = "https://github.com/astral-sh/python-build-standalone/releases/downloa
 # The parts of emulator/ the program runs. hw/dj/c6x contributes only the
 # code generator and the headers generated modules include. models/ is the
 # firmware profiles firmware.py reads by name.
-APP_TREES = ["launcher", "firmware", "app", "midi", "mods", "players", "scripts", "models", "linux"]
+APP_TREES = ["launcher", "firmware", "app", "midi", "mods", "modtools", "players", "scripts", "models", "linux"]
 C6X = os.path.join("hw", "dj", "c6x")
 HYPERVISOR = b"com.apple.security.hypervisor"
+HOMEBREW = ("/opt/homebrew/", "/usr/local/")
 # dsp_jitgen.py's flags, as it passes them to the compiler.
 JIT_FLAGS = ["-O2", "-std=gnu11", "-fPIC", "-fvisibility=hidden", "-ffp-contract=off", "-frounding-math",
              "-march=native", "-w"]
@@ -338,10 +340,12 @@ def add_qemu(runtime, lay):
             os.path.join(host.native(vm_dir), "qemu-system-aarch64" + sfx),
             os.path.join(host.native(vm_dir), "qemu-system-arm" + sfx),
             os.path.join(host.native(m68k_dir), "qemu-system-m68k" + sfx)]
-    lib = os.path.join(os.environ.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x"), "libc66x.so")
+    c6x = os.environ.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x")
+    bins.append(os.path.join(host.native(c6x), "c6747run" + sfx))
+    lib = os.path.join(c6x, "libc66x.so")
     for f in bins + [lib]:
         if not os.path.isfile(f):
-            sys.exit("%s is missing: build it first (./build.sh main display dsp vm m68k)" % f)
+            sys.exit("%s is missing: build it first (./build.sh main display dsp runner vm m68k)" % f)
     q = os.path.join(runtime, "qemu")
     os.makedirs(q)
     for f in bins + [lib]:
@@ -413,6 +417,21 @@ def check_vm_qemu(runtime):
             lacking.append("the hypervisor entitlement, without which HVF refuses it")
         if lacking:
             sys.exit("the packaged %s lacks %s" % (name, ", ".join(lacking)))
+    for chip in mcu_chips.CHIPS.values():
+        if chip.qemu and not mcu_chips.has_machine(chip, os.path.join(runtime, "qemu", chip.qemu[0] + host.exe_suffix())):
+            sys.exit("the packaged %s lacks the %s machine" % (chip.qemu[0], chip.machine))
+
+
+def check_runner(runtime):
+    """The mixers' DSP runner starts on its own libraries: asked to wait for a
+    host, it says so."""
+    p = subprocess.Popen([os.path.join(runtime, "qemu", "c6747run" + host.exe_suffix()), "-hpilink", "0", "-hpiboot"],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    said = p.stdout.readline()
+    p.kill()
+    p.wait()
+    if "waiting for the HPI host" not in said:
+        sys.exit("the packaged c6747run does not start: %s" % (said.strip() or "exit code %s" % p.returncode))
 
 
 GUEST_FILES = ("Image", "kernel.config", "standin.so")
@@ -497,9 +516,22 @@ def _sign(f, entitlements=b""):
         subprocess.run(argv + [f], check=True)
 
 
+def _load_commands(f):
+    """(load command, the path it names) of every library and search path in
+    the Mach-O file `f`."""
+    out = subprocess.run(["otool", "-l", f], capture_output=True, text=True, check=True).stdout
+    return re.findall(r"^ *cmd (LC_\w*DYLIB|LC_RPATH)\n.*\n *(?:name|path) (.+) \(offset \d+\)$", out, re.MULTILINE)
+
+
+def _rpaths(f):
+    return [path for cmd, path in _load_commands(f) if cmd == "LC_RPATH"]
+
+
 def _bundle_dylibs(q, built):
     """Copy the Homebrew libraries into qemu/lib and point every load command
-    at them, then sign ad hoc: arm64 macOS runs no binary whose signature the
+    at them, drop the search paths into Homebrew that the build left (with them
+    a library missing here is still found on the machine that packages, and on
+    no other), then sign ad hoc: arm64 macOS runs no binary whose signature the
     rewrite broke. Signing anew drops the entitlements QEMU's build gave the
     binaries (the one for the hypervisor), so they come from `built`, the
     files in the build trees."""
@@ -512,7 +544,7 @@ def _bundle_dylibs(q, built):
         out = subprocess.run(["otool", "-L", f], capture_output=True, text=True, check=True).stdout
         for line in out.splitlines()[1:]:
             dep = line.strip().split(" (")[0]
-            if not dep.startswith(("/opt/homebrew/", "/usr/local/")):
+            if not dep.startswith(HOMEBREW):
                 continue
             name = os.path.basename(dep)
             dst = os.path.join(libdir, name)
@@ -524,10 +556,41 @@ def _bundle_dylibs(q, built):
                 todo.append(dst)
             ref = "@loader_path/" + name if os.path.dirname(f) == libdir else "@loader_path/lib/" + name
             subprocess.run(["install_name_tool", "-change", dep, ref, f], check=True)
+    for f in files + [os.path.join(libdir, name) for name in seen]:
+        while rpaths := _rpaths(f):
+            subprocess.run(["install_name_tool", "-delete_rpath", rpaths[0], f], check=True)
     for f, original in zip(files, built):
         _sign(f, _entitlements(original))
     for name in seen:
         _sign(os.path.join(libdir, name))
+
+
+def check_dylibs(runtime):
+    """Every library the packaged macOS programs load is beside them or macOS's
+    own. That includes the ones a library opens by name once it runs, which no
+    load command lists: Homebrew's SDL2 is a shim that opens libSDL3.dylib."""
+    q = os.path.join(runtime, "qemu")
+    libdir = os.path.join(q, "lib")
+    wrong = []
+    for d in (q, libdir):
+        for f in sorted(os.path.join(d, name) for name in os.listdir(d)):
+            if not os.path.isfile(f) or _read(f)[:4] not in MACH_O:
+                continue
+            lacking = set()
+            for cmd, path in _load_commands(f):
+                if cmd == "LC_RPATH":
+                    wrong.append("%s searches %s" % (os.path.basename(f), path))
+                elif cmd != "LC_ID_DYLIB" and not path.startswith(("/usr/lib/", "/System/")) and not (
+                        path.startswith("@loader_path/") and os.path.isfile(path.replace("@loader_path", d, 1))):
+                    lacking.add(path)
+            for path in re.findall(rb"(?<=\0)[\w@/.+-]*\w\.dylib(?=\0)", _read(f)):
+                path = path.decode()
+                if not path.startswith(("/usr/lib/", "/System/")) and not os.path.isfile(
+                        os.path.join(libdir, os.path.basename(path))):
+                    lacking.add(os.path.basename(path))
+            wrong += ["%s loads %s, which is not in the package" % (os.path.basename(f), path) for path in sorted(lacking)]
+    if wrong:
+        sys.exit("the packaged programs would not start on every Mac:\n  " + "\n  ".join(wrong))
 
 
 def _bundle_sos(q, files):
@@ -579,6 +642,13 @@ def _source_stamp(lay):
     return subprocess.run([bash, "-c", script], capture_output=True, text=True).stdout.strip() or "unknown"
 
 
+def _licence():
+    """The GPL's text, which the README links and every copy has to come with:
+    the released source's LICENSE, else QEMU's copy of the same text."""
+    own = os.path.join(EMU, "LICENSE")
+    return own if os.path.isfile(own) else os.path.join(Layout().root, "qemu-src", "COPYING")
+
+
 def add_app(app):
     ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "cdj.conf", "logs", ".venv")
     for d in APP_TREES:
@@ -594,6 +664,7 @@ def add_app(app):
                 _copy(src, os.path.join(c6x, os.path.relpath(src, os.path.join(EMU, C6X))))
     for f in ("README.md", "requirements.txt"):
         shutil.copy2(os.path.join(EMU, f), app)
+    _copy(_licence(), os.path.join(app, "LICENSE"))
     # The README links into docs/; the screenshots stay online.
     shutil.copytree(os.path.join(EMU, "docs"), os.path.join(app, "docs"),
                     ignore=shutil.ignore_patterns("img"))
@@ -686,9 +757,33 @@ INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleIdentifier</key><string>io.github.cdj-nxs2-qemu</string>
 <key>CFBundleName</key><string>CDJ-Emulator</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>LSMinimumSystemVersion</key><string>11.0</string>
+<key>LSMinimumSystemVersion</key><string>%s</string>
 </dict></plist>
 """
+
+
+# How a Mach-O file starts: for one CPU, and for several.
+MACH_O = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+
+
+def minimum_macos(folder):
+    """The oldest macOS that loads every program and library in `folder`: the
+    newest that one of them was built for. Homebrew's libraries, and the QEMUs
+    with them, want the macOS of the machine that packages."""
+    wanted = []
+    for top, _, names in os.walk(folder):
+        for path in (os.path.join(top, name) for name in names):
+            if os.path.islink(path):
+                continue
+            with open(path, "rb") as f:
+                if f.read(4) not in MACH_O:
+                    continue
+            said = subprocess.run(["vtool", "-show-build", path], capture_output=True, text=True, check=True).stdout
+            # "minos", or before macOS 10.14 a load command of another name with a "version".
+            wanted += re.findall(r"^ *minos (\S+)|LC_VERSION_MIN_MACOSX\n.*\n *version (\S+)", said, re.MULTILINE)
+    if not wanted:
+        sys.exit("no program in %s says which macOS it needs" % folder)
+    return max((new or old for new, old in wanted), key=lambda v: [int(n) for n in v.split(".")])
 
 
 def _write(path, text, mode=0o644):
@@ -711,7 +806,7 @@ def add_entry(folder, k):
         for d in ("app", "runtime"):
             os.replace(os.path.join(folder, d), os.path.join(contents, "Resources", d))
         _write(os.path.join(contents, "MacOS", "CDJ-Emulator"), MACOS_ENTRY, 0o755)
-        _write(os.path.join(contents, "Info.plist"), INFO_PLIST)
+        _write(os.path.join(contents, "Info.plist"), INFO_PLIST % minimum_macos(contents))
 
 
 def main():
@@ -749,8 +844,11 @@ def main():
     add_app(app)
     check_modules(add_python(runtime, pbs, a.cache), app)
     stamp = add_qemu(runtime, lay)
+    if k == host.MACOS:
+        check_dylibs(runtime)
     check_vnc(runtime)
     check_vm_qemu(runtime)
+    check_runner(runtime)
     kernel_source = add_guest(runtime, a.guest)
     check_guest_boots(runtime)
     cc = add_zig(runtime, zig_target, a.cache) if cc_kind == "zig" else add_mingw_gcc(runtime)

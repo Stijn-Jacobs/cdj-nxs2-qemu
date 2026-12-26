@@ -30,7 +30,7 @@ also has to do what they say. "ci": false leaves the mod out of the hosted
 check (it is run only when named). A mod that can go into the memory of a
 running player (MOD_MEMORY) lists the steps of that check as "memory": the
 player starts without the mod and a step {"memory": "install"} or "remove"
-runs mods/install_mod.py on it; "restarted" are the steps of the start after
+runs modtools/install_mod.py on it; "restarted" are the steps of the start after
 it, without the mod again. release_check --install memory runs both. A mod whose check needs data the test
 stick lacks has a mods/<mod>/stick.py, which the hosted check runs on the
 export before it sets the player up.
@@ -53,7 +53,7 @@ from .layout import Layout
 # A change to one of these can break any mod, so the whole set is checked:
 # the patch tools every mod's routines go through, the registry that switches
 # them, and the checks themselves.
-SHARED = (r"mods/[^/]+\.py", "launcher/mods.py", "launcher/mod_regress.py", "launcher/release_check.py",
+SHARED = (r"modtools/.+", "launcher/mods.py", "launcher/mod_regress.py", "launcher/release_check.py",
           "launcher/probe.py", "launcher/wire.py", "launcher/deck.py", "launcher/rig.py", "launcher/sites.py",
           r"\.github/workflows/mod-check\.yml", r"\.github/actions/(?:package|setup-player|test-stick|find-package)/.+")
 # A mod's folder is mods/<key>/; a change to its README alone does not move a patch.

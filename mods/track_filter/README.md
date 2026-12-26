@@ -32,7 +32,7 @@ and, on a long press in the BROWSE screen, calls the firmware's own filter
 switch and BPM condition for the USB track list and asks the browser to read
 the list again. Every address the routine uses is found in the firmware by its
 code, so it applies to firmware 1.15 and refuses a version it does not
-recognise. `python mods/patch_update.py --model xdj700 XDJ700.UPD out.UPD
+recognise. `python modtools/patch_update.py --model xdj700 XDJ700.UPD out.UPD
 track_filter` writes it into a real update.
 
 The deck has no lamp or text for it: the missing rows are the only sign that the

@@ -8,17 +8,6 @@
 #define TYPE_CDJ_I2C_REGS   "cdj-i2c-regs"
 
 /*
- * The D810's host port on CS1, carried to c6747run over the chardev with
- * id hpi in the hpi1 protocol (c6x/soc_uhpi.h); its reset pin is the
- * D810's reset input, for the MCU pin that drives it.
- */
-typedef struct UhpiLink UhpiLink;
-
-UhpiLink *uhpi_link_init(MemoryRegion *sysmem, hwaddr base, hwaddr alias,
-                         Chardev *chr);
-qemu_irq uhpi_link_reset_pin(UhpiLink *s);
-
-/*
  * The D810's SPI boot wire on a SCIF, carried to c6747run over the chardev
  * with id aisboot (c6x/soc_aisboot.h); ready is the MCU input the boot
  * ROM's ready line drives.

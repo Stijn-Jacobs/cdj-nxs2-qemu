@@ -37,6 +37,7 @@
 #include "chardev/char.h"
 #include "hw/i2c/i2c.h"
 #include "qemu/host-utils.h"
+#include "uhpi_link.h"
 #include "xdjxz.h"
 
 #define MIXER_FLASH_SIZE    (2 * MiB)
@@ -50,6 +51,11 @@
 /* A 16 Mbit part; the firmware reads the ID (0x1C019BBC) but does not test
  * it. */
 static const uint8_t mixer_flash_id[3] = { 0xEF, 0x40, 0x15 };
+
+/* The D810's host port, on CS1 and its uncached address. */
+static const UhpiConfig hpi_port = {
+    "xdjxz.uhpi", 0x24000000, 0x04000000, true
+};
 
 static void mixer_reset(void *opaque)
 {
@@ -241,7 +247,7 @@ static void mixer_init(MachineState *machine)
     iic = sh7269_iic3_init(sysmem, 0xFFFEE800, 2);
     i2c_slave_create_simple(iic, TYPE_CDJ_I2C_REGS, 0x58 >> 1);
 
-    hpi = uhpi_link_init(sysmem, 0x24000000, 0x04000000, qemu_chr_find("hpi"));
+    hpi = uhpi_link_init(sysmem, &hpi_port, qemu_chr_find("hpi"));
     if (d810_boot) {
         AisbootLink *ais = aisboot_link_init(scif7, d810_boot,
             sh7269_port_input(port, SH7269_PIN('C', 5)));

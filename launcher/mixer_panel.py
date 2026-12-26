@@ -66,8 +66,11 @@ player's players/<id>/mixer_panel.json, which says:
               of its eight columns, sent as a byte per row. A key is a bit
               of that byte, or [controls byte, mask] where the frame has a
               row's keys in more than one
+  fields      optional: the names of the controls, for people and tools: where
+              each is in the controls frame and what its values mean
 
   usage: mixer_panel.py <player> <controls port> <endpoint>=<port> ...
+  With controls port 0 nobody sends controls: they stay as `initial` sets them.
 """
 import json
 import os
@@ -80,9 +83,13 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def layout_path(player):
+    return os.path.join(ROOT, "players", player, "mixer_panel.json")
+
+
 def layout(player):
     """The player's mixer panel layout."""
-    with open(os.path.join(ROOT, "players", player, "mixer_panel.json"), encoding="utf-8") as f:
+    with open(layout_path(player), encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -149,7 +156,12 @@ def sum8_carry_not(data):
     return ~total & 0xFF
 
 
-CHECKSUMS = {"crc16_x25": crc_x25, "sum8_carry_not": sum8_carry_not}
+def sum16_not(data):
+    """The inverted 16-bit sum of the bytes."""
+    return ~sum(data) & 0xFFFF
+
+
+CHECKSUMS = {"crc16_x25": crc_x25, "sum8_carry_not": sum8_carry_not, "sum16_not": sum16_not}
 
 
 def build(frame, controls):
@@ -222,7 +234,7 @@ def main():
     lay = layout(player)
     size = lay["controls"]
     links = {name: connect(port) for name, port in ports.items()}
-    controls_link = connect(cport)
+    controls_link = connect(cport) if cport else None
     controls, pending, clocked, lamp_bytes, lamp_sent = bytes(size), b"", {}, b"", None
     if lay.get("initial"):
         controls = build({"size": size, "fill": lay["initial"]}, controls)
@@ -236,7 +248,8 @@ def main():
 
     push_inputs()
     sel = selectors.DefaultSelector()
-    sel.register(controls_link, selectors.EVENT_READ, ("controls", None))
+    if controls_link:
+        sel.register(controls_link, selectors.EVENT_READ, ("controls", None))
     # What the MCU sends on an endpoint clocks its next frame, carries its
     # lamps, or both.
     heard = {}
@@ -280,7 +293,7 @@ def main():
                 while clocked[name] >= spec["size"]:
                     clocked[name] -= spec["size"]
                     links[name].sendall(build(spec, controls))
-            if "lamps" in parts:
+            if "lamps" in parts and controls_link:
                 lamp_bytes += data
                 whole, lamp_bytes = lamp_frames(parts["lamps"], lamp_bytes)
                 for lamp in whole[-1:]:

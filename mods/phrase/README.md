@@ -59,7 +59,7 @@ The colours and kinds are rekordbox's, from the open CueGen project; no
 AlphaTheta source for the CDJ-3000's own band colours was found, so these are
 rekordbox's.
 
-It is a real code patch: `python mods/patch_update.py C2KNXS2.UPD out.UPD
+It is a real code patch: `python modtools/patch_update.py C2KNXS2.UPD out.UPD
 phrase` writes all three into a real update. The display patch is verified
 against display firmware 1.81, the MAIN patches against 1.87.
 

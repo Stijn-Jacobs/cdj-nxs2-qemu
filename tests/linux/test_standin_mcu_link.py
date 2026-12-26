@@ -8,6 +8,7 @@ import os
 import select
 import shutil
 import subprocess
+import sys
 import threading
 import time
 
@@ -21,8 +22,8 @@ TX_N, ANSWER_N = 2, 4
 
 @pytest.fixture(scope="module")
 def runner(tmp_path_factory):
-    if not CC or os.name == "nt":
-        pytest.skip("no C compiler with POSIX sockets and threads")
+    if not CC or not sys.platform.startswith("linux"):
+        pytest.skip("no C compiler for Linux")
     out = str(tmp_path_factory.mktemp("standin") / "standin_panel")
     subprocess.run([CC, "-O1", "-Wall", "-o", out, os.path.join(EMU, "tests", "linux", "standin_panel.c"), "-lpthread"],
                    check=True)

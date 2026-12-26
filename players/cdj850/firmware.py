@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """What the CDJ-850's mods share: the shape of its MAIN and DSP images (v1.13)."""
-from dsppatch import DspShiProfile
+from dspfind import DspShiProfile
 import modelfw
-from sigpatch import Anchor, Cave
+from sigfind import Anchor, Cave
 
 # Firmware 1.13 addresses a mod is likely to need (MAIN image, load 0x0C000000).
 # Player and transport state, bytes unless noted:

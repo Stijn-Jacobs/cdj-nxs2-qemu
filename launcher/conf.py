@@ -9,6 +9,8 @@ assignments are understood; anything else is reported and skipped.
 import shlex
 import time
 
+from .layout import commands
+
 # The keys setup writes, in the order it writes them.
 KEYS = ("CDJ_MODEL", "CDJ_DECKS", "CDJ_NAME", "CDJ_DJLINK", "CDJ_AUDIO", "CDJ_HEADPHONES", "CDJ_MASTER", "CDJ_CONTROLLER",
         "CDJ_RELAY_PORT", "CDJ_GROUP", "CDJ_MIDI_PYTHON", "CDJ_TOOLS_PYTHON",
@@ -80,8 +82,8 @@ def render(values):
     """The file's text: the known keys first, in setup's order, then any other
     key the file already had, so a hand-added one (CDJ_APP=1) survives a
     re-run of setup."""
-    lines = ["# Written by ./setup.sh on %s. ./start.sh reads it." % time.strftime("%Y-%m-%d %H:%M"),
-             "# Edit it, or run ./setup.sh --reconfigure."]
+    lines = [commands("# Written by ./setup.sh on %s. ./start.sh reads it." % time.strftime("%Y-%m-%d %H:%M")),
+             commands("# Edit it, or run ./setup.sh --reconfigure.")]
     for k in KEYS:
         lines.append("%s=%s" % (k, shlex.quote(values.get(k, ""))))
     for k, v in values.items():

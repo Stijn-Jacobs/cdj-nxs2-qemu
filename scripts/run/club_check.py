@@ -311,7 +311,8 @@ def text_field_findings(summary):
 # Players that draw colour waveforms have "colour" in their screen.json, when
 # the stick has the analysis for them. The CDJ-2000NXS draws blue only: on a
 # stick with colour analysis that the CDJ-2000NXS2 draws in colour, it drew
-# blue in every run. A player whose glass has one colour has "lit" there.
+# blue in every run. A player whose glass has one colour has "lit" there, one
+# that draws blue or colour as it is set "colour_setting".
 
 
 def wave_findings(summary, model_id=None):
@@ -328,6 +329,8 @@ def wave_findings(summary, model_id=None):
     if "disagree" in (d, o):
         return [finding("unsure", "wave_disagree", "the runs disagreed on the waveform, check again")]
     colours = model_id is None or model_id in screen.players("colour")
+    if model_id in screen.players("colour_setting") and "none" not in (d, o):
+        return [finding("ok", "wave_drawn", "waveform drawn (blue or colour is a setting of this player)")]
     if not colours and "none" not in (d, o):
         one = "has a one-colour display" if model_id in screen.players("lit") else "draws blue waveforms only"
         return [finding("ok", "wave_blue_only", "waveform drawn (this player %s)" % one)]

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""emulator/mods/validate.py and bootcrit.py: the checks every patched update
+"""emulator/modtools/validate.py and bootcrit.py: the checks every patched update
 passes before patch_update.py writes it, the free-space proof and the cave
 profile in sigpatch.py.
 
@@ -12,11 +12,15 @@ import struct
 import pytest
 
 import bootcrit
+import check_image
+import check_update
+import main_decode
 import modelfw
 import patch_main
+import sigfind
 import sigpatch
-import updformat
 import validate
+from firmware.formats import crc, srec, upd
 from players.cdj2000nxs2 import firmware as nxs2
 from helpers import path, run_script
 
@@ -37,7 +41,7 @@ def xip_image(table_to):
     """A MAIN-shaped image with a 0x40-byte run of 0xFF at 0x40 and a table of
     three addresses at 0xC0 that point at `table_to`, `table_to + 0x10`, ..."""
     flash_base = 0x08000000
-    profile = sigpatch.ImageProfile(flash_base=flash_base, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=flash_base, loadtab_off=0, loadtab_n=0,
                                     ram_base=None, ram_end=None, byteorder="<")
     sig = [0xAAA1, 0x2222, 0x3333, 0x4444, 0x5555, 0x6666, 0x7777, 0x8888]
     d = bytearray(0x100)
@@ -93,8 +97,8 @@ def cave_image(fill=0x09):
     for slot, (name, handler) in enumerate([(b"show a", 0x300), (b"show b", 0x340), (b"next", CAVE_END)]):
         struct.pack_into("<II", d, 0x220 + 8 * slot, flash_base + strings[name], flash_base + handler)
     d[CAVE_AT:CAVE_END] = bytes([fill]) * (CAVE_END - CAVE_AT)
-    cave = sigpatch.Cave((b"show a", b"show b"), b"next", hashlib.sha256(d[CAVE_AT:CAVE_END]).hexdigest())
-    profile = sigpatch.ImageProfile(flash_base=flash_base, loadtab_off=0, loadtab_n=0,
+    cave = sigfind.Cave((b"show a", b"show b"), b"next", hashlib.sha256(d[CAVE_AT:CAVE_END]).hexdigest())
+    profile = sigfind.ImageProfile(flash_base=flash_base, loadtab_off=0, loadtab_n=0,
                                     ram_base=None, ram_end=None, byteorder="<", cave=cave)
     sig = [0xAAA1, 0x2222, 0x3333, 0x4444, 0x5555, 0x6666, 0x7777, 0x8888]
     mod = sigpatch.Mod(what="cave test mod", target="test", fw_versions=("9.99",),
@@ -104,7 +108,7 @@ def cave_image(fill=0x09):
 
 def test_the_cave_is_found_by_its_handler_strings():
     profile, data, _ = cave_image()
-    assert sigpatch.find_cave(sigpatch.Image(profile, data)) == (CAVE_AT, CAVE_END)
+    assert sigfind.find_cave(sigfind.Image(profile, data)) == (CAVE_AT, CAVE_END)
 
 
 def test_a_mod_is_placed_in_the_cave_though_it_is_not_erased(tmp_path):
@@ -128,9 +132,9 @@ def test_a_cave_that_holds_other_bytes_is_refused(tmp_path):
 
 def test_the_validator_accepts_cave_space_and_refuses_the_same_bytes_elsewhere():
     profile, data, _ = cave_image()
-    image = sigpatch.Image(profile, data)
-    assert validate.cave_or_unproven(image, CAVE_AT, CAVE_AT + 16) is None
-    assert "not erased" in validate.cave_or_unproven(image, 0x100, 0x110)
+    image = sigfind.Image(profile, data)
+    assert check_image.cave_or_unproven(image, CAVE_AT, CAVE_AT + 16) is None
+    assert "not erased" in check_image.cave_or_unproven(image, 0x100, 0x110)
 
 
 # -- validate.py: the checks, on synthetic images --------------------------------
@@ -144,8 +148,8 @@ def check_main(monkeypatch, spans, ranges, stock=None):
     monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         ranges, {0x100: "UpDtae_TASK"}, 3, {"UpDtae_TASK": 0}, []))
     profile = nxs2.MAIN_PROFILE
-    rep = validate.Report()
-    validate.check_main_image(stock, bytes(out), profile, spans, rep)
+    rep = check_update.Report()
+    check_image.check_main_image(stock, bytes(out), profile, spans, rep)
     return rep
 
 
@@ -176,8 +180,8 @@ def test_a_change_no_mod_declared_is_refused(monkeypatch):
     out[0x900:0x904] = b"\x00" * 4
     monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         [(0x100, 0x200)], {}, 0, {"UpDtae_TASK": 0}, []))
-    rep = validate.Report()
-    validate.check_main_image(stock, bytes(out), nxs2.MAIN_PROFILE, {"modx": [(0x550, 8, "site")]}, rep)
+    rep = check_update.Report()
+    check_image.check_main_image(stock, bytes(out), nxs2.MAIN_PROFILE, {"modx": [(0x550, 8, "site")]}, rep)
     assert any(state == "FAIL" and "no mod declared" in text for state, text in rep.lines)
 
 
@@ -187,8 +191,8 @@ def test_free_space_an_address_table_points_into_is_refused_by_the_validator(mon
     out[0x40:0x44] = b"\x01\x02\x03\x04"
     monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         [], {}, 0, {"UpDtae_TASK": 0}, []))
-    rep = validate.Report()
-    validate.check_main_image(data, bytes(out), profile, {"modx": [(0x40, 4, "free")]}, rep)
+    rep = check_update.Report()
+    check_image.check_main_image(data, bytes(out), profile, {"modx": [(0x40, 4, "free")]}, rep)
     assert any(state == "FAIL" and "not proven free" in text for state, text in rep.lines)
 
 
@@ -197,10 +201,10 @@ def test_free_space_the_tasks_can_reach_is_refused_even_outside_the_boot_critica
         return bootcrit.Closure([(0x7F0, 0x810)] if every_task else [], {0x7F0: "other_TASK"}, 0, {"UpDtae_TASK": 0}, [])
 
     monkeypatch.setattr(bootcrit, "closure", closure)
-    rep = validate.Report()
+    rep = check_update.Report()
     stock = b"\xff" * 0x1000
     out = b"\xff" * 0x800 + b"\x00" * 32 + b"\xff" * 0x7E0
-    validate.check_main_image(stock, out,
+    check_image.check_main_image(stock, out,
                               nxs2.MAIN_PROFILE, {"modx": [(0x800, 32, "free")]}, rep)
     assert any(state == "FAIL" and "entered by code the tasks reach" in text for state, text in rep.lines)
 
@@ -210,7 +214,7 @@ def test_free_space_the_tasks_can_reach_is_refused_even_outside_the_boot_critica
 @pytest.fixture(scope="module")
 def patched_nxs2(built_once):
     def make(out):
-        r = run_script("mods/patch_update.py", REAL_NXS2, out, *ROWS)
+        r = run_script("modtools/patch_update.py", REAL_NXS2, out, *ROWS)
         assert r.returncode == 0, r.stdout[-2000:] + r.stderr
     return built_once("nxs2-mods.UPD", make).read_bytes()
 
@@ -242,21 +246,21 @@ def test_every_nxs2_mod_passes_the_validator(patched_nxs2):
 def test_the_nxs2_free_range_is_proven_free_where_the_routines_sit(patched_nxs2):
     stock = open(REAL_NXS2, "rb").read()
     fw = modelfw.load("cdj2000nxs2")
-    image = sigpatch.Image(nxs2.MAIN_PROFILE, validate_image(stock, fw))
-    run = sigpatch.largest_erased_run(image)
-    assert sigpatch.unproven(image, run.start(), run.start() + 0x2D80) is None
+    image = sigfind.Image(nxs2.MAIN_PROFILE, validate_image(stock, fw))
+    run = sigfind.largest_erased_run(image)
+    assert sigfind.unproven(image, run.start(), run.start() + 0x2D80) is None
 
 
 def validate_image(data, fw):
-    u = updformat.Upd(data, fw)
-    return validate.main_decode.decode(u.sections[fw.sections["main"] - 1], fw.main_off, verify=False)[3]
+    u = upd.Upd(data, fw.bare)
+    return main_decode.decode(u.sections[fw.sections["main"] - 1], fw.main_off, verify=False)[3]
 
 
 @needs_nxs2
 def test_a_second_pass_over_a_patched_update_changes_nothing(patched_nxs2, tmp_path):
     src, out = tmp_path / "once.UPD", tmp_path / "twice.UPD"
     src.write_bytes(patched_nxs2)
-    r = run_script("mods/patch_update.py", src, out, *ROWS)
+    r = run_script("modtools/patch_update.py", src, out, *ROWS)
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr
     assert out.read_bytes() == patched_nxs2
 
@@ -264,9 +268,9 @@ def test_a_second_pass_over_a_patched_update_changes_nothing(patched_nxs2, tmp_p
 @needs_nxs2
 def test_a_stored_sum_that_does_not_match_is_caught(patched_nxs2):
     fw = modelfw.load("cdj2000nxs2")
-    u = updformat.Upd(patched_nxs2, fw)
+    u = upd.Upd(patched_nxs2, fw.bare)
     section = u.sections[fw.sections["main"] - 1]
-    parsed = updformat.Srec(section)
+    parsed = srec.Section(section)
     run, _ = parsed.run(fw.main_off)
     sum_at = fw.main_off + 4 + struct.unpack_from("<I", run, 0)[0]
     lines = list(parsed.lines)
@@ -276,8 +280,8 @@ def test_a_stored_sum_that_does_not_match_is_caught(patched_nxs2):
             rec[4 + sum_at - addr] ^= 1
             rec[-1] = (~sum(rec[:-1])) & 0xFF
             lines[i] = b"S2" + rec.hex().upper().encode()
-    body = section[:updformat.LABEL_SIZE] + b"\r\n".join(lines) + b"\r\n"
-    tampered = body + struct.pack("<H", updformat.crc16(body))
+    body = section[:upd.LABEL_SIZE] + b"\r\n".join(lines) + b"\r\n"
+    tampered = body + struct.pack("<H", crc.crc16_xmodem(body))
     start = u.header + sum(u.sizes[:fw.sections["main"] - 1])
     broken = patched_nxs2[:start] + tampered + patched_nxs2[start + len(section):]
     rep = verify(open(REAL_NXS2, "rb").read(), broken)
@@ -287,9 +291,9 @@ def test_a_stored_sum_that_does_not_match_is_caught(patched_nxs2):
 @needs_nxs2
 def test_a_changed_boot_loader_byte_is_caught(patched_nxs2):
     fw = modelfw.load("cdj2000nxs2")
-    u = updformat.Upd(patched_nxs2, fw)
+    u = upd.Upd(patched_nxs2, fw.bare)
     section = bytearray(u.sections[fw.sections["main"] - 1])
-    parsed = updformat.Srec(bytes(section))
+    parsed = srec.Section(bytes(section))
     line = parsed.lines[1]                                  # the first record after the S0 header
     at = bytes(section).index(line)
     section[at + 12] = ord("0") if section[at + 12] != ord("0") else ord("1")
@@ -303,27 +307,27 @@ def main_sections(shrink_stock):
     """(stock section, output section) of the NXS2 MAIN; the stock one with its
     last data record dropped when `shrink_stock`, so the output is longer."""
     fw = modelfw.load("cdj2000nxs2")
-    u = updformat.Upd(open(REAL_NXS2, "rb").read(), fw)
+    u = upd.Upd(open(REAL_NXS2, "rb").read(), fw.bare)
     section = u.sections[fw.sections["main"] - 1]
     if not shrink_stock:
         return fw, section, section
-    parsed = updformat.Srec(section)
+    parsed = srec.Section(section)
     last = max(i for i, addr in enumerate(parsed.addrs) if addr is not None)
     kept = [l for i, l in enumerate(parsed.lines) if i != last]
-    body = section[:updformat.LABEL_SIZE] + b"\r\n".join(kept) + b"\r\n"
-    return fw, body + struct.pack("<H", updformat.crc16(body)), section
+    body = section[:upd.LABEL_SIZE] + b"\r\n".join(kept) + b"\r\n"
+    return fw, body + struct.pack("<H", crc.crc16_xmodem(body)), section
 
 
 @needs_nxs2
 def test_a_player_without_a_known_window_may_not_grow_its_packed_main(monkeypatch):
     monkeypatch.setattr(modelfw, "update_window_end", lambda model: None)
     fw, stock, out = main_sections(shrink_stock=True)
-    rep = validate.Report()
-    validate.check_srec_section(2, stock, out, fw, "cdj2000nxs2", rep)
+    rep = check_update.Report()
+    check_update.check_srec_section(2, stock, out, fw, "cdj2000nxs2", rep)
     assert any(state == "FAIL" and "no update window is known" in text for state, text in rep.lines), rep.text()
     fw, stock, out = main_sections(shrink_stock=False)
-    rep = validate.Report()
-    validate.check_srec_section(2, stock, out, fw, "cdj2000nxs2", rep)
+    rep = check_update.Report()
+    check_update.check_srec_section(2, stock, out, fw, "cdj2000nxs2", rep)
     assert not any("update window" in text and state == "FAIL" for state, text in rep.lines), rep.text()
 
 
@@ -331,8 +335,8 @@ def test_a_player_without_a_known_window_may_not_grow_its_packed_main(monkeypatc
 def test_a_packed_main_past_the_known_window_is_caught(monkeypatch):
     fw, stock, out = main_sections(shrink_stock=False)
     monkeypatch.setattr(modelfw, "update_window_end", lambda model: 0x3B9000)
-    rep = validate.Report()
-    validate.check_srec_section(2, stock, out, fw, "cdj2000nxs2", rep)
+    rep = check_update.Report()
+    check_update.check_srec_section(2, stock, out, fw, "cdj2000nxs2", rep)
     assert any(state == "FAIL" and "past the update window" in text for state, text in rep.lines), rep.text()
 
 
@@ -340,17 +344,33 @@ def test_a_display_site_outside_the_known_renderer_sites_is_refused():
     stock = bytearray(0x400)
     out = bytearray(stock)
     out[0x300:0x304] = bytes([0, 9, 0, 9])
-    rep = validate.Report()
-    validate.check_gui_image(bytes(stock), bytes(out), nxs2.GUI_PROFILE, {"newmod": [(0x300, 4, "site")]}, rep)
+    rep = check_update.Report()
+    check_image.check_gui_image(bytes(stock), bytes(out), nxs2.GUI_PROFILE, {"newmod": [(0x300, 4, "site")]}, rep)
     assert any(state == "FAIL" and "not one of the known display sites" in text for state, text in rep.lines), rep.text()
+
+
+@pytest.mark.parametrize("name, state", [("bpmtake", "PASS"), ("bpmdraw", "OPEN")])
+def test_a_display_site_the_first_screens_go_through_is_never_passed(name, state):
+    mod = check_image.patch_gui.MODS[name]
+    stock = bytearray(0x600)
+    # A load record that copies the image out, for its code to have an address.
+    struct.pack_into(">III", stock, nxs2.GUI_PROFILE.loadtab_off, 0x0E500000, nxs2.GUI_PROFILE.flash_base, len(stock))
+    stock[0x300:0x300 + 2 * len(mod.sig)] = struct.pack(">%dH" % len(mod.sig), *mod.sig)
+    out = bytearray(stock)
+    lo, hi = 0x300 + 2 * mod.start, 0x300 + 2 * mod.end
+    out[lo:hi] = bytes([0, 9]) * (mod.end - mod.start)
+    rep = check_update.Report()
+    check_image.check_gui_image(bytes(stock), bytes(out), nxs2.GUI_PROFILE, {name: [(lo, hi - lo, "site")]}, rep)
+    assert [s for s, text in rep.lines if "every site rewritten" in text or "from power-on" in text] == [state], rep.text()
+    assert not any("not one of the known display sites" in text for _, text in rep.lines), rep.text()
 
 
 @needs_nxs2
 def test_a_stock_main_with_a_wrong_crc_trailer_is_refused():
     fw, stock, out = main_sections(shrink_stock=False)
     damaged = stock[:-2] + bytes([stock[-2] ^ 1, stock[-1]])
-    rep = validate.Report()
-    validate.check_srec_section(2, damaged, out, fw, "cdj2000nxs2", rep)
+    rep = check_update.Report()
+    check_update.check_srec_section(2, damaged, out, fw, "cdj2000nxs2", rep)
     assert any(state == "FAIL" and "stock CRC-16" in text for state, text in rep.lines), rep.text()
 
 
@@ -389,14 +409,13 @@ def test_the_cdj2000nxs_closure_is_found_from_its_own_base():
 
 def test_the_files_next_to_a_bare_main_file_must_be_there_and_hold_together(tmp_path, monkeypatch):
     shipped = b"CDJ-2000 DRIV   Ver1.01         S9030000FC\r\n"
-    crc = updformat.crc16(shipped)
-    shipped += struct.pack("<H", crc)
+    shipped += struct.pack("<H", crc.crc16_xmodem(shipped))
     (tmp_path / "C2KDRIV.UPD").write_bytes(shipped)
     (tmp_path / "C2KPANL.UPD").write_bytes(shipped[:-1] + b"\x00")
     monkeypatch.setattr(modelfw, "other_files", lambda model: [
         ("C2KDRIV.UPD", hashlib.sha256(shipped).hexdigest()), ("C2KPANL.UPD", "0" * 64), ("C2KGUI.UPD", "0" * 64)])
-    rep = validate.Report()
-    found = validate.check_other_files(str(tmp_path), "cdj2000", rep)
+    rep = check_update.Report()
+    found = check_update.check_other_files(str(tmp_path), "cdj2000", rep)
     assert [name for name, _ in found] == ["C2KDRIV.UPD", "C2KPANL.UPD"]
     states = {text.split(":")[0].split(" ")[0]: state for state, text in rep.lines}
     assert states == {"C2KDRIV.UPD": "PASS", "C2KPANL.UPD": "FAIL", "C2KGUI.UPD": "FAIL"}
@@ -410,5 +429,5 @@ def test_only_a_player_with_one_file_per_section_has_other_files():
 
 @needs_xdj700
 def test_a_cave_mod_passes_the_validator_run_on_its_own(xdj700_track_filter):
-    r = run_script("mods/validate.py", "--model", "xdj700", REAL_XDJ700, xdj700_track_filter)
+    r = run_script("modtools/validate.py", "--model", "xdj700", REAL_XDJ700, xdj700_track_filter)
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr

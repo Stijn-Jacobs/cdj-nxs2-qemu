@@ -36,9 +36,9 @@ emulated. The CDJ-2000NXS2 is the default.
 | 🔊 **The DSP's own sound** | A C66x emulator with a JIT runs the DSP program MAIN uploads at boot (a C6655 on the NXS2, a C6727 or C6747 on most older players; the CDJ-850, CDJ-350 and CDJ-400 have a DSP56371 core of their own). The audio you hear is its output. |
 | 📈 **Load and play** | A track from the stick loads and plays; the waveform and playhead move, the time counts down. |
 | 🔗 **Pro DJ Link** | Two decks take their own addresses from a small DHCP server, announce themselves, and MASTER and SYNC work between them. |
-| 🎚️ **Any MIDI controller** | A profile of what the controller sends plus a mapping to the player's controls. A Roland DJ-202 mapping is included, with its LEDs mirroring the player's lamps. |
+| 🎚️ **Any MIDI controller** | A profile of what the controller sends plus a mapping to the player's controls. The Roland DJ-202 is included, with its LEDs mirroring the player's lamps, and the DDJ-FLX4 and DDJ-400, which were not tried on the units yet. |
 | 🌀 **Jog and touch** | The jog bends the DSP's playback speed through the firmware's own jog engine; on the players with a touch screen, a click in the window is a touch. |
-| 🧪 **Built for modding** | Trace any firmware address, watch memory, change it while it runs, call firmware functions, script every input. [Mods](docs/mods.md) exist for the CDJ-2000NXS2, the XDJ-700 and the CDJ-850. |
+| 🧪 **Built for modding** | Trace any firmware address, watch memory, change it while it runs, call firmware functions, script every input. [Mods](docs/mods.md) exist for the CDJ-2000NXS2, the CDJ-2000NXS, the XDJ-700, the CDJ-850 and some of the Linux players. |
 
 <a id="screenshots"></a>
 
@@ -178,23 +178,74 @@ What works on each player is in the feature matrix below.
 
 ## Quick start
 
-**You will need** a recent multi-core CPU (see [Limits](#limits)), about 3 GB of
-disk for the build trees and the DSP module, Python 3.11 or newer, the update
+**You will need** a recent multi-core CPU (see [Limits](#limits)), the update
 file for your player, and your own music. Setup checks for one firmware
 version per player: for the CDJ-2000NXS2, the default, that is `C2KNXS2.UPD`
 **version 1.87**; [Other players](docs/setup.md#other-players) lists the files
 and versions of the rest (another version is
 [unsupported](docs/setup.md#another-firmware-version-or-a-modded-update)).
+The [Linux players](docs/setup.md#linux-players) also need a
+[key file](docs/firmware-keys.md) from your own player.
 
-**Without building anything:** the
-[releases page](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu/releases) has the
-emulator as a ready-made program for Windows, macOS and Linux. Unpack it and open
-`CDJ-Emulator` (`./CDJ-Emulator` in a terminal on Linux). The first time it asks
-for your update file and your music, as in step 2 below; after that it starts the
-player. In a terminal, `CDJ-Emulator setup` and `CDJ-Emulator start` (on macOS the
-program inside `CDJ-Emulator.app/Contents/MacOS/`) take the same
-options as `./setup.sh` and `./start.sh`. The steps below build it from source
-instead.
+There are two ways to get the emulator: [download the program](#download), or
+[build it from source](#from-source).
+
+<a id="download"></a>
+
+### Download the program
+
+The [releases page](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu/releases) has it
+ready-made. Nothing has to be built or installed to play:
+
+| system | file | open it |
+|---|---|---|
+| **macOS 15** (Sequoia) or newer | `CDJ-Emulator-macos-aarch64.tar.gz` for Apple silicon, `CDJ-Emulator-macos-x86_64.tar.gz` for Intel | open `CDJ-Emulator.app`; the first time, [allow it](#macos-download) |
+| **Windows** | `CDJ-Emulator-windows-x86_64.zip` | unpack all of it, then open `CDJ-Emulator` |
+| **Linux** (x86-64) | `CDJ-Emulator-linux-x86_64.tar.gz` | unpack it and run `./CDJ-Emulator` in a terminal |
+
+The first time it asks which player you want, for its update file and for your
+music, and offers to build the [DSP module](docs/dsp-module.md), which the
+CDJ and XDJ decks need for sound without gaps. That takes 15 to 40 minutes or
+more and 2 GB of disk. Windows has everything for it; on macOS install Apple's command line tools first
+(`xcode-select --install`), on Linux `gcc` (`build-essential` on Debian and
+Ubuntu). After that, opening the program starts the player.
+
+To choose another player or other options, use the program in a terminal: `setup`
+and `start` take the same options as `./setup.sh` and `./start.sh`.
+
+```sh
+/Applications/CDJ-Emulator.app/Contents/MacOS/CDJ-Emulator setup --model xdj1000    # macOS
+.\CDJ-Emulator setup --model xdj1000                                                # Windows
+./CDJ-Emulator setup --model xdj1000                                                # Linux
+```
+
+`start --app` opens a player in the [virtual deck](docs/using-the-deck.md#virtual-deck);
+the CDJ-2000NXS2 does that by itself.
+[Setup in detail](docs/setup.md#with-the-downloaded-program) says where the program
+keeps its files and how to update it.
+
+<a id="macos-download"></a>
+
+**The first time on macOS.** The program is not signed with an Apple developer ID,
+so macOS refuses to open it. To allow it:
+
+1. Open `CDJ-Emulator.app` once and close the warning.
+2. Go to **System Settings > Privacy & Security**, scroll down to **Security** and
+   click **Open Anyway**. macOS asks for your password. The button is there for
+   about an hour after step 1
+   ([Apple's page](https://support.apple.com/guide/mac-help/mh40616/mac)).
+
+Do this only for a copy from the releases page above. The program opens a Terminal
+window, where setup asks its questions. It keeps your settings, firmware and USB
+image in `~/Library/Application Support/CDJ-Emulator` when it is in the Applications
+folder or cannot write beside itself, and otherwise in a `data` folder beside it.
+
+<a id="from-source"></a>
+
+### Build it from source
+
+This needs about 3 GB of disk for the build and the DSP module (a Linux player
+some 3.5 GB more) and Python 3.11 or newer.
 
 **1. Get a shell for your system** (only your own line applies):
 
@@ -202,7 +253,7 @@ instead.
 |---|---|
 | **Windows** | Install [MSYS2](https://www.msys2.org) and open the **MSYS2 MINGW64** shell. `setup.sh` tells you which packages to add. |
 | **Linux** (native or WSL) | Nothing. Any shell will do; `setup.sh` prints the `apt` command for anything missing. |
-| **macOS** (Apple silicon or Intel) | Install the Xcode Command Line Tools and [Homebrew](https://brew.sh), then the build tools and a newer bash (macOS's own is 3.2; the scripts find Homebrew's by themselves): `xcode-select --install` then `brew install bash ninja meson pkgconf glib pixman python` |
+| **macOS** (Apple silicon or Intel) | Install the Xcode Command Line Tools and [Homebrew](https://brew.sh), then the build tools and a newer bash (macOS's own is 3.2; the scripts find Homebrew's by themselves): `xcode-select --install` then `brew install bash ninja meson pkgconf glib pixman libslirp python`. The Linux players also need `brew install llvm lld make` |
 
 **2. Clone and run setup** (the same on every system):
 
@@ -229,13 +280,12 @@ notes for macOS.
 
 The deck window opens and the player boots to its screen. On the CDJ-2000NXS2,
 click the window, press `U` for the USB stick, `↓` to a track, `Enter` to load
-it and `Space` to play, and click the screen to touch it. The older players
-have fewer keys so far; [Keyboard](docs/using-the-deck.md#keyboard) lists each
-one's. Setup remembers the player, so `./start.sh` alone starts it from then on.
+it and `Space` to play, and click the screen to touch it. The all-in-ones and the
+samplers have keys of their own, see [Keyboard](docs/using-the-deck.md#keyboard). Setup remembers the player, so `./start.sh` alone starts it from then on.
 
 **Updating:** `git pull`, then `./start.sh` as usual. The emulator is compiled,
-so when a pull changed its code `start.sh` notices and offers to rebuild
-(`./build.sh main display` does the same by hand). A pull that changed the DSP
+so when a pull changed its code `start.sh` notices and rebuilds it
+(`./build.sh main display` does the same by hand for the CDJ-2000NXS2). A pull that changed the DSP
 module's generator also needs the module built again (see [DSP module](docs/dsp-module.md)).
 
 <a id="limits"></a>
@@ -254,14 +304,14 @@ module's generator also needs the module built again (see [DSP module](docs/dsp-
 The pages describe the CDJ-2000NXS2 unless they say otherwise.
 
 - [Setup in detail](docs/setup.md): every setup step and option, macOS, the
-  older players, another firmware version or a modded update
+  other players, another firmware version or a modded update
 - [Using the deck](docs/using-the-deck.md): the keyboard, the virtual deck app
-  and its web page, service mode
+  and its web page, practising a mix, headphones, service mode
 - [MIDI controllers](midi/README.md): using a controller, learning a new one,
-  the DJ-202 mapping and its LEDs, [the DJ-202 on the all-in-one
-  players](midi/dj-202.md), the deck's own USB-MIDI port
-- [Pro DJ Link](docs/pro-dj-link.md): two decks, and rekordbox and Ableton Live
-  on this PC
+  the DDJ-FLX4 and DDJ-400, the DJ-202 mapping and its LEDs, [the DJ-202 on the
+  all-in-one players](midi/dj-202.md), the deck's own USB-MIDI port
+- [Pro DJ Link](docs/pro-dj-link.md): two decks, rekordbox and Ableton Live
+  on this PC, and a Mac on a real network
 - [Club check](docs/club-check.md): will your USB stick load and play on the club's players, and a
   quick look at the stick that needs no firmware
 - [Mods](docs/mods.md): what each one does, patching and checking a real
@@ -309,7 +359,6 @@ the TI C6x opcode tables; [minimp3](https://github.com/lieff/minimp3);
 [baken](https://github.com/M-Igashi/baken) (MIT), which writes the USB export
 for the folder-of-music setup step; [Mixxx](https://mixxx.org), whose mappings the
 DDJ-FLX4, DDJ-400 and part of the DJ-202 layouts are made from.
-FruityLemonade wrote the [cache model](docs/mods.md#caches).
 
 Taken over from their own copies of this project: work by
 [UsefulJeroen](https://github.com/UsefulJeroen), [AsmGecko](https://github.com/AsmGecko),
@@ -329,7 +378,8 @@ Taken over from their own copies of this project: work by
 | `linux/` | the Linux players: unpacking their update, the guest kernel and the stand-ins for their hardware |
 | `app/` | the [virtual deck app](docs/using-the-deck.md#virtual-deck) |
 | `midi/` | the [MIDI controller](midi/README.md) bridge, controller profiles and mappings, and the learn tool |
-| `mods/` | the [mods](docs/mods.md), a folder each, and the tools that patch them into the firmware |
+| `mods/` | the [mods](docs/mods.md), a folder each |
+| `modtools/` | the tools that patch the mods into the firmware, check a patched update and put a mod on a player |
 | `scripts/` | the tools behind the launchers: `build/`, `firmware/`, `media/` (USB sticks), `run/`, `net/` (Pro DJ Link); `dev/` holds the developers' debugging, test and Ghidra tools |
 | `packaging/` | the portable program and the release build |
 | `tests/` | the offline unit tests, a folder per part of the tree (`python -m pytest tests -n auto`) |

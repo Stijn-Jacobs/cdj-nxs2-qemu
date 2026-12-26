@@ -51,6 +51,16 @@ def test_the_packaged_gcc_builds_the_module(versions):
     assert cc.argv == ["C:/cdj/cc/bin/gcc.exe", "--sysroot=C:/cdj/cc"] and not cc.lacks()
 
 
+def test_asking_a_compilers_version_leaves_no_file_behind(tmp_path, monkeypatch):
+    cc = tmp_path / "cc.py"
+    cc.write_text("open('a.o', 'w'); print('clang version 21')")
+    here = tmp_path / "here"
+    here.mkdir()
+    monkeypatch.chdir(here)
+    assert dsp_build.Compiler([sys.executable, str(cc)]).clang
+    assert os.listdir(here) == []
+
+
 def test_a_packaged_zig_leaves_the_module_to_the_gcc_on_path(versions):
     versions["/cdj/zig"] = CLANG
     assert dsp_build.compiler({"C66X_JIT_CC": "/cdj/zig cc"}).argv == ["gcc"]
@@ -191,6 +201,82 @@ def test_a_stop_request_starts_no_further_compiler(build, tmp_path, monkeypatch)
         b.compile("instrumented", b.gen, b.obj, 1)
 
 
+@pytest.fixture
+def steps(build, tmp_path, monkeypatch):
+    """A build whose plays, generator and compiler only write their files and
+    are noted in `ran`; `fail(what)` runs before each."""
+    ran = []
+    monkeypatch.setattr(dsp_module, "current", lambda lay, m: {"model": m.id})
+    monkeypatch.setattr(host, "native", lambda p: p)
+    steps = SimpleNamespace(ran=ran, fail=lambda what: None)
+
+    def did(what, *files):
+        steps.fail(what)
+        ran.append(what)
+        for f in files:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            with open(f, "w") as out:
+                out.write(what)
+
+    def make(**env):
+        b = build(**env)
+        b.preflight, b.core_library = lambda: [], lambda: None
+        b.profile = lambda: did("profile", b.prof + "/profile.txt")
+        b.generate = lambda *a: did("generate", b.gen + "/m.0.c", b.gen + "/m.1.c")
+        b.train = lambda: did("train", b.counts + "/m.0.gcda")
+
+        def cc(argv, cwd=None, **kw):
+            if "-o" not in argv:
+                return SimpleNamespace(returncode=0, stdout=GCC)
+            did(argv[argv.index("-o") + 1], os.path.join(cwd, argv[argv.index("-o") + 1]))
+            return SimpleNamespace(returncode=0)
+
+        monkeypatch.setattr(dsp_build.subprocess, "run", cc)
+        return b
+    steps.build = make
+    return steps
+
+
+WHOLE = ["profile", "generate", "m.0.o", "m.1.o", "m.so", "train", "m.0.o", "m.1.o", "m.so"]
+
+
+@pytest.mark.parametrize("n", range(len(WHOLE)))
+def test_a_stopped_build_goes_on_where_it_was(steps, n):
+    def stop(what):
+        if len(steps.ran) == n:
+            raise KeyboardInterrupt
+
+    steps.fail = stop
+    with pytest.raises(KeyboardInterrupt):
+        steps.build(JOBS="1").run()
+    steps.fail = lambda what: None
+    b = steps.build(JOBS="1")
+    b.run()
+    assert steps.ran == WHOLE and os.path.isfile(b.dest + "/m.so")
+    assert not os.path.exists(b.progress)
+
+
+def test_a_build_from_something_else_or_after_a_failure_starts_over(steps, monkeypatch):
+    b = steps.build(JOBS="1")
+    b.one_step = True
+    for _ in range(2):
+        with pytest.raises(dsp_build.StepDone):
+            b.run()
+    assert steps.ran == WHOLE[:2]
+    monkeypatch.setattr(dsp_module, "current", lambda lay, m: {"model": m.id, "firmware": "another"})
+
+    def fail(what):
+        if what == "train":
+            raise dsp_build.BuildError("the deck never played the track")
+
+    steps.fail = fail
+    for _ in range(2):
+        del steps.ran[:]
+        with pytest.raises(dsp_build.BuildError):
+            steps.build(JOBS="1").run()
+        assert steps.ran == WHOLE[:5]
+
+
 def test_a_full_disk_ends_the_build_with_one_line(build, monkeypatch, capsys):
     def run(self):
         raise OSError(28, "No space left on device")
@@ -213,3 +299,71 @@ def test_an_interrupted_install_leaves_no_module_that_would_load(build, monkeypa
 def test_the_number_of_files_does_not_follow_the_jobs(build, capsys):
     build(dry=True, JOBS="2").generate("prof", "out", [])
     assert "--jobs %d" % dsp_build.CHUNKS in capsys.readouterr().out
+
+
+@pytest.fixture
+def mixer_build(build, tmp_path, monkeypatch):
+    """The build of the OPUS-QUAD's mixer module, whose plays land in `played`."""
+    played = []
+    monkeypatch.setattr(host, "native", lambda p: p)
+    monkeypatch.setattr(dsp_build.subprocess, "run",
+                        lambda argv, env=None, **kw: played.append((argv, env)) or SimpleNamespace(returncode=0, stdout=GCC))
+
+    def make(packaged=False, given=(), **env):
+        lay = build(packaged=packaged).lay
+        if not packaged:
+            (tmp_path / "c6747run").touch(0o755)
+            env["CDJ_MIXER_DSP_RUNNER"] = str(tmp_path / "c6747run")
+        env["JOBS"] = "2"
+        return dsp_build.MixerBuild(lay, model.load("opusquad"), env, given=given)
+    make.played = played
+    return make
+
+
+def test_a_mixer_module_is_built_from_plays_of_the_mixer_chain(mixer_build, tmp_path):
+    b = mixer_build()
+    assert b.dest.endswith("curated-opusquad-mixer") and b.work.endswith("dsp-module-opusquad-mixer")
+    b.play("prof", [b.prof], {"C66X_JIT_PROFILE": b.prof})
+    b.play("train", [b.counts], {"DSP_TRAIN_MODULE": "x"})
+    (argv, recording), (_argv, training) = mixer_build.played[-2:]
+    assert argv[-1] == "launcher.mixer_play" and recording["MIXER_PLAY_STEPS"] == b.m.mixer_play_steps
+    assert recording["CDJ_MIXER_DSP_PROFILE"] == b.prof and "C66X_JIT" not in recording
+    assert training["C66X_JIT"] == b.obj + "/m.so" and "CDJ_MIXER_DSP_PROFILE" not in training
+    assert training["CDJ_MIXER_DSP_RUNNER"] == str(tmp_path / "c6747run")
+
+
+def test_a_stopped_build_starts_over_once_its_play_has_changed(mixer_build, build, monkeypatch):
+    monkeypatch.setattr(dsp_module, "current", lambda lay, m: {"model": m.id})
+    monkeypatch.setattr(dsp_module, "mixer_current", lambda lay, m: {"model": m.id})
+    for make, setting in ((mixer_build, "mixer_play_steps"), (build, "load_steps"), (build, "profile_steps")):
+        def resumed(steps):
+            b = make()
+            b.m = model.load(b.m.id)
+            setattr(b.m, setting, steps)
+            b.resume()
+            return b
+        resumed("wait 1").finished("profile play")
+        assert resumed("wait 1").done == {"profile play"}
+        assert resumed("wait 1; wait 2").done == set(), setting
+
+
+def test_a_dry_run_needs_no_mixer_program(mixer_build, capsys):
+    b = mixer_build()
+    b.dry = True
+    b.run()
+    assert "4/4" in capsys.readouterr().out and not os.path.exists(b.work)
+
+
+def test_mixer_profiles_given_replace_the_first_play(mixer_build, tmp_path):
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "profile.txt").write_text("1")
+    b = mixer_build(given=[str(tmp_path / "a"), str(tmp_path / "b")])
+    assert b.reuse and b.profiles() == ",".join(host.native(str(tmp_path / n)) for n in "ab")
+    with pytest.raises(dsp_build.BuildError, match="no profile"):
+        mixer_build(given=[str(tmp_path)]).profiles()
+
+
+def test_a_package_without_the_runner_says_so(mixer_build, tmp_path):
+    b = mixer_build(packaged=True, C66X_JIT_LIB=str(tmp_path / "libc66x.so"))
+    assert any("c6747run" in line for line in b.preflight())

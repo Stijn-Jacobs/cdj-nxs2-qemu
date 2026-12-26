@@ -29,6 +29,7 @@ else
     exit 3
 fi
 mkdir -p "$(dirname "$out")"
-"${zig[@]}" cc -target "$target" -O2 -s -shared -fPIC -Wall -o "$out" "${ldflags[@]}" \
+# ${ldflags[@]+...}: macOS's bash 3.2 calls an empty array unbound under set -u.
+"${zig[@]}" cc -target "$target" -O2 -s -shared -fPIC -Wall -o "$out" ${ldflags[@]+"${ldflags[@]}"} \
     "$S/core.c" "$S"/kinds/*.c -ldl -lpthread -lm
 echo "== $out"

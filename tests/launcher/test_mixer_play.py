@@ -5,6 +5,7 @@ DSP's profile from."""
 import os
 import re
 import sys
+import time
 import types
 
 import pytest
@@ -44,6 +45,36 @@ def test_a_player_with_no_play_says_so(monkeypatch, capsys):
     assert "MODEL_MIXER_PLAY_STEPS" in out.out + out.err
 
 
+def test_the_play_gives_its_console_to_the_launcher(monkeypatch, tmp_path):
+    """Not to a file of QEMU's own, whose writes hold the play up on a busy disk."""
+    said = ("import socket, sys, time; kind, host, port = sys.argv[-1].split(':'); assert kind == 'tcp'; "
+            "socket.create_connection((host, int(port))).sendall(b'booted'); time.sleep(30)")
+    log = tmp_path / "xdjaz.log"
+
+    def play(_self, _qmp):
+        end = time.time() + 10
+        while time.time() < end and (not log.exists() or log.read_bytes() != b"booted"):
+            time.sleep(0.02)
+
+    monkeypatch.setenv("CDJ_MODEL", "xdjaz")
+    monkeypatch.setenv("MIXER_PLAY_STEPS", "wait 1")
+    monkeypatch.setattr(mixer_play, "Layout", lambda: types.SimpleNamespace(
+        conf=str(tmp_path / "none"), tmp=str(tmp_path), logs=str(tmp_path)))
+    monkeypatch.setattr(vm, "command", lambda lay, m, env: (
+        [sys.executable, "-c", said, "-serial", "file:"], dict(env, CDJ_VM_QMP_PORT="1", CDJ_VM_PANEL_PORT="2")))
+    monkeypatch.setattr(vm, "mcu_links", lambda *a: ([], [("mixer-dsp", [])]))
+    monkeypatch.setattr(vm, "deck_controls", lambda *a: ([], []))
+    monkeypatch.setattr(vm, "prepare", lambda *a: None)
+    monkeypatch.setattr(vm, "_start_mcus", lambda *a: [])
+    monkeypatch.setattr(mixer_play, "connect", lambda port: types.SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(mixer_play.Play, "play", play)
+    monkeypatch.setattr(mixer_play, "end_with", lambda parent: None)
+    monkeypatch.setattr(mixer_play.host, "finish_wav", lambda audio: None)
+    monkeypatch.setattr(mixer_play.wavcheck, "judge", lambda wav: {"rms": 1, "first_sound_s": 0, "seconds": 1})
+    assert mixer_play.main() == 0
+    assert log.read_bytes() == b"booted"
+
+
 def test_a_play_without_one_of_its_mcus_fails(tmp_path):
     lay = types.SimpleNamespace(logs=str(tmp_path))
     quits = [sys.executable, "-c", "raise SystemExit('no such property')"]
@@ -63,7 +94,7 @@ def test_setup_builds_the_mixers_module_unless_told_to_skip(skip, build, why, tm
     s.model = model.load("xdjxz")
     built = []
     monkeypatch.setattr(s, "deck_ready", lambda: True)
-    monkeypatch.setattr(setup.host, "is_windows", lambda: False)
+    monkeypatch.setattr(s, "_module_lacks", lambda: [])
     monkeypatch.setattr(console.Console, "run_phase", lambda self, *a, **kw: built.append(kw["env"]["CDJ_MODEL"]) or True)
     s.step_dsp()
     out = capsys.readouterr().out
@@ -72,7 +103,6 @@ def test_setup_builds_the_mixers_module_unless_told_to_skip(skip, build, why, tm
 
 
 def test_setup_builds_the_emulator_of_the_mixers_mcu_when_it_runs(monkeypatch):
-    monkeypatch.setattr(setup.host, "is_windows", lambda: False)
     s = setup.Setup(setup.parse_args(["--yes"]))
     s.model = model.load("xdjxz")
     monkeypatch.delenv("CDJ_MIXER_DSP", raising=False)

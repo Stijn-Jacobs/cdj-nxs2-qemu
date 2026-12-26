@@ -31,6 +31,8 @@ Plain json, so launcher/probe.py can read it without PIL. The keys:
   panel                        no framebuffer: the screen is the face's
                                `display`, drawn from the panel frames
   colour                       draws colour waveforms
+  colour_setting               draws its waveforms blue or in colour as the
+                               player's own settings say, so either is right
   text                         a text display with no waveform: the loaded
                                view starts where the playhead first shows
 Boxes are (x0, y0, x1, y1).

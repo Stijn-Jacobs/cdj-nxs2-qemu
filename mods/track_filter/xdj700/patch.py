@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """track_filter on the XDJ-700's MAIN 1.15: the long press of INFO that
 switches the firmware's own BPM filter."""
-from sigpatch import Anchor, Mod
+from sigfind import Anchor
+from sigpatch import Mod
 
 # The UI task's call to the key table's initialisation (the table at
 # 0x0BA39730, 16 bytes a key), with the first instructions after it: the loads
@@ -32,8 +33,6 @@ MODS = {
         what='BPM filter on a long press of INFO',
         target='main',
         fw_versions=('1.15',),
-        args=[],
-        literal=False,
         imports=(KEY_TABLE, BROWSE_MODE, UPDATE_LIST, SET_FILTER_ONOFF, SET_FILTER_CONDITION,
                  LIST_REFRESH_CONDITIONS, LIST_REFRESH_SWITCH, LIST_CONTEXT, FILTER_STATE, DECK_BPM),
         hook=True,

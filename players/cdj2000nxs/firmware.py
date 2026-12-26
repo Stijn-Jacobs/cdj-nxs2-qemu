@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """What the CDJ-2000NXS's mods share: the shape of its MAIN image (v1.44)."""
-from dsppatch import DspLoop
+from dspfind import DspLoop
 import modelfw
 
 from players.cdj2000 import firmware as cdj2000

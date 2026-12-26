@@ -7,5 +7,13 @@
     "wave": [660, 720, 1260, 768],
     "remain": [760, 615, 980, 695]
   },
+  "fields": {
+    "bpm": [511, 628, 627, 685],
+    "detail": [172, 106, 1068, 236],
+    "overview": [20, 720, 620, 768],
+    "title": [108, 570, 626, 606]
+  },
+  "unread": {"key": "the check does not know yet where it is drawn"},
+  "colour_setting": true,
   "note": "Each side's overview at the bottom of its half, REMAIN above it; the playhead is a white column over the strip. right is the right-hand deck."
 }

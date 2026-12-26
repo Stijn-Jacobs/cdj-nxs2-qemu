@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Check a patched firmware update (.UPD) against the stock one it came from.
+
+    usage: validate.py [--model <id>] [--stock <official.UPD>] <file.UPD>
+           validate.py [--model <id>] <stock.UPD> <patched.UPD>
+
+patch_update.py runs the same checks on everything it writes and refuses a
+file that fails; this is the command-line door for a file made elsewhere.
+
+With one file, the player and version are read from its section labels and the
+official update of that player (models/<id>.conf pins it by sha256) is looked
+for beside the file, in fw/ and in the player's firmware folder, or named with
+--stock. The file's own sha256 only says whether it is an unmodified official
+update; every checksum inside it is recomputed from its own bytes. A change
+nobody declared is judged by what the stock bytes were: erased space is free
+only if no task reaches it and nothing points at it, existing code may only get
+a call-site-sized write outside the boot-critical set.
+Exit status: 0 safe as far as checked, 1 on any FAIL, 2 when nothing failed
+but it could not be shown safe (no official copy to compare with, or a write
+that could not be placed).
+
+The deck's boot loader checks one thing before it runs MAIN: a 16-bit sum of
+the packed image. A patched update with a right sum and wrong code is not
+caught by anything below the application, and the only way out of it is the
+deck's own update mode, which is MAIN code. So the checks are:
+
+  1. Byte identity. The update-file header and trailer, the boot loader at
+     offset 0, the emergency updater at 0x10000 and every record in front of
+     the packed application, and every section a mod does not target, are
+     the stock bytes.
+  2. Structure, re-parsed here without the encoders: the section table, each
+     section's label, S-record lengths and checksums, the CRC-16 trailer, and
+     for the emergency image and the packed MAIN the length word, the stored
+     16-bit sum and the decoded size, field by field against the stock file.
+  3. Boot-critical code (bootcrit.py): no byte a mod writes, whether a call
+     site or injected code or claimed free space, lies in code the boot, the
+     panel, the display link, the update task or the USB stick task can run.
+     The display image has no call graph; there only the load table, the
+     vector copy and bytes a mod did not declare are protected.
+  4. The DSP program MAIN carries as data (dsppatch.py): the words a mod edits
+     are declared, and the code it places is in the program's erased run, away
+     from the run's ends, or in the cave of a program carried as a boot table,
+     whose stock bytes are still there, with no word, branch or constant pair
+     in the program pointing into it. The program is not MAIN code, so the
+     boot-critical set does not apply to it.
+
+A player that ships one file per section (CDJ-2000, CDJ-900) has its GUI, DRIV
+and PANL files checked as well: each next to the patched MAIN file must be the
+shipped file, or an S-record file whose CRC-16 verifies.
+
+What this cannot show is printed after the checks as NOT CHECKED.
+"""
+import contextlib
+import hashlib
+import io
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, '..', 'scripts', 'firmware'))
+
+import check_image
+import check_update
+import modelfw
+import patch_gui
+import patch_main
+import routines
+from firmware.formats import srec, upd
+
+PATCHERS = {'main': patch_main, 'gui': patch_gui}
+
+
+def match_known_mods(target, stock_img, out_img, model, version, rep):
+    """Say which of this project's mods the change is, when the patcher would
+    write the very same bytes into the stock image: each mod row on its own,
+    then all of them together (they share one placement). Whatever is left is
+    reported as not from any of them."""
+    module = PATCHERS[target]
+    available = module.mods_for(model)
+    rows = {row: [n for n in names if n in available and version in available[n].fw_versions]
+            for row, names in routines.by_row().items()}
+    rows = {row: names for row, names in rows.items() if names}
+    candidates = list(rows.items()) + [('all the mods together', [n for names in rows.values() for n in names])]
+    changed = check_image.changed_ranges(stock_img, out_img)
+    covered, found = [], []
+    for row, names in candidates:
+        with contextlib.redirect_stdout(io.StringIO()):
+            patched = module.patch(stock_img, names, model, {}, {})
+        ranges = check_image.changed_ranges(stock_img, patched)
+        if ranges and all(out_img[lo:hi] == patched[lo:hi] for lo, hi in ranges):
+            found.append(row)
+            covered += ranges
+    left = [r for r in changed if not any(lo <= r[0] and r[1] <= hi for lo, hi in covered)]
+    if found:
+        rep.note('%s: writes the same bytes as our patcher does for: %s' % (target, ', '.join(found)))
+    if left:
+        rep.note('%s: %d of %d changed ranges are in none of our mods' % (target, len(left), len(changed)))
+
+
+RESIDUAL = (
+    'the patched code has not been run: nothing here boots the modified image through the real boot path, and no '
+    'mod has been flashed to a deck',
+    'that the boot loader and emergency updater in a unit equal the ones in the file (only a flash read-out proves it)',
+    'whether the updater accepts an update of equal version',
+)
+
+
+def verify(stock_data, out_data, model, targets=None, spans=None, profiles=None):
+    """Report for a patched update. `targets` are the images a mod was asked
+    for ('main', 'gui'; None means any the model has), `spans` is
+    {target: {mod: [(offset, size, kind)]}} from the patch engine, `profiles`
+    is {target: ImageProfile}."""
+    rep = check_update.Report()
+    fw = modelfw.load(model)
+    stock, out = upd.Upd(stock_data, fw.bare), upd.Upd(out_data, fw.bare)
+    if not stock.complete or not out.complete:
+        rep.fail('the section table is longer than the file')
+        return rep
+    if stock_data == out_data:
+        rep.note('the output is the stock file byte for byte')
+    spans, profiles = spans or {}, profiles or {}
+    check_update.check_untouched(stock, out, fw, targets, rep)
+    if not spans:
+        for i, (a, b) in enumerate(zip(stock.sections, out.sections)):
+            if a != b:
+                rep.note('section %d (%s): changed, %d -> %d bytes (%+d)'
+                         % (i + 1, upd.label(a), len(a), len(b), len(b) - len(a)))
+    images = check_update.decode_pair(stock, out, fw, model, targets, rep)
+    for target, (stock_img, out_img) in images.items():
+        profile = profiles.get(target)
+        if spans.get(target) is None:
+            sec = stock.sections[fw.sections[target] - 1]
+            container = modelfw.container(fw)
+            version = (container.version(sec) if container
+                       else upd.version(upd.label(sec)))
+            match_known_mods(target, stock_img, out_img, model, version, rep)
+        if target == 'main':
+            profile = profile or modelfw.main_profile(model)
+            check_image.check_main_image(stock_img, out_img, profile, spans.get('main'), rep, modelfw.dsp_profile(model))
+        elif profile is None:
+            rep.unproven('gui changed, and there is no image profile of the display for %s: its load table and '
+                         'known renderer sites are not known, and the image has no call graph' % model)
+        else:
+            check_image.check_gui_image(stock_img, out_img, profile, spans.get('gui'), rep)
+    rep.not_checked += RESIDUAL
+    if 'gui' in fw.sections:
+        rep.not_checked.append('recovery after a bad display image: its loader sits below the image in the display '
+                               'flash and is in no update')
+    return rep
+
+
+LABEL = re.compile(r'(.+?)\s*(MAIN|GUI|DRIV|PANL)\s*Ver(\d+\.\d+)')
+
+# The product part of a section label, as the updater of each player writes it:
+# the title of its profile.
+PLAYERS = {modelfw.cdj_model.load(m).title: m for m in modelfw.cdj_model.list_models()}
+
+
+def identify(data):
+    """(player id, section role, version) from the section labels of a file, or
+    None. The MAIN label names the player; the CDJ-2000 and CDJ-900 files hold
+    one section each, so whichever of the four it is names it. A player whose
+    update has a container of its own (MODEL_CONTAINER) is asked first."""
+    for model in modelfw.cdj_model.list_models():
+        # The mods patch SH firmware; a Linux player's update, or a board that
+        # takes its sections as machine properties, is not theirs to read.
+        profile = modelfw.cdj_model.load(model)
+        if profile.is_linux or profile.boots_images:
+            continue
+        container = modelfw.container(modelfw.load(model))
+        found = container.identify(data, model) if container else None
+        if found:
+            return (model,) + found
+    sections = [section for _, section in upd.sections(data)] or [data]
+    found = [m for m in map(LABEL.match, map(upd.label, sections)) if m]
+    found.sort(key=lambda m: m.group(2) != 'MAIN')
+    if not found or found[0].group(1) not in PLAYERS:
+        return None
+    return PLAYERS[found[0].group(1)], found[0].group(2), found[0].group(3)
+
+
+def find_stock(model, directory):
+    """Path of the official MAIN file of `model` (the one models/<id>.conf
+    pins by sha256) in the folder of the file under test, the checkout's fw/
+    tree or the model's firmware folder; None when there is none."""
+    from launcher import layout
+    from launcher import model as cdj_model
+    name, digest = modelfw.main_file(model)
+    lay = layout.Layout()
+    folders = [directory, cdj_model.extract_dir(lay, cdj_model.load(model))]
+    for root, _, _ in os.walk(os.path.join(lay.root, 'fw')):
+        folders.append(root)
+    for folder in folders:
+        for candidate in (name, cdj_model.DISPLAY_UPD_IMAGE):
+            found = os.path.join(folder, candidate)
+            if os.path.isfile(found):
+                with open(found, 'rb') as f:
+                    if hashlib.sha256(f.read()).hexdigest() == digest:
+                        return found
+    return None
+
+
+def check_alone(data, model, rep):
+    """The checks that need no official copy: every section, its checksums and
+    the packed MAIN against the window of the player's updater."""
+    fw = modelfw.load(model)
+    container = modelfw.container(fw)
+    update = upd.Upd(data, fw.bare)
+    if not update.complete or not update.sections:
+        rep.fail('the section table is longer than the file, or there is none')
+        return
+    rep.ok('section table: %d sections, %d bytes of header, %d after the last section'
+           % (len(update.sections), update.header, len(update.trailer)))
+    for i, section in enumerate(update.sections):
+        if container:
+            container.check_section(i, None, section, modelfw.update_window_end(model), rep)
+            continue
+        name = 'section %d (%s)' % (i + 1, upd.label(section))
+        kind = upd.kind(section)
+        if i == fw.sections['main'] - 1:
+            if kind == 'srec':
+                check_update.check_srec_section(i, None, section, fw, model, rep)
+            else:
+                rep.fail('%s: the MAIN section is not S-records' % name)
+        elif kind == 'srec':
+            parsed = srec.Section(section)
+            if parsed.errors:
+                rep.fail('%s: %s' % (name, parsed.errors[0]))
+            elif parsed.crc_ok:
+                rep.ok('%s: CRC-16 trailer and %d S-record checksums verify' % (name, len(parsed.lines)))
+            else:
+                rep.fail('%s: CRC-16 trailer does not verify' % name)
+        elif kind == 'blob':
+            check_update.check_blob_section(i, None, section, rep)
+        else:
+            rep.note('%s: a format with no checksum to verify' % name)
+    rep.not_checked += [
+        'the boot loader and emergency updater against the official ones (no official copy to compare with)',
+        'what the change to MAIN or the display image is, and whether it touches boot-critical code',
+    ] + list(RESIDUAL)
+
+
+def profiles_for(model):
+    profiles = {}
+    for target, module in PATCHERS.items():
+        found = module.PATCH_SETS.get(model)
+        if found:
+            profiles[target] = found.profile
+    return profiles
+
+
+def check_file(path, stock_path, model):
+    """Report for one update file of unknown origin; `model` None means read
+    it from the file. Every checksum is recomputed from the file's own bytes
+    and compared with what the file stores; the official file is only used to
+    see what differs from it."""
+    rep = check_update.Report()
+    with open(path, 'rb') as f:
+        data = f.read()
+    who = identify(data)
+    if model is None:
+        if who is None:
+            rep.fail('no section label of a known player: this is not a firmware update, or one for a player '
+                     'this project has no profile for (--model names one)')
+            return rep
+        model = who[0]
+    version = who[2] if who else None
+    info = modelfw.cdj_model.load(model)
+    rep.note('%s update%s' % (info.title, ' v' + version if version else ''))
+    fw = modelfw.load(model)
+    name, digest = modelfw.main_file(model)
+    here = os.path.dirname(os.path.abspath(path))
+    if fw.bare and who and who[1] != 'MAIN':
+        main_path = os.path.join(here, name)
+        if not os.path.isfile(main_path):
+            rep.fail('%s needs its MAIN file %s beside it' % (os.path.basename(path), name))
+            return rep
+        return check_file(main_path, stock_path, model)
+
+    sha = hashlib.sha256(data).hexdigest()
+    if sha == digest:
+        rep.ok('%s is the official %s update: its sha256 is the one models/%s.conf pins' % (name, info.title, model))
+        rep.not_checked.append(RESIDUAL[1])
+        if fw.bare:
+            check_update.check_other_files(here, model, rep)
+        return rep
+    rep.note('modified, or another version: sha256 %s... is not the official file of any version this project '
+             'pins (an edited file never matches; its own checksums are checked below)' % sha[:12])
+
+    if stock_path is None:
+        stock_path = find_stock(model, here)
+        if version and version != info.fw_version:
+            stock_path = None
+    elif not os.path.isfile(stock_path):
+        rep.fail('--stock %s does not exist' % stock_path)
+        return rep
+    if stock_path is None:
+        check_alone(data, model, rep)
+        rep.unproven('no official %s update of version %s to compare with (this project pins v%s): what the file '
+                     'changes, and whether that is safe, could not be checked'
+                     % (info.title, version or '?', info.fw_version))
+        return rep
+    with open(stock_path, 'rb') as f:
+        stock_data = f.read()
+    checked = check_update.Report()
+    if hashlib.sha256(stock_data).hexdigest() == digest:
+        checked.ok('compared with the official update %s' % stock_path)
+    else:
+        checked.unproven('%s is not an official file this project knows, so a change it shares with the file '
+                         'under test goes unseen' % stock_path)
+    verified = verify(stock_data, data, model, profiles=profiles_for(model))
+    verified.lines = rep.lines + checked.lines + verified.lines
+    if fw.bare:
+        check_update.check_other_files(here, model, verified)
+    return verified
+
+
+def main():
+    explicit = '--model' in sys.argv[1:]
+    model, args = modelfw.model_id(sys.argv[1:])
+    stock = None
+    if '--stock' in args:
+        i = args.index('--stock')
+        if i + 1 >= len(args):
+            raise SystemExit('--stock needs a file')
+        stock, args = args[i + 1], args[:i] + args[i + 2:]
+    if len(args) == 1:
+        rep = check_file(args[0], stock, model if explicit else None)
+    elif len(args) == 2 and stock is None:
+        with open(args[0], 'rb') as f:
+            stock_data = f.read()
+        with open(args[1], 'rb') as f:
+            out = f.read()
+        rep = verify(stock_data, out, model, profiles=profiles_for(model))
+        if modelfw.load(model).bare:
+            check_update.check_other_files(os.path.dirname(os.path.abspath(args[1])), model, rep)
+    else:
+        raise SystemExit(__doc__)
+    print(rep.text())
+    sys.exit(rep.exit_code)
+
+
+if __name__ == '__main__':
+    main()

@@ -5,7 +5,11 @@ from the previous player."""
 
 import io
 import os
+import shlex
+import shutil
+import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,7 +17,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import conf, host, model, start  # noqa: E402
+from launcher import conf, console, host, model, start  # noqa: E402
 from launcher.console import Console, dropped_path  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 from launcher.setup import Options, Setup, parse_args  # noqa: E402
@@ -314,7 +318,7 @@ def test_a_linux_players_bridge_drives_its_panel_with_its_own_mapping(tmp_path, 
     assert "--prefix" not in bridge and "--relay" not in bridge
 
     monkeypatch.setattr(vm, "command", lambda lay, m, env, net=False, link="": (["qemu"], dict(env, CDJ_VM_PANEL_PORT="40150")))
-    monkeypatch.setattr(vm, "Layout", lambda: type("L", (), {"usb_image": __file__})())
+    monkeypatch.setattr(vm, "Layout", lambda: type("L", (), {"packaged": False, "usb_image": __file__})())
     assert vm.start(player, {}, True, bridge) == 0
     assert "--relay 127.0.0.1:40150 > logs/bridge.log" in capsys.readouterr().out
 
@@ -465,6 +469,74 @@ def test_a_linux_host_needs_the_cross_compiler_of_each_guest_arch(monkeypatch):
     assert prerequisites.missing_guest_tools(host.LINUX, ["arm"]) == ["arm-linux-gnueabihf-gcc", "bc"]
     missing = prerequisites.missing_guest_tools(host.LINUX, ["arm64", "arm"])
     assert prerequisites.packages_for(host.LINUX, missing) == ["bc", "gcc-aarch64-linux-gnu", "gcc-arm-linux-gnueabihf"]
+
+
+@pytest.mark.parametrize("platform, ffmpeg, modules, can", [
+    (host.LINUX, True, ["numpy"], True), (host.LINUX, False, ["numpy", "pygame"], True),
+    (host.LINUX, False, ["numpy"], False), (host.LINUX, True, ["pygame"], False),
+    (host.MACOS, False, ["numpy"], True), (host.MACOS, False, [], False)])
+def test_setup_says_whether_a_missing_bpm_can_be_estimated(tmp_path, monkeypatch, capsys, platform, ffmpeg, modules, can):
+    from launcher import prerequisites, pythons
+
+    s = _setup(tmp_path, "xdj1000")
+    s.platform, s.pkg = platform, "brew" if platform == host.MACOS else "apt-get"
+    s.c["QEMU_BUILD"] = str(tmp_path / "build")
+    found = SimpleNamespace(windows_pythons=[], first_with=lambda *mods: "python3", midi=lambda: "python3",
+                            pip_fix=lambda what: "")
+    monkeypatch.setattr(prerequisites, "missing_prerequisites", lambda *a: [])
+    monkeypatch.setattr(pythons, "Pythons", lambda *a: found)
+    monkeypatch.setattr(pythons, "has", lambda cand, *mods: True)
+    monkeypatch.setattr(pythons, "finds", lambda cand, *mods: set(mods) <= set(modules))
+    monkeypatch.setattr(shutil, "which", lambda tool: tool if ffmpeg or tool != "ffmpeg" else None)
+    # Only a Mac has xcode-select: here it finds the Command Line Tools.
+    run = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda argv, **k: (
+        SimpleNamespace(returncode=0) if argv[0] == "xcode-select" else run(argv, **k)))
+    s.step_prerequisites()
+    out = capsys.readouterr().out
+    assert ("can estimate a missing BPM" in out) == can
+    assert ("loads without a beat grid" in out) != can
+
+
+def test_a_module_is_found_without_being_imported(tmp_path, monkeypatch):
+    from launcher import pythons
+
+    (tmp_path / "loud.py").write_text("raise SystemExit(1)")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    python = shlex.quote(sys.executable)
+    assert pythons.finds(python, "loud") and not pythons.has(python, "loud")
+    assert not pythons.finds(python, "loud", "no_such_module")
+
+
+REFUSED = "qemu-system-aarch64: Unable to connect character device mixaudio: Connection refused\n"
+
+
+@pytest.mark.parametrize("log, shown", [
+    ("=== 1/4 the core library  (00:53:06)\nprebuilt\n\n=== 2/4 profiling a play (slow)  (00:53:07)\n+ play\n" + REFUSED,
+     "2/4 profiling a play (slow)"),
+    ("=== 2/4 building\n[1/8] cc a.c\n[2/8] cc b.c\n", "25% (2/8 steps)  cc b.c"),
+    ("== fetching\n" + REFUSED, REFUSED.strip()),
+])
+def test_the_progress_of_a_build_with_stages_is_its_stage(tmp_path, log, shown):
+    path = tmp_path / "build.log"
+    path.write_text(log)
+    assert console._progress(str(path)) == shown
+
+
+def test_a_build_that_fails_in_a_stage_shows_its_last_lines(tmp_path, capsys):
+    con = Console(dry=False, interactive=False)
+    assert not con.run_phase("DSP module", str(tmp_path / "build.log"), "", [
+        sys.executable, "-c", "print('=== 2/4 profiling  (00:53:07)\\nqemu: no such disk'); exit(1)"])
+    assert "qemu: no such disk" in capsys.readouterr().out
+
+
+def test_a_log_outside_the_program_is_named_in_full(tmp_path, capsys):
+    con = Console(dry=True, interactive=False)
+    emu = str(tmp_path / "app")
+    for log in (os.path.join(emu, "logs", "a.log"), str(tmp_path / "data" / "logs" / "b.log")):
+        con.run_phase("firmware", log, "", ["true"], rel=emu)
+    shown = [line.split(" > ")[1] for line in capsys.readouterr().out.splitlines()]
+    assert shown == [os.path.join("logs", "a.log"), str(tmp_path / "data" / "logs" / "b.log")]
 
 
 def test_a_full_disk_is_named_instead_of_the_phase_hint(tmp_path, capsys):

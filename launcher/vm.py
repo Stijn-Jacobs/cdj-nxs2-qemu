@@ -167,6 +167,13 @@ class ConsoleLog:
         self.listener.close()
 
 
+def console_log(lay, m, argv):
+    """A ConsoleLog of logs/<model>.log, with the player's command `argv` sent to it."""
+    console = ConsoleLog(os.path.join(lay.logs, m.id + ".log"))
+    argv[argv.index("-serial") + 1] = console.option
+    return console
+
+
 def kernel(lay, arch):
     return os.path.join(guest_dir(lay, arch), "Image")
 
@@ -185,7 +192,8 @@ def mapping(lay, m, controller):
 def build_tree(env):
     """Where ./build.sh vm puts the VM's QEMU: QEMU_VM_BUILD, else beside the
     SH emulators' tree."""
-    main = nonempty(env, "QEMU_BUILD", os.path.join(host.home(), "qemu-build"))
+    main = nonempty(env, "QEMU_BUILD", "/c/qemu-build-mingw" if host.is_windows() else
+                    os.path.join(host.home(), "qemu-build"))
     return host.native(nonempty(env, "QEMU_VM_BUILD", main + "-vm"))
 
 
@@ -366,7 +374,8 @@ def mcu_qemu(lay, chip, player_qemu, env):
     program += host.exe_suffix()
     if lay is not None and lay.packaged:
         return os.path.join(lay.runtime, "qemu", program)
-    build = env.get(knob) or ("/c/%s-mingw" % tree if host.is_windows() else os.path.join(host.home(), tree))
+    build = env.get(knob) or (tree.replace("qemu-build", "/c/qemu-build-mingw") if host.is_windows() else
+                              os.path.join(host.home(), tree))
     return os.path.join(host.native(build), program)
 
 
@@ -410,8 +419,9 @@ def mcu_links(lay, m, qemu, env):
     absent = {row.chip.name: row.chip for row in wanted if not has_mcu_machine(qemus[row.chip.name], env, row.chip)}
     if absent:
         for chip in absent.values():
-            say("%s has no %s machine (./build.sh %s builds one that has): the stand-in answers for the MCUs"
-                % (host.native(qemus[chip.name]), chip.machine, chip.qemu[3] if chip.qemu else "vm"))
+            fix = "" if lay.packaged else " (./build.sh %s builds one that has)" % (chip.qemu[3] if chip.qemu else "vm")
+            say("%s has no %s machine%s: the stand-in answers for the MCUs"
+                % (host.native(qemus[chip.name]), chip.machine, fix))
         wanted = [row for row in wanted if row.chip.name not in absent]
     missing = set()
     ran = []
@@ -443,7 +453,7 @@ def mcu_links(lay, m, qemu, env):
         port += 1
     if missing:
         say("no %s in %s (setup takes it from the update file): the stand-in answers for that MCU"
-            % (", ".join(sorted(missing)), m.extract))
+            % (", ".join(sorted(missing)), model.shown_dir(lay, m)))
     threads = os.cpu_count()
     if threads and threads <= FEW_THREADS and any(row.deck for row in ran):
         say("this computer has %d processor threads: if the sound stutters, start with CDJ_MCU=0, "
@@ -667,7 +677,7 @@ def start(m, env, dry, bridge=None, app=(), net=False):
         bridge = bridge and bridge + relay
         app = app and app + relay + jog_screens(m, mcus)
     if dry:
-        say("would build %s/guest-initrd.cpio, then run:  %s" % (m.extract, " ".join(shlex.quote(a) for a in argv)))
+        say("would build %s/guest-initrd.cpio, then run:  %s" % (model.shown_dir(lay, m), " ".join(shlex.quote(a) for a in argv)))
         if env.get("SNAPSHOT"):
             say("from the saved '%s' point when there is one (or saving it on the way)" % env["SNAPSHOT"])
         if bridge:
@@ -684,8 +694,7 @@ def start(m, env, dry, bridge=None, app=(), net=False):
     say("panel port 127.0.0.1:%s, QMP 127.0.0.1:%s" % (env["CDJ_VM_PANEL_PORT"], env["CDJ_VM_QMP_PORT"]))
     say("the first boot takes a minute; close the window or press Ctrl-C to stop.")
     raise_priority(lay, env, m.id)
-    console = ConsoleLog(os.path.join(lay.logs, m.id + ".log"))
-    argv[argv.index("-serial") + 1] = console.option
+    console = console_log(lay, m, argv)
     qemu = subprocess.Popen(argv, env=env)
     running = RunFile(pid_file(lay, m), str(qemu.pid))
     running_mcus = _start_mcus(lay, m, mcus, env)

@@ -13,6 +13,7 @@ import struct
 import pytest
 
 import patch_main
+import sigfind
 import sigpatch
 from test_main_osc import Sh4
 from helpers import stock_mods
@@ -35,7 +36,7 @@ def build_image():
         struct.pack_into('<H', d, SITE + 2 * k, op)
     d[0x40:0x100] = b'\xA5' * 0xC0      # what an unrelocated pointer would read
     d[CAVE[0]:CAVE[1]] = b'\xff' * (CAVE[1] - CAVE[0])
-    profile = sigpatch.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
                                     ram_base=CAVE[0], ram_end=CAVE[1], byteorder='<')
     return profile, bytes(d)
 

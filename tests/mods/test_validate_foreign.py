@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""emulator/mods/validate.py on a file of unknown origin: player and version
+"""emulator/modtools/validate.py on a file of unknown origin: player and version
 from the labels, the official copy, and the three outcomes (0 safe as far as
 checked, 1 failed, 2 not shown safe).
 
@@ -12,11 +12,13 @@ import struct
 import pytest
 
 import bootcrit
+import check_image
+import check_update
 import main_decode
 import main_encode
 import modelfw
-import updformat
 import validate
+from firmware.formats import upd
 from helpers import path, run_script
 
 REAL_NXS2 = path("..", "fw", "unzipped", "C2KNXS2.UPD")
@@ -33,7 +35,7 @@ def needs(*files):
 
 
 def label(text):
-    return text.encode("latin1").ljust(updformat.LABEL_SIZE, b" ")
+    return text.encode("latin1").ljust(upd.LABEL_SIZE, b" ")
 
 
 def container(*labels):
@@ -63,14 +65,14 @@ def test_the_cdj2000_and_cdj900_files_name_their_player_by_any_of_the_four():
 def test_a_file_with_no_known_label_is_not_an_update(tmp_path):
     f = tmp_path / "junk.UPD"
     f.write_bytes(os.urandom(4096))
-    r = run_script("mods/validate.py", f)
+    r = run_script("modtools/validate.py", f)
     assert r.returncode == 1 and "not a firmware update" in r.stdout
 
 
 # -- the exit status ------------------------------------------------------------
 
 def test_exit_status_is_failed_over_open_over_clean():
-    rep = validate.Report()
+    rep = check_update.Report()
     assert rep.exit_code == 0
     rep.unproven("a write nobody can place")
     assert rep.exit_code == 2 and "NOT SHOWN SAFE" in rep.text() and "FAILED" not in rep.text()
@@ -87,6 +89,17 @@ def test_an_official_copy_is_found_by_its_sha(tmp_path, monkeypatch):
     assert validate.find_stock("xdj700", str(tmp_path)) == str(tmp_path / "XDJ700.UPD")
 
 
+def test_a_modified_file_gets_a_verdict_and_its_other_sections_are_named_identical(tmp_path):
+    """No firmware in it: MAIN does not parse and fails, but the report is
+    written, with the sections nobody changed."""
+    stock = container("CDJ-2000NXS GUI Ver1.200", "CDJ-2000NXS DRIVVer1.00", "CDJ-2000NXS MAINVer1.44", "CDJ-2000NXS PANLVer1.00")
+    (tmp_path / "stock.UPD").write_bytes(stock)
+    main = stock.index(b"CDJ-2000NXS MAIN") + upd.LABEL_SIZE
+    (tmp_path / "C2KNXS.UPD").write_bytes(stock[:main] + b"\1" + stock[main + 1:])
+    rep = validate.check_file(str(tmp_path / "C2KNXS.UPD"), str(tmp_path / "stock.UPD"), None)
+    assert rep.failed and rep.text().count(": identical, sha256 ") == 3, rep.text()
+
+
 def test_a_write_into_erased_bytes_something_points_at_is_open_not_failed_without_a_declaration(monkeypatch):
     from test_validate import xip_image
     profile, data, _ = xip_image(0x40)
@@ -94,8 +107,8 @@ def test_a_write_into_erased_bytes_something_points_at_is_open_not_failed_withou
     out[0x40:0x44] = b"\x01\x02\x03\x04"
     monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         [], {}, 0, {"UpDtae_TASK": 0}, []))
-    rep = validate.Report()
-    validate.check_main_image(data, bytes(out), profile, None, rep)
+    rep = check_update.Report()
+    check_image.check_main_image(data, bytes(out), profile, None, rep)
     assert not rep.failed and rep.open, rep.text()
 
 
@@ -106,8 +119,8 @@ def test_a_rewrite_of_code_longer_than_a_call_site_fails_without_a_declaration(m
     out[0x500:0x540] = b"\x00" * 64
     monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         [(0x100, 0x200)], {}, 0, {"UpDtae_TASK": 0}, []))
-    rep = validate.Report()
-    validate.check_main_image(bytes(stock), bytes(out), validate.default_main_profile("xdj700"), None, rep)
+    rep = check_update.Report()
+    check_image.check_main_image(bytes(stock), bytes(out), modelfw.main_profile("xdj700"), None, rep)
     assert any(state == "FAIL" and "more than a call site" in text for state, text in rep.lines), rep.text()
 
 
@@ -119,8 +132,8 @@ def test_a_model_without_patches_still_gets_its_writes_judged(monkeypatch):
     out[0x800:0x820] = b"\x00" * 32
     monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         [(0x100, 0x200)], {}, 0, {"UpDtae_TASK": 0}, []))
-    rep = validate.Report()
-    validate.check_main_image(stock, bytes(out), validate.default_main_profile("cdj2000nxs"), None, rep)
+    rep = check_update.Report()
+    check_image.check_main_image(stock, bytes(out), modelfw.main_profile("cdj2000nxs"), None, rep)
     assert rep.exit_code == 0, rep.text()
 
 
@@ -131,15 +144,15 @@ def test_a_player_whose_main_has_no_update_task_leaves_a_code_write_open(monkeyp
     out[0x500:0x508] = b"\x00" * 8
     monkeypatch.setattr(bootcrit, "closure", lambda img, base=0, every_task=False, byteorder="<": bootcrit.Closure(
         [], {}, 0, {}, []))
-    rep = validate.Report()
-    validate.check_main_image(bytes(stock), bytes(out), validate.default_main_profile("cdj2000nxs"), None, rep)
+    rep = check_update.Report()
+    check_image.check_main_image(bytes(stock), bytes(out), modelfw.main_profile("cdj2000nxs"), None, rep)
     assert rep.exit_code == 2, rep.text()
 
 
 # -- real updates -----------------------------------------------------------------
 
 def run_validate(*args):
-    r = run_script("mods/validate.py", *args)
+    r = run_script("modtools/validate.py", *args)
     return r.returncode, r.stdout + r.stderr
 
 
@@ -156,20 +169,20 @@ def remake(real, model, edit):
     """The update `real` with its MAIN image changed by edit(bytearray), the
     section re-encoded so every sum in the file is right again."""
     fw = modelfw.load(model)
-    upd = updformat.Upd(open(real, "rb").read(), fw)
+    update = upd.Upd(open(real, "rb").read(), fw.bare)
     at = fw.sections["main"] - 1
-    section = upd.sections[at]
+    section = update.sections[at]
     image = bytearray(main_decode.decode(section, fw.main_off, verify=False)[3])
     edit(image)
-    sections = list(upd.sections)
+    sections = list(update.sections)
     sections[at] = main_encode.encode(section, bytes(image), fw.main_off)
     manifest = b"" if fw.bare else b"".join(b"%d\r\n" % len(s) for s in sections)
-    return manifest + b"".join(sections) + upd.trailer
+    return manifest + b"".join(sections) + update.trailer
 
 
 def main_image(real, model):
     fw = modelfw.load(model)
-    section = updformat.Upd(open(real, "rb").read(), fw).sections[fw.sections["main"] - 1]
+    section = upd.Upd(open(real, "rb").read(), fw.bare).sections[fw.sections["main"] - 1]
     return main_decode.decode(section, fw.main_off, verify=False)[3]
 
 

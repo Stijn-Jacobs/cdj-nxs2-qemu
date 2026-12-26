@@ -8,13 +8,13 @@ tempo the deck is actually playing (track BPM scaled by the pitch).
 
 | | |
 |---|---|
-| knob | `CDJ_MAIN_USBMIDI` |
+| knobs | `CDJ_MAIN_USBMIDI`, `CDJ_MAIN_USBMIDITICK` |
 | on / off | `1` / `0` |
 | default | off |
 
 **Turning it on.** `./setup.sh` asks about it in step 7 and saves the answer to
 `cdj.conf`; `./setup.sh --reconfigure` asks again. For one run,
-`CDJ_MAIN_USBMIDI=1 ./start.sh`.
+`CDJ_MAIN_USBMIDI=1 CDJ_MAIN_USBMIDITICK=1 ./start.sh`.
 
 **What it changes.** Two MAIN patches. One sits in the firmware's 1 ms timer
 interrupt: every millisecond it reads the deck's status record (play flag, BPM,
@@ -28,8 +28,8 @@ doing; the first clock goes out with Start or Continue. The deck only arms its
 MIDI task in PC control mode, so once the host has configured the rear port the
 patch posts the task's own "configured" event to the MIDI interface (and only
 to that one, which leaves audio and the other classes alone), once per
-connection. The knob selects both patches (`usbmidi` and `usbmiditick` in
-`cdj2000nxs2/patch.py`); `python mods/patch_update.py C2KNXS2.UPD out.UPD
+connection. The two patches go together (`usbmidi` and `usbmiditick` in
+`cdj2000nxs2/patch.py`); `python modtools/patch_update.py C2KNXS2.UPD out.UPD
 usb_midi` writes both into a real update (firmware 1.87).
 
 Not tried on a real deck.

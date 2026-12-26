@@ -22,8 +22,6 @@ MODS = {
         # The firmware the site and every import were checked against;
         # patch_update.py refuses any other version without --force-version.
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         # (stock address, Anchor or FreeEnd) for each firmware address the
         # routine loads: the routine is written against 1.87's addresses and
         # the patcher rewrites each word to where the Anchor finds it.

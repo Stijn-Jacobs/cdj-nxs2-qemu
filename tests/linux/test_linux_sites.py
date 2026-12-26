@@ -2,7 +2,7 @@
 """The patch rows of the Linux players (linux/sites.py): each row's site is
 found by the code around it in the player's ELF file, exactly once, and goes
 into the guest's table as an address and the words the stand-in checks; the
-matcher it shares with the SH-4 mods (sigpatch.masked_hits); and the rows of
+matcher it shares with the SH-4 mods (sigfind.masked_hits); and the rows of
 the family and mod tables themselves."""
 import glob
 import io
@@ -18,7 +18,7 @@ if EMU not in sys.path:
 
 from linux import cpio, image, sites  # noqa: E402
 
-sigpatch = sites.sigpatch
+sigfind = sites.sigfind
 
 BASE = 0x400000
 
@@ -53,17 +53,17 @@ def row(args, name="test"):
 def test_masked_hits_match_only_the_masked_bits_at_the_step():
     data = bytes([0, 0x12, 0x34, 0x56, 0, 0x12, 0x99, 0x56])
     want, mask = bytes([0x12, 0x30, 0x56]), bytes([0xFF, 0xF0, 0xFF])
-    assert sigpatch.masked_hits(data, want, mask) == [1]
-    assert sigpatch.masked_hits(data, want, bytes([0xFF, 0, 0xFF])) == [1, 5]
-    assert sigpatch.masked_hits(data, want, bytes([0xFF, 0, 0xFF]), step=2) == []
-    assert sigpatch.masked_hits(data, want, bytes([0xFF, 0, 0xFF]), lo=1, step=4) == [1, 5]
-    assert sigpatch.masked_hits(data, want, bytes([0xFF, 0, 0xFF]), hi=7) == [1]
+    assert sigfind.masked_hits(data, want, mask) == [1]
+    assert sigfind.masked_hits(data, want, bytes([0xFF, 0, 0xFF])) == [1, 5]
+    assert sigfind.masked_hits(data, want, bytes([0xFF, 0, 0xFF]), step=2) == []
+    assert sigfind.masked_hits(data, want, bytes([0xFF, 0, 0xFF]), lo=1, step=4) == [1, 5]
+    assert sigfind.masked_hits(data, want, bytes([0xFF, 0, 0xFF]), hi=7) == [1]
     with pytest.raises(SystemExit):
-        sigpatch.masked_hits(data, want, bytes(3))
+        sigfind.masked_hits(data, want, bytes(3))
 
 
 def test_a_signature_is_words_with_digit_wildcards_and_gaps():
-    want, mask = sigpatch.word_signature("9???00?1,*2,d65f03c0")
+    want, mask = sigfind.word_signature("9???00?1,*2,d65f03c0")
     assert want == words(0x90000001, 0, 0, 0xd65f03c0)
     assert mask == words(0xF000FF0F, 0, 0, 0xFFFFFFFF)
 
@@ -160,7 +160,7 @@ def patch_rows():
 
 @pytest.mark.parametrize("table,name,args", patch_rows())
 def test_every_patch_row_names_its_site_by_code_that_holds_its_branches(table, name, args):
-    want, mask = sigpatch.word_signature(args["sig"])
+    want, mask = sigfind.word_signature(args["sig"])
     at = int(args["off"], 0)
     run = args["new"].split(",")
     assert "at" not in args and at % 4 == 0 and at + 4 * len(run) <= len(want), (table, name)

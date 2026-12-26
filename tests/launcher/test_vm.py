@@ -131,7 +131,7 @@ def test_the_deck_mcus_run_unless_turned_off_or_a_part_is_missing(monkeypatch, t
         (tmp_path / "DECK.mot.gz").write_bytes(b"")
         (tmp_path / "MIXER.mot.gz").write_bytes(b"")
     m = types.SimpleNamespace(mcus=MCU_ROWS, extract="extract/xdjaz")
-    vm_args, mcus = vm.mcu_links(None, m, "qemu", env)
+    vm_args, mcus = vm.mcu_links(types.SimpleNamespace(packaged=False), m, "qemu", env)
     assert [name for name, _argv in mcus] == runs
     assert [a.split("name=")[1] for a in vm_args if a.startswith("virtserialport")] == runs
     out = capsys.readouterr()
@@ -292,7 +292,7 @@ def test_a_deck_without_its_controls_program_goes_to_the_stand_in_whole(tmp_path
 def test_a_start_with_the_deck_mcus_uses_no_saved_point(monkeypatch, capsys, name, point):
     m = types.SimpleNamespace(id="xdjaz", extract="extract/xdjaz", mcus=MCU_ROWS, deck_panel=None)
     env = {"SNAPSHOT": "idle"}
-    monkeypatch.setattr(vm, "Layout", lambda: None)
+    monkeypatch.setattr(vm, "Layout", lambda: types.SimpleNamespace(packaged=False))
     monkeypatch.setattr(vm, "command", lambda *a: (["qemu"], env))
     monkeypatch.setattr(vm, "mcu_links", lambda *a: ([], [(name, ["qemu"])]))
     assert vm.start(m, env, True) == 0
@@ -305,7 +305,7 @@ def test_a_start_with_jog_cpus_that_only_draw_keeps_its_saved_point(monkeypatch,
     rows = mcu_chips.parse_rows("cdj.deck1 images/LCD_RT.bin imxrt1050 lpspi3 deck=1 screen display")
     m = types.SimpleNamespace(id="xdjrx3", extract="extract/xdjrx3", mcus=rows, deck_panel=None)
     env = {"SNAPSHOT": "idle"}
-    monkeypatch.setattr(vm, "Layout", lambda: None)
+    monkeypatch.setattr(vm, "Layout", lambda: types.SimpleNamespace(packaged=False))
     monkeypatch.setattr(vm, "command", lambda *a: (["qemu"], env))
     monkeypatch.setattr(vm, "mcu_links", lambda *a: ([], [("cdj.deck1", ["qemu"])]))
     assert vm.start(m, env, True) == 0
@@ -331,6 +331,20 @@ def test_only_a_qemu_that_fails_is_said_to_have_stopped_by_itself(monkeypatch, t
     assert vm.start(m, {}, False) == 0
     out = capsys.readouterr()
     assert ("stopped by itself" in out.out + out.err) == bool(says) and says in out.out + out.err
+
+
+def test_a_started_player_gives_its_console_to_the_launcher(monkeypatch, tmp_path):
+    """Not to a file of QEMU's own, whose writes hold the player up on a busy disk."""
+    said = ("import socket, sys; kind, host, port = sys.argv[-1].split(':'); assert kind == 'tcp'; "
+            "socket.create_connection((host, int(port))).sendall(b'booted')")
+    env = dict(os.environ, CDJ_VM_PANEL_PORT="1", CDJ_VM_QMP_PORT="2")
+    env.pop("SNAPSHOT", None)
+    monkeypatch.setattr(vm, "Layout", lambda: types.SimpleNamespace(logs=str(tmp_path), tmp=str(tmp_path)))
+    monkeypatch.setattr(vm, "command", lambda *a: ([sys.executable, "-c", said, "-serial", "file:"], env))
+    monkeypatch.setattr(vm, "prepare", lambda *a: None)
+    monkeypatch.setattr(vm, "raise_priority", lambda *a: None)
+    vm.start(types.SimpleNamespace(id="xdjaz", title="XDJ-AZ", mcus=(), deck_panel=None), {}, False)
+    assert (tmp_path / "xdjaz.log").read_bytes() == b"booted"
 
 
 def test_the_mods_knobs_go_on_the_kernel_command_line(monkeypatch, tmp_path):
@@ -719,13 +733,13 @@ def test_a_linux_players_start_checks_the_programs_it_runs(tmp_path):
     # Without a runner the stand-in mixes, whatever CDJ_MIXER_DSP says.
     env["CDJ_MIXER_DSP"] = "1"
     assert vm.build_phases(xz, env) == ["vm"]
-    (tmp_path / "c6747run").write_text("")
+    (tmp_path / ("c6747run" + host.exe_suffix())).write_text("")
     assert vm.build_phases(xz, env) == ["display", "runner", "vm"]
     assert vm.build_phases(model.load("xdjaz"), env) == ["runner", "vm"]
     # The OPUS-QUAD's mixer MCU runs without the DSP's program too.
     assert vm.build_phases(model.load("opusquad"), env) == ["runner", "vm"]
     assert vm.build_phases(model.load("opusquad"), dict(env, CDJ_MIXER_DSP="0")) == ["vm"]
-    named = dict(env, CDJ_MIXER_DSP_RUNNER=str(tmp_path / "c6747run"), VM_QEMU="/x/qemu")
+    named = dict(env, CDJ_MIXER_DSP_RUNNER=str(tmp_path / ("c6747run" + host.exe_suffix())), VM_QEMU="/x/qemu")
     assert vm.build_phases(xz, named) == ["display"]
 
 

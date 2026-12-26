@@ -3,7 +3,8 @@
 one on the hot cue set that note the pad's slot, and a hook on the Player's pad
 pass that makes that hot cue the main cue with the firmware's own cue copy."""
 from players.cdj2000nxs2.firmware import CUE_ARG, HOT_CUE_SET, PAD_MODES, PLAYER_STATE, RECALL_ENTRY
-from sigpatch import Anchor, FreeEnd, Mod
+from sigfind import Anchor, FreeEnd
+from sigpatch import Mod
 
 # The end of the hot cue set 0x08435A34, from the loads of the save list and of
 # the slot (r14) to the shift before the last call: straight-line code with no
@@ -47,8 +48,6 @@ MODS = {
         what='Smart Cue: the hot cue called or set becomes the cue point',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(NOTED, CUE_SLOTS, CURRENT_SLOT, COMMAND_BUSY, PLATTER_HELD, PLAYER_STATE, JOG_MODE,
                  CUE_WAIT, CUE_ARG, CUE_COPY),
         hook=True,
@@ -58,8 +57,6 @@ MODS = {
         what='Smart Cue: a hot cue called',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(NOTED,),
         hook=True,
         **RECALL_ENTRY,
@@ -68,8 +65,6 @@ MODS = {
         what='Smart Cue: a hot cue set',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(NOTED,),
         hook=True,
         **SET_DONE,

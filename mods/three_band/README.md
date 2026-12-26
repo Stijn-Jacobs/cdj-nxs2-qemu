@@ -35,7 +35,7 @@ environment.
   bands, and everything else exactly the stock way. The waveform therefore
   falls back to stock per track, with no state to reset.
 
-It is a real code patch: `python mods/patch_update.py C2KNXS2.UPD out.UPD
+It is a real code patch: `python modtools/patch_update.py C2KNXS2.UPD out.UPD
 three_band` writes all six into a real update. The display patches are verified against display firmware 1.81, the MAIN patches against
 1.87.
 

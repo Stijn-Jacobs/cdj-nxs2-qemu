@@ -40,7 +40,9 @@ import deckshell
 import livemem
 import modelfw
 import patch_update
+import routines
 import validate
+from firmware.formats import upd
 from launcher import layout, mods as mod_rows
 
 WAYS = {
@@ -83,12 +85,10 @@ def main_image(path, model):
     fw = modelfw.load(model)
     with open(path, 'rb') as f:
         data = f.read()
-    sizes, at = modelfw.parse_manifest(data)
-    k = fw.sections['main'] - 1
-    if k >= len(sizes):
+    section = upd.section(data, fw.sections['main'])
+    if section is None:
         raise SystemExit('install_mod: %s is not an update of the %s' % (path, model))
-    at += sum(sizes[:k])
-    label, _, _, image = patch_update.TARGETS['main'][0](data[at:at + sizes[k]], fw)
+    label, _, _, image = patch_update.TARGETS['main'][0](section, fw)
     return bytes(image), patch_update.section_version(label)
 
 
@@ -103,7 +103,7 @@ def installed_image(model):
 
 
 def in_memory(a, rows, say=print):
-    names = [n for row in rows for n in patch_update.conf_rows()[row.key]]
+    names = [n for row in rows for n in routines.by_row()[row.key]]
     if a.emulator and not a.firmware:
         image, version = installed_image(a.model)
     else:
@@ -156,7 +156,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     known = patch_update.registry(a.model)
-    names = patch_update.conf_rows()
+    names = routines.by_row()
     offered = {r.key: r for r in mod_rows.load(layout.Layout(), a.model) if any(n in known for n in names[r.key])}
     if a.list:
         for key, row in offered.items():

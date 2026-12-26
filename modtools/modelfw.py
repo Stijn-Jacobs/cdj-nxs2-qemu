@@ -2,21 +2,17 @@
 """What the mod tools need to know about one model's firmware, read from its
 profile (models/<id>.conf): which sections of its update hold the images a mod
 can patch, and where the packed MAIN application starts in the update's
-address space; and which routines the mod folders declare for it.
+address space.
 """
 import collections
-import functools
-import glob
 import importlib
-import importlib.util
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
 from firmware import containers
-from firmware.formats import upd
-import sigpatch
+import sigfind
 from launcher import model as cdj_model
 
 DEFAULT_MODEL = cdj_model.DEFAULT
@@ -31,9 +27,6 @@ def update_window_end(model):
     for a fixed count, and the count is a "mov #n" in front of the table
     pointer. The sectors are 64 KiB, except 128 KiB on the XDJ-1000 and MK2."""
     return cdj_model.load(model).update_window_end
-
-
-parse_manifest = upd.manifest
 
 
 Firmware = collections.namedtuple('Firmware', 'sections main_off bare container', defaults=(False, ''))
@@ -55,12 +48,12 @@ def main_base(model):
 
 
 def main_profile(model, cave=None, room=(None, None)):
-    """The shape of the unpacked MAIN image of `model` (sigpatch.ImageProfile),
+    """The shape of the unpacked MAIN image of `model` (sigfind.ImageProfile),
     from its profile: where it is loaded and its byte order. `cave` is the
     room a player's image offers a mod beyond its erased runs; `room` is the
     part of its erased run routines go in (start, end), where the whole run
     starts too close behind data to be told from its literals."""
-    return sigpatch.ImageProfile(flash_base=main_base(model), loadtab_off=0, loadtab_n=0, ram_base=room[0],
+    return sigfind.ImageProfile(flash_base=main_base(model), loadtab_off=0, loadtab_n=0, ram_base=room[0],
                                  ram_end=room[1], byteorder='>' if cdj_model.load(model).main_is_eb else '<',
                                  cave=cave)
 
@@ -113,41 +106,9 @@ def player(model):
 
 
 def dsp_profile(model):
-    """Where MAIN of `model` carries its DSP program (dsppatch.DspProfile), or
+    """Where MAIN of `model` carries its DSP program (dspfind.DspProfile), or
     None for a player this is not known for."""
     try:
         return getattr(player(model), 'DSP_PROFILE', None)
     except ModuleNotFoundError:
         return None
-
-
-@functools.lru_cache(maxsize=None)
-def mod_patch(mod, model):
-    """The routines `mod` patches into `model`: mods/<mod>/<model>/patch.py."""
-    path = os.path.join(HERE, mod, model, 'patch.py')
-    spec = importlib.util.spec_from_file_location('%s_%s_patch' % (mod, model), path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def declared_mods(target):
-    """{model: {routine name: Mod}} of every routine a mod folder declares for
-    `target` ('main' or 'gui')."""
-    found = {}
-    for path in sorted(glob.glob(os.path.join(HERE, '*', '*', 'patch.py'))):
-        folder = os.path.dirname(path)
-        mod, model = os.path.basename(os.path.dirname(folder)), os.path.basename(folder)
-        routines = found.setdefault(model, {})
-        for name, routine in mod_patch(mod, model).MODS.items():
-            if routine.target != target:
-                continue
-            if name in routines:
-                raise SystemExit('%s: routine %s is declared by two mods' % (model, name))
-            routines[name] = routine
-    return {model: routines for model, routines in found.items() if routines}
-
-
-def routine_source(prefix, name, model):
-    """The assembly of one mod's routine for `model`: mods/<mod>/<model>/<prefix>_<name>.s."""
-    return glob.glob(os.path.join(HERE, '*', model, '%s_%s.s' % (prefix, name)))[0]

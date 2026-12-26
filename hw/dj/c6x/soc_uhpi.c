@@ -1,13 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "soc_uhpi.h"
+#include "host_sock.h"
 
 #include <inttypes.h>
-#include <poll.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 #define HPIC_HWOB   (1u << 0)
 #define HPIC_DSPINT (1u << 1)
@@ -81,7 +79,7 @@ void uhpi_close(uhpi *h)
     if (h->log)
         fclose(h->log);
     if (h->fd >= 0)
-        close(h->fd);
+        sock_close(h->fd);
     for (unsigned i = 0; i < 64; i++)
         free(h->seen[i]);
     free(h->in);
@@ -90,7 +88,7 @@ void uhpi_close(uhpi *h)
 
 static void send_bytes(uhpi *h, const uint8_t *rec)
 {
-    if (h->fd >= 0 && write(h->fd, rec, 4) != 4)
+    if (h->fd >= 0 && sock_send(h->fd, rec, 4) != 4)
         shutdown(h->fd, SHUT_RDWR);
 }
 
@@ -119,7 +117,7 @@ static void offer_readahead(uhpi *h, uint8_t tag)
         *p++ = 'A'; *p++ = tag; *p++ = first; *p++ = first >> 8;
         *p++ = 'A'; *p++ = tag; *p++ = second; *p++ = second >> 8;
     }
-    if (write(h->fd, buf, p - buf) != p - buf)
+    if (sock_send(h->fd, buf, p - buf) != p - buf)
         shutdown(h->fd, SHUT_RDWR);
     h->ra_tag = tag;
     h->ra_next = word + 4;
@@ -316,7 +314,7 @@ int uhpi_serve(uhpi *h, int timeout_ms)
 
     if (poll(&pfd, 1, timeout_ms) <= 0)
         return 0;
-    n = read(h->fd, h->in + h->nin, IN_SIZE - h->nin);
+    n = sock_recv(h->fd, h->in + h->nin, IN_SIZE - h->nin);
     if (n <= 0)
         return -1;
     if (h->ops.arrived)

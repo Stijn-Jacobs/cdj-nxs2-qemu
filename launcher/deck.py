@@ -94,8 +94,8 @@ def main_qemu(lay, env, m):
 
 
 def missing_images(lay, m):
-    folder = model.extract_dir(lay, m)
-    return [m.extract + "/" + n for n in m.images if not os.path.isfile(os.path.join(folder, n))]
+    folder, shown = model.extract_dir(lay, m), model.shown_dir(lay, m)
+    return [shown + "/" + n for n in m.images if not os.path.isfile(os.path.join(folder, n))]
 
 
 def dsp_env(lay, m, env, found=None):
@@ -154,7 +154,7 @@ def _selected_mods(lay, m, env):
 
 
 def _patch_main(lay, m, args):
-    subprocess.run(host.python_argv() + [os.path.join(lay.emu, "mods", "patch_main.py"), "--model", m.id] + args,
+    subprocess.run(host.python_argv() + [os.path.join(lay.emu, "modtools", "patch_main.py"), "--model", m.id] + args,
                    check=True)
 
 

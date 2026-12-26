@@ -66,9 +66,9 @@ def test_pack_tree_is_not_larger_than_greedy_on_text():
 def _fake_base():
     """A made-up base: recovery image at 0x20000 in the same format, label
     at 0x60000. No firmware bytes."""
-    from main_encode import encode_image
+    from firmware.formats.packed import pack
     base = bytearray(b"\xA5" * flat_update.PACKED_OFF)
-    rec = encode_image(b"recovery " * 50, ">")
+    rec = pack(b"recovery " * 50, ">")
     base[0x20000:0x20000 + len(rec)] = rec
     base[0x60000:0x60020] = b"CDJ-850 MAIN".ljust(16, b"\0") + b"1.13".ljust(16, b"\0")
     return bytes(base)
@@ -159,7 +159,7 @@ def test_stock_repack_is_byte_identical():
 @stock
 def test_patch_update_bumps_the_version_and_changes_nothing_else(tmp_path):
     out = tmp_path / "C850MAIN.UPD"
-    r = run_script("mods/patch_update.py", "--model", "cdj850", "--version", "1.14", os.path.abspath(C850), out)
+    r = run_script("modtools/patch_update.py", "--model", "cdj850", "--version", "1.14", os.path.abspath(C850), out)
     assert r.returncode == 0, r.stdout + r.stderr
     upd, new = open(C850, "rb").read(), out.read_bytes()
     assert flat_update.version(new) == "1.14"

@@ -63,3 +63,10 @@ def test_snapshot_key_follows_the_mods_and_their_source(tmp_path):
     mod.write_text("v2")
     assert root(["wave3"]) != before
     assert root([]) == root([])
+
+
+def test_a_mac_window_is_cocoa_whatever_is_asked_for(monkeypatch):
+    from launcher import boot_deck, host
+    monkeypatch.setattr(host, "kind", lambda: host.MACOS)
+    monkeypatch.setattr(boot_deck, "_launchctl_manager", lambda: "Aqua")
+    assert {boot_deck.window_display(d, "t", []) for d in ("gtk", "sdl", "cocoa")} == {"cocoa,show-cursor=on"}

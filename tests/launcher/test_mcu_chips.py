@@ -50,7 +50,7 @@ def _built(monkeypatch, tmp_path, m, env):
     return {"vm_args": vm_args, "mcus": [[name, argv] for name, argv in mcus], "controls": controls, "screens": screens}
 
 
-@pytest.mark.parametrize("player", ["xdjaz", "xdjrx3", "xdjxz"])
+@pytest.mark.parametrize("player", ["opusquad", "xdjaz", "xdjrx3", "xdjxz"])
 @pytest.mark.parametrize("mixer", [False, True])
 def test_a_players_mcu_commands_are_what_its_profile_alone_builds(monkeypatch, tmp_path, player, mixer):
     runner = tmp_path / "c6747run.exe"
@@ -68,6 +68,27 @@ def test_the_opusquads_deck_mcus_show_their_lcds_in_the_app(monkeypatch, tmp_pat
     assert built["screens"] == ["--jog-screen", "1=%d" % ports[0], "--jog-screen", "2=%d" % ports[1]]
     shown = {name: argv[argv.index("-display") + 1] for name, argv in built["mcus"] if name.startswith("cdj.deck")}
     assert shown == {"cdj.deck%d" % n: "vnc=127.0.0.1:%d" % (port - 5900) for n, port in zip((1, 2), ports)}
+
+
+@pytest.mark.parametrize("windows,want", [(True, "/c/qemu-build-mingw-eb/qemu-system-sh4eb.exe"),
+                                          (False, "/home/dj/qemu-build-eb/qemu-system-sh4eb")])
+def test_a_chip_with_its_own_qemu_is_looked_for_where_build_sh_puts_it(monkeypatch, windows, want):
+    chip = types.SimpleNamespace(qemu=("qemu-system-sh4eb", "QEMU_EB_BUILD", "qemu-build-eb", "display"))
+    monkeypatch.setattr(vm.host, "is_windows", lambda: windows)
+    monkeypatch.setattr(vm.host, "exe_suffix", lambda: ".exe" if windows else "")
+    monkeypatch.setattr(vm.host, "home", lambda: "/home/dj")
+    monkeypatch.setattr(vm.host, "native", lambda path: path)
+    assert vm.mcu_qemu(None, chip, "qemu", {}).replace("\\", "/") == want
+
+
+@pytest.mark.parametrize("windows,want", [(True, "/c/qemu-build-mingw-vm"), (False, "/home/dj/qemu-build-vm")])
+def test_the_vms_qemu_is_looked_for_where_build_sh_puts_it(monkeypatch, windows, want):
+    monkeypatch.setattr(vm.host, "is_windows", lambda: windows)
+    monkeypatch.setattr(vm.host, "home", lambda: "/home/dj")
+    monkeypatch.setattr(vm.host, "native", lambda path: path)
+    assert vm.build_tree({}).replace("\\", "/") == want
+    assert vm.build_tree({"QEMU_BUILD": "/b/tree"}) == "/b/tree-vm"
+    assert vm.build_tree({"QEMU_VM_BUILD": "/b/vm"}) == "/b/vm"
 
 
 def _ports(vm_args):
@@ -102,6 +123,40 @@ def test_the_opusquads_mixer_mcu_follows_the_deck_mcus_and_takes_the_dsp_when_as
     built = _built(monkeypatch, tmp_path, model.load("opusquad"), env)
     assert _ports(built["vm_args"]) == ports
     assert ("mixer-dsp" in dict(built["mcus"])) == ("cdj.audio" in ports)
+
+
+# Where each mixer DSP program sends a deck's receive slot in its master lane, measured with a tone in that slot alone.
+CROSSED = {"1.%d.%d" % (pair, side): "1.6.%d" % (1 - side) for pair in range(4) for side in range(2)}
+MASTER_SLOT = {
+    "xdjaz": CROSSED,
+    "opusquad": CROSSED,
+    "xdjxz": {"0.5.1": "0.11.0", "0.5.0": "0.11.1", "0.1.1": "0.11.0", "0.1.0": "0.11.1",
+              "0.8.0": "0.11.0", "0.8.1": "0.11.1", "0.4.0": "0.11.0", "0.4.1": "0.11.1"},
+}
+
+
+@pytest.mark.parametrize("player", sorted(MASTER_SLOT))
+def test_a_decks_left_comes_back_as_the_left_of_the_mixers_master(player):
+    row = next(row for row in model.load(player).mcus if mixer_dsp.mark(row, "dsp"))
+    # Without pcmin= the runner takes its own lanes.
+    lanes = (mixer_dsp.mark(row, "pcmin") or "1.0.0,1.0.1,1.1.0,1.1.1,1.2.0,1.2.1,1.3.0,1.3.1").split(",")
+    assert set(lanes) == set(MASTER_SLOT[player])
+    left, right = mixer_dsp.mark(row, "pcmout").split(",")
+    assert [MASTER_SLOT[player][lane] for lane in lanes] == [left, right] * 4
+
+
+def test_the_opusquads_dsp_is_unmuted_by_the_pin_its_row_holds_high(monkeypatch, tmp_path):
+    runner = tmp_path / "c6747run.exe"
+    runner.write_bytes(b"")
+    built = _built(monkeypatch, tmp_path, model.load("opusquad"),
+                   {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": str(runner)})
+    argv = dict(built["mcus"])["mixer-dsp"]
+    assert argv[argv.index("-gpiohigh") + 1] == "0.9"
+    assert argv[argv.index("-pcmout") + 1] == "1.6.1,1.6.0"
+    row = mcu_chips.parse_row("cdj.mixer M.bin imxrt1060 lpspi3 dsp=spi:lpspi4 ready=gpio2.5 panel=lpspi1 "
+                              "request=gpio2.3 push=gpio2.0 matrix=3.2.4.3.1 dsphigh=gpio0.9")
+    with pytest.raises(mcu_chips.ChipError, match="dsphigh=gpio0.9 is not a list of bank.bit pins"):
+        mixer_dsp.wiring(row, "opusquad")
 
 
 def test_the_xdjaz_mixer_chain_is_wired_by_its_row_marks(monkeypatch, tmp_path):
@@ -242,7 +297,7 @@ def _xz(monkeypatch, tmp_path, env, has_machine=lambda qemu, env, chip: True):
     runner = tmp_path / "c6747run.exe"
     runner.write_bytes(b"")
     env = {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": str(runner), "QEMU_EB_BUILD": "/eb", **env}
-    return vm.mcu_links(None, model.load("xdjxz"), "qemu", env)
+    return vm.mcu_links(types.SimpleNamespace(packaged=False), model.load("xdjxz"), "qemu", env)
 
 
 def test_the_xdjxz_models_mixer_dsp_takes_the_stand_ins_eight_sample_frames():

@@ -14,7 +14,7 @@ TESTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TESTS)
 
 for sub in ("midi", "scripts/run", "scripts/net", "scripts/firmware", "scripts/media",
-            "scripts/dev/debug", "scripts/dev/debug/cdj850", "mods"):
+            "scripts/dev/debug", "scripts/dev/debug/cdj850", "modtools"):
     path = os.path.join(ROOT, *sub.split("/"))
     if path not in sys.path:
         sys.path.insert(0, path)
@@ -27,7 +27,14 @@ for folder in [TESTS] + [os.path.join(TESTS, d) for d in sorted(os.listdir(TESTS
 if ROOT not in sys.path:
     sys.path.append(ROOT)
 
+from fence import Fence, empty_home, fenced  # noqa: E402, F401
+
 XDJ700_UPD = os.path.join(ROOT, "..", "fw", "crossmodel", "XDJ700_v115", "XDJ700.UPD")
+
+
+def pytest_configure(config):
+    config.fence = Fence()
+    sys.addaudithook(config.fence.watch)
 
 
 @pytest.fixture
@@ -80,6 +87,6 @@ def xdj700_track_filter(built_once):
     from helpers import run_script
 
     def make(out):
-        r = run_script("mods/patch_update.py", "--model", "xdj700", XDJ700_UPD, out, "track_filter")
+        r = run_script("modtools/patch_update.py", "--model", "xdj700", XDJ700_UPD, out, "track_filter")
         assert r.returncode == 0, r.stdout[-2000:] + r.stderr
     return built_once("xdj700-track_filter.UPD", make)

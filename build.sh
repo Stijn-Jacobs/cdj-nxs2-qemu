@@ -26,9 +26,8 @@
 #                    changed since it was built. Not part of all
 #           m68k     qemu-system-m68k with the boards whose profiles set
 #                    MODEL_MAIN_ARCH=m68k (the CDJ-400). Not part of all
-#           runner   c6747run, which runs a mixer's DSP program
-#                    (CDJ_MIXER_DSP=1), beside libc66x.so. Not on Windows, not
-#                    part of all
+#           runner   c6747run, which runs a mixer's DSP program, beside
+#                    libc66x.so. Not part of all
 #   exit:   3 when a build tool is not installed (what to install is printed)
 #   env:    QEMU_BUILD / QEMU_EB_BUILD   build trees. Windows default
 #                                        /c/qemu-build-mingw[-eb]: they must be on

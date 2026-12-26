@@ -16,7 +16,7 @@ import time
 
 from . import host
 from .console import Console
-from .layout import Layout
+from .layout import Layout, commands
 
 SCRIPTS = ("live", "live_linked", "rig", "play_real_dsp", "instrumented_batch", "boot_decks",
            "boot_deck", "warm_jit", "dsp_build", "probe", "mod_gate", "release_check")
@@ -56,7 +56,7 @@ def unset(env, *names):
 
 
 def say(*a):
-    print(*a, flush=True)
+    print(*(commands(str(s)) for s in a), flush=True)
 
 
 def warn_banner(*lines):
@@ -70,7 +70,7 @@ def warn_banner(*lines):
 
 
 def err(*a):
-    print(*a, file=sys.stderr, flush=True)
+    print(*(commands(str(s)) for s in a), file=sys.stderr, flush=True)
 
 
 def script_argv(name, args):

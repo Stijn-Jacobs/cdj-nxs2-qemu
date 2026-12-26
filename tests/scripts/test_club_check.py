@@ -63,8 +63,8 @@ def test_probe_status_follows_the_probe_not_the_field_map():
     assert club_check.probe_status("cdj2000nxs2")[0] is True and club_check.reads_fields("cdj2000nxs2")
     assert club_check.probe_status("cdj2000nxs")[0] is True
     # a deck the probe drives with no field map is checked, for loading, playing and the clock
-    ok, why, m = club_check.probe_status("xdjrx3")
-    assert ok and m.title == "XDJ-RX3" and not club_check.reads_fields("xdjrx3")
+    ok, why, m = club_check.probe_status("xdjrx2")
+    assert ok and m.title == "XDJ-RX2" and not club_check.reads_fields("xdjrx2")
     ok, why, _ = club_check.probe_status("djs1000")      # a sampler, which loads no tracks
     assert not ok and "plays samples" in why
     ok, why, _ = club_check.probe_status("cdj800mk2")       # the probe cannot tell when it has loaded
@@ -72,9 +72,9 @@ def test_probe_status_follows_the_probe_not_the_field_map():
 
 
 def test_player_without_field_map_says_what_is_not_read():
-    rig = club_check.load_rig(players=["xdjrx3"])
-    report = dict(club_check.read_reports([fix("intact")])["cdj2000nxs2"], model="xdjrx3")
-    p = club_check.check(rig, {"xdjrx3": report})["players"][0]
+    rig = club_check.load_rig(players=["xdjrx2"])
+    report = dict(club_check.read_reports([fix("intact")])["cdj2000nxs2"], model="xdjrx2")
+    p = club_check.check(rig, {"xdjrx2": report})["players"][0]
     assert p["status"] == "checked" and "not read" in p["notes"][0]
 
 
@@ -263,6 +263,16 @@ def test_blue_only_player_is_not_warned_for_blue():
     assert [f["level"] for f in club_check.wave_findings(s, "cdj2000nxs2")] == ["warn"]
 
 
+@pytest.mark.parametrize("model, detail", [("opusquad", "blue"), ("xdjaz", "colour"), ("xdjrx3", None)])
+def test_either_colour_is_right_where_it_is_a_setting(model, detail):
+    s = {"wave_present": True, "wave_detail": detail, "wave_overview": "blue", "wave_overview_fills": False}
+    (f,) = club_check.wave_findings(s, model)
+    assert f["level"] == "ok" and "setting of this player" in f["text"]
+    # ... and a missing one is still named
+    (f,) = club_check.wave_findings(dict(s, wave_overview="none"), model)
+    assert f["code"] == "wave_none_overview"
+
+
 def test_a_text_display_is_not_warned_for_a_missing_waveform():
     s = {"wave_present": False, "wave_detail": None, "wave_overview": None}
     assert [f["level"] for f in club_check.wave_findings(s, "cdj350")] == ["info"]
@@ -397,11 +407,11 @@ def test_rows_with_the_same_title_pair_row_for_row():
 
 
 def test_player_without_title_compares_row_for_row_and_says_so():
-    rig = club_check.load_rig(players=["xdjrx3"])
+    rig = club_check.load_rig(players=["xdjrx2"])
     plain = {k: v for k, v in report_of("intact")["summary"].items() if k not in ("title", "key", "bpm")}
-    mine = dict(report_of("intact"), model="xdjrx3", summary=dict(plain, played=False))
-    ref = dict(report_of("intact"), model="xdjrx3", summary=plain)
-    p = club_check.check(rig, {"xdjrx3": mine}, reference={"xdjrx3": ref})["players"][0]
+    mine = dict(report_of("intact"), model="xdjrx2", summary=dict(plain, played=False))
+    ref = dict(report_of("intact"), model="xdjrx2", summary=plain)
+    p = club_check.check(rig, {"xdjrx2": mine}, reference={"xdjrx2": ref})["players"][0]
     assert any("row for row" in n for n in p["notes"])
     assert "differs_played" in codes(p["tracks"][0])
 

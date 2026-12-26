@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The update container of the players whose update is the flash image itself:
 the CDJ-850's C850MAIN.UPD and the CDJ-350's C350MAIN.UPD. The mod tools read
-and write it through mods/modelfw.container() (MODEL_CONTAINER=flat_update).
+and write it through modtools/modelfw.container() (MODEL_CONTAINER=flat_update).
 The player is the one whose profile title is the file's label; its stock boot
 region is the one MODEL_BOOT_SHA256 pins.
 
@@ -20,7 +20,7 @@ has the flash layout and the bootloader's addresses):
 * The bootloader's second stage (flash 0x10000, run at 0x0DDEFA20) reads a
   BE32 length at flash 0x60020, adds up the bytes 0x60020..0x60024+len and
   compares the low 16 bits with the BE16 that follows the stream: the packed
-  MAIN of main_encode.py in big-endian. On a match it LZSS-decodes exactly
+  MAIN of formats/packed.py in big-endian. On a match it LZSS-decodes exactly
   len stream bytes to 0x0C000000 and jumps there; on a mismatch it boots the
   recovery image at flash 0x20000 (same format), and hangs only if that is
   bad too.
@@ -30,15 +30,10 @@ bytes for the CDJ-850 v1.13. Encoding it with formats.lzss pack_tree, the
 reference encoder's own search, reproduces the shipped file byte for byte.
 """
 import hashlib
-import os
 import re
-import sys
 
-EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(EMU, "scripts", "firmware"))
-from firmware.formats.lzss import pack_tree     # noqa: E402
-from main_decode import decode_image            # noqa: E402
-from main_encode import encode_image            # noqa: E402
+from .formats import packed
+from .formats.lzss import pack_tree
 
 CONTAINER = "flat_update"    # MODEL_CONTAINER of the players that use this file
 LABEL_OFF = 0x60000          # b"CDJ-850 MAIN", NUL-padded to 16 bytes
@@ -70,14 +65,12 @@ def boot_is_stock(upd, m):
 
 def packed_problem(upd, off):
     """Why the packed image at `off` would not boot, or None."""
-    n = int.from_bytes(upd[off:off + 4], "big")
-    end = off + 4 + n
-    if end + 2 > len(upd):
-        return "stream length 0x%x at 0x%x runs past the file" % (n, off)
-    stored = int.from_bytes(upd[end:end + 2], "big")
-    calc = sum(upd[off:end]) & 0xFFFF
-    if stored != calc:
-        return "checksum 0x%04x stored, 0x%04x computed" % (stored, calc)
+    got = packed.fields(upd, off, ">")
+    if got is None:
+        return "the stream at 0x%x runs past the file" % off
+    _, stored, computed = got
+    if stored != computed:
+        return "checksum 0x%04x stored, 0x%04x computed" % (stored, computed)
     return None
 
 
@@ -117,7 +110,7 @@ def check(upd, image=None):
     return problems
 
 
-# The container interface of mods/modelfw.container(). The file is one
+# The container interface of modtools/modelfw.container(). The file is one
 # section, the whole flash image the updater programs.
 
 def label(section):
@@ -139,7 +132,7 @@ def identify(data, model_id):
 
 
 def decode(section):
-    return decode_image(section, PACKED_OFF, ">")[1]
+    return packed.unpack(section, PACKED_OFF, ">")[1]
 
 
 def encode(section, image):
@@ -151,11 +144,11 @@ def encode(section, image):
     if not boot_is_stock(section, m):
         raise ValueError("base boot region is not the shipped %s v%s one; the updater "
                          "reflashes it, refusing" % (m.title, m.fw_version))
-    packed = encode_image(bytes(image), ">", pack_tree)
-    if PACKED_OFF + len(packed) > MAIN_END:
+    main = packed.pack(bytes(image), ">", pack_tree)
+    if PACKED_OFF + len(main) > MAIN_END:
         raise ValueError("packed MAIN ends at 0x%x, past the MAIN region end 0x%x"
-                         % (PACKED_OFF + len(packed), MAIN_END))
-    out = section[:PACKED_OFF] + packed + bytes(PAD_LEN)
+                         % (PACKED_OFF + len(main), MAIN_END))
+    out = section[:PACKED_OFF] + main + bytes(PAD_LEN)
     problems = check(out, image)
     if problems:
         raise ValueError("self-check failed: " + "; ".join(problems))
@@ -173,7 +166,7 @@ def write_flash(flash, image, window_end):
 
 
 def check_section(i, stock_sec, out_sec, window_end, rep):
-    """mods/validate.py's checks of an output section: (output image, stock
+    """modtools/validate.py's checks of an output section: (output image, stock
     image), or None when the section does not decode."""
     name = "section %d (%s)" % (i + 1, label(out_sec))
     problems = check(out_sec)

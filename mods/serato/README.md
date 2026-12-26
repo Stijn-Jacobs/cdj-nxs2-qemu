@@ -174,7 +174,7 @@ the way Serato streams:
 The real 3000X's product id is one of `0x004E` to `0x0051` and is not in any
 firmware file; if you have read it off a deck, set `CDJ_3000X_PID`.
 
-**In the firmware.** `python mods/patch_update.py C2KNXS2.UPD out.UPD serato`
+**In the firmware.** `python modtools/patch_update.py C2KNXS2.UPD out.UPD serato`
 writes them into a real update (firmware 1.87). An image that already carries
 them is left as it is.
 

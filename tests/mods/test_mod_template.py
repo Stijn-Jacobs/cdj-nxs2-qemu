@@ -7,7 +7,6 @@ import glob
 import importlib.util
 import os
 import shutil
-import subprocess
 import sys
 from collections import namedtuple
 
@@ -19,14 +18,14 @@ EMU = path()
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-import modelfw  # noqa: E402
+import assemble  # noqa: E402
+import routines  # noqa: E402
 import sigpatch  # noqa: E402
 from launcher import mods  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 
 TEMPLATE = path("docs", "mod-template")
 MODEL = "cdj2000nxs2"
-AS = shutil.which("sh4-linux-gnu-as")
 
 
 def load_patch():
@@ -43,7 +42,7 @@ def load_patch():
 
 def test_nothing_loads_the_template_where_it_is():
     assert "mod-template" not in {m.key for m in mods.load(Layout())}
-    assert "example" not in modelfw.declared_mods("main").get(MODEL, {})
+    assert "example" not in routines.declared("main").get(MODEL, {})
     assert not glob.glob(os.path.join(EMU, "mods", "*", MODEL, "main_example.s"))
 
 
@@ -81,11 +80,8 @@ def test_the_committed_bin_is_rts_nop():
         assert f.read() == bytes.fromhex("0b000900")   # rts; nop, little-endian
 
 
-@pytest.mark.skipif(not AS, reason="no sh4-linux-gnu-as")
-def test_the_committed_bin_is_its_s_assembled(tmp_path):
-    obj, out = tmp_path / "ex.o", tmp_path / "ex.bin"
-    subprocess.run([AS, "--isa=sh4", "-little", "-o", str(obj),
-                    os.path.join(TEMPLATE, MODEL, "main_example.s")], check=True)
-    subprocess.run(["sh4-linux-gnu-objcopy", "-O", "binary", str(obj), str(out)], check=True)
-    with open(os.path.join(TEMPLATE, MODEL, "main_example.bin"), "rb") as f:
-        assert out.read_bytes() == f.read()
+@pytest.mark.skipif(not shutil.which(assemble.SH + "as"), reason="no sh4-linux-gnu-as")
+def test_the_committed_bin_is_its_s_assembled():
+    routine = os.path.join(TEMPLATE, MODEL, "main_example")
+    with open(routine + ".bin", "rb") as f:
+        assert assemble.sh(routine + ".s", "sh4a", "<") == f.read()

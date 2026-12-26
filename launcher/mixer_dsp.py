@@ -25,6 +25,8 @@ The row's marks wire the MCU's pins (mcu_chips.py names the pins of a chip):
   pcmin=<lanes> pcmout=<lanes>
                     the DSP's audio lanes (c6747run's -pcmin and -pcmout),
                     mcasp.serializer.slot each; without them its own default
+  dsphigh=<pins>    the DSP's GPIO inputs the board holds high, bank.bit each
+                    (c6747run's -gpiohigh)
 
 The MCU's own inputs the layout names (its converter channels, its encoder's
 timer) are pins of their own, which mixer_panel.py drives.
@@ -42,8 +44,8 @@ from collections import namedtuple
 from . import dsp_module, host
 from .chain import say
 from .host import pick_tcp_port
-from .mcu_chips import ChipError, mark, pin_ok
-from .mixer_panel import endpoints, inputs, layout
+from .mcu_chips import DSP_NUMBERS, ChipError, mark, pin_ok
+from .mixer_panel import endpoints, inputs, layout, layout_path
 
 # c6747run's options for each kind of DSP link: the option that takes the
 # port the MCU's end is on, the option for the line that says the DSP is
@@ -56,6 +58,7 @@ LINKS = {"spi": Link("-spilink", "-spiready", ("-spifree",), ""),
          "hpi": Link("-hpilink", "", (), "")}
 
 LANES = r"\d\.\d+\.\d+(,\d\.\d+\.\d+)*"
+DSP_PINS = r"\d\.\d+(,\d\.\d+)*"
 
 
 # What kind of pin of the chip each endpoint of a panel layout is, in the order
@@ -98,6 +101,8 @@ def wiring(row, player):
     for key in ("pcmin", "pcmout"):
         if mark(row, key) and not re.fullmatch(LANES, mark(row, key)):
             raise ChipError("%s: %s=%s is not a list of mcasp.serializer.slot lanes" % (where, key, mark(row, key)))
+    if mark(row, "dsphigh") and not re.fullmatch(DSP_PINS, mark(row, "dsphigh")):
+        raise ChipError("%s: dsphigh=%s is not a list of bank.bit pins" % (where, mark(row, "dsphigh")))
     for pin in inputs(layout(player)):
         if not any(pin_ok(row.chip, kind, pin) for kind in row.chip.pins):
             raise ChipError("%s: players/%s/mixer_panel.json has an input on %s, which is not a pin of the %s"
@@ -107,12 +112,13 @@ def wiring(row, player):
 
 def runner_path(env):
     """The c6747run to start: the one CDJ_MIXER_DSP_RUNNER names, else the one
-    build_mixer_dsp_module.sh leaves beside the DSP core ("" without either)."""
+    beside the DSP core, the package's or the built one ("" without either)."""
     if env.get("CDJ_MIXER_DSP_RUNNER"):
         built = [env["CDJ_MIXER_DSP_RUNNER"]]
     else:
-        folder = env.get("C66X_JIT_LIBDIR") or os.path.join(os.path.expanduser("~"), "build", "c6x")
-        built = [os.path.join(folder, name) for name in ("c6747run", "c6747run.exe")]
+        folder = (os.path.dirname(env.get("C66X_JIT_LIB", "")) or env.get("C66X_JIT_LIBDIR")
+                  or os.path.join(host.home(env), "build", "c6x"))
+        built = [host.native(os.path.join(folder, "c6747run" + host.exe_suffix()))]
     return next((path for path in built if os.path.isfile(path)), "")
 
 
@@ -140,27 +146,43 @@ def runner_env(lay, m, env):
 
 def board_dsps(m, folder, logs, env):
     """For a player whose own board boots DSPs over AIS links (MODEL_DSPS): the
-    board's QEMU options, a socket on each DSP's boot wire, and a c6747run
-    for each as (name, argv), the boot wire on the next free port after the
-    player's link base. Without CDJ_MIXER_DSP_RUNNER the board runs with no
-    DSP."""
-    runner = env.get("CDJ_MIXER_DSP_RUNNER", "")
+    board's QEMU options, a socket on each DSP's boot wire and host port, and
+    a c6747run for each as (name, argv), on the ports after the player's link
+    base; and with a players/<id>/mixer_panel.json the links of its panel and
+    the mixer_panel.py on them, which takes the controls from
+    CDJ_MIXER_CONTROLS, the port of who sends them, or leaves them as the
+    layout sets them. Without CDJ_MIXER_DSP_RUNNER the board runs with no DSP."""
     if not m.dsps:
         return [], []
-    if not os.path.isfile(runner):
-        say("%s's DSPs need CDJ_MIXER_DSP_RUNNER, the path of a built c6747run" % m.title)
-        return [], []
-    link = LINKS["ais"]
     args, runners = [], []
     port = host.port_base(env) + host.CHAIN_OFFSET
-    for row in m.dsps:
-        port = pick_tcp_port(port)
-        args += ["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,reconnect-ms=200,nodelay=on" % (row.ais, port)]
-        argv = [runner, "-c", "1000000000000000", "-pollskip", link.port, str(port),
-                "-aislog", host.native(os.path.join(logs, "%s-%s.ais.log" % (m.id, row.name))),
-                link.image, host.native(os.path.join(folder, row.image))]
-        runners.append((row.name, argv + (["-spiwords", row.spiwords] if row.spiwords else [])))
-        port += 1
+
+    def wire(name, options):
+        nonlocal port
+        taken = pick_tcp_port(port)
+        port = taken + 1
+        args.extend(["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,%s,nodelay=on" % (name, taken, options)])
+        return str(taken)
+
+    runner = env.get("CDJ_MIXER_DSP_RUNNER", "")
+    if os.path.isfile(runner):
+        for row in m.dsps:
+            link = LINKS["ais"]
+            argv = [runner, "-c", "1000000000000000", "-pollskip", link.port, wire(row.ais, "reconnect-ms=200"),
+                    "-aislog", host.native(os.path.join(logs, "%s-%s.ais.log" % (m.id, row.name))),
+                    link.image, host.native(os.path.join(folder, row.image))]
+            if row.hpi:
+                argv += [LINKS["hpi"].port, wire(row.hpi, "reconnect-ms=200")]
+            for key in DSP_NUMBERS:
+                if getattr(row, key):
+                    argv += ["-" + key, getattr(row, key)]
+            runners.append((row.name, argv))
+    else:
+        say("%s's DSPs need CDJ_MIXER_DSP_RUNNER, the path of a built c6747run" % m.title)
+    if os.path.isfile(layout_path(m.id)):
+        ports = ["%s=%s" % (name, wire(name, "server=on,wait=off")) for name in sorted(endpoints(layout(m.id)))]
+        program = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mixer_panel.py")
+        runners.append(("panel", [sys.executable, program, m.id, env.get("CDJ_MIXER_CONTROLS", "0")] + ports))
     return args, runners
 
 
@@ -244,7 +266,7 @@ def chain(row, image_path, env, player, horizon="", poll_sigs=()):
         if link.image:
             dsp += [link.image, image]
     dsp += ["-pcmlink", str(ports["pcm"])]
-    for option, key in (("-pcmin", "pcmin"), ("-pcmout", "pcmout")):
+    for option, key in (("-pcmin", "pcmin"), ("-pcmout", "pcmout"), ("-gpiohigh", "dsphigh")):
         if mark(row, key):
             dsp += [option, mark(row, key)]
     if not any(LINKS[kind].image for kind, _pin in links):

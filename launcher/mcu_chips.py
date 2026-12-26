@@ -24,7 +24,7 @@ The marks, space separated:
                     a mixer MCU that runs with a DSP program in c6747run, on
                     the link kinds (spi, ais, hpi) and the MCU pin each is on
   ready=<pin> panel=<pin> request=<pin> push=<pin> matrix=<keys> faders=serial<n>
-  panelm=<port> pcmin=<lanes> pcmout=<lanes>
+  panelm=<port> pcmin=<lanes> pcmout=<lanes> dsphigh=<pins>
                     the rest of that mixer's wiring (mixer_dsp.py)
   dsprom=<pin>      the SPI that mixer's firmware boots its DSP over: the machine
                     answers there as the DSP's boot ROM. Firmware that stops
@@ -71,7 +71,7 @@ CHIPS = {chip.name: chip for chip in (
 
 # The marks that take a value, and those that stand alone.
 VALUED = ("deck", "high", "icount", "pace", "dsp", "ready", "panel", "request", "push", "matrix", "faders",
-          "panelm", "pcmin", "pcmout", "dsprom", "start")
+          "panelm", "pcmin", "pcmout", "dsphigh", "dsprom", "start")
 FLAGS = ("screen", "display")
 
 Row = namedtuple("Row", "name image chip link deck screen display straps icount marks")
@@ -84,12 +84,15 @@ class ChipError(ValueError):
 # The DSPs a player's own board boots over an AIS link (MODEL_DSPS), each a
 # c6747run of its own. A row is `<name> <image> <chip> <marks>`, the chip a
 # name in DSP_CHIPS, the marks ais=<id> (the board's chardev for the DSP's
-# boot wire, as the machine names it; required) and spiwords=<n> (the words
-# in a frame the board's SPI master clocks: c6747run's -spiwords).
+# boot wire, as the machine names it; required), hpi=<id> (the one for its
+# host port), spiwords=<n> (the words in a frame the board's SPI master
+# clocks), osc=<Hz> (its oscillator) and fs=<Hz> (its audio frame rate), the
+# last three as c6747run's options of those names.
 DSP_CHIPS = ("c6747",)
-DSP_MARKS = ("ais", "spiwords")
+DSP_NUMBERS = ("spiwords", "osc", "fs")
+DSP_MARKS = ("ais", "hpi") + DSP_NUMBERS
 
-DspRow = namedtuple("DspRow", "name image chip ais spiwords")
+DspRow = namedtuple("DspRow", ("name", "image", "chip") + DSP_MARKS)
 
 
 def parse_dsp_rows(text, where="MODEL_DSPS"):
@@ -112,9 +115,10 @@ def parse_dsp_rows(text, where="MODEL_DSPS"):
             values[key] = value
         if "ais" not in values:
             raise ChipError("%s row %s: needs ais=<chardev id>" % (where, name))
-        if not values.get("spiwords", "0").isdigit():
-            raise ChipError("%s row %s: spiwords= wants a number" % (where, name))
-        rows.append(DspRow(name, image, chip, values["ais"], values.get("spiwords", "")))
+        for key in DSP_NUMBERS:
+            if not values.get(key, "0").isdigit():
+                raise ChipError("%s row %s: %s= wants a number" % (where, name, key))
+        rows.append(DspRow(name, image, chip, *(values.get(key, "") for key in DSP_MARKS)))
     return tuple(rows)
 
 

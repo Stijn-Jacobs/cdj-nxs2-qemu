@@ -286,7 +286,8 @@ start and says so. Run `./setup.sh --firmware <C2KNXS2.UPD>` again to rebuild it
 | `players/` | a folder per player with what is that player's own (see [A player is data](#a-player-is-data)) |
 | `hw/dj/` | the board sources, one folder per family under `boards/` ([Platforms](platforms.md) says which); `common/` is what every board shares, `c6x/` the C66x DSP core, its SoC peripherals and the JIT generator (`tools/`), with `bfin/`, `m16c/`, `sh7269/` and `imxrt/` holding the other cores |
 | `linux/` | the Linux players: the guest kernel build, the unpackers for the updates, the `LD_PRELOAD` stand-in and one folder per board family ([overview](../linux/README.md)) |
-| `mods/` | the [mods](mods.md), one folder each, and the tools that patch them into the display and MAIN firmware |
+| `mods/` | the [mods](mods.md), one folder each |
+| `modtools/` | the tools that patch them into the display, MAIN and DSP firmware ([which does what](mods.md#the-tools)) |
 | `patches/` | the changes to QEMU 11.1.2 itself |
 | `scripts/build/` | the QEMU builds (Linux, macOS and MSYS2), the board installer and the DSP module build |
 | `scripts/firmware/` | unpacking and verifying the update file |

@@ -8,9 +8,10 @@ image in <root>/extract/, the logs in emulator/logs/, the DSP code cache in
 
 The packaged program is this same tree as <program>/app/ beside
 <program>/runtime/ (Python, the QEMUs, the C compiler; runtime/portable.txt
-marks it). It writes only under one data folder: <program>/data, or the
-per-user application folder when the program's own folder is read-only (an
-.app in /Applications, a mounted AppImage). CDJ_DATA overrides both.
+marks it). It writes only under one data folder (every player's firmware images
+in its firmware/): <program>/data, or the per-user application folder when the
+program's own folder is read-only (a mounted image) or is the Mac's
+Applications folder, which other programs share. CDJ_DATA overrides both.
 """
 
 import os
@@ -42,14 +43,17 @@ def _writable(d):
         return False
 
 
-def _data_dir(program):
+def _data_dir(program, shared=False):
+    """The packaged program's data folder. `shared`: `program` is not the
+    program's own folder, so data goes there only when an earlier version's is
+    there already."""
     if os.environ.get("CDJ_DATA"):
         return os.environ["CDJ_DATA"]
     if os.environ.get("APPIMAGE"):
         own = os.path.splitext(os.environ["APPIMAGE"])[0] + "-data"
     else:
         own = os.path.join(program, "data")
-    if _writable(own):
+    if (not shared or os.path.isdir(own)) and _writable(own):
         return own
     k = host.kind()
     if k == host.WINDOWS:
@@ -61,22 +65,63 @@ def _data_dir(program):
     return os.path.join(base, "CDJ-Emulator")
 
 
+def _tree():
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _runtime():
+    return os.path.join(os.path.dirname(_tree()), "runtime")
+
+
+def _packaged():
+    return os.path.isfile(os.path.join(_runtime(), "portable.txt"))
+
+
+def _bundle():
+    """The macOS app this tree is in, as <app>/Contents/Resources/app; else ""."""
+    resources = os.path.dirname(_tree())
+    inside = resources.endswith(os.path.join(".app", "Contents", "Resources"))
+    return os.path.dirname(os.path.dirname(resources)) if inside else ""
+
+
+def program_command():
+    """The packaged program as a user types it in a terminal: on macOS the file
+    inside the app, which is on no PATH."""
+    app = _bundle()
+    return shlex.quote(os.path.join(app, "Contents", "MacOS", "CDJ-Emulator")) if app else "CDJ-Emulator"
+
+
+def commands(text):
+    """`text`, which names a checkout's commands, as the packaged program says
+    it. What the launcher prints for the user, and cdj.conf, go through here."""
+    if not _packaged():
+        return text
+    for script, command in (("./setup.sh", " setup"), ("./start.sh", " start"), ("python -m launcher", "")):
+        text = text.replace(script, program_command() + command)
+    return text
+
+
+def shown_path(lay, path):
+    """`path` as messages name it: relative to the checkout when it can be (a
+    path on another Windows drive has no relative form)."""
+    if lay.packaged or os.path.splitdrive(path)[0].lower() != os.path.splitdrive(lay.root)[0].lower():
+        return path
+    return os.path.relpath(path, lay.root)
+
+
 class Layout:
     def __init__(self):
-        self.emu = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        self.emu = _tree()
         self.scripts = os.path.join(self.emu, "scripts")
         self.run = os.path.join(self.scripts, "run")
         self.tmp = host.rig_tmp()
-        runtime = os.path.join(os.path.dirname(self.emu), "runtime")
-        self.packaged = os.path.isfile(os.path.join(runtime, "portable.txt"))
+        self.packaged = _packaged()
         if self.packaged:
-            self.runtime = runtime
-            # In a macOS bundle the tree is CDJ-Emulator.app/Contents/Resources/app.
-            program = os.path.dirname(self.emu)
-            if program.endswith(os.path.join(".app", "Contents", "Resources")):
-                program = os.path.dirname(os.path.dirname(os.path.dirname(program)))
-            self.root = program
-            self.data = _data_dir(program)
+            self.runtime = _runtime()
+            app = _bundle()
+            self.root = program = os.path.dirname(app or self.emu)
+            # /Applications, or the one in the home folder.
+            self.data = _data_dir(program, shared=bool(app) and os.path.basename(program) == "Applications")
             self.conf = os.path.join(self.data, "cdj.conf")
             self.logs = os.path.join(self.data, "logs")
             self.extract = os.path.join(self.data, "firmware")

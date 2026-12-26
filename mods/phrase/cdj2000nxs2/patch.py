@@ -3,7 +3,8 @@
 PSSI and put it into the overview payload, and the display routine (1.81) that
 draws the band."""
 from players.cdj2000nxs2.firmware import FREE, MALLOC, MEMSET, OVERVIEW_PUBLISH, OVERVIEW_SLOT, PREVIEW_READ, TAG_FETCH
-from sigpatch import Anchor, FreeEnd, Mod
+from sigfind import Anchor, FreeEnd
+from sigpatch import Mod
 
 # The display mod's merge point and the context around it (see its entry below).
 PHRASE_SITE = [
@@ -32,8 +33,6 @@ MODS = {
         what='phrase analysis (PSSI) read and reduced to overview columns',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(PHRASE_TABLE, FREE, MALLOC, MEMSET, TAG_FETCH),
         hook=True,
         **PREVIEW_READ,
@@ -44,8 +43,6 @@ MODS = {
         what='phrase colours in the overview payload',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(PHRASE_TABLE, OVERVIEW_SLOT),
         hook=True,
         **OVERVIEW_PUBLISH,
@@ -72,7 +69,5 @@ MODS = {
         imports=GUI_IMPORTS,
         start=9,
         end=17,
-        args=[],
-        literal=False,
     ),
 }

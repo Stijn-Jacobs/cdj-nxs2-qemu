@@ -27,13 +27,13 @@ drops those keys, and the touch screen never sets them. The mod gives the 2 and
 4 beat rows the counts of 32 and 64 instead, so the keys that already work make
 the long jumps. That holds wherever the key comes from: the BEAT JUMP row of the
 touch screen and a controller's beat jump. The keys still read 2 and 4 on the
-screen. `python mods/patch_update.py C2KNXS2.UPD out.UPD beat_jump_long` writes
+screen. `python modtools/patch_update.py C2KNXS2.UPD out.UPD beat_jump_long` writes
 it into a real update (firmware 1.87).
 
 Not tried on a real deck.
 
 It can also go into the memory of a running player over USB, until that is
-switched off: `python mods/install_mod.py --install memory beat_jump_long`
+switched off: `python modtools/install_mod.py --install memory beat_jump_long`
 ([two ways](../../docs/mods.md#two-ways-to-put-a-mod-on-a-real-player)).
 
 Back to the [mods](../../docs/mods.md).

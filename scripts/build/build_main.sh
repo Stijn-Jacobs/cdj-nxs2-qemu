@@ -101,11 +101,13 @@ fi
 # loudly instead of quietly producing a binary with no window or no sound; and
 # for the virtual machines, slirp, the network card behind --net. On
 # macOS they are Cocoa and Core Audio, which need nothing beyond the SDK, and
-# the virtual machines run on HVF. The virtual machines' sound on Windows is
+# the virtual machines run on HVF. The displays configure would add there when
+# Homebrew has their libraries are off: a package would carry those for
+# nothing, and Homebrew's SDL2 is a shim that loads SDL3 when it starts. The virtual machines' sound on Windows is
 # SDL's (WASAPI).
 case "$(uname -s)" in
     Darwin)
-        CFG_ARGS="$CFG_ARGS --enable-cocoa --enable-coreaudio"
+        CFG_ARGS="$CFG_ARGS --enable-cocoa --enable-coreaudio --disable-sdl --disable-gtk --disable-spice"
         [ "$TARGET" = vm ] && CFG_ARGS="$CFG_ARGS --enable-hvf"
         # A Python QEMU's configure can use (qemu_python.sh). Only here:
         # elsewhere the host's python3 has always done.

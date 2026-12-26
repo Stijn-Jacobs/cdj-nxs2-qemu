@@ -7,6 +7,7 @@ not there costs nothing but its own sound."""
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -19,8 +20,8 @@ OMNIS = "headphones=1,0", "booth=1,0:2"
 
 @pytest.fixture(scope="module")
 def side(tmp_path_factory):
-    if not CC or os.name == "nt":
-        pytest.skip("no C compiler with dlfcn")
+    if not CC or not sys.platform.startswith("linux"):
+        pytest.skip("no C compiler for Linux")
     d = tmp_path_factory.mktemp("side")
     out = str(d / "standin_side")
     subprocess.run([CC, "-shared", "-fPIC", "-o", str(d / "libreal.so"), os.path.join(HERE, "standin_side_real.c")],

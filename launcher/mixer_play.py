@@ -13,12 +13,14 @@ Ends with exit code 1 when a step failed, an MCU's program stopped or no sound
 came out of the mixer: a profile of a silent mixer leaves the playing one to
 the interpreter.
 """
+import _thread
 import os
 import subprocess
 import sys
+import threading
 import time
 
-from . import conf, host, model, vm, vm_snapshot, wavcheck
+from . import chain, conf, host, model, vm, vm_snapshot, wavcheck
 from .chain import err, remove, say
 from .layout import Layout
 from .qmp import Qmp
@@ -59,6 +61,14 @@ def check_mcus(running):
         raise RuntimeError("; ".join(message for _name, message in gone))
 
 
+def end_with(parent):
+    """Ends the play as Ctrl-C does once the build that runs it is stopped or
+    gone, so that the player's programs end with it."""
+    while not chain.stop_requested(parent):
+        time.sleep(1)
+    _thread.interrupt_main()
+
+
 def main():
     lay, m = Layout(), model.load()
     steps = os.environ.get("MIXER_PLAY_STEPS", "")
@@ -83,6 +93,9 @@ def main():
     vm.prepare(lay, m, env)
     port = int(env["CDJ_VM_QMP_PORT"])
     failed = ""
+    threading.Thread(target=end_with, args=(None if host.is_windows() else os.getppid(),), daemon=True).start()
+    # As vm.start's: a busy disk must not hold up the play.
+    console = vm.console_log(lay, m, argv)
     player = subprocess.Popen(argv + links + controls, env=env, stdin=subprocess.DEVNULL)
     running = vm._start_mcus(lay, m, mcus + panels, env)
     try:
@@ -96,8 +109,12 @@ def main():
     finally:
         player.terminate()
         player.wait()
-        for _name, proc, _log in running:
-            proc.terminate()
+        console.close()
+        for name, proc, _log in running:
+            # Windows ends a process at once, with nothing written; the DSP's
+            # runner ends by itself when its link to the MCU closes.
+            if name != "mixer-dsp" or not host.is_windows():
+                proc.terminate()
         for name, proc, _log in running:
             try:
                 proc.wait(STOP_S)

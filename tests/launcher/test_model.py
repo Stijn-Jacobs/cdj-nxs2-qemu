@@ -5,6 +5,7 @@ one multi-line quoted field (MODEL_EXPECTED)."""
 
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,7 +14,7 @@ if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
 from firmware import containers  # noqa: E402
-from launcher import model  # noqa: E402
+from launcher import deck, model  # noqa: E402
 
 
 def test_lists_the_committed_profiles():
@@ -151,7 +152,27 @@ def test_extract_dir_is_the_layout_extract_for_the_default_model():
     default = model.load()
     other = model.load("cdj2000")
     assert model.extract_dir(Lay(), default) == "/repo/extract"
-    assert model.extract_dir(Lay(), other) == os.path.join("/repo", "extract/cdj2000")
+    assert model.extract_dir(Lay(), other) == os.path.join("/repo/extract", "cdj2000")
+
+
+def test_the_packaged_program_keeps_every_players_images_in_its_data_folder(tmp_path):
+    lay = SimpleNamespace(packaged=True, root=str(tmp_path / "program"), extract=str(tmp_path / "data" / "firmware"))
+    m = model.load("xdjaz")
+    assert model.extract_dir(lay, model.load()) == lay.extract
+    assert model.extract_dir(lay, m) == model.shown_dir(lay, m) == os.path.join(lay.extract, "xdjaz")
+    # An earlier version's, beside the program, stays in use.
+    beside = tmp_path / "program" / "extract" / "xdjaz"
+    beside.mkdir(parents=True)
+    assert model.extract_dir(lay, m) == os.path.join(lay.root, "extract/xdjaz")
+    assert model.extract_dir(lay, model.load("xdjxz")) == os.path.join(lay.extract, "xdjxz")
+
+
+def test_a_missing_image_is_named_where_it_belongs(tmp_path):
+    lay = SimpleNamespace(packaged=True, root=str(tmp_path), extract=str(tmp_path / "data"))
+    m = model.load("cdj2000")
+    assert deck.missing_images(lay, m)[0] == os.path.join(lay.extract, "cdj2000") + "/" + m.images[0]
+    lay.packaged = False
+    assert deck.missing_images(lay, m)[0] == "extract/cdj2000/" + m.images[0]
 
 
 def test_dsp_module_models_name_their_idle_loop_knob():

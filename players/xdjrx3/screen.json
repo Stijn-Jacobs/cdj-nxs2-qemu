@@ -3,5 +3,14 @@
   "wave": [108, 716, 620, 768],
   "remain": [200, 660, 380, 712],
   "marker": 20,
+  "fields": {
+    "overview": [108, 716, 620, 757],
+    "title": [140, 592, 626, 624]
+  },
+  "unread": {
+    "key": "the check does not know yet where it is drawn",
+    "bpm": "it works the BPM out itself and shows one also when the stick has none"
+  },
+  "colour_setting": true,
   "note": "Draws the same as the i.MX6 players at 1280x800."
 }

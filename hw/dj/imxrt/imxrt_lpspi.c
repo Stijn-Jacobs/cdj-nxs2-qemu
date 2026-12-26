@@ -4,7 +4,7 @@
  * wire's bytes, most significant first, (FRAMESZ + 1) / 8 bytes per word (4
  * for frames longer than 32 bits).
  *
- * As master a word leaves the moment it is written to TDR; the word clocked
+ * As master a word is clocked the moment it is written to TDR; the word clocked
  * in at the same time is the next one the far end has sent, or 0 when it has
  * sent none. As slave every word the far end sends is clocked in, and the
  * word in the TX FIFO goes back to it, so the far end reads as many bytes as
@@ -64,6 +64,11 @@ enum {
 /* How long a slave keeps the words of an unfinished transfer before it sends
  * them on: the far end may stop short of the length the firmware set up. */
 #define OUT_WAIT_NS (1 * SCALE_MS)
+
+/* A master's words go to the far end together, this long after the first: the
+ * firmware writes a frame's words back to back, and each write to the socket
+ * costs more than the word's emulation. */
+#define MASTER_OUT_WAIT_NS (20 * SCALE_US)
 
 /* From the ready line to the start line, and to the next one while no word is
  * clocked. The firmware raises ready before it notes that it waits for the
@@ -238,7 +243,8 @@ static void master_shift(ImxrtLpspi *s)
         rx_push(s, in);
         s->sr |= SR_WCF;
     }
-    out_flush(s);
+    if (s->out_len && !timer_pending(s->out_timer))
+        timer_mod(s->out_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + MASTER_OUT_WAIT_NS);
     s->sr |= SR_TCF | (s->tcr & TCR_CONT ? 0 : SR_FCF);
 }
 

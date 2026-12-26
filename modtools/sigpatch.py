@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The signature-patch engine shared by every image-specific mod tool
-(patch_gui.py, patch_main.py).
+(patch_gui.py, patch_main.py). sigfind.py finds the places; this puts mods in.
 
 A mod replaces a stretch of firmware code -- found by its own instructions,
 not its address -- with a call to a routine placed in newly-claimed space.
@@ -21,11 +21,8 @@ Two placement shapes are supported, chosen by the ImageProfile:
   flash inside ram_base..ram_end, which is both their storage and their
   execution address.
 
-Where the load table sits, how many records it has, the image's own flash
-offset and the range to place new code in are all specific to one target
-image, so a caller passes them in as an ImageProfile; nothing in here is
-GUI- or MAIN-specific. An executed-in-place profile may leave ram_base None:
-the range is then the erased tail of the image itself.
+Which of the two an image is, and where its room is, says its
+sigfind.ImageProfile.
 
 An image is taken as it comes. A mod whose site is not found exactly once, is
 overlapped or finds its space taken is left out and reported; the others
@@ -34,45 +31,10 @@ bytes and its call site, and left alone, so patching a patched image
 changes nothing and a missing mod can be added to it.
 """
 import collections
-import hashlib
 import os
-import re
 import struct
 
-ERASED = 0xFF
-
-# byteorder: '>' (default) for a big-endian CPU (the GUI's SH7269), '<' for a
-# little-endian one (MAIN's SH7724) -- every halfword and word this module
-# reads or writes in the image goes through it, so a mod's sig/args/literal
-# are always given as the instruction's logical value, never raw bytes.
-ImageProfile = collections.namedtuple(
-    'ImageProfile', 'flash_base loadtab_off loadtab_n ram_base ram_end byteorder cave',
-    defaults=('>', None))
-
-# Code the firmware never runs, found by the strings of its entry points
-# instead of by being erased: an executed-in-place image with no erased run
-# worth the name can still give a mod room there. The shell table holds, after
-# the word equal to the address of each handler's name string, the handler's
-# own address. The cave runs from the lowest handler named in `handlers` to the
-# handler named in `end`, and must still hold the bytes of the stock image
-# (sha256), so another firmware version, or a second claimant, is refused.
-Cave = collections.namedtuple('Cave', 'handlers end sha256')
-
-# A firmware address a routine needs, found in the image instead of written
-# into the routine.
-# sig       halfwords around it, as in Mod.sig
-# index     the halfword the address belongs to
-# literal   True: the address is the value that halfword loads with
-#           mov.l @(disp,pc); False: the address of the halfword itself
-# after     another Anchor; only a match behind that one counts, which settles
-#           a signature that occurs more than once
-# delta     added to the address found (a field inside the record it names)
-Anchor = collections.namedtuple('Anchor', 'sig index literal after delta', defaults=(None, 0))
-
-# An address in the free range the routines are placed in: `delta` bytes from
-# the end of the erased run (negative to be inside it). Words the placed
-# routines hand over to each other sit there, out of reach of the routines.
-FreeEnd = collections.namedtuple('FreeEnd', 'delta')
+import sigfind
 
 # what          human name, printed by --list
 # target        which image this mod patches ('gui' for a display firmware mod)
@@ -83,7 +45,8 @@ FreeEnd = collections.namedtuple('FreeEnd', 'delta')
 #               matches on opcode and register only: its displacement depends
 #               on where the code sits.
 # start/end     sig[start:end] is what gets replaced by a call to the routine
-#               plus `args`; the routine may clobber r0-r7 and nothing else.
+#               plus `args`, instructions put in front of the call; the
+#               routine may clobber r0-r7 and nothing else.
 # literal       the routine's last word is set to the one value the replaced
 #               code loads with mov.l @(disp,pc) (an address that moves
 #               between builds).
@@ -101,7 +64,7 @@ FreeEnd = collections.namedtuple('FreeEnd', 'delta')
 #               constraint run in alphabetical order
 Mod = collections.namedtuple(
     'Mod', 'what target fw_versions sig start end args literal hook imports after',
-    defaults=(False, (), ()))
+    defaults=((), False, False, (), ()))
 
 
 # A patch that rewrites bytes the firmware reads as data (the USB descriptors,
@@ -126,125 +89,6 @@ DataPatch = collections.namedtuple('DataPatch', 'what target fw_versions table b
                                    defaults=('site',))
 
 
-def is_pcrel_load(op):
-    return op & 0xF000 == 0xD000
-
-
-class Image:
-    def __init__(self, profile, data):
-        self.p = profile
-        self.d = bytearray(data)
-        self.recs = [struct.unpack_from(profile.byteorder + 'III', self.d, profile.loadtab_off + 12 * i)
-                     for i in range(profile.loadtab_n)]
-
-    def copies(self):
-        """(record index, dest, file offset, size) of every copy record. A
-        profile with no load table (loadtab_n == 0) runs in place: the whole
-        image is one identity-mapped copy, dest == flash_base + file offset."""
-        p = self.p
-        if not p.loadtab_n:
-            return [(-1, p.flash_base, 0, len(self.d))]
-        return [(i, dest, src - p.flash_base, size)
-                for i, (dest, src, size) in enumerate(self.recs)
-                if i % 4 != 3 and size and src >= p.flash_base
-                and src - p.flash_base + size <= len(self.d)]
-
-    def addr_of(self, off, required=True):
-        for _, dest, src, size in self.copies():
-            if src <= off < src + size:
-                return dest + off - src
-        if required:
-            raise SystemExit('file offset %#x is not in any copied segment' % off)
-        return None
-
-    def off_of(self, addr, required=True):
-        for _, dest, src, size in self.copies():
-            if dest <= addr < dest + size:
-                return src + addr - dest
-        if required:
-            raise SystemExit('address %#x is not in any copied segment' % addr)
-        return None
-
-    def u16(self, off):
-        return struct.unpack_from(self.p.byteorder + 'H', self.d, off)[0]
-
-    def u32(self, off):
-        return struct.unpack_from(self.p.byteorder + 'I', self.d, off)[0]
-
-
-class NotApplied(Exception):
-    """A mod that is left out of a patch, with the reason it is reported."""
-
-
-def word_matches(img, off, want):
-    op = img.u16(off)
-    return op == want or (is_pcrel_load(want) and op & 0xFF00 == want & 0xFF00)
-
-
-def masked_hits(data, want, mask, lo=0, hi=None, step=1):
-    """Offsets in data[lo:hi], `step` apart from lo, where the bytes hold
-    `want` in every bit `mask` sets. The data is searched for the longest run
-    of fully masked bytes and each find is checked against the whole pattern."""
-    hi = len(data) if hi is None else hi
-    runs, start = [], None
-    for k, m in enumerate(bytes(mask) + b'\0'):
-        if m == 0xFF:
-            start = k if start is None else start
-        elif start is not None:
-            runs.append((k - start, start))
-            start = None
-    if not runs:
-        raise SystemExit('a signature without a single whole byte cannot be searched for')
-    length, first = max(runs)
-    probe = bytes(want[first:first + length])
-    hits = []
-    at = data.find(probe, lo + first, hi)
-    while at >= 0 and at - first + len(want) <= hi:
-        off = at - first
-        if (off - lo) % step == 0 and all((data[off + k] ^ w) & m == 0 for k, (w, m) in enumerate(zip(want, mask))):
-            hits.append(off)
-        at = data.find(probe, at + 1, hi)
-    return hits
-
-
-def word_signature(text):
-    """A signature over 32-bit little-endian words as the bytes to find and the
-    mask of the bits that must match: words in hex, comma-separated; a ? is a
-    digit the code may have otherwise (the offset of a branch moves between
-    builds), *<n> is n words that may hold anything."""
-    want, mask = bytearray(), bytearray()
-    for word in text.split(','):
-        if word.startswith('*'):
-            want += bytes(4 * int(word[1:]))
-            mask += bytes(4 * int(word[1:]))
-            continue
-        want += struct.pack('<I', int(word.replace('?', '0'), 16))
-        mask += struct.pack('<I', int(''.join('0' if c == '?' else 'f' for c in word), 16))
-    return bytes(want), bytes(mask)
-
-
-def sig_hits(img, sig, after=0):
-    """File offsets of every place `sig` occurs behind file offset `after`.
-    A mov.l @(disp,pc) matches on opcode and register only."""
-    order = img.p.byteorder
-    want = struct.pack('%s%dH' % (order, len(sig)), *sig)
-    mask = struct.pack('%s%dH' % (order, len(sig)), *(0xFF00 if is_pcrel_load(w) else 0xFFFF for w in sig))
-    hits = []
-    for _, dest, src, size in img.copies():
-        if dest >= 0xFFF80000:      # the on-chip data copy, not code
-            continue
-        hits += masked_hits(img.d, want, mask, max(src, after), src + size, 2)
-    return hits
-
-
-def find_sig(img, mod):
-    """The one place a mod's signature occurs."""
-    hits = sig_hits(img, mod.sig)
-    if len(hits) != 1:
-        raise NotApplied('call site found %d times -- not patched' % len(hits))
-    return hits[0]
-
-
 def find_applied(img, mod, target):
     """File offsets of the start of the replaced span wherever the image holds
     the call this engine writes for `mod` to `target`, between the halfwords
@@ -263,144 +107,15 @@ def find_applied(img, mod, target):
                 continue
             try:
                 want = call_site(mod, addr, addr + span, target, byteorder=order, jump=mod.hook)
-            except NotApplied:
+            except sigfind.NotApplied:
                 continue
             around = ([(site - 2 * (mod.start - k), w) for k, w in enumerate(mod.sig[:mod.start])]
                       + [(site + span + 2 * (k - mod.end), w) for k, w in enumerate(mod.sig[mod.end:], mod.end)])
             if (bytes(img.d[site:site + len(want)]) == want
-                    and all(word_matches(img, off, w) for off, w in around)):
+                    and all(sigfind.word_matches(img, off, w) for off, w in around)):
                 found.add(site)
         lit = img.d.find(pool, lit + 1)
     return sorted(found)
-
-
-def anchor_offset(img, anchor):
-    """File offset of the halfword an Anchor names."""
-    after = anchor_offset(img, anchor.after) if anchor.after else 0
-    hits = sig_hits(img, anchor.sig, after=after)
-    if anchor.after:
-        hits = hits[:1]
-    if len(hits) != 1:
-        raise NotApplied('import site found %d times' % len(hits))
-    return hits[0] + 2 * anchor.index
-
-
-def anchor_value(img, anchor):
-    off = anchor_offset(img, anchor)
-    if not anchor.literal:
-        return img.addr_of(off) + anchor.delta
-    return img.u32(literal_offset(img, off)) + anchor.delta
-
-
-def literal_offset(img, off):
-    """File offset of the literal the mov.l @(disp,pc) at `off` loads."""
-    op = img.u16(off)
-    if not is_pcrel_load(op):
-        raise NotApplied('import site does not load a literal')
-    return img.off_of((img.addr_of(off) & ~3) + 4 + (op & 0xFF) * 4)
-
-
-def largest_erased_run(img):
-    return max(re.finditer(rb'\xff+', bytes(img.d)), key=lambda m: m.end() - m.start())
-
-
-def all_finds(data, probe):
-    at = data.find(probe)
-    while at >= 0:
-        yield at
-        at = data.find(probe, at + 1)
-
-
-def handler_offset(img, name):
-    """File offset of the shell handler whose name string is `name`. The table
-    names the string, on a word boundary, by its cached or its uncached address."""
-    text = img.d.find(name + b'\0')
-    if text < 0 or img.d.find(name + b'\0', text + 1) >= 0:
-        raise NotApplied('the shell string %r is not in the image exactly once' % name)
-    here = img.p.flash_base + text
-    words = [struct.pack(img.p.byteorder + 'I', here), struct.pack(img.p.byteorder + 'I', here | 0xA0000000)]
-    hits = [at for word in words for at in all_finds(img.d, word) if at % 4 == 0]
-    if len(hits) != 1 or hits[0] + 8 > len(img.d):
-        raise NotApplied('the shell table does not name %r exactly once' % name)
-    return img.off_of(img.u32(hits[0] + 4))
-
-
-def find_cave(img):
-    """(start, end) file offsets of the profile's cave."""
-    cave = img.p.cave
-    start = min(handler_offset(img, name) for name in cave.handlers)
-    end = handler_offset(img, cave.end)
-    if end <= start:
-        raise NotApplied('the shell handlers are not in the order the cave expects')
-    if hashlib.sha256(img.d[start:end]).hexdigest() != cave.sha256:
-        raise NotApplied('the cave holds other bytes than the stock firmware')
-    return start, end
-
-
-def referenced(img, lo, hi):
-    """File offsets of the words that point into [lo, hi) in either cache alias
-    and sit where a pointer would: in a literal pool some load reads, or in a
-    table of three or more image addresses in a row. Isolated words that look
-    like an address are mostly instruction pairs and data, so they are not
-    counted. A literal-pool read that lands in the range counts too."""
-    mask = 0x1FFFFFFF
-    base = img.p.flash_base & mask
-    cached = img.p.flash_base >> 24
-    n = len(img.d) // 4
-    words = struct.unpack_from(img.p.byteorder + '%dI' % n, img.d, 0)
-    # a word whose two halves start with the same byte is a pair of 16-bit
-    # table entries, not an address
-    points = [(w >> 24 in (cached, cached | 0xA0) and w >> 24 != (w >> 8) & 0xFF
-               and 0 <= (w & mask) - base < len(img.d)) for w in words]
-    reads = literal_pool_reads(img)
-    pooled = {lit // 4 for _, lit, width in reads if width == 4}
-    hits, i = [], 0
-    while i < n:
-        if not points[i]:
-            i += 1
-            continue
-        j = i
-        while j < n and points[j]:
-            j += 1
-        table = j - i >= 3
-        hits += [4 * k for k in range(i, j) if (table or k in pooled) and lo <= (words[k] & mask) - base < hi]
-        i = j
-    return hits + [lit for _, lit, _ in reads if lo <= lit < hi]
-
-
-def unproven(img, lo, hi):
-    """Why [lo, hi) cannot be taken as free space, or None when it can. A run
-    of 0xFF proves nothing (bitmap art holds such runs): nothing may point
-    into it, no literal pool may be read from it, and it must lie outside
-    every segment the load table copies."""
-    if set(img.d[lo:hi]) != {ERASED}:
-        return 'not erased'
-    if img.p.loadtab_n:
-        for _, _, src, size in img.copies():
-            if src < hi and lo < src + size:
-                return 'inside the segment the load table copies from %#x' % src
-    hits = referenced(img, lo, hi)
-    if hits:
-        return 'the word at %#x points into it' % min(hits)
-    return None
-
-
-def free_end(img):
-    """Address where the erased range the routines are placed in ends."""
-    p = img.p
-    if p.cave:
-        return p.flash_base + find_cave(img)[1]
-    if p.ram_base is not None:
-        return p.ram_end
-    return p.flash_base + largest_erased_run(img).end()
-
-
-def import_value(img, source):
-    if isinstance(source, FreeEnd):
-        if img.p.loadtab_n:
-            raise NotApplied('a scatter-loaded image has no free range to hand words over in')
-        return free_end(img) + source.delta
-    return anchor_value(img, source)
 
 
 def import_offsets(mod, blob, order):
@@ -416,14 +131,9 @@ def import_offsets(mod, blob, order):
 
 
 def replaced_literal(img, mod, sig_off):
-    values = set()
-    for k in range(mod.start, mod.end):
-        if is_pcrel_load(mod.sig[k]):
-            pc = img.addr_of(sig_off + 2 * k)
-            lit = (pc & ~3) + 4 + (img.u16(sig_off + 2 * k) & 0xFF) * 4
-            values.add(img.u32(img.off_of(lit)))
+    values = set(sigfind.loaded_literals(img, sig_off + 2 * mod.start, sig_off + 2 * mod.end))
     if len(values) != 1:
-        raise NotApplied('replaced code loads %d different literals' % len(values))
+        raise sigfind.NotApplied('replaced code loads %d different literals' % len(values))
     return values.pop()
 
 
@@ -444,9 +154,9 @@ def place_segment(img, size):
     dest = (bss_start + bss_len + 0xFFF) & ~0xFFF
 
     src = (max(c[2] + c[3] for c in ram) + 15) & ~15
-    if any(b != ERASED for b in img.d[src:src + size]):
+    if any(b != sigfind.ERASED for b in img.d[src:src + size]):
         raise SystemExit('no erased flash after the on-chip RAM segments')
-    why = unproven(img, src, src + size)
+    why = sigfind.unproven(img, src, src + size)
     if why:
         raise SystemExit('the flash after the on-chip RAM segments is not proven free: %s' % why)
     for _, cdest, _, csize in img.copies():
@@ -467,17 +177,17 @@ def place_inplace(img, size):
     p = img.p
     if p.cave:
         try:
-            start, end = find_cave(img)
-        except NotApplied as e:
+            start, end = sigfind.find_cave(img)
+        except sigfind.NotApplied as e:
             raise SystemExit(str(e))
         start = (start + 3) & ~3
         if end - start >= size:
             return None, p.flash_base + start, start
     elif p.ram_base is None:
-        run = largest_erased_run(img)
+        run = sigfind.largest_erased_run(img)
         start = (run.start() + 15) & ~15
         if run.end() - start >= size:
-            why = unproven(img, start, start + size)
+            why = sigfind.unproven(img, start, start + size)
             if why:
                 raise SystemExit('the largest erased run, %#x, is not proven free: %s'
                                  % (p.flash_base + start, why))
@@ -486,10 +196,10 @@ def place_inplace(img, size):
         lo, hi = p.ram_base - p.flash_base, p.ram_end - p.flash_base
         run = 0
         for off in range(lo, hi):
-            run = run + 1 if img.d[off] == ERASED else 0
+            run = run + 1 if img.d[off] == sigfind.ERASED else 0
             if run >= size:
                 start = off + 1 - run
-                why = unproven(img, start, start + size)
+                why = sigfind.unproven(img, start, start + size)
                 if why:
                     raise SystemExit('the erased span at %#x is not proven free: %s' % (p.flash_base + start, why))
                 return None, p.flash_base + start, start
@@ -518,7 +228,7 @@ def call_site(mod, site, resume, target, byteorder='>', jump=False):
     code += struct.pack(byteorder + 'I', target)
     code += h(0x0009) * ((resume - site - len(code)) // 2)
     if len(code) != resume - site:
-        raise NotApplied('call does not fit the replaced code')
+        raise sigfind.NotApplied('call does not fit the replaced code')
     return code
 
 
@@ -568,7 +278,7 @@ def trampoline(span, span_literals, hooks, resume, at, byteorder='>'):
     ops = []
     k = 1 + len(hooks)
     for i, op in enumerate(span):
-        if is_pcrel_load(op):
+        if sigfind.is_pcrel_load(op):
             op = op & 0xFF00 | disp(at + 2 * i, k)
             k += 1
         ops.append(op)
@@ -610,35 +320,6 @@ def call_order(names, mods):
     return ordered
 
 
-def literal_pool_reads(img):
-    """(instruction file offset, literal file offset, width) for every
-    mov.l/mov.w @(disp,PC) load anywhere in the image's copied segments --
-    every instruction that depends on a literal pool, and where it reads it
-    from. A patch must never overwrite a literal a *surviving* instruction
-    still reads: the phrase-colours mod's first version replaced a span that
-    happened to include its own function's literal pool, silently corrupting
-    whatever else read it. An instruction inside the replaced span reading a
-    literal that is also inside it is not a conflict -- both vanish together."""
-    reads = []
-    for _, dest, src, size in img.copies():
-        if dest >= 0xFFF80000:      # the on-chip data copy, not code -- see find_sig
-            continue
-        n = size // 2
-        words = struct.unpack_from(img.p.byteorder + '%dH' % n, img.d, src)
-        for k, op in enumerate(words):
-            pc = dest + 2 * k
-            if op & 0xF000 == 0xD000:              # mov.l @(disp,PC),Rn
-                lit, width = (pc & ~3) + 4 + (op & 0xFF) * 4, 4
-            elif op & 0xF000 == 0x9000:             # mov.w @(disp,PC),Rn
-                lit, width = pc + 4 + (op & 0xFF) * 2, 2
-            else:
-                continue
-            off = img.off_of(lit, required=False)
-            if off is not None:
-                reads.append((src + 2 * k, off, width))
-    return reads
-
-
 def layout(blob_path, mods):
     """(offset within the shared segment, total segment size) for every mod
     in the registry, in alphabetical order, then for every hook site's
@@ -663,14 +344,18 @@ def layout(blob_path, mods):
 def trampoline_size(key, hooks):
     sig, start, end = key
     span = sig[start:end]
-    return len(trampoline(span, [0] * sum(map(is_pcrel_load, span)),
+    return len(trampoline(span, [0] * sum(map(sigfind.is_pcrel_load, span)),
                           [0] * hooks, 0, 0))
 
 
 # The patches of one model's image: its ImageProfile, the routines of the mods
 # (placed in the image, and so laid out together) and the DataPatches (rewrites
 # of bytes already there).
-PatchSet = collections.namedtuple('PatchSet', 'profile mods tables', defaults=({},))
+class PatchSet(collections.namedtuple('PatchSet', 'profile mods tables', defaults=({},))):
+    __slots__ = ()
+
+    def patches(self):
+        return {**self.mods, **self.tables}
 
 
 def patch_set(profile, declared):
@@ -680,17 +365,21 @@ def patch_set(profile, declared):
                     {n: p for n, p in declared.items() if isinstance(p, DataPatch)})
 
 
+def leave_out(report, tag, name, what, reason):
+    report[name] = ('skipped', reason)
+    print('%s: %s not applied: %s' % (tag, what, reason))
+
+
 def patch_model(sets, blob_path, data, names, model, tag, report=None, spans=None):
     """patch() with the PatchSet `sets` holds for `model`, then its DataPatches.
     A mod the model has no patch for is reported as not applied; an image with
     none gets back as it is."""
     report = {} if report is None else report
     found = sets.get(model)
-    known = {**found.mods, **found.tables} if found else {}
+    known = found.patches() if found else {}
     for name in names:
         if name not in known:
-            report[name] = ('skipped', 'no patch for %s' % model)
-            print('%s: %s not applied: no patch for %s' % (tag, name, model))
+            leave_out(report, tag, name, name, 'no patch for %s' % model)
     if not any(name in known for name in names):
         return bytes(data)
     out = bytes(data)
@@ -735,7 +424,7 @@ def earlier_segment(img, mods, blobs, offsets):
         if addr is not None:
             bases.add(addr - skip - offsets[name])
     if len(bases) > 1:
-        raise NotApplied('the image carries routines from more than one earlier patch')
+        raise sigfind.NotApplied('the image carries routines from more than one earlier patch')
     return bases.pop() if bases else None
 
 
@@ -747,7 +436,7 @@ def routine_bytes(img, mod, blob, site_off):
     if mod.literal:
         routine[-4:] = struct.pack(order + 'I', replaced_literal(img, mod, site_off))
     for off, source in import_offsets(mod, blob, order):
-        routine[off:off + 4] = struct.pack(order + 'I', import_value(img, source))
+        routine[off:off + 4] = struct.pack(order + 'I', sigfind.import_value(img, source))
     return bytes(routine)
 
 
@@ -808,7 +497,7 @@ def patch(profile, blob_path, data, mods, names, tag='sigpatch', report=None, sp
     unknown = [n for n in names if n not in mods]
     if unknown:
         raise SystemExit('%s: unknown mod(s) %s' % (tag, ', '.join(unknown)))
-    img = Image(profile, data)
+    img = sigfind.Image(profile, data)
     selected = [n for n in sorted(mods) if n in names]
     report = {} if report is None else report
     spans = {} if spans is None else spans
@@ -816,19 +505,18 @@ def patch(profile, blob_path, data, mods, names, tag='sigpatch', report=None, sp
     offsets, total = layout(blob_path, mods)
 
     def skip(name, reason):
-        report[name] = ('skipped', reason)
-        print('%s: %s not applied: %s' % (tag, mods[name].what, reason))
+        leave_out(report, tag, name, mods[name].what, reason)
 
     try:
         dest = earlier_segment(img, mods, blobs, offsets)
-    except NotApplied as e:
+    except sigfind.NotApplied as e:
         for name in selected:
             skip(name, str(e))
         return bytes(img.d)
 
     sig_off, pending = {}, []
     for name in selected:
-        hits = sig_hits(img, mods[name].sig)
+        hits = sigfind.sig_hits(img, mods[name].sig)
         if len(hits) == 1:
             sig_off[name] = hits[0]
             pending.append(name)
@@ -856,7 +544,7 @@ def patch(profile, blob_path, data, mods, names, tag='sigpatch', report=None, sp
                 pending.remove(b)
                 skip(b, 'overlaps %s -- cannot combine' % mods[a].what)
 
-    reads = literal_pool_reads(img)
+    reads = sigfind.literal_pool_reads(img)
     for name in list(pending):
         mod = mods[name]
         lo, hi = sig_off[name] + 2 * mod.start, sig_off[name] + 2 * mod.end
@@ -874,7 +562,7 @@ def patch(profile, blob_path, data, mods, names, tag='sigpatch', report=None, sp
         mod = mods[name]
         try:
             routines[name] = routine_bytes(img, mod, blobs[name], sig_off[name])
-        except NotApplied as e:
+        except sigfind.NotApplied as e:
             pending.remove(name)
             skip(name, str(e))
     if not pending:
@@ -895,7 +583,7 @@ def patch(profile, blob_path, data, mods, names, tag='sigpatch', report=None, sp
         slots = [(offsets[n], len(routines[n])) for n in pending]
         slots += [(offsets[key], trampoline_size(key, len(hooks))) for key, hooks in new_hooks.items()]
         for start, size in slots:
-            if not profile.cave and any(b != ERASED for b in segment[start:start + size]):
+            if not profile.cave and any(b != sigfind.ERASED for b in segment[start:start + size]):
                 raise SystemExit('the space at %#x is taken' % (dest + start))
     except SystemExit as e:
         for name in pending:
@@ -910,10 +598,8 @@ def patch(profile, blob_path, data, mods, names, tag='sigpatch', report=None, sp
         _, start, end = key
         span_off = sig_off[hooks[0]] + 2 * start
         span = [img.u16(span_off + 2 * k) for k in range(end - start)]
-        span_literals = [img.u32(img.off_of((img.addr_of(span_off + 2 * k) & ~3) + 4
-                                            + (op & 0xFF) * 4))
-                         for k, op in enumerate(span) if is_pcrel_load(op)]
-        code = trampoline(span, span_literals, [dest + offsets[n] for n in hooks],
+        code = trampoline(span, sigfind.loaded_literals(img, span_off, span_off + 2 * len(span)),
+                          [dest + offsets[n] for n in hooks],
                           img.addr_of(span_off + 2 * len(span)), dest + offsets[key],
                           byteorder=profile.byteorder)
         segment[offsets[key]:offsets[key] + len(code)] = code
@@ -985,8 +671,7 @@ def patch_tables(data, tables, names, tag, report, spans):
         table = tables[name]
         hits = occurrences(bytes(img), table.table)
         if len(hits) != 1:
-            report[name] = ('skipped', 'table found %d times' % len(hits))
-            print('%s: %s not applied: table found %d times' % (tag, table.what, len(hits)))
+            leave_out(report, tag, name, table.what, 'table found %d times' % len(hits))
             continue
         lo = hits[0] - table.before
         window = bytes(img[lo:lo + table.reach])
@@ -998,9 +683,7 @@ def patch_tables(data, tables, names, tag, report, spans):
             print('%s: %s already applied' % (tag, table.what))
             continue
         if not all(n == e.count for n, e in zip(stock, edits)):
-            why = 'the bytes to change are not what this firmware has'
-            report[name] = ('skipped', why)
-            print('%s: %s not applied: %s' % (tag, table.what, why))
+            leave_out(report, tag, name, table.what, 'the bytes to change are not what this firmware has')
             continue
         patched = window
         for e in edits:

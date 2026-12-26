@@ -22,9 +22,9 @@ SoC registers (0xFFD90018 TCNT4, 0xA4D90040 USB1 INTSTS0, 0xFFE7FFFF fpscr
 mask) are the chip's, not the firmware's, and stay in the routines.
 """
 from deckshell import LiveMemory
-from dsppatch import DspAddress, DspLoop, DspTable
+from dspfind import DspAddress, DspLoop, DspTable
 import modelfw
-from sigpatch import Anchor, ImageProfile
+from sigfind import Anchor, ImageProfile
 
 # MAIN runs in place from 0x08000000. The routines go into the largest run of
 # erased flash in the image (on the v1.87 image the 938,112 bytes at

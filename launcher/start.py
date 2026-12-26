@@ -48,7 +48,7 @@ from concurrent.futures import ThreadPoolExecutor
 from . import chain, conf, deck, dsp_build, dsp_module, firmware, host, model, mods, setup, sites, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
-from .layout import Layout
+from .layout import Layout, commands
 from midi import profiles
 
 
@@ -260,7 +260,7 @@ def _finish_setup(lay, player, missing, dry, named):
     if dry or not stdin_is_tty():
         return False
     try:
-        ans = input("run ./setup.sh now? [Y/n] ").strip() or "y"
+        ans = input(commands("run ./setup.sh now? [Y/n] ")).strip() or "y"
     except EOFError:
         print()
         return False
@@ -278,7 +278,7 @@ def _offer_faster_module(lay, player, env, dry):
     say("the DSP module for the %s was built by an older generator; a new one runs faster." % player.title)
     try:
         ans = input("build it now (about %d minutes)? [y/N] " % dsp_build.build_minutes(
-            dsp_build.default_jobs(host.free_memory_mb(), os.cpu_count()))).strip().lower()
+            dsp_build.wanted_jobs(env, host.free_memory_mb()))).strip().lower()
     except EOFError:
         print()
         return
@@ -362,7 +362,7 @@ def main(argv):
                 chain.err("--model needs a player (one of: %s)" % " ".join(model.list_models()))
                 return 2
         elif a in ("-h", "--help"):
-            sys.stdout.write(__doc__[__doc__.index("  usage:"):])
+            sys.stdout.write(commands(__doc__[__doc__.index("  usage:"):]))
             return 0
         else:
             chain.err("unknown argument: %s (./start.sh --help)" % a)
@@ -401,7 +401,7 @@ def main(argv):
                           *(["Not the v%s images: %s" % (player.fw_version, " ".join(differ))] if differ else []),
                           *(["Switched off for it:"] + ["  - " + line for line in off] if off else []))
     if player.launch == "vm":
-        env = dict(os.environ)
+        env = dict(lay.runtime_env() if lay.packaged else {}, **os.environ)
         env.update(DJLINK=c["CDJ_DJLINK"], GROUP=c["CDJ_GROUP"])
         if c["CDJ_AUDIO"] != "1":
             env["NOSOUND"] = "1"

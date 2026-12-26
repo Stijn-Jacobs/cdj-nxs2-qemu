@@ -1,0 +1,13 @@
+{
+ "players": {
+  "cdj2000nxs2": {
+   "regions": {"bpm": [681, 304, 782, 344], "hundreds": [693, 318, 697, 340], "tenths": [756, 322, 762, 336]},
+   "steps": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "still"},
+    {"name": "two decimals, the digits moved up for them", "colour_px": 16, "expect": ["shows:hundreds=ffffff", "shows:tenths=ffffff"]},
+    {"name": "the BPM follows the tempo slider", "slide": 0.1, "expect": ["changes:bpm"]},
+    {"name": "and is the same again at 0", "slide": 0.5, "expect": ["restores:bpm@still", "shows:hundreds=ffffff"]}
+   ]
+  }
+ }
+}

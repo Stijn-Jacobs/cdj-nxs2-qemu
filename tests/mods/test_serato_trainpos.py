@@ -8,13 +8,14 @@ renderer, the image passes the update validator, an image that already carries
 it is left as it is, and the renderer sets up the same column range as stock
 from what the hook hands it."""
 import os
+import check_image
+import check_update
 import struct
 
 import pytest
 
 import patch_gui
-import sigpatch
-import validate
+import sigfind
 from players.cdj2000nxs2 import firmware as nxs2
 from helpers import path
 from sh2a import MASK, Memory, Sh2a, signed
@@ -321,8 +322,8 @@ def test_the_hook_sits_in_the_renderer_and_the_image_passes_the_validator():
         stock = f.read()
     spans = {}
     out = patch_gui.patch(stock, ['x3000trainpos', 'x3000keepwave'], spans=spans)
-    rep = validate.Report()
-    validate.check_gui_image(stock, out, nxs2.GUI_PROFILE, spans, rep)
+    rep = check_update.Report()
+    check_image.check_gui_image(stock, out, nxs2.GUI_PROFILE, spans, rep)
     assert not rep.failed, [text for state, text in rep.lines if state == 'FAIL']
     report = {}
     assert patch_gui.patch(out, ['x3000trainpos'], report=report) == out
@@ -341,10 +342,10 @@ def test_the_site_is_in_the_centre_waveform_renderer_that_wave3_is_already_in():
     only when a waveform is being drawn, like wave3's. Nothing else calls the
     hook's routine."""
     with open(REAL_GUI, 'rb') as f:
-        image = sigpatch.Image(nxs2.GUI_PROFILE, f.read())
+        image = sigfind.Image(nxs2.GUI_PROFILE, f.read())
     for name in ('wave3', 'x3000trainpos'):
         mod = patch_gui.MODS[name]
-        site = sigpatch.find_sig(image, mod)
+        site = sigfind.find_sig(image, mod)
         first, last = (image.addr_of(site + 2 * k) for k in (mod.start, mod.end - 1))
         assert RENDERER[0] <= first and last < RENDERER[1], name
 
@@ -355,7 +356,7 @@ SET_UP = (0x1C009AE4, 0x1C009B52)     # from the hooked span to the column loop
 def renderer_set_up(image, position, count, zoom, enable):
     """The locals the renderer's column loop reads, after it has run from the
     hook's site with this position word, render count and zoom."""
-    img = sigpatch.Image(nxs2.GUI_PROFILE, image)
+    img = sigfind.Image(nxs2.GUI_PROFILE, image)
     mem = Memory()
     for _, dest, src, size in img.copies():
         if nxs2.GUI_PROFILE.ram_base <= dest < nxs2.GUI_PROFILE.ram_end:

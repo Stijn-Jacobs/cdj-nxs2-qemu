@@ -10,15 +10,15 @@ import struct
 
 import pytest
 
-import modelfw
 import patch_main
-import sigpatch
+import routines
+import sigfind
 from players.cdj2000nxs import firmware as nxs
 from test_main_phrase import RET, STACK, Sh4
 from helpers import mod_row
 
 MODEL = 'cdj2000nxs'
-BEAT_JUMP = modelfw.mod_patch('beat_jump', MODEL)
+BEAT_JUMP = routines.mod_patch('beat_jump', MODEL)
 
 CODE = 0x04200000
 SAVED = STACK - 0x100
@@ -306,12 +306,12 @@ def test_a_pass_without_a_jump_touches_nothing():
 def test_real_main_has_each_site_and_import_where_the_design_puts_it():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
-    img = sigpatch.Image(nxs.MAIN_PROFILE, data)
+    img = sigfind.Image(nxs.MAIN_PROFILE, data)
     for name, at in (('beatjump', 0x042ED06C), ('beatjumpsend', 0x041C18B0)):
         mod = BEAT_JUMP.MODS[name]
-        assert img.addr_of(sigpatch.find_sig(img, mod) + 2 * mod.start) == at
+        assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == at
         for stock, source in mod.imports:
-            assert sigpatch.import_value(img, source) == stock
+            assert sigfind.import_value(img, source) == stock
     report = {}
     out = patch_main.patch(data, list(BEAT_JUMP.MODS), MODEL, report)
     assert {name: how for name, (how, _) in report.items()} == dict.fromkeys(BEAT_JUMP.MODS, 'applied')

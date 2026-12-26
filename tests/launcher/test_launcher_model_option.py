@@ -204,11 +204,11 @@ def test_deck_runs_another_main_image_with_the_knobs_of_that_image(tree, tmp_pat
     installed = os.path.join(tree.extract, "cdj900nxs", "main_unpacked.bin")
     # The installed image carries the C6747 program with its main loop 0x4CD0C
     # in; the other one carries none.
-    sys.path.insert(0, os.path.join(EMU, "mods"))
-    import sigpatch
+    sys.path.insert(0, os.path.join(EMU, "modtools"))
+    import sigfind
     from players.cdj900nxs import firmware as cdj900nxs
     loop = cdj900nxs.DSP_IDLE
-    program, loop_words = (sigpatch.word_signature(text)[0] for text in (loop.program, loop.sig))
+    program, loop_words = (sigfind.word_signature(text)[0] for text in (loop.program, loop.sig))
     with open(installed, "wb") as f:
         f.write(program.ljust(0x4CD0C - loop.off, b"\0") + loop_words)
     other = tmp_path / "under_test.bin"
@@ -405,7 +405,8 @@ def test_app_dry_run_for_the_cdj2000nxs_shows_the_display_on_vnc_and_the_app(tre
 
 
 def test_start_app_for_an_older_deck_passes_the_app_through(tmp_path, monkeypatch):
-    lay = SimpleNamespace(conf=str(tmp_path / "cdj.conf"), emu=EMU, root=str(tmp_path), packaged=False, logs=str(tmp_path))
+    lay = SimpleNamespace(conf=str(tmp_path / "cdj.conf"), emu=EMU, root=str(tmp_path), packaged=False, logs=str(tmp_path),
+                          extract=str(tmp_path / "extract"))
     (tmp_path / "cdj.conf").write_text("CDJ_NAME=show\n")
     monkeypatch.setattr(start, "Layout", lambda: lay)
     monkeypatch.setattr(start.setup, "gaps", lambda lay, player, env: {})
@@ -535,6 +536,20 @@ def test_setup_says_how_long_the_module_takes_and_asks_with_yes(tmp_path, monkey
     out = capsys.readouterr().out
     assert asked == [("build it now? (y/n)", "y")]
     assert "minutes on this PC" in out and "setup.sh --model xdj1000" in out
+
+
+def test_the_build_time_setup_names_follows_the_jobs_asked_for(tmp_path, monkeypatch, capsys):
+    s = _step_dsp(tmp_path, "xdj1000")
+    monkeypatch.delenv("CDJ_BUILD_DSP", raising=False)
+    monkeypatch.setattr(host, "free_memory_mb", lambda: None)
+    monkeypatch.setattr(os, "cpu_count", lambda: 12)
+    monkeypatch.setattr(s, "deck_ready", lambda: True)
+    monkeypatch.setattr(s, "_module_lacks", lambda: [])
+    monkeypatch.setattr(s, "_build_module", lambda: None)
+    for jobs, minutes in (("", 15), ("3", 30)):
+        monkeypatch.setenv("JOBS", jobs)
+        s.step_dsp()
+        assert "takes about %d to " % minutes in capsys.readouterr().out
 
 
 def test_a_pc_that_cannot_build_the_module_is_told_in_one_line(tmp_path, monkeypatch, capsys):

@@ -202,6 +202,7 @@ class Model:
         self.dsp_supplement_args = values.get("MODEL_DSP_SUPPLEMENT_ARGS", "")
         self.dsp_leftover_args = values.get("MODEL_DSP_LEFTOVER_ARGS", "")
         self.mixer_dsp_gen_args = values.get("MODEL_MIXER_DSP_GEN_ARGS", "")
+        self.mixer_play_steps = values.get("MODEL_MIXER_PLAY_STEPS", "")
         self.idle_s = values.get("MODEL_IDLE_S", "")
         self.mixer_dsp_horizon = values.get("MODEL_MIXER_DSP_HORIZON", "")
         self.mixer_dsp_poll_sigs = values.get("MODEL_MIXER_DSP_POLL_SIGS", "").split()
@@ -397,9 +398,17 @@ def load(model_id=None):
 
 
 def extract_dir(lay, model):
-    """Where this model's images live: the checkout's extract/ (or the
-    packaged program's firmware data folder) for the default model, else
-    <root>/<model's extract path>, mirroring the repository layout."""
+    """Where this model's images live: lay.extract (the checkout's extract/, or
+    the packaged program's firmware data folder) for the default model, and the
+    model's own folder in it for the others. Earlier packages put that folder
+    in extract/ beside the program; one that is there stays in use."""
     if model.extract == "extract":
         return lay.extract
-    return os.path.join(lay.root, model.extract)
+    beside = os.path.join(lay.root, model.extract)
+    return beside if os.path.isdir(beside) else os.path.join(lay.extract, model.extract.split("/", 1)[1])
+
+
+def shown_dir(lay, model):
+    """extract_dir as messages name it: a checkout's as the profile has it, the
+    packaged program's in full."""
+    return extract_dir(lay, model) if lay.packaged else model.extract

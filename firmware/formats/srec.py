@@ -13,6 +13,11 @@ The images differ on purpose, and the installed images depend on each:
             the lowest address or at a given one.
 """
 
+import struct
+
+from .crc import crc16_xmodem
+from .upd import LABEL_SIZE
+
 # Address bytes of each record type the players' sections carry; S1-S3 hold data.
 ADDRESS_BYTES = {b"0": 2, b"1": 2, b"2": 3, b"3": 4, b"7": 4, b"8": 3, b"9": 2}
 DATA = (b"1", b"2", b"3")
@@ -67,9 +72,68 @@ def records(lines, keep_sum=False, verify=False, strict=False, with_line=False):
         yield (addr, data, given) if with_line else (addr, data)
 
 
-def section_lines(section, label=32):
+def line(addr, data):
+    """The S2 record of `data` at `addr`."""
+    body = bytes([len(data) + 4]) + addr.to_bytes(3, "big") + data
+    return ("S2%s%02X" % (body.hex().upper(), ~sum(body) & 0xFF)).encode("ascii")
+
+
+def section_lines(section):
     """The record lines of a section, past its label."""
-    return section[label:].split(b"\r\n")
+    return section[LABEL_SIZE:].split(b"\r\n")
+
+
+class Section:
+    """A section of S-record lines, parsed from its bytes: the label, the lines,
+    and the CRC-16 trailer over both."""
+
+    def __init__(self, section):
+        self.errors = []
+        self.crc_ok = crc16_xmodem(section[:-2]) == struct.unpack("<H", section[-2:])[0]
+        body = section[LABEL_SIZE:-2]
+        if not body.endswith(b"\r\n"):
+            self.errors.append("body does not end with a line break")
+        self.lines = body.split(b"\r\n")[:-1]
+        self.data = []          # (address, bytes, line) for S1-S3
+        self.addrs = []         # per line: its address if it carries data
+        for line in self.lines:
+            before = len(self.data)
+            self._record(line)
+            self.addrs.append(self.data[-1][0] if len(self.data) > before else None)
+
+    def _record(self, line):
+        try:
+            kind, addr, data = parse(line)
+        except RecordError as e:
+            self.errors.append(str(e))
+            return
+        if kind in DATA:
+            self.data.append((addr, data, line))
+
+    def in_front(self, off):
+        """Every line that is not part of the packed application at `off`."""
+        return [line for line, addr in zip(self.lines, self.addrs) if addr is None or addr < off]
+
+    def run(self, off):
+        """(bytes of the packed application, errors): the records from `off`
+        up, which must follow each other without a gap."""
+        out, pos = bytearray(), off
+        for addr, data, _ in self.data:
+            if addr < off:
+                continue
+            if addr != pos:
+                return bytes(out), ["packed run has a gap or overlap at %#x" % addr]
+            out += data
+            pos += len(data)
+        return bytes(out), []
+
+    def prefix(self, off):
+        """The bytes of everything below `off`, 0xFF where nothing is written."""
+        flat = bytearray(b"\xff" * off)
+        for addr, data, _ in self.data:
+            if addr < off:
+                flat[addr:addr + len(data)] = data
+        return bytes(flat)
 
 
 def span(recs):

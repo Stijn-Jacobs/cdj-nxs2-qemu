@@ -2,7 +2,8 @@
 """usb_midi on the CDJ-2000NXS2's MAIN 1.87: the sending half in the USB-MIDI
 task, the timing half on the 1 ms timer."""
 from players.cdj2000nxs2.firmware import DEVICE, PLAYER_RECORDS, set_flag
-from sigpatch import Anchor, Mod
+from sigfind import Anchor
+from sigpatch import Mod
 
 # The USB-MIDI task's event loop, at its top: the task-state read, the load of
 # that state's event mask into r14 and the push of the infinite timeout, all
@@ -41,8 +42,6 @@ MODS = {
         what='USB-MIDI start/stop/clock, sending',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(USB_MIDI_FILL, USB_MIDI_COMMIT, MIDI_BUFIDX, MIDI_LENS),
         hook=True,
         **MIDI_TASK,
@@ -51,8 +50,6 @@ MODS = {
         what='USB-MIDI start/stop/clock, 1 ms timing',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(DEVICE, PLAYER1_RECORD, MIDI_LENS, MIDI_TASKSTATE, MIDI_CLASSFLAGS, SET_FLAG),
         hook=True,
         **TIMER_TICK,

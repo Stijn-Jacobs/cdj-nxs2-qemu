@@ -13,6 +13,7 @@ import struct
 import pytest
 
 import patch_main
+import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from test_serato_rx import nxs2_list, texts
@@ -442,11 +443,11 @@ def real():
 
 @needs_main
 def test_the_hook_runs_after_x3000in_in_the_hid_in_task(real):
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, real)
+    img = sigfind.Image(nxs2.MAIN_PROFILE, real)
     mod = patch_main.MODS['x3000browse']
-    assert img.addr_of(sigpatch.find_sig(img, mod) + 2 * mod.start) == 0x084F70C2
+    assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == 0x084F70C2
     for stock, source in mod.imports:
-        assert sigpatch.import_value(img, source) == stock
+        assert sigfind.import_value(img, source) == stock
     assert sigpatch.hook_sites(patch_main.MODS)[sigpatch.site_key(mod)] == ['x3000in', 'x3000browse']
 
 

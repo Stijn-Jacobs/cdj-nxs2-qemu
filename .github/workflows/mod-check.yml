@@ -6,7 +6,7 @@
 # check holds only if it fails on the stock player (release_check --mod-off).
 #
 # Which mods: the plan job diffs the push (before..after) against mods/<mod>/.
-# A change to the shared patch tools (mods/*.py), the mod registry or the check
+# A change to the shared patch tools (modtools/), the mod registry or the check
 # itself selects every mod; a README alone selects none. Only players that the
 # release check runs in CI are used (public, unencrypted updates, fetched at run
 # time and checked against the profile's pinned SHA-256 as there). The Linux
@@ -24,6 +24,7 @@ on:
     branches: [main]
     paths:
       - "mods/**"
+      - "modtools/**"
       - "launcher/mods.py"
       - "launcher/mod_regress.py"
       - "launcher/release_check.py"

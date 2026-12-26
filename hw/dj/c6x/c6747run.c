@@ -71,7 +71,8 @@
  *                 [-count pc] [-log file] [-hot n] [-isr line] [-watch lo-hi]
  *                 [-tone mcasp.ser.slot:Hz[:dBFS]]... [-wav prefix]
  *                 [-spi word=value[@s]]... [-spilink port] [-spiready port]
- *                 [-spifree] [-pcmlink port] [-pcmwait ms] [-pace s] [-pcmin lanes] [-pcmout lanes]
+ *                 [-spifree] [-gpiohigh pins] [-pcmlink port] [-pcmwait ms] [-pace s]
+ *                 [-pcmin lanes] [-pcmout lanes]
  *                 [-spilog file] [-spirxlog file] [-dump file] [-pollskip]
  *                 [-horizon off|shadow|on] [-hpilink port] [-hpiboot]
  *                 [-hpipreload] [-hpiverify image] [-hpilog file]
@@ -106,6 +107,8 @@
  *          after an edge), and only once the master has clocked that many
  *          does it get the next edge, with the DSP's latest reply; until the
  *          first frame the link is in step
+ *   -gpiohigh <bank>.<bit>[,...] the DSP's GPIO inputs the board holds high; the
+ *          others read low. Not with -aisboot, whose master drives them
  *   -pcmlink audio in and out on 127.0.0.1:port, for a player's decks:
  *          each frame in is little-endian 32-bit samples, full scale; sample
  *          k is added to the receive word of lane k of -pcmin, and each
@@ -180,24 +183,19 @@
  *          the same cycles as fast as the core runs, so two builds, or a module
  *          and the interpreter, can be compared on a player's own traffic
  */
-#include <arpa/inet.h>
 #include <inttypes.h>
 #include <math.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <time.h>
-#include <unistd.h>
 #include <zlib.h>
 
 #include "c66x.h"
 #include "c66x_ais.h"
 #include "dsp_edma3.h"
+#include "host_sock.h"
 #include "soc_aisboot.h"
 #include "soc_gpio.h"
 #include "soc_uhpi.h"
@@ -852,7 +850,7 @@ static void pcm_fill(void)
         B.pcm_at = 0;
     }
     while (B.pcm_have < sizeof(B.pcm_buf) &&
-           (n = recv(B.pcm, B.pcm_buf + B.pcm_have, sizeof(B.pcm_buf) - B.pcm_have, MSG_DONTWAIT)) > 0)
+           (n = sock_recv_now(B.pcm, B.pcm_buf + B.pcm_have, sizeof(B.pcm_buf) - B.pcm_have)) > 0)
         B.pcm_have += n;
 }
 
@@ -978,12 +976,12 @@ static void pcm_flush(void)
         B.pcm_nout = 0;
         return;
     }
-    n = send(B.pcm, B.pcm_out, len, MSG_DONTWAIT);
+    n = sock_send_now(B.pcm, B.pcm_out, len);
     if (n < 0)
         n = 0;
     /* A frame cut short would shift every later one: finish it. */
     while (n % out) {
-        ssize_t more = send(B.pcm, (uint8_t *)B.pcm_out + n, out - n % out, 0);
+        ssize_t more = sock_send(B.pcm, (uint8_t *)B.pcm_out + n, out - n % out);
 
         if (more <= 0)
             break;
@@ -1796,8 +1794,11 @@ static void spi_write(uint32_t addr, uint32_t val)
     spi_irq();
 }
 
-/* Modelled with a boot master only; without one the block is register memory. */
+/* Modelled with a boot master only; without one the block is register memory,
+ * its input levels those of -gpiohigh. */
 static soc_gpio gpio;
+static uint32_t gpio_high[SOC_GPIO_PAIRS];
+#define GPIO_IN_DATA(pair) (SOC_GPIO_BASE + 0x20 + 0x28 * (pair))
 
 static uint32_t bus_read(void *opaque, uint32_t addr, unsigned size)
 {
@@ -1863,9 +1864,11 @@ static int link_listen(const char *port)
     struct sockaddr_in a = { .sin_family = AF_INET,
                              .sin_port = htons(strtoul(port, NULL, 0)),
                              .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
-    int one = 1, s = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1, s;
 
-    if (s < 0 || setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one)) ||
+    sock_start();
+    s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0 || setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (void *)&one, sizeof(one)) ||
         bind(s, (struct sockaddr *)&a, sizeof(a)) || listen(s, 1)) {
         perror(port);
         return -1;
@@ -1878,9 +1881,9 @@ static int link_accept(int s)
 {
     int one = 1, fd = accept(s, NULL, NULL);
 
-    close(s);
+    sock_close(s);
     if (fd >= 0)
-        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+        setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (void *)&one, sizeof(one));
     return fd;
 }
 
@@ -1888,7 +1891,7 @@ static int link_accept(int s)
 static void link_send(int fd, const uint8_t *buf, size_t len)
 {
     while (len && !B.spi_closed) {
-        ssize_t n = write(fd, buf, len);
+        ssize_t n = sock_send(fd, buf, len);
 
         if (n <= 0)
             B.spi_closed = 1;
@@ -2297,7 +2300,7 @@ static void spi_link_receive(void)
             }
             break;
         }
-        ssize_t n = read(B.spi_link, buf, sizeof(buf));
+        ssize_t n = sock_recv(B.spi_link, buf, sizeof(buf));
 
         if (n <= 0) {
             B.spi_closed = 1;
@@ -2622,6 +2625,22 @@ static int parse_lanes(const char *arg, pcm_lane *lane, unsigned *count)
     return n ? 0 : -1;
 }
 
+/* -gpiohigh's list of <bank>.<bit> pins into gpio_high. */
+static int parse_gpio_high(const char *arg)
+{
+    unsigned bank, bit;
+    int used;
+
+    do {
+        if (sscanf(arg, "%u.%u%n", &bank, &bit, &used) < 2 || bank >= SOC_GPIO_PAIRS * 2 ||
+            bit >= 16 || (arg[used] && arg[used] != ','))
+            return -1;
+        gpio_high[bank / 2] |= 1u << (bank % 2 * 16 + bit);
+        arg += used;
+    } while (*arg++);
+    return 0;
+}
+
 /* The head of the one loop in L2 that a signature matches, 0 for none or
  * for more than one. */
 static uint32_t find_poll_loop(void)
@@ -2878,6 +2897,11 @@ int main(int argc, char **argv)
                 fprintf(stderr, "-spiwords n, 2 <= n <= %d\n", SPI_MAX_WORDS);
                 return 2;
             }
+        } else if (!strcmp(argv[i], "-gpiohigh") && i + 1 < argc) {
+            if (parse_gpio_high(argv[++i])) {
+                fprintf(stderr, "-gpiohigh bank.bit[,...]\n");
+                return 2;
+            }
         } else if (!strcmp(argv[i], "-spifree"))
             B.spi_free = 1;
         else if (!strcmp(argv[i], "-spiready") && i + 1 < argc)
@@ -2952,7 +2976,7 @@ int main(int argc, char **argv)
                 "[-wav prefix] [-watch lo-hi]\n"
                 "                [-spi word=value[@s]]... [-spilink port] "
                 "[-spiready port]\n"
-                "                [-spifree] [-pcmlink port] [-pcmwait ms] [-pcmin lanes] [-pcmout lanes] [-spilog file] [-spirxlog file] [-dump file] [-pollskip] [-pollsig len:off=word,...]\n"
+                "                [-spifree] [-gpiohigh pins] [-pcmlink port] [-pcmwait ms] [-pcmin lanes] [-pcmout lanes] [-spilog file] [-spirxlog file] [-dump file] [-pollskip] [-pollsig len:off=word,...]\n"
                 "                [-horizon off|shadow|on] [-pace s]\n"
                 "                [-hpilink port] [-hpiboot] [-hpipreload] [-hpiverify image] "
                 "[-hpilog file] [-aisboot port] [-aisimage image] [-aislog file] "
@@ -3030,6 +3054,9 @@ int main(int argc, char **argv)
     c66x_bus bus = { NULL, bus_read, bus_write };
     c66x_core *c = c66x_new(&bus);
     B.core = c;
+    for (unsigned pair = 0; pair < SOC_GPIO_PAIRS; pair++)
+        if (gpio_high[pair])
+            reg(GPIO_IN_DATA(pair))->val = gpio_high[pair];
     B.edma = (CdjEdma3){ .ram = edma_ram, .stored = edma_stored,
                          .write_word = edma_write_word,
                          .read_word = edma_read_word,
@@ -3072,7 +3099,6 @@ int main(int argc, char **argv)
 
         if ((link_port && ls < 0) || (ready_port && rs < 0) || (pcm_port && ps < 0))
             return 1;
-        signal(SIGPIPE, SIG_IGN);
         fprintf(stderr, "waiting for the SPI master on%s%s%s%s\n",
                 link_port ? " port " : "", link_port ? link_port : "",
                 ready_port ? ", ready on port " : "", ready_port ? ready_port : "");
@@ -3094,7 +3120,6 @@ int main(int argc, char **argv)
 
         if (as < 0)
             return 1;
-        signal(SIGPIPE, SIG_IGN);
         fprintf(stderr, "waiting for the AIS boot master on port %s\n", ais_port);
         if ((fd = link_accept(as)) < 0) {
             perror("accept");
@@ -3120,7 +3145,6 @@ int main(int argc, char **argv)
 
         if (hs < 0)
             return 1;
-        signal(SIGPIPE, SIG_IGN);
         fprintf(stderr, "waiting for the HPI host on port %s\n", hpi_port);
         if ((fd = link_accept(hs)) < 0) {
             perror("accept");

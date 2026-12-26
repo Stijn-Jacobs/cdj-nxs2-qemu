@@ -19,6 +19,7 @@ import urllib.request
 import zipfile
 
 from . import host
+from .layout import shown_path
 
 REPO = "M-Igashi/baken"
 _API_LATEST = "https://api.github.com/repos/%s/releases/latest" % REPO
@@ -142,7 +143,7 @@ def fetch(con, lay):
         binary = os.path.join(install_dir, name)
     if not host.is_windows():
         os.chmod(binary, os.stat(binary).st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-    con.good("baken %s (%s) -> %s" % (release.get("tag_name", "?"), asset, os.path.relpath(binary, lay.root)))
+    con.good("baken %s (%s) -> %s" % (release.get("tag_name", "?"), asset, shown_path(lay, binary)))
     return binary
 
 
@@ -168,7 +169,7 @@ def ensure(con, lay, o):
         return p
     if o.dry:
         con.would("download the matching baken release asset (github.com/%s) into %s"
-                  % (REPO, os.path.relpath(_install_dir(lay), lay.root)))
+                  % (REPO, shown_path(lay, _install_dir(lay))))
         return None
     con.info("baken (MIT, github.com/%s) writes the USB export from a plain folder of music." % REPO)
     p = fetch(con, lay)

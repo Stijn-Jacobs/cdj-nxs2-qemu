@@ -29,8 +29,8 @@ import os
 import struct
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mods"))
-import sigpatch  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "modtools"))
+import sigfind  # noqa: E402
 
 PT_LOAD, PF_X = 1, 1
 
@@ -58,11 +58,11 @@ def call_target(elf, off):
 def find(elf, args):
     """(at, prev, old, [new, ...]) of each site of the row with these args in the
     player `elf`."""
-    want, mask = sigpatch.word_signature(args["sig"])
+    want, mask = sigfind.word_signature(args["sig"])
     hits = [(off, vaddr - start) for start, size, vaddr in code_segments(elf)
-            for off in sigpatch.masked_hits(elf, want, mask, start, start + size, 4)]
+            for off in sigfind.masked_hits(elf, want, mask, start, start + size, 4)]
     if len(hits) != int(args.get("count", "1"), 0):
-        raise sigpatch.NotApplied("its code is in the player %d times" % len(hits))
+        raise sigfind.NotApplied("its code is in the player %d times" % len(hits))
     found = []
     for start, to_address in hits:
         off = start + int(args["off"], 0)
@@ -88,11 +88,11 @@ def place(table, elf):
             args = dict(w.split("=", 1) for w in words[3:])
             try:
                 if "sig" not in args:
-                    raise sigpatch.NotApplied("it names no code to find its site by")
+                    raise sigfind.NotApplied("it names no code to find its site by")
                 if elf is None:
-                    raise sigpatch.NotApplied("the player is not in the image")
+                    raise sigfind.NotApplied("the player is not in the image")
                 found = find(elf, args)
-            except sigpatch.NotApplied as e:
+            except sigfind.NotApplied as e:
                 print("stand-in %s left out: %s" % (words[0], e))
                 continue
             kept = [w for w in words[3:] if w.split("=", 1)[0] not in ("sig", "off", "new", "count")]

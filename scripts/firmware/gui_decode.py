@@ -40,10 +40,8 @@ import sys, os, re, struct, collections, math
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.formats import upd
-from lzss_decode import unpack
+from firmware.formats.lzss import unpack
 
-GUI_RING_INIT = 0x20
-GUI_RING_POS = 4078
 GUI_STREAM_OFF = 0x24
 
 
@@ -53,7 +51,7 @@ def gui_section_from_upd(data):
 
 
 def decode(section):
-    hdr = section[:32].rstrip(b'\x00 ').decode('latin1')
+    hdr = upd.label(section)
     declared = struct.unpack_from('>I', section, 0x20)[0]
     avail = len(section) - GUI_STREAM_OFF
     # Bounded to the declared length, not the whole section: the 2-byte
@@ -61,8 +59,7 @@ def decode(section):
     # feeding it in only happened to decode to nothing extra for Pioneer's
     # own images. A re-encoded section's trailer is a different value and is
     # not guaranteed to be as harmless.
-    out = unpack(section[:GUI_STREAM_OFF + declared], GUI_STREAM_OFF,
-                 GUI_RING_INIT, GUI_RING_POS)
+    out = unpack(section[:GUI_STREAM_OFF + declared], GUI_STREAM_OFF)
     return hdr, declared, avail, out
 
 

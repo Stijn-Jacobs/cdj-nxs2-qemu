@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """phrase_grid on the CDJ-2000NXS2: four display routines (1.81) that mark
 every 32 beats of the beat grid on the zoomed waveform and under the overview."""
-from sigpatch import Anchor, Mod
+from sigfind import Anchor
+from sigpatch import Mod
 
 # code
 SET_PEN = (0x0E505A2E, Anchor(sig=[0xD142, 0x410B, 0x64D2, 0x51FE, 0xE502, 0x64D2], index=0, literal=True))
@@ -59,8 +60,6 @@ MODS = {
         ],
         start=4,            # `tst r14,r14`, the minute count check
         end=52,             # up to `mov #0,r10`, where the branches meet
-        args=[],
-        literal=False,
         imports=(DRAW_CONTEXT, SET_PEN, FILL_RECT, TRACK_LENGTH, HOT_CUES, BEAT_GRID),
     ),
     # The grid builder, once a new grid is in: its store of the grid's offset
@@ -76,8 +75,6 @@ MODS = {
         ],
         start=5,            # `mov.l 0xfff880e4,r14`
         end=14,             # through the memset's delay slot
-        args=[],
-        literal=False,
         hook=True,
         imports=(STRIP_REDRAW,),
     ),
@@ -100,8 +97,6 @@ MODS = {
         ],
         start=1,            # `tst r2,r2`, the tag shown or not
         end=66,             # through the letter's call, to the cue loop's `dt`
-        args=[],
-        literal=False,
         imports=(DRAW_CONTEXT, SET_PEN, FILL_RECT, CUE_LETTER),
     ),
 }

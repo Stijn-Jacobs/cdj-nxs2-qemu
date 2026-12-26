@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """beat_jump on the CDJ-2000NXS MAIN 1.44: QUANTIZE held and a pair of keys
 jumps by 4, 8, 16 or 32 beats inside the sound the DSP already holds."""
-from sigpatch import Anchor, DataPatch, Edit, FreeEnd, Mod
+from sigfind import Anchor, FreeEnd
+from sigpatch import DataPatch, Edit, Mod
 
 # The UI task's copy of the panel's key state: the last two stores of it, the
 # call between them (its result in r0) and the read of fpscr after it.
@@ -50,8 +51,6 @@ MODS = {
         what='beat jump: QUANTIZE held turns four pairs of keys into 4/8/16/32 beat jumps',
         target='main',
         fw_versions=('1.44',),
-        args=[],
-        literal=False,
         imports=(KEYS, KEYS_BEFORE, WORK, GET_QUANTIZE, SET_QUANTIZE, SETTING_CHANGED, LOOPING),
         hook=True,
         **KEY_COPY,
@@ -60,8 +59,6 @@ MODS = {
         what='beat jump: the distance from the beat grid, sent to the DSP',
         target='main',
         fw_versions=('1.44',),
-        args=[],
-        literal=False,
         imports=(WORK, SEND_COMMAND),
         hook=True,
         **LINK_PASS,

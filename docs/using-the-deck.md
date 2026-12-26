@@ -124,6 +124,11 @@ without that key the page refuses. `--app --web` gives both.
 | `F2` | the screen beside the face at full size, on/off |
 | `F3`, or right-click the screen | the screen in a window of its own (CDJ-2000NXS2 and XDJ-1000MK2; resizable, `F11` full screen) |
 
+After a needle search in pause the CDJ-2000 ignores PLAY until it has found the
+place, and does not remember the press: press PLAY again. The firmware does this
+itself. How long it takes hangs on the DSP: without its module the emulated DSP
+runs far below real time, and the search takes a good deal longer.
+
 </details>
 
 <details>

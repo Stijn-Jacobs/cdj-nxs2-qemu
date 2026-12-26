@@ -3,6 +3,8 @@
   "cdj2000nxs2": {
    "steps": [
     {"name": "beat messages while playing", "expect": ["sends:50010=/cdj/1/beat"]},
+    {"name": "timing goes out with the beats", "expect": ["sends:50010=/cdj/1/timing"]},
+    {"name": "state messages come round", "expect": ["sends:50010=/cdj/1/loaded", "sends:50010=/cdj/1/track"]},
     {"name": "pause sends stop", "press": "play_pause", "expect": ["stops", "sends:50010=/cdj/1/stop"]},
     {"name": "play sends play", "press": "play_pause", "expect": ["moves", "sends:50010=0x2f63646a2f312f706c617900"]}
    ]

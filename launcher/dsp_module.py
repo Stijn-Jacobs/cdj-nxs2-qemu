@@ -31,7 +31,7 @@ import re
 import sys
 
 from . import firmware, host, mcu_chips, model
-from .layout import Layout
+from .layout import Layout, program_command
 
 STAMP = "m.stamp"
 DECLINED = "m.declined"
@@ -156,9 +156,8 @@ def mixer_image(lay, m):
 
 def mixer_current(lay, m):
     """What a mixer module built now would be stamped with: the stamp of the
-    model's decks, but of the mixer DSP's program."""
-    image = mixer_image(lay, m)
-    return current(lay, m, image if os.path.isfile(image) else os.devnull)
+    model's decks, but of the mixer DSP's program, which has to be installed."""
+    return current(lay, m, mixer_image(lay, m))
 
 
 def mixer_module(lay, m):
@@ -166,13 +165,13 @@ def mixer_module(lay, m):
     code and this mixer program; else "" (the DSP then interprets)."""
     folder = os.path.join(lay.jit_cache, m.mixer_module_dir)
     path = os.path.join(folder, "m.so")
-    if not m.mixer_dsp_gen_args or not os.path.isfile(path):
+    if not m.mixer_dsp_gen_args or not os.path.isfile(path) or not os.path.isfile(mixer_image(lay, m)):
         return ""
     return path if differences(folder, mixer_current(lay, m)) == [] else ""
 
 
 def build_command(lay, m):
-    return ("CDJ-Emulator setup" if lay.packaged else "./setup.sh") + " --model %s" % m.id
+    return (program_command() + " setup" if lay.packaged else "./setup.sh") + " --model %s" % m.id
 
 
 def check(lay, m):

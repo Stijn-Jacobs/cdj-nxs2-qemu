@@ -5,8 +5,9 @@ while MASTER TEMPO is held, sent to the DSP in the low half of the speed
 block's word 5, which the builder leaves 0, and cleared on every track load.
 The DSP program keeps its MASTER TEMPO vocoder running under a shift and feeds
 it the stream resampled by 2^(n/12) (dsp_keyshiftdsp.s)."""
-from dsppatch import DspBranch, DspBuilt, DspCallTarget, DspCode, DspEdit, DspMod
-from sigpatch import Anchor, FreeEnd, Mod
+from dsppatch import B_S1, CALLP, DspBranch, DspBuilt, DspCallTarget, DspCode, DspEdit, DspMod
+from sigfind import Anchor, FreeEnd
+from sigpatch import Mod
 
 # The call that writes the finished speed block to the DSP, 0x08BF3720 with
 # r4 = r15 + r10, which every mode arm of the block builder branches to, and
@@ -67,11 +68,6 @@ SHIFT = (0x08B4BB08, FreeEnd(-6))
 CODE = 0xC0053000
 KS_MT, KS_MT_LOAD, KS_HOP, KS_PULL, KS_APPEND = (CODE + 8 * k for k in range(5))
 
-
-# The words a b or callp into the code is built on: its opcode, unit and p-bit.
-CALLP = 0x10000012
-B_S1 = 0x00000010
-
 # Each edit is found by the program's own words around it (on 1.15 at the
 # address in its comment), the mod's other edited words left out.
 DSP_EDITS = (
@@ -116,7 +112,6 @@ MODS = {
         what='key shift: the shift sent to the DSP in the speed block',
         target='main',
         fw_versions=('1.15',),
-        args=[],
         literal=True,
         imports=(SHIFT, SPEED_SNAP),
         hook=False,
@@ -126,8 +121,6 @@ MODS = {
         what='key shift: pads A, B and C step it while MASTER TEMPO is held',
         target='main',
         fw_versions=('1.15',),
-        args=[],
-        literal=False,
         imports=(MT_KEY, SHIFT, SCREEN, TOUCH_XY, PAD_LAST),
         hook=True,
         **PANEL_COPY,
@@ -136,8 +129,6 @@ MODS = {
         what='key shift: back to no shift on every track load',
         target='main',
         fw_versions=('1.15',),
-        args=[],
-        literal=False,
         imports=(SHIFT,),
         hook=True,
         **MAILBOX_SEND,

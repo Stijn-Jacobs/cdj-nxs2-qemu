@@ -19,7 +19,10 @@ import modelfw
 import patch_gui
 import patch_main
 import patch_update
+import routines
+import sigfind
 import sigpatch
+from firmware.formats.crc import crc16_xmodem
 from players.cdj2000nxs2 import firmware as nxs2
 from helpers import path, run_script
 from test_mod_hooks import HOOKS, MODS as HOOK_MODS, build_image as build_hook_image
@@ -101,7 +104,7 @@ def test_a_bare_main_file_is_patched_without_a_manifest(tmp_path, monkeypatch, s
     _, _, _, patched = main_decode.decode(out.read_bytes(), 0x40000)
     assert patched == sigpatch.patch(profile, bp, image, mods, ["xip"])
     assert out.read_bytes()[:32] == section[:32]
-    assert gui_encode.crc16_xmodem(out.read_bytes()[:-2]) == struct.unpack("<H", out.read_bytes()[-2:])[0]
+    assert crc16_xmodem(out.read_bytes()[:-2]) == struct.unpack("<H", out.read_bytes()[-2:])[0]
     assert (out.parent / "C2KPANL.UPD").read_bytes() == b"panel"
     again = tmp_path / "again.UPD"
     run_patch_update(monkeypatch, "--model", "cdj2000", out, again, "xip")
@@ -111,14 +114,14 @@ def test_a_bare_main_file_is_patched_without_a_manifest(tmp_path, monkeypatch, s
 def test_a_container_given_for_a_one_file_per_section_player_is_refused(tmp_path):
     src = tmp_path / "in.UPD"
     src.write_bytes(build_upd(b"CDJ-2000 MAIN   Ver4.33        0"))
-    r = run_script("mods/patch_update.py", "--model", "cdj2000", src, tmp_path / "out.UPD", "osc")
+    r = run_script("modtools/patch_update.py", "--model", "cdj2000", src, tmp_path / "out.UPD", "osc")
     assert r.returncode != 0
 
 
 def test_every_routine_lives_in_its_players_folder():
-    nxs2 = modelfw.routine_source("main", "osc", "cdj2000nxs2")
+    nxs2 = routines.source("main", "osc", "cdj2000nxs2")
     assert nxs2 == os.path.join(EMU, "mods", "osc", "cdj2000nxs2", "main_osc.s")
-    xdj = modelfw.routine_source("main", "trackfilter", "xdj700")
+    xdj = routines.source("main", "trackfilter", "xdj700")
     assert xdj == os.path.join(EMU, "mods", "track_filter", "xdj700", "main_trackfilter.s")
 
 
@@ -126,7 +129,7 @@ def declarations():
     """(folder, its patch.py) for every mods/<mod>/<model>/ that patches something."""
     for patch in sorted(glob.glob(os.path.join(EMU, "mods", "*", "*", "patch.py"))):
         folder = os.path.dirname(patch)
-        yield folder, modelfw.mod_patch(os.path.basename(os.path.dirname(folder)), os.path.basename(folder))
+        yield folder, routines.mod_patch(os.path.basename(os.path.dirname(folder)), os.path.basename(folder))
 
 
 def test_a_mod_folder_holds_every_routine_it_declares():
@@ -144,7 +147,7 @@ def test_no_two_mods_hand_words_over_in_the_same_bytes():
         model = os.path.basename(folder)
         for mod in decl.MODS.values():
             for _, source in getattr(mod, "imports", ()):
-                if isinstance(source, sigpatch.FreeEnd):
+                if isinstance(source, sigfind.FreeEnd):
                     for b in range(source.delta, source.delta + 4):
                         assert owner.setdefault((model, b), folder) == folder, (folder, source)
 
@@ -158,13 +161,13 @@ def test_a_model_with_no_patch_set_gets_its_image_back_and_a_reason():
 
 def test_list_shows_nothing_for_a_model_without_patches():
     for tool in ("patch_main.py", "patch_gui.py", "patch_update.py"):
-        r = run_script("mods/" + tool, "--model", "xdj1000", "--list")
+        r = run_script("modtools/" + tool, "--model", "xdj1000", "--list")
         assert r.returncode == 0 and r.stdout == "", tool
-    assert "wave3data" in run_script("mods/patch_main.py", "--model", "cdj2000nxs2", "--list").stdout
+    assert "wave3data" in run_script("modtools/patch_main.py", "--model", "cdj2000nxs2", "--list").stdout
 
 
 def test_a_mod_with_nothing_for_the_model_is_refused_by_patch_update(tmp_path):
-    r = run_script("mods/patch_update.py", "--model", "xdj1000", tmp_path / "in.UPD",
+    r = run_script("modtools/patch_update.py", "--model", "xdj1000", tmp_path / "in.UPD",
                    tmp_path / "out.UPD", "osc")
     assert r.returncode != 0
     assert "has nothing to write into a xdj1000 .UPD" in r.stderr
@@ -188,17 +191,17 @@ MAIN_ALL = ["wave3data", "wave3detail", "wave3ovdata", "wave3ovfetch", "phrasefe
 # its image, bigger.
 PINNED = [
     ("main_unpacked.bin", patch_main, MAIN_ALL,
-     "9207a52bc965f9bcecd42901cb8dcb211538c4b654e7bc4155eef5dc6897dc40"),
+     "3e3eb1c3c53e7c93d97aab4a85d644c4d700f1f56c5da480758b10a6f468e725"),
     ("main_unpacked.bin", patch_main, ["osc", "oscbeat"],
-     "859c21717b88e9d54995649ed3c9140eb7921ee74a1a0afd286abfc7e2ef6156"),
+     "0cb23b7d11663e8ae17739949caf2d2bdb9f9e1a7d1f44169c76a7e03f4e5e30"),
     ("main_unpacked.bin", patch_main, ["gatecue", "gatecuepress"],
-     "eb60cc9fd6c6b407248864d1f02ceee5213e1f8bfc3e84b5cf21e5b4bd71e041"),
+     "b3c0f9251dab4519621b5cf4ecaa2c2ce768358c79ccf44a4f8c77a2cd9254bd"),
     ("main_unpacked.bin", patch_main, ["beatjumplong"],
      "c44fe3b05df50cdbacbaebc7778adbe624609e0d29cfbddd1fc2ee12359fed63"),
     ("gui_unpacked.bin", patch_gui, ["wave3", "wave3ov", "phrase"],
-     "e3a3ab4e82ee033c68916565736d59a68b4f5377fee8799ce500e160bb00cfd9"),
+     "babf09c01d59fd88cea06873575688f426c1be2fd07fab0b152d90bde8fa3dad"),
     ("gui_unpacked.bin", patch_gui, ["wave3"],
-     "f76daa137af1cabb983758e27c77b16f6471f2f60051bbdecb528edf93a16621"),
+     "ff70e30eb7cbf75b81ad059a543ffe51535ae01a7fd31ceaaf83d899b5167534"),
 ]
 
 
@@ -214,11 +217,11 @@ def test_the_nxs2_images_patch_to_the_same_bytes_as_before(image, tool, names, d
 @needs_real
 def test_the_dynamic_free_space_is_where_the_nxs2_profile_puts_it():
     with open(REAL["main_unpacked.bin"], "rb") as f:
-        img = sigpatch.Image(nxs2.MAIN_PROFILE, f.read())
+        img = sigfind.Image(nxs2.MAIN_PROFILE, f.read())
     dynamic = nxs2.MAIN_PROFILE._replace(ram_base=None, ram_end=None)
     size = 11648
     assert (sigpatch.place_inplace(img, size)
-            == sigpatch.place_inplace(sigpatch.Image(dynamic, img.d), size))
+            == sigpatch.place_inplace(sigfind.Image(dynamic, img.d), size))
 
 
 # -- an image taken as it comes ---------------------------------------------------
@@ -246,7 +249,7 @@ def test_an_image_already_carrying_our_mods_is_left_as_it_is(tmp_path):
 
 def test_a_foreign_edit_inside_a_signature_leaves_that_mod_out_and_the_rest_in(tmp_path):
     profile, data, mods, bp = patched_pair(tmp_path)
-    site = sigpatch.find_sig(sigpatch.Image(profile, data), mods["mod_a"])
+    site = sigfind.find_sig(sigfind.Image(profile, data), mods["mod_a"])
     edited = bytearray(data)
     struct.pack_into(">H", edited, site + 2 * 4, 0x1234)        # someone else's change in A's span
     report = {}
@@ -259,7 +262,7 @@ def test_a_foreign_edit_inside_a_signature_leaves_that_mod_out_and_the_rest_in(t
 
 def test_a_foreign_edit_beside_a_signature_changes_nothing_for_the_mod(tmp_path):
     profile, data, mods, bp = patched_pair(tmp_path)
-    site = sigpatch.find_sig(sigpatch.Image(profile, data), mods["mod_a"])
+    site = sigfind.find_sig(sigfind.Image(profile, data), mods["mod_a"])
     edited = bytearray(data)
     struct.pack_into(">H", edited, site - 2, 0x1234)            # the word just before the signature
     report = {}
@@ -280,7 +283,7 @@ def test_a_foreign_edit_elsewhere_in_a_patched_image_keeps_our_mods_recognised(t
 def test_an_edit_inside_our_call_site_is_not_taken_for_our_patch(tmp_path):
     profile, data, mods, bp = patched_pair(tmp_path)
     once = bytearray(sigpatch.patch(profile, bp, data, mods, ["mod_a"]))
-    site = sigpatch.find_sig(sigpatch.Image(profile, data), mods["mod_a"]) + 2 * mods["mod_a"].start
+    site = sigfind.find_sig(sigfind.Image(profile, data), mods["mod_a"]) + 2 * mods["mod_a"].start
     once[site + 1] ^= 0x10
     report = {}
     sigpatch.patch(profile, bp, bytes(once), mods, ["mod_a"], report=report)
@@ -289,7 +292,7 @@ def test_an_edit_inside_our_call_site_is_not_taken_for_our_patch(tmp_path):
 
 def test_space_taken_by_someone_else_leaves_the_mods_out(tmp_path):
     profile, data, mods, bp = patched_pair(tmp_path)
-    seg = sigpatch.place_segment(sigpatch.Image(profile, data), 64)[2]
+    seg = sigpatch.place_segment(sigfind.Image(profile, data), 64)[2]
     taken = bytearray(data)
     taken[seg + 4] = 0x00
     report = {}
@@ -345,11 +348,11 @@ def test_the_largest_erased_run_is_used_when_the_profile_names_none():
     d = bytearray(b"\x00" * 0x400)
     d[0x40:0x80] = b"\xff" * 0x40
     d[0x103:0x1A0] = b"\xff" * 0x9D
-    profile = sigpatch.ImageProfile(flash_base=0x8000, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=0x8000, loadtab_off=0, loadtab_n=0,
                                     ram_base=None, ram_end=None, byteorder="<")
-    assert sigpatch.place_inplace(sigpatch.Image(profile, d), 0x20) == (None, 0x8110, 0x110)
+    assert sigpatch.place_inplace(sigfind.Image(profile, d), 0x20) == (None, 0x8110, 0x110)
     with pytest.raises(SystemExit, match="no erased span of 256 bytes in the image"):
-        sigpatch.place_inplace(sigpatch.Image(profile, d), 0x100)
+        sigpatch.place_inplace(sigfind.Image(profile, d), 0x100)
 
 
 def anchored_image():
@@ -364,19 +367,19 @@ def anchored_image():
         struct.pack_into("<I", d, at + 8, lit)             # mov.l @(1,pc) reads (at & ~3) + 4 + 4
     struct.pack_into("<H", d, 0x1F0, 0x5A5A)
     d[0x300:0x3F0] = b"\xff" * 0xF0
-    profile = sigpatch.ImageProfile(flash_base=flash, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=flash, loadtab_off=0, loadtab_n=0,
                                     ram_base=flash + 0x300, ram_end=flash + 0x3F0, byteorder="<")
     return profile, bytes(d), sig
 
 
 def test_an_imported_address_is_found_by_its_signature_and_its_anchor(tmp_path):
     profile, data, sig = anchored_image()
-    img = sigpatch.Image(profile, data)
-    marker = sigpatch.Anchor(sig=[0x5A5A], index=0, literal=False)
-    assert sigpatch.anchor_value(img, sigpatch.Anchor(sig, 0, True, after=marker)) == 0xBBBB0002
-    with pytest.raises(sigpatch.NotApplied, match="found 2 times"):
-        sigpatch.anchor_offset(img, sigpatch.Anchor(sig, 0, True))
-    assert sigpatch.anchor_value(img, sigpatch.Anchor(sig[2:], 1, False, after=marker)) == 0x1000 + 0x200 + 6
+    img = sigfind.Image(profile, data)
+    marker = sigfind.Anchor(sig=[0x5A5A], index=0, literal=False)
+    assert sigfind.anchor_value(img, sigfind.Anchor(sig, 0, True, after=marker)) == 0xBBBB0002
+    with pytest.raises(sigfind.NotApplied, match="found 2 times"):
+        sigfind.anchor_offset(img, sigfind.Anchor(sig, 0, True))
+    assert sigfind.anchor_value(img, sigfind.Anchor(sig[2:], 1, False, after=marker)) == 0x1000 + 0x200 + 6
 
 
 def test_a_routine_gets_the_imported_address_written_into_it_and_is_recognised_after(tmp_path):
@@ -385,7 +388,7 @@ def test_a_routine_gets_the_imported_address_written_into_it_and_is_recognised_a
     d = bytearray(data)
     for k, op in enumerate(site_sig):
         struct.pack_into("<H", d, 0x2C0 + 2 * k, op)
-    anchor = sigpatch.Anchor(sig, 0, True, after=sigpatch.Anchor([0x5A5A], 0, False))
+    anchor = sigfind.Anchor(sig, 0, True, after=sigfind.Anchor([0x5A5A], 0, False))
     mod = sigpatch.Mod(what="importing mod", target="test", fw_versions=("9.99",), sig=site_sig,
                        start=1, end=10, args=[], literal=False, imports=((0xCAFE0001, anchor),))
     routine = tmp_path / "m.bin"
@@ -407,7 +410,7 @@ def test_an_import_that_is_not_found_leaves_the_mod_out_and_says_where(tmp_path)
     d = bytearray(data)
     for k, op in enumerate(site_sig):
         struct.pack_into("<H", d, 0x2C0 + 2 * k, op)
-    missing = sigpatch.Anchor([0xDEAD, 0xBEEF], 0, False)
+    missing = sigfind.Anchor([0xDEAD, 0xBEEF], 0, False)
     mod = sigpatch.Mod(what="importing mod", target="test", fw_versions=("9.99",), sig=site_sig,
                        start=1, end=10, args=[], literal=False, imports=((0x01010101, missing),))
     routine = tmp_path / "m.bin"
@@ -439,8 +442,8 @@ def literal_pool_words(img, mods):
     offs = set()
     for mod in mods:
         for _, source in mod.imports:
-            if isinstance(source, sigpatch.Anchor) and source.literal:
-                offs.add(sigpatch.literal_offset(img, sigpatch.anchor_offset(img, source)))
+            if isinstance(source, sigfind.Anchor) and source.literal:
+                offs.add(sigfind.literal_offset(img, sigfind.anchor_offset(img, source)))
     return offs
 
 
@@ -453,10 +456,10 @@ def real_image(name):
 @pytest.mark.parametrize("tool, image", [(patch_main, "main_unpacked.bin"), (patch_gui, "gui_unpacked.bin")])
 def test_every_anchor_finds_the_stock_address_on_the_stock_image(tool, image):
     ps = tool.PATCH_SETS["cdj2000nxs2"]
-    img = sigpatch.Image(ps.profile, real_image(image))
+    img = sigfind.Image(ps.profile, real_image(image))
     for name, mod in ps.mods.items():
         for stock, source in mod.imports:
-            assert sigpatch.import_value(img, source) == stock, (name, hex(stock))
+            assert sigfind.import_value(img, source) == stock, (name, hex(stock))
 
 
 XDJ700_MAIN = path("..", "extract", "xdj700", "main_unpacked.bin")
@@ -467,10 +470,10 @@ needs_xdj700 = pytest.mark.skipif(not os.path.exists(XDJ700_MAIN), reason="the X
 def test_every_xdj700_anchor_finds_the_stock_address_on_the_stock_image():
     ps = patch_main.PATCH_SETS["xdj700"]
     with open(XDJ700_MAIN, "rb") as f:
-        img = sigpatch.Image(ps.profile, f.read())
+        img = sigfind.Image(ps.profile, f.read())
     for name, mod in ps.mods.items():
         for stock, source in mod.imports:
-            assert sigpatch.import_value(img, source) == stock, (name, hex(stock))
+            assert sigfind.import_value(img, source) == stock, (name, hex(stock))
 
 
 @needs_xdj700
@@ -490,8 +493,8 @@ def test_the_xdj700_track_filter_takes_the_shell_room_and_is_left_as_it_is_when_
 def test_the_beat_grid_phrases_go_in_beside_the_other_waveform_and_cue_mods():
     for tool, image, names in (
             (patch_gui, "gui_unpacked.bin", ["wave3", "wave3ov", "phrase", "gridtick", "gridstrip", "gridnew",
-                                             "gridtag"]),
-            (patch_main, "main_unpacked.bin", MAIN_ALL + ["smartcue", "smartcuecall", "smartcueset"])):
+                                             "gridtag", "bpmdraw", "bpmtake"]),
+            (patch_main, "main_unpacked.bin", MAIN_ALL + ["smartcue", "smartcuecall", "smartcueset", "bpm100"])):
         report = {}
         tool.patch(real_image(image), names, report=report)
         assert {n: s for n, (s, _) in report.items()} == dict.fromkeys(names, "applied")
@@ -506,23 +509,23 @@ def test_the_routines_follow_the_firmware_when_its_addresses_move():
     routine follow, and the whole set still patches."""
     ps = patch_main.PATCH_SETS["cdj2000nxs2"]
     data = bytearray(real_image("main_unpacked.bin"))
-    img = sigpatch.Image(ps.profile, bytes(data))
+    img = sigfind.Image(ps.profile, bytes(data))
     shift = 0x1230
     for off in literal_pool_words(img, ps.mods.values()):
         struct.pack_into("<I", data, off, struct.unpack_from("<I", data, off)[0] + shift)
-    end = sigpatch.free_end(img)
+    end = sigfind.free_end(img)
     data[end - ps.profile.flash_base - 0x100] = 0x00
-    moved = sigpatch.Image(ps.profile, bytes(data))
-    assert sigpatch.free_end(moved) == end - 0x100
+    moved = sigfind.Image(ps.profile, bytes(data))
+    assert sigfind.free_end(moved) == end - 0x100
 
     for name, mod in ps.mods.items():
         with open(patch_main.blob_path(name), "rb") as f:
             blob = f.read()
-        site = sigpatch.find_sig(moved, mod)
+        site = sigfind.find_sig(moved, mod)
         routine = sigpatch.routine_bytes(moved, mod, blob, site)
         for off, source in sigpatch.import_offsets(mod, blob, "<"):
             stock = next(v for v, s in mod.imports if s is source)
-            if isinstance(source, sigpatch.FreeEnd):
+            if isinstance(source, sigfind.FreeEnd):
                 expected = stock - 0x100
             elif source.literal:
                 expected = stock + shift
@@ -539,14 +542,14 @@ def test_the_routines_follow_the_firmware_when_its_addresses_move():
 def test_the_display_routine_follows_the_firmware_when_its_addresses_move():
     ps = patch_gui.PATCH_SETS["cdj2000nxs2"]
     data = bytearray(real_image("gui_unpacked.bin"))
-    img = sigpatch.Image(ps.profile, bytes(data))
+    img = sigfind.Image(ps.profile, bytes(data))
     for off in literal_pool_words(img, ps.mods.values()):
         struct.pack_into(">I", data, off, struct.unpack_from(">I", data, off)[0] + 0x40)
-    moved = sigpatch.Image(ps.profile, bytes(data))
+    moved = sigfind.Image(ps.profile, bytes(data))
     mod = ps.mods["phrase"]
     with open(patch_gui.blob_path("phrase"), "rb") as f:
         blob = f.read()
-    routine = sigpatch.routine_bytes(moved, mod, blob, sigpatch.find_sig(moved, mod))
+    routine = sigpatch.routine_bytes(moved, mod, blob, sigfind.find_sig(moved, mod))
     got = {stock: struct.unpack_from(">I", routine, off)[0]
            for stock, source in mod.imports for off, s in sigpatch.import_offsets(mod, blob, ">") if s is source}
     assert got[0x0E5BB45C] == 0x0E5BB45C + 0x40

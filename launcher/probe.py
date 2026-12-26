@@ -605,13 +605,13 @@ def press_name(action, keys):
 
 
 def live_mod(m, mod, port, log):
-    """work(what) for a "memory" step: mods/install_mod.py on the running deck
+    """work(what) for a "memory" step: modtools/install_mod.py on the running deck
     over its USB port, `what` being "install" or "remove"; None, or the last
     line it said when it failed."""
     lay = Layout()
 
     def work(what):
-        argv = [sys.executable, os.path.join(lay.emu, "mods", "install_mod.py"), "--model", m.id, "--install", "memory",
+        argv = [sys.executable, os.path.join(lay.emu, "modtools", "install_mod.py"), "--model", m.id, "--install", "memory",
                 "--emulator", str(port), mod] + (["--remove"] if what == "remove" else [])
         t = time.time()
         r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -1480,6 +1480,8 @@ def can_probe(m, samples=False):
     tracks, so only a caller that brings such a stick (samples) can use one."""
     if m.launch not in CAPTURE:
         return False, "the emulator starts the %s in a way the probe cannot drive yet" % m.title
+    if m.launch == "rig" and not (screen.load(m.id) or {}).get("wave"):
+        return False, "the probe cannot yet read the screen of the %s" % m.title
     if m.launch == "deck" and m.id not in screen.players("loaded_view"):
         return False, "the probe cannot yet tell when the %s has loaded a track" % m.title
     if m.launch == "vm":

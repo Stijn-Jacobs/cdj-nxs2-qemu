@@ -163,4 +163,4 @@ def test_a_film_that_ends_before_the_track_plays_reads_nothing(read):
 
 
 def test_a_player_without_a_map(read):
-    assert read("xdjrx3", [Image.new("RGB", (8, 8))])["regions"] is None
+    assert read("xdjxz", [Image.new("RGB", (8, 8))])["regions"] is None

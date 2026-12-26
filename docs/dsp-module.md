@@ -25,7 +25,7 @@ install `gcc` and the C library's headers first (Debian's `build-essential`),
 with the macOS one Xcode's command line tools (`xcode-select --install`). A PC
 that cannot build it is told why, and setup finishes without it. So does a build
 that fails or is stopped with Ctrl-C: a module is installed only when it is
-complete.
+complete. Setup for the same player goes on with a stopped build where it was.
 
 The module is installed with a stamp naming what it was built from: the
 generator version and revision, the DSP core's interface, the firmware and the player.

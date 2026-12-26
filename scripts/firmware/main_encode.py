@@ -19,26 +19,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-from firmware.formats.lzss import pack
-from gui_encode import crc16_xmodem
+from firmware.formats import packed, srec
+from firmware.formats.crc import crc16_xmodem
 from main_decode import srecords, MAIN_IMG_OFF, LABEL_SIZE
 
 RECORD_LEN = 32          # data bytes per emitted S-record line
-
-
-def encode_image(image, byteorder='<', encoder=pack):
-    """[4-byte length][LZSS stream][2-byte checksum, the 16-bit sum of the
-    length and stream bytes], ready to place at MAIN_IMG_OFF in a flat
-    NOR/flash buffer, in the MAIN CPU's byte order."""
-    stream = encoder(image)
-    packed = struct.pack(byteorder + 'I', len(stream)) + stream
-    return packed + struct.pack(byteorder + 'H', sum(packed) & 0xFFFF)
-
-
-def _srecord(addr, data):
-    body = bytes([len(data) + 4]) + addr.to_bytes(3, 'big') + data
-    checksum = (~sum(body)) & 0xFF
-    return ('S2' + body.hex().upper() + '%02X' % checksum).encode('ascii')
 
 
 def encode(section, image, off=MAIN_IMG_OFF):
@@ -56,13 +41,10 @@ def encode(section, image, off=MAIN_IMG_OFF):
 
     header = [line for line in body.split(b'\r\n') if line[:2] == b'S0']
 
-    packed = encode_image(image)
+    data = packed.pack(image)
     lines = header + prefix
-    for pos in range(0, len(packed), RECORD_LEN):
-        chunk = packed[pos:pos + RECORD_LEN]
-        if len(chunk) < RECORD_LEN:
-            chunk += b'\xff' * (RECORD_LEN - len(chunk))
-        lines.append(_srecord(off + pos, chunk))
+    for pos in range(0, len(data), RECORD_LEN):
+        lines.append(srec.line(off + pos, data[pos:pos + RECORD_LEN].ljust(RECORD_LEN, b'\xff')))
     lines.append(term)
 
     body_out = b'\r\n'.join(lines) + b'\r\n'

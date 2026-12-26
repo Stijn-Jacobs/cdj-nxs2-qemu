@@ -14,6 +14,7 @@ import math
 import os
 import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -24,8 +25,8 @@ FLOAT_LE, S16_LE, S24_LE, S32_LE = 14, 2, 6, 10
 
 @pytest.fixture(scope="module")
 def runner(tmp_path_factory):
-    if not CC or os.name == "nt":
-        pytest.skip("no C compiler with dlfcn")
+    if not CC or not sys.platform.startswith("linux"):
+        pytest.skip("no C compiler for Linux")
     d = tmp_path_factory.mktemp("standin")
     here = os.path.join(EMU, "tests", "linux")
     out = str(d / "standin_alsa")

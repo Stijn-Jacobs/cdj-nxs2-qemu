@@ -212,6 +212,8 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
     if len(m.upd) != len(m.upd_sha256):
         raise FirmwareError("models/%s.conf: MODEL_UPD and MODEL_UPD_SHA256 differ in length" % m.id)
     upd_files = _upd_files(m, upd)
+    lay = Layout()
+    shown = _model.shown_dir(lay, m)
     # A player whose pin is a reference (MODEL_FW_PIN, the Linux players: their
     # code is not hard-pinned to one build the way the SH players' addresses
     # are) installs any official firmware that unpacks, with a warning.
@@ -311,7 +313,8 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
             say("%s. To use them:  %s --model %s --install%s %s"
                 % ("all images produced" if unofficial else "all images match", prog or "prepare_firmware", m.id,
                    " --any-firmware" if unofficial and m.fw_pin == "exact" else "", upd))
-            say("(or copy the images from %s/extract/ into the repository's %s/ by hand)" % (out, m.extract))
+            say("(or copy the images from %s/extract/ into %s/ by hand)"
+                % (out, shown if lay.packaged else "the repository's " + shown))
             keep = True
             return out
         # Check every destination before copying anything, so a refusal leaves
@@ -320,11 +323,11 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
             clash = [name for name in m.images if os.path.exists(os.path.join(install_to, name))]
             if clash:
                 raise FirmwareError("refusing to overwrite: %s (add --force to replace them)"
-                                    % " ".join(m.extract + "/" + name for name in clash))
+                                    % " ".join(shown + "/" + name for name in clash))
         os.makedirs(install_to, exist_ok=True)
         for rel, name in install_list(m):
             shutil.copyfile(os.path.join(out, rel), os.path.join(install_to, name))
-            say("installed %s/%s" % (m.extract, name))
+            say("installed %s/%s" % (shown, name))
         return out
     finally:
         if not keep:

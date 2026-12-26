@@ -35,13 +35,13 @@ every pass of the player task: once the deck plays from the noted hot cue and
 the player task has no command under way, it posts the firmware's own command
 that copies one cue to another, the one that stores the cue point on an empty
 pad, from the pad to the cue point. The playhead is not moved.
-`python mods/patch_update.py C2KNXS2.UPD out.UPD smart_cue` writes all three
+`python modtools/patch_update.py C2KNXS2.UPD out.UPD smart_cue` writes all three
 into a real update (firmware 1.87).
 
 Not tried on a real deck.
 
 It can also go into the memory of a running player over USB, until that is
-switched off: `python mods/install_mod.py --install memory smart_cue`
+switched off: `python modtools/install_mod.py --install memory smart_cue`
 ([two ways](../../docs/mods.md#two-ways-to-put-a-mod-on-a-real-player)).
 
 Back to the [mods](../../docs/mods.md).

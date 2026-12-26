@@ -17,7 +17,7 @@ import pytest
 from test_imxrt_image import image
 
 LPSPI1, DMA, DMAMUX, RAM = 0x40394000, 0x400E8000, 0x400EC000, 0x20200000
-CR, SR, DER, FCR, TCR, TDR = 0x10, 0x14, 0x1C, 0x58, 0x60, 0x64
+CR, SR, DER, CFGR1, FCR, TCR, TDR, RDR = 0x10, 0x14, 0x1C, 0x24, 0x58, 0x60, 0x64, 0x74
 TEF, REF = 1 << 11, 1 << 12
 RX_SOURCE, TX_SOURCE = 13, 14
 WORDS = 76
@@ -183,3 +183,21 @@ def test_a_frame_shorter_than_the_transfer_is_answered_as_far_as_it_goes(slave):
     assert slave.answer(40) == frame(0x4000, 20)[1]
     slave.link.sendall(frame(0x1014, WORDS - 20)[1])
     assert slave.answer(2 * WORDS - 40) == frame(0x4014, WORDS - 20)[1]
+
+
+def test_a_master_sends_the_words_of_a_frame_in_one_piece(slave):
+    sent, wire = frame(0x1000, 24)
+    answer, answer_wire = frame(0x4000, 24)
+    slave.link.sendall(answer_wire)
+    slave.write(LPSPI1 + CR, 0)
+    slave.write(LPSPI1 + CFGR1, 1)
+    slave.write(LPSPI1 + CR, 1)
+    slave.ask("clock_step 1000000")
+    taken = []
+    for word in sent:
+        slave.write(LPSPI1 + TDR, word)
+        taken.append(slave.read(LPSPI1 + RDR))
+    assert not select.select([slave.link], [], [], 0.05)[0]
+    slave.ask("clock_step 20000")
+    assert slave.link.recv(4096) == wire
+    assert taken == answer

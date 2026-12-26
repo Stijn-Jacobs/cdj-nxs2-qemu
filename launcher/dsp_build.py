@@ -23,7 +23,11 @@ from (dsp_module.py); ./start.sh compares it with the current values.
   4 PGO       an instrumented build, a second play with it for the
               profile-guided counts, then the build that uses them
 
-  usage: scripts/build/build_dsp_module.sh [--reuse-profile] [--web] [--dry-run] [--preflight]
+A build that is stopped goes on where it was the next time, down to the single
+compiled file, as long as it would be built from the same things (progress.txt
+in WORK). One that fails starts over.
+
+  usage: scripts/build/build_dsp_module.sh [--reuse-profile] [--web] [--one-step] [--dry-run] [--preflight]
          scripts/build/build_dsp_supplement.sh <profile folder> <new folder>
   env:   CDJ_MODEL=<id>  the player (default cdj2000nxs2). The module installs to
                  ~/c14gen/curated[-<id>]/m.so
@@ -39,6 +43,8 @@ from (dsp_module.py); ./start.sh compares it with the current values.
          MEDIA_IMG_SRC     the USB image (default extract/usbmedia3.img)
 
 --preflight only checks disk space and tools, and says why it would not run.
+--one-step does the next step that is not done yet (a play, the generator or
+one compilation) and ends, for a PC that is needed in between.
 --reuse-profile skips the profile run and builds from the one in WORK.
 --web stops after generating, into WORK/gen-web, the C a browser build links
 in (scripts/web/build_wasm.sh DSP_MODULE_C). Its functions hold 150 states
@@ -53,10 +59,17 @@ profile of a broader workload.
 A model with MODEL_DSP_LEFTOVER_ARGS instead always gets an m.extra.so built
 with those options from what the training play still interpreted with the
 module loaded, unless DSP_SUPPLEMENT=1 asks for the private pass.
+--mixer [PROFILE_DIR...] builds the module of an all-in-one player's mixer DSP
+instead (a model with MODEL_MIXER_DSP_GEN_ARGS), into <its module>-mixer: the
+player runs headless with its mixer chain (mixer_play.py, the model's
+MODEL_MIXER_PLAY_STEPS) where a deck plays above. Profile folders named are used
+in place of the first play. MIXER_PLAY=<command> is another play: it runs the
+mixer chain with the decks playing for a few seconds of DSP time and ends it.
 """
 
 import concurrent.futures
 import glob
+import hashlib
 import os
 import re
 import shlex
@@ -66,7 +79,7 @@ import sys
 import tempfile
 import time
 
-from . import chain, deck, dsp_module, host, model
+from . import chain, deck, dsp_module, host, mixer_dsp, model
 from .chain import nonempty, say
 from .layout import Layout
 
@@ -98,11 +111,20 @@ class BuildError(Exception):
     pass
 
 
+class StepDone(Exception):
+    """--one-step has done its step."""
+
+
 def default_jobs(free_mb, cpus):
     """Parallel jobs for a PC with `cpus` threads and `free_mb` of memory free
     (None: unknown)."""
     jobs = min(MAX_JOBS, cpus or 4)
     return jobs if free_mb is None else max(1, min(jobs, free_mb // JOB_MB))
+
+
+def wanted_jobs(env, free_mb):
+    """The jobs a build with this environment runs: JOBS, else default_jobs."""
+    return int(nonempty(env, "JOBS", str(default_jobs(free_mb, os.cpu_count()))))
 
 
 def build_minutes(jobs):
@@ -119,11 +141,13 @@ class Compiler:
     def __init__(self, argv):
         self.argv = argv
         try:
-            r = subprocess.run(argv + ["--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            # zig leaves an empty a.o in the folder it is asked in.
+            with tempfile.TemporaryDirectory() as d:
+                r = subprocess.run(argv + ["--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL, cwd=d)
             version = r.stdout if r.returncode == 0 else ""
         except OSError:
             version = ""
-        self.works = bool(version)
+        self.version, self.works = version, bool(version)
         self.clang = "clang" in version
         self.profdata = _llvm_profdata() if self.clang else []
         self.counts = "*.profraw" if self.clang else "*.gcda"
@@ -131,7 +155,8 @@ class Compiler:
     def lacks(self):
         """Why it cannot build a module; "" when it can."""
         if not self.works:
-            hint = " (xcode-select --install)" if host.kind() == host.MACOS else ""
+            hint = {host.MACOS: " (xcode-select --install)",
+                    host.LINUX: " (on Debian and Ubuntu: sudo apt install build-essential)"}.get(host.kind(), "")
             return "needs %s on PATH%s" % (self.argv[0], hint)
         if self.clang and not self.profdata:
             return ("%s here is clang, and its profile-guided build needs llvm-profdata (Xcode's, via xcrun)"
@@ -188,10 +213,13 @@ def compiler(env):
 
 
 class Build:
+    one_step = False
+
     def __init__(self, lay, m, env, dry=False, web=False, reuse=False):
         self.lay, self.m, self.env, self.dry, self.web, self.reuse = lay, m, env, dry, web, reuse
+        self.module_dir = self.folder()
         work = (os.path.join(lay.jit_cache, "build-" + m.id) if lay.packaged else
-                os.path.join(lay.extract, "dsp-module" + m.module_dir[len("curated"):]))
+                os.path.join(lay.extract, "dsp-module" + self.module_dir[len("curated"):]))
         self.work = host.native(nonempty(env, "WORK", work))
         # gcc's profile runtime and the DSP core open their files by ANSI
         # names, so under a user name outside ASCII the counts of a Windows
@@ -204,7 +232,8 @@ class Build:
         self.obj = self.path("pgo")
         self.counts = self.path("pgo", "prof")
         self.leftover = self.path("leftover")
-        self.dest = host.native(nonempty(env, "DSP_MODULE_DIR", os.path.join(lay.jit_cache, m.module_dir)))
+        self.progress, self.done = self.path("progress.txt"), set()
+        self.dest = host.native(nonempty(env, "DSP_MODULE_DIR", os.path.join(lay.jit_cache, self.module_dir)))
         self.libdir = nonempty(env, "C66X_JIT_LIBDIR", os.path.join(host.home(env), "build", "c6x"))
         self.lib = host.native(nonempty(env, "C66X_JIT_LIB", os.path.join(self.libdir, "libc66x.so")))
         self.c6x = host.native(os.path.join(lay.emu, "hw", "dj", "c6x"))
@@ -213,11 +242,55 @@ class Build:
         # fader, which takes longer than the plain play of a one-window model.
         self.play_s = nonempty(env, "PLAY_S", "45" if m.is_rig else "60")
         self.free_mb = host.free_memory_mb()
-        self.jobs = int(nonempty(env, "JOBS", str(default_jobs(self.free_mb, os.cpu_count()))))
+        self.jobs = wanted_jobs(env, self.free_mb)
         self.cc = compiler(env)
+
+    def folder(self):
+        return self.m.module_dir
+
+    def stamp(self):
+        return dsp_module.current(self.lay, self.m)
+
+    def play_steps(self):
+        """What the plays do. A stopped build goes on only with the same steps:
+        its profile lacks the code that changed ones run."""
+        return self.m.load_steps, self.m.profile_steps
 
     def path(self, *names):
         return host.native(os.path.join(self.work, *names))
+
+    def resume(self):
+        """Reads what an earlier build from the same things finished before it
+        was stopped, or starts anew. A dry run shows every step, also where
+        the firmware that names the build is not there yet."""
+        if self.dry:
+            return
+        made_from = repr((self.stamp(), self.generator_args(), FLAGS, self.cc.argv, self.cc.version, self.play_s,
+                          self.play_steps()))
+        made_from = hashlib.sha256(made_from.encode()).hexdigest()
+        first, *done = host.read_text(self.progress).splitlines() or [""]
+        if first == made_from and done and not self.reuse and not self.web:
+            self.done = set(done)
+            say("going on with the build that was stopped")
+        else:
+            os.makedirs(self.work, exist_ok=True)
+            with open(self.progress, "w", encoding="utf-8") as f:
+                f.write(made_from + "\n")
+
+    def finished(self, what):
+        with open(self.progress, "a", encoding="utf-8") as f:
+            f.write(what + "\n")
+
+    def step(self, what, work, *args):
+        if what in self.done:
+            say("done before: " + what)
+            return
+        work(*args)
+        if self.dry:
+            return
+        self.finished(what)
+        if self.one_step:
+            raise StepDone(what)
 
     def tool(self, argv, failed):
         """Print a command, then run it unless --dry-run."""
@@ -308,6 +381,10 @@ class Build:
         if not self.dry and not glob.glob(os.path.join(glob.escape(out), "m.*.c")):
             raise BuildError("the generator wrote no C into %s" % out)
 
+    def profiles(self):
+        """What the generator reads: a folder, or several with commas between."""
+        return self.prof
+
     def generator_args(self):
         args = list(GEN_ARGS)
         if self.m.is_rig:
@@ -325,14 +402,22 @@ class Build:
         say("+ %s -c <each of %s/m.*.c>, then -shared -o %s/m.so  (%s)" % (shlex.join(cc), gen, out, label))
         if self.dry:
             return
-        for f in glob.glob(os.path.join(glob.escape(out), "*.o")) + [os.path.join(out, "m.so")]:
-            chain.remove(f)
         sources = sorted(host.native(f) for f in glob.glob(os.path.join(glob.escape(gen), "m.*.c")))
         objects = [os.path.basename(f)[:-2] + ".o" for f in sources]
+        kept = [os.path.join(out, o) for o in objects if "%s %s" % (label, o) in self.done]
+        for f in glob.glob(os.path.join(glob.escape(out), "*.o")) + [os.path.join(out, "m.so")]:
+            if f not in kept:
+                chain.remove(f)
+
         def one(source, obj):
+            if os.path.join(out, obj) in kept:
+                return 0
             # After Ctrl-C the running compilers end; start no further ones.
-            return chain.stop_requested() or subprocess.run(cc + ["-c", source, "-o", obj], cwd=out,
-                                                            env=self.env).returncode
+            failed = chain.stop_requested() or subprocess.run(cc + ["-c", source, "-o", obj], cwd=out,
+                                                              env=self.env).returncode
+            if not failed:
+                self.finished("%s %s" % (label, obj))
+            return failed
 
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             built = not any(list(pool.map(one, sources, objects)))
@@ -343,8 +428,16 @@ class Build:
             raise BuildError("the %s build failed" % label)
 
     def profile_guided(self):
-        self.fresh(self.obj, self.counts)
-        self.compile("instrumented", self.gen, self.obj, self.jobs, self.cc.instrument(self.counts))
+        if not any(what.startswith("instrumented") for what in self.done):
+            self.fresh(self.obj, self.counts)
+        self.step("instrumented build", self.compile, "instrumented", self.gen, self.obj, self.jobs,
+                  self.cc.instrument(self.counts))
+        self.step("training play", self.train)
+        # The counts are merged here, where clang needs it, so not before the play.
+        self.step("profiled build", lambda: self.compile("profiled", self.gen, self.obj, self.jobs,
+                                                         self.cc.use(self.counts, self.tool)))
+
+    def train(self):
         # The counts are written when the deck quits and the module is unloaded.
         # A leftover supplement is generated from what this play still
         # interprets: the instrumented build has the same regions as the
@@ -359,7 +452,6 @@ class Build:
             if not n:
                 raise BuildError("the training run wrote no profile (see %s)" % self.deck_log("train"))
             say("  %d profile files" % n)
-        self.compile("profiled", self.gen, self.obj, self.jobs, self.cc.use(self.counts, self.tool))
 
     def supplement(self, profile, out, args, jobs):
         """Regeneration of the model's extra regions from `profile`: a separate,
@@ -395,13 +487,18 @@ class Build:
         chain.remove(os.path.join(self.dest, "m.extra.so"))
         if extra:
             _replace(extra, os.path.join(self.dest, "m.extra.so"))
-        dsp_module.write(self.dest, dsp_module.current(self.lay, self.m))
-        for f in glob.glob(os.path.join(glob.escape(self.obj), "*.o")):
+        dsp_module.write(self.dest, self.stamp())
+        for f in glob.glob(os.path.join(glob.escape(self.obj), "*.o")) + [self.progress]:
             chain.remove(f)
 
     def run(self):
         try:
             self.build()
+        except BuildError:
+            # What failed may come from a finished step, so the next build repeats them all.
+            if not self.dry and not chain.stop_requested():
+                chain.remove(self.progress)
+            raise
         finally:
             # A folder every user of the PC reads keeps no translated firmware,
             # also not that of a build that failed or was stopped.
@@ -419,16 +516,17 @@ class Build:
         if lacks and not self.dry:
             raise BuildError("not started (see above)")
 
+        self.resume()
         stage("1/4 the core library")
         self.core_library()
-        if self.reuse and _has_profile(self.prof):
+        if self.reuse and _has_profile(self.profiles().split(",")[0]):
             stage("2/4 profile")
-            say("using the profile already in %s" % self.work)
+            say("using the profile in %s" % self.profiles())
         else:
-            stage("2/4 profiling one deck with no module (%s s of play; slower than real time)" % self.play_s)
-            self.profile()
+            stage("2/4 profiling a play with no module (slower than real time)")
+            self.step("profile play", self.profile)
         stage("3/4 generating C from the profile")
-        self.generate(self.prof, self.gen, self.generator_args())
+        self.step("generated C", self.generate, self.profiles(), self.gen, self.generator_args())
         if self.web:
             say("browser module C in %s (%d s); build the page with DSP_MODULE_C=%s"
                 % (self.gen, time.monotonic() - started, self.gen))
@@ -437,6 +535,79 @@ class Build:
         self.profile_guided()
         self.install(self.supplements())
         say("installed %s/m.so in %d min; the next start loads it" % (self.dest, (time.monotonic() - started) // 60))
+
+
+class MixerBuild(Build):
+    """The module of an all-in-one player's mixer DSP. c6747run runs that
+    program, and it writes the profile and the counts when it ends."""
+
+    def __init__(self, lay, m, env, dry=False, given=()):
+        super().__init__(lay, m, env, dry)
+        self.given = [host.native(os.path.abspath(d)) for d in given]
+        self.reuse = bool(given)
+        self.runner = mixer_dsp.runner_path(self.env) or os.path.join(
+            os.path.dirname(self.lib) if lay.packaged else self.libdir, "c6747run" + host.exe_suffix())
+
+    def folder(self):
+        return self.m.mixer_module_dir
+
+    def stamp(self):
+        return dsp_module.mixer_current(self.lay, self.m)
+
+    def play_steps(self):
+        return self.env.get("MIXER_PLAY") or self.m.mixer_play_steps
+
+    def preflight(self):
+        lacks = super().preflight()
+        image = dsp_module.mixer_image(self.lay, self.m)
+        if not os.path.isfile(image):
+            lacks.append("needs %s (./setup.sh makes it)" % image)
+        if self.lay.packaged and not os.path.isfile(self.runner):
+            lacks.append("needs " + self.runner)
+        if not self.env.get("MIXER_PLAY") and not self.m.mixer_play_steps:
+            lacks.append("the %s has no steps that play its mixer (MODEL_MIXER_PLAY_STEPS); set MIXER_PLAY" % self.m.title)
+        return lacks
+
+    def core_library(self):
+        super().core_library()
+        if not self.lay.packaged and not self.env.get("CDJ_MIXER_DSP_RUNNER"):
+            bash = host.find_bash() or "bash"
+            self.env.update(JOBS=str(self.jobs), C66X_JIT_LIBDIR=self.libdir)
+            self.tool([bash, host.posix(os.path.join(self.lay.emu, "build.sh")), "runner"],
+                      "the DSP's runner did not build")
+
+    def play(self, tag, outputs, knobs):
+        knobs = {"CDJ_MIXER_DSP_PROFILE" if tag == "prof" else "C66X_JIT":
+                 self.prof if tag == "prof" else self.obj + "/m.so"}
+        env = chain.launcher_env(dict(self.env, CDJ_MIXER_DSP_RUNNER=self.runner, **knobs))
+        if env.get("MIXER_PLAY"):
+            argv = [host.find_bash() or "bash", "-c", env["MIXER_PLAY"]]
+        else:
+            argv = [sys.executable, "-m", "launcher.mixer_play"]
+            env["MIXER_PLAY_STEPS"] = self.m.mixer_play_steps
+        self.fresh(*outputs)
+        for again in (False, True):
+            say("+ %s %s" % (" ".join("%s=%s" % k for k in knobs.items()), shlex.join(argv)))
+            if self.dry or subprocess.run(argv, env=env).returncode == 0:
+                return
+            if chain.stop_requested():
+                raise BuildError("stopped")
+            if not again:
+                say("the play failed; once more")
+                self.fresh(*outputs)
+        raise BuildError("the player never played its mixer (see logs/%s-*.log)" % self.m.id)
+
+    def profiles(self):
+        for d in self.given:
+            if not self.dry and not _has_profile(d):
+                raise BuildError("no profile in %s" % d)
+        return ",".join(self.given) or self.prof
+
+    def generator_args(self):
+        return self.m.mixer_dsp_gen_args.split()
+
+    def supplements(self):
+        return ""
 
 
 def stage(what):
@@ -474,9 +645,12 @@ def main(argv):
     if argv and argv[0] in ("-h", "--help"):
         sys.stdout.write(__doc__[__doc__.index("  usage:"):__doc__.index("\n--preflight only")])
         return 0
+    mixer = argv[:1] == ["--mixer"]
+    given = [a for a in argv[1:] if not a.startswith("-")] if mixer else []
+    argv = [a for a in argv[1:] if a.startswith("-")] if mixer else argv
     supplement = argv[:1] == ["--supplement"]
     options = [] if supplement else argv
-    unknown = [a for a in options if a not in ("--reuse-profile", "--web", "--dry-run", "--preflight")]
+    unknown = [a for a in options if a not in ("--reuse-profile", "--web", "--one-step", "--dry-run", "--preflight")]
     if unknown or supplement and len(argv) != 3:
         chain.err("unknown option: %s (--help)" % unknown[0] if unknown else
                   "usage: CDJ_MODEL=<id> build_dsp_supplement.sh <profile folder> <new folder>")
@@ -486,8 +660,16 @@ def main(argv):
     except model.ModelError as e:
         chain.err(str(e))
         return 2
-    build = Build(Layout(), m, dict(os.environ, CDJ_MODEL=m.id), "--dry-run" in options, "--web" in options,
-                  "--reuse-profile" in options)
+    if mixer and not m.mixer_dsp_gen_args:
+        chain.err("%s has no mixer DSP module (MODEL_MIXER_DSP_GEN_ARGS)" % m.id)
+        return 2
+    env = dict(os.environ, CDJ_MODEL=m.id)
+    if mixer:
+        given = [d for a in given for d in a.split(",")]
+        build = MixerBuild(Layout(), m, env, "--dry-run" in options, given)
+    else:
+        build = Build(Layout(), m, env, "--dry-run" in options, "--web" in options, "--reuse-profile" in options)
+    build.one_step = "--one-step" in options
     if "--preflight" in options:
         lacks = build.preflight()
         for line in lacks:
@@ -498,6 +680,8 @@ def main(argv):
             _supplement_only(build, host.native(argv[1]), host.native(argv[2]))
         else:
             build.run()
+    except StepDone as e:
+        say("one step done: %s; run this again for the next" % e)
     except (BuildError, OSError) as e:
         # OSError: a full disk, or an m.so a running deck holds open.
         # "FAILED " at the start of a line is what setup's log check looks for.

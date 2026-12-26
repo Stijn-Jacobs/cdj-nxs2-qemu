@@ -37,7 +37,7 @@ the field; with no shift the track's own key goes back. On the DSP,
 within the boot table's own length: it keeps MASTER TEMPO's time-stretch engine
 running whenever the shift is not zero, also with MASTER TEMPO off, and
 resamples its output by 2^(n/12) so the pitch moves and the tempo does not.
-`python mods/patch_update.py C2KNXS2.UPD out.UPD key_shift` writes all five
+`python modtools/patch_update.py C2KNXS2.UPD out.UPD key_shift` writes all five
 into a real update (firmware 1.87).
 
 A shift costs the DSP what MASTER TEMPO costs, so a host that cannot hold MASTER
@@ -50,5 +50,7 @@ hold MASTER TEMPO and touch hot cue pad A, B or C. The firmware ignores the
 touch screen while MASTER TEMPO is held, so `keyshiftpad` reads the touch
 position itself, once a frame, and the pads store and recall no cues while the
 key is down. This model has no key readout, so `CDJ_MAIN_KEYSHIFTKEY` does not
-apply. `python mods/patch_update.py --model xdj700 XDJ700.UPD out.UPD key_shift`
+apply. `python modtools/patch_update.py --model xdj700 XDJ700.UPD out.UPD key_shift`
 writes the four parts into a real update (firmware 1.15). Not tried on a real deck.
+
+Back to the [mods](../../docs/mods.md).

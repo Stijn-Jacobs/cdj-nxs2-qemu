@@ -34,14 +34,14 @@ reads up, it forgets the slot and runs the CUE key's own return to the cue
 with that slot instead of the main cue, which posts the transport command
 that returns to a cue and stops there. Only the pads of the deck's own panel
 open a gate; a recall that comes from anywhere else is left alone.
-`python mods/patch_update.py C2KNXS2.UPD out.UPD gate_cue` writes both into a
+`python modtools/patch_update.py C2KNXS2.UPD out.UPD gate_cue` writes both into a
 real update (firmware 1.87).
 
 From pause, holding pad A plays from its cue and letting go returns to the cue
 and stops there (as after CUE), rather than paused where it was. Not tried on a real deck.
 
 It can also go into the memory of a running player over USB, until that is
-switched off: `python mods/install_mod.py --install memory gate_cue`
+switched off: `python modtools/install_mod.py --install memory gate_cue`
 ([two ways](../../docs/mods.md#two-ways-to-put-a-mod-on-a-real-player)).
 
 Back to the [mods](../../docs/mods.md).

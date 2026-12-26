@@ -153,6 +153,8 @@ def old_module(lay, monkeypatch):
     m = model.load("xdj1000")
     _without_revision(_install(lay, m))
     ran = []
+    # On macOS it asks sysctl, which would count as a program start-up ran.
+    monkeypatch.setattr(host, "free_memory_mb", lambda: 16000)
     monkeypatch.setattr(start.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or SimpleNamespace(returncode=0))
     return lay, m, ran
 

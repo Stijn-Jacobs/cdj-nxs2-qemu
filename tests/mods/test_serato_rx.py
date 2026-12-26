@@ -11,7 +11,7 @@ import struct
 import pytest
 
 import patch_main
-import sigpatch
+import sigfind
 from players.cdj2000nxs2 import firmware as nxs2
 from test_serato_hs import Sh4 as BaseSh4
 from test_main_phrase import RET, STACK
@@ -584,19 +584,19 @@ def test_the_descriptor_declares_1024_bytes_out_in_the_same_52(real):
 
 @needs_main
 def test_every_firmware_address_the_routines_hold_is_found(real):
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, real)
+    img = sigfind.Image(nxs2.MAIN_PROFILE, real)
     for name in ('x3000rxbuf', 'x3000rxview'):
         for stock, source in patch_main.MODS[name].imports:
-            assert sigpatch.import_value(img, source) == stock
+            assert sigfind.import_value(img, source) == stock
 
 
 @needs_main
 def test_the_hooks_sit_round_the_hido_read_call(real):
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, real)
+    img = sigfind.Image(nxs2.MAIN_PROFILE, real)
     sites = {}
     for name in ('x3000rxbuf', 'x3000rxview'):
         mod = patch_main.MODS[name]
-        sites[name] = img.addr_of(sigpatch.find_sig(img, mod) + 2 * mod.start)
+        sites[name] = img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start)
     assert sites == {'x3000rxbuf': 0x084F6ABC, 'x3000rxview': 0x084F6ACE}
     out = patch_main.patch(real, NAMES)
     call = 0x084F6AC8 - BASE

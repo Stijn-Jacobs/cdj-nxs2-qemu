@@ -60,7 +60,7 @@ jobs:
         run: make -C hw/dj/c6x -f soc.mk -j2 O="$RUNNER_TEMP/c6x-soc" test
 
   mods:
-    name: display firmware mods
+    name: mod routines
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -68,8 +68,26 @@ jobs:
       # what keeps it the assembled .s.
       - name: Install the SH cross assembler
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends binutils-sh4-linux-gnu
+      # Ubuntu packages none for the C6x, so it is built once and kept.
+      - name: Keep the C6x cross assembler
+        id: tic6x
+        uses: actions/cache@v4
+        with:
+          path: ~/opt/tic6x
+          key: tic6x-binutils-2.42
+      - name: Build the C6x cross assembler
+        if: steps.tic6x.outputs.cache-hit != 'true'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -O https://ftp.gnu.org/gnu/binutils/binutils-2.42.tar.xz
+          sum=155f3ba14cd220102f4f29a4f1e5cfee3c48aa03b74603460d05afb73c70d6657a9d87eee6eb88bf13203fe6f31177a5c9addc04384e956e7da8069c8ecd20a6
+          echo "$sum  binutils-2.42.tar.xz" | sha512sum -c
+          tar xf binutils-2.42.tar.xz && mkdir tic6x && cd tic6x
+          ../binutils-2.42/configure --target=tic6x-elf --prefix="$HOME/opt/tic6x" \
+            --disable-nls --disable-gprofng --disable-werror
+          make -j"$(nproc)" MAKEINFO=true && make install MAKEINFO=true
       - name: Each mod's .bin is its .s assembled
-        run: python3 mods/patch_gui.py --check
+        run: python3 modtools/assemble.py --check
 
   lint:
     name: shell and python syntax

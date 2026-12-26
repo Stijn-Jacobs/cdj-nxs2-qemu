@@ -10,6 +10,7 @@ rest of the suite treats firmware-gated tests."""
 import collections
 import os
 import re
+import check_image
 import struct
 import sys
 
@@ -24,9 +25,12 @@ import patch_gui
 import patch_main
 import modelfw
 import patch_update
+import routines
+import sigfind
 import sigpatch
-import validate
-from firmware.formats import lzss
+from firmware.formats import lzss, srec
+from firmware.formats.crc import crc16_xmodem
+from firmware.formats.upd import manifest
 from helpers import path, run_script
 
 
@@ -67,7 +71,7 @@ def test_crc16_xmodem_matches_the_standard_check_value():
     # The well-known CRC-16/XMODEM check value for the ASCII string
     # "123456789" -- confirms the polynomial/init/no-reflect choice
     # independently of anything in this project.
-    assert gui_encode.crc16_xmodem(b"123456789") == 0x31C3
+    assert crc16_xmodem(b"123456789") == 0x31C3
 
 
 def test_gui_encode_round_trips_through_gui_decode():
@@ -81,7 +85,7 @@ def test_gui_encode_round_trips_through_gui_decode():
     # byte must be caught by recomputing it, not silently accepted
     tampered = bytearray(section)
     tampered[0x24] ^= 0xFF
-    assert gui_encode.crc16_xmodem(tampered[:-2]) != struct.unpack(">H", tampered[-2:])[0]
+    assert crc16_xmodem(tampered[:-2]) != struct.unpack(">H", tampered[-2:])[0]
 
 
 def test_gui_encode_output_bounds_gui_decode_input():
@@ -97,8 +101,8 @@ def test_gui_encode_output_bounds_gui_decode_input():
 def test_main_encode_keeps_the_s0_header_record():
     label = b"CDJ-2000NXS2MAINVer1.87        0"
     srecs = [b"S00E0000726F6D6F626A20206D6F74D8",
-             main_encode._srecord(0, b"ipl-bytes"),
-             main_encode._srecord(main_decode.MAIN_IMG_OFF, b"old image"),
+             srec.line(0, b"ipl-bytes"),
+             srec.line(main_decode.MAIN_IMG_OFF, b"old image"),
              b"S70500000000FA"]
     section = label + b"\r\n".join(srecs) + b"\r\n" + b"\x00\x00"
     out = main_encode.encode(section, b"new image" * 10)
@@ -114,7 +118,7 @@ def build_synthetic_image():
     'code' with a signature in the middle, flanked by two untouched anchor
     halfwords; erased flash right after it for a new segment to land in."""
     flash_base, ram_base = 0x1000, 0x2000000
-    profile = sigpatch.ImageProfile(flash_base=flash_base, loadtab_off=0x10,
+    profile = sigfind.ImageProfile(flash_base=flash_base, loadtab_off=0x10,
                                     loadtab_n=8, ram_base=ram_base, ram_end=ram_base + 0x2000)
     sig = [0xAAA1, 0x2222, 0x3333, 0x4444, 0x5555, 0x6666, 0x7777, 0x8888, 0x9999, 0xBBB2]
     code = [0x1010, 0x2020, 0x3030] + sig + [0xE0E0, 0xF0F0, 0xC0C0]
@@ -143,7 +147,7 @@ def test_sigpatch_places_the_routine_and_splices_the_call_site(tmp_path):
 
     out = sigpatch.patch(profile, lambda name: str(blob), data, mods, ["synth"])
 
-    img = sigpatch.Image(profile, out)
+    img = sigfind.Image(profile, out)
     rec = img.recs[1]                          # the first free record, now used
     assert rec[2] == 16                        # routine padded up to 16 bytes
     seg_off = rec[1] - profile.flash_base
@@ -175,7 +179,7 @@ def build_two_mod_image():
     space and each mod's own call site do not move depending on which other
     mods are selected or in what order."""
     flash_base, ram_base = 0x1000, 0x2000000
-    profile = sigpatch.ImageProfile(flash_base=flash_base, loadtab_off=0x10,
+    profile = sigfind.ImageProfile(flash_base=flash_base, loadtab_off=0x10,
                                     loadtab_n=8, ram_base=ram_base, ram_end=ram_base + 0x2000)
     sig_a = [0xAAA1, 0x2222, 0x3333, 0x4444, 0x5555, 0x6666, 0x7777, 0x8888, 0x9999, 0xBBB2]
     sig_b = [0xCCC1, 0x1112, 0x1113, 0x1114, 0x1115, 0x1116, 0x1117, 0x1118, 0x1119, 0xDDD2]
@@ -212,7 +216,7 @@ def write_blobs(tmp_path, mods, size=4):
 
 
 def replaced_span(profile, data, mod):
-    off = sigpatch.find_sig(sigpatch.Image(profile, data), mod)
+    off = sigfind.find_sig(sigfind.Image(profile, data), mod)
     return off + 2 * mod.start, off + 2 * mod.end
 
 
@@ -230,7 +234,7 @@ def test_mods_stack_regardless_of_order(tmp_path):
     assert alone_a[slice(*span_a)] == both_ab[slice(*span_a)]   # same call site alone or combined
 
     offsets, _ = sigpatch.layout(bp, mods)
-    rec = sigpatch.Image(profile, both_ab).recs[1]
+    rec = sigfind.Image(profile, both_ab).recs[1]
     seg_off = rec[1] - profile.flash_base
     routine_a = open(bp("mod_a"), "rb").read()
     lo, hi = seg_off + offsets["mod_a"], seg_off + offsets["mod_a"] + len(routine_a)
@@ -263,7 +267,7 @@ def test_a_mod_added_to_a_patched_image_lands_where_patching_both_puts_it(tmp_pa
 # -- patch_gui.py keeps sigpatch under the hood, CLI unchanged -------------------
 
 def test_patch_gui_list_still_prints_name_then_description():
-    r = run_script("mods/patch_gui.py", "--list")
+    r = run_script("modtools/patch_gui.py", "--list")
     assert r.returncode == 0, r.stderr
     name, what = r.stdout.splitlines()[0].split(None, 1)
     assert what == patch_gui.MODS[name].what
@@ -287,13 +291,13 @@ def test_registry_only_lists_firmware_patchable_mods():
     # the emulator-only knobs must never appear here
     assert "high_fps" not in reg and "live_clock" not in reg
     assert "three_band" not in reg          # that row's key, not the mod names
-    rows = list(patch_update.conf_rows())
+    rows = list(routines.by_row())
     assert rows[:2] == ["high_fps", "live_clock"] and rows[2:] == sorted(rows[2:])
     assert {"ableton_link", "osc", "phrase", "tcnet", "three_band", "track_filter", "usb_midi"} <= set(rows)
 
 
 def test_list_cli_shows_target_and_versions():
-    r = run_script("mods/patch_update.py", "--list")
+    r = run_script("modtools/patch_update.py", "--list")
     assert r.returncode == 0, r.stderr
     assert re.search(r"three_band\s+\[gui Ver1\.81, main Ver1\.87\] wave3 ", r.stdout)
 
@@ -303,7 +307,7 @@ def test_repack_with_no_mods_is_byte_identical(tmp_path):
     src = tmp_path / "in.UPD"
     src.write_bytes(upd)
     out = tmp_path / "out.UPD"
-    r = run_script("mods/patch_update.py", src, out)
+    r = run_script("modtools/patch_update.py", src, out)
     assert r.returncode == 0, r.stderr
     assert out.read_bytes() == upd
 
@@ -311,7 +315,7 @@ def test_repack_with_no_mods_is_byte_identical(tmp_path):
 def test_unknown_mod_errors_clearly(tmp_path):
     src = tmp_path / "in.UPD"
     src.write_bytes(build_upd(gui_section()))
-    r = run_script("mods/patch_update.py", src, tmp_path / "out.UPD", "not_a_mod")
+    r = run_script("modtools/patch_update.py", src, tmp_path / "out.UPD", "not_a_mod")
     assert r.returncode != 0
     assert "unknown mod" in r.stderr
 
@@ -321,7 +325,7 @@ def test_version_mismatch_is_refused_unless_forced(tmp_path):
     src.write_bytes(build_upd(gui_section(version="1.99")))
     out = tmp_path / "out.UPD"
 
-    r = run_script("mods/patch_update.py", src, out, "wave3")
+    r = run_script("modtools/patch_update.py", src, out, "wave3")
     assert r.returncode != 0
     assert "verified only for gui Ver1.81" in r.stderr
     assert "Ver1.99" in r.stderr
@@ -330,7 +334,7 @@ def test_version_mismatch_is_refused_unless_forced(tmp_path):
     # --force-version bypasses the gate and reaches the real patch attempt,
     # which then fails for its own reason (no real wave3 signature here) --
     # proving the flag changed which check ran, not that patching succeeded.
-    r = run_script("mods/patch_update.py", src, out, "wave3", "--force-version")
+    r = run_script("modtools/patch_update.py", src, out, "wave3", "--force-version")
     assert r.returncode != 0
     assert "verified only for" not in r.stderr
     assert "call site found" in r.stderr
@@ -343,7 +347,7 @@ def test_patch_update_calls_decode_then_patch_gui_before_encoding(tmp_path):
     # image bytes, not just that the version gate can be bypassed.
     src = tmp_path / "in.UPD"
     src.write_bytes(build_upd(gui_section(version="1.81"), b"other-section"))
-    r = run_script("mods/patch_update.py", src, tmp_path / "out.UPD", "wave3")
+    r = run_script("modtools/patch_update.py", src, tmp_path / "out.UPD", "wave3")
     assert r.returncode != 0
     assert "call site found 0 times" in r.stderr
 
@@ -370,7 +374,7 @@ class FakeTarget:
 
 def run_patch_update(monkeypatch, *args):
     # The made-up display images carry none of the real renderer sites.
-    monkeypatch.setattr(validate, "known_gui_sites", lambda img, profile: [(0, len(img))])
+    monkeypatch.setattr(check_image, "known_gui_sites", lambda img, profile: [(0, len(img))])
     monkeypatch.setattr(sys, "argv", ["patch_update.py"] + [str(a) for a in args])
     patch_update.main()
 
@@ -395,7 +399,7 @@ def test_patch_update_combines_two_mods_on_one_target(tmp_path, monkeypatch):
     run_patch_update(monkeypatch, src, out_ba, "mod_b", "mod_a")
     assert out_ab.read_bytes() == out_ba.read_bytes()          # order does not reach the .UPD either
 
-    sizes, hdrlen = modelfw.parse_manifest(out_ab.read_bytes())
+    sizes, hdrlen = manifest(out_ab.read_bytes())
     new_section = out_ab.read_bytes()[hdrlen:hdrlen + sizes[0]]
     _, _, _, patched_image = gui_decode.decode(new_section)
     assert patched_image == sigpatch.patch(profile, bp, image, mods, ["mod_a", "mod_b"])
@@ -431,7 +435,7 @@ def test_patch_update_patches_two_targets_in_one_run(tmp_path, monkeypatch, synt
     out = tmp_path / "out.UPD"
     run_patch_update(monkeypatch, src, out, "mod_a", "synth")
 
-    sizes, hdrlen = modelfw.parse_manifest(out.read_bytes())
+    sizes, hdrlen = manifest(out.read_bytes())
     blob = out.read_bytes()
     _, _, _, patched_gui = gui_decode.decode(blob[hdrlen:hdrlen + sizes[0]])
     _, _, _, patched_main = gui_decode.decode(blob[hdrlen + sizes[0]:hdrlen + sizes[0] + sizes[1]])
@@ -439,6 +443,28 @@ def test_patch_update_patches_two_targets_in_one_run(tmp_path, monkeypatch, synt
     assert patched_gui == sigpatch.patch(gui_profile, gui_bp, gui_image, gui_mods, ["mod_a"])
     assert patched_main == sigpatch.patch(main_profile, main_bp, main_image, main_mods, ["synth"])
     assert patched_gui != gui_image and patched_main != main_image     # both sections actually changed
+
+
+@pytest.mark.parametrize("opened", [("mod_a",), ()])
+def test_no_update_is_written_with_a_mod_that_is_not_shown_safe(tmp_path, monkeypatch, opened):
+    """The same run writes its file when the mod is not one of those."""
+    profile, image, mods = build_two_mod_image()
+    monkeypatch.setitem(patch_update.TARGETS, "gui", (lambda section, fw: gui_decode.decode(section),
+                         lambda section, image, fw: gui_encode.encode(section[:32], image),
+                         FakeTarget(profile, mods, write_blobs(tmp_path, mods))))
+    monkeypatch.setattr(patch_update.modelfw, "load", lambda model: modelfw.Firmware({"gui": 1}, 0x50000))
+    report = patch_update.check_update.Report()
+    report.unproven("a site the first screens go through")
+    monkeypatch.setattr(patch_update.validate, "verify", lambda *args: report)
+    monkeypatch.setattr(check_image, "OPEN_GUI_SITES", opened)
+    src, out = tmp_path / "in.UPD", tmp_path / "out.UPD"
+    src.write_bytes(build_upd(fake_section("FAKE-GUI Ver9.99", image)))
+    if opened:
+        with pytest.raises(SystemExit, match="not shown safe with mod_a in it; nothing written"):
+            run_patch_update(monkeypatch, src, out, "mod_a")
+    else:
+        run_patch_update(monkeypatch, src, out, "mod_a")
+    assert out.exists() == (not opened)
 
 
 # -- gated on the real, user-supplied firmware -----------------------------------
@@ -452,7 +478,7 @@ needs_real_upd = pytest.mark.skipif(not os.path.exists(REAL_UPD),
 def test_real_upd_repacks_byte_identical_with_no_mods(tmp_path):
     data = open(REAL_UPD, "rb").read()
     out = tmp_path / "out.UPD"
-    r = run_script("mods/patch_update.py", REAL_UPD, out)
+    r = run_script("modtools/patch_update.py", REAL_UPD, out)
     assert r.returncode == 0, r.stderr
     assert out.read_bytes() == data
 
@@ -462,14 +488,14 @@ def test_repack_keeps_the_bytes_after_the_last_section(tmp_path):
     src = tmp_path / "in.UPD"
     src.write_bytes(upd)
     out = tmp_path / "out.UPD"
-    r = run_script("mods/patch_update.py", src, out)
+    r = run_script("modtools/patch_update.py", src, out)
     assert r.returncode == 0, r.stderr
     assert out.read_bytes() == upd
 
 
 @needs_real_upd
 def test_real_gui_section_lzss_round_trips_through_our_own_encoder():
-    sizes, hdrlen = modelfw.parse_manifest(open(REAL_UPD, "rb").read())
+    sizes, hdrlen = manifest(open(REAL_UPD, "rb").read())
     data = open(REAL_UPD, "rb").read()
     section = data[hdrlen:hdrlen + sizes[0]]
     header, declared, avail, decoded = gui_decode.decode(section)
@@ -478,13 +504,13 @@ def test_real_gui_section_lzss_round_trips_through_our_own_encoder():
     header2, declared2, avail2, decoded2 = gui_decode.decode(reencoded)
     assert decoded2 == decoded                  # decodes identically ...
     trailer = struct.unpack(">H", reencoded[-2:])[0]
-    assert gui_encode.crc16_xmodem(reencoded[:-2]) == trailer   # ... and the checksum validates
+    assert crc16_xmodem(reencoded[:-2]) == trailer   # ... and the checksum validates
 
 
 @needs_real_upd
 def test_real_patched_upd_unpacks_to_patch_guis_own_output(tmp_path):
     out = tmp_path / "patched.UPD"
-    r = run_script("mods/patch_update.py", REAL_UPD, out, "wave3")
+    r = run_script("modtools/patch_update.py", REAL_UPD, out, "wave3")
     assert r.returncode == 0, r.stderr
 
     split_dir = tmp_path / "split"
@@ -498,7 +524,7 @@ def test_real_patched_upd_unpacks_to_patch_guis_own_output(tmp_path):
 
 
 def test_a_mods_conf_row_names_every_patch_it_switches_on():
-    rows = patch_update.conf_rows()
+    rows = routines.by_row()
     assert rows["three_band"] == ["wave3", "wave3ov", "wave3data", "wave3detail",
                                   "wave3ovfetch", "wave3ovdata"]
     assert rows["phrase"] == ["phrase", "phrasefetch", "phrasedata"]
@@ -506,7 +532,7 @@ def test_a_mods_conf_row_names_every_patch_it_switches_on():
 
 
 def test_an_emulator_only_row_is_refused(tmp_path):
-    r = run_script("mods/patch_update.py", tmp_path / "in.UPD", tmp_path / "out.UPD", "high_fps")
+    r = run_script("modtools/patch_update.py", tmp_path / "in.UPD", tmp_path / "out.UPD", "high_fps")
     assert r.returncode != 0
     assert "has nothing to write" in r.stderr
 

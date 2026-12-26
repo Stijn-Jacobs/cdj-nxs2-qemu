@@ -11,10 +11,10 @@
 >    the `.s`, and the knob `CDJ_MAIN_EXAMPLE` in `mod.conf`. A display
 >    routine is `gui_<name>.s` with the knob `CDJ_GUI_<NAME>` and
 >    `target='gui'`.
-> 3. Write the routine, then `python3 mods/patch_main.py --assemble`
->    (`patch_gui.py --assemble` for a display routine; both need
->    `sh4-linux-gnu-as`). The `.bin` is committed so patching needs no cross
->    tools, and CI fails a display `.bin` that is not its `.s` assembled.
+> 3. Write the routine, then `python3 modtools/assemble.py main`
+>    (`gui` for a display routine; both need `sh4-linux-gnu-as`). The `.bin`
+>    is committed so patching needs no cross tools, and CI fails a `.bin`
+>    that is not its `.s` assembled.
 > 4. `python3 scripts/web/export_mods.py` to bring `web/mods.json` up to
 >    date, or `MOD_BROWSER=no` in `mod.conf` for a mod the browser page cannot
 >    run (one that needs the network or a USB host).
@@ -40,7 +40,7 @@ without it, and which player and firmware it is for.
 
 **What it changes.** Where each routine hooks the firmware, what it reads and
 writes there, and the evidence for each address (`cdj2000nxs2/patch.py`).
-`python mods/patch_update.py C2KNXS2.UPD out.UPD example` writes it into a
+`python modtools/patch_update.py C2KNXS2.UPD out.UPD example` writes it into a
 real update (firmware 1.87).
 
 Not tried on a real deck.

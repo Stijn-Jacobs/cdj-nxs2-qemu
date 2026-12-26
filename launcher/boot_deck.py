@@ -323,9 +323,10 @@ class Deck:
         # edited mod does not restore a point saved with the old one.
         sources = []
         if mods:
-            for d, dirs, names in os.walk(os.path.join(self.lay.emu, "mods")):
-                dirs[:] = sorted(n for n in dirs if n != "__pycache__")
-                sources += [os.path.join(d, n) for n in sorted(names)]
+            for tree in ("mods", "modtools"):
+                for d, dirs, names in os.walk(os.path.join(self.lay.emu, tree)):
+                    dirs[:] = sorted(n for n in dirs if n != "__pycache__")
+                    sources += [os.path.join(d, n) for n in sorted(names)]
         # A different audio device or DSP module is a different machine too.
         module = dsp_module.chain_files(env)
         root = snapshot.root(self.lay.tmp, [self.main_qemu, self.gui_qemu, media_src] + images + sources + module,
@@ -360,7 +361,7 @@ class Deck:
             self.main_argv[self.main_argv.index("-monitor") + 1] = _monsock(self.lay).spec(self.main_mon)
 
     def _patch_gui(self):
-        return os.path.join(self.lay.emu, "mods", "patch_gui.py")
+        return os.path.join(self.lay.emu, "modtools", "patch_gui.py")
 
     def _gui_mod_names(self, profile):
         out = subprocess.run(host.python_argv() + [self._patch_gui(), "--model", profile.id, "--list"],
@@ -368,7 +369,7 @@ class Deck:
         return [line.split()[0] for line in out.splitlines() if line.strip()]
 
     def _patch_main(self):
-        return os.path.join(self.lay.emu, "mods", "patch_main.py")
+        return os.path.join(self.lay.emu, "modtools", "patch_main.py")
 
     def _main_mod_names(self, profile):
         out = subprocess.run(host.python_argv() + [self._patch_main(), "--model", profile.id, "--list"],
@@ -634,12 +635,12 @@ def window_display(d, tag, notes):
     k = host.kind()
     # Fall back to headless when there is no X or Wayland socket (WSLg can
     # lose its X server mid-session, and -display gtk then kills the GUI
-    # QEMU). macOS has no GTK build: its window is Cocoa, and it needs the
+    # QEMU). macOS has no GTK or SDL build: its window is Cocoa, and needs the
     # logged-in desktop session (Aqua), which ssh does not have.
     if k == host.MACOS:
-        if d == "gtk":
+        if d in ("gtk", "sdl"):
             d = "cocoa"
-        if d in ("cocoa", "sdl") and _launchctl_manager() != "Aqua":
+        if d == "cocoa" and _launchctl_manager() != "Aqua":
             notes.append((2, "[%s] no desktop session (ssh?) -- falling back to GUI_DISPLAY=none" % tag))
             d = "none"
     elif k != host.WINDOWS and d in ("gtk", "sdl"):
@@ -695,7 +696,8 @@ def main(argv):
     if os.environ.get("MAIN_BOOT") == "flash" and not flash_has_bootloader(
             os.path.join(cdj_model.extract_dir(lay, profile), "flash.bin")):
         chain.err("[%s] %s/flash.bin holds no bootloader (made by an older setup); run "
-                  "./setup.sh --firmware <%s> again, or leave MAIN_BOOT unset" % (tag, profile.extract, profile.upd[0]))
+                  "./setup.sh --firmware <%s> again, or leave MAIN_BOOT unset"
+                  % (tag, cdj_model.shown_dir(lay, profile), profile.upd[0]))
         return 1
     deck = Deck(tag, dict(os.environ), lay, profile)
     if not deck.start():

@@ -32,7 +32,7 @@ overview. Both can be on.
 code: `gridtick` in place of the downbeat tick, `gridstrip` in place of the
 minute markers, `gridtag` in place of the drawing of a hot cue's tag, and
 `gridnew`, which has the overview drawn again when a beat grid arrives after
-it. `python mods/patch_update.py C2KNXS2.UPD out.UPD phrase_grid` writes them
+it. `python modtools/patch_update.py C2KNXS2.UPD out.UPD phrase_grid` writes them
 into a real update (display 1.81).
 
 **Limits.** A phrase is always 32 beats. A track whose phrases are not is

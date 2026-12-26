@@ -35,12 +35,12 @@ import sys, os
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.formats import srec
+from firmware.formats.upd import LABEL_SIZE
 
 FLASH_SIZE = 0x800000        # 8 MB, per the firmware's geometry tables
 SETTINGS_OFF = 0x7F6000      # 8 KB parameter sector
 SETTINGS_SIZE = 0x2000
 MAIN_END = 0x7E0000          # the updater never programs the section past this
-LABEL_SIZE = 32
 ERASED = 0xFF
 
 
@@ -95,7 +95,7 @@ def main(argv):
             return 1
         top = 0
         try:
-            for addr, data in srec.records(srec.section_lines(section, LABEL_SIZE), verify=True):
+            for addr, data in srec.records(srec.section_lines(section), verify=True):
                 if addr + len(data) > MAIN_END:
                     print(f"{main_sec}: record at 0x{addr:06X} runs past 0x{MAIN_END:06X}",
                           file=sys.stderr)

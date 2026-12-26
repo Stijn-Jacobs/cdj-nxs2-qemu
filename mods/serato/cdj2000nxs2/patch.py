@@ -12,7 +12,8 @@ shorter without moving the table around it.
 """
 from players.cdj2000nxs2.firmware import (BEAT_GRID, HIDO_BUFFER, HIDO_READ_DONE, HIDO_STATE, HS_AUTH,
                                           REPORT_FRAMEWORK, REPORT_ROUTER_ENTRY, TICK)
-from sigpatch import Anchor, DataPatch, Edit, FreeEnd, Mod
+from sigfind import Anchor, FreeEnd
+from sigpatch import DataPatch, Edit, Mod
 
 VENDOR_ID = b'\x73\x2b'
 NXS2_PID = b'\x05\x00'
@@ -323,8 +324,6 @@ MODS = {
         what='CDJ-3000X answer to Serato\'s HID handshake',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(HS_STATE, HS_AUTH, MEMSET, REPORT_SEND, MAY_WAIT, LOCK, UNLOCK, LOCK_ID, DEVICE),
         hook=True,
         **REPORT_ROUTER_ENTRY,
@@ -333,8 +332,6 @@ MODS = {
         what='deck state report in the CDJ-3000X layout',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(),
         hook=True,
         **HID_IN_SEND,
@@ -352,8 +349,6 @@ MODS = {
         what='HID OUT read of whole 1024-byte reports',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(RX_BUFFER,),
         hook=True,
         **HIDO_READ,
@@ -362,8 +357,6 @@ MODS = {
         what='first 64 bytes of each HID OUT report for the stock handlers',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(RX_BUFFER, HIDO_BUFFER, LIST_BUFFER, HIDO_STATE, HS_AUTH, REPORT_FRAMEWORK,
                  OVERVIEW, BEAT_GRID, DETAIL_HEADER, MEMSET, PENDING_POINTS, HIGHEST_POINT,
                  PUBLISHED_POINT, LIST_STAGE, NEXT_FRAGMENT, LOW_POINT, TRAIN_OWED, SAVED_LENGTH, SEND_STATE,
@@ -379,8 +372,6 @@ MODS = {
         what='browse list moved on the deck ahead of Serato\'s answer',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(BROWSE_ON, GUARD, LIST_OWED, HIDO_STATE, HS_AUTH, TICK, ENCODER, LIVE, STEPS, ANSWERED,
                  STEP_RING, STEP_TIME, SHOWN_STEPS, SHOWN_TIME, SHOW),
         hook=True,
@@ -393,8 +384,6 @@ MODS = {
         what='beat segment fields of the control report from the beat grid',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(HIDO_BUFFER, HIDO_STATE, HS_AUTH, BEAT_GRID),
         hook=True,
         after=('x3000rxview',),
@@ -407,8 +396,6 @@ MODS = {
         what='track key from Serato as the musical key report',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(HS_AUTH, REPORT_FRAMEWORK, RX_BUFFER, KEY_SHOWN),
         hook=True,
         after=('x3000hs',),
@@ -436,8 +423,6 @@ MODS = {
         sig=[0x8B01, 0xA405, 0x0009, 0xD560, 0x3B51, 0x601C, 0xE205, 0x6452, 0xDE5F, 0x32B8, 0x66E2, 0x72FF, 0xEC01],
         start=3,            # `mov.l @(96,pc),r5`, the first of the six replaced
         end=9,              # up to `sub r11,r2`
-        args=[],
-        literal=False,
         imports=(SYSTEM_TIME, TICK_ENABLE),
         hook=True,
     ),

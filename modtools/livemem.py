@@ -32,7 +32,7 @@ import time
 import deckshell
 import modelfw
 import patch_main
-import sigpatch
+import sigfind
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -84,8 +84,8 @@ class Plan:
         if left_out:
             raise LiveError('; '.join(left_out))
 
-        img = sigpatch.Image(modelfw.main_profile(model), image)
-        run = sigpatch.largest_erased_run(img)
+        img = sigfind.Image(modelfw.main_profile(model), image)
+        run = sigfind.largest_erased_run(img)
         base = modelfw.main_base(model)
         self.helper = base + run.end() - HELPER_FROM_END & ~31
         tables = patch_main.PATCH_SETS[model].tables
@@ -104,7 +104,7 @@ class Plan:
         if self.routines and max(self.routines) >= self.helper:
             raise LiveError('the routines leave no room for the helper')
         self.room = (base + run.start(), base + run.end())
-        self.tasks = sigpatch.anchor_value(img, self.live.tasks)
+        self.tasks = sigfind.anchor_value(img, self.live.tasks)
         self.entry, self.handler = shell_entry(img, deckshell.HARMLESS)
 
     def fresh(self):
@@ -120,7 +120,7 @@ def shell_entry(img, command):
     def record(name):
         return struct.pack('<HBB', name.encode()[0] << 8 | name.encode()[1], 2, 16)
 
-    tables = [m for m in sigpatch.all_finds(bytes(img.d), record('BW'))
+    tables = [m for m in sigfind.all_finds(bytes(img.d), record('BW'))
               if img.d[m + 8:m + 12] == record('WW') and img.d[m + 16:m + 20] == record('LW')]
     if len(tables) != 1:
         raise LiveError('the shell\'s command table is in this firmware %d times' % len(tables))

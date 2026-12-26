@@ -7,5 +7,13 @@
     "wave": [660, 525, 1260, 618],
     "remain": [1170, 450, 1272, 485]
   },
+  "fields": {
+    "bpm": [46, 170, 142, 202],
+    "detail": [250, 106, 1130, 234],
+    "key": [46, 214, 120, 244],
+    "overview": [20, 525, 620, 606],
+    "title": [126, 446, 526, 478]
+  },
+  "colour_setting": true,
   "note": "The WAVEFORM screen: under the four-deck waveforms each side's overview, REMAIN at the right of the title above it. right is the right-hand deck."
 }
