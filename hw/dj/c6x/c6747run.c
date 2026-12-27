@@ -1055,9 +1055,25 @@ static void pcm_flush(void)
     B.pcm_lost += (len - n) / out;
 }
 
+/* The wire a player's sound comes in on is I2S: a word's first bit comes one
+ * bit clock after the frame sync's edge. A program that sets a receive delay of
+ * one bit (RDATDLY, bits 17:16 of RFMT) takes whole words. One that sets none
+ * samples its first bit a clock before the word's, so it receives the word a
+ * place lower, its top bit the one before; the mixer programs drop that bit.
+ * Nothing of the kind on the way out, though the transmit format is the same:
+ * those programs saturate the master, booth and headphone lanes at 32 bits and
+ * send them whole, so their wire has no delay, and moving a word up here would
+ * cut its top bit: a loud passage under an effect then jumps from one end of the
+ * scale to the other. Only the mix before the master section is sent a place
+ * lower, by the program itself. */
+static unsigned wire_late(uint32_t fmt)
+{
+    return (fmt >> 16 & 3) == 0;
+}
+
 /* The receive word a serializer's slot carries: the tones on it, 24-bit
- * left-justified in the 32-bit slot, through the program's receive format
- * (mask, then rotate right). */
+ * left-justified in the 32-bit slot, through the wire and the program's
+ * receive format (mask, then rotate right). */
 static uint32_t mcasp_rx_word(unsigned n, unsigned ser, unsigned slot,
                               uint32_t fmt, uint32_t mask)
 {
@@ -1081,7 +1097,7 @@ static uint32_t mcasp_rx_word(unsigned n, unsigned ser, unsigned slot,
         sample = 8388607;
     if (sample < -8388608)
         sample = -8388608;
-    return ror32((uint32_t)sample << 8 & mask, 4 * (fmt & 7));
+    return ror32((uint32_t)sample << 8 >> wire_late(fmt) & mask, 4 * (fmt & 7));
 }
 
 static void fifo_push(mcasp_dir *d, uint32_t val)

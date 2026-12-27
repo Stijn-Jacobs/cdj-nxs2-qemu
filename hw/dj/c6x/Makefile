@@ -154,9 +154,11 @@ m1: $(O)/c6xdis
 clean:
 	rm -rf $(O)
 
-# c6747run's -pcmlink lane options, over a program that passes McASP0's words through.
+# c6747run's -pcmlink lane options, over a program that passes McASP0's words through,
+# and the data delay that program sets.
 c6747-pcmlanes-test: $(O)/c6747run
 	python3 tests/test_c6747_pcmlanes.py $(O) $(TIC6X)
+	python3 tests/test_c6747_datdly.py $(O) $(TIC6X)
 
 # c6747run's -pcmlink with a sender that connects and stays quiet a while.
 c6747-pcmquiet-test: $(O)/c6747run
