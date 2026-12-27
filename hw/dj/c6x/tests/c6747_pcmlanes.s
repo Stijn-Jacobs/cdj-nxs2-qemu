@@ -4,7 +4,8 @@
 ; that moves three words per slot event through one 12-word ring in L2:
 ; the words the receive event brings in are the words the transmit event
 ; takes out, serializer for serializer, in the same slot.
-; Then it spins.
+; Then it spins. DATDLY is RDATDLY and XDATDLY, the bits both directions wait
+; after the frame sync, 1 for whole words unless the assembler is given another.
         .macro  poke addr, val
         mvkl    .S1 \addr, a4
         mvkh    .S1 \addr, a4
@@ -17,6 +18,9 @@
         .equ    PORT,  0x01D02000
         .equ    PARAM, 0x01C04000
         .equ    MCASP, 0x01D00000
+        .ifndef DATDLY
+        .equ    DATDLY, 1
+        .endif
 
         .text
         .global _start
@@ -60,6 +64,8 @@ _start:
 
         poke    MCASP+0x64, 0xFFFFFFFF        ; RMASK
         poke    MCASP+0xA4, 0xFFFFFFFF        ; XMASK
+        poke    MCASP+0x68, DATDLY<<16|0x80F0 ; RFMT: 32-bit slots
+        poke    MCASP+0xA8, DATDLY<<16|0x80F0 ; XFMT
         poke    MCASP+0x6C, 0x00000200        ; AFSRCTL: RMOD 4 slots
         poke    MCASP+0xAC, 0x00000200        ; AFSXCTL: XMOD 4 slots
         poke    MCASP+0xB0, 0x00000007        ; ACLKXCTL: ASYNC 0

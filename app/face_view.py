@@ -871,11 +871,20 @@ class ConsoleView:
         return self.link.state(f"{self.tag}{page if mixer else deck}")
 
     def _light(self):
+        """The lit keys, as the player says. Only while nobody sends a key's
+        lamp is the last one chosen of its group lit instead: a mixer blinks
+        the lamp of the effect that is on, which a steady light would hide."""
         lit = set()
         for c in self.face.controls:
-            if c.lamp and self._lamp_state(c.lamp, c.deck).lamp(c.lamp, self.player.LAMPS):
+            if not c.lamp:
+                continue
+            state = self._lamp_state(c.lamp, c.deck)
+            if state.live and state.pnl is not None:
+                on = state.lamp(c.lamp, self.player.LAMPS)
+            else:
+                on = self.chosen.get(c.group) == c.name
+            if on:
                 lit.add(c.name)
-        lit.update(filter(None, self.chosen.values()))
         changed, self.lit = lit ^ self.lit, lit
         for c in self.face.controls:
             if c.name in changed:

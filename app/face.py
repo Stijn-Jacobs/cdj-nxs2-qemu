@@ -636,7 +636,7 @@ class Control:
     knurl: object = False           # the rim's band diamond-knurled instead of its hollows; "dark" a black one,
                                     # "pyramids" one of small raised points
     edge: float = 0.0               # a silver outer band round the rim, a share of its radius
-    group: str = ""                 # keys of which the face lights the one last chosen
+    group: str = ""                 # keys of which the face lights the one last chosen, while no lamp frame does
     sub: tuple = ()                 # the legend printed under it: text, style, size, gap
     legend: str = ""                # "box": its own label in a printed outline on it
     positions: int = 0              # a slide switch's stops; its thumb rests at `rest` of them

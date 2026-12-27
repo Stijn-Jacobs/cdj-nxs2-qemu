@@ -1966,6 +1966,32 @@ def test_a_meter_shows_the_mixer_mcus_segments(model, tag, tmp_path, monkeypatch
         a.close()
 
 
+def test_the_xdjazs_chosen_effect_blinks_as_its_mixer_mcu_blinks_it(tmp_path, monkeypatch):
+    a = make_console("xdjaz", tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        fx = [c for c in view.face.controls if c.group == "color_fx"]
+        chosen = control(view, "color_fx_filter 1")
+        x0, y0, x1, y1 = chosen.at
+
+        def lit():
+            view._light()
+            return {c.name for c in fx} & view.lit
+        view.down(((x0 + x1) / 2 * view.scale, (y0 + y1) / 2 * view.scale))
+        # Nobody sends the lamps under the simple mix: the key pressed is lit.
+        assert lit() == {chosen.name}
+        page = view.link.state("azmix")
+        for on in (True, False, True):
+            block = bytearray(0x38)
+            for c in fx:
+                at, mask = view.player.LAMPS[c.lamp]
+                block[at] = mask if on or c is not chosen else 0
+            page.pnl, page.seen = bytes(block), time.monotonic()
+            assert lit() == {c.name for c in fx if on or c is not chosen}
+    finally:
+        a.close()
+
+
 def test_the_xdjazs_meters_show_the_simple_mixs_levels_while_its_mixer_mcu_sends_none(tmp_path, monkeypatch):
     a = make_console("xdjaz", tmp_path, monkeypatch)
     try:

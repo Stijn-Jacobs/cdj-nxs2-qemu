@@ -138,6 +138,7 @@ def test_setup_builds_the_mixers_module_unless_told_to_skip(skip, build, why, tm
     built = []
     monkeypatch.setattr(s, "deck_ready", lambda: True)
     monkeypatch.setattr(s, "_module_lacks", lambda: [])
+    monkeypatch.setattr(s, "_players_stopped", lambda build: True)
     monkeypatch.setattr(console.Console, "run_phase", lambda self, *a, **kw: built.append(kw["env"]["CDJ_MODEL"]) or True)
     s.step_dsp()
     out = capsys.readouterr().out
