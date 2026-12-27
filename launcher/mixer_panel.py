@@ -214,6 +214,17 @@ def held_keys(matrix, controls):
                  for n, row in enumerate(matrix["rows"]))
 
 
+# The relay takes a mixer that has said nothing for a while as stopped, and the
+# MCU's frame often stays as it is for longer than that.
+LAMP_ALIVE_S = 1.0
+
+
+def lamp_due(lamp, sent, sent_at, now):
+    """True if a lamp frame just received is passed on: a changed one at once,
+    an unchanged one once a second, as the sign that the MCU still sends."""
+    return lamp != sent or now - sent_at >= LAMP_ALIVE_S
+
+
 def lamp_frames(lamps, pending):
     """(the whole lamp frames in the bytes received so far, the rest). A frame
     that fails the layout's checksum is not one."""
@@ -245,6 +256,7 @@ def main():
     links = {name: connect(port) for name, port in ports.items()}
     controls_link = connect(cport) if cport else None
     controls, pending, clocked, taken, lamp_bytes, lamp_sent = bytes(size), b"", {}, {}, b"", None
+    lamp_at = 0.0
     if lay.get("initial"):
         controls = build({"size": size, "fill": lay["initial"]}, controls)
     inputs_sent = {}
@@ -308,8 +320,9 @@ def main():
                 lamp_bytes += data
                 whole, lamp_bytes = lamp_frames(parts["lamps"], lamp_bytes)
                 for lamp in whole[-1:]:
-                    if lamp != lamp_sent:
-                        lamp_sent = lamp
+                    now = time.monotonic()
+                    if lamp_due(lamp, lamp_sent, lamp_at, now):
+                        lamp_sent, lamp_at = lamp, now
                         controls_link.sendall(lamp)
         for spec in lay.get("level_keys", []):
             level = spec["down"] if controls[spec["at"]] & spec["mask"] else spec["up"]

@@ -128,7 +128,9 @@ def main():
         failed = "no sound came out of the mixer (%s)" % heard.get("error", "%s s of silence" % heard.get("seconds"))
     remove(wav)
     if failed:
-        err("FAILED %s; the logs are %s-*.log" % (failed, os.path.join(lay.logs, m.id)))
+        # Not "FAILED ": setup reads that at the start of a line as the end of the
+        # whole build (console.run_phase), which plays once more after this.
+        err("the play ended: %s; the logs are %s-*.log" % (failed, os.path.join(lay.logs, m.id)))
         return 1
     say("the mixer played: sound from second %s of %s" % (heard["first_sound_s"], heard["seconds"]))
     return 0

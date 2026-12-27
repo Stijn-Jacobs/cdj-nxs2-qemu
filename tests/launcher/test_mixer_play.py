@@ -118,6 +118,36 @@ def test_the_play_gives_its_console_to_the_launcher(monkeypatch, tmp_path):
     assert log.read_bytes() == b"booted"
 
 
+def test_a_play_that_fails_once_and_then_works_does_not_fail_the_build(monkeypatch, tmp_path):
+    """Setup reads "FAILED " at the start of a log's line as the end of the whole build."""
+    log = tmp_path / "build.log"
+    monkeypatch.setenv("CDJ_MODEL", "xdjxz")
+    monkeypatch.setenv("MIXER_PLAY_STEPS", "wait 1")
+    monkeypatch.setattr(mixer_play, "Layout", lambda: types.SimpleNamespace(
+        conf=str(tmp_path / "none"), tmp=str(tmp_path), logs=str(tmp_path)))
+    monkeypatch.setattr(vm, "command", lambda lay, m, env: (["qemu"], dict(env, CDJ_VM_QMP_PORT="1", CDJ_VM_PANEL_PORT="2")))
+    monkeypatch.setattr(vm, "mcu_links", lambda *a: ([], [("mixer-dsp", [])]))
+    monkeypatch.setattr(vm, "deck_controls", lambda *a: ([], []))
+    monkeypatch.setattr(vm, "prepare", lambda *a: None)
+    monkeypatch.setattr(vm, "console_log", lambda *a: types.SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(vm, "_start_mcus", lambda *a: [])
+    player = types.SimpleNamespace(terminate=lambda: None, wait=lambda: 0)
+    monkeypatch.setattr(mixer_play, "subprocess", types.SimpleNamespace(DEVNULL=None, Popen=lambda *a, **kw: player))
+    monkeypatch.setattr(mixer_play, "end_with", lambda parent: None)
+    monkeypatch.setattr(mixer_play.host, "finish_wav", lambda audio: None)
+    monkeypatch.setattr(mixer_play.wavcheck, "judge", lambda wav: {"rms": 1, "first_sound_s": 0, "seconds": 1})
+
+    def refuse(port):
+        raise RuntimeError("pixel 125,50 still dark after 600 s")
+    said = []
+    monkeypatch.setattr(mixer_play, "connect", refuse)
+    monkeypatch.setattr(mixer_play, "err", said.append)
+    assert mixer_play.main() == 1
+    assert "still dark after 600 s" in said[-1]
+    log.write_text("\n".join(said) + "\ninstalled m.so\n")
+    assert not console._has_failed_line(str(log))
+
+
 def test_a_play_without_one_of_its_mcus_fails(tmp_path):
     lay = types.SimpleNamespace(logs=str(tmp_path))
     quits = [sys.executable, "-c", "raise SystemExit('no such property')"]

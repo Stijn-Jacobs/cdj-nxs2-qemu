@@ -179,6 +179,8 @@
      "40171",
      "-pcmlink",
      "40172",
+     "-pcmwait",
+     "60",
      "-pcmout",
      "1.6.1,1.6.0",
      "-gpiohigh",
@@ -563,7 +565,7 @@
     [
      "qemu",
      "-M",
-     "imxrt10xx,part=1050,high=gpio5.1",
+     "imxrt10xx,part=1050,gap=lpspi1:3000,high=gpio5.1",
      "-accel",
      "tcg,tb-size=128",
      "-kernel",
@@ -589,7 +591,7 @@
     [
      "qemu",
      "-M",
-     "imxrt10xx,part=1050",
+     "imxrt10xx,part=1050,gap=lpspi1:3000",
      "-accel",
      "tcg,tb-size=128",
      "-kernel",
@@ -672,6 +674,8 @@
      "40171",
      "-pcmlink",
      "40172",
+     "-pcmwait",
+     "60",
      "-pcmout",
      "1.6.1,1.6.0",
      "{dir}/MIXER_CONT_UCOM.mot.gz"
@@ -764,7 +768,7 @@
     [
      "qemu",
      "-M",
-     "imxrt10xx,part=1050,high=gpio5.1",
+     "imxrt10xx,part=1050,gap=lpspi1:3000,high=gpio5.1",
      "-accel",
      "tcg,tb-size=128",
      "-kernel",
@@ -790,7 +794,7 @@
     [
      "qemu",
      "-M",
-     "imxrt10xx,part=1050",
+     "imxrt10xx,part=1050,gap=lpspi1:3000",
      "-accel",
      "tcg,tb-size=128",
      "-kernel",
@@ -1086,6 +1090,8 @@
      "40171",
      "-pcmlink",
      "40172",
+     "-pcmwait",
+     "60",
      "-pcmin",
      "0.5.1,0.5.0,0.1.1,0.1.0,0.8.0,0.8.1,0.4.0,0.4.1",
      "-pcmout",

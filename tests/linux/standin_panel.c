@@ -12,6 +12,7 @@
  *   word <row> <bits>                    the player sets the link's word size
  *   ready <row>                          whether the link turns readable within a second
  *   close <row>                          the player closes the device of row n
+ *   block                                the player writes an audio block
  *   threads                              the threads the stand-in runs
  *   gone                                 the panel port's host side closed
  *   controls                             the mixpanel row's controls frame, in hex
@@ -34,6 +35,7 @@
 StandinRow standin_rows[STANDIN_MAX_ROWS];
 int standin_nrows;
 StandinDev *standin_devs[STANDIN_MAX_FD];
+unsigned standin_blocks;
 
 void standin_joglcd_tx(unsigned unit, const uint8_t *setup)
 {
@@ -118,6 +120,8 @@ int main(void)
                 mix_configure();
             }
             panel_line(arg);
+        } else if (!strcmp(line, "block")) {
+            standin_blocks++;
         } else if (!strcmp(line, "controls")) {
             for (unsigned i = 0; i < size; i++) {
                 printf("%02x", controls[i]);

@@ -37,12 +37,15 @@
  *   mculamps=<tag>:<size>:<n>  with controls=, the lamp frames the MCU sends
  *                   its panel come back on that port: the first n bytes of
  *                   each are published as mixpanel.c's lamps= are
- *   hold=<crc>:<deck>:<at>+<len>,...  with mcu=, for a player that gives a
- *                   deck's play position only in the first frame after each
- *                   audio block: a field of its frame that is all 0 gets the
- *                   value it last had in a frame of the same deck, the high
- *                   four bits of the byte at <deck>, for half a second, and
- *                   the frame's CRC at <crc> is made again
+ *   hold=<crc>:<deck>:<at>+<len>,<at>&<bits>,.../...  with mcu=, for a player
+ *                   that fills in part of a deck's frame, such as its play
+ *                   position, only in the first one after each audio block:
+ *                   when all these fields and bits are 0, those of the last
+ *                   frame of the same deck that had any, the high four bits of
+ *                   the byte at <deck>, go in, and the frame's CRC at <crc> is
+ *                   made again. After a / follow those the player fills in on
+ *                   their own. After 32 audio blocks without any, or half a
+ *                   second without audio, 0 goes out as 0
  *   events=<crc>:<flags>:<at>+<len>,...  with mcu=, for a player that tells
  *                   the MCU of a change in one frame only: a bit of the byte
  *                   at <flags> for each field, from bit 0, says that it is
@@ -898,26 +901,50 @@ static void *mcu_link(void *dev)
     return NULL;
 }
 
-/* Longer than a loaded deck's frames were seen to go without its position,
- * at most 0.45 s; an unloaded deck's stay empty after it. */
+/* The player fills its snapshot of a deck once per audio block and sends it
+ * whenever the MCU is ready, so often an empty one, and by chance several in a
+ * row: at 512 frames for nearly twenty blocks. A filled frame counts at once,
+ * so the limit only delays the frames of a deck that has no position any
+ * more. With no audio written, half a second ends it. */
+#define HOLD_BLOCKS 32
 #define HOLD_MS 500
+
+/* Whether the group has any of its bits set in from; with to, copies them. */
+static int hold_bits(const StandinDev *d, unsigned group, const uint8_t *from, uint8_t *to)
+{
+    int any = 0;
+
+    for (unsigned i = 0; i < d->holds; i++) {
+        for (unsigned at = d->hold[i].at; d->hold[i].group == group && at < d->hold[i].at + d->hold[i].len; at++) {
+            uint8_t bits = from[at] & d->hold[i].mask;
+
+            any |= bits;
+            if (to) {
+                to[at] |= bits;
+            }
+        }
+    }
+    return any;
+}
 
 static void hold_fields(StandinDev *d, uint8_t *frame)
 {
-    static const uint8_t empty[sizeof(d->hold[0].last[0].value)];
     unsigned deck = frame[d->hold_deck] >> 4 & 7;
+    unsigned block = __atomic_load_n(&standin_blocks, __ATOMIC_RELAXED);
     struct timespec now;
 
     clock_gettime(CLOCK_MONOTONIC, &now);
-    for (unsigned i = 0; i < d->holds; i++) {
-        uint8_t *field = frame + d->hold[i].at, *value = d->hold[i].last[deck].value;
-        struct timespec *sent = &d->hold[i].last[deck].sent;
+    for (unsigned group = 0; group < STANDIN_HOLD_GROUPS; group++) {
+        uint8_t *last = d->held[deck][group].frame;
+        struct timespec *sent = &d->held[deck][group].sent;
 
-        if (memcmp(field, empty, d->hold[i].len)) {
-            memcpy(value, field, d->hold[i].len);
+        if (hold_bits(d, group, frame, NULL)) {
+            memcpy(last, frame, d->size);
             *sent = now;
-        } else if ((now.tv_sec - sent->tv_sec) * 1000 + (now.tv_nsec - sent->tv_nsec) / 1000000 < HOLD_MS) {
-            memcpy(field, value, d->hold[i].len);
+            d->held[deck][group].block = block;
+        } else if (block - d->held[deck][group].block <= HOLD_BLOCKS &&
+                   (now.tv_sec - sent->tv_sec) * 1000 + (now.tv_nsec - sent->tv_nsec) / 1000000 < HOLD_MS) {
+            hold_bits(d, group, last, frame);
         }
     }
     seal_tx(d, frame, d->hold_crc);
@@ -926,15 +953,24 @@ static void hold_fields(StandinDev *d, uint8_t *frame)
 static void hold_open(StandinDev *d)
 {
     char arg[96], *p = arg;
+    unsigned group = 0;
 
     if (!standin_arg(d->row, "hold", arg, sizeof(arg))) {
         return;
     }
     d->hold_crc = strtoul(p, &p, 0);
     d->hold_deck = strtoul(p + 1, &p, 0);
-    while (*p && d->holds < sizeof(d->hold) / sizeof(d->hold[0])) {
+    for (; *p && d->holds < sizeof(d->hold) / sizeof(d->hold[0]); d->holds++) {
+        group += *p == '/';
+        d->hold[d->holds].group = group;
         d->hold[d->holds].at = strtoul(p + 1, &p, 0);
-        d->hold[d->holds++].len = strtoul(p + 1, &p, 0);
+        d->hold[d->holds].len = 1;
+        d->hold[d->holds].mask = 0xff;
+        if (*p == '&') {
+            d->hold[d->holds].mask = strtoul(p + 1, &p, 0);
+        } else {
+            d->hold[d->holds].len = strtoul(p + 1, &p, 0);
+        }
     }
 }
 

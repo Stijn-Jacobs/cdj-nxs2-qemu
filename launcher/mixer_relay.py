@@ -15,7 +15,8 @@ and clear bits.
 
 The lamp frames the main CPU sends its panel come back on the same link and go
 to the app as `<tag> state pnl <hex>`, repeated every second so that it knows
-the mixer is still there. A player whose lamp frame is not worked out has none
+the mixer is still there: until the stand-in, which passes a frame on at least
+once a second while the MCU sends, has been silent for STALE_S. A player whose lamp frame is not worked out has none
 in its layout: what its main CPU sends the panel is then left alone.
 
   usage: mixer_relay.py <player> <tag> <app port> <panel port>
@@ -32,6 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from launcher.mixer_panel import build, layout  # noqa: E402
 
 REPEAT_S = 1.0
+STALE_S = 5.0
 LINE = re.compile(r"p(0x[0-9a-f]+):(0x[0-9a-f]+|-?\d+):(w8|w10|add16|hold|rel|f0x[0-9a-f]+)")
 
 
@@ -79,6 +81,7 @@ class Relay:
         self.lamp_size = lay.get("lamps", {}).get("size", 0)
         self.lamps = None               # the last whole lamp frame, while the panel is connected
         self.repeat = 0.0
+        self.heard = 0.0                # when that frame came
         self.pending = {}               # each connection: what it sent short of a whole line or frame
         self.sel = selectors.DefaultSelector()
         self.apps, self.panels = set(), set()
@@ -96,6 +99,8 @@ class Relay:
                 self._accept(key.fileobj, key.data)
             else:
                 self._read(key.fileobj)
+        if self.lamps and time.monotonic() - self.heard >= STALE_S:
+            self.lamps = None
         if self.lamps and time.monotonic() >= self.repeat:
             self._show()
 
@@ -144,6 +149,7 @@ class Relay:
             self.pending[s] = data[whole:]
             if whole:
                 self.lamps = data[whole - self.lamp_size:whole]
+                self.heard = time.monotonic()
                 self._show()
             return
         *lines, self.pending[s] = data.split(b"\n")

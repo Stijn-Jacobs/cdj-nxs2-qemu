@@ -463,3 +463,13 @@ def test_without_link_the_null_pcms_link_fails_as_it_does(runner):
 
 def test_link_leaves_a_pcm_the_row_does_not_stand_in_for_alone(runner):
     assert link(runner, "hw:1,0", "plughw:0,0", *OMNIS, "link=1") == -38
+
+
+def test_frames_the_dsp_dropped_do_not_keep_its_made_up_silence_in(runner):
+    """Half of what the decks sent never comes back; then they stall and the DSP
+    sends 8192 frames of silence of its own."""
+    steps = ["s256", "a256:1000", "s8192", "a4096:1000", "s256", "a8192:0", "s256"]
+    r = subprocess.run([runner, "ahead", *steps], capture_output=True, text=True, check=True)
+    card = [int(n) for n in r.stdout.split()]
+    before, after = card[4], card[-1]
+    assert before == 256 + 4096 and after - before <= 1024 + 256

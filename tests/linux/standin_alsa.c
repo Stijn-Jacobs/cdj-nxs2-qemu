@@ -171,6 +171,58 @@ int snd_pcm_prepare(void *pcm)
     return 0;
 }
 
+static long card_frames;
+
+static long count_writei(void *pcm, const void *buf, unsigned long frames)
+{
+    card_frames += frames;
+    return (long)frames;
+}
+
+/* The DSP's side of the link by steps: "s<n>" n frames of the decks go to it,
+ * "a<n>:<v>" it answers n frames of the value v, which the decks' next frames
+ * pick up. After each step: the frames that reached the card. */
+static int ahead_run(int steps, char **step)
+{
+    int32_t sent[2 * DSP_DECKS];
+    uint8_t frame[2 * TAP_SAMPLE_MAX] = {0};
+    int port[2];
+
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, port)) {
+        return 1;
+    }
+    dsp_fd = port[0];
+    tap_writei = count_writei;
+    tap_format = FORMAT_S32_LE;
+    tap_bytes = 4;
+    output_channels[0] = 2;
+    dsp_queue.rate = tap_queue.rate = pcm_rate;
+    tap_queue.frame = 8;
+    for (int i = 0; i < steps; i++) {
+        long n = atol(step[i] + 1);
+        const char *value = strchr(step[i], ':');
+
+        if (step[i][0] == 's') {
+            for (long f = 0; f < n; f++) {
+                dsp_tap(frame, 1, 1);
+                while (recv(port[1], sent, sizeof(sent), MSG_DONTWAIT) > 0) {
+                }
+            }
+        } else {
+            static int32_t answer[2 * 8192];
+
+            for (long f = 0; f < 2 * n; f++) {
+                answer[f] = atoi(value + 1) * 65536;
+            }
+            if (send(port[1], answer, 8 * n, 0) != 8 * n) {
+                return 1;
+            }
+        }
+        printf("%ld\n", card_frames + staged_frames);
+    }
+    return 0;
+}
+
 static int card_run(const char *blocks)
 {
     tap_writei = card_writei;
@@ -319,6 +371,9 @@ int main(int argc, char **argv)
     }
     if (argc > 2 && !strcmp(argv[1], "opens")) {
         return opens_run(argc, argv);
+    }
+    if (argc > 2 && !strcmp(argv[1], "ahead")) {
+        return ahead_run(argc - 2, argv + 2);
     }
     if (argc > 2 && !strcmp(argv[1], "card")) {
         return card_run(argv[2]);

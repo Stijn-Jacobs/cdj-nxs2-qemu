@@ -108,6 +108,25 @@ def test_the_app_hears_the_mains_lamp_frames_and_nothing_before_one(link):
     assert relay.lamps is None          # a mixer that stopped is not repeated
 
 
+def test_a_stand_in_gone_silent_is_no_longer_repeated(link, monkeypatch):
+    relay, app, panel = link
+    clock = [100.0]
+    monkeypatch.setattr(mixer_relay.time, "monotonic", lambda: clock[0])
+    panel.sendall(bytes(LAY["lamps"]["size"]))
+    relay.step(1)
+    lines = app.makefile("rb")
+    assert lines.readline().startswith(b"mx1 state pnl ")
+    clock[0] += mixer_relay.STALE_S - 1
+    relay.step(0)
+    assert lines.readline().startswith(b"mx1 state pnl ")
+    clock[0] += 1
+    relay.step(0)
+    assert relay.lamps is None
+    app.settimeout(0.05)
+    with pytest.raises(TimeoutError):
+        app.recv(1)
+
+
 def test_a_player_without_a_known_lamp_frame_takes_the_controls_and_shows_no_lamps():
     ports = free_port(), free_port()
     relay = mixer_relay.Relay("djm750mk2", "mx1", *ports)

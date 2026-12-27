@@ -86,7 +86,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(ImxrtMachine, IMXRT_MACHINE)
 
 struct ImxrtMachine {
     MachineState parent_obj;
-    char *part, *high, *dsprom, *start;
+    char *part, *high, *dsprom, *start, *gap;
     ARMv7MState armv7m;
     Clock *cpuclk, *refclk;
     MemoryRegion itcm, dtcm, ocram, rom, flexspi, flash2, lcdif_ctrl;
@@ -878,6 +878,21 @@ static void imxrt_wire_start(ImxrtMachine *m)
                                 qdev_get_gpio_in(m->gpio[bank[1] - 1], bit[1]));
 }
 
+/* gap=: the least time between two frames of an LPSPI slave's master. */
+static void imxrt_set_slave_gap(ImxrtMachine *m, DeviceState *lpspi, unsigned n)
+{
+    unsigned spi, us;
+
+    if (!m->gap)
+        return;
+    if (sscanf(m->gap, "lpspi%u:%u", &spi, &us) != 2 || spi - 1 >= ARRAY_SIZE(m->lpspi)) {
+        error_report("imxrt: gap=%s is not lpspi<n>:<microseconds>", m->gap);
+        exit(1);
+    }
+    if (spi == n)
+        qdev_prop_set_uint64(lpspi, "gap-ns", (uint64_t)us * SCALE_US);
+}
+
 static void imxrt_init(MachineState *ms)
 {
     ImxrtMachine *m = IMXRT_MACHINE(ms);
@@ -991,6 +1006,7 @@ static void imxrt_init(MachineState *ms)
 
         dev = m->lpspi[i] = qdev_new(TYPE_IMXRT_LPSPI);
         qdev_prop_set_chr(dev, "chardev", qemu_chr_find(id));
+        imxrt_set_slave_gap(m, dev, i + 1);
         sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, lpspi_base[i]);
         sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
@@ -1166,6 +1182,19 @@ static void imxrt_set_start(Object *obj, const char *value, Error **errp)
     m->start = g_strdup(value);
 }
 
+static char *imxrt_get_gap(Object *obj, Error **errp)
+{
+    return g_strdup(IMXRT_MACHINE(obj)->gap);
+}
+
+static void imxrt_set_gap(Object *obj, const char *value, Error **errp)
+{
+    ImxrtMachine *m = IMXRT_MACHINE(obj);
+
+    g_free(m->gap);
+    m->gap = g_strdup(value);
+}
+
 static char *imxrt_get_part(Object *obj, Error **errp)
 {
     return g_strdup(IMXRT_MACHINE(obj)->part);
@@ -1212,6 +1241,9 @@ static void imxrt_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_str(oc, "start", imxrt_get_start, imxrt_set_start);
     object_class_property_set_description(oc, "start",
         "lpspi<n>:<ready pin>:<start pin> of a slave whose master raises the second pin for each frame while the first is up");
+    object_class_property_add_str(oc, "gap", imxrt_get_gap, imxrt_set_gap);
+    object_class_property_set_description(oc, "gap",
+        "lpspi<n>:<microseconds>, the least time on the MCU's clock from a frame of that slave's master to the next");
 }
 
 static const TypeInfo imxrt_machine_info = {

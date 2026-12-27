@@ -17,6 +17,12 @@
  * line, is up. FIFOs are the RT's 16 words; the DMA request lines follow TDF
  * and RDF.
  *
+ * "gap-ns" is the least time on the chip's clock from the end of a slave's
+ * frame to the start of the next. The master pauses between frames by the
+ * computer's clock, and while the chip runs behind that, two of them would
+ * reach firmware that looks for a frame every 2 ms within one look, and the
+ * first would be lost.
+ *
  * With a DSP boot ROM on its wire (imxrt_dsprom.h) a master talks to that
  * until the DSP has started, and to the far end from then on.
  */
@@ -94,6 +100,9 @@ struct ImxrtLpspi {
     QEMUTimer *start_timer;
     qemu_irq start;
     bool ready;
+    uint64_t gap_ns;            /* 0: a frame is clocked in as it comes */
+    int64_t frame_end;
+    QEMUTimer *gap_timer;
     imxrt_dsprom *dsprom;       /* NULL without one on the wire */
     QEMUTimer *dsp_timer;
     qemu_irq dsp_ready;
@@ -254,7 +263,7 @@ static void slave_shift(ImxrtLpspi *s)
     unsigned n = word_bytes(s);
     bool shifted = false, refused = fifo8_is_full(&s->in);
 
-    if (!(s->cr & CR_MEN) || (s->cfgr1 & CFGR1_MASTER))
+    if (!(s->cr & CR_MEN) || (s->cfgr1 & CFGR1_MASTER) || timer_pending(s->gap_timer))
         return;
     while (fifo8_num_used(&s->in) >= n && s->rx_count < FIFO &&
            (s->tx_count || (s->tcr & TCR_TXMSK))) {
@@ -266,10 +275,12 @@ static void slave_shift(ImxrtLpspi *s)
         return;
     start_stop(s);
     s->sr |= SR_WCF;
-    if (fifo8_is_empty(&s->in))
+    if (fifo8_is_empty(&s->in)) {
+        s->frame_end = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         out_flush(s);
-    else
+    } else {
         timer_mod(s->out_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + OUT_WAIT_NS);
+    }
     /* Wakes the main loop, so only when there was no room for more. */
     if (refused)
         qemu_chr_fe_accept_input(&s->chr);
@@ -389,14 +400,26 @@ static int lpspi_can_receive(void *opaque)
     return fifo8_num_free(&s->in);
 }
 
+/* A frame of the far end is on the wire. */
+static void frame_in(void *opaque)
+{
+    ImxrtLpspi *s = opaque;
+
+    start_offer(s);
+    slave_shift(s);
+    lpspi_update(s);
+}
+
 static void lpspi_receive(void *opaque, const uint8_t *buf, int size)
 {
     ImxrtLpspi *s = opaque;
 
+    if (s->gap_ns && !(s->cfgr1 & CFGR1_MASTER) && fifo8_is_empty(&s->in) &&
+        qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < s->frame_end + (int64_t)s->gap_ns)
+        timer_mod(s->gap_timer, s->frame_end + s->gap_ns);
     fifo8_push_all(&s->in, buf, size);
-    start_offer(s);
-    slave_shift(s);
-    lpspi_update(s);
+    if (!timer_pending(s->gap_timer))
+        frame_in(s);
 }
 
 /* The firmware's own CR.RST leaves the DSP running; the board's reset does not. */
@@ -407,6 +430,8 @@ static void lpspi_machine_reset(DeviceState *dev)
     if (s->dsprom)
         imxrt_dsprom_reset(s->dsprom);
     timer_del(s->dsp_timer);
+    timer_del(s->gap_timer);
+    s->frame_end = -(int64_t)s->gap_ns;
     lpspi_reset(dev);
 }
 
@@ -425,6 +450,7 @@ static void lpspi_realize(DeviceState *dev, Error **errp)
     fifo8_create(&s->in, 4096);
     s->out_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, out_flush, s);
     s->start_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, start_raise, s);
+    s->gap_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, frame_in, s);
     s->dsp_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, dsp_ready, s);
     qemu_chr_fe_set_handlers(&s->chr, lpspi_can_receive, lpspi_receive,
                              NULL, NULL, s, NULL, true);
@@ -450,6 +476,7 @@ static void lpspi_init(Object *obj)
 
 static const Property lpspi_properties[] = {
     DEFINE_PROP_CHR("chardev", ImxrtLpspi, chr),
+    DEFINE_PROP_UINT64("gap-ns", ImxrtLpspi, gap_ns, 0),
 };
 
 static void lpspi_class_init(ObjectClass *klass, const void *data)

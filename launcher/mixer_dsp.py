@@ -57,6 +57,13 @@ LINKS = {"spi": Link("-spilink", "-spiready", ("-spifree",), ""),
          "ais": Link("-aisboot", "", (), "-aisimage"),
          "hpi": Link("-hpilink", "", (), "")}
 
+# How long the runner waits for the decks' next frame before the DSP runs on
+# with silence (c6747run's own is 20 ms). On a busy host the player hands its
+# sound over up to 40 ms late, while its sound card still holds 60 to 100 ms,
+# so a longer wait costs nothing and the silence would be heard as a gap. A
+# stream that ends is waited for once, not on every frame.
+PCM_WAIT_MS = 60
+
 LANES = r"\d\.\d+\.\d+(,\d\.\d+\.\d+)*"
 DSP_PINS = r"\d\.\d+(,\d\.\d+)*"
 
@@ -340,7 +347,7 @@ def chain(row, image_path, env, player, horizon="", poll_sigs=()):
             dsp += [link.ready, str(ports["ready"])]
         if link.image:
             dsp += [link.image, image]
-    dsp += ["-pcmlink", str(ports["pcm"])]
+    dsp += ["-pcmlink", str(ports["pcm"]), "-pcmwait", str(PCM_WAIT_MS)]
     for option, key in (("-pcmin", "pcmin"), ("-pcmout", "pcmout"), ("-gpiohigh", "dsphigh")):
         if mark(row, key):
             dsp += [option, mark(row, key)]

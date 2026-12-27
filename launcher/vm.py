@@ -94,6 +94,7 @@ DECK_PORT = MCU_PORT + host.DECK_OFFSET
 # Where the deck MCUs' LCDs go on VNC for the app, from deck 1's up.
 MCU_SCREEN_PORT = 5941
 # Up to here the player and its deck MCUs together keep every thread busy.
+PLAYER_END_S = 2          # how long a player takes to end once its links close
 FEW_THREADS = 4
 
 
@@ -674,6 +675,19 @@ def _running_mcus(mcus):
     return [mcu for mcu in running if mcu[1].poll() is None]
 
 
+def _supervise_mcus(qemu, mcus):
+    """_running_mcus while the player runs. A player that is ending closes its
+    MCUs' links first, so theirs stop before it has; that is no fault of
+    theirs and is not said."""
+    if not stopped_mcus(mcus):
+        return mcus
+    try:
+        qemu.wait(PLAYER_END_S)
+    except subprocess.TimeoutExpired:
+        return _running_mcus(mcus)
+    return mcus
+
+
 def plan_snapshot(lay, m, argv, env):
     """Adds what SNAPSHOT asks for to argv, once prepare() has made the guest
     initrd the point is keyed by. Returns the vm_snapshot.Reach that reaches
@@ -820,7 +834,7 @@ def start(m, env, dry, bridge=None, app=(), net=False):
                 helper, window = _helpers(lay, env, bridge, app)
             # With the app, closing its window stops the player.
             time.sleep(0.5)
-            running_mcus = _running_mcus(running_mcus)
+            running_mcus = _supervise_mcus(qemu, running_mcus)
         # start.sh stop ends it with SIGTERM, on Windows its exit code then.
         if qemu.returncode and abs(qemu.returncode) != signal.SIGTERM:
             say("QEMU stopped by itself (exit code %d): its own message is above." % qemu.returncode)

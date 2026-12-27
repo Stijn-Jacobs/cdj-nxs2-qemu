@@ -350,7 +350,7 @@ def test_the_xdjxz_mixer_row_boots_its_dsp_over_the_ais_link_and_gives_it_the_ho
     assert "-serial" not in mcu
     assert argv["mixer-dsp"][1:] == ["-c", "1000000000000000", "-pollskip", "-pollsig",
                                      "0x64:4=0x02280fd8,8=0x002c89f8", "-horizon", "on", "-aisboot", "40170",
-                                     "-aisimage", "{dir}/MIXER.bin", "-hpilink", "40171", "-pcmlink", "40172",
+                                     "-aisimage", "{dir}/MIXER.bin", "-hpilink", "40171", "-pcmlink", "40172", "-pcmwait", "60",
                                      "-pcmin", "0.5.1,0.5.0,0.1.1,0.1.0,0.8.0,0.8.1,0.4.0,0.4.1", "-pcmout", "0.11.0,0.11.1"]
     assert argv["mixer-panel"][-12:] == ["xdjxz", "40173", "panelm=40174"] + [
         "%s=%d" % (pin, 40175 + n) for n, pin in enumerate(pins)]
@@ -407,3 +407,12 @@ def test_an_mcu_on_counted_time_whose_idle_loop_halts_is_paced():
             if row.icount and mcu_chips.mark(row, "idle")]
     assert "xdjxz" in [mid for mid, _row in rows]
     assert [(mid, row.name) for mid, row in rows if not mcu_chips.mark(row, "pace")] == []
+
+
+@pytest.mark.parametrize("player", ["xdjaz", "xdjxz", "opusquad"])
+def test_a_mixer_runner_waits_for_the_decks_longer_than_its_own_default(monkeypatch, tmp_path, player):
+    runner = tmp_path / "c6747run.exe"
+    runner.write_bytes(b"")
+    built = _built(monkeypatch, tmp_path, model.load(player), {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": str(runner)})
+    argv = dict(built["mcus"])["mixer-dsp"]
+    assert argv[argv.index("-pcmwait") + 1] == str(mixer_dsp.PCM_WAIT_MS)
