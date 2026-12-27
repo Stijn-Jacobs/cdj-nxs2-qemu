@@ -10,6 +10,7 @@ APP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 if APP not in sys.path:
     sys.path.insert(0, APP)
 
+import club_art  # noqa: E402
 import face as FACE  # noqa: E402
 import finish_art  # noqa: E402
 import keys as K  # noqa: E402
@@ -29,9 +30,9 @@ def grey(img, x, y):
     return sum(img.convert("RGB").getpixel((x, y))) / 3
 
 
-@pytest.mark.parametrize("kind", ["bordered", "well", "halo", "cue_line"])
+@pytest.mark.parametrize("kind", ["bordered", "well", "halo", "cue_line", "lamp_ring", "lamp_dish", "lamp_cap"])
 def test_a_key_with_a_light_is_brighter_lit(art, kind):
-    round_key = kind == "halo"
+    round_key = kind in ("halo", "lamp_ring", "lamp_dish", "lamp_cap")
     key = K.Key("k", kind, None, box=None if round_key else (10, 10, 60, 40), circle=(35, 25, 20) if round_key else None,
                 label="A", color=K.WHITE)
 
@@ -48,6 +49,57 @@ def test_a_knob_turns_its_pointer(art, kind):
     w, h = left.size
     at = round(20 * 0.54 * SCALE)
     assert grey(left, w // 2 - at, h // 2) > grey(right, w // 2 - at, h // 2) + 60
+
+
+# The lobed one is metal all over, its line no brighter than the rest.
+@pytest.mark.parametrize("kind", [k for k in club_art.ClubParts.CLUB_KNOBS if k != club_art.LOBED])
+def test_a_club_mixers_knob_turns_its_pointer(art, kind):
+    left, right = (art._club_knob(20, a, kind) for a in (3.1416, 0.0))
+    w, h = left.size
+    at = round(20 * 0.54 * SCALE)
+    assert grey(left, w // 2 - at, h // 2) > grey(right, w // 2 - at, h // 2) + 25
+
+
+def test_a_meters_segment_can_be_two_bars(art):
+    meter = FACE.Meter((0, 0, 4, 60), 3, bars=2)
+    for segment, bars in ((s, art._bars(meter, s)) for s, _ in art._segments(meter)):
+        assert len(bars) == 2 and bars[0][3] < bars[1][1]
+        assert (bars[0][1], bars[1][3]) == pytest.approx((segment[1], segment[3]))
+
+
+def test_a_round_ended_meters_segments_have_no_corners():
+    art = make_console_art(4, FACE.load("opusquad"), {})
+    square, round_ended = (FACE.Meter((0, 0, 6, 60), 3, round=r) for r in (False, True))
+    x0, y0, _, _ = next(iter(art._segments(square)))[0]
+
+    def corner(meter):
+        art._sprites.clear()
+        img, (left, top) = art.meter_sprite(meter, frozenset(range(3)))
+        return img.getpixel((round(x0 * art.scale - left) + 2, round(y0 * art.scale - top) + 2))[3]
+    assert corner(square) > 200 and corner(round_ended) == 0
+
+
+@pytest.mark.parametrize("kind", ["slide_lever", "slide_sunk"])
+def test_a_slide_switch_moves_its_bright_part_with_its_stop(art, kind):
+    def middle(stop):
+        p = Painter((-20, -4, 90, 40), SCALE)
+        getattr(art, "_k_" + kind)(p, K.Key("k", kind, None, box=(0, 0, 70, 36), thumb=(stop, 3)), False, False)
+        img = p.finish().convert("L")
+        row = [img.getpixel((x, img.height // 2)) for x in range(img.width)]
+        return row.index(max(row))
+    assert middle(0) < middle(1) < middle(2)
+
+
+@pytest.mark.parametrize("wide", [12, 40])
+def test_fitted_print_keeps_its_height(art, wide):
+    def ink(draw):
+        p = Painter((-60, -20, 60, 20), 2)
+        draw(p)
+        return p.finish().getchannel("A").point(lambda v: 255 if v > 120 else 0).getbbox()
+    plain = ink(lambda p: p.text(0, 0, "LEVEL", 12, (255, 255, 255)))
+    fitted = ink(lambda p: art._fitted(p, 0, 0, "LEVEL", 12, wide, (255, 255, 255), False))
+    assert abs((fitted[3] - fitted[1]) - (plain[3] - plain[1])) <= 2
+    assert fitted[2] - fitted[0] == pytest.approx(wide * 2, abs=6)
 
 
 @pytest.mark.parametrize("scale", [0.4, 0.5, 0.73, 1.0, 1.37, 2.0])

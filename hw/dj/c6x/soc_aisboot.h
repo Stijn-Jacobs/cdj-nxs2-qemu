@@ -18,6 +18,9 @@
  *                   memory is kept. Pin 16 + n is the level the board
  *                   drives on DSP GPIO n (soc_gpio.h); it reaches the ops'
  *                   pin callback.
+ *   'F' n w[0..n)   a whole frame of n (1..255) 16-bit words, most significant
+ *                   byte first, clocked into the program's SPI after the
+ *                   boot: for a host that answers the model's 'F'.
  *
  * Model to host:
  *   'D' n b[0..n)   one byte on the MISO pin for every byte the master
@@ -32,6 +35,9 @@
  *                   and again whenever it changes. Pin 16 + n is the level
  *                   the program drives on DSP GPIO n, sent when the pin
  *                   becomes an output and whenever its level changes.
+ *   'F' n w[0..n)   what the program's SPI shifts out when the host clocks
+ *                   its next frame; the edge that asks for that frame follows
+ *                   (aisboot_ask()). Only from an owner that uses it.
  *
  * The ROM's protocol, in 16-bit words the master clocks, the most significant
  * byte first. A 32-bit value goes as two such words, the low half first, so a
@@ -80,16 +86,20 @@ typedef struct aisboot_ops {
      * significant byte first). May be NULL, which leaves the bytes to the
      * ROM's parser. */
     void (*spi)(void *opaque, uint32_t word);
+    /* A frame of n words, most significant byte first, once the core runs.
+     * May be NULL. */
+    void (*frame)(void *opaque, const uint8_t *words, unsigned n);
 } aisboot_ops;
 
 #define AISBOOT_PIN_GPIO 16
 
-/* A word the running program shifts out on the master's next clocks, in the
- * order given; the clocks that find none shift out 0. */
-void aisboot_spi_reply(aisboot *a, uint16_t word);
-
 /* Tells the host of a level the DSP drives on a pin. */
 void aisboot_pin(aisboot *a, unsigned pin, int level);
+
+/* Asks the host for a frame: the n (1..255) words it gets for it, and the
+ * level of the program's ready line, in one send. */
+void aisboot_ask(aisboot *a, const uint16_t *words, unsigned n, unsigned pin,
+                 int level);
 
 /* The host's connection on fd; log, when not NULL, gets the transcript. */
 aisboot *aisboot_new(const aisboot_ops *ops, void *opaque, int fd, FILE *log);

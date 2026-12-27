@@ -14,7 +14,7 @@ that is ahead stalls on its socket until the slowest one, the DSP included,
 catches up, so the booth runs at the slowest part's speed and the output does
 not depend on how the host schedules the processes. Without the window a DSP
 slower than the decks would only drop what it cannot take (c6747run skips
-input that is more than 4410 frames behind). Start c6747run with -pcmwait -1
+input that is more than 22050 frames behind). Start c6747run with -pcmwait -1
 so it waits for a frame as long as the hub is there: by default it runs on
 with silence after 20 ms, and the frames it then puts out have no input. A channel
 nobody is on carries silence; a deck that connects after the start joins at
@@ -351,7 +351,7 @@ def main(argv=None):
     ap.add_argument("--tone", action="append", default=[], metavar="CH:HZ:DB", help="a sine on a channel")
     ap.add_argument("--frames", type=int, default=0, help="stop after this many frames, 0 = when the decks are done")
     ap.add_argument("--window", type=int, default=2 * STEP,
-                    help="frames the DSP may be behind before the hub waits for it, 0 = off (c6747run drops past 4410)")
+                    help="frames the DSP may be behind before the hub waits for it, 0 = off (c6747run drops past 22050)")
     ap.add_argument("--stall", type=float, default=60, help="seconds without an answer after which the window is dropped")
     ap.add_argument("--progress", type=int, default=0, metavar="N", help="a line on stderr every N frames")
     ap.add_argument("--wait", type=float, default=60, help="seconds to wait for the DSP's port")

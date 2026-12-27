@@ -150,6 +150,15 @@ def test_an_az_decks_display_light_goes_out_on_each_change_of_its_bit(runner):
                                                             "az1 joglit 1"]
 
 
+def test_an_az_decks_light_is_red_while_its_channel_is_on_air(runner):
+    """Byte 6 as EP147 sends it: 2 with the channel's fader up, 1 with it
+    down, and 0 in between as the end of the track flashes."""
+    def frame(value):
+        return f"tx 0 {(bytes(6) + bytes([value]) + bytes(0x98 - 7)).hex()}"
+    out = run(runner, [frame(v) for v in (1, 2, 2, 0, 2, 1, 0)], row="joglcd_xdjaz")
+    assert [line.split()[-1] for line in out if " joglit " in line] == ["1", "2", "0", "2", "1", "0"]
+
+
 def test_an_az_decks_position_goes_out_from_the_frames_that_carry_a_length(runner):
     def frame(unit, pos, length):
         return f"tx {unit} {(bytes(0x19) + pos + length + bytes(0x98 - 0x21)).hex()}"

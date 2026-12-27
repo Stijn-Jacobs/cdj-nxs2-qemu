@@ -5,6 +5,7 @@ window through launcher/deck.py while the NXS2 keeps its own path."""
 
 import io
 import os
+import socket
 import sys
 from types import SimpleNamespace
 
@@ -67,8 +68,10 @@ def test_fresh_setup_asks_and_enter_keeps_the_nxs2(tmp_path, monkeypatch, capsys
     s.choose_model()
     assert s.model.id == "cdj2000nxs2" and s.c["CDJ_MODEL"] == "cdj2000nxs2"
     out = capsys.readouterr()
-    assert all(m in out.out for m in model.list_models() if model.load(m).listed or not model.load(m).is_mixer)
-    assert "which player?" in out.err
+    shown = {line.split()[-1] for line in out.out.replace("  (default)", "").splitlines() if line.strip()}
+    for m in map(model.load, model.list_models()):
+        assert (m.id in shown) == (not m.drawn_only and (m.listed or not m.is_mixer)), m.id
+    assert "which player or mixer?" in out.err
 
 
 def test_fresh_setup_takes_the_players_name(tmp_path, monkeypatch):
@@ -316,6 +319,28 @@ def test_setup_keeps_a_module_that_fits_the_current_code(model_id, tmp_path, cap
     assert "built from this code" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("recipe, builds", [("0", True), ("1", False)])
+def test_setup_builds_a_mixer_module_of_an_older_recipe_again(tmp_path, monkeypatch, capsys, recipe, builds):
+    s = _step_dsp(tmp_path, "xdjaz")
+    image = dsp_module.mixer_image(s.lay, s.model)
+    os.makedirs(os.path.dirname(image))
+    with open(image, "wb") as f:
+        f.write(b"mixer program")
+    folder = os.path.join(s.lay.jit_cache, s.model.mixer_module_dir)
+    os.makedirs(folder)
+    with open(os.path.join(folder, "m.so"), "wb"):
+        pass
+    dsp_module.write(folder, dict(dsp_module.mixer_current(s.lay, s.model), recipe=recipe))
+    built = []
+    monkeypatch.delenv("CDJ_MIXER_DSP", raising=False)
+    monkeypatch.delenv("CDJ_BUILD_DSP", raising=False)
+    monkeypatch.setattr(s, "_build_module", lambda: built.append(1))
+    monkeypatch.setattr(s, "deck_ready", lambda: True)
+    monkeypatch.setattr(s.con, "ask_yn", lambda *a: True)
+    s.step_dsp()
+    assert bool(built) == builds and ("older recipe" in capsys.readouterr().out) == builds
+
+
 def test_every_rig_player_and_every_player_with_a_dsp_profile_builds_a_module():
     assert all(model.load(mid).builds_dsp_module for mid in [model.DEFAULT] + RIGS_WITH_OWN_DSP)
     assert model.load("cdj2000").builds_dsp_module and model.load("cdj900").builds_dsp_module
@@ -441,6 +466,17 @@ def test_start_app_builds_the_older_decks_app_command(tmp_path, monkeypatch):
     assert app_cmd[app_cmd.index("--vnc-base") + 1] == "5920"
     assert app_cmd[app_cmd.index("--panel-port") + 1] == env["CDJ_PANEL_KEYSOCK"] == "40124"
     assert app_cmd[app_cmd.index("--state-port") + 1] == env["CDJ_PANEL_STATESOCK"] == "40024"
+
+
+def test_the_apps_screen_port_is_the_one_that_was_free(tmp_path, monkeypatch):
+    # Deck 1 is on the base + 1: a player already there moves the second start on.
+    monkeypatch.setattr(host, "windows_reserved_ranges", lambda proto: [])
+    lay, env = SimpleNamespace(tmp=str(tmp_path)), {}
+    with socket.create_server(("127.0.0.1", 0)) as held:
+        port = held.getsockname()[1]
+        env["CDJ_APP_VNC_BASE"] = str(port - 1)
+        start._vnc_screens(lay, env, "1")
+    assert int(env["CDJ_APP_VNC_BASE"]) + 1 > port
 
 
 def _rig_tree(tmp_path, monkeypatch, mid):

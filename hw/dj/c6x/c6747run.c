@@ -81,7 +81,7 @@
  *                 [-count pc] [-log file] [-hot n] [-isr line] [-watch lo-hi]
  *                 [-tone mcasp.ser.slot:Hz[:dBFS]]... [-wav prefix]
  *                 [-spi word=value[@s]]... [-spilink port] [-spiready port]
- *                 [-spifree] [-gpiohigh pins] [-pcmlink port] [-pcmwait ms] [-pace s]
+ *                 [-spifree] [-spithread] [-gpiohigh pins] [-pcmlink port] [-pcmwait ms] [-pace s]
  *                 [-pcmin lanes] [-pcmout lanes]
  *                 [-spilog file] [-spirxlog file] [-dump file] [-pollskip]
  *                 [-horizon off|shadow|on] [-hpilink port] [-hpiboot]
@@ -109,6 +109,10 @@
  *   -spilink the master's wire on 127.0.0.1:port, in place of -spi
  *   -spiwords the words in a frame of a -spilink or -aisboot master,
  *          as many as the DSP's SPI DMA is armed for; default 128
+ *   -aiscue the DSP GPIO (16 * bank + bit) whose edges ask the -aisboot
+ *          master for a frame. The core never waits for it: each cue takes the
+ *          latest whole frame, and the master gets the next edge, with the
+ *          DSP's latest reply, once it has clocked the frame before
  *   -spiready the ready line's edges on 127.0.0.1:port
  *   -spilog every reply: "<seconds> <word>..."
  *   -spifree with -spilink, the core never waits for the master, which an
@@ -117,6 +121,8 @@
  *          after an edge), and only once the master has clocked that many
  *          does it get the next edge, with the DSP's latest reply; until the
  *          first frame the link is in step
+ *   -spithread with -spilink, its replies and the ready line's edges are
+ *          sent, in the same order, by a thread of their own
  *   -gpiohigh <bank>.<bit>[,...] the DSP's GPIO inputs the board holds high; the
  *          others read low. Not with -aisboot, whose master drives them
  *   -pcmlink audio in and out on 127.0.0.1:port, for a player's decks:
@@ -139,7 +145,8 @@
  *          for its input every PCM_QUIET_FRAMES frames, until it sends
  *          again (a player sends nothing until its audio starts, and a
  *          wait on every frame held the core to 50 frames a second for
- *          that long). Input more than PCM_LAG_FRAMES behind is dropped.
+ *          that long). Input more than PCM_LAG_FRAMES behind is dropped,
+ *          and until the core has caught up once, more than PCM_LAG_START.
  *          Output the far end is not reading is dropped too
  *   -pace  every <s> DSP seconds, the DSP seconds per host second over
  *          that stretch, the share of a host core the runner had and the
@@ -209,6 +216,7 @@
 #include "dsp_edma3.h"
 #include "../common/fpga_window.h"
 #include "host_sock.h"
+#include "link_writer.h"
 #include "soc_aisboot.h"
 #include "soc_gpio.h"
 #include "soc_uhpi.h"
@@ -317,14 +325,22 @@
  * it, as the DSP does on the board: the master clocks only on a ready edge,
  * so a frame that came short would otherwise stop both ends. */
 #define SPI_LINK_WAIT_MS 2000
-/* The DSP GPIO (GP2[1]) whose edge cues a frame from a boot master. */
-#define AIS_SPI_CUE 33
+/* A boot master that has not clocked its frame after this many cues is asked
+ * again: an edge it missed must not end the frames. */
+#define AIS_ASK_AGAIN 64
+/* GP2[1], which a boot master without -aiscue is not told of: a board may take
+ * any pin's record for its ready line. SPI0 still has its turn after it, with
+ * no frame in it. */
+#define AIS_UNTOLD 33
 
 /* -pcmlink: the most lanes a frame carries each way, how long the core
- * waits for a frame in, and how far behind the sender the input may fall. */
+ * waits for a frame in, and how far behind the sender the input may fall: half
+ * a second, so that a host busy for a moment costs no sound, but little until
+ * the core has caught up once, for sound from before it ran only makes it late. */
 #define PCM_LANES       32
 #define PCM_WAIT_MS     20
-#define PCM_LAG_FRAMES  4410
+#define PCM_LAG_FRAMES  22050
+#define PCM_LAG_START   4410
 #define PCM_OUT_FRAMES  256
 #define PCM_QUIET_FRAMES 64
 
@@ -502,12 +518,16 @@ static struct {
     int spi_link, spi_ready;    /* the linked master's sockets, -1 for none */
     char spi_edge;              /* the ready level still to send, 0 for none */
     unsigned spi_wanted;        /* words the receive DMA waits for */
-    char ais_cue[8];            /* ready levels held back for the boot master */
-    unsigned nais_cue;
+    unsigned ais_cue;           /* -aiscue's pin, 0 for none */
+    int ais_driven, ais_level;  /* its level: the DSP's, and the last sent */
+    uint16_t ais_frame[SPI_MAX_WORDS];      /* the boot master's latest */
+    uint64_t ais_asked, ais_came;
+    unsigned ais_late;          /* cues since it was asked, 0 when it has clocked */
     uint64_t spi_stalls;
     int spi_half;               /* a word's first byte when it came alone, else -1 */
     char spi_level;             /* the ready level last sent */
     int spi_free;               /* -spifree */
+    link_writer *spi_writer;    /* -spithread */
     uint16_t free_frame[SPI_FRAME_WORDS], free_next[SPI_FRAME_WORDS];
     unsigned free_got;          /* words the master has clocked since its edge */
     int free_have;              /* free_frame holds a whole frame */
@@ -527,8 +547,11 @@ static struct {
     size_t pcm_at, pcm_have;    /* unread bytes are pcm_buf[pcm_at, pcm_have) */
     int32_t pcm_in[PCM_LANES], pcm_out[PCM_LANES * PCM_OUT_FRAMES];
     unsigned pcm_nout;
+    uint8_t pcm_rest[4 * PCM_LANES];
+    unsigned pcm_nrest;         /* bytes of a cut frame out that still have to go */
     uint64_t pcm_starved, pcm_dropped, pcm_lost;
     int pcm_quiet;              /* the sender let a wait run out */
+    int pcm_caught_up;          /* the core has had to wait for the sender */
     uint64_t pcm_silent;        /* frames run on silence without a wait */
     double pcm_waited;          /* host seconds spent waiting for it */
     double pace_every;          /* -pace, in DSP seconds; 0 for none */
@@ -937,7 +960,8 @@ static void rec_next_frame(void)
 /* The next frame in from the -pcmlink sender. */
 static void pcm_link_frame(void)
 {
-    const size_t frame = 4 * B.pcm_nin, lag = frame * PCM_LAG_FRAMES;
+    const size_t frame = 4 * B.pcm_nin;
+    size_t lag;
     struct pollfd p = { .fd = B.pcm, .events = POLLIN };
     static unsigned frames, quiet;
 
@@ -953,6 +977,7 @@ static void pcm_link_frame(void)
         double t;
         int ready;
 
+        B.pcm_caught_up = 1;
         if (B.pcm_quiet) {
             memset(B.pcm_in, 0, frame);
             B.pcm_silent++;
@@ -969,9 +994,14 @@ static void pcm_link_frame(void)
             return;
         }
     }
+    lag = frame * (B.pcm_caught_up ? PCM_LAG_FRAMES : PCM_LAG_START);
     if (B.pcm_have - B.pcm_at > lag) {
-        size_t skip = (B.pcm_have - B.pcm_at - lag / 2) / frame * frame;
+        size_t skip = (B.pcm_have - B.pcm_at - frame * PCM_LAG_START / 2) / frame * frame;
+        static int said;
 
+        if (B.pcm_caught_up && !said++)
+            fprintf(stderr, "pcm: more than %d frames behind the sender, %zu dropped (said once)\n", PCM_LAG_FRAMES,
+                    skip / frame);
         B.pcm_at += skip;
         B.pcm_dropped += skip / frame;
     }
@@ -1000,19 +1030,29 @@ static void pcm_flush(void)
         B.pcm_nout = 0;
         return;
     }
+    B.pcm_nout = 0;
+    /* A frame cut short would shift every later one: its rest goes first, and
+     * until it has gone nothing else does. Waiting for a listener that does
+     * not read would hold the core. */
+    if (B.pcm_nrest) {
+        n = sock_send_now(B.pcm, B.pcm_rest, B.pcm_nrest);
+        if (n > 0) {
+            B.pcm_nrest -= n;
+            memmove(B.pcm_rest, B.pcm_rest + n, B.pcm_nrest);
+        }
+        if (B.pcm_nrest) {
+            B.pcm_lost += len / out;
+            return;
+        }
+    }
     n = sock_send_now(B.pcm, B.pcm_out, len);
     if (n < 0)
         n = 0;
-    /* A frame cut short would shift every later one: finish it. */
-    while (n % out) {
-        ssize_t more = sock_send(B.pcm, (uint8_t *)B.pcm_out + n, out - n % out);
-
-        if (more <= 0)
-            break;
-        n += more;
+    if (n % out) {
+        B.pcm_nrest = out - n % out;
+        memcpy(B.pcm_rest, (uint8_t *)B.pcm_out + n, B.pcm_nrest);
     }
     B.pcm_lost += (len - n) / out;
-    B.pcm_nout = 0;
 }
 
 /* The receive word a serializer's slot carries: the tones on it, 24-bit
@@ -1938,8 +1978,10 @@ static uint32_t bus_read(void *opaque, uint32_t addr, unsigned size)
     return val;
 }
 
-/* A listening socket on 127.0.0.1:port, -1 when it cannot be had. */
-static int link_listen(const char *port)
+/* A listening socket on 127.0.0.1:port, -1 when it cannot be had. Its
+ * connection holds room bytes that were not read yet, as far as the host lets
+ * it; 0 for the host's own choice. */
+static int link_listen(const char *port, int room)
 {
     struct sockaddr_in a = { .sin_family = AF_INET,
                              .sin_port = htons(strtoul(port, NULL, 0)),
@@ -1948,6 +1990,8 @@ static int link_listen(const char *port)
 
     sock_start();
     s = socket(AF_INET, SOCK_STREAM, 0);
+    if (room)
+        setsockopt(s, SOL_SOCKET, SO_RCVBUF, (void *)&room, sizeof(room));
     if (s < 0 || setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (void *)&one, sizeof(one)) ||
         bind(s, (struct sockaddr *)&a, sizeof(a)) || listen(s, 1)) {
         perror(port);
@@ -1970,6 +2014,11 @@ static int link_accept(int s)
 /* To the linked master; a socket it has closed ends the run. */
 static void link_send(int fd, const uint8_t *buf, size_t len)
 {
+    if (B.spi_writer) {
+        if (link_writer_send(B.spi_writer, fd, buf, len))
+            B.spi_closed = 1;
+        return;
+    }
     while (len && !B.spi_closed) {
         ssize_t n = sock_send(fd, buf, len);
 
@@ -2200,49 +2249,65 @@ static void ais_reset(void *opaque, int level)
         B.ais_held = 1;
 }
 
-static void spi_link_word(uint32_t word);
-
 /* The DSP's GPIO pins as the boot master's board wires them: what the
  * program drives goes to the master as a pin record, what the master drives
  * is read back as the pin's level. */
 static void gpio_driven(void *opaque, unsigned pin, int level)
 {
-    if (B.ais && pin == AIS_SPI_CUE) {
-        if (B.nais_cue < sizeof(B.ais_cue))
-            B.ais_cue[B.nais_cue++] = level;
+    if (B.ais && B.ais_cue && pin == B.ais_cue) {
+        B.ais_driven = level;
         B.spi_due = c66x_get_cycle(B.core) + dsp_hz() / 1000000 * SPI_FRAME_US;
         return;
     }
-    if (B.ais)
+    if (B.ais && !B.ais_cue && pin == AIS_UNTOLD)
+        B.spi_due = c66x_get_cycle(B.core) + dsp_hz() / 1000000 * SPI_FRAME_US;
+    else if (B.ais)
         aisboot_pin(B.ais, AISBOOT_PIN_GPIO + pin, level);
 }
 
-/* The ready level goes to the boot master with the cue's turn, after the
- * reply the DSP has loaded, as for a linked master. */
-static void ais_cue_send(void)
+static void ais_frame(void *opaque, const uint8_t *words, unsigned n)
 {
-    for (unsigned i = 0; i < B.nais_cue; i++)
-        aisboot_pin(B.ais, AISBOOT_PIN_GPIO + AIS_SPI_CUE, B.ais_cue[i]);
-    B.nais_cue = 0;
+    if (n != B.spi_words)
+        return;
+    for (unsigned i = 0; i < n; i++)
+        B.ais_frame[i] = words[2 * i] << 8 | words[2 * i + 1];
+    B.ais_came++;
+    B.ais_late = 0;
 }
 
-/* The master's frame, clocked after its cue: served until the receive DMA
- * has taken it, or the master stops. */
-static void ais_frame_wait(void)
+/* The boot master's turn, a moment after the cue: the DSP's words go out, the
+ * master's latest frame comes in, and it is asked for the next, which it gets
+ * those words for: the first it hears must be the DSP's own. Until its first
+ * frame it sees each level the DSP drives, for it waits for one before it
+ * takes an edge for a cue; then each time asked is an edge from the level it
+ * saw last, also when the DSP's own in between were left out. */
+static void ais_turn(int enabled)
 {
-    for (unsigned waited = 0; B.spi_wanted && waited < SPI_LINK_WAIT_MS;
-         waited += 10)
-        if (aisboot_serve(B.ais, 10) < 0)
-            break;
-    if (B.spi_wanted)
-        B.spi_stalls++;
-    B.spi_wanted = 0;
+    if (enabled) {
+        B.spi_replied = 0;
+        for (unsigned i = 0; i < B.spi_words; i++) {
+            cdj_edma3_event(&B.edma, EVT_SPI0_TX);
+            if (B.ais_came)
+                spi_receive(B.ais_frame[i]);
+        }
+    }
+    if (B.ais_came) {
+        if (B.ais_late && B.ais_late++ < AIS_ASK_AGAIN)
+            return;
+        B.ais_level = !B.ais_level;
+    } else {
+        B.ais_level = B.ais_driven;
+    }
+    B.ais_late = 1;
+    B.ais_asked++;
+    aisboot_ask(B.ais, B.spi_reply, B.spi_words, AISBOOT_PIN_GPIO + B.ais_cue,
+                B.ais_level);
 }
 
 /* A word the boot master clocks into SPI0 once the core runs. */
 static void ais_spi(void *opaque, uint32_t word)
 {
-    spi_link_word(word);
+    spi_receive(word);
 }
 
 static void ais_pin(void *opaque, unsigned pin, int level)
@@ -2252,7 +2317,7 @@ static void ais_pin(void *opaque, unsigned pin, int level)
 }
 
 static const aisboot_ops ais_ops = { ais_command, ais_start, ais_reset,
-                                     ais_pin, ais_spi };
+                                     ais_pin, ais_spi, ais_frame };
 
 /* RAM reads have no side effects, so the host may be offered them ahead. */
 static int hpi_readable(void *opaque, uint32_t addr, uint32_t len)
@@ -2310,17 +2375,9 @@ static void spi_linked_frame(void)
         wire[2 * i] = B.spi_reply[i] >> 8;
         wire[2 * i + 1] = B.spi_reply[i];
     }
-    if (B.spi_link >= 0) {
-        link_send(B.spi_link, wire, 2 * B.spi_replied);
-        spi_send_edge();
-        B.spi_wanted = B.spi_words;
-    } else {
-        for (unsigned i = 0; i < B.spi_replied; i++)
-            aisboot_spi_reply(B.ais, B.spi_reply[i]);
-        ais_cue_send();
-        B.spi_wanted = B.spi_words;
-        ais_frame_wait();
-    }
+    link_send(B.spi_link, wire, 2 * B.spi_replied);
+    spi_send_edge();
+    B.spi_wanted = B.spi_words;
     B.free_got = 0;
 }
 
@@ -2375,21 +2432,18 @@ static void spi_link_word(uint32_t word)
  * master sends a frame faster than the core runs to its next cue. */
 static void spi_link_receive(void)
 {
-    struct pollfd p = { .fd = B.spi_link, .events = POLLIN };
     uint8_t buf[512];
 
-    for (;;) {
-        int ready = poll(&p, 1, B.spi_wanted ? SPI_LINK_WAIT_MS : 0);
+    while (!B.spi_closed) {
+        ssize_t n = sock_recv_within(B.spi_link, buf, sizeof(buf), B.spi_wanted ? SPI_LINK_WAIT_MS : 0);
 
-        if (B.spi_closed || ready <= 0) {
-            if (B.spi_wanted && !ready) {
+        if (n == SOCK_NOTHING) {
+            if (B.spi_wanted) {
                 B.spi_stalls++;
                 B.spi_wanted = 0;
             }
             break;
         }
-        ssize_t n = sock_recv(B.spi_link, buf, sizeof(buf));
-
         if (n <= 0) {
             B.spi_closed = 1;
             break;
@@ -2421,23 +2475,30 @@ static void spi_rx_flush(double t)
 static void spi_transfer(void)
 {
     double t = (double)c66x_get_cycle(B.core) / dsp_hz();
+    int enabled = (reg(SPI0_BASE + SPI_GCR1)->val & GCR1_ENABLE) &&
+                  (reg(SPI0_BASE + SPI_INT0)->val & INT0_DMAREQEN);
 
     if (B.free_have)
         spi_link_receive();
     B.spi_due = 0;
     spi_rx_flush(t);
-    if (!(reg(SPI0_BASE + SPI_GCR1)->val & GCR1_ENABLE) ||
-        !(reg(SPI0_BASE + SPI_INT0)->val & INT0_DMAREQEN)) {
+    if (B.ais && B.ais_cue) {
+        ais_turn(enabled);
+        if (!enabled)
+            return;
+    } else if (!enabled || B.ais) {
         spi_send_edge();
         return;
     }
-    B.spi_replied = 0;
-    if (B.free_have)
-        spi_free_frame();
-    else if (B.spi_link >= 0 || B.ais)
-        spi_linked_frame();
-    else
-        spi_scripted_frame(t);
+    if (!B.ais_cue) {
+        B.spi_replied = 0;
+        if (B.free_have)
+            spi_free_frame();
+        else if (B.spi_link >= 0)
+            spi_linked_frame();
+        else
+            spi_scripted_frame(t);
+    }
     B.spi_frames++;
     if (B.spi_log) {
         fprintf(B.spi_log, "%.6f", t);
@@ -2867,7 +2928,7 @@ int main(int argc, char **argv)
     uint64_t max_cycles = 500000000ull;
     int budget_given = 0;
     unsigned sdram_mib = 64, nhot = 0;
-    int pollskip = 0;
+    int pollskip = 0, spithread = 0;
     const char *path = NULL;
     FILE *dump = NULL;
     const char *link_port = NULL, *ready_port = NULL, *pcm_port = NULL;
@@ -2897,6 +2958,8 @@ int main(int argc, char **argv)
             until_pc = strtoul(argv[++i], NULL, 16);
         else if (!strcmp(argv[i], "-count") && i + 1 < argc)
             count_pc = strtoul(argv[++i], NULL, 16);
+        else if (!strcmp(argv[i], "-aiscue") && i + 1 < argc)
+            B.ais_cue = strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "-fs") && i + 1 < argc)
             B.fs = strtod(argv[++i], NULL);
         else if (!strcmp(argv[i], "-wav") && i + 1 < argc)
@@ -3002,6 +3065,8 @@ int main(int argc, char **argv)
                 return 1;
         } else if (!strcmp(argv[i], "-spifree"))
             B.spi_free = 1;
+        else if (!strcmp(argv[i], "-spithread"))
+            spithread = 1;
         else if (!strcmp(argv[i], "-spiready") && i + 1 < argc)
             ready_port = argv[++i];
         else if (!strcmp(argv[i], "-spilog") && i + 1 < argc) {
@@ -3074,10 +3139,10 @@ int main(int argc, char **argv)
                 "[-wav prefix] [-watch lo-hi]\n"
                 "                [-spi word=value[@s]]... [-spilink port] "
                 "[-spiready port]\n"
-                "                [-spifree] [-gpiohigh pins] [-pcmlink port] [-pcmwait ms] [-pcmin lanes] [-pcmout lanes] [-spilog file] [-spirxlog file] [-dump file] [-pollskip] [-pollsig len:off=word,...]\n"
+                "                [-spifree] [-spithread] [-gpiohigh pins] [-pcmlink port] [-pcmwait ms] [-pcmin lanes] [-pcmout lanes] [-spilog file] [-spirxlog file] [-dump file] [-pollskip] [-pollsig len:off=word,...]\n"
                 "                [-horizon off|shadow|on] [-pace s]\n"
                 "                [-hpilink port] [-hpiboot] [-hpipreload] [-hpiverify image] [-hpiid value] "
-                "[-hpilog file] [-aisboot port] [-aisimage image] [-aislog file] "
+                "[-hpilog file] [-aisboot port] [-aisimage image] [-aislog file] [-aiscue gpio] "
                 "[-record file] [-replay file] <image>\n");
         return 2;
     }
@@ -3089,8 +3154,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "-hpipreload needs -hpilink or -replay\n");
         return 2;
     }
-    if ((ais_image || ais_log) && !ais_port) {
-        fprintf(stderr, "-aisimage and -aislog need -aisboot\n");
+    if ((ais_image || ais_log || B.ais_cue) && !ais_port) {
+        fprintf(stderr, "-aisimage, -aislog and -aiscue need -aisboot\n");
         return 2;
     }
     if (ais_port && (path || hpiboot || B.hpi_preload)) {
@@ -3193,9 +3258,9 @@ int main(int argc, char **argv)
     if (until_pc || count_pc || isr_line)
         c66x_set_trace(c, trace, NULL);
     if (link_port || ready_port || pcm_port) {
-        int ls = link_port ? link_listen(link_port) : -1;
-        int rs = ready_port ? link_listen(ready_port) : -1;
-        int ps = pcm_port ? link_listen(pcm_port) : -1;
+        int ls = link_port ? link_listen(link_port, 0) : -1;
+        int rs = ready_port ? link_listen(ready_port, 0) : -1;
+        int ps = pcm_port ? link_listen(pcm_port, 4 * B.pcm_nin * PCM_LAG_FRAMES) : -1;
 
         if ((link_port && ls < 0) || (ready_port && rs < 0) || (pcm_port && ps < 0))
             return 1;
@@ -3207,6 +3272,14 @@ int main(int argc, char **argv)
             perror("accept");
             return 1;
         }
+        if (spithread) {
+            static link_writer writer;
+
+            if (link_writer_start(&writer, &stop_asked))
+                fprintf(stderr, "no thread for the SPI link: the core sends itself\n");
+            else
+                B.spi_writer = &writer;
+        }
         if (pcm_port) {
             fprintf(stderr, "waiting for the audio on port %s\n", pcm_port);
             if ((B.pcm = link_accept(ps)) < 0) {
@@ -3216,7 +3289,7 @@ int main(int argc, char **argv)
         }
     }
     if (ais_port) {
-        int as = link_listen(ais_port), fd;
+        int as = link_listen(ais_port, 0), fd;
 
         if (as < 0)
             return 1;
@@ -3241,7 +3314,7 @@ int main(int argc, char **argv)
         }
     }
     if (hpi_port) {
-        int hs = link_listen(hpi_port), fd;
+        int hs = link_listen(hpi_port, 0), fd;
 
         if (hs < 0)
             return 1;
@@ -3384,6 +3457,8 @@ int main(int argc, char **argv)
 
     if (B.window)
         fpga_window_meet(B.window, FPGA_SIDE_DSP, FPGA_WINDOW_GONE);
+    if (B.spi_writer)
+        link_writer_stop(B.spi_writer, (int[]){ B.spi_link, B.spi_ready }, 2);
     if (R.out) {
         rec_flush_frames();
         fclose(R.out);
@@ -3468,9 +3543,15 @@ int main(int argc, char **argv)
                " words while SPI0 was disabled, %" PRIu64 " overruns, %" PRIu64
                " frames not clocked in time\n", B.spi_frames, B.spi_replied,
                B.spi_dropped, B.spi_overruns, B.spi_stalls);
-    if (B.pcm >= 0)
+    if (B.ais_asked)
+        printf("spi: the boot master was asked for %" PRIu64 " frames and clocked %"
+               PRIu64 "\n", B.ais_asked, B.ais_came);
+    if (B.pcm >= 0) {
         printf("pcm: %" PRIu64 " frames in waited for in vain, %" PRIu64 " dropped behind, %" PRIu64
                " frames out not taken\n", B.pcm_starved, B.pcm_dropped, B.pcm_lost);
+        /* Left open, Windows resets it and the listener loses what it has not read. */
+        sock_close(B.pcm);
+    }
     if (B.host_start >= 0) {
         double host = host_s(CLOCK_MONOTONIC) - B.host_start;
         double cpu = host_s(CLOCK_PROCESS_CPUTIME_ID) - B.cpu_start;

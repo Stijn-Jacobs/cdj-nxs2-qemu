@@ -983,6 +983,11 @@ static void queue_piece(StandinDev *d, uint8_t *frame)
     }
     if (d->pieces_in - d->pieces_out == STANDIN_PIECES) {
         d->pieces_out++;
+        if (!d->pieces_lost) {
+            d->pieces_lost = 1;
+            standin_log("standin framelink: unit %u's MCU is %u pieces behind, the oldest are lost\n", d->unit,
+                        STANDIN_PIECES);
+        }
     }
     memcpy(d->pieces[d->pieces_in++ % STANDIN_PIECES], frame + d->queue_at, d->queue_len);
     memset(frame + d->queue_at, 0, d->queue_len);

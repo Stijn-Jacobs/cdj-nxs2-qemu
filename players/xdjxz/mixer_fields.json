@@ -19,7 +19,8 @@
     "headphones_mixing": "level", "headphones_level": "level", "mic1_on": "switch2",
     "mic1_eq_low": "level", "mic1_eq_mid": "level", "mic1_eq_hi": "level", "mic2_on": "switch2",
     "mic2_eq_low": "level", "mic2_eq_mid": "level", "mic2_eq_hi": "level", "talk_over": "key",
-    "feedback_reducer": "switch2", "feedback_reducer_on": "key"
+    "feedback_reducer": "switch2", "feedback_reducer_on": "key",
+    "x_pad_upper": "strip", "x_pad_lower": "strip"
   },
   "layout": {
     "ch1_trim": {"off": 0}, "ch2_trim": {"off": 4}, "ch3_trim": {"off": 8}, "ch4_trim": {"off": 12},
@@ -55,7 +56,8 @@
     "beat_fx_select": {"off": 74, "bits": [3, 0], "values": [1, 3, 2, 6, 7, 5, 4, 12, 13, 15, 14, 10, 11, 9]},
     "beat_fx_ch_select": {"off": 75, "bits": [3, 0], "values": [2, 6, 7, 5, 4, 12, 13, 15, 14, 10, 11]},
     "crossfader": {"off": 36}, "ch1_fader": {"off": 37}, "ch2_fader": {"off": 38}, "ch3_fader": {"off": 39},
-    "ch4_fader": {"off": 40}, "browse_turn": {"off": 41}
+    "ch4_fader": {"off": 40}, "browse_turn": {"off": 41},
+    "x_pad_upper": {"off": 85, "touch": 84, "mask": 1}, "x_pad_lower": {"off": 87, "touch": 86, "mask": 1}
   },
   "lamps": ["ch1_cue", "ch2_cue", "ch3_cue", "ch4_cue", "master_cue", "color_fx_space", "color_fx_dub_echo", "color_fx_sweep", "color_fx_noise", "color_fx_crush", "color_fx_filter", "beat_fx_on", "fx_quantize", "fx_freq_low", "fx_freq_mid", "fx_freq_hi", "talk_over", "feedback_reducer_on"],
   "lamp_page": "mix",
@@ -65,5 +67,6 @@
     "color_fx_noise": [16, 8], "color_fx_crush": [16, 16], "color_fx_filter": [16, 32], "talk_over": [13, 8],
     "feedback_reducer_on": [15, 64], "fx_quantize": [15, 32], "fx_freq_low": [15, 4], "fx_freq_mid": [15, 2],
     "fx_freq_hi": [15, 1]
-  }
+  },
+  "meters": ["ch1", "ch2", "ch3", "ch4", "master_l", "master_r"]
 }

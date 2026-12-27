@@ -1,5 +1,7 @@
 # Club check
 
+[Front page](../README.md) › [Documentation](README.md) › Club check
+
 Will my USB stick play at the club? The club check tries your stick on copies of
 the players the club has, running on your computer. Each one starts up, loads a
 track from your stick, plays it and the check reads its screen. You get a short
@@ -74,7 +76,8 @@ The rest of this page is about the full check, which plays your stick.
 
 ## Run it
 
-Name the stick, then the players the club has. On Windows use Git Bash or the
+The check is run from the [source version](../README.md#from-source). Name the
+stick, then the players the club has. On Windows use Git Bash or the
 MSYS2 shell; on Linux and macOS any terminal.
 
 ```sh

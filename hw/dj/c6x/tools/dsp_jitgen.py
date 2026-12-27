@@ -142,6 +142,7 @@ class Decoder:
                     k.addr, k.kind, k.ii, k.dynlen = int(t[1], 0), int(t[2]), int(t[3]), int(t[4])
                     k.creg, k.cz, k.cycles = int(t[5]), int(t[6]), int(t[7])
                     k.body = [[int(x, 0) for x in part.split()] for part in " ".join(t[8:]).split("|")[1:]]
+                    k.short = False
                     sig = (k.addr, k.kind, k.ii, k.dynlen, k.creg, k.cz, tuple(map(tuple, k.body)))
                     if sig in kerns:
                         kerns[sig].cycles += k.cycles
@@ -2041,11 +2042,84 @@ def loop_insn_ok(dec, ins):
     return None
 
 
+def fetched(dec, pc):
+    """The packet program memory issues at pc, or None."""
+    pm = dec.packet(pc)
+    if pm is None or pm.cacheable:
+        return pm
+    # a packet across two fetch packets is never cached, so the description
+    # leaves its shape out: the general loop derives the stall mask and NOP
+    # cycles from the instructions
+    pm.xnops = max([ins.xnops for ins in pm.insns] or [0])
+    pm.branched = any(ins.isbranch for ins in pm.insns)
+    pm.xmask = 0
+    for ins in pm.insns:
+        for op in ins.ops:
+            if op.xpath and op.rw != 2:
+                pm.xmask |= 1 << op.reg
+                if op.kind == OPK_PAIR:
+                    pm.xmask |= 1 << op.reg_hi
+    return pm
+
+
+def loading(dec, pk0, ii):
+    """The loading of the loop behind the SPLOOP packet pk0, cycle by cycle, as
+    (why not, cycles, body, fetch delay, NOP cycles left, next pc)."""
+    mc, pc, fd = pk0.xnops, pk0.next, 0
+    rows, body, kernel = [], [], False
+    while not kernel:
+        if len(rows) >= 48:
+            return "no spkernel", None, None, 0, 0, 0
+        row = {"pm": None, "mc": mc, "pc": pc, "mask": 0}
+        rec = []
+        if mc > 0:
+            mc -= 1
+        else:
+            pm = row["pm"] = fetched(dec, pc)
+            if pm is None:
+                return "loading packet 0x%08x" % pc, None, None, 0, 0, 0
+            for ins in pm.insns:
+                why = loop_insn_ok(dec, ins)
+                if why:
+                    return "loading packet 0x%08x: %s" % (pc, why), None, None, 0, 0, 0
+                if ins.name == "spmask" and ins.ops:
+                    row["mask"] |= ins.ops[0].val
+            for ins in pm.insns:
+                if ins.name == "spkernel":
+                    kernel = True
+                    if len(ins.ops) >= 2:
+                        fd = ins.ops[0].val * ii + ins.ops[1].val
+                elif (ins.name not in ("spmask", "bnop", "nop") and len(rec) < 8
+                      and not (ins.unit >= 0 and (row["mask"] >> ins.unit) & 1)):
+                    rec.append(ins.addr)
+            pc, mc = pm.next, pm.xnops
+        rows.append(row)
+        body.append(rec)
+    return None, rows, body, fd, mc, pc
+
+
+def short_loop(dec, pc, runs):
+    """A loop the profile has no kernel of: its runs end before every stage has
+    started, so its description comes from the code. None where that says no."""
+    pk0 = dec.packet(pc)
+    if pk0 is None or not pk0.insns or pk0.insns[0].name not in ("sploop", "sploopd"):
+        return None
+    head = pk0.insns[0]
+    k = Rec()
+    k.addr, k.kind, k.ii, k.creg, k.cz = pc, head.handler, head.ops[0].val, head.cond_reg, head.cond_z
+    why, _, k.body, _, _, _ = loading(dec, pk0, k.ii)
+    if why:
+        return None
+    k.dynlen, k.cycles, k.short = len(k.body), runs * len(k.body), True
+    return k
+
+
 class LoopGen(KernelGen):
-    def __init__(self, dec, k, max_nodes, uid, sites, kind_w, kind_sploop):
+    def __init__(self, dec, k, max_nodes, uid, sites, kind_w, kind_sploop, overlap=False):
         KernelGen.__init__(self, dec, k, max_nodes, uid, sites, kind_w)
         self.name = "loop_%08x_%d" % (k.addr, uid)
         self.kind_sploop = kind_sploop
+        self.overlap = overlap
         self.steady = self.lists              # KernelGen's d = 0 lists, by offset
         self.why = None
         self.plan()
@@ -2053,6 +2127,13 @@ class LoopGen(KernelGen):
     def reject(self, why):
         if self.why is None:
             self.why = why
+
+    def after_loop(self, pc):
+        """The packet at pc where the drain can run it beside the last iterations, or None."""
+        pm = fetched(self.dec, pc) if pc != self.dec.idle_head else None
+        if pm is None or any(ins.name in LOOP_SKIP or loop_insn_ok(self.dec, ins) for ins in pm.insns):
+            return None
+        return pm
 
     def plan(self):
         """Simulate the invocation's static part as the interpreter runs it."""
@@ -2072,69 +2153,15 @@ class LoopGen(KernelGen):
             if why:
                 return self.reject("sploop packet: " + why)
         self.pk0 = pk0
-        mc, pc = pk0.xnops, pk0.next
-        body, cycles, r, dynlen, fd = [], [], 0, None, 0
-        while dynlen is None:
-            if r >= 48:
-                return self.reject("no spkernel")
-            top_mc, top_pc = mc, pc
-            pm = None
-            if mc > 0:
-                mc -= 1
-            else:
-                pm = dec.packet(pc)
-                if pm is None:
-                    return self.reject("loading packet 0x%08x" % pc)
-                if not pm.cacheable:
-                    # a packet across two fetch packets is never cached, so the
-                    # description leaves its shape out: the general loop derives
-                    # the stall mask and NOP cycles from the instructions
-                    pm.xnops = max([ins.xnops for ins in pm.insns] or [0])
-                    pm.branched = any(ins.isbranch for ins in pm.insns)
-                    pm.xmask = 0
-                    for ins in pm.insns:
-                        for op in ins.ops:
-                            if op.xpath and op.rw != 2:
-                                pm.xmask |= 1 << op.reg
-                                if op.kind == OPK_PAIR:
-                                    pm.xmask |= 1 << op.reg_hi
-                for ins in pm.insns:
-                    why = loop_insn_ok(dec, ins)
-                    if why:
-                        return self.reject("loading packet 0x%08x: %s" % (pc, why))
-                pc = pm.next
-            mask = 0
-            rec, kernel = [], False
-            for ins in (pm.insns if pm else []):
-                if ins.name == "spmask" and ins.ops:
-                    mask |= ins.ops[0].val
-            for ins in (pm.insns if pm else []):
-                if ins.name == "spkernel":
-                    kernel = True
-                    if len(ins.ops) >= 2:
-                        fd = ins.ops[0].val * ii + ins.ops[1].val
-                    continue
-                if ins.name in ("spmask", "bnop", "nop"):
-                    continue
-                if ins.unit >= 0 and (mask >> ins.unit) & 1:
-                    continue
-                if len(rec) < 8:
-                    rec.append(ins.addr)
-            buf = []
-            for kk in range(1, r // ii + 1):         # oldest (largest offset) first
-                for a in body[r - kk * ii]:
-                    ins = dec.insn(a)
-                    if not (ins.unit >= 0 and (mask >> ins.unit) & 1):
-                        buf.append(ins)
-            body.append(rec)
-            if pm:
-                mc = max(mc, pm.xnops)
-            cycles.append({"pm": pm, "buf": buf, "mc": top_mc, "pc": top_pc})
-            if kernel:
-                dynlen = r + 1
-            r += 1
+        why, rows, body, fd, mc, pc = loading(dec, pk0, ii)
+        if why:
+            return self.reject(why)
+        dynlen = len(body)
         if dynlen != k.dynlen or [list(b) for b in body] != [list(b) for b in k.body]:
             return self.reject("body differs from the recorded one")
+        self.rows, self.body_addrs, self.fd, self.post_pc = rows, body, fd, pc
+        cycles = [{"pm": row["pm"], "buf": self.issued(r, r // ii), "mc": row["mc"], "pc": row["pc"]}
+                  for r, row in enumerate(rows)]
         # the ramp: loading done, not every stage running yet. A SPLOOPD's first
         # three cycles' stage boundaries skip the ILC test (early3), so a loop
         # whose steady state would start sooner keeps static cycles until then.
@@ -2145,15 +2172,10 @@ class LoopGen(KernelGen):
             top_mc = mc
             if mc > 0:
                 mc -= 1
-            buf = []
-            for kk in range(1, r // ii + 1):
-                off = r - kk * ii
-                if off < dynlen:
-                    buf.extend(dec.insn(a) for a in body[off])
-            cycles.append({"pm": None, "buf": buf, "mc": top_mc, "pc": pc})
+            cycles.append({"pm": None, "buf": self.issued(r, r // ii), "mc": top_mc, "pc": pc})
         if mc:
             return self.reject("nop cycles into the steady state")
-        self.cycles, self.body_addrs, self.fd, self.post_pc = cycles, body, fd, pc
+        self.cycles = cycles
         self.epilog = k.dynlen - ii
         delay = min(fd, self.epilog)
         # Drain cycle at which program fetch is back. The SPKERNEL fetch delay only
@@ -2162,16 +2184,54 @@ class LoopGen(KernelGen):
         # on a two-stage loop) ends there, plus the refill (spl_pm_enabled).
         self.je = delay + PM_REFILL
         self.delay = delay
-        self.drain = []
-        for j in range(self.je):
-            o, d = j % ii, j // ii + 1
-            lst = []
-            if j < self.epilog:
-                for jj in range(nstage - 1, d - 1, -1):
-                    bo = o + jj * ii
-                    if bo < k.dynlen:
-                        lst.extend(dec.insn(a) for a in body[bo])
-            self.drain.append(lst)
+        # The iterations that started last are m = nstage - 1 counted from the ramp's
+        # first cycle; any later end issues the same.
+        self.drain = self.ending(nstage * ii, nstage - 1, self.je + nstage * ii, 0, pc)
+        self.ends = [self.drain]
+        if k.short:
+            self.early = {}
+            for m in range(lend // ii):
+                r = (m + 1) * ii
+                resume = r + delay + (PM_REFILL if r >= dynlen and r + delay > dynlen else 0)
+                top = cycles[r] if r < len(cycles) else {"mc": 0, "pc": pc}
+                self.early[m] = self.ending(r, m, resume, top["mc"], top["pc"])
+            self.ends += self.early.values()
+
+    def issued(self, r, last):
+        """What the loop buffer issues at cycle r when iteration last was the last to start, the oldest first."""
+        mask = self.rows[r]["mask"] if r < len(self.rows) else 0
+        out = []
+        for kk in range(1, min(r // self.k.ii, last) + 1):
+            if r - kk * self.k.ii < len(self.body_addrs):
+                for a in self.body_addrs[r - kk * self.k.ii]:
+                    ins = self.dec.insn(a)
+                    if not (ins.unit >= 0 and (mask >> ins.unit) & 1):
+                        out.append(ins)
+        return out
+
+    def ending(self, r, last, resume, mc, pc):
+        """The cycles from r on, after iteration last was the last to start: the
+        rest of the loading, the iterations running out, and program fetch from
+        cycle resume on. With overlap the packets after the loop that issue beside
+        its last iterations are compiled too, up to one that has to run on its own."""
+        dynlen = len(self.rows)
+        end = last * self.k.ii + dynlen
+        out = Rec()
+        out.cycles = []
+        while r < resume or (self.overlap and r < end):
+            top_mc, top_pc, pm = mc, pc, None
+            if mc > 0:
+                mc -= 1
+            elif r < dynlen or r >= resume:
+                pm = self.rows[r]["pm"] if r < dynlen else self.after_loop(pc)
+                if pm is None:
+                    break
+                pc, mc = pm.next, pm.xnops
+            out.cycles.append({"pm": pm, "buf": self.issued(r, last), "mc": top_mc, "pc": top_pc,
+                               "loaded": r == dynlen - 1, "done": r + 1 == end})
+            r += 1
+        out.pc, out.mc = pc, mc
+        return out
 
     def put_back(self, st, pc_expr, ind, ring_after_commit=False):
         self.emit(ind + "c->mcnop = %d;" % st.mcnop)
@@ -2181,6 +2241,15 @@ class LoopGen(KernelGen):
         self.count(ind, why, site)
         self.put_back(st, "0", ind)
         self.emit(ind + "return;")
+
+    def follow(self, phase, idx, ring, imm, pre, known, ind):
+        """On to cycle idx of a way the loop ends, or back to the core behind its last."""
+        way = self.drain if phase == "D" else self.early[phase]
+        if idx < len(way.cycles):
+            self.transition(State((phase, idx), way.cycles[idx]["mc"], [], ring, imm, pre, known), ind)
+        else:
+            self.exit_now(State((phase, idx), way.mc, [], ring, imm, pre, known), EXIT_STUB,
+                          (self.k.addr, "loop hands back"), ind)
 
     def cycle(self, label, st, root=False):
         e = self.emit
@@ -2196,7 +2265,9 @@ class LoopGen(KernelGen):
         elif phase == "S":
             pm, buf = None, self.steady[idx]
         else:
-            pm, buf = None, self.drain[idx]
+            way = self.drain if phase == "D" else self.early[phase]
+            c = way.cycles[idx]
+            pm, buf = c["pm"], c["buf"]
         boundary = (phase == "L" and (idx + 1) % ii == 0) or (phase == "S" and idx == ii - 1)
         early3 = phase == "L" and k.kind != self.kind_sploop and idx + 1 <= 3
         if not root:
@@ -2219,7 +2290,7 @@ class LoopGen(KernelGen):
                 if any(not w["flag"] for w in hits):
                     tests.append("1")
                 tests += [w["flag"] for w in hits if w["flag"]]
-            if boundary and phase == "L" and not early3:
+            if boundary and phase == "L" and not early3 and not k.short:
                 tests.append("c->cr[CR_ILC] == 0")        # ends before the steady state
             if boundary and (phase == "S" or idx >= k.dynlen - 1):
                 tests.append("(irq_possible(c) && pending_interrupt(c))")   # may drain for an interrupt
@@ -2268,6 +2339,15 @@ class LoopGen(KernelGen):
             if idx == k.dynlen - 1:
                 e("    c->spl.loading = 0; c->spl.dynlen = %d; c->spl.fetch_delay = %d; c->spl.kernel_cycle = c->cycle;"
                   % (k.dynlen, self.fd))
+            if boundary and k.short and not early3:
+                m = idx // ii
+                e("    if (c->cr[CR_ILC] == 0) {")
+                e("        c->spl.terminated = 1; c->spl.drain_start = c->cycle + 1;")
+                if idx + 1 >= k.dynlen and idx + 1 + self.delay > k.dynlen:     # fetch was off
+                    e("        c->pm_resume_at = c->cycle + %d;" % (1 + self.delay + PM_REFILL))
+                e("        c->cycle++;")
+                self.follow(m, 0, ring, new_imm, pre, kn, "        ")
+                e("    }")
             if boundary:
                 e("    %sc->spl.last_iter = %d;" % ("" if early3 else "c->cr[CR_ILC]--; ", (idx + 1) // ii))
             e("    c->cycle++;")
@@ -2287,20 +2367,19 @@ class LoopGen(KernelGen):
                 e("        { uint64_t en_ = c->spl.drain_start + %d; if (en_ > c->spl.kernel_cycle + 1) c->pm_resume_at = en_ + %d; }"
                   % (self.delay, PM_REFILL))
                 e("        c->cycle++;")
-                self.transition(State(("D", 0), 0, [], ring, new_imm, pre, kn), "        ")
+                self.follow("D", 0, ring, new_imm, pre, kn, "        ")
                 e("    }")
             else:
                 e("    c->cycle++;")
                 self.transition(State(("S", idx + 1), 0, [], ring, new_imm, pre, kn))
         else:
-            if idx == self.epilog - 1:
+            if c["loaded"]:
+                e("    c->spl.loading = 0; c->spl.dynlen = %d; c->spl.fetch_delay = %d; c->spl.kernel_cycle = c->cycle;"
+                  % (k.dynlen, self.fd))
+            if c["done"]:
                 e("    c->spl.active = 0; c->cr[CR_TSR] &= ~TSR_SPLX;")
             e("    c->cycle++;")
-            nxt = State(("D", idx + 1), 0, [], ring, new_imm, pre, kn)
-            if idx + 1 < self.je:
-                self.transition(nxt)
-            else:
-                self.exit_now(nxt, EXIT_STUB, (k.addr, "loop hands back"))
+            self.follow(phase, idx + 1, ring, new_imm, pre, kn, "    ")
         if not root:
             hot, self.body = self.body, self.cold
             self.emit("X%d: ;" % label)
@@ -2373,6 +2452,36 @@ class LoopGen(KernelGen):
         decl.append("    uint64_t gen = c->code_gen;")
         self.declare(decl)
         return "\n".join(decl + self.body + self.cold + ["}", self.entry_point()]), len(self.labels)
+
+
+def plan_loops(dec, a):
+    """The loops to compile whole, the most cycles first."""
+    kind_sp = handler_number("H_SPLOOP")
+    gens, seen = [], set()
+    kerns = sorted(dec.kerns, key=lambda k: -k.cycles)
+    if a.loop_ends:
+        # a loop packet itself is not in the profile; the packet that falls into it is
+        known, short = {k.addr for k in kerns}, {}
+        for pc, n, _ in dec.prof:
+            pk = dec.packet(pc)
+            if pk is not None and n >= max(a.cold, 1) and pk.next not in known:
+                short[pk.next] = max(short.get(pk.next, 0), n)
+        kerns += filter(None, (short_loop(dec, pc, short[pc]) for pc in sorted(short, key=lambda pc: (-short[pc], pc))))
+    for uid, k in enumerate(kerns):
+        if k.cycles < a.lmin or len(gens) >= a.loops:
+            break
+        ins0 = dec.insn(k.addr)
+        if a.loop_only and k.addr not in a.loop_only:
+            continue
+        if k.addr in seen or ins0 is None or ins0.handler != k.kind or kernel_compilable(dec, k):
+            continue
+        lg = LoopGen(dec, k, a.lnodes, 5000 + uid, None, a.kind_w, kind_sp, a.loop_ends)
+        if lg.why:
+            print("loop 0x%08x (%d cycles) not compiled: %s" % (k.addr, k.cycles, lg.why), file=sys.stderr)
+            continue
+        seen.add(k.addr)
+        gens.append(lg)
+    return gens
 
 
 # One generated function per FN_NODES states, and the compiled control flow
@@ -3089,6 +3198,10 @@ def main():
                     help="extra roots at the heads of loops run with their back-branch in flight (qprof targets)")
     ap.add_argument("--loops", type=int, default=0,
                     help="most whole SPLOOP invocations to compile (c16, ABI 11; 0 = none)")
+    ap.add_argument("--loop-ends", dest="loop_ends", action="store_true",
+                    help="compile the packets that issue beside a --loops loop's last iterations, root the code after "
+                         "it (the loop's results are still on their way there, which no clean state allows for), "
+                         "and compile the loops that end before their kernel is reached")
     ap.add_argument("--lmin", type=int, default=100000, help="minimum profiled kernel cycles for a whole-loop compile")
     ap.add_argument("--lnodes", type=int, default=2000, help="states one loop function may have")
     ap.add_argument("--loop-only", dest="loop_only", type=lambda s: int(s, 0), action="append",
@@ -3180,6 +3293,7 @@ def main():
             extra += 1
         print("loop-head roots %d" % extra, file=sys.stderr)
 
+    lgens = plan_loops(dec, a) if a.loops else []
     sites, table, nodes, codes, extern = [], [], 0, [], []
     mg = ModuleGen(dec, sites, a.nodes, a.total)
     mg.cold_min = a.cold
@@ -3187,6 +3301,11 @@ def main():
     mg.fn_nodes = a.fn_nodes
     mg.clean = a.clean
     mg.dispatch_called = a.dispatch_called
+    if a.loop_ends:
+        ends = [way.pc for lg in lgens for way in lg.ends]
+        roots += [pc for pc in dict.fromkeys(ends)
+                  if pc not in roots and pc not in dec.have and not compilable(dec, dec.packet(pc))]
+        print("roots with the loops' ends %d" % len(roots), file=sys.stderr)
     for pc in roots:
         mg.add_root(pc)
     if a.clean and a.clean_prof and a.clean_roots:
@@ -3297,38 +3416,24 @@ def main():
             u32(k.addr), k.kind, k.ii, k.dynlen, k.creg, k.cz, n, n, n, len(deps), n, n, dname))
     extern += kextern
     ltable = []
-    if a.loops:
-        kind_sp = handler_number("H_SPLOOP")
-        seen = set()
-        for uid, k in enumerate(sorted(dec.kerns, key=lambda k: -k.cycles)):
-            if k.cycles < a.lmin or len(ltable) >= a.loops:
-                break
-            ins0 = dec.insn(k.addr)
-            if a.loop_only and k.addr not in a.loop_only:
-                continue
-            if k.addr in seen or ins0 is None or ins0.handler != k.kind or kernel_compilable(dec, k):
-                continue
-            lg = LoopGen(dec, k, a.lnodes, 5000 + uid, sites, kind_w, kind_sp)
-            if lg.why:
-                print("loop 0x%08x (%d cycles) not compiled: %s" % (k.addr, k.cycles, lg.why), file=sys.stderr)
-                continue
-            seen.add(k.addr)
-            code, nn = lg.generate()
-            nodes += nn
-            if a.copy_burst:
-                from copy_fusion import fuse_copy
-                code, fused = fuse_copy(code)
-                print("loop 0x%08x: copy burst %s" % (k.addr, "recognized" if fused else "not applicable"), file=sys.stderr)
-            codes.append(code)
-            n = lg.name
-            deps = sorted(lg.deps)
-            extern.append("void %s(c66x_core *c, uint64_t end);" % n)
-            extern.append("static const uint32_t %s_da[] = { %s };" % (n, ", ".join(u32(d) for d in deps)))
-            blob = b"".join(dec.bytes32(d) or b"\0" * 32 for d in deps)
-            extern.append("static const uint8_t %s_db[] = { %s };" % (n, ", ".join(str(x) for x in blob)))
-            ltable.append("    { %s, %s, %d, %s_da, %s_db }," % (u32(k.addr), n, len(deps), n, n))
-            print("loop 0x%08x: %d states, %d loading/ramp cycles, drain %d" % (k.addr, nn, len(lg.cycles), lg.je),
-                  file=sys.stderr)
+    for lg in lgens:
+        lg.sites = sites
+        code, nn = lg.generate()
+        nodes += nn
+        if a.copy_burst:
+            from copy_fusion import fuse_copy
+            code, fused = fuse_copy(code)
+            print("loop 0x%08x: copy burst %s" % (lg.k.addr, "recognized" if fused else "not applicable"), file=sys.stderr)
+        codes.append(code)
+        n = lg.name
+        deps = sorted(lg.deps)
+        extern.append("void %s(c66x_core *c, uint64_t end);" % n)
+        extern.append("static const uint32_t %s_da[] = { %s };" % (n, ", ".join(u32(d) for d in deps)))
+        blob = b"".join(dec.bytes32(d) or b"\0" * 32 for d in deps)
+        extern.append("static const uint8_t %s_db[] = { %s };" % (n, ", ".join(str(x) for x in blob)))
+        ltable.append("    { %s, %s, %d, %s_da, %s_db }," % (u32(lg.k.addr), n, len(deps), n, n))
+        print("loop 0x%08x: %d states, %d loading/ramp cycles, drain %d" % (lg.k.addr, nn, len(lg.cycles), len(lg.drain.cycles)),
+              file=sys.stderr)
     nsites = max(len(sites), 1)
     # the regions, in chunks gcc builds in parallel
     nchunks = max(1, min(a.jobs, len(codes)))

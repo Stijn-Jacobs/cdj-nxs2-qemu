@@ -186,3 +186,33 @@ def test_the_az_fader_frames_do_not_pile_up_in_front_of_a_slow_mcu():
         source.wait()
         for s in [*conns.values(), *servers.values()]:
             s.close()
+
+
+def test_the_djm_fader_board_repeats_its_frame_with_nothing_moved():
+    lay = mixer_panel.layout("djm900nxs2")
+    faders = lay["frames"][1]
+    names = ["controls"] + sorted(mixer_panel.endpoints(lay))
+    servers = {name: socket.create_server(("127.0.0.1", 0)) for name in names}
+    ports = {name: s.getsockname()[1] for name, s in servers.items()}
+    source = subprocess.Popen([sys.executable, mixer_panel.__file__, "djm900nxs2", str(ports["controls"])]
+                              + ["%s=%d" % (name, ports[name]) for name in names[1:]])
+    conns = {}
+    try:
+        for name, server in servers.items():
+            server.settimeout(20)
+            conns[name] = server.accept()[0]
+        controls = bytearray(lay["controls"])
+        for op in lay["initial"]:
+            controls[op["at"]:op["at"] + len(op["hex"]) // 2] = bytes.fromhex(op["hex"])
+        idle = mixer_panel.build(faders, bytes(controls))
+        conns["faders"].settimeout(5)
+        got, start = b"", time.monotonic()
+        while time.monotonic() - start < 2:
+            got += conns["faders"].recv(65536)
+        # The board sends 400 a second; a busy host may be late with half of them.
+        assert got.startswith(idle * 400)
+    finally:
+        source.kill()
+        source.wait()
+        for s in list(conns.values()) + list(servers.values()):
+            s.close()

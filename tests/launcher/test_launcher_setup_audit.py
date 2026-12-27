@@ -318,6 +318,7 @@ def test_a_linux_players_bridge_drives_its_panel_with_its_own_mapping(tmp_path, 
     assert "--prefix" not in bridge and "--relay" not in bridge
 
     monkeypatch.setattr(vm, "command", lambda lay, m, env, net=False, link="": (["qemu"], dict(env, CDJ_VM_PANEL_PORT="40150")))
+    monkeypatch.setattr(vm.mixer_dsp, "who_mixes", lambda *a: "")
     monkeypatch.setattr(vm, "Layout", lambda: type("L", (), {"packaged": False, "usb_image": __file__})())
     assert vm.start(player, {}, True, bridge) == 0
     assert "--relay 127.0.0.1:40150 > logs/bridge.log" in capsys.readouterr().out
@@ -564,3 +565,16 @@ def test_the_kernel_phase_hint_follows_how_far_its_log_got(tmp_path, capsys, log
     out = capsys.readouterr().out
     assert says in out
     assert ("brew install" in out) == (says == "brew install")
+
+
+def test_windows_gets_gtk_as_files_since_msys2_dropped_it_from_its_lists():
+    from launcher import prerequisites
+
+    missing = ["ninja", "gtk+-3.0"]
+    assert prerequisites.packages_for(host.WINDOWS, missing) == ["mingw-w64-x86_64-ninja"]
+    names, files = prerequisites.pacman_commands(missing)
+    assert names == "pacman -S --needed mingw-w64-x86_64-ninja"
+    assert files.startswith("pacman -U --needed https://repo.msys2.org/") and "gtk3-3" in files
+    assert len(prerequisites.files_for(host.WINDOWS, missing)) == len(prerequisites.GTK_FILES)
+    assert prerequisites.pacman_commands(["ninja"]) == [names]
+    assert prerequisites.files_for(host.LINUX, missing) == []

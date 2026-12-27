@@ -1,5 +1,7 @@
 # Platforms
 
+[Front page](../README.md) › [Documentation](README.md) › Platforms
+
 Pioneer built its players in families: one main board, reused across several
 players with a different panel, screen or DSP around it. The emulator follows
 the same lines. A family shares a board model under `hw/dj/boards/`, and a
@@ -13,7 +15,7 @@ firmware numbers.
 | [SH7263](#sh7263-family) | Renesas SH7263 (SH-2A) | CDJ-850, CDJ-350 | `deck` |
 | [MCF5249](#mcf5249-family) | Freescale ColdFire MCF5249 (m68k) | CDJ-400 | `deck` |
 | [RK3399](#rk3399-family) | Rockchip RK3399 (arm64), Linux 4.4 | XDJ-AZ, CDJ-3000X, CDJ-3000, OPUS-QUAD; CDJ-1500X, OMNIS-DUO, both on an RK3566 | `vm` |
-| [AM335x](#am335x-family) | TI AM335x (Cortex-A8) | DJM-900NXS2 (a mixer; not listed yet) | `deck` |
+| [AM335x](#am335x-family) | TI AM335x (Cortex-A8) | DJM-900NXS2  | `deck` |
 | [SH7269](#sh7269-family) | Renesas SH7269 (SH-2A), two of them | DJM-750MK2, DJM-450 (mixers; not listed yet) | `deck` |
 | [i.MX6](#imx6-family) | NXP i.MX6 (32-bit ARM), Linux 3.0.35 | XDJ-RX, XDJ-RX2, XDJ-RR, XDJ-RX3, XDJ-XZ, DJS-1000, TORAIZ SP-16 | `vm` |
 
@@ -157,7 +159,7 @@ flash image, and the machine boots from the flash's reset vector, as the real
 unit does. The board is built into its own `qemu-system-m68k` tree, beside the
 SH emulators' (`QEMU_M68K_BUILD`, by default `<QEMU_BUILD>-m68k`). The player
 has no Pro DJ Link and no disc drive here: it plays from the USB stick. More
-detail is in the [CDJ-400 notes](cdj400.md).
+detail is in the [board's own notes](../hw/dj/boards/cdj400/README.md).
 
 <a id="am335x-family"></a>
 
@@ -176,7 +178,13 @@ C674x DSPs from the update over SPI with the AIS loader.
 The update is scrambled with a repeating XOR; setup unscrambles it and carves
 its sections. The main starts the first DSP over SPI and then trades a
 block with it over its host port each millisecond: the controls one way, the
-levels the other. The board has no window, stick or audio output yet.
+levels the other.
+
+It is experimental. `./start.sh --model djm900nxs2` opens the drawn mixer: its
+controls go to the firmware, and its lamps, level meters and BEAT FX display
+show what the firmware sends. It makes no sound: no music can go in and none comes
+out. On [Pro DJ Link](pro-dj-link.md) it tells the players which channels are
+on air.
 
 <a id="sh7269-family"></a>
 
@@ -236,6 +244,8 @@ virtual hardware:
   (HVF on Apple silicon, KVM on arm64 Linux); the CPU is emulated everywhere
   else, and always for the 32-bit i.MX6 players, macOS on Apple silicon
   included.
+  With an emulated CPU the OMNIS-DUO, TORAIZ SP-16, XDJ-RR, XDJ-RX2 and
+  XDJ-RX fall behind when the computer is busy with other work.
 - **A stock kernel.** A pinned kernel.org LTS kernel, built by setup from a
   config kept in this repository, in place of Pioneer's (the packaged program
   brings it prebuilt, with its configuration and the address of its source).
@@ -273,6 +283,13 @@ OPUS-QUAD's two deck sections run the same microcontroller with its own
 firmware, the left one for decks 1 and 3, the right one for decks 2 and 4. Each
 also draws the small display above its jog wheel; with `CDJ_MCU=0` these stay
 dark.
+
+The mixer of the XDJ-AZ, the XDJ-XZ and the OPUS-QUAD runs too: its own
+microcontroller and the program of its sound processor, from the same update,
+mix the decks as on the unit. Setup builds a module for that program from your
+firmware, as it does for the [decks' DSPs](dsp-module.md), and a start uses it
+once it is there. Without it the player starts all the same, with a simple mix
+the emulator makes, and says so; `CDJ_MIXER_DSP=0` asks for that mix.
 
 The XDJ-AZ is the first Linux player. Its whole system, root file system
 included, is an initramfs inside the kernel image of the update. The CDJ-3000X

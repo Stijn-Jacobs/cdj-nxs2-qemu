@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """What a user gets of a mixer's own DSP program: the packaged program finds its
-runner, and a module names the firmware it was built from."""
+runner, a start says why the simple mix plays, and a module names the
+firmware it was built from."""
 
 import os
 import sys
@@ -62,6 +63,28 @@ def started(lay, monkeypatch, model_id):
 
 
 @pytest.mark.parametrize("model_id", PLAYERS)
+def test_the_packaged_program_starts_with_the_mixers_own_program(lay, monkeypatch, capsys, model_id):
+    install(lay, model.load(model_id))
+    env = started(lay, monkeypatch, model_id)
+    assert env["CDJ_MIXER_DSP"] == "1" and mixer_dsp.runner_path(env)
+    assert "simple mix" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("model_id", PLAYERS)
+def test_without_its_module_it_starts_with_the_simple_mix_and_one_line(lay, monkeypatch, capsys, model_id):
+    m = model.load(model_id)
+    image = install(lay, m)
+    module = os.path.join(lay.jit_cache, m.mixer_module_dir, "m.so")
+    with open(image, "ab") as f:
+        f.write(b"of another update")
+    for why in ("built from other code or firmware", "is not built", "is not installed"):
+        assert started(lay, monkeypatch, model_id)["CDJ_MIXER_DSP"] == "0"
+        said = [line for line in capsys.readouterr().out.splitlines() if "simple mix" in line]
+        assert len(said) == 1 and why in said[0] and "setup --model " + model_id in said[0]
+        os.remove(module if os.path.isfile(module) else image) if "not installed" not in why else None
+
+
+@pytest.mark.parametrize("model_id", PLAYERS)
 def test_the_packaged_program_finds_the_mixers_runner(lay, monkeypatch, model_id):
     monkeypatch.setenv("CDJ_MIXER_DSP", "1")
     env = started(lay, monkeypatch, model_id)
@@ -95,3 +118,62 @@ def test_a_play_ends_when_its_build_is_stopped(tmp_path, monkeypatch):
     stop.write_bytes(b"")
     watch.join(10)
     assert ended == [1]
+
+
+def said(lay, monkeypatch, capsys, model_id, env):
+    """What a dry start of that player with `env` says of its mixer: its real
+    MCUs and their programs, on a host whose QEMUs have every machine."""
+    m = model.load(model_id)
+    for row in m.mcus:
+        path = os.path.join(model.extract_dir(lay, m), row.image.rsplit("/", 1)[-1])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if not os.path.exists(path):
+            open(path, "wb").close()
+    monkeypatch.setattr(vm, "Layout", lambda: lay)
+    monkeypatch.setattr(vm, "has_mcu_machine", lambda *a: True)
+    monkeypatch.setattr(vm, "mcu_qemu", lambda *a: "qemu")
+    monkeypatch.setattr(vm, "command", lambda lay, m, env, *a: (["qemu"], dict(env, CDJ_VM_PANEL_PORT="1")))
+    assert vm.start(m, dict(lay.runtime_env(), **env), True) == 0
+    lines = capsys.readouterr().out.splitlines()
+    return any(l.startswith("and mixer-dsp:") for l in lines), [l for l in lines if "own mixer program" in l]
+
+
+@pytest.mark.parametrize("model_id", PLAYERS)
+def test_a_start_says_who_mixes_and_how_to_have_the_players_own(lay, monkeypatch, capsys, model_id):
+    m = model.load(model_id)
+    install(lay, m)
+    title = m.title
+    # Turned off, or not asked for: the line goes by what runs.
+    for env in ({}, {"CDJ_MIXER_DSP": "0"}, {"CDJ_MCU": "0"}):
+        runs, (line,) = said(lay, monkeypatch, capsys, model_id, env)
+        assert not runs
+        assert line == ("the emulator's simple mix plays, not the %s's own mixer program; ./start.sh --model %s "
+                        "with CDJ_MIXER_DSP=1 in the environment runs it" % (title, model_id))
+    runs, (line,) = said(lay, monkeypatch, capsys, model_id, {"CDJ_MIXER_DSP": "1"})
+    assert runs
+    assert line == "the %s's own mixer program mixes the sound" % title
+
+
+@pytest.mark.parametrize("model_id", PLAYERS)
+def test_without_its_module_the_line_names_the_setup_that_builds_it(lay, monkeypatch, capsys, model_id):
+    build = "setup --model %s with CDJ_MIXER_DSP=1 in the environment builds" % model_id
+    _runs, (line,) = said(lay, monkeypatch, capsys, model_id, {})
+    assert "simple mix plays" in line and build in line and "then ./start.sh" in line
+    runs, (line,) = said(lay, monkeypatch, capsys, model_id, {"CDJ_MIXER_DSP": "1"})
+    assert runs
+    assert "simple mix" not in line and "the sound gaps" in line and build in line
+
+
+def test_a_start_that_asks_for_the_mixer_and_cannot_have_it_says_the_simple_mix_plays(lay, monkeypatch, capsys):
+    install(lay, model.load("xdjxz"))
+    asked = {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": os.path.join(lay.root, "gone")}
+    runs, (line,) = said(lay, monkeypatch, capsys, "xdjxz", asked)
+    assert not runs
+    assert "simple mix plays" in line and "see above" in line and "runs it" not in line
+    # Not asked for either, the runner comes first.
+    _runs, (line,) = said(lay, monkeypatch, capsys, "xdjxz", dict(asked, CDJ_MIXER_DSP=""))
+    assert "./build.sh runner" in line
+
+
+def test_a_player_without_a_mixer_program_says_nothing_of_one(lay, monkeypatch, capsys):
+    assert said(lay, monkeypatch, capsys, "xdjrx3", {}) == (False, [])

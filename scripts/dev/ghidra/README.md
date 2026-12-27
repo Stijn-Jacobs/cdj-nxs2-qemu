@@ -8,14 +8,14 @@ inputs. The bundles contain annotation metadata only.
 | --- | --- | --- |
 | `cdj850-annotations.json` | CDJ-850 v1.13 (`C850MAIN.UPD`) | boot loader, MAIN, all four DSP stages |
 | `cdj350-annotations.json` | CDJ-350 v1.14 (`C350MAIN.UPD`) | MAIN |
-| `cdj400-annotations.json` | CDJ-400 v1.33 (`CDJ400.HEX`) | flash and MAIN (see [the CDJ-400 notes](../../../docs/cdj400.md)) |
+| `cdj400-annotations.json` | CDJ-400 v1.33 (`CDJ400.HEX`) | flash and MAIN (see [the CDJ-400 notes](../../../hw/dj/boards/cdj400/README.md)) |
 
 1. Prepare your own firmware extracts. See the
    [firmware layout](../../../hw/dj/boards/cdj850/board.c) and
    [DSP bootstrap](../../../hw/dj/boards/cdj850/xc/dsp_shi.c) notes in the board
    source; the CDJ-350 update has the same layout. The CDJ-400's are in
    `extract/cdj400/` once setup has prepared its firmware
-   ([CDJ-400 notes](../../../docs/cdj400.md#2-build-and-run)).
+   ([CDJ-400 notes](../../../hw/dj/boards/cdj400/README.md#2-build-and-run)).
 2. Import the files you want to annotate into a local Ghidra project as raw
    binaries. Use the default compiler spec and set **Base Address** in the
    import options.

@@ -379,18 +379,20 @@ def condition(cond, before, seen, marks, q):
       holds:<region>     its digest stayed the same for window_s
       sounds             the player's sound output carried sound
       silent             it carried none for window_s
-      shows:<region>=<rrggbb>    colour_px pixels of the region have that colour
+      shows:<region>=<rrggbb>    colour_px pixels of the region have that colour, or with <rrggbb>|<rrggbb>
+                                 one of the two: a readout the deck draws in another one when it is the master
       sends:<port>=<payload>     since the step's control the deck sent a UDP datagram to <port> holding
       sends:usb=<payload>        <payload> (text, or 0x hex), or its USB port a packet (see wire)
     """
     kind, _, arg = cond.partition(":")
     xs = [o["x"] for o in seen if o["x"] >= 0]
     if kind == "shows":
-        region, _, colour = arg.partition("=")
+        region, _, colours = arg.partition("=")
         if not seen:
             return False
         o = seen[-1]
-        return colour_pixels(o["img"], o["boxes"][region], bytes.fromhex(colour), q["colour_tol"]) >= q["colour_px"]
+        return any(colour_pixels(o["img"], o["boxes"][region], bytes.fromhex(c), q["colour_tol"]) >= q["colour_px"]
+                   for c in colours.split("|"))
     if kind == "sends":
         where, _, payload = arg.partition("=")
         heard = q.get("wire")

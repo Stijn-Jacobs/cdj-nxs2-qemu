@@ -93,6 +93,9 @@
  * While no link of the unit is open the gain is unity, so a single-deck player
  * on the same row is copied byte for byte.
  *
+ * What the card or the DSP's port does not take at once waits, and the outputs
+ * play a little faster until nothing does: alsa_queue.c.
+ *
  * Writes are paced to wall-clock time at the configured rate, because the
  * null PCM takes audio as fast as it comes and the player's transport clock
  * follows its audio device. Only the first PCM named pcm= that the player
@@ -118,12 +121,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "alsa_queue.h"
 #include "alsa_side.h"
 
 #define HW_PARAMS_VERSION "ALSA_0.9.0rc4"
 #define ACCESS_RW_INTERLEAVED 3
 #define ACCESS_RW_NONINTERLEAVED 4
 #define PCM_NONBLOCK 1
+#define FORMAT_S16_LE 2
 #define FORMAT_S24_LE 6
 #define FORMAT_S32_LE 10
 #define FORMAT_FLOAT_LE 14
@@ -289,6 +294,16 @@ static unsigned tap_bytes;
 static int dsp_fd = -1;
 static uint8_t dsp_in[2 * 4 * TAP_CHUNK];
 static size_t dsp_have;
+static int dsp_answers;
+static long dsp_ahead;          /* frames taken from it over those sent to it */
+static Queue dsp_queue = { "to the mixer's DSP", 500, DSP_FRAME };
+
+/* The tap's frames its card has not taken: half a second of them, after which the player itself gives up catching up
+ * (pace), and what comes while a card that stopped is found out and restarted (TAP_STALL). tap_waits is 0 for a sample
+ * format they cannot be played faster in. */
+static Queue tap_queue = { "tap", 1000 };
+static CatchUp tap_catch;
+static int tap_waits;
 
 typedef struct {
     int unit, top, low, shift;
@@ -632,6 +647,15 @@ static void tap_vu(const StandinRow *row)
     }
 }
 
+static void tap_queue_open(void)
+{
+    tap_waits = tap_format == FORMAT_S16_LE || tap_format == FORMAT_S24_LE || tap_format == FORMAT_S32_LE ||
+                tap_format == FORMAT_FLOAT_LE;
+    tap_queue.frame = 2 * tap_bytes;
+    tap_queue.rate = pcm_rate;
+    standin_catch_init();
+}
+
 static int tap_open(const StandinRow *row, void *pcm)
 {
     int (*physical_width)(int) = dlsym(RTLD_DEFAULT, "snd_pcm_format_physical_width");
@@ -658,6 +682,7 @@ static int tap_open(const StandinRow *row, void *pcm)
     tap_mix(row);
     if (standin_arg(row, "dsp", port, sizeof(port))) {
         dsp_fd = open(port, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        dsp_queue.rate = pcm_rate;
         standin_log("standin tap: the mixer's DSP on %s%s\n", port, dsp_fd < 0 ? ", which does not open" : "");
     }
     if (dsp_fd < 0) {
@@ -673,6 +698,7 @@ static int tap_open(const StandinRow *row, void *pcm)
         standin_log("standin tap: format %d cannot be mixed\n", format);
         return -1;
     }
+    tap_queue_open();
     err = pcm_open(&tap_pcm, dev, 0, PCM_NONBLOCK);
     if (!err) {
         err = set_params(tap_pcm, tap_put_width == tap_width ? format : FORMAT_S32_LE, ACCESS_RW_INTERLEAVED, 2,
@@ -1065,16 +1091,46 @@ static void tap_refused(void)
     refused_since = 0;
 }
 
+/* The staged frames as the queue takes them: faster while some wait. */
+static long tap_catch_up(uint8_t *out)
+{
+    static int32_t in[2 * TAP_CHUNK], sped[2 * CATCH_OUT];
+    unsigned shift = 32 - 8 * tap_bytes;
+    long n;
+
+    for (long i = 0; i < 2 * staged_frames; i++) {
+        uint32_t v = 0;
+
+        memcpy(&v, staged + i * tap_bytes, tap_bytes);
+        in[i] = (int32_t)(v << shift);
+    }
+    n = standin_catch_up(&tap_catch, standin_catching, tap_format == FORMAT_FLOAT_LE, in, staged_frames, sped);
+    for (long i = 0; i < 2 * n; i++) {
+        int32_t v = sped[i] >> shift;
+
+        memcpy(out + i * tap_bytes, &v, tap_bytes);
+    }
+    return n;
+}
+
 static void tap_flush(void)
 {
     static int (*recover)(void *, int, int);
-    long done = 0, ret;
+    static uint8_t sped[2 * 4 * CATCH_OUT];
+    long ret;
 
     if (!recover) {
         recover = dlsym(RTLD_DEFAULT, "snd_pcm_recover");
     }
-    while (done < staged_frames) {
-        ret = tap_writei(tap_pcm, staged + 2 * done * tap_bytes, staged_frames - done);
+    if (tap_waits) {
+        ret = tap_catch_up(sped);
+        standin_queue_put(&tap_queue, sped, ret);
+    } else {
+        standin_queue_put(&tap_queue, staged, staged_frames);
+    }
+    staged_frames = 0;
+    while (tap_queue.have) {
+        ret = tap_writei(tap_pcm, standin_queue_head(&tap_queue), standin_queue_frames(&tap_queue));
         if (ret == -EAGAIN) {
             tap_refused();
             break;
@@ -1085,10 +1141,14 @@ static void tap_flush(void)
             tap_off = 1;
             break;
         }
-        done += ret > 0 ? ret : 0;
+        standin_queue_take(&tap_queue, (ret > 0 ? ret : 0) * tap_queue.frame);
     }
-    staged_frames = 0;
-    standin_side_follow(tap_pcm);
+    if (!tap_waits || tap_off) {
+        tap_queue.lost += standin_queue_frames(&tap_queue);
+        standin_queue_drop(&tap_queue);
+    }
+    standin_catching = tap_queue.have > 0;
+    standin_side_follow(tap_pcm, standin_queue_frames(&tap_queue));
 }
 
 /* A later output's pairs, as they are, for the DSP's frames of the first output's next write. */
@@ -1116,22 +1176,48 @@ static void dsp_hold(unsigned o, const void *buf, int interleaved, long frames)
 static int32_t dsp_out[DSP_CHUNK][2 * DSP_DECKS];
 static long dsp_staged;
 
-/* Whole frames only: one cut short would shift every later one. */
+/*
+ * The DSP sends a frame back for each it gets, and while it gets none it runs
+ * on and sends silence, faster than real time. That silence would only make
+ * the player late, so it is left out where more frames came back than went
+ * there, by more than the sound that can still be in the program itself.
+ */
+#define DSP_AHEAD 1024
+
+static int dsp_made_up(const uint8_t *frame)
+{
+    int32_t v[2];
+
+    if (dsp_ahead < DSP_AHEAD) {
+        return 0;
+    }
+    memcpy(v, frame, sizeof(v));
+    if (abs(v[0] >> 16) <= 1 && abs(v[1] >> 16) <= 1) {
+        return 1;
+    }
+    /* Sound again: counted anew from here. */
+    dsp_ahead = 0;
+    return 0;
+}
+
+/* What the port does not take waits, once the DSP has begun to answer: from
+ * before that it would only make the player late. */
 static void dsp_flush(void)
 {
-    const uint8_t *out = (const uint8_t *)dsp_out;
-    ssize_t n = write(dsp_fd, out, dsp_staged * DSP_FRAME);
-    size_t sent = n > 0 ? n : 0;
+    long waiting;
+    ssize_t n;
 
-    while (sent % DSP_FRAME) {
-        n = write(dsp_fd, out + sent, DSP_FRAME - sent % DSP_FRAME);
-        if (n > 0) {
-            sent += n;
-        } else if (errno != EAGAIN) {
-            break;
-        }
-    }
+    standin_queue_put(&dsp_queue, dsp_out, dsp_staged);
     dsp_staged = 0;
+    waiting = standin_queue_frames(&dsp_queue);
+    while (dsp_queue.have && (n = write(dsp_fd, standin_queue_head(&dsp_queue), dsp_queue.have)) > 0) {
+        standin_queue_take(&dsp_queue, n);
+    }
+    dsp_ahead -= waiting - standin_queue_frames(&dsp_queue);
+    if (!dsp_answers) {
+        standin_queue_drop(&dsp_queue);
+        dsp_ahead = 0;
+    }
 }
 
 /* The decks out to the mixer's DSP, and its main out so far into the tap. */
@@ -1172,9 +1258,14 @@ static void dsp_tap(const void *buf, int interleaved, long frames)
         long whole;
         int32_t v;
 
+        dsp_answers = 1;
         dsp_have += n;
         whole = dsp_have / 8;
         for (long i = 0; i < whole && !tap_off; i++) {
+            if (dsp_made_up(dsp_in + 8 * i)) {
+                continue;
+            }
+            dsp_ahead++;
             for (unsigned side = 0; side < 2; side++) {
                 memcpy(&v, dsp_in + 8 * i + 4 * side, 4);
                 sample_put32(staged + (2 * staged_frames + side) * tap_bytes, v);
@@ -1233,6 +1324,22 @@ static void tap(const StandinRow *row, unsigned o, void *pcm, const void *buf, i
     }
 }
 
+static void tap_report(void)
+{
+    static double reported;
+    double t = now();
+
+    if (!tap_pcm || tap_off || t - reported < 10) {
+        return;
+    }
+    if (reported) {
+        standin_log("standin tap: %ld frames in the card, %ld wait for it, %lu lost; %ld wait for the DSP, %lu lost\n",
+                    standin_card_queued(tap_pcm), standin_queue_frames(&tap_queue), tap_queue.lost,
+                    standin_queue_frames(&dsp_queue), dsp_queue.lost);
+    }
+    reported = t;
+}
+
 static void output_write(void *pcm, const void *buf, int interleaved, long frames)
 {
     const StandinRow *row = alsa_row();
@@ -1244,6 +1351,7 @@ static void output_write(void *pcm, const void *buf, int interleaved, long frame
     }
     tap(row, o, pcm, buf, interleaved, frames);
     if (o == 0) {
+        tap_report();
         pace(frames);
     }
 }

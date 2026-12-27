@@ -382,9 +382,9 @@ class FaceArt(Art):
         p.text((x0 + x1) / 2, (y0 + y1) / 2 + (0.6 if down else 0), key.label, key.font, ink, bold=True)
 
     def _k_backlit(self, p, key, lit, down):
-        """A rubber key whose edge and legend are always lit, in the colour
-        that says which deck it stands for."""
-        self._k_soft(p, key, True, down)
+        """A rubber key whose edge and legend are in the colour that says
+        which deck it stands for: bright while that deck is chosen, else dim."""
+        self._k_soft(p, key if lit else dataclasses.replace(key, color=ART._dim(key.color, 0.3)), True, down)
 
     def _k_button(self, p, key, lit, down):
         """A round backlit rubber key: a lit ring round a dark top."""
@@ -445,6 +445,8 @@ class FaceArt(Art):
             half = p.width(key.label.split("\n")[0], key.font) / 2, key.font * 0.4
             glow = (at[0] - half[0], at[1] - half[1], at[0] + half[0], at[1] + half[1])
             p.glow(glow, lambda d, c: d.rectangle(p.b(glow), fill=c), key.color, 4, 0.22, over=True)
+        if key.symbol:
+            self._symbol(p, key.symbol, *at, key.font * 0.45, ink)
         p.text(*at, key.label, key.font, ink, bold=True)
 
     def _k_metal(self, p, key, lit, down):

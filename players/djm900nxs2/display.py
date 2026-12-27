@@ -29,6 +29,7 @@ EFFECTS = ("DELAY", "ECHO", "PINGPONG", "SPIRAL", "REVERB", "TRANS", "FILTER", "
 # What a cell's code stands for: a beat fraction, or a per cent.
 CELLS = dict(enumerate(("1/16", "1/8", "1/4", "1/2", "3/4", "1", "2", "4", "8", "16", "32", "64", "0", "10", "25", "50", "75",
                         "90", "100", "26", "-50", "-66", "-100", "-25", "-37")))
+PER_CENT = 12                           # the first of the per cents
 
 MODE, STATE, EFFECT, FLAGS, BPM, SHOWN, CELL, NUMBER = 0x02, 0x04, 0x2C, 0x2D, 0x2E, 0x30, 0x31, 0x34
 STARTING, RUNS = 0, 1                   # what STATE holds; anything else is the code of a start-up that failed
@@ -41,8 +42,8 @@ def state(frame):
 
 def decode(frame):
     """What the frame has the display show, or None for a screen that is not
-    drawn: a dict of effect, auto, tap, quantize, bpm, number, unit, left,
-    right and cells, three (text, whether it is inverted) or None."""
+    drawn: a dict of effect, auto, tap, quantize, bpm, number, unit,
+    beats (the cells are beats and not per cents), left, right and cells, three (text, whether it is inverted) or None."""
     if frame is None or len(frame) < NUMBER + 2 or state(frame) != RUNS or frame[MODE] or frame[EFFECT] >= len(EFFECTS):
         return None
     flags, shown = frame[FLAGS], frame[SHOWN]
@@ -54,6 +55,7 @@ def decode(frame):
         "bpm": str(bpm & 0x3FFF) if flags & 0x02 else "",
         "number": str(number) if shown & 0x80 else "",
         "unit": "ms" if shown & 0x20 else "%" if shown & 0x40 else "",
+        "beats": all(frame[CELL + n] & 0x1F < PER_CENT for n in range(3) if shown & 4 >> n),
         "left": bool(shown & 0x10), "right": bool(shown & 0x08),
         "cells": tuple((CELLS.get(frame[CELL + n] & 0x1F, ""), bool(frame[CELL + n] & 0x20)) if shown & 4 >> n else None
                        for n in range(3))}
@@ -97,7 +99,7 @@ def draw(shows, size):
                 p.d.polygon([p.p(x + 5 * way, 185), p.p(x - 5 * way, 175), p.p(x - 5 * way, 195)], fill=INK)
     if shows["number"]:
         fitted(276, 236, f"{shows['number']} {shows['unit']}".strip(), 26, 130)
-    if any(shows["cells"]) and shows["unit"] != "%":
+    if any(shows["cells"]) and shows["beats"]:
         p.text(w / 2 if not shows["number"] else 65, 236, "BEAT", 20, INK)
     return p.finish().convert("RGB").resize(size)
 

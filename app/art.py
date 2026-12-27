@@ -495,6 +495,36 @@ class Art:
                          p.p(cx, cy + d * s * 0.7)], fill=col)
         elif name == "dot":
             p.circle(cx, cy, s, fill=col)
+        elif name == "notebook":
+            # A laptop seen from the front, its base a flat bar.
+            p.rrect((cx - s * 0.72, cy - s * 0.78, cx + s * 0.72, cy + s * 0.32), s * 0.08, outline=col, width=max(0.6, s * 0.14))
+            p.d.polygon([p.p(cx + s * x, cy + s * y) for x, y in ((-1, 0.46), (1, 0.46), (0.92, 0.78), (-0.92, 0.78))], fill=col)
+        elif name == "low_laptop":
+            # The same, wide and low.
+            p.rrect((cx - s * 0.8, cy - s * 0.58, cx + s * 0.8, cy + s * 0.3), s * 0.06, outline=col, width=max(0.6, s * 0.12))
+            p.d.polygon([p.p(cx + s * x, cy + s * y) for x, y in ((-0.98, 0.4), (0.98, 0.4), (1.1, 0.62), (-1.1, 0.62))], fill=col)
+        elif name == "infinity":
+            loop = []
+            for i in range(73):
+                a = math.radians(i * 5)
+                d = 1 + math.sin(a) ** 2
+                loop.append((cx + s * math.cos(a) / d, cy + s * 1.62 * math.sin(a) * math.cos(a) / d))
+            p.line(loop, col, max(0.7, s * 0.17))
+        elif name == "strip":
+            # A touch strip's scale between its two arrowheads, closer set to the middle.
+            for sign in (-1, 1):
+                p.d.polygon([p.p(cx + sign * s * x, cy + s * y) for x, y in
+                             ((2.68, 0), (2.16, -0.36), (2.38, 0), (2.16, 0.36))], fill=col)
+                for x in (0, 0.1, 0.2, 0.45, 0.72, 1.07, 1.45, 1.87):
+                    p.line([(cx + sign * s * x, cy - s * 0.27), (cx + sign * s * x, cy + s * 0.27)], col, s * 0.055)
+        elif name == "pane":
+            p.rrect((cx - s, cy - s * 0.6, cx + s, cy + s * 0.6), s * 0.15, fill=col)
+        elif name == "bar":
+            p.rrect((cx - s * 1.5, cy - s * 0.4, cx + s * 1.5, cy + s * 0.4), 0, fill=col)
+        elif name == "play_stop":
+            tri(cx - s * 1.7, cy, s * 1.5, True)
+            p.line([(cx - s * 0.35, cy + s * 0.8), (cx + s * 0.25, cy - s * 0.8)], col, s * 0.24)
+            p.rrect((cx + s * 0.85, cy - s * 0.8, cx + s * 2.45, cy + s * 0.8), 0, fill=col)
         elif name == "minus_infinity":
             w = max(0.9, s * 0.24)
             p.line([(cx - s * 2.1, cy), (cx - s * 1.2, cy)], col, w)

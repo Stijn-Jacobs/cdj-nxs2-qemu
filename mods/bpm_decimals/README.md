@@ -3,6 +3,15 @@
 Shows the BPM with two decimals: 126.05 where the player shows 126.1. The
 player works the BPM out to far more than it shows; this only shows more of it.
 
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/bpm_decimals-dark.webp">
+<img src="../../docs/img/mods/bpm_decimals-light.webp" alt="The BPM readout of a CDJ-2000NXS2 on a 126.05 BPM track: 126.1 without the mod, 126.05 with it" width="880">
+</picture>
+</p>
+
+<p align="center"><sub>The BPM of a 126.05 BPM track on a CDJ-2000NXS2, without and with <code>bpm_decimals</code></sub></p>
+
 The digits of the readout move a little to the left to make room, which works
 as long as the first one is a 1 or not there. From 200 BPM up the readout stays
 the player's own, with one decimal.

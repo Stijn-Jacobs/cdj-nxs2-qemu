@@ -8,11 +8,14 @@ playing behaves as before: the deck jumps to the cue and plays on.
 Stock firmware 1.87 has no gate. A hot cue recalled while paused starts the
 deck, and it keeps playing after the pad is released.
 
-<img src="../../docs/img/mods/gate_cue.png" alt="Three moments of a gate: paused, pad A held, pad A let go" width="640">
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/gate_cue-dark.webp">
+<img src="../../docs/img/mods/gate_cue-light.webp" alt="Three moments of a gate: paused, pad A held, pad A let go" width="880">
+</picture>
+</p>
 
-*Paused (top); pad A held, the deck plays from hot cue A (middle); pad let
-go, the deck is back on the cue and paused there (bottom, four seconds after
-the release).*
+<p align="center"><sub>Paused (top); pad A held, the deck plays from hot cue A (middle); pad let go, the deck is back on the cue and paused there (bottom, four seconds after the release).</sub></p>
 
 | | |
 |---|---|

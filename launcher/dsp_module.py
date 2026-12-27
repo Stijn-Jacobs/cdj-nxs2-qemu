@@ -8,6 +8,8 @@ setup and start share. The stamp names what the module was built from:
   firmware   the sha256 of the player's main_unpacked.bin, the DSP program's source
              (the installed image's; the supported update's when none is installed)
   model      the player
+  recipe     a mixer module's: the model's MODEL_MIXER_DSP_RECIPE, the number of
+             its generator options; none is 0
 
 The same stamp covers m.extra.so when the build installs a supplemental pass.
 
@@ -19,7 +21,8 @@ mismatch, nor a module with no stamp: it was built before stamps existed, so by
 an older generator.
 
 A module of an older revision is the same program, only slower: start-up loads
-it and offers to build the faster one (see upgrade_due).
+it and offers to build the faster one (see upgrade_due). So is a mixer module
+of an older recipe: start-up loads it and says so, setup builds it again.
 
   python -m launcher dsp-stamp [--mixer] <folder>   write the stamp of CDJ_MODEL's module
                                            (--mixer: of its mixer DSP's)
@@ -111,12 +114,12 @@ def _built(folder):
 
 def differences(folder, stamp):
     """The stamp keys that differ between the module in `folder` and `stamp`,
-    except the revision, which only makes a module slower; None when it has no
-    stamp."""
+    except the revision and the recipe, which only make a module slower; None
+    when it has no stamp."""
     built = _built(folder)
     if built is None:
         return None
-    return [k for k in stamp if k != "revision" and built.get(k) != stamp[k]]
+    return [k for k in stamp if k not in ("revision", "recipe") and built.get(k) != stamp[k]]
 
 
 def _declined(folder):
@@ -156,8 +159,9 @@ def mixer_image(lay, m):
 
 def mixer_current(lay, m):
     """What a mixer module built now would be stamped with: the stamp of the
-    model's decks, but of the mixer DSP's program, which has to be installed."""
-    return current(lay, m, mixer_image(lay, m))
+    model's decks, but of the mixer DSP's program, which has to be installed,
+    and with the number of the model's recipe."""
+    return dict(current(lay, m, mixer_image(lay, m)), recipe=m.mixer_dsp_recipe)
 
 
 def mixer_module(lay, m):
@@ -168,6 +172,21 @@ def mixer_module(lay, m):
     if not m.mixer_dsp_gen_args or not os.path.isfile(path) or not os.path.isfile(mixer_image(lay, m)):
         return ""
     return path if differences(folder, mixer_current(lay, m)) == [] else ""
+
+
+def mixer_outdated(path, m):
+    """Whether the mixer module at `path` was built with an older recipe than the model's."""
+    built = _built(os.path.dirname(path)) or {}
+    return int(built.get("recipe", 0)) < int(m.mixer_dsp_recipe)
+
+
+def mixer_lacks(lay, m):
+    """Why mixer_module() finds none to load."""
+    if not os.path.isfile(mixer_image(lay, m)):
+        return "%s of the update is not installed" % os.path.basename(mixer_image(lay, m))
+    if os.path.isfile(os.path.join(lay.jit_cache, m.mixer_module_dir, "m.so")):
+        return "its module was built from other code or firmware"
+    return "its module is not built"
 
 
 def build_command(lay, m):

@@ -9,7 +9,8 @@ scripts/build/build_mixer_dsp_module.sh.
          (vm_snapshot.parse_steps)>, CDJ_MIXER_DSP_RUNNER=<c6747run>, and
          CDJ_MIXER_DSP_PROFILE=<folder> or C66X_JIT=<m.so> (mixer_dsp.runner_env)
 
-Ends with exit code 1 when a step failed, an MCU's program stopped or no sound
+Ends with exit code 1 when a step failed (a 'runs' step does when its deck
+does not play), an MCU's program stopped or no sound
 came out of the mixer: a profile of a silent mixer leaves the playing one to
 the interpreter.
 """

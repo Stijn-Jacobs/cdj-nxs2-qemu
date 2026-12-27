@@ -32,8 +32,6 @@ enum { S_SYNC, S_PING, S_COUNT, S_ECHO, S_OPCODE, S_ARGS, S_DATA, S_DEAD };
 #define IN_SIZE   (1 << 16)
 #define MAX_REPLY 64
 
-#define MISO_MAX 1024
-
 struct aisboot {
     aisboot_ops ops;
     void *opaque;
@@ -62,8 +60,6 @@ struct aisboot {
     uint32_t *want_crc;         /* the CRCs an image holds, in request order */
     unsigned nwant, nreq;
     int spi_half;               /* the first byte of a word after the boot, else -1 */
-    uint8_t miso[MISO_MAX];     /* the words the program has ready to shift out */
-    unsigned miso_head, miso_len;
 };
 
 aisboot *aisboot_new(const aisboot_ops *ops, void *opaque, int fd, FILE *log)
@@ -164,7 +160,6 @@ static void restart(aisboot *a)
     a->nreply = a->reply_at = 0;
     a->booted = 0;
     a->spi_half = -1;
-    a->miso_len = 0;
     free(a->data);
     a->data = NULL;
     a->crc = 0;
@@ -393,13 +388,8 @@ static uint8_t clock_byte(aisboot *a, uint8_t b)
 {
     uint8_t back = 0;
 
-    /* The core runs: the bytes are the program's SPI, in 16-bit words, and
-     * what it has loaded to shift out answers them, 0 when nothing is. */
+    /* The core runs: the bytes are the program's SPI, in 16-bit words. */
     if (a->booted && a->ops.spi) {
-        if (a->miso_len) {
-            back = a->miso[a->miso_head++ % MISO_MAX];
-            a->miso_len--;
-        }
         if (a->spi_half < 0) {
             a->spi_half = b;
         } else {
@@ -437,19 +427,24 @@ static uint8_t clock_byte(aisboot *a, uint8_t b)
     return back;
 }
 
-void aisboot_spi_reply(aisboot *a, uint16_t word)
-{
-    if (a->miso_len + 2 > MISO_MAX)
-        return;
-    a->miso[(a->miso_head + a->miso_len++) % MISO_MAX] = word >> 8;
-    a->miso[(a->miso_head + a->miso_len++) % MISO_MAX] = word;
-}
-
 void aisboot_pin(aisboot *a, unsigned pin, int level)
 {
     const uint8_t rec[3] = { 'P', pin, !!level };
 
     send_all(a, rec, sizeof(rec));
+}
+
+void aisboot_ask(aisboot *a, const uint16_t *words, unsigned n, unsigned pin,
+                 int level)
+{
+    uint8_t rec[2 + 2 * 255 + 3] = { 'F', n };
+
+    for (unsigned i = 0; i < n; i++) {
+        rec[2 + 2 * i] = words[i] >> 8;
+        rec[3 + 2 * i] = words[i];
+    }
+    memcpy(rec + 2 + 2 * n, (const uint8_t[]){ 'P', pin, !!level }, 3);
+    send_all(a, rec, 2 + 2 * n + 3);
 }
 
 static void pin(aisboot *a, int which, int level)
@@ -488,6 +483,13 @@ static size_t record(aisboot *a, const uint8_t *p, size_t len)
         send_all(a, a->out, n);
         flush_ready(a);
         return 2 + n;
+    }
+    if (p[0] == 'F') {
+        if (len < 2 || len < 2 + 2u * p[1])
+            return 0;
+        if (a->booted && a->ops.frame)
+            a->ops.frame(a->opaque, p + 2, p[1]);
+        return 2 + 2 * p[1];
     }
     a->state = S_DEAD;
     return len;

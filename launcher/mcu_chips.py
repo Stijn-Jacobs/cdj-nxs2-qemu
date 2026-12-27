@@ -95,13 +95,14 @@ class ChipError(ValueError):
 # own. A row is `<name> <image> <chip> <marks>`, the chip a name in DSP_CHIPS,
 # the marks ais=<id> (the board's chardev for the DSP's boot wire, as the
 # machine names it), hpi=<id> (the one for its host port), hpiid=<value> (what
-# that port's REVID register reads, for a board that checks it), spiwords=<n> (the words in a frame the board's SPI master
-# clocks), osc=<Hz> (its oscillator) and fs=<Hz> (its audio frame rate), the
-# last three as c6747run's options of those names. A row without ais= is a DSP the
-# board boots over its host port: it needs hpi=, and its image is -, for the
-# program is all the host's.
+# that port's REVID register reads, for a board that checks it), spiwords=<n>
+# (the words in a frame the board's SPI master clocks), aiscue=<n> (the GPIO,
+# 16 * bank + bit, whose edges ask for one), osc=<Hz> (its oscillator) and
+# fs=<Hz> (its audio frame rate), the last four as c6747run's options of those
+# names. A row without ais= is a DSP the board boots over its host port: it
+# needs hpi=, and its image is -, for the program is all the host's.
 DSP_CHIPS = ("c6747",)
-DSP_NUMBERS = ("spiwords", "osc", "fs")
+DSP_NUMBERS = ("spiwords", "aiscue", "osc", "fs")
 DSP_MARKS = ("ais", "hpi", "hpiid") + DSP_NUMBERS
 
 DspRow = namedtuple("DspRow", ("name", "image", "chip") + DSP_MARKS)

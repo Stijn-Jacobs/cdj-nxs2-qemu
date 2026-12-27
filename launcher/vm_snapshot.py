@@ -130,12 +130,14 @@ def parse_steps(text):
     screen whose light background is bright whatever it shows),
     'drawn <x0> <y0> <x1> <y1> <timeout s>' (until a waveform, of any track,
     fills that box), 'text <x0> <y0> <x1> <y1> <timeout s>' (until something is
-    written in white in that box),
+    written in white in that box), 'runs <x0> <y0> <x1> <y1> <timeout s>' (until
+    a deck's clock in that box counts, as the release check's "runs" has it),
     'click <x> <y>' (a tap on the touch screen), 'ctl <line>' (a line on the
     panel port, '<unit> <byte> <bit> <0|1>' or the bridge's '<tag> <field>:<val>:<op>')
     and 'key <qcode>'. ValueError names a step it cannot read."""
     shapes = {"wait": (float,), "lit": (int, int, float), "colour": (int, int, _rgb, float), "click": (int, int),
-              "key": (str,), "drawn": (int, int, int, int, float), "text": (int, int, int, int, float)}
+              "key": (str,), "drawn": (int, int, int, int, float), "text": (int, int, int, int, float),
+              "runs": (int, int, int, int, float)}
     steps = []
     for words in (s.split() for s in text.split(";") if s.strip()):
         if words[0] == "ctl" and len(words) > 1:
@@ -390,6 +392,8 @@ class Reach:
                     self._wait_drawn(qmp, step[1:5], step[5])
                 elif step[0] == "text":
                     self._wait_text(qmp, step[1:5], step[5])
+                elif step[0] == "runs":
+                    self._wait_runs(qmp, step[1:5], step[5])
                 elif step[0] == "ctl":
                     panel.sendall((step[1] + "\n").encode())
                 elif step[0] == "key":
@@ -415,6 +419,15 @@ class Reach:
     def _wait_text(self, qmp, box, timeout):
         self._wait_screen(qmp, lambda raw: _written(raw, box), timeout,
                           "nothing written in %d,%d-%d,%d" % tuple(box))
+
+    def _wait_runs(self, qmp, box, timeout):
+        from . import probe             # which imports this module
+        seen = set()
+
+        def counts(raw):
+            seen.add(probe.region_sig(_screen(raw), box))
+            return len(seen) >= probe.STEP_DEFAULTS["looks"]
+        self._wait_screen(qmp, counts, timeout, "the deck does not play: its clock in %d,%d-%d,%d stands still" % tuple(box))
 
     def _wait_screen(self, qmp, shows, timeout, unmet):
         """Returns once shows(screendump) is true; RuntimeError(unmet) after timeout s."""

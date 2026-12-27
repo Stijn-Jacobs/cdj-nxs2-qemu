@@ -7,10 +7,14 @@ track's own phrase analysis, the `PSSI` tag rekordbox 6 and later write into
 the `.EXT` file next to it. The waveform above the band is not touched. A track
 without phrase analysis gets no band and looks as it does with the mod off.
 
-<img src="../../docs/img/phrase.png" alt="The overview strip and the phrase band of a real track along its bottom" width="640">
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/phrase-dark.webp">
+<img src="../../docs/img/mods/phrase-light.webp" alt="The overview strip and the phrase band of a real track along its bottom" width="880">
+</picture>
+</p>
 
-*The band is the row of colour along the bottom of the overview strip: red
-intro, purple up, green chorus, orange down, purple, green, cyan outro.*
+<p align="center"><sub>The band is the row of colour along the bottom of the overview strip: red intro, purple up, green chorus, orange down, purple, green, cyan outro.</sub></p>
 
 | | |
 |---|---|

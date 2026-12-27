@@ -3,6 +3,15 @@
 WIDE tempo on USB for the CDJ-850, which offers it for CDs only. TEMPO RANGE
 then steps ±6 % → ±10 % → ±16 % → WIDE (±100 %) → ±6 % on a USB stick too.
 
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/tempo_wide-dark.webp">
+<img src="../../docs/img/mods/tempo_wide-light.webp" alt="The tempo range column of a CDJ-850 playing from USB after two presses of TEMPO RANGE: without the mod the range is back at 6 percent, with it WIDE is lit above 16, 10 and 6" width="880">
+</picture>
+</p>
+
+<p align="center"><sub>The CDJ-850's tempo ranges on a USB stick, without and with <code>tempo_wide</code></sub></p>
+
 | | |
 |---|---|
 | knobs | `CDJ_MAIN_TEMPOWIDE`, `CDJ_MAIN_TEMPOWIDEMATH1`, `CDJ_MAIN_TEMPOWIDEMATH2` |

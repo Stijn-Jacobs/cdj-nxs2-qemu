@@ -43,6 +43,7 @@ static int fake_create(pthread_t *t, const void *attr, void *(*fn)(void *), void
 #define clock_gettime fake_clock
 #define pthread_create fake_create
 #include "../../linux/standin/kinds/alsa_side.c"
+#include "../../linux/standin/kinds/alsa_queue.c"
 #include "standin_side.h"
 
 #define RATE 44100
@@ -164,7 +165,7 @@ static int run(int argc, char **argv)
                 snd_pcm_recover(tap_pcm, -EPIPE, 1);
                 snd_pcm_writei(tap_pcm, tap_chunk, SIDE_CHUNK);
             }
-            standin_side_follow(tap_pcm);
+            standin_side_follow(tap_pcm, 0);
             staged = 0;
         }
         standin_side_write(&player, block, 1, BLOCK, RATE);

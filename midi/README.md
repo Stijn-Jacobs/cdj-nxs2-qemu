@@ -1,5 +1,9 @@
 # Driving the virtual CDJs from a MIDI controller
 
+This page is for the players a controller can play: the CDJ-2000NXS2 and the
+all-in-ones (XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, XDJ-XZ, XDJ-AZ, OPUS-QUAD and
+OMNIS-DUO). The other players take the keyboard and the virtual deck only.
+
 Any MIDI controller can play the emulated decks. The bridge knows nothing about
 a particular unit: a controller is a **profile** (what the hardware sends) plus
 a **mapping** (which CDJ key each control presses), both plain JSON. The

@@ -76,7 +76,9 @@ def test_the_mixer_sections_keys_are_bits_of_the_mixer_frame():
             "beat_fx": (0x0c, 0x02), "shortcut": (0x0c, 0x04), "source": (0x0c, 0x08),
             "smooth_echo_on": (0x0c, 0x01), "ch1_cue": (0x0e, 0x08), "ch2_cue": (0x0e, 0x04),
             "ch3_cue": (0x0e, 0x02), "ch4_cue": (0x0e, 0x01), "beat_fx_on": (0x0e, 0x40),
-            "beat_fx_tap": (0x0e, 0x80), "color_fx_space": (0x0f, 0x20), "color_fx_filter": (0x0f, 0x01)}
+            "beat_fx_tap": (0x0e, 0x80), "color_fx_noise": (0x0f, 0x20), "color_fx_dub_echo": (0x0f, 0x10),
+            "color_fx_sweep": (0x0f, 0x08), "color_fx_filter": (0x0f, 0x04), "color_fx_space": (0x0f, 0x02),
+            "color_fx_crush": (0x0f, 0x01)}
     for name, (byte, mask) in keys.items():
         assert opus.resolve(name).hold_datagram() == f"m0x{byte:02x}:0x{mask:02x}:hold"
 
@@ -169,6 +171,8 @@ def test_a_mixer_lamp_is_lit_at_its_own_byte_and_dark_when_dim():
         assert [r for r in opus.MIXER_LAMP_ROLES if leds.lamp_lit(lit, r, opus.LAMPS)] == [role]
         assert not leds.lamp_lit(lamp_frame(**{"x%02x" % byte: 1}), role, opus.LAMPS)
     assert {byte for byte, _mask in opus.MIXER_LAMPS.values()} == set(range(0x08, 0x15))
+    color_fx = sorted((byte, role) for role, (byte, _mask) in opus.MIXER_LAMPS.items() if role.startswith("color_fx_"))
+    assert [role[9:] for _byte, role in color_fx] == ["space", "dub_echo", "crush", "sweep", "noise", "filter"]
 
 
 def test_each_meters_segments_are_bits_of_its_own_word():

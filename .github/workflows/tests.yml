@@ -58,8 +58,55 @@ jobs:
         run: make -C hw/dj/c6x copy-burst-test
       - name: The C6747 runner's host port and shared registers
         run: make -C hw/dj/c6x -j2 O="$RUNNER_TEMP/c6x" uhpi-test c6747-window-test
+      # One at a time: these keep time with the host's clock.
+      - name: The C6747 runner's sound link and sending thread
+        run: make -C hw/dj/c6x -k O="$RUNNER_TEMP/c6x" c6747-pcmstall-test c6747-pcmburst-test link-writer-test
       - name: SoC model register sequences
         run: make -C hw/dj/c6x -f soc.mk -j2 O="$RUNNER_TEMP/c6x-soc" test
+
+  # The runner's sockets and threads on the systems where they differ from
+  # Linux: the tests that need no C6x assembler.
+  c6747run:
+    name: C6747 runner, ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: macos-arm64, os: macos-15, shell: bash}
+          - {name: windows-x86_64, os: windows-2022, shell: "msys2 {0}"}
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: MSYS2 MINGW64 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: make mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf mingw-w64-x86_64-glib2 mingw-w64-x86_64-zlib mingw-w64-x86_64-python
+      - name: Install glib (macOS)
+        if: runner.os == 'macOS'
+        run: brew install glib pkgconf
+      - name: Build the runner
+        run: |
+          O="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || printf '%s' "$RUNNER_TEMP")/c6x"
+          echo "O=$O" >> "$GITHUB_ENV"
+          make -C hw/dj/c6x -j4 O="$O" "$O/c6747run"
+      - name: Its sound link, sending thread, host port and shared registers
+        run: |
+          make -C hw/dj/c6x -k O="$O" c6747-pcmstall-test c6747-pcmburst-test link-writer-test uhpi-test c6747-window-test
+      - name: Its links to the mixer's microcontroller
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          for t in hpiahead horizon_links aiscue; do
+            python3 "hw/dj/c6x/tests/test_c6747_$t.py" "$O" || status=1
+          done
+          exit $status
 
   mods:
     name: mod routines
@@ -90,6 +137,14 @@ jobs:
           make -j"$(nproc)" MAKEINFO=true && make install MAKEINFO=true
       - name: Each mod's .bin is its .s assembled
         run: python3 modtools/assemble.py --check
+      - name: Install glib
+        run: sudo apt-get install -y --no-install-recommends libglib2.0-dev zlib1g-dev
+      - name: Build the C66x core and the C6747 runner
+        run: make -C hw/dj/c6x -j4 O="$RUNNER_TEMP/c6x" "$RUNNER_TEMP/c6x/c6747run" "$RUNNER_TEMP/c6x/core_test" "$RUNNER_TEMP/c6x/libc66x.so"
+      - name: Their tests that assemble a DSP program
+        run: |
+          make -C hw/dj/c6x -k O="$RUNNER_TEMP/c6x" core-test jit-dpread-test c6747-spilink-test c6747-hpilink-test \
+            c6747-replay-test c6747-aisboot-test c6747-pcmlanes-test c6747-pcmquiet-test
 
   lint:
     name: shell and python syntax

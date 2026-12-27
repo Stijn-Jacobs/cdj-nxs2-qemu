@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The DJM-900NXS2 main's clock while it boots its DSPs: a word's way to the runner and back is not the main's time. The
-start-up gives up after 8 s of that clock, and the boot is 169,000 words."""
+start-up gives up after 8 s of that clock, and the boot is 169,000 words. And the frames after it, which go whole."""
 import os
 import shutil
 import subprocess
@@ -16,7 +16,26 @@ HEAD = """
 #include <string.h>
 #define NANOSECONDS_PER_SECOND 1000000000LL
 #define QEMU_CLOCK_REALTIME 0
-typedef struct { void *link; int64_t sent_ns; uint64_t words; } DjmDsp;
+typedef struct {
+    void *link, *spi;
+    int channel;
+    int64_t sent_ns;
+    uint64_t words, asked, sent;
+    unsigned frame_words, frame_at;
+    bool answered;
+    uint8_t frame_out[510], frame_in[510];
+} DjmDsp;
+static unsigned heard, wrong, frames;
+static void stw_be_p(void *p, uint16_t v) { ((uint8_t *)p)[0] = v >> 8, ((uint8_t *)p)[1] = v; }
+static unsigned lduw_be_p(const void *p) { return ((const uint8_t *)p)[0] << 8 | ((const uint8_t *)p)[1]; }
+static void am335x_mcspi_receive(void *spi, int channel, uint32_t word) { heard = word; }
+static void aisboot_chr_send_frame(void *link, const uint8_t *w, unsigned n)
+{
+    frames += n == 131;
+    for (unsigned i = 0; i < n; i++) {
+        wrong += lduw_be_p(w + 2 * i) != 0xA000 + i;
+    }
+}
 static int64_t real, own;       /* the wall clock and the main's */
 static bool ticks = true, running = true, stop_comes;
 static int64_t wait_ns;
@@ -58,7 +77,20 @@ int main(void)
     stop_comes = true;
     djm_dsp_xfer(&d, 0, 16);
     djm_dsp_wait(&d);
-    printf("%d\\n", ticks);
+    printf("%d ", ticks);
+    /* the program runs: it asks once, and the main sends two frames */
+    uint8_t words[2 * 131];
+    uint64_t boot = d.words;
+
+    for (int i = 0; i < 131; i++) {
+        stw_be_p(words + 2 * i, 0x5000 + i);
+    }
+    djm_dsp_frame(&d, words, 131);
+    for (int i = 0; i < 262; i++) {
+        djm_dsp_xfer(&d, 0xA000 + i % 131, 16);
+        wrong += heard != (i < 131 ? 0x5000 + i : 0);
+    }
+    printf("%u %u %d\\n", frames, wrong, (int)(d.words - boot));
     return 0;
 }
 """
@@ -70,10 +102,12 @@ def test_the_link_does_not_age_the_main(tmp_path):
         src = f.read()
     hold = next(line for line in src.splitlines() if line.startswith("#define DSP_HOLD_NS"))
     body = src[src.index("static void djm_clock_go"):src.index("static DjmLine *djm_line(")]
-    (tmp_path / "clock.c").write_text(HEAD + hold + "\n" + body + MAIN)
+    frame = src[src.index("static void djm_dsp_frame("):src.index("static void djm_panel_xfer(")]
+    (tmp_path / "clock.c").write_text(HEAD + hold + "\n" + body + frame + MAIN)
     subprocess.run([CC, "-w", "-o", str(tmp_path / "clock"), str(tmp_path / "clock.c")], check=True)
     out = subprocess.run([str(tmp_path / "clock")], check=True, capture_output=True, text=True, timeout=60).stdout
-    boot_ms, unanswered_ms, ticks = map(int, out.split())
+    boot_ms, unanswered_ms, ticks, frames, wrong, singles = map(int, out.split())
     assert boot_ms == 169           # its own work and nothing of the 22 s on the link
     assert 2900 < unanswered_ms < 3100      # without a runner the clock goes on after 2 s
     assert ticks == 0               # a stopped machine's clock stays stopped
+    assert (frames, wrong, singles) == (2, 0, 0)    # whole both ways, and the dsp's words are for one frame only

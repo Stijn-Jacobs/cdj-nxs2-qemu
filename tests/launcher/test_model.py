@@ -55,6 +55,8 @@ def test_every_profile_names_its_images_and_decodes_the_sparse_section():
     # unless the profile names an image of its own.
     for mid in model.list_models():
         m = model.load(mid)
+        if m.drawn_only:
+            continue
         if m.is_linux:
             boot = "initramfs.cpio"
         else:
@@ -68,6 +70,8 @@ def test_every_profile_names_a_known_family():
     # The families docs/platforms.md describes, one section each; the
     # CDJ-1500X's RK3566 is in the RK3399 players' section.
     for mid in model.list_models():
+        if model.load(mid).drawn_only:
+            continue
         assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "SH7269", "MCF5249", "RK3399", "RK3566", "i.MX6", "AM335x", "66AK2G"), mid
 
 

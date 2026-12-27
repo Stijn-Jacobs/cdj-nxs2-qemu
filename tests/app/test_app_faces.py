@@ -1075,7 +1075,7 @@ def test_a_sound_color_fx_key_stays_lit_until_pressed_again_or_another_takes_ove
         view.up((0, 0))
 
     press("color_fx_filter 1")
-    assert view.sent == ["az1 m0x15:0x01:hold", "az1 m0x15:0x01:rel"]
+    assert view.sent == ["az1 m0x15:0x04:hold", "az1 m0x15:0x04:rel"]
     assert view.lit == {"color_fx_filter 1"}
     press("color_fx_space 1")
     assert view.lit == {"color_fx_space 1"}
@@ -1368,6 +1368,16 @@ def test_the_jog_ring_goes_dark_while_the_deck_turns_its_display_off(az_app):
     assert ring in view.layers
 
 
+def test_the_jog_ring_is_red_while_the_deck_is_on_air(az_app):
+    view = az_app.decks[0]
+    ring = next(c.name for c in view.jog_rings if c.deck == 2)
+    view.link._feed("az2 state pnl " + bytes(0x38).hex())
+    for sent, levels in (("1", (2, 0)), ("2", (0, 2)), ("0", (0, 0)), ("2", (0, 2))):
+        view.link._feed("az2 joglit " + sent)
+        view.tick(time.monotonic())
+        assert view.jog_ring_lit[ring] == levels
+
+
 def test_a_pad_goes_dark_again_when_the_frame_clears_its_colour(az_app):
     from players.xdjaz import actions as xdjaz_actions
 
@@ -1386,8 +1396,8 @@ def test_a_pad_goes_dark_again_when_the_frame_clears_its_colour(az_app):
 def test_the_master_and_quantize_status_leds_light_from_the_lamp_frame(az_app):
     view = az_app.decks[0]
     frame = bytearray(0x38)
-    frame[0x00] = 0x20          # master is (0x00, 0x30), lit
-    frame[0x02] = 0x08          # quantize is (0x02, 0x0C), lit
+    frame[0x00] = 0x20          # master is (0x00, 0x20)
+    frame[0x02] = 0x08          # quantize is (0x02, 0x08)
     view.link._feed("az1 state pnl " + bytes(frame).hex())
     view.tick(time.monotonic())
     assert {"master 1", "quantize 1"} <= view.lit
@@ -1872,10 +1882,11 @@ def test_a_tinted_console_is_dyed_and_keeps_its_black_and_its_colours():
 
 
 def test_a_rule_can_be_a_circle_or_an_arc_in_degrees_from_the_top():
-    points, width = FACE._rule({"circle": [10, 20, 5], "width": 0.5})
+    points, width, _ = FACE._rule({"circle": [10, 20, 5], "width": 0.5})
     assert points[0] == pytest.approx((30, 45)) and points[-1] == pytest.approx(points[0])
     assert width == 0.5 * FACE.UNITS_PER_MM
-    points, _ = FACE._rule({"arc": [10, 20, 5, 90, 180], "width": 0.5})
+    points, _, ink = FACE._rule({"arc": [10, 20, 5, 90, 180], "width": 0.5, "ink": [1, 2, 3]})
+    assert ink == (1, 2, 3)
     assert points[0] == pytest.approx((45, 60)) and points[-1] == pytest.approx((30, 75))
 
 
@@ -1908,6 +1919,68 @@ def test_a_finger_on_the_touch_strip_goes_where_the_mouse_does_until_it_is_let_g
         a.close()
 
 
+@pytest.mark.parametrize("name", ["deck_select 1", "deck_select_3_4 1", "deck_select 2", "deck_select_3_4 2"])
+def test_a_deck_key_not_chosen_is_drawn_dim_in_its_own_colour(name):
+    from console_art import ConsoleArt
+
+    face = FACE.load("xdjaz")
+    art = ConsoleArt(1.0, face, {c.name: "live" for c in face.controls})
+    lit, dim = (max(art.key_sprite(art.keys[name], on, False, "live")[0].convert("RGB").getdata(), key=sum)
+                for on in (True, False))
+    assert sum(lit) > 1.3 * sum(dim) > 100
+
+
+def test_a_finger_on_the_x_pad_goes_from_left_to_right(tmp_path, monkeypatch):
+    a = make_console("xdjaz", tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        x0, y0, x1, y1 = control(view, "x_pad 1").at
+        y = (y0 + y1) / 2 * view.scale
+        view.down(((x0 + 1) * view.scale, y))
+        view.drag(((x1 + 20) * view.scale, y))
+        view.up((x1 * view.scale, y))
+        first, *rest = view.sent
+        assert int(first.split(":")[1]) < 4
+        assert rest == ["az1 " + d for d in ("m0x1c:0x01:hold", "m0x1d:127:w8", "m0x1c:0x01:rel")]
+    finally:
+        a.close()
+
+
+@pytest.mark.parametrize("model, tag", [("xdjaz", "az"), ("xdjxz", "xz")])
+def test_a_meter_shows_the_mixer_mcus_segments(model, tag, tmp_path, monkeypatch):
+    a = make_console(model, tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        bars = view.player.METER_LAMPS
+        shown = [m.level for m in view.face.meters]
+        assert sorted(shown) == sorted(bars)
+        block = bytearray(0x38)
+        for at, bit in bars["ch1"][:3] + bars["ch1"][-1:]:
+            block[at] |= bit
+        page = view.link.state(tag + "mix")
+        page.pnl, page.seen = bytes(block), time.monotonic()
+        view._meters()
+        assert view.meter_seg[shown.index("ch1")] == (0, 1, 2, 10)
+        assert not any(view.meter_seg.get(i) for i, role in enumerate(shown) if role != "ch1")
+    finally:
+        a.close()
+
+
+def test_the_xdjazs_meters_show_the_simple_mixs_levels_while_its_mixer_mcu_sends_none(tmp_path, monkeypatch):
+    a = make_console("xdjaz", tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        shown = [m.level for m in view.face.meters]
+        for deck, levels in ((1, (1.0, 1.0)), (3, (0.0, 1.0))):
+            state = view.link.state("az%d" % deck)
+            state.vu, state.vu_seen = levels, time.monotonic()
+        view._meters()
+        lit = {role for i, role in enumerate(shown) if view.meter_seg.get(i)}
+        assert lit == {"ch1", "master_r"}
+    finally:
+        a.close()
+
+
 def test_a_backlit_legend_and_a_pads_whole_face_light():
     from console_art import ConsoleArt
 
@@ -1926,12 +1999,27 @@ def test_a_backlit_legend_and_a_pads_whole_face_light():
 # What is printed round each rotary selector, by its stops from the first.
 _EFFECTS = "DELAY,ECHO,PING PONG,SPIRAL,REVERB,TRANS,FILTER,FLANGER,PHASER,PITCH,SLIP ROLL,ROLL,VINYL BRAKE,HELIX"
 _RX_EFFECTS = "DELAY,ECHO,SPIRAL,REVERB,TRANS,FLANGER,PITCH,ROLL"
+_V10_SELECTORS = [None] * 6 + ["MIC,1,2,3,4,5,6,MASTER",
+                               "DELAY,ECHO,PING PONG,SPIRAL,HELIX,REVERB,SHIMMER,FLANGER,PHASER,FILTER,TRANS,ROLL,PITCH,VINYL BRAKE"]
 SELECTOR_STOPS = {
     "xdjaz": ["DELAY,ECHO,PING PONG,SPIRAL,HELIX,REVERB,FLANGER,PHASER,FILTER,TRIPLET FILTER,TRANS,ROLL,TRIPLET ROLL,MOBIUS"],
     "xdjxz": [_EFFECTS, "A,B,MIC 1,MIC 2,MIC 1/2,AUX,3,1,2,4,MASTER"],
     "xdjrx": [_RX_EFFECTS, "1,2,MIC,CF.1,CF.2,MASTER"],
     "xdjrx2": [_RX_EFFECTS, "B,A,MIC,AUX,1,2,MASTER"],
     "xdjrx3": [_EFFECTS, "A,B,MIC,AUX,1,2,MASTER"],
+    "djm750mk2": [f"{usb},LINE,PHONO,RETURN" for usb in ("3/C", "1/A", "2/B", "4/D")]
+    + ["DELAY,ECHO,PING PONG,SPIRAL,REVERB,TRANS,FLANGER,PITCH,ROLL,VINYL BRAKE,HELIX", "B,A,MIC,1,2,3,4,MASTER"],
+    "djm850": ["DELAY,ECHO,UP ECHO,SPIRAL,REVERB,TRANS,FILTER,FLANGER,PHASER,ROBOT,SLIP ROLL,ROLL,REV ROLL,SND/RTN",
+               "1,2,3,4,MIC,CF.A,CF.B,MASTER"],
+    "djm450": ["DELAY,ECHO,SPIRAL,REVERB,TRANS,FLANGER,PITCH,ROLL", "B,A,MIC,AUX,1,2,MASTER"],
+    "djma9": ["bluetooth,A,B,DIGITAL,LINE,PHONO,RETURN,USB"] * 4 + [None,
+              "DELAY,ECHO,PING PONG,SPIRAL,HELIX,REVERB,FLANGER,PHASER,FILTER,TRIPLET FILTER,TRANS,ROLL,TRIPLET ROLL,MOBIUS"],
+    "djms11": [None] * 2,
+    "djms9": [None] * 2,
+    "djmv10": _V10_SELECTORS, "djmv10lf": _V10_SELECTORS, "djmv5": ["MIC,1,2,3,MASTER"],
+    "djm900nxs": [None] * 4 + [
+        "DELAY,ECHO,SPIRAL,REVERB,TRANS,FILTER,FLANGER,PHASER,ROBOT,MELODIC,SLIP  ROLL,ROLL,REV ROLL,MIDI LFO",
+        "1,2,3,4,MIC,CF.A,CF.B,MASTER"],
     "djm900nxs2": ["A,B,DIGITAL,LINE,PHONO,RETURN"] * 4 + [_EFFECTS, "B,A,MIC,1,2,3,4,MASTER"],
 }
 
@@ -1945,11 +2033,13 @@ def test_a_selector_points_at_the_name_of_each_of_its_stops():
     for model in FACE.consoles():
         face = FACE.load(model)
         for c in (*face.controls, *face.parts):
-            if c.kind == "selector":
+            if c.kind == "ringed" or c.kind.endswith("selector"):
                 found.setdefault(model, []).append((face, c))
     assert {model: len(knobs) for model, knobs in found.items()} == {m: len(s) for m, s in SELECTOR_STOPS.items()}
     for model, knobs in found.items():
         for (face, c), names in zip(knobs, SELECTOR_STOPS[model]):
+            if names is None:           # its names are printed twice, in parts of two sizes, or beside a symbol or a line
+                continue
             names = names.split(",")
             cx, cy, r = c.at
             assert c.positions == len(names), model

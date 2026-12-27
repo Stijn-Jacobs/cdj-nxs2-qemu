@@ -129,6 +129,20 @@ def test_the_mixers_lamps_are_read_from_the_page_the_stand_in_publishes():
     assert max(p["off"] for p in xz.MIXER["layout"].values()) < int(mix["size"])
 
 
+def test_the_meters_are_six_big_endian_words_at_the_start_of_the_lamp_block():
+    seen = [bit for bars in xz.METER_LAMPS.values() for bit in bars]
+    assert len(seen) == len(set(seen)) == 66 and {at for at, _mask in seen} == set(range(12))
+    # Channel 2's lowest and top segment, bits 0 and 10 of the second word.
+    assert xz.METER_LAMPS["ch2"][0] == (3, 0x01) and xz.METER_LAMPS["ch2"][-1] == (2, 0x04)
+    assert not set(seen) & {tuple(at) for at in xz.MIXER["lamp_layout"].values()}
+
+
+def test_each_row_of_the_x_pad_sends_its_finger_and_place():
+    upper, lower = xz.resolve("x_pad_upper"), xz.resolve("x_pad_lower")
+    assert (upper.at(1), upper.hold_datagram()) == ("x0x55:255:w8", "x0x54:0x01:hold")
+    assert (lower.at(0), lower.release_datagram()) == ("x0x57:0:w8", "x0x56:0x01:rel")
+
+
 def test_a_switch_stop_sends_the_reading_the_mixer_firmware_gives_it():
     # MIXER.bin reads the input selectors USB / LINE / PHONO as 1 / 0 / 2 and
     # MIC 1 OFF / ON as 1 / 0, so a stop is not its position on the face.

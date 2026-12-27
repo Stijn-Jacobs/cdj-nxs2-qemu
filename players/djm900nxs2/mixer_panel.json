@@ -8,7 +8,7 @@
   },
   "frames": [
     {"about": "Panel SPI, one exchange per falling edge of the request line.", "endpoint": "panel", "size": 96, "send": "clocked", "fill": [{"op": "copy", "at": 0, "from": 0, "len": 94}, {"op": "delta", "at": 78, "from": 78}, {"op": "literal", "at": 0, "hex": "0155"}, {"op": "checksum", "algo": "sum16_not", "over": [0, 94], "at": 94, "size": 2, "order": "little"}]},
-    {"about": "Fader board, a serial line at 1.5 Mbaud. The main reads two more bytes it is not known to use.", "endpoint": "faders", "size": 13, "send": {"every": 0.01, "refresh": 0.1}, "fill": [{"op": "copy", "at": 0, "from": 96, "len": 10}, {"op": "checksum", "algo": "sum8_carry_not", "over": [0, 12], "at": 12, "size": 1}]}
+    {"about": "Fader board, a serial line at 1.5 Mbaud. The main reads two more bytes it is not known to use.", "endpoint": "faders", "size": 13, "send": {"every": 0.0025}, "fill": [{"op": "copy", "at": 0, "from": 96, "len": 10}, {"op": "checksum", "algo": "sum8_carry_not", "over": [0, 12], "at": 12, "size": 1}]}
   ],
   "lamps": {
     "endpoint": "panel",

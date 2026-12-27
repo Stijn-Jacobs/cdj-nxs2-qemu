@@ -191,13 +191,13 @@ MAIN_ALL = ["wave3data", "wave3detail", "wave3ovdata", "wave3ovfetch", "phrasefe
 # its image, bigger.
 PINNED = [
     ("main_unpacked.bin", patch_main, MAIN_ALL,
-     "3e3eb1c3c53e7c93d97aab4a85d644c4d700f1f56c5da480758b10a6f468e725"),
+     "e1c2ba4cd0d47e21b184815da663c2c2a69976d889948850c5a0f81f7f979bad"),
     ("main_unpacked.bin", patch_main, ["osc", "oscbeat"],
-     "0cb23b7d11663e8ae17739949caf2d2bdb9f9e1a7d1f44169c76a7e03f4e5e30"),
+     "08f4430d8b06fad5c231eaed06f8af28163f152a8874737dc2666aad13f57854"),
     ("main_unpacked.bin", patch_main, ["gatecue", "gatecuepress"],
-     "b3c0f9251dab4519621b5cf4ecaa2c2ce768358c79ccf44a4f8c77a2cd9254bd"),
+     "090ef17c2a62cb43210883e43b36556cc77e881eca1239ee64b6ea6b9b125415"),
     ("main_unpacked.bin", patch_main, ["beatjumplong"],
-     "c44fe3b05df50cdbacbaebc7778adbe624609e0d29cfbddd1fc2ee12359fed63"),
+     "39b251e629e14527fdba5aab94fa891517c6b28402c286d457fd4109ed2b304f"),
     ("gui_unpacked.bin", patch_gui, ["wave3", "wave3ov", "phrase"],
      "babf09c01d59fd88cea06873575688f426c1be2fd07fab0b152d90bde8fa3dad"),
     ("gui_unpacked.bin", patch_gui, ["wave3"],

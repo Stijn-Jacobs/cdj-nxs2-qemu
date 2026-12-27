@@ -106,3 +106,20 @@ def test_the_app_hears_the_mains_lamp_frames_and_nothing_before_one(link):
     panel.close()
     relay.step(1)
     assert relay.lamps is None          # a mixer that stopped is not repeated
+
+
+def test_a_player_without_a_known_lamp_frame_takes_the_controls_and_shows_no_lamps():
+    ports = free_port(), free_port()
+    relay = mixer_relay.Relay("djm750mk2", "mx1", *ports)
+    app, panel = (socket.create_connection(("127.0.0.1", p), timeout=5) for p in ports)
+    while not (relay.apps and relay.panels):
+        relay.step(1)
+    start = frame(panel, len(relay.controls))
+    panel.sendall(bytes(200))
+    app.sendall(b"mx1 p0x18:0x3ff:w10\n")
+    while relay.controls == start:
+        relay.step(1)
+    assert frame(panel, len(start))[24:26] == b"\xff\x03" and relay.lamps is None
+    for s in (app, panel, *relay.apps, *relay.panels, *(k.fileobj for k in list(relay.sel.get_map().values()))):
+        s.close()
+    relay.sel.close()

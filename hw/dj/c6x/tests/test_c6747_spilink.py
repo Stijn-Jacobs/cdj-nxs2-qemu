@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Boot tests/c6747_spilink.s in c6747run with -spilink and -spiready, be its
 SPI master the way MIXER_CONT is (a 130-word frame per ready edge: 0x5853,
-0x0000, then a 128-word block), and check the ready edges and every reply."""
+0x0000, then a 128-word block), and check the ready edges and every reply:
+once with the core sending them, once with -spithread. A run ends when its
+master hangs up, and with -spithread on SIGINT with the link open too."""
+import os
+import signal
 import socket
 import struct
 import subprocess
@@ -53,6 +57,10 @@ def recv_exact(s, n):
 
 
 def main():
+    return play([]) or play(['-spithread']) or (os.name != 'nt' and play(['-spithread'], interrupt=True))
+
+
+def play(options, interrupt=False):
     out_dir, tic6x = Path(sys.argv[1]), sys.argv[2]
     core = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory(prefix='cdj-spilink-') as directory:
@@ -64,7 +72,7 @@ def main():
         (d / 'p.ais').write_bytes(ais((d / 'p.bin').read_bytes()))
         link_port, ready_port = free_port(), free_port()
         runner = subprocess.Popen([str(out_dir / 'c6747run'), '-c', '4000000000', '-spilink', str(link_port),
-                                   '-spiready', str(ready_port), str(d / 'p.ais')],
+                                   '-spiready', str(ready_port), *options, str(d / 'p.ais')],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         link, ready = connect(link_port), connect(ready_port)
         failures, sent = [], []
@@ -82,16 +90,22 @@ def main():
                 frame = [0x5853, 0x0000] + [(k << 8 | i) & 0xFFFF for i in range(128)]
                 link.sendall(struct.pack('>130H', *frame))
                 sent.append(frame)
+        if interrupt:
+            runner.send_signal(signal.SIGINT)
+            out = runner.communicate(timeout=10)[0]
         link.close()
         ready.close()
-        out = runner.communicate(timeout=60)[0]
-    if 'the SPI master hung up' not in out:
-        failures.append('runner did not end on the hang-up:\n' + out)
+        if not interrupt:
+            out = runner.communicate(timeout=60)[0]
+    if runner.returncode or 'stop: ' not in out or ('the SPI master hung up' in out) == interrupt:
+        failures.append('runner did not end as asked, exit code %s:\n%s' % (runner.returncode, out))
     for f in failures:
         print('FAIL', f)
     if failures:
         return 1
-    print('PASS: %d frames of 130 words, replies and ready edges as sent' % FRAMES)
+    print('PASS: %d frames of 130 words, replies and ready edges as sent%s'
+          % (FRAMES, (' with ' + ' '.join(options) if options else '')
+             + (', ended by SIGINT' if interrupt else '')))
     return 0
 
 

@@ -49,6 +49,19 @@ def stop(_signum, _frame):
     running = False
 
 
+def fixed_host(mac):
+    """The last byte of the address a deck or the mixer always gets, else None
+    (counted on from .20). Deck N (MAC 02:00:00:00:00:0N) has .9+N, so that one
+    restored from a saved point keeps the address another server gave it, and
+    the DJM-900NXS2 (...:21) .33, its device number. Each start on the segment
+    runs a server of its own, and both answer every client: they must agree."""
+    if mac[:5] != b'\x02\x00\x00\x00\x00':
+        return None
+    if mac[5] == 33:
+        return 33
+    return 9 + mac[5] if 1 <= mac[5] <= 9 else None
+
+
 def parse_dhcp(frame):
     """Return (xid, client_mac, msg_type, requested_ip) or None.
 
@@ -177,16 +190,12 @@ def main(argv):
     # deck and useless for two, which is the whole point of a shared segment.
     leases = {}
 
-    # Deck N (MAC 02:00:00:00:00:0N) always gets .9+N, so a deck restored from a
-    # saved point keeps the address another server instance gave it; anything
-    # else counts on from .20.
     next_host = [20]
 
     def lease_for(mac):
         if mac not in leases:
-            if mac[:5] == b'\x02\x00\x00\x00\x00' and 1 <= mac[5] <= 9:
-                host = 9 + mac[5]
-            else:
+            host = fixed_host(mac)
+            if host is None:
                 host = next_host[0]
                 next_host[0] += 1
             leases[mac] = socket.inet_aton('%s.%d' % (net, host))

@@ -72,9 +72,8 @@ class Mcu(threading.Thread):
 
 
 class Player:
-    def __init__(self, runner, row):
-        self.p = subprocess.Popen([runner], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                  text=True)
+    def __init__(self, runner, row, log=subprocess.DEVNULL):
+        self.p = subprocess.Popen([runner], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True)
         self.sent = 0
         self.say("row %s" % row)
         self.say("open 0")
@@ -384,11 +383,11 @@ def test_a_frame_whose_crc_is_wrong_goes_out_as_it_is(send):
     assert send(deck_frame(2, 2, sealed=False)) == deck_frame(2, 2, sealed=False)
 
 
-def link_to(runner, args):
+def link_to(runner, args, log=subprocess.DEVNULL):
     near, path = port()
     mcu = Mcu(near)
     mcu.start()
-    return Player(runner, "subucom /dev/link framelink unit=0 size=0x80 crc=0x60 %s mcu=%s" % (args, path)), mcu
+    return Player(runner, "subucom /dev/link framelink unit=0 size=0x80 crc=0x60 %s mcu=%s" % (args, path), log), mcu
 
 
 def seal_at(frame, at):
@@ -456,14 +455,44 @@ def test_a_piece_the_player_repeats_is_queued_once_and_repeated(runner):
     assert all(f[0x72:0x74] == crc_x25(swapped(f[:0x70])).to_bytes(2, "little") for f in frames)
 
 
+def test_two_loads_sent_while_the_mcu_stands_still_reach_it_whole(runner):
+    """A track is about 370 pieces on the XDJ-AZ, each sent once."""
+    player, mcu = link_to(runner, "queue=0x70:0x4c+0x24")
+    mcu.running.clear()
+    for n in range(1, 741):
+        player.say(piece_frame(n % 250, n))
+    player.read()
+    mcu.running.set()
+    end = time.time() + 20
+    while sum(bool(f[0x4C]) for f in list(mcu.frames)) < 740 and time.time() < end:
+        time.sleep(0.05)
+    player.p.kill()
+    assert [int.from_bytes(f[0x4E:0x50], "little") for f in mcu.frames if f[0x4C]] == list(range(1, 741))
+
+
+def test_the_log_says_once_that_pieces_are_lost(runner, tmp_path):
+    with open(tmp_path / "log", "w") as log:
+        player, mcu = link_to(runner, "queue=0x70:0x4c+0x24", log)
+        mcu.running.clear()
+        for n in range(1, 1001):
+            player.say(piece_frame(n % 250, n))
+        player.read()
+        assert "lost" not in (tmp_path / "log").read_text()
+        for n in range(1001, 1101):
+            player.say(piece_frame(n % 250, n))
+        player.read()
+        player.p.kill()
+    assert (tmp_path / "log").read_text().count("the oldest are lost") == 1
+
+
 def test_pieces_for_a_stopped_mcu_do_not_hold_the_player(runner):
     player, mcu = link_to(runner, "queue=0x70:0x4c+0x24")
     mcu.running.clear()
     start = time.time()
-    for n in range(600):
+    for n in range(1500):
         player.say(piece_frame(n % 250, 300 + n))
     player.read()
-    assert time.time() - start < 1.5
+    assert time.time() - start < 4
     player.p.kill()
 
 

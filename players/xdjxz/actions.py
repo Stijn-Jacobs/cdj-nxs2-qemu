@@ -32,7 +32,7 @@ import json
 import os
 
 from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, UNBOUND, Action, FrameByte, FrameEncoder,
-                         FrameField, FrameJog, FrameKey, FrameSlider, frame_bits, resolver)
+                         FrameField, FrameJog, FrameKey, FrameSlider, FrameStrip, frame_bits, resolver)
 
 KEYS = TWO_DECK_KEYS
 
@@ -132,7 +132,9 @@ def mixer_actions(spec):
     of its stops in printed order when they are not 0, 1, 2 (a selector the
     MCU is sent as a code has one value per position, the code of each); a
     level takes the whole byte as a drawn control's share of its travel, an
-    encoder a 16-bit counter, little-endian, or big-endian for "encoder_be"."""
+    encoder a 16-bit counter, little-endian, or big-endian for "encoder_be". A
+    strip of the X-PAD has its place, 0 to 255, at "off" and bit "mask" of the
+    byte at "touch" set while a finger is on it."""
     letter, layout = spec["frame"], spec["layout"]
     actions = {}
     for name, kind in spec["controls"].items():
@@ -145,6 +147,9 @@ def mixer_actions(spec):
             actions[name] = FrameKey(name, field, place["mask"], status)
         elif kind.startswith("encoder"):
             actions[name] = FrameEncoder(name, field, status, big_endian=kind == "encoder_be")
+        elif kind == "strip":
+            touch = f"{letter}0x{place['touch']:02x}", place["mask"]
+            actions[name] = FrameStrip(name, field, touch, status, full=0xFF)
         elif kind.startswith("switch"):
             hi, lo = place["bits"]
             actions[name] = FrameField(name, field, status, hi, lo, int(kind[6:]), place.get("values"))
@@ -238,6 +243,11 @@ def pad_lit(frame, off):
 MIXER_LAMP_ROLES = tuple(MIXER["lamps"])
 MIXER_LAMP_PAGE = MIXER["lamp_page"]
 LAMPS.update({role: tuple(at) for role, at in MIXER["lamp_layout"].items()})
+
+# The level meters open that block: a big-endian 16-bit word each, in the order
+# of mixer_fields.json's meters, bits 0 to 10 the segments from the bottom up.
+METER_LAMPS = {role: tuple((2 * i + 1 - bit // 8, 1 << bit % 8) for bit in range(11))
+               for i, role in enumerate(MIXER["meters"])}
 
 
 resolve = resolver("XDJ-XZ", ACTIONS)

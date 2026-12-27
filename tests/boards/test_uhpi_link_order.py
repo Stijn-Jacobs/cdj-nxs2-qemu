@@ -53,6 +53,9 @@ enum { QEMU_CLOCK_REALTIME };
 static bool bql_locked(void) { return true; }
 static void bql_lock(void) {}
 static void bql_unlock(void) {}
+enum { RUN_STATE_RUNNING, RUN_STATE_SHUTDOWN };
+static int run_state;
+static bool runstate_check(int state) { return run_state == state; }
 static int64_t now;
 static int64_t qemu_clock_get_ms(int c) { return now; }
 static QEMUBH bh;
@@ -80,11 +83,12 @@ static void qemu_cond_timedwait(QemuCond *c, QemuMutex *m, int ms) { now += ms; 
 CHECKS = r"""
 static UhpiLink *s;
 static unsigned at_wait;
+static bool silent;
 
 /* The runner: answers a read only from what has reached it. */
 static void answer(void)
 {
-    if (nwire && !at_wait) {
+    if (nwire && !at_wait && !silent) {
         const uint8_t r[] = { 'R', 0, 0x22, 0x11, 'R', 0, 0x44, 0x33 };
         at_wait = nwire;
         link_receive(s, r, sizeof(r));
@@ -170,6 +174,17 @@ int main(void)
         fresh(be, false);
         uhpi_write(s, 0, 0x00030003, 4);
         assert(sends == 1 && last_send == 8 && wire[1] == 3 && wire[5] == 3);
+        /* a DSP that is gone is waited for, but not while QEMU ends */
+        silent = true;
+        for (int ending = 0; ending < 2; ending++) {
+            fresh(be, false);
+            run_state = ending ? RUN_STATE_SHUTDOWN : RUN_STATE_RUNNING;
+            now = 0;
+            assert(uhpi_read(s, 0x14, 4) == 0xffffffff);
+            assert(now == (ending ? 0 : HPI_READ_WAIT_MS));
+        }
+        silent = false;
+        run_state = RUN_STATE_RUNNING;
     }
     return 0;
 }

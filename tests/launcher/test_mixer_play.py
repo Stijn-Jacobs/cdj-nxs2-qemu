@@ -145,12 +145,12 @@ def test_setup_builds_the_mixers_module_unless_told_to_skip(skip, build, why, tm
     assert ("skipped (%s)" % why if why else "installed ~/c14gen/curated-xdjxz-mixer/m.so") in out
 
 
-def test_setup_builds_the_emulator_of_the_mixers_mcu_when_it_runs(monkeypatch):
+def test_setup_builds_the_emulator_of_the_mixers_mcu_unless_it_is_turned_off(monkeypatch):
     s = setup.Setup(setup.parse_args(["--yes"]))
     s.model = model.load("xdjxz")
-    monkeypatch.delenv("CDJ_MIXER_DSP", raising=False)
+    monkeypatch.setenv("CDJ_MIXER_DSP", "0")
     assert s.build_phases() == ["vm", "linux"]
-    monkeypatch.setenv("CDJ_MIXER_DSP", "1")
+    monkeypatch.delenv("CDJ_MIXER_DSP")
     assert s.build_phases() == ["vm", "linux", "display"]
 
 

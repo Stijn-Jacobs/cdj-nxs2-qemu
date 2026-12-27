@@ -899,15 +899,15 @@ class ConsoleView:
 
     def _jog_ring(self):
         """A screen jog's ring light, at the levels the player sends in its
-        JOG_RING byte; without one lit white while the deck is up, and dark
-        while a deck that says when it lights its display has it off, which
-        is how the end-of-track warning flashes it."""
+        JOG_RING byte; without one lit white while the deck is up, or as a
+        deck that sends its jog's light has it: red while it is on air, and
+        dark now and then as the end of the track warning."""
         for c in self.jog_rings:
             st = self.link.state(f"{self.tag}{c.deck}")
             if self.jog_ring_byte is not None:
                 lit = st.ring(self.jog_ring_byte)
             else:
-                lit = (2, 0) if st.live and st.jog_lit is not False else (0, 0)
+                lit = {0: (0, 0), 2: (0, 2)}.get(st.jog_lit, (2, 0)) if st.live else (0, 0)
             if lit == self.jog_ring_lit.get(c.name):
                 continue
             self.jog_ring_lit[c.name] = lit
@@ -1048,15 +1048,21 @@ class ConsoleView:
     def _meters(self):
         """The level meters: each follows its `level` role, of its deck's state,
         lit in segments from the bottom, or of the player's METER_LAMPS, a lamp
-        for each segment; the body holds the dark bar beneath."""
+        for each segment; the body holds the dark bar beneath. While nobody sends
+        those lamps a role of its METER_LEVELS shows the level sent for it."""
         bars = getattr(self.player, "METER_LAMPS", {})
+        levels = getattr(self.player, "METER_LEVELS", {})
+        page = self.link.state(f"{self.tag}{self.player.MIXER_LAMP_PAGE}") if bars else None
         for i, m in enumerate(self.face.meters):
             if not m.level:
                 continue
-            if m.level in bars:
-                st = self.link.state(f"{self.tag}{self.player.MIXER_LAMP_PAGE}")
+            if m.level in bars and (page.live or m.level not in levels):
                 segs = dict(enumerate(bars[m.level]))
-                lit = tuple(n for n in segs if st.lamp(n, segs))
+                lit = tuple(n for n in segs if page.lamp(n, segs))
+            elif m.level in bars:
+                deck, side = levels[m.level]
+                share = self.link.state(f"{self.tag}{deck}").meter(side)
+                lit = tuple(range(round(max(0.0, min(1.0, share)) * m.segments)))
             else:
                 share = self.link.state(f"{self.tag}{m.deck}").meter(m.level, self.player_meters)
                 lit = tuple(range(round(max(0.0, min(1.0, share)) * m.segments)))

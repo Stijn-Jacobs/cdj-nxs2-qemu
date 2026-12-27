@@ -69,8 +69,8 @@ class DeckState:
         self.jog = None
         self.jog_patches = []
         self.jog_parts = None
-        # Whether the deck lights its on-jog display and its playback position
-        # in milliseconds, for a player whose deck MCU draws that display
+        # The light of the deck's jog (0 dark, 1 lit, 2 red) and its playback
+        # position in milliseconds, for a player whose deck MCU draws that display
         # (`<tag> joglit`, `<tag> jogpos`); None from any other player.
         self.jog_lit = None
         self.jog_pos = None
@@ -232,7 +232,7 @@ class RelayLink:
             self.moved.append((tag, payload))
             return
         if word == "joglit":
-            self.state(tag).jog_lit = payload == "1"
+            self.state(tag).jog_lit = int(payload) if payload.isdigit() else None
             return
         if word == "jogpos":
             try:

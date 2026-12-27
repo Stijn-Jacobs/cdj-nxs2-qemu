@@ -1,4 +1,4 @@
-# CDJ-400
+# The CDJ-400 board
 
 Pioneer CDJ-400 (v1.33, `CDJ400.HEX`) emulation on `qemu-system-m68k`
 (`-M cdj400`). `scripts/dev/ghidra/cdj400-annotations.json`

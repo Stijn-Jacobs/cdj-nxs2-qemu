@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The C6x loop buffer's reload (SPMASKR) and UNPKHU2.
+"""The C6x loop buffer's reload (SPMASKR), UNPKHU2 and the ends of compiled loops.
 
 The expected numbers are TI's: SPRUFE8 7.9.6 (the reload rules), example 7-11
 with the cycles of figure 7-8, table 7-4 (SPLOOPD's bias), and SPRUGH7 4.317.
@@ -374,3 +374,85 @@ def test_a_compiled_nested_loop_agrees_with_the_interpreter(lib, tmp_path, monke
     del compiled[:]
     assert runs() == plain
     assert compiled[-1] > 1000, capfd.readouterr().err
+
+
+# Six stages of 2 cycles with a 10-cycle epilog. Fetch is back 6 cycles into it, so the
+# packets behind the loop read and store the sum while its last iterations still add to it;
+# the MV crosses the register files and stalls where the sum was written the cycle before.
+# A lead of 3 makes the body a cycle shorter: six samples then end the loop after fetch
+# went off and before the kernel. It has no MV: a stall in an epilog drops what the loop
+# buffer issues that cycle, here an ADD. Three passes: the core enters compiled code from a
+# packet's second run on.
+def summing(lead):
+    return [
+        "pass",
+        _(mvc(ILC, B(0))),
+        _(nop(3)),
+        _(sploop(2)),
+        _(nop(lead)),
+        _(ls(LDH, 0, A(2), A(4))),
+        _(nop(4)),
+        _(MPY_X(A(3), A(2), B(2))),
+        _(nop(1)),
+        _(spkernel(), unit_l(3, 0, A(7), A(3), A(7))),
+        _(unit_d(0x10, 0, A(10), A(7), A(9))),
+        _(unit_l(2, 1, B(8), 0, A(7), 1) if lead == 4 else nop(1)),
+        _(ls(STH, 0, A(7), A(6))),
+        _(nop(2)),
+        _(ls(STH, 0, A(7), A(6))),
+        _(nop(9)),
+        _(ls(STH, 0, A(7), A(6))),
+        _((A(0), ("pass", 1, 5)), (A(0), unit_d(0x13, 0, A(0), 1, A(0)))),
+        _(nop(9)),
+        _(IDLE),
+    ]
+
+
+def run_sum(lib, lead, n, irq_at=None):
+    """(registers, stores, cycle, cycles run compiled) of the sum over 3 times n samples."""
+    m = Machine(lib, summing(lead))
+    m.put(BASE + 0x400 + 0x20 * IRQ, assemble([_(unit_l(2, 0, A(15), 1, A(15))), _(B_IRP), _(nop(5))])[0], 4)
+    for reg, v in ((ISTP, BASE + 0x400), (IER, 2 | 1 << IRQ), (CSR, 1)):
+        m.creg(reg, v)
+    m.put(X, range(3, 200), 2)
+    m.regs(a0=2, a4=X, a6=OUT, a7=0, a9=1000, a15=0, b0=n, b2=5)
+    if irq_at is not None:
+        m.run(irq_at)
+        lib.c66x_set_irq(m.core, IRQ, 1)
+        lib.c66x_set_irq(m.core, IRQ, 0)
+    assert m.run() == STOP_IDLE
+    assert m.stores[-1][2] == sum(5 * v for v in range(3, 3 + 3 * n)) & 0xFFFF
+    out = [m.reg(r) for r in range(64)], m.stores, lib.c66x_get_cycle(m.core), lib.c66x_jit_cycles(m.core)
+    lib.c66x_free(m.core)                          # writes the profile
+    return out
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the generator needs MSYS2's Python to load the core library")
+@pytest.mark.parametrize("lead", [4, 3])
+@pytest.mark.parametrize("trained", [40, 2], ids=["reaches its kernel", "ends before it"])
+def test_loop_ends_compiles_more_and_changes_no_result(lib, tmp_path, monkeypatch, trained, lead):
+    lib.c66x_jit_cycles.argtypes, lib.c66x_jit_cycles.restype = [c_void_p], c_uint64
+    monkeypatch.setenv("C66X_JIT_PROFILE", str(tmp_path))
+    run_sum(lib, lead, trained)
+    monkeypatch.delenv("C66X_JIT_PROFILE")
+    # An interrupt later than that waits out the last branch, and IDLE comes first.
+    runs = [(n, at) for n in (1, 2, 3, 5, 6, 7, 40) for at in [None, *range(4, run_sum(lib, lead, n)[2] - 16)]]
+    want = [run_sum(lib, lead, *r)[:3] for r in runs]
+    assert {w[0][A(15)] for w in want} == {0, 1}   # with and without the interrupt
+
+    def compiled(name, *flags):
+        gen = subprocess.run([sys.executable, os.path.join(C6X, "tools/dsp_jitgen.py"), str(tmp_path),
+                              str(tmp_path / name), "--lib", lib.path, "--min", "1", "--cold", "1", "--lmin", "1",
+                              "--loops", "4", "--jobs", "1", *flags], capture_output=True, text=True)
+        assert gen.returncode == 0, gen.stderr
+        monkeypatch.setenv("C66X_JIT", str(tmp_path / (name + ".so")))
+        got = [run_sum(lib, lead, *r) for r in runs]
+        assert [g[:3] for g in got] == want
+        return gen.stderr, got[runs.index((trained, None))][3]
+
+    loop = "loop 0x%08x: " % (BASE + 4 * 2)
+    log, without = compiled("plain")
+    assert (loop in log) == (trained == 40)
+    log, with_ends = compiled("ends", "--loop-ends")
+    assert loop in log
+    assert with_ends > without

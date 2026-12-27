@@ -231,7 +231,7 @@ def main(lay, values, dry):
     from . import start     # which imports this module
 
     con = Console(dry, False)
-    mixers = [m for m in map(model.load, model.list_models()) if m.is_mixer]
+    mixers = [m for m in model.machines() if m.is_mixer]
     try:
         b = booth.saved(values)
     except model.ModelError as e:
@@ -248,7 +248,7 @@ def main(lay, values, dry):
     if dry:
         show(b, *parts(lay, b, ports, c["CDJ_GROUP"]))
         return 0
-    if not b.mixer.listed:
+    if not b.mixer.mixes_a_booth:
         chain.err("the %s makes no sound here yet, so a booth cannot" % b.mixer.title)
         chain.err("start. ./start.sh --booth --dry-run shows what it will do.")
         return 1

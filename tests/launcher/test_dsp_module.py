@@ -216,7 +216,7 @@ def test_the_mixer_recipe_is_the_models_data():
 def test_the_xz_mixer_has_the_az_recipe_and_its_own_module_folder():
     xz, az = model.load("xdjxz"), model.load("xdjaz")
     assert xz.mixer_module_dir == "curated-xdjxz-mixer"
-    assert xz.mixer_dsp_gen_args == az.mixer_dsp_gen_args
+    assert xz.mixer_dsp_gen_args + " --loop-ends" == az.mixer_dsp_gen_args
 
 
 def test_the_mixer_stamp_names_the_mixer_program_not_main(lay):
@@ -239,6 +239,23 @@ def test_a_mixer_module_of_another_build_is_not_loaded(lay, key):
     m, mixer_dsp = _mixer(lay, **{key: "other"})
     assert dsp_module.mixer_module(lay, m) == ""
     assert "C66X_JIT" not in mixer_dsp.runner_env(lay, m, {})
+
+
+@pytest.mark.parametrize("player, stamped, outdated", [("xdjaz", None, True), ("xdjaz", "0", True), ("xdjaz", "1", False),
+                                                       ("xdjxz", None, False), ("opusquad", None, True)])
+def test_a_mixer_module_of_an_older_recipe_loads_and_is_built_again(lay, monkeypatch, capsys, player, stamped, outdated):
+    m, mixer_dsp = _mixer(lay, player)
+    folder = os.path.join(lay.jit_cache, m.mixer_module_dir)
+    stamp = {k: v for k, v in dsp_module.mixer_current(lay, m).items() if k != "recipe"}
+    dsp_module.write(folder, dict(stamp, recipe=stamped) if stamped else stamp)
+    monkeypatch.setattr(mixer_dsp, "runner_path", lambda env: "c6747run")
+    env = {}
+    mixer_dsp.settle(lay, m, env)
+    assert env["CDJ_MIXER_DSP"] == "1" and dsp_module.mixer_module(lay, m)
+    assert ("older recipe" in capsys.readouterr().out) == outdated
+    dsp_module.write(folder, dsp_module.mixer_current(lay, m))
+    mixer_dsp.settle(lay, m, {})
+    assert not capsys.readouterr().out
 
 
 def test_a_named_module_and_a_profile_run_override_the_installed_one(lay):

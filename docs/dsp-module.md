@@ -1,5 +1,12 @@
 # The DSP module
 
+[Front page](../README.md) › [Documentation](README.md) › The DSP module
+
+This page is for the players whose sound runs on an emulated DSP that needs a
+module: the CDJ-2000NXS2, CDJ-2000NXS, CDJ-2000, CDJ-900NXS, CDJ-900,
+XDJ-1000MK2, XDJ-1000 and XDJ-700. The other players have no such step, or
+[setup](setup.md#the-setup-steps) says what theirs builds.
+
 A deck keeps up with real time only with a native module of the DSP program's
 hot code. None is shipped, because it would be derived from Pioneer's code;
 setup builds it from your own firmware ([step 5](setup.md#the-setup-steps)) and installs it into
@@ -8,7 +15,8 @@ plays a track for 45 or 60 seconds, the DSP's hot code is compiled to a native
 module from what it ran, and a second such play with that module collects the
 profile-guided counts for the final build. With the module, playback holds real
 time from the first seconds after a load; without it the DSP runs far below real
-time and the sound gaps.
+time and the sound gaps. MASTER TEMPO is the heaviest thing a deck does, so
+that is where a missing or old module is heard first.
 
 Setup builds it by default, in a source checkout and in the downloaded program
 alike: it says about how long that takes on your PC and asks, with yes as the
@@ -26,6 +34,12 @@ with the macOS one Xcode's command line tools (`xcode-select --install`). A PC
 that cannot build it is told why, and setup finishes without it. So does a build
 that fails or is stopped with Ctrl-C: a module is installed only when it is
 complete. Setup for the same player goes on with a stopped build where it was.
+
+The all-in-one players with a mixer DSP of their own (XDJ-XZ, XDJ-AZ,
+OPUS-QUAD) get a module for that program the same way. The play it is built
+from loads both decks and steps through every effect of the mixer, so it takes
+some minutes longer. Until it is there these players start with a simple mix
+the emulator makes in place of the unit's own, and the start says why.
 
 The module is installed with a stamp naming what it was built from: the
 generator version and revision, the DSP core's interface, the firmware and the player.

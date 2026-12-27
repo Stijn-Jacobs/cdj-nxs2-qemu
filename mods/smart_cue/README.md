@@ -4,6 +4,15 @@ Smart Cue, as on the CDJ-3000X: a hot cue that is called also becomes the cue
 point, so CUE returns to the hot cue the deck last played from. Setting a hot
 cue on an empty pad does the same.
 
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/smart_cue-dark.webp">
+<img src="../../docs/img/mods/smart_cue-light.webp" alt="A CDJ-2000NXS2 after hot cue A was called and CUE pressed: without the mod the deck is back at the start of the track, REMAIN 03:04.320; with it the deck is at hot cue A, REMAIN 02:48.588" width="880">
+</picture>
+</p>
+
+<p align="center"><sub>After a call of hot cue A, CUE goes back to hot cue A with <code>smart_cue</code> instead of to the start of the track</sub></p>
+
 Stock firmware 1.87 keeps the two apart. After a hot cue, CUE goes back to
 wherever the cue point was set before.
 

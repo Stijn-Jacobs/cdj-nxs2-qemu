@@ -78,8 +78,9 @@ def default_player(n, players, before, first=""):
 
 
 def default_mixer(mixers):
-    """The mixer to take of `mixers` when none is named: the newest, as listed."""
-    return mixers[0] if mixers else None
+    """The mixer to take of `mixers` when none is named: the newest that mixes
+    a booth, else one that is listed, else the one furthest along."""
+    return min(mixers, key=lambda m: (not m.mixes_a_booth, not m.listed, m.id != model.DEFAULT_MIXER), default=None)
 
 
 def example(mixers):

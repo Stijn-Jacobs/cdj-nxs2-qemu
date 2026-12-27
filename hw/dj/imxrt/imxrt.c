@@ -94,6 +94,7 @@ struct ImxrtMachine {
     qemu_irq high_pin;
     ImxrtDwt dwt;
     QEMUTimer *idle_timer;
+    uint32_t idle_site;         /* where the WFI went, 0 before that */
     ImxrtRegs *ccm;
     uint32_t hz;
 };
@@ -537,6 +538,7 @@ static const MemoryRegionOps demcr_ops = {
  * and its only exit tests a value it loaded from RAM. Once the core is seen
  * in such a loop, the loop's first instruction is replaced in RAM by WFI, so
  * the core sleeps there between interrupts; only the idle count differs. A
+ * restarted firmware copies its code to RAM anew, so it is looked for again. A
  * periodic halt is not enough: with a 20 kHz timer interrupt (the XDJ-AZ deck
  * MCU's GPT1) the core would spin again after every interrupt. A loop that
  * polls a peripheral, or a delay loop counting down a register, never
@@ -694,15 +696,23 @@ static uint32_t idle_patch_site(CPUState *cs, uint32_t pc)
 static void idle_patch(CPUState *cs, run_on_cpu_data data)
 {
     ImxrtMachine *m = data.host_ptr;
-    uint32_t site = idle_patch_site(cs, cs->cc->get_pc(cs));
+    uint32_t pc = cs->cc->get_pc(cs), site;
     uint16_t op, wfi[2] = { cpu_to_le16(THUMB_WFI), cpu_to_le16(THUMB_NOP) };
 
+    /* Restarted with the WFI still in RAM: nothing to do once it is reached. */
+    if (m->idle_site && pc - m->idle_site <= 4 &&
+        !cpu_memory_rw_debug(cs, m->idle_site, &op, 2, false) && op == wfi[0]) {
+        timer_del(m->idle_timer);
+        return;
+    }
+    site = idle_patch_site(cs, pc);
     if (!site || cpu_memory_rw_debug(cs, site, &op, 2, false))
         return;
     if (cpu_memory_rw_debug(cs, site, wfi, le16_to_cpu(op) >= 0xE800 ? 4 : 2,
                             true))
         return;
     info_report("imxrt: idle loop at 0x%08x, now sleeping on WFI", site);
+    m->idle_site = site;
     timer_del(m->idle_timer);
 }
 
@@ -1102,15 +1112,19 @@ static void imxrt_init(MachineState *ms)
         imxrt_wire_start(m);
 
     armv7m_load_kernel(m->armv7m.cpu, NULL, 0, 0);
+    /* The reset starts it. */
     m->idle_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, idle_check, m);
-    timer_mod(m->idle_timer, IDLE_CHECK_NS);
 }
 
-/* The GPIO's own reset takes every input low. */
 static void imxrt_reset(MachineState *machine, ResetType type)
 {
+    ImxrtMachine *m = IMXRT_MACHINE(machine);
+
     qemu_devices_reset(type);
-    qemu_set_irq(IMXRT_MACHINE(machine)->high_pin, 1);
+    /* The GPIO's own reset takes every input low. */
+    qemu_set_irq(m->high_pin, 1);
+    timer_mod(m->idle_timer,
+              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + IDLE_CHECK_NS);
 }
 
 static char *imxrt_get_high(Object *obj, Error **errp)

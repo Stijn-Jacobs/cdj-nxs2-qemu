@@ -47,6 +47,7 @@
  */
 #include "../../linux/standin/kinds/alsa.c"
 #include "../../linux/standin/kinds/alsa_side.c"
+#include "../../linux/standin/kinds/alsa_queue.c"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -173,6 +174,9 @@ int snd_pcm_prepare(void *pcm)
 static int card_run(const char *blocks)
 {
     tap_writei = card_writei;
+    tap_format = FORMAT_S16_LE;
+    tap_bytes = 2;
+    tap_queue_open();
     for (; *blocks; blocks++) {
         card = *blocks;
         staged_frames = TAP_CHUNK;
@@ -326,6 +330,7 @@ int main(int argc, char **argv)
             return 1;
         }
         dsp_fd = port[0];
+        dsp_queue.rate = pcm_rate;
     }
     tap_format = atoi(argv[1]);
     output_channels[0] = atoi(argv[2]);

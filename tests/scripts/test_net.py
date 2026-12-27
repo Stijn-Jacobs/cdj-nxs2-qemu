@@ -71,6 +71,12 @@ def test_checksum_pads_odd_lengths_and_verifies_to_zero():
     assert dh.checksum(whole) == 0
 
 
+def test_the_decks_and_the_mixer_have_an_address_every_server_agrees_on():
+    hosts = [dh.fixed_host(bytes.fromhex("0200000000" + last)) for last in ("01", "02", "09", "21", "0a", "00")]
+    assert hosts == [10, 11, 18, 33, None, None]
+    assert dh.fixed_host(bytes.fromhex("020000014021")) is None
+
+
 # -- parse_dhcp -----------------------------------------------------------------
 
 def test_parse_discover():

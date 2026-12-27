@@ -7,6 +7,15 @@ semitone up, pad C to reset it; the shift goes to plus or minus 12 and
 resets on every load. While a shift is set, the key in the title bar shows
 the shifted key and the shift: an Em track shifted up two reads F#m+2.
 
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/key_shift-dark.webp">
+<img src="../../docs/img/mods/key_shift-light.webp" alt="The title bar of a CDJ-2000NXS2 with a track in A minor: the key reads Am without the mod, and Bm+2 with it after two presses of pad B" width="880">
+</picture>
+</p>
+
+<p align="center"><sub>A track in Am on a CDJ-2000NXS2: its key as loaded, and shifted up two semitones with <code>key_shift</code></sub></p>
+
 Stock firmware 1.87 has no key shift: with MASTER TEMPO on the key holds, and
 without it the key follows the tempo.
 

@@ -289,12 +289,12 @@ def test_a_pair_left_out_of_the_crossfader_goes_through(tap):
 
 # The XDJ-AZ's TRIM and SOUND COLOR FX: per channel n TRIM at 0x24 + 5(n-1)
 # (low bits 0x28 + 5(n-1) at 7:6), COLOR at 0x3c + n (low bits 0x41), the six
-# SOUND COLOR FX buttons at 0x15 bits 5-0 with FILTER at bit 0, PARAMETER at
+# SOUND COLOR FX buttons at 0x15 bits 5-0 with FILTER at bit 2, PARAMETER at
 # 0x4e (low bits 0x50 3:2).
 AZ_FX = AZ_EQ + ("trim=3:0x24:0x28:6,3:0x29:0x2d:6", "color=3:0x3d:0x41:6,3:0x3e:0x41:4",
-                 "color_fx=3:0x15:0x3f:0", "color_parameter=3:0x4e:0x50:2")
+                 "color_fx=3:0x15:0x3f:2", "color_parameter=3:0x4e:0x50:2")
 AZ_FX_REST = AZ_EQ_REST + [(3, at, 0x80) for at in (0x24, 0x29, 0x3d, 0x3e, 0x4e)]
-PRESS_FILTER = ["f 3 0x15 1", [0, 0, 0, 0], "f 3 0x15 0"]
+PRESS_FILTER = ["f 3 0x15 4", [0, 0, 0, 0], "f 3 0x15 0"]
 
 
 def _fx_db(tap, hz, frame, deck=1, before=(), frames=4410):
@@ -348,7 +348,7 @@ def test_filter_shapes_only_the_channel_whose_color_is_turned(tap):
     assert _fx_db(tap, 1000, AZ_FX_REST + [(3, 0x3e, 0)], deck=2, before=PRESS_FILTER) < -40
 
 
-@pytest.mark.parametrize("second", ["f 3 0x15 1", "f 3 0x15 0x20"], ids=["filter again", "space"])
+@pytest.mark.parametrize("second", ["f 3 0x15 4", "f 3 0x15 2"], ids=["filter again", "space"])
 def test_a_second_press_or_another_effect_releases_filter(tap, second):
     before = PRESS_FILTER + [[0, 0, 0, 0], second, [0, 0, 0, 0], "f 3 0x15 0"]
     assert abs(_fx_db(tap, 1000, AZ_FX_REST + [(3, 0x3d, 0)], before=before)) < 0.01

@@ -139,6 +139,23 @@
       "about": "Fader board serial frame: faders 1-4 and the crossfader, byte 4 and byte 6 their low bits (made from the top eight, as the controls set no others: with the sharp crossfader curve the mixer cuts a side only at the very end of the travel, 0 or 1023), byte 7 the inverted end-around-carry sum of bytes 0-6. The MCU takes as few as 20 of them a second on a busy host; at the board's own rate they pile up in the link and a fader moved then reaches the MCU many seconds late, so an unchanged frame is not repeated at that rate."
     }
   ],
+  "lamps": {
+    "endpoint": "panel",
+    "size": 128,
+    "wire_xor": 3,
+    "header": "EFBE",
+    "header_at": 4,
+    "checksum": {
+      "algo": "crc16_x25",
+      "over": [
+        0,
+        60
+      ],
+      "at": 60,
+      "size": 2,
+      "order": "little"
+    }
+  },
   "level_keys": [
     {
       "endpoint": "push",

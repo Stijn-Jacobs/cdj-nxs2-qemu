@@ -55,6 +55,14 @@ def test_shows_counts_the_pixels_of_a_colour_in_a_region():
     assert not probe.condition("shows:all=0000ff", o, [o], {}, q)
 
 
+def test_shows_takes_either_of_two_colours_but_not_a_few_pixels_of_each():
+    orange, white = bytes([255, 113, 0]), bytes([255, 255, 255])
+    q = dict(probe.STEP_DEFAULTS, colour_px=6)
+    for pixels, met in ((orange * 6 + bytes(6), True), (white * 6 + bytes(6), True), (orange * 4 + white * 4, False)):
+        o = {"x": -1, "img": (4, 2, pixels), "boxes": {"all": (0, 0, 4, 2)}}
+        assert probe.condition("shows:all=ffffff|ff7100", o, [o], {}, q) is met
+
+
 def test_a_press_of_two_keys_holds_the_first_while_the_second_is_pressed():
     sent = []
 

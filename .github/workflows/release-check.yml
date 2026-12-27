@@ -234,7 +234,7 @@ jobs:
           if-no-files-found: ignore
       # A failed start or load is told apart from a screen the check does not
       # recognise only by looking: the few screens release_check keeps.
-      - name: Gather the screens of a failed start or load
+      - name: Gather the screens of a failed start, load or step
         if: failure()
         run: |
           mkdir -p "$RUNNER_TEMP/screens"

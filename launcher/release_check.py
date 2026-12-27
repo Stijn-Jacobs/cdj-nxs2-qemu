@@ -14,7 +14,8 @@ write what each one did to a folder: a JSON file and a short table.
     --jobs N         players side by side (default 1)
     --keep           keep each run's film frames in DIR (a run that did not
                      start or load leaves a few of its screens there anyway,
-                     in <run>/failed-screens)
+                     and one with a failed step its last, in
+                     <run>/failed-screens)
     --strict         a player that cannot be checked here (no firmware, no
                      build) or has no check to make (every one n/a) fails the
                      run instead of being skipped
@@ -301,16 +302,19 @@ def judge_functions(run, spec):
 
 def tidy_run(lay, rundir, deck, failed, keep):
     """After a probe run told to keep its files: when it did not start or
-    load, copy FAILED_SCREENS of its screens (the first, the last and evenly
-    between) to <rundir>/<deck>/failed-screens; then, without `keep`, remove
-    what the probe itself would have removed."""
+    load (a check in `failed`), copy FAILED_SCREENS of its screens (the first,
+    the last and evenly between) to <rundir>/<deck>/failed-screens, and the
+    last one when a step failed; then, without `keep`, remove what the probe
+    itself would have removed."""
     run = os.path.join(rundir, deck)
     film = os.path.join(lay.tmp, deck)     # the rig's screens; a board's are in shots
-    if failed:
+    whole = {"start", "load"} & set(failed)
+    if whole or {"functions", "app"} & set(failed):
         screens = sorted(glob.glob(os.path.join(run, "shots", "*.ppm")) or glob.glob(os.path.join(film, "*.ppm")),
                          key=os.path.getmtime)
         picked = sorted({round(i * (len(screens) - 1) / (FAILED_SCREENS - 1))
                          for i in range(FAILED_SCREENS)}) if screens else []
+        picked = picked if whole else picked[-1:]
         if picked:
             os.makedirs(os.path.join(run, "failed-screens"), exist_ok=True)
         for i in picked:
@@ -529,7 +533,8 @@ def check_player(lay, m, img, out, wanted, keep, tag, frames=0, mod=None, arm="o
         run = probe.one_run(lay, m, img, tag, spec["frames"], rundir, True, spec["track"], sound=True,
                             functions=functions, app=app_run)
         run_cells = judge(run, spec)
-        tidy_run(lay, rundir, run["tag"], "FAIL" in (run_cells["start"][0], run_cells["load"][0]), keep)
+        judged = dict(run_cells, app=cdj_app_check.judge(run, spec)) if app_run else run_cells
+        tidy_run(lay, rundir, run["tag"], [c for c, cell in judged.items() if cell[0] == "FAIL"], keep)
         row["cells"].update({c: run_cells[c] for c in probed})
         row["wall_s"] = run.get("wall_s")
         row["from_snapshot"] = run.get("from_snapshot")
@@ -676,10 +681,12 @@ def markdown(results):
 
 
 def players(only):
-    """The players to check: every listed one, or those named in `only`,
-    listed or not (a player not yet in the list is checked by name)."""
+    """The players to check: every listed one that plays a track, so no mixer,
+    or those named in `only`, listed or not (a player not yet in the list is
+    checked by name)."""
     ids = cdj_model.list_models()
-    out = [i for i in ids if i in only] if only else [i for i in ids if cdj_model.load(i).listed]
+    loaded = [] if only else [cdj_model.load(i) for i in ids]
+    out = [i for i in ids if i in only] if only else [m.id for m in loaded if m.listed and not m.is_mixer]
     unknown = set(only) - set(ids)
     if unknown:
         raise SystemExit("unknown player(s): %s" % ", ".join(sorted(unknown)))

@@ -159,6 +159,28 @@ def test_the_opusquads_dsp_is_unmuted_by_the_pin_its_row_holds_high(monkeypatch,
         mixer_dsp.wiring(row, "opusquad")
 
 
+@pytest.mark.parametrize("env, module, on", [
+    ({}, "m.so", "1"),
+    ({}, "", "0"),                              # interpreted, it would not keep up
+    ({"CDJ_MIXER_DSP_RUNNER": "/none"}, "m.so", "0"),
+    ({"CDJ_MCU": "0"}, "m.so", "0"),
+    ({"CDJ_MIXER_DSP": "0"}, "m.so", "0"),
+    ({"CDJ_MIXER_DSP": "1"}, "", "1"),
+])
+def test_a_start_runs_the_mixer_dsp_once_setup_has_built_it(monkeypatch, tmp_path, env, module, on):
+    runner = tmp_path / "c6747run"
+    runner.write_bytes(b"")
+    monkeypatch.setattr(mixer_dsp.dsp_module, "mixer_module", lambda lay, m: module)
+    monkeypatch.setattr(mixer_dsp.dsp_module, "mixer_lacks", lambda lay, m: "its module is not built")
+    for player in ("xdjaz", "xdjxz", "opusquad"):
+        got = {"CDJ_MIXER_DSP_RUNNER": str(runner), **env}
+        mixer_dsp.settle(types.SimpleNamespace(packaged=False), model.load(player), got)
+        assert got["CDJ_MIXER_DSP"] == on
+    got = {}
+    mixer_dsp.settle(None, model.load("xdjrx3"), got)
+    assert got == {}
+
+
 def test_the_xdjaz_mixer_chain_is_wired_by_its_row_marks(monkeypatch, tmp_path):
     mixer = model.load("xdjaz").mcus[2]
     assert (mixer.chip.name, mixer.link) == ("imxrt1060", "lpspi3")
@@ -377,3 +399,11 @@ def test_every_port_of_the_mixer_chain_moves_with_the_one_base(monkeypatch, tmp_
     default, moved = ports({}), ports({"CDJ_MCU_PORT": "30150"})
     assert len(default) > 20
     assert moved == [p - 10000 for p in default]
+
+
+def test_an_mcu_on_counted_time_whose_idle_loop_halts_is_paced():
+    """Unpaced, a late host timer ends the halt and the clock jumps past the next timer matches."""
+    rows = [(mid, row) for mid in model.list_models() for row in model.load(mid).mcus
+            if row.icount and mcu_chips.mark(row, "idle")]
+    assert "xdjxz" in [mid for mid, _row in rows]
+    assert [(mid, row.name) for mid, row in rows if not mcu_chips.mark(row, "pace")] == []

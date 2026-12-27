@@ -73,8 +73,9 @@ ACTIONS = {a.name: a for a in [
     # The mixer's own keys, which the mixer MCU takes from its panel MCU at
     # 0x0e and 0x0f and answers the player with; it lights their lamps itself.
     # The CUE keys are the ones whose lamps they switch. The others are read
-    # as the XDJ-AZ's, whose mixer has the same bits in the same order: the six
-    # SOUND COLOR FX in the panel's reading order, and TAP and the two arrows.
+    # as the XDJ-AZ's, whose mixer has the same bits in the same order: TAP and
+    # the two arrows. Which SOUND COLOR FX a bit is comes from the effect number
+    # the mixer MCU makes of it for its DSP (0x29F0, 0x94DC), as on the XDJ-AZ.
     # SMOOTH ECHO ON is a key of the matrix with the screen keys.
     *[FrameKey(f"ch{n}_cue", "m0x0e", 0x10 >> n, _D) for n in range(1, 5)],
     FrameKey("beat_fx_on", "m0x0e", 0x40, _D),
@@ -82,7 +83,7 @@ ACTIONS = {a.name: a for a in [
     FrameKey("beat_fx_beat_down", "m0x0e", 0x20, _D),
     FrameKey("beat_fx_beat_up", "m0x0e", 0x10, _D),
     *[FrameKey(f"color_fx_{name}", "m0x0f", 0x20 >> i, _D)
-      for i, name in enumerate(("space", "dub_echo", "crush", "sweep", "noise", "filter"))],
+      for i, name in enumerate(("noise", "dub_echo", "sweep", "filter", "space", "crush"))],
     FrameField("mic1_switch", "m0x0f", _D, 7, 6, 3),
     FrameKey("smooth_echo_on", "m0x0c", 0x01, _D),
     # The knobs and faders, the top eight bits of each 10-bit reading: a
@@ -150,12 +151,12 @@ MIXER_LAMPS = {
     "beat_fx_on": (0x0c, 0x02),
     "clip": (0x0d, 0x02),
     "mic1_switch": (0x0e, 0x02),
-    "color_fx_noise": (0x0f, 0x02),
+    "color_fx_space": (0x0f, 0x02),
     "color_fx_dub_echo": (0x10, 0x02),
-    "color_fx_filter": (0x11, 0x02),
-    "color_fx_crush": (0x12, 0x02),
-    "color_fx_space": (0x13, 0x02),
-    "color_fx_sweep": (0x14, 0x02),
+    "color_fx_crush": (0x11, 0x02),
+    "color_fx_sweep": (0x12, 0x02),
+    "color_fx_noise": (0x13, 0x02),
+    "color_fx_filter": (0x14, 0x02),
 }
 MIXER_LAMP_ROLES = tuple(MIXER_LAMPS)
 LAMPS.update(MIXER_LAMPS)

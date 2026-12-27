@@ -17,6 +17,7 @@
 # release.yml first, or give its run's id. A push without one is skipped.
 #
 #   gh workflow run mod-check.yml --ref main -f mods=gate_cue,key_shift
+#   ... -f stock=1    the same checks on the stock player, where each has to fail
 name: mod-check
 
 on:
@@ -43,6 +44,10 @@ on:
         default: ""
       package_run:
         description: "id of the release.yml run whose linux-x86_64 package to use (empty: the one of this commit)"
+        required: false
+        default: ""
+      stock:
+        description: "1: the checks without the mod; each one has to fail, at the first step that is the mod's own"
         required: false
         default: ""
 
@@ -129,11 +134,13 @@ jobs:
           "$PY" -m launcher setup --model "${{ matrix.pair.player }}" \
             --firmware "$(cat "$RUNNER_TEMP/update.path")" --music "$RUNNER_TEMP/export/device"
       - name: Check the mod
+        env:
+          STOCK: ${{ inputs.stock }}
         run: |
           mkdir -p "$RUNNER_TEMP/out"
           status=0
           "$PY" -m launcher run release_check --mod "${{ matrix.pair.mod }}" --only "${{ matrix.pair.player }}" \
-            --strict --out "$RUNNER_TEMP/out" || status=$?
+            $([ "$STOCK" != 1 ] || echo --mod-off) --strict --out "$RUNNER_TEMP/out" || status=$?
           cat "$RUNNER_TEMP/out/result.md" >> "$GITHUB_STEP_SUMMARY"
           exit $status
       - name: Keep the table
@@ -142,11 +149,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/keep"
           cp "$RUNNER_TEMP/out/result.json" "$RUNNER_TEMP/out/result.txt" "$RUNNER_TEMP/out/result.md" \
             "$RUNNER_TEMP/keep/" 2>/dev/null || true
-      - name: Keep the logs of a failed run
+      # The logs, and the screens release_check keeps of a run that failed: the
+      # stick is a synthetic one, so they show no one's music.
+      - name: Keep the logs and screens of a failed run
         if: failure()
         run: |
           mkdir -p "$RUNNER_TEMP/keep/logs"
-          (cd "$RUNNER_TEMP/out" && find . -type f \( -name '*.log' -o -name 'score.txt' -o -name '*.jsonl' \) \
+          (cd "$RUNNER_TEMP/out" && find . -type f \( -name '*.log' -o -name 'score.txt' -o -name '*.jsonl' \
+            -o -path '*/failed-screens/*' \) \
             -exec cp --parents {} "$RUNNER_TEMP/keep/logs/" \;) || true
       - uses: actions/upload-artifact@v4.6.2
         if: always()

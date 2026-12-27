@@ -1,0 +1,5 @@
+[
+ ["sections", "sections"],
+ ["make_flash", "make_flash.py", "--no-settings", "extract/flash.bin", "extract/section.bin"],
+ ["lzss_decode", "lzss_decode.py", "extract/section.sparse.bin"]
+]

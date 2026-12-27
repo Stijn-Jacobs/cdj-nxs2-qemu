@@ -202,6 +202,8 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
     the key file an encrypted update needs. Raises FirmwareError with the
     script's message on any failure."""
     m = model or _model.load(None)
+    if not m.fw_steps:
+        raise FirmwareError("the %s has no firmware to install: only its face is drawn" % m.title)
     if m.key == "byok" and not key:
         raise FirmwareError("the %s update is encrypted: name the key file from your own player with --key <file>"
                             % m.title)

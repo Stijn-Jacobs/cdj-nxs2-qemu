@@ -32,7 +32,8 @@ bridge. Ctrl-C stops everything.
          ./start.sh --dry-run   show what would be started
   env:   every knob of scripts/run/rig.sh still works (AUDIODEV=, NOSOUND=1,
          GUI_DISPLAY=, PRIO=, TBFAST=0, ...). CDJ_MCU=0 starts an XDJ-AZ
-         or OPUS-QUAD without its deck microcontrollers' own firmware.
+         or OPUS-QUAD without its microcontrollers' own firmware,
+         CDJ_MIXER_DSP=0 without its mixer's sound processor.
 """
 
 import glob
@@ -49,7 +50,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import booth_run, chain, conf, deck, dsp_build, dsp_module, firmware, host, model, mods, setup, sites, vm
+from . import booth_run, chain, conf, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, setup, sites, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout, commands
@@ -96,7 +97,7 @@ def _vnc_screens(lay, env, decks):
     vnc_want = int(nonempty(env, "CDJ_APP_VNC_BASE", "5920"))
     # A port another program (or a leftover QEMU) holds makes the display
     # board's QEMU exit at once, and the app then waits for its screen forever.
-    vnc_base = host.pick_port_block(vnc_want, int(decks))
+    vnc_base = host.pick_port_block(vnc_want + 1, int(decks)) - 1
     if vnc_base != vnc_want:
         say("TCP %d+ is reserved or in use here; the deck app's VNC screens use %d+ instead" % (
             vnc_want, vnc_base))
@@ -108,6 +109,8 @@ def _vnc_screens(lay, env, decks):
 
 WEB_PORT = 7210
 MIXER_APP_PORT = 7220
+# The app's screen ports of a mixer, clear of those a player started at the same moment looks for.
+MIXER_VNC_BASE = 5930
 
 
 def _web_command(lay, c, env, decks, web):
@@ -434,6 +437,7 @@ def main(argv):
     if player.launch == "vm":
         env = dict(lay.runtime_env() if lay.packaged else {}, **os.environ)
         env.update(DJLINK=c["CDJ_DJLINK"], GROUP=c["CDJ_GROUP"])
+        mixer_dsp.settle(lay, player, env)
         if c["CDJ_AUDIO"] != "1":
             env["NOSOUND"] = "1"
         env.update(CDJ_HEADPHONES=c["CDJ_HEADPHONES"], CDJ_MASTER=c["CDJ_MASTER"])
@@ -451,7 +455,10 @@ def main(argv):
             return 1
         return vm.start(player, env, dry, _vm_bridge(lay, player, c), app_cmd, net)
     if not player.is_rig:
-        use_app = c["CDJ_APP"] == "1" if app is None else app
+        # A board without a screen has the app's window or none.
+        use_app = (c["CDJ_APP"] == "1" or not player.has_window) if app is None else app
+        if player.is_mixer and not player.has_audio:
+            say(player.silent_note)
         return _start_deck(lay, player, c, dry, use_app and bool(player.app_face))
     if app is None:
         # The packaged program's window is the virtual deck app unless the
@@ -638,11 +645,16 @@ def _start_deck(lay, player, c, dry, app=False):
     env = dict(os.environ)
     if lay.packaged:
         env["MAIN_QEMU"] = lay.packaged_qemu(player.main_arch)
+        if player.dsps:
+            # Their runner is beside the DSP core.
+            env.setdefault("C66X_JIT_LIB", lay.runtime_env()["C66X_JIT_LIB"])
     elif not env.get("MAIN_QEMU"):
         for k in ("QEMU_BUILD", "QEMU_EB_BUILD"):
             if c[k]:
                 env[k] = c[k]
     env.update(DJLINK=c["CDJ_DJLINK"], GROUP=c["CDJ_GROUP"])
+    if player.supports("djlink"):
+        say("Pro DJ Link: %s" % ("on " + env["GROUP"] if env["DJLINK"] == "1" else "off"))
     mods.apply(mods.load(lay, player.id), c, env)
     if c["CDJ_AUDIO"] != "1":
         env["NOSOUND"] = "1"
@@ -681,13 +693,13 @@ def _face_app(lay, c, player, env):
     app_py = _app_python(lay, c)
     if app_py is None:
         return None
-    vnc_want = int(nonempty(env, "CDJ_APP_VNC_BASE", "5920"))
-    vnc_base = host.pick_port_block(vnc_want, 1)
+    vnc_want = int(nonempty(env, "CDJ_APP_VNC_BASE", str(MIXER_VNC_BASE if player.is_mixer else 5920)))
+    vnc_base = host.pick_port_block(vnc_want + 1, 1) - 1    # deck N's port is the base + N
     if vnc_base != vnc_want:
         say("TCP %d+ is reserved or in use here; the deck app's VNC screen uses %d+ instead" % (
             vnc_want, vnc_base))
     env["GUI_DISPLAY"] = "vnc=127.0.0.1:%d" % (vnc_base + 1 - 5900)
-    env["CDJ_APP_LOG"] = env.get("CDJ_APP_LOG") or os.path.join(lay.logs, "app.log")
+    env["CDJ_APP_LOG"] = env.get("CDJ_APP_LOG") or os.path.join(lay.logs, player.id + "-app.log")
     return app_py + [os.path.join(lay.emu, "app", "virtual_deck.py"), "--model", player.app_face,
                      "--decks", "1", "--prefix", c["CDJ_NAME"], "--vnc-base", str(vnc_base)]
 

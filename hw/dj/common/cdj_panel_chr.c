@@ -148,12 +148,8 @@ static void uart_frame(PanelUart *u)
     if (!u->listening(u->opaque)) {
         return;
     }
-    for (unsigned i = 0; i < u->len; i++) {
-        if (!qemu_chr_be_can_write(u->uart)) {
-            break;      /* overrun: the checksum tells the CPU */
-        }
-        qemu_chr_be_write(u->uart, &u->in[i], 1);
-    }
+    /* The board does not ask for room: what a full UART loses is its overrun. */
+    qemu_chr_be_write(u->uart, u->in, u->len);
     qemu_set_irq(u->line, 0);
     timer_mod(u->release, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + LINE_LOW_MS);
 }

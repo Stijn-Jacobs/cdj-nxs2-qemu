@@ -67,7 +67,7 @@ def test_each_dsp_has_a_boot_wire_and_a_runner_on_the_same_port(tree):
     clock = ["-osc", "24000000", "-fs", "96000", "-horizon", "on"]
     assert runners[:2] == [
         ("dsp", [runner, "-c", "1000000000000000", "-pollskip", "-aisboot", str(BASE), "-aislog", log("dsp"),
-                 "-aisimage", image("sec4_DJMTOPNdsp.bin"), "-hpilink", str(BASE + 1), "-spiwords", "131"] + clock),
+                 "-aisimage", image("sec4_DJMTOPNdsp.bin"), "-hpilink", str(BASE + 1), "-spiwords", "131", "-aiscue", "85"] + clock),
         ("sdsp", [runner, "-c", "1000000000000000", "-pollskip", "-aisboot", str(BASE + 2), "-aislog", log("sdsp"),
                   "-aisimage", image("sec5_DJMTOPNsdsp.bin")] + clock)]
     name, panel = runners[2]
@@ -91,9 +91,22 @@ def test_a_dry_run_lists_the_runners_before_the_board(tree, monkeypatch):
 def test_without_a_runner_the_board_runs_with_its_panel_only(tree):
     lay, env, folder, _runner = tree
     m = model.load("djm900nxs2")
-    env = dict(env, CDJ_MIXER_DSP_RUNNER="")
+    env = dict(env, CDJ_MIXER_DSP_RUNNER="", C66X_JIT_LIBDIR=lay.tmp + "/none")
     args, runners = mixer_dsp.board_dsps(m, str(folder), lay.logs, env)
     assert [name for name, _argv in runners] == ["panel"] and not [a for a in args if "id=dspais" in a or "id=hpi" in a]
+
+
+@pytest.mark.parametrize("named", ("C66X_JIT_LIB", "C66X_JIT_LIBDIR"))
+def test_the_runner_is_the_one_beside_the_dsp_core(tree, named):
+    lay, env, folder, _runner = tree
+    built = os.path.join(lay.tmp, "c6x", "c6747run" + mixer_dsp.host.exe_suffix())
+    os.makedirs(os.path.dirname(built))
+    open(built, "w").close()
+    where = os.path.dirname(built)
+    env = {"CDJ_MCU_PORT": env["CDJ_MCU_PORT"], named: where + ("/libc66x.so" if named == "C66X_JIT_LIB" else "")}
+    _args, runners = mixer_dsp.board_dsps(model.load("djm900nxs2"), str(folder), lay.logs, env)
+    assert [name for name, _argv in runners] == ["dsp", "sdsp", "panel"]
+    assert os.path.normpath(runners[0][1][0]) == os.path.normpath(built)
 
 
 def word(frame, at):
@@ -167,14 +180,35 @@ def test_the_app_is_started_on_the_mixers_own_line(tree, monkeypatch):
     monkeypatch.setattr(start.host, "pick_tcp_port", lambda p: p)
     monkeypatch.setattr(start.host, "pick_port_block", lambda p, n: p)
     monkeypatch.setattr(start.deck, "start", lambda m, env, dry, app, decks: started.update(env=env, app=app) or 0)
-    c = {"QEMU_BUILD": "", "QEMU_EB_BUILD": "", "CDJ_DJLINK": "0", "CDJ_GROUP": "", "CDJ_AUDIO": "0",
+    c = {"QEMU_BUILD": "", "QEMU_EB_BUILD": "", "CDJ_DJLINK": "1", "CDJ_GROUP": "239.77.77.1:45000", "CDJ_AUDIO": "0",
          "CDJ_DECKS": "1", "CDJ_NAME": "show"}
     assert start._start_deck(lay, model.load("djm900nxs2"), c, True, app=True) == 0
     assert started["env"]["CDJ_MIXER_APP"] == "mx1:7220"
     assert started["app"][started["app"].index("--model") + 1] == "djm900nxs2"
+    assert (started["env"]["DJLINK"], started["env"]["GROUP"]) == ("1", "239.77.77.1:45000")
+    # Beside a player it keeps to its own screen ports and app log.
+    assert started["env"]["GUI_DISPLAY"] == "vnc=127.0.0.1:%d" % (start.MIXER_VNC_BASE + 1 - 5900)
+    assert os.path.basename(started["env"]["CDJ_APP_LOG"]) == "djm900nxs2-app.log"
     assert started["app"][-2:] == ["--relay", "127.0.0.1:7220"] and "--panel-port" not in started["app"]
 
 
-def test_the_app_does_not_put_the_mixer_in_setups_list():
+def test_the_mixer_is_listed_but_mixes_no_booth():
     m = model.load("djm900nxs2")
-    assert m.supports("app") and m.app_face == "djm900nxs2" and not m.listed
+    assert m.supports("app") and m.app_face == "djm900nxs2" and m.listed and not m.mixes_a_booth
+
+
+@pytest.mark.parametrize("app, drawn", ((None, True), (True, True), (False, False)))
+def test_a_mixer_without_a_screen_starts_with_its_window_and_says_it_is_silent(tmp_path, monkeypatch, capsys, app, drawn):
+    got = []
+    monkeypatch.setattr(start, "_start_deck", lambda lay, m, c, dry, app: got.append((m.id, app)) or 0)
+    lay = start.Layout()
+    lay.conf = str(tmp_path / "cdj.conf")
+    open(lay.conf, "w").close()
+    monkeypatch.setattr(start, "Layout", lambda: lay)
+    monkeypatch.setattr(start.setup, "gaps", lambda *a: {})
+    monkeypatch.setattr(start.firmware, "differing_images", lambda *a: [])
+    monkeypatch.setattr(start.sites, "find", lambda *a: start.sites.Sites({}, True, True))
+    flags = [] if app is None else ["--app" if app else "--no-app"]
+    assert start.main(["--model", "djm900nxs2", "--dry-run"] + flags) == 0
+    assert got == [("djm900nxs2", drawn)]
+    assert "makes no sound here yet" in capsys.readouterr().out

@@ -7,6 +7,7 @@ a jog with a grooved rim and a glass hub, and a rounded front edge."""
 import math
 
 import face as F
+import mixer_art
 import painter as ART
 from painter import Painter
 
@@ -197,16 +198,18 @@ class Finishes:
             p.line([(cx + d * math.cos(a), cy + d * math.sin(a)) for d in (r + start, r + end)], self.ink, width)
 
         if "ends" in words:
-            line(0, 2, 8.2, 1.4)
-            line(1, 2, 8.2, 1.4)
+            reach = (0, float(words["ends"]) * F.UNITS_PER_MM - r) if words["ends"] else (2, 8.2)
+            line(0, *reach, 1.4)
+            line(1, *reach, 1.4)
         if "middle" in words:
-            line(0.5, 1, 4.6, 1.2)
+            line(0.5, *((0, float(words["middle"]) * F.UNITS_PER_MM - r) if words["middle"] else (1, 4.6)), 1.2)
+        dot = float(words["dot"]) * F.UNITS_PER_MM if "dot" in words else 0.85
         if "dots" in words:
             out = float(words["dots"]) * F.UNITS_PER_MM if words["dots"] else r + 3.2
             for i in range(1, 10):
                 if i != 5 or "middle" not in words:
                     a = self._knob_angle(i / 10, c.sweep)
-                    p.circle(cx + out * math.cos(a), cy + out * math.sin(a), 0.85, fill=self.ink)
+                    p.circle(cx + out * math.cos(a), cy + out * math.sin(a), dot, fill=self.ink)
         if "arc" in words:
             near = float(words["arc"]) * F.UNITS_PER_MM if words["arc"] else r + 9
             for side in (-1, 1):
@@ -233,6 +236,10 @@ class Finishes:
     @staticmethod
     def _fall(r, kind):
         """How far a knob's shadow falls, its blur and its strength."""
+        if kind == "broad cupped":
+            return r * 0.2, r * 0.13, 0.55
+        if kind.endswith(("fluted", "cupped")) or kind in mixer_art.SELECTORS:
+            return r * 0.34, r * 0.26, 0.62
         return (r * 0.42, r * 0.3, 0.62) if kind == "ribbed" else (r * 0.14, r * 0.14, 0.7)
 
     def _cap_sprite(self, r, a, kind, turn=0.0):
@@ -312,6 +319,8 @@ class Finishes:
         knobs' own without a pointer. `turn` in degrees."""
         if kind == "scalloped":
             return self._cap_sprite(r, None, kind, math.radians(turn))
+        if kind in ("fluted", "cupped"):
+            return self._turned_sprite(r, None, kind, math.radians(turn))
         p = self._cast(r)
         teeth = [math.radians(i * 360 / self.TEETH + turn) for i in range(self.TEETH)]
         if kind in ("copper", "tall copper"):
@@ -376,6 +385,10 @@ class Finishes:
                 else (lx0 - half, ly0 - end, lx1 + half, ly1 + end))
         p.rrect((slot[0] - 0.6, slot[1] - 0.6, slot[2] + 0.7, slot[3] + 0.9), 1, fill=(48, 48, 50))
         p.rrect(slot, 0.6, fill=(4, 4, 5))
+        if c.cover:
+            p.rrect((slot[0] + 0.5, slot[1] + 0.5, slot[2] - 0.5, slot[3] - 0.5), 0.5, fill=(33, 33, 34))
+            x, y = (slot[0] + slot[2]) / 2, (slot[1] + slot[3]) / 2
+            p.line([(slot[0] + 1, y), (slot[2] - 1, y)] if level else [(x, slot[1] + 1), (x, slot[3] - 1)], (14, 14, 15), 0.9)
 
     def _moulded_cap(self, w, h, level, kind):
         """A fader's cap with its shadow: `bar` a black one with a bright

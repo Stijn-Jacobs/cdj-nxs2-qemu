@@ -32,7 +32,8 @@
  *   link=<unit>[,<unit>] at=<offset of the piece in a TX frame> art=<its type>
  *   swap32=1                 the link sends each 32-bit word of a TX frame
  *                            high byte first, and the offsets are the wire's
- *   lit=<offset>:<mask>      the display's lit bit in those TX frames
+ *   lit=<offset>:<mask>[:<mask>]  the bit in those TX frames that lights the
+ *                            jog, and the one that lights it red instead
  *   pos=<offset>[:<type>]    the playback position there, minutes, seconds and
  *                            u16 milliseconds, followed by the track's length
  *                            in the same form; frames with no length, or with
@@ -44,8 +45,8 @@
  * A tga is run-length coded true colour, bottom row first; a tga@x,y is the
  * part of the drm picture that changed since the last one sent, to go at x,y
  * over it. The whole picture goes again every KEY_S seconds, so a part lost
- * on the way spoils it only until then. A link deck's lit bit goes as
- *   <tag><deck> joglit <0|1>
+ * on the way spoils it only until then. A link deck's light goes as
+ *   <tag><deck> joglit <0 dark|1 lit|2 red>
  * each time it changes, and its position, at most fps times a second, as
  *   <tag><deck> jogpos <milliseconds>
  */
@@ -226,7 +227,7 @@ static void *sender(void *unused)
 }
 
 static int link_units[MAX_DECKS] = { -1, -1, -1, -1 };
-static unsigned link_at, link_type, link_swap, lit_at, lit_mask, pos_at, pos_type;
+static unsigned link_at, link_type, link_swap, lit_at, lit_mask, red_mask, pos_at, pos_type;
 
 static void joglcd_configure(const StandinRow *row)
 {
@@ -245,7 +246,8 @@ static void joglcd_configure(const StandinRow *row)
         link_swap = standin_arg_ul(row, "swap32", 0) ? 3 : 0;
         if (standin_arg(row, "lit", list, sizeof(list))) {
             lit_at = strtoul(list, &p, 0);
-            lit_mask = *p == ':' ? strtoul(p + 1, NULL, 0) : 0;
+            lit_mask = *p == ':' ? strtoul(p + 1, &p, 0) : 0;
+            red_mask = *p == ':' ? strtoul(p + 1, NULL, 0) : 0;
         }
         if (standin_arg(row, "pos", list, sizeof(list))) {
             pos_at = strtoul(list, &p, 0);
@@ -320,7 +322,7 @@ void standin_joglcd_tx(unsigned unit, const uint8_t *setup)
     }
     if (deck < MAX_DECKS && lit_mask && len > lit_at) {
         static int lit[MAX_DECKS] = { -1, -1, -1, -1 };
-        int on = !!(tx[lit_at] & lit_mask);
+        int on = tx[lit_at] & red_mask ? 2 : !!(tx[lit_at] & lit_mask);
 
         if (on != lit[deck]) {
             char line[48];

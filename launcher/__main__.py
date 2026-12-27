@@ -88,7 +88,8 @@ def main(argv=None):
     if cmd == "packages":
         from . import host, prerequisites, vm
         missing = prerequisites.missing_prerequisites(host.kind(), list(vm.ARCH) if "--guest" in rest else ())
-        print(" ".join(prerequisites.packages_for(host.kind(), missing)))
+        wanted = prerequisites.files_for if "--files" in rest else prerequisites.packages_for
+        print(" ".join(wanted(host.kind(), missing)))
         return 0
     if cmd == "zig":
         from . import zig

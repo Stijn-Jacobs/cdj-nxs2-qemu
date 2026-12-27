@@ -122,6 +122,29 @@ def runner_path(env):
     return next((path for path in built if os.path.isfile(path)), "")
 
 
+def settle(lay, m, env):
+    """CDJ_MIXER_DSP in `env`, where the caller set none: on when the player's
+    mixer DSP can keep up here, so with its runner and its native module built
+    (setup does both) and the MCUs not turned off (CDJ_MCU=0)."""
+    if m.mixer_dsp_gen_args and not env.get("CDJ_MIXER_DSP"):
+        env["CDJ_MIXER_DSP"] = "0"
+        if env.get("CDJ_MCU") == "0":
+            return
+        module = dsp_module.mixer_module(lay, m)
+        if not runner_path(env):
+            lacks = "c6747run, which runs it, is missing"
+        elif module:
+            env["CDJ_MIXER_DSP"] = "1"
+            if dsp_module.mixer_outdated(module, m):
+                say("the %s's mixer module was built with an older recipe; %s builds a faster one"
+                    % (m.title, dsp_module.build_command(lay, m)))
+            return
+        else:
+            lacks = dsp_module.mixer_lacks(lay, m)
+        say("the %s's own mixer program is off, so the emulator's simple mix plays: %s; %s puts that right"
+            % (m.title, lacks, dsp_module.build_command(lay, m)))
+
+
 def wanted(row, env):
     """Whether this start runs the DSP program behind the row's MCU."""
     return bool(mark(row, "dsp")) and env.get("CDJ_MIXER_DSP") == "1"
@@ -144,6 +167,31 @@ def runner_env(lay, m, env):
     return out
 
 
+def who_mixes(lay, m, mcus, env):
+    """The line that says whether the player's own mixer program runs in this
+    start or the emulator's simple mix plays, by the programs it starts (`mcus`,
+    as vm.mcu_links gave them), and how to have the player's own; "" for a
+    player that has no such program."""
+    if not dsp_module.mixer_image(lay, m):
+        return ""
+    module = env.get("CDJ_MIXER_DSP_PROFILE") or runner_env(lay, m, env).get("C66X_JIT")
+    setting = "with CDJ_MIXER_DSP=1 in the environment"
+    build = "%s %s builds" % (dsp_module.build_command(lay, m), setting)
+    if any(name == "mixer-dsp" for name, _argv in mcus):
+        return "the %s's own mixer program mixes the sound" % m.title + (
+            "" if module else "; it has no DSP module yet, so the sound gaps: %s it" % build)
+    line = "the emulator's simple mix plays, not the %s's own mixer program" % m.title
+    if env.get("CDJ_MIXER_DSP") == "1":
+        # Asked for, and what stands in its way has been said already.
+        return line + ", which cannot run here (see above)"
+    use = "./start.sh --model %s %s" % (m.id, setting)
+    if not module:
+        return line + "; %s its DSP module, then %s runs it" % (build, use)
+    if not runner_path(env):
+        return line + "; ./build.sh runner builds what it runs in, then %s runs it" % use
+    return line + "; %s runs it" % use
+
+
 def board_dsps(m, folder, logs, env):
     """For a player whose own board boots its DSPs (MODEL_DSPS): the board's
     QEMU options, a socket on each DSP's boot wire and host port, and
@@ -152,7 +200,7 @@ def board_dsps(m, folder, logs, env):
     the mixer_panel.py on them, which takes the controls from
     CDJ_MIXER_CONTROLS, the port of who sends them, or leaves them as the
     layout sets them. With CDJ_MIXER_APP=<tag>:<port>, where the virtual deck
-    app sends its drawn controls, mixer_relay.py is who sends them. Without CDJ_MIXER_DSP_RUNNER the board runs with no DSP."""
+    app sends its drawn controls, mixer_relay.py is who sends them. Without a built c6747run the board runs with no DSP."""
     if not m.dsps:
         return [], []
     args, runners = [], []
@@ -165,8 +213,8 @@ def board_dsps(m, folder, logs, env):
         args.extend(["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,%s,nodelay=on" % (name, taken, options)])
         return str(taken)
 
-    runner = env.get("CDJ_MIXER_DSP_RUNNER", "")
-    if os.path.isfile(runner):
+    runner = runner_path(env)
+    if runner:
         for row in m.dsps:
             link = LINKS["ais"]
             argv = [runner, "-c", "1000000000000000", "-pollskip"]
@@ -188,7 +236,8 @@ def board_dsps(m, folder, logs, env):
                 argv += ["-horizon", horizon]
             runners.append((row.name, argv))
     else:
-        say("%s's DSPs need CDJ_MIXER_DSP_RUNNER, the path of a built c6747run" % m.title)
+        say("the %s's DSPs need c6747run, which ./setup.sh --model %s builds; the mixer will not get past its start-up"
+            % (m.title, m.id))
     if os.path.isfile(layout_path(m.id)):
         lay = layout(m.id)
         pins = lay.get("pins", {})

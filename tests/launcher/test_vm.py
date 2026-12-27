@@ -192,7 +192,7 @@ def test_the_xdjxz_jog_cpus_run_on_counted_time_with_their_keys_and_wheel(monkey
     (tmp_path / "LCD_RT.bin").write_bytes(b"")
     m = vm.model.load("xdjxz")
     _vm_args, mcus = vm.mcu_links(None, m, "qemu", {})
-    assert [argv[argv.index("-icount") + 1] for _name, argv in mcus] == ["shift=4", "shift=4"]
+    assert [argv[argv.index("-icount") + 1] for _name, argv in mcus] == ["shift=4,sleep=off", "shift=4,sleep=off"]
     vm_args, panels = vm.deck_controls(m, mcus, {})
     assert [a for a in vm_args if "virtserialport" in a] == [
         "virtserialport,chardev=deckpanel1,name=cdj.deckpanel1",
@@ -293,6 +293,7 @@ def test_a_start_with_the_deck_mcus_uses_no_saved_point(monkeypatch, capsys, nam
     m = types.SimpleNamespace(id="xdjaz", extract="extract/xdjaz", mcus=MCU_ROWS, deck_panel=None)
     env = {"SNAPSHOT": "idle"}
     monkeypatch.setattr(vm, "Layout", lambda: types.SimpleNamespace(packaged=False))
+    monkeypatch.setattr(vm.mixer_dsp, "who_mixes", lambda *a: "")
     monkeypatch.setattr(vm, "command", lambda *a: (["qemu"], env))
     monkeypatch.setattr(vm, "mcu_links", lambda *a: ([], [(name, ["qemu"])]))
     assert vm.start(m, env, True) == 0

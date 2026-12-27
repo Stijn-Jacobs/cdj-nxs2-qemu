@@ -17,6 +17,9 @@
  * that is slow or gone, whose driver can hold a call for a second, costs the
  * player and the master nothing.
  *
+ * What a card does not take at once waits, as the tap's does, and while the tap
+ * catches up (alsa_queue.c) all outputs play faster with it.
+ *
  * Every card plays by its host device's clock. The tap leads: a side output
  * stretches or shrinks a chunk by one frame in 1024, which is not heard, to
  * keep as much queued as the tap has. What that cannot make up for in time, a
@@ -34,12 +37,14 @@
 #include <string.h>
 #include <time.h>
 
+#include "alsa_queue.h"
 #include "alsa_side.h"
 
 #define SIDES_MAX 2
 #define SIDE_CHUNK 1024
-#define SIDE_RING 8192          /* frames, a power of two */
+#define SIDE_RING 32768         /* frames, a power of two */
 #define SIDE_LATENCY_US 100000  /* the tap's */
+#define SIDE_WAIT_MS 1200       /* over what the tap lets wait: it is as late as the tap */
 #define SIDE_NEAR 256           /* this far from the tap's queue a chunk is left as it is */
 #define SIDE_FAR 2048           /* past this it takes a step */
 #define SIDE_SMOOTH 32          /* chunks: the queues are read to a period, 1100 frames */
@@ -69,11 +74,14 @@ typedef struct {
     sem_t chunk;
     pthread_t thread;
     int started;
+    uint8_t faster[SIDE_RING / SIDE_CHUNK];     /* whether the tap plays that chunk faster */
 
     /* the thread's */
     void *out_pcm;
     int is_float, off, level;
     long size;                          /* the card's buffer */
+    Queue wait;                         /* frames it did not take yet */
+    CatchUp catch;
     long taken;                         /* frames it took since its last start */
     double ahead, refused_since, retry_at, retry_wait;
 } Side;
@@ -186,7 +194,12 @@ static long buffer_size(void *pcm)
     return get(pcm, &buffer, &period) ? 0 : (long)buffer;
 }
 
-void standin_side_follow(void *tap)
+long standin_card_queued(void *pcm)
+{
+    return queued(pcm, buffer_size(pcm));
+}
+
+void standin_side_follow(void *tap, long waiting)
 {
     long q;
 
@@ -197,7 +210,7 @@ void standin_side_follow(void *tap)
         tap_size = buffer_size(tap);
     }
     q = queued(tap, tap_size);
-    __atomic_store_n(&tap_queued, q < 0 ? 0 : q, __ATOMIC_RELAXED);
+    __atomic_store_n(&tap_queued, (q < 0 ? 0 : q) + waiting, __ATOMIC_RELAXED);
 }
 
 static int side_open(Side *s)
@@ -217,7 +230,7 @@ static int side_open(Side *s)
     return err || !s->size;
 }
 
-/* Frames to the card, as many as it takes at once. */
+/* Frames to the card, after those that wait: as many as it takes at once. */
 static void side_put(Side *s, const int32_t *frames, long n)
 {
     static long (*writei)(void *, const void *, unsigned long);
@@ -228,8 +241,9 @@ static void side_put(Side *s, const int32_t *frames, long n)
         writei = dlsym(RTLD_NEXT, "snd_pcm_writei");
         recover = dlsym(RTLD_DEFAULT, "snd_pcm_recover");
     }
-    while (done < n) {
-        ret = writei(s->out_pcm, frames + 2 * done, n - done);
+    standin_queue_put(&s->wait, frames, n);
+    while (s->wait.have) {
+        ret = writei(s->out_pcm, standin_queue_head(&s->wait), standin_queue_frames(&s->wait));
         if (ret == -EAGAIN) {
             break;
         }
@@ -242,6 +256,7 @@ static void side_put(Side *s, const int32_t *frames, long n)
             }
             continue;
         }
+        standin_queue_take(&s->wait, ret * s->wait.frame);
         done += ret;
     }
     if (done) {
@@ -270,6 +285,7 @@ static void side_refused(Side *s, double t)
     s->retry_wait = s->retry_wait ? 2 * s->retry_wait : SIDE_RETRY;
     s->retry_wait = s->retry_wait > SIDE_RETRY_MAX ? SIDE_RETRY_MAX : s->retry_wait;
     s->refused_since = 0;
+    standin_queue_drop(&s->wait);
 }
 
 static void side_restart(Side *s)
@@ -298,10 +314,10 @@ static int32_t between(const Side *s, int32_t a, int32_t b, uint32_t part)
     return a;
 }
 
-/* A chunk played over n frames. */
-static void stretch(const Side *s, int32_t *out, const int32_t *in, long n)
+/* A chunk of `len` frames played over n. */
+static void stretch(const Side *s, int32_t *out, const int32_t *in, long len, long n)
 {
-    uint64_t step = ((uint64_t)(SIDE_CHUNK - 1) << 16) / (n - 1);
+    uint64_t step = ((uint64_t)(len - 1) << 16) / (n - 1);
 
     for (long i = 0; i < n; i++) {
         uint64_t at = i * step;
@@ -322,18 +338,26 @@ static void silence(Side *s, long n)
     }
 }
 
+/* Frames on their way to the card: in the ring, and refused by it so far. */
+static long side_waiting(const Side *s)
+{
+    return __atomic_load_n(&s->in, __ATOMIC_ACQUIRE) - s->out + standin_queue_frames(&s->wait);
+}
+
 /* The next chunk of the ring, which holds one, to the card. */
 static void side_turn(Side *s)
 {
-    int32_t in[2 * (SIDE_CHUNK + 1)], out[2 * (SIDE_CHUNK + 1)];
+    int32_t chunk[2 * SIDE_CHUNK], in[2 * (CATCH_OUT + 1)], out[2 * (CATCH_OUT + 1)];
     unsigned at = s->out % SIDE_RING, first = SIDE_RING - at < SIDE_CHUNK ? SIDE_RING - at : SIDE_CHUNK;
-    long n, have, lead;
+    long len, n, have, lead;
+    int faster = s->faster[s->out / SIDE_CHUNK % (SIDE_RING / SIDE_CHUNK)];
     double t;
 
-    memcpy(in, s->ring + 2 * at, first * 2 * sizeof(*in));
-    memcpy(in + 2 * first, s->ring, (SIDE_CHUNK - first) * 2 * sizeof(*in));
+    memcpy(chunk, s->ring + 2 * at, first * 2 * sizeof(*in));
+    memcpy(chunk + 2 * first, s->ring, (SIDE_CHUNK - first) * 2 * sizeof(*in));
+    len = standin_catch_up(&s->catch, faster, s->is_float, chunk, SIDE_CHUNK, in);
     /* stretch() looks one frame past the last. */
-    memcpy(in + 2 * SIDE_CHUNK, in + 2 * (SIDE_CHUNK - 1), 2 * sizeof(*in));
+    memcpy(in + 2 * len, in + 2 * (len - 1), 2 * sizeof(*in));
     __atomic_store_n(&s->out, s->out + SIDE_CHUNK, __ATOMIC_RELEASE);
     if (s->off) {
         return;
@@ -353,7 +377,7 @@ static void side_turn(Side *s)
     if (!s->level) {
         /* Just started, or ran out: up to the tap's queue in one go. */
         have = queued(s->out_pcm, s->size);
-        silence(s, lead - (have < 0 ? 0 : have) - SIDE_CHUNK);
+        silence(s, lead - (have < 0 ? 0 : have) - side_waiting(s) - SIDE_CHUNK);
         s->ahead = 0;
         s->level = 1;
     } else if (s->ahead > SIDE_FAR) {
@@ -363,11 +387,11 @@ static void side_turn(Side *s)
         silence(s, SIDE_CHUNK);
         s->ahead += SIDE_CHUNK;
     }
-    n = SIDE_CHUNK - (s->ahead > SIDE_NEAR) + (s->ahead < -SIDE_NEAR);
-    if (n != SIDE_CHUNK) {
-        stretch(s, out, in, n);
+    n = len - (s->ahead > SIDE_NEAR) + (s->ahead < -SIDE_NEAR);
+    if (n != len) {
+        stretch(s, out, in, len, n);
     }
-    side_put(s, n == SIDE_CHUNK ? in : out, n);
+    side_put(s, n == len ? in : out, n);
     t = side_now();
     if (s->refused_since && t - s->refused_since > SIDE_STALL) {
         side_refused(s, t);
@@ -375,7 +399,7 @@ static void side_turn(Side *s)
     }
     have = queued(s->out_pcm, s->size);
     if (lead >= 0 && have >= 0) {
-        have += __atomic_load_n(&s->in, __ATOMIC_ACQUIRE) - s->out;
+        have += side_waiting(s);
         s->ahead += (have - lead - s->ahead) / SIDE_SMOOTH;
     }
 }
@@ -407,6 +431,7 @@ static void side_start(Side *s, unsigned rate)
     }
     if (!s->started) {
         s->rate = rate;
+        s->wait = (Queue){ .name = s->role, .limit_ms = SIDE_WAIT_MS, .frame = 2 * sizeof(int32_t), .rate = rate };
         sem_init(&s->chunk, 0, 0);
         s->started = !pthread_create(&s->thread, NULL, side_run, s);
     }
@@ -455,6 +480,7 @@ void standin_side_write(void *pcm, const void *buf, int interleaved, long frames
         }
         side_take(s, buf, interleaved, frames);
         for (; s->in - s->posted >= SIDE_CHUNK; s->posted += SIDE_CHUNK) {
+            s->faster[s->posted / SIDE_CHUNK % (SIDE_RING / SIDE_CHUNK)] = standin_catching;
             sem_post(&s->chunk);
         }
     }

@@ -1,5 +1,10 @@
 # How it works
 
+[Front page](../README.md) › [Documentation](README.md) › How it works
+
+This page is about every player. Its second half takes the CDJ-2000NXS2 apart
+as the worked example, and says so where it starts.
+
 Every player here runs Pioneer's own firmware, unchanged. Nothing is patched
 to make it start, and nothing from Pioneer is in this repository: setup unpacks
 the update you bring. What the emulator supplies is the hardware around the
@@ -284,7 +289,7 @@ start and says so. Run `./setup.sh --firmware <C2KNXS2.UPD>` again to rebuild it
 | `build.sh` | the build step underneath setup (`./build.sh main`, `display`, …) |
 | `models/` | one profile per player, read by the firmware and launch scripts (see `models/README.md`) |
 | `players/` | a folder per player with what is that player's own (see [A player is data](#a-player-is-data)) |
-| `hw/dj/` | the board sources, one folder per family under `boards/` ([Platforms](platforms.md) says which); `common/` is what every board shares, `c6x/` the C66x DSP core, its SoC peripherals and the JIT generator (`tools/`), with `bfin/`, `m16c/`, `sh7269/` and `imxrt/` holding the other cores |
+| `hw/dj/` | the board sources, one folder per family under `boards/` ([Platforms](platforms.md) says which); `common/` is what every board shares, `c6x/` the C66x DSP core, its SoC peripherals and the JIT generator (`tools/`), `c67x/` the older players' C6747 and C6727 around that core, `dsp56300/` the DSP56371 of the CDJ-850, CDJ-350 and CDJ-400. `bfin/` (Blackfin), `m16c/`, `sh7269/` and `imxrt/` (i.MX RT) are the display and jog processors; `am335x/`, `k2g/` (66AK2G) and `78k0r/` are chips of DJ mixers, which are not listed yet |
 | `linux/` | the Linux players: the guest kernel build, the unpackers for the updates, the `LD_PRELOAD` stand-in and one folder per board family ([overview](../linux/README.md)) |
 | `mods/` | the [mods](mods.md), one folder each |
 | `modtools/` | the tools that patch them into the display, MAIN and DSP firmware ([which does what](mods.md#the-tools)) |
@@ -293,7 +298,7 @@ start and says so. Run `./setup.sh --firmware <C2KNXS2.UPD>` again to rebuild it
 | `scripts/firmware/` | unpacking and verifying the update file |
 | `scripts/media/` | the USB stick image builder; `collection_xml.py` and `bpm_estimate.py` turn a plain folder of music into the XML [baken](https://github.com/M-Igashi/baken) reads for the other USB step; `make_test_stick.py` builds a stick of synthetic test tracks whose grid, key and cues are known exactly |
 | `scripts/run/` | the run chain behind the launchers, the panel and monitor sockets, the controller relay and the run reports |
-| `scripts/net/` | the Pro DJ Link segment: DHCP server, capture, capture scorer, `tempo_master.py` (a tempo master player the decks can sync to), and `tap_setup.ps1` for the [TAP adapter](pro-dj-link.md#rekordbox-ableton) |
+| `scripts/net/` | the Pro DJ Link segment: DHCP server, capture, capture scorer, `tempo_master.py` (a tempo master player the decks can sync to), `on_air_mixer.py` (a mixer that tells the decks which channels are on air), and `tap_setup.ps1` for the [TAP adapter](pro-dj-link.md#rekordbox-ableton) |
 | `scripts/dev/ghidra/` | Ghidra annotations of the CDJ-850, CDJ-350 and CDJ-400 firmware and the script that applies them to your own imports ([guide](../scripts/dev/ghidra/README.md)) |
 | `scripts/dev/debug/` | the display processor's debugging aids: `bfin_trace.py` reads `CDJ_BF531_TRACE` tracepoint files, `gui_dump.py` dumps a GUI runtime's state over the `CDJ_BF531_GDB` debugger. `usb_trace.py` names the files a player read from its stick, from a `CDJ_USB_TRACE` log (the SH players); `usbip_fakehost.py` plays the USB/IP host against `usbip_server.py` |
 | `midi/` | the MIDI controller bridge, controller profiles, mappings and the learn tool |

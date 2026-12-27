@@ -4,7 +4,7 @@
 
 #include <stdint.h>
 
-#define FAKE_HEARD (1 << 21)     /* some 20 s of stereo */
+#define FAKE_HEARD (1 << 24)     /* some 190 s of stereo */
 
 /* A card of standin_side_real.c: 0 the tap's, 1 the side output's. */
 typedef struct {

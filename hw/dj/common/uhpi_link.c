@@ -37,6 +37,7 @@
 #include "qemu/thread.h"
 #include "qapi/error.h"
 #include "chardev/char-fe.h"
+#include "system/runstate.h"
 #include "uhpi_link.h"
 
 #define HPI_WINDOW          0x20
@@ -182,6 +183,17 @@ static void link_hpic_write(UhpiLink *s, uint16_t data)
     s->hpic |= data & HPIC_DSPINT;
 }
 
+/*
+ * Whether a read may wait on for its answer. When QEMU ends, the main loop
+ * waits for the CPU and delivers no more answers, so each word would take the
+ * whole HPI_READ_WAIT_MS, and one LDM reads many.
+ */
+static bool link_may_wait(int64_t deadline)
+{
+    return qemu_clock_get_ms(QEMU_CLOCK_REALTIME) < deadline &&
+           !runstate_check(RUN_STATE_SHUTDOWN);
+}
+
 /* Two read cycles of one word, answered in order. */
 static uint32_t link_read_word(UhpiLink *s, unsigned hcntl)
 {
@@ -204,7 +216,7 @@ static uint32_t link_read_word(UhpiLink *s, unsigned hcntl)
             }
             while (s->ra_live && s->ra_pos + 2 > s->ra_got &&
                    (s->ra_n < 0 || s->ra_pos < s->ra_n) &&
-                   qemu_clock_get_ms(QEMU_CLOCK_REALTIME) < deadline) {
+                   link_may_wait(deadline)) {
                 qemu_cond_timedwait(&s->reply, &s->lock, 100);
             }
             if (had_bql) {
@@ -241,13 +253,12 @@ static uint32_t link_read_word(UhpiLink *s, unsigned hcntl)
         bql_unlock();
     }
     qemu_mutex_lock(&s->lock);
-    while (s->nreplies < 2 &&
-           qemu_clock_get_ms(QEMU_CLOCK_REALTIME) < deadline) {
+    while (s->nreplies < 2 && link_may_wait(deadline)) {
         qemu_cond_timedwait(&s->reply, &s->lock, 100);
     }
     if (s->nreplies == 2) {
         v = link_word(s, s->replies);
-    } else if (s->timeouts++ < 4) {
+    } else if (!runstate_check(RUN_STATE_SHUTDOWN) && s->timeouts++ < 4) {
         warn_report("uhpi: no answer from the DSP host port in %u ms",
                     HPI_READ_WAIT_MS);
     }

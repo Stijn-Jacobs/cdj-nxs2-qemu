@@ -6,10 +6,14 @@ data in its `.2EX` analysis file (the `PWV7` detail and `PWV6` overview tags
 rekordbox writes). A track without that data, or whose `PWV7` does not match
 its colour waveform in length, keeps the stock colours.
 
-<img src="../../docs/img/mods/three_band.png" alt="The same track with the stock colours and with three_band, side by side" width="640">
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/pair-three-band-dark.webp">
+<img src="../../docs/img/pair-three-band-light.webp" alt="The same track with the stock colours and with three_band, side by side" width="880">
+</picture>
+</p>
 
-*Left, the stock colours; right, three_band on the same track: low in blue,
-mid in amber, high in white, in the centre waveform and the overview strip.*
+<p align="center"><sub>Left, the stock colours; right, three_band on the same track: low in blue, mid in amber, high in white, in the centre waveform and the overview strip.</sub></p>
 
 | | |
 |---|---|

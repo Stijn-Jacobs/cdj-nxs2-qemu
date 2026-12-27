@@ -91,9 +91,35 @@ def kernel_phase_hint(platform, arch):
     return hint
 
 
+# MSYS2 takes one MINGW64 package after another out of its lists, and GTK 3 went
+# with what only it needs. The files stay on its server, signed, so pacman -U
+# still installs these, the last ones made.
+MSYS2_FILES = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-%s-any.pkg.tar.zst"
+GTK_FILES = (
+    "adwaita-icon-theme-51.0-1", "adwaita-icon-theme-legacy-46.2-1", "atk-2.62.2-1",
+    "egl-headers-1.5.r284.3ae2b7c-1", "gles-headers-3.2.r1065.7fc154c-1", "gtk-update-icon-cache-3.24.52-1",
+    "gtk3-3.24.52-1", "hicolor-icon-theme-0.18-1", "json-glib-1.10.8-2", "libdatrie-0.2.14-1",
+    "libepoxy-1.5.10-7", "librsvg-2.63.5-1", "libthai-0.1.30-1", "pango-1.59.0-1", "shared-mime-info-2.5.1-2",
+)
+
+
+def files_for(platform, missing):
+    """The addresses of the packages that pacman's lists no longer have."""
+    return [MSYS2_FILES % f for f in GTK_FILES] if platform == host.WINDOWS and "gtk+-3.0" in missing else []
+
+
+def pacman_commands(missing):
+    """What installs them in an MSYS2 shell, one command a line."""
+    names = packages_for(host.WINDOWS, missing)
+    commands = ["pacman -S --needed " + " ".join(names)] if names else []
+    if files_for(host.WINDOWS, missing):
+        commands.append("pacman -U --needed " + MSYS2_FILES % ("{%s}" % ",".join(GTK_FILES)))
+    return commands
+
+
 def packages_for(platform, missing):
     """The packages that provide them, in this OS's package manager's names
-    (Debian's on Linux)."""
+    (Debian's on Linux), but for those of files_for."""
     return sorted({p for x in missing for p in _pkg_for(platform, x).split()})
 
 
@@ -104,7 +130,7 @@ def _pkg_for(platform, x):
                 "meson": "mingw-w64-x86_64-meson", "pkg-config": "mingw-w64-x86_64-pkgconf",
                 "python": "mingw-w64-x86_64-python", "glib-2.0": "mingw-w64-x86_64-glib2",
                 "pixman-1": "mingw-w64-x86_64-pixman", "zlib": "mingw-w64-x86_64-zlib",
-                "gtk+-3.0": "mingw-w64-x86_64-gtk3", "sdl2": "mingw-w64-x86_64-SDL2",
+                "gtk+-3.0": "", "sdl2": "mingw-w64-x86_64-SDL2",
                 "distlib": "mingw-w64-x86_64-python-distlib", "diff": "diffutils",
                 "ld.lld": "lld", "llvm-objcopy": "llvm", "elf.h": "msys2-runtime-devel"}.get(x, x)
     if platform == host.MACOS:

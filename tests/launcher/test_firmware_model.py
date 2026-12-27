@@ -118,6 +118,13 @@ def test_prepare_names_the_model_on_a_hash_mismatch(tmp_path):
         firmware.prepare(str(tmp_path), model=m, say=said.append)
 
 
+def test_a_mixer_that_is_only_drawn_has_nothing_to_install(tmp_path):
+    m = model.load("djm850")
+    assert m.drawn_only and firmware.plan(m, []) == []
+    with pytest.raises(firmware.FirmwareError, match="the DJM-850 has no firmware to install: only its face is drawn"):
+        firmware.prepare(str(tmp_path), model=m)
+
+
 def test_main_unknown_model_is_reported_without_a_prefix(capsys):
     assert firmware.main(["--model", "bogus", "x.upd"]) == 1
     assert capsys.readouterr().err.startswith("unknown model 'bogus'")

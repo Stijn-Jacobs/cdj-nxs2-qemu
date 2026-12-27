@@ -1,5 +1,7 @@
 # Bringing your player's key
 
+[Front page](../README.md) › [Documentation](README.md) › Bringing your player's key
+
 The newer players' firmware updates are **encrypted**. Like the firmware
 itself, the key is **not included** and never will be: it belongs to the
 player, and you supply it from a unit you own. The emulator reads it only while

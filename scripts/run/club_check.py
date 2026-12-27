@@ -163,7 +163,9 @@ def resolve_model(name):
     if not hits:
         hits = [m for m in known if m.endswith(key)]
     if len(hits) > 1:
-        # A bring-up player that is not listed does not take a short name.
+        # A mixer reads no stick, and a bring-up player that is not listed does
+        # not take a short name.
+        hits = [m for m in hits if not _models().load(m).is_mixer] or hits
         hits = [m for m in hits if _models().load(m).listed] or hits
     if len(hits) == 1:
         return hits[0]

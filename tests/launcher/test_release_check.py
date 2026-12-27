@@ -550,7 +550,7 @@ def test_a_failed_run_keeps_a_few_screens_and_tidies_the_rest(tmp_path):
         path.write_bytes(b"x")
         os.utime(path, (i, i))
     (tmp_path / "out" / "d1" / "audio.wav").write_bytes(b"x")
-    release_check.tidy_run(lay, str(tmp_path / "out"), "d1", True, False)
+    release_check.tidy_run(lay, str(tmp_path / "out"), "d1", ["load", "functions"], False)
     kept = sorted(os.listdir(tmp_path / "out" / "d1" / "failed-screens"))
     assert len(kept) == release_check.FAILED_SCREENS and kept[0] == "s0000.ppm" and kept[-1] == "s0019.ppm"
     assert os.listdir(tmp_path / "out" / "d1") == ["failed-screens"]
@@ -561,8 +561,21 @@ def test_a_good_run_keeps_no_screens(tmp_path):
     shots = tmp_path / "out" / "d1" / "shots"
     shots.mkdir(parents=True)
     (shots / "s0000.ppm").write_bytes(b"x")
-    release_check.tidy_run(lay, str(tmp_path / "out"), "d1", False, False)
+    release_check.tidy_run(lay, str(tmp_path / "out"), "d1", ["sound"], False)
     assert os.listdir(tmp_path / "out" / "d1") == []
+
+
+def test_a_failed_step_keeps_the_last_screen(tmp_path):
+    lay = type("L", (), {"tmp": str(tmp_path / "tmp")})
+    for deck, failed in (("d1", ["functions"]), ("d2", ["app"])):
+        shots = tmp_path / "out" / deck / "shots"
+        shots.mkdir(parents=True)
+        for i in range(3):
+            path = shots / ("s%04d.ppm" % i)
+            path.write_bytes(b"x")
+            os.utime(path, (i, i))
+        release_check.tidy_run(lay, str(tmp_path / "out"), deck, failed, False)
+        assert os.listdir(tmp_path / "out" / deck / "failed-screens") == ["s0002.ppm"]
 
 
 class Sampler:

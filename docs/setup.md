@@ -1,5 +1,7 @@
 # Setup in detail
 
+[Front page](../README.md) › [Documentation](README.md) › Setup in detail
+
 The [quick start](../README.md#quick-start) covers the common path. This page has
 every step of `./setup.sh`, its options, what differs per player and other
 firmware versions. Setup is the same two commands for every supported player;
@@ -31,6 +33,44 @@ replace the program and keep that folder.
 
 What is built or run with `bash`, `python3` or `build.sh` in these pages is for the
 source version.
+
+<a id="macos-first-time"></a>
+
+**The first time on macOS.** The program is not signed with an Apple developer ID,
+so macOS refuses to open it. To allow it:
+
+1. Open `CDJ-Emulator.app` once and close the warning.
+2. Go to **System Settings > Privacy & Security**, scroll down to **Security** and
+   click **Open Anyway**. macOS asks for your password. The button is there for
+   about an hour after step 1
+   ([Apple's page](https://support.apple.com/guide/mac-help/mh40616/mac)).
+
+Do this only for a copy from the
+[releases page](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu/releases). The program
+opens a Terminal window, where setup asks its questions.
+
+<a id="building-from-source"></a>
+
+## Building from source
+
+The build and the DSP module take about 3 GB of disk, a Linux player some 3.5 GB
+more, and setup needs Python 3.11 or newer. Get a shell for your system first:
+
+| system | what to do first |
+|---|---|
+| **Windows** | Install [MSYS2](https://www.msys2.org) and open the **MSYS2 MINGW64** shell. `setup.sh` tells you which packages to add. |
+| **Linux** (native or WSL) | Nothing. Any shell will do; `setup.sh` prints the `apt` command for anything missing. |
+| **macOS** (Apple silicon or Intel) | Install the Xcode Command Line Tools and [Homebrew](https://brew.sh), then the build tools and a newer bash (macOS's own is 3.2; the scripts find Homebrew's by themselves): `xcode-select --install` then `brew install bash ninja meson pkgconf glib pixman libslirp python`. The Linux players also need `brew install llvm lld make` |
+
+Then clone the repository and run `./setup.sh` in it, as in the
+[quick start](../README.md#from-source). It asks which player you want (Enter keeps
+the CDJ-2000NXS2); `./setup.sh --model <id> --firmware <update file>` names it up
+front. Setup remembers the player, so `./start.sh` alone starts it from then on.
+
+**Updating:** `git pull`, then `./start.sh` as usual. The emulator is compiled, so
+when a pull changed its code `start.sh` notices and rebuilds it (`./build.sh main
+display` does the same by hand for the CDJ-2000NXS2). A pull that changed the DSP
+module's generator also needs the module built again (see [DSP module](dsp-module.md)).
 
 ## The setup steps
 
@@ -64,7 +104,8 @@ skipped when it is already done:
    the tag's tempo. Without a tag, setup measures the tempo over the whole track (the first 20 minutes
    of a longer one) and lays a grid of one steady tempo. When the tempo
    changes or drifts, setup says so, and that grid fits part of the track at
-   most. Half or double speed, and which beat starts the bar, can come out
+   most; it can say so of a steady track too. The measured tempo can be a few
+   tenths of a BPM off. Half or double speed, and which beat starts the bar, can come out
    wrong. MP3, FLAC, WAV and AIFF need
    nothing extra for that, AAC/M4A and ALAC need `ffmpeg` on Windows and
    Linux (macOS decodes them itself). A track that ends up with no grid still
@@ -129,7 +170,7 @@ skipped when it is already done:
                                 (unsupported, see the end of this page)
   --decks 1|2   --name <deck name>   --relay-port <port>
                                 the "your setup" answers of the CDJ-2000NXS2
-  --djlink on|off               Pro DJ Link, on the CDJ-2000NXS2 and the Linux players
+  --djlink on|off               Pro DJ Link, on the CDJ-2000NXS2, DJM-900NXS2 and Linux players
                                 that have it
   --audio on|off   --controller none|<profile>|learn
                                 sound and a MIDI controller (learn: CDJ-2000NXS2)
@@ -193,6 +234,16 @@ big-endian emulator their SH-2A MAIN runs on; the CDJ-400 does the same on the
 ColdFire emulator. The CDJ-400 has no screen of its own to show: the app draws
 its fluorescent display from the frame MAIN sends the panel. Which players exist is whatever
 has a profile in `models/`.
+
+### The DJM-900NXS2
+
+The one mixer setup lists, experimental: its panel works, but it makes no sound
+(see [Platforms](platforms.md#am335x-family)).
+
+```sh
+./setup.sh --model djm900nxs2 --firmware path/to/DJM-900NXS2_208.upd     # firmware 2.08
+./start.sh --model djm900nxs2
+```
 
 <a id="linux-players"></a>
 

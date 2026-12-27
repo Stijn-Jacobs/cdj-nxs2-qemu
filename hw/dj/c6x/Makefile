@@ -52,7 +52,7 @@ $(O)/c6xrun: c6xrun.c $(CORE_O) $(SOC_O) $(PEER_O) | $(O)
 # A C6747-class DSP booted from a TI AIS image (raw, or in gzip'd S-records).
 # Its EDMA3 is the C6747 decks' model.
 $(O)/c6747run: c6747run.c soc_uhpi.c soc_aisboot.c soc_gpio.c ../c67x/dsp_edma3.c $(CORE_O) | $(O)
-	$(CC) $(CFLAGS) -I../c67x $^ -o $@ -lm -lz $(GLIB_LIBS) $(SOCK_LIBS)
+	$(CC) $(CFLAGS) -I../c67x $^ -o $@ -lm -lz -lpthread $(GLIB_LIBS) $(SOCK_LIBS)
 
 # Re-runs a c66x_record_open log with no SoC: the core's benchmark and oracle.
 $(O)/c6xreplay: c6xreplay.c $(CORE_O) | $(O)
@@ -116,6 +116,14 @@ copy-burst-test:
 c6747-spilink-test: $(O)/c6747run
 	python3 tests/test_c6747_spilink.py $(O) $(TIC6X)
 
+# The thread that sends for -spithread: the order over two sockets, and its end
+# with a peer that reads and with one that does not.
+link-writer-test: $(O)/link_writer_test
+	$(O)/link_writer_test
+
+$(O)/link_writer_test: tests/link_writer_test.c link_writer.h host_sock.h | $(O)
+	$(CC) $(CFLAGS) -I. $< -o $@ -lpthread $(SOCK_LIBS)
+
 # c6747run's UHPI host, played by a script that boots a three-section program.
 c6747-hpilink-test: $(O)/c6747run
 	python3 tests/test_c6747_hpilink.py $(O) $(TIC6X)
@@ -134,6 +142,7 @@ c6747-replay-test: $(O)/c6747run
 c6747-aisboot-test: $(O)/c6747run
 	python3 tests/test_c6747_aisboot.py $(O) $(TIC6X)
 	python3 tests/test_c6747_horizon_links.py $(O)
+	python3 tests/test_c6747_aiscue.py $(O)
 
 # A double-precision source read late, interpreted and from a compiled module.
 jit-dpread-test: $(O)/libc66x.so
@@ -157,9 +166,17 @@ c6747-pcmquiet-test: $(O)/c6747run
 c6747-window-test: $(O)/c6747run
 	python3 tests/test_c6747_window.py $(O)
 
+# The same with a listener that stops reading; needs no assembler.
+c6747-pcmstall-test: $(O)/c6747run
+	python3 tests/test_c6747_pcmstall.py $(O)
+
+# The same with a sender that stands still for a moment and then sends all of it at once; needs no assembler.
+c6747-pcmburst-test: $(O)/c6747run
+	python3 tests/test_c6747_pcmburst.py $(O)
+
 # c6747run's -pollskip loop search, over the mixer programs in MIXER_CONT_UCOM_IMAGE
 # and MIXER_BIN_XZ_IMAGE when they are given.
 c6747-pollskip-test: $(O)/c6747run
 	python3 tests/test_c6747_pollskip.py $(O)
 
-.PHONY: all m1 core-test ext-test native-test fft-test copy-burst-test jit-dpread-test c6747-spilink-test c6747-hpilink-test uhpi-test c6747-replay-test c6747-aisboot-test c6747-pcmlanes-test c6747-pcmquiet-test c6747-pollskip-test c6747-window-test clean
+.PHONY: all m1 core-test ext-test native-test fft-test copy-burst-test jit-dpread-test c6747-spilink-test link-writer-test c6747-hpilink-test uhpi-test c6747-replay-test c6747-aisboot-test c6747-pcmlanes-test c6747-pcmquiet-test c6747-pcmstall-test c6747-pcmburst-test c6747-pollskip-test c6747-window-test clean

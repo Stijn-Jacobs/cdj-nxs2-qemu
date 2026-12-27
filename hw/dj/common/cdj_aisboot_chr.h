@@ -4,7 +4,9 @@
  * bytes the SPI master clocks out go to the DSP's boot ROM, the bytes it
  * clocks back (one for each) and the ROM's ready line come back. The
  * framing is the runner's (c6x/soc_aisboot.h): "AIS1" both ways, then
- * 'D' n bytes each way and 'P' pin level for the ready line.
+ * 'D' n bytes each way and 'P' pin level for the ready line. Once the DSP's
+ * program runs a frame of its SPI goes as one record, 'F' n words each way: the
+ * DSP's comes with the edge that asks for the master's.
  */
 #ifndef CDJ_AISBOOT_CHR_H
 #define CDJ_AISBOOT_CHR_H
@@ -23,6 +25,15 @@ AisbootChr *aisboot_chr_new(Chardev *chr, qemu_irq ready,
                                           unsigned len),
                             void (*pin)(void *opaque, unsigned gpio, int level),
                             void *opaque);
+
+/* frame gets the n words the DSP shifts out during the master's next frame,
+ * most significant byte first; the ready line's edge comes after it. */
+void aisboot_chr_set_frame(AisbootChr *a, void (*frame)(void *opaque,
+                                                        const uint8_t *words,
+                                                        unsigned n));
+
+/* The master's whole frame of n (1..255) words, in the same form. */
+void aisboot_chr_send_frame(AisbootChr *a, const uint8_t *words, unsigned n);
 
 /* The level the board drives on a DSP GPIO pin. */
 void aisboot_chr_send_pin(AisbootChr *a, unsigned gpio, int level);

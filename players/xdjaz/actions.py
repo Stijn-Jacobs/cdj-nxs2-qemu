@@ -17,7 +17,7 @@ its push 0x22C1A40, the analogue groups 0x22C10E8..0x22C13D0 and the loop at
 """
 
 from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameByte, FrameEncoder, FrameJog,
-                         FrameKey, FrameSlider, frame_bits, pad_rgb, resolver)  # noqa: F401
+                         FrameKey, FrameSlider, FrameStrip, frame_bits, pad_rgb, resolver)  # noqa: F401
 
 KEYS = TWO_DECK_KEYS
 
@@ -134,17 +134,17 @@ ACTIONS = {a.name: a for a in [
     _level("headphones_level", 0x4d, _D),
     _level("color_fx_parameter", 0x4e, _D),
 
-    # The mixer keys, momentary bits the mixer MCU reports at 0x14-0x18. Its
-    # lamps are its own: nothing in MAIN's frame lights them. SOUND COLOR FX:
-    # 0x15 bits 5-0 are the player's soundColorFxButton[0-5] (parser
-    # 0x22C1580), taken here in the panel's reading order, as BEAT FX CH
-    # SELECT's are; FILTER, the last, is the one the stand-in mixer plays.
-    FrameKey("color_fx_space", "m0x15", 0x20, _D),
+    # The mixer keys, momentary bits the mixer MCU reports at 0x14-0x18; it
+    # lights their lamps itself (MIXER_LAMPS below). Which SOUND COLOR FX a bit
+    # is comes from that MCU, which reads the same byte from its panel (0x2782),
+    # picks the effect's number from it (0x9DDC) and sends that to the mixer
+    # DSP: 1 SPACE, 2 DUB ECHO, 3 SWEEP, 4 NOISE, 5 CRUSH, 6 FILTER.
+    FrameKey("color_fx_noise", "m0x15", 0x20, _D),
     FrameKey("color_fx_dub_echo", "m0x15", 0x10, _D),
-    FrameKey("color_fx_crush", "m0x15", 0x08, _D),
-    FrameKey("color_fx_sweep", "m0x15", 0x04, _D),
-    FrameKey("color_fx_noise", "m0x15", 0x02, _D),
-    FrameKey("color_fx_filter", "m0x15", 0x01, _D),
+    FrameKey("color_fx_sweep", "m0x15", 0x08, _D),
+    FrameKey("color_fx_filter", "m0x15", 0x04, _D),
+    FrameKey("color_fx_space", "m0x15", 0x02, _D),
+    FrameKey("color_fx_crush", "m0x15", 0x01, _D),
     FrameKey("beat_fx_on", "m0x16", 0x01, _D),
     FrameKey("beat_fx_beat_down", "m0x14", 0x20, _D),
     FrameKey("beat_fx_beat_up", "m0x14", 0x10, _D),
@@ -159,6 +159,10 @@ ACTIONS = {a.name: a for a in [
     # order, the order the keys sit on the panel.
     *[FrameKey(f"beat_fx_ch_{i}", "m0x17", mask, _D)
       for i, mask in enumerate((0x20, 0x80, 0x40, 0x10, 0x01, 0x08, 0x04, 0x02))],
+    # The X-PAD: 1 at 0x1c while a finger is on it, and at 0x1d where, 0 to
+    # 127 (the panel MCU's builder, 0x1F5C of its firmware). The mixer MCU
+    # turns the effect on for as long, longer beats at the higher end (0xD192).
+    FrameStrip("x_pad", "m0x1d", ("m0x1c", 0x01), _D),
     FrameKey("ch1_cue", "m0x14", 0x08, _D),
     FrameKey("ch2_cue", "m0x14", 0x04, _D),
     FrameKey("ch3_cue", "m0x14", 0x02, _D),
@@ -187,7 +191,8 @@ ACTIONS = {a.name: a for a in [
 # The lamps, as the player sends them to the ErP sub-CPU (TX builder 0x22B6018):
 # each deck has a 0x38-byte block, frame 0x08 left and 0x40 right, which the
 # panel port sends back as that deck's `pnl` state. Bytes 0x00-0x04 hold the
-# status LEDs as 2-bit levels (0 off, 1 dim, 2 lit), so a role masks both bits.
+# status LEDs as 2-bit levels (0 off, 1 dim, 2 lit), so a role masks the upper bit:
+# MASTER is dim on every deck that is not the master.
 # Confirmed on a running player by pressing each key and reading the block back:
 # slip, master, master_tempo, sync, quantize, tempo_reset and jog_mode toggle
 # the bits below. loop_in/loop_out/reloop/play/cue light from the deck's loop
@@ -198,25 +203,76 @@ ACTIONS = {a.name: a for a in [
 # through its last 30 s or after it ends: the end-of-track warning is not a
 # lamp here, and the jog ring has no role to flash from.
 LAMPS = {
-    "slip": (0x00, 0x03),
-    "master_tempo": (0x00, 0x0C),
-    "master": (0x00, 0x30),
-    "reloop": (0x01, 0x03),
-    "tempo_reset": (0x01, 0x30),
-    "sync": (0x01, 0xC0),
-    "quantize": (0x02, 0x0C),
-    "loop_out": (0x02, 0x30),
-    "loop_in": (0x02, 0xC0),
-    "play": (0x03, 0x03),
-    "cue": (0x03, 0x0C),
-    "jog_mode": (0x04, 0x30),
-    # Where the player's formatter puts these; a DECK key not chosen is dim.
-    "slip_reverse": (0x00, 0x80),
+    "slip": (0x00, 0x02),
+    "master_tempo": (0x00, 0x08),
+    "master": (0x00, 0x20),
+    "reloop": (0x01, 0x02),
+    "tempo_reset": (0x01, 0x20),
+    "sync": (0x01, 0x80),
+    "quantize": (0x02, 0x08),
+    "loop_out": (0x02, 0x20),
+    "loop_in": (0x02, 0x80),
+    "play": (0x03, 0x02),
+    "cue": (0x03, 0x08),
+    "jog_mode": (0x04, 0x20),
+    # KEY SYNC goes on with its key on a track with a known key. While its deck
+    # is the master the player turns it off, MASTER on another deck brings it back.
     "key_sync": (0x01, 0x08),
+    # The DECK key not chosen is dim.
     "deck_select": (0x04, 0x02),
     "deck_select_3_4": (0x04, 0x08),
+    # Where the player's formatter puts these.
+    "slip_reverse": (0x00, 0x80),
     "vinyl_speed_adjust": (0x04, 0x80),
 }
+
+# The mixer section's lamps, in the frame the mixer MCU sends its panel MCU
+# (builder 0x22C2 of its firmware), on a page of their own: a byte each, 0
+# off, 1 dim and 2 lit; the MCU makes the blinks itself. Which key's a lamp is
+# comes from the code that sets it: the CUE keys toggle theirs (0x18ACC), TALK
+# OVER and the MIC keys too (0x1889C), and so do the FX FREQUENCY keys, FX
+# QUANTIZE, BEAT FX ON/OFF, whose lamp blinks while the effect is on, and TAP,
+# whose lamp goes out while it is held (0x9D38). Of the eight CH SELECT keys and
+# the six SOUND COLOR FX (0x9E8C) the chosen one's is lit or blinks.
+MIXER_LAMP_PAGE = "mix"
+MIXER_LAMPS = {role: (at, 0x02) for role, at in {
+    **{f"ch{n}_cue": 0x07 + n for n in range(1, 5)},
+    "master_cue": 0x0c,
+    "link_cue": 0x0d,
+    "beat_fx_on": 0x0e,
+    "talk_over": 0x10,
+    "mic1_on": 0x11,
+    "mic1_signal": 0x12,
+    "mic1_clip": 0x13,
+    "mic2_on": 0x14,
+    "mic2_signal": 0x15,
+    "mic2_clip": 0x16,
+    "color_fx_space": 0x18,
+    "color_fx_dub_echo": 0x19,
+    "color_fx_noise": 0x1a,
+    "color_fx_crush": 0x1b,
+    "color_fx_sweep": 0x1c,
+    "color_fx_filter": 0x1d,
+    "beat_fx_tap": 0x1e,
+    "fx_quantize": 0x1f,
+    "fx_freq_low": 0x20,
+    "fx_freq_mid": 0x21,
+    "fx_freq_hi": 0x22,
+    # In the keys' order: channels 3, 1, 2 and 4, MIC, CF.A, CF.B and MST.
+    **{f"beat_fx_ch_{i}": at for i, at in enumerate((0x25, 0x23, 0x24, 0x26, 0x27, 0x29, 0x2a, 0x28))},
+}.items()}
+MIXER_LAMP_ROLES = tuple(MIXER_LAMPS)
+LAMPS.update(MIXER_LAMPS)
+
+# The level meters, on the same page: a 16-bit word each, a bit for each of its
+# 11 segments, these from the bottom up, the peak's among them (tables 0x2AE8
+# and 0x2B00). The MCU makes them of the mixer DSP's levels (0x18660).
+_METER_BITS = (1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12)
+METER_LAMPS = {role: tuple((0x2c + 2 * i + bit // 8, 1 << bit % 8) for bit in _METER_BITS)
+               for i, role in enumerate(("ch1", "ch2", "ch3", "ch4", "master_l", "master_r"))}
+# Without that program the stand-in's own mix publishes these levels instead:
+# the deck and side each is sent as (the vu= of the sound row).
+METER_LEVELS = {"ch1": (1, "l"), "ch2": (2, "l"), "master_l": (3, "l"), "master_r": (3, "r")}
 
 # The performance-pad colours in the same block: a 3-byte (R, G, B) triple per
 # lamp on a 4-byte stride. The four pad-mode keys are at 0x06 + 4(i-1), lit

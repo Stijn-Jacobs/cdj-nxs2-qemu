@@ -250,6 +250,16 @@ def test_deck_short_names(typed, model):
     assert club_check.resolve_model(typed) == model
 
 
+def test_a_listed_mixer_changes_no_players_short_name():
+    models = [club_check._models().load(m) for m in club_check._models().list_models()]
+    mixers = [m for m in models if m.is_mixer and m.listed]
+    assert mixers
+    for m in models:
+        ends = [m.id[len(brand):] for brand in ("cdj", "xdj") if m.id.startswith(brand)]
+        if m.listed and ends and not m.is_mixer:
+            assert club_check.resolve_model(ends[0]) == m.id
+
+
 def test_deck_name_unknown_or_ambiguous():
     with pytest.raises(club_check.RigError, match="no deck"):
         club_check.resolve_model("cdj9999")

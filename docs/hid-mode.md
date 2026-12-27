@@ -1,5 +1,9 @@
 # HID mode — quick start
 
+[Front page](../README.md) › [Documentation](README.md) › HID mode
+
+This page is for the CDJ-2000NXS2 only.
+
 Run the emulated CDJ-2000NXS2 as a HID controller, the way a real CDJ plugged into
 a laptop is. The firmware does everything: in **LINK › CONTROL MODE › USB MIDI** (the
 PC / rekordbox source) the deck speaks the Pioneer HID protocol over its rear USB-B

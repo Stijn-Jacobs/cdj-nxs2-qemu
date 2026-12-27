@@ -19,6 +19,9 @@
 #include <unistd.h>
 #endif
 #include <sys/types.h>
+#ifdef __APPLE__
+#include <fcntl.h>
+#endif
 
 /* Before the first socket. A peer that has gone is an error of the send, not
  * a signal. */
@@ -53,7 +56,7 @@ static inline ssize_t sock_send(int fd, const void *buf, size_t len)
 }
 
 /* What is there now, and as much as fits now; -1 for nothing. Winsock has no
- * MSG_DONTWAIT. */
+ * MSG_DONTWAIT, and macOS takes no notice of it in a send. */
 static inline ssize_t sock_recv_now(int fd, void *buf, size_t len)
 {
 #ifdef _WIN32
@@ -93,6 +96,14 @@ static inline ssize_t sock_send_now(int fd, const void *buf, size_t len)
     ioctlsocket(fd, FIONBIO, &on);
     n = send(fd, buf, len, 0);
     ioctlsocket(fd, FIONBIO, &off);
+    return n;
+#elif defined(__APPLE__)
+    int flags = fcntl(fd, F_GETFL);
+    ssize_t n;
+
+    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    n = send(fd, buf, len, 0);
+    fcntl(fd, F_SETFL, flags);
     return n;
 #else
     return send(fd, buf, len, MSG_DONTWAIT);

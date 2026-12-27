@@ -15,7 +15,8 @@ and clear bits.
 
 The lamp frames the main CPU sends its panel come back on the same link and go
 to the app as `<tag> state pnl <hex>`, repeated every second so that it knows
-the mixer is still there.
+the mixer is still there. A player whose lamp frame is not worked out has none
+in its layout: what its main CPU sends the panel is then left alone.
 
   usage: mixer_relay.py <player> <tag> <app port> <panel port>
 """
@@ -75,7 +76,7 @@ class Relay:
         lay = layout(player)
         self.tag = tag
         self.controls = initial(lay)
-        self.lamp_size = lay["lamps"]["size"]
+        self.lamp_size = lay.get("lamps", {}).get("size", 0)
         self.lamps = None               # the last whole lamp frame, while the panel is connected
         self.repeat = 0.0
         self.pending = {}               # each connection: what it sent short of a whole line or frame
@@ -137,6 +138,8 @@ class Relay:
             return
         data = self.pending[s] + data
         if s in self.panels:
+            if not self.lamp_size:
+                return
             whole = len(data) // self.lamp_size * self.lamp_size
             self.pending[s] = data[whole:]
             if whole:

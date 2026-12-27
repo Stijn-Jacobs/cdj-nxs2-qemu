@@ -52,19 +52,24 @@ static uint32_t word_mask(unsigned bits)
 
 /* A DMA request goes out from a bottom half: a controller that moves the
  * word at once would write TX inside the register access that raised it, which
- * the memory API refuses as a re-entrant access. */
+ * the memory API refuses as a re-entrant access. A slave that answers at once
+ * has its whole frame moved here: a turn of the main loop for each word would
+ * take longer than the wire. The answer is read before the next word goes
+ * out, which would overwrite it. */
 static void mcspi_bh(void *opaque)
 {
     Am335xMcspi *s = opaque;
 
-    for (int i = 0; i < AM335X_MCSPI_CHANNELS; i++) {
-        if (s->pend_tx >> i & 1) {
-            s->pend_tx &= ~(1u << i);
-            qemu_irq_pulse(s->dma_tx[i]);
-        }
-        if (s->pend_rx >> i & 1) {
-            s->pend_rx &= ~(1u << i);
-            qemu_irq_pulse(s->dma_rx[i]);
+    while (s->pend_rx | s->pend_tx) {
+        for (int i = 0; i < AM335X_MCSPI_CHANNELS; i++) {
+            if (s->pend_rx >> i & 1) {
+                s->pend_rx &= ~(1u << i);
+                qemu_irq_pulse(s->dma_rx[i]);
+            }
+            if (s->pend_tx >> i & 1) {
+                s->pend_tx &= ~(1u << i);
+                qemu_irq_pulse(s->dma_tx[i]);
+            }
         }
     }
 }

@@ -60,12 +60,12 @@
     {"around": ["back 1", "tagtrack 1", "track_filter 1", "shortcut 1"], "margin": 1, "kind": "pod"}
   ],
   "meters": [
-    {"box": [356.3, 175.4, 357.9, 247.2], "segments": 11, "split": [5, 4, 2], "colors": [[140, 220, 40], [248, 164, 38], [238, 60, 52]]},
-    {"box": [399.3, 175.4, 400.9, 247.2], "segments": 11, "split": [5, 4, 2], "level": "l", "deck": 1, "colors": [[140, 220, 40], [248, 164, 38], [238, 60, 52]]},
-    {"box": [442.3, 175.4, 443.9, 247.2], "segments": 11, "split": [5, 4, 2], "level": "l", "deck": 2, "colors": [[140, 220, 40], [248, 164, 38], [238, 60, 52]]},
-    {"box": [485.4, 175.4, 487.0, 247.2], "segments": 11, "split": [5, 4, 2], "colors": [[140, 220, 40], [248, 164, 38], [238, 60, 52]]},
-    {"box": [635.2, 48.3, 712.4, 49.8], "segments": 11, "split": [5, 4, 2], "level": "l", "deck": 3, "colors": [[140, 220, 40], [248, 164, 38], [238, 60, 52]]},
-    {"box": [635.2, 60.4, 712.4, 61.9], "segments": 11, "split": [5, 4, 2], "level": "r", "deck": 3, "colors": [[140, 220, 40], [248, 164, 38], [238, 60, 52]]}
+    {"box": [356.3, 175.4, 357.9, 247.2], "segments": 11, "split": [5, 4, 2], "level": "ch3", "colors": [[140, 220, 40], [248, 164, 38], [238, 60, 52]]},
+    {"box": [399.3, 175.4, 400.9, 247.2], "segments": 11, "split": [5, 4, 2], "level": "ch1", "colors": [[140, 220, 40], [248, 164, 38], [238, 60, 52]]},
+    {"box": [442.3, 175.4, 443.9, 247.2], "segments": 11, "split": [5, 4, 2], "level": "ch2", "colors": [[140, 220, 40], [248, 164, 38], [238, 60, 52]]},
+    {"box": [485.4, 175.4, 487.0, 247.2], "segments": 11, "split": [5, 4, 2], "level": "ch4", "colors": [[140, 220, 40], [248, 164, 38], [238, 60, 52]]},
+    {"box": [635.2, 48.3, 712.4, 49.8], "segments": 11, "split": [5, 4, 2], "level": "master_l", "colors": [[140, 220, 40], [248, 164, 38], [238, 60, 52]]},
+    {"box": [635.2, 60.4, 712.4, 61.9], "segments": 11, "split": [5, 4, 2], "level": "master_r", "colors": [[140, 220, 40], [248, 164, 38], [238, 60, 52]]}
   ],
   "leds": [
     {"rect": [773.8, 71.7, 782.6, 72.9], "color": "red", "lamp": "usb"},
@@ -801,6 +801,8 @@
     {"action": "beat_fx_time", "encoder": [552.1, 361.5, 7.6], "kind": "plain"},
     {"action": "beat_fx_level_depth", "knob": [552, 396.4, 7.8]},
     {"action": "beat_fx_on", "circle": [552, 435.5, 9.6], "label": "", "kind": "lamp", "color": "blue", "lamp": "beat_fx_on"},
+    {"action": "x_pad_upper", "strip": [530.4, 183.4, 577.3, 194.9]},
+    {"action": "x_pad_lower", "strip": [530.4, 198.1, 577.3, 209.6]},
     {"action": "beat_fx_beat_down", "rect": [530.7, 222.1, 545.1, 229.6], "symbol": "left", "kind": "flat", "font": 10},
     {"action": "beat_fx_beat_up", "rect": [559.8, 222.1, 574.2, 229.6], "symbol": "right", "kind": "flat", "font": 10},
     {"action": "color_fx_space", "rect": [304, 260.1, 315.6, 268.8], "label": "SPACE", "font": 6.6, "kind": "soft", "color": "white", "lamp": "color_fx_space"},

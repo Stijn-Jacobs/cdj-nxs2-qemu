@@ -1,5 +1,7 @@
 # Mods
 
+[Front page](../README.md) › [Documentation](README.md) › Mods
+
 Optional changes to the firmware, each with a folder of its own under `mods/`
 (see [adding a mod](#adding-a-mod)). Two small display fixes are on by default;
 the mods below are off until you switch them on. Setup and start offer a player
@@ -25,7 +27,7 @@ mod's folder are in [`modtools/`](#the-tools).
 | [`tcnet`](../mods/tcnet/README.md) | A TCNet Master node, so ShowKontrol, Resolume and other TCNet receivers follow the deck. |
 | [`gate_cue`](../mods/gate_cue/README.md) | Gate Cue, CDJ-3000 style: from pause, a hot cue pad plays only while held and letting go returns to the cue. |
 | [`smart_cue`](../mods/smart_cue/README.md) | Smart Cue, CDJ-3000X style: a hot cue that is called or set also becomes the cue point, so CUE returns to it. |
-| [`beat_jump_long`](../mods/beat_jump_long/README.md) | Long beat jumps, CDJ-3000 style: the 2 and 4 beat jump keys jump 32 and 64 beats. |
+| [`beat_jump_long`](../mods/beat_jump_long/README.md) | Long beat jumps, CDJ-3000 style: the 2 and 4 beat jump keys jump 32 and 64 beats. Where the player cannot jump that far, they jump 2 and 4 beats as always: on a track without a beat grid, below 80 BPM, near the start or end of a track, or when too little of it is loaded; 64 beats forward seldom work for that reason ([more](../mods/beat_jump_long/README.md)). |
 | [`key_shift`](../mods/key_shift/README.md) | Key shift, CDJ-3000 style: hold MASTER TEMPO and press pad A or B to move the key a semitone down or up, pad C to reset, while the tempo stays put. |
 | [`serato`](../mods/serato/README.md) | Experimental. Serato DJ Pro sees the deck as a CDJ-3000X and shows its browse list, detail waveform, beat boxes and key on it. |
 

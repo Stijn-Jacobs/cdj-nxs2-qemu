@@ -1,5 +1,7 @@
 # Using the deck
 
+[Front page](../README.md) › [Documentation](README.md) › Using the deck
+
 How to play a running deck: the keyboard, the virtual deck app, the headphones
 and SERVICE MODE. It covers every supported player. The CDJ-2000NXS2 has the most keys and
 the full app; where another player differs, the section says so.
@@ -163,8 +165,8 @@ alone (`--screen face|dock|window|auto`, or `CDJ_APP_SCREEN`).
 The screen comes from each deck's display board, a QEMU of its own. After
 45 seconds without it the status strip says why, and the terminal prints the
 end of that board's log (`bridge-gui-show1.log` in `/tmp`, or the system's
-temp folder on Windows). `logs/app.log` records every attempt the app made
-to reach each screen. Those two files are what to send with a bug report.
+temp folder on Windows). `logs/app.log` (`logs/<id>-app.log` for another
+player than the CDJ-2000NXS2) records every attempt the app made to reach each screen. Those two files are what to send with a bug report.
 The emulator itself prints little; `CDJ_REPORT=1` brings back its exit reports
 for diagnostics.
 
@@ -200,12 +202,29 @@ to the deck three ways:
 
 </details>
 
+### The mixer of the XDJ-XZ, XDJ-AZ and OPUS-QUAD
+
+These three mix on their own mixer's program once setup has built its
+[module](dsp-module.md): EQ, faders, SOUND COLOR FX and BEAT FX are then the
+unit's own. Without the module they start with a simple mix, and the start says why. On
+the OPUS-QUAD the mixer's knobs and faders do nothing in that simple mix. The
+unit's own mixer needs a fast computer: if the sound stutters,
+`CDJ_MIXER_DSP=0 ./start.sh` starts with the simple mix. The OPUS-QUAD's sound
+can stutter with its own mixer on, most of all while you use the controls.
+
+The level meters and the lamps of the mixer's keys are the ones that program
+lights. On the XDJ-XZ and XDJ-AZ the X-PAD works with the mouse: press and slide
+to play the chosen BEAT FX, let go to end it. On the XDJ-AZ the simple mix moves
+the meters of channels 1 and 2 and the master too.
+
 ## Headphones
 
 On the XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, OMNIS-DUO and DJS-1000 you can hear what
 you cue on a second sound device, such as a headset or a DJ controller's
 headphones, while the master stays on your speakers. The player's own CUE
 buttons and its HEADPHONES MIX and LEVEL knobs work as on the unit.
+
+It has been tried on the XDJ-RX3 only.
 
 It is off until you choose a device: connect it, run `./setup.sh --reconfigure`
 and pick it from the list. Setup then asks where the master plays; Enter keeps

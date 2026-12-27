@@ -274,7 +274,7 @@ def rig_env(env, tag, ndecks, frames):
 
 def raise_priority(lay, env, tag):
     """PRIO=AboveNormal|High|Normal: Windows priority class for every QEMU
-    this start runs. A busy desktop otherwise keeps the vCPUs off the CPU."""
+    this start runs and for its mixer's DSP. A busy desktop otherwise keeps the vCPUs off the CPU."""
     prio = nonempty(env, "PRIO", "AboveNormal")
     if host.is_windows() and prio != "Normal":
         ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",

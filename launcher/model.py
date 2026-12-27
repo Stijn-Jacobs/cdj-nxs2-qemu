@@ -14,6 +14,7 @@ from . import deck_panel, mcu_chips
 from .layout import Layout
 
 DEFAULT = "cdj2000nxs2"
+DEFAULT_MIXER = "djm900nxs2"
 
 # Where the display board's own update is kept beside the main images, for a
 # model whose display runs inside the MAIN emulator.
@@ -53,6 +54,8 @@ FEATURES = {
 
 # What kind of machine a profile is, and the heading setup's menu gives it.
 KINDS = {"player": "Players", "all-in-one": "All-in-ones", "mixer": "Mixers"}
+# How far a player is, as the README's tables say it.
+STATES = ("experimental", "supported")
 # The channels of the largest mixer the booth's sound hub feeds (booth_hub.CHANNELS).
 MAX_CHANNELS = 4
 
@@ -107,6 +110,12 @@ def list_models():
     return sorted(ids, key=lambda m: (m != DEFAULT, -_released(m)))
 
 
+def machines():
+    """Every profile that has a machine to run, in list_models()'s order: what
+    setup and a booth choose from. A mixer that is only drawn is not one."""
+    return [m for m in map(load, list_models()) if not m.drawn_only]
+
+
 def group_by_kind(models):
     """The ids of `models` as (heading, [ids]) in the order of KINDS, each group
     in the order given; a kind none of them is has no group."""
@@ -148,6 +157,7 @@ class Model:
         self.host_threads = float(values.get("MODEL_HOST_THREADS") or 0)
         self.platform = values.get("MODEL_PLATFORM") or "sh"
         self.main_machine = values.get("MODEL_MAIN_MACHINE", "")
+        self.drawn_only = self.main_machine == "none"       # a face, and no machine that runs it yet
         self.main_arch = values.get("MODEL_MAIN_ARCH") or "sh4"
         self.main_machine_opts = values.get("MODEL_MAIN_MACHINE_OPTS", "")
         self.main_ram = values.get("MODEL_MAIN_RAM", "")
@@ -170,9 +180,9 @@ class Model:
         self.boot_sha256 = values.get("MODEL_BOOT_SHA256", "")
         self.gui_machine = values.get("MODEL_GUI_MACHINE", "")
         self.extract = values["MODEL_EXTRACT"]
-        self.fw_version = values["MODEL_FW_VERSION"]
-        self.upd = values["MODEL_UPD"].split()
-        self.upd_sha256 = values["MODEL_UPD_SHA256"].split()
+        self.fw_version = values.get("MODEL_FW_VERSION", "")
+        self.upd = values.get("MODEL_UPD", "").split()
+        self.upd_sha256 = values.get("MODEL_UPD_SHA256", "").split()
         self.upd_url = values.get("MODEL_UPD_URL", "")
         self.sections = values.get("MODEL_SECTIONS") or ("files" if len(self.upd) > 1 else "manifest")
         self.fw_pin = values.get("MODEL_FW_PIN") or "exact"
@@ -200,6 +210,7 @@ class Model:
         self.dsp_supplement_args = values.get("MODEL_DSP_SUPPLEMENT_ARGS", "")
         self.dsp_leftover_args = values.get("MODEL_DSP_LEFTOVER_ARGS", "")
         self.mixer_dsp_gen_args = values.get("MODEL_MIXER_DSP_GEN_ARGS", "")
+        self.mixer_dsp_recipe = values.get("MODEL_MIXER_DSP_RECIPE", "0")
         self.mixer_play_steps = values.get("MODEL_MIXER_PLAY_STEPS", "")
         self.idle_s = values.get("MODEL_IDLE_S", "")
         self.mixer_dsp_horizon = values.get("MODEL_MIXER_DSP_HORIZON", "")
@@ -212,6 +223,7 @@ class Model:
         self.snapshot = values.get("MODEL_SNAPSHOT") != "no"
         self.snapshot_default = values.get("MODEL_SNAPSHOT_DEFAULT") != "no"
         self.listed = values.get("MODEL_LISTED") != "no"
+        self.state = values.get("MODEL_STATE") or STATES[0]
         self.profile_steps = values.get("MODEL_PROFILE_STEPS", "")
         self.tablet_peer = values.get("MODEL_TABLET_PEER") == "1"
         self.rig_env = dict(w.split("=", 1) for w in values.get("MODEL_RIG_ENV", "").split())
@@ -238,7 +250,7 @@ class Model:
         self.files = tuple(tuple(item.split(":", 1)) for item in values.get("MODEL_FILES", "").split())
         where = "model profile models/%s.conf" % model_id
         try:
-            self.fw_steps = recipes.steps(self.fw_recipe, self.fw_parts)
+            self.fw_steps = recipes.steps(self.fw_recipe, self.fw_parts) if self.fw_recipe else []
             self.mcus = mcu_chips.parse_rows(values.get("MODEL_MCU", ""))
             self.deck_panel = deck_panel.parse(values.get("MODEL_DECK_PANEL", ""))
             self.dsps = mcu_chips.parse_dsp_rows(values.get("MODEL_DSPS", ""))
@@ -262,6 +274,17 @@ class Model:
     @property
     def is_mixer(self):
         return self.kind == "mixer"
+
+    @property
+    def silent_note(self):
+        """What setup and start say of a mixer without a sound output."""
+        return "the %s makes no sound here yet: no music goes in, and none comes out." % self.title
+
+    @property
+    def mixes_a_booth(self):
+        """Whether players can be put on its channels: a booth is heard
+        through its mixer."""
+        return self.is_mixer and self.listed and self.has_audio
 
     @property
     def has_settings_sector(self):
@@ -381,12 +404,18 @@ def load(model_id=None):
     if values.get("MODEL_MAIN_BOOT") == "images":
         # The images are the update's own sections: no unpacked MAIN image.
         required = tuple(v for v in required if v not in ("MODEL_MAIN_SECTION", "MODEL_MAIN_LZSS", "MODEL_MAIN_BASE"))
+    if values.get("MODEL_MAIN_MACHINE") == "none":
+        # Only a face is drawn: its update may not be known or readable yet.
+        required = tuple(v for v in required if v not in ("MODEL_FW_VERSION", "MODEL_UPD", "MODEL_UPD_SHA256", "MODEL_FW_RECIPE"))
     for v in required:
         if not values.get(v):
             raise ModelError("model profile %s does not set %s" % (path, v))
     kind = values.get("MODEL_KIND") or "player"
     if kind not in KINDS:
         raise ModelError("model profile %s: MODEL_KIND is '%s', not one of: %s" % (path, kind, " ".join(KINDS)))
+    state = values.get("MODEL_STATE") or STATES[0]
+    if state not in STATES:
+        raise ModelError("model profile %s: MODEL_STATE is '%s', not one of: %s" % (path, state, " ".join(STATES)))
     channels = values.get("MODEL_CHANNELS", "")
     if kind == "mixer" and channels not in [str(n) for n in range(1, MAX_CHANNELS + 1)]:
         raise ModelError("model profile %s: a mixer's MODEL_CHANNELS is a number from 1 to %d, not '%s'"

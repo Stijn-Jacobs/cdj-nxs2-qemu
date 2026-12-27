@@ -32,20 +32,22 @@
  *   hpi                 the dsp's host port (c6747run -hpilink)
  *   panel, request      the panel MCU's frames and its request line
  *   faders              the fader board's frames
+ * and its Ethernet to the netdev "djlink".
  */
 #include "qemu/osdep.h"
 #include "qemu/units.h"
+#include "qemu/bswap.h"
 #include "qemu/error-report.h"
 #include "qapi/error.h"
 #include "hw/arm/machines-qom.h"
 #include "hw/block/flash.h"
 #include "chardev/char.h"
 #include "qemu/main-loop.h"
-#include "hw/char/serial-mm.h"
 #include "hw/core/boards.h"
 #include "hw/core/cpu.h"
 #include "hw/core/irq.h"
 #include "hw/core/qdev-properties.h"
+#include "hw/core/qdev-properties-system.h"
 #include "hw/core/sysbus.h"
 #include "system/address-spaces.h"
 #include "system/cpu-timers.h"
@@ -55,6 +57,7 @@
 #include "target/arm/cpu-qom.h"
 #include "target/arm/cpu.h"
 #include "am335x_cm.h"
+#include "am335x_cpsw.h"
 #include "am335x_gpio.h"
 #include "am335x_i2c.h"
 #include "am335x_intc.h"
@@ -62,7 +65,7 @@
 #include "am335x_mcspi.h"
 #include "am335x_stub.h"
 #include "am335x_timer.h"
-#include "am335x_uart_ext.h"
+#include "am335x_uart.h"
 #include "cdj_aisboot_chr.h"
 #include "cdj_mmio_trace.h"
 #include "cdj_panel_chr.h"
@@ -88,7 +91,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(DjmMachine, DJM_MACHINE)
 #define NOR_APP_SIZE    0x00470000u
 #define NOR_DSP         0x006c0000u
 #define NOR_SDSP        0x00740000u
-/* Where the main keeps its crossfader's calibration. */
+/* Where the main keeps its network address, and its crossfader's calibration. */
+#define NOR_MAC         0x007f0000u
 #define NOR_CROSSFADER  0x007f2000u
 #define STATS_PERIOD_MS 250
 #define DSP_HOLD_NS     (2 * NANOSECONDS_PER_SECOND)
@@ -119,7 +123,7 @@ static const struct { hwaddr base; int irq; } uarts[] = {
 static const Am335xStubQuirk cpsw_quirks[] = {
     { STUB_WRITE_CLEAR, 0x008, 1 },     /* CPSW_SS soft reset */
     { STUB_WRITE_CLEAR, 0x81c, 1 },     /* CPDMA soft reset */
-    { STUB_WRITE_CLEAR, 0xdcc, 1 },     /* port 1 sliver soft reset */
+    { STUB_WRITE_CLEAR, 0xdcc, 1 },     /* port 2 sliver soft reset */
     { STUB_WRITE_CLEAR, 0x1204, 1 },    /* CPSW_WR soft reset */
     { STUB_WRITE_CLEAR, 0x1080, 0x80000000 }, /* MDIO USERACCESS0.GO */
 };
@@ -174,6 +178,11 @@ static const UhpiConfig hpi_port = { "djm.uhpi", HPI_BASE, 0, false, true };
 #define EDMA_BASE   0x49000000
 #define EDMA_IRQ    12
 
+/* The Ethernet switch: base, and the first of its receive, transmit and
+ * miscellaneous interrupts */
+#define CPSW_BASE   0x4a100000
+#define CPSW_IRQ    41
+
 /* The DSPs the main boots over McSPI1: the chip select, the chardev the
  * runner's boot wire is on, and the GPIO input its ready line drives. */
 static const struct { int channel; const char *chardev; int gpio, pin; } dsps[] = {
@@ -182,10 +191,18 @@ static const struct { int channel; const char *chardev; int gpio, pin; } dsps[] 
 };
 
 /* Pins between a main GPIO bank and a DSP's GPIO (numbered 16 * bank + bit)
- * that the programs drive. to_main: the DSP drives the main's input. */
-static const struct { int dsp; unsigned dsp_gpio; int bank, pin; bool to_main; } wires[] = {
-    { 0, 33, 1, 19, true },     /* dsp GP2[1]: the pulse the dsp task waits for */
-    { 1, 83, 2, 19, true },     /* sdsp GP5[3], the sdsp task's ready wait */
+ * that the programs drive. to_main: the DSP drives the main's input. held: a
+ * pulse, kept for DSP_PIN_HOLD_MS.
+ *
+ * The dsp turns GP5[5] over each time it has armed its SPI for a frame, once
+ * in 64 samples; the main's dsp task waits for a high and a low level on
+ * GPIO1_19 and then sends a frame for each edge. That the one is wired to the
+ * other is inferred from the two programs. (The dsp's GP2[1] turns over once a
+ * second, a sign of life.) */
+#define DSP_READY_GPIO  85
+static const struct { int dsp; unsigned dsp_gpio; int bank, pin; bool to_main, held; } wires[] = {
+    { 0, DSP_READY_GPIO, 1, 19, true, false },
+    { 1, 83, 2, 19, true, true },   /* sdsp GP5[3], the sdsp task's ready wait */
 };
 
 /* I2C0-2: base, interrupt */
@@ -207,7 +224,7 @@ static const struct {
     STUB("mcasp0", 0x48038000, 0x2000),
     STUB("mcasp1", 0x4803c000, 0x2000),
     STUB("usbss", 0x47400000, 0x10000),
-    STUBQ("cpsw", 0x4a100000, 0x4000, cpsw_quirks),
+    STUBQ("cpsw", CPSW_BASE, AM335X_CPSW_SIZE, cpsw_quirks),
     STUB("emif", 0x4c000000, 0x1000),
     STUB("gpmc", 0x50000000, 0x1000),
 #undef STUB
@@ -292,6 +309,11 @@ typedef struct DjmDsp {
     int64_t sent_ns, rtt_ns;
     uint64_t words;         /* clocked to the boot ROM so far */
     bool pins_seen;         /* the program has driven a pin */
+    /* the frame under way once the program runs, 0 words before that */
+    unsigned frame_words, frame_at;
+    bool answered;          /* the dsp's words are for this frame */
+    uint8_t frame_out[2 * 255], frame_in[2 * 255];
+    uint64_t asked, sent;
 } DjmDsp;
 
 /*
@@ -527,11 +549,12 @@ static void djm_stats(void *opaque)
     }
     info_report("djm900nxs2: t=%.2fs pc=0x%08" PRIx64 " lr=0x%08x"
                 " cpsr=0x%08x tick-overflows=%" PRIu64 " spi-words=%" PRIu64 "/%" PRIu64
-                " rtt-us=%" PRId64 " taken:%s",
+                " rtt-us=%" PRId64 " frames=%" PRIu64 "/%" PRIu64 " taken:%s",
                 qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) / 1000.0,
                 (uint64_t)CPU_GET_CLASS(cs)->get_pc(cs), m->cpu->env.regs[14],
                 cpsr_read(&m->cpu->env), m->timer[0]->overflows, m->dsp[0].words, m->dsp[1].words,
-                m->dsp[1].words ? m->dsp[1].rtt_ns / 1000 / (int64_t)m->dsp[1].words : 0, s->str);
+                m->dsp[1].words ? m->dsp[1].rtt_ns / 1000 / (int64_t)m->dsp[1].words : 0,
+                m->dsp[0].sent, m->dsp[0].asked, s->str);
     g_string_free(s, true);
     timer_mod(m->stats_timer,
               qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + STATS_PERIOD_MS);
@@ -558,6 +581,24 @@ static void djm_dsp_xfer(void *opaque, uint32_t word, unsigned bits)
     uint8_t buf[4];
     unsigned n = (bits + 7) / 8;
 
+    /* the program's frames go whole: a round trip for each of the 131 words
+     * would take five times as long as the frames last */
+    if (d->frame_words) {
+        unsigned at = 2 * d->frame_at++;
+
+        stw_be_p(d->frame_out + at, word);
+        if (d->frame_at == d->frame_words) {
+            d->frame_at = 0;
+            d->sent++;
+            aisboot_chr_send_frame(d->link, d->frame_out, d->frame_words);
+        }
+        am335x_mcspi_receive(d->spi, d->channel,
+                             d->answered ? lduw_be_p(d->frame_in + at) : 0);
+        if (!d->frame_at) {
+            d->answered = false;
+        }
+        return;
+    }
     d->words++;
     d->sent_ns = qemu_clock_get_ns(QEMU_CLOCK_REALTIME);
     for (unsigned i = 0; i < n; i++) {
@@ -650,14 +691,20 @@ static void djm_dsp_pin(void *opaque, unsigned gpio, int level)
             }
         }
     }
-    if (m->stats) {
+    if (m->stats && !(d->frame_words && gpio == DSP_READY_GPIO)) {
         fprintf(stderr, "dsp %d drives GP%u[%u] %d\n", d->index, gpio / 16,
                 gpio % 16, level);
     }
     for (int i = 0; i < ARRAY_SIZE(wires); i++) {
         if (wires[i].to_main && wires[i].dsp == d->index &&
             wires[i].dsp_gpio == gpio) {
-            djm_line_set(djm_line(m, wires[i].bank, wires[i].pin), level);
+            DjmLine *l = djm_line(m, wires[i].bank, wires[i].pin);
+
+            if (wires[i].held) {
+                djm_line_set(l, level);
+            } else {
+                qemu_set_irq(l->irq, level);
+            }
         }
     }
     {
@@ -698,6 +745,18 @@ static void djm_dsp_reply(void *opaque, const uint8_t *buf, unsigned len)
         word = word << 8 | buf[i];
     }
     am335x_mcspi_receive(d->spi, d->channel, word);
+}
+
+/* The dsp asks for a frame, and these are its own words for it. */
+static void djm_dsp_frame(void *opaque, const uint8_t *words, unsigned n)
+{
+    DjmDsp *d = opaque;
+
+    memcpy(d->frame_in, words, 2 * n);
+    d->frame_words = n;
+    d->frame_at = 0;
+    d->answered = true;
+    d->asked++;
 }
 
 static void djm_panel_xfer(void *opaque, uint32_t word, unsigned bits)
@@ -783,6 +842,37 @@ static void djm_trace_window(MemoryRegion *sys, const char *name,
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
     memory_region_add_subregion_overlap(sys, base,
         sysbus_mmio_get_region(SYS_BUS_DEVICE(dev), 0), -1000);
+}
+
+/*
+ * The Ethernet, only with a netdev "djlink": without one a register file
+ * stands in for it, and the main finds no link. The switch's second
+ * port is the one the main uses. A main with an erased address (0x80032cb4)
+ * would send from ff:ff:ff:ff:ff:ff, so the flash gets one; a segment has one
+ * mixer, whose device number is 0x21.
+ */
+static bool djm_ethernet(DjmMachine *m)
+{
+    static const uint8_t mac[6] = { 0x02, 0, 0, 0, 0, 0x21 };
+    NetClientState *peer = qemu_find_netdev("djlink");
+    uint8_t *nor = memory_region_get_ram_ptr(pflash_cfi01_get_memory(m->nor));
+
+    if (!peer) {
+        return false;
+    }
+    DeviceState *dev = qdev_new(TYPE_AM335X_CPSW);
+    SysBusDevice *sbd = SYS_BUS_DEVICE(dev);
+
+    qdev_prop_set_netdev(dev, "netdev", peer);
+    qdev_prop_set_uint32(dev, "port", 2);
+    sysbus_realize_and_unref(sbd, &error_fatal);
+    sysbus_mmio_map(sbd, 0, CPSW_BASE);
+    for (int i = 0; i < CPSW_IRQS; i++) {
+        sysbus_connect_irq(sbd, i, qdev_get_gpio_in(DEVICE(m->intc),
+                                                    CPSW_IRQ + i));
+    }
+    memcpy(nor + NOR_MAC, mac, sizeof(mac));
+    return true;
 }
 
 static void djm_init(MachineState *machine)
@@ -893,6 +983,7 @@ static void djm_init(MachineState *machine)
             qemu_allocate_irq(djm_line_in,
                               djm_line(m, dsps[i].gpio, dsps[i].pin), 0),
             djm_dsp_reply, djm_dsp_pin, d);
+        aisboot_chr_set_frame(d->link, djm_dsp_frame);
         am335x_mcspi_set_peer(d->spi, d->channel, &peer);
     }
 
@@ -959,17 +1050,20 @@ static void djm_init(MachineState *machine)
     djm_sh_init(m);
 
     for (int i = 0; i < ARRAY_SIZE(uarts); i++) {
-        serial_mm_init(sys, uarts[i].base, 2,
-                       qdev_get_gpio_in(DEVICE(m->intc), uarts[i].irq),
-                       3000000, i == FADER_UART ? fader_chr : serial_hd(i),
-                       DEVICE_LITTLE_ENDIAN);
-        dev = qdev_new(TYPE_AM335X_UART_EXT);
+        dev = qdev_new(TYPE_AM335X_UART);
         sbd = SYS_BUS_DEVICE(dev);
+        qdev_prop_set_chr(dev, "chardev", i == FADER_UART ? fader_chr : serial_hd(i));
         sysbus_realize_and_unref(sbd, &error_fatal);
-        sysbus_mmio_map(sbd, 0, uarts[i].base + 0x20);
+        sysbus_mmio_map(sbd, 0, uarts[i].base);
+        sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(DEVICE(m->intc), uarts[i].irq));
     }
 
+    bool ethernet = djm_ethernet(m);
+
     for (int i = 0; i < ARRAY_SIZE(stubs); i++) {
+        if (ethernet && stubs[i].base == CPSW_BASE) {
+            continue;
+        }
         am335x_stub_new(sys, stubs[i].name, stubs[i].base, stubs[i].size,
                         stubs[i].quirks, stubs[i].nquirks);
     }

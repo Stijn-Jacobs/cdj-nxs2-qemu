@@ -10,6 +10,15 @@ a track show without phrase analysis:
   four shades in turn. The lower of a hot cue's two tags becomes a thin bar
   under the markers, so it does not cover them.
 
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/phrase_grid-dark.webp">
+<img src="../../docs/img/mods/phrase_grid-light.webp" alt="The same track on a CDJ-2000NXS2 without and with phrase_grid: with it every fourth downbeat tick over the zoomed waveform is green instead of red, and under the overview blue bands and white markers show the phrases" width="880">
+</picture>
+</p>
+
+<p align="center"><sub>A CDJ-2000NXS2 without and with <code>phrase_grid</code>: green ticks at each phrase start, and the phrases as blue bands under the overview</sub></p>
+
 The count starts at hot cue A when it is set, else at the grid's first
 downbeat: put A on the first beat of the music to have a track with a long
 intro counted from there. A track without a beat grid keeps its minute markers.

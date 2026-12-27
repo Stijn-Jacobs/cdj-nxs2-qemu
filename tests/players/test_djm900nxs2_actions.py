@@ -127,6 +127,14 @@ def test_the_display_shows_what_the_frame_says():
     assert shows["cells"] == (None, ("3/4", True), None)
 
 
+def test_the_word_beat_stands_under_beats_only():
+    foot = (90, 222, 268, 250)
+    for effect, cells, beats in ((2, (3, 4 | 0x20, 5), True), (4, (14, 15 | 0x20, 16), False), (9, (0, 20 | 0x20, 24), False)):
+        shows = display.decode(display_frame(x2c=effect, x30=0x07 if cells[0] else 0x03, x31=cells[0], x32=cells[1], x33=cells[2]))
+        lit = display.draw(shows, display.SIZE).crop(foot).convert("L").getextrema()[1] > 200
+        assert (shows["beats"], lit) == (beats, beats), shows
+
+
 def test_the_display_is_dark_without_a_frame_and_on_a_screen_that_is_not_worked_out():
     assert display.decode(None) is None and display.decode(b"") is None
     assert display.decode(display_frame(x02=2)) is None and display.decode(display_frame(x2c=0x80)) is None

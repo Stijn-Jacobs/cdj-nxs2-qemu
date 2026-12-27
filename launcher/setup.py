@@ -26,14 +26,16 @@ already there or the player does not need it:
                     no rekordbox needed
   5 DSP module      for an SH player with a DSP profile: the DSP's hot code
                     compiled to a native module in ~/c14gen from two short
-                    plays of your own firmware (20-40 min; asked, or skipped
-                    with --skip-dsp). Built again when it was made from other
-                    code. The Linux players need none
+                    plays of your own firmware (15-40 min or more; asked, or
+                    skipped with --skip-dsp). Built again when it was made from
+                    other code. For an XDJ-XZ, XDJ-AZ or OPUS-QUAD the program of
+                    its mixer; the other Linux players need none
   6 your setup      the CDJ-2000NXS2: one deck or two, Pro DJ Link, sound, a
-                    MIDI controller. A Linux player: sound, a sound
-                    device for the headphones where the player mixes itself, and
-                    a MIDI controller where one is mapped for it. The other players
-                    ask nothing. Saved to cdj.conf, which ./start.sh then uses
+                    MIDI controller. A Linux player: Pro DJ Link where it has
+                    it, sound, a sound device for the headphones where the
+                    player mixes itself, and a MIDI controller where one is
+                    mapped for it. The other players ask nothing. Saved to
+                    cdj.conf, which ./start.sh then uses
   7 mods            small on/off tweaks to how the player behaves, the ones
                     made for it (see mods/<mod>/mod.conf), all defaults in
                     one answer or one at a time, saved alongside your setup
@@ -63,7 +65,8 @@ options:
   --music <folder>       the rekordbox USB export to image (re-makes the stick)
   --tracks <folder>      a plain folder of music to image instead, analysed by baken
   --decks 1|2            --name <deck name>    (CDJ-2000NXS2)
-  --djlink on|off        Pro DJ Link (CDJ-2000NXS2, CDJ-3000X, XDJ-AZ, XDJ-XZ)
+  --djlink on|off        Pro DJ Link (CDJ-2000NXS2, DJM-900NXS2 and the
+                         Linux players that have it)
   --audio on|off         sound
   --headphones off|<device>   the player's headphones output on a second sound device, by
                          name (the players that mix in their own software)
@@ -234,7 +237,7 @@ class Setup:
         self.c = c
 
         con._p("%sCDJ emulator setup%s" % (con.B, con.N))
-        con.dim("the real firmware of a Pioneer CDJ, on emulated hardware")
+        con.dim("the real firmware of a Pioneer DJ player or mixer, on emulated hardware")
         con.info("platform: %s%s, %s CPU threads%s" % (self.platform, " (WSL)" if self.wsl else "", self.cores,
                                                        ", packages via " + self.pkg if self.pkg else ""))
         con.info("this folder: %s" % host.posix(lay.emu if not lay.packaged else lay.data))
@@ -271,8 +274,8 @@ class Setup:
         """The player this setup is for: --model, else asked (Enter keeps the
         one in cdj.conf, or the CDJ-2000NXS2). A run that cannot ask keeps it."""
         con, o, c = self.con, self.o, self.c
-        # A mixer is offered once it makes sound; a dry run shows it before.
-        known = [m for m in map(model.load, model.list_models()) if m.listed or o.dry or not m.is_mixer]
+        # A mixer is offered once it is listed; a dry run shows it before.
+        known = [m for m in model.machines() if m.listed or o.dry or not m.is_mixer]
         mixers = any(m.is_mixer for m in known)
         stored = c["CDJ_MODEL"] or model.DEFAULT
         wanted = o.model
@@ -292,7 +295,10 @@ class Setup:
         if self.model.is_mixer:
             # ./start.sh alone still starts the player it did.
             self.configured = False
-            con.info("mixer: %s (%d channels, for the players of a booth)" % (self.model.title, self.model.channels))
+            con.info("mixer: %s (%d channels%s)" % (self.model.title, self.model.channels,
+                                                   ", for the players of a booth" if self.model.has_audio else ""))
+            if not self.model.has_audio:
+                con.warn(self.model.silent_note)
             return
         c["CDJ_MODEL"] = self.model.id
         # Saved now: a later step that stops setup (no firmware for the new
@@ -366,7 +372,9 @@ class Setup:
             con.fail("missing: %s" % " ".join(missing))
             pk = " ".join(prerequisites.packages_for(self.platform, missing)) + " "
             if self.platform == host.WINDOWS:
-                con.info("install them:  %spacman -S --needed %s%s" % (con.B, pk, con.N))
+                con.info("install them:")
+                for command in prerequisites.pacman_commands(missing):
+                    con.info("  %s%s%s" % (con.B, command, con.N))
             elif self.platform == host.MACOS:
                 con.info("install them:  %sbrew install %s%s" % (con.B, pk, con.N))
             elif self.pkg == "apt-get":
@@ -541,8 +549,9 @@ class Setup:
 
     def build_phases(self):
         """The player's build.sh phases, with that of the QEMU its mixer's MCU
-        runs in when it is to start with CDJ_MIXER_DSP=1."""
-        chips = [row.chip for row in vm.wanted_mcus(self.model, os.environ)]
+        runs in unless CDJ_MIXER_DSP=0 leaves the mixer to the stand-in."""
+        env = dict(os.environ, CDJ_MIXER_DSP=os.environ.get("CDJ_MIXER_DSP") or "1")
+        chips = [row.chip for row in vm.wanted_mcus(self.model, env)]
         return self.model.build + sorted({chip.qemu[3] for chip in chips if chip.qemu})
 
     def step_build(self):
@@ -633,6 +642,8 @@ class Setup:
         if self.firmware_ready() and not o.firmware:
             con.good("firmware images in %s/ (checked when they were installed)" % shown)
             return
+        if not m.fw_steps:
+            con.die("the %s has no firmware to install: only its face is drawn" % m.title)
         names = " ".join(m.upd)
         con.info("The emulator boots the %s's own firmware, and this repository" % m.title)
         con.info("contains none of it. You need Pioneer DJ's public update file for the")
@@ -838,12 +849,17 @@ class Setup:
             return
         shown = "~/c14gen" if not lay.packaged else lay.jit_cache
         folder = self._module_folder()
-        if dsp_module.mixer_module(lay, m) if mixer else dsp_module.check(lay, m).path:
+        module = dsp_module.mixer_module(lay, m) if mixer else dsp_module.check(lay, m).path
+        outdated = mixer and module and dsp_module.mixer_outdated(module, m)
+        if module and not outdated:
             con.good("DSP module: %s/%s/m.so (built from this code)" % (shown, folder))
             return
         con.info("The %s's %sDSP program runs through a native module generated from your" % (m.title, "mixer's " if mixer else ""))
-        con.info("own firmware and installed in %s/%s. Without it the sound gaps." % (shown, folder))
-        if os.path.isfile(os.path.join(lay.jit_cache, folder, "m.so")):
+        con.info("own firmware and installed in %s/%s. Without it %s." % (
+            shown, folder, "the emulator mixes in its place" if mixer else "the sound gaps"))
+        if outdated:
+            con.warn("the installed module works, but was built with an older recipe; a new one runs faster")
+        elif os.path.isfile(os.path.join(lay.jit_cache, folder, "m.so")):
             con.warn("the installed module was not built from this code, so it is built again")
         build = dsp_module.build_command(lay, m)
         if o.skip_dsp or os.environ.get("CDJ_BUILD_DSP") == "0":
@@ -860,7 +876,8 @@ class Setup:
             minutes = dsp_build.build_minutes(jobs)
             con.info("Building it takes about %d to %d minutes on this PC and ~2 GB of free disk. The %s"
                      % (minutes, minutes + 10, m.title))
-            con.info("starts before it is built, but its sound gaps; Ctrl-C stops the build,")
+            con.info("%s before it is built%s; Ctrl-C stops the build," % (
+                "plays" if mixer else "starts", ", with the simple mix" if mixer else ", but its sound gaps"))
             con.info("and %s does it later or goes on with it." % build)
             if not con.ask_yn("build it now?", "y"):
                 con.dim("skipped; %s builds it later" % build)
@@ -869,7 +886,7 @@ class Setup:
 
     def builds_mixer_module(self):
         """Whether the model's DSP is that of its mixer, and is to run."""
-        return bool(self.model.mixer_dsp_gen_args) and os.environ.get("CDJ_MIXER_DSP") == "1"
+        return bool(self.model.mixer_dsp_gen_args) and os.environ.get("CDJ_MIXER_DSP") != "0"
 
     def _module_folder(self):
         return self.model.mixer_module_dir if self.builds_mixer_module() else self.model.module_dir
@@ -1103,7 +1120,7 @@ class Setup:
         self.py_midi = pythons.Pythons(self.lay.emu, self.c["CDJ_MIDI_PYTHON"], self.c["CDJ_TOOLS_PYTHON"]).midi() \
             if not self.lay.packaged else sys.executable
         self.midi_fix = "./setup.sh names the package"
-        mixers = [m for m in map(model.load, model.list_models()) if m.is_mixer and (m.listed or o.dry)]
+        mixers = [m for m in model.machines() if m.mixes_a_booth or o.dry and m.is_mixer]
         if not mixers:
             con.die("no mixer makes sound here yet.\n   ./setup.sh --booth --dry-run shows what comes.")
         there = [m for m in mixers if self.is_ready(m)]
@@ -1140,10 +1157,13 @@ class Setup:
         self.booth = None
         if not lay.packaged and self.py_midi:
             self.c["CDJ_MIDI_PYTHON"] = host.posix(self.py_midi)
+        if self.model.supports("djlink") and (o.djlink or con.interactive):
+            con.info("On Pro DJ Link the mixer lights a player's ON AIR as its faders open.")
+            self._ask_djlink("0")
         if not o.dry:
             self.values = self._conf_values([])
             conf.save(lay.conf, self.values)
-        if not self.model.listed and not o.dry:
+        if not self.model.mixes_a_booth and (self.model.listed or not o.dry):
             con.info("the %s makes no sound here yet, so there is no booth" % self.model.title)
             con.info("to make. ./setup.sh --booth --dry-run shows what comes.")
             return
@@ -1174,7 +1194,7 @@ class Setup:
     def booth_players(self):
         """The players set up here that can be on a channel. A dry run on a
         computer without any goes on with the default one."""
-        ready = [m for m in map(model.load, model.list_models()) if not booth.why_not(m) and self.is_ready(m)]
+        ready = [m for m in model.machines() if not booth.why_not(m) and self.is_ready(m)]
         return ready or ([model.load(model.DEFAULT)] if self.o.dry else [])
 
     def ask_booth(self, mixer):
@@ -1279,7 +1299,7 @@ class Setup:
 
     def _say_left_out(self):
         """Why a player that is set up is not in the list of channels."""
-        left = [m for m in map(model.load, model.list_models())
+        left = [m for m in model.machines()
                 if not m.is_mixer and booth.why_not(m) and self.is_ready(m)]
         if left:
             self.con.info("Set up here too, but not for a channel:")
@@ -1416,8 +1436,7 @@ class Setup:
             con.info("player       %s" % self.model.title)
             if self.model.is_linux:
                 if self.model.supports("djlink"):
-                    djl = c["CDJ_DJLINK"] or "0"
-                    con.info("Pro DJ Link  %s%s" % (_yesno(djl), " (%s)" % c["CDJ_GROUP"] if djl == "1" else ""))
+                    con.info("Pro DJ Link  %s" % self._djlink_summary())
                 con.info("sound        %s" % _yesno(c["CDJ_AUDIO"] or "1"))
                 if self.model.supports("headphones"):
                     con.info("headphones   %s%s" % (c["CDJ_HEADPHONES"] or headphones.OFF,
@@ -1447,16 +1466,26 @@ class Setup:
         mixer = self.builds_mixer_module()
         if dsp_module.mixer_module(self.lay, self.model) if mixer else dsp_module.check(self.lay, self.model).path:
             return "built (%s)" % self._module_folder()
-        return "none usable yet: the sound will gap (%s builds it)" % dsp_module.build_command(self.lay, self.model)
+        return "none usable yet: %s (%s builds it)" % (
+            "the emulator's simple mix plays" if mixer else "the sound will gap", dsp_module.build_command(self.lay, self.model))
+
+    def _djlink_summary(self):
+        djl = self.c["CDJ_DJLINK"] or "0"
+        return _yesno(djl) + (" (%s)" % self.c["CDJ_GROUP"] if djl == "1" else "")
 
     def mixer_summary(self):
         con, m = self.con, self.model
         con.info("mixer        %s" % m.title)
+        if m.supports("djlink"):
+            con.info("Pro DJ Link  %s" % self._djlink_summary())
         if self.booth:
             con.info("start it:    %s./start.sh --booth%s, with its players" % (con.B, con.N))
         else:
             con.info("start it:    %s./start.sh --model %s%s, the mixer alone" % (con.B, m.id, con.N))
-            con.info("a booth:     %s./setup.sh --booth%s puts players on its channels" % (con.B, con.N))
+            if m.mixes_a_booth:
+                con.info("a booth:     %s./setup.sh --booth%s puts players on its channels" % (con.B, con.N))
+            else:
+                con.warn(m.silent_note)
         return 0
 
     def not_ready(self, missing):

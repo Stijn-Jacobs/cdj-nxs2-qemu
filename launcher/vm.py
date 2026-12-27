@@ -765,6 +765,9 @@ def start(m, env, dry, bridge=None, app=(), net=False):
         say("Pro DJ Link on %s, MAC %s: the player takes a DHCP lease there, else an AutoIP address"
             % (link, link_mac(env)))
     links, mcus = mcu_links(lay, m, argv[0], env)
+    mixes = mixer_dsp.who_mixes(lay, m, mcus, env)
+    if mixes:
+        say(mixes)
     if env.get("SNAPSHOT") and not all(row.display for row in deck_mcus(m, mcus).values()):
         # A player restored with the links of MCUs that read the deck's controls
         # takes no keys from the panel port. One that only draws starts again

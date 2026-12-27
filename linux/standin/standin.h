@@ -11,9 +11,10 @@
 #define STANDIN_MAX_FD 1024
 #define STANDIN_MAX_ROWS 128
 #define STANDIN_FRAME_MAX 0x100
-/* More than the link falls behind by while the XDJ-AZ sends a track's artwork,
- * 226 pieces in about a second. */
-#define STANDIN_PIECES 256
+/* Two whole loads of the XDJ-AZ, with room to spare: it sends about 370 pieces
+ * for a track, its waveform and its artwork, once and in about two seconds,
+ * and the MCU's emulator may stand still that long. A power of two. */
+#define STANDIN_PIECES 1024
 
 /* One row of /etc/cdj-standin.tbl: name path kind key=value... */
 typedef struct {
@@ -93,6 +94,7 @@ struct StandinDev {
     int queue_crc, queue_at, queue_len, queue_count;
     uint8_t pieces[STANDIN_PIECES][72]; /* queue='s pieces the MCU has yet to get */
     unsigned pieces_in, pieces_out;
+    int pieces_lost;                    /* the log has said so */
     uint8_t rx[STANDIN_FRAME_MAX];
     uint8_t answer[STANDIN_FRAME_MAX]; /* the MCU's last frame, once answered */
     int answered;

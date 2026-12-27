@@ -122,6 +122,18 @@ def test_a_mixer_without_sound_is_in_the_menu_of_a_dry_run_only(home, tmp_path, 
     assert ("MIX-4" in capsys.readouterr().out) is shown
 
 
+@pytest.mark.parametrize("argv", ((), ("--dry-run",)))
+def test_a_listed_mixer_without_an_output_is_offered_but_gets_no_booth(home, argv, tmp_path, monkeypatch, capsys):
+    with open(os.path.join(model.models_dir(), "mix4.conf"), "a") as f:
+        f.write("MODEL_AUDIO=no\n")
+    s = _setup(tmp_path, *argv, answers=["mix4"], monkeypatch=monkeypatch)
+    s.choose_model()
+    s.step_booth()
+    out = capsys.readouterr().out
+    assert "Mixers" in out and "no music goes in" in out and "there is no booth" in out
+    assert "CDJ_BOOTH_MIXER" not in conf.load(s.lay.conf)
+
+
 def _titles(monkeypatch, s):
     """The step headers of a whole run with the work of the steps left out."""
     seen = []
@@ -161,12 +173,59 @@ def test_a_mixer_without_sound_is_set_up_but_makes_no_booth(home, tmp_path, caps
     assert "CDJ_BOOTH_MIXER" not in conf.load(s.lay.conf)
 
 
+@pytest.mark.parametrize("argv, stored, want", (
+    (("--djlink", "on"), {}, "1"), (("--djlink", "off"), {"CDJ_DJLINK": "1"}, "0"),
+    ((), {"CDJ_DJLINK": "1"}, "1"), ((), {}, "")))
+def test_a_mixer_with_pro_dj_link_takes_setups_answer_or_keeps_yours(home, tmp_path, capsys, argv, stored, want):
+    with open(os.path.join(model.models_dir(), "mix4.conf"), "a") as f:
+        f.write('MODEL_SUPPORTS="djlink"\n')
+    s = _setup(tmp_path, "--model", "mix4", *argv, stored=dict(stored, CDJ_MODEL="deckb"))
+    s.choose_model()
+    s.step_booth()
+    assert conf.load(s.lay.conf).get("CDJ_DJLINK", "") == want
+    s.mixer_summary()
+    assert "Pro DJ Link  " + ("on" if want == "1" else "off") in capsys.readouterr().out
+
+
+def test_a_mixer_without_pro_dj_link_is_not_asked_about_it(home, tmp_path, monkeypatch, capsys):
+    s = _setup(tmp_path, "--model", "mix4", answers=["n"], monkeypatch=monkeypatch)
+    s.choose_model()
+    s.step_booth()
+    assert "Pro DJ Link" not in "".join(capsys.readouterr())
+
+
 def test_the_djm_900nxs2_is_a_mixer_on_the_arm_emulator():
     m = model.load("djm900nxs2")
-    assert (m.is_mixer, m.channels, m.listed) == (True, 4, False)
+    assert (m.is_mixer, m.channels, m.listed) == (True, 4, True)
     main, _gui, _dsp = setup.binaries(Layout(), m, {"QEMU_BUILD": "/x/build"})
     assert main.replace("\\", "/").rsplit("/", 2)[1:][0] == "build-vm"
     assert "qemu-system-aarch64" in main
+
+
+def test_the_mixer_taken_unasked_is_one_that_mixes_then_a_listed_one_then_the_djm_900nxs2():
+    mixers = [m for m in model.machines() if m.is_mixer]
+    assert mixers[0].id != "djm900nxs2" and booth.default_mixer(mixers).id == "djm900nxs2"
+    for m in mixers:
+        m.listed = False
+    assert booth.default_mixer(mixers).id == "djm900nxs2"
+    mixers[-1].listed = mixers[-1].has_audio = True
+    assert booth.default_mixer(mixers) is mixers[-1]
+    assert booth.default_mixer([]) is None
+
+
+def test_a_mixer_that_is_only_drawn_is_in_no_list(tmp_path, monkeypatch, capsys):
+    drawn = {m.id for m in map(model.load, model.list_models()) if m.drawn_only}
+    assert drawn and not drawn & {m.id for m in model.machines()}
+    monkeypatch.setattr(setup, "gaps", lambda lay, m, env: {})
+    monkeypatch.setattr(headphones, "devices", lambda qemu, env: [])
+    for argv in ((), ("--dry-run",)):
+        s = _setup(tmp_path, *argv, answers=[""], monkeypatch=monkeypatch)
+        s.choose_model()
+        s._say_left_out()
+    s = _setup(tmp_path, "--booth", "--dry-run")
+    s.booth_alone()
+    words = set(capsys.readouterr().out.replace(":", " ").split())
+    assert not words & (drawn | {model.load(i).title for i in drawn})
 
 
 # The booth's questions.

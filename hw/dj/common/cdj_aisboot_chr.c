@@ -22,11 +22,12 @@ struct AisbootChr {
     qemu_irq ready;
     void (*reply)(void *opaque, const uint8_t *buf, unsigned len);
     void (*pin)(void *opaque, unsigned gpio, int level);
+    void (*frame)(void *opaque, const uint8_t *words, unsigned n);
     void *opaque;
     bool up;
     unsigned hello_left;
     GByteArray *pending;
-    uint8_t in[2 + RECORD_MAX];
+    uint8_t in[2 + 2 * RECORD_MAX];
     unsigned nin;
     QemuMutex lock;         /* with cond, wakes aisboot_chr_wait() */
     QemuCond cond;
@@ -59,6 +60,21 @@ void aisboot_chr_send(AisbootChr *a, const uint8_t *buf, unsigned len)
     chr_write(a, rec, 2 + len);
 }
 
+void aisboot_chr_send_frame(AisbootChr *a, const uint8_t *words, unsigned n)
+{
+    uint8_t rec[2 + 2 * RECORD_MAX] = { 'F', n };
+
+    memcpy(rec + 2, words, 2 * n);
+    chr_write(a, rec, 2 + 2 * n);
+}
+
+void aisboot_chr_set_frame(AisbootChr *a, void (*frame)(void *opaque,
+                                                        const uint8_t *words,
+                                                        unsigned n))
+{
+    a->frame = frame;
+}
+
 static int chr_can_receive(void *opaque)
 {
     AisbootChr *a = opaque;
@@ -82,6 +98,15 @@ static unsigned chr_record(AisbootChr *a)
             a->pin(a->opaque, a->in[1] - PIN_GPIO, a->in[2]);
         }
         return 3;
+    }
+    if (a->in[0] == 'F') {
+        if (a->nin < 2u + 2 * a->in[1]) {
+            return 0;
+        }
+        if (a->frame) {
+            a->frame(a->opaque, a->in + 2, a->in[1]);
+        }
+        return 2 + 2 * a->in[1];
     }
     if (a->nin < 2u + a->in[1]) {
         return 0;

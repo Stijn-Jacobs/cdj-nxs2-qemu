@@ -152,7 +152,7 @@ def test_load_steps():
                                               ("key", "ret"), ("ctl", "zr1 m0x5f:0x20:hold"), ("lit", 35, 80, 120.0)]
     assert vm_snapshot.parse_steps("colour 46 130 1473eb 20") == [("colour", 46, 130, (0x14, 0x73, 0xeb), 20.0)]
     for bad in ("click 360", "ctl", "lit 35 80", "sendkey u 400", "colour 46 130 blue 20", "colour 46 130 1473 20",
-                "drawn 1 2 3 60", "text 1 2 3 4"):
+                "drawn 1 2 3 60", "text 1 2 3 4", "runs 1 2 3 4"):
         with pytest.raises(ValueError, match="cannot read step"):
             vm_snapshot.parse_steps(bad)
 
@@ -387,6 +387,19 @@ def test_a_text_step_waits_for_the_row_to_be_filled(setup, tmp_path, monkeypatch
         reach._wait_text(FakeQmp(screens=[_strip([], grey)]), BOX, 10)
 
 
+def test_a_runs_step_waits_for_the_clock_to_count(setup, tmp_path, monkeypatch):
+    clock, reach = _waiting(setup, tmp_path, monkeypatch)
+    digits = [_strip([(shade,) * 3]) for shade in (200, 210, 220, 230)]
+    reach.steps = vm_snapshot.parse_steps("runs 2 1 18 3 60")
+    reach._load(FakeQmp(screens=[digits[0], digits[0]] + digits[1:]))
+    assert clock.now == 4 * vm_snapshot.SETTLE_POLL_S
+    # A clock that stands still, and one that blinks at a cue point.
+    for still in ([digits[0]], [digits[0], _strip([])] * 40):
+        with pytest.raises(RuntimeError, match="does not play: its clock in 2,1-18,3 stands still after 10 s"):
+            reach._wait_runs(FakeQmp(screens=still), BOX, 10)
+    assert os.listdir(reach.after_dir) == []
+
+
 def _profile_steps():
     """(id, setting, steps) of every Linux profile's load and mixer plays."""
     for name in sorted(os.listdir(os.path.join(EMU, "models"))):
@@ -419,6 +432,24 @@ def test_no_profile_waits_for_one_tracks_waveform(player, setting, steps):
             assert not y0 <= step[2] < y1, step
         if step[0] == "drawn":          # deck 2's is as large as deck 1's, further right
             assert (step[2], step[4], step[3] - step[1]) == (y0, y1, x1 - x0), step
+
+
+@pytest.mark.parametrize("player, steps", [pytest.param(p, s, id=p) for p, setting, s in _profile_steps()
+                                           if setting == "MODEL_MIXER_PLAY_STEPS"])
+def test_a_mixer_play_checks_every_deck_it_plays(player, steps):
+    """After each PLAY press (the XDJ-XZ plays a track as it loads it), and on the
+    release check's clock of deck 2 or the one as large on its left."""
+    with open(os.path.join(EMU, "players", player, "check.json"), encoding="utf-8") as f:
+        x0, y0, x1, y1 = json.load(f)["regions"]["time2"]
+    plays = [i for i, s in enumerate(steps) if s[0] == "ctl" and s[1].endswith("e2:0x02:hold")]
+    clocks = [i for i, s in enumerate(steps) if s[0] == "runs"]
+    assert len(clocks) == max(1, len(plays))
+    assert all(play < clock for play, clock in zip(plays, clocks))
+    assert all(play > clock for play, clock in zip(plays[1:], clocks))
+    boxes = [steps[i][1:5] for i in clocks]
+    assert len(set(boxes)) == len(boxes)
+    for box in boxes:
+        assert (box[1], box[3], box[2] - box[0]) == (y0, y1, x1 - x0) and 0 <= box[0] <= x0
 
 
 def _screen(lit):
