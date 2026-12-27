@@ -561,7 +561,9 @@ class MixerBuild(Build):
         lacks = super().preflight()
         image = dsp_module.mixer_image(self.lay, self.m)
         if not os.path.isfile(image):
-            lacks.append("needs %s (./setup.sh makes it)" % image)
+            lacks.append("needs %s, which an older version did not unpack; %s --firmware <your %s>%s does"
+                         % (os.path.basename(image), dsp_module.build_command(self.lay, self.m), self.m.upd[0],
+                            " --key <your key file>" if self.m.key == "byok" else ""))
         if self.lay.packaged and not os.path.isfile(self.runner):
             lacks.append("needs " + self.runner)
         if not self.env.get("MIXER_PLAY") and not self.m.mixer_play_steps:

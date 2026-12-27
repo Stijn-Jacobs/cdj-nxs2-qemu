@@ -42,7 +42,7 @@ import sys
 from collections import namedtuple
 
 from . import dsp_module, host
-from .chain import say
+from .chain import say, warn_box
 from .host import pick_tcp_port
 from .mcu_chips import DSP_NUMBERS, ChipError, mark, pin_ok
 from .mixer_panel import endpoints, inputs, layout, layout_path
@@ -122,6 +122,10 @@ def runner_path(env):
     return next((path for path in built if os.path.isfile(path)), "")
 
 
+# Set by settle when its warning has said that the simple mix plays, and why.
+TOLD = "CDJ_MIXER_DSP_TOLD"
+
+
 def settle(lay, m, env):
     """CDJ_MIXER_DSP in `env`, where the caller set none: on when the player's
     mixer DSP can keep up here, so with its runner and its native module built
@@ -141,8 +145,13 @@ def settle(lay, m, env):
             return
         else:
             lacks = dsp_module.mixer_lacks(lay, m)
-        say("the %s's own mixer program is off, so the emulator's simple mix plays: %s; %s puts that right"
-            % (m.title, lacks, dsp_module.build_command(lay, m)))
+        env[TOLD] = "1"
+        warn_box("simple mix only",
+                 "The %s's own mixer is off: %s." % (m.title, lacks),
+                 "Its own EQ, SOUND COLOR FX and BEAT FX are missing until you run this once",
+                 "and answer yes to the DSP module (about 15 to 40 minutes):",
+                 "",
+                 "    " + dsp_module.build_command(lay, m))
 
 
 def wanted(row, env):
@@ -171,8 +180,8 @@ def who_mixes(lay, m, mcus, env):
     """The line that says whether the player's own mixer program runs in this
     start or the emulator's simple mix plays, by the programs it starts (`mcus`,
     as vm.mcu_links gave them), and how to have the player's own; "" for a
-    player that has no such program."""
-    if not dsp_module.mixer_image(lay, m):
+    player that has no such program, or when settle has said it."""
+    if not dsp_module.mixer_image(lay, m) or env.get(TOLD):
         return ""
     module = env.get("CDJ_MIXER_DSP_PROFILE") or runner_env(lay, m, env).get("C66X_JIT")
     setting = "with CDJ_MIXER_DSP=1 in the environment"

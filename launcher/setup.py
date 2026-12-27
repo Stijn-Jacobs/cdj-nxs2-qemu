@@ -209,6 +209,10 @@ def _yesno(v):
     return "on" if v == "1" else "off"
 
 
+# How long a stopped player's programs may take to end.
+STOP_WAIT_S = 20
+
+
 class Setup:
     def __init__(self, o, start_after=True):
         self.o = o
@@ -322,6 +326,15 @@ class Setup:
 
     def firmware_ready(self):
         return firmware.installed(self.fw_dir, self.model.id)
+
+    def missing_parts(self):
+        """The programs of the player's own chips (jog displays, mixer) that an
+        installed firmware lacks: an older version did not unpack them, and the
+        player starts without them."""
+        if not self.firmware_ready():
+            return []
+        names = {image.rsplit("/", 1)[-1] for image in self.model.mcu_images}
+        return sorted(n for n in names if not os.path.isfile(os.path.join(self.fw_dir, n)))
 
     def _package_manager(self):
         if self.platform == host.WINDOWS:
@@ -639,7 +652,17 @@ class Setup:
         con, o, lay, m = self.con, self.o, self.lay, self.model
         con.step(3, "Firmware (your own update file)")
         shown = shown_path(lay, self.fw_dir)
-        if self.firmware_ready() and not o.firmware:
+        parts = self.missing_parts()
+        if parts and not o.firmware:
+            con.warn("the firmware in %s/ was unpacked by an older version, without %s." % (shown, " and ".join(parts)))
+            con.warn("The %s's own mixer and the displays in its jog wheels need that." % m.title)
+            again = "%s --firmware <your %s>%s" % (dsp_module.build_command(lay, m), m.upd[0],
+                                                   " --key <your key file>" if m.key == "byok" else "")
+            if o.dry or not con.interactive or not con.ask_yn("unpack your update file again now?", "y") \
+                    or not con.interactive:
+                con.info("%s unpacks it; until then the player starts without them" % again)
+                return
+        if self.firmware_ready() and not parts and not o.firmware:
             con.good("firmware images in %s/ (checked when they were installed)" % shown)
             return
         if not m.fw_steps:
@@ -881,8 +904,30 @@ class Setup:
             con.info("and %s does it later or goes on with it." % build)
             if not con.ask_yn("build it now?", "y"):
                 con.dim("skipped; %s builds it later" % build)
-            else:
+            elif o.dry or self._players_stopped(build):
                 self._build_module()
+
+    def _players_stopped(self, build):
+        """Whether no player runs that would starve the build's own play; one
+        that does is stopped here when the user agrees."""
+        con = self.con
+        if not chain.pgrep_count("qemu-system"):
+            return True
+        con.warn("a player is still running, and the build needs the computer to itself.")
+        if con.interactive and con.ask_yn("stop it now?", "y") and con.interactive:
+            from . import start
+            start.stop(self.lay)
+            # A Linux player's launcher ends the programs of its chips after it.
+            deadline = time.time() + STOP_WAIT_S
+            while chain.pgrep_count("qemu-system"):
+                if time.time() > deadline:
+                    break
+                time.sleep(0.5)
+            else:
+                return True
+            con.warn("an emulator still runs that this did not start: end it with  pkill -f qemu-system")
+        con.warn("no DSP module yet: close the player, then %s builds it" % build)
+        return False
 
     def builds_mixer_module(self):
         """Whether the model's DSP is that of its mixer, and is to run."""

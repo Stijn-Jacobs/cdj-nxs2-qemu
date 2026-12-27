@@ -578,3 +578,39 @@ def test_windows_gets_gtk_as_files_since_msys2_dropped_it_from_its_lists():
     assert len(prerequisites.files_for(host.WINDOWS, missing)) == len(prerequisites.GTK_FILES)
     assert prerequisites.pacman_commands(["ninja"]) == [names]
     assert prerequisites.files_for(host.LINUX, missing) == []
+
+
+def test_setup_unpacks_again_when_an_older_version_left_the_mixers_program_out(tmp_path, capsys):
+    s = _setup(tmp_path, "xdjaz")
+    s.model = model.load("xdjaz")
+    os.makedirs(s.fw_dir)
+    for name in s.model.images:
+        open(os.path.join(s.fw_dir, name), "wb").close()
+    assert s.missing_parts() == ["DECK_UCOM.mot.gz", "MIXER_CONT_UCOM.mot.gz"]
+    s.con.interactive = False
+    s.step_firmware()
+    said = capsys.readouterr().out
+    assert "MIXER_CONT_UCOM.mot.gz" in said and "--firmware <your XDJAZv200.UPD> --key <your key file>" in said
+    for name in s.missing_parts():
+        open(os.path.join(s.fw_dir, name), "wb").close()
+    s.step_firmware()
+    assert "checked when they were installed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("answer, left, builds", [("y\n", 0, True), ("y\n", 1, False), ("n\n", 0, False)])
+def test_setup_offers_to_stop_a_running_player_before_the_module_is_built(tmp_path, monkeypatch, capsys, answer, left,
+                                                                          builds):
+    from launcher import chain
+    s = _setup(tmp_path, "xdjaz")
+    running, stopped = [4], []
+    monkeypatch.setattr(chain, "pgrep_count", lambda name: running[0])
+
+    def stop(lay):
+        stopped.append(lay)
+        running[0] = left
+    monkeypatch.setattr(start, "stop", stop)
+    monkeypatch.setattr("launcher.setup.STOP_WAIT_S", 0)
+    s.con = _con(monkeypatch, answer)
+    assert s._players_stopped("./setup.sh --model xdjaz") == builds
+    assert bool(stopped) == answer.startswith("y")
+    assert "still running" in capsys.readouterr().out

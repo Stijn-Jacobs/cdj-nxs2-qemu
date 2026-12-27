@@ -69,6 +69,23 @@ def warn_banner(*lines):
     say()
 
 
+def warn_box(title, *lines):
+    """A warning larger than the text around it: the title in spaced capitals
+    and the lines between two bars, for what changes how the player works."""
+    con = Console(False, False)
+    bar = "  %s%s%s" % (con.B + con.Y, "=" * 76, con.N)
+    say()
+    say(bar)
+    say()
+    say("     %s%s%s" % (con.B + con.Y, "   ".join(" ".join(word) for word in title.upper().split()), con.N))
+    say()
+    for line in lines:
+        say("     %s%s%s" % (con.B, line, con.N) if line else "")
+    say()
+    say(bar)
+    say()
+
+
 def err(*a):
     print(*(commands(str(s)) for s in a), file=sys.stderr, flush=True)
 
