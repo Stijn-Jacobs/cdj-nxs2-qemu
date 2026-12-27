@@ -73,7 +73,7 @@
     {"line": [[290.0, 157.2], [291.3, 157.2], [293.3, 153.3], [294.7, 153.3]], "width": 0.4}
   ],
   "keys": [
-    {"name": "USB STOP", "label": "", "circle": [49, 73.8, 5.6], "kind": "bead", "font": 9},
+    {"name": "USB STOP", "label": "", "circle": [49, 73.8, 5.6], "off": "0x100", "mask": 1, "kind": "bead", "font": 9},
     {"name": "BACK", "label": "", "rect": [240.4, 39.7, 255.2, 49.1], "off": "0x14", "mask": 16, "kind": "oval", "font": 9},
     {"name": "TAG TRACK", "label": "", "circle": [266.3, 44.4, 3.7], "off": "0x14", "mask": 32, "kind": "bead", "font": 9},
     {"name": "ROTARY PUSH", "label": "", "circle": [256.8, 74, 9], "off": "0x11", "mask": 1, "keycap": "Enter", "kind": "dome", "font": 9},
@@ -87,7 +87,7 @@
     {"name": "SEARCH +", "label": "", "circle": [31.1, 262.2, 6.6], "off": "0x12", "mask": 32, "kind": "seek", "font": 9, "symbol": "scan_fwd"},
     {"name": "CUE", "label": "CUE", "circle": [22.5, 301.4, 15.6], "off": "0x10", "mask": 2, "kind": "spun", "font": 17, "color": [255, 150, 40], "lamp": ["0x02", 32]},
     {"name": "PLAY/PAUSE", "label": "", "circle": [22.5, 345.4, 15.6], "off": "0x10", "mask": 1, "keycap": "Space", "kind": "spun", "font": 17, "color": [190, 240, 40], "symbol": "play", "lamp": ["0x02", 64]},
-    {"name": "TOUCH/RELEASE", "label": "", "circle": [283, 143.2, 6.4], "kind": "vinyl", "font": 9},
+    {"name": "TOUCH/RELEASE", "label": "", "circle": [283, 143.2, 6.4], "level": "0x02", "kind": "vinyl", "font": 9},
     {"name": "VINYL", "label": "VINYL", "rect": [276.4, 166.6, 289.7, 174.4], "off": "0x15", "mask": 1, "lamp": ["0x03", 4], "kind": "src", "font": 10.5, "color": [90, 130, 255]},
     {"name": "TEMPO RANGE", "label": "", "circle": [283.1, 198.4, 4.7], "off": "0x15", "mask": 8, "kind": "bead", "font": 9},
     {"name": "MASTER TEMPO", "label": "", "circle": [283.1, 218.5, 4.7], "off": "0x15", "mask": 16, "kind": "bead", "font": 9, "color": "red", "lamp": ["0x02", 8]}

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The firmware steps of a Linux player, as launcher/firmware.py runs them
-(MODEL_FW_STEPS):
+"""The firmware steps of a Linux player, as firmware/run.py runs them
+(firmware/recipes.tbl):
 
   python -m linux.prepare decrypt <container> <kernel> --key <keyfile> <update> <Image>
       the vendor kernel Image out of the update: <container> is the module of
@@ -40,50 +40,61 @@ from .unpack import KeyMismatch, atcfw, cramfs, iso9660, kernel_payload, open_im
 
 def decrypt(container, kernel, keyfile, upd, out):
     *iso_paths, tar_path = kernel.split(":")
-    with open(upd, "rb") as f:
-        image = _open_update(container, keyfile, upd, f)
-        if not iso_paths:
-            with open(out, "wb") as dest:
-                shutil.copyfileobj(iso9660.member(image, tar_path), dest, 1 << 20)
-            print("%s: %d bytes, from %s" % (os.path.basename(out), os.path.getsize(out), kernel))
-            return
-        for iso_path in iso_paths[:-1]:
-            image = iso9660.member(image, iso_path)
-        member = iso9660.member(image, iso_paths[-1])
-        # Newer updates wrap the kernel tarball in a signed GCM container; its
-        # key comes from the player's own updater, a file beside it here.
-        member = atcfw.plain_tarball(member, lambda: iso9660.member(image, "Updater"))
-        with tarfile.open(fileobj=member, mode="r|gz") as tar:
-            for entry in tar:
-                if entry.isfile() and entry.name.lstrip("./") == tar_path:
-                    with open(out, "wb") as dest:
-                        shutil.copyfileobj(tar.extractfile(entry), dest, 1 << 20)
-                    print("%s: %d bytes, from %s" % (os.path.basename(out), entry.size, kernel))
-                    return
+    image = _open_update(container, keyfile, upd)
+    if not iso_paths:
+        with open(out, "wb") as dest:
+            shutil.copyfileobj(iso9660.member(image, tar_path), dest, 1 << 20)
+        print("%s: %d bytes, from %s" % (os.path.basename(out), os.path.getsize(out), kernel))
+        return
+    for iso_path in iso_paths[:-1]:
+        image = iso9660.member(image, iso_path)
+    member = iso9660.member(image, iso_paths[-1])
+    # Newer updates wrap the kernel tarball in a signed GCM container; its
+    # key comes from the player's own updater, a file beside it here.
+    member = atcfw.plain_tarball(member, lambda: iso9660.member(image, "Updater"))
+    with tarfile.open(fileobj=member, mode="r|gz") as tar:
+        for entry in tar:
+            if entry.isfile() and entry.name.lstrip("./") == tar_path:
+                with open(out, "wb") as dest:
+                    shutil.copyfileobj(tar.extractfile(entry), dest, 1 << 20)
+                print("%s: %d bytes, from %s" % (os.path.basename(out), entry.size, kernel))
+                return
     raise SystemExit("%s holds no %s" % (iso_paths[-1], tar_path))
 
 
 def mcu(container, keyfile, upd, outdir, names):
     """The sub-MCUs' firmware images, files of the decrypted update, into outdir."""
-    with open(upd, "rb") as f:
-        image = _open_update(container, keyfile, upd, f)
-        for name in names:
-            try:
-                member = iso9660.member(image, name)
-            except KeyError as e:
-                raise SystemExit(e.args[0])
-            out = os.path.join(outdir, posixpath.basename(name))
-            with open(out, "wb") as dest:
-                shutil.copyfileobj(member, dest, 1 << 20)
-            print("%s: %d bytes, from %s" % (os.path.basename(out), os.path.getsize(out), name))
+    image = _open_update(container, keyfile, upd)
+    for name in names:
+        try:
+            member = iso9660.member(image, name)
+        except KeyError as e:
+            raise SystemExit(e.args[0])
+        out = os.path.join(outdir, posixpath.basename(name))
+        with open(out, "wb") as dest:
+            shutil.copyfileobj(member, dest, 1 << 20)
+        print("%s: %d bytes, from %s" % (os.path.basename(out), os.path.getsize(out), name))
 
 
-def _open_update(container, keyfile, upd, f):
+# The updates opened so far, so that the steps of one install, run in one
+# process, open and key-check the update once.
+_opened = {}
+
+
+def _open_update(container, keyfile, upd):
+    """The decrypted image of the update file `upd`, opened on first use and
+    kept open for the steps after it."""
+    key = (container, keyfile, os.path.abspath(upd))
+    if key in _opened:
+        return _opened[key]
+    f = open(upd, "rb")
     try:
         iso = open_image(container, f, keyfile)
     except KeyMismatch as e:
+        f.close()
         raise SystemExit(str(e))
     print("key matches %s" % os.path.basename(upd))
+    _opened[key] = iso
     return iso
 
 
@@ -121,8 +132,8 @@ def _add_tar(w, f, at):
 
 
 def rootfs(container, keyfile, upd, out, parts):
-    with open(upd, "rb") as f, open(out, "wb") as dest:
-        iso = _open_update(container, keyfile, upd, f)
+    iso = _open_update(container, keyfile, upd)
+    with open(out, "wb") as dest:
         w = Writer(dest)
         for part in parts:
             member, at = part.rsplit(":", 1)
@@ -138,9 +149,8 @@ def rootfs(container, keyfile, upd, out, parts):
 
 
 def bootlogo(container, kernel, keyfile, upd, out):
-    with open(upd, "rb") as f:
-        iso = _open_update(container, keyfile, upd, f)
-        logo = kernel_payload.boot_logo(iso9660.member(iso, kernel).read())
+    iso = _open_update(container, keyfile, upd)
+    logo = kernel_payload.boot_logo(iso9660.member(iso, kernel).read())
     if not logo:
         raise SystemExit("%s holds no boot logo" % kernel)
     width, height, rgb = logo

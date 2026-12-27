@@ -8,6 +8,7 @@ import struct
 import threading
 
 import link_probe
+import segment
 from test_main_abletonlink import GHOST_OFFSET, NODE_ID, alive_message, entry, ping, pong
 
 DECK = '192.168.1.20'
@@ -79,17 +80,17 @@ def test_a_datagram_wrapped_for_the_segment_unwraps_with_the_shared_parser():
     got = link_probe.parse(frame)
     assert (got['kind'], got['dport'], got['sport'], got['payload']) == ('udp', 50000, 41809, b'payload')
     assert got['dst'] == mac and got['src'] == link_probe.PROBE_MAC
-    assert link_probe.checksum(frame[14:34]) == 0
+    assert segment.checksum(frame[14:34]) == 0
 
 
 def test_an_arp_request_for_our_address_is_answered_and_others_are_not():
     request = (b'\xff' * 6 + bytes.fromhex('020000000001') + b'\x08\x06'
                + struct.pack('>HHBBH', 1, 0x0800, 6, 4, 1) + bytes.fromhex('020000000001')
                + socket.inet_aton(DECK) + bytes(6) + socket.inet_aton(APP))
-    reply = link_probe.arp_reply(request, APP)
+    reply = link_probe.arp_reply(request, APP, link_probe.PROBE_MAC)
     assert reply[:6] == bytes.fromhex('020000000001') and reply[6:12] == link_probe.PROBE_MAC
     assert reply[20:22] == b'\x00\x02' and reply[22:28] == link_probe.PROBE_MAC
-    assert link_probe.arp_reply(request, '192.168.1.99') is None
+    assert link_probe.arp_reply(request, '192.168.1.99', link_probe.PROBE_MAC) is None
 
 
 # -- pcap scoring ----------------------------------------------------------------

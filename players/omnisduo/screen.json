@@ -1,0 +1,12 @@
+{
+  "size": [1024, 600],
+  "wave": [4, 545, 392, 578],
+  "remain": [180, 464, 330, 508],
+  "marker": 30,
+  "dark": [391, 545, 401, 575],
+  "right": {
+    "wave": [628, 545, 1020, 578],
+    "remain": [785, 464, 935, 508]
+  },
+  "note": "The WAVEFORM screen: each deck's overview at the bottom of its half, REMAIN above it; the playhead is a white column over the whole height of the strip, red while paused; the red Not Loaded there is lower (marker). The panel right of the overview (dark) is empty; the browse lists, whose white rows fill the overview strip as well, draw there. right is deck 2."
+}

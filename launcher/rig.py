@@ -7,12 +7,14 @@ end of the load; PLAY pauses and resumes. The machine is paced to real time
   usage: bash scripts/run/rig.sh [prefix=show] [film-frames=120]
   env:   DJLINK=1 (Pro DJ Link on; 0 = off)   GROUP=<ip:port> (own segment)
          DJLINK=tap:<adapter> puts one deck on a TAP-Windows6 adapter instead (see scripts/run/rig.sh)
+         DJLINK=vmnet:<interface> puts the decks on the Mac's own network (docs/pro-dj-link.md)
          NDECKS=1 (2 for both DJ-202 sides)   GUI_DISPLAY=gtk|cocoa|none   AUDIODEV=<-audio spec, %TAG% ok>
          RING=3000 PREFILL=150 MAXLAT=450 (ms)   NOSOUND=1   WARM=0 (1 = throwaway warm-up wave first)
          SERVICE=1 boots into SERVICE MODE instead of playing a track
 """
 
 import os
+import re
 import subprocess
 
 from . import chain, dsp_module, host, mods, sites
@@ -55,20 +57,13 @@ def default_audiodev():
 
 def jit_module(env, m):
     """The DSP JIT module: the first that exists of C66X_JIT (named by hand),
-    ~/c14gen/$MODULE/m.so (MODULE=none: no module), the model's own module
-    (built by ./setup.sh, and only while its stamp fits) and, for the default
-    player only, the maintainers' g23n (compiles MASTER TEMPO at a non-zero
-    tempo too), g20u800 (g18u plus MASTER TEMPO's code) and g18u. Another
-    player runs a different DSP program, which those modules do not fit."""
+    ~/c14gen/$MODULE/m.so (MODULE=none: no module) and the model's own module
+    (built by ./setup.sh, and only while its stamp fits)."""
     if env.get("C66X_JIT") or env.get("MODULE") == "none":
         return env.get("C66X_JIT", "")
     lay = Layout()
     cands = [os.path.join(lay.jit_cache, env["MODULE"], "m.so")] if env.get("MODULE") else []
     cands.append(dsp_module.check(lay, m).path)
-    if m.id == cdj_model.DEFAULT:
-        cands += [os.path.join(lay.jit_cache, d, "m.so") for d in ("g23n", "g20u800", "g18u")]
-        if not host.is_windows():
-            cands.append("/tmp/c14gen/g18u/m.so")
     for c in cands:
         if os.path.isfile(c):
             return host.native(c)
@@ -94,6 +89,20 @@ def tap_adapter(ifname, ndecks):
     return ifname
 
 
+def vmnet_interface(ifname):
+    """DJLINK=vmnet:<interface>: the interface name, once this start may use
+    it. macOS lets only root bridge a program to a real interface; the ticket
+    is asked for beforehand, since MAIN's output goes to its log."""
+    if host.kind() != host.MACOS:
+        raise SystemExit("DJLINK=vmnet: needs macOS")
+    if not re.fullmatch(r"[A-Za-z0-9]+", ifname):
+        raise SystemExit("DJLINK=vmnet:<interface>: which network? en0, for one (ifconfig lists them)")
+    if subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode:
+        raise SystemExit("DJLINK=vmnet:%s: macOS lets only an administrator bridge a program to the network; "
+                         "run 'sudo -v' in this Terminal, then start again" % ifname)
+    return ifname
+
+
 def rig_env(env, tag, ndecks, frames):
     """rig.sh's knobs, applied to `env`. Returns the argument for the rig's
     DHCP server (the Pro DJ Link group, or tap:<host ip>) when the rig should
@@ -105,6 +114,8 @@ def rig_env(env, tag, ndecks, frames):
         export_default(env, name, value)
     if m.dsp_idle_knob and found.dsp_idle():
         export_default(env, m.dsp_idle_knob, found.dsp_idle())
+        if m.dsp_isr_fast:
+            export_default(env, "C66X_IDLE_ISR_FAST", m.dsp_isr_fast)
     if found.dsp_play():
         export_default(env, "CDJ_C6X_PLAY", found.dsp_play())
     sr_seed_slot = found.sr_seed_slot()
@@ -132,9 +143,9 @@ def rig_env(env, tag, ndecks, frames):
     # guest write with the BQL held, which stalls the machine when the firmware
     # rewrites export.pdb.
     export_default(env, "MEDIA_MODE", "img")
-    # The display board's RTOS idle loop at 0x0E510588 becomes a halt, which
-    # frees most of a core. The hook checks the opcode first. Empty = no hook.
-    env["CDJ_GUI_IDLE_PC"] = ifset(env, "CDJ_GUI_IDLE_PC", "0x0E51058A" if found.gui_pinned else "")
+    # The display board's RTOS idle loop becomes a halt, which frees most of a
+    # core. The hook checks the opcode first. Empty = no hook.
+    env["CDJ_GUI_IDLE_PC"] = ifset(env, "CDJ_GUI_IDLE_PC", found.gui_idle())
     if host.is_windows():
         export_default(env, "QEMU_BUILD", "/c/qemu-build-mingw")
         export_default(env, "QEMU_EB_BUILD", "/c/qemu-build-mingw-eb")
@@ -146,10 +157,8 @@ def rig_env(env, tag, ndecks, frames):
     autojit = env.get("AUTOJIT", "")
     if autojit == "0" or (autojit != "1" and env["C66X_JIT"]):
         chain.unset(env, "C66X_JIT_AUTO")
-    # A module of this player that is not loaded matters unless another one
-    # took its place; one loaded without a stamp always does.
     own = dsp_module.check(Layout(), m)
-    if own.notice and not chosen and (own.path or not env["C66X_JIT"]):
+    if own.notice and not chosen:
         warn_banner(*own.notice)
     # Both knobs take the routines' addresses; 1 asks for the ones found in this image.
     if env.get("CDJ_NATIVE_LIBC", "1") in ("", "1"):
@@ -161,7 +170,8 @@ def rig_env(env, tag, ndecks, frames):
         export_default(env, "CDJ_RAM_DIAG", "0")
 
     # Pro DJ Link, on by default. DJLINK=0 turns it off; DJLINK=tap:<adapter>
-    # attaches the deck to a host TAP adapter (one deck) instead of the segment.
+    # attaches the deck to a host TAP adapter (one deck) instead of the segment,
+    # DJLINK=vmnet:<interface> to the Mac's own network and its DHCP server.
     #  CDJ_NETDEV        a multicast segment shared by every deck on GROUP;
     #                    QEMU's socket backend carries one frame per datagram.
     #  CDJ_ETHER_PHYADS  0,1,5. The link-up gate is link_status(0) | link_status(1).
@@ -174,6 +184,9 @@ def rig_env(env, tag, ndecks, frames):
         adapter = tap_adapter(env["DJLINK"][4:], ndecks)
         netdev, dhcp, where = "tap,id=djlink,ifname=" + adapter, "tap:" + TAP_HOST_IP, "adapter %s (host %s)" % (
             adapter, TAP_HOST_IP)
+    elif env["DJLINK"].startswith("vmnet:"):
+        interface = vmnet_interface(env["DJLINK"][6:])
+        netdev, where = "vmnet-bridged,id=djlink,ifname=" + interface, "the network on " + interface
     elif env["DJLINK"] == "1":
         group = nonempty(env, "GROUP", DEFAULT_GROUP)
         # Windows reserves UDP ranges for Hyper-V/WSL, and a bind inside one
@@ -191,7 +204,8 @@ def rig_env(env, tag, ndecks, frames):
         env["CDJ_ETHER_MAC"] = ifset(env, "CDJ_ETHER_MAC", "02:00:00:00:00:0%N%")
         if nonempty(env, "DJLINK_DHCP", "1") != "1":
             dhcp = None
-        say("[%s] Pro DJ Link ON: %s, MAC %s, leases -> /tmp/cdj-%s-dhcpd.log" % (tag, where, env["CDJ_ETHER_MAC"], tag))
+        say("[%s] Pro DJ Link ON: %s, MAC %s, %s" % (
+            tag, where, env["CDJ_ETHER_MAC"], "leases -> /tmp/cdj-%s-dhcpd.log" % tag if dhcp else "addresses from that network"))
         if env["DJLINK"] == "1":
             say("[%s]   watch it: python3 scripts/net/capture_link.py %s /tmp/cdj-%s.pcap  (score with score_link.py)"
                 % (tag, group, tag))
@@ -260,7 +274,7 @@ def rig_env(env, tag, ndecks, frames):
 
 def raise_priority(lay, env, tag):
     """PRIO=AboveNormal|High|Normal: Windows priority class for every QEMU
-    this start runs. A busy desktop otherwise keeps the vCPUs off the CPU."""
+    this start runs and for its mixer's DSP. A busy desktop otherwise keeps the vCPUs off the CPU."""
     prio = nonempty(env, "PRIO", "AboveNormal")
     if host.is_windows() and prio != "Normal":
         ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
@@ -294,7 +308,7 @@ def main(argv):
                 helpers.append(subprocess.Popen(host.python_argv() + [
                     os.path.join(lay.scripts, "net", "tablet_peer.py"), group], stdout=log, stderr=subprocess.STDOUT))
         else:
-            chain.err("[%s] this player's browse keys go to its tablet, which needs DJLINK=1 (not tap:)" % tag)
+            chain.err("[%s] this player's browse keys go to its tablet, which needs DJLINK=1 (not tap: or vmnet:)" % tag)
     try:
         return chain.run_script("play_real_dsp", [tag, ndecks], env)
     finally:

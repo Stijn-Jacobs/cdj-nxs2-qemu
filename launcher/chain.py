@@ -2,9 +2,9 @@
 """What the scripts under scripts/run/ share now that they run in Python.
 
 Each script there (live.sh, rig.sh, play_real_dsp.sh, instrumented_batch.sh,
-boot_decks.sh, boot_deck.sh, warm_jit.sh) is a shim over a module of this
-package with the same name, and they still start each other through those
-shims: callers find and stop a run by its command line
+boot_decks.sh, boot_deck.sh, boot_main.sh, warm_jit.sh, probe.sh) is a shim
+over a module of this package with the same name, and they still start each
+other through those shims: callers find and stop a run by its command line
 (pgrep -f 'run/rig.sh <tag> '), so the process tree looks as it did. Without
 bash (the packaged program) the modules start each other directly.
 """
@@ -16,10 +16,10 @@ import time
 
 from . import host
 from .console import Console
-from .layout import Layout
+from .layout import Layout, commands
 
 SCRIPTS = ("live", "live_linked", "rig", "play_real_dsp", "instrumented_batch", "boot_decks",
-           "boot_deck", "warm_jit")
+           "boot_deck", "boot_main", "warm_jit", "dsp_build", "probe", "mod_gate", "release_check")
 
 
 def nonempty(env, name, default):
@@ -56,7 +56,7 @@ def unset(env, *names):
 
 
 def say(*a):
-    print(*a, flush=True)
+    print(*(commands(str(s)) for s in a), flush=True)
 
 
 def warn_banner(*lines):
@@ -70,7 +70,7 @@ def warn_banner(*lines):
 
 
 def err(*a):
-    print(*a, file=sys.stderr, flush=True)
+    print(*(commands(str(s)) for s in a), file=sys.stderr, flush=True)
 
 
 def script_argv(name, args):
@@ -92,6 +92,11 @@ def launcher_env(env):
     env = dict(env)
     emu = Layout().emu
     env["PYTHONPATH"] = emu + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    # A script started from a shell that is not MSYS2's (Git Bash) must see
+    # the home the tools were built in, as the launcher itself does.
+    h = host.msys2_home(env) if host.is_windows() else None
+    if h and env.get("HOME") and not host.in_msys2(host.native(env["HOME"])):
+        env["HOME"] = h
     return env
 
 
@@ -119,6 +124,8 @@ def run_main(name, args):
     own = not stop_file()
     if own:
         os.environ["LAUNCHER_STOP_FILE"] = "%s/cdj-stop-%d" % (host.rig_tmp(), os.getpid())
+        remove(stop_file())
+    running = RunFile("%s/cdj-run-%d" % (host.rig_tmp(), os.getpid()), stop_file())
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: request_stop())
     if hasattr(signal, "SIGHUP"):
@@ -129,8 +136,57 @@ def run_main(name, args):
             return live.main(args, linked=name == "live_linked")
         return importlib.import_module("launcher." + name).main(args)
     finally:
+        running.close()
         if own:
             remove(stop_file())
+
+
+class RunFile:
+    """What `start.sh stop` finds a running process by: a file with `text`,
+    locked for as long as the process lives. The system drops the lock of one
+    that was killed, so what that left behind is not taken for a running one."""
+
+    # Beyond the text, which Windows would not let others read under the lock.
+    LOCK_AT = 1 << 20
+
+    def __init__(self, path, text):
+        self.path = path
+        self.file = open(path, "wb")
+        self.file.write(text.encode())
+        self.file.flush()
+        self._lock(self.file)
+
+    def close(self):
+        self.file.close()
+        remove(self.path)
+
+    @classmethod
+    def _lock(cls, f):
+        try:
+            if host.is_windows():
+                import msvcrt
+                f.seek(cls.LOCK_AT)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return False
+        return True
+
+    @classmethod
+    def read(cls, path):
+        """The text of a running process's file; None, and the file removed,
+        when nothing holds it any more."""
+        try:
+            with open(path, "rb+") as f:
+                if not cls._lock(f):
+                    f.seek(0)
+                    return f.read().decode()
+        except OSError:
+            return None
+        remove(path)
+        return None
 
 
 def stop_file():
@@ -203,15 +259,3 @@ def loadavg():
         if out.strip():
             return " ".join(out.replace("{", "").replace("}", "").split())
     return ""
-
-
-def bash_report(name, args, env):
-    """Run one of the run reports (report_*.sh), which stay in bash: the
-    packaged program has no bash and no use for them. Its exit status, 0 when
-    skipped."""
-    bash = None if Layout().packaged else host.find_bash()
-    if not bash:
-        return 0
-    sys.stdout.flush()
-    return subprocess.run([bash, host.posix(os.path.join(Layout().run, name))] + [str(a) for a in args],
-                          env=env).returncode

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """CDJ-850 SCIF1 panel peer (xc/panel_peer.c) unit tests.
 
-Compiles the real hw/cdj/boards/cdj850/xc/panel_peer.c with minimal stub
+Compiles the real hw/dj/boards/cdj850/xc/panel_peer.c with minimal stub
 QEMU headers (same harness style as test_cdj850_panel_seq.py and
 test_cdj850_vfd.py) and tests RX button/rotary encoding, sum8ec checksums,
 CDJ850_PANEL_SCRIPT scheduling, and MAIN->panel 0x80..0xAE display decoding.
@@ -428,11 +428,11 @@ def panel_peer_exe(tmp_path_factory):
     r = subprocess.run(
         [cc, "-pipe", "-std=gnu11", "-O1", "-include", str(d / "_pre.h"),
          "-I", str(d),
-         "-I", path("hw", "cdj", "boards", "cdj850", "xc"),
-         "-I", path("hw", "cdj", "boards", "cdj350"),
-         str(main_c), path("hw", "cdj", "boards", "cdj850", "xc", "panel_peer.c"),
-         path("hw", "cdj", "boards", "cdj850", "xc", "panel_display.c"),
-         path("hw", "cdj", "boards", "cdj350", "panel.c"),
+         "-I", path("hw", "dj", "boards", "cdj850", "xc"),
+         "-I", path("hw", "dj", "boards", "cdj350"),
+         str(main_c), path("hw", "dj", "boards", "cdj850", "xc", "panel_peer.c"),
+         path("hw", "dj", "boards", "cdj850", "xc", "panel_display.c"),
+         path("hw", "dj", "boards", "cdj350", "panel.c"),
          "-o", str(exe)],
         capture_output=True, text=True, timeout=120)
     if r.returncode != 0:

@@ -4,7 +4,7 @@ mod folder, read from its mods/<mod>/mod.conf. setup.py asks about each row
 the chosen model is offered and saves the choice to cdj.conf; start.py applies
 it; rig.py falls back to a row's own default when nothing else set the knob.
 
-A mod.conf sets, in the form of models/*.conf:
+A mod.conf sets, in the form of models/*.conf and in this order:
 
   MOD_ENV          the CDJ_* (or plain) knob the board actually reads, or
                    several '+'-joined for a mod that spans more than one image
@@ -13,8 +13,13 @@ A mod.conf sets, in the form of models/*.conf:
   MOD_MODELS       comma-separated model ids (models/*.conf) the mod is offered
                    for, or * for every model; setup and start leave it out for
                    any other, and say so when it was switched on
+  MOD_MEMORY       the players of MOD_MODELS whose running firmware can take the
+                   mod in memory, over USB (modtools/install_mod.py); left out for
+                   a mod that only works from a patched update
   MOD_DESCRIPTION  one line, asked as "<description>?" at setup and shown in
                    docs/mods.md
+  MOD_BROWSER      "no" for a mod the browser page cannot run, one that needs
+                   the network or a USB host; left out otherwise
 
 The folder's name is the row's key, used for the setup prompt. A mod that
 patches the display firmware has a routine gui_<name> in one of its player
@@ -36,11 +41,15 @@ from collections import namedtuple
 
 from . import model
 
-Mod = namedtuple("Mod", "key env on off default models description")
+Mod = namedtuple("Mod", "key env on off default models description memory", defaults=("",))
 
 
 def supports(mod, model_id):
     return mod.models == "*" or model_id in mod.models.split(",")
+
+
+def in_memory(mod, model_id):
+    return model_id in mod.memory.split(",")
 
 
 def load(lay, model_id=None):
@@ -52,7 +61,7 @@ def load(lay, model_id=None):
         with open(conf, encoding="utf-8") as f:
             v = model.parse(f.read())
         mods.append(Mod(os.path.basename(os.path.dirname(conf)), v["MOD_ENV"], v["MOD_ON"], v["MOD_OFF"],
-                        v["MOD_DEFAULT"], v["MOD_MODELS"], v["MOD_DESCRIPTION"]))
+                        v["MOD_DEFAULT"], v["MOD_MODELS"], v["MOD_DESCRIPTION"], v.get("MOD_MEMORY", "")))
     mods.sort(key=lambda m: m.default != "on")
     return [m for m in mods if model_id is None or supports(m, model_id)]
 

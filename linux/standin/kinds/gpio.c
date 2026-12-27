@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * gpio: a GPIO input device read in polls. A seek picks the pin; a read
+ * gpio: a GPIO device read in polls. A seek picks the pin; a read
  * returns zeros except its first byte, byte0=<value>, or 0 while a key on that
- * pin is held (the keys pull their pin low). Writes, and settings written by
- * ioctl (a pin's direction, its edge), are taken and dropped.
+ * pin is held (the keys pull their pin low). A write's first byte is the
+ * pin's output level, kept for the lamps on GPIO pins (framelink's
+ * lamps= g<pin>). Settings written by ioctl (a pin's direction, its edge) are
+ * taken and dropped.
  *
  * A key's change makes every device open on its pin poll readable until the
  * player reads it, as the driver's edge interrupt does. A release that comes
@@ -23,7 +25,7 @@
 
 static pthread_mutex_t key_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct {
-    uint8_t down, unseen, release_waits;
+    uint8_t down, unseen, release_waits, output;
 } pins[GPIO_PINS];
 
 static void gpio_open(StandinDev *d)
@@ -107,9 +109,23 @@ static ssize_t gpio_read(StandinDev *d, int fd, void *buf, size_t n)
     return n;
 }
 
+static ssize_t gpio_write(StandinDev *d, const void *buf, size_t n)
+{
+    if (n && d->pin >= 0 && d->pin < GPIO_PINS) {
+        pins[d->pin].output = *(const uint8_t *)buf != 0;
+    }
+    return n;
+}
+
+int standin_gpio_output(unsigned pin)
+{
+    return pin < GPIO_PINS ? pins[pin].output : 0;
+}
+
 const StandinKind standin_gpio = {
     .kind = "gpio",
     .open = gpio_open,
     .ioctl = gpio_ioctl,
     .read = gpio_read,
+    .write = gpio_write,
 };

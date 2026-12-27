@@ -9,9 +9,10 @@ No key ships with any of them: the player holds it, and the user passes the
 file. The key stays in memory and is never printed or written.
 """
 
-import importlib
 import io
 import os
+
+from firmware import containers
 
 
 class KeyMismatch(Exception):
@@ -57,5 +58,5 @@ class SectorImage(io.RawIOBase):
 def open_image(container, f, keyfile):
     """The decrypted image of update file f (opened binary) in the format
     `container` names. Raises KeyMismatch when keyfile does not open it."""
-    module = importlib.import_module("." + container, __name__)
+    module = containers.module(container)
     return io.BufferedReader(module.open_image(f, keyfile), 1 << 20)

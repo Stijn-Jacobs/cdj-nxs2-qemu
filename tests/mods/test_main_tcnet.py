@@ -12,15 +12,16 @@ import struct
 
 import pytest
 
-import modelfw
 import patch_main
+import routines
+import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_abletonlink import LinkCpu, IP, TICK, TCNT4, DEVICE, CEP, POOL
 from test_main_osc import Sh4
 from helpers import mod_row, stock_mods
 
-TCNET = modelfw.mod_patch('tcnet', 'cdj2000nxs2')
+TCNET = routines.mod_patch('tcnet', 'cdj2000nxs2')
 
 DJCONT_OFF, STATUS_OFF = 0x40, 0x100
 DSP_STEP, SERIALISER = 0x300, 0x310
@@ -56,7 +57,7 @@ def build_image():
     for stub in (DSP_STEP, SERIALISER):
         struct.pack_into('<HH', d, stub, 0x000B, 0x0009)
     d[CAVE[0]:CAVE[1]] = b'\xff' * (CAVE[1] - CAVE[0])
-    profile = sigpatch.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
                                     ram_base=CAVE[0], ram_end=CAVE[1], byteorder='<')
     return profile, bytes(d)
 
@@ -244,10 +245,10 @@ REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract',
 def test_real_main_has_each_signature_exactly_once_where_the_design_puts_it():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, data)
+    img = sigfind.Image(nxs2.MAIN_PROFILE, data)
     for name, span in (('tcnet', 0x084B4540), ('tcnettime', 0x082D872C)):
         mod = patch_main.MODS[name]
-        assert img.addr_of(sigpatch.find_sig(img, mod) + 2 * mod.start) == span
+        assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == span
     assert patch_main.patch(data, ['tcnet', 'tcnettime', 'osc']) == \
         patch_main.patch(data, ['osc', 'tcnettime', 'tcnet'])
 

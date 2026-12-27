@@ -1,0 +1,13 @@
+{
+  "size": [800, 320],
+  "wave": [172, 153, 551, 181],
+  "head": [172, 153, 551, 181],
+  "remain": [205, 68, 530, 126],
+  "marker": 18,
+  "marker_rgb": [220, 89, 61],
+  "marker_blink": 12,
+  "loaded_view": true,
+  "text": true,
+  "panel": true,
+  "ready": {"box": [45, 208, 103, 270], "min": 200}
+}

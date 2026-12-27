@@ -1,0 +1,4 @@
+[
+ ["xor_sections", "xor_sections.py", "/upd/DJM-750MK2_v107.upd", "extract"],
+ ["place_sections", "place_sections.py", "--size", "0x200000", "extract/flash.bin", "0x000000:sec3_DJM750MK2BOOTN.bin", "0x002000:sec4_DJM750MK2UPD0N.bin", "0x030000:sec5_DJM750MK2UPD1N.bin", "0x090000:sec1_DJM750MK2SH0Y.bin", "0x110000:sec2_DJM750MK2SH1Y.bin", "0x190000:sec6_DJM750MK2DSP_PY.bin:0x1FC000", "0x1D0000:sec7_DJM750MK2DSP_DY.bin:0x1FD000"]
+]

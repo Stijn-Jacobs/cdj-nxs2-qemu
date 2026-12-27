@@ -9,15 +9,16 @@ it is unzipped, with nothing to install, and its archive.
   CDJ-Emulator/
       CDJ-Emulator.exe       Windows (packaging/cdj_launch.c); CDJ-Emulator.app
                              on macOS, a CDJ-Emulator script on Linux
-      app/                   launcher/, app/, midi/, mods/, players/, scripts/
-                             and the DSP code generator with the core headers
+      app/                   launcher/, app/, midi/, mods/, modtools/,
+                             players/, scripts/ and the DSP code generator with the core headers
                              it compiles against
       runtime/python/        python-build-standalone, with what requirements.txt
                              lists
-      runtime/qemu/          the four QEMUs from this machine's build trees
-                             (the SH emulators and the Linux players'
-                             qemu-system-aarch64 and qemu-system-arm), their
-                             libraries, and libc66x.so
+      runtime/qemu/          the five QEMUs from this machine's build trees
+                             (the SH emulators, the Linux players'
+                             qemu-system-aarch64 and qemu-system-arm, and the
+                             CDJ-400's qemu-system-m68k), their libraries,
+                             c6747run and libc66x.so
       runtime/linux/<arch>/  the Linux players' guest kernel (Image, with the
                              kernel.config it was built with) and stand-in,
                              for arm64 and for arm (the i.MX6 players)
@@ -30,7 +31,7 @@ it is unzipped, with nothing to install, and its archive.
 Nothing from Pioneer DJ / AlphaTheta goes in, and no DSP module either: those
 are translations of the firmware's DSP program, so the user's machine builds
 them on first run with the bundled compiler. The QEMUs come from the build
-trees (./build.sh all vm); the Python and zig downloads are pinned and checked
+trees (./build.sh all vm m68k); the Python and zig downloads are pinned and checked
 against their SHA-256. The guest kernel and stand-in come from --guest, a
 folder holding what ./build.sh linux makes for each guest arch
 (extract/linux by default): the release workflow builds them once, on Linux,
@@ -47,10 +48,10 @@ own flags before anything is archived.
 
 import argparse
 import ast
-import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -64,17 +65,18 @@ from types import SimpleNamespace
 HERE = os.path.dirname(os.path.abspath(__file__))
 EMU = os.path.dirname(HERE)
 sys.path.insert(0, EMU)
-from launcher import conf, host, model, qemudata, vm, zig  # noqa: E402
+from launcher import conf, host, mcu_chips, model, qemudata, vm, zig  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 
 PBS_TAG, PYTHON_VERSION = "20260924", "3.12.14"
 PBS_URL = "https://github.com/astral-sh/python-build-standalone/releases/download/%s/%s"
-# The parts of emulator/ the program runs. hw/cdj/c6x contributes only the
+# The parts of emulator/ the program runs. hw/dj/c6x contributes only the
 # code generator and the headers generated modules include. models/ is the
 # firmware profiles firmware.py reads by name.
-APP_TREES = ["launcher", "app", "midi", "mods", "players", "scripts", "models", "linux"]
-C6X = os.path.join("hw", "cdj", "c6x")
+APP_TREES = ["launcher", "firmware", "app", "midi", "mods", "modtools", "players", "scripts", "models", "linux"]
+C6X = os.path.join("hw", "dj", "c6x")
 HYPERVISOR = b"com.apple.security.hypervisor"
+HOMEBREW = ("/opt/homebrew/", "/usr/local/")
 # dsp_jitgen.py's flags, as it passes them to the compiler.
 JIT_FLAGS = ["-O2", "-std=gnu11", "-fPIC", "-fvisibility=hidden", "-ffp-contract=off", "-frounding-math",
              "-march=native", "-w"]
@@ -93,23 +95,15 @@ def target():
 
 def fetch(url, cache, sha256):
     path = os.path.join(cache, url.rsplit("/", 1)[-1])
-    if not os.path.isfile(path) or _sha256(path) != sha256:
+    if not os.path.isfile(path) or host.sha256_file(path) != sha256:
         print("download %s" % url, flush=True)
         with urllib.request.urlopen(url) as r, open(path + ".part", "wb") as f:
             shutil.copyfileobj(r, f)
-        if _sha256(path + ".part") != sha256:
+        if host.sha256_file(path + ".part") != sha256:
             os.remove(path + ".part")
             sys.exit("%s: SHA-256 mismatch" % url)
         os.replace(path + ".part", path)
     return path
-
-
-def _sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def _read_url(url):
@@ -305,21 +299,53 @@ def _dll_closure(exe):
     return subprocess.run([cygpath, "-m"] + names, capture_output=True, text=True, check=True).stdout.split()
 
 
+# DLLs that a bundled DLL loads by name at run time, which ldd cannot see.
+# MSYS2's SDL2.dll is now sdl2-compat, a shim that loads SDL3.dll and puts up
+# a "failed loading SDL3 library" box for every QEMU when it is not beside it.
+LOADED_AT_RUN_TIME = {"SDL2.dll": ["SDL3.dll"]}
+
+
+def _add_loaded_dlls(q):
+    """Copy what LOADED_AT_RUN_TIME names, with its own DLLs, from the
+    MSYS2 the bundled DLL came from."""
+    mingw = os.path.dirname(shutil.which("ldd") or "")
+    for dll, loads in LOADED_AT_RUN_TIME.items():
+        have = os.path.join(q, dll)
+        if not os.path.exists(have):
+            continue
+        with open(have, "rb") as fh:
+            body = fh.read()
+        for name in loads:
+            if name.encode() not in body or os.path.exists(os.path.join(q, name)):
+                continue
+            src = os.path.join(host.native(mingw).replace("usr/bin", "mingw64/bin"), name)
+            if not os.path.isfile(src):
+                sys.exit("%s loads %s at run time, and %s has none" % (dll, name, os.path.dirname(src)))
+            shutil.copy2(src, q)
+            for dep in _dll_closure(src):
+                if not os.path.exists(os.path.join(q, os.path.basename(dep))):
+                    shutil.copy2(dep, q)
+
+
 def add_qemu(runtime, lay):
     values = conf.load(lay.conf)
     main_dir = os.environ.get("QEMU_BUILD") or values.get("QEMU_BUILD") or (
         "/c/qemu-build-mingw" if host.is_windows() else os.path.join(host.home(), "qemu-build"))
     eb_dir = os.environ.get("QEMU_EB_BUILD") or values.get("QEMU_EB_BUILD") or main_dir + "-eb"
     vm_dir = os.environ.get("QEMU_VM_BUILD") or main_dir + "-vm"
+    m68k_dir = os.environ.get("QEMU_M68K_BUILD") or main_dir + "-m68k"
     sfx = host.exe_suffix()
     bins = [os.path.join(host.native(main_dir), "qemu-system-sh4" + sfx),
             os.path.join(host.native(eb_dir), "qemu-system-sh4eb" + sfx),
             os.path.join(host.native(vm_dir), "qemu-system-aarch64" + sfx),
-            os.path.join(host.native(vm_dir), "qemu-system-arm" + sfx)]
-    lib = os.path.join(os.environ.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x"), "libc66x.so")
+            os.path.join(host.native(vm_dir), "qemu-system-arm" + sfx),
+            os.path.join(host.native(m68k_dir), "qemu-system-m68k" + sfx)]
+    c6x = os.environ.get("C66X_JIT_LIBDIR") or os.path.join(host.home(), "build", "c6x")
+    bins.append(os.path.join(host.native(c6x), "c6747run" + sfx))
+    lib = os.path.join(c6x, "libc66x.so")
     for f in bins + [lib]:
         if not os.path.isfile(f):
-            sys.exit("%s is missing: build it first (./build.sh main display dsp vm)" % f)
+            sys.exit("%s is missing: build it first (./build.sh main display dsp runner vm m68k)" % f)
     q = os.path.join(runtime, "qemu")
     os.makedirs(q)
     for f in bins + [lib]:
@@ -333,6 +359,7 @@ def add_qemu(runtime, lay):
             for dll in _dll_closure(f):
                 if not os.path.exists(os.path.join(q, os.path.basename(dll))):
                     shutil.copy2(dll, q)
+        _add_loaded_dlls(q)
     elif k == host.MACOS:
         _bundle_dylibs(q, bins + [lib])
     else:
@@ -357,7 +384,7 @@ def check_vnc(runtime):
     the player's screen and a deck MCU's, and fail the build if it does not
     stay up: a missing data file (the keymaps) or library otherwise only shows
     on a user's machine, as a deck that waits for its screen forever."""
-    for name in ["qemu-system-sh4", "qemu-system-sh4eb"] + [qemu for qemu, _native, _cpu in vm.ARCH.values()]:
+    for name in ["qemu-system-sh4", "qemu-system-sh4eb", "qemu-system-m68k"] + [qemu for qemu, _native, _cpu in vm.ARCH.values()]:
         p = subprocess.Popen([os.path.join(runtime, "qemu", name + host.exe_suffix()), "-M", "none", "-display",
                               "vnc=127.0.0.1:40,to=99", "-monitor", "none", "-serial", "none"],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -384,12 +411,27 @@ def check_vm_qemu(runtime):
                                "virtserialport", "virtio-blk-pci") if '"%s"' % d not in devices]
         if sound not in audio:
             lacking.append("the %s audio backend" % sound)
-        if not vm.has_mcu_machine(exe):
-            lacking.append("the imxrt10xx machine")
+        lacking += ["the %s machine" % chip.machine for chip in vm.player_chips()
+                    if not vm.has_mcu_machine(exe, None, chip)]
         if host.kind() == host.MACOS and platform.machine() in native and HYPERVISOR not in _entitlements(exe):
             lacking.append("the hypervisor entitlement, without which HVF refuses it")
         if lacking:
             sys.exit("the packaged %s lacks %s" % (name, ", ".join(lacking)))
+    for chip in mcu_chips.CHIPS.values():
+        if chip.qemu and not mcu_chips.has_machine(chip, os.path.join(runtime, "qemu", chip.qemu[0] + host.exe_suffix())):
+            sys.exit("the packaged %s lacks the %s machine" % (chip.qemu[0], chip.machine))
+
+
+def check_runner(runtime):
+    """The mixers' DSP runner starts on its own libraries: asked to wait for a
+    host, it says so."""
+    p = subprocess.Popen([os.path.join(runtime, "qemu", "c6747run" + host.exe_suffix()), "-hpilink", "0", "-hpiboot"],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    said = p.stdout.readline()
+    p.kill()
+    p.wait()
+    if "waiting for the HPI host" not in said:
+        sys.exit("the packaged c6747run does not start: %s" % (said.strip() or "exit code %s" % p.returncode))
 
 
 GUEST_FILES = ("Image", "kernel.config", "standin.so")
@@ -474,9 +516,22 @@ def _sign(f, entitlements=b""):
         subprocess.run(argv + [f], check=True)
 
 
+def _load_commands(f):
+    """(load command, the path it names) of every library and search path in
+    the Mach-O file `f`."""
+    out = subprocess.run(["otool", "-l", f], capture_output=True, text=True, check=True).stdout
+    return re.findall(r"^ *cmd (LC_\w*DYLIB|LC_RPATH)\n.*\n *(?:name|path) (.+) \(offset \d+\)$", out, re.MULTILINE)
+
+
+def _rpaths(f):
+    return [path for cmd, path in _load_commands(f) if cmd == "LC_RPATH"]
+
+
 def _bundle_dylibs(q, built):
     """Copy the Homebrew libraries into qemu/lib and point every load command
-    at them, then sign ad hoc: arm64 macOS runs no binary whose signature the
+    at them, drop the search paths into Homebrew that the build left (with them
+    a library missing here is still found on the machine that packages, and on
+    no other), then sign ad hoc: arm64 macOS runs no binary whose signature the
     rewrite broke. Signing anew drops the entitlements QEMU's build gave the
     binaries (the one for the hypervisor), so they come from `built`, the
     files in the build trees."""
@@ -489,7 +544,7 @@ def _bundle_dylibs(q, built):
         out = subprocess.run(["otool", "-L", f], capture_output=True, text=True, check=True).stdout
         for line in out.splitlines()[1:]:
             dep = line.strip().split(" (")[0]
-            if not dep.startswith(("/opt/homebrew/", "/usr/local/")):
+            if not dep.startswith(HOMEBREW):
                 continue
             name = os.path.basename(dep)
             dst = os.path.join(libdir, name)
@@ -501,10 +556,41 @@ def _bundle_dylibs(q, built):
                 todo.append(dst)
             ref = "@loader_path/" + name if os.path.dirname(f) == libdir else "@loader_path/lib/" + name
             subprocess.run(["install_name_tool", "-change", dep, ref, f], check=True)
+    for f in files + [os.path.join(libdir, name) for name in seen]:
+        while rpaths := _rpaths(f):
+            subprocess.run(["install_name_tool", "-delete_rpath", rpaths[0], f], check=True)
     for f, original in zip(files, built):
         _sign(f, _entitlements(original))
     for name in seen:
         _sign(os.path.join(libdir, name))
+
+
+def check_dylibs(runtime):
+    """Every library the packaged macOS programs load is beside them or macOS's
+    own. That includes the ones a library opens by name once it runs, which no
+    load command lists: Homebrew's SDL2 is a shim that opens libSDL3.dylib."""
+    q = os.path.join(runtime, "qemu")
+    libdir = os.path.join(q, "lib")
+    wrong = []
+    for d in (q, libdir):
+        for f in sorted(os.path.join(d, name) for name in os.listdir(d)):
+            if not os.path.isfile(f) or _read(f)[:4] not in MACH_O:
+                continue
+            lacking = set()
+            for cmd, path in _load_commands(f):
+                if cmd == "LC_RPATH":
+                    wrong.append("%s searches %s" % (os.path.basename(f), path))
+                elif cmd != "LC_ID_DYLIB" and not path.startswith(("/usr/lib/", "/System/")) and not (
+                        path.startswith("@loader_path/") and os.path.isfile(path.replace("@loader_path", d, 1))):
+                    lacking.add(path)
+            for path in re.findall(rb"(?<=\0)[\w@/.+-]*\w\.dylib(?=\0)", _read(f)):
+                path = path.decode()
+                if not path.startswith(("/usr/lib/", "/System/")) and not os.path.isfile(
+                        os.path.join(libdir, os.path.basename(path))):
+                    lacking.add(os.path.basename(path))
+            wrong += ["%s loads %s, which is not in the package" % (os.path.basename(f), path) for path in sorted(lacking)]
+    if wrong:
+        sys.exit("the packaged programs would not start on every Mac:\n  " + "\n  ".join(wrong))
 
 
 def _bundle_sos(q, files):
@@ -526,6 +612,25 @@ def _bundle_sos(q, files):
             if path and not name.startswith(system) and not os.path.exists(os.path.join(libdir, name)):
                 shutil.copy2(path, os.path.join(libdir, name))
         subprocess.run(["patchelf", "--set-rpath", "$ORIGIN/lib", f], check=True)
+    # A library finds its own dependencies beside itself. The binaries' RUNPATH
+    # does not reach them: a newer loader searches it for the binary's direct
+    # needs only, so an unpatched library's own needs went unresolved.
+    for name in os.listdir(libdir):
+        subprocess.run(["patchelf", "--set-rpath", "$ORIGIN", os.path.join(libdir, name)], check=True)
+    _check_sos(q, files, libdir)
+
+
+def _check_sos(q, files, libdir):
+    """Fail when any bundled program or library has a dependency the loader
+    cannot find without LD_LIBRARY_PATH."""
+    env = {k: v for k, v in os.environ.items() if k != "LD_LIBRARY_PATH"}
+    missing = []
+    for f in files + [os.path.join(libdir, n) for n in sorted(os.listdir(libdir))]:
+        out = subprocess.run(["ldd", f], capture_output=True, text=True, env=env).stdout
+        missing += ["%s: %s" % (os.path.relpath(f, q), l.split("=>")[0].strip())
+                    for l in out.splitlines() if "not found" in l]
+    if missing:
+        sys.exit("REFUSING TO PACKAGE: unresolved shared libraries:\n  " + "\n  ".join(missing))
 
 
 def _source_stamp(lay):
@@ -535,6 +640,13 @@ def _source_stamp(lay):
     script = '. "%s"; cdj_source_stamp "%s"' % (host.posix(os.path.join(lay.scripts, "build", "source_stamp.sh")),
                                               host.posix(lay.emu))
     return subprocess.run([bash, "-c", script], capture_output=True, text=True).stdout.strip() or "unknown"
+
+
+def _licence():
+    """The GPL's text, which the README links and every copy has to come with:
+    the released source's LICENSE, else QEMU's copy of the same text."""
+    own = os.path.join(EMU, "LICENSE")
+    return own if os.path.isfile(own) else os.path.join(Layout().root, "qemu-src", "COPYING")
 
 
 def add_app(app):
@@ -552,6 +664,7 @@ def add_app(app):
                 _copy(src, os.path.join(c6x, os.path.relpath(src, os.path.join(EMU, C6X))))
     for f in ("README.md", "requirements.txt"):
         shutil.copy2(os.path.join(EMU, f), app)
+    _copy(_licence(), os.path.join(app, "LICENSE"))
     # The README links into docs/; the screenshots stay online.
     shutil.copytree(os.path.join(EMU, "docs"), os.path.join(app, "docs"),
                     ignore=shutil.ignore_patterns("img"))
@@ -595,18 +708,27 @@ def check_guest(folder):
 
 def check_clean(folder):
     """Fail if anything derived from Pioneer's firmware or DSP program is in
-    the package, by name or by the firmware images' known SHA-256."""
+    the package, by name or by the known SHA-256 of any player's update or
+    firmware images."""
     import fnmatch
 
     from launcher import firmware
 
-    known = {want for _, want in firmware.EXPECTED} | {firmware.UPD_SHA256}
+    known, names = set(), set()
+    for mid in model.list_models():
+        m = model.load(mid)
+        known |= {want for _, want in m.expected} | set(m.upd_sha256)
+        names |= {name.lower() for _, name in firmware.install_list(m)}
     bad = []
     for root, _, files in os.walk(folder):
         for f in files:
             path = os.path.join(root, f)
-            if any(fnmatch.fnmatch(f.lower(), pat) for pat in FORBIDDEN_NAMES) or (
-                    os.path.getsize(path) > 65536 and _sha256(path) in known):
+            # The guest kernel's own .config is written beside its Image by our build; a
+            # player's install list names a firmware file of the same name (kernel.config)
+            # and only its content, never the name, marks that one.
+            ours = f == "kernel.config" and os.path.isfile(os.path.join(root, "Image"))
+            if (f.lower() in names and not ours) or any(fnmatch.fnmatch(f.lower(), pat) for pat in FORBIDDEN_NAMES) or (
+                    os.path.getsize(path) > 65536 and host.sha256_file(path) in known):
                 bad.append(os.path.relpath(path, folder))
     if bad:
         sys.exit("REFUSING TO PACKAGE: firmware- or DSP-derived files in %s:\n  %s" % (folder, "\n  ".join(bad)))
@@ -635,9 +757,33 @@ INFO_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleIdentifier</key><string>io.github.cdj-nxs2-qemu</string>
 <key>CFBundleName</key><string>CDJ-Emulator</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>LSMinimumSystemVersion</key><string>11.0</string>
+<key>LSMinimumSystemVersion</key><string>%s</string>
 </dict></plist>
 """
+
+
+# How a Mach-O file starts: for one CPU, and for several.
+MACH_O = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+
+
+def minimum_macos(folder):
+    """The oldest macOS that loads every program and library in `folder`: the
+    newest that one of them was built for. Homebrew's libraries, and the QEMUs
+    with them, want the macOS of the machine that packages."""
+    wanted = []
+    for top, _, names in os.walk(folder):
+        for path in (os.path.join(top, name) for name in names):
+            if os.path.islink(path):
+                continue
+            with open(path, "rb") as f:
+                if f.read(4) not in MACH_O:
+                    continue
+            said = subprocess.run(["vtool", "-show-build", path], capture_output=True, text=True, check=True).stdout
+            # "minos", or before macOS 10.14 a load command of another name with a "version".
+            wanted += re.findall(r"^ *minos (\S+)|LC_VERSION_MIN_MACOSX\n.*\n *version (\S+)", said, re.MULTILINE)
+    if not wanted:
+        sys.exit("no program in %s says which macOS it needs" % folder)
+    return max((new or old for new, old in wanted), key=lambda v: [int(n) for n in v.split(".")])
 
 
 def _write(path, text, mode=0o644):
@@ -660,7 +806,7 @@ def add_entry(folder, k):
         for d in ("app", "runtime"):
             os.replace(os.path.join(folder, d), os.path.join(contents, "Resources", d))
         _write(os.path.join(contents, "MacOS", "CDJ-Emulator"), MACOS_ENTRY, 0o755)
-        _write(os.path.join(contents, "Info.plist"), INFO_PLIST)
+        _write(os.path.join(contents, "Info.plist"), INFO_PLIST % minimum_macos(contents))
 
 
 def main():
@@ -698,8 +844,11 @@ def main():
     add_app(app)
     check_modules(add_python(runtime, pbs, a.cache), app)
     stamp = add_qemu(runtime, lay)
+    if k == host.MACOS:
+        check_dylibs(runtime)
     check_vnc(runtime)
     check_vm_qemu(runtime)
+    check_runner(runtime)
     kernel_source = add_guest(runtime, a.guest)
     check_guest_boots(runtime)
     cc = add_zig(runtime, zig_target, a.cache) if cc_kind == "zig" else add_mingw_gcc(runtime)

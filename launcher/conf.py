@@ -9,8 +9,10 @@ assignments are understood; anything else is reported and skipped.
 import shlex
 import time
 
+from .layout import commands
+
 # The keys setup writes, in the order it writes them.
-KEYS = ("CDJ_MODEL", "CDJ_DECKS", "CDJ_NAME", "CDJ_DJLINK", "CDJ_AUDIO", "CDJ_CONTROLLER",
+KEYS = ("CDJ_MODEL", "CDJ_DECKS", "CDJ_NAME", "CDJ_DJLINK", "CDJ_AUDIO", "CDJ_HEADPHONES", "CDJ_MASTER", "CDJ_CONTROLLER",
         "CDJ_RELAY_PORT", "CDJ_GROUP", "CDJ_MIDI_PYTHON", "CDJ_TOOLS_PYTHON",
         "QEMU_BUILD", "QEMU_EB_BUILD")
 
@@ -18,6 +20,9 @@ KEYS = ("CDJ_MODEL", "CDJ_DECKS", "CDJ_NAME", "CDJ_DJLINK", "CDJ_AUDIO", "CDJ_CO
 START_DEFAULTS = {
     "CDJ_MODEL": "",
     "CDJ_DECKS": "1", "CDJ_NAME": "show", "CDJ_DJLINK": "0", "CDJ_AUDIO": "1",
+    # The sound device the player's headphones output plays on, by name, or off,
+    # and the master's with it (launcher/headphones.py).
+    "CDJ_HEADPHONES": "off", "CDJ_MASTER": "default",
     "CDJ_CONTROLLER": "none", "CDJ_RELAY_PORT": "7202",
     "CDJ_GROUP": "239.77.77.1:45000", "CDJ_MIDI_PYTHON": "",
     "QEMU_BUILD": "", "QEMU_EB_BUILD": "",
@@ -77,8 +82,8 @@ def render(values):
     """The file's text: the known keys first, in setup's order, then any other
     key the file already had, so a hand-added one (CDJ_APP=1) survives a
     re-run of setup."""
-    lines = ["# Written by ./setup.sh on %s. ./start.sh reads it." % time.strftime("%Y-%m-%d %H:%M"),
-             "# Edit it, or run ./setup.sh --reconfigure."]
+    lines = [commands("# Written by ./setup.sh on %s. ./start.sh reads it." % time.strftime("%Y-%m-%d %H:%M")),
+             commands("# Edit it, or run ./setup.sh --reconfigure.")]
     for k in KEYS:
         lines.append("%s=%s" % (k, shlex.quote(values.get(k, ""))))
     for k, v in values.items():

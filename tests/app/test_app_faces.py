@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """app/ faces for the older players: the face file against the board's key
 table, and the window drawn off screen with the mouse driven by posted events."""
+import dataclasses
+import json
 import math
 import os
 import re
 import sys
 import time
+import types
 
 import pytest
 
@@ -26,7 +29,7 @@ from PIL import Image  # noqa: E402
 
 def board_keys(source, table):
     """{key name: (report byte, bit)} from a CdjGuiKey table in a board's source."""
-    with open(os.path.join(EMU, "hw", "cdj", "boards", *source.split("/")), encoding="utf-8") as f:
+    with open(os.path.join(EMU, "hw", "dj", "boards", *source.split("/")), encoding="utf-8") as f:
         text = f.read()
     body = text[text.index("%s[] = {" % table):]
     body = body[:body.index("};")]
@@ -64,19 +67,16 @@ def test_no_two_controls_share_a_report_bit(model):
     assert len(bits) == len(set(bits))
 
 
-# The controls with no report bit the firmware's decoder is known to give a
-# name: USB STOP is named in the key table but no decoder branch sets it, the
-# two pots and JOG ADJUST are analogue fields, and the CDJ-2000's eject lock
-# is a level whose polarity is not known.
-DARK = {"cdj2000nxs": {"USB STOP", "TOUCH/BRAKE", "RELEASE/START", "JOG ADJUST"},
-        "cdj2000": {"USB STOP", "TOUCH/BRAKE", "RELEASE/START", "JOG ADJUST", "UNLOCK/LOCK"}}
-LATCHED = {"cdj2000nxs": {"DIRECTION"}, "cdj2000": {"DIRECTION"}}
+# The controls that are no key: the two pots are bytes of the report, and JOG
+# ADJUST is mechanical, with nothing in the report.
+UNKEYED = {"TOUCH/BRAKE": 0x02, "RELEASE/START": 0x03, "JOG ADJUST": None}
+LATCHED = {"cdj2000nxs": {"DIRECTION"}, "cdj2000": {"DIRECTION", "UNLOCK/LOCK"}}
 
 
 @pytest.mark.parametrize("model", ["cdj2000nxs", "cdj2000"])
-def test_dark_keys_carry_no_report_bit(model):
+def test_the_knobs_carry_no_report_bit(model):
     face = FACE.load(model)
-    assert {k.name for k in face.keys if not k.wired} == DARK[model]
+    assert {k.name: k.level for k in face.keys if not k.wired} == UNKEYED
     assert all(k.mask is None for k in face.keys if not k.wired)
     assert {k.name for k in face.keys if k.latch} == LATCHED[model]
 
@@ -128,7 +128,10 @@ def app(tmp_path, monkeypatch):
 
 @pytest.fixture
 def dark_app(tmp_path, monkeypatch):
+    """A deck whose tempo slider has no measured word yet."""
     monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    load = FACE.load
+    monkeypatch.setattr(FACE, "load", lambda name: dataclasses.replace(load(name), slider_off=None))
     a = make_app("cdj900")
     yield a
     a.close()
@@ -181,7 +184,7 @@ def test_the_direction_lever_stays_where_it_is_put(app):
 
 
 def test_a_dark_key_sends_nothing(app):
-    key = app.decks[0].face.key_named("USB STOP")
+    key = app.decks[0].face.key_named("JOG ADJUST")
     pos = at(app, key.circle[0], key.circle[1])
     post(app, pygame.MOUSEBUTTONDOWN, pos=pos, button=1)
     post(app, pygame.MOUSEBUTTONUP, pos=pos, button=1)
@@ -274,8 +277,9 @@ def test_the_slider_of_a_player_without_a_measured_word_does_not_move(dark_app):
 
 
 def test_the_jog_and_slider_are_wired_where_they_were_measured():
-    measured = {"cdj350", "cdj850", "cdj2000nxs", "cdj2000", "xdj1000", "xdj1000mk2", "xdj700", "cdj900nxs"}
-    assert measured | {"cdj900"} <= {m for m in FACE.available() if FACE.load(m).jog_counter}
+    measured = {"cdj350", "cdj400", "cdj850", "cdj2000nxs", "cdj2000", "xdj1000", "xdj1000mk2", "xdj700",
+                "cdj900", "cdj900nxs"}
+    assert measured <= {m for m in FACE.available() if FACE.load(m).jog_counter}
     assert {m for m in FACE.available() if FACE.load(m).slider_off is not None} == measured
 
 
@@ -349,20 +353,41 @@ def test_cdj850_jog_tracks_touch_on_the_top_plate_only(cdj850_app):
 
 def test_cdj850_vinyl_knob_turns_and_sends_its_analog_level(cdj850_app):
     deck = cdj850_app.decks[0]
-    x, y, _ = deck.level_key.circle
+    knob = deck.level_keys[0]
+    x, y, _ = knob.circle
     at_knob = (x * deck.scale, y * deck.scale)
-    before = pygame.image.tobytes(deck.level_layer[0], "RGBA")
+    before = pygame.image.tobytes(deck.level_layers[knob.name][0], "RGBA")
     deck.hover(at_knob)
     assert "Vinyl speed adjust" in cdj850_app.hover_text
     deck.down(at_knob)
     deck.drag((at_knob[0], -100))
     deck.up((at_knob[0], -100))
     assert deck.sent == ["0x18:255:0:lvl"]
-    assert pygame.image.tobytes(deck.level_layer[0], "RGBA") != before
+    assert pygame.image.tobytes(deck.level_layers[knob.name][0], "RGBA") != before
     deck.wheel(at_knob, -1)
     assert deck.sent[-1] == "0x18:247:0:lvl"
     deck.rescale(deck.scale, deck.ratio)
-    assert deck.level == 247
+    assert deck.levels[knob.name] == 247
+
+
+def test_cdj2000nxs_vinyl_knobs_each_send_their_own_byte(app):
+    deck = app.decks[0]
+    for name, off in (("TOUCH/BRAKE", 0x02), ("RELEASE/START", 0x03)):
+        x, y, _ = deck.face.key_named(name).circle
+        deck.wheel((x * deck.scale, y * deck.scale), 1)
+        assert deck.sent[-1] == "0x%02x:136:0:lvl" % off      # drawn at twelve o'clock until it is turned
+    assert deck.levels == {"TOUCH/BRAKE": 136, "RELEASE/START": 136}
+
+
+def test_cdj2000nxs_needle_strip_jumps_with_a_touch(app):
+    deck = app.decks[0]
+    x0, y0, x1, y1 = deck.face.needle
+    y = (y0 + y1) / 2 * deck.scale
+    deck.down((x1 * deck.scale, y))
+    deck.drag(((x0 + x1) / 2 * deck.scale, y))
+    deck.up(((x0 + x1) / 2 * deck.scale, y))
+    assert deck.sent == ["0x0c:1:0:lvl", "0x0d:141:0:lvl", "0x0c:128:0:hold",
+                         "0x0c:0:0:lvl", "0x0d:198:0:lvl", "0x0c:128:0:rel"]
 
 
 def test_cdj850_jog_display_uses_panel_state_without_a_lcd_frame(cdj850_app):
@@ -652,13 +677,13 @@ def test_cdj850_eject_and_standby_lamps_follow_firmware(cdj850_app):
 @pytest.mark.parametrize("model", FACE.available())
 def test_no_label_or_key_runs_into_the_jog_surround(model):
     import math
-    import art
+    from painter import text_width
     face = FACE.load(model)
     cx, cy, r = face.jog
     labels = [(x, y, text, size) for x, y, text, size in face.printed]
     labels += [(x, y, text, 7.5) for x, y, text in face.pills + face.frames]
     for x, y, text, size in labels:
-        w = max(art.text_width(line, size) for line in text.split("\n"))
+        w = max(text_width(line, size) for line in text.split("\n"))
         h = size * 1.12 * (text.count("\n") + 1)
         nearest = math.hypot(min(max(cx, x - w / 2), x + w / 2) - cx, min(max(cy, y - h / 2), y + h / 2) - cy)
         assert nearest >= r, (model, text)
@@ -676,6 +701,18 @@ def test_a_touch_screen_sends_the_finger_in_lcd_pixels(app):
     deck.drag(corner)
     deck.up(corner)
     assert deck.sent == ["400:240:1:touch", "799:479:1:touch", "799:479:0:touch"]
+
+
+def test_a_finger_in_the_screens_own_window_is_the_panels_touch(tmp_path, monkeypatch):
+    monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    app = make_app("xdj1000mk2")
+    deck = app.decks[0]
+    app.toggle_window(deck)
+    slot = app.windows[1].view
+    slot.touch((slot.size[0] / 2, slot.size[1] / 2), True)
+    slot.touch((-5, slot.size[1] * 2), False)
+    assert deck.sent == ["400:240:1:touch", "0:479:0:touch"]
+    app.close()
 
 
 def test_a_player_without_a_touch_screen_ignores_the_lcd(app):
@@ -755,9 +792,9 @@ def test_a_lamp_lit_under_a_held_key_stays_lit_on_release(mk2_app):
 
 def test_the_mk2_lamps_are_the_bits_measured_on_its_panel_frame():
     lamps = {k.name: k.lamp for k in FACE.load("xdj1000mk2").keys if k.lamp}
-    assert lamps == {"PLAY/PAUSE": (0x00, 0x01), "CUE": (0x00, 0x02), "LOOP IN": (0x00, 0x10),
-                     "LOOP OUT": (0x00, 0x20), "RELOOP/EXIT": (0x00, 0x40), "MASTER TEMPO": (0x01, 0x04),
-                     "QUANTIZE": (0x01, 0x08), "JOG MODE VINYL": (0x01, 0x02)}
+    assert lamps == {"PLAY/PAUSE": (0x00, 0x01), "CUE": (0x00, 0x02), "DIRECTION REV": (0x00, 0x04),
+                     "LOOP IN": (0x00, 0x10), "LOOP OUT": (0x00, 0x20), "RELOOP/EXIT": (0x00, 0x40),
+                     "MASTER TEMPO": (0x01, 0x04), "QUANTIZE": (0x01, 0x08), "JOG MODE VINYL": (0x01, 0x02)}
 
 
 def test_the_panel_link_reads_the_frame_main_publishes():
@@ -798,11 +835,43 @@ def test_the_xdj1000_and_xdj700_lamps_are_the_bits_measured_on_their_panel_frame
                      vinyl: (0x03, 0x04)}
 
 
-def test_the_cdj900nxs_lamps_are_the_xdj_bits_and_sync():
+def test_the_cdj900nxs_lamps_are_the_bits_of_its_own_panel_layout():
     lamps = {k.name: k.lamp for k in FACE.load("cdj900nxs").keys if k.lamp}
-    assert lamps == {"PLAY/PAUSE": (0x02, 0x40), "CUE": (0x02, 0x20), "LOOP IN": (0x01, 0x02),
-                     "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x02, 0x80), "MASTER TEMPO": (0x02, 0x08),
-                     "SYNC": (0x0D, 0x02), "VINYL": (0x03, 0x04)}
+    assert lamps == {"PLAY/PAUSE": (0x00, 0x01), "CUE": (0x00, 0x02), "DIRECTION REV": (0x00, 0x04),
+                     "LOOP IN": (0x00, 0x10), "LOOP OUT": (0x00, 0x20), "RELOOP/EXIT": (0x00, 0x40),
+                     "SLIP": (0x00, 0x80), "DISC EJECT": (0x01, 0x01), "VINYL": (0x01, 0x02),
+                     "MASTER TEMPO": (0x01, 0x04), "SYNC": (0x03, 0x02), "MASTER": (0x03, 0x08),
+                     "BEAT DIVIDE 3/4": (0x04, 0x02), "BEAT DIVIDE 1/3": (0x04, 0x08), "BEAT DIVIDE 1/2": (0x04, 0x20),
+                     "BEAT DIVIDE 1/4": (0x04, 0x80), "BEAT DIVIDE 1/8": (0x05, 0x02)}
+
+
+# JOG ADJUST is mechanical. The XDJ-1000's MAIN takes DIRECTION REV only from a
+# panel that names its version in the first report, which the board does not.
+NOT_WIRED = {"cdj2000": {"JOG ADJUST"}, "cdj2000nxs": {"JOG ADJUST"}, "xdj1000": {"DIRECTION REV"}}
+
+
+@pytest.mark.parametrize("model", ["cdj900", "cdj900nxs", "cdj2000", "cdj2000nxs", "xdj1000", "xdj1000mk2", "xdj700"])
+def test_every_key_and_knob_on_the_face_sends_something_of_its_own(model):
+    face = FACE.load(model)
+    assert {k.name for k in face.keys if not k.wired and k.level is None} == NOT_WIRED.get(model, set())
+    sent = [(k.off, k.mask) for k in face.keys if k.wired] + [(k.level,) for k in face.keys if k.level is not None]
+    assert len(set(sent)) == len(sent)
+
+
+def test_the_two_vinyl_knobs_of_the_cdj2000_turn_on_their_own(monkeypatch):
+    a = make_app("cdj2000")
+    try:
+        deck = a.decks[0]
+        at = {n: tuple(v * deck.scale for v in deck.face.key_named(n).circle[:2]) for n in deck.levels}
+        assert set(at) == {"TOUCH/BRAKE", "RELEASE/START"} and deck.sent == []
+        deck.down(at["RELEASE/START"])
+        deck.drag((at["RELEASE/START"][0], -1000))
+        deck.up((0, 0))
+        deck.wheel(at["TOUCH/BRAKE"], -1)
+        assert deck.sent == ["0x03:255:0:lvl", "0x02:120:0:lvl"]     # drawn at twelve o'clock until moved
+        assert deck.levels == {"RELEASE/START": 255, "TOUCH/BRAKE": 120}
+    finally:
+        a.close()
 
 
 def test_the_cdj2000nxs_lamps_are_the_bits_measured_on_its_panel_frame():
@@ -839,13 +908,11 @@ def test_every_console_control_is_inside_it_and_names_an_action_of_its_player(mo
     assert profiles.load(model).app_face == model
     w, h = face.size
     for c in face.controls:
-        if c.shape in (FACE.Shape.FADER, FACE.Shape.RECT):
-            x0, y0, x1, y1 = c.at
-        else:
-            x0, y0, x1, y1 = c.at[0] - c.at[2], c.at[1] - c.at[2], c.at[0] + c.at[2], c.at[1] + c.at[2]
-        assert 0 <= min(x0, x1) and max(x0, x1) <= w and 0 <= min(y0, y1) and max(y0, y1) <= h, c.name
+        x0, y0, x1, y1 = FACE.extent(c)
+        assert 0 <= x0 and x1 <= w and 0 <= y0 and y1 <= h, c.name
         assert player.resolve(c.action), c.name
-        assert not c.lamp or c.lamp in player.LAMPS, c.name
+        # A lamp the player names but has no byte for yet reads dark.
+        assert not c.lamp or c.lamp in player.LAMPS or c.lamp in getattr(player, "MIXER_LAMP_ROLES", ()), c.name
     assert len({c.name for c in face.controls}) == len(face.controls)
 
 
@@ -896,6 +963,22 @@ def az_app(tmp_path, monkeypatch):
     view.link.send = lambda tag, dg: view.sent.append(f"{tag} {dg}")
     yield a
     a.close()
+
+
+def test_the_cdj1500x_shows_its_playback_point_under_the_jogs_glass(tmp_path, monkeypatch):
+    monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    a = V.App(V.parse_args(["--model", "cdj1500x", "--relay", "127.0.0.1:1", "--vnc-base", "1", "--hidden"]))
+    try:
+        view = a.decks[0]
+        jog = next(c.name for c in view.face.controls if c.shape == FACE.Shape.JOG)
+        shown = []
+        for at in (0x2C, 0x2C, 0x35, 0x00):
+            view.link._feed("x151 state pnl " + bytes([0, 0, 0, at, *bytes(28)]).hex())
+            view.tick(time.monotonic())
+            shown.append(view.layers.get(jog + " row 0"))
+        assert shown[0] is shown[1] and shown[2] not in (None, shown[0]) and shown[3] is None
+    finally:
+        a.close()
 
 
 def control(view, name):
@@ -992,7 +1075,7 @@ def test_a_sound_color_fx_key_stays_lit_until_pressed_again_or_another_takes_ove
         view.up((0, 0))
 
     press("color_fx_filter 1")
-    assert view.sent == ["az1 m0x15:0x01:hold", "az1 m0x15:0x01:rel"]
+    assert view.sent == ["az1 m0x15:0x04:hold", "az1 m0x15:0x04:rel"]
     assert view.lit == {"color_fx_filter 1"}
     press("color_fx_space 1")
     assert view.lit == {"color_fx_space 1"}
@@ -1039,7 +1122,7 @@ AZ_AT_ZERO = {"beat_fx_level_depth", "booth_monitor", "beat_fx_select"}
 
 
 def az_rest(action):
-    if action.endswith("_fader"):
+    if action.endswith("_fader") or action == "master_level":
         return 1.0
     return 0.0 if action in AZ_AT_ZERO else 0.5
 
@@ -1057,6 +1140,13 @@ def test_a_centred_knob_is_drawn_pointing_straight_up(az_app):
     art = az_app.decks[0].art
     step = round(0.5 * (art.KNOB_STEPS - 1))
     assert math.degrees(art._knob_angle(step / (art.KNOB_STEPS - 1))) % 360 == pytest.approx(270)
+    drawn = []
+    knob = control(az_app.decks[0], "ch1_eq_mid 1")
+    canvas = type("Canvas", (), {"__getattr__": lambda self, name: lambda *a, **k: None,
+                                 "line": lambda self, pts, *a: drawn.append(pts)})()
+    art._knob_cap(canvas, 10, art._knob_angle(0.5), knob.kind)
+    (foot, _), (tip, _) = drawn[-1]
+    assert foot == tip
 
 
 def test_grabbing_a_fader_at_rest_sends_the_idle_reading_and_a_drag_moves_its_field(az_app):
@@ -1087,7 +1177,7 @@ def test_the_cdj3000x_jog_is_a_colour_on_jog_screen():
     import dataclasses
 
     import controls as C
-    from face_art import ConsoleArt
+    from console_art import ConsoleArt
 
     face = FACE.load("cdj3000x")
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
@@ -1114,7 +1204,7 @@ def test_the_cdj3000x_jog_is_a_colour_on_jog_screen():
 
 def test_a_screen_jogs_ring_light_sits_at_the_platter_edge_inside_its_rim():
     import controls as C
-    from face_art import ConsoleArt
+    from console_art import ConsoleArt
 
     face = FACE.load("xdjaz")
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
@@ -1132,7 +1222,7 @@ def test_a_jogs_lit_ring_light_is_three_times_as_bright_as_the_unlit_one():
     import math
 
     import controls as C
-    from face_art import ConsoleArt
+    from console_art import ConsoleArt
 
     for model in ("cdj3000", "cdj3000x", "xdjaz"):
         face = FACE.load(model)
@@ -1154,7 +1244,7 @@ def test_a_tick_disc_jog_bakes_its_ring_and_centre_into_the_platter():
     import dataclasses
 
     import controls as C
-    from face_art import ConsoleArt
+    from console_art import ConsoleArt
 
     face = FACE.load("cdj3000x")
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
@@ -1179,13 +1269,16 @@ def brightest(sprite):
 
 def test_the_live_primitives_light_meters_leds_rgb_keys_and_the_jog_display():
     import controls as C
-    from face_art import ConsoleArt
+    from console_art import ConsoleArt
 
     face = FACE.load("xdjaz")
     art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
     meter = FACE.Meter(face.meters[0].box, 11, "level")
-    lit, _ = art.meter_sprite(meter, 1.0)
-    assert lit.getbbox() and not art.meter_sprite(meter, 0.0)[0].getbbox()
+    lit, _ = art.meter_sprite(meter, tuple(range(11)))
+    assert lit.getbbox() and not art.meter_sprite(meter, ())[0].getbbox()
+    # The peak's segment stands alone above the level.
+    peak = art.meter_sprite(meter, (0, 1, 10))[0].getbbox()
+    assert peak[1] == lit.getbbox()[1] and peak[3] == lit.getbbox()[3]
     led = FACE.Led((30.0, 30.0, 4.0), "red")
     levels = [art.led_sprite(led, n)[0] for n in range(3)]
     assert [img.getpixel((img.width // 2, img.height // 2))[0] for img in levels] == \
@@ -1237,7 +1330,7 @@ def test_pads_and_pad_mode_keys_light_in_the_rgb_the_frame_carries(az_app):
 
 
 def test_a_pad_at_rest_is_dark_until_the_player_lights_it():
-    from face_art import ConsoleArt
+    from console_art import ConsoleArt
     import controls as C
 
     face = FACE.load("xdjaz")
@@ -1248,7 +1341,7 @@ def test_a_pad_at_rest_is_dark_until_the_player_lights_it():
 
 
 def test_an_empty_pad_at_the_players_dim_duty_still_shows_its_border():
-    from face_art import ConsoleArt
+    from console_art import ConsoleArt
     import controls as C
 
     face = FACE.load("xdjaz")
@@ -1275,6 +1368,16 @@ def test_the_jog_ring_goes_dark_while_the_deck_turns_its_display_off(az_app):
     assert ring in view.layers
 
 
+def test_the_jog_ring_is_red_while_the_deck_is_on_air(az_app):
+    view = az_app.decks[0]
+    ring = next(c.name for c in view.jog_rings if c.deck == 2)
+    view.link._feed("az2 state pnl " + bytes(0x38).hex())
+    for sent, levels in (("1", (2, 0)), ("2", (0, 2)), ("0", (0, 0)), ("2", (0, 2))):
+        view.link._feed("az2 joglit " + sent)
+        view.tick(time.monotonic())
+        assert view.jog_ring_lit[ring] == levels
+
+
 def test_a_pad_goes_dark_again_when_the_frame_clears_its_colour(az_app):
     from players.xdjaz import actions as xdjaz_actions
 
@@ -1293,8 +1396,8 @@ def test_a_pad_goes_dark_again_when_the_frame_clears_its_colour(az_app):
 def test_the_master_and_quantize_status_leds_light_from_the_lamp_frame(az_app):
     view = az_app.decks[0]
     frame = bytearray(0x38)
-    frame[0x00] = 0x20          # master is (0x00, 0x30), lit
-    frame[0x02] = 0x08          # quantize is (0x02, 0x0C), lit
+    frame[0x00] = 0x20          # master is (0x00, 0x20)
+    frame[0x02] = 0x08          # quantize is (0x02, 0x08)
     view.link._feed("az1 state pnl " + bytes(frame).hex())
     view.tick(time.monotonic())
     assert {"master 1", "quantize 1"} <= view.lit
@@ -1315,6 +1418,20 @@ def test_the_centred_tempo_fader_snaps_to_its_middle_and_a_plain_fader_does_not(
     view.down(middle(view, fader, 0.505))
     view.up((0, 0))
     assert view.levels["ch1_fader 1"].pos == pytest.approx(0.505, abs=0.01)
+
+
+def test_a_level_a_controller_moves_is_drawn_there_and_not_sent_back(az_app):
+    view = az_app.decks[0]
+    fader, tempo = view.levels["ch1_fader 1"], view.levels["tempo 2"]
+    sent = []
+    fader.send = tempo.send = sent.append
+    view.link._feed("az1 sent " + fader.action.at(0.9))
+    view.link._feed("az1 sent " + fader.action.at(0.25))
+    view.link._feed("az2 sent " + tempo.action.at(0.75))
+    view.tick(time.monotonic())
+    assert fader.pos == pytest.approx(0.25, abs=0.01) and tempo.pos == pytest.approx(0.75, abs=0.01)
+    assert view.levels["tempo 1"].pos == 0.5
+    assert sent == []
 
 
 def test_the_on_jog_display_lights_slip_and_master_from_the_decks_lamps(az_app):
@@ -1448,6 +1565,60 @@ def test_a_deck_whose_mcu_draws_its_jog_display_shows_that_lcd_whole(tmp_path, m
         a.close()
 
 
+def test_the_opusquads_deck_displays_show_their_mcus_lcd_on_the_glass_beside_the_deck(tmp_path, monkeypatch):
+    from PIL import Image
+
+    monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    a = V.App(V.parse_args(["--model", "opusquad", "--decks", "1", "--relay", "127.0.0.1:1", "--vnc-base", "1",
+                            "--jog-screen", "1=1", "--jog-screen", "2=1", "--hidden"]))
+    try:
+        view = a.decks[0]
+        lcd = view.jog_screens[2]
+        lcd.down_since = time.monotonic() + 3600        # its MCU is starting
+
+        def draw(size, colour):
+            with lcd.lock:
+                lcd.frame = Image.new("RGB", size, colour)
+                lcd._publish()
+            view.tick(time.monotonic())
+
+        view.tick(time.monotonic())
+        assert "deck screen 2" not in view.layers       # dark until the MCU has drawn
+        draw((640, 480), (200, 200, 200))
+        assert "deck screen 2" not in view.layers       # the note QEMU shows until the LCD is set up
+        draw((480, 272), (255, 128, 0))
+        sprite, pos = view.layers["deck screen 2"]
+        x0, y0, x1, y1 = [v * view.px for v in view.face.deck_screens[1].box]
+        assert pos == (round(x0), round(y0)) and sprite.get_size() == (round(x1) - round(x0), round(y1) - round(y0))
+        assert sprite.get_at((5, 5))[:3] == (255, 128, 0)
+        assert "deck screen 1" not in view.layers
+        picture = Image.new("RGB", (480, 272))
+        picture.paste((0, 200, 0), (0, 0, 480, 136))    # drawn in the LCD's top half: its panel is in head down
+        with lcd.lock:
+            lcd.frame = picture
+            lcd._publish()
+        view.tick(time.monotonic())
+        sprite = view.layers["deck screen 2"][0]
+        assert sprite.get_at((5, 5))[:3] == (0, 0, 0)
+        assert sprite.get_at((5, sprite.get_height() - 5))[:3] == (0, 200, 0)
+        view.tick(time.monotonic())
+        assert view.layers["deck screen 2"][0] is sprite        # an unchanged picture is not drawn again
+        lcd.down_since = time.monotonic() - 60          # it stopped: the glass goes dark
+        view.tick(time.monotonic())
+        assert "deck screen 2" not in view.layers
+    finally:
+        a.close()
+
+
+def test_the_opusquads_deck_display_boxes_are_its_glass_windows_in_the_lcds_shape():
+    face = FACE.load("opusquad")
+    windows = [tuple(p[0]) for p in face.plates if p[1] == "window"]
+    assert [s.box for s in face.deck_screens] == windows and [s.deck for s in face.deck_screens] == [1, 2]
+    for s in face.deck_screens:
+        x0, y0, x1, y1 = s.box
+        assert (x1 - x0) / (y1 - y0) == pytest.approx(s.size[0] / s.size[1], rel=0.01)
+
+
 @pytest.mark.parametrize("model, tag", [("xdjxz", "xz"), ("xdjrx3", "rx3")])
 def test_an_imx6_players_jog_lcd_is_shown_the_way_up_its_cpu_draws_it(tmp_path, monkeypatch, model, tag):
     from PIL import Image
@@ -1497,7 +1668,7 @@ def test_an_imx6_players_jog_display_shows_the_artwork_the_player_sends(tmp_path
 
 def test_the_az_jog_is_a_screen_with_a_ring_light():
     import controls as C
-    from face_art import ConsoleArt
+    from console_art import ConsoleArt
 
     face = FACE.load("xdjaz")
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
@@ -1595,10 +1766,25 @@ def make_console(model, tmp_path, monkeypatch):
     return a
 
 
+def test_the_opusquads_mixer_knobs_are_controls_only_when_its_dsp_runs(monkeypatch):
+    monkeypatch.delenv("CDJ_MIXER_DSP", raising=False)
+    still = FACE.load("opusquad")
+    monkeypatch.setenv("CDJ_MIXER_DSP", "1")
+    live = FACE.load("opusquad")
+    added = {c.action for c in live.controls} - {c.action for c in still.controls}
+    assert len(added) == 28 and {"ch1_fader", "ch4_eq_low", "crossfader", "master_level"} <= added
+    assert len(live.controls) + len(live.parts) == len(still.controls) + len(still.parts)
+    assert "beat_fx_select" in {c.action for c in still.controls}
+
+
 @pytest.mark.parametrize("model,key,action,deck", [
     ("xdjaz", pygame.K_x, "play_pause", 1), ("xdjaz", pygame.K_z, "cue", 1),
     ("xdjxz", pygame.K_x, "play_pause", 1), ("xdjxz", pygame.K_COMMA, "cue", 2),
     ("cdj3000x", pygame.K_SPACE, "play_pause", 1), ("cdj3000x", pygame.K_c, "cue", 1),
+    ("cdj1500x", pygame.K_SPACE, "play_pause", 1), ("cdj1500x", pygame.K_c, "cue", 1),
+    ("djs1000", pygame.K_SPACE, "play_pause", 1), ("djs1000", pygame.K_p, "project", 1),
+    ("tsp16", pygame.K_SPACE, "play_pause", 1), ("tsp16", pygame.K_RETURN, "select_push", 1),
+    ("opusquad", pygame.K_x, "play_pause", 1), ("opusquad", pygame.K_COMMA, "cue", 2),
 ])
 def test_a_console_shortcut_matches_a_click_on_the_same_control(model, key, action, deck,
                                                                 tmp_path, monkeypatch):
@@ -1617,11 +1803,43 @@ def test_a_console_shortcut_matches_a_click_on_the_same_control(model, key, acti
         a.close()
 
 
+@pytest.mark.parametrize("model", ["djs1000", "tsp16"])
+def test_a_click_on_a_samplers_pad_writes_both_its_sensor_words(model, tmp_path, monkeypatch):
+    a = make_console(model, tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        for n in (1, 16):
+            pad = view.player.resolve(f"pad_{n}")
+            tag = f"{view.tag}1 "
+            view.sent.clear()
+            view.down(middle(view, control(view, f"pad_{n} 1")))
+            assert view.sent == [tag + pad.hold_datagram()]
+            view.up((0, 0))
+            assert view.sent == [tag + pad.hold_datagram(), tag + pad.release_datagram()]
+    finally:
+        a.close()
+
+
+@pytest.mark.parametrize("deck", [1, 2])
+def test_the_opusquads_beat_jump_keys_send_their_decks_bits(deck, tmp_path, monkeypatch):
+    a = make_console("opusquad", tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        for name in ("beat_jump_rev", "beat_jump_fwd"):
+            key = view.player.resolve(name)
+            view.sent.clear()
+            view.down(middle(view, control(view, f"{name} {deck}")))
+            view.up((0, 0))
+            assert view.sent == [f"op{deck} {key.hold_datagram()}", f"op{deck} {key.release_datagram()}"]
+    finally:
+        a.close()
+
+
 def test_the_cdj3000x_jog_ring_follows_the_levels_its_player_sends():
     import controls as C
     from players.cdj3000x import actions as X
     import relay_link
-    from face_art import ConsoleArt
+    from console_art import ConsoleArt
 
     face = FACE.load("cdj3000x")
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
@@ -1643,3 +1861,301 @@ def test_the_cdj3000x_jog_ring_follows_the_levels_its_player_sends():
     frame[X.JOG_RING] = 0xd3
     st.pnl = bytes(frame)
     assert st.ring(X.JOG_RING) == (0, 3)
+
+
+def test_a_tinted_console_is_dyed_and_keeps_its_black_and_its_colours():
+    import dataclasses
+
+    from console_art import TintedConsoleArt, make_console_art
+
+    face = dataclasses.replace(FACE.load("opusquad"), tint=(33, 60, 86))
+    art = make_console_art(0.5, face, {})
+    assert isinstance(art, TintedConsoleArt)
+    strip = Image.new("RGBA", (4, 1))
+    for x, px in enumerate([(0, 0, 0, 255), (30, 30, 30, 255), (255, 255, 255, 255), (255, 40, 0, 90)]):
+        strip.putpixel((x, 0), px)
+    assert [art._dye(strip).getpixel((x, 0)) for x in range(4)] == \
+        [(0, 0, 0, 255), (33, 60, 86, 255), (255, 255, 255, 255), (255, 40, 0, 90)]
+    knob = next(c for c in face.controls + face.parts if c.shape == FACE.Shape.KNOB)
+    assert art.knob_sprite(knob, 0.5)[0] is art.knob_sprite(knob, 0.5)[0]
+    assert type(make_console_art(0.5, FACE.load("opusquad"), {})).__name__ == "ConsoleArt"
+
+
+def test_a_rule_can_be_a_circle_or_an_arc_in_degrees_from_the_top():
+    points, width, _ = FACE._rule({"circle": [10, 20, 5], "width": 0.5})
+    assert points[0] == pytest.approx((30, 45)) and points[-1] == pytest.approx(points[0])
+    assert width == 0.5 * FACE.UNITS_PER_MM
+    points, _, ink = FACE._rule({"arc": [10, 20, 5, 90, 180], "width": 0.5, "ink": [1, 2, 3]})
+    assert ink == (1, 2, 3)
+    assert points[0] == pytest.approx((45, 60)) and points[-1] == pytest.approx((30, 75))
+
+
+@pytest.mark.parametrize("model", ["djs1000", "tsp16"])
+def test_the_samplers_picture_fills_their_glass(model):
+    face = FACE.load(model)
+    assert face.lcd == face.screen
+    x0, y0, x1, y1 = face.screen
+    assert (x1 - x0) / (y1 - y0) == pytest.approx(1.82, abs=0.03)
+
+
+@pytest.mark.parametrize("model, tag", [("djs1000", "djs1"), ("tsp16", "tsp1")])
+def test_a_finger_on_the_touch_strip_goes_where_the_mouse_does_until_it_is_let_go(model, tag, tmp_path, monkeypatch):
+    a = make_console(model, tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        strip = control(view, "touch_strip 1")
+        x0, top, x1, foot = strip.at
+        x = (x0 + x1) / 2 * view.scale
+        for _ in range(2):          # a second tap at the same place is a touch as the first
+            view.down((x, (foot - 10) * view.scale))
+            view.drag((x, top * view.scale))
+            view.drag((x, (top - 40) * view.scale))
+            view.up((x, top * view.scale))
+        low = "r0x00:5:w8"
+        assert view.sent == [f"{tag} {d}" for d in (low, "r0x01:0x80:hold", "r0x00:127:w8", "r0x01:0x80:rel")] * 2
+        view.wheel((x, (top + foot) / 2 * view.scale), 1)
+        assert len(view.sent) == 8 and strip.name not in view.layers
+    finally:
+        a.close()
+
+
+@pytest.mark.parametrize("name", ["deck_select 1", "deck_select_3_4 1", "deck_select 2", "deck_select_3_4 2"])
+def test_a_deck_key_not_chosen_is_drawn_dim_in_its_own_colour(name):
+    from console_art import ConsoleArt
+
+    face = FACE.load("xdjaz")
+    art = ConsoleArt(1.0, face, {c.name: "live" for c in face.controls})
+    lit, dim = (max(art.key_sprite(art.keys[name], on, False, "live")[0].convert("RGB").getdata(), key=sum)
+                for on in (True, False))
+    assert sum(lit) > 1.3 * sum(dim) > 100
+
+
+def test_a_finger_on_the_x_pad_goes_from_left_to_right(tmp_path, monkeypatch):
+    a = make_console("xdjaz", tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        x0, y0, x1, y1 = control(view, "x_pad 1").at
+        y = (y0 + y1) / 2 * view.scale
+        view.down(((x0 + 1) * view.scale, y))
+        view.drag(((x1 + 20) * view.scale, y))
+        view.up((x1 * view.scale, y))
+        first, *rest = view.sent
+        assert int(first.split(":")[1]) < 4
+        assert rest == ["az1 " + d for d in ("m0x1c:0x01:hold", "m0x1d:127:w8", "m0x1c:0x01:rel")]
+    finally:
+        a.close()
+
+
+@pytest.mark.parametrize("model, tag", [("xdjaz", "az"), ("xdjxz", "xz")])
+def test_a_meter_shows_the_mixer_mcus_segments(model, tag, tmp_path, monkeypatch):
+    a = make_console(model, tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        bars = view.player.METER_LAMPS
+        shown = [m.level for m in view.face.meters]
+        assert sorted(shown) == sorted(bars)
+        block = bytearray(0x38)
+        for at, bit in bars["ch1"][:3] + bars["ch1"][-1:]:
+            block[at] |= bit
+        page = view.link.state(tag + "mix")
+        page.pnl, page.seen = bytes(block), time.monotonic()
+        view._meters()
+        assert view.meter_seg[shown.index("ch1")] == (0, 1, 2, 10)
+        assert not any(view.meter_seg.get(i) for i, role in enumerate(shown) if role != "ch1")
+    finally:
+        a.close()
+
+
+def test_the_xdjazs_meters_show_the_simple_mixs_levels_while_its_mixer_mcu_sends_none(tmp_path, monkeypatch):
+    a = make_console("xdjaz", tmp_path, monkeypatch)
+    try:
+        view = a.decks[0]
+        shown = [m.level for m in view.face.meters]
+        for deck, levels in ((1, (1.0, 1.0)), (3, (0.0, 1.0))):
+            state = view.link.state("az%d" % deck)
+            state.vu, state.vu_seen = levels, time.monotonic()
+        view._meters()
+        lit = {role for i, role in enumerate(shown) if view.meter_seg.get(i)}
+        assert lit == {"ch1", "master_r"}
+    finally:
+        a.close()
+
+
+def test_a_backlit_legend_and_a_pads_whole_face_light():
+    from console_art import ConsoleArt
+
+    face = FACE.load("tsp16")
+    art = ConsoleArt(1.0, face, {c.name: "live" for c in face.controls})
+    led = next(e for e in face.leds if e.text == "PITCH")
+    off, lit = (max(art.led_sprite(led, level)[0].convert("RGB").getdata(), key=sum)
+                for level in (FACE.LampLevel.OFF, FACE.LampLevel.LIT))
+    assert sum(lit) > 3 * sum(off)
+    pad = next(c for c in face.controls if c.action == "pad_1")
+    dark, red = (art.rgb_sprite(pad, rgb, False)[0] for rgb in ((0, 0, 0), (255, 0, 0)))
+    middle = dark.width // 2, dark.height // 2
+    assert max(dark.getpixel(middle)[:3]) < 90
+    assert red.getpixel(middle)[0] > 240
+
+# What is printed round each rotary selector, by its stops from the first.
+_EFFECTS = "DELAY,ECHO,PING PONG,SPIRAL,REVERB,TRANS,FILTER,FLANGER,PHASER,PITCH,SLIP ROLL,ROLL,VINYL BRAKE,HELIX"
+_RX_EFFECTS = "DELAY,ECHO,SPIRAL,REVERB,TRANS,FLANGER,PITCH,ROLL"
+_V10_SELECTORS = [None] * 6 + ["MIC,1,2,3,4,5,6,MASTER",
+                               "DELAY,ECHO,PING PONG,SPIRAL,HELIX,REVERB,SHIMMER,FLANGER,PHASER,FILTER,TRANS,ROLL,PITCH,VINYL BRAKE"]
+SELECTOR_STOPS = {
+    "xdjaz": ["DELAY,ECHO,PING PONG,SPIRAL,HELIX,REVERB,FLANGER,PHASER,FILTER,TRIPLET FILTER,TRANS,ROLL,TRIPLET ROLL,MOBIUS"],
+    "xdjxz": [_EFFECTS, "A,B,MIC 1,MIC 2,MIC 1/2,AUX,3,1,2,4,MASTER"],
+    "xdjrx": [_RX_EFFECTS, "1,2,MIC,CF.1,CF.2,MASTER"],
+    "xdjrx2": [_RX_EFFECTS, "B,A,MIC,AUX,1,2,MASTER"],
+    "xdjrx3": [_EFFECTS, "A,B,MIC,AUX,1,2,MASTER"],
+    "djm750mk2": [f"{usb},LINE,PHONO,RETURN" for usb in ("3/C", "1/A", "2/B", "4/D")]
+    + ["DELAY,ECHO,PING PONG,SPIRAL,REVERB,TRANS,FLANGER,PITCH,ROLL,VINYL BRAKE,HELIX", "B,A,MIC,1,2,3,4,MASTER"],
+    "djm850": ["DELAY,ECHO,UP ECHO,SPIRAL,REVERB,TRANS,FILTER,FLANGER,PHASER,ROBOT,SLIP ROLL,ROLL,REV ROLL,SND/RTN",
+               "1,2,3,4,MIC,CF.A,CF.B,MASTER"],
+    "djm450": ["DELAY,ECHO,SPIRAL,REVERB,TRANS,FLANGER,PITCH,ROLL", "B,A,MIC,AUX,1,2,MASTER"],
+    "djma9": ["bluetooth,A,B,DIGITAL,LINE,PHONO,RETURN,USB"] * 4 + [None,
+              "DELAY,ECHO,PING PONG,SPIRAL,HELIX,REVERB,FLANGER,PHASER,FILTER,TRIPLET FILTER,TRANS,ROLL,TRIPLET ROLL,MOBIUS"],
+    "djms11": [None] * 2,
+    "djms9": [None] * 2,
+    "djmv10": _V10_SELECTORS, "djmv10lf": _V10_SELECTORS, "djmv5": ["MIC,1,2,3,MASTER"],
+    "djm900nxs": [None] * 4 + [
+        "DELAY,ECHO,SPIRAL,REVERB,TRANS,FILTER,FLANGER,PHASER,ROBOT,MELODIC,SLIP  ROLL,ROLL,REV ROLL,MIDI LFO",
+        "1,2,3,4,MIC,CF.A,CF.B,MASTER"],
+    "djm900nxs2": ["A,B,DIGITAL,LINE,PHONO,RETURN"] * 4 + [_EFFECTS, "B,A,MIC,1,2,3,4,MASTER"],
+}
+
+
+def _bearing(x, y):
+    return math.degrees(math.atan2(x, -y))
+
+
+def test_a_selector_points_at_the_name_of_each_of_its_stops():
+    found = {}
+    for model in FACE.consoles():
+        face = FACE.load(model)
+        for c in (*face.controls, *face.parts):
+            if c.kind == "ringed" or c.kind.endswith("selector"):
+                found.setdefault(model, []).append((face, c))
+    assert {model: len(knobs) for model, knobs in found.items()} == {m: len(s) for m, s in SELECTOR_STOPS.items()}
+    for model, knobs in found.items():
+        for (face, c), names in zip(knobs, SELECTOR_STOPS[model]):
+            if names is None:           # its names are printed twice, in parts of two sizes, or beside a symbol or a line
+                continue
+            names = names.split(",")
+            cx, cy, r = c.at
+            assert c.positions == len(names), model
+            # The bearing of the point of each name nearest to the knob.
+            at = {}
+            for x, y, text, size, _style in face.printed:
+                w, h = len(text) * size * 0.3, size * 0.35
+                near = [min(max(0, v - half), v + half) for v, half in ((x - cx, w), (y - cy, h))]
+                if text in names and math.hypot(*near) < r * 2.6 and math.hypot(*near) < at.get(text, (r * 9,))[0]:
+                    at[text] = math.hypot(*near), _bearing(*near)
+            assert set(at) == set(names), model
+            for k, name in enumerate(names):
+                points = c.sweep[0] + (c.sweep[1] - c.sweep[0]) * k / (len(names) - 1)
+                off = {n: abs((b - points + 180) % 360 - 180) for n, (_, b) in at.items()}
+                assert min(off, key=off.get) == name and off[name] < 16, (model, name, off)
+
+
+def test_a_jogs_rev_and_fwd_arcs_go_round_the_jog():
+    for model in FACE.consoles():
+        with open(os.path.join(FACE.PLAYERS, model, "face.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        turned = [c.get("jog") or c.get("encoder") for c in data["controls"]]
+        centres = {tuple(t[:2]) for t in turned if t}
+        arcs = [r["arc"] for r in data.get("rules", ()) if isinstance(r, dict) and "arrow" in r]
+        assert all(tuple(arc[:2]) in centres for arc in arcs), model
+
+
+def test_a_console_meter_follows_the_bits_the_player_lights():
+    from players.xdjrx2 import actions as rx2
+    from relay_link import DeckState
+
+    state = DeckState()
+    state.seen, state.pnl = time.monotonic(), bytes(4) + bytes([0x7F, 0x00, 0xFF, 0x0F])
+    assert state.meter("channel", rx2.METERS) == pytest.approx(7 / 12)
+    assert state.meter("master", rx2.METERS) == 1.0
+    state.seen = float("-inf")
+    assert state.meter("master", rx2.METERS) == 0.0
+
+
+def test_the_opus_quads_mixer_rests_where_its_idle_frame_puts_it():
+    from linux import image
+
+    frame = bytes.fromhex(image.frame_hex(image.family_dir("rk3399-pdj") + "/frames/opusmixer.hex"))
+    face = FACE.load("opusquad")
+    drawn = {tuple(round(v / FACE.UNITS_PER_MM, 1) for v in c.at[:2]): c.rest for c in (*face.controls, *face.parts)
+             if c.shape == FACE.Shape.KNOB or c.shape == FACE.Shape.FADER}
+    # Zone, booth, master, beat FX level, then the faders of channels 1 to 4.
+    for at, byte in (((56.4, 111.0), 0x44), ((56.3, 146.2), 0x3D), ((562.2, 193.3), 0x3B), ((562.2, 417.3), 0x3F),
+                     ((443.3, 410.3), 0x49), ((482.3, 410.3), 0x4A), ((404.3, 410.3), 0x4B), ((521.3, 410.3), 0x4D)):
+        assert drawn[at] == pytest.approx(frame[byte] / 255, abs=0.01), at
+
+
+def test_the_drawn_mixer_sends_its_controls_and_lights_what_the_mixer_says():
+    """The DJM-900NXS2 lights nothing for a key that is pressed, only what its
+    main's frame has on, and goes dark when that stops."""
+    a = V.App(V.parse_args(["--model", "djm900nxs2", "--decks", "1", "--relay", "127.0.0.1:1", "--vnc-base", "1",
+                            "--hidden"]))
+    try:
+        view, sent = a.decks[0], []
+        view.link.send = lambda tag, line: sent.append((tag, line)) or True
+        assert view.health() == ("DJM-900NXS2", "Waiting for the mixer", False)
+        view.link.sock = types.SimpleNamespace(close=lambda: None)
+        assert view.health()[2] and "fps" not in view.health()[1]
+        by = {c.action: c for c in view.face.controls}
+        x0, y0, x1, y1 = by["ch2_fader"].at
+        points = lambda x, y: (x * view.scale, y * view.scale)
+        view.down(points(x1, y1))
+        view.drag(points(x0, y0))
+        view.up(points(x0, y0))
+        assert sent[-1] == ("mx1", "p0x62:0:w10")
+        sent.clear()
+        tap = points(*by["beat_fx_tap"].at[:2])
+        view.down(tap)
+        view.tick(time.monotonic())
+        assert sent == [("mx1", "p0x0d:0x08:hold")] and view.lit == set() and view.meter_seg == dict.fromkeys(range(6), ())
+        view.up(tap)
+        assert sent[1:] == [("mx1", "p0x0d:0x08:rel")]
+        sent.clear()
+        view._turn(by["beat_fx_time"], -2)
+        assert sent == [("mx1", "p0x4e:-2:add16")]
+
+        frame = bytearray(96)
+        frame[4] = 1                    # started
+        frame[0x27], frame[0x26], frame[0x0C] = 0x01, 0x20, 0x15    # TAP, the mic lamp blinking, three segments
+        state = view.link.state("mx1")
+        state.pnl, state.seen = bytes(frame), time.monotonic()
+        view.tick(time.monotonic())
+        assert view.lit == {by["beat_fx_tap"].name} and view.meter_seg[0] == (0, 1, 2) and not view.meter_seg[1]
+        assert [led.lamp for i, led in enumerate(view.face.leds) if view.led_level.get(i)] == ["mic"]
+        assert view.screen.shown["effect"] == "DELAY" and view.lcd is not None
+        state.seen = float("-inf")
+        view.tick(time.monotonic())
+        assert view.lit == set() and view.meter_seg[0] == () and view.screen.shown is None
+        view.link.sock = None
+    finally:
+        a.close()
+
+
+def test_a_clear_key_has_its_colour_only_while_it_is_lit():
+    from console_art import make_console_art
+
+    face = FACE.load("djm900nxs2")
+    art = make_console_art(1, face, {c.name: "live" for c in face.controls})
+    colourful = lambda img: any(a > 200 and max(rgb) - min(rgb) > 25 for *rgb, a in zip(*[iter(img.convert("RGBA").tobytes())] * 4))
+    keys = [c for c in face.controls if c.clear and c.color != "white"]
+    assert {c.action for c in keys} >= {"beat_fx_tap", "ch1_cue", "beat_fx_on", "fx_quantize"}
+    for c in keys:
+        assert colourful(art.key_sprite(c, True, False, "live")[0]), c.name
+        assert not any(colourful(art.key_sprite(c, False, down, "live")[0]) for down in (False, True)), c.name
+
+
+def test_a_lamp_in_a_ports_cover_is_drawn_over_it():
+    from console_art import make_console_art
+
+    face = FACE.load("djm900nxs2")
+    body = make_console_art(1, face, {c.name: "live" for c in face.controls}).body()
+    x0, y0, x1, y1 = next(led.at for led in face.leds if len(led.at) == 4 and not led.text)
+    r, g, b = body.getpixel((int((x0 + x1) / 2), int((y0 + y1) / 2)))
+    assert g > r + 10 and g > b + 30    # unlit green, not the cover's grey

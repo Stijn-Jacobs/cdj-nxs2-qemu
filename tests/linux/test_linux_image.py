@@ -77,6 +77,9 @@ def test_the_overlay_is_the_family_manifest_filled_in_for_the_model(xdjaz, stand
     # The settings outlast the run, on the eMMC image; X comes back if it fails.
     assert b"mount --bind /mnt/settings /home/root/settings" in start[1]
     assert b"Restart=on-failure" in got["etc/systemd/system/x11-only.service.d/cdj-vm.conf"][1]
+    # The files the unit's Wi-Fi monitor leaves in /tmp, which the player waits for.
+    assert b"/tmp/ccode      JP\n" in got["usr/lib/cdj/wifi-state.tbl"][1]
+    assert b"/usr/lib/cdj/wifi-state.tbl" in start[1]
     for name, (_, data) in got.items():
         assert not any(p in name.encode() + data for p in (b"@PLAYER", b"@USB_", b"@BOARD")), name
     assert got["etc/cdj-standin.tbl"][1].decode() == image.sites.place(image.standin_table(
@@ -162,11 +165,12 @@ def test_the_xdjxz_links_are_sealed_over_swapped_words_one_period_apart(xdjxz):
                                                          xdjxz.standins).splitlines()]
     links = [dict(a.split("=", 1) for a in r[3:]) for r in rows if r[2] == "framelink"]
     assert [int(a["unit"]) for a in links] == [0, 1, 2, 3, 4]
-    assert [int(a["size"], 0) for a in links] == [36, 20, 56, 24, 24]
+    assert [int(a["size"], 0) for a in links] == [36, 20, 56, 148, 148]
+    # The CRC sits in the upper half of the last 32-bit word, over the words before it;
+    # a jog CPU's 24 bytes end so within the 148 the player clocks.
+    assert [int(a["crc"], 0) for a in links] == [34, 18, 54, 22, 22]
     for a in links:
-        # The CRC sits in the upper half of the last 32-bit word, over the words before it.
-        assert int(a["crc"], 0) == int(a["size"], 0) - 2
-        assert int(a["crc_len"], 0) == int(a["size"], 0) - 4
+        assert int(a["crc_len"], 0) == int(a["crc"], 0) - 2
         assert a["crc_swap32"] == "1" and int(a["period"]) > 0
     # Both decks' tempo sliders sit on their centres.
     assert links[0]["idle"] == "0020000000000020" "0000000000200000" "00000020"
@@ -295,13 +299,14 @@ def az_level(frame, top, low, shift):
     return frame[top] << 2 | frame[low] >> shift & 3
 
 
-def test_the_xdjaz_mixer_idles_with_the_faders_up_and_the_knobs_centred():
+def test_the_xdjaz_mixer_idles_with_the_levels_up_and_the_knobs_centred():
     mixer = idle_frames("xdjaz")["/dev/subucom_spi3.0"]
     faders = [az_level(mixer, 0x0a + n, 0x0e, 6 - 2 * n) for n in range(4)]
     knobs = [az_level(mixer, 0x24 + 5 * ch + k, 0x28 + 5 * ch, 6 - 2 * k) for ch in range(4) for k in range(4)]
     assert faders == [1023] * 4
     assert knobs == [512] * 16
-    assert (az_level(mixer, 0x0f, 0x10, 0), az_level(mixer, 0x38, 0x3c, 6)) == (512, 512)
+    assert (az_level(mixer, 0x0f, 0x10, 0), az_level(mixer, 0x38, 0x3c, 6)) == (512, 1023)
+    assert [az_level(mixer, 0x39 + k, 0x3c, 4 - 2 * k) for k in range(3)] == [512] * 3
 
 
 def test_the_xdjaz_tap_levels_read_its_mixer_link():

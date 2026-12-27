@@ -11,6 +11,7 @@ import struct
 import pytest
 
 import patch_main
+import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_wave3data import FirmwareSh4
@@ -34,7 +35,7 @@ def build_image():
         struct.pack_into('<H', d, SIG_AT + 2 * k, op)
     struct.pack_into('<I', d, (SPAN & ~3) + 4 + 0x4E * 4, MEMCPY)
     d[CAVE[0]:CAVE[1]] = b'\xff' * (CAVE[1] - CAVE[0])
-    profile = sigpatch.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
                                     ram_base=CAVE[0], ram_end=CAVE[1], byteorder='<')
     return profile, bytes(d)
 
@@ -105,9 +106,9 @@ REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract',
 def test_real_main_has_the_signature_once():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, data)
+    img = sigfind.Image(nxs2.MAIN_PROFILE, data)
     mod = patch_main.MODS['wave3ovdata']
-    assert img.addr_of(sigpatch.find_sig(img, mod) + 2 * mod.start) == 0x084E7CAA
+    assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == 0x084E7CAA
 
 
 @pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason='extract/main_unpacked.bin not present')

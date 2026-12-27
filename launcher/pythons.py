@@ -30,10 +30,20 @@ def argv_of(cand):
 
 def has(cand, *mods):
     """Does this candidate run, and import every one of `mods`?"""
+    return _runs(cand, "; ".join(["import sys"] + ["import " + m for m in mods]))
+
+
+def finds(cand, *mods):
+    """Is every one of `mods` installed for this candidate? Imports none of
+    them: pygame loads SDL and prints a greeting."""
+    return _runs(cand, "import sys; from importlib.util import find_spec; sys.exit(not all(map(find_spec, %r)))"
+                 % (mods,))
+
+
+def _runs(cand, code):
     argv = argv_of(cand)
     if not argv:
         return False
-    code = "; ".join(["import sys"] + ["import " + m for m in mods])
     try:
         return subprocess.run(argv + ["-c", code], capture_output=True).returncode == 0
     except OSError:

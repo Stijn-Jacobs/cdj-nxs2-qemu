@@ -1,0 +1,4 @@
+[
+ ["decrypt", "linux", "luks1_iso", "images/CDJ3K-RK3399.iso:images/images.tar.gz:Image", "--key", "/key/aes256.key", "/upd/CDJ3Kv364.UPD", "extract/Image"],
+ ["kernel_payload", "linux", "extract/Image", "extract"]
+]

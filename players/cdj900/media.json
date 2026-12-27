@@ -1,0 +1,4 @@
+{"exfat": false,
+ "library": "device",
+ "bits": 24,
+ "formats": {"mp3": 48000, "aac": 48000, "wav": 48000, "aiff": 48000}}

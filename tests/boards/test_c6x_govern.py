@@ -2,7 +2,7 @@
 """The DSP clock governor's decision per 200 ms window, on wall time (the
 default) and on MAIN's tick wait (CDJ_C6X_GOVERN_WAIT=1).
 
-cdj_c6x_govern is cut out of hw/cdj/boards/nxs2/dsp_c6x.c and compiled with
+cdj_c6x_govern is cut out of hw/dj/boards/nxs2/dsp_c6x.c and compiled with
 stubs for the clock, the SoC and the fields of CdjC6x it reads, then fed
 windows. Skips when there is no C compiler."""
 import os
@@ -89,7 +89,7 @@ def govern(tmp_path_factory):
     cc = os.environ.get("CC") or shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
     if not cc:
         pytest.skip("no C compiler")
-    with open(path("hw", "cdj", "boards", "nxs2", "dsp_c6x.c"), encoding="utf-8") as fh:
+    with open(path("hw", "dj", "boards", "nxs2", "dsp_c6x.c"), encoding="utf-8") as fh:
         cut = between(fh.read(), "static void cdj_c6x_govern(CdjC6x *c)", "/*\n * The DSP's own thread")
     d = tmp_path_factory.mktemp("govern")
     prog = d / "govern.c"

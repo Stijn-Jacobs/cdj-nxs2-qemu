@@ -7,6 +7,8 @@ name: linux-lane
 
 on:
   push:
+    # A bench branch only runs the release check it was pushed for.
+    branches-ignore: ["bench/**"]
     paths:
       - "linux/**"
       - "scripts/build/build_main.sh"
@@ -56,7 +58,9 @@ jobs:
           pkgs="$(PYTHONPATH=. python3 -m launcher packages --guest 2>/dev/null || PYTHONPATH=. python -m launcher packages --guest)"
           echo "missing: ${pkgs:-nothing}"
           case "$RUNNER_OS" in
-            Windows) [ -z "$pkgs" ] || pacman -S --needed --noconfirm $pkgs ;;
+            Windows) files="$(PYTHONPATH=. python3 -m launcher packages --files 2>/dev/null || PYTHONPATH=. python -m launcher packages --files)"
+                     [ -z "$pkgs" ] || pacman -S --needed --noconfirm $pkgs
+                     [ -z "$files" ] || pacman -U --needed --noconfirm $files ;;
             # The Intel image ships python.org links in /usr/local/bin, so the
             # newer Homebrew Python a dependency pulls in installs but cannot link.
             macOS) [ -z "$pkgs" ] || brew install $pkgs ||

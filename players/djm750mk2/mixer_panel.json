@@ -1,0 +1,80 @@
+{
+  "about": "What the DJM-750MK2's panel MCU sends SH0: a 0x60-byte frame on SCIF4, one exchange per edge of its request line, IRQ5. Byte 1 is 0x55 once the panel runs, and SH0 does not finish starting before it is; the last two bytes are the inverted sum of the others. The controls are the frame itself, then the faders, which SH0's own converter reads: the crossfader on AN0, then the channels. Knobs are 10 bits, low byte first. Which is which follows from the MIDI message SH0 sends for each. An input switch is one bit of four, 8 the computer, 4 LINE, 2 PHONO, 1 its fourth position; an assign switch 1 for A, 2 for B, 0 for THRU. At the start the knobs are half way, the channels up. See launcher/mixer_panel.py for the ops.",
+  "controls": 99,
+  "pins": {"panel": "scif4", "request": "pf17"},
+  "request": {"endpoint": "request", "every": 0.01, "levels": "10"},
+  "initial": [
+    {"op": "literal", "at": 5, "hex": "4444"},
+    {"op": "literal", "at": 24, "hex": "0002000200020002000200020002000200020002000200020002000200020002000200020002000200020003"},
+    {"op": "literal", "at": 70, "hex": "0002"},
+    {"op": "literal", "at": 78, "hex": "000200020002"},
+    {"op": "literal", "at": 94, "hex": "80ffffffff"}
+  ],
+  "inputs": [
+    {"name": "crossfader", "pin": "adc.0", "kind": "reading", "from": 94, "shift": 2},
+    {"name": "ch1_fader", "pin": "adc.1", "kind": "reading", "from": 95, "shift": 2},
+    {"name": "ch2_fader", "pin": "adc.2", "kind": "reading", "from": 96, "shift": 2},
+    {"name": "ch3_fader", "pin": "adc.3", "kind": "reading", "from": 97, "shift": 2},
+    {"name": "ch4_fader", "pin": "adc.4", "kind": "reading", "from": 98, "shift": 2}
+  ],
+  "fields": [
+    {"name": "ch1_trim", "at": 24, "bits": 10},
+    {"name": "ch1_hi", "at": 26, "bits": 10},
+    {"name": "ch1_mid", "at": 28, "bits": 10},
+    {"name": "ch1_low", "at": 30, "bits": 10},
+    {"name": "ch1_color", "at": 32, "bits": 10},
+    {"name": "ch2_trim", "at": 34, "bits": 10},
+    {"name": "ch2_hi", "at": 36, "bits": 10},
+    {"name": "ch2_mid", "at": 38, "bits": 10},
+    {"name": "ch2_low", "at": 40, "bits": 10},
+    {"name": "ch2_color", "at": 42, "bits": 10},
+    {"name": "ch3_trim", "at": 44, "bits": 10},
+    {"name": "ch3_hi", "at": 46, "bits": 10},
+    {"name": "ch3_mid", "at": 48, "bits": 10},
+    {"name": "ch3_low", "at": 50, "bits": 10},
+    {"name": "ch3_color", "at": 52, "bits": 10},
+    {"name": "ch4_trim", "at": 54, "bits": 10},
+    {"name": "ch4_hi", "at": 56, "bits": 10},
+    {"name": "ch4_mid", "at": 58, "bits": 10},
+    {"name": "ch4_low", "at": 60, "bits": 10},
+    {"name": "ch4_color", "at": 62, "bits": 10},
+    {"name": "color_parameter", "at": 64, "bits": 10},
+    {"name": "master_level", "at": 66, "bits": 10},
+    {"name": "level_depth", "at": 70, "bits": 10},
+    {"name": "headphones_mixing", "at": 78, "bits": 10},
+    {"name": "headphones_level", "at": 80, "bits": 10},
+    {"name": "booth_level", "at": 82, "bits": 10},
+    {"name": "ch1_input", "at": 5, "mask": 240},
+    {"name": "ch2_input", "at": 5, "mask": 15},
+    {"name": "ch3_input", "at": 6, "mask": 240},
+    {"name": "ch4_input", "at": 6, "mask": 15},
+    {"name": "ch1_assign", "at": 7, "mask": 192},
+    {"name": "ch2_assign", "at": 7, "mask": 48},
+    {"name": "ch3_assign", "at": 7, "mask": 12},
+    {"name": "ch4_assign", "at": 7, "mask": 3},
+    {"name": "crossfader", "at": 94, "bits": 8},
+    {"name": "ch1_fader", "at": 95, "bits": 8},
+    {"name": "ch2_fader", "at": 96, "bits": 8},
+    {"name": "ch3_fader", "at": 97, "bits": 8},
+    {"name": "ch4_fader", "at": 98, "bits": 8}
+  ],
+  "frames": [
+    {
+      "endpoint": "panel",
+      "size": 96,
+      "send": "clocked",
+      "fill": [
+        {"op": "copy", "at": 0, "from": 0, "len": 94},
+        {"op": "literal", "at": 0, "hex": "0155"},
+        {
+          "op": "checksum",
+          "algo": "sum16_not",
+          "over": [0, 94],
+          "at": 94,
+          "size": 2,
+          "order": "little"
+        }
+      ]
+    }
+  ]
+}

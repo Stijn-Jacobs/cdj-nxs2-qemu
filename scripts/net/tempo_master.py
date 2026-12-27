@@ -77,8 +77,9 @@ import struct
 import sys
 import time
 
-from link_probe import arp_reply, beat_fields, join_group, split_group, udp_frame
+from link_probe import beat_fields
 from score_link import MAGIC, parse
+from segment import arp_reply, join_group, split_group, udp_frame
 
 ANNOUNCE_PORT, BEAT_PORT, STATUS_PORT = 50000, 50001, 50002
 PORTMAP_PORT = 111
@@ -116,13 +117,13 @@ def pitch_word(pitch):
     return int(round(PITCH_UNITY * (1 + pitch / 100.0)))
 
 
-def keep_alive_packet(name, number, mac, ip, peers):
+def keep_alive_packet(name, number, mac, ip, peers, role=1, device=1):
     """UDP 50000 type 0x06. Byte 0x25 is 1: with 2, the value a deck sends
     itself, the CDJ-900NXS sees a second player in its own role and repeats its
-    number claim every few seconds."""
+    number claim every few seconds. A mixer sends 2 there and as `device`."""
     packet = MAGIC + bytes([KEEP_ALIVE, 0]) + name_field(name) + bytes([1, 2])
-    packet += struct.pack('>H', KEEP_ALIVE_SIZE) + bytes([number, 1]) + mac + socket.inet_aton(ip)
-    packet += bytes([min(peers + 1, 255), 0, 0, 0, 1, 0])       # players seen, ...; 1 = a player
+    packet += struct.pack('>H', KEEP_ALIVE_SIZE) + bytes([number, role]) + mac + socket.inet_aton(ip)
+    packet += bytes([min(peers + 1, 255), 0, 0, 0, device, 0])  # devices seen, ...; 1 = a player
     return packet
 
 

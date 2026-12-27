@@ -15,14 +15,15 @@
 # The deck MCUs answer from their own firmware when the launcher runs it
 # (MODEL_MCU), each on its virtio-serial port, and so does the mixer MCU, with
 # CDJ_MIXER_DSP=1: the controls set on the panel port then go to the host as
-# the MCU's input, and the player reads what the MCU makes of them.
+# the MCU's input, the player reads what the MCU makes of them, and mculamps=
+# publishes the lamps and level meters it sends its panel.
 # Some of what the player sends them is in one frame only: to a deck MCU the
 # artwork and the like, in pieces of 0x44 bytes, and to the mixer each deck's
 # position and tempo, flagged in 0x27.
 subucom          /dev/subucom_spi5.0          framelink  unit=0 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1 hold=0x94:0x08:0x19+8,0x24+4,0x31+4,0x38+4,0x3c+4 queue=0x94:0x4c+0x44
 subucom          /dev/subucom_spi2.0          framelink  unit=1 size=0x98 crc=0x26 idle=frames/deck.hex rest=0x09,0x0c,0x0d mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2 hold=0x94:0x08:0x19+8,0x24+4,0x31+4,0x38+4,0x3c+4 queue=0x94:0x4c+0x44
 subucom          /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x1c idle=frames/erp.hex lamps=az:0x08:0x38
-subucom          /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x60 idle=frames/mixer.hex mcu=/dev/virtio-ports/cdj.mixer controls=/dev/virtio-ports/cdj.mixpanel events=0x68:0x27:0x58+4,0x5c+4,0x60+4,0x64+4,0x28+12,0x34+12,0x40+12,0x4c+12
+subucom          /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x60 idle=frames/mixer.hex mcu=/dev/virtio-ports/cdj.mixer controls=/dev/virtio-ports/cdj.mixpanel events=0x68:0x27:0x58+4,0x5c+4,0x60+4,0x64+4,0x28+12,0x34+12,0x40+12,0x4c+12 mculamps=azmix:0x80:0x38
 # The CDJ-3000X has one link, for the whole panel: 64-byte frames. The
 # player's frames back carry its lamps, sent to the panel port whole.
 subucom_3000x    /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x3e idle=frames/erp3000x.hex lamps=x3:0x00:0x3e
@@ -33,14 +34,25 @@ subucom_3000     /dev/subucom_spi1.0          framelink  unit=2 size=0x40 crc=0x
 # The OPUS-QUAD's four, on the same devices, with its own frame sizes and CRC
 # places (EP136 v1.32 seals its own frames there, and checks the MCUs'): the
 # deck MCUs 192 bytes with the CRC at 0x16, the ErP's at 0x2c, the mixer's at
-# 0x64.
-subucom_opus     /dev/subucom_spi5.0          framelink  unit=0 size=0xc0 crc=0x16 idle=frames/deck.hex rest=0x09,0x0c,0x0d
-subucom_opus     /dev/subucom_spi2.0          framelink  unit=1 size=0xc0 crc=0x16 idle=frames/deck.hex rest=0x09,0x0c,0x0d
-subucom_opus     /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x2c idle=frames/erp.hex
-subucom_opus     /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x64 idle=frames/opusmixer.hex
+# 0x64. The lamps come back in three of them: each deck's 16 bytes of the ErP
+# frame, the left deck's from 0x08 and the right deck's from 0x18, then the
+# first 0x2e of its deck MCU's (the jog, the DECK keys and the HOT CUE colours)
+# and four of the mixer's, its LOAD key's colour. The deck MCUs' idle frame
+# has the XDJ-AZ's jog fields two bytes on. A deck's tempo and its beats go to
+# the mixer MCU in one frame each (0x1D0EF48, 0x1D0F018), 8 bytes for each of
+# the four decks, with a bit of 0x27 that says so.
+subucom_opus     /dev/subucom_spi5.0          framelink  unit=0 size=0xc0 crc=0x16 idle=frames/deckopus.hex rest=0x0b,0x0e,0x0f mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1
+subucom_opus     /dev/subucom_spi2.0          framelink  unit=1 size=0xc0 crc=0x16 idle=frames/deckopus.hex rest=0x0b,0x0e,0x0f mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2
+subucom_opus     /dev/subucom_spi1.0          framelink  unit=2 size=0x80 crc=0x2c idle=frames/erp.hex lamps=op:0x08:0x10,u0+1:0x00:0x2e,u3:0x1c:0x04
+subucom_opus     /dev/subucom_spi3.0          framelink  unit=3 size=0x80 crc=0x64 idle=frames/opusmixer.hex mcu=/dev/virtio-ports/cdj.mixer controls=/dev/virtio-ports/cdj.mixpanel events=0x68:0x27:0x48+8,0x50+8,0x58+8,0x60+8,0x28+8,0x30+8,0x38+8,0x40+8 mculamps=opmix:0x80:0x28
 # The CDJ-1500X's one link is on spi3.0: 32-byte frames whose CRC, over the
 # 0x18 bytes before it, the player reads big-endian.
-subucom_1500x    /dev/subucom_spi3.0          framelink  unit=2 size=0x20 crc=0x18 crc_be=1 idle=frames/erp1500x.hex
+subucom_1500x    /dev/subucom_spi3.0          framelink  unit=2 size=0x20 crc=0x18 crc_be=1 idle=frames/erp1500x.hex lamps=x15:0:0x20
+# The OMNIS-DUO's one link is on spi3.0 as well, with 128-byte frames sealed
+# at 0x78 (its pre-setting.sh runs subucom_read --crc 120). Its two decks, the
+# mixer and the battery's charger are all in that one frame. Its lamps come back
+# four bytes a deck from 0x00, the mixer's, both level meters among them, at 0x08.
+subucom_omnisduo /dev/subucom_spi3.0          framelink  unit=2 size=0x80 crc=0x78 crc_be=1 idle=frames/erp_omnisduo.hex lamps=om:0x00:0x04,0x08:0x0a
 # Changes to those frames from the host, on the virtio-serial port the
 # launcher opens: lines "<unit> <byte> <bit> <0|1>", or a controller
 # bridge's "<tag> <field>:<val>:<op>", whose field letters a player's own
@@ -48,8 +60,15 @@ subucom_1500x    /dev/subucom_spi3.0          framelink  unit=2 size=0x20 crc=0x
 # 0x10+n right), d<off> the deck's own MCU, m<off> the mixer MCU.
 panel            /dev/virtio-ports/cdj.panel  panel
 panel_xdjaz      /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x10 d=0:1 m=3
+# The OPUS-QUAD's: e<n> deck n's ErP button byte (0x08+n left, 0x18+n
+# right), d<off> the deck section's own MCU, decks 1 and 2, m<off> the
+# mixer MCU's frame (link unit 3).
+panel_opus       /dev/virtio-ports/cdj.panel  panel      e=2:0x08:0x18 d=0:1 m=3
 # The CDJ-3000X's and the CDJ-1500X's: e<off> byte <off> of their one frame.
 panel_3000x      /dev/virtio-ports/cdj.panel  panel      e=2
+# The OMNIS-DUO's: e<off> byte <off> of a deck's 16-byte block of the one frame, m<off>
+# byte <off> of the whole frame, for what the decks share.
+panel_omnisduo   /dev/virtio-ports/cdj.panel  panel      e=2:0x00:0x10 m=2
 # The CDJ-1500X reads its touch panel (a Goodix GT928) itself, as multi-touch
 # events in screen pixels; here they come from the tablet.
 touch_1500x      /dev/input/by-id/gt928       touch      w=1280 h=800
@@ -81,7 +100,7 @@ udev             /proc/udev_*                 mailbox    dir=/run/cdj once=1
 # 7:6) and the SOUND COLOR FX on its COLOR knob (0x3d and 0x3e, low bits 0x41
 # 7:6 and 5:4): the mixer MCU, not the player, keeps which of the six effect
 # buttons (0x15 bits 5-0, the player's soundColorFx[0-5]) is selected, so the
-# tap latches their presses itself. Only FILTER (bit 0, the last of the six)
+# tap latches their presses itself. Only FILTER (bit 2 of the byte)
 # is played, its resonance on PARAMETER (0x4e, low bits 0x50 3:2); SPACE, DUB
 # ECHO, CRUSH, SWEEP and NOISE pass the sound unchanged. This mixer is a
 # stop-gap imitation of the unit's D810 DSP program (MIXER_CONT_UCOM's AIS
@@ -92,10 +111,24 @@ udev             /proc/udev_*                 mailbox    dir=/run/cdj once=1
 # vu= publishes the level meters off the same taps: channel 1 is deck 1's
 # post-fader peak, channel 2 is deck 2's, and the summed post-master output is
 # the master L/R, as the app's meters read them (relayed as decks 1, 2 and 3).
-alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2 fader=3:0x0a:0x0e:6,3:0x0b:0x0e:4 master=3:0x38:0x3c:6 eq=3:0x25:0x28:4/3:0x26:0x28:2/3:0x27:0x28:0,3:0x2a:0x2d:4/3:0x2b:0x2d:2/3:0x2c:0x2d:0 xfader=3:0x0f:0x10:0:A,B trim=3:0x24:0x28:6,3:0x29:0x2d:6 color=3:0x3d:0x41:6,3:0x3e:0x41:4 color_fx=3:0x15:0x3f:0 color_parameter=3:0x4e:0x50:2 vu=az:1,2:3 dsp=/dev/virtio-ports/cdj.audio
-# The OPUS-QUAD's "outs": its mixer frame's bytes are not the XDJ-AZ's (0x0a and
-# 0x0b are buttons there), so its tap sums pairs 0 and 2 as they are.
-alsa_opus        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2
+alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2 fader=3:0x0a:0x0e:6,3:0x0b:0x0e:4 master=3:0x38:0x3c:6 eq=3:0x25:0x28:4/3:0x26:0x28:2/3:0x27:0x28:0,3:0x2a:0x2d:4/3:0x2b:0x2d:2/3:0x2c:0x2d:0 xfader=3:0x0f:0x10:0:A,B trim=3:0x24:0x28:6,3:0x29:0x2d:6 color=3:0x3d:0x41:6,3:0x3e:0x41:4 color_fx=3:0x15:0x3f:2 color_parameter=3:0x4e:0x50:2 vu=az:1,2:3 dsp=/dev/virtio-ports/cdj.audio
+# The OPUS-QUAD's "outs" has the XDJ-AZ's ten channels, decks 1 to 4 on the
+# pairs from 0, 2, 4 and 6 (the player's node graph, 0x644FB0) and the preview
+# on the last. Its tap sums the four as they are, for its mixer frame's bytes
+# are not the XDJ-AZ's; with CDJ_MIXER_DSP=1 they go to the unit's own mixer
+# program, a deck in each place, which plays its main out.
+alsa_opus        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2,4,6 dsp=/dev/virtio-ports/cdj.audio
+# The OMNIS-DUO opens two cards by number: hw:1,0, 8 channels, for output and
+# capture, whose ctl is asked for a pitch element the stand-in does not have,
+# and hw:0,0, 2 channels, both ways, whose capture it reads first (the VM's
+# own card there has no input, so that read would fail). Both are outs here.
+# Its mixer is a part of the player (DjmDspProcessor), which leaves five stereo
+# pairs: the master on hw:0,0, then on hw:1,0 the headphones, the booth and two
+# more. So the tap is hw:0,0 as it is, and the panel's faders, EQ and
+# crossfader are in it; the omnisduo_mixer patch below is what lets the mixer
+# see every frame. It links card 1's playback to its capture and drops its
+# device if that fails, which it does on null PCMs: link=1.
+alsa_omnisduo    -                            alsa       card=1 pcm=outs tap=plughw:SoundCard,0 min_period=1024 max_channels=8 hw_as=0:outs:2 link=1 headphones=1,0 booth=1,0:2
 #
 # Code patches, each row's site found by the instructions around it
 # (linux/sites.py): sig= the words there, ? a digit another build may have
@@ -146,6 +179,18 @@ c1500x_vsync     -                            patch      sig=1e604100,fd401fe8,a
 c1500x_block     -                            patch      sig=f2e81ca2,52800803 off=4 new=0x52804003
 c1500x_standby   -                            patch      sig=1???????,aa0003f3,1???????,aa0003f3,1???????,a9b37bfd,910003fd,a90153f3,aa0003f3,a9025bf5,f940a014 off=20 new=0xd65f03c0
 #
+# The same three in OMNIS-DUO EP148 (made on v2.00).
+omnisduo_block   -                            patch      sig=f2e81ca2,52800803 off=4 new=0x52804003
+omnisduo_standby -                            patch      sig=1???????,aa0003f3,1???????,aa0003f3,1???????,a9b37bfd,910003fd,a90153f3,aa0003f3,a9025bf5,f940a014 off=20 new=0xd65f03c0
+omnisduo_vsync   -                            patch      sig=1e604100,fd401fe8,a94153f3,a8c87bfd,d65f03c0,910123f4,?0?????1,aa1403e0,91????21,a9025bf5 off=24 new=0x17fffffa
+omnisduo_vsync   -                            patch      sig=1e604100,fd401fe8,a94153f3,a8c87bfd,d65f03c0,910123f4,?0?????1,aa1403e0,91????21,a9025bf5 off=20 new=0x2f00e408
+# Its mixer works on 64 frames a call whatever the block it is handed holds, so
+# with omnisduo_block it mixed the first 64 of every 512 and passed the decks
+# on unmixed in the rest. This is DjmDspProcessor::processBlock from its
+# register saves on, written again to go through the block 64 frames at a time;
+# its two trace calls ("enter", "exit") make the room.
+omnisduo_mixer   -                            patch      sig=aa1703e1,a90153f3,d2800014,52800013,9???????,d503201f,f9400aa0,2a1303e2,11000673,8b140001,f8746800,91004294,f9400421,97??????,71001e7f,54fffee1,d2800014,52800013,97??????,f9400aa0,390482bf,2a1303e2,11000673,8b140001,f8746800,91004294,f9400421,97??????,7100167f,54fffec1,aa1703e1,aa1603e0,a94153f3,?0?????2,91????42,a9425bf5,f9401bf7,a8c47bfd,14514870,d503201f off=8 new=0xd2800016,0xd2800014,0x52800013,0xf9400aa0,0x2a1303e2,0x11000673,0x8b140001,0xa9400420,0x91004294,0x8b160000,0x8b160021,bl@52,0x71001e7f,0x54fffec1,0xd2800014,0x52800013,bl@72,0xf9400aa0,0x2a1303e2,0x11000673,0x8b140001,0xa9400420,0x91004294,0x8b160000,0x8b160021,bl@108,0x7100167f,0x54fffec1,0x910402d6,0xb94006a0,0xeb000adf,0x54fffc43,0x390482bf,0xa94153f3,0xa9425bf5,0xf9401bf7,0xa8c47bfd,0xd65f03c0
+#
 # CDJ-3000 EP122 (made on v3.22): the same 96 kHz engine and 64-frame block in
 # its application constructor. Its display timer reads the vsync parameter
 # itself, and without it logs two errors and restarts at once, every frame;
@@ -186,7 +231,7 @@ joglcd_3000x     /dev/dri/joglcd              joglcd     tag=x3 drm=rockchip con
 # the off beats of the end-of-track warning (about 1 Hz over the last 30 s).
 # Bytes 0x19-0x20 of the frames that carry it are the playback position and
 # the track's length, each minutes, seconds, u16 milliseconds.
-joglcd_xdjaz     -                            joglcd     tag=az fps=30 link=0,1 at=0x4c art=0x33 lit=0x06:0x01 pos=0x19
+joglcd_xdjaz     -                            joglcd     tag=az fps=30 link=0,1 at=0x4c art=0x33 lit=0x06:0x01:0x02 pos=0x19
 #
 # rekordbox OneLibrary sticks: the player's key for exportLibrary.db comes
 # from a file each unit is given at the factory, so on media under these

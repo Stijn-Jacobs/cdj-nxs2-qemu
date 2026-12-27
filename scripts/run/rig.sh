@@ -16,6 +16,8 @@
 #          RING=3000 PREFILL=150 MAXLAT=450 (ms)   NOSOUND=1   WARM=0 (1 = throwaway warm-up wave first)
 #          DJLINK=tap:<adapter> puts the deck on a host TAP-Windows6 adapter, so a desktop app on
 #          this PC (Ableton Live) sees its Pro DJ Link network directly; one deck, Windows only.
+#          DJLINK=vmnet:<interface> puts the decks on the Mac's own network, with the real players
+#          on it; macOS only, after sudo -v (docs/pro-dj-link.md).
 #
 # DJLINK=tap:CDJ-Link needs a one-time setup on Windows: run scripts/net/tap_setup.ps1 from an
 # elevated PowerShell (it creates the adapter, its address, the MTU cap, the ARP entry and the

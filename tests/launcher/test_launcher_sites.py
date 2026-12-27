@@ -4,6 +4,7 @@ in the installed MAIN image by the anchors of the model's player module, and
 the poke that needs a site that is not found is left out."""
 
 import os
+import struct
 import sys
 from types import SimpleNamespace
 
@@ -16,6 +17,8 @@ if EMU not in sys.path:
 from launcher import boot_decks, dsp_module, firmware, host, instrumented_batch, model, play_real_dsp, rig, sites  # noqa: E402
 
 REAL_MAIN = os.path.join(EMU, "..", "extract", "main_unpacked.bin")
+REAL_GUI = os.path.join(EMU, "..", "extract", "gui_unpacked.bin")
+GUI_IDLE_LOOP = bytes.fromhex("62127201AFFC2122")    # mov.l @r1,r2 / add #1,r2 / bra back / mov.l r2,@r1
 needs_real_main = pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason="extract/main_unpacked.bin not present")
 
 # Where the anchors land in the supported update (CDJ-2000NXS2 MAIN 1.87).
@@ -59,18 +62,18 @@ def test_an_image_without_the_sites_leaves_every_poke_out(tmp_path):
     assert not found.pinned and not found.board_image
     assert found.values == dict.fromkeys(NXS2_187)
     off = found.switched_off(model.load())
-    assert len(off) == len(sites.OFF) + len(sites.UNPINNED)
+    assert len(off) == len([1 for names, _ in sites.OFF if all(n in found.values for n in names)]) + len(sites.UNPINNED)
     assert any("load poke" in line for line in off)
     assert found.sr_seed_slot() == "0"
 
 
-def test_a_player_with_only_its_own_mac_site_is_warned_about_that_one(tmp_path):
+def test_a_player_is_warned_about_the_sites_it_names(tmp_path):
     xdj700 = model.load("xdj700")
     found = sites.find(layout_with(tmp_path, bytes(0x40000), xdj700), xdj700)
-    assert not found.pinned and found.values == {"own_mac": None, "dsp_idle": None}
+    assert not found.pinned and found.values == {"own_mac": None, "main_idle": None, "dsp_idle": None}
     off = dict(sites.OFF)
-    assert found.switched_off(xdj700) == [off[("own_mac",)], off[("dsp_idle",)]]
-    assert found.dsp_idle() is None
+    assert found.switched_off(xdj700) == [off[("own_mac",)], off[("dsp_idle",)], off[("main_idle",)]]
+    assert found.dsp_idle() is None and found.main_idle() == {}
 
 
 def test_an_image_run_in_place_of_the_installed_one_is_pinned_by_its_own_hash(tmp_path, monkeypatch):
@@ -145,7 +148,7 @@ def test_the_native_copy_tier_is_opt_in_and_needs_all_its_routines(monkeypatch):
 
 def test_the_seed_slot_is_the_found_one_else_the_boards_on_the_boards_own_image():
     assert sites.Sites({"sr_save_slot": 0x0AB87D8C}, True, True).sr_seed_slot() == "0x0AB87D8C"
-    assert sites.Sites({"sr_save_slot": None}, True, True).sr_seed_slot() is None
+    assert sites.Sites({"sr_save_slot": None}, True, True).sr_seed_slot() == "0"
     assert sites.Sites({}, False, False).sr_seed_slot() == "0"
 
 
@@ -157,12 +160,38 @@ def test_the_rig_arms_the_dsp_skips_only_where_their_code_is_found(monkeypatch):
     env = dict(base)
     rig.rig_env(env, "t", "1", "120")
     assert env["CDJ_C6X_IDLE"] == "0x80076F00:0x008AC668:0x008BC670"
+    assert env["C66X_IDLE_ISR_FAST"] == "1"
     assert env["CDJ_C6X_PLAY"] == "0x008A738C:0x008A7802"
     monkeypatch.setattr(sites, "find",
                         lambda lay, m: sites.Sites(dict(NXS2_187, dsp_idle=None, dsp_play=None), True, True))
     env = dict(base)
     rig.rig_env(env, "t", "1", "120")
-    assert "CDJ_C6X_IDLE" not in env and "CDJ_C6X_PLAY" not in env
+    assert not {"CDJ_C6X_IDLE", "C66X_IDLE_ISR_FAST", "CDJ_C6X_PLAY"} & set(env)
+
+
+@pytest.mark.parametrize("pc, knob", [(0x0E51058A, "0x0E51058A"), (None, "")])
+def test_the_rig_halts_the_display_idle_loop_only_where_it_is_found(monkeypatch, pc, knob):
+    monkeypatch.setattr(host, "windows_reserved_ranges", lambda proto: [])
+    monkeypatch.setattr(sites, "find", lambda lay, m: sites.Sites({"gui_idle": pc}, False, False))
+    env = {"NOSOUND": "1", "C66X_JIT": "", "MODULE": "none", "DJLINK": "0"}
+    rig.rig_env(env, "t", "1", "120")
+    assert env["CDJ_GUI_IDLE_PC"] == knob
+
+
+@pytest.mark.parametrize("loops, pc", [((0x40,), 0x0E500040), ((0x120,), 0x0E500120), ((), None), ((0x40, 0x120), None)])
+def test_the_display_idle_loop_is_found_by_its_code_wherever_it_is(tmp_path, loops, pc):
+    image = bytearray(0x400)
+    struct.pack_into(">III", image, 0x10, 0x0E500000, 0x30200, 0x200)    # one segment, its source at 0x200
+    for at in loops:
+        image[0x200 + at:0x208 + at] = GUI_IDLE_LOOP
+    path = tmp_path / "gui_unpacked.bin"
+    path.write_bytes(image)
+    assert sites._gui_idle(str(path), 0, 0, "cdj2000nxs2") == pc
+
+
+@pytest.mark.skipif(not os.path.exists(REAL_GUI), reason="extract/gui_unpacked.bin not present")
+def test_the_real_display_image_holds_one_idle_loop():
+    assert sites._gui_idle(REAL_GUI, 0, 0, "cdj2000nxs2") == 0x0E51058A
 
 
 def test_modules_compiled_while_playing_are_kept_per_generator_version(monkeypatch):
@@ -186,11 +215,11 @@ def test_the_load_poke_needs_both_its_sites(tmp_path):
     env = {}
     instrumented_batch.batch_env(env, sites.Sites(dict(NXS2_187), True, True), model.load())
     assert env["CDJ_PPOKE"] == "0x082f04d8:0x0994CC18:1:0"
-    assert env["CDJ_FWLOG"] == "0x0853410C,0x084933F4"
+    assert "CDJ_FWTRACE" not in env and "CDJ_FWLOG" not in env
     assert env["RAMSNAP"] == "0x09947000:0x01713000"
-    env = {"TAPS": "0x08000100"}
+    env = {"TAPS": "0x08000100", "LOGPCS": "0x08000200"}
     instrumented_batch.batch_env(env, sites.Sites({}, False, False), model.load())
-    assert env["CDJ_FWTRACE"] == "0x08000100"
+    assert env["CDJ_FWTRACE"] == "0x08000100" and env["CDJ_FWLOG"] == "0x08000200"
 
 
 def test_a_found_site_replaces_the_supported_address():
@@ -218,19 +247,27 @@ def test_the_signatures_find_the_supported_addresses_in_the_supported_image(tmp_
 
 
 # What the older players' launcher anchors find in their stock MAIN image: the
-# SR seed slot the SH7763 boards (hw/cdj/boards/cdj2000, cdj900) default to,
+# SR seed slot the SH7763 boards (hw/dj/boards/cdj2000, cdj900) default to,
 # the buffer the firmware keeps its own MAC in, and the DSP's busy-wait loop
-# with its stack range (measured by sampling the PC of recorded plays).
+# with its stack range, and the entry of the function the C6727 board hooks (measured by sampling the PC of recorded plays).
 C6727_STACK = (0x10005000, 0x10006600)
 C6747_STACK = (0x11804AE0, 0x11805C00)
 OLDER_STOCK = {
-    "cdj2000": {"sr_save_slot": 0x04FC45F0, "own_mac": 0x04C0878C, "dsp_idle": (0x80047B80,) + C6727_STACK},
-    "cdj2000nxs": {"sr_save_slot": 0x04D13694, "own_mac": 0x04CF2498, "dsp_idle": (0xC004CB8C,) + C6747_STACK},
-    "cdj900": {"sr_save_slot": 0x04FC287C, "own_mac": 0x04C06398, "dsp_idle": (0x80047B80,) + C6727_STACK},
-    "cdj900nxs": {"own_mac": 0x0A4DEA6C, "dsp_idle": (0xC004CD0C,) + C6747_STACK},
-    "xdj1000": {"own_mac": 0x0D2BE5C0, "dsp_idle": (0xC004CD0C,) + C6747_STACK},
-    "xdj1000mk2": {"own_mac": 0x0C7A491C, "dsp_idle": (0xC004EDCC,) + C6747_STACK},
-    "xdj700": {"own_mac": 0x0A8BE5F4, "dsp_idle": (0xC004C8CC,) + C6747_STACK},
+    "cdj2000": {"sr_save_slot": 0x04FC45F0, "own_mac": 0x04C0878C, "main_idle": (0x04238BB0, 0x4B0B),
+                "dsp_idle": (0x80047B80,) + C6727_STACK, "dsp_creg9": 0x8004CDA0},
+    "cdj2000nxs": {"sr_save_slot": 0x04D13694, "own_mac": 0x04CF2498, "dsp_idle": (0xC004CB8C,) + C6747_STACK,
+                   "main_idle": (0x042855EC, 0x4B0B)},
+    "cdj900": {"sr_save_slot": 0x04FC287C, "own_mac": 0x04C06398, "dsp_idle": (0x80047B80,) + C6727_STACK,
+               "dsp_creg9": 0x8004CDA0, "main_idle": (0x04239B28, 0x4B0B)},
+    "cdj900nxs": {"own_mac": 0x0A4DEA6C, "dsp_idle": (0xC004CD0C,) + C6747_STACK,
+                  "main_idle": (0x08AC2256, 0x4A0B)},
+    "xdj1000": {"own_mac": 0x0D2BE5C0, "dsp_idle": (0xC004CD0C,) + C6747_STACK,
+                "main_idle": (0x08C5D796, 0x4A0B)},
+    "xdj1000mk2": {"own_mac": 0x0C7A491C, "dsp_idle": (0xC004EDCC,) + C6747_STACK,
+                   "main_idle": (0x093F1E8E, 0x4A0B)},
+    "cdj850": {"main_idle": (0x0C0B8EAE, 0xB013)},
+    "xdj700": {"own_mac": 0x0A8BE5F4, "dsp_idle": (0xC004C8CC,) + C6747_STACK,
+               "main_idle": (0x08CB86A2, 0x4A0B)},
 }
 
 
@@ -246,25 +283,68 @@ def test_the_older_decks_find_their_sites_in_their_stock_image(model_id):
     assert values == OLDER_STOCK[model_id]
 
 
+@pytest.mark.parametrize("model_id", ["cdj2000", "xdj1000", "cdj850"])
+def test_the_main_idle_loop_is_found_by_its_code_wherever_it_is(tmp_path, model_id):
+    m = model.load(model_id)
+    layout_with(tmp_path, bytes(0x100), m)    # puts mods/ and players/ on the path
+    player = sites._player(EMU, m)
+    order = "big" if player.MAIN_PROFILE.byteorder == ">" else "little"
+    loop = b"".join(w.to_bytes(2, order) for w in player.LAUNCHER["main_idle"].sig)
+    head = "0x%04X" % player.LAUNCHER["main_idle"].sig[0]
+    for places, pc in (((0x40,), 0x40), ((0x1230,), 0x1230), ((), None), ((0x40, 0x1230), None)):
+        image = bytearray(0x4000)
+        for at in places:
+            image[at:at + len(loop)] = loop
+        path = tmp_path / ("main%s.bin" % "-".join(map(str, places)))
+        path.write_bytes(image)
+        values = sites._found(str(path), 0, len(image), EMU, model_id)
+        knobs = sites.Sites(values, False, False).main_idle()
+        assert knobs == ({} if pc is None else {
+            "CDJ_MAIN_IDLE_PC": "0x%08X" % (player.MAIN_PROFILE.flash_base + pc), "CDJ_MAIN_IDLE_HEAD": head})
+
+
+def test_a_main_that_counts_its_instructions_as_time_keeps_its_idle_loop():
+    assert "main_idle" not in sites._player(EMU, model.load("cdj2000nxs2")).LAUNCHER
+
+
 def test_a_dsp_loop_found_in_no_program_or_twice_is_left_out():
-    sys.path.insert(0, os.path.join(EMU, "mods"))
-    import dsppatch
-    import sigpatch
-    loop = dsppatch.DspLoop(program="11111111,22222222", load=0x80000000, sig="33333333,4444??44", off=4,
+    sys.path.insert(0, os.path.join(EMU, "modtools"))
+    import dspfind
+    import sigfind
+    loop = dspfind.DspLoop(program="11111111,22222222", load=0x80000000, sig="33333333,4444??44", off=4,
                             stack=(0, 0))
     word = lambda w: w.to_bytes(4, "little")
     image = word(0x11111111) + word(0x22222222) + word(0x33333333) + word(0x44441244)
-    assert dsppatch.loop_head(image, loop) == 0x8000000C
+    assert dspfind.loop_head(image, loop) == 0x8000000C
     for bad in (image[8:], image + image[8:], image + image):
-        with pytest.raises(sigpatch.NotApplied):
-            dsppatch.loop_head(bad, loop)
+        with pytest.raises(sigfind.NotApplied):
+            dspfind.loop_head(bad, loop)
 
 
 def test_a_dsp_address_is_the_one_its_mvk_and_mvkh_build():
-    sys.path.insert(0, os.path.join(EMU, "mods"))
-    import dsppatch
-    place = dsppatch.DspAddress(program="11111111", load=0x80000000, sig="33333333,0?????28,0?????68", at=4)
+    sys.path.insert(0, os.path.join(EMU, "modtools"))
+    import dspfind
+    place = dspfind.DspAddress(program="11111111", load=0x80000000, sig="33333333,0?????28,0?????68", at=4)
     word = lambda w: w.to_bytes(4, "little")
     mvk = 0x01800028 | 0x738C << 7
     mvkh = 0x01800068 | 0x008A << 7
-    assert dsppatch.built_address(word(0x11111111) + word(0x33333333) + word(mvk) + word(mvkh), place) == 0x008A738C
+    assert dspfind.built_address(word(0x11111111) + word(0x33333333) + word(mvk) + word(mvkh), place) == 0x008A738C
+
+
+def test_a_dsp_function_is_found_once_by_its_code():
+    sys.path.insert(0, os.path.join(EMU, "modtools"))
+    import dspfind
+    import sigfind
+    function = dspfind.DspFunction(program="11111111,22222222", load=0x80000000, sig="33333333,4444??44", off=4)
+    word = lambda w: w.to_bytes(4, "little")
+    image = word(0x11111111) + word(0x22222222) + word(0x33333333) + word(0x44441244)
+    assert dspfind.function_head(image, function) == 0x8000000C
+    for bad in (image[8:], image + image[8:], image + image):
+        with pytest.raises(sigfind.NotApplied):
+            dspfind.function_head(bad, function)
+
+
+def test_the_creg9_stand_in_is_armed_where_the_function_is_found():
+    assert sites.Sites({"dsp_creg9": 0x8004CDA0}, True, True).dsp_creg9() == "0x8004CDA0"
+    assert sites.Sites({"dsp_creg9": None}, True, True).dsp_creg9() is None
+    assert sites.Sites({}, True, True).dsp_creg9() is None

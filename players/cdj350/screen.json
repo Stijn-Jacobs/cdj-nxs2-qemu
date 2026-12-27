@@ -1,0 +1,18 @@
+{
+  "size": [960, 360],
+  "wave": [216, 151, 588, 171],
+  "head": [216, 151, 588, 171],
+  "remain": [213, 47, 560, 125],
+  "marker": 15,
+  "fields": {
+    "bpm": [676, 116, 832, 178],
+    "title": [208, 220, 926, 280]
+  },
+  "unread": {
+    "key": "its track view shows no key"
+  },
+  "loaded_view": true,
+  "text": true,
+  "ready": {"box": [384, 200, 426, 285], "min": 200},
+  "note": "The fluorescent text display has no waveform. Its playing-address bar, 30 red segments under the time, is drawn only once a track is loaded and empties from the left as it plays, so its first lit column is the playhead (a lit segment column has 20 red pixels, an unlit one none). REMAIN as minutes, seconds and frames in the top row."
+}

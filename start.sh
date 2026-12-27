@@ -17,7 +17,7 @@
 #          ./start.sh --dry-run   show what would be started
 #   env:   every knob of scripts/run/rig.sh still works (AUDIODEV=, NOSOUND=1,
 #          GUI_DISPLAY=, PRIO=, TBFAST=0, ...). CDJ_MCU=0 starts an XDJ-AZ
-#          without its deck microcontrollers' own firmware.
+#          or OPUS-QUAD without its deck microcontrollers' own firmware.
 #
 # The work is done by launcher/ (python -m launcher start), the same code the
 # packaged program runs.

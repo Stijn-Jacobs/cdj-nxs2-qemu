@@ -122,7 +122,7 @@ def test_the_cdj900nxs_face_wires_every_key_the_plan_presses():
     steps, skipped = mod_check.plan(m, face)
     assert skipped == []
     keys = [s[1] for s in steps if s[0] == "key"]
-    for wire in ("0x10:1:300:or", "0x14:1:300:or", "0x11:1:300:or", "0x13:32:300:or", "0x14:8:0:hold",
+    for wire in ("0x10:1:300:or", "0x14:1:300:or", "0x11:1:300:or", "0x13:16:300:or", "0x14:8:0:hold",
                  "0x14:4:300:or", "0x14:2:300:or"):
         assert wire in keys
     assert "0x0e:1:0:rot" in keys

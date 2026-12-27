@@ -1,0 +1,53 @@
+{
+  "about": "What the DJM-450's panel MCU sends SH0: a 0x60-byte frame on SCIF4, one exchange per edge of its request line, IRQ5. Byte 1 is 0x55 once the panel runs, and SH0 does not finish starting before it is; the last two bytes are the inverted sum of the others. The controls are the frame itself, then the faders, which SH0's own converter reads: the crossfader on AN0, then the channels. Knobs are 10 bits, low byte first. Which is which follows from the MIDI message SH0 sends for each. The switches have not been read. At the start the knobs are half way, the channels up. See launcher/mixer_panel.py for the ops.",
+  "controls": 97,
+  "pins": {"panel": "scif4", "request": "pf17"},
+  "request": {"endpoint": "request", "every": 0.01, "levels": "10"},
+  "initial": [
+    {"op": "literal", "at": 28, "hex": "000200020002000200020002000200020002000200020003"},
+    {"op": "literal", "at": 54, "hex": "0002"},
+    {"op": "literal", "at": 94, "hex": "80ffff"}
+  ],
+  "inputs": [
+    {"name": "crossfader", "pin": "adc.0", "kind": "reading", "from": 94, "shift": 2},
+    {"name": "ch1_fader", "pin": "adc.1", "kind": "reading", "from": 95, "shift": 2},
+    {"name": "ch2_fader", "pin": "adc.2", "kind": "reading", "from": 96, "shift": 2}
+  ],
+  "fields": [
+    {"name": "ch1_trim", "at": 28, "bits": 10},
+    {"name": "ch1_hi", "at": 30, "bits": 10},
+    {"name": "ch1_mid", "at": 32, "bits": 10},
+    {"name": "ch1_low", "at": 34, "bits": 10},
+    {"name": "ch1_color", "at": 36, "bits": 10},
+    {"name": "ch2_trim", "at": 38, "bits": 10},
+    {"name": "ch2_hi", "at": 40, "bits": 10},
+    {"name": "ch2_mid", "at": 42, "bits": 10},
+    {"name": "ch2_low", "at": 44, "bits": 10},
+    {"name": "ch2_color", "at": 46, "bits": 10},
+    {"name": "color_parameter", "at": 48, "bits": 10},
+    {"name": "master_level", "at": 50, "bits": 10},
+    {"name": "level_depth", "at": 54, "bits": 10},
+    {"name": "crossfader", "at": 94, "bits": 8},
+    {"name": "ch1_fader", "at": 95, "bits": 8},
+    {"name": "ch2_fader", "at": 96, "bits": 8}
+  ],
+  "frames": [
+    {
+      "endpoint": "panel",
+      "size": 96,
+      "send": "clocked",
+      "fill": [
+        {"op": "copy", "at": 0, "from": 0, "len": 94},
+        {"op": "literal", "at": 0, "hex": "0155"},
+        {
+          "op": "checksum",
+          "algo": "sum16_not",
+          "over": [0, 94],
+          "at": 94,
+          "size": 2,
+          "order": "little"
+        }
+      ]
+    }
+  ]
+}

@@ -39,9 +39,6 @@ import hmac
 import io
 import struct
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
 MAGIC = b"ATCFW001"
 HEADER = 0x80
 
@@ -103,6 +100,10 @@ def _secret(updater, fold=(0xe0, 0x100, 0x110, 0xf0)):
 def decrypt(data, updater):
     """The gzip payload of the ATCFW001 container `data`, with the HMAC secret
     read from the player's own updater binary `updater` (both bytes)."""
+    # Imported here: a player without an encrypted update installs without the package.
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
     hdr = data[:HEADER]
     if not is_container(hdr):
         raise ValueError("not an ATCFW001 container")

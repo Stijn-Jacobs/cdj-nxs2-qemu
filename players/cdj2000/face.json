@@ -112,7 +112,7 @@
     {"name": "SD", "label": "SD", "rect": [57.6, 55.8, 79, 65.0], "off": "0x13", "mask": 4, "keycap": "F", "kind": "src", "font": 10.5, "lamp": ["0x03", 8], "color": [226, 224, 50]},
     {"name": "DISC", "label": "DISC", "rect": [57.6, 72.4, 79, 81.6], "off": "0x13", "mask": 8, "keycap": "D", "kind": "src", "font": 10.5, "lamp": ["0x03", 2], "color": [226, 224, 50]},
     {"name": "TIME MODE", "label": "", "circle": [69.1, 94.7, 4.4], "off": "0x13", "mask": 16, "kind": "bead", "font": 9},
-    {"name": "USB STOP", "label": "", "circle": [34.7, 48.9, 5], "kind": "bead", "font": 9},
+    {"name": "USB STOP", "label": "", "circle": [34.7, 48.9, 5], "off": "0x100", "mask": 1, "kind": "bead", "font": 9},
     {"name": "BROWSE", "label": "BROWSE", "rect": [92.3, 11.3, 123.9, 20.2], "off": "0x14", "mask": 1, "keycap": "B", "kind": "top", "font": 10.5, "color": [226, 224, 50]},
     {"name": "TAG LIST", "label": "TAG LIST", "rect": [127.7, 11.3, 159.3, 20.2], "off": "0x14", "mask": 2, "keycap": "T", "kind": "top", "font": 10.5, "color": [226, 224, 50]},
     {"name": "INFO", "label": "INFO", "rect": [163.1, 11.3, 194.7, 20.2], "off": "0x14", "mask": 4, "keycap": "I", "kind": "top", "font": 10.5, "color": [226, 224, 50]},
@@ -121,8 +121,8 @@
     {"name": "TAG TRACK", "label": "", "circle": [267.5, 16, 4.2], "off": "0x14", "mask": 32, "kind": "bead", "font": 9},
     {"name": "ROTARY PUSH", "label": "", "circle": [252.3, 50.3, 10], "off": "0x11", "mask": 1, "keycap": "Enter", "kind": "dome", "font": 9},
     {"name": "DISC EJECT", "label": "", "circle": [297.2, 72.9, 11.5], "off": "0x15", "mask": 16, "kind": "eject", "font": 9, "color": [250, 236, 40], "symbol": "eject"},
-    {"name": "TOUCH/BRAKE", "label": "", "circle": [297.2, 122.4, 7.6], "kind": "vinyl", "font": 9},
-    {"name": "RELEASE/START", "label": "", "circle": [297.2, 152.6, 7.6], "kind": "vinyl", "font": 9},
+    {"name": "TOUCH/BRAKE", "label": "", "circle": [297.2, 122.4, 7.6], "level": "0x02", "kind": "vinyl", "font": 9},
+    {"name": "RELEASE/START", "label": "", "circle": [297.2, 152.6, 7.6], "level": "0x03", "kind": "vinyl", "font": 9},
     {"name": "HOT CUE A", "label": "A", "rect": [12.8, 103, 33.9, 113.3], "off": "0x10", "mask": 32, "kind": "engraved", "font": 13, "color": [255, 80, 72]},
     {"name": "HOT CUE B", "label": "B", "rect": [12.8, 128.3, 33.9, 138.6], "off": "0x10", "mask": 64, "kind": "engraved", "font": 13, "color": [255, 80, 72]},
     {"name": "HOT CUE C", "label": "C", "rect": [12.8, 153.8, 33.9, 164.1], "off": "0x10", "mask": 128, "kind": "engraved", "font": 13, "color": [255, 80, 72]},
@@ -147,7 +147,7 @@
     {"name": "CUE", "label": "CUE", "circle": [22.4, 328.3, 17.9], "off": "0x10", "mask": 2, "keycap": "C", "kind": "dark_big", "font": 13, "color": "orange", "lamp": ["0x01", 16]},
     {"name": "PLAY/PAUSE", "label": "", "circle": [22.4, 374.6, 17.9], "off": "0x10", "mask": 1, "keycap": "Space", "kind": "dark_big", "font": 13, "color": "green", "symbol": "play", "lamp": ["0x01", 32]},
     {"name": "4-BEAT LOOP", "label": "", "circle": [71.9, 169.6, 4.6], "off": "0x11", "mask": 2, "kind": "bead", "font": 9},
-    {"name": "UNLOCK/LOCK", "label": "", "rect": [287.6, 43.8, 307.4, 53.9], "kind": "latch", "font": 9}
+    {"name": "UNLOCK/LOCK", "label": "", "rect": [287.6, 43.8, 307.4, 53.9], "off": "0x0F", "mask": 1, "latch": true, "kind": "latch", "font": 9}
   ],
   "standby": [297.6, 34.5],
   "look": {"light": [300, 30, 95, 150], "foot": [80, 240, 397.6], "plates": [{"box": [2.6, 18.4, 45, 387], "material": "leather", "radius": 4}, {"box": [275, 18.4, 318.6, 387], "material": "leather", "radius": 4}, {"box": [0.6, 387.8, 319.4, 405.2], "material": "charcoal", "radius": 2}, {"box": [45.4, 106, 274.6, 131.2], "material": "gloss", "radius": 0}, {"box": [45.4, 131.8, 274.6, 386.8], "material": "gloss", "radius": 0}, {"box": [44.4, 1.2, 277.6, 105.4], "material": "gloss", "radius": 3}], "bezel": [0.7, 0.7, 0.7, 0.7], "leds": [{"rect": [14, 44, 18.2, 45.6], "color": "red"}, {"rect": [21.7, 82.2, 25.7, 83.6], "color": "amber"}], "recesses": [{"around": ["TRACK - 1", "TRACK + 1"], "margin": 0.7}, {"around": ["SEARCH - 1", "SEARCH + 1"], "margin": 0.7}], "jog": {"dimples": 24, "studs": 3, "platter": 0.783, "rim": 0.806, "dome": 0.73, "dome_aspect": 1.44, "platter_finish": "gloss", "hub": 0.38, "screen": 0.236}, "slider": {"kind": "ruled", "ticks": 51, "plate": [21.4, 12.1, 12.4], "color": "silver"}, "selector": {"dish": 18.2, "kind": "gloss"}, "name": [296.7, 391.3, 20], "deck_label": [160, 377, 16]}

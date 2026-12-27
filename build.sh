@@ -17,13 +17,18 @@
 #                    (likewise)
 #           dsp      the DSP core library, libc66x.so, for the run-time JIT
 #           vm       for the Linux players: qemu-system-aarch64 and
-#                    qemu-system-arm, stock QEMU from the same source. Not
+#                    qemu-system-arm from the same source (likewise). Not
 #                    part of all
 #           linux    for the Linux players: the guest kernel of GUEST_ARCH
 #                    (arm64, the default, or arm; linux/kernel/) and the
 #                    stand-in for their devices (linux/standin/), into
 #                    extract/linux/<arch>/. The kernel only when its sources
 #                    changed since it was built. Not part of all
+#           m68k     qemu-system-m68k with the boards whose profiles set
+#                    MODEL_MAIN_ARCH=m68k (the CDJ-400). Not part of all
+#           runner   c6747run, which runs a mixer's DSP program, beside
+#                    libc66x.so. Not part of all
+#   exit:   3 when a build tool is not installed (what to install is printed)
 #   env:    QEMU_BUILD / QEMU_EB_BUILD   build trees. Windows default
 #                                        /c/qemu-build-mingw[-eb]: they must be on
 #                                        the same drive as this source, on NTFS.
@@ -31,6 +36,7 @@
 #           C66X_JIT_LIBDIR              where libc66x.so goes (~/build/c6x)
 #           LINUX_BUILD                  the guest kernel's build tree (~/linux-build)
 #           GUEST_ARCH                   the linux phase's guest arch (arm64)
+#           QEMU_M68K_BUILD              the m68k build tree (~/qemu-build-m68k)
 #           JOBS                         parallel make jobs for the DSP library
 #
 # The C66x DSP is interpreted except where native code has been compiled for
@@ -45,8 +51,9 @@ HERE="$E/scripts"
 . "$HERE/cdj_paths.sh"
 . "$HERE/build/source_stamp.sh"
 CDJ_EMU_DIR="$E"
-SRC="$CDJ_ROOT/qemu-src"
+SRC="${QEMU_SRC:-$CDJ_ROOT/qemu-src}"
 QEMU_VERSION=11.1.2
+CDJ_NO_TOOLS=3                      # what the build scripts exit with then
 # Regenerating patches/ from the tree is a maintainer step, not a build step.
 export SKIP_PATCH_REGEN=1
 
@@ -76,7 +83,7 @@ phase_source() {
 }
 
 phase_patches() {
-    # The rebuild start.sh offers after a pull runs only main and display, so a
+    # The rebuild start.sh offers after a pull runs no source phase, so a
     # pull that moved QEMU's version is caught here.
     [ "$(cat "$SRC/VERSION" 2>/dev/null)" = "$QEMU_VERSION" ] || phase_source
     echo "== applying patches/"
@@ -86,7 +93,7 @@ phase_patches() {
 
 phase_main() {
     # A pull can bring new QEMU patches, and the board sources then need them:
-    # the rebuild start.sh offers after a pull runs only main and display.
+    # the rebuild start.sh offers after a pull runs only the emulators' phases.
     [ "${PATCHED:-0}" = 1 ] || phase_patches
     if on_windows; then
         echo "== building the MAIN QEMU (Windows, MSYS2)"
@@ -95,8 +102,7 @@ phase_main() {
         echo "== building the MAIN QEMU ($(uname -s))"
         bash "$E/scripts/build/build_main.sh"
     fi
-    cdj_build_dirs
-    cdj_stamp_write "$CDJ_MAIN_BUILD"
+    cdj_stamp_write main
 }
 
 phase_display() {
@@ -108,18 +114,17 @@ phase_display() {
         echo "== building the display-board QEMU ($(uname -s))"
         bash "$E/scripts/build/build_display.sh"
     fi
-    cdj_build_dirs
-    cdj_stamp_write "$CDJ_EB_BUILD"
+    cdj_stamp_write display
 }
 
 phase_dsp() {
     echo "== building the DSP core library for the auto-JIT"
-    make -C "$E/hw/cdj/c6x" -j"${JOBS:-4}" "O=${C66X_JIT_LIBDIR:-$HOME/build/c6x}" \
+    make -C "$E/hw/dj/c6x" -j"${JOBS:-4}" "O=${C66X_JIT_LIBDIR:-$HOME/build/c6x}" \
         "${C66X_JIT_LIBDIR:-$HOME/build/c6x}/libc66x.so"
 }
 
 phase_vm() {
-    [ -f "$SRC/configure" ] || phase_source
+    [ "${PATCHED:-0}" = 1 ] || phase_patches
     # Beside the SH emulators' tree, where the launcher looks for it.
     export QEMU_VM_BUILD="${QEMU_VM_BUILD:-${QEMU_BUILD:+$QEMU_BUILD-vm}}"
     if on_windows; then
@@ -129,6 +134,18 @@ phase_vm() {
         echo "== building the Linux players' QEMU ($(uname -s))"
         bash "$E/scripts/build/build_main.sh" vm
     fi
+    cdj_stamp_write vm
+}
+
+phase_runner() {
+    echo "== building the mixer DSP's runner"
+    cdj_build_of runner
+    if ! command -v make > /dev/null; then
+        echo "the mixer DSP's runner needs make and gcc" >&2
+        return "$CDJ_NO_TOOLS"
+    fi
+    make -C "$E/hw/dj/c6x" -j"${JOBS:-4}" "O=$CDJ_TREE" "$CDJ_TREE/c6747run"
+    cdj_stamp_write runner
 }
 
 phase_linux() {
@@ -137,15 +154,34 @@ phase_linux() {
     echo "== building the $arch guest kernel and stand-in for the Linux players"
     # The kernel takes 10-30 minutes even when nothing changed, the stand-in seconds.
     if [ ! -f "$out/Image" ] || cdj_guest_stale "$out/Image" "$arch"; then
-        bash "$E/linux/kernel/build_kernel.sh" "$arch" "${LINUX_BUILD:-$HOME/linux-build}" "$out/Image"
-        # shellcheck disable=SC2046
-        cdj_source_stamp "$E" $(cdj_guest_sources Image "$arch") > "$out/Image.src.stamp"
+        local code=0
+        bash "$E/linux/kernel/build_kernel.sh" "$arch" "${LINUX_BUILD:-$HOME/linux-build}" "$out/Image" || code=$?
+        if [ "$code" = 0 ]; then
+            cdj_guest_stamp "$out/Image" "$arch" > "$out/Image.src.stamp"
+        elif [ "$code" = "$CDJ_NO_TOOLS" ] && [ -f "$out/Image" ]; then
+            echo "== the $arch kernel there is stays in use until those are installed: $out/Image"
+        else
+            return "$code"
+        fi
     else
         echo "== $out/Image is up to date"
     fi
     bash "$E/linux/standin/build.sh" "$arch" "$out/standin.so"
-    # shellcheck disable=SC2046
-    cdj_source_stamp "$E" $(cdj_guest_sources standin.so "$arch") > "$out/standin.so.src.stamp"
+    cdj_guest_stamp "$out/standin.so" "$arch" > "$out/standin.so.src.stamp"
+}
+
+phase_m68k() {
+    [ "${PATCHED:-0}" = 1 ] || phase_patches
+    # Beside the SH emulators' tree, where the launcher looks for it.
+    export QEMU_M68K_BUILD="${QEMU_M68K_BUILD:-${QEMU_BUILD:+$QEMU_BUILD-m68k}}"
+    if on_windows; then
+        echo "== building the CDJ-400's QEMU (Windows, MSYS2)"
+        bash "$E/scripts/build/build_windows.sh" m68k
+    else
+        echo "== building the CDJ-400's QEMU ($(uname -s))"
+        bash "$E/scripts/build/build_main.sh" m68k
+    fi
+    cdj_stamp_write m68k
 }
 
 [ "$#" -gt 0 ] || set -- all
@@ -159,8 +195,10 @@ for phase in "$@"; do
         dsp)     phase_dsp ;;
         vm)      phase_vm ;;
         linux)   phase_linux ;;
+        m68k)    phase_m68k ;;
+        runner)  phase_runner ;;
         -h | --help) sed -n '/^#   usage:/,/^#           JOBS/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-        *) echo "unknown phase '$phase' (source, patches, main, display, dsp, vm, linux or all)" >&2; exit 2 ;;
+        *) echo "unknown phase '$phase' (source, patches, main, display, dsp, vm, linux, m68k, runner or all)" >&2; exit 2 ;;
     esac
 done
 

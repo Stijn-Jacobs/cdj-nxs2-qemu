@@ -1,0 +1,12 @@
+{
+ "players": {
+  "xdj700": {
+   "regions": {"first": [195, 108, 775, 134], "rest": [195, 140, 775, 310]},
+   "steps": [
+    {"name": "browse opens the track list", "press": "browse", "mark": "list", "expect": ["changes:rest"]},
+    {"name": "INFO held filters by BPM", "press": "information", "hold_s": 3, "mark": "filtered", "expect": ["changes:rest", "restores:first@list"]},
+    {"name": "INFO held again lists all", "press": "information", "hold_s": 3, "expect": ["restores:rest@list"]}
+   ]
+  }
+ }
+}

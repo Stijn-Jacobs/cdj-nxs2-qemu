@@ -58,3 +58,22 @@ def test_the_platter_counts_the_rx2s_own_turn():
 
 def test_a_hand_on_the_apps_platter_touches_the_top_plate():
     assert rx2.resolve("jog").platter().touch_key.hold_datagram() == "e0x0c:0x01:hold"
+
+
+def test_the_keys_and_cues_the_debug_console_leaves_out():
+    keys = {"shortcut": "m0x5d:0x04", "track_filter": "m0x5d:0x08", "track_mark": "m0x5e:0x02",
+            "master_rec": "m0x5e:0x04", "usb2_stop": "m0x5e:0x08", "usb1_stop": "m0x5e:0x10",
+            "ch1_cue": "m0x5b:0x02", "ch2_cue": "m0x5b:0x01", "master_cue": "m0x58:0x80",
+            "beat_fx_beat_down": "m0x5a:0x02", "beat_fx_beat_up": "m0x5a:0x01"}
+    for name, bit in keys.items():
+        assert rx2.resolve(name).hold_datagram() == bit + ":hold", name
+
+
+def test_a_switchs_stops_go_out_in_their_printed_order():
+    def stops(name, count=3):
+        return [int(rx2.resolve(name).at(k / (count - 1)).split(":")[1]) for k in range(count)]
+    assert stops("ch1_input") == stops("ch2_input") == [2, 0, 1]
+    assert stops("mic_switch") == [2, 1, 0]
+    assert stops("aux_switch") == stops("crossfader_curve") == [1, 0, 2]
+    assert stops("beat_fx_channel", 7) == [6, 5, 4, 3, 2, 1, 0]
+    assert stops("beat_fx_select", 8) == [7, 6, 5, 4, 3, 2, 1, 0]

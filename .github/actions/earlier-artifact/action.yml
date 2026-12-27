@@ -1,0 +1,50 @@
+# The newest artifact of a name that an earlier release.yml run kept, unpacked
+# into a folder: what one branch built is then there for every other, which
+# actions/cache does not do (a branch reads only its own caches and main's).
+#
+# Anyone's pull request can upload an artifact of any name, so only runs that
+# take write access to start count: of this repository's own branches, by
+# hand or for a release. Finding none is not an error.
+name: An artifact of an earlier release run
+inputs:
+  name:
+    description: "the artifact's name"
+    required: true
+  path:
+    description: "folder to unpack it into"
+    required: true
+  token:
+    description: "token that may read the repository's runs"
+    required: true
+outputs:
+  run:
+    description: "the id of the run it came from, or empty"
+    value: ${{ steps.find.outputs.run }}
+runs:
+  using: composite
+  steps:
+    - id: find
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        NAME: ${{ inputs.name }}
+        DEST: ${{ inputs.path }}
+      run: |
+        own='[.artifacts[] | select(.expired | not) | .workflow_run
+              | select(.head_repository_id == .repository_id) | .id] | .[]'
+        for run in $(gh api "repos/$GH_REPO/actions/artifacts?name=$NAME&per_page=20" --jq "$own"); do
+          from="$(gh api "repos/$GH_REPO/actions/runs/$run" --jq '.path + " " + .event')" || continue
+          case "$from" in
+            ".github/workflows/release.yml workflow_dispatch" | ".github/workflows/release.yml release") ;;
+            *) continue ;;
+          esac
+          rm -rf "$DEST"
+          if gh run download "$run" --name "$NAME" --dir "$DEST"; then
+            echo "$NAME: from run $run"
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+        done
+        rm -rf "$DEST"
+        echo "$NAME: no earlier run has one"

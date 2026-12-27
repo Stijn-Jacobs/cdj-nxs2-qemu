@@ -18,6 +18,8 @@ only once a capture has proved what they are.
 import struct
 import sys
 
+import segment
+
 # Every Pro DJ Link packet opens with this, on all three ports.
 MAGIC = bytes([0x51, 0x73, 0x70, 0x74, 0x31, 0x57, 0x6D, 0x4A, 0x4F, 0x4C])
 
@@ -25,31 +27,8 @@ PORTS = {50000: 'announce', 50001: 'beat', 50002: 'status'}
 
 
 def read_pcap(path):
-    """Yield raw link-layer frames from a classic (non-ng) pcap file.
-
-    QEMU's filter-dump writes exactly this format, so a full pcap library
-    would be a dependency for nothing.
-    """
-    with open(path, 'rb') as fh:
-        hdr = fh.read(24)
-        if len(hdr) < 24:
-            raise ValueError('%s: too short to be a pcap' % path)
-        magic = hdr[:4]
-        if magic == b'\xd4\xc3\xb2\xa1':
-            endian = '<'
-        elif magic == b'\xa1\xb2\xc3\xd4':
-            endian = '>'
-        else:
-            raise ValueError('%s: not a pcap (magic %s)' % (path, magic.hex()))
-        while True:
-            rec = fh.read(16)
-            if len(rec) < 16:
-                return
-            _, _, caplen, _ = struct.unpack(endian + 'IIII', rec)
-            data = fh.read(caplen)
-            if len(data) < caplen:
-                return
-            yield data
+    """The frames of a capture."""
+    return (frame for _, frame in segment.read_pcap(path))
 
 
 def parse(frame):

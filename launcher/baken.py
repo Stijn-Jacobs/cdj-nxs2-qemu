@@ -7,7 +7,6 @@ release asset, checksum-verified against the release's own checksums file;
 OS/CPU or the download fails.
 """
 
-import hashlib
 import json
 import os
 import platform
@@ -20,6 +19,7 @@ import urllib.request
 import zipfile
 
 from . import host
+from .layout import shown_path
 
 REPO = "M-Igashi/baken"
 _API_LATEST = "https://api.github.com/repos/%s/releases/latest" % REPO
@@ -67,14 +67,6 @@ def get(url, timeout):
         return r.read()
 
 
-def _sha256(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def _extract(archive, into):
     if archive.endswith(".zip"):
         with zipfile.ZipFile(archive) as z:
@@ -102,7 +94,7 @@ def download(con, url, want, into):
     except (urllib.error.URLError, OSError) as e:
         con.warn("download failed: %s" % e)
         return False
-    got = _sha256(archive)
+    got = host.sha256_file(archive)
     if not want or got != want:
         con.warn("checksum mismatch for %s (got %s, expected %s)" % (url, got, want or "?"))
         os.remove(archive)
@@ -151,7 +143,7 @@ def fetch(con, lay):
         binary = os.path.join(install_dir, name)
     if not host.is_windows():
         os.chmod(binary, os.stat(binary).st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
-    con.good("baken %s (%s) -> %s" % (release.get("tag_name", "?"), asset, os.path.relpath(binary, lay.root)))
+    con.good("baken %s (%s) -> %s" % (release.get("tag_name", "?"), asset, shown_path(lay, binary)))
     return binary
 
 
@@ -177,7 +169,7 @@ def ensure(con, lay, o):
         return p
     if o.dry:
         con.would("download the matching baken release asset (github.com/%s) into %s"
-                  % (REPO, os.path.relpath(_install_dir(lay), lay.root)))
+                  % (REPO, shown_path(lay, _install_dir(lay))))
         return None
     con.info("baken (MIT, github.com/%s) writes the USB export from a plain folder of music." % REPO)
     p = fetch(con, lay)

@@ -41,13 +41,13 @@ def build(settings):
     return bytes(buf)
 
 
-def main():
-    if len(sys.argv) < 2:
+def main(argv):
+    if not argv:
         print(__doc__)
         return 1
-    out = sys.argv[1]
+    out = argv[0]
     settings = list(DEFAULT_SETTINGS)
-    for arg in sys.argv[2:]:
+    for arg in argv[1:]:
         k, _, v = arg.partition('=')
         settings.append((int(k, 0), int(v, 0)))
 
@@ -63,4 +63,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

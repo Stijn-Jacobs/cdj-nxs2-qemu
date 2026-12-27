@@ -6,10 +6,14 @@ data in its `.2EX` analysis file (the `PWV7` detail and `PWV6` overview tags
 rekordbox writes). A track without that data, or whose `PWV7` does not match
 its colour waveform in length, keeps the stock colours.
 
-<img src="../../docs/img/mods/three_band.png" alt="The same track with the stock colours and with three_band, side by side" width="640">
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/pair-three-band-dark.webp">
+<img src="../../docs/img/pair-three-band-light.webp" alt="The same track with the stock colours and with three_band, side by side" width="880">
+</picture>
+</p>
 
-*Left, the stock colours; right, three_band on the same track: low in blue,
-mid in amber, high in white, in the centre waveform and the overview strip.*
+<p align="center"><sub>Left, the stock colours; right, three_band on the same track: low in blue, mid in amber, high in white, in the centre waveform and the overview strip.</sub></p>
 
 | | |
 |---|---|
@@ -35,7 +39,7 @@ environment.
   bands, and everything else exactly the stock way. The waveform therefore
   falls back to stock per track, with no state to reset.
 
-It is a real code patch: `python mods/patch_update.py C2KNXS2.UPD out.UPD
+It is a real code patch: `python modtools/patch_update.py C2KNXS2.UPD out.UPD
 three_band` writes all six into a real update. The display patches are verified against display firmware 1.81, the MAIN patches against
 1.87.
 

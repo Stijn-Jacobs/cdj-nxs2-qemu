@@ -12,6 +12,7 @@ import subprocess
 
 import pytest
 
+import dspfind
 import dsppatch
 import patch_main
 from players.cdj2000nxs2 import firmware as nxs2
@@ -55,7 +56,7 @@ def runner(tmp_path_factory):
     glib = subprocess.run(['pkg-config', '--cflags', '--libs', 'gmodule-2.0'], capture_output=True, text=True)
     if glib.returncode:
         pytest.skip('no glib')
-    src = os.path.join(EMU, 'hw', 'cdj', 'c6x')
+    src = os.path.join(EMU, 'hw', 'dj', 'c6x')
     core = [os.path.join(src, f) for f in sorted(os.listdir(src)) if f.startswith('c66x_') and f.endswith('.c')]
     out = str(tmp_path_factory.mktemp('c6x') / 'c6x_run')
     subprocess.run([CC, '-O1', '-std=gnu11', '-ffp-contract=off', '-frounding-math', '-I', src,
@@ -148,16 +149,16 @@ def test_the_code_fits_the_cave():
 def test_the_real_program_holds_each_stock_word_and_takes_the_mod_once():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
-    start = dsppatch.find_blob(data, nxs2.DSP_PROFILE)
+    start = dspfind.find_blob(data, nxs2.DSP_PROFILE)
     blob = data[start:start + nxs2.DSP_PROFILE.length]
     words = dsppatch.edit_words(nxs2.DSP_PROFILE, blob, KEYSHIFT)
     assert [pc for pc, _, _ in words] == list(EDITED)
     for pc, old, new in words:
-        at = dsppatch.program_offset(nxs2.DSP_PROFILE, blob, pc)
+        at = dspfind.program_offset(nxs2.DSP_PROFILE, blob, pc)
         assert struct.unpack_from('<I', blob, at)[0] == old, hex(pc)
         if EDITED[pc]:
-            assert (pc & ~31) + 4 * dsppatch.sign_extend(new >> 7 & 0x1FFFFF, 21) == EDITED[pc]
-    assert dsppatch.cave_is_stock(nxs2.DSP_PROFILE, blob)
+            assert (pc & ~31) + 4 * dspfind.sign_extend(new >> 7 & 0x1FFFFF, 21) == EDITED[pc]
+    assert dspfind.cave_is_stock(nxs2.DSP_PROFILE, blob)
     report, spans = {}, {}
     out = patch_main.patch(data, ['keyshiftdsp'], report=report, spans=spans)
     assert report == {'keyshiftdsp': ('applied', '')} and len(out) == len(data)
@@ -181,7 +182,7 @@ def test_the_setter_sees_master_tempo_on_whenever_there_is_a_shift(dsp, mt, n, w
 def test_the_play_setter_edit_replaces_its_mt_test():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
-    start = dsppatch.find_blob(data, nxs2.DSP_PROFILE)
+    start = dspfind.find_blob(data, nxs2.DSP_PROFILE)
     blob = data[start:start + nxs2.DSP_PROFILE.length]
     assert (0x8000D424, 0x02340A5A, 0x10AFE512) in dsppatch.edit_words(nxs2.DSP_PROFILE, blob, KEYSHIFT)
 

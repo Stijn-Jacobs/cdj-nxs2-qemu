@@ -10,24 +10,27 @@ build of the player needs no new row:
                           offset of a branch or an adrp moves between builds),
                           *<n> is n words that may hold anything
   off=<n>                 the site is the word n bytes into the signature
-  new=<word>              what is written there, or bl@<n>: a call to where
-                          the call n bytes into the signature goes
+  new=<word>,...          what is written there and on, word by word; bl@<n>
+                          is a call to where the call n bytes into the
+                          signature goes
+  count=<n>               how many places have that code, all of them written
+                          (default 1)
 
 The signature is looked for in the executable segments of the player's ELF
-file. Found exactly once, the row goes into the guest's table as the
-stand-in's patch kind reads it: at= the site's address, prev= and old= the
-words before and at it, and new= as a word. The stand-in writes the site only
-while the running player holds those two words there. A signature found any
-other number of times leaves the row out, reported, and the player starts
-without it.
+file. Found exactly count times, the row goes into the guest's table once for
+each place, as the stand-in's patch kind reads it: at= the site's address,
+prev= and old= the words before and at it, and new= as words. The stand-in
+writes the site only while the running player holds those two words there. A
+signature found any other number of times leaves the row out, reported, and
+the player starts without it.
 """
 
 import os
 import struct
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mods"))
-import sigpatch  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "modtools"))
+import sigfind  # noqa: E402
 
 PT_LOAD, PF_X = 1, 1
 
@@ -52,22 +55,27 @@ def call_target(elf, off):
     return off + 4 * (((word & 0x3FFFFFF) ^ 0x2000000) - 0x2000000)
 
 
-def site(elf, args):
-    """(at, prev, old, new) of the row with these args in the player `elf`."""
-    want, mask = sigpatch.word_signature(args["sig"])
+def find(elf, args):
+    """(at, prev, old, [new, ...]) of each site of the row with these args in the
+    player `elf`."""
+    want, mask = sigfind.word_signature(args["sig"])
     hits = [(off, vaddr - start) for start, size, vaddr in code_segments(elf)
-            for off in sigpatch.masked_hits(elf, want, mask, start, start + size, 4)]
-    if len(hits) != 1:
-        raise sigpatch.NotApplied("its code is in the player %d times" % len(hits))
-    start, to_address = hits[0]
-    off = start + int(args["off"], 0)
-    prev, old = struct.unpack_from("<II", elf, off - 4)
-    new = args["new"]
-    if new.startswith("bl@"):
-        new = 0x94000000 | ((call_target(elf, start + int(new[3:], 0)) - off) >> 2 & 0x3FFFFFF)
-    else:
-        new = int(new, 0)
-    return off + to_address, prev, old, new
+            for off in sigfind.masked_hits(elf, want, mask, start, start + size, 4)]
+    if len(hits) != int(args.get("count", "1"), 0):
+        raise sigfind.NotApplied("its code is in the player %d times" % len(hits))
+    found = []
+    for start, to_address in hits:
+        off = start + int(args["off"], 0)
+        prev, old = struct.unpack_from("<II", elf, off - 4)
+        new = []
+        for i, word in enumerate(args["new"].split(",")):
+            if word.startswith("bl@"):
+                to = call_target(elf, start + int(word[3:], 0))
+                new.append(0x94000000 | (to - (off + 4 * i)) >> 2 & 0x3FFFFFF)
+            else:
+                new.append(int(word, 0))
+        found.append((off + to_address, prev, old, new))
+    return found
 
 
 def place(table, elf):
@@ -80,14 +88,17 @@ def place(table, elf):
             args = dict(w.split("=", 1) for w in words[3:])
             try:
                 if "sig" not in args:
-                    raise sigpatch.NotApplied("it names no code to find its site by")
+                    raise sigfind.NotApplied("it names no code to find its site by")
                 if elf is None:
-                    raise sigpatch.NotApplied("the player is not in the image")
-                found = site(elf, args)
-            except sigpatch.NotApplied as e:
+                    raise sigfind.NotApplied("the player is not in the image")
+                found = find(elf, args)
+            except sigfind.NotApplied as e:
                 print("stand-in %s left out: %s" % (words[0], e))
                 continue
-            words = words[:3] + ["%s=%#x" % kv for kv in zip(("at", "prev", "old", "new"), found)] + [
-                w for w in words[3:] if w.split("=", 1)[0] not in ("sig", "off", "new")]
+            kept = [w for w in words[3:] if w.split("=", 1)[0] not in ("sig", "off", "new", "count")]
+            rows += [" ".join(words[:3] + ["at=%#x" % at, "prev=%#x" % prev, "old=%#x" % old,
+                                           "new=" + ",".join("%#x" % w for w in new)] + kept) + "\n"
+                     for at, prev, old, new in found]
+            continue
         rows.append(" ".join(words) + "\n")
     return "".join(rows)

@@ -1,0 +1,30 @@
+diff --git a/target/m68k/cpu.c b/target/m68k/cpu.c
+index 9ad3057..fcb0797 100644
+--- a/target/m68k/cpu.c
++++ b/target/m68k/cpu.c
+@@ -346,6 +346,17 @@ static void m5208_cpu_initfn(Object *obj)
+     m68k_set_feature(env, M68K_FEATURE_MOVEFROMSR_PRIV);
+ }
+ 
++static void m5249_cpu_initfn(Object *obj)
++{
++    CPUM68KState *env = cpu_env(CPU(obj));
++
++    m68k_set_feature(env, M68K_FEATURE_CF_ISA_A);
++    m68k_set_feature(env, M68K_FEATURE_CF_EMAC);
++    m68k_set_feature(env, M68K_FEATURE_CF_EMAC_B);
++    m68k_set_feature(env, M68K_FEATURE_CF_EMAC_RM);
++    m68k_set_feature(env, M68K_FEATURE_MOVEFROMSR_PRIV);
++}
++
+ static void cfv4e_cpu_initfn(Object *obj)
+ {
+     CPUM68KState *env = cpu_env(CPU(obj));
+@@ -725,6 +736,7 @@ static const TypeInfo m68k_cpus_type_infos[] = {
+     DEFINE_M68K_CPU_TYPE_M68K(m68060),
+     DEFINE_M68K_CPU_TYPE_CF(m5206),
+     DEFINE_M68K_CPU_TYPE_CF(m5208),
++    DEFINE_M68K_CPU_TYPE_CF(m5249),
+     DEFINE_M68K_CPU_TYPE_CF(cfv4e),
+     DEFINE_M68K_CPU_TYPE_CF(any),
+ };

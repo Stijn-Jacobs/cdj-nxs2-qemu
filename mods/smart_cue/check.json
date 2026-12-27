@@ -1,0 +1,52 @@
+{
+ "players": {
+  "cdj2000nxs2": {
+   "steps": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "start"},
+    {"name": "cue set", "press": "cue", "expect": ["returns:start"]},
+    {"name": "play to pad A's place", "press": "play_pause", "expect": ["moves"], "move_px": 12},
+    {"name": "pause there", "press": "play_pause", "expect": ["stops"]},
+    {"name": "pad A sets a cue", "press": "hot_cue_a", "expect": ["stops"], "mark": "a"},
+    {"name": "play to pad B's place", "press": "play_pause", "expect": ["moves"], "move_px": 12},
+    {"name": "pause again", "press": "play_pause", "expect": ["stops"]},
+    {"name": "pad B sets a cue", "press": "hot_cue_b", "expect": ["stops"], "mark": "b"},
+    {"name": "play on from B", "press": "play_pause", "expect": ["moves"], "move_px": 8},
+    {"name": "CUE returns to B, set last", "press": "cue", "expect": ["returns:b"]},
+    {"name": "play once more", "press": "play_pause", "expect": ["moves"]},
+    {"name": "play well past A", "expect": ["moves"], "move_px": 40},
+    {"name": "pad A called while playing", "press": "hot_cue_a", "expect": ["near:a"]},
+    {"name": "plays on from A", "expect": ["moves"], "move_px": 6},
+    {"name": "CUE returns to A, called last", "press": "cue", "expect": ["returns:a"]}
+   ],
+   "memory": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "start"},
+    {"name": "cue set", "press": "cue", "expect": ["returns:start"]},
+    {"name": "play to pad A's place", "press": "play_pause", "expect": ["moves"], "move_px": 12},
+    {"name": "pause there", "press": "play_pause", "expect": ["stops"]},
+    {"name": "pad A sets a cue", "press": "hot_cue_a", "expect": ["stops"], "mark": "a"},
+    {"name": "play on from A", "press": "play_pause", "expect": ["moves"], "move_px": 8},
+    {"name": "CUE to A, before", "press": "cue", "within_s": 20, "never": true, "expect": ["returns:a"]},
+    {"name": "mod into the memory", "memory": "install", "expect": ["stops"]},
+    {"name": "play before A", "press": "play_pause", "expect": ["moves"]},
+    {"name": "pad A called while playing", "press": "hot_cue_a", "expect": ["near:a"]},
+    {"name": "plays on from A", "expect": ["moves"], "move_px": 6},
+    {"name": "CUE returns to A", "press": "cue", "expect": ["returns:a"]},
+    {"name": "mod out of the memory", "memory": "remove", "expect": ["stops"]},
+    {"name": "play to pad B's place", "press": "play_pause", "expect": ["moves"], "move_px": 12},
+    {"name": "pause again", "press": "play_pause", "expect": ["stops"]},
+    {"name": "pad B sets a cue", "press": "hot_cue_b", "expect": ["stops"], "mark": "b"},
+    {"name": "play on from B", "press": "play_pause", "expect": ["moves"], "move_px": 8},
+    {"name": "CUE to B, after", "press": "cue", "within_s": 20, "never": true, "expect": ["returns:b"]}
+   ],
+   "restarted": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "start"},
+    {"name": "cue set", "press": "cue", "expect": ["returns:start"]},
+    {"name": "play to pad A's place", "press": "play_pause", "expect": ["moves"], "move_px": 12},
+    {"name": "pause there", "press": "play_pause", "expect": ["stops"]},
+    {"name": "pad A sets a cue", "press": "hot_cue_a", "expect": ["stops"], "mark": "a"},
+    {"name": "play on from A", "press": "play_pause", "expect": ["moves"], "move_px": 8},
+    {"name": "CUE to A, without the mod", "press": "cue", "within_s": 20, "never": true, "expect": ["returns:a"]}
+   ]
+  }
+ }
+}

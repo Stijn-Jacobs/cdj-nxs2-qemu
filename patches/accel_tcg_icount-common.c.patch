@@ -1,0 +1,56 @@
+diff --git a/accel/tcg/icount-common.c b/accel/tcg/icount-common.c
+index b1b6c00..1724613 100644
+--- a/accel/tcg/icount-common.c
++++ b/accel/tcg/icount-common.c
+@@ -289,6 +289,40 @@ static void icount_timer_cb(void *opaque)
+     icount_warp_rt();
+ }
+ 
++static bool vcpu_warps;
++
++bool icount_vcpu_warps(void)
++{
++    vcpu_warps = icount_enabled() == ICOUNT_PRECISE && !icount_sleep;
++    return vcpu_warps;
++}
++
++/* Move QEMU_CLOCK_VIRTUAL to its next deadline. */
++void icount_warp_idle(void)
++{
++    int64_t deadline = qemu_clock_deadline_ns_all(QEMU_CLOCK_VIRTUAL,
++                                                  ~QEMU_TIMER_ATTR_EXTERNAL);
++
++    if (deadline > 0) {
++        seqlock_write_lock(&timers_state.vm_clock_seqlock,
++                           &timers_state.vm_clock_lock);
++        qatomic_set(&timers_state.qemu_icount_bias,
++                    timers_state.qemu_icount_bias + deadline);
++        seqlock_write_unlock(&timers_state.vm_clock_seqlock,
++                             &timers_state.vm_clock_lock);
++    }
++}
++
++void icount_run_timers(void)
++{
++    if (!vcpu_warps) {
++        qemu_clock_notify(QEMU_CLOCK_VIRTUAL);
++        qemu_clock_run_timers(QEMU_CLOCK_VIRTUAL);
++    } else if (!qemu_clock_run_timers(QEMU_CLOCK_VIRTUAL)) {
++        qemu_clock_notify(QEMU_CLOCK_VIRTUAL);
++    }
++}
++
+ void icount_start_warp_timer(void)
+ {
+     int64_t clock;
+@@ -296,6 +330,10 @@ void icount_start_warp_timer(void)
+ 
+     assert(icount_enabled());
+ 
++    if (vcpu_warps) {
++        return;
++    }
++
+     /*
+      * Nothing to do if the VM is stopped: QEMU_CLOCK_VIRTUAL timers
+      * do not fire, so computing the deadline does not make sense.

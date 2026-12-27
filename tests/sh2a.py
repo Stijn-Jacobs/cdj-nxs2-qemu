@@ -112,6 +112,9 @@ class Sh2a:
             self.store(r[n] + (op & 15) * 4, r[m], 4)
         elif top == 0xA:                                        # bra
             return self.branch(pc, pc + 4 + signed(op & 0xFFF, 12) * 2)
+        elif top == 0xB:                                        # bsr
+            self.pr = pc + 4
+            return self.branch(pc, pc + 4 + signed(op & 0xFFF, 12) * 2)
         elif op & 0xFF00 == 0xC700:                             # mova @(disp,pc),R0
             r[0] = (pc & ~3) + 4 + imm * 4
         elif op & 0xFF00 in (0x8900, 0x8B00, 0x8D00, 0x8F00):   # bt, bf, bt/s, bf/s
@@ -128,6 +131,10 @@ class Sh2a:
             r[0] &= imm                                         # and #imm,R0
         elif op & 0xFF00 == 0xCB00:
             r[0] |= imm                                         # or #imm,R0
+        elif op & 0xFF00 == 0x8000:                             # mov.b R0,@(disp,Rn)
+            self.store(r[m] + (op & 15), r[0], 1)
+        elif op & 0xFF00 == 0x8100:                             # mov.w R0,@(disp,Rn)
+            self.store(r[m] + (op & 15) * 2, r[0], 2)
         elif op & 0xFF00 == 0x8400:                             # mov.b @(disp,Rm),R0
             r[0] = self.load(r[m] + (op & 15), 1)
         elif op & 0xFF00 == 0x8500:                             # mov.w @(disp,Rm),R0
@@ -139,6 +146,14 @@ class Sh2a:
         elif op & 0xF0FF == 0x400B:                             # jsr @Rn
             self.pr = pc + 4
             return self.branch(pc, r[n])
+        elif op & 0xF0FF == 0x402B:                             # jmp @Rn
+            return self.branch(pc, r[n])
+        elif op & 0xF0FF == 0x4022:                             # sts.l pr,@-Rn
+            r[n] = (r[n] - 4) & MASK
+            self.store(r[n], self.pr, 4)
+        elif op & 0xF0FF == 0x4026:                             # lds.l @Rn+,pr
+            self.pr = self.load(r[n], 4)
+            r[n] = (r[n] + 4) & MASK
         else:
             self.alu(op, n, m)
         return nxt
@@ -191,6 +206,8 @@ class Sh2a:
                 self.store(r[0] + r[n], r[m], 1 << (lo - 4))
             elif lo in (0xC, 0xD, 0xE):                         # mov.b/w/l @(R0,Rm),Rn
                 r[n] = self.load(r[0] + r[m], 1 << (lo - 0xC))
+            elif op & 0xF0FF == 0x002A:
+                r[n] = self.pr                                  # sts pr
             elif op & 0xF0FF == 0x0029:
                 r[n] = self.t                                   # movt
             else:
@@ -242,6 +259,10 @@ class Sh2a:
         elif low == 0x10:                                       # dt
             r[n] = (v - 1) & MASK
             self.t = int(r[n] == 0)
+        elif low == 0x11:
+            self.t = int(signed(v) >= 0)                        # cmp/pz
+        elif low == 0x84:
+            r[n] = v // r[0]                                    # divu R0,Rn
         elif low == 0x15:
             self.t = int(signed(v) > 0)                         # cmp/pl
         elif low == 0x80 and op & 0xF00F == 0x4000:             # mulr R0,Rn

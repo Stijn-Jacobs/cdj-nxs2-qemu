@@ -2,7 +2,9 @@
 """SNAPSHOT for the Linux players (launcher/vm.py, launcher/vm_snapshot.py):
 which saved point a start uses, when one is stale, the command lines of the
 run that restores and of the run that saves, and the order of the save."""
+import json
 import os
+import re
 import sys
 
 import pytest
@@ -121,6 +123,7 @@ def test_a_point_not_saved_yet_boots_paused_for_the_driver(setup):
     lay, env, folder = setup
     argv, env = _command(lay, env)
     reach = vm.plan_snapshot(lay, _player(), argv, dict(env, SNAPSHOT="loaded"))
+    assert os.path.isfile(os.path.join(reach.root, "owner"))        # so the player's old ones are pruned
     emmc, stick = _drives(argv)
     assert "format=raw" in emmc and "id=emmc" in emmc
     assert "snapshot=on" not in stick and "id=stick" in stick
@@ -147,7 +150,9 @@ def test_a_point_the_profile_cannot_reach_is_refused(setup, point, player, error
 def test_load_steps():
     assert vm_snapshot.parse_steps(STEPS) == [("click", 360, 115), ("wait", 0.0), ("ctl", "3 33 3 1"),
                                               ("key", "ret"), ("ctl", "zr1 m0x5f:0x20:hold"), ("lit", 35, 80, 120.0)]
-    for bad in ("click 360", "ctl", "lit 35 80", "sendkey u 400"):
+    assert vm_snapshot.parse_steps("colour 46 130 1473eb 20") == [("colour", 46, 130, (0x14, 0x73, 0xeb), 20.0)]
+    for bad in ("click 360", "ctl", "lit 35 80", "sendkey u 400", "colour 46 130 blue 20", "colour 46 130 1473 20",
+                "drawn 1 2 3 60", "text 1 2 3 4", "runs 1 2 3 4"):
         with pytest.raises(ValueError, match="cannot read step"):
             vm_snapshot.parse_steps(bad)
 
@@ -177,6 +182,17 @@ class FakeQmp:
 def _reach(tmp_path, emmc, point="idle", idle_lit=""):
     return vm_snapshot.Reach(None, "mon", str(tmp_path / "root"), point, str(tmp_path / "after"), "0", STEPS,
                              0, "1280x800", emmc, idle_lit)
+
+
+def test_a_point_that_is_not_saved_leaves_why(setup, tmp_path, monkeypatch):
+    def refuse(sock, port):
+        raise OSError("no QMP there")
+    monkeypatch.setattr(vm_snapshot, "open_qmp", refuse)
+    reach = _reach(tmp_path, str(setup[2] / "emmc.img"))
+    monkeypatch.setattr(reach, "_release", lambda qmp: True)
+    assert reach.failed == ""
+    reach.run()
+    assert reach.failed == "no QMP there"
 
 
 def test_a_save_freezes_the_disks_before_the_state_and_runs_on(setup, tmp_path):
@@ -246,7 +262,7 @@ def test_a_player_paused_by_a_lost_connection_is_released_over_a_new_one(setup, 
     connections = [Lost(), again]
     for qmp in connections:
         qmp.close = lambda: None
-    monkeypatch.setattr(vm_snapshot, "Qmp", lambda *a, **kw: connections.pop(0))
+    monkeypatch.setattr(vm_snapshot, "open_qmp", lambda *a, **kw: connections.pop(0))
     reach._run = save
     reach.run()
     assert [c[0] for c in again.calls] == [command]
@@ -304,6 +320,136 @@ def test_a_lit_step_waits_for_its_pixel_and_gives_up_at_its_timeout(setup, tmp_p
     with pytest.raises(RuntimeError, match="still dark"):
         reach._wait_lit(FakeQmp(screens=[_screen(False)]), 1, 1, 10)
     assert os.listdir(reach.after_dir) == []
+
+
+def test_a_colour_step_waits_for_its_colour_on_a_screen_that_is_lit_either_way(setup, tmp_path, monkeypatch):
+    _lay, _env, folder = setup
+    clock = Clock()
+    monkeypatch.setattr(vm_snapshot, "time", clock)
+    reach = _reach(tmp_path, str(folder / "emmc.img"))
+    os.makedirs(reach.after_dir)
+
+    def screen(*rgb):
+        return b"P6\n4 2\n255\n" + bytes(3 * 5) + bytes(rgb) + bytes(3 * 2)
+    reach._wait_colour(FakeQmp(screens=[screen(245, 245, 245)] * 3 + [screen(20, 120, 230)]), 1, 1, (20, 115, 235), 60)
+    assert clock.now == 3 * vm_snapshot.SETTLE_POLL_S
+    with pytest.raises(RuntimeError, match="pixel 1,1 still not 1473eb after 10 s"):
+        reach._wait_colour(FakeQmp(screens=[screen(245, 245, 245)]), 1, 1, (0x14, 0x73, 0xeb), 10)
+    assert os.listdir(reach.after_dir) == []
+
+
+def _strip(columns, ground=(0, 0, 0)):
+    """A 20x4 P6 screendump: the box 2,1-18,3 on `ground`, its first columns in the given colours."""
+    pixels = [[ground] * 20 for _ in range(4)]
+    for n, colour in enumerate(columns):
+        pixels[2][2 + n] = colour
+    return b"P6\n20 4\n255\n" + b"".join(bytes(p) for row in pixels for p in row)
+
+
+BOX = (2, 1, 18, 3)
+WHITE = (255, 255, 255)
+
+
+def _waiting(setup, tmp_path, monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(vm_snapshot, "time", clock)
+    reach = _reach(tmp_path, str(setup[2] / "emmc.img"))
+    os.makedirs(reach.after_dir)
+    return clock, reach
+
+
+@pytest.mark.parametrize("wave", [(0x2a, 0x7f, 0xaa), (0x0f, 0x5a, 0x90), (0xc0, 0x30, 0x10)])
+def test_a_drawn_step_takes_any_tracks_waveform(setup, tmp_path, monkeypatch, wave):
+    clock, reach = _waiting(setup, tmp_path, monkeypatch)
+    # An empty strip, 'Not Loaded.' in red, the white playhead and line, then the waveform with quiet columns.
+    screens = [_strip([]), _strip([(255, 0, 0)] * 4), _strip([WHITE] * 16), _strip([wave] * 12)]
+    reach.steps = vm_snapshot.parse_steps("drawn 2 1 18 3 60")
+    reach._load(FakeQmp(screens=screens))
+    assert clock.now == 3 * vm_snapshot.SETTLE_POLL_S
+
+
+def test_a_drawn_step_says_which_waveform_never_came(setup, tmp_path, monkeypatch):
+    _clock, reach = _waiting(setup, tmp_path, monkeypatch)
+    with pytest.raises(RuntimeError, match="no waveform drawn in 2,1-18,3 after 10 s"):
+        reach._wait_drawn(FakeQmp(screens=[_strip([WHITE] * 16)]), BOX, 10)
+    with pytest.raises(ValueError, match="2,1-21,3 is not on the 20x4 screen"):
+        reach._wait_drawn(FakeQmp(screens=[_strip([])]), (2, 1, 21, 3), 10)
+    assert os.listdir(reach.after_dir) == []
+
+
+def test_a_text_step_waits_for_the_row_to_be_filled(setup, tmp_path, monkeypatch):
+    clock, reach = _waiting(setup, tmp_path, monkeypatch)
+    grey, blue = (0x64, 0x64, 0x6e), (0x00, 0x7d, 0xe1)
+    reach.steps = vm_snapshot.parse_steps("text 2 1 18 3 60")
+    reach._load(FakeQmp(screens=[_strip([], grey), _strip([], blue), _strip([WHITE], grey)]))
+    assert clock.now == 2 * vm_snapshot.SETTLE_POLL_S
+    with pytest.raises(RuntimeError, match="nothing written in 2,1-18,3 after 10 s"):
+        reach._wait_text(FakeQmp(screens=[_strip([], grey)]), BOX, 10)
+
+
+def test_a_runs_step_waits_for_the_clock_to_count(setup, tmp_path, monkeypatch):
+    clock, reach = _waiting(setup, tmp_path, monkeypatch)
+    digits = [_strip([(shade,) * 3]) for shade in (200, 210, 220, 230)]
+    reach.steps = vm_snapshot.parse_steps("runs 2 1 18 3 60")
+    reach._load(FakeQmp(screens=[digits[0], digits[0]] + digits[1:]))
+    assert clock.now == 4 * vm_snapshot.SETTLE_POLL_S
+    # A clock that stands still, and one that blinks at a cue point.
+    for still in ([digits[0]], [digits[0], _strip([])] * 40):
+        with pytest.raises(RuntimeError, match="does not play: its clock in 2,1-18,3 stands still after 10 s"):
+            reach._wait_runs(FakeQmp(screens=still), BOX, 10)
+    assert os.listdir(reach.after_dir) == []
+
+
+def _profile_steps():
+    """(id, setting, steps) of every Linux profile's load and mixer plays."""
+    for name in sorted(os.listdir(os.path.join(EMU, "models"))):
+        if not name.endswith(".conf"):
+            continue
+        with open(os.path.join(EMU, "models", name), encoding="utf-8") as f:
+            text = f.read()
+        if "\nMODEL_LAUNCH=vm\n" not in text:
+            continue
+        for setting in ("MODEL_LOAD_STEPS", "MODEL_MIXER_PLAY_STEPS"):
+            found = re.search(r'^%s="([^"]*)"' % setting, text, re.M)
+            if found:
+                yield name[:-len(".conf")], setting, vm_snapshot.parse_steps(found.group(1))
+
+
+@pytest.mark.parametrize("player, setting, steps", [pytest.param(*p, id="%s-%s" % p[:2]) for p in _profile_steps()])
+def test_no_profile_waits_for_one_tracks_waveform(player, setting, steps):
+    """A pixel of the overview has the colour of the track it was measured on; a
+    grey or white one at that height is the player's own (a button, the line
+    under the waveform). A lit pixel can be a track's artwork, so the load steps
+    have none."""
+    with open(os.path.join(EMU, "players", player, "screen.json"), encoding="utf-8") as f:
+        wave = json.load(f).get("wave")
+    if not wave:
+        return                          # a sampler has no overview
+    x0, y0, x1, y1 = wave
+    assert setting != "MODEL_LOAD_STEPS" or not [s for s in steps if s[0] == "lit"]
+    for step in steps:
+        if step[0] == "lit" or step[0] == "colour" and max(step[3]) - min(step[3]) > vm_snapshot.COLOURED:
+            assert not y0 <= step[2] < y1, step
+        if step[0] == "drawn":          # deck 2's is as large as deck 1's, further right
+            assert (step[2], step[4], step[3] - step[1]) == (y0, y1, x1 - x0), step
+
+
+@pytest.mark.parametrize("player, steps", [pytest.param(p, s, id=p) for p, setting, s in _profile_steps()
+                                           if setting == "MODEL_MIXER_PLAY_STEPS"])
+def test_a_mixer_play_checks_every_deck_it_plays(player, steps):
+    """After each PLAY press (the XDJ-XZ plays a track as it loads it), and on the
+    release check's clock of deck 2 or the one as large on its left."""
+    with open(os.path.join(EMU, "players", player, "check.json"), encoding="utf-8") as f:
+        x0, y0, x1, y1 = json.load(f)["regions"]["time2"]
+    plays = [i for i, s in enumerate(steps) if s[0] == "ctl" and s[1].endswith("e2:0x02:hold")]
+    clocks = [i for i, s in enumerate(steps) if s[0] == "runs"]
+    assert len(clocks) == max(1, len(plays))
+    assert all(play < clock for play, clock in zip(plays, clocks))
+    assert all(play > clock for play, clock in zip(plays[1:], clocks))
+    boxes = [steps[i][1:5] for i in clocks]
+    assert len(set(boxes)) == len(boxes)
+    for box in boxes:
+        assert (box[1], box[3], box[2] - box[0]) == (y0, y1, x1 - x0) and 0 <= box[0] <= x0
 
 
 def _screen(lit):

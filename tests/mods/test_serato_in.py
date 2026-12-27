@@ -10,7 +10,7 @@ import struct
 import pytest
 
 import patch_main
-import sigpatch
+import sigfind
 from players.cdj2000nxs2 import firmware as nxs2
 from test_serato_rx import RET, STACK, Sh4
 
@@ -88,11 +88,11 @@ def real():
 
 @needs_main
 def test_real_main_takes_the_hook_in_the_hid_in_task(real):
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, real)
+    img = sigfind.Image(nxs2.MAIN_PROFILE, real)
     mod = patch_main.MODS['x3000in']
-    assert img.addr_of(sigpatch.find_sig(img, mod) + 2 * mod.start) == 0x084F70C2
+    assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == 0x084F70C2
     for stock, source in patch_main.MODS['x3000in'].imports:
-        assert sigpatch.import_value(img, source) == stock
+        assert sigfind.import_value(img, source) == stock
 
 
 @needs_main

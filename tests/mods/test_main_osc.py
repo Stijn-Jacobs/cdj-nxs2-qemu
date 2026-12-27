@@ -10,6 +10,7 @@ import struct
 import pytest
 
 import patch_main
+import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from helpers import mod_row, stock_mods
@@ -240,7 +241,7 @@ def build_image():
     struct.pack_into('<I', d, ((BEAT_OFF + 4) & ~3) + 4 + 46 * 4, WRAPPER)
     struct.pack_into('<HH', d, SERIALISER, 0x000B, 0x0009)
     d[CAVE[0]:CAVE[1]] = b'\xff' * (CAVE[1] - CAVE[0])
-    profile = sigpatch.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
                                     ram_base=CAVE[0], ram_end=CAVE[1], byteorder='<')
     return profile, bytes(d)
 
@@ -278,10 +279,10 @@ REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract',
 def test_real_main_has_each_signature_exactly_once_and_patches_in_any_order():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, data)
+    img = sigfind.Image(nxs2.MAIN_PROFILE, data)
     for name, span in (('osc', 0x084B4540), ('oscbeat', 0x082DB248)):
         mod = patch_main.MODS[name]
-        assert img.addr_of(sigpatch.find_sig(img, mod) + 2 * mod.start) == span
+        assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == span
     names = list(patch_main.MODS)
     assert patch_main.patch(data, names) == patch_main.patch(data, names[::-1])
 

@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Raise every rig QEMU above the desktop's own processes, so MAIN's vCPU thread
-# is not kept off the CPU by other applications. Sets the priority class of each
-# qemu-system-* process as it appears. Never RealTime: a spinning vCPU would
-# starve the desktop's input.
+# is not kept off the CPU by other applications, and with them the runner of a
+# mixer's DSP, which has to keep up with them. Sets the priority class of each
+# qemu-system-* and c6747run process as it appears. Never RealTime: a spinning
+# vCPU would starve the desktop's input.
 #
 #   usage: powershell -File scripts\run\raise_priority.ps1 [-Seconds 0] [-Class AboveNormal|High]
 #   -Seconds 0 (rig.sh): run until no QEMU has been seen for 30 s after the
@@ -21,7 +22,7 @@ while ($true) {
     } elseif (($now - $start).TotalSeconds -ge 600) {
         break
     }
-    $procs = @(Get-Process -Name "qemu-system-*" -ErrorAction SilentlyContinue)
+    $procs = @(Get-Process -Name "qemu-system-*", "c6747run" -ErrorAction SilentlyContinue)
     if ($procs.Count) { $lastSeen = $now }
     foreach ($p in $procs) {
         if (-not $done.ContainsKey($p.Id)) {

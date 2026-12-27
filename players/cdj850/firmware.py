@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """What the CDJ-850's mods share: the shape of its MAIN and DSP images (v1.13)."""
-from dsppatch import DspShiProfile
-from sigpatch import Cave, ImageProfile
+from dspfind import DspShiProfile
+import modelfw
+from sigfind import Anchor, Cave
 
 # Firmware 1.13 addresses a mod is likely to need (MAIN image, load 0x0C000000).
 # Player and transport state, bytes unless noted:
@@ -30,17 +31,17 @@ from sigpatch import Cave, ImageProfile
 # MAIN runs in place from flash 0x0C000000 on the big-endian SH7263 (SH-2A).
 # Erased flash in the image is sparse, so routines go into six unused debug
 # shell handlers (1,118 bytes) that only the shell command table points to.
-MAIN_PROFILE = ImageProfile(
-    flash_base=0x0C000000, loadtab_off=0, loadtab_n=0,
-    ram_base=None, ram_end=None, byteorder='>',
-    cave=Cave(
-        handlers=(b'show semaphore info', b'show event flag info',
-                  b'show data queue info', b'show mail box info',
-                  b'show mutex info'),
-        end=b'show message buffer info',
-        sha256='891c18aac15fe3179e6b6f72df866a24c9bdb443359cfdd63fe2465e0ee6bba8',
-    ),
-)
+MAIN_PROFILE = modelfw.main_profile('cdj850', cave=Cave(
+    handlers=(b'show semaphore info', b'show event flag info',
+              b'show data queue info', b'show mail box info',
+              b'show mutex info'),
+    end=b'show message buffer info',
+    sha256='891c18aac15fe3179e6b6f72df866a24c9bdb443359cfdd63fe2465e0ee6bba8'))
+
+# MAIN's idle task: it calls a scan of the kernel's state until the scan returns
+# an error to print. The machine runs the loop's head, the call, as a halt until
+# the next interrupt.
+LAUNCHER = dict(main_idle=Anchor(sig=[0xB013, 0x0009, 0x2008, 0x8DFB, 0x6203, 0x66E2, 0x3620, 0x89F7], index=0, literal=False))
 
 # The DSP56371 program MAIN uploads over SHI as four contiguous big-endian
 # segments (0x0C155B28..0x0C1593A1, 0x3879 bytes). Segments 1-3 are stage

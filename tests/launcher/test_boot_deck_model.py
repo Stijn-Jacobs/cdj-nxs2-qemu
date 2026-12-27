@@ -49,7 +49,7 @@ def test_snapshot_key_follows_the_mods_and_their_source(tmp_path):
     mod.write_text("v1")
 
     def root(mods):
-        deck = SimpleNamespace(env={"SNAPSHOT": "idle"}, tag="zbdt3", notes=[], main_mon="m",
+        deck = SimpleNamespace(env={"SNAPSHOT": "idle"}, tag="zbdt3", notes=[], main_mon="m", profile=SimpleNamespace(id="zbdt"),
                                lay=SimpleNamespace(tmp=str(tmp_path), emu=str(tmp_path)), main_qemu=str(files["qemu"]),
                                gui_qemu=str(files["qemu"]), main_argv=[], gui_argv=[])
         boot_deck.Deck._plan_snapshot(deck, [str(files["main.bin"]), str(files["gui.bin"])],
@@ -63,3 +63,10 @@ def test_snapshot_key_follows_the_mods_and_their_source(tmp_path):
     mod.write_text("v2")
     assert root(["wave3"]) != before
     assert root([]) == root([])
+
+
+def test_a_mac_window_is_cocoa_whatever_is_asked_for(monkeypatch):
+    from launcher import boot_deck, host
+    monkeypatch.setattr(host, "kind", lambda: host.MACOS)
+    monkeypatch.setattr(boot_deck, "_launchctl_manager", lambda: "Aqua")
+    assert {boot_deck.window_display(d, "t", []) for d in ("gtk", "sdl", "cocoa")} == {"cocoa,show-cursor=on"}

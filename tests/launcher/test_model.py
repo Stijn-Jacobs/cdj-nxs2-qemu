@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """models/<id>.conf as launcher/model.py reads it: the profiles committed in
-models/ must parse the way cdj_model.sh's shell sourcing does, including the
+models/ must parse as the shell assignments they are written as, including the
 one multi-line quoted field (MODEL_EXPECTED)."""
 
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -12,7 +13,8 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import model  # noqa: E402
+from firmware import containers  # noqa: E402
+from launcher import deck, model  # noqa: E402
 
 
 def test_lists_the_committed_profiles():
@@ -53,10 +55,12 @@ def test_every_profile_names_its_images_and_decodes_the_sparse_section():
     # unless the profile names an image of its own.
     for mid in model.list_models():
         m = model.load(mid)
+        if m.drawn_only:
+            continue
         if m.is_linux:
             boot = "initramfs.cpio"
         else:
-            boot = m.main_flash if m.boots_flash else "main_unpacked.bin"
+            boot = m.main_flash if m.boots_flash else dict(m.main_images)["main"] if m.boots_images else "main_unpacked.bin"
         assert "extract/" + boot in [rel for rel, _ in m.expected], mid
         if "lzss_decode" in m.fw_steps and m.main_packed[0].endswith(".sparse.bin"):
             assert "srec_coverage" in m.fw_steps[:m.fw_steps.index("lzss_decode")], mid
@@ -66,7 +70,9 @@ def test_every_profile_names_a_known_family():
     # The families docs/platforms.md describes, one section each; the
     # CDJ-1500X's RK3566 is in the RK3399 players' section.
     for mid in model.list_models():
-        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "RK3399", "RK3566", "i.MX6"), mid
+        if model.load(mid).drawn_only:
+            continue
+        assert model.load(mid).family in ("SH7724", "SH7763", "SH7263", "SH7269", "MCF5249", "RK3399", "RK3566", "i.MX6", "AM335x", "66AK2G"), mid
 
 
 def test_the_nxs2_platform_models_start_the_two_board_rig():
@@ -88,6 +94,22 @@ def test_deck_model_may_not_share_the_default_extract_folder(tmp_path, monkeypat
     monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
     with pytest.raises(model.ModelError, match="deck model installs to its own folder"):
         model.load("shared")
+
+
+def test_a_container_must_be_one_the_registry_knows(tmp_path, monkeypatch):
+    text = open(os.path.join(model.models_dir(), "cdj850.conf"), encoding="utf-8").read()
+    (tmp_path / "boxed.conf").write_text(text.replace("MODEL_CONTAINER=flat_update", "MODEL_CONTAINER=flat_updat"),
+                                         encoding="utf-8")
+    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    with pytest.raises(model.ModelError, match="MODEL_CONTAINER is 'flat_updat'"):
+        model.load("boxed")
+
+
+def test_every_container_a_profile_names_imports():
+    for mid in model.list_models():
+        m = model.load(mid)
+        if m.container:
+            assert containers.module(m.container).__name__.endswith(m.container)
 
 
 def test_cdj2000_update_is_four_files_in_section_order():
@@ -134,7 +156,27 @@ def test_extract_dir_is_the_layout_extract_for_the_default_model():
     default = model.load()
     other = model.load("cdj2000")
     assert model.extract_dir(Lay(), default) == "/repo/extract"
-    assert model.extract_dir(Lay(), other) == os.path.join("/repo", "extract/cdj2000")
+    assert model.extract_dir(Lay(), other) == os.path.join("/repo/extract", "cdj2000")
+
+
+def test_the_packaged_program_keeps_every_players_images_in_its_data_folder(tmp_path):
+    lay = SimpleNamespace(packaged=True, root=str(tmp_path / "program"), extract=str(tmp_path / "data" / "firmware"))
+    m = model.load("xdjaz")
+    assert model.extract_dir(lay, model.load()) == lay.extract
+    assert model.extract_dir(lay, m) == model.shown_dir(lay, m) == os.path.join(lay.extract, "xdjaz")
+    # An earlier version's, beside the program, stays in use.
+    beside = tmp_path / "program" / "extract" / "xdjaz"
+    beside.mkdir(parents=True)
+    assert model.extract_dir(lay, m) == os.path.join(lay.root, "extract/xdjaz")
+    assert model.extract_dir(lay, model.load("xdjxz")) == os.path.join(lay.extract, "xdjxz")
+
+
+def test_a_missing_image_is_named_where_it_belongs(tmp_path):
+    lay = SimpleNamespace(packaged=True, root=str(tmp_path), extract=str(tmp_path / "data"))
+    m = model.load("cdj2000")
+    assert deck.missing_images(lay, m)[0] == os.path.join(lay.extract, "cdj2000") + "/" + m.images[0]
+    lay.packaged = False
+    assert deck.missing_images(lay, m)[0] == "extract/cdj2000/" + m.images[0]
 
 
 def test_dsp_module_models_name_their_idle_loop_knob():
@@ -168,7 +210,9 @@ def test_the_xdjaz_is_a_linux_player_with_its_family_settings():
     assert m.images == ("initramfs.cpio", "kernel.config")
     assert m.usb == (("usb1", "/media/usb/sda1"), ("usb2", "/media/usb/sdb1"))
     assert [mcu[0] for mcu in m.mcus] == ["cdj.deck1", "cdj.deck2", "cdj.mixer"]
-    assert [mcu[4:] for mcu in m.mcus] == [("high=gpio5.1",), (), ("dsp",)]
+    assert [(mcu.chip.name, mcu.deck, mcu.straps) for mcu in m.mcus] == [
+        ("imxrt1050", 1, ("gpio5.1",)), ("imxrt1050", 2, ()), ("imxrt1060", None, ())]
+    assert m.emmc_size == 16 << 30
 
 
 def test_the_cdj3000_takes_its_kernel_from_the_rk3399_image_inside_its_update():
@@ -184,8 +228,16 @@ def test_the_cdj3000_takes_its_kernel_from_the_rk3399_image_inside_its_update():
 def test_the_opusquad_runs_on_the_xdjaz_family_with_its_own_patches():
     m = model.load("opusquad")
     assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "rk3399-pdj", "RK3399")
-    assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload"])
+    assert (m.key, m.container, m.fw_steps) == ("byok", "luks1_iso", ["decrypt", "kernel_payload", "mcu"])
     assert m.linux_kernel == model.load("xdjaz").linux_kernel
+    # Its two deck sections' MCUs run the XDJ-AZ's part, the left one
+    # strapped; the jog's touch and the section's 13 keys are pins of theirs.
+    assert [(mcu.name, mcu.chip.name, mcu.deck, mcu.straps) for mcu in m.mcus] == [
+        ("cdj.deck1", "imxrt1050", 1, ("gpio5.1",)), ("cdj.deck2", "imxrt1050", 2, ()),
+        ("cdj.mixer", "imxrt1060", None, ())]
+    assert (m.deck_panel["frame"], m.deck_panel["wheel"], m.deck_panel["keys"][0]) == (
+        0xC0, (0x0C, 0x0E, 1000, 4), (0x0B, 0x02, "gpio2.29"))
+    assert len(m.deck_panel["keys"]) == 14 and len({pin for _at, _mask, pin in m.deck_panel["keys"]}) == 14
     assert (m.screen, m.usb, m.listed) == ("1280x800", (("usb1", "/media/usb/sda1"), ("usb2", "/media/usb/sdb1")), True)
     assert {"opus_block", "opus_standby", "opus_vsync"} <= set(m.standins)
 
@@ -203,7 +255,8 @@ def test_the_xdjxz_is_a_linux_player_whose_root_file_system_is_in_its_update():
     m = model.load("xdjxz")
     assert (m.platform, m.launch, m.linux_family, m.family) == ("linux", "vm", "imx6-pdj", "i.MX6")
     assert (m.guest_arch, m.guest_mem, m.guest_smp) == ("arm", "1G", "4")
-    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs", "bootlogo"])
+    assert (m.key, m.container, m.fw_steps) == ("byok", "aescbc_sector_iso", ["rootfs", "bootlogo", "mcu"])
+    assert [mcu[0] for mcu in m.mcus] == ["cdj.deck1", "cdj.deck2", "cdj.mixer"]
     assert m.linux_rootfs[0] == "images/rootfs.cramfs:/"
     assert m.linux_kernel == "images/uImage"
     assert m.images == ("initramfs.cpio", "bootlogo.ppm")
@@ -248,13 +301,3 @@ def test_a_linux_profile_needs_a_known_family_and_the_vm_launch(tmp_path, monkey
         model.load("nofamily")
     with pytest.raises(model.ModelError, match="MODEL_LAUNCH is 'deck', not vm"):
         model.load("deck")
-
-
-def test_the_shell_loader_merges_the_family_the_same_way():
-    import subprocess
-
-    script = ('. "%s"; cdj_model_load xdjaz && echo "$MODEL_PLATFORM $MODEL_GUEST_ARCH $MODEL_GUEST_SMP";'
-              'cdj_model_load cdj850 && echo "[$MODEL_PLATFORM] [$MODEL_GUEST_ARCH]"'
-              % os.path.join(EMU, "scripts", "cdj_model.sh").replace("\\", "/"))
-    out = subprocess.run(["bash", "-c", script], capture_output=True, text=True).stdout.split("\n")
-    assert out[:2] == ["linux arm64 8", "[] []"]

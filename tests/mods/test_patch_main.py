@@ -6,24 +6,25 @@ check, and the MAIN section codec (main_decode.py/main_encode.py).
 
 Most mods here are test-only and built by the test itself, the same way this
 file always has; patch_main.MODS's own real entry (wave3data) is exercised
-through its --list/--assemble output below rather than through sigpatch.patch()
+through its --list output below rather than through sigpatch.patch()
 directly, matching how patch_gui.py's real mods are covered."""
 import contextlib
 import io
 import os
-import shutil
 import struct
 import sys
 
 import pytest
 
-import gui_encode
 import main_decode
 import main_encode
 import make_flash
 import patch_main
 import patch_update
+import sigfind
 import sigpatch
+from firmware.formats import packed, srec
+from firmware.formats.crc import crc16_xmodem
 from players.cdj2000nxs2 import firmware as nxs2
 from sigpatch import Mod
 from helpers import path, run_script
@@ -36,7 +37,7 @@ def build_xip_image():
     identity-mapped copy (MAIN's own shape), a signature in the middle, and a
     run of erased flash for the routine to land in, in place."""
     flash_base = 0x08000000
-    profile = sigpatch.ImageProfile(flash_base=flash_base, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=flash_base, loadtab_off=0, loadtab_n=0,
                                     ram_base=flash_base + 0x40, ram_end=flash_base + 0x80,
                                     byteorder='<')
     sig = [0xAAA1, 0x2222, 0x3333, 0x4444, 0x5555, 0x6666, 0x7777, 0x8888]
@@ -64,7 +65,7 @@ def test_xip_profile_places_the_routine_in_place_with_no_load_record(tmp_path):
     seg_off = out.index(routine, 0x40, 0x80)
     assert profile.ram_base <= profile.flash_base + seg_off < profile.ram_end
     # nothing outside the cave changed except the call site itself
-    sig_off = sigpatch.find_sig(sigpatch.Image(profile, data), mods['xip'])
+    sig_off = sigfind.find_sig(sigfind.Image(profile, data), mods['xip'])
     assert out[:sig_off] == data[:sig_off]
     assert out[0x40:seg_off] == data[0x40:seg_off]
 
@@ -87,7 +88,7 @@ def build_image_with_literal_pool(pool_inside_span):
     does not contain a word that a mov.l elsewhere in the image still reads,
     via PC-relative addressing, after the patch."""
     flash_base = 0x1000
-    profile = sigpatch.ImageProfile(flash_base=flash_base, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=flash_base, loadtab_off=0, loadtab_n=0,
                                     ram_base=flash_base + 0x200, ram_end=flash_base + 0x240)
     sig = [0xAAA1, 0x2222, 0x3333, 0x4444, 0x5555, 0x6666, 0x7777, 0x8888]
     d = bytearray(0x300)
@@ -133,7 +134,7 @@ def test_a_mov_l_inside_its_own_replaced_span_is_not_a_conflict_with_itself(tmp_
     # in the SAME replaced span: both the reader and its literal are
     # discarded together, which must not trip the safety check.
     flash_base = 0x1000
-    profile = sigpatch.ImageProfile(flash_base=flash_base, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=flash_base, loadtab_off=0, loadtab_n=0,
                                     ram_base=flash_base + 0x200, ram_end=flash_base + 0x240)
     disp = 2   # literal at (pc&~3)+4+2*4 = sig word 6, later in the same span
     sig = [0xD000 | disp, 0x2222, 0x3333, 0x4444, 0, 0, 0xCAFE, 0xF00D, 0x8888]
@@ -154,30 +155,15 @@ def test_a_mov_l_inside_its_own_replaced_span_is_not_a_conflict_with_itself(tmp_
 # -- patch_main.py: CLI shape matches patch_gui.py -------------------------------
 
 def test_patch_main_list_shows_the_real_mod():
-    r = run_script('mods/patch_main.py', '--list')
+    r = run_script('modtools/patch_main.py', '--list')
     assert r.returncode == 0, r.stderr
     assert 'wave3data' in r.stdout
-
-
-needs_sh4_as = pytest.mark.skipif(not shutil.which('sh4-linux-gnu-as'),
-                                  reason='sh4-linux-gnu-as not on PATH')
-
-
-@needs_sh4_as
-def test_patch_main_assemble_rebuilds_the_committed_blob(tmp_path, monkeypatch):
-    committed = open(patch_main.blob_path('wave3data'), 'rb').read()
-    # Into tmp_path, not over the committed blobs, which the tests running beside this one read.
-    monkeypatch.setattr(patch_main, 'blob_path', lambda name, model: str(tmp_path / ('%s-%s.bin' % (model, name))))
-    monkeypatch.setattr(patch_main, 'dsp_blob_path',
-                        lambda name, model: str(tmp_path / ('dsp-%s-%s.bin' % (model, name))))
-    patch_main.assemble()
-    assert (tmp_path / 'cdj2000nxs2-wave3data.bin').read_bytes() == committed
 
 
 def test_patch_main_unknown_mod_prints_usage(tmp_path):
     src = tmp_path / 'in.bin'
     src.write_bytes(b'\x00' * 16)
-    r = run_script('mods/patch_main.py', src, tmp_path / 'out.bin', 'not_a_mod')
+    r = run_script('modtools/patch_main.py', src, tmp_path / 'out.bin', 'not_a_mod')
     assert r.returncode != 0
     assert 'usage' in r.stdout + r.stderr
 
@@ -192,17 +178,17 @@ def build_main_section(image, version='9.99', prefix=b''):
     lines = []
     for off in range(0, len(prefix), 32):
         chunk = prefix[off:off + 32].ljust(32, b'\xff')
-        lines.append(main_encode._srecord(off, chunk))
-    packed = main_encode.encode_image(image)
-    for off in range(0, len(packed), 32):
-        chunk = packed[off:off + 32]
+        lines.append(srec.line(off, chunk))
+    main = packed.pack(image)
+    for off in range(0, len(main), 32):
+        chunk = main[off:off + 32]
         if len(chunk) < 32:
             chunk += b'\xff' * (32 - len(chunk))
-        lines.append(main_encode._srecord(main_decode.MAIN_IMG_OFF + off, chunk))
+        lines.append(srec.line(main_decode.MAIN_IMG_OFF + off, chunk))
     lines.append(b'S705A00000005A')
     body = b'\r\n'.join(lines) + b'\r\n'
     section = label + body
-    return section + struct.pack('<H', gui_encode.crc16_xmodem(section))
+    return section + struct.pack('<H', crc16_xmodem(section))
 
 
 def test_main_encode_round_trips_through_main_decode():
@@ -236,8 +222,8 @@ def test_main_encode_recomputes_a_self_consistent_checksum():
     reencoded = main_encode.encode(section, image)
     trailer = struct.unpack('>H', reencoded[-2:])[0]
     # main's trailer is little-endian (MAIN is little-endian, unlike the GUI's)
-    assert struct.unpack('<H', reencoded[-2:])[0] == gui_encode.crc16_xmodem(reencoded[:-2])
-    assert trailer != gui_encode.crc16_xmodem(reencoded[:-2])   # (not big-endian)
+    assert struct.unpack('<H', reencoded[-2:])[0] == crc16_xmodem(reencoded[:-2])
+    assert trailer != crc16_xmodem(reencoded[:-2])   # (not big-endian)
 
 
 # -- patch_update.py: the real 'main' target -------------------------------------
@@ -306,7 +292,7 @@ def test_real_main_dummy_mod_lands_in_the_confirmed_code_cave(tmp_path, monkeypa
 
     patched = sigpatch.patch(nxs2.MAIN_PROFILE, lambda n: str(blob), image, {'dummy': dummy}, ['dummy'])
     assert patched != image
-    run = sigpatch.largest_erased_run(sigpatch.Image(nxs2.MAIN_PROFILE, image))
+    run = sigfind.largest_erased_run(sigfind.Image(nxs2.MAIN_PROFILE, image))
     cave_off = (run.start() + 15) & ~15
     assert patched[cave_off:cave_off + 4] == b'\x00\x09\x00\x09'
     assert patched[off:off + 16] != image[off:off + 16]

@@ -7,11 +7,14 @@
 # tree (sh4eb-softmmu); build_main.sh never produces it.
 #
 #   usage: scripts/build/build_display.sh
+#   env:   QEMU_EB_BUILD   the build tree (default ~/qemu-build-eb)
+#          QEMU_SRC        the QEMU source tree (default qemu-src/)
+#          CDJ_CCACHE=0    compile without ccache (ccache_cc.sh)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../cdj_paths.sh"; PROJ="$CDJ_ROOT"
-SRC="$PROJ/qemu-src"
+SRC="${QEMU_SRC:-$PROJ/qemu-src}"
 BUILD="${QEMU_EB_BUILD:-$HOME/qemu-build-eb}"
 
 [ -d "$SRC/hw/sh4" ] || { echo "no QEMU source at $SRC" >&2; exit 1; }
@@ -31,7 +34,7 @@ CFG_ARGS="--target-list=sh4eb-softmmu --disable-werror --disable-docs --disable-
 # The display board's window: Cocoa on macOS, GTK elsewhere (see build_main.sh).
 case "$(uname -s)" in
     Darwin)
-        CFG_ARGS="$CFG_ARGS --enable-cocoa"
+        CFG_ARGS="$CFG_ARGS --enable-cocoa --disable-sdl --disable-gtk --disable-spice"
         # A Python QEMU's configure can use (qemu_python.sh). Only here:
         # elsewhere the host's python3 has always done.
         . "$HERE/qemu_python.sh"
@@ -42,9 +45,14 @@ case "$(uname -s)" in
         fi ;;
 esac
 
+. "$HERE/ccache_cc.sh"
 need_configure=0
 [ -f build.ninja ] || need_configure=1
 [ "${QEMU_RECONFIGURE:-0}" = "1" ] && need_configure=1
+if [ -f build.ninja ] && [ "$CFG_ARGS" != "$(cat .cdj-eb-cfg-args 2>/dev/null)" ]; then
+    echo "configure flags changed -- reconfiguring"
+    need_configure=1
+fi
 # As in build_main.sh: another QEMU version's tree cannot regenerate itself.
 if [ -f build.ninja ] && [ "$(cat "$SRC/VERSION")" != "$(cat .cdj-qemu-version 2>/dev/null)" ]; then
     echo "QEMU source is $(cat "$SRC/VERSION") -- emptying $BUILD and reconfiguring"

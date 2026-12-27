@@ -15,7 +15,7 @@ C6X=0 is the control: the same arm on the stand-in peer, which does not play.
 import os
 import subprocess
 
-from . import chain, host, sites
+from . import batch_report, chain, host, sites
 from .chain import export_default, nonempty
 from .layout import Layout
 
@@ -123,7 +123,7 @@ def main(argv):
     if nonempty(env, "REPORTS", "1") == "0":
         return 0
     chain.say("--- DSP (c6x exit lines)")
-    chain.bash_report("report_dsp.sh", [prefix, n], env)
+    batch_report.dsp(prefix, n)
     chain.say("--- minimap playhead")
     # The scorer needs Pillow, which setup installs into .venv/, not into the
     # python3 running this; the packaged program's own interpreter has it.

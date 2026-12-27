@@ -1,0 +1,160 @@
+diff --git a/target/m68k/translate.c b/target/m68k/translate.c
+index 138c89d..b5f2cbf 100644
+--- a/target/m68k/translate.c
++++ b/target/m68k/translate.c
+@@ -5389,6 +5389,14 @@ DISAS_INSN(fsave)
+ }
+ #endif
+ 
++/* Whether the MACSR the block was translated under selects signed operands. */
++static bool mac_signed(DisasContext *s)
++{
++    bool su = s->env->macsr & MACSR_SU;
++
++    return m68k_feature(s->env, M68K_FEATURE_CF_EMAC_RM) ? !su : su;
++}
++
+ static inline TCGv gen_mac_extract_word(DisasContext *s, TCGv val, int upper)
+ {
+     TCGv tmp = tcg_temp_new();
+@@ -5397,7 +5405,7 @@ static inline TCGv gen_mac_extract_word(DisasContext *s, TCGv val, int upper)
+             tcg_gen_andi_i32(tmp, val, 0xffff0000);
+         else
+             tcg_gen_shli_i32(tmp, val, 16);
+-    } else if (s->env->macsr & MACSR_SU) {
++    } else if (mac_signed(s)) {
+         if (upper)
+             tcg_gen_sari_i32(tmp, val, 16);
+         else
+@@ -5437,7 +5445,12 @@ DISAS_INSN(mac)
+     ext = read_im16(env, s);
+ 
+     acc = ((insn >> 7) & 1) | ((ext >> 3) & 2);
+-    dual = ((insn & 0x30) != 0 && (ext & 3) != 0);
++    if (m68k_feature(s->env, M68K_FEATURE_CF_EMAC_RM)) {
++        /* With load, the low extension bits select Ry, not a second MAC. */
++        dual = (insn & 0x30) == 0 && (ext & 3) != 0;
++    } else {
++        dual = ((insn & 0x30) != 0 && (ext & 3) != 0);
++    }
+     if (dual && !m68k_feature(s->env, M68K_FEATURE_CF_EMAC_B)) {
+         disas_undef(env, s, insn);
+         return;
+@@ -5445,8 +5458,11 @@ DISAS_INSN(mac)
+     if (insn & 0x30) {
+         /* MAC with load.  */
+         tmp = gen_lea(env, s, insn, OS_LONG);
+-        addr = tcg_temp_new();
+-        tcg_gen_and_i32(addr, tmp, QREG_MAC_MASK);
++        addr = tmp;
++        if ((ext & 0x20) || !m68k_feature(s->env, M68K_FEATURE_CF_EMAC_RM)) {
++            addr = tcg_temp_new();
++            tcg_gen_and_i32(addr, tmp, QREG_MAC_MASK);
++        }
+         /*
+          * Load the value now to ensure correct exception behavior.
+          * Perform writeback after reading the MAC inputs.
+@@ -5454,7 +5470,13 @@ DISAS_INSN(mac)
+         loadval = gen_load(s, OS_LONG, addr, 0, IS_USER(s));
+ 
+         acc ^= 1;
+-        rx = (ext & 0x8000) ? AREG(ext, 12) : DREG(insn, 12);
++        if (ext & 0x8000) {
++            rx = AREG(ext, 12);
++        } else if (m68k_feature(s->env, M68K_FEATURE_CF_EMAC_RM)) {
++            rx = DREG(ext, 12);
++        } else {
++            rx = DREG(insn, 12);
++        }
+         ry = (ext & 8) ? AREG(ext, 0) : DREG(ext, 0);
+     } else {
+         loadval = addr = NULL_QREG;
+@@ -5483,7 +5505,7 @@ DISAS_INSN(mac)
+     if (s->env->macsr & MACSR_FI) {
+         gen_helper_macmulf(s->mactmp, tcg_env, rx, ry);
+     } else {
+-        if (s->env->macsr & MACSR_SU)
++        if (mac_signed(s))
+             gen_helper_macmuls(s->mactmp, tcg_env, rx, ry);
+         else
+             gen_helper_macmulu(s->mactmp, tcg_env, rx, ry);
+@@ -5492,7 +5514,12 @@ DISAS_INSN(mac)
+             tcg_gen_shli_i64(s->mactmp, s->mactmp, 1);
+             break;
+         case 3:
+-            tcg_gen_shri_i64(s->mactmp, s->mactmp, 1);
++            if (m68k_feature(s->env, M68K_FEATURE_CF_EMAC_RM) &&
++                mac_signed(s)) {
++                tcg_gen_sari_i64(s->mactmp, s->mactmp, 1);
++            } else {
++                tcg_gen_shri_i64(s->mactmp, s->mactmp, 1);
++            }
+             break;
+         }
+     }
+@@ -5516,14 +5543,16 @@ DISAS_INSN(mac)
+     }
+ #endif
+ 
+-    if (insn & 0x100)
++    /* The reference manual's EMAC takes MAC or MSAC from the extension word. */
++    if (m68k_feature(s->env, M68K_FEATURE_CF_EMAC_RM) ? (ext & 0x0100)
++                                                     : (insn & 0x100))
+         tcg_gen_sub_i64(MACREG(acc), MACREG(acc), s->mactmp);
+     else
+         tcg_gen_add_i64(MACREG(acc), MACREG(acc), s->mactmp);
+ 
+     if (s->env->macsr & MACSR_FI)
+         gen_helper_macsatf(tcg_env, tcg_constant_i32(acc));
+-    else if (s->env->macsr & MACSR_SU)
++    else if (mac_signed(s))
+         gen_helper_macsats(tcg_env, tcg_constant_i32(acc));
+     else
+         gen_helper_macsatu(tcg_env, tcg_constant_i32(acc));
+@@ -5555,7 +5584,7 @@ DISAS_INSN(mac)
+             tcg_gen_add_i64(MACREG(acc), MACREG(acc), s->mactmp);
+         if (s->env->macsr & MACSR_FI)
+             gen_helper_macsatf(tcg_env, tcg_constant_i32(acc));
+-        else if (s->env->macsr & MACSR_SU)
++        else if (mac_signed(s))
+             gen_helper_macsats(tcg_env, tcg_constant_i32(acc));
+         else
+             gen_helper_macsatu(tcg_env, tcg_constant_i32(acc));
+@@ -5598,8 +5627,17 @@ DISAS_INSN(from_mac)
+         gen_helper_get_macf(rx, tcg_env, acc);
+     } else if ((s->env->macsr & MACSR_OMC) == 0) {
+         tcg_gen_extrl_i64_i32(rx, acc);
+-    } else if (s->env->macsr & MACSR_SU) {
+-        gen_helper_get_macs(rx, acc);
++    } else if (mac_signed(s)) {
++        if (m68k_feature(s->env, M68K_FEATURE_CF_EMAC_RM)) {
++            /* Saturate to the signed 32-bit range. */
++            TCGv_i64 t = tcg_temp_new_i64();
++
++            tcg_gen_smax_i64(t, acc, tcg_constant_i64(INT32_MIN));
++            tcg_gen_smin_i64(t, t, tcg_constant_i64(INT32_MAX));
++            tcg_gen_extrl_i64_i32(rx, t);
++        } else {
++            gen_helper_get_macs(rx, acc);
++        }
+     } else {
+         gen_helper_get_macu(rx, acc);
+     }
+@@ -5669,7 +5707,7 @@ DISAS_INSN(to_mac)
+     if (s->env->macsr & MACSR_FI) {
+         tcg_gen_ext_i32_i64(acc, val);
+         tcg_gen_shli_i64(acc, acc, 8);
+-    } else if (s->env->macsr & MACSR_SU) {
++    } else if (mac_signed(s)) {
+         tcg_gen_ext_i32_i64(acc, val);
+     } else {
+         tcg_gen_extu_i32_i64(acc, val);
+@@ -5702,7 +5740,7 @@ DISAS_INSN(to_mext)
+     acc = tcg_constant_i32((insn & 0x400) ? 2 : 0);
+     if (s->env->macsr & MACSR_FI)
+         gen_helper_set_mac_extf(tcg_env, val, acc);
+-    else if (s->env->macsr & MACSR_SU)
++    else if (mac_signed(s))
+         gen_helper_set_mac_exts(tcg_env, val, acc);
+     else
+         gen_helper_set_mac_extu(tcg_env, val, acc);

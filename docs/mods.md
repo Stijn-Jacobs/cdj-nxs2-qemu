@@ -1,25 +1,41 @@
 # Mods
 
+[Front page](../README.md) › [Documentation](README.md) › Mods
+
 Optional changes to the firmware, each with a folder of its own under `mods/`
 (see [adding a mod](#adding-a-mod)). Two small display fixes are on by default;
 the mods below are off until you switch them on. Setup and start offer a player
 only the mods made for it, and name in one line the ones that are not: a mod
 switched on for another player (in `cdj.conf` or the environment) is left off.
 
+The commands that put a mod into a firmware update, on a player or into your own
+mod's folder are in [`modtools/`](#the-tools).
+
 **CDJ-2000NXS2**
 
 | mod | what it does |
 |---|---|
+| [`high_fps`](../mods/high_fps/README.md) | Draws the zoomed waveform about twice as often (on by default). |
+| [`live_clock`](../mods/live_clock/README.md) | Repaints the clock on every frame instead of about three times a second (on by default). |
 | [`three_band`](../mods/three_band/README.md) | Three-band waveforms (low blue, mid amber, high white), CDJ-3000 style, from the track's own 3-band data. |
 | [`phrase`](../mods/phrase/README.md) | A coloured phrase band under the overview, CDJ-3000 style, from the track's phrase analysis. |
+| [`phrase_grid`](../mods/phrase_grid/README.md) | A mark every 32 beats of the beat grid, on the zoomed waveform and under the overview, also for tracks without phrase analysis. |
+| [`bpm_decimals`](../mods/bpm_decimals/README.md) | The BPM with two decimals (126.05 where the player shows 126.1), up to 199.99 BPM. |
 | [`osc`](../mods/osc/README.md) | Beats, state and transport events as OSC messages, for lighting desks and scripts. |
 | [`usb_midi`](../mods/usb_midi/README.md) | MIDI clock and Start/Stop over the rear USB-B port, so a DAW or drum machine follows the deck. |
 | [`ableton_link`](../mods/ableton_link/README.md) | Joins Ableton Link, so Live or any Link app follows the deck's tempo and beat. |
 | [`tcnet`](../mods/tcnet/README.md) | A TCNet Master node, so ShowKontrol, Resolume and other TCNet receivers follow the deck. |
 | [`gate_cue`](../mods/gate_cue/README.md) | Gate Cue, CDJ-3000 style: from pause, a hot cue pad plays only while held and letting go returns to the cue. |
-| [`beat_jump_long`](../mods/beat_jump_long/README.md) | Long beat jumps, CDJ-3000 style: the 2 and 4 beat jump keys jump 32 and 64 beats. |
+| [`smart_cue`](../mods/smart_cue/README.md) | Smart Cue, CDJ-3000X style: a hot cue that is called or set also becomes the cue point, so CUE returns to it. |
+| [`beat_jump_long`](../mods/beat_jump_long/README.md) | Long beat jumps, CDJ-3000 style: the 2 and 4 beat jump keys jump 32 and 64 beats. Where the player cannot jump that far, they jump 2 and 4 beats as always: on a track without a beat grid, below 80 BPM, near the start or end of a track, or when too little of it is loaded; 64 beats forward seldom work for that reason ([more](../mods/beat_jump_long/README.md)). |
 | [`key_shift`](../mods/key_shift/README.md) | Key shift, CDJ-3000 style: hold MASTER TEMPO and press pad A or B to move the key a semitone down or up, pad C to reset, while the tempo stays put. |
 | [`serato`](../mods/serato/README.md) | Experimental. Serato DJ Pro sees the deck as a CDJ-3000X and shows its browse list, detail waveform, beat boxes and key on it. |
+
+**CDJ-2000NXS**
+
+| mod | what it does |
+|---|---|
+| [`beat_jump`](../mods/beat_jump/README.md) | Beat jump on the player that never had it: hold QUANTIZE and press CUE/LOOP CALL, SEARCH, TRACK SEARCH or LOOP IN/OUT to jump 4, 8, 16 or 32 beats back or forward, on the beat and without a gap. |
 
 **XDJ-700**
 
@@ -32,8 +48,8 @@ switched on for another player (in `cdj.conf` or the environment) is left off.
 
 | mod | what it does |
 |---|---|
-| [`tempo_wide`](../mods/tempo_wide/cdj850/patch.py) | WIDE tempo on USB: TEMPO cycles ±6 % → ±10 % → ±16 % → WIDE (±100 %) → ±6 %, and enables overflow-safe WIDE pitch scaling on USB. |
-| [`dsp_probe`](../mods/dsp_probe/cdj850/patch.py) | DSP56371 segment probe: routes a main-loop NOP slot in the audio DSP program through an unused vector subroutine (`P:$0080`). |
+| [`tempo_wide`](../mods/tempo_wide/README.md) | WIDE tempo on USB: TEMPO cycles ±6 % → ±10 % → ±16 % → WIDE (±100 %) → ±6 %, and enables overflow-safe WIDE pitch scaling on USB. |
+| [`dsp_probe`](../mods/dsp_probe/README.md) | DSP56371 segment probe: routes a main-loop NOP slot in the audio DSP program through an unused vector subroutine (`P:$0080`). |
 
 **XDJ-AZ, CDJ-1500X, OPUS-QUAD, CDJ-3000X**
 
@@ -41,15 +57,26 @@ switched on for another player (in `cdj.conf` or the environment) is left off.
 |---|---|
 | [`high_fps`](../mods/high_fps/README.md) | Lets the player repaint up to about 60 times a second: on every refresh of its panel instead of every second one, on the CDJ-3000X every 16 ms instead of 21 (on by default). |
 
-**Every other player** (XDJ-XZ, XDJ-RX3, XDJ-RR, XDJ-RX2,
-XDJ-1000MK2, XDJ-1000, CDJ-900NXS, CDJ-2000NXS, CDJ-350, CDJ-900, CDJ-2000)
-has no mod yet. The firmware patches above are code written for one player's
+**Every other player** has no mod yet. The firmware patches above are code written for one player's
 firmware and verified against it; another player needs
 its own. A mod runs only on the players its `mod.conf` lists in `MOD_MODELS`.
 
 Each mod has a page of its own: its knobs and what it patches. `osc` needs a relay on the emulator
 (`python3 scripts/net/osc_relay.py`, see its page); `ableton_link` is reached
 through [a TAP adapter](pro-dj-link.md#rekordbox-ableton).
+
+<a id="the-tools"></a>
+
+**The tools** are in `modtools/`, apart from the mods, which are all that is in
+`mods/`. Earlier releases had these commands as `mods/<name>.py`.
+
+| command | what it does |
+|---|---|
+| `modtools/patch_update.py` | writes mods into a real firmware update ([below](#patching-a-real-firmware-update)) |
+| `modtools/validate.py` | checks a patched update before you flash it |
+| `modtools/install_mod.py` | puts a mod on a player, in its memory or as an update |
+| `modtools/patch_main.py`, `modtools/patch_gui.py` | patch the unpacked MAIN or display image, as the launcher does at start |
+| `modtools/assemble.py` | assembles a mod's routines ([adding a mod](#adding-a-mod)) |
 
 <a id="usb-midi-host"></a>
 
@@ -78,18 +105,91 @@ or override any of them for one run with the environment, e.g.
 [SERVICE MODE](using-the-deck.md#service-mode) is a separate boot option, not a mod: it changes
 what the deck boots into, not how it behaves once it is up.
 
+## Two ways to put a mod on a real player
+
+`modtools/install_mod.py` puts a mod on a player and lets you pick how:
+
+| | what it does | how to undo it |
+|---|---|---|
+| **memory** | writes the mod into the running player over a USB cable | switch the player off |
+| **update** | writes the mod into a firmware update (`.UPD`) that you flash | flash the official update |
+
+Memory is the default for a mod that can go in that way; nothing is flashed,
+so try a mod like this first. You do it again after every power-on. Update is
+for a mod you want to keep, and the only way for most mods today:
+
+| CDJ-2000NXS2 mod | memory | why not |
+|---|---|---|
+| `beat_jump_long`, `gate_cue`, `smart_cue` | yes | |
+| `osc`, `ableton_link`, `tcnet`, `usb_midi` | not yet | all in MAIN, but not checked for going in while the player runs |
+| `three_band`, `phrase`, `phrase_grid`, `bpm_decimals`, `serato` | no | they also change the display board, which the USB port does not reach |
+| `key_shift` | no | it changes the audio DSP's program, which is loaded once at start-up |
+
+On the XDJ-700 neither mod can go in this way: `track_filter` hooks code that
+runs once at start-up, and `key_shift` is in the DSP program. The CDJ-850 and
+CDJ-350 have no command that writes memory. The other SH-4 players have the
+same USB commands as the CDJ-2000NXS2. Of those only the CDJ-2000NXS has a mod,
+and `beat_jump` changes its DSP program too, so it goes in by update only.
+
+**THE MEMORY WAY HAS NOT BEEN TRIED ON A REAL PLAYER BY THIS PROJECT**, only
+on the emulated one, over its USB port. If you have a CDJ-2000NXS2 on firmware
+1.87 and want to be the first, go in this order and stop at the first message
+you do not expect. Use a player you can spare, with nothing playing to an
+audience, no rekordbox, Serato or other DJ program running, and only this one
+player on USB:
+
+```sh
+python -m pip install hidapi
+# 1. only looks, writes nothing
+python modtools/install_mod.py --install memory --firmware C2KNXS2.UPD --check beat_jump_long
+# 2. runs the helper routine with nothing to change, and takes it out again
+python modtools/install_mod.py --install memory --firmware C2KNXS2.UPD --self-test beat_jump_long
+# 3. with a track loaded and paused: the mod that only changes a table
+python modtools/install_mod.py --install memory --firmware C2KNXS2.UPD beat_jump_long
+# 4. out again, without switching the player off
+python modtools/install_mod.py --install memory --firmware C2KNXS2.UPD --remove beat_jump_long
+# 5. the mod that adds code
+python modtools/install_mod.py --install memory --firmware C2KNXS2.UPD gate_cue
+```
+
+Then switch the player off and on, and run step 1 again: it has to say that
+the code is as in the firmware file. Tell us what each step printed. If the
+player hangs, switch it off; nothing of this is kept.
+
+`C2KNXS2.UPD` is the update the player runs. The player is on the cable that
+goes from its rear USB-B port to the computer. On Linux, reading a HID device
+as a normal user needs a udev rule for vendor `2b73`.
+
+What keeps it safe: the tool asks the player for its version and reads every
+byte it is about to change, and stops when one is not what the firmware file
+says. It can send five commands, none of which touches the flash, and writes
+only inside the part of RAM the firmware runs from. The mod's routines go into
+unused room and are read back before anything calls them; then a small helper
+on the player (`modtools/memory/main_livepatch.s`) changes all the code in one go with
+interrupts off, and only while no task of the player is in the middle of it.
+
+The emulated player takes a mod the same way: start it with
+`CDJ_USBF_HOST=27020` and give `install_mod.py` `--emulator 27020`.
+
+`python modtools/install_mod.py --list` shows which way each mod can go.
+
+The USB commands were first described by
+[Thomas Geraghty](https://github.com/Thomas-Geraghty/pioneer-dj-usb-shell), and
+[xdj-mod-studio](https://github.com/inter55/xdj-mod-studio) puts mods into an
+XDJ-700's memory with them. Both were read, no code was taken over.
+
 ## Patching a real firmware update
 
-`three_band`, `phrase`, `osc`, `usb_midi`, `ableton_link`, `tcnet`,
-`gate_cue`, `beat_jump_long` and `track_filter` are firmware code patches, not emulator knobs: the launcher applies the display ones to a copy of
-the display image at boot (`mods/patch_gui.py`) and the MAIN ones to a copy of
-the MAIN image (`mods/patch_main.py`), the same code a real update would carry.
-`mods/patch_update.py` makes the same patches to a real Pioneer `.UPD` file, so
+`three_band`, `phrase`, `phrase_grid`, `bpm_decimals`, `osc`, `usb_midi`, `ableton_link`, `tcnet`,
+`gate_cue`, `smart_cue`, `beat_jump_long` and `track_filter` are firmware code patches, not emulator knobs: the launcher applies the display ones to a copy of
+the display image at boot (`modtools/patch_gui.py`) and the MAIN ones to a copy of
+the MAIN image (`modtools/patch_main.py`), the same code a real update would carry.
+`modtools/patch_update.py` makes the same patches to a real Pioneer `.UPD` file, so
 they end up on an actual player instead of a copy this emulator throws away on
 exit; each mod's page gives its command, for example:
 
 ```sh
-python mods/patch_update.py C2KNXS2.UPD C2KNXS2-link.UPD ableton_link
+python modtools/patch_update.py C2KNXS2.UPD C2KNXS2-link.UPD ableton_link
 ```
 
 An update whose container is a flat flash image (the CDJ-850 and CDJ-350) is
@@ -109,12 +209,12 @@ erased run worth the name gets its room from a cave instead (see
 
 Only a mod that is an actual firmware code patch is offered this way. An
 emulator-only knob such as `high_fps` or `live_clock` has nothing to write into
-a real update, and does not appear. `python mods/patch_update.py --list` shows
+a real update, and does not appear. `python modtools/patch_update.py --list` shows
 what is available (`--model xdj700 --list` for another player) and which firmware version it was verified against; a
 mismatched version is refused unless you pass `--force-version`.
 
 **Combining mods.** Name as many as you like in one command, e.g.
-`python mods/patch_update.py C2KNXS2.UPD out.UPD three_band osc ableton_link`.
+`python modtools/patch_update.py C2KNXS2.UPD out.UPD three_band osc ableton_link`.
 Each name brings every patch its `mod.conf` switches on. All routines
 of one image are placed in a single pass into one free area, so they cannot
 overlap, and mods that hook the same spot in the firmware share it: the spot
@@ -130,8 +230,8 @@ trip through service mode's recovery path, or worse.
 before you flash it, ours or not:
 
 ```sh
-python mods/validate.py downloaded.UPD
-python mods/validate.py --stock official/XDJ700.UPD downloaded.UPD   # name the official file yourself
+python modtools/validate.py downloaded.UPD
+python modtools/validate.py --stock official/XDJ700.UPD downloaded.UPD   # name the official file yourself
 ```
 
 The player and version are read from the file's own section labels (for the
@@ -192,7 +292,7 @@ mods/track_filter/
   xdj700/
     patch.py                where each routine hooks the firmware and what it imports
     main_trackfilter.s      a MAIN routine (gui_<name>.s for the display)
-    main_trackfilter.bin    the same, assembled (patch_main.py --assemble)
+    main_trackfilter.bin    the same, assembled (assemble.py)
 ```
 
 The tools find mods by these folders: setup reads every `mod.conf`, and
@@ -207,7 +307,17 @@ a hook site two mods sit on (both are then called from one stub at that site),
 and an address more than one mod imports (`malloc`, `free`, the tick word, the
 UDP send wrapper, ...). Words a mod's routines hand each other at the end of
 the free space (`FreeEnd`) belong to that mod; no two mods may take the same
-bytes, which the tests check. An emulator-only knob (`high_fps`) has just its
+bytes, which the tests check.
+
+`MOD_MEMORY` in `mod.conf` names the players whose running firmware can take
+the mod over USB (`install_mod.py`). Leave it out unless all of the mod is in
+MAIN and nothing in it counts on start-up: a hook has to sit on code that runs
+again and again, a table must be read at every use, and a routine must work
+from whatever its `FreeEnd` words were left at. `check.json` then lists the
+steps of that check as `"memory"` (without the mod, `{"memory": "install"}`,
+with it, `{"memory": "remove"}`, without it) and `"restarted"`; a step with
+`"never": true` passes when its conditions are not met.
+`release_check.sh --mod <mod> --install memory` runs them. An emulator-only knob (`high_fps`) has just its
 `mod.conf` and page.
 
 <a id="linux-player"></a>
@@ -269,6 +379,133 @@ The version column is the firmware a player's mods were verified against;
 `patch_update.py` refuses another one without `--force-version`. Each player's
 shared firmware addresses and image profile are in `players/<player>/firmware.py`.
 
+<a id="mod-template"></a>
+
+### Starting from the template
+
+[`docs/mod-template/`](mod-template/README.md) is a CDJ-2000NXS2 mod that
+does nothing yet: a `mod.conf`, a page, and a `cdj2000nxs2/` folder with a
+`patch.py` that hooks one MAIN routine, `main_example.s`, on the status send
+several mods already share, and its assembled `.bin`. Copy it to
+`mods/<your_mod>/` and follow the steps at the top of its page. It sits under
+`docs/` rather than `mods/` because every tool finds mods by globbing
+`mods/*/mod.conf` and `mods/*/<player>/patch.py`: there it would be offered at
+setup, patched in, exported to the browser page and tested as a real mod.
+
+### Checking a mod on every push
+
+`.github/workflows/mod-check.yml` runs the release check with a mod switched
+on for each mod a push added or edited (a change to the shared patch tools
+checks them all, a README alone none), on the players whose update is public.
+Without a `check.json` in the mod's folder a mod is checked on every player of
+its `MOD_MODELS`: the player has to start, load a track, move its playhead and
+play with sound with the mod on, and the patcher must not report a site it
+did not find. To check what the mod does, list its steps:
+
+```json
+{
+ "players": {
+  "cdj2000nxs2": {
+   "steps": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "cue"},
+    {"name": "pad A held, then let go", "press": "hot_cue_a", "hold_s": 3, "expect": ["returns:cue"]}
+   ]
+  }
+ }
+}
+```
+
+`players` is a list of player ids for a boot-only check, or an object of
+their entries (`steps`, `regions` and any of the player's own `check.json`
+keys); the steps are the ones in `players/<id>/check.json` and replace the
+player's own. `"ci": false` leaves the mod out of the hosted check. Locally,
+`bash scripts/dev/test/release_check.sh --mod gate_cue --only cdj2000nxs2`.
+
+<a id="caches"></a>
+
+### What the emulator does not show: the caches
+
+The emulated CPU reads and writes memory directly; the real one has an
+instruction and an operand cache. Code that is changed without a write-back
+(`ocbp`) and an invalidation (`icbi`) works in the emulator and can crash the
+player. `--cache` runs MAIN beside a model of those caches and reports each
+place where the real chip could have read other bytes:
+
+```sh
+bash scripts/cache/build_plugin.sh                 # once: a C compiler, pkg-config, GLib
+bash scripts/dev/test/release_check.sh --only cdj2000nxs2 --mod gate_cue --install memory --cache
+```
+
+The run is several times slower than real time. The report is
+`<run>-cache.txt` in the results folder. The model covers the CDJ-2000NXS2's
+MAIN CPU, not the display board.
+
+<a id="before-you-flash"></a>
+
+### Before you flash
+
+A mod goes onto a real deck as a patched `.UPD`, and a broken one can leave
+the deck needing service mode's recovery. Two kinds of check come first.
+
+**Static, no firmware run.** These need no emulator and run anywhere:
+
+```sh
+python3 modtools/assemble.py main                  # .s -> .bin (gui for a display routine, dsp for a DSP one)
+python3 modtools/assemble.py --check main gui      # every .bin is its .s assembled (also a CI job, with dsp)
+python3 -m pytest tests/mods tests/launcher/test_launcher_mods.py tests/web
+python3 modtools/patch_update.py C2KNXS2.UPD out.UPD <your_mod>
+python3 modtools/validate.py out.UPD
+```
+
+`patch_update.py` runs the validator on what it is about to write and writes
+nothing when that fails; `validate.py` on its own checks any `.UPD`, yours
+or someone else's ([Checking an update someone else
+modded](#patching-a-real-firmware-update) has what it checks and its exit
+codes). It also says whether the patched bytes are the ones our patcher
+writes, which is what ties the file to the dynamic check below.
+
+**Dynamic: does the deck still boot, load and play.** The validator never
+boots anything. `scripts/run/mod_gate.sh` does, on the emulator:
+
+```sh
+bash scripts/run/mod_gate.sh <your_mod> stick.img        # or a folder of tracks
+bash scripts/run/mod_gate.sh <your_mod> stick.img --runs 3 --out gate-out
+```
+
+It runs `scripts/run/probe.sh` for two arms of `--runs` runs each (two by
+default, never fewer): first with every knob of the mod at its `MOD_OFF`
+value, the control, then at its `MOD_ON` value, with every other mod the same
+in both. Each run boots the player headless on a copy of the stick, loads the
+first track and plays it. The gate passes (exit 0) only when, in both arms,
+every run loaded the track and played it, judged by the minimap playhead
+moving (`score_playhead.py`), and the runs of each arm agree. Runs that
+disagree fail the gate with "run it again", not with a verdict on the mod.
+For a firmware patch the on arm's logs must also show the patcher doing
+something the off arm's do not, and no `not applied` line the off arm lacks:
+a patch left out would turn the on arm into a second control. Whether a
+waveform is drawn and whether REMAIN counts down are in each arm's report
+but decide nothing; REMAIN can change on screen without the deck playing.
+`<out>/gate.json` has the verdict and its reasons, and `<out>/off/` and
+`<out>/on/` each arm's `report.json` and run logs. Every run is a full boot
+of the player, one at a time, so the default four take a while.
+
+The gate boots the launcher's own patch of the installed image (the same
+patch code `patch_update.py` writes into a `.UPD`), not the `.UPD` itself;
+`validate.py`'s comparison with our patcher's bytes covers that gap. It can
+only boot the CDJ-2000NXS2 for now, and refuses a mod whose `MOD_MODELS`
+does not list it. For another player, `mod_check.py` (under [Then run
+it](#patching-a-real-firmware-update)) compares a modified MAIN with stock
+picture by picture.
+
+**Where it can run.** The dynamic gate needs the player's firmware, which this
+project does not ship and must not fetch: setup installs it from your own
+copy. So it cannot run on GitHub-hosted runners. Run it on your own machine,
+or as a job on a self-hosted runner that has the firmware installed; the
+hosted `tests` workflow runs only the static checks and the unit tests, which
+need no firmware. Passing both is not the same as working on a real deck: the
+emulator is not the hardware, and nobody has yet flashed a patched update
+into an actual player.
+
 ### Finding room for a routine
 
 Every MAIN image is an `ImageProfile` in its player file. Where the image has
@@ -313,14 +550,14 @@ block, and the CDJ-850's four DSP56371 segments uploaded over SHI
 (`DspShiProfile`, found by the first words of the blob). On the CDJ-850,
 segments 1 to 3 are stage loaders that re-enter the DSP's bootstrap ROM and
 segment 4 is the application, with the zeroed words `P:$0080` to `P:$00FE`
-free for mod code (`code=((0x0080, 'name'),)`). `dsppatch.verify_shi_boot()`
+free for mod code (`code=((0x0080, 'name'),)`). `dspfind.verify_shi_boot()`
 checks after patching that segments 1 to 3 still end in `JMP $FF0000`, that
 segment 4's reset vector is non-zero and that no stock instruction refers to
 the claimed space.
 
 ### Boot-critical code
 
-`mods/bootcrit.py` walks the call graph from the hardware vectors and from
+`modtools/bootcrit.py` walks the call graph from the hardware vectors and from
 the tasks that boot the deck, run the update mode, talk to the panel and
 display and mount the USB stick, and `validate.py` fails any patch that lands
 in what it reaches. A player's tasks are found by name in its task table; a
@@ -329,11 +566,11 @@ player without a task of a given name simply lacks that root.
 ### Commands
 
 ```sh
-python3 mods/patch_update.py --model cdj850 --list        # mods of one player
-python3 mods/patch_main.py --assemble                     # .s -> .bin after editing a routine
-python3 mods/patch_update.py --model cdj850 C850MAIN.UPD C850MAIN_MOD.UPD tempo_wide dsp_probe
-python3 mods/validate.py --model cdj850 --stock C850MAIN.UPD C850MAIN_MOD.UPD
-python3 mods/patch_main.py --model cdj850 --flash extract/cdj850/flash_cdj850.bin flash_mod.bin tempowide
+python3 modtools/patch_update.py --model cdj850 --list        # mods of one player
+python3 modtools/assemble.py main                             # .s -> .bin after editing a routine
+python3 modtools/patch_update.py --model cdj850 C850MAIN.UPD C850MAIN_MOD.UPD tempo_wide dsp_probe
+python3 modtools/validate.py --model cdj850 --stock C850MAIN.UPD C850MAIN_MOD.UPD
+python3 modtools/patch_main.py --model cdj850 --flash extract/cdj850/flash_cdj850.bin flash_mod.bin tempowide
 ```
 
 The last line patches an installed flash image for the emulator to boot

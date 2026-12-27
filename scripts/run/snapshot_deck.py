@@ -112,6 +112,28 @@ def wait_settled(mon, idle_s, screen_path):
         time.sleep(SETTLE_POLL_S)
 
 
+def wait_ready(mon, model_id, idle_s, screen_path):
+    """Waits until the deck's screen shows it up and taking keys (the
+    "ready" box of players/<model_id>/screen.json), so the point is saved at
+    that moment and not after a fixed idle. False once the screen has stayed
+    the same for as long as the probe allows a deck that is not coming up
+    (probe.READY_STILL idles), or has not come up in READY_LIMIT idles."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+    from launcher import probe
+    start = last_change = time.time()
+    seen = None
+    while time.time() < start + idle_s * probe.READY_LIMIT:
+        look = screendump(mon, screen_path)
+        if look and probe.deck_ready(screen_path, model_id):
+            return True
+        if look != seen:
+            seen, last_change = look, time.time()
+        elif time.time() - last_change > idle_s * probe.READY_STILL:
+            return False
+        time.sleep(SETTLE_POLL_S)
+    return False
+
+
 def save(main_mon, gui_mon, out_dir):
     """True once every board is saved; they are running again either way. A
     deck whose display runs inside MAIN has no gui_mon."""
@@ -186,7 +208,20 @@ def reach(point, mon, out_dir):
     if not cdj_monsock.wait_up(mon):
         print("snapshot: the deck's monitor never came up")
         return False
-    time.sleep(float(os.environ.get("MODEL_IDLE_S", "60")))
+    idle_s = float(os.environ.get("MODEL_IDLE_S", "60"))
+    ready = os.environ.get("MODEL_READY", "")
+    if ready:
+        os.makedirs(os.path.dirname(out_dir), exist_ok=True)
+        screen_path = os.path.join(os.path.dirname(out_dir), "screen.ppm")
+        try:
+            if not wait_ready(mon, ready, idle_s, screen_path):
+                print("snapshot: the deck's screen never showed it ready; nothing saved")
+                return False
+        finally:
+            if os.path.exists(screen_path):
+                os.unlink(screen_path)
+    else:
+        time.sleep(idle_s)
     root = os.path.dirname(out_dir)
     if point == "loaded":
         if not os.path.isfile(os.path.join(root, "idle", "main.vm")):

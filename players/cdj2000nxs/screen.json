@@ -1,0 +1,17 @@
+{
+  "size": [480, 255],
+  "wave": [30, 198, 446, 222],
+  "remain": [135, 158, 300, 185],
+  "marker": 15,
+  "fields": {
+    "bpm": [416, 149, 476, 172],
+    "detail": [40, 80, 440, 112],
+    "key": [418, 3, 476, 20],
+    "overview": [40, 195, 430, 222],
+    "title": [20, 3, 395, 20]
+  },
+  "ink": {"title": [[170, 170, 170], [255, 255, 255]]},
+  "loaded_view": true,
+  "ready": {"box": [0, 110, 40, 210], "min": 200},
+  "note": "480x255 screendumps: the overview strip under the readout, the marker starting at x=40, REMAIN as minutes, seconds and frames."
+}

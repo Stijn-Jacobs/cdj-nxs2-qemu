@@ -16,7 +16,7 @@ def scif1_replay_exe(tmp_path_factory):
     cc = os.environ.get("CC") or shutil.which("cc")
     if not cc:
         pytest.skip("no C compiler")
-    xc = Path(path("hw", "cdj", "boards", "cdj850", "xc"))
+    xc = Path(path("hw", "dj", "boards", "cdj850", "xc"))
     name = "scif1-replay.exe" if os.name == "nt" else "scif1-replay"
     exe = tmp_path_factory.mktemp("scif1-replay") / name
     result = subprocess.run(

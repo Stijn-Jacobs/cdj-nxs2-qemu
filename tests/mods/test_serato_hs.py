@@ -10,7 +10,7 @@ import struct
 import pytest
 
 import patch_main
-import sigpatch
+import sigfind
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_phrase import RET, STACK, Sh4 as BaseSh4
 
@@ -152,18 +152,18 @@ def real():
 
 @needs_main
 def test_every_firmware_address_the_routine_holds_is_found_by_its_own_instructions(real):
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, real)
+    img = sigfind.Image(nxs2.MAIN_PROFILE, real)
     for stock, anchor in mod().imports:
-        assert sigpatch.anchor_value(img, anchor) == stock
+        assert sigfind.anchor_value(img, anchor) == stock
 
 
 @needs_main
 def test_real_main_takes_the_hook_on_the_report_router_entry(real):
     out = patch_main.patch(real, ['x3000hs'])
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, real)
-    site = sigpatch.find_sig(img, mod())
+    img = sigfind.Image(nxs2.MAIN_PROFILE, real)
+    site = sigfind.find_sig(img, mod())
     assert img.addr_of(site) == 0x084F9504
-    cave = sigpatch.largest_erased_run(img)
+    cave = sigfind.largest_erased_run(img)
     changed = [i for i in range(len(real)) if real[i] != out[i]]
     assert all(site <= i < site + 12 or cave.start() <= i < cave.end() for i in changed)
     assert out.count(blob()) == 1

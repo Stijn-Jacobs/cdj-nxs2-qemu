@@ -1,0 +1,7 @@
+# The files the unit's Wi-Fi monitor (wlan-monitor.sh) leaves in /tmp once its
+# SDIO module is up: the destination code and the module's MAC address. The
+# player waits up to 10 s for each to be non-empty (stat and a 0.1 s sleep, 100
+# times) and the virtual machine has no module to write them, so start-player.sh
+# writes them before the player starts. One "<file> <content>" per line.
+/tmp/ccode      JP
+/tmp/mlan0Addr  02:00:00:00:00:01

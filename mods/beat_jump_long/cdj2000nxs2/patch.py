@@ -1,31 +1,39 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """beat_jump_long on the CDJ-2000NXS2's MAIN 1.87: the 2 and 4 beat jumps
-become 32 and 64 beat jumps.
+become 32 and 64 beat jumps where the player can make those.
 
-A beat jump key sets one of 14 slots per deck, idx = 2*log2(beats) + 1 for a
-forward jump and + 0 for a reverse one. The Player's beat jump pass 0x084414A0
-turns the newly pressed slot into the jump it posts through the table at
-0xA80EA3D4, one (beats, reverse) pair per slot. Rows 10..13 already hold 32
-and 64 beats, but the pass drops any slot above 9, and the touch row's routine
-that releases its keys clears slots 0..9 only; that routine is reached from the
-panel task, so it stays as it is. Rewriting the beat counts of rows 2..5
-instead leaves every key on its own slot.
-"""
-from sigpatch import DataPatch, Edit
+The Player's beat jump pass 0x084414A0 turns a beat jump key into the jump it
+posts through a table of beat counts. Writing 32 and 64 into that table is not
+enough: the player refuses a long jump without a beat grid, below 80 BPM, in a
+loop, near the track's start and with too little loaded, and the key then does
+nothing where stock firmware jumps 2 or 4 beats. So the table stays, the pass
+checks the 2 or 4 beats it holds, and a hook where the jump is posted makes it
+long when the firmware's own conditions for that hold."""
+from sigfind import Anchor
+from sigpatch import Mod
 
-# Rows 6..13 of the table: 8, 16, 32 and 64 beats, each back then forward.
-LONG_ROWS = bytes.fromhex('0800000001000000080000000000000010000000010000001000000000000000'
-                          '2000000001000000200000000000000040000000010000004000000000000000')
+# What the pass asks of more than 8 beats: a word of the loaded track that must
+# not be 1, and the tempo x 100.
+LONG_TEST = [0xDD28, 0x4D0B, 0x0009, 0x016A, 0x8801, 0xD519, 0x2159, 0x8D0C, 0x416A, 0xD424, 0x440B, 0x0009, 0xE71F]
+MEDIA = (0x084474A8, Anchor(sig=LONG_TEST, index=0, literal=True))
+TEMPO = (0x08429366, Anchor(sig=LONG_TEST, index=9, literal=True))
+
+# The beats a jump can make, as the pass calls it, and the play context that
+# function gives on.
+ROOM = (0x08429BB0, Anchor(sig=[0x312C, 0xD947, 0x1F13, 0x490B, 0x5411, 0x51F3], index=1, literal=True))
+CONTEXT = (0x099470CC, Anchor(sig=[0x2448, 0xD46B, 0x8902, 0xD26B, 0x422B, 0x0009, 0xD26A, 0x422B, 0x0009, 0xD36A, 0x6763],
+                              index=1, literal=True))
 
 MODS = {
-    'beatjumplong': DataPatch(
+    'beatjumplong': Mod(
         what='beat jumps of 2 and 4 beats lengthened to 32 and 64',
         target='main',
         fw_versions=('1.87',),
-        table=LONG_ROWS,
-        before=0x20,
-        reach=0x20,
-        edits=(Edit(bytes.fromhex('0200000001000000020000000000000004000000010000000400000000000000'),
-                    bytes.fromhex('2000000001000000200000000000000040000000010000004000000000000000')),),
+        # The loads of the arguments of the post, up to its call.
+        sig=[0x7FFC, 0xD972, 0x58F5, 0xDB73, 0x52F4, 0x54F2, 0x6792, 0x5681, 0x6582, 0xDD6D, 0x4B0B, 0x2F22, 0x0C6A],
+        start=2,
+        end=9,
+        imports=(CONTEXT, MEDIA, TEMPO, ROOM),
+        hook=True,
     ),
 }

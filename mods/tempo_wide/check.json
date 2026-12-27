@@ -1,0 +1,15 @@
+{
+ "players": {
+  "cdj850": {
+   "key_bits": {"tempo_range": "0x13:0x08"},
+   "regions": {"range": [1105, 222, 1210, 450]},
+   "steps": [
+    {"name": "playing", "mark": "range", "expect": ["moves"]},
+    {"name": "TEMPO RANGE once", "press": "tempo_range", "expect": ["changes:range"]},
+    {"name": "TEMPO RANGE twice", "press": "tempo_range", "expect": ["changes:range"]},
+    {"name": "TEMPO RANGE three times", "press": "tempo_range", "expect": ["changes:range"]},
+    {"name": "a fourth step comes back: there are four ranges", "press": "tempo_range", "expect": ["restores:range@range"]}
+   ]
+  }
+ }
+}

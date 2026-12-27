@@ -1,0 +1,11 @@
+{
+ "players": {
+  "cdj2000nxs2": {
+   "steps": [
+    {"name": "timing clocks while playing", "expect": ["sends:usb=0x0ff80000"]},
+    {"name": "pause sends Stop", "press": "play_pause", "expect": ["stops", "sends:usb=0x0ffc0000"]},
+    {"name": "play sends Continue", "press": "play_pause", "expect": ["moves", "sends:usb=0x0ffb0000"]}
+   ]
+  }
+ }
+}

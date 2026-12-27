@@ -5,6 +5,7 @@ window through launcher/deck.py while the NXS2 keeps its own path."""
 
 import io
 import os
+import socket
 import sys
 from types import SimpleNamespace
 
@@ -67,8 +68,10 @@ def test_fresh_setup_asks_and_enter_keeps_the_nxs2(tmp_path, monkeypatch, capsys
     s.choose_model()
     assert s.model.id == "cdj2000nxs2" and s.c["CDJ_MODEL"] == "cdj2000nxs2"
     out = capsys.readouterr()
-    assert all(m in out.out for m in model.list_models())
-    assert "which player?" in out.err
+    shown = {line.split()[-1] for line in out.out.replace("  (default)", "").splitlines() if line.strip()}
+    for m in map(model.load, model.list_models()):
+        assert (m.id in shown) == (not m.drawn_only and (m.listed or not m.is_mixer)), m.id
+    assert "which player or mixer?" in out.err
 
 
 def test_fresh_setup_takes_the_players_name(tmp_path, monkeypatch):
@@ -78,20 +81,17 @@ def test_fresh_setup_takes_the_players_name(tmp_path, monkeypatch):
     assert s.model.id == "cdj2000" and s.c["CDJ_MODEL"] == "cdj2000"
 
 
-def test_the_player_menu_groups_by_series_and_takes_a_number(tmp_path, monkeypatch, capsys):
-    known = model.list_models()
-    titles = {m: model.load(m).title for m in known}
-    groups = model.group_by_series(known, titles)
+def test_the_player_menu_groups_by_kind_and_takes_a_number(tmp_path, monkeypatch, capsys):
+    groups = model.group_by_kind([m for m in map(model.load, model.list_models()) if not m.is_mixer])
     order = [mid for _, ids in groups for mid in ids]
     _answer(monkeypatch, "3\n")
     s = _setup(tmp_path, answers=True)
     s.choose_model()
     assert s.model.id == order[2]
     out = capsys.readouterr().out
-    heads = [h for h, _ in groups]
-    assert heads[0] == "CDJ"  # the default player's series leads
-    assert set(("CDJ", "XDJ", "OPUS")) <= set(heads)
-    assert out.index("CDJ") < out.index("XDJ")
+    assert [h for h, _ in groups] == ["Players", "All-in-ones"]
+    assert order[0] == model.DEFAULT
+    assert out.index("Players") < out.index("xdj1000mk2") < out.index("All-in-ones") < out.index("xdjrx3")
 
 
 def test_model_option_skips_the_question(tmp_path, monkeypatch, capsys):
@@ -131,6 +131,14 @@ def test_reconfigure_saves_the_new_player_before_the_later_steps(tmp_path, monke
     assert saved["CDJ_MODEL"] == "xdj1000mk2" and saved["CDJ_DECKS"] == "1"
 
 
+def test_the_load_waits_for_the_mixer_mcu_only_when_it_runs(monkeypatch):
+    monkeypatch.delenv("CDJ_MIXER_DSP", raising=False)
+    plain = model.load("xdjxz").load_steps
+    monkeypatch.setenv("CDJ_MIXER_DSP", "1")
+    first, rest = model.load("xdjxz").load_steps.split("; ", 1)
+    assert first.startswith("colour ") and rest == plain
+
+
 def test_unknown_model_is_refused(tmp_path):
     s = _setup(tmp_path, model="nope")
     with pytest.raises(SystemExit):
@@ -148,7 +156,7 @@ def _install(lay, m, **changed):
 
 @pytest.fixture
 def tree(tmp_path, monkeypatch):
-    lay = SimpleNamespace(emu=EMU, root=str(tmp_path), extract=str(tmp_path / "extract"), logs=str(tmp_path / "logs"),
+    lay = SimpleNamespace(emu=EMU, root=str(tmp_path), extract=str(tmp_path / "extract"), logs=str(tmp_path / "logs"), tmp=str(tmp_path / "tmp"),
                           usb_image=str(tmp_path / "extract" / "usbmedia3.img"), jit_cache=str(tmp_path / "c14gen"),
                           packaged=False)
     monkeypatch.setattr(deck, "Layout", lambda: lay)
@@ -196,11 +204,11 @@ def test_deck_runs_another_main_image_with_the_knobs_of_that_image(tree, tmp_pat
     installed = os.path.join(tree.extract, "cdj900nxs", "main_unpacked.bin")
     # The installed image carries the C6747 program with its main loop 0x4CD0C
     # in; the other one carries none.
-    sys.path.insert(0, os.path.join(EMU, "mods"))
-    import sigpatch
+    sys.path.insert(0, os.path.join(EMU, "modtools"))
+    import sigfind
     from players.cdj900nxs import firmware as cdj900nxs
     loop = cdj900nxs.DSP_IDLE
-    program, loop_words = (sigpatch.word_signature(text)[0] for text in (loop.program, loop.sig))
+    program, loop_words = (sigfind.word_signature(text)[0] for text in (loop.program, loop.sig))
     with open(installed, "wb") as f:
         f.write(program.ljust(0x4CD0C - loop.off, b"\0") + loop_words)
     other = tmp_path / "under_test.bin"
@@ -277,8 +285,6 @@ def test_a_rig_player_with_its_own_dsp_program_has_its_own_module(model_id, tree
     assert not own.has_dsp_module
     _install(tree, own)
     _install(tree, model.load())
-    (tmp_path / "c14gen" / "g23n").mkdir()
-    (tmp_path / "c14gen" / "g23n" / "m.so").write_bytes(b"")
     assert rig.jit_module({}, own).replace("\\", "/").endswith("curated-%s/m.so" % model_id)
     assert rig.jit_module({}, model.load()).replace("\\", "/").endswith("c14gen/curated/m.so")
     assert rig.jit_module({"MODULE": "none"}, own) == ""
@@ -286,11 +292,22 @@ def test_a_rig_player_with_its_own_dsp_program_has_its_own_module(model_id, tree
     assert rig.jit_module({}, own) == ""
 
 
+def test_the_rig_loads_no_unstamped_module_in_place_of_a_refused_one(tree, tmp_path, monkeypatch):
+    monkeypatch.setattr(rig, "Layout", lambda: tree)
+    m = model.load()
+    _install(tree, m, generator="0")
+    (tmp_path / "c14gen" / "g23n").mkdir()
+    (tmp_path / "c14gen" / "g23n" / "m.so").write_bytes(b"")
+    assert rig.jit_module({}, m) == ""
+    assert rig.jit_module({"MODULE": "g23n"}, m).replace("\\", "/").endswith("c14gen/g23n/m.so")
+
+
 def _step_dsp(tmp_path, model_id, **opts):
     s = _setup(tmp_path, **opts)
     s.model = model.load(model_id)
     s.lay.jit_cache = str(tmp_path / "c14gen")
     s.lay.root = s.lay.extract = str(tmp_path)
+    s._module_lacks = lambda: []
     return s
 
 
@@ -300,6 +317,28 @@ def test_setup_keeps_a_module_that_fits_the_current_code(model_id, tmp_path, cap
     _install(s.lay, s.model)
     s.step_dsp()
     assert "built from this code" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("recipe, builds", [("0", True), ("1", False)])
+def test_setup_builds_a_mixer_module_of_an_older_recipe_again(tmp_path, monkeypatch, capsys, recipe, builds):
+    s = _step_dsp(tmp_path, "xdjaz")
+    image = dsp_module.mixer_image(s.lay, s.model)
+    os.makedirs(os.path.dirname(image))
+    with open(image, "wb") as f:
+        f.write(b"mixer program")
+    folder = os.path.join(s.lay.jit_cache, s.model.mixer_module_dir)
+    os.makedirs(folder)
+    with open(os.path.join(folder, "m.so"), "wb"):
+        pass
+    dsp_module.write(folder, dict(dsp_module.mixer_current(s.lay, s.model), recipe=recipe))
+    built = []
+    monkeypatch.delenv("CDJ_MIXER_DSP", raising=False)
+    monkeypatch.delenv("CDJ_BUILD_DSP", raising=False)
+    monkeypatch.setattr(s, "_build_module", lambda: built.append(1))
+    monkeypatch.setattr(s, "deck_ready", lambda: True)
+    monkeypatch.setattr(s.con, "ask_yn", lambda *a: True)
+    s.step_dsp()
+    assert bool(built) == builds and ("older recipe" in capsys.readouterr().out) == builds
 
 
 def test_every_rig_player_and_every_player_with_a_dsp_profile_builds_a_module():
@@ -356,6 +395,26 @@ def _deck_tree(tree, mid):
     return m
 
 
+def _unix_path(path):
+    """A path as the MSYS shell spells it: /b/... for B:/..., forward slashes,
+    no .exe."""
+    drive, rest = os.path.splitdrive(path)
+    path = (("/" + drive[0].lower()) if drive else "") + rest.replace("\\", "/")
+    return path[:-4] if path.endswith(".exe") else path
+
+
+def test_the_cdj400_is_one_coldfire_qemu_booting_its_flash_with_the_stick(tree):
+    m = _deck_tree(tree, "cdj400")
+    assert m.main_is_m68k
+    argv, env = deck.command(tree, m, {"QEMU_BUILD": "/b/qemu-build"})
+    assert _unix_path(argv[0]) == "/b/qemu-build-m68k/qemu-system-m68k" and argv[1:3] == ["-M", "cdj400"]
+    assert "-kernel" not in argv
+    assert any(a.startswith("if=pflash,") and a.endswith("flash_cdj400.bin,snapshot=on") for a in argv)
+    assert "usb-storage,drive=usbstk,port=1,id=stick" in argv
+    argv, _ = deck.command(tree, m, {"QEMU_M68K_BUILD": "/m"})
+    assert _unix_path(argv[0]) == "/m/qemu-system-m68k"
+
+
 def test_app_dry_run_for_the_cdj2000nxs_shows_the_display_on_vnc_and_the_app(tree, capsys):
     m = _deck_tree(tree, "cdj2000nxs")
     app_cmd = ["python", "app/virtual_deck.py", "--model", m.app_face, "--panel-port", "40124"]
@@ -368,7 +427,8 @@ def test_app_dry_run_for_the_cdj2000nxs_shows_the_display_on_vnc_and_the_app(tre
 
 
 def test_start_app_for_an_older_deck_passes_the_app_through(tmp_path, monkeypatch):
-    lay = SimpleNamespace(conf=str(tmp_path / "cdj.conf"), emu=EMU, root=str(tmp_path), packaged=False, logs=str(tmp_path))
+    lay = SimpleNamespace(conf=str(tmp_path / "cdj.conf"), emu=EMU, root=str(tmp_path), packaged=False, logs=str(tmp_path),
+                          extract=str(tmp_path / "extract"))
     (tmp_path / "cdj.conf").write_text("CDJ_NAME=show\n")
     monkeypatch.setattr(start, "Layout", lambda: lay)
     monkeypatch.setattr(start.setup, "gaps", lambda lay, player, env: {})
@@ -392,7 +452,7 @@ def test_start_app_for_an_older_deck_passes_the_app_through(tmp_path, monkeypatc
 def test_start_app_builds_the_older_decks_app_command(tmp_path, monkeypatch):
     lay = SimpleNamespace(emu=EMU, packaged=False, logs=str(tmp_path))
     m = model.load("cdj2000nxs")
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     monkeypatch.setattr(start, "_app_python", lambda lay, c: ["py"])
     monkeypatch.setattr(start.host, "pick_port_block", lambda want, n: want)
     monkeypatch.setattr(start.host, "pick_udp_port", lambda want: want)
@@ -406,6 +466,17 @@ def test_start_app_builds_the_older_decks_app_command(tmp_path, monkeypatch):
     assert app_cmd[app_cmd.index("--vnc-base") + 1] == "5920"
     assert app_cmd[app_cmd.index("--panel-port") + 1] == env["CDJ_PANEL_KEYSOCK"] == "40124"
     assert app_cmd[app_cmd.index("--state-port") + 1] == env["CDJ_PANEL_STATESOCK"] == "40024"
+
+
+def test_the_apps_screen_port_is_the_one_that_was_free(tmp_path, monkeypatch):
+    # Deck 1 is on the base + 1: a player already there moves the second start on.
+    monkeypatch.setattr(host, "windows_reserved_ranges", lambda proto: [])
+    lay, env = SimpleNamespace(tmp=str(tmp_path)), {}
+    with socket.create_server(("127.0.0.1", 0)) as held:
+        port = held.getsockname()[1]
+        env["CDJ_APP_VNC_BASE"] = str(port - 1)
+        start._vnc_screens(lay, env, "1")
+    assert int(env["CDJ_APP_VNC_BASE"]) + 1 > port
 
 
 def _rig_tree(tmp_path, monkeypatch, mid):
@@ -424,7 +495,7 @@ def _rig_tree(tmp_path, monkeypatch, mid):
                           extract=str(tmp_path / "extract"), usb_image=str(tmp_path / "extract" / "usbmedia3.img"),
                           tmp=str(tmp_path))
     monkeypatch.setattr(start, "Layout", lambda: lay)
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     monkeypatch.setattr(start, "_app_python", lambda lay, c: ["py"])
     monkeypatch.setattr(start.host, "pick_port_block", lambda want, n: want)
 
@@ -474,3 +545,76 @@ def test_web_lan_binds_the_lan_address_with_a_key_in_the_url(tmp_path, monkeypat
 def test_web_lan_refuses_an_address_that_is_not_private(tmp_path, monkeypatch):
     monkeypatch.setattr(start.host, "lan_address", lambda: "8.8.8.8")
     assert _start_web(tmp_path, monkeypatch, ["--web", "lan"]) == (1, None)
+
+
+@pytest.mark.parametrize("packaged", [False, True])
+@pytest.mark.parametrize("asked, builds", [("", True), ("1", True), ("0", False)])
+def test_setup_builds_the_dsp_module_unless_told_not_to(tmp_path, monkeypatch, packaged, asked, builds):
+    s = _step_dsp(tmp_path, "xdj1000")
+    s.lay.packaged, s.con.interactive, built = packaged, False, []
+    monkeypatch.setenv("CDJ_BUILD_DSP", asked)
+    monkeypatch.setattr(s, "deck_ready", lambda: True)
+    monkeypatch.setattr(s, "_build_module", lambda: built.append(1))
+    s.step_dsp()
+    assert built == ([1] if builds else [])
+
+
+def test_setup_says_how_long_the_module_takes_and_asks_with_yes(tmp_path, monkeypatch, capsys):
+    s = _step_dsp(tmp_path, "xdj1000")
+    s.con.interactive, asked = True, []
+    monkeypatch.delenv("CDJ_BUILD_DSP", raising=False)
+    monkeypatch.setattr(s, "deck_ready", lambda: True)
+    monkeypatch.setattr(s.con, "ask", lambda q, default="": asked.append((q, default)) or "n")
+    s.step_dsp()
+    out = capsys.readouterr().out
+    assert asked == [("build it now? (y/n)", "y")]
+    assert "minutes on this PC" in out and "setup.sh --model xdj1000" in out
+
+
+def test_the_build_time_setup_names_follows_the_jobs_asked_for(tmp_path, monkeypatch, capsys):
+    s = _step_dsp(tmp_path, "xdj1000")
+    monkeypatch.delenv("CDJ_BUILD_DSP", raising=False)
+    monkeypatch.setattr(host, "free_memory_mb", lambda: None)
+    monkeypatch.setattr(os, "cpu_count", lambda: 12)
+    monkeypatch.setattr(s, "deck_ready", lambda: True)
+    monkeypatch.setattr(s, "_module_lacks", lambda: [])
+    monkeypatch.setattr(s, "_build_module", lambda: None)
+    for jobs, minutes in (("", 15), ("3", 30)):
+        monkeypatch.setenv("JOBS", jobs)
+        s.step_dsp()
+        assert "takes about %d to " % minutes in capsys.readouterr().out
+
+
+def test_a_pc_that_cannot_build_the_module_is_told_in_one_line(tmp_path, monkeypatch, capsys):
+    s = _step_dsp(tmp_path, "xdj1000")
+    monkeypatch.delenv("CDJ_BUILD_DSP", raising=False)
+    monkeypatch.setattr(s, "deck_ready", lambda: True)
+    monkeypatch.setattr(s, "_module_lacks", lambda: ["needs gcc on PATH", "needs more memory"])
+    monkeypatch.setattr(s, "_build_module", lambda: pytest.fail("built"))
+    s.step_dsp()
+    lines = [line for line in capsys.readouterr().out.splitlines() if "cannot be built here" in line]
+    assert len(lines) == 1 and "needs gcc on PATH; needs more memory" in lines[0]
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_setup_goes_on_after_a_failed_or_stopped_build(tmp_path, monkeypatch, capsys, stopped):
+    s = _step_dsp(tmp_path, "xdj1000")
+    s.ts = "0"
+
+    def run_phase(*a, **kw):
+        if stopped:
+            raise KeyboardInterrupt
+        return False
+
+    monkeypatch.setattr(s.con, "run_phase", run_phase)
+    s._build_module()
+    assert "setup goes on without the module" in capsys.readouterr().out
+
+
+def test_the_module_build_needs_no_bash(tmp_path, monkeypatch):
+    s = _step_dsp(tmp_path, "xdj1000")
+    s.lay.packaged, s.ts, ran = True, "0", []
+    monkeypatch.setattr(host, "find_bash", lambda: pytest.fail("asked for bash"))
+    monkeypatch.setattr(s.con, "run_phase", lambda label, log, hint, cmd, **kw: ran.append((cmd, kw["env"]["CDJ_MODEL"])))
+    s._build_module()
+    assert ran == [([sys.executable, "-m", "launcher", "run", "dsp_build"], "xdj1000")]

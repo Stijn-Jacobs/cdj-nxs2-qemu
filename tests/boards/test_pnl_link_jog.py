@@ -4,7 +4,7 @@ fields: one count per pulse period of virtual time while the platter moves,
 500 * ms / P, whatever the key socket writes at the counter's own bytes.
 
 The reply builder and the key-line parser are cut out of
-hw/cdj/common/cdj_pnl_link.c and compiled with stubs, then fed key lines and
+hw/dj/common/cdj_pnl_link.c and compiled with stubs, then fed key lines and
 reply times. Skips when there is no C compiler."""
 import os
 import shutil
@@ -31,6 +31,7 @@ STUBS = r"""
 #define QEMU_CLOCK_VIRTUAL 0
 #define SCALE_MS 1000000
 #define CDJ_PNL_LINK_SIZE 0x1000
+#define CDJ_PNL_LINK_PINS 0x100
 typedef struct { int unused; } MemoryRegion;
 typedef struct { int unused; } Notifier;
 static int64_t clock_ns;
@@ -46,8 +47,9 @@ static const CdjPnlLinkJog jog = {
 static const CdjPnlLinkHooks with_jog = { .jog = &jog };
 
 /* "key <line>" is one key-socket datagram, "reply <ns>" builds the reply at
- * that virtual time and prints its payload, "load <version> <ns>" is the
- * post_load of a state saved at that time. */
+ * that virtual time and prints its payload, "pins" prints the port keys that
+ * were down at the last reply, "load <version> <ns>" is the post_load of a
+ * state saved at that time. */
 int main(int argc, char **argv)
 {
     static CdjPnlLinkState s;
@@ -70,6 +72,8 @@ int main(int argc, char **argv)
 
             clock_ns = strtoll(at, NULL, 0);
             cdj_pnl_link_post_load(&s, version);
+        } else if (!strcmp(line, "pins")) {
+            printf("%02x\n", cdj_pnl_link_pins());
         } else {
             clock_ns = strtoll(line + 6, NULL, 0);
             cdj_pnl_link_build_reply(&s);
@@ -94,9 +98,9 @@ def link(tmp_path_factory):
     cc = os.environ.get("CC") or shutil.which("gcc") or shutil.which("cc") or shutil.which("clang")
     if not cc:
         pytest.skip("no C compiler")
-    with open(path("hw", "cdj", "common", "cdj_pnl_link.h"), encoding="utf-8") as fh:
+    with open(path("hw", "dj", "common", "cdj_pnl_link.h"), encoding="utf-8") as fh:
         header = between(fh.read(), "typedef struct CdjPnlLinkState", "/*\n * Maps the panel")
-    with open(path("hw", "cdj", "common", "cdj_pnl_link.c"), encoding="utf-8") as fh:
+    with open(path("hw", "dj", "common", "cdj_pnl_link.c"), encoding="utf-8") as fh:
         src = fh.read()
     cut = (between(src, "typedef struct CdjPnlLinkPress", "void cdj_pnl_link_press")
            + between(src, "/* One live key line", "/* Live presses from the key socket")
@@ -216,3 +220,11 @@ def test_a_state_without_the_counter_goes_on_from_the_last_reply(link):
 def test_a_state_with_the_counter_keeps_its_fields(link):
     replies = link(["reply 0"] + turn(P) + ["reply 100000000", "load 3 100000000", "reply 101000000"])
     assert [counter(r) for r in replies[1:]] == [179, 181]
+
+
+def test_a_port_key_is_a_pin_and_stays_out_of_the_report(link):
+    ms = 1000000
+    rows = link(["key 0x100:1:0:hold", f"reply {10 * ms}", "pins", "key 0x100:1:0:rel", f"reply {70 * ms}", "pins",
+                 f"reply {80 * ms}", "pins", "key 0x100:1:0:lvl", f"reply {90 * ms}", "pins"], jog=False)
+    assert [r[0] for r in rows[1::2]] == [1, 1, 0, 0]       # at least 75 ms, three of MAIN's port reads
+    assert not any(any(r) for r in rows[0::2])

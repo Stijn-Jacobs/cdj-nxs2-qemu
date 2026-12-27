@@ -52,12 +52,13 @@ def test_a_module_built_from_something_else_is_not_loaded(lay, key):
     assert found.path == "" and key in " ".join(found.notice)
 
 
-def test_a_module_without_a_stamp_loads_with_a_notice(lay):
+def test_a_module_without_a_stamp_is_not_loaded(lay):
     m = model.load("xdj1000")
     folder = _install(lay, m)
     os.remove(os.path.join(folder, dsp_module.STAMP))
     found = dsp_module.check(lay, m)
-    assert found.path and "stamped" in " ".join(found.notice)
+    assert found.path == "" and "older generator" in " ".join(found.notice)
+    assert not dsp_module.upgrade_due(lay, m)
 
 
 def test_a_missing_module_says_how_to_build_it(lay):
@@ -71,7 +72,7 @@ def test_the_packaged_program_does_not_send_the_user_to_its_own_setup(lay):
     missing = dsp_module.check(lay, m)
     _install(lay, m, generator="0")
     for found in (missing, dsp_module.check(lay, m)):
-        assert "a source checkout's ./setup.sh --model xdj1000" in " ".join(found.notice)
+        assert "CDJ-Emulator setup --model xdj1000" in " ".join(found.notice)
 
 
 def test_start_up_leaves_a_stale_module_out(lay, capsys):
@@ -130,14 +131,6 @@ def test_a_module_of_an_older_revision_loads_silently_and_is_due_an_upgrade(lay)
     assert dsp_module.upgrade_due(lay, m)
 
 
-def test_a_module_without_a_stamp_is_due_an_upgrade(lay):
-    m = model.load("xdj1000")
-    folder = _install(lay, m)
-    os.remove(os.path.join(folder, dsp_module.STAMP))
-    assert dsp_module.check(lay, m).path
-    assert dsp_module.upgrade_due(lay, m)
-
-
 def test_no_upgrade_is_offered_for_a_module_that_is_not_loaded(lay):
     m = model.load("xdj1000")
     folder = _install(lay, m, generator="0")
@@ -160,10 +153,9 @@ def old_module(lay, monkeypatch):
     m = model.load("xdj1000")
     _without_revision(_install(lay, m))
     ran = []
+    # On macOS it asks sysctl, which would count as a program start-up ran.
+    monkeypatch.setattr(host, "free_memory_mb", lambda: 16000)
     monkeypatch.setattr(start.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or SimpleNamespace(returncode=0))
-    monkeypatch.setattr(start.host, "find_bash", lambda: "bash")
-    monkeypatch.setattr(start.host, "posix", lambda p: p)
-    lay.scripts = os.path.join(EMU, "scripts")
     return lay, m, ran
 
 
@@ -176,7 +168,7 @@ def test_start_up_builds_the_faster_module_on_yes(old_module, monkeypatch):
     lay, m, ran = old_module
     _ask(monkeypatch, "y")
     start._offer_faster_module(lay, m, {}, False)
-    assert len(ran) == 1 and ran[0][1].endswith("build_dsp_module.sh")
+    assert len(ran) == 1 and ran[0][-2:] == ["run", "dsp_build"]
 
 
 def test_start_up_remembers_a_no(old_module, monkeypatch):
@@ -194,3 +186,85 @@ def test_start_up_never_asks_without_a_terminal_or_a_module_to_replace(old_modul
     monkeypatch.setattr("builtins.input", lambda prompt="": pytest.fail("asked"))
     start._offer_faster_module(lay, m, env, dry)
     assert not ran and dsp_module.upgrade_due(lay, m)
+
+
+def _mixer(lay, player="xdjaz", **changed):
+    """An installed mixer module of an all-in-one player beside its mixer program."""
+    from launcher import mixer_dsp
+    m = model.load(player)
+    image = dsp_module.mixer_image(lay, m)
+    os.makedirs(os.path.dirname(image))
+    with open(image, "wb") as f:
+        f.write(b"mixer program")
+    folder = os.path.join(lay.jit_cache, m.mixer_module_dir)
+    os.makedirs(folder)
+    with open(os.path.join(folder, "m.so"), "wb"):
+        pass
+    dsp_module.write(folder, dict(dsp_module.mixer_current(lay, m), **changed))
+    return m, mixer_dsp
+
+
+def test_the_mixer_recipe_is_the_models_data():
+    m = model.load("xdjaz")
+    args = m.mixer_dsp_gen_args.split()
+    assert m.mixer_module_dir == "curated-xdjaz-mixer"
+    for option, value in (("--loops", "400"), ("--roots", "0"), ("--kernels", "0")):
+        assert args[args.index(option) + 1] == value
+    assert not model.load("xdj1000").mixer_dsp_gen_args
+
+
+def test_the_xz_mixer_has_the_az_recipe_and_its_own_module_folder():
+    xz, az = model.load("xdjxz"), model.load("xdjaz")
+    assert xz.mixer_module_dir == "curated-xdjxz-mixer"
+    assert xz.mixer_dsp_gen_args + " --loop-ends" == az.mixer_dsp_gen_args
+
+
+def test_the_mixer_stamp_names_the_mixer_program_not_main(lay):
+    m, _ = _mixer(lay)
+    stamp = dsp_module.mixer_current(lay, m)
+    assert stamp["firmware"] == dsp_module.firmware.sha256(dsp_module.mixer_image(lay, m))
+    assert stamp["model"] == "xdjaz"
+
+
+@pytest.mark.parametrize("player", ["xdjaz", "xdjxz"])
+def test_an_installed_mixer_module_is_found_and_runs_the_runner(lay, player):
+    m, mixer_dsp = _mixer(lay, player)
+    path = dsp_module.mixer_module(lay, m)
+    assert path.endswith("curated-%s-mixer%sm.so" % (player, os.sep))
+    assert mixer_dsp.runner_env(lay, m, {})["C66X_JIT"] == host.native(path)
+
+
+@pytest.mark.parametrize("key", ["generator", "abi", "firmware"])
+def test_a_mixer_module_of_another_build_is_not_loaded(lay, key):
+    m, mixer_dsp = _mixer(lay, **{key: "other"})
+    assert dsp_module.mixer_module(lay, m) == ""
+    assert "C66X_JIT" not in mixer_dsp.runner_env(lay, m, {})
+
+
+@pytest.mark.parametrize("player, stamped, outdated", [("xdjaz", None, True), ("xdjaz", "0", True), ("xdjaz", "1", False),
+                                                       ("xdjxz", None, False), ("opusquad", None, True)])
+def test_a_mixer_module_of_an_older_recipe_loads_and_is_built_again(lay, monkeypatch, capsys, player, stamped, outdated):
+    m, mixer_dsp = _mixer(lay, player)
+    folder = os.path.join(lay.jit_cache, m.mixer_module_dir)
+    stamp = {k: v for k, v in dsp_module.mixer_current(lay, m).items() if k != "recipe"}
+    dsp_module.write(folder, dict(stamp, recipe=stamped) if stamped else stamp)
+    monkeypatch.setattr(mixer_dsp, "runner_path", lambda env: "c6747run")
+    env = {}
+    mixer_dsp.settle(lay, m, env)
+    assert env["CDJ_MIXER_DSP"] == "1" and dsp_module.mixer_module(lay, m)
+    assert ("older recipe" in capsys.readouterr().out) == outdated
+    dsp_module.write(folder, dsp_module.mixer_current(lay, m))
+    mixer_dsp.settle(lay, m, {})
+    assert not capsys.readouterr().out
+
+
+def test_a_named_module_and_a_profile_run_override_the_installed_one(lay):
+    m, mixer_dsp = _mixer(lay)
+    assert mixer_dsp.runner_env(lay, m, {"C66X_JIT": "mine.so"})["C66X_JIT"] == "mine.so"
+    profiling = mixer_dsp.runner_env(lay, m, {"CDJ_MIXER_DSP_PROFILE": "prof", "C66X_JIT": "mine.so"})
+    assert "C66X_JIT" not in profiling and profiling["C66X_JIT_PROFILE"] == host.native("prof")
+
+
+def test_a_model_without_a_recipe_has_no_mixer_module(lay):
+    m = model.load("xdj1000")
+    assert dsp_module.mixer_image(lay, m) == "" and dsp_module.mixer_module(lay, m) == ""

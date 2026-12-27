@@ -10,7 +10,8 @@ AverageBpm can be left at 0 and baken fills them in from the decoded audio
 when it generates analysis itself. What it does not do is detect a beat grid
 from the audio -- a <TEMPO> child is copied straight onto the ANLZ beat-grid
 tag, so a BPM known up front belongs here. This reads a BPM tag when the file
-has one, and falls back to bpm_estimate.py's own estimator otherwise; a track
+has one, with bpm_estimate.py measuring the first beat, and has it measure
+the tempo as well otherwise; a track
 with neither loads with no beat grid rather than failing.
 
 Location must match baken's own decoder (a rekordbox "file://localhost" URL,
@@ -104,17 +105,14 @@ def read_tags(path):
 OCTAVE_TOLERANCE = 0.06   # how near 2x or 1/2 the estimate must sit to the tag
 
 
-def tag_octave(path, bpm, notes):
+def tag_octave(path, bpm, estimated, notes):
     """The tag's BPM, doubled or halved when the audio says it is an octave
     off. Taggers often write half time for fast tracks (103 for a 206 BPM
     hardstyle edit), and the deck would then show and grid it at half speed.
-    The tag stays the source of the value -- it is usually exact where the
-    estimate is only good to a BPM or two -- and the estimate only picks the
-    octave. Without ffmpeg/numpy, or with no clear beat, the tag is kept."""
-    if not bpm_estimate.available():
-        return bpm
-    estimated = bpm_estimate.estimate(path)
-    if not estimated:
+    The tag stays the source of the value, and the estimate only picks the
+    octave. Without numpy or a decoder, or with no clear beat or none that
+    settles the octave, the tag is kept."""
+    if not estimated or not estimated.octave:
         return bpm
     for factor in (2.0, 0.5):
         if abs(estimated[0] / (bpm * factor) - 1.0) <= OCTAVE_TOLERANCE:
@@ -124,20 +122,39 @@ def tag_octave(path, bpm, notes):
     return bpm
 
 
+def tag_rounding(bpm):
+    """How far from the true tempo rounding alone can put a tag: half of the
+    last decimal it gives, of which a grid holds two."""
+    return next((0.5 / 10 ** digits for digits in (0, 1) if round(bpm, digits) == bpm), 0.005)
+
+
+def tagged_tempo(path, tag, notes):
+    """(bpm, first_beat_seconds) for a track with a BPM tag: the tag, put in
+    the right octave, with what its rounding hides and the first beat measured
+    from the audio. Where that shows no steady beat at the tag's tempo, the
+    tag alone, from the start of the track."""
+    samples = bpm_estimate.decode(path)
+    if samples is None:
+        return tag, 0.0
+    bpm = tag_octave(path, tag, bpm_estimate.measure(samples), notes)
+    # A doubled tag has its rounding doubled with it.
+    return bpm_estimate.measure_tagged(samples, bpm, tag_rounding(tag) * bpm / tag) or (bpm, 0.0)
+
+
 def resolve_tempo(path, tags, notes):
     """(bpm, first_beat_seconds) for a track nothing is known about up front:
-    the BPM tag (octave-checked against the audio), else the estimate, else
+    the BPM tag (checked against the audio), else the estimate, else
     None -- no beat grid, with the reason added to notes."""
     if tags["bpm"] > 0:
-        return tag_octave(path, tags["bpm"], notes), 0.0
-    if bpm_estimate.available():
-        estimated = bpm_estimate.estimate(path)
-        if estimated:
-            return estimated
-        notes.append("%s: no clear beat found; no beat grid" % os.path.basename(path))
-    else:
-        notes.append("%s: no BPM tag, and no ffmpeg/numpy to estimate one; no beat grid"
-                     % os.path.basename(path))
+        return tagged_tempo(path, tags["bpm"], notes)
+    estimated = bpm_estimate.estimate(path)
+    if estimated:
+        if not estimated.steady:
+            notes.append("%s: the tempo changes or drifts, and a beat grid has only one: %.2f BPM, "
+                         "right for part of the track at most" % (os.path.basename(path), estimated.bpm))
+        return estimated.bpm, estimated.offset
+    notes.append("%s: no beat grid: no BPM tag, and %s"
+                 % (os.path.basename(path), bpm_estimate.problem(path)))
     return None
 
 
@@ -193,8 +210,8 @@ def track_xml(track_id, path, tags, audio, notes, tempo=None, key="", marks=(), 
 
 
 def build(music_dir, playlist_name):
-    """(xml_text, notes): notes lists every track that ends up with no beat
-    grid and why, for the caller to show."""
+    """(xml_text, notes, track count): notes lists every track that ends up
+    with no beat grid or a doubtful one and why, for the caller to show."""
     files = sorted(
         os.path.join(music_dir, n) for n in os.listdir(music_dir)
         if os.path.splitext(n)[1].lower() in AUDIO_EXT

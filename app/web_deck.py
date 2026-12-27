@@ -47,14 +47,16 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.append(os.path.dirname(HERE))
 
 import controls as C  # noqa: E402
-import layout as L  # noqa: E402
+import face as F  # noqa: E402
 import websock as WS  # noqa: E402
 from frames import FrameFile  # noqa: E402
 from relay_link import RelayLink  # noqa: E402
 from rfb import RfbClient  # noqa: E402
 
+FACE = F.load("cdj2000nxs2")
 WEB = os.path.join(HERE, "web")
 COOKIE = "cdj_deck"
 # A LAN bind must be one of these: the server never listens on a public
@@ -134,7 +136,7 @@ class Page:
         self.deck = deck
         self.period = 1.0 / fps
         self.name = name
-        self.keys = {k.name: C.KeyControl(k.action, deck.send) for k in L.KEYS}
+        self.keys = {k.name: C.KeyControl(k.action, deck.send) for k in FACE.keys}
         self.selector = C.Selector(deck.send)
         self.keys["rotary_push"] = self.selector.push
         self.syms = set()               # keysyms held down over VNC

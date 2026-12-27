@@ -38,29 +38,20 @@ Evidence the decode is right, in increasing order of strength:
 import sys, os, re, struct, collections, math
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from lzss_decode import unpack
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+from firmware.formats import upd
+from firmware.formats.lzss import unpack
 
-GUI_RING_INIT = 0x20
-GUI_RING_POS = 4078
 GUI_STREAM_OFF = 0x24
 
 
 def gui_section_from_upd(data):
     """Carve section 1 out of a .UPD (manifest of CRLF decimal lengths)."""
-    sizes, pos = [], 0
-    while True:
-        m = re.match(rb'(\d+)\r\n', data[pos:pos + 32])
-        if not m:
-            break
-        sizes.append(int(m.group(1)))
-        pos += m.end()
-    if not sizes:
-        return None
-    return data[pos:pos + sizes[0]]
+    return upd.section(data, 1)
 
 
 def decode(section):
-    hdr = section[:32].rstrip(b'\x00 ').decode('latin1')
+    hdr = upd.label(section)
     declared = struct.unpack_from('>I', section, 0x20)[0]
     avail = len(section) - GUI_STREAM_OFF
     # Bounded to the declared length, not the whole section: the 2-byte
@@ -68,13 +59,12 @@ def decode(section):
     # feeding it in only happened to decode to nothing extra for Pioneer's
     # own images. A re-encoded section's trailer is a different value and is
     # not guaranteed to be as harmless.
-    out = unpack(section[:GUI_STREAM_OFF + declared], GUI_STREAM_OFF,
-                 GUI_RING_INIT, GUI_RING_POS)
+    out = unpack(section[:GUI_STREAM_OFF + declared], GUI_STREAM_OFF)
     return hdr, declared, avail, out
 
 
-def main():
-    path = sys.argv[1]
+def main(argv):
+    path = argv[0]
     data = open(path, 'rb').read()
     section = gui_section_from_upd(data) if data[:1].isdigit() else data
     if section is None:
@@ -94,10 +84,10 @@ def main():
     for s in u16[:12]:
         print('   ', s.decode('utf-16-le', 'replace')[:70])
 
-    outfile = sys.argv[2] if len(sys.argv) > 2 else 'extract/gui_unpacked.bin'
+    outfile = argv[1] if len(argv) > 1 else 'extract/gui_unpacked.bin'
     open(outfile, 'wb').write(out)
     print(f'wrote {outfile}')
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1:])

@@ -1,0 +1,455 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="180" viewBox="0 0 900 180">
+  <title>CDJ-900 readout: the segment display under the dot-matrix glass</title>
+  <defs>
+    <path id="seg-a" d="M3.4 0H32.6L28.2 5.4H7.8Z"/>
+    <path id="seg-b" d="M36 2.6V31L33.4 32.6L30.6 30V7.4Z"/>
+    <path id="seg-c" d="M36 36V64.4L30.6 59.6V37L33.4 34.4Z"/>
+    <path id="seg-d" d="M7.8 61.6H28.2L32.6 67H3.4Z"/>
+    <path id="seg-e" d="M0 36V64.4L5.4 59.6V37L2.6 34.4Z"/>
+    <path id="seg-f" d="M0 2.6V31L2.6 32.6L5.4 30V7.4Z"/>
+    <path id="seg-g" d="M6.6 30.8H29.4L31.8 33.5L29.4 36.2H6.6L4.2 33.5Z"/>
+    <path id="seg-i" d="M15.3 7.6H20.7V28.6H15.3Z"/>
+    <path id="seg-l" d="M15.3 38.4H20.7V59.4H15.3Z"/>
+  </defs>
+  <rect width="900" height="180" fill="#070607"/>
+  <g fill="#f1efec" font-weight="700">
+    <g id="player" transform="translate(28.36 27) scale(0.88 0.84) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+      <use href="#seg-i" data-segment="i"/>
+      <use href="#seg-l" data-segment="l"/>
+    </g>
+    <g id="track-1" transform="translate(108 24) scale(1 1) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+    <g id="track-2" transform="translate(158 24) scale(1 1) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+    <g id="time-1" transform="translate(250 24) scale(1 1) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+      <use href="#seg-i" data-segment="i"/>
+      <use href="#seg-l" data-segment="l"/>
+    </g>
+    <g id="time-2" transform="translate(300 24) scale(1 1) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+      <use href="#seg-i" data-segment="i"/>
+      <use href="#seg-l" data-segment="l"/>
+    </g>
+    <g id="time-3" transform="translate(386 24) scale(1 1) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+      <use href="#seg-i" data-segment="i"/>
+      <use href="#seg-l" data-segment="l"/>
+    </g>
+    <g id="time-4" transform="translate(436 24) scale(1 1) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+      <use href="#seg-i" data-segment="i"/>
+      <use href="#seg-l" data-segment="l"/>
+    </g>
+    <g id="time-5" transform="translate(514 24) scale(1 1) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+      <use href="#seg-i" data-segment="i"/>
+      <use href="#seg-l" data-segment="l"/>
+    </g>
+    <g id="time-6" transform="translate(564 24) scale(1 1) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+      <use href="#seg-i" data-segment="i"/>
+      <use href="#seg-l" data-segment="l"/>
+    </g>
+    <g id="time-7" transform="translate(619.96 41) scale(0.72 0.74) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+      <use href="#seg-i" data-segment="i"/>
+      <use href="#seg-l" data-segment="l"/>
+    </g>
+    <g id="tempo-1" transform="translate(758.16 28) scale(0.8 0.79) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+    <g id="tempo-2" transform="translate(802.16 28) scale(0.8 0.79) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+    <g id="tempo-3" transform="translate(846.16 28) scale(0.8 0.79) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+    <g id="bpm-1" transform="translate(692.8 121) scale(0.68 0.7) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+    <g id="bpm-2" transform="translate(726.8 121) scale(0.68 0.7) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+    <g id="bpm-3" transform="translate(760.8 121) scale(0.68 0.7) skewX(-4)">
+      <use href="#seg-a" data-segment="a"/>
+      <use href="#seg-b" data-segment="b"/>
+      <use href="#seg-c" data-segment="c"/>
+      <use href="#seg-d" data-segment="d"/>
+      <use href="#seg-e" data-segment="e"/>
+      <use href="#seg-f" data-segment="f"/>
+      <use href="#seg-g" data-segment="g"/>
+    </g>
+    <g id="player-label" fill="#e8473c">
+      <text x="42" y="18" font-size="17" text-anchor="middle">PLAYER</text>
+    </g>
+    <g id="player-frame" fill="#e8473c">
+      <path d="M5 13Q2 15 2 19V84Q2 91 9 91H75Q82 91 82 84V19Q82 15 79 13" fill="none" stroke="#e8473c" stroke-width="2.4"/>
+    </g>
+    <g id="track-label">
+      <text x="103" y="18.5" font-size="20.5">TRACK</text>
+    </g>
+    <g id="remain">
+      <text x="245" y="18.5" font-size="20.5">REMAIN</text>
+    </g>
+    <g id="minutes-unit">
+      <text x="335" y="91" font-size="18">M</text>
+      <rect x="359" y="43" width="6" height="6"/>
+      <rect x="357.4" y="66" width="6" height="6"/>
+    </g>
+    <g id="seconds-unit">
+      <text x="473" y="91" font-size="18">S</text>
+    </g>
+    <g id="frames-unit">
+      <text x="648" y="91" font-size="18">F</text>
+    </g>
+    <g id="frames-point">
+      <rect x="603" y="85" width="6" height="6"/>
+    </g>
+    <g id="quantize" fill="#e8473c">
+      <text x="509" y="18.5" font-size="20.5">QUANTIZE</text>
+    </g>
+    <g id="tempo-label">
+      <text x="746" y="18.5" font-size="20.5">TEMPO</text>
+    </g>
+    <g id="mt" fill="#e8473c">
+      <text x="848" y="18.5" font-size="20.5">MT</text>
+    </g>
+    <g id="tempo-minus">
+      <rect x="704" y="51.8" width="22" height="4.6"/>
+    </g>
+    <g id="tempo-plus">
+      <rect x="713" y="38" width="4.6" height="11"/>
+      <rect x="712" y="59" width="4.6" height="11"/>
+    </g>
+    <g id="tempo-10">
+      <rect x="736" y="32" width="4.6" height="20" rx="1"/>
+      <rect x="734.4" y="56" width="4.6" height="20" rx="1"/>
+    </g>
+    <g id="tempo-point-1">
+      <rect x="787" y="75" width="5.4" height="5.4"/>
+    </g>
+    <g id="tempo-point-2">
+      <rect x="831" y="75" width="5.4" height="5.4"/>
+    </g>
+    <g id="tempo-percent">
+      <text x="876" y="80" font-size="22">%</text>
+    </g>
+    <g id="auto-cue" fill="#e8473c">
+      <rect x="2" y="97" width="80" height="18" rx="3" fill="none" stroke="#e8473c" stroke-width="2.4"/>
+      <text x="42" y="112" font-size="16.5" text-anchor="middle">A.CUE</text>
+    </g>
+    <g id="memory" fill="#e8473c">
+      <path d="M2 121H82L73 144H2Z" fill="none" stroke="#e8473c" stroke-width="2.4"/>
+      <text x="38.5" y="137.8" font-size="14.8" text-anchor="middle">MEMORY</text>
+    </g>
+    <g id="cue">
+      <path d="M2 151H73L82 174H2Z" fill="none" stroke="#f1efec" stroke-width="2.4"/>
+      <text x="37" y="168.4" font-size="16.5" text-anchor="middle">CUE</text>
+    </g>
+    <g id="scale">
+      <rect x="104" y="134" width="9" height="3.6"/>
+      <rect x="115.8" y="134" width="9" height="3.6"/>
+      <rect x="127.6" y="134" width="9" height="3.6"/>
+      <rect x="139.4" y="134" width="9" height="3.6"/>
+      <rect x="151.2" y="134" width="9" height="3.6"/>
+      <rect x="163" y="134" width="9" height="3.6"/>
+      <rect x="174.8" y="134" width="9" height="3.6"/>
+      <rect x="186.6" y="134" width="9" height="3.6"/>
+      <rect x="198.4" y="134" width="9" height="3.6"/>
+      <rect x="210.2" y="134" width="9" height="3.6"/>
+      <rect x="222" y="134" width="9" height="3.6"/>
+      <rect x="233.8" y="134" width="9" height="3.6"/>
+      <rect x="245.6" y="134" width="9" height="3.6"/>
+      <rect x="257.4" y="134" width="9" height="3.6"/>
+      <rect x="269.2" y="134" width="9" height="3.6"/>
+      <rect x="281" y="134" width="9" height="3.6"/>
+      <rect x="292.8" y="134" width="9" height="3.6"/>
+      <rect x="304.6" y="134" width="9" height="3.6"/>
+      <rect x="316.4" y="134" width="9" height="3.6"/>
+      <rect x="328.2" y="134" width="9" height="3.6"/>
+      <rect x="340" y="134" width="9" height="3.6"/>
+      <rect x="351.8" y="134" width="9" height="3.6"/>
+      <rect x="363.6" y="134" width="9" height="3.6"/>
+      <rect x="375.4" y="134" width="9" height="3.6"/>
+      <rect x="387.2" y="134" width="9" height="3.6"/>
+      <rect x="399" y="134" width="9" height="3.6"/>
+      <rect x="410.8" y="134" width="9" height="3.6"/>
+      <rect x="422.6" y="134" width="9" height="3.6"/>
+      <rect x="434.4" y="134" width="9" height="3.6"/>
+      <rect x="446.2" y="134" width="9" height="3.6"/>
+      <rect x="458" y="134" width="9" height="3.6"/>
+      <rect x="469.8" y="134" width="9" height="3.6"/>
+      <rect x="481.6" y="134" width="9" height="3.6"/>
+      <rect x="493.4" y="134" width="9" height="3.6"/>
+      <rect x="505.2" y="134" width="9" height="3.6"/>
+      <rect x="517" y="134" width="9" height="3.6"/>
+      <rect x="528.8" y="134" width="9" height="3.6"/>
+      <rect x="540.6" y="134" width="9" height="3.6"/>
+      <rect x="552.4" y="134" width="9" height="3.6"/>
+      <rect x="564.2" y="134" width="9" height="3.6"/>
+      <rect x="576" y="134" width="9" height="3.6"/>
+      <rect x="587.8" y="134" width="9" height="3.6"/>
+      <rect x="599.6" y="134" width="9" height="3.6"/>
+      <rect x="611.4" y="134" width="9" height="3.6"/>
+      <rect x="623.2" y="134" width="9" height="3.6"/>
+      <rect x="635" y="134" width="9" height="3.6"/>
+    </g>
+    <g id="bpm-frame">
+      <rect x="672" y="111" width="160" height="63" rx="4" fill="none" stroke="#f1efec" stroke-width="2.4"/>
+      <text x="786" y="167" font-size="18">BPM</text>
+    </g>
+    <g id="range-frame" fill="#e8473c">
+      <rect x="842" y="97" width="56" height="77" rx="4" fill="none" stroke="#e8473c" stroke-width="2.4"/>
+    </g>
+    <g id="range-wide">
+      <text x="870" y="114.5" font-size="17.5" text-anchor="middle">WIDE</text>
+    </g>
+    <g id="range-16">
+      <text x="870" y="132.5" font-size="19" text-anchor="middle">±16</text>
+    </g>
+    <g id="range-10">
+      <text x="870" y="150.5" font-size="19" text-anchor="middle">±10</text>
+    </g>
+    <g id="range-6">
+      <text x="870" y="168.5" font-size="19" text-anchor="middle">±6</text>
+    </g>
+    <g fill="#e8473c">
+      <g id="mark-1"><circle cx="108.5" cy="126" r="4"/></g>
+      <g id="mark-2"><circle cx="120.3" cy="126" r="4"/></g>
+      <g id="mark-3"><circle cx="132.1" cy="126" r="4"/></g>
+      <g id="mark-4"><circle cx="143.9" cy="126" r="4"/></g>
+      <g id="mark-5"><circle cx="155.7" cy="126" r="4"/></g>
+      <g id="mark-6"><circle cx="167.5" cy="126" r="4"/></g>
+      <g id="mark-7"><circle cx="179.3" cy="126" r="4"/></g>
+      <g id="mark-8"><circle cx="191.1" cy="126" r="4"/></g>
+      <g id="mark-9"><circle cx="202.9" cy="126" r="4"/></g>
+      <g id="mark-10"><circle cx="214.7" cy="126" r="4"/></g>
+      <g id="mark-11"><circle cx="226.5" cy="126" r="4"/></g>
+      <g id="mark-12"><circle cx="238.3" cy="126" r="4"/></g>
+      <g id="mark-13"><circle cx="250.1" cy="126" r="4"/></g>
+      <g id="mark-14"><circle cx="261.9" cy="126" r="4"/></g>
+      <g id="mark-15"><circle cx="273.7" cy="126" r="4"/></g>
+      <g id="mark-16"><circle cx="285.5" cy="126" r="4"/></g>
+      <g id="mark-17"><circle cx="297.3" cy="126" r="4"/></g>
+      <g id="mark-18"><circle cx="309.1" cy="126" r="4"/></g>
+      <g id="mark-19"><circle cx="320.9" cy="126" r="4"/></g>
+      <g id="mark-20"><circle cx="332.7" cy="126" r="4"/></g>
+      <g id="mark-21"><circle cx="344.5" cy="126" r="4"/></g>
+      <g id="mark-22"><circle cx="356.3" cy="126" r="4"/></g>
+      <g id="mark-23"><circle cx="368.1" cy="126" r="4"/></g>
+      <g id="mark-24"><circle cx="379.9" cy="126" r="4"/></g>
+      <g id="mark-25"><circle cx="391.7" cy="126" r="4"/></g>
+      <g id="mark-26"><circle cx="403.5" cy="126" r="4"/></g>
+      <g id="mark-27"><circle cx="415.3" cy="126" r="4"/></g>
+      <g id="mark-28"><circle cx="427.1" cy="126" r="4"/></g>
+      <g id="mark-29"><circle cx="438.9" cy="126" r="4"/></g>
+      <g id="mark-30"><circle cx="450.7" cy="126" r="4"/></g>
+      <g id="mark-31"><circle cx="462.5" cy="126" r="4"/></g>
+      <g id="mark-32"><circle cx="474.3" cy="126" r="4"/></g>
+      <g id="mark-33"><circle cx="486.1" cy="126" r="4"/></g>
+      <g id="mark-34"><circle cx="497.9" cy="126" r="4"/></g>
+      <g id="mark-35"><circle cx="509.7" cy="126" r="4"/></g>
+      <g id="mark-36"><circle cx="521.5" cy="126" r="4"/></g>
+      <g id="mark-37"><circle cx="533.3" cy="126" r="4"/></g>
+      <g id="mark-38"><circle cx="545.1" cy="126" r="4"/></g>
+      <g id="mark-39"><circle cx="556.9" cy="126" r="4"/></g>
+      <g id="mark-40"><circle cx="568.7" cy="126" r="4"/></g>
+      <g id="mark-41"><circle cx="580.5" cy="126" r="4"/></g>
+      <g id="mark-42"><circle cx="592.3" cy="126" r="4"/></g>
+      <g id="mark-43"><circle cx="604.1" cy="126" r="4"/></g>
+      <g id="mark-44"><circle cx="615.9" cy="126" r="4"/></g>
+      <g id="mark-45"><circle cx="627.7" cy="126" r="4"/></g>
+      <g id="mark-46"><circle cx="639.5" cy="126" r="4"/></g>
+    </g>
+    <g fill="#e8473c">
+      <g id="bar-1"><rect x="104" y="141" width="10.6" height="23"/></g>
+      <g id="bar-2"><rect x="115.8" y="141" width="10.6" height="23"/></g>
+      <g id="bar-3"><rect x="127.6" y="141" width="10.6" height="23"/></g>
+      <g id="bar-4"><rect x="139.4" y="141" width="10.6" height="23"/></g>
+      <g id="bar-5"><rect x="151.2" y="141" width="10.6" height="23"/></g>
+      <g id="bar-6"><rect x="163" y="141" width="10.6" height="23"/></g>
+      <g id="bar-7"><rect x="174.8" y="141" width="10.6" height="23"/></g>
+      <g id="bar-8"><rect x="186.6" y="141" width="10.6" height="23"/></g>
+      <g id="bar-9"><rect x="198.4" y="141" width="10.6" height="23"/></g>
+      <g id="bar-10"><rect x="210.2" y="141" width="10.6" height="23"/></g>
+      <g id="bar-11"><rect x="222" y="141" width="10.6" height="23"/></g>
+      <g id="bar-12"><rect x="233.8" y="141" width="10.6" height="23"/></g>
+      <g id="bar-13"><rect x="245.6" y="141" width="10.6" height="23"/></g>
+      <g id="bar-14"><rect x="257.4" y="141" width="10.6" height="23"/></g>
+      <g id="bar-15"><rect x="269.2" y="141" width="10.6" height="23"/></g>
+      <g id="bar-16"><rect x="281" y="141" width="10.6" height="23"/></g>
+      <g id="bar-17"><rect x="292.8" y="141" width="10.6" height="23"/></g>
+      <g id="bar-18"><rect x="304.6" y="141" width="10.6" height="23"/></g>
+      <g id="bar-19"><rect x="316.4" y="141" width="10.6" height="23"/></g>
+      <g id="bar-20"><rect x="328.2" y="141" width="10.6" height="23"/></g>
+      <g id="bar-21"><rect x="340" y="141" width="10.6" height="23"/></g>
+      <g id="bar-22"><rect x="351.8" y="141" width="10.6" height="23"/></g>
+      <g id="bar-23"><rect x="363.6" y="141" width="10.6" height="23"/></g>
+      <g id="bar-24"><rect x="375.4" y="141" width="10.6" height="23"/></g>
+      <g id="bar-25"><rect x="387.2" y="141" width="10.6" height="23"/></g>
+      <g id="bar-26"><rect x="399" y="141" width="10.6" height="23"/></g>
+      <g id="bar-27"><rect x="410.8" y="141" width="10.6" height="23"/></g>
+      <g id="bar-28"><rect x="422.6" y="141" width="10.6" height="23"/></g>
+      <g id="bar-29"><rect x="434.4" y="141" width="10.6" height="23"/></g>
+      <g id="bar-30"><rect x="446.2" y="141" width="10.6" height="23"/></g>
+      <g id="bar-31"><rect x="458" y="141" width="10.6" height="23"/></g>
+      <g id="bar-32"><rect x="469.8" y="141" width="10.6" height="23"/></g>
+      <g id="bar-33"><rect x="481.6" y="141" width="10.6" height="23"/></g>
+      <g id="bar-34"><rect x="493.4" y="141" width="10.6" height="23"/></g>
+      <g id="bar-35"><rect x="505.2" y="141" width="10.6" height="23"/></g>
+      <g id="bar-36"><rect x="517" y="141" width="10.6" height="23"/></g>
+      <g id="bar-37"><rect x="528.8" y="141" width="10.6" height="23"/></g>
+      <g id="bar-38"><rect x="540.6" y="141" width="10.6" height="23"/></g>
+      <g id="bar-39"><rect x="552.4" y="141" width="10.6" height="23"/></g>
+      <g id="bar-40"><rect x="564.2" y="141" width="10.6" height="23"/></g>
+      <g id="bar-41"><rect x="576" y="141" width="10.6" height="23"/></g>
+      <g id="bar-42"><rect x="587.8" y="141" width="10.6" height="23"/></g>
+      <g id="bar-43"><rect x="599.6" y="141" width="10.6" height="23"/></g>
+      <g id="bar-44"><rect x="611.4" y="141" width="10.6" height="23"/></g>
+      <g id="bar-45"><rect x="623.2" y="141" width="10.6" height="23"/></g>
+      <g id="bar-46"><rect x="635" y="141" width="10.6" height="23"/></g>
+    </g>
+    <g fill="#f1efec">
+      <g id="point-1"><rect x="104" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-2"><rect x="115.8" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-3"><rect x="127.6" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-4"><rect x="139.4" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-5"><rect x="151.2" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-6"><rect x="163" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-7"><rect x="174.8" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-8"><rect x="186.6" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-9"><rect x="198.4" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-10"><rect x="210.2" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-11"><rect x="222" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-12"><rect x="233.8" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-13"><rect x="245.6" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-14"><rect x="257.4" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-15"><rect x="269.2" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-16"><rect x="281" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-17"><rect x="292.8" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-18"><rect x="304.6" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-19"><rect x="316.4" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-20"><rect x="328.2" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-21"><rect x="340" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-22"><rect x="351.8" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-23"><rect x="363.6" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-24"><rect x="375.4" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-25"><rect x="387.2" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-26"><rect x="399" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-27"><rect x="410.8" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-28"><rect x="422.6" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-29"><rect x="434.4" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-30"><rect x="446.2" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-31"><rect x="458" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-32"><rect x="469.8" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-33"><rect x="481.6" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-34"><rect x="493.4" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-35"><rect x="505.2" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-36"><rect x="517" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-37"><rect x="528.8" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-38"><rect x="540.6" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-39"><rect x="552.4" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-40"><rect x="564.2" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-41"><rect x="576" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-42"><rect x="587.8" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-43"><rect x="599.6" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-44"><rect x="611.4" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-45"><rect x="623.2" y="167.6" width="9" height="6.4"/></g>
+      <g id="point-46"><rect x="635" y="167.6" width="9" height="6.4"/></g>
+    </g>
+  </g>
+</svg>

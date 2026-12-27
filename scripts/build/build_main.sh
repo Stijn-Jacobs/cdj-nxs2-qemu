@@ -4,34 +4,41 @@
 # Configure and build qemu-system-sh4 with the CDJ-2000NXS2 board, or with
 # "vm" qemu-system-aarch64 and qemu-system-arm, the virtual machines the Linux
 # players (MODEL_LAUNCH=vm) boot in: stock QEMU from the same source tree, plus
-# the imxrt10xx machine (hw/cdj/imxrt/) for the players' MCU images.
+# the imxrt10xx machine (hw/dj/imxrt/) for the players' MCU images; or with
+# "m68k" qemu-system-m68k, the ColdFire MAIN of the CDJ-400 (hw/dj/boards/cdj400/).
 #
 # The source is the untracked QEMU checkout in qemu-src/; the build tree lives
 # elsewhere ($QEMU_BUILD) because a DrvFs mount is slow to compile onto.
 #
-# qemu-src/ is generated: install_machine.sh copies hw/cdj/ into it, and every
+# qemu-src/ is generated: install_machine.sh copies hw/dj/ into it, and every
 # successful build regenerates and verifies patches/ so no binary exists that
 # the patches do not describe. Never hand-edit patches/.
 #
-#   usage: scripts/build/build_main.sh [vm]
+#   usage: scripts/build/build_main.sh [vm | m68k]
 #   env:   SKIP_PATCH_REGEN=1  to build without touching patches/
 #          QEMU_VM_BUILD       vm's build tree (default ~/qemu-build-vm)
+#          QEMU_M68K_BUILD     m68k's build tree (default ~/qemu-build-m68k)
+#          CDJ_CCACHE=0        compile without ccache (ccache_cc.sh)
+#          QEMU_SRC            the QEMU source tree (default qemu-src/); builds
+#                              of one tree take turns syncing it
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/../cdj_paths.sh"; PROJ="$CDJ_ROOT"
-SRC="$PROJ/qemu-src"
+SRC="${QEMU_SRC:-$PROJ/qemu-src}"
 TARGET="${1:-main}"
 case "$TARGET" in
     main) BUILD="${QEMU_BUILD:-$HOME/qemu-build}" ;;
     vm)   BUILD="${QEMU_VM_BUILD:-$HOME/qemu-build-vm}" ;;
-    *)    echo "usage: $0 [vm]" >&2; exit 2 ;;
+    m68k) BUILD="${QEMU_M68K_BUILD:-$HOME/qemu-build-m68k}" ;;
+    *)    echo "usage: $0 [vm | m68k]" >&2; exit 2 ;;
 esac
 
 [ -f "$SRC/configure" ] || { echo "no QEMU source at $SRC" >&2; exit 1; }
 
 # Refresh the board files from the project copy before every build; the vm
-# build takes the imxrt10xx machine from the same tree.
+# build takes the imxrt10xx machine from the same tree, and the m68k build the
+# CDJ-400 board.
 [ -d "$SRC/hw/sh4" ] || { echo "no QEMU source at $SRC" >&2; exit 1; }
 "$HERE/install_machine.sh" "$SRC"
 
@@ -47,7 +54,7 @@ install them with Homebrew:
   brew install ninja meson pkgconf glib pixman
 (flex and bison come with the Xcode Command Line Tools: xcode-select --install)
 EOF
-    exit 1
+    exit 3
 elif [ -n "$missing" ]; then
     cat >&2 <<EOF
 missing build tools:$missing
@@ -57,7 +64,7 @@ install them (needs sudo):
   sudo apt-get install -y build-essential ninja-build meson pkg-config \\
       python3-venv flex bison libglib2.0-dev libpixman-1-dev zlib1g-dev
 EOF
-    exit 1
+    exit 3
 fi
 
 mkdir -p "$BUILD"
@@ -71,6 +78,9 @@ esac
 if [ "$TARGET" = vm ]; then
     TARGETS="aarch64-softmmu,arm-softmmu"
     BINARIES=("qemu-system-aarch64$EXESUF" "qemu-system-arm$EXESUF")
+elif [ "$TARGET" = m68k ]; then
+    TARGETS="m68k-softmmu"
+    BINARIES=("qemu-system-m68k$EXESUF")
 else
     TARGETS="sh4-softmmu"
     BINARIES=("qemu-system-sh4$EXESUF")
@@ -91,11 +101,13 @@ fi
 # loudly instead of quietly producing a binary with no window or no sound; and
 # for the virtual machines, slirp, the network card behind --net. On
 # macOS they are Cocoa and Core Audio, which need nothing beyond the SDK, and
-# the virtual machines run on HVF. The virtual machines' sound on Windows is
+# the virtual machines run on HVF. The displays configure would add there when
+# Homebrew has their libraries are off: a package would carry those for
+# nothing, and Homebrew's SDL2 is a shim that loads SDL3 when it starts. The virtual machines' sound on Windows is
 # SDL's (WASAPI).
 case "$(uname -s)" in
     Darwin)
-        CFG_ARGS="$CFG_ARGS --enable-cocoa --enable-coreaudio"
+        CFG_ARGS="$CFG_ARGS --enable-cocoa --enable-coreaudio --disable-sdl --disable-gtk --disable-spice"
         [ "$TARGET" = vm ] && CFG_ARGS="$CFG_ARGS --enable-hvf"
         # A Python QEMU's configure can use (qemu_python.sh). Only here:
         # elsewhere the host's python3 has always done.
@@ -113,6 +125,7 @@ case "$(uname -s)" in
         fi ;;
 esac
 
+. "$HERE/ccache_cc.sh"
 need_configure=0
 [ -f build.ninja ] || need_configure=1
 [ "${QEMU_RECONFIGURE:-0}" = "1" ] && need_configure=1
@@ -163,7 +176,7 @@ if [ "${SKIP_PATCH_REGEN:-0}" != "1" ]; then
 fi
 
 echo
-echo "built: $BUILD/qemu-system-sh4$EXESUF"
-"$BUILD/qemu-system-sh4$EXESUF" -M help | grep -i cdj || true
-echo "display backends: $("$BUILD/qemu-system-sh4$EXESUF" -display help 2>/dev/null \
+echo "built: $BUILD/${BINARIES[0]}"
+"$BUILD/${BINARIES[0]}" -M help | grep -i cdj || true
+echo "display backends: $("$BUILD/${BINARIES[0]}" -display help 2>/dev/null \
     | tail -n +2 | tr '\n' ' ')"

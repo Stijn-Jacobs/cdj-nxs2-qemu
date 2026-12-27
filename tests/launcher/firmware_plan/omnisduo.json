@@ -1,0 +1,4 @@
+[
+ ["decrypt", "linux", "luks1_iso", "images/boot.img", "--key", "/key/aes256.key", "/upd/OMNISDUOv200.UPD", "extract/Image"],
+ ["kernel_payload", "linux", "extract/Image", "extract"]
+]

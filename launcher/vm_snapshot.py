@@ -24,21 +24,22 @@ records its size and modification time instead (emmc.stamp): a run without
 SNAPSHOT that wrote to it makes the point stale.
 """
 
-import json
 import os
 import socket
 import threading
 import time
 
-from . import host, snapshot
+from . import host, ppm, snapshot
 from .chain import say
+from .qmp import Qmp
 
 # A point is complete once main.vm is there; it is written last.
 FILES = ("emmc.qcow2", "stick.qcow2", "emmc.stamp", "main.vm")
 
 # Options that name host-side ends (ports, log and sound files, the window)
 # or disk files, which are keyed separately: none of them shapes the guest.
-_HOST_SIDE = {"-qmp", "-monitor", "-serial", "-display", "-audio", "-chardev", "-drive", "-kernel", "-initrd"}
+_HOST_SIDE = {"-qmp", "-monitor", "-serial", "-display", "-audio", "-audiodev", "-chardev", "-drive", "-kernel",
+              "-initrd"}
 
 MIGRATE_TIMEOUT_S = 300
 
@@ -57,6 +58,19 @@ SETTLE_ROWS = 1 / 20
 SETTLE_POLL_S = 2
 SETTLE_TIMEOUT_S = 300
 LIT_TIMEOUT_S = 1200
+
+# How far each channel of a 'colour' step's pixel may be from the colour it names.
+COLOUR_NEAR = 24
+
+# A 'drawn' step's waveform: a pixel is coloured when its channels are this far
+# apart, which no grey, white or black of the screen is, and the waveform is there
+# when this share of the box's columns has one. A drawn overview colours over 3/4
+# of them whatever the track, 'Not Loaded.' in its place a fifth.
+COLOURED = 60
+DRAWN_COLUMNS = 1 / 2
+
+# Every channel of a 'text' step's white is above this; no row's background is.
+WHITE = 200
 
 # QMP's range of an absolute axis, which a tap is scaled to.
 ABS_MAX = 0x7FFF
@@ -102,13 +116,28 @@ def saved(where, emmc):
         return f.read().strip() == stamp(emmc)
 
 
+def _rgb(text):
+    """(r, g, b) of 'rrggbb'."""
+    if len(text) != 6:
+        raise ValueError(text)
+    return tuple(bytes.fromhex(text))
+
+
 def parse_steps(text):
     """MODEL_LOAD_STEPS of a Linux player, ';'-separated: 'wait <s>',
     'lit <x> <y> <timeout s>' (until that pixel of the screen is bright),
+    'colour <x> <y> <rrggbb> <timeout s>' (until it has that colour, on a
+    screen whose light background is bright whatever it shows),
+    'drawn <x0> <y0> <x1> <y1> <timeout s>' (until a waveform, of any track,
+    fills that box), 'text <x0> <y0> <x1> <y1> <timeout s>' (until something is
+    written in white in that box), 'runs <x0> <y0> <x1> <y1> <timeout s>' (until
+    a deck's clock in that box counts, as the release check's "runs" has it),
     'click <x> <y>' (a tap on the touch screen), 'ctl <line>' (a line on the
     panel port, '<unit> <byte> <bit> <0|1>' or the bridge's '<tag> <field>:<val>:<op>')
     and 'key <qcode>'. ValueError names a step it cannot read."""
-    shapes = {"wait": (float,), "lit": (int, int, float), "click": (int, int), "key": (str,)}
+    shapes = {"wait": (float,), "lit": (int, int, float), "colour": (int, int, _rgb, float), "click": (int, int),
+              "key": (str,), "drawn": (int, int, int, int, float), "text": (int, int, int, int, float),
+              "runs": (int, int, int, int, float)}
     steps = []
     for words in (s.split() for s in text.split(";") if s.strip()):
         if words[0] == "ctl" and len(words) > 1:
@@ -124,12 +153,18 @@ def parse_steps(text):
     return steps
 
 
-def _rows(ppm):
+def _screen(raw):
+    shot = ppm.parse(raw)
+    if shot is None:
+        raise ValueError("the screendump is not a whole P6 image")
+    return shot
+
+
+def _rows(raw):
     """The pixel rows of a P6 screendump."""
-    _magic, width, height, _maxval, _rest = ppm.split(maxsplit=4)
-    stride = int(width) * 3
-    first = len(ppm) - int(height) * stride
-    return [ppm[at:at + stride] for at in range(first, len(ppm), stride)]
+    width, height, px = _screen(raw)
+    stride = width * 3
+    return [px[at:at + stride] for at in range(0, height * stride, stride)]
 
 
 def _redrawn(old, new):
@@ -138,37 +173,58 @@ def _redrawn(old, new):
     return len(a) != len(b) or sum(x != y for x, y in zip(a, b)) > SETTLE_ROWS * len(a)
 
 
-def _lit(ppm, x, y):
+def _lit(raw, x, y):
     """Whether pixel x,y of a P6 screendump is bright."""
-    _magic, width, height, _maxval, _rest = ppm.split(maxsplit=4)
-    at = len(ppm) - int(height) * int(width) * 3 + (y * int(width) + x) * 3
-    return max(ppm[at:at + 3]) > 60
+    return max(_pixel(raw, x, y)) > 60
 
 
-class Qmp:
-    """QMP over the driver's own socket (scripts/run/cdj_monsock.py's
-    transport), one command at a time."""
+def _near(raw, x, y, rgb):
+    """Whether pixel x,y of a P6 screendump has the colour rgb."""
+    return all(abs(a - b) <= COLOUR_NEAR for a, b in zip(_pixel(raw, x, y), rgb))
 
-    def __init__(self, monsock, mon, timeout=120.0):
-        if not monsock.wait_up(mon, timeout):
-            raise OSError("the player's QMP socket never came up")
-        self.sock = monsock.connect(mon, timeout=None)
-        self.io = self.sock.makefile("rw")
-        self.io.readline()
-        self.call("qmp_capabilities")
 
-    def call(self, name, **args):
-        self.io.write(json.dumps({"execute": name, "arguments": args}) + "\n")
-        self.io.flush()
-        while True:
-            reply = json.loads(self.io.readline())
-            if "error" in reply:
-                raise RuntimeError("%s: %s" % (name, reply["error"].get("desc", reply["error"])))
-            if "return" in reply:
-                return reply["return"]
+def _columns(raw, box):
+    """The columns of box (x0, y0, x1, y1; the far edges left out) of a P6
+    screendump, each a list of (r, g, b)."""
+    width, height, px = _screen(raw)
+    x0, y0, x1, y1 = box
+    if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+        raise ValueError("the box %d,%d-%d,%d is not on the %dx%d screen" % (*box, width, height))
+    return [[tuple(px[at:at + 3]) for at in range((y0 * width + x) * 3, (y1 * width + x) * 3, width * 3)]
+            for x in range(x0, x1)]
 
-    def close(self):
-        self.sock.close()
+
+def _drawn(raw, box):
+    """Whether a waveform fills box of a P6 screendump."""
+    columns = _columns(raw, box)
+    return sum(any(max(p) - min(p) > COLOURED for p in c) for c in columns) > DRAWN_COLUMNS * len(columns)
+
+
+def _written(raw, box):
+    """Whether box of a P6 screendump has a white pixel."""
+    return any(min(p) > WHITE for c in _columns(raw, box) for p in c)
+
+
+def _pixel(raw, x, y):
+    """The (r, g, b) of pixel x,y of a P6 screendump."""
+    width, _height, px = _screen(raw)
+    at = (y * width + x) * 3
+    return tuple(px[at:at + 3])
+
+
+def touch(qmp, size, x, y, down):
+    """The finger put on, or taken off, pixel x,y of a touch screen of `size`."""
+    qmp.call("input-send-event", events=[
+        {"type": "abs", "data": {"axis": "x", "value": x * ABS_MAX // (size[0] - 1)}},
+        {"type": "abs", "data": {"axis": "y", "value": y * ABS_MAX // (size[1] - 1)}},
+        {"type": "btn", "data": {"button": "left", "down": down}}])
+
+
+def open_qmp(monsock, mon, timeout=120.0):
+    """QMP over the driver's own socket (scripts/run/cdj_monsock.py's transport)."""
+    if not monsock.wait_up(mon, timeout):
+        raise OSError("the player's QMP socket never came up")
+    return Qmp(monsock.connect(mon, timeout=None))
 
 
 class Reach:
@@ -185,6 +241,7 @@ class Reach:
         self.idle_lit = tuple(int(v) for v in idle_lit.split()) if idle_lit else None
         self.overlaid = False           # both disks are on the first point's overlays
         self.thread = None
+        self.failed = ""                # why a point was not saved
 
     @property
     def uses_panel(self):
@@ -217,9 +274,10 @@ class Reach:
     def run(self):
         qmp = None
         try:
-            qmp = Qmp(self.monsock, self.mon)
+            qmp = open_qmp(self.monsock, self.mon)
             self._run(qmp)
         except (OSError, RuntimeError, ValueError) as e:
+            self.failed = str(e)
             say("snapshot: not saved (%s)" % e)
             if not self._release(qmp):
                 say("snapshot: the player is left paused; stop it and start it again")
@@ -236,7 +294,7 @@ class Reach:
         for attempt in range(2):
             try:
                 if attempt:
-                    qmp = Qmp(self.monsock, self.mon, timeout=5.0)
+                    qmp = open_qmp(self.monsock, self.mon, timeout=5.0)
                 if qmp:
                     qmp.call("cont" if self.overlaid else "quit")
                     return True
@@ -328,6 +386,14 @@ class Reach:
                     self._touch(qmp, step[1], step[2], False)
                 elif step[0] == "lit":
                     self._wait_lit(qmp, *step[1:])
+                elif step[0] == "colour":
+                    self._wait_colour(qmp, *step[1:])
+                elif step[0] == "drawn":
+                    self._wait_drawn(qmp, step[1:5], step[5])
+                elif step[0] == "text":
+                    self._wait_text(qmp, step[1:5], step[5])
+                elif step[0] == "runs":
+                    self._wait_runs(qmp, step[1:5], step[5])
                 elif step[0] == "ctl":
                     panel.sendall((step[1] + "\n").encode())
                 elif step[0] == "key":
@@ -340,22 +406,44 @@ class Reach:
                 panel.close()
 
     def _wait_lit(self, qmp, x, y, timeout):
+        self._wait_screen(qmp, lambda raw: _lit(raw, x, y), timeout, "pixel %d,%d still dark" % (x, y))
+
+    def _wait_colour(self, qmp, x, y, rgb, timeout):
+        self._wait_screen(qmp, lambda raw: _near(raw, x, y, rgb), timeout,
+                          "pixel %d,%d still not %s" % (x, y, bytes(rgb).hex()))
+
+    def _wait_drawn(self, qmp, box, timeout):
+        self._wait_screen(qmp, lambda raw: _drawn(raw, box), timeout,
+                          "no waveform drawn in %d,%d-%d,%d" % tuple(box))
+
+    def _wait_text(self, qmp, box, timeout):
+        self._wait_screen(qmp, lambda raw: _written(raw, box), timeout,
+                          "nothing written in %d,%d-%d,%d" % tuple(box))
+
+    def _wait_runs(self, qmp, box, timeout):
+        from . import probe             # which imports this module
+        seen = set()
+
+        def counts(raw):
+            seen.add(probe.region_sig(_screen(raw), box))
+            return len(seen) >= probe.STEP_DEFAULTS["looks"]
+        self._wait_screen(qmp, counts, timeout, "the deck does not play: its clock in %d,%d-%d,%d stands still" % tuple(box))
+
+    def _wait_screen(self, qmp, shows, timeout, unmet):
+        """Returns once shows(screendump) is true; RuntimeError(unmet) after timeout s."""
         shot = os.path.join(self.after_dir, "screen.ppm")
         deadline = time.time() + timeout
         try:
             while True:
                 qmp.call("screendump", filename=host.native(shot))
                 with open(shot, "rb") as f:
-                    if _lit(f.read(), x, y):
+                    if shows(f.read()):
                         return
                 if time.time() >= deadline:
-                    raise RuntimeError("pixel %d,%d still dark after %g s of the load steps" % (x, y, timeout))
+                    raise RuntimeError("%s after %g s of the load steps" % (unmet, timeout))
                 time.sleep(SETTLE_POLL_S)
         finally:
             os.unlink(shot)
 
     def _touch(self, qmp, x, y, down):
-        qmp.call("input-send-event", events=[
-            {"type": "abs", "data": {"axis": "x", "value": x * ABS_MAX // (self.width - 1)}},
-            {"type": "abs", "data": {"axis": "y", "value": y * ABS_MAX // (self.height - 1)}},
-            {"type": "btn", "data": {"button": "left", "down": down}}])
+        touch(qmp, (self.width, self.height), x, y, down)

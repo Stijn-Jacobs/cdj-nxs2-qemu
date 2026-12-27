@@ -5,7 +5,7 @@ Every control here resolves its action in midi/cdj_actions.py, which is the
 one table of front-panel report bits, or for a player without the CDJ report
 in that player's own actions (cdj_actions.player_actions), and sends through a
 `send(datagram)` callable (the relay, for one deck's tag). The drawing and the mouse live in
-deck_view.py; this module is toolkit-free.
+face_view.py; this module is toolkit-free.
 """
 
 import math
@@ -48,22 +48,30 @@ def describe(key):
 
 
 class KeyControl:
-    """A panel key, down exactly as long as the mouse button is."""
+    """A panel key, down as long as the mouse button is. A key with `tap_s`
+    is down at least that long: a click quicker than that is held until then,
+    from a timer of its own so a slow frame cannot stretch it, and a button
+    held past it is a long push, released with the button."""
 
-    def __init__(self, action_name, send, model=None):
+    def __init__(self, action_name, send, model=None, tap_s=0.0):
         self.send = send
         self.look = look_for(action_name, model)
         self.action = A.resolve(action_name, model=model) if action_name else None
+        self.tap_s = tap_s
         self.down = False
+        self.since = 0.0
+        self.timer = None
 
     @property
     def live(self):
-        return self.look != INERT and isinstance(self.action, (A.KeyAction, A.FrameKey))
+        return self.look != INERT and isinstance(self.action, (A.KeyAction, A.FrameKey, A.FramePad))
 
     def press(self):
         if not self.live or self.down:
             return False
+        self._let_go()
         self.down = True
+        self.since = time.monotonic()
         self.send(self.action.hold_datagram())
         return True
 
@@ -71,8 +79,20 @@ class KeyControl:
         if not self.down:
             return False
         self.down = False
-        self.send(self.action.release_datagram())
+        short = self.tap_s - (time.monotonic() - self.since)
+        if short > 0:
+            self.timer = threading.Timer(short, self._let_go)
+            self.timer.start()
+        else:
+            self.send(self.action.release_datagram())
         return True
+
+    def _let_go(self):
+        """The release a click's timer owes, now."""
+        timer, self.timer = self.timer, None
+        if timer:
+            timer.cancel()
+            self.send(self.action.release_datagram())
 
 
 class Jog:
@@ -198,6 +218,15 @@ class Level:
             pos = round(pos * (self.stops - 1)) / (self.stops - 1)
         return pos
 
+    def follow(self, datagram):
+        """Stand where a controller has put this level, sending nothing.
+        Whether the datagram is this level's."""
+        pos = A.share_of(self.action, datagram, self.stops)
+        if pos is None:
+            return False
+        self.pos, self.sent = self._snap(pos), None
+        return True
+
     def nudge(self, delta):
         """Move by `delta` of the travel, or one stop in its direction."""
         if self.stops > 1 and delta:
@@ -213,6 +242,30 @@ class Level:
         if datagram != self.sent:
             self.sent = datagram
             self.send(datagram)
+
+
+class Strip:
+    """A touch strip: a finger on it while the mouse button is down, at the
+    place it was put first, then wherever the mouse takes it."""
+
+    def __init__(self, action, send):
+        self.action = action
+        self.send = send
+        self.sent = None
+
+    def touch(self, pos):
+        datagram = self.action.at(pos)
+        if datagram == self.sent:
+            return
+        down, self.sent = self.sent is not None, datagram
+        self.send(datagram)
+        if not down:
+            self.send(self.action.hold_datagram())
+
+    def release(self):
+        if self.sent is not None:
+            self.sent = None
+            self.send(self.action.release_datagram())
 
 
 class DoubleClick:

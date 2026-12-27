@@ -21,16 +21,26 @@ bridge. Ctrl-C stops everything.
          ./start.sh --net       give the player a network card to the
                                  internet, for its online features (the
                                  RK3399 Linux players)
+         ./start.sh --headphones <device>|off
+                                 the player's headphones output on a second
+                                 sound device, for this start (see "Headphones"
+                                 in docs/using-the-deck.md)
+         ./start.sh --booth     start the mixer and the players of the booth
+                                 ./setup.sh --booth made, with the sound
+                                 from the mixer
          ./start.sh stop        stop the running players from another shell
          ./start.sh --dry-run   show what would be started
   env:   every knob of scripts/run/rig.sh still works (AUDIODEV=, NOSOUND=1,
          GUI_DISPLAY=, PRIO=, TBFAST=0, ...). CDJ_MCU=0 starts an XDJ-AZ
-         without its deck microcontrollers' own firmware.
+         or OPUS-QUAD without its microcontrollers' own firmware,
+         CDJ_MIXER_DSP=0 without its mixer's sound processor.
 """
 
 import glob
 import ipaddress
+import json
 import os
+import re
 import secrets
 import shlex
 import shutil
@@ -38,11 +48,13 @@ import signal
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
-from . import chain, conf, deck, dsp_module, firmware, host, model, mods, setup, sites, vm
+from . import booth_run, chain, conf, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, setup, sites, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
-from .layout import Layout
+from .layout import Layout, commands
+from midi import profiles
 
 
 def _python_cmd(value, default=()):
@@ -85,7 +97,7 @@ def _vnc_screens(lay, env, decks):
     vnc_want = int(nonempty(env, "CDJ_APP_VNC_BASE", "5920"))
     # A port another program (or a leftover QEMU) holds makes the display
     # board's QEMU exit at once, and the app then waits for its screen forever.
-    vnc_base = host.pick_port_block(vnc_want, int(decks))
+    vnc_base = host.pick_port_block(vnc_want + 1, int(decks)) - 1
     if vnc_base != vnc_want:
         say("TCP %d+ is reserved or in use here; the deck app's VNC screens use %d+ instead" % (
             vnc_want, vnc_base))
@@ -96,6 +108,9 @@ def _vnc_screens(lay, env, decks):
 
 
 WEB_PORT = 7210
+MIXER_APP_PORT = 7220
+# The app's screen ports of a mixer, clear of those a player started at the same moment looks for.
+MIXER_VNC_BASE = 5930
 
 
 def _web_command(lay, c, env, decks, web):
@@ -123,44 +138,97 @@ def _web_command(lay, c, env, decks, web):
     return argv, url
 
 
-def _stale_builds(lay, env):
-    """Build trees older than the board sources, judged by
-    scripts/build/source_stamp.sh, which build.sh stamps them with."""
+# What build.sh exits with when a build tool is not installed.
+NO_TOOLS = 3
+# The build.sh phases that make an emulator.
+QEMU_PHASES = ("main", "display", "vm", "m68k")
+
+
+def _stale_builds(lay, env, phases):
+    """{phase: build tree} of the build.sh phases whose build is older than its
+    sources, judged by scripts/build/source_stamp.sh, which build.sh stamps
+    them with."""
     bash = host.find_bash()
     if lay.packaged or not bash:
-        return []
-    script = '. "%s"; CDJ_EMU_DIR="%s"; cdj_stale_builds' % (
-        host.posix(os.path.join(lay.scripts, "build", "source_stamp.sh")), host.posix(lay.emu))
+        return {}
+    script = '. "%s"; CDJ_EMU_DIR="%s"; cdj_stale_builds %s' % (
+        host.posix(os.path.join(lay.scripts, "build", "source_stamp.sh")), host.posix(lay.emu), " ".join(phases))
     out = subprocess.run([bash, "-c", script], env=env, capture_output=True, text=True).stdout
-    return [line for line in out.splitlines() if line.strip()]
+    return dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
 
 
-def _rebuild_if_stale(lay, env, dry, guest_arch=""):
+def _build_env(player, env):
+    """`env` with what build.sh needs to find this player's builds."""
+    if not player.is_linux:
+        return env
+    return dict(env, GUEST_ARCH=player.guest_arch, LINUX_BUILD=setup.linux_build(),
+                QEMU_VM_BUILD=host.posix(vm.build_tree(env)))
+
+
+def stale_builds(lay, player, env):
+    """{build.sh phase: [what is older than its sources]} of the emulators the
+    player runs on and, of a Linux player, its guest kernel and stand-in."""
+    phases = vm.build_phases(player, env) if player.is_linux else [p for p in player.build if p in QEMU_PHASES]
+    # Side by side: on Windows each takes a second or two.
+    with ThreadPoolExecutor() as pool:
+        guest = pool.submit(vm.stale_guest, lay, player.guest_arch) if player.is_linux else None
+        stale = {phase: [tree] for phase, tree in _stale_builds(lay, _build_env(player, env), phases).items()}
+        if guest and guest.result():
+            stale["linux"] = guest.result()
+    return stale
+
+
+def builds_current(lay, player, env):
+    """Whether the emulators of `player` are as new as their sources. When not,
+    says which are older and the command that builds them, and builds nothing
+    itself: a mixer and a booth only start (STALE_CHECK=0: the old build)."""
+    stale = stale_builds(lay, player, env) if env.get("STALE_CHECK", "1") == "1" else {}
+    if stale:
+        chain.err("the %s's emulator is older than its source." % player.title)
+        chain.err("  ./build.sh %s   builds it again" % " ".join(stale))
+        chain.err("  STALE_CHECK=0   before the command starts the old build")
+    return not stale
+
+
+def _rebuild_if_stale(lay, player, env, dry):
     """The boards and patches are compiled into the QEMU binaries, so after a
     pull that changed them the decks would run the old code; a Linux player's
-    (guest_arch) guest kernel and stand-in likewise. Rebuilds automatically
-    when the source has changed since the last build, so a stale build never
-    runs silently. False only when the rebuild ran and failed. STALE_CHECK=0
-    skips the check."""
+    guest kernel and stand-in and the mixer DSP's runner likewise. Rebuilds
+    what is older than its sources, so a stale build never runs silently.
+    A build whose tools are not installed is kept, with what to install said.
+    False only when the rebuild ran and failed. STALE_CHECK=0 skips the
+    check."""
+    if player.is_mixer:
+        return builds_current(lay, player, env) or dry
     if env.get("STALE_CHECK", "1") != "1":
         return True
-    stale = vm.stale_guest(lay, guest_arch) if guest_arch else _stale_builds(lay, env)
+    stale = stale_builds(lay, player, env)
     if not stale:
         return True
-    phases, shown = ["main", "display"], "./build.sh main display"
-    if guest_arch:
-        env = dict(env, GUEST_ARCH=guest_arch, LINUX_BUILD=setup.linux_build())
-        phases, shown = ["linux"], "GUEST_ARCH=%s ./build.sh linux" % guest_arch
+    phases = list(stale)
+    shown = ("GUEST_ARCH=%s " % player.guest_arch if "linux" in stale else "") + "./build.sh " + " ".join(phases)
     say("the emulator's source has changed since it was last built:")
-    for s in stale:
-        say("    " + s)
+    for path in sum(stale.values(), []):
+        say("    " + path)
     if dry:
         say("%s would run to pick the changes up" % shown)
         return True
+    slow = "vm" in stale or any(p.endswith("/Image") for p in stale.get("linux", []))
     say("rebuilding now (%s), or set STALE_CHECK=0 to start the old build:" % (
-        "10-30 min" if any(p.endswith("/Image") for p in stale) else "a few minutes"))
-    return subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh"))] + phases,
-                          env=env).returncode == 0
+        "up to 30 min" if slow else "a few minutes"))
+    env = _build_env(player, env)
+    for phase in phases:
+        code = subprocess.run([host.find_bash(), host.posix(os.path.join(lay.emu, "build.sh")), phase],
+                              env=env).returncode
+        if code == NO_TOOLS:
+            say("starting with the old build (%s) until the tools above are installed" % ", ".join(
+                os.path.basename(p.rstrip("/")) for p in stale[phase]))
+        elif code:
+            chain.err("the rebuild failed (./build.sh %s); STALE_CHECK=0 ./start.sh starts the old build" % phase)
+            return False
+        elif phase in QEMU_PHASES:
+            env = dict(env, PATCHED="1")        # the next one finds patches/ applied
+    return True
 
 
 def _net_backend_ok(qemu):
@@ -214,7 +282,7 @@ def _finish_setup(lay, player, missing, dry, named):
     if dry or not stdin_is_tty():
         return False
     try:
-        ans = input("run ./setup.sh now? [Y/n] ").strip() or "y"
+        ans = input(commands("run ./setup.sh now? [Y/n] ")).strip() or "y"
     except EOFError:
         print()
         return False
@@ -226,12 +294,13 @@ def _finish_setup(lay, player, missing, dry, named):
 def _offer_faster_module(lay, player, env, dry):
     """The installed DSP module still loads, but the generator has since got
     faster. Asks once per revision, and only at a terminal."""
-    if (dry or lay.packaged or not player.builds_dsp_module or not stdin_is_tty()
+    if (dry or not player.builds_dsp_module or not stdin_is_tty()
             or env.get("C66X_JIT") or env.get("MODULE") == "none" or not dsp_module.upgrade_due(lay, player)):
         return
     say("the DSP module for the %s was built by an older generator; a new one runs faster." % player.title)
     try:
-        ans = input("build it now (about 30 minutes)? [y/N] ").strip().lower()
+        ans = input("build it now (about %d minutes)? [y/N] " % dsp_build.build_minutes(
+            dsp_build.wanted_jobs(env, host.free_memory_mb()))).strip().lower()
     except EOFError:
         print()
         return
@@ -239,41 +308,52 @@ def _offer_faster_module(lay, player, env, dry):
         dsp_module.decline_upgrade(lay, player)
         say("keeping the old module (%s builds the faster one)" % dsp_module.build_command(lay, player))
         return
-    script = host.posix(os.path.join(lay.scripts, "build", "build_dsp_module.sh"))
-    if subprocess.run([host.find_bash(), script], env=dict(env, CDJ_MODEL=player.id)).returncode != 0:
+    if subprocess.run(chain.launcher_argv() + ["run", "dsp_build"],
+                      env=chain.launcher_env(dict(env, CDJ_MODEL=player.id))).returncode != 0:
         chain.err("the DSP module build failed; starting with the old one")
 
 
+def _deck_qemus():
+    """The process ids of the SH players' QEMUs that run now."""
+    if host.is_windows():
+        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True).stdout
+        return {int(pid) for pid in re.findall(rb'^"qemu-system-sh4(?:eb)?\.exe","(\d+)"', out, re.M)}
+    return {int(pid) for how in (["-x", "qemu-system-sh4"], ["-f", "qemu-system-sh4eb"])
+            for pid in subprocess.run(["pgrep"] + how, capture_output=True).stdout.split()}
+
+
+def _end(pid):
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        pass
+
+
 def stop(lay):
-    """Ask every running rig to stop its decks in order, then end any QEMU
-    that is still there."""
-    requests = []
-    for f in glob.glob(os.path.join(lay.tmp, "cdj-stop-*")):
-        open(f, "a").close()
-        requests.append(f)
-    deadline = time.time() + 75
-    while any(os.path.exists(f) for f in requests) and time.time() < deadline:
-        time.sleep(0.5)
+    """Ask every running rig to stop its decks in order, then end those of
+    their QEMUs that are still there. What starts after the request runs on."""
+    qemus = _deck_qemus()
     # A Linux player's QEMU is a stock one, so only the one start ran is ended.
     for f in glob.glob(os.path.join(lay.tmp, "cdj-vm-*.pid")):
-        try:
-            with open(f) as pid:
-                os.kill(int(pid.read()), signal.SIGTERM)
-        except (OSError, ValueError):
-            pass
-        chain.remove(f)
-    if host.is_windows():
-        subprocess.run(["taskkill", "/F", "/IM", "qemu-system-sh4.exe", "/IM", "qemu-system-sh4eb.exe"],
-                       capture_output=True)
-    else:
-        subprocess.run(["pkill", "-x", "qemu-system-sh4"], capture_output=True)
-        subprocess.run(["pkill", "-f", "qemu-system-sh4eb"], capture_output=True)
+        pid = chain.RunFile.read(f)
+        if pid:
+            _end(int(pid))
+    runs = {f: chain.RunFile.read(f) for f in glob.glob(os.path.join(lay.tmp, "cdj-run-*"))}
+    runs = {f: request for f, request in runs.items() if request}
+    for request in runs.values():
+        open(request, "a").close()
+    deadline = time.time() + 75
+    while any(chain.RunFile.read(f) == request for f, request in runs.items()) and time.time() < deadline:
+        time.sleep(0.5)
+    for pid in qemus & _deck_qemus():
+        _end(pid)
     say("stopped.")
     return 0
 
 
 def main(argv):
-    dry, app, service, model_id, web, net = False, None, None, "", "", False
+    dry, app, service, model_id, web, net, phones = False, None, None, "", "", False, ""
+    booth = False
     args = iter(argv)
     for a in args:
         if a == "stop":
@@ -294,24 +374,42 @@ def main(argv):
             service = False
         elif a == "--net":
             net = True
+        elif a == "--booth":
+            booth = True
+        elif a == "--headphones":
+            phones = next(args, "")
+            if not phones:
+                chain.err("--headphones needs a sound device or off")
+                return 2
         elif a == "--model":
             model_id = next(args, "")
             if not model_id:
                 chain.err("--model needs a player (one of: %s)" % " ".join(model.list_models()))
                 return 2
         elif a in ("-h", "--help"):
-            sys.stdout.write(__doc__[__doc__.index("  usage:"):])
+            sys.stdout.write(commands(__doc__[__doc__.index("  usage:"):]))
             return 0
         else:
             chain.err("unknown argument: %s (./start.sh --help)" % a)
             return 2
     lay = Layout()
+    if booth and model_id:
+        chain.err("--booth starts the mixer and players ./setup.sh --booth chose, so it takes no --model")
+        return 2
+    if booth and dry:
+        return booth_run.main(lay, conf.load(lay.conf, warn=chain.err), dry)
     if not os.path.isfile(lay.conf):
         chain.err("no cdj.conf yet -- run ./setup.sh first (it builds, prepares the firmware")
         chain.err("and the USB stick, and asks how you want the decks set up).")
         return 1
     values = conf.load(lay.conf, warn=chain.err)
+    if booth:
+        return booth_run.main(lay, values, dry)
     c = conf.with_start_defaults(values)
+    if os.environ.get("CDJ_BOOTH_PLAYER"):
+        c.update(booth_run.player_settings(os.environ, c))
+    if phones:
+        c["CDJ_HEADPHONES"] = phones
     try:
         player = model.load(model_id or c["CDJ_MODEL"] or None)
     except model.ModelError as e:
@@ -337,15 +435,17 @@ def main(argv):
                           *(["Not the v%s images: %s" % (player.fw_version, " ".join(differ))] if differ else []),
                           *(["Switched off for it:"] + ["  - " + line for line in off] if off else []))
     if player.launch == "vm":
-        env = dict(os.environ)
+        env = dict(lay.runtime_env() if lay.packaged else {}, **os.environ)
         env.update(DJLINK=c["CDJ_DJLINK"], GROUP=c["CDJ_GROUP"])
+        mixer_dsp.settle(lay, player, env)
         if c["CDJ_AUDIO"] != "1":
             env["NOSOUND"] = "1"
-        for k in ("QEMU_BUILD", "CDJ_CABINET"):
+        env.update(CDJ_HEADPHONES=c["CDJ_HEADPHONES"], CDJ_MASTER=c["CDJ_MASTER"])
+        for k in ("QEMU_BUILD", "QEMU_EB_BUILD", "CDJ_CABINET"):
             if c[k]:
                 env[k] = c[k]
         mods.apply(mods.load(lay, player.id), c, env)
-        if not _rebuild_if_stale(lay, env, dry, player.guest_arch):
+        if not _rebuild_if_stale(lay, player, env, dry):
             return 1
         if net and not _ensure_net_backend(lay, player, env, dry):
             return 1
@@ -353,14 +453,12 @@ def main(argv):
         app_cmd = _face_app(lay, c, player, env) if use_app else []
         if app_cmd is None:
             return 1
-        bridge = _vm_bridge(lay, player, c)
-        if bridge and app_cmd:
-            # The panel port takes one client at a time.
-            say("the virtual deck app drives the %s's panel, so the controller bridge stays off" % player.title)
-            bridge = None
-        return vm.start(player, env, dry, bridge, app_cmd, net)
+        return vm.start(player, env, dry, _vm_bridge(lay, player, c), app_cmd, net)
     if not player.is_rig:
-        use_app = c["CDJ_APP"] == "1" if app is None else app
+        # A board without a screen has the app's window or none.
+        use_app = (c["CDJ_APP"] == "1" or not player.has_window) if app is None else app
+        if player.is_mixer and not player.has_audio:
+            say(player.silent_note)
         return _start_deck(lay, player, c, dry, use_app and bool(player.app_face))
     if app is None:
         # The packaged program's window is the virtual deck app unless the
@@ -417,7 +515,7 @@ def main(argv):
         env["PLAYERNO"] = nonempty(env, "PLAYERNO", "%N%")
     launch = chain.script_argv("live_linked" if decks == "2" else "live", [c["CDJ_NAME"], decks])
 
-    if not _rebuild_if_stale(lay, env, dry):
+    if not _rebuild_if_stale(lay, player, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
 
@@ -478,7 +576,8 @@ def main(argv):
 # How start leaves out a feature the player does not support: the cdj.conf
 # keys it resets and the environment knobs it drops (a flag is cleared).
 _CONF_OFF = {"two_decks": {"CDJ_DECKS": "1"}, "djlink": {"CDJ_DJLINK": "0"}, "app": {"CDJ_APP": "0"},
-             "service": {"CDJ_SERVICE": "0"}, "midi": {"CDJ_CONTROLLER": "none"}}
+             "service": {"CDJ_SERVICE": "0"}, "midi": {"CDJ_CONTROLLER": "none"},
+             "headphones": {"CDJ_HEADPHONES": "off"}}
 _KNOBS_OFF = {"service": ("SERVICE",), "snapshot": ("SNAPSHOT",), "stick_image": ("MEDIA_IMG_SRC", "MEDIA_IMG_SRC2"),
               "stick_folder": ("MEDIA_MODE",), "prio": ("PRIO",)}
 
@@ -494,7 +593,8 @@ def _leave_out_unsupported(player, c, flags):
              "service": (c["CDJ_SERVICE"] == "1" or env.get("SERVICE") == "1") if flags["service"] is None
              else flags["service"],
              "net": flags["net"],
-             "midi": c["CDJ_CONTROLLER"] != "none", "snapshot": bool(env.get("SNAPSHOT")),
+             "midi": c["CDJ_CONTROLLER"] != "none", "headphones": c["CDJ_HEADPHONES"] != "off",
+             "snapshot": bool(env.get("SNAPSHOT")),
              "stick_image": bool(env.get("MEDIA_IMG_SRC") or env.get("MEDIA_IMG_SRC2")),
              "stick_folder": nonempty(env, "MEDIA_MODE", "img") != "img", "prio": bool(env.get("PRIO"))}
     for feature in model.FEATURES:
@@ -523,9 +623,9 @@ def _vm_bridge(lay, player, c):
     """The controller bridge's command for a Linux player, which takes its
     lines on the player's panel port (vm.start adds it), or None."""
     if c["CDJ_CONTROLLER"] == "none":
-        if glob.glob(os.path.join(lay.emu, "midi", "mappings", "*-%s.json" % player.id)):
+        if any(vm.mapping(lay, player, name) for name, _ in profiles.available()):
             say("a MIDI controller can play the %s: ./setup.sh --reconfigure sets one up, or run" % player.title)
-            say("midi/bridge.py --mapping <controller>-%s --relay 127.0.0.1:<the panel port below>" % player.id)
+            say("midi/bridge.py --controller <name> --model %s --relay 127.0.0.1:<the panel port below>" % player.id)
         return None
     mapping = vm.mapping(lay, player, c["CDJ_CONTROLLER"])
     if not mapping:
@@ -535,7 +635,7 @@ def _vm_bridge(lay, player, c):
     if not py:
         return None
     return py + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"],
-                 "--mapping", mapping]
+                 "--mapping", mapping, "--model", player.id]
 
 
 def _start_deck(lay, player, c, dry, app=False):
@@ -544,16 +644,21 @@ def _start_deck(lay, player, c, dry, app=False):
     it, sending the drawn keys to the panel socket the host keyboard uses."""
     env = dict(os.environ)
     if lay.packaged:
-        env["MAIN_QEMU"] = lay.qemu_binaries()[0]
+        env["MAIN_QEMU"] = lay.packaged_qemu(player.main_arch)
+        if player.dsps:
+            # Their runner is beside the DSP core.
+            env.setdefault("C66X_JIT_LIB", lay.runtime_env()["C66X_JIT_LIB"])
     elif not env.get("MAIN_QEMU"):
         for k in ("QEMU_BUILD", "QEMU_EB_BUILD"):
             if c[k]:
                 env[k] = c[k]
     env.update(DJLINK=c["CDJ_DJLINK"], GROUP=c["CDJ_GROUP"])
+    if player.supports("djlink"):
+        say("Pro DJ Link: %s" % ("on " + env["GROUP"] if env["DJLINK"] == "1" else "off"))
     mods.apply(mods.load(lay, player.id), c, env)
     if c["CDJ_AUDIO"] != "1":
         env["NOSOUND"] = "1"
-    if not _rebuild_if_stale(lay, env, dry):
+    if not _rebuild_if_stale(lay, player, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
     decks = 2 if c["CDJ_DECKS"] == "2" else 1
@@ -566,6 +671,13 @@ def _start_deck(lay, player, c, dry, app=False):
         app_cmd = _face_app(lay, c, player, env)
         if app_cmd is None:
             return 1
+        if player.dsps:
+            # A mixer: its controls go to its panel stand-in (launcher/mixer_relay.py).
+            port = host.pick_tcp_port(MIXER_APP_PORT)
+            with open(os.path.join(lay.emu, "players", player.app_face, "face.json"), encoding="utf-8") as f:
+                env["CDJ_MIXER_APP"] = "%s1:%d" % (json.load(f)["tag"], port)
+            app_cmd += ["--relay", "127.0.0.1:%d" % port]
+            return deck.start(player, env, dry, app_cmd, decks)
         env["CDJ_PANEL_KEYSOCK"] = nonempty(env, "CDJ_PANEL_KEYSOCK", str(host.pick_udp_port(deck.PANEL_KEY_PORT)))
         env["CDJ_PANEL_STATESOCK"] = nonempty(env, "CDJ_PANEL_STATESOCK",
                                               str(host.pick_udp_port(deck.PANEL_STATE_PORT)))
@@ -581,13 +693,13 @@ def _face_app(lay, c, player, env):
     app_py = _app_python(lay, c)
     if app_py is None:
         return None
-    vnc_want = int(nonempty(env, "CDJ_APP_VNC_BASE", "5920"))
-    vnc_base = host.pick_port_block(vnc_want, 1)
+    vnc_want = int(nonempty(env, "CDJ_APP_VNC_BASE", str(MIXER_VNC_BASE if player.is_mixer else 5920)))
+    vnc_base = host.pick_port_block(vnc_want + 1, 1) - 1    # deck N's port is the base + N
     if vnc_base != vnc_want:
         say("TCP %d+ is reserved or in use here; the deck app's VNC screen uses %d+ instead" % (
             vnc_want, vnc_base))
     env["GUI_DISPLAY"] = "vnc=127.0.0.1:%d" % (vnc_base + 1 - 5900)
-    env["CDJ_APP_LOG"] = env.get("CDJ_APP_LOG") or os.path.join(lay.logs, "app.log")
+    env["CDJ_APP_LOG"] = env.get("CDJ_APP_LOG") or os.path.join(lay.logs, player.id + "-app.log")
     return app_py + [os.path.join(lay.emu, "app", "virtual_deck.py"), "--model", player.app_face,
                      "--decks", "1", "--prefix", c["CDJ_NAME"], "--vnc-base", str(vnc_base)]
 
@@ -600,7 +712,9 @@ def _shown(argv):
 
 def run(lay, env, launch, bridge, app_cmd, web_cmd=()):
     os.makedirs(lay.logs, exist_ok=True)
-    env["LAUNCHER_STOP_FILE"] = "%s/cdj-stop-%d" % (lay.tmp, os.getpid())
+    # A booth names the file it stops this player by.
+    env["LAUNCHER_STOP_FILE"] = chain.stop_file() or "%s/cdj-stop-%d" % (lay.tmp, os.getpid())
+    chain.remove(env["LAUNCHER_STOP_FILE"])
     env = chain.launcher_env(env)
     stop = lambda *_: open(env["LAUNCHER_STOP_FILE"], "a").close()
     signal.signal(signal.SIGINT, stop)

@@ -243,6 +243,11 @@ class Profile:
     def controls(self):
         return self.data["controls"]
 
+    def put(self, name, result):
+        """Record a capture, keeping what one press of the control cannot show."""
+        kept = {k: v for k, v in self.controls.get(name, {}).items() if k in ("shifted", "layered")}
+        self.controls[name] = {**result, **kept}
+
     def save(self):
         self.data["match"] = self.match
         self.data.setdefault("note", "captured from the device by learn.py; "
@@ -254,8 +259,10 @@ class Profile:
     def find(self, result):
         """The control name already recorded at this MIDI address, if any."""
         for name, c in self.controls.items():
-            if (c["port"], c["type"], c["channel"], c["number"]) == \
-                    (result["port"], result["type"], result["channel"], result["number"]):
+            # A control without a port is on whichever the controller has.
+            if c.get("port", result["port"]) == result["port"] and \
+                    (c["type"], c["channel"], c["number"]) == \
+                    (result["type"], result["channel"], result["number"]):
                 return name
         return None
 
@@ -285,7 +292,7 @@ def report_collisions(controls):
     """Two names on one MIDI address means one capture caught the wrong thing."""
     seen = collections.defaultdict(list)
     for name, c in controls.items():
-        seen[(c["port"], c["type"], c["channel"], c["number"])].append(name)
+        seen[(c.get("port"), c["type"], c["channel"], c["number"])].append(name)
     clashes = {k: v for k, v in seen.items() if len(v) > 1}
     if not clashes:
         return
@@ -388,7 +395,7 @@ def free_capture(prof, ports, settle):
             if name == "q":
                 break
             if name:
-                prof.controls[name] = result
+                prof.put(name, result)
             flush(ports)
             print()
     except (KeyboardInterrupt, EOFError):
@@ -463,7 +470,7 @@ def cmd_show(args):
         if name.startswith("_"):
             continue
         extra = {k: v for k, v in spec.items() if k not in ("action", "deck")}
-        print(f"  {name:<24} -> {spec.get('deck', ''):<6} {spec['action']:<16}"
+        print(f"  {name:<24} -> {spec.get('deck', ''):<6} {str(spec['action']):<16}"
               f"{' ' + str(extra) if extra else ''}")
 
 
@@ -604,7 +611,7 @@ def cmd_session(args):
               + (f"   also: {', '.join(result['also_seen'])}"
                  if result["also_seen"] else ""))
         if i < len(names):
-            prof.controls[label] = result
+            prof.put(label, result)
 
     if len(bursts) != len(names):
         print("\nBurst count does not match the name list, so the bindings")

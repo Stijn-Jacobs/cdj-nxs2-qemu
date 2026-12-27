@@ -9,7 +9,7 @@ bytes through as hex (index passthrough), synced on the builder-proven
 TX[0].bit7 invariant. No firmware bytes appear here: every stimulus frame
 below is hand-built and distinct from observed traffic.
 
-Method: the test compiles the REAL hw/cdj/boards/cdj850/xc/vfd.c with
+Method: the test compiles the REAL hw/dj/boards/cdj850/xc/vfd.c with
 stub QEMU headers (no emulator needed, skipped without a C compiler),
 feeds synthetic TX byte streams through vfd_note_tx(), and asserts the
 exact vfd_text() strings.
@@ -299,8 +299,8 @@ def vfd_exe(tmp_path_factory):
     r = subprocess.run(
         [cc, "-pipe", "-std=gnu11", "-O1", "-include", str(d / "_pre.h"),
          "-I", str(d),
-         "-I", path("hw", "cdj", "boards", "cdj850", "xc"),
-         str(main_c), path("hw", "cdj", "boards", "cdj850", "xc", "vfd.c"),
+         "-I", path("hw", "dj", "boards", "cdj850", "xc"),
+         str(main_c), path("hw", "dj", "boards", "cdj850", "xc", "vfd.c"),
          "-o", str(exe)],
         capture_output=True, text=True, timeout=120)
     if r.returncode != 0:

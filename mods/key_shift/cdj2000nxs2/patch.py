@@ -5,9 +5,10 @@ is held, sent to the DSP in a field of the id-block that the stock program
 never reads, cleared on every track load and shown in the title bar's key;
 and on the DSP program MAIN carries, the resampler in front of the MASTER
 TEMPO vocoder that turns it into a pitch shift (dsp_keyshiftdsp.s)."""
-from dsppatch import DspBranch, DspEdit, DspMod
+from dsppatch import B_S1, B_S2, CALLP, DspBranch, DspBuilt, DspCallTarget, DspCode, DspEdit, DspMod, DspSite
 from players.cdj2000nxs2.firmware import DSP_PROFILE, PAD_MODES, PADS
-from sigpatch import Anchor, FreeEnd, Mod
+from sigfind import Anchor, FreeEnd
+from sigpatch import Mod
 
 # DSPoutCTL's compare of its speed block against the mirror it last sent: the
 # pool load of the mirror 0x09944184 into r13 through the shll2 of the first
@@ -83,11 +84,6 @@ KEY_TEXT = (0x081FB500, FreeEnd(-0x4B00))
 CODE = DSP_PROFILE.cave[0]
 KS_MT, KS_HOP_A, KS_HOP_B, KS_PULL, KS_APPEND, KS_MT_PLAY = (CODE + 8 * k for k in range(6))
 
-
-# The words a b or callp into the code is built on: its opcode, unit and p-bit.
-CALLP = 0x10000012
-B_S1, B_S2 = 0x00000010, 0x00000012
-
 # Each edit is found by the program's own words around it (on 1.87 at the
 # address in its comment), the mod's other edited words left out.
 DSP_EDITS = (
@@ -115,13 +111,27 @@ DSP_EDITS = (
             0x005BBA11, DspBranch(B_S1 | 1, KS_APPEND)),
 )
 
+# The addresses dsp_keyshiftdsp.s is written with are the ones MAIN 1.87's
+# program has; the words assembled from it carry them as the constants of
+# mvkl / mvkh pairs, and each is replaced by where the program being patched
+# has it: the halfword the id-block's word 2 is published to, found from the
+# pair that builds the word's address; the stream puller's return point, 8
+# bytes past its edited load (edit 4); the EDMA copy the engines' appends
+# call, which the stock branch of edits 6 and 7 aims at.
+# The scratch (DDR3 past the program's last section) is a choice of free
+# memory, not an address of the program, and stays as assembled.
+DSP_SYMBOLS = (
+    (0x008A73CA, DspBuilt('020c5744,08034000,*1,*1,e0a40023,00480204,04940fd8,0380736e,d8aa2c6e',
+                          lo=8, hi=12, delta=2)),
+    (0x8003E4E8, DspSite(4, 8)),
+    (0x8007D0B0, DspCallTarget((6, 7))),
+)
+
 MODS = {
     'keyshift': Mod(
         what='key shift: the shift sent to the DSP in the id-block',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(SHIFT, SPEED_SNAP),
         hook=True,
         **BLOCK_COMPARE,
@@ -130,8 +140,6 @@ MODS = {
         what='key shift: pads A, B and C step it while MASTER TEMPO is held',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(PADS, PAD_COPIES, MT_KEY, PAD_MODE, PAD_QUEUE, PAD_LAST, PADS_DOWN, SHIFT),
         hook=True,
         **PAD_MODES,
@@ -140,8 +148,6 @@ MODS = {
         what='key shift: back to no shift on every track load',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(SHIFT,),
         hook=True,
         **AUDIO_REQUEST,
@@ -150,8 +156,6 @@ MODS = {
         what='key shift: the title bar shows the shifted key',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(KEY_FIELD, KEY_TEXT, SHIFT, MODEL_LOCK, MODEL_UNLOCK),
         hook=True,
         after=('keyshiftpad',),
@@ -162,6 +166,6 @@ MODS = {
         target='dsp',
         fw_versions=('1.87',),
         edits=DSP_EDITS,
-        code=((CODE, 'keyshiftdsp'),),
+        code=((CODE, DspCode('keyshiftdsp', DSP_SYMBOLS)),),
     ),
 }

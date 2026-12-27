@@ -12,15 +12,16 @@ import struct
 
 import pytest
 
-import modelfw
 import patch_main
+import routines
+import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_osc import OscCpu, Sh4, WRAPPER
 from test_main_usbmidi import UsbMidiCpu
 from helpers import mod_row, stock_mods
 
-ABLETON_LINK = modelfw.mod_patch('ableton_link', 'cdj2000nxs2')
+ABLETON_LINK = routines.mod_patch('ableton_link', 'cdj2000nxs2')
 
 BASE = 0
 BEAT_OFF = 0x300
@@ -58,7 +59,7 @@ def build_image():
         pc = RECV_OFF + 2 * k
         struct.pack_into('<I', d, (pc & ~3) + 4 + 0x5C * 4, value)
     d[CAVE[0]:CAVE[1]] = b'\xff' * (CAVE[1] - CAVE[0])
-    profile = sigpatch.ImageProfile(flash_base=BASE, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=BASE, loadtab_off=0, loadtab_n=0,
                                     ram_base=BASE + CAVE[0], ram_end=BASE + CAVE[1],
                                     byteorder='<')
     return profile, bytes(d)
@@ -115,10 +116,10 @@ REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract',
 @pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason='extract/main_unpacked.bin not present')
 def test_real_main_has_each_signature_exactly_once_where_the_design_puts_it():
     with open(REAL_MAIN, 'rb') as f:
-        img = sigpatch.Image(nxs2.MAIN_PROFILE, f.read())
+        img = sigfind.Image(nxs2.MAIN_PROFILE, f.read())
     for name, span in (('abletonlink', 0x082DB248), ('abletonlinkpong', 0x083E1B8A)):
         mod = patch_main.MODS[name]
-        assert img.addr_of(sigpatch.find_sig(img, mod) + 2 * mod.start) == span
+        assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == span
 
 
 # -- the wire formats, from the Link headers -------------------------------------

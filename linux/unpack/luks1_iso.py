@@ -17,8 +17,6 @@ import binascii
 import hashlib
 import struct
 
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-
 from . import KeyMismatch, SectorImage
 
 SECTOR = 512
@@ -69,6 +67,8 @@ class Header:
 def xts_decrypt(key, data, first_sector):
     """aes-xts-plain64: each 512-byte sector is one XTS data unit whose tweak
     is its sector number, little-endian."""
+    # Imported here so a machine without the package can still load the module.
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
     aes = algorithms.AES(key)
     return b"".join(
         Cipher(aes, modes.XTS((first_sector + off // SECTOR).to_bytes(16, "little"))).decryptor().update(

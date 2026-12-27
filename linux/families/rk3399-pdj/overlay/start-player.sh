@@ -30,7 +30,7 @@ fi
 # X comes up in the panel's mode from xorg-panel.conf; switch to it in case a
 # host window's size was preferred.
 export DISPLAY=:0
-xrandr -s 1280x800
+xrandr -s @SCREEN@
 # The stick is in the mailbox as the unit's udev rules leave it once they have
 # mounted it. The player reads its mailbox when its start-up is done, and
 # takes the stick from it then.
@@ -44,6 +44,11 @@ for disk in vdb vdc; do
     fi
     shift 2
 done
+# What the Wi-Fi monitor would have written (wifi-state.tbl), so the player does
+# not wait for it.
+while read -r file content; do
+    case $file in /*) echo "$content" > "$file" ;; esac
+done < /usr/lib/cdj/wifi-state.tbl
 export HOME=/home/root LD_PRELOAD=/usr/lib/cdj/standin.so
 # The mods' knobs (CDJ_<NAME>=<value>) come on the kernel command line, for
 # the stand-in to read.

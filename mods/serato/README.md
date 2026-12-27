@@ -10,11 +10,14 @@ list ahead of Serato's answer. It needs no CDJ-3000X firmware file: a stock
 3000X v1.40 answers Serato's authentication under an all-zero key, and so does
 this mod (see the key, below).
 
-<img src="../../docs/img/mods/serato.png" alt="The deck in Serato DJ Pro as a CDJ-3000X, playing: the track title and key 4A, the beat boxes, Serato's detail waveform with beat grid ticks, the overview and 200.0 BPM" width="640">
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/serato-dark.webp">
+<img src="../../docs/img/mods/serato-light.webp" alt="The deck in Serato DJ Pro as a CDJ-3000X, playing: the track title and key 4A, the beat boxes, Serato's detail waveform with beat grid ticks, the overview and 200.0 BPM" width="880">
+</picture>
+</p>
 
-*Serato DJ Pro playing a track on the deck: title and key at the top, the beat
-boxes under them, Serato's detail waveform with the grid ticks in the centre,
-the overview and the BPM below.*
+<p align="center"><sub>Serato DJ Pro playing a track on the deck: title and key at the top, the beat boxes under them, Serato's detail waveform with the grid ticks in the centre, the overview and the BPM below.</sub></p>
 
 | | |
 |---|---|
@@ -174,7 +177,7 @@ the way Serato streams:
 The real 3000X's product id is one of `0x004E` to `0x0051` and is not in any
 firmware file; if you have read it off a deck, set `CDJ_3000X_PID`.
 
-**In the firmware.** `python mods/patch_update.py C2KNXS2.UPD out.UPD serato`
+**In the firmware.** `python modtools/patch_update.py C2KNXS2.UPD out.UPD serato`
 writes them into a real update (firmware 1.87). An image that already carries
 them is left as it is.
 

@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """How a transfer on the NXS2's MAIN <-> display link ends on each board.
 
-The DMA models are cut out of hw/cdj/boards/nxs2/sh7269_dmac.c (the
-display's DMAC, with rspi_xfer_ns from sh7269_periph.c) and dma1_link.c (MAIN's DMA1, with its state from
+The DMA models are cut out of hw/dj/sh7269/sh7269_dmac.c with the display's
+link in hw/dj/boards/nxs2/sh7269_dmalink.c (the display's DMAC and what
+the link adds to it) and dma1_link.c (MAIN's DMA1, with its state from
 cdj.h) and compiled with stubs for the guest memory, the socket, the timers
 and the virtual clock. A script of register writes and clock steps drives
 them and every "?" prints the two link channels. Skips when there is no C
@@ -41,7 +42,7 @@ STUBS = r"""
 #define QEMU_CLOCK_REALTIME 1
 typedef unsigned guint;
 typedef uint64_t hwaddr;
-typedef struct { int unused; } MemoryRegion;
+typedef struct { int ram; } MemoryRegion;
 typedef struct { int unused; } Notifier;
 typedef struct { int unused; } CharFrontend;
 static void free_at(void *p) { free(*(void **)p); }
@@ -107,8 +108,8 @@ static void run_until(int64_t ns)
 
 /* Guest memory reads back its own page number, so a byte on the socket names
  * the buffer it came from. */
-static unsigned stored;
-static void guest_read(uint32_t addr, void *buf, unsigned len) { memset(buf, addr >> 12, len); }
+static unsigned stored, reads;
+static void guest_read(uint32_t addr, void *buf, unsigned len) { reads++; memset(buf, addr >> 12, len); }
 static void guest_write(unsigned len) { stored += len; }
 
 /* The socket: what it took in all, the first byte of the last write, and how
@@ -152,10 +153,10 @@ LOOP = r"""
         } else if (!strncmp(line, "room", 4)) {
             room = n;
         } else {
-            printf("%u %d %u %" PRId64 " %u %d %u %" PRId64 " %u %u %u %d\n",
+            printf("%u %d %u %" PRId64 " %u %d %u %" PRId64 " %u %u %u %d %u\n",
                    CHCR(TX), s.pending[TX], DEI(TX), s.wire_end[TX],
                    CHCR(RX_CH), s.pending[RX_CH], DEI(RX_CH), s.wire_end[RX_CH],
-                   sent, last, stored, s.wire->expire >= 0);
+                   sent, last, stored, s.wire->expire >= 0, reads);
         }
     }
     return 0;
@@ -169,11 +170,22 @@ DISPLAY_STUBS = r"""
 #define SH7269_LCD_SIZE 0x1000
 #define SPILINK_FRAME 4096
 typedef struct { struct { uint32_t pc, pr, gregs[16]; } env; } SuperHCPU;
-typedef struct { int as; } CPUState;
+typedef struct { int unused; } AddressSpace;
+typedef struct { AddressSpace *as; } CPUState;
 typedef struct { uint8_t reg[0x100]; } Sh7269Rspi;
-static CPUState cpu_state;
-static SuperHCPU *current_cpu;
-static Sh7269Rspi *rspi1;
+static AddressSpace address_space;
+static CPUState cpu_state = { &address_space };
+static const uint8_t *sh7269_rspi_regs(Sh7269Rspi *r) { return r->reg; }
+/* Everything below the peripherals at 0xE0000000 is RAM. */
+#define RCU_READ_LOCK_GUARD() ((void)0)
+static MemoryRegion *address_space_translate(AddressSpace *as, uint32_t addr, hwaddr *offset,
+                                             hwaddr *len, bool is_write, int attrs)
+{
+    static MemoryRegion ram = { 1 }, port;
+
+    return addr < 0xE0000000 ? &ram : &port;
+}
+static bool memory_region_is_ram(MemoryRegion *mr) { return mr->ram; }
 #define CPU(cpu) (&cpu_state)
 #define SUPERH_CPU(cpu) (cpu)
 #define cpu_env(cpu) (&(cpu)->env)
@@ -185,14 +197,22 @@ static struct {
     bool have_hb;
 } spilink;
 static unsigned dei[256];
-static void sh2a_raise(SuperHCPU *cpu, unsigned vector, int prio) { dei[vector]++; }
-static void address_space_read(int as, uint32_t addr, int attrs, void *buf, unsigned len)
+static void sh7269_irq_raise(uint16_t vector, uint8_t level) { dei[vector]++; }
+static uint8_t sh7269_intc_level(uint16_t vector) { return 3; }
+static void address_space_read(AddressSpace *as, uint32_t addr, int attrs, void *buf, unsigned len)
 {
     guest_read(addr, buf, len);
 }
-static void address_space_write(int as, uint32_t addr, int attrs, const void *buf, unsigned len)
+static void address_space_write(AddressSpace *as, uint32_t addr, int attrs, const void *buf, unsigned len)
 {
     guest_write(len);
+}
+static void address_space_rw(AddressSpace *as, uint32_t addr, int attrs, void *buf, unsigned len, bool write)
+{
+    if (write)
+        guest_write(len);
+    else
+        guest_read(addr, buf, len);
 }
 static void physical_memory_read(uint32_t addr, void *buf, unsigned len) { guest_read(addr, buf, len); }
 static uint32_t ldl_be_p(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
@@ -204,30 +224,37 @@ static void spilink_hash_sync(void) {}
 static void spilink_rxdump(const uint8_t *buf, unsigned len) {}
 static void spilink_consume_hashes(unsigned len) {}
 static void lcd_mark_dirty(void) {}
-int64_t rspi_xfer_ns(uint32_t words);
 """
 
 DISPLAY_MAIN = r"""
 #define TX 4
 #define RX_CH 5
 #define RX spilink.rx
-#define WRITE(off, val) dmac_write(&s, off, val, 4)
-#define PRE_LOAD() dmac_pre_load(&s)
-#define CHCR(ch) s.chcr[ch]
+#define WRITE(off, val) dmac_write(&dmac, off, val, 4)
+#define PRE_LOAD() ((void)0)
+#define CHCR(ch) dmac.chcr[ch]
 #define DEI(ch) dei[SH7269_DEI_VECTOR(ch)]
 
 int main(void)
 {
-    static Sh7269Dmac s;
+    static Sh7269Dmac dmac;
+    static GuiDmaLink s;
     static SuperHCPU cpu;
     /* SPBR, SPCKD and SPCMD0 as the display firmware programs them. */
     static Sh7269Rspi rspi = { .reg = { [0x0A] = 0x02, [0x0C] = 0x07, [0x10] = 0x82 } };
 
+    dmac.cpu = &cpu;
+    dmac.board = (Sh7269DmacBoard) {
+        .opaque = &s, .run_chcr = link_run_chcr, .idle = link_idle,
+        .de_cleared = link_de_cleared, .claim = link_claim, .dei_level = 3,
+        .clear_de = true,
+    };
+    dmac.dmaor = 1;
+    s.dmac = &dmac;
     s.cpu = &cpu;
-    s.retry = timer_new(0, dmac_retry, &s);
-    s.wire = timer_new(1, dmac_retry, &s);
-    s.dmaor = 1;
-    rspi1 = &rspi;
+    s.retry = timer_new(0, link_retry, &s);
+    s.wire = timer_new(1, link_retry, &s);
+    gui_rspi1 = &rspi;
     spilink.present = true;
     spilink.rx = g_byte_array_new();
 """
@@ -298,7 +325,7 @@ int main(void)
 """
 
 State = collections.namedtuple("State", "chcr pending dei wire_end")
-Link = collections.namedtuple("Link", "tx rx sent last stored wire_timer")
+Link = collections.namedtuple("Link", "tx rx sent last stored wire_timer reads")
 
 
 def between(src, start, end):
@@ -307,16 +334,22 @@ def between(src, start, end):
 
 
 def source(*parts):
-    with open(path("hw", "cdj", "boards", "nxs2", *parts), encoding="utf-8") as fh:
+    with open(path("hw", "dj", "boards", "nxs2", *parts), encoding="utf-8") as fh:
         return fh.read()
 
 
 def display_program():
-    src = source("sh7269_dmac.c")
+    dmac = source("..", "..", "sh7269", "sh7269_dmac.c")
+    link = source("sh7269_dmalink.c")
+    header = source("..", "..", "sh7269", "sh7269.h")
     return (STUBS + DISPLAY_STUBS
-            + between(src, "#define SH7269_DMAC_BASE", "static const MemoryRegionOps dmac_ops")
-            + between(source("sh7269_periph.c"), "int64_t rspi_xfer_ns(uint32_t words)\n{", "void rspi_init")
-            + between(src, "static int dmac_pre_load", "static const VMStateDescription vmstate_dmac")
+            + between(header, "typedef struct Sh7269Dmac Sh7269Dmac;", "Sh7269Dmac *sh7269_dmac_init")
+            + "void sh7269_dmac_run(Sh7269Dmac *s, unsigned ch);\n"
+            + "uint32_t sh7269_dmac_reg(Sh7269Dmac *s, unsigned ch, unsigned reg);\n"
+            + between(header, "enum { SH7269_SAR", "/*\n * RSPI")
+            + between(dmac, "#define SH7269_DMAC_BASE", "static const MemoryRegionOps dmac_ops")
+            + between(link, "typedef struct {\n    Sh7269Dmac *dmac;", "static const unsigned dmac_unit")
+            + between(link, "/* RSPI SPDR", "/* Frame blit census")
             + DISPLAY_MAIN + LOOP)
 
 
@@ -367,7 +400,7 @@ def build(tmp_path_factory, name, program):
     env.update(TMP=str(d), TEMP=str(d), TMPDIR=str(d))
     # A MinGW gcc found late on PATH loads the wrong runtime DLLs and fails silently.
     env["PATH"] = os.path.dirname(os.path.abspath(cc)) + os.pathsep + env.get("PATH", "")
-    r = subprocess.run([cc, "-pipe", "-std=gnu11", "-O1", "-I", path("hw", "cdj", "boards", "nxs2"),
+    r = subprocess.run([cc, "-pipe", "-std=gnu11", "-O1", "-I", path("hw", "dj", "boards", "nxs2"),
                         str(prog), "-o", str(exe)], capture_output=True, text=True, env=env)
     if r.returncode:
         if sys.platform == "win32" and "error" not in r.stderr:
@@ -408,6 +441,14 @@ def ended(state):
 
 def on_wire(state):
     return state.chcr & (DE | TE) == DE and state.pending
+
+
+@pytest.mark.parametrize("source, reads", [(0x3C27A060, 1), (0xE8008014, 0x40)])
+def test_a_fixed_source_is_read_once_only_when_it_is_ram(display, source, reads):
+    """An auto-request channel 0 moves 0x40 longwords from a fixed source: a
+    fill from RAM, and every word from a data port."""
+    done, = display.run([f"w 0 {source:#x}", "w 4 0x3c100000", "w 8 0x40", "w 12 0x4411", "?"])
+    assert done.reads == reads and done.stored == 0x40 * 4
 
 
 def test_a_transmit_ends_once_when_its_words_are_off_the_wire(board):
@@ -476,10 +517,12 @@ def test_without_wire_time_a_transfer_ends_as_it_is_armed(board):
     assert link.sent == link.stored == 4096 and not link.wire_timer
 
 
-def test_an_older_state_brings_no_wire_time(board):
+def test_an_older_state_brings_no_wire_time(board, request):
     """A version 1 state saved with the receive short of data, loaded into a
     machine that had armed its own at 50 ms: pre_load, then the saved time.
     The retry timer is left as the running machine set it, for 51 ms."""
+    if request.node.callspec.params["board"] == "display":
+        pytest.skip("the display's link device has no older state")
     script = ["at 50000000"] + board.arm_rx() + board.arm_tx() + ["?", "preload", "clock 1000000", "?",
                                                                   "rx 4096", "at 52000000", "?"]
     running, loaded, fed = board.run(script)

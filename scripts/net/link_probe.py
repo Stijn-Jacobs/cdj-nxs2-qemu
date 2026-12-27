@@ -36,8 +36,8 @@ import sys
 import time
 from collections import namedtuple
 
-from dhcp_server import checksum
 from score_link import MAGIC, parse
+from segment import arp_reply, join_group, read_pcap, split_group, udp_frame
 
 LINK_GROUP = '224.76.78.75'
 LINK_PORT = 20808
@@ -159,46 +159,6 @@ def describe(data):
 
 # -- raw segment -----------------------------------------------------------------
 
-def read_pcap(path):
-    """(timestamp, frame) from a classic pcap, the format capture_link.py writes."""
-    with open(path, 'rb') as fh:
-        head = fh.read(24)
-        if head[:4] == b'\xd4\xc3\xb2\xa1':
-            endian = '<'
-        elif head[:4] == b'\xa1\xb2\xc3\xd4':
-            endian = '>'
-        else:
-            raise ValueError('%s: not a pcap' % path)
-        while True:
-            record = fh.read(16)
-            if len(record) < 16:
-                return
-            sec, usec, caplen, _ = struct.unpack(endian + 'IIII', record)
-            frame = fh.read(caplen)
-            if len(frame) < caplen:
-                return
-            yield sec + usec / 1e6, frame
-
-
-def join_group(group, port):
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    # macOS: the decks' QEMUs bind this port with SO_REUSEPORT, and BSD
-    # shares a port only when every socket on it sets that.
-    if sys.platform == 'darwin':
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-    sock.bind(('', port))
-    sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
-                    struct.pack('4s4s', socket.inet_aton(group), socket.inet_aton('0.0.0.0')))
-    sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
-    return sock
-
-
-def split_group(text):
-    group, _, port = text.partition(':')
-    return group, int(port)
-
-
 def segment_frames(group, seconds):
     """(timestamp, frame) from the segment for `seconds`, or until interrupted
     when it is 0."""
@@ -214,28 +174,6 @@ def segment_frames(group, seconds):
             yield time.time(), frame
     except KeyboardInterrupt:
         pass
-
-
-def udp_frame(src_mac, dst_mac, src_ip, dst_ip, sport, dport, payload):
-    src, dst = socket.inet_aton(src_ip), socket.inet_aton(dst_ip)
-    udp_len = 8 + len(payload)
-    udp = struct.pack('>HHHH', sport, dport, udp_len, 0) + payload
-    pseudo = src + dst + bytes([0, 17]) + struct.pack('>H', udp_len)
-    udp = udp[:6] + struct.pack('>H', checksum(pseudo + udp) or 0xFFFF) + udp[8:]
-    ip = bytearray(struct.pack('>BBHHHBBH', 0x45, 0, 20 + udp_len, 0, 0, 64, 17, 0))
-    ip += src + dst
-    ip[10:12] = struct.pack('>H', checksum(bytes(ip)))
-    return dst_mac + src_mac + b'\x08\x00' + bytes(ip) + udp
-
-
-def arp_reply(request, our_ip, our_mac=PROBE_MAC):
-    """The reply to an ARP who-has for our_ip, or None."""
-    if (len(request) < 42 or request[12:14] != b'\x08\x06' or request[20:22] != b'\x00\x01'
-            or request[38:42] != socket.inet_aton(our_ip)):
-        return None
-    body = struct.pack('>HHBBH', 1, 0x0800, 6, 4, 2) + our_mac + socket.inet_aton(our_ip) \
-        + request[22:28] + request[28:32]
-    return request[6:12] + our_mac + b'\x08\x06' + body
 
 
 class SegmentSocket:
@@ -272,7 +210,7 @@ class SegmentSocket:
         frame, _ = self.sock.recvfrom(65535)
         if frame[6:12] == PROBE_MAC:
             return None
-        reply = arp_reply(frame, self.ip)
+        reply = arp_reply(frame, self.ip, PROBE_MAC)
         if reply:
             self.sock.sendto(reply, self.dest)
             return None

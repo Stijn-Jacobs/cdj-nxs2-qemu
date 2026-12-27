@@ -1,22 +1,25 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""emulator/mods/dsppatch.py: patching the DSP program a player's MAIN carries
+"""emulator/modtools/dsppatch.py: patching the DSP program a player's MAIN carries
 as data, and the checks validate.py makes of it.
 
 The synthetic tests build a tiny MAIN with a small DSP program in it. The ones
 on the XDJ-700 skip when its update is not present, like the rest of the
 suite."""
 import os
+import check_image
+import check_update
 import struct
 import sys
 
 import pytest
 
+import dspfind
 import dsppatch
 import modelfw
 import patch_main
 import patch_update
+import sigfind
 import sigpatch
-import validate
 from helpers import path
 
 REAL_XDJ700 = path("..", "fw", "crossmodel", "XDJ700_v115", "XDJ700.UPD")
@@ -24,7 +27,7 @@ needs_xdj700 = pytest.mark.skipif(not os.path.exists(REAL_XDJ700), reason="XDJ70
 
 LOAD = 0xC0000000
 HEAD = tuple(0x11110000 + k for k in range(8))
-PROFILE = dsppatch.DspProfile(load=LOAD, length=0x4000, head=HEAD, free=(LOAD + 0x1000, LOAD + 0x3000))
+PROFILE = dspfind.DspProfile(load=LOAD, length=0x4000, head=HEAD, free=(LOAD + 0x1000, LOAD + 0x3000))
 START = 0x300           # where the program sits in the synthetic MAIN
 EDIT = LOAD + 0x100     # a word the mods below edit
 CODE = LOAD + 0x1400    # inside the free run, past its ends
@@ -65,14 +68,14 @@ def run(data, mods, names=None, spans=None):
 # -- finding the program ------------------------------------------------------------
 
 def test_the_program_is_found_by_its_first_words():
-    assert dsppatch.find_blob(bytes(main_image()), PROFILE) == START
+    assert dspfind.find_blob(bytes(main_image()), PROFILE) == START
 
 
 def test_a_program_found_twice_or_not_at_all_is_refused():
-    with pytest.raises(sigpatch.NotApplied):
-        dsppatch.find_blob(bytes(main_image()) + program(), PROFILE)
-    with pytest.raises(sigpatch.NotApplied):
-        dsppatch.find_blob(b'\x00' * 0x5000, PROFILE)
+    with pytest.raises(sigfind.NotApplied):
+        dspfind.find_blob(bytes(main_image()) + program(), PROFILE)
+    with pytest.raises(sigfind.NotApplied):
+        dspfind.find_blob(b'\x00' * 0x5000, PROFILE)
 
 
 # -- applying ------------------------------------------------------------------------
@@ -163,7 +166,7 @@ def mvk(dst, const, high=False, side=0):
 
 
 def refs(blob, lo=CODE, hi=CODE + 16):
-    return dsppatch.references(bytes(blob), LOAD, lo, hi)
+    return dspfind.references(bytes(blob), LOAD, lo, hi)
 
 
 def test_a_branch_a_pointer_and_a_pair_of_constants_into_the_range_are_found():
@@ -193,24 +196,24 @@ def test_half_words_of_a_compact_word_are_not_read_as_a_branch():
 
 def test_the_xdj700_program_is_where_the_notes_put_it(xdj700_main):
     profile = modelfw.dsp_profile('xdj700')
-    assert dsppatch.find_blob(xdj700_main, profile) == 0xE770
+    assert dspfind.find_blob(xdj700_main, profile) == 0xE770
 
 
 def test_the_xdj700_free_run_is_erased_and_the_program_does_not_point_into_it(xdj700_main):
     profile = modelfw.dsp_profile('xdj700')
-    start = dsppatch.find_blob(xdj700_main, profile)
+    start = dspfind.find_blob(xdj700_main, profile)
     blob = xdj700_main[start:start + profile.length]
     run = blob[profile.free[0] - profile.load:profile.free[1] - profile.load]
     assert set(run) == {0xFF}
-    lo, hi = profile.free[0] + dsppatch.EDGE, profile.free[1] - dsppatch.EDGE
-    assert dsppatch.references(blob, profile.load, lo, hi) == []
+    lo, hi = profile.free[0] + dspfind.EDGE, profile.free[1] - dspfind.EDGE
+    assert dspfind.references(blob, profile.load, lo, hi) == []
 
 
 def test_the_xdj700_scan_finds_the_nine_calls_of_the_slot_flag_setter(xdj700_main):
     profile = modelfw.dsp_profile('xdj700')
-    start = dsppatch.find_blob(xdj700_main, profile)
+    start = dspfind.find_blob(xdj700_main, profile)
     blob = xdj700_main[start:start + profile.length]
-    assert dsppatch.references(blob, profile.load, 0xC003B5AC, 0xC003B5B0) == [
+    assert dspfind.references(blob, profile.load, 0xC003B5AC, 0xC003B5B0) == [
         0xC0032CD4, 0xC0034C80, 0xC0034D60, 0xC0034DA0, 0xC0034DD4, 0xC0034F2C, 0xC0035000, 0xC003750C, 0xC00377A8]
 
 
@@ -257,23 +260,23 @@ def test_the_validator_fails_code_placed_off_the_erased_run_or_where_the_program
     for addr, why in ((LOAD + 0x100, 'not erased'), (PROFILE.free[0] + 0x40, 'bytes from its ends'),
                       (CODE + 0x40, 'points into')):
         lo = START + addr - LOAD
-        rep = validate.Report()
-        validate.check_dsp_writes(image, [('m', 'dspfree', lo, lo + 8)], PROFILE, START, rep)
+        rep = check_update.Report()
+        check_image.check_dsp_writes(image, [('m', 'dspfree', lo, lo + 8)], PROFILE, START, rep)
         assert rep.failed and why in rep.text()
     lo = START + CODE - LOAD
-    rep = validate.Report()
-    validate.check_dsp_writes(image, [('m', 'dspfree', lo, lo + 8)], PROFILE, START, rep)
+    rep = check_update.Report()
+    check_image.check_dsp_writes(image, [('m', 'dspfree', lo, lo + 8)], PROFILE, START, rep)
     assert not rep.failed
 
 
 def patch_main_profile():
-    return sigpatch.ImageProfile(flash_base=0x08000000, loadtab_off=0, loadtab_n=0,
+    return sigfind.ImageProfile(flash_base=0x08000000, loadtab_off=0, loadtab_n=0,
                                  ram_base=None, ram_end=None, byteorder='<')
 
 
 def test_a_change_with_no_declaration_is_told_apart_by_where_it_is():
     stock = bytes(main_image())
-    flat = validate.flat_spans(None, [(START + 0x100, START + 0x102), (START + 0x1400, START + 0x1408), (0x10, 0x12)],
+    flat = check_image.flat_spans(None, [(START + 0x100, START + 0x102), (START + 0x1400, START + 0x1408), (0x10, 0x12)],
                                stock, None, None, (START, START + 0x4000))
     assert [kind for _, kind, _, _ in flat] == ['dsp', 'dspfree', 'site']
 
@@ -282,6 +285,6 @@ def test_a_change_to_the_program_nobody_declared_fails_the_validator():
     stock = bytes(main_image())
     out = bytearray(stock)
     struct.pack_into('<I', out, START + 0x100, 5)
-    rep = validate.Report()
-    validate.check_writes('main', stock, bytes(out), patch_main_profile(), {'m': []}, rep, dsp=(START, START + 0x4000))
+    rep = check_update.Report()
+    check_image.check_writes('main', stock, bytes(out), patch_main_profile(), {'m': []}, rep, dsp=(START, START + 0x4000))
     assert rep.failed and 'no mod declared' in rep.text()

@@ -26,9 +26,10 @@ elif [ -x "$S/../../tools/zig/zig" ]; then
     zig=("$S/../../tools/zig/zig")
 else
     echo "build: no zig (./setup.sh fetches it, or put zig from ziglang.org/download on PATH)" >&2
-    exit 1
+    exit 3
 fi
 mkdir -p "$(dirname "$out")"
-"${zig[@]}" cc -target "$target" -O2 -s -shared -fPIC -Wall -o "$out" "${ldflags[@]}" \
+# ${ldflags[@]+...}: macOS's bash 3.2 calls an empty array unbound under set -u.
+"${zig[@]}" cc -target "$target" -O2 -s -shared -fPIC -Wall -o "$out" ${ldflags[@]+"${ldflags[@]}"} \
     "$S/core.c" "$S"/kinds/*.c -ldl -lpthread -lm
 echo "== $out"

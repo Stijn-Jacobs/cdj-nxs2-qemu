@@ -1,0 +1,26 @@
+diff --git a/include/exec/icount.h b/include/exec/icount.h
+index 7a26b40..a82c2a4 100644
+--- a/include/exec/icount.h
++++ b/include/exec/icount.h
+@@ -70,6 +70,21 @@ int64_t icount_round(int64_t count);
+ 
+ /* if the CPUs are idle, start accounting real time to virtual clock. */
+ void icount_start_warp_timer(void);
++
++/*
++ * From icount_vcpu_warps() on, the vCPU thread moves the clock while every
++ * vCPU is halted, by icount_warp_idle(), and icount_start_warp_timer() does
++ * nothing. False unless icount runs with sleep=off.
++ */
++bool icount_vcpu_warps(void);
++void icount_warp_idle(void);
++
++/*
++ * On the vCPU thread: run the QEMU_CLOCK_VIRTUAL timers due and see that other
++ * AioContexts run theirs. Between vCPU-warped deadlines those are woken only
++ * when none was due here, as waking them wakes the main loop too.
++ */
++void icount_run_timers(void);
+ void icount_account_warp_timer(void);
+ void icount_notify_exit(void);
+ 

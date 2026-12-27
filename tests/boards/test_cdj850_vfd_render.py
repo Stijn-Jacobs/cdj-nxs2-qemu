@@ -235,7 +235,7 @@ def test_display_rasterizer(tmp_path):
     binary = tmp_path / "render"
     source.write_text(HARNESS)
     subprocess.run([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O1",
-                    "-I", path("hw", "cdj", "boards", "cdj850", "xc"),
+                    "-I", path("hw", "dj", "boards", "cdj850", "xc"),
                     str(source), "-o", str(binary)], check=True, capture_output=True)
     result = subprocess.run([str(binary)], check=True, capture_output=True, text=True)
     assert "render checks passed" in result.stdout
@@ -278,6 +278,6 @@ def test_matrix_font_against_photo_measurements(tmp_path, fixture_name):
     binary = tmp_path / "browser"
     # The other header-local functions are deliberately unused in this harness.
     subprocess.run([cc, "-std=c11", "-O1", "-I",
-                    path("hw", "cdj", "boards", "cdj850", "xc"),
+                    path("hw", "dj", "boards", "cdj850", "xc"),
                     str(source), "-o", str(binary)], check=True, capture_output=True)
     subprocess.run([str(binary)], check=True, capture_output=True)

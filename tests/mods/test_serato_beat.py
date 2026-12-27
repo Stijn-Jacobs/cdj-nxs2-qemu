@@ -3,13 +3,15 @@
 54) from the beat grid x3000rxview left in the grid holder and the position in
 the report. Run here on the interpreter against grids built by hand and the
 grid Serato sent around one track load."""
+import check_image
+import check_update
 import struct
 
 import pytest
 
 import patch_main
+import sigfind
 import sigpatch
-import validate
 from players.cdj2000nxs2 import firmware as nxs2
 from test_serato_rx import RET, STACK
 from test_serato_wave import Sh4 as WaveSh4, of_type, message
@@ -175,17 +177,17 @@ def real():
 
 @test_serato_rx.needs_main
 def test_every_firmware_address_the_routine_holds_is_found(real):
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, real)
+    img = sigfind.Image(nxs2.MAIN_PROFILE, real)
     for stock, source in patch_main.MODS['x3000segments'].imports:
-        assert sigpatch.import_value(img, source) == stock
+        assert sigfind.import_value(img, source) == stock
 
 
 @test_serato_rx.needs_main
 def test_the_hook_shares_the_read_site_and_the_image_passes_the_validator(real):
     spans = {}
     out = patch_main.patch(real, NAMES, spans=spans)
-    rep = validate.Report()
-    validate.check_main_image(real, out, nxs2.MAIN_PROFILE, spans, rep)
+    rep = check_update.Report()
+    check_image.check_main_image(real, out, nxs2.MAIN_PROFILE, spans, rep)
     assert not rep.failed, [text for state, text in rep.lines if state == 'FAIL']
     report = {}
     assert patch_main.patch(out, NAMES, report=report) == out

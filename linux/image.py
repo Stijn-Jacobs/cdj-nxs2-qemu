@@ -33,6 +33,9 @@ BOOT_LOGO = "/usr/lib/cdj/bootlogo.fb"
 # The update's cabinet image, unpacked (CDJ_CABINET): the unit keeps it in its
 # settings, where the family's start script copies it from here.
 CABINET = "/usr/lib/cdj/cabinet"
+# X's mode line for the panel (after its name) of the players that name none:
+# CVT timings for 1280x800 at 60 Hz.
+PANEL_MODELINE = "83.50 1280 1352 1480 1680 800 803 809 831 -hsync +vsync"
 
 
 def family_dir(name):
@@ -159,7 +162,8 @@ def overlay(m, standin_so, logo=None, player=None, cabinet=None):
     storage_fs, storage_mount = m.storage
     subs = {"@PLAYER@": m.player, "@PLAYER_UNIT@": m.player_unit, "@USB_SLOTS@": " ".join(sum(m.usb, ())),
             "@STORAGE_FS@": storage_fs, "@STORAGE_MOUNT@": storage_mount, "@DIRS@": " ".join(m.dirs),
-            "@BOARD_REVISION@": m.board_revision}
+            "@BOARD_REVISION@": m.board_revision, "@SCREEN@": m.screen,
+            "@MODELINE@": m.modeline or PANEL_MODELINE}
 
     def fill(text):
         for k, v in subs.items():

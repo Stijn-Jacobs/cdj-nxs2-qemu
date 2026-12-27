@@ -8,6 +8,8 @@ setup and start share. The stamp names what the module was built from:
   firmware   the sha256 of the player's main_unpacked.bin, the DSP program's source
              (the installed image's; the supported update's when none is installed)
   model      the player
+  recipe     a mixer module's: the model's MODEL_MIXER_DSP_RECIPE, the number of
+             its generator options; none is 0
 
 The same stamp covers m.extra.so when the build installs a supplemental pass.
 
@@ -15,13 +17,15 @@ The core refuses a module of another ABI by itself and every compiled region
 checks its code bytes, so a module of another firmware only loses speed. A
 module of another generator version is the one that could compute wrongly, and
 the core cannot tell. Start-up therefore loads none of the three kinds of
-mismatch, and loads a module with no stamp (built before stamps existed) with a
-banner and the same offer as an older revision.
+mismatch, nor a module with no stamp: it was built before stamps existed, so by
+an older generator.
 
 A module of an older revision is the same program, only slower: start-up loads
-it and offers to build the faster one (see upgrade_due).
+it and offers to build the faster one (see upgrade_due). So is a mixer module
+of an older recipe: start-up loads it and says so, setup builds it again.
 
-  python -m launcher dsp-stamp <folder>   write the stamp of CDJ_MODEL's module
+  python -m launcher dsp-stamp [--mixer] <folder>   write the stamp of CDJ_MODEL's module
+                                           (--mixer: of its mixer DSP's)
 """
 
 import collections
@@ -29,8 +33,8 @@ import os
 import re
 import sys
 
-from . import firmware, host, model
-from .layout import Layout
+from . import firmware, host, mcu_chips, model
+from .layout import Layout, program_command
 
 STAMP = "m.stamp"
 DECLINED = "m.declined"
@@ -72,7 +76,7 @@ def _main_sha256(lay, m):
 
 
 def _generator(lay):
-    return _constant(os.path.join(lay.emu, "hw", "cdj", "c6x", "tools", "dsp_jitgen.py"), r"^GENERATOR_VERSION = (\d+)")
+    return _constant(os.path.join(lay.emu, "hw", "dj", "c6x", "tools", "dsp_jitgen.py"), r"^GENERATOR_VERSION = (\d+)")
 
 
 def auto_cache(lay):
@@ -82,14 +86,15 @@ def auto_cache(lay):
     return os.path.join(lay.jit_cache, "auto-%s" % _generator(lay))
 
 
-def current(lay, m):
-    """What a module built now would be stamped with."""
-    c6x = os.path.join(lay.emu, "hw", "cdj", "c6x")
+def current(lay, m, program=None):
+    """What a module built now would be stamped with; `program` is the path of
+    the DSP's program when it is not the model's MAIN."""
+    c6x = os.path.join(lay.emu, "hw", "dj", "c6x")
     jitgen = os.path.join(c6x, "tools", "dsp_jitgen.py")
     return {"generator": _generator(lay),
             "revision": _constant(jitgen, r"^GENERATOR_REVISION = (\d+)"),
             "abi": _constant(os.path.join(c6x, "c66x_core_int.h"), r"^#define C66X_JIT_ABI (\d+)"),
-            "firmware": _main_sha256(lay, m),
+            "firmware": firmware.sha256(program) if program else _main_sha256(lay, m),
             "model": m.id}
 
 
@@ -109,12 +114,12 @@ def _built(folder):
 
 def differences(folder, stamp):
     """The stamp keys that differ between the module in `folder` and `stamp`,
-    except the revision, which only makes a module slower; None when it has no
-    stamp."""
+    except the revision and the recipe, which only make a module slower; None
+    when it has no stamp."""
     built = _built(folder)
     if built is None:
         return None
-    return [k for k in stamp if k != "revision" and built.get(k) != stamp[k]]
+    return [k for k in stamp if k not in ("revision", "recipe") and built.get(k) != stamp[k]]
 
 
 def _declined(folder):
@@ -127,13 +132,13 @@ def _declined(folder):
 
 def upgrade_due(lay, m):
     """True when the installed module loads but is of an older generator
-    revision (every module built before revisions or stamps existed is), and
-    the user has not already declined this revision."""
+    revision (every module built before revisions existed is), and the user has
+    not already declined this revision."""
     folder = os.path.join(lay.jit_cache, m.module_dir)
     stamp = current(lay, m)
-    if not os.path.isfile(os.path.join(folder, "m.so")) or differences(folder, stamp) not in (None, []):
+    if not os.path.isfile(os.path.join(folder, "m.so")) or differences(folder, stamp) != []:
         return False
-    built = _built(folder) or {}
+    built = _built(folder)
     return max(int(built.get("revision", 0)), _declined(folder)) < int(stamp["revision"])
 
 
@@ -143,9 +148,49 @@ def decline_upgrade(lay, m):
         f.write(current(lay, m)["revision"] + "\n")
 
 
+def mixer_image(lay, m):
+    """The mixer DSP's program: the image of the MODEL_MCU row with a dsp=
+    mark, which the DSP runs from; "" when the model has none."""
+    for row in m.mcus:
+        if mcu_chips.mark(row, "dsp"):
+            return os.path.join(model.extract_dir(lay, m), row.image.rsplit("/", 1)[-1])
+    return ""
+
+
+def mixer_current(lay, m):
+    """What a mixer module built now would be stamped with: the stamp of the
+    model's decks, but of the mixer DSP's program, which has to be installed,
+    and with the number of the model's recipe."""
+    return dict(current(lay, m, mixer_image(lay, m)), recipe=m.mixer_dsp_recipe)
+
+
+def mixer_module(lay, m):
+    """The mixer DSP module's path when it is installed and built from this
+    code and this mixer program; else "" (the DSP then interprets)."""
+    folder = os.path.join(lay.jit_cache, m.mixer_module_dir)
+    path = os.path.join(folder, "m.so")
+    if not m.mixer_dsp_gen_args or not os.path.isfile(path) or not os.path.isfile(mixer_image(lay, m)):
+        return ""
+    return path if differences(folder, mixer_current(lay, m)) == [] else ""
+
+
+def mixer_outdated(path, m):
+    """Whether the mixer module at `path` was built with an older recipe than the model's."""
+    built = _built(os.path.dirname(path)) or {}
+    return int(built.get("recipe", 0)) < int(m.mixer_dsp_recipe)
+
+
+def mixer_lacks(lay, m):
+    """Why mixer_module() finds none to load."""
+    if not os.path.isfile(mixer_image(lay, m)):
+        return "%s of the update is not installed" % os.path.basename(mixer_image(lay, m))
+    if os.path.isfile(os.path.join(lay.jit_cache, m.mixer_module_dir, "m.so")):
+        return "its module was built from other code or firmware"
+    return "its module is not built"
+
+
 def build_command(lay, m):
-    # The packaged program's own setup has no build for it.
-    return ("a source checkout's " if lay.packaged else "") + "./setup.sh --model %s" % m.id
+    return (program_command() + " setup" if lay.packaged else "./setup.sh") + " --model %s" % m.id
 
 
 def check(lay, m):
@@ -160,8 +205,8 @@ def check(lay, m):
                            "(about 20-40 minutes); mods do not affect it."))
     differ = differences(folder, current(lay, m))
     if differ is None:
-        return Module(path, ("The DSP module for the %s was built before modules were stamped, so it" % m.title,
-                             "cannot be checked against this code. " + build))
+        return Module("", ("The DSP module for the %s was built by an older generator and is not loaded;" % m.title,
+                           "its DSP runs far below real time. " + build))
     if differ:
         return Module("", ("The DSP module for the %s was built from another %s and is not loaded;"
                            % (m.title, ", ".join(differ)), "its DSP runs far below real time. " + build))
@@ -169,8 +214,11 @@ def check(lay, m):
 
 
 def main(argv):
+    mixer = argv[:1] == ["--mixer"]
+    argv = argv[1:] if mixer else argv
     if len(argv) != 1 or not os.path.isdir(argv[0]):
-        sys.stderr.write("usage: python -m launcher dsp-stamp <folder with the module>\n")
+        sys.stderr.write("usage: python -m launcher dsp-stamp [--mixer] <folder with the module>\n")
         return 2
-    write(argv[0], current(Layout(), model.load()))
+    lay, m = Layout(), model.load()
+    write(argv[0], (mixer_current if mixer else current)(lay, m))
     return 0

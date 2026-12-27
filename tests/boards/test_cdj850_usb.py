@@ -26,6 +26,7 @@ from test_cdj850_panel_peer import sum8ec
 from test_cdj850_scif1_replay import scif1_replay_exe
 
 
+BUILT = os.path.expanduser("~/qemu-build-eb/qemu-system-sh4eb")
 USB = 0xFFFC1C00
 DMA = 0xFFFE1000
 CMT = 0xFFFEC000
@@ -33,8 +34,7 @@ IPR08 = 0xFFFE0C04
 
 
 def _cdj850_binary():
-    binary = os.environ.get("GUI_QEMU", os.path.expanduser(
-        "~/qemu-build-eb/qemu-system-sh4eb"))
+    binary = os.environ.get("GUI_QEMU", BUILT)
     if not os.path.isfile(binary):
         pytest.skip("qemu-system-sh4eb is not built")
     machines = subprocess.run([binary, "-M", "help"], capture_output=True,

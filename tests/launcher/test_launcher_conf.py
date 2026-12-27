@@ -43,7 +43,7 @@ def test_reads_what_bash_setup_wrote():
 def test_rewrite_keeps_unknown_keys_and_reads_back():
     v = conf.parse(OLD)
     text = conf.render(v)
-    assert conf.parse(text) == dict(v, CDJ_MODEL="")  # an older file has no player: the default
+    assert conf.parse(text) == dict(v, CDJ_MODEL="", CDJ_HEADPHONES="", CDJ_MASTER="")  # not in an older file: the defaults
     assert text.index("CDJ_APP=") > text.index("QEMU_EB_BUILD=")
 
 
@@ -66,8 +66,8 @@ def test_bash_sources_what_it_writes():
     assert out == "/c/Program Files/Python311/python.exe|club"
 
 
-def test_the_packaged_program_drops_only_what_an_earlier_version_left_in_mods(tmp_path, capsys):
-    from launcher.__main__ import OLD_PLAYERS, OLD_SERATO, drop_moved
+def test_the_packaged_program_drops_only_what_an_earlier_version_left_in_mods(tmp_path):
+    from launcher.__main__ import OLD_PLAYERS, OLD_SERATO, OLD_TOOLS, drop_moved
 
     mods = tmp_path / "mods"
 
@@ -79,20 +79,15 @@ def test_the_packaged_program_drops_only_what_an_earlier_version_left_in_mods(tm
     def left():
         return sorted(p.relative_to(mods).as_posix() for p in mods.rglob("*") if p.is_file())
 
-    for player in ("xdj700", "cdj350"):
-        (tmp_path / "players" / player).mkdir(parents=True)
-    old = OLD_PLAYERS + OLD_SERATO
+    old = OLD_TOOLS + OLD_PLAYERS + OLD_SERATO
     put("serato/mod.conf", "players/__pycache__/xdj700.cpython-312.pyc", *old)
     drop_moved(str(tmp_path))
     assert os.listdir(mods) == ["serato"]
-    assert "hides" not in capsys.readouterr().out
 
-    own = ["cdj3000x/mine.txt", "players/cdj350.py", "players/mine.py"]
+    own = ["cdj3000x/mine.txt", "mine.py", "players/mine.py"]
     put(*own, *old)
     drop_moved(str(tmp_path))
     assert left() == own + ["serato/mod.conf"]
-    said = [line for line in capsys.readouterr().out.splitlines() if "hides" in line]
-    assert len(said) == 1 and "cdj350.py" in said[0]
 
     # A mod of the user's own under the old name, made after the upgrade.
     put("cdj3000x/mod.conf", "cdj3000x/cdj2000nxs2/patch.py")

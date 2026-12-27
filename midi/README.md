@@ -1,10 +1,17 @@
 # Driving the virtual CDJs from a MIDI controller
 
+This page is for the players a controller can play: the CDJ-2000NXS2 and the
+all-in-ones (XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, XDJ-XZ, XDJ-AZ, OPUS-QUAD and
+OMNIS-DUO). The other players take the keyboard and the virtual deck only.
+
 Any MIDI controller can play the emulated decks. The bridge knows nothing about
 a particular unit: a controller is a **profile** (what the hardware sends) plus
 a **mapping** (which CDJ key each control presses), both plain JSON. The
-Roland DJ-202 ships with both and is the reference; another controller is two
-commands away (see *Adding your controller*).
+Roland DJ-202 ships with both and is the reference, with
+[a page for the all-in-one players](dj-202.md); the
+[DDJ-FLX4 and DDJ-400](#pioneer-dj-ddj-flx4-and-ddj-400) have both but were not tried
+on the units yet; another controller is two commands away (see *Adding your
+controller*).
 
 The path has three pieces, and each knows only its own half of the problem:
 
@@ -35,11 +42,17 @@ with the decks and, when a controller is configured, the bridge too.
 | `controllers/<name>.json` | the **profile**: every control by name, with its MIDI port, type (`note` / `cc` / `pitch`), channel, number and behaviour; the port-name word the bridge looks for (`match`); the LED output port, if the unit has lamps | **captured off the device** by `learn.py` |
 | `mappings/<name>.json` | the **mapping**: control name → CDJ action and deck. No MIDI numbers in it | written by `learn.py map`, or by hand |
 | `cdj_actions.py` | every CDJ action and how sure this project is that it works; the frame actions a Linux player's actions are made of | the firmware's own panel decoder and key-name table |
-| `players/<model>/actions.py` | a Linux player's actions (`ACTIONS`) and lamps (`LAMPS`), as fields of its sub-MCU frames; a mapping whose `"model"` is `<model>` uses it (`players/xdjaz/actions.py`: the XDJ-AZ) | the player's own frame parsers |
+| `players/<model>/actions.py` | a Linux player's actions (`ACTIONS`) and lamps (`LAMPS`), as fields of its sub-MCU frames; a mapping whose `"model"` is `<model>`, or whose `"models"` has it, uses it (`players/xdjaz/actions.py`: the XDJ-AZ) | the player's own frame parsers |
 
 Re-learning a controller rewrites its profile and the mapping keeps working.
-No published MIDI chart is transcribed anywhere: the numbers come from the
-hardware in front of you.
+The numbers come from the hardware in front of you, not from a published chart.
+The exceptions are the two DDJ profiles, which say so in their `status`.
+
+A profile may also have `jog_ticks_per_turn` (what one turn of its platter sends;
+the DJ-202's 288 without it) and `sysex`, a message the unit wants when a program
+opens it, repeated every `repeat_ms` if that is given. A control without a `port`
+is on any of the controller's ports, and without `led_output_port` the lamps are
+on the first output whose name has the `match` word.
 
 A control's **behaviour** is one of `button` (note on/off; held for as long as
 your finger is), `absolute` (a fader or knob, 7-bit CC or 14-bit pitchwheel),
@@ -99,6 +112,55 @@ LOAD chooses which deck it drives). `scale` multiplies an encoder's detents.
 lights answer to the note they send; a controller that lights differently
 simply leaves it out.
 
+### Mappings for the all-in-one players
+
+The XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, XDJ-XZ, XDJ-AZ, OPUS-QUAD and OMNIS-DUO take
+a mapping of their own, because a controller with two decks and a mixer can play
+theirs.
+`mappings/<controller>-<model>.json` is for one player,
+`mappings/<controller>-allinone.json` for every player in its `"models"`. Setup
+offers a controller that has either, and `start.sh` picks it; by hand it is
+`bridge.py --controller <name> --model xdjrx3`. Such a mapping may also have:
+
+| in the mapping | means |
+|---|---|
+| `"<tag>1"` in `decks` | the player's own word on its panel port, and the deck's number |
+| `"action": ["source", "usb1"]` | the first of these the player has. A binding none of whose actions it has is left out, and the bridge says so |
+| `"action": {"3": "pad_mode_hot_cue", "19": "pad_mode_beat_loop"}` | one note whose velocity says which key it is |
+| `"needs": "pad_mode_beat_jump"` | only on a player with this action |
+| `"step": 1`, `"stop": "master"` | a button that turns a selector this many stops, or puts it on the stop of this name (`stops` in the player's `actions.py`) |
+| `"per_step": 8` | a knob that turns a selector: one stop for every 8 it moves |
+| `"shift": "back"` | what the control does with the controller's SHIFT held: an action, a list, or an object with its own `action`, `step`, `with` and so on. Without it, or on a player that has none of its actions, SHIFT changes nothing |
+| `"tap": true` on SHIFT itself | its action is pressed when SHIFT is let go within half a second and nothing else was used |
+| `"with": "shift"` | the player's key of this name is held around the control's own |
+| `"wakes": "color_fx_filter"` | on a COLOR knob: this key is pressed first when the player's lamps say that no SOUND COLOR FX is on |
+| `"layers"` | the controller's deck switches: for each, the `deck` it is on, the `controls` that change with it (by the start of their names), the player's `keys` for its two decks, and in `swap` what the side's actions become. Only for a player that has the keys or the swapped actions |
+| `"invert": true` | a fader or knob that runs the other way |
+
+In the profile, `shift_control` names SHIFT, and a control's `shifted` is the number
+it sends while SHIFT is held, for a unit that sends another one. `layer_channels`
+says on which channels a unit's second deck layer sends (`{"0": 2}`: channel 2 in
+place of 0), and a control's `layered` its number there if that differs.
+
+**A fader or knob takes the player's over where the player's stands.** Until it
+has been there, or passed it, it moves nothing and the bridge prints where the
+player's is. The player's levels at the start are the `rest` of the controls in
+its `face.json`, and every later one is what was last sent. A CDJ's tempo slider
+is sent as it is.
+
+The panel port takes one connection. With the virtual deck window and a
+controller both on, `launcher/panel_share.py` holds it and passes on the lines of
+both; each hears of the levels the other sets, so the window draws the fader you
+move.
+
+`bridge.py --midi-file <file>` plays MIDI messages from a file (or a named pipe)
+instead of a controller and prints the lights it would get, one message a line as
+mido writes them, each `time` seconds after the one before:
+
+```
+note_on channel=0 note=11 velocity=127 time=0.5
+```
+
 ## Adding your controller
 
 On the machine the controller is plugged into (on Windows, a native Python
@@ -146,6 +208,23 @@ python -u midi/bridge.py --relay 127.0.0.1:7202 --prefix show
 `bridge.py --dry-run` decodes and prints without sending, which is the right
 way to check a fresh profile before any machine is running; with nothing
 plugged in it still loads the profile and mapping and resolves every binding.
+
+## Pioneer DJ DDJ-FLX4 and DDJ-400
+
+**Not tried on the units yet**, so a control may be wrong. Plug the controller in by
+USB and run `./setup.sh --reconfigure`, which offers `pioneer-ddj-flx4` or
+`pioneer-ddj-400`. `python midi/learn.py show --controller pioneer-ddj-flx4` lists what
+each control does.
+
+- **On a CDJ**, LOAD picks the deck, and the rotary selector browses and loads. The
+  mixer half does nothing: a CDJ has no mixer.
+- **On an all-in-one**, LOAD loads and the mixer is the player's own. SHIFT and the left
+  headphone CUE open the stick (on the XDJ-RX3 and XDJ-AZ, the list of sources). SHIFT
+  with IN, OUT and RELOOP/EXIT is SLIP, MASTER TEMPO and QUANTIZE.
+
+If a control does something else, `python midi/learn.py watch --controller
+pioneer-ddj-flx4` shows what it sends. Its numbers are in `controllers/`, its action in
+`mappings/`.
 
 ---
 
@@ -201,7 +280,7 @@ is unmapped by design: on real hardware that is a separate DJM.
 reads, plus the `JogMov` / `JogRoundFwd` level bits at byte `0x0F`. `JogTouch`
 is bound separately to the platter's touch sensor, so a resting hand does not
 claim motion. `--jog-nominal` sets which tick rate counts as nominal platter
-speed.
+speed, in place of the profile's ticks per turn.
 
 **Held keys.** A key is a bit that is set while held. The bridge sends a
 `hold` when the note goes down and a `rel` when it comes up, so a tap is as
@@ -212,6 +291,9 @@ jumps to the category shortcut, as on the hardware.
 `0x02` (release/start, setter `0x084E1654`) and `0x04` (tempo slider, setter
 `0x084E1668`). An `or` key op cannot express a value, so these use the `lvl`
 op, which assigns the byte and holds it until changed.
+
+**On the all-in-ones** it has another mapping, `mappings/roland-dj-202-allinone.json`:
+[its own page](dj-202.md) has every control.
 
 ## LEDs
 
@@ -290,7 +372,7 @@ bound in the mapping's `"leds"`:
 | source_sd, source_disc, source_link, source_pc | (virtual-deck app face only; no DJ-202 control bound) | which of SD/DISC/LINK/rekordbox is selected |
 | tempo_reset | (virtual-deck app face only; no DJ-202 control bound) | the NXS2's TEMPO RESET indicator |
 | beat | FX 1, FX 2, FX 3, TAP | the firmware's beat in the bar; in the last bar of a phrase they fill 1, 1-2, 1-2-3, all |
-| (pads) | every pad with a binding | lit, so the unit shows what it can do |
+| (pads) | every pad with a binding | lit, so the unit shows what it can do. On an all-in-one a pad is lit while the player's own is, and a pad bound to another key shows that key's lamp |
 
 `--no-leds` leaves the lamps alone, and `midi/led_replay.py <log>` replays a
 recorded state log through the LED rules offline.

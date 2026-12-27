@@ -9,6 +9,8 @@ import subprocess
 import sys
 import time
 
+from .layout import Layout, commands
+
 
 def stdin_is_tty():
     return os.environ.get("LAUNCHER_TTY_IN") == "1" or sys.stdin.isatty()
@@ -23,6 +25,7 @@ class Console:
         self.out = sys.stdout
         self.dry = dry
         self.interactive = interactive
+        self.steps = 7      # how many step() counts to; a mixer's setup has fewer
         # A Windows console sets no TERM and handles the escapes once enabled.
         self.tty = stdout_is_tty() and not os.environ.get("NO_COLOR") and \
             os.environ.get("TERM", "xterm" if os.name == "nt" else "dumb") != "dumb"
@@ -46,11 +49,11 @@ class Console:
             self.OK, self.BAD, self.WARN, self.SPIN = "ok", "XX", "!!", "|/-\\"
 
     def _p(self, s=""):
-        self.out.write(s + "\n")
+        self.out.write(commands(s) + "\n")
         self.out.flush()
 
     def step(self, n, title):
-        self._p("\n%s[%s/7] %s%s" % (self.B + self.C, n, title, self.N))
+        self._p("\n%s[%s/%s] %s%s" % (self.B + self.C, n, self.steps, title, self.N))
 
     def info(self, s):
         self._p("  " + s)
@@ -71,7 +74,7 @@ class Console:
         self._p("  %s(dry run) would run:%s %s" % (self.Y, self.N, s))
 
     def die(self, s):
-        sys.stderr.write("\n%s%s %s%s\n" % (self.R, self.BAD, s, self.N))
+        sys.stderr.write("\n%s%s %s%s\n" % (self.R, self.BAD, commands(s), self.N))
         raise SystemExit(1)
 
     def ask(self, q, default=""):
@@ -91,14 +94,16 @@ class Console:
     def ask_yn(self, q, default):
         return self.ask(q + " (y/n)", default).lower() in ("y", "yes")
 
-    def choose(self, q, default, *options, aliases=None, groups=None, labels=None):
+    def choose(self, q, default, *options, aliases=None, groups=None, labels=None, menu=True):
         """One of `options`; `aliases` maps other lowercase spellings to one.
         With `groups` -- a list of (heading, [options]) -- the options are
         printed as a numbered menu under their headings and a number picks one,
-        while the option ids and aliases keep working."""
+        while the option ids and aliases keep working; `menu` off does not
+        print it again for the next question on the same options."""
         if groups is not None:
             options = tuple(o for _, opts in groups for o in opts)
-            self._menu(groups, options, default, labels or {})
+            if menu:
+                self._menu(groups, options, default, labels or {})
         hint = "number or name" if groups is not None else " ".join(options)
         while True:
             a = self.ask("%s (%s)" % (q, hint), default).lower()
@@ -128,7 +133,7 @@ class Console:
         spinner, the elapsed time and the build's own progress ([n/m] from
         ninja); without one a line every 30 s. On failure: the log's tail and
         the hint, or what hint(log) makes of the log. Returns True on success."""
-        shown = os.path.relpath(log, rel) if rel else log
+        shown = shown_log(log, rel)
         if self.dry:
             self.would("%s > %s" % (" ".join(argv), shown))
             return True
@@ -168,11 +173,17 @@ class Console:
         for line in tail:
             self._p("      " + line)
         if any("No space left on device" in line for line in tail):
-            self.warn("the disk filled up: free some space on it and run ./setup.sh again "
-                      "(./setup.sh --build-dir <folder> builds on another disk)")
+            self.warn("the disk filled up: free some space on it and run ./setup.sh again" + (
+                "" if Layout().packaged else " (./setup.sh --build-dir <folder> builds on another disk)"))
         elif hint:
             self.warn(hint(log) if callable(hint) else hint)
         return False
+
+
+def shown_log(log, rel):
+    """`log` relative to the folder `rel` when it is in it: the packaged
+    program's logs are in its data folder instead."""
+    return os.path.relpath(log, rel) if rel and log.startswith(os.path.join(rel, "")) else log
 
 
 def _elapsed(t0):
@@ -186,7 +197,7 @@ def _read_tail(path, n):
             f.seek(0, 2)
             size = f.tell()
             f.seek(max(0, size - n))
-            return f.read().decode("utf-8", "replace")
+            return f.read().decode("utf-8", "replace").replace("\r\n", "\n")
     except OSError:
         return ""
 
@@ -198,8 +209,12 @@ def _progress(log):
     if steps:
         n, m = int(steps[-1][0]), int(steps[-1][1])
         if m:
-            detail = "%d%% (%d/%d steps)  %s" % (n * 100 // m, n, m, detail.split("] ", 1)[-1])
-    return detail
+            return "%d%% (%d/%d steps)  %s" % (n * 100 // m, n, m, detail.split("] ", 1)[-1])
+    # A build that names its stages is in the last one it named. Its last line
+    # may be a program's complaint about a passing state, such as a link that
+    # is refused until its other end listens, and stand there for minutes.
+    stages = re.findall(r"^=== (.*?)(?:  \(\d\d:\d\d:\d\d\))?$", _read_tail(log, 200000), re.M)
+    return stages[-1] if stages else detail
 
 
 def _has_failed_line(log):

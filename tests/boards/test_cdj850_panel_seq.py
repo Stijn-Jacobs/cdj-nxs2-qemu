@@ -9,7 +9,7 @@ RX[1]/RX[2] stay 0x01 (routed value 0x0101, as the static-hold active-frame prob
 and tail bytes stay 0x01 (DjControl gate passes). All held bytes are
 synthetic test vectors, never panel-matrix key codes.
 
-Method: compile the REAL hw/cdj/boards/cdj850/xc/panel_link.c with stub
+Method: compile the REAL hw/dj/boards/cdj850/xc/panel_link.c with stub
 QEMU headers (no emulator needed, skipped without a C compiler), drive it
 through panel_exchange_start() + panel_ssu_rx_byte(), assert exact frames.
 """
@@ -108,8 +108,8 @@ def panel_exe(tmp_path_factory):
     r = subprocess.run(
         [cc, "-pipe", "-std=gnu11", "-O1", "-include", str(d / "_pre.h"),
          "-I", str(d),
-         "-I", path("hw", "cdj", "boards", "cdj850", "xc"),
-         str(main_c), path("hw", "cdj", "boards", "cdj850", "xc", "panel_link.c"),
+         "-I", path("hw", "dj", "boards", "cdj850", "xc"),
+         str(main_c), path("hw", "dj", "boards", "cdj850", "xc", "panel_link.c"),
          "-o", str(exe)],
         capture_output=True, text=True, timeout=120)
     if r.returncode != 0:

@@ -3,7 +3,8 @@
 track's PWV7/PWV6 and write them into what MAIN sends the display, and two
 display routines (1.81) that draw them."""
 from players.cdj2000nxs2.firmware import FREE, MALLOC, MEMSET, OVERVIEW_PUBLISH, OVERVIEW_SLOT, PREVIEW_READ, TAG_FETCH
-from sigpatch import Anchor, FreeEnd, Mod
+from sigfind import Anchor, FreeEnd
+from sigpatch import Mod
 
 # The waveform requester's success path after the firmware has re-encoded the
 # builder's PWV5 record: the free of the builder's record, then the stores of
@@ -47,8 +48,6 @@ MODS = {
         sig=[0x67F3, 0x66F3, 0x7708, 0x65A3, 0x760C, 0xDA18, 0xBC7B, 0x1FE5],
         start=0,
         end=8,
-        args=[],
-        literal=False,
         imports=(ANLZ_PWV5_READ, ANLZ_CLOSE, MALLOC, FREE, DETAIL_BUFFER, TAG_FETCH, MEMSET) + TAG_HELPERS,
     ),
     # Hooks DETAIL_CONVERTED: writes the words the wave3data mod packed into the
@@ -58,8 +57,6 @@ MODS = {
         what='3-band detail waveform data (PWV7 in the waveform record)',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(DETAIL_BUFFER, DETAIL_RECORD),
         hook=True,
         **DETAIL_CONVERTED,
@@ -71,8 +68,6 @@ MODS = {
         what='3-band overview data (PWV6 in the overview payload)',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(OVERVIEW_BUFFER, OVERVIEW_SLOT),
         hook=True,
         **OVERVIEW_PUBLISH,
@@ -82,8 +77,6 @@ MODS = {
         what='3-band overview data fetch (PWV6)',
         target='main',
         fw_versions=('1.87',),
-        args=[],
-        literal=False,
         imports=(MALLOC, FREE, OVERVIEW_BUFFER, TAG_FETCH, MEMSET) + TAG_HELPERS,
         hook=True,
         **PREVIEW_READ,
@@ -128,7 +121,5 @@ MODS = {
         ],
         start=6,            # `movu.b @(4,r5),r7`
         end=14,             # up to `tst r2,r2`
-        args=[],
-        literal=False,
     ),
 }

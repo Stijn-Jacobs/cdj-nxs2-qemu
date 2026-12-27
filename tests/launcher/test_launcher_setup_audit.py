@@ -5,7 +5,11 @@ from the previous player."""
 
 import io
 import os
+import shlex
+import shutil
+import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,7 +17,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import conf, host, model, start  # noqa: E402
+from launcher import conf, console, host, model, start  # noqa: E402
 from launcher.console import Console, dropped_path  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 from launcher.setup import Options, Setup, parse_args  # noqa: E402
@@ -51,7 +55,7 @@ def test_a_setup_that_never_asked_for_sound_does_not_mute_start():
 def test_an_older_players_start_has_sound_after_its_own_setup(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(start.deck, "start", lambda player, env, dry, app_cmd, decks: seen.update(env))
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     start._start_deck(Layout(), model.load("xdj1000"),
                       conf.with_start_defaults(conf.parse(conf.render({"CDJ_MODEL": "xdj1000"}))), True)
     assert seen.get("NOSOUND") != "1"
@@ -60,7 +64,7 @@ def test_an_older_players_start_has_sound_after_its_own_setup(tmp_path, monkeypa
 def test_an_older_players_stale_check_looks_at_the_recorded_build_trees(monkeypatch):
     seen = {}
     monkeypatch.setattr(start.deck, "start", lambda player, env, dry, app_cmd, decks: 0)
-    monkeypatch.setattr(start, "_stale_builds", lambda lay, env: seen.update(env) or [])
+    monkeypatch.setattr(start, "_stale_builds", lambda lay, env, phases: seen.update(env) or {})
     monkeypatch.delenv("MAIN_QEMU", raising=False)
     c = conf.with_start_defaults({"CDJ_MODEL": "cdj900", "QEMU_BUILD": "/x/build", "QEMU_EB_BUILD": "/x/build-eb"})
     start._start_deck(Layout(), model.load("cdj900"), c, True)
@@ -308,12 +312,14 @@ def test_a_linux_players_bridge_drives_its_panel_with_its_own_mapping(tmp_path, 
                                   "CDJ_MIDI_PYTHON": sys.executable})
     player = model.load("xdjaz")
     bridge = start._vm_bridge(Layout(), player, c)
-    assert bridge[bridge.index("--mapping") + 1].endswith(os.path.join("mappings", "roland-dj-202-xdjaz.json"))
+    assert bridge[bridge.index("--mapping") + 1].endswith(os.path.join("mappings", "roland-dj-202-allinone.json"))
+    assert bridge[bridge.index("--model") + 1] == "xdjaz"
     # The mapping's own tags are the ones the panel's lamp reports carry.
     assert "--prefix" not in bridge and "--relay" not in bridge
 
     monkeypatch.setattr(vm, "command", lambda lay, m, env, net=False, link="": (["qemu"], dict(env, CDJ_VM_PANEL_PORT="40150")))
-    monkeypatch.setattr(vm, "Layout", lambda: type("L", (), {"usb_image": __file__})())
+    monkeypatch.setattr(vm.mixer_dsp, "who_mixes", lambda *a: "")
+    monkeypatch.setattr(vm, "Layout", lambda: type("L", (), {"packaged": False, "usb_image": __file__})())
     assert vm.start(player, {}, True, bridge) == 0
     assert "--relay 127.0.0.1:40150 > logs/bridge.log" in capsys.readouterr().out
 
@@ -321,7 +327,7 @@ def test_a_linux_players_bridge_drives_its_panel_with_its_own_mapping(tmp_path, 
 def test_a_linux_player_with_no_controller_is_told_how_to_attach_one(capsys):
     c = conf.with_start_defaults({"CDJ_MODEL": "xdjaz"})
     assert start._vm_bridge(Layout(), model.load("xdjaz"), c) is None
-    assert "--mapping <controller>-xdjaz" in capsys.readouterr().out
+    assert "--controller <name> --model xdjaz" in capsys.readouterr().out
     assert start._vm_bridge(Layout(), model.load("cdj3000x"), c) is None
     assert capsys.readouterr().out == ""
 
@@ -357,6 +363,14 @@ def test_setup_gaps_names_each_part_a_linux_player_still_needs(tmp_path, monkeyp
     assert "stick" not in setup.gaps(lay, m, env)
 
 
+def test_a_player_with_no_stick_does_not_ask_for_one(tmp_path, monkeypatch):
+    from launcher import setup
+
+    lay = _bare_tree(tmp_path, monkeypatch, "")
+    m = model.load("djm900nxs2")
+    assert "stick" not in setup.gaps(lay, m, {"MAIN_QEMU": str(tmp_path / "qemu")})
+
+
 @pytest.mark.parametrize("named", [False, True])
 def test_start_says_once_what_setup_has_not_made_and_stops(tmp_path, monkeypatch, capsys, named):
     _bare_tree(tmp_path, monkeypatch, "CDJ_MODEL=xdjaz\n")
@@ -372,18 +386,18 @@ def test_start_says_once_what_setup_has_not_made_and_stops(tmp_path, monkeypatch
 def test_a_linux_player_says_which_saved_answers_it_does_not_take(tmp_path, monkeypatch, capsys):
     from launcher import setup, vm
 
-    _bare_tree(tmp_path, monkeypatch, "CDJ_MODEL=xdjrx3\nCDJ_DECKS=2\nCDJ_DJLINK=1\nCDJ_SERVICE=1\n"
+    _bare_tree(tmp_path, monkeypatch, "CDJ_MODEL=djs1000\nCDJ_DECKS=2\nCDJ_DJLINK=1\nCDJ_SERVICE=1\n"
                                       "CDJ_CONTROLLER=roland-dj-202\nCDJ_AUDIO=1\n")
     monkeypatch.setattr(setup, "gaps", lambda lay, m, env: {})
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     started = []
     monkeypatch.setattr(vm, "start", lambda m, env, dry, bridge=None, app=(), net=False: started.append((m.id, bridge)) or 0)
     assert start.main([]) == 0
     out = capsys.readouterr().out
     for said in ("two decks (CDJ_DECKS=2)", "Pro DJ Link (CDJ_DJLINK=1)", "SERVICE MODE (--service)",
                  "a MIDI controller (CDJ_CONTROLLER)"):
-        assert out.count("%s is not supported on the XDJ-RX3" % said) == 1
-    assert started == [("xdjrx3", None)]
+        assert out.count("%s is not supported on the DJS-1000" % said) == 1
+    assert started == [("djs1000", None)]
 
 
 def test_start_at_a_terminal_runs_setup_then_the_player(tmp_path, monkeypatch, capsys):
@@ -458,6 +472,74 @@ def test_a_linux_host_needs_the_cross_compiler_of_each_guest_arch(monkeypatch):
     assert prerequisites.packages_for(host.LINUX, missing) == ["bc", "gcc-aarch64-linux-gnu", "gcc-arm-linux-gnueabihf"]
 
 
+@pytest.mark.parametrize("platform, ffmpeg, modules, can", [
+    (host.LINUX, True, ["numpy"], True), (host.LINUX, False, ["numpy", "pygame"], True),
+    (host.LINUX, False, ["numpy"], False), (host.LINUX, True, ["pygame"], False),
+    (host.MACOS, False, ["numpy"], True), (host.MACOS, False, [], False)])
+def test_setup_says_whether_a_missing_bpm_can_be_estimated(tmp_path, monkeypatch, capsys, platform, ffmpeg, modules, can):
+    from launcher import prerequisites, pythons
+
+    s = _setup(tmp_path, "xdj1000")
+    s.platform, s.pkg = platform, "brew" if platform == host.MACOS else "apt-get"
+    s.c["QEMU_BUILD"] = str(tmp_path / "build")
+    found = SimpleNamespace(windows_pythons=[], first_with=lambda *mods: "python3", midi=lambda: "python3",
+                            pip_fix=lambda what: "")
+    monkeypatch.setattr(prerequisites, "missing_prerequisites", lambda *a: [])
+    monkeypatch.setattr(pythons, "Pythons", lambda *a: found)
+    monkeypatch.setattr(pythons, "has", lambda cand, *mods: True)
+    monkeypatch.setattr(pythons, "finds", lambda cand, *mods: set(mods) <= set(modules))
+    monkeypatch.setattr(shutil, "which", lambda tool: tool if ffmpeg or tool != "ffmpeg" else None)
+    # Only a Mac has xcode-select: here it finds the Command Line Tools.
+    run = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda argv, **k: (
+        SimpleNamespace(returncode=0) if argv[0] == "xcode-select" else run(argv, **k)))
+    s.step_prerequisites()
+    out = capsys.readouterr().out
+    assert ("can estimate a missing BPM" in out) == can
+    assert ("loads without a beat grid" in out) != can
+
+
+def test_a_module_is_found_without_being_imported(tmp_path, monkeypatch):
+    from launcher import pythons
+
+    (tmp_path / "loud.py").write_text("raise SystemExit(1)")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    python = shlex.quote(sys.executable)
+    assert pythons.finds(python, "loud") and not pythons.has(python, "loud")
+    assert not pythons.finds(python, "loud", "no_such_module")
+
+
+REFUSED = "qemu-system-aarch64: Unable to connect character device mixaudio: Connection refused\n"
+
+
+@pytest.mark.parametrize("log, shown", [
+    ("=== 1/4 the core library  (00:53:06)\nprebuilt\n\n=== 2/4 profiling a play (slow)  (00:53:07)\n+ play\n" + REFUSED,
+     "2/4 profiling a play (slow)"),
+    ("=== 2/4 building\n[1/8] cc a.c\n[2/8] cc b.c\n", "25% (2/8 steps)  cc b.c"),
+    ("== fetching\n" + REFUSED, REFUSED.strip()),
+])
+def test_the_progress_of_a_build_with_stages_is_its_stage(tmp_path, log, shown):
+    path = tmp_path / "build.log"
+    path.write_text(log)
+    assert console._progress(str(path)) == shown
+
+
+def test_a_build_that_fails_in_a_stage_shows_its_last_lines(tmp_path, capsys):
+    con = Console(dry=False, interactive=False)
+    assert not con.run_phase("DSP module", str(tmp_path / "build.log"), "", [
+        sys.executable, "-c", "print('=== 2/4 profiling  (00:53:07)\\nqemu: no such disk'); exit(1)"])
+    assert "qemu: no such disk" in capsys.readouterr().out
+
+
+def test_a_log_outside_the_program_is_named_in_full(tmp_path, capsys):
+    con = Console(dry=True, interactive=False)
+    emu = str(tmp_path / "app")
+    for log in (os.path.join(emu, "logs", "a.log"), str(tmp_path / "data" / "logs" / "b.log")):
+        con.run_phase("firmware", log, "", ["true"], rel=emu)
+    shown = [line.split(" > ")[1] for line in capsys.readouterr().out.splitlines()]
+    assert shown == [os.path.join("logs", "a.log"), str(tmp_path / "data" / "logs" / "b.log")]
+
+
 def test_a_full_disk_is_named_instead_of_the_phase_hint(tmp_path, capsys):
     log = tmp_path / "build.log"
     con = Console(dry=False, interactive=False)
@@ -483,3 +565,16 @@ def test_the_kernel_phase_hint_follows_how_far_its_log_got(tmp_path, capsys, log
     out = capsys.readouterr().out
     assert says in out
     assert ("brew install" in out) == (says == "brew install")
+
+
+def test_windows_gets_gtk_as_files_since_msys2_dropped_it_from_its_lists():
+    from launcher import prerequisites
+
+    missing = ["ninja", "gtk+-3.0"]
+    assert prerequisites.packages_for(host.WINDOWS, missing) == ["mingw-w64-x86_64-ninja"]
+    names, files = prerequisites.pacman_commands(missing)
+    assert names == "pacman -S --needed mingw-w64-x86_64-ninja"
+    assert files.startswith("pacman -U --needed https://repo.msys2.org/") and "gtk3-3" in files
+    assert len(prerequisites.files_for(host.WINDOWS, missing)) == len(prerequisites.GTK_FILES)
+    assert prerequisites.pacman_commands(["ninja"]) == [names]
+    assert prerequisites.files_for(host.LINUX, missing) == []

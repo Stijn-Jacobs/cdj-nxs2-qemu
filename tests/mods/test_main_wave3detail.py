@@ -10,14 +10,15 @@ import struct
 
 import pytest
 
-import modelfw
 import patch_main
+import routines
+import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_wave3data import FirmwareSh4
 from helpers import stock_mods
 
-THREE_BAND = modelfw.mod_patch('three_band', 'cdj2000nxs2')
+THREE_BAND = routines.mod_patch('three_band', 'cdj2000nxs2')
 
 SIG_AT = 0x202                  # puts the span at 2 mod 4, like the firmware's
 SPAN = SIG_AT + 2 * THREE_BAND.DETAIL_CONVERTED['start']
@@ -42,7 +43,7 @@ def build_image():
         op = struct.unpack_from('<H', d, SPAN + 2 * k)[0]
         struct.pack_into('<I', d, ((SPAN + 2 * k) & ~3) + 4 + (op & 0xFF) * 4, value)
     d[CAVE[0]:CAVE[1]] = b'\xff' * (CAVE[1] - CAVE[0])
-    profile = sigpatch.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
+    profile = sigfind.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
                                     ram_base=CAVE[0], ram_end=CAVE[1], byteorder='<')
     return profile, bytes(d)
 
@@ -104,9 +105,9 @@ REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract',
 @pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason='extract/main_unpacked.bin not present')
 def test_real_main_has_the_signature_once():
     with open(REAL_MAIN, 'rb') as f:
-        img = sigpatch.Image(nxs2.MAIN_PROFILE, f.read())
+        img = sigfind.Image(nxs2.MAIN_PROFILE, f.read())
     mod = patch_main.MODS['wave3detail']
-    assert img.addr_of(sigpatch.find_sig(img, mod) + 2 * mod.start) == 0x0849F83A
+    assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == 0x0849F83A
 
 
 def test_the_span_still_stores_the_new_record_and_frees_the_old_one():

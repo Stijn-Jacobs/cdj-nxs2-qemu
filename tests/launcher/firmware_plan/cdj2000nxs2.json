@@ -1,0 +1,10 @@
+[
+ ["sections", "sections"],
+ ["srec_coverage", "srec_coverage.py", "extract/section3.bin"],
+ ["lzss_decode", "lzss_decode.py", "extract/section3.sparse.bin", "0x50004"],
+ ["gui_decode", "gui_decode.py", "extract/section1.bin", "extract/gui_unpacked.bin"],
+ ["gui_resources", "gui_resources.py", "extract/resblob.bin"],
+ ["gui_artwork", "gui_artwork.py", "extract/artblob.bin"],
+ ["make_settings", "make_settings.py", "extract/settings.bin"],
+ ["make_flash", "make_flash.py", "extract/flash.bin", "extract/settings.bin", "extract/section3.bin"]
+]

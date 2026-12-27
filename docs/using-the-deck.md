@@ -1,7 +1,9 @@
 # Using the deck
 
-How to play a running deck: the keyboard, the virtual deck app and SERVICE
-MODE. It covers every supported player. The CDJ-2000NXS2 has the most keys and
+[Front page](../README.md) › [Documentation](README.md) › Using the deck
+
+How to play a running deck: the keyboard, the virtual deck app, the headphones
+and SERVICE MODE. It covers every supported player. The CDJ-2000NXS2 has the most keys and
 the full app; where another player differs, the section says so.
 
 ## Keyboard
@@ -25,6 +27,12 @@ A one-deck player (a CDJ or an XDJ with one deck) takes this table:
 | `K` | MASTER TEMPO | `P` | TEMPO RANGE |
 | `V` | SLIP | `Z` | REVERSE |
 | `J` | JOG MODE | | |
+
+The samplers have a shorter table. On the DJS-1000 and the TORAIZ SP-16 `Space` is
+PLAY, `↑` / `↓` turn the rotary selector and `Enter` pushes it. The DJS-1000 adds
+`P` PROJECT, `L` LIVE SAMPLING, `F` PERFORMANCE FX and `R` TEMPO RANGE; the SP-16
+has `PgUp` / `PgDn` and `Esc` as above. Their pads are clicked on the face in the
+[virtual deck app](#virtual-deck).
 
 ### Two-deck players
 
@@ -86,11 +94,12 @@ used.
 With two decks both stand side by side in one window. Closing the window, or
 Ctrl-C, stops the decks.
 
-Every supported player but the XDJ-RX3, XDJ-RR and XDJ-RX2 has a face of its
-own in the app. On the players other than the CDJ-2000NXS2 the app draws one
-deck (with two in `cdj.conf` they start as two plain windows), its screen
-comes from the player's one emulator, and the drawn controls go to the same
-panel port as the keyboard. A two-deck player is drawn whole: both decks, the mixer between them and the screen; its faders and knobs
+Every supported player has a face of its own in the app. On the players other
+than the CDJ-2000NXS2 the app draws one deck (with two in `cdj.conf` they start
+as two plain windows), its screen comes from the player's one emulator, and the
+drawn controls go to the same panel port as the keyboard. The knobs that set
+how fast the platter stops and starts (TOUCH/BRAKE, RELEASE/START, VINYL SPEED
+ADJUST) turn with a drag up or down or the wheel. A two-deck player is drawn whole: both decks, the mixer between them and the screen; its faders and knobs
 follow a drag or the wheel. The rest of this section,
 and the web page, are the CDJ-2000NXS2's.
 
@@ -115,7 +124,12 @@ without that key the page refuses. `--app --web` gives both.
 | click the screen | a touch |
 | type | the [keyboard](#keyboard) map, to the deck under the mouse |
 | `F2` | the screen beside the face at full size, on/off |
-| `F3`, or right-click the screen | the screen in a window of its own (resizable, `F11` full screen) |
+| `F3`, or right-click the screen | the screen in a window of its own (CDJ-2000NXS2 and XDJ-1000MK2; resizable, `F11` full screen) |
+
+After a needle search in pause the CDJ-2000 ignores PLAY until it has found the
+place, and does not remember the press: press PLAY again. The firmware does this
+itself. How long it takes hangs on the DSP: without its module the emulated DSP
+runs far below real time, and the search takes a good deal longer.
 
 </details>
 
@@ -127,8 +141,9 @@ light and blink from MAIN's panel-lamp frame, and the jog's centre display
 shows what MAIN sends it in the same frame: the pointer at the playing
 position, the cue mark, VINYL, jog touch and the audio memory status. Keys whose report bit is decoded from
 the firmware but not yet tried on a running deck carry a small amber ring;
-keys with no known report bit (BANK, QUANTIZE, TRACK FILTER, SHORT
-CUT, the vinyl speed knobs, the needle strip) are drawn but do nothing.
+the CDJ-2000NXS2's vinyl speed knobs and needle strip, the XDJ-1000's DIRECTION
+REV and JOG ADJUST (a mechanical setting on every player) are drawn but do
+nothing.
 Hovering a control says which is which in the status line.
 
 </details>
@@ -150,8 +165,8 @@ alone (`--screen face|dock|window|auto`, or `CDJ_APP_SCREEN`).
 The screen comes from each deck's display board, a QEMU of its own. After
 45 seconds without it the status strip says why, and the terminal prints the
 end of that board's log (`bridge-gui-show1.log` in `/tmp`, or the system's
-temp folder on Windows). `logs/app.log` records every attempt the app made
-to reach each screen. Those two files are what to send with a bug report.
+temp folder on Windows). `logs/app.log` (`logs/<id>-app.log` for another
+player than the CDJ-2000NXS2) records every attempt the app made to reach each screen. Those two files are what to send with a bug report.
 The emulator itself prints little; `CDJ_REPORT=1` brings back its exit reports
 for diagnostics.
 
@@ -186,6 +201,41 @@ to the deck three ways:
   controller, which can stay connected alongside.
 
 </details>
+
+### The mixer of the XDJ-XZ, XDJ-AZ and OPUS-QUAD
+
+These three mix on their own mixer's program once setup has built its
+[module](dsp-module.md): EQ, faders, SOUND COLOR FX and BEAT FX are then the
+unit's own. Without the module they start with a simple mix, and the start says why. On
+the OPUS-QUAD the mixer's knobs and faders do nothing in that simple mix. The
+unit's own mixer needs a fast computer: if the sound stutters,
+`CDJ_MIXER_DSP=0 ./start.sh` starts with the simple mix. The OPUS-QUAD's sound
+can stutter with its own mixer on, most of all while you use the controls.
+
+The level meters and the lamps of the mixer's keys are the ones that program
+lights. On the XDJ-XZ and XDJ-AZ the X-PAD works with the mouse: press and slide
+to play the chosen BEAT FX, let go to end it. On the XDJ-AZ the simple mix moves
+the meters of channels 1 and 2 and the master too.
+
+## Headphones
+
+On the XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, OMNIS-DUO and DJS-1000 you can hear what
+you cue on a second sound device, such as a headset or a DJ controller's
+headphones, while the master stays on your speakers. The player's own CUE
+buttons and its HEADPHONES MIX and LEVEL knobs work as on the unit.
+
+It has been tried on the XDJ-RX3 only.
+
+It is off until you choose a device: connect it, run `./setup.sh --reconfigure`
+and pick it from the list. Setup then asks where the master plays; Enter keeps
+the default device. A controller with one 4-channel sound card is listed on
+Windows as `<device> [3-4]`: headphones on its outputs 3-4, master on 1-2.
+`./start.sh --headphones "<device>"` (or `off`) changes it for one start.
+
+- To hear the master in the headphones, turn MIX to MASTER. If the player has a
+  MASTER CUE button, switch that on too.
+- A device that is not connected is left out, and the master plays on without it.
+- A Bluetooth headset is too late to beatmatch on.
 
 ## Service mode
 

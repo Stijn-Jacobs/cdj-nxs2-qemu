@@ -5,11 +5,13 @@ The app is one more client of the relay, exactly like midi/bridge.py: it sends
 `<tag> <off>:<val>:<dur_ms>:<op>` lines and reads back the `<tag> state ...`
 lines each deck publishes (see midi/README.md, "LEDs"), and the `<tag> jog ...`
 pictures of a Linux player's on-jog display (linux/standin/kinds/joglcd.c). A controller bridge
-can be connected at the same time; the relay fans the lamps out to both.
+can be connected at the same time; the relay fans the lamps out to both. On a
+Linux player (launcher/panel_share.py) `<tag> sent ...` is a level the bridge set.
 """
 
 import base64
 import binascii
+import collections
 import os
 import socket
 import sys
@@ -17,7 +19,6 @@ import threading
 import time
 import types
 
-import jog_fl
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "midi"))
@@ -52,16 +53,6 @@ parse_state = leds.parse_state
 class DeckState:
     """What one deck last published: its lamp frame and its heartbeat fields."""
 
-    # The jog centre display's pointer (pnl byte 9) has this many positions
-    # per turn (midi/README.md, "LEDs").
-    POINTER_BYTE = 9
-    POINTER_STEPS = 135
-    # The jog ring light (pnl byte 2): the white level in bits 3:2, the red
-    # in bits 1:0.
-    RING_BYTE = 2
-    # The centre display's cue mark, flags and pointer: pnl bytes 7-9.
-    JOG_FIELDS = jog_fl.PanelFields(7)
-
     # A meter follows its audio, not a once-a-second lamp frame: a level this
     # old means the audio has stopped, so the meter falls back to nothing.
     VU_STALE_S = 0.5
@@ -78,8 +69,8 @@ class DeckState:
         self.jog = None
         self.jog_patches = []
         self.jog_parts = None
-        # Whether the deck lights its on-jog display and its playback position
-        # in milliseconds, for a player whose deck MCU draws that display
+        # The light of the deck's jog (0 dark, 1 lit, 2 red) and its playback
+        # position in milliseconds, for a player whose deck MCU draws that display
         # (`<tag> joglit`, `<tag> jogpos`); None from any other player.
         self.jog_lit = None
         self.jog_pos = None
@@ -88,9 +79,16 @@ class DeckState:
     def live(self):
         return time.monotonic() - self.seen < leds.STALE_S
 
-    def meter(self, side):
+    def meter(self, side, meters=()):
         """The level a channel or master meter last published, 0-1: side 'l' or
-        'r' (a channel meter publishes the same in both)."""
+        'r' (a channel meter publishes the same in both). A player that lights
+        its meters itself gives them in `meters`: role -> (byte, steps), a bit
+        a step from bit 0 of that byte of its lamp frame up."""
+        if side in meters:
+            if not self.live or self.pnl is None:
+                return 0.0
+            byte, steps = meters[side]
+            return (int.from_bytes(self.pnl[byte:byte + 2], "little") & ((1 << steps) - 1)).bit_count() / steps
         if time.monotonic() - self.vu_seen > self.VU_STALE_S:
             return 0.0
         return self.vu[1] if side == "r" else self.vu[0]
@@ -102,22 +100,16 @@ class DeckState:
             return False
         return leds.lamp_lit(self.pnl, role, lamps)
 
-    def pointer_turns(self, byte=POINTER_BYTE, steps=POINTER_STEPS):
-        """The centre display's pointer as a fraction of a turn, or None: the
-        NXS2's unless a player sends its own as `steps` positions in `byte`."""
+    def pointer_turns(self, byte, steps):
+        """The centre display's pointer, one of `steps` positions in `byte`, as
+        a fraction of a turn, or None."""
         if not self.live or self.pnl is None or len(self.pnl) <= byte:
             return None
         return (self.pnl[byte] % steps) / steps
 
-    def jog_display(self):
-        """The centre display's fields (jog_fl, from pnl byte 7), or None."""
-        if not self.live or self.pnl is None:
-            return None
-        return self.JOG_FIELDS.from_frame(self.pnl)
-
-    def ring(self, byte=RING_BYTE):
-        """The jog ring light as (white, red) levels, each 0-3: the NXS2's
-        unless a player sends its own in `byte`."""
+    def ring(self, byte):
+        """The jog ring light the player sends in `byte`, as (white, red)
+        levels, each 0-3."""
         if not self.live or self.pnl is None or len(self.pnl) <= byte:
             return 0, 0
         b = self.pnl[byte]
@@ -168,6 +160,7 @@ class RelayLink:
         self.sock = None
         self.lock = threading.Lock()
         self.states = {}
+        self.moved = collections.deque(maxlen=256)   # (tag, datagram) of levels another client set
         self.status = f"panel: waiting for the relay on {host}:{port}"
         self.closed = False
         self.thread = threading.Thread(target=self._run, name="relay", daemon=True)
@@ -192,13 +185,15 @@ class RelayLink:
         return self.states.setdefault(tag, DeckState())
 
     def send(self, tag, datagram):
-        """One panel datagram for one deck; dropped while the relay is away."""
+        """One panel datagram for one deck; dropped while the relay is away. A
+        datagram of several lines, for a control that sets more than one field,
+        goes out as one line each."""
         s = self.sock
         if s is None:
             return False
         with self.lock:
             try:
-                s.sendall(f"{tag} {datagram}\n".encode())
+                s.sendall("".join(f"{tag} {line}\n" for line in datagram.split("\n")).encode())
                 return True
             except OSError:
                 return False
@@ -233,8 +228,11 @@ class RelayLink:
         if word == "jog":
             self.state(tag).jog_part(payload)
             return
+        if word == "sent":
+            self.moved.append((tag, payload))
+            return
         if word == "joglit":
-            self.state(tag).jog_lit = payload == "1"
+            self.state(tag).jog_lit = int(payload) if payload.isdigit() else None
             return
         if word == "jogpos":
             try:
@@ -256,3 +254,29 @@ class RelayLink:
         elif kind == "vu":
             st.vu = value
             st.vu_seen = st.seen
+
+
+class DeckLink:
+    """One deck's line over a RelayLink, as FaceDeckView has a PanelLink."""
+
+    def __init__(self, relay, tag):
+        self.relay = relay
+        self.state = relay.state(tag)
+
+    def send(self, tag, datagram):
+        return self.relay.send(tag, datagram)
+
+    def latest_frame(self, now, page=1):
+        """MAIN's last panel frame, while the deck is still publishing."""
+        return self.state.pnl if self.state.live else None
+
+    def lit(self, off, mask, page=1):
+        """True while MAIN's latest panel frame sets any bit of `mask` in byte `off`."""
+        frame = self.latest_frame(time.monotonic(), page)
+        return bool(frame and off < len(frame) and frame[off] & mask)
+
+    def trouble(self):
+        """Why no lamps come, in a few words, or None."""
+        if not self.relay.connected:
+            return "Panel offline"
+        return None if self.state.live else "Starting up"

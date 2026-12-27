@@ -8,18 +8,21 @@ A controller is two JSON files, and neither knows about the other's job:
                               (note / cc / pitch), channel, number and how it
                               moves (button, absolute, one of three relative
                               encodings). Captured off the device by learn.py,
-                              never transcribed from a chart. Also the port
+                              never transcribed from a chart, unless its
+                              "status" says otherwise. Also the port
                               name to look for ("match") and, if the unit has
                               lamps, the port its LEDs listen on.
     mappings/<name>.json      the MAPPING: which control drives which CDJ
                               action (cdj_actions.py) on which deck. No MIDI
                               numbers at all, so re-learning a controller
-                              never breaks its mapping.
+                              never breaks its mapping. One that names
+                              "models" plays all of those Linux players.
 
 Adding a controller is therefore: `learn.py new` (write the profile), then
 `learn.py map` (write the mapping). bridge.py picks the profile whose "match"
 appears in a connected MIDI port's name.
 """
+import glob
 import json
 import os
 import re
@@ -55,6 +58,34 @@ def controller_path(name_or_path):
 def mapping_path(name_or_path):
     """A mapping by name (mappings/<name>.json) or by explicit path."""
     return _resolve(name_or_path, MAPPING_DIR)
+
+
+def mapping_for(controller, model, directory=MAPPING_DIR):
+    """The path of the controller's mapping for a Linux player: its own,
+    <controller>-<model>.json, or the one whose "models" has it. None when no
+    mapping plays it."""
+    own = os.path.join(directory, f"{controller}-{model}.json")
+    if os.path.isfile(own):
+        return own
+    for path in sorted(glob.glob(os.path.join(glob.escape(directory), controller + "-*.json"))):
+        with open(path, encoding="utf-8") as fh:
+            if model in json.load(fh).get("models", ()):
+                return path
+    return None
+
+
+def for_model(mapping, model, tag, actions=()):
+    """A mapping for several players, as the one for `model`: "<tag>" in its
+    decks is the word this player's panel and lamps go by. A control that "needs"
+    an action the player has not is free for what it does with SHIFT."""
+    decks = {deck: name.replace("<tag>", tag) for deck, name in mapping["decks"].items()}
+    bindings = {}
+    for name, spec in mapping["bindings"].items():
+        if "shift" in spec and "needs" in spec and spec["needs"] not in actions:
+            other = spec["shift"] if isinstance(spec["shift"], dict) else {"action": spec["shift"]}
+            spec = {"deck": spec["deck"], **other}
+        bindings[name] = spec
+    return {**mapping, "model": model, "decks": decks, "bindings": bindings}
 
 
 def checklist_path(name):
@@ -99,6 +130,14 @@ def detect(input_names):
             if prof.get("match") and any(prof["match"].lower() in n.lower()
                                          for n in input_names)]
     return hits[0] if hits else None, hits
+
+
+def output_port(profile, match, output_names):
+    """The port the controller's lamps listen on: the one the profile names, or
+    without one the first output with `match` in its name ("" when none has)."""
+    if "led_output_port" in profile:
+        return profile["led_output_port"]
+    return next((n for n in output_names if match.lower() in n.lower()), "")
 
 
 def empty_mapping(controller, prefix="show"):

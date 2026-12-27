@@ -25,8 +25,8 @@ CC = shutil.which("gcc") or shutil.which("cc")
 
 @pytest.fixture(scope="module")
 def runner(tmp_path_factory):
-    if not CC or os.name == "nt":
-        pytest.skip("no C compiler with POSIX sockets and threads")
+    if not CC or not sys.platform.startswith("linux"):
+        pytest.skip("no C compiler for Linux")
     out = str(tmp_path_factory.mktemp("standin") / "standin_joglcd")
     subprocess.run([CC, "-O1", "-Wall", "-o", out, os.path.join(EMU, "tests", "linux", "standin_joglcd.c"),
                     "-lpthread", "-ldl"], check=True)
@@ -148,6 +148,15 @@ def test_an_az_decks_display_light_goes_out_on_each_change_of_its_bit(runner):
     out = run(runner, [frame(1, 1), frame(1, 1), frame(1, 0), frame(1, 1), frame(0, 1)], row="joglcd_xdjaz")
     assert [line for line in out if " joglit " in line] == ["az2 joglit 1", "az2 joglit 0", "az2 joglit 1",
                                                             "az1 joglit 1"]
+
+
+def test_an_az_decks_light_is_red_while_its_channel_is_on_air(runner):
+    """Byte 6 as EP147 sends it: 2 with the channel's fader up, 1 with it
+    down, and 0 in between as the end of the track flashes."""
+    def frame(value):
+        return f"tx 0 {(bytes(6) + bytes([value]) + bytes(0x98 - 7)).hex()}"
+    out = run(runner, [frame(v) for v in (1, 2, 2, 0, 2, 1, 0)], row="joglcd_xdjaz")
+    assert [line.split()[-1] for line in out if " joglit " in line] == ["1", "2", "0", "2", "1", "0"]
 
 
 def test_an_az_decks_position_goes_out_from_the_frames_that_carry_a_length(runner):

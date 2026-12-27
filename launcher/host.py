@@ -5,7 +5,9 @@ USERPROFILE instead of the MSYS2 home, no /tmp), so it asks them here and gets
 the scripts' answers."""
 
 import functools
+import hashlib
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -57,10 +59,48 @@ def cygpath_tool():
 @functools.lru_cache(maxsize=None)
 def _cygpath(flag, path):
     try:
-        out = subprocess.run([cygpath_tool(), flag, path], capture_output=True, text=True, check=True).stdout
+        out = subprocess.run([cygpath_tool(), flag, path], capture_output=True, encoding="utf-8", check=True).stdout
     except (OSError, subprocess.CalledProcessError):
         return None
     return out.strip() or None
+
+
+def free_memory_mb():
+    """The memory a new process can still take, in MB; None when the system
+    does not say."""
+    try:
+        if is_windows():
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32)] + [
+                    (name, ctypes.c_uint64) for name in ("total", "free", "commit", "commit_free",
+                                                         "virtual", "virtual_free", "extended")]
+
+            status = Status()
+            status.length = ctypes.sizeof(status)
+            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return None
+            # The commit limit can run out before the physical memory does.
+            return min(status.free, status.commit_free) >> 20
+        if kind() == MACOS:
+            # macOS keeps most of its memory in caches it gives back, so its
+            # count of free pages says little: half of what it has.
+            r = subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True)
+            return int(r.stdout) >> 21
+        with open("/proc/meminfo") as f:
+            return int(re.search(r"^MemAvailable:\s*(\d+)", f.read(), re.MULTILINE).group(1)) >> 10
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def read_text(path):
+    """What a text file holds, "" when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
 
 
 def native(path):
@@ -98,14 +138,38 @@ def local_appdata():
     return os.environ.get("LOCALAPPDATA", "")
 
 
-def home():
+def msys2_home(env=None):
+    """MSYS2's own home folder for this user (C:\\msys64\\home\\<user>), where
+    ~/c14gen, the DSP modules and the build trees are, or None when there is
+    no MSYS2 or no such folder. A shell that is not MSYS2's (Git Bash) has a
+    $HOME in the Windows profile, which has none of them."""
+    root = _msys2_root()
+    env = os.environ if env is None else env
+    user = env.get("USERNAME") or env.get("USER")
+    if not (is_windows() and root and user):
+        return None
+    path = os.path.join(root, "home", user)
+    return path if os.path.isdir(path) else None
+
+
+def in_msys2(path):
+    root = _msys2_root()
+    return bool(root) and os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(root) + os.sep)
+
+
+def home(env=None):
     """The scripts' $HOME. Under MSYS2 that is C:\\msys64\\home\\<user>, where
     ~/c14gen and the build trees are, while Python's expanduser() on Windows
-    reads USERPROFILE."""
-    h = os.environ.get("HOME")
+    reads USERPROFILE. From another shell on a machine that has MSYS2 it is
+    still the MSYS2 home, as the checkout's tools were built there."""
+    env = os.environ if env is None else env
+    h = env.get("HOME")
     if h:
-        return native(h)
-    return os.path.expanduser("~")
+        h = native(h)
+        if is_windows() and not in_msys2(h):
+            return msys2_home(env) or h
+        return h
+    return msys2_home(env) or os.path.expanduser("~")
 
 
 def rig_tmp():
@@ -126,6 +190,18 @@ def qemu_dll_dir():
     other than MSYS2's own) starts a QEMU that dies before it opens its log."""
     root = _msys2_root()
     return os.path.join(root, "mingw64", "bin") if root else None
+
+
+def with_qemu_dlls(env, packaged=False):
+    """`env` with qemu_dll_dir() first on PATH, for a QEMU from a checkout's
+    build tree. Git Bash has a mingw64/bin of its own on PATH, without SDL2
+    and with other builds of the libraries both share, so being on PATH is
+    not enough: MSYS2's has to come first. A package's QEMU carries its DLLs."""
+    d = qemu_dll_dir()
+    if packaged or not d:
+        return env
+    rest = [p for p in env.get("PATH", "").split(os.pathsep) if p and os.path.normcase(p) != os.path.normcase(d)]
+    return dict(env, PATH=os.pathsep.join([d] + rest))
 
 
 def windows_reserved_ranges(proto):
@@ -170,17 +246,58 @@ def _unreserved(port, step, ranges):
     return -1
 
 
+# The first TCP port of a player's links; CDJ_MCU_PORT moves all of them
+# together, so players started side by side do not pick the same ones. Each
+# group of ports sits at a fixed distance from it: the panel and QMP just
+# below, the MCU links at it, the mixer DSP chain's 20 above and the deck
+# MCUs' controls 40 above.
+MCU_PORT = 40150
+PANEL_OFFSET, QMP_OFFSET, CHAIN_OFFSET, DECK_OFFSET = -10, -9, 20, 40
+
+
+def port_base(env):
+    """The first TCP port of the player's links: CDJ_MCU_PORT, or MCU_PORT."""
+    return int(env.get("CDJ_MCU_PORT") or MCU_PORT)
+
+
+def finish_wav(audiodev):
+    """Gives the WAVE file an AUDIODEV of the form wav,path=<file> wrote its
+    sizes. QEMU's wav backend puts them in the header only when its voice
+    closes, which a player stopped with SIGTERM does not reach, so the file is
+    all samples under a header that says it holds none and no reader opens it."""
+    match = re.match(r"wav\b.*?,path=([^,]+)", audiodev or "")
+    if not match or not os.path.isfile(match.group(1)):
+        return
+    with open(match.group(1), "r+b") as f:
+        head = f.read(44)
+        size = f.seek(0, 2) - 44
+        if len(head) == 44 and head[:4] == b"RIFF" and head[36:40] == b"data" and size > 0 and head[40:44] == bytes(4):
+            size -= size % int.from_bytes(head[32:34], "little")
+            f.seek(4)
+            f.write((size + 36).to_bytes(4, "little"))
+            f.seek(40)
+            f.write(size.to_bytes(4, "little"))
+
+
+_PICKED = set()
+
+
 def pick_tcp_port(wanted):
-    """`wanted`, or the next port that is neither reserved nor in use."""
+    """`wanted`, or the next port that is neither reserved nor in use, nor
+    picked before by this process, whose programs may not have opened it yet."""
     ranges = windows_reserved_ranges("tcp")
     p = wanted
     for _ in range(64):
         p = _unreserved(p, 1, ranges)
         if p == -1:
             break
+        if p in _PICKED:
+            p += 1
+            continue
         s = socket.socket()
         try:
             s.bind(("127.0.0.1", p))
+            _PICKED.add(p)
             return p
         except OSError:
             p += 1
@@ -260,3 +377,12 @@ def python_argv():
     """How the project's scripts are run: on this interpreter, which in the
     packaged program is the bundled one."""
     return [sys.executable]
+
+
+def sha256_file(path):
+    """The hex SHA-256 of the file at `path`."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()

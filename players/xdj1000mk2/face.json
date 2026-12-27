@@ -6,6 +6,7 @@
   "standby": [264.3, 17.2],
   "standby_icon": [9.5, -3.8],
   "touch": {"size": [800, 480], "via": "panel"},
+  "screen_window": true,
   "name": [281.5, 365.1, 36.0],
   "rotary": {"center": [257.3, 65.6], "radius": 12.4, "turn_off": "0x0E"},
   "jog": {"center": [152.5, 248.2], "radius": 108, "platter": 41, "display": {"at": 7}, "counter": {"pulses_per_tick": 72, "nominal_tps": 25}},
@@ -87,7 +88,7 @@
     {"line": [[285.4, 0.6], [280, 8.8], [284.8, 117]], "width": 0.2}
   ],
   "keys": [
-    {"name": "USB STOP", "label": "", "circle": [48, 70.8, 6], "kind": "bright_bead", "font": 9},
+    {"name": "USB STOP", "label": "", "circle": [48, 70.8, 6], "off": "0x100", "mask": 1, "kind": "bright_bead", "font": 9},
     {"name": "TIME MODE/AUTO CUE", "label": "", "circle": [48.4, 90.3, 4.4], "off": "0x13", "mask": 2, "kind": "bead", "font": 9},
     {"name": "QUANTIZE", "label": "", "circle": [48.8, 106.9, 4.4], "off": "0x13", "mask": 1, "kind": "bead", "font": 9, "color": "red", "lamp": ["0x01", 8]},
     {"name": "BACK", "label": "", "rect": [243.6, 33, 256.8, 51], "off": "0x13", "mask": 4, "kind": "arc", "font": 9},
@@ -98,14 +99,14 @@
     {"name": "LOOP IN", "label": "", "circle": [22.5, 142.1, 7], "off": "0x10", "mask": 16, "kind": "loop", "font": 9, "color": [255, 172, 66], "lamp": ["0x00", 16]},
     {"name": "LOOP OUT", "label": "", "circle": [48.1, 142.1, 7], "off": "0x10", "mask": 8, "kind": "loop", "font": 9, "color": [255, 172, 66], "lamp": ["0x00", 32]},
     {"name": "RELOOP/EXIT", "label": "", "circle": [78.6, 142, 8.4], "off": "0x10", "mask": 4, "kind": "halo", "font": 9, "color": "orange", "lamp": ["0x00", 64]},
-    {"name": "DIRECTION REV", "label": "REV", "rect": [15.1, 184.8, 29.8, 193.4], "kind": "lens", "font": 11, "color": [255, 44, 40]},
+    {"name": "DIRECTION REV", "label": "REV", "rect": [15.1, 184.8, 29.8, 193.4], "off": "0x0F", "mask": 2, "lamp": ["0x00", 4], "kind": "lens", "font": 11, "color": [255, 44, 40]},
     {"name": "TRACK -", "label": "", "circle": [13.8, 236.1, 6.6], "off": "0x12", "mask": 1, "kind": "seek", "font": 9, "symbol": "track_rev"},
     {"name": "TRACK +", "label": "", "circle": [31, 236.1, 6.6], "off": "0x12", "mask": 2, "kind": "seek", "font": 9, "symbol": "track_fwd"},
     {"name": "SEARCH -", "label": "", "circle": [13.8, 261.8, 6.6], "off": "0x12", "mask": 4, "kind": "seek", "font": 9, "symbol": "scan_rev"},
     {"name": "SEARCH +", "label": "", "circle": [31, 261.8, 6.6], "off": "0x12", "mask": 8, "kind": "seek", "font": 9, "symbol": "scan_fwd"},
     {"name": "CUE", "label": "CUE", "circle": [22.3, 301.6, 15.7], "off": "0x10", "mask": 2, "kind": "spun", "font": 16, "color": [255, 170, 50], "lamp": ["0x00", 2]},
     {"name": "PLAY/PAUSE", "label": "", "circle": [22.3, 346.2, 15.7], "off": "0x10", "mask": 1, "keycap": "Space", "kind": "spun", "font": 16, "color": [80, 230, 50], "symbol": "play", "lamp": ["0x00", 1]},
-    {"name": "VINYL SPEED ADJUST", "label": "", "circle": [283.8, 141.6, 6.9], "kind": "vinyl", "font": 9},
+    {"name": "VINYL SPEED ADJUST", "label": "", "circle": [283.8, 141.6, 6.9], "level": "0x02", "kind": "vinyl", "font": 9},
     {"name": "JOG MODE VINYL", "label": "VINYL", "rect": [276, 165.4, 289.8, 173.4], "off": "0x14", "mask": 1, "lamp": ["0x01", 2], "kind": "src", "font": 11, "color": [60, 120, 255]},
     {"name": "TEMPO RANGE", "label": "", "circle": [283.2, 197, 4.9], "off": "0x14", "mask": 2, "kind": "bead", "font": 9},
     {"name": "MASTER TEMPO", "label": "", "circle": [283.2, 217.9, 4.9], "off": "0x14", "mask": 4, "kind": "bead", "font": 9, "color": "red", "lamp": ["0x01", 4]}

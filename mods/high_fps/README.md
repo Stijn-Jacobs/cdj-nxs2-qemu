@@ -45,6 +45,6 @@ XDJ-RX sleep out 50 ms per frame, but in the virtual machine they draw only
 
 **Emulator only.** This is a knob of the emulated display board, not a firmware
 patch: a real deck is paced by its own hardware, and the mod does not appear in
-`mods/patch_update.py`.
+`modtools/patch_update.py`.
 
 Back to the [mods](../../docs/mods.md).

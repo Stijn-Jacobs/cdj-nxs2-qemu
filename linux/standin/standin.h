@@ -9,11 +9,12 @@
 #include <sys/types.h>
 
 #define STANDIN_MAX_FD 1024
-#define STANDIN_MAX_ROWS 32
+#define STANDIN_MAX_ROWS 128
 #define STANDIN_FRAME_MAX 0x100
-/* More than the link falls behind by while the XDJ-AZ sends a track's artwork,
- * 226 pieces in about a second. */
-#define STANDIN_PIECES 256
+/* Two whole loads of the XDJ-AZ, with room to spare: it sends about 370 pieces
+ * for a track, its waveform and its artwork, once and in about two seconds,
+ * and the MCU's emulator may stand still that long. A power of two. */
+#define STANDIN_PIECES 1024
 
 /* One row of /etc/cdj-standin.tbl: name path kind key=value... */
 typedef struct {
@@ -22,6 +23,20 @@ typedef struct {
     char kind[16];
     char args[512];
 } StandinRow;
+
+/*
+ * The lamp frames an MCU answers its panel with, as the host's mixer panel
+ * program sends them back on the controls port (kinds/mixpanel.c):
+ * <tag>:<size>:<n>, the first n bytes of each <size>-byte frame published on
+ * the panel port as "<tag> state pnl <hex>", when they change and once a second.
+ */
+typedef struct StandinLamps {
+    char tag[32];
+    unsigned size, n, have;
+    int got;
+    uint8_t pending[2 * STANDIN_FRAME_MAX], latest[STANDIN_FRAME_MAX], shown[STANDIN_FRAME_MAX];
+    time_t at;
+} StandinLamps;
 
 typedef struct StandinDev StandinDev;
 
@@ -52,11 +67,13 @@ struct StandinDev {
     unsigned reads, writes;
 
     /* framelink */
-    unsigned unit, size, crc_at, crc_len, crc_swap32, crc_be, period;
+    unsigned unit, size, crc_at, crc_len, crc_swap32, crc_be, period, on_change;
+    unsigned wire;              /* the bytes an MCU's transfer clocks each way */
     int mcu, controls;
+    StandinLamps lamps;         /* mcu's, off the controls port; size 0 without */
     uint8_t controls_sent[STANDIN_FRAME_MAX];
     time_t controls_at;
-    int touch[2], touch_step;   /* where the frame carries the touch panel's x and y, 0 for none */
+    int touch[2], touch_step, touch_be;   /* where the frame carries the touch panel's x and y, 0 for none */
     uint16_t finger[2];         /* the counts it carries now */
     int touched;
     pthread_t mcu_thread;       /* runs from the player's first TX frame, mcu_len then set */
@@ -77,6 +94,7 @@ struct StandinDev {
     int queue_crc, queue_at, queue_len, queue_count;
     uint8_t pieces[STANDIN_PIECES][72]; /* queue='s pieces the MCU has yet to get */
     unsigned pieces_in, pieces_out;
+    int pieces_lost;                    /* the log has said so */
     uint8_t rx[STANDIN_FRAME_MAX];
     uint8_t answer[STANDIN_FRAME_MAX]; /* the MCU's last frame, once answered */
     int answered;
@@ -113,9 +131,20 @@ extern const StandinKind standin_tsc;
 extern const StandinKind standin_touch;
 extern const StandinKind standin_joglcd;
 extern const StandinKind standin_rtl8309n;
+extern const StandinKind standin_mixpanel;
+void standin_lamps_open(StandinLamps *l, const char *arg);
+/* Takes what the port has, without waiting, and publishes the newest frame;
+ * what read() returned. */
+ssize_t standin_lamps_read(StandinLamps *l, int fd);
+
+/* A mixer panel's controls frame (kinds/mixpanel.c): whether `unit` is its, and then the op applied. */
+int standin_mixpanel_put(unsigned unit, unsigned at, long val, const char *op);
+void standin_mixpanel_start(void);
 /* A GPIO input key: held low while down (a bridge's g<pin> field), and all of them let go. */
 void standin_gpio_key(unsigned pin, int down);
 void standin_gpio_release_all(void);
+/* The level the player last wrote to a GPIO output pin, 0 until it has. */
+int standin_gpio_output(unsigned pin);
 /* The tablet as a touch panel's counts, for a row with tsc.c's args; the
  * sample is { u8 pressed, pad, u16 x, u16 y }. */
 #define STANDIN_TOUCH_SAMPLE 6

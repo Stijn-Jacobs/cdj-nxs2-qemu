@@ -1,0 +1,19 @@
+{
+ "checks": ["start", "load", "playhead", "sound", "functions"],
+ "frames": 12,
+ "regions": {
+  "time2": [1172, 455, 1272, 484]
+ },
+ "steps": [
+  {"name": "pause", "press": "play_pause", "expect": ["stops"], "mark": "cue"},
+  {"name": "cue set", "press": "cue", "expect": ["returns:cue"]},
+  {"name": "play", "press": "play_pause", "expect": ["moves"]},
+  {"name": "cue return", "press": "cue", "expect": ["returns:cue"]},
+  {"name": "play from cue", "press": "play_pause", "expect": ["moves"]},
+  {"name": "pause again", "press": "play_pause", "expect": ["stops"]},
+  {"name": "beat jump forward", "press": "beat_jump_fwd", "expect": ["moves"], "move_px": 8},
+  {"name": "beat jump back", "press": "beat_jump_rev", "expect": ["back"], "back_px": 8},
+  {"name": "deck 2 play", "press": "play_pause", "deck": 2, "expect": ["changes:time2"]},
+  {"name": "deck 2 cue return", "press": "cue", "deck": 2, "expect": ["restores:time2@cue"]}
+ ]
+}

@@ -1,5 +1,5 @@
 diff --git a/target/sh4/translate.c b/target/sh4/translate.c
-index c15c0802..a6e755ef 100644
+index c15c080..527cf72 100644
 --- a/target/sh4/translate.c
 +++ b/target/sh4/translate.c
 @@ -27,6 +27,11 @@
@@ -1015,7 +1015,7 @@ index c15c0802..a6e755ef 100644
  
  #ifdef CONFIG_USER_ONLY
      if (tbflags & TB_FLAG_GUSA_MASK) {
-@@ -2253,19 +3000,1045 @@ static void sh4_tr_insn_start(DisasContextBase *dcbase, CPUState *cs)
+@@ -2253,17 +3000,1060 @@ static void sh4_tr_insn_start(DisasContextBase *dcbase, CPUState *cs)
      tcg_gen_insn_start(ctx->base.pc_next, ctx->envflags, 0);
  }
  
@@ -1072,8 +1072,6 @@ index c15c0802..a6e755ef 100644
 -        /*
 -         * We're in an gUSA region, and we have not already fallen
 -         * back on using an exclusive region.  Attempt to parse the
--         * region into a single supported atomic operation.  Failure
--         * is handled within the parser by raising an exception to
 +static bool decode_sh2a_32(DisasContext *ctx, CPUSH4State *env)
 +{
 +    uint16_t op = ctx->opcode;
@@ -1975,6 +1973,23 @@ index c15c0802..a6e755ef 100644
 +    return *pc;
 +}
 +
++/*
++ * CDJ_MAIN_IDLE_HEAD=<opcode>: the instruction word MAIN's idle loop starts
++ * with, where an image's loop head is not the NXS2's `jsr @r10`. The CDJ-850's
++ * idle task polls a status scan from a `bsr`.
++ */
++static uint16_t cdj_main_idle_head(void)
++{
++    static int head = -1;
++
++    if (head < 0) {
++        const char *e = getenv("CDJ_MAIN_IDLE_HEAD");
++
++        head = (e && *e) ? (int)strtoul(e, NULL, 0) : 0x4a0b;
++    }
++    return head;
++}
++
 +static bool cdj_gui_idle(DisasContext *ctx, CPUSH4State *env)
 +{
 +    static uint32_t gui_pc = 1, main_pc = 1;
@@ -1986,7 +2001,7 @@ index c15c0802..a6e755ef 100644
 +                                     &main_pc))) {
 +            return false;
 +        }
-+        head = 0x4a0b;
++        head = cdj_main_idle_head();
 +    } else {
 +        head = 0x6212;
 +    }
@@ -2067,12 +2082,10 @@ index c15c0802..a6e755ef 100644
 +        /*
 +         * We're in an gUSA region, and we have not already fallen
 +         * back on using an exclusive region.  Attempt to parse the
-+         * region into a single supported atomic operation.  Failure
-+         * is handled within the parser by raising an exception to
+          * region into a single supported atomic operation.  Failure
+          * is handled within the parser by raising an exception to
           * retry using an exclusive region.
-          *
-          * Parsing the region in one block conflicts with plugins,
-@@ -2281,9 +4054,96 @@ static void sh4_tr_translate_insn(DisasContextBase *dcbase, CPUState *cs)
+@@ -2281,9 +4071,96 @@ static void sh4_tr_translate_insn(DisasContextBase *dcbase, CPUState *cs)
      }
  #endif
  
@@ -2169,7 +2182,7 @@ index c15c0802..a6e755ef 100644
  }
  
  static void sh4_tr_tb_stop(DisasContextBase *dcbase, CPUState *cs)
-@@ -2300,8 +4160,32 @@ static void sh4_tr_tb_stop(DisasContextBase *dcbase, CPUState *cs)
+@@ -2300,8 +4177,32 @@ static void sh4_tr_tb_stop(DisasContextBase *dcbase, CPUState *cs)
      switch (ctx->base.is_jmp) {
      case DISAS_STOP:
          gen_save_cpu_state(ctx, true);

@@ -11,7 +11,17 @@ def test_the_load_keys_and_browse_section_are_eup_frame_bits():
     assert rx3.resolve("load_2").hold_datagram() == "m0x5d:0x20:hold"
     assert rx3.resolve("source").hold_datagram() == "m0x5c:0x80:hold"
     assert rx3.resolve("rotary_push").hold_datagram() == "m0x5d:0x10:hold"
-    assert rx3.resolve("select_turn").datagram(-2) == "m0x56:-2:add16"
+    assert rx3.resolve("select_turn").datagram(-2) == "m0x54:-2:add16"
+    assert rx3.resolve("beat_fx_time").datagram(1) == "m0x56:1:add16"
+
+
+def test_a_full_colour_led_is_black_while_its_dark_flag_is_set():
+    block = bytearray(5 + 0x34)
+    block[rx3.RGB_LAMPS["pad_1"]:rx3.RGB_LAMPS["pad_1"] + 4] = b"\x00\x00\x11\x19"
+    block[rx3.RGB_LAMPS["pad_2"]:rx3.RGB_LAMPS["pad_2"] + 4] = b"\x01\x01\x1e\x15"
+    assert rx3.pad_rgb(block, rx3.RGB_LAMPS["pad_1"]) == (0x19, 0x11, 0x00)
+    assert rx3.pad_rgb(block, rx3.RGB_LAMPS["pad_2"]) == (0, 0, 0)
+    assert rx3.pad_rgb(block[:5], rx3.RGB_LAMPS["pad_mode_hot_cue"]) == (0, 0, 0)
 
 
 def test_play_cue_and_the_pads_are_in_each_decks_sub_block():
@@ -73,14 +83,14 @@ def test_each_side_of_the_rx3_plays_from_its_own_hand():
 
 
 def test_the_slide_switches_write_their_bits_of_the_frame_bytes_the_keys_share():
-    assert rx3.resolve("mic_switch").at(1) == "m0x5b:2:f0xc0"
+    assert rx3.resolve("mic_switch").at(1) == "m0x5b:0:f0xc0"
     assert rx3.resolve("crossfader_curve").at(0) == "m0x5b:1:f0x30"
     assert rx3.resolve("aux_switch").at(1) == "m0x59:2:f0x03"
 
 
 def test_a_channels_input_switch_reads_deck_at_its_first_stop():
-    assert [rx3.resolve("ch2_input").at(k / 2) for k in range(3)] == ["m0x43:2:f0xc0", "m0x43:1:f0xc0",
-                                                                      "m0x43:0:f0xc0"]
+    assert [rx3.resolve("ch2_input").at(k / 2) for k in range(3)] == ["m0x43:2:f0xc0", "m0x43:0:f0xc0",
+                                                                      "m0x43:1:f0xc0"]
 
 
 def test_the_beat_fx_selectors_send_the_readings_their_stops_give():
@@ -89,3 +99,30 @@ def test_the_beat_fx_selectors_send_the_readings_their_stops_give():
     assert select[-1] == "m0x58:11:f0x0f"
     assert rx3.resolve("beat_fx_channel").at(0) == "m0x5a:5:f0x1c"
     assert rx3.resolve("beat_fx_channel").at(1) == "m0x5a:0:f0x1c"
+
+
+def test_every_effect_key_answers_a_click():
+    # A key whose action is a guess is drawn, but the app ignores it.
+    keys = {"color_fx_space": "m0x59:0x08", "color_fx_dub_echo": "m0x59:0x40", "color_fx_sweep": "m0x59:0x20",
+            "color_fx_noise": "m0x59:0x80", "color_fx_crush": "m0x59:0x04", "color_fx_filter": "m0x59:0x10",
+            "beat_fx_beat_down": "m0x5a:0x02", "beat_fx_beat_up": "m0x5a:0x01",
+            "beat_fx_tap": "m0x5b:0x08", "beat_fx_on": "m0x5b:0x04"}
+    for name, bit in keys.items():
+        action = rx3.resolve(name)
+        assert action.hold_datagram() == bit + ":hold" and action.status in (ca.CONFIRMED, ca.DECODED), name
+
+
+def test_the_switches_send_the_reading_of_their_printed_stop():
+    mic, aux = rx3.resolve("mic_switch"), rx3.resolve("aux_switch")
+    assert [mic.at(k / 2) for k in range(3)] == ["m0x5b:2:f0xc0", "m0x5b:1:f0xc0", "m0x5b:0:f0xc0"]
+    assert [aux.at(k / 2) for k in range(3)] == ["m0x59:1:f0x03", "m0x59:0:f0x03", "m0x59:2:f0x03"]
+
+
+def test_the_resting_frame_has_the_mic_and_aux_switches_off():
+    idle = bytes.fromhex(image.frame_hex(image.family_dir("imx6-pdj") + "/frames/rx3-eup.hex"))
+    assert idle[0x5B] >> 6 == 2 and idle[0x59] & 3 == 1
+    assert not idle[0x59] & 0xFC and not idle[0x5B] & 0x0F      # and no key is held
+
+
+def test_nothing_on_the_face_is_a_guess():
+    assert not [a.name for a in rx3.ACTIONS.values() if a.status == ca.GUESS]

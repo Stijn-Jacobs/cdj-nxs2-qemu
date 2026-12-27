@@ -1,0 +1,11 @@
+{
+ "players": {
+  "cdj2000nxs2": {
+   "regions": {"overview": [100, 375, 700, 432], "detail": [18, 145, 782, 245]},
+   "steps": [
+    {"name": "pause", "press": "play_pause", "expect": ["stops"]},
+    {"name": "amber mid band in the waveforms", "expect": ["shows:detail=ffa600"]}
+   ]
+  }
+ }
+}

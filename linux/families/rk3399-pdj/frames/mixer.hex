@@ -8,7 +8,8 @@
 # 0x0a-0x0e   channel faders 1-4, their low bits in 0x0e: full up (1023)
 # 0x0f 0x10   crossfader, low bits 0x10 1:0: centre (512)
 # 0x24-0x37   per channel trim, EQ hi/mid/low (+4 low bits): centre
-# 0x38-0x3c   master level and EQ hi/mid/low: centre
+# 0x38-0x3c   master level: full (at its centre the unit's DSP program plays
+#             the master 13 dB down); its EQ hi/mid/low: centre
 # 0x3d-0x41   COLOR 1-4: centre
 # 0x42-0x4b   mic EQs centre, beat FX level/depth and booth at 0
 # 0x4c 0x4d   headphones mixing and level: centre
@@ -16,6 +17,6 @@
 03 01 02 01 00 00 08 00  00 00 ff ff ff ff ff 80
 00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
 00 00 00 00 80 80 80 80  00 80 80 80 80 00 80 80
-80 80 00 80 80 80 80 00  80 80 80 80 00 80 80 80
+80 80 00 80 80 80 80 00  ff 80 80 80 c0 80 80 80
 80 00 80 80 80 00 00 80  80 80 00 00 80 80 80 00
 00

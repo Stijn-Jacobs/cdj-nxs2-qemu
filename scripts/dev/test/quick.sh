@@ -2,40 +2,25 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # The quick check: everything that runs in a couple of minutes, all at once.
 #
-#   unit    the offline tests in tests/ (pytest)
-#   c6x     every DSP recording in CDJ_TEST_C6REC replayed for its first
-#           C6REC_CYCLES core cycles by a c6xreplay built from this tree; the
-#           verdict must be EXACT (recorded state hashes and bus writes match)
-#   decks   every deck in CDJ_TEST_DECKS booted headless to its first stable
-#           screen (scripts/dev/test/deck_smoke.py; record its frames with
-#           `deck_smoke.py <ini> --record` on a known-good build first)
+#   unit     the offline tests in tests/ (pytest)
+#   c6x      every DSP recording in CDJ_TEST_C6REC replayed for its first
+#            C6REC_CYCLES core cycles by a c6xreplay built from this tree; the
+#            verdict must be EXACT (recorded state hashes and bus writes match)
+#   players  the release check's start, load and playhead checks on every
+#            player set up here, CDJ_TEST_JOBS side by side (release_check.sh;
+#            a player without firmware or a build is skipped)
 #
-# --tier2 is the longer check, a few minutes more, still all side by side:
+# A part with nothing to run (no recordings, no player) is skipped.
 #
-#   decks2  as decks, then each deck's key presses up to a loaded track, which
-#           must reach its second reference frame (deck_smoke.py --tier2);
-#           a deck with `motion = <model>` must then also move its playhead
-#           (scripts/run/score_playhead.py)
-#   snap    decks2 from a saved loaded point (deck_smoke.py --snapshot): the first
-#           run boots and saves each deck, every later one restores it and
-#           checks the playhead moves, in about a minute per deck
-#   nxs2    CDJ_TEST_NXS2=1: one CDJ-2000NXS2 loads a track and its waveform
-#           strip must move (scripts/dev/test/nxs2_play.sh)
+#   usage: scripts/dev/test/quick.sh [unit|c6x|players ...]      (default: unit c6x)
 #
-# A part with nothing to run (no recordings, no deck table) is skipped.
-#
-#   usage: scripts/dev/test/quick.sh [--tier2] [unit|c6x|decks|decks2|snap|nxs2 ...]
-#
-#   CDJ_TEST_OUT      logs and frames (default $TMPDIR/cdj-quick)
+#   CDJ_TEST_OUT      logs (default $TMPDIR/cdj-quick)
 #   CDJ_TEST_PYTHON   a Python with pytest and pytest-xdist (default: the first that has them)
 #   UNIT_SHARDS       pytest workers side by side (default 4)
 #   CDJ_TEST_C6REC    .c6rec files, space separated
 #   C6REC_CYCLES      default 200000000
-#   CDJ_TEST_DECKS    a deck_smoke.py table
-#   CDJ_TEST_NXS2     1 to include the NXS2 part (needs the rig's builds)
-#   CDJ_TEST_LOCK_WAIT  seconds a deck waits for its lane lock before it is skipped (default 20)
-#   CDJ_TEST_KEEP_FRAMES  decks2: a folder to save each loaded deck's screen in,
-#                     <deck>.png with a <deck>.json verdict (deck_smoke.py --keep-frames)
+#   CDJ_TEST_JOBS     players side by side (default 2)
+#   CDJ_TEST_CHECKS   release checks to run (default start,load,playhead)
 #
 # On Windows run it from MSYS2's MINGW64 shell, which has the compiler and
 # the DLLs the QEMU builds need.
@@ -44,12 +29,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EMU="$(cd "$HERE/../../.." && pwd)"
 OUT="${CDJ_TEST_OUT:-${TMPDIR:-/tmp}/cdj-quick}"
 mkdir -p "$OUT"
-if [ "${1:-}" = --tier2 ]; then
-    shift
-    PARTS="${*:-unit c6x decks2 nxs2}"
-else
-    PARTS="${*:-unit c6x decks}"
-fi
+PARTS="${*:-unit c6x}"
 
 pick_python() {
     for py in "${CDJ_TEST_PYTHON:-}" python3 python py; do
@@ -72,7 +52,7 @@ run_c6x() {
     local recs="" r
     for r in ${CDJ_TEST_C6REC:-}; do [ -f "$r" ] && recs="$recs $r"; done
     [ -n "$recs" ] || { echo "SKIP no recordings in CDJ_TEST_C6REC"; return; }
-    make -s -C "$EMU/hw/cdj/c6x" O="$OUT/c6x" "$OUT/c6x/c6xreplay" > "$OUT/c6x-build.log" 2>&1 \
+    make -s -C "$EMU/hw/dj/c6x" O="$OUT/c6x" "$OUT/c6x/c6xreplay" > "$OUT/c6x-build.log" 2>&1 \
         || { echo "FAIL c6xreplay did not build (c6x-build.log)"; return; }
     for r in $recs; do
         "$OUT/c6x/c6xreplay" "$r" "${C6REC_CYCLES:-200000000}" > "$OUT/c6x-$(basename "$r" .c6rec).log" 2>&1 &
@@ -85,29 +65,18 @@ run_c6x() {
     if [ -z "$bad" ]; then echo "PASS $(echo $recs | wc -w | tr -d ' ') recordings EXACT"; else echo "FAIL not EXACT:$bad"; fi
 }
 
-run_decks() {
-    [ -n "${CDJ_TEST_DECKS:-}" ] || { echo "SKIP no deck table in CDJ_TEST_DECKS"; return; }
-    python3 "$HERE/deck_smoke.py" "$CDJ_TEST_DECKS" ${1:+"$1"} --lock-wait "${CDJ_TEST_LOCK_WAIT:-20}" \
-        ${CDJ_TEST_KEEP_FRAMES:+--keep-frames "$CDJ_TEST_KEEP_FRAMES"} --out "$OUT/${2:-decks}" > "$OUT/${2:-decks}.log" 2>&1
+run_players() {
+    bash "$HERE/release_check.sh" --only "${CDJ_TEST_ONLY:-}" --checks "${CDJ_TEST_CHECKS:-start,load,playhead}" \
+        --jobs "${CDJ_TEST_JOBS:-2}" --out "$OUT/players" > "$OUT/players.log" 2>&1
     local rc=$?
-    grep -q ' PASS \| FAIL ' "$OUT/${2:-decks}.log" || { echo "FAIL deck_smoke.py did not run (${2:-decks}.log)"; return; }
-    if [ $rc = 0 ]; then echo "PASS $(grep -c ' PASS ' "$OUT/${2:-decks}.log") decks"; else echo "FAIL see below"; fi
-}
-
-run_decks2() { run_decks --tier2 decks2; }
-
-run_snap() { run_decks --snapshot snap; }
-
-run_nxs2() {
-    [ "${CDJ_TEST_NXS2:-}" = 1 ] || { echo "SKIP set CDJ_TEST_NXS2=1 to run the NXS2 deck"; return; }
-    bash "$HERE/nxs2_play.sh" | tail -1
+    if [ $rc = 0 ]; then echo "PASS release check (players.log)"; else echo "FAIL release check (players.log, $OUT/players/result.txt)"; fi
 }
 
 start=$(date +%s)
 for p in $PARTS; do
     case "$p" in
-        unit | c6x | decks | decks2 | snap | nxs2) "run_$p" > "$OUT/$p.result" 2>&1 & ;;
-        *) echo "unknown part '$p' (unit, c6x, decks, decks2, snap, nxs2)" >&2; exit 2 ;;
+        unit | c6x | players) "run_$p" > "$OUT/$p.result" 2>&1 & ;;
+        *) echo "unknown part '$p' (unit, c6x, players)" >&2; exit 2 ;;
     esac
 done
 wait
@@ -117,7 +86,7 @@ for p in $PARTS; do
     r="$(cat "$OUT/$p.result")"
     printf '%-6s %s\n' "$p" "$r"
     case "$r" in FAIL*) fail=1 ;; esac
-    case "$p" in decks | decks2 | snap) [ -f "$OUT/$p.log" ] && sed 's/^/         /' "$OUT/$p.log" ;; esac
+    case "$p" in players) [ -f "$OUT/players/result.txt" ] && sed 's/^/         /' "$OUT/players/result.txt" ;; esac
 done
 echo "quick check: $(( $(date +%s) - start )) s, logs in $OUT"
 exit $fail

@@ -15,6 +15,7 @@
 
 dir   /usr/lib/cdj                                    0755
 file  /usr/lib/cdj/start-player.sh                    start-player.sh  0755
+file  /usr/lib/cdj/wifi-state.tbl                 wifi-state.tbl   0644
 dir   /etc/systemd/system/@PLAYER_UNIT@.d             0755
 file  /etc/systemd/system/@PLAYER_UNIT@.d/cdj-vm.conf player.conf      0644
 file  /etc/asound.conf                                asound.conf      0644

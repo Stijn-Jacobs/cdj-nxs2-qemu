@@ -3,7 +3,7 @@
 
 Those players have no relay. Their MAIN emulator binds CDJ_PANEL_KEYSOCK and
 takes the same `<off>:<val>:<dur_ms>:<op>` datagrams the host keyboard sends
-(hw/cdj/common/cdj_panelkeys.h), and sends MAIN's own frame to the panel MCU
+(hw/dj/common/cdj_panelkeys.h), and sends MAIN's own frame to the panel MCU
 as `pnl <hex>` to CDJ_PANEL_STATESOCK (common/cdj_pnl_stateout.c). That frame
 carries the panel's lamps, which the face lights from the bits measured for
 each key. A board whose MAIN sends the panel more than one status page sends
@@ -54,9 +54,9 @@ class PanelLink:
         if self.state:
             self.state.close()
 
-    @property
-    def connected(self):
-        return True
+    def trouble(self):
+        """Why no lamps come, in a few words: a panel port cannot tell."""
+        return None
 
     def send(self, tag, datagram):
         try:
@@ -83,11 +83,14 @@ class PanelLink:
                 continue
             except OSError:
                 return
-            kind, _, payload = msg.decode("ascii", "replace").partition(" ")
-            page = panel_page(kind)
-            if page is None:
-                continue
-            try:
-                self.pages[page] = bytes.fromhex(payload.strip()), time.monotonic()
-            except ValueError:
-                continue
+            self._take(msg)
+
+    def _take(self, msg):
+        kind, _, payload = msg.decode("ascii", "replace").partition(" ")
+        page = panel_page(kind)
+        if page is None:
+            return
+        try:
+            self.pages[page] = bytes.fromhex(payload.strip()), time.monotonic()
+        except ValueError:
+            pass

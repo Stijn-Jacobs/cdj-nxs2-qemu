@@ -4,7 +4,6 @@ model.FEATURES): every profile decides every feature, a supported feature has
 what it needs, the README and the platforms page name every player, and start
 says once, on every launch path, which option it leaves out."""
 
-import glob
 import os
 import re
 import sys
@@ -42,8 +41,15 @@ def test_a_feature_decided_twice_or_misspelt_is_refused(tmp_path, monkeypatch, f
         model.load("twice")
 
 
+def test_a_state_that_is_not_one_is_refused(tmp_path, monkeypatch):
+    (tmp_path / "odd.conf").write_text(_read("models/cdj3000.conf") + "MODEL_STATE=done\n", encoding="utf-8")
+    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    with pytest.raises(model.ModelError, match="MODEL_STATE"):
+        model.load("odd")
+
+
 def test_a_linux_profile_overrides_its_familys_decision():
-    assert model.load("xdjaz").supports("midi") and not model.load("xdjxz").supports("midi")
+    assert model.load("xdjaz").supports("midi") and not model.load("djs1000").supports("midi")
 
 
 @pytest.mark.parametrize("mid", MODELS)
@@ -56,6 +62,7 @@ def test_the_app_has_a_face_for_every_player_that_supports_it(mid):
 @pytest.mark.parametrize("mid", MODELS)
 def test_a_controller_has_a_mapping_and_actions_for_every_player_that_supports_it(mid):
     import cdj_actions
+    import profiles
 
     m = model.load(mid)
     if not m.supports("midi"):
@@ -63,34 +70,39 @@ def test_a_controller_has_a_mapping_and_actions_for_every_player_that_supports_i
     if m.is_rig:
         assert os.path.isfile(os.path.join(EMU, "midi", "mappings", "roland-dj-202.json"))
     else:
-        assert glob.glob(os.path.join(EMU, "midi", "mappings", "*-%s.json" % mid)), mid
+        assert profiles.mapping_for("roland-dj-202", mid), mid
         assert cdj_actions.player_actions(mid) is not None, mid
 
 
 def _supported_players_rows():
+    """The README's table of players: name, state, firmware, key file."""
     text = _read("README.md")
     table = text[text.index("## Supported players"):text.index("<!-- feature-matrix:start -->")]
-    return [line.split("|")[1:-1] for line in table.splitlines() if line.startswith("| **")]
+    rows = [[c.strip() for c in line.split("|")[1:-1]] for line in table.splitlines() if line.startswith("| ")]
+    return {cells[0].replace(" (the default)", ""): cells for cells in rows if cells[2] and cells[0] != "player"}
 
 
 @pytest.mark.parametrize("mid", MODELS)
 def test_the_readme_and_the_platforms_page_name_every_player(mid):
     m = model.load(mid)
+    rows = _supported_players_rows()
     if not m.listed:
+        assert m.title not in rows, mid
         return
-    rows = {cells[0].strip().strip("*"): cells for cells in _supported_players_rows()}
     assert m.title in rows, mid
-    assert m.fw_version in rows[m.title][2]
+    name, state, firmware, key = rows[m.title]
+    assert re.sub(r"<[^>]+>", "", state).strip().lower() == m.state, mid
+    assert firmware == m.fw_version, mid
+    assert (key == "needed") == (m.key != "none"), mid
+    assert ("the default" in name) == (mid == model.DEFAULT), mid
     family_rows = [line for line in _read("docs/platforms.md").splitlines() if line.startswith("| [")]
     assert any(re.search(r"[|,;]\s*%s\s*[|,;]" % re.escape(m.title), row) for row in family_rows), mid
 
 
-def test_every_family_cell_of_the_supported_players_table_links_its_section():
-    platforms = _read("docs/platforms.md")
-    for cells in _supported_players_rows():
-        link = re.fullmatch(r"\s*\[[^]]+\]\(docs/platforms\.md#([\w-]+)\)\s*", cells[1])
-        assert link, cells
-        assert '<a id="%s">' % link.group(1) in platforms, cells
+def test_the_readme_lists_no_player_twice_and_none_without_a_profile():
+    titles = [model.load(mid).title for mid in MODELS]
+    rows = _supported_players_rows()
+    assert sorted(rows) == sorted(t for t, mid in zip(titles, MODELS) if model.load(mid).listed)
 
 
 # How a start asks for each feature: start's flags, cdj.conf lines, environment.
@@ -102,6 +114,7 @@ ASK = {
     "service": (["--service"], "", {}),
     "net": (["--net"], "", {}),
     "midi": ([], "CDJ_CONTROLLER=roland-dj-202\n", {}),
+    "headphones": (["--headphones", "DDJ-400"], "", {}),
     "snapshot": ([], "", {"SNAPSHOT": "idle"}),
     "stick_image": ([], "", {"MEDIA_IMG_SRC": "other.img"}),
     "stick_folder": ([], "", {"MEDIA_MODE": "rw"}),
@@ -123,7 +136,7 @@ def _start(tmp_path, monkeypatch, mid, feature):
     flags, conf_text, env = ASK[feature]
     (tmp_path / "cdj.conf").write_text("CDJ_MODEL=%s\n%s" % (mid, conf_text))
     lay = SimpleNamespace(conf=str(tmp_path / "cdj.conf"), emu=EMU, root=str(tmp_path), packaged=False,
-                          logs=str(tmp_path), tmp=str(tmp_path), extract=str(tmp_path / "extract"),
+                          jit_cache=str(tmp_path), logs=str(tmp_path), tmp=str(tmp_path), extract=str(tmp_path / "extract"),
                           usb_image=str(tmp_path / "usb.img"), scripts=os.path.join(EMU, "scripts"))
     monkeypatch.setattr(start, "Layout", lambda: lay)
     for knob in ("SERVICE", "SNAPSHOT", "MEDIA_IMG_SRC", "MEDIA_MODE", "PRIO", "CDJ_MODEL"):
@@ -131,7 +144,7 @@ def _start(tmp_path, monkeypatch, mid, feature):
     for knob, value in env.items():
         monkeypatch.setenv(knob, value)
     monkeypatch.setattr(setup, "gaps", lambda lay, m, env: {})
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     monkeypatch.setattr(start, "_app_python", lambda *a, **k: [sys.executable])
     monkeypatch.setattr(start, "_midi_python", lambda *a: [sys.executable])
     taken = []

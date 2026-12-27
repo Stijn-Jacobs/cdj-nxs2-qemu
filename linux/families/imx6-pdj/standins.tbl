@@ -12,18 +12,32 @@
 # upper half. The player waits for each frame before it sends its own, one
 # frame period apart (10 ms, the jog CPUs 4 ms); an all-zero body is a
 # valid idle frame. unit= is the number the panel channel addresses the MCU by.
-subucom          /dev/subucom_spi3.0          framelink  unit=0 size=0x24 crc=0x22 crc_len=0x20 crc_swap32=1 period=10000 idle=frames/eup.hex lamps=xz:0:0x34
+# The mixer CPU's transfer is 0x60 bytes each way, of which the player reads
+# the first 0x38 (wire=); its own firmware answers when the launcher runs it.
+subucom          /dev/subucom_spi3.0          framelink  unit=0 size=0x24 crc=0x22 crc_len=0x20 crc_swap32=1 period=10000 idle=frames/eup.hex lamps=xz:0:0x34,0x6b:1,u3+4:4:2,g162+161+160+159+163+164+165+112+158+115+116
 subucom          /dev/subucom_spi3.1          framelink  unit=1 size=0x14 crc=0x12 crc_len=0x10 crc_swap32=1 period=10000
-subucom          /dev/subucom_spi_rdy4.0      framelink  unit=2 size=0x38 crc=0x36 crc_len=0x34 crc_swap32=1 period=10000
-subucom          /dev/subucom_spi_rdy2.0      framelink  unit=3 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
-subucom          /dev/subucom_spi_rdy1.0      framelink  unit=4 size=0x18 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000
+subucom          /dev/subucom_spi_rdy4.0      framelink  unit=2 size=0x38 crc=0x36 crc_len=0x34 crc_swap32=1 period=10000 wire=0x60 mcu=/dev/virtio-ports/cdj.mixer
+subucom          /dev/subucom_spi_rdy2.0      framelink  unit=3 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1 queue=0x92:0x08+0x44:0x08
+subucom          /dev/subucom_spi_rdy1.0      framelink  unit=4 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2 queue=0x92:0x08+0x44:0x08
 # Changes to those frames from the host: lines "<unit> <byte> <bit> <0|1>"
 # on the virtio-serial port the launcher opens.
 panel            /dev/virtio-ports/cdj.panel  panel
 # The XDJ-XZ's fields (players/xdjxz/actions.py): e the EUP frame, each deck's
 # block 0x0c bytes on from the left one's; m the mixer frame; j each deck's
-# jog CPU, the left deck's on spi_rdy2.0.
-panel_xdjxz      /dev/virtio-ports/cdj.panel  panel      e=0:0:0x0c m=2 j=3:4
+# jog CPU, the left deck's on spi_rdy2.0; x the mixer's own panel controls,
+# a unit of the mixpanel row's, which no link of the player carries.
+panel_xdjxz      /dev/virtio-ports/cdj.panel  panel      e=0:0:0x0c m=2 j=3:4 x=6
+# The mixer MCU's panel chip (mixpanel.c): the 92 bytes of controls its host
+# program turns into the chip's frame, the first 36 bytes its knob levels,
+# which start centred because a chip that is missing reads every knob as
+# minimum, the next one the crossfader, centred, and the four channel faders
+# (bytes 37-40), at their top because a closed fader mutes the mixer's DSP. MASTER
+# LEVEL (byte 32) starts full and the BEAT FX selectors (74, 75) at PING PONG and
+# channel 1, where the face draws them. The browse section's keys and encoder
+# (0x10-0x13 and 0x16 of the mixer CPU's frame) are the MCU's own inputs, so its
+# program gets those too. Its lamp frames' first 24 bytes are published as the
+# state page xzmix.
+mixpanel_xdjxz   -                            mixpanel   port=/dev/virtio-ports/cdj.mixpanel unit=6 size=92 centre=0+37:0x80,37+4:0xff,32+1:0xff,74+1:2,75+1:15 keys=2:0x10+4:43,2:0x16+2:41 lamps=xzmix:96:24
 # What the player sends the jog CPUs' displays, for the face (kinds/joglcd.c):
 # the artwork, a JPEG in 58-byte pieces at byte 8 of the frames on the wire
 # (type 0x33), the playback position and the track's length at byte 0x17 of
@@ -68,8 +82,9 @@ rtl8309n         eth0                         rtl8309n   ports=4,2,0
 # The audio card (the D810 DSP on the i.MX6 SSI), opened by name for two
 # outputs and two inputs: alsa-lib's null PCM instead. The XDJ-XZ writes
 # deck 1 to the first output and deck 2 to the second, so channels 0-1 of
-# both are summed into the virtio sound card.
-alsa_d810        -                            alsa       card=d810audiorev8 pcm=null tap=plughw:SoundCard,0 max_channels=8 mix=0,1:0
+# both are summed into the virtio sound card. With CDJ_MIXER_DSP=1 dsp= hands
+# them to the emulated D810 program instead; without it that port is not there.
+alsa_d810        -                            alsa       card=d810audiorev8 pcm=null tap=plughw:SoundCard,0 max_channels=8 mix=0,1:0 dsp=/dev/virtio-ports/cdj.audio
 #
 # The XDJ-RX3, XDJ-RX2 and XDJ-RR, on the same driver as the XDJ-XZ: an EUP
 # panel MCU of 100-byte frames, its CRC word at 0x60; on the RX3 and RX2 a SUB
@@ -77,11 +92,16 @@ alsa_d810        -                            alsa       card=d810audiorev8 pcm=
 # 0x18; on the RX3 two jog CPUs. These players mix in software from the
 # faders and knobs in the panel frames, so an all-zero frame is silence:
 # their idle frames hold the channel faders up and the knobs at their centres.
-subucom_eup_rx   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx-eup.hex lamps=rx2:0:4
-# The XDJ-RX3's own idle frame also centres its tempo sliders. Its lamp
-# frame's byte 0x13 holds the effect keys' lamps.
-subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex lamps=rx3:0:4,0x13:1
-subucom_eup_rr   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rr-eup.hex lamps=rr:0:4
+subucom_eup_rx   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx-eup.hex lamps=rx2:0:4,0x0e:2:-2,0x08:2,0x0a:1,0x13:1,u1:0:0x30,u1:0x63:1:-1,g162+161+160+159+163+164+165+112+158+115+116
+# Their lamps are in both MCUs' TX frames and on GPIO pins; what each byte of
+# a lamps= block lights is in the player's actions.py. In the EUP frame the
+# level meters are at 0x0e (channel 1), 0x0c (channel 2) and 0x08 (master),
+# byte 0x0a holds the mixer's CUE keys and byte 0x13 the effect keys. In the
+# SUB frame (unit 1) each deck's pad and pad-mode LEDs are at 0x00-0x2f and
+# 0x30-0x5f, its LOOP keys (the XDJ-RX3's PLAY and CUE too) at 0x63 and 0x62.
+# The XDJ-RX3's own idle frame also centres its tempo sliders.
+subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex lamps=rx3:0:4,0x13:1,u1:0:0x30,0x0e:2:-2,0x08:2,0x0a:1,u1:0x63:1:-1,g158+159+160+161+162+163+165+112
+subucom_eup_rr   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rr-eup.hex lamps=rr:0:4,0x12:2:-2,0x0e:2,0x09:3,0x17:1,g120+119+118+117+121+122+123+116+113+114+115
 subucom_sub      /dev/subucom_spi2.0          framelink  unit=1 size=0x68 crc=0x1a crc_len=0x18 crc_swap32=1 period=10000 idle=frames/rx-sub.hex
 subucom_jog      /dev/subucom_spi_rdy3.0      framelink  unit=2 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck1 queue=0x92:0x08+0x44:0x08
 subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck2 queue=0x92:0x08+0x44:0x08
@@ -116,31 +136,91 @@ usbaudio         /dev/paudiog0                console    ioctl=1
 # Their audio cards, picked by the board revision: the RX3's and the RX2's
 # three stereo outputs and an ESAI input card, the RR's two outputs. Told
 # of more than two channels, the player sets three and still writes two.
-alsa_cs4344      -                            alsa       card=cs4344audiorev8,esaics4344audio pcm=null tap=plughw:SoundCard,0 max_channels=2
-alsa_ak4384      -                            alsa       card=ak4384audiorev7,esaiak4384audio pcm=null tap=plughw:SoundCard,0 max_channels=2
-alsa_ak4382      -                            alsa       card=ak4382audiorev6 pcm=null tap=plughw:SoundCard,0 max_channels=2
+# The player's own table beside the names (RX3 v1.20: 0x53c5d0) has them as
+# master, headphone and booth, devices 0, 1 and 2: it mixes all of them.
+alsa_cs4344      -                            alsa       card=cs4344audiorev8,esaics4344audio pcm=null tap=plughw:SoundCard,0 max_channels=2 headphones=,1 booth=,2
+alsa_ak4384      -                            alsa       card=ak4384audiorev7,esaiak4384audio pcm=null tap=plughw:SoundCard,0 max_channels=2 headphones=,1 booth=,2
+alsa_ak4382      -                            alsa       card=ak4382audiorev6 pcm=null tap=plughw:SoundCard,0 max_channels=2 headphones=,1
 #
 # The XDJ-RX, on the same driver: one panel MCU for both decks and the mixer,
 # the EUP's 100-byte frame with its CRC word at 0x60, and no SUB MCU; its
 # jogs are kernel counters (the jog row). Its Apple coprocessor is on i2c-3,
 # answering a second late: read at once, it crashed 2 boots in 48 (iPodMgr,
 # SIGSEGV storing the first report through a pointer not yet published), and
-# its one card, picked by name, has three stereo outputs.
-subucom_eup_xdjrx /dev/subucom_spi1.0         framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/xdjrx-eup.hex lamps=rx:0:4
+# its one card, picked by name, has the same three stereo outputs.
+subucom_eup_xdjrx /dev/subucom_spi1.0         framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/xdjrx-eup.hex lamps=rx:0:4,0x0e:2:-2,0x08:2,0x0a:2,0x13:1,g162+163+164+165
 authchip_i2c3    /dev/i2c-3                   i2creg     regs=050102000000020000 wait_ms=1000
-alsa_ak4387      -                            alsa       card=ak4387audio pcm=null tap=plughw:SoundCard,0 max_channels=2
+alsa_ak4387      -                            alsa       card=ak4387audio pcm=null tap=plughw:SoundCard,0 max_channels=2 headphones=,1 booth=,2
 #
 # The DJS-1000, on the same driver: one panel MCU of 128-byte frames whose
-# CRC-16/X-25 covers the bytes as they come, stored at 0x7c. Its CDC link
-# reports only changes, so a link that never has one is never readable.
-# Its card, opened by name, has a playback and a capture device.
+# CRC-16/X-25 covers the bytes as they come, stored at 0x7c.
+# Its card, opened by name, has a playback and a capture device; its table
+# (0x967cb0) has device 1 as the master output and 0 as the headphones'.
 # The touch panel's counts come in the same frame; x and y are the player's
 # own map for a unit without a calibration file (players/djs1000/actions.py)
 # over the whole screen, x from the right edge. It takes a jump of more than
 # 32 counts between two frames as a release.
-subucom_djs      /dev/subucom_spi0.1          framelink  unit=0 size=0x80 crc=0x7c crc_len=0x7c period=10000 idle=frames/djs-panel.hex touch=0x5e:0x60:30 screen=800x480 x=24:964:1 y=31:923
-# Its field (players/djs1000/actions.py): p the panel frame.
-panel_djs        /dev/virtio-ports/cdj.panel  panel      p=0
-cdc_djs          /dev/cdc_spi2.0              console    ioctl=1
+subucom_djs      /dev/subucom_spi0.1          framelink  unit=0 size=0x80 crc=0x7c crc_len=0x7c period=10000 idle=frames/djs-panel.hex touch=0x5e:0x60:30 screen=800x480 x=24:964:1 y=31:923 lamps=djs:0:0x80
+# Its touch strip has a link of its own, read when it says there is news: four
+# bytes, of which the player takes the first as the finger's height, 0 to 0x7f,
+# and bit 7 of the second as a finger on the strip. The CRC the stand-in seals
+# a frame with falls in the two the player leaves alone.
+strip_djs        /dev/cdc_spi2.0              framelink  unit=1 size=4 crc=2 on_change=1
+# Its fields (players/djs1000/actions.py): p the panel frame, r the strip's.
+panel_djs        /dev/virtio-ports/cdj.panel  panel      p=0 r=1
 backlight        /dev/backlight               console    ioctl=1
-alsa_ak4452      -                            alsa       card=ak4452audio pcm=null tap=plughw:SoundCard,0 max_channels=2
+alsa_ak4452      -                            alsa       card=ak4452audio pcm=null tap=plughw:SoundCard,0 max_channels=2 headphones=,0
+# Its audio block, 64 frames in the literals its audio settings start from,
+# raised to 512, the stack buffer its capture converts a block in and the frames
+# its effects work on: see the SP-16's below, whose player is the same there.
+djs_block        -                            patch      sig=e12fff1e,00000040,00000002,00000004 off=4 new=0x200
+djs_capture      -                            patch      sig=e1a04000,e5908040,e24ddc01 off=8 new=0xe24ddb02
+djs_capture      -                            patch      sig=e0835005,e5845040,e28ddc01,e8bd87f0 off=8 new=0xe28ddb02
+djs_fx           -                            patch      sig=e3a02040,e1a05000,eb?????? off=0 new=0xe3a02c02 count=29
+djs_fx           -                            patch      sig=e3a02040,e3a03000,e1a06000 off=0 new=0xe3a02c02 count=9
+djs_fx           -                            patch      sig=e3a01040,e30a2c44,e1a05000 off=0 new=0xe3a01c02 count=9
+djs_fx           -                            patch      sig=e3a01040,e92d4008,e30a2c44 off=0 new=0xe3a01c02 count=2
+djs_fx           -                            patch      sig=e3a01040,e30a2c44,e5903000 off=0 new=0xe3a01c02
+djs_fx           -                            patch      sig=e3a03040,e59cc048,e12fff3c off=0 new=0xe3a03c02 count=3
+djs_fx           -                            patch      sig=e3a0c040,e58d?000,e58dc004 off=0 new=0xe3a0cc02 count=2
+# The Toraiz SP-16, on the same driver and the same 128-byte frame, CRC at 0x7c,
+# with the player's fields elsewhere (read from its panel parser): bytes 1-5
+# buttons one bit each (byte 1 from bit 2), every 16-bit word most significant
+# byte first (the CRC covers the bytes as they come), the three analogue words at 0x26,
+# 0x28 and 0x2a, the touch panel's x and y words at 0x2c and 0x2e, six 16-bit
+# encoder counters at 0x30-0x3a and the select encoder's at 0x3c with its push
+# at byte 1 bit 1, the encoder-button bit at 0x3e bit 0, and the sixteen pads'
+# two sensor words, one at 0x06+2n and one at 0x3f+2n. The touch map follows
+# the calibration file the model seeds (touchcalibration.xml).
+subucom_tsp16    /dev/subucom_spi0.1          framelink  unit=0 size=0x80 crc=0x7c crc_len=0x7c period=10000 idle=frames/tsp16-panel.hex touch=0x2c:0x2e:30 touch_be=1 screen=800x480 x=9:1000:1 y=108:650 lamps=tsp:0:0x80
+# Its analogue filter's DAC,
+# which the player only writes, and its cards, opened by name: the DJS-1000's
+# ak4452audio and the ak4458audio the SP-16 plays through (one row, since the
+# stand-in takes one alsa row). It writes the ak4458 sixteen 16-bit channels
+# that carry eight 32-bit samples, the high half first. The sound is on the high
+# halves 12 and 14; 13 is the low half of the left sample, noise on its own.
+dac_spi          /dev/dac_spi4.0              console    ioctl=1
+alsa_sp16        -                            alsa       card=ak4452audio,ak4458audio pcm=null tap=plughw:SoundCard,0 max_channels=2 mix=12/14
+# Its audio block, a constant 64 frames (mov r3,#64 between the two halves of
+# the 44100.0 beside it, both passed to its audio device's set-up), raised to
+# 512, as on the RK3399 players (families/rk3399-pdj). Each block costs the
+# player about 2 ms on the virtual machine whatever its size, and 64 frames
+# last 1.45 ms, so at 64 it plays at under half of real time.
+tsp16_block      -                            patch      sig=e3089880,e3a03040,e34490e5,e58d3008 off=4 new=0xe3a03c02
+# The capture that starts with PLAY converts a block to 16-bit stereo on its
+# stack, in a buffer of 64 frames without a bound: a longer block overwrites the
+# return address there. The buffer (sub sp and add sp, #0x100) is made to hold
+# 512 frames too.
+tsp16_capture    -                            patch      sig=e1a04002,e5902010,e24ddc01,e5906040 off=8 new=0xe24ddb02
+tsp16_capture    -                            patch      sig=e0834004,e5854040,e28ddc01,e8bd87f0 off=8 new=0xe28ddb02
+# The insert, send and master effects work on a constant 64 frames, whatever the
+# block: each effect is made for blocks of up to 64 (the first five rows, the
+# size its buffers get) and run on 64 (the last two), which left the rest of a
+# longer block without the effect. All of them are made 512 with the block.
+tsp16_fx         -                            patch      sig=e3a02040,e1a05000,eb?????? off=0 new=0xe3a02c02 count=21
+tsp16_fx         -                            patch      sig=e3a02040,e3a03000,e1a06000 off=0 new=0xe3a02c02 count=9
+tsp16_fx         -                            patch      sig=e3a01040,e30a2c44,e1a05000 off=0 new=0xe3a01c02 count=9
+tsp16_fx         -                            patch      sig=e3a01040,e92d4008,e30a2c44 off=0 new=0xe3a01c02 count=2
+tsp16_fx         -                            patch      sig=e3a01040,e30a2c44,e5903000 off=0 new=0xe3a01c02
+tsp16_fx         -                            patch      sig=e3a03040,e59cc048,e12fff3c off=0 new=0xe3a03c02 count=3
+tsp16_fx         -                            patch      sig=e3a0c040,e58d?000,e58dc004 off=0 new=0xe3a0cc02 count=2

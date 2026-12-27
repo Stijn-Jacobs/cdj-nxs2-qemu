@@ -1,0 +1,5 @@
+[
+ ["sections", "sections"],
+ ["make_flash", "make_flash.py", "--size", "0x400000", "--flat", "0x200000", "--no-settings", "extract/flash_cdj850.bin", "extract/section1.bin"],
+ ["lzss_decode", "lzss_decode.py", "extract/section1.bin", "0x60024", "0x200000"]
+]

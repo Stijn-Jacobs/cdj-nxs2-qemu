@@ -31,6 +31,7 @@ StandinDev *standin_devs[STANDIN_MAX_FD];
 static const StandinKind *const kinds[] = {
     &standin_framelink, &standin_gpio, &standin_i2creg, &standin_console, &standin_mem,
     &standin_fbdev, &standin_tsc, &standin_touch, &standin_joglcd, &standin_rtl8309n,
+    &standin_mixpanel,
 };
 
 void standin_log(const char *fmt, ...)

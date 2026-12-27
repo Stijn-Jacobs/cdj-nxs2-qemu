@@ -12,13 +12,13 @@ import struct
 import pytest
 
 import patch_main
-import sigpatch
-import modelfw
+import sigfind
+import routines
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_phrase import RET, STACK, Sh4
 from helpers import mod_row
 
-GATE_CUE = modelfw.mod_patch('gate_cue', 'cdj2000nxs2')
+GATE_CUE = routines.mod_patch('gate_cue', 'cdj2000nxs2')
 
 CODE = 0x08140000
 SAVED = STACK - 0x100
@@ -232,19 +232,19 @@ def test_a_second_pad_while_the_gate_plays_takes_the_gate_over():
 def test_real_main_has_each_site_once_where_the_design_puts_it():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, data)
+    img = sigfind.Image(nxs2.MAIN_PROFILE, data)
     for name, at in (('gatecue', 0x08442D96), ('gatecuepress', 0x08435384)):
         mod = patch_main.MODS[name]
-        assert img.addr_of(sigpatch.find_sig(img, mod) + 2 * mod.start) == at
+        assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == at
 
 
 @needs_main
 def test_every_address_the_routines_hold_is_found_in_real_main():
     with open(REAL_MAIN, 'rb') as f:
-        img = sigpatch.Image(nxs2.MAIN_PROFILE, f.read())
+        img = sigfind.Image(nxs2.MAIN_PROFILE, f.read())
     for name in ('gatecue', 'gatecuepress'):
         for stock, source in patch_main.MODS[name].imports:
-            assert sigpatch.import_value(img, source) == stock, (name, hex(stock))
+            assert sigfind.import_value(img, source) == stock, (name, hex(stock))
 
 
 @needs_main

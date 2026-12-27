@@ -5,13 +5,14 @@ to the report framework as the musical key message. Run here on the
 interpreter with the keys of two recorded sessions and control reports built by
 hand; where the real 1.87 MAIN is extracted, the firmware's own framework and
 key parser run on what it produces."""
+import check_image
+import check_update
 import struct
 
 import pytest
 
 import patch_main
-import sigpatch
-import validate
+import sigfind
 from players.cdj2000nxs2 import firmware as nxs2
 from test_serato_cues import TRACK_INFO, MainSh4, firmware_cpu, main_image
 from test_serato_rx import RET, STACK, blob, needs_main
@@ -266,17 +267,17 @@ def real():
 
 @needs_main
 def test_every_firmware_address_the_routine_holds_is_found(real):
-    img = sigpatch.Image(nxs2.MAIN_PROFILE, real)
+    img = sigfind.Image(nxs2.MAIN_PROFILE, real)
     for stock, source in patch_main.MODS['x3000key'].imports:
-        assert sigpatch.import_value(img, source) == stock
+        assert sigfind.import_value(img, source) == stock
 
 
 @needs_main
 def test_the_image_passes_the_validator_with_the_key_hook_beside_the_handshake(real):
     spans = {}
     out = patch_main.patch(real, NAMES, spans=spans)
-    rep = validate.Report()
-    validate.check_main_image(real, out, nxs2.MAIN_PROFILE, spans, rep)
+    rep = check_update.Report()
+    check_image.check_main_image(real, out, nxs2.MAIN_PROFILE, spans, rep)
     assert not rep.failed, [text for state, text in rep.lines if state == 'FAIL']
     report = {}
     assert patch_main.patch(out, NAMES, report=report) == out

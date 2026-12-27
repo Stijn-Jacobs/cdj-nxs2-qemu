@@ -7,7 +7,7 @@ would silently do nothing, so every action names its status, bridge.py refuses
 to send `unbound` ones, and the learn/bridge tools print the status next to
 the binding.
 
-Transport is the panel key channel (hw/cdj/common/cdj_panelkeys.h): one UDP datagram
+Transport is the panel key channel (hw/dj/common/cdj_panelkeys.h): one UDP datagram
 per press, `<off>:<val>:<dur_ms>[:<op>]`. The main ops:
 
     or    report[off] |= val   for as long as dur_ms lasts   (a held key)
@@ -34,6 +34,7 @@ key for each unnamed bit of the bytes the decoder tests (KEY_BYTES).
 """
 
 import importlib
+import json
 import os
 import re
 import sys
@@ -152,6 +153,12 @@ class Platter:
     counter, which must move by >= 42 per 30 firmware passes before the bend
     engages (2000 pulses/s was measured to be enough).
 
+    A board whose jog differs says so in its face.json, `jog.counter`:
+    `counts_per_rev` the counter's steps for one turn of the platter,
+    `mov_mask` / `fwd_mask` the bits for "moving" and "forward" in the byte of
+    `bits_off` (fwd_mask 0: no direction bit, the counter's delta carries the
+    direction). The CDJ-400's jog is like that.
+
     The NXS2's panel link counts the position itself, one count per period
     while JogMov is set and in the direction of the newest bits datagram, so
     there the counter sent here is not reported; the other decks still take it.
@@ -160,12 +167,17 @@ class Platter:
     POS = 0x08
     PERIOD = 0x0A
     NOMINAL_PERIOD = 27778 / 100
+    NOMINAL_TURNS_S = 100 / 3 / 60
     WINDOW_S = 0.08
     STOP_S = 0.1
 
     def __init__(self, nominal_tps=160.0, pulses_per_tick=48, pos_off=POS, period_off=PERIOD,
                  bits_off=JogAction.OFF, touch_off=JogAction.OFF, touch_mask=JogAction.TOUCH,
-                 nominal_period=NOMINAL_PERIOD):
+                 nominal_period=NOMINAL_PERIOD, mov_mask=JogAction.MOV, fwd_mask=JogAction.ROUND_FWD,
+                 counts_per_rev=None):
+        if counts_per_rev:
+            pulses_per_tick = 1
+            nominal_tps = counts_per_rev * self.NOMINAL_TURNS_S
         self.nominal_tps = nominal_tps
         self.pulses_per_tick = pulses_per_tick
         self.pos_off = pos_off
@@ -173,6 +185,7 @@ class Platter:
         self.bits_off = bits_off
         self.touch_key = KeyAction("jog_touch", touch_off, touch_mask, CONFIRMED)
         self.nominal_period = nominal_period
+        self.mov_mask, self.fwd_mask = mov_mask, fwd_mask
         self.count = 0
         self.ticks = []            # (time, delta) inside WINDOW_S
         self.moving = False
@@ -204,7 +217,7 @@ class Platter:
         period = int(round(self.nominal_period * self.nominal_tps / max(rate, 1e-3)))
         period = max(1, min(0xFFFE, period))
         self.last_rate, self.last_period = rate, period
-        bits = JogAction.MOV | (JogAction.ROUND_FWD if net >= 0 else 0)
+        bits = self.mov_mask | (self.fwd_mask if net >= 0 else 0)
         return [f"0x{self.pos_off:02x}:{self.count >> 8}:0:lvl",
                 f"0x{self.pos_off + 1:02x}:{self.count & 0xFF}:0:lvl",
                 f"0x{self.period_off:02x}:{period >> 8}:0:lvl",
@@ -275,8 +288,9 @@ class UnboundAction(Action):
 # MCU each letter is and where each deck's bytes start in it. Ops: hold/rel set
 # and clear the bits of val, w8 assigns a byte, add8 adds to one (stopping at 0
 # and 0xff), w10 a 10-bit field (low byte, then two high bits), w16 a
-# little-endian word, add16 adds to one, f<mask> writes val into the bits of the
-# mask (f0x30) and leaves the rest of the byte.
+# little-endian word, add16 adds to one, add16be adds to a big-endian one,
+# f<mask> writes val into the bits of the mask (f0x30) and leaves the rest of
+# the byte.
 # players/<model>/actions.py holds a player's fields as instances of these.
 
 class FrameKey(Action):
@@ -294,19 +308,52 @@ class FrameKey(Action):
         return f"{self.field}:0x{self.mask:02x}:rel"
 
 
+class FramePad(Action):
+    """A performance pad read from two 16-bit sensor words of the panel frame:
+    the player sees a pad only when both read over their threshold, so a
+    press writes both and a release zeroes both."""
+
+    def __init__(self, name, first, second, press, status, op="w16"):
+        super().__init__(name, status)
+        self.field = first
+        self.second = second
+        self.press = press
+        self.op = op
+
+    def hold_datagram(self):
+        return f"{self.field}:{self.press[0]}:{self.op}\n{self.second}:{self.press[1]}:{self.op}"
+
+    def release_datagram(self):
+        return f"{self.field}:0:{self.op}\n{self.second}:0:{self.op}"
+
+
+def frame_bits(field, names):
+    """The keys on a frame byte's bits, bit 0 first: each entry is (name, status),
+    or None / a nameless entry for a bit nothing reads."""
+    return [FrameKey(entry[0], field, 1 << bit, entry[1])
+            for bit, entry in enumerate(names) if entry and entry[0]]
+
+
+def pad_rgb(frame, off):
+    """The (r, g, b) the three lamp bytes at `off` hold, black off the frame."""
+    return tuple(frame[off:off + 3]) if off + 3 <= len(frame) else (0, 0, 0)
+
+
 class FrameEncoder(Action):
     """A rotary encoder: a 16-bit counter the player differences between frames.
 
     The first frame after the player starts only sets the reference, so every
-    detent sent after that moves it.
+    detent sent after that moves it. `big_endian` is for a counter the MCU
+    reads most significant byte first.
     """
 
-    def __init__(self, name, field, status):
+    def __init__(self, name, field, status, big_endian=False):
         super().__init__(name, status)
         self.field = field
+        self.op = "add16be" if big_endian else "add16"
 
     def datagram(self, value=1, dur_ms=0):
-        return f"{self.field}:{int(value)}:add16"
+        return f"{self.field}:{int(value)}:{self.op}"
 
 
 class FrameByte(Action):
@@ -334,14 +381,15 @@ class FrameField(Action):
     other controls, with `positions` stops: the stop k of a control that calls
     at(k / (positions - 1)) writes k and leaves the byte's other bits, or
     `values`[k], for a switch whose printed order is not the order of its
-    readings."""
+    readings. `stops` names them, for a mapping that puts the switch on one."""
 
-    def __init__(self, name, field, status, hi, lo, positions, values=None):
+    def __init__(self, name, field, status, hi, lo, positions, values=None, stops=()):
         super().__init__(name, status)
         self.field = field
         self.mask = (1 << hi + 1) - (1 << lo)
         self.positions = positions
         self.values = values or range(positions)
+        self.stops = stops
 
     def datagram(self, value=0, dur_ms=0):
         value = self.values[max(0, min(self.positions - 1, int(value)))]
@@ -373,22 +421,46 @@ class FrameSlider(Action):
         return f"{self.field}:{round(share * 0x3FF)}:w10"
 
 
+class FrameStrip(Action):
+    """A touch strip: where the finger is along it, 0 to `full` in one byte,
+    and a bit, `touch` (field, mask), set while it is there. MIDI's 7 bits
+    are the place only, and a note bound to the strip is the finger."""
+
+    def __init__(self, name, field, touch, status, full=0x7F):
+        super().__init__(name, status)
+        self.field = field
+        self.touch = touch
+        self.full = full
+
+    def datagram(self, value=64, dur_ms=0):
+        return self.at(max(0, min(127, value)) / 127)
+
+    def at(self, share):
+        """The place at `share` (0-1) of the strip."""
+        return f"{self.field}:{round(share * self.full)}:w8"
+
+    def hold_datagram(self):
+        return f"{self.touch[0]}:0x{self.touch[1]:02x}:hold"
+
+    def release_datagram(self):
+        return f"{self.touch[0]}:0x{self.touch[1]:02x}:rel"
+
+
 class FramePlatter(Platter):
     """One deck's jog as a position counter (u16 at `position`, `counts_per_turn`
     a turn), a pulse period (u16 at `period`; `nominal_period` is the platter at
     33 1/3 rpm and `stopped` none turning) and a direction bit (`direction`,
     (field, mask), set = forward, or set = reverse with `set_is_reverse`), and
     where the player reads one, a touch bit (`touch`, (field, mask), set while a
-    hand is on the top plate). The controller reports ticks, so the tick
-    rate `nominal_tps` counts as 33 1/3 rpm and each tick moves the counter by
-    the matching share of a turn.
+    hand is on the top plate). `big_endian` words are high byte first. The
+    controller reports ticks, so the tick rate `nominal_tps` counts as 33 1/3
+    rpm and each tick moves the counter by the matching share of a turn.
     """
 
-    NOMINAL_TURNS_S = 100 / 3 / 60
-
     def __init__(self, nominal_tps, position, period, direction, counts_per_turn, nominal_period, stopped=0xFFFF,
-                 set_is_reverse=False, touch=None):
+                 set_is_reverse=False, touch=None, big_endian=False):
         super().__init__(nominal_tps)
+        self.word = "w16be" if big_endian else "w16"
         self.touch_key = FrameKey("jog_touch", *touch, CONFIRMED) if touch else None
         self.position_field, self.period_field = position, period
         self.direction_field, self.forward = direction
@@ -413,14 +485,14 @@ class FramePlatter(Platter):
             if not self.moving:
                 return []
             self.moving = False
-            return [f"{self.period_field}:{self.stopped}:w16", self.direction(True)]
+            return [f"{self.period_field}:{self.stopped}:{self.word}", self.direction(True)]
         self.moving = True
         net, rate = motion
         period = int(round(self.nominal_period * self.nominal_tps / max(rate, 1e-3)))
         period = max(1, min(self.stopped - 1, period))
         self.last_rate, self.last_period = rate, period
-        return [f"{self.position_field}:{int(self.position) & 0xFFFF}:w16",
-                f"{self.period_field}:{period}:w16",
+        return [f"{self.position_field}:{int(self.position) & 0xFFFF}:{self.word}",
+                f"{self.period_field}:{period}:{self.word}",
                 self.direction(net >= 0)]
 
 
@@ -442,21 +514,59 @@ class FrameJog(JogAction):
         platter = self.platter()
         speed = 2 if hard else 1
         step = round(lay["counts_per_turn"] * FramePlatter.NOMINAL_TURNS_S * tick_ms / 1000) * speed
-        return ([f"{lay['position']}:{step * direction}:add16",
-                 f"{lay['period']}:{round(lay['nominal_period'] / speed)}:w16",
+        add = platter.word.replace("w16", "add16")
+        return ([f"{lay['position']}:{step * direction}:{add}",
+                 f"{lay['period']}:{round(lay['nominal_period'] / speed)}:{platter.word}",
                  platter.direction(direction > 0)],
-                [f"{lay['period']}:0xffff:w16", platter.direction(True)])
+                [f"{lay['period']}:0xffff:{platter.word}", platter.direction(True)])
 
 
-def player_actions(model):
-    """The action module of a player without the CDJ panel report,
-    players/<model>/actions.py, or None for a CDJ."""
+def share_of(action, datagram, stops=0):
+    """The share (0-1) of its travel, or the nearest of its `stops`, that
+    `action` sends `datagram` for, or None when that is another field's."""
+    def parts(sent):
+        field, _, rest = sent.partition(":")
+        value, _, op = rest.partition(":")
+        return (field, op), value
+
+    place, value = parts(datagram)
+    if parts(action.at(0))[0] != place:
+        return None
+    last = (stops or 256) - 1
+    return min(range(last + 1), key=lambda k: abs(int(parts(action.at(k / last))[1]) - int(value, 0))) / last
+
+
+def player_face(model):
+    """The player's face, players/<model>/face.json."""
+    emu = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(emu, "players", model, "face.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _module(model):
+    """players/<model>/actions.py, or None for a model without one."""
     emu = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if not model or not os.path.isfile(os.path.join(emu, "players", model, "actions.py")):
         return None
     if emu not in sys.path:
         sys.path.append(emu)
     return importlib.import_module(f"players.{model}.actions")
+
+
+def player_actions(model):
+    """The action module of a player without the CDJ panel report, its
+    players/<model>/actions.py with ACTIONS of its own, or None for a CDJ."""
+    module = _module(model)
+    return module if hasattr(module, "ACTIONS") else None
+
+
+def actions_of(model):
+    """What a model can be told, by name: a Linux player's own ACTIONS, else
+    the CDJ's (ACTIONS below) with the keys its actions.py has MOVED."""
+    module = _module(model)
+    if hasattr(module, "ACTIONS"):
+        return module.ACTIONS
+    return ACTIONS | getattr(module, "MOVED", {})
 
 
 # A Linux player's keyboard: the guest's stand-in reads the virtual machine's
@@ -596,6 +706,17 @@ ACTIONS = {a.name: a for a in [
     KeyAction("scan_fwd", 0x12, 0x20, CONFIRMED),
 
     KeyAction("dev_usb", 0x13, 0x04, CONFIRMED),
+    # USB STOP is not in the report: it pulls port H bit 4 (0xA405012E) low,
+    # and the board takes it on the key socket past the report's end
+    # (CDJ_PNL_LINK_PINS).
+    KeyAction("usb_stop", 0x100, 0x01, CONFIRMED),
+
+    # HotCueBank2 and HotCueBank1 in the key-state dump at 0x0844B434.
+    KeyAction("hot_cue_bank_2", 0x11, 0x10, CONFIRMED),
+    KeyAction("hot_cue_bank_1", 0x11, 0x20, CONFIRMED),
+    KeyAction("track_filter", 0x11, 0x40, CONFIRMED),
+    KeyAction("shortcut", 0x11, 0x80, CONFIRMED),
+    KeyAction("quantize", 0x12, 0x01, CONFIRMED),
 
     KeyAction("browse", 0x14, 0x01, CONFIRMED),
     KeyAction("taglist", 0x14, 0x02, CONFIRMED),
@@ -634,7 +755,9 @@ ACTIONS = {a.name: a for a in [
     # key table. Decoded, not verified on a running deck. The NXS2 decodes
     # keys the firmware itself marks "(2000 only)" anyway.
     KeyAction("sd_door_open", 0x10, 0x40, DECODED),
-    KeyAction("rec_mode", 0x12, 0x02, DECODED),
+    # The CALL/DELETE key between the BANK keys: HotCueDelete in the key-state
+    # dump at 0x0844B434, and the CDJ-2000's REC MODE bit.
+    KeyAction("rec_mode", 0x12, 0x02, CONFIRMED),
     KeyAction("dev_rekordbox", 0x13, 0x01, DECODED),
     KeyAction("dev_link", 0x13, 0x02, DECODED),
     KeyAction("dev_sd", 0x13, 0x08, DECODED),
@@ -654,7 +777,7 @@ ACTIONS = {a.name: a for a in [
     # the decoder 0x0844D690 takes the pad for 0x01/0x02/0x04/0x08 from the
     # table at 0xA80EA828 as 4/3/2/1, and 0x08 recalled a stick's hot cue A.
     # Each pad sets a cue on an empty slot and recalls a set one. The firmware
-    # also names HotCue E-H, which no decoder bit reaches; BANK is not found.
+    # also names HotCue E-H, which no decoder bit reaches.
     KeyAction("hot_cue_a", 0x1A, 0x08, CONFIRMED),
     KeyAction("hot_cue_b", 0x1A, 0x04, CONFIRMED),
     KeyAction("hot_cue_c", 0x1A, 0x02, CONFIRMED),
@@ -670,15 +793,6 @@ ACTIONS = {a.name: a for a in [
 # The bytes the panel decoder tests bit by bit. Every bit of these is listed
 # by catalogue() as a mappable key_0xOFF_0xMASK action, named or not.
 KEY_BYTES = (0x0C, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x1A)
-
-# The CDJ-2000 and CDJ-2000NXS report the DIRECTION lever at 0x0F bit 0x02
-# (key ID 1, DirectionRev, read by their decoders at 0x0428E1AE and
-# 0x042F529A). It reads 1 in FWD and their board inverts it, so holding the
-# bit is REV, as holding 0x11:0x04 is on the NXS2. Seen on both: the CDJ-2000
-# plays backwards while it is held, the CDJ-2000NXS stays at frame 0 with it
-# clear. The XDJ firmwares name DirectionRev too, at a report bit not yet known.
-MODEL_ACTIONS = {model: {"direction_rev": KeyAction("direction_rev", 0x0F, 0x02, CONFIRMED)}
-                 for model in ("cdj2000", "cdj2000nxs")}
 
 # The three names the older notes used, kept working so nothing silently
 # stops firing when a map file predates the firmware-table rewrite.
@@ -700,28 +814,38 @@ def named_bit(off, mask):
     return None
 
 
+def resolver(title, actions):
+    """A Linux player's resolve(name): its action from `actions`, or a KeyError
+    that lists them."""
+    def resolve(name):
+        if name in actions:
+            return actions[name]
+        raise KeyError(f"unknown {title} action {name!r}; known: {', '.join(sorted(actions))}")
+    return resolve
+
+
 def resolve(name, spec=None, model=None):
     """Look an action up by mapping-file name, or raise with a usable message.
+    A list of names is the first of them that this Linux player has.
 
     `spec` is the mapping entry, for the actions that take a parameter from it
     (touch_tap's pixel). The raw names build an action for any bit or byte.
     `model` is the player (default $CDJ_MODEL), for the keys an older deck
-    reports elsewhere, or a Linux player's own actions (player_actions).
+    reports elsewhere, or a Linux player's own actions (actions_of).
     """
     spec = spec or {}
     model = model or os.environ.get("CDJ_MODEL", "")
+    actions = actions_of(model)
     player = player_actions(model)
     if player:
-        return player.resolve(name)
+        names = [name] if isinstance(name, str) else name
+        return player.resolve(next((n for n in names if n in actions), names[0]))
     if name == "touch_tap":
         base = ACTIONS[name]
         return TouchTapAction(name, base.status,
                               spec.get("x", 400), spec.get("y", 240))
-    moved = MODEL_ACTIONS.get(model, {})
-    if name in moved:
-        return moved[name]
-    if name in ACTIONS:
-        return ACTIONS[name]
+    if name in actions:
+        return actions[name]
     m = _RAW.match(name)
     if m:
         off, mask = int(m.group(1), 16), int(m.group(2), 16)

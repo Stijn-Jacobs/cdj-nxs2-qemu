@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!-- SPDX-License-Identifier: GPL-2.0-or-later
+     The Toraiz SP-16's pad calibration, /root/data/padcalibration.xml, as its
+     production-line calibration leaves it: each pad's threshold, which the
+     player takes only between 48 and 504. 300 is a value inside that window,
+     not a measured one. -->
+<PadCalibrationData
+    CALIB_VALUE_PAD1="300"
+    CALIB_VALUE_PAD2="300"
+    CALIB_VALUE_PAD3="300"
+    CALIB_VALUE_PAD4="300"
+    CALIB_VALUE_PAD5="300"
+    CALIB_VALUE_PAD6="300"
+    CALIB_VALUE_PAD7="300"
+    CALIB_VALUE_PAD8="300"
+    CALIB_VALUE_PAD9="300"
+    CALIB_VALUE_PAD10="300"
+    CALIB_VALUE_PAD11="300"
+    CALIB_VALUE_PAD12="300"
+    CALIB_VALUE_PAD13="300"
+    CALIB_VALUE_PAD14="300"
+    CALIB_VALUE_PAD15="300"
+    CALIB_VALUE_PAD16="300"/>

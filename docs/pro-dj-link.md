@@ -1,8 +1,33 @@
 # Pro DJ Link
 
-Setup asks for one deck or two (`--decks 1|2`, or `CDJ_DECKS=2` in `cdj.conf`).
-Two decks find each other over an emulated Pro DJ Link network, and MASTER and
-SYNC light up between them, same as the real players.
+[Front page](../README.md) › [Documentation](README.md) › Pro DJ Link
+
+Which players link, and with what:
+
+| players | on the emulated network |
+|---|---|
+| CDJ-2000NXS2 | two decks, started together; also rekordbox and Ableton Live on a Windows PC, and a real network on a Mac (both below) |
+| XDJ-1000MK2, XDJ-1000, XDJ-700, CDJ-900NXS, CDJ-2000NXS, CDJ-2000, CDJ-900 | two decks of the same player, started together |
+| CDJ-3000X, XDJ-XZ, XDJ-AZ | one player per start, beside the others on the network; what each does there is below |
+| CDJ-3000, CDJ-1500X, OPUS-QUAD, OMNIS-DUO | can be started on the network (`CDJ_DJLINK=1`); what they do there is not described yet |
+| CDJ-850, CDJ-350, CDJ-400, XDJ-RX3, XDJ-RX2, XDJ-RR, XDJ-RX, DJS-1000, TORAIZ SP-16 | no link to other players here |
+
+On the CDJ-2000NXS2, setup asks for one deck or two (`--decks 1|2`); on the
+other players in the first two rows, `CDJ_DECKS=2` and `CDJ_DJLINK=1` in
+`cdj.conf` start two. The two decks find each other over an emulated Pro DJ
+Link network, and MASTER and SYNC light up between them, same as the real
+players. The pictures are of two CDJ-2000NXS2s.
+
+<table>
+  <tr>
+    <td align="center"><img src="img/two-decks.png" alt="Deck 2 showing player 1's beat" width="400"><br><sub>Deck 2 tracks the master's beat over Pro DJ Link</sub></td>
+    <td align="center"><img src="img/waveform.png" alt="MASTER TEMPO and SYNC on" width="400"><br><sub>MASTER TEMPO and SYNC, colour waveform</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="img/browse.png" alt="Browsing player 1's USB from deck 2" width="400"><br><sub>Browsing the other player's USB over the link</sub></td>
+    <td align="center"><img src="img/link-load.png" alt="A track loaded from player 1" width="400"><br><sub>...and playing a track loaded from it</sub></td>
+  </tr>
+</table>
 
 The Linux players with a network port the emulator models (the CDJ-3000X,
 the XDJ-AZ, the XDJ-XZ) go on the same network when `CDJ_DJLINK=1` (setup's
@@ -10,7 +35,15 @@ the XDJ-AZ, the XDJ-XZ) go on the same network when `CDJ_DJLINK=1` (setup's
 `./start.sh --model <id>`, is on the segment `CDJ_GROUP`, the same one an SH4
 deck started with Pro DJ Link uses. The player takes its own address there (a
 DHCP lease, else AutoIP). Each start of the same model needs its own copy of
-the emulator, since the player keeps its eMMC image in its folder.
+the emulator, since the player keeps its eMMC image in its folder. Setup offers
+the link on the CDJ-3000, CDJ-1500X, OPUS-QUAD and OMNIS-DUO as well; it was not
+tried on those.
+
+The DJM-900NXS2 goes on the network the same way: set up both it and your player
+with `--djlink on`, then start each with its own `./start.sh --model <id>`.
+The mixer is number 33 at 192.168.50.33, and it lights the ON AIR of player 1
+to 4 while that channel's fader, input and crossfader let it through. ON AIR
+DISPLAY has to be on in the player's UTILITY menu.
 
 The CDJ-3000X encrypts the link between two of them with certificates its
 update carries in its cabinet image, which the update encrypts again with a
@@ -32,16 +65,16 @@ the stand-in models for it; it numbers the other players by the jack they are
 on. A CDJ-2000NXS2 lists the XDJ-XZ's USB under LINK and loads and plays from
 it; the XDJ-XZ playing from another player's USB is not confirmed yet. The
 XDJ-AZ takes a player number but sends no status yet, and gives way to a
-player that already holds the number it asks for. The other all-in-one
-systems have no link to other players.
+player that already holds the number it asks for. The XDJ-RX3, XDJ-RX2, XDJ-RX and
+XDJ-RR have no link to other players.
 
 <a id="rekordbox-ableton"></a>
 
 ## Connecting rekordbox and Ableton Live on this PC
 
-The decks' usual Pro DJ Link network is QEMU's multicast segment, which no
-program on your PC can join. On Windows the deck can instead sit on a virtual
-network adapter of your PC, and then:
+This section is for the CDJ-2000NXS2. The decks' usual Pro DJ Link network is
+QEMU's multicast segment, which no program on your PC can join. On Windows a
+CDJ-2000NXS2 can instead sit on a virtual network adapter of your PC, and then:
 
 - **rekordbox** on the PC is a Pro DJ Link peer of the deck. In Export mode
   they see each other, the deck browses the rekordbox library (the deck's
@@ -100,3 +133,27 @@ Toggle*, then press `LINK` in the transport. With the mod on, the toggle shows
   address**: the setup has not run, or the adapter was renamed.
 - **One deck only, and Windows only.** A TAP adapter carries a single deck
   (`NDECKS=1`), and `DJLINK=tap:` is refused on other systems.
+
+<a id="macos-network"></a>
+
+## Joining your real network on a Mac
+
+This is for the source version, and we have not tried it on a real network
+ourselves. On macOS a CDJ-2000NXS2 can sit on the Mac's own network instead, beside real
+players and rekordbox on the same switch or router. It is off unless you ask
+for it, and it asks for administrator rights: macOS lets only an administrator
+connect a program to a network interface this way. Only MAIN, the board with
+the network port, starts with those rights, and it gives them up as soon as it
+has joined the network; the screen, the app and the launcher never have them.
+
+```sh
+sudo -v                                            # your password, once per Terminal
+DJLINK=vmnet:en0 bash scripts/run/rig.sh show
+```
+
+`en0` is the interface; `ifconfig` lists yours, and a wired one is the best
+choice. The deck gets its address from that network's DHCP server, as a real
+player does. Everything on that network can then reach the deck, so use a
+network you trust. The deck's hardware address ends in its deck number: with a
+second Mac on the same network, give that one another with
+`CDJ_ETHER_MAC=02:00:00:00:01:0%N%`.

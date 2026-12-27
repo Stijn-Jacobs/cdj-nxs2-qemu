@@ -9,11 +9,13 @@ import math
 
 from PIL import Image, ImageChops
 
-import art as ART
-from art import Painter
-from face_art import RUBBER, SILVER, FaceArt, _round, _turned_disc
 import jog_fl
+import painter as ART
+from art import Art
+from console_art import RUBBER, SILVER, _round, _turned_disc
+from face_art import FaceArt
 from jog_fl import CUE_SEGMENTS, JOG_FRAMES
+from painter import Painter
 
 
 class CDJ850Art(FaceArt):
@@ -121,7 +123,7 @@ class CDJ850Art(FaceArt):
         cx, cy, r = self.jog
         return (cx - r - 2, cy - r - 2, cx + r + 2, cy + r + 2)
 
-    jog_sprite = ART.Art.jog_sprite
+    jog_sprite = Art.jog_sprite
 
     def _jog(self, phase):
         cx, cy, r = self.jog

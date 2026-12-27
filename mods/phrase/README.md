@@ -7,10 +7,14 @@ track's own phrase analysis, the `PSSI` tag rekordbox 6 and later write into
 the `.EXT` file next to it. The waveform above the band is not touched. A track
 without phrase analysis gets no band and looks as it does with the mod off.
 
-<img src="../../docs/img/phrase.png" alt="The overview strip and the phrase band of a real track along its bottom" width="640">
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/phrase-dark.webp">
+<img src="../../docs/img/mods/phrase-light.webp" alt="The overview strip and the phrase band of a real track along its bottom" width="880">
+</picture>
+</p>
 
-*The band is the row of colour along the bottom of the overview strip: red
-intro, purple up, green chorus, orange down, purple, green, cyan outro.*
+<p align="center"><sub>The band is the row of colour along the bottom of the overview strip: red intro, purple up, green chorus, orange down, purple, green, cyan outro.</sub></p>
 
 | | |
 |---|---|
@@ -59,7 +63,7 @@ The colours and kinds are rekordbox's, from the open CueGen project; no
 AlphaTheta source for the CDJ-3000's own band colours was found, so these are
 rekordbox's.
 
-It is a real code patch: `python mods/patch_update.py C2KNXS2.UPD out.UPD
+It is a real code patch: `python modtools/patch_update.py C2KNXS2.UPD out.UPD
 phrase` writes all three into a real update. The display patch is verified
 against display firmware 1.81, the MAIN patches against 1.87.
 

@@ -5,15 +5,16 @@ driver serves from them is read back the way the driver reads it. The key
 plumbing is run on a dummy key file made here."""
 import importlib.util
 import os
+import check_image
+import check_update
 import struct
 
 import pytest
 
 import modelfw
 import patch_main
-import patch_update
+import routines
 import sigpatch
-import validate
 from helpers import mod_row, path, run_script
 from test_main_phrase import RET, STACK, Sh4
 
@@ -75,7 +76,7 @@ def test_the_strings_name_a_3000x_and_each_says_how_long_it_is(stock, patched):
 
 @needs_main
 def test_only_the_identity_changes_not_the_configuration_or_the_other_device(stock, patched):
-    for lo, hi in validate.changed_ranges(stock, patched):
+    for lo, hi in check_image.changed_ranges(stock, patched):
         assert lo in range(DEVICE + 10, DEVICE + 12) or lo in range(STRINGS, STRINGS + sum(STRING_SIZES)) \
             or lo in range(BCD_ROUTINE, BCD_ROUTINE + 28)
     config = slice(DEVICE + 18, STRINGS)
@@ -93,7 +94,7 @@ def test_the_pid_is_the_one_asked_for(stock, monkeypatch):
 @pytest.mark.parametrize('text', ['zz', '0x10000', '-1'])
 def test_a_pid_that_is_not_16_bit_hex_is_refused(text):
     with pytest.raises(SystemExit):
-        modelfw.mod_patch('serato', 'cdj2000nxs2').product_id({'CDJ_3000X_PID': text})
+        routines.mod_patch('serato', 'cdj2000nxs2').product_id({'CDJ_3000X_PID': text})
 
 
 # -- applying it ----------------------------------------------------------------------
@@ -127,8 +128,8 @@ def test_written_ranges_are_what_changed_and_none_is_longer_than_a_call_site(sto
     spans = {}
     patch_main.patch(stock, BOTH, 'cdj2000nxs2', {}, spans)
     written = sorted((off, off + size) for items in spans.values() for off, size, kind in items)
-    assert written == validate.changed_ranges(stock, patched)
-    assert all(hi - lo <= validate.MAX_SITE_BYTES for lo, hi in written)
+    assert written == check_image.changed_ranges(stock, patched)
+    assert all(hi - lo <= check_image.MAX_SITE_BYTES for lo, hi in written)
 
 
 # -- the MIDI-OUT repack --------------------------------------------------------------
@@ -244,8 +245,8 @@ def test_the_repack_is_declared_data_and_stays_out_of_boot_critical_code(stock):
     spans = {}
     out = patch_main.patch(stock, MIDI, 'cdj2000nxs2', {}, spans)
     assert all(kind == 'data' for _, _, kind in spans['x3000midi'])
-    rep = validate.Report()
-    validate.check_main_image(stock, out, modelfw.player('cdj2000nxs2').MAIN_PROFILE, spans, rep)
+    rep = check_update.Report()
+    check_image.check_main_image(stock, out, modelfw.player('cdj2000nxs2').MAIN_PROFILE, spans, rep)
     assert not rep.failed, [text for state, text in rep.lines if state == 'FAIL']
 
 
@@ -282,10 +283,10 @@ def test_bcd_device_is_the_firmware_version_stock_and_1_40_with_the_mod(stock, p
 @needs_upd
 def test_a_real_update_with_the_mod_passes_the_validator(tmp_path):
     out = tmp_path / 'identity.UPD'
-    r = run_script('mods/patch_update.py', REAL_UPD, out, 'serato')
+    r = run_script('modtools/patch_update.py', REAL_UPD, out, 'serato')
     assert r.returncode == 0, r.stdout + r.stderr
     assert 'FAIL' not in r.stdout
-    again = run_script('mods/validate.py', '--stock', REAL_UPD, out)
+    again = run_script('modtools/validate.py', '--stock', REAL_UPD, out)
     assert again.returncode == 0, again.stdout
     assert 'writes the same bytes as our patcher does for: serato' in again.stdout
 
@@ -307,7 +308,7 @@ def test_the_mod_row_is_off_by_default_and_says_it_is_experimental():
                                                          '+CDJ_GUI_X3000KEEPWAVE+CDJ_GUI_X3000TRAINPOS', '1', '0', 'off')
     assert row.models == 'cdj2000nxs2'
     assert row.description.startswith('Experimental') and 'CDJ-3000X' in row.description
-    assert patch_update.conf_rows()['serato'] == BOTH + ['x3000hs', 'x3000in', 'x3000out', 'x3000rxbuf', 'x3000rxview',
+    assert routines.by_row()['serato'] == BOTH + ['x3000hs', 'x3000in', 'x3000out', 'x3000rxbuf', 'x3000rxview',
                                                            'x3000segments', 'x3000key', 'x3000browse',
                                                            'x3000keepwave', 'x3000trainpos']
 

@@ -1,0 +1,3 @@
+[
+ ["c400_decode", "c400_decode.py", "/upd/CDJ400.HEX", "extract", "--flash", "flash_cdj400.bin", "--id", "PioneerCDJ400"]
+]

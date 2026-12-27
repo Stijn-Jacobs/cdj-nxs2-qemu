@@ -12,15 +12,17 @@ import time
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "mods"))
+sys.path.insert(0, str(ROOT / "modtools"))
 sys.path.insert(0, str(ROOT / "scripts" / "firmware"))
 
 import bootcrit
+import check_image
+import check_update
+import dspfind
 import dsppatch
 import modelfw
 import patch_main
-import sigpatch
-import validate
+import sigfind
 from launcher import model as launcher_model, mods as launcher_mods
 
 from test_cdj850_controls import (
@@ -74,7 +76,7 @@ def _make_synthetic_shi_blob(extra_tail=()):
         chunks.append((0).to_bytes(3, "big"))
         chunks.extend(w.to_bytes(3, "big") for w in words)
     blob = b"".join(chunks)
-    profile = dsppatch.DspShiProfile(
+    profile = dspfind.DspShiProfile(
         head=(0x000009, 0x000000, 0x300013, 0x04D03F),
         length=len(blob),
         seg_count=4,
@@ -116,11 +118,11 @@ def test_dsp_shi_profile_patch_idempotent_and_boot_checks():
     assert any(k == "dspfree" for _, _, k in spans["dspprobe"])
 
     # Validation checks pass cleanly.
-    rep = validate.Report()
-    flat = validate.check_writes("main", image, patched,
+    rep = check_update.Report()
+    flat = check_image.check_writes("main", image, patched,
                                 patch_main.PATCH_SETS["cdj850"].profile,
                                 spans, rep, dsp=(0x40, 0x40 + len(blob)))
-    validate.check_dsp_writes(image, flat, profile, 0x40, rep, out_img=patched)
+    check_image.check_dsp_writes(image, flat, profile, 0x40, rep, out_img=patched)
     assert not rep.failed, rep.text()
 
     # Re-applying reports present and leaves bytes identical.
@@ -134,15 +136,15 @@ def test_dsp_shi_profile_patch_idempotent_and_boot_checks():
 
     # Breaking stage-1 JMP $FF0000 or zeroing P:0000 fails verify_shi_boot.
     bad_stage = bytearray(blob)
-    segs = dsppatch.shi_segments(blob, 4)
+    segs = dspfind.shi_segments(blob, 4)
     jmp_off = segs[0][3] + 3 * (segs[0][1] - 2)
     bad_stage[jmp_off:jmp_off + 3] = b"\x00\x00\x00"
-    assert dsppatch.verify_shi_boot(bytes(bad_stage), profile)
+    assert dspfind.verify_shi_boot(bytes(bad_stage), profile)
 
     bad_reset = bytearray(blob)
     app_off = segs[3][3]
     bad_reset[app_off:app_off + 3] = b"\x00\x00\x00"
-    assert dsppatch.verify_shi_boot(bytes(bad_reset), profile)
+    assert dspfind.verify_shi_boot(bytes(bad_reset), profile)
 
 
 def test_cdj850_real_bootcrit_patch_update_validate_and_persist_flash(tmp_path):
@@ -151,7 +153,7 @@ def test_cdj850_real_bootcrit_patch_update_validate_and_persist_flash(tmp_path):
 
     stock = UNPACKED_BIN.read_bytes()
     profile = patch_main.PATCH_SETS["cdj850"].profile
-    cave_lo, cave_hi = sigpatch.find_cave(sigpatch.Image(profile, stock))
+    cave_lo, cave_hi = sigfind.find_cave(sigfind.Image(profile, stock))
     assert cave_hi - cave_lo == 1118
 
     cl = bootcrit.closure(stock, profile.flash_base, byteorder=">")
@@ -162,7 +164,7 @@ def test_cdj850_real_bootcrit_patch_update_validate_and_persist_flash(tmp_path):
 
     out_upd = tmp_path / "C850MAIN_MODDED.UPD"
     r = subprocess.run(
-        [sys.executable, str(ROOT / "mods" / "patch_update.py"),
+        [sys.executable, str(ROOT / "modtools" / "patch_update.py"),
          "--model", "cdj850", str(C850), str(out_upd), "tempo_wide", "dsp_probe"],
         capture_output=True, text=True, check=False,
     )
@@ -170,7 +172,7 @@ def test_cdj850_real_bootcrit_patch_update_validate_and_persist_flash(tmp_path):
     assert "all checks passed" in r.stdout
 
     rv = subprocess.run(
-        [sys.executable, str(ROOT / "mods" / "validate.py"),
+        [sys.executable, str(ROOT / "modtools" / "validate.py"),
          "--model", "cdj850", "--stock", str(C850), str(out_upd)],
         capture_output=True, text=True, check=False,
     )

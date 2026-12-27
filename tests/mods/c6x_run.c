@@ -12,7 +12,7 @@
  * is printed and the core goes on at B3. At the end every register is
  * printed, then each dump as "<addr> <word>..." lines.
  *
- * Build: gcc -Ihw/cdj/c6x tests/mods/c6x_run.c hw/cdj/c6x/c66x_*.c -lm and glib's gmodule.
+ * Build: gcc -Ihw/dj/c6x tests/mods/c6x_run.c hw/dj/c6x/c66x_*.c -lm and glib's gmodule.
  */
 #include <stdio.h>
 #include <stdlib.h>

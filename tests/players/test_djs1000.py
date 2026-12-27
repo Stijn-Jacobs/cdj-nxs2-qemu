@@ -73,7 +73,7 @@ def test_the_djs1000_panel_link_is_sealed_over_the_bytes_as_they_come():
     m = model.load("djs1000")
     rows = [line.split() for line in image.standin_table(image.family_dir(m.linux_family), m.standins).splitlines()]
     assert sorted({r[0] for r in rows}) == sorted(m.standins)
-    link, = [dict(a.split("=", 1) for a in r[3:]) for r in rows if r[2] == "framelink"]
+    link, = [dict(a.split("=", 1) for a in r[3:]) for r in rows if r[0] == "subucom_djs"]
     assert (int(link["size"], 0), int(link["crc"], 0), int(link["crc_len"], 0)) == (0x80, 0x7c, 0x7c)
     assert "crc_swap32" not in link
     # Byte 0 identifies a panel state frame; the player drops any other.
@@ -101,7 +101,7 @@ def test_the_djs1000_keys_are_bits_of_the_panel_frame_before_its_crc():
     import cdj_actions as ca
     from players.djs1000 import actions as djs
 
-    keys = [(a.field, a.mask) for a in djs.ACTIONS.values() if isinstance(a, ca.FrameKey)]
+    keys = [(a.field, a.mask) for a in djs.ACTIONS.values() if type(a) is ca.FrameKey]
     assert len(keys) == len(set(keys))
     assert all(field.startswith("p") and 1 <= int(field[1:], 0) <= 6 for field, _ in keys)
     assert djs.resolve("project").hold_datagram() == "p0x05:0x20:hold"
@@ -115,6 +115,6 @@ def test_the_djs1000_tempo_slider_is_the_wiper_word_against_a_centred_reference(
     assert djs.resolve("tempo").at(1.0) == "p0x58:1023:w10"
     m = model.load("djs1000")
     rows = [line.split() for line in image.standin_table(image.family_dir(m.linux_family), m.standins).splitlines()]
-    link, = [dict(a.split("=", 1) for a in r[3:]) for r in rows if r[2] == "framelink"]
+    link, = [dict(a.split("=", 1) for a in r[3:]) for r in rows if r[0] == "subucom_djs"]
     idle = bytes.fromhex(link["idle"])
     assert int.from_bytes(idle[0x56:0x58], "little") == int.from_bytes(idle[0x58:0x5a], "little") == 512

@@ -1,0 +1,20 @@
+{
+ "players": {
+  "cdj2000nxs": {
+   "key_bits": {
+    "quantize": "0x12:0x01",
+    "call_rev": "0x12:0x40",
+    "call_fwd": "0x12:0x80"
+   },
+   "regions": {"track": [45, 148, 80, 186]},
+   "hold_s": 0.6,
+   "steps": [
+    {"name": "plays on", "expect": ["moves"], "move_px": 58, "within_s": 45},
+    {"name": "QUANTIZE + LOOP IN jumps 32 beats back", "press": "quantize+loop_in", "expect": ["back"], "back_px": 30},
+    {"name": "and it plays on", "expect": ["moves"], "move_px": 12},
+    {"name": "QUANTIZE + CUE/LOOP CALL back jumps 4 beats back", "press": "quantize+call_rev", "expect": ["back"]},
+    {"name": "and it plays on again", "expect": ["moves"]}
+   ]
+  }
+ }
+}

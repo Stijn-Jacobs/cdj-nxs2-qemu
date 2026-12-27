@@ -49,14 +49,18 @@ def render(blob, ch):
     return rows
 
 
-if __name__ == '__main__':
+def main(argv):
     blob = archive()
-    if len(sys.argv) > 1 and sys.argv[1] == '--render':
-        for ch in sys.argv[2]:
+    if argv and argv[0] == '--render':
+        for ch in argv[1]:
             print('--- %r ---' % ch)
             for r in render(blob, ch):
                 print('  |%s|' % r)
     else:
-        out = sys.argv[1] if len(sys.argv) > 1 else 'extract/resblob.bin'
+        out = argv[0] if argv else 'extract/resblob.bin'
         open(out, 'wb').write(blob)
         print('wrote %s  0x%X bytes' % (out, len(blob)))
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

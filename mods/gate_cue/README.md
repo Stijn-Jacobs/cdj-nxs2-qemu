@@ -8,11 +8,14 @@ playing behaves as before: the deck jumps to the cue and plays on.
 Stock firmware 1.87 has no gate. A hot cue recalled while paused starts the
 deck, and it keeps playing after the pad is released.
 
-<img src="../../docs/img/mods/gate_cue.png" alt="Three moments of a gate: paused, pad A held, pad A let go" width="640">
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/gate_cue-dark.webp">
+<img src="../../docs/img/mods/gate_cue-light.webp" alt="Three moments of a gate: paused, pad A held, pad A let go" width="880">
+</picture>
+</p>
 
-*Paused (top); pad A held, the deck plays from hot cue A (middle); pad let
-go, the deck is back on the cue and paused there (bottom, four seconds after
-the release).*
+<p align="center"><sub>Paused (top); pad A held, the deck plays from hot cue A (middle); pad let go, the deck is back on the cue and paused there (bottom, four seconds after the release).</sub></p>
 
 | | |
 |---|---|
@@ -34,10 +37,14 @@ reads up, it forgets the slot and runs the CUE key's own return to the cue
 with that slot instead of the main cue, which posts the transport command
 that returns to a cue and stops there. Only the pads of the deck's own panel
 open a gate; a recall that comes from anywhere else is left alone.
-`python mods/patch_update.py C2KNXS2.UPD out.UPD gate_cue` writes both into a
+`python modtools/patch_update.py C2KNXS2.UPD out.UPD gate_cue` writes both into a
 real update (firmware 1.87).
 
 From pause, holding pad A plays from its cue and letting go returns to the cue
 and stops there (as after CUE), rather than paused where it was. Not tried on a real deck.
+
+It can also go into the memory of a running player over USB, until that is
+switched off: `python modtools/install_mod.py --install memory gate_cue`
+([two ways](../../docs/mods.md#two-ways-to-put-a-mod-on-a-real-player)).
 
 Back to the [mods](../../docs/mods.md).

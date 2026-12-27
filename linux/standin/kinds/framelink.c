@@ -5,7 +5,7 @@
  * idle frame, sealed with a CRC-16/X-25 stored little-endian at crc=, with the
  * changes the host sends on the panel row's port applied. The link turns
  * readable at each TX, with period= once a period, with mcu= at each answer
- * that differs from the last.
+ * that differs from the last, with on_change=1 at each change.
  *
  * Row args: unit=<n> size=<frame bytes> crc=<offset> idle=<hex bytes>, and
  *   crc_len=<n>     the CRC covers the first n bytes (default: all before crc=)
@@ -15,18 +15,28 @@
  *   period=<us>     the MCU sends a frame every period and a read waits for
  *                   it, for a player that waits for the MCU's frame before
  *                   it sends its own
+ *   on_change=1     the link turns readable when the panel port changes the
+ *                   frame and at no other time, for an MCU that reports only
+ *                   changes to a player that sends it nothing
  *   mcu=<port>      the MCU's own firmware answers, in an emulator on the
  *                   host: each TX frame goes out on this virtio-serial port
  *                   as the SPI wire carries it (a 16-bit word high byte
  *                   first), and the bytes the MCU shifts back meanwhile are
  *                   the next frame read; the idle frame stands until the
  *                   first answer
+ *   wire=<bytes>    with mcu=, the length of a transfer when the MCU's link
+ *                   clocks more than the frame read back: each way that many
+ *                   bytes cross, the player's TX frame as long as it is, and
+ *                   the read takes the first size= of the MCU's
  *   controls=<port> with mcu=, the frame the panel port's changes make (the
  *                   controls the user has set, in the layout the MCU answers
  *                   in) goes out on this virtio-serial port at the player's
  *                   TX when it has changed and once a second, for the host to
  *                   hand the MCU as its own panel's input; the player reads
  *                   the MCU's answer
+ *   mculamps=<tag>:<size>:<n>  with controls=, the lamp frames the MCU sends
+ *                   its panel come back on that port: the first n bytes of
+ *                   each are published as mixpanel.c's lamps= are
  *   hold=<crc>:<deck>:<at>+<len>,...  with mcu=, for a player that gives a
  *                   deck's play position only in the first frame after each
  *                   audio block: a field of its frame that is all 0 gets the
@@ -47,7 +57,8 @@
  *                   its number, change, and it goes out again while there is
  *                   no newer one
  *   touch=<x>:<y>:<step>  the frame carries the touch panel's counts, two
- *                   little-endian words at these offsets, 0 while nothing
+ *                   little-endian words (big-endian with touch_be=1) at
+ *                   these offsets, 0 while nothing
  *                   presses it: the virtual machine's tablet, by tsc.c's
  *                   screen=, x=, y= and min_down=. A press slides to where
  *                   the tablet is by at most step counts a frame, for a
@@ -67,6 +78,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../frame_op.h"
 #include "../standin.h"
 
 static uint16_t crc_x25(const uint8_t *p, size_t n)
@@ -103,6 +115,17 @@ static void seal(StandinDev *d)
     d->rx[d->crc_at + !d->crc_be] = crc >> 8;
 }
 
+/* A frame the panel port changed: sealed, and with on_change= announced. */
+static void announce(StandinDev *d)
+{
+    static const uint8_t tick = 1;
+
+    seal(d);
+    if (d->on_change) {
+        send(d->peer, &tick, 1, MSG_DONTWAIT);
+    }
+}
+
 /*
  * The panel port: lines from the host, each applied to the frame every open
  * device of the unit returns.
@@ -123,9 +146,11 @@ static void seal(StandinDev *d)
  *
  * Ops: hold/rel set and clear the bits of val, w8 assigns a byte, add8 adds to
  * one and stops at 0 and 0xff, w10 a 10-bit field (the low byte, then the two
- * low bits of the next), w16 a little-endian word, add16 adds to one, f<mask>
- * (f0x30) writes val into the bits of the mask, shifted down to its lowest set
- * bit, and leaves the rest of the byte, for a selector that shares its byte.
+ * low bits of the next), w16 a little-endian word, w16be a big-endian one,
+ * add16 adds to one,
+ * add16be adds to a big-endian one, f<mask> (f0x30) writes val into the bits
+ * of the mask, shifted down to its lowest set bit, and leaves the rest of the
+ * byte, for a selector that shares its byte.
  * When the bridge disconnects, the keys it held are
  * released and each unit row's rest= bytes return to their idle values.
  *
@@ -133,7 +158,15 @@ static void seal(StandinDev *d)
  * same port: each TX frame's blocks of <size> bytes from <offset>, one per
  * deck, as "<tag><deck> state pnl <hex>", when they change and once a second.
  * Each ,<offset>:<size> after it adds bytes the decks share, the mixer's
- * lamps, to the end of both decks' blocks.
+ * lamps, to the end of both decks' blocks, and each ,u<unit>:<offset>:<size>
+ * a block of each deck's own from another unit's TX frame (the deck's <size>
+ * bytes from <offset>, one deck after the other), for lamps that MCU carries.
+ * With an MCU a deck, ,u<left>+<right>:<offset>:<size> takes the same bytes of
+ * each deck's own unit. A :<step> after the size says how far on the right
+ * deck's bytes are, below 0 for a frame that has them first. ,g<pin>+<pin>...
+ * adds a byte a GPIO output pin, 0 or 1, for lamps the player drives itself.
+ * A deck's line goes out at most 30 times a second: a level meter changes with
+ * every frame, the screen that shows it does not.
  */
 #define PANEL_UNITS 8
 
@@ -153,13 +186,24 @@ static struct {
 static int panel_fd = -1;
 static pthread_mutex_t panel_lock = PTHREAD_MUTEX_INITIALIZER;
 
+#define LAMPS_MS 33
+#define LAMP_PIN (-2)
+
 static const StandinRow *lamp_row;
 static char lamp_tag[16];
 static int lamp_at, lamp_size;
 static struct {
-    int at, size;
-} lamp_shared[4];
+    int unit[2], at, size, step;        /* a unit per deck; -1: this row's frame, LAMP_PIN: the GPIO pin `at` */
+} lamp_shared[24];
 static int lamp_shared_n;
+
+/* The bytes the lamp block takes from the TX frames: its own, the shared
+ * ranges and every unit's range, so the block keeps one size from the start. */
+static int lamp_total;
+
+/* Each unit's last TX frame, copied under frame_lock. */
+static uint8_t unit_tx[PANEL_UNITS][STANDIN_FRAME_MAX];
+static uint32_t unit_tx_len[PANEL_UNITS];
 
 static void set_bit(unsigned unit, unsigned byte, unsigned bit, unsigned on)
 {
@@ -173,63 +217,31 @@ static void set_bit(unsigned unit, unsigned byte, unsigned bit, unsigned on)
             } else {
                 d->rx[byte] &= ~(1 << bit);
             }
-            seal(d);
+            announce(d);
         }
     }
     pthread_mutex_unlock(&frame_lock);
 }
 
-/* The mask of an f<mask> op, 0 when op is not one. */
-static unsigned field_mask(const char *op)
-{
-    char *end;
-    unsigned long mask;
-
-    if (op[0] != 'f' || !op[1]) {
-        return 0;
-    }
-    mask = strtoul(op + 1, &end, 0);
-    return *end || mask > 0xff ? 0 : mask;
-}
-
 static void put(unsigned unit, unsigned at, long val, const char *op)
 {
-    unsigned width = strcmp(op, "w10") && strcmp(op, "w16") && strcmp(op, "add16") ? 1 : 2;
+    unsigned width = frame_op_width(op);
 
     if (unit >= PANEL_UNITS || at + width > STANDIN_FRAME_MAX) {
+        return;
+    }
+    if (standin_mixpanel_put(unit, at, val, op)) {
         return;
     }
     pthread_mutex_lock(&frame_lock);
     for (int fd = 0; fd < STANDIN_MAX_FD; fd++) {
         StandinDev *d = standin_devs[fd];
-        uint8_t *f;
 
         if (!d || d->kind != &standin_framelink || d->unit != unit || at + width > d->crc_len) {
             continue;
         }
-        f = d->rx;
-        if (!strcmp(op, "hold")) {
-            f[at] |= val;
-        } else if (!strcmp(op, "rel")) {
-            f[at] &= ~(val & ~latch[unit].unseen[at]);
-        } else if (!strcmp(op, "w8")) {
-            f[at] = val;
-        } else if (!strcmp(op, "add8")) {
-            f[at] = f[at] + val < 0 ? 0 : f[at] + val > 0xff ? 0xff : f[at] + val;
-        } else if (field_mask(op)) {
-            unsigned mask = field_mask(op);
-
-            f[at] = (f[at] & ~mask) | ((val * (mask & -mask)) & mask);
-        } else if (!strcmp(op, "w10")) {
-            f[at] = val & 0xff;
-            f[at + 1] = (f[at + 1] & ~3) | ((val >> 8) & 3);
-        } else {
-            uint16_t v = !strcmp(op, "w16") ? val : (f[at] | f[at + 1] << 8) + val;
-
-            f[at] = v & 0xff;
-            f[at + 1] = v >> 8;
-        }
-        seal(d);
+        frame_op(d->rx + at, val, op, latch[unit].unseen[at]);
+        announce(d);
     }
     if (!strcmp(op, "hold")) {
         latch[unit].held[at] |= val;
@@ -295,8 +307,7 @@ static void panel_line(const char *line)
         return;
     }
     if (sscanf(line, "%15s %c%i:%li:%7s", tag, &field, &at, &val, op) != 5 || at < 0 ||
-        (strcmp(op, "hold") && strcmp(op, "rel") && strcmp(op, "w8") && strcmp(op, "add8") &&
-         strcmp(op, "w10") && strcmp(op, "w16") && strcmp(op, "add16") && !field_mask(op))) {
+        !frame_op_known(op)) {
         standin_log("standin panel: bad line '%s'\n", line);
         return;
     }
@@ -331,7 +342,7 @@ static void seen(StandinDev *d)
                 for (unsigned i = 0; i < o->crc_len; i++) {
                     o->rx[i] &= ~latch[d->unit].deferred[i];
                 }
-                seal(o);
+                announce(o);
             }
         }
     }
@@ -379,7 +390,7 @@ static void release_all(void)
             d->rx[i] &= ~(latch[d->unit].held[i] & ~latch[d->unit].unseen[i]);
         }
         rest(d);
-        seal(d);
+        announce(d);
     }
     for (int u = 0; u < PANEL_UNITS; u++) {
         for (int i = 0; i < STANDIN_FRAME_MAX; i++) {
@@ -405,42 +416,81 @@ void standin_panel_post(const char *line)
     pthread_mutex_unlock(&panel_lock);
 }
 
+static long now_ms(void)
+{
+    struct timespec t;
+
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+/* Lamps out of another MCU's frame, which go dark one report late, and only if
+ * they still are by then: the player clears its table of lamps before it fills
+ * it again, and a frame made in between has some off for a few milliseconds. */
+static void put_unit_lamps(uint8_t *to, const uint8_t *now, const uint8_t *shown, int n, uint8_t *late)
+{
+    int dark = 0;
+
+    for (int i = 0; i < n; i++) {
+        dark |= shown[i] & ~now[i];
+    }
+    *late = dark && !*late;
+    memcpy(to, *late ? shown : now, n);
+}
+
 static void report_lamps(const uint8_t *setup)
 {
+    static uint8_t late[2][sizeof(lamp_shared) / sizeof(lamp_shared[0])];
     static uint8_t last[2][STANDIN_FRAME_MAX];
+    static long last_ms[2] = { -LAMPS_MS, -LAMPS_MS };
     static time_t sent;
     char line[32 + 2 * STANDIN_FRAME_MAX];
-    struct timespec now;
     const uint8_t *tx;
     uint32_t len;
     uint64_t buf;
-    int stale;
+    long ms = now_ms();
+    int stale = ms / 1000 != sent;
 
     memcpy(&len, setup + 4, sizeof(len));
     memcpy(&buf, setup + 8, sizeof(buf));
     tx = (const uint8_t *)(uintptr_t)buf;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    stale = now.tv_sec != sent;
     pthread_mutex_lock(&panel_lock);
     for (int deck = 0; deck < 2 && panel_fd >= 0 && (uint32_t)(lamp_at + lamp_size * (deck + 1)) <= len; deck++) {
         uint8_t block[STANDIN_FRAME_MAX];
         struct pollfd p = { .fd = panel_fd, .events = POLLOUT };
         int n, size = lamp_size;
 
+        memset(block, 0, lamp_total);
         memcpy(block, tx + lamp_at + lamp_size * deck, lamp_size);
         for (int i = 0; i < lamp_shared_n; i++) {
-            if ((uint32_t)(lamp_shared[i].at + lamp_shared[i].size) <= len) {
-                memcpy(block + size, tx + lamp_shared[i].at, lamp_shared[i].size);
-                size += lamp_shared[i].size;
+            int u = lamp_shared[i].unit[deck], n = lamp_shared[i].size;
+            int at = lamp_shared[i].at + lamp_shared[i].step * deck;
+
+            if (u == LAMP_PIN) {
+                block[size] = standin_gpio_output(at);
+            } else if (u < 0) {
+                if ((uint32_t)(at + n) <= len) {
+                    memcpy(block + size, tx + at, n);
+                }
+            } else {
+                pthread_mutex_lock(&frame_lock);
+                if ((uint32_t)(at + n) <= unit_tx_len[u]) {
+                    put_unit_lamps(block + size, unit_tx[u] + at, last[deck] + size, n, &late[deck][i]);
+                }
+                pthread_mutex_unlock(&frame_lock);
             }
+            size += n;
         }
-        if (!stale && !memcmp(block, last[deck], size)) {
+        size = lamp_total;
+        /* The player's next frame brings a change that comes too soon. */
+        if (!stale && (!memcmp(block, last[deck], size) || ms - last_ms[deck] < LAMPS_MS)) {
             continue;
         }
         if (poll(&p, 1, 0) != 1 || p.revents != POLLOUT) {
             break;
         }
         memcpy(last[deck], block, size);
+        last_ms[deck] = ms;
         n = snprintf(line, sizeof(line), "%s%d state pnl ", lamp_tag, deck + 1);
         for (int i = 0; i < size; i++) {
             n += sprintf(line + n, "%02x", block[i]);
@@ -452,7 +502,7 @@ static void report_lamps(const uint8_t *setup)
     }
     pthread_mutex_unlock(&panel_lock);
     if (stale) {
-        sent = now.tv_sec;
+        sent = ms / 1000;
     }
 }
 
@@ -634,14 +684,6 @@ static int keyboard_open(void)
     return -1;
 }
 
-static long now_ms(void)
-{
-    struct timespec t;
-
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec * 1000 + t.tv_nsec / 1000000;
-}
-
 static void *keys_thread(void *unused)
 {
     long tick = 0;
@@ -683,6 +725,7 @@ static void panel_start(void)
     const StandinRow *row = standin_row("panel");
     pthread_t t;
 
+    standin_mixpanel_start();
     if (row) {
         pthread_create(&t, NULL, panel_thread, (void *)row->path);
         if (keys_load()) {
@@ -940,6 +983,11 @@ static void queue_piece(StandinDev *d, uint8_t *frame)
     }
     if (d->pieces_in - d->pieces_out == STANDIN_PIECES) {
         d->pieces_out++;
+        if (!d->pieces_lost) {
+            d->pieces_lost = 1;
+            standin_log("standin framelink: unit %u's MCU is %u pieces behind, the oldest are lost\n", d->unit,
+                        STANDIN_PIECES);
+        }
     }
     memcpy(d->pieces[d->pieces_in++ % STANDIN_PIECES], frame + d->queue_at, d->queue_len);
     memset(frame + d->queue_at, 0, d->queue_len);
@@ -955,7 +1003,7 @@ static void mcu_send(StandinDev *d, const uint8_t *setup)
 
     memcpy(&len, setup + 4, sizeof(len));
     memcpy(&buf, setup + 8, sizeof(buf));
-    len = (len < d->size ? len : d->size) & ~swap;
+    len = (len < d->wire ? len : d->wire) & ~swap;
     memcpy(tx, (const uint8_t *)(uintptr_t)buf, len);
     if (d->holds && len == d->size && sealed(d, tx, d->hold_crc)) {
         hold_fields(d, tx);
@@ -1024,16 +1072,73 @@ static void put_touch(StandinDev *d)
         int by = to[i] - d->finger[i];
 
         d->finger[i] += by > d->touch_step ? d->touch_step : by < -d->touch_step ? -d->touch_step : by;
-        d->rx[d->touch[i]] = d->touched ? d->finger[i] & 0xff : 0;
-        d->rx[d->touch[i] + 1] = d->touched ? d->finger[i] >> 8 : 0;
+        d->rx[d->touch[i] + d->touch_be] = d->touched ? d->finger[i] & 0xff : 0;
+        d->rx[d->touch[i] + !d->touch_be] = d->touched ? d->finger[i] >> 8 : 0;
     }
     seal(d);
+}
+
+static void put_lamps(int left, int right, int at, int size, int step)
+{
+    lamp_shared[lamp_shared_n].unit[0] = left;
+    lamp_shared[lamp_shared_n].unit[1] = right;
+    lamp_shared[lamp_shared_n].at = at;
+    lamp_shared[lamp_shared_n].size = size;
+    lamp_shared[lamp_shared_n++].step = step;
+}
+
+/* Adds one range of a lamps= list, or its GPIO pins; returns its bytes, 0 if
+ * it is not one or does not fit in `room`. */
+static int add_lamps(const char *text, int room)
+{
+    const int most = sizeof(lamp_shared) / sizeof(lamp_shared[0]);
+    int left = -1, right = -1, at, size, step = 0, used = 0, n = 0;
+
+    if (text[0] == 'g') {
+        while (n < room && lamp_shared_n < most && sscanf(++text, "%i%n", &at, &used) == 1 && at >= 0) {
+            put_lamps(LAMP_PIN, LAMP_PIN, at, 1, 0);
+            n++;
+            text += used;
+            if (*text != '+') {
+                break;
+            }
+        }
+        return n;
+    }
+    if (text[0] == 'u') {
+        if (sscanf(++text, "%i%n", &left, &used) != 1) {
+            return 0;
+        }
+        text += used;
+        right = left;
+        if (text[0] == '+' && sscanf(++text, "%i%n", &right, &used) == 1) {
+            text += used;
+        }
+        if (*text++ != ':' || left < 0 || left >= PANEL_UNITS || right < 0 || right >= PANEL_UNITS) {
+            return 0;
+        }
+    }
+    if (sscanf(text, "%i:%i%n", &at, &size, &used) != 2) {
+        return 0;
+    }
+    if (left >= 0 && left == right) {
+        step = size;
+    }
+    if (text[used] == ':' && sscanf(text + used + 1, "%i", &step) != 1) {
+        return 0;
+    }
+    if (at < 0 || at + step < 0 || size <= 0 || size > room || lamp_shared_n == most) {
+        return 0;
+    }
+    put_lamps(left, right, at, size, step);
+    return size;
 }
 
 static void framelink_open(StandinDev *d)
 {
     static pthread_once_t panel_once = PTHREAD_ONCE_INIT;
-    char idle[2 * STANDIN_FRAME_MAX + 1] = "", lamps[48], mcu[64], controls[64], touch[24], queue[24];
+    char idle[2 * STANDIN_FRAME_MAX + 1] = "", lamps[192], mcu[64], controls[64], touch[24], queue[24];
+    char mculamps[64] = "";
 
     d->bits_per_word = 8;
     d->mcu = d->controls = -1;
@@ -1044,6 +1149,11 @@ static void framelink_open(StandinDev *d)
     d->crc_swap32 = standin_arg_ul(d->row, "crc_swap32", 0);
     d->crc_be = standin_arg_ul(d->row, "crc_be", 0) != 0;
     d->period = standin_arg_ul(d->row, "period", 0);
+    d->on_change = standin_arg_ul(d->row, "on_change", 0);
+    d->wire = standin_arg_ul(d->row, "wire", d->size);
+    if (d->wire < d->size || d->wire > STANDIN_FRAME_MAX) {
+        d->wire = d->size;
+    }
     if (d->size > STANDIN_FRAME_MAX || d->crc_at + 2 > d->size || d->crc_len > d->crc_at) {
         standin_log("standin %s: frame size 0x%x with its CRC at 0x%x over 0x%x bytes does not fit\n",
                     d->row->path, d->size, d->crc_at, d->crc_len);
@@ -1067,7 +1177,9 @@ static void framelink_open(StandinDev *d)
         d->queue_len = 0;
     }
     if (d->mcu >= 0 && standin_arg(d->row, "controls", controls, sizeof(controls))) {
-        d->controls = open(controls, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+        standin_arg(d->row, "mculamps", mculamps, sizeof(mculamps));
+        standin_lamps_open(&d->lamps, mculamps);
+        d->controls = open(controls, (d->lamps.size ? O_RDWR : O_WRONLY) | O_NONBLOCK | O_CLOEXEC);
         standin_log("standin %s: controls to %s%s\n", d->row->path, controls,
                     d->controls < 0 ? ", which does not open" : "");
     }
@@ -1076,19 +1188,15 @@ static void framelink_open(StandinDev *d)
         lamp_at >= 0 && lamp_size > 0 && lamp_size <= STANDIN_FRAME_MAX) {
         int size = lamp_size;
 
-        for (const char *s = strchr(lamps, ','); s && lamp_shared_n < (int)(sizeof(lamp_shared) / sizeof(lamp_shared[0])); s = strchr(s + 1, ',')) {
-            int at, n;
-
-            if (sscanf(s + 1, "%i:%i", &at, &n) == 2 && at >= 0 && n > 0 && size + n <= STANDIN_FRAME_MAX) {
-                lamp_shared[lamp_shared_n].at = at;
-                lamp_shared[lamp_shared_n++].size = n;
-                size += n;
-            }
+        for (const char *p = strchr(lamps, ','); p; p = strchr(p + 1, ',')) {
+            size += add_lamps(p + 1, STANDIN_FRAME_MAX - size);
         }
+        lamp_total = size;
         lamp_row = d->row;
     }
     if (standin_arg(d->row, "touch", touch, sizeof(touch)) &&
         sscanf(touch, "%i:%i:%i", &d->touch[0], &d->touch[1], &d->touch_step) == 3) {
+        d->touch_be = standin_arg_ul(d->row, "touch_be", 0) != 0;
         standin_touch_start(d->row);
     }
     if (d->period) {
@@ -1137,6 +1245,18 @@ static int framelink_ioctl(StandinDev *d, unsigned long req, void *arg)
             }
             standin_log("standin %s tx%s\n", d->row->path, hex);
         }
+        if (d->unit < PANEL_UNITS) {
+            uint64_t buf;
+            uint32_t len;
+
+            memcpy(&len, setup + 4, sizeof(len));
+            memcpy(&buf, setup + 8, sizeof(buf));
+            len = len < STANDIN_FRAME_MAX ? len : STANDIN_FRAME_MAX;
+            pthread_mutex_lock(&frame_lock);
+            memcpy(unit_tx[d->unit], (const uint8_t *)(uintptr_t)buf, len);
+            unit_tx_len[d->unit] = len;
+            pthread_mutex_unlock(&frame_lock);
+        }
         if (d->row == lamp_row) {
             report_lamps(setup);
         }
@@ -1146,11 +1266,14 @@ static int framelink_ioctl(StandinDev *d, unsigned long req, void *arg)
         }
         if (d->controls >= 0) {
             send_controls(d);
+            if (d->lamps.size) {
+                standin_lamps_read(&d->lamps, d->controls);
+            }
         }
         pthread_mutex_lock(&frame_lock);
         answered = d->answered;
         pthread_mutex_unlock(&frame_lock);
-        if (!d->period && !answered) {
+        if (!d->period && !d->on_change && !answered) {
             send(d->peer, &tick, 1, MSG_DONTWAIT);
         }
         return 0;

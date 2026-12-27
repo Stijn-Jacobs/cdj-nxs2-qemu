@@ -2,7 +2,7 @@
 """Decode the recorded CDJ-850 AUDIO-DSP init image from a CDJ850_DSP_RECORD file.
 
 Source: MAIN's Port-E bit-bang upload driver, observed live through the
-`hw/cdj/boards/cdj850/dsp56371.c` record buffer (`$CDJ850_DSP_RECORD`);
+`hw/dj/boards/cdj850/dsp56371.c` record buffer (`$CDJ850_DSP_RECORD`);
 see `dsp56371.c`.
 Every decoded byte was driven by MAIN — nothing is invented here.
 

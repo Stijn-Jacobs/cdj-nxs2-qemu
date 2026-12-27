@@ -1,0 +1,202 @@
+diff --git a/audio/sdlaudio.c b/audio/sdlaudio.c
+index bd6a46e..a061e89 100644
+--- a/audio/sdlaudio.c
++++ b/audio/sdlaudio.c
+@@ -29,6 +29,7 @@
+ #include "qemu/error-report.h"
+ #include "qapi/error.h"
+ #include "qemu/audio.h"
++#include "qemu/help_option.h"
+ #include "qom/object.h"
+ 
+ #ifndef _WIN32
+@@ -57,6 +58,8 @@ typedef struct SDLVoiceOut {
+     int initialized;
+     Audiodev *dev;
+     SDL_AudioDeviceID devid;
++    /* bytes of a device frame before and after the voice's own channels */
++    int lead, trail;
+ } SDLVoiceOut;
+ 
+ typedef struct SDLVoiceIn {
+@@ -157,8 +160,49 @@ static int sdl_to_audfmt(int sdlfmt, AudioFormat *fmt, bool *big_endian)
+     return 0;
+ }
+ 
+-static SDL_AudioDeviceID sdl_open(SDL_AudioSpec *req, SDL_AudioSpec *obt,
+-                                  int rec)
++/* The playback devices, one a line: the channels, a tab and the name. */
++static void sdl_list_devices(void)
++{
++    int n = SDL_GetNumAudioDevices(0);
++
++    for (int i = 0; i < n; i++) {
++        int channels = 2;
++#if SDL_VERSION_ATLEAST(2, 0, 16)
++        SDL_AudioSpec spec;
++
++        if (!SDL_GetAudioDeviceSpec(i, 0, &spec) && spec.channels) {
++            channels = spec.channels;
++        }
++#endif
++        printf("%d\t%s\n", channels, SDL_GetAudioDeviceName(i, 0));
++    }
++}
++
++static SDL_AudioDeviceID sdl_open_name(const char *name, SDL_AudioSpec *req,
++                                       SDL_AudioSpec *obt, int rec)
++{
++    SDL_AudioDeviceID devid;
++
++    if (name) {
++        /* Looks for devices that came or went since the last time. */
++        SDL_GetNumAudioDevices(rec);
++    }
++    devid = SDL_OpenAudioDevice(name, rec, req, obt, 0);
++#ifdef _WIN32
++    if (!devid && name) {
++        /* The command line is in the ANSI code page, SDL's names in UTF-8. */
++        g_autofree char *utf8 = g_locale_to_utf8(name, -1, NULL, NULL, NULL);
++
++        if (utf8 && strcmp(utf8, name)) {
++            devid = SDL_OpenAudioDevice(utf8, rec, req, obt, 0);
++        }
++    }
++#endif
++    return devid;
++}
++
++static SDL_AudioDeviceID sdl_open(const char *name, SDL_AudioSpec *req,
++                                  SDL_AudioSpec *obt, int rec)
+ {
+     SDL_AudioDeviceID devid;
+ #ifndef _WIN32
+@@ -178,7 +222,7 @@ static SDL_AudioDeviceID sdl_open(SDL_AudioSpec *req, SDL_AudioSpec *obt,
+     }
+ #endif
+ 
+-    devid = SDL_OpenAudioDevice(NULL, rec, req, obt, 0);
++    devid = sdl_open_name(name, req, obt, rec);
+     if (!devid) {
+         error_report("SDL_OpenAudioDevice for %s failed: %s",
+                    rec ? "recording" : "playback", SDL_GetError());
+@@ -212,9 +256,8 @@ static void sdl_close_out(SDLVoiceOut *sdl)
+     }
+ }
+ 
+-static void sdl_callback_out(void *opaque, Uint8 *buf, int len)
++static void sdl_fill_out(SDLVoiceOut *sdl, Uint8 *buf, int len)
+ {
+-    SDLVoiceOut *sdl = opaque;
+     HWVoiceOut *hw = &sdl->hw;
+ 
+     if (!sdl->exit) {
+@@ -243,6 +286,32 @@ static void sdl_callback_out(void *opaque, Uint8 *buf, int len)
+     }
+ }
+ 
++static void sdl_callback_out(void *opaque, Uint8 *buf, int len)
++{
++    SDLVoiceOut *sdl = opaque;
++    int voice = sdl->hw.info.bytes_per_frame;
++    int spare = sdl->lead + sdl->trail;
++    int frames = len / (voice + spare);
++    Uint8 *in = buf + frames * spare;
++
++    if (!spare) {
++        sdl_fill_out(sdl, buf, len);
++        return;
++    }
++
++    /*
++     * The voice's frames go to the end of the buffer and are spread out from
++     * its start, which never overtakes them.
++     */
++    sdl_fill_out(sdl, in, frames * voice);
++    for (int i = 0; i < frames; i++, in += voice) {
++        memmove(buf + sdl->lead, in, voice);
++        memset(buf, 0, sdl->lead);
++        memset(buf + sdl->lead + voice, 0, sdl->trail);
++        buf += voice + spare;
++    }
++}
++
+ static void sdl_close_in(SDLVoiceIn *sdl)
+ {
+     if (sdl->initialized) {
+@@ -334,10 +403,22 @@ static int sdl_init_out(HWVoiceOut *hw, struct audsettings *as)
+     Audiodev *dev = hw->s->dev;
+     AudiodevSdlPerDirectionOptions *spdo = dev->u.sdl.out;
+     struct audsettings obt_as;
++    uint32_t channels = spdo->has_device_channels ? spdo->device_channels
++                                                  : as->nchannels;
++    uint32_t first = spdo->has_first_channel ? spdo->first_channel : 0;
++    int sample;
++
++    if (channels > 8 || first > channels ||
++        channels - first < as->nchannels) {
++        error_report("sdl: a stream of %d channels does not fit on channel "
++                     "%" PRIu32 " of %" PRIu32 " (8 at most)",
++                     as->nchannels, first, channels);
++        return -1;
++    }
+ 
+     req.freq = as->freq;
+     req.format = aud_to_sdlfmt (as->fmt);
+-    req.channels = as->nchannels;
++    req.channels = channels;
+     /* SDL samples are QEMU frames */
+     req.samples = audio_buffer_frames(
+         qapi_AudiodevSdlPerDirectionOptions_base(spdo), as, 11610);
+@@ -345,7 +426,7 @@ static int sdl_init_out(HWVoiceOut *hw, struct audsettings *as)
+     req.userdata = sdl;
+ 
+     sdl->dev = dev;
+-    sdl->devid = sdl_open(&req, &obt, 0);
++    sdl->devid = sdl_open(spdo->name, &req, &obt, 0);
+     if (!sdl->devid) {
+         return -1;
+     }
+@@ -357,9 +438,12 @@ static int sdl_init_out(HWVoiceOut *hw, struct audsettings *as)
+     }
+ 
+     obt_as.freq = obt.freq;
+-    obt_as.nchannels = obt.channels;
++    obt_as.nchannels = as->nchannels;
+ 
+     audio_pcm_init_info (&hw->info, &obt_as);
++    sample = hw->info.bytes_per_frame / as->nchannels;
++    sdl->lead = first * sample;
++    sdl->trail = (obt.channels - first - as->nchannels) * sample;
+     hw->samples = (spdo->has_buffer_count ? spdo->buffer_count : 4) *
+         obt.samples;
+ 
+@@ -401,7 +485,7 @@ static int sdl_init_in(HWVoiceIn *hw, audsettings *as)
+     req.userdata = sdl;
+ 
+     sdl->dev = dev;
+-    sdl->devid = sdl_open(&req, &obt, 1);
++    sdl->devid = sdl_open(spdo->name, &req, &obt, 1);
+     if (!sdl->devid) {
+         return -1;
+     }
+@@ -436,12 +520,19 @@ static void sdl_enable_in(HWVoiceIn *hw, bool enable)
+ 
+ static bool audio_sdl_realize(AudioBackend *abe, Audiodev *dev, Error **errp)
+ {
++    AudiodevSdlPerDirectionOptions *out = dev->u.sdl.out;
++
+     if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+         error_setg(errp, "SDL failed to initialize audio subsystem");
+         qapi_free_Audiodev(dev);
+         return false;
+     }
+ 
++    if (out && out->name && is_help_option(out->name)) {
++        sdl_list_devices();
++        exit(EXIT_SUCCESS);
++    }
++
+     return audio_sdl_parent_class->realize(abe, dev, errp);
+ }
+ 

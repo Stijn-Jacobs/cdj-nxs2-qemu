@@ -6,10 +6,12 @@
  * refuses any other, so the player gets a framebuffer of its own instead: it
  * sets whatever 16 or 32 bits per pixel geometry fits, maps it, pans it, and a
  * thread copies the visible page into the real /dev/fb0 thirty times a
- * second, converting RGB565 to XRGB8888 on the way. Only the rows that
- * changed since the last copy are converted, and a copy that changed any is
- * flushed to the screen at once: the DRM framebuffer passes mapped writes on
- * only every 50 ms by itself (deferred I/O at HZ / 20), 20 frames a second.
+ * second, converting RGB565 to XRGB8888 on the way. What changed since the
+ * last copy goes out in one write(), from the first changed row to the last,
+ * so that no half of a picture is passed on by itself. The DRM framebuffer
+ * passes a write on at once, where it passes mapped writes on only every 50 ms
+ * (deferred I/O at HZ / 20) and takes a page fault for each page of every
+ * picture.
  *
  * A wait for vsync ends at the next refresh of the 60 Hz panel, as on the
  * unit, whatever the copy's rate.
@@ -20,6 +22,7 @@
  * the player unmaps leaves the others in place.
  */
 #define _GNU_SOURCE
+#include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
 #include <pthread.h>
@@ -38,6 +41,7 @@
 
 static struct fb_var_screeninfo var, real_var;
 static struct fb_fix_screeninfo real_fix;
+/* The page as last copied, and in the screen's format; one buffer at 32 bits. */
 static uint8_t *shadow, *shown, *screen;
 static size_t shadow_len;
 static int shadow_fd = -1, screen_fd = -1;
@@ -66,18 +70,31 @@ static int same_row(const uint8_t *a, const uint8_t *b, size_t n)
     return !memcmp(a + i * 8, b + i * 8, n - i * 8);
 }
 
-static void copy_row(uint32_t *out, const uint8_t *in, unsigned width, unsigned bpp)
+static void convert_row(uint32_t *out, const uint8_t *in, unsigned width)
 {
-    if (bpp == 32) {
-        memcpy(out, in, width * 4);
-        return;
-    }
     for (unsigned x = 0; x < width; x++) {
         unsigned p = in[2 * x] | in[2 * x + 1] << 8;
         unsigned r = p >> 11, g = p >> 5 & 0x3f, b = p & 0x1f;
 
         out[x] = (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
     }
+}
+
+/* The screen's rows from first up to end, out of `from`; whether all of them went. */
+static int show_rows(const uint8_t *from, unsigned first, unsigned end)
+{
+    size_t at = (size_t)first * real_fix.line_length, stop = (size_t)end * real_fix.line_length;
+
+    while (at < stop) {
+        ssize_t n = pwrite(screen_fd, from + at, stop - at, at);
+
+        if (n > 0) {
+            at += n;
+        } else if (n == 0 || errno != EINTR) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 /*
@@ -97,39 +114,65 @@ static void wait_tick(long period_ns)
     clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, NULL);
 }
 
+/* What changed in the visible page since the last copy, to the screen. */
+static void copy_changes(void)
+{
+    static int failed;
+    unsigned bpp, pitch, width, height, top = 0, end = 0;
+    const uint8_t *out;
+    size_t first;
+
+    pthread_mutex_lock(&lock);
+    bpp = var.bits_per_pixel;
+    pitch = var.xres_virtual * bpp / 8;
+    width = var.xres < real_var.xres ? var.xres : real_var.xres;
+    height = var.yres < real_var.yres ? var.yres : real_var.yres;
+    first = (size_t)var.yoffset * pitch + var.xoffset * bpp / 8;
+    out = bpp == 32 ? shown : screen;
+    if ((bpp == 16 || bpp == 32) && first + (size_t)height * pitch <= shadow_len) {
+        if (redraw) {
+            /* Beside a smaller picture nothing of the last one stays. */
+            memset(shown, 0, (size_t)real_var.yres * real_fix.line_length);
+            memset(screen, 0, (size_t)real_var.yres * real_fix.line_length);
+            end = real_var.yres;
+        }
+        for (unsigned y = 0; y < height; y++) {
+            const uint8_t *row = shadow + first + (size_t)y * pitch;
+            uint8_t *last = shown + (size_t)y * real_fix.line_length;
+
+            if (!redraw && same_row(last, row, width * bpp / 8)) {
+                continue;
+            }
+            memcpy(last, row, width * bpp / 8);
+            if (bpp == 16) {
+                convert_row((uint32_t *)(screen + (size_t)y * real_fix.line_length), last, width);
+            }
+            if (!redraw) {
+                top = end ? top : y;
+                end = y + 1;
+            }
+        }
+        redraw = 0;
+    }
+    pthread_mutex_unlock(&lock);
+    /* Not under the lock: the player's next pan does not wait for the screen. */
+    if (!show_rows(out, top, end)) {
+        if (!failed++) {
+            standin_log("standin: the screen took no picture (%s); trying again\n", strerror(errno));
+        }
+        pthread_mutex_lock(&lock);
+        redraw = 1;
+        pthread_mutex_unlock(&lock);
+    }
+}
+
 static void *blit_thread(void *unused)
 {
-    (void)unused;
     for (;;) {
-        int copied = 0;
-
         wait_tick(2 * REFRESH_NS);
-        pthread_mutex_lock(&lock);
-        unsigned bpp = var.bits_per_pixel, pitch = var.xres_virtual * bpp / 8;
-        unsigned width = var.xres < real_var.xres ? var.xres : real_var.xres;
-        unsigned height = var.yres < real_var.yres ? var.yres : real_var.yres;
-        size_t first = (size_t)var.yoffset * pitch + var.xoffset * bpp / 8;
-
-        if ((bpp == 16 || bpp == 32) && first + (size_t)height * pitch <= shadow_len) {
-            for (unsigned y = 0; y < height; y++) {
-                const uint8_t *row = shadow + first + (size_t)y * pitch;
-                uint8_t *last = shown + (size_t)y * real_var.xres * 4;
-
-                if (!redraw && same_row(last, row, width * bpp / 8)) {
-                    continue;
-                }
-                memcpy(last, row, width * bpp / 8);
-                copy_row((uint32_t *)(screen + (size_t)y * real_fix.line_length), row, width, bpp);
-                copied = 1;
-            }
-            redraw = 0;
-        }
-        pthread_mutex_unlock(&lock);
-        if (copied) {
-            fsync(screen_fd);
-        }
+        copy_changes();
     }
-    return NULL;
+    return unused;
 }
 
 static void fbdev_open(StandinDev *d)
@@ -150,7 +193,6 @@ static void fbdev_open(StandinDev *d)
     /* With no console on it, the display stays off until a mode is set. */
     real_var.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
     ioctl(fd, FBIOPUT_VSCREENINFO, &real_var);
-    screen = mmap(NULL, real_fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     screen_fd = fd;
     shadow_len = (size_t)real_var.xres * real_var.yres * 4 * PAGES;
     shadow_fd = real_open("/dev/shm/cdj-fbdev", O_RDWR | O_CREAT | O_TRUNC, 0600);
@@ -160,7 +202,13 @@ static void fbdev_open(StandinDev *d)
         return;
     }
     shadow = mmap(NULL, shadow_len, PROT_READ | PROT_WRITE, MAP_SHARED, shadow_fd, 0);
-    shown = calloc((size_t)real_var.xres * real_var.yres, 4);
+    shown = calloc(real_var.yres, real_fix.line_length);
+    screen = calloc(real_var.yres, real_fix.line_length);
+    if (shadow == MAP_FAILED || !shown || !screen) {
+        standin_log("standin %s: no memory for the player's framebuffer\n", d->row->path);
+        shadow = NULL;
+        return;
+    }
     var = real_var;
     var.yres_virtual = var.yres * PAGES;
     var.xoffset = var.yoffset = 0;
