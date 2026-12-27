@@ -71,16 +71,19 @@ def test_the_packaged_program_starts_with_the_mixers_own_program(lay, monkeypatc
 
 
 @pytest.mark.parametrize("model_id", PLAYERS)
-def test_without_its_module_it_starts_with_the_simple_mix_and_one_line(lay, monkeypatch, capsys, model_id):
+def test_without_its_module_it_starts_with_the_simple_mix_and_one_large_warning(lay, monkeypatch, capsys, model_id):
     m = model.load(model_id)
     image = install(lay, m)
     module = os.path.join(lay.jit_cache, m.mixer_module_dir, "m.so")
     with open(image, "ab") as f:
         f.write(b"of another update")
     for why in ("built from other code or firmware", "is not built", "is not installed"):
-        assert started(lay, monkeypatch, model_id)["CDJ_MIXER_DSP"] == "0"
-        said = [line for line in capsys.readouterr().out.splitlines() if "simple mix" in line]
-        assert len(said) == 1 and why in said[0] and "setup --model " + model_id in said[0]
+        env = started(lay, monkeypatch, model_id)
+        assert env["CDJ_MIXER_DSP"] == "0"
+        said = capsys.readouterr().out
+        assert said.count("S I M P L E   M I X") == 1 and said.count("=" * 76) == 2
+        assert why in said and "setup --model " + model_id in said
+        assert mixer_dsp.who_mixes(lay, m, [], env) == ""
         os.remove(module if os.path.isfile(module) else image) if "not installed" not in why else None
 
 
