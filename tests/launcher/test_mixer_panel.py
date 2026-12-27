@@ -216,3 +216,9 @@ def test_the_djm_fader_board_repeats_its_frame_with_nothing_moved():
         source.wait()
         for s in list(conns.values()) + list(servers.values()):
             s.close()
+
+
+def test_an_unchanged_lamp_frame_is_passed_on_once_a_second():
+    due = mixer_panel.lamp_due
+    assert due(b"a", None, 0.0, 10.0) and due(b"b", b"a", 10.0, 10.0)
+    assert not due(b"a", b"a", 10.0, 10.9) and due(b"a", b"a", 10.0, 11.0)

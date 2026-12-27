@@ -313,7 +313,7 @@ def test_the_lamp_frames_the_host_sends_back_are_published(runner):
     assert lines[-1] == "opmix state pnl " + frames[1][:0x28].hex()
 
 
-HOLD = "subucom /dev/link framelink unit=0 size=0x80 crc=0x60 hold=0x70:0x08:0x19+8,0x24+4 mcu="
+HOLD = "subucom /dev/link framelink unit=0 size=0x80 crc=0x60 hold=0x70:0x08:0x11&0x10,0x19+8,0x31+4/0x24+4 mcu="
 
 
 def crc_x25(data):
@@ -325,11 +325,13 @@ def crc_x25(data):
     return ~crc & 0xFFFF
 
 
-def deck_frame(deck, n, at19=bytes(8), at24=bytes(4), sealed=True):
-    """The player's frame n of a deck, with these two fields."""
+def deck_frame(deck, n, at19=bytes(8), at31=bytes(4), at11=0x0E, at24=bytes(4), sealed=True):
+    """The player's frame n of a deck, with these fields; bit 4 of 0x11 comes
+    and goes with 0x19 and 0x31, the byte's other bits are always there. 0x24
+    is the other deck's and comes and goes on its own."""
     frame = bytearray(SIZE)
-    frame[TX_N], frame[0x08] = n, deck << 4 | 1
-    frame[0x19:0x21], frame[0x24:0x28] = at19, at24
+    frame[TX_N], frame[0x08], frame[0x11] = n, deck << 4 | 1, at11
+    frame[0x19:0x21], frame[0x31:0x35], frame[0x24:0x28] = at19, at31, at24
     if sealed:
         frame[0x70:0x72] = crc_x25(frame[:0x70]).to_bytes(2, "little")
     return bytes(frame)
@@ -337,13 +339,15 @@ def deck_frame(deck, n, at19=bytes(8), at24=bytes(4), sealed=True):
 
 @pytest.fixture
 def send(runner):
-    """Sends a frame of the player's and returns it as the MCU gets it."""
+    """Sends a frame of the player's, after so many audio blocks, and returns it as the MCU gets it."""
     near, path = port()
     mcu = Mcu(near)
     mcu.start()
     player = Player(runner, HOLD + path)
 
-    def send(frame):
+    def send(frame, blocks=0):
+        for _ in range(blocks):
+            player.say("block")
         player.say("tx 0 " + frame.hex())
         end = time.time() + 5
         while not (mcu.frames and mcu.frames[-1][TX_N] == frame[TX_N]):
@@ -359,12 +363,30 @@ POSITION, OTHER = bytes([0, 34, 0xCB, 1, 2, 48, 0xA8, 2]), bytes([1, 2, 3, 0])
 
 
 def test_a_frame_without_a_position_gets_the_one_last_sent_for_its_deck(send):
-    first = deck_frame(2, 1, POSITION, OTHER)
+    first = deck_frame(2, 1, POSITION, OTHER, at11=0x1E)
     assert send(first) == first
-    assert send(deck_frame(2, 2)) == deck_frame(2, 2, POSITION, OTHER)
+    assert send(deck_frame(2, 2), blocks=1) == deck_frame(2, 2, POSITION, OTHER, at11=0x1E)
     moved = bytes([0, 34, 0xD7, 1]) + POSITION[4:]
-    assert send(deck_frame(2, 3, moved)) == deck_frame(2, 3, moved, OTHER)
+    assert send(deck_frame(2, 3, moved, OTHER)) == deck_frame(2, 3, moved, OTHER)
     assert send(deck_frame(2, 4)) == deck_frame(2, 4, moved, OTHER)
+
+
+def test_what_a_filled_frame_says_is_0_goes_out_as_0(send):
+    send(deck_frame(2, 1, POSITION, OTHER, at11=0x1E))
+    assert send(deck_frame(2, 2, POSITION)) == deck_frame(2, 2, POSITION)
+    assert send(deck_frame(2, 3)) == deck_frame(2, 3, POSITION)
+
+
+def test_a_held_bit_leaves_the_rest_of_its_byte_to_the_frame(send):
+    send(deck_frame(2, 1, at11=0x1E))
+    assert send(deck_frame(2, 2, at11=0x01)) == deck_frame(2, 2, at11=0x11)
+
+
+def test_the_other_decks_position_is_held_on_its_own(send):
+    none = bytes.fromhex("ffbfffff")
+    send(deck_frame(2, 1, POSITION, at11=0x1E, at24=none))
+    assert send(deck_frame(2, 2, at24=none)) == deck_frame(2, 2, POSITION, at11=0x1E, at24=none)
+    assert send(deck_frame(2, 3, POSITION)) == deck_frame(2, 3, POSITION, at24=none)
 
 
 def test_a_deck_that_sends_no_position_keeps_its_empty_frames(send):
@@ -372,7 +394,13 @@ def test_a_deck_that_sends_no_position_keeps_its_empty_frames(send):
     assert send(deck_frame(4, 2)) == deck_frame(4, 2)
 
 
-def test_a_position_is_not_held_once_the_deck_sends_none(send):
+def test_a_position_goes_after_32_blocks_without_one(send):
+    send(deck_frame(2, 1, POSITION, at11=0x1E))
+    assert send(deck_frame(2, 2), blocks=32) == deck_frame(2, 2, POSITION, at11=0x1E)
+    assert send(deck_frame(2, 3), blocks=1) == deck_frame(2, 3)
+
+
+def test_a_position_goes_after_half_a_second_without_audio(send):
     send(deck_frame(2, 1, POSITION))
     time.sleep(0.6)
     assert send(deck_frame(2, 2)) == deck_frame(2, 2)

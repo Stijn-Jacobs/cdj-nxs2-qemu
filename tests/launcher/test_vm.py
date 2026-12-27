@@ -288,6 +288,19 @@ def test_a_deck_without_its_controls_program_goes_to_the_stand_in_whole(tmp_path
         mcus[1][1].wait()
 
 
+@pytest.mark.parametrize("player_ends", [True, False])
+def test_an_mcu_that_stops_with_its_player_is_not_reported(tmp_path, capsys, player_ends):
+    (tmp_path / "panel.log").write_text("ConnectionResetError\n")
+    mcus = [("deck1-panel", types.SimpleNamespace(poll=lambda: 1, returncode=1), str(tmp_path / "panel.log"))]
+
+    def wait(timeout):
+        if not player_ends:
+            raise vm.subprocess.TimeoutExpired("qemu", timeout)
+
+    vm._supervise_mcus(types.SimpleNamespace(wait=wait), mcus)
+    assert ("deck1-panel stopped" in capsys.readouterr().out) != player_ends
+
+
 @pytest.mark.parametrize("name, point", [("cdj.deck1", None), ("cdj.mixer", "idle")])
 def test_a_start_with_the_deck_mcus_uses_no_saved_point(monkeypatch, capsys, name, point):
     m = types.SimpleNamespace(id="xdjaz", extract="extract/xdjaz", mcus=MCU_ROWS, deck_panel=None)

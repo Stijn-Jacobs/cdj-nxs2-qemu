@@ -15,6 +15,7 @@
  * for a track, its waveform and its artwork, once and in about two seconds,
  * and the MCU's emulator may stand still that long. A power of two. */
 #define STANDIN_PIECES 1024
+#define STANDIN_HOLD_GROUPS 2
 
 /* One row of /etc/cdj-standin.tbl: name path kind key=value... */
 typedef struct {
@@ -80,13 +81,15 @@ struct StandinDev {
     uint8_t mcu_tx[STANDIN_FRAME_MAX]; /* that frame or the newest since */
     uint32_t mcu_len;
     unsigned hold_crc, hold_deck, holds;
-    struct {                    /* hold='s fields, with each deck's last value */
-        unsigned at, len;
-        struct {
-            uint8_t value[8];
-            struct timespec sent;
-        } last[8];
-    } hold[6];
+    struct {                    /* hold='s fields, mask the bits that count */
+        unsigned at, len, group;
+        uint8_t mask;
+    } hold[8];
+    struct {                    /* each deck's last frame that had any of a group */
+        uint8_t frame[STANDIN_FRAME_MAX];
+        struct timespec sent;
+        unsigned block;
+    } held[8][STANDIN_HOLD_GROUPS];
     unsigned events_crc, events_at, events;
     struct {                    /* events='s fields */
         unsigned at, len;
@@ -114,6 +117,7 @@ struct StandinDev {
 extern StandinRow standin_rows[STANDIN_MAX_ROWS];
 extern int standin_nrows;
 extern StandinDev *standin_devs[STANDIN_MAX_FD];
+extern unsigned standin_blocks; /* the audio blocks the player has written */
 
 void standin_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void *standin_real(const char *sym);

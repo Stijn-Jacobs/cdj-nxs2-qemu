@@ -1214,6 +1214,11 @@ static void dsp_flush(void)
         standin_queue_take(&dsp_queue, n);
     }
     dsp_ahead -= waiting - standin_queue_frames(&dsp_queue);
+    /* A frame the DSP's side dropped never comes back: counted against what
+     * comes later it would leave the made-up silence in for good. */
+    if (dsp_ahead < -DSP_CHUNK) {
+        dsp_ahead = -DSP_CHUNK;
+    }
     if (!dsp_answers) {
         standin_queue_drop(&dsp_queue);
         dsp_ahead = 0;
@@ -1340,6 +1345,8 @@ static void tap_report(void)
     reported = t;
 }
 
+unsigned standin_blocks;
+
 static void output_write(void *pcm, const void *buf, int interleaved, long frames)
 {
     const StandinRow *row = alsa_row();
@@ -1351,6 +1358,7 @@ static void output_write(void *pcm, const void *buf, int interleaved, long frame
     }
     tap(row, o, pcm, buf, interleaved, frames);
     if (o == 0) {
+        __atomic_add_fetch(&standin_blocks, 1, __ATOMIC_RELAXED);
         tap_report();
         pace(frames);
     }

@@ -3,7 +3,8 @@
 imxrt_lpspi.c), its registers and the eDMA's driven over qtest as the players'
 MCU firmware drives them: a frame sent before the firmware has set up its
 transfer waits for it, and a whole transfer comes back in one piece; the start
-line some firmware waits for rises with each frame while its ready line is up.
+line some firmware waits for rises with each frame while its ready line is up,
+and gap= keeps a frame back until the MCU's clock has passed that long.
 Needs a
 qemu-system-aarch64 or -arm with the imxrt10xx machine, named in IMXRT_QEMU."""
 import os
@@ -165,6 +166,31 @@ def test_frames_sent_back_to_back_meet_one_transfer_each(slave):
         assert slave.answer(len(answer_wire)) == answer_wire
         assert list(slave.taken(WORDS)) == sent
     assert not slave.read(LPSPI1 + SR) & (TEF | REF)
+
+
+@pytest.fixture
+def spaced_slave(tmp_path):
+    s = Slave(tmp_path, ",gap=lpspi1:3000")
+    yield s
+    s.p.kill()
+    s.p.wait()
+
+
+def test_a_frame_too_soon_after_the_last_waits_for_the_mcus_clock(spaced_slave):
+    slave = spaced_slave
+    slave.arm(frame(0x4000)[0])
+    slave.link.sendall(frame(0x1000)[1])
+    while slave.read(DMA + 0x0C):                       # the first is taken as it comes
+        pass
+    slave.arm(frame(0x5000)[0])
+    sent, wire = frame(0x2000)
+    slave.link.sendall(wire)
+    select.select([], [], [], 0.2)                      # the computer's clock does not count
+    slave.ask("clock_step 2900000")
+    assert slave.read(DMA + 0x0C) == 3
+    slave.ask("clock_step 200000")
+    assert not slave.read(DMA + 0x0C)
+    assert list(slave.taken(WORDS)) == sent
 
 
 def test_an_answer_comes_back_in_one_piece(slave):
