@@ -54,6 +54,7 @@ class PanelShare:
         self.port = self.listener.getsockname()[1]
         self.player = None
         self.clients = set()
+        self.watchers = []      # called with (lines, from the player)
         self.lock = threading.Lock()
         self.closed = False
 
@@ -78,6 +79,7 @@ class PanelShare:
             player.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.player = player
             for lines in _lines(player):
+                self._watched(lines, True)
                 self._tell(lines)
             with self.lock:
                 self.player = None
@@ -111,6 +113,7 @@ class PanelShare:
                 if key:
                     (held.add if key[2] == b"hold" else held.discard)(key[1])
             self._send(lines)
+            self._watched(lines, False)
             moved = [b"%s sent %s" % level.groups() for level in map(LEVEL.match, lines) if level]
             if moved:
                 self._tell(moved, client)
@@ -118,6 +121,14 @@ class PanelShare:
             self.clients.discard(client)
         client.close()
         self._send([key + b":rel" for key in sorted(held)])
+
+    def _watched(self, lines, from_player):
+        for watch in self.watchers:
+            watch(lines, from_player)
+
+    def tell(self, lines):
+        """Lines of the launcher's own, for every client."""
+        self._tell(lines)
 
     def _send(self, lines):
         """Lines for the player, in one write."""

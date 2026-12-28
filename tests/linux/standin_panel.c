@@ -11,6 +11,8 @@
  *   wait <ms>                            before the next step
  *   word <row> <bits>                    the player sets the link's word size
  *   ready <row>                          whether the link turns readable within a second
+ *   ticks <row> <ms>                     how often the link turned readable in that time
+ *   epoll <ms>                           how long epoll_wait with that timeout takes, in ms
  *   close <row>                          the player closes the device of row n
  *   block                                the player writes an audio block
  *   threads                              the threads the stand-in runs
@@ -24,8 +26,11 @@
  *   gread <row>                          whether it polls readable, then the pin's level
  *   gwrite <row> <0|1>                   the player sets the pin's output level
  */
+#define _GNU_SOURCE
 #include <dirent.h>
+#include <dlfcn.h>
 #include <stdarg.h>
+#include <sys/epoll.h>
 
 #include "../../linux/standin/kinds/framelink.c"
 #include "../../linux/standin/kinds/gpio.c"
@@ -48,6 +53,11 @@ void standin_log(const char *fmt, ...)
     va_start(ap, fmt);
     vfprintf(stderr, fmt, ap);
     va_end(ap);
+}
+
+void *standin_real(const char *sym)
+{
+    return dlsym(RTLD_NEXT, sym);
 }
 
 const StandinRow *standin_row(const char *kind)
@@ -165,6 +175,31 @@ int main(void)
             struct pollfd p = { .fd = fds[atoi(arg)], .events = POLLIN };
 
             printf("%d\n", poll(&p, 1, 1000) == 1);
+        } else if (!strncmp(line, "ticks ", 6)) {
+            long end;
+            int ms, left;
+            char byte;
+
+            sscanf(arg, "%d %d", &fd, &ms);
+            fd = fds[fd];
+            for (end = now_ms() + ms; (left = end - now_ms()) > 0;) {
+                struct pollfd p = { .fd = fd, .events = POLLIN };
+
+                if (poll(&p, 1, left) == 1 && recv(fd, &byte, 1, MSG_DONTWAIT) == 1) {
+                    n++;
+                }
+            }
+            printf("%d\n", n);
+        } else if (!strncmp(line, "epoll ", 6)) {
+            struct epoll_event e;
+            struct timespec from, to;
+            int ep = epoll_create1(0);
+
+            clock_gettime(CLOCK_MONOTONIC, &from);
+            epoll_wait(ep, &e, 1, atoi(arg));
+            clock_gettime(CLOCK_MONOTONIC, &to);
+            close(ep);
+            printf("%.2f\n", (to.tv_sec - from.tv_sec) * 1e3 + (to.tv_nsec - from.tv_nsec) / 1e6);
         } else if (!strncmp(line, "close ", 6)) {
             fd = fds[atoi(arg)];
             standin_framelink.close(standin_devs[fd]);

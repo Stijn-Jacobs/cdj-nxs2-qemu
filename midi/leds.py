@@ -40,14 +40,14 @@ The NXS2's own lamps:
   pnl byte 2 bit 0x10
                      TEMPO RESET indicator, slot/setter not yet traced.
                      Toggles on press.
-  pnl byte 5 bits 0x80 | 0x20
+  pnl byte 5 bit 0x80, byte 5 bit 0x20
+                     BROWSE and TAG LIST lamps, lit while their screen is up.
+  pnl bytes 0x16-0x18
                      USB port indicator (separate from the USB source-select
-                     key): steady on while the medium is mounted, dark at
-                     rest. Confirmed against the real unit's own behaviour
-                     (steady while mounted, flashes only while ejecting --
-                     not measured here, no key presses it): sampled every
-                     ~20 ms this bit makes one transition, then holds
-                     rock-steady, matching "steady", not "flashes".
+                     key), as a colour: a dim grey (2, 2, 2) while nothing is
+                     mounted, else brighter in white or the device's colour.
+                     MAIN blinks it itself: while it reads a stick, and while
+                     a track from the stick is loaded.
 
 The frame builder is FUN_0844F808 (most of it was undefined in Ghidra); MAIN
 toggles the bit itself to blink, so mirroring the bit reproduces the NXS2's
@@ -67,8 +67,10 @@ The scheme, per deck (roles bound to controls in the mapping's "leds"):
          is not wired here yet -- its signal has not been measured.
   tempo_reset
          mirrors the NXS2's TEMPO RESET indicator, on TEMPO RESET.
+  browse, tag_list
+         mirror the NXS2's BROWSE and TAG LIST lamps. Not on the DJ-202.
   usb_indicator
-         mirrors the NXS2's USB port indicator (steady while a medium is
+         mirrors the NXS2's USB port indicator (lit while a medium is
          mounted). Not on the DJ-202.
   beat   four LEDs (FX 1, FX 2, FX 3, TAP) show the firmware's beat in the
          bar, exactly as the screen's beat box does (held while paused). In
@@ -110,7 +112,9 @@ LAMPS = {
     "source_pc": (0x03, 0x80),      # dev_rekordbox
     "source_disc": (0x04, 0x80),    # dev_disc
     "tempo_reset": (0x02, 0x10),
-    "usb_indicator": (0x05, 0xA0),
+    "browse": (0x05, 0x80),
+    "tag_list": (0x05, 0x20),
+    "usb_indicator": (0x16, 0xFCFCFC),  # any of the three above the grey
 }
 # source_usb has no LAMPS entry: pressing dev_usb never set a bit anywhere in
 # byte 3/4 (unlike dev_sd/dev_disc/dev_link, each its own bit there), and "USB
@@ -118,7 +122,7 @@ LAMPS = {
 # is an inference, not a measured signal, and this project wires only what
 # the firmware is measured to send. usb_indicator above is a different lamp
 # (the port indicator next to the slot, not the source-select key) and does
-# have a measured bit.
+# have a measured signal.
 ROLE_NAMES = tuple(LAMPS)
 # The face key whose measured lamp (players/<model>/face.json) each role mirrors,
 # on a player that names its face: its lamps are those the face lights.
@@ -164,20 +168,24 @@ def face_lamps(face):
 
 
 def lamp_lit(frame, name, lamps=LAMPS):
-    """True while the panel `frame` lights the named lamp. A negative mask
-    names bits the MCU sets while the lamp is dark (the XDJ-XZ's full-colour
+    """True while the panel `frame` lights the named lamp. A mask wider than a
+    byte goes on into the bytes after it, its low eight bits the first one's (a
+    colour lamp, lit by any of its channels). A negative mask names bits the MCU sets while the lamp is dark (the XDJ-XZ's full-colour
     LEDs flag a dark LED, and their colour bytes stay dim rather than zero). A
     list of (byte, mask) is a lamp lit while all of them hold: one with a dim
     level the player flags in a bit of its own."""
     if isinstance(lamps[name], list):
-        return all(_holds(frame, *test) for test in lamps[name])
-    return _holds(frame, *lamps[name][:2])
+        return all(holds(frame, *test) for test in lamps[name])
+    return holds(frame, *lamps[name][:2])
 
 
-def _holds(frame, byte, mask):
+def holds(frame, byte, mask):
+    """One (byte, mask) test of lamp_lit."""
     if byte >= len(frame):
         return False
-    return not frame[byte] & -mask if mask < 0 else bool(frame[byte] & mask)
+    if mask < 0:
+        return not frame[byte] & -mask
+    return bool(int.from_bytes(frame[byte:byte + (mask.bit_length() + 7) // 8], "little") & mask)
 
 
 def lamp_page(lamps, name):

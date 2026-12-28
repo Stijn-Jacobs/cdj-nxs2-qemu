@@ -328,7 +328,8 @@ second and throttled to 50 Hz:
 | byte 3 bit 0x20 | LINK source lamp | `0x084DC1C0` family |
 | byte 3 bit 0x80 | rekordbox (PC) source lamp | not yet traced |
 | byte 4 bit 0x80 | DISC source lamp | `0x084DC0E8` family |
-| byte 5 bits 0x80 \| 0x20 | USB port indicator (steady while mounted) | `0x084DC0E8`/`0x084DC1C0` family |
+| byte 5 bit 0x80, byte 5 bit 0x20 | BROWSE and TAG LIST lamps | frame builder `0x0844F808` |
+| bytes 0x16-0x18 | USB port indicator, a colour | `0x084DC0E8`/`0x084DC1C0` family |
 
 Each of those four source bits is steady on exactly while its source is
 selected, and off otherwise -- pressing one clears whichever of the other
@@ -339,25 +340,15 @@ inference, not something the firmware was seen to send.
 The operating instructions (Pioneer, CDJ-2000NXS2, "Part names and
 functions" > "Control panel", p.13) describe two more lamps: a USB
 indicator and an SD memory card indicator, each next to its slot (not the
-source-select button), steady while a medium is mounted and flashing only
-while ejecting. No SD hardware is modelled in this emulator, so the SD
-indicator cannot be measured here. For USB, byte 5: pressing dev_usb/
-BROWSE/TAG LIST -- the only three keys that touch the one real, mounted USB
-medium -- moves it every time (9/9 across two sessions), and it never moves
-for dev_sd/dev_disc/dev_link/idle (0/0 across the same sessions). Sampled
-every ~20 ms for 4 s right after each press, it makes exactly one
-transition (within 20-184 ms of the key) and then holds that value with
-zero further change -- steady, not flashing, matching the real unit's own
-behaviour. Wired as `usb_indicator`.
+source-select button). No SD hardware is modelled in this emulator, so the SD
+indicator cannot be measured here.
 
-`0x084DC0E8`/`0x084DC1C0` (decompiled: each copies a 3-byte colour row from
-one of two tables, chosen by whether a device is present, through a
-destination pointer set elsewhere in the frame builder) also drive an RGB
-triple at bytes 0x16-0x18. It does not track a specific key: across several
-sessions it churns continuously once BROWSE or TAG LIST has been opened at
-least once, in every idle window as well as every key press, and stays
-quiet before that -- a screen/navigation state, not tied to any one button,
-and not pinned down further. Not treated as a lamp.
+The USB port indicator is bytes 0x16-0x18, a colour: (2, 2, 2) grey while
+nothing is mounted (no stick, or after USB STOP), brighter once one is. MAIN
+blinks it while it reads a stick and while a track from the stick is loaded.
+Wired as `usb_indicator`, lit while any of the three is above the grey. Byte 5
+bits 0x80 and 0x20 are the BROWSE and TAG LIST lamps (`browse`, `tag_list`),
+lit while their screen is up.
 
 The frame is built by `0x0844F808`. `midi/leds.py` renders it, with roles
 bound in the mapping's `"leds"`:

@@ -268,3 +268,75 @@ def test_a_named_module_and_a_profile_run_override_the_installed_one(lay):
 def test_a_model_without_a_recipe_has_no_mixer_module(lay):
     m = model.load("xdj1000")
     assert dsp_module.mixer_image(lay, m) == "" and dsp_module.mixer_module(lay, m) == ""
+
+
+@pytest.fixture
+def simple_mix(lay, monkeypatch):
+    """A start of the XDJ-AZ that settle() has put on the simple mix, on a PC
+    that can build (`can`), with no player running."""
+    from launcher import chain, mixer_dsp
+    ran, can = [], [True]
+
+    def run(cmd, **kw):
+        ran.append(cmd)
+        return SimpleNamespace(returncode=0 if can[0] else 1)
+
+    def settle(lay, m, env):
+        env["CDJ_MIXER_DSP"] = "1"
+
+    monkeypatch.setattr(host, "free_memory_mb", lambda: 16000)
+    monkeypatch.setattr(start.subprocess, "run", run)
+    monkeypatch.setattr(chain, "pgrep_count", lambda name: 0)
+    monkeypatch.setattr(mixer_dsp, "settle", settle)
+    env = {"CDJ_MIXER_DSP": "0", mixer_dsp.TOLD: "1"}
+    lay.conf = os.path.join(lay.root, "cdj.conf")
+    return lay, model.load("xdjaz"), env, ran, can
+
+
+def test_an_all_in_one_without_its_mixer_module_builds_it_on_yes_and_runs_it(simple_mix, monkeypatch):
+    lay, m, env, ran, _can = simple_mix
+    _ask(monkeypatch, "y")
+    start._offer_mixer_module(lay, m, env, False)
+    assert [c[-3:] for c in ran] == [["dsp_build", "--mixer", "--preflight"], ["run", "dsp_build", "--mixer"]]
+    assert env == {"CDJ_MIXER_DSP": "1"}
+
+
+@pytest.mark.parametrize("answer", ["", "n"])
+def test_the_mixer_module_is_not_built_unless_the_user_says_yes(simple_mix, monkeypatch, answer):
+    lay, m, env, ran, _can = simple_mix
+    _ask(monkeypatch, answer)
+    start._offer_mixer_module(lay, m, env, False)
+    assert len(ran) == 1 and env["CDJ_MIXER_DSP"] == "0"
+
+
+@pytest.mark.parametrize("tty, dry, can_build, told", [(False, False, True, True), (True, True, True, True),
+                                                       (True, False, False, True), (True, False, True, False)])
+def test_no_mixer_module_is_offered_where_nobody_can_answer_or_build(simple_mix, monkeypatch, tty, dry, can_build, told):
+    from launcher import mixer_dsp
+    lay, m, env, ran, can = simple_mix
+    can[0] = can_build
+    if not told:
+        del env[mixer_dsp.TOLD]
+    _ask(monkeypatch, "y", tty)
+    monkeypatch.setattr("builtins.input", lambda prompt="": pytest.fail("asked"))
+    start._offer_mixer_module(lay, m, env, dry)
+    assert not any(c[-1] == "--mixer" for c in ran)
+
+
+def test_never_is_remembered_for_that_player_alone(simple_mix, monkeypatch):
+    from launcher import conf, mixer_dsp
+    lay, m, env, ran, _can = simple_mix
+    conf.save(lay.conf, {"CDJ_MODEL": "xdjaz", "CDJ_APP": "1"})
+    asked = []
+    monkeypatch.setattr(start, "stdin_is_tty", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda prompt="": asked.append(prompt) or "Never")
+    start._offer_mixer_module(lay, m, env, False)
+    assert "[y/N/never]" in asked[0] and dsp_module.build_command(lay, m) in asked[0]
+    assert not any(c[-1] == "--mixer" for c in ran) and env["CDJ_MIXER_DSP"] == "0"
+    start._offer_mixer_module(lay, m, env, False)
+    assert len(asked) == 1
+    values = conf.load(lay.conf)
+    assert values[start.NEVER_ASK_DSP] == "xdjaz" and values["CDJ_APP"] == "1" and values["CDJ_MODEL"] == "xdjaz"
+    start._offer_mixer_module(lay, model.load("opusquad"), {"CDJ_MIXER_DSP": "0", mixer_dsp.TOLD: "1"}, False)
+    assert len(asked) == 2
+    assert conf.load(lay.conf)[start.NEVER_ASK_DSP] == "xdjaz opusquad"

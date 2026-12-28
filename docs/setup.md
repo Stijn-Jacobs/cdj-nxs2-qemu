@@ -186,6 +186,8 @@ skipped when it is already done:
 ./start.sh --service | --no-service   boot into SERVICE MODE or not (CDJ-2000NXS2)
 ./start.sh --net                a network card to the internet (CDJ-3000X, CDJ-3000, CDJ-1500X,
                                 XDJ-AZ, OPUS-QUAD, OMNIS-DUO; not on Windows)
+./start.sh --record <folder>    record the set you play into a new folder (XDJ-RX3; see
+                                Recording a set in using-the-deck.md)
 ./start.sh stop                 stop the running decks from another shell
 ./start.sh --dry-run            show what would be started
 ./build.sh [source|patches|main|display|dsp|vm|linux|m68k|runner]   one build phase at a time

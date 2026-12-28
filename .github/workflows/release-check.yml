@@ -17,8 +17,10 @@
 # (docs/how-it-works.md).
 #
 # It needs a Linux package of the commit: run release.yml on it first (by
-# hand, or by publishing the release), or give its run's id below. A push to
-# main without one is skipped.
+# hand, or by publishing the release), or give its run's id below. A release.yml
+# run that attaches to a release starts this itself, with its own run's id. A
+# push to main without a package is skipped; a tag starts nothing by itself,
+# as its packages are not built yet.
 #
 #   gh workflow run release-check.yml --ref main -f players=xdj700,cdj350
 #
@@ -34,7 +36,6 @@ name: release-check
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       players:

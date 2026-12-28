@@ -208,6 +208,16 @@ def who_mixes(lay, m, mcus, env):
     return line + "; %s runs it" % use
 
 
+def app_wait(m, mcus):
+    """The virtual deck app's options that have it say the mixer is still
+    starting: none unless this start runs the player's own mixer program and
+    its panel layout names the lamp bits that show it runs."""
+    if not any(name == "mixer-dsp" for name, _argv in mcus):
+        return []
+    ready = layout(m.id).get("lamps", {}).get("ready")
+    return ["--mixer-wait", ",".join("%d:%d" % (at, mask) for at, mask in ready)] if ready else []
+
+
 def board_dsps(m, folder, logs, env):
     """For a player whose own board boots its DSPs (MODEL_DSPS): the board's
     QEMU options, a socket on each DSP's boot wire and host port, and

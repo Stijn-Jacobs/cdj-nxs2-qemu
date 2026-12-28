@@ -18,6 +18,7 @@ RULE = (29, 30, 33)
 NAME = (185, 189, 196)
 TEXT = (125, 130, 138)
 WARN = (200, 154, 74)
+ON_WARN = (20, 16, 8)
 
 
 class StatusBar:
@@ -29,11 +30,12 @@ class StatusBar:
         self.shown = None
         self.surf = None
 
-    def show(self, width, ratio, decks, help_text):
+    def show(self, width, ratio, decks, help_text, banner=None):
         """decks: [(name, state, ok)] -- a deck's name, its state in words and
-        whether that state is the normal one; help_text: shown on the right.
+        whether that state is the normal one; help_text: shown on the right; banner: a
+        line the whole window waits on, first and on a filled ground.
         True when the strip was drawn anew (self.surf)."""
-        state = (tuple(decks), help_text, width, ratio)
+        state = (tuple(decks), help_text, width, ratio, banner)
         if state == self.shown:
             return False
         self.shown = state
@@ -45,6 +47,10 @@ class StatusBar:
         font = ART.font(self.TEXT_PT * r)
         mid = h / 2
         x = self.PAD * r
+        if banner:
+            box = [x - 8 * r, 3 * r, x + font.getlength(banner) + 8 * r, h - 3 * r]
+            d.rounded_rectangle(box, radius=4 * r, fill=WARN)
+            x = self._text(d, font, x, mid, banner, ON_WARN) + 28 * r
         for name, words, ok in decks:
             x = self._text(d, font, x, mid, name, NAME) + 10 * r
             x = self._text(d, font, x, mid, words, TEXT if ok else WARN) + 28 * r

@@ -15,6 +15,8 @@ import socket
 import threading
 import time
 
+from relay_link import leds
+
 # MAIN repeats an unchanged frame every second; with none for this long the
 # deck is gone and every lamp goes dark.
 STALE_S = 3.0
@@ -71,9 +73,10 @@ class PanelLink:
         return frame if now - seen <= STALE_S else None
 
     def lit(self, off, mask, page=1):
-        """True while MAIN's latest panel frame sets any bit of `mask` in byte `off`."""
+        """True while MAIN's latest panel frame sets any bit of `mask` in byte `off`
+        and, for a wider mask, those after it."""
         frame = self.latest_frame(time.monotonic(), page)
-        return bool(frame and off < len(frame) and frame[off] & mask)
+        return bool(frame and leds.holds(frame, off, mask))
 
     def _listen(self):
         while not self.closed:

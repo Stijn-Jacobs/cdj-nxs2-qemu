@@ -66,6 +66,11 @@ def test_each_link_reads_its_idle_frame_sealed_over_swapped_words(runner):
         size, crc_at, crc_len = (int(a[k], 0) for k in ("size", "crc", "crc_len"))
         assert len(frame) == size
         assert int.from_bytes(frame[crc_at:crc_at + 2], "little") == crc_x25(swapped_words(frame[:crc_len]))
+    # Before a jog CPU's first answer the player reads its version all the same:
+    # below 0x400 it blinks the deck's DIRECTION for good.
+    for frame, a in zip(frames, args):
+        if "cdj.deck" in a.get("mcu", ""):
+            assert int.from_bytes(frame[0x12:0x14], "little") == 0x408
     # The panel link starts from its idle frame: both tempo sliders centred.
     idle = bytes.fromhex(args[0]["idle"])
     assert frames[0][:len(idle)] == idle

@@ -140,6 +140,10 @@ async function startDeck(root, statusLine, makeLink, deck, faceUrl) {
     hits.appendChild(el);
   }
 
+  // A mask wider than a byte goes on into the bytes after it, the low eight bits first.
+  const holds = (panel, byte, mask) =>
+    mask !== 0 && (Boolean(panel[byte] & mask & 0xff) || holds(panel, byte + 1, mask >>> 8));
+
   const link = makeLink(face);
   let linkState = "", frames = [], dirty = null;
   link.onstatus = (text) => { linkState = text; };
@@ -148,7 +152,7 @@ async function startDeck(root, statusLine, makeLink, deck, faceUrl) {
     for (const k of face.keys) {
       const lamp = k.lamp && face.lamps[k.lamp];
       if (!lamp) continue;
-      const on = Boolean(panel[lamp[0]] & lamp[1]);
+      const on = holds(panel, lamp[0], lamp[1]);
       if (on !== Boolean(lit[k.name])) {
         lit[k.name] = on;
         show(k.name);

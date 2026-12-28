@@ -11,14 +11,14 @@
 # word holds a CRC-16/X-25 over the rest read as byte-swapped words, in its
 # upper half. The player waits for each frame before it sends its own, one
 # frame period apart (10 ms, the jog CPUs 4 ms); an all-zero body is a
-# valid idle frame. unit= is the number the panel channel addresses the MCU by.
+# valid idle frame, except for a jog CPU's version. unit= is the number the panel channel addresses the MCU by.
 # The mixer CPU's transfer is 0x60 bytes each way, of which the player reads
 # the first 0x38 (wire=); its own firmware answers when the launcher runs it.
 subucom          /dev/subucom_spi3.0          framelink  unit=0 size=0x24 crc=0x22 crc_len=0x20 crc_swap32=1 period=10000 idle=frames/eup.hex lamps=xz:0:0x34,0x6b:1,u3+4:4:2,g162+161+160+159+163+164+165+112+158+115+116
 subucom          /dev/subucom_spi3.1          framelink  unit=1 size=0x14 crc=0x12 crc_len=0x10 crc_swap32=1 period=10000
 subucom          /dev/subucom_spi_rdy4.0      framelink  unit=2 size=0x38 crc=0x36 crc_len=0x34 crc_swap32=1 period=10000 wire=0x60 mcu=/dev/virtio-ports/cdj.mixer
-subucom          /dev/subucom_spi_rdy2.0      framelink  unit=3 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1 queue=0x92:0x08+0x44:0x08
-subucom          /dev/subucom_spi_rdy1.0      framelink  unit=4 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2 queue=0x92:0x08+0x44:0x08
+subucom          /dev/subucom_spi_rdy2.0      framelink  unit=3 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 idle=frames/xz-jog.hex mcu=/dev/virtio-ports/cdj.deck1 controls=/dev/virtio-ports/cdj.deckpanel1 queue=0x92:0x08+0x44:0x08
+subucom          /dev/subucom_spi_rdy1.0      framelink  unit=4 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 idle=frames/xz-jog.hex mcu=/dev/virtio-ports/cdj.deck2 controls=/dev/virtio-ports/cdj.deckpanel2 queue=0x92:0x08+0x44:0x08
 # Changes to those frames from the host: lines "<unit> <byte> <bit> <0|1>"
 # on the virtio-serial port the launcher opens.
 panel            /dev/virtio-ports/cdj.panel  panel
@@ -103,8 +103,8 @@ subucom_eup_rx   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x
 subucom_eup_rx3  /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rx3-eup.hex lamps=rx3:0:4,0x13:1,u1:0:0x30,0x0e:2:-2,0x08:2,0x0a:1,u1:0x63:1:-1,g158+159+160+161+162+163+165+112
 subucom_eup_rr   /dev/subucom_spi1.0          framelink  unit=0 size=0x64 crc=0x62 crc_len=0x60 crc_swap32=1 period=10000 idle=frames/rr-eup.hex lamps=rr:0:4,0x12:2:-2,0x0e:2,0x09:3,0x17:1,g120+119+118+117+121+122+123+116+113+114+115
 subucom_sub      /dev/subucom_spi2.0          framelink  unit=1 size=0x68 crc=0x1a crc_len=0x18 crc_swap32=1 period=10000 idle=frames/rx-sub.hex
-subucom_jog      /dev/subucom_spi_rdy3.0      framelink  unit=2 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck1 queue=0x92:0x08+0x44:0x08
-subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 mcu=/dev/virtio-ports/cdj.deck2 queue=0x92:0x08+0x44:0x08
+subucom_jog      /dev/subucom_spi_rdy3.0      framelink  unit=2 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 idle=frames/rx3-jog.hex mcu=/dev/virtio-ports/cdj.deck1 queue=0x92:0x08+0x44:0x08
+subucom_jog      /dev/subucom_spi_rdy4.0      framelink  unit=3 size=0x94 crc=0x16 crc_len=0x14 crc_swap32=1 period=4000 idle=frames/rx3-jog.hex mcu=/dev/virtio-ports/cdj.deck2 queue=0x92:0x08+0x44:0x08
 # The XDJ-RX3's fields (players/xdjrx3/actions.py): e each deck's block of the
 # EUP frame (frame byte off, 0x10 on for the right deck), m the EUP frame's
 # shared bytes, s each deck's block of the SUB frame (4 bytes on for the

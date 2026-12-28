@@ -160,6 +160,7 @@ class RelayLink:
         self.sock = None
         self.lock = threading.Lock()
         self.states = {}
+        self.recording = None       # (seconds, "player" or "emulator", (lamp byte, mask)) of a set being recorded
         self.moved = collections.deque(maxlen=256)   # (tag, datagram) of levels another client set
         self.status = f"panel: waiting for the relay on {host}:{port}"
         self.closed = False
@@ -214,6 +215,7 @@ class RelayLink:
                                    f"unreachable ({e.strerror or e})")
             finally:
                 s, self.sock = self.sock, None
+                self.recording = None
                 if s:
                     try:
                         s.close()
@@ -225,6 +227,11 @@ class RelayLink:
     def _feed(self, line):
         tag, _, rest = line.partition(" ")
         word, _, payload = rest.partition(" ")
+        if word == "rec":
+            fields = payload.split()
+            self.recording = None if fields == ["off"] else (
+                int(fields[0]), fields[1], (int(fields[2]), int(fields[3])))
+            return
         if word == "jog":
             self.state(tag).jog_part(payload)
             return
@@ -263,6 +270,10 @@ class DeckLink:
         self.relay = relay
         self.state = relay.state(tag)
 
+    @property
+    def recording(self):
+        return self.relay.recording
+
     def send(self, tag, datagram):
         return self.relay.send(tag, datagram)
 
@@ -271,9 +282,13 @@ class DeckLink:
         return self.state.pnl if self.state.live else None
 
     def lit(self, off, mask, page=1):
-        """True while MAIN's latest panel frame sets any bit of `mask` in byte `off`."""
+        """True while MAIN's latest panel frame sets any bit of `mask` in byte `off`
+        and, for a wider mask, those after it."""
+        rec = self.relay.recording
+        if rec and rec[1] == "emulator" and rec[2] == (off, mask):
+            return True
         frame = self.latest_frame(time.monotonic(), page)
-        return bool(frame and off < len(frame) and frame[off] & mask)
+        return bool(frame and leds.holds(frame, off, mask))
 
     def trouble(self):
         """Why no lamps come, in a few words, or None."""

@@ -391,7 +391,7 @@ def test_a_linux_player_says_which_saved_answers_it_does_not_take(tmp_path, monk
     monkeypatch.setattr(setup, "gaps", lambda lay, m, env: {})
     monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     started = []
-    monkeypatch.setattr(vm, "start", lambda m, env, dry, bridge=None, app=(), net=False: started.append((m.id, bridge)) or 0)
+    monkeypatch.setattr(vm, "start", lambda m, env, dry, bridge=None, app=(), net=False, record_to="": started.append((m.id, bridge)) or 0)
     assert start.main([]) == 0
     out = capsys.readouterr().out
     for said in ("two decks (CDJ_DECKS=2)", "Pro DJ Link (CDJ_DJLINK=1)", "SERVICE MODE (--service)",

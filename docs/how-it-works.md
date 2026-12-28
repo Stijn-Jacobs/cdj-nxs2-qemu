@@ -169,8 +169,8 @@ key, and the probe can drive it): each job downloads the vendor's update,
 checks it against `MODEL_UPD_SHA256`, sets the player up on the commit's Linux
 package from `release.yml` and a stick of synthetic tracks
 (`scripts/media/make_test_stick.py`), and keeps only `result.json` and
-`result.txt`. It runs on a push to `main`, on a `v*` tag and by hand, and has
-no `pull_request` trigger. The Linux players, whose updates need your own key,
+`result.txt`. It runs on a push to `main`, when `release.yml` has attached the
+packages to a release, and by hand, and has no `pull_request` trigger. The Linux players, whose updates need your own key,
 are only checked locally.
 
 ## The CDJ-2000NXS2 as the worked example

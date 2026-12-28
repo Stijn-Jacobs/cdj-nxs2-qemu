@@ -50,6 +50,7 @@ from screen_view import ScreenWindow  # noqa: E402
 from relay_link import DeckLink, RelayLink  # noqa: E402
 from rfb import RfbClient  # noqa: E402
 from status_bar import StatusBar  # noqa: E402
+from mixer_wait import MixerWait  # noqa: E402
 
 # A new frame is on screen within one tick. On Windows the sleep runs at the
 # system tick (15.6 ms) unless the process asks for 1 ms (fine_timer below).
@@ -190,6 +191,9 @@ class App:
                 self.decks.append(FaceDeckView(self.face, n, tag, link, screen, self._hover, self.toggle_window))
         self.focus = self.decks[0]
         self.status = StatusBar()
+        self.mixer_wait = None
+        if args.mixer_wait:
+            self.mixer_wait = MixerWait(self.relay.state(f"{self.face.tag}mix"), args.mixer_wait)
         self.views = []                 # (view, origin in points), left to right
 
         # The first size: most of the work area, the frame and status included.
@@ -328,6 +332,15 @@ class App:
 
     # -- drawing ------------------------------------------------------------------
 
+    def _recording(self):
+        """The status bar's entry while a set is being recorded."""
+        rec = getattr(self.decks[0].link, "recording", None)
+        if not rec:
+            return []
+        minutes, seconds = divmod(rec[0], 60)
+        by = "with the player's own recording" if rec[1] == "player" else "by the emulator, no stick in USB 2"
+        return [("● REC", "%d:%02d  ·  %s" % (minutes, seconds, by), False)]
+
     def _present(self, status_due=False):
         """Put what changed on screen: the views' changed parts, and the status
         strip when it is due (every STATUS_S) and says something new."""
@@ -348,7 +361,10 @@ class App:
                 flip = True
         if status_due or full:
             w, h = self.window.size
-            new = self.status.show(w, r, [d.health() for d in self.decks], self.hover_text)
+            banner = self.mixer_wait and self.mixer_wait.words(
+                time.monotonic(), any(d.screen.connected for d in self.decks))
+            new = self.status.show(w, r, self._recording() + [d.health() for d in self.decks], self.hover_text,
+                                   banner)
             if (new or full) and self.status.surf is not None:
                 surf.blit(self.status.surf, (0, round((h - StatusBar.H) * r)))
                 flip = True
@@ -640,6 +656,9 @@ def parse_args(argv=None):
                          "a deck (default: fit)")
     ap.add_argument("--stats", type=float, default=0, metavar="S",
                     help="print each deck's frame rate every S seconds")
+    ap.add_argument("--mixer-wait", default="", metavar="AT:MASK,...",
+                    help="say that the mixer is still starting until its lamp "
+                         "frame sets these bits")
     # Draw without showing the window: tests render it and read snapshot().
     ap.add_argument("--hidden", action="store_true", help=argparse.SUPPRESS)
     return ap.parse_args(argv)

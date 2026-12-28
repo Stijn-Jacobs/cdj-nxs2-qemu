@@ -39,7 +39,8 @@ The all-in-one players with a mixer DSP of their own (XDJ-XZ, XDJ-AZ,
 OPUS-QUAD) get a module for that program the same way. The play it is built
 from loads both decks and steps through every effect of the mixer, so it takes
 some minutes longer. Until it is there these players start with a simple mix
-the emulator makes in place of the unit's own, and the start says why.
+the emulator makes in place of the unit's own, and the start says why. In a
+terminal, on a PC that can build it, the start also offers to build it there.
 
 The module is installed with a stamp naming what it was built from: the
 generator version and revision, the DSP core's interface, the firmware and the player.

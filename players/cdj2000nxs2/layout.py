@@ -80,7 +80,7 @@ def _pad(letter, y, color):
 KEYS = [
     # Left column.
     Key("usb_stop", "cdome", "usb_stop", circle=(101, 141, 13)),
-    # The USB port indicator (Operating Instructions p.13 item i): steady
+    # The USB port indicator (Operating Instructions p.13 item i): lit
     # while a medium is mounted. On the real unit it is the lit frame
     # around the port opening itself, not a separate LED -- confirmed
     # against a product photo.
@@ -119,9 +119,9 @@ KEYS = [
     Key("time_mode", "cdome", "time_a_cue", circle=(188, 302, 12)),
     Key("quantize", "dome", "quantize", circle=(188, 357, 12), dot=RED),
     Key("browse", "top", "browse", box=(280, 55, 368, 74), label="BROWSE",
-        keycap="B"),
+        keycap="B", lamp="browse"),
     Key("tag_list", "top", "taglist", box=(388, 55, 476, 74), label="TAG LIST",
-        keycap="T"),
+        keycap="T", lamp="tag_list"),
     Key("info", "top", "information", box=(497, 55, 584, 74), label="INFO",
         keycap="I"),
     Key("menu", "top", "menu_utility", box=(604, 55, 692, 74), label="MENU",
