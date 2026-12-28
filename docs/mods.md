@@ -114,12 +114,17 @@ what the deck boots into, not how it behaves once it is up.
 
 ## Two ways to put a mod on a real player
 
+Both ways are also on the [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/),
+with nothing to install: it reads your update file in the browser and sends it
+nowhere. Its memory way needs Chrome or Edge on a computer. The commands below
+do the same from a terminal.
+
 `modtools/install_mod.py` puts a mod on a player and lets you pick how:
 
 | | what it does | how to undo it |
 |---|---|---|
 | **memory** | writes the mod into the running player over a USB cable | switch the player off |
-| **update** | writes the mod into a firmware update (`.UPD`) that you flash | flash the official update |
+| **update** | writes the mod into a firmware update (`.UPD`) that you flash | flash the official update, [which a player on the same version skips](#what-the-players-updater-does-with-the-file) |
 
 Memory is the default for a mod that can go in that way; nothing is flashed,
 so try a mod like this first. You do it again after every power-on. Update is
@@ -187,6 +192,10 @@ XDJ-700's memory with them. Both were read, no code was taken over.
 
 ## Patching a real firmware update
 
+In the browser: the [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/)
+writes the same bytes as the command in this section, for the players in its
+list. The XDJ-RX3 is patched [with the command](#linux-player) only.
+
 `three_band`, `phrase`, `phrase_grid`, `bpm_decimals`, `osc`, `usb_midi`, `ableton_link`, `tcnet`,
 `gate_cue`, `smart_cue`, `beat_jump_long` and `track_filter` are firmware code patches, not emulator knobs: the launcher applies the display ones to a copy of
 the display image at boot (`modtools/patch_gui.py`) and the MAIN ones to a copy of
@@ -221,17 +230,63 @@ what is available (`--model xdj700 --list` for another player) and which firmwar
 mismatched version is refused unless you pass `--force-version`.
 
 **Combining mods.** Name as many as you like in one command, e.g.
-`python modtools/patch_update.py C2KNXS2.UPD out.UPD three_band osc ableton_link`.
+`python modtools/patch_update.py C2KNXS2.UPD mod/C2KNXS2.UPD three_band osc ableton_link`.
 Each name brings every patch its `mod.conf` switches on. All routines
 of one image are placed in a single pass into one free area, so they cannot
 overlap, and mods that hook the same spot in the firmware share it: the spot
 is replaced once by a stub that runs the original code and then each mod in
 turn. The launcher combines the mods you switched on the same way.
 
-**This is untested on real hardware.** Nobody has flashed a patched update
-into an actual player. Flashing a modified firmware update is entirely at your own
-risk. Keep the original file, and expect that a mistake here could mean a
-trip through service mode's recovery path, or worse.
+**This is untested on real hardware.** No patched file has been tried on a real
+player. A wrong flash can leave a player dead. If you put this file on your
+player, you do so at your own risk. Keep the original file, and expect that a
+mistake here could mean a trip through service mode's recovery path, or worse.
+
+### What the player's updater does with the file
+
+What each updater does with the file was read in its firmware code; none of it has been tried on a
+player. `patch_update.py` prints the lines for your player and the patch page shows them.
+
+- The update mode of the CDJ-2000NXS2 writes a part of the file only when its
+  version is newer than the one the player runs, and the drive part when it
+  differs. A player that already runs this version skips the file: nothing is
+  harmed, and the mod is not put in. The same goes for putting the maker's
+  file back over a patched one.
+- The CDJ-2000NXS2 starts its update with MEDIA SELECT/USB and RELOOP held at
+  power-on.
+- The CDJ-2000NXS2 service manual's recovery start, USB STOP held alone at
+  power-on, writes every part whatever its version. This is read in the manual
+  and in the firmware code, and not tried by us.
+- On the stick the file must have the name the CDJ-2000NXS2 looks for,
+  C2KNXS2.UPD.
+
+- The update mode of the XDJ-700 writes a part of the file only when its
+  version is newer than the one the player runs, and the drive part when it
+  differs. A player that already runs this version skips the file: nothing is
+  harmed, and the mod is not put in. The same goes for putting the maker's
+  file back over a patched one.
+- The firmware code of the XDJ-700 also has a way that writes whatever the
+  version. Which keys start it on this player has not been read.
+- On the stick the file must have the name the XDJ-700 looks for, XDJ700.UPD.
+
+- The update mode of the CDJ-2000NXS writes a part of the file only when its
+  version is newer than the one the player runs, and the drive part when it
+  differs. A player that already runs this version skips the file: nothing is
+  harmed, and the mod is not put in. The same goes for putting the maker's
+  file back over a patched one.
+- The firmware code of the CDJ-2000NXS also has a way that writes whatever the
+  version. Which keys start it on this player has not been read.
+- On the stick the file must have the name the CDJ-2000NXS looks for,
+  C2KNXS.UPD.
+
+- The service-mode update of the CDJ-850 skips a file whose version is the one
+  the player runs: nothing is harmed, and nothing is written. So give the
+  patched file another version than the running one; the maker's file then has
+  a different version again and can go back in over it.
+- The CDJ-850 starts its update with USB SELECT and RELOOP held at power-on.
+- On the stick the file must have the name the CDJ-850 looks for,
+  C850MAIN.UPD.
+
 
 **Checking an update someone else modded.** One command checks any `.UPD`
 before you flash it, ours or not:
@@ -372,8 +427,43 @@ launcher's output, and the player starts without it. The stand-in in turn
 writes a site only while the running player holds those two words there, and
 otherwise logs `standin <row>: not the code the mod was made for ..., left
 alone` to the player's console log (`logs/<model>.log`).
-`patch_update.py --model <id>` refuses a Linux player: nothing is written
-into its update.
+
+The XDJ-RX3 is the one Linux player `patch_update.py` can write an update for.
+The update is encrypted, so it needs the key of your own player, the file setup
+takes:
+
+```sh
+python modtools/patch_update.py --model xdjrx3 --key <key file> XDJRX3.UPD mod/XDJRX3.UPD sync_fix
+```
+
+`sync_fix` adds a check that is missing from the player's SYNC code, without
+which it can stop at the first PLAY with two decks loaded. The emulator always
+applies it; an update only gets it when you name it. The program is changed
+where it is in the update (`modtools/patch_linux.py`): no other file of the
+update changes, and before anything is written the result is opened again with
+the key and compared with the original. An update of another version, or one
+somebody else changed, is refused, and so is a mod that is not a change of the
+program itself, such as `set_recorder`.
+
+Before it writes anything, the player tests an update file for its model name
+and a CRC-32 over the whole file, and no signature. That test, run from the
+maker's update on a computer, accepts a patched file and refuses a damaged one.
+The updater was only read: it shows the version without comparing it, so the
+same version is written again, and it reads the player's program back from the
+flash and compares it with the file. None of this was tried on a player.
+
+The updates of the CDJ-3000, CDJ-3000X, CDJ-1500X and OMNIS-DUO are signed by
+their maker, and the players of the XDJ-AZ and OPUS-QUAD are built into the
+kernel: none is made for those.
+
+What a failed update does to an XDJ-RX3 was read in its code and never tried:
+its update mode is in the kernel, which is not changed, and a failed update
+leaves the old kernel in use, so the player can still be given the maker's
+update, but it does not start normally until then. Like every patched update
+this one is [untested on real hardware](#patching-a-real-firmware-update).
+
+To start the emulator from it, install it with setup's `--any-firmware`: setup
+knows the maker's update by its checksum.
 
 ### Something to run beside the player
 
@@ -381,6 +471,8 @@ A mod can also run something on the host while the player runs. Its `mod.conf` n
 a file of its folder in `MOD_BESIDE`, and can give `start.sh` an option that switches the
 mod on for one start (`MOD_OPTION`, `MOD_OPTION_HELP`). What that file has to have is at
 the top of [`launcher/beside.py`](../launcher/beside.py); `set_recorder` is the example.
+A mod with a choice besides on and off lists it in the JSON file `MOD_SETTINGS`
+names; setup asks it when the mod is switched on.
 
 ### What a mod author needs per player
 
@@ -476,8 +568,8 @@ the deck needing service mode's recovery. Two kinds of check come first.
 python3 modtools/assemble.py main                  # .s -> .bin (gui for a display routine, dsp for a DSP one)
 python3 modtools/assemble.py --check main gui      # every .bin is its .s assembled (also a CI job, with dsp)
 python3 -m pytest tests/mods tests/launcher/test_launcher_mods.py tests/web
-python3 modtools/patch_update.py C2KNXS2.UPD out.UPD <your_mod>
-python3 modtools/validate.py out.UPD
+python3 modtools/patch_update.py C2KNXS2.UPD mod/C2KNXS2.UPD <your_mod>
+python3 modtools/validate.py mod/C2KNXS2.UPD
 ```
 
 `patch_update.py` runs the validator on what it is about to write and writes

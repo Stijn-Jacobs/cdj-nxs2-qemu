@@ -66,7 +66,8 @@ class Log:
         with open(os.path.join(self.folder, "set.jsonl"), "w", encoding="utf-8") as f:
             f.writelines(json.dumps(r) + "\n" for r in sorted(self.rows, key=lambda r: r["t"]))
         out = os.path.join(self.folder, "set.flp")
-        notes = set2flp.Export(self.folder, out, kw.get("full_paths", False), kw.get("follow_tempo", False)).run()
+        notes = set2flp.Export(self.folder, out, kw.get("full_paths", False), kw.get("follow_tempo", False),
+                               kw.get("effects", "recorded")).run()
         return Project(out, notes)
 
 
@@ -74,7 +75,7 @@ class Project:
     def __init__(self, path, notes):
         (_, count, self.ppq), events = flp.read(path)
         self.notes, self.channels, self.clips, self.values, targets = notes, [], [], {}, {}
-        self.tracks = []
+        self.tracks, self.markers, self.routes = [], [], []
         channel = None
         for eid, data in events:
             if eid == 156:
@@ -96,6 +97,10 @@ class Project:
                 self.tracks.append({"muted": not data[12], "grouped": bool(data[46])})
             elif eid == 239:
                 self.tracks[-1]["name"] = data.decode("utf-16le").rstrip("\0")
+            elif eid == 205:
+                self.markers.append(data.decode("utf-16le").rstrip("\0"))
+            elif eid == 235:
+                self.routes.append(data.find(1))
             elif eid == 225:
                 for i in range(0, len(data), 12):
                     _, param, _, slot, value = struct.unpack_from("<IBBHi", data, i)
@@ -482,3 +487,69 @@ def test_a_set_that_goes_faster_once(tmp_path, follow):
     assert levels(v for _, v in lane) == (pytest.approx([flp.tempo_of(b) for b in (205, 210)], abs=1e-4) if follow else [])
     # Following, the track that plays on over the change is there at both tempos.
     assert len({c["channel"] for i in range(6) for c in project.on("t%d" % i)}) == (7 if follow else 6)
+
+
+def with_effects(tmp_path):
+    """Two decks at 120 from 0 to 60 s; an effect on deck 1 at 10 to 14 s, and one on the master at 12 to 20 s."""
+    log = Log(tmp_path)
+    for deck in (1, 2):
+        log.load(deck, "t%d.wav" % deck, 120, 60)
+        log.play(deck, 0, 60, 0.0, 1.0)
+    wav(os.path.join(log.folder, "deck1-1.wav"), 9)
+    log.add(20, 1, "audio", {"file": "deck1-1.wav", "role": "effects", "start": 10.0, "begin": 10.0, "end": 14.0,
+                             "names": ["FILTER"]})
+    log.add(26, 0, "audio", {"file": "master.wav", "role": "effects", "start": 0, "begin": 12.0, "end": 20.0,
+                             "names": ["ECHO"]})
+    wav(os.path.join(log.folder, "master.wav"), 60)
+    log.add(5, 1, "jump", {"from": 5.0, "to": 5.0, "why": "hotcue", "number": 3})
+    return log
+
+
+def test_an_effect_is_the_recorded_deck_in_place_of_the_track(tmp_path):
+    log = with_effects(tmp_path)
+    project = log.export()
+    at = lambda name: sorted((c["beat"] / 2, (c["beat"] + c["beats"]) / 2) for c in project.on(name))
+    insert = lambda name: project.channels[project.on(name)[0]["channel"]][22][0]
+    assert at("Deck 1 effects") == [(10, 12)]       # after that the master's has deck 1 in it
+    assert at("Effects on MASTER") == [(12, 20)]
+    assert at("Deck 2 without effects") == [(12, 20)]
+    assert at("t2") == [(0, 12), (20, 60)]
+    assert at("Deck 1 without effects")[0][0] == 10 and at("Deck 1 without effects")[-1][1] == 20
+    assert not [c for c in at("t1") if c[0] < 20 and c[1] > 10]
+    muted = {t["name"]: t["muted"] for t in project.tracks if "name" in t}
+    assert muted["Deck 1 without effects"] and not muted["Deck 1 effects"]
+    # Past the deck's own controls, but not past MASTER; the master's past everything.
+    assert (insert("Deck 1 effects"), project.routes[14], insert("Effects on MASTER")) == (14, 13, 0)
+    piece, = project.on("Effects on MASTER")
+    assert piece["start"] == pytest.approx(12000, abs=1)
+    assert "Deck 1 hot cue 3" in project.markers
+    assert "deck 1, as recorded: FILTER" in project.notes
+
+
+def test_a_project_can_leave_the_effects_out(tmp_path):
+    log = with_effects(tmp_path)
+    project = log.export(effects="none")
+    assert not [t for t in project.tracks if "effects" in t.get("name", "").lower()]
+    assert sum(c["beats"] for c in project.on("t2")) == 120
+
+
+def test_an_effect_on_a_master_without_its_volume_goes_through_it(tmp_path):
+    log = with_effects(tmp_path)
+    for row in log.rows:
+        if row["event"] == "audio" and not row["deck"]:
+            row["value"]["before_master"] = True
+    project = log.export()
+    piece, = project.on("Effects on MASTER")
+    assert project.channels[piece["channel"]][22][0] == 14
+
+
+def test_a_recorded_piece_is_never_early_and_leaves_no_gap(tmp_path):
+    log = with_effects(tmp_path)
+    for row in log.rows:
+        if row["event"] == "audio" and row["deck"]:
+            row["value"].update(start=10.0031, begin=10.0031)     # between two ticks, nearer to the first
+    project = log.export()
+    piece, = project.on("Deck 1 effects")
+    assert piece["beat"] / 2 >= 10.003
+    assert piece["start"] / 1000 == pytest.approx(piece["beat"] / 2 - 10.0031, abs=0.0001)
+    assert piece["beat"] in [pytest.approx(c["beat"] + c["beats"]) for c in project.on("t1")]

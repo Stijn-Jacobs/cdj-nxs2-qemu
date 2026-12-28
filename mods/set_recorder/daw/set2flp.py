@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Write a recorded set as an FL Studio project.
 
-    python daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--full-paths]
+    python daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--effects recorded|none] [--full-paths]
 
 The set folder holds set.jsonl and the sound it names: the tracks, the
 recorded master and, from a player that gives them, the unmixed decks. The
 project goes beside them and names them from there, so the folder can be moved.
 """
 import argparse
+import math
 import os
 import sys
 
@@ -22,16 +23,17 @@ import setlog  # noqa: E402
 COLORS = {1: 0xE08F5A, 2: 0xF0A040, 3: 0x70C060, 4: 0xC080C0, 0: 0x909090}     # 0xBBGGRR
 TEMPO_COLOR = 0x3060C0
 # Each deck's chain of inserts into the master: trim and EQ, fader, crossfader, then one bus
-# for MASTER, which the recorded sound goes past.
-FADER_INSERT, XFADER_INSERT, BUS_INSERT = 4, 8, 13
+# for MASTER, which the recorded sound goes past. The recorded effects have been through a deck's
+# fader and crossfader, not through MASTER.
+FADER_INSERT, XFADER_INSERT, BUS_INSERT, EFFECTS_INSERT = 4, 8, 13, 14
 NAMES = {"trim": "trim", "fader": "fader", "xfader_gain": "crossfader", "eq_low": "EQ low",
          "eq_mid": "EQ mid", "eq_high": "EQ high", "master": "Master"}
 DRIFT_S = 0.004         # a clip shares a channel if it ends this close to where its own speed would
 
 
 class Export(setlog.Arranged):
-    def __init__(self, folder, out, full_paths=False, follow_tempo=False):
-        super().__init__(folder, follow_tempo)
+    def __init__(self, folder, out, full_paths=False, follow_tempo=False, effects="recorded"):
+        super().__init__(folder, follow_tempo, effects)
         self.full_paths, self.out = full_paths, os.path.abspath(out)
         self.end_tick = self.tick(self.tempo.beat(self.end))
         # A deck's EQ knob is one band of the same kind on each of two inserts (trim + EQ, fader),
@@ -44,6 +46,10 @@ class Export(setlog.Arranged):
     @staticmethod
     def tick(beat):
         return round(beat * flp.PPQ)
+
+    def edge(self, beat):
+        """Clips start on whole ticks."""
+        return math.ceil(beat * flp.PPQ - 0.001) / flp.PPQ
 
     def path(self, name):
         """How the project names a file of the set folder."""
@@ -63,9 +69,10 @@ class Export(setlog.Arranged):
         for deck in sorted({load.deck for load in self.set.loads}):
             self.add_deck(deck, offset)
         self.add_master(offset)
+        self.add_effects(offset)
         self.add_exact()
-        for i, t in enumerate(self.set.marks):
-            self.project.marker(self.tick(self.tempo.beat(max(0.0, t))), "Mark %d" % (i + 1))
+        for t, name in self.markers():
+            self.project.marker(self.tick(self.tempo.beat(max(0.0, t))), name)
         self.notes += self.left_out()
         self.project.save(self.out)
         return self.notes
@@ -110,6 +117,11 @@ class Export(setlog.Arranged):
         cross = project.insert(XFADER_INSERT + deck, "Deck %d crossfader" % deck, COLORS[deck], to=BUS_INSERT)
         for load in sorted((l for l in self.set.loads if l.deck == deck), key=lambda l: l.runs[0][1][0][0]):
             self.add_track(load, deck)
+        dry = [clip for clip in self.dry if clip.load.deck == deck]
+        if dry:
+            track = project.track("Deck %d without effects" % deck, COLORS[deck], muted=True, grouped=True)
+            for load in dict.fromkeys(clip.load for clip in dry):
+                self.add_clips(load, deck, track, dry)
         for insert, event in ((first, "trim"), (fader, "fader"), (cross, "xfader_gain")):
             number = {"trim": deck, "fader": FADER_INSERT + deck, "xfader_gain": XFADER_INSERT + deck}[event]
             scale = offset if event == "trim" else 1.0
@@ -130,16 +142,17 @@ class Export(setlog.Arranged):
                 self.notes.append("deck %d %s is cut deeper than the project goes" % (deck, NAMES[event]))
 
     def add_track(self, load, deck):
-        project = self.project
-        track = project.track(load.title, COLORS[deck], grouped=True)
+        self.add_clips(load, deck, self.project.track(load.title, COLORS[deck], grouped=True), self.clips)
+
+    def add_clips(self, load, deck, track, clips):
         seconds, lead = self.file_times(load)
-        for clip in (c for c in self.clips if c.load is load):
+        for clip in (c for c in clips if c.load is load):
             speed = clip.speed
             if speed not in self.channels:
                 # The whole file in beats of the project, at this speed.
                 units = 0 if speed.own else round(seconds / speed.per_beat * 192)
                 mode = flp.STRETCH if speed.keylock else flp.RESAMPLE
-                self.channels[speed] = project.sample(load.title, self.path(load.file), COLORS[deck], units, mode, deck)
+                self.channels[speed] = self.project.sample(load.title, self.path(load.file), COLORS[deck], units, mode, deck)
             self.add_clip(self.channels[speed], track, clip.beat0, clip.beat1, clip.s0 + lead, speed.per_beat)
 
     def file_times(self, load):
@@ -166,6 +179,21 @@ class Export(setlog.Arranged):
                                  flp.volume_target, grouped=False)
         bus.volume = round(value * flp.VOLUME_MAX)
 
+    def add_effects(self, offset):
+        """What an effect worked on, as it was heard, in the place of the clips there."""
+        if any(piece["deck"] or piece.get("before_master") for piece in self.set.effects):
+            self.project.insert(EFFECTS_INSERT, "effects, as recorded", COLORS[0],
+                                to=BUS_INSERT).volume = round(flp.volume_of(1 / offset) * flp.VOLUME_MAX)
+        channels = {}
+        for deck in sorted({piece["deck"] for piece in self.set.effects}):
+            track = self.project.track("Deck %d effects" % deck if deck else "Effects on MASTER", COLORS[deck])
+            for piece in (p for p in self.set.effects if p["deck"] == deck):
+                name = " + ".join(piece.get("names") or ["effect"]) + " (recorded)"
+                cuts = [t for t, _ in self.tempo.steps if piece["begin"] < t < piece["end"]]
+                self.add_sound(name, piece, track, [piece["begin"], piece["end"]] + cuts,
+                               channels.setdefault(piece["file"], {}), COLORS[deck],
+                               EFFECTS_INSERT if deck or piece.get("before_master") else 0)
+
     def add_exact(self):
         """The recorded sound as it was, muted: the master cut at the transitions, on bar lines.
 
@@ -184,18 +212,22 @@ class Export(setlog.Arranged):
             first_t = max(0.0, start)
             cuts = [t for t in self.transitions() if first_t + 0.5 < t < end - 0.5] if master else []
             cuts += [t for t, _ in self.tempo.steps if first_t < t < end]
-            times = sorted({round(t, 4) for t in [first_t, end] + cuts})
-            channels = {}       # units: channel
-            for a, b in zip(times, times[1:]):
-                b0, b1 = self.tempo.beat(a), self.tempo.beat(b)
-                per_beat = (b - a) / (b1 - b0)
-                units = round(seconds / per_beat * 192)
-                units = next((u for u in channels if u and abs(u / units - 1) * (b - a) < DRIFT_S), units)
-                if abs(per_beat * self.tempo.steps[0][1] / 60 - 1) < 1e-6:
-                    units = 0       # the opening tempo: unstretched, sample for sample
-                if units not in channels:
-                    channels[units] = self.project.sample(name, self.path(audio["file"]), COLORS[0], units)
-                self.add_clip(channels[units], track, b0, b1, a - start, per_beat)
+            self.add_sound(name, audio, track, [first_t, end] + cuts, {}, COLORS[0], 0)
+
+    def add_sound(self, name, audio, track, times, channels, color, insert):
+        """Recorded sound at its own speed, cut at `times`. `channels` are the file's so far, by their units."""
+        seconds = setlog.wav_seconds(os.path.join(self.folder, audio["file"]))
+        times = sorted({round(t, 4) for t in times})
+        for a, b in zip(times, times[1:]):
+            b0, b1 = self.tempo.beat(a), self.tempo.beat(b)
+            per_beat = (b - a) / (b1 - b0)
+            units = round(seconds / per_beat * 192)
+            units = next((u for u in channels if u and abs(u / units - 1) * (b - a) < DRIFT_S), units)
+            if abs(per_beat * self.tempo.steps[0][1] / 60 - 1) < 1e-6:
+                units = 0       # the opening tempo: unstretched, sample for sample
+            if units not in channels:
+                channels[units] = self.project.sample(name, self.path(audio["file"]), color, units, insert=insert)
+            self.add_clip(channels[units], track, b0, b1, a - audio.get("start", 0.0), per_beat)
 
 
 def main(argv=None):
@@ -204,12 +236,14 @@ def main(argv=None):
     parser.add_argument("out", nargs="?", help="the project to write (default: <folder>/<folder name>.flp)")
     parser.add_argument("--follow-tempo", action="store_true",
                         help="move the project's tempo with the DJ's (default: the one tempo held longest)")
+    parser.add_argument("--effects", choices=setlog.EFFECTS, default="recorded",
+                        help="what an effect worked on: as it was recorded (default), or the track without it")
     parser.add_argument("--full-paths", action="store_true", help="name the sound files by their full path")
     args = parser.parse_args(argv)
     folder = os.path.abspath(args.folder)
     out = args.out or os.path.join(folder, os.path.basename(folder) + ".flp")
     try:
-        notes = Export(folder, out, args.full_paths, args.follow_tempo).run()
+        notes = Export(folder, out, args.full_paths, args.follow_tempo, args.effects).run()
     except (OSError, ValueError, KeyError) as e:
         sys.exit("set2flp: %s" % e)
     for note in notes:

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Write a recorded set as a DAWproject, the open exchange format of several DAWs.
 
-    python daw/set2dawproject.py <set folder> [out.dawproject] [--follow-tempo] [--embed | --full-paths]
+    python daw/set2dawproject.py <set folder> [out.dawproject] [--follow-tempo] [--effects recorded|none] [--embed | --full-paths]
 
 The set folder holds set.jsonl and the sound it names. The project goes beside
 them and names them from there; --embed puts the sound into the project file.
@@ -20,6 +20,7 @@ import setlog  # noqa: E402
 
 COLORS = {1: "#5a8fe0", 2: "#40a0f0", 3: "#60c070", 4: "#c080c0", 0: "#909090"}
 DAW = setlog.daw("dawproject")
+RECORDED_HZ = 44100     # what a player records in
 MAX_GAIN = DAW["max_gain"]          # the top of a channel's volume
 EQ_TOP_DB = DAW["eq_range_db"]
 
@@ -29,8 +30,8 @@ def number(value):
 
 
 class Export(setlog.Arranged):
-    def __init__(self, folder, out, embed=False, full_paths=False, follow_tempo=False):
-        super().__init__(folder, follow_tempo)
+    def __init__(self, folder, out, embed=False, full_paths=False, follow_tempo=False, effects="recorded"):
+        super().__init__(folder, follow_tempo, effects)
         self.out, self.embed, self.full_paths = os.path.abspath(out), embed, full_paths
         self.notes, self.embedded, self.ids = [], {}, 0
         self.eq = setlog.Eq(self.set.mixer, "dawproject", DAW["eq_default"])     # one band for each EQ knob
@@ -95,12 +96,13 @@ class Export(setlog.Arranged):
             parent = mix["element"]
         for deck in sorted({load.deck for load in self.set.loads}):
             self.add_deck(deck, mix, parent, over)
+        self.add_effects(mix, parent, over)
         self.add_exact()
         self.structure.append(self.master["element"])
-        if self.set.marks:
+        if self.markers():
             markers = ET.SubElement(self.arrangement, "Markers", id=self.id())
-            for i, t in enumerate(self.set.marks):
-                ET.SubElement(markers, "Marker", time=number(self.tempo.beat(max(0.0, t))), name="Mark %d" % (i + 1))
+            for t, name in self.markers():
+                ET.SubElement(markers, "Marker", time=number(self.tempo.beat(max(0.0, t))), name=name)
         # The format has the tempo after the lanes and the markers.
         self.arrangement.remove(self.tempo_points)
         self.arrangement.append(self.tempo_points)
@@ -136,6 +138,10 @@ class Export(setlog.Arranged):
             self.notes.append("%s goes past the top of a channel: the loudest parts are lower" % name)
         return group
 
+    def edge(self, beat):
+        """In the middle of a frame of the recording: at its beginning a rounded time could give a DAW the frame twice."""
+        return self.tempo.beat(self.tempo.time(beat) + 0.5 / RECORDED_HZ)
+
     def add_deck(self, deck, mix, parent, over):
         """Its clips on one track, with TRIM and the EQ; the fader and the crossfader are groups round it."""
         controls = {event: self.set.controls.get((deck, event)) for event in setlog.BEAT_GAINS + setlog.EQ}
@@ -155,6 +161,15 @@ class Export(setlog.Arranged):
         clips = ET.SubElement(self.lane(track), "Clips", id=self.id())
         for clip in sorted((c for c in self.clips if c.load.deck == deck), key=lambda c: c.beat0):
             self.add_piece(clips, clip)
+        dry = [clip for clip in self.dry if clip.load.deck == deck]
+        if dry:
+            # The format cannot mute one clip.
+            other = self.new_track("Deck %d without effects" % deck, "audio", "regular", mix, deck, muted=True,
+                                   volume=trim[0][1] / over)
+            parent.append(other["element"])
+            clips = ET.SubElement(self.lane(other), "Clips", id=self.id())
+            for clip in sorted(dry, key=lambda c: c.beat0):
+                self.add_piece(clips, clip)
         self.add_volume(track, trim, 1 / over)
         for i, parameter in enumerate(track["bands"]):
             self.add_control(track, parameter, moved[i], lambda db: gain(i, db), "decibel", 0.1)
@@ -204,6 +219,35 @@ class Export(setlog.Arranged):
         path = full if self.full_paths else os.path.relpath(full, os.path.dirname(self.out))
         ET.SubElement(audio, "File", path=path.replace("\\", "/"), external="true")
 
+    def add_effects(self, mix, parent, over):
+        """What an effect worked on, as it was heard: past the deck's own controls, and past
+        MASTER when it worked on that."""
+        for deck in sorted({piece["deck"] for piece in self.set.effects}):
+            if deck:
+                track = self.new_track("Deck %d effects" % deck, "audio", "regular", mix, deck, volume=1 / over)
+                parent.append(track["element"])
+            else:
+                before = any(piece.get("before_master") for piece in self.set.effects if not piece["deck"])
+                track = self.new_track("Effects on MASTER", "audio", "regular", mix if before else self.master,
+                                       volume=1 / over if before else 1.0)
+                (parent if before else self.structure).append(track["element"])
+            clips = ET.SubElement(self.lane(track), "Clips", id=self.id())
+            for piece in (p for p in self.set.effects if p["deck"] == deck):
+                seconds, rate, channels = lengths.read(os.path.join(self.folder, piece["file"]))
+                self.add_sound(clips, " + ".join(piece.get("names") or ["effect"]) + " (recorded)", piece["start"],
+                               piece["begin"], piece["end"], (piece["file"], seconds, rate, channels))
+
+    def add_sound(self, clips, name, start, first, last, sound):
+        """Recorded sound at its own speed from `first` to `last`; its file begins at `start`."""
+        if len(self.tempo.steps) == 1:
+            self.add_clip(clips, name, self.tempo.beat(first), self.tempo.beat(last), first - start, sound)
+            return
+        end = start + sound[1]
+        times = [start] + [t for t, _ in self.tempo.steps if max(start, 0) < t < end] + [end]
+        zero = self.tempo.beat(start)
+        self.add_clip(clips, name, self.tempo.beat(first), self.tempo.beat(last), self.tempo.beat(first) - zero, sound,
+                      [(self.tempo.beat(t) - zero, t - start) for t in times])
+
     def add_exact(self):
         """The recorded sound as it was, muted: one clip each, tied to the beats where the tempo changes."""
         for audio in sorted(self.set.audio, key=lambda a: a["deck"]):
@@ -216,15 +260,7 @@ class Export(setlog.Arranged):
             self.structure.append(track["element"])
             clips = ET.SubElement(self.lane(track), "Clips", id=self.id())
             start = audio.get("start", 0.0)
-            times = [start] + [t for t, _ in self.tempo.steps if max(start, 0) < t < start + seconds] + [start + seconds]
-            zero = self.tempo.beat(start)
-            begin, end = self.tempo.beat(max(0.0, start)), self.tempo.beat(times[-1])
-            sound = (audio["file"], seconds, rate, channels)
-            if len(self.tempo.steps) == 1:
-                self.add_clip(clips, name, begin, end, max(0.0, -start), sound)
-            else:
-                self.add_clip(clips, name, begin, end, begin - zero, sound,
-                              [(self.tempo.beat(t) - zero, t - start) for t in times])
+            self.add_sound(clips, name, start, max(0.0, start), start + seconds, (audio["file"], seconds, rate, channels))
 
     def save(self):
         about = ET.Element("MetaData")
@@ -249,6 +285,8 @@ def main(argv=None):
     parser.add_argument("out", nargs="?", help="the project to write (default: <folder>/<folder name>.dawproject)")
     parser.add_argument("--follow-tempo", action="store_true",
                         help="move the project's tempo with the DJ's (default: the one tempo held longest)")
+    parser.add_argument("--effects", choices=setlog.EFFECTS, default="recorded",
+                        help="what an effect worked on: as it was recorded (default), or the track without it")
     how = parser.add_mutually_exclusive_group()
     how.add_argument("--embed", action="store_true", help="put the sound files into the project file")
     how.add_argument("--full-paths", action="store_true", help="name the sound files by their full path")
@@ -256,7 +294,7 @@ def main(argv=None):
     folder = os.path.abspath(args.folder)
     out = args.out or os.path.join(folder, os.path.basename(folder) + ".dawproject")
     try:
-        notes = Export(folder, out, args.embed, args.full_paths, args.follow_tempo).run()
+        notes = Export(folder, out, args.embed, args.full_paths, args.follow_tempo, args.effects).run()
     except (OSError, ValueError, KeyError) as e:
         sys.exit("set2dawproject: %s" % e)
     for note in notes:

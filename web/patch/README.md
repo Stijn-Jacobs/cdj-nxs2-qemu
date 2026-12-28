@@ -31,7 +31,8 @@ Only what a visitor can put into a player is listed. Left out are a mod the
 checks cannot show safe, a mod whose `mod.conf` gives a reason in
 `MOD_WITHHELD`, mods with no firmware patch (settings of the emulator, and
 `set_recorder`, which works beside the player) and
-the players that run Linux, whose update is encrypted.
+the players that run Linux; the page says for each why, in the words
+`patch_update.py` refuses it with.
 
 ## Where the list comes from
 
@@ -56,6 +57,52 @@ switching the player off takes them out. The port's shell is a HID device, so
 the page reaches it with WebHID, which Chrome and Edge have on a computer;
 WebUSB leaves the HID class to the system. In another browser the page shows
 the command line instead. Neither way has been tried on a real player.
+
+## The player's updater
+
+What each updater does with the file was read in its firmware code; none of it has been tried on a
+player. `patch_update.py` prints the lines for your player and the patch page shows them.
+
+- The update mode of the CDJ-2000NXS2 writes a part of the file only when its
+  version is newer than the one the player runs, and the drive part when it
+  differs. A player that already runs this version skips the file: nothing is
+  harmed, and the mod is not put in. The same goes for putting the maker's
+  file back over a patched one.
+- The CDJ-2000NXS2 starts its update with MEDIA SELECT/USB and RELOOP held at
+  power-on.
+- The CDJ-2000NXS2 service manual's recovery start, USB STOP held alone at
+  power-on, writes every part whatever its version. This is read in the manual
+  and in the firmware code, and not tried by us.
+- On the stick the file must have the name the CDJ-2000NXS2 looks for,
+  C2KNXS2.UPD.
+
+- The update mode of the XDJ-700 writes a part of the file only when its
+  version is newer than the one the player runs, and the drive part when it
+  differs. A player that already runs this version skips the file: nothing is
+  harmed, and the mod is not put in. The same goes for putting the maker's
+  file back over a patched one.
+- The firmware code of the XDJ-700 also has a way that writes whatever the
+  version. Which keys start it on this player has not been read.
+- On the stick the file must have the name the XDJ-700 looks for, XDJ700.UPD.
+
+- The update mode of the CDJ-2000NXS writes a part of the file only when its
+  version is newer than the one the player runs, and the drive part when it
+  differs. A player that already runs this version skips the file: nothing is
+  harmed, and the mod is not put in. The same goes for putting the maker's
+  file back over a patched one.
+- The firmware code of the CDJ-2000NXS also has a way that writes whatever the
+  version. Which keys start it on this player has not been read.
+- On the stick the file must have the name the CDJ-2000NXS looks for,
+  C2KNXS.UPD.
+
+- The service-mode update of the CDJ-850 skips a file whose version is the one
+  the player runs: nothing is harmed, and nothing is written. So give the
+  patched file another version than the running one; the maker's file then has
+  a different version again and can go back in over it.
+- The CDJ-850 starts its update with USB SELECT and RELOOP held at power-on.
+- On the stick the file must have the name the CDJ-850 looks for,
+  C850MAIN.UPD.
+
 
 ## Try it
 

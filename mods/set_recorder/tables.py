@@ -33,7 +33,7 @@ def effect_rows(daws):
         for group, kinds in players.effects(mid).items():
             for name, kind in kinds.items():
                 yield [model.load(mid).title, GROUPS[group], name, kind] + [
-                    daw["effects"].get(kind, "in the recording") for daw in daws]
+                    daw["effects"].get(kind, "as recorded") for daw in daws]
 
 
 def tables():

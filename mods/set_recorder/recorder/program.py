@@ -19,6 +19,13 @@ What to ask a player and what its numbers mean is in its record.json:
                  {name: "<when> <type> <symbol> [<arg>...]"}, as record.c reads
                  them, with $deck for the deck's number; "tempo" is the share
                  a deck plays faster, by its slider or by SYNC
+  sounds         {deck: "sound <path> - <path>...", as record.c reads it}: the
+                 deck after its fader and effects, and before them; "0" is
+                 the master and the inputs it is made of, "tail"
+  by_hand        {a read of a deck: what it is called}: moves of the platter
+                 and reverse play, which a project can only have as recorded
+  sound_unit     what a sample of a track is there, with every knob at 1
+  full_knob      what a knob read from the panel's frame gives at its end
   gains          {event: the table a knob's travel (0..1) goes through}: "knob",
                  the read it is; "tables" of so many "points", the read in
                  "bank" choosing one of them (or, with a single table, a row of
@@ -27,8 +34,8 @@ What to ask a player and what its numbers mean is in its record.json:
                  in "side" for which it does; "through" those that pass at 1
   color_fx       {type: name, null for off}
   beatfx         {type: name}, the type it has while it is "off", the effects
-                 whose time is a percentage, the reading of a full depth and
-                 {channel: deck}, 0 for the master
+                 whose time is a percentage and {channel: deck}, 0 for the
+                 master
 """
 import os
 import queue
@@ -41,7 +48,7 @@ from concurrent.futures import ThreadPoolExecutor
 from launcher.beside import Beside
 from launcher.chain import say
 
-from . import key, players, setfolder
+from . import key, players, setfolder, wet
 
 MARK = object()     # in the queue of what came from the player: a TRACK MARK
 HEAD = struct.Struct("<BBHI")       # record.c's RecordHead
@@ -51,6 +58,7 @@ JUMP = 2048
 NEAR_MS = 3                         # the player's times are whole ms, its positions samples
 STILL_S = 0.02
 POS_S = 0.05
+COLOR_REST = 0.02                   # a SOUND COLOR FX knob this near its middle does nothing
 # How long a line waits for one that belongs before it.
 SORT_S = 0.5
 
@@ -58,7 +66,7 @@ SORT_S = 0.5
 class Asked:
     """The numbers the reads and tables of a record.json go by on the port."""
 
-    def __init__(self, spec):
+    def __init__(self, spec, sounds=False):
         self.reads, self.tables, self.lines = [], [], []
         for name, symbol in spec["objects"].items():
             self.lines.append("object %s %s" % (name, symbol))
@@ -70,6 +78,9 @@ class Asked:
                 self._read(int(deck), name, read.replace("$deck", str(number)))
         for name, read in spec["mixer_reads"].items():
             self._read(0, name, read)
+        for deck, sound in spec.get("sounds", {}).items() if sounds else ():
+            what, paths = sound.split(" ", 1)
+            self.lines.append("%s %s %s" % (what, deck, paths))
         self.lines.append("go")
 
     def _read(self, deck, name, read):
@@ -98,18 +109,22 @@ class Deck:
     def __init__(self):
         self.at = self.sample = None    # its last position, and the frame that came with
         self.moved = None               # (frame, sample) before a first move from standstill, and the move's frame
-        self.playing = False
+        self.playing = self.back = False        # back: its last move was backwards
         self.told = 0                   # the frame of the last pos line
 
 
 class SetLog:
     """Turns the values into the lines of set.jsonl. `write` takes a line;
     `track` gives a load line's value for the player's path of a file, off this
-    thread; `mixer` is what players.mixer() says."""
+    thread; `mixer` is what players.mixer() says. With a `folder` the decks' sound
+    with effects is kept there, and `keep` is told what is wanted of it. `master` is what else is to
+    be said of a piece of the master."""
 
-    def __init__(self, spec, player, write, track, mixer=None):
+    def __init__(self, spec, player, write, track, mixer=None, folder="", keep=lambda deck, what: None, master=()):
         self.spec, self.track, self.mixer = spec, track, mixer
-        self.asked = Asked(spec)
+        self.asked = Asked(spec, bool(folder))
+        self.master = master
+        self.folder, self.keep, self.wet, self.kept, self.hand = folder, keep, {}, {}, {}
         self.rate = 44100
         self.tables, self.values, self.told = {}, {}, {}
         self.decks = {int(d): Deck() for d in spec["decks"]}
@@ -121,6 +136,11 @@ class SetLog:
 
     def begin(self, rate):
         self.rate = rate
+        if self.folder:
+            self.wet = {int(deck): wet.Wet(int(deck), self.folder, rate, setfolder.MASTER,
+                                           1 / self.spec["sound_unit"],
+                                           lambda n, value: self._line(self.frame, n, "audio", value), self.master)
+                        for deck in self.spec.get("sounds", {})}
         self._line(0, 0, "set", {"version": 1, "clock": "master_frames", "rate": rate, "player": self.player})
         self._line(0, 0, "audio", {"file": setfolder.MASTER, "role": "master", "start": 0})
         if self.mixer:
@@ -135,6 +155,34 @@ class SetLog:
         self.advance(frame)
         self.values[deck, name] = value
         self.touched.add((deck, name))
+
+    def sound(self, deck, frame, data):
+        """A block of a deck with its effects (0: how much the master has of them)."""
+        if self.wet[deck].block(frame, data):
+            self.kept[deck] = 0
+            self.keep(deck, 0)
+
+    def _pieces(self):
+        for deck, piece in self.wet.items():
+            what = piece.works(self.frame, self._effects(deck))
+            if what != self.kept.get(deck, 0):
+                self.kept[deck] = what
+                self.keep(deck, what)
+
+    def _effects(self, deck):
+        """The names of what works on a deck, or on the master as 0, and is kept as it sounds."""
+        told = lambda n, event: self.told.get((n, event), (None,))[0]
+        names, beat = [], told(0, "beatfx")
+        if told(deck, "color_fx") and abs(told(deck, "color") or 0) >= COLOR_REST:
+            names.append(told(deck, "color_fx"))
+        if beat and beat["on"] and beat["deck"] == deck:
+            names.append(beat["name"])
+        # The player says a move is over when the hand lets go; the deck may run backwards for a while yet.
+        moves = [name for read, name in self.spec.get("by_hand", {}).items() if self.values.get((deck, read))]
+        if moves or not (deck and self.decks[deck].back):
+            self.hand[deck] = moves
+        names += self.hand.get(deck, [])
+        return list(dict.fromkeys(names))
 
     def mark(self):
         self._line(self.frame, 0, "mark", 1)
@@ -156,6 +204,8 @@ class SetLog:
         for n, deck in self.decks.items():
             if deck.playing:
                 self._line(self.frame, n, "stop", self._seconds(deck.sample))
+        for piece in self.wet.values():
+            piece.close()
         self.lines.write_until(None)
         self.reader.shutdown()
 
@@ -197,8 +247,11 @@ class SetLog:
                 self._load(n)
                 self._deck(n)
             self._mixer()
+            self._pieces()
         for n in sorted(moved):
             self._position(n, self.decks[n], self.values[n, "position"])
+        if any(self.hand.get(n) for n in moved):
+            self._pieces()
 
     def _load(self, n):
         get = lambda name: self.values.get((n, name))
@@ -246,6 +299,8 @@ class SetLog:
         for event, law in self.spec["gains"].items():
             if "side" not in law and (0, law["knob"]) in self.values:
                 self._gain(0, event, law)
+        if get("color_parameter") is not None and get("color_parameter") >= 0:
+            self._tell(0, "color_parameter", round(min(get("color_parameter") / self.spec["full_knob"], 1), 3))
         kind, fx = get("beatfx_type"), self.spec.get("beatfx")
         if not fx or kind is None:
             return
@@ -255,7 +310,7 @@ class SetLog:
         self._tell(0, "beatfx", {
             "name": self.effect, "on": on, "deck": fx["decks"].get(str(get("beatfx_channel"))),
             "time_ms": None if self.effect in fx["in_percent"] else get("beatfx_ms"),
-            "depth": None if depth is None or depth < 0 else round(min(depth / fx["full_depth"], 1), 3)})
+            "depth": None if depth is None or depth < 0 else round(min(depth / self.spec["full_knob"], 1), 3)})
 
     def _gain(self, n, event, law):
         """The linear gain of a knob, by the player's own table."""
@@ -288,18 +343,26 @@ class SetLog:
 
     def _why(self, n, sample):
         """What a jump to `sample` was, by where it went."""
-        ms = 1000 * sample / self.spec["position_rate"]
-        near = lambda name: (self.values.get((n, name)) is not None and self.values[n, name] >= 0
-                             and -NEAR_MS <= ms - self.values[n, name] <= NEAR_MS + 1000 * STILL_S / 4)
-        if self.values.get((n, "looping")) and near("loop_in_ms"):
+        if self.values.get((n, "looping")) and self._near(n, "loop_in_ms", sample):
             return "loop"
-        if near("cue_ms"):
+        if self._near(n, "cue_ms", sample):
             return "cue"
-        return "hotcue" if any(near(name) for _n, name in self.values if name.startswith("hotcue")) else "?"
+        return "hotcue" if self._hot_cues(n, sample) else "?"
+
+    def _near(self, n, name, sample):
+        """Whether a deck at `sample` is where the read of that name says, in ms."""
+        ms, at = 1000 * sample / self.spec["position_rate"], self.values.get((n, name))
+        return at is not None and at >= 0 and -NEAR_MS <= ms - at <= NEAR_MS + 1000 * STILL_S / 4
+
+    def _hot_cues(self, n, sample):
+        """The numbers of the deck's hot cues that are at `sample`."""
+        return sorted(int(name[len("hotcue"):-len("_ms")]) for deck, name in self.values
+                      if deck == n and name.startswith("hotcue") and self._near(n, name, sample))
 
     def _position(self, n, deck, sample):
         frame, was, at = self.frame, deck.sample, deck.at
         deck.sample, deck.at = sample, frame
+        deck.back = was is not None and sample < was
         if was is None:
             if self.files[n]:
                 self._line(frame, n, "pos", self._seconds(sample))
@@ -320,8 +383,11 @@ class SetLog:
         ran = (frame - at) * self._speed(n) * self.spec["position_rate"] / self.rate
         why = self._why(n, sample) if sample < was else ""
         if abs(sample - was - ran) > JUMP or why == "loop":
-            self._line(frame, n, "jump", {"from": self._seconds(was + ran), "to": self._seconds(sample),
-                                          "why": why or self._why(n, sample)})
+            why = why or self._why(n, sample)
+            value = {"from": self._seconds(was + ran), "to": self._seconds(sample), "why": why}
+            if why == "hotcue":
+                value["number"] = self._hot_cues(n, sample)[0]
+            self._line(frame, n, "jump", value)
         elif frame - deck.told < POS_S * self.rate:
             return
         deck.told = frame
@@ -379,13 +445,13 @@ class Wav:
 class Recorder:
     """The far end of the port, for as long as the player runs."""
 
-    def __init__(self, folder, model, sticks, port):
-        self.folder, self.port = folder, port
+    def __init__(self, folder, model, sticks, port, effects="recorded"):
+        self.folder, self.port, self.effects = folder, port, effects
         os.makedirs(folder, exist_ok=True)
         self.set = open(os.path.join(folder, setfolder.LOG), "w", 1, encoding="utf-8", newline="\n")
         self.wav = Wav(os.path.join(folder, setfolder.MASTER))
         self.log = SetLog(players.load(model.id), model.title, setfolder.writer(self.set),
-                          setfolder.Tracks(folder, sticks), players.mixer(model.id))
+                          setfolder.Tracks(folder, sticks), players.mixer(model.id), folder if effects != "none" else "", self._keep)
         self.chunks = queue.SimpleQueue()
         self.sock = None
         self.started = self.closed = self.begun = False
@@ -429,10 +495,18 @@ class Recorder:
                 at += HEAD.size + size
             left = left[at:]
 
+    def _keep(self, deck, what):
+        try:
+            self.sock.sendall(b"keep %d %d\n" % (deck, what))
+        except OSError:
+            pass                    # the player went
+
     def _take(self, kind, number, frame, data):
         if kind == "S":
             self.wav.sound(frame, data)
             self.log.advance(frame)
+        elif kind == "D":
+            self.log.sound(number, frame, data)
         elif kind == "V":
             self.log.value(number, frame, data)
         elif kind == "T":
@@ -469,7 +543,7 @@ class Recorder:
         if self.begun:
             say("the set is in %s: %s of sound" % (self.folder, time.strftime("%H:%M:%S", time.gmtime(
                 self.wav.frames / self.wav.rate))))
-            setfolder.export(self.folder)
+            setfolder.export(self.folder, self.effects)
 
 
 def port_args(port):
@@ -483,7 +557,7 @@ class Program(Beside):
     recording begins at once and lasts as long as the player."""
 
     def __init__(self, start):
-        self.player, self.env, self.folder = start.player, start.env, start.option
+        self.player, self.env, self.conf, self.folder = start.player, start.env, start.conf, start.option
         self.port = start.port()
         self.qemu_args = port_args(self.port)
         self.wants_panel = start.panel
@@ -500,7 +574,8 @@ class Program(Beside):
         base = setfolder.folder_base(self.env)
         if not self.folder:
             os.makedirs(base, exist_ok=True)
-        recorder = Recorder(self.folder or setfolder.new_folder(base), self.player, sticks, self.port)
+        recorder = Recorder(self.folder or setfolder.new_folder(base), self.player, sticks, self.port,
+                            setfolder.effects(self.env, self.conf))
         recorder.start()
         return recorder
 

@@ -187,6 +187,9 @@ class Model:
         self.upd_sha256 = values.get("MODEL_UPD_SHA256", "").split()
         self.upd_url = values.get("MODEL_UPD_URL", "")
         self.fw_page = values.get("MODEL_FW_PAGE", "")
+        self.update_skips = values.get("MODEL_UPDATE_SKIPS", "")
+        self.update_keys = values.get("MODEL_UPDATE_KEYS", "")
+        self.update_force_keys = values.get("MODEL_UPDATE_FORCE_KEYS", "")
         self.sections = values.get("MODEL_SECTIONS") or ("files" if len(self.upd) > 1 else "manifest")
         self.fw_pin = values.get("MODEL_FW_PIN") or "exact"
         self.flash_id = values.get("MODEL_FLASH_ID", "")
@@ -242,6 +245,13 @@ class Model:
         self.guest_mem = values.get("MODEL_GUEST_MEM", "")
         self.guest_smp = values.get("MODEL_GUEST_SMP", "")
         self.player = values.get("MODEL_PLAYER", "")
+        # A mod written into the player's own update (modtools/patch_linux.py).
+        self.update_room = int(values["MODEL_UPDATE_ROOM"], 0) if values.get("MODEL_UPDATE_ROOM") else None
+        self.update_fixes = {name: (row, what) for name, row, what in
+                             (line.split(None, 2) for line in values.get("MODEL_UPDATE_FIXES", "").splitlines() if line.strip())}
+        self.update_sha256 = values.get("MODEL_UPDATE_SHA256", "")
+        self.update_recovery = values.get("MODEL_UPDATE_RECOVERY", "")
+        self.update_closed = values.get("MODEL_UPDATE_CLOSED", "")
         self.player_unit = values.get("MODEL_PLAYER_UNIT", "")
         self.standins = values.get("MODEL_STANDINS", "").split()
         self.screen = values.get("MODEL_SCREEN", "")

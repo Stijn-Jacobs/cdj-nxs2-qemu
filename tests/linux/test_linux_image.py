@@ -192,6 +192,17 @@ def test_the_xdjxz_links_are_sealed_over_swapped_words_one_period_apart(xdjxz):
     assert auth[1] == "/dev/i2c-1" and auth[3].startswith("regs=0501")
 
 
+@pytest.mark.skipif(not shutil.which("sh"), reason="no sh")
+@pytest.mark.parametrize("player, says", [
+    ("kill -SEGV $$", "start-player: the player died of signal 11; start it again"),
+    ("exit 3", "start-player: the player ended by itself (exit code 3); start it again")])
+def test_the_console_says_that_the_player_is_gone(xdjxz, standin_so, player, says):
+    start = cpio_entries(image.overlay(xdjxz, standin_so))["usr/lib/cdj/start-player.sh"][1].decode()
+    end = start[start.index('\n"$@"\n'):]
+    run = subprocess.run(["sh", "-c", end, "start-player", "sh", "-c", player], capture_output=True, text=True, timeout=20)
+    assert run.stdout.splitlines()[-1] == says
+
+
 def test_the_xdjxz_overlay_starts_the_player_from_busybox_init(xdjxz, standin_so):
     got = cpio_entries(image.overlay(xdjxz, standin_so))
     assert got["init"] == (stat.S_IFLNK | 0o777, b"/sbin/init")
@@ -217,7 +228,7 @@ def test_every_family_has_its_loopback_up_without_pro_dj_link(family):
     with open(os.path.join(folder, "overlay", "start-player.sh"), encoding="utf-8") as f:
         lines = f.read().splitlines()
     # Not indented: in no "if", loop or function.
-    assert lines.index("ifconfig lo 127.0.0.1 up") < lines.index('exec "$@"')
+    assert lines.index("ifconfig lo 127.0.0.1 up") < lines.index('"$@"')
 
 
 def test_the_boot_logo_is_drawn_top_left_on_a_black_screen_sized_frame(xdjxz, standin_so, tmp_path):

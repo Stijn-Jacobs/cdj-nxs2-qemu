@@ -427,7 +427,7 @@ def test_patch_update_patches_two_targets_in_one_run(tmp_path, monkeypatch, synt
                         (lambda section, fw: gui_decode.decode(section),
                          lambda section, image, fw: gui_encode.encode(section[:32], image), fake_main))
     monkeypatch.setattr(patch_update.modelfw, "load",
-                        lambda model: modelfw.Firmware({"gui": 1, "main": 2}, 0x50000))
+                        lambda model, key=None: modelfw.Firmware({"gui": 1, "main": 2}, 0x50000))
 
     src = tmp_path / "in.UPD"
     src.write_bytes(build_upd(fake_section("FAKE-GUI Ver9.99", gui_image),
@@ -452,7 +452,7 @@ def test_no_update_is_written_with_a_mod_that_is_not_shown_safe(tmp_path, monkey
     monkeypatch.setitem(patch_update.TARGETS, "gui", (lambda section, fw: gui_decode.decode(section),
                          lambda section, image, fw: gui_encode.encode(section[:32], image),
                          FakeTarget(profile, mods, write_blobs(tmp_path, mods))))
-    monkeypatch.setattr(patch_update.modelfw, "load", lambda model: modelfw.Firmware({"gui": 1}, 0x50000))
+    monkeypatch.setattr(patch_update.modelfw, "load", lambda model, key=None: modelfw.Firmware({"gui": 1}, 0x50000))
     report = patch_update.check_update.Report()
     report.unproven("a site the first screens go through")
     monkeypatch.setattr(patch_update.validate, "verify", lambda *args: report)

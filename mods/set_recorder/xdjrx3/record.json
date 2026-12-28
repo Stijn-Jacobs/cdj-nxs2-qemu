@@ -7,7 +7,8 @@
   "position_rate": 44100,
   "objects": {
     "dj": "_ZN8djengine10DjEngineIF11getInstanceEv",
-    "play": "_ZN10playengine10PlayEngine11getInstanceEv"
+    "play": "_ZN10playengine10PlayEngine11getInstanceEv",
+    "mixer": "_ZN11mixerengine11MixerEngine11getInstanceEv"
   },
   "tables": {
     "fader": ["_ZL17ChannelFaderCurve", "u16", 3072],
@@ -26,6 +27,10 @@
     "tempo": "tick f32 _ZNK10playengine10PlayEngine8getTempoEN8djengine15EnPlayerChannelEb @play $deck 0",
     "keylock": "tick u8 _ZNK8djengine10DjEngineIF13isMasterTempoENS_15EnPlayerChannelE @dj $deck",
     "looping": "tick u8 _ZNK8djengine10DjEngineIF9isLoopingENS_15EnPlayerChannelE @dj $deck",
+    "scratching": "tick u8 _ZNK8djengine10DjEngineIF15isJogScratchingENS_15EnPlayerChannelE @dj $deck",
+    "spinning": "tick u8 _ZNK8djengine10DjEngineIF13isJogSpinningENS_15EnPlayerChannelE @dj $deck",
+    "cue_spinning": "tick u8 _ZNK8djengine10DjEngineIF16isJogCueSpinningENS_15EnPlayerChannelE @dj $deck",
+    "reverse": "tick u8 _ZNK8djengine10DjEngineIF10getReverseENS_15EnPlayerChannelE @dj $deck",
     "loop_in_ms": "tick out:0x318 _ZNK8djengine10DjEngineIF18getCurrentLoopTimeENS_15EnPlayerChannelE @out @dj $deck",
     "loop_out_ms": "tick out:0x324 _ZNK8djengine10DjEngineIF18getCurrentLoopTimeENS_15EnPlayerChannelE @out @dj $deck",
     "cue_ms": "slow out:0x318 _ZNK8djengine10DjEngineIF10getCueTimeENS_15EnPlayerChannelENS_9EnCueTypeE @out @dj $deck 0",
@@ -47,6 +52,12 @@
     "color_knob": "tick f32 _ZNK8djengine10DjEngineIF20getSoundColorFxColorENS_12EnMixerInputE @dj $deck",
     "color_type": "tick i32 _ZNK8djengine10DjEngineIF19getSoundColorFxTypeENS_12EnMixerInputE @dj $deck"
   },
+  "sounds": {
+    "1": "sound @mixer 0 0 0x20 - @mixer 0 0 0x1c",
+    "2": "sound @mixer 0 4 0x20 - @mixer 0 4 0x1c",
+    "0": "tail @mixer 0x30 0x40 - @mixer 0 0 0x20 - @mixer 0 4 0x20 - @mixer 0 16 0x20 - @mixer 0 20 0x20"
+  },
+  "sound_unit": 0.24848,
   "mixer_reads": {
     "xfader_knob": "tick f32 _ZNK8djengine10DjEngineIF13getCrossFaderEv @dj",
     "xfader_curve": "tick i32 _ZNK8djengine10DjEngineIF18getCrossFaderCurveEv @dj",
@@ -54,7 +65,8 @@
     "beatfx_type": "tick i32 _ZNK8djengine10DjEngineIF17getBeatEffectTypeEv @dj",
     "beatfx_channel": "tick i32 _ZNK8djengine10DjEngineIF26getBeatEffectSelectChannelEv @dj",
     "beatfx_ms": "tick i32 _ZN8djengine10DjEngineIF17getBeatEffectTimeEv @dj",
-    "beatfx_depth": "tick frame 0 0x4c 0x4d"
+    "beatfx_depth": "tick frame 0 0x4c 0x4d",
+    "color_parameter": "tick frame 0 0x4e 0x4f"
   },
   "gains": {
     "trim": {"knob": "trim_knob", "tables": ["trim"], "points": 256, "scale": 2.724},
@@ -80,8 +92,9 @@
     }
   },
   "color_fx": {"0": null, "1": "FILTER", "2": "NOISE", "3": "SWEEP", "4": "DUB ECHO", "5": "SPACE", "6": "CRUSH"},
+  "by_hand": {"scratching": "scratch", "spinning": "scratch", "cue_spinning": "scratch", "reverse": "reverse"},
+  "full_knob": 1023,
   "beatfx": {
-    "full_depth": 1023,
     "off": 0,
     "names": {"1": "REVERB", "2": "TRANS", "3": "ROLL", "4": "FLANGER", "5": "ECHO", "6": "DELAY", "7": "SPIRAL",
               "8": "PITCH", "9": "PHASER", "10": "FILTER", "11": "VINYL BRAKE", "12": "SLIP ROLL", "13": "PING PONG",

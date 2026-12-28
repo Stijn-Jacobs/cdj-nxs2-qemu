@@ -301,9 +301,13 @@ The folder of a recording holds:
 - `master.wav` (XDJ-RX3): the master, in 24 bits, before the level of your speakers.
 - `set.jsonl`: one line for each change, with its time in the recording: the
   tracks loaded, where each deck is in its track, jumps, loops, tempo, key lock,
-  trims, EQs, faders, the crossfader and the effects. Gains are as heard, not
+  trims, EQs, faders, the crossfader and the effects. Hot cues you play and
+  TRACK MARKs are markers in the project. Gains are as heard, not
   as knob positions.
 - `tracks/`: copies of the tracks you loaded, off the stick image.
+- `deck1-1.wav` and so on (XDJ-RX3): the decks as you heard them while an effect
+  worked on them, about 21 MB for each minute of that. The project plays these in the
+  place of the tracks there; `./setup.sh --reconfigure` can leave them out.
 - `<folder name>.flp`: the set as an FL Studio project, written when the
   recording ends: each track on its own playlist track, in one tempo, with loops
   and jumps as cuts, the mixer controls you moved as automation, and the recording

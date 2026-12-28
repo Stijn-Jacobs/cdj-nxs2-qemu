@@ -84,7 +84,7 @@ def test_the_start_script_starts_x_before_the_player_for_a_unit_whose_rc_starts_
     so = tmp_path / "standin.so"
     so.write_bytes(b"\x7fELF not really")
     start = cpio_entries(image.overlay(model.load("djs1000"), str(so)))["usr/lib/cdj/start-player.sh"][1].decode()
-    assert start.index("fslgnome' /etc/rc.d/rc.conf") < start.index("startx &") < start.index('exec "$@"')
+    assert start.index("fslgnome' /etc/rc.d/rc.conf") < start.index("startx &") < start.index('\n"$@"\n')
 
 
 def test_every_djs1000_pad_has_a_threshold_the_player_takes(tmp_path):

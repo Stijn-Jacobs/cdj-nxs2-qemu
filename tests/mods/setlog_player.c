@@ -38,6 +38,9 @@ static int renamed, synced;
 static uint8_t recorder_of[0x100], mixer_of[0x100], compressor_of[0x20], dj_of[4];
 static uint32_t dj_at, mixer_at;
 static uint16_t table_of[4096];
+static uint8_t inputs_of[6][0x200], master_of[0x80], colorfx_of[4], effect_of[0x40];
+static uint32_t inputs_at[6];
+static float dry[6][2 * 64], wet[6][2 * 64], master_wet[2 * 64];
 
 #undef syscall
 static long stick_synced(long number, int fd)
@@ -92,6 +95,44 @@ static uint32_t level(uintptr_t of, uint32_t deck, uint32_t arg)
     return bits(0.25f);
 }
 
+static uint32_t color_type(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return deck == 0 && block >= 1500 && block < 1800;
+}
+
+static uint32_t color_knob(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return bits(1.0f);
+}
+
+static uint32_t scratching(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return 0xff00 | (deck == 1 && block >= 2600 && block < 2700);
+}
+
+static uint32_t beatfx_type(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return block >= 4000 && block < 4200 ? 5 : 0;
+}
+
+static uint32_t beatfx_channel(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return 5;
+}
+
+/* The mixer: deck 1's samples are the frame's number at half, with a tail of
+ * noise after the fader from block 1500 to 2000. */
+static void sound_make(uint32_t frame)
+{
+    for (int i = 0; i < 2 * 64; i++) {
+        float noise = block >= 1500 && block < 2000 ? ((i * 7919 + block * 31) % 200 - 100) / 3e4f : 0;
+
+        dry[0][i] = (frame + i / 2) / 8388608.0f;
+        wet[0][i] = dry[0][i] * 0.5f + noise;
+        master_wet[i] = wet[0][i] + wet[1][i];
+    }
+}
+
 static uint32_t nothing(uintptr_t of, uint32_t deck, uint32_t arg)
 {
     return 0;
@@ -121,6 +162,16 @@ static uintptr_t player_at(uint32_t address)
         return (uintptr_t)length;
     case 0x4c744:
         return (uintptr_t)fader;
+    case 0x4e37c:
+        return (uintptr_t)color_type;
+    case 0x470ac:
+        return (uintptr_t)scratching;
+    case 0x4e4e4:
+        return (uintptr_t)color_knob;
+    case 0x4d514:
+        return (uintptr_t)beatfx_type;
+    case 0x4d314:
+        return (uintptr_t)beatfx_channel;
     case 0x89ab8:
         return (uintptr_t)level;
     case 0x48444:
@@ -177,12 +228,23 @@ int main(int argc, char **argv)
     *(uint32_t *)(mixer_of + MIXER_WRITER) = low(recorder_of);
     *(uint32_t *)(mixer_of + MIXER_BEATFX) = low(dj_of);
     *(uint32_t *)(recorder_of + WRITER_COMPRESSOR) = low(compressor_of);
+    *(uint32_t *)(mixer_of + MIXER_INPUTS) = low(inputs_at);
+    *(uint32_t *)(mixer_of + MIXER_MASTER) = low(master_of);
+    *(uint32_t *)(master_of + MASTER_WET) = low(master_wet);
+    *(uint32_t *)colorfx_of = low(effect_of);
+    for (int i = 0; i < 6; i++) {
+        inputs_at[i] = low(inputs_of[i]);
+        *(uint32_t *)(inputs_of[i] + CHANNEL_DRY) = low(dry[i]);
+        *(uint32_t *)(inputs_of[i] + CHANNEL_WET) = low(wet[i]);
+        *(uint32_t *)(inputs_of[i] + CHANNEL_COLORFX) = low(colorfx_of);
+    }
     snprintf(temporary, sizeof(temporary), "%s/RECTMP.WAV", argv[1]);
     snprintf(name, sizeof(name), "%s/REC001.WAV", argv[1]);
     f = wav_open(temporary);
     snd_pcm_writei(NULL, NULL, 64);     /* not yet in the recording */
     recorder_of[WRITER_RUNS] = 1;
     for (block = 1; block <= blocks_all; block++) {
+        sound_make(frame);
         for (int i = 0; i < 64; i++, frame++) {
             fwrite(&frame, 4, 1, f);
         }

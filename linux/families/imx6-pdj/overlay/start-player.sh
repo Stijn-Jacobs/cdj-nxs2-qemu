@@ -113,4 +113,11 @@ cd "${1%/*}" || exit 1
 # Only the player may see this: a command run under the stand-in with it
 # would leave the screen's process holding that command's output.
 [ -n "$DISPLAY" ] && export STANDIN_LOADING=/usr/lib/cdj/bootlogo.fb
-exec "$@"
+"$@"
+code=$?
+# Its last picture stays on the screen, so without this a player that died looks like one that hangs.
+if [ $code -gt 128 ]; then
+    echo "start-player: the player died of signal $((code - 128)); start it again"
+else
+    echo "start-player: the player ended by itself (exit code $code); start it again"
+fi

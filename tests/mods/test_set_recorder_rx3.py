@@ -22,6 +22,8 @@ FOLDER = path("mods", "set_recorder", "xdjrx3")
 setfile = next(r for r in recset.readers() if r.__file__.startswith(FOLDER))
 
 BLOCKS, MARK = 5000, 2500
+with open(os.path.join(FOLDER, "record.json"), encoding="utf-8") as _file:
+    UNIT = json.load(_file)["sound_unit"]
 
 
 @pytest.fixture(scope="module")
@@ -120,11 +122,40 @@ def test_the_log_has_every_value_the_set_log_is_made_of():
     deck, mixer = re.search(r"deck_reads\[\] = \{(.*?)\n\};.*?mixer_reads\[\] = \{(.*?)\n\};", source, re.S).groups()
     names = [re.findall(r'\{ "(\w+)", (\w+)', part) for part in (deck, mixer)]
     asked = [[(name, "I32" if kind.startswith("out:") else kind.upper()) for name, kind in
-              ((name, read.split()[1]) for name, read in spec[part].items() if not name.startswith(("position", "beatfx_depth")))]
+              ((name, read.split()[1]) for name, read in spec[part].items() if not name.startswith(("position", "beatfx_depth", "color_parameter")))]
              for part in ("deck_reads", "mixer_reads")]
     assert sorted(names[0]) == sorted(asked[0])
-    assert sorted(names[1]) == sorted(asked[1] + [("beatfx_level", "F32")])
+    assert sorted(names[1]) == sorted(asked[1] + [("beatfx_level", "F32"), ("color_parameter", "F32")])
     tables = re.findall(r'\{ "(\w+)", "(\w+)", 0x\w+, (\d+) \}', source)
     size = {"u16": 2, "f32": 4}
     assert {name: (kind, int(n) // size[kind]) for name, kind, n in tables} == \
         {name: (kind, n) for name, (_symbol, kind, n) in spec["tables"].items()}
+
+
+def test_the_sound_of_an_effect_and_its_tail_are_kept(player, tmp_path):
+    """An effect on deck 1 from block 1500 to 1800, with a tail after the fader to 2000; one on the
+    master from 4000 to 4200. Deck 2 is scratched from 2600 to 2700."""
+    stick = _record(player, tmp_path)
+    recset.convert([str(stick / "REC001.SET")], str(tmp_path / "set"))
+    lines = _lines(tmp_path / "set")
+    pieces = [(e["deck"], e["value"]) for e in lines if e["event"] == "audio" and e["value"]["role"] == "effects"]
+    pieces.sort(key=lambda piece: piece[1]["begin"])
+    assert [deck for deck, _ in pieces] == [1, 2, 0]
+    deck, scratch, master = (piece for _, piece in pieces)
+    second = 64 / 44100
+    assert 0 < 1500 * second - deck["begin"] < 0.26 and deck["start"] == deck["begin"]
+    # One block in 8 of a tail is looked at.
+    assert 1991 * second + 0.05 <= deck["end"] <= 2001 * second + 0.05 and deck["names"] == ["FILTER"]
+    assert 4200 * second <= master["end"] < 4200 * second + 0.2 and master["names"] == ["ECHO"]
+    assert scratch["names"] == ["scratch"] and scratch["begin"] < 2600 * second < 2700 * second <= scratch["end"]
+    assert scratch["end"] < 2700 * second + 0.2
+    assert (master["file"], master["start"]) == ("master.wav", 0)
+    data = (tmp_path / "set" / deck["file"]).read_bytes()
+    assert struct.unpack_from("<HH", data, 20) == (3, 2) and len(data) == 44 + struct.unpack_from("<I", data, 40)[0]
+    # Until the effect every frame of the deck is its number at half, in steps of 2^-23, brought to the tracks' level.
+    first, unit = round(deck["begin"] * 44100), UNIT
+    for i in range(0, 1499 * 64 - first):         # the blocks count from 1
+        assert struct.unpack_from("<f", data, 44 + 8 * i)[0] == pytest.approx((first + i) / 2 ** 24 / unit)
+    assert master["before_master"]
+    kept = [r for r in setfile.records((stick / "REC001.SET").read_bytes()) if r[0] == "D"]
+    assert {number for _k, number, _f, _d in kept} == {0, 1, 2}

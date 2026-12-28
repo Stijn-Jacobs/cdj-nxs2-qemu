@@ -29,11 +29,27 @@
  *                              there in @out
  *   read <id> <when> frame <unit> <low> <high>
  *                              two bytes of a sub-MCU's frame
+ *   sound <id> <path> - <path>...
+ *                              the player's own sound, a block of 64 float
+ *                              pairs each time it writes one, while the host
+ *                              keeps it. A <path> is an
+ *                              object and offsets, each to a pointer that the
+ *                              next one starts from, the last to the buffer.
+ *                              The first is the sound, the others are what
+ *                              goes into it
+ *   tail <id> <path> - <path>...
+ *                              the same, without the sound itself
  *   go                         all asked: the recording begins
+ *   keep <id> <0|1|2>          at any time after that: a sound is not wanted,
+ *                              wanted, or wanted with how much of it is left of
+ *                              an effect. The first blocks are from RECORD_LAG
+ *                              before
  *
  * What it gets, little-endian: a RecordHead and its bytes. A value is sent
  * when it changes and once at the start; a format is the rate, the bytes of a
- * sample, how many of its low bits count, and whether it is a float.
+ * sample, how many of its low bits count, and whether it is a float. A sound
+ * is wet_left() of the block, a float, and after `sound` its float pairs.
+ * It comes RECORD_LAG later than the rest.
  */
 #define _GNU_SOURCE
 #include <elf.h>
@@ -53,6 +69,7 @@
 #include <unistd.h>
 
 #include "../standin.h"
+#include "../wet.h"
 #include "record.h"
 
 #ifndef RECORD_PORT
@@ -64,9 +81,15 @@
 #define RECORD_TICK 20          /* ms */
 #define RECORD_SLOW 45          /* ticks */
 #define RECORD_RING (1u << 20)  /* 3 s of the master; a power of two */
+#define RECORD_WORDS 32
+#define RECORD_SOUNDS 3
+#define RECORD_BLOCKS 1024      /* of each sound: 1.5 s; a power of two */
+#define RECORD_LAG 11025        /* frames */
+#define RECORD_PATHS 5
+#define RECORD_OFFSETS 5
 
 typedef struct {
-    uint8_t kind, id;           /* 'F'ormat, 'S'ound, 'V'alue, 'T'able, 'E'rror */
+    uint8_t kind, id;           /* 'F'ormat, 'S'ound, 'V'alue, 'T'able, 'D'eck sound, 'E'rror */
     uint16_t len;
     uint32_t frame;
 } RecordHead;
@@ -92,6 +115,18 @@ static struct {
     uintptr_t at;
 } objects[RECORD_OBJECTS];
 static int nobjects;
+typedef struct {
+    uintptr_t from;
+    uint32_t offset[RECORD_OFFSETS];
+    int n;
+} RecordPath;
+static struct {
+    int id, whole, n, what;
+    RecordPath path[RECORD_PATHS];
+} sounds[RECORD_SOUNDS];
+static int nsounds;
+static WetBlock blocks[RECORD_BLOCKS][RECORD_SOUNDS];
+static uint32_t blocks_in, blocks_out;
 static uint64_t filled[256];    /* @out */
 
 /* IDLE and ASKED are left by the port's thread and the audio thread in turn: whoever waits touches nothing. */
@@ -158,19 +193,24 @@ static void batch_send(void)
     batched = 0;
 }
 
-static int value_put(const RecordRead *r, uint32_t frame, const void *data, uint32_t len)
+static void batch_put(int kind, int id, uint32_t frame, const void *data, uint32_t len)
 {
-    RecordHead h = { 'V', r->id, len, frame };
+    RecordHead h = { kind, id, len, frame };
 
-    if (!r->every) {
-        return ring_put('V', r->id, frame, data, len);
-    }
     if (batched + sizeof(h) + len > sizeof(batch)) {
         batch_send();
     }
     memcpy(batch + batched, &h, sizeof(h));
     memcpy(batch + batched + sizeof(h), data, len);
     batched += sizeof(h) + len;
+}
+
+static int value_put(const RecordRead *r, uint32_t frame, const void *data, uint32_t len)
+{
+    if (!r->every) {
+        return ring_put('V', r->id, frame, data, len);
+    }
+    batch_put('V', r->id, frame, data, len);
     return 1;
 }
 
@@ -248,6 +288,41 @@ void standin_record_sound(const void *frames, long n, unsigned rate, unsigned by
     }
 }
 
+static const float *path_end(const RecordPath *p)
+{
+    uintptr_t at = p->from;
+
+    for (int i = 0; at && i < p->n; i++) {
+        at = *(const uintptr_t *)(at + p->offset[i]);
+    }
+    return (const float *)at;
+}
+
+/* The player's own blocks, of which the last frame is `end`. */
+static void sounds_put(uint32_t end)
+{
+    WetBlock *b = blocks[blocks_in % RECORD_BLOCKS];
+
+    if (!nsounds || end < WET_FRAMES ||
+        blocks_in - __atomic_load_n(&blocks_out, __ATOMIC_ACQUIRE) == RECORD_BLOCKS) {
+        return;
+    }
+    for (int i = 0; i < nsounds; i++) {
+        int n = 0, what = __atomic_load_n(&sounds[i].what, __ATOMIC_RELAXED);
+        const float *at[RECORD_PATHS];
+
+        while (n < sounds[i].n && (at[n] = path_end(&sounds[i].path[n]))) {
+            n++;
+        }
+        b[i].frame = end - WET_FRAMES;
+        b[i].filled = 0;
+        if (n > 1 && n == sounds[i].n) {
+            wet_keep(&b[i], end - WET_FRAMES, at, n, sounds[i].whole, what);
+        }
+    }
+    __atomic_store_n(&blocks_in, blocks_in + 1, __ATOMIC_RELEASE);
+}
+
 void standin_record_values(long ahead)
 {
     uint32_t frame = frames_out + ahead;
@@ -264,6 +339,7 @@ void standin_record_values(long ahead)
             read_one(&reads[i], frame);
         }
     }
+    sounds_put(frame);
     __atomic_store_n(&frame_now, frame, __ATOMIC_RELEASE);
 }
 
@@ -398,12 +474,36 @@ static void read_parse(char **word, int n)
     nreads++;
 }
 
+static void sound_parse(char **word, int n)
+{
+    int k = 0;
+
+    if (n < 4 || nsounds == RECORD_SOUNDS) {
+        return;
+    }
+    memset(&sounds[nsounds], 0, sizeof(sounds[0]));
+    sounds[nsounds].id = atoi(word[1]);
+    sounds[nsounds].whole = !strcmp(word[0], "sound");
+    for (int i = 2; i < n && k < RECORD_PATHS; i++, k++) {
+        RecordPath *p = &sounds[nsounds].path[k];
+
+        p->from = arg_of(word[i++]);
+        for (; i < n && strcmp(word[i], "-"); i++) {
+            if (p->n == RECORD_OFFSETS) {
+                return;
+            }
+            p->offset[p->n++] = strtoul(word[i], NULL, 0);
+        }
+    }
+    sounds[nsounds++].n = k;
+}
+
 static void line_take(char *line)
 {
-    char *word[9], *save;
+    char *word[RECORD_WORDS], *save;
     int n = 0;
 
-    for (char *w = strtok_r(line, " ", &save); w && n < 9; w = strtok_r(NULL, " ", &save)) {
+    for (char *w = strtok_r(line, " ", &save); w && n < RECORD_WORDS; w = strtok_r(NULL, " ", &save)) {
         word[n++] = w;
     }
     if (n == 3 && !strcmp(word[0], "object") && nobjects < RECORD_OBJECTS) {
@@ -420,13 +520,21 @@ static void line_take(char *line)
         }
     } else if (n && !strcmp(word[0], "read")) {
         read_parse(word, n);
+    } else if (n && (!strcmp(word[0], "sound") || !strcmp(word[0], "tail"))) {
+        sound_parse(word, n);
+    } else if (n == 3 && !strcmp(word[0], "keep")) {
+        for (int i = 0; i < nsounds; i++) {
+            if (sounds[i].id == atoi(word[1])) {
+                __atomic_store_n(&sounds[i].what, atoi(word[2]), __ATOMIC_RELAXED);
+            }
+        }
     } else if (n == 1 && !strcmp(word[0], "go")) {
         standin_log("standin record: %d values and the master\n", nreads);
         __atomic_store_n(&state, RECORD_ASKED, __ATOMIC_RELEASE);
     }
 }
 
-/* What the host asks, up to its go. */
+/* What the host asks. */
 static void port_ask(void)
 {
     static char line[512];
@@ -462,6 +570,32 @@ static void ring_send(uint32_t in)
     }
 }
 
+static void sounds_send(uint32_t now)
+{
+    uint32_t in = __atomic_load_n(&blocks_in, __ATOMIC_ACQUIRE);
+
+    while (blocks_out != in && blocks[blocks_out % RECORD_BLOCKS][0].frame + RECORD_LAG <= now) {
+        const WetBlock *b = blocks[blocks_out % RECORD_BLOCKS];
+
+        for (int i = 0; i < nsounds; i++) {
+            struct {
+                float left;
+                float frames[2 * WET_FRAMES];
+            } sound;
+
+            if (!sounds[i].what || !b[i].filled) {
+                continue;
+            }
+            sound.left = wet_left(&b[i]);
+            if (sounds[i].whole) {
+                memcpy(sound.frames, b[i].wet, sizeof(sound.frames));
+            }
+            batch_put('D', sounds[i].id, b[i].frame, &sound, sounds[i].whole ? sizeof(sound) : sizeof(sound.left));
+        }
+        __atomic_store_n(&blocks_out, blocks_out + 1, __ATOMIC_RELEASE);
+    }
+}
+
 /* What came from the audio thread, and a round of the values it does not read. */
 static void port_round(void)
 {
@@ -488,6 +622,9 @@ static void port_round(void)
             read_one(&reads[i], frame);
         }
     }
+    if (nsounds) {
+        sounds_send(frame);
+    }
     batch_send();
     last = frame;
     ticks++;
@@ -503,8 +640,8 @@ static void port_closed(void)
     if (ring_lost) {
         standin_log("standin record: %lu records found no room\n", ring_lost);
     }
-    nreads = nobjects = 0;
-    ring_in = ring_out = ring_lost = ticks = 0;
+    nreads = nobjects = nsounds = 0;
+    ring_in = ring_out = blocks_in = blocks_out = ring_lost = ticks = 0;
     hung_up = 0;
 }
 

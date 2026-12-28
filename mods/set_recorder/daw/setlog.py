@@ -5,10 +5,12 @@ pieces, the set's tempo, where each piece sits in beats, and the controls.
 One JSON object a line, sorted by time: "t" seconds into the set, "deck" 1-4
 (0 the mixer and the whole set), "event", "value". SETLOG.md has the events.
 """
+import copy
 import json
 import os
 import re
-import wave
+
+import lengths
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = "set.jsonl"
@@ -30,6 +32,7 @@ BEAT_GAINS = ("trim", "fader", "xfader_gain")
 EQ = ("eq_low", "eq_mid", "eq_high")
 COLOR_REST = 0.02       # a SOUND COLOR FX knob this near its middle does nothing
 NOT_EXPORTED = ("color", "color_fx", "beatfx")
+EFFECTS = ("recorded", "none")          # what a project can do with them
 
 
 def read(path):
@@ -92,6 +95,8 @@ class Set:
     def __init__(self, rows):
         self.loads, self.audio, self.controls, self.skipped = [], [], {}, set()
         self.marks = []         # [t] of TRACK MARK
+        self.cues = []          # [(t, deck, number)] of a hot cue that was played
+        self.effects = []       # the "audio" lines of role "effects": what an effect worked on, as heard
         self.unheard = 0        # taps on CUE that are left out
         self.mixer, player = None, ""
         current, keylock = {}, {}
@@ -107,7 +112,7 @@ class Set:
             elif event == "mark":
                 self.marks.append(t)
             elif event == "audio":
-                self.audio.append(dict(value, deck=deck))
+                (self.effects if value["role"] == "effects" else self.audio).append(dict(value, deck=deck))
             elif event == "load":
                 if load:
                     load.cut()
@@ -136,6 +141,8 @@ class Set:
                     load.sample(t, value["from"])
                     load.cut()
                     load.sample(t, value["to"])
+                    if value.get("number"):
+                        self.cues.append((t, deck, value["number"]))
             elif event in BEAT_GAINS or event in EQ or event == "master":
                 self.controls.setdefault((deck, event), []).append((t, value))
             elif event == "color" and abs(value) < COLOR_REST:
@@ -185,8 +192,26 @@ class Set:
             load.runs = [(lock, [(t - skip, at) for t, at in run]) for lock, run in load.runs]
         self.controls = {key: [(t - skip, value) for t, value in changes] for key, changes in self.controls.items()}
         self.marks = [t - skip for t in self.marks]
-        for audio in self.audio:
+        self.cues = [(t - skip, deck, number) for t, deck, number in self.cues]
+        for audio in self.audio + self.effects:
             audio["start"] = audio.get("start", 0.0) - skip
+        for piece in self.effects:
+            piece["begin"], piece["end"] = max(piece["begin"] - skip, 0.0), piece["end"] - skip
+        self.effects = without_master(p for p in self.effects if p["end"] > p["begin"])
+
+
+def without_master(pieces):
+    """The pieces with no deck's inside one of the master, in which every deck is heard already."""
+    pieces = sorted(pieces, key=lambda p: (p["deck"], p["begin"]))
+    out = [p for p in pieces if not p["deck"]]
+    for piece in pieces[len(out):]:
+        begin = piece["begin"]
+        for whole in [p for p in out if not p["deck"]] + [{"begin": piece["end"], "end": piece["end"]}]:
+            until = min(whole["begin"], piece["end"])
+            if until > begin:
+                out.append(dict(piece, begin=begin, end=until))
+            begin = max(begin, whole["end"])
+    return out
 
 
 def fit(points, tolerance):
@@ -390,6 +415,11 @@ class Clip:
         self.load, self.speed = piece.load, speed
         self.beat0, self.beat1, self.s0 = piece.beat0, piece.beat1, piece.s0
 
+    def part(self, beat0, beat1):
+        clip = copy.copy(self)
+        clip.beat0, clip.beat1, clip.s0 = beat0, beat1, self.at(beat0)
+        return clip
+
     def at(self, beat):
         return self.s0 + (beat - self.beat0) * self.speed.per_beat
 
@@ -431,7 +461,7 @@ def clips(parts, own):
 class Arranged:
     """A set folder on the project's time line."""
 
-    def __init__(self, folder, follow_tempo=False):
+    def __init__(self, folder, follow_tempo=False, effects="recorded"):
         self.folder = os.path.abspath(folder)
         self.set = Set(read(os.path.join(self.folder, LOG)))
         if not self.set.loads:
@@ -445,11 +475,46 @@ class Arranged:
             own = Speed(60 / self.tempo.steps[0][1], False, own=True) if len(self.tempo.steps) == 1 else None
             self.clips += clips(parts, own)
         self.end = max(run[-1][0] for load in self.set.loads for _, run in load.runs)
+        self.dry = []           # the clips an effect worked on, to be heard only without it
+        if effects == "none":
+            self.set.effects = []
+        self._replace()
+
+    def edge(self, beat):
+        """Where a clip that is to begin at `beat` begins in the project, never before it."""
+        return beat
+
+    def _replace(self):
+        """Takes out of the clips what is there as recorded."""
+        for piece in self.set.effects:
+            for edge in ("begin", "end"):
+                piece[edge] = self.tempo.time(self.edge(self.tempo.beat(piece[edge])))
+        spans = [(p["deck"], self.tempo.beat(p["begin"]), self.tempo.beat(p["end"])) for p in self.set.effects]
+        clips, self.clips = self.clips, []
+        for clip in clips:
+            at = clip.beat0
+            for beat0, beat1 in sorted((b0, b1) for deck, b0, b1 in spans if deck in (0, clip.load.deck)):
+                beat0, beat1 = max(beat0, at), min(beat1, clip.beat1)
+                if beat1 <= beat0:
+                    continue
+                if beat0 > at:
+                    self.clips.append(clip.part(at, beat0))
+                self.dry.append(clip.part(beat0, beat1))
+                at = beat1
+            if at == clip.beat0:
+                self.clips.append(clip)
+            elif at < clip.beat1:
+                self.clips.append(clip.part(at, clip.beat1))
+
+    def markers(self):
+        """[(t, name)]"""
+        return [(t, "Mark %d" % (i + 1)) for i, t in enumerate(self.set.marks)] + [
+            (t, "Deck %d hot cue %d" % (deck, number)) for t, deck, number in self.set.cues]
 
     def transitions(self):
         """The set times where the number of decks playing changes."""
         heard = {}
-        for clip in self.clips:
+        for clip in self.clips + self.dry:
             lo, hi = heard.get(clip.load, (clip.beat0, clip.beat1))
             heard[clip.load] = (min(lo, clip.beat0), max(hi, clip.beat1))
         return [self.tempo.time(round(edge / 4) * 4) for span in heard.values() for edge in span]
@@ -459,11 +524,15 @@ class Arranged:
         out = []
         if self.set.unheard:
             out.append("left out: %d short plays with the deck's fader closed (CUE before the mix)" % self.set.unheard)
-        if self.set.skipped:
+        names = {}
+        for piece in self.set.effects:
+            names.setdefault(piece["deck"], {}).update(dict.fromkeys(piece.get("names") or ["an effect"]))
+        for deck, used in sorted(names.items()):
+            out.append("%s, as recorded: %s" % ("deck %d" % deck if deck else "the whole set", ", ".join(used)))
+        if self.set.skipped and not names:
             out.append("not in the project (they are in the recording): " + ", ".join(sorted(self.set.skipped)))
         return out
 
 
 def wav_seconds(path):
-    with wave.open(path) as w:
-        return w.getnframes() / w.getframerate()
+    return lengths.seconds(path)

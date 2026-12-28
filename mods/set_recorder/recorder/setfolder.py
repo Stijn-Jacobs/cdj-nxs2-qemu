@@ -16,6 +16,7 @@ from .players import MOD
 
 LOG, MASTER = "set.jsonl", "master.wav"
 STEM_MAX = 80
+EFFECTS = "CDJ_SET_EFFECTS"         # the mod's setting (settings.json)
 WRITERS = os.path.join(MOD, "daw")
 
 
@@ -138,23 +139,28 @@ def daws():
     return found
 
 
-def export(folder):
+def effects(env, conf):
+    """How the effects of a set go into its project (the writers' --effects)."""
+    return env.get(EFFECTS) or conf.get(EFFECTS) or "recorded"
+
+
+def export(folder, effects="recorded"):
     """The projects of the set in `folder` that are written after each recording,
     beside it. The recording stays as it is when this fails."""
     for daw in daws():
         if daw["after_recording"]:
-            _export(folder, daw)
+            _export(folder, daw, effects)
 
 
-def _export(folder, daw):
-    command = [sys.executable, os.path.join(WRITERS, daw["writer"]), folder]
+def _export(folder, daw, effects):
+    command = [sys.executable, os.path.join(WRITERS, daw["writer"]), folder, "--effects", effects]
     done = subprocess.run(command, capture_output=True, text=True, errors="replace")
     for line in done.stdout.splitlines():
         say(line)
     if done.returncode:
         say("the recording is kept, but no %s project could be written from it:" % daw["title"])
         say((done.stderr.strip().splitlines() or ["exit code %d" % done.returncode])[-1])
-        say('to try again: "%s" "%s" "%s"' % tuple(command))
+        say('to try again: "%s" "%s" "%s"' % tuple(command[:3]))
 
 
 def folder_problem(folder):

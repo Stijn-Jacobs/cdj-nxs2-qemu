@@ -14,9 +14,9 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 FOLDERS = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(EMU, "mods", "*", "mod.conf")))
 FOLDERS.append(os.path.join(EMU, "docs", "mod-template"))
 ORDER = ["MOD_ENV", "MOD_ON", "MOD_OFF", "MOD_DEFAULT", "MOD_MODELS", "MOD_DATA", "MOD_MEMORY", "MOD_DESCRIPTION",
-         "MOD_NAME", "MOD_BLURB", "MOD_GUIDE", "MOD_BESIDE", "MOD_OPTION", "MOD_OPTION_HELP", "MOD_BROWSER",
+         "MOD_NAME", "MOD_BLURB", "MOD_GUIDE", "MOD_BESIDE", "MOD_OPTION", "MOD_OPTION_HELP", "MOD_SETTINGS", "MOD_BROWSER",
          "MOD_WITHHELD"]
-OPTIONAL = {"MOD_MEMORY", "MOD_NAME", "MOD_BLURB", "MOD_GUIDE", "MOD_BESIDE", "MOD_OPTION", "MOD_OPTION_HELP",
+OPTIONAL = {"MOD_MEMORY", "MOD_NAME", "MOD_BLURB", "MOD_GUIDE", "MOD_BESIDE", "MOD_OPTION", "MOD_OPTION_HELP", "MOD_SETTINGS",
             "MOD_BROWSER", "MOD_WITHHELD"}
 
 

@@ -14,6 +14,7 @@ HEAD = struct.Struct("<BBHI")       # preload.c's Head
 BLOCK = 64
 WHOLE_FILE = 3 * 3600               # s; the player starts another file at this length by itself
 CHUNK = 1 << 16
+KNOBS = {"beatfx_level": "beatfx_depth", "color_parameter": "color_parameter"}
 
 
 class Asked:
@@ -35,9 +36,9 @@ class Asked:
         if kind == "str":
             return deck, name, data.decode("utf-8", "replace")
         value = struct.unpack("<f" if kind == "f32" else "<i", data)[0]
-        if name == "beatfx_level":
+        if name in KNOBS:
             # As the unit's panel sends the knob, which record.json's laws are for.
-            return deck, "beatfx_depth", round(value * 1023)
+            return deck, KNOBS[name], round(value * 1023)
         return deck, name, bool(value) if kind == "u8" else value
 
     def table(self, number, data):
@@ -108,7 +109,8 @@ def read(paths, folder, tracks):
     starts, _total = join([os.path.join(where, os.path.basename(name)) for name in names],
                           os.path.join(folder, setfolder.MASTER))
     lines, asked = [], Asked(found[0][3].decode())
-    log = program.SetLog(spec, asked.player, lines.append, tracks[0], players.mixer(PLAYER))
+    log = program.SetLog(spec, asked.player, lines.append, tracks[0], players.mixer(PLAYER), folder,
+                         master={"before_master": True})
     log.asked = asked
     log.begin(spec["position_rate"])
     for kind, number, _frame, data in found:
@@ -124,9 +126,13 @@ def read(paths, folder, tracks):
         points = [(f, struct.unpack("<i", data)[0]) for kind, n, f, data in found if kind == "P" and n == deck]
         if points:
             events += [(f, 2, position + deck, struct.pack("<i", at)) for f, at in blocks(points)]
+    events += [(frame, 3, number, data) for kind, number, frame, data in found if kind == "D"]
     events.sort(key=lambda event: event[:2])
     for frame, order, number, data in events:
-        if order:
+        if order == 3:
+            log.advance(frame)
+            log.sound(number, frame, data)
+        elif order:
             log.value(number, frame, data)
         else:
             log.advance(frame)

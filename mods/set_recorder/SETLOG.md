@@ -23,7 +23,7 @@ something wrong of the log, and a reader refuses a log that is newer than itself
 | `load` | `{"file", "title", "artist", "bpm", "duration", "beats": [[beat in the bar, seconds]]}`; only `file` is needed |
 | `unload` | null |
 | `play`, `pos`, `stop` | seconds into the track; `pos` ten times a second or more while it plays |
-| `jump` | `{"from", "to", "why"}`; `why` is `loop`, `cue`, `hotcue` or `?` |
+| `jump` | `{"from", "to", "why"}`; `why` is `loop`, `cue`, `hotcue` (then also `"number"`, which one) or `?` |
 
 A track without a `bpm` plays at the speed it was played, unstretched; a set of such
 tracks alone gets a project tempo of 120.
@@ -50,8 +50,16 @@ settings.
 | `eq_low`, `eq_mid`, `eq_high` | dB |
 | `xfader` | the crossfader, -1 to 1, on deck 0 |
 | `color` | the SOUND COLOR FX knob, -1 to 1 |
+| `color_parameter` | the knob that sets how that effect works, 0 to 1, on deck 0 |
 | `color_fx` | the effect's name, null when it is off |
 | `beatfx` | `{"name", "on", "deck", "time_ms", "depth"}` on deck 0; `deck` is where it works, 0 the master |
+
+And `audio` with the role `effects`: a deck as it was heard while an effect worked on
+it, or while it was scratched or played backwards, with everything of the mixer in it but MASTER. `start` is when its file starts,
+`begin` and `end` are where it has to be used in the place of the tracks, and `names`
+are the effects, `scratch` or `reverse`. A deck's file is at the level of the tracks
+times the gains of the log, before MASTER, in 32-bit floats. On deck 0 the effect worked on the master, and the file is the
+recorded master; `before_master` is true when that one has not been through MASTER.
 
 The `mixer` line makes a set complete: a project can be written from it anywhere,
 without the player's files.

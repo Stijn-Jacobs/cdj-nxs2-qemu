@@ -1020,6 +1020,7 @@ class Setup:
             confkey = mods.conf_key(m.env)
             val = c.get(confkey, "")
             values[confkey] = val if val in (m.on, m.off) else (m.on if m.default == "on" else m.off)
+            values.update({setting["knob"]: c[setting["knob"]] for setting in m.settings if c.get(setting["knob"])})
         return values
 
     def _save_conf(self, mod_list):
@@ -1065,8 +1066,18 @@ class Setup:
                 cur = "on" if cur == m.on else "off" if cur == m.off else m.default
                 ans = con.choose("%s?" % m.description, cur, "on", "off")
                 c[confkey] = m.on if ans == "on" else m.off
+                if ans == "on":
+                    self._ask_settings(m)
         if self.ask5 or ask7:
             self._save_conf(mod_list)
+
+    def _ask_settings(self, mod):
+        for setting in mod.settings:
+            for value, meaning in setting["values"].items():
+                self.con.info("  %s: %s" % (value, meaning))
+            now = self.c.get(setting["knob"], "")
+            self.c[setting["knob"]] = self.con.choose(
+                setting["question"] + ":", now if now in setting["values"] else setting["default"], *setting["values"])
 
     def _questions(self):
         con, o, c = self.con, self.o, self.c

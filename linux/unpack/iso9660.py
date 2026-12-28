@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The files of an ISO 9660 image, read from a seekable file."""
+"""The files of an ISO 9660 image, read from a seekable file, and the image
+with one of them replaced."""
 
+import io
 import struct
 
 BLOCK = 2048
@@ -46,6 +48,31 @@ def files(iso):
                 yield path, struct.unpack("<I", rec[2:6])[0] * BLOCK, struct.unpack("<I", rec[10:14])[0]
 
     yield from walk(root, "")
+
+
+def room(size):
+    """The bytes a file of `size` has to itself in the image."""
+    return -(-size // BLOCK) * BLOCK
+
+
+def replace(image, path, data):
+    """`image` (bytes) with the file `path` holding `data`, in the place it had.
+    Its size, in both byte orders, is in every directory record of the file: an
+    image with Joliet names has one record in each of its two trees."""
+    extent, size = next((offset, size) for name, offset, size in files(io.BytesIO(image)) if name == path)
+    if len(data) > room(size):
+        raise ValueError("%s: %d bytes for a place of %d" % (path, len(data), room(size)))
+    if any(image[extent + size:extent + room(size)]):
+        raise ValueError("there is something behind %s: this image was changed by somebody else" % path)
+    out = bytearray(image)
+    out[extent:extent + room(size)] = data.ljust(room(size), b"\0")
+
+    def both(n):
+        return struct.pack("<I", n) + struct.pack(">I", n)
+    record, at = both(extent // BLOCK) + both(size), -1
+    while (at := image.find(record, at + 1)) >= 0:
+        out[at + 8:at + 16] = both(len(data))
+    return bytes(out)
 
 
 class Member:

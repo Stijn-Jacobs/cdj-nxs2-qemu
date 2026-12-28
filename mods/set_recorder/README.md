@@ -43,6 +43,7 @@ run on a real player: the mod is for the emulated player only, and
 | `<player>/setfile.py` | reads what a recorder in the player itself leaves on the stick |
 | `xdjrx3/preload.c` | the recorder in the XDJ-RX3. Setup builds it with the emulator's own guest files |
 | `recset.py` | makes a set folder of what such a recorder left |
+| `settings.json` | what setup asks when the mod is on |
 | `daw/<DAW>.json` | what a DAW has and how it counts |
 | `daw/` | the programs that write a project from a set folder. They need Python and nothing else, and can be run again at any time, also for sets recorded with an earlier version |
 | `recorder/` | the recorder in the emulator |
@@ -78,37 +79,59 @@ In the emulator the stick is put back as it was when the player stops, the WAV a
 | FL Studio | `.flp` | `daw/set2flp.py` | yes |
 <!-- daws:end -->
 
-A deck without a mixer gives a project of its tracks alone. The effects are not
-rebuilt yet; this is where each one is heard:
+A deck without a mixer gives a project of its tracks alone.
+
+**Effects, scratches and reverse play.** While SOUND COLOR FX or BEAT FX works on a
+deck, until its tail has died away, and while you scratch or play backwards, the
+project plays the deck as you heard it, on the track *Deck n effects*. The tracks of
+that moment lie muted on *Deck n without effects*. For BEAT FX on the master it is
+the recorded master, for all decks. Everything before and after stays editable.
+
+Scratches and reverse play are covered until the deck runs forward by itself again.
+Nudging a deck and moving its tempo are not kept as sound: the track's clips follow
+them. The samplers, the microphone and AUX are in the recording only.
+
+The XDJ-RX3 turns its own recording down where the decks together are louder than full
+scale. The project does not, so it is louder than the recording there: turn the DAW's
+master down if it clips.
+
+That sound takes about 21 MB for each minute of a deck. To leave
+both out, answer `none` when setup asks, or set `CDJ_SET_EFFECTS=none`. Of a set
+recorded with its effects a project without them can be written later with
+`--effects none`:
+
+    python mods/set_recorder/daw/set2flp.py my-set my-set/plain.flp --effects none
+
+Where each effect is in the project:
 
 <!-- effects:start -->
 | player |  | effect | kind | DAWproject | FL Studio |
 |---|---|---|---|---|---|
-| XDJ-RX3 | SOUND COLOR FX | SPACE | reverb | in the recording | in the recording |
-| XDJ-RX3 | SOUND COLOR FX | DUB ECHO | delay | in the recording | in the recording |
-| XDJ-RX3 | SOUND COLOR FX | SWEEP | other | in the recording | in the recording |
-| XDJ-RX3 | SOUND COLOR FX | NOISE | other | in the recording | in the recording |
-| XDJ-RX3 | SOUND COLOR FX | CRUSH | other | in the recording | in the recording |
-| XDJ-RX3 | SOUND COLOR FX | FILTER | filter | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | DELAY | delay | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | ECHO | delay | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | PING PONG | other | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | SPIRAL | other | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | HELIX | other | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | REVERB | reverb | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | FLANGER | flanger | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | PHASER | phaser | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | FILTER | moving filter | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | TRANS | gate | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | ROLL | repeat | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | SLIP ROLL | repeat | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | PITCH | other | in the recording | in the recording |
-| XDJ-RX3 | BEAT FX | VINYL BRAKE | speed | in the recording | in the recording |
+| XDJ-RX3 | SOUND COLOR FX | SPACE | reverb | as recorded | as recorded |
+| XDJ-RX3 | SOUND COLOR FX | DUB ECHO | delay | as recorded | as recorded |
+| XDJ-RX3 | SOUND COLOR FX | SWEEP | other | as recorded | as recorded |
+| XDJ-RX3 | SOUND COLOR FX | NOISE | other | as recorded | as recorded |
+| XDJ-RX3 | SOUND COLOR FX | CRUSH | other | as recorded | as recorded |
+| XDJ-RX3 | SOUND COLOR FX | FILTER | filter | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | DELAY | delay | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | ECHO | delay | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | PING PONG | other | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | SPIRAL | other | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | HELIX | other | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | REVERB | reverb | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | FLANGER | flanger | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | PHASER | phaser | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | FILTER | moving filter | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | TRANS | gate | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | ROLL | repeat | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | SLIP ROLL | repeat | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | PITCH | other | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | VINYL BRAKE | speed | as recorded | as recorded |
 <!-- effects:end -->
 
 ## FL Studio
 
-    python mods/set_recorder/daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--full-paths]
+    python mods/set_recorder/daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--effects recorded|none] [--full-paths]
 
 turns a set folder into an FL Studio project, written beside
 it. FL Studio is not needed to write one. It is written as FL Studio 2024 saves a
@@ -151,7 +174,8 @@ moved as a whole. `--full-paths` names them by their full path instead.
   knob up are not measured. Any other mixer gets FL Studio's plain bands.
   Each EQ lane drives the same band on the deck's `trim + EQ` and `fader`
   inserts, so edit the lane and not one of the two.
-- The colour filter, colour FX and beat FX are in the recorded master only.
+- The effects are recorded sound: their knobs are not lanes you can edit. A deck's
+  own faders and EQ do not work on such a piece either, as they are in it already.
 - A set of a deck without a mixer has no recorded sound and no lanes to edit, and
   nothing to hear scratches or reverse play in.
 

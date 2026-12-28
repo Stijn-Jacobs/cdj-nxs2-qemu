@@ -3,6 +3,7 @@
 """Patch a real Pioneer firmware update (.UPD) with a mod.
 
     usage: patch_update.py [--model <id>] [--version D.DD] <in.UPD> <out.UPD> [<mod> ...]
+           patch_update.py --model <id> --key <file> <in.UPD> <out.UPD> [<mod> ...]   (a Linux player)
            patch_update.py [--model <id>] --list
 
 --model picks the player the update is for (default cdj2000nxs2); its profile
@@ -43,6 +44,10 @@ firmware code are offered -- an emulator-only knob such as high_fps or
 live_clock (emulator/mods/<mod>/mod.conf) has nothing to write into a .UPD and
 does not appear here.
 
+A Linux player's update is encrypted: --key names the file with the key of
+your own player, as setup takes it. It is one section, whose image is the
+player's program (patch_linux.py).
+
     1. Split the update into its sections (the same manifest split_update.py
        reads: CRLF-decimal lengths, then the sections concatenated).
     2. Decode the target section to the raw image patch_gui.py/patch_main.py
@@ -60,12 +65,12 @@ verified against (MODS[name].fw_versions). patch_update.py reads the
 update's own version string for that image and leaves out a mod it was not
 verified for -- pass --force-version to patch anyway, at your own risk.
 
-THIS IS UNTESTED ON REAL HARDWARE. The container repacks correctly and the
-patched image has been proven identical to patch_gui.py's/patch_main.py's own
-output (see emulator/tests/), but nobody has flashed one of these into a real
-deck. Flashing a modified firmware update is entirely at your own risk: keep
-the original .UPD to restore from, and expect that a mistake here can require
-a service-mode recovery or worse.
+THIS IS UNTESTED ON REAL HARDWARE, and what that means is printed with every
+file written (validate.NOT_TRIED, validate.AT_RISK). The container repacks
+correctly and the patched image has been proven identical to patch_gui.py's/
+patch_main.py's own output (see emulator/tests/). Keep the original .UPD to
+restore from, and expect that a mistake here can require a service-mode
+recovery or worse.
 """
 import os
 import shutil
@@ -79,6 +84,7 @@ sys.path.insert(0, FIRMWARE)
 import check_update
 import modelfw
 import patch_gui
+import patch_linux
 import patch_main
 import routines
 import check_image
@@ -100,6 +106,7 @@ TARGETS = {
             lambda section, image, fw: gui_encode.encode(section[:upd.LABEL_SIZE], image), patch_gui),
     'main': (lambda section, fw: main_decode.decode(section, fw.main_off, verify=False),
              lambda section, image, fw: main_encode.encode(section, image, fw.main_off), patch_main),
+    'player': (None, None, patch_linux),    # read and written by its container
 }
 
 
@@ -125,10 +132,9 @@ def die(msg):
 
 def main():
     model, args = modelfw.model_id(sys.argv[1:])
-    profile = modelfw.cdj_model.load(model)
-    if profile.launch == 'vm':
-        die('the %s runs Linux: its mods patch the player in the virtual machine as it starts '
-            '(mods/<mod>/%s/standins.tbl), nothing is written into its update' % (profile.title, model))
+    closed = modelfw.no_update(model)
+    if closed:
+        die(closed % modelfw.cdj_model.load(model).title)
     force_version = '--force-version' in args
     args = [a for a in args if a != '--force-version']
     bump = None
@@ -137,6 +143,14 @@ def main():
         if i + 1 == len(args):
             die('--version needs a version, like 1.14')
         bump = args[i + 1]
+        del args[i:i + 2]
+
+    key = None
+    if '--key' in args:
+        i = args.index('--key')
+        if i + 1 == len(args):
+            die('--key needs the key file of your own player')
+        key = args[i + 1]
         del args[i:i + 2]
 
     reg = registry(model)
@@ -166,7 +180,8 @@ def main():
         if rows.get(arg):
             expanded = rows[arg]
         elif arg in rows:
-            die('%s has nothing to write into a %s .UPD' % (arg, model))
+            die('%s has nothing to write into a %s .UPD%s' % (arg, model, '' if 'player' not in modelfw.load(model).sections
+                else ': there it needs the library the emulator loads, which has never run on a real player'))
         elif arg in reg:
             expanded = [arg]
         else:
@@ -180,9 +195,11 @@ def main():
 
     with open(in_path, 'rb') as f:
         data = f.read()
-    fw = modelfw.load(model)
+    fw = modelfw.load(model, key)
+    if key and not fw.linux:
+        die('the update of the %s is not encrypted: leave --key out' % model)
     container = modelfw.container(fw)
-    if bump and not container:
+    if bump and not hasattr(container, 'set_version'):
         die('--version is for an update that is the flash image itself; %s has sections' % model)
     if fw.bare and upd.manifest(data)[0]:
         die('%s keeps each section in a file of its own: give the MAIN one, not a container' % model)
@@ -200,7 +217,10 @@ def main():
                 % (target, idx + 1, len(sections)))
         section = sections[idx]
         if container:
-            image, version = container.decode(section), container.version(section)
+            try:
+                image, version = container.decode(section), container.version(section)
+            except ValueError as e:
+                die('%s: %s' % (os.path.basename(in_path), e))
         else:
             header, declared, avail, image = decode(section, fw)
             version = section_version(header)
@@ -222,7 +242,10 @@ def main():
             profiles[target] = mod.PATCH_SETS[model].profile
         elif target == 'main':
             profiles[target] = modelfw.main_profile(model)
-        sections[idx] = container.encode(section, patched) if container else encode(section, patched, fw)
+        try:
+            sections[idx] = container.encode(section, patched) if container else encode(section, patched, fw)
+        except ValueError as e:
+            die(str(e))
         print('patch_update: section %d (%s, Ver%s) %d -> %d bytes'
               % (idx + 1, target, version, len(section), len(sections[idx])))
 
@@ -239,7 +262,7 @@ def main():
         targets.add('main')
 
     output = update.build()
-    checked = validate.verify(data, output, model, targets, spans, profiles)
+    checked = validate.verify(data, output, model, targets, spans, profiles, key)
     others = check_update.check_other_files(os.path.dirname(os.path.abspath(in_path)), model, checked) if fw.bare else []
     print(checked.text())
     if checked.failed:
@@ -248,6 +271,7 @@ def main():
     opened = sorted({name for mods in spans.values() for name in mods} & set(check_image.OPEN_GUI_SITES))
     if opened:
         die('%s is not shown safe with %s in it; nothing written' % (out_path, ', '.join(opened)))
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with open(out_path, 'wb') as f:
         f.write(output)
     for name, path in others:
@@ -255,7 +279,9 @@ def main():
         if os.path.abspath(path) != copy:
             shutil.copyfile(path, copy)
     print('patch_update: wrote %s (%d bytes)' % (out_path, len(output)))
-    print('patch_update: UNTESTED ON REAL HARDWARE -- flash at your own risk')
+    print('patch_update: UNTESTED ON REAL HARDWARE. %s %s' % (validate.NOT_TRIED, validate.AT_RISK))
+    for note in validate.flashing_notes(model):
+        print('patch_update: %s' % note)
 
 
 if __name__ == '__main__':

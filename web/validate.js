@@ -14,7 +14,7 @@ import {
   NotApplied, allFinds, dspProgram, findDspBlob, openImage, patchTables, sigHits, unproven,
 } from './mods.js';
 import {
-  LABEL_SIZE, SrecSection, Upd, containerOf, crc16, decodeGui, equalBytes, label, packedFields, sectionKind, sha256,
+  LABEL_SIZE, SrecSection, Upd, containerOf, crc16, decodeGui, equalBytes, label, labelVersion, packedFields, sectionKind, sha256,
   unpackImage,
 } from './update.js';
 
@@ -765,11 +765,27 @@ async function checkGuiImage(stockImg, outImg, profile, spans, rep, player) {
     + 'protected, not the routines it runs at boot');
 }
 
+// A line when a player on the maker's version would skip the file whose MAIN
+// section this is (modtools/validate.py, version_note).
+function versionNote(player, section) {
+  const container = containerOf(player);
+  const version = container ? container.version(section) : labelVersion(label(section));
+  if (!version || !player.update.skips) return null;
+  if (player.update.skips === 'not_newer' && version <= player.version) {
+    return `version ${version} is not newer than the maker's ${player.version}: a player that runs that version skips `
+      + 'the file, and the mod is not put in';
+  }
+  if (player.update.skips === 'same' && version === player.version) {
+    return `version ${version} is the maker's own: a player that runs it skips the file, and the mod is not put in`;
+  }
+  return null;
+}
+
 const RESIDUAL = [
   'the patched code has not been run: nothing here boots the modified image through the real boot path, and no mod '
     + 'has been flashed to a deck',
   'that the boot loader and emergency updater in a unit equal the ones in the file (only a flash read-out proves it)',
-  'whether the updater accepts an update of equal version',
+  'what the updater does with the file on the stick: its code was read, it has never run',
 ];
 
 // Report for a patched update of `player` (its entry of mods.json), against
@@ -806,6 +822,10 @@ export async function verify(inData, outData, player, targets, spans, profiles) 
     } else {
       await checkGuiImage(stockImg, outImg, profiles[target], declared, rep, player);
     }
+  }
+  if (!equalBytes(inData, outData) && 'main' in player.update.sections) {
+    const note = versionNote(player, out.sections[player.update.sections.main - 1]);
+    if (note) rep.note(note);
   }
   rep.notChecked.push(...RESIDUAL);
   if ('gui' in player.update.sections) {

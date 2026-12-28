@@ -31,6 +31,10 @@ A mod.conf sets, in the form of models/*.conf and in this order:
   MOD_OPTION       an option of start.sh, with its value, that switches the mod
                    on for one start and is handed to MOD_BESIDE's file, and
   MOD_OPTION_HELP  its lines in start.sh --help
+  MOD_SETTINGS     a JSON file of the mod's folder with choices setup asks when
+                   the mod is on: [{"knob": the environment variable and
+                   cdj.conf key, "question", "values": {value: what it means},
+                   "default"}]
   MOD_BROWSER      "no" for a mod the browser page cannot run, one that needs
                    the network or a USB host; left out otherwise
   MOD_WITHHELD     why the patch page does not offer the mod, for one that is
@@ -60,8 +64,8 @@ from collections import namedtuple
 
 from . import model
 
-Mod = namedtuple("Mod", "key env on off default models description memory beside option option_help",
-                 defaults=("",) * 4)
+Mod = namedtuple("Mod", "key env on off default models description memory beside option option_help settings",
+                 defaults=("",) * 4 + ((),))
 
 
 def supports(mod, model_id):
@@ -79,6 +83,13 @@ def _hows(folder, name):
         with open(path, encoding="utf-8") as f:
             found[os.path.basename(os.path.dirname(path))] = json.load(f)["how"]
     return found
+
+
+def _settings(folder, name):
+    if not name:
+        return ()
+    with open(os.path.join(folder, name), encoding="utf-8") as f:
+        return json.load(f)
 
 
 def _described(text, hows, model_id):
@@ -104,7 +115,8 @@ def load(lay, model_id=None):
         mods.append(Mod(os.path.basename(folder), v["MOD_ENV"], v["MOD_ON"], v["MOD_OFF"], v["MOD_DEFAULT"],
                         v["MOD_MODELS"] if "MOD_MODELS" in v else ",".join(hows),
                         _described(v["MOD_DESCRIPTION"], hows, model_id), v.get("MOD_MEMORY", ""),
-                        v.get("MOD_BESIDE", ""), v.get("MOD_OPTION", ""), v.get("MOD_OPTION_HELP", "")))
+                        v.get("MOD_BESIDE", ""), v.get("MOD_OPTION", ""), v.get("MOD_OPTION_HELP", ""),
+                        _settings(folder, v.get("MOD_SETTINGS", ""))))
     mods.sort(key=lambda m: m.default != "on")
     return [m for m in mods if model_id is None or supports(m, model_id)]
 

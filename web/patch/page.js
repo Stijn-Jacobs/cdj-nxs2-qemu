@@ -132,9 +132,8 @@ function renderPlayers() {
       el('span', { className: 'player-name', textContent: p.title }),
       el('span', { className: 'player-fw', textContent: `firmware ${p.version}` }));
   }));
-  const linux = [...new Set(mods.knobs.filter((knob) => knob.linux).map((knob) => knob.title))];
-  $('#elsewhere').textContent = `No other player has mods yet. The ${list(linux)} take an encrypted update, `
-    + 'which cannot be patched.';
+  $('#elsewhere').textContent = ['No other player has mods yet.',
+    ...mods.elsewhere.map(({ why, titles }) => why.replace('%s', list(titles)))].join(' ');
 }
 
 // The rows that can go into the memory of the running player.
@@ -468,7 +467,6 @@ function renderUpdateWay() {
       : 'A download is offered only when every check has passed.';
   showError($('#patch-error'), outcome?.error, outcome?.detail);
   $('#outcome').hidden = !outcome || Boolean(outcome.error);
-  $('#same-version').hidden = Boolean(player.update.container);
   $('#handover').hidden = true;
   if (!outcome || outcome.error) return;
 
@@ -610,6 +608,18 @@ function renderMemoryWay() {
   for (const key of ['#look', '#put', '#take']) $(key).disabled = busy || !$('#accept').checked;
 }
 
+// What the player's own updater does with the file, from the player's entry of mods.json.
+function renderUpdaterNotes() {
+  const risk = $('#risk-update');
+  risk.querySelectorAll('[data-updater]').forEach((item) => item.remove());
+  const last = risk.lastElementChild;
+  for (const note of player.update.notes) {
+    const item = el('li', { textContent: note });
+    item.dataset.updater = '';
+    last.before(item);
+  }
+}
+
 function renderOutcome() {
   const section = $('#download');
   section.hidden = !rightVersion();
@@ -617,6 +627,7 @@ function renderOutcome() {
   $('#download-h').textContent = way === 'update' ? 'Check and download' : 'Into the player';
   $('#update-way').hidden = way !== 'update';
   $('#memory-way').hidden = way !== 'memory';
+  renderUpdaterNotes();
   $('#risk-update').hidden = way !== 'update';
   $('#risk-memory').hidden = way !== 'memory';
   if (player.live) $('#usb-vendor').textContent = player.live.usb[0].toString(16).padStart(4, '0');

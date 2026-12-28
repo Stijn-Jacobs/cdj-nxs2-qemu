@@ -4,6 +4,7 @@
 
     usage: validate.py [--model <id>] [--stock <official.UPD>] <file.UPD>
            validate.py [--model <id>] <stock.UPD> <patched.UPD>
+           (a Linux player: --model <id> --key <file> as well)
 
 patch_update.py runs the same checks on everything it writes and refuses a
 file that fails; this is the command-line door for a file made elsewhere.
@@ -66,11 +67,12 @@ import check_image
 import check_update
 import modelfw
 import patch_gui
+import patch_linux
 import patch_main
 import routines
 from firmware.formats import srec, upd
 
-PATCHERS = {'main': patch_main, 'gui': patch_gui}
+PATCHERS = {'main': patch_main, 'gui': patch_gui, 'player': patch_linux}
 
 
 def match_known_mods(target, stock_img, out_img, model, version, rep):
@@ -83,6 +85,8 @@ def match_known_mods(target, stock_img, out_img, model, version, rep):
     rows = {row: [n for n in names if n in available and version in available[n].fw_versions]
             for row, names in routines.by_row().items()}
     rows = {row: names for row, names in rows.items() if names}
+    in_rows = {n for names in rows.values() for n in names}
+    rows.update((n, [n]) for n in available if n not in in_rows and version in available[n].fw_versions)
     candidates = list(rows.items()) + [('all the mods together', [n for names in rows.values() for n in names])]
     changed = check_image.changed_ranges(stock_img, out_img)
     covered, found = [], []
@@ -100,21 +104,82 @@ def match_known_mods(target, stock_img, out_img, model, version, rep):
         rep.note('%s: %d of %d changed ranges are in none of our mods' % (target, len(left), len(changed)))
 
 
+# What is said with every patched file, here, in docs/mods.md and on the patch
+# page.
+NOT_TRIED = 'No patched file has been tried on a real player.'
+AT_RISK = ('A wrong flash can leave a player dead. If you put this file on your player, you do so at your own '
+           'risk.')
+
+# What the updaters do with a file on the stick, read in their firmware code and
+# not tried on a player. The patch page, patch_update.py and docs/mods.md say
+# these same sentences. Which rule a player has and which keys were read for it
+# are in its profile (models/<id>.conf).
+SKIP_RULES = {
+    'not_newer': 'The update mode of the %(title)s writes a part of the file only when its version is newer than the '
+                 'one the player runs, and the drive part when it differs. A player that already runs this version '
+                 'skips the file: nothing is harmed, and the mod is not put in. The same goes for putting the '
+                 "maker's file back over a patched one.",
+    'same': 'The service-mode update of the %(title)s skips a file whose version is the one the player runs: nothing '
+            'is harmed, and nothing is written. So give the patched file another version than the running one; the '
+            "maker's file then has a different version again and can go back in over it.",
+    'never': 'The updater of the %(title)s shows the version of a file without comparing it: a file of the version '
+             "the player already runs is written too, and so is the maker's file over a patched one.",
+}
+START_KEYS = 'The %(title)s starts its update with %(keys)s held at power-on.'
+FORCE_KEYS = ("The %(title)s service manual's recovery start, %(keys)s held alone at power-on, writes every part "
+              'whatever its version. This is read in the manual and in the firmware code, and not tried by us.')
+NO_FORCE_KEYS = ('The firmware code of the %(title)s also has a way that writes whatever the version. Which keys start '
+                 'it on this player has not been read.')
+FILE_NAME = 'On the stick the file must have the name the %(title)s looks for, %(file)s.'
+NOT_READ = ('What the updater of the %(title)s does with a file of the version it already runs has not been read.')
+
+
+def flashing_notes(model):
+    """What to know before this player's patched update goes on a stick."""
+    m = modelfw.cdj_model.load(model)
+    say = {'title': m.title, 'file': modelfw.main_file(model)[0]}
+    notes = [SKIP_RULES[m.update_skips] % say if m.update_skips else NOT_READ % say]
+    if m.update_keys:
+        notes.append(START_KEYS % dict(say, keys=m.update_keys))
+    if m.update_force_keys:
+        notes.append(FORCE_KEYS % dict(say, keys=m.update_force_keys))
+    elif m.update_skips == 'not_newer':
+        notes.append(NO_FORCE_KEYS % say)
+    notes.append(FILE_NAME % say)
+    return notes
+
+
+def version_note(model, section, container):
+    """A line when a player on the maker's version would skip the file whose
+    MAIN section this is, else None."""
+    m = modelfw.cdj_model.load(model)
+    version = container.version(section) if container else upd.version(upd.label(section))
+    if not version or not m.update_skips:
+        return None
+    if m.update_skips == 'not_newer' and version <= m.fw_version:
+        return ("version %s is not newer than the maker's %s: a player that runs that version skips the file, and the "
+                'mod is not put in' % (version, m.fw_version))
+    if m.update_skips == 'same' and version == m.fw_version:
+        return ("version %s is the maker's own: a player that runs it skips the file, and the mod is not put in"
+                % version)
+    return None
+
+
 RESIDUAL = (
     'the patched code has not been run: nothing here boots the modified image through the real boot path, and no '
     'mod has been flashed to a deck',
     'that the boot loader and emergency updater in a unit equal the ones in the file (only a flash read-out proves it)',
-    'whether the updater accepts an update of equal version',
+    'what the updater does with the file on the stick: its code was read, it has never run',
 )
 
 
-def verify(stock_data, out_data, model, targets=None, spans=None, profiles=None):
+def verify(stock_data, out_data, model, targets=None, spans=None, profiles=None, key=None):
     """Report for a patched update. `targets` are the images a mod was asked
     for ('main', 'gui'; None means any the model has), `spans` is
     {target: {mod: [(offset, size, kind)]}} from the patch engine, `profiles`
-    is {target: ImageProfile}."""
+    is {target: ImageProfile}, `key` the key file of a Linux player's update."""
     rep = check_update.Report()
-    fw = modelfw.load(model)
+    fw = modelfw.load(model, key)
     stock, out = upd.Upd(stock_data, fw.bare), upd.Upd(out_data, fw.bare)
     if not stock.complete or not out.complete:
         rep.fail('the section table is longer than the file')
@@ -140,12 +205,20 @@ def verify(stock_data, out_data, model, targets=None, spans=None, profiles=None)
         if target == 'main':
             profile = profile or modelfw.main_profile(model)
             check_image.check_main_image(stock_img, out_img, profile, spans.get('main'), rep, modelfw.dsp_profile(model))
+        elif target == 'player':
+            check_image.check_writes(target, stock_img, out_img, patch_linux.PROFILE, spans.get(target), rep)
         elif profile is None:
             rep.unproven('gui changed, and there is no image profile of the display for %s: its load table and '
                          'known renderer sites are not known, and the image has no call graph' % model)
         else:
             check_image.check_gui_image(stock_img, out_img, profile, spans.get('gui'), rep)
+    if stock_data != out_data and 'main' in fw.sections and len(out.sections) >= fw.sections['main']:
+        note = version_note(model, out.sections[fw.sections['main'] - 1], modelfw.container(fw))
+        if note:
+            rep.note(note)
     rep.not_checked += RESIDUAL
+    if fw.linux and fw.linux[0].update_recovery:
+        rep.not_checked.append(fw.linux[0].update_recovery)
     if 'gui' in fw.sections:
         rep.not_checked.append('recovery after a bad display image: its loader sits below the image in the display '
                                'flash and is in no update')
@@ -203,10 +276,10 @@ def find_stock(model, directory):
     return None
 
 
-def check_alone(data, model, rep):
+def check_alone(data, model, rep, key=None):
     """The checks that need no official copy: every section, its checksums and
     the packed MAIN against the window of the player's updater."""
-    fw = modelfw.load(model)
+    fw = modelfw.load(model, key)
     container = modelfw.container(fw)
     update = upd.Upd(data, fw.bare)
     if not update.complete or not update.sections:
@@ -246,13 +319,13 @@ def check_alone(data, model, rep):
 def profiles_for(model):
     profiles = {}
     for target, module in PATCHERS.items():
-        found = module.PATCH_SETS.get(model)
+        found = getattr(module, 'PATCH_SETS', {}).get(model)
         if found:
             profiles[target] = found.profile
     return profiles
 
 
-def check_file(path, stock_path, model):
+def check_file(path, stock_path, model, key=None):
     """Report for one update file of unknown origin; `model` None means read
     it from the file. Every checksum is recomputed from the file's own bytes
     and compared with what the file stores; the official file is only used to
@@ -278,7 +351,7 @@ def check_file(path, stock_path, model):
         if not os.path.isfile(main_path):
             rep.fail('%s needs its MAIN file %s beside it' % (os.path.basename(path), name))
             return rep
-        return check_file(main_path, stock_path, model)
+        return check_file(main_path, stock_path, model, key)
 
     sha = hashlib.sha256(data).hexdigest()
     if sha == digest:
@@ -298,7 +371,7 @@ def check_file(path, stock_path, model):
         rep.fail('--stock %s does not exist' % stock_path)
         return rep
     if stock_path is None:
-        check_alone(data, model, rep)
+        check_alone(data, model, rep, key)
         rep.unproven('no official %s update of version %s to compare with (this project pins v%s): what the file '
                      'changes, and whether that is safe, could not be checked'
                      % (info.title, version or '?', info.fw_version))
@@ -311,7 +384,7 @@ def check_file(path, stock_path, model):
     else:
         checked.unproven('%s is not an official file this project knows, so a change it shares with the file '
                          'under test goes unseen' % stock_path)
-    verified = verify(stock_data, data, model, profiles=profiles_for(model))
+    verified = verify(stock_data, data, model, profiles=profiles_for(model), key=key)
     verified.lines = rep.lines + checked.lines + verified.lines
     if fw.bare:
         check_update.check_other_files(here, model, verified)
@@ -327,14 +400,20 @@ def main():
         if i + 1 >= len(args):
             raise SystemExit('--stock needs a file')
         stock, args = args[i + 1], args[:i] + args[i + 2:]
+    key = None
+    if '--key' in args:
+        i = args.index('--key')
+        if i + 1 >= len(args):
+            raise SystemExit('--key needs a file')
+        key, args = args[i + 1], args[:i] + args[i + 2:]
     if len(args) == 1:
-        rep = check_file(args[0], stock, model if explicit else None)
+        rep = check_file(args[0], stock, model if explicit else None, key)
     elif len(args) == 2 and stock is None:
         with open(args[0], 'rb') as f:
             stock_data = f.read()
         with open(args[1], 'rb') as f:
             out = f.read()
-        rep = verify(stock_data, out, model, profiles=profiles_for(model))
+        rep = verify(stock_data, out, model, profiles=profiles_for(model), key=key)
         if modelfw.load(model).bare:
             check_update.check_other_files(os.path.dirname(os.path.abspath(args[1])), model, rep)
     else:

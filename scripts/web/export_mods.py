@@ -51,6 +51,7 @@ import patch_main
 import routines
 import sigfind
 import sigpatch
+import validate
 from firmware import containers
 from launcher import layout, model, mods as mod_rows
 
@@ -262,9 +263,23 @@ def knobs(held_back):
             if (mod_rows.supports(row, player) and row.models != '*' and row.key not in held_back
                     and not row_patches(player, names[row.key])):
                 m = model.load(player)
-                found.append({'id': row.key, 'description': row.description, 'model': player, 'title': m.title,
-                              'linux': m.is_linux})
+                found.append({'id': row.key, 'description': row.description, 'model': player, 'title': m.title})
     return sorted(found, key=lambda knob: (knob['id'], knob['title']))
+
+
+# A player the command line has an update for and the page has not.
+ON_THE_COMMAND_LINE = ('The update of the %s is encrypted: a patched one is made on your own computer, with '
+                       'modtools/patch_update.py and the key of your own player.')
+
+
+def elsewhere():
+    """[{why, titles}] of the Linux players, none of which the page can patch:
+    the sentence patch_update.py refuses them with, once for all it is for."""
+    found = {}
+    for m in map(model.load, model.list_models()):
+        if m.is_linux:
+            found.setdefault(modelfw.no_update(m.id) or ON_THE_COMMAND_LINE, []).append(m.title)
+    return [{'why': why, 'titles': sorted(titles)} for why, titles in sorted(found.items())]
 
 
 def live_json(player):
@@ -287,6 +302,7 @@ def update_json(player):
     return {'bare': fw.bare, 'container': fw.container, 'sections': fw.sections, 'mainOff': fw.main_off,
             'windowEnd': modelfw.update_window_end(player), 'bootSha256': m.boot_sha256 or None,
             'file': main[0], 'sha256': main[1], 'otherFiles': [name for name, _ in modelfw.other_files(player)],
+            'skips': m.update_skips or None, 'notes': validate.flashing_notes(player),
             'page': m.fw_page or None, 'flat': container_json(fw.container)}
 
 
@@ -336,7 +352,8 @@ def manifest():
     held_back = held_back_mods()
     patched = sorted(set(patch_main.PATCH_SETS) | set(patch_gui.PATCH_SETS) | set(patch_main.DSP_SETS),
                      key=model.list_models().index)
-    return {'players': {player: player_json(player, held_back) for player in patched}, 'knobs': knobs(held_back)}
+    return {'players': {player: player_json(player, held_back) for player in patched}, 'knobs': knobs(held_back),
+            'elsewhere': elsewhere()}
 
 
 def holds(path, text):

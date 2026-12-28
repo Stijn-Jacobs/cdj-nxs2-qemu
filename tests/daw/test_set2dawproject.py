@@ -10,7 +10,7 @@ from lxml import etree
 
 import set2dawproject
 import setlog
-from test_set2flp import MIXER, Log, wav
+from test_set2flp import MIXER, Log, wav, with_effects
 
 RECORDING = setlog.RECORDING % ""
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -212,3 +212,27 @@ def test_the_sound_is_named_from_the_project_or_put_into_it(log):
     project.zip.close()
     next(r for r in log.rows if r["event"] == "load")["value"]["file"] = "tracks/gone.wav"
     assert Project(log).notes == ["missing: tracks/gone.wav"]
+
+
+def test_an_effect_is_the_recorded_deck_in_place_of_the_track(tmp_path):
+    log = with_effects(tmp_path)
+    project = Project(log)
+    at = lambda name: sorted((round(first / 2, 3), round(last / 2, 3)) for first, last, _ in project.clips(name))
+    assert at("Deck 1 effects") == [(10, 12)] and at("Effects on MASTER") == [(12, 20)]
+    assert at("Deck 2") == [(0, 12), (20, 60)] and at("Deck 2 without effects") == [(12, 20)]
+    mute = lambda name: project.tracks[name].find("Channel/Mute").get("value")
+    assert (mute("Deck 2 without effects"), mute("Deck 1 effects")) == ("true", "false")
+    assert [m.get("name") for m in project.root.iter("Marker")] == ["Deck 1 hot cue 3"]
+    _first, _last, sound = project.clips("Effects on MASTER")[0]
+    assert sound(24) == pytest.approx(12)
+    project.zip.close()
+    assert "Deck 1 effects" not in Project(log, effects="none").tracks
+
+
+def test_a_recorded_piece_begins_inside_a_frame_where_the_track_ends(tmp_path):
+    log = with_effects(tmp_path)
+    project = Project(log)
+    first, _, at = project.clips("Deck 1 effects")[0]
+    track = project.clips("Deck 1")[0]
+    assert first == pytest.approx(track[1], abs=1e-6)
+    assert at(first) * 44100 % 1 == pytest.approx(0.5, abs=0.05)

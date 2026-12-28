@@ -79,8 +79,13 @@ def mod_table(model_id):
     each mods/<mod>/<player>/standins.tbl. A row names its mod's knob, and the
     stand-in applies it only while that knob is on, so switching a mod on or
     off needs no new guest image."""
+    return "".join(" ".join(words) + "\n" for rows in mod_rows(model_id).values() for words in rows)
+
+
+def mod_rows(model_id):
+    """{mod: the rows, split into words, of its standins.tbl for this player}."""
     paths = sorted(glob.glob(os.path.join(MODS, "*", model_id, "standins.tbl")))
-    return "".join(" ".join(words) + "\n" for path in paths for words in _words(path))
+    return {os.path.basename(os.path.dirname(os.path.dirname(path))): list(_words(path)) for path in paths}
 
 
 def mod_libraries(model_id, built):

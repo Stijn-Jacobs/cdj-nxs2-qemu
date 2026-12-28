@@ -32,7 +32,8 @@ SPEC = {
         "xfader_gain": {"knob": "xfader_knob", "tables": ["side"], "points": 4, "side": "xfader_side", "falling": [2],
                         "through": [0], "scale": 0.1}},
     "color_fx": {},
-    "beatfx": {"full_depth": 1000, "off": 0, "names": {"5": "ECHO", "8": "PITCH"}, "in_percent": ["PITCH"],
+    "full_knob": 1000,
+    "beatfx": {"off": 0, "names": {"5": "ECHO", "8": "PITCH"}, "in_percent": ["PITCH"],
                "decks": {"0": 1, "5": 0}}}
 
 
@@ -78,6 +79,29 @@ def test_a_play_starts_and_stops_on_its_blocks():
     assert [e["event"] for e in lines[:2]] == ["set", "audio"]
     told = [e["t"] for e in lines if e["event"] == "pos"]
     assert max(b - a for a, b in zip(told, told[1:])) < 0.1
+
+
+def test_a_deck_is_by_hand_until_it_runs_forward_again(tmp_path, monkeypatch):
+    monkeypatch.setitem(SPEC, "by_hand", {"reverse": "reverse"})
+    monkeypatch.setitem(SPEC, "sound_unit", 0.5)
+    monkeypatch.setitem(SPEC, "sounds", {"1": "sound @dj 0 0"})
+    monkeypatch.setitem(SPEC, "deck_reads", dict(SPEC["deck_reads"], reverse="tick u8 reverse @dj $deck"))
+    p, wanted = Player(), []
+    p.log = program.SetLog(SPEC, "a player", p.lines.append, None, folder=str(tmp_path),
+                           keep=lambda deck, what: wanted.append((p.log.frame, deck, what)))
+    p.log.begin(RATE)
+    p.set(0, 1, position=50000, reverse=0)
+    end, sample = p.play(0, 1, 50000, 100)
+    p.set(end, 1, reverse=1)
+    end, sample = p.play(end, 1, sample, 50)            # not turned yet
+    end, sample = p.play(end, 1, sample, 100, -1.0)
+    p.set(end, 1, reverse=0)                            # let go, and still on its way back
+    last, sample = p.play(end, 1, sample, 100, -1.0)
+    p.play(last, 1, sample, 100)
+    p.close(last + 6500)
+    starts, ends = ([frame for frame, deck, what in wanted if deck == 1 and (what == 1) == on] for on in (True, False))
+    assert starts == [6400]
+    assert last <= min(ends) <= last + 128
 
 
 def test_a_loop_and_a_cue_are_jumps_with_their_reason():

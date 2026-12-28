@@ -25,53 +25,13 @@ if EMU not in sys.path:
 pytest.importorskip("cryptography")
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes  # noqa: E402
 
-from helpers import cpio_entries  # noqa: E402
+from helpers import cpio_entries, iso_image  # noqa: E402
 from linux import prepare  # noqa: E402
 from linux.unpack import KeyMismatch, aescbc_sector_iso, atcfw, cramfs, iso9660, luks1_iso, open_image  # noqa: E402
 
 SECTOR = 512
 CONFIG = b"#\n# Automatically generated file; DO NOT EDIT.\nCONFIG_TEST=y\n"
 CPIO = b"070701" + b"0" * 104 + b"TRAILER!!!\0\0"
-
-
-def iso_image(files):
-    """A minimal ISO 9660 image: files {"dir/name": data}, one directory deep."""
-    def record(name, extent, size, is_dir):
-        n = 33 + len(name)
-        n += n % 2
-        rec = bytearray(n)
-        rec[0] = n
-        rec[2:10] = struct.pack("<I", extent) + struct.pack(">I", extent)
-        rec[10:18] = struct.pack("<I", size) + struct.pack(">I", size)
-        rec[25] = 2 if is_dir else 0
-        rec[32] = len(name)
-        rec[33:33 + len(name)] = name
-        return bytes(rec)
-
-    dirs = sorted({path.split("/")[0] for path in files})
-    blocks = {}
-    nxt = 18 + 1 + len(dirs)
-    for path, data in sorted(files.items()):
-        blocks[path] = nxt
-        nxt += -(-len(data) // 2048)
-    root = record(b"\0", 18, 2048, True) + record(b"\1", 18, 2048, True)
-    root += b"".join(record(d.encode(), 19 + i, 2048, True) for i, d in enumerate(dirs))
-    image = bytearray(nxt * 2048)
-    image[18 * 2048:18 * 2048 + len(root)] = root
-    for i, d in enumerate(dirs):
-        body = record(b"\0", 19 + i, 2048, True) + record(b"\1", 18, 2048, True)
-        for path, data in sorted(files.items()):
-            if path.split("/")[0] == d:
-                body += record((path.split("/")[1] + ";1").encode(), blocks[path], len(data), False)
-        image[(19 + i) * 2048:(19 + i) * 2048 + len(body)] = body
-    for path, data in files.items():
-        image[blocks[path] * 2048:blocks[path] * 2048 + len(data)] = data
-    pvd = bytearray(2048)
-    pvd[0:6] = b"\1CD001"
-    pvd[156:190] = record(b"\0", 18, 2048, True)
-    image[16 * 2048:17 * 2048] = pvd
-    image[17 * 2048:17 * 2048 + 6] = b"\xffCD001"
-    return bytes(image)
 
 
 def kernel_image():
