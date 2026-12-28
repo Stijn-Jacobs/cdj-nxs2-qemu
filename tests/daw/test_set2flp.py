@@ -12,8 +12,10 @@ import pytest
 
 import flp
 import set2flp
+import setlog
 
 RATE = 8000
+RECORDING = setlog.RECORDING % ""
 
 
 def wav(path, seconds):
@@ -25,9 +27,24 @@ def wav(path, seconds):
         w.writeframes(bytes(4 * int(seconds * RATE)))
 
 
+with open(os.path.join(os.path.dirname(setlog.HERE), "xdjrx3", "record.json"), encoding="utf-8") as _file:
+    MIXER = json.load(_file)["mixer"]
+
+
+def levels(values):
+    """The different values among `values`, lowest first; what differs by a rounding is one."""
+    found = []
+    for v in sorted(values):
+        if not found or v - found[-1] > 3e-4:
+            found.append(v)
+    return found
+
+
 class Log:
     def __init__(self, folder):
         self.folder, self.rows = str(folder), []
+        self.add(0, 0, "set", {"version": 1, "player": "XDJ-RX3"})
+        self.add(0, 0, "mixer", MIXER)
 
     def add(self, t, deck, event, value):
         self.rows.append({"t": t, "deck": deck, "event": event, "value": value})
@@ -49,7 +66,8 @@ class Log:
         with open(os.path.join(self.folder, "set.jsonl"), "w", encoding="utf-8") as f:
             f.writelines(json.dumps(r) + "\n" for r in sorted(self.rows, key=lambda r: r["t"]))
         out = os.path.join(self.folder, "set.flp")
-        notes = set2flp.Export(self.folder, out, kw.get("full_paths", False)).run()
+        notes = set2flp.Export(self.folder, out, kw.get("full_paths", False), kw.get("follow_tempo", False),
+                               kw.get("effects", "recorded")).run()
         return Project(out, notes)
 
 
@@ -57,7 +75,7 @@ class Project:
     def __init__(self, path, notes):
         (_, count, self.ppq), events = flp.read(path)
         self.notes, self.channels, self.clips, self.values, targets = notes, [], [], {}, {}
-        self.tracks = []
+        self.tracks, self.markers, self.routes = [], [], []
         channel = None
         for eid, data in events:
             if eid == 156:
@@ -79,6 +97,10 @@ class Project:
                 self.tracks.append({"muted": not data[12], "grouped": bool(data[46])})
             elif eid == 239:
                 self.tracks[-1]["name"] = data.decode("utf-16le").rstrip("\0")
+            elif eid == 205:
+                self.markers.append(data.decode("utf-16le").rstrip("\0"))
+            elif eid == 235:
+                self.routes.append(data.find(1))
             elif eid == 225:
                 for i in range(0, len(data), 12):
                     _, param, _, slot, value = struct.unpack_from("<IBBHi", data, i)
@@ -152,7 +174,7 @@ def test_the_set_starts_at_the_first_track_not_at_the_recording(tmp_path):
     log.add(0, 0, "audio", {"file": "master.wav", "role": "master", "start": 0.0})
     project = log.export()
     assert project.on("one")[0]["beat"] == 0
-    exact, = project.on("EXACT master")
+    exact, = project.on(RECORDING)
     assert (exact["beat"], exact["start"]) == (0, pytest.approx(60000, abs=1))
 
 
@@ -187,7 +209,7 @@ def test_a_tempo_ride_is_automation_and_one_clip(tmp_path):
     for k in range(1, 1200):
         position += (120 if k < 400 else 126) / 120 / 20
         log.add(k / 20, 1, "pos", position)
-    project = log.export()
+    project = log.export(follow_tempo=True)
     assert len(project.on("one")) == 1
     lane = project.lanes[flp.TEMPO_TARGET]
     assert flp.tempo_of(120) == pytest.approx(lane[0][1]) and flp.tempo_of(126) == pytest.approx(lane[-1][1], abs=1e-4)
@@ -217,13 +239,44 @@ def test_an_eq_lane_drives_the_same_band_of_two_inserts(tmp_path):
     project = log.export()
     first, fader = (project.lanes[flp.eq_target(i, 0)] for i in (1, 5))
     assert first == fader
-    heights = {round((v - 0.5) * 36, 2) for _, v in first}
-    assert heights == {0, -4.54, -10.84}
+    assert levels(v for _, v in first) == pytest.approx([0.5 + db / 36 for db in (-10.84, -4.54, 0)], abs=3e-4)
     for insert in (2, 6):
         assert project.values[(insert, flp.EQ_GAIN + 2)] == 0
         assert project.values[(insert, flp.EQ_FREQ + 2)] != flp.EQ_FREQ_DEFAULT[2]
     assert project.values[(1, flp.EQ_FREQ)] != project.values[(5, flp.EQ_FREQ)]
     assert flp.eq_target(2, 2) not in project.lanes
+
+
+def eq_project(tmp_path, *head):
+    log = two_decks(tmp_path)
+    log.rows[:2] = []
+    for event, value in head:
+        log.add(0, 0, event, value)
+    for t, db in ((0, 0.0), (10, -4.26), (20, -12.0)):
+        log.add(t, 1, "eq_low", db)
+    return log.export()
+
+
+def test_a_log_from_before_the_mixer_line_gets_its_players(tmp_path):
+    with_line, without = (eq_project(tmp_path, *head) for head in (
+        [("mixer", MIXER)], [("set", {"version": 1, "player": "XDJ-RX3"})]))
+    assert with_line.lanes == without.lanes and with_line.values == without.values
+
+
+def test_an_eq_that_was_not_fitted_gets_the_plain_bands(tmp_path):
+    project = eq_project(tmp_path, ("set", {"version": 1, "player": "a deck of tomorrow"}))
+    assert levels(v for _, v in project.lanes[flp.eq_target(1, 0)]) == pytest.approx(
+        [0.5 + db / 36 for db in (-6, -2.13, 0)], abs=3e-4)
+    assert [project.values[(1, flp.EQ_FREQ + band)] for band in range(3)] == list(flp.EQ_FREQ_DEFAULT)
+
+
+def test_a_newer_log_is_refused_and_an_unknown_event_is_not(tmp_path):
+    log = two_decks(tmp_path)
+    log.add(3, 1, "something new", {"a": 1})
+    log.export()
+    log.rows[0]["value"]["version"] = setlog.VERSION + 1
+    with pytest.raises(ValueError, match="newer"):
+        log.export()
 
 
 def test_a_trim_past_the_mixer_top_moves_to_the_master(tmp_path):
@@ -241,7 +294,7 @@ def test_exact_master_is_muted_at_its_own_speed_and_cut_at_the_transitions(tmp_p
     wav(os.path.join(log.folder, "master.wav"), 40.0)
     log.add(0, 0, "audio", {"file": "master.wav", "role": "master", "start": 0.0})
     project = log.export()
-    clips = project.on("EXACT master")
+    clips = project.on(RECORDING)
     assert [c["beat"] for c in clips] == [0, 32, 64]
     assert all(c["start"] == pytest.approx(c["beat"] * 500, abs=1) for c in clips)
     assert project.stretch(clips[0])[0] == 0
@@ -257,8 +310,8 @@ def test_the_exact_master_keeps_its_length_in_time_where_the_tempo_changes(tmp_p
         log.add(10 + k / 20, 1, "pos", 10 + k / 20 * 1.05)
     wav(os.path.join(log.folder, "master.wav"), 20.0)
     log.add(0, 0, "audio", {"file": "master.wav", "role": "master", "start": 0.0})
-    project = log.export()
-    first, second = project.on("EXACT master")
+    project = log.export(follow_tempo=True)
+    first, second = project.on(RECORDING)
     assert project.stretch(first)[0] == 0
     assert project.stretch(second)[0] == pytest.approx(20 * 126 / 60, abs=0.1)
     for clip, bpm in ((first, 120.0), (second, 126.0)):
@@ -272,6 +325,12 @@ def test_an_mp3_is_stretched_by_all_the_frames_it_holds(tmp_path):
     with open(os.path.join(log.folder, "tracks", "Track.mp3"), "wb") as f:
         f.write(b"ID3\x04\x00\x00\x00\x00\x00\x0a" + bytes(10) + frame * 320)
     log.play(1, 0, 6, 0.0, 1.0)
+    log.load(2, "Grid.wav", 128.0, 20)
+    log.play(2, 0, 20, 0.0, 1.0)
+    p = log.export()
+    assert p.stretch(p.on("Track")[0])[0] == 0
+    log.rows = [r for r in log.rows if not (r["deck"] == 1 and r["event"] in ("play", "pos", "stop"))]
+    log.play(1, 0, 6, 0.0, 128 / 120)
     p = log.export()
     assert p.stretch(p.on("Track")[0])[0] == pytest.approx(320 * 1152 / 44100 * 2, abs=0.05)
 
@@ -312,10 +371,10 @@ def test_one_speed_analysed_at_205_and_102_5_keeps_one_tempo(tmp_path):
     log.play(2, 4, 16, 0.0, 1.0)
     p = log.export()
     assert p.bpm == pytest.approx(205.0, abs=0.01)
-    assert len(p.lanes[flp.TEMPO_TARGET]) == 2
+    assert flp.TEMPO_TARGET not in p.lanes
     clip = p.on("Café Halb")[0]
     assert p.sample(clip).endswith("Café Halb.mp3")
-    assert p.stretch(clip)[0] == pytest.approx(20 * 205 / 60, abs=0.05)
+    assert p.stretch(clip)[0] == 0 and clip["beats"] == pytest.approx(12 * 205 / 60, abs=0.05)
 
 
 def test_a_track_without_a_bpm_plays_at_its_own_speed(tmp_path):
@@ -327,7 +386,7 @@ def test_a_track_without_a_bpm_plays_at_its_own_speed(tmp_path):
     p = log.export()
     clip = p.on("Jingle")[0]
     beats, _ = p.stretch(clip)
-    assert beats == pytest.approx(10 * 128 / 60, abs=0.05)
+    assert beats == 0
     assert clip["start"] == pytest.approx(1000, abs=10) and clip["end"] == pytest.approx(8000, abs=10)
 
 
@@ -337,7 +396,7 @@ def test_a_set_of_tracks_without_a_bpm_still_exports(tmp_path):
     log.play(1, 2, 8, 0.0, 1.0)
     p = log.export()
     assert p.bpm == 120.0
-    assert p.stretch(p.on("Jingle")[0])[0] == pytest.approx(20, abs=0.05)
+    assert p.stretch(p.on("Jingle")[0])[0] == 0
 
 
 def test_a_track_mark_is_a_marker_on_its_beat(tmp_path):
@@ -350,3 +409,147 @@ def test_a_track_mark_is_a_marker_on_its_beat(tmp_path):
     marks = [(int.from_bytes(a[1], "little"), b[1].decode("utf-16le"))
              for a, b in zip(events, events[1:]) if a[0] == 148 and b[0] == 205]
     assert marks == [(16 * flp.PPQ, "Mark 1\0")]
+
+
+def by_hand(folder):
+    """Two decks as a DJ plays them: CUE presses with the fader closed and with it open, the jog,
+    a TEMPO that is not quite the other deck's."""
+    log = Log(folder)
+    log.load(1, "one.wav", 120, 200.0)
+    log.load(2, "two.wav", 118, 200.0, keylock=True)
+    for deck in (1, 2):
+        log.add(0, deck, "fader", 0.0)
+        log.add(0, deck, "trim", 1.0)
+        for k in range(20):
+            log.play(deck, (deck - 1) * 40 + k / 4, (deck - 1) * 40 + k / 4 + 0.08, 1.0, 1.0)
+    log.add(6, 1, "fader", 1.0)
+    log.add(50, 2, "fader", 1.0)
+    log.play(1, 6, 90, 1.0, 1.0)
+    log.add(48, 2, "play", 1.0)
+    position = 1.0
+    for k in range(1, 1640):
+        t = 48 + k / 20
+        speed = 1.0 if t < 60 else 1.0165
+        speed += 0.04 if 70 < t < 70.6 or 80 < t < 80.4 else 0.0002 if t > 100 else 0
+        position += speed / 20
+        log.add(t, 2, "pos", position)
+    log.add(130, 2, "stop", position)
+    for k in range(6):
+        log.play(2, 131 + k / 2, 131 + k / 2 + 0.15, 30.0, 1.0165)
+    wav(os.path.join(log.folder, "master.wav"), 140)
+    log.add(0, 0, "audio", {"file": "master.wav", "role": "master", "start": 0.0})
+    return log
+
+
+def test_a_set_played_by_hand_has_one_tempo_and_few_channels(tmp_path):
+    project = by_hand(tmp_path).export()
+    assert project.bpm == 120
+    assert flp.TEMPO_TARGET not in project.lanes and "Tempo" not in [t.get("name") for t in project.tracks]
+    samples = [c for c in project.channels if c.get(196) and c[196].decode("utf-16le").rstrip("\0").endswith(".wav")]
+    assert len(samples) <= 5
+    assert {project.stretch(c)[0] for c in project.on(RECORDING)} == {0}
+    assert {project.stretch(c)[0] for c in project.on("one")} == {0}
+
+
+def test_cue_presses_are_left_out_only_where_nobody_heard_them(tmp_path):
+    project = by_hand(tmp_path).export()
+    assert len(project.on("one")) == 1
+    taps = [c for c in project.on("two") if c["start"] == pytest.approx(30000, abs=2)]
+    assert len(taps) == 6
+    assert any(note.startswith("left out: 40 short plays") for note in project.notes)
+
+
+def test_no_clip_is_far_from_where_the_deck_was(tmp_path):
+    log = by_hand(tmp_path)
+    project = log.export()
+    first = min(r["t"] for r in log.rows if r["event"] == "play" and r["t"] >= 6)
+    heard = [(r["t"] - first, r["value"]) for r in log.rows if r["deck"] == 2 and r["event"] == "pos" and 48 < r["t"] < 130]
+    worst = 0.0
+    for t, at in heard:
+        beat = t * 2 + project.on("one")[0]["beat"]
+        clip = next(c for c in project.on("two") if c["beat"] - 0.02 <= beat <= c["beat"] + c["beats"] + 0.02)
+        part = (beat - clip["beat"]) / clip["beats"]
+        worst = max(worst, abs(clip["start"] + part * (clip["end"] - clip["start"]) - at * 1000))
+    assert worst < 40
+
+
+@pytest.mark.parametrize("follow", [False, True])
+def test_a_set_that_goes_faster_once(tmp_path, follow):
+    log = Log(tmp_path)
+    for i in range(6):
+        name, deck = "t%d.wav" % i, 1 + i % 2
+        log.load(deck, name, 205, 60)
+        log.rows[-2]["t"] = log.rows[-1]["t"] = i * 20
+        log.play(deck, i * 20 + 0.01, i * 20 + 30, 0.0, 1.0 if i < 3 else 210 / 205)
+    project = log.export(follow_tempo=follow)
+    assert project.bpm == pytest.approx(205, abs=0.01)
+    lane = project.lanes.get(flp.TEMPO_TARGET, [])
+    assert levels(v for _, v in lane) == (pytest.approx([flp.tempo_of(b) for b in (205, 210)], abs=1e-4) if follow else [])
+    # Following, the track that plays on over the change is there at both tempos.
+    assert len({c["channel"] for i in range(6) for c in project.on("t%d" % i)}) == (7 if follow else 6)
+
+
+def with_effects(tmp_path):
+    """Two decks at 120 from 0 to 60 s; an effect on deck 1 at 10 to 14 s, and one on the master at 12 to 20 s."""
+    log = Log(tmp_path)
+    for deck in (1, 2):
+        log.load(deck, "t%d.wav" % deck, 120, 60)
+        log.play(deck, 0, 60, 0.0, 1.0)
+    wav(os.path.join(log.folder, "deck1-1.wav"), 9)
+    log.add(20, 1, "audio", {"file": "deck1-1.wav", "role": "effects", "start": 10.0, "begin": 10.0, "end": 14.0,
+                             "names": ["FILTER"]})
+    log.add(26, 0, "audio", {"file": "master.wav", "role": "effects", "start": 0, "begin": 12.0, "end": 20.0,
+                             "names": ["ECHO"]})
+    wav(os.path.join(log.folder, "master.wav"), 60)
+    log.add(5, 1, "jump", {"from": 5.0, "to": 5.0, "why": "hotcue", "number": 3})
+    return log
+
+
+def test_an_effect_is_the_recorded_deck_in_place_of_the_track(tmp_path):
+    log = with_effects(tmp_path)
+    project = log.export()
+    at = lambda name: sorted((c["beat"] / 2, (c["beat"] + c["beats"]) / 2) for c in project.on(name))
+    insert = lambda name: project.channels[project.on(name)[0]["channel"]][22][0]
+    assert at("Deck 1 effects") == [(10, 12)]       # after that the master's has deck 1 in it
+    assert at("Effects on MASTER") == [(12, 20)]
+    assert at("Deck 2 without effects") == [(12, 20)]
+    assert at("t2") == [(0, 12), (20, 60)]
+    assert at("Deck 1 without effects")[0][0] == 10 and at("Deck 1 without effects")[-1][1] == 20
+    assert not [c for c in at("t1") if c[0] < 20 and c[1] > 10]
+    muted = {t["name"]: t["muted"] for t in project.tracks if "name" in t}
+    assert muted["Deck 1 without effects"] and not muted["Deck 1 effects"]
+    # Past the deck's own controls, but not past MASTER; the master's past everything.
+    assert (insert("Deck 1 effects"), project.routes[14], insert("Effects on MASTER")) == (14, 13, 0)
+    piece, = project.on("Effects on MASTER")
+    assert piece["start"] == pytest.approx(12000, abs=1)
+    assert "Deck 1 hot cue 3" in project.markers
+    assert "deck 1, as recorded: FILTER" in project.notes
+
+
+def test_a_project_can_leave_the_effects_out(tmp_path):
+    log = with_effects(tmp_path)
+    project = log.export(effects="none")
+    assert not [t for t in project.tracks if "effects" in t.get("name", "").lower()]
+    assert sum(c["beats"] for c in project.on("t2")) == 120
+
+
+def test_an_effect_on_a_master_without_its_volume_goes_through_it(tmp_path):
+    log = with_effects(tmp_path)
+    for row in log.rows:
+        if row["event"] == "audio" and not row["deck"]:
+            row["value"]["before_master"] = True
+    project = log.export()
+    piece, = project.on("Effects on MASTER")
+    assert project.channels[piece["channel"]][22][0] == 14
+
+
+def test_a_recorded_piece_is_never_early_and_leaves_no_gap(tmp_path):
+    log = with_effects(tmp_path)
+    for row in log.rows:
+        if row["event"] == "audio" and row["deck"]:
+            row["value"].update(start=10.0031, begin=10.0031)     # between two ticks, nearer to the first
+    project = log.export()
+    piece, = project.on("Deck 1 effects")
+    assert piece["beat"] / 2 >= 10.003
+    assert piece["start"] / 1000 == pytest.approx(piece["beat"] / 2 - 10.0031, abs=0.0001)
+    assert piece["beat"] in [pytest.approx(c["beat"] + c["beats"]) for c in project.on("t1")]

@@ -22,7 +22,12 @@ read 2 tick str engine_file @dj 0
 read 3 tick out:0x8 engine_loop @out @dj 7
 read 4 tick frame 0 0 1
 read 5 tick i32 engine_gone @dj
+object mixer mixer_get
+sound 1 @mixer 8 16 - @mixer 8 8
+tail 0 @mixer 8 16 - @mixer 8 8
 go
+keep 1 2
+keep 0 2
 """
 
 
@@ -66,7 +71,7 @@ def test_the_values_and_the_master_share_one_clock(player, tmp_path):
 
     values = {n: [(frame, data) for kind, number, frame, data in records if kind == "V" and number == n]
               for n in range(6)}
-    assert values[0] == [(64 * i, struct.pack("<i", 64 * i + 1)) for i in range(700)]
+    assert values[0] == [(64 * i + 64, struct.pack("<i", 64 * i + 1)) for i in range(700)]
     # The others are read by the port's own thread up to 50 times a second, and sent when they changed.
     knob, path = values[1], values[2]
     assert [data for _f, data in knob] == [struct.pack("<f", 0.25), struct.pack("<f", 0.5)]
@@ -79,3 +84,25 @@ def test_the_values_and_the_master_share_one_clock(player, tmp_path):
     assert values[3] == [(0, struct.pack("<i", 1007))]
     assert values[4] == [(0, struct.pack("<i", 0x201))]
     assert values[5] == []
+
+
+@pytest.mark.skipif(struct.calcsize("P") != 8, reason="the player's structures as laid out with 64-bit pointers")
+def test_a_decks_sound_and_what_an_effect_adds_to_it(player, tmp_path):
+    records = [r for r in _records(player, tmp_path) if r[0] == "D"]
+    deck, tail = ([r for r in records if r[1] == number] for number in (1, 0))
+    # What came before the last RECORD_LAG frames, and one block in WET_LOOK looked at.
+    frames = [frame for _k, _n, frame, _d in deck]
+    assert frames == [64 * i for i in range(len(frames))] and 400 < len(frames) < 560
+    assert {len(data) for _k, _n, _f, data in tail} == {4}
+    left = [struct.unpack_from("<f", data)[0] for _k, _n, _f, data in deck]
+    assert [i for i, v in enumerate(left) if v != -1] == list(range(0, len(left), 8))
+    assert max(left[:100:8]) < 1e-9 and all(v == pytest.approx(0.01, rel=0.01) for v in left[104::8])
+    for _k, _n, frame, data in deck[:100:9]:
+        assert struct.unpack_from("<2f", data, 4) == pytest.approx([frame / 65536 / 2] * 2)
+
+
+def test_a_sound_that_is_not_wanted_does_not_come(player, tmp_path, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "ASK", ASK.replace("keep 1 2", "keep 1 1").replace("keep 0 2", "keep 0 0"))
+    records = [r for r in _records(player, tmp_path) if r[0] == "D"]
+    assert {number for _k, number, _f, _d in records} == {1}
+    assert {struct.unpack_from("<f", data)[0] for _k, _n, _f, data in records} == {-1}

@@ -5,7 +5,9 @@ profile, and the guest initrd made of the firmware's initramfs and the overlay.
 """
 import io
 import os
+import shutil
 import stat
+import subprocess
 import sys
 
 import pytest
@@ -110,6 +112,18 @@ def test_guest_initrd_is_the_initramfs_then_the_overlay(xdjaz, standin_so, tmp_p
     assert (tmp_path / "guest-initrd.cpio").read_bytes().endswith((tmp_path / "overlay.cpio").read_bytes())
 
 
+@pytest.mark.parametrize("mid,path", [("djs1000", "/root/pdj/EP113_Main_R"), ("xdjrx3", "/root/pdj/rbp"), ("xdjrx", "/root/pioneer/rbp")])
+def test_the_patch_rows_are_placed_in_the_player_whatever_arguments_it_starts_with(mid, path, standin_so, tmp_path, monkeypatch):
+    with open(str(tmp_path / "initramfs.cpio"), "wb") as f:
+        w = cpio.Writer(f)
+        w.file(path, b"the player", 0o755)
+        w.close()
+    placed_in = []
+    monkeypatch.setattr(image.sites, "place", lambda table, player: placed_in.append(player) or table)
+    image.guest_initrd(model.load(mid), str(tmp_path), standin_so)
+    assert placed_in == [b"the player"]
+
+
 def test_the_cabinet_goes_where_the_start_script_copies_it_into_the_settings(standin_so, tmp_path):
     cdj3000x = model.load("cdj3000x")
     (tmp_path / "cabinet" / "encryption").mkdir(parents=True)
@@ -178,6 +192,17 @@ def test_the_xdjxz_links_are_sealed_over_swapped_words_one_period_apart(xdjxz):
     assert auth[1] == "/dev/i2c-1" and auth[3].startswith("regs=0501")
 
 
+@pytest.mark.skipif(not shutil.which("sh"), reason="no sh")
+@pytest.mark.parametrize("player, says", [
+    ("kill -SEGV $$", "start-player: the player died of signal 11; start it again"),
+    ("exit 3", "start-player: the player ended by itself (exit code 3); start it again")])
+def test_the_console_says_that_the_player_is_gone(xdjxz, standin_so, player, says):
+    start = cpio_entries(image.overlay(xdjxz, standin_so))["usr/lib/cdj/start-player.sh"][1].decode()
+    end = start[start.index('\n"$@"\n'):]
+    run = subprocess.run(["sh", "-c", end, "start-player", "sh", "-c", player], capture_output=True, text=True, timeout=20)
+    assert run.stdout.splitlines()[-1] == says
+
+
 def test_the_xdjxz_overlay_starts_the_player_from_busybox_init(xdjxz, standin_so):
     got = cpio_entries(image.overlay(xdjxz, standin_so))
     assert got["init"] == (stat.S_IFLNK | 0o777, b"/sbin/init")
@@ -188,6 +213,22 @@ def test_the_xdjxz_overlay_starts_the_player_from_busybox_init(xdjxz, standin_so
     assert b"disable-module=gal" in got["usr/etc/directfbrc"][1]
     for name, (_, data) in got.items():
         assert not any(p in name.encode() + data for p in (b"@PLAYER", b"@USB_", b"@BOARD")), name
+
+
+@pytest.mark.parametrize("family", sorted(os.listdir(image.FAMILIES)))
+def test_every_family_has_its_loopback_up_without_pro_dj_link(family):
+    """systemd brings the loopback up itself; a family whose overlay replaces
+    the unit's rc scripts does it in its start script, whatever the run has."""
+    folder = image.family_dir(family)
+    with open(os.path.join(folder, "overlay.list"), encoding="utf-8") as f:
+        paths = {line.split()[1] for line in f if line.strip() and not line.startswith("#")}
+    if "/etc/inittab" not in paths:
+        assert any(path.startswith("/etc/systemd/system/") for path in paths)
+        return
+    with open(os.path.join(folder, "overlay", "start-player.sh"), encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    # Not indented: in no "if", loop or function.
+    assert lines.index("ifconfig lo 127.0.0.1 up") < lines.index('"$@"')
 
 
 def test_the_boot_logo_is_drawn_top_left_on_a_black_screen_sized_frame(xdjxz, standin_so, tmp_path):
@@ -319,3 +360,28 @@ def test_the_xdjaz_tap_levels_read_its_mixer_link():
     for level in levels:
         unit, top, low, shift = (int(v, 0) for v in level.split(":"))
         assert max(top, low) < int(links[unit]["crc"], 0) and shift in (0, 2, 4, 6)
+
+
+def test_a_mods_library_goes_before_the_stand_in_while_its_knob_is_on(standin_so, tmp_path):
+    assert not any("CDJ_SET" in name for name in cpio_entries(image.overlay(model.load("xdjrx3"), standin_so)))
+    library = os.path.join(os.path.dirname(standin_so), "mods", "set_recorder-xdjrx3.so")
+    os.makedirs(os.path.dirname(library))
+    with open(library, "wb") as f:
+        f.write(b"library")
+    got = cpio_entries(image.overlay(model.load("xdjrx3"), standin_so))
+    assert got["usr/lib/cdj/mods/CDJ_SET_RECORDER.so"][1] == b"library"
+    start = got["usr/lib/cdj/start-player.sh"][1].decode()
+    sh = shutil.which("sh")
+    if not sh:
+        pytest.skip("no sh")
+    loop = start[start.index("for arg in $(cat /proc/cmdline)"):start.index("set -- /root/pdj/rbp")]
+    (tmp_path / "CDJ_SET_RECORDER.so").write_text("")
+    loop = loop.replace("/usr/lib/cdj/mods", ".").replace("LD_PRELOAD", "LIBRARIES")
+    before, own = "./CDJ_SET_RECORDER.so standin.so", "standin.so"
+    # Tried on /bin/true first: a library that was cut short ends whatever it is loaded into.
+    for line, tried, want in (("CDJ_SET_RECORDER=1", "true", before), ("CDJ_SET_RECORDER=1", "false", own),
+                              ("CDJ_SET_RECORDER=0", "true", own), ("quiet CDJ_OTHER=1", "true", own)):
+        script = loop.replace("$(cat /proc/cmdline)", line).replace("/bin/true", tried)
+        ran = subprocess.run([sh, "-c", "LIBRARIES=standin.so\n%s\necho $LIBRARIES" % script], cwd=tmp_path,
+                             capture_output=True, text=True)
+        assert ran.stdout.strip() == want

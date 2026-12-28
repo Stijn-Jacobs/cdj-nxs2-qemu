@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""A player's face as data: players/<model>/face.json.
+"""A player's face as data: players/<model>/face.json, or mixers/<model>/face.json.
 
 The CDJ-2000NXS2's face is the FACE of players/cdj2000nxs2/layout.py, drawn by
 the art.py beside it. Every other player gets a file instead: its size and
@@ -459,7 +459,9 @@ from dataclasses import dataclass, field, replace
 import controls as C
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PLAYERS = os.path.join(os.path.dirname(HERE), "players")
+if os.path.dirname(HERE) not in sys.path:
+    sys.path.append(os.path.dirname(HERE))
+from launcher import units  # noqa: E402
 
 
 class Shape(enum.Enum):
@@ -827,18 +829,18 @@ def _fit(screen, frame):
 
 
 def _read(model):
-    with open(os.path.join(PLAYERS, model, "face.json"), encoding="utf-8") as f:
+    with open(os.path.join(units.folder(model), "face.json"), encoding="utf-8") as f:
         return json.load(f)
 
 
 def _names():
-    return sorted(m for m in os.listdir(PLAYERS) if os.path.isfile(os.path.join(PLAYERS, m, "face.json")))
+    return [m for m in units.every() if os.path.isfile(os.path.join(units.folder(m), "face.json"))]
 
 
 def models():
-    """Every player with a face."""
-    return sorted(m for m in os.listdir(PLAYERS)
-                  if any(os.path.isfile(os.path.join(PLAYERS, m, name)) for name in ("face.json", "layout.py")))
+    """Every player and mixer with a face."""
+    return [m for m in units.every()
+            if any(os.path.isfile(os.path.join(units.folder(m), name)) for name in ("face.json", "layout.py"))]
 
 
 def available():
@@ -1052,11 +1054,11 @@ def _needle_report(n):
 
 
 def _own(model, ref):
-    return "players.%s.%s" % (model, ref) if ref else ""
+    return "%s.%s" % (units.package(model), ref) if ref else ""
 
 
 def load(model):
-    if os.path.isfile(os.path.join(PLAYERS, model, "layout.py")):
+    if os.path.isfile(os.path.join(units.folder(model), "layout.py")):
         return named(_own(model, "layout.FACE"))
     d = _read(model)
     if "controls" in d:
@@ -1105,8 +1107,6 @@ def load(model):
 
 
 def named(ref):
-    """What a face names as "module.name", from its folder in players/."""
+    """What a face names as "module.name", from its own folder."""
     module, _, name = ref.rpartition(".")
-    if os.path.dirname(PLAYERS) not in sys.path:
-        sys.path.append(os.path.dirname(PLAYERS))
     return getattr(importlib.import_module(module), name)

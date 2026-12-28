@@ -56,6 +56,22 @@ static struct engine {
 
 static const uint16_t curve[4] __attribute__((used)) = { 1, 2, 3, 4 };
 
+/* A mixer of one channel, whose sound after the fader is at half and has something of its own from block 100. */
+static float dry[2 * 64], wet[2 * 64];
+static struct {
+    int number;
+    float *dry, *wet;
+} channel_only = { 0, dry, wet };
+static struct {
+    int number;
+    void *channel;
+} mixer_only = { 0, &channel_only };
+
+static __attribute__((used, noinline)) void *mixer_get(void)
+{
+    return &mixer_only;
+}
+
 static __attribute__((used, noinline)) struct engine *engine_get(void)
 {
     return &engine_only;
@@ -98,8 +114,11 @@ int main(int argc, char **argv)
         engine_only.block = i;
         for (int k = 0; k < 64; k++) {
             block[2 * k] = block[2 * k + 1] = i * 64 + k;
+            dry[2 * k] = dry[2 * k + 1] = (i * 64 + k) / 65536.0f;
+            wet[2 * k] = dry[2 * k] / 2 + (i >= 100 ? 0.1f : 0);
+            wet[2 * k + 1] = dry[2 * k + 1] / 2 - (i >= 100 ? 0.1f : 0);
         }
-        standin_record_values(0);
+        standin_record_values(64);
         standin_record_sound(block, 64, 44100, 4, 24, 0);
         usleep(1000);
     }

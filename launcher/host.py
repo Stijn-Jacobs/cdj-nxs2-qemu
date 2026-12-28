@@ -248,11 +248,11 @@ def _unreserved(port, step, ranges):
 
 # The first TCP port of a player's links; CDJ_MCU_PORT moves all of them
 # together, so players started side by side do not pick the same ones. Each
-# group of ports sits at a fixed distance from it: the panel, QMP and --record
-# just below, the MCU links at it, the mixer DSP chain's 20 above and the deck
+# group of ports sits at a fixed distance from it: the panel, QMP and a mod's
+# own just below, the MCU links at it, the mixer DSP chain's 20 above and the deck
 # MCUs' controls 40 above.
 MCU_PORT = 40150
-PANEL_OFFSET, QMP_OFFSET, RECORD_OFFSET, CHAIN_OFFSET, DECK_OFFSET = -10, -9, -8, 20, 40
+PANEL_OFFSET, QMP_OFFSET, BESIDE_OFFSET, CHAIN_OFFSET, DECK_OFFSET = -10, -9, -8, 20, 40
 
 
 def port_base(env):

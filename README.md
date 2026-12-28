@@ -98,7 +98,8 @@ picture also needs a [key file](docs/firmware-keys.md) from your own unit.
 | **Mixers** | | | |
 | DJM-900NXS2 | <img src="docs/img/mark-experimental.svg" width="12" height="12" alt=""> Experimental | 2.08 | |
 
-The DJM-900NXS2 makes no sound yet.
+The DJM-900NXS2 makes no sound yet. The other DJM mixers are drawings or first starts:
+[what each one does](models/README.md#mixers).
 
 </details>
 
@@ -273,7 +274,11 @@ are on from the start; the rest are off until you choose them in setup:
 Most of them also [go into a real firmware update](docs/mods.md#patching-a-real-firmware-update)
 for a player you own, with a check of the result before you flash it. The BPM
 with two decimals and the two display fixes are for the emulated player only.
-Try a mod in the emulator before you flash it.
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/)
+does it in your browser: pick the player and its official update, switch on
+mods, and download the patched file. Your file stays on your computer. No
+patched update has been tried on a real player yet, so try a mod in the
+emulator before you flash it.
 
 ### MIDI controllers
 
@@ -309,7 +314,7 @@ are run from the source version.
 - [MIDI controllers](midi/README.md): mapping a controller, and the [DJ-202 on the all-in-ones](midi/dj-202.md).
 - [Pro DJ Link](docs/pro-dj-link.md): which players link, rekordbox and Ableton Live.
 - [Club check](docs/club-check.md): a USB stick tried on the players a club has.
-- [Mods](docs/mods.md): what each mod does, and patching a real firmware update.
+- [Mods](docs/mods.md): what each mod does, and patching a real firmware update, also [in the browser](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/).
 
 **Players**
 

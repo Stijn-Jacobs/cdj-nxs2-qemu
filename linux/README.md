@@ -11,7 +11,7 @@ overlay. Their profile sets `MODEL_PLATFORM=linux` and
 | `prepare.py` | the firmware steps `decrypt` and `kernel_payload`, as `launcher/firmware.py` runs them |
 | `cpio.py`, `image.py` | the overlay, written as a newc archive from the family's `overlay.list`, and the guest initrd: the firmware's initramfs byte for byte, then the overlay |
 | `kernel/` | the pinned kernel (`VERSION`), its config over defconfig (`arm64.config`) and `build_kernel.sh` |
-| `standin/` | the `LD_PRELOAD` stand-in for the board devices, run in the guest: `core.c` reads `/etc/cdj-standin.tbl` and routes each call to its kind in `kinds/` |
+| `standin/` | the `LD_PRELOAD` stand-in for the board devices, run in the guest: `core.c` reads `/etc/cdj-standin.tbl` and routes each call to its kind in `kinds/`. `build.sh` also builds the mods' own libraries, `mods/<mod>/<player>/preload.c`, which go in front of it while the mod is on |
 | `families/<family>/` | per board: `family.conf`, the stand-in table `standins.tbl`, the sub-MCU idle frames, and the overlay |
 
 On the user's machine, setup step 3 needs the update and the key and installs

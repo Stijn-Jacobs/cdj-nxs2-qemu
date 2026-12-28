@@ -29,6 +29,10 @@ from .qmp import Qmp
 START_S = 120
 # The mixer's DSP writes its profile, or its module the counts, when it ends.
 STOP_S = 120
+# The longest the player may take over one QMP command, and over its greeting,
+# which it keeps from a second client while another is connected.
+ANSWER_S = 60
+GREETING_S = 5
 
 
 class Play(vm_snapshot.Reach):
@@ -43,14 +47,17 @@ class Play(vm_snapshot.Reach):
 
 
 def connect(port):
-    """QMP on the player's port, once it listens."""
+    """QMP on the player's port, once it listens and greets. A play that waits
+    without a limit for either would hold setup up for ever."""
     deadline = time.time() + START_S
     while True:
         try:
-            return Qmp.tcp(port, None)
-        except OSError:
+            qmp = Qmp.tcp(port, GREETING_S)
+            qmp.sock.settimeout(ANSWER_S)
+            return qmp
+        except OSError as e:
             if time.time() >= deadline:
-                raise
+                raise OSError("no answer on the player's QMP port %d in %d s (%s)" % (port, START_S, e)) from e
             time.sleep(0.5)
 
 
@@ -90,7 +97,6 @@ def main():
         err("the mixer's DSP does not run here (see above)")
         return 1
     controls, panels = vm.deck_controls(m, mcus, env)
-    os.makedirs(lay.logs, exist_ok=True)
     vm.prepare(lay, m, env)
     port = int(env["CDJ_VM_QMP_PORT"])
     failed = ""
@@ -109,7 +115,11 @@ def main():
         failed = str(e)
     finally:
         player.terminate()
-        player.wait()
+        try:
+            player.wait(STOP_S)
+        except subprocess.TimeoutExpired:
+            failed = failed or "the player did not end within %d s" % STOP_S
+            player.kill()
         console.close()
         for name, proc, _log in running:
             # Windows ends a process at once, with nothing written; the DSP's

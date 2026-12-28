@@ -82,7 +82,7 @@ import time
 import traceback
 
 from . import app_check as cdj_app_check
-from . import cache_check, chain, host, mod_regress, mods, probe, sample_stick, screen, setup
+from . import cache_check, chain, host, mod_regress, mods, probe, sample_stick, screen, setup, units
 from . import model as cdj_model
 from .layout import Layout
 
@@ -154,7 +154,7 @@ def check_spec(model_id):
     plain JSON with any of DEFAULT_SPEC's keys; "checks" names the checks
     that apply to the player."""
     spec = dict(DEFAULT_SPEC)
-    path = os.path.join(screen.PLAYERS, model_id, "check.json")
+    path = os.path.join(units.folder(model_id), "check.json")
     if os.path.isfile(path):
         with open(path, encoding="utf-8") as f:
             given = json.load(f)

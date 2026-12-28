@@ -25,11 +25,6 @@ bridge. Ctrl-C stops everything.
                                  the player's headphones output on a second
                                  sound device, for this start (see "Headphones"
                                  in docs/using-the-deck.md)
-         ./start.sh --record <folder>
-                                 record the set you play into a new folder: the
-                                 sound, and what the decks and the mixer did
-                                 (the XDJ-RX3 so far; see "Recording a set" in
-                                 docs/using-the-deck.md)
          ./start.sh --booth     start the mixer and the players of the booth
                                  ./setup.sh --booth made, with the sound
                                  from the mixer
@@ -55,7 +50,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import booth_run, chain, conf, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, record, setup, sites, vm
+from . import beside, booth_run, chain, conf, controller, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, setup, sites, units, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout, commands
@@ -238,9 +233,10 @@ def _rebuild_if_stale(lay, player, env, dry):
 
 def _net_backend_ok(qemu):
     """True when this QEMU has the 'user' (slirp) netdev that --net needs. A vm
-    QEMU built without libslirp lists no 'user' backend."""
+    QEMU built without libslirp lists no 'user' backend. The Arm QEMUs have no
+    default machine and without one print no list."""
     try:
-        out = subprocess.run([qemu, "-netdev", "help"], capture_output=True, text=True)
+        out = subprocess.run([qemu, "-M", "none", "-netdev", "help"], capture_output=True, text=True)
     except OSError:
         return False
     return "user" in (out.stdout + out.stderr).split()
@@ -316,6 +312,16 @@ def _offer_faster_module(lay, player, env, dry):
     if subprocess.run(chain.launcher_argv() + ["run", "dsp_build"],
                       env=chain.launcher_env(dict(env, CDJ_MODEL=player.id))).returncode != 0:
         chain.err("the DSP module build failed; starting with the old one")
+
+
+def _warn_about_module(lay, player, env):
+    """Behind the virtual deck the rig writes to logs/rig.log, so what it says
+    about a DSP module that is missing or no longer fits is said here too."""
+    if env.get("C66X_JIT") or env.get("MODULE"):
+        return
+    notice = dsp_module.check(lay, player).notice
+    if notice:
+        chain.warn_banner(*notice)
 
 
 # cdj.conf: the players whose start no longer asks to build the DSP module.
@@ -397,11 +403,12 @@ def stop(lay):
 
 def main(argv):
     dry, app, service, model_id, web, net, phones = False, None, None, "", "", False, ""
-    booth, folder = False, ""
+    booth, lay = False, Layout()
+    mod_options, given = beside.options(lay), {}
     args = iter(argv)
     for a in args:
         if a == "stop":
-            return stop(Layout())
+            return stop(lay)
         if a == "--dry-run":
             dry = True
         elif a == "--app":
@@ -425,29 +432,32 @@ def main(argv):
             if not phones:
                 chain.err("--headphones needs a sound device or off")
                 return 2
-        elif a == "--record":
-            folder = next(args, "")
-            problem = record.folder_problem(folder) if folder else "--record needs a folder"
+        elif a in mod_options:
+            m = mod_options[a]
+            value = next(args, "")
+            problem = beside.module(lay, m).check(value) if value else "it is given as " + m.option
             if problem:
                 chain.err(problem)
                 return 2
+            given[m.key] = value
         elif a == "--model":
             model_id = next(args, "")
             if not model_id:
                 chain.err("--model needs a player (one of: %s)" % " ".join(model.list_models()))
                 return 2
         elif a in ("-h", "--help"):
-            sys.stdout.write(commands(__doc__[__doc__.index("  usage:"):]))
+            usage, knobs = __doc__[__doc__.index("  usage:"):].split("  env:", 1)
+            sys.stdout.write(commands(usage + beside.usage(lay) + "  env:" + knobs))
             return 0
         else:
             chain.err("unknown argument: %s (./start.sh --help)" % a)
             return 2
-    lay = Layout()
     if booth and model_id:
         chain.err("--booth starts the mixer and players ./setup.sh --booth chose, so it takes no --model")
         return 2
-    if booth and folder:
-        chain.err("--record records one player, so it does not go with --booth")
+    if booth and given:
+        chain.err("%s is for one player, so it does not go with --booth" % " ".join(
+            name for name, m in mod_options.items() if m.key in given))
         return 2
     if booth and dry:
         return booth_run.main(lay, conf.load(lay.conf, warn=chain.err), dry)
@@ -474,9 +484,15 @@ def main(argv):
         missing.pop("stick", None)
     if missing:
         return main(argv) if _finish_setup(lay, player, missing, dry, bool(model_id)) else 1
-    flags = _leave_out_unsupported(player, c, {"app": app, "web": web, "service": service, "net": net,
-                                                "record": folder})
+    flags = _leave_out_unsupported(player, c, {"app": app, "web": web, "service": service, "net": net})
     app, web, service, net = flags["app"], flags["web"], flags["service"], flags["net"]
+    offered = {m.key: m for m in mods.load(lay, player.id)}
+    for name, m in mod_options.items():
+        if m.key in given and m.key not in offered:
+            say("%s needs the %s mod, which is not made for the %s; starting without it" % (name, m.key, player.title))
+            del given[m.key]
+        elif m.key in given:
+            os.environ.update({knob: m.on for knob in mods.env_names(m.env)})
     left_off = mods.left_off(lay, player.id, c, os.environ)
     if left_off:
         say("not made for the %s, so left off: %s (docs/mods.md)" % (player.title, ", ".join(m.key for m in left_off)))
@@ -508,7 +524,9 @@ def main(argv):
         app_cmd = _face_app(lay, c, player, env) if use_app else []
         if app_cmd is None:
             return 1
-        return vm.start(player, env, dry, _vm_bridge(lay, player, c), app_cmd, net, flags["record"])
+        bridge = _vm_bridge(lay, player, c)
+        return vm.start(player, env, dry, bridge, app_cmd, net,
+                        beside.prepare(lay, player, c, env, given, panel=bool(bridge or app_cmd)))
     if not player.is_rig:
         # A board without a screen has the app's window or none.
         use_app = (c["CDJ_APP"] == "1" or not player.has_window) if app is None else app
@@ -523,6 +541,7 @@ def main(argv):
         service = nonempty(os.environ, "SERVICE", "0") == "1" or c["CDJ_SERVICE"] == "1"
     env = dict(os.environ)
     env["SERVICE"] = "1" if service else "0"
+    besides = [] if service else beside.prepare(lay, player, c, env, given)
     # mods.apply applies every mod's own cdj.conf choice (high_fps,
     # live_clock, ...) unless the caller's own environment already set that
     # knob. SERVICE MODE is not a mod (see above): it has no folder in mods/.
@@ -573,6 +592,8 @@ def main(argv):
     if not _rebuild_if_stale(lay, player, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
+    if app:
+        _warn_about_module(lay, player, env)
 
     # The virtual deck app (app/virtual_deck.py) and the web deck
     # (app/web_deck.py) replace the display board's QEMU window: each deck's
@@ -625,7 +646,7 @@ def main(argv):
         return 0
     if web_cmd:
         say("deck in the browser: %s" % web_url)
-    return run(lay, env, launch, bridge, app_cmd, web_cmd)
+    return run(lay, env, launch, bridge, app_cmd, web_cmd, besides)
 
 
 # How start leaves out a feature the player does not support: the cdj.conf
@@ -639,7 +660,7 @@ _KNOBS_OFF = {"service": ("SERVICE",), "snapshot": ("SNAPSHOT",), "stick_image":
 
 def _leave_out_unsupported(player, c, flags):
     """Says, one line each, which model.FEATURES this start is asked for (by
-    cdj.conf `c`, the flags {app, web, service, net, record} or the environment) that
+    cdj.conf `c`, the flags {app, web, service, net} or the environment) that
     the player does not support, and leaves them out. Returns the flags."""
     env = os.environ
     asked = {"two_decks": c["CDJ_DECKS"] == "2", "djlink": c["CDJ_DJLINK"] == "1",
@@ -647,7 +668,7 @@ def _leave_out_unsupported(player, c, flags):
              "web": bool(flags["web"]),
              "service": (c["CDJ_SERVICE"] == "1" or env.get("SERVICE") == "1") if flags["service"] is None
              else flags["service"],
-             "net": flags["net"], "record": bool(flags["record"]),
+             "net": flags["net"],
              "midi": c["CDJ_CONTROLLER"] != "none", "headphones": c["CDJ_HEADPHONES"] != "off",
              "snapshot": bool(env.get("SNAPSHOT")),
              "stick_image": bool(env.get("MEDIA_IMG_SRC") or env.get("MEDIA_IMG_SRC2")),
@@ -729,7 +750,7 @@ def _start_deck(lay, player, c, dry, app=False):
         if player.dsps:
             # A mixer: its controls go to its panel stand-in (launcher/mixer_relay.py).
             port = host.pick_tcp_port(MIXER_APP_PORT)
-            with open(os.path.join(lay.emu, "players", player.app_face, "face.json"), encoding="utf-8") as f:
+            with open(os.path.join(units.folder(player.app_face, lay.emu), "face.json"), encoding="utf-8") as f:
                 env["CDJ_MIXER_APP"] = "%s1:%d" % (json.load(f)["tag"], port)
             app_cmd += ["--relay", "127.0.0.1:%d" % port]
             return deck.start(player, env, dry, app_cmd, decks)
@@ -765,7 +786,7 @@ def _shown(argv):
     return " ".join(argv)
 
 
-def run(lay, env, launch, bridge, app_cmd, web_cmd=()):
+def run(lay, env, launch, bridge, app_cmd, web_cmd=(), besides=()):
     os.makedirs(lay.logs, exist_ok=True)
     # A booth names the file it stops this player by.
     env["LAUNCHER_STOP_FILE"] = chain.stop_file() or "%s/cdj-stop-%d" % (lay.tmp, os.getpid())
@@ -776,11 +797,12 @@ def run(lay, env, launch, bridge, app_cmd, web_cmd=()):
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, lambda *_: chain.hangup(stop))
     helpers = []
+    for b in besides:
+        b.start(beside.Running())
     try:
         if bridge:
             # The bridge reconnects on its own, so it can start before the relay is up.
-            with open(os.path.join(lay.logs, "bridge.log"), "wb") as log:
-                helpers.append(subprocess.Popen(bridge, stdout=log, stderr=subprocess.STDOUT))
+            helpers.append(controller.Bridge(bridge, lay.logs))
             say("controller bridge running (log: logs/bridge.log)")
         if web_cmd:
             with open(os.path.join(lay.logs, "web.log"), "wb") as log:
@@ -808,4 +830,6 @@ def run(lay, env, launch, bridge, app_cmd, web_cmd=()):
     finally:
         for p in helpers:
             p.terminate()
+        for b in besides:
+            b.close()
         chain.remove(env["LAUNCHER_STOP_FILE"])

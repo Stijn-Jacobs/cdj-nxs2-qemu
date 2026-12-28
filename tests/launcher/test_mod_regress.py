@@ -171,8 +171,9 @@ def test_a_patch_that_found_no_site_is_named(tmp_path):
 
 # The mods whose effect no screen, network or USB step can tell from the stock
 # player: high_fps and live_clock only draw more often,
-# and dsp_probe by design changes nothing.
-UNOBSERVABLE = {"high_fps", "live_clock", "dsp_probe"}
+# dsp_probe by design changes nothing, and set_recorder writes files beside the
+# emulator when its keys are held.
+UNOBSERVABLE = {"high_fps", "live_clock", "dsp_probe", "set_recorder"}
 
 
 def test_every_published_mod_proves_its_effect():

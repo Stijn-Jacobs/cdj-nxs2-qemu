@@ -347,6 +347,17 @@ def test_only_a_qemu_that_fails_is_said_to_have_stopped_by_itself(monkeypatch, t
     assert ("stopped by itself" in out.out + out.err) == bool(says) and says in out.out + out.err
 
 
+def test_a_first_start_makes_the_folder_of_the_console_log(monkeypatch, tmp_path):
+    """The release check starts a player without vm.start, and QEMU does not make it."""
+    monkeypatch.setattr(vm.image, "guest_initrd", lambda *a: None)
+    monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
+    monkeypatch.setattr(vm, "standin", lambda *a: "")
+    (tmp_path / "emmc.img").touch()
+    lay = types.SimpleNamespace(logs=str(tmp_path / "logs"))
+    vm.prepare(lay, types.SimpleNamespace(guest_arch="arm"), {})
+    assert (tmp_path / "logs").is_dir()
+
+
 def test_a_started_player_gives_its_console_to_the_launcher(monkeypatch, tmp_path):
     """Not to a file of QEMU's own, whose writes hold the player up on a busy disk."""
     said = ("import socket, sys; kind, host, port = sys.argv[-1].split(':'); assert kind == 'tcp'; "
@@ -431,7 +442,7 @@ def test_a_stand_in_change_marks_only_the_stand_in_stale(tmp_path):
         _stamps("cdj_kernel_stamp arm") + "\n")
     (guest / "standin.so.src.stamp").write_text("0\n")
     assert [os.path.basename(p) for p in vm.stale_guest(lay, "arm")] == ["standin.so"]
-    (guest / "standin.so.src.stamp").write_text(_stamp("linux/standin") + "\n")
+    (guest / "standin.so.src.stamp").write_text(_stamps("cdj_guest_stamp standin.so arm") + "\n")
     assert vm.stale_guest(lay, "arm") == []
 
 
@@ -900,9 +911,11 @@ def test_a_headphones_card_is_the_last_device_and_saved_points_ignore_its_host_e
     lay = type("L", (), {"packaged": False, "extract": str(tmp_path), "usb_image": str(tmp_path / "usb.img"),
                          "logs": str(tmp_path), "emu": EMU})()
     env = {"VM_QEMU": "qemu-system-arm", "GUI_DISPLAY": "none", "AUDIODEV": "wav,path=m.wav"}
-    off, _env = vm.command(lay, m, env)
-    one, _env = vm.command(lay, m, dict(env, HEADPHONES_AUDIODEV="wav,path=1.wav"))
+    # What a mixer's DSP is asked for is what this start plays, not what the shell has left over.
+    off, off_env = vm.command(lay, m, dict(env, CDJ_OUTPUTS="booth"))
+    one, one_env = vm.command(lay, m, dict(env, HEADPHONES_AUDIODEV="wav,path=1.wav"))
     two, _env = vm.command(lay, m, dict(env, HEADPHONES_AUDIODEV="wav,path=2.wav"))
+    assert "CDJ_OUTPUTS" not in off_env and one_env["CDJ_OUTPUTS"] == "headphones"
     assert one[-1] == "virtio-sound-pci,audiodev=headphones,streams=1"
     assert one[one.index("-append") + 1] == off[off.index("-append") + 1] + " CDJ_OUTPUTS=headphones"
     assert one[:one.index("-append")] == off[:off.index("-append")]
@@ -922,3 +935,14 @@ def test_a_port_is_picked_once(monkeypatch):
     monkeypatch.setattr(host, "_PICKED", set())
     first = host.pick_tcp_port(42150)
     assert host.pick_tcp_port(42150) != first
+
+
+def test_the_network_backends_are_asked_of_a_qemu_without_a_default_machine(monkeypatch):
+    """The Arm QEMUs answer -netdev help with an error unless a machine is named."""
+    from launcher import start
+
+    def qemu(argv, **_kw):
+        listed = "Available netdev backend types:\nsocket\nuser\n" if "-M" in argv else ""
+        return start.subprocess.CompletedProcess(argv, not listed, listed, "" if listed else "No machine specified")
+    monkeypatch.setattr(start.subprocess, "run", qemu)
+    assert start._net_backend_ok("qemu-system-aarch64")

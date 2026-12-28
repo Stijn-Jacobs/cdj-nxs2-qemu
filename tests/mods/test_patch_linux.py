@@ -1,0 +1,405 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""modtools/patch_update.py on a made-up Linux player (patch_linux.py): its
+update is an AES-CBC sector
+image with a made-up key, its program a small ELF file in a tar.gz beside
+other files. No maker's bytes are involved."""
+
+import gzip
+import hashlib
+import io
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+import tarfile
+import types
+import zlib
+
+import pytest
+
+EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+for folder in (EMU, os.path.join(EMU, "modtools"), os.path.join(EMU, "scripts", "web"), os.path.join(EMU, "tests", "web")):
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+
+pytest.importorskip("cryptography")
+import export_mods  # noqa: E402
+import modelfw  # noqa: E402
+import patch_linux  # noqa: E402
+import patch_update  # noqa: E402
+import validate  # noqa: E402
+from helpers import iso_image, path, run_script  # noqa: E402
+from launcher import model  # noqa: E402
+from linux import sites  # noqa: E402
+from linux.unpack import aescbc_sector_iso, iso9660, open_image  # noqa: E402
+from webnode import NODE, needs_node  # noqa: E402
+
+KEY = b"a key made up for this test\n"
+CODE = (0xe5941024, 0xe0611281, 0xe583200c, 0xe12fff1e)
+FIXED = (0xe5941024, 0xe0711281, 0x5583200c, 0xe12fff1e)
+ROW = "no_master - patch sig=e5941024,e0611281,e583200c off=4 new=0xe0711281,0x5583200c\n"
+OTHERS = {"images/uImage": b"kernel" * 700, "images/u-boot.bin.nand": b"boot" * 900, "images/EUP.mot": b"S0 mcu",
+          "tools/update": b"\x7fELF updater"}
+
+
+def program(code=CODE, tail=b"data"):
+    body = struct.pack("<%dI" % len(code), *code)
+    head = b"\x7fELF\1\1\1" + bytes(9) + struct.pack("<HHIIIIIHHHHHH", 2, 40, 1, 0x8054, 52, 0, 0, 52, 32, 1, 0, 0, 0)
+    size = 84 + len(body)
+    return head + struct.pack("<8I", 1, 0, 0x8000, 0x8000, size, size, 5, 0x1000) + body + tail
+
+
+def archive(code=program()):
+    """The player's tar.gz: odd owners, modes and times, in an odd order."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.GNU_FORMAT) as t:
+        for name, data, mode, uid, when in (("pdj/start", b"#!/bin/sh\n", 0o775, 7, 11), ("pdj/rbp", code, 0o755, 0, 22),
+                                            ("pdj/app.rev", b"Rev 1", 0o640, 1000, 33)):
+            e = tarfile.TarInfo(name)
+            e.size, e.mode, e.uid, e.mtime = len(data), mode, uid, when
+            t.addfile(e, io.BytesIO(data))
+    return gzip.compress(out.getvalue(), 1, mtime=44)
+
+
+def seal(image, version=b"1.20", name=b"MADE-UP"):
+    key = KEY.split(b"\n")[0].ljust(32, b"\0")
+    body = aescbc_sector_iso.cbc_encrypt(key, image, 0)
+    return body + name + version + b"\0" + struct.pack("<I", zlib.crc32(body))
+
+
+def write(folder, changed, *version):
+    """in.UPD of the made-up player, with the files `changed` in it."""
+    (folder / "in.UPD").write_bytes(seal(iso_image({**OTHERS, "images/pdj.tar.gz": archive(), **changed}), *version))
+
+
+@pytest.fixture
+def player(tmp_path, monkeypatch):
+    """The profile of the made-up player, its update and key in tmp_path."""
+    family = tmp_path / "made-up"
+    family.mkdir()
+    (family / "standins.tbl").write_text(ROW)
+    family_dir, mod_rows = patch_linux.guest.family_dir, patch_linux.guest.mod_rows
+    monkeypatch.setattr(patch_linux.guest, "family_dir", lambda f: str(family) if f == "made-up" else family_dir(f))
+    monkeypatch.setattr(patch_linux.guest, "mod_rows", lambda name: (
+        {"set_recorder": [["sound", "/dev/snd", "alsa", "card=1"]]} if name == "madeup" else mod_rows(name)))
+    m = types.SimpleNamespace(
+        id="madeup", title="MADE-UP", container="aescbc_sector_iso", player="/root/pdj/rbp -r", fw_version="1.20",
+        linux_family="made-up", linux_rootfs=["images/rootfs.cramfs:/", "images/pdj.tar.gz:/root"], is_linux=True,
+        upd=["in.UPD"], upd_sha256=["0"], main_section="1", update_window_end=None, update_closed="",
+        update_recovery="What the player does then.", update_room=0x10000, update_skips="never", update_raise=None,
+        update_keys="",
+        update_force_keys="",
+        update_fixes={"sync_fix": ("no_master", "A fix")}, update_sha256="", fw_page="")
+    real = model.load
+    monkeypatch.setattr(model, "load", lambda name: m if name == "madeup" else real(name))
+    (tmp_path / "key").write_bytes(KEY)
+    write(tmp_path, {})
+    image = iso_image({**OTHERS, "images/pdj.tar.gz": archive()})
+    m.update_sha256 = hashlib.sha256(iso9660.without(image, "images/pdj.tar.gz")
+                                     + gzip.decompress(archive())).hexdigest()
+    return m
+
+
+def patch(folder, *names, source="in.UPD", target="out.UPD", key="key"):
+    argv = ["patch_update.py", "--model", "madeup", "--key", str(folder / key), str(folder / source),
+            str(folder / target)] + list(names)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sys, "argv", argv)
+        patch_update.main()
+    return (folder / target).read_bytes()
+
+
+def refused(folder, why, *names, **kw):
+    with pytest.raises(SystemExit, match=why):
+        patch(folder, *names, **kw)
+    assert not (folder / "out.UPD").exists()
+
+
+def unpacked(folder, name):
+    with open(str(folder / name), "rb") as f:
+        image = open_image("aescbc_sector_iso", f, str(folder / "key"))
+        return {path: iso9660.member(image, path).read() for path, _, _ in iso9660.files(image)}
+
+
+def entries(tar_gz):
+    with tarfile.open(fileobj=io.BytesIO(tar_gz)) as t:
+        return [(e.name, e.mode, e.uid, e.gid, e.mtime, e.size, t.extractfile(e).read()) for e in t]
+
+
+def test_no_mod_gives_the_same_file(player, tmp_path):
+    assert patch(tmp_path) == (tmp_path / "in.UPD").read_bytes()
+
+
+def test_a_repack_without_a_mod_unpacks_to_the_same_files(player, tmp_path):
+    update = patch_linux.LinuxUpdate(player, str(tmp_path / "key"))
+    data = (tmp_path / "in.UPD").read_bytes()
+    out = update.encode(data, update.decode(data))
+    assert out != data and update.version(out) == "1.20"
+    (tmp_path / "again.UPD").write_bytes(out)
+    before, after = unpacked(tmp_path, "in.UPD"), unpacked(tmp_path, "again.UPD")
+    assert gzip.decompress(before.pop("images/pdj.tar.gz")) == gzip.decompress(after.pop("images/pdj.tar.gz"))
+    assert before == after
+
+
+def test_a_fix_changes_its_own_words_and_nothing_else(player, tmp_path, capsys):
+    out = patch(tmp_path, "sync_fix")
+    before, after = unpacked(tmp_path, "in.UPD"), unpacked(tmp_path, "out.UPD")
+    old, new = entries(before.pop("images/pdj.tar.gz")), entries(after.pop("images/pdj.tar.gz"))
+    assert before == after
+    assert [e[:6] for e in old] == [e[:6] for e in new]
+    assert [e[6] for e in new] == [old[0][6], program(FIXED), old[2][6]]
+    # Sectors that did not change keep even their encrypted bytes.
+    source = (tmp_path / "in.UPD").read_bytes()
+    image = open_image("aescbc_sector_iso", io.BytesIO(source), str(tmp_path / "key"))
+    kernel, = [offset for path, offset, _ in iso9660.files(image) if path == "images/uImage"]
+    assert out[kernel:kernel + 4096] == source[kernel:kernel + 4096]
+    assert len(out) == len(source) and out[-16:-4] == source[-16:-4]
+    said = capsys.readouterr().out
+    assert "all 2 changed ranges are writes a mod declared" in said
+    assert player.update_recovery in said and validate.NOT_TRIED in said and validate.AT_RISK in said
+
+
+def test_a_fix_already_in_the_update_is_recognised(player, tmp_path, capsys):
+    out = patch(tmp_path, "sync_fix")
+    assert patch(tmp_path, "sync_fix", source="out.UPD", target="again.UPD") == out
+    assert "sync_fix already applied" in capsys.readouterr().out
+
+
+def test_the_emulator_leaves_a_row_out_that_came_with_the_update(capsys):
+    assert "old=0xe0611281 " in sites.place(ROW, program())
+    assert sites.place(ROW, program(FIXED)) == ""
+    assert "no_master left out: the player has it already" in capsys.readouterr().out
+
+
+def test_validate_names_the_fix_in_a_file_made_elsewhere(player, tmp_path):
+    patch(tmp_path, "sync_fix")
+    rep = validate.verify((tmp_path / "in.UPD").read_bytes(), (tmp_path / "out.UPD").read_bytes(), "madeup",
+                          key=str(tmp_path / "key"))
+    assert not rep.failed and "as our patcher does for: sync_fix" in rep.text()
+    assert "section 1 (MADE-UP): changed" in rep.text()
+
+
+def test_another_version_is_refused(player, tmp_path):
+    write(tmp_path, {}, b"1.21")
+    refused(tmp_path, "it is version 1.21; the mods for the MADE-UP were made for 1.20 only", "sync_fix")
+
+
+def test_another_key_is_refused(player, tmp_path):
+    (tmp_path / "wrong").write_bytes(b"another key\n")
+    refused(tmp_path, "does not decrypt this update", "sync_fix", key="wrong")
+    refused(tmp_path, "give the key of your own player", "sync_fix", key="missing")
+
+
+def test_a_damaged_update_is_refused(player, tmp_path):
+    data = bytearray((tmp_path / "in.UPD").read_bytes())
+    data[40000] ^= 1
+    (tmp_path / "in.UPD").write_bytes(data)
+    refused(tmp_path, "the file is damaged or was changed", "sync_fix")
+
+
+@pytest.mark.parametrize("change", [
+    {"images/uImage": b"Kernel" + b"kernel" * 699},
+    {"images/pdj.tar.gz": archive(program(tail=b"Data"))},
+    {"images/pdj.tar.gz": archive(program(CODE[:3] + (0xe1a00000,)))},
+])
+def test_an_update_somebody_else_changed_is_refused(player, tmp_path, change):
+    write(tmp_path, change)
+    refused(tmp_path, "somebody else changed it", "sync_fix")
+
+
+def test_a_mod_that_is_no_patch_of_the_program_is_refused(player, tmp_path):
+    refused(tmp_path, "needs the library the emulator loads, which has never run on a real player", "set_recorder")
+    refused(tmp_path, "unknown mod nothing", "nothing")
+
+
+def test_an_archive_larger_than_the_player_reads_is_refused(player, tmp_path):
+    player.update_room = 100
+    refused(tmp_path, "larger than the 100 bytes the MADE-UP reads", "sync_fix")
+
+
+def volume_size(image):
+    little, big = struct.unpack("<I", image[16 * 2048 + 80:][:4])[0], struct.unpack(">I", image[16 * 2048 + 84:][:4])[0]
+    assert little == big
+    return little * 2048
+
+
+def test_an_archive_that_does_not_fit_goes_to_the_end_of_the_image(player, tmp_path, monkeypatch):
+    """One rule: where it was when it fits, else at the end. Either way the
+    update holds the same files, is recognised again and passes validate."""
+    in_place = patch(tmp_path, "sync_fix", target="place.UPD")
+    monkeypatch.setattr(patch_linux.LinuxUpdate, "to_end", True)
+    at_end = patch(tmp_path, "sync_fix", target="end.UPD")
+    monkeypatch.setattr(patch_linux.LinuxUpdate, "to_end", False)
+    assert len(in_place) == (tmp_path / "in.UPD").stat().st_size < len(at_end)
+    assert unpacked(tmp_path, "place.UPD") == unpacked(tmp_path, "end.UPD")
+    for name, data in (("place.UPD", in_place), ("end.UPD", at_end)):
+        with open(str(tmp_path / name), "rb") as f:
+            image = open_image("aescbc_sector_iso", f, str(tmp_path / "key")).read()
+        assert volume_size(image) == len(image) == len(data) - 16
+    rep = validate.verify((tmp_path / "in.UPD").read_bytes(), at_end, "madeup", key=str(tmp_path / "key"))
+    assert not rep.failed and "larger than the maker's: images/pdj.tar.gz did not fit where it was" in rep.text()
+    assert patch(tmp_path, source="end.UPD", target="same.UPD") == at_end
+
+
+def test_a_larger_archive_leaves_its_place(player, tmp_path, monkeypatch):
+    place = iso9660.room(len(archive()))
+    monkeypatch.setattr(patch_linux, "gzip_into", lambda header, content, room: (
+        None if room <= place else gzip.compress(content, 0)))
+    out = patch(tmp_path, "sync_fix")
+    size = len(unpacked(tmp_path, "out.UPD")["images/pdj.tar.gz"])
+    assert size > place and len(out) == (tmp_path / "in.UPD").stat().st_size + iso9660.room(size)
+
+
+def test_replacing_a_file_of_an_image_sets_its_size_in_both_directory_trees():
+    image = iso_image({"a/one": b"1" * 70, "a/two": b"2" * 5000})
+    offset, = [offset for path, offset, _ in iso9660.files(io.BytesIO(image)) if path == "a/one"]
+    record = struct.pack("<I", offset // 2048) + struct.pack(">I", offset // 2048)
+    image += record + struct.pack("<I", 70) + struct.pack(">I", 70)       # as in a second tree
+    out = iso9660.replace(image, "a/one", b"three")
+    assert out.count(record + struct.pack("<I", 5) + struct.pack(">I", 5)) == 2 and len(out) == len(image)
+    assert iso9660.member(io.BytesIO(out), "a/one").read() == b"three"
+    assert iso9660.replace(out, "a/one", b"1" * 70) == image
+    moved = iso9660.replace(image, "a/one", b"3" * 3000)
+    end = -(-len(image) // 2048)
+    assert len(moved) == (end + 2) * 2048 and moved.count(struct.pack("<I", end) + struct.pack(">I", end)) == 2
+    assert iso9660.member(io.BytesIO(moved), "a/one").read() == b"3" * 3000
+    assert iso9660.member(io.BytesIO(moved), "a/two").read() == b"2" * 5000
+    assert iso9660.without(moved, "a/one") == iso9660.without(image, "a/one") == iso9660.without(out, "a/one")
+    with pytest.raises(ValueError, match="somebody else"):
+        iso9660.replace(image[:offset + 80] + b"x" + image[offset + 81:], "a/one", b"")
+
+
+@pytest.mark.parametrize("m", [m for m in map(model.load, model.list_models()) if m.is_linux], ids=lambda m: m.id)
+def test_every_linux_player_either_takes_a_patch_or_says_why_not(m):
+    patches = patch_linux.mods_for(m.id)
+    if m.update_room:
+        assert m.update_recovery and m.key == "byok" and len(m.update_sha256) == 64
+        assert patches and modelfw.no_update(m.id) is None
+        assert not {"set_recorder", "cdj_set_recorder"} & set(patches)
+    else:
+        assert not patches and modelfw.no_update(m.id) == modelfw.NO_UPDATE[m.update_closed]
+
+
+def test_the_command_lists_the_fix_and_says_why_a_signed_update_is_left_alone():
+    def command(*args):
+        return run_script("modtools/patch_update.py", "--model", *args)
+    assert command("xdjrx3", "--list").stdout.startswith("sync_fix ")
+    assert "for the CDJ-3000X: the maker signs it" in command("cdj3000x", "--list").stderr
+
+
+@pytest.mark.parametrize("path", ["docs/mods.md", "web/patch/index.html"])
+def test_the_risk_is_told_in_the_same_words_everywhere(path):
+    with open(os.path.join(EMU, path), encoding="utf-8") as f:
+        text = " ".join(re.sub(r"</?(strong|li)>", " ", f.read()).split())
+    assert validate.NOT_TRIED in text and validate.AT_RISK in text
+
+
+# -- the page (web/patch_linux.js), held to the same updates -------------------------
+
+
+@pytest.fixture
+def page(player, tmp_path):
+    """Runs web/patch_update.js on updates of the made-up player: page(*jobs)
+    with jobs of (source, target, mods), each looked into and patched."""
+    manifest = {"players": {"madeup": export_mods.linux_json("madeup", set())}}
+    (tmp_path / "mods.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    def run(*jobs, key="key"):
+        (tmp_path / "jobs.json").write_text(json.dumps([
+            {"model": "madeup", "input": str(tmp_path / source), "output": str(tmp_path / target), "mods": mods,
+             "key": key and str(tmp_path / key), "inspect": True} for source, target, mods in jobs]))
+        done = subprocess.run([NODE, path("web", "test_update.mjs"), str(tmp_path / "jobs.json"),
+                               str(tmp_path / "mods.json")], capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0, done.stderr
+        return json.loads(done.stdout)
+    return run
+
+
+def lines_of(rep):
+    """A report without the sizes, which differ with the compressor."""
+    return [re.sub(r"\d+ bytes", "n bytes", line) for line in rep]
+
+
+@needs_node
+def test_the_page_makes_the_update_the_command_makes(player, page, tmp_path):
+    patch(tmp_path, "sync_fix")
+    fixed, untouched = page(("in.UPD", "js.UPD", ["sync_fix"]), ("in.UPD", "none.UPD", []))
+    assert fixed["identified"] == {"model": "madeup", "role": "firmware", "version": "1.20"}
+    assert [row["fit"] for row in fixed["inspect"]["rows"]] == ["fits"] and fixed["report"]["sync_fix"][0] == "applied"
+    ours, theirs = unpacked(tmp_path, "out.UPD"), unpacked(tmp_path, "js.UPD")
+    assert entries(ours.pop("images/pdj.tar.gz")) == entries(theirs.pop("images/pdj.tar.gz")) and ours == theirs
+    data = (tmp_path / "js.UPD").read_bytes()
+    assert data[-16:-4] == (tmp_path / "in.UPD").read_bytes()[-16:-4]
+    rep = validate.verify((tmp_path / "in.UPD").read_bytes(), data, "madeup", targets={"player"},
+                          spans={"player": {"sync_fix": spans_of(player, tmp_path)}}, key=str(tmp_path / "key"))
+    assert lines_of(" ".join(line) for line in fixed["checks"]) == lines_of(map(" ".join, rep.lines))
+    assert fixed["notChecked"] == rep.not_checked
+    assert (tmp_path / "none.UPD").read_bytes() == (tmp_path / "in.UPD").read_bytes()
+
+
+def spans_of(player, folder):
+    spans = {}
+    update = patch_linux.LinuxUpdate(player, str(folder / "key"))
+    patch_linux.patch(update.decode((folder / "in.UPD").read_bytes()), ["sync_fix"], "madeup", {}, spans)
+    return spans["sync_fix"]
+
+
+@needs_node
+def test_page_and_command_know_each_others_updates(player, page, tmp_path, monkeypatch):
+    """In place or at the end of the image, made there or here."""
+    patch(tmp_path, "sync_fix", target="place.UPD")
+    monkeypatch.setattr(patch_linux.LinuxUpdate, "to_end", True)
+    patch(tmp_path, "sync_fix", target="end.UPD")
+    monkeypatch.setattr(patch_linux.LinuxUpdate, "to_end", False)
+    for got, name in zip(page(("place.UPD", "a.UPD", ["sync_fix"]), ("end.UPD", "b.UPD", ["sync_fix"])),
+                         ("place.UPD", "end.UPD")):
+        assert got["report"]["sync_fix"][0] == "present" and got["inspect"]["rows"][0]["fit"] == "present"
+        assert (tmp_path / {"place.UPD": "a.UPD", "end.UPD": "b.UPD"}[name]).read_bytes() == (tmp_path / name).read_bytes()
+    page(("in.UPD", "js.UPD", ["sync_fix"]))
+    assert patch(tmp_path, "sync_fix", source="js.UPD", target="again.UPD") == (tmp_path / "js.UPD").read_bytes()
+
+
+@needs_node
+def test_the_page_moves_an_archive_that_does_not_fit(player, page, tmp_path):
+    noise = b"".join(hashlib.sha256(b"%d" % i).digest() for i in range(400))
+    small = iso_image({**OTHERS, "images/pdj.tar.gz": archive()})
+    out = iso9660.replace(small, "images/pdj.tar.gz", noise)
+    (tmp_path / "small.bin").write_bytes(small)
+    (tmp_path / "noise.bin").write_bytes(noise)
+    script = tmp_path / "place.mjs"
+    script.write_text("import { readFileSync, writeFileSync } from 'node:fs';\n"
+                      "import { pathToFileURL } from 'node:url';\n"
+                      "const { replaceFile } = await import(pathToFileURL(process.argv[2]));\n"
+                      "const read = (name) => new Uint8Array(readFileSync(name));\n"
+                      "writeFileSync(process.argv[5], replaceFile(read(process.argv[3]), process.argv[6], read(process.argv[4])));\n")
+    subprocess.run([NODE, str(script), path("web", "patch_linux.js"), str(tmp_path / "small.bin"),
+                    str(tmp_path / "noise.bin"), str(tmp_path / "moved.bin"), "images/pdj.tar.gz"], check=True, timeout=60)
+    assert (tmp_path / "moved.bin").read_bytes() == out and len(out) > len(small)
+
+
+@needs_node
+@pytest.mark.parametrize("change, why", [
+    (lambda d: d[:5000] + bytes([d[5000] ^ 1]) + d[5001:], "its CRC-32 does not fit"),
+    (lambda d: d[:-512], "no section|cut short|trailer|CRC-32"),
+])
+def test_the_page_refuses_a_damaged_update(player, page, tmp_path, change, why):
+    (tmp_path / "bad.UPD").write_bytes(change((tmp_path / "in.UPD").read_bytes()))
+    assert re.search(why, page(("bad.UPD", "out.UPD", ["sync_fix"]))[0]["error"])
+    assert not (tmp_path / "out.UPD").exists()
+
+
+@needs_node
+def test_the_page_refuses_another_key_no_key_and_another_version(player, page, tmp_path):
+    (tmp_path / "other").write_bytes(b"0" * 44 + b"\n")
+    assert "does not open" in page(("in.UPD", "out.UPD", ["sync_fix"]), key="other")[0]["error"]
+    assert "give the key" in page(("in.UPD", "out.UPD", ["sync_fix"]), key=None)[0]["error"]
+    write(tmp_path, {}, b"1.19")
+    assert "made for 1.20 only" in page(("in.UPD", "out.UPD", ["sync_fix"]))[0]["error"]
+
+
+@needs_node
+def test_the_page_refuses_an_update_somebody_else_changed(player, page, tmp_path):
+    write(tmp_path, {"images/uImage": b"another kernel"})
+    assert "somebody else changed it" in page(("in.UPD", "out.UPD", ["sync_fix"]))[0]["error"]

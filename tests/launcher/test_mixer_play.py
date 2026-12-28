@@ -4,7 +4,9 @@ DSP's profile from."""
 
 import os
 import re
+import socket
 import sys
+import threading
 import time
 import types
 
@@ -131,8 +133,9 @@ def test_a_play_that_fails_once_and_then_works_does_not_fail_the_build(monkeypat
     monkeypatch.setattr(vm, "prepare", lambda *a: None)
     monkeypatch.setattr(vm, "console_log", lambda *a: types.SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(vm, "_start_mcus", lambda *a: [])
-    player = types.SimpleNamespace(terminate=lambda: None, wait=lambda: 0)
-    monkeypatch.setattr(mixer_play, "subprocess", types.SimpleNamespace(DEVNULL=None, Popen=lambda *a, **kw: player))
+    player = types.SimpleNamespace(terminate=lambda: None, wait=lambda timeout: 0)
+    monkeypatch.setattr(mixer_play, "subprocess", types.SimpleNamespace(
+        DEVNULL=None, Popen=lambda *a, **kw: player, TimeoutExpired=TimeoutError))
     monkeypatch.setattr(mixer_play, "end_with", lambda parent: None)
     monkeypatch.setattr(mixer_play.host, "finish_wav", lambda audio: None)
     monkeypatch.setattr(mixer_play.wavcheck, "judge", lambda wav: {"rms": 1, "first_sound_s": 0, "seconds": 1})
@@ -146,6 +149,53 @@ def test_a_play_that_fails_once_and_then_works_does_not_fail_the_build(monkeypat
     assert "still dark after 600 s" in said[-1]
     log.write_text("\n".join(said) + "\ninstalled m.so\n")
     assert not console._has_failed_line(str(log))
+
+
+def _qmp_server(greets):
+    """The port of a QMP server like QEMU's, one client at a time: it greets the
+    clients `greets` says yes to, by their number, and answers no command but
+    the first."""
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        for n in range(20):
+            try:
+                client = server.accept()[0]
+            except OSError:
+                return
+            with client, client.makefile("rw") as io:
+                if greets(n):
+                    io.write('{"QMP": {}}\n')
+                    io.flush()
+                    io.readline()
+                    io.write('{"return": {}}\n')
+                    io.flush()
+                while client.recv(4096):
+                    pass
+    threading.Thread(target=serve, daemon=True).start()
+    return server
+
+
+def test_a_play_asks_again_when_the_player_does_not_greet_it(monkeypatch):
+    monkeypatch.setattr(mixer_play, "GREETING_S", 0.2)
+    with _qmp_server(lambda n: n == 2) as server:
+        mixer_play.connect(server.getsockname()[1]).close()
+
+
+def test_a_play_ends_when_the_player_never_greets_it(monkeypatch):
+    monkeypatch.setattr(mixer_play, "GREETING_S", 0.2)
+    monkeypatch.setattr(mixer_play, "START_S", 0.5)
+    with _qmp_server(lambda n: False) as server, pytest.raises(OSError, match="no answer on the player's QMP port"):
+        mixer_play.connect(server.getsockname()[1])
+
+
+def test_a_play_ends_when_the_player_stops_answering(monkeypatch):
+    monkeypatch.setattr(mixer_play, "ANSWER_S", 0.3)
+    with _qmp_server(lambda n: True) as server:
+        qmp = mixer_play.connect(server.getsockname()[1])
+        with pytest.raises(OSError):
+            qmp.call("screendump")
+        qmp.close()
 
 
 def test_a_play_without_one_of_its_mcus_fails(tmp_path):

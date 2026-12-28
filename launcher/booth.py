@@ -53,7 +53,7 @@ def why_not(m):
     emulated DSP leaves QEMU through cdj_booth_tap.c; a Linux player's does not."""
     if m.is_mixer:
         return "it is a mixer"
-    if m.kind != "player":
+    if m.kind == "all-in-one":
         return "it has a mixer of its own"
     if m.is_linux or not m.has_audio:
         return "its sound cannot reach a mixer yet"

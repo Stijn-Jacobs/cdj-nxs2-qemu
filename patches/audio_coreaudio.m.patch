@@ -1,5 +1,5 @@
 diff --git a/audio/coreaudio.m b/audio/coreaudio.m
-index e4ec1df..5be7ae6 100644
+index e4ec1df..5c8139f 100644
 --- a/audio/coreaudio.m
 +++ b/audio/coreaudio.m
 @@ -30,12 +30,15 @@
@@ -18,7 +18,7 @@ index e4ec1df..5be7ae6 100644
  struct AudioCoreaudio {
      AudioMixengBackend parent_obj;
  };
-@@ -49,6 +52,12 @@
+@@ -49,6 +52,18 @@ typedef struct coreaudioVoiceOut {
      UInt32 device_frame_size;
      AudioDeviceIOProcID ioprocid;
      bool enabled;
@@ -28,10 +28,16 @@ index e4ec1df..5be7ae6 100644
 +     * that left the voice silent for good after a guest stop/start.
 +     */
 +    bool started;
++    /*
++     * The device keeps its own format, and the voice plays on its channels
++     * from first_channel on. Another voice can then have the others.
++     */
++    bool spread;
++    uint32_t first_channel;
  } CoreaudioVoiceOut;
  
  static const AudioObjectPropertyAddress voice_out_addr = {
-@@ -57,10 +66,102 @@
+@@ -57,10 +72,102 @@ static const AudioObjectPropertyAddress voice_out_addr = {
      kAudioObjectPropertyElementMain
  };
  
@@ -135,31 +141,145 @@ index e4ec1df..5be7ae6 100644
      return AudioObjectGetPropertyData(kAudioObjectSystemObject,
                                        &voice_out_addr,
                                        0,
-@@ -139,23 +240,6 @@ static OSStatus coreaudio_set_out_streamformat(AudioDeviceID id,
+@@ -139,21 +246,17 @@ static OSStatus coreaudio_set_out_streamformat(AudioDeviceID id,
                                        d);
  }
  
 -static OSStatus coreaudio_get_out_isrunning(AudioDeviceID id, UInt32 *result)
--{
++static OSStatus coreaudio_get_out_streamformat(AudioDeviceID id,
++                                               AudioStreamBasicDescription *d)
+ {
 -    UInt32 size = sizeof(*result);
--    AudioObjectPropertyAddress addr = {
++    UInt32 size = sizeof(*d);
+     AudioObjectPropertyAddress addr = {
 -        kAudioDevicePropertyDeviceIsRunning,
--        kAudioDevicePropertyScopeOutput,
--        kAudioObjectPropertyElementMain
--    };
--
++        kAudioDevicePropertyStreamFormat,
+         kAudioDevicePropertyScopeOutput,
+         kAudioObjectPropertyElementMain
+     };
+ 
 -    return AudioObjectGetPropertyData(id,
 -                                      &addr,
 -                                      0,
 -                                      NULL,
 -                                      &size,
 -                                      result);
--}
--
++    return AudioObjectGetPropertyData(id, &addr, 0, NULL, &size, d);
+ }
+ 
  static void coreaudio_logstatus(OSStatus status)
+@@ -296,6 +399,60 @@ COREAUDIO_WRAPPER_FUNC(write, size_t, (HWVoiceOut *hw, void *buf, size_t size),
+                        (hw, buf, size))
+ #undef COREAUDIO_WRAPPER_FUNC
+ 
++/*
++ * The next frames of the voice, on its own channels of the device. The device
++ * has them in one buffer or in several (one per stream), which the caller got
++ * zeroed: what is not the voice's is left alone.
++ */
++static void coreaudio_spread_out(CoreaudioVoiceOut *core, AudioBufferList *list)
++{
++    HWVoiceOut *hw = &core->hw;
++    size_t bytes = hw->info.bytes_per_frame;
++    size_t frames = hw->pending_emul / bytes;
++    size_t pos = audio_ring_posb(hw->pos_emul, hw->pending_emul,
++                                 hw->size_emul);
++    UInt32 first = 0;
++
++    /*
++     * The frames of this call, not device_frame_size: a second voice on the
++     * device can have set another size.
++     */
++    for (UInt32 i = 0; i < list->mNumberBuffers; i++) {
++        AudioBuffer *buf = &list->mBuffers[i];
++
++        if (buf->mNumberChannels && buf->mDataByteSize /
++            (buf->mNumberChannels * sizeof(float)) > frames) {
++            return;
++        }
++    }
++
++    frames = 0;
++    for (UInt32 i = 0; i < list->mNumberBuffers; i++) {
++        AudioBuffer *buf = &list->mBuffers[i];
++        UInt32 channels = buf->mNumberChannels;
++        float *out = buf->mData;
++
++        if (!channels) {
++            continue;
++        }
++        frames = buf->mDataByteSize / (channels * sizeof(float));
++        for (int c = 0; out && c < hw->info.nchannels; c++) {
++            UInt32 to = core->first_channel + c;
++
++            if (to < first || to >= first + channels) {
++                continue;
++            }
++            for (size_t n = 0; n < frames; n++) {
++                float *in = hw->buf_emul + (pos + n * bytes) % hw->size_emul;
++
++                out[n * channels + to - first] = in[c];
++            }
++        }
++        first += channels;
++    }
++    hw->pending_emul -= frames * bytes;
++}
++
+ /*
+  * callback to feed audiooutput buffer. called without BQL.
+  * allowed to lock "buf_mutex", but disallowed to have any other locks.
+@@ -325,6 +482,12 @@ static OSStatus out_device_ioproc(
+         return 0;
+     }
+ 
++    if (core->spread) {
++        coreaudio_spread_out(core, outOutputData);
++        coreaudio_voice_out_buf_unlock(core, "out_device_ioproc(spread)");
++        return 0;
++    }
++
+     frame_size = core->device_frame_size;
+     pending_frames = hw->pending_emul / hw->info.bytes_per_frame;
+ 
+@@ -355,6 +518,36 @@ static OSStatus out_device_ioproc(
+     return 0;
+ }
+ 
++/* Whether the voice fits the device as it is, for one that keeps its format. */
++static bool coreaudio_spread_fits(CoreaudioVoiceOut *core, AudioDeviceID id)
++{
++    AudioStreamBasicDescription d;
++    int channels = coreaudio_out_channels(id);
++    OSStatus status = coreaudio_get_out_streamformat(id, &d);
++
++    if (status != kAudioHardwareNoError) {
++        coreaudio_playback_logerr(status, "Could not get the device's format");
++        return false;
++    }
++    if (d.mFormatID != kAudioFormatLinearPCM || d.mBitsPerChannel != 32 ||
++        !(d.mFormatFlags & kLinearPCMFormatFlagIsFloat)) {
++        error_report("coreaudio: the device does not take float samples");
++        return false;
++    }
++    if (core->first_channel + core->hw.info.nchannels > channels) {
++        error_report("coreaudio: a stream of %d channels does not fit on "
++                     "channel %" PRIu32 " of the device's %d",
++                     core->hw.info.nchannels, core->first_channel, channels);
++        return false;
++    }
++    if (d.mSampleRate != core->hw.info.freq) {
++        error_report("coreaudio: the device changed from %d to %.0f Hz",
++                     core->hw.info.freq, d.mSampleRate);
++        return false;
++    }
++    return true;
++}
++
+ static OSStatus init_out_device(CoreaudioVoiceOut *core)
  {
-     const char *str = "BUG";
-@@ -362,6 +446,7 @@ static OSStatus init_out_device(CoreaudioVoiceOut *core)
+     AudioDeviceID device_id;
+@@ -362,6 +555,7 @@ static OSStatus init_out_device(CoreaudioVoiceOut *core)
      AudioValueRange value_range;
      OSStatus status;
      UInt32 device_frame_size;
@@ -167,7 +287,7 @@ index e4ec1df..5be7ae6 100644
  
      AudioStreamBasicDescription stream_basic_description = {
          .mBitsPerChannel = audio_format_bits(core->hw.info.af),
-@@ -374,10 +459,10 @@ static OSStatus init_out_device(CoreaudioVoiceOut *core)
+@@ -374,10 +568,10 @@ static OSStatus init_out_device(CoreaudioVoiceOut *core)
          .mSampleRate = core->hw.info.freq
      };
  
@@ -181,7 +301,24 @@ index e4ec1df..5be7ae6 100644
          return status;
      }
      if (device_id == kAudioDeviceUnknown) {
-@@ -480,22 +565,14 @@ static OSStatus init_out_device(CoreaudioVoiceOut *core)
+@@ -433,8 +627,14 @@ static OSStatus init_out_device(CoreaudioVoiceOut *core)
+     }
+ 
+     /* set Samplerate */
+-    status = coreaudio_set_out_streamformat(device_id,
+-                                            &stream_basic_description);
++    if (core->spread) {
++        if (!coreaudio_spread_fits(core, device_id)) {
++            return kAudioDeviceUnsupportedFormatError;
++        }
++    } else {
++        status = coreaudio_set_out_streamformat(device_id,
++                                                &stream_basic_description);
++    }
+     if (status == kAudioHardwareBadObjectError) {
+         return 0;
+     }
+@@ -480,22 +680,14 @@ static OSStatus init_out_device(CoreaudioVoiceOut *core)
  static void fini_out_device(CoreaudioVoiceOut *core)
  {
      OSStatus status;
@@ -209,19 +346,19 @@ index e4ec1df..5be7ae6 100644
      }
  
      /* remove callback */
-@@ -510,35 +587,23 @@ static void fini_out_device(CoreaudioVoiceOut *core)
+@@ -510,35 +702,23 @@ static void fini_out_device(CoreaudioVoiceOut *core)
  static void update_out_device_playback_state(CoreaudioVoiceOut *core)
  {
      OSStatus status;
 -    UInt32 isrunning;
- 
+-
 -    status = coreaudio_get_out_isrunning(core->device_id, &isrunning);
 -    if (status != kAudioHardwareNoError) {
 -        if (status != kAudioHardwareBadObjectError) {
 -            coreaudio_logerr(status,
 -                             "Could not determine whether device is playing");
 -        }
--
+ 
 -        return;
 -    }
 -
@@ -257,7 +394,34 @@ index e4ec1df..5be7ae6 100644
      }
  }
  
-@@ -650,10 +715,29 @@ static void coreaudio_enable_out(HWVoiceOut *hw, bool enable)
+@@ -586,6 +766,26 @@ static int coreaudio_init_out(HWVoiceOut *hw, struct audsettings *as)
+     obt_as = *as;
+     as = &obt_as;
+     as->fmt = AUDIO_FORMAT_F32;
++
++    core->first_channel = cpdo->has_first_channel ? cpdo->first_channel : 0;
++    core->spread = cpdo->has_device_channels || cpdo->has_first_channel;
++    if (cpdo->has_device_channels &&
++        (uint64_t)core->first_channel + as->nchannels > cpdo->device_channels) {
++        error_report("coreaudio: a stream of %d channels does not fit on "
++                     "channel %" PRIu32 " of %" PRIu32,
++                     as->nchannels, core->first_channel, cpdo->device_channels);
++        return -1;
++    }
++    if (core->spread) {
++        AudioStreamBasicDescription d;
++        AudioDeviceID id;
++
++        /* The device's own rate; one that is not there is said below. */
++        if (!coreaudio_get_voice_out(cpdo->name, &id) &&
++            !coreaudio_get_out_streamformat(id, &d) && d.mSampleRate >= 1) {
++            as->freq = d.mSampleRate;
++        }
++    }
+     audio_pcm_init_info(&hw->info, as);
+ 
+     core->frame_size_setting = audio_buffer_frames(
+@@ -650,10 +850,29 @@ static void coreaudio_enable_out(HWVoiceOut *hw, bool enable)
      update_out_device_playback_state(core);
  }
  

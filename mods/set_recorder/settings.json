@@ -1,0 +1,11 @@
+[
+  {
+    "knob": "CDJ_SET_EFFECTS",
+    "question": "the effects of a recorded set, in its project",
+    "values": {
+      "recorded": "as you heard them: where an effect works, the project plays the deck's own sound (about 21 MB for each minute an effect works on a deck)",
+      "none": "leave them out: only the tracks, and no sound of the decks is kept"
+    },
+    "default": "recorded"
+  }
+]

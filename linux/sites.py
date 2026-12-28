@@ -55,12 +55,48 @@ def call_target(elf, off):
     return off + 4 * (((word & 0x3FFFFFF) ^ 0x2000000) - 0x2000000)
 
 
+def _hits(elf, want, mask):
+    """(file offset, what to add for the address) of each place in the code of
+    `elf` that holds `want` in the bits `mask` sets."""
+    return [(off, vaddr - start) for start, size, vaddr in code_segments(elf)
+            for off in sigfind.masked_hits(elf, want, mask, start, start + size, 4)]
+
+
+def edits(elf, args):
+    """(whether the row is in `elf` already, [(file offset, bytes without it,
+    bytes with it)]) for a row that can be written into the player's file:
+    one whose new words are given as they are, over words its signature gives
+    in full, so that the file can be told apart with and without them."""
+    want, mask = sigfind.word_signature(args["sig"])
+    at = int(args["off"], 0)
+    new = args["new"].split(",")
+    if any(w.startswith("bl@") for w in new):
+        raise sigfind.NotApplied("it writes a call that is worked out for each player")
+    new = b"".join(struct.pack("<I", int(w, 0)) for w in new)
+    end = at + len(new)
+    if mask[at:end] != b"\xff" * len(new):
+        raise sigfind.NotApplied("its signature does not give the words it replaces in full")
+    count = int(args.get("count", "1"), 0)
+    with_it = want[:at] + new + want[end:]
+    for present, words in ((False, want), (True, with_it)):
+        hits = _hits(elf, words, mask)
+        if len(hits) == count:
+            return present, [(off + at, want[at:end], new) for off, _ in hits]
+    raise sigfind.NotApplied("its code is not in the player, or not %d times" % count)
+
+
+def _present(elf, args):
+    """Whether the player `elf` came with the row in it, from a patched update."""
+    try:
+        return "sig" in args and edits(elf, args)[0]
+    except sigfind.NotApplied:
+        return False
+
+
 def find(elf, args):
     """(at, prev, old, [new, ...]) of each site of the row with these args in the
     player `elf`."""
-    want, mask = sigfind.word_signature(args["sig"])
-    hits = [(off, vaddr - start) for start, size, vaddr in code_segments(elf)
-            for off in sigfind.masked_hits(elf, want, mask, start, start + size, 4)]
+    hits = _hits(elf, *sigfind.word_signature(args["sig"]))
     if len(hits) != int(args.get("count", "1"), 0):
         raise sigfind.NotApplied("its code is in the player %d times" % len(hits))
     found = []
@@ -93,7 +129,7 @@ def place(table, elf):
                     raise sigfind.NotApplied("the player is not in the image")
                 found = find(elf, args)
             except sigfind.NotApplied as e:
-                print("stand-in %s left out: %s" % (words[0], e))
+                print("stand-in %s left out: %s" % (words[0], "the player has it already" if elf and _present(elf, args) else e))
                 continue
             kept = [w for w in words[3:] if w.split("=", 1)[0] not in ("sig", "off", "new", "count")]
             rows += [" ".join(words[:3] + ["at=%#x" % at, "prev=%#x" % prev, "old=%#x" % old,

@@ -352,6 +352,44 @@ def test_shift_changes_a_key_by_its_own_note_or_by_the_keys_other_number():
     assert unit("deck1/cue", 127) == ["az1 e2:0x04:hold"]
 
 
+@pytest.mark.parametrize("model, key", [("xdjrx3", "source"), ("xdjrx2", "usb1")])
+def test_shift_and_the_browse_knob_open_the_stick(model, key):
+    unit = Unit(DJ202, model)
+    want = ca.player_actions(model).ACTIONS[key].hold_datagram()
+    unit("shift", 127)
+    assert [line.split(" ")[1] for line in feed(unit, shifted(unit, "browse/encoder_push", 127))] == [want]
+    assert unit("shift", 0) == []
+
+
+def test_a_message_of_no_control_is_said_once(capsys):
+    unit = Unit(DJ202, "xdjrx3")
+    capsys.readouterr()
+    lost = mido.Message("note_on", channel=0, note=99, velocity=127)
+    assert feed(unit, lost, lost) == []
+    # The low half of a fader is no message of its own.
+    low = unit.controls["mixer/ch1_gain"]["also_seen"][0].split(":")
+    feed(unit, mido.Message("control_change", channel=int(low[1]), control=int(low[2]), value=1))
+    assert capsys.readouterr().out == "nothing is on note channel 0 number 99\n"
+
+
+def test_what_the_dj_202_lacks_is_on_shift():
+    """MASTER REC and MASTER CUE where the player has no TEMPO RESET, and the
+    headphones' MIX and LEVEL, which are met like any level."""
+    unit = Unit(DJ202, "xdjrx3")
+    unit("shift", 127)
+    assert unit("deck2/fx_tap", 127, 0) == ["rx32 m0x5e:0x04:hold", "rx32 m0x5e:0x04:rel"]
+    assert unit("deck1/fx_tap", 127) == ["rx31 m0x58:0x80:hold"]
+    assert unit("mixer/ch1_gain", 10) == [] and unit("mixer/ch1_gain", 0) == []
+    assert [line.split(":")[0] for line in unit("mixer/ch1_gain", 64, 0)] == ["rx31 m0x52"] * 2
+    assert [line.split(":")[0] for line in unit("mixer/ch2_gain", 64, 127)] == ["rx31 m0x50"] * 2
+    unit("shift", 0)
+    # The channel's own trim is met again.
+    assert unit("mixer/ch1_gain", 10) == [] and len(unit("mixer/ch1_gain", 64)) == 1
+    unit = Unit(DJ202, "xdjaz")
+    unit("shift", 127)
+    assert unit("deck2/fx_tap", 127) == ["az2 e1:0x04:hold"]
+
+
 def test_a_key_goes_up_as_what_it_went_down_as():
     unit = Unit(DJ202, "xdjaz")
     unit("shift", 127)
@@ -570,3 +608,27 @@ def test_a_mapping_for_several_players_asks_which(monkeypatch):
                                       "--midi-file", "none", "--dry-run"])
     with pytest.raises(SystemExit, match="--model: xdjrx3"):
         bridge.main()
+
+
+def test_the_dj_202_plays_on_a_mac_and_its_port_is_closed_at_the_end(monkeypatch, capsys):
+    """A port left open holds Python's end when the unit sends just then."""
+    class Port:
+        closed = False
+        messages = [mido.Message("note_on", channel=0, note=0, velocity=127)]
+
+        def iter_pending(self):
+            while self.messages:
+                yield self.messages.pop()
+
+        def close(self):
+            self.closed = True
+
+    port = Port()
+    monkeypatch.setattr(mido, "get_input_names", lambda: ["DJ-202"])
+    monkeypatch.setattr(mido, "get_output_names", lambda: ["DJ-202"])
+    monkeypatch.setattr(mido, "open_input", lambda name: port)
+    monkeypatch.setattr(sys, "argv", ["bridge.py", "--controller", DJ202, "--model", "xdjrx3", "--dry-run",
+                                      "--seconds", "0.05"])
+    bridge.main()
+    assert "deck1/play           -> left/play_pause" in capsys.readouterr().out
+    assert port.closed

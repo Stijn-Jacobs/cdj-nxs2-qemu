@@ -15,7 +15,7 @@ if EMU not in sys.path:
     sys.path.insert(0, EMU)
 sys.path.insert(0, os.path.join(EMU, "midi"))
 
-from launcher import host, model, start, vm  # noqa: E402
+from launcher import host, model, start, units, vm  # noqa: E402
 
 MODELS = model.list_models()
 
@@ -56,7 +56,7 @@ def test_a_linux_profile_overrides_its_familys_decision():
 def test_the_app_has_a_face_for_every_player_that_supports_it(mid):
     m = model.load(mid)
     if m.supports("app") and not m.is_rig:
-        assert os.path.isfile(os.path.join(EMU, "players", m.app_face, "face.json")), mid
+        assert os.path.isfile(os.path.join(units.folder(m.app_face), "face.json")), mid
 
 
 @pytest.mark.parametrize("mid", MODELS)
@@ -115,7 +115,6 @@ ASK = {
     "net": (["--net"], "", {}),
     "midi": ([], "CDJ_CONTROLLER=roland-dj-202\n", {}),
     "headphones": (["--headphones", "DDJ-400"], "", {}),
-    "record": (["--record", "set"], "", {}),
     "snapshot": ([], "", {"SNAPSHOT": "idle"}),
     "stick_image": ([], "", {"MEDIA_IMG_SRC": "other.img"}),
     "stick_folder": ([], "", {"MEDIA_MODE": "rw"}),
@@ -150,7 +149,7 @@ def _start(tmp_path, monkeypatch, mid, feature):
     monkeypatch.setattr(start, "_midi_python", lambda *a: [sys.executable])
     taken = []
     monkeypatch.setattr(start.vm, "start",
-                        lambda m, env, dry, bridge=None, app=(), net=False, record_to="": taken.append(("vm", dict(env, net=net))) or 0)
+                        lambda m, env, dry, bridge=None, app=(), net=False, besides=(): taken.append(("vm", dict(env, net=net))) or 0)
     monkeypatch.setattr(start, "_start_deck",
                         lambda lay, player, c, dry, app=False: taken.append(("deck", dict(os.environ, **c))) or 0)
     assert start.main(["--model", mid, "--dry-run"] + flags) == 0

@@ -71,7 +71,7 @@ EMU = os.path.dirname(os.path.dirname(HERE))
 RIGS_DIR = os.path.join(HERE, "club_rigs")
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
-from launcher import screen  # noqa: E402
+from launcher import screen, units  # noqa: E402
 import probe_diff  # noqa: E402
 
 # The probe's yes/no answers that its runs must agree on (probe.py AGREE).
@@ -740,7 +740,7 @@ def reads_exfat(model_id):
     """True for a player on rekordbox's list of those that read exFAT
     (players/<id>/media.json)."""
     try:
-        with open(os.path.join(screen.PLAYERS, model_id, "media.json"), encoding="utf-8") as f:
+        with open(os.path.join(units.folder(model_id), "media.json"), encoding="utf-8") as f:
             return bool(json.load(f).get("exfat"))
     except FileNotFoundError:
         return False

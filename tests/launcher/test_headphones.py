@@ -13,7 +13,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import headphones, model, setup  # noqa: E402
+from launcher import headphones, mixer_dsp, model, setup  # noqa: E402
 from linux import image  # noqa: E402
 
 SDL = b"2\tSpeakers (Realtek(R) Audio)\r\n2\tHeadset, black\r\n4\tDDJ-400\r\n"
@@ -72,6 +72,30 @@ def test_a_4_channel_controller_carries_both(host_is):
     assert args[1] == "sdl,id=headphones,out.name=DDJ-400,out.device-channels=4,out.first-channel=2"
 
 
+MAC = b"2\tMacBook Air Speakers\n4\tDJ-202\n"
+
+
+@pytest.mark.parametrize("backend", headphones.PAIR_BACKENDS)
+@pytest.mark.parametrize("master, on", [("", "DJ-202,out.device-channels=4"),
+                                        ("DJ-202", "DJ-202,out.device-channels=4"),
+                                        ("MacBook Air Speakers", "MacBook Air Speakers")])
+def test_the_master_beside_the_headphones_of_a_4_channel_controller(host_is, backend, master, on):
+    """On its channels 1-2, or on the device CDJ_MASTER names."""
+    host_is(backend, MAC)
+    env = {"CDJ_HEADPHONES": "DJ-202 [3-4]", "CDJ_MASTER": master}
+    audio, args, _knobs = headphones.plan("qemu", env, backend)
+    assert audio == backend + ",out.name=" + on
+    assert args[1] == backend + ",id=headphones,out.name=DJ-202,out.device-channels=4,out.first-channel=2"
+
+
+def test_core_audio_gets_all_channels_of_a_device_with_more_than_two(host_is):
+    host_is("coreaudio", MAC)
+    env = {"CDJ_HEADPHONES": "MacBook Air Speakers", "CDJ_MASTER": "DJ-202"}
+    audio, args, _knobs = headphones.plan("qemu", env, "coreaudio")
+    assert audio == "coreaudio,out.name=DJ-202,out.device-channels=4"
+    assert args[1] == "coreaudio,id=headphones,out.name=MacBook Air Speakers"
+
+
 def test_a_controller_with_two_stereo_devices_takes_both(host_is, monkeypatch):
     said = []
     monkeypatch.setattr(headphones, "say", said.append)
@@ -122,13 +146,33 @@ def test_the_output_can_be_recorded(host_is):
     assert ran == []
 
 
-@pytest.mark.parametrize("mid", [m for m in model.list_models() if model.load(m).is_linux])
-def test_the_players_that_support_it_are_those_whose_row_has_the_output(mid):
-    m = model.load(mid)
+def _alsa(m):
+    """The args of the player's alsa row."""
     rows = [line.split() for line in open(os.path.join(image.family_dir(m.linux_family), "standins.tbl"),
                                           encoding="utf-8") if not line.startswith("#")]
-    alsa = [w for w in rows if len(w) > 2 and w[2] == "alsa" and w[0] in m.standins]
-    assert m.supports("headphones") == any(a.startswith("headphones=") for w in alsa for a in w)
+    return [a for w in rows if len(w) > 2 and w[2] == "alsa" and w[0] in m.standins for a in w]
+
+
+def _lanes(m):
+    """The outputs the player's mixer DSP has lanes for in its profile."""
+    return {role for row in m.mcus for role in mixer_dsp.OUTPUTS if mixer_dsp.mark(row, role)}
+
+
+LINUX = [m for m in model.list_models() if model.load(m).is_linux]
+
+
+@pytest.mark.parametrize("mid", LINUX)
+def test_the_players_that_support_it_are_those_whose_row_has_the_output(mid):
+    m = model.load(mid)
+    # The XDJ-AZ's row is the CDJ-3000's too, which has no mixer.
+    assert m.supports("headphones") == any(a.startswith("headphones=") and (a != "headphones=dsp" or "headphones" in _lanes(m))
+                                           for a in _alsa(m))
+
+
+@pytest.mark.parametrize("mid", LINUX)
+def test_the_stand_in_takes_each_output_the_profile_has_lanes_for_from_the_dsp(mid):
+    m = model.load(mid)
+    assert {role + "=dsp" for role in _lanes(m)} <= set(_alsa(m))
 
 
 def _asked(monkeypatch, answers, found, kept="", key="CDJ_HEADPHONES"):

@@ -13,13 +13,35 @@ A mod.conf sets, in the form of models/*.conf and in this order:
   MOD_MODELS       comma-separated model ids (models/*.conf) the mod is offered
                    for, or * for every model; setup and start leave it out for
                    any other, and say so when it was switched on
+  MOD_DATA         instead of MOD_MODELS: the JSON file whose presence in the
+                   mod's folder of a player offers the mod for that player. Its
+                   "how" is what {how} in MOD_DESCRIPTION becomes
   MOD_MEMORY       the players of MOD_MODELS whose running firmware can take the
                    mod in memory, over USB (modtools/install_mod.py); left out for
                    a mod that only works from a patched update
   MOD_DESCRIPTION  one line, asked as "<description>?" at setup and shown in
                    docs/mods.md
+  MOD_NAME         the name the browser pages show the mod under
+  MOD_BLURB        the sentence the patch page lists it with
+  MOD_GUIDE        what a DJ needs to know of it: what shows, which keys, what
+                   a track needs
+  MOD_BESIDE       the file of the mod's folder with what the launcher runs on
+                   the host beside the player (beside.py); left out for a mod
+                   that is all in the player
+  MOD_OPTION       an option of start.sh, with its value, that switches the mod
+                   on for one start and is handed to MOD_BESIDE's file, and
+  MOD_OPTION_HELP  its lines in start.sh --help
+  MOD_SETTINGS     a JSON file of the mod's folder with choices setup asks when
+                   the mod is on: [{"knob": the environment variable and
+                   cdj.conf key, "question", "values": {value: what it means},
+                   "default"}]
   MOD_BROWSER      "no" for a mod the browser page cannot run, one that needs
                    the network or a USB host; left out otherwise
+  MOD_WITHHELD     why the patch page does not offer the mod, for one that is
+                   not ready for a player; left out otherwise
+
+The pages make a name from the folder's and use MOD_DESCRIPTION where
+MOD_NAME, MOD_BLURB or MOD_GUIDE are left out.
 
 The folder's name is the row's key, used for the setup prompt. A mod that
 patches the display firmware has a routine gui_<name> in one of its player
@@ -36,12 +58,14 @@ CDJ_SERVICE), not a behaviour change, and setup does not ask about it.
 """
 
 import glob
+import json
 import os
 from collections import namedtuple
 
 from . import model
 
-Mod = namedtuple("Mod", "key env on off default models description memory", defaults=("",))
+Mod = namedtuple("Mod", "key env on off default models description memory beside option option_help settings",
+                 defaults=("",) * 4 + ((),))
 
 
 def supports(mod, model_id):
@@ -52,6 +76,32 @@ def in_memory(mod, model_id):
     return model_id in mod.memory.split(",")
 
 
+def _hows(folder, name):
+    """{model id: "how"} from the data files of that name in a mod's player folders."""
+    found = {}
+    for path in sorted(glob.glob(os.path.join(folder, "*", name))):
+        with open(path, encoding="utf-8") as f:
+            found[os.path.basename(os.path.dirname(path))] = json.load(f)["how"]
+    return found
+
+
+def _settings(folder, name):
+    if not name:
+        return ()
+    with open(os.path.join(folder, name), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _described(text, hows, model_id):
+    """MOD_DESCRIPTION for a player, or for all of them."""
+    if model_id:
+        how = hows.get(model_id, "")
+    else:
+        there = [m for m in model.list_models() if m in hows] if hows else []
+        how = "; ".join("on the %s %s" % (model.load(m).title, hows[m]) for m in sorted(there))
+    return text.replace("{how}", how)
+
+
 def load(lay, model_id=None):
     """Every row of the registry, or with a model id only the rows offered for
     that model: the mods that are on by default first, so setup asks about
@@ -60,8 +110,13 @@ def load(lay, model_id=None):
     for conf in sorted(glob.glob(os.path.join(lay.emu, "mods", "*", "mod.conf"))):
         with open(conf, encoding="utf-8") as f:
             v = model.parse(f.read())
-        mods.append(Mod(os.path.basename(os.path.dirname(conf)), v["MOD_ENV"], v["MOD_ON"], v["MOD_OFF"],
-                        v["MOD_DEFAULT"], v["MOD_MODELS"], v["MOD_DESCRIPTION"], v.get("MOD_MEMORY", "")))
+        folder = os.path.dirname(conf)
+        hows = _hows(folder, v["MOD_DATA"]) if "MOD_DATA" in v else {}
+        mods.append(Mod(os.path.basename(folder), v["MOD_ENV"], v["MOD_ON"], v["MOD_OFF"], v["MOD_DEFAULT"],
+                        v["MOD_MODELS"] if "MOD_MODELS" in v else ",".join(hows),
+                        _described(v["MOD_DESCRIPTION"], hows, model_id), v.get("MOD_MEMORY", ""),
+                        v.get("MOD_BESIDE", ""), v.get("MOD_OPTION", ""), v.get("MOD_OPTION_HELP", ""),
+                        _settings(folder, v.get("MOD_SETTINGS", ""))))
     mods.sort(key=lambda m: m.default != "on")
     return [m for m in mods if model_id is None or supports(m, model_id)]
 

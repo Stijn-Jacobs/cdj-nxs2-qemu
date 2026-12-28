@@ -1,0 +1,9 @@
+{
+  "about": "What recording needs to know of the CDJ-2000NXS2 (players.py, network.py): the tcnet mod's knobs, and the name its packets carry before the player number.",
+  "from": "network",
+  "how": "TAG LIST and INFO held together for a second start and stop it, on any deck; it also switches Pro DJ Link and the tcnet mod on",
+  "keys": {"held": ["taglist", "information"]},
+  "keylock_lamp": "master_tempo",
+  "knobs": ["CDJ_MAIN_TCNET", "CDJ_MAIN_TCNETTIME"],
+  "tcnet_name": "NXS2-"
+}

@@ -132,12 +132,25 @@ def detect(input_names):
     return hits[0] if hits else None, hits
 
 
+def input_ports(profile, names):
+    """{port: what the profile calls it} for the controller's open inputs. Windows
+    numbers its ports ("DJ-202 0"), macOS does not ("DJ-202") and Linux says more,
+    so a unit's only port here is the only one its profile names."""
+    known = {c["port"] for c in profile["controls"].values() if "port" in c}
+    if len(names) == 1 and len(known) == 1:
+        return {names[0]: known.pop()}
+    return {name: name for name in names}
+
+
 def output_port(profile, match, output_names):
-    """The port the controller's lamps listen on: the one the profile names, or
-    without one the first output with `match` in its name ("" when none has)."""
-    if "led_output_port" in profile:
-        return profile["led_output_port"]
-    return next((n for n in output_names if match.lower() in n.lower()), "")
+    """The port the controller's lamps listen on: the one the profile names when
+    it is there, or the only output with `match` in its name; without one named
+    the first with it ("" when none has)."""
+    found = [n for n in output_names if match.lower() in n.lower()]
+    named = profile.get("led_output_port")
+    if named and (named in found or len(found) != 1):
+        return named
+    return found[0] if found else ""
 
 
 def empty_mapping(controller, prefix="show"):

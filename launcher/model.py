@@ -46,7 +46,6 @@ FEATURES = {
     "net": "a network card to the internet (--net)",
     "midi": "a MIDI controller (CDJ_CONTROLLER)",
     "headphones": "the headphones on a sound device of their own (CDJ_HEADPHONES)",
-    "record": "recording a set (--record)",
     "snapshot": "a saved start (SNAPSHOT)",
     "stick_image": "another stick image (MEDIA_IMG_SRC, MEDIA_IMG_SRC2)",
     "stick_folder": "a folder as the stick (MEDIA_MODE)",
@@ -54,9 +53,11 @@ FEATURES = {
 }
 
 # What kind of machine a profile is, and the heading setup's menu gives it.
-KINDS = {"player": "Players", "all-in-one": "All-in-ones", "mixer": "Mixers"}
+KINDS = {"player": "Players", "all-in-one": "All-in-ones", "sampler": "Samplers", "mixer": "Mixers"}
 # How far a player is, as the README's tables say it.
 STATES = ("experimental", "supported")
+# What MODEL_LISTED can say; hidden is out of models/README.md's table as well.
+LISTED = ("yes", "no", "hidden")
 # The channels of the largest mixer the booth's sound hub feeds (booth_hub.CHANNELS).
 MAX_CHANNELS = 4
 
@@ -185,6 +186,15 @@ class Model:
         self.upd = values.get("MODEL_UPD", "").split()
         self.upd_sha256 = values.get("MODEL_UPD_SHA256", "").split()
         self.upd_url = values.get("MODEL_UPD_URL", "")
+        self.fw_page = values.get("MODEL_FW_PAGE", "")
+        self.update_skips = values.get("MODEL_UPDATE_SKIPS", "")
+        self.update_keys = values.get("MODEL_UPDATE_KEYS", "")
+        # "<label byte> <mark>": how a patched section is made newer than the maker's
+        at, _, mark = values.get("MODEL_UPDATE_RAISE", "").partition(" ")
+        self.update_raise = (int(at), mark.encode()) if mark else None
+        self.update_raise_run = values.get("MODEL_UPDATE_RAISE_RUN", "") == "1"
+        self.update_keys_source = values.get("MODEL_UPDATE_KEYS_SOURCE", "")
+        self.update_force_keys = values.get("MODEL_UPDATE_FORCE_KEYS", "")
         self.sections = values.get("MODEL_SECTIONS") or ("files" if len(self.upd) > 1 else "manifest")
         self.fw_pin = values.get("MODEL_FW_PIN") or "exact"
         self.flash_id = values.get("MODEL_FLASH_ID", "")
@@ -223,7 +233,8 @@ class Model:
         self.idle_lit = values.get("MODEL_IDLE_LIT", "")
         self.snapshot = values.get("MODEL_SNAPSHOT") != "no"
         self.snapshot_default = values.get("MODEL_SNAPSHOT_DEFAULT") != "no"
-        self.listed = values.get("MODEL_LISTED") != "no"
+        self.listed = (values.get("MODEL_LISTED") or "yes") == "yes"
+        self.hidden = values.get("MODEL_LISTED") == "hidden"
         self.state = values.get("MODEL_STATE") or STATES[0]
         self.profile_steps = values.get("MODEL_PROFILE_STEPS", "")
         self.tablet_peer = values.get("MODEL_TABLET_PEER") == "1"
@@ -239,6 +250,13 @@ class Model:
         self.guest_mem = values.get("MODEL_GUEST_MEM", "")
         self.guest_smp = values.get("MODEL_GUEST_SMP", "")
         self.player = values.get("MODEL_PLAYER", "")
+        # A mod written into the player's own update (modtools/patch_linux.py).
+        self.update_room = int(values["MODEL_UPDATE_ROOM"], 0) if values.get("MODEL_UPDATE_ROOM") else None
+        self.update_fixes = {name: (row, what) for name, row, what in
+                             (line.split(None, 2) for line in values.get("MODEL_UPDATE_FIXES", "").splitlines() if line.strip())}
+        self.update_sha256 = values.get("MODEL_UPDATE_SHA256", "")
+        self.update_recovery = values.get("MODEL_UPDATE_RECOVERY", "")
+        self.update_closed = values.get("MODEL_UPDATE_CLOSED", "")
         self.player_unit = values.get("MODEL_PLAYER_UNIT", "")
         self.standins = values.get("MODEL_STANDINS", "").split()
         self.screen = values.get("MODEL_SCREEN", "")
@@ -275,6 +293,14 @@ class Model:
     @property
     def is_mixer(self):
         return self.kind == "mixer"
+
+    @property
+    def progress(self):
+        """How far it is, in the words of models/README.md's table."""
+        if self.drawn_only:
+            return "drawn only"
+        far = self.state if self.listed else "first starts"
+        return far if self.has_audio else far + ", no sound"
 
     @property
     def silent_note(self):
@@ -417,8 +443,11 @@ def load(model_id=None):
     state = values.get("MODEL_STATE") or STATES[0]
     if state not in STATES:
         raise ModelError("model profile %s: MODEL_STATE is '%s', not one of: %s" % (path, state, " ".join(STATES)))
+    listed = values.get("MODEL_LISTED") or "yes"
+    if listed not in LISTED:
+        raise ModelError("model profile %s: MODEL_LISTED is '%s', not one of: %s" % (path, listed, " ".join(LISTED)))
     channels = values.get("MODEL_CHANNELS", "")
-    if kind == "mixer" and channels not in [str(n) for n in range(1, MAX_CHANNELS + 1)]:
+    if kind == "mixer" and values.get("MODEL_MAIN_MACHINE") != "none" and channels not in [str(n) for n in range(1, MAX_CHANNELS + 1)]:
         raise ModelError("model profile %s: a mixer's MODEL_CHANNELS is a number from 1 to %d, not '%s'"
                          % (path, MAX_CHANNELS, channels))
     threads = values.get("MODEL_HOST_THREADS", "")

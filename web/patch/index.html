@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mods for your own player - BoothEmu</title>
+<meta name="description" content="Put mods on your own DJ player: try one in its memory over USB, or patch its official firmware update. Your files never leave your computer.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)">
+<meta name="referrer" content="no-referrer">
+<link rel="preload" href="../fonts/inter-latin.woff" as="font" type="font/woff" crossorigin>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="patch.css">
+<script type="module" src="page.js"></script>
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-done" viewBox="0 0 20 20"><circle cx="10" cy="10" r="10" fill="currentColor"/><path d="M5.5 10.5l3 3 6-7" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 20 20"><circle cx="10" cy="10" r="10" fill="currentColor"/><path d="M6.5 6.5l7 7m0-7l-7 7" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-care" viewBox="0 0 20 20"><path d="M10 2.5L18.5 17h-17z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/><path d="M10 8v4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><circle cx="10" cy="14.6" r="1" fill="currentColor"/></symbol>
+  <symbol id="i-in" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M12 4v12m0 0-5-5m5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<header class="top">
+  <span class="name">BoothEmu</span>
+  <nav aria-label="Project">
+    <a href="https://github.com/Stijn-Jacobs/cdj-nxs2-qemu/blob/main/docs/mods.md">The mods explained</a>
+    <a href="https://github.com/Stijn-Jacobs/cdj-nxs2-qemu">Source</a>
+  </nav>
+</header>
+
+<main>
+  <h1>Mods for your own player</h1>
+  <p class="lead">Try a mod in the player's memory over USB, or patch its official firmware update to keep it.
+    Your files are read in this tab and never leave your computer.</p>
+  <noscript><p class="error">This page does its work with JavaScript, in your browser. It is switched off here.</p></noscript>
+  <p class="error" id="broken" role="alert" hidden></p>
+
+  <section id="player" aria-labelledby="player-h">
+    <h2 id="player-h">Your player</h2>
+    <fieldset class="players">
+      <legend>The player to put mods on</legend>
+      <div class="player-list"></div>
+    </fieldset>
+    <p id="begin">Choose your player to begin.</p>
+    <p class="quiet" id="elsewhere"></p>
+  </section>
+
+  <div class="bench" hidden>
+    <div class="flow">
+      <section id="way" aria-labelledby="way-h">
+        <h2 id="way-h">How</h2>
+        <fieldset class="ways">
+          <legend>How the mods go into the player</legend>
+          <label class="way" id="way-memory">
+            <input type="radio" name="way" value="memory">
+            <span class="way-name">Try it</span>
+            <span class="way-what">Into the memory of the running player, over a USB cable. Nothing is flashed;
+              switching the player off takes it out again.</span>
+            <span class="way-note"></span>
+          </label>
+          <label class="way" id="way-update">
+            <input type="radio" name="way" value="update" checked>
+            <span class="way-name">Keep it</span>
+            <span class="way-what">Into a firmware update file that you put on the player yourself.
+              It stays until another update is installed.</span>
+            <span class="way-note">Every mod listed here.</span>
+          </label>
+        </fieldset>
+      </section>
+
+      <section id="file" aria-labelledby="file-h">
+        <h2 id="file-h">Update file <span class="result"></span></h2>
+        <p class="error" id="file-error" role="alert" hidden></p>
+        <label class="drop" for="upd">
+          <input type="file" id="upd" aria-describedby="file-how">
+          <svg class="icon" aria-hidden="true"><use href="#i-in"/></svg>
+          <span class="drop-main">Drop <code id="file-name">the update file</code> here, or <span class="link">choose it</span></span>
+        </label>
+        <p class="quiet" id="file-how"></p>
+        <div id="key" hidden>
+          <p class="error" id="key-error" role="alert" hidden></p>
+          <label class="drop" for="key-file">
+            <input type="file" id="key-file" aria-describedby="key-how">
+            <svg class="icon" aria-hidden="true"><use href="#i-in"/></svg>
+            <span class="drop-main">Drop your player's key file here, or <span class="link">choose it</span></span>
+          </label>
+          <p class="quiet" id="key-how"></p>
+        </div>
+        <p class="file-facts" id="file-facts" hidden></p>
+        <p class="note" id="file-note" hidden></p>
+      </section>
+
+      <section id="mods" aria-labelledby="mods-h">
+        <h2 id="mods-h">Mods <span class="result"></span></h2>
+        <ul class="mod-list" id="mod-list" aria-labelledby="mods-h"></ul>
+        <p class="quiet">Mods that work in the emulated player only are not listed;
+          <a href="https://github.com/Stijn-Jacobs/cdj-nxs2-qemu/blob/main/docs/mods.md">all mods</a> are in the project's pages.</p>
+        <div class="relabel" id="relabel" hidden>
+          <label for="version">Version on the patched update</label>
+          <input type="text" id="version" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="4" size="4" aria-describedby="version-why">
+          <p class="quiet" id="version-why"></p>
+        </div>
+      </section>
+    </div>
+
+    <aside class="side" aria-label="The chosen mod, and the result">
+      <div class="pane" id="pane" aria-live="polite"></div>
+
+      <section id="download" aria-labelledby="download-h" hidden>
+        <h2 id="download-h"></h2>
+        <p class="quiet" id="idle"></p>
+
+        <div id="update-way">
+          <button type="button" class="button" id="patch" disabled>Patch and check</button>
+          <p class="quiet" id="working" role="status" hidden></p>
+          <p class="error" id="patch-error" role="alert" tabindex="-1" hidden></p>
+          <div id="outcome" hidden tabindex="-1" aria-labelledby="verdict">
+            <p class="verdict" id="verdict"><svg class="state" aria-hidden="true"><use href="#i-done"/></svg><span></span></p>
+            <div id="problems" hidden></div>
+            <ul class="written" id="written"></ul>
+            <details class="report">
+              <summary>What was checked</summary>
+              <ol class="checks" id="checks"></ol>
+              <h3>Every line of the check</h3>
+              <ul class="report-lines" id="report-lines"></ul>
+              <h3>Not checked</h3>
+              <ul class="report-open" id="report-open"></ul>
+            </details>
+          </div>
+        </div>
+
+        <div id="memory-way" hidden>
+          <div id="no-hid" hidden>
+            <p>This browser cannot reach the player over USB; Chrome and Edge on a computer can.
+              From a command line, with the project's source and Python:</p>
+            <pre id="command"></pre>
+          </div>
+          <p class="error" id="memory-error" role="alert" tabindex="-1" hidden></p>
+          <ol class="log" id="log" role="status" tabindex="-1" hidden></ol>
+        </div>
+
+        <div class="risk">
+          <h3><svg class="state" aria-hidden="true"><use href="#i-care"/></svg>Before it goes into a player</h3>
+          <ul id="risk-update">
+            <li><strong>No patched file has been tried on a real player.</strong> The mods have run
+              in the emulator only.</li>
+            <li><strong>A wrong flash can leave a player dead.</strong> If you put this file on your player, you do so
+              at your own risk.</li>
+            <li id="recovery" hidden></li>
+            <li>Keep the power on until the player says the update is done.</li>
+          </ul>
+          <ul id="risk-memory" hidden>
+            <li>It changes the memory of a running player, at your own risk. This way has run on the emulated player
+              only, never on a real one.</li>
+            <li>Nothing is flashed. If the player hangs or misbehaves, switch it off and on: the mod is gone.</li>
+            <li>Use a player that plays to nobody, with rekordbox, Serato and the like closed and no other player on USB.</li>
+            <li>The cable goes from the player's rear USB-B port to this computer. On Linux the browser needs a udev
+              rule for USB vendor <span id="usb-vendor"></span>.</li>
+          </ul>
+          <div id="handover" hidden>
+            <label class="accept"><input type="checkbox" id="accept"> <span id="accept-text"></span></label>
+            <button type="button" class="button go" id="save" disabled>
+              <svg class="icon" aria-hidden="true"><use href="#i-out"/></svg>
+              <span>Download <span id="save-name"></span></span> <small id="save-size"></small></button>
+            <p class="quiet" id="save-how"></p>
+            <div class="keys" id="memory-keys" hidden>
+              <button type="button" class="button go" id="put" disabled>Put in memory</button>
+              <button type="button" class="button plain" id="look" disabled>Check the player</button>
+              <button type="button" class="button plain" id="take" disabled>Take the mods out</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="back" hidden>
+          <h3>Going back</h3>
+          <p class="quiet" id="back-what"></p>
+          <label class="accept"><input type="checkbox" id="accept-back">
+            <span>I understand that this can leave my player unusable.</span></label>
+          <button type="button" class="button plain" id="make-back" disabled>The maker's file, raised</button>
+          <p class="error" id="back-error" role="alert" hidden></p>
+        </div>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<footer class="foot">
+  <p>BoothEmu is an independent project, not affiliated with or endorsed by the maker of these players;
+    their names say only which firmware a mod fits. No firmware is on this site.</p>
+  <p>Static files: no account, no upload, no tracking, nothing fetched from another site.
+    Once loaded, the page works without a connection.</p>
+</footer>
+</body>
+</html>

@@ -15,9 +15,10 @@
 >    (`gui` for a display routine; both need `sh4-linux-gnu-as`). The `.bin`
 >    is committed so patching needs no cross tools, and CI fails a `.bin`
 >    that is not its `.s` assembled.
-> 4. `python3 scripts/web/export_mods.py` to bring `web/mods.json` up to
->    date, or `MOD_BROWSER=no` in `mod.conf` for a mod the browser page cannot
->    run (one that needs the network or a USB host).
+> 4. In `mod.conf`, `MOD_NAME`, `MOD_BLURB` and `MOD_GUIDE` give the words the
+>    browser pages show the mod with, and `MOD_BROWSER=no` is for a mod the
+>    emulator page cannot run (one that needs the network or a USB host). The
+>    pages build their list from the folders, so nothing else is edited.
 > 5. `python3 -m pytest tests/mods tests/launcher/test_launcher_mods.py tests/web`.
 > 6. [Before you flash](../../docs/mods.md#before-you-flash): the static checks, then
 >    `scripts/run/mod_gate.sh <your_mod> <stick.img>`.

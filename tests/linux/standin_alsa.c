@@ -23,6 +23,12 @@
  * of a sample, how many of its bits count, whether it is a float, and the left
  * sample in hex, highest byte first.
  *
+ *   standin_alsa back <row args...>
+ *
+ * stdin holds the frames the mixer's DSP sends back, a line each, which come in
+ * pieces that end inside a frame; prints for each frame what the tap plays, then
+ * what each output of CDJ_OUTPUTS does.
+ *
  *   standin_alsa card <blocks>
  *
  * writes a block to a sound card every 20 ms and prints what the card did
@@ -171,6 +177,19 @@ static void print(const uint8_t *p)
 static char card;
 static int card_stopped, card_dropped;
 
+/* A buffer of 4096 frames, always empty. */
+int snd_pcm_get_params(void *pcm, unsigned long *buffer, unsigned long *period)
+{
+    *buffer = 4096;
+    *period = 1024;
+    return 0;
+}
+
+long snd_pcm_avail_update(void *pcm)
+{
+    return 4096;
+}
+
 static long card_writei(void *pcm, const void *buf, unsigned long frames)
 {
     if (card == 'x') {
@@ -208,10 +227,12 @@ static long count_writei(void *pcm, const void *buf, unsigned long frames)
 }
 
 /* The DSP's side of the link by steps: "s<n>" n frames of the decks go to it,
- * "a<n>:<v>" it answers n frames of the value v, which the decks' next frames
- * pick up. After each step: the frames that reached the card. */
+ * "a<n>:<v>[:<h>]" it answers n frames of the value v, and of h (or v) on the
+ * outputs of CDJ_OUTPUTS, which the decks' next frames pick up. After each step:
+ * the frames that reached the card, and those that reached each output. */
 static int ahead_run(int steps, char **step)
 {
+    static StandinRow row = { .args = "headphones=dsp booth=dsp" };
     int32_t sent[2 * DSP_DECKS];
     uint8_t frame[2 * TAP_SAMPLE_MAX] = {0};
     int port[2];
@@ -219,12 +240,15 @@ static int ahead_run(int steps, char **step)
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, port)) {
         return 1;
     }
-    dsp_fd = port[0];
+    dsp_open(&row, port[0]);
+    for (int s = 0; s < nsides; s++) {
+        sides[s].off = 1;       /* no card: only counted */
+    }
     tap_writei = count_writei;
     tap_format = FORMAT_S32_LE;
     tap_bytes = 4;
     output_channels[0] = 2;
-    dsp_queue.rate = tap_queue.rate = pcm_rate;
+    tap_queue.rate = pcm_rate;
     tap_queue.frame = 8;
     for (int i = 0; i < steps; i++) {
         long n = atol(step[i] + 1);
@@ -237,16 +261,22 @@ static int ahead_run(int steps, char **step)
                 }
             }
         } else {
-            static int32_t answer[2 * 8192];
+            static int32_t answer[6 * 8192];
+            const char *other = strchr(value + 1, ':');
+            long width = dsp_back / 4;
 
-            for (long f = 0; f < 2 * n; f++) {
-                answer[f] = atoi(value + 1) * 65536;
+            for (long f = 0; f < width * n; f++) {
+                answer[f] = atoi(f % width > 1 && other ? other + 1 : value + 1) * 65536;
             }
-            if (send(port[1], answer, 8 * n, 0) != 8 * n) {
+            if (send(port[1], answer, 4 * width * n, 0) != 4 * width * n) {
                 return 1;
             }
         }
-        printf("%ld\n", card_frames + staged_frames);
+        printf("%ld", card_frames + staged_frames);
+        for (int s = 0; s < nsides; s++) {
+            printf(" %u", sides[s].in);
+        }
+        putchar('\n');
     }
     return 0;
 }
@@ -380,6 +410,53 @@ static void dsp_print(int host)
     }
 }
 
+static int back_run(int argc, char **argv)
+{
+    static StandinRow row;
+    static uint8_t sent[64 * TAP_CHUNK];
+    const int32_t quiet[2] = { 0, 0 };
+    char line[256];
+    size_t n = 0;
+    int port[2];
+
+    for (int i = 2; i < argc; i++) {
+        snprintf(row.args + strlen(row.args), sizeof(row.args) - strlen(row.args), "%s ", argv[i]);
+    }
+    while (fgets(line, sizeof(line), stdin)) {
+        for (char *word = strtok(line, " \n"); word; word = strtok(NULL, " \n"), n += 4) {
+            int32_t v = atoi(word);
+
+            memcpy(sent + n, &v, 4);
+        }
+    }
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, port)) {
+        return 1;
+    }
+    tap_format = FORMAT_S32_LE;
+    tap_width = tap_put_width = 32;
+    tap_bytes = 4;
+    output_channels[0] = 2;
+    tap_mix(&row);
+    dsp_open(&row, port[0]);
+    for (size_t at = 0, piece; at < n; at += piece) {
+        piece = n - at < 13 ? n - at : 13;
+        if (write(port[1], sent + at, piece) != (ssize_t)piece) {
+            return 1;
+        }
+        dsp_tap(quiet, 1, 1);
+    }
+    for (long i = 0; i < staged_frames; i++) {
+        print(staged + 8 * i);
+        putchar(' ');
+        print(staged + 8 * i + 4);
+        for (int s = 0; s < nsides && i < sides[s].in; s++) {
+            printf(" %d %d", sides[s].ring[2 * i], sides[s].ring[2 * i + 1]);
+        }
+        putchar('\n');
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     StandinRow row = {0};
@@ -388,6 +465,9 @@ int main(int argc, char **argv)
     int vu_mode = argc > 1 && !strcmp(argv[1], "vu"), dsp_mode = argc > 1 && !strcmp(argv[1], "dsp");
     int port[2];
 
+    if (argc > 1 && !strcmp(argv[1], "back")) {
+        return back_run(argc, argv);
+    }
     if (argc > 1 && !strcmp(argv[1], "scan")) {
         return scan_run(argc, argv);
     }
@@ -413,8 +493,7 @@ int main(int argc, char **argv)
         if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, port)) {
             return 1;
         }
-        dsp_fd = port[0];
-        dsp_queue.rate = pcm_rate;
+        dsp_open(&row, port[0]);
     }
     tap_format = atoi(argv[1]);
     output_channels[0] = atoi(argv[2]);

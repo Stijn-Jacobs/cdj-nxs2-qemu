@@ -2,7 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Patch a real Pioneer firmware update (.UPD) with a mod.
 
-    usage: patch_update.py [--model <id>] [--version D.DD] <in.UPD> <out.UPD> [<mod> ...]
+    usage: patch_update.py [--model <id>] [--version D.DD] [--keep-label] <in.UPD> <out.UPD> [<mod> ...]
+           patch_update.py [--model <id>] --raised-stock <maker's.UPD> <out.UPD>
+           patch_update.py --model <id> --key <file> <in.UPD> <out.UPD> [<mod> ...]   (a Linux player)
            patch_update.py [--model <id>] --list
 
 --model picks the player the update is for (default cdj2000nxs2); its profile
@@ -21,6 +23,13 @@ its own.
 With no mod named, every section is copied through untouched -- a repack
 that reproduces the input byte for byte, useful for proving the container
 handling itself is not what changed.
+
+A player whose updater writes only a newer version (its profile says so)
+gets the label of each section a mod is in raised by a fourth digit, "Ver1.871"
+for 1.87; the program, and the version the player shows, stay as they are.
+--keep-label leaves the labels alone. --raised-stock <maker's.UPD> <out.UPD>
+writes the way back: the maker's own file with the labels of its MAIN and
+display sections raised, and no other byte.
 
 --version rewrites the version in the label of an update that is the flash
 image itself (the CDJ-850 and CDJ-350): their updater skips a file whose
@@ -43,6 +52,10 @@ firmware code are offered -- an emulator-only knob such as high_fps or
 live_clock (emulator/mods/<mod>/mod.conf) has nothing to write into a .UPD and
 does not appear here.
 
+A Linux player's update is encrypted: --key names the file with the key of
+your own player, as setup takes it. It is one section, whose image is the
+player's program (patch_linux.py).
+
     1. Split the update into its sections (the same manifest split_update.py
        reads: CRLF-decimal lengths, then the sections concatenated).
     2. Decode the target section to the raw image patch_gui.py/patch_main.py
@@ -60,13 +73,14 @@ verified against (MODS[name].fw_versions). patch_update.py reads the
 update's own version string for that image and leaves out a mod it was not
 verified for -- pass --force-version to patch anyway, at your own risk.
 
-THIS IS UNTESTED ON REAL HARDWARE. The container repacks correctly and the
-patched image has been proven identical to patch_gui.py's/patch_main.py's own
-output (see emulator/tests/), but nobody has flashed one of these into a real
-deck. Flashing a modified firmware update is entirely at your own risk: keep
-the original .UPD to restore from, and expect that a mistake here can require
-a service-mode recovery or worse.
+THIS IS UNTESTED ON REAL HARDWARE, and what that means is printed with every
+file written (validate.NOT_TRIED, validate.AT_RISK). The container repacks
+correctly and the patched image has been proven identical to patch_gui.py's/
+patch_main.py's own output (see emulator/tests/). Keep the original .UPD to
+restore from, and expect that a mistake here can require a service-mode
+recovery or worse.
 """
+import hashlib
 import os
 import shutil
 import sys
@@ -79,6 +93,7 @@ sys.path.insert(0, FIRMWARE)
 import check_update
 import modelfw
 import patch_gui
+import patch_linux
 import patch_main
 import routines
 import check_image
@@ -100,6 +115,7 @@ TARGETS = {
             lambda section, image, fw: gui_encode.encode(section[:upd.LABEL_SIZE], image), patch_gui),
     'main': (lambda section, fw: main_decode.decode(section, fw.main_off, verify=False),
              lambda section, image, fw: main_encode.encode(section, image, fw.main_off), patch_main),
+    'player': (None, None, patch_linux),    # read and written by its container
 }
 
 
@@ -112,10 +128,10 @@ def registry(model):
     return reg
 
 
-def section_version(header):
-    version = upd.version(header)
+def section_version(section, fw):
+    version = upd.section_version(section, fw.update_raise)
     if version is None:
-        raise SystemExit('patch_update: no version string in section header %r' % header)
+        raise SystemExit('patch_update: no version string in section header %r' % upd.label(section))
     return version
 
 
@@ -125,12 +141,13 @@ def die(msg):
 
 def main():
     model, args = modelfw.model_id(sys.argv[1:])
-    profile = modelfw.cdj_model.load(model)
-    if profile.launch == 'vm':
-        die('the %s runs Linux: its mods patch the player in the virtual machine as it starts '
-            '(mods/<mod>/%s/standins.tbl), nothing is written into its update' % (profile.title, model))
+    closed = modelfw.no_update(model)
+    if closed:
+        die(closed % modelfw.cdj_model.load(model).title)
     force_version = '--force-version' in args
-    args = [a for a in args if a != '--force-version']
+    keep_label = '--keep-label' in args
+    raised_stock = '--raised-stock' in args
+    args = [a for a in args if a not in ('--force-version', '--keep-label', '--raised-stock')]
     bump = None
     if '--version' in args:
         i = args.index('--version')
@@ -138,6 +155,20 @@ def main():
             die('--version needs a version, like 1.14')
         bump = args[i + 1]
         del args[i:i + 2]
+
+    key = None
+    if '--key' in args:
+        i = args.index('--key')
+        if i + 1 == len(args):
+            die('--key needs the key file of your own player')
+        key = args[i + 1]
+        del args[i:i + 2]
+
+    if raised_stock:
+        if len(args) != 2 or keep_label or bump or key:
+            die("--raised-stock takes the maker's file and the output's name, nothing else")
+        way_back(model, modelfw.load(model), *args)
+        return
 
     reg = registry(model)
     rows = {key: [n for n in knobs if n in reg] for key, knobs in routines.by_row().items()}
@@ -166,7 +197,8 @@ def main():
         if rows.get(arg):
             expanded = rows[arg]
         elif arg in rows:
-            die('%s has nothing to write into a %s .UPD' % (arg, model))
+            die('%s has nothing to write into a %s .UPD%s' % (arg, model, '' if 'player' not in modelfw.load(model).sections
+                else ': there it needs the library the emulator loads, which has never run on a real player'))
         elif arg in reg:
             expanded = [arg]
         else:
@@ -180,9 +212,11 @@ def main():
 
     with open(in_path, 'rb') as f:
         data = f.read()
-    fw = modelfw.load(model)
+    fw = modelfw.load(model, key)
+    if key and not fw.linux:
+        die('the update of the %s is not encrypted: leave --key out' % model)
     container = modelfw.container(fw)
-    if bump and not container:
+    if bump and not hasattr(container, 'set_version'):
         die('--version is for an update that is the flash image itself; %s has sections' % model)
     if fw.bare and upd.manifest(data)[0]:
         die('%s keeps each section in a file of its own: give the MAIN one, not a container' % model)
@@ -190,6 +224,7 @@ def main():
     sections = update.sections
 
     report, spans, profiles = {}, {}, {}
+    applied = []    # the sections a mod is in
     for target, target_names in by_target.items():
         decode, encode, mod = TARGETS[target]
         if target not in fw.sections:
@@ -199,11 +234,17 @@ def main():
             die('%s targets section %d, but this update only has %d'
                 % (target, idx + 1, len(sections)))
         section = sections[idx]
+        if fw.update_raise and upd.foreign_mark(section, fw.update_raise):
+            die("this update was already changed by another tool (its version is %s); start from the maker's own file"
+                % upd.section_version(section))
         if container:
-            image, version = container.decode(section), container.version(section)
+            try:
+                image, version = container.decode(section), container.version(section)
+            except ValueError as e:
+                die('%s: %s' % (os.path.basename(in_path), e))
         else:
             header, declared, avail, image = decode(section, fw)
-            version = section_version(header)
+            version = section_version(section, fw)
         mods = mod.mods_for(model)
         usable = []
         for name in target_names:
@@ -216,18 +257,27 @@ def main():
                                 % (target, '/'.join(wanted), version))
                 print('patch_update: %s not applied: %s' % (name, report[name][1]))
         patched = mod.patch(image, usable, model, report, spans.setdefault(target, {})) if usable else image
+        if any(report.get(name, ('',))[0] != 'skipped' for name in usable):
+            applied.append(idx)
         if patched == image:
             continue
         if hasattr(mod, 'PATCH_SETS') and model in mod.PATCH_SETS:
             profiles[target] = mod.PATCH_SETS[model].profile
         elif target == 'main':
             profiles[target] = modelfw.main_profile(model)
-        sections[idx] = container.encode(section, patched) if container else encode(section, patched, fw)
+        try:
+            sections[idx] = container.encode(section, patched) if container else encode(section, patched, fw)
+        except ValueError as e:
+            die(str(e))
         print('patch_update: section %d (%s, Ver%s) %d -> %d bytes'
               % (idx + 1, target, version, len(section), len(sections[idx])))
 
     if names and not any(state != 'skipped' for state, _ in report.values()):
         die('nothing to patch: %s' % '; '.join('%s: %s' % (n, why) for n, (_, why) in report.items()))
+
+    if fw.update_raise and not keep_label:
+        for idx in applied:
+            sections[idx] = raised(sections[idx], fw)
 
     targets = set(by_target)
     if bump:
@@ -238,8 +288,41 @@ def main():
             die(str(e))
         targets.add('main')
 
-    output = update.build()
-    checked = validate.verify(data, output, model, targets, spans, profiles)
+    write(in_path, out_path, model, fw, data, update.build(), targets, spans, profiles, key)
+
+
+def raised(section, fw):
+    try:
+        out = upd.raise_label(section, fw.update_raise)
+    except ValueError as e:
+        die(str(e))
+    if out != section:
+        print('patch_update: label raised: %s' % upd.label(out))
+    return out
+
+
+def way_back(model, fw, in_path, out_path):
+    """The maker's file with the labels of every section a mod can change
+    raised, and no other byte: the player takes it over a patched one."""
+    title = modelfw.cdj_model.load(model).title
+    if not fw.update_raise:
+        die('the %s needs no raised file: see --list and the notes printed with a patched one' % title)
+    with open(in_path, 'rb') as f:
+        data = f.read()
+    if hashlib.sha256(data).hexdigest() != modelfw.main_file(model)[1]:
+        die("%s is not the maker's %s v%s update, so it cannot be the way back to it"
+            % (os.path.basename(in_path), title, modelfw.cdj_model.load(model).fw_version))
+    update = upd.Upd(data, fw.bare)
+    targets = {target for target in ('main', 'gui') if target in fw.sections}
+    for target in sorted(targets):
+        idx = fw.sections[target] - 1
+        update.sections[idx] = raised(update.sections[idx], fw)
+    write(in_path, out_path, model, fw, data, update.build(), targets, {}, {}, None)
+
+
+def write(in_path, out_path, model, fw, data, output, targets, spans, profiles, key):
+    """Check the new file and write it, with what to know before using it."""
+    checked = validate.verify(data, output, model, targets, spans, profiles, key)
     others = check_update.check_other_files(os.path.dirname(os.path.abspath(in_path)), model, checked) if fw.bare else []
     print(checked.text())
     if checked.failed:
@@ -248,6 +331,7 @@ def main():
     opened = sorted({name for mods in spans.values() for name in mods} & set(check_image.OPEN_GUI_SITES))
     if opened:
         die('%s is not shown safe with %s in it; nothing written' % (out_path, ', '.join(opened)))
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with open(out_path, 'wb') as f:
         f.write(output)
     for name, path in others:
@@ -255,7 +339,9 @@ def main():
         if os.path.abspath(path) != copy:
             shutil.copyfile(path, copy)
     print('patch_update: wrote %s (%d bytes)' % (out_path, len(output)))
-    print('patch_update: UNTESTED ON REAL HARDWARE -- flash at your own risk')
+    print('patch_update: UNTESTED ON REAL HARDWARE. %s %s' % (validate.NOT_TRIED, validate.AT_RISK))
+    for note in validate.flashing_notes(model):
+        print('patch_update: %s' % note)
 
 
 if __name__ == '__main__':

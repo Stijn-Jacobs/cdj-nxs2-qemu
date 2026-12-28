@@ -79,7 +79,7 @@ def test_gui_encode_round_trips_through_gui_decode():
     payload = b"synthetic GUI image payload " * 200
     section = gui_encode.encode(header, payload)
     hdr, declared, avail, out = gui_decode.decode(section)
-    assert patch_update.section_version(hdr) == "9.99"
+    assert patch_update.upd.version(hdr) == "9.99"
     assert out == payload
     # the trailer is a real checksum, not a placeholder: flipping a stream
     # byte must be caught by recomputing it, not silently accepted
@@ -427,7 +427,7 @@ def test_patch_update_patches_two_targets_in_one_run(tmp_path, monkeypatch, synt
                         (lambda section, fw: gui_decode.decode(section),
                          lambda section, image, fw: gui_encode.encode(section[:32], image), fake_main))
     monkeypatch.setattr(patch_update.modelfw, "load",
-                        lambda model: modelfw.Firmware({"gui": 1, "main": 2}, 0x50000))
+                        lambda model, key=None: modelfw.Firmware({"gui": 1, "main": 2}, 0x50000))
 
     src = tmp_path / "in.UPD"
     src.write_bytes(build_upd(fake_section("FAKE-GUI Ver9.99", gui_image),
@@ -452,7 +452,7 @@ def test_no_update_is_written_with_a_mod_that_is_not_shown_safe(tmp_path, monkey
     monkeypatch.setitem(patch_update.TARGETS, "gui", (lambda section, fw: gui_decode.decode(section),
                          lambda section, image, fw: gui_encode.encode(section[:32], image),
                          FakeTarget(profile, mods, write_blobs(tmp_path, mods))))
-    monkeypatch.setattr(patch_update.modelfw, "load", lambda model: modelfw.Firmware({"gui": 1}, 0x50000))
+    monkeypatch.setattr(patch_update.modelfw, "load", lambda model, key=None: modelfw.Firmware({"gui": 1}, 0x50000))
     report = patch_update.check_update.Report()
     report.unproven("a site the first screens go through")
     monkeypatch.setattr(patch_update.validate, "verify", lambda *args: report)
@@ -541,11 +541,11 @@ def test_a_row_name_wins_over_a_patch_of_the_same_name(tmp_path, monkeypatch):
     # `osc` is both a row and its first patch; the row must bring oscbeat too
     patched = []
     monkeypatch.setattr(patch_main, "patch", lambda image, names, model, report, spans=None: patched.extend(names) or report.update(dict.fromkeys(names, ("applied", ""))) or image)
-    upd = build_upd(gui_section(), b"driv-section", b"main-section", b"panl-section")
+    upd = build_upd(gui_section(), b"driv-section", b"CDJ-2000NXS2MAINVer1.87 main", b"panl-section")
     src = tmp_path / "in.UPD"
     src.write_bytes(upd)
     monkeypatch.setattr(patch_update, "TARGETS", dict(patch_update.TARGETS, main=(
         lambda section, fw: ("Ver1.87", 0, 0, section), lambda section, image, fw: image, patch_main)))
-    monkeypatch.setattr(sys, "argv", ["patch_update.py", str(src), str(tmp_path / "out.UPD"), "osc"])
+    monkeypatch.setattr(sys, "argv", ["patch_update.py", "--keep-label", str(src), str(tmp_path / "out.UPD"), "osc"])
     patch_update.main()
     assert patched == ["osc", "oscbeat"]

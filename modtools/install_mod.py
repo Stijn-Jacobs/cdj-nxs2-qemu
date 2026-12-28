@@ -88,8 +88,8 @@ def main_image(path, model):
     section = upd.section(data, fw.sections['main'])
     if section is None:
         raise SystemExit('install_mod: %s is not an update of the %s' % (path, model))
-    label, _, _, image = patch_update.TARGETS['main'][0](section, fw)
-    return bytes(image), patch_update.section_version(label)
+    _, _, _, image = patch_update.TARGETS['main'][0](section, fw)
+    return bytes(image), patch_update.section_version(section, fw)
 
 
 def installed_image(model):

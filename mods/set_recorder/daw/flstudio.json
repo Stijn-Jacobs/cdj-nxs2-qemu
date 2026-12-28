@@ -1,0 +1,15 @@
+{
+  "about": "FL Studio's own scales. clip_unity is the channel volume at which an audio clip plays its file at the file's level, measured in renders of FL Studio 24.2.1.4526: at its default of 10000 a clip comes out twice as loud. fader_curve: gain = (e^(cx) - 1) / (e^(cu) - 1) with x = volume / volume_max and u the same of volume_unity, as FL renders. eq_default is where FL puts an insert's low shelf, peak and high shelf.",
+  "title": "FL Studio",
+  "file": ".flp",
+  "writer": "set2flp.py",
+  "after_recording": true,
+  "volume_unity": 12800,
+  "volume_max": 16000,
+  "clip_unity": 7065,
+  "fader_curve": 3.0,
+  "bpm": [10, 522],
+  "eq_range_db": 18.0,
+  "eq_default": [[5777, 17500], [33145, 17500], [55825, 17500]],
+  "effects": {}
+}

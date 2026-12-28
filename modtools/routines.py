@@ -55,11 +55,17 @@ def blob(target, name, model):
     return source(target, name, model)[:-2] + '.bin'
 
 
+def name_of(knob):
+    """The name of the routine a knob switches on: CDJ_GUI_<NAME> and
+    CDJ_MAIN_<NAME> are named after it."""
+    return re.sub(r'^CDJ_(GUI|MAIN)_', '', knob).lower()
+
+
 def by_row():
     """{mod: the names of its routines}. A knob is named CDJ_GUI_<NAME> or
     CDJ_MAIN_<NAME> after its routine, so one mod (three_band) stands for
     every routine it switches on."""
-    return {row.key: [re.sub(r'^CDJ_(GUI|MAIN)_', '', knob).lower() for knob in mods.env_names(row.env)]
+    return {row.key: [name_of(knob) for knob in mods.env_names(row.env)]
             for row in mods.load(layout.Layout())}
 
 

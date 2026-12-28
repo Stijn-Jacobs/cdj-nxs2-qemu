@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(HERE, '..'))
 from firmware import containers
 import sigfind
 from launcher import model as cdj_model
+from launcher import units
 
 DEFAULT_MODEL = cdj_model.DEFAULT
 
@@ -29,7 +30,8 @@ def update_window_end(model):
     return cdj_model.load(model).update_window_end
 
 
-Firmware = collections.namedtuple('Firmware', 'sections main_off bare container', defaults=(False, ''))
+Firmware = collections.namedtuple('Firmware', 'sections main_off bare container linux update_raise',
+                                  defaults=(False, '', None, None))
 
 
 def model_id(args):
@@ -75,8 +77,9 @@ def main_file(model):
     return m.upd[k], m.upd_sha256[k]
 
 
-def load(model):
-    """Firmware of `model`. A GUI section is listed only for a model whose
+def load(model, key=None):
+    """Firmware of `model`. A Linux player's holds one image, its program, and
+    opens with the file `key`. A GUI section is listed only for a model whose
     display firmware runs on its own board. A model whose update is one file
     per section (the CDJ-2000 and CDJ-900) is `bare`: the MAIN file is a
     single section with no manifest in front of it."""
@@ -84,25 +87,48 @@ def load(model):
         m = cdj_model.load(model)
     except cdj_model.ModelError as e:
         raise SystemExit(str(e))
+    if m.is_linux:
+        return Firmware({'player': 1}, None, bare=True, linux=(m, key))
     if m.sections != 'manifest':
         return Firmware({'main': 1}, int(m.main_lzss, 0) - 4, bare=True, container=m.container)
     sections = {'main': int(m.main_section)}
     if m.gui_machine:
         sections['gui'] = int(m.gui_section)
-    return Firmware(sections, int(m.main_lzss, 0) - 4)
+    return Firmware(sections, int(m.main_lzss, 0) - 4, update_raise=m.update_raise)
+
+
+# Why a Linux player gets no patched update, by its profile's
+# MODEL_UPDATE_CLOSED; '' is one whose MODEL_UPDATE_ROOM is not known. The patch
+# page tells it in the same words, of several players at once.
+NO_UPDATE = {
+    'signed': 'No patched update for the %s: the maker signs it, and a changed one is not accepted.',
+    'kernel': 'No patched update for the %s: the player is built into the kernel, and the kernel is never changed here.',
+    '': 'No patched update for the %s yet: how to write one has not been worked out.',
+}
+
+
+def no_update(model):
+    """Why no patched update can be made for `model`, a sentence of NO_UPDATE
+    with a place for the player's title, or None."""
+    m = cdj_model.load(model)
+    return NO_UPDATE[m.update_closed] if m.is_linux and not m.update_room else None
 
 
 def container(fw):
     """The module that reads and writes the update of `fw`, where its profile
     names one (MODEL_CONTAINER: decode, encode, write_flash, label, version,
     identify, check_section); None for the S-record and LZSS sections
-    main_decode.py and gui_decode.py read."""
+    main_decode.py and gui_decode.py read. A Linux player's is an object with
+    the same functions, as it needs the profile and the key."""
+    if fw.linux:
+        import patch_linux
+        return patch_linux.LinuxUpdate(*fw.linux)
     return containers.module(fw.container) if fw.container else None
 
 
 def player(model):
     """What the mods of `model` share: players/<model>/firmware.py."""
-    return importlib.import_module('players.%s.firmware' % model)
+    return importlib.import_module(units.package(model) + '.firmware')
 
 
 def dsp_profile(model):

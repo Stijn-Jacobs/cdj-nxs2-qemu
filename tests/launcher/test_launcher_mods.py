@@ -112,6 +112,8 @@ def test_a_mods_stand_in_rows_are_for_a_linux_player_it_lists_and_switch_with_it
 def test_a_linux_player_a_mod_lists_has_the_mods_rows():
     tables = {(key, player) for key, player, _ in linux_mod_tables()}
     for row in mods.load(Layout()):
+        if row.key == "set_recorder":
+            continue        # the launcher records from outside the guest
         for player in row.models.split(","):
             if model.load(player).launch == "vm":
                 assert (row.key, player) in tables

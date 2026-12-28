@@ -19,8 +19,6 @@ virtio devices for the rest:
               "<unit> <byte> <bit> <0|1>", or midi/bridge.py's
               "<tag> <field>:<val>:<op>", change the frames the stand-in
               returns for the player's sub-MCUs; the lamps come back on it
-  record      with --record, a virtio-serial port the stand-in sends the master
-              and the player's values on, written down by record.py
   QMP         TCP CDJ_VM_QMP_PORT on loopback, for screenshots and input
   MCUs        the sub-MCUs of MODEL_MCU run their own firmware, each in the
               QEMU machine of its chip (mcu_chips.py) on a virtio-serial
@@ -70,7 +68,7 @@ import time
 from linux import image
 from midi import profiles
 
-from . import deck_panel, headphones, host, mcu_chips, mixer_dsp, mods, model, record, record_button, snapshot, vm_snapshot
+from . import beside, controller, deck_panel, headphones, host, mcu_chips, mixer_dsp, mods, model, snapshot, vm_snapshot
 from .boot_deck import CODE_CACHE, _monsock, window_display
 from .chain import RunFile, nonempty, say
 from .deck import link_group
@@ -398,6 +396,9 @@ def command(lay, m, env, net=False, link=""):
     env = with_dlls(lay, env)
     qemu = host.native(qemu_binary(lay, m.guest_arch, env))
     audio, phones, outputs = headphones.plan(qemu, env, audio)
+    # For mcu_links: a mixer DSP sends the outputs this start plays, and no others.
+    env.pop("CDJ_OUTPUTS", None)
+    env.update(knob.split("=", 1) for knob in outputs)
     # The mods' knobs reach the guest on the kernel command line; the
     # overlay's start script hands them to the player's stand-in.
     knobs = ["%s=%s" % (name, env[name]) for mod in mods.load(lay, m.id)
@@ -515,6 +516,14 @@ def build_phases(m, env):
     return sorted(set(phases))
 
 
+def _say_silent(m, mcus, env):
+    """Says which outputs of this start only the mixer's DSP makes, when it does not run."""
+    roles = [role for row in m.mcus for role in mixer_dsp.outputs(row, env)]
+    if roles and "mixer-dsp" not in dict(mcus):
+        say("the %s stay silent: the mixer's own program makes them, and it does not run in this start (docs/dsp-module.md)"
+            % " and ".join(roles))
+
+
 def mcu_links(lay, m, qemu, env):
     """The player's sub-MCUs that run their own firmware (MODEL_MCU), unless
     CDJ_MCU=0 (a row with a dsp= mark and no dsprom=: with CDJ_MIXER_DSP=1): the options that
@@ -568,6 +577,7 @@ def mcu_links(lay, m, qemu, env):
     if threads and threads <= FEW_THREADS and any(row.deck for row in ran):
         say("this computer has %d processor threads: if the sound stutters, start with CDJ_MCU=0, "
             "which leaves out the deck microcontrollers" % threads)
+    _say_silent(m, mcus, env)
     return vm_args, mcus
 
 
@@ -740,7 +750,9 @@ def cabinet(env):
 
 def prepare(lay, m, env):
     """The guest initrd for the installed firmware and the current overlay,
-    and a blank eMMC image the first time."""
+    and, the first time, a blank eMMC image and the folder QEMU opens its
+    console log in."""
+    os.makedirs(lay.logs, exist_ok=True)
     folder = model.extract_dir(lay, m)
     image.guest_initrd(m, folder, standin(lay, m.guest_arch), cabinet(env))
     emmc = os.path.join(folder, "emmc.img")
@@ -755,26 +767,18 @@ def _helpers(lay, env, bridge, app):
     helper = None
     if bridge:
         # It connects once QEMU listens, and again whenever the link drops.
-        with open(os.path.join(lay.logs, "bridge.log"), "wb") as log:
-            helper = subprocess.Popen(bridge, stdout=log, stderr=subprocess.STDOUT)
+        helper = controller.Bridge(bridge, lay.logs)
         say("controller bridge on the panel port (log: logs/bridge.log)")
     return helper, subprocess.Popen(app, env=env) if app else None
 
 
-def _record_more(base, m, sticks, port):
-    os.makedirs(base, exist_ok=True)
-    recorder = record.Recorder(record.new_folder(base), m, sticks, port)
-    recorder.start()
-    return recorder
-
-
-def start(m, env, dry, bridge=None, app=(), net=False, record_to=""):
+def start(m, env, dry, bridge=None, app=(), net=False, besides=()):
     """Run the player until its window closes or Ctrl-C; with `bridge`, the
     controller bridge's command, that bridge too, on the panel port; with
     `app`, the virtual deck app's command (GUI_DISPLAY then puts the screen on
     VNC), which is the window and drives the panel port; with both, they share
     that port (panel_share.py); with `net`, the
-    network card; with `record_to`, a folder, recording the set into it; with
+    network card; with `besides`, what mods run beside the player (beside.py); with
     DJLINK=1 in env, on the Pro DJ Link segment GROUP.
     start.main has checked that setup made everything it needs (setup.gaps)."""
     lay = Layout()
@@ -802,13 +806,10 @@ def start(m, env, dry, bridge=None, app=(), net=False, record_to=""):
     controls, panels = deck_controls(m, mcus, env)
     argv += links + controls
     mcus += panels
-    # The player's record key works where something presses keys on the panel port.
-    button = not record_to and (bridge or app) and record.button(m.id)
-    if record_to or button:
-        # Last, so that every other device keeps its place without it.
-        record_port = pick_tcp_port(host.port_base(env) + host.RECORD_OFFSET)
-        argv += record.port_args(record_port)
-    share = PanelShare(env["CDJ_VM_PANEL_PORT"]) if bridge and app or button else None
+    # Last, so that every other device keeps its place without them.
+    argv += [arg for b in besides for arg in b.qemu_args]
+    watchers = [b for b in besides if b.wants_panel]
+    share = PanelShare(env["CDJ_VM_PANEL_PORT"]) if bridge and app or watchers else None
     if bridge or app:
         relay = ["--relay", "127.0.0.1:%s" % (share.port if share else env["CDJ_VM_PANEL_PORT"])]
         bridge = bridge and bridge + relay
@@ -824,7 +825,6 @@ def start(m, env, dry, bridge=None, app=(), net=False, record_to=""):
         for name, mcu in mcus:
             say("and %s:  %s" % (name, " ".join(shlex.quote(a) for a in mcu)))
         return 0
-    os.makedirs(lay.logs, exist_ok=True)
     prepare(lay, m, env)
     reach = plan_snapshot(lay, m, argv, env) if env.get("SNAPSHOT") else None
     say("%s: a virtual machine with the USB stick; its console is logs/%s.log." % (m.title, m.id))
@@ -836,21 +836,10 @@ def start(m, env, dry, bridge=None, app=(), net=False, record_to=""):
     qemu = subprocess.Popen(argv, env=env)
     running = RunFile(pid_file(lay, m), str(qemu.pid))
     running_mcus = _start_mcus(lay, m, mcus, env)
-    helper = window = recorder = None
-    sticks = []
-    if record_to or button:
+    helper = window = up = None
+    if besides:
         mounted = zip([where for _name, where in m.usb], [stick(lay, env), env.get("MEDIA_IMG_SRC2")])
-        sticks = [s for s in mounted if s[1]]
-    if record_to:
-        recorder = record.Recorder(record_to, m, sticks, record_port)
-        if not reach:
-            recorder.start()
-    if button:
-        base = record_button.folder_base(env)
-        # The player records to the stick in its second port.
-        button = record_button.RecordButton(button, len(sticks) > 1, lambda: _record_more(base, m, sticks, record_port),
-                                            share.tell)
-        share.watchers.append(button.lines)
+        now = beside.Running([s for s in mounted if s[1]], share.tell if share else None)
     if reach:
         reach.start()
         if reach.uses_panel and (bridge or app):
@@ -858,14 +847,19 @@ def start(m, env, dry, bridge=None, app=(), net=False, record_to=""):
             say("the %s opens once the point is saved" % ("virtual deck app" if app else "controller bridge"))
     try:
         while qemu.poll() is None and not (window and window.poll() is not None):
+            if not up and (not reach or reach.done()):
+                up = True       # a saved point holds nothing of theirs
+                for b in besides:
+                    b.start(now)
+                for b in watchers:
+                    share.watchers.append(b.lines)
             if (bridge or app) and not (helper or window) and not (reach and reach.uses_panel and not reach.done()):
                 if share:
                     share.start()
                 helper, window = _helpers(lay, env, bridge, app)
-            if recorder and reach and not recorder.started and reach.done():
-                recorder.start()    # a saved point holds no recording
-            if button:
-                button.poll()
+            if up:
+                for b in besides:
+                    b.poll()
             # With the app, closing its window stops the player.
             time.sleep(0.5)
             running_mcus = _supervise_mcus(qemu, running_mcus)
@@ -883,10 +877,8 @@ def start(m, env, dry, bridge=None, app=(), net=False, record_to=""):
                 p.terminate()
         if share:
             share.close()
-        if recorder:
-            recorder.close()
-        if button:
-            button.close()
+        for b in besides:
+            b.close()
         for wav in wavs:
             wav.close()
         host.finish_wav(env.get("AUDIODEV"))

@@ -365,6 +365,26 @@ def test_a_display_site_the_first_screens_go_through_is_never_passed(name, state
     assert not any("not one of the known display sites" in text for _, text in rep.lines), rep.text()
 
 
+def test_a_known_rewrite_of_the_display_is_passed():
+    """The detail waveform handler runs only for a loaded track, so its
+    rewrite is no site the first screens go through."""
+    name, = check_image.KNOWN_GUI_TABLES
+    table = check_image.patch_gui.TABLES[name]
+    stock = bytearray(0x600)
+    struct.pack_into(">III", stock, nxs2.GUI_PROFILE.loadtab_off, 0x0E500000, nxs2.GUI_PROFILE.flash_base, len(stock))
+    stock[0x300:0x300 + len(table.table)] = table.table
+    at = 0x300 + len(table.table)
+    for edit in table.edits:
+        stock[at:at + len(edit.old)] = edit.old
+        at += len(edit.old) + 2
+    spans = {}
+    out = sigpatch.patch_tables(bytes(stock), check_image.patch_gui.TABLES, [name], "test", {}, spans)
+    assert spans[name]
+    rep = check_update.Report()
+    check_image.check_gui_image(bytes(stock), out, nxs2.GUI_PROFILE, spans, rep)
+    assert [s for s, text in rep.lines if "every site rewritten" in text or "from power-on" in text] == ["PASS"], rep.text()
+
+
 @needs_nxs2
 def test_a_stock_main_with_a_wrong_crc_trailer_is_refused():
     fw, stock, out = main_sections(shrink_stock=False)

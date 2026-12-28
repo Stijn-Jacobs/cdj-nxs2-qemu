@@ -49,7 +49,7 @@ def test_every_players_check_file_is_valid():
 def test_a_check_file_with_an_unknown_key_is_refused(tmp_path, monkeypatch):
     (tmp_path / "x").mkdir()
     (tmp_path / "x" / "check.json").write_text(json.dumps({"keys": ["play"]}))
-    monkeypatch.setattr(release_check.screen, "PLAYERS", str(tmp_path))
+    monkeypatch.setattr(release_check.units, "folder", lambda unit: str(tmp_path / unit))
     with pytest.raises(ValueError, match="unknown key keys"):
         release_check.check_spec("x")
     (tmp_path / "x" / "check.json").write_text(json.dumps({"checks": ["lamps"]}))
@@ -60,7 +60,7 @@ def test_a_check_file_with_an_unknown_key_is_refused(tmp_path, monkeypatch):
 def test_a_check_file_overrides_the_defaults_key_by_key(tmp_path, monkeypatch):
     (tmp_path / "x").mkdir()
     (tmp_path / "x" / "check.json").write_text(json.dumps({"checks": ["start"], "min_speed": 0.9}))
-    monkeypatch.setattr(release_check.screen, "PLAYERS", str(tmp_path))
+    monkeypatch.setattr(release_check.units, "folder", lambda unit: str(tmp_path / unit))
     spec = release_check.check_spec("x")
     assert spec["checks"] == ["start"] and spec["min_speed"] == 0.9 and spec["min_rms"] == SPEC["min_rms"]
 
@@ -349,7 +349,7 @@ def test_the_functions_cell():
 
 def test_a_step_list_that_cannot_run_is_refused(tmp_path, monkeypatch):
     (tmp_path / "x").mkdir()
-    monkeypatch.setattr(release_check.screen, "PLAYERS", str(tmp_path))
+    monkeypatch.setattr(release_check.units, "folder", lambda unit: str(tmp_path / unit))
 
     def given(steps, **kw):
         (tmp_path / "x" / "check.json").write_text(json.dumps(dict({"steps": steps, "regions": {"tempo": [0, 0, 1, 1]}},
@@ -437,7 +437,7 @@ def test_only_names_a_player_that_is_not_listed(monkeypatch):
 
 
 def test_a_check_files_key_bits_must_be_written_as_report_bits(tmp_path, monkeypatch):
-    monkeypatch.setattr(release_check.screen, "PLAYERS", str(tmp_path))
+    monkeypatch.setattr(release_check.units, "folder", lambda unit: str(tmp_path / unit))
     os.makedirs(tmp_path / "p")
     (tmp_path / "p" / "check.json").write_text(json.dumps({"key_bits": {"track_fwd": "0x12:0x04"}}))
     assert release_check.check_spec("p")["key_bits"] == {"track_fwd": "0x12:0x04"}
@@ -447,7 +447,7 @@ def test_a_check_files_key_bits_must_be_written_as_report_bits(tmp_path, monkeyp
 
 
 def test_a_player_held_back_from_the_hosted_check_says_so_in_its_check_file(monkeypatch, tmp_path):
-    monkeypatch.setattr(release_check.screen, "PLAYERS", str(tmp_path))
+    monkeypatch.setattr(release_check.units, "folder", lambda unit: str(tmp_path / unit))
     os.makedirs(tmp_path / "p")
     (tmp_path / "p" / "check.json").write_text(json.dumps({"ci": False}))
     assert release_check.check_spec("p")["ci"] is False

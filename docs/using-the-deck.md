@@ -221,28 +221,49 @@ the meters of channels 1 and 2 and the master too.
 
 ## Headphones
 
-On the XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, OMNIS-DUO and DJS-1000 you can hear what
-you cue on a second sound device, such as a headset or a DJ controller's
-headphones, while the master stays on your speakers. The player's own CUE
-buttons and its HEADPHONES MIX and LEVEL knobs work as on the unit.
+On the XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, XDJ-XZ, XDJ-AZ, OPUS-QUAD, OMNIS-DUO and
+DJS-1000 you can hear what you cue on a second sound device, such as a headset or a
+DJ controller's headphones, while the master stays on your speakers. The player's
+own CUE buttons and its HEADPHONES MIX and LEVEL knobs work as on the unit.
 
-It has been tried on the XDJ-RX3 only.
+It has not been tried on the XDJ-RX2, XDJ-RX, XDJ-RR, OMNIS-DUO and DJS-1000.
 
 It is off until you choose a device: connect it, run `./setup.sh --reconfigure`
 and pick it from the list. Setup then asks where the master plays; Enter keeps
 the default device. A controller with one 4-channel sound card is listed on
-Windows as `<device> [3-4]`: headphones on its outputs 3-4, master on 1-2.
+Windows and macOS as `<device> [3-4]`: headphones on its outputs 3-4, master on
+1-2 unless you choose another device for it.
 `./start.sh --headphones "<device>"` (or `off`) changes it for one start.
 
 - To hear the master in the headphones, turn MIX to MASTER. If the player has a
-  MASTER CUE button, switch that on too.
+  MASTER CUE button, switch that on too. The OPUS-QUAD has none: with MIX in the
+  middle, where it starts, you hear the master as well as the cue. Turn it to CUE
+  to hear only the cue.
 - A device that is not connected is left out, and the master plays on without it.
+- On the XDJ-XZ, XDJ-AZ and OPUS-QUAD the headphones come from the mixer's own
+  program. While a start uses the simple mix, because setup has not built
+  [its module](dsp-module.md), they are silent.
 - A Bluetooth headset is too late to beatmatch on.
 
 ## Recording a set
 
-On the XDJ-RX3 you can record a set as you play it, with everything the decks
+On the XDJ-RX3 and the CDJ-2000NXS2 you can record a set as you play it, with everything the decks
 and the mixer did, so that the mix can be rebuilt from its tracks in a DAW.
+
+Recording is the [`set_recorder` mod](../mods/set_recorder/README.md), which
+is off until you switch it on: say yes to it in `./setup.sh` (`./setup.sh
+--reconfigure` asks again), or add this line to `cdj.conf`:
+
+```sh
+CDJ_SET_RECORDER=1
+```
+
+In v0.0.17 MASTER REC on the XDJ-RX3 recorded a set without that; after an update,
+switch the mod on once to have it back. Sets you recorded before stay usable.
+`--record <folder>`, below, switches it on for one start.
+
+### On the XDJ-RX3
+
 Press **MASTER REC** on the player (in the virtual deck app, or on a controller
 mapped to it) to start, and again to stop. The app's status bar shows that it
 records, and for how long.
@@ -256,27 +277,54 @@ Each recording gets a new folder named after the date and time, in `cdj-sets` in
 your home folder (`CDJ_RECORD_DIR` in the environment names another).
 TRACK MARK leaves a mark in the set.
 
-To record from the first sound until the player is closed, into a folder you
-name, without the key:
+To record from the start until the player is closed, into a folder you name,
+without the key:
 
 ```sh
 ./start.sh --model xdjrx3 --record my-set
 ```
 
+### On the CDJ-2000NXS2
+
+These decks have no record key, so hold **TAG LIST** and **INFO** together for a
+second to start, and again to stop. With two decks, do it on either one: both go
+into the same set. With the mod on, the decks start with Pro DJ Link and the
+[tcnet mod](../mods/tcnet/README.md) on, which the recording is made from. It needs
+firmware 1.87. The keys also do
+what they always do, so the deck shows its tag list or track information
+afterwards. `./start.sh --model cdj2000nxs2 --record my-set` records from the start
+until the decks are closed, without the keys.
+
+The recording has the tracks, starts, stops, jumps, loops, tempo and key lock of
+each deck. There is no mixer on the decks, so it has no faders or EQ and no
+`master.wav`.
+
+### What you get
+
 The folder of a recording holds:
 
-- `master.wav`: the master, in 24 bits, before the level of your speakers.
-- `set.jsonl`: one line for each change, with its time in `master.wav`: the
+- `master.wav` (XDJ-RX3): the master, in 24 bits, before the level of your speakers.
+- `set.jsonl`: one line for each change, with its time in the recording: the
   tracks loaded, where each deck is in its track, jumps, loops, tempo, key lock,
-  trims, EQs, faders, the crossfader and the effects. Gains are as heard, not
+  trims, EQs, faders, the crossfader and the effects. Hot cues you play and
+  TRACK MARKs are markers in the project. Gains are as heard, not
   as knob positions.
 - `tracks/`: copies of the tracks you loaded, off the stick image.
+- `deck1-1.wav` and so on (XDJ-RX3): the decks as you heard them while an effect
+  worked on them, about 21 MB for each minute of that. The project plays these in the
+  place of the tracks there; `./setup.sh --reconfigure` can leave them out.
 - `<folder name>.flp`: the set as an FL Studio project, written when the
-  recording ends: each track on its own playlist track, stretched to the set's tempo, with
-  loops and jumps as cuts, tempo and the mixer controls you moved as automation,
-  and the recorded master muted beside them. Open it in FL Studio 2024
-  (the trial cannot reopen a project it saved). [What it holds and what it
-  leaves out](../daw/README.md).
+  recording ends: each track on its own playlist track, in one tempo, with loops
+  and jumps as cuts, the mixer controls you moved as automation, and the recording
+  itself, muted, on `RECORDING`: solo it, or everything is heard twice.
+  Open it in FL Studio 2024 (the trial cannot reopen a project it saved). [What it holds and what it
+  leaves out](../mods/set_recorder/README.md).
+
+For another DAW, write a DAWproject from the same folder:
+
+```sh
+python mods/set_recorder/daw/set2dawproject.py <the recording's folder>
+```
 
 If the project cannot be written, the recording is kept and the player prints
 the command that writes it again.

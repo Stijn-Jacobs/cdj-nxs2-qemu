@@ -11,9 +11,10 @@ CDJ_MASTER names: a DJ controller whose driver shows its two stereo outputs as
 two devices, as Roland's does for the DJ-202 (MASTER OUTPUT and CUE OUTPUT),
 takes both.
 
-`<device> [3-4]` is a DJ controller that shows one 4-channel device instead:
-the headphones play on its channels 3-4 and the master on its 1-2. SDL alone
-has that, so Windows only.
+`<device> [3-4]` is a DJ controller that shows one 4-channel device instead, as
+Roland's driver does for the DJ-202 on a Mac: the headphones play on its
+channels 3-4 and the master on its 1-2, unless CDJ_MASTER names another device.
+SDL and Core Audio have that, so Windows and macOS only.
 
 HEADPHONES_AUDIODEV=<QEMU -audiodev value without id> replaces the lookup, as
 AUDIODEV does the master's: HEADPHONES_AUDIODEV=wav,path=phones.wav records
@@ -30,6 +31,8 @@ from .rig import host_audiodev
 OFF = "off"
 DEFAULT = "default"
 PAIR = " [3-4]"
+# QEMU's audio backends with out.device-channels and out.first-channel.
+PAIR_BACKENDS = ("sdl", "coreaudio")
 # What SDL opens at most.
 SDL_CHANNELS = 8
 
@@ -60,11 +63,15 @@ def _pulse_sinks(env):
     return sinks
 
 
+def _backend():
+    return host_audiodev().split(",")[0]
+
+
 def devices(qemu, env):
     """The host's playback devices, (name, channels, the name the backend
     takes) each, or None when they cannot be listed: a QEMU without this
     repository's patches, or no pactl on Linux."""
-    backend = host_audiodev().split(",")[0]
+    backend = _backend()
     if backend == "pa":
         return _pulse_sinks(env)
     r = _run([qemu, "-M", "none", "-display", "none", "-audiodev", backend + ",id=list,out.name=help"], env)
@@ -76,7 +83,7 @@ def devices(qemu, env):
 
 def choices(found):
     """What CDJ_HEADPHONES can be, of the devices `found`."""
-    pairs = host_audiodev().split(",")[0] == "sdl"
+    pairs = _backend() in PAIR_BACKENDS
     names = []
     for name, channels, _key in found:
         names += [name] + ([name + PAIR] if pairs and channels >= 4 else [])
@@ -88,7 +95,11 @@ def _find(name, found):
 
 
 def _named(device, channels=0):
-    """The options that open `device` (of devices()), all its `channels` if given."""
+    """The options that open `device` (of devices()), all its `channels` if given.
+    Core Audio does not mix a stereo stream into a device of more channels, so
+    it always gets them."""
+    if _backend() == "coreaudio" and device[1] > 2:
+        channels = device[1]
     return ",out.name=" + device[2].replace(",", ",,") + (
         ",out.device-channels=%d" % min(channels, SDL_CHANNELS) if channels else "")
 
@@ -102,7 +113,7 @@ def _master(env, found, audio, paired):
     if name != DEFAULT:
         device = _find(name, found)
         if device:
-            return audio + _named(device)
+            return audio + _named(device, device[1] if device == paired else 0)
         say("the master's sound device '%s' is not there: it plays on the default one" % name)
         return audio
     return audio + _named(paired, paired[1]) if paired else audio

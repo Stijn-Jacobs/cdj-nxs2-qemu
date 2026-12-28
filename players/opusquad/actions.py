@@ -95,6 +95,8 @@ ACTIONS = {a.name: a for a in [
     FrameByte("master_level", "m0x3b", _D),
     FrameByte("color_fx_parameter", "m0x3e", _D),
     FrameByte("beat_fx_level_depth", "m0x3f", _D),
+    FrameByte("headphones_mixing", "m0x40", _D),
+    FrameByte("headphones_level", "m0x43", _D),
     # The two BEAT FX encoders are counters the player links by name
     # (beatFxTime and beatFxSelect, 0xC5D55C).
     FrameEncoder("beat_fx_time", "m0x12", _D),

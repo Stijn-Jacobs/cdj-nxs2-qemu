@@ -1,37 +1,81 @@
 # Model profiles
 
-One file per supported player. The firmware and launch scripts read the
+One file per player, sampler or mixer. The firmware and launch scripts read the
 profile named by `CDJ_MODEL` (or `--model`), so they carry no model specifics
 of their own. The default is `cdj2000nxs2`.
 
-| profile | player | family | update |
-|---|---|---|---|
-| `cdj2000nxs2.conf` | CDJ-2000NXS2 | SH7724 | v1.87, `C2KNXS2.UPD` |
-| `xdj1000mk2.conf` | XDJ-1000MK2 | SH7724 | v1.45, `XDJ1KMK2.UPD` |
-| `xdj700.conf` | XDJ-700 | SH7724 | v1.15, `XDJ700.UPD` |
-| `xdj1000.conf` | XDJ-1000 | SH7724 | v1.13, `XDJ1000.UPD` |
-| `cdj900nxs.conf` | CDJ-900NXS | SH7724 | v1.31, `C900NXS.UPD` |
-| `cdj2000nxs.conf` | CDJ-2000NXS | SH7763 | v1.44, `C2KNXS.UPD` |
-| `cdj850.conf` | CDJ-850 | SH7263 | v1.13, `C850MAIN.UPD` |
-| `cdj350.conf` | CDJ-350 | SH7263 | v1.14, `C350MAIN.UPD` |
-| `cdj900.conf` | CDJ-900 | SH7763 | v4.32, four `C900*.UPD` files |
-| `cdj2000.conf` | CDJ-2000 | SH7763 | v4.33, four `C2K*.UPD` files |
-| `cdj400.conf` | CDJ-400 | MCF5249 | v1.33, `CDJ400.HEX` |
-| `cdj3000x.conf` | CDJ-3000X | RK3399 | v1.83, `CDJ3000Xv183.UPD` (encrypted: your own key) |
-| `cdj3000.conf` | CDJ-3000 | RK3399 | v3.64, `CDJ3Kv364.UPD` (encrypted: your own key) |
-| `cdj1500x.conf` | CDJ-1500X | RK3566 | v1.10, `CDJ1500Xv110.UPD` (encrypted: your own key) |
-| `omnisduo.conf` | OMNIS-DUO | RK3566 | v2.00, `OMNISDUOv200.UPD` (encrypted: your own key) |
-| `xdjaz.conf` | XDJ-AZ | RK3399 | v2.00, `XDJAZv200.UPD` (encrypted: your own key) |
-| `opusquad.conf` | OPUS-QUAD | RK3399 | v1.32, `OPUSQUADv132.UPD` (encrypted: your own key) |
-| `xdjrx3.conf` | XDJ-RX3 | i.MX6 | v1.20, `XDJRX3.UPD` (encrypted: your own key) |
-| `xdjxz.conf` | XDJ-XZ | i.MX6 | v1.26, `XDJXZ.UPD` (encrypted: your own key) |
-| `xdjrr.conf` | XDJ-RR | i.MX6 | v1.08, `XDJRR.UPD` (encrypted: your own key) |
-| `djs1000.conf` | DJS-1000 | i.MX6 | v1.22, `DJS1000.UPD` (encrypted: your own key) |
-| `tsp16.conf` | TORAIZ SP-16 | i.MX6 | v1.60, `TORAIZSP16.UPD` (encrypted: your own key) |
-| `xdjrx2.conf` | XDJ-RX2 | i.MX6 | v1.43, `XDJRX2.UPD` (encrypted: your own key) |
-| `xdjrx.conf` | XDJ-RX | i.MX6 | v2.21, `XDJRX.UPD` (encrypted: your own key) |
+<!-- profiles:start -->
+### Players
 
-The table lists the default first, then the others newest first by `MODEL_RELEASED`.
+| profile | name | chip family | update | state |
+|---|---|---|---|---|
+| `cdj2000nxs2.conf` | CDJ-2000NXS2 | SH7724 | v1.87, `C2KNXS2.UPD` | supported |
+| `cdj1500x.conf` | CDJ-1500X | RK3566 | v1.10, `CDJ1500Xv110.UPD` (your own key) | experimental |
+| `cdj3000x.conf` | CDJ-3000X | RK3399 | v1.83, `CDJ3000Xv183.UPD` (your own key) | experimental |
+| `cdj3000.conf` | CDJ-3000 | RK3399 | v3.64, `CDJ3Kv364.UPD` (your own key) | experimental |
+| `xdj1000mk2.conf` | XDJ-1000MK2 | SH7724 | v1.45, `XDJ1KMK2.UPD` | supported |
+| `xdj700.conf` | XDJ-700 | SH7724 | v1.15, `XDJ700.UPD` | supported |
+| `xdj1000.conf` | XDJ-1000 | SH7724 | v1.13, `XDJ1000.UPD` | supported |
+| `cdj900nxs.conf` | CDJ-900NXS | SH7724 | v1.31, `C900NXS.UPD` | supported |
+| `cdj2000nxs.conf` | CDJ-2000NXS | SH7763 | v1.44, `C2KNXS.UPD` | supported |
+| `cdj850.conf` | CDJ-850 | SH7263 | v1.13, `C850MAIN.UPD` | supported |
+| `cdj350.conf` | CDJ-350 | SH7263 | v1.14, `C350MAIN.UPD` | supported |
+| `cdj900.conf` | CDJ-900 | SH7763 | v4.32, 4 files `C900*.UPD` | supported |
+| `cdj2000.conf` | CDJ-2000 | SH7763 | v4.33, 4 files `C2K*.UPD` | supported |
+| `cdj400.conf` | CDJ-400 | MCF5249 | v1.33, `CDJ400.HEX` | supported |
+| `cdj800mk2.conf` | CDJ-800MK2 | MCF5249 | v2.10, `800MK2.HEX` | first starts |
+
+### All-in-ones
+
+| profile | name | chip family | update | state |
+|---|---|---|---|---|
+| `omnisduo.conf` | OMNIS-DUO | RK3566 | v2.00, `OMNISDUOv200.UPD` (your own key) | experimental |
+| `xdjaz.conf` | XDJ-AZ | RK3399 | v2.00, `XDJAZv200.UPD` (your own key) | experimental |
+| `opusquad.conf` | OPUS-QUAD | RK3399 | v1.32, `OPUSQUADv132.UPD` (your own key) | experimental |
+| `xdjrx3.conf` | XDJ-RX3 | i.MX6 | v1.20, `XDJRX3.UPD` (your own key) | experimental |
+| `xdjxz.conf` | XDJ-XZ | i.MX6 | v1.26, `XDJXZ.UPD` (your own key) | experimental |
+| `xdjrr.conf` | XDJ-RR | i.MX6 | v1.08, `XDJRR.UPD` (your own key) | experimental |
+| `xdjrx2.conf` | XDJ-RX2 | i.MX6 | v1.43, `XDJRX2.UPD` (your own key) | experimental |
+| `xdjrx.conf` | XDJ-RX | i.MX6 | v2.21, `XDJRX.UPD` (your own key) | experimental |
+
+### Samplers
+
+| profile | name | chip family | update | state |
+|---|---|---|---|---|
+| `tsp16.conf` | TORAIZ SP-16 | i.MX6 | v1.60, `TORAIZSP16.UPD` (your own key) | experimental |
+| `djs1000.conf` | DJS-1000 | i.MX6 | v1.22, `DJS1000.UPD` (your own key) | experimental |
+
+### Mixers
+
+| profile | name | chip family | update | state |
+|---|---|---|---|---|
+| `djmv5.conf` | DJM-V5 | 66AK2G | v1.13, `DJMV5_1130.upd` | first starts, no sound |
+| `djma9.conf` | DJM-A9 |  | v1.25, `DJM-A9_125.upd` | drawn only |
+| `djms5.conf` | DJM-S5 |  | v1.03, `DJM-S5_UsbDdjUpdaterApp_v1.03.jar` | drawn only |
+| `djms7.conf` | DJM-S7 |  | v1.10, `DJM-S7_UsbDdjUpdaterApp_v1.10.jar` | drawn only |
+| `djms11.conf` | DJM-S11 |  | v1.05, `DJM-S11_UP.upd` | drawn only |
+| `djmv10lf.conf` | DJM-V10-LF |  |  | drawn only |
+| `djmv10.conf` | DJM-V10 |  | v1.34, `DJM-V10_134.upd` | drawn only |
+| `djms3.conf` | DJM-S3 |  | v1.01, `DJM-S3_v101.exe` | drawn only |
+| `djm250mk2.conf` | DJM-250MK2 |  | v1.08, `DJM-250MK2_Ver108.exe` | drawn only |
+| `djm750mk2.conf` | DJM-750MK2 | SH7269 | v1.07, `DJM-750MK2_v107.upd` | first starts, no sound |
+| `djm450.conf` | DJM-450 | SH7269 | v1.08, `DJM-450_v108.upd` | first starts, no sound |
+| `djm900nxs2.conf` | DJM-900NXS2 | AM335x | v2.08, `DJM-900NXS2_208.upd` | experimental, no sound |
+| `djms9.conf` | DJM-S9 |  | v1.09, `2CH_MIXER_UP.upd` | drawn only |
+| `djm2000nxs.conf` | DJM-2000NXS |  |  | drawn only |
+| `djm850.conf` | DJM-850 |  |  | drawn only |
+| `djm900nxs.conf` | DJM-900NXS |  |  | drawn only |
+<!-- profiles:end -->
+
+What the states mean:
+
+- **supported**, **experimental**: setup offers it, and the main README lists it.
+- **first starts**: its firmware starts here, but you cannot play it yet.
+- **no sound**: no music goes in and none comes out.
+- **drawn only**: `./start.sh --model <id> --app` shows the unit, and nothing behind it runs.
+
+Each group lists the default first, then the others newest first by `MODEL_RELEASED`.
+`scripts/dev/model_table.py` writes these tables from the profiles; run it after a change to one.
 
 Players that share a main board form a family and boot machines from the same
 board code; [Platforms](../docs/platforms.md) describes each family's hardware
@@ -43,7 +87,7 @@ and how the emulator runs it.
 |---|---|
 | `MODEL_TITLE` | the player's name, for messages |
 | `MODEL_FAMILY` | the [platform family](../docs/platforms.md) the player belongs to: `SH7724`, `SH7763`, `SH7263`, `MCF5249`, `RK3399`, `RK3566` or `i.MX6`, named after the main CPU the family is built on |
-| `MODEL_KIND` | `player` (default), `all-in-one` (a player with a mixer of its own) or `mixer`: the group setup lists it in. Only a `player` goes on a mixer's channel; a mixer's setup leaves out the USB stick and the mods and ends with the booth |
+| `MODEL_KIND` | `player` (default), `all-in-one` (a player with a mixer of its own), `sampler` or `mixer`: the group setup and the tables above list it in. A `mixer` keeps its own files in `mixers/<id>/`, every other unit in `players/<id>/` (`launcher/units.py`). An `all-in-one` or a `mixer` does not go on a mixer's channel; a mixer's setup leaves out the USB stick and the mods and ends with the booth |
 | `MODEL_CHANNELS` | how many channels a mixer has, 1 to 4 |
 | `MODEL_HOST_THREADS` | the host CPU threads the machine keeps busy while it plays, measured; the booth's setup adds these up. Absent = not measured, and setup says so |
 | `MODEL_PLATFORM` | `sh` (default): the player's firmware runs on an emulated SH board. `linux`: a Linux player, run as a virtual machine (`MODEL_LAUNCH=vm`); the `MODEL_MAIN_*` fields do not apply to it, the Linux fields below do |
@@ -55,6 +99,7 @@ and how the emulator runs it.
 | `MODEL_UPD` | the update file names; several names mean one file per section, in section order |
 | `MODEL_UPD_SHA256` | their SHA-256s, in the same order. On an SH player a non-matching update is refused (unless `--any-firmware`); on a Linux player it is a tested reference, so a non-matching but unpackable update installs with a warning |
 | `MODEL_UPD_URL` | where the vendor publishes the update, as a zip holding the file(s) of `MODEL_UPD`; only for the players whose update is not behind a key. The release check downloads it to check the update against `MODEL_UPD_SHA256` |
+| `MODEL_FW_PAGE` | the maker's support page of the player, which lists its update; the patch page links it |
 | `MODEL_MAIN_SECTION`, `MODEL_GUI_SECTION` | which section holds MAIN and the GUI image |
 | `MODEL_MAIN_LZSS` | offset of MAIN's LZSS stream in the S-record image (after its 4-byte length) |
 | `MODEL_MAIN_PACKED` | the image in `extract/` the `lzss_decode` step decodes, the offset of the stream in it and, optionally, the offset where decoding stops, where that is not the MAIN section's S-record image at `MODEL_MAIN_LZSS` |
@@ -102,13 +147,13 @@ and how the emulator runs it.
 | `MODEL_MIXER_PLAY_STEPS` | the play `scripts/build/build_mixer_dsp_module.sh` runs to record the mixer DSP's profile and its training counts (`launcher/mixer_play.py`): steps as `MODEL_LOAD_STEPS`, from power-on through the load to every BEAT FX type and SOUND COLOR FX on the playing deck, the latter with COLOR centred, left and right, since the module holds only code the play ran; a `runs` step after each deck's start fails the play when that deck's clock stands still |
 | `MODEL_RIG_ENV` | a `rig` model: `NAME=value` words the rig exports unless the caller already set them (the knobs whose NXS2 addresses do not hold in that model's MAIN) |
 | `MODEL_APP_FACE` | a model the virtual deck app can draw: the face file `players/<name>/face.json`. A model other than a `rig` one supports `app` only with a face |
-| `MODEL_SUPPORTS`, `MODEL_UNSUPPORTED` | what `./start.sh` may be asked for on this player, one word each from `FEATURES` in `launcher/model.py`: `two_decks` (`CDJ_DECKS=2`), `djlink` (`CDJ_DJLINK=1`), `app` (`--app`), `web` (`--web`), `service` (`--service`), `net` (`--net`), `midi` (`CDJ_CONTROLLER`), `snapshot` (`SNAPSHOT`), `stick_image` (`MEDIA_IMG_SRC`), `stick_folder` (`MEDIA_MODE`), `prio` (`PRIO`). Every feature is in exactly one of the two; asked for an unsupported one, start says "<feature> is not supported on the <player>" and starts without it. A Linux family's `family.conf` decides them for the family, and a profile's own lines override it feature by feature |
+| `MODEL_SUPPORTS`, `MODEL_UNSUPPORTED` | what `./start.sh` may be asked for on this player, one word each from `FEATURES` in `launcher/model.py`: `two_decks` (`CDJ_DECKS=2`), `djlink` (`CDJ_DJLINK=1`), `app` (`--app`), `web` (`--web`), `service` (`--service`), `net` (`--net`), `midi` (`CDJ_CONTROLLER`), `snapshot` (`SNAPSHOT`), `stick_image` (`MEDIA_IMG_SRC`), `stick_folder` (`MEDIA_MODE`), `prio` (`PRIO`), `headphones` (`--headphones`), `record` (`--record`). Every feature is in exactly one of the two; asked for an unsupported one, start says "<feature> is not supported on the <player>" and starts without it. A Linux family's `family.conf` decides them for the family, and a profile's own lines override it feature by feature |
 | `MODEL_TABLET_PEER` | `1`: the rig also starts `scripts/net/tablet_peer.py` on the Pro DJ Link segment (a player that forwards its browse keys to a tablet until one tells it not to) |
 | `MODEL_IDLE_S`, `MODEL_LOAD_STEPS` | how a `deck` model reaches its snapshot points (`SNAPSHOT=idle\|loaded`): seconds from power-on to the settled screen, then the `;`-separated steps that load a track (`sendkey <key> <ms>`, `key <panel payload>`, `wait <s>`; see `scripts/run/snapshot_deck.py`). The plays `build_dsp_module.sh` profiles load their track with the same steps. A Linux player's steps are `wait <s>`, `lit <x> <y> <timeout s>` (until that pixel is bright), `colour <x> <y> <rrggbb> <timeout s>` (until it has that colour, for a screen with a light background), `drawn <x0> <y0> <x1> <y1> <timeout s>` (until a waveform fills that box, whatever its shape and colours), `text <x0> <y0> <x1> <y1> <timeout s>` (until something is written in white in that box), `click <x> <y>` (a tap on the touch screen), `ctl <line>` (a line on the panel port: `<unit> <byte> <bit> <0\|1>` or the bridge's `<tag> <field>:<val>:<op>`) and `key <qcode>` (`launcher/vm_snapshot.py`). A `lit` or `colour` pixel has to be the player's own, not the artwork, title or waveform of one track: users load theirs with these steps |
 | `MODEL_IDLE_LIT` | a Linux player only: `<x> <y>` of a pixel that only the settled screen lights, for a player whose loading screen stays unchanged long enough to pass for it |
 | `MODEL_PROFILE_STEPS` | steps of the same kind that a one-window player's profiling play runs as it starts playing (`scripts/run/play_deck.py`), so the DSP module also learns the code that path runs, such as MASTER TEMPO |
 | `MODEL_STATE` | `experimental` (default) or `supported`: the state the README's tables give the player |
-| `MODEL_LISTED` | `no` keeps a player out of the README's tables and the platforms page while it is not ready to be named |
+| `MODEL_LISTED` | `no` keeps a unit out of the main README and, if it is a mixer, out of setup's menu, while it is not ready for use; `hidden` keeps it out of the tables above too |
 | `MODEL_SNAPSHOT_DEFAULT` | `no` when a start only uses a saved start if `SNAPSHOT=` asks for it |
 | `MODEL_SNAPSHOT` | `no` when a saved point of this player would be incomplete; `SNAPSHOT=` is then refused |
 
@@ -133,7 +178,7 @@ overrides.
 | `MODEL_STORAGE` | the unit's own storage on the guest's first disk, `<file system> <mount point>`, kept between runs and formatted at the first boot; `ext2 /root/settings` (the settings partition) when unset, `vfat /mnt/emmc` for the DJS-1000's eMMC |
 | `MODEL_DIRS` | folders the family's start script makes before the player starts, the ones the unit's own start scripts would make |
 | `MODEL_FILES` | files the unit carries from the factory, each `<file in the family's overlay/>:<path>`, added to the overlay at that path |
-| `MODEL_MCU` | sub-MCUs that run their own firmware, one per line: `<virtio-serial port> <file in the decrypted image> <chip> <the MCU's SPI> [marks]`. `<chip>` is a name in `launcher/mcu_chips.py` (`imxrt1050`, `imxrt1060`, which run in the player's QEMU; `sh7269` is the XDJ-XZ's mixer, a machine of the big-endian SH QEMU (`QEMU_EB_BUILD`)): it says which QEMU machine runs the image and how its pins are written, so a deck whose MCUs use a listed chip needs only these lines, and another chip is one entry there. The `mcu` step copies the files out of the update; the launcher runs each with that SPI on the port, which the stand-in row's `mcu=` opens in the guest. `CDJ_MCU=0` leaves them to the stand-in. Marks: `deck=<n>` the MCU belongs to deck n; `screen` its LCD shows on VNC in the virtual deck app (needs `deck=`); `display` it only draws its deck's jog display and gets no controls; `high=<pin>` a pin the board ties high (`gpio<bank>.<bit>`); `icount=<shift>` its time passes by the instructions it runs; `pace=<us>` (with `icount=`) it is kept level with real time in steps of that length, so the host wakes once a step instead of for each of the MCU's timer interrupts, all of which it still takes; a mixer MCU with a DSP chain (runs only with `CDJ_MIXER_DSP=1`) names its wiring with `dsp=<link kind>:<pin>` (`spi`: the DSP is an SPI slave the MCU serves and `ready=` is its ready line; `ais`: the MCU boots the DSP over SPI from the AIS in its own image; `hpi`: the DSP's host port; join kinds with `+`, as `dsp=ais:aisboot+hpi:hpi`), `ready=`, `panel=`, `request=`, `push=`, `matrix=`, `faders=serial<n>`, `panelm=<port>` (a panel controller's serial link, where the chip names its ports) and `pcmin=`/`pcmout=` (the DSP's audio lanes, `mcasp.serializer.slot` comma separated), as `launcher/mixer_dsp.py` explains. `dsprom=<spi pin>` has the machine answer on that SPI as the DSP's boot ROM, for firmware that stops without it: such an MCU also runs without `CDJ_MIXER_DSP=1`, like the deck MCUs, for the lamps it lights itself. `opt=<name>=<value>` is an option of the chip's machine. On an SH player with `MODEL_LAUNCH=deck` a row is a further microcontroller of the board, run beside it by the same QEMU program: the first column is then the board's chardev id for the link, and `wire=<the board's id>:<pin>` adds a line between the two |
+| `MODEL_MCU` | sub-MCUs that run their own firmware, one per line: `<virtio-serial port> <file in the decrypted image> <chip> <the MCU's SPI> [marks]`. `<chip>` is a name in `launcher/mcu_chips.py` (`imxrt1050`, `imxrt1060`, which run in the player's QEMU; `sh7269` is the XDJ-XZ's mixer, a machine of the big-endian SH QEMU (`QEMU_EB_BUILD`)): it says which QEMU machine runs the image and how its pins are written, so a deck whose MCUs use a listed chip needs only these lines, and another chip is one entry there. The `mcu` step copies the files out of the update; the launcher runs each with that SPI on the port, which the stand-in row's `mcu=` opens in the guest. `CDJ_MCU=0` leaves them to the stand-in. Marks: `deck=<n>` the MCU belongs to deck n; `screen` its LCD shows on VNC in the virtual deck app (needs `deck=`); `display` it only draws its deck's jog display and gets no controls; `high=<pin>` a pin the board ties high (`gpio<bank>.<bit>`); `icount=<shift>` its time passes by the instructions it runs; `pace=<us>` (with `icount=`) it is kept level with real time in steps of that length, so the host wakes once a step instead of for each of the MCU's timer interrupts, all of which it still takes; a mixer MCU with a DSP chain (runs only with `CDJ_MIXER_DSP=1`) names its wiring with `dsp=<link kind>:<pin>` (`spi`: the DSP is an SPI slave the MCU serves and `ready=` is its ready line; `ais`: the MCU boots the DSP over SPI from the AIS in its own image; `hpi`: the DSP's host port; join kinds with `+`, as `dsp=ais:aisboot+hpi:hpi`), `ready=`, `panel=`, `request=`, `push=`, `matrix=`, `faders=serial<n>`, `panelm=<port>` (a panel controller's serial link, where the chip names its ports), `pcmin=`/`pcmout=` (the DSP's audio lanes, `mcasp.serializer.slot` comma separated) and `headphones=`/`booth=` (the lane pair of each other output, asked for only when it has a sound device; the player's `alsa` stand-in row then says `headphones=dsp`), as `launcher/mixer_dsp.py` explains. `dsprom=<spi pin>` has the machine answer on that SPI as the DSP's boot ROM, for firmware that stops without it: such an MCU also runs without `CDJ_MIXER_DSP=1`, like the deck MCUs, for the lamps it lights itself. `opt=<name>=<value>` is an option of the chip's machine. On an SH player with `MODEL_LAUNCH=deck` a row is a further microcontroller of the board, run beside it by the same QEMU program: the first column is then the board's chardev id for the link, and `wire=<the board's id>:<pin>` adds a line between the two |
 | `MODEL_DECK_PANEL` | where the deck MCUs' controls frame carries each control, one line each, for the jog wheel, touch and keys the virtual deck app moves (`launcher/deck_panel.py`): `frame <size>`, `wheel <position> <period> <ns per period unit> <counts per position>`, `electrode <byte> <mask> <ADC input>`, `slider <offset> <ADC input>`, `key <byte> <mask> <GPIO pin>`; a player without it has no deck controls |
 | `MODEL_EMMC_SIZE` | the unit's eMMC, `16G`: the size of the sparse image the guest formats at its first boot |
 

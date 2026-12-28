@@ -7,6 +7,8 @@ manifest ends where the lengths stop parsing. Each section starts with a
 import re
 import struct
 
+from .crc import crc16_xmodem
+
 LABEL_SIZE = 32
 
 
@@ -50,6 +52,40 @@ def version(label):
     """The version a section label names, or None."""
     found = re.search(r"Ver(\d+\.\d+)", label)
     return found.group(1) if found else None
+
+
+# A raised label. Byte 23 is the place of a fourth digit after "Ver1.87": a
+# player whose updater writes only a newer version takes "Ver1.871", and goes
+# on showing the version its program names. A rule is (offset, mark), from the
+# player's profile.
+NO_MARK = b" \x000"    # what the maker's labels hold there
+
+
+def foreign_mark(section, rule):
+    """Whether the label holds a fourth digit that neither the maker nor a
+    raise by this rule puts there: another tool changed the update."""
+    at, mark = rule
+    return section[at:at + 1] not in NO_MARK + mark
+
+
+def raise_label(section, rule):
+    """The section with its label raised and its CRC-16 trailer, which covers
+    the label, written anew. A raised section comes back as it is."""
+    at, mark = rule
+    if section[at:at + 1] == mark:
+        return section
+    if section[at] not in NO_MARK:
+        raise ValueError("the label '%s' already carries a fourth digit of its own" % label(section))
+    named = section[:at] + mark + section[at + 1:-2]
+    order = ">H" if kind(section) == "blob" else "<H"
+    return named + struct.pack(order, crc16_xmodem(named))
+
+
+def section_version(section, rule=None):
+    """The version of a section: what its label names, without the raise."""
+    if rule and section[rule[0]:rule[0] + 1] == rule[1]:
+        section = section[:rule[0]] + b" " + section[rule[0] + 1:]
+    return version(label(section))
 
 
 def kind(section):

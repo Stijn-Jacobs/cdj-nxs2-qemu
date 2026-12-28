@@ -114,10 +114,16 @@ cdj_kernel_stamps_before() {
     esac
 }
 
+# The sources of the mods' libraries, which are built with the stand-in.
+cdj_mod_libraries() {
+    (cd "$CDJ_EMU_DIR" && ls mods/*/*/preload.c 2>/dev/null)
+}
+
 cdj_guest_stamp() {
+    # shellcheck disable=SC2046
     case "$(basename "$1")" in
         Image) cdj_kernel_stamp "$2" ;;
-        *)     cdj_source_stamp "$CDJ_EMU_DIR" linux/standin ;;
+        *)     cdj_source_stamp "$CDJ_EMU_DIR" linux/standin $(cdj_mod_libraries) ;;
     esac
 }
 
@@ -133,7 +139,8 @@ cdj_guest_stale() {
     elif [ "$(basename "$file")" = Image ]; then
         cdj_newer_source "$file" linux/kernel/VERSION "linux/kernel/$arch.config"
     else
-        cdj_newer_source "$file" linux/standin
+        # shellcheck disable=SC2046
+        cdj_newer_source "$file" linux/standin $(cdj_mod_libraries)
     fi
 }
 

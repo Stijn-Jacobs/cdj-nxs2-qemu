@@ -32,11 +32,11 @@
   },
 
   "bindings": {
-    "_note_browse": "SHIFT pressed alone is BACK.",
+    "_note_browse": "SHIFT pressed alone is BACK, so SHIFT and the browse knob is free for the stick's key.",
     "deck1/load": {"action": "load_1", "deck": "left"},
     "deck2/load": {"action": "load_2", "deck": "left"},
     "browse/encoder": {"action": "select_turn", "deck": "left", "shift": {"action": "select_turn", "scale": 5}},
-    "browse/encoder_push": {"action": "rotary_push", "deck": "left", "shift": "back"},
+    "browse/encoder_push": {"action": "rotary_push", "deck": "left", "shift": ["source", "usb1"]},
     "shift": {"action": "back", "deck": "left", "tap": true},
 
     "_note_deck": "\"shift\" is what the control does with SHIFT held.",
@@ -52,7 +52,7 @@
     "deck1/fx_1": {"action": ["loop_in", "beat_loop"], "deck": "left", "shift": "call_rev"},
     "deck1/fx_2": {"action": ["loop_out", "beat_loop_turn"], "deck": "left", "step": -1, "shift": "call_fwd"},
     "deck1/fx_3": {"action": ["reloop_exit", "beat_loop_turn"], "deck": "left", "step": 1, "shift": "memory"},
-    "deck1/fx_tap": {"action": "jog_mode", "deck": "left", "shift": "tempo_reset"},
+    "deck1/fx_tap": {"action": "jog_mode", "deck": "left", "shift": ["tempo_reset", "master_cue"]},
 
     "deck2/play": {"action": "play_pause", "deck": "right", "shift": "track_fwd"},
     "deck2/cue": {"action": "cue", "deck": "right", "shift": "track_rev"},
@@ -66,7 +66,7 @@
     "deck2/fx_1": {"action": ["loop_in", "beat_loop"], "deck": "right", "shift": "call_rev"},
     "deck2/fx_2": {"action": ["loop_out", "beat_loop_turn"], "deck": "right", "step": -1, "shift": "call_fwd"},
     "deck2/fx_3": {"action": ["reloop_exit", "beat_loop_turn"], "deck": "right", "step": 1, "shift": "memory"},
-    "deck2/fx_tap": {"action": "jog_mode", "deck": "right", "shift": "tempo_reset"},
+    "deck2/fx_tap": {"action": "jog_mode", "deck": "right", "shift": ["tempo_reset", "master_rec"]},
 
     "_note_pads": "One note says which pad mode button it was by its velocity: HOT CUE, LOOP and SAMPLER are the player's HOT CUE, BEAT LOOP and BEAT JUMP; SHIFT and a SAMPLER pad is one of the browse section's keys, which the unit lacks; the pad alone is that key on a player without BEAT JUMP. In SEQUENCER mode the pads send nothing. SHIFT and a pad is the player's own SHIFT and pad, which clears the hot cue.",
     "deck1/pad_mode": {"action": {"3": "pad_mode_hot_cue", "19": "pad_mode_beat_loop", "51": "pad_mode_beat_jump"}, "deck": "left"},
@@ -129,15 +129,15 @@
     "deck2/param_plus": {"action": ["beat_jump_fwd", "scan_fwd"], "deck": "right"},
     "deck2/pad_btn_70": {"action": ["beat_jump_fwd", "scan_fwd"], "deck": "right"},
 
-    "_note_mixer": "A fader or knob takes the player's over where the player's stands. FILTER is the channel's COLOR knob, which does nothing until a SOUND COLOR FX is on: when the player's lamps say none is, turning it presses FILTER first.",
-    "mixer/ch1_gain": {"action": "ch1_trim", "deck": "left"},
+    "_note_mixer": "A fader or knob takes the player's over where the player's stands. FILTER is the channel's COLOR knob, which does nothing until a SOUND COLOR FX is on: when the player's lamps say none is, turning it presses FILTER first. The unit keeps its PHONES knob to itself and has no MIX, so with SHIFT the two gain knobs are the player's HEADPHONES MIX and LEVEL.",
+    "mixer/ch1_gain": {"action": "ch1_trim", "deck": "left", "shift": "headphones_mixing"},
     "mixer/ch1_eq_hi": {"action": "ch1_eq_hi", "deck": "left"},
     "mixer/ch1_eq_mid": {"action": "ch1_eq_mid", "deck": "left"},
     "mixer/ch1_eq_low": {"action": "ch1_eq_low", "deck": "left"},
     "mixer/ch1_filter": {"action": "ch1_color", "deck": "left", "wakes": "color_fx_filter"},
     "mixer/ch1_fader": {"action": "ch1_fader", "deck": "left"},
     "mixer/ch1_cue": {"action": "ch1_cue", "deck": "left", "shift": ["source", "usb1"]},
-    "mixer/ch2_gain": {"action": "ch2_trim", "deck": "left"},
+    "mixer/ch2_gain": {"action": "ch2_trim", "deck": "left", "shift": "headphones_level"},
     "mixer/ch2_eq_hi": {"action": "ch2_eq_hi", "deck": "left"},
     "mixer/ch2_eq_mid": {"action": "ch2_eq_mid", "deck": "left"},
     "mixer/ch2_eq_low": {"action": "ch2_eq_low", "deck": "left"},

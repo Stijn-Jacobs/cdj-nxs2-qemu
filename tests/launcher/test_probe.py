@@ -495,6 +495,32 @@ def test_an_mcu_that_stopped_is_named_in_the_run(tmp_path, monkeypatch):
     assert facts["mcu_stopped"] == "cdj.deck1 stopped with exit code 1: no such property"
 
 
+def test_a_player_whose_qmp_port_is_taken_says_so(tmp_path, monkeypatch):
+    """QEMU serves one QMP client: another program on the port looks like a player without a screen."""
+    from types import SimpleNamespace
+
+    from launcher import mods, vm
+
+    def taken(port, path):
+        raise TimeoutError("timed out")
+    monkeypatch.setattr(mods, "load", lambda lay, model_id: [])
+    monkeypatch.setattr(mods, "apply", lambda *a: None)
+    monkeypatch.setattr(vm, "command", lambda lay, m, env: ([sys.executable, "-c", "import time; time.sleep(4)"],
+                                                            dict(env, CDJ_VM_QMP_PORT="1")))
+    monkeypatch.setattr(vm, "mcu_links", lambda *a: ([], []))
+    monkeypatch.setattr(vm, "deck_mcus", lambda *a: {})
+    monkeypatch.setattr(vm, "deck_controls", lambda *a: ([], []))
+    monkeypatch.setattr(vm, "prepare", lambda *a: None)
+    monkeypatch.setattr(vm, "plan_snapshot", lambda *a: None)
+    monkeypatch.setattr(vm, "_start_mcus", lambda *a: [])
+    monkeypatch.setattr(probe, "qmp_quit", lambda port: None)
+    monkeypatch.setattr(probe, "qmp_screendump", taken)
+    lay = SimpleNamespace(conf=str(tmp_path / "none.conf"), logs=str(tmp_path))
+    _frames, facts, _errors, _cleanup = probe.vm_capture(lay, model.load("xdjrx3"), str(tmp_path / "stick.img"), 1, 1,
+                                                         str(tmp_path))
+    assert not facts["screen_up"] and facts["no_screen"] == "no screenshot through QMP port 1: timed out"
+
+
 def test_load_steps_that_miss_film_nothing(tmp_path, monkeypatch):
     """What is on the screen after a step that never matched says nothing about the stick."""
     from types import SimpleNamespace

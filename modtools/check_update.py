@@ -66,9 +66,13 @@ def check_untouched(stock, out, fw, targets, rep):
     container = modelfw.container(fw)
     span = container.LABEL if container else slice(0, upd.LABEL_SIZE)
     for i, (a, b) in enumerate(zip(stock.sections, out.sections)):
-        label = section_label(a, container)
+        label = section_label(a, fw)
         if a[span] != b[span]:
-            rep.fail('section %d (%s): label changed' % (i + 1, label))
+            if fw.update_raise and i in allowed and b[span] == upd.raise_label(a, fw.update_raise)[span]:
+                rep.ok('section %d (%s): label raised to %s, no other byte of it changed'
+                       % (i + 1, label, upd.label(b)))
+            else:
+                rep.fail('section %d (%s): label changed' % (i + 1, label))
         if i not in allowed:
             if a == b:
                 rep.ok('section %d (%s): identical, sha256 %s' % (i + 1, label, sha(a)))
@@ -180,7 +184,10 @@ def check_blob_section(i, stock_sec, out_sec, rep):
     return gui_decode.decode(out_sec)[3], gui_decode.decode(stock_sec)[3]
 
 
-def section_label(section, container=None):
+def section_label(section, fw):
+    if fw.linux:        # encrypted, so it has no label to read
+        return fw.linux[0].title
+    container = modelfw.container(fw)
     return container.label(section) if container else upd.label(section)
 
 

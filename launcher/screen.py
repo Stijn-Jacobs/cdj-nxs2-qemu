@@ -40,13 +40,13 @@ Boxes are (x0, y0, x1, y1).
 import json
 import os
 
-PLAYERS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "players")
+from . import units
 
 
 def load(model_id):
     """The player's screen.json, or None when it has none."""
     try:
-        with open(os.path.join(PLAYERS, model_id, "screen.json"), encoding="utf-8") as f:
+        with open(os.path.join(units.folder(model_id), "screen.json"), encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
         return None
@@ -54,4 +54,4 @@ def load(model_id):
 
 def players(key):
     """The ids of the players whose screen.json has `key` set."""
-    return {m for m in os.listdir(PLAYERS) if (load(m) or {}).get(key)}
+    return {m for m in units.every() if (load(m) or {}).get(key)}

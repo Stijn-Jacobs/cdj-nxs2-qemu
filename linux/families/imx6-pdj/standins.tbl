@@ -83,8 +83,9 @@ rtl8309n         eth0                         rtl8309n   ports=4,2,0
 # outputs and two inputs: alsa-lib's null PCM instead. The XDJ-XZ writes
 # deck 1 to the first output and deck 2 to the second, so channels 0-1 of
 # both are summed into the virtio sound card. With CDJ_MIXER_DSP=1 dsp= hands
-# them to the emulated D810 program instead; without it that port is not there.
-alsa_d810        -                            alsa       card=d810audiorev8 pcm=null tap=plughw:SoundCard,0 max_channels=8 mix=0,1:0 dsp=/dev/virtio-ports/cdj.audio
+# them to the emulated D810 program instead; without it that port is not there,
+# and neither are the headphones and the booth, which only that program makes.
+alsa_d810        -                            alsa       card=d810audiorev8 pcm=null tap=plughw:SoundCard,0 max_channels=8 mix=0,1:0 dsp=/dev/virtio-ports/cdj.audio headphones=dsp booth=dsp
 #
 # The XDJ-RX3, XDJ-RX2 and XDJ-RR, on the same driver as the XDJ-XZ: an EUP
 # panel MCU of 100-byte frames, its CRC word at 0x60; on the RX3 and RX2 a SUB
@@ -132,6 +133,17 @@ tsc2007          /dev/tsc2007_2-0048          tsc        screen=800x480 x=75:390
 # The XDJ-RX3's: the player's calibration for it at 0x26861d8 in v1.20 (set
 # up at 0x1a518), 1280x800, x from the screen's right edge.
 tsc2007_rx3      /dev/tsc2007_2-0048          tsc        screen=1280x800 x=37:3976:1 y=72:3856
+# A missing bounds check in the XDJ-RX3's player. When the tempo master is lost,
+# and once in every start, SyncInfoMgr::updateMasterState (0x819d4 in v1.20)
+# stores -1 in three fields of the entry of the last master, which is then
+# number -1: they land in front of its array. What is there is up to the heap.
+# Usually it is a field nobody reads; in about one start in thirty it is the
+# right deck's beat sync record, whose check flag is then set without a beat
+# position, and the player stops with a segmentation fault at the first PLAY.
+# The row makes the three stores depend on the entry's number: rsbs for rsb,
+# strpl for str, so that nothing is stored for a negative one. The XDJ-XZ's
+# player (v1.26) has a check of the number there itself.
+rx3_no_master    -                            patch      sig=e5941024,e3e02000,e5940004,e0611281,e0803101,e583200c,e5832034,e5832058 off=12 new=0xe0711281,0xe0803101,0x5583200c,0x55832034,0x55832058
 usbaudio         /dev/paudiog0                console    ioctl=1
 # Their audio cards, picked by the board revision: the RX3's and the RX2's
 # three stereo outputs and an ESAI input card, the RR's two outputs. Told

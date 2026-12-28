@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Build the stand-in for one guest arch with zig cc, which links against an
+# Build the stand-in and the mods' libraries for one guest arch with zig cc, which links against an
 # old glibc on any host: the players' root file systems carry glibc 2.2x, and
 # a library linked against the host's newer one would not load there.
 #
@@ -33,3 +33,18 @@ mkdir -p "$(dirname "$out")"
 "${zig[@]}" cc -target "$target" -O2 -s -shared -fPIC -Wall -o "$out" ${ldflags[@]+"${ldflags[@]}"} \
     "$S/core.c" "$S"/kinds/*.c -ldl -lpthread -lm
 echo "== $out"
+
+# The mods' own libraries for the players of this arch: mods/<mod>/<player>/preload.c
+# becomes mods/<mod>-<player>.so beside the stand-in.
+E="$S/../.."
+for src in "$E"/mods/*/*/preload.c; do
+    [ -f "$src" ] || continue
+    player="$(basename "$(dirname "$src")")" mod="$(basename "$(dirname "$(dirname "$src")")")"
+    family="$(sed -n 's/^MODEL_LINUX_FAMILY=\([a-z0-9-]*\).*/\1/p' "$E/models/$player.conf")"
+    grep -q "^MODEL_GUEST_ARCH=$arch\b" "$E/linux/families/$family/family.conf" || continue
+    lib="$(dirname "$out")/mods/$mod-$player.so"
+    mkdir -p "$(dirname "$lib")"
+    "${zig[@]}" cc -target "$target" -O2 -s -shared -fPIC -Wall -o "$lib" ${ldflags[@]+"${ldflags[@]}"} \
+        "$src" -ldl -lpthread
+    echo "== $lib"
+done
