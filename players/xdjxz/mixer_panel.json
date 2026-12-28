@@ -31,6 +31,7 @@
     }
   ],
   "lamps": {
+    "ready": [[13, 1], [14, 1]],
     "endpoint": "panelm", "size": 96,
     "checksum": {"algo": "crc16_x25", "over": [0, 24], "at": 24, "size": 2, "order": "big"}
   }

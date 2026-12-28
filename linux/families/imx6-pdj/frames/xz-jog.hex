@@ -1,0 +1,9 @@
+# The XDJ-XZ's jog CPUs' idle frame, up to its CRC (/dev/subucom_spi_rdy2.0 and 1.0):
+# at rest, with their program's own version, 0x408 (v1.26), little-endian in the last two
+# bytes as in every frame it answers. It stands until the first answer, which on
+# a slow host comes late: within a deck's first eleven updates of its lamps the
+# player takes a version below 0x400, or no frame, for a jog display of the older
+# kind, and then blinks that deck's DIRECTION, 0.1 s on and off, until it is
+# switched off.
+00 00 00 00 00 00 00 00  00 00 00 00 00 00 00 00
+00 00 08 04

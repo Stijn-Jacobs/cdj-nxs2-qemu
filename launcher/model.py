@@ -46,6 +46,7 @@ FEATURES = {
     "net": "a network card to the internet (--net)",
     "midi": "a MIDI controller (CDJ_CONTROLLER)",
     "headphones": "the headphones on a sound device of their own (CDJ_HEADPHONES)",
+    "record": "recording a set (--record)",
     "snapshot": "a saved start (SNAPSHOT)",
     "stick_image": "another stick image (MEDIA_IMG_SRC, MEDIA_IMG_SRC2)",
     "stick_folder": "a folder as the stick (MEDIA_MODE)",

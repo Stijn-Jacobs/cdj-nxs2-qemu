@@ -206,7 +206,9 @@ to the deck three ways:
 
 These three mix on their own mixer's program once setup has built its
 [module](dsp-module.md): EQ, faders, SOUND COLOR FX and BEAT FX are then the
-unit's own. Without the module they start with a simple mix, and the start says why. On
+unit's own. Without the module they start with a simple mix; the start says why and, in a
+terminal, offers to build the module there (no unless you answer y; answer never and it
+is not asked again for that player). On
 the OPUS-QUAD the mixer's knobs and faders do nothing in that simple mix. The
 unit's own mixer needs a fast computer: if the sound stutters,
 `CDJ_MIXER_DSP=0 ./start.sh` starts with the simple mix. The OPUS-QUAD's sound
@@ -236,6 +238,52 @@ Windows as `<device> [3-4]`: headphones on its outputs 3-4, master on 1-2.
   MASTER CUE button, switch that on too.
 - A device that is not connected is left out, and the master plays on without it.
 - A Bluetooth headset is too late to beatmatch on.
+
+## Recording a set
+
+On the XDJ-RX3 you can record a set as you play it, with everything the decks
+and the mixer did, so that the mix can be rebuilt from its tracks in a DAW.
+Press **MASTER REC** on the player (in the virtual deck app, or on a controller
+mapped to it) to start, and again to stop. The app's status bar shows that it
+records, and for how long.
+
+- With a stick in USB 2 the player records to that stick as usual, and the set
+  is recorded for exactly as long as the player does.
+- Without one the player's key does nothing by itself, so the emulator records
+  the set on its own.
+
+Each recording gets a new folder named after the date and time, in `cdj-sets` in
+your home folder (`CDJ_RECORD_DIR` in the environment names another).
+TRACK MARK leaves a mark in the set.
+
+To record from the first sound until the player is closed, into a folder you
+name, without the key:
+
+```sh
+./start.sh --model xdjrx3 --record my-set
+```
+
+The folder of a recording holds:
+
+- `master.wav`: the master, in 24 bits, before the level of your speakers.
+- `set.jsonl`: one line for each change, with its time in `master.wav`: the
+  tracks loaded, where each deck is in its track, jumps, loops, tempo, key lock,
+  trims, EQs, faders, the crossfader and the effects. Gains are as heard, not
+  as knob positions.
+- `tracks/`: copies of the tracks you loaded, off the stick image.
+- `<folder name>.flp`: the set as an FL Studio project, written when the
+  recording ends: each track on its own playlist track, stretched to the set's tempo, with
+  loops and jumps as cuts, tempo and the mixer controls you moved as automation,
+  and the recorded master muted beside them. Open it in FL Studio 2024
+  (the trial cannot reopen a project it saved). [What it holds and what it
+  leaves out](../daw/README.md).
+
+If the project cannot be written, the recording is kept and the player prints
+the command that writes it again.
+
+The samplers, the microphone and AUX are heard in `master.wav` only. A minute
+takes about 16 MB. If the computer cannot keep up, sound that was lost is silent
+in `master.wav`, and the player says so when it stops.
 
 ## Service mode
 

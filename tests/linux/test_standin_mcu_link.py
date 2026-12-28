@@ -223,6 +223,32 @@ def test_the_same_answer_again_does_not_turn_the_link_readable(link):
     assert player.ask("ready 0") == "1"
 
 
+def test_a_link_with_a_frame_clock_is_quiet_while_its_mcu_answers_and_ticks_again_without_it(runner):
+    near, path = port()
+    mcu = Mcu(near)
+    mcu.start()
+    player = Player(runner, "subucom /dev/link framelink unit=3 size=0x80 crc=0x60 period=4000 mcu=" + path)
+    player.play(0.3)
+    player.ask("ticks 0 200")
+    assert int(player.ask("ticks 0 400")) <= 2      # no more than what the last frames owe
+    mcu.running.clear()
+    time.sleep(4)
+    assert int(player.ask("ticks 0 400")) >= 30
+    player.p.kill()
+
+
+@pytest.mark.parametrize("args, longer", [("", False), (" mcu=%s", False), (" period=4000", False), (" period=4000 mcu=%s", True)])
+def test_the_thread_of_a_clocked_mcu_link_waits_no_less_than_one_exchange(runner, args, longer):
+    near, path = port()
+    Mcu(near).start()
+    player = Player(runner, "subucom /dev/link framelink unit=3 size=0x80 crc=0x60" + (args % path if "%s" in args else args))
+    waits = sorted(float(player.ask("epoll 2")) for _ in range(9))
+    assert (waits[4] >= 3.9) == longer
+    assert float(player.ask("epoll 0")) < 1.5       # a look without a wait stays one
+    assert float(player.ask("epoll 20")) >= 19
+    player.p.kill()
+
+
 def test_only_a_link_with_an_mcu_has_a_thread_and_closing_it_ends_that(runner):
     near, path = port()
     Mcu(near).start()

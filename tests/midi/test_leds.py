@@ -127,9 +127,18 @@ def test_tempo_reset_lamp():
     assert leds.lamp_lit(panel(b2=0x10), "tempo_reset") is True
 
 
-@pytest.mark.parametrize("b5, on", [(0x55, False), (0xd5, True), (0x75, True)])
-def test_usb_indicator_lamp(b5, on):
-    assert leds.lamp_lit(panel(b5=b5), "usb_indicator") is on
+@pytest.mark.parametrize("b5, on", [(0x08, set()), (0x80, {"browse"}), (0x20, {"tag_list"}),
+                                    (0xA0, {"browse", "tag_list"})])
+def test_browse_and_tag_list_lamps(b5, on):
+    frame = panel(b5=b5)
+    assert {n for n in ("browse", "tag_list", "usb_indicator") if leds.lamp_lit(frame, n)} == on
+
+
+@pytest.mark.parametrize("colour, on", [((0, 0, 0), False), ((2, 2, 2), False), ((0x28, 0x28, 0x28), True),
+                                        ((0x28, 0, 0), True), ((0, 0x28, 0), True), ((0, 0, 0x28), True)])
+def test_usb_indicator_lamp(colour, on):
+    frame = panel()[:0x16] + bytes(colour) + panel()[0x19:]
+    assert leds.lamp_lit(frame, "usb_indicator") is on
 
 
 def test_no_panel_frame_yet_keeps_lamps_dark(deck):
@@ -205,7 +214,7 @@ def test_state_watch_lamp_word():
     word = state_watch.lamp_word(panel(0x01, 0x04))
     assert word == ("play=# cue=. slip=. master_tempo=# ring=. "
                     "source_sd=. source_link=. source_pc=. source_disc=. "
-                    "tempo_reset=. usb_indicator=.")
+                    "tempo_reset=. browse=. tag_list=. usb_indicator=.")
 
 
 

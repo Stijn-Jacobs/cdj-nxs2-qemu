@@ -76,6 +76,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/epoll.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <time.h>
@@ -738,21 +739,66 @@ static void panel_start(void)
 }
 
 /* The MCU's frame clock: one byte on the link a period, none while the last
- * is unread. A link that stayed readable would starve the i.MX6 players'
+ * is unread, and none while an MCU of its own answers (mcu=), whose new answers
+ * are announced as they come. A link that stayed readable would starve the i.MX6 players'
  * PanelComPeerLinux thread, which runs its timers, the panel TX among them,
  * only when its epoll_wait times out. */
+#define CLOCK_REST_US 100000
+
 static void *frame_clock(void *dev)
 {
     StandinDev *d = dev;
-    int queued;
+    int queued, answered;
 
     for (;;) {
-        usleep(d->period);
-        if (ioctl(d->peer, SIOCOUTQ, &queued) == 0 && queued == 0) {
+        pthread_mutex_lock(&frame_lock);
+        answered = d->answered;
+        pthread_mutex_unlock(&frame_lock);
+        usleep(answered ? CLOCK_REST_US : d->period);
+        if (!answered && ioctl(d->peer, SIOCOUTQ, &queued) == 0 && queued == 0) {
             send(d->peer, "", 1, MSG_DONTWAIT);
         }
     }
     return NULL;
+}
+
+/*
+ * The i.MX6 players' threads for these links (InterCpuCom::run) wait 2 ms for a
+ * frame and then make the next one all the same. The MCU takes no more than one
+ * in 4 ms, and making twice as many costs the emulated player the time its
+ * screen needs, so such a thread's wait lasts that long here.
+ */
+#define LINK_WAIT_MS 4
+
+static pthread_once_t link_once = PTHREAD_ONCE_INIT;
+static pthread_key_t link_thread;
+static int link_threads;
+
+static void link_key(void)
+{
+    link_threads = !pthread_key_create(&link_thread, NULL);
+}
+
+/* The calling thread runs a link whose MCU has a program of its own. */
+static void link_waits(void)
+{
+    pthread_once(&link_once, link_key);
+    if (link_threads) {
+        pthread_setspecific(link_thread, &link_thread);
+    }
+}
+
+int epoll_wait(int epfd, struct epoll_event *events, int most, int timeout)
+{
+    static int (*real)(int, struct epoll_event *, int, int);
+
+    if (!real) {
+        real = standin_real("epoll_wait");
+    }
+    if (timeout > 0 && timeout < LINK_WAIT_MS && link_threads && pthread_getspecific(link_thread)) {
+        timeout = LINK_WAIT_MS;
+    }
+    return real(epfd, events, most, timeout);
 }
 
 /* The player's driver waits this long for the MCU's ready line before it
@@ -1238,6 +1284,9 @@ static void framelink_open(StandinDev *d)
     if (d->period) {
         pthread_t t;
 
+        if (d->mcu >= 0) {
+            link_waits();
+        }
         pthread_create(&t, NULL, frame_clock, d);
     }
     pthread_once(&panel_once, panel_start);

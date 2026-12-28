@@ -25,6 +25,11 @@ bridge. Ctrl-C stops everything.
                                  the player's headphones output on a second
                                  sound device, for this start (see "Headphones"
                                  in docs/using-the-deck.md)
+         ./start.sh --record <folder>
+                                 record the set you play into a new folder: the
+                                 sound, and what the decks and the mixer did
+                                 (the XDJ-RX3 so far; see "Recording a set" in
+                                 docs/using-the-deck.md)
          ./start.sh --booth     start the mixer and the players of the booth
                                  ./setup.sh --booth made, with the sound
                                  from the mixer
@@ -50,7 +55,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import booth_run, chain, conf, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, setup, sites, vm
+from . import booth_run, chain, conf, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, record, setup, sites, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout, commands
@@ -313,6 +318,45 @@ def _offer_faster_module(lay, player, env, dry):
         chain.err("the DSP module build failed; starting with the old one")
 
 
+# cdj.conf: the players whose start no longer asks to build the DSP module.
+NEVER_ASK_DSP = "CDJ_NO_DSP_QUESTION"
+
+
+def _offer_mixer_module(lay, player, env, dry):
+    """An all-in-one about to start with the simple mix because its mixer has no
+    DSP module (mixer_dsp.settle said so): at a terminal, and where this PC can
+    build it, offers to do that now and starts with the player's own mixer.
+    "never" is remembered for this player in cdj.conf."""
+    if (dry or not stdin_is_tty() or env.get(mixer_dsp.TOLD) != "1"
+            or chain.pgrep_count("qemu-system")):       # a running player would starve the build's own play
+        return
+    values = conf.load(lay.conf)
+    never = values.get(NEVER_ASK_DSP, "").split()
+    if player.id in never:
+        return
+    cmd = chain.launcher_argv() + ["run", "dsp_build", "--mixer"]
+    build_env = chain.launcher_env(dict(os.environ, CDJ_MODEL=player.id))
+    if subprocess.run(cmd + ["--preflight"], capture_output=True, env=build_env).returncode != 0:
+        return
+    minutes = dsp_build.build_minutes(dsp_build.wanted_jobs(env, host.free_memory_mb()))
+    try:
+        ans = input("build the DSP module now (about %d to %d minutes; later: %s)? [y/N/never] "
+                    % (minutes, minutes + 10, dsp_module.build_command(lay, player))).strip().lower()
+    except EOFError:
+        print()
+        return
+    if ans == "never":
+        conf.save(lay.conf, dict(values, **{NEVER_ASK_DSP: " ".join(never + [player.id])}))
+        say("the start does not ask this again for the %s" % player.title)
+    if ans[:1] != "y":
+        return
+    if subprocess.run(cmd, env=build_env).returncode != 0:
+        chain.err("the DSP module build failed; starting with the simple mix")
+        return
+    del env["CDJ_MIXER_DSP"], env[mixer_dsp.TOLD]
+    mixer_dsp.settle(lay, player, env)
+
+
 def _deck_qemus():
     """The process ids of the SH players' QEMUs that run now."""
     if host.is_windows():
@@ -353,7 +397,7 @@ def stop(lay):
 
 def main(argv):
     dry, app, service, model_id, web, net, phones = False, None, None, "", "", False, ""
-    booth = False
+    booth, folder = False, ""
     args = iter(argv)
     for a in args:
         if a == "stop":
@@ -381,6 +425,12 @@ def main(argv):
             if not phones:
                 chain.err("--headphones needs a sound device or off")
                 return 2
+        elif a == "--record":
+            folder = next(args, "")
+            problem = record.folder_problem(folder) if folder else "--record needs a folder"
+            if problem:
+                chain.err(problem)
+                return 2
         elif a == "--model":
             model_id = next(args, "")
             if not model_id:
@@ -395,6 +445,9 @@ def main(argv):
     lay = Layout()
     if booth and model_id:
         chain.err("--booth starts the mixer and players ./setup.sh --booth chose, so it takes no --model")
+        return 2
+    if booth and folder:
+        chain.err("--record records one player, so it does not go with --booth")
         return 2
     if booth and dry:
         return booth_run.main(lay, conf.load(lay.conf, warn=chain.err), dry)
@@ -421,7 +474,8 @@ def main(argv):
         missing.pop("stick", None)
     if missing:
         return main(argv) if _finish_setup(lay, player, missing, dry, bool(model_id)) else 1
-    flags = _leave_out_unsupported(player, c, {"app": app, "web": web, "service": service, "net": net})
+    flags = _leave_out_unsupported(player, c, {"app": app, "web": web, "service": service, "net": net,
+                                                "record": folder})
     app, web, service, net = flags["app"], flags["web"], flags["service"], flags["net"]
     left_off = mods.left_off(lay, player.id, c, os.environ)
     if left_off:
@@ -447,13 +501,14 @@ def main(argv):
         mods.apply(mods.load(lay, player.id), c, env)
         if not _rebuild_if_stale(lay, player, env, dry):
             return 1
+        _offer_mixer_module(lay, player, env, dry)
         if net and not _ensure_net_backend(lay, player, env, dry):
             return 1
         use_app = (c["CDJ_APP"] == "1" if app is None else app) and bool(player.app_face)
         app_cmd = _face_app(lay, c, player, env) if use_app else []
         if app_cmd is None:
             return 1
-        return vm.start(player, env, dry, _vm_bridge(lay, player, c), app_cmd, net)
+        return vm.start(player, env, dry, _vm_bridge(lay, player, c), app_cmd, net, flags["record"])
     if not player.is_rig:
         # A board without a screen has the app's window or none.
         use_app = (c["CDJ_APP"] == "1" or not player.has_window) if app is None else app
@@ -584,7 +639,7 @@ _KNOBS_OFF = {"service": ("SERVICE",), "snapshot": ("SNAPSHOT",), "stick_image":
 
 def _leave_out_unsupported(player, c, flags):
     """Says, one line each, which model.FEATURES this start is asked for (by
-    cdj.conf `c`, the flags {app, web, service, net} or the environment) that
+    cdj.conf `c`, the flags {app, web, service, net, record} or the environment) that
     the player does not support, and leaves them out. Returns the flags."""
     env = os.environ
     asked = {"two_decks": c["CDJ_DECKS"] == "2", "djlink": c["CDJ_DJLINK"] == "1",
@@ -592,7 +647,7 @@ def _leave_out_unsupported(player, c, flags):
              "web": bool(flags["web"]),
              "service": (c["CDJ_SERVICE"] == "1" or env.get("SERVICE") == "1") if flags["service"] is None
              else flags["service"],
-             "net": flags["net"],
+             "net": flags["net"], "record": bool(flags["record"]),
              "midi": c["CDJ_CONTROLLER"] != "none", "headphones": c["CDJ_HEADPHONES"] != "off",
              "snapshot": bool(env.get("SNAPSHOT")),
              "stick_image": bool(env.get("MEDIA_IMG_SRC") or env.get("MEDIA_IMG_SRC2")),

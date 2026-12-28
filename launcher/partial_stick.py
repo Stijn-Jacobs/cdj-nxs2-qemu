@@ -70,9 +70,11 @@ def _name(page, row, near):
 
 def _tables(pdb):
     """rows(kind) over the tables of an export.pdb. ValueError when the file is
-    not such a database."""
-    with open(pdb, "rb") as f:
-        data = f.read()
+    not such a database. `pdb` is its path or its bytes."""
+    data = pdb
+    if not isinstance(pdb, bytes):
+        with open(pdb, "rb") as f:
+            data = f.read()
     page_len, tables = struct.unpack_from("<2I", data, 4)
     if not 512 <= page_len <= 1 << 16:
         raise ValueError("not a rekordbox database: page length %d" % page_len)
@@ -89,8 +91,8 @@ def _tables(pdb):
 def read_tracks(pdb):
     """The tracks of an export.pdb, in the order of its rows: dicts with
     "id", "title", "artist", "album", "number", "audio", "analysis" and
-    "artwork", the last three as paths on the stick ("" without one).
-    ValueError when the file is not such a database."""
+    "artwork", the last three as paths on the stick ("" without one). `pdb` is
+    the file's path or its bytes. ValueError when the file is not such a database."""
     try:
         rows = _tables(pdb)
         artists = {struct.unpack_from("<I", p, r + 4)[0]: _name(p, r, 9) for p, r in rows(ARTISTS)}

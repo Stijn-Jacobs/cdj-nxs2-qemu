@@ -123,6 +123,7 @@
 
 #include "alsa_queue.h"
 #include "alsa_side.h"
+#include "record.h"
 
 #define HW_PARAMS_VERSION "ALSA_0.9.0rc4"
 #define ACCESS_RW_INTERLEAVED 3
@@ -711,6 +712,7 @@ static int tap_open(const StandinRow *row, void *pcm)
     }
     tap_writei = dlsym(RTLD_NEXT, "snd_pcm_writei");
     tap_off = 0;
+    standin_record_open();
     return 0;
 }
 
@@ -1122,6 +1124,7 @@ static void tap_flush(void)
     if (!recover) {
         recover = dlsym(RTLD_DEFAULT, "snd_pcm_recover");
     }
+    standin_record_sound(staged, staged_frames, pcm_rate, tap_bytes, tap_put_width, tap_format == FORMAT_FLOAT_LE);
     if (tap_waits) {
         ret = tap_catch_up(sped);
         standin_queue_put(&tap_queue, sped, ret);
@@ -1358,6 +1361,7 @@ static void output_write(void *pcm, const void *buf, int interleaved, long frame
     }
     tap(row, o, pcm, buf, interleaved, frames);
     if (o == 0) {
+        standin_record_values(staged_frames);
         __atomic_add_fetch(&standin_blocks, 1, __ATOMIC_RELAXED);
         tap_report();
         pace(frames);

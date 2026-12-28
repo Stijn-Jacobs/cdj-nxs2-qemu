@@ -73,7 +73,7 @@ PBS_URL = "https://github.com/astral-sh/python-build-standalone/releases/downloa
 # The parts of emulator/ the program runs. hw/dj/c6x contributes only the
 # code generator and the headers generated modules include. models/ is the
 # firmware profiles firmware.py reads by name.
-APP_TREES = ["launcher", "firmware", "app", "midi", "mods", "modtools", "players", "scripts", "models", "linux"]
+APP_TREES = ["launcher", "firmware", "app", "midi", "mods", "modtools", "daw", "players", "scripts", "models", "linux"]
 C6X = os.path.join("hw", "dj", "c6x")
 HYPERVISOR = b"com.apple.security.hypervisor"
 HOMEBREW = ("/opt/homebrew/", "/usr/local/")

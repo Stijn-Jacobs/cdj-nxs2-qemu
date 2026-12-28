@@ -18,6 +18,9 @@
 # tarball, the one both arches are built from, is attached to the release
 # beside them.
 #
+# A run that attaches to a release starts release-check.yml itself once its
+# Linux package is there: the release's tag alone would start it before that.
+#
 # What goes into a release is built from nothing but the sources. A run by hand
 # that only keeps its archives may take two things from an earlier run, on any
 # branch: the guest kernels, when linux/kernel/ is the same, and on Linux the
@@ -249,10 +252,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: gh release upload "$TAG" dist/CDJ-Emulator-* --clobber
+      # The Linux package is kept as well: release-check takes it from here.
       - name: Keep as a workflow artifact
-        if: github.event_name == 'workflow_dispatch' && inputs.tag == ''
+        if: matrix.name == 'linux-x86_64' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
         uses: actions/upload-artifact@v4.6.2
         with:
           name: CDJ-Emulator-${{ matrix.name }}
           path: dist/CDJ-Emulator-*
           if-no-files-found: error
+
+  # Another platform failing does not keep the Linux package from being
+  # checked. A run that built no Linux package starts nothing: its release
+  # has one from an earlier run, which was checked then.
+  check:
+    name: start release-check
+    needs: package
+    if: ${{ !cancelled() && (github.event_name == 'release' || inputs.tag != '') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+          REF: ${{ github.ref_name }}
+        run: |
+          built="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?per_page=100" \
+                     --jq '[.artifacts[].name | select(. == "CDJ-Emulator-linux-x86_64")] | length')"
+          if [ "$built" = 0 ]; then
+            echo "::notice::this run built no Linux package: release-check is not started"
+          else
+            gh workflow run release-check.yml -R "$GITHUB_REPOSITORY" --ref "$REF" -f package_run="$RUN"
+          fi

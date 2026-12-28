@@ -140,6 +140,7 @@
     }
   ],
   "lamps": {
+    "ready": [[8, 3], [9, 3], [10, 3], [11, 3]],
     "endpoint": "panel",
     "size": 128,
     "wire_xor": 3,

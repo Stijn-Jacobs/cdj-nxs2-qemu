@@ -67,6 +67,19 @@ static ssize_t port_read(int fd, void *buf, size_t n);
 #undef read
 #include "standin_side.h"
 
+/* Nothing records here. */
+void standin_record_open(void)
+{
+}
+
+void standin_record_sound(const void *frames, long n, unsigned rate, unsigned bytes, unsigned bits, int is_float)
+{
+}
+
+void standin_record_values(long ahead)
+{
+}
+
 #define RATE 44100
 #define BLOCK 1024
 #define DSP_SPEED 1.8           /* times real time, when it has something to do */
