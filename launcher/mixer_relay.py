@@ -7,7 +7,7 @@ player's panel port (midi/cdj_actions.py):
 
     <tag> p<off>:<val>:<op>        e.g.  mx1 p0x60:0x3ff:w10
 
-`off` is a byte of the player's controls frame (players/<id>/mixer_panel.json).
+`off` is a byte of the player's controls frame (its mixer_panel.json).
 This keeps that frame, as the layout's `initial` sets it, and sends it whole to
 the panel stand-in when it connects and whenever it changes. Ops: w8 a byte,
 w10 a 10-bit little-endian word, add16 adds to a 16-bit one, f<mask> the bits of the mask, hold and rel set

@@ -5,7 +5,9 @@ profile, and the guest initrd made of the firmware's initramfs and the overlay.
 """
 import io
 import os
+import shutil
 import stat
+import subprocess
 import sys
 
 import pytest
@@ -190,6 +192,22 @@ def test_the_xdjxz_overlay_starts_the_player_from_busybox_init(xdjxz, standin_so
         assert not any(p in name.encode() + data for p in (b"@PLAYER", b"@USB_", b"@BOARD")), name
 
 
+@pytest.mark.parametrize("family", sorted(os.listdir(image.FAMILIES)))
+def test_every_family_has_its_loopback_up_without_pro_dj_link(family):
+    """systemd brings the loopback up itself; a family whose overlay replaces
+    the unit's rc scripts does it in its start script, whatever the run has."""
+    folder = image.family_dir(family)
+    with open(os.path.join(folder, "overlay.list"), encoding="utf-8") as f:
+        paths = {line.split()[1] for line in f if line.strip() and not line.startswith("#")}
+    if "/etc/inittab" not in paths:
+        assert any(path.startswith("/etc/systemd/system/") for path in paths)
+        return
+    with open(os.path.join(folder, "overlay", "start-player.sh"), encoding="utf-8") as f:
+        lines = f.read().splitlines()
+    # Not indented: in no "if", loop or function.
+    assert lines.index("ifconfig lo 127.0.0.1 up") < lines.index('exec "$@"')
+
+
 def test_the_boot_logo_is_drawn_top_left_on_a_black_screen_sized_frame(xdjxz, standin_so, tmp_path):
     ppm = tmp_path / "bootlogo.ppm"
     ppm.write_bytes(b"P6\n2 1\n255\n" + bytes([10, 20, 30, 40, 50, 60]))
@@ -319,3 +337,28 @@ def test_the_xdjaz_tap_levels_read_its_mixer_link():
     for level in levels:
         unit, top, low, shift = (int(v, 0) for v in level.split(":"))
         assert max(top, low) < int(links[unit]["crc"], 0) and shift in (0, 2, 4, 6)
+
+
+def test_a_mods_library_goes_before_the_stand_in_while_its_knob_is_on(standin_so, tmp_path):
+    assert not any("CDJ_SET" in name for name in cpio_entries(image.overlay(model.load("xdjrx3"), standin_so)))
+    library = os.path.join(os.path.dirname(standin_so), "mods", "set_recorder-xdjrx3.so")
+    os.makedirs(os.path.dirname(library))
+    with open(library, "wb") as f:
+        f.write(b"library")
+    got = cpio_entries(image.overlay(model.load("xdjrx3"), standin_so))
+    assert got["usr/lib/cdj/mods/CDJ_SET_RECORDER.so"][1] == b"library"
+    start = got["usr/lib/cdj/start-player.sh"][1].decode()
+    sh = shutil.which("sh")
+    if not sh:
+        pytest.skip("no sh")
+    loop = start[start.index("for arg in $(cat /proc/cmdline)"):start.index("set -- /root/pdj/rbp")]
+    (tmp_path / "CDJ_SET_RECORDER.so").write_text("")
+    loop = loop.replace("/usr/lib/cdj/mods", ".").replace("LD_PRELOAD", "LIBRARIES")
+    before, own = "./CDJ_SET_RECORDER.so standin.so", "standin.so"
+    # Tried on /bin/true first: a library that was cut short ends whatever it is loaded into.
+    for line, tried, want in (("CDJ_SET_RECORDER=1", "true", before), ("CDJ_SET_RECORDER=1", "false", own),
+                              ("CDJ_SET_RECORDER=0", "true", own), ("quiet CDJ_OTHER=1", "true", own)):
+        script = loop.replace("$(cat /proc/cmdline)", line).replace("/bin/true", tried)
+        ran = subprocess.run([sh, "-c", "LIBRARIES=standin.so\n%s\necho $LIBRARIES" % script], cwd=tmp_path,
+                             capture_output=True, text=True)
+        assert ran.stdout.strip() == want

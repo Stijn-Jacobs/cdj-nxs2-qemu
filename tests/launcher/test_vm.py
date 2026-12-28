@@ -442,7 +442,7 @@ def test_a_stand_in_change_marks_only_the_stand_in_stale(tmp_path):
         _stamps("cdj_kernel_stamp arm") + "\n")
     (guest / "standin.so.src.stamp").write_text("0\n")
     assert [os.path.basename(p) for p in vm.stale_guest(lay, "arm")] == ["standin.so"]
-    (guest / "standin.so.src.stamp").write_text(_stamp("linux/standin") + "\n")
+    (guest / "standin.so.src.stamp").write_text(_stamps("cdj_guest_stamp standin.so arm") + "\n")
     assert vm.stale_guest(lay, "arm") == []
 
 
@@ -933,3 +933,14 @@ def test_a_port_is_picked_once(monkeypatch):
     monkeypatch.setattr(host, "_PICKED", set())
     first = host.pick_tcp_port(42150)
     assert host.pick_tcp_port(42150) != first
+
+
+def test_the_network_backends_are_asked_of_a_qemu_without_a_default_machine(monkeypatch):
+    """The Arm QEMUs answer -netdev help with an error unless a machine is named."""
+    from launcher import start
+
+    def qemu(argv, **_kw):
+        listed = "Available netdev backend types:\nsocket\nuser\n" if "-M" in argv else ""
+        return start.subprocess.CompletedProcess(argv, not listed, listed, "" if listed else "No machine specified")
+    monkeypatch.setattr(start.subprocess, "run", qemu)
+    assert start._net_backend_ok("qemu-system-aarch64")

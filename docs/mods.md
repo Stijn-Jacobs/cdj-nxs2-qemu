@@ -31,6 +31,12 @@ mod's folder are in [`modtools/`](#the-tools).
 | [`key_shift`](../mods/key_shift/README.md) | Key shift, CDJ-3000 style: hold MASTER TEMPO and press pad A or B to move the key a semitone down or up, pad C to reset, while the tempo stays put. |
 | [`serato`](../mods/serato/README.md) | Experimental. Serato DJ Pro sees the deck as a CDJ-3000X and shows its browse list, detail waveform, beat boxes and key on it. |
 
+**XDJ-RX3 and CDJ-2000NXS2**
+
+| mod | what it does |
+|---|---|
+| [`set_recorder`](../mods/set_recorder/README.md) | Records the set you play as a project for a DAW, started and stopped with MASTER REC (XDJ-RX3) or TAG LIST and INFO held for a second (CDJ-2000NXS2). For the emulated player only. |
+
 **CDJ-2000NXS**
 
 | mod | what it does |

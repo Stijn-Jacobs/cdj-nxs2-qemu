@@ -42,14 +42,18 @@ mkdir -p /run/cdj/jog
 sed 's/^Revision.*/Revision : @BOARD_REVISION@/' /proc/cpuinfo > /run/cdj/cpuinfo
 # As apl_start does: no RT throttling for the audio threads.
 sysctl -w kernel.sched_rt_runtime_us=-1 > /dev/null
+# As the unit's rc.d/init.d/network does, with or without a network: parts of
+# the player talk to each other through 127.0.0.1. With the loopback down its
+# database listener cannot reach the database daemon, tries again three times
+# a second and leaves a socket open each time, until the player has no file
+# descriptors left after five minutes; and its portmapper, mountd and NFS
+# server end with "Transport Regist Fail", so that the other players on the
+# Pro DJ Link segment cannot read its USB sticks.
+ifconfig lo 127.0.0.1 up
 # On the Pro DJ Link segment: the player only asks the card for its link
 # (ETHTOOL_GLINK) and the switch for its ports, then takes its address with
-# udhcpc or AutoIP; it never brings the interface up itself. The portmapper,
-# mountd and NFS server in the player register through 127.0.0.1:111: with the
-# loopback down they end with "Transport Regist Fail" and the other players
-# cannot read its USB sticks.
+# udhcpc or AutoIP; it never brings the interface up itself.
 if grep -qw cdj.djlink /proc/cmdline; then
-    ifconfig lo 127.0.0.1 up
     ifconfig eth0 up
 fi
 # There is no udev to name the virtio-serial ports.
@@ -91,7 +95,16 @@ export HOME=/root LD_PRELOAD=/usr/lib/cdj/standin.so
 for arg in $(cat /proc/cmdline); do
     # shellcheck disable=SC2163  # $arg is the whole NAME=value
     case $arg in
-        CDJ_*=*) export "$arg" ;;
+        CDJ_*=*)
+            export "$arg"
+            # A mod's own library goes in front of the stand-in. This loader skips one that is
+            # missing but dies of one that was cut short, so it first goes in front of something
+            # that may die.
+            library=/usr/lib/cdj/mods/${arg%%=*}.so
+            if [ "${arg#*=}" != 0 ] && [ -f "$library" ] && LD_PRELOAD="$library" /bin/true; then
+                LD_PRELOAD="$library $LD_PRELOAD"
+            fi
+            ;;
     esac
 done
 set -- @PLAYER@

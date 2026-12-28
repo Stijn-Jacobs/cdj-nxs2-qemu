@@ -6,7 +6,7 @@ the mixer's state and the DSP's words.
 
 The controls come from the stand-in (framelink controls=) in the layout the
 MCU answers the player in. Everything about the player's wiring is data, the
-player's players/<id>/mixer_panel.json, which says:
+unit's own mixer_panel.json, which says:
 
   controls    the size of the controls frame
   pins        optional, for a mixer whose own board the panel is on: the
@@ -86,10 +86,13 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT not in sys.path:
+    sys.path.append(ROOT)
+from launcher import units  # noqa: E402
 
 
 def layout_path(player):
-    return os.path.join(ROOT, "players", player, "mixer_panel.json")
+    return os.path.join(units.folder(player), "mixer_panel.json")
 
 
 def layout(player):

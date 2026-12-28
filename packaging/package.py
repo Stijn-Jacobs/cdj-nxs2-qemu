@@ -10,7 +10,7 @@ it is unzipped, with nothing to install, and its archive.
       CDJ-Emulator.exe       Windows (packaging/cdj_launch.c); CDJ-Emulator.app
                              on macOS, a CDJ-Emulator script on Linux
       app/                   launcher/, app/, midi/, mods/, modtools/,
-                             players/, scripts/ and the DSP code generator with the core headers
+                             players/, mixers/, scripts/ and the DSP code generator with the core headers
                              it compiles against
       runtime/python/        python-build-standalone, with what requirements.txt
                              lists
@@ -48,6 +48,7 @@ own flags before anything is archived.
 
 import argparse
 import ast
+import glob
 import json
 import os
 import platform
@@ -73,7 +74,7 @@ PBS_URL = "https://github.com/astral-sh/python-build-standalone/releases/downloa
 # The parts of emulator/ the program runs. hw/dj/c6x contributes only the
 # code generator and the headers generated modules include. models/ is the
 # firmware profiles firmware.py reads by name.
-APP_TREES = ["launcher", "firmware", "app", "midi", "mods", "modtools", "daw", "players", "scripts", "models", "linux"]
+APP_TREES = ["launcher", "firmware", "app", "midi", "mods", "modtools", "players", "mixers", "scripts", "models", "linux"]
 C6X = os.path.join("hw", "dj", "c6x")
 HYPERVISOR = b"com.apple.security.hypervisor"
 HOMEBREW = ("/opt/homebrew/", "/usr/local/")
@@ -444,6 +445,8 @@ def add_guest(runtime, guest):
     for arch in vm.ARCH:
         for f in GUEST_FILES:
             _copy(os.path.join(guest, arch, f), os.path.join(runtime, "linux", arch, f))
+        for lib in glob.glob(os.path.join(guest, arch, "mods", "*.so")):
+            _copy(lib, os.path.join(runtime, "linux", arch, "mods", os.path.basename(lib)))
     pin = conf.load(os.path.join(EMU, "linux", "kernel", "VERSION"))
     version = pin["LINUX_VERSION"]
     return "%s https://cdn.kernel.org/pub/linux/kernel/v%s.x/linux-%s.tar.xz sha256 %s" % (

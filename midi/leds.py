@@ -84,11 +84,15 @@ The scheme, per deck (roles bound to controls in the mapping's "leds"):
 """
 import json
 import os
+import sys
 import time
 
 import mido
 
-PLAYERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "players")
+EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if EMU not in sys.path:
+    sys.path.append(EMU)
+from launcher import units  # noqa: E402
 
 # pnl byte, mask: the lamp is lit while any masked bit is set. A role mapped in
 # the mapping but missing here stays dark -- SYNC, which needs a second deck
@@ -161,7 +165,7 @@ STALE_S = 3.0           # no state for this long: the deck is gone, go dark
 def face_lamps(face):
     """{role: (byte, mask, page)} for the FACE_KEYS lamps players/<face>/face.json
     has measured."""
-    with open(os.path.join(PLAYERS, face, "face.json"), encoding="utf-8") as f:
+    with open(os.path.join(units.folder(face), "face.json"), encoding="utf-8") as f:
         lamps = {k["name"]: k["lamp"] for k in json.load(f)["keys"] if "lamp" in k}
     return {role: (int(lamps[key][0], 16), lamps[key][1], (lamps[key][2:] or [1])[0])
             for role, key in FACE_KEYS.items() if key in lamps}

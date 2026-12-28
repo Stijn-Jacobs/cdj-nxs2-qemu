@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(HERE, '..'))
 from firmware import containers
 import sigfind
 from launcher import model as cdj_model
+from launcher import units
 
 DEFAULT_MODEL = cdj_model.DEFAULT
 
@@ -102,7 +103,7 @@ def container(fw):
 
 def player(model):
     """What the mods of `model` share: players/<model>/firmware.py."""
-    return importlib.import_module('players.%s.firmware' % model)
+    return importlib.import_module(units.package(model) + '.firmware')
 
 
 def dsp_profile(model):

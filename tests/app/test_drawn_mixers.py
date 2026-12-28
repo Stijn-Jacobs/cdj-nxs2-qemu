@@ -20,9 +20,10 @@ for folder in (EMU, os.path.join(EMU, "app")):
 import face as FACE  # noqa: E402
 import virtual_deck as V  # noqa: E402
 from console_art import make_console_art  # noqa: E402
-from launcher import model as profiles  # noqa: E402
+from launcher import model as profiles, units  # noqa: E402
 
-MIXERS = ["djma9", "djm850", "djm250mk2", "djms11", "djms9", "djms7", "djms5", "djms3", "djmv10", "djmv10lf", "djm900nxs", "djmv5", "djm2000nxs"]
+ALL = [m.id for m in map(profiles.load, profiles.list_models()) if m.is_mixer]
+MIXERS = [m for m in ALL if not os.path.isfile(os.path.join(units.folder(m), "mixer_panel.json"))]
 
 
 @pytest.fixture(params=MIXERS)
@@ -103,9 +104,9 @@ def _words(part):
     return [w for p in (part.values() if isinstance(part, dict) else part if isinstance(part, list) else ()) for w in _words(p)]
 
 
-@pytest.mark.parametrize("model", [m for m in FACE.consoles() if m.startswith("djm")])
+@pytest.mark.parametrize("model", ALL)
 def test_a_mixers_face_bears_no_trade_mark(model):
-    with open(os.path.join(EMU, "players", model, "face.json"), encoding="utf-8") as f:
+    with open(os.path.join(units.folder(model), "face.json"), encoding="utf-8") as f:
         words = _words(json.load(f))
     marks = re.compile(r"mag\s*vel|sonic\s*link|kuvo|rekordbox|serato|pioneer", re.I)
     # The keys and lists of the effects that run in that software say so.

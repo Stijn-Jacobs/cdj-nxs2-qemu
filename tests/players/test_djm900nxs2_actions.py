@@ -15,7 +15,7 @@ for path in (EMU, os.path.join(EMU, "app"), os.path.join(EMU, "midi")):
 
 import cdj_actions  # noqa: E402
 from launcher import mixer_panel, mixer_relay  # noqa: E402
-from players.djm900nxs2 import display  # noqa: E402
+from mixers.djm900nxs2 import display  # noqa: E402
 
 PLAYER = "djm900nxs2"
 ACTIONS = cdj_actions.player_actions(PLAYER)

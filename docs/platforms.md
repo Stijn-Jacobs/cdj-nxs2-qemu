@@ -173,7 +173,7 @@ C674x DSPs from the update over SPI with the AIS loader.
 |---|---|---|
 | TI AM335x | main CPU | machine `cdj-djm900nxs2` on `qemu-system-aarch64` (`./build.sh vm`), `hw/dj/boards/djm900nxs2/`, the chip in `hw/dj/am335x/` |
 | two TI C674x DSPs | the mixing and the second (sub) DSP | one `c6747run` each, started from the profile's `MODEL_DSPS` rows |
-| panel MCU and fader board | knobs, keys, faders and lamps | `launcher/mixer_panel.py`, from `players/djm900nxs2/mixer_panel.json`; with `--app` the drawn mixer moves them, through `launcher/mixer_relay.py` |
+| panel MCU and fader board | knobs, keys, faders and lamps | `launcher/mixer_panel.py`, from `mixers/djm900nxs2/mixer_panel.json`; with `--app` the drawn mixer moves them, through `launcher/mixer_relay.py` |
 
 The update is scrambled with a repeating XOR; setup unscrambles it and carves
 its sections. The main starts the first DSP over SPI and then trades a
@@ -199,7 +199,7 @@ are the XDJ-XZ mixer's.
 | SH7269 "SH0" | panel, screen, effects; boots the DSP | machine `sh7269mixer` on `qemu-system-sh4eb` (`./build.sh display`), `hw/dj/boards/xdjxz/mixer.c` |
 | SH7269 "SH1" | the USB sound device | the same machine in a second QEMU, a row of `MODEL_MCU` |
 | TI C6747 type | the mix | `c6747run`, loaded by SH0 over its host port |
-| M16C | the panel | `launcher/mixer_panel.py`, from `players/<id>/mixer_panel.json`: its frames, the controls not mapped yet |
+| M16C | the panel | `launcher/mixer_panel.py`, from `mixers/<id>/mixer_panel.json`: its frames, the controls not mapped yet |
 
 Both chips run the flash's loader; pin PG0 tells it which program to take. The
 wires between the two QEMUs are sockets: SCIF7 to SCIF7, and PJ27 of each to

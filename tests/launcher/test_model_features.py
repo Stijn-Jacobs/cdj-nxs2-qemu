@@ -15,7 +15,7 @@ if EMU not in sys.path:
     sys.path.insert(0, EMU)
 sys.path.insert(0, os.path.join(EMU, "midi"))
 
-from launcher import host, model, start, vm  # noqa: E402
+from launcher import host, model, start, units, vm  # noqa: E402
 
 MODELS = model.list_models()
 
@@ -56,7 +56,7 @@ def test_a_linux_profile_overrides_its_familys_decision():
 def test_the_app_has_a_face_for_every_player_that_supports_it(mid):
     m = model.load(mid)
     if m.supports("app") and not m.is_rig:
-        assert os.path.isfile(os.path.join(EMU, "players", m.app_face, "face.json")), mid
+        assert os.path.isfile(os.path.join(units.folder(m.app_face), "face.json")), mid
 
 
 @pytest.mark.parametrize("mid", MODELS)

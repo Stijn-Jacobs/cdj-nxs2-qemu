@@ -43,7 +43,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import club_check  # noqa: E402  (puts the emulator folder on sys.path)
 from club_check import finding  # noqa: E402
-from launcher import partial_stick, screen  # noqa: E402
+from launcher import partial_stick, screen, units  # noqa: E402
 
 EXTENSIONS = {".mp3": "mp3", ".aac": "aac", ".m4a": "mp4", ".mp4": "mp4", ".wav": "wav", ".aif": "aiff",
               ".aiff": "aiff", ".flac": "flac", ".fla": "flac"}
@@ -203,7 +203,7 @@ def read_stick(stick):
 def media(model_id):
     """players/<id>/media.json, {} for a player without one."""
     try:
-        with open(os.path.join(screen.PLAYERS, model_id, "media.json"), encoding="utf-8") as f:
+        with open(os.path.join(units.folder(model_id), "media.json"), encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
         return {}

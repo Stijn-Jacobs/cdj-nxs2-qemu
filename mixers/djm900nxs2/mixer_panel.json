@@ -54,7 +54,7 @@
       {"name": "master_cue", "at": 41, "mask": 48, "sure": "proven", "why": "copied from the state of the key or function it is named after"}
     ],
     "meters": {"about": "Fifteen segments of two bits each from bit 0 of a little-endian word, the lowest segment first. ch1, master_l and master_r are proven: TRIM 1 darkens only the first, MASTER LEVEL the last two, BALANCE at its left end only the right one. ch2 to ch4 are by order.", "segments": 15, "at": {"ch1": 12, "ch2": 16, "ch3": 20, "ch4": 24, "master_l": 28, "master_r": 32}},
-    "display": "Bytes 4 and 5 are 0 while the main starts, 1 once it runs and an error code of 0x1000 or more when its start-up failed: it then builds no lamp, meter or display byte. Byte 2 is the panel's mode, 0 for the normal screen; 0x2c to 0x37 are what players/djm900nxs2/display.py draws. The UTILITY screen (0x38 to 0x3e and other modes) and the X-PAD's scale (0x36, 0x37) are not worked out."
+    "display": "Bytes 4 and 5 are 0 while the main starts, 1 once it runs and an error code of 0x1000 or more when its start-up failed: it then builds no lamp, meter or display byte. Byte 2 is the panel's mode, 0 for the normal screen; 0x2c to 0x37 are what mixers/djm900nxs2/display.py draws. The UTILITY screen (0x38 to 0x3e and other modes) and the X-PAD's scale (0x36, 0x37) are not worked out."
   },
   "initial": [
     {"op": "literal", "at": 4, "hex": "0B04040404"},

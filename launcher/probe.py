@@ -53,7 +53,7 @@ import sys
 import threading
 import time
 
-from . import chain, drawn_screen, host, ppm, screen, snapshot, vm_snapshot, wavcheck, wire
+from . import chain, drawn_screen, host, ppm, screen, snapshot, units, vm_snapshot, wavcheck, wire
 from .qmp import Qmp
 from . import model as cdj_model
 from .layout import Layout
@@ -747,7 +747,7 @@ def actor(m, send, fn, touch=None, live=None, stick=None):
 
 def face_facts(m):
     """The player's face.json, {} when it has none."""
-    path = os.path.join(screen.PLAYERS, m.id, "face.json")
+    path = os.path.join(units.folder(m.id), "face.json")
     if not os.path.isfile(path):
         return {}
     with open(path, encoding="utf-8") as f:

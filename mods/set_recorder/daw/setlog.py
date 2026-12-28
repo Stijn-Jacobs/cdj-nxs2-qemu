@@ -9,6 +9,7 @@ import json
 import os
 import wave
 
+LOG = "set.jsonl"
 FIT_S = 0.008           # a deck position this far off a straight line starts a new piece
 LOST_S = 0.25           # a position this far from where the deck was going is an unlogged jump
 BPM_STEP = 0.05         # a tempo change smaller than this is none
@@ -17,6 +18,7 @@ SHORT_S = 0.05          # pieces shorter than this are nothing to hear
 PROJECT_BPM = 120.0     # for a set with no analysed tempo at all
 BEAT_GAINS = ("trim", "fader", "xfader_gain")
 EQ = ("eq_low", "eq_mid", "eq_high")
+EQ_KNOB_DB = (-4.26, -26.38)     # what the XDJ-RX3 logs for an EQ knob at half and at full down
 COLOR_REST = 0.02       # a SOUND COLOR FX knob this near its middle does nothing
 NOT_EXPORTED = ("color", "color_fx", "beatfx")
 
@@ -149,6 +151,34 @@ def fit(points, tolerance):
     return [points[i] for i in sorted(keep)]
 
 
+def curve(changes, tempo, end, value_of, tolerance=0.003):
+    """[(beat, value)] of a control that holds each value until the next one. Changes
+    less than a quarter of a second apart are one movement, drawn through."""
+    points = [(0.0, value_of(changes[0][1]))]
+    last_t = None
+    for t, value in changes:
+        beat = max(tempo.beat(t), points[-1][0])
+        if last_t is None or t - last_t > 0.25:
+            points.append((beat, points[-1][1]))
+        points.append((beat, value_of(value)))
+        last_t = t
+    points.append((max(tempo.beat(end), points[-1][0]), points[-1][1]))
+    return fit(points, tolerance)
+
+
+def moves(values):
+    return max(values) - min(values) > 0.001
+
+
+def cut(db, at_half, at_full):
+    """What an equalizer is set to for an EQ knob turned down to `db`, from what it needs with
+    the knob at half and at full down."""
+    half, full = EQ_KNOB_DB
+    if db >= half:
+        return at_half * db / half
+    return at_half + (at_full - at_half) * min(1.0, (db - half) / (full - half))
+
+
 def lines(points, tolerance=FIT_S):
     """(x0, y0, x1, y1) of each straight piece of (x, y) samples: cut at the corners `fit` finds,
     then each the least-squares line of its samples, so that the jitter of the stamps averages out."""
@@ -260,6 +290,28 @@ def pieces(load, tempo):
         out += [Piece(load, keylock, b0, b1, s0, s1) for b0, s0, b1, s1 in lines(points)
                 if b1 > b0 and s1 > s0]
     return out
+
+
+class Arranged:
+    """A set folder on the project's time line."""
+
+    def __init__(self, folder):
+        self.folder = os.path.abspath(folder)
+        self.set = Set(read(os.path.join(self.folder, LOG)))
+        if not self.set.loads:
+            raise ValueError("no deck plays anything in %s" % LOG)
+        self.tempo = Tempo(self.set.loads)
+        self.tempo.align(self.set.loads)
+        self.pieces = [p for load in self.set.loads for p in pieces(load, self.tempo)]
+        self.end = max(run[-1][0] for load in self.set.loads for _, run in load.runs)
+
+    def transitions(self):
+        """The set times where the number of decks playing changes."""
+        heard = {}
+        for piece in self.pieces:
+            lo, hi = heard.get(piece.load, (piece.beat0, piece.beat1))
+            heard[piece.load] = (min(lo, piece.beat0), max(hi, piece.beat1))
+        return [self.tempo.time(round(edge / 4) * 4) for span in heard.values() for edge in span]
 
 
 def wav_seconds(path):

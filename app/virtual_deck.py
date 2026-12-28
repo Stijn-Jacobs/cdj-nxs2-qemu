@@ -338,7 +338,8 @@ class App:
         if not rec:
             return []
         minutes, seconds = divmod(rec[0], 60)
-        by = "with the player's own recording" if rec[1] == "player" else "by the emulator, no stick in USB 2"
+        by = {"player": "with the player's own recording", "link": "what the decks play",
+              "emulator": "by the emulator, no stick in USB 2"}[rec[1]]
         return [("● REC", "%d:%02d  ·  %s" % (minutes, seconds, by), False)]
 
     def _present(self, status_due=False):

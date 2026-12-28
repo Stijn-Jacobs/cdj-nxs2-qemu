@@ -11,7 +11,7 @@ master frames. This writes them down in the folder:
                "event": ..., "value": ...}
   tracks/      the audio files of the tracks that were loaded, off the stick
 
-What to ask a player and what its numbers mean is in players/<id>/record.json:
+What to ask a player and what its numbers mean is in mods/set_recorder/<id>/record.json:
 
   position_rate  the positions' samples a second
   objects        the engine objects the getters belong to: {name: the symbol
@@ -50,8 +50,9 @@ from .chain import say
 
 MARK = object()     # in the queue of what came from the player: a TRACK MARK
 EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLAYERS = os.path.join(EMU, "players")
-CONVERTER = os.path.join(EMU, "daw", "set2flp.py")
+MOD = os.path.join(EMU, "mods", "set_recorder")
+SWITCH = "CDJ_SET_RECORDER"         # the mod's knob
+CONVERTER = os.path.join(MOD, "daw", "set2flp.py")
 HEAD = struct.Struct("<BBHI")       # record.c's RecordHead
 NO_LENGTH = 24 * 3600 * 1000        # ms; a player without a track gives a length beyond this
 # A position that is off by more samples than this between two blocks was moved, not played.
@@ -65,7 +66,7 @@ SORT_S = 0.5
 
 
 def load(model_id):
-    with open(os.path.join(PLAYERS, model_id, "record.json"), encoding="utf-8") as f:
+    with open(os.path.join(MOD, model_id, "record.json"), encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -124,20 +125,46 @@ class Deck:
         self.told = 0                   # the frame of the last pos line
 
 
+class Lines:
+    """The lines of set.jsonl on their way to the file, which gets them in the order
+    of their times. A value may be a future."""
+
+    def __init__(self, write):
+        self.write, self.waiting, self.count = write, [], 0
+
+    def add(self, at, line, before=False):
+        """`before` puts it before the other lines of its time."""
+        self.count += 1
+        self.waiting.append(((at, not before, self.count), line))
+
+    def write_until(self, at):
+        """Writes the lines up to `at`, every one with None."""
+        self.waiting.sort(key=lambda waiting: waiting[0])
+        while self.waiting and (at is None or self.waiting[0][0][0] <= at):
+            line = self.waiting[0][1]
+            if hasattr(line["value"], "result"):
+                # A track still being read off the stick holds up what follows it.
+                if at is not None and not line["value"].done():
+                    return
+                line["value"] = line["value"].result()
+            self.write(json.dumps(line, ensure_ascii=False))
+            del self.waiting[0]
+
+
 class SetLog:
     """Turns the values into the lines of set.jsonl. `write` takes a line;
     `track` gives a load line's value for the player's path of a file, off
     this thread."""
 
     def __init__(self, spec, player, write, track):
-        self.spec, self.write, self.track = spec, write, track
+        self.spec, self.track = spec, track
         self.asked = Asked(spec)
         self.rate = 44100
         self.tables, self.values, self.told = {}, {}, {}
         self.decks = {int(d): Deck() for d in spec["decks"]}
         self.files = {d: "" for d in self.decks}
         self.touched, self.frame = set(), 0
-        self.lines, self.count = [], 0
+        self.lines = Lines(write)
         self.reader = ThreadPoolExecutor(1)
         self.player, self.effect = player, None
 
@@ -169,32 +196,19 @@ class SetLog:
             if deck.playing and frame - deck.at > STILL_S * self.rate:
                 self._line(deck.at, n, "stop", self._seconds(deck.sample))
                 deck.playing = False
-        self._write_until(frame - SORT_S * self.rate)
+        self.lines.write_until(frame - SORT_S * self.rate)
 
     def close(self):
         self._settle()
         for n, deck in self.decks.items():
             if deck.playing:
                 self._line(self.frame, n, "stop", self._seconds(deck.sample))
-        self._write_until(None)
+        self.lines.write_until(None)
         self.reader.shutdown()
 
     def _line(self, frame, deck, event, value, **more):
-        self.count += 1
-        self.lines.append((frame, self.count, dict({"t": round(frame / self.rate, 6), "deck": deck, "event": event,
-                                                    "value": value}, **more)))
-
-    def _write_until(self, frame):
-        self.lines.sort(key=lambda line: line[:2])
-        while self.lines and (frame is None or self.lines[0][0] <= frame):
-            line = self.lines[0][2]
-            if hasattr(line["value"], "result"):
-                # A track still being read off the stick holds up what follows it.
-                if frame is not None and not line["value"].done():
-                    return
-                line["value"] = line["value"].result()
-            self.write(json.dumps(line, ensure_ascii=False))
-            del self.lines[0]
+        self.lines.add(frame, dict({"t": round(frame / self.rate, 6), "deck": deck, "event": event, "value": value},
+                                   **more))
 
     def _seconds(self, sample):
         return round(sample / self.spec["position_rate"], 6)
@@ -209,7 +223,7 @@ class SetLog:
 
     def _loop_began(self, n, loop):
         """The jump that closed the loop came just before the player said it loops."""
-        for frame, _count, line in self.lines:
+        for (frame, _before, _count), line in self.lines.waiting:
             if (line["deck"] == n and line["event"] == "jump" and line["value"]["why"] == "?"
                     and loop["in"] <= line["value"]["to"] < loop["out"] and self.frame - frame < 0.1 * self.rate):
                 line["value"]["why"] = "loop"
@@ -427,10 +441,27 @@ class Tracks:
                     say("the recording has no copy of %s: %s" % (path, e))
         return value
 
-    def _look(self, path, name, value):
+    def by_id(self, number, seconds):
+        """The load line's value for the track with that rekordbox id on the first stick."""
+        value = {"file": "track %d" % number, "duration": seconds}
+        path = self.sticks[0][1]
+        try:
+            track = next((t for t in self._stick(path).tracks if t["id"] == number), None)
+            if track:
+                self._look(path, track["audio"], value)
+            else:
+                say("the recording has no copy of track %d: it is not on the stick" % number)
+        except (OSError, ValueError) as e:
+            say("the recording has no copy of track %d: %s" % (number, e))
+        return value
+
+    def _stick(self, path):
         if path not in self.open:
             self.open[path] = stick_tracks.Stick(path)
-        stick = self.open[path]
+        return self.open[path]
+
+    def _look(self, path, name, value):
+        stick = self._stick(path)
         track = stick.track(name)
         if track:
             grid = stick.grid(track)

@@ -186,12 +186,12 @@ def test_the_display_idle_loop_is_found_by_its_code_wherever_it_is(tmp_path, loo
         image[0x200 + at:0x208 + at] = GUI_IDLE_LOOP
     path = tmp_path / "gui_unpacked.bin"
     path.write_bytes(image)
-    assert sites._gui_idle(str(path), 0, 0, "cdj2000nxs2") == pc
+    assert sites._gui_idle(str(path), 0, 0, EMU, "cdj2000nxs2") == pc
 
 
 @pytest.mark.skipif(not os.path.exists(REAL_GUI), reason="extract/gui_unpacked.bin not present")
 def test_the_real_display_image_holds_one_idle_loop():
-    assert sites._gui_idle(REAL_GUI, 0, 0, "cdj2000nxs2") == 0x0E51058A
+    assert sites._gui_idle(REAL_GUI, 0, 0, EMU, "cdj2000nxs2") == 0x0E51058A
 
 
 def test_modules_compiled_while_playing_are_kept_per_generator_version(monkeypatch):

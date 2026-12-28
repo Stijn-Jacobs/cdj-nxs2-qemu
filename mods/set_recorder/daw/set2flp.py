@@ -15,10 +15,10 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import flp  # noqa: E402
+import lengths  # noqa: E402
 import mp3  # noqa: E402
 import setlog  # noqa: E402
 
-LOG = "set.jsonl"
 COLORS = {1: 0xE08F5A, 2: 0xF0A040, 3: 0x70C060, 4: 0xC080C0, 0: 0x909090}     # 0xBBGGRR
 TEMPO_COLOR = 0x3060C0
 # Each deck's chain of inserts into the master: trim and EQ, fader, crossfader, then one bus
@@ -29,26 +29,10 @@ NAMES = {"trim": "trim", "fader": "fader", "xfader_gain": "crossfader", "eq_low"
 # A deck's EQ knob is one band of the same kind on each of two inserts (trim + EQ, fader), both on
 # one lane, so the lane stays one thing to draw. (frequency, width) of each as FL stores them, low,
 # mid, high, fitted to the XDJ-RX3's EQ: white noise through FL gave the filters, a recording with
-# one band held gave the player's cut at half and at full down (what it logs as EQ_KNOB_DB).
+# one band held gave the player's cut at half and at full down (setlog.EQ_KNOB_DB).
 EQ_BANDS = (((6543, 40000), (12189, 35939)), ((28198, 21896), (28349, 5822)), ((52646, 26650), (38949, 22723)))
-EQ_KNOB_DB = (-4.26, -26.38)
 EQ_LANE_DB = ((-4.54, -10.84), (-2.82, -12.59), (-4.36, -12.26))      # what each of the two is set to there
 DRIFT_S = 0.004         # a clip shares a channel if it ends this close to where its own speed would
-
-
-def curve(changes, tempo, end, value_of):
-    """[(beat, 0..1)] of a control that holds each value until the next one. Changes
-    less than a quarter of a second apart are one movement, drawn through."""
-    points = [(0.0, value_of(changes[0][1]))]
-    last_t = None
-    for t, value in changes:
-        beat = max(tempo.beat(t), points[-1][0])
-        if last_t is None or t - last_t > 0.25:
-            points.append((beat, points[-1][1]))
-        points.append((beat, value_of(value)))
-        last_t = t
-    points.append((max(tempo.beat(end), points[-1][0]), points[-1][1]))
-    return setlog.fit(points, 0.003)
 
 
 def eq_lane(band, db):
@@ -56,27 +40,13 @@ def eq_lane(band, db):
     two, so each takes half; the player's own shape there is not measured."""
     if db >= 0:
         return db / 2
-    (half, full), (at_half, at_full) = EQ_KNOB_DB, EQ_LANE_DB[band]
-    if db >= half:
-        return at_half * db / half
-    return at_half + (at_full - at_half) * min(1.0, (db - half) / (full - half))
+    return setlog.cut(db, *EQ_LANE_DB[band])
 
 
-def moves(values):
-    return max(values) - min(values) > 0.001
-
-
-class Export:
+class Export(setlog.Arranged):
     def __init__(self, folder, out, full_paths):
-        self.folder, self.full_paths = os.path.abspath(folder), full_paths
-        self.out = os.path.abspath(out)
-        self.set = setlog.Set(setlog.read(os.path.join(self.folder, LOG)))
-        if not self.set.loads:
-            raise ValueError("no deck plays anything in %s" % LOG)
-        self.tempo = setlog.Tempo(self.set.loads)
-        self.tempo.align(self.set.loads)
-        self.pieces = [p for load in self.set.loads for p in setlog.pieces(load, self.tempo)]
-        self.end = max(run[-1][0] for load in self.set.loads for _, run in load.runs)
+        super().__init__(folder)
+        self.full_paths, self.out = full_paths, os.path.abspath(out)
         self.end_tick = self.tick(self.tempo.beat(self.end))
         self.project = flp.Project(os.path.basename(self.folder), self.tempo.steps[0][1])
         self.notes = []
@@ -135,10 +105,10 @@ class Export:
         if not changes:
             return None
         values = [value_of(v) for _, v in changes]
-        if moves(values):
+        if setlog.moves(values):
             name = ("Deck %d %s" % (deck, NAMES[event])) if deck else NAMES[event]
             track = self.project.track(name, COLORS[deck], grouped=grouped)
-            self.project.automation(name, [target(i) for i in inserts], curve(changes, self.tempo, self.end, value_of),
+            self.project.automation(name, [target(i) for i in inserts], setlog.curve(changes, self.tempo, self.end, value_of),
                                     COLORS[deck], track, self.end_tick)
         return values[0]
 
@@ -166,7 +136,7 @@ class Export:
             for insert, (hz, width) in zip((first, fader), EQ_BANDS[band]):
                 insert.eq[band] = round((value - 0.5) * 3600)
                 insert.eq_freq[band], insert.eq_q[band] = hz, width
-            if any(v < EQ_KNOB_DB[1] - 0.1 for _, v in self.set.controls[(deck, event)]):
+            if any(v < setlog.EQ_KNOB_DB[1] - 0.1 for _, v in self.set.controls[(deck, event)]):
                 self.notes.append("deck %d %s is cut deeper than the project goes" % (deck, NAMES[event]))
 
     def add_track(self, load, deck):
@@ -189,9 +159,8 @@ class Export:
         """The length of a loaded track's file as FL will read it, and how far FL's time
         in it is ahead of the player's."""
         full = os.path.join(self.folder, load.file)
-        if full.lower().endswith(".mp3") and os.path.isfile(full):
-            return mp3.seconds(full) or load.duration, mp3.lead(full)
-        return load.duration, 0.0
+        lead = mp3.lead(full) if full.lower().endswith(".mp3") and os.path.isfile(full) else 0.0
+        return lengths.seconds(full) or load.duration, lead
 
     def add_clip(self, channel, track, beat0, beat1, at, per_beat):
         """A clip from beat0 to beat1 whose file is at `at` seconds on beat0. Clips start on
@@ -209,14 +178,6 @@ class Export:
         value = self.add_control((BUS_INSERT,), 0, "master", lambda g: flp.volume_of(g * offset),
                                  flp.volume_target, grouped=False)
         bus.volume = round(value * flp.VOLUME_MAX)
-
-    def transitions(self):
-        """The set times where the number of decks playing changes."""
-        heard = {}
-        for piece in self.pieces:
-            lo, hi = heard.get(piece.load, (piece.beat0, piece.beat1))
-            heard[piece.load] = (min(lo, piece.beat0), max(hi, piece.beat1))
-        return [self.tempo.time(round(edge / 4) * 4) for span in heard.values() for edge in span]
 
     def add_exact(self):
         """The recorded sound as it was, muted: the master cut at the transitions, on bar lines.
@@ -252,7 +213,7 @@ class Export:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("folder", help="the set folder, with " + LOG)
+    parser.add_argument("folder", help="the set folder, with " + setlog.LOG)
     parser.add_argument("out", nargs="?", help="the project to write (default: <folder>/<folder name>.flp)")
     parser.add_argument("--full-paths", action="store_true", help="name the sound files by their full path")
     args = parser.parse_args(argv)

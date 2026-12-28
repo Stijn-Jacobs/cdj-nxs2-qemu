@@ -231,7 +231,7 @@ def test_a_folder_with_a_recording_is_not_written_over(tmp_path):
     assert record.folder_problem(str(tmp_path / "no" / "new"))
 
 
-@pytest.mark.parametrize("mid", [m for m in model.list_models() if model.load(m).supports("record")])
+@pytest.mark.parametrize("mid", [m for m in model.list_models() if record.button(m)])
 def test_a_player_that_can_be_recorded_says_what_to_ask_it(mid):
     spec = record.load(mid)
     asked = record.Asked(spec)

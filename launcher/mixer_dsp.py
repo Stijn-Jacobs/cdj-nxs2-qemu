@@ -91,7 +91,7 @@ def wiring(row, player):
         links.append((kind, pin))
     named = endpoints(layout(player))
     if named - set(ENDPOINTS):
-        raise ChipError("%s: players/%s/mixer_panel.json names endpoints with no pin kind here: %s"
+        raise ChipError("%s: %s's mixer_panel.json names endpoints with no pin kind here: %s"
                         % (where, player, ", ".join(sorted(named - set(ENDPOINTS)))))
     wanted = {name: ENDPOINTS[name] for name in ENDPOINTS if name in named}
     if any(LINKS[kind].ready for kind, _pin in links):
@@ -112,7 +112,7 @@ def wiring(row, player):
         raise ChipError("%s: dsphigh=%s is not a list of bank.bit pins" % (where, mark(row, "dsphigh")))
     for pin in inputs(layout(player)):
         if not any(pin_ok(row.chip, kind, pin) for kind in row.chip.pins):
-            raise ChipError("%s: players/%s/mixer_panel.json has an input on %s, which is not a pin of the %s"
+            raise ChipError("%s: %s's mixer_panel.json has an input on %s, which is not a pin of the %s"
                             % (where, player, pin, row.chip.name))
     return links, pins
 
@@ -222,7 +222,7 @@ def board_dsps(m, folder, logs, env):
     """For a player whose own board boots its DSPs (MODEL_DSPS): the board's
     QEMU options, a socket on each DSP's boot wire and host port, and
     a c6747run for each as (name, argv), on the ports after the player's link
-    base; and with a players/<id>/mixer_panel.json the links of its panel and
+    base; and with a mixer_panel.json the links of its panel and
     the mixer_panel.py on them, which takes the controls from
     CDJ_MIXER_CONTROLS, the port of who sends them, or leaves them as the
     layout sets them. With CDJ_MIXER_APP=<tag>:<port>, where the virtual deck
@@ -280,7 +280,7 @@ def board_dsps(m, folder, logs, env):
 
 def chain(row, image_path, env, player, horizon="", poll_sigs=()):
     """For the MCU of that row, on image_path, in that player (whose
-    players/<id>/mixer_panel.json lays out its panel): (the player's QEMU options, the
+    mixer_panel.json lays out its panel): (the player's QEMU options, the
     MCU's QEMU options, the other programs as (name, argv)), or None without
     a runner. The runner keeps time by `horizon` (c6747run's -horizon: off,
     shadow or on; the model's MODEL_MIXER_DSP_HORIZON) unless

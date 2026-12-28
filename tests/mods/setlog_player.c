@@ -1,0 +1,215 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * mods/set_recorder/xdjrx3/preload.c in a small player, for
+ * tests/mods/test_set_recorder_rx3.py:
+ *
+ *   setlog_player <folder> <blocks> <track mark at block> [cut]
+ *
+ * records that many blocks of 64 frames into <folder>, as the XDJ-RX3 does: into
+ * RECTMP.WAV, renamed to REC001.WAV, and REC002.WAV from the track mark on. With
+ * "cut" the power goes before the last file has its name. Without it the number
+ * of names whose WAV was synced after them is printed. The program the
+ * library looks at is the file "program" in the current folder. Built without
+ * PIE, so that every address fits the 32 bits it has on the player.
+ */
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+static uintptr_t player_at(uint32_t address);
+#define PROGRAM "program"
+#define PROGRAM_SIZE 9
+#define PROGRAM_CRC 0xcbf43926u         /* of "123456789" */
+#define AT(address) player_at(address)
+#define dlsym(handle, name) next(handle, name)
+static void *next(void *handle, const char *name);
+/* The sync of the whole stick, the player's WAV with it. */
+#define syscall(number, fd) stick_synced(number, fd)
+static long stick_synced(long number, int fd);
+#include "../../mods/set_recorder/xdjrx3/preload.c"
+
+static int block, blocks_all, mark;
+static int renamed, synced;
+static uint8_t recorder_of[0x100], mixer_of[0x100], compressor_of[0x20], dj_of[4];
+static uint32_t dj_at, mixer_at;
+static uint16_t table_of[4096];
+
+#undef syscall
+static long stick_synced(long number, int fd)
+{
+    synced += __atomic_exchange_n(&renamed, 0, __ATOMIC_ACQ_REL);
+    return number == __NR_syncfs && fd >= 0 ? 0 : -1;
+}
+
+static uint32_t low(const void *p)
+{
+    return (uint32_t)(uintptr_t)p;
+}
+
+static uint32_t bits(float f)
+{
+    uint32_t v;
+
+    memcpy(&v, &f, sizeof(v));
+    return v;
+}
+
+/* Deck 1 stands until block 1000, plays, is moved back at 3000 and stands again from 4000. Deck 2 stands. */
+static int32_t position(uintptr_t of, uint32_t deck)
+{
+    int b = block < 4000 ? block : 4000;
+
+    return deck ? 5000 : b <= 1000 ? 441 : 441 + 64 * (b - 1000) - (b >= 3000 ? 88200 : 0);
+}
+
+static uint32_t file_of(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return deck ? 0 : low("/media/usb2/sdb1/Contents/a.wav");
+}
+
+static uint32_t loaded(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return deck ? 0xff00 : 0xff01;
+}
+
+static uint32_t length(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return 60000;
+}
+
+static uint32_t fader(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return bits(deck == 0 && block >= 2000 ? 0.5f : 1.0f);
+}
+
+static uint32_t level(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return bits(0.25f);
+}
+
+static uint32_t nothing(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return 0;
+}
+
+static void times(uint32_t *room, uintptr_t of, uint32_t deck, uint32_t which)
+{
+    room[0x318 / 4] = which ? 1000 * which : (uint32_t)-1;
+    room[0x324 / 4] = (uint32_t)-1;
+}
+
+static uintptr_t player_at(uint32_t address)
+{
+    switch (address) {
+    case DJ:
+    case PLAY:
+        return (uintptr_t)&dj_at;
+    case MIXER:
+        return (uintptr_t)&mixer_at;
+    case GET_POSITION:
+        return (uintptr_t)position;
+    case 0x45504:
+        return (uintptr_t)file_of;
+    case 0x4518c:
+        return (uintptr_t)loaded;
+    case 0x45454:
+        return (uintptr_t)length;
+    case 0x4c744:
+        return (uintptr_t)fader;
+    case 0x89ab8:
+        return (uintptr_t)level;
+    case 0x48444:
+    case 0x48678:
+        return (uintptr_t)times;
+    }
+    return address >= 0x400000 ? (uintptr_t)table_of : (uintptr_t)nothing;
+}
+
+static long card_writei(void *pcm, const void *buffer, unsigned long size)
+{
+    usleep(50);
+    return size;
+}
+
+#undef dlsym
+/* The library asks the loader for the next snd_pcm_writei. */
+static void *next(void *handle, const char *name)
+{
+    return !strcmp(name, "snd_pcm_writei") ? (void *)card_writei : dlsym(handle, name);
+}
+
+static FILE *wav_open(const char *path)
+{
+    static const uint32_t head[] = { 0x46464952, 36, 0x45564157, 0x20746d66, 16, 0x20001, 44100, 176400, 0x100004,
+                                     0x61746164, 0 };
+    FILE *f = fopen(path, "w+");
+
+    fwrite(head, 1, sizeof(head), f);
+    return f;
+}
+
+static void wav_close(FILE *f)
+{
+    uint32_t size = ftell(f) - 44, riff = size + 36;
+
+    fseek(f, 4, SEEK_SET);
+    fwrite(&riff, 4, 1, f);
+    fseek(f, 40, SEEK_SET);
+    fwrite(&size, 4, 1, f);
+    fclose(f);
+}
+
+int main(int argc, char **argv)
+{
+    char temporary[300], name[300];
+    uint32_t frame = 0;
+    FILE *f;
+
+    blocks_all = atoi(argv[2]);
+    mark = atoi(argv[3]);
+    dj_at = low(dj_of);
+    mixer_at = low(mixer_of);
+    *(uint32_t *)(mixer_of + MIXER_WRITER) = low(recorder_of);
+    *(uint32_t *)(mixer_of + MIXER_BEATFX) = low(dj_of);
+    *(uint32_t *)(recorder_of + WRITER_COMPRESSOR) = low(compressor_of);
+    snprintf(temporary, sizeof(temporary), "%s/RECTMP.WAV", argv[1]);
+    snprintf(name, sizeof(name), "%s/REC001.WAV", argv[1]);
+    f = wav_open(temporary);
+    snd_pcm_writei(NULL, NULL, 64);     /* not yet in the recording */
+    recorder_of[WRITER_RUNS] = 1;
+    for (block = 1; block <= blocks_all; block++) {
+        for (int i = 0; i < 64; i++, frame++) {
+            fwrite(&frame, 4, 1, f);
+        }
+        *(uint32_t *)(compressor_of + COMPRESSOR_AT) = frame % WRAP;
+        snd_pcm_writei(NULL, NULL, 64);
+        snd_pcm_writei(NULL, NULL, 64); /* the player's other output */
+        if (block == mark) {
+            wav_close(f);
+            rename(temporary, name);
+            __atomic_store_n(&renamed, 1, __ATOMIC_RELEASE);
+            snprintf(name, sizeof(name), "%s/REC002.WAV", argv[1]);
+            f = wav_open(temporary);
+        }
+    }
+    usleep(100000);
+    if (argc > 4) {
+        usleep(1200000);
+        wav_close(f);
+        _exit(0);
+    }
+    recorder_of[WRITER_RUNS] = 0;
+    wav_close(f);
+    __atomic_store_n(&renamed, 1, __ATOMIC_RELEASE);
+    rename(temporary, name);
+    for (int i = 0; i < 100 && __atomic_load_n(&running, __ATOMIC_ACQUIRE); i++) {
+        usleep(20000);
+    }
+    printf("%d\n", synced);
+    return 0;
+}

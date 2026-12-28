@@ -98,7 +98,8 @@ picture also needs a [key file](docs/firmware-keys.md) from your own unit.
 | **Mixers** | | | |
 | DJM-900NXS2 | <img src="docs/img/mark-experimental.svg" width="12" height="12" alt=""> Experimental | 2.08 | |
 
-The DJM-900NXS2 makes no sound yet.
+The DJM-900NXS2 makes no sound yet. The other DJM mixers are drawings or first starts:
+[what each one does](models/README.md#mixers).
 
 </details>
 

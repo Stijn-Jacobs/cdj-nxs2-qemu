@@ -89,9 +89,9 @@ def test_the_player_menu_groups_by_kind_and_takes_a_number(tmp_path, monkeypatch
     s.choose_model()
     assert s.model.id == order[2]
     out = capsys.readouterr().out
-    assert [h for h, _ in groups] == ["Players", "All-in-ones"]
+    assert [h for h, _ in groups] == ["Players", "All-in-ones", "Samplers"]
     assert order[0] == model.DEFAULT
-    assert out.index("Players") < out.index("xdj1000mk2") < out.index("All-in-ones") < out.index("xdjrx3")
+    assert out.index("Players") < out.index("xdj1000mk2") < out.index("All-in-ones") < out.index("xdjrx3") < out.index("Samplers") < out.index("tsp16")
 
 
 def test_model_option_skips_the_question(tmp_path, monkeypatch, capsys):
@@ -539,7 +539,7 @@ def _start_web(tmp_path, monkeypatch, argv):
     monkeypatch.setattr(start, "_app_python", lambda lay, c, web=False: ["py"])
     monkeypatch.setattr(start.host, "pick_tcp_port", lambda want: want)
     got = []
-    monkeypatch.setattr(start, "run", lambda lay, env, launch, bridge, app_cmd, web_cmd=():
+    monkeypatch.setattr(start, "run", lambda lay, env, launch, bridge, app_cmd, web_cmd=(), recorder=None:
                         got.append((env, app_cmd, web_cmd)) or 0)
     code = start.main(argv)
     return code, got[0] if got else None

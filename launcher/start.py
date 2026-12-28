@@ -28,7 +28,8 @@ bridge. Ctrl-C stops everything.
          ./start.sh --record <folder>
                                  record the set you play into a new folder: the
                                  sound, and what the decks and the mixer did
-                                 (the XDJ-RX3 so far; see "Recording a set" in
+                                 (the XDJ-RX3; the CDJ-2000NXS2 what the decks
+                                 did; see "Recording a set" in
                                  docs/using-the-deck.md)
          ./start.sh --booth     start the mixer and the players of the booth
                                  ./setup.sh --booth made, with the sound
@@ -55,7 +56,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import booth_run, chain, conf, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, record, setup, sites, vm
+from . import booth_run, chain, conf, deck, dsp_build, dsp_module, firmware, host, link_record, mixer_dsp, model, mods, record, setup, sites, units, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout, commands
@@ -238,9 +239,10 @@ def _rebuild_if_stale(lay, player, env, dry):
 
 def _net_backend_ok(qemu):
     """True when this QEMU has the 'user' (slirp) netdev that --net needs. A vm
-    QEMU built without libslirp lists no 'user' backend."""
+    QEMU built without libslirp lists no 'user' backend. The Arm QEMUs have no
+    default machine and without one print no list."""
     try:
-        out = subprocess.run([qemu, "-netdev", "help"], capture_output=True, text=True)
+        out = subprocess.run([qemu, "-M", "none", "-netdev", "help"], capture_output=True, text=True)
     except OSError:
         return False
     return "user" in (out.stdout + out.stderr).split()
@@ -533,6 +535,8 @@ def main(argv):
         service = nonempty(os.environ, "SERVICE", "0") == "1" or c["CDJ_SERVICE"] == "1"
     env = dict(os.environ)
     env["SERVICE"] = "1" if service else "0"
+    records = (player.supports("record") and link_record.wanted(c, env, flags["record"]) and not service
+               and link_record.switch_on(c, env))
     # mods.apply applies every mod's own cdj.conf choice (high_fps,
     # live_clock, ...) unless the caller's own environment already set that
     # knob. SERVICE MODE is not a mod (see above): it has no folder in mods/.
@@ -637,7 +641,8 @@ def main(argv):
         return 0
     if web_cmd:
         say("deck in the browser: %s" % web_url)
-    return run(lay, env, launch, bridge, app_cmd, web_cmd)
+    recorder = link_record.recorder(lay, player.title, c, env, flags["record"]) if records else None
+    return run(lay, env, launch, bridge, app_cmd, web_cmd, recorder)
 
 
 # How start leaves out a feature the player does not support: the cdj.conf
@@ -741,7 +746,7 @@ def _start_deck(lay, player, c, dry, app=False):
         if player.dsps:
             # A mixer: its controls go to its panel stand-in (launcher/mixer_relay.py).
             port = host.pick_tcp_port(MIXER_APP_PORT)
-            with open(os.path.join(lay.emu, "players", player.app_face, "face.json"), encoding="utf-8") as f:
+            with open(os.path.join(units.folder(player.app_face, lay.emu), "face.json"), encoding="utf-8") as f:
                 env["CDJ_MIXER_APP"] = "%s1:%d" % (json.load(f)["tag"], port)
             app_cmd += ["--relay", "127.0.0.1:%d" % port]
             return deck.start(player, env, dry, app_cmd, decks)
@@ -777,7 +782,7 @@ def _shown(argv):
     return " ".join(argv)
 
 
-def run(lay, env, launch, bridge, app_cmd, web_cmd=()):
+def run(lay, env, launch, bridge, app_cmd, web_cmd=(), recorder=None):
     os.makedirs(lay.logs, exist_ok=True)
     # A booth names the file it stops this player by.
     env["LAUNCHER_STOP_FILE"] = chain.stop_file() or "%s/cdj-stop-%d" % (lay.tmp, os.getpid())
@@ -788,6 +793,8 @@ def run(lay, env, launch, bridge, app_cmd, web_cmd=()):
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, lambda *_: chain.hangup(stop))
     helpers = []
+    if recorder:
+        recorder.start()
     try:
         if bridge:
             # The bridge reconnects on its own, so it can start before the relay is up.
@@ -820,4 +827,6 @@ def run(lay, env, launch, bridge, app_cmd, web_cmd=()):
     finally:
         for p in helpers:
             p.terminate()
+        if recorder:
+            recorder.close()
         chain.remove(env["LAUNCHER_STOP_FILE"])

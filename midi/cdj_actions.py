@@ -39,6 +39,11 @@ import os
 import re
 import sys
 
+EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if EMU not in sys.path:
+    sys.path.append(EMU)
+from launcher import units  # noqa: E402
+
 CONFIRMED = "confirmed"
 PARTIAL = "partial"
 GUESS = "guess"
@@ -537,20 +542,16 @@ def share_of(action, datagram, stops=0):
 
 
 def player_face(model):
-    """The player's face, players/<model>/face.json."""
-    emu = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    with open(os.path.join(emu, "players", model, "face.json"), encoding="utf-8") as f:
+    """The player's face, its face.json."""
+    with open(os.path.join(units.folder(model), "face.json"), encoding="utf-8") as f:
         return json.load(f)
 
 
 def _module(model):
-    """players/<model>/actions.py, or None for a model without one."""
-    emu = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if not model or not os.path.isfile(os.path.join(emu, "players", model, "actions.py")):
+    """The model's own actions.py, or None for a model without one."""
+    if not model or not os.path.isfile(os.path.join(units.folder(model), "actions.py")):
         return None
-    if emu not in sys.path:
-        sys.path.append(emu)
-    return importlib.import_module(f"players.{model}.actions")
+    return importlib.import_module(units.package(model) + ".actions")
 
 
 def player_actions(model):

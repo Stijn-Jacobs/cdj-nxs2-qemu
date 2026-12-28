@@ -804,8 +804,8 @@ def start(m, env, dry, bridge=None, app=(), net=False, record_to=""):
     controls, panels = deck_controls(m, mcus, env)
     argv += links + controls
     mcus += panels
-    # The player's record key works where something presses keys on the panel port.
-    button = not record_to and (bridge or app) and record.button(m.id)
+    # With the set_recorder mod the player's record key works where something presses keys on the panel port.
+    button = env.get(record.SWITCH) == "1" and not record_to and (bridge or app) and record.button(m.id)
     if record_to or button:
         # Last, so that every other device keeps its place without it.
         record_port = pick_tcp_port(host.port_base(env) + host.RECORD_OFFSET)

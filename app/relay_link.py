@@ -160,7 +160,7 @@ class RelayLink:
         self.sock = None
         self.lock = threading.Lock()
         self.states = {}
-        self.recording = None       # (seconds, "player" or "emulator", (lamp byte, mask)) of a set being recorded
+        self.recording = None       # (seconds, "player", "emulator" or "link", (lamp byte, mask)) of a set being recorded
         self.moved = collections.deque(maxlen=256)   # (tag, datagram) of levels another client set
         self.status = f"panel: waiting for the relay on {host}:{port}"
         self.closed = False
@@ -227,6 +227,8 @@ class RelayLink:
     def _feed(self, line):
         tag, _, rest = line.partition(" ")
         word, _, payload = rest.partition(" ")
+        if payload.startswith("rec "):      # through the relay's state port
+            word, _, payload = payload.partition(" ")
         if word == "rec":
             fields = payload.split()
             self.recording = None if fields == ["off"] else (

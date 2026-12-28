@@ -23,6 +23,8 @@ FAMILIES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "families")
 MODS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mods")
 STANDIN_SO = "/usr/lib/cdj/standin.so"
 STANDIN_TABLE = "/etc/cdj-standin.tbl"
+# The mods' own libraries, <knob>.so.
+MOD_LIBRARIES = "/usr/lib/cdj/mods"
 # The player's keyboard, as linux/standin/kinds/framelink.c plays it.
 KEY_TABLE = "/etc/cdj-keys.tbl"
 # The boot logo setup took out of the vendor kernel, and the frame of the
@@ -79,6 +81,20 @@ def mod_table(model_id):
     off needs no new guest image."""
     paths = sorted(glob.glob(os.path.join(MODS, "*", model_id, "standins.tbl")))
     return "".join(" ".join(words) + "\n" for path in paths for words in _words(path))
+
+
+def mod_libraries(model_id, built):
+    """[(knob, library)] of the mods with a library of their own for this player
+    (mods/<mod>/<player>/preload.c), which the start script puts in front of the
+    player's program while the knob is on; `built` is where the stand-in is."""
+    found = []
+    for path in sorted(glob.glob(os.path.join(MODS, "*", model_id, "preload.c"))):
+        library = os.path.join(built, "mods", "%s-%s.so" % (os.path.basename(os.path.dirname(os.path.dirname(path))), model_id))
+        if not os.path.isfile(library):
+            continue        # a stand-in from before the mod
+        conf = os.path.join(os.path.dirname(os.path.dirname(path)), "mod.conf")
+        found += [(words[0][len("MOD_ENV="):], library) for words in _words(conf) if words[0].startswith("MOD_ENV=")]
+    return found
 
 
 def boot_logo_frame(ppm, screen):
@@ -197,6 +213,12 @@ def overlay(m, standin_so, logo=None, player=None, cabinet=None):
     w.file(BOOT_LOGO, boot_logo_frame(logo, m.screen) if logo else title_frame(m.title, m.screen), 0o644)
     with open(standin_so, "rb") as f:
         w.file(STANDIN_SO, f.read(), 0o755)
+    libraries = mod_libraries(m.id, os.path.dirname(standin_so))
+    if libraries:
+        w.dir(MOD_LIBRARIES, 0o755)
+    for knob, path in libraries:
+        with open(path, "rb") as f:
+            w.file(posixpath.join(MOD_LIBRARIES, knob + ".so"), f.read(), 0o755)
     if cabinet:
         for top, _, names in sorted(os.walk(cabinet)):
             rel = os.path.relpath(top, cabinet)

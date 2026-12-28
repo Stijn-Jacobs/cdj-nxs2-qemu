@@ -18,7 +18,7 @@ import os
 import struct
 import sys
 
-from . import firmware, model
+from . import firmware, model, units
 
 # What is lost when the site (or one of the sites, for a poke that needs two)
 # is missing.
@@ -123,12 +123,12 @@ def _player(emu, m):
     platform); None for a player with neither."""
     folder = os.path.join(emu, "modtools")
     for name in (m.id, m.main_machine):
-        if os.path.isfile(os.path.join(emu, "players", name, "firmware.py")):
+        if os.path.isfile(os.path.join(units.folder(name, emu), "firmware.py")):
             if folder not in sys.path:
                 sys.path.insert(0, folder)
             if emu not in sys.path:
                 sys.path.append(emu)
-            return importlib.import_module("players.%s.firmware" % name)
+            return importlib.import_module(units.package(name, emu) + ".firmware")
     return None
 
 
@@ -145,7 +145,7 @@ def _found(path, mtime_ns, size, emu, player_name):
         sys.path.append(emu)
     import dspfind
     import sigfind
-    player = importlib.import_module("players.%s.firmware" % player_name)
+    player = importlib.import_module(units.package(player_name, emu) + ".firmware")
     with open(path, "rb") as f:
         data = f.read()
     img = sigfind.Image(player.MAIN_PROFILE, data)
@@ -180,11 +180,11 @@ def _found(path, mtime_ns, size, emu, player_name):
 
 
 @functools.lru_cache(maxsize=None)
-def _gui_idle(path, mtime_ns, size, player_name):
+def _gui_idle(path, mtime_ns, size, emu, player_name):
     """The display board's idle loop in the display image at `path`, None when it
     is not found exactly once."""
     import sigfind
-    player = importlib.import_module("players.%s.firmware" % player_name)
+    player = importlib.import_module(units.package(player_name, emu) + ".firmware")
     try:
         with open(path, "rb") as f:
             return sigfind.anchor_value(sigfind.Image(player.GUI_PROFILE, f.read()), player.GUI_IDLE)
@@ -227,5 +227,5 @@ def find(lay, m=None, main=None):
     gui = os.path.join(folder, "gui_unpacked.bin")
     if hasattr(player, "GUI_IDLE") and os.path.isfile(gui):
         st = os.stat(gui)
-        values["gui_idle"] = _gui_idle(gui, st.st_mtime_ns, st.st_size, name)
+        values["gui_idle"] = _gui_idle(gui, st.st_mtime_ns, st.st_size, lay.emu, name)
     return Sites(values, pinned, board_image)
