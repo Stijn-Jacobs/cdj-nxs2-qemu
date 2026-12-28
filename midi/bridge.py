@@ -110,6 +110,14 @@ class Relay:
                 self.inbuf += chunk
         except OSError:
             self.sock = None
+        if self.inbuf.startswith(b'{"QMP"'):
+            # A player started again can have moved its ports by one. Its QMP port
+            # serves one client: kept, it would lock out whoever needs it.
+            if self.sock:
+                self.sock.close()
+                self.sock = None
+            sys.exit("port %d is a player's QMP port, not its panel port: start the bridge "
+                     "again with the panel port the player's start names" % self.addr[1])
         *done, self.inbuf = self.inbuf.split(b"\n")
         return [d.decode("ascii", "replace") for d in done]
 

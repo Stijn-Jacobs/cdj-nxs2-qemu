@@ -1,7 +1,9 @@
 # The release.yml run whose Linux package a check uses: the one given, else
 # the successful run of this commit. Outputs its id, empty when a push to a
 # branch has no such run yet (nothing to check); any other trigger without
-# one fails.
+# one fails. With same-sources, a run of another commit whose package is made
+# of the same sources serves too, and the output is empty when there is none:
+# the caller builds it.
 name: The release run of the commit
 inputs:
   given:
@@ -11,6 +13,10 @@ inputs:
   token:
     description: "token that may list the repository's runs"
     required: true
+  same-sources:
+    description: "1: take a package built from the same sources; needs the history (fetch-depth 0)"
+    required: false
+    default: ""
 outputs:
   run:
     description: "the run's id, or empty"
@@ -23,11 +29,14 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         GIVEN: ${{ inputs.given }}
+        SAME: ${{ inputs.same-sources }}
       run: |
         run="$GIVEN"
         [ -n "$run" ] || run="$(gh run list --workflow release.yml --commit "$GITHUB_SHA" --status success \
                                  --json databaseId --jq '.[0].databaseId // empty')"
-        if [ -z "$run" ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
+        if [ -z "$run" ] && [ "$SAME" = 1 ]; then
+          run="$(bash "$GITHUB_ACTION_PATH/same_sources.sh")"
+        elif [ -z "$run" ] && [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = branch ]; then
           echo "::notice::no release.yml run of this commit: nothing to check"
         elif [ -z "$run" ]; then
           echo "::error::no successful release.yml run of $GITHUB_SHA: run it first"

@@ -10,8 +10,14 @@ class Qmp:
     def __init__(self, sock):
         self.sock = sock
         self.io = sock.makefile("rw")
-        self.io.readline()
-        self.call("qmp_capabilities")
+        try:
+            self.io.readline()
+            self.call("qmp_capabilities")
+        except BaseException:
+            # QEMU serves one client at a time: left open, this connection
+            # would keep the port from the next try.
+            self.close()
+            raise
 
     @classmethod
     def tcp(cls, port, timeout=10):
@@ -28,4 +34,9 @@ class Qmp:
                 return reply["return"]
 
     def close(self):
+        # The socket stays open until the file made from it is closed as well.
+        try:
+            self.io.close()
+        except OSError:
+            pass
         self.sock.close()

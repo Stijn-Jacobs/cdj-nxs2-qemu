@@ -1,0 +1,10 @@
+hw
+scripts/build
+build.sh
+packaging
+patches
+linux/kernel
+linux/standin
+requirements.txt
+launcher/zig.py
+.github/workflows/release.yml

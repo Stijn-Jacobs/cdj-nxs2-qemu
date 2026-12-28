@@ -1391,7 +1391,8 @@ def vm_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, functio
         path = os.path.join(shots, "s%04d.ppm" % n[0])
         try:
             qmp_screendump(port, path)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as e:
+            facts["no_screen"] = "no screenshot through QMP port %d: %s" % (port, e)
             return None
         if os.path.isfile(path) and os.path.getsize(path) > 1000:
             n[0] += 1

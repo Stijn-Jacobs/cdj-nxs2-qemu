@@ -740,7 +740,9 @@ def cabinet(env):
 
 def prepare(lay, m, env):
     """The guest initrd for the installed firmware and the current overlay,
-    and a blank eMMC image the first time."""
+    and, the first time, a blank eMMC image and the folder QEMU opens its
+    console log in."""
+    os.makedirs(lay.logs, exist_ok=True)
     folder = model.extract_dir(lay, m)
     image.guest_initrd(m, folder, standin(lay, m.guest_arch), cabinet(env))
     emmc = os.path.join(folder, "emmc.img")
@@ -824,7 +826,6 @@ def start(m, env, dry, bridge=None, app=(), net=False, record_to=""):
         for name, mcu in mcus:
             say("and %s:  %s" % (name, " ".join(shlex.quote(a) for a in mcu)))
         return 0
-    os.makedirs(lay.logs, exist_ok=True)
     prepare(lay, m, env)
     reach = plan_snapshot(lay, m, argv, env) if env.get("SNAPSHOT") else None
     say("%s: a virtual machine with the USB stick; its console is logs/%s.log." % (m.title, m.id))

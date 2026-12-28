@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """midi/bridge.py: MIDI message -> datagram, with a fake relay and no device."""
+import socket
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -193,6 +195,25 @@ def test_relay_dry_run_never_connects():
     assert r.connect()
     r.send("show1", "0x10:2:0:hold")
     assert r.sock is None and r.lines() == []
+
+
+def test_the_relay_lets_go_of_a_players_qmp_port():
+    """QEMU serves one QMP client at a time: a bridge left from an earlier start
+    of the player would keep everyone else from the port."""
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        r = bridge.Relay(*listener.getsockname())
+        assert r.connect()
+        player, _ = listener.accept()
+        with player:
+            player.settimeout(5)
+            player.sendall(b'{"QMP": {"version": {}, "capabilities": []}}\r\n')
+            with pytest.raises(SystemExit, match="QMP port"):
+                for _ in range(500):
+                    r.lines()
+                    time.sleep(0.01)
+            assert player.recv(1) == b"" and r.sock is None
 
 
 def test_a_control_without_a_port_answers_on_any(capsys):

@@ -493,7 +493,7 @@ def _rig_tree(tmp_path, monkeypatch, mid):
     (tmp_path / "cdj.conf").write_text("CDJ_NAME=show\nQEMU_BUILD=%s\n" % (tmp_path / "build").as_posix())
     lay = SimpleNamespace(conf=str(tmp_path / "cdj.conf"), emu=EMU, root=str(tmp_path), packaged=False, logs=str(tmp_path),
                           extract=str(tmp_path / "extract"), usb_image=str(tmp_path / "extract" / "usbmedia3.img"),
-                          tmp=str(tmp_path))
+                          tmp=str(tmp_path), jit_cache=str(tmp_path / "jit"))
     monkeypatch.setattr(start, "Layout", lambda: lay)
     monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     monkeypatch.setattr(start, "_app_python", lambda lay, c: ["py"])
@@ -508,6 +508,30 @@ def test_the_rig_app_draws_the_players_own_face_when_it_has_one(tmp_path, monkey
     assert start.main(["--model", mid, "--app"]) == 0
     app_cmd = got[0]
     assert (app_cmd[app_cmd.index("--model") + 1] if "--model" in app_cmd else None) == face
+
+
+@pytest.mark.parametrize("stamped,env,said", [
+    ({}, {}, False), ({"generator": "2"}, {}, True), (None, {}, True),
+    ({"generator": "2"}, {"MODULE": "none"}, False), ({"generator": "2"}, {"C66X_JIT": "my.so"}, False),
+])
+def test_a_rig_behind_the_app_says_that_its_dsp_module_is_not_used(tmp_path, monkeypatch, capsys, stamped, env, said):
+    mid = "cdj2000nxs2"
+    _rig_tree(tmp_path, monkeypatch, mid)
+    for k in ("C66X_JIT", "MODULE"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    lay, m = start.Layout(), model.load(mid)
+    if stamped is not None:
+        folder = tmp_path / "jit" / m.module_dir
+        folder.mkdir(parents=True)
+        (folder / "m.so").write_bytes(b"")
+        dsp_module.write(str(folder), dict(dsp_module.current(lay, m), **stamped))
+    monkeypatch.setattr(start, "run", lambda *a: 0)
+    assert start.main(["--model", mid, "--app"]) == 0
+    out = capsys.readouterr().out
+    assert ("./setup.sh --model %s" % mid in out) == said
+    assert ("built from another generator and is not loaded" in out) == (said and stamped is not None)
 
 
 def _start_web(tmp_path, monkeypatch, argv):

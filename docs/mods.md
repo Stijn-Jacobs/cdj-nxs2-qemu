@@ -397,6 +397,8 @@ setup, patched in, exported to the browser page and tested as a real mod.
 `.github/workflows/mod-check.yml` runs the release check with a mod switched
 on for each mod a push added or edited (a change to the shared patch tools
 checks them all, a README alone none), on the players whose update is public.
+It takes the Linux package of an earlier `release.yml` run made of the same
+sources, and builds one when there is none.
 Without a `check.json` in the mod's folder a mod is checked on every player of
 its `MOD_MODELS`: the player has to start, load a track, move its playhead and
 play with sound with the mod on, and the patcher must not report a site it

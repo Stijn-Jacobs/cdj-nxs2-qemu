@@ -318,6 +318,16 @@ def _offer_faster_module(lay, player, env, dry):
         chain.err("the DSP module build failed; starting with the old one")
 
 
+def _warn_about_module(lay, player, env):
+    """Behind the virtual deck the rig writes to logs/rig.log, so what it says
+    about a DSP module that is missing or no longer fits is said here too."""
+    if env.get("C66X_JIT") or env.get("MODULE"):
+        return
+    notice = dsp_module.check(lay, player).notice
+    if notice:
+        chain.warn_banner(*notice)
+
+
 # cdj.conf: the players whose start no longer asks to build the DSP module.
 NEVER_ASK_DSP = "CDJ_NO_DSP_QUESTION"
 
@@ -573,6 +583,8 @@ def main(argv):
     if not _rebuild_if_stale(lay, player, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
+    if app:
+        _warn_about_module(lay, player, env)
 
     # The virtual deck app (app/virtual_deck.py) and the web deck
     # (app/web_deck.py) replace the display board's QEMU window: each deck's

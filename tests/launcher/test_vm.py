@@ -347,6 +347,17 @@ def test_only_a_qemu_that_fails_is_said_to_have_stopped_by_itself(monkeypatch, t
     assert ("stopped by itself" in out.out + out.err) == bool(says) and says in out.out + out.err
 
 
+def test_a_first_start_makes_the_folder_of_the_console_log(monkeypatch, tmp_path):
+    """The release check starts a player without vm.start, and QEMU does not make it."""
+    monkeypatch.setattr(vm.image, "guest_initrd", lambda *a: None)
+    monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
+    monkeypatch.setattr(vm, "standin", lambda *a: "")
+    (tmp_path / "emmc.img").touch()
+    lay = types.SimpleNamespace(logs=str(tmp_path / "logs"))
+    vm.prepare(lay, types.SimpleNamespace(guest_arch="arm"), {})
+    assert (tmp_path / "logs").is_dir()
+
+
 def test_a_started_player_gives_its_console_to_the_launcher(monkeypatch, tmp_path):
     """Not to a file of QEMU's own, whose writes hold the player up on a busy disk."""
     said = ("import socket, sys; kind, host, port = sys.argv[-1].split(':'); assert kind == 'tcp'; "
