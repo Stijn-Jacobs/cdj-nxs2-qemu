@@ -1,21 +1,15 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""--record (launcher/record.py): the lines of set.jsonl from the values a
+"""The recorder that asks a player's program (mods/set_recorder/recorder/program.py): the lines of set.jsonl from the values a
 player sends, its knob tables, master.wav, the copies of the tracks, and the
 players' record.json."""
 
-import json
 import os
 import struct
-import sys
 import wave
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import model, record  # noqa: E402
+from recorder import players, program, setfolder
 
 RATE = 44100
 SPEC = {
@@ -47,7 +41,7 @@ class Player:
 
     def __init__(self, track=lambda path, seconds: {"file": path, "duration": seconds}):
         self.lines = []
-        self.log = record.SetLog(SPEC, "a player", lambda line: self.lines.append(json.loads(line)), track)
+        self.log = program.SetLog(SPEC, "a player", self.lines.append, track)
         self.log.table(0, struct.pack("<8H", 10, 6, 3, 0, 10, 9, 8, 0))
         self.log.table(1, struct.pack("<4H", 10, 10, 5, 0))
         self.log.begin(RATE)
@@ -178,7 +172,7 @@ def test_a_load_waits_for_its_length_and_holds_what_follows_it():
                                           ((4, 32, 1), struct.pack("<2f", 0x123456 / (1 << 23), -2 / (1 << 23)))])
 def test_the_master_is_24_bits_and_silent_where_frames_are_missing(tmp_path, form, frames):
     path = str(tmp_path / "master.wav")
-    wav = record.Wav(path)
+    wav = program.Wav(path)
     wav.format(struct.pack("<4I", 48000, *form))
     wav.sound(0, frames)
     wav.sound(3, frames)
@@ -191,7 +185,7 @@ def test_the_master_is_24_bits_and_silent_where_frames_are_missing(tmp_path, for
 
 
 def test_a_16_bit_master_keeps_its_level(tmp_path):
-    wav = record.Wav(str(tmp_path / "master.wav"))
+    wav = program.Wav(str(tmp_path / "master.wav"))
     wav.format(struct.pack("<4I", 44100, 2, 16, 0))
     assert wav._pcm24(struct.pack("<2h", 0x1234, -1)) == b"\0\x34\x12\0\xff\xff"
     wav.close()
@@ -213,7 +207,7 @@ def test_a_track_off_the_stick_is_copied_once_and_its_name_kept_apart(tmp_path):
             return (tmp_path / "stick" / name[1:]).read_bytes()
 
     (tmp_path / "set").mkdir()
-    tracks = record.Tracks(str(tmp_path / "set"), [("/media/usb1/sda1", "stick.img")])
+    tracks = setfolder.Tracks(str(tmp_path / "set"), [("/media/usb1/sda1", "stick.img")])
     tracks.open["stick.img"] = Stick()
     got = tracks("/media/usb1/sda1/Contents/a/x.wav", 7.5)
     assert (got["file"], got["title"], got["bpm"], got["duration"]) == ("tracks/x.wav", "X", 120.0, 7.5)
@@ -225,16 +219,16 @@ def test_a_track_off_the_stick_is_copied_once_and_its_name_kept_apart(tmp_path):
 
 
 def test_a_folder_with_a_recording_is_not_written_over(tmp_path):
-    assert record.folder_problem(str(tmp_path)) == record.folder_problem(str(tmp_path / "new")) == ""
+    assert setfolder.folder_problem(str(tmp_path)) == setfolder.folder_problem(str(tmp_path / "new")) == ""
     (tmp_path / "set.jsonl").write_text("")
-    assert "already holds a recording" in record.folder_problem(str(tmp_path))
-    assert record.folder_problem(str(tmp_path / "no" / "new"))
+    assert "already holds a recording" in setfolder.folder_problem(str(tmp_path))
+    assert setfolder.folder_problem(str(tmp_path / "no" / "new"))
 
 
-@pytest.mark.parametrize("mid", [m for m in model.list_models() if record.button(m)])
+@pytest.mark.parametrize("mid", [m for m in players.ids() if players.load(m)["from"] == "program"])
 def test_a_player_that_can_be_recorded_says_what_to_ask_it(mid):
-    spec = record.load(mid)
-    asked = record.Asked(spec)
+    spec = players.load(mid)
+    asked = program.Asked(spec)
     names = {name for _deck, name, _type in asked.reads}
     assert len(asked.reads) <= 96 and all(len(line) < 512 for line in asked.lines)
     assert {"position", "file", "loaded", "length_ms"} <= set(spec["deck_reads"])
@@ -247,15 +241,15 @@ def test_a_player_that_can_be_recorded_says_what_to_ask_it(mid):
 
 
 def test_each_recording_gets_a_folder_of_its_own(tmp_path):
-    first = record.new_folder(str(tmp_path), 0)
+    first = setfolder.new_folder(str(tmp_path), 0)
     os.makedirs(first)
-    second = record.new_folder(str(tmp_path), 0)
+    second = setfolder.new_folder(str(tmp_path), 0)
     assert os.path.basename(first).startswith("set-19") and second == first + "-2"
 
 
 def test_a_project_that_cannot_be_written_keeps_the_recording_and_says_how_to_retry(tmp_path, capsys):
     (tmp_path / "set.jsonl").write_text("", encoding="utf-8")
-    record.export(str(tmp_path))
+    setfolder.export(str(tmp_path))
     said = capsys.readouterr()
     assert "the recording is kept" in said.out + said.err
     assert "set2flp.py" in said.out + said.err

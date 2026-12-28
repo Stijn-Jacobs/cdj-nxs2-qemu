@@ -112,6 +112,18 @@ def test_guest_initrd_is_the_initramfs_then_the_overlay(xdjaz, standin_so, tmp_p
     assert (tmp_path / "guest-initrd.cpio").read_bytes().endswith((tmp_path / "overlay.cpio").read_bytes())
 
 
+@pytest.mark.parametrize("mid,path", [("djs1000", "/root/pdj/EP113_Main_R"), ("xdjrx3", "/root/pdj/rbp"), ("xdjrx", "/root/pioneer/rbp")])
+def test_the_patch_rows_are_placed_in_the_player_whatever_arguments_it_starts_with(mid, path, standin_so, tmp_path, monkeypatch):
+    with open(str(tmp_path / "initramfs.cpio"), "wb") as f:
+        w = cpio.Writer(f)
+        w.file(path, b"the player", 0o755)
+        w.close()
+    placed_in = []
+    monkeypatch.setattr(image.sites, "place", lambda table, player: placed_in.append(player) or table)
+    image.guest_initrd(model.load(mid), str(tmp_path), standin_so)
+    assert placed_in == [b"the player"]
+
+
 def test_the_cabinet_goes_where_the_start_script_copies_it_into_the_settings(standin_so, tmp_path):
     cdj3000x = model.load("cdj3000x")
     (tmp_path / "cabinet" / "encryption").mkdir(parents=True)

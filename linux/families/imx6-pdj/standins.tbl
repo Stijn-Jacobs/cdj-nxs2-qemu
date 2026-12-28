@@ -132,6 +132,17 @@ tsc2007          /dev/tsc2007_2-0048          tsc        screen=800x480 x=75:390
 # The XDJ-RX3's: the player's calibration for it at 0x26861d8 in v1.20 (set
 # up at 0x1a518), 1280x800, x from the screen's right edge.
 tsc2007_rx3      /dev/tsc2007_2-0048          tsc        screen=1280x800 x=37:3976:1 y=72:3856
+# A missing bounds check in the XDJ-RX3's player. When the tempo master is lost,
+# and once in every start, SyncInfoMgr::updateMasterState (0x819d4 in v1.20)
+# stores -1 in three fields of the entry of the last master, which is then
+# number -1: they land in front of its array. What is there is up to the heap.
+# Usually it is a field nobody reads; in about one start in thirty it is the
+# right deck's beat sync record, whose check flag is then set without a beat
+# position, and the player stops with a segmentation fault at the first PLAY.
+# The row makes the three stores depend on the entry's number: rsbs for rsb,
+# strpl for str, so that nothing is stored for a negative one. The XDJ-XZ's
+# player (v1.26) has a check of the number there itself.
+rx3_no_master    -                            patch      sig=e5941024,e3e02000,e5940004,e0611281,e0803101,e583200c,e5832034,e5832058 off=12 new=0xe0711281,0xe0803101,0x5583200c,0x55832034,0x55832058
 usbaudio         /dev/paudiog0                console    ioctl=1
 # Their audio cards, picked by the board revision: the RX3's and the RX2's
 # three stereo outputs and an ESAI input card, the RR's two outputs. Told

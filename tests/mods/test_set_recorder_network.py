@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Recording CDJ-2000NXS2 decks from their network (launcher/link_record.py): the
+"""Recording CDJ-2000NXS2 decks from their network (mods/set_recorder/recorder/network.py): the
 packets as set.jsonl, the decks' clocks on one, and the keys that start it."""
 import json
 import os
@@ -10,7 +10,13 @@ import wave
 
 import pytest
 
-from launcher import link_record, record
+from launcher import model
+from launcher.beside import Start
+from recorder import network, players, setfolder
+
+NXS2 = model.load("cdj2000nxs2")
+NAME = players.load(NXS2.id)["tcnet_name"]
+HELD = [(k.off, k.mask) for k in (players.key(NXS2.id, name) for name in players.load(NXS2.id)["keys"]["held"])]
 
 QUANTUM = 0.016         # the DSP and MAIN run in turns, two decks at once
 
@@ -43,7 +49,7 @@ class Deck:
             self.own += 0.02
             self.host += 0.02 / self.slow
             self.position += 0.02 * speed
-            p = self.header(link_record.TIME, 162)
+            p = self.header(network.TIME, 162)
             old = self.noise.uniform(0, QUANTUM) * speed
             struct.pack_into("<I", p, 24 + 4 * k, max(round((self.position - old) * 1000), 0))
             struct.pack_into("<I", p, 56 + 4 * k, self.length * 1000)
@@ -51,10 +57,10 @@ class Deck:
             self.send(60001, p)
             self.sent += 1
             if self.sent % 50 == 7:
-                p = self.header(link_record.OPT_IN, 68)
+                p = self.header(network.OPT_IN, 68)
                 struct.pack_into("<H", p, 28, int(self.own + 1e-9) % 43200)
                 self.send(60000, p)
-                p = self.header(link_record.STATUS, 300)
+                p = self.header(network.STATUS, 300)
                 struct.pack_into("<I", p, 50 + 4 * k, self.id)
                 self.send(60000, p)
 
@@ -77,8 +83,8 @@ class Deck:
 @pytest.fixture
 def log():
     lines = []
-    log = link_record.LinkLog("CDJ-2000NXS2", lambda line: lines.append(json.loads(line)),
-                              lambda number, seconds: {"file": "%d.mp3" % number, "duration": seconds})
+    log = network.LinkLog("CDJ-2000NXS2", lines.append,
+                          lambda number, seconds: {"file": "%d.mp3" % number, "duration": seconds}, NAME)
     log.said = lines
     return log
 
@@ -239,7 +245,7 @@ def test_a_recording_begun_while_a_deck_plays_has_its_place_from_before(log):
     a.length = b.length = 200
     whole = log.packet
     log.packet = lambda port, data, now: log.own.setdefault(
-        link_record.tcnet_deck(data), link_record.DeckClock()).packet(data, now)
+        network.tcnet_deck(data, NAME.encode()), network.DeckClock()).packet(data, now)
     in_step(a, b, 3, speed=1.0, state=3)
     log.packet = whole
     in_step(a, b, 5, speed=1.0, state=3)
@@ -249,7 +255,7 @@ def test_a_recording_begun_while_a_deck_plays_has_its_place_from_before(log):
 
 
 def test_a_gap_is_measured_on_the_decks_own_clock():
-    clock = link_record.DeckClock()
+    clock = network.DeckClock()
     clock.time(300000, 10.0)
     clock.uptime(7)
     assert clock.time(320000, 10.02) == pytest.approx(0.32)
@@ -261,8 +267,8 @@ def test_a_gap_is_measured_on_the_decks_own_clock():
 
 
 def test_the_clock_goes_on_when_its_deck_is_gone():
-    decks = {1: link_record.DeckClock(), 2: link_record.DeckClock()}
-    clock = link_record.SetClock(decks, 1)
+    decks = {1: network.DeckClock(), 2: network.DeckClock()}
+    clock = network.SetClock(decks, 1)
 
     def time(deck, now):
         decks[deck].time(round((now + 0.3 * deck) % 1 * 1e6), now)
@@ -309,7 +315,7 @@ def key(off, mask, op, at, dur=0):
 
 
 def test_the_keys_held_for_a_second_count_once():
-    keys = link_record.HeldKeys()
+    keys = network.HeldKeys(HELD)
     keys.lines([key(0x14, 2, b"hold", 5)], 0.0)
     assert not keys.poll(5.0)
     keys.lines([key(0x14, 4, b"hold", 9), key(0x10, 1, b"or", 9, 150)], 5.0)
@@ -321,14 +327,14 @@ def test_the_keys_held_for_a_second_count_once():
 
 
 def test_a_tap_of_one_key_or_both_is_no_hold():
-    keys = link_record.HeldKeys()
+    keys = network.HeldKeys(HELD)
     keys.lines([key(0x14, 2, b"or", 5, 150), key(0x14, 4, b"or", 5, 150)], 0.0)
     assert not any(keys.poll(t / 10) for t in range(30))
 
 
 def test_a_log_is_followed_by_whole_lines_and_from_its_start_when_it_is_new(tmp_path):
     path = tmp_path / "main.log"
-    tail = link_record.Tail(str(path))
+    tail = network.Tail(str(path))
     assert tail.lines() == []
     path.write_bytes(b"one\ntw")
     assert tail.lines() == [b"one"]
@@ -343,9 +349,9 @@ def test_a_log_is_followed_by_whole_lines_and_from_its_start_when_it_is_new(tmp_
 def decks(tmp_path, monkeypatch):
     """A LinkRecorder of two decks whose packets are handed to it."""
     exported = []
-    monkeypatch.setattr(record, "export", exported.append)
-    monkeypatch.setattr(record.Tracks, "by_id", lambda self, number, seconds: {"file": "x", "duration": seconds})
-    r = link_record.LinkRecorder("CDJ-2000NXS2", "239.77.77.1:45000", ["show1", "show2"], "", [], 0, "", "",
+    monkeypatch.setattr(setfolder, "export", exported.append)
+    monkeypatch.setattr(setfolder.Tracks, "by_id", lambda self, number, seconds: {"file": "x", "duration": seconds})
+    r = network.LinkRecorder(NXS2, "239.77.77.1:45000", ["show1", "show2"], "", [], 0, "", "",
                                  base=str(tmp_path / "sets"))
     r.exported = exported
     return r
@@ -369,14 +375,16 @@ def test_one_press_records_every_deck_and_the_next_ends_it(decks, tmp_path):
     assert not decks.log
 
 
-def test_it_is_off_unless_asked_for():
-    assert not link_record.wanted({}, {}, "")
-    assert link_record.wanted({"CDJ_SET_RECORDER": "1"}, {}, "") and link_record.wanted({}, {}, "set")
-    assert not link_record.wanted({"CDJ_SET_RECORDER": "1"}, {"CDJ_SET_RECORDER": "0"}, "")
-    c, env = {"CDJ_DJLINK": "0"}, {}
-    assert link_record.switch_on(c, env) and c["CDJ_DJLINK"] == "1"
-    assert env == {"CDJ_MAIN_TCNET": "1", "CDJ_MAIN_TCNETTIME": "1"}
-    assert not link_record.switch_on({"CDJ_DJLINK": "tap:x"}, {})
+def test_the_decks_are_started_so_that_they_can_be_heard():
+    def ready(link):
+        start = Start(None, NXS2, {"CDJ_DJLINK": link}, {})
+        problem = network.Network.problem(start)
+        if not problem:
+            network.Network(start)
+        return problem, start.conf, start.env
+    assert ready("0") == ("", {"CDJ_DJLINK": "1"}, {"CDJ_MAIN_TCNET": "1", "CDJ_MAIN_TCNETTIME": "1"})
+    problem, conf, env = ready("tap:x")
+    assert "tap:x" in problem and (conf, env) == ({"CDJ_DJLINK": "tap:x"}, {})
 
 
 def test_the_recording_becomes_a_project(decks, tmp_path, monkeypatch):
@@ -391,7 +399,7 @@ def test_the_recording_becomes_a_project(decks, tmp_path, monkeypatch):
             w.setparams((1, 1, 1000, 0, "NONE", ""))
             w.writeframes(bytes(1000 * int(seconds) + 400))
         return {"file": name, "duration": seconds, "bpm": {5: 120, 6: 126}[number], "beats": [[1, 0.0]]}
-    monkeypatch.setattr(record.Tracks, "by_id", track)
+    monkeypatch.setattr(setfolder.Tracks, "by_id", track)
     a, b = Deck(decks, 1, boot=40), Deck(decks, 2, seed=2)
     in_step(a, b, 1)
     a.length = b.length = 100
@@ -408,9 +416,9 @@ def test_the_recording_becomes_a_project(decks, tmp_path, monkeypatch):
     export = set2flp.Export(decks.exported[0], str(tmp_path / "set.flp"), False)
     assert export.run() == []
     assert [bpm for _, bpm in export.tempo.steps] == [pytest.approx(120, abs=0.1)]
-    first, second = export.pieces       # a clip each, both in the tempo of the set
-    for piece, bpm in ((first, 120), (second, 126)):
-        assert piece.per_beat == pytest.approx(60 / bpm, rel=0.001)
-        assert piece.beat1 - piece.beat0 == pytest.approx(40, abs=0.1)
+    first, second = export.clips       # a clip each, both in the tempo of the set
+    for clip, bpm in ((first, 120), (second, 126)):
+        assert clip.speed.per_beat == pytest.approx(60 / bpm, rel=0.001)
+        assert clip.beat1 - clip.beat0 == pytest.approx(40, abs=0.1)
     assert first.beat0 == pytest.approx(second.beat0, abs=0.06)
     assert export.file_times(first.load)[0] == 100.4

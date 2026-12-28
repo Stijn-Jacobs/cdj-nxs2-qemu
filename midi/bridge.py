@@ -253,6 +253,7 @@ class Bridge:
         self.shift_address = (c.get("port"), c["type"], c["channel"], c["number"]) if c else None
         self.shift_since = None     # while SHIFT is held
         self.shift_used = False
+        self.unknown = set()        # addresses said to be none of the controls
         self.layers = {}            # deck switch -> DeckLayer
         self.driven = {}            # control name -> the Level it moved last
         self.lamps = None           # leds.Leds
@@ -264,6 +265,7 @@ class Bridge:
         self.platter_args = {}
         self.jog_debug = False
         self.next_jog_print = 0.0
+        self.seen_beside = {other for c in capture["controls"].values() for other in c.get("also_seen", ())}
         self._build_index(capture, mapping)
 
     def _build_index(self, capture, mapping):
@@ -481,6 +483,7 @@ class Bridge:
             self._shift_key(binding, key, down)
             return
         if binding is None:
+            self._say_unknown(key)
             return
         self.shift_used = True
         shift = shift or self.shift_since is not None
@@ -510,6 +513,16 @@ class Bridge:
             self._relative(self._now(binding, shift), msg.value)
         else:
             self._absolute(self._now(binding, shift), msg.value, binding)
+
+    def _say_unknown(self, key):
+        """A message no control has, once: the unit may send a number that its
+        profile lacks. The low half of a 14-bit control is not worth a line."""
+        _port, kind, channel, number = key
+        if key in self.unknown or f"{kind}:{channel}:{number}" in self.seen_beside:
+            return
+        self.unknown.add(key)
+        print(f"nothing is on {kind} channel {channel} number {number}"
+              f"{', sent with SHIFT held' if self.shift_since is not None else ''}")
 
     def _shift_key(self, binding, key, down):
         """SHIFT: what the other controls do while it is held, and with "tap" a
@@ -768,6 +781,9 @@ class MidiFile:
         while not self.messages.empty():
             yield self.messages.get()
 
+    def close(self):
+        """As a port's; the reader ends with the program."""
+
 
 def load(path, what):
     return profiles.load_json(path, what)
@@ -876,7 +892,7 @@ def main():
     if not names and not args.midi_file:
         sys.exit(f"no MIDI input matching {match!r} -- "
                  "is the controller plugged in and on?")
-    ports = [(n, mido.open_input(n)) for n in names]
+    ports = [(called, mido.open_input(n)) for n, called in profiles.input_ports(capture, names).items()]
     if args.midi_file:
         # Its messages come from the port the profile names first.
         ports = [(next((c["port"] for c in capture["controls"].values() if "port" in c), None),
@@ -965,6 +981,9 @@ def main():
     except KeyboardInterrupt:
         print("\nstopped")
     finally:
+        # A message that arrives while Python ends holds its thread, and with it the end, for good.
+        for _name, port in ports:
+            port.close()
         if lamps:
             lamps.close()
         if out:

@@ -1,0 +1,11 @@
+{
+  "about": "The XDJ-RX3's effects by the names on its panel, and what each does to the sound.",
+  "color_fx": {
+    "SPACE": "reverb", "DUB ECHO": "delay", "SWEEP": "other", "NOISE": "other", "CRUSH": "other", "FILTER": "filter"
+  },
+  "beat_fx": {
+    "DELAY": "delay", "ECHO": "delay", "PING PONG": "other", "SPIRAL": "other", "HELIX": "other", "REVERB": "reverb",
+    "FLANGER": "flanger", "PHASER": "phaser", "FILTER": "moving filter", "TRANS": "gate", "ROLL": "repeat",
+    "SLIP ROLL": "repeat", "PITCH": "other", "VINYL BRAKE": "speed"
+  }
+}

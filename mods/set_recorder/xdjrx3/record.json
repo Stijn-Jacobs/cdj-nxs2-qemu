@@ -1,7 +1,10 @@
 {
-  "about": "What --record asks the player's program and how that becomes a set log: launcher/record.py. v1.20 names.",
+  "about": "What recording needs to know of the XDJ-RX3 (players.py, program.py). The symbols are v1.20's.",
+  "from": "program",
+  "how": "MASTER REC starts and stops it",
+  "keys": {"record": "master_rec", "mark": "track_mark"},
+  "lamp": "master_rec",
   "position_rate": 44100,
-  "button": {"key": "m0x5e:0x04", "track_mark": "m0x5e:0x02", "lamp": [57, 128]},
   "objects": {
     "dj": "_ZN8djengine10DjEngineIF11getInstanceEv",
     "play": "_ZN10playengine10PlayEngine11getInstanceEv"
@@ -61,6 +64,20 @@
                     "bank": "xfader_curve", "side": "xfader_side", "falling": [2], "through": [0],
                     "scale": 3.0518509e-05},
     "master": {"knob": "master_knob", "tables": ["master"], "points": 1024, "scale": 0.4418}
+  },
+  "mixer": {
+    "eq": {
+      "about": "What the player logs for an EQ knob at half and at full down, and for each DAW the bands fitted to it: [frequency, width or Q, ...] and what they are set to at those two points, low, mid, high. White noise through FL Studio gave its filters, a recording with one band held the player's cut.",
+      "knob_db": [-4.26, -26.38],
+      "flstudio": {
+        "bands": [[[6543, 40000], [12189, 35939]], [[28198, 21896], [28349, 5822]], [[52646, 26650], [38949, 22723]]],
+        "set_db": [[-4.54, -10.84], [-2.82, -12.59], [-4.36, -12.26]]
+      },
+      "dawproject": {
+        "bands": [["lowShelf", 132, 0.66], ["bell", 1008, 0.43], ["highShelf", 4304, 0.49]],
+        "set_db": [[-8.87, -24.75], [-5.68, -24.67], [-9.04, -25.40]]
+      }
+    }
   },
   "color_fx": {"0": null, "1": "FILTER", "2": "NOISE", "3": "SWEEP", "4": "DUB ECHO", "5": "SPACE", "6": "CRUSH"},
   "beatfx": {

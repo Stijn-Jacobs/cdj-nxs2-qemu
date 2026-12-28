@@ -3,22 +3,31 @@
 pieces, the set's tempo, where each piece sits in beats, and the controls.
 
 One JSON object a line, sorted by time: "t" seconds into the set, "deck" 1-4
-(0 the mixer and the whole set), "event", "value". README.md has the events.
+(0 the mixer and the whole set), "event", "value". SETLOG.md has the events.
 """
 import json
 import os
+import re
 import wave
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = "set.jsonl"
+VERSION = 1             # of the log's format; SETLOG.md says what raises it
+RECORDING = "RECORDING%s"               # its track; played beside the deck tracks everything is heard twice
 FIT_S = 0.008           # a deck position this far off a straight line starts a new piece
 LOST_S = 0.25           # a position this far from where the deck was going is an unlogged jump
-BPM_STEP = 0.05         # a tempo change smaller than this is none
+BPM_STEP = 0.5          # a tempo change smaller than this is none: two decks matched by ear differ by less
+STEADY_S = 5.0          # a deck gives the set's tempo once it has held a speed this long: not on CUE, not under the jog
+TAP_S = 2.5             # a run shorter than this is a tap on CUE or a push of the jog
+UNHEARD = 0.01          # a deck's gain below this is silence
+DRIFT_S = 0.010         # how far a clip may run off where the deck was by playing at a speed other clips have
+SHORT_DRIFT_S = 0.025   # the same for a clip under SHORT_CLIP_S; a tap has no limit, it is over at once
+SHORT_CLIP_S = 6.0
 STAMP_S = 0.008         # how far the two ends of a run may be off, so how much a short run says about tempo
 SHORT_S = 0.05          # pieces shorter than this are nothing to hear
 PROJECT_BPM = 120.0     # for a set with no analysed tempo at all
 BEAT_GAINS = ("trim", "fader", "xfader_gain")
 EQ = ("eq_low", "eq_mid", "eq_high")
-EQ_KNOB_DB = (-4.26, -26.38)     # what the XDJ-RX3 logs for an EQ knob at half and at full down
 COLOR_REST = 0.02       # a SOUND COLOR FX knob this near its middle does nothing
 NOT_EXPORTED = ("color", "color_fx", "beatfx")
 
@@ -26,6 +35,22 @@ NOT_EXPORTED = ("color", "color_fx", "beatfx")
 def read(path):
     with open(path, encoding="utf-8") as f:
         return sorted((json.loads(line) for line in f if line.strip()), key=lambda row: row["t"])
+
+
+def daw(name):
+    """What a DAW has and how it counts: daw/<name>.json."""
+    with open(os.path.join(HERE, name + ".json"), encoding="utf-8") as f:
+        return json.load(f)
+
+
+def mixer_of(player):
+    """The mixer line of a player by its name on the unit, for a log from before it had
+    that line; {} when it is not known."""
+    path = os.path.join(HERE, "..", re.sub(r"\W", "", player).lower(), "record.json")
+    if not os.path.isfile(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f).get("mixer") or {}
 
 
 class Load:
@@ -67,11 +92,19 @@ class Set:
     def __init__(self, rows):
         self.loads, self.audio, self.controls, self.skipped = [], [], {}, set()
         self.marks = []         # [t] of TRACK MARK
+        self.unheard = 0        # taps on CUE that are left out
+        self.mixer, player = None, ""
         current, keylock = {}, {}
         for row in rows:
             t, deck, event, value = row["t"], row["deck"], row["event"], row.get("value")
             load = current.get(deck)
-            if event == "mark":
+            if event == "set":
+                player = value.get("player") or ""
+                if value.get("version", VERSION) > VERSION:
+                    raise ValueError("%s is of version %s, made by a newer set_recorder" % (LOG, value["version"]))
+            elif event == "mixer":
+                self.mixer = value
+            elif event == "mark":
                 self.marks.append(t)
             elif event == "audio":
                 self.audio.append(dict(value, deck=deck))
@@ -110,14 +143,38 @@ class Set:
             elif event in NOT_EXPORTED and value not in (0, None, False) and not (
                     isinstance(value, dict) and not value.get("on")):
                 self.skipped.add(event)
+        if self.mixer is None:
+            self.mixer = mixer_of(player)
         for load in self.loads:
             load.runs = [(lock, run) for lock, run in load.runs
                          if len(run) > 1 and run[-1][0] - run[0][0] >= SHORT_S]
+            load.runs = [run for i, run in enumerate(load.runs) if not self._unheard_tap(load, i)]
         self.loads = [load for load in self.loads if load.runs]
         for load in self.loads:
             if not load.duration:
                 load.duration = max(at for _, run in load.runs for _, at in run)
         self._start_at_the_first_track()
+
+    def _unheard_tap(self, load, i):
+        """Whether a run is a DJ looking for the beat with CUE, the deck not in the mix yet: short,
+        with a stop on both sides, and the deck's gain at nothing all the while."""
+        run = load.runs[i][1]
+        t0, t1 = run[0][0], run[-1][0]
+        alone = all(abs(gap) > 0.01 for gap in
+                    [t0 - r[-1][0] for _, r in load.runs[max(0, i - 1):i]] + [r[0][0] - t1 for _, r in load.runs[i + 1:i + 2]])
+        if t1 - t0 >= TAP_S or not alone or self.top_gain(load.deck, t0, t1) >= UNHEARD:
+            return False
+        self.unheard += 1
+        return True
+
+    def top_gain(self, deck, t0, t1):
+        """The most the deck let through from t0 to t1; all of it for a player that logs no mixer."""
+        top = 1.0
+        for event in BEAT_GAINS:
+            changes = self.controls.get((deck, event), [])
+            before = [v for t, v in changes if t <= t0][-1:]
+            top *= max(before + [v for t, v in changes if t0 < t <= t1], default=1.0)
+        return top
 
     def _start_at_the_first_track(self):
         """Count time from the first sound of a deck: a recording starts long before it."""
@@ -170,13 +227,33 @@ def moves(values):
     return max(values) - min(values) > 0.001
 
 
-def cut(db, at_half, at_full):
-    """What an equalizer is set to for an EQ knob turned down to `db`, from what it needs with
-    the knob at half and at full down."""
-    half, full = EQ_KNOB_DB
-    if db >= half:
-        return at_half * db / half
-    return at_half + (at_full - at_half) * min(1.0, (db - half) / (full - half))
+class Eq:
+    """The three EQ knobs of a deck in a DAW: each a band, or several set alike. `bands` is what
+    the DAW stores for each knob's, low, mid, high. A player's mixer line has them for the DAWs
+    they were fitted in; any other mixer gets the DAW's plain ones."""
+
+    def __init__(self, mixer, daw, plain, share=1):
+        laws = mixer.get("eq") or {}
+        fitted = laws.get(daw)
+        self.fitted = bool(fitted)
+        self.bands = fitted["bands"] if fitted else plain
+        self.knob_db = laws["knob_db"] if fitted else None
+        self.set_db = fitted["set_db"] if fitted else None
+        self.share = share      # how many bands add up to the knob
+
+    def gain(self, band, db):
+        """What each band of a knob is set to for what the player logs, in dB. A boost was not
+        measured on any player: the bands take equal parts of it."""
+        if db >= 0 or not self.fitted:
+            return db / self.share
+        (half, full), (at_half, at_full) = self.knob_db, self.set_db[band]
+        if db >= half:
+            return at_half * db / half
+        return at_half + (at_full - at_half) * min(1.0, (db - half) / (full - half))
+
+    def beyond(self, changes):
+        """Whether a knob was turned further down than its bands were fitted for."""
+        return self.fitted and any(v < self.knob_db[1] - 0.1 for _, v in changes)
 
 
 def lines(points, tolerance=FIT_S):
@@ -204,9 +281,10 @@ def same_beat(bpm, to):
 
 
 class Tempo:
-    """The set's tempo, that of the deck that has played longest, and the beat each moment is on."""
+    """The set's tempo and the beat each moment is on: the one tempo that was held longest or, to
+    `follow` the DJ, that of the deck that has played longest, wherever it held another one."""
 
-    def __init__(self, loads):
+    def __init__(self, loads, follow=False):
         runs = []
         for load in loads:
             for _, run in load.runs:
@@ -222,7 +300,7 @@ class Tempo:
             master = load.deck
             t0, s0, t1, s1 = next(p for p in parts if p[2] >= b - 1e-6)
             bpm = load.bpm * (s1 - s0) / (t1 - t0)
-            if bpm <= 0:
+            if bpm <= 0 or t1 - t0 < STEADY_S:
                 continue
             if self.steps[-1][1] is not None:
                 bpm = same_beat(bpm, self.steps[-1][1])
@@ -232,7 +310,14 @@ class Tempo:
                 self.steps.append((a, bpm))
         if self.steps[0][1] is None:
             self.steps = [(0.0, PROJECT_BPM)]
+        if not follow:
+            self.steps = [(0.0, self._held_longest(max(r[1] for r in runs)))]
         self.lead = 0.0         # beats before the set starts, so that bars fall on bar lines
+
+    def _held_longest(self, end):
+        """The tempo of the most time, all the stretches at it counted together."""
+        held = [(until - at, bpm) for (at, bpm), (until, _) in zip(self.steps, self.steps[1:] + [(end, None)])]
+        return round(max(held, key=lambda h: sum(s for s, bpm in held if abs(bpm - h[1]) <= BPM_STEP))[1], 2)
 
     def beat(self, t):
         total = self.lead
@@ -292,26 +377,91 @@ def pieces(load, tempo):
     return out
 
 
+class Speed:
+    """The speed some clips of a file share. A sampler of a DAW stretches a file to it once."""
+
+    def __init__(self, per_beat, keylock, own=False):
+        self.per_beat, self.keylock = per_beat, keylock     # seconds of the file in a beat of the project
+        self.own = own          # the file's own speed: not stretched at all
+
+
+class Clip:
+    def __init__(self, piece, speed):
+        self.load, self.speed = piece.load, speed
+        self.beat0, self.beat1, self.s0 = piece.beat0, piece.beat1, piece.s0
+
+    def at(self, beat):
+        return self.s0 + (beat - self.beat0) * self.speed.per_beat
+
+
+def limit(seconds):
+    """How far a clip that long may run off."""
+    return float("inf") if seconds < TAP_S else SHORT_DRIFT_S if seconds < SHORT_CLIP_S else DRIFT_S
+
+
+def clips(parts, own):
+    """The clips of the pieces of one file, at as few speeds as can be: the file's own speed (`own`,
+    None where the tempo moves) before any other, then one that a longer clip has already."""
+    speeds, chosen = [own] if own else [], {}
+    for piece in sorted(parts, key=lambda p: p.s0 - p.s1):
+        seconds = piece.s1 - piece.s0
+
+        def off(speed, piece=piece, seconds=seconds):
+            return abs(speed.per_beat / piece.per_beat - 1) * seconds
+        fits = [s for s in speeds if off(s) < limit(seconds) and
+                (seconds < TAP_S or s.own or s.keylock == piece.keylock)]
+        if own in fits and off(own) < DRIFT_S:
+            chosen[piece] = own
+        elif fits:
+            chosen[piece] = min(fits, key=off)
+        else:
+            chosen[piece] = Speed(piece.per_beat, piece.keylock)
+            speeds.append(chosen[piece])
+    out = []
+    for piece in sorted(parts, key=lambda p: p.beat0):
+        last = out[-1] if out else None
+        if (last and last.load is piece.load and last.speed is chosen[piece] and abs(last.beat1 - piece.beat0) < 1e-3 and
+                abs(last.at(piece.beat0) - piece.s0) < DRIFT_S and abs(last.at(piece.beat1) - piece.s1) < DRIFT_S):
+            last.beat1 = piece.beat1
+        else:
+            out.append(Clip(piece, chosen[piece]))
+    return out
+
+
 class Arranged:
     """A set folder on the project's time line."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, follow_tempo=False):
         self.folder = os.path.abspath(folder)
         self.set = Set(read(os.path.join(self.folder, LOG)))
         if not self.set.loads:
             raise ValueError("no deck plays anything in %s" % LOG)
-        self.tempo = Tempo(self.set.loads)
+        self.tempo = Tempo(self.set.loads, follow_tempo)
         self.tempo.align(self.set.loads)
-        self.pieces = [p for load in self.set.loads for p in pieces(load, self.tempo)]
+        self.clips = []
+        for deck, file in dict.fromkeys((load.deck, load.file) for load in self.set.loads):
+            parts = [p for load in self.set.loads if (load.deck, load.file) == (deck, file)
+                     for p in pieces(load, self.tempo)]
+            own = Speed(60 / self.tempo.steps[0][1], False, own=True) if len(self.tempo.steps) == 1 else None
+            self.clips += clips(parts, own)
         self.end = max(run[-1][0] for load in self.set.loads for _, run in load.runs)
 
     def transitions(self):
         """The set times where the number of decks playing changes."""
         heard = {}
-        for piece in self.pieces:
-            lo, hi = heard.get(piece.load, (piece.beat0, piece.beat1))
-            heard[piece.load] = (min(lo, piece.beat0), max(hi, piece.beat1))
+        for clip in self.clips:
+            lo, hi = heard.get(clip.load, (clip.beat0, clip.beat1))
+            heard[clip.load] = (min(lo, clip.beat0), max(hi, clip.beat1))
         return [self.tempo.time(round(edge / 4) * 4) for span in heard.values() for edge in span]
+
+    def left_out(self):
+        """What the log has and the project has not, a line each."""
+        out = []
+        if self.set.unheard:
+            out.append("left out: %d short plays with the deck's fader closed (CUE before the mix)" % self.set.unheard)
+        if self.set.skipped:
+            out.append("not in the project (they are in the recording): " + ", ".join(sorted(self.set.skipped)))
+        return out
 
 
 def wav_seconds(path):

@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * record: what the player does while a set is recorded, for the host
- * (launcher/record.py) at the far end of the virtio-serial port cdj.record.
+ * (mods/set_recorder/recorder/program.py) at the far end of the virtio-serial
+ * port cdj.record.
  * Not a row of the table: the port is there only when the host records.
  *
  * The host asks for the player's own getters by their symbol names, which are

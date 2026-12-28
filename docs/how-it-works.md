@@ -60,6 +60,7 @@ The code is shared; a player is the files that say how to build and run it.
 | `players/<id>/screen.json` | what the player's screen looks like to the checks: its size, where the waveform, the time readout and the title, key and BPM are, and the box that shows it is ready |
 | `players/<id>/media.json` | what the maker says the player reads: exFAT, which rekordbox library, and per audio format the highest sampling rate. `scripts/run/stick_check.py` names the sources |
 | `players/<id>/face.json` | the drawing of the player for the virtual deck app; the CDJ-2000NXS2's is its `layout.py` and `art.py` |
+| `players/<id>/effects.json` | the effects of a player with a mixer of its own, by the names on its panel, and the kind of each |
 | `players/<id>/actions.py` | for a player whose panel frame is not the CDJ report: its fields as the actions MIDI controllers and the app send (`ACTIONS`). For a CDJ that reports some keys elsewhere than the NXS2: those keys (`MOVED`) |
 | `players/<id>/firmware.py` | the firmware addresses and image shapes that its mods and the launcher share |
 | `players/<id>/check.json` | what the [release check](#checking-every-player) does to this player |

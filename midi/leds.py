@@ -92,41 +92,9 @@ import mido
 EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if EMU not in sys.path:
     sys.path.append(EMU)
+from cdj_actions import LAMPS  # noqa: E402
 from launcher import units  # noqa: E402
 
-# pnl byte, mask: the lamp is lit while any masked bit is set. A role mapped in
-# the mapping but missing here stays dark -- SYNC, which needs a second deck
-# to lock to before its lamp can be seen.
-#
-# The jog ring (JOGILM_W / JOGILM_R on the schematic) is two 2-bit levels in
-# byte 2: bits 3:2 from slot 0x0B54C09C, bits 1:0 from 0x0B54C0A0 (getters
-# 0x084DC640 / 0x084DC64A, packed at 0x0844F990). FUN_084DC768 sets them from
-# the JOG BRIGHTNESS setting (*0x0A35F6E0). Bits 3:2 read 3 whenever a deck is
-# up and flash on SLIP (the SLIP FLASHING setting); bits 1:0 have never been
-# seen lit, so which field is white and which red is by behaviour. The
-# headphone CUE LED has one colour, so it shows the ring lit at any level.
-LAMPS = {
-    "play": (0x00, 0x01),
-    "cue": (0x00, 0x02),
-    "slip": (0x00, 0x80),           # on at the 1st SLIP press, off at the 2nd
-    "master_tempo": (0x01, 0x04),   # on at the 1st MT press, off at the 2nd
-    "ring": (0x02, 0x0F),
-    "source_sd": (0x03, 0x02),      # dev_sd
-    "source_link": (0x03, 0x20),    # dev_link
-    "source_pc": (0x03, 0x80),      # dev_rekordbox
-    "source_disc": (0x04, 0x80),    # dev_disc
-    "tempo_reset": (0x02, 0x10),
-    "browse": (0x05, 0x80),
-    "tag_list": (0x05, 0x20),
-    "usb_indicator": (0x16, 0xFCFCFC),  # any of the three above the grey
-}
-# source_usb has no LAMPS entry: pressing dev_usb never set a bit anywhere in
-# byte 3/4 (unlike dev_sd/dev_disc/dev_link, each its own bit there), and "USB
-# is lit whenever none of the other three are" was tried and retracted -- it
-# is an inference, not a measured signal, and this project wires only what
-# the firmware is measured to send. usb_indicator above is a different lamp
-# (the port indicator next to the slot, not the source-select key) and does
-# have a measured signal.
 ROLE_NAMES = tuple(LAMPS)
 # The face key whose measured lamp (players/<model>/face.json) each role mirrors,
 # on a player that names its face: its lamps are those the face lights.

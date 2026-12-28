@@ -46,7 +46,6 @@ FEATURES = {
     "net": "a network card to the internet (--net)",
     "midi": "a MIDI controller (CDJ_CONTROLLER)",
     "headphones": "the headphones on a sound device of their own (CDJ_HEADPHONES)",
-    "record": "recording a set (--record)",
     "snapshot": "a saved start (SNAPSHOT)",
     "stick_image": "another stick image (MEDIA_IMG_SRC, MEDIA_IMG_SRC2)",
     "stick_folder": "a folder as the stick (MEDIA_MODE)",
@@ -187,6 +186,7 @@ class Model:
         self.upd = values.get("MODEL_UPD", "").split()
         self.upd_sha256 = values.get("MODEL_UPD_SHA256", "").split()
         self.upd_url = values.get("MODEL_UPD_URL", "")
+        self.fw_page = values.get("MODEL_FW_PAGE", "")
         self.sections = values.get("MODEL_SECTIONS") or ("files" if len(self.upd) > 1 else "manifest")
         self.fw_pin = values.get("MODEL_FW_PIN") or "exact"
         self.flash_id = values.get("MODEL_FLASH_ID", "")

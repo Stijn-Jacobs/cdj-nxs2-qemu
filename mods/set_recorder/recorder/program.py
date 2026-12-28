@@ -1,18 +1,15 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""--record <folder>: what a Linux player plays and how it is played, for a DAW.
+"""Recording a player whose program is asked what it does.
 
 The player's stand-in (linux/standin/kinds/record.c) sends its master and the
 values of the player's own getters over a virtio-serial port, both counted in
-master frames. This writes them down in the folder:
+master frames. This writes them down in the set's folder: master.wav, 24 bits,
+set.jsonl (SETLOG.md) and the tracks off the stick.
 
-  master.wav   the master, 24 bits
-  set.jsonl    what the decks and the mixer did, a JSON object per line:
-               {"t": seconds into master.wav, "deck": 1.. or 0 for the mixer,
-               "event": ..., "value": ...}
-  tracks/      the audio files of the tracks that were loaded, off the stick
+What to ask a player and what its numbers mean is in its record.json:
 
-What to ask a player and what its numbers mean is in mods/set_recorder/<id>/record.json:
-
+  keys           {"record", "mark"}: the player's record and track mark keys
+  lamp           the lamp of the record key
   position_rate  the positions' samples a second
   objects        the engine objects the getters belong to: {name: the symbol
                  of the function that returns it}
@@ -33,49 +30,29 @@ What to ask a player and what its numbers mean is in mods/set_recorder/<id>/reco
                  whose time is a percentage, the reading of a full depth and
                  {channel: deck}, 0 for the master
 """
-import json
 import os
 import queue
-import re
 import socket
 import struct
-import subprocess
-import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import stick_tracks
-from .chain import say
+from launcher.beside import Beside
+from launcher.chain import say
+
+from . import key, players, setfolder
 
 MARK = object()     # in the queue of what came from the player: a TRACK MARK
-EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MOD = os.path.join(EMU, "mods", "set_recorder")
-SWITCH = "CDJ_SET_RECORDER"         # the mod's knob
-CONVERTER = os.path.join(MOD, "daw", "set2flp.py")
 HEAD = struct.Struct("<BBHI")       # record.c's RecordHead
 NO_LENGTH = 24 * 3600 * 1000        # ms; a player without a track gives a length beyond this
 # A position that is off by more samples than this between two blocks was moved, not played.
 JUMP = 2048
-STEM_MAX = 80
 NEAR_MS = 3                         # the player's times are whole ms, its positions samples
 STILL_S = 0.02
 POS_S = 0.05
 # How long a line waits for one that belongs before it.
 SORT_S = 0.5
-
-
-def load(model_id):
-    with open(os.path.join(MOD, model_id, "record.json"), encoding="utf-8") as f:
-        return json.load(f)
-
-
-def button(model_id):
-    """The record key of a player that can be recorded (record.json "button"), else None."""
-    try:
-        return load(model_id).get("button")
-    except FileNotFoundError:
-        return None
 
 
 class Asked:
@@ -125,53 +102,29 @@ class Deck:
         self.told = 0                   # the frame of the last pos line
 
 
-class Lines:
-    """The lines of set.jsonl on their way to the file, which gets them in the order
-    of their times. A value may be a future."""
-
-    def __init__(self, write):
-        self.write, self.waiting, self.count = write, [], 0
-
-    def add(self, at, line, before=False):
-        """`before` puts it before the other lines of its time."""
-        self.count += 1
-        self.waiting.append(((at, not before, self.count), line))
-
-    def write_until(self, at):
-        """Writes the lines up to `at`, every one with None."""
-        self.waiting.sort(key=lambda waiting: waiting[0])
-        while self.waiting and (at is None or self.waiting[0][0][0] <= at):
-            line = self.waiting[0][1]
-            if hasattr(line["value"], "result"):
-                # A track still being read off the stick holds up what follows it.
-                if at is not None and not line["value"].done():
-                    return
-                line["value"] = line["value"].result()
-            self.write(json.dumps(line, ensure_ascii=False))
-            del self.waiting[0]
-
-
 class SetLog:
     """Turns the values into the lines of set.jsonl. `write` takes a line;
-    `track` gives a load line's value for the player's path of a file, off
-    this thread."""
+    `track` gives a load line's value for the player's path of a file, off this
+    thread; `mixer` is what players.mixer() says."""
 
-    def __init__(self, spec, player, write, track):
-        self.spec, self.track = spec, track
+    def __init__(self, spec, player, write, track, mixer=None):
+        self.spec, self.track, self.mixer = spec, track, mixer
         self.asked = Asked(spec)
         self.rate = 44100
         self.tables, self.values, self.told = {}, {}, {}
         self.decks = {int(d): Deck() for d in spec["decks"]}
         self.files = {d: "" for d in self.decks}
         self.touched, self.frame = set(), 0
-        self.lines = Lines(write)
+        self.lines = setfolder.Lines(write)
         self.reader = ThreadPoolExecutor(1)
         self.player, self.effect = player, None
 
     def begin(self, rate):
         self.rate = rate
         self._line(0, 0, "set", {"version": 1, "clock": "master_frames", "rate": rate, "player": self.player})
-        self._line(0, 0, "audio", {"file": "master.wav", "role": "master", "start": 0})
+        self._line(0, 0, "audio", {"file": setfolder.MASTER, "role": "master", "start": 0})
+        if self.mixer:
+            self._line(0, 0, "mixer", self.mixer)
 
     def table(self, number, data):
         name, values = self.asked.table(number, data)
@@ -423,114 +376,16 @@ class Wav:
         self.file.close()
 
 
-class Tracks:
-    """The loaded tracks off the sticks: their details, and a copy of each in
-    the set's folder. `sticks` is [(where the player mounts it, the stick)]."""
-
-    def __init__(self, folder, sticks):
-        self.folder, self.sticks = folder, sticks
-        self.open, self.copied = {}, {}
-
-    def __call__(self, path, seconds):
-        value = {"file": path, "duration": seconds}
-        for mount, stick in self.sticks:
-            if path.startswith(mount + "/"):
-                try:
-                    self._look(stick, path[len(mount):], value)
-                except (OSError, ValueError) as e:
-                    say("the recording has no copy of %s: %s" % (path, e))
-        return value
-
-    def by_id(self, number, seconds):
-        """The load line's value for the track with that rekordbox id on the first stick."""
-        value = {"file": "track %d" % number, "duration": seconds}
-        path = self.sticks[0][1]
-        try:
-            track = next((t for t in self._stick(path).tracks if t["id"] == number), None)
-            if track:
-                self._look(path, track["audio"], value)
-            else:
-                say("the recording has no copy of track %d: it is not on the stick" % number)
-        except (OSError, ValueError) as e:
-            say("the recording has no copy of track %d: %s" % (number, e))
-        return value
-
-    def _stick(self, path):
-        if path not in self.open:
-            self.open[path] = stick_tracks.Stick(path)
-        return self.open[path]
-
-    def _look(self, path, name, value):
-        stick = self._stick(path)
-        track = stick.track(name)
-        if track:
-            grid = stick.grid(track)
-            value.update(title=track["title"], artist=track["artist"])
-            if stick_tracks.tempo(grid):
-                value["bpm"] = round(stick_tracks.tempo(grid), 2)
-            value["beats"] = [[beat, ms / 1000] for beat, ms in grid]
-        if (path, name) not in self.copied:
-            self.copied[path, name] = self._copy(name, stick.read(name))
-        value["file"] = self.copied[path, name]
-
-    def _copy(self, name, data):
-        stem, ext = os.path.splitext(re.sub(r'[<>:"/\\|?*]', "_", name.rsplit("/", 1)[1]))
-        stem = stem[:STEM_MAX].rstrip(" .")     # a set in a deep folder stays within Windows' path limit
-        taken, copy = {c.lower() for c in self.copied.values()}, "tracks/" + stem + ext
-        n = 1
-        while copy.lower() in taken:
-            n += 1
-            copy = "tracks/%s (%d)%s" % (stem, n, ext)
-        os.makedirs(os.path.join(self.folder, "tracks"), exist_ok=True)
-        with open(os.path.join(self.folder, copy), "wb") as f:
-            f.write(data)
-        return copy
-
-
-def new_folder(base, now=None):
-    """A folder for one more set under `base`, named after the date and time; never one
-    that is there already."""
-    name = time.strftime("set-%Y-%m-%d-%H%M", time.localtime(now))
-    folder, n = os.path.join(base, name), 1
-    while os.path.exists(folder):
-        n += 1
-        folder = os.path.join(base, "%s-%d" % (name, n))
-    return folder
-
-
-def export(folder):
-    """The FL Studio project of the set in `folder`, written beside it. The recording
-    stays as it is when this fails."""
-    command = [sys.executable, CONVERTER, folder]
-    done = subprocess.run(command, capture_output=True, text=True, errors="replace")
-    for line in done.stdout.splitlines():
-        say(line)
-    if done.returncode:
-        say("the recording is kept, but no FL Studio project could be written from it:")
-        say((done.stderr.strip().splitlines() or ["exit code %d" % done.returncode])[-1])
-        say('to try again: "%s" "%s" "%s"' % tuple(command))
-
-
-def folder_problem(folder):
-    """Why a set cannot be recorded into `folder`, or ""."""
-    if os.path.exists(os.path.join(folder, "set.jsonl")) or os.path.exists(os.path.join(folder, "master.wav")):
-        return "%s already holds a recording; name another folder" % folder
-    if os.path.exists(folder) and not os.path.isdir(folder):
-        return "%s is not a folder" % folder
-    if not os.path.isdir(folder) and not os.path.isdir(os.path.dirname(os.path.abspath(folder))):
-        return "there is no folder %s to make it in" % os.path.dirname(os.path.abspath(folder))
-    return ""
-
-
 class Recorder:
     """The far end of the port, for as long as the player runs."""
 
     def __init__(self, folder, model, sticks, port):
         self.folder, self.port = folder, port
         os.makedirs(folder, exist_ok=True)
-        self.set = open(os.path.join(folder, "set.jsonl"), "w", 1, encoding="utf-8", newline="\n")
-        self.wav = Wav(os.path.join(folder, "master.wav"))
-        self.log = SetLog(load(model.id), model.title, lambda line: self.set.write(line + "\n"), Tracks(folder, sticks))
+        self.set = open(os.path.join(folder, setfolder.LOG), "w", 1, encoding="utf-8", newline="\n")
+        self.wav = Wav(os.path.join(folder, setfolder.MASTER))
+        self.log = SetLog(players.load(model.id), model.title, setfolder.writer(self.set),
+                          setfolder.Tracks(folder, sticks), players.mixer(model.id))
         self.chunks = queue.SimpleQueue()
         self.sock = None
         self.started = self.closed = self.begun = False
@@ -614,10 +469,41 @@ class Recorder:
         if self.begun:
             say("the set is in %s: %s of sound" % (self.folder, time.strftime("%H:%M:%S", time.gmtime(
                 self.wav.frames / self.wav.rate))))
-            export(self.folder)
+            setfolder.export(self.folder)
 
 
 def port_args(port):
     """The player's QEMU options for it."""
     return ["-chardev", "socket,id=record,host=127.0.0.1,port=%d,server=on,wait=off" % port,
             "-device", "virtserialport,chardev=record,name=cdj.record"]
+
+
+class Program(Beside):
+    """The recorder of a start. The key and --record are one: with a folder the
+    recording begins at once and lasts as long as the player."""
+
+    def __init__(self, start):
+        self.player, self.env, self.folder = start.player, start.env, start.option
+        self.port = start.port()
+        self.qemu_args = port_args(self.port)
+        self.wants_panel = start.panel
+        self.key = None
+
+    def start(self, running):
+        spec, own = players.load(self.player.id), len(running.sticks) > 1     # it records to its second port's stick
+        pressed = [players.key(self.player.id, spec["keys"][name]).hold_datagram() for name in ("record", "mark")]
+        self.key = key.RecordKey(pressed, players.lamp(self.player.id, spec["lamp"]), own,
+                                 lambda: self._recorder(running.sticks), running.tell, self.folder)
+        self.lines, self.poll = self.key.lines, self.key.poll
+
+    def _recorder(self, sticks):
+        base = setfolder.folder_base(self.env)
+        if not self.folder:
+            os.makedirs(base, exist_ok=True)
+        recorder = Recorder(self.folder or setfolder.new_folder(base), self.player, sticks, self.port)
+        recorder.start()
+        return recorder
+
+    def close(self):
+        if self.key:
+            self.key.close()

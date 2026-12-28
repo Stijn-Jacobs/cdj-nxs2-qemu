@@ -1,14 +1,21 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The DAWproject of a set log, read back: where each clip plays, routing, lanes, files."""
+"""The DAWproject of a set log, read back: where each clip plays, routing, lanes, files.
+Each one is also checked against the published schemas (dawproject/)."""
 import os
 import xml.etree.ElementTree as ET
 import zipfile
 
 import pytest
+from lxml import etree
 
 import set2dawproject
 import setlog
-from test_set2flp import Log, wav
+from test_set2flp import MIXER, Log, wav
+
+RECORDING = setlog.RECORDING % ""
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCHEMAS = {name: etree.XMLSchema(etree.parse(os.path.join(HERE, "dawproject", schema)))
+           for name, schema in (("project.xml", "Project.xsd"), ("metadata.xml", "MetaData.xsd"))}
 
 
 class Project:
@@ -17,6 +24,8 @@ class Project:
         self.path = os.path.join(log.folder, "set.dawproject")
         self.notes = set2dawproject.Export(log.folder, self.path, **how).run()
         self.zip = zipfile.ZipFile(self.path)
+        for name, schema in SCHEMAS.items():
+            schema.assertValid(etree.fromstring(self.zip.read(name)))
         self.root = ET.fromstring(self.zip.read("project.xml"))
         self.tracks = {t.get("name"): t for t in self.root.iter("Track")}
         self.lanes = {lanes.get("track"): lanes for lanes in self.root.find("Arrangement/Lanes")}
@@ -31,6 +40,11 @@ class Project:
         out = []
         for clip in self.lane(name).iter("Clip"):
             time, start = float(clip.get("time")), float(clip.get("playStart"))
+            if clip.get("contentTimeUnit") == "seconds":
+                per_beat = 60 / self.tempo[0][1]
+                out.append((time, time + float(clip.get("duration")),
+                            lambda beat, time=time, start=start: start + (beat - time) * per_beat))
+                continue
             warps = [(float(w.get("time")), float(w.get("contentTime"))) for w in clip.iter("Warp")]
 
             def at(beat, time=time, start=start, warps=warps):
@@ -56,9 +70,9 @@ def log(tmp_path):
 
 
 def test_two_decks_in_step_each_play_their_own_file_at_their_own_speed(log):
-    log.load(1, "a.wav", 120, 100, keylock=True)
-    log.load(2, "b.wav", 126, 100)
-    log.play(1, 0, 40, 10, 1.0, jitter=0.002)
+    log.load(1, "a.wav", 120, 100)
+    log.load(2, "b.wav", 126, 100, keylock=True)
+    log.play(1, 0, 50, 10, 1.0, jitter=0.002)
     log.play(2, 20, 60, 5, 120 / 126)
     project = Project(log)
     assert project.tempo == [(0, pytest.approx(120, abs=0.02))]
@@ -67,7 +81,8 @@ def test_two_decks_in_step_each_play_their_own_file_at_their_own_speed(log):
     begin, end, at = project.clips("Deck 2")[0]
     assert begin - first == pytest.approx(40, abs=0.02) and end - begin == pytest.approx(80, abs=0.04)
     assert at(begin) == pytest.approx(5, abs=0.004) and at(end) == pytest.approx(5 + 40 * 120 / 126, abs=0.01)
-    assert [a.get("algorithm") for a in project.root.iter("Audio")] == ["stretch", "repitch"]
+    assert [a.get("algorithm") for a in project.root.iter("Audio")] == [None, "stretch"]
+    assert [c.get("contentTimeUnit") for c in project.root.iter("Clip")] == ["seconds", "beats"]
     audio = next(project.root.iter("Audio"))
     assert (audio.get("duration"), audio.get("sampleRate"), audio.get("channels")) == ("100", "8000", "2")
 
@@ -98,10 +113,11 @@ def test_the_recorded_master_keeps_its_own_speed_over_a_tempo_change(log):
     log.add(30, 1, "stop", 28.5)
     wav(os.path.join(log.folder, "master.wav"), 33)
     log.add(0, 0, "audio", {"file": "master.wav", "role": "master", "start": 0.0})
-    project = Project(log)
+    assert Project(log).tempo == [(0, pytest.approx(120, abs=0.05))]
+    project = Project(log, follow_tempo=True)
     assert [bpm for _, bpm in project.tempo] == [pytest.approx(120, abs=0.05), pytest.approx(126, abs=0.3)]
     # Seconds since the first beat, by the project's own tempo, are seconds in the file.
-    first, last, at = project.clips("EXACT master")[0]
+    first, last, at = project.clips(RECORDING)[0]
     beat, elapsed = first, at(first)
     assert elapsed == pytest.approx(2, abs=0.01)        # the recording began two seconds before the deck
     steps = project.tempo + [(last, None)]
@@ -110,7 +126,7 @@ def test_the_recorded_master_keeps_its_own_speed_over_a_tempo_change(log):
         beat = until
         assert at(beat) == pytest.approx(elapsed, abs=0.001)
     assert elapsed == pytest.approx(33, abs=0.001)
-    assert project.tracks["EXACT master"].find("Channel/Mute").get("value") == "true"
+    assert project.tracks[RECORDING].find("Channel/Mute").get("value") == "true"
 
 
 def test_every_gain_is_on_the_way_to_the_master_once(log):
@@ -142,7 +158,7 @@ def test_every_gain_is_on_the_way_to_the_master_once(log):
 def test_an_eq_kill_moves_its_own_band(log):
     log.load(1, "a.wav", 120, 100)
     log.play(1, 0, 40, 0, 1.0)
-    for t, db in ((0, 0.0), (10, setlog.EQ_KNOB_DB[0]), (20, setlog.EQ_KNOB_DB[1])):
+    for t, db in ((0, 0.0), *zip((10, 20), MIXER["eq"]["knob_db"])):
         log.add(t, 1, "eq_low", db)
     project = Project(log)
     bands = project.tracks["Deck 1"].findall("Channel/Devices/Equalizer/Band")
@@ -158,6 +174,15 @@ def test_a_set_without_a_mixer_has_only_the_decks(log):
     project = Project(log)
     assert list(project.tracks) == ["Deck 1", "Master"] and not list(project.root.iter("Equalizer"))
     assert [m.get("name") for m in project.root.iter("Marker")] == ["Mark 1"]
+
+
+def test_the_schema_is_the_one_of_the_version_the_project_names(log):
+    log.load(1, "a.wav", 120, 4)
+    log.play(1, 0, 3, 0, 1.0)
+    root = etree.fromstring(Project(log).zip.read("project.xml"))
+    assert root.get("version") == "1.0"
+    root.find(".//Clip").attrib.pop("time")
+    assert not SCHEMAS["project.xml"].validate(root)
 
 
 def test_ids_are_unique_and_every_reference_is_there(log):
@@ -185,5 +210,5 @@ def test_the_sound_is_named_from_the_project_or_put_into_it(log):
         assert project.zip.read(path) == f.read()
     os.remove(os.path.join(log.folder, "tracks", "a b.wav"))
     project.zip.close()
-    log.rows[0]["value"]["file"] = "tracks/gone.wav"
+    next(r for r in log.rows if r["event"] == "load")["value"]["file"] = "tracks/gone.wav"
     assert Project(log).notes == ["missing: tracks/gone.wav"]

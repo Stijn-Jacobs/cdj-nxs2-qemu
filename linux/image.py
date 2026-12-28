@@ -239,7 +239,8 @@ def guest_initrd(m, folder, standin_so, cabinet=None):
     overlay_path = os.path.join(folder, "overlay.cpio")
     initrd = os.path.join(folder, "guest-initrd.cpio")
     logo = os.path.join(folder, BOOT_LOGO_PPM)
-    data = overlay(m, standin_so, logo if os.path.isfile(logo) else None, cpio.member(initramfs, m.player), cabinet)
+    player = cpio.member(initramfs, m.player.split()[0])  # the profile names it with its arguments
+    data = overlay(m, standin_so, logo if os.path.isfile(logo) else None, player, cabinet)
     try:
         with open(overlay_path, "rb") as f:
             same = f.read() == data

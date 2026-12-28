@@ -20,3 +20,6 @@ __pycache__/
 /build/
 /runs/
 /env.sh
+
+# The mods list of the browser pages, written by scripts/web/export_mods.py.
+/web/mods.json*

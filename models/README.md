@@ -99,6 +99,7 @@ and how the emulator runs it.
 | `MODEL_UPD` | the update file names; several names mean one file per section, in section order |
 | `MODEL_UPD_SHA256` | their SHA-256s, in the same order. On an SH player a non-matching update is refused (unless `--any-firmware`); on a Linux player it is a tested reference, so a non-matching but unpackable update installs with a warning |
 | `MODEL_UPD_URL` | where the vendor publishes the update, as a zip holding the file(s) of `MODEL_UPD`; only for the players whose update is not behind a key. The release check downloads it to check the update against `MODEL_UPD_SHA256` |
+| `MODEL_FW_PAGE` | the maker's support page of the player, which lists its update; the patch page links it |
 | `MODEL_MAIN_SECTION`, `MODEL_GUI_SECTION` | which section holds MAIN and the GUI image |
 | `MODEL_MAIN_LZSS` | offset of MAIN's LZSS stream in the S-record image (after its 4-byte length) |
 | `MODEL_MAIN_PACKED` | the image in `extract/` the `lzss_decode` step decodes, the offset of the stream in it and, optionally, the offset where decoding stops, where that is not the MAIN section's S-record image at `MODEL_MAIN_LZSS` |

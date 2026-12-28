@@ -83,6 +83,16 @@ def test_output_port_is_the_profiles_or_the_first_that_matches():
     assert profiles.output_port({}, "DDJ-FLX4", names) == ""
 
 
+def test_a_units_only_port_is_the_profiles_whatever_the_system_calls_it():
+    """The DJ-202's profile has Windows' names; on a Mac both ports are "DJ-202"."""
+    unit = profiles.load_json(profiles.controller_path("roland-dj-202"), "profile")
+    assert profiles.input_ports(unit, ["DJ-202"]) == {"DJ-202": "DJ-202 0"}
+    assert profiles.input_ports(unit, ["DJ-202 0", "DJ-202 1"]) == {"DJ-202 0": "DJ-202 0", "DJ-202 1": "DJ-202 1"}
+    assert profiles.input_ports({"controls": {"a": {}}}, ["DDJ"]) == {"DDJ": "DDJ"}
+    assert profiles.output_port(unit, "DJ-202", ["IAC", "DJ-202"]) == "DJ-202"
+    assert profiles.output_port(unit, "DJ-202", ["DJ-202 0", "DJ-202 1"]) == "DJ-202 1"
+
+
 def test_available_lists_every_shipped_profile():
     names = [n for n, _ in profiles.available()]
     assert names == sorted(os.path.basename(p)[:-5] for p in CONTROLLERS)

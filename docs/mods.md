@@ -65,7 +65,8 @@ mod's folder are in [`modtools/`](#the-tools).
 
 **Every other player** has no mod yet. The firmware patches above are code written for one player's
 firmware and verified against it; another player needs
-its own. A mod runs only on the players its `mod.conf` lists in `MOD_MODELS`.
+its own. A mod runs only on the players its `mod.conf` lists in `MOD_MODELS`, or with `MOD_DATA` those it has a
+folder with that file for.
 
 Each mod has a page of its own: its knobs and what it patches. `osc` needs a relay on the emulator
 (`python3 scripts/net/osc_relay.py`, see its page); `ableton_link` is reached
@@ -315,6 +316,13 @@ UDP send wrapper, ...). Words a mod's routines hand each other at the end of
 the free space (`FreeEnd`) belong to that mod; no two mods may take the same
 bytes, which the tests check.
 
+The pages that patch in a browser build their lists from the same folders.
+`MOD_NAME`, `MOD_BLURB` (the sentence the mod is listed with) and `MOD_GUIDE`
+(what a DJ needs to know: what shows, which keys, what a track needs) in
+`mod.conf` are their words; left out, the name is made from the folder's and
+`MOD_DESCRIPTION` stands for the two texts. `MOD_WITHHELD="<why>"` keeps a mod
+off the patch page while it is not ready for a player.
+
 `MOD_MEMORY` in `mod.conf` names the players whose running firmware can take
 the mod over USB (`install_mod.py`). Leave it out unless all of the mod is in
 MAIN and nothing in it counts on start-up: a hook has to sit on code that runs
@@ -366,6 +374,13 @@ otherwise logs `standin <row>: not the code the mod was made for ..., left
 alone` to the player's console log (`logs/<model>.log`).
 `patch_update.py --model <id>` refuses a Linux player: nothing is written
 into its update.
+
+### Something to run beside the player
+
+A mod can also run something on the host while the player runs. Its `mod.conf` names
+a file of its folder in `MOD_BESIDE`, and can give `start.sh` an option that switches the
+mod on for one start (`MOD_OPTION`, `MOD_OPTION_HELP`). What that file has to have is at
+the top of [`launcher/beside.py`](../launcher/beside.py); `set_recorder` is the example.
 
 ### What a mod author needs per player
 

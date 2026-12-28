@@ -3,7 +3,6 @@
 built on the host into the small player of tests/mods/setlog_player.c, and what
 recset.py makes of its log: one clock with the WAVs, a track mark, a cut off
 recording, a program it does not know, and a stick it cannot write to."""
-import importlib.util
 import json
 import os
 import re
@@ -15,13 +14,12 @@ import wave
 
 import pytest
 
+import recset
 from helpers import path
 
 CC = shutil.which("gcc") or shutil.which("cc")
 FOLDER = path("mods", "set_recorder", "xdjrx3")
-SPEC = importlib.util.spec_from_file_location("recset", os.path.join(FOLDER, "recset.py"))
-recset = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(recset)
+setfile = next(r for r in recset.readers() if r.__file__.startswith(FOLDER))
 
 BLOCKS, MARK = 5000, 2500
 
@@ -53,7 +51,7 @@ def _lines(folder):
 def test_a_set_and_its_wavs_have_one_clock(player, tmp_path):
     stick = _record(player, tmp_path)
     assert sorted(os.listdir(stick)) == ["REC001.SET", "REC001.WAV", "REC002.WAV"]
-    recset.convert(str(stick / "REC001.SET"), str(tmp_path / "set"))
+    recset.convert([str(stick / "REC001.SET")], str(tmp_path / "set"))
     with wave.open(str(tmp_path / "set" / "master.wav")) as w:
         frames = struct.unpack("<%dI" % w.getnframes(), w.readframes(w.getnframes()))
     assert frames == tuple(range(64 * BLOCKS))
@@ -83,7 +81,7 @@ def test_a_wav_is_synced_after_it_got_its_name(player, tmp_path):
 
 def test_the_log_is_small(player, tmp_path):
     stick = _record(player, tmp_path)
-    found = recset.records((stick / "REC001.SET").read_bytes())
+    found = setfile.records((stick / "REC001.SET").read_bytes())
     assert len([r for r in found if r[0] == "P"]) < 2 * 2 * (64 * BLOCKS / 44100) + 30
     fader = [r for r in found if r[0] == "V" and struct.unpack("<f", r[3][:4].ljust(4, b"\0"))[0] == 0.5]
     assert len(fader) == 1 and 64 * 2000 <= fader[0][2] < 64 * 2000 + 44100
@@ -93,12 +91,12 @@ def test_the_log_is_small(player, tmp_path):
 def test_a_recording_that_was_cut_off(player, tmp_path):
     stick = _record(player, tmp_path, "cut")
     assert sorted(os.listdir(stick)) == ["REC001.SET", "REC001.WAV", "RECTMP.WAV"]
-    recset.convert(str(stick / "REC001.SET"), str(tmp_path / "set"))
+    recset.convert([str(stick / "REC001.SET")], str(tmp_path / "set"))
     assert any(e["event"] == "play" for e in _lines(tmp_path / "set"))
     with wave.open(str(tmp_path / "set" / "master.wav")) as w:
         assert w.getnframes() == 64 * BLOCKS
     whole = (stick / "REC001.SET").read_bytes()
-    assert recset.records(whole[:-3]) == recset.records(whole)[:-1]
+    assert setfile.records(whole[:-3]) == setfile.records(whole)[:-1]
 
 
 @pytest.mark.parametrize("program", ["123456780", "12345678"])

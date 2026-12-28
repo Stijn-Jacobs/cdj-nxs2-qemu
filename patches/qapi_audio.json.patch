@@ -1,13 +1,21 @@
 diff --git a/qapi/audio.json b/qapi/audio.json
-index 2df87b9..0cb47a8 100644
+index 2df87b9..88b2e7a 100644
 --- a/qapi/audio.json
 +++ b/qapi/audio.json
-@@ -158,12 +158,16 @@
+@@ -158,12 +158,26 @@
  #
  # @buffer-count: number of buffers
  #
 +# @name: name of the playback device; the default one is used if not
 +#     set, and "help" lists them (since 11.1)
++#
++# @device-channels: number of channels of a playback device that keeps
++#     its own format and rate; those the stream does not play on are
++#     left to other streams (default: the device is set to the
++#     stream's format) (since 11.1)
++#
++# @first-channel: the first of the device's channels the stream plays
++#     on (default 0) (since 11.1)
 +#
  # Since: 4.0
  ##
@@ -15,12 +23,14 @@ index 2df87b9..0cb47a8 100644
    'base': 'AudiodevPerDirectionOptions',
    'data': {
 -    '*buffer-count': 'uint32' } }
-+    '*buffer-count': 'uint32',
-+    '*name':         'str' } }
++    '*buffer-count':    'uint32',
++    '*name':            'str',
++    '*device-channels': 'uint32',
++    '*first-channel':   'uint32' } }
  
  ##
  # @AudiodevCoreaudioOptions:
-@@ -396,12 +400,25 @@
+@@ -396,12 +410,25 @@
  #
  # @buffer-count: number of buffers (default 4)
  #

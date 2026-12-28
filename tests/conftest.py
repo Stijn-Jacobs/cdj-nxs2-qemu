@@ -13,7 +13,7 @@ import pytest
 TESTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TESTS)
 
-for sub in ("mods/set_recorder/daw", "midi", "scripts/run", "scripts/net", "scripts/firmware", "scripts/media",
+for sub in ("mods/set_recorder", "mods/set_recorder/daw", "midi", "scripts/run", "scripts/net", "scripts/firmware", "scripts/media",
             "scripts/dev/debug", "scripts/dev/debug/cdj850", "modtools"):
     path = os.path.join(ROOT, *sub.split("/"))
     if path not in sys.path:

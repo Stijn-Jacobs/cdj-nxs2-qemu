@@ -249,7 +249,7 @@ def load_records(img, profile):
             for k in range(profile.loadtab_n)]
 
 
-def known_gui_sites(stock_img, profile, names=KNOWN_GUI_SITES):
+def known_gui_sites(stock_img, profile, names=KNOWN_GUI_SITES, tables=KNOWN_GUI_TABLES):
     """Byte ranges of the display image where a mod may rewrite code: the
     routine sites patch_gui.py ships, found in the stock image by their
     instructions, and the bytes of the known rewrites.
@@ -266,7 +266,7 @@ def known_gui_sites(stock_img, profile, names=KNOWN_GUI_SITES):
         mod = patch_gui.MODS[name]
         for at in sigfind.sig_hits(image, mod.sig):
             ranges.append((at + 2 * mod.start, at + 2 * mod.end))
-    shipped = [name for name in KNOWN_GUI_TABLES if name in patch_gui.TABLES]
+    shipped = [name for name in tables if name in patch_gui.TABLES]
     spans = {}
     sigpatch.patch_tables(stock_img, patch_gui.TABLES, shipped, 'validate', {}, spans)
     for name in shipped:
@@ -283,7 +283,7 @@ def check_gui_image(stock_img, out_img, profile, spans, rep):
         if dest == VECTOR_COPY_DEST and size:
             protected.append((src - profile.flash_base, src - profile.flash_base + size))
     known = known_gui_sites(stock_img, profile)
-    boot = known_gui_sites(stock_img, profile, OPEN_GUI_SITES)
+    boot = known_gui_sites(stock_img, profile, OPEN_GUI_SITES, tables=())
 
     def within(sites):
         return [(mod, lo, hi) for mod, kind, lo, hi in flat

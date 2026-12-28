@@ -13,8 +13,11 @@ from launcher import model
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FOLDERS = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(EMU, "mods", "*", "mod.conf")))
 FOLDERS.append(os.path.join(EMU, "docs", "mod-template"))
-ORDER = ["MOD_ENV", "MOD_ON", "MOD_OFF", "MOD_DEFAULT", "MOD_MODELS", "MOD_MEMORY", "MOD_DESCRIPTION", "MOD_BROWSER"]
-OPTIONAL = {"MOD_MEMORY", "MOD_BROWSER"}
+ORDER = ["MOD_ENV", "MOD_ON", "MOD_OFF", "MOD_DEFAULT", "MOD_MODELS", "MOD_DATA", "MOD_MEMORY", "MOD_DESCRIPTION",
+         "MOD_NAME", "MOD_BLURB", "MOD_GUIDE", "MOD_BESIDE", "MOD_OPTION", "MOD_OPTION_HELP", "MOD_BROWSER",
+         "MOD_WITHHELD"]
+OPTIONAL = {"MOD_MEMORY", "MOD_NAME", "MOD_BLURB", "MOD_GUIDE", "MOD_BESIDE", "MOD_OPTION", "MOD_OPTION_HELP",
+            "MOD_BROWSER", "MOD_WITHHELD"}
 
 
 def read(folder, name):
@@ -25,7 +28,8 @@ def read(folder, name):
 @pytest.mark.parametrize("folder", FOLDERS, ids=os.path.basename)
 def test_mod_conf_has_its_keys_in_order(folder):
     keys = re.findall(r"^(MOD_\w+)=", read(folder, "mod.conf"), re.M)
-    assert keys == [k for k in ORDER if k in keys or k not in OPTIONAL]
+    either = "MOD_MODELS" if "MOD_DATA" in keys else "MOD_DATA"
+    assert keys == [k for k in ORDER if k in keys or k not in OPTIONAL | {either}]
 
 
 @pytest.mark.parametrize("folder", FOLDERS, ids=os.path.basename)

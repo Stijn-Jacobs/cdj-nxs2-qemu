@@ -72,6 +72,30 @@ def test_a_4_channel_controller_carries_both(host_is):
     assert args[1] == "sdl,id=headphones,out.name=DDJ-400,out.device-channels=4,out.first-channel=2"
 
 
+MAC = b"2\tMacBook Air Speakers\n4\tDJ-202\n"
+
+
+@pytest.mark.parametrize("backend", headphones.PAIR_BACKENDS)
+@pytest.mark.parametrize("master, on", [("", "DJ-202,out.device-channels=4"),
+                                        ("DJ-202", "DJ-202,out.device-channels=4"),
+                                        ("MacBook Air Speakers", "MacBook Air Speakers")])
+def test_the_master_beside_the_headphones_of_a_4_channel_controller(host_is, backend, master, on):
+    """On its channels 1-2, or on the device CDJ_MASTER names."""
+    host_is(backend, MAC)
+    env = {"CDJ_HEADPHONES": "DJ-202 [3-4]", "CDJ_MASTER": master}
+    audio, args, _knobs = headphones.plan("qemu", env, backend)
+    assert audio == backend + ",out.name=" + on
+    assert args[1] == backend + ",id=headphones,out.name=DJ-202,out.device-channels=4,out.first-channel=2"
+
+
+def test_core_audio_gets_all_channels_of_a_device_with_more_than_two(host_is):
+    host_is("coreaudio", MAC)
+    env = {"CDJ_HEADPHONES": "MacBook Air Speakers", "CDJ_MASTER": "DJ-202"}
+    audio, args, _knobs = headphones.plan("qemu", env, "coreaudio")
+    assert audio == "coreaudio,out.name=DJ-202,out.device-channels=4"
+    assert args[1] == "coreaudio,id=headphones,out.name=MacBook Air Speakers"
+
+
 def test_a_controller_with_two_stereo_devices_takes_both(host_is, monkeypatch):
     said = []
     monkeypatch.setattr(headphones, "say", said.append)

@@ -8,9 +8,15 @@ the events used here, and the values they have in a channel or a track nothing
 was changed on, were read off projects saved by FL Studio 24; the ids of the
 mixer's and the tempo's automation targets are those of FL's scripting
 (midi.py, REC_*). Everything written is built here: no template project.
+The scales of FL's own controls are in flstudio.json.
 """
+import json
 import math
+import os
 import struct
+
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "flstudio.json"), encoding="utf-8") as _file:
+    FL = json.load(_file)
 
 PPQ = 96
 VERSION = "24.1.0.4212"
@@ -19,17 +25,14 @@ BUILD = 4212
 TRACKS = 500
 INSERTS = 127               # the master, 125 inserts and the "current" one
 SLOTS = 10
-VOLUME_UNITY = 12800        # of 16000
-VOLUME_MAX = 16000
-# The channel volume at which an audio clip plays its file at the file's own level. Measured in
-# renders of FL Studio 24.2.1.4526: at its default of 10000 a clip comes out twice as loud.
-CLIP_UNITY = 7065
-FADER_CURVE = 3.0           # gain = (e^(3x) - 1) / (e^2.4 - 1), x = volume / VOLUME_MAX, as FL renders
-EQ_RANGE_DB = 18.0          # of an insert's three EQ bands, 1800 steps either way
-EQ_FREQ_DEFAULT, EQ_Q_DEFAULT = (5777, 33145, 55825), 17500     # where FL puts its low shelf, peak, high shelf
+VOLUME_UNITY, VOLUME_MAX = FL["volume_unity"], FL["volume_max"]
+CLIP_UNITY = FL["clip_unity"]
+FADER_CURVE = FL["fader_curve"]
+EQ_RANGE_DB = FL["eq_range_db"]     # of an insert's three EQ bands, 100 steps a dB
+EQ_FREQ_DEFAULT, EQ_Q_DEFAULT = zip(*FL["eq_default"])
 
 TEMPO_TARGET = 0x40000005
-BPM_MIN, BPM_MAX = 10, 522  # the ends of a tempo automation clip
+BPM_MIN, BPM_MAX = FL["bpm"]        # the ends of a tempo automation clip
 VOLUME, PAN, SEPARATION, EQ_GAIN, EQ_FREQ, EQ_Q = 192, 193, 194, 208, 216, 224
 
 # A sampler channel's time stretching mode: the pitch goes with the speed, or stays.
@@ -162,7 +165,7 @@ class Insert:
     def __init__(self, name, color=0x565148, to=0):
         self.name, self.color, self.to = name, color, to
         self.volume, self.eq = VOLUME_UNITY, [0, 0, 0]
-        self.eq_freq, self.eq_q = list(EQ_FREQ_DEFAULT), [EQ_Q_DEFAULT] * 3
+        self.eq_freq, self.eq_q = list(EQ_FREQ_DEFAULT), list(EQ_Q_DEFAULT)
 
 
 class Project:

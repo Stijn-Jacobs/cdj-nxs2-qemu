@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Write a recorded set as an FL Studio project.
 
-    python daw/set2flp.py <set folder> [out.flp] [--full-paths]
+    python daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--full-paths]
 
 The set folder holds set.jsonl and the sound it names: the tracks, the
 recorded master and, from a player that gives them, the unmixed decks. The
@@ -26,29 +26,19 @@ TEMPO_COLOR = 0x3060C0
 FADER_INSERT, XFADER_INSERT, BUS_INSERT = 4, 8, 13
 NAMES = {"trim": "trim", "fader": "fader", "xfader_gain": "crossfader", "eq_low": "EQ low",
          "eq_mid": "EQ mid", "eq_high": "EQ high", "master": "Master"}
-# A deck's EQ knob is one band of the same kind on each of two inserts (trim + EQ, fader), both on
-# one lane, so the lane stays one thing to draw. (frequency, width) of each as FL stores them, low,
-# mid, high, fitted to the XDJ-RX3's EQ: white noise through FL gave the filters, a recording with
-# one band held gave the player's cut at half and at full down (setlog.EQ_KNOB_DB).
-EQ_BANDS = (((6543, 40000), (12189, 35939)), ((28198, 21896), (28349, 5822)), ((52646, 26650), (38949, 22723)))
-EQ_LANE_DB = ((-4.54, -10.84), (-2.82, -12.59), (-4.36, -12.26))      # what each of the two is set to there
 DRIFT_S = 0.004         # a clip shares a channel if it ends this close to where its own speed would
 
 
-def eq_lane(band, db):
-    """The gain of each of a knob's two FL bands for what the player logs. A boost adds up in the
-    two, so each takes half; the player's own shape there is not measured."""
-    if db >= 0:
-        return db / 2
-    return setlog.cut(db, *EQ_LANE_DB[band])
-
-
 class Export(setlog.Arranged):
-    def __init__(self, folder, out, full_paths):
-        super().__init__(folder)
+    def __init__(self, folder, out, full_paths=False, follow_tempo=False):
+        super().__init__(folder, follow_tempo)
         self.full_paths, self.out = full_paths, os.path.abspath(out)
         self.end_tick = self.tick(self.tempo.beat(self.end))
+        # A deck's EQ knob is one band of the same kind on each of two inserts (trim + EQ, fader),
+        # both on one lane, so the lane stays one thing to draw.
+        self.eq = setlog.Eq(self.set.mixer, "flstudio", [[band, band] for band in flp.FL["eq_default"]], share=2)
         self.project = flp.Project(os.path.basename(self.folder), self.tempo.steps[0][1])
+        self.channels = {}      # the sampler channel of each setlog.Speed
         self.notes = []
 
     @staticmethod
@@ -67,7 +57,8 @@ class Export(setlog.Arranged):
         return full.replace("/", "\\")
 
     def run(self):
-        self.add_tempo()
+        if len(self.tempo.steps) > 1:
+            self.add_tempo()
         offset = self.offset()
         for deck in sorted({load.deck for load in self.set.loads}):
             self.add_deck(deck, offset)
@@ -75,8 +66,7 @@ class Export(setlog.Arranged):
         self.add_exact()
         for i, t in enumerate(self.set.marks):
             self.project.marker(self.tick(self.tempo.beat(max(0.0, t))), "Mark %d" % (i + 1))
-        if self.set.skipped:
-            self.notes.append("not in the project (hear the EXACT master): " + ", ".join(sorted(self.set.skipped)))
+        self.notes += self.left_out()
         self.project.save(self.out)
         return self.notes
 
@@ -130,30 +120,27 @@ class Export(setlog.Arranged):
                 insert.volume = round(flp.volume_of(1 / scale) * flp.VOLUME_MAX)
         for band, event in enumerate(setlog.EQ):
             value = self.add_control((deck, FADER_INSERT + deck), deck, event,
-                                     lambda db: flp.eq_of(eq_lane(band, db)), lambda i: flp.eq_target(i, band))
+                                     lambda db: flp.eq_of(self.eq.gain(band, db)), lambda i: flp.eq_target(i, band))
             if value is None:
                 continue
-            for insert, (hz, width) in zip((first, fader), EQ_BANDS[band]):
+            for insert, (hz, width) in zip((first, fader), self.eq.bands[band]):
                 insert.eq[band] = round((value - 0.5) * 3600)
                 insert.eq_freq[band], insert.eq_q[band] = hz, width
-            if any(v < setlog.EQ_KNOB_DB[1] - 0.1 for _, v in self.set.controls[(deck, event)]):
+            if self.eq.beyond(self.set.controls[(deck, event)]):
                 self.notes.append("deck %d %s is cut deeper than the project goes" % (deck, NAMES[event]))
 
     def add_track(self, load, deck):
         project = self.project
         track = project.track(load.title, COLORS[deck], grouped=True)
-        channels = []       # (units, mode, channel)
         seconds, lead = self.file_times(load)
-        for piece in (p for p in self.pieces if p.load is load):
-            # The whole file in beats of the project, at this piece's speed.
-            units = round(seconds / piece.per_beat * 192)
-            mode = flp.STRETCH if piece.keylock else flp.RESAMPLE
-            channel = next((c for u, m, c in channels
-                            if m == mode and abs(u / units - 1) * (piece.s1 - piece.s0) < DRIFT_S), None)
-            if channel is None:
-                channel = project.sample(load.title, self.path(load.file), COLORS[deck], units, mode, deck)
-                channels.append((units, mode, channel))
-            self.add_clip(channel, track, piece.beat0, piece.beat1, piece.s0 + lead, piece.per_beat)
+        for clip in (c for c in self.clips if c.load is load):
+            speed = clip.speed
+            if speed not in self.channels:
+                # The whole file in beats of the project, at this speed.
+                units = 0 if speed.own else round(seconds / speed.per_beat * 192)
+                mode = flp.STRETCH if speed.keylock else flp.RESAMPLE
+                self.channels[speed] = project.sample(load.title, self.path(load.file), COLORS[deck], units, mode, deck)
+            self.add_clip(self.channels[speed], track, clip.beat0, clip.beat1, clip.s0 + lead, speed.per_beat)
 
     def file_times(self, load):
         """The length of a loaded track's file as FL will read it, and how far FL's time
@@ -188,7 +175,7 @@ class Export(setlog.Arranged):
         first = True
         for audio in sorted(self.set.audio, key=lambda a: a["deck"]):
             master = audio["role"] == "master"
-            name = "EXACT master" if master else "EXACT deck %d" % audio["deck"]
+            name = setlog.RECORDING % ("" if master else " deck %d" % audio["deck"])
             track = self.project.track(name, COLORS[0], muted=True, grouped=not first)
             first = False
             start = audio.get("start", 0.0)
@@ -215,12 +202,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("folder", help="the set folder, with " + setlog.LOG)
     parser.add_argument("out", nargs="?", help="the project to write (default: <folder>/<folder name>.flp)")
+    parser.add_argument("--follow-tempo", action="store_true",
+                        help="move the project's tempo with the DJ's (default: the one tempo held longest)")
     parser.add_argument("--full-paths", action="store_true", help="name the sound files by their full path")
     args = parser.parse_args(argv)
     folder = os.path.abspath(args.folder)
     out = args.out or os.path.join(folder, os.path.basename(folder) + ".flp")
     try:
-        notes = Export(folder, out, args.full_paths).run()
+        notes = Export(folder, out, args.full_paths, args.follow_tempo).run()
     except (OSError, ValueError, KeyError) as e:
         sys.exit("set2flp: %s" % e)
     for note in notes:

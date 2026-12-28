@@ -231,7 +231,8 @@ It has been tried on the XDJ-RX3 only.
 It is off until you choose a device: connect it, run `./setup.sh --reconfigure`
 and pick it from the list. Setup then asks where the master plays; Enter keeps
 the default device. A controller with one 4-channel sound card is listed on
-Windows as `<device> [3-4]`: headphones on its outputs 3-4, master on 1-2.
+Windows and macOS as `<device> [3-4]`: headphones on its outputs 3-4, master on
+1-2 unless you choose another device for it.
 `./start.sh --headphones "<device>"` (or `off`) changes it for one start.
 
 - To hear the master in the headphones, turn MIX to MASTER. If the player has a
@@ -244,7 +245,7 @@ Windows as `<device> [3-4]`: headphones on its outputs 3-4, master on 1-2.
 On the XDJ-RX3 and the CDJ-2000NXS2 you can record a set as you play it, with everything the decks
 and the mixer did, so that the mix can be rebuilt from its tracks in a DAW.
 
-The record keys are the [`set_recorder` mod](../mods/set_recorder/README.md), which
+Recording is the [`set_recorder` mod](../mods/set_recorder/README.md), which
 is off until you switch it on: say yes to it in `./setup.sh` (`./setup.sh
 --reconfigure` asks again), or add this line to `cdj.conf`:
 
@@ -254,7 +255,7 @@ CDJ_SET_RECORDER=1
 
 In v0.0.17 MASTER REC on the XDJ-RX3 recorded a set without that; after an update,
 switch the mod on once to have it back. Sets you recorded before stay usable.
-`--record`, below, needs no mod.
+`--record <folder>`, below, switches it on for one start.
 
 ### On the XDJ-RX3
 
@@ -271,8 +272,8 @@ Each recording gets a new folder named after the date and time, in `cdj-sets` in
 your home folder (`CDJ_RECORD_DIR` in the environment names another).
 TRACK MARK leaves a mark in the set.
 
-To record from the first sound until the player is closed, into a folder you
-name, without the key:
+To record from the start until the player is closed, into a folder you name,
+without the key:
 
 ```sh
 ./start.sh --model xdjrx3 --record my-set
@@ -304,10 +305,10 @@ The folder of a recording holds:
   as knob positions.
 - `tracks/`: copies of the tracks you loaded, off the stick image.
 - `<folder name>.flp`: the set as an FL Studio project, written when the
-  recording ends: each track on its own playlist track, stretched to the set's tempo, with
-  loops and jumps as cuts, tempo and the mixer controls you moved as automation,
-  and the recorded master muted beside them. Open it in FL Studio 2024
-  (the trial cannot reopen a project it saved). [What it holds and what it
+  recording ends: each track on its own playlist track, in one tempo, with loops
+  and jumps as cuts, the mixer controls you moved as automation, and the recording
+  itself, muted, on `RECORDING`: solo it, or everything is heard twice.
+  Open it in FL Studio 2024 (the trial cannot reopen a project it saved). [What it holds and what it
   leaves out](../mods/set_recorder/README.md).
 
 For another DAW, write a DAWproject from the same folder:

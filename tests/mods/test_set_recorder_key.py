@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The record key: what starts and stops a recording, with the player's lamp and without."""
-from launcher import record_button
+import pytest
 
-BUTTON = {"key": "m0x5e:0x04", "track_mark": "m0x5e:0x02", "lamp": [57, 128]}
+from recorder import key
+
+KEYS, LAMP = ("m0x5e:0x04:hold", "m0x5e:0x02:hold"), (57, 128)
 PRESS, MARK = b"rx3 m0x5e:0x04:hold", b"rx3 m0x5e:0x02:hold"
 
 
@@ -19,10 +21,10 @@ class Recording:
 
 
 class Deck:
-    def __init__(self, own):
+    def __init__(self, own, always=False):
         self.now, self.log, self.told = 0.0, [], []
-        self.button = record_button.RecordButton(BUTTON, own, lambda: Recording(self.log), self.told.extend,
-                                                 lambda: self.now)
+        self.button = key.RecordKey(KEYS, LAMP, own, lambda: Recording(self.log), self.told.extend, always,
+                                    lambda: self.now)
 
     def keys(self, *lines):
         self.button.lines(list(lines), False)
@@ -82,3 +84,15 @@ def test_a_recording_under_way_is_closed_with_the_player():
     deck = Deck(own=False)
     deck.keys(PRESS)
     assert deck.done() == ["start", "stop"]
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_a_recording_of_the_whole_start_takes_only_the_marks(own):
+    deck = Deck(own, always=True)
+    assert deck.log == ["start"]
+    deck.keys(PRESS, MARK)
+    deck.lamp(True)
+    deck.lamp(False)
+    deck.run(5)
+    assert deck.log == ["start", "mark"]
+    assert deck.done() == ["start", "mark", "stop"]

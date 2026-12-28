@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Write a recorded set as a DAWproject, the open exchange format of several DAWs.
 
-    python daw/set2dawproject.py <set folder> [out.dawproject] [--embed | --full-paths]
+    python daw/set2dawproject.py <set folder> [out.dawproject] [--follow-tempo] [--embed | --full-paths]
 
 The set folder holds set.jsonl and the sound it names. The project goes beside
 them and names them from there; --embed puts the sound into the project file.
@@ -19,12 +19,9 @@ import lengths  # noqa: E402
 import setlog  # noqa: E402
 
 COLORS = {1: "#5a8fe0", 2: "#40a0f0", 3: "#60c070", 4: "#c080c0", 0: "#909090"}
-MAX_GAIN = 2.0          # the top of a channel's volume, +6 dB
-# One band for each EQ knob, fitted to the XDJ-RX3's: (type, Hz, Q), and its gain with the knob at
-# half and at full down (setlog.EQ_KNOB_DB).
-EQ_BANDS = (("lowShelf", 132, 0.66), ("bell", 1008, 0.43), ("highShelf", 4304, 0.49))
-EQ_BAND_DB = ((-8.87, -24.75), (-5.68, -24.67), (-9.04, -25.40))
-EQ_TOP_DB = 26.0
+DAW = setlog.daw("dawproject")
+MAX_GAIN = DAW["max_gain"]          # the top of a channel's volume
+EQ_TOP_DB = DAW["eq_range_db"]
 
 
 def number(value):
@@ -32,14 +29,15 @@ def number(value):
 
 
 class Export(setlog.Arranged):
-    def __init__(self, folder, out, embed=False, full_paths=False):
-        super().__init__(folder)
+    def __init__(self, folder, out, embed=False, full_paths=False, follow_tempo=False):
+        super().__init__(folder, follow_tempo)
         self.out, self.embed, self.full_paths = os.path.abspath(out), embed, full_paths
         self.notes, self.embedded, self.ids = [], {}, 0
+        self.eq = setlog.Eq(self.set.mixer, "dawproject", DAW["eq_default"])     # one band for each EQ knob
         self.root = ET.Element("Project", version="1.0")
         ET.SubElement(self.root, "Application", name="CDJ emulator", version="1.0")
         transport = ET.SubElement(self.root, "Transport")
-        self.tempo_id = self.parameter(transport, "Tempo", self.tempo.steps[0][1], "bpm", 20, 666)
+        self.tempo_id = self.parameter(transport, "Tempo", self.tempo.steps[0][1], "bpm", *DAW["bpm"])
         ET.SubElement(transport, "TimeSignature", numerator="4", denominator="4", id=self.id())
         self.structure = ET.SubElement(self.root, "Structure")
         self.arrangement = ET.SubElement(self.root, "Arrangement", id=self.id())
@@ -67,7 +65,7 @@ class Export(setlog.Arranged):
         if bands:
             devices = ET.SubElement(channel, "Devices")
             eq = ET.SubElement(devices, "Equalizer", id=self.id(), name="EQ", deviceName="EQ", deviceRole="audioFX")
-            for i, ((kind, hz, q), db) in enumerate(zip(EQ_BANDS, bands)):
+            for i, ((kind, hz, q), db) in enumerate(zip(self.eq.bands, bands)):
                 band = ET.SubElement(eq, "Band", type=kind, order=str(i))
                 self.parameter(band, "Freq", hz, "hertz", 20, 20000)
                 gains.append(self.parameter(band, "Gain", db, "decibel", -EQ_TOP_DB, EQ_TOP_DB))
@@ -106,8 +104,7 @@ class Export(setlog.Arranged):
         # The format has the tempo after the lanes and the markers.
         self.arrangement.remove(self.tempo_points)
         self.arrangement.append(self.tempo_points)
-        if self.set.skipped:
-            self.notes.append("not in the project (hear the EXACT master): " + ", ".join(sorted(self.set.skipped)))
+        self.notes += self.left_out()
         self.save()
         return self.notes
 
@@ -148,7 +145,7 @@ class Export(setlog.Arranged):
                 parent = mix["element"]
 
         def gain(band, db):
-            return min(db, EQ_TOP_DB) if db >= 0 else setlog.cut(db, *EQ_BAND_DB[band])
+            return max(-EQ_TOP_DB, min(self.eq.gain(band, db), EQ_TOP_DB))
         moved = [controls[event] or [(0.0, 0.0)] for event in setlog.EQ]
         bands = [gain(i, changes[0][1]) for i, changes in enumerate(moved)] if any(
             controls[event] for event in setlog.EQ) else ()
@@ -156,28 +153,35 @@ class Export(setlog.Arranged):
         track = self.new_track("Deck %d" % deck, "audio", "regular", mix, deck, volume=trim[0][1] / over, bands=bands)
         parent.append(track["element"])
         clips = ET.SubElement(self.lane(track), "Clips", id=self.id())
-        for piece in sorted((p for p in self.pieces if p.load.deck == deck), key=lambda p: p.beat0):
-            self.add_piece(clips, piece)
+        for clip in sorted((c for c in self.clips if c.load.deck == deck), key=lambda c: c.beat0):
+            self.add_piece(clips, clip)
         self.add_volume(track, trim, 1 / over)
         for i, parameter in enumerate(track["bands"]):
             self.add_control(track, parameter, moved[i], lambda db: gain(i, db), "decibel", 0.1)
 
     def add_piece(self, clips, piece):
-        """A clip whose content is the whole file, in beats of the project at this piece's speed."""
+        """A clip whose content is the whole file: in seconds at its own speed, else in beats of the
+        project at the speed it was played at."""
         load = piece.load
         file = os.path.join(self.folder, load.file)
         seconds, rate, channels = lengths.read(file)
         seconds = seconds or load.duration
-        late = max(0.0, -piece.s0 / piece.per_beat)
-        self.add_clip(clips, load.title, piece.beat0 + late, piece.beat1, piece.s0 / piece.per_beat + late,
-                      (load.file, seconds, rate, channels), [(0.0, 0.0), (seconds / piece.per_beat, seconds)],
-                      "stretch" if piece.keylock else "repitch")
+        per_beat = piece.speed.per_beat
+        late = max(0.0, -piece.s0 / per_beat)
+        sound = (load.file, seconds, rate, channels)
+        if piece.speed.own:
+            self.add_clip(clips, load.title, piece.beat0 + late, piece.beat1, piece.s0 + late * per_beat, sound)
+        else:
+            self.add_clip(clips, load.title, piece.beat0 + late, piece.beat1, piece.s0 / per_beat + late, sound,
+                          [(0.0, 0.0), (seconds / per_beat, seconds)], "stretch" if piece.speed.keylock else "repitch")
 
-    def add_clip(self, clips, title, beat0, beat1, start, sound, warps, algorithm=None):
+    def add_clip(self, clips, title, beat0, beat1, start, sound, warps=(), algorithm=None):
+        """`start` is where in its content the clip begins: in beats with `warps`, in seconds without."""
         file, seconds, rate, channels = sound
         clip = ET.SubElement(clips, "Clip", name=title, time=number(beat0), duration=number(beat1 - beat0),
-                             contentTimeUnit="beats", playStart=number(start))
-        content = ET.SubElement(clip, "Warps", id=self.id(), timeUnit="beats", contentTimeUnit="seconds")
+                             contentTimeUnit="beats" if warps else "seconds", playStart=number(start))
+        content = ET.SubElement(clip, "Warps", id=self.id(), timeUnit="beats",
+                                contentTimeUnit="seconds") if warps else clip
         audio = ET.SubElement(content, "Audio", id=self.id(), timeUnit="seconds", duration=number(seconds),
                               sampleRate=str(rate), channels=str(channels))
         if algorithm:
@@ -203,7 +207,7 @@ class Export(setlog.Arranged):
     def add_exact(self):
         """The recorded sound as it was, muted: one clip each, tied to the beats where the tempo changes."""
         for audio in sorted(self.set.audio, key=lambda a: a["deck"]):
-            name = "EXACT master" if audio["role"] == "master" else "EXACT deck %d" % audio["deck"]
+            name = setlog.RECORDING % ("" if audio["role"] == "master" else " deck %d" % audio["deck"])
             seconds, rate, channels = lengths.read(os.path.join(self.folder, audio["file"]))
             if not seconds:
                 self.notes.append("not a sound file: %s" % audio["file"])
@@ -214,9 +218,13 @@ class Export(setlog.Arranged):
             start = audio.get("start", 0.0)
             times = [start] + [t for t, _ in self.tempo.steps if max(start, 0) < t < start + seconds] + [start + seconds]
             zero = self.tempo.beat(start)
-            begin = self.tempo.beat(max(0.0, start))
-            self.add_clip(clips, name, begin, self.tempo.beat(times[-1]), begin - zero,
-                          (audio["file"], seconds, rate, channels), [(self.tempo.beat(t) - zero, t - start) for t in times])
+            begin, end = self.tempo.beat(max(0.0, start)), self.tempo.beat(times[-1])
+            sound = (audio["file"], seconds, rate, channels)
+            if len(self.tempo.steps) == 1:
+                self.add_clip(clips, name, begin, end, max(0.0, -start), sound)
+            else:
+                self.add_clip(clips, name, begin, end, begin - zero, sound,
+                              [(self.tempo.beat(t) - zero, t - start) for t in times])
 
     def save(self):
         about = ET.Element("MetaData")
@@ -239,6 +247,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("folder", help="the set folder, with " + setlog.LOG)
     parser.add_argument("out", nargs="?", help="the project to write (default: <folder>/<folder name>.dawproject)")
+    parser.add_argument("--follow-tempo", action="store_true",
+                        help="move the project's tempo with the DJ's (default: the one tempo held longest)")
     how = parser.add_mutually_exclusive_group()
     how.add_argument("--embed", action="store_true", help="put the sound files into the project file")
     how.add_argument("--full-paths", action="store_true", help="name the sound files by their full path")
@@ -246,7 +256,7 @@ def main(argv=None):
     folder = os.path.abspath(args.folder)
     out = args.out or os.path.join(folder, os.path.basename(folder) + ".dawproject")
     try:
-        notes = Export(folder, out, args.embed, args.full_paths).run()
+        notes = Export(folder, out, args.embed, args.full_paths, args.follow_tempo).run()
     except (OSError, ValueError, KeyError) as e:
         sys.exit("set2dawproject: %s" % e)
     for note in notes:

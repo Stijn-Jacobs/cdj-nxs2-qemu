@@ -1,20 +1,23 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Recording a set on CDJ-2000NXS2 decks, from what they send on their network.
+"""Recording linked decks, from what they send on their network.
 
 The tcnet mod (mods/tcnet) has each deck broadcast its play position, track
 length and play state every 20 ms, with its own clock, and its track's
 rekordbox id once a second. A listener on the decks' segment writes that down
-as set.jsonl (record.py), with copies of the tracks, for all decks at once. The
+as set.jsonl (SETLOG.md), with copies of the tracks, for all decks at once. The
 mixer is not on the network, so there are no faders and no master.wav.
 
-TAG LIST and INFO, held together for a second on any deck, start a recording
-and the next time stop it. The keys are read from the log of the deck's MAIN
-QEMU, which names every key it takes, whether the window, the app or a
-controller sent it.
+The keys held together for a second on any deck start a recording and the next
+time stop it. They are read from the log of the deck's MAIN QEMU, which names
+every key it takes, whether the window, the app or a controller sent it. With a
+folder named at the start the recording goes on from then to the end instead.
 
-  CDJ_SET_RECORDER=1  the set_recorder mod: the keys work. The decks then run
-                      with the tcnet mod and with Pro DJ Link on.
-  --record <folder>   records from the start to the end, into that folder.
+In the player's record.json:
+
+  keys          {"held": the two keys}
+  keylock_lamp  the lamp that is lit while key lock is on
+  knobs         the knobs of the tcnet mod that make the decks send this
+  tcnet_name    a deck's name in its packets, up to its player number
 """
 import os
 import re
@@ -27,14 +30,13 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
-from . import record, record_button
-from .chain import nonempty, say
-from .wire import udp_payload
+from launcher.beside import Beside
+from launcher.chain import nonempty, say
+from launcher.wire import udp_payload
 
-KNOBS = ("CDJ_MAIN_TCNET", "CDJ_MAIN_TCNETTIME")
-TAG_LIST, INFO = (0x14, 0x02), (0x14, 0x04)
+from . import players, setfolder
+
 HOLD_S = 1.0
-MASTER_TEMPO_LAMP = (1, 0x04)       # byte and bit of MAIN's frame to the panel
 
 STATUS_PORT, TCNET_PORT, TCNET_TIME_PORT = 50002, 60000, 60001
 OPT_IN, STATUS, TIME = 2, 5, 254    # TCNet's message types
@@ -269,10 +271,10 @@ class DeckLog:
 class LinkLog:
     """The packets of all decks as set.jsonl. `track`(id, seconds) gives a load line's
     value, off this thread; `starter` is the deck whose clock the set has. `clocks`
-    are those of the decks heard before it began."""
+    are those of the decks heard before it began; `name` is what tcnet_deck() takes."""
 
-    def __init__(self, player, write, track, starter=None, clocks=None):
-        self.lines, self.track = record.Lines(write), track
+    def __init__(self, player, write, track, name, starter=None, clocks=None):
+        self.lines, self.track, self.name = setfolder.Lines(write), track, name.encode()
         self.own = {} if clocks is None else clocks
         self.clock = SetClock(self.own, starter)
         self.decks, self.now = {}, {}
@@ -289,7 +291,7 @@ class LinkLog:
         if port == STATUS_PORT:
             self._link_status(data, now)
         elif port in (TCNET_PORT, TCNET_TIME_PORT):
-            deck = tcnet_deck(data)
+            deck = tcnet_deck(data, self.name)
             if deck:
                 self._tcnet(deck, data, now)
 
@@ -361,20 +363,23 @@ class LinkLog:
         self.reader.shutdown()
 
 
-def tcnet_deck(data):
-    """The player number of a deck's TCNet packet, else None."""
-    if len(data) < 24 or data[4:7] != b"TCN" or data[8:13] != b"NXS2-":
+def tcnet_deck(data, name):
+    """The player number of a deck's TCNet packet, None when it is not from a
+    deck of that name."""
+    number = 8 + len(name)
+    if len(data) < 24 or data[4:7] != b"TCN" or data[8:number] != name:
         return None
-    return data[13] - 0x30 if 0x31 <= data[13] <= 0x34 else None
+    return data[number] - 0x30 if 0x31 <= data[number] <= 0x34 else None
 
 
 class HeldKeys:
-    """Whether TAG LIST and INFO have been held together for HOLD_S, from the lines of
-    a deck's MAIN log."""
+    """Whether `keys`, (byte, bit) of the panel report each, have been held together
+    for HOLD_S, from the lines of a deck's MAIN log."""
 
     LINE = re.compile(rb"panel: live key '(\w+):(\w+):(\d+)(?::(\w+))?' at \d+ ms")
 
-    def __init__(self):
+    def __init__(self, keys):
+        self.keys = keys
         self.down = {}              # key: when it lapses, None while held
         self.since, self.fired = None, False
 
@@ -384,7 +389,7 @@ class HeldKeys:
             if not m:
                 continue
             key, op = (int(m[1], 0), int(m[2], 0)), m[4] or b"or"
-            if key not in (TAG_LIST, INFO):
+            if key not in self.keys:
                 continue
             if op == b"hold":
                 self.down[key] = None
@@ -396,7 +401,7 @@ class HeldKeys:
     def poll(self, now):
         """True once for each time they are held."""
         self.down = {key: until for key, until in self.down.items() if until is None or now < until}
-        if len(self.down) < 2:
+        if len(self.down) < len(self.keys):
             self.since, self.fired = None, False
         elif self.since is None:
             self.since = now
@@ -432,13 +437,17 @@ class Tail:
 
 class LinkRecorder:
     """Listens while the decks run, and records when asked to. `tags` are the decks'
-    names in order, `folder` the --record one."""
+    names in order, `folder` the one to record into from the start on."""
 
-    def __init__(self, title, group, tags, stick, logs, relay_port, scripts, tmp, folder="", base=""):
-        self.title, self.group, self.tags, self.stick = title, group, tags, stick
+    def __init__(self, player, group, tags, stick, logs, relay_port, scripts, tmp, folder="", base=""):
+        spec = players.load(player.id)
+        self.title, self.group, self.tags, self.stick = player.title, group, tags, stick
+        self.name, self.how = spec["tcnet_name"], spec["how"]
+        self.key_lock_lamp = players.lamp(player.id, spec["keylock_lamp"])
+        held = [players.key(player.id, name) for name in spec["keys"]["held"]]
         self.relay_port, self.scripts, self.tmp = relay_port, scripts, tmp
         self.folder, self.base = folder, base
-        self.keys = [] if folder else [(HeldKeys(), Tail(log)) for log in logs]
+        self.keys = [] if folder else [(HeldKeys([(k.off, k.mask) for k in held]), Tail(log)) for log in logs]
         self.log = self.file = self.since = None
         self.into, self.closing = "", []
         self.clocks = {}            # each deck's DeckClock
@@ -461,7 +470,7 @@ class LinkRecorder:
         if self.folder:
             self._begin(self.folder, None)
         else:
-            say("to record the set, hold TAG LIST and INFO for a second; again to stop")
+            say("to record the set: %s" % self.how)
         for thread in self.threads:
             thread.start()
 
@@ -478,7 +487,7 @@ class LinkRecorder:
 
     def packet(self, port, data, now):
         with self.lock:
-            deck = tcnet_deck(data) if port != STATUS_PORT else None
+            deck = tcnet_deck(data, self.name.encode()) if port != STATUS_PORT else None
             if deck and deck not in self.numbers.values():
                 # With two decks each has its place's number; one deck has any.
                 self.numbers[deck - 1 if len(self.tags) > 1 else 0] = deck
@@ -494,8 +503,8 @@ class LinkRecorder:
                 self.log.tell(self.numbers[place], "keylock", lit)
 
     def _lamps(self):
-        """MASTER TEMPO's lamp, from the relay every panel frame passes."""
-        byte, bit = MASTER_TEMPO_LAMP
+        """The key lock lamp, from the relay every panel frame passes."""
+        byte, bit = self.key_lock_lamp
         while not self.closed:
             try:
                 with socket.create_connection(("127.0.0.1", self.relay_port), timeout=2) as s:
@@ -540,16 +549,15 @@ class LinkRecorder:
                 return
             try:
                 os.makedirs(self.base, exist_ok=True)
-                self._begin(record.new_folder(self.base), self.numbers.get(place))
+                self._begin(setfolder.new_folder(self.base), self.numbers.get(place))
             except OSError as e:
                 say("cannot record: %s" % e)
 
     def _begin(self, folder, starter):
         os.makedirs(folder, exist_ok=True)
-        self.file = open(os.path.join(folder, "set.jsonl"), "w", 1, encoding="utf-8", newline="\n")
-        file = self.file
-        self.log = LinkLog(self.title, lambda line: file.write(line + "\n"),
-                           record.Tracks(folder, [("", self.stick)]).by_id, starter, self.clocks)
+        self.file = open(os.path.join(folder, setfolder.LOG), "w", 1, encoding="utf-8", newline="\n")
+        self.log = LinkLog(self.title, setfolder.writer(self.file), setfolder.Tracks(folder, [("", self.stick)]).by_id,
+                           self.name, starter, self.clocks)
         self.into, self.since = folder, time.monotonic()
         say("recording to %s" % folder)
 
@@ -564,7 +572,7 @@ class LinkRecorder:
                 say("nothing was recorded: no deck was heard on the network")
                 return
             say("the set is in %s: %s" % (folder, time.strftime("%H:%M:%S", time.gmtime(log.last))))
-            record.export(folder)
+            setfolder.export(folder)
         # Writing the project takes a while, and the decks play on.
         closing = threading.Thread(target=finish, name="record close")
         closing.start()
@@ -582,30 +590,34 @@ class LinkRecorder:
             self.sock.close()
 
 
-def wanted(c, env, folder):
-    """Whether this start is to record or to be ready for the keys."""
-    return bool(folder) or nonempty(env, record.SWITCH, c.get(record.SWITCH, "")) == "1"
+class Network(Beside):
+    """The recorder of a start, for all its decks."""
 
+    def __init__(self, start):
+        self.given, self.recorder = start, None
+        # What the decks need to be heard.
+        start.conf["CDJ_DJLINK"] = "1"
+        start.env.update({knob: "1" for knob in players.load(start.player.id)["knobs"]})
 
-def switch_on(c, env):
-    """What the decks need for it, in cdj.conf's settings and the environment. Says why
-    and returns False when they cannot have it."""
-    if c["CDJ_DJLINK"] not in ("0", "1"):
-        say("a set is recorded from the decks' own network only, not with CDJ_DJLINK=%s; starting without recording"
-            % c["CDJ_DJLINK"])
-        return False
-    c["CDJ_DJLINK"] = "1"
-    env.update({knob: "1" for knob in KNOBS})
-    return True
+    @staticmethod
+    def problem(start):
+        """Why the decks of this start cannot be recorded, or ""."""
+        if start.conf["CDJ_DJLINK"] not in ("0", "1"):
+            return "a set is recorded from the decks' own network only, not with CDJ_DJLINK=%s" % start.conf["CDJ_DJLINK"]
+        return ""
 
+    def start(self, running):
+        lay, c, env = self.given.lay, self.given.conf, self.given.env
+        tags = ["%s%d" % (c["CDJ_NAME"], n) for n in range(1, int(c["CDJ_DECKS"]) + 1)]
+        logs = [os.path.join(nonempty(env, "LOGDIR", lay.tmp), "bridge-main-%s.log" % tag) for tag in tags]
+        if nonempty(env, "MEDIA_MODE", "img") == "img":
+            stick = nonempty(env, "MEDIA_IMG_SRC", lay.usb_image)
+        else:
+            stick = nonempty(env, "MEDIADIR", os.path.join(lay.extract, "usbmedia3"))
+        self.recorder = LinkRecorder(self.given.player, env["GROUP"], tags, stick, logs, int(env["RELAY_PORT"]),
+                                     lay.scripts, lay.tmp, self.given.option, setfolder.folder_base(env))
+        self.recorder.start()
 
-def recorder(lay, title, c, env, folder):
-    """The LinkRecorder of a start with these settings."""
-    tags = ["%s%d" % (c["CDJ_NAME"], n) for n in range(1, int(c["CDJ_DECKS"]) + 1)]
-    logs = [os.path.join(nonempty(env, "LOGDIR", lay.tmp), "bridge-main-%s.log" % tag) for tag in tags]
-    if nonempty(env, "MEDIA_MODE", "img") == "img":
-        stick = nonempty(env, "MEDIA_IMG_SRC", lay.usb_image)
-    else:
-        stick = nonempty(env, "MEDIADIR", os.path.join(lay.extract, "usbmedia3"))
-    return LinkRecorder(title, env["GROUP"], tags, stick, logs, int(env["RELAY_PORT"]), lay.scripts, lay.tmp, folder,
-                        record_button.folder_base(env))
+    def close(self):
+        if self.recorder:
+            self.recorder.close()
