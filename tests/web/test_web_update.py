@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from firmware.formats import upd
 from helpers import path
 from webnode import NODE, needs_node
 
@@ -128,6 +129,32 @@ def test_update_patches_like_python(tmp_path, official):
     # no mod at all is the input again
     assert written[0][1] == open(src, "rb").read()
     assert all(out != written[0][1] for job, out in written[1:])
+
+
+def test_the_way_back_is_the_makers_file_with_its_labels_raised(tmp_path, official):
+    model, src = official
+    out = {name: str(tmp_path / (name + ".upd")) for name in ("py", "js")}
+    run = subprocess.run([sys.executable, "-I", path("modtools", "patch_update.py"), "--model", model,
+                          "--raised-stock", src, out["py"]], capture_output=True, text=True, timeout=600)
+    if players()[model]["update"]["raise"] is None:
+        assert run.returncode != 0 and "needs no raised file" in run.stdout + run.stderr
+        return
+    assert run.returncode == 0, run.stdout + run.stderr
+    result, = node_patch(tmp_path, [{"model": model, "input": src, "output": out["js"], "wayBack": True}])
+    assert result["written"], result
+    with open(src, "rb") as stock, open(out["py"], "rb") as ours, open(out["js"], "rb") as theirs:
+        before, after = stock.read(), ours.read()
+        assert after == theirs.read()
+    at, mark = players()[model]["update"]["raise"]
+    sections = players()[model]["update"]["sections"]
+    old, new = upd.Upd(before), upd.Upd(after)
+    assert len(before) == len(after)
+    for index, (a, b) in enumerate(zip(old.sections, new.sections), 1):
+        differ = [k for k in range(len(a) - 2) if a[k] != b[k]]
+        if index in (sections["main"], sections.get("gui")):
+            assert differ == [at] and b[at:at + 1] == mark.encode()
+        else:
+            assert a == b
 
 
 def test_patched_update_is_not_patched_twice(tmp_path, official):

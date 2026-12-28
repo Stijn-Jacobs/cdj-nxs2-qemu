@@ -75,7 +75,7 @@ def test_a_star_offers_a_mod_to_every_model():
 # -- per-model firmware facts and patch sets -------------------------------------
 
 def test_the_firmware_layout_comes_from_the_models_profile():
-    assert modelfw.load("cdj2000nxs2") == modelfw.Firmware({"main": 3, "gui": 1}, 0x50000)
+    assert modelfw.load("cdj2000nxs2") == modelfw.Firmware({"main": 3, "gui": 1}, 0x50000, update_raise=(23, b"1"))
     assert modelfw.load("xdj1000") == modelfw.Firmware({"main": 1}, 0x40000)
     assert modelfw.load("cdj900nxs") == modelfw.Firmware({"main": 2}, 0x40000)
 

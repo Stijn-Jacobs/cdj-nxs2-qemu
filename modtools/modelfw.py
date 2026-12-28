@@ -30,7 +30,8 @@ def update_window_end(model):
     return cdj_model.load(model).update_window_end
 
 
-Firmware = collections.namedtuple('Firmware', 'sections main_off bare container linux', defaults=(False, '', None))
+Firmware = collections.namedtuple('Firmware', 'sections main_off bare container linux update_raise',
+                                  defaults=(False, '', None, None))
 
 
 def model_id(args):
@@ -93,7 +94,7 @@ def load(model, key=None):
     sections = {'main': int(m.main_section)}
     if m.gui_machine:
         sections['gui'] = int(m.gui_section)
-    return Firmware(sections, int(m.main_lzss, 0) - 4)
+    return Firmware(sections, int(m.main_lzss, 0) - 4, update_raise=m.update_raise)
 
 
 # Why a Linux player gets no patched update, by its profile's

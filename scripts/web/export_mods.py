@@ -47,6 +47,7 @@ import dsppatch
 import livemem
 import modelfw
 import patch_gui
+import patch_linux
 import patch_main
 import routines
 import sigfind
@@ -267,18 +268,14 @@ def knobs(held_back):
     return sorted(found, key=lambda knob: (knob['id'], knob['title']))
 
 
-# A player the command line has an update for and the page has not.
-ON_THE_COMMAND_LINE = ('The update of the %s is encrypted: a patched one is made on your own computer, with '
-                       'modtools/patch_update.py and the key of your own player.')
-
-
 def elsewhere():
-    """[{why, titles}] of the Linux players, none of which the page can patch:
+    """[{why, titles}] of the Linux players no patched update can be made for:
     the sentence patch_update.py refuses them with, once for all it is for."""
     found = {}
     for m in map(model.load, model.list_models()):
-        if m.is_linux:
-            found.setdefault(modelfw.no_update(m.id) or ON_THE_COMMAND_LINE, []).append(m.title)
+        why = modelfw.no_update(m.id)
+        if why:
+            found.setdefault(why, []).append(m.title)
     return [{'why': why, 'titles': sorted(titles)} for why, titles in sorted(found.items())]
 
 
@@ -302,8 +299,14 @@ def update_json(player):
     return {'bare': fw.bare, 'container': fw.container, 'sections': fw.sections, 'mainOff': fw.main_off,
             'windowEnd': modelfw.update_window_end(player), 'bootSha256': m.boot_sha256 or None,
             'file': main[0], 'sha256': main[1], 'otherFiles': [name for name, _ in modelfw.other_files(player)],
-            'skips': m.update_skips or None, 'notes': validate.flashing_notes(player),
-            'page': m.fw_page or None, 'flat': container_json(fw.container)}
+            **updater_json(m), 'page': m.fw_page or None, 'flat': container_json(fw.container)}
+
+
+def updater_json(m):
+    """What the page says of the player's own updater."""
+    return {'skips': m.update_skips or None,
+            'raise': [m.update_raise[0], m.update_raise[1].decode()] if m.update_raise else None,
+            'notes': validate.flashing_notes(m.id)}
 
 
 def container_json(kind):
@@ -323,8 +326,9 @@ def flat_json(flat_update):
             'recoveryOff': flat_update.RECOVERY_OFF, 'padLen': flat_update.PAD_LEN, 'mainEnd': flat_update.MAIN_END}
 
 
-# The containers web/update.js implements.
+# The containers web/update.js implements, and the one web/patch_linux.js does.
 CONTAINERS = {'flat_update': flat_json}
+LINUX_CONTAINER = 'aescbc_sector_iso'
 
 
 def check_json(order):
@@ -348,12 +352,49 @@ def player_json(player, held_back):
     return entry
 
 
+def linux_rows(player, held_back):
+    """The rows of a Linux player: the mods whose rows all change its program,
+    and the fixes its profile names, which are no mod folders."""
+    lay, m, patches = layout.Layout(), model.load(player), patch_linux.mods_for(player)
+    found = [{'id': name, 'name': name.replace('_', ' ').capitalize(), 'blurb': patches[name].what + '.',
+              'guide': patches[name].what + '.', 'description': patches[name].what, 'default': True, 'picture': None,
+              'patches': {'player': [name]}, 'withheld': None} for name in m.update_fixes]
+    for row in mod_rows.load(lay, player):
+        names = [name for name, patch in patches.items() if patch.what == row.key]
+        if names and row.key not in held_back:
+            conf = model.parse(read(lay, 'mods', row.key, 'mod.conf'))
+            found.append({'id': row.key, **texts(row, conf), 'description': row.description,
+                          'default': row.default == 'on', 'picture': picture(lay, row.key, player),
+                          'patches': {'player': names}, 'withheld': conf.get('MOD_WITHHELD')})
+    return [{**row, 'browser': False, 'memory': False, 'open': []} for row in found]
+
+
+def linux_json(player, held_back):
+    """A Linux player whose update can be patched, as the page's patcher
+    (web/patch_linux.js) reads it: `linux` has what LinuxUpdate goes by."""
+    m, (archive, program), main = model.load(player), patch_linux.program_file(model.load(player)), modelfw.main_file(player)
+    if m.container != LINUX_CONTAINER:
+        raise SystemExit('export_mods: the page cannot read an update in the container %s' % m.container)
+    return {'model': player, 'title': m.title, 'version': m.fw_version,
+            'update': {'bare': True, 'container': None, 'sections': {'player': 1}, 'file': main[0], 'sha256': main[1],
+                       'otherFiles': [], **updater_json(m), 'page': m.fw_page or None},
+            'face': os.path.exists(os.path.join(EMU, 'web', 'patch', 'faces', player + '.webp')),
+            'mods': linux_rows(player, held_back), 'main': None, 'gui': None, 'dsp': None, 'live': None,
+            'check': {'openGuiSites': []},
+            'linux': {'archive': archive, 'program': program, 'room': m.update_room, 'sha256': m.update_sha256,
+                      'recovery': m.update_recovery, 'notChecked': [*validate.RESIDUAL, m.update_recovery],
+                      'patches': {name: {'what': patch.what, 'versions': list(patch.fw_versions),
+                                         'rows': list(patch.rows.values())}
+                                  for name, patch in patch_linux.mods_for(player).items()}}}
+
+
 def manifest():
     held_back = held_back_mods()
     patched = sorted(set(patch_main.PATCH_SETS) | set(patch_gui.PATCH_SETS) | set(patch_main.DSP_SETS),
                      key=model.list_models().index)
-    return {'players': {player: player_json(player, held_back) for player in patched}, 'knobs': knobs(held_back),
-            'elsewhere': elsewhere()}
+    players = {player: player_json(player, held_back) for player in patched}
+    players.update((m.id, linux_json(m.id, held_back)) for m in map(model.load, model.list_models()) if m.update_room)
+    return {'players': players, 'knobs': knobs(held_back), 'elsewhere': elsewhere()}
 
 
 def holds(path, text):

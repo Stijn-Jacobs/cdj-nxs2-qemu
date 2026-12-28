@@ -147,7 +147,7 @@ details summary:hover, details[open] > summary { color: var(--ink); }
 #player { margin-top: 40px; }
 .player-list {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 8px;
   padding: 28px 20px 12px;
   border-radius: 14px;
@@ -418,6 +418,9 @@ pre {
 .risk li strong { font-weight: 600; color: var(--ink); }
 #handover { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 #handover > * + * { margin-top: 12px; }
+#back { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+#back > * + * { margin-top: 12px; }
+#back .button { width: 100%; }
 .accept { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; font-weight: 500; cursor: pointer; }
 .accept input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--go); }
 

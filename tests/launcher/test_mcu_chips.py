@@ -181,6 +181,65 @@ def test_a_start_runs_the_mixer_dsp_once_setup_has_built_it(monkeypatch, tmp_pat
     assert got == {}
 
 
+# The same for the lanes of the headphones, with that channel's CUE on, and the booth.
+OTHER_SLOTS = {
+    **{player: {role: {lane: "1.%d.%s" % (axr, out[-1]) for lane, out in CROSSED.items()}
+                for role, axr in (("headphones", 9), ("booth", 8))} for player in ("xdjaz", "opusquad")},
+    "xdjxz": {role: {lane: "0.%d.%s" % (axr, out[-1]) for lane, out in MASTER_SLOT["xdjxz"].items()}
+              for role, axr in (("headphones", 3), ("booth", 6))},
+}
+
+
+@pytest.mark.parametrize("player", sorted(OTHER_SLOTS))
+@pytest.mark.parametrize("role", mixer_dsp.OUTPUTS)
+def test_a_decks_left_comes_back_as_the_left_of_the_headphones_and_the_booth(player, role):
+    row = next(row for row in model.load(player).mcus if mixer_dsp.mark(row, "dsp"))
+    lanes = (mixer_dsp.mark(row, "pcmin") or "1.0.0,1.0.1,1.1.0,1.1.1,1.2.0,1.2.1,1.3.0,1.3.1").split(",")
+    left, right = mixer_dsp.mark(row, role).split(",")
+    assert [OTHER_SLOTS[player][role][lane] for lane in lanes] == [left, right] * 4
+
+
+MADE_UP = ("cdj.mixer M.bin imxrt1060 lpspi3 dsp=spi:lpspi4 ready=gpio2.5 panel=lpspi1 request=gpio2.3 push=gpio2.0 "
+           "matrix=3.2.4.3.1 faders=serial8 ")
+
+
+@pytest.mark.parametrize("outputs, lanes", [
+    (None, "1.2.0,1.2.1"), ("", "1.2.0,1.2.1"), ("headphones", "1.2.0,1.2.1,1.3.0,1.3.1"),
+    ("booth,headphones", "1.2.0,1.2.1,1.4.0,1.4.1,1.3.0,1.3.1"), ("record", "1.2.0,1.2.1"),
+])
+def test_the_dsp_is_asked_for_the_outputs_this_start_plays_after_the_master(monkeypatch, tmp_path, outputs, lanes):
+    row = mcu_chips.parse_row(MADE_UP + "pcmout=1.2.0,1.2.1 headphones=1.3.0,1.3.1 booth=1.4.0,1.4.1")
+    runner = tmp_path / "c6747run"
+    runner.write_bytes(b"")
+    monkeypatch.setattr(mixer_dsp, "pick_tcp_port", lambda p: p)
+    env = {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": str(runner)}
+    if outputs is not None:
+        env["CDJ_OUTPUTS"] = outputs
+    argv = dict(mixer_dsp.chain(row, "M.bin", env, "xdjaz")[2])["mixer-dsp"]
+    assert argv[argv.index("-pcmout") + 1] == lanes
+
+
+@pytest.mark.parametrize("marks, says", [
+    ("pcmout=1.2.0,1.2.1 headphones=1.3", "headphones=1.3 is not a list of"),
+    ("pcmout=1.2.0,1.2.1 headphones=1.3.0", "headphones= wants two lanes"),
+    ("booth=1.3.0,1.3.1", "booth= wants two lanes, left and right, beside pcmout="),
+])
+def test_an_output_needs_a_pair_beside_the_masters(marks, says):
+    with pytest.raises(mcu_chips.ChipError, match=says):
+        mixer_dsp.wiring(mcu_chips.parse_row(MADE_UP + marks), "xdjaz")
+
+
+@pytest.mark.parametrize("env, says", [
+    ({"CDJ_OUTPUTS": "headphones"}, True), ({}, False),
+    ({"CDJ_OUTPUTS": "headphones", "CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": "{runner}"}, False),
+])
+def test_headphones_without_the_mixers_own_program_are_said_to_stay_silent(monkeypatch, tmp_path, capsys, env, says):
+    runner = tmp_path / "c6747run"
+    runner.write_bytes(b"")
+    _built(monkeypatch, tmp_path, model.load("xdjaz"), {k: v.replace("{runner}", str(runner)) for k, v in env.items()})
+    assert ("headphones stay silent" in "".join(capsys.readouterr())) == says
+
+
 def test_the_xdjaz_mixer_chain_is_wired_by_its_row_marks(monkeypatch, tmp_path):
     mixer = model.load("xdjaz").mcus[2]
     assert (mixer.chip.name, mixer.link) == ("imxrt1060", "lpspi3")

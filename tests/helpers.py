@@ -119,6 +119,7 @@ def iso_image(files):
         image[blocks[path] * 2048:blocks[path] * 2048 + len(data)] = data
     pvd = bytearray(2048)
     pvd[0:6] = b"\1CD001"
+    pvd[80:88] = struct.pack("<I", nxt) + struct.pack(">I", nxt)
     pvd[156:190] = record(b"\0", 18, 2048, True)
     image[16 * 2048:17 * 2048] = pvd
     image[17 * 2048:17 * 2048 + 6] = b"\xffCD001"

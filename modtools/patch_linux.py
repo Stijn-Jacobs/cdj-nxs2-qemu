@@ -80,6 +80,15 @@ def mods_for(model):
             for name, (what, rows) in groups.items()}
 
 
+def program_file(m):
+    """(the tar.gz in the update's image, the path in it) of the program of the
+    player `m`."""
+    program = m.player.split()[0]
+    archive, where = max((part.rsplit(':', 1) for part in m.linux_rootfs
+                          if program.startswith(part.rsplit(':', 1)[1].rstrip('/') + '/')), key=lambda p: len(p[1]))
+    return archive, posixpath.relpath(program, where)
+
+
 def patch(data, names, model, report=None, spans=None):
     """The program `data` with the patches `names` in it, reported the way
     sigpatch.patch() does. One whose code is not found is left out whole."""
@@ -129,14 +138,15 @@ def gunzip(data):
 
 
 def gzip_into(header, content, room):
-    """`content` compressed behind `header`, in at most `room` bytes."""
+    """`content` compressed behind `header`, or None when that takes more than
+    `room` bytes."""
     end = struct.pack('<II', zlib.crc32(content), len(content) & 0xFFFFFFFF)
     for level, memory in ((6, 8), (9, 8), (9, 9)):
         stream = zlib.compressobj(level, zlib.DEFLATED, -15, memory)
         out = header + stream.compress(content) + stream.flush() + end
         if len(out) <= room:
             return out
-    raise ValueError('the changed player does not fit where it was: %d bytes for %d' % (len(out), room))
+    return None
 
 
 class LinuxUpdate:
@@ -145,6 +155,7 @@ class LinuxUpdate:
     is the player's program."""
 
     LABEL = slice(-9, -4)     # the version in the trailer
+    to_end = False            # set by the tests: the archive leaves its place though it fits there
 
     def __init__(self, m, keyfile):
         self.m, self.keyfile, self.format = m, keyfile, containers.module(m.container)
@@ -170,13 +181,11 @@ class LinuxUpdate:
             image = open_image(m.container, io.BytesIO(section), self.keyfile).read()
         except KeyMismatch as e:
             raise ValueError(str(e))
-        program = m.player.split()[0]
-        archive, where = max((part.rsplit(':', 1) for part in m.linux_rootfs
-                              if program.startswith(part.rsplit(':', 1)[1].rstrip('/') + '/')), key=lambda p: len(p[1]))
+        archive, program = program_file(m)
         packed = iso9660.member(io.BytesIO(image), archive).read()
         header, tar = gunzip(packed)
         with tarfile.open(fileobj=io.BytesIO(tar)) as t:
-            entry, = [e for e in t if e.isfile() and posixpath.normpath(e.name) == posixpath.relpath(program, where)]
+            entry, = [e for e in t if e.isfile() and posixpath.normpath(e.name) == program]
         opened = Opened(image, archive, packed, header, tar, entry.offset_data, entry.offset_data + entry.size)
         if self.digest(opened) != m.update_sha256:
             raise ValueError('it is not the maker\'s update, nor one made here from it: somebody else changed it')
@@ -184,11 +193,11 @@ class LinuxUpdate:
 
     def digest(self, u):
         """The SHA-256 of an update without what a mod changes in one: the
-        image with the archive empty, then the tar with our mods taken out of
+        image without the archive, then the tar with our mods taken out of
         the program. The maker's file and every file made here from it give
         the same, and no other does."""
         program = without_mods(u.tar[u.start:u.end], self.m.id)
-        return hashlib.sha256(iso9660.replace(u.image, u.archive, b'') + u.tar[:u.start] + program
+        return hashlib.sha256(iso9660.without(u.image, u.archive) + u.tar[:u.start] + program
                               + u.tar[u.end:]).hexdigest()
 
     def decode(self, section):
@@ -197,9 +206,13 @@ class LinuxUpdate:
 
     def encode(self, section, program):
         u = self.open(section)
-        packed = gzip_into(u.gz_header, u.tar[:u.start] + program + u.tar[u.end:],
-                           min(iso9660.room(len(u.packed)), self.m.update_room))
-        return self.format.write_back(section, iso9660.replace(u.image, u.archive, packed), self.keyfile)
+        tar = u.tar[:u.start] + program + u.tar[u.end:]
+        limit = self.m.update_room
+        packed = (gzip_into(u.gz_header, tar, min(iso9660.room(len(u.packed)), limit))
+                  or gzip_into(u.gz_header, tar, limit))
+        if packed is None:
+            raise ValueError('the changed player is larger than the %d bytes the %s reads' % (limit, self.m.title))
+        return self.format.write_back(section, iso9660.replace(u.image, u.archive, packed, self.to_end), self.keyfile)
 
     def check_section(self, i, stock_sec, out_sec, window_end, rep):
         """modtools/validate.py's checks of an output update: (output program,
@@ -220,7 +233,9 @@ class LinuxUpdate:
             rep.ok('%s: %s is %d bytes, inside the %d the player reads' % (name, out.archive, len(out.packed),
                                                                            self.m.update_room))
         if stock:
-            body = len(out.image)
-            if len(stock_sec) != len(out_sec) or stock_sec[body:-4] != out_sec[body:-4]:
-                rep.fail('%s: the size, or the name and version at the end, changed' % name)
+            if stock_sec[len(stock.image):-4] != out_sec[len(out.image):-4]:
+                rep.fail('%s: the name or the version at the end changed' % name)
+            if len(out_sec) != len(stock_sec):
+                rep.ok('%s: the file is %d bytes larger than the maker\'s: %s did not fit where it was and is at the end'
+                       % (name, len(out_sec) - len(stock_sec), out.archive))
         return out.tar[out.start:out.end], stock.tar[stock.start:stock.end] if stock else None

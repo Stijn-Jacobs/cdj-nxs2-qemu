@@ -81,6 +81,15 @@
           <span class="drop-main">Drop <code id="file-name">the update file</code> here, or <span class="link">choose it</span></span>
         </label>
         <p class="quiet" id="file-how"></p>
+        <div id="key" hidden>
+          <p class="error" id="key-error" role="alert" hidden></p>
+          <label class="drop" for="key-file">
+            <input type="file" id="key-file" aria-describedby="key-how">
+            <svg class="icon" aria-hidden="true"><use href="#i-in"/></svg>
+            <span class="drop-main">Drop your player's key file here, or <span class="link">choose it</span></span>
+          </label>
+          <p class="quiet" id="key-how"></p>
+        </div>
         <p class="file-facts" id="file-facts" hidden></p>
         <p class="note" id="file-note" hidden></p>
       </section>
@@ -141,6 +150,7 @@
               in the emulator only.</li>
             <li><strong>A wrong flash can leave a player dead.</strong> If you put this file on your player, you do so
               at your own risk.</li>
+            <li id="recovery" hidden></li>
             <li>Keep the power on until the player says the update is done.</li>
           </ul>
           <ul id="risk-memory" hidden>
@@ -163,6 +173,15 @@
               <button type="button" class="button plain" id="take" disabled>Take the mods out</button>
             </div>
           </div>
+        </div>
+
+        <div id="back" hidden>
+          <h3>Going back</h3>
+          <p class="quiet" id="back-what"></p>
+          <label class="accept"><input type="checkbox" id="accept-back">
+            <span>I understand that this can leave my player unusable.</span></label>
+          <button type="button" class="button plain" id="make-back" disabled>The maker's file, raised</button>
+          <p class="error" id="back-error" role="alert" hidden></p>
         </div>
       </section>
     </aside>

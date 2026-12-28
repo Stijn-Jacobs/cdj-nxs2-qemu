@@ -911,9 +911,11 @@ def test_a_headphones_card_is_the_last_device_and_saved_points_ignore_its_host_e
     lay = type("L", (), {"packaged": False, "extract": str(tmp_path), "usb_image": str(tmp_path / "usb.img"),
                          "logs": str(tmp_path), "emu": EMU})()
     env = {"VM_QEMU": "qemu-system-arm", "GUI_DISPLAY": "none", "AUDIODEV": "wav,path=m.wav"}
-    off, _env = vm.command(lay, m, env)
-    one, _env = vm.command(lay, m, dict(env, HEADPHONES_AUDIODEV="wav,path=1.wav"))
+    # What a mixer's DSP is asked for is what this start plays, not what the shell has left over.
+    off, off_env = vm.command(lay, m, dict(env, CDJ_OUTPUTS="booth"))
+    one, one_env = vm.command(lay, m, dict(env, HEADPHONES_AUDIODEV="wav,path=1.wav"))
     two, _env = vm.command(lay, m, dict(env, HEADPHONES_AUDIODEV="wav,path=2.wav"))
+    assert "CDJ_OUTPUTS" not in off_env and one_env["CDJ_OUTPUTS"] == "headphones"
     assert one[-1] == "virtio-sound-pci,audiodev=headphones,streams=1"
     assert one[one.index("-append") + 1] == off[off.index("-append") + 1] + " CDJ_OUTPUTS=headphones"
     assert one[:one.index("-append")] == off[:off.index("-append")]

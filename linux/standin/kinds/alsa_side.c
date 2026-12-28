@@ -7,7 +7,9 @@
  *   booth=[<card>],<device>[:<channel>]
  *
  * the stereo pair from that channel (0) on of the player's hw:<card>,<device>,
- * on any of the row's cards when <card> is left out. The outputs that play are
+ * on any of the row's cards when <card> is left out. headphones=dsp, booth=dsp
+ * is a pair of the mixer's DSP program (alsa.c's dsp=), which sends it after the
+ * master's; without the program that output is silent. The outputs that play are
  * those CDJ_OUTPUTS names (a comma list, on the kernel command line), the
  * first on the VM's second sound card, SoundCard_1, the next on SoundCard_2.
  * Without it nothing here runs.
@@ -40,7 +42,6 @@
 #include "alsa_queue.h"
 #include "alsa_side.h"
 
-#define SIDES_MAX 2
 #define SIDE_CHUNK 1024
 #define SIDE_RING 32768         /* frames, a power of two */
 #define SIDE_LATENCY_US 100000  /* the tap's */
@@ -63,6 +64,7 @@ typedef struct {
     char role[16], card[32], want_card[32];
     int want_device;
     unsigned channel;
+    int from_dsp;
 
     /* the player's side of it */
     void *pcm;
@@ -86,7 +88,7 @@ typedef struct {
     double ahead, refused_since, retry_at, retry_wait;
 } Side;
 
-static Side sides[SIDES_MAX];
+static Side sides[STANDIN_SIDES_MAX];
 static int nsides = -1;
 static long tap_size, tap_queued = -1;
 
@@ -98,11 +100,27 @@ static double side_now(void)
     return ts.tv_sec + ts.tv_nsec / 1e9;
 }
 
-/* A role's arg, [<card>],<device>[:<channel>]. */
+static int dsp_outputs(void)
+{
+    int n = 0;
+
+    for (int i = 0; i < nsides; i++) {
+        n += sides[i].from_dsp;
+    }
+    return n;
+}
+
+/* A role's arg, [<card>],<device>[:<channel>] or dsp. */
 static int side_parse(Side *s, const char *arg)
 {
     size_t n = strcspn(arg, ",");
 
+    s->from_dsp = !strcmp(arg, "dsp");
+    if (s->from_dsp) {
+        /* The master's pair comes first. */
+        s->channel = 2 * dsp_outputs() + 2;
+        return 1;
+    }
     s->channel = 0;
     snprintf(s->want_card, sizeof(s->want_card), "%.*s", (int)n, arg);
     return arg[n] == ',' && sscanf(arg + n + 1, "%d:%u", &s->want_device, &s->channel) >= 1;
@@ -115,7 +133,7 @@ static void sides_look(const StandinRow *row)
     int card = 0;
 
     nsides = 0;
-    while (roles && *roles && nsides < SIDES_MAX) {
+    while (roles && *roles && nsides < STANDIN_SIDES_MAX) {
         Side *s = &sides[nsides];
         size_t n = strcspn(roles, ",");
 
@@ -138,6 +156,11 @@ int standin_side_cards(const StandinRow *row)
     return row ? nsides : 0;
 }
 
+int standin_side_dsp_outputs(const StandinRow *row)
+{
+    return standin_side_cards(row) ? dsp_outputs() : 0;
+}
+
 /* hw:<card>[,<device>], or the hint form hw:CARD=<card>[,DEV=<device>]. */
 static int side_named(const Side *s, const char *name)
 {
@@ -157,7 +180,7 @@ void standin_side_opened(const StandinRow *row, const char *name, void *pcm)
     int n = standin_side_cards(row);
 
     for (int i = 0; i < n; i++) {
-        if (!strncmp(name, "hw:", 3) && side_named(&sides[i], name)) {
+        if (!sides[i].from_dsp && !strncmp(name, "hw:", 3) && side_named(&sides[i], name)) {
             sides[i].looked = 0;
             sides[i].pcm = pcm;
         }
@@ -416,12 +439,17 @@ static void *side_run(void *arg)
     return NULL;
 }
 
-/* The player's output, at its first block: what it writes, and the thread. */
+/* The player's output, or the DSP's, at its first block: what comes, and the thread. */
 static void side_start(Side *s, unsigned rate)
 {
     s->looked = 1;
     s->channels = 0;
-    s->format = standin_pcm_layout(s->pcm, &s->channels);
+    if (s->from_dsp) {
+        s->format = FORMAT_S32_LE;
+        s->channels = 2 + 2 * dsp_outputs();
+    } else {
+        s->format = standin_pcm_layout(s->pcm, &s->channels);
+    }
     s->is_float = s->format == FORMAT_FLOAT_LE;
     if (s->channel + 2 > s->channels || (s->format != FORMAT_S16_LE && s->format != FORMAT_S24_LE &&
                                          s->format != FORMAT_S32_LE && !s->is_float)) {
@@ -464,24 +492,35 @@ static void side_take(Side *s, const void *buf, int interleaved, long frames)
     __atomic_store_n(&s->in, in, __ATOMIC_RELEASE);
 }
 
+static void side_write(Side *s, const void *buf, int interleaved, long frames, unsigned rate)
+{
+    if (!s->looked) {
+        side_start(s, rate);
+    }
+    if (!s->started || !s->channels) {
+        return;
+    }
+    side_take(s, buf, interleaved, frames);
+    for (; s->in - s->posted >= SIDE_CHUNK; s->posted += SIDE_CHUNK) {
+        s->faster[s->posted / SIDE_CHUNK % (SIDE_RING / SIDE_CHUNK)] = standin_catching;
+        sem_post(&s->chunk);
+    }
+}
+
 void standin_side_write(void *pcm, const void *buf, int interleaved, long frames, unsigned rate)
 {
     for (int i = 0; i < nsides; i++) {
-        Side *s = &sides[i];
+        if (!sides[i].from_dsp && sides[i].pcm == pcm && frames > 0) {
+            side_write(&sides[i], buf, interleaved, frames, rate);
+        }
+    }
+}
 
-        if (s->pcm != pcm || frames <= 0) {
-            continue;
-        }
-        if (!s->looked) {
-            side_start(s, rate);
-        }
-        if (!s->started || !s->channels) {
-            continue;
-        }
-        side_take(s, buf, interleaved, frames);
-        for (; s->in - s->posted >= SIDE_CHUNK; s->posted += SIDE_CHUNK) {
-            s->faster[s->posted / SIDE_CHUNK % (SIDE_RING / SIDE_CHUNK)] = standin_catching;
-            sem_post(&s->chunk);
+void standin_side_dsp_write(const void *frames, long n, unsigned rate)
+{
+    for (int i = 0; i < nsides; i++) {
+        if (sides[i].from_dsp && n > 0) {
+            side_write(&sides[i], frames, 1, n, rate);
         }
     }
 }

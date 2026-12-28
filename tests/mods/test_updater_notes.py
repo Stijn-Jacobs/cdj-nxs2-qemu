@@ -11,7 +11,7 @@ sys.path[:0] = [os.path.join(EMU, 'modtools'), os.path.join(EMU, 'scripts', 'fir
 
 import validate
 
-PLAYERS = ('cdj2000nxs2', 'xdj700', 'cdj2000nxs', 'cdj850')
+PLAYERS = ('cdj2000nxs2', 'xdj700', 'cdj2000nxs', 'cdj850', 'xdjrx3')
 
 
 def flat(text):

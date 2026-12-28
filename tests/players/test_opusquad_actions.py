@@ -246,7 +246,8 @@ def test_the_mixers_knobs_reach_its_panel_frame_or_its_converter():
     panel, own = LAYOUT["frames"][0], {spec["from"] for spec in LAYOUT["inputs"]}
     for name in (*(f"ch{n}_{knob}" for n in range(1, 5)
                    for knob in ("trim", "eq_hi", "eq_mid", "eq_low", "color", "fader")),
-                 "crossfader", "master_level", "color_fx_parameter", "beat_fx_level_depth"):
+                 "crossfader", "master_level", "color_fx_parameter", "beat_fx_level_depth",
+                 "headphones_mixing", "headphones_level"):
         field, value, op = opus.resolve(name).at(1.0).split(":")
         assert (value, op) == ("255", "w8")
         at = int(field[1:], 0)

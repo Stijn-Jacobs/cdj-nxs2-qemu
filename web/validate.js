@@ -14,7 +14,7 @@ import {
   NotApplied, allFinds, dspProgram, findDspBlob, openImage, patchTables, sigHits, unproven,
 } from './mods.js';
 import {
-  LABEL_SIZE, SrecSection, Upd, containerOf, crc16, decodeGui, equalBytes, label, labelVersion, packedFields, sectionKind, sha256,
+  LABEL_SIZE, SrecSection, Upd, containerOf, crc16, decodeGui, equalBytes, label, labelVersion, packedFields, raiseLabel, sectionKind, sha256,
   unpackImage,
 } from './update.js';
 
@@ -319,7 +319,14 @@ async function checkUntouched(stock, out, player, targets, rep) {
   for (const [i, a] of stock.sections.entries()) {
     const b = out.sections[i];
     const name = sectionLabel(a, container);
-    if (!equalBytes(a.subarray(lo, hi), b.subarray(lo, hi))) rep.fail(`section ${i + 1} (${name}): label changed`);
+    if (!equalBytes(a.subarray(lo, hi), b.subarray(lo, hi))) {
+      const rule = player.update.raise;
+      if (rule && allowed.has(i) && equalBytes(raiseLabel(a, rule).subarray(lo, hi), b.subarray(lo, hi))) {
+        rep.ok(`section ${i + 1} (${name}): label raised to ${label(b)}, no other byte of it changed`);
+      } else {
+        rep.fail(`section ${i + 1} (${name}): label changed`);
+      }
+    }
     if (allowed.has(i)) continue;
     if (equalBytes(a, b)) rep.ok(`section ${i + 1} (${name}): identical, sha256 ${await shortSha(a)}`);
     else rep.fail(`section ${i + 1} (${name}): changed, but no mod targets it`);

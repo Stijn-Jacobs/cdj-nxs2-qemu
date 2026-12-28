@@ -107,17 +107,19 @@ udev             /proc/udev_*                 mailbox    dir=/run/cdj once=1
 # image), which computes the faders, EQ, trim and effects on the real unit,
 # and it goes once that program runs in the emulator.
 # With CDJ_MIXER_DSP=1 that program does run: dsp= sends the two decks to
-# it on the host and plays its main out instead of all of the above.
+# it on the host and plays its main out instead of all of the above. It alone
+# makes the headphones and the booth, which the player has no PCM for.
 # vu= publishes the level meters off the same taps: channel 1 is deck 1's
 # post-fader peak, channel 2 is deck 2's, and the summed post-master output is
 # the master L/R, as the app's meters read them (relayed as decks 1, 2 and 3).
-alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2 fader=3:0x0a:0x0e:6,3:0x0b:0x0e:4 master=3:0x38:0x3c:6 eq=3:0x25:0x28:4/3:0x26:0x28:2/3:0x27:0x28:0,3:0x2a:0x2d:4/3:0x2b:0x2d:2/3:0x2c:0x2d:0 xfader=3:0x0f:0x10:0:A,B trim=3:0x24:0x28:6,3:0x29:0x2d:6 color=3:0x3d:0x41:6,3:0x3e:0x41:4 color_fx=3:0x15:0x3f:2 color_parameter=3:0x4e:0x50:2 vu=az:1,2:3 dsp=/dev/virtio-ports/cdj.audio
+alsa_outs        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2 fader=3:0x0a:0x0e:6,3:0x0b:0x0e:4 master=3:0x38:0x3c:6 eq=3:0x25:0x28:4/3:0x26:0x28:2/3:0x27:0x28:0,3:0x2a:0x2d:4/3:0x2b:0x2d:2/3:0x2c:0x2d:0 xfader=3:0x0f:0x10:0:A,B trim=3:0x24:0x28:6,3:0x29:0x2d:6 color=3:0x3d:0x41:6,3:0x3e:0x41:4 color_fx=3:0x15:0x3f:2 color_parameter=3:0x4e:0x50:2 vu=az:1,2:3 dsp=/dev/virtio-ports/cdj.audio headphones=dsp booth=dsp
 # The OPUS-QUAD's "outs" has the XDJ-AZ's ten channels, decks 1 to 4 on the
 # pairs from 0, 2, 4 and 6 (the player's node graph, 0x644FB0) and the preview
 # on the last. Its tap sums the four as they are, for its mixer frame's bytes
 # are not the XDJ-AZ's; with CDJ_MIXER_DSP=1 they go to the unit's own mixer
-# program, a deck in each place, which plays its main out.
-alsa_opus        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2,4,6 dsp=/dev/virtio-ports/cdj.audio
+# program, a deck in each place, which plays its main out and makes the
+# headphones and the booth.
+alsa_opus        -                            alsa       pcm=outs tap=plughw:SoundCard,0 min_period=1024 mix=0,2,4,6 dsp=/dev/virtio-ports/cdj.audio headphones=dsp booth=dsp
 # The OMNIS-DUO opens two cards by number: hw:1,0, 8 channels, for output and
 # capture, whose ctl is asked for a pitch element the stand-in does not have,
 # and hw:0,0, 2 channels, both ways, whose capture it reads first (the VM's

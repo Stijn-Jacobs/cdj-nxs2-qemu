@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Patch a real Pioneer firmware update (.UPD) with a mod.
 
-    usage: patch_update.py [--model <id>] [--version D.DD] <in.UPD> <out.UPD> [<mod> ...]
+    usage: patch_update.py [--model <id>] [--version D.DD] [--keep-label] <in.UPD> <out.UPD> [<mod> ...]
+           patch_update.py [--model <id>] --raised-stock <maker's.UPD> <out.UPD>
            patch_update.py --model <id> --key <file> <in.UPD> <out.UPD> [<mod> ...]   (a Linux player)
            patch_update.py [--model <id>] --list
 
@@ -22,6 +23,13 @@ its own.
 With no mod named, every section is copied through untouched -- a repack
 that reproduces the input byte for byte, useful for proving the container
 handling itself is not what changed.
+
+A player whose updater writes only a newer version (its profile says so)
+gets the label of each section a mod is in raised by a fourth digit, "Ver1.871"
+for 1.87; the program, and the version the player shows, stay as they are.
+--keep-label leaves the labels alone. --raised-stock <maker's.UPD> <out.UPD>
+writes the way back: the maker's own file with the labels of its MAIN and
+display sections raised, and no other byte.
 
 --version rewrites the version in the label of an update that is the flash
 image itself (the CDJ-850 and CDJ-350): their updater skips a file whose
@@ -72,6 +80,7 @@ patch_main.py's own output (see emulator/tests/). Keep the original .UPD to
 restore from, and expect that a mistake here can require a service-mode
 recovery or worse.
 """
+import hashlib
 import os
 import shutil
 import sys
@@ -119,10 +128,10 @@ def registry(model):
     return reg
 
 
-def section_version(header):
-    version = upd.version(header)
+def section_version(section, fw):
+    version = upd.section_version(section, fw.update_raise)
     if version is None:
-        raise SystemExit('patch_update: no version string in section header %r' % header)
+        raise SystemExit('patch_update: no version string in section header %r' % upd.label(section))
     return version
 
 
@@ -136,7 +145,9 @@ def main():
     if closed:
         die(closed % modelfw.cdj_model.load(model).title)
     force_version = '--force-version' in args
-    args = [a for a in args if a != '--force-version']
+    keep_label = '--keep-label' in args
+    raised_stock = '--raised-stock' in args
+    args = [a for a in args if a not in ('--force-version', '--keep-label', '--raised-stock')]
     bump = None
     if '--version' in args:
         i = args.index('--version')
@@ -152,6 +163,12 @@ def main():
             die('--key needs the key file of your own player')
         key = args[i + 1]
         del args[i:i + 2]
+
+    if raised_stock:
+        if len(args) != 2 or keep_label or bump or key:
+            die("--raised-stock takes the maker's file and the output's name, nothing else")
+        way_back(model, modelfw.load(model), *args)
+        return
 
     reg = registry(model)
     rows = {key: [n for n in knobs if n in reg] for key, knobs in routines.by_row().items()}
@@ -207,6 +224,7 @@ def main():
     sections = update.sections
 
     report, spans, profiles = {}, {}, {}
+    applied = []    # the sections a mod is in
     for target, target_names in by_target.items():
         decode, encode, mod = TARGETS[target]
         if target not in fw.sections:
@@ -216,6 +234,9 @@ def main():
             die('%s targets section %d, but this update only has %d'
                 % (target, idx + 1, len(sections)))
         section = sections[idx]
+        if fw.update_raise and upd.foreign_mark(section, fw.update_raise):
+            die("this update was already changed by another tool (its version is %s); start from the maker's own file"
+                % upd.section_version(section))
         if container:
             try:
                 image, version = container.decode(section), container.version(section)
@@ -223,7 +244,7 @@ def main():
                 die('%s: %s' % (os.path.basename(in_path), e))
         else:
             header, declared, avail, image = decode(section, fw)
-            version = section_version(header)
+            version = section_version(section, fw)
         mods = mod.mods_for(model)
         usable = []
         for name in target_names:
@@ -236,6 +257,8 @@ def main():
                                 % (target, '/'.join(wanted), version))
                 print('patch_update: %s not applied: %s' % (name, report[name][1]))
         patched = mod.patch(image, usable, model, report, spans.setdefault(target, {})) if usable else image
+        if any(report.get(name, ('',))[0] != 'skipped' for name in usable):
+            applied.append(idx)
         if patched == image:
             continue
         if hasattr(mod, 'PATCH_SETS') and model in mod.PATCH_SETS:
@@ -252,6 +275,10 @@ def main():
     if names and not any(state != 'skipped' for state, _ in report.values()):
         die('nothing to patch: %s' % '; '.join('%s: %s' % (n, why) for n, (_, why) in report.items()))
 
+    if fw.update_raise and not keep_label:
+        for idx in applied:
+            sections[idx] = raised(sections[idx], fw)
+
     targets = set(by_target)
     if bump:
         idx = fw.sections['main'] - 1
@@ -261,7 +288,40 @@ def main():
             die(str(e))
         targets.add('main')
 
-    output = update.build()
+    write(in_path, out_path, model, fw, data, update.build(), targets, spans, profiles, key)
+
+
+def raised(section, fw):
+    try:
+        out = upd.raise_label(section, fw.update_raise)
+    except ValueError as e:
+        die(str(e))
+    if out != section:
+        print('patch_update: label raised: %s' % upd.label(out))
+    return out
+
+
+def way_back(model, fw, in_path, out_path):
+    """The maker's file with the labels of every section a mod can change
+    raised, and no other byte: the player takes it over a patched one."""
+    title = modelfw.cdj_model.load(model).title
+    if not fw.update_raise:
+        die('the %s needs no raised file: see --list and the notes printed with a patched one' % title)
+    with open(in_path, 'rb') as f:
+        data = f.read()
+    if hashlib.sha256(data).hexdigest() != modelfw.main_file(model)[1]:
+        die("%s is not the maker's %s v%s update, so it cannot be the way back to it"
+            % (os.path.basename(in_path), title, modelfw.cdj_model.load(model).fw_version))
+    update = upd.Upd(data, fw.bare)
+    targets = {target for target in ('main', 'gui') if target in fw.sections}
+    for target in sorted(targets):
+        idx = fw.sections[target] - 1
+        update.sections[idx] = raised(update.sections[idx], fw)
+    write(in_path, out_path, model, fw, data, update.build(), targets, {}, {}, None)
+
+
+def write(in_path, out_path, model, fw, data, output, targets, spans, profiles, key):
+    """Check the new file and write it, with what to know before using it."""
     checked = validate.verify(data, output, model, targets, spans, profiles, key)
     others = check_update.check_other_files(os.path.dirname(os.path.abspath(in_path)), model, checked) if fw.bare else []
     print(checked.text())

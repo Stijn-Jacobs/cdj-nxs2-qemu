@@ -145,6 +145,24 @@ def test_the_dsp_gets_every_frame_in_order_across_its_writes(tap):
     assert [[round(v / 65536) for v in f[:2]] for f in sent] == [[i, -i] for i in range(600)]
 
 
+@pytest.mark.parametrize("outputs, played", [
+    # Nothing asked for: the frame is the master's pair alone, as it always was.
+    ("", []), ("headphones", ["headphones"]), ("booth", ["booth"]),
+    ("headphones,booth", ["headphones", "booth"]), ("booth,headphones", ["booth", "headphones"]),
+])
+def test_the_dsps_other_outputs_come_back_after_the_master_each_to_its_own_card(runner, outputs, played):
+    back = [[100 * i + c for c in range(2 + 2 * len(played))] for i in range(1, 400)]
+    r = subprocess.run([runner, "back", "mix=0", "headphones=dsp", "booth=dsp"], capture_output=True, text=True, check=True,
+                       input="".join(" ".join(map(str, f)) + "\n" for f in back), env=dict(os.environ, CDJ_OUTPUTS=outputs))
+    assert [[int(v) for v in line.split()] for line in r.stdout.splitlines()] == back
+
+
+def test_an_output_the_row_lacks_takes_no_place_in_the_dsps_frame(runner):
+    r = subprocess.run([runner, "back", "mix=0", "headphones=dsp"], capture_output=True, text=True, check=True,
+                       input="1 2 3 4\n5 6 7 8\n", env=dict(os.environ, CDJ_OUTPUTS="booth,headphones"))
+    assert r.stdout.splitlines() == ["1 2 3 4", "5 6 7 8"]
+
+
 # The XDJ-AZ row's levels: channel faders 1 and 2 (mixer 0x0a/0x0b, low bits in
 # 0x0e 7:6 and 5:4) and MASTER LEVEL (0x38, low bits 0x3c 7:6), on unit 3.
 AZ_LEVELS = ("mix=0,2", "fader=3:0x0a:0x0e:6,3:0x0b:0x0e:4", "master=3:0x38:0x3c:6")
@@ -482,3 +500,21 @@ def test_frames_the_dsp_dropped_do_not_keep_its_made_up_silence_in(runner):
     card = [int(n) for n in r.stdout.split()]
     before, after = card[4], card[-1]
     assert before == 256 + 4096 and after - before <= 1024 + 256
+
+
+def ahead(runner, *steps, outputs="headphones"):
+    r = subprocess.run([runner, "ahead", *steps], capture_output=True, text=True, check=True,
+                       env=dict(os.environ, CDJ_OUTPUTS=outputs))
+    return [[int(n) for n in line.split()] for line in r.stdout.splitlines()]
+
+
+@pytest.mark.parametrize("outputs", ["headphones", "headphones,booth"])
+def test_silence_the_dsp_made_up_is_left_out_of_every_output_alike(runner, outputs):
+    counts = ahead(runner, "s256", "a256:1000", "s256", "a4096:0", "s256", "a512:1000", "s256", outputs=outputs)
+    assert all(len(set(frames)) == 1 for frames in counts)
+    assert counts[4][0] < 256 + 4096 and counts[-1][0] == counts[4][0] + 512
+
+
+def test_a_cue_in_the_headphones_under_a_silent_master_is_played(runner):
+    counts = ahead(runner, "s256", "a256:0:1000", "s256", "a4096:0:1000", "s256")
+    assert counts[-1] == [256 + 4096] * 2

@@ -125,7 +125,7 @@ SKIP_RULES = {
     'never': 'The updater of the %(title)s shows the version of a file without comparing it: a file of the version '
              "the player already runs is written too, and so is the maker's file over a patched one.",
 }
-START_KEYS = 'The %(title)s starts its update with %(keys)s held at power-on.'
+START_KEYS = 'The %(title)s starts its update with %(keys)s held at power-on%(source)s.'
 FORCE_KEYS = ("The %(title)s service manual's recovery start, %(keys)s held alone at power-on, writes every part "
               'whatever its version. This is read in the manual and in the firmware code, and not tried by us.')
 NO_FORCE_KEYS = ('The firmware code of the %(title)s also has a way that writes whatever the version. Which keys start '
@@ -134,13 +134,27 @@ FILE_NAME = 'On the stick the file must have the name the %(title)s looks for, %
 NOT_READ = ('What the updater of the %(title)s does with a file of the version it already runs has not been read.')
 
 
+RAISED = ('So a patched file made here names a newer version in the label of each part it changes, a fourth digit '
+          '(%(version)s1 for %(version)s): a player on version %(version)s writes it, and takes a later patched file '
+          'again. The player goes on showing %(version)s, and a later update of the maker still counts as newer. To '
+          "go back, install the maker's file with its label raised the same way: patch_update.py and the patch page "
+          'make it.')
+RAISE_RUN = ("On the %(title)s this was run in the emulator with the player's own update code, for the main part. Writing "
+             "a changed display part was not run.")
+RAISE_READ = 'On the %(title)s this is read in the firmware code and has not been run.'
+
+
 def flashing_notes(model):
     """What to know before this player's patched update goes on a stick."""
     m = modelfw.cdj_model.load(model)
     say = {'title': m.title, 'file': modelfw.main_file(model)[0]}
     notes = [SKIP_RULES[m.update_skips] % say if m.update_skips else NOT_READ % say]
+    if m.update_raise:
+        notes.append(RAISED % {'version': m.fw_version})
+        notes.append((RAISE_RUN if m.update_raise_run else RAISE_READ) % say)
     if m.update_keys:
-        notes.append(START_KEYS % dict(say, keys=m.update_keys))
+        source = ' (from %s)' % m.update_keys_source if m.update_keys_source else ''
+        notes.append(START_KEYS % dict(say, keys=m.update_keys, source=source))
     if m.update_force_keys:
         notes.append(FORCE_KEYS % dict(say, keys=m.update_force_keys))
     elif m.update_skips == 'not_newer':
@@ -192,7 +206,7 @@ def verify(stock_data, out_data, model, targets=None, spans=None, profiles=None,
         for i, (a, b) in enumerate(zip(stock.sections, out.sections)):
             if a != b:
                 rep.note('section %d (%s): changed, %d -> %d bytes (%+d)'
-                         % (i + 1, upd.label(a), len(a), len(b), len(b) - len(a)))
+                         % (i + 1, check_update.section_label(a, fw), len(a), len(b), len(b) - len(a)))
     images = check_update.decode_pair(stock, out, fw, model, targets, rep)
     for target, (stock_img, out_img) in images.items():
         profile = profiles.get(target)
@@ -200,7 +214,7 @@ def verify(stock_data, out_data, model, targets=None, spans=None, profiles=None,
             sec = stock.sections[fw.sections[target] - 1]
             container = modelfw.container(fw)
             version = (container.version(sec) if container
-                       else upd.version(upd.label(sec)))
+                       else upd.section_version(sec, fw.update_raise))
             match_known_mods(target, stock_img, out_img, model, version, rep)
         if target == 'main':
             profile = profile or modelfw.main_profile(model)
@@ -225,7 +239,7 @@ def verify(stock_data, out_data, model, targets=None, spans=None, profiles=None,
     return rep
 
 
-LABEL = re.compile(r'(.+?)\s*(MAIN|GUI|DRIV|PANL)\s*Ver(\d+\.\d+)')
+LABEL = re.compile(r'(.+?)\s*(MAIN|GUI|DRIV|PANL)\s*Ver\d')
 
 # The product part of a section label, as the updater of each player writes it:
 # the title of its profile.
@@ -252,7 +266,8 @@ def identify(data):
     found.sort(key=lambda m: m.group(2) != 'MAIN')
     if not found or found[0].group(1) not in PLAYERS:
         return None
-    return PLAYERS[found[0].group(1)], found[0].group(2), found[0].group(3)
+    model, section = PLAYERS[found[0].group(1)], next(s for s in sections if upd.label(s) == found[0].string)
+    return model, found[0].group(2), upd.section_version(section, modelfw.cdj_model.load(model).update_raise)
 
 
 def find_stock(model, directory):

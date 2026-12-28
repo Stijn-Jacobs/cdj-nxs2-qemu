@@ -83,8 +83,9 @@ rtl8309n         eth0                         rtl8309n   ports=4,2,0
 # outputs and two inputs: alsa-lib's null PCM instead. The XDJ-XZ writes
 # deck 1 to the first output and deck 2 to the second, so channels 0-1 of
 # both are summed into the virtio sound card. With CDJ_MIXER_DSP=1 dsp= hands
-# them to the emulated D810 program instead; without it that port is not there.
-alsa_d810        -                            alsa       card=d810audiorev8 pcm=null tap=plughw:SoundCard,0 max_channels=8 mix=0,1:0 dsp=/dev/virtio-ports/cdj.audio
+# them to the emulated D810 program instead; without it that port is not there,
+# and neither are the headphones and the booth, which only that program makes.
+alsa_d810        -                            alsa       card=d810audiorev8 pcm=null tap=plughw:SoundCard,0 max_channels=8 mix=0,1:0 dsp=/dev/virtio-ports/cdj.audio headphones=dsp booth=dsp
 #
 # The XDJ-RX3, XDJ-RX2 and XDJ-RR, on the same driver as the XDJ-XZ: an EUP
 # panel MCU of 100-byte frames, its CRC word at 0x60; on the RX3 and RX2 a SUB

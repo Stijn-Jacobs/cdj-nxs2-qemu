@@ -79,7 +79,9 @@
  *                      are, each in its own place by its position in mix=,
  *                      whichever output it is on (up to four, 8 little-endian
  *                      32-bit samples a frame, full scale), and the tap plays
- *                      the main out it sends back (2 such samples a frame).
+ *                      the main out it sends back (2 such samples a frame,
+ *                      then 2 more for each headphones= or booth= that is
+ *                      dsp and plays, in their order).
  *                      The model's pcmin= (models/<id>.conf) names the DSP
  *                      lanes those places reach. fader= to
  *                      color_parameter= and vu= are left out then. Without
@@ -293,8 +295,8 @@ static unsigned tap_bytes;
 #define DSP_DECKS 4
 #define DSP_FRAME (2 * DSP_DECKS * sizeof(int32_t))
 static int dsp_fd = -1;
-static uint8_t dsp_in[2 * 4 * TAP_CHUNK];
-static size_t dsp_have;
+static uint8_t dsp_in[(2 + 2 * STANDIN_SIDES_MAX) * sizeof(int32_t) * TAP_CHUNK];
+static size_t dsp_have, dsp_back;       /* and the bytes of a frame that comes back */
 static int dsp_answers;
 static long dsp_ahead;          /* frames taken from it over those sent to it */
 static Queue dsp_queue = { "to the mixer's DSP", 500, DSP_FRAME };
@@ -657,6 +659,13 @@ static void tap_queue_open(void)
     standin_catch_init();
 }
 
+static void dsp_open(const StandinRow *row, int fd)
+{
+    dsp_fd = fd;
+    dsp_queue.rate = pcm_rate;
+    dsp_back = (2 + 2 * standin_side_dsp_outputs(row)) * sizeof(int32_t);
+}
+
 static int tap_open(const StandinRow *row, void *pcm)
 {
     int (*physical_width)(int) = dlsym(RTLD_DEFAULT, "snd_pcm_format_physical_width");
@@ -682,8 +691,7 @@ static int tap_open(const StandinRow *row, void *pcm)
     }
     tap_mix(row);
     if (standin_arg(row, "dsp", port, sizeof(port))) {
-        dsp_fd = open(port, O_RDWR | O_NONBLOCK | O_CLOEXEC);
-        dsp_queue.rate = pcm_rate;
+        dsp_open(row, open(port, O_RDWR | O_NONBLOCK | O_CLOEXEC));
         standin_log("standin tap: the mixer's DSP on %s%s\n", port, dsp_fd < 0 ? ", which does not open" : "");
     }
     if (dsp_fd < 0) {
@@ -1189,18 +1197,21 @@ static long dsp_staged;
 
 static int dsp_made_up(const uint8_t *frame)
 {
-    int32_t v[2];
+    int32_t v;
 
     if (dsp_ahead < DSP_AHEAD) {
         return 0;
     }
-    memcpy(v, frame, sizeof(v));
-    if (abs(v[0] >> 16) <= 1 && abs(v[1] >> 16) <= 1) {
-        return 1;
+    /* All of its outputs: a cue is heard in the headphones while the master is silent. */
+    for (size_t at = 0; at < dsp_back; at += sizeof(v)) {
+        memcpy(&v, frame + at, sizeof(v));
+        if (abs(v >> 16) > 1) {
+            /* Sound again: counted anew from here. */
+            dsp_ahead = 0;
+            return 0;
+        }
     }
-    /* Sound again: counted anew from here. */
-    dsp_ahead = 0;
-    return 0;
+    return 1;
 }
 
 /* What the port does not take waits, once the DSP has begun to answer: from
@@ -1228,7 +1239,33 @@ static void dsp_flush(void)
     }
 }
 
-/* The decks out to the mixer's DSP, and its main out so far into the tap. */
+/* Frames of the DSP's: its main out into the tap, the other outputs to their
+ * cards, a chunk of the tap at a time so that they catch up in the same ones. */
+static void dsp_play(const uint8_t *frames, long n)
+{
+    int32_t v;
+
+    while (n > 0 && !tap_off) {
+        long room = TAP_CHUNK - staged_frames;
+        long chunk = n < room ? n : room;
+
+        standin_side_dsp_write(frames, chunk, pcm_rate);
+        for (long i = 0; i < chunk; i++) {
+            for (unsigned side = 0; side < 2; side++) {
+                memcpy(&v, frames + dsp_back * i + 4 * side, 4);
+                sample_put32(staged + (2 * (staged_frames + i) + side) * tap_bytes, v);
+            }
+        }
+        staged_frames += chunk;
+        frames += dsp_back * chunk;
+        n -= chunk;
+        if (staged_frames == TAP_CHUNK) {
+            tap_flush();
+        }
+    }
+}
+
+/* The decks out to the mixer's DSP, and what it sent back so far to the sound cards. */
 static void dsp_tap(const void *buf, int interleaved, long frames)
 {
     long done = 0;
@@ -1262,28 +1299,23 @@ static void dsp_tap(const void *buf, int interleaved, long frames)
             dsp_flush();
         }
     }
-    while ((n = read(dsp_fd, dsp_in + dsp_have, sizeof(dsp_in) - dsp_have)) > 0) {
-        long whole;
-        int32_t v;
+    while ((n = read(dsp_fd, dsp_in + dsp_have, dsp_back * TAP_CHUNK - dsp_have)) > 0) {
+        long whole, kept = 0;
 
         dsp_answers = 1;
         dsp_have += n;
-        whole = dsp_have / 8;
-        for (long i = 0; i < whole && !tap_off; i++) {
-            if (dsp_made_up(dsp_in + 8 * i)) {
-                continue;
-            }
-            dsp_ahead++;
-            for (unsigned side = 0; side < 2; side++) {
-                memcpy(&v, dsp_in + 8 * i + 4 * side, 4);
-                sample_put32(staged + (2 * staged_frames + side) * tap_bytes, v);
-            }
-            if (++staged_frames == TAP_CHUNK) {
-                tap_flush();
+        whole = dsp_have / dsp_back;
+        for (long i = 0; i < whole; i++) {
+            if (dsp_made_up(dsp_in + dsp_back * i)) {
+                dsp_play(dsp_in + dsp_back * kept, i - kept);
+                kept = i + 1;
+            } else {
+                dsp_ahead++;
             }
         }
-        memmove(dsp_in, dsp_in + 8 * whole, dsp_have - 8 * whole);
-        dsp_have -= 8 * whole;
+        dsp_play(dsp_in + dsp_back * kept, whole - kept);
+        memmove(dsp_in, dsp_in + dsp_back * whole, dsp_have - dsp_back * whole);
+        dsp_have -= dsp_back * whole;
     }
 }
 

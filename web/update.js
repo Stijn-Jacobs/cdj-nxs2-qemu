@@ -100,6 +100,41 @@ export function labelVersion(text) {
   return /Ver(\d+\.\d+)/.exec(text)?.[1] ?? null;
 }
 
+// A raised label (firmware/formats/upd.py, raise_label): the mark, a fourth
+// digit, in the byte of the label a player's profile names. `rule` is [offset,
+// mark], or null for a player that needs none.
+const NO_MARK = ' \x000';
+
+const marked = (section, [at, mark]) => String.fromCharCode(section[at]) === mark;
+
+// Whether the label holds a fourth digit that neither the maker nor a raise by
+// this rule puts there: another tool changed the update.
+export function foreignMark(section, rule) {
+  return !marked(section, rule) && !NO_MARK.includes(String.fromCharCode(section[rule[0]]));
+}
+
+// The section with its label raised and its CRC-16 trailer written anew; a
+// raised section comes back as it is.
+export function raiseLabel(section, rule) {
+  if (marked(section, rule)) return section;
+  const [at, mark] = rule;
+  if (!NO_MARK.includes(String.fromCharCode(section[at]))) {
+    throw new UpdateError(`the label '${label(section)}' already carries a fourth digit of its own`);
+  }
+  const out = section.slice();
+  out[at] = mark.charCodeAt(0);
+  out.set(pack16(crc16(out.subarray(0, -2)), sectionKind(section) !== 'blob'), out.length - 2);
+  return out;
+}
+
+// The version of a section: what its label names, without the raise.
+export function sectionVersion(section, rule) {
+  if (!rule || !marked(section, rule)) return labelVersion(label(section));
+  const bare = section.slice(0, LABEL_SIZE);
+  bare[rule[0]] = 0x20;
+  return labelVersion(label(bare));
+}
+
 // 'srec' (S-records with a CRC-16 trailer), 'blob' (big-endian length, LZSS
 // stream, CRC-16) or 'opaque'.
 export function sectionKind(section) {

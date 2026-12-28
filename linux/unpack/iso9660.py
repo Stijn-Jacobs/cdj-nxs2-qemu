@@ -55,24 +55,61 @@ def room(size):
     return -(-size // BLOCK) * BLOCK
 
 
-def replace(image, path, data):
-    """`image` (bytes) with the file `path` holding `data`, in the place it had.
-    Its size, in both byte orders, is in every directory record of the file: an
-    image with Joliet names has one record in each of its two trees."""
-    extent, size = next((offset, size) for name, offset, size in files(io.BytesIO(image)) if name == path)
-    if len(data) > room(size):
-        raise ValueError("%s: %d bytes for a place of %d" % (path, len(data), room(size)))
-    if any(image[extent + size:extent + room(size)]):
+def _both(n):
+    return struct.pack("<I", n) + struct.pack(">I", n)
+
+
+def _place(image, path):
+    """Where the file `path` is in `image` (bytes): its offset, its size and
+    the places of its directory records. An image with Joliet names has one
+    record in each of its two trees."""
+    offset, size = next((offset, size) for name, offset, size in files(io.BytesIO(image)) if name == path)
+    record, at, records = _both(offset // BLOCK) + _both(size), -1, []
+    while (at := image.find(record, at + 1)) >= 0:
+        records.append(at)
+    return offset, size, records
+
+
+def _volumes(image):
+    """The places of the volume size in the image's volume descriptors."""
+    at = 16 * BLOCK
+    while image[at + 1:at + 6] == b"CD001" and image[at] != 255:
+        if image[at] in (1, 2):
+            yield at + 80
+        at += BLOCK
+
+
+def replace(image, path, data, to_end=False):
+    """`image` (bytes) with the file `path` holding `data`: in the place it had
+    when it fits there, else, or with `to_end`, behind everything else, and the
+    place it had is zeros. Sizes and extents are written in both byte orders."""
+    offset, size, records = _place(image, path)
+    if any(image[offset + size:offset + room(size)]):
         raise ValueError("there is something behind %s: this image was changed by somebody else" % path)
     out = bytearray(image)
-    out[extent:extent + room(size)] = data.ljust(room(size), b"\0")
-
-    def both(n):
-        return struct.pack("<I", n) + struct.pack(">I", n)
-    record, at = both(extent // BLOCK) + both(size), -1
-    while (at := image.find(record, at + 1)) >= 0:
-        out[at + 8:at + 16] = both(len(data))
+    out[offset:offset + room(size)] = bytes(room(size))
+    if to_end or len(data) > room(size):
+        offset = room(len(image))
+        out += bytes(offset + room(len(data)) - len(image))
+        for at in _volumes(image):
+            out[at:at + 8] = _both(len(out) // BLOCK)
+    out[offset:offset + len(data)] = data
+    for at in records:
+        out[at:at + 16] = _both(offset // BLOCK) + _both(len(data))
     return bytes(out)
+
+
+def without(image, path):
+    """What of `image` (bytes) does not depend on the file `path`: the same
+    bytes whatever the file holds, and wherever replace() put it."""
+    offset, size, records = _place(image, path)
+    out = bytearray(image)
+    out[offset:offset + size] = bytes(size)
+    for at in records:
+        out[at:at + 16] = bytes(16)
+    for at in _volumes(image):
+        out[at:at + 8] = bytes(8)
+    return bytes(out).rstrip(b"\0")
 
 
 class Member:

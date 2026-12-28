@@ -195,7 +195,7 @@ def test_main_encode_round_trips_through_main_decode():
     image = b'synthetic MAIN image payload ' * 500
     section = build_main_section(image, version='9.99')
     label, declared, avail, out = main_decode.decode(section)
-    assert patch_update.section_version(label) == '9.99'
+    assert patch_update.upd.version(label) == '9.99'
     assert out == image
 
 
@@ -259,7 +259,7 @@ needs_real_main = pytest.mark.skipif(not (os.path.exists(REAL_SECTION3) and os.p
 def test_real_section3_decodes_to_the_known_main_image():
     section = open(REAL_SECTION3, 'rb').read()
     label, declared, avail, image = main_decode.decode(section)
-    assert patch_update.section_version(label) == '1.87'
+    assert patch_update.upd.version(label) == '1.87'
     real_main = open(REAL_MAIN, 'rb').read()
     # lzss_decode.py's own driver runs 102 bytes past the declared stream
     # (see its module docstring); main_decode.decode() stops at the boundary

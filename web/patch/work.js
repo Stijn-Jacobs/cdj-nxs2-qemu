@@ -5,11 +5,13 @@
 
 import { ModError } from '../mods.js';
 import { LiveError } from '../livemem.js';
-import { MAX_UPDATE_BYTES, identify, inspect, memoryPlan, patchUpdate } from '../patch_update.js';
+import { MAX_UPDATE_BYTES, identify, inspect, memoryPlan, patchUpdate, wayBack } from '../patch_update.js';
 import { UpdateError } from '../update.js';
 
 let mods = null;
 let file = null;
+// The key of an encrypted update, by the player it was given for.
+let keys = {};
 
 const ZIP = [0x50, 0x4B, 0x03, 0x04];
 
@@ -22,6 +24,7 @@ export class FileProblem extends Error {
   }
 }
 
+const MAX_KEY_BYTES = 4096;
 const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
 
 function open({ bytes }) {
@@ -47,24 +50,49 @@ function open({ bytes }) {
   }
   if (!found.player) return { title: found.title, role: found.role, version: found.version, model: null };
   file = data;
-  return { title: found.player.title, role: found.role, version: found.version, model: found.player.model };
+  const { title, model, linux } = found.player;
+  return { title, role: found.role, version: found.version, model, needsKey: Boolean(linux) && !keys[model] };
+}
+
+// The key file of the player's update. It stays in this worker's memory.
+function key({ model, bytes }) {
+  const data = new Uint8Array(bytes);
+  if (!data.length || data.length > MAX_KEY_BYTES) {
+    throw new FileProblem(`This is not a key file: it is ${data.length ? `${data.length} bytes` : 'empty'}.`);
+  }
+  keys[model] = data;
 }
 
 async function look({ model }) {
   try {
-    return await inspect(mods.players[model], file);
+    return await inspect(mods.players[model], file, { key: keys[model] });
   } catch (err) {
     if (!(err instanceof UpdateError || err instanceof ModError || err instanceof RangeError)) throw err;
+    if (mods.players[model].linux) {
+      delete keys[model];
+      throw new FileProblem('The page cannot use this file with this key: it does not open, or it is not the maker\'s update.', err.message);
+    }
     throw new FileProblem('The file is damaged or cut short. Download the update again and unpack it.', err.message);
   }
 }
 
 async function patch({ model, ids, version }) {
   try {
-    const { output, report, checks, unsafe } = await patchUpdate(mods.players[model], file, ids, { version });
+    const { output, report, checks, unsafe } = await patchUpdate(mods.players[model], file, ids, { version, key: keys[model] });
     return { output: output && output.buffer, report, lines: checks.lines, notChecked: checks.notChecked, unsafe };
   } catch (err) {
     if (!(err instanceof UpdateError || err instanceof ModError)) throw err;
+    throw new FileProblem('', err.message);
+  }
+}
+
+// The maker's file, raised: the way back over a patched update.
+async function back({ model }) {
+  try {
+    const { output, checks } = await wayBack(mods.players[model], file);
+    return { output: output && output.buffer, lines: checks.lines };
+  } catch (err) {
+    if (!(err instanceof UpdateError)) throw err;
     throw new FileProblem('', err.message);
   }
 }
@@ -84,8 +112,10 @@ const OPS = {
     mods = args.mods;
   },
   open,
+  key,
   look,
   patch,
+  back,
   plan,
 };
 

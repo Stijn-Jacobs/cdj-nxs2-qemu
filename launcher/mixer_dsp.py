@@ -27,6 +27,10 @@ The row's marks wire the MCU's pins (mcu_chips.py names the pins of a chip):
                     mcasp.serializer.slot each; without them its own default
   dsphigh=<pins>    the DSP's GPIO inputs the board holds high, bank.bit each
                     (c6747run's -gpiohigh)
+  headphones=<lanes> booth=<lanes>
+                    the pair of each of the player's other outputs, asked of
+                    the DSP after the pcmout= lanes when the start has a sound
+                    device for it (CDJ_OUTPUTS, which headphones.py sets)
 
 The MCU's own inputs the layout names (its converter channels, its encoder's
 timer) are pins of their own, which mixer_panel.py drives.
@@ -66,6 +70,8 @@ PCM_WAIT_MS = 60
 
 LANES = r"\d\.\d+\.\d+(,\d\.\d+\.\d+)*"
 DSP_PINS = r"\d\.\d+(,\d\.\d+)*"
+# The outputs beside the master, as the stand-in's alsa row names them.
+OUTPUTS = ("headphones", "booth")
 
 
 # What kind of pin of the chip each endpoint of a panel layout is, in the order
@@ -105,16 +111,25 @@ def wiring(row, player):
             raise ChipError("%s: %s=%s is not a serial port of the %s" % (where, key, pins[key], row.chip.name))
         if pin_kind != "serial" and not pin_ok(row.chip, pin_kind, pins[key]):
             raise ChipError("%s: %s=%s is not a %s pin of the %s" % (where, key, pins[key], pin_kind, row.chip.name))
-    for key in ("pcmin", "pcmout"):
+    for key in ("pcmin", "pcmout") + OUTPUTS:
         if mark(row, key) and not re.fullmatch(LANES, mark(row, key)):
             raise ChipError("%s: %s=%s is not a list of mcasp.serializer.slot lanes" % (where, key, mark(row, key)))
     if mark(row, "dsphigh") and not re.fullmatch(DSP_PINS, mark(row, "dsphigh")):
         raise ChipError("%s: dsphigh=%s is not a list of bank.bit pins" % (where, mark(row, "dsphigh")))
+    for key in OUTPUTS:
+        if mark(row, key) and (mark(row, key).count(",") != 1 or not mark(row, "pcmout")):
+            raise ChipError("%s: %s= wants two lanes, left and right, beside pcmout=" % (where, key))
     for pin in inputs(layout(player)):
         if not any(pin_ok(row.chip, kind, pin) for kind in row.chip.pins):
             raise ChipError("%s: %s's mixer_panel.json has an input on %s, which is not a pin of the %s"
                             % (where, player, pin, row.chip.name))
     return links, pins
+
+
+def outputs(row, env):
+    """The row's outputs beside the master that this start plays, in the order of
+    CDJ_OUTPUTS: the stand-in reads their pairs in that order after the master's."""
+    return [role for role in env.get("CDJ_OUTPUTS", "").split(",") if role in OUTPUTS and mark(row, role)]
 
 
 def runner_path(env):
@@ -358,9 +373,10 @@ def chain(row, image_path, env, player, horizon="", poll_sigs=()):
         if link.image:
             dsp += [link.image, image]
     dsp += ["-pcmlink", str(ports["pcm"]), "-pcmwait", str(PCM_WAIT_MS)]
-    for option, key in (("-pcmin", "pcmin"), ("-pcmout", "pcmout"), ("-gpiohigh", "dsphigh")):
-        if mark(row, key):
-            dsp += [option, mark(row, key)]
+    lanes = mark(row, "pcmout") and ",".join(mark(row, key) for key in ["pcmout"] + outputs(row, env))
+    for option, value in (("-pcmin", mark(row, "pcmin")), ("-pcmout", lanes), ("-gpiohigh", mark(row, "dsphigh"))):
+        if value:
+            dsp += [option, value]
     if not any(LINKS[kind].image for kind, _pin in links):
         dsp.append(image)
     return vm_args, mcu_args, [("mixer-dsp", dsp), ("mixer-panel", panel_source)]

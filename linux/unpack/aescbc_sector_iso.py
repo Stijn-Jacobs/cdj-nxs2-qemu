@@ -69,18 +69,18 @@ def version(update):
 
 
 def write_back(update, image, keyfile):
-    """`update` (bytes) with its image replaced by `image`, of the same size.
+    """`update` (bytes) with its image replaced by `image`, of any size.
     Only the sectors that changed are encrypted again; the others keep their
     bytes, and the trailer its text."""
     body = len(update) // SECTOR * SECTOR
-    if len(image) != body:
-        raise ValueError("the image is %d bytes, the update holds %d" % (len(image), body))
+    if len(image) % SECTOR:
+        raise ValueError("the image is %d bytes, not whole sectors" % len(image))
     key = load_key(keyfile)
-    out = bytearray(update)
+    out = bytearray(update[:body].ljust(len(image), b"\0")[:len(image)] + update[body:])
     before = cbc_decrypt(key, update[:body], 0)
-    for off in range(0, body, SECTOR):
+    for off in range(0, len(image), SECTOR):
         sector = image[off:off + SECTOR]
         if sector != before[off:off + SECTOR]:
             out[off:off + SECTOR] = cbc_encrypt(key, sector, off // SECTOR)
-    out[-4:] = struct.pack("<I", zlib.crc32(out[:body]))
+    out[-4:] = struct.pack("<I", zlib.crc32(out[:len(image)]))
     return bytes(out)

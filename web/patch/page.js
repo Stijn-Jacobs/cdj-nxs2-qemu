@@ -26,8 +26,19 @@ const CHECKS = [
   ['file', 'The patched file reads back as an update', /./],
 ];
 
+// The same for an update that is encrypted as a whole.
+const SEALED_CHECKS = [
+  ['writes', 'Only the code the mods name was changed', /^player: /],
+  ['boot', 'Boot loader, kernel and every other file are untouched', /every other file/],
+  ['sums', 'The changed part fits what the player reads', /the player reads|larger than the maker's/],
+  ['file', 'The patched file reads back as an update', /./],
+];
+const checksOf = () => (player.linux ? SEALED_CHECKS : CHECKS);
+
 let mods = null;
 let player = null;
+// A file that was read and still needs its key, or the look into it: {file, found, moved}.
+let waiting = null;
 // The file as given: {name, size, version, official, versions, rows: {id: {fit, why}}}.
 let opened = null;
 let chosen = new Set();
@@ -174,26 +185,78 @@ function renderWay() {
 }
 
 function forgetFile() {
+  // what is being read is not wanted any more
+  if (reading) turn += 1;
+  reading = false;
   opened = null;
+  waiting = null;
   $('#upd').value = '';
+  $('#key-file').value = '';
+  $('#accept-back').checked = false;
+  showError($('#key-error'), null);
   showError($('#file-error'), null);
+  showError($('#back-error'), null);
 }
 
 // -- the file -------------------------------------------------------------------------------
 
-async function takeFile(file) {
-  if (!file || busy) return;
+const bytesOf = (file) => file.arrayBuffer().catch(() => {
+  throw Object.assign(new Error('The browser could not read the file. Choose it again.'), { expected: true });
+});
+
+// Runs `step` as the page's one piece of reading; what goes wrong is shown at `where`.
+async function read(where, step) {
   const mine = ++turn;
-  forgetFile();
   forgetOutcome();
   reading = true;
   render();
   try {
-    const bytes = await file.arrayBuffer().catch(() => {
-      throw Object.assign(new Error('The browser could not read the file. Choose it again.'), { expected: true });
-    });
-    const found = await work('open', { bytes });
+    await step(() => mine === turn);
+  } catch (err) {
     if (mine !== turn) return;
+    if (err.expected) showError($(where), err.message, err.detail);
+    else showError($(where), 'The page could not read this file, through a fault of its own.', err.message);
+  }
+  if (mine !== turn) return;
+  reading = false;
+  render();
+}
+
+async function lookInto(current) {
+  const { file, found, moved } = waiting;
+  const seen = await work('look', { model: found.model }).catch((err) => {
+    // a key that failed was dropped, so another can be given
+    found.needsKey = Boolean(mods.players[found.model].linux);
+    throw err;
+  });
+  if (!current()) return;
+  opened = {
+    name: file.name, size: file.size, version: found.version, moved, ...seen,
+    rows: Object.fromEntries(seen.rows.map((row) => [row.id, row])),
+  };
+  waiting = null;
+  chosen = new Set([...chosen].filter(canChoose));
+}
+
+async function takeKey(file) {
+  if (!file || busy || !waiting) return;
+  showError($('#key-error'), null);
+  await read('#key-error', async (current) => {
+    const bytes = await bytesOf(file);
+    if (!current()) return;
+    await work('key', { model: waiting.found.model, bytes });
+    if (current()) await lookInto(current);
+  });
+  $('#key-file').value = '';
+}
+
+async function takeFile(file) {
+  if (!file || busy) return;
+  forgetFile();
+  await read('#file-error', async (current) => {
+    const bytes = await bytesOf(file);
+    const found = await work('open', { bytes });
+    if (!current()) return;
     if (!patchable().some((p) => p.model === found.model)) {
       throw Object.assign(new Error(`This is the ${found.title} ${found.role} update, version ${found.version}. `
         + `There are no mods for that player here; the page has them for the ${list(patchable().map((p) => p.title))}.`),
@@ -201,22 +264,13 @@ async function takeFile(file) {
     }
     const moved = player && player.model !== found.model;
     if (!player || moved) choosePlayer(found.model, { keepFile: true });
-    const seen = await work('look', { model: found.model });
-    if (mine !== turn) return;
-    opened = {
-      name: file.name, size: file.size, version: found.version, moved, ...seen,
-      rows: Object.fromEntries(seen.rows.map((row) => [row.id, row])),
-    };
-    chosen = new Set([...chosen].filter(canChoose));
-  } catch (err) {
-    if (mine !== turn) return;
-    if (err.expected) showError($('#file-error'), err.message, err.detail);
-    else showError($('#file-error'), 'The page could not read this file, through a fault of its own.', err.message);
-  }
-  reading = false;
-  render();
+    waiting = { file, found, moved };
+    if (!found.needsKey) await lookInto(current);
+  });
 }
 
+// What the parts of an update are called here.
+const PARTS = { main: 'main', gui: 'display', player: 'firmware' };
 const fitOf = (id) => opened?.rows[id]?.fit ?? 'fits';
 // Only what a visitor can put into a player: no row the checks cannot show
 // safe, and none the export withholds. The mods that change the screen come
@@ -237,19 +291,22 @@ function renderFile() {
   const page = player.update.page;
   facts.hidden = !opened;
   note.hidden = true;
-  $('.drop').classList.toggle('given', Boolean(opened));
+  $('.drop').classList.toggle('given', Boolean(opened || waiting));
+  $('#key').hidden = !waiting?.found.needsKey;
+  $('#key-how').textContent = `The update of the ${player.title} is encrypted, so the page needs the key of your own player, `
+    + 'the file setup takes too. It is read in this tab and goes nowhere. There is no key on this site.';
   $('#file-how').replaceChildren(
     way === 'update' ? `The official ${player.title} update, version ${player.version}, unpacked from the zip on `
       : `The update the player runs now, version ${player.version}, unpacked from the zip on `,
     page ? el('a', { href: page, target: '_blank', rel: 'noopener noreferrer', textContent: "the maker's download page" })
       : "the maker's support site",
-    way === 'update' ? '. Keep a copy of it: it is the way back.' : '. The page reads from it what to change in the memory.',
+    way === 'update' ? '. Keep a copy of it: the way back is made from it.' : '. The page reads from it what to change in the memory.',
   );
   if (!opened) {
-    result('file', reading ? 'Reading' : '');
+    result('file', reading ? 'Reading' : waiting ? 'needs the key' : '');
     return;
   }
-  const versions = Object.entries(opened.versions).map(([target, version]) => `${target === 'gui' ? 'display' : 'main'} ${version}`);
+  const versions = Object.entries(opened.versions).map(([target, version]) => `${PARTS[target]} ${version}`);
   facts.replaceChildren(el('b', { textContent: opened.name }),
     el('span', { textContent: `, ${mb(opened.size)}. ${player.title}, ${versions.join(', ')}. ` }),
     opened.official ? "The maker's own file, byte for byte."
@@ -442,9 +499,10 @@ function rowStates(made) {
 const leftOut = (made) => rowStates(made).filter(([, state]) => state === 'left');
 
 function checkGroups(lines) {
-  const groups = CHECKS.map(([id, text]) => ({ id, text, states: [] }));
+  const checks = checksOf();
+  const groups = checks.map(([id, text]) => ({ id, text, states: [] }));
   for (const [state, text] of lines) {
-    groups[CHECKS.findIndex(([, , claims]) => claims.test(text))].states.push(state);
+    groups[checks.findIndex(([, , claims]) => claims.test(text))].states.push(state);
   }
   return groups.map(({ id, text, states }) => ({
     id, text,
@@ -467,6 +525,8 @@ function renderUpdateWay() {
       : 'A download is offered only when every check has passed.';
   showError($('#patch-error'), outcome?.error, outcome?.detail);
   $('#outcome').hidden = !outcome || Boolean(outcome.error);
+  $('#recovery').hidden = !player.linux;
+  $('#recovery').textContent = player.linux?.recovery ?? '';
   $('#handover').hidden = true;
   if (!outcome || outcome.error) return;
 
@@ -503,7 +563,9 @@ function renderUpdateWay() {
     item.dataset.state = state;
     return item;
   }));
-  $('#report-open').replaceChildren(...outcome.notChecked.map((text) => el('li', { textContent: text })));
+  // The recovery text stands under the risks already.
+  $('#report-open').replaceChildren(...outcome.notChecked.filter((text) => text !== player.linux?.recovery)
+    .map((text) => el('li', { textContent: text })));
 
   $('#handover').hidden = !outcome.url || same;
   $('#save').hidden = false;
@@ -514,15 +576,58 @@ function renderUpdateWay() {
   $('#save-size').textContent = mb(outcome.size ?? 0);
   $('#save').disabled = !$('#accept').checked;
   $('#save-how').textContent = `It is saved under the name the player looks for, ${player.update.file}. Keep the official `
-    + 'file somewhere else, so the two are not mixed up.';
+    + 'file somewhere else, so the two are not mixed up.'
+    + (outcome.size > opened.size ? ` It is ${mb(outcome.size - opened.size)} larger than the maker's: the changed part did not `
+      + 'fit where it was, and is at the end.' : '');
 }
 
-function save() {
-  if (!outcome?.url || !$('#accept').checked) return;
-  const link = el('a', { href: outcome.url, download: player.update.file });
+// Saves under the name the player looks for.
+function download(url, once = false) {
+  const link = el('a', { href: url, download: player.update.file });
   document.body.append(link);
   link.click();
   link.remove();
+  if (once) setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+function save() {
+  if (outcome?.url && $('#accept').checked) download(outcome.url);
+}
+
+// -- the way back ------------------------------------------------------------------------
+
+// The maker's own file with a newer label: what a player that runs a patched
+// update takes. It is made from the maker's file as given, and no other.
+function renderBack() {
+  const shown = way === 'update' && Boolean(player.update.raise && opened && rightVersion());
+  $('#back').hidden = !shown;
+  if (!shown) return;
+  $('#back-what').textContent = `A ${player.title} on ${player.version} skips the maker's own file over a patched one. `
+    + (opened.official
+      ? `This makes that file with a newer label and no other byte changed. Install it like any update; it is saved as `
+        + `${player.update.file}, so keep it apart from the patched one.`
+      : "To make the file that goes back over it, give the maker's own update above.");
+  $('#accept-back').disabled = busy || !opened.official;
+  $('#make-back').disabled = busy || !opened.official || !$('#accept-back').checked;
+}
+
+async function goBack() {
+  if (busy || !opened?.official || !$('#accept-back').checked) return;
+  const mine = turn;
+  busy = true;
+  showError($('#back-error'), null);
+  render();
+  try {
+    const { output } = await work('back', { model: player.model });
+    if (mine !== turn) return;
+    if (output) download(URL.createObjectURL(new Blob([output], { type: 'application/octet-stream' })), true);
+    else showError($('#back-error'), 'The file did not pass its checks, so there is nothing to download.');
+  } catch (err) {
+    if (mine !== turn) return;
+    showError($('#back-error'), 'Nothing was made.', err.detail ?? err.message);
+  }
+  busy = false;
+  render();
 }
 
 // -- into the memory of the running player ---------------------------------------------------
@@ -643,15 +748,18 @@ function render() {
   renderFile();
   renderMods();
   renderOutcome();
+  renderBack();
   $('.drop').classList.toggle('busy', busy);
   $('#upd').disabled = busy;
+  $('#key-file').disabled = busy;
 }
 
 // -- wiring ---------------------------------------------------------------------------------
 
-function wire() {
-  const drop = $('.drop');
-  $('#upd').addEventListener('change', (event) => takeFile(event.target.files[0]));
+// A file input in its drop zone.
+function dropZone(input, take) {
+  const drop = $(input).closest('.drop');
+  $(input).addEventListener('change', (event) => take(event.target.files[0]));
   for (const type of ['dragenter', 'dragover']) {
     drop.addEventListener(type, (event) => {
       event.preventDefault();
@@ -662,8 +770,13 @@ function wire() {
   drop.addEventListener('drop', (event) => {
     event.preventDefault();
     drop.classList.remove('over');
-    takeFile(event.dataTransfer.files[0]);
+    take(event.dataTransfer.files[0]);
   });
+}
+
+function wire() {
+  dropZone('#upd', takeFile);
+  dropZone('#key-file', takeKey);
   // A file dropped beside the zone must not replace the page.
   for (const type of ['dragover', 'drop']) window.addEventListener(type, (event) => event.preventDefault());
   for (const input of document.querySelectorAll('input[name="way"]')) input.addEventListener('change', () => chooseWay(input.value));
@@ -674,6 +787,8 @@ function wire() {
   $('#patch').addEventListener('click', patch);
   $('#accept').addEventListener('change', renderOutcome);
   $('#save').addEventListener('click', save);
+  $('#accept-back').addEventListener('change', renderBack);
+  $('#make-back').addEventListener('click', goBack);
   $('#look').addEventListener('click', () => onPlayer('check'));
   $('#put').addEventListener('click', () => onPlayer('install'));
   $('#take').addEventListener('click', () => onPlayer('remove'));

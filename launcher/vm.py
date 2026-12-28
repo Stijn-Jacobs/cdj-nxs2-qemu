@@ -396,6 +396,9 @@ def command(lay, m, env, net=False, link=""):
     env = with_dlls(lay, env)
     qemu = host.native(qemu_binary(lay, m.guest_arch, env))
     audio, phones, outputs = headphones.plan(qemu, env, audio)
+    # For mcu_links: a mixer DSP sends the outputs this start plays, and no others.
+    env.pop("CDJ_OUTPUTS", None)
+    env.update(knob.split("=", 1) for knob in outputs)
     # The mods' knobs reach the guest on the kernel command line; the
     # overlay's start script hands them to the player's stand-in.
     knobs = ["%s=%s" % (name, env[name]) for mod in mods.load(lay, m.id)
@@ -513,6 +516,14 @@ def build_phases(m, env):
     return sorted(set(phases))
 
 
+def _say_silent(m, mcus, env):
+    """Says which outputs of this start only the mixer's DSP makes, when it does not run."""
+    roles = [role for row in m.mcus for role in mixer_dsp.outputs(row, env)]
+    if roles and "mixer-dsp" not in dict(mcus):
+        say("the %s stay silent: the mixer's own program makes them, and it does not run in this start (docs/dsp-module.md)"
+            % " and ".join(roles))
+
+
 def mcu_links(lay, m, qemu, env):
     """The player's sub-MCUs that run their own firmware (MODEL_MCU), unless
     CDJ_MCU=0 (a row with a dsp= mark and no dsprom=: with CDJ_MIXER_DSP=1): the options that
@@ -566,6 +577,7 @@ def mcu_links(lay, m, qemu, env):
     if threads and threads <= FEW_THREADS and any(row.deck for row in ran):
         say("this computer has %d processor threads: if the sound stutters, start with CDJ_MCU=0, "
             "which leaves out the deck microcontrollers" % threads)
+    _say_silent(m, mcus, env)
     return vm_args, mcus
 
 

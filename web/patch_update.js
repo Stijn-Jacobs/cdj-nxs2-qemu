@@ -9,14 +9,15 @@
 
 import { LiveError, makePlan } from './livemem.js';
 import { patchImage } from './mods.js';
+import { inspectLinux, patchLinux, trailerOf } from './patch_linux.js';
 import {
-  Upd, UpdateError, containerOf, decodeGui, decodeMain, encodeGui, encodeMain, equalBytes, label, labelVersion,
-  manifest, sha256,
+  Upd, UpdateError, containerOf, decodeGui, decodeMain, encodeGui, encodeMain, equalBytes, foreignMark, label, labelVersion,
+  manifest, raiseLabel, sectionVersion, sha256,
 } from './update.js';
 import { verify } from './validate.js';
 
 // No update of these players comes near this size; a larger file is not read.
-export const MAX_UPDATE_BYTES = 64 * 1024 * 1024;
+export const MAX_UPDATE_BYTES = 128 * 1024 * 1024;
 
 const TARGETS = {
   gui: { decode: (section) => decodeGui(section), encode: (section, image) => encodeGui(section, image) },
@@ -27,7 +28,7 @@ const TARGETS = {
 };
 
 // The product, role and version a section label names.
-const LABEL = /^(.+?)\s*(MAIN|GUI|DRIV|PANL)\s*Ver(\d+\.\d+)/;
+const LABEL = /^(.+?)\s*(MAIN|GUI|DRIV|PANL)\s*Ver\d/;
 
 // What a file is, from its own labels: {player, role, version} for an update
 // of a player of the manifest, {title, role, version} for one of another
@@ -37,12 +38,16 @@ export function identify(mods, data) {
     const found = containerOf(player)?.identify(data);
     if (found) return { player, role: found[0], version: found[1] };
   }
+  const trailer = trailerOf(data);
+  const sealed = trailer && Object.values(mods.players).find((p) => p.linux && p.title === trailer[0]);
+  if (sealed) return { player: sealed, role: 'firmware', version: trailer[1] };
   const sections = new Upd(data).sections;
-  const labels = (sections.length ? sections : [data]).map((s) => LABEL.exec(label(s))).filter(Boolean);
-  labels.sort((a, b) => (a[2] !== 'MAIN') - (b[2] !== 'MAIN'));
+  const labels = (sections.length ? sections : [data]).map((s) => [LABEL.exec(label(s)), s]).filter(([m]) => m);
+  labels.sort(([a], [b]) => (a[2] !== 'MAIN') - (b[2] !== 'MAIN'));
   if (!labels.length) return null;
-  const [, title, role, version] = labels[0];
+  const [[, title, role], section] = labels[0];
   const player = Object.values(mods.players).find((p) => p.title === title);
+  const version = sectionVersion(section, player?.update.raise);
   return player ? { player, role, version } : { title, role, version };
 }
 
@@ -78,9 +83,13 @@ function sectionOf(player, update, target) {
 
 // [image, version] of a target section.
 function unpackSection(player, section, target) {
+  if (player.update.raise && foreignMark(section, player.update.raise)) {
+    throw new UpdateError(`this update was already changed by another tool (its version is ${labelVersion(label(section))}); `
+      + "start from the maker's own file");
+  }
   const container = containerOf(player);
   if (container) return [container.decode(section), container.version(section)];
-  const version = labelVersion(label(section));
+  const version = sectionVersion(section, player.update.raise);
   if (version === null) throw new UpdateError(`no version in the section label '${label(section)}'`);
   return [TARGETS[target].decode(section, player), version];
 }
@@ -115,7 +124,9 @@ export async function memoryPlan(player, data, ids) {
 // present | skipped, reason]}, `checks` the validator's Report and `unsafe` the
 // patches written that the checks cannot show safe. `output` is null when a
 // check failed or `unsafe` names a patch; nothing is then to be flashed. A file that cannot be patched at all rejects with UpdateError.
-export async function patchUpdate(player, data, ids, { version = null } = {}) {
+// `key` is the key file of a player whose update is encrypted.
+export async function patchUpdate(player, data, ids, { version = null, key = null, keepLabel = false } = {}) {
+  if (player.linux) return patchLinux(player, data, ids, key);
   const names = byTarget(player, ids);
   const container = containerOf(player);
   if (version && !container) {
@@ -125,6 +136,7 @@ export async function patchUpdate(player, data, ids, { version = null } = {}) {
   const sections = update.sections;
 
   const report = {}, spans = {}, profiles = {};
+  const applied = [];    // the sections a mod is in
   for (const [target, wanted] of Object.entries(names)) {
     const idx = sectionOf(player, update, target);
     const section = sections[idx];
@@ -140,6 +152,7 @@ export async function patchUpdate(player, data, ids, { version = null } = {}) {
     spans[target] = {};
     const patched = await patchImage(player, target, image, usable, spans[target]);
     Object.assign(report, patched.report);
+    if (usable.some((name) => report[name]?.[0] !== 'skipped')) applied.push(idx);
     if (equalBytes(patched.data, image)) continue;
     profiles[target] = player[target].profile;
     sections[idx] = container ? await container.encode(section, patched.data)
@@ -150,6 +163,10 @@ export async function patchUpdate(player, data, ids, { version = null } = {}) {
   if (states.length && states.every(([state]) => state === 'skipped')) {
     const why = Object.entries(report).map(([name, [, reason]]) => `${name}: ${reason}`).join('; ');
     throw new UpdateError(`nothing to patch: ${why}`);
+  }
+
+  if (player.update.raise && !keepLabel) {
+    for (const idx of applied) sections[idx] = raiseLabel(sections[idx], player.update.raise);
   }
 
   const targets = new Set(Object.keys(names));
@@ -171,7 +188,27 @@ export async function patchUpdate(player, data, ids, { version = null } = {}) {
 // whether it is the official file, and for every mod row whether it fits,
 // is in the file already ('present'), is there in part, or does not fit, with
 // the reason. Nothing is written.
-export async function inspect(player, data) {
+// The maker's file with the labels of every section a mod can change raised,
+// and no other byte: the way back over a patched one.
+export async function wayBack(player, data) {
+  if (!player.update.raise) throw new UpdateError(`the ${player.title} needs no raised file`);
+  if ((await sha256(data)) !== player.update.sha256) {
+    throw new UpdateError(`this is not the maker's ${player.title} v${player.version} update, so it cannot be the way `
+      + 'back to it');
+  }
+  const update = open(player, data);
+  const targets = new Set(['main', 'gui'].filter((target) => target in player.update.sections));
+  for (const target of targets) {
+    const idx = sectionOf(player, update, target);
+    update.sections[idx] = raiseLabel(update.sections[idx], player.update.raise);
+  }
+  const built = update.build();
+  const checks = await verify(data, built, player, targets, {}, {});
+  return { output: checks.failed ? null : built, checks };
+}
+
+export async function inspect(player, data, { key = null } = {}) {
+  if (player.linux) return inspectLinux(player, data, key);
   const update = open(player, data);
   const official = (await sha256(data)) === player.update.sha256;
   const versions = {}, state = {};

@@ -1772,7 +1772,8 @@ def test_the_opusquads_mixer_knobs_are_controls_only_when_its_dsp_runs(monkeypat
     monkeypatch.setenv("CDJ_MIXER_DSP", "1")
     live = FACE.load("opusquad")
     added = {c.action for c in live.controls} - {c.action for c in still.controls}
-    assert len(added) == 28 and {"ch1_fader", "ch4_eq_low", "crossfader", "master_level"} <= added
+    assert len(added) == 30 and {"ch1_fader", "ch4_eq_low", "crossfader", "master_level", "headphones_mixing",
+                                   "headphones_level"} <= added
     assert len(live.controls) + len(live.parts) == len(still.controls) + len(still.parts)
     assert "beat_fx_select" in {c.action for c in still.controls}
 

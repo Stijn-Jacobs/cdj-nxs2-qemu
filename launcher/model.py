@@ -189,6 +189,11 @@ class Model:
         self.fw_page = values.get("MODEL_FW_PAGE", "")
         self.update_skips = values.get("MODEL_UPDATE_SKIPS", "")
         self.update_keys = values.get("MODEL_UPDATE_KEYS", "")
+        # "<label byte> <mark>": how a patched section is made newer than the maker's
+        at, _, mark = values.get("MODEL_UPDATE_RAISE", "").partition(" ")
+        self.update_raise = (int(at), mark.encode()) if mark else None
+        self.update_raise_run = values.get("MODEL_UPDATE_RAISE_RUN", "") == "1"
+        self.update_keys_source = values.get("MODEL_UPDATE_KEYS_SOURCE", "")
         self.update_force_keys = values.get("MODEL_UPDATE_FORCE_KEYS", "")
         self.sections = values.get("MODEL_SECTIONS") or ("files" if len(self.upd) > 1 else "manifest")
         self.fw_pin = values.get("MODEL_FW_PIN") or "exact"

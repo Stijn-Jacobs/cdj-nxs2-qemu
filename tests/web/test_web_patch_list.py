@@ -8,10 +8,14 @@ import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from helpers import path
+
+sys.path.insert(0, path("modtools"))
+import validate
 
 # What scripts/web/export_mods.py reads.
 TREE = ("app", "midi", "scripts", "modtools", "firmware", "launcher", "linux", "models", "mods", "players", "web")
@@ -27,8 +31,8 @@ def copy(tmp_path):
     return tmp_path
 
 
-def export(tree):
-    out = tree / "mods.json"
+def export(tree, out=None):
+    out = out or tree / "mods.json"
     subprocess.run([sys.executable, "-I", str(tree / "scripts" / "web" / "export_mods.py"), str(out)],
                    check=True, capture_output=True, text=True, timeout=120)
     return json.loads(out.read_text(encoding="utf-8"))["players"]
@@ -56,6 +60,12 @@ def test_its_mod_conf_says_how_it_is_shown(copy):
         fh.write('MOD_NAME="A name"\nMOD_BLURB="A sentence."\nMOD_GUIDE="How."\nMOD_WITHHELD="Not yet."\n')
     found = row(export(copy), "cdj2000nxs2", MADE_UP)
     assert [found[k] for k in ("name", "blurb", "guide", "withheld")] == ["A name", "A sentence.", "How.", "Not yet."]
+
+
+def test_every_player_has_the_lines_about_its_updater(tmp_path):
+    players = export(Path(path()), tmp_path / "mods.json")
+    for name, player in players.items():
+        assert player["update"]["notes"] == validate.flashing_notes(name), name
 
 
 def test_a_new_player_is_listed_from_its_registries(copy):

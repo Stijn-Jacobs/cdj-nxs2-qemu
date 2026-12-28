@@ -79,7 +79,7 @@ def test_gui_encode_round_trips_through_gui_decode():
     payload = b"synthetic GUI image payload " * 200
     section = gui_encode.encode(header, payload)
     hdr, declared, avail, out = gui_decode.decode(section)
-    assert patch_update.section_version(hdr) == "9.99"
+    assert patch_update.upd.version(hdr) == "9.99"
     assert out == payload
     # the trailer is a real checksum, not a placeholder: flipping a stream
     # byte must be caught by recomputing it, not silently accepted
@@ -541,11 +541,11 @@ def test_a_row_name_wins_over_a_patch_of_the_same_name(tmp_path, monkeypatch):
     # `osc` is both a row and its first patch; the row must bring oscbeat too
     patched = []
     monkeypatch.setattr(patch_main, "patch", lambda image, names, model, report, spans=None: patched.extend(names) or report.update(dict.fromkeys(names, ("applied", ""))) or image)
-    upd = build_upd(gui_section(), b"driv-section", b"main-section", b"panl-section")
+    upd = build_upd(gui_section(), b"driv-section", b"CDJ-2000NXS2MAINVer1.87 main", b"panl-section")
     src = tmp_path / "in.UPD"
     src.write_bytes(upd)
     monkeypatch.setattr(patch_update, "TARGETS", dict(patch_update.TARGETS, main=(
         lambda section, fw: ("Ver1.87", 0, 0, section), lambda section, image, fw: image, patch_main)))
-    monkeypatch.setattr(sys, "argv", ["patch_update.py", str(src), str(tmp_path / "out.UPD"), "osc"])
+    monkeypatch.setattr(sys, "argv", ["patch_update.py", "--keep-label", str(src), str(tmp_path / "out.UPD"), "osc"])
     patch_update.main()
     assert patched == ["osc", "oscbeat"]

@@ -18,7 +18,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 EMU="$(cd "$HERE/../.." && pwd)"
 OUT="${1:?usage: build_patch_site.sh <output dir>}"
-SHARED="deckshell.js livemem.js mods.js patch_update.js update.js validate.js THIRD-PARTY.txt"
+SHARED="deckshell.js livemem.js mods.js patch_linux.js patch_update.js update.js validate.js THIRD-PARTY.txt"
 
 LICENSE_FILE="${GPL_TEXT:-$EMU/LICENSE}"
 [ -f "$LICENSE_FILE" ] || { echo "no licence text at $LICENSE_FILE" >&2; exit 1; }

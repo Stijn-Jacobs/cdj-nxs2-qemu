@@ -221,12 +221,12 @@ the meters of channels 1 and 2 and the master too.
 
 ## Headphones
 
-On the XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, OMNIS-DUO and DJS-1000 you can hear what
-you cue on a second sound device, such as a headset or a DJ controller's
-headphones, while the master stays on your speakers. The player's own CUE
-buttons and its HEADPHONES MIX and LEVEL knobs work as on the unit.
+On the XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, XDJ-XZ, XDJ-AZ, OPUS-QUAD, OMNIS-DUO and
+DJS-1000 you can hear what you cue on a second sound device, such as a headset or a
+DJ controller's headphones, while the master stays on your speakers. The player's
+own CUE buttons and its HEADPHONES MIX and LEVEL knobs work as on the unit.
 
-It has been tried on the XDJ-RX3 only.
+It has not been tried on the XDJ-RX2, XDJ-RX, XDJ-RR, OMNIS-DUO and DJS-1000.
 
 It is off until you choose a device: connect it, run `./setup.sh --reconfigure`
 and pick it from the list. Setup then asks where the master plays; Enter keeps
@@ -236,8 +236,13 @@ Windows and macOS as `<device> [3-4]`: headphones on its outputs 3-4, master on
 `./start.sh --headphones "<device>"` (or `off`) changes it for one start.
 
 - To hear the master in the headphones, turn MIX to MASTER. If the player has a
-  MASTER CUE button, switch that on too.
+  MASTER CUE button, switch that on too. The OPUS-QUAD has none: with MIX in the
+  middle, where it starts, you hear the master as well as the cue. Turn it to CUE
+  to hear only the cue.
 - A device that is not connected is left out, and the master plays on without it.
+- On the XDJ-XZ, XDJ-AZ and OPUS-QUAD the headphones come from the mixer's own
+  program. While a start uses the simple mix, because setup has not built
+  [its module](dsp-module.md), they are silent.
 - A Bluetooth headset is too late to beatmatch on.
 
 ## Recording a set
