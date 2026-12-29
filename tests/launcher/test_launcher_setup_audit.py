@@ -586,8 +586,9 @@ def test_windows_gets_every_package_msys2_dropped_as_a_file():
     assert prerequisites.packages_for(host.WINDOWS, ["pixman-1", "distlib"]) == []
     alone, = prerequisites.pacman_commands(["pixman-1"])
     assert "{" not in alone and "/mingw-w64-x86_64-pixman-" in alone
-    files = prerequisites.files_for(host.WINDOWS, ["gtk+-3.0", "pixman-1", "distlib"])
-    for name in ("gtk3", "cairo", "lzo2", "pixman", "python-distlib"):
+    files = prerequisites.files_for(host.WINDOWS, ["glib-2.0", "gtk+-3.0", "pixman-1", "distlib"])
+    assert len(files) == len(set(files)) and prerequisites.packages_for(host.WINDOWS, ["glib-2.0"]) == []
+    for name in ("glib2", "harfbuzz", "libtiff", "gtk3", "cairo", "lzo2", "pixman", "python-distlib"):
         assert sum("mingw-w64-x86_64-%s-" % name in f for f in files) == 1
 
 

@@ -87,7 +87,10 @@ jobs:
         with:
           msystem: MINGW64
           update: true
-          install: make mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf mingw-w64-x86_64-glib2 mingw-w64-x86_64-zlib mingw-w64-x86_64-python
+          install: make mingw-w64-x86_64-gcc mingw-w64-x86_64-pkgconf mingw-w64-x86_64-zlib mingw-w64-x86_64-python
+      - name: Install glib (Windows)
+        if: runner.os == 'Windows'
+        run: pacman -U --needed --noconfirm $(PYTHONPATH=. python3 -m launcher packages --files glib-2.0)
       - name: Install glib (macOS)
         if: runner.os == 'macOS'
         run: brew install glib pkgconf

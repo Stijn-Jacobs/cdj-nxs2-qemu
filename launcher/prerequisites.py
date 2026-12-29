@@ -91,18 +91,24 @@ def kernel_phase_hint(platform, arch):
     return hint
 
 
-# MSYS2 takes one MINGW64 package after another out of its lists, and GTK 3 went
-# with what only it needs. The files stay on its server, signed, so pacman -U
-# still installs these, the last ones made.
+# MSYS2 is winding MINGW64 down (its news of 24 October 2026) and takes one
+# package after another out of its lists: GTK 3 and all it needs, then GLib. The
+# files stay on its server, signed, so pacman -U still installs these, the last
+# ones made. pacman looks for what they need in its lists only, so whatever has
+# left those must be named here as well.
 MSYS2_FILES = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-%s-any.pkg.tar.zst"
 GTK_FILES = (
     "adwaita-icon-theme-51.0-1", "adwaita-icon-theme-legacy-46.2-1", "atk-2.62.2-1",
     "cairo-1.18.6-2", "lzo2-2.10-3",
+    "fontconfig-2.18.4-1", "freetype-2.15.0-1", "fribidi-1.0.18-1", "gdk-pixbuf2-2.44.8-2", "giflib-6.1.3-2",
+    "graphite2-1.3.15-1", "harfbuzz-15.2.0-3", "jbigkit-2.2-1", "lerc-4.3.1-1", "libdeflate-1.27-1",
+    "libjpeg-turbo-3.2.2-1", "libtiff-4.7.2-3", "libwebp-1.6.0-1",
     "egl-headers-1.5.r284.3ae2b7c-1", "gles-headers-3.2.r1065.7fc154c-1", "gtk-update-icon-cache-3.24.52-1",
     "gtk3-3.24.52-1", "hicolor-icon-theme-0.18-1", "json-glib-1.10.8-2", "libdatrie-0.2.14-1",
     "libepoxy-1.5.10-7", "librsvg-2.63.5-1", "libthai-0.1.30-1", "pango-1.59.0-1", "shared-mime-info-2.5.1-2",
 )
-DROPPED = {"gtk+-3.0": GTK_FILES, "pixman-1": ("pixman-0.46.4-3",), "distlib": ("python-distlib-0.4.5-1",)}
+DROPPED = {"glib-2.0": ("glib2-2.90.3-2",), "gtk+-3.0": GTK_FILES, "pixman-1": ("pixman-0.46.4-3",),
+           "distlib": ("python-distlib-0.4.5-1",)}
 
 
 def files_for(platform, missing):
@@ -135,7 +141,7 @@ def _pkg_for(platform, x):
     if platform == host.WINDOWS:
         return {"gcc": "mingw-w64-x86_64-gcc", "ninja": "mingw-w64-x86_64-ninja",
                 "meson": "mingw-w64-x86_64-meson", "pkg-config": "mingw-w64-x86_64-pkgconf",
-                "python": "mingw-w64-x86_64-python", "glib-2.0": "mingw-w64-x86_64-glib2",
+                "python": "mingw-w64-x86_64-python", "glib-2.0": "",
                 "pixman-1": "", "zlib": "mingw-w64-x86_64-zlib",
                 "gtk+-3.0": "", "sdl2": "mingw-w64-x86_64-SDL2",
                 "distlib": "", "diff": "diffutils",
