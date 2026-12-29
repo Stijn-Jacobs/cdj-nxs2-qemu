@@ -193,6 +193,7 @@ class Model:
         at, _, mark = values.get("MODEL_UPDATE_RAISE", "").partition(" ")
         self.update_raise = (int(at), mark.encode()) if mark else None
         self.update_raise_run = values.get("MODEL_UPDATE_RAISE_RUN", "") == "1"
+        self.update_other_parts = values.get("MODEL_UPDATE_OTHER_PARTS", "")
         self.update_keys_source = values.get("MODEL_UPDATE_KEYS_SOURCE", "")
         self.update_force_keys = values.get("MODEL_UPDATE_FORCE_KEYS", "")
         self.sections = values.get("MODEL_SECTIONS") or ("files" if len(self.upd) > 1 else "manifest")

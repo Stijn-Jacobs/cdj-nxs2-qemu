@@ -152,6 +152,8 @@ def flashing_notes(model):
     if m.update_raise:
         notes.append(RAISED % {'version': m.fw_version})
         notes.append((RAISE_RUN if m.update_raise_run else RAISE_READ) % say)
+    if m.update_other_parts:
+        notes.append(m.update_other_parts)
     if m.update_keys:
         source = ' (from %s)' % m.update_keys_source if m.update_keys_source else ''
         notes.append(START_KEYS % dict(say, keys=m.update_keys, source=source))

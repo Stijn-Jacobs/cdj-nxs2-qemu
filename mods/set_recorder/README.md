@@ -4,6 +4,11 @@ Records the set you play with everything the decks did, and on the XDJ-RX3 the
 mixer too, and writes it as a project for a DAW: each track on the time line, with
 the tempo and the faders as lanes you can edit.
 
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/set_recorder-dark.webp">
+<img src="../../docs/img/mods/set_recorder-light.webp" alt="An XDJ-RX3 above the set played on it, opened in FL Studio: the tracks of both decks as clips, their faders and low EQ as lanes, and the recording at the bottom" width="880">
+</picture>
+
 <!-- players:start -->
 | player | firmware | recording | mixer in the set |
 |---|---|---|---|

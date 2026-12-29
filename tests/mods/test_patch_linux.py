@@ -89,7 +89,7 @@ def player(tmp_path, monkeypatch):
         linux_family="made-up", linux_rootfs=["images/rootfs.cramfs:/", "images/pdj.tar.gz:/root"], is_linux=True,
         upd=["in.UPD"], upd_sha256=["0"], main_section="1", update_window_end=None, update_closed="",
         update_recovery="What the player does then.", update_room=0x10000, update_skips="never", update_raise=None,
-        update_keys="",
+        update_keys="", update_keys_source="", update_other_parts="", update_raise_run=False,
         update_force_keys="",
         update_fixes={"sync_fix": ("no_master", "A fix")}, update_sha256="", fw_page="")
     real = model.load

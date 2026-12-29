@@ -83,6 +83,13 @@ shows them.
   patch page make it.
 - On the CDJ-2000NXS2 this was run in the emulator with the player's own
   update code, for the main part. Writing a changed display part was not run.
+- The panel and drive parts of the file are the maker's own, unchanged, labelled
+  1.00. The updater writes the panel part only to a panel that reports an older
+  version and the drive part only to a drive that reports another version, as
+  with the maker's file, so a player with 1.00 in both writes neither; the force
+  keys write every part. This is read in the firmware code; in the emulator,
+  whose panel and drive report no version, both were marked for writing, and
+  with 1.00 given for both only the panel part was left out.
 - The CDJ-2000NXS2 starts its update with MEDIA SELECT/USB and RELOOP held at
   power-on (from the maker's service manual).
 - The CDJ-2000NXS2 service manual's recovery start, USB STOP held alone at
