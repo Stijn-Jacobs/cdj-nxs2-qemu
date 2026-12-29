@@ -836,8 +836,9 @@ export async function verify(inData, outData, player, targets, spans, profiles) 
   }
   rep.notChecked.push(...RESIDUAL);
   if ('gui' in player.update.sections) {
-    rep.notChecked.push('recovery after a bad display image: its loader sits below the image in the display flash and '
-      + 'is in no update');
+    rep.notChecked.push('recovery after a bad display image: the task that writes the display flash is part of '
+      + 'that image, and the loader below it is in no update, so a display that does not '
+      + 'start may not take the maker\'s file either');
   }
   return rep;
 }

@@ -1,26 +1,33 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Reads what the set_recorder library leaves on an XDJ-RX3's USB 2 stick, for
-recset.py: PIONEER REC/RECnnn.SET (preload.c writes it) and the WAVs it names."""
+"""Reads the set logs of the library a player's own program is started with, and the
+WAVs the player recorded beside them. The records are described in its preload.c;
+changes.py says what the values in them mean.
+
+In the player's record.json, with what changes.py takes from it:
+
+  log  {"reader": "library_log"; "folder": where the player records to; "port":
+       which of its USB ports that is, from 1; "unnamed_wav": the WAV's name until
+       the recording ends; "whole_file_s": the length at which the player starts
+       another WAV by itself; "master": what the set log says of the WAV; "knobs":
+       {a value of 0 to 1: the one of the panel it is, there up to full_knob}}
+"""
 import os
 import struct
 import wave
 
-from launcher import model
-from recorder import players, program, setfolder
+from . import changes, players, setfolder
 
-PLAYER = "xdjrx3"
 MAGIC = b"A\0"
 HEAD = struct.Struct("<BBHI")       # preload.c's Head
 BLOCK = 64
-WHOLE_FILE = 3 * 3600               # s; the player starts another file at this length by itself
 CHUNK = 1 << 16
-KNOBS = {"beatfx_level": "beatfx_depth", "color_parameter": "color_parameter"}
 
 
 class Asked:
     """What the numbers in the log are, from its own first record."""
 
-    def __init__(self, text):
+    def __init__(self, text, spec):
+        self.knobs, self.full_knob = spec["log"]["knobs"], spec["full_knob"]
         self.reads, self.tables, self.player = {}, {}, ""
         for line in text.splitlines():
             word = line.split()
@@ -36,9 +43,9 @@ class Asked:
         if kind == "str":
             return deck, name, data.decode("utf-8", "replace")
         value = struct.unpack("<f" if kind == "f32" else "<i", data)[0]
-        if name in KNOBS:
+        if name in self.knobs:
             # As the unit's panel sends the knob, which record.json's laws are for.
-            return deck, KNOBS[name], round(value * 1023)
+            return deck, self.knobs[name], round(value * self.full_knob)
         return deck, name, bool(value) if kind == "u8" else value
 
     def table(self, number, data):
@@ -89,36 +96,50 @@ def join(paths, out):
     return starts, total
 
 
-def sticks(path):
-    """The player records to the stick in its second port."""
-    first, second = model.load(PLAYER).usb
-    return {first[0]: (first[1], None), second[0]: (second[1], os.path.dirname(os.path.dirname(os.path.abspath(path))))}
+def player_of(data):
+    """The name of the player that wrote a log."""
+    found = records(data)
+    if not found:
+        raise ValueError("the log ends before its first record")
+    lines = [line.split() for line in found[0][3].decode().splitlines()]
+    return next((word[1] for word in lines if word[0] == "player"), "")
 
 
-def read(paths, folder, tracks):
+def sticks(player, spec, path):
+    """The player's sticks by its ports. The log is on the one it records to."""
+    root = setfolder.stick_of(path, spec["log"]["folder"])
+    return {stick: (mount, root if n == spec["log"]["port"] else None)
+            for n, (stick, mount) in enumerate(player.usb, 1)}
+
+
+def _wavs(spec, found):
+    names = [os.path.basename(data.decode("utf-8", "replace")) for kind, _n, _f, data in found if kind == "N"]
+    # Without an end its last WAV still has the player's temporary name.
+    return names if found[-1][0] == "E" else names + [spec["log"]["unnamed_wav"]]
+
+
+def beside(spec, data):
+    """The files that belong to a log, in its folder."""
+    return _wavs(spec, records(data))
+
+
+def read(player, spec, paths, folder, tracks):
     if len(paths) > 1:
-        raise ValueError("the XDJ-RX3 has both its decks in one log; name one")
+        raise ValueError("the %s has all its decks in one log; name one" % player.title)
     with open(paths[0], "rb") as f:
         found = records(f.read())
-    spec = players.load(PLAYER)
     where = os.path.dirname(os.path.abspath(paths[0]))
-    names = [data.decode("utf-8", "replace") for kind, _n, _f, data in found if kind == "N"]
-    if found[-1][0] != "E":
-        # The recording never ended: its last WAV still has the player's temporary name.
-        names.append("RECTMP.WAV")
-    starts, _total = join([os.path.join(where, os.path.basename(name)) for name in names],
+    starts, _total = join([os.path.join(where, name) for name in _wavs(spec, found)],
                           os.path.join(folder, setfolder.MASTER))
-    lines, asked = [], Asked(found[0][3].decode())
-    log = program.SetLog(spec, asked.player, lines.append, tracks[0], players.mixer(PLAYER), folder,
-                         master={"before_master": True})
-    log.asked = asked
+    lines, asked = [], Asked(found[0][3].decode(), spec)
+    log = changes.SetLog(spec, asked, lines.append, tracks[0], folder, players.mixer(player.id), spec["log"]["master"])
     log.begin(spec["position_rate"])
     for kind, number, _frame, data in found:
         if kind == "T":
             log.table(number, data)
     events = [(frame, 1, number, data) for kind, number, frame, data in found if kind == "V"]
     for start, after in zip(starts, starts[1:]):
-        if after - start < WHOLE_FILE * spec["position_rate"]:
+        if after - start < spec["log"]["whole_file_s"] * spec["position_rate"]:
             events.append((after, 0, None, None))
     position = next(n for n in range(256) if n not in asked.reads)
     for deck in range(len(spec["decks"])):

@@ -17,12 +17,6 @@
  * samples the DSP is sent, once they have gathered to a write or stdin ends;
  * its main out stays silent.
  *
- *   standin_alsa record <format> <channels of output 0> 0 <row args...>
- *
- * prints, for each frame of output 0, what a recording gets of it: the bytes
- * of a sample, how many of its bits count, whether it is a float, and the left
- * sample in hex, highest byte first.
- *
  *   standin_alsa back <row args...>
  *
  * stdin holds the frames the mixer's DSP sends back, a line each, which come in
@@ -60,28 +54,6 @@
 #include "../../linux/standin/kinds/alsa.c"
 #include "../../linux/standin/kinds/alsa_side.c"
 #include "../../linux/standin/kinds/alsa_queue.c"
-
-/* Nothing records here, but for the record mode. */
-static int recording;
-
-void standin_record_open(void)
-{
-}
-
-void standin_record_sound(const void *frames, long n, unsigned rate, unsigned bytes, unsigned bits, int is_float)
-{
-    if (recording) {
-        printf("%u %u %d ", bytes, bits, is_float);
-        for (unsigned i = bytes; i--; ) {
-            printf("%02x", ((const uint8_t *)frames)[i]);
-        }
-        putchar('\n');
-    }
-}
-
-void standin_record_values(long ahead)
-{
-}
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -486,9 +458,8 @@ int main(int argc, char **argv)
     if (argc > 2 && !strcmp(argv[1], "card")) {
         return card_run(argv[2]);
     }
-    recording = argc > 1 && !strcmp(argv[1], "record");
-    argv += vu_mode + dsp_mode + recording;
-    argc -= vu_mode + dsp_mode + recording;
+    argv += vu_mode + dsp_mode;
+    argc -= vu_mode + dsp_mode;
     if (dsp_mode) {
         if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, port)) {
             return 1;
@@ -551,15 +522,6 @@ int main(int argc, char **argv)
                 printf("%g ", peak[p]);
             }
             printf("%g %g\n", ml, mr);
-            continue;
-        }
-        if (recording) {
-            card = 'a';
-            tap_writei = card_writei;
-            tap_queue_open();
-            tap_fill(staged, frame, 1, 0, 1);
-            staged_frames = 1;
-            tap_flush();
             continue;
         }
         tap_fill(out, frame, 1, 0, 1);

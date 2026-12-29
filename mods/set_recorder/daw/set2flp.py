@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Write a recorded set as an FL Studio project.
 
-    python daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--effects recorded|none] [--full-paths]
+    python daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--effects recorded|daw|none] [--full-paths]
 
 The set folder holds set.jsonl and the sound it names: the tracks, the
 recorded master and, from a player that gives them, the unmixed decks. The
@@ -11,10 +11,12 @@ project goes beside them and names them from there, so the folder can be moved.
 import argparse
 import math
 import os
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import effects as own_effects  # noqa: E402
 import flp  # noqa: E402
 import lengths  # noqa: E402
 import mp3  # noqa: E402
@@ -28,12 +30,15 @@ TEMPO_COLOR = 0x3060C0
 FADER_INSERT, XFADER_INSERT, BUS_INSERT, EFFECTS_INSERT = 4, 8, 13, 14
 NAMES = {"trim": "trim", "fader": "fader", "xfader_gain": "crossfader", "eq_low": "EQ low",
          "eq_mid": "EQ mid", "eq_high": "EQ high", "master": "Master"}
+OWN_INSERTS = 15        # the first insert of the effects FL makes itself, one each
+KNOB_FIT = 0.0005       # how far a lane of theirs may be off, of its whole travel
+PLUGINS = flp.FL["plugins"]
 DRIFT_S = 0.004         # a clip shares a channel if it ends this close to where its own speed would
 
 
 class Export(setlog.Arranged):
     def __init__(self, folder, out, full_paths=False, follow_tempo=False, effects="recorded"):
-        super().__init__(folder, follow_tempo, effects)
+        super().__init__(folder, follow_tempo, effects, PLUGINS)
         self.full_paths, self.out = full_paths, os.path.abspath(out)
         self.end_tick = self.tick(self.tempo.beat(self.end))
         # A deck's EQ knob is one band of the same kind on each of two inserts (trim + EQ, fader),
@@ -112,9 +117,11 @@ class Export(setlog.Arranged):
     def add_deck(self, deck, offset):
         project = self.project
         project.track("Deck %d" % deck, COLORS[deck])
-        first = project.insert(deck, "Deck %d trim + EQ" % deck, COLORS[deck], to=FADER_INSERT + deck)
+        first = project.insert(deck, "Deck %d trim + EQ" % deck, COLORS[deck],
+                               to=self.add_own(deck, "before_fader", FADER_INSERT + deck))
         fader = project.insert(FADER_INSERT + deck, "Deck %d fader" % deck, COLORS[deck], to=XFADER_INSERT + deck)
-        cross = project.insert(XFADER_INSERT + deck, "Deck %d crossfader" % deck, COLORS[deck], to=BUS_INSERT)
+        cross = project.insert(XFADER_INSERT + deck, "Deck %d crossfader" % deck, COLORS[deck],
+                               to=self.add_own(deck, "after_fader", BUS_INSERT))
         for load in sorted((l for l in self.set.loads if l.deck == deck), key=lambda l: l.runs[0][1][0][0]):
             self.add_track(load, deck)
         dry = [clip for clip in self.dry if clip.load.deck == deck]
@@ -140,6 +147,41 @@ class Export(setlog.Arranged):
                 insert.eq_freq[band], insert.eq_q[band] = hz, width
             if self.eq.beyond(self.set.controls[(deck, event)]):
                 self.notes.append("deck %d %s is cut deeper than the project goes" % (deck, NAMES[event]))
+
+    def add_own(self, deck, place, to):
+        """The effects of a deck that FL makes itself, each in an insert of its own, one into the next and the
+        last into insert `to`. Returns where the deck goes in."""
+        for name, spec in reversed(self.own.get(deck, {}).items()):
+            if spec["place"] == place:
+                to = self.add_plugin(deck, name, spec, to)
+        return to
+
+    def add_plugin(self, deck, name, spec, to):
+        number = next(n for n in range(OWN_INSERTS, flp.INSERTS - 1) if n not in self.project.inserts)
+        plugin = PLUGINS[spec["block"]]
+        insert = self.project.insert(number, "Deck %d %s" % (deck, name), COLORS[deck], to=to)
+        state = list(plugin["values"])
+        lanes = own_effects.lanes(spec, plugin, own_effects.Knobs(self.set.knobs, deck, name, spec, self.set.nearest), self.tempo, self.end)
+        for knob, lane in lanes.items():
+            law = plugin["knobs"].get(knob)
+            if law:
+                targets = [flp.knob_target(number, n) for n in law["lane"]]
+                for at in law["at"]:
+                    state[at] = own_effects.off_lane(law, lane[0][1])
+            elif knob == "mix":
+                targets = [flp.mix_target(number)]
+                insert.mix = round(lane[0][1] * flp.MIX_MAX)
+            else:
+                lane, targets = [(t, flp.volume_of(v)) for t, v in lane], [flp.volume_target(number)]
+                insert.volume = round(lane[0][1] * flp.VOLUME_MAX)
+            if setlog.moves([v for _, v in lane]):
+                label = "Deck %d %s %s" % (deck, name, knob)
+                self.project.automation(label, targets,
+                                        setlog.fit([(0.0, lane[0][1])] + [(self.tempo.beat(t), v) for t, v in lane],
+                                                   KNOB_FIT),
+                                        COLORS[deck], self.project.track(label, COLORS[deck], grouped=True), self.end_tick)
+        insert.plugin = plugin["name"], struct.pack(plugin["state"], *state)
+        return number
 
     def add_track(self, load, deck):
         self.add_clips(load, deck, self.project.track(load.title, COLORS[deck], grouped=True), self.clips)

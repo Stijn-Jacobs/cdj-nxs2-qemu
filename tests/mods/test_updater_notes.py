@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The lines about a player's own updater: one text (modtools/validate.py), said
-the same by the documents, the page's list and the checker."""
+"""What a player's own updater does with a file: the lines modtools/validate.py
+prints, and the table of docs/mods.md, both from the player's profile."""
 import os
 import sys
 
@@ -11,20 +11,21 @@ sys.path[:0] = [os.path.join(EMU, 'modtools'), os.path.join(EMU, 'scripts', 'fir
 
 import validate
 
-PLAYERS = ('cdj2000nxs2', 'xdj700', 'cdj2000nxs', 'cdj850', 'xdjrx3')
+
+ANSWERS = {'not_newer': 'no, only a newer one', 'same': 'no, only a different one', 'never': 'yes'}
 
 
-def flat(text):
-    return ' '.join(text.split())
-
-
-@pytest.mark.parametrize('document', ['docs/mods.md', 'web/patch/README.md'])
-def test_the_documents_say_the_same_sentences(document):
-    with open(os.path.join(EMU, document), encoding='utf-8') as f:
-        text = flat(f.read().replace('\n- ', ' ').replace('\n  ', ' '))
-    for player in PLAYERS:
-        for note in validate.flashing_notes(player):
-            assert flat(note) in text, '%s lacks for %s: %s' % (document, player, note)
+def test_the_table_in_the_guide_says_what_the_profiles_say():
+    with open(os.path.join(EMU, 'docs', 'mods.md'), encoding='utf-8') as f:
+        section = f.read().split("### What the player's updater does with the file")[1].split('\n**')[0]
+    rows = [[cell.strip() for cell in line.strip('|').split('|')]
+            for line in section.splitlines() if line.startswith('|')][2:]
+    load = validate.modelfw.cdj_model.load
+    asked = [load(path[:-len('.conf')]) for path in sorted(os.listdir(os.path.join(EMU, 'models')))
+             if path.endswith('.conf')]
+    want = [[m.title, m.update_keys, '`%s`' % validate.modelfw.main_file(m.id)[0], ANSWERS[m.update_skips]]
+            for m in asked if m.update_skips]
+    assert sorted(rows) == sorted(want)
 
 
 def test_the_name_and_the_keys_come_from_the_profile():

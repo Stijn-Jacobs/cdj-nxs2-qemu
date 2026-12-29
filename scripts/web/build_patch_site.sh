@@ -27,8 +27,9 @@ mkdir -p "$OUT/patch/img/mods" "$OUT/patch/faces" "$OUT/fonts"
 for f in $SHARED; do cp "$EMU/web/$f" "$OUT/"; done
 cp "$EMU"/web/fonts/{inter-latin.woff,OFL.txt} "$OUT/fonts/"
 cp "$LICENSE_FILE" "$OUT/LICENSE"
-python3 "$EMU/scripts/web/export_mods.py" "$OUT/mods.json"
 cp "$EMU"/web/patch/{index.html,patch.css,page.js,work.js,worker.js} "$OUT/patch/"
+# The list of mods, and the players in the page itself.
+python3 "$EMU/scripts/web/export_mods.py" "$OUT/mods.json" "$OUT/patch/index.html"
 [ -f "$OUT/index.html" ] || cp "$EMU/web/patch/home.html" "$OUT/index.html"
 
 cp "$EMU"/web/patch/faces/*.webp "$OUT/patch/faces/"

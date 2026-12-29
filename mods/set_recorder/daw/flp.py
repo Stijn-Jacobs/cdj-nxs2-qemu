@@ -28,6 +28,7 @@ SLOTS = 10
 VOLUME_UNITY, VOLUME_MAX = FL["volume_unity"], FL["volume_max"]
 CLIP_UNITY = FL["clip_unity"]
 FADER_CURVE = FL["fader_curve"]
+MIX_MAX = 12800
 EQ_RANGE_DB = FL["eq_range_db"]     # of an insert's three EQ bands, 100 steps a dB
 EQ_FREQ_DEFAULT, EQ_Q_DEFAULT = zip(*FL["eq_default"])
 
@@ -166,6 +167,8 @@ class Insert:
         self.name, self.color, self.to = name, color, to
         self.volume, self.eq = VOLUME_UNITY, [0, 0, 0]
         self.eq_freq, self.eq_q = list(EQ_FREQ_DEFAULT), list(EQ_Q_DEFAULT)
+        self.plugin = None      # (name, state) of the effect in its first slot
+        self.mix = MIX_MAX      # how much of the sound goes through that
 
 
 class Project:
@@ -249,7 +252,12 @@ class Project:
             else:
                 out.append(num(42, 0))
             out.append((236, struct.pack("<III", 0, 0x4C if number else 0x0C, 0)))
-            out += [num(98, slot) for slot in range(SLOTS)]
+            for slot in range(SLOTS):
+                if insert and insert.plugin and not slot:
+                    name, state = insert.plugin
+                    out += [text(201, name), blob(212, number, slot, 2, 0, 0x140, *[0] * 8),
+                            num(155, 0), num(128, 0x565148), num(41, 0), (213, state)]
+                out.append(num(98, slot))
             routes = bytearray(INSERTS)
             if number:
                 routes[insert.to if insert else 0] = 1
@@ -263,7 +271,7 @@ class Project:
         out = bytearray()
         for number in sorted({0} | set(self.inserts)):
             insert = self.inserts.get(number) or Insert("")
-            values = [(0, 1), (1, VOLUME_UNITY), (VOLUME, insert.volume), (PAN, 0), (SEPARATION, 0)]
+            values = [(0, 1), (1, insert.mix), (VOLUME, insert.volume), (PAN, 0), (SEPARATION, 0)]
             values += [(EQ_GAIN + band, insert.eq[band]) for band in range(3)]
             values += [(EQ_FREQ + band, insert.eq_freq[band]) for band in range(3)]
             values += [(EQ_Q + band, insert.eq_q[band]) for band in range(3)]
@@ -274,6 +282,15 @@ class Project:
 
 def volume_target(insert):
     return ((0x2000 + insert * 64) << 16) + 0x1F00 + VOLUME
+
+
+def mix_target(insert):
+    return ((0x2000 + insert * 64) << 16) + 0x1F00 + 1
+
+
+def knob_target(insert, knob):
+    """A knob of the effect in an insert's first slot."""
+    return ((0x2000 + insert * 64) << 16) + 0x8000 + knob
 
 
 def eq_target(insert, band):

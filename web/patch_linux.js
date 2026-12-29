@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // A Linux player's update, patched in the browser the way
 // modtools/patch_linux.py does it: the player's program is changed in place
-// in the tar.gz that holds it, which goes back into the encrypted ISO 9660
-// image. What a player needs of this is in its `linux` part of mods.json. The
+// in the tar.gz that holds it, a mod's library is added beside it, and the
+// tar.gz goes back into the encrypted ISO 9660 image. What a player needs of this is in its `linux` part of mods.json. The
 // tar.gz is not byte for byte the desktop's, since the browser has a
 // compressor of its own; every file in the update is.
 //
@@ -198,7 +198,7 @@ function withoutFile(image, path) {
   return out.subarray(0, end);
 }
 
-// -- the archive and the program in it --------------------------------------------------
+// -- the archive and the files in it --------------------------------------------------
 
 async function through(bytes, stream) {
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
@@ -223,7 +223,7 @@ async function gzip(header, content) {
   return concat([header, await through(content, new CompressionStream('deflate-raw')), end]);
 }
 
-// [start, end] of the file `path` in a tar.
+// Where the file `path` is in a tar: its header, its content and the next header; or null.
 function tarMember(tar, path) {
   const field = (at, size) => {
     const raw = tar.subarray(at, at + size);
@@ -241,13 +241,87 @@ function tarMember(tar, path) {
     else {
       const prefix = field(at + 257, 5) === 'ustar' && tar[at + 262] === 0 ? field(at + 345, 155) : '';
       const name = long ?? (prefix ? `${prefix}/` : '') + field(at, 100);
-      if (kind === '0' && name.split('/').filter((part) => part && part !== '.').join('/') === path) found.push([start, start + size]);
+      if (kind === '0' && name.split('/').filter((part) => part && part !== '.').join('/') === path) found.push({ header: at, start, end: start + size, next: start + Math.ceil(size / SECTOR) * SECTOR });
       long = null;
     }
     at = start + Math.ceil(size / SECTOR) * SECTOR;
   }
-  if (found.length !== 1) throw new UpdateError(`the archive has no ${path}`);
-  return found[0];
+  if (found.length > 1) throw new UpdateError(`the archive has ${path} twice`);
+  return found[0] ?? null;
+}
+
+const contentOf = (tar, at) => tar.subarray(at.start, at.end);
+const needed = (tar, path) => {
+  const at = tarMember(tar, path);
+  if (!at) throw new UpdateError(`the archive has no ${path}`);
+  return at;
+};
+const latin1 = (words) => Uint8Array.from(words, (c) => c.charCodeAt(0));
+const octal = (n, digits) => latin1(n.toString(8).padStart(digits, '0'));
+
+// A file of a tar with the owner, the mode and the time of `header`.
+function tarEntry(header, content, name) {
+  const filled = (size) => {
+    const head = header.slice();
+    if (name) {
+      head.fill(0, 0, 100);
+      head.set(latin1(name));
+    }
+    head.set(concat([octal(size, 11), new Uint8Array(1)]), 124);
+    head.fill(32, 148, 156);
+    head.set(concat([octal(head.reduce((sum, byte) => sum + byte, 0), 6), new Uint8Array(1)]), 148);
+    return head;
+  };
+  return concat([filled(content.length), content, new Uint8Array(-content.length & (SECTOR - 1))]);
+}
+
+function replaced(tar, at, content) {
+  return concat([tar.subarray(0, at.header), tarEntry(tar.subarray(at.header, at.start), content), tar.subarray(at.next)]);
+}
+
+// The mods' libraries. One goes into the tar behind the program, with the
+// script that guards them all, and the player's own start script then names
+// that script instead of the program (patch_linux.py, with_libraries()).
+
+const bytesOf = (base64) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+const librariesOf = (player) => Object.values(player.linux.patches).map((patch) => patch.library).filter(Boolean);
+
+// The player's start script with the path `from` in it, once, made `to`.
+function renamed(player, tar, from, to) {
+  const at = needed(tar, player.linux.start.script);
+  const script = contentOf(tar, at);
+  const found = [...allFinds(script, latin1(from))];
+  if (found.length !== 1) throw new UpdateError(`${player.linux.start.script} does not start ${from} the way expected`);
+  return replaced(tar, at, concat([script.subarray(0, found[0]), latin1(to), script.subarray(found[0] + from.length)]));
+}
+
+function withLibraries(player, tar, libraries) {
+  if (!libraries.length) return tar;
+  const { program, start } = player.linux;
+  const at = needed(tar, program);
+  const head = tar.subarray(at.header, at.start);
+  const folder = text(head.subarray(0, head.indexOf(0))).slice(0, -program.length);
+  const added = [[start.name, start.guard], ...[...libraries].sort(([a], [b]) => (a < b ? -1 : 1))]
+    .map(([name, content]) => tarEntry(head, bytesOf(content), folder + name));
+  return renamed(player, concat([tar.subarray(0, at.next), ...added, tar.subarray(at.next)]), start.path, `${start.path}.start`);
+}
+
+// [the tar without the libraries of ours in it, those libraries]. What is not
+// byte for byte ours stays.
+function withoutLibraries(player, tar) {
+  const { start } = player.linux;
+  const has = ([name, content]) => {
+    const at = tarMember(tar, name);
+    return at && equalBytes(contentOf(tar, at), bytesOf(content));
+  };
+  const found = librariesOf(player).filter(has);
+  if (!found.length || !has([start.name, start.guard])) return [tar, []];
+  let out = tar;
+  for (const [name] of [[start.name], ...found]) {
+    const at = tarMember(out, name);
+    out = concat([out.subarray(0, at.header), out.subarray(at.next)]);
+  }
+  return [renamed(player, out, `${start.path}.start`, start.path), found];
 }
 
 // The words of a row's signature and the bits of each that must match.
@@ -312,31 +386,44 @@ function writeWords(elf, off, words) {
   words.forEach((word, k) => viewOf(elf).setUint32(off + 4 * k, word, true));
 }
 
-function patchProgram(player, program, names, report) {
-  let data = program;
+// The tar with the patches `names` in it. `writes` gets what changed in the
+// program, as places in the tar without libraries.
+function patchTar(player, tar, names, report, writes = []) {
+  const [bare, libraries] = withoutLibraries(player, tar);
+  const at = needed(bare, player.linux.program);
+  let data = contentOf(bare, at);
   for (const name of names) {
-    const found = player.linux.patches[name].rows.map((row) => editsOf(data, row));
+    const { rows, library } = player.linux.patches[name];
+    const found = rows.map((row) => editsOf(data, row));
     const missing = found.indexOf(null);
     if (missing >= 0) {
-      const { count = '1' } = player.linux.patches[name].rows[missing];
+      const { count = '1' } = rows[missing];
       report[name] = ['skipped', `its code is not in the player, or not ${count} times`];
       continue;
     }
     const out = data.slice();
-    for (const { writes } of found) for (const [off, , made] of writes) writeWords(out, off, made);
-    report[name] = [equalBytes(out, data) ? 'present' : 'applied', ''];
+    for (const { writes: words } of found) {
+      for (const [off, , made] of words) {
+        writeWords(out, off, made);
+        writes.push([at.start + off, at.start + off + 4 * made.length]);
+      }
+    }
+    const present = equalBytes(out, data) && (!library || libraries.some(([file]) => file === library[0]));
+    if (library && !present) libraries.push(library);
+    report[name] = [present ? 'present' : 'applied', ''];
     data = out;
   }
-  return data;
+  return withLibraries(player, concat([bare.subarray(0, at.start), data, bare.subarray(at.end)]), libraries);
 }
 
-// The program with every mod of ours that is in it taken out.
-function withoutMods(player, program) {
-  const out = program.slice();
+// The tar with every mod of ours that is in it taken out.
+function withoutMods(player, tar) {
+  const out = withoutLibraries(player, tar)[0].slice();
+  const program = contentOf(out, needed(out, player.linux.program));
   for (const { rows } of Object.values(player.linux.patches)) {
     for (const row of rows) {
-      const found = editsOf(out, row);
-      if (found?.present) for (const [off, old] of found.writes) writeWords(out, off, old);
+      const found = editsOf(program, row);
+      if (found?.present) for (const [off, old] of found.writes) writeWords(program, off, old);
     }
   }
   return out;
@@ -347,7 +434,7 @@ function withoutMods(player, program) {
 // The update taken apart; UpdateError when it is damaged, of a version the
 // mods were not made for, not opened by the key, or not the maker's.
 async function open(player, data, keyFile) {
-  const { archive, program, sha256: official } = player.linux;
+  const { archive, sha256: official } = player.linux;
   const version = versionOf(data);
   if (version !== player.version) {
     throw new UpdateError(`it is version ${version}; the mods for the ${player.title} were made for ${player.version} only`);
@@ -359,18 +446,15 @@ async function open(player, data, keyFile) {
   const place = placeOf(image, archive);
   const packed = image.subarray(place.offset, place.offset + place.size);
   const [header, tar] = await gunzip(packed);
-  const [start, end] = tarMember(tar, program);
-  const found = { key, image, packed, header, tar, start, end, version, program: tar.subarray(start, end) };
-  const bare = concat([withoutFile(image, archive), tar.subarray(0, start), withoutMods(player, found.program), tar.subarray(end)]);
-  if (await sha256(bare) !== official) {
+  if (await sha256(concat([withoutFile(image, archive), withoutMods(player, tar)])) !== official) {
     throw new UpdateError("it is not the maker's update, nor one made here from it: somebody else changed it");
   }
-  return found;
+  return { key, image, packed, header, tar, version };
 }
 
-async function encode(player, data, opened, program) {
+async function encode(player, data, opened, tar) {
   const { archive, room } = player.linux;
-  const packed = await gzip(opened.header, concat([opened.tar.subarray(0, opened.start), program, opened.tar.subarray(opened.end)]));
+  const packed = await gzip(opened.header, tar);
   if (packed.length > room) {
     throw new UpdateError(`the changed player is larger than the ${room} bytes the ${player.title} reads`);
   }
@@ -380,7 +464,7 @@ async function encode(player, data, opened, program) {
 // The checks of modtools/validate.py, on the finished file read back from its bytes.
 async function verify(player, data, stock, built, keyFile, writes) {
   const rep = new Report();
-  const { archive, room, notChecked } = player.linux;
+  const { archive, room, notChecked, program, start } = player.linux;
   const name = `section 1 (${player.title})`;
   rep.notChecked.push(...notChecked);
   if (equalBytes(data, built)) rep.note('the output is the stock file byte for byte');
@@ -405,14 +489,20 @@ async function verify(player, data, stock, built, keyFile, writes) {
     rep.ok(`${name}: the file is ${built.length - data.length} bytes larger than the maker's: ${archive} did not fit `
       + 'where it was and is at the end');
   }
+  const [tar, added] = withoutLibraries(player, out.tar);
+  const [before] = withoutLibraries(player, stock.tar);
+  if (added.length) {
+    rep.ok(`${name}: ${program} is started by ${start.name}, which guards ${added.map(([file]) => file).join(', ')}; all are `
+      + `the files of this project, and ${start.script} changed in nothing else`);
+  }
   if (equalBytes(data, built)) return rep;
-  if (out.program.length !== stock.program.length) {
-    rep.fail(`player image decodes to ${out.program.length} bytes, the stock one to ${stock.program.length}`);
+  if (tar.length !== before.length) {
+    rep.fail(`player image is ${tar.length} bytes, the stock one ${before.length}`);
     return rep;
   }
-  rep.ok(`player image decodes to the stock size, ${out.program.length} bytes`);
-  const changed = changedRanges(stock.program, out.program, 1);
-  const stray = changed.filter(([lo, hi]) => !writes.some(([off, , made]) => off <= lo && hi <= off + 4 * made.length));
+  rep.ok(`player image decodes to the stock size, ${tar.length} bytes`);
+  const changed = changedRanges(before, tar, 1);
+  const stray = changed.filter(([lo, hi]) => !writes.some(([from, to]) => from <= lo && hi <= to));
   if (stray.length) rep.fail(`player: ${stray.length} changed ranges no mod declared, first at offset 0x${stray[0][0].toString(16)}`);
   else rep.ok(`player: all ${changed.length} changed ranges are writes a mod declared`);
   return rep;
@@ -423,28 +513,28 @@ export async function patchLinux(player, data, ids, keyFile) {
   const names = [...new Set(ids.flatMap((id) => {
     const row = player.mods.find((r) => r.id === id);
     if (!row) throw new UpdateError(`unknown mod ${id}`);
+    if (row.withheld) throw new UpdateError(`${row.name} does not go into an update. ${row.withheld}`);
     return row.patches.player;
   }))];
   const stock = await open(player, data, keyFile);
   const report = {};
-  const program = patchProgram(player, stock.program, names, report);
+  const writes = [];
+  const tar = patchTar(player, stock.tar, names, report, writes);
   const states = Object.values(report);
   if (states.length && states.every(([state]) => state === 'skipped')) {
     throw new UpdateError(`nothing to patch: ${names.map((name) => `${name}: ${report[name][1]}`).join('; ')}`);
   }
-  const written = names.filter((name) => report[name][0] === 'applied');
-  const writes = written.flatMap((name) => player.linux.patches[name].rows.flatMap((row) => editsOf(program, row).writes));
-  const built = equalBytes(program, stock.program) ? data : await encode(player, data, stock, program);
+  const built = equalBytes(tar, stock.tar) ? data : await encode(player, data, stock, tar);
   const checks = await verify(player, data, stock, built, keyFile, writes);
   return { output: checks.failed ? null : built, report, checks, unsafe: [] };
 }
 
 // inspect() of patch_update.js for a Linux player.
 export async function inspectLinux(player, data, keyFile) {
-  const { program, version } = await open(player, data, keyFile);
+  const { tar, version } = await open(player, data, keyFile);
   const report = {};
-  patchProgram(player, program, Object.keys(player.linux.patches), report);
-  const rows = player.mods.map((row) => {
+  patchTar(player, tar, Object.keys(player.linux.patches), report);
+  const rows = player.mods.filter((row) => !row.withheld).map((row) => {
     const states = row.patches.player.map((name) => report[name]);
     const left = states.filter(([state]) => state === 'skipped');
     const present = states.filter(([state]) => state === 'present').length;

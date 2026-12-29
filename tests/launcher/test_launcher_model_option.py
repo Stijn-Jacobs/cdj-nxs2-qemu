@@ -539,7 +539,7 @@ def _start_web(tmp_path, monkeypatch, argv):
     monkeypatch.setattr(start, "_app_python", lambda lay, c, web=False: ["py"])
     monkeypatch.setattr(start.host, "pick_tcp_port", lambda want: want)
     got = []
-    monkeypatch.setattr(start, "run", lambda lay, env, launch, bridge, app_cmd, web_cmd=(), recorder=None:
+    monkeypatch.setattr(start, "run", lambda lay, env, launch, bridge, app_cmd, web_cmd=():
                         got.append((env, app_cmd, web_cmd)) or 0)
     code = start.main(argv)
     return code, got[0] if got else None

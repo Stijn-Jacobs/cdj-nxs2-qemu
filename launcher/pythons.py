@@ -130,15 +130,23 @@ class Pythons:
         return self.first_with("mido", "rtmidi")
 
     def pip_fix(self, what):
-        """The command that installs `what` into a suitable Python ('' if none)."""
+        """The command that installs `what` into a suitable Python ('' if none).
+
+        Only the folder's own .venv gets the locked versions: a user's Python
+        must not have its packages set back to them."""
         k = host.kind()
+        install = ".venv/bin/python -m pip install "
+        venv_install = install + what
+        if what == "-r requirements.txt":
+            # A Python the lock does not cover (older than 3.11) takes the loose file.
+            venv_install = "{ %s-r requirements.lock || %s; }" % (install, venv_install)
         if k == host.MACOS:
             # Homebrew's Python refuses pip installs outside a venv (PEP 668),
             # so everything goes into this folder's .venv, which setup looks in.
-            return "{ [ -x .venv/bin/python ] || python3 -m venv .venv; } && .venv/bin/python -m pip install " + what
+            return "{ [ -x .venv/bin/python ] || python3 -m venv .venv; } && " + venv_install
         if k != host.WINDOWS:
             if what.startswith("-r"):
-                return "python3 -m venv .venv && .venv/bin/python -m pip install " + what
+                return "python3 -m venv .venv && " + venv_install
             return "python3 -m pip install --user " + what
         if self.py_launcher:
             return "py -3 -m pip install --user " + what

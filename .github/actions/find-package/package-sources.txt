@@ -6,5 +6,6 @@ patches
 linux/kernel
 linux/standin
 requirements.txt
+requirements.lock
 launcher/zig.py
 .github/workflows/release.yml

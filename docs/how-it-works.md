@@ -34,8 +34,7 @@ processor, the DSP's boot path. The board models live under `hw/dj/`, shared
 code in `hw/dj/common/`, and a player is a QEMU machine for its main CPU
 (and, where the display or DSP is a separate chip, more cores in the same
 process or a second one). Where QEMU had no core for a chip, this project
-carries one: the C66x DSP (`hw/dj/c6x/`), the Blackfin BF531 (`hw/dj/bfin/`),
-the M16C (`hw/dj/m16c/`) and the DSP56300 family (`hw/dj/dsp56300/`).
+carries one ([the emulated hardware](../hw/dj/README.md)).
 
 **Linux players** are a different shape. The player is an ordinary program on
 a Linux system, so it runs in a full-system virtual machine (`launcher/vm.py`,
@@ -177,22 +176,10 @@ are only checked locally.
 
 ## The CDJ-2000NXS2 as the worked example
 
-A CDJ-2000NXS2 is three computers in one box, and all three run here:
-
-- **MAIN**, a Renesas SH7724 (SH-4A): transport, file system, rekordbox
-  database, Pro DJ Link, the front panel. QEMU's SH-4 with a board model
-  written for this project.
-- the **display processor**, a Renesas SH7269 (SH-2A): draws the 7-inch screen
-  from what MAIN sends it. A second, big-endian QEMU with its own board model
-  and a window on your desktop.
-- the **DSP**, a TI TMS320C6655 (C66x): decodes the track, time-stretches it,
-  produces the audio. A C66x core written for this project, running the
-  program MAIN uploads to it at boot.
-
-The panel microcontroller is the stand-in of the three-way split above: the
-board answers MAIN with the frames the panel would send, and keys, jog, pots
-and touch are written into them. The [NXS2 section of Platforms](platforms.md#sh7724-family)
-names the file for each part.
+A CDJ-2000NXS2 is three computers in one box, and all three run here: MAIN, the
+display processor and the DSP. [Platforms](platforms.md#sh7724-family) says what
+each does and which file models it. The panel microcontroller is the stand-in of
+the three-way split above.
 
 ```mermaid
 flowchart LR
@@ -292,7 +279,7 @@ start and says so. Run `./setup.sh --firmware <C2KNXS2.UPD>` again to rebuild it
 | `models/` | one profile per player and mixer, read by the firmware and launch scripts (see `models/README.md`) |
 | `players/` | a folder per player with what is that player's own (see [A player is data](#a-player-is-data)) |
 | `mixers/` | the same for the DJ mixers; `launcher/units.py` says which folder a unit's files are in |
-| `hw/dj/` | the board sources, one folder per family under `boards/` ([Platforms](platforms.md) says which); `common/` is what every board shares, `c6x/` the C66x DSP core, its SoC peripherals and the JIT generator (`tools/`), `c67x/` the older players' C6747 and C6727 around that core, `dsp56300/` the DSP56371 of the CDJ-850, CDJ-350 and CDJ-400. `bfin/` (Blackfin), `m16c/`, `sh7269/` and `imxrt/` (i.MX RT) are the display and jog processors; `am335x/`, `k2g/` (66AK2G) and `78k0r/` are chips of DJ mixers |
+| `hw/dj/` | the boards and chips QEMU does not have itself ([folder by folder](../hw/dj/README.md)) |
 | `linux/` | the Linux players: the guest kernel build, the unpackers for the updates, the `LD_PRELOAD` stand-in and one folder per board family ([overview](../linux/README.md)) |
 | `mods/` | the [mods](mods.md), one folder each |
 | `modtools/` | the tools that patch them into the display, MAIN and DSP firmware ([which does what](mods.md#the-tools)) |
@@ -312,3 +299,26 @@ start and says so. Run `./setup.sh --firmware <C2KNXS2.UPD>` again to rebuild it
 
 The board sources are copied into the QEMU tree on every build; edit them here,
 never in `qemu-src/`.
+
+### Python dependencies
+
+`requirements.txt` and `requirements-dev.txt` say which packages are needed.
+`requirements.lock` and `requirements-dev.lock` pin the versions of them that
+were tested, with hashes, for Python 3.11 and newer on Windows, Linux and macOS.
+CI, the web page's build, the portable program and the `.venv` setup makes
+install the lock files; a Python of your own takes the loose ones.
+
+To refresh them, with [uv](https://docs.astral.sh/uv/) 0.11 or newer, run this
+in `emulator/`, then the tests:
+
+```sh
+note='see "Python dependencies" in docs/how-it-works.md'
+lock() {
+    uv pip compile --universal --python-version 3.11 --generate-hashes --upgrade \
+        --custom-compile-command "$note" "$@"
+}
+lock requirements.txt -o requirements.lock
+lock requirements-dev.txt -c requirements.lock -o requirements-dev.lock
+```
+
+`--exclude-newer <date>` leaves out releases too new to be trusted yet.

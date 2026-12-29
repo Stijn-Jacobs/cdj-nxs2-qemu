@@ -18,7 +18,7 @@ import subprocess
 import sys
 import time
 
-from . import chain, dsp_module, host, sites, snapshot
+from . import chain, dsp_module, host, sites, snapshot, stick_copy
 from . import model as cdj_model
 from .chain import append_mpoke, export_default, hold_wire_mac, ifset, nonempty
 from .layout import Layout
@@ -56,6 +56,7 @@ class Deck:
         self.persist_new = None  # the deck's own flash image, made on this start
         self.media_cache = None  # (src, dst)
         self.media_copy = None   # (src, dst)
+        self.kept = None         # the copy of the stick that stays (stick_copy.py)
         self.gui_env = None
         self.gui_respawns = 0
         self.closed = False        # the screen's window was closed: the deck stops
@@ -162,11 +163,13 @@ class Deck:
         self.media_img = None
         media_src = None
         mode = nonempty(env, "MEDIA_MODE", "rw")
+        if stick_copy.wanted(env) and mode != "ro" and nonempty(env, "NOMEDIA", "0") != "1":
+            self.kept = stick_copy.Copies(lay, tag)
         if mode == "ro":
             drive = "format=raw,file=fat:%s,readonly=on" % mediadir
         elif mode == "img":
             src = nonempty(env, "MEDIA_IMG_SRC", os.path.join(lay.extract, "usbmedia3.img"))
-            if "MEDIA_IMG_SRC" not in env and not _same_filesystem(src, tmp):
+            if self.kept is None and "MEDIA_IMG_SRC" not in env and not _same_filesystem(src, tmp):
                 # Cache the source on the local disk; a remote or slow mount
                 # (e.g. WSL's /mnt/c) is not worth reading from on every boot.
                 # Already-local (same filesystem as tmp) skips this copy.
@@ -176,7 +179,9 @@ class Deck:
             # snapshot=on puts the guest's writes in a throwaway overlay, which
             # costs nothing, where copying the 256 MB image took 7-15 s a run.
             # MEDIA_COPY=1 goes back to a private copy.
-            if nonempty(env, "MEDIA_COPY", "0") == "1":
+            if self.kept:
+                mfile = host.native(self.kept.add(src))
+            elif nonempty(env, "MEDIA_COPY", "0") == "1":
                 self.media_img = "%s/media-%s.img" % (tmp, tag)
                 self.media_copy = (src, self.media_img)
                 mfile = host.native(self.media_img)
@@ -186,6 +191,8 @@ class Deck:
             drive = "format=raw,file=%s,cache=%s" % (mfile, nonempty(env, "MEDIA_CACHE", "writeback"))
             media_src = src
         else:
+            if self.kept:
+                mediadir = host.native(self.kept.add(mediadir))
             drive = "format=raw,file=fat:rw:%s" % mediadir
         self.mediadir = mediadir
         # NOMEDIA=1 attaches no stick. UTILITY refuses to change PLAYER No.
@@ -472,6 +479,8 @@ class Deck:
                 shutil.copyfile(src, dst)
         if self.media_copy:
             shutil.copyfile(*self.media_copy)
+        if self.kept:
+            self.kept.make()
         self.main = _spawn(self.main_argv, self.main_log, env, same_session=self.as_root)
         # Exists, not is-a-socket: on Windows the unix socket is a reparse point.
         for _ in range(100):
@@ -579,6 +588,8 @@ class Deck:
             chain.remove(self.vnc_port_file)
         if self.media_img:
             chain.remove(self.media_img)
+        if self.kept:
+            self.kept.close()
 
 
 def root_argv(argv, env):

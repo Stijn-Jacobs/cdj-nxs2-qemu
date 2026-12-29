@@ -96,15 +96,6 @@ def test_24_bit_samples_go_to_the_tap_as_32_bit(tap):
     assert tap(S24_LE, 2, [[0x123456, -0x123456]]) == [[0x12345600, -0x12345600]]
 
 
-@pytest.mark.parametrize("fmt, samples, got", [
-    (S16_LE, "0 4660 0", "2 16 0 1234"), (S24_LE, "0 1193046 0", "4 32 0 12345600"),
-    (S32_LE, "0 305419896 0", "4 32 0 12345678"), (FLOAT_LE, "0 1 0", "4 32 1 3f800000")])
-def test_a_recording_is_told_the_width_the_samples_have_by_then(runner, fmt, samples, got):
-    r = subprocess.run([runner, "record", str(fmt), "2", "0"], input=samples + "\n", capture_output=True, text=True,
-                       check=True)
-    assert r.stdout == got + "\n"
-
-
 def test_a_pair_the_output_lacks_is_left_out(tap):
     assert tap(S16_LE, 2, [[1234, -5678]], "mix=0,2") == [[1234, -5678]]
 

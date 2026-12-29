@@ -7,7 +7,6 @@ import os
 import re
 import subprocess
 import sys
-import time
 
 from launcher import stick_tracks
 from launcher.chain import say
@@ -16,7 +15,6 @@ from .players import MOD
 
 LOG, MASTER = "set.jsonl", "master.wav"
 STEM_MAX = 80
-EFFECTS = "CDJ_SET_EFFECTS"         # the mod's setting (settings.json)
 WRITERS = os.path.join(MOD, "daw")
 
 
@@ -27,7 +25,7 @@ def writer(file):
 
 class Lines:
     """The lines of set.jsonl on their way to the file, which gets them in the order
-    of their times. A value may be a future."""
+    of their times."""
 
     def __init__(self, write):
         self.write, self.waiting, self.count = write, [], 0
@@ -41,14 +39,7 @@ class Lines:
         """Writes the lines up to `at`, every one with None."""
         self.waiting.sort(key=lambda waiting: waiting[0])
         while self.waiting and (at is None or self.waiting[0][0][0] <= at):
-            line = self.waiting[0][1]
-            if hasattr(line["value"], "result"):
-                # A track still being read off the stick holds up what follows it.
-                if at is not None and not line["value"].done():
-                    return
-                line["value"] = line["value"].result()
-            self.write(line)
-            del self.waiting[0]
+            self.write(self.waiting.pop(0)[1])
 
 
 class Tracks:
@@ -115,19 +106,12 @@ class Tracks:
         return copy
 
 
-def folder_base(env):
-    return env.get("CDJ_RECORD_DIR") or os.path.join(os.path.expanduser("~"), "cdj-sets")
-
-
-def new_folder(base, now=None):
-    """A folder for one more set under `base`, named after the date and time; never one
-    that is there already."""
-    name = time.strftime("set-%Y-%m-%d-%H%M", time.localtime(now))
-    folder, n = os.path.join(base, name), 1
-    while os.path.exists(folder):
-        n += 1
-        folder = os.path.join(base, "%s-%d" % (name, n))
-    return folder
+def stick_of(path, folder):
+    """The stick a file in that folder of it is on."""
+    path = os.path.abspath(path)
+    for _ in range(folder.strip("/").count("/") + 2):
+        path = os.path.dirname(path)
+    return path
 
 
 def daws():
@@ -139,16 +123,11 @@ def daws():
     return found
 
 
-def effects(env, conf):
-    """How the effects of a set go into its project (the writers' --effects)."""
-    return env.get(EFFECTS) or conf.get(EFFECTS) or "recorded"
-
-
 def export(folder, effects="recorded"):
-    """The projects of the set in `folder` that are written after each recording,
-    beside it. The recording stays as it is when this fails."""
+    """The projects of the set in `folder` that are written without being asked for,
+    beside it. The set stays as it is when this fails."""
     for daw in daws():
-        if daw["after_recording"]:
+        if daw["by_itself"]:
             _export(folder, daw, effects)
 
 
@@ -158,7 +137,7 @@ def _export(folder, daw, effects):
     for line in done.stdout.splitlines():
         say(line)
     if done.returncode:
-        say("the recording is kept, but no %s project could be written from it:" % daw["title"])
+        say("the set is there, but no %s project could be written from it:" % daw["title"])
         say((done.stderr.strip().splitlines() or ["exit code %d" % done.returncode])[-1])
         say('to try again: "%s" "%s" "%s"' % tuple(command[:3]))
 

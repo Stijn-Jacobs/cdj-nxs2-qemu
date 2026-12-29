@@ -1,9 +1,11 @@
 {
-  "about": "What recording needs to know of the CDJ-2000NXS2 (players.py, network.py): the tcnet mod's knobs, and the name its packets carry before the player number.",
-  "from": "network",
-  "how": "TAG LIST and INFO held together for a second start and stop it, on any deck; it also switches Pro DJ Link and the tcnet mod on",
-  "keys": {"held": ["taglist", "information"]},
-  "keylock_lamp": "master_tempo",
-  "knobs": ["CDJ_MAIN_TCNET", "CDJ_MAIN_TCNETTIME"],
-  "tcnet_name": "NXS2-"
+  "about": "What reading the logs of the CDJ-2000NXS2 needs to know (players.py, deck_log.py). The player writes them itself, with its patched MAIN firmware.",
+  "how": "TAG LIST and INFO held together for a second start and stop it, on each deck, which writes a log to its own stick; its DISC EJECT lamp blinks meanwhile",
+  "log": {
+    "reader": "deck_log",
+    "folder": "/CDJ-SET",
+    "sticks": {"usb": "C:", "sd": "B:"},
+    "full_speed": 1048576,
+    "states": {"playing": [3, 4, 7], "looping": 4, "cue": [6, 7]}
+  }
 }

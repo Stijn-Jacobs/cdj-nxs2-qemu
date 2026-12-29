@@ -66,7 +66,7 @@ def test_option_paths_keep_spaces_and_escape_commas():
 
 def test_emmc_is_sparse(tmp_path):
     path = tmp_path / "emmc.img"
-    vm.create_sparse(str(path), 1 << 30)
+    host.create_sparse(str(path), 1 << 30)
     assert path.stat().st_size == 1 << 30
     if hasattr(path.stat(), "st_blocks"):
         assert path.stat().st_blocks * 512 < 1 << 20
@@ -349,12 +349,12 @@ def test_only_a_qemu_that_fails_is_said_to_have_stopped_by_itself(monkeypatch, t
 
 def test_a_first_start_makes_the_folder_of_the_console_log(monkeypatch, tmp_path):
     """The release check starts a player without vm.start, and QEMU does not make it."""
-    monkeypatch.setattr(vm.image, "guest_initrd", lambda *a: None)
+    monkeypatch.setattr(vm.image, "guest_initrd", lambda *a, **k: None)
     monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
     monkeypatch.setattr(vm, "standin", lambda *a: "")
     (tmp_path / "emmc.img").touch()
-    lay = types.SimpleNamespace(logs=str(tmp_path / "logs"))
-    vm.prepare(lay, types.SimpleNamespace(guest_arch="arm"), {})
+    lay = types.SimpleNamespace(emu=EMU, logs=str(tmp_path / "logs"))
+    vm.prepare(lay, types.SimpleNamespace(id="xdjrx3", guest_arch="arm"), {})
     assert (tmp_path / "logs").is_dir()
 
 

@@ -25,7 +25,7 @@ import socket
 import subprocess
 import time
 
-from . import chain, dsp_module, host, mcu_chips, mixer_dsp, model, mods, sites, snapshot
+from . import chain, dsp_module, host, mcu_chips, mixer_dsp, model, mods, sites, snapshot, stick_copy
 from .boot_deck import CODE_CACHE, _monsock, window_display
 from .chain import ifset, nonempty, say, warn_banner
 from .host import pick_tcp_port
@@ -194,7 +194,8 @@ def patched_flash(lay, m, env, flash, tag):
 
 def stick_image(lay, env):
     """The stick image the deck boots: MEDIA_IMG_SRC, else the one setup made.
-    It is attached as a snapshot, so the image itself is never written."""
+    It is attached as a snapshot, or copied (stick_copy.py), so the image itself
+    is never written."""
     return nonempty(env, "MEDIA_IMG_SRC", lay.usb_image)
 
 
@@ -406,6 +407,14 @@ def start(m, env, dry, app_cmd=(), decks=1):
             say("with:       GUI_DISPLAY=%s, then %s" % (env["GUI_DISPLAY"], " ".join(shlex.quote(a) for a in app_cmd)))
         return 0
     os.makedirs(lay.logs, exist_ok=True)
+    kept = []
+    if m.has_stick and stick_copy.wanted(env):
+        thrown_away = "if=none,id=usbstk,file=%s,format=raw,snapshot=on" % host.native(stick_image(lay, env))
+        for n, (argv, _deck_env) in enumerate(runs, 1):
+            kept.append(stick_copy.Copies(lay, deck_tag(m, n)))
+            argv[argv.index(thrown_away)] = ("if=none,id=usbstk,file=%s,format=raw"
+                                             % host.native(kept[-1].add(stick_image(lay, env))))
+            kept[-1].make()
     if reach:
         gone = snapshot.claim(runs[0][1]["SNAPSHOT_ROOT"], m.id)
         if gone:
@@ -439,5 +448,7 @@ def start(m, env, dry, app_cmd=(), decks=1):
     for helper in (driver, dhcp, window, *dsps):
         if helper:
             helper.terminate()
+    for copy in kept:
+        copy.close()
     say("stopped.")
     return 0

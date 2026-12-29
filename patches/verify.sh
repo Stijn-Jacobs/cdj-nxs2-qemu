@@ -41,7 +41,7 @@ CDJ="$SRC/hw/sh4/cdj"
 # Every file of the board tree, including the GUI board and shared headers.
 while IFS= read -r f; do
     check_copy "$f" "$CDJ/${f#$HERE/../hw/dj/}"
-done < <(find "$HERE/../hw/dj" -path "$HERE/../hw/dj/c6x" -prune -o -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
+done < <(find "$HERE/../hw/dj" -path "$HERE/../hw/dj/c6x" -prune -o -type f \( -name '*.[ch]' -o -name meson.build -o -name Kconfig \) -print | sort)
 check_copy "$HERE/include_exec_cdj-pcring.h"   "$SRC/include/exec/cdj-pcring.h"
 # The C6655 DSP core, installed as whole files like the board.
 for f in "$HERE"/../hw/dj/c6x/c66x_{core,mem,exec,step,jit}.c "$HERE"/../hw/dj/c6x/c66x_native*.[ch] "$HERE"/../hw/dj/c6x/c66x_priv.h "$HERE"/../hw/dj/c6x/c66x_core_int.h "$HERE"/../hw/dj/c6x/c66x_decode.[ch]          "$HERE"/../hw/dj/c6x/c66x.h "$HERE"/../hw/dj/c6x/c66x_ext_table.h          "$HERE"/../hw/dj/c6x/soc_*.[ch] "$HERE"/../hw/dj/c6x/binutils/*.h; do

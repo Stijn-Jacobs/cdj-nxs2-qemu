@@ -252,7 +252,7 @@ def _unreserved(port, step, ranges):
 # own just below, the MCU links at it, the mixer DSP chain's 20 above and the deck
 # MCUs' controls 40 above.
 MCU_PORT = 40150
-PANEL_OFFSET, QMP_OFFSET, BESIDE_OFFSET, CHAIN_OFFSET, DECK_OFFSET = -10, -9, -8, 20, 40
+PANEL_OFFSET, QMP_OFFSET, CHAIN_OFFSET, DECK_OFFSET = -10, -9, 20, 40
 
 
 def port_base(env):
@@ -386,3 +386,34 @@ def sha256_file(path):
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def create_sparse(path, size):
+    """A file of `size` zero bytes that takes no disk space until written.
+    NTFS has to be asked for a sparse file first. Its length is set by
+    writing the last byte: a truncate on Windows writes every zero."""
+    with open(path, "wb") as f:
+        if is_windows():
+            import ctypes
+            import msvcrt
+            from ctypes import wintypes
+
+            fsctl_set_sparse = 0x900C4
+            done = wintypes.DWORD()
+            ctypes.windll.kernel32.DeviceIoControl(wintypes.HANDLE(msvcrt.get_osfhandle(f.fileno())),
+                                                   fsctl_set_sparse, None, 0, None, 0, ctypes.byref(done), None)
+        f.seek(size - 1)
+        f.write(bytes(1))
+
+
+def disk_use(path):
+    """The bytes a file takes on the disk, which is less than its size when it is sparse."""
+    if not is_windows():
+        return os.stat(path).st_blocks * 512
+    import ctypes
+    from ctypes import wintypes
+
+    size = ctypes.windll.kernel32.GetCompressedFileSizeW
+    size.restype, high = wintypes.DWORD, wintypes.DWORD()
+    low = size(wintypes.LPCWSTR(os.path.abspath(path)), ctypes.byref(high))
+    return high.value << 32 | low

@@ -113,6 +113,11 @@ skipped when it is already done:
    What a player writes to it is gone when it stops. `MEDIA_IMG_SRC` names
    another image, and `MEDIA_IMG_SRC2` a second stick for the Linux players
    with two USB ports.
+   `MEDIA_COPY=keep` keeps it: the player gets a copy of each stick, in the
+   folder `sticks` beside `cdj.conf`, and `start.sh` says at the end where it is. That takes
+   the size of the stick for every start the player wrote in, until you delete
+   the file, and such a start always boots cold. On the XDJ-RX3, which records to USB 2, an empty
+   stick is there when you name none.
 5. **DSP module**: builds the [DSP module](dsp-module.md), which the deck
    needs to keep up with real time, and the XDJ-XZ, XDJ-AZ and OPUS-QUAD to
    mix on their own mixer's program. Setup says about how long that takes on
@@ -186,9 +191,6 @@ skipped when it is already done:
 ./start.sh --service | --no-service   boot into SERVICE MODE or not (CDJ-2000NXS2)
 ./start.sh --net                a network card to the internet (CDJ-3000X, CDJ-3000, CDJ-1500X,
                                 XDJ-AZ, OPUS-QUAD, OMNIS-DUO; not on Windows)
-./start.sh --record <folder>    record the set you play into a new folder, from the start to the
-                                end: the set_recorder mod, on for this start (XDJ-RX3 and
-                                CDJ-2000NXS2; see Recording a set in using-the-deck.md)
 ./start.sh stop                 stop the running decks from another shell
 ./start.sh --dry-run            show what would be started
 ./build.sh [source|patches|main|display|dsp|vm|linux|m68k|runner]   one build phase at a time

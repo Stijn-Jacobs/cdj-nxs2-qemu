@@ -1,31 +1,17 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""The recorder that asks a player's program (mods/set_recorder/recorder/program.py): the lines of set.jsonl from the values a
-player sends, its knob tables, master.wav, the copies of the tracks, and the
+"""mods/set_recorder/recorder/changes.py: the lines of set.jsonl from the values a
+player's library wrote down, its knob tables, the copies of the tracks, and the
 players' record.json."""
 
 import os
-import struct
-import wave
 
 import pytest
 
-from recorder import players, program, setfolder
+from recorder import changes, players, setfolder
 
 RATE = 44100
 SPEC = {
-    "position_rate": RATE, "objects": {"dj": "get"},
-    "tables": {"fader": ["Fader", "u16", 8], "side": ["Side", "u16", 4]},
-    "decks": {"1": 0, "2": 1},
-    "deck_reads": {
-        "position": "block i32 pos @dj $deck", "file": "tick str file @dj $deck", "loaded": "tick u8 loaded @dj $deck",
-        "length_ms": "tick i32 length @dj $deck", "tempo": "tick f32 tempo @dj $deck",
-        "keylock": "tick u8 key @dj $deck", "looping": "tick u8 looping @dj $deck",
-        "loop_in_ms": "tick out:0 loop @out @dj $deck", "loop_out_ms": "tick out:4 loop @out @dj $deck",
-        "cue_ms": "slow out:0 cue @out @dj $deck", "fader_knob": "tick f32 fader @dj $deck",
-        "fader_curve": "tick i32 curve @dj $deck", "xfader_side": "tick i32 side @dj $deck"},
-    "mixer_reads": {
-        "xfader_knob": "tick f32 xf @dj", "beatfx_type": "tick i32 fx @dj", "beatfx_channel": "tick i32 to @dj",
-        "beatfx_ms": "tick i32 ms @dj", "beatfx_depth": "tick frame 0 1 2"},
+    "position_rate": RATE, "decks": {"1": 0, "2": 1}, "sounds": [], "sound_unit": 0.5,
     "gains": {
         "fader": {"knob": "fader_knob", "tables": ["fader"], "points": 4, "bank": "fader_curve", "falling": True,
                   "scale": 0.1},
@@ -37,22 +23,32 @@ SPEC = {
                "decks": {"0": 1, "5": 0}}}
 
 
+class Names:
+    """What the log's first record says of its numbers; here a number is what it stands for."""
+    player = "a player"
+
+    @staticmethod
+    def value(number, value):
+        return (*number, value)
+
+    @staticmethod
+    def table(name, values):
+        return name, values
+
+
 class Player:
-    """Sends a SetLog values by name, as a player would."""
+    """Gives a SetLog values by name, as they are in a log."""
 
     def __init__(self, track=lambda path, seconds: {"file": path, "duration": seconds}):
         self.lines = []
-        self.log = program.SetLog(SPEC, "a player", self.lines.append, track)
-        self.log.table(0, struct.pack("<8H", 10, 6, 3, 0, 10, 9, 8, 0))
-        self.log.table(1, struct.pack("<4H", 10, 10, 5, 0))
+        self.log = changes.SetLog(SPEC, Names, self.lines.append, track, "")
+        self.log.table("fader", [10, 6, 3, 0, 10, 9, 8, 0])
+        self.log.table("side", [10, 10, 5, 0])
         self.log.begin(RATE)
 
     def set(self, frame, deck, **values):
         for name, value in values.items():
-            number = [r[:2] for r in self.log.asked.reads].index((deck, name))
-            data = (value.encode() if isinstance(value, str) else
-                    struct.pack("<f" if isinstance(value, float) else "<i", value))
-            self.log.value(number, frame, data)
+            self.log.value((deck, name), frame, value)
 
     def play(self, frame, deck, sample, blocks, speed=1.0):
         """Blocks of 64 frames from `sample`, the first ending at frame + 64."""
@@ -83,13 +79,11 @@ def test_a_play_starts_and_stops_on_its_blocks():
 
 def test_a_deck_is_by_hand_until_it_runs_forward_again(tmp_path, monkeypatch):
     monkeypatch.setitem(SPEC, "by_hand", {"reverse": "reverse"})
-    monkeypatch.setitem(SPEC, "sound_unit", 0.5)
-    monkeypatch.setitem(SPEC, "sounds", {"1": "sound @dj 0 0"})
-    monkeypatch.setitem(SPEC, "deck_reads", dict(SPEC["deck_reads"], reverse="tick u8 reverse @dj $deck"))
-    p, wanted = Player(), []
-    p.log = program.SetLog(SPEC, "a player", p.lines.append, None, folder=str(tmp_path),
-                           keep=lambda deck, what: wanted.append((p.log.frame, deck, what)))
+    monkeypatch.setitem(SPEC, "sounds", [1])
+    p, by_hand = Player(), []
+    p.log = changes.SetLog(SPEC, Names, p.lines.append, None, str(tmp_path))
     p.log.begin(RATE)
+    monkeypatch.setattr(p.log.wet[1], "works", lambda frame, names: by_hand.append((frame, bool(names))))
     p.set(0, 1, position=50000, reverse=0)
     end, sample = p.play(0, 1, 50000, 100)
     p.set(end, 1, reverse=1)
@@ -99,9 +93,9 @@ def test_a_deck_is_by_hand_until_it_runs_forward_again(tmp_path, monkeypatch):
     last, sample = p.play(end, 1, sample, 100, -1.0)
     p.play(last, 1, sample, 100)
     p.close(last + 6500)
-    starts, ends = ([frame for frame, deck, what in wanted if deck == 1 and (what == 1) == on] for on in (True, False))
-    assert starts == [6400]
-    assert last <= min(ends) <= last + 128
+    on = [frame for frame, names in by_hand if names]
+    assert on[0] == 6400
+    assert last <= min(frame for frame, names in by_hand if not names and frame > on[0]) <= last + 128
 
 
 def test_a_loop_and_a_cue_are_jumps_with_their_reason():
@@ -180,6 +174,15 @@ def test_the_beat_effect_keeps_its_name_when_it_goes_off():
         ("PITCH", True, None, None, 0.25)]
 
 
+@pytest.mark.parametrize("said, got", [(None, None), (True, True), (False, False)])
+def test_a_beat_effect_says_whether_it_keeps_to_the_beat_where_the_log_does(said, got):
+    p = Player()
+    p.set(0, 0, beatfx_type=5, beatfx_channel=0, beatfx_ms=500, beatfx_depth=250,
+          **({} if said is None else {"beatfx_quantize": said}))
+    p.close(9999)
+    assert [e[3].get("quantize") for e in p.events("beatfx")] == [got]
+
+
 def test_a_load_waits_for_its_length_and_holds_what_follows_it():
     p = Player()
     p.set(0, 1, file="/media/a.wav", loaded=0, length_ms=0x7FFFFFFF)
@@ -189,30 +192,6 @@ def test_a_load_waits_for_its_length_and_holds_what_follows_it():
     p.close(99999)
     assert p.events("load", "unload") == [(2048, 1, "load", {"file": "/media/a.wav", "duration": 60.0}),
                                           (9000, 1, "unload", None)]
-
-
-@pytest.mark.parametrize("form, frames", [((4, 24, 0), struct.pack("<2i", 0x123456, -2)),
-                                          ((4, 32, 0), struct.pack("<2i", 0x12345678, -512)),
-                                          ((4, 32, 1), struct.pack("<2f", 0x123456 / (1 << 23), -2 / (1 << 23)))])
-def test_the_master_is_24_bits_and_silent_where_frames_are_missing(tmp_path, form, frames):
-    path = str(tmp_path / "master.wav")
-    wav = program.Wav(path)
-    wav.format(struct.pack("<4I", 48000, *form))
-    wav.sound(0, frames)
-    wav.sound(3, frames)
-    wav.close()
-    with wave.open(path) as f:
-        assert (f.getframerate(), f.getsampwidth(), f.getnframes()) == (48000, 3, 4)
-        data = f.readframes(4)
-    first = (0x123456).to_bytes(3, "little") + (-2).to_bytes(3, "little", signed=True)
-    assert data == first + bytes(12) + first and wav.lost == 2
-
-
-def test_a_16_bit_master_keeps_its_level(tmp_path):
-    wav = program.Wav(str(tmp_path / "master.wav"))
-    wav.format(struct.pack("<4I", 44100, 2, 16, 0))
-    assert wav._pcm24(struct.pack("<2h", 0x1234, -1)) == b"\0\x34\x12\0\xff\xff"
-    wav.close()
 
 
 def test_a_track_off_the_stick_is_copied_once_and_its_name_kept_apart(tmp_path):
@@ -249,32 +228,17 @@ def test_a_folder_with_a_recording_is_not_written_over(tmp_path):
     assert setfolder.folder_problem(str(tmp_path / "no" / "new"))
 
 
-@pytest.mark.parametrize("mid", [m for m in players.ids() if players.load(m)["from"] == "program"])
-def test_a_player_that_can_be_recorded_says_what_to_ask_it(mid):
+@pytest.mark.parametrize("mid", [m for m in players.ids() if players.load(m)["log"]["reader"] == "library_log"])
+def test_a_players_file_has_a_table_for_every_knob(mid):
     spec = players.load(mid)
-    asked = program.Asked(spec)
-    names = {name for _deck, name, _type in asked.reads}
-    assert len(asked.reads) <= 96 and all(len(line) < 512 for line in asked.lines)
-    assert {"position", "file", "loaded", "length_ms"} <= set(spec["deck_reads"])
-    for law in spec["gains"].values():
-        assert set(law["tables"]) <= set(spec["tables"])
-        assert {law[key] for key in ("knob", "bank", "side") if key in law} <= names
-    for line in asked.lines:
-        for word in line.split():
-            assert not word.startswith("@") or word == "@out" or word[1:] in spec["objects"], line
-
-
-def test_each_recording_gets_a_folder_of_its_own(tmp_path):
-    first = setfolder.new_folder(str(tmp_path), 0)
-    os.makedirs(first)
-    second = setfolder.new_folder(str(tmp_path), 0)
-    assert os.path.basename(first).startswith("set-19") and second == first + "-2"
+    tables = {table for law in spec["gains"].values() for table in law["tables"]}
+    assert tables and {"position_rate", "decks", "sounds", "sound_unit", "full_knob", "color_fx", "beatfx"} <= set(spec)
 
 
 def test_a_project_that_cannot_be_written_keeps_the_recording_and_says_how_to_retry(tmp_path, capsys):
     (tmp_path / "set.jsonl").write_text("", encoding="utf-8")
     setfolder.export(str(tmp_path))
     said = capsys.readouterr()
-    assert "the recording is kept" in said.out + said.err
+    assert "the set is there" in said.out + said.err
     assert "set2flp.py" in said.out + said.err
     assert (tmp_path / "set.jsonl").exists()

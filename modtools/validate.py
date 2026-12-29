@@ -93,6 +93,8 @@ def match_known_mods(target, stock_img, out_img, model, version, rep):
     for row, names in candidates:
         with contextlib.redirect_stdout(io.StringIO()):
             patched = module.patch(stock_img, names, model, {}, {})
+            if module is patch_linux:       # its libraries were compared with the update
+                patched, _ = patch_linux.without_libraries(patched, model)
         ranges = check_image.changed_ranges(stock_img, patched)
         if ranges and all(out_img[lo:hi] == patched[lo:hi] for lo, hi in ranges):
             found.append(row)
@@ -152,6 +154,8 @@ def flashing_notes(model):
     if m.update_raise:
         notes.append(RAISED % {'version': m.fw_version})
         notes.append((RAISE_RUN if m.update_raise_run else RAISE_READ) % say)
+    if m.update_other_parts:
+        notes.append(m.update_other_parts)
     if m.update_keys:
         source = ' (from %s)' % m.update_keys_source if m.update_keys_source else ''
         notes.append(START_KEYS % dict(say, keys=m.update_keys, source=source))
@@ -234,8 +238,9 @@ def verify(stock_data, out_data, model, targets=None, spans=None, profiles=None,
     if fw.linux and fw.linux[0].update_recovery:
         rep.not_checked.append(fw.linux[0].update_recovery)
     if 'gui' in fw.sections:
-        rep.not_checked.append('recovery after a bad display image: its loader sits below the image in the display '
-                               'flash and is in no update')
+        rep.not_checked.append('recovery after a bad display image: the task that writes the display flash is part of '
+                               'that image, and the loader below it is in no update, so a display that does not '
+                               'start may not take the maker\'s file either')
     return rep
 
 

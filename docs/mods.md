@@ -124,7 +124,7 @@ do the same from a terminal.
 | | what it does | how to undo it |
 |---|---|---|
 | **memory** | writes the mod into the running player over a USB cable | switch the player off |
-| **update** | writes the mod into a firmware update (`.UPD`) that you flash | flash the official update, [which a player on the same version skips](#what-the-players-updater-does-with-the-file) |
+| **update** | writes the mod into a firmware update (`.UPD`) that you flash | flash the official update, [with its version raised where the player asks for a newer one](#what-the-players-updater-does-with-the-file) |
 
 Memory is the default for a mod that can go in that way; nothing is flashed,
 so try a mod like this first. You do it again after every power-on. Update is
@@ -254,86 +254,54 @@ player. A wrong flash can leave a player dead. If you put this file on your
 player, you do so at your own risk. Keep the original file, and expect that a
 mistake here could mean a trip through service mode's recovery path, or worse.
 
+**A mod that changes the display is the bigger risk.** On the CDJ-2000NXS2 the
+task that writes the display's flash is part of the display program it
+replaces. If the update is cut off, or the changed program does not start, the
+display may stay dark and the maker's file may not bring it back. This was read
+in the firmware and not tried.
+
 ### What the player's updater does with the file
 
-What each updater does with the file was read in its firmware code; the keys
-that start an update are the ones the maker gives. None of it has been tried on
-a player. `patch_update.py` prints the lines for your player and the patch page
-shows them.
+You install a patched file the way you install the maker's update: put it on a
+USB stick under the name in the table, switch the player on with the two keys
+held, and let it finish.
 
-- The update mode of the CDJ-2000NXS2 writes a part of the file only when its
-  version is newer than the one the player runs, and the drive part when it
-  differs. A player that already runs this version skips the file: nothing is
-  harmed, and the mod is not put in. The same goes for putting the maker's
-  file back over a patched one.
-- So a patched file made here names a newer version in the label of each part
-  it changes, a fourth digit (1.871 for 1.87): a player on version 1.87 writes
-  it, and takes a later patched file again. The player goes on showing 1.87,
-  and a later update of the maker still counts as newer. To go back, install
-  the maker's file with its label raised the same way: patch_update.py and the
-  patch page make it.
-- On the CDJ-2000NXS2 this was run in the emulator with the player's own
-  update code, for the main part. Writing a changed display part was not run.
-- The CDJ-2000NXS2 starts its update with MEDIA SELECT/USB and RELOOP held at
-  power-on (from the maker's service manual).
-- The CDJ-2000NXS2 service manual's recovery start, USB STOP held alone at
-  power-on, writes every part whatever its version. This is read in the manual
-  and in the firmware code, and not tried by us.
-- On the stick the file must have the name the CDJ-2000NXS2 looks for,
-  C2KNXS2.UPD.
+| player | keys held at power-on | file name on the stick | does it install a version it already has? |
+|---|---|---|---|
+| CDJ-2000NXS2 | MEDIA SELECT/USB and RELOOP | `C2KNXS2.UPD` | no, only a newer one |
+| CDJ-2000NXS | USB and RELOOP/EXIT | `C2KNXS.UPD` | no, only a newer one |
+| XDJ-700 | IN and RELOOP/EXIT | `XDJ700.UPD` | no, only a newer one |
+| CDJ-850 | USB and RELOOP/EXIT | `C850MAIN.UPD` | no, only a different one |
+| XDJ-RX3 | USB1 STOP and RELOOP/EXIT | `XDJRX3.UPD` | yes |
 
-- The update mode of the XDJ-700 writes a part of the file only when its
-  version is newer than the one the player runs, and the drive part when it
-  differs. A player that already runs this version skips the file: nothing is
-  harmed, and the mod is not put in. The same goes for putting the maker's
-  file back over a patched one.
-- So a patched file made here names a newer version in the label of each part
-  it changes, a fourth digit (1.151 for 1.15): a player on version 1.15 writes
-  it, and takes a later patched file again. The player goes on showing 1.15,
-  and a later update of the maker still counts as newer. To go back, install
-  the maker's file with its label raised the same way: patch_update.py and the
-  patch page make it.
-- On the XDJ-700 this is read in the firmware code and has not been run.
-- The XDJ-700 starts its update with IN and RELOOP/EXIT held at power-on (from
-  the maker's update guide).
-- The firmware code of the XDJ-700 also has a way that writes whatever the
-  version. Which keys start it on this player has not been read.
-- On the stick the file must have the name the XDJ-700 looks for, XDJ700.UPD.
+A player that does not install a file leaves its firmware as it was. Nothing
+breaks, but the mod is not there either.
 
-- The update mode of the CDJ-2000NXS writes a part of the file only when its
-  version is newer than the one the player runs, and the drive part when it
-  differs. A player that already runs this version skips the file: nothing is
-  harmed, and the mod is not put in. The same goes for putting the maker's
-  file back over a patched one.
-- So a patched file made here names a newer version in the label of each part
-  it changes, a fourth digit (1.441 for 1.44): a player on version 1.44 writes
-  it, and takes a later patched file again. The player goes on showing 1.44,
-  and a later update of the maker still counts as newer. To go back, install
-  the maker's file with its label raised the same way: patch_update.py and the
-  patch page make it.
-- On the CDJ-2000NXS this is read in the firmware code and has not been run.
-- The CDJ-2000NXS starts its update with USB and RELOOP/EXIT held at power-on
-  (from the maker's update guide).
-- The firmware code of the CDJ-2000NXS also has a way that writes whatever the
-  version. Which keys start it on this player has not been read.
-- On the stick the file must have the name the CDJ-2000NXS looks for,
-  C2KNXS.UPD.
+**Only a newer one.** The patched file therefore has to look newer than the
+firmware on the player. The tool and the patch page add a digit to the version
+of each part they change, 1.87 to 1.871. The player still shows 1.87, it takes
+the next patched file too, and the maker's next update still counts as newer.
 
-- The service-mode update of the CDJ-850 skips a file whose version is the one
-  the player runs: nothing is harmed, and nothing is written. So give the
-  patched file another version than the running one; the maker's file then has
-  a different version again and can go back in over it.
-- The CDJ-850 starts its update with USB and RELOOP/EXIT held at power-on
-  (from the maker's update guide).
-- On the stick the file must have the name the CDJ-850 looks for,
-  C850MAIN.UPD.
+To remove the mod, install the maker's file with the same digit added. The
+unchanged maker's file is skipped, because 1.87 is not newer than 1.871.
+`patch_update.py --raised-stock` and the patch page both make that file.
 
-- The updater of the XDJ-RX3 shows the version of a file without comparing it: a
-  file of the version the player already runs is written too, and so is the
-  maker's file over a patched one.
-- The XDJ-RX3 starts its update with USB1 STOP and RELOOP/EXIT held at power-on.
-- On the stick the file must have the name the XDJ-RX3 looks for, XDJRX3.UPD.
+**Only a different one.** On the CDJ-850, give the patched file a version of its
+own with `--version`. The maker's file then differs from it and installs over it.
 
+**Installing whatever the version.** The CDJ-2000NXS2's service manual has a
+recovery start for this: hold USB STOP alone at power-on. The CDJ-2000NXS and
+the XDJ-700 can do it too, but we do not know which keys start it.
+
+**Panel and drive.** A CDJ-2000NXS2 file also holds firmware for the front panel
+and the disc drive. The tool leaves both as the maker made them, and the player
+does not write them again when it already has them. The recovery start writes
+every part.
+
+**How sure this is.** The rules come from reading the updaters' code, and most of
+the keys from the maker's manuals and update guides. Nobody has tried any of it
+on a real player. In the emulator, the CDJ-2000NXS2's own updater has installed a
+patched main part; a patched display part has not been tried there.
 
 **Checking an update someone else modded.** One command checks any `.UPD`
 before you flash it, ours or not:
@@ -422,8 +390,12 @@ The pages that patch in a browser build their lists from the same folders.
 `MOD_NAME`, `MOD_BLURB` (the sentence the mod is listed with) and `MOD_GUIDE`
 (what a DJ needs to know: what shows, which keys, what a track needs) in
 `mod.conf` are their words; left out, the name is made from the folder's and
-`MOD_DESCRIPTION` stands for the two texts. `MOD_WITHHELD="<why>"` keeps a mod
-off the patch page while it is not ready for a player.
+`MOD_DESCRIPTION` stands for the two texts. `MOD_WITHHELD="<why>"` is for a mod
+that is not ready for a player: the patch page lists it greyed with that reason.
+With `MOD_PAGE=no` it does not list it at all.
+
+`MOD_STICK=keep` is for a mod that writes to the stick what its user wants to have:
+a start with it on keeps what the player wrote (`MEDIA_COPY=keep`, [setup](setup.md)).
 
 `MOD_MEMORY` in `mod.conf` names the players whose running firmware can take
 the mod over USB (`install_mod.py`). Leave it out unless all of the mod is in
@@ -490,8 +462,19 @@ applies it; an update only gets it when you name it. Only the program changes
 in keeps its place when it fits there; else it goes to the end of the update,
 which is then larger than the maker's. Before anything is written the result is opened again with
 the key and compared with the original. An update of another version, or one
-somebody else changed, is refused, and so is a mod that is not a change of the
-program itself, such as `set_recorder`.
+somebody else changed, is refused, and so is a mod that sets `MOD_WITHHELD`.
+
+A mod with a library of its own for the player (`mods/<mod>/<player>/preload.c`)
+has it there built as well, `preload.so`: copy it from what
+`linux/standin/build.sh` makes. In an update it lies beside the program, and the
+player's own start script starts
+[`program.start`](../linux/families/imx6-pdj/program.start) in the program's
+place. That tries the library on `/bin/true` first. After three starts that did
+not last a minute it leaves the library out, so that a broken one cannot keep
+the player from starting. The emulator does the same with the same two files while the mod
+is on. The profile names the start script
+(`MODEL_UPDATE_START`). `CDJ_PATCH_WITHHELD=1` lets a withheld mod in, to try
+the update in the emulator.
 
 Before it writes anything, the player tests an update file for its model name
 and a CRC-32 over the whole file, and no signature. That test, run from the
@@ -513,15 +496,6 @@ this one is [untested on real hardware](#patching-a-real-firmware-update).
 
 To start the emulator from it, install it with setup's `--any-firmware`: setup
 knows the maker's update by its checksum.
-
-### Something to run beside the player
-
-A mod can also run something on the host while the player runs. Its `mod.conf` names
-a file of its folder in `MOD_BESIDE`, and can give `start.sh` an option that switches the
-mod on for one start (`MOD_OPTION`, `MOD_OPTION_HELP`). What that file has to have is at
-the top of [`launcher/beside.py`](../launcher/beside.py); `set_recorder` is the example.
-A mod with a choice besides on and off lists it in the JSON file `MOD_SETTINGS`
-names; setup asks it when the mod is switched on.
 
 ### What a mod author needs per player
 

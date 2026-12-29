@@ -97,23 +97,30 @@ def kernel_phase_hint(platform, arch):
 MSYS2_FILES = "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-%s-any.pkg.tar.zst"
 GTK_FILES = (
     "adwaita-icon-theme-51.0-1", "adwaita-icon-theme-legacy-46.2-1", "atk-2.62.2-1",
+    "cairo-1.18.6-2", "lzo2-2.10-3",
     "egl-headers-1.5.r284.3ae2b7c-1", "gles-headers-3.2.r1065.7fc154c-1", "gtk-update-icon-cache-3.24.52-1",
     "gtk3-3.24.52-1", "hicolor-icon-theme-0.18-1", "json-glib-1.10.8-2", "libdatrie-0.2.14-1",
     "libepoxy-1.5.10-7", "librsvg-2.63.5-1", "libthai-0.1.30-1", "pango-1.59.0-1", "shared-mime-info-2.5.1-2",
 )
+DROPPED = {"gtk+-3.0": GTK_FILES, "pixman-1": ("pixman-0.46.4-3",), "distlib": ("python-distlib-0.4.5-1",)}
 
 
 def files_for(platform, missing):
     """The addresses of the packages that pacman's lists no longer have."""
-    return [MSYS2_FILES % f for f in GTK_FILES] if platform == host.WINDOWS and "gtk+-3.0" in missing else []
+    return [MSYS2_FILES % f for f in _dropped(missing)] if platform == host.WINDOWS else []
+
+
+def _dropped(missing):
+    return [f for x in missing for f in DROPPED.get(x, ())]
 
 
 def pacman_commands(missing):
     """What installs them in an MSYS2 shell, one command a line."""
     names = packages_for(host.WINDOWS, missing)
     commands = ["pacman -S --needed " + " ".join(names)] if names else []
-    if files_for(host.WINDOWS, missing):
-        commands.append("pacman -U --needed " + MSYS2_FILES % ("{%s}" % ",".join(GTK_FILES)))
+    files = _dropped(missing)
+    if files:
+        commands.append("pacman -U --needed " + MSYS2_FILES % (files[0] if len(files) == 1 else "{%s}" % ",".join(files)))
     return commands
 
 
@@ -129,9 +136,9 @@ def _pkg_for(platform, x):
         return {"gcc": "mingw-w64-x86_64-gcc", "ninja": "mingw-w64-x86_64-ninja",
                 "meson": "mingw-w64-x86_64-meson", "pkg-config": "mingw-w64-x86_64-pkgconf",
                 "python": "mingw-w64-x86_64-python", "glib-2.0": "mingw-w64-x86_64-glib2",
-                "pixman-1": "mingw-w64-x86_64-pixman", "zlib": "mingw-w64-x86_64-zlib",
+                "pixman-1": "", "zlib": "mingw-w64-x86_64-zlib",
                 "gtk+-3.0": "", "sdl2": "mingw-w64-x86_64-SDL2",
-                "distlib": "mingw-w64-x86_64-python-distlib", "diff": "diffutils",
+                "distlib": "", "diff": "diffutils",
                 "ld.lld": "lld", "llvm-objcopy": "llvm", "elf.h": "msys2-runtime-devel"}.get(x, x)
     if platform == host.MACOS:
         return {"pkg-config": "pkgconf", "python3": "python", "glib-2.0": "glib", "patch": "gpatch",

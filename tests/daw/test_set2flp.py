@@ -533,6 +533,51 @@ def test_a_project_can_leave_the_effects_out(tmp_path):
     assert sum(c["beats"] for c in project.on("t2")) == 120
 
 
+def with_beat_fx(tmp_path, *names):
+    """A deck at 120 from 0 to 60 s, with these effects on it at 10 to 14 s, one after the other."""
+    log = Log(tmp_path)
+    log.add(0, 0, "mixer", {"player": "xdjrx3"})
+    log.load(1, "t1.wav", 120, 60)
+    log.play(1, 0, 60, 0.0, 1.0)
+    wav(os.path.join(log.folder, "deck1-1.wav"), 9)
+    wav(os.path.join(log.folder, "master.wav"), 60)
+    for i, name in enumerate(names):
+        fx = {"name": name, "deck": 1, "time_ms": 500, "depth": 0.5}
+        log.add(10 + i, 0, "beatfx", dict(fx, on=True))
+        log.add(14 if name == names[-1] else 11 + i, 0, "beatfx", dict(fx, on=False))
+    log.add(20, 1, "audio", {"file": "deck1-1.wav", "role": "effects", "start": 10.0, "begin": 10.0, "end": 15.0,
+                             "names": list(names)})
+    return log
+
+
+def test_an_echo_is_the_daws_own_with_its_input_open_while_it_was_on(tmp_path):
+    project = with_beat_fx(tmp_path, "ECHO").export(effects="daw")
+    assert "Deck 1 effects" not in [t.get("name") for t in project.tracks]
+    assert [(c["beat"], c["beats"]) for c in project.on("t1")] == [(0, 120)]
+    assert "deck 1, made by the project's own effects: ECHO" in project.notes
+    lane = project.lanes[flp.knob_target(set2flp.OWN_INSERTS, 1)]
+    at = lambda beat: [v for b, v in lane if b <= beat][-1]
+    assert (at(19), at(24) > 0.5, at(29)) == (0, True, 0)
+
+
+def test_an_effect_the_daw_cannot_make_keeps_the_whole_stretch_as_recorded(tmp_path):
+    project = with_beat_fx(tmp_path, "ECHO", "REVERB").export(effects="daw")
+    assert project.on("Deck 1 effects")
+    assert "deck 1, 0:10 to 0:15 as recorded (ECHO, REVERB): the DAW has no effect that comes close to REVERB" in project.notes
+
+
+def test_a_sweep_that_cannot_be_placed_is_as_recorded_and_says_why(tmp_path):
+    project = with_beat_fx(tmp_path, "FLANGER").export(effects="daw")
+    assert project.on("Deck 1 effects")
+    assert any("FLANGER" in note and "QUANTIZE" in note for note in project.notes)
+
+
+def test_two_effects_with_one_name_are_told_apart(tmp_path):
+    """The deck's own FILTER has a plugin, the moving one of BEAT FX has not."""
+    project = with_beat_fx(tmp_path, "FILTER").export(effects="daw")
+    assert "deck 1, 0:10 to 0:15 as recorded (FILTER): the DAW has no effect that comes close to FILTER" in project.notes
+
+
 def test_an_effect_on_a_master_without_its_volume_goes_through_it(tmp_path):
     log = with_effects(tmp_path)
     for row in log.rows:

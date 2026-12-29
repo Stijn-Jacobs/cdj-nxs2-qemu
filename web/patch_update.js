@@ -224,7 +224,7 @@ export async function inspect(player, data, { key = null } = {}) {
     }
     Object.assign(state, (await patchImage(player, target, image, usable)).report);
   }
-  const rows = player.mods.map((row) => {
+  const rows = player.mods.filter((row) => Object.keys(row.patches).length).map((row) => {
     const found = Object.values(row.patches).flat().map((name) => [name, ...state[name]]);
     const left = found.filter(([, how]) => how === 'skipped');
     const present = found.filter(([, how]) => how === 'present').length;

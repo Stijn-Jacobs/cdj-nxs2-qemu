@@ -149,7 +149,7 @@ def _start(tmp_path, monkeypatch, mid, feature):
     monkeypatch.setattr(start, "_midi_python", lambda *a: [sys.executable])
     taken = []
     monkeypatch.setattr(start.vm, "start",
-                        lambda m, env, dry, bridge=None, app=(), net=False, besides=(): taken.append(("vm", dict(env, net=net))) or 0)
+                        lambda m, env, dry, bridge=None, app=(), net=False: taken.append(("vm", dict(env, net=net))) or 0)
     monkeypatch.setattr(start, "_start_deck",
                         lambda lay, player, c, dry, app=False: taken.append(("deck", dict(os.environ, **c))) or 0)
     assert start.main(["--model", mid, "--dry-run"] + flags) == 0

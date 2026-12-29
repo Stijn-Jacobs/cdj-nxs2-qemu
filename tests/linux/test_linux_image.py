@@ -362,26 +362,54 @@ def test_the_xdjaz_tap_levels_read_its_mixer_link():
         assert max(top, low) < int(links[unit]["crc"], 0) and shift in (0, 2, 4, 6)
 
 
-def test_a_mods_library_goes_before_the_stand_in_while_its_knob_is_on(standin_so, tmp_path):
-    assert not any("CDJ_SET" in name for name in cpio_entries(image.overlay(model.load("xdjrx3"), standin_so)))
-    library = os.path.join(os.path.dirname(standin_so), "mods", "set_recorder-xdjrx3.so")
-    os.makedirs(os.path.dirname(library))
-    with open(library, "wb") as f:
-        f.write(b"library")
-    got = cpio_entries(image.overlay(model.load("xdjrx3"), standin_so))
-    assert got["usr/lib/cdj/mods/CDJ_SET_RECORDER.so"][1] == b"library"
-    start = got["usr/lib/cdj/start-player.sh"][1].decode()
-    sh = shutil.which("sh")
-    if not sh:
-        pytest.skip("no sh")
-    loop = start[start.index("for arg in $(cat /proc/cmdline)"):start.index("set -- /root/pdj/rbp")]
-    (tmp_path / "CDJ_SET_RECORDER.so").write_text("")
-    loop = loop.replace("/usr/lib/cdj/mods", ".").replace("LD_PRELOAD", "LIBRARIES")
-    before, own = "./CDJ_SET_RECORDER.so standin.so", "standin.so"
-    # Tried on /bin/true first: a library that was cut short ends whatever it is loaded into.
-    for line, tried, want in (("CDJ_SET_RECORDER=1", "true", before), ("CDJ_SET_RECORDER=1", "false", own),
-                              ("CDJ_SET_RECORDER=0", "true", own), ("quiet CDJ_OTHER=1", "true", own)):
-        script = loop.replace("$(cat /proc/cmdline)", line).replace("/bin/true", tried)
-        ran = subprocess.run([sh, "-c", "LIBRARIES=standin.so\n%s\necho $LIBRARIES" % script], cwd=tmp_path,
-                             capture_output=True, text=True)
-        assert ran.stdout.strip() == want
+def test_a_mod_with_two_knobs_switches_its_library_on_by_the_first(tmp_path, monkeypatch):
+    folder = tmp_path / "made_up" / "xdjrx3"
+    folder.mkdir(parents=True)
+    (tmp_path / "made_up" / "mod.conf").write_text("MOD_ENV=CDJ_FIRST+CDJ_SECOND\n")
+    (folder / "preload.so").write_bytes(b"the library")
+    (tmp_path / "initramfs.cpio").write_bytes(b"")
+    monkeypatch.setattr(image, "MODS", str(tmp_path))
+    monkeypatch.setattr(image.cpio, "member", lambda initramfs, name: None)
+    m = model.load("xdjrx3")
+    assert not image.with_libraries(m, set(), str(tmp_path / "initramfs.cpio"))
+    # The mod's own switch, as setup and start set it: both knobs.
+    got = image.with_libraries(m, {"CDJ_FIRST", "CDJ_SECOND"}, str(tmp_path / "initramfs.cpio"))
+    assert [name for name, _data in got] == ["/root/pdj/rbp.start", "/root/pdj/rbp.CDJ_FIRST.so"]
+
+
+def test_a_mods_library_goes_in_as_in_an_update_while_its_knob_is_on(standin_so, tmp_path):
+    m, program = model.load("xdjrx3"), "/root/pdj/rbp"
+    library, guard = program + ".CDJ_SET_RECORDER.so", program + ".start"
+    (_mod, _knob, shipped), = image.shipped_libraries(m.id)
+
+    def guest(on, *there):
+        with open(tmp_path / "initramfs.cpio", "wb") as f:
+            w = cpio.Writer(f)
+            for path in there:
+                w.file(path, b"the update's", 0o755)
+            w.close()
+        with open(image.guest_initrd(m, str(tmp_path), standin_so, on=on), "rb") as f:
+            f.seek(os.path.getsize(tmp_path / "initramfs.cpio"))
+            return {"/" + name: entry for name, entry in cpio_entries(f.read()).items()}
+
+    assert not {library, guard} & set(guest(()))
+    got = guest({"CDJ_SET_RECORDER"})
+    with open(shipped, "rb") as f:
+        assert got[library] == (stat.S_IFREG | 0o755, f.read())
+    with open(os.path.join(image.family_dir(m.linux_family), "program.start"), "rb") as f:
+        assert got[guard] == (stat.S_IFREG | 0o755, f.read())
+    # The library that came with the update is the one that runs.
+    assert not {library, guard} & set(guest({"CDJ_SET_RECORDER"}, library, guard))
+
+
+@pytest.mark.skipif(not shutil.which("sh"), reason="no sh")
+@pytest.mark.parametrize("guarded", [False, True])
+def test_the_guard_of_the_libraries_is_started_when_there_is_one(standin_so, tmp_path, guarded):
+    start = cpio_entries(image.overlay(model.load("xdjrx3"), standin_so))["usr/lib/cdj/start-player.sh"][1].decode()
+    lines = start[start.index("set -- /root/pdj/rbp"):start.index('"$@"\ncode=$?')] + 'echo "$@"'
+    (tmp_path / "rbp").write_text("")
+    if guarded:
+        (tmp_path / "rbp.start").write_text("")
+    script = lines.replace("/root/pdj/rbp", "./rbp").replace("$(cat /proc/cmdline)", "quiet").replace("export HOME", "#")
+    ran = subprocess.run(["sh", "-c", script], cwd=tmp_path, capture_output=True, text=True, timeout=20)
+    assert ran.stdout.strip() == ("./rbp.start -r" if guarded else "./rbp -r"), ran.stderr

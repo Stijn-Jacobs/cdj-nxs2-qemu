@@ -12,7 +12,7 @@ it is unzipped, with nothing to install, and its archive.
       app/                   launcher/, app/, midi/, mods/, modtools/,
                              players/, mixers/, scripts/ and the DSP code generator with the core headers
                              it compiles against
-      runtime/python/        python-build-standalone, with what requirements.txt
+      runtime/python/        python-build-standalone, with what requirements.lock
                              lists
       runtime/qemu/          the five QEMUs from this machine's build trees
                              (the SH emulators, the Linux players'
@@ -128,7 +128,8 @@ def add_python(runtime, pbs, cache):
     unpack(fetch(PBS_URL % (PBS_TAG, name), cache, sha), runtime)
     exe = os.path.join(runtime, "python", "python.exe" if host.is_windows() else os.path.join("bin", "python3"))
     subprocess.run([exe, "-m", "pip", "install", "--disable-pip-version-check", "--no-warn-script-location",
-                    "--no-compile", "-r", os.path.join(EMU, "requirements.txt")], check=True)
+                    "--no-compile", "--require-hashes", "--only-binary", ":all:",
+                    "-r", os.path.join(EMU, "requirements.lock")], check=True)
     lib = os.path.dirname(subprocess.run([exe, "-c", "import os; print(os.__file__)"], capture_output=True,
                                          text=True, check=True).stdout.strip())
     # Only for installing, which the program never does.

@@ -1,0 +1,38 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Starts the player's program with the libraries of the mods in its update.
+# This file is <program>.start and a library <program>.<knob>.so, beside the
+# program; the player's own start script names this file instead of the program.
+#
+# The program has to start whatever is wrong with a library. A missing one the
+# loader skips, but one that was cut short kills every program it is put in front
+# of, so /bin/true goes first. The tries are for what that does not show: a start
+# is counted before a library is touched, and the count goes away when the program
+# has run for a minute. After TRIES starts that did not get there the libraries
+# stay out, until an update brings others. That is one small file, written once and
+# removed once in a start, where the player keeps its settings; without a disk
+# there, or when it cannot be written, no library is used.
+TRIES=3
+program=${0%.start} settings=/root/settings
+count=$settings/.libraries tries=0 libraries='' was=''
+for library in "$program".*.so; do
+    [ -f "$library" ] && libraries="$libraries${libraries:+ }$library"
+done
+# shellcheck disable=SC2086  # $libraries is a list
+if [ -n "$libraries" ] && grep -q " $settings " /proc/mounts && these=$(cat $libraries | /usr/bin/md5sum); then
+    these=${these%% *}
+    [ -f "$count" ] && read -r was tried <"$count"
+    [ "$was" = "$these" ] && tries=$tried
+    if ! [ "$tries" -lt $TRIES ]; then
+        echo "${0##*/}: $TRIES starts with the mods' libraries did not last a minute; starting without"
+    elif echo "$these $((tries + 1))" 2>/dev/null >"$count" && sync; then
+        if LD_PRELOAD="$libraries${LD_PRELOAD:+ $LD_PRELOAD}" /bin/true; then
+            export LD_PRELOAD="$libraries${LD_PRELOAD:+ $LD_PRELOAD}"
+            # Twice in the background, so that it is no child of the program.
+            ( ( unset LD_PRELOAD; sleep 60; kill -0 $$ && rm -f "$count" ) >/dev/null 2>&1 & )
+        else
+            echo "${0##*/}: a mod's library does not load; starting without"
+        fi
+    fi
+fi
+exec "$program" "$@"

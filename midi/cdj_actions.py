@@ -597,6 +597,7 @@ LAMPS = {
     "source_pc": (0x03, 0x80),      # dev_rekordbox
     "source_disc": (0x04, 0x80),    # dev_disc
     "tempo_reset": (0x02, 0x10),
+    "eject": (0x02, 0x20),          # lit with a disc in, blinks while one loads
     "browse": (0x05, 0x80),
     "tag_list": (0x05, 0x20),
     "usb_indicator": (0x16, 0xFCFCFC),  # any of the three above the grey
