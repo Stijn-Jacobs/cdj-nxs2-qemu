@@ -4,8 +4,10 @@
 
 The program is a file in one tar.gz of the update's ISO 9660 image. The tar is
 not made again: the instructions are changed where they are in it, so names,
-order, owners, modes and times stay, and it is compressed back into the place
-the tar.gz had. Outside that place only the file's size in the image's
+order, owners, modes and times stay. A mod with a library of its own adds that
+behind the program, with a start script that guards it, and the player's own
+start script then names that one. The tar is compressed back into the place the
+tar.gz had. Outside that place only the file's size in the image's
 directories changes, and the CRC-32 at the end of the update. The boot loader,
 the kernel with the update mode in it, the root file system, the partition
 table and the firmware of the other chips keep every byte.
@@ -18,6 +20,9 @@ What it needs of a player is in its profile (models/<id>.conf):
   MODEL_UPDATE_ROOM    how much of the tar.gz the player reads back from its
                        flash when it starts; an update is only written for a
                        player that has this
+  MODEL_UPDATE_START   the player's start script in the tar.gz, which has the
+                       path of the program in it once; without it no library
+                       goes into an update
   MODEL_UPDATE_SHA256  what digest() gives for the maker's update
   MODEL_UPDATE_FIXES   the fixes the emulator always applies that can go into
                        an update too, one "<name> <row> <what it does>" a line,
@@ -25,7 +30,11 @@ What it needs of a player is in its profile (models/<id>.conf):
 
 and of a mod the rows of mods/<mod>/<player>/standins.tbl. A row of either
 table names its site by the code there (linux/sites.py), and the emulator
-patches the running player from the same row.
+patches the running player from the same row. A mod's library is
+mods/<mod>/<player>/preload.so, built from the preload.c beside it by
+linux/standin/build.sh, and its guard linux/families/<family>/program.start.
+A mod that sets MOD_WITHHELD does not go into an update; WITHHELD_TOO is for
+trying one.
 """
 import collections
 import hashlib
@@ -53,17 +62,24 @@ from linux.unpack import KeyMismatch, iso9660, open_image
 PROFILE = sigfind.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0, ram_base=None, ram_end=None, byteorder='<')
 
 # what, target, fw_versions as in sigpatch.Mod; rows: {name: args} of the
-# stand-in table's rows that make it up.
-RowPatch = collections.namedtuple('RowPatch', 'what target fw_versions rows')
+# stand-in table's rows that make it up; library: (its name in the tar, its bytes).
+RowPatch = collections.namedtuple('RowPatch', 'what target fw_versions rows library', defaults=(None,))
 
 # An update taken apart: the decrypted image, the name of the tar.gz in it, the
-# tar.gz's own header, the tar inside, and where the program is in the tar.
-Opened = collections.namedtuple('Opened', 'image archive packed gz_header tar start end')
+# tar.gz's own header, and the tar inside.
+Opened = collections.namedtuple('Opened', 'image archive packed gz_header tar')
+
+# Where a file is in a tar: its header, its content, and the next header.
+Member = collections.namedtuple('Member', 'header start end next')
+
+WITHHELD_TOO = 'CDJ_PATCH_WITHHELD'
+BLOCK = tarfile.BLOCKSIZE
 
 
 def mods_for(model):
     """{name: RowPatch} of what can go into this player's update: its fixes,
-    and the mods whose rows are all changes of the program itself."""
+    the mods whose rows are all changes of the program itself, and those with
+    a library."""
     m = cdj_model.load(model)
     if not m.update_room:
         return {}
@@ -71,13 +87,30 @@ def mods_for(model):
     family = {words[0]: words for words in map(str.split, table.splitlines())}
     groups = {name: (what, [family[row]]) for name, (row, what) in m.update_fixes.items()}
     for mod, rows in guest.mod_rows(model).items():
-        if all(words[2] == 'patch' for words in rows):
+        if not withheld(mod) and all(words[2] == 'patch' for words in rows):
             for words in rows:
                 knob = dict(w.split('=', 1) for w in words[3:]).get('knob', mod)
                 groups.setdefault(routines.name_of(knob), (mod, []))[1].append(words)
-    return {name: RowPatch(what, 'player', (m.fw_version,),
-                           {words[0]: dict(w.split('=', 1) for w in words[3:]) for words in rows})
-            for name, (what, rows) in groups.items()}
+    found = {name: RowPatch(what, 'player', (m.fw_version,),
+                            {words[0]: dict(w.split('=', 1) for w in words[3:]) for words in rows})
+             for name, (what, rows) in groups.items()}
+    if m.update_start:
+        for mod, knob, path in guest.shipped_libraries(model):
+            if not withheld(mod):
+                found[routines.name_of(knob)] = RowPatch(mod, 'player', (m.fw_version,), {},
+                                                         (guest.library_name(program_file(m)[1], knob), read(path)))
+    return found
+
+
+def read(path):
+    with open(path, 'rb') as f:
+        return f.read()
+
+
+def withheld(mod):
+    """Why the mod does not go into an update, or None."""
+    return None if os.environ.get(WITHHELD_TOO) == '1' else cdj_model.parse(
+        read(os.path.join(guest.MODS, mod, 'mod.conf')).decode()).get('MOD_WITHHELD')
 
 
 def program_file(m):
@@ -89,31 +122,113 @@ def program_file(m):
     return archive, posixpath.relpath(program, where)
 
 
+def start_file(m):
+    """(the name in the tar, the content) of the script that guards the mods'
+    libraries, and the path of the program it stands before."""
+    return *guest.guard(m, program_file(m)[1]), m.player.split()[0].encode()
+
+
+def members(tar):
+    """{name: Member} of the files in a tar."""
+    with tarfile.open(fileobj=io.BytesIO(tar)) as t:
+        return {posixpath.normpath(e.name): Member(e.offset_data - BLOCK, e.offset_data, e.offset_data + e.size,
+                                                   e.offset_data + -(-e.size // BLOCK) * BLOCK)
+                for e in t if e.isfile()}
+
+
+def tar_entry(header, content, name=None):
+    """A file of a tar with the owner, the mode and the time of `header`."""
+    def filled(size, name=None):
+        head = bytearray(header)
+        if name:
+            head[:100] = name.encode().ljust(100, b'\0')
+        head[124:136] = b'%011o\0' % size
+        head[148:156] = b' ' * 8
+        head[148:156] = b'%06o\0 ' % sum(head)
+        return bytes(head)
+    if filled(int(header[124:135], 8)) != header or name and len(name) > 99:
+        raise ValueError('the archive with the player in it is not the kind of tar expected')
+    return filled(len(content), name) + content + bytes(-len(content) % BLOCK)
+
+
+def replaced(tar, at, content):
+    return tar[:at.header] + tar_entry(tar[at.header:at.start], content) + tar[at.next:]
+
+
+def with_libraries(tar, libraries, m):
+    """`tar` with [(name, bytes)] behind the program, and the script that
+    guards them started in its place."""
+    if not libraries:
+        return tar
+    (start, script, program), files = start_file(m), members(tar)
+    at = files[program_file(m)[1]]
+    head, line = tar[at.header:at.start], tar[files[m.update_start].start:files[m.update_start].end]
+    if line.count(program) != 1:
+        raise ValueError('%s does not start %s the way expected' % (m.update_start, program.decode()))
+    # A path like pdj/x or ./pdj/x, as the program has it.
+    folder = head[:100].rstrip(b'\0').decode()[:-len(program_file(m)[1])]
+    added = b''.join(tar_entry(head, content, folder + name) for name, content in [(start, script), *sorted(libraries)])
+    tar = tar[:at.next] + added + tar[at.next:]
+    return replaced(tar, members(tar)[m.update_start], line.replace(program, program + b'.start'))
+
+
+def without_libraries(tar, model):
+    """(`tar` without the libraries of ours that are in it, those libraries).
+    What is not byte for byte ours stays."""
+    m = cdj_model.load(model)
+    ours = [mod.library for mod in mods_for(model).values() if mod.library]
+    files = members(tar) if ours else {}
+    found = [(name, content) for name, content in ours
+             if name in files and tar[files[name].start:files[name].end] == content]
+    if not found:
+        return tar, []
+    start, script, program = start_file(m)
+    if start not in files or tar[files[start].start:files[start].end] != script:
+        return tar, []
+    for at in sorted((files[name] for name, _ in [(start, script), *found]), reverse=True):
+        tar = tar[:at.header] + tar[at.next:]
+    at = members(tar)[m.update_start]
+    return replaced(tar, at, tar[at.start:at.end].replace(program + b'.start', program)), found
+
+
 def patch(data, names, model, report=None, spans=None):
-    """The program `data` with the patches `names` in it, reported the way
-    sigpatch.patch() does. One whose code is not found is left out whole."""
+    """The tar `data` with the patches `names` in it, reported the way
+    sigpatch.patch() does. One whose code is not found is left out whole. The
+    spans are places in the tar without libraries."""
     report, spans = {} if report is None else report, {} if spans is None else spans
+    if not names:
+        return data
+    m, mods = cdj_model.load(model), mods_for(model)
+    tar, libraries = without_libraries(data, model)
+    start, end = members(tar)[program_file(m)[1]][1:3]
+    program = tar[start:end]
     for name in names:
-        mod = mods_for(model)[name]
+        mod = mods[name]
         try:
-            found = [sites.edits(data, args) for args in mod.rows.values()]
+            found = [sites.edits(program, args) for args in mod.rows.values()]
         except sigfind.NotApplied as e:
             sigpatch.leave_out(report, 'patch_linux', name, mod.what, str(e))
             continue
-        out = bytearray(data)
+        out = bytearray(program)
         for _, edits in found:
             for off, old, new in edits:
                 out[off:off + len(new)] = new
-                spans.setdefault(name, []).extend((off + at, size, 'site') for at, size in sigpatch.edit_runs(old, new))
-        report[name] = ('present' if out == data else 'applied', '')
-        print('patch_linux: %s %s' % (name, 'already applied' if out == data else 'applied'))
-        data = bytes(out)
-    return data
+                spans.setdefault(name, []).extend((start + off + at, size, 'site')
+                                                  for at, size in sigpatch.edit_runs(old, new))
+        present = out == program and (not mod.library or mod.library in libraries)
+        if mod.library and not present:
+            libraries.append(mod.library)
+        report[name] = ('present' if present else 'applied', '')
+        print('patch_linux: %s %s' % (mod.what if mod.library else name, 'already applied' if present else 'applied'))
+        program = bytes(out)
+    return with_libraries(tar[:start] + program + tar[end:], libraries, m)
 
 
-def without_mods(data, model):
-    """The program `data` with every patch of ours that is in it taken out."""
-    out = bytearray(data)
+def without_mods(tar, model):
+    """`tar` with every patch and library of ours that is in it taken out."""
+    tar, _ = without_libraries(tar, model)
+    start, end = members(tar)[program_file(cdj_model.load(model))[1]][1:3]
+    out = bytearray(tar[start:end])
     for mod in mods_for(model).values():
         for args in mod.rows.values():
             try:
@@ -122,7 +237,7 @@ def without_mods(data, model):
                 continue
             for off, old, _ in edits if present else ():
                 out[off:off + len(old)] = old
-    return bytes(out)
+    return tar[:start] + bytes(out) + tar[end:]
 
 
 def gunzip(data):
@@ -181,32 +296,26 @@ class LinuxUpdate:
             image = open_image(m.container, io.BytesIO(section), self.keyfile).read()
         except KeyMismatch as e:
             raise ValueError(str(e))
-        archive, program = program_file(m)
+        archive, _ = program_file(m)
         packed = iso9660.member(io.BytesIO(image), archive).read()
         header, tar = gunzip(packed)
-        with tarfile.open(fileobj=io.BytesIO(tar)) as t:
-            entry, = [e for e in t if e.isfile() and posixpath.normpath(e.name) == program]
-        opened = Opened(image, archive, packed, header, tar, entry.offset_data, entry.offset_data + entry.size)
+        opened = Opened(image, archive, packed, header, tar)
         if self.digest(opened) != m.update_sha256:
             raise ValueError('it is not the maker\'s update, nor one made here from it: somebody else changed it')
         return opened
 
     def digest(self, u):
         """The SHA-256 of an update without what a mod changes in one: the
-        image without the archive, then the tar with our mods taken out of
-        the program. The maker's file and every file made here from it give
-        the same, and no other does."""
-        program = without_mods(u.tar[u.start:u.end], self.m.id)
-        return hashlib.sha256(iso9660.without(u.image, u.archive) + u.tar[:u.start] + program
-                              + u.tar[u.end:]).hexdigest()
+        image without the archive, then the tar with our mods taken out. The
+        maker's file and every file made here from it give the same, and no
+        other does."""
+        return hashlib.sha256(iso9660.without(u.image, u.archive) + without_mods(u.tar, self.m.id)).hexdigest()
 
     def decode(self, section):
-        u = self.open(section)
-        return u.tar[u.start:u.end]
+        return self.open(section).tar
 
-    def encode(self, section, program):
+    def encode(self, section, tar):
         u = self.open(section)
-        tar = u.tar[:u.start] + program + u.tar[u.end:]
         limit = self.m.update_room
         packed = (gzip_into(u.gz_header, tar, min(iso9660.room(len(u.packed)), limit))
                   or gzip_into(u.gz_header, tar, limit))
@@ -215,8 +324,8 @@ class LinuxUpdate:
         return self.format.write_back(section, iso9660.replace(u.image, u.archive, packed, self.to_end), self.keyfile)
 
     def check_section(self, i, stock_sec, out_sec, window_end, rep):
-        """modtools/validate.py's checks of an output update: (output program,
-        stock program), or None when it does not open."""
+        """modtools/validate.py's checks of an output update: (output tar, stock
+        tar), both without the libraries, or None when it does not open."""
         name = 'section %d (%s)' % (i + 1, self.m.title)
         try:
             out = self.open(out_sec)
@@ -238,4 +347,9 @@ class LinuxUpdate:
             if len(out_sec) != len(stock_sec):
                 rep.ok('%s: the file is %d bytes larger than the maker\'s: %s did not fit where it was and is at the end'
                        % (name, len(out_sec) - len(stock_sec), out.archive))
-        return out.tar[out.start:out.end], stock.tar[stock.start:stock.end] if stock else None
+        tar, added = without_libraries(out.tar, self.m.id)
+        if added:
+            rep.ok('%s: %s is started by %s, which guards %s; all are the files of this project, and %s changed in nothing else'
+                   % (name, program_file(self.m)[1], start_file(self.m)[0], ', '.join(lib for lib, _ in added),
+                      self.m.update_start))
+        return tar, without_libraries(stock.tar, self.m.id)[0] if stock else None

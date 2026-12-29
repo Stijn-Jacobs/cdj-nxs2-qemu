@@ -118,6 +118,19 @@ STATUS_SEND = dict(
     end=9,
 )
 
+# The DJcont output task's loop (the task at 0x082D86AC), after the call that
+# recomputes the play position word 0x09947488 from the DSP's frame: the call
+# of its DSP-output step with its delay slot and the fpscr reads around it.
+# The loop branches back to its wait right after the span, and nothing
+# branches into it. r13 holds the DJcont record, r14 the fpscr mask; r6, the
+# mask the loop applies on the way back, comes from the block.
+DJCONT_PASS = dict(
+    sig=[0xB015, 0x64D3, 0x056A, 0x64D3, 0x25E9, 0xD38F, 0x430B, 0x456A,
+         0x066A, 0x26E9, 0xAFD2, 0x466A],
+    start=2,
+    end=10,
+)
+
 # The colour-preview publisher's copy of the 600 six-byte overview records
 # into the link slot: the copy's call with its delay slot, then the fpscr read
 # and the load after it, which make the span long enough for the jump to the
@@ -179,6 +192,11 @@ TAG_FETCH = (0x082545F8, Anchor(sig=[0x372C, 0x2F76, 0x7004, 0xD145, 0xD746, 0x6
 DEVICE = (0x0AB84CFA, Anchor(sig=[0x4D0B, 0x446A, 0x056A, 0xD453, 0x25B9, 0x456A], index=3, literal=True))       # the device record
 TICK = (0x0B0C5258, Anchor(sig=[0x2FD6, 0x4F22, 0x7FFC, 0xD18A, 0xEDCE, 0x4D18], index=3, literal=True))         # 1 ms tick word
 PLAYER_RECORDS = (0x0A371D3C, Anchor(sig=[0xE749, 0x016A, 0x4708, 0xD977, 0x07E7, 0x041A], index=3, literal=True))
+TRACK_LENGTH = (0x0B5125E8, Anchor(sig=[0x0009, 0xE200, 0x2522, 0xD55F, 0x6052, 0x88FF], index=3, literal=True))
+# data the firmware reaches only through a base a little before it
+PLAY_POSITION = (0x09947488, Anchor(sig=[0x420B, 0x0009, 0x2008, 0xD577, 0x8B02, 0x4F26], index=3, literal=True, delta=0x10))
+TITLE = (0x0994DE40, Anchor(sig=[0xE10A, 0xE709, 0x0DB6, 0xDB5C, 0x24E2, 0x1411], index=3, literal=True, delta=0x20C))
+ARTIST = (0x0994E040, Anchor(sig=[0xE10A, 0xE709, 0x0DB6, 0xDB5C, 0x24E2, 0x1411], index=3, literal=True, delta=0x40C))
 
 # The pad words of the deck's own panel in the Player key bank, one per slot
 # from slot 0 (source 0 of 0x0B056C90, at +0x24C), as the pad test 0x08442CDA

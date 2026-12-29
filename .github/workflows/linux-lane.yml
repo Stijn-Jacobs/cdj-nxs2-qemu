@@ -77,5 +77,12 @@ jobs:
           # The arm guest builds with the same scripts; once, on the cheapest
           # runner, is enough to keep it building.
           if [ "$RUNNER_OS" = Linux ]; then GUEST_ARCH=arm bash build.sh linux; fi
+      - name: The libraries that go into an update are built from their source
+        if: runner.os == 'Linux'
+        run: |
+          for shipped in mods/*/*/preload.so; do
+            player="$(basename "$(dirname "$shipped")")" mod="$(basename "$(dirname "$(dirname "$shipped")")")"
+            cmp "$shipped" "$(ls extract/linux/*/mods/"$mod-$player.so")"
+          done
       - name: What was built
         run: ls -l extract/linux/*/

@@ -31,16 +31,13 @@ class Wet:
         self.on, self.off = [], -rate       # what works now, and the frame when the last one stopped
 
     def works(self, frame, names):
-        """`names` are the effects that work on the deck from `frame` on. Gives what is
-        wanted of it (keep, in linux/standin/kinds/record.c)."""
+        """`names` are the effects that work on the deck from `frame` on."""
         if self.on and not names:
             self.off = frame
         self.on = names
         self.names += [name for name in names if name not in self.names]
-        return 1 if names else 2 if self.begin is not None or frame - self.off < LAG_S * self.rate else 0
 
     def block(self, frame, data):
-        """True when it was the last of a piece."""
         left, frames = struct.unpack_from("<f", data)[0], (len(data) - 4) // 8
         if self.begin is not None and frame > self.next:
             self.close()            # the player had no room for some of it
@@ -49,7 +46,7 @@ class Wet:
             self.before.append((frame, data[4:]))
             while self.before[0][0] < frame - LAG_S * self.rate:
                 self.before.popleft()
-            return False
+            return
         if self.begin is None:
             self._open(frame)
         self._add(frame, data[4:])
@@ -58,8 +55,6 @@ class Wet:
             self.heard = self.next
         elif frame - self.heard > TAIL_S * self.rate:
             self.close()
-            return True
-        return False
 
     def _open(self, frame):
         # What came just before, as far as it is without a gap.

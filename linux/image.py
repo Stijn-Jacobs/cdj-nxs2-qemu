@@ -23,8 +23,6 @@ FAMILIES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "families")
 MODS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mods")
 STANDIN_SO = "/usr/lib/cdj/standin.so"
 STANDIN_TABLE = "/etc/cdj-standin.tbl"
-# The mods' own libraries, <knob>.so.
-MOD_LIBRARIES = "/usr/lib/cdj/mods"
 # The player's keyboard, as linux/standin/kinds/framelink.c plays it.
 KEY_TABLE = "/etc/cdj-keys.tbl"
 # The boot logo setup took out of the vendor kernel, and the frame of the
@@ -88,18 +86,39 @@ def mod_rows(model_id):
     return {os.path.basename(os.path.dirname(os.path.dirname(path))): list(_words(path)) for path in paths}
 
 
-def mod_libraries(model_id, built):
-    """[(knob, library)] of the mods with a library of their own for this player
-    (mods/<mod>/<player>/preload.c), which the start script puts in front of the
-    player's program while the knob is on; `built` is where the stand-in is."""
+def shipped_libraries(model_id):
+    """[(mod, knob, path)] of the mods' libraries for this player, ready made
+    (mods/<mod>/<player>/preload.so)."""
     found = []
-    for path in sorted(glob.glob(os.path.join(MODS, "*", model_id, "preload.c"))):
-        library = os.path.join(built, "mods", "%s-%s.so" % (os.path.basename(os.path.dirname(os.path.dirname(path))), model_id))
-        if not os.path.isfile(library):
-            continue        # a stand-in from before the mod
-        conf = os.path.join(os.path.dirname(os.path.dirname(path)), "mod.conf")
-        found += [(words[0][len("MOD_ENV="):], library) for words in _words(conf) if words[0].startswith("MOD_ENV=")]
+    for path in sorted(glob.glob(os.path.join(MODS, "*", model_id, "preload.so"))):
+        folder = os.path.dirname(os.path.dirname(path))
+        found += [(os.path.basename(folder), words[0][len("MOD_ENV="):].split("+")[0], path)
+                  for words in _words(os.path.join(folder, "mod.conf")) if words[0].startswith("MOD_ENV=")]
     return found
+
+
+def library_name(program, knob):
+    """Where a mod's library is, beside the player's program."""
+    return "%s.%s.so" % (program, knob)
+
+
+def guard(m, program):
+    """(name, content) of the script that starts the program with the mods'
+    libraries: an update with one has it, and so has a guest with one on."""
+    with open(os.path.join(family_dir(m.linux_family), "program.start"), "rb") as f:
+        return program + ".start", f.read()
+
+
+def with_libraries(m, on, initramfs):
+    """[(path, content)] of what an update with the libraries of the mods in
+    `on`, a set of knobs, has beside the player's program and this one has not."""
+    program, found = m.player.split()[0], []
+    for _mod, knob, path in shipped_libraries(m.id):
+        name = library_name(program, knob)
+        if knob in on and cpio.member(initramfs, name) is None:
+            with open(path, "rb") as f:
+                found.append((name, f.read()))
+    return found and [guard(m, program)] + found
 
 
 def boot_logo_frame(ppm, screen):
@@ -174,11 +193,11 @@ def title_frame(title, screen):
     return bytes(frame)
 
 
-def overlay(m, standin_so, logo=None, player=None, cabinet=None):
+def overlay(m, standin_so, logo=None, player=None, cabinet=None, beside=()):
     """overlay.cpio for the profile m, with the stand-in built at standin_so,
     the boot logo at logo, a PPM, when there is one, else its loading screen,
-    the patch rows placed in player, the player's ELF file, and the folder
-    cabinet, when there is one."""
+    the patch rows placed in player, the player's ELF file, the folder
+    cabinet, when there is one, and the programs [(path, content)] of beside."""
     family = family_dir(m.linux_family)
     storage_fs, storage_mount = m.storage
     subs = {"@PLAYER@": m.player, "@PLAYER_UNIT@": m.player_unit, "@USB_SLOTS@": " ".join(sum(m.usb, ())),
@@ -218,12 +237,8 @@ def overlay(m, standin_so, logo=None, player=None, cabinet=None):
     w.file(BOOT_LOGO, boot_logo_frame(logo, m.screen) if logo else title_frame(m.title, m.screen), 0o644)
     with open(standin_so, "rb") as f:
         w.file(STANDIN_SO, f.read(), 0o755)
-    libraries = mod_libraries(m.id, os.path.dirname(standin_so))
-    if libraries:
-        w.dir(MOD_LIBRARIES, 0o755)
-    for knob, path in libraries:
-        with open(path, "rb") as f:
-            w.file(posixpath.join(MOD_LIBRARIES, knob + ".so"), f.read(), 0o755)
+    for path, content in beside:
+        w.file(path, content, 0o755)
     if cabinet:
         for top, _, names in sorted(os.walk(cabinet)):
             rel = os.path.relpath(top, cabinet)
@@ -236,8 +251,9 @@ def overlay(m, standin_so, logo=None, player=None, cabinet=None):
     return out.getvalue()
 
 
-def guest_initrd(m, folder, standin_so, cabinet=None):
-    """<folder>/guest-initrd.cpio: <folder>/initramfs.cpio and the overlay.
+def guest_initrd(m, folder, standin_so, cabinet=None, on=()):
+    """<folder>/guest-initrd.cpio: <folder>/initramfs.cpio and the overlay,
+    with the libraries of the mods whose knobs are in `on`.
     Rewritten only when the overlay differs from the one it was built with,
     or the initramfs is newer."""
     initramfs = os.path.join(folder, "initramfs.cpio")
@@ -245,7 +261,8 @@ def guest_initrd(m, folder, standin_so, cabinet=None):
     initrd = os.path.join(folder, "guest-initrd.cpio")
     logo = os.path.join(folder, BOOT_LOGO_PPM)
     player = cpio.member(initramfs, m.player.split()[0])  # the profile names it with its arguments
-    data = overlay(m, standin_so, logo if os.path.isfile(logo) else None, player, cabinet)
+    data = overlay(m, standin_so, logo if os.path.isfile(logo) else None, player, cabinet,
+                   with_libraries(m, on, initramfs))
     try:
         with open(overlay_path, "rb") as f:
             same = f.read() == data

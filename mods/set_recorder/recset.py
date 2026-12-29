@@ -1,74 +1,129 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Makes a set folder of what a recorder in a player left on its stick.
+"""Makes a set of what the recorder in a player left on its stick: a set folder,
+and the project of it for a DAW.
 
-  usage: recset.py <file>.SET ... [<set folder>] [--stick <name>=<stick or its image>]
+  usage: recset.py <stick or log> ... [<set folder>] [--log <name>] [--stick <name>=<stick>] [--effects recorded|daw|none]
+
+A stick is its drive or folder, or its image. The last log on it is taken, or the
+one --log names; a log may be given as a file instead (<file>.SET). Several are
+those of several linked players, one each, of the same set.
 
 The set folder gets set.jsonl (SETLOG.md), the tracks off the sticks and, from a
 player that records its sound, master.wav; the programs in daw/ make a project
-of it. It is the log's name in the current folder when none is named. Several
-logs are those of several linked players, one each, of the same set. A track is
+of it. It is the log's name in the current folder when none is named. A track is
 looked for on the stick the log is on; --stick names another of the player's.
+--effects none leaves the effects out of the project.
 
-Each player's own reader is <player>/setfile.py. It has
+What reads a player's logs is named in its record.json, "log": a module of recorder/.
+It has
 
   MAGIC                         how its files begin
-  sticks(path)                  {name: (what the player calls it in a path, the
+  player_of(data)               the name of the player that wrote one, "" when it
+                                does not say
+  sticks(player, spec, path)    {name: (what the player calls it in a path, the
                                 stick the file is on, or None)}
-  read(paths, folder, tracks)   the lines of set.jsonl, the "set" line first;
+  beside(spec, data)            the names of the files that belong to a log
+  read(player, spec, paths, folder, tracks)
+                                the lines of set.jsonl, the "set" line first;
                                 tracks[i](path, seconds) and tracks[i].by_id(
                                 number, seconds) give a load line's value for a
                                 track of paths[i]
+
+with `player` the player's model and `spec` its record.json.
 """
 import argparse
-import glob
-import importlib.util
+import importlib
 import os
+import shutil
 import sys
+import tempfile
 import wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(HERE))]
-from recorder import setfolder  # noqa: E402
+from launcher import model, stick_tracks  # noqa: E402
+from recorder import players, setfolder  # noqa: E402
 
 
-def readers():
-    """The setfile module of every player that has one."""
-    for path in sorted(glob.glob(os.path.join(HERE, "*", "setfile.py"))):
-        spec = importlib.util.spec_from_file_location("setfile_" + os.path.basename(os.path.dirname(path)), path)
-        reader = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(reader)
-        yield reader
-
-
-def reader_of(paths):
-    known = list(readers())
+def kinds():
+    """[(player, its record.json, what reads its logs)] of the players that write one."""
     found = []
+    for mid in players.ids():
+        spec = players.load(mid)
+        if "log" in spec:
+            found.append((model.load(mid), spec, importlib.import_module("recorder." + spec["log"]["reader"])))
+    return found
+
+
+def kind_of(paths):
+    """The entry of kinds() these logs are of."""
+    known, found = kinds(), []
     for path in paths:
         with open(path, "rb") as f:
-            head = f.read(64)
-        found.append(next((r for r in known if head.startswith(r.MAGIC)), None))
-        if not found[-1]:
+            data = f.read()
+        fits = [kind for kind in known if data.startswith(kind[2].MAGIC)]
+        if not fits:
             raise ValueError("%s is not a set log" % path)
-    if any(r is not found[0] for r in found):
+        name = fits[0][2].player_of(data)
+        own = [kind for kind in fits if kind[0].title == name] if name else fits
+        if len(own) != 1:
+            raise ValueError("%s is of a player that is not known: %s" % (path, name or "it does not say which"))
+        found += own
+    if any(kind[0].id != found[0][0].id for kind in found):
         raise ValueError("these logs are of different players")
     return found[0]
 
 
-def convert(paths, folder, named=None):
-    """`named` is {a stick's name: the stick}."""
-    reader = reader_of(paths)
+def logs_on(files):
+    """{name: the folder it is in} of the logs on a stick."""
+    folders = sorted({spec["log"]["folder"] for _player, spec, _reader in kinds()})
+    return {name: folder for folder in folders for name in files.names(folder) if name.upper().endswith(".SET")}
+
+
+def is_stick(path):
+    return os.path.isfile(path) or os.path.isdir(path) and bool(logs_on(stick_tracks.Files(path)))
+
+
+def take(stick, name, to):
+    """Copies a log, the last one without a name, and what belongs to it off a
+    stick into the folder `to`, in its place there. Its path."""
+    files = stick_tracks.Files(stick)
+    logs = logs_on(files)
+    if not logs:
+        raise ValueError("%s has no set log" % stick)
+    if name and name not in logs:
+        raise ValueError("%s has no %s, but %s" % (stick, name, ", ".join(sorted(logs))))
+    name = name or max(logs)
+    if len(logs) > 1:
+        print("taking %s off %s, which has %s" % (name, stick, ", ".join(sorted(logs))))
+    where = os.path.join(to, logs[name].strip("/"))
+    os.makedirs(where)
+    path = os.path.join(where, name)
+    files.copy("%s/%s" % (logs[name], name), path)
+    _player, spec, reader = kind_of([path])
+    with open(path, "rb") as f:
+        more = reader.beside(spec, f.read())
+    for other in more:
+        files.copy("%s/%s" % (logs[name], other), os.path.join(where, other))
+    return path
+
+
+def convert(paths, folder, named=None, taken=None):
+    """`named` is {a stick's name: the stick}, `taken` {where a log was taken to: the stick}."""
+    player, spec, reader = kind_of(paths)
     tracks, copied = [], {}
     for path in paths:
-        sticks = reader.sticks(path)
+        sticks = reader.sticks(player, spec, path)
         unknown = set(named or {}) - set(sticks)
         if unknown:
             raise ValueError("this player's sticks are %s, not %s" % (", ".join(sticks), ", ".join(sorted(unknown))))
-        where = {name: (prefix, (named or {}).get(name, stick)) for name, (prefix, stick) in sticks.items()}
+        where = {name: (prefix, (named or {}).get(name, (taken or {}).get(stick, stick)))
+                 for name, (prefix, stick) in sticks.items()}
         tracks.append(setfolder.Tracks(folder, [s for s in where.values() if s[1]]))
         tracks[-1].copied = copied      # a track two of them played is copied once
     os.makedirs(folder, exist_ok=True)
-    lines = reader.read(paths, folder, tracks)
+    lines = reader.read(player, spec, paths, folder, tracks)
     with open(os.path.join(folder, setfolder.LOG), "w", encoding="utf-8", newline="\n") as f:
         write = setfolder.writer(f)
         for line in sorted(lines, key=lambda line: line["t"]):
@@ -78,21 +133,34 @@ def convert(paths, folder, named=None):
 def main():
     ap = argparse.ArgumentParser(usage=__doc__.split("usage: ")[1].splitlines()[0])
     ap.add_argument("set", nargs="+")
+    ap.add_argument("--log", default="")
     ap.add_argument("--stick", action="append", default=[], metavar="<name>=<stick>")
+    ap.add_argument("--effects", choices=("recorded", "daw", "none"), default="recorded")
     a = ap.parse_args()
-    folder = os.path.splitext(os.path.basename(a.set[0]))[0]
-    if len(a.set) > 1 and not a.set[-1].upper().endswith(".SET"):
-        folder = a.set.pop()
-    problem = setfolder.folder_problem(folder)
-    if not all("=" in stick for stick in a.stick):
-        problem = "--stick is given as <name>=<stick or its image>"
+    given, folder = a.set, ""
+    problem = "" if all("=" in stick for stick in a.stick) else "--stick is given as <name>=<stick or its image>"
+    temp = tempfile.mkdtemp(prefix="recset-")
+    try:
+        if len(given) > 1 and not is_stick(given[-1]):
+            *given, folder = given
+        paths, taken = [], {}
+        for n, path in enumerate(given):
+            if not path.upper().endswith(".SET"):
+                to = os.path.join(temp, str(n))
+                taken[to], path = path, take(path, a.log, to)
+            paths.append(path)
+        folder = folder or os.path.splitext(os.path.basename(paths[0]))[0]
+        problem = problem or setfolder.folder_problem(folder)
+        if not problem:
+            convert(paths, folder, dict(stick.split("=", 1) for stick in a.stick), taken)
+    except (OSError, ValueError, wave.Error) as e:
+        problem = str(e)
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
     if problem:
         sys.exit("recset: " + problem)
-    try:
-        convert(a.set, folder, dict(stick.split("=", 1) for stick in a.stick))
-    except (OSError, ValueError, wave.Error) as e:
-        sys.exit("recset: %s" % e)
     print("the set is in %s" % folder)
+    setfolder.export(folder, a.effects)
 
 
 if __name__ == "__main__":

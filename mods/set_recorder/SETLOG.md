@@ -33,6 +33,7 @@ tracks alone gets a project tempo of 120.
 | event | value |
 |---|---|
 | `keylock` | true or false; false without it |
+| `on_air` | true or false: whether a linked mixer lets the deck be heard; none in a set where it never did |
 | `rate` | the deck's speed, 1.0 is the track's own |
 | `loop` | `{"in", "out"}` in seconds, null when it ends |
 | `mark` | a TRACK MARK, on deck 0 |
@@ -52,7 +53,7 @@ settings.
 | `color` | the SOUND COLOR FX knob, -1 to 1 |
 | `color_parameter` | the knob that sets how that effect works, 0 to 1, on deck 0 |
 | `color_fx` | the effect's name, null when it is off |
-| `beatfx` | `{"name", "on", "deck", "time_ms", "depth"}` on deck 0; `deck` is where it works, 0 the master |
+| `beatfx` | `{"name", "on", "deck", "time_ms", "depth", "quantize"}` on deck 0; `deck` is where it works, 0 the master; `quantize` whether it keeps to the beat, left out where that is not known |
 
 And `audio` with the role `effects`: a deck as it was heard while an effect worked on
 it, or while it was scratched or played backwards, with everything of the mixer in it but MASTER. `start` is when its file starts,
@@ -73,3 +74,9 @@ without the player's files.
 knob, and `set_db` what they are set to at those two points. A DAW that is not in it uses
 its own plain bands. An effect's kind is `filter`, `moving filter`, `delay`, `reverb`,
 `flanger`, `phaser`, `gate`, `repeat`, `speed` or `other`.
+
+Linked CDJ-2000NXS2 decks that write their own log also give `heard.jsonl`, lines of
+the same form with the event `heard`: what a deck heard from another player and
+when. The value is `{"player", "what": "beat", "beat"}`, the beat in the bar, or
+`{"player", "what": "status", "playing", "beat_number", "track"}`. The programs in
+`daw/` do not read it.

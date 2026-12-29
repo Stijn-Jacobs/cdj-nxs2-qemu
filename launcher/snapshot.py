@@ -15,7 +15,7 @@ import re
 import shutil
 import time
 
-from . import host, screen
+from . import host, screen, stick_copy
 
 # The points the drivers know how to reach: the settled deck screen, and the
 # first track loaded and playing.
@@ -46,8 +46,8 @@ PRUNE_AGE_S = 600
 
 def cold(env):
     """True when the caller asked for a cold boot: CDJ_COLD=1, or SNAPSHOT
-    set to none or off."""
-    return env.get("CDJ_COLD") == "1" or env.get("SNAPSHOT", "").lower() in ("none", "off")
+    set to none or off, or a stick that is kept (stick_copy.py)."""
+    return stick_copy.wanted(env) or env.get("CDJ_COLD") == "1" or env.get("SNAPSHOT", "").lower() in ("none", "off")
 
 
 def cannot_save(m, env):

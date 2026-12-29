@@ -247,74 +247,39 @@ Windows and macOS as `<device> [3-4]`: headphones on its outputs 3-4, master on
 
 ## Recording a set
 
-On the XDJ-RX3 and the CDJ-2000NXS2 you can record a set as you play it, with everything the decks
-and the mixer did, so that the mix can be rebuilt from its tracks in a DAW.
+The XDJ-RX3 and the CDJ-2000NXS2 can record a set as you play it, with everything the
+decks and the mixer did, so that the mix can be rebuilt from its tracks in a DAW. The
+player writes the recording to its stick, and `recset.py` on your computer makes the
+project of it.
 
-Recording is the [`set_recorder` mod](../mods/set_recorder/README.md), which
-is off until you switch it on: say yes to it in `./setup.sh` (`./setup.sh
---reconfigure` asks again), or add this line to `cdj.conf`:
+1. Switch the `set_recorder` mod on: say yes to it in `./setup.sh`, or start with
+   `CDJ_SET_RECORDER=1 ./start.sh`.
+2. Record. On the XDJ-RX3 press MASTER REC to start and to stop. On the CDJ-2000NXS2
+   hold TAG LIST and INFO together for a second.
+3. Close the player. The start says where the stick with the recording is.
+4. `python mods/set_recorder/recset.py <that stick> my-set`
 
-```sh
-CDJ_SET_RECORDER=1
-```
-
-In v0.0.17 MASTER REC on the XDJ-RX3 recorded a set without that; after an update,
-switch the mod on once to have it back. Sets you recorded before stay usable.
-`--record <folder>`, below, switches it on for one start.
-
-### On the XDJ-RX3
-
-Press **MASTER REC** on the player (in the virtual deck app, or on a controller
-mapped to it) to start, and again to stop. The app's status bar shows that it
-records, and for how long.
-
-- With a stick in USB 2 the player records to that stick as usual, and the set
-  is recorded for exactly as long as the player does.
-- Without one the player's key does nothing by itself, so the emulator records
-  the set on its own.
-
-Each recording gets a new folder named after the date and time, in `cdj-sets` in
-your home folder (`CDJ_RECORD_DIR` in the environment names another).
-TRACK MARK leaves a mark in the set.
-
-To record from the start until the player is closed, into a folder you name,
-without the key:
-
-```sh
-./start.sh --model xdjrx3 --record my-set
-```
-
-### On the CDJ-2000NXS2
-
-These decks have no record key, so hold **TAG LIST** and **INFO** together for a
-second to start, and again to stop. With two decks, do it on either one: both go
-into the same set. With the mod on, the decks start with Pro DJ Link and the
-[tcnet mod](../mods/tcnet/README.md) on, which the recording is made from. It needs
-firmware 1.87. The keys also do
-what they always do, so the deck shows its tag list or track information
-afterwards. `./start.sh --model cdj2000nxs2 --record my-set` records from the start
-until the decks are closed, without the keys.
-
-The recording has the tracks, starts, stops, jumps, loops, tempo and key lock of
-each deck. There is no mixer on the decks, so it has no faders or EQ and no
-`master.wav`.
+[The mod's page](../mods/set_recorder/README.md) has the steps for each player, two
+decks, and what to do when something goes wrong. Sets you recorded with an
+earlier version stay usable.
 
 ### What you get
 
-The folder of a recording holds:
+The set folder holds:
 
-- `master.wav` (XDJ-RX3): the master, in 24 bits, before the level of your speakers.
+- `master.wav` (XDJ-RX3): the WAV the player recorded.
 - `set.jsonl`: one line for each change, with its time in the recording: the
   tracks loaded, where each deck is in its track, jumps, loops, tempo, key lock,
   trims, EQs, faders, the crossfader and the effects. Hot cues you play and
   TRACK MARKs are markers in the project. Gains are as heard, not
   as knob positions.
-- `tracks/`: copies of the tracks you loaded, off the stick image.
+- `tracks/`: copies of the tracks you loaded, off the stick.
 - `deck1-1.wav` and so on (XDJ-RX3): the decks as you heard them while an effect
   worked on them, about 21 MB for each minute of that. The project plays these in the
-  place of the tracks there; `./setup.sh --reconfigure` can leave them out.
-- `<folder name>.flp`: the set as an FL Studio project, written when the
-  recording ends: each track on its own playlist track, in one tempo, with loops
+  place of the tracks there; `recset.py --effects none` leaves them out of it, and `--effects daw`
+  makes those that FL Studio has itself with its own plugins.
+- `<folder name>.flp`: the set as an FL Studio project, written with
+  the set: each track on its own playlist track, in one tempo, with loops
   and jumps as cuts, the mixer controls you moved as automation, and the recording
   itself, muted, on `RECORDING`: solo it, or everything is heard twice.
   Open it in FL Studio 2024 (the trial cannot reopen a project it saved). [What it holds and what it
@@ -323,15 +288,14 @@ The folder of a recording holds:
 For another DAW, write a DAWproject from the same folder:
 
 ```sh
-python mods/set_recorder/daw/set2dawproject.py <the recording's folder>
+python mods/set_recorder/daw/set2dawproject.py <the set folder>
 ```
 
-If the project cannot be written, the recording is kept and the player prints
+If the project cannot be written, the set is kept and `recset.py` prints
 the command that writes it again.
 
-The samplers, the microphone and AUX are heard in `master.wav` only. A minute
-takes about 16 MB. If the computer cannot keep up, sound that was lost is silent
-in `master.wav`, and the player says so when it stops.
+The samplers, the microphone and AUX are heard in `master.wav` only. A minute of it
+takes about 10 MB.
 
 ## Service mode
 

@@ -614,21 +614,3 @@ def test_setup_offers_to_stop_a_running_player_before_the_module_is_built(tmp_pa
     assert s._players_stopped("./setup.sh --model xdjaz") == builds
     assert bool(stopped) == answer.startswith("y")
     assert "still running" in capsys.readouterr().out
-
-
-def test_a_mods_own_choice_is_asked_when_it_is_on_and_saved(tmp_path, monkeypatch):
-    s = _setup(tmp_path, "xdjrx3", {"CDJ_MODEL": "xdjrx3", "CDJ_DECKS": "1"}, reconfigure=True)
-    s.ask5, asked = False, []
-
-    def choose(question, now, *choices):
-        asked.append(question)
-        return "none" if "none" in choices else "on" if question.startswith("Record the set") else "off"
-    monkeypatch.setattr(s.con, "ask_yn", lambda *a: False)
-    monkeypatch.setattr(s.con, "choose", choose)
-    s.step_mods()
-    saved = conf.parse(open(s.lay.conf, encoding="utf-8").read())
-    assert (saved["CDJ_SET_RECORDER"], saved["CDJ_SET_EFFECTS"]) == ("1", "none")
-    monkeypatch.setattr(s.con, "choose", lambda question, now, *choices: asked.append(question) or "off")
-    asked.clear()
-    s.step_mods()
-    assert not [q for q in asked if "effects of a recorded set" in q]

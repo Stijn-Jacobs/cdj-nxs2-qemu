@@ -5,6 +5,7 @@ import glob
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 
@@ -21,20 +22,13 @@ KINDS = {"filter", "moving filter", "delay", "reverb", "flanger", "phaser", "gat
 
 
 @pytest.mark.parametrize("mid", players.ids())
-def test_every_key_lamp_and_effect_is_the_players_own(mid):
+def test_every_effect_is_the_players_own(mid):
     spec = players.load(mid)
-    for names in spec["keys"].values():
-        for name in [names] if isinstance(names, str) else names:
-            assert players.key(mid, name).hold_datagram()
-    for name in {spec[k] for k in ("lamp", "keylock_lamp") if k in spec}:
-        assert len(players.lamp(mid, name)) == 2
     known = players.effects(mid)
     assert {kind for kinds in known.values() for kind in kinds.values()} <= KINDS
     if "color_fx" in spec:
         assert set(spec["color_fx"].values()) - {None} == set(known["color_fx"])
         assert set(spec["beatfx"]["names"].values()) == set(known["beat_fx"])
-    offered = {knob for m in mods.load(Layout(), mid) for knob in mods.env_names(m.env)}
-    assert set(spec.get("knobs", ())) <= offered
 
 
 @pytest.mark.parametrize("mid", [m for m in players.ids() if players.mixer(m)])
@@ -61,6 +55,12 @@ def test_the_readmes_tables_are_up_to_date():
     assert r.returncode == 0, r.stderr
 
 
+@pytest.mark.parametrize("mid", players.ids())
+def test_a_players_folder_is_data_and_what_goes_into_the_player(mid):
+    names = {name for name in os.listdir(os.path.join(MOD, mid)) if not name.startswith("__")}
+    assert not [name for name in names - {"patch.py"} if name.endswith(".py")]
+
+
 def test_shared_code_names_no_player_and_no_daw():
     """But a DAW's own writer, and what belongs to it."""
     own = {"flstudio": {"set2flp.py", "flp.py", "mp3.py"}, "dawproject": {"set2dawproject.py"}}
@@ -82,4 +82,11 @@ def test_shared_code_names_no_player_and_no_daw():
 def test_every_daw_has_a_writer_and_the_effects_it_can_make():
     for daw in setfolder.daws():
         assert os.path.isfile(os.path.join(MOD, "daw", daw["writer"]))
-        assert set(daw["effects"]) <= KINDS
+        blocks = {spec["block"]: spec["laws"] for mid in players.ids()
+                  for spec in ((players.load(mid).get("mixer") or {}).get("own_effects") or {}).values()}
+        for block, plugin in daw["plugins"].items():
+            values = struct.unpack(plugin["state"], struct.pack(plugin["state"], *plugin["values"]))
+            for knob in plugin["knobs"].values():
+                assert all(at < len(values) for at in knob["at"]) and len({"table", "scale", "curve"} & set(knob)) == 1
+            also = {knob["times"] for knob in plugin["knobs"].values() if "times" in knob}
+            assert set(plugin["knobs"]) | also | {"mix", "level"} >= set(blocks[block]) >= set(plugin["knobs"]) | also

@@ -50,7 +50,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import beside, booth_run, chain, conf, controller, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, setup, sites, units, vm
+from . import booth_run, chain, conf, controller, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, setup, sites, units, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout, commands
@@ -404,7 +404,6 @@ def stop(lay):
 def main(argv):
     dry, app, service, model_id, web, net, phones = False, None, None, "", "", False, ""
     booth, lay = False, Layout()
-    mod_options, given = beside.options(lay), {}
     args = iter(argv)
     for a in args:
         if a == "stop":
@@ -432,14 +431,6 @@ def main(argv):
             if not phones:
                 chain.err("--headphones needs a sound device or off")
                 return 2
-        elif a in mod_options:
-            m = mod_options[a]
-            value = next(args, "")
-            problem = beside.module(lay, m).check(value) if value else "it is given as " + m.option
-            if problem:
-                chain.err(problem)
-                return 2
-            given[m.key] = value
         elif a == "--model":
             model_id = next(args, "")
             if not model_id:
@@ -447,17 +438,13 @@ def main(argv):
                 return 2
         elif a in ("-h", "--help"):
             usage, knobs = __doc__[__doc__.index("  usage:"):].split("  env:", 1)
-            sys.stdout.write(commands(usage + beside.usage(lay) + "  env:" + knobs))
+            sys.stdout.write(commands(usage + "  env:" + knobs))
             return 0
         else:
             chain.err("unknown argument: %s (./start.sh --help)" % a)
             return 2
     if booth and model_id:
         chain.err("--booth starts the mixer and players ./setup.sh --booth chose, so it takes no --model")
-        return 2
-    if booth and given:
-        chain.err("%s is for one player, so it does not go with --booth" % " ".join(
-            name for name, m in mod_options.items() if m.key in given))
         return 2
     if booth and dry:
         return booth_run.main(lay, conf.load(lay.conf, warn=chain.err), dry)
@@ -486,13 +473,6 @@ def main(argv):
         return main(argv) if _finish_setup(lay, player, missing, dry, bool(model_id)) else 1
     flags = _leave_out_unsupported(player, c, {"app": app, "web": web, "service": service, "net": net})
     app, web, service, net = flags["app"], flags["web"], flags["service"], flags["net"]
-    offered = {m.key: m for m in mods.load(lay, player.id)}
-    for name, m in mod_options.items():
-        if m.key in given and m.key not in offered:
-            say("%s needs the %s mod, which is not made for the %s; starting without it" % (name, m.key, player.title))
-            del given[m.key]
-        elif m.key in given:
-            os.environ.update({knob: m.on for knob in mods.env_names(m.env)})
     left_off = mods.left_off(lay, player.id, c, os.environ)
     if left_off:
         say("not made for the %s, so left off: %s (docs/mods.md)" % (player.title, ", ".join(m.key for m in left_off)))
@@ -525,8 +505,7 @@ def main(argv):
         if app_cmd is None:
             return 1
         bridge = _vm_bridge(lay, player, c)
-        return vm.start(player, env, dry, bridge, app_cmd, net,
-                        beside.prepare(lay, player, c, env, given, panel=bool(bridge or app_cmd)))
+        return vm.start(player, env, dry, bridge, app_cmd, net)
     if not player.is_rig:
         # A board without a screen has the app's window or none.
         use_app = (c["CDJ_APP"] == "1" or not player.has_window) if app is None else app
@@ -541,7 +520,6 @@ def main(argv):
         service = nonempty(os.environ, "SERVICE", "0") == "1" or c["CDJ_SERVICE"] == "1"
     env = dict(os.environ)
     env["SERVICE"] = "1" if service else "0"
-    besides = [] if service else beside.prepare(lay, player, c, env, given)
     # mods.apply applies every mod's own cdj.conf choice (high_fps,
     # live_clock, ...) unless the caller's own environment already set that
     # knob. SERVICE MODE is not a mod (see above): it has no folder in mods/.
@@ -646,7 +624,7 @@ def main(argv):
         return 0
     if web_cmd:
         say("deck in the browser: %s" % web_url)
-    return run(lay, env, launch, bridge, app_cmd, web_cmd, besides)
+    return run(lay, env, launch, bridge, app_cmd, web_cmd)
 
 
 # How start leaves out a feature the player does not support: the cdj.conf
@@ -786,7 +764,7 @@ def _shown(argv):
     return " ".join(argv)
 
 
-def run(lay, env, launch, bridge, app_cmd, web_cmd=(), besides=()):
+def run(lay, env, launch, bridge, app_cmd, web_cmd=()):
     os.makedirs(lay.logs, exist_ok=True)
     # A booth names the file it stops this player by.
     env["LAUNCHER_STOP_FILE"] = chain.stop_file() or "%s/cdj-stop-%d" % (lay.tmp, os.getpid())
@@ -797,8 +775,6 @@ def run(lay, env, launch, bridge, app_cmd, web_cmd=(), besides=()):
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, lambda *_: chain.hangup(stop))
     helpers = []
-    for b in besides:
-        b.start(beside.Running())
     try:
         if bridge:
             # The bridge reconnects on its own, so it can start before the relay is up.
@@ -830,6 +806,4 @@ def run(lay, env, launch, bridge, app_cmd, web_cmd=(), besides=()):
     finally:
         for p in helpers:
             p.terminate()
-        for b in besides:
-            b.close()
         chain.remove(env["LAUNCHER_STOP_FILE"])

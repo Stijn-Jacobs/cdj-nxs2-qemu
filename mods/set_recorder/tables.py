@@ -28,21 +28,28 @@ def player_rows():
         yield (m.title, m.fw_version, spec["how"], "faders, EQ, effects and its sound" if spec.get("mixer") else "none")
 
 
+def made_by(daw, mid, group, name):
+    """The plugin of this DAW for an effect of a player, where it comes close."""
+    spec = ((players.load(mid).get("mixer") or {}).get("own_effects") or {}).get(name)
+    plugin = daw["plugins"].get(spec["block"]) if spec and spec["knobs"] == group else None
+    return plugin["name"] if plugin else "as recorded"
+
+
 def effect_rows(daws):
     for mid in players.ids():
         for group, kinds in players.effects(mid).items():
             for name, kind in kinds.items():
                 yield [model.load(mid).title, GROUPS[group], name, kind] + [
-                    daw["effects"].get(kind, "as recorded") for daw in daws]
+                    made_by(daw, mid, group, name) for daw in daws]
 
 
 def tables():
     daws = setfolder.daws()
     return {"players": table(("player", "firmware", "recording", "mixer in the set"), player_rows()),
             "effects": table(["player", "", "effect", "kind"] + [daw["title"] for daw in daws], effect_rows(daws)),
-            "daws": table(("DAW", "file", "written by", "after each recording"),
+            "daws": table(("DAW", "file", "written by", "by recset.py"),
                           ((daw["title"], "`%s`" % daw["file"], "`daw/%s`" % daw["writer"],
-                            "yes" if daw["after_recording"] else "no") for daw in daws))}
+                            "yes" if daw["by_itself"] else "no") for daw in daws))}
 
 
 def main():

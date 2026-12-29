@@ -14,8 +14,10 @@
  *   snd_pcm_writei  a block of sound is made: where the decks are now
  *
  * Until the first recording there is no thread and no file. Then the program is
- * looked at once, and in any but v1.20 this stays silent for good. Whatever goes
- * wrong with the log ends the log; the player's recording does not know of it.
+ * looked at once, and in any but v1.20 this stays silent for good. Every object
+ * and buffer of the player's is tried at the start of a recording, before the
+ * audio thread reads it. Whatever goes wrong with the log ends the log; the
+ * player's recording does not know of it.
  *
  * The clock is the player's own count of the frames it has handed to its
  * recording, so frame n of the log is frame n of the WAV, and of all WAVs one
@@ -32,7 +34,8 @@
  *       the crossfader, or of the master (id 0): wet_left() of them, a float,
  *       -1 where that was not looked at, and a deck's floats. Only while an effect works on it or it is
  *       scratched or plays backwards, and TAIL after that or after the last
- *       that was left of it
+ *       that was left of it. No more of them once the stick turned out slow:
+ *       the player's own WAV has to go on
  *   N   the name of a WAV that is done
  *   E   the end, with the frames in all
  *
@@ -49,6 +52,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sys/times.h>
 #include <unistd.h>
 
 #include "../../../linux/standin/wet.h"
@@ -56,7 +60,9 @@
 #ifndef PROGRAM
 #define PROGRAM "/proc/self/exe"
 #define PROGRAM_SIZE 7620543
-#define PROGRAM_CRC 0x01debff9u
+#define PROGRAM_CODE 0x7880             /* its .text, where a patch may have changed an instruction */
+#define PROGRAM_CODE_END 0x3f59b8
+#define PROGRAM_CRC 0xf953a666u         /* of all the rest: its data, and the place and size of every function */
 #define AT(address) ((uintptr_t)(address))
 #endif
 
@@ -64,6 +70,7 @@
 #define TICK 20                 /* ms */
 #define SLOW 45                 /* ticks */
 #define KEPT 250                /* ticks: what is written so far outlives a stick that is pulled out */
+#define BUSY 2500               /* ms of KEPT that the stick may take for the log */
 #define GONE 500                /* ticks without a recording and without its name */
 #define RING 16384              /* blocks: 24 s of 64 frames; a power of two */
 #define WRAP 1000000            /* the frames in the ring of the player's compressor */
@@ -98,15 +105,27 @@ typedef struct {
 #define COLORFX_PARAMETER 0x20
 #define MASTER_WET 0x40
 #define MIXER_BEATFX 0x58       /* its BeatEffectManager */
+#define BEATFX_CHANNEL 0        /* the channel it is switched to */
+#define BEATFX_TYPE 0x50        /* and its effect, 0 while it is off */
 #define WRITER_COMPRESSOR 0x84
 #define WRITER_RUNS 0x94        /* a byte: the blocks go into the recording */
 #define COMPRESSOR_AT 0xc       /* where in its ring the next frame goes */
 #define GET_POSITION 0x5d950    /* PlayEngine::getPlayingPosition(deck) */
+#define PLAY_DECKS 0xc          /* its Players, which are never deleted */
+#define DECK_OWNER 0xc8         /* the Player's PcmReader, never deleted either */
+#define OWNER_TRACK 4           /* the ReaderImpl of the loaded track: 0 and then deleted when another is loaded */
+#define TRACK_DECODED 0x698     /* its two sources, and the length in samples in each */
+#define DECODED_LENGTH 8
+#define TRACK_FILE 0x690
+#define FILE_LENGTH 0x14
+#define NO_TIME 0x7fffffff
 
 enum { I32, U8, F32, STR };
 static const char *const kinds[] = { "i32", "u8", "f32", "str" };
 
 #define PARAMETER 0             /* no object: color_parameter() */
+#define TRACK 1                 /* no object: track_length() */
+#define SWITCH 2                /* no object: a word of the BeatEffectManager, its place in switches[] in arg */
 
 /* DjEngineIF and the others are asked getter(object, deck, arg), or with OUT
  * getter(room, object, deck, arg), which fills in a structure. */
@@ -122,7 +141,7 @@ typedef struct {
 static const Read deck_reads[] = {
     { "file", STR, 0, 0, DJ, 0x45504, 0 },                      /* getFilePath */
     { "loaded", U8, 0, 0, DJ, 0x4518c, 0 },                     /* isLoaded */
-    { "length_ms", I32, 0, 0, DJ, 0x45454, 0 },                 /* getTotalTime */
+    { "length_ms", I32, 0, 0, TRACK, 0, 0 },
     { "tempo", F32, 0, 0, PLAY, 0x5dd24, 0 },                   /* getTempo */
     { "keylock", U8, 0, 0, DJ, 0x46354, 0 },                    /* isMasterTempo */
     { "looping", U8, 0, 0, DJ, 0x482e4, 0 },                    /* isLooping */
@@ -157,10 +176,12 @@ static const Read mixer_reads[] = {
     { "xfader_curve", I32, 0, 0, DJ, 0x4cb64, 0 },              /* getCrossFaderCurve */
     { "master_knob", F32, 0, 0, DJ, 0x4e8b4, 0 },               /* getMasterVolume */
     { "color_parameter", F32, 0, 0, PARAMETER, 0, 0 },
-    { "beatfx_type", I32, 0, 0, DJ, 0x4d514, 0 },               /* getBeatEffectType */
-    { "beatfx_channel", I32, 0, 0, DJ, 0x4d314, 0 },            /* getBeatEffectSelectChannel */
+    { "beatfx_type", I32, 0, 0, SWITCH, 0, 0 },
+    { "beatfx_channel", I32, 0, 0, SWITCH, 0, 1 },
     { "beatfx_ms", I32, 0, 0, DJ, 0x4d66c, 0 },                 /* getBeatEffectTime */
+    { "beatfx_quantize", U8, 0, 0, DJ, 0x4e1dc, 0 },            /* isBeatEffectQuantizeOn */
     { "beatfx_level", F32, 0, 0, MIXER, 0x89ab8, 0 },           /* BeatEffectManager::getBeatEffectLevelDepth */
+    { "beatfx_percent", I32, 0, 0, MIXER, 0x89a8c, 0 },         /* BeatEffectManager::getBeatEffectPercent */
 };
 
 static const struct {
@@ -193,10 +214,15 @@ static int ending;              /* its last WAV has its name */
 static char names[NAMES][64];
 static unsigned names_in, names_out;
 
+/* What decides when an effect is heard is read with every block: the log's thread
+ * can be late, and the echo then begins in the wrong place. */
+static const uint8_t switches[] = { BEATFX_TYPE, BEATFX_CHANNEL };
+
 /* From the player's audio thread. */
 typedef struct {
     uint32_t frame;
     int32_t at[DECKS];
+    uint32_t switched[COUNT(switches)];
 } Block;
 static Block ring[RING];
 static unsigned ring_in, ring_out;
@@ -215,6 +241,8 @@ static char wav[512];           /* RECTMP.WAV with its folder, set before it run
 static int file = -1;
 static uint8_t out[65536];
 static unsigned out_len;
+static clock_t busy;            /* what the stick took of the time since the last KEPT */
+static int slow;                /* too much: the sound of the effects stays out from then on */
 static int no_room[2] = { -1, -1 };     /* a pipe, see text_copy() */
 
 static uint32_t word(uintptr_t at)
@@ -224,7 +252,7 @@ static uint32_t word(uintptr_t at)
 
 static uintptr_t object(uint32_t place)
 {
-    uintptr_t mixer = place == PARAMETER ? 0 : word(AT(place));
+    uintptr_t mixer = place == PARAMETER || place == TRACK || place == SWITCH ? 0 : word(AT(place));
 
     return place == MIXER && mixer ? word(mixer + MIXER_BEATFX) : mixer;
 }
@@ -246,11 +274,25 @@ static int recorder_runs(void)
 
 static void out_flush(void)
 {
+    clock_t began = times(NULL);
+
     if (file >= 0 && out_len && write(file, out, out_len) != (ssize_t)out_len) {
         close(file);
         file = -1;
     }
+    busy += times(NULL) - began;
     out_len = 0;
+}
+
+/* What is written so far outlives a stick that is pulled out. */
+static void log_keep(void)
+{
+    clock_t began = times(NULL);
+
+    fsync(file);
+    busy += times(NULL) - began;
+    slow |= busy > BUSY * sysconf(_SC_CLK_TCK) / 1000;
+    busy = 0;
 }
 
 static void put(int kind, unsigned id, uint32_t frame, const void *data, unsigned len)
@@ -287,8 +329,23 @@ static void about(void)
     }
 }
 
-/* A string of the player's, which may be freed while it is copied: the kernel
- * copies it into a pipe, so an address that has gone is an error and no fault. */
+/* What the player may have freed, or what may not be there: the kernel copies it
+ * into a pipe, so a wrong address is an error and no fault. Returns how much of it
+ * there was. At most 4096 bytes. */
+static int copied(uintptr_t at, void *to, unsigned len)
+{
+    ssize_t got = at ? write(no_room[1], (const void *)at, len) : -1;
+
+    return got > 0 && read(no_room[0], to, got) == got ? got : 0;
+}
+
+static uint32_t word_tried(uintptr_t at)
+{
+    uint32_t v;
+
+    return copied(at, &v, sizeof(v)) == sizeof(v) ? v : 0;
+}
+
 static int text_copy(uintptr_t at, char *to)
 {
     unsigned n = 0;
@@ -296,11 +353,11 @@ static int text_copy(uintptr_t at, char *to)
     to[0] = 0;
     while (at && n < TEXT - 1) {
         unsigned part = 4096 - (at & 4095);
-        ssize_t got;
+        int got;
 
         part = part < TEXT - 1 - n ? part : TEXT - 1 - n;
-        got = write(no_room[1], (const void *)at, part);
-        if (got <= 0 || read(no_room[0], to + n, got) != got) {
+        got = copied(at, to + n, part);
+        if (!got) {
             return 0;
         }
         n += got;
@@ -323,9 +380,45 @@ static uintptr_t input(unsigned number)
 /* The knob's place has no getter: the effect that is on keeps it. */
 static uint32_t color_parameter(void)
 {
-    uintptr_t of = input(0), manager = of ? word(of + CHANNEL_COLORFX) : 0, effect = manager ? word(manager) : 0;
+    uintptr_t of = input(0), manager = of ? word_tried(of + CHANNEL_COLORFX) : 0;
+    uintptr_t effect = manager ? word_tried(manager) : 0;
 
-    return effect ? word(effect + COLORFX_PARAMETER) : 0;
+    return effect ? word_tried(effect + COLORFX_PARAMETER) : 0;
+}
+
+/* The object of the track that is loaded on a deck, 0 without one. */
+static uintptr_t track(unsigned deck)
+{
+    uintptr_t decks = word_tried(object(PLAY) + PLAY_DECKS), of = decks ? word_tried(decks + 4 * deck) : 0;
+    uintptr_t owner = of ? word_tried(of + DECK_OWNER) : 0;
+
+    return owner ? word_tried(owner + OWNER_TRACK) : 0;
+}
+
+/* As the player's getTotalTime(), which follows the track's object without a
+ * lock. The player can delete that at any moment, so here only the kernel reads
+ * it, and what it read counts when the same track is still there after. */
+static int track_length(unsigned deck, uint32_t *ms)
+{
+    uintptr_t of = track(deck), source = of ? word_tried(of + TRACK_DECODED) : 0;
+    uint32_t samples = NO_TIME;
+
+    if (source) {
+        samples = word_tried(source + DECODED_LENGTH);
+    } else if (of && (source = word_tried(of + TRACK_FILE))) {
+        samples = word_tried(source + FILE_LENGTH);
+    }
+    *ms = samples == NO_TIME || !samples ? NO_TIME : (uint32_t)((samples - 1) * (1000.0 / 44100));
+    return of == track(deck);
+}
+
+static void value_put(unsigned i, uint32_t v, uint32_t frame)
+{
+    if (!last[i].sent || v != last[i].value) {
+        last[i].value = v;
+        last[i].sent = 1;
+        put('V', i, frame, &v, sizeof(v));
+    }
 }
 
 static void value_read(unsigned i, const Read *r, unsigned deck, uint32_t frame)
@@ -336,6 +429,15 @@ static void value_read(unsigned i, const Read *r, unsigned deck, uint32_t frame)
 
     if (r->object == PARAMETER) {
         v = color_parameter();
+    } else if (r->object == TRACK) {
+        if (!track_length(deck, &v)) {
+            return;
+        }
+    } else if (r->object == SWITCH) {
+        if (last[i].sent) {
+            return;     /* from now on switches_take() has them */
+        }
+        v = word(word(word(AT(MIXER)) + MIXER_BEATFX) + switches[r->arg]);
     } else if (!of) {
         return;
     } else if (r->out) {
@@ -346,20 +448,17 @@ static void value_read(unsigned i, const Read *r, unsigned deck, uint32_t frame)
     }
     if (r->type == STR) {
         char text[TEXT];
+        uintptr_t was = track(deck);
 
-        if (text_copy(v, text) && (!last[i].sent || strcmp(text, last[i].text))) {
+        /* It is in the track's object. */
+        if (text_copy(v, text) && was == track(deck) && (!last[i].sent || strcmp(text, last[i].text))) {
             strcpy(last[i].text, text);
             last[i].sent = 1;
             put('V', i, frame, text, strlen(text));
         }
         return;
     }
-    v = r->type == U8 ? v & 0xff : v;
-    if (!last[i].sent || v != last[i].value) {
-        last[i].value = v;
-        last[i].sent = 1;
-        put('V', i, frame, &v, sizeof(v));
-    }
+    value_put(i, r->type == U8 ? v & 0xff : v, frame);
 }
 
 static void values_read(unsigned tick, uint32_t frame)
@@ -425,10 +524,10 @@ static void sounds_take(uint32_t now)
     unsigned in = __atomic_load_n(&sounds_in, __ATOMIC_ACQUIRE);
 
     for (unsigned id = 0; id <= DECKS; id++) {
-        int on = works(id);
+        int on = !slow && works(id);
 
-        if (on) {
-            works_until[id] = now + TAIL;
+        if (on || slow) {
+            works_until[id] = slow ? 0 : now + TAIL;
         }
         __atomic_store_n(&sounds_what[id], on ? WET_WORKS : now < works_until[id] ? WET_TAIL : WET_REST, __ATOMIC_RELAXED);
     }
@@ -444,7 +543,7 @@ static void sounds_take(uint32_t now)
                 continue;
             }
             block.left = wet_left(b);
-            if (block.left > HEARD && b->frame + TAIL > works_until[id]) {
+            if (!slow && block.left > HEARD && b->frame + TAIL > works_until[id]) {
                 works_until[id] = b->frame + TAIL;
             }
             if (id) {
@@ -509,6 +608,24 @@ static void line_add(unsigned deck, uint32_t frame, int32_t at)
     l->has = 2;
 }
 
+/* The effect's time goes with them, as it is by now. */
+static void switches_take(const Block *b)
+{
+    int moved = 0;
+
+    for (unsigned i = 0; i < COUNT(mixer_reads); i++) {
+        const Read *r = &mixer_reads[i];
+        unsigned at = DECKS * COUNT(deck_reads) + i;
+
+        if (r->object == SWITCH) {
+            moved |= last[at].sent && last[at].value != b->switched[r->arg];
+            value_put(at, b->switched[r->arg], b->frame);
+        } else if (moved && !strcmp(r->name, "beatfx_ms")) {
+            value_read(at, r, 0, b->frame);
+        }
+    }
+}
+
 static void blocks_take(void)
 {
     unsigned in = __atomic_load_n(&ring_in, __ATOMIC_ACQUIRE);
@@ -519,6 +636,7 @@ static void blocks_take(void)
         for (unsigned deck = 0; deck < DECKS; deck++) {
             line_add(deck, b->frame, b->at[deck]);
         }
+        switches_take(b);
         __atomic_store_n(&ring_out, ring_out + 1, __ATOMIC_RELEASE);
     }
 }
@@ -573,18 +691,18 @@ static void *log_run(void *arg)
 
     log_path(path, sizeof(path), &RECORDING[1]);
     file = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-    if (file >= 0 && no_room[0] < 0 && pipe2(no_room, O_CLOEXEC | O_NONBLOCK)) {
-        close(file);
-        file = -1;
-    }
     about();
     for (unsigned tick = 0; file >= 0; tick++) {
         uint32_t frame = __atomic_load_n(&frame_now, __ATOMIC_ACQUIRE);
 
         end = __atomic_load_n(&ending, __ATOMIC_ACQUIRE);
+        if (!tick) {
+            /* Before the first position: a deck that plays already has its track by then. */
+            values_read(0, 0);
+        }
         blocks_take();
         names_take();
-        if (!tick || frame != was) {
+        if (tick && frame != was) {
             values_read(tick, frame);
         }
         sounds_take(frame);
@@ -603,7 +721,7 @@ static void *log_run(void *arg)
             out_flush();
         }
         if (tick % KEPT == 0 && file >= 0) {
-            fsync(file);
+            log_keep();
         }
         usleep(TICK * 1000);
     }
@@ -639,12 +757,12 @@ static uint32_t crc32_add(uint32_t crc, const uint8_t *data, size_t n)
 /* Whether this is the program the addresses above are of. */
 static int program_known(void)
 {
+    static const uint32_t parts[][2] = { { 0, PROGRAM_CODE }, { PROGRAM_CODE_END, PROGRAM_SIZE } };
     static int known = -1;
     static uint8_t part[16384];
     int fd;
     struct stat st;
     uint32_t crc = ~0u;
-    ssize_t n;
 
     if (known >= 0) {
         return known;
@@ -655,13 +773,46 @@ static int program_known(void)
         return 0;
     }
     if (!fstat(fd, &st) && st.st_size == PROGRAM_SIZE) {
-        while ((n = read(fd, part, sizeof(part))) > 0) {
-            crc = crc32_add(crc, part, n);
+        for (unsigned i = 0; i < COUNT(parts); i++) {
+            uint32_t at = parts[i][0], left;
+            ssize_t n;
+
+            while ((left = parts[i][1] - at) && (n = pread(fd, part, left < sizeof(part) ? left : sizeof(part), at)) > 0) {
+                crc = crc32_add(crc, part, n);
+                at += n;
+            }
         }
         known = ~crc == PROGRAM_CRC;
     }
     close(fd);
     return known;
+}
+
+/* Whether everything the audio thread is going to read is there. */
+static int objects_tried(void)
+{
+    static const struct { uint8_t input, sound; } sounds_of[] = {
+        { 0, CHANNEL_WET }, { 1, CHANNEL_WET }, { INPUT_AUX, CHANNEL_WET }, { INPUT_USB, CHANNEL_WET },
+        { 0, CHANNEL_DRY }, { 1, CHANNEL_DRY },
+    };
+    uint8_t sound[sizeof(((WetBlock *)0)->wet)];
+    uintptr_t mixer = word_tried(AT(MIXER)), writer = word_tried(mixer + MIXER_WRITER), inputs = word_tried(mixer + MIXER_INPUTS);
+    uintptr_t master = word_tried(mixer + MIXER_MASTER), compressor = writer ? word_tried(writer + WRITER_COMPRESSOR) : 0;
+
+    if (!mixer || !writer || !inputs || !master || !compressor || !word_tried(AT(PLAY)) || !word_tried(AT(DJ)) ||
+        !copied(word_tried(mixer + MIXER_BEATFX) + BEATFX_TYPE, sound, 4) || !copied(compressor + COMPRESSOR_AT, sound, 4) ||
+        !copied(writer + WRITER_RUNS, sound, 1) ||
+        copied(word_tried(master + MASTER_WET), sound, sizeof(sound)) != sizeof(sound)) {
+        return 0;
+    }
+    for (unsigned i = 0; i < COUNT(sounds_of); i++) {
+        uintptr_t of = word_tried(inputs + 4 * sounds_of[i].input);
+
+        if (!of || copied(word_tried(of + sounds_of[i].sound), sound, sizeof(sound)) != sizeof(sound)) {
+            return 0;
+        }
+    }
+    return 1;
 }
 
 /* On the thread of the player's recorder, before any sound goes into the WAV. */
@@ -672,7 +823,7 @@ static void log_start(const char *path)
     pthread_t thread;
 
     if (__atomic_load_n(&running, __ATOMIC_ACQUIRE) || strlen(path) >= sizeof(wav) || !program_known() ||
-        !recorder() || !object(PLAY)) {
+        (no_room[0] < 0 && pipe2(no_room, O_CLOEXEC | O_NONBLOCK)) || !objects_tried()) {
         return;
     }
     strcpy(wav, path);
@@ -681,7 +832,8 @@ static void log_start(const char *path)
     memset(works_until, 0, sizeof(works_until));
     memset(sounds_what, 0, sizeof(sounds_what));
     out_len = names_in = names_out = ring_in = ring_out = sounds_in = sounds_out = 0;
-    ring_full = ending = 0;
+    ring_full = ending = slow = 0;
+    busy = 0;
     frame_now = counted = 0;
     __atomic_store_n(&running, 1, __ATOMIC_RELEASE);
     pthread_attr_init(&attr);
@@ -731,11 +883,12 @@ static void sound_add(uint32_t end)
 /* On the player's audio thread: nothing here waits. */
 static void block_add(void)
 {
-    uintptr_t writer = recorder(), play = object(PLAY);
+    uintptr_t writer = recorder(), play = object(PLAY), mixer = word(AT(MIXER));
+    uintptr_t beatfx = mixer ? word(mixer + MIXER_BEATFX) : 0;
     uint32_t place;
     Block *b;
 
-    if (!recorder_runs() || !play) {
+    if (!recorder_runs() || !play || !beatfx) {
         return;
     }
     place = word(word(writer + WRITER_COMPRESSOR) + COMPRESSOR_AT);
@@ -751,6 +904,9 @@ static void block_add(void)
     counted = place;
     for (unsigned deck = 0; deck < DECKS; deck++) {
         b->at[deck] = ((int32_t (*)(uintptr_t, uint32_t))AT(GET_POSITION))(play, deck);
+    }
+    for (unsigned i = 0; i < COUNT(switches); i++) {
+        b->switched[i] = word(beatfx + switches[i]);
     }
     sound_add(b->frame);
     __atomic_store_n(&frame_now, b->frame, __ATOMIC_RELEASE);

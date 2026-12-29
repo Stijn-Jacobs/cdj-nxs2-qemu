@@ -89,6 +89,8 @@ if grep -q '^cfg_services=.*fslgnome' /etc/rc.d/rc.conf; then
     until [ -S /tmp/.X11-unix/X0 ]; do sleep 1; done
     export DISPLAY=:0
 fi
+set -- @PLAYER@
+player=$1
 export HOME=/root LD_PRELOAD=/usr/lib/cdj/standin.so
 # The mods' knobs (CDJ_<NAME>=<value>) come on the kernel command line, for
 # the stand-in to read.
@@ -97,18 +99,16 @@ for arg in $(cat /proc/cmdline); do
     case $arg in
         CDJ_*=*)
             export "$arg"
-            # A mod's own library goes in front of the stand-in. This loader skips one that is
-            # missing but dies of one that was cut short, so it first goes in front of something
-            # that may die.
-            library=/usr/lib/cdj/mods/${arg%%=*}.so
-            if [ "${arg#*=}" != 0 ] && [ -f "$library" ] && LD_PRELOAD="$library" /bin/true; then
-                LD_PRELOAD="$library $LD_PRELOAD"
-            fi
             ;;
     esac
 done
-set -- @PLAYER@
-cd "${1%/*}" || exit 1
+cd "${player%/*}" || exit 1
+# As the player's own start script does in an update with a mod's library: such
+# an update has this file, and so has the overlay while a mod with one is on.
+if [ -f "$player.start" ]; then
+    shift
+    set -- "$player.start" "$@"
+fi
 # Until the player's window is up the stand-in keeps the loading screen on X.
 # Only the player may see this: a command run under the stand-in with it
 # would leave the screen's process holding that command's output.

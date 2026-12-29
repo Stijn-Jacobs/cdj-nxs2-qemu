@@ -214,7 +214,7 @@ def test_state_watch_lamp_word():
     word = state_watch.lamp_word(panel(0x01, 0x04))
     assert word == ("play=# cue=. slip=. master_tempo=# ring=. "
                     "source_sd=. source_link=. source_pc=. source_disc=. "
-                    "tempo_reset=. browse=. tag_list=. usb_indicator=.")
+                    "tempo_reset=. eject=. browse=. tag_list=. usb_indicator=.")
 
 
 

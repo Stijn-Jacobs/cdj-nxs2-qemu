@@ -332,16 +332,6 @@ class App:
 
     # -- drawing ------------------------------------------------------------------
 
-    def _recording(self):
-        """The status bar's entry while a set is being recorded."""
-        rec = getattr(self.decks[0].link, "recording", None)
-        if not rec:
-            return []
-        minutes, seconds = divmod(rec[0], 60)
-        by = {"player": "with the player's own recording", "link": "what the decks play",
-              "emulator": "by the emulator, no stick in USB 2"}[rec[1]]
-        return [("● REC", "%d:%02d  ·  %s" % (minutes, seconds, by), False)]
-
     def _present(self, status_due=False):
         """Put what changed on screen: the views' changed parts, and the status
         strip when it is due (every STATUS_S) and says something new."""
@@ -364,7 +354,7 @@ class App:
             w, h = self.window.size
             banner = self.mixer_wait and self.mixer_wait.words(
                 time.monotonic(), any(d.screen.connected for d in self.decks))
-            new = self.status.show(w, r, self._recording() + [d.health() for d in self.decks], self.hover_text,
+            new = self.status.show(w, r, [d.health() for d in self.decks], self.hover_text,
                                    banner)
             if (new or full) and self.status.surf is not None:
                 surf.blit(self.status.surf, (0, round((h - StatusBar.H) * r)))

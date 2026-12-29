@@ -188,6 +188,7 @@ class Model:
         self.upd_url = values.get("MODEL_UPD_URL", "")
         self.fw_page = values.get("MODEL_FW_PAGE", "")
         self.update_skips = values.get("MODEL_UPDATE_SKIPS", "")
+        self.update_start = values.get("MODEL_UPDATE_START", "")
         self.update_keys = values.get("MODEL_UPDATE_KEYS", "")
         # "<label byte> <mark>": how a patched section is made newer than the maker's
         at, _, mark = values.get("MODEL_UPDATE_RAISE", "").partition(" ")
@@ -265,6 +266,9 @@ class Model:
         self.modeline = values.get("MODEL_MODELINE", "")
         usb = values.get("MODEL_USB", "").split()
         self.usb = tuple(zip(usb[::2], usb[1::2]))
+        records_to = values.get("MODEL_RECORDS_TO", "")
+        # The number of that port, from 1; 0 for a player that says none.
+        self.records_to = [name for name, _where in self.usb].index(records_to) + 1 if records_to else 0
         self.storage = tuple(values.get("MODEL_STORAGE", "ext2 /root/settings").split())
         self.dirs = tuple(values.get("MODEL_DIRS", "").split())
         self.files = tuple(tuple(item.split(":", 1)) for item in values.get("MODEL_FILES", "").split())

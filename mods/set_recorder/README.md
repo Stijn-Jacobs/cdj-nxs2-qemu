@@ -12,73 +12,118 @@ the tempo and the faders as lanes you can edit.
 <!-- players:start -->
 | player | firmware | recording | mixer in the set |
 |---|---|---|---|
-| CDJ-2000NXS2 | 1.87 | TAG LIST and INFO held together for a second start and stop it, on any deck; it also switches Pro DJ Link and the tcnet mod on | none |
+| CDJ-2000NXS2 | 1.87 | TAG LIST and INFO held together for a second start and stop it, on each deck, which writes a log to its own stick; its DISC EJECT lamp blinks meanwhile | none |
 | XDJ-RX3 | 1.20 | MASTER REC starts and stops it | faders, EQ, effects and its sound |
 <!-- players:end -->
 
-[Recording a set](../../docs/using-the-deck.md#recording-a-set) says where a set
-goes and what is in its folder.
+The player does the recording itself and writes it to its USB stick. Afterwards a
+program on your computer, `recset.py`, makes the project from that stick. You need no
+other mod, and a deck records just as well alone.
+
+The mod has only been used on the emulated player, never on a real one, and
+`modtools/patch_update.py` does not write it into an update.
+
+## Switching it on
+
+Say yes to it in `./setup.sh`, or in `./setup.sh --reconfigure` when the player is set
+up already. For one start only:
+
+    CDJ_SET_RECORDER=1 ./start.sh
+
+With the mod on, the start gives the player a copy of each stick and keeps it. Your own
+stick is only read. The start boots the player from power-on, so it takes a little longer.
+
+## Recording on the XDJ-RX3
+
+1. Start the player with the mod on. Your stick is in USB 1. In USB 2 there is an empty
+   one of 8 GB, which takes up to about 2 GB of your disk for an hour of recording.
+   `MEDIA_IMG_SRC2=<image>` puts a stick of your own there.
+2. Press **MASTER REC** and play your set. **TRACK MARK** puts a mark in it.
+3. Press **MASTER REC** again to stop, and wait until its lamp is out.
+4. Close the player. The start says where the sticks are: two files in the folder
+   `sticks` beside `cdj.conf`. The recording is on the one that ends in `usb2.img`.
+5. Make the set, with the stick your tracks are on after `--stick usb1=`:
+
+       python mods/set_recorder/recset.py sticks/<name>-usb2.img my-set --stick usb1=sticks/<name>-usb1.img
+
+   When the start named no `usb1` file the player wrote nothing to that stick: name
+   the stick's own image there.
+
+**Room on the stick.** The player's own WAV takes 635 MB an hour. The log is small, except
+while an effect works on a deck, while it is scratched or plays backwards, and for five
+seconds after that: then the deck's sound goes in as well, which is 1.3 GB for an hour of
+it, for each deck. A stick that needs more than half of the time to write the log gets no
+more of that sound for the rest of the recording, so that the WAV can go on; those effects
+are then not in the project.
+
+## Recording on the CDJ-2000NXS2
+
+1. Start the deck with the mod on. It needs a stick that it can write to.
+2. Hold **TAG LIST** and **INFO** together for a second. The **DISC EJECT** lamp
+   blinks for as long as the deck records.
+3. The two keys also open their own screens. Press BROWSE or INFO to go back, and play
+   your set.
+4. Hold the two keys again to stop. The lamp stops blinking.
+5. Close the deck. The start says where its stick is: a file in the folder `sticks`
+   beside `cdj.conf`.
+6. Make the set:
+
+       python mods/set_recorder/recset.py sticks/<name>-usb1.img my-set
+
+The deck has no mixer, so its set has no faders, EQ, effects or sound: the project is
+made of your own tracks.
+
+If the lamp does not blink, the deck found nothing to write to: no stick or SD card, one
+that is locked, or one that is not FAT.
+
+**Two or more decks.** Every deck needs a stick or an SD card of its own to record to,
+also one that plays a track from another deck's stick. Link the decks
+(`CDJ_DJLINK=1`), start and stop the recording on each, and give all the sticks at once:
+
+    python mods/set_recorder/recset.py <stick 1> <stick 2> my-set
+
+A linked deck also notes the beats of the others, and `recset.py` lays the recordings
+together by those. The tracks need a beat grid for it. It says how far the beats are from
+the place it found; look at the project before you rely on it.
+
+## Making the set
+
+`recset.py` needs Python, and not the player. In the portable program, run it with the
+Python that comes with it, from the program's folder:
+
+    runtime\python\python.exe app\mods\set_recorder\recset.py <stick> my-set
 
 | | |
 |---|---|
-| knob | `CDJ_SET_RECORDER` |
-| on / off | `1` / `0` |
-| default | off |
+| `<stick>` | a kept stick, a real stick or a folder with its files |
+| `my-set` | the new folder for the set |
+| `--log <name>` | another recording than the last one on the stick, such as `REC001.SET` |
+| `--stick <name>=<stick>` | where the tracks are, when they are not on the stick with the recording |
+| `--effects daw` | makes the effects that FL Studio has itself with its own plugins, where that is possible |
+| `--effects none` | leaves the effects out of the project |
 
-**Turning it on.** `./setup.sh` asks about it in step 7 and saves the answer to
-`cdj.conf`; `./setup.sh --reconfigure` asks again. For one run,
-`CDJ_SET_RECORDER=1 ./start.sh`. The player's keys then start and stop a recording;
-without the mod they do what they do on the player and nothing else.
+It copies the tracks you played, writes `set.jsonl` with all that happened, and makes
+the FL Studio project. [What you get](../../docs/using-the-deck.md#what-you-get) lists
+the folder's files.
 
-`./start.sh --record <folder>` is the same mod, switched on for that start and
-recording into that folder from the start until the player is closed.
+The kept sticks stay until you delete them. One is as large as your stick, and every
+start in which the player wrote something leaves another.
 
-**What it changes.** The emulator reads from outside what the player does and writes
-the set down; on the CDJ-2000NXS2 it switches Pro DJ Link and the
-[tcnet mod](../tcnet/README.md) on, which send what it reads. The aim is a recorder in
-the player itself, and on the XDJ-RX3 there is one beside it, below. None of this has
-run on a real player: the mod is for the emulated player only, and
-`modtools/patch_update.py` does not have it.
+## When something goes wrong
 
-**In this folder**
+- **The power goes, or the player is closed while it records.** What was written until
+  then is there. On the CDJ-2000NXS2 the last 5 seconds can be missing.
+- **The stick is full.** The recording ends and what was written stays.
+- **The stick is pulled out.** The recording ends. Let a computer check that stick, as
+  with any stick pulled out while it is written.
+- **The disk of your computer has little room.** The start says so before you play.
 
-| | |
-|---|---|
-| `<player>/record.json` | what recording needs to know of a player. A player with this file has the mod |
-| `<player>/setfile.py` | reads what a recorder in the player itself leaves on the stick |
-| `xdjrx3/preload.c` | the recorder in the XDJ-RX3. Setup builds it with the emulator's own guest files |
-| `recset.py` | makes a set folder of what such a recorder left |
-| `settings.json` | what setup asks when the mod is on |
-| `daw/<DAW>.json` | what a DAW has and how it counts |
-| `daw/` | the programs that write a project from a set folder. They need Python and nothing else, and can be run again at any time, also for sets recorded with an earlier version |
-| `recorder/` | the recorder in the emulator |
-| [`SETLOG.md`](SETLOG.md) | the format of `set.jsonl`, which is all that a player and a DAW have in common |
-| `tables.py` | writes the tables on this page from those files |
-
-## In the XDJ-RX3
-
-With a USB stick in the player's second port, MASTER REC makes the player write its
-own `PIONEER REC/RECnnn.WAV`. With the mod on, a small library in the player writes
-`RECnnn.SET` beside it: where both decks are, and every loop, tempo, fader, EQ and
-effect, counted in the frames of the WAV. TRACK MARK starts a new WAV, as it does
-without the mod; one `.SET` goes with all WAVs of a recording and has the first
-one's name.
-
-    python mods/set_recorder/recset.py "<stick>/PIONEER REC/REC001.SET" my-set --stick usb1=<the stick with the tracks>
-    python mods/set_recorder/daw/set2flp.py my-set
-
-The library is loaded in front of the player's program with `LD_PRELOAD` and changes
-nothing in it. It knows version 1.20 by the program's size and checksum and does
-nothing in any other. A log that cannot be written, because the stick is full or gone,
-ends by itself; the player's WAV does not depend on it.
-
-In the emulator the stick is put back as it was when the player stops, the WAV and the
-`.SET` with it, so there the set folder the emulator writes is the one to use.
+The mod makes files of its own and does not write to the rekordbox library.
 
 ## The DAWs
 
 <!-- daws:start -->
-| DAW | file | written by | after each recording |
+| DAW | file | written by | by recset.py |
 |---|---|---|---|
 | DAWproject | `.dawproject` | `daw/set2dawproject.py` | no |
 | FL Studio | `.flp` | `daw/set2flp.py` | yes |
@@ -101,11 +146,19 @@ scale. The project does not, so it is louder than the recording there: turn the 
 master down if it clips.
 
 That sound takes about 21 MB for each minute of a deck. To leave
-both out, answer `none` when setup asks, or set `CDJ_SET_EFFECTS=none`. Of a set
-recorded with its effects a project without them can be written later with
-`--effects none`:
+both out, give `recset.py` `--effects none`, or write a project without them later:
 
     python mods/set_recorder/daw/set2flp.py my-set my-set/plain.flp --effects none
+
+**The DAW's own effects.** With `--effects daw`, for `recset.py` or for the writer
+of a DAW, the project makes an effect with a plugin of the DAW where this
+table names one. The deck's track then plays through the effect, and what you did with
+its knobs is on lanes you can edit. Where another effect worked on the deck in the same
+stretch, the whole stretch is as you heard it.
+
+An effect that sweeps from the beat is made only where the log says which beat that
+was: with QUANTIZE on, and not switched on in the middle between two. The program
+says of each stretch it left as recorded why it did.
 
 Where each effect is in the project:
 
@@ -117,15 +170,15 @@ Where each effect is in the project:
 | XDJ-RX3 | SOUND COLOR FX | SWEEP | other | as recorded | as recorded |
 | XDJ-RX3 | SOUND COLOR FX | NOISE | other | as recorded | as recorded |
 | XDJ-RX3 | SOUND COLOR FX | CRUSH | other | as recorded | as recorded |
-| XDJ-RX3 | SOUND COLOR FX | FILTER | filter | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | DELAY | delay | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | ECHO | delay | as recorded | as recorded |
+| XDJ-RX3 | SOUND COLOR FX | FILTER | filter | as recorded | Fruity Free Filter |
+| XDJ-RX3 | BEAT FX | DELAY | delay | as recorded | Fruity Delay 2 |
+| XDJ-RX3 | BEAT FX | ECHO | delay | as recorded | Fruity Delay 2 |
 | XDJ-RX3 | BEAT FX | PING PONG | other | as recorded | as recorded |
 | XDJ-RX3 | BEAT FX | SPIRAL | other | as recorded | as recorded |
 | XDJ-RX3 | BEAT FX | HELIX | other | as recorded | as recorded |
 | XDJ-RX3 | BEAT FX | REVERB | reverb | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | FLANGER | flanger | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | PHASER | phaser | as recorded | as recorded |
+| XDJ-RX3 | BEAT FX | FLANGER | flanger | as recorded | Fruity Flanger |
+| XDJ-RX3 | BEAT FX | PHASER | phaser | as recorded | Fruity Phaser |
 | XDJ-RX3 | BEAT FX | FILTER | moving filter | as recorded | as recorded |
 | XDJ-RX3 | BEAT FX | TRANS | gate | as recorded | as recorded |
 | XDJ-RX3 | BEAT FX | ROLL | repeat | as recorded | as recorded |
@@ -136,7 +189,7 @@ Where each effect is in the project:
 
 ## FL Studio
 
-    python mods/set_recorder/daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--effects recorded|none] [--full-paths]
+    python mods/set_recorder/daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--effects recorded|daw|none] [--full-paths]
 
 turns a set folder into an FL Studio project, written beside
 it. FL Studio is not needed to write one. It is written as FL Studio 2024 saves a
@@ -179,7 +232,7 @@ moved as a whole. `--full-paths` names them by their full path instead.
   knob up are not measured. Any other mixer gets FL Studio's plain bands.
   Each EQ lane drives the same band on the deck's `trim + EQ` and `fader`
   inserts, so edit the lane and not one of the two.
-- The effects are recorded sound: their knobs are not lanes you can edit. A deck's
+- Effects as recorded are sound: their knobs are not lanes you can edit. A deck's
   own faders and EQ do not work on such a piece either, as they are in it already.
 - A set of a deck without a mixer has no recorded sound and no lanes to edit, and
   nothing to hear scratches or reverse play in.
@@ -214,5 +267,49 @@ Look at these after opening one:
   differently. WAV, AIFF and FLAC have no such difference.
 - The EQ is one shelf or bell for each knob, within 2.3 dB of the XDJ-RX3's at half
   and full down.
+
+## How it works
+
+| | |
+|---|---|
+| knobs | `CDJ_SET_RECORDER`, `CDJ_MAIN_SETLOG` |
+| on / off | `1` / `0` |
+| default | off |
+
+**XDJ-RX3.** The player's own recorder writes `PIONEER REC/RECnnn.WAV`. A small library,
+loaded in front of the player's program with `LD_PRELOAD`, writes `RECnnn.SET` beside
+it: where both decks are, and every loop, tempo, fader, EQ and effect, counted in the
+frames of the WAV. A TRACK MARK starts a new WAV, as it does without the mod; one `.SET`
+goes with all WAVs of a recording and has the first one's name. The library changes
+nothing in the program. It knows version 1.20 by the program's size and a checksum of
+all but its instructions, and does nothing in any other. The WAV does not depend on it.
+
+In an update the library would lie beside the program, and a
+[script](../../linux/families/imx6-pdj/program.start) starts the two. It counts the
+starts with the library that did not last a minute, in one small file where the player
+keeps its settings. After three of them it starts the player without the library, and a
+start that lasts sets the count back. Installing the same update again does not: the way
+out is an update with another version of the library, or the maker's own, which has none.
+
+**CDJ-2000NXS2.** A patch of the MAIN firmware writes `CDJ-SET/0001.SET` and on to the
+USB stick, or to the SD card when no stick is in: the tracks with their path, play and
+stop, the position and every jump, the loops, the tempo and MASTER TEMPO. It puts the
+log on the stick every 5 seconds. DISC EJECT is dark otherwise without a disc, and lit
+with one.
+
+**In this folder**
+
+| | |
+|---|---|
+| `<player>/record.json` | what reading a player's log needs to know. A player with this file has the mod |
+| `xdjrx3/preload.c` | the recorder in the XDJ-RX3 |
+| `xdjrx3/preload.so` | the same, built |
+| `cdj2000nxs2/main_setlog.s` | the recorder in the CDJ-2000NXS2 |
+| `recset.py` | makes a set and its project of what the player left on its stick |
+| `recorder/` | the readers of the logs, for `recset.py` |
+| `daw/<DAW>.json` | what a DAW has and how it counts |
+| `daw/` | the programs that write a project from a set folder. They can be run again at any time, also for sets recorded with an earlier version |
+| [`SETLOG.md`](SETLOG.md) | the format of `set.jsonl`, which is all that a player and a DAW have in common |
+| `tables.py` | writes the tables on this page from those files |
 
 Back to the [mods](../../docs/mods.md).

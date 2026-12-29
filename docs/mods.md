@@ -254,6 +254,12 @@ player. A wrong flash can leave a player dead. If you put this file on your
 player, you do so at your own risk. Keep the original file, and expect that a
 mistake here could mean a trip through service mode's recovery path, or worse.
 
+**A mod that changes the display is the bigger risk.** On the CDJ-2000NXS2 the
+task that writes the display's flash is part of the display program it
+replaces. If the update is cut off, or the changed program does not start, the
+display may stay dark and the maker's file may not bring it back. This was read
+in the firmware and not tried.
+
 ### What the player's updater does with the file
 
 What each updater does with the file was read in its firmware code; the keys
@@ -428,8 +434,12 @@ The pages that patch in a browser build their lists from the same folders.
 `MOD_NAME`, `MOD_BLURB` (the sentence the mod is listed with) and `MOD_GUIDE`
 (what a DJ needs to know: what shows, which keys, what a track needs) in
 `mod.conf` are their words; left out, the name is made from the folder's and
-`MOD_DESCRIPTION` stands for the two texts. `MOD_WITHHELD="<why>"` keeps a mod
-off the patch page while it is not ready for a player.
+`MOD_DESCRIPTION` stands for the two texts. `MOD_WITHHELD="<why>"` is for a mod
+that is not ready for a player: the patch page lists it greyed with that reason.
+With `MOD_PAGE=no` it does not list it at all.
+
+`MOD_STICK=keep` is for a mod that writes to the stick what its user wants to have:
+a start with it on keeps what the player wrote (`MEDIA_COPY=keep`, [setup](setup.md)).
 
 `MOD_MEMORY` in `mod.conf` names the players whose running firmware can take
 the mod over USB (`install_mod.py`). Leave it out unless all of the mod is in
@@ -496,8 +506,19 @@ applies it; an update only gets it when you name it. Only the program changes
 in keeps its place when it fits there; else it goes to the end of the update,
 which is then larger than the maker's. Before anything is written the result is opened again with
 the key and compared with the original. An update of another version, or one
-somebody else changed, is refused, and so is a mod that is not a change of the
-program itself, such as `set_recorder`.
+somebody else changed, is refused, and so is a mod that sets `MOD_WITHHELD`.
+
+A mod with a library of its own for the player (`mods/<mod>/<player>/preload.c`)
+has it there built as well, `preload.so`: copy it from what
+`linux/standin/build.sh` makes. In an update it lies beside the program, and the
+player's own start script starts
+[`program.start`](../linux/families/imx6-pdj/program.start) in the program's
+place. That tries the library on `/bin/true` first. After three starts that did
+not last a minute it leaves the library out, so that a broken one cannot keep
+the player from starting. The emulator does the same with the same two files while the mod
+is on. The profile names the start script
+(`MODEL_UPDATE_START`). `CDJ_PATCH_WITHHELD=1` lets a withheld mod in, to try
+the update in the emulator.
 
 Before it writes anything, the player tests an update file for its model name
 and a CRC-32 over the whole file, and no signature. That test, run from the
@@ -519,15 +540,6 @@ this one is [untested on real hardware](#patching-a-real-firmware-update).
 
 To start the emulator from it, install it with setup's `--any-firmware`: setup
 knows the maker's update by its checksum.
-
-### Something to run beside the player
-
-A mod can also run something on the host while the player runs. Its `mod.conf` names
-a file of its folder in `MOD_BESIDE`, and can give `start.sh` an option that switches the
-mod on for one start (`MOD_OPTION`, `MOD_OPTION_HELP`). What that file has to have is at
-the top of [`launcher/beside.py`](../launcher/beside.py); `set_recorder` is the example.
-A mod with a choice besides on and off lists it in the JSON file `MOD_SETTINGS`
-names; setup asks it when the mod is switched on.
 
 ### What a mod author needs per player
 

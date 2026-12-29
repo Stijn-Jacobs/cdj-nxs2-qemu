@@ -42,6 +42,9 @@ FIXED = (0xe5941024, 0xe0711281, 0x5583200c, 0xe12fff1e)
 ROW = "no_master - patch sig=e5941024,e0611281,e583200c off=4 new=0xe0711281,0x5583200c\n"
 OTHERS = {"images/uImage": b"kernel" * 700, "images/u-boot.bin.nand": b"boot" * 900, "images/EUP.mot": b"S0 mcu",
           "tools/update": b"\x7fELF updater"}
+START = b'#!/bin/sh\nprogram="/root/pdj/rbp"\n[ -x $program ] && $program -r &\n'
+GUARD = b"#!/bin/sh\nexec ${0%.start}\n"
+LIBRARY = b"\x7fELF library" * 90
 
 
 def program(code=CODE, tail=b"data"):
@@ -55,7 +58,7 @@ def archive(code=program()):
     """The player's tar.gz: odd owners, modes and times, in an odd order."""
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w", format=tarfile.GNU_FORMAT) as t:
-        for name, data, mode, uid, when in (("pdj/start", b"#!/bin/sh\n", 0o775, 7, 11), ("pdj/rbp", code, 0o755, 0, 22),
+        for name, data, mode, uid, when in (("pdj/start", START, 0o775, 7, 11), ("pdj/rbp", code, 0o755, 0, 22),
                                             ("pdj/app.rev", b"Rev 1", 0o640, 1000, 33)):
             e = tarfile.TarInfo(name)
             e.size, e.mode, e.uid, e.mtime = len(data), mode, uid, when
@@ -80,6 +83,11 @@ def player(tmp_path, monkeypatch):
     family = tmp_path / "made-up"
     family.mkdir()
     (family / "standins.tbl").write_text(ROW)
+    (family / "program.start").write_bytes(GUARD)
+    (tmp_path / "preload.so").write_bytes(LIBRARY)
+    shipped = patch_linux.guest.shipped_libraries
+    monkeypatch.setattr(patch_linux.guest, "shipped_libraries", lambda name: (
+        [("set_recorder", "CDJ_SET_RECORDER", str(tmp_path / "preload.so"))] if name == "madeup" else shipped(name)))
     family_dir, mod_rows = patch_linux.guest.family_dir, patch_linux.guest.mod_rows
     monkeypatch.setattr(patch_linux.guest, "family_dir", lambda f: str(family) if f == "made-up" else family_dir(f))
     monkeypatch.setattr(patch_linux.guest, "mod_rows", lambda name: (
@@ -89,7 +97,7 @@ def player(tmp_path, monkeypatch):
         linux_family="made-up", linux_rootfs=["images/rootfs.cramfs:/", "images/pdj.tar.gz:/root"], is_linux=True,
         upd=["in.UPD"], upd_sha256=["0"], main_section="1", update_window_end=None, update_closed="",
         update_recovery="What the player does then.", update_room=0x10000, update_skips="never", update_raise=None,
-        update_keys="", update_keys_source="", update_other_parts="", update_raise_run=False,
+        update_keys="", update_keys_source="", update_other_parts="", update_raise_run=False, update_start="pdj/start",
         update_force_keys="",
         update_fixes={"sync_fix": ("no_master", "A fix")}, update_sha256="", fw_page="")
     real = model.load
@@ -210,8 +218,85 @@ def test_an_update_somebody_else_changed_is_refused(player, tmp_path, change):
 
 
 def test_a_mod_that_is_no_patch_of_the_program_is_refused(player, tmp_path):
-    refused(tmp_path, "needs the library the emulator loads, which has never run on a real player", "set_recorder")
+    refused(tmp_path, "nothing to write into a madeup .UPD. It runs in the emulator only for now.", "set_recorder")
     refused(tmp_path, "unknown mod nothing", "nothing")
+
+
+@pytest.fixture
+def with_library(player, monkeypatch):
+    """The made-up player, with the mod that has a library let into its update."""
+    monkeypatch.setenv(patch_linux.WITHHELD_TOO, "1")
+
+
+def test_a_library_goes_in_beside_the_program_and_its_guard_is_started(with_library, tmp_path, capsys):
+    patch(tmp_path, "sync_fix", "set_recorder")
+    assert "pdj/start changed in nothing else" in capsys.readouterr().out
+    before, after = unpacked(tmp_path, "in.UPD"), unpacked(tmp_path, "out.UPD")
+    old, new = entries(before.pop("images/pdj.tar.gz")), entries(after.pop("images/pdj.tar.gz"))
+    assert before == after
+    assert [e[0] for e in new] == ["pdj/start", "pdj/rbp", "pdj/rbp.start", "pdj/rbp.CDJ_SET_RECORDER.so", "pdj/app.rev"]
+    assert new[0] == old[0][:5] + (len(START) + 6, START.replace(b"/rbp", b"/rbp.start"))
+    assert new[1] == old[1][:6] + (program(FIXED),) and new[4] == old[2]
+    assert [e[1:5] for e in new[2:4]] == [old[1][1:5]] * 2 and [e[6] for e in new[2:4]] == [GUARD, LIBRARY]
+
+
+def test_a_library_and_a_fix_can_go_in_one_after_the_other(with_library, tmp_path, capsys):
+    both = patch(tmp_path, "sync_fix", "set_recorder", target="both.UPD")
+    patch(tmp_path, "sync_fix", target="fix.UPD")
+    patch(tmp_path, "set_recorder", target="library.UPD")
+    assert patch(tmp_path, "set_recorder", source="fix.UPD", target="a.UPD") == both
+    assert patch(tmp_path, "sync_fix", source="library.UPD", target="b.UPD") == both
+    capsys.readouterr()
+    assert patch(tmp_path, "sync_fix", "set_recorder", source="both.UPD", target="c.UPD") == both
+    assert "set_recorder already applied" in capsys.readouterr().out
+
+
+def test_a_library_that_is_not_ours_is_somebody_elses(with_library, tmp_path):
+    patch(tmp_path, "set_recorder", target="ours.UPD")
+    (tmp_path / "preload.so").write_bytes(LIBRARY[:-1] + b"?")
+    refused(tmp_path, "somebody else changed it", "sync_fix", source="ours.UPD")
+
+
+@pytest.mark.parametrize("start", [START * 2, b"#!/bin/sh\n"])
+def test_a_start_script_that_is_not_as_expected_gets_no_library(with_library, tmp_path, monkeypatch, start):
+    m = model.load("madeup")
+    changed = gzip.decompress(archive())
+    changed = patch_linux.replaced(changed, patch_linux.members(changed)["pdj/start"], start)
+    with pytest.raises(ValueError, match="does not start /root/pdj/rbp the way expected"):
+        patch_linux.with_libraries(changed, [("pdj/rbp.x.so", b"")], m)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the script needs a Linux loader")
+def test_the_guard_keeps_a_library_out_that_does_not_let_the_player_run(tmp_path):
+    """program.start itself, with a library that is skipped (no ELF file) and a
+    program that lives for no minute, or for one (made 0.2 s here)."""
+    family = os.path.join(EMU, "linux", "families", "imx6-pdj", "program.start")
+    settings, mounts = tmp_path / "settings", tmp_path / "mounts"
+    settings.mkdir()
+    mounts.write_text("ubi6:settings %s ubifs rw 0 0\n" % settings)
+    with open(family, encoding="utf-8") as f:
+        text = f.read()
+    for old, new in (("/root/settings", str(settings)), ("/proc/mounts", str(mounts)), ("sleep 60", "sleep 0.2")):
+        assert old in text
+        text = text.replace(old, new)
+    (tmp_path / "player.start").write_text(text)
+    (tmp_path / "player").write_text('#!/bin/sh\n[ -n "$LD_PRELOAD" ] && echo with $1 || echo without $1\nsleep ${LIVES:-0}\n')
+    for name in ("player", "player.start"):
+        (tmp_path / name).chmod(0o755)
+
+    def start(lives="0"):
+        done = subprocess.run([str(tmp_path / "player.start"), "-r"], capture_output=True, text=True, timeout=20,
+                              env={"PATH": os.environ["PATH"], "LIVES": lives})
+        return done.stdout.splitlines()[-1]
+    assert start() == "without -r" and not list(settings.iterdir())
+    library = tmp_path / "player.CDJ_X.so"
+    library.write_bytes(b"no library")
+    assert [start(), start(), start("0.6"), start(), start(), start()] == ["with -r"] * 6
+    assert [start(), start("0.6"), start()] == ["without -r"] * 3
+    library.write_bytes(b"the next update's")
+    assert start("0.6") == "with -r" and not list(settings.iterdir())
+    mounts.write_text("")
+    assert start() == "without -r"
 
 
 def test_an_archive_larger_than_the_player_reads_is_refused(player, tmp_path):
@@ -277,7 +362,7 @@ def test_every_linux_player_either_takes_a_patch_or_says_why_not(m):
     if m.update_room:
         assert m.update_recovery and m.key == "byok" and len(m.update_sha256) == 64
         assert patches and modelfw.no_update(m.id) is None
-        assert not {"set_recorder", "cdj_set_recorder"} & set(patches)
+        assert not any(patch.library for patch in patches.values())     # none has been let into an update
     else:
         assert not patches and modelfw.no_update(m.id) == modelfw.NO_UPDATE[m.update_closed]
 
@@ -315,6 +400,39 @@ def page(player, tmp_path):
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout)
     return run
+
+
+def on_page(row):
+    return {key: row[key] for key in ("patches", "withheld", "listed")}
+
+
+def test_the_page_lists_a_withheld_mod_with_its_reason(player):
+    found = {row["id"]: row for row in export_mods.linux_rows("xdjrx3", set())}
+    assert on_page(found["set_recorder"]) == {"patches": {"player": []}, "listed": True,
+                                              "withheld": "It runs in the emulator only for now."}
+    assert not found["sync_fix"]["withheld"]
+
+
+@needs_node
+def test_page_and_command_put_the_same_library_in(with_library, player, tmp_path, request):
+    page = request.getfixturevalue("page")
+    # The row comes from the mod's folder, which has nothing for a made-up player.
+    manifest = json.loads((tmp_path / "mods.json").read_text())
+    row = {**manifest["players"]["madeup"]["mods"][0], "id": "set_recorder", "patches": {"player": ["cdj_set_recorder"]}}
+    manifest["players"]["madeup"]["mods"] = [manifest["players"]["madeup"]["mods"][0], row]
+    (tmp_path / "mods.json").write_text(json.dumps(manifest))
+    both = ["sync_fix", "set_recorder"]
+    patch(tmp_path, *both, target="ours.UPD")
+    patch(tmp_path, "sync_fix", target="fix.UPD")
+    done = page(("in.UPD", "js.UPD", both), ("ours.UPD", "same.UPD", both), ("fix.UPD", "js2.UPD", ["set_recorder"]))
+    assert all(not job.get("error") for job in done), done
+    assert [r["fit"] for r in done[0]["inspect"]["rows"]] == ["fits", "fits"]
+    assert [r["fit"] for r in done[1]["inspect"]["rows"]] == ["present", "present"]
+    tars = [gzip.decompress(unpacked(tmp_path, name)["images/pdj.tar.gz"]) for name in ("ours.UPD", "js.UPD", "js2.UPD")]
+    assert tars[0] == tars[1] == tars[2]
+    assert (tmp_path / "same.UPD").read_bytes() == (tmp_path / "ours.UPD").read_bytes()
+    assert patch(tmp_path, *both, source="js.UPD", target="again.UPD") == (tmp_path / "js.UPD").read_bytes()
+    assert any("which guards pdj/rbp.CDJ_SET_RECORDER.so" in " ".join(line) for line in done[0]["checks"])
 
 
 def lines_of(rep):

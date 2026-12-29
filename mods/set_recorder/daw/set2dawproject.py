@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Write a recorded set as a DAWproject, the open exchange format of several DAWs.
 
-    python daw/set2dawproject.py <set folder> [out.dawproject] [--follow-tempo] [--effects recorded|none] [--embed | --full-paths]
+    python daw/set2dawproject.py <set folder> [out.dawproject] [--follow-tempo] [--effects recorded|daw|none] [--embed | --full-paths]
 
 The set folder holds set.jsonl and the sound it names. The project goes beside
 them and names them from there; --embed puts the sound into the project file.

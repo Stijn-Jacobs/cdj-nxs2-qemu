@@ -236,20 +236,21 @@ def picture(lay, key, player):
 
 
 def rows(player, held_back):
-    """The rows with a patch for the player that are not held back."""
+    """The rows with a patch for the player, or that say why they have none
+    yet (MOD_WITHHELD), and are not held back."""
     lay, names = layout.Layout(), routines.by_row()
     found = []
     for row in mod_rows.load(lay, player):
         patches = row_patches(player, names[row.key])
-        if patches and row.key not in held_back:
+        conf = model.parse(read(lay, 'mods', row.key, 'mod.conf'))
+        if (patches or conf.get('MOD_WITHHELD') and mod_rows.supports(row, player)) and row.key not in held_back:
             flat = [n for ns in patches.values() for n in ns]
-            conf = model.parse(read(lay, 'mods', row.key, 'mod.conf'))
             found.append({'id': row.key, **texts(row, conf), 'description': row.description,
                           'default': row.default == 'on', 'browser': conf.get('MOD_BROWSER') != 'no',
                           'patches': patches, 'picture': picture(lay, row.key, player),
                           'memory': mod_rows.in_memory(row, player),
                           'open': [n for n in flat if n in check_image.OPEN_GUI_SITES],
-                          'withheld': conf.get('MOD_WITHHELD')})
+                          'withheld': conf.get('MOD_WITHHELD'), 'listed': conf.get('MOD_PAGE') != 'no'})
     return sorted(found, key=lambda row: row['id'])
 
 
@@ -353,20 +354,31 @@ def player_json(player, held_back):
 
 
 def linux_rows(player, held_back):
-    """The rows of a Linux player: the mods whose rows all change its program,
-    and the fixes its profile names, which are no mod folders."""
+    """The rows of a Linux player: the mods that go into its update or say why
+    not, and the fixes its profile names, which are no mod folders."""
     lay, m, patches = layout.Layout(), model.load(player), patch_linux.mods_for(player)
     found = [{'id': name, 'name': name.replace('_', ' ').capitalize(), 'blurb': patches[name].what + '.',
               'guide': patches[name].what + '.', 'description': patches[name].what, 'default': True, 'picture': None,
               'patches': {'player': [name]}, 'withheld': None} for name in m.update_fixes]
     for row in mod_rows.load(lay, player):
         names = [name for name, patch in patches.items() if patch.what == row.key]
-        if names and row.key not in held_back:
-            conf = model.parse(read(lay, 'mods', row.key, 'mod.conf'))
+        conf = model.parse(read(lay, 'mods', row.key, 'mod.conf'))
+        why = None if names else conf.get('MOD_WITHHELD')
+        if (names or why and mod_rows.supports(row, player)) and row.key not in held_back:
             found.append({'id': row.key, **texts(row, conf), 'description': row.description,
                           'default': row.default == 'on', 'picture': picture(lay, row.key, player),
-                          'patches': {'player': names}, 'withheld': conf.get('MOD_WITHHELD')})
-    return [{**row, 'browser': False, 'memory': False, 'open': []} for row in found]
+                          'patches': {'player': names}, 'withheld': why,
+                          'listed': conf.get('MOD_PAGE') != 'no'})
+    return [{'listed': True, **row, 'browser': False, 'memory': False, 'open': []} for row in found]
+
+
+def linux_start(m):
+    """How a library gets into the player `m`: its start script, the path of the
+    program in that, and the script that guards the libraries."""
+    if not m.update_start:
+        return None
+    name, guard, program = patch_linux.start_file(m)
+    return {'script': m.update_start, 'path': program.decode(), 'name': name, 'guard': b64(guard)}
 
 
 def linux_json(player, held_back):
@@ -382,9 +394,10 @@ def linux_json(player, held_back):
             'mods': linux_rows(player, held_back), 'main': None, 'gui': None, 'dsp': None, 'live': None,
             'check': {'openGuiSites': []},
             'linux': {'archive': archive, 'program': program, 'room': m.update_room, 'sha256': m.update_sha256,
-                      'recovery': m.update_recovery, 'notChecked': [*validate.RESIDUAL, m.update_recovery],
+                      'start': linux_start(m), 'recovery': m.update_recovery, 'notChecked': [*validate.RESIDUAL, m.update_recovery],
                       'patches': {name: {'what': patch.what, 'versions': list(patch.fw_versions),
-                                         'rows': list(patch.rows.values())}
+                                         'rows': list(patch.rows.values()),
+                                         'library': patch.library and [patch.library[0], b64(patch.library[1])]}
                                   for name, patch in patch_linux.mods_for(player).items()}}}
 
 

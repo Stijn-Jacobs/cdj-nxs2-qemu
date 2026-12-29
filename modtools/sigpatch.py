@@ -62,9 +62,11 @@ import sigfind
 # after         names of hook mods on the same span whose routines must run
 #               before this one when both are selected; hooks without such a
 #               constraint run in alphabetical order
+# emulated_only  True: proven on the emulated player only, so patch_update.py
+#               does not offer it for a player's update
 Mod = collections.namedtuple(
-    'Mod', 'what target fw_versions sig start end args literal hook imports after',
-    defaults=((), False, False, (), ()))
+    'Mod', 'what target fw_versions sig start end args literal hook imports after emulated_only',
+    defaults=((), False, False, (), (), False))
 
 
 # A patch that rewrites bytes the firmware reads as data (the USB descriptors,

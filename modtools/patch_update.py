@@ -120,11 +120,13 @@ TARGETS = {
 
 
 def registry(model):
-    """{mod name: (target, module)} across every target module."""
+    """{mod name: (target, module)} across every target module, without the
+    mods that are for the emulated player only."""
     reg = {}
     for target, (_, _, mod) in TARGETS.items():
-        for name in mod.mods_for(model):
-            reg[name] = (target, mod)
+        for name, spec in mod.mods_for(model).items():
+            if not getattr(spec, 'emulated_only', False):
+                reg[name] = (target, mod)
     return reg
 
 
@@ -197,8 +199,8 @@ def main():
         if rows.get(arg):
             expanded = rows[arg]
         elif arg in rows:
-            die('%s has nothing to write into a %s .UPD%s' % (arg, model, '' if 'player' not in modelfw.load(model).sections
-                else ': there it needs the library the emulator loads, which has never run on a real player'))
+            why = patch_linux.withheld(arg) if 'player' in modelfw.load(model).sections else None
+            die('%s has nothing to write into a %s .UPD%s' % (arg, model, why and '. ' + why or ''))
         elif arg in reg:
             expanded = [arg]
         else:

@@ -19,26 +19,20 @@ A mod.conf sets, in the form of models/*.conf and in this order:
   MOD_MEMORY       the players of MOD_MODELS whose running firmware can take the
                    mod in memory, over USB (modtools/install_mod.py); left out for
                    a mod that only works from a patched update
+  MOD_STICK        "keep" for a mod that writes to the stick what its user wants
+                   to have: a start with it on keeps the stick (stick_copy.py),
+                   unless MEDIA_COPY says otherwise; left out otherwise
   MOD_DESCRIPTION  one line, asked as "<description>?" at setup and shown in
                    docs/mods.md
   MOD_NAME         the name the browser pages show the mod under
   MOD_BLURB        the sentence the patch page lists it with
   MOD_GUIDE        what a DJ needs to know of it: what shows, which keys, what
                    a track needs
-  MOD_BESIDE       the file of the mod's folder with what the launcher runs on
-                   the host beside the player (beside.py); left out for a mod
-                   that is all in the player
-  MOD_OPTION       an option of start.sh, with its value, that switches the mod
-                   on for one start and is handed to MOD_BESIDE's file, and
-  MOD_OPTION_HELP  its lines in start.sh --help
-  MOD_SETTINGS     a JSON file of the mod's folder with choices setup asks when
-                   the mod is on: [{"knob": the environment variable and
-                   cdj.conf key, "question", "values": {value: what it means},
-                   "default"}]
   MOD_BROWSER      "no" for a mod the browser page cannot run, one that needs
                    the network or a USB host; left out otherwise
-  MOD_WITHHELD     why the patch page does not offer the mod, for one that is
-                   not ready for a player; left out otherwise
+  MOD_PAGE         "no" for a withheld mod the patch page does not list either
+  MOD_WITHHELD     why the mod does not go into a player yet: the patch page
+                   lists it greyed with this; left out otherwise
 
 The pages make a name from the folder's and use MOD_DESCRIPTION where
 MOD_NAME, MOD_BLURB or MOD_GUIDE are left out.
@@ -64,8 +58,7 @@ from collections import namedtuple
 
 from . import model
 
-Mod = namedtuple("Mod", "key env on off default models description memory beside option option_help settings",
-                 defaults=("",) * 4 + ((),))
+Mod = namedtuple("Mod", "key env on off default models description memory stick", defaults=("", ""))
 
 
 def supports(mod, model_id):
@@ -83,13 +76,6 @@ def _hows(folder, name):
         with open(path, encoding="utf-8") as f:
             found[os.path.basename(os.path.dirname(path))] = json.load(f)["how"]
     return found
-
-
-def _settings(folder, name):
-    if not name:
-        return ()
-    with open(os.path.join(folder, name), encoding="utf-8") as f:
-        return json.load(f)
 
 
 def _described(text, hows, model_id):
@@ -114,9 +100,7 @@ def load(lay, model_id=None):
         hows = _hows(folder, v["MOD_DATA"]) if "MOD_DATA" in v else {}
         mods.append(Mod(os.path.basename(folder), v["MOD_ENV"], v["MOD_ON"], v["MOD_OFF"], v["MOD_DEFAULT"],
                         v["MOD_MODELS"] if "MOD_MODELS" in v else ",".join(hows),
-                        _described(v["MOD_DESCRIPTION"], hows, model_id), v.get("MOD_MEMORY", ""),
-                        v.get("MOD_BESIDE", ""), v.get("MOD_OPTION", ""), v.get("MOD_OPTION_HELP", ""),
-                        _settings(folder, v.get("MOD_SETTINGS", ""))))
+                        _described(v["MOD_DESCRIPTION"], hows, model_id), v.get("MOD_MEMORY", ""), v.get("MOD_STICK", "")))
     mods.sort(key=lambda m: m.default != "on")
     return [m for m in mods if model_id is None or supports(m, model_id)]
 
@@ -151,13 +135,15 @@ def apply(mods, c, env):
     """Set every mod's knob(s) in `env` (a dict, normally os.environ's own)
     from cdj.conf's values `c`, unless `env` already has a knob set -- the
     caller's own environment, or something start.py itself set (its
-    --service flag)."""
+    --service flag). A mod that is on and needs the stick kept asks for that."""
     for m in mods:
         saved = c.get(conf_key(m.env), "")
         value = saved if saved in (m.on, m.off) else default(mods, m.env)
         for name in env_names(m.env):
             if env.get(name, "") == "":
                 env[name] = value
+        if m.stick == "keep" and switched_on(m, c, env) and env.get("MEDIA_COPY", "") == "":
+            env["MEDIA_COPY"] = "keep"
 
 
 def switched_on(mod, c, env):

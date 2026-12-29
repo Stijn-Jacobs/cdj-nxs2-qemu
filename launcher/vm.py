@@ -68,7 +68,7 @@ import time
 from linux import image
 from midi import profiles
 
-from . import beside, controller, deck_panel, headphones, host, mcu_chips, mixer_dsp, mods, model, snapshot, vm_snapshot
+from . import controller, deck_panel, headphones, host, mcu_chips, mixer_dsp, model, mods, snapshot, stick_copy, vm_snapshot
 from .boot_deck import CODE_CACHE, _monsock, window_display
 from .chain import RunFile, nonempty, say
 from .deck import link_group
@@ -238,24 +238,6 @@ def _drive_at(argv, drive_id):
     return next(i for i, a in enumerate(argv) if a.startswith("file=") and (",id=%s," % drive_id) in a + ",")
 
 
-def create_sparse(path, size):
-    """A file of `size` zero bytes that takes no disk space until written.
-    NTFS has to be asked for a sparse file first. Its length is set by
-    writing the last byte: a truncate on Windows writes every zero."""
-    with open(path, "wb") as f:
-        if host.is_windows():
-            import ctypes
-            import msvcrt
-            from ctypes import wintypes
-
-            fsctl_set_sparse = 0x900C4
-            done = wintypes.DWORD()
-            ctypes.windll.kernel32.DeviceIoControl(wintypes.HANDLE(msvcrt.get_osfhandle(f.fileno())),
-                                                   fsctl_set_sparse, None, 0, None, 0, ctypes.byref(done), None)
-        f.seek(size - 1)
-        f.write(bytes(1))
-
-
 def with_dlls(lay, env):
     """`env` with MSYS2's mingw64 on PATH, where a QEMU from a checkout's
     build tree finds its DLLs."""
@@ -374,6 +356,11 @@ def wav_files(argv):
     return files
 
 
+def mod_knobs(lay, m, env):
+    """{knob: value} of the player's mods that this start sets."""
+    return {name: env[name] for mod in mods.load(lay, m.id) for name in mods.env_names(mod.env) if env.get(name)}
+
+
 def command(lay, m, env, net=False, link=""):
     """(argv, env) of the player's QEMU, with `net` its network card, or with
     `link` (ip:port) one on that Pro DJ Link segment. The guest initrd and the
@@ -401,8 +388,7 @@ def command(lay, m, env, net=False, link=""):
     env.update(knob.split("=", 1) for knob in outputs)
     # The mods' knobs reach the guest on the kernel command line; the
     # overlay's start script hands them to the player's stand-in.
-    knobs = ["%s=%s" % (name, env[name]) for mod in mods.load(lay, m.id)
-             for name in mods.env_names(mod.env) if env.get(name)]
+    knobs = ["%s=%s" % knob for knob in mod_knobs(lay, m, env).items()]
     # net.ifnames=0 keeps the network card eth0, the name the player's own
     # network code expects.
     cmdline = ["console=ttyAMA0 rdinit=/init logo.nologo vt.global_cursor_default=0"]
@@ -455,6 +441,27 @@ def link_mac(env):
 
 def stick(lay, env):
     return nonempty(env, "MEDIA_IMG_SRC", lay.usb_image)
+
+
+# When the disk is full the player gets an error for the write, as from a full
+# stick. QEMU would stop the whole player otherwise.
+WHEN_FULL = ",werror=report"
+
+
+def keep_sticks(lay, m, argv, env):
+    """With MEDIA_COPY=keep, the player's sticks in argv made copies that stay
+    (stick_copy.py)."""
+    if not stick_copy.wanted(env):
+        return None
+    kept = stick_copy.Copies(lay, m.id)
+    first = _drive_at(argv, "stick")
+    argv[first] = _drive(kept.add(stick(lay, env)), "stick", "raw", WHEN_FULL)
+    if any(",id=stick2," in a for a in argv):
+        argv[_drive_at(argv, "stick2")] = _drive(kept.add(env["MEDIA_IMG_SRC2"]), "stick2", "raw", WHEN_FULL)
+    elif m.records_to == 2:
+        argv[first + 1:first + 1] = ["-drive", _drive(kept.add(None), "stick2", "raw", WHEN_FULL)]
+    kept.make()
+    return kept
 
 
 def second_stick(m, env):
@@ -754,12 +761,13 @@ def prepare(lay, m, env):
     console log in."""
     os.makedirs(lay.logs, exist_ok=True)
     folder = model.extract_dir(lay, m)
-    image.guest_initrd(m, folder, standin(lay, m.guest_arch), cabinet(env))
+    image.guest_initrd(m, folder, standin(lay, m.guest_arch), cabinet(env),
+                       {name for name, value in mod_knobs(lay, m, env).items() if value != "0"})
     emmc = os.path.join(folder, "emmc.img")
     if not os.path.isfile(emmc):
         if not m.emmc_size:
             raise SystemExit("models/%s.conf sets no MODEL_EMMC_SIZE, the size of the unit's eMMC" % m.id)
-        create_sparse(emmc, m.emmc_size)
+        host.create_sparse(emmc, m.emmc_size)
 
 
 def _helpers(lay, env, bridge, app):
@@ -772,13 +780,13 @@ def _helpers(lay, env, bridge, app):
     return helper, subprocess.Popen(app, env=env) if app else None
 
 
-def start(m, env, dry, bridge=None, app=(), net=False, besides=()):
+def start(m, env, dry, bridge=None, app=(), net=False):
     """Run the player until its window closes or Ctrl-C; with `bridge`, the
     controller bridge's command, that bridge too, on the panel port; with
     `app`, the virtual deck app's command (GUI_DISPLAY then puts the screen on
     VNC), which is the window and drives the panel port; with both, they share
     that port (panel_share.py); with `net`, the
-    network card; with `besides`, what mods run beside the player (beside.py); with
+    network card; with
     DJLINK=1 in env, on the Pro DJ Link segment GROUP.
     start.main has checked that setup made everything it needs (setup.gaps)."""
     lay = Layout()
@@ -806,10 +814,7 @@ def start(m, env, dry, bridge=None, app=(), net=False, besides=()):
     controls, panels = deck_controls(m, mcus, env)
     argv += links + controls
     mcus += panels
-    # Last, so that every other device keeps its place without them.
-    argv += [arg for b in besides for arg in b.qemu_args]
-    watchers = [b for b in besides if b.wants_panel]
-    share = PanelShare(env["CDJ_VM_PANEL_PORT"]) if bridge and app or watchers else None
+    share = PanelShare(env["CDJ_VM_PANEL_PORT"]) if bridge and app else None
     if bridge or app:
         relay = ["--relay", "127.0.0.1:%s" % (share.port if share else env["CDJ_VM_PANEL_PORT"])]
         bridge = bridge and bridge + relay
@@ -827,6 +832,7 @@ def start(m, env, dry, bridge=None, app=(), net=False, besides=()):
         return 0
     prepare(lay, m, env)
     reach = plan_snapshot(lay, m, argv, env) if env.get("SNAPSHOT") else None
+    kept = keep_sticks(lay, m, argv, env)
     say("%s: a virtual machine with the USB stick; its console is logs/%s.log." % (m.title, m.id))
     say("panel port 127.0.0.1:%s, QMP 127.0.0.1:%s" % (env["CDJ_VM_PANEL_PORT"], env["CDJ_VM_QMP_PORT"]))
     say("the first boot takes a minute; close the window or press Ctrl-C to stop.")
@@ -836,10 +842,7 @@ def start(m, env, dry, bridge=None, app=(), net=False, besides=()):
     qemu = subprocess.Popen(argv, env=env)
     running = RunFile(pid_file(lay, m), str(qemu.pid))
     running_mcus = _start_mcus(lay, m, mcus, env)
-    helper = window = up = None
-    if besides:
-        mounted = zip([where for _name, where in m.usb], [stick(lay, env), env.get("MEDIA_IMG_SRC2")])
-        now = beside.Running([s for s in mounted if s[1]], share.tell if share else None)
+    helper = window = None
     if reach:
         reach.start()
         if reach.uses_panel and (bridge or app):
@@ -847,19 +850,10 @@ def start(m, env, dry, bridge=None, app=(), net=False, besides=()):
             say("the %s opens once the point is saved" % ("virtual deck app" if app else "controller bridge"))
     try:
         while qemu.poll() is None and not (window and window.poll() is not None):
-            if not up and (not reach or reach.done()):
-                up = True       # a saved point holds nothing of theirs
-                for b in besides:
-                    b.start(now)
-                for b in watchers:
-                    share.watchers.append(b.lines)
             if (bridge or app) and not (helper or window) and not (reach and reach.uses_panel and not reach.done()):
                 if share:
                     share.start()
                 helper, window = _helpers(lay, env, bridge, app)
-            if up:
-                for b in besides:
-                    b.poll()
             # With the app, closing its window stops the player.
             time.sleep(0.5)
             running_mcus = _supervise_mcus(qemu, running_mcus)
@@ -877,8 +871,6 @@ def start(m, env, dry, bridge=None, app=(), net=False, besides=()):
                 p.terminate()
         if share:
             share.close()
-        for b in besides:
-            b.close()
         for wav in wavs:
             wav.close()
         host.finish_wav(env.get("AUDIODEV"))
@@ -887,5 +879,7 @@ def start(m, env, dry, bridge=None, app=(), net=False, besides=()):
         console.close()
         if reach:
             reach.clean()
+        if kept:
+            kept.close()
     say("stopped.")
     return 0

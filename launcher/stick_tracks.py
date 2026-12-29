@@ -6,7 +6,9 @@ The stick is the image the player was started with, only read.
 """
 
 import os
+import shutil
 import struct
+import warnings
 
 from . import partial_stick
 
@@ -37,32 +39,29 @@ def tempo(grid):
     return 60000 * (len(grid) - 1) / (grid[-1][1] - grid[0][1]) if len(grid) > 8 and grid[-1][1] > grid[0][1] else None
 
 
-class Stick:
-    """ValueError when the image or its database cannot be read."""
+class Files:
+    """The files of a stick, a folder or an image. ValueError when the image cannot be read."""
 
-    def __init__(self, path):
-        self.path = path
-        self.fs = None if os.path.isdir(path) else self._open(path)
-        try:
-            data = self.read(DATABASE)
-        except OSError:
-            raise ValueError("the stick has no rekordbox database (%s)" % DATABASE) from None
-        self.tracks = [t for t in partial_stick.read_tracks(data) if t["audio"]]
+    def __init__(self, source):
+        self.path = source
+        self.fs = None if os.path.isdir(source) else self._open(source)
 
     @staticmethod
-    def _open(path):
+    def _open(source):
         try:
-            from pyfatfs.PyFatFS import PyFatFS
+            from pyfatfs.PyFatFS import PyFatBytesIOFS
         except ImportError:
             raise ValueError("reading the stick needs pyfatfs: python -m pip install -r requirements.txt") from None
+        raw = open(source, "rb")
         try:
-            with open(path, "rb") as f:
-                boot = f.read(SECTOR)
+            boot = raw.read(SECTOR)
             first = struct.unpack_from("<I", boot, 446 + 8)[0]
             # A stick without a partition table starts with its boot sector's jump.
-            return PyFatFS(path, offset=0 if boot[:1] in (b"\xeb", b"\xe9") else first * SECTOR, read_only=True)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")     # a stick in use counts as not unmounted
+                return PyFatBytesIOFS(raw, offset=0 if boot[:1] in (b"\xeb", b"\xe9") else first * SECTOR)
         except Exception as e:      # pyfatfs raises its own kinds for what it does not know
-            raise ValueError("the stick image %s cannot be read: %s" % (path, e)) from None
+            raise ValueError("the stick image %s cannot be read: %s" % (source, e)) from None
 
     def read(self, name):
         """The bytes of a file on the stick. OSError when it is not there."""
@@ -76,6 +75,39 @@ class Stick:
             return self.fs.readbytes(name)
         except Exception as e:
             raise OSError("%s: %s" % (name, e)) from None
+
+    def copy(self, name, to):
+        """Writes a file of the stick to the file `to`, however large it is."""
+        try:
+            if self.fs is None:
+                shutil.copyfile(partial_stick.find(self.path, name) or os.path.join(self.path, name.strip("/")), to)
+                return
+            with self.fs.openbin(name) as f, open(to, "wb") as out:
+                shutil.copyfileobj(f, out, 1 << 20)
+        except Exception as e:
+            raise OSError("%s: %s" % (name, e)) from None
+
+    def names(self, folder):
+        """The names in a folder of the stick, none when it is not there."""
+        if self.fs is None:
+            path = os.path.join(self.path, folder.strip("/"))
+            return sorted(os.listdir(path)) if os.path.isdir(path) else []
+        try:
+            return sorted(self.fs.listdir(folder)) if self.fs.exists(folder) else []
+        except Exception as e:
+            raise OSError("%s: %s" % (folder, e)) from None
+
+
+class Stick(Files):
+    """A stick with a rekordbox database. ValueError without one."""
+
+    def __init__(self, path):
+        super().__init__(path)
+        try:
+            data = self.read(DATABASE)
+        except OSError:
+            raise ValueError("the stick has no rekordbox database (%s)" % DATABASE) from None
+        self.tracks = [t for t in partial_stick.read_tracks(data) if t["audio"]]
 
     def track(self, name):
         """The database's row of the audio file `name`, or None."""

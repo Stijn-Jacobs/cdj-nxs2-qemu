@@ -875,16 +875,11 @@ class ConsoleView:
         lamp is the last one chosen of its group lit instead: a mixer blinks
         the lamp of the effect that is on, which a steady light would hide."""
         lit = set()
-        rec = self.link.recording
-        # Where only the emulator records, the player's lamp stays dark: it is lit here.
-        ours = rec[2] if rec and rec[1] == "emulator" else None
         for c in self.face.controls:
             if not c.lamp:
                 continue
             state = self._lamp_state(c.lamp, c.deck)
-            if ours and self.player.LAMPS.get(c.lamp) == ours:
-                on = True
-            elif state.live and state.pnl is not None:
+            if state.live and state.pnl is not None:
                 on = state.lamp(c.lamp, self.player.LAMPS)
             else:
                 on = self.chosen.get(c.group) == c.name
