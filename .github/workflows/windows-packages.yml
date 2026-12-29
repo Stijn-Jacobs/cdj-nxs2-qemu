@@ -1,0 +1,22 @@
+# Once a week: can every MSYS2 package that a Windows build takes still be
+# downloaded? They are fixed files (scripts/build/msys2_packages.txt); one that
+# is gone is named here before a build stops on it. Nothing is built.
+name: windows-packages
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: every MSYS2 package is still there
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: Ask for each of them
+        run: bash scripts/build/msys2_packages.sh --check

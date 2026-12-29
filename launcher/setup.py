@@ -386,7 +386,7 @@ class Setup:
             pk = " ".join(prerequisites.packages_for(self.platform, missing)) + " "
             if self.platform == host.WINDOWS:
                 con.info("install them:")
-                for command in prerequisites.pacman_commands(missing):
+                for command in prerequisites.msys2_commands(missing):
                     con.info("  %s%s%s" % (con.B, command, con.N))
             elif self.platform == host.MACOS:
                 con.info("install them:  %sbrew install %s%s" % (con.B, pk, con.N))
@@ -489,7 +489,7 @@ class Setup:
             if pythons.has("python3", "PIL"):
                 con.good("Pillow for the playhead scorer (python3)")
             else:
-                fix = {host.WINDOWS: "pacman -S --needed mingw-w64-x86_64-python-pillow",
+                fix = {host.WINDOWS: prerequisites.MSYS2_PACKAGES + " python-pillow",
                        # The scorer runs on python3 itself, not .venv; Homebrew's
                        # refuses a plain --user install (PEP 668).
                        host.MACOS: "python3 -m pip install --user --break-system-packages Pillow"}.get(

@@ -567,29 +567,16 @@ def test_the_kernel_phase_hint_follows_how_far_its_log_got(tmp_path, capsys, log
     assert ("brew install" in out) == (says == "brew install")
 
 
-def test_windows_gets_gtk_as_files_since_msys2_dropped_it_from_its_lists():
+def test_windows_gets_mingw64_packages_as_files_and_the_rest_from_pacman():
     from launcher import prerequisites
 
-    missing = ["ninja", "gtk+-3.0"]
-    assert prerequisites.packages_for(host.WINDOWS, missing) == ["mingw-w64-x86_64-ninja"]
-    names, files = prerequisites.pacman_commands(missing)
-    assert names == "pacman -S --needed mingw-w64-x86_64-ninja"
-    assert files.startswith("pacman -U --needed https://repo.msys2.org/") and "gtk3-3" in files
-    assert len(prerequisites.files_for(host.WINDOWS, missing)) == len(prerequisites.GTK_FILES)
-    assert prerequisites.pacman_commands(["ninja"]) == [names]
-    assert prerequisites.files_for(host.LINUX, missing) == []
-
-
-def test_windows_gets_every_package_msys2_dropped_as_a_file():
-    from launcher import prerequisites
-
-    assert prerequisites.packages_for(host.WINDOWS, ["pixman-1", "distlib"]) == []
-    alone, = prerequisites.pacman_commands(["pixman-1"])
-    assert "{" not in alone and "/mingw-w64-x86_64-pixman-" in alone
-    files = prerequisites.files_for(host.WINDOWS, ["glib-2.0", "gtk+-3.0", "pixman-1", "distlib"])
-    assert len(files) == len(set(files)) and prerequisites.packages_for(host.WINDOWS, ["glib-2.0"]) == []
-    for name in ("glib2", "harfbuzz", "libtiff", "gtk3", "cairo", "lzo2", "pixman", "python-distlib"):
-        assert sum("mingw-w64-x86_64-%s-" % name in f for f in files) == 1
+    missing = ["make", "ninja", "gtk+-3.0", "sdl2", "glib-2.0"]
+    assert prerequisites.packages_for(host.WINDOWS, missing) == ["make"]
+    assert prerequisites.mingw_for(host.WINDOWS, missing) == ["glib2", "gtk3", "ninja", "sdl2-compat"]
+    assert prerequisites.msys2_commands(missing) == [
+        "pacman -S --needed make", "bash scripts/build/msys2_packages.sh glib2 gtk3 ninja sdl2-compat"]
+    assert prerequisites.msys2_commands(["ninja"]) == ["bash scripts/build/msys2_packages.sh ninja"]
+    assert prerequisites.mingw_for(host.LINUX, missing) == []
 
 
 def test_setup_unpacks_again_when_an_older_version_left_the_mixers_program_out(tmp_path, capsys):

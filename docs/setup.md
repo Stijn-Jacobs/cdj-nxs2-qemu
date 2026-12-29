@@ -78,7 +78,9 @@ module's generator also needs the module built again (see [DSP module](dsp-modul
 skipped when it is already done:
 
 1. **Prerequisites**: checks compilers, libraries and Python packages, and
-   prints the exact `pacman`, `apt` or `brew` command for whatever is missing.
+   prints the exact command (`pacman`, `apt`, `brew`) for whatever is missing. On
+   Windows most of it comes through `scripts/build/msys2_packages.sh`, as MSYS2 is
+   dropping its MINGW64 packages from `pacman`'s lists.
 2. **Build**: fetches QEMU 11.1.2, applies this project's patches and builds
    what your player needs, with a progress line per phase and full logs in
    `logs/` (10–40 minutes). For the CDJ-2000NXS2 that is the MAIN emulator

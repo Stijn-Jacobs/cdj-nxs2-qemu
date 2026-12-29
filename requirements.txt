@@ -14,8 +14,8 @@
 #
 # --- MSYS2 mingw64 Python (the one `python3` resolves to in a MINGW64 shell) ---
 # It is marked EXTERNALLY-MANAGED, so pip refuses to install into it. Use
-# pacman where a package exists:
-#     pacman -S --needed mingw-w64-x86_64-python-pillow
+# MSYS2's package where there is one:
+#     bash scripts/build/msys2_packages.sh python-pillow
 # pyfatfs, mido and python-rtmidi have no mingw package, and python-rtmidi does
 # not build for it. Install them into a native Windows Python (python.org, or
 # the Microsoft Store): `py -3 -m pip install -r requirements.txt`. ./setup.sh

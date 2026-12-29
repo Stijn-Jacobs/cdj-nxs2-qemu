@@ -26,7 +26,8 @@
 # branch: the guest kernels, when linux/kernel/ is the same, and on Linux the
 # compiler's results (ccache). clean=1 builds those from scratch too.
 name: release
-run-name: release (${{ inputs.platforms || 'all platforms' }}) ${{ github.event.release.tag_name || inputs.tag }}
+run-name: >-
+  release (${{ inputs.platforms || 'all platforms' }}) ${{ github.event.release.tag_name || inputs.tag }}
 
 on:
   release:
@@ -154,20 +155,24 @@ jobs:
         with:
           msystem: MINGW64
           update: true
-          install: mingw-w64-x86_64-python
+          # An earlier run's downloads would hide that a server lost one.
+          cache: ${{ env.CLEAN == '' }}
       - uses: actions/download-artifact@v4.3.0
         with:
           pattern: guest-*
           merge-multiple: true
           path: ${{ runner.temp }}/guest
+      - name: Python (Windows)
+        if: runner.os == 'Windows'
+        run: bash scripts/build/msys2_packages.sh --yes python
       - name: Prerequisites, as setup.sh lists them
         run: |
           pkgs="$(PYTHONPATH=. python3 -m launcher packages 2>/dev/null || PYTHONPATH=. python -m launcher packages)"
           echo "missing: ${pkgs:-nothing}"
           case "$RUNNER_OS" in
-            Windows) files="$(PYTHONPATH=. python3 -m launcher packages --files 2>/dev/null || PYTHONPATH=. python -m launcher packages --files)"
-                     [ -z "$pkgs" ] || pacman -S --needed --noconfirm $pkgs
-                     [ -z "$files" ] || pacman -U --needed --noconfirm $files ;;
+            Windows) [ -z "$pkgs" ] || pacman -S --needed --noconfirm $pkgs
+                     mingw="$(PYTHONPATH=. python3 -m launcher packages --mingw)"
+                     [ -z "$mingw" ] || bash scripts/build/msys2_packages.sh --yes $mingw ;;
             # The Intel image ships python.org links in /usr/local/bin, so the
             # newer Homebrew Python a dependency pulls in installs but cannot link.
             macOS) [ -z "$pkgs" ] || brew install $pkgs ||
