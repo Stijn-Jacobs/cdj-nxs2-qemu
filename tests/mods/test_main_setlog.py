@@ -485,9 +485,6 @@ def test_the_row_switches_the_routine_on():
     assert "CDJ_MAIN_SETLOG" in row.env.split("+") and row.default == "off"
 
 
-def test_a_player_s_update_does_not_get_it(tmp_path):
+def test_a_player_s_update_can_get_it():
     listed = run_script("modtools/patch_update.py", "--list")
-    assert "tcnet" in listed.stdout and "set_recorder" not in listed.stdout and "setlog" not in listed.stdout
-    for name in ("set_recorder", "setlog"):
-        refused = run_script("modtools/patch_update.py", tmp_path / "in.UPD", tmp_path / "out.UPD", name)
-        assert refused.returncode and name in refused.stderr
+    assert "tcnet" in listed.stdout and "setlog" in listed.stdout

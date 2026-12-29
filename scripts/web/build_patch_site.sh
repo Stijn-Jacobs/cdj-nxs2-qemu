@@ -42,4 +42,20 @@ for player in json.load(open(sys.argv[1]))["players"].values():
             print(row["picture"]["light"]); print(row["picture"]["dark"])' "$OUT/mods.json" | sort -u | tr -d '\r' |
 while read -r picture; do cp "$EMU/docs/img/$picture" "$OUT/patch/img/$picture"; done
 
+# Every script, style sheet and list is asked for under the version of the whole
+# set (?v=...), so that a browser never puts a kept old file beside new ones.
+python3 - "$OUT" <<'PY'
+import glob, hashlib, os, re, sys
+out = sys.argv[1]
+files = sorted(glob.glob(os.path.join(out, "*.js")) + glob.glob(os.path.join(out, "patch", "*.js")) +
+               [os.path.join(out, "mods.json"), os.path.join(out, "patch", "patch.css"), os.path.join(out, "patch", "index.html")])
+data = {name: open(name, "rb").read() for name in files}
+version = hashlib.sha256(b"".join(data.values())).hexdigest()[:12].encode()
+load = re.compile(rb"""((?:from\s+|import\(\s*|new URL\(\s*|loadMods\(\s*|href=|src=)(['"])\.{0,2}/?[\w./-]+\.(?:js|css|json))(?=\2)""")
+for name, text in data.items():
+    if not name.endswith(".json"):
+        with open(name, "wb") as fh:
+            fh.write(load.sub(rb"\1?v=" + version, text))
+PY
+
 du -sh "$OUT"

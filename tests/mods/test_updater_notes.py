@@ -23,22 +23,35 @@ def test_the_table_in_the_guide_says_what_the_profiles_say():
     load = validate.modelfw.cdj_model.load
     asked = [load(path[:-len('.conf')]) for path in sorted(os.listdir(os.path.join(EMU, 'models')))
              if path.endswith('.conf')]
-    want = [[m.title, m.update_keys, '`%s`' % validate.modelfw.main_file(m.id)[0], ANSWERS[m.update_skips]]
+    want = [[m.title, m.update_keys, '`%s`' % validate.modelfw.main_file(m.id)[0], ANSWERS[m.update_skips],
+             m.update_force_keys or 'not needed']
             for m in asked if m.update_skips]
     assert sorted(rows) == sorted(want)
 
 
-def test_the_name_and_the_keys_come_from_the_profile():
-    nxs2 = ' '.join(validate.flashing_notes('cdj2000nxs2'))
-    assert 'C2KNXS2.UPD' in nxs2 and 'USB STOP' in nxs2
-    for player in ('xdj700', 'cdj2000nxs'):
-        said = ' '.join(validate.flashing_notes(player))
-        assert 'USB STOP' not in said and 'has not been read' in said
+def test_every_player_that_checks_the_version_has_keys_that_write_any():
+    load = validate.modelfw.cdj_model.load
+    checks = [m for m in map(load, validate.modelfw.cdj_model.list_models()) if m.update_skips not in ('', 'never')]
+    assert checks
+    for m in checks:
+        said = ' '.join(validate.flashing_notes(m.id))
+        assert m.update_force_keys and 'With %s held' % m.update_force_keys in said
+        assert ('on a real' in said) == m.update_force_used
 
 
 def test_a_player_that_compares_no_version_is_not_said_to_skip():
     said = ' '.join(validate.flashing_notes('xdjrx3'))
     assert 'without comparing' in said and 'XDJRX3.UPD' in said and 'skips' not in said
+
+
+@pytest.mark.parametrize('player, said', [
+    ('cdj2000nxs2', '(1.871 for 1.87)'), ('cdj2000nxs2', 'hold MEDIA SELECT/USB, RELOOP and USB STOP'), ('cdj2000nxs', '(1.441 for 1.44)'),
+    ('xdj700', '(1.151 for 1.15)'), ('xdj700', 'hold IN, RELOOP/EXIT and USB STOP'),
+    ('cdj850', 'hold BACK and RELOOP/EXIT'), ('cdj850', 'already has another one'), ('xdjrx3', 'any version'),
+])
+def test_the_steps_say_how_to_get_past_the_version_check(player, said):
+    steps = ' '.join(validate.install_steps(player))
+    assert said in steps and validate.modelfw.main_file(player)[0] in steps
 
 
 @pytest.mark.parametrize('player, version, noted', [

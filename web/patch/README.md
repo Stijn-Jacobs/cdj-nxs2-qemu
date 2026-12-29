@@ -34,8 +34,7 @@ recognised and not written twice; bytes someone else changed are kept.
 
 Only what a visitor can put into a player is listed. Left out are a mod the
 checks cannot show safe, a mod whose `mod.conf` gives a reason in
-`MOD_WITHHELD`, mods with no firmware patch (settings of the emulator, and
-the XDJ-RX3's `set_recorder`, a library beside its program) and
+`MOD_WITHHELD`, mods with no firmware patch (settings of the emulator) and
 the players no patched update can be made for; the page says for each why, in
 the words `patch_update.py` refuses it with.
 

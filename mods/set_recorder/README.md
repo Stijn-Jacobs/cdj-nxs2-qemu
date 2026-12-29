@@ -20,8 +20,10 @@ The player does the recording itself and writes it to its USB stick. Afterwards 
 program on your computer, `recset.py`, makes the project from that stick. You need no
 other mod, and a deck records just as well alone.
 
-The mod has only been used on the emulated player, never on a real one, and
-`modtools/patch_update.py` does not write it into an update.
+The mod has only been used on the emulated player, never on a real one. The patch page
+and `modtools/patch_update.py` can write it into the player's own firmware update.
+Use a stick with plenty of free space: on a nearly full one a CDJ-2000NXS2 may stall
+while it looks for room, and that could interrupt the music.
 
 ## Switching it on
 
@@ -57,6 +59,11 @@ more of that sound for the rest of the recording, so that the WAV can go on; tho
 are then not in the project.
 
 ## Recording on the CDJ-2000NXS2
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/set_recorder-keys-dark.webp">
+<img src="../../docs/img/mods/set_recorder-keys-light.webp" alt="The top of a CDJ-2000NXS2 with a track playing: TAG LIST and INFO, held together for a second to start and stop the recording, and DISC EJECT, which blinks while it records, are outlined" width="880">
+</picture>
 
 1. Start the deck with the mod on. It needs a stick that it can write to.
 2. Hold **TAG LIST** and **INFO** together for a second. The **DISC EJECT** lamp

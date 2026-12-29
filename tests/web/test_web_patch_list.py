@@ -80,3 +80,12 @@ def test_a_new_player_is_listed_from_its_registries(copy):
     assert new["title"] == "MADE-UP-9" and new["face"] is False and new["live"]
     assert [r["id"] for r in new["mods"]] == [MADE_UP]
     assert new["update"]["page"] == players["cdj2000nxs2"]["update"]["page"]
+
+
+def test_a_mod_shows_each_player_its_own_picture_and_keys(tmp_path):
+    players = export(Path(path()), tmp_path / "mods.json")
+    rx3, nxs2 = (row(players, model, "set_recorder") for model in ("xdjrx3", "cdj2000nxs2"))
+    assert rx3["picture"]["light"] == "mods/set_recorder-light.webp"
+    assert nxs2["picture"]["light"] == "mods/set_recorder-keys-light.webp"
+    assert rx3["guide"].startswith("MASTER REC") and "TAG LIST" not in rx3["guide"]
+    assert nxs2["guide"].startswith("TAG LIST and INFO") and "MASTER REC" not in nxs2["guide"]

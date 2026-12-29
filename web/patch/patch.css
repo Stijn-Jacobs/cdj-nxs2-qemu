@@ -404,6 +404,12 @@ pre {
 .risk li strong { font-weight: 600; color: var(--ink); }
 #handover { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 #handover > * + * { margin-top: 12px; }
+#install { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+#install > * + * { margin-top: 10px; }
+#install ol { padding-left: 20px; list-style: decimal; }
+#install li { font-size: 14px; color: var(--dim); text-wrap: pretty; }
+#install li + li { margin-top: 6px; }
+#install details ul { margin-top: 10px; padding-left: 20px; list-style: disc; }
 #back { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 #back > * + * { margin-top: 12px; }
 #back .button { width: 100%; }

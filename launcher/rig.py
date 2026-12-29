@@ -274,14 +274,16 @@ def rig_env(env, tag, ndecks, frames):
 
 def raise_priority(lay, env, tag):
     """PRIO=AboveNormal|High|Normal: Windows priority class for every QEMU
-    this start runs and for its mixer's DSP. A busy desktop otherwise keeps the vCPUs off the CPU."""
+    this start runs and for its mixer's DSP, set by a helper that ends with
+    this process. A busy desktop otherwise keeps the vCPUs off the CPU."""
     prio = nonempty(env, "PRIO", "AboveNormal")
     if host.is_windows() and prio != "Normal":
         ps = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0",
                           "powershell.exe")
         with open(os.path.join(lay.tmp, "%s-prio.txt" % tag), "wb") as log:
             subprocess.Popen([ps, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                              os.path.join(lay.run, "raise_priority.ps1"), "-Seconds", "0", "-Class", prio],
+                              os.path.join(lay.run, "raise_priority.ps1"), "-Seconds", "0", "-Class", prio,
+                              "-Parent", str(os.getpid())],
                              stdout=log, stderr=subprocess.STDOUT)
         chain.say("[%s] QEMU priority %s (PRIO=Normal to disable; log /tmp/%s-prio.txt)" % (tag, prio, tag))
 

@@ -128,3 +128,21 @@ def test_a_picture_of_a_mod_says_its_size_so_that_the_page_keeps_room_for_it():
 def test_the_page_asks_for_no_version():
     with open(os.path.join(PAGE, "index.html"), encoding="utf-8") as fh:
         assert "<label for=\"version\"" not in fh.read()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the site is built with bash and python3")
+def test_the_built_page_asks_for_every_file_under_one_version(tmp_path):
+    env = dict(os.environ, GPL_TEXT=path("web", "THIRD-PARTY.txt"))
+    subprocess.run(["bash", path("scripts", "web", "build_patch_site.sh"), str(tmp_path)], check=True, capture_output=True, timeout=300, env=env)
+    versions, asked = set(), set()
+    for name in glob.glob(str(tmp_path / "*.js")) + glob.glob(str(tmp_path / "patch" / "*.*")):
+        with open(name, encoding="utf-8") as fh:
+            text = fh.read()
+        for ref in LOADS.findall(text) + re.findall(r"loadMods\('([^']+)'", text):
+            file, _, version = ref.partition("?v=")
+            if file.endswith((".js", ".css", ".json")):
+                assert version, "%s asks for %s without a version" % (os.path.basename(name), ref)
+                assert os.path.exists(os.path.join(os.path.dirname(name), file)), ref
+                versions.add(version)
+                asked.add(os.path.basename(file))
+    assert len(versions) == 1 and {"page.js", "worker.js", "work.js", "patch.css", "mods.json", "mods.js"} <= asked

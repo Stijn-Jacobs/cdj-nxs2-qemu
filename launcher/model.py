@@ -197,6 +197,7 @@ class Model:
         self.update_other_parts = values.get("MODEL_UPDATE_OTHER_PARTS", "")
         self.update_keys_source = values.get("MODEL_UPDATE_KEYS_SOURCE", "")
         self.update_force_keys = values.get("MODEL_UPDATE_FORCE_KEYS", "")
+        self.update_force_used = values.get("MODEL_UPDATE_FORCE_USED", "") == "1"
         self.sections = values.get("MODEL_SECTIONS") or ("files" if len(self.upd) > 1 else "manifest")
         self.fw_pin = values.get("MODEL_FW_PIN") or "exact"
         self.flash_id = values.get("MODEL_FLASH_ID", "")

@@ -29,13 +29,13 @@ mod's folder are in [`modtools/`](#the-tools).
 | [`smart_cue`](../mods/smart_cue/README.md) | Smart Cue, CDJ-3000X style: a hot cue that is called or set also becomes the cue point, so CUE returns to it. |
 | [`beat_jump_long`](../mods/beat_jump_long/README.md) | Long beat jumps, CDJ-3000 style: the 2 and 4 beat jump keys jump 32 and 64 beats. Where the player cannot jump that far, they jump 2 and 4 beats as always: on a track without a beat grid, below 80 BPM, near the start or end of a track, or when too little of it is loaded; 64 beats forward seldom work for that reason ([more](../mods/beat_jump_long/README.md)). |
 | [`key_shift`](../mods/key_shift/README.md) | Key shift, CDJ-3000 style: hold MASTER TEMPO and press pad A or B to move the key a semitone down or up, pad C to reset, while the tempo stays put. |
-| [`serato`](../mods/serato/README.md) | Experimental. Serato DJ Pro sees the deck as a CDJ-3000X and shows its browse list, detail waveform, beat boxes and key on it. |
+| [`serato`](../mods/serato/README.md) | Serato DJ Pro sees the deck as a CDJ-3000X and shows its browse list, detail waveform, beat boxes and key on it. |
 
 **XDJ-RX3 and CDJ-2000NXS2**
 
 | mod | what it does |
 |---|---|
-| [`set_recorder`](../mods/set_recorder/README.md) | Records the set you play as a project for a DAW, started and stopped with MASTER REC (XDJ-RX3) or TAG LIST and INFO held for a second (CDJ-2000NXS2). For the emulated player only. |
+| [`set_recorder`](../mods/set_recorder/README.md) | Records the set you play as a project for a DAW, started and stopped with MASTER REC (XDJ-RX3) or TAG LIST and INFO held for a second (CDJ-2000NXS2). Used on emulated players only. |
 
 **CDJ-2000NXS**
 
@@ -266,13 +266,13 @@ You install a patched file the way you install the maker's update: put it on a
 USB stick under the name in the table, switch the player on with the two keys
 held, and let it finish.
 
-| player | keys held at power-on | file name on the stick | does it install a version it already has? |
-|---|---|---|---|
-| CDJ-2000NXS2 | MEDIA SELECT/USB and RELOOP | `C2KNXS2.UPD` | no, only a newer one |
-| CDJ-2000NXS | USB and RELOOP/EXIT | `C2KNXS.UPD` | no, only a newer one |
-| XDJ-700 | IN and RELOOP/EXIT | `XDJ700.UPD` | no, only a newer one |
-| CDJ-850 | USB and RELOOP/EXIT | `C850MAIN.UPD` | no, only a different one |
-| XDJ-RX3 | USB1 STOP and RELOOP/EXIT | `XDJRX3.UPD` | yes |
+| player | keys held at power-on | file name on the stick | does it install a version it already has? | keys that install any version |
+|---|---|---|---|---|
+| CDJ-2000NXS2 | MEDIA SELECT/USB and RELOOP | `C2KNXS2.UPD` | no, only a newer one | MEDIA SELECT/USB, RELOOP and USB STOP |
+| CDJ-2000NXS | USB and RELOOP/EXIT | `C2KNXS.UPD` | no, only a newer one | USB, RELOOP/EXIT and USB STOP |
+| XDJ-700 | IN and RELOOP/EXIT | `XDJ700.UPD` | no, only a newer one | IN, RELOOP/EXIT and USB STOP |
+| CDJ-850 | USB and RELOOP/EXIT | `C850MAIN.UPD` | no, only a different one | BACK and RELOOP/EXIT |
+| XDJ-RX3 | USB1 STOP and RELOOP/EXIT | `XDJRX3.UPD` | yes | not needed |
 
 A player that does not install a file leaves its firmware as it was. Nothing
 breaks, but the mod is not there either.
@@ -289,18 +289,21 @@ unchanged maker's file is skipped, because 1.87 is not newer than 1.871.
 **Only a different one.** On the CDJ-850, give the patched file a version of its
 own with `--version`. The maker's file then differs from it and installs over it.
 
-**Installing whatever the version.** The CDJ-2000NXS2's service manual has a
-recovery start for this: hold USB STOP alone at power-on. The CDJ-2000NXS and
-the XDJ-700 can do it too, but we do not know which keys start it.
+**Installing any version.** Hold the keys in the last column instead of the usual
+ones. The player then skips its version check and writes every part of the file,
+so the unchanged maker's file goes back in this way too. On the CDJ-850 that
+includes the program that starts the player, which the tool leaves as the maker
+made it: a power cut during that write can leave the player dead.
 
 **Panel and drive.** A CDJ-2000NXS2 file also holds firmware for the front panel
 and the disc drive. The tool leaves both as the maker made them, and the player
-does not write them again when it already has them. The recovery start writes
+does not write them again when it already has them. The keys for any version write
 every part.
 
 **How sure this is.** The rules come from reading the updaters' code, and most of
-the keys from the maker's manuals and update guides. Nobody has tried any of it
-on a real player. In the emulator, the CDJ-2000NXS2's own updater has installed a
+the keys from the maker's manuals and update guides. One owner
+has reported installing their own modded file on a real XDJ-700 with the keys for any
+version; the rest has not been tried on a real player. In the emulator, the CDJ-2000NXS2's own updater has installed a
 patched main part; a patched display part has not been tried there.
 
 **Checking an update someone else modded.** One command checks any `.UPD`

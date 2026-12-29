@@ -716,18 +716,18 @@ const DISPLAY_RISK = 'You chose a mod that changes the display\u2019s own progra
   + 'That program also writes its own updates: if the update is cut off, or the changed program does not start, the '
   + 'display may stay dark and the maker\u2019s file may not bring it back. This was read in the firmware and not tried.';
 
-// What the player's own updater does with the file, from the player's entry of mods.json.
+// How the file goes in and what the player's own updater does with it, from the player's entry of mods.json.
 function renderUpdaterNotes() {
   const risk = $('#risk-update');
-  risk.querySelectorAll('[data-updater]').forEach((item) => item.remove());
-  const last = risk.lastElementChild;
-  const notes = offered().some((row) => chosen.has(row.id) && drawsScreen(row))
-    ? [DISPLAY_RISK, ...player.update.notes] : player.update.notes;
-  for (const note of notes) {
-    const item = el('li', { textContent: note });
-    item.dataset.updater = '';
-    last.before(item);
+  risk.querySelectorAll('[data-display]').forEach((item) => item.remove());
+  if (offered().some((row) => chosen.has(row.id) && drawsScreen(row))) {
+    const item = el('li', { textContent: DISPLAY_RISK });
+    item.dataset.display = '';
+    risk.lastElementChild.before(item);
   }
+  $('#install').hidden = way !== 'update';
+  $('#install-steps').replaceChildren(...player.update.install.map((text) => el('li', { textContent: text })));
+  $('#updater-notes').replaceChildren(...player.update.notes.map((text) => el('li', { textContent: text })));
 }
 
 function renderOutcome() {

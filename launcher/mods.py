@@ -15,7 +15,7 @@ A mod.conf sets, in the form of models/*.conf and in this order:
                    any other, and say so when it was switched on
   MOD_DATA         instead of MOD_MODELS: the JSON file whose presence in the
                    mod's folder of a player offers the mod for that player. Its
-                   "how" is what {how} in MOD_DESCRIPTION becomes
+                   "how" is what {how} in MOD_DESCRIPTION and MOD_GUIDE becomes
   MOD_MEMORY       the players of MOD_MODELS whose running firmware can take the
                    mod in memory, over USB (modtools/install_mod.py); left out for
                    a mod that only works from a patched update
@@ -76,6 +76,11 @@ def _hows(folder, name):
         with open(path, encoding="utf-8") as f:
             found[os.path.basename(os.path.dirname(path))] = json.load(f)["how"]
     return found
+
+
+def for_player(lay, key, conf, text, model_id):
+    """A text of the mod `key`, whose mod.conf is `conf`, as this player's."""
+    return _described(text, _hows(os.path.join(lay.emu, "mods", key), conf["MOD_DATA"]) if "MOD_DATA" in conf else {}, model_id)
 
 
 def _described(text, hows, model_id):

@@ -11,7 +11,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import host  # noqa: E402
+from launcher import chain, host  # noqa: E402
 
 
 # --- a shell that is not MSYS2's (Git Bash) ----------------------------------
@@ -88,3 +88,12 @@ def test_a_wav_the_player_left_open_gets_its_sizes(tmp_path):
     assert path.read_bytes() == done
     host.finish_wav("none")
     host.finish_wav(None)
+
+
+def test_no_load_average_is_asked_for_on_windows(monkeypatch):
+    """Windows has none, and a `cut` from MSYS2 or Git on the PATH took up to 33 s to say 0.00."""
+    asked = []
+    monkeypatch.setattr(host, "is_windows", lambda: True)
+    monkeypatch.setattr(chain.subprocess, "run", lambda argv, **kw: asked.append(argv))
+    assert chain.loadavg() == ""
+    assert asked == []

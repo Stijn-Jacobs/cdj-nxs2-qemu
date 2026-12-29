@@ -47,7 +47,6 @@ MODS = {
         imports=(TICK, KEYS, EJECT_LAMP, DRIVES, MALLOC, ACRE_TSK, DLY_TSK, DEVICE, PLAYER_RECORDS, DJCONT, TRACK_LENGTH,
                  TITLE, PATH_KEYS, PATHS, BEATS, FOPEN, FWRITE, FFLUSH, FCLOSE, MKDIR),
         hook=True,
-        emulated_only=True,
         **DJCONT_PASS,
     ),
 }

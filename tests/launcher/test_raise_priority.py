@@ -43,4 +43,22 @@ def test_prio_is_obeyed(monkeypatch, tmp_path, env, starts):
     rig.raise_priority(Lay, env, "deck")
     assert len(calls) == starts
     if starts:
-        assert calls[0][-2:] == ["-Class", env.get("PRIO", "AboveNormal")]
+        assert calls[0][-4:] == ["-Class", env.get("PRIO", "AboveNormal"), "-Parent", str(os.getpid())]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows priority classes")
+def test_the_helper_ends_with_its_launcher():
+    """Another player's QEMU kept it going, so starts in a row left one helper each, looking every 2 s."""
+    powershell = os.path.join(SYSTEM32, "WindowsPowerShell", "v1.0", "powershell.exe")
+    launcher = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    helper = subprocess.Popen([powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", SCRIPT,
+                               "-Parent", str(launcher.pid)], stdout=subprocess.DEVNULL)
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            helper.wait(6)
+        launcher.kill()
+        launcher.wait()
+        assert helper.wait(20) == 0
+    finally:
+        for p in (launcher, helper):
+            p.kill()

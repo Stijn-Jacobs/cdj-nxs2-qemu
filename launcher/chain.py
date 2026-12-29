@@ -262,7 +262,11 @@ def pgrep_count(pattern):
 
 
 def loadavg():
-    """The 1/5/15-minute load averages, as the scripts print them."""
+    """The 1/5/15-minute load averages, as the scripts print them. Windows has
+    none, and with MSYS2's or Git's tools on the PATH asking for it took up
+    to 33 s of every start and printed 0.00."""
+    if host.is_windows():
+        return ""
     try:
         with open("/proc/loadavg") as f:
             return " ".join(f.read().split()[:3])

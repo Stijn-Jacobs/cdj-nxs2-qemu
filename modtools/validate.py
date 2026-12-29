@@ -128,10 +128,9 @@ SKIP_RULES = {
              "the player already runs is written too, and so is the maker's file over a patched one.",
 }
 START_KEYS = 'The %(title)s starts its update with %(keys)s held at power-on%(source)s.'
-FORCE_KEYS = ("The %(title)s service manual's recovery start, %(keys)s held alone at power-on, writes every part "
-              'whatever its version. This is read in the manual and in the firmware code, and not tried by us.')
-NO_FORCE_KEYS = ('The firmware code of the %(title)s also has a way that writes whatever the version. Which keys start '
-                 'it on this player has not been read.')
+FORCE_KEYS = ('With %(keys)s held at power-on the %(title)s writes every part of the file whatever its version. %(source)s')
+FORCE_READ = 'This is read in the firmware code and not tried by us.'
+FORCE_USED = 'This is read in the firmware code, and an owner has reported installing a modded file of their own on a real %(title)s with it.'
 FILE_NAME = 'On the stick the file must have the name the %(title)s looks for, %(file)s.'
 NOT_READ = ('What the updater of the %(title)s does with a file of the version it already runs has not been read.')
 
@@ -144,6 +143,32 @@ RAISED = ('So a patched file made here names a newer version in the label of eac
 RAISE_RUN = ("On the %(title)s this was run in the emulator with the player's own update code, for the main part. Writing "
              "a changed display part was not run.")
 RAISE_READ = 'On the %(title)s this is read in the firmware code and has not been run.'
+
+
+# How to get a patched file past the player's own look at its version, in one
+# line for each rule: what the patch page says under the download.
+PAST_CHECK = {
+    'not_newer': 'The player only takes a newer version. This file already counts as newer (%(version)s1 for %(version)s), so '
+                 'you do nothing for it; the player goes on showing %(version)s.',
+    'same': 'The player only takes a version other than its own. This file already has another one, so you do nothing for '
+            "it. Before a second patched file, put the maker's back first.",
+    'never': 'The player takes a file of any version, so there is no check to get past.',
+}
+PAST_BY_KEYS = ('To install a file of any version, the maker\'s own to go back too, hold %(keys)s at power-on instead. That writes '
+                'every part of the file.')
+
+
+def install_steps(model):
+    """How this player's patched update goes in, and past its version check."""
+    m = modelfw.cdj_model.load(model)
+    steps = ['Put it on a USB stick as %s.' % modelfw.main_file(model)[0]]
+    if m.update_keys:
+        steps.append('Put the stick in and switch the player on with %s held.' % m.update_keys)
+    if m.update_skips in PAST_CHECK:
+        steps.append(PAST_CHECK[m.update_skips] % {'version': m.fw_version})
+    if m.update_force_keys:
+        steps.append(PAST_BY_KEYS % {'keys': m.update_force_keys})
+    return steps
 
 
 def flashing_notes(model):
@@ -160,9 +185,8 @@ def flashing_notes(model):
         source = ' (from %s)' % m.update_keys_source if m.update_keys_source else ''
         notes.append(START_KEYS % dict(say, keys=m.update_keys, source=source))
     if m.update_force_keys:
-        notes.append(FORCE_KEYS % dict(say, keys=m.update_force_keys))
-    elif m.update_skips == 'not_newer':
-        notes.append(NO_FORCE_KEYS % say)
+        source = (FORCE_USED if m.update_force_used else FORCE_READ) % say
+        notes.append(FORCE_KEYS % dict(say, keys=m.update_force_keys, source=source))
     notes.append(FILE_NAME % say)
     return notes
 

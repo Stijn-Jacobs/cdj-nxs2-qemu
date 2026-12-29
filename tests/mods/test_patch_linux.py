@@ -99,6 +99,7 @@ def player(tmp_path, monkeypatch):
         update_recovery="What the player does then.", update_room=0x10000, update_skips="never", update_raise=None,
         update_keys="", update_keys_source="", update_other_parts="", update_raise_run=False, update_start="pdj/start",
         update_force_keys="",
+        update_force_used=False,
         update_fixes={"sync_fix": ("no_master", "A fix")}, update_sha256="", fw_page="")
     real = model.load
     monkeypatch.setattr(model, "load", lambda name: m if name == "madeup" else real(name))
@@ -217,15 +218,22 @@ def test_an_update_somebody_else_changed_is_refused(player, tmp_path, change):
     refused(tmp_path, "somebody else changed it", "sync_fix")
 
 
-def test_a_mod_that_is_no_patch_of_the_program_is_refused(player, tmp_path):
-    refused(tmp_path, "nothing to write into a madeup .UPD. It runs in the emulator only for now.", "set_recorder")
+@pytest.fixture
+def held_back(monkeypatch):
+    """set_recorder as a mod that is not ready for a player."""
+    parse = patch_linux.cdj_model.parse
+    monkeypatch.setattr(patch_linux.cdj_model, "parse", lambda text: {
+        **parse(text), **({"MOD_WITHHELD": "Not yet."} if "CDJ_SET_RECORDER" in text else {})})
+
+
+def test_a_mod_that_is_no_patch_of_the_program_is_refused(player, held_back, tmp_path):
+    refused(tmp_path, "nothing to write into a madeup .UPD. Not yet.", "set_recorder")
     refused(tmp_path, "unknown mod nothing", "nothing")
 
 
 @pytest.fixture
-def with_library(player, monkeypatch):
-    """The made-up player, with the mod that has a library let into its update."""
-    monkeypatch.setenv(patch_linux.WITHHELD_TOO, "1")
+def with_library(player):
+    """The made-up player, with the mod that has a library."""
 
 
 def test_a_library_goes_in_beside_the_program_and_its_guard_is_started(with_library, tmp_path, capsys):
@@ -362,7 +370,6 @@ def test_every_linux_player_either_takes_a_patch_or_says_why_not(m):
     if m.update_room:
         assert m.update_recovery and m.key == "byok" and len(m.update_sha256) == 64
         assert patches and modelfw.no_update(m.id) is None
-        assert not any(patch.library for patch in patches.values())     # none has been let into an update
     else:
         assert not patches and modelfw.no_update(m.id) == modelfw.NO_UPDATE[m.update_closed]
 
@@ -370,7 +377,8 @@ def test_every_linux_player_either_takes_a_patch_or_says_why_not(m):
 def test_the_command_lists_the_fix_and_says_why_a_signed_update_is_left_alone():
     def command(*args):
         return run_script("modtools/patch_update.py", "--model", *args)
-    assert command("xdjrx3", "--list").stdout.startswith("sync_fix ")
+    listed = command("xdjrx3", "--list").stdout
+    assert "\nsync_fix " in listed and listed.startswith("set_recorder ")
     assert "for the CDJ-3000X: the maker signs it" in command("cdj3000x", "--list").stderr
 
 
@@ -406,10 +414,15 @@ def on_page(row):
     return {key: row[key] for key in ("patches", "withheld", "listed")}
 
 
-def test_the_page_lists_a_withheld_mod_with_its_reason(player):
+def test_the_page_offers_the_recorder_for_the_xdj_rx3(player):
+    found = {row["id"]: row for row in export_mods.linux_rows("xdjrx3", set())}
+    assert on_page(found["set_recorder"]) == {"patches": {"player": ["cdj_set_recorder"]}, "listed": True, "withheld": None}
+
+
+def test_the_page_lists_a_withheld_mod_with_its_reason(player, held_back):
     found = {row["id"]: row for row in export_mods.linux_rows("xdjrx3", set())}
     assert on_page(found["set_recorder"]) == {"patches": {"player": []}, "listed": True,
-                                              "withheld": "It runs in the emulator only for now."}
+                                              "withheld": "Not yet."}
     assert not found["sync_fix"]["withheld"]
 
 

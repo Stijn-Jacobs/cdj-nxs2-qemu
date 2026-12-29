@@ -209,12 +209,12 @@ def read(lay, *parts):
         return f.read()
 
 
-def texts(row, conf):
+def texts(lay, row, conf, player):
     """How the pages show a row: its mod.conf's words, or ones made from the
     folder's name and the description."""
     return {'name': conf.get('MOD_NAME') or row.key.replace('_', ' ').capitalize(),
             'blurb': conf.get('MOD_BLURB') or row.description,
-            'guide': conf.get('MOD_GUIDE') or row.description + '.'}
+            'guide': mod_rows.for_player(lay, row.key, conf, conf.get('MOD_GUIDE') or row.description + '.', player)}
 
 
 def names_title(text, title):
@@ -238,16 +238,14 @@ def webp_size(path):
 
 
 def picture(lay, key, player):
-    """{'light', 'dark', 'alt'} of the picture on the mod's own page, as paths
-    under docs/img, with its 'width' and 'height' so that the page keeps room
-    for it, or None where the page has none or it shows another player's
-    screen."""
-    found = PICTURE.search(read(lay, 'mods', key, 'README.md'))
-    if not found:
-        return None
-    alt = found.group(3)
-    named = [m for m in model.list_models() if names_title(alt, model.load(m).title)]
-    if named and player not in named:
+    """{'light', 'dark', 'alt'} of the first picture on the mod's own page that
+    shows this player or none by name, as paths under docs/img, with its
+    'width' and 'height' so that the page keeps room for it, or None."""
+    for found in PICTURE.finditer(read(lay, 'mods', key, 'README.md')):
+        named = [m for m in model.list_models() if names_title(found.group(3), model.load(m).title)]
+        if not named or player in named:
+            break
+    else:
         return None
     size = webp_size(os.path.join(EMU, 'docs', 'img', found.group(2)))
     return {**dict(zip(('dark', 'light', 'alt'), found.groups())), **dict(zip(('width', 'height'), size or ()))}
@@ -263,7 +261,7 @@ def rows(player, held_back):
         conf = model.parse(read(lay, 'mods', row.key, 'mod.conf'))
         if (patches or conf.get('MOD_WITHHELD') and mod_rows.supports(row, player)) and row.key not in held_back:
             flat = [n for ns in patches.values() for n in ns]
-            found.append({'id': row.key, **texts(row, conf), 'description': row.description,
+            found.append({'id': row.key, **texts(lay, row, conf, player), 'description': row.description,
                           'default': row.default == 'on', 'browser': conf.get('MOD_BROWSER') != 'no',
                           'patches': patches, 'picture': picture(lay, row.key, player),
                           'memory': mod_rows.in_memory(row, player),
@@ -325,7 +323,7 @@ def updater_json(m):
     """What the page says of the player's own updater."""
     return {'skips': m.update_skips or None,
             'raise': [m.update_raise[0], m.update_raise[1].decode()] if m.update_raise else None,
-            'notes': validate.flashing_notes(m.id)}
+            'install': validate.install_steps(m.id), 'notes': validate.flashing_notes(m.id)}
 
 
 def container_json(kind):
@@ -383,7 +381,7 @@ def linux_rows(player, held_back):
         conf = model.parse(read(lay, 'mods', row.key, 'mod.conf'))
         why = None if names else conf.get('MOD_WITHHELD')
         if (names or why and mod_rows.supports(row, player)) and row.key not in held_back:
-            found.append({'id': row.key, **texts(row, conf), 'description': row.description,
+            found.append({'id': row.key, **texts(lay, row, conf, player), 'description': row.description,
                           'default': row.default == 'on', 'picture': picture(lay, row.key, player),
                           'patches': {'player': names}, 'withheld': why,
                           'listed': conf.get('MOD_PAGE') != 'no'})

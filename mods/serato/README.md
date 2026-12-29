@@ -1,7 +1,6 @@
 # serato
 
-**Experimental.** Makes a
-CDJ-2000NXS2 present itself to Serato DJ Pro as a CDJ-3000X, so that Serato
+Makes a CDJ-2000NXS2 present itself to Serato DJ Pro as a CDJ-3000X, so that Serato
 sends the richer data a 3000X gets: the browse list, the windowed detail
 waveform and the 1200-column overview. On top of that the deck works out what a
 3000X works out for itself, the beat boxes and the key, keeps Serato's detail
@@ -13,7 +12,7 @@ this mod (see the key, below).
 <p align="center">
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/serato-dark.webp">
-<img src="../../docs/img/mods/serato-light.webp" alt="The deck in Serato DJ Pro as a CDJ-3000X, playing: the track title and key 4A, the beat boxes, Serato's detail waveform with beat grid ticks, the overview and 200.0 BPM" width="880">
+<img src="../../docs/img/mods/serato-light.webp" alt="The CDJ-2000NXS2 in Serato DJ Pro as a CDJ-3000X, playing: the track title and key 4A, the beat boxes, Serato's detail waveform with beat grid ticks, the overview and 200.0 BPM" width="880">
 </picture>
 </p>
 
