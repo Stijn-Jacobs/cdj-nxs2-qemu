@@ -1,26 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-# The Pioneer CDJ boards. scripts/build/install_machine.sh copies this tree to
-# qemu-src/hw/sh4/cdj/; hw/sh4/meson.build only says subdir('cdj').
-#
-#   common/          what every board shares (boot, SH-4 core blocks, env
-#                    cache, the host panel-key channel)
-#   boards/<model>/  one machine each, with its SoC and device models
-#   am335x/          the TI AM335x blocks of the mixers' main CPUs
-#                    (qemu-system-aarch64, not sh4)
-#   c6x/             the TI C66x DSP core library
-#   c67x/            the TI C6747 and C6727 on it, for the older decks
-#   dsp56300/        the DSP56300 core with its JIT (the DSP56371 of the
-#                    CDJ-850, the CDJ-350 and the CDJ-400)
-#   imxrt/           the NXP i.MX RT10xx machine for the players' MCU images
-#                    (qemu-system-arm, not sh4)
-#   k2g/             the TI 66AK2G and its machine for the mixers built on it
-#                    (qemu-system-aarch64, not sh4)
-#   sh7269/          the Renesas SH7269 blocks its boards share (the NXS2
-#                    display processor, the XDJ-XZ mixer MCU)
-#   boards/cdj400/   the CDJ-400's ColdFire MCF5249 board (qemu-system-m68k,
-#                    not sh4)
-#
-# New board source files are added in their board's meson.build, not in a patch.
+# The boards and chips of the emulated players; README.md says what each folder
+# is, and Kconfig which chips each board has. scripts/build/install_machine.sh
+# copies this tree to qemu-src/hw/sh4/cdj/; hw/sh4/meson.build only says
+# subdir('cdj'). A new source file is added in its folder's meson.build.
 
 # Board sources include the shared headers by name ("cdj_common.h",
 # "cdj_getenv.h", "c6x/c66x.h") from wherever they sit in the tree.

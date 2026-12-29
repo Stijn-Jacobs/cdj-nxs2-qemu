@@ -16,5 +16,5 @@ if cdj_web
 else
   sh4_ss.add(when: 'CONFIG_CDJ_COMMON', if_true: files('cdj_booth_tap.c'))
   # The access trace of the ARM boards (boards/djm900nxs2, k2g).
-  arm_common_ss.add(when: ['CONFIG_SERIAL_MM', 'CONFIG_PFLASH_CFI01'], if_true: files('cdj_mmio_trace.c'))
+  arm_common_ss.add(when: 'CONFIG_CDJ_AM335X', if_true: files('cdj_mmio_trace.c'))
 endif

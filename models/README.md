@@ -190,8 +190,8 @@ An SH player:
 1. Write `models/<id>.conf`. Pin `MODEL_EXPECTED` from a first run of
    `scripts/firmware/prepare_firmware.sh --model <id> <update> <outdir>`.
 2. Add its MAIN machine under `hw/dj/boards/<board>/`, describing the board
-   with a `CdjBoardDesc` (`hw/dj/common/cdj_common.h`), and give it a
-   Kconfig entry that selects `CDJ_COMMON`.
+   with a `CdjBoardDesc` (`hw/dj/common/cdj_common.h`), and give it an
+   entry in `hw/dj/Kconfig` that selects `CDJ_COMMON` and the board's chips.
 3. Boot it with `CDJ_MODEL=<id> scripts/run/boot_main.sh <tag>`; its log lists
    every region the firmware touches that the board does not model yet.
 

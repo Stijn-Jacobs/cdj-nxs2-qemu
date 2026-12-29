@@ -170,6 +170,7 @@ details summary:hover, details[open] > summary { color: var(--ink); }
 .player img {
   width: 100%;
   max-width: 190px;
+  height: auto;
   aspect-ratio: 5 / 6;
   object-fit: contain;
   object-position: bottom;
@@ -313,21 +314,6 @@ details summary:hover, details[open] > summary { color: var(--ink); }
   border-radius: 8px;
   background: linear-gradient(var(--ground-top), var(--ground-low));
   text-align: center;
-}
-
-.relabel { margin-top: 24px !important; }
-.relabel label { display: block; font-weight: 600; }
-.relabel input {
-  width: 88px;
-  margin: 8px 0;
-  padding: 8px 12px;
-  border: 1px solid var(--dim);
-  border-radius: 6px;
-  background: var(--page);
-  color: var(--ink);
-  font: inherit;
-  font-variant-numeric: tabular-nums;
-  caret-color: var(--focus);
 }
 
 /* The keys. */

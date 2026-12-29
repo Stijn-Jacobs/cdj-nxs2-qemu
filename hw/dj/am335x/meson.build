@@ -4,7 +4,7 @@
 # (k2g) has its DMA controller, and a UART of the same kind on QEMU's 16550
 # (am335x_uart_ext).
 arm_common_ss.add(declare_dependency(include_directories: include_directories('.')))
-arm_common_ss.add(when: ['CONFIG_SERIAL_MM', 'CONFIG_PFLASH_CFI01'], if_true: files(
+arm_common_ss.add(when: 'CONFIG_CDJ_AM335X', if_true: files(
   'am335x_cm.c', 'am335x_cpsw.c', 'am335x_edma.c', 'am335x_gpio.c', 'am335x_i2c.c', 'am335x_intc.c',
   'am335x_mcspi.c', 'am335x_stub.c', 'am335x_timer.c', 'am335x_uart.c', 'am335x_uart_ext.c',
 ))

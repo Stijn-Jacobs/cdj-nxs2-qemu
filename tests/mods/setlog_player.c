@@ -102,6 +102,12 @@ static uint32_t fader(uintptr_t of, uint32_t deck, uint32_t arg)
     return bits(deck == 0 && block >= 2000 ? 0.5f : 1.0f);
 }
 
+/* TRIM of deck 1 is turned from block 1000 to 2000, a little with each. */
+static uint32_t trim(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return bits(deck ? 0.25f : 0.25f + (block < 1000 ? 0 : block < 2000 ? block - 1000 : 1000) / 8192.0f);
+}
+
 static uint32_t level(uintptr_t of, uint32_t deck, uint32_t arg)
 {
     return bits(0.25f);
@@ -160,6 +166,8 @@ static uintptr_t player_at(uint32_t address)
         return (uintptr_t)file_of;
     case 0x4518c:
         return (uintptr_t)loaded;
+    case 0x4c51c:
+        return (uintptr_t)trim;
     case 0x4c744:
         return (uintptr_t)fader;
     case 0x4e37c:

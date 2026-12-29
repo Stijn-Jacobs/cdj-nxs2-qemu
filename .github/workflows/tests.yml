@@ -32,9 +32,9 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-          cache-dependency-path: requirements-dev.txt
+          cache-dependency-path: requirements-dev.lock
       - name: Install test dependencies
-        run: python -m pip install -r requirements-dev.txt
+        run: python -m pip install --require-hashes -r requirements-dev.lock
       # tests/web runs the browser build's own .mjs tests in Node: pinned here
       # rather than taken from whatever the runner image ships. Under CI those
       # tests fail instead of skipping when node is missing

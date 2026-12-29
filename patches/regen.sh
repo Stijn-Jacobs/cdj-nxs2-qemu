@@ -39,7 +39,6 @@ FILES=(
     hw/audio/virtio-snd.c
     hw/char/sh_serial.c
     hw/intc/sh_intc.c
-    hw/m68k/Kconfig
     hw/sh4/Kconfig
     hw/sh4/meson.build
     hw/timer/sh_timer.c

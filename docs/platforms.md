@@ -25,18 +25,9 @@ How far each player runs is in the [status table](../README.md#supported-players
 
 All the SH players run Pioneer's firmware on the NORTi real-time OS (an ITRON
 kernel), and MAIN does the same job on each: transport, file system, the
-rekordbox database, Pro DJ Link and the front panel. What the emulator shares
-between them:
-
-| path | what it is |
-|---|---|
-| `hw/dj/common/` | the boot (DRAM, NOR flash, image, reset vector), the SH-4 interrupt controller, timers and DMAC, the board descriptor every machine fills in (`cdj_common.h`), the front-panel link and touch, the ATA and USB controllers (R8A66597 host and function), the Ethernet MAC behind Pro DJ Link, the authentication chip, host audio |
-| `hw/dj/c6x/` | the C66x DSP core and its JIT. It runs the NXS2's C6655 and, since their instruction sets are subsets of the C66x's, the C6727 and C6747 of the older players |
-| `hw/dj/c67x/` | the C6747 and C6727 around that core, as the older decks' MAIN starts them: host port, EDMA3 or dMAX, sound out |
-| `hw/dj/dsp56300/` | the DSP56300 core with its x86_64 JIT, the DSP56371 of the CDJ-850, CDJ-350 and CDJ-400 |
-| `hw/dj/bfin/` | the Blackfin BF531 core, the display processor of the CDJ-2000 and CDJ-2000NXS |
-| `hw/dj/m16c/` | the M16C/63 core, the display micro of the CDJ-900 |
-| `patches/` | the changes to QEMU itself, among them an SH-2A CPU for the big-endian build |
+rekordbox database, Pro DJ Link and the front panel. So most of the code is
+shared too: [the emulated hardware](../hw/dj/README.md) says which folder holds
+what.
 
 Two QEMU binaries come out of one build: `qemu-system-sh4` for the
 little-endian SH-4A boards and `qemu-system-sh4eb` for the big-endian SH-2A
@@ -154,12 +145,11 @@ fluorescent display from the 114-byte frame MAIN sends it.
 | TransDimension TD242LP | USB OTG: the USB-A stick (host) and the rear USB-B port (device) | `boards/cdj400/td242lp.c`, the device side through `hw/dj/common/usbf_host.c` |
 | panel CPU (IC1100) | keys, jog, tempo slider, the VFD and the lamps | the FPGA's panel link; the app draws the VFD from the frame (`players/cdj400/vfd.py`) |
 
-The update (`CDJ400.HEX`) is Intel HEX for the flash. Setup turns it into the
-flash image, and the machine boots from the flash's reset vector, as the real
-unit does. The board is built into its own `qemu-system-m68k` tree, beside the
-SH emulators' (`QEMU_M68K_BUILD`, by default `<QEMU_BUILD>-m68k`). The player
-has no Pro DJ Link and no disc drive here: it plays from the USB stick. More
-detail is in the [board's own notes](../hw/dj/boards/cdj400/README.md).
+The board is built into its own `qemu-system-m68k` tree, beside the SH
+emulators' (`QEMU_M68K_BUILD`, by default `<QEMU_BUILD>-m68k`). The player has no
+Pro DJ Link and no disc drive here: it plays from the USB stick. How it boots,
+its memory map and its panel link are in the
+[board's own notes](../hw/dj/boards/cdj400/README.md).
 
 <a id="am335x-family"></a>
 
@@ -270,8 +260,9 @@ USB stick builder stay the same.
 
 | part | job |
 |---|---|
-| Rockchip RK3399 (arm64), Linux 4.4 | everything: the player is one program that draws the screen with X11 and decodes audio in software, with no separate DSP |
-| NXP i.MX RT (Cortex-M7) microcontrollers on SPI | on the XDJ-AZ, four of them, for the deck and mixer sections; the player exchanges fixed-size frames with each |
+| Rockchip RK3399 (arm64), Linux 4.4 | the player: one program that draws the screen with X11, reads the tracks and decodes their audio in software |
+| TI C674x DSP, on the XDJ-AZ and the OPUS-QUAD | the mixer's sound: it mixes the decks the player has decoded |
+| NXP i.MX RT (Cortex-M7) microcontrollers on SPI | on the XDJ-AZ, four of them, for the deck and mixer sections; the player exchanges fixed-size frames with each, and the mixer's one starts the DSP |
 
 The XDJ-AZ's two deck microcontrollers run their own firmware, which setup
 takes from the same update. They read the jog wheel and the tempo slider and

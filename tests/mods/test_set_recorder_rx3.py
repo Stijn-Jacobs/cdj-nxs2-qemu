@@ -140,6 +140,26 @@ def test_a_log_that_cannot_be_written_costs_the_recording_nothing(player, tmp_pa
     assert (stick / "REC002.WAV").stat().st_size == 44 + 4 * 64 * (BLOCKS - MARK)
 
 
+@pytest.mark.parametrize("stick", [[], ["slow"]])
+def test_a_knob_is_in_the_log_all_the_way_it_was_turned(player, tmp_path, stick):
+    """Also while the log waits for the stick."""
+    found = library_log.records((_record(player, tmp_path, *stick) / "REC001.SET").read_bytes())
+    names = {int(w[1]): (w[2], w[3]) for w in map(str.split, found[0][3].decode().splitlines()) if w[0] == "value"}
+    rows = [(frame // 64, struct.unpack("<f", data)[0]) for kind, number, frame, data in found
+            if kind == "V" and names[number] == ("1", "trim_knob")]
+    assert rows[0] == (0, 0.25) and rows[-1][1] == 0.25 + 1000 / 8192
+    turned = [(at, value) for at, value in rows if 1000 < at < 2000]
+    assert all(value == 0.25 + (at - 1000) / 8192 for at, value in turned)
+    assert len(turned) > 60 and all(b - a == 16 for (a, _), (b, _) in zip(turned, turned[1:]))
+
+
+def test_every_knob_has_its_place():
+    with open(os.path.join(FOLDER, "preload.c"), encoding="utf-8") as f:
+        source = f.read()
+    deck, mixer = re.search(r"deck_reads\[\] = \{(.*?)\n\};.*?mixer_reads\[\] = \{(.*?)\n\};", source, re.S).groups()
+    assert 2 * deck.count(" KNOB,") + mixer.count(" KNOB,") == int(re.search(r"#define KNOBS (\d+)", source)[1])
+
+
 def test_the_log_has_every_value_the_set_log_is_made_of():
     with open(os.path.join(FOLDER, "record.json"), encoding="utf-8") as f:
         spec = json.load(f)

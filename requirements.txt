@@ -3,6 +3,11 @@
 #
 #   python -m pip install -r requirements.txt
 #
+# This file says what is needed. requirements.lock pins the tested versions of
+# it, with hashes, for the portable program, the web page and the .venv setup
+# makes on Linux and macOS. Make it again after a change here
+# (docs/how-it-works.md, "Python dependencies").
+#
 # The rig's own scripts (scripts/run/ and scripts/net/) and the firmware
 # preparation (scripts/firmware/) use only the standard library. Tested on
 # Python 3.11 (Windows) and 3.14 (MSYS2 mingw64).
@@ -66,3 +71,6 @@ numpy>=1.24
 # with AES from cryptography, during setup's firmware step only. Tested with
 # 46.0 and 48.0.
 cryptography>=3.1
+# Releases from 49 on have no wheel for an Intel Mac, where pip would then build
+# it from source and need Rust.
+cryptography<49; sys_platform == "darwin" and platform_machine == "x86_64"

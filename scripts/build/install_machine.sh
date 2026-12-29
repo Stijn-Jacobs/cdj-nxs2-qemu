@@ -50,7 +50,7 @@ mkdir -p "$D"
 # The whole hw/dj/ tree is installed; hw/dj/meson.build lists what is built.
 while IFS= read -r f; do
     install_src "$f" "$D/${f#$HERE/../../hw/dj/}"
-done < <(find "$HERE/../../hw/dj" -path "$HERE/../../hw/dj/c6x" -prune -o -type f \( -name '*.[ch]' -o -name meson.build \) -print | sort)
+done < <(find "$HERE/../../hw/dj" -path "$HERE/../../hw/dj/c6x" -prune -o -type f \( -name '*.[ch]' -o -name meson.build -o -name Kconfig \) -print | sort)
 
 # The TMS320C6655 DSP: the C66x core and the SoC models. The offline tools
 # (runner, tests, image loader) stay out of the machine. It sits under cdj/ so
@@ -126,7 +126,7 @@ C6X_MESON="$GENERATED"
     echo "    c_args: ['-O3', '-ffp-contract=off', '-Wno-error'] + cdjc6x_simd + cdjc6x_jit + ["
     echo "             '-DC66X_JIT_TOOLS=\"\"', '-DC66X_JIT_LIBDIR=\"\"'],"
     echo "    build_by_default: false)"
-    echo "  sh4_ss.add(when: 'CONFIG_CDJ2000NXS2',"
+    echo "  sh4_ss.add(when: 'CONFIG_CDJ_C66X',"
     echo "             if_true: declare_dependency(link_with: [cdjc6x] + cdjc6x_libs, link_args: cdjc6x_link,"
     echo "                                         dependencies: dependency('gmodule-no-export-2.0', method: 'pkg-config')))"
     echo "  subdir_done()"
@@ -143,7 +143,7 @@ C6X_MESON="$GENERATED"
     echo "   c_args: ['-O3', '-march=${CDJ_MARCH:-native}', '-ffp-contract=off', '-frounding-math', '-Wno-error',"
     echo "           '-DC66X_JIT_TOOLS=\"$JIT_TOOLS\"', '-DC66X_JIT_LIBDIR=\"$JIT_LIBDIR\"'],"
     echo "   build_by_default: false)"
-    echo "sh4_ss.add(when: 'CONFIG_CDJ2000NXS2',"
+    echo "sh4_ss.add(when: 'CONFIG_CDJ_C66X',"
     echo "           if_true: declare_dependency(link_whole: cdjc6x))"
 } > "$C6X_MESON"
 install_src "$(nativepath "$C6X_MESON")" "$D/c6x/meson.build"
@@ -173,71 +173,16 @@ fi
 rm -f "$SH4_MESON"
 
 # --- Kconfig --------------------------------------------------------------
-# sh_serial.c is built by CONFIG_SH_SCI; there is no SH_SERIAL symbol.
-# The same entries as patches/hw_sh4_Kconfig.patch, for a tree the patches were
-# not applied to. A tree with the older single-board entry needs the patches.
+# hw/dj/Kconfig has the boards and their chips; QEMU's hw/sh4/Kconfig reads it.
+# The entries used to be patched into QEMU's own files: a tree from then needs
+# the current patches, and the CDJ-400's entry taken out here.
 if grep -q '^config CDJ_COMMON' "$Q/hw/sh4/Kconfig"; then
-    echo "Kconfig already patched"
-elif grep -q '^config CDJ2000NXS2' "$Q/hw/sh4/Kconfig"; then
-    echo "error: hw/sh4/Kconfig has the old single-board entry; run ./build.sh patches" >&2
+    echo "error: hw/sh4/Kconfig has the boards' old entries; run ./build.sh patches" >&2
     exit 1
-else
-    cat >> "$Q/hw/sh4/Kconfig" <<'EOF'
-
-# What every CDJ MAIN board shares (hw/dj/common/).
-config CDJ_COMMON
-    bool
-    select SH_INTC
-    select SH_SCI
-    select SH_TIMER
-    select UNIMP
-    select PFLASH_CFI02
-    select SD
-    select USB
-
-# Also builds the XDJ-1000 machines, whose 16550 UARTs are serial_mm_init().
-config CDJ2000NXS2
-    bool
-    default y
-    depends on SH4
-    select CDJ_COMMON
-    select SERIAL_MM
-
-# The CDJ-2000 and CDJ-2000NXS (SH7763), machines cdj2000 and cdj2000nxs.
-config CDJ2000
-    bool
-    default y
-    depends on SH4
-    select CDJ_COMMON
-
-# The CDJ-850 (SH7263/SH-2A, big-endian), machine cdj850.
-config CDJ850
-    bool
-    default y
-    depends on SH4
-    select CDJ_COMMON
-
-# The Renesas SH7269 (SH-2A) blocks its boards share (hw/dj/sh7269/).
-config SH7269
-    bool
-    select UNIMP
-
-# The CDJ-2000NXS2 display processor, machine sh7269gui.
-config SH7269GUI
-    bool
-    default y
-    depends on SH4
-    select SH7269
-
-# The XDJ-XZ mixer MCU, machine sh7269mixer.
-config SH7269MIXER
-    bool
-    default y
-    depends on SH4
-    select SH7269
-    select I2C
-EOF
-    echo "patched hw/sh4/Kconfig"
+fi
+grep -q '^source cdj/Kconfig' "$Q/hw/sh4/Kconfig" || printf '\nsource cdj/Kconfig\n' >> "$Q/hw/sh4/Kconfig"
+if grep -q '^config CDJ400$' "$Q/hw/m68k/Kconfig"; then
+    git -C "$Q" checkout -q HEAD -- hw/m68k/Kconfig
 fi
 
 echo

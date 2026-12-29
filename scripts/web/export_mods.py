@@ -5,7 +5,8 @@ rows offer and everything the browser's patcher (web/mods.js) needs to apply
 them, to the prepared images of the emulator page and to an update file on the
 patch page (web/patch_update.js).
 
-    usage: export_mods.py [<out.json>]      (default web/mods.json)
+    usage: export_mods.py [<out.json> [<index.html>]]      (default web/mods.json;
+           the page of the built site gets its players)
 
 The sites build it anew each time, so it is not kept in the repository; what
 it holds comes from the folders under mods/ and players/ and the profiles in
@@ -29,6 +30,7 @@ routine's address depends on the whole registry, so only the room it takes is
 exported, not its code.
 """
 import base64
+import html
 import json
 import os
 import re
@@ -221,10 +223,25 @@ def names_title(text, title):
     return re.search(r'(?<![\w-])%s(?![\w-])' % re.escape(title), text) is not None
 
 
+def webp_size(path):
+    """(width, height) of a WebP file, or None where there is none."""
+    if not os.path.exists(path):
+        return None
+    with open(path, 'rb') as f:
+        head = f.read(30)
+    little = lambda at, size: int.from_bytes(head[at:at + size], 'little')
+    if head[12:16] == b'VP8X':
+        return little(24, 3) + 1, little(27, 3) + 1
+    if head[12:16] == b'VP8L':
+        return (little(21, 4) & 0x3FFF) + 1, (little(21, 4) >> 14 & 0x3FFF) + 1
+    return little(26, 2) & 0x3FFF, little(28, 2) & 0x3FFF
+
+
 def picture(lay, key, player):
     """{'light', 'dark', 'alt'} of the picture on the mod's own page, as paths
-    under docs/img, or None where the page has none or it shows another
-    player's screen."""
+    under docs/img, with its 'width' and 'height' so that the page keeps room
+    for it, or None where the page has none or it shows another player's
+    screen."""
     found = PICTURE.search(read(lay, 'mods', key, 'README.md'))
     if not found:
         return None
@@ -232,7 +249,8 @@ def picture(lay, key, player):
     named = [m for m in model.list_models() if names_title(alt, model.load(m).title)]
     if named and player not in named:
         return None
-    return dict(zip(('dark', 'light', 'alt'), found.groups()))
+    size = webp_size(os.path.join(EMU, 'docs', 'img', found.group(2)))
+    return {**dict(zip(('dark', 'light', 'alt'), found.groups())), **dict(zip(('width', 'height'), size or ()))}
 
 
 def rows(player, held_back):
@@ -410,6 +428,29 @@ def manifest():
     return {'players': players, 'knobs': knobs(held_back), 'elsewhere': elsewhere()}
 
 
+def page_with_players(page, data):
+    """The patch page with the players to choose from in it, and the line under
+    them, as page.js makes them, so that they are there before any script has
+    run."""
+    cards = []
+    for p in data['players'].values():
+        if not any(not row['open'] and not row['withheld'] for row in p['mods']):
+            continue
+        size = webp_size(os.path.join(EMU, 'web', 'patch', 'faces', p['model'] + '.webp')) if p['face'] else None
+        face = '<img src="faces/%s.webp" alt="" draggable="false" width="%d" height="%d">' % (p['model'], *size) if size else ''
+        cards.append('<label class="player"><input type="radio" name="player" value="%s" autocomplete="off">%s'
+                     '<span class="player-name">%s</span><span class="player-fw">firmware %s</span></label>'
+                     % (p['model'], face, html.escape(p['title']), html.escape(p['version'])))
+    listed = lambda words: ' and '.join(filter(None, (', '.join(words[:-1]), words[-1])))
+    others = ' '.join(['No other player has mods yet.', *(e['why'].replace('%s', listed(e['titles'])) for e in data['elsewhere'])])
+    for empty, full in (('<div class="player-list"></div>', '<div class="player-list">\n        %s\n      </div>' % '\n        '.join(cards)),
+                        ('<p class="quiet" id="elsewhere"></p>', '<p class="quiet" id="elsewhere">%s</p>' % html.escape(others, quote=False))):
+        if page.count(empty) != 1:
+            raise SystemExit('export_mods: the page has no empty %s' % empty)
+        page = page.replace(empty, full)
+    return page
+
+
 def holds(path, text):
     if not os.path.exists(path):
         return False
@@ -418,7 +459,13 @@ def holds(path, text):
 
 
 def main():
+    """export_mods.py [mods.json [the site's index.html, to put the players in]]"""
     out = (sys.argv[1:] or [DEFAULT_OUT])[0]
+    if len(sys.argv) > 2:
+        with open(sys.argv[2], encoding='utf-8') as f:
+            page = f.read()
+        with open(sys.argv[2], 'w', encoding='utf-8', newline='\n') as f:
+            f.write(page_with_players(page, manifest()))
     text = json.dumps(manifest(), separators=(',', ':')) + '\n'
     if holds(out, text):
         return

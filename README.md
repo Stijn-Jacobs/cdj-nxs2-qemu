@@ -3,9 +3,8 @@
 <p align="center"><sub>previously cdj-nxs2-qemu</sub></p>
 
 <p align="center">
-<b>CDJ, XDJ and DJM emulator: the original firmware of Pioneer DJ and AlphaTheta gear, running on your computer.</b><br>
-CDJ and XDJ players, all-in-one systems such as the XDJ-AZ and OPUS-QUAD, samplers and a DJM mixer.<br>
-A player loads your tracks and plays them, with its own screen and its own sound.
+<b>Run the real firmware of Pioneer DJ and AlphaTheta players on your computer.</b><br>
+Load your own tracks and play them on a CDJ, an XDJ or an all-in-one.
 </p>
 
 <p align="center">
@@ -100,6 +99,9 @@ picture also needs a [key file](docs/firmware-keys.md) from your own unit.
 
 The DJM-900NXS2 makes no sound yet. The other DJM mixers are drawings or first starts:
 [what each one does](models/README.md#mixers).
+
+The CDJ-800MK2 has a profile but is not in the list: its firmware starts and stops at NO DISC,
+because its CD drive is not emulated. Pioneer DJ offers no download of its update.
 
 </details>
 

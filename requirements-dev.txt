@@ -3,6 +3,9 @@
 #   python -m pip install -r requirements-dev.txt
 #   python -m pytest tests -n auto
 #
+# CI installs requirements-dev.lock, the tested versions of this file; make it
+# again after a change here (docs/how-it-works.md, "Python dependencies").
+#
 # No firmware, no QEMU build and no MIDI device are needed. mido is the pure
 # Python half of the MIDI stack; python-rtmidi (the device backend in
 # requirements.txt) is deliberately left out, since the tests never open a port.
@@ -21,6 +24,8 @@ mutagen>=1.45
 numpy>=1.24
 # tests/linux and tests/mods: a Linux player's encrypted update.
 cryptography>=3.1
+# No newer wheel for an Intel Mac; see requirements.txt.
+cryptography<49; sys_platform == "darwin" and platform_machine == "x86_64"
 # app/ (the virtual deck), rendered off screen by tests/app/test_app.py.
 pygame-ce>=2.5
 # tests/daw/test_set2dawproject.py: a project against the DAWproject schemas.

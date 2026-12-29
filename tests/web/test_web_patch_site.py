@@ -6,6 +6,8 @@ import glob
 import json
 import os
 import re
+import subprocess
+import sys
 
 import pytest
 
@@ -103,3 +105,26 @@ def test_no_code_names_a_mod_or_a_player():
     for source in filter(os.path.exists, code):
         with open(source, encoding="utf-8") as fh:
             assert not quoted.search(fh.read()), source
+
+
+def test_the_players_are_in_the_built_page_before_any_script_has_run(tmp_path):
+    with open(os.path.join(PAGE, "index.html"), encoding="utf-8") as fh:
+        (tmp_path / "index.html").write_text(fh.read(), encoding="utf-8")
+    subprocess.run([sys.executable, path("scripts", "web", "export_mods.py"), str(tmp_path / "mods.json"), str(tmp_path / "index.html")],
+                   check=True, capture_output=True, timeout=120)
+    players = json.loads((tmp_path / "mods.json").read_text(encoding="utf-8"))["players"].values()
+    page = (tmp_path / "index.html").read_text(encoding="utf-8")
+    offered = [p["model"] for p in players if any(not row["open"] and not row["withheld"] for row in p["mods"])]
+    assert re.findall(r'name="player" value="([^"]+)"', page) == offered
+    assert re.search(r'id="elsewhere">No other player has mods yet\. \S', page) and "%s" not in page
+
+
+def test_a_picture_of_a_mod_says_its_size_so_that_the_page_keeps_room_for_it():
+    with open(path("web", "mods.json"), encoding="utf-8") as fh:
+        found = [row["picture"] for player in json.load(fh)["players"].values() for row in player["mods"] if row["picture"]]
+    assert found and all(p["width"] > 100 and p["height"] > 100 for p in found)
+
+
+def test_the_page_asks_for_no_version():
+    with open(os.path.join(PAGE, "index.html"), encoding="utf-8") as fh:
+        assert "<label for=\"version\"" not in fh.read()

@@ -11,7 +11,7 @@
  *   rename          of RECTMP.WAV to its name: a file of it is done, because the
  *                   recording stopped or because TRACK MARK or three hours
  *                   started a next one
- *   snd_pcm_writei  a block of sound is made: where the decks are now
+ *   snd_pcm_writei  a block of sound is made: where the decks and the knobs are now
  *
  * Until the first recording there is no thread and no file. Then the program is
  * looked at once, and in any but v1.20 this stays silent for good. Every object
@@ -73,6 +73,8 @@
 #define BUSY 2500               /* ms of KEPT that the stick may take for the log */
 #define GONE 500                /* ticks without a recording and without its name */
 #define RING 16384              /* blocks: 24 s of 64 frames; a power of two */
+#define KNOB_BLOCKS 16          /* a knob is read with every 16th: 23 ms; a power of two */
+#define KNOBS 18                /* the Reads that are one, of both decks and the mixer */
 #define WRAP 1000000            /* the frames in the ring of the player's compressor */
 #define SLACK 4                 /* samples */
 #define SOUNDS 2048             /* blocks: 3 s; a power of two */
@@ -131,6 +133,11 @@ static const char *const kinds[] = { "i32", "u8", "f32", "str" };
  * getter(room, object, deck, arg), which fills in a structure. */
 #define OUT(offset) (offset)
 
+/* For Read.slow. The audio thread reads a knob: the log's own can wait for the
+ * stick or for the processor, and what a hand did meanwhile was lost. So its
+ * getter may only load and return, without a lock. */
+#define KNOB 2
+
 typedef struct {
     const char *name;
     uint8_t type, slow;
@@ -142,7 +149,7 @@ static const Read deck_reads[] = {
     { "file", STR, 0, 0, DJ, 0x45504, 0 },                      /* getFilePath */
     { "loaded", U8, 0, 0, DJ, 0x4518c, 0 },                     /* isLoaded */
     { "length_ms", I32, 0, 0, TRACK, 0, 0 },
-    { "tempo", F32, 0, 0, PLAY, 0x5dd24, 0 },                   /* getTempo */
+    { "tempo", F32, KNOB, 0, PLAY, 0x5dd24, 0 },                /* getTempo */
     { "keylock", U8, 0, 0, DJ, 0x46354, 0 },                    /* isMasterTempo */
     { "looping", U8, 0, 0, DJ, 0x482e4, 0 },                    /* isLooping */
     { "scratching", U8, 0, 0, DJ, 0x470ac, 0 },                 /* isJogScratching */
@@ -160,27 +167,27 @@ static const Read deck_reads[] = {
     { "hotcue6_ms", I32, 1, OUT(0x318), DJ, 0x48678, 6 },
     { "hotcue7_ms", I32, 1, OUT(0x318), DJ, 0x48678, 7 },
     { "hotcue8_ms", I32, 1, OUT(0x318), DJ, 0x48678, 8 },
-    { "trim_knob", F32, 0, 0, DJ, 0x4c51c, 0 },                 /* getDigitalTrim */
-    { "fader_knob", F32, 0, 0, DJ, 0x4c744, 0 },                /* getChannelFader */
+    { "trim_knob", F32, KNOB, 0, DJ, 0x4c51c, 0 },              /* getDigitalTrim */
+    { "fader_knob", F32, KNOB, 0, DJ, 0x4c744, 0 },             /* getChannelFader */
     { "fader_curve", I32, 0, 0, DJ, 0x4c8ac, 0 },               /* getChannelFaderCurve */
     { "xfader_side", I32, 0, 0, DJ, 0x4ccc4, 0 },               /* getCrossFaderAssign */
-    { "eq_high", F32, 0, 0, DJ, 0x4d054, 0 },                   /* getEqualizerDbValue(band) */
-    { "eq_mid", F32, 0, 0, DJ, 0x4d054, 1 },
-    { "eq_low", F32, 0, 0, DJ, 0x4d054, 2 },
-    { "color_knob", F32, 0, 0, DJ, 0x4e4e4, 0 },                /* getSoundColorFxColor */
+    { "eq_high", F32, KNOB, 0, DJ, 0x4d054, 0 },                /* getEqualizerDbValue(band) */
+    { "eq_mid", F32, KNOB, 0, DJ, 0x4d054, 1 },
+    { "eq_low", F32, KNOB, 0, DJ, 0x4d054, 2 },
+    { "color_knob", F32, KNOB, 0, DJ, 0x4e4e4, 0 },             /* getSoundColorFxColor */
     { "color_type", I32, 0, 0, DJ, 0x4e37c, 0 },                /* getSoundColorFxType */
 };
 
 static const Read mixer_reads[] = {
-    { "xfader_knob", F32, 0, 0, DJ, 0x4ca0c, 0 },               /* getCrossFader */
+    { "xfader_knob", F32, KNOB, 0, DJ, 0x4ca0c, 0 },            /* getCrossFader */
     { "xfader_curve", I32, 0, 0, DJ, 0x4cb64, 0 },              /* getCrossFaderCurve */
-    { "master_knob", F32, 0, 0, DJ, 0x4e8b4, 0 },               /* getMasterVolume */
-    { "color_parameter", F32, 0, 0, PARAMETER, 0, 0 },
+    { "master_knob", F32, KNOB, 0, DJ, 0x4e8b4, 0 },            /* getMasterVolume */
+    { "color_parameter", F32, KNOB, 0, PARAMETER, 0, 0 },
     { "beatfx_type", I32, 0, 0, SWITCH, 0, 0 },
     { "beatfx_channel", I32, 0, 0, SWITCH, 0, 1 },
     { "beatfx_ms", I32, 0, 0, DJ, 0x4d66c, 0 },                 /* getBeatEffectTime */
     { "beatfx_quantize", U8, 0, 0, DJ, 0x4e1dc, 0 },            /* isBeatEffectQuantizeOn */
-    { "beatfx_level", F32, 0, 0, MIXER, 0x89ab8, 0 },           /* BeatEffectManager::getBeatEffectLevelDepth */
+    { "beatfx_level", F32, KNOB, 0, MIXER, 0x89ab8, 0 },        /* BeatEffectManager::getBeatEffectLevelDepth */
     { "beatfx_percent", I32, 0, 0, MIXER, 0x89a8c, 0 },         /* BeatEffectManager::getBeatEffectPercent */
 };
 
@@ -227,6 +234,7 @@ typedef struct {
 static Block ring[RING];
 static unsigned ring_in, ring_out;
 static int ring_full;
+static uint32_t knobs[RING / KNOB_BLOCKS][KNOBS];
 static uint32_t frame_now;
 static uint32_t counted;        /* the compressor's place at the last block */
 
@@ -307,6 +315,12 @@ static void put(int kind, unsigned id, uint32_t frame, const void *data, unsigne
     out_len += sizeof(h) + len;
 }
 
+static const Read *read_of(unsigned i, unsigned *deck)
+{
+    *deck = i / COUNT(deck_reads);
+    return *deck < DECKS ? &deck_reads[i % COUNT(deck_reads)] : &mixer_reads[i - DECKS * COUNT(deck_reads)];
+}
+
 /* What the numbers are, a line each. */
 static void about(void)
 {
@@ -317,8 +331,8 @@ static void about(void)
         n += snprintf(text + n, sizeof(text) - n, "table %u %s %s\n", i, tables[i].name, tables[i].type);
     }
     for (unsigned i = 0; i < VALUES; i++) {
-        unsigned deck = i / COUNT(deck_reads);
-        const Read *r = deck < DECKS ? &deck_reads[i % COUNT(deck_reads)] : &mixer_reads[i - DECKS * COUNT(deck_reads)];
+        unsigned deck;
+        const Read *r = read_of(i, &deck);
 
         n += snprintf(text + n, sizeof(text) - n, "value %u %u %s %s\n", i, deck < DECKS ? deck + 1 : 0, r->name,
                       kinds[r->type]);
@@ -377,13 +391,19 @@ static uintptr_t input(unsigned number)
     return first ? word(first + 4 * number) : 0;
 }
 
-/* The knob's place has no getter: the effect that is on keeps it. */
+/* The knob's place has no getter: the effect that is on keeps it. The effects
+ * are made once, and only chosen between. */
 static uint32_t color_parameter(void)
 {
-    uintptr_t of = input(0), manager = of ? word_tried(of + CHANNEL_COLORFX) : 0;
-    uintptr_t effect = manager ? word_tried(manager) : 0;
+    uintptr_t of = input(0), manager = of ? word(of + CHANNEL_COLORFX) : 0;
+    uintptr_t effect = manager ? word(manager) : 0;
 
-    return effect ? word_tried(effect + COLORFX_PARAMETER) : 0;
+    return effect ? word(effect + COLORFX_PARAMETER) : 0;
+}
+
+static uint32_t value_got(const Read *r, uintptr_t of, unsigned deck)
+{
+    return ((uint32_t (*)(uintptr_t, uint32_t, uint32_t))AT(r->getter))(of, deck, r->arg);
 }
 
 /* The object of the track that is loaded on a deck, 0 without one. */
@@ -427,6 +447,9 @@ static void value_read(unsigned i, const Read *r, unsigned deck, uint32_t frame)
     uintptr_t of = object(r->object);
     uint32_t v;
 
+    if (r->slow == KNOB && last[i].sent) {
+        return;         /* from now on knobs_take() has them */
+    }
     if (r->object == PARAMETER) {
         v = color_parameter();
     } else if (r->object == TRACK) {
@@ -444,7 +467,7 @@ static void value_read(unsigned i, const Read *r, unsigned deck, uint32_t frame)
         ((void (*)(uint32_t *, uintptr_t, uint32_t, uint32_t))AT(r->getter))(room, of, deck, r->arg);
         v = room[r->out / 4];
     } else {
-        v = ((uint32_t (*)(uintptr_t, uint32_t, uint32_t))AT(r->getter))(of, deck, r->arg);
+        v = value_got(r, of, deck);
     }
     if (r->type == STR) {
         char text[TEXT];
@@ -464,8 +487,8 @@ static void value_read(unsigned i, const Read *r, unsigned deck, uint32_t frame)
 static void values_read(unsigned tick, uint32_t frame)
 {
     for (unsigned i = 0; i < VALUES; i++) {
-        unsigned deck = i / COUNT(deck_reads);
-        const Read *r = deck < DECKS ? &deck_reads[i % COUNT(deck_reads)] : &mixer_reads[i - DECKS * COUNT(deck_reads)];
+        unsigned deck;
+        const Read *r = read_of(i, &deck);
 
         /* The slow ones take turns. */
         if (!tick || !r->slow || (tick + i) % SLOW == 0) {
@@ -626,6 +649,30 @@ static void switches_take(const Block *b)
     }
 }
 
+/* On the player's audio thread. */
+static void knobs_add(uint32_t *to)
+{
+    for (unsigned i = 0, n = 0; i < VALUES && n < KNOBS; i++) {
+        unsigned deck;
+        const Read *r = read_of(i, &deck);
+
+        if (r->slow == KNOB) {
+            to[n++] = r->object == PARAMETER ? color_parameter() : value_got(r, object(r->object), deck);
+        }
+    }
+}
+
+static void knobs_take(const uint32_t *from, uint32_t frame)
+{
+    for (unsigned i = 0, n = 0; i < VALUES && n < KNOBS; i++) {
+        unsigned deck;
+
+        if (read_of(i, &deck)->slow == KNOB) {
+            value_put(i, from[n++], frame);
+        }
+    }
+}
+
 static void blocks_take(void)
 {
     unsigned in = __atomic_load_n(&ring_in, __ATOMIC_ACQUIRE);
@@ -637,6 +684,9 @@ static void blocks_take(void)
             line_add(deck, b->frame, b->at[deck]);
         }
         switches_take(b);
+        if (ring_out % KNOB_BLOCKS == 0) {
+            knobs_take(knobs[ring_out % RING / KNOB_BLOCKS], b->frame);
+        }
         __atomic_store_n(&ring_out, ring_out + 1, __ATOMIC_RELEASE);
     }
 }
@@ -907,6 +957,9 @@ static void block_add(void)
     }
     for (unsigned i = 0; i < COUNT(switches); i++) {
         b->switched[i] = word(beatfx + switches[i]);
+    }
+    if (ring_in % KNOB_BLOCKS == 0) {
+        knobs_add(knobs[ring_in % RING / KNOB_BLOCKS]);
     }
     sound_add(b->frame);
     __atomic_store_n(&frame_now, b->frame, __ATOMIC_RELEASE);

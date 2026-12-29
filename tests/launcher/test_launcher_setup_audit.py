@@ -580,6 +580,17 @@ def test_windows_gets_gtk_as_files_since_msys2_dropped_it_from_its_lists():
     assert prerequisites.files_for(host.LINUX, missing) == []
 
 
+def test_windows_gets_every_package_msys2_dropped_as_a_file():
+    from launcher import prerequisites
+
+    assert prerequisites.packages_for(host.WINDOWS, ["pixman-1", "distlib"]) == []
+    alone, = prerequisites.pacman_commands(["pixman-1"])
+    assert "{" not in alone and "/mingw-w64-x86_64-pixman-" in alone
+    files = prerequisites.files_for(host.WINDOWS, ["gtk+-3.0", "pixman-1", "distlib"])
+    for name in ("gtk3", "cairo", "lzo2", "pixman", "python-distlib"):
+        assert sum("mingw-w64-x86_64-%s-" % name in f for f in files) == 1
+
+
 def test_setup_unpacks_again_when_an_older_version_left_the_mixers_program_out(tmp_path, capsys):
     s = _setup(tmp_path, "xdjaz")
     s.model = model.load("xdjaz")

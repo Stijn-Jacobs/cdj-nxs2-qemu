@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# The boards of hw/dj/ and the chips on them. A board selects its chips, and
+# each chip folder's meson.build asks only for its own symbol, so a new board
+# needs no change in a chip folder. patches/ has hw/sh4/Kconfig read this file.
+
+# -- chips --------------------------------------------------------------------
+
+# TI C66x DSP core (c6x/)
+config CDJ_C66X
+    bool
+
+# TI C6747 and C6727, on the C66x core (c67x/)
+config CDJ_C67X
+    bool
+    select CDJ_C66X
+
+# Freescale DSP56371 (dsp56300/)
+config CDJ_DSP56300
+    bool
+
+# Analog Devices Blackfin BF531 (bfin/)
+config CDJ_BF531
+    bool
+
+# Renesas M16C/63 (m16c/)
+config CDJ_M16C
+    bool
+
+# Renesas SH7269 (sh7269/)
+config SH7269
+    bool
+    select UNIMP
+
+# TI AM335x (am335x/)
+config CDJ_AM335X
+    bool
+    select SERIAL_MM
+
+# -- shared by the SH boards (common/) ----------------------------------------
+
+config CDJ_COMMON
+    bool
+    select SH_INTC
+    select SH_SCI
+    select SH_TIMER
+    select UNIMP
+    select PFLASH_CFI02
+    select SD
+    select USB
+
+# -- boards of qemu-system-sh4 and qemu-system-sh4eb --------------------------
+
+# CDJ-2000NXS2 (SH7724). The XDJ-1000 board uses its SoC models.
+config CDJ2000NXS2
+    bool
+    default y
+    depends on SH4
+    select CDJ_COMMON
+    select CDJ_C66X
+
+# XDJ-1000 and the players on its board (SH7724); its UARTs are 16550s
+config XDJ1000
+    bool
+    default y
+    depends on SH4
+    select CDJ2000NXS2
+    select CDJ_C67X
+    select SERIAL_MM
+
+# CDJ-2000 and CDJ-2000NXS (SH7763).
+config CDJ2000
+    bool
+    default y
+    depends on SH4
+    select CDJ_COMMON
+    select CDJ_C67X
+    select CDJ_BF531
+
+# CDJ-900 (SH7764), the CDJ-2000's board with another display processor
+config CDJ900
+    bool
+    default y
+    depends on SH4
+    select CDJ2000
+    select CDJ_M16C
+
+# CDJ-850 (SH7263)
+config CDJ850
+    bool
+    default y
+    depends on SH4
+    select CDJ_COMMON
+    select CDJ_DSP56300
+
+# CDJ-350, the CDJ-850's board with another panel
+config CDJ350
+    bool
+    default y
+    depends on SH4
+    select CDJ850
+
+# The CDJ-2000NXS2's display processor, machine sh7269gui
+config SH7269GUI
+    bool
+    default y
+    depends on SH4
+    select SH7269
+
+# The XDJ-XZ's mixer MCU, machine sh7269mixer
+config SH7269MIXER
+    bool
+    default y
+    depends on SH4
+    select SH7269
+    select I2C
+
+# -- boards of qemu-system-m68k -----------------------------------------------
+
+# CDJ-400 (MCF5249)
+config CDJ400
+    bool
+    default y
+    depends on M68K
+    select COLDFIRE
+    select PTIMER
+    select PFLASH_CFI02
+    select UNIMP
+    select USB
+    select CDJ_DSP56300
+
+# -- boards of qemu-system-arm and qemu-system-aarch64 ------------------------
+
+# DJM-900NXS2 (AM335x), machine cdj-djm900nxs2
+config DJM900NXS2
+    bool
+    default y
+    depends on TCG && ARM
+    select CDJ_AM335X
+    select PFLASH_CFI01
+
+# TI 66AK2G, machine cdj-k2g (k2g/). It has the AM335x's DMA controller.
+config CDJ_K2G
+    bool
+    default y
+    depends on TCG && ARM
+    select CDJ_AM335X
+    select ARM_GIC
+    select SSI_M25P80
+
+# NXP i.MX RT10xx, machine imxrt10xx (imxrt/)
+config CDJ_IMXRT
+    bool
+    default y
+    depends on TCG && ARM
+    select ARM_V7M
+    select IMX
+    select IMX6UL_LCDIF

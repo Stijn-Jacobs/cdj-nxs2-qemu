@@ -12,6 +12,9 @@
 <link rel="preload" href="../fonts/inter-latin.woff" as="font" type="font/woff" crossorigin>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="patch.css">
+<link rel="modulepreload" href="../mods.js">
+<link rel="modulepreload" href="../deckshell.js">
+<link rel="modulepreload" href="../livemem.js">
 <script type="module" src="page.js"></script>
 </head>
 <body>
@@ -97,13 +100,8 @@
       <section id="mods" aria-labelledby="mods-h">
         <h2 id="mods-h">Mods <span class="result"></span></h2>
         <ul class="mod-list" id="mod-list" aria-labelledby="mods-h"></ul>
-        <p class="quiet">Mods that work in the emulated player only are not listed;
+        <p class="quiet">Some mods work in the emulated player only;
           <a href="https://github.com/Stijn-Jacobs/cdj-nxs2-qemu/blob/main/docs/mods.md">all mods</a> are in the project's pages.</p>
-        <div class="relabel" id="relabel" hidden>
-          <label for="version">Version on the patched update</label>
-          <input type="text" id="version" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="4" size="4" aria-describedby="version-why">
-          <p class="quiet" id="version-why"></p>
-        </div>
       </section>
     </div>
 

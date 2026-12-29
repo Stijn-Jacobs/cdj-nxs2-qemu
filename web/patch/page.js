@@ -134,15 +134,18 @@ const wayOut = () => (opened?.official ? 'Leave it out, or try the mods one at a
 // The players a visitor can put a mod into.
 const patchable = () => Object.values(mods.players).filter((p) => p.mods.some(offeredRow));
 
+// The site's build puts the players into the page itself, so that they are there
+// with the first paint; a page without them makes them here.
 function renderPlayers() {
-  $('.player-list').replaceChildren(...patchable().map((p) => {
-    const input = el('input', { type: 'radio', name: 'player', value: p.model });
-    input.addEventListener('change', () => choosePlayer(p.model));
-    return el('label', { className: 'player' }, input,
+  const inputs = () => [...document.querySelectorAll('input[name="player"]')];
+  if (inputs().map((input) => input.value).join() !== patchable().map((p) => p.model).join()) {
+    $('.player-list').replaceChildren(...patchable().map((p) => el('label', { className: 'player' },
+      el('input', { type: 'radio', name: 'player', value: p.model }),
       ...(p.face ? [el('img', { src: `faces/${p.model}.webp`, alt: '', draggable: false })] : []),
       el('span', { className: 'player-name', textContent: p.title }),
-      el('span', { className: 'player-fw', textContent: `firmware ${p.version}` }));
-  }));
+      el('span', { className: 'player-fw', textContent: `firmware ${p.version}` }))));
+  }
+  for (const input of inputs()) input.addEventListener('change', () => choosePlayer(input.value));
   $('#elsewhere').textContent = ['No other player has mods yet.',
     ...mods.elsewhere.map(({ why, titles }) => why.replace('%s', list(titles)))].join(' ');
 }
@@ -336,10 +339,10 @@ const drawsScreen = (row) => Boolean(row.patches.gui);
 // The picture of the mod's own page.
 function shot(row) {
   if (!row.picture) return null;
-  const { light, dark, alt } = row.picture;
+  const { light, dark, alt, width, height } = row.picture;
   return el('picture', {},
     el('source', { media: '(prefers-color-scheme: dark)', srcset: pictures.get(dark) ?? `img/${dark}` }),
-    el('img', { className: 'shot', src: pictures.get(light) ?? `img/${light}`, alt }));
+    el('img', { className: 'shot', src: pictures.get(light) ?? `img/${light}`, alt, ...(width && { width, height }) }));
 }
 
 // What a mod looks like and does: beside the list on a wide screen, under
@@ -422,7 +425,6 @@ async function keepPictures() {
     const res = await fetch(`img/${name}`).catch(() => null);
     if (res?.ok) pictures.set(name, URL.createObjectURL(await res.blob()));
   }
-  if (player) render();
 }
 
 function renderMods() {
@@ -436,24 +438,12 @@ function renderMods() {
   $('#mod-list').replaceChildren(...items);
   if (held) $(`.mod-row[data-id="${held}"] ${wasToggle ? '.mod-toggle' : 'input'}`)?.focus();
   renderPane();
-  const relabel = $('#relabel');
-  relabel.hidden = !player.update.container || way !== 'update';
-  if (!relabel.hidden) {
-    const input = $('#version');
-    if (input.dataset.model !== player.model) {
-      input.dataset.model = player.model;
-      input.value = nextVersion(player.version);
-    }
-    input.disabled = busy;
-    $('#version-why').textContent = `The ${player.title}'s updater skips a file labelled with the version the player `
-      + `already runs, so the patched file needs another number. ${nextVersion(player.version)} is a guess at one: `
-      + 'that a higher number is taken has not been tried on a player. A digit, a dot, two digits.';
-  }
   result('mods', chosen.size ? `${chosen.size} chosen` : '');
 }
 
-const nextVersion = (version) => (Number(version) + 0.01).toFixed(2);
-const versionOk = () => !player.update.container || /^[0-9]\.[0-9]{2}$/.test($('#version').value);
+// The version on the patched file, for a player whose updater skips a file
+// with the version it runs already.
+const newLabel = () => (player.update.container ? (Number(player.version) + 0.01).toFixed(2) : null);
 const chosenIds = () => offered().map((row) => row.id).filter((id) => chosen.has(id));
 
 // -- patch, check, download ---------------------------------------------------------------
@@ -466,15 +456,14 @@ function forgetOutcome() {
 }
 
 async function patch() {
-  if (busy || !opened || !chosen.size || !versionOk()) return;
+  if (busy || !opened || !chosen.size) return;
   const mine = ++turn;
   const ids = chosenIds();
   forgetOutcome();
   busy = true;
   render();
   try {
-    const version = player.update.container ? $('#version').value : null;
-    const made = await work('patch', { model: player.model, ids, version });
+    const made = await work('patch', { model: player.model, ids, version: newLabel() });
     if (mine !== turn) return;
     outcome = { ...made, ids };
     // A write that could not be proven harmless is no pass here, though nothing failed.
@@ -522,15 +511,14 @@ const CHECK_WORDS = { pass: 'Passed', fail: 'Failed', open: 'Not shown', none: '
 const WRITTEN_WORDS = { written: 'in the patched update', present: 'was in the file already', left: 'left out' };
 
 function renderUpdateWay() {
-  const ready = Boolean(chosen.size && versionOk());
+  const ready = Boolean(chosen.size);
   $('#patch').disabled = !ready || busy;
   $('#patch').hidden = Boolean(outcome && !outcome.error);
   $('#working').hidden = !busy;
   $('#working').textContent = busy ? 'Patching, packing and checking the update in this tab. A large update takes a little while.' : '';
   $('#idle').hidden = busy || Boolean(outcome);
   $('#idle').textContent = !chosen.size ? 'Choose at least one mod. A download is offered only when every check has passed.'
-    : !versionOk() ? 'The version for the label is not a digit, a dot and two digits.'
-      : 'A download is offered only when every check has passed.';
+    : 'A download is offered only when every check has passed.';
   showError($('#patch-error'), outcome?.error, outcome?.detail);
   $('#outcome').hidden = !outcome || Boolean(outcome.error);
   $('#recovery').hidden = !player.linux;
@@ -586,7 +574,9 @@ function renderUpdateWay() {
   $('#save-how').textContent = `It is saved under the name the player looks for, ${player.update.file}. Keep the official `
     + 'file somewhere else, so the two are not mixed up.'
     + (outcome.size > opened.size ? ` It is ${mb(outcome.size - opened.size)} larger than the maker's: the changed part did not `
-      + 'fit where it was, and is at the end.' : '');
+      + 'fit where it was, and is at the end.' : '')
+    + (newLabel() ? ` It says version ${newLabel()}, because the player skips a file with the version it runs already. That it `
+      + 'takes this one has not been tried on a player.' : '');
 }
 
 // Saves under the name the player looks for.
@@ -795,10 +785,6 @@ function wire() {
   // A file dropped beside the zone must not replace the page.
   for (const type of ['dragover', 'drop']) window.addEventListener(type, (event) => event.preventDefault());
   for (const input of document.querySelectorAll('input[name="way"]')) input.addEventListener('change', () => chooseWay(input.value));
-  $('#version').addEventListener('input', () => {
-    forgetOutcome();
-    render();
-  });
   $('#patch').addEventListener('click', patch);
   $('#accept').addEventListener('change', renderOutcome);
   $('#save').addEventListener('click', save);
@@ -813,14 +799,17 @@ async function start() {
   try {
     mods = await loadMods('../mods.json');
     if (!mods) throw new Error('the list of mods did not load');
+    renderPlayers();
+    wire();
+    // one that was chosen before the page had started
+    const early = document.querySelector('input[name="player"]:checked');
+    if (early) choosePlayer(early.value);
+    else render();
     await work('init', { mods });
   } catch (err) {
     showError($('#broken'), 'The page did not start. Reload it; if that does not help, this browser is too old for it.', err.message);
     return;
   }
-  renderPlayers();
-  wire();
-  render();
   keepPictures();
 }
 
