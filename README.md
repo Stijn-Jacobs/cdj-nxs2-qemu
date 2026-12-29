@@ -21,7 +21,8 @@ Load your own tracks and play them on a CDJ, an XDJ or an all-in-one.
 <a href="#supported-players">Supported players</a> ·
 <a href="#features">What it does</a> ·
 <a href="docs/mods.md">Mods</a> ·
-<a href="#documentation">Documentation</a>
+<a href="#documentation">Documentation</a> ·
+<a href="https://ko-fi.com/stijn28165">Support the project</a>
 </p>
 
 <p align="center"><sub>Windows, macOS and Linux · free software, GPL-2.0-or-later · <a href="#not-included">firmware not included</a></sub></p>
