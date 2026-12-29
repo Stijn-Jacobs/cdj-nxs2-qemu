@@ -38,9 +38,8 @@ if [ -n "$missing" ]; then
 missing build tools:$missing
 
 install them from an MSYS2 shell:
-  pacman -S --needed mingw-w64-x86_64-{gcc,pkgconf,ninja,meson,SDL2,python,zlib} \\
-      bison flex make diffutils patch
-and GLib, pixman and GTK 3 with the command ./setup.sh prints.
+  pacman -S --needed bison flex make diffutils patch
+  bash scripts/build/msys2_packages.sh gcc glib2 gtk3 meson ninja pixman pkgconf python python-distlib sdl2-compat zlib
 EOF
     exit 3
 fi

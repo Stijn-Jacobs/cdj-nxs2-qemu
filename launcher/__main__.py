@@ -87,10 +87,8 @@ def main(argv=None):
         return dsp_module.main(rest)
     if cmd == "packages":
         from . import host, prerequisites, vm
-        # packages [--files] [--guest | glib-2.0 ...]: for what is missing, or for what is named.
-        missing = [r for r in rest if not r.startswith("--")] or prerequisites.missing_prerequisites(
-            host.kind(), list(vm.ARCH) if "--guest" in rest else ())
-        wanted = prerequisites.files_for if "--files" in rest else prerequisites.packages_for
+        missing = prerequisites.missing_prerequisites(host.kind(), list(vm.ARCH) if "--guest" in rest else ())
+        wanted = prerequisites.mingw_for if "--mingw" in rest else prerequisites.packages_for
         print(" ".join(wanted(host.kind(), missing)))
         return 0
     if cmd == "zig":

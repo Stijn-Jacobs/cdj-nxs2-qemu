@@ -23,6 +23,8 @@ cdj_launcher() {
         fi
     done
     echo "no Python 3.8 or newer found (python3 or python); install one, or name it in CDJ_PYTHON=" >&2
+    [ "${MSYSTEM:-}" != MINGW64 ] || ! command -v pacman >/dev/null ||
+        echo "in this shell:  bash $_cdj_emu/scripts/build/msys2_packages.sh python" >&2
     exit 1
 }
 
