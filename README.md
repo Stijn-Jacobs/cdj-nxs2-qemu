@@ -254,6 +254,29 @@ CDJ-2000NXS2 can also link to rekordbox on the same PC and, with the
 
 ### Mods
 
+[Mods](docs/mods.md) are small patches to the firmware itself. Two display fixes
+are on from the start; the rest are off until you choose them in setup.
+
+<!-- One mod with its picture, another one with a release that brings something new. -->
+#### Highlighted mod: your set as an FL Studio project
+
+<p align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/img/mods/set_recorder-dark.webp">
+<img src="docs/img/mods/set_recorder-light.webp" alt="An XDJ-RX3 above the set played on it, opened in FL Studio: the tracks of both decks as clips, their faders and low EQ as lanes, and the recording at the bottom" width="880">
+</picture>
+</p>
+
+<p align="center"><sub>A set played on the XDJ-RX3, opened in FL Studio</sub></p>
+
+The [`set_recorder`](mods/set_recorder/README.md) mod lets an XDJ-RX3 or a
+CDJ-2000NXS2 record what you do to its USB stick. A program on your computer makes
+an FL Studio project of it: each track on the time line, with its tempo, and on the
+XDJ-RX3 the faders, EQ and effects.
+[Recording a set](docs/using-the-deck.md#recording-a-set) has the steps.
+
+#### More mods
+
 <p align="center">
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/img/pair-three-band-dark.webp">
@@ -262,9 +285,6 @@ CDJ-2000NXS2 can also link to rekordbox on the same PC and, with the
 </p>
 
 <p align="center"><sub>The CDJ-2000NXS2's waveform, stock and with the <code>three_band</code> mod</sub></p>
-
-[Mods](docs/mods.md) are small patches to the firmware itself. Two display fixes
-are on from the start; the rest are off until you choose them in setup:
 
 - **Display:** three-band waveforms and phrase colours in the style of the
   CDJ-3000, a mark every 32 beats, BPM with two decimals.
@@ -312,7 +332,7 @@ are run from the source version.
 **Using it**
 
 - [Setup](docs/setup.md): every step and option, and the update file of each player.
-- [Using the deck](docs/using-the-deck.md): the keys, the virtual deck and its [web page](docs/using-the-deck.md#virtual-deck), headphones, [service mode](docs/using-the-deck.md#service-mode).
+- [Using the deck](docs/using-the-deck.md): the keys, the virtual deck and its [web page](docs/using-the-deck.md#virtual-deck), headphones, [recording a set](docs/using-the-deck.md#recording-a-set), [service mode](docs/using-the-deck.md#service-mode).
 - [MIDI controllers](midi/README.md): mapping a controller, and the [DJ-202 on the all-in-ones](midi/dj-202.md).
 - [Pro DJ Link](docs/pro-dj-link.md): which players link, rekordbox and Ableton Live.
 - [Club check](docs/club-check.md): a USB stick tried on the players a club has.
