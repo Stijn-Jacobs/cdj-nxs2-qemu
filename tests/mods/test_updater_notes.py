@@ -21,8 +21,7 @@ def test_the_table_in_the_guide_says_what_the_profiles_say():
     rows = [[cell.strip() for cell in line.strip('|').split('|')]
             for line in section.splitlines() if line.startswith('|')][2:]
     load = validate.modelfw.cdj_model.load
-    asked = [load(path[:-len('.conf')]) for path in sorted(os.listdir(os.path.join(EMU, 'models')))
-             if path.endswith('.conf')]
+    asked = [load(unit) for unit in validate.modelfw.cdj_model.units.profiled()]
     want = [[m.title, m.update_keys, '`%s`' % validate.modelfw.main_file(m.id)[0], ANSWERS[m.update_skips],
              m.update_force_keys or 'not needed']
             for m in asked if m.update_skips]
@@ -60,3 +59,16 @@ def test_the_steps_say_how_to_get_past_the_version_check(player, said):
 def test_a_version_the_player_would_skip_is_noted(player, version, noted):
     section = (b'CDJ-2000NXS2MAINVer' + version).ljust(32, b'\0')
     assert bool(validate.version_note(player, section, None)) == noted
+
+
+def test_the_step_with_keys_that_write_the_start_program_says_to_keep_the_power_on():
+    """In the step itself: a reader who follows the steps need not have read the notes."""
+    load = validate.modelfw.cdj_model.load
+    for player in validate.modelfw.cdj_model.list_models():
+        m = load(player)
+        if not m.update_skips:
+            continue
+        told = [step for step in validate.install_steps(player) if 'starts the player' in step]
+        assert len(told) == (player == 'cdj850') == m.update_force_boot
+        assert all(m.update_force_keys in step and 'Keep the power on' in step for step in told)
+    assert 'Keep the power on' in ' '.join(validate.flashing_notes('cdj850'))

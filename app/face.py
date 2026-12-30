@@ -8,7 +8,9 @@ the position of every part in millimetres from the top left of the chassis
 `off` and `mask` sends a report bit the firmware's panel decoder recognizes. A
 control with `lamp` [byte, mask] lights while MAIN's frame to the panel MCU
 sets that bit; a third value names the status page the bit is in, on a board
-that sends more than one (`pnl<N>`). A standalone lamp has geometry and a
+that sends more than one (`pnl<N>`). A key lit in several colours has `rgb` instead, a lamp for
+each as [byte, mask, colour]. A lamp the player also has dim gives the
+bits of the same byte that say so in `dim`. A standalone lamp has geometry and a
 `lamp` entry, and a printed badge that is a lamp on the unit (the VINYL and CDJ
 indicators beside JOG MODE) gives its [byte, mask] as a fifth value: it is dark
 until that bit is set.
@@ -26,7 +28,8 @@ players/<model>/. A jog display whose fields are the usual three bytes of
 MAIN's panel frame (app/jog_fl.py) gives where they start instead:
 {"at": byte} (and "page" where it is not status page 1). `jog.ring` is the byte
 of the jog's ring light in that frame, the NXS2's: white level in bits 3:2,
-red in bits 1:0.
+red in bits 1:0. A player that packs the two the other way round says so:
+{"at": byte, "white": lowest bit, "red": lowest bit}.
 
 A face's art class can take its numbers and colours from the file: `draw` is
 handed to it as it stands (the CDJ-400's lamp glows, indicators and LED ring).
@@ -38,8 +41,8 @@ the VNC screen (frames.Screen). A class that sets `framebuffer` also reads a
 screen over VNC and is given where it is (the CDJ-900's glass, with its readout
 drawn from the lamp rows beneath it).
 
-With `screen_window` the player's touch screen can also be opened, by F3 or a
-right click on it, in a window of its own.
+A console's `touch` gives its screen's `size` in pixels, and `"screen": false`
+where the real one does not feel a finger (the XDJ-RX and XDJ-RR).
 
 A chassis that does not look like the NXS2 has a `look`: the plates, light,
 recesses, `leds` and `name` of the console format below, how that format would
@@ -54,7 +57,7 @@ the action of the player's own (players/<model>/actions.py) it drives and the
 deck it drives it for, and the shape it has on the panel: a key (`rect` or
 `circle`), a `knob`, a `fader` (from the end that reads 0 to the full one), a
 `jog`, an `encoder` or a touch `strip`. A key with a `lamp` lights while the player's LAMPS role
-of that name is on in its deck's lamp frame. Keys sharing a `group` are lit
+of that name is on in its deck's lamp frame, and glows dim while its DIM_LAMPS role is. Keys sharing a `group` are lit
 by the face instead, for lamps the player does not drive: a press lights the
 key and puts out the group's others, a second press puts it out. A `clear`
 key is colourless until its lamp is on, and a press alone does not light it.
@@ -486,6 +489,17 @@ class LampLevel(enum.IntEnum):
 # Face units a millimetre: a 320 mm chassis is then about as wide as the NXS2's
 # 972-unit face, so the window scales both the same way.
 UNITS_PER_MM = 3.0
+SCREEN_WINDOW_W = 800           # points, a screen's window where the face does not say its pixels
+
+
+def size_mm(face):
+    """A face's width and height in millimetres."""
+    return tuple(v / per_mm(face) for v in face.size)
+
+
+def per_mm(face):
+    """A face's units a millimetre."""
+    return getattr(face, "per_mm", UNITS_PER_MM)
 
 
 @dataclass
@@ -503,7 +517,9 @@ class FaceKey:
     font: int = 9
     latch: bool = False
     lamp: tuple | None = None       # (byte, mask) or (byte, mask, status page)
+    dim: int = 0                    # the bits of the lamp's byte that say it is dim, while it is not lit
     level: int | None = None        # the report byte a knob sets to its position
+    rgb: tuple = ()                 # (byte, mask, colour), a lamp per colour
 
     @property
     def wired(self):
@@ -542,10 +558,12 @@ class Face:
     keys: list
     lcd_black: bool = False         # the LCD is black until its first picture, not the drawn glass
     lamps: dict = field(default_factory=dict)   # role -> (byte, mask), where its keys' lamps are roles
+    dims: dict = field(default_factory=dict)    # the same of their dim level, for the lamps that have one
     slots: list = ()                # recesses: the USB port, the SD slot
     printed: list = ()              # x, y, text, size
     pills: list = ()                # x, y, text
-    badges: list = ()               # x, y, text, colour name, lamp (byte, mask) or None
+    badges: list = ()               # x, y, text, colour name, lamp (byte, mask[, page]), its role or None
+    badges_lit: bool = False        # its body shows the badges that are lamps lit, as they are printed
     frames: list = ()               # x, y, text
     rules: list = ()                # polylines
     standby: tuple | None = None    # the standby lamp
@@ -565,6 +583,7 @@ class Face:
     jog_display: object = ""        # the jog's own display: its decoder, "module.Class", or its bytes in MAIN's frame, {"at": n}
     jog_pointer: tuple | None = None    # that display's pointer in MAIN's frame, where its art turns one: byte, steps
     jog_ring: int | None = None     # the byte of the jog's ring light in MAIN's frame, where it has one
+    jog_ring_bits: tuple = (2, 0)   # the lowest bit of its white level and of its red one, two bits each
     art: str = ""                   # what draws a chassis drawn its own way, "module.Class"
     display: str = ""               # the screen drawn from MAIN's panel frame, "module.Class", where there is no framebuffer
     look: object = None             # its Console, where the file has a `look`
@@ -572,11 +591,19 @@ class Face:
     link: str = "panel"             # "panel": keys and lamps on its panel port; "relay": over the panel relay
     window_title: str = ""          # what its window is called, where it is not the title
     dock: str = ""                  # its panel of large screens beside the faces, "module.Class", where it has one
-    screen_window: bool = False     # its screen can have a window of its own
+    per_mm: float = UNITS_PER_MM    # its units a millimetre
 
     @property
     def lcd(self):
         return _fit(self.screen, self.frame)
+
+    @property
+    def touch_screen(self):
+        return bool(self.touch)
+
+    @property
+    def window_size(self):
+        return _window_size(self)
 
     @property
     def jog_mode_box(self):
@@ -586,6 +613,16 @@ class Face:
 
     def key_named(self, name):
         return next(k for k in self.keys if k.name == name)
+
+    def lamp_bits(self, lamp):
+        """Where in MAIN's frame the lamp of a key or badge is, (byte, mask[, page]), or None."""
+        return self.lamps.get(lamp, lamp) or None
+
+    def dim_bits(self, key):
+        """The same of a key's dim level."""
+        if self.lamps:
+            return self.dims.get(key.lamp)
+        return (key.lamp[0], key.dim, *key.lamp[2:]) if key.dim else None
 
     def has_key(self, name):
         return any(k.name == name for k in self.keys)
@@ -786,6 +823,7 @@ class Console:
     light: tuple = ()               # where the plates' light falls from, and its reach
     deck_label: tuple | None = None # a one-deck look's: x, y, size of the deck's number
     foot: tuple = ()                # a one-deck look's: left, right and top of the gap between its feet
+    feels: bool = True              # its screen is a touch screen
     fill: bool = False              # the picture fills the glass, its panel's pixels not being square
     shapes: list = ()               # plates that are not boxes: polygon, material
     cuts: list = ()                 # polygons of the background cut out of the plates: a sloping side
@@ -799,7 +837,6 @@ class Console:
     # As Face's, the same for every console.
     link = "relay"
     window_title = dock = ""
-    screen_window = False
 
     @property
     def frame(self):
@@ -808,6 +845,28 @@ class Console:
     @property
     def lcd(self):
         return self.screen if self.fill else _fit(self.screen, self.frame)
+
+    @property
+    def touch_screen(self):
+        return self.feels and bool(self.touch) and not self.display
+
+    @property
+    def window_size(self):
+        return _window_size(self)
+
+
+def _window_size(face):
+    """The size, in points, a window of the face's screen opens at: the screen's
+    own pixels, in the shape it has on the face, and a small one enlarged."""
+    x0, y0, x1, y1 = face.lcd
+    shape = (x1 - x0) / (y1 - y0)
+    w = face.frame[0] if face.frame else SCREEN_WINDOW_W
+    if w < SCREEN_WINDOW_W / 2:
+        w *= math.ceil(SCREEN_WINDOW_W / 2 / w)
+    h = w / shape
+    if face.frame and abs(h * face.frame[0] / w - face.frame[1]) < 1:
+        h = face.frame[1] * w / face.frame[0]   # exactly, without the face's rounding
+    return round(w), round(h)
 
 
 def _fit(screen, frame):
@@ -1028,6 +1087,7 @@ def _load_console(d, model=""):
         ink=tuple(d.get("ink", ())), tint=tuple(d.get("tint", ())), art=d.get("art", ""), light=_units(d.get("light", ())),
         deck_label=_units(d["deck_label"][:2]) + (d["deck_label"][2],) if "deck_label" in d else None,
         foot=_units(d.get("foot", ())), fill=d.get("touch", {}).get("fill", False),
+        feels=d.get("touch", {}).get("screen", True),
         shapes=[([_units(pt) for pt in s["poly"]], s.get("material", "matte")) for s in d.get("shapes", [])],
         cuts=[tuple(_units(pt) for pt in poly) for poly in d.get("cuts", [])])
 
@@ -1069,10 +1129,13 @@ def load(model):
                     off=int(k["off"], 16) if k.get("off") else None, mask=k.get("mask"),
                     keycap=k.get("keycap", ""), kind=k.get("kind", "rect"), color=k.get("color", ""),
                     symbol=k.get("symbol", ""), font=k.get("font", 9), latch=k.get("latch", False),
-                    lamp=(int(k["lamp"][0], 16), *k["lamp"][1:]) if "lamp" in k else None,
-                    level=int(k["level"], 16) if k.get("level") else None)
+                    lamp=(int(k["lamp"][0], 16), *k["lamp"][1:]) if "lamp" in k else None, dim=k.get("dim", 0),
+                    level=int(k["level"], 16) if k.get("level") else None,
+                    rgb=tuple((int(off, 16), mask, tuple(color)) for off, mask, color in k.get("rgb", ())))
             for k in d["keys"]]
     r, jog, sl, touch = d["rotary"], d["jog"], d["slider"], d.get("touch")
+    ring = jog.get("ring")
+    ring = ring if isinstance(ring, dict) else {"at": ring}
     return Face(
         title=d["title"], art="deck_art.DeckArt" if "look" in d else _own(model, d.get("art", "")),
         look=_load_look(d) if "look" in d else None, size=_units(d["size"]), panel=_units(d["panel"]), screen=_units(d["screen"]),
@@ -1083,7 +1146,7 @@ def load(model):
         jog=_units(jog["center"] + [jog["radius"]]), platter_radius=jog["platter"] * UNITS_PER_MM,
         jog_counter=jog.get("counter"),
         jog_display=jog["display"] if isinstance(jog.get("display"), dict) else _own(model, jog.get("display", "")),
-        jog_ring=jog.get("ring"),
+        jog_ring=ring["at"], jog_ring_bits=(ring.get("white", 2), ring.get("red", 0)),
         display=_own(model, d.get("display", "")), draw=d.get("draw", {}),
         slider=_units([sl["x"], sl["top"], sl["bottom"]] + sl["cap"]),
         slider_pad=_units(sl["pad"]) if "pad" in sl else None, zero_mark=sl.get("zero_mark", True),
@@ -1093,7 +1156,7 @@ def load(model):
         slots=[_units(box) for box in d["slots"]],
         printed=[_units(t[:2]) + (t[2], t[3]) for t in d["print"]],
         pills=[_units(t[:2]) + (t[2],) for t in d["pills"]],
-        badges=[_units(t[:2]) + (t[2], t[3], (int(t[4][0], 16), t[4][1]) if len(t) > 4 else None)
+        badges=[_units(t[:2]) + (t[2], t[3], (int(t[4][0], 16), *t[4][1:]) if len(t) > 4 else None)
                 for t in d["badges"]],
         frames=[_units(t[:2]) + (t[2],) for t in d["frames"]],
         rules=[_rule(line)[0] for line in d["rules"]],
@@ -1102,8 +1165,7 @@ def load(model):
         usb_label=(d["usb_label"]["text"], d["usb_label"]["y"] * UNITS_PER_MM) if "usb_label" in d else None,
         name_at=_units(d["name"]) if d.get("name") else None,
         standby_icon=_units(d["standby_icon"]) if "standby_icon" in d else Face.standby_icon,
-        frame=tuple(d["frame"]) if "frame" in d else tuple(touch["size"]) if touch else None,
-        screen_window=d.get("screen_window", False))
+        frame=tuple(d["frame"]) if "frame" in d else tuple(touch["size"]) if touch else None)
 
 
 def named(ref):

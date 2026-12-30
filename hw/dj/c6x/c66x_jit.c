@@ -4,6 +4,8 @@
  * what tools/dsp_jitgen.py asks the core.
  */
 #include "c66x_priv.h"
+#include <errno.h>
+#include <glib/gstdio.h>
 
 /* ------------------------------------------------------------------------ */
 /* compiled regions: loading, lookup, profile                                */
@@ -503,9 +505,21 @@ static void jit_write_profile(c66x_core *c, const char *dir, int sparse)
  * counts and the code pages go to <dir>/batch<N>, a thread runs the generator
  * (C66X_JIT_GEN, default the tools directory this core was built from) and gcc,
  * and the module is loaded at the next step. Its regions attach to cache
- * entries as they are verified. */
+ * entries as they are verified.
+ *
+ * Several players may share <dir>, two decks started together for one. So a
+ * batch's folder belongs to the process that made it, and its module gets the
+ * name the others look for, m.so, only once it is whole: a module rewritten
+ * under a player that runs it stops that player. */
 /* defined below; the argv build in jit_auto_start() needs it first. */
 static const char *jit_env(const char *name, const char *dflt);
+
+/* Where a batch's finished module goes. */
+static void jit_auto_module(const struct c66x_jit *j, char *so, size_t len)
+{
+    g_autofree char *dir = g_path_get_dirname(j->auto_out);
+    snprintf(so, len, "%s/m.so", dir);
+}
 
 static void *jit_auto_thread(void *arg)
 {
@@ -514,6 +528,7 @@ static void *jit_auto_thread(void *arg)
     GError *err = NULL;
     int status = -1;
     char so[4200];
+    g_autofree char *made = g_strdup_printf("%s.so", j->auto_out);
 
     /* An argv rather than system(): no shell quoting, works on Windows too. */
     gboolean ok = g_spawn_sync(NULL, j->auto_argv, NULL, G_SPAWN_SEARCH_PATH,
@@ -531,11 +546,8 @@ static void *jit_auto_thread(void *arg)
     if (err)
         g_error_free(err);
 
-    snprintf(so, sizeof so, "%s.so", j->auto_out);
-    FILE *f = (ok && status == 0) ? fopen(so, "rb") : NULL;
-    if (f)
-        fclose(f);
-    j->auto_result = f ? 1 : -1;
+    jit_auto_module(j, so, sizeof so);
+    j->auto_result = ok && status == 0 && !g_rename(made, so) ? 1 : -1;
     return NULL;
 }
 
@@ -584,6 +596,31 @@ static void jit_auto_mark(c66x_core *c)
     }
 }
 
+/* The next batch<N> nobody has made yet, made for this process alone. */
+static int jit_auto_claim(struct c66x_jit *j, char *dir, size_t len)
+{
+    if (g_mkdir_with_parents(j->auto_dir, 0755))
+        return -1;
+    do {
+        snprintf(dir, len, "%s/batch%u", j->auto_dir, j->auto_batch++);
+        if (!g_mkdir(dir, 0755))
+            return 0;
+    } while (errno == EEXIST);
+    return -1;
+}
+
+/* The code pages are of no use after the batch, and as large as the DSP's
+ * memory where files cannot have holes. */
+static void jit_auto_drop_ram(const c66x_core *c)
+{
+    g_autofree char *dir = g_path_get_dirname(c->jit->auto_out);
+    for (unsigned i = 0; i < c->nram; i++) {
+        char path[4200];
+        snprintf(path, sizeof path, "%s/ram_%u.bin", dir, i);
+        g_unlink(path);
+    }
+}
+
 void jit_auto_poll(c66x_core *c)
 {
     struct c66x_jit *j = c->jit;
@@ -594,9 +631,10 @@ void jit_auto_poll(c66x_core *c)
         j->auto_thr = NULL;
         j->auto_busy = 0;
         jit_auto_mark(c);
+        jit_auto_drop_ram(c);
         if (j->auto_result > 0) {
             char so[4200];
-            snprintf(so, sizeof so, "%s.so", j->auto_out);
+            jit_auto_module(j, so, sizeof so);
             if (!jit_load(c, so)) {
                 j->auto_modules++;
                 for (unsigned i = 0; i < PKC_SIZE; i++) {
@@ -637,12 +675,10 @@ void jit_auto_poll(c66x_core *c)
     if (!any)
         return;
     char dir[4096];
-    snprintf(dir, sizeof dir, "%s/batch%u", j->auto_dir, j->auto_batch++);
-    /* No shell: system("mkdir -p") does not work on Windows. */
-    if (g_mkdir_with_parents(dir, 0755))
+    if (jit_auto_claim(j, dir, sizeof dir))
         return;
     jit_write_profile(c, dir, 1);
-    snprintf(j->auto_out, sizeof j->auto_out, "%s/m", dir);
+    snprintf(j->auto_out, sizeof j->auto_out, "%s/new", dir);
     snprintf(j->auto_log, sizeof j->auto_log, "%s/gen.log", dir);
     g_strfreev(j->auto_argv);
     j->auto_argv = g_new0(char *, 17);

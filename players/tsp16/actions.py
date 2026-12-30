@@ -101,6 +101,7 @@ LAMPS = {
     **_lamps(0x65, None, 0, "usb_stop", "over"),
     **_lamps(0x65, None, 3, "filter_active"),
 }
+DIM_LAMPS = {name: [on, (dim[0][0], -dim[0][1])] for name, [on, *dim] in LAMPS.items() if dim}
 
 # Pads and steps carry a colour of three bytes each, red first.
 RGB_LAMPS = {

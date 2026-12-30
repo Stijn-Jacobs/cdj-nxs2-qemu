@@ -21,7 +21,7 @@ KEY = b"<key>com.apple.security.hypervisor</key><true/>"
 
 @pytest.fixture
 def package():
-    spec = importlib.util.spec_from_file_location("package", os.path.join(EMU, "packaging", "package.py"))
+    spec = importlib.util.spec_from_file_location("package", os.path.join(EMU, "scripts", "packaging", "package.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -151,6 +151,7 @@ def test_the_packaged_readme_links_nothing_that_is_missing(package, tmp_path, mo
     (tmp_path / "COPYING").write_text("GNU GENERAL PUBLIC LICENSE")
     monkeypatch.setattr(package, "_licence", lambda: str(tmp_path / "COPYING"))
     package.add_app(str(app))
+    assert not (app / "scripts" / "packaging").exists()
     readme = (app / "README.md").read_text(encoding="utf-8")
     links = {a or b for a, b in re.findall(r'\]\(([^)#\s]+)|(?:src|href)="([^"#]+)', readme)}
     # The screenshots stay online.

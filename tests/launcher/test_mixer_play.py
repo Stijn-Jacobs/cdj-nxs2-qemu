@@ -5,6 +5,7 @@ DSP's profile from."""
 import os
 import re
 import socket
+import struct
 import sys
 import threading
 import time
@@ -16,13 +17,13 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import console, mixer_play, model, setup, vm, vm_snapshot  # noqa: E402
+from launcher import console, mixer_dsp, mixer_play, model, setup, units, vm, vm_snapshot  # noqa: E402
 
-PLAYERS = [m for m in model.list_models() if model.load(m).mixer_dsp_gen_args]
+PLAYERS = [m for m in model.list_models() if model.load(m).mixer_dsp_gen_args and not model.load(m).is_mixer]
 
 
 def steps(model_id):
-    with open(os.path.join(EMU, "models", model_id + ".conf"), encoding="utf-8") as f:
+    with open(units.profile(model_id), encoding="utf-8") as f:
         found = re.search(r'^MODEL_MIXER_PLAY_STEPS="([^"]*)"', f.read(), re.M)
     return vm_snapshot.parse_steps(found.group(1)) if found else []
 
@@ -239,3 +240,78 @@ def test_the_xdj_azs_play_puts_a_beat_fx_on_every_channel():
     pressed = [v for f, v, _at, on in worked("xdjaz") if f == "m0x17" and on]
     assert sorted(pressed) == [1 << n for n in range(8)]
     assert pressed[-1] == 0x80, "the FX FREQUENCY keys work on channel 1's effect"
+
+
+# A mixer whose own board boots its DSPs: tones in, and a hand on its controls.
+
+def _hands():
+    return mixer_play.Panel(mixer_dsp.layout("djm900nxs2"))
+
+
+def test_every_board_mixers_steps_are_ones_its_panel_has():
+    for m in map(model.load, model.list_models()):
+        if m.is_mixer and m.mixer_play_steps:
+            assert mixer_play.Panel(mixer_dsp.layout(m.id)).steps(m.mixer_play_steps)
+
+
+@pytest.mark.parametrize("line", ("1 ch1_fadr=0", "1 ch1_fader=1024", "1 ch1_fader!", "1 beat_fx_on", "1 ch1_input=64"))
+def test_a_step_the_panel_does_not_have_is_refused(line):
+    with pytest.raises(ValueError):
+        _hands().steps(line)
+
+
+def test_a_value_stays_a_ramp_moves_and_a_key_is_let_go():
+    hands = _hands()
+    first, second = hands.steps("2 rest ch*_fader=1000..0 beat_fx_on!\n1 crossfader=3")
+    word = lambda c, at: int.from_bytes(c[at:at + 2], "little")
+    hands.begin(*first[1:])
+    a, b, c = (hands.at(t, 2) for t in (0, 1, 2))
+    assert [word(x, 102) for x in (a, b, c)] == [1000, 500, 0] and [x[12] & 64 for x in (a, b, c)] == [64, 0, 0]
+    hands.begin(*second[1:])
+    d = hands.at(0, 1)
+    assert (word(d, 96), word(d, 104)) == (0, 3)
+    hands.begin([], True)
+    assert word(hands.at(0, 1), 96) == 1023
+
+
+class _Runs:
+    def poll(self):
+        return None
+
+
+def _dsp(answers):
+    """A stand-in for the converter and the DSP: 96 kHz out for 44.1 in."""
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+
+    def serve():
+        conn = srv.accept()[0]
+        got = out = 0
+        while True:
+            try:
+                data = conn.recv(65536)
+                if not data:
+                    return
+                got += len(data)
+                due = got // 32 * 320 // 147
+                conn.sendall(struct.pack("<ii", *[answers << 16] * 2) * (due - out))
+            except OSError:
+                return
+            out = due
+    threading.Thread(target=serve, daemon=True).start()
+    return srv.getsockname()[1]
+
+
+def test_the_mixers_steps_go_by_its_sound(monkeypatch):
+    m = model.load("djm900nxs2")
+    hands = _hands()
+    sent = []
+    monkeypatch.setattr(hands, "send", sent.append)
+    steps = hands.steps("0.2 ch1_fader=0\n0.3 rest")
+    assert mixer_play.feed(m, _dsp(1000), hands, steps, [("dsp", _Runs())]) == pytest.approx(0.5)
+    levels = [int.from_bytes(c[96:98], "little") for c in sent]
+    assert levels[0] == levels[-1] == 1023 and 0 in levels
+    monkeypatch.setattr(mixer_play, "SOUND_S", 0.5)
+    with pytest.raises(RuntimeError, match="no sound"):
+        mixer_play.feed(m, _dsp(0), hands, steps, [("dsp", _Runs())])

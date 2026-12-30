@@ -7,14 +7,12 @@ images and .UPD stay byte for byte what they were before models existed."""
 import glob
 import hashlib
 import os
+import subprocess
 import struct
 import sys
 
 import pytest
 
-import gui_encode
-import main_decode
-import main_encode
 import modelfw
 import patch_gui
 import patch_main
@@ -23,6 +21,7 @@ import routines
 import sigfind
 import sigpatch
 from firmware.formats.crc import crc16_xmodem
+from firmware.formats.sections import decode_gui, decode_main, encode_gui, encode_main
 from players.cdj2000nxs2 import firmware as nxs2
 from helpers import path, run_script
 from test_mod_hooks import HOOKS, MODS as HOOK_MODS, build_image as build_hook_image
@@ -90,8 +89,8 @@ def test_a_bare_main_file_is_patched_without_a_manifest(tmp_path, monkeypatch, s
     profile, image, mods = build_xip_image()
     bp = write_blobs(tmp_path, mods, size=16)
     base = build_main_section(image)
-    section = main_encode.encode(base, image, 0x40000)
-    assert main_decode.decode(section, 0x40000)[3] == image
+    section = encode_main(base, image, 0x40000)
+    assert decode_main(section, 0x40000)[3] == image
     src, out = tmp_path / "C2KMAIN.UPD", tmp_path / "out" / "C2KMAIN.UPD"
     out.parent.mkdir()
     src.write_bytes(section)
@@ -101,7 +100,7 @@ def test_a_bare_main_file_is_patched_without_a_manifest(tmp_path, monkeypatch, s
     monkeypatch.setitem(patch_update.TARGETS, "main", (patch_update.TARGETS["main"][0],
                                                        patch_update.TARGETS["main"][1], fake))
     run_patch_update(monkeypatch, "--model", "cdj2000", src, out, "xip")
-    _, _, _, patched = main_decode.decode(out.read_bytes(), 0x40000)
+    _, _, _, patched = decode_main(out.read_bytes(), 0x40000)
     assert patched == sigpatch.patch(profile, bp, image, mods, ["xip"])
     assert out.read_bytes()[:32] == section[:32]
     assert crc16_xmodem(out.read_bytes()[:-2]) == struct.unpack("<H", out.read_bytes()[-2:])[0]
@@ -141,7 +140,29 @@ def test_a_mod_folder_holds_every_routine_it_declares():
                 assert os.path.isfile(os.path.join(folder, "%s_%s%s" % (mod.target, name, ext))), (folder, name)
 
 
+def test_every_file_a_mod_is_built_into_is_in_git():
+    """Not only on this disk: .gitignore leaves *.bin out, so a new one has to be added by force."""
+    if not os.path.exists(os.path.join(EMU, "..", ".git")) and not os.path.exists(os.path.join(EMU, ".git")):
+        pytest.skip("no git checkout")
+    tracked = set(subprocess.run(["git", "ls-files", "mods"], cwd=EMU, capture_output=True, text=True,
+                                 check=True).stdout.split("\n"))
+    lost = []
+    for folder, decl in declarations():
+        for name, mod in decl.MODS.items():
+            if not isinstance(mod, sigpatch.DataPatch):
+                lost += [rel for rel in ("%s/%s_%s%s" % (os.path.relpath(folder, EMU).replace(os.sep, "/"), mod.target,
+                                                         name, ext) for ext in (".s", ".bin")) if rel not in tracked]
+    assert not lost, "git add -f " + " ".join(lost)
+
+
 def test_no_two_mods_hand_words_over_in_the_same_bytes():
+    """But for a mod that reads what the one it needs (MOD_NEEDS) leaves there."""
+    needs = {row.key: row.needs for row in launcher_mods.load(Layout())}
+
+    def giver(folder):
+        mod = os.path.basename(os.path.dirname(folder))
+        return needs[mod] or mod
+
     owner = {}
     for folder, decl in declarations():
         model = os.path.basename(folder)
@@ -149,7 +170,7 @@ def test_no_two_mods_hand_words_over_in_the_same_bytes():
             for _, source in getattr(mod, "imports", ()):
                 if isinstance(source, sigfind.FreeEnd):
                     for b in range(source.delta, source.delta + 4):
-                        assert owner.setdefault((model, b), folder) == folder, (folder, source)
+                        assert owner.setdefault((model, b), giver(folder)) == giver(folder), (folder, source)
 
 
 def test_a_model_with_no_patch_set_gets_its_image_back_and_a_reason():
@@ -191,17 +212,17 @@ MAIN_ALL = ["wave3data", "wave3detail", "wave3ovdata", "wave3ovfetch", "phrasefe
 # its image, bigger.
 PINNED = [
     ("main_unpacked.bin", patch_main, MAIN_ALL,
-     "e1c2ba4cd0d47e21b184815da663c2c2a69976d889948850c5a0f81f7f979bad"),
+     "128696e16715b7672e81dca416d60952a24ec50e1f9a2f1dfc410a36261c97e8"),
     ("main_unpacked.bin", patch_main, ["osc", "oscbeat"],
-     "08f4430d8b06fad5c231eaed06f8af28163f152a8874737dc2666aad13f57854"),
+     "bb7d0e5eeab6c911f36323002222b8cdf03a62d21b97e9bb2eb3d608605eca47"),
     ("main_unpacked.bin", patch_main, ["gatecue", "gatecuepress"],
-     "090ef17c2a62cb43210883e43b36556cc77e881eca1239ee64b6ea6b9b125415"),
+     "94e4f21e4c3818aa6bdc9db5cb03c6f3c9e79646aac53c5952a42bf4dc3d274d"),
     ("main_unpacked.bin", patch_main, ["beatjumplong"],
-     "39b251e629e14527fdba5aab94fa891517c6b28402c286d457fd4109ed2b304f"),
+     "5b3ec178cda53f6278e2da073dd2ecd3bf2d8d5e40e6ff363d32f606d1ea6c6c"),
     ("gui_unpacked.bin", patch_gui, ["wave3", "wave3ov", "phrase"],
-     "babf09c01d59fd88cea06873575688f426c1be2fd07fab0b152d90bde8fa3dad"),
+     "3789c863943e7a2e747ba48ec4caf677102c89b7a8bfd944248f58d5997e74b0"),
     ("gui_unpacked.bin", patch_gui, ["wave3"],
-     "ff70e30eb7cbf75b81ad059a543ffe51535ae01a7fd31ceaaf83d899b5167534"),
+     "d093ddca87c005207dc1dd61a364efff3f166d784bb1130124d60811d9c2b7fb"),
 ]
 
 
@@ -321,8 +342,8 @@ def test_a_second_update_pass_changes_no_byte_of_the_update(tmp_path, monkeypatc
     bp = write_blobs(tmp_path, mods, size=16)
     fake = FakeTarget(profile, mods, bp)
     monkeypatch.setitem(patch_update.TARGETS, "gui", (
-        lambda section, fw: __import__("gui_decode").decode(section),
-        lambda section, patched, fw: gui_encode.encode(section[:32], patched), fake))
+        lambda section, fw: decode_gui(section),
+        lambda section, patched, fw: encode_gui(section[:32], patched), fake))
     src = tmp_path / "in.UPD"
     src.write_bytes(build_upd(fake_section("FAKE-GUI Ver9.99", image)))
     once, twice = tmp_path / "once.UPD", tmp_path / "twice.UPD"
@@ -338,8 +359,8 @@ def test_an_update_whose_s_record_checksum_is_wrong_still_decodes():
     line = section.index(b"S2", 32)
     section[line + 10] = ord("0") if section[line + 10] != ord("0") else ord("1")
     with pytest.raises(ValueError, match="bad S-record checksum"):
-        main_decode.decode(bytes(section))
-    assert main_decode.decode(bytes(section), verify=False)[3] != b""
+        decode_main(bytes(section))
+    assert decode_main(bytes(section), verify=False)[3] != b""
 
 
 # -- space and addresses found by searching the image ----------------------------
@@ -490,11 +511,25 @@ def test_the_xdj700_track_filter_takes_the_shell_room_and_is_left_as_it_is_when_
 
 
 @needs_real
+def test_an_update_that_holds_a_mod_counts_as_naming_it(monkeypatch):
+    """For a mod that needs another one (MOD_NEEDS)."""
+    stock = real_image("gui_unpacked.bin")
+    with_it = patch_gui.patch(stock, ["bpmtake"])
+    decode = lambda section, fw: (None, None, None, section)
+    monkeypatch.setitem(patch_update.TARGETS, "gui", (decode, None, patch_gui))
+    reg = {"bpmtake": ("gui", patch_gui)}
+    fw = modelfw.Firmware({"gui": 1}, 0x50000)
+    assert patch_update.held([with_it], fw, "cdj2000nxs2", reg, ["bpmtake"])
+    assert not patch_update.held([stock], fw, "cdj2000nxs2", reg, ["bpmtake"])
+    assert not patch_update.held([with_it], fw, "cdj2000nxs2", reg, [])
+
+
+@needs_real
 def test_the_beat_grid_phrases_go_in_beside_the_other_waveform_and_cue_mods():
     for tool, image, names in (
             (patch_gui, "gui_unpacked.bin", ["wave3", "wave3ov", "phrase", "gridtick", "gridstrip", "gridnew",
-                                             "gridtag", "bpmdraw", "bpmtake"]),
-            (patch_main, "main_unpacked.bin", MAIN_ALL + ["smartcue", "smartcuecall", "smartcueset", "bpm100"])):
+                                             "gridtag", "bpmdraw", "bpmtake", "rectake", "recshow", "recclose"]),
+            (patch_main, "main_unpacked.bin", MAIN_ALL + ["smartcue", "smartcuecall", "smartcueset", "bpm100", "recsend"])):
         report = {}
         tool.patch(real_image(image), names, report=report)
         assert {n: s for n, (s, _) in report.items()} == dict.fromkeys(names, "applied")

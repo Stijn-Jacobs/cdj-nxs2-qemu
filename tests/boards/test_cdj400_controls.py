@@ -361,6 +361,7 @@ def _jog(deck, degrees_s, secs, touch):
             time.sleep(0.03)
         jog.touch(False)
         jog.release(time.monotonic())
+        time.sleep(2 * jog.SPREAD_S)    # its last move is done
     finally:
         jog.stop()
 

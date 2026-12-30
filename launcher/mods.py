@@ -4,13 +4,13 @@ mod folder, read from its mods/<mod>/mod.conf. setup.py asks about each row
 the chosen model is offered and saves the choice to cdj.conf; start.py applies
 it; rig.py falls back to a row's own default when nothing else set the knob.
 
-A mod.conf sets, in the form of models/*.conf and in this order:
+A mod.conf sets, in the form of a unit's model.conf and in this order:
 
   MOD_ENV          the CDJ_* (or plain) knob the board actually reads, or
                    several '+'-joined for a mod that spans more than one image
   MOD_ON, MOD_OFF  the value that knob gets when the mod is enabled/disabled
   MOD_DEFAULT      "on" or "off": what a fresh install ships with
-  MOD_MODELS       comma-separated model ids (models/*.conf) the mod is offered
+  MOD_MODELS       comma-separated model ids (units with a model.conf) the mod is offered
                    for, or * for every model; setup and start leave it out for
                    any other, and say so when it was switched on
   MOD_DATA         instead of MOD_MODELS: the JSON file whose presence in the
@@ -22,6 +22,9 @@ A mod.conf sets, in the form of models/*.conf and in this order:
   MOD_STICK        "keep" for a mod that writes to the stick what its user wants
                    to have: a start with it on keeps the stick (stick_copy.py),
                    unless MEDIA_COPY says otherwise; left out otherwise
+  MOD_NEEDS        the one mod this one is of no use without: nothing that lets a
+                   user choose mods takes this one without it (missing_need);
+                   left out for a mod that works by itself, as nearly all do
   MOD_DESCRIPTION  one line, asked as "<description>?" at setup and shown in
                    docs/mods.md
   MOD_NAME         the name the browser pages show the mod under
@@ -58,11 +61,21 @@ from collections import namedtuple
 
 from . import model
 
-Mod = namedtuple("Mod", "key env on off default models description memory stick", defaults=("", ""))
+Mod = namedtuple("Mod", "key env on off default models description memory stick needs", defaults=("", "", ""))
 
 
 def supports(mod, model_id):
     return mod.models == "*" or model_id in mod.models.split(",")
+
+
+def missing_need(mods, chosen):
+    """Why the mods of `mods` whose keys are in `chosen` cannot be used
+    together, one sentence, or None when nothing is missing: a mod that needs
+    another one (MOD_NEEDS) is refused without it."""
+    for m in mods:
+        if m.key in chosen and m.needs and m.needs not in chosen:
+            return "%s works only together with %s: choose that one too, or leave %s out" % (m.key, m.needs, m.key)
+    return None
 
 
 def in_memory(mod, model_id):
@@ -105,8 +118,9 @@ def load(lay, model_id=None):
         hows = _hows(folder, v["MOD_DATA"]) if "MOD_DATA" in v else {}
         mods.append(Mod(os.path.basename(folder), v["MOD_ENV"], v["MOD_ON"], v["MOD_OFF"], v["MOD_DEFAULT"],
                         v["MOD_MODELS"] if "MOD_MODELS" in v else ",".join(hows),
-                        _described(v["MOD_DESCRIPTION"], hows, model_id), v.get("MOD_MEMORY", ""), v.get("MOD_STICK", "")))
-    mods.sort(key=lambda m: m.default != "on")
+                        _described(v["MOD_DESCRIPTION"], hows, model_id), v.get("MOD_MEMORY", ""),
+                        v.get("MOD_STICK", ""), v.get("MOD_NEEDS", "")))
+    mods.sort(key=lambda m: (m.default != "on", bool(m.needs)))
     return [m for m in mods if model_id is None or supports(m, model_id)]
 
 
@@ -158,6 +172,14 @@ def switched_on(mod, c, env):
     if values:
         return any(v != mod.off for v in values)
     return c.get(conf_key(mod.env), "") == mod.on
+
+
+def chosen(mods, c, env):
+    """The keys of the mods a start with this environment and cdj.conf's
+    values `c` has on, each row's own default included."""
+    knobs = dict(env)
+    apply(mods, c, knobs)
+    return {m.key for m in mods if any(knobs[name] != m.off for name in env_names(m.env))}
 
 
 def left_off(lay, model_id, c, env):

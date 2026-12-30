@@ -4,7 +4,7 @@
   "actions": "xdjrr",
   "tag": "rr",
   "screen": [234.6, 38.2, 390.4, 123.8],
-  "touch": {"size": [800, 480]},
+  "touch": {"size": [800, 480], "screen": false},
   "bezel": [1.4, 1.4, 1.4, 1.4],
   "name": [51.6, 58.7, 19],
   "plates": [

@@ -133,7 +133,9 @@ def export(folder, effects="recorded"):
 
 def _export(folder, daw, effects):
     command = [sys.executable, os.path.join(WRITERS, daw["writer"]), folder, "--effects", effects]
-    done = subprocess.run(command, capture_output=True, text=True, errors="replace")
+    # A pipe has the computer's own code page on Windows, which lacks most letters of a track's name.
+    done = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace",
+                          env=dict(os.environ, PYTHONIOENCODING="utf-8"))
     for line in done.stdout.splitlines():
         say(line)
     if done.returncode:

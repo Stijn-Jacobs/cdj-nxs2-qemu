@@ -8,7 +8,7 @@ below names at its top the players it is for.
 ## Using it
 
 - [Setup](setup.md): every step and option of setup, the downloaded program and the source version, the update file of each player, another firmware version.
-- [Using the deck](using-the-deck.md): the keyboard, the virtual deck and its web page, headphones, service mode.
+- [Using the deck](using-the-deck.md): the keyboard, the virtual deck and its web page, a booth in one window, headphones, service mode.
 - [MIDI controllers](../midi/README.md): using a controller, teaching the emulator a new one, the DJ-202 and [its layout for the all-in-ones](../midi/dj-202.md).
 - [Pro DJ Link](pro-dj-link.md): which players link, two decks on one network, rekordbox and Ableton Live on the same PC, a Mac on a real network.
 - [Club check](club-check.md): a USB stick checked against, and played on, the players a club has.
@@ -28,5 +28,5 @@ below names at its top the players it is for.
 ## Contributing
 
 - [Repository layout](how-it-works.md#repository-layout): the folders of the repository.
-- [Model profiles](../models/README.md): one file per player, and adding a player.
+- [Model profiles](models.md): one file per player, and adding a player.
 - [Adding a mod](mods.md#adding-a-mod): the files a mod is made of.

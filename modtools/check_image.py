@@ -15,11 +15,22 @@ import sigpatch
 MAX_SITE_BYTES = 32
 KNOWN_GUI_SITES = ('wave3', 'wave3ov', 'phrase', 'x3000trainpos', 'gridtick', 'gridstrip', 'gridtag', 'gridnew',
                    'bpmtake')
-# A site of ours that is not off the boot path: every picture the display puts
-# on a screen goes through it, the start-up and update screens' too. An update
-# with it is reported as not shown safe, never as passed, and patch_update.py
-# writes none.
-OPEN_GUI_SITES = ('bpmdraw',)
+# Sites of ours that run on the display's first screens too, and what they are.
+# An update with one is reported as not shown safe, never as passed, and
+# patch_update.py writes none.
+OPEN_GUI_SITES = {
+    'bpmdraw': 'which draws every picture of the display, those of its first screens too: a fault in it would show '
+               'from power-on',
+    # Counted on the emulated player: the painter runs on the start-up screens,
+    # the closer was not seen to; its caller there leaves by the state, which is
+    # all zeros then. On the update screen neither runs. Both routines leave
+    # without a call until MAIN's words have come in, but the painter's hook
+    # itself is in the way of the first screens.
+    'recshow': "in the painter of the play screen's small windows, which can run before the main program has sent "
+               'anything: a fault in it could show from power-on, though not on the update screen',
+    'recclose': "in the function that closes the play screen's small windows, which can run before the main program "
+                'has sent anything: a fault in it could show from power-on, though not on the update screen',
+}
 # Byte rewrites of display code that is equally off the boot path: the detail
 # waveform message (0x37) handler runs only when MAIN sends a loaded track's
 # waveform.
@@ -293,8 +304,7 @@ def check_gui_image(stock_img, out_img, profile, spans, rep):
     unknown = [(mod, lo, hi) for mod, kind, lo, hi in flat
                if kind == 'site' and (mod, lo, hi) not in within(known) + opened]
     for mod, lo, hi in opened:
-        rep.unproven('gui: %s rewrites %#x-%#x, which draws every picture of the display, those of its first screens '
-                     'too: a fault in it would show from power-on' % (mod, lo, hi))
+        rep.unproven('gui: %s rewrites %#x-%#x, %s' % (mod, lo, hi, OPEN_GUI_SITES.get(mod, 'not shown safe')))
     for mod, lo, hi in unknown[:SHOWN]:
         rep.fail('gui: %s rewrites %#x-%#x, which is not one of the known display sites, and the display image has '
                  'no call graph to show it stays off the boot path' % (mod, lo, hi))

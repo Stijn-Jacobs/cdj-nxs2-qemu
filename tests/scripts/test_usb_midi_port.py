@@ -109,6 +109,18 @@ def test_serve_counts_midi_in_and_follows_the_status_line():
         tx.close()
 
 
+def test_a_decks_hid_descriptor_leaves_its_midi_endpoints_as_they_are(capsys):
+    """The CDJ-400's lines, in the order its port repeats them every second."""
+    seen = []
+    deck = up.Deck(lambda cable, message, vt: seen.append(message))
+    for _ in range(2):
+        for line in (b"configured vid=08e4 pid=0143 midi_in=83 midi_out=00 hid_in=85 hid_out=04", b"hid_desc=05010906a101"):
+            deck.datagram(b"\x00" + line, ("127.0.0.1", 1))
+    deck.datagram(stamped(0x83, 0, "0F F8 00 00"), ("127.0.0.1", 1))
+    assert seen == [b"\xf8"] and deck.midi_out == 0
+    assert capsys.readouterr().out.count("deck: ") == 1
+
+
 def test_deck_hands_over_the_virtual_time_stamp():
     seen = []
     deck = up.Deck(lambda cable, message, vt: seen.append((message, vt)))

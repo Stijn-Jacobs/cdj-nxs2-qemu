@@ -48,6 +48,18 @@ class FaceArt(Art):
     def key_sprite(self, key, lit, down, look):
         return super().key_sprite(self.keys[key.name], lit, down, look)
 
+    DIM_THROUGH = 0.55                  # a dim lens's colour, of the lit one's
+
+    def dim_sprite(self, key, look):
+        """A lens is drawn as lit in a darker colour: its legend is light when
+        unlit and dark when lit, so a mix of the two could not be read."""
+        key, k = self.keys[key.name], ("dim", key.name, look)
+        if key.kind == "lens" and k not in self._sprites:
+            p = Painter(self.key_box(key), self.scale, self.narrow)
+            self._key(p, dataclasses.replace(key, color=ART._dim(key.color, self.DIM_THROUGH)), look, True)
+            self._sprites[k] = p.finish(), p.px
+        return super().dim_sprite(key, look)
+
     def _ink(self, x, y):
         return ART.PRINT
 
@@ -233,7 +245,7 @@ class FaceArt(Art):
     def ring_sprite(self, white, red):
         return self._centred(self._nxs2(self.jog[2], Art.JOG[2]).ring_sprite(white, red), *self.jog[:2])
 
-    def badge_sprite(self, x, y, text, color):
+    def badge_sprite(self, x, y, text, color, lit=True):
         """(image, pixel position) of a badge that is a lamp, lit."""
         col = _colour(color)
         p = Painter((x - 25, y - 13, x + 25, y + 13), self.scale, self.narrow)

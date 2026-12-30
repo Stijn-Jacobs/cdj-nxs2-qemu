@@ -9,7 +9,9 @@ other through those shims: callers find and stop a run by its command line
 bash (the packaged program) the modules start each other directly.
 """
 
+import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -150,12 +152,44 @@ def run_main(name, args):
     try:
         if name in ("live", "live_linked"):
             from . import live
-            return live.main(args, linked=name == "live_linked")
-        return importlib.import_module("launcher." + name).main(args)
+            rc = live.main(args, linked=name == "live_linked")
+        else:
+            rc = importlib.import_module("launcher." + name).main(args)
+        if own and stop_reason():
+            err(stop_reason())
+        return rc or int(bool(stop_reason()))
     finally:
         running.close()
         if own:
             remove(stop_file())
+
+
+class SharedWindow:
+    """What a machine has in the place of its app window when it is one of a
+    booth's: the file CDJ_APP_ATTACH names, with the app's arguments for this
+    machine (its ports, picked by now), for the one window that draws them all
+    (app/virtual_deck.py, --booth). It is there for as long as the machine runs."""
+
+    def __init__(self, path, argv):
+        self.path = path
+        with open(path + ".new", "w", encoding="utf-8") as f:
+            json.dump(argv, f)
+        os.replace(path + ".new", path)
+
+    def poll(self):
+        return None
+
+    def terminate(self):
+        remove(self.path)
+
+
+def open_app(cmd, env):
+    """The virtual deck app's window for a machine, or its place in the booth's."""
+    if not env.get("CDJ_APP_ATTACH"):
+        return subprocess.Popen(cmd, env=env)
+    own = next(i for i, a in enumerate(cmd) if a.endswith("virtual_deck.py")) + 1
+    logs = ["--gui-logs", env["CDJ_APP_GUI_LOGS"]] if env.get("CDJ_APP_GUI_LOGS") else []
+    return SharedWindow(env["CDJ_APP_ATTACH"], cmd[own:] + logs)
 
 
 class RunFile:
@@ -222,10 +256,19 @@ def hangup(stop):
     stop()
 
 
-def request_stop():
+def request_stop(why=""):
+    """Ask every process of the run to stop; `why`, for a start that failed,
+    is what stop_reason() gives whoever started it to say."""
     f = stop_file()
     if f:
-        open(f, "a").close()
+        with open(f, "a", encoding="utf-8") as out:
+            out.write(why + "\n" if why else "")
+
+
+def stop_reason(path=None):
+    """Why the run stopped by itself, or ""."""
+    path = path or stop_file()
+    return host.read_text(path).strip() if path and os.path.exists(path) else ""
 
 
 def stop_requested(parent=None):
@@ -252,13 +295,17 @@ def remove(path):
         pass
 
 
-def pgrep_count(pattern):
-    """`pgrep <pattern> | wc -l`, as the scripts print it (0 without pgrep)."""
+def running_qemus():
+    """The QEMUs that run on this computer, {process id: name}. Linux gives the
+    first 15 characters of a name, macOS the whole path."""
+    cmd, line = ["ps", "-ww", "-eo", "pid=,comm="], r"^ *(?P<pid>\d+) +(?:.*/)?(?P<name>qemu-system[^/\s]*)$"
+    if host.is_windows():
+        cmd, line = ["tasklist", "/FO", "CSV", "/NH"], r'^"(?P<name>qemu-system[^"]*)","(?P<pid>\d+)"'
     try:
-        out = subprocess.run(["pgrep", pattern], capture_output=True, text=True).stdout
+        out = subprocess.run(cmd, capture_output=True, text=True, errors="replace").stdout
     except OSError:
-        return 0
-    return len(out.split())
+        return {}
+    return {int(m["pid"]): m["name"] for m in re.finditer(line, out, re.M)}
 
 
 def loadavg():

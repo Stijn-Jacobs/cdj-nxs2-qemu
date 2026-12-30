@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""--model: the player is a profile in models/, chosen by setup (asked, or
+"""--model: the player is a profile (players/<id>/model.conf), chosen by setup (asked, or
 --model) and stored in cdj.conf; an older player starts as one MAIN emulator
 window through launcher/deck.py while the NXS2 keeps its own path."""
 
@@ -308,6 +308,7 @@ def _step_dsp(tmp_path, model_id, **opts):
     s.lay.jit_cache = str(tmp_path / "c14gen")
     s.lay.root = s.lay.extract = str(tmp_path)
     s._module_lacks = lambda: []
+    s._players_stopped = lambda build: True    # whatever else runs on this computer
     return s
 
 
@@ -455,10 +456,10 @@ def test_start_app_builds_the_older_decks_app_command(tmp_path, monkeypatch):
     monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     monkeypatch.setattr(start, "_app_python", lambda lay, c: ["py"])
     monkeypatch.setattr(start.host, "pick_port_block", lambda want, n: want)
-    monkeypatch.setattr(start.host, "pick_udp_port", lambda want: want)
+    monkeypatch.setattr(start.deck, "free_udp_block", lambda want: want)
     got = []
-    monkeypatch.setattr(start.deck, "start", lambda m, env, dry, app_cmd, decks: got.append((env, app_cmd)) or 0)
-    start._start_deck(lay, m, {"CDJ_DECKS": "1", "CDJ_DJLINK": "0", "CDJ_GROUP": "", "CDJ_AUDIO": "0", "CDJ_NAME": "show",
+    monkeypatch.setattr(start.deck, "start", lambda m, env, dry, app_cmd, decks, *none: got.append((env, app_cmd)) or 0)
+    start._start_deck(lay, m, {"CDJ_DECKS": "1", "CDJ_CONTROLLER": "none", "CDJ_DJLINK": "0", "CDJ_GROUP": "", "CDJ_AUDIO": "0", "CDJ_NAME": "show",
                                "QEMU_BUILD": "", "QEMU_EB_BUILD": ""}, True, True)
     env, app_cmd = got[0]
     assert env["GUI_DISPLAY"] == "vnc=127.0.0.1:21"
@@ -493,7 +494,7 @@ def _rig_tree(tmp_path, monkeypatch, mid):
     (tmp_path / "cdj.conf").write_text("CDJ_NAME=show\nQEMU_BUILD=%s\n" % (tmp_path / "build").as_posix())
     lay = SimpleNamespace(conf=str(tmp_path / "cdj.conf"), emu=EMU, root=str(tmp_path), packaged=False, logs=str(tmp_path),
                           extract=str(tmp_path / "extract"), usb_image=str(tmp_path / "extract" / "usbmedia3.img"),
-                          tmp=str(tmp_path), jit_cache=str(tmp_path / "jit"))
+                          tmp=str(tmp_path), run=os.path.join(EMU, "scripts", "run"), jit_cache=str(tmp_path / "jit"))
     monkeypatch.setattr(start, "Layout", lambda: lay)
     monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     monkeypatch.setattr(start, "_app_python", lambda lay, c: ["py"])

@@ -126,7 +126,7 @@ skipped when it is already done:
    your PC (15 to 40 minutes or more, about 2 GB of free disk while it runs)
    and asks, with yes as the default; a setup that cannot ask builds it. The
    player starts without it too; stop the build with Ctrl-C and the next
-   setup goes on where it was.
+   setup goes on where it was. The DJM-900NXS2 gets a module for its own DSP.
    `--skip-dsp`, `CDJ_BUILD_DSP=0` or answering no leaves it for later, and
    running setup again builds it. A PC that cannot build it is told why, and
    setup goes on. The CDJ-850, CDJ-350 and CDJ-400 skip this step: their
@@ -136,11 +136,14 @@ skipped when it is already done:
    MIDI controller; on a Linux player, [Pro DJ Link](pro-dj-link.md) where it has
    it, sound, a second sound device for the
    [headphones](using-the-deck.md#headphones) where the player has them, and a
-   MIDI controller where one is mapped for it; saved to `cdj.conf`. The other players ask nothing here
-   (see [Other players](#other-players)).
+   MIDI controller where one is mapped for it; on [the other players](#other-players), a MIDI
+   controller. Saved to `cdj.conf`.
 7. **Mods**: small on/off tweaks to how the deck behaves. Take the defaults in
    one answer or choose each (see [Mods](mods.md)); saved alongside your setup.
    A player with no mods yet skips this step.
+
+A mixer has no stick and no mods: its setup ends with
+[the booth](using-the-deck.md#a-booth-in-one-window) instead.
 
 ## On macOS
 
@@ -184,11 +187,17 @@ skipped when it is already done:
   --headphones off|<device>     the player's headphones output on a second sound device
                                 (see Headphones in using-the-deck.md)
   --build-dir <dir>             where the QEMU build trees go
+./setup.sh --booth              only the booth: players on a mixer that is set up
+  --booth-mixer <id>            its mixer, when more than one is set up
+  --ch1 <id>|none               the player on that channel; also --ch2, --ch3, --ch4
+  --master default|<device>     the booth's master output, by the sound device's name;
+                                --headphones and --controller are the mixer's there
 
 ./start.sh                      start what cdj.conf describes
 ./start.sh --model <id>         start that player
 ./start.sh --headphones <device>|off   the headphones' sound device, for this start
 ./start.sh --app | --no-app     the virtual deck app, or the plain window
+./start.sh --booth [--no-app]   the booth: one window, or with --no-app one for each machine
 ./start.sh --web [lan]          the deck in a web page as well, this PC or the LAN (CDJ-2000NXS2)
 ./start.sh --service | --no-service   boot into SERVICE MODE or not (CDJ-2000NXS2)
 ./start.sh --net                a network card to the internet (CDJ-3000X, CDJ-3000, CDJ-1500X,
@@ -229,23 +238,24 @@ Pass the update file as `--firmware`:
 Setup stores the player in `cdj.conf`, so `./start.sh` alone starts it from
 then on. Each of these players runs as one emulator (the `deck` launch in
 [Platforms](platforms.md)) and gets the build, firmware, USB and mods steps,
-then opens one window with your stick. Setup asks nothing about decks for it,
+then opens one window with your stick. Setup asks only for a MIDI controller,
 but `CDJ_DECKS=2` and `CDJ_DJLINK=1` in `cdj.conf` start two of them on one Pro
 DJ Link network (not on the CDJ-850, CDJ-350 or CDJ-400, which have no Pro DJ
 Link), and
-`./start.sh --app` draws a single one in the virtual deck app. MIDI
-controllers, the web page and SERVICE MODE are not made for these players and
+`./start.sh --app` draws a single one in the virtual deck app. The web page and SERVICE MODE are not made for these players and
 are skipped. The SH7724 and SH7763 players also get the DSP module step; the
 CDJ-850 and CDJ-350 run their DSP56371 inside the machine and build only the
 big-endian emulator their SH-2A MAIN runs on; the CDJ-400 does the same on the
 ColdFire emulator. The CDJ-400 has no screen of its own to show: the app draws
 its fluorescent display from the frame MAIN sends the panel. Which players exist is whatever
-has a profile in `models/`.
+has a profile, `players/<id>/model.conf`.
 
 ### The DJM-900NXS2
 
-The one mixer setup lists, experimental: its panel works, but it makes no sound
-(see [Platforms](platforms.md#am335x-family)).
+The one mixer setup lists, experimental. It has sound in a booth, where it mixes
+what the players play (`./setup.sh --booth`, see
+[A booth in one window](using-the-deck.md#a-booth-in-one-window)); on its own only
+its panel works.
 
 ```sh
 ./setup.sh --model djm900nxs2 --firmware path/to/DJM-900NXS2_208.upd     # firmware 2.08
@@ -264,9 +274,8 @@ same two commands, the XDJ-AZ for example:
 ./start.sh --model xdjaz
 ```
 
-Their updates are encrypted: `--key` takes the key file from your own player.
-Setup reads it only while it unpacks the update, and never copies or stores
-it.
+Their updates are encrypted: `--key` takes
+[the key file from your own player](firmware-keys.md).
 
 | player | `--model` | update file | firmware |
 |---|---|---|---|

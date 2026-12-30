@@ -48,7 +48,7 @@ from collections import namedtuple
 from . import dsp_module, host
 from .chain import say, warn_box
 from .host import pick_tcp_port
-from .mcu_chips import DSP_NUMBERS, ChipError, mark, pin_ok
+from .mcu_chips import DSP_NUMBERS, LANES, ChipError, mark, pin_ok
 from .mixer_panel import endpoints, inputs, layout, layout_path
 
 # c6747run's options for each kind of DSP link: the option that takes the
@@ -68,10 +68,17 @@ LINKS = {"spi": Link("-spilink", "-spiready", ("-spifree",), ""),
 # stream that ends is waited for once, not on every frame.
 PCM_WAIT_MS = 60
 
-LANES = r"\d\.\d+\.\d+(,\d\.\d+\.\d+)*"
+# How long the DSP that mixes waits for the booth's hub before it runs on with
+# silence. Longer than any hiccup of a player, whose sound stays whole; not for
+# ever, since the hub in turn waits for the DSP's output, which may start later
+# than its input.
+BOOTH_WAIT_MS = "1000"
+
 DSP_PINS = r"\d\.\d+(,\d\.\d+)*"
 # The outputs beside the master, as the stand-in's alsa row names them.
 OUTPUTS = ("headphones", "booth")
+
+PLAYER_RATE = "44100"       # frames a second of every player's sound
 
 
 # What kind of pin of the chip each endpoint of a panel layout is, in the order
@@ -233,6 +240,39 @@ def app_wait(m, mcus):
     return ["--mixer-wait", ",".join("%d:%d" % (at, mask) for at, mask in ready)] if ready else []
 
 
+def sound_row(m):
+    """The MODEL_DSPS row of the DSP that mixes, or None."""
+    return next((row for row in m.dsps if row.pcmin), None)
+
+
+def converted(row):
+    """Whether a rate converter stands between the hub and that DSP."""
+    return (row.fs or PLAYER_RATE) != PLAYER_RATE
+
+
+def board_env(lay, m, name, env):
+    """The environment of board_dsps' runner of that name: with the sound link
+    (CDJ_BOOTH_DSP) a DSP gets its own compiled module; the one that mixes
+    takes the one the caller named in C66X_JIT, writes its profile instead
+    with CDJ_MIXER_DSP_PROFILE, as runner_env has it, and says so when it has
+    no module it may load."""
+    row = next((row for row in m.dsps if row.name == name), None)
+    if not row or not env.get("CDJ_BOOTH_DSP"):
+        return env
+    if row == sound_row(m):
+        if env.get("CDJ_MIXER_DSP_PROFILE"):
+            return runner_env(lay, m, env)
+        if env.get("C66X_JIT"):
+            return env
+    env = {k: v for k, v in env.items() if k != "C66X_JIT"}
+    path = dsp_module.board_module(lay, m, row)
+    if not path:
+        if row == sound_row(m):
+            say("%s: no compiled module of this version for the DSP that mixes, which runs far below real time" % m.title)
+        return env
+    return dict(env, C66X_JIT=host.native(path))
+
+
 def board_dsps(m, folder, logs, env):
     """For a player whose own board boots its DSPs (MODEL_DSPS): the board's
     QEMU options, a socket on each DSP's boot wire and host port, and
@@ -241,7 +281,15 @@ def board_dsps(m, folder, logs, env):
     the mixer_panel.py on them, which takes the controls from
     CDJ_MIXER_CONTROLS, the port of who sends them, or leaves them as the
     layout sets them. With CDJ_MIXER_APP=<tag>:<port>, where the virtual deck
-    app sends its drawn controls, mixer_relay.py is who sends them. Without a built c6747run the board runs with no DSP."""
+    app sends its drawn controls, mixer_relay.py is who sends them. Without a built c6747run the board runs with no DSP.
+
+    CDJ_BOOTH_DSP=<port>, where the booth's hub (booth_hub.py) connects, gives
+    the DSP that mixes its sound link there; without it no
+    DSP has any sound in or out. A DSP that runs at another rate than
+    the players has pcm_rate, built beside c6747run, on that port: one for all channels, which ends with the DSP or the hub and
+    does not notice a player that comes or goes, whose channel the hub fills with silence.
+    CDJ_BOOTH_SPEAKERS=<port> is where the board then takes the master from the hub, to play it, and
+    CDJ_BOOTH_PHONES=<port> the headphones, whose lanes then follow the master's."""
     if not m.dsps:
         return [], []
     args, runners = [], []
@@ -254,7 +302,12 @@ def board_dsps(m, folder, logs, env):
         args.extend(["-chardev", "socket,id=%s,host=127.0.0.1,port=%d,%s,nodelay=on" % (name, taken, options)])
         return str(taken)
 
+    sound = env.get("CDJ_BOOTH_DSP", "")
+    for name, key in (("speakers", "CDJ_BOOTH_SPEAKERS"), ("phones", "CDJ_BOOTH_PHONES")):
+        if sound and env.get(key):
+            args += ["-chardev", "socket,id=%s,host=127.0.0.1,port=%s,server=on,wait=off,nodelay=on" % (name, env[key])]
     runner = runner_path(env)
+    mixing = None       # the DSP with the sound link: its row and its runner's argv
     if runner:
         for row in m.dsps:
             link = LINKS["ais"]
@@ -275,6 +328,8 @@ def board_dsps(m, folder, logs, env):
             horizon = env.get("CDJ_MIXER_DSP_HORIZON", m.mixer_dsp_horizon)
             if horizon:
                 argv += ["-horizon", horizon]
+            if sound and row.pcmin:
+                mixing = row, argv
             runners.append((row.name, argv))
     else:
         say("the %s's DSPs need c6747run, which ./setup.sh --model %s builds; the mixer will not get past its start-up"
@@ -287,9 +342,25 @@ def board_dsps(m, folder, logs, env):
         controls = env.get("CDJ_MIXER_CONTROLS", "0")
         if env.get("CDJ_MIXER_APP"):
             controls = str(pick_tcp_port(port))
+            port = int(controls) + 1
             relay = os.path.join(os.path.dirname(program), "mixer_relay.py")
             runners.append(("controls", [sys.executable, relay, m.id, *env["CDJ_MIXER_APP"].split(":"), controls]))
         runners.append(("panel", [sys.executable, program, m.id, controls] + ports))
+    if mixing:
+        row, argv = mixing
+        if converted(row):
+            program = os.path.join(os.path.dirname(runner), "pcm_rate" + host.exe_suffix())
+            if not os.path.isfile(program):
+                say("%s: no pcm_rate beside %s, which brings the players' sound to the mixer's %s Hz: it stays silent"
+                    % (m.title, runner, row.fs))
+                return args, runners
+            hub, sound = sound, str(pick_tcp_port(port))
+            runners.append(("rate", [program, "-in", PLAYER_RATE, "-out", row.fs, "-lanes", str(len(row.pcmin.split(","))),
+                                     "-listen", hub, "-connect", sound]))
+        argv += ["-pcmlink", sound, "-pcmwait", BOOTH_WAIT_MS, "-pcmin", row.pcmin,
+                 "-pcmout", row.pcmout + ("," + row.headphones if env.get("CDJ_BOOTH_PHONES") else "")]
+        if row.inwire == "left":
+            argv.append("-rxleft")
     return args, runners
 
 

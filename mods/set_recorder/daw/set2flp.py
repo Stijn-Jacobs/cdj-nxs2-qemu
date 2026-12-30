@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Write a recorded set as an FL Studio project.
 
-    python daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--effects recorded|daw|none] [--full-paths]
+    python daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--effects recorded|daw|similar|none] [--full-paths]
 
 The set folder holds set.jsonl and the sound it names: the tracks, the
 recorded master and, from a player that gives them, the unmixed decks. The
@@ -38,12 +38,12 @@ DRIFT_S = 0.004         # a clip shares a channel if it ends this close to where
 
 class Export(setlog.Arranged):
     def __init__(self, folder, out, full_paths=False, follow_tempo=False, effects="recorded"):
-        super().__init__(folder, follow_tempo, effects, PLUGINS)
+        super().__init__(folder, follow_tempo, effects, flp.FL)
         self.full_paths, self.out = full_paths, os.path.abspath(out)
         self.end_tick = self.tick(self.tempo.beat(self.end))
         # A deck's EQ knob is one band of the same kind on each of two inserts (trim + EQ, fader),
         # both on one lane, so the lane stays one thing to draw.
-        self.eq = setlog.Eq(self.set.mixer, "flstudio", [[band, band] for band in flp.FL["eq_default"]], share=2)
+        self.eq = self.fitted_eq("flstudio", share=2)
         self.project = flp.Project(os.path.basename(self.folder), self.tempo.steps[0][1])
         self.channels = {}      # the sampler channel of each setlog.Speed
         self.notes = []
@@ -64,7 +64,7 @@ class Export(setlog.Arranged):
         if len(full) > 259:
             self.notes.append("path too long for Windows programs, move the set to a shorter folder: %s" % full)
         if not self.full_paths:
-            full = os.path.relpath(full, os.path.dirname(self.out))
+            full = setlog.path_from(full, self.out)
         return full.replace("/", "\\")
 
     def run(self):
@@ -145,23 +145,27 @@ class Export(setlog.Arranged):
             for insert, (hz, width) in zip((first, fader), self.eq.bands[band]):
                 insert.eq[band] = round((value - 0.5) * 3600)
                 insert.eq_freq[band], insert.eq_q[band] = hz, width
-            if self.eq.beyond(self.set.controls[(deck, event)]):
-                self.notes.append("deck %d %s is cut deeper than the project goes" % (deck, NAMES[event]))
 
     def add_own(self, deck, place, to):
-        """The effects of a deck that FL makes itself, each in an insert of its own, one into the next and the
-        last into insert `to`. Returns where the deck goes in."""
-        for name, spec in reversed(self.own.get(deck, {}).items()):
-            if spec["place"] == place:
-                to = self.add_plugin(deck, name, spec, to)
+        """The effects of a deck that FL makes itself, each in an insert of its own or in one for each of its
+        parts, one into the next and the last into insert `to`. Returns where the deck goes in."""
+        for key, spec in reversed(self.own.get(deck, {}).items()):
+            if spec["place"] != place:
+                continue
+            numbers = {}
+            for part in own_effects.towards(spec):
+                numbers[part.get("part")] = self.add_plugin(deck, key, part, numbers[part["to"]] if "to" in part else to)
+            fed = {part.get("to") for part in own_effects.parts(spec)}
+            to = [number for part, number in numbers.items() if part not in fed - {None}]
         return to
 
-    def add_plugin(self, deck, name, spec, to):
+    def add_plugin(self, deck, key, spec, to):
+        name = " ".join(filter(None, (key[1], spec.get("part"))))
         number = next(n for n in range(OWN_INSERTS, flp.INSERTS - 1) if n not in self.project.inserts)
         plugin = PLUGINS[spec["block"]]
         insert = self.project.insert(number, "Deck %d %s" % (deck, name), COLORS[deck], to=to)
-        state = list(plugin["values"])
-        lanes = own_effects.lanes(spec, plugin, own_effects.Knobs(self.set.knobs, deck, name, spec, self.set.nearest), self.tempo, self.end)
+        state = list(plugin.get("values", ()))
+        lanes = own_effects.lanes(spec, plugin, self.knobs_of(deck, key, spec), self.tempo, self.end)
         for knob, lane in lanes.items():
             law = plugin["knobs"].get(knob)
             if law:
@@ -180,7 +184,8 @@ class Export(setlog.Arranged):
                                         setlog.fit([(0.0, lane[0][1])] + [(self.tempo.beat(t), v) for t, v in lane],
                                                    KNOB_FIT),
                                         COLORS[deck], self.project.track(label, COLORS[deck], grouped=True), self.end_tick)
-        insert.plugin = plugin["name"], struct.pack(plugin["state"], *state)
+        if "state" in plugin:
+            insert.plugin = plugin["name"], struct.pack(plugin["state"], *state)
         return number
 
     def add_track(self, load, deck):
@@ -279,7 +284,7 @@ def main(argv=None):
     parser.add_argument("--follow-tempo", action="store_true",
                         help="move the project's tempo with the DJ's (default: the one tempo held longest)")
     parser.add_argument("--effects", choices=setlog.EFFECTS, default="recorded",
-                        help="what an effect worked on: as it was recorded (default), or the track without it")
+                        help="what an effect worked on: as it was recorded (default; without a recording the DAW's own), by the DAW's own effects where they are the same (daw), also where they are only similar (similar), or the track without it (none)")
     parser.add_argument("--full-paths", action="store_true", help="name the sound files by their full path")
     args = parser.parse_args(argv)
     folder = os.path.abspath(args.folder)

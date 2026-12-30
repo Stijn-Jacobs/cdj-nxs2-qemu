@@ -118,7 +118,7 @@ def main(argv):
     batch_env(env, sites.find(lay))
     chain.say("=== %s  C6X=%s MHZ=%s LOCKSTEP=%s ICOUNT=%s  qemu before: %d  load: %s" % (
         prefix, nonempty(env, "C6X", "1"), env.get("CDJ_C6X_MHZ", ""), nonempty(env, "LOCKSTEP", "1"),
-        env.get("ICOUNT", ""), chain.pgrep_count("qemu-system"), chain.loadavg()))
+        env.get("ICOUNT", ""), len(chain.running_qemus()), chain.loadavg()))
     chain.run_script("instrumented_batch", [prefix, n], env)
     if nonempty(env, "REPORTS", "1") == "0":
         return 0

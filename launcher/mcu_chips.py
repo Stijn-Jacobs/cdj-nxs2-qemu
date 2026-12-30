@@ -101,11 +101,17 @@ class ChipError(ValueError):
 # (the words in a frame the board's SPI master clocks), aiscue=<n> (the GPIO,
 # 16 * bank + bit, whose edges ask for one), osc=<Hz> (its oscillator) and
 # fs=<Hz> (its audio frame rate), the last four as c6747run's options of those
-# names. A row without ais= is a DSP the board boots over its host port: it
-# needs hpi=, and its image is -, for the program is all the host's.
+# names; and on the DSP that mixes pcmin=<lanes> (left and right of each
+# channel in turn), pcmout=<lanes> (the master) and, where it has them,
+# headphones=<lanes>. A row without ais= is a DSP
+# the board boots over its host port: it needs hpi=, and its image is -, for
+# the program is all the host's.
 DSP_CHIPS = ("c6747",)
 DSP_NUMBERS = ("spiwords", "aiscue", "osc", "fs")
-DSP_MARKS = ("ais", "hpi", "hpiid") + DSP_NUMBERS
+DSP_LANES = ("pcmin", "pcmout", "headphones")
+DSP_MARKS = ("ais", "hpi", "hpiid", "inwire") + DSP_NUMBERS + DSP_LANES
+# Lanes of a DSP's serial audio ports, as c6747run takes them: mcasp.serializer.slot.
+LANES = r"\d\.\d+\.\d+(,\d\.\d+\.\d+)*"
 
 DspRow = namedtuple("DspRow", ("name", "image", "chip") + DSP_MARKS)
 
@@ -134,9 +140,18 @@ def parse_dsp_rows(text, where="MODEL_DSPS"):
             raise ChipError("%s row %s: the host loads all of it, so the image is -, not '%s'" % (where, name, image))
         if not re.fullmatch(r"\d+|0x[0-9a-fA-F]+", values.get("hpiid", "0")):
             raise ChipError("%s row %s: hpiid= wants a number" % (where, name))
+        if values.get("inwire", "i2s") not in ("i2s", "left"):
+            raise ChipError("%s row %s: inwire= is i2s or left" % (where, name))
         for key in DSP_NUMBERS:
             if not values.get(key, "0").isdigit():
                 raise ChipError("%s row %s: %s= wants a number" % (where, name, key))
+        for key in DSP_LANES:
+            if key in values and not (re.fullmatch(LANES, values[key]) and values[key].count(",") % 2):
+                raise ChipError("%s row %s: %s= wants pairs of mcasp.serializer.slot lanes" % (where, name, key))
+        if ("pcmin" in values) != ("pcmout" in values):
+            raise ChipError("%s row %s: pcmin= and pcmout= go together" % (where, name))
+        if "headphones" in values and ("pcmout" not in values or values["headphones"].count(",") != 1):
+            raise ChipError("%s row %s: headphones= wants two lanes, left and right, beside pcmout=" % (where, name))
         rows.append(DspRow(name, image, chip, *(values.get(key, "") for key in DSP_MARKS)))
     return tuple(rows)
 

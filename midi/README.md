@@ -1,8 +1,8 @@
 # Driving the virtual CDJs from a MIDI controller
 
-This page is for the players a controller can play: the CDJ-2000NXS2 and the
-all-in-ones (XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, XDJ-XZ, XDJ-AZ, OPUS-QUAD and
-OMNIS-DUO). The other players take the keyboard and the virtual deck only.
+A controller plays the all-in-ones (XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, XDJ-XZ, XDJ-AZ,
+OPUS-QUAD and OMNIS-DUO) and every CDJ and XDJ except the CDJ-800MK2, though not each has
+[all of its keys](#what-a-player-has-not).
 
 Any MIDI controller can play the emulated decks. The bridge knows nothing about
 a particular unit: a controller is a **profile** (what the hardware sends) plus
@@ -42,6 +42,7 @@ with the decks and, when a controller is configured, the bridge too.
 | `controllers/<name>.json` | the **profile**: every control by name, with its MIDI port, type (`note` / `cc` / `pitch`), channel, number and behaviour; the port-name word the bridge looks for (`match`); the LED output port, if the unit has lamps | **captured off the device** by `learn.py` |
 | `mappings/<name>.json` | the **mapping**: control name → CDJ action and deck. No MIDI numbers in it | written by `learn.py map`, or by hand |
 | `cdj_actions.py` | every CDJ action and how sure this project is that it works; the frame actions a Linux player's actions are made of | the firmware's own panel decoder and key-name table |
+| `players/<model>/face.json` | an older player's keys, jog, tempo slider and lamps, each where its own panel report has it; `FACE_KEYS` in `cdj_actions.py` has the action of each key's name | the player's firmware |
 | `players/<model>/actions.py` | a Linux player's actions (`ACTIONS`) and lamps (`LAMPS`), as fields of its sub-MCU frames; a mapping whose `"model"` is `<model>`, or whose `"models"` has it, uses it (`players/xdjaz/actions.py`: the XDJ-AZ) | the player's own frame parsers |
 
 Re-learning a controller rewrites its profile and the mapping keeps working.
@@ -161,6 +162,68 @@ mido writes them, each `time` seconds after the one before:
 note_on channel=0 note=11 velocity=127 time=0.5
 ```
 
+## What a player has not
+
+`mappings/<name>.json` is written for the CDJ-2000NXS2. On another CDJ or XDJ the bridge
+looks up each action by its name, so there is nothing to map, and it says at the start which
+ones that player has no key for. With the DJ-202 those are:
+
+| player | does nothing |
+|---|---|
+| CDJ-3000, CDJ-3000X | nothing |
+| CDJ-2000NXS2 | pads 5 to 8 |
+| CDJ-2000NXS | pads 4 to 8 |
+| CDJ-2000 | pads 4 to 8, SLIP, SYNC, MASTER, QUANTIZE |
+| CDJ-900NXS | the pads |
+| CDJ-900 | the pads, SYNC, MASTER, QUANTIZE |
+| CDJ-850 | the pads, SLIP, SYNC, MASTER, QUANTIZE, PLAYLIST |
+| CDJ-400 | the pads, SLIP, SYNC, MASTER, QUANTIZE, BROWSE, TAG LIST, PLAYLIST, CALL back |
+| CDJ-350 | the pads, SLIP, SYNC, MASTER, QUANTIZE, BROWSE, TAG LIST, CALL, MEMORY, reverse |
+| XDJ-1000MK2 | the pads, SLIP, SYNC, MASTER, BROWSE, TAG LIST, PLAYLIST, MENU, CALL, MEMORY, the source |
+| XDJ-1000, XDJ-700 | the same, and QUANTIZE and reverse |
+| CDJ-1500X | SLIP, SYNC, MASTER, QUANTIZE, MASTER TEMPO, TEMPO RANGE, TRACK, BEAT JUMP, JOG MODE, BROWSE, TAG LIST, PLAYLIST, MENU, CALL, MEMORY, reverse, the source |
+
+The XDJs and the CDJ-1500X have most of these on their touch screen instead.
+
+## A whole booth on one controller
+
+A booth (`./setup.sh --booth`) has one controller for its players and its mixer:
+the left side plays the player on channel 1, the right side the one on channel 2,
+and the mixer half works the mixer. Setup asks for it, and `./start.sh --booth`
+starts the bridge. Plug the controller in or out whenever you like: the bridge waits
+for it, and for each machine, by itself. Its output is in `logs/booth-controller.log`.
+
+There is no mapping to write. `booth.py` takes the one for the all-in-ones and looks up each
+action by its name: what the player on that side has goes to the player, the rest to
+the mixer. So every mixer whose controls are known works, and so does a mix of players. A
+controller that has only a mapping for a pair of CDJs plays the decks and not the
+mixer. What differs from an all-in-one:
+
+- **LOAD** first takes the browse knob to its deck; pressed again it loads the track
+  that is selected there. Each player has a browse list of its own.
+- **USB 1** is the player's USB key, and **USB 2** its LINK key, which opens the stick
+  of the other player over Pro DJ Link.
+- **Channels 3 and 4** need a controller with deck switches, like the DJ-202's DECK 3 and
+  DECK 4: the side goes to that channel's player and strip, and back. The DDJ-400 and
+  DDJ-FLX4 have none, so they reach channels 1 and 2.
+- **The tempo sliders** wait until they meet the player's too, as every fader does.
+- The pads are the hot cues A to D. A CDJ has no pad modes.
+
+What a mixer does not take yet does nothing, and the bridge says which controls those are
+when it starts. The DJM-900NXS2 takes all of them but the BEAT FX channel selector.
+
+The drawn controls and the controller follow each other through the relays
+(`launcher/mixer_relay.py` and `scripts/run/midi_relay.py`). Each client hears what the others
+send, as `<tag> sent <datagram>`, and one that connects later first gets the last
+value of every fader and knob.
+
+By hand, `--booth` once for each unit (channel, model, tag and port; channel 0 is the
+mixer), and `--dry-run` to see what is bound:
+
+```
+python midi/bridge.py --controller roland-dj-202 --booth 0:djm900nxs2:mx1:7220 --booth 1:cdj2000nxs2:booth11:7203
+```
+
 ## Adding your controller
 
 On the machine the controller is plugged into (on Windows, a native Python
@@ -273,7 +336,8 @@ tempo slider map to their CDJ namesakes; KEY LOCK is the NXS2's MASTER TEMPO;
 FX TAP toggles JOG MODE (VINYL/CDJ). LOAD does not load (on a CDJ the rotary
 push loads): it picks which deck the shared browse knob drives, and the bridge
 prints the focus change. The mixer section (faders, EQ, filter, crossfader)
-is unmapped by design: on real hardware that is a separate DJM.
+does nothing on a CDJ alone: it has no mixer. In
+[a booth](#a-whole-booth-on-one-controller) it works the DJM.
 
 **The jog.** The platter's ticks drive a 16-bit position counter (report bytes
 8–9) and a pulse period (bytes 10–11) that the firmware's own jog engine
@@ -389,26 +453,7 @@ on transport changes).
 
 ## The deck's own USB HID port (rekordbox mode)
 
-The same USB-B port also carries the deck's HID channel: in **LINK › CONTROL
-MODE › USB MIDI** (the PC / rekordbox source) the firmware speaks the Pioneer
-HID protocol over it -- handshake and all -- to whichever program is on the
-other end of the cable. `scripts/net/usb_hid_port.py` is that program: it
-receives the port's HID reports over the same UDP relay (27020 / 27021) and
-presents them as a HID device with the deck's own report descriptor, so the
-deck reads as a CDJ to the software:
-
-    python3 scripts/net/usb_hid_port.py                 # Linux: makes a /dev/uhid device
-    python3 scripts/net/usb_hid_port.py --monitor       # anywhere: one line per report
-
-The relay is byte-transparent -- the deck's firmware does the handshake, so the
-bridge only has to be the right HID device. `--name` is the product string the
-host matches the model on (default `CDJ-2000NXS2`); set it to whatever model the
-running firmware is. `--monitor` shows the handshake packets (announce, host
-challenge, deck reply, host reply, ack) as they happen, which is how to confirm
-the firmware reached HID mode.
-
-**On Windows and macOS there is no virtual HID device yet** (Windows needs a
-Virtual HID Framework minidriver, macOS a DriverKit one), so real rekordbox
-cannot open the deck there until one exists; `--monitor` works everywhere in the
-meantime. Pro DJ Link over the TAP adapter remains the way to reach real
-rekordbox on the same PC today.
+The same USB-B port also carries the deck's HID channel, which is how a real
+CDJ plugged into a laptop appears to rekordbox. [HID mode](../docs/hid-mode.md)
+says how to run `scripts/net/usb_hid_port.py` on it and on which systems real
+software can open it.

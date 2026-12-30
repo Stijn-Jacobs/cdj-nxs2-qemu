@@ -17,6 +17,8 @@ from launcher.layout import Layout
 from recorder import players, setfolder
 
 MOD = path("mods", "set_recorder")
+sys.path.insert(0, os.path.join(MOD, "daw"))
+import effects  # noqa: E402
 DAWS = [os.path.splitext(os.path.basename(p))[0] for p in sorted(glob.glob(os.path.join(MOD, "daw", "*.json")))]
 KINDS = {"filter", "moving filter", "delay", "reverb", "flanger", "phaser", "gate", "repeat", "speed", "other"}
 
@@ -63,7 +65,7 @@ def test_a_players_folder_is_data_and_what_goes_into_the_player(mid):
 
 def test_shared_code_names_no_player_and_no_daw():
     """But a DAW's own writer, and what belongs to it."""
-    own = {"flstudio": {"set2flp.py", "flp.py", "mp3.py"}, "dawproject": {"set2dawproject.py"}}
+    own = {"flstudio": {"set2flp.py", "flp.py", "mp3.py"}, "dawproject": {"set2dawproject.py"}, "ableton": {"set2als.py", "als.py"}}
     assert set(own) == set(DAWS)
     units = [model.load(mid) for mid in model.list_models()]
     names = {m.title for m in units} | {m.id for m in units}
@@ -82,11 +84,20 @@ def test_shared_code_names_no_player_and_no_daw():
 def test_every_daw_has_a_writer_and_the_effects_it_can_make():
     for daw in setfolder.daws():
         assert os.path.isfile(os.path.join(MOD, "daw", daw["writer"]))
-        blocks = {spec["block"]: spec["laws"] for mid in players.ids()
-                  for spec in ((players.load(mid).get("mixer") or {}).get("own_effects") or {}).values()}
+        blocks = {}
+        for mid in players.ids():
+            for spec in effects.own(players.load(mid).get("mixer") or {}, daw).values():
+                for part in effects.parts(spec):
+                    assert part["block"] != effects.REPEAT or part["place"] == "clips"
+                    blocks.setdefault(part["block"], set()).update(part["laws"])
         for block, plugin in daw["plugins"].items():
-            values = struct.unpack(plugin["state"], struct.pack(plugin["state"], *plugin["values"]))
+            # what it stores is bytes with a place for each knob, or a part of the set with the controls by name; else it
+            # is a volume, that has no knobs
+            values = struct.unpack(plugin["state"], struct.pack(plugin["state"], *plugin["values"])) if "state" in plugin else ()
+            if not plugin["knobs"]:
+                continue
             for knob in plugin["knobs"].values():
-                assert all(at < len(values) for at in knob["at"]) and len({"table", "scale", "curve"} & set(knob)) == 1
+                assert all(at < len(values) for at in knob.get("at", ())) and len({"table", "scale", "curve"} & set(knob)) == 1
             also = {knob["times"] for knob in plugin["knobs"].values() if "times" in knob}
-            assert set(plugin["knobs"]) | also | {"mix", "level"} >= set(blocks[block]) >= set(plugin["knobs"]) | also
+            also |= {"side" for knob in plugin["knobs"].values() if "right" in knob}
+            assert set(plugin["knobs"]) | also | {"mix", "level"} >= blocks[block] >= set(plugin["knobs"]) | also

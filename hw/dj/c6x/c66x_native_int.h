@@ -44,11 +44,13 @@ typedef struct native_state {
     uint32_t pc;                    /* where the pass ended */
     uint32_t last_pc;               /* the last packet it executed */
     uint32_t cycles, packets, insns, sploops;
+    uint32_t stalls;                /* cross-path stall cycles among them */
     uint32_t pm_resume;             /* pm_resume_at, cycles after the pass start; 0 = untouched */
     uint32_t branch_block;          /* 5 unless the pass ends in a branch's delay slot */
     unsigned nst;
     native_store *st;               /* NATIVE_STORES long, owned by the driver: t = s copies only the pointer */
     struct { uint32_t dst, src, len, pc; uint64_t hash; } mv;   /* a forward copy, src above dst; len 0 = none */
+    uint64_t room;                  /* in: cycles left in the step; the pass may not take more */
     uint32_t at;                    /* in: where the kernel's code was found */
     uint32_t addr[2];               /* in: the data addresses its MVK/MVKH pairs build */
     uint32_t pend[NATIVE_PENDS];    /* in and out: the values of the kernel's in-flight writes */
@@ -161,6 +163,7 @@ extern const native_kernel native_fir, native_ring_walk, native_interp, native_f
     native_ring_copy, native_mt_env_a, native_mt_env_b, native_mt_mark, native_peak_scan,
     native_xdj_interp, native_engine, native_fifo_drop, native_mt_extrema, native_slope_flags,
     native_mt_phase_a, native_mt_phase_b, native_fft_scaled, native_fft_plain, native_voc_window, native_voc_frame,
-    native_mt_phase_a1, native_mt_phase_b1, native_voc_ratio, native_voc_bytes, native_voc_lock, native_voc_peaks;
+    native_mt_phase_a1, native_mt_phase_b1, native_voc_ratio, native_voc_bytes, native_voc_lock, native_voc_peaks,
+    native_elapsed;
 
 #endif

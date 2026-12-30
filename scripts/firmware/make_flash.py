@@ -36,10 +36,8 @@ import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.formats import srec
 from firmware.formats.upd import LABEL_SIZE
+from firmware.nor_settings import FLASH_SIZE, SETTINGS_OFF, SETTINGS_SIZE
 
-FLASH_SIZE = 0x800000        # 8 MB, per the firmware's geometry tables
-SETTINGS_OFF = 0x7F6000      # 8 KB parameter sector
-SETTINGS_SIZE = 0x2000
 MAIN_END = 0x7E0000          # the updater never programs the section past this
 ERASED = 0xFF
 
@@ -93,18 +91,18 @@ def main(argv):
             print(f"{main_sec}: not a MAIN section ({section[:LABEL_SIZE]!r})",
                   file=sys.stderr)
             return 1
-        top = 0
         try:
-            for addr, data in srec.records(srec.section_lines(section), verify=True):
-                if addr + len(data) > MAIN_END:
-                    print(f"{main_sec}: record at 0x{addr:06X} runs past 0x{MAIN_END:06X}",
-                          file=sys.stderr)
-                    return 1
-                img[addr:addr + len(data)] = data
-                top = max(top, addr + len(data))
+            recs = list(srec.records(srec.section_lines(section), verify=True))
         except ValueError as e:
             print(f"{main_sec}: {e}", file=sys.stderr)
             return 1
+        for addr, data in recs:
+            if addr + len(data) > MAIN_END:
+                print(f"{main_sec}: record at 0x{addr:06X} runs past 0x{MAIN_END:06X}",
+                      file=sys.stderr)
+                return 1
+        srec.lay(img, recs)
+        top = srec.span(recs)[1] if recs else 0
     if with_settings:
         img[SETTINGS_OFF:SETTINGS_OFF + SETTINGS_SIZE] = sector
 

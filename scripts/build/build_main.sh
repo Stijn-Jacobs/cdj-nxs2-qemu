@@ -11,11 +11,11 @@
 # elsewhere ($QEMU_BUILD) because a DrvFs mount is slow to compile onto.
 #
 # qemu-src/ is generated: install_machine.sh copies hw/dj/ into it, and every
-# successful build regenerates and verifies patches/ so no binary exists that
-# the patches do not describe. Never hand-edit patches/.
+# successful build regenerates and verifies hw/patches/ so no binary exists that
+# the patches do not describe. Never hand-edit hw/patches/.
 #
 #   usage: scripts/build/build_main.sh [vm | m68k]
-#   env:   SKIP_PATCH_REGEN=1  to build without touching patches/
+#   env:   SKIP_PATCH_REGEN=1  to build without touching hw/patches/
 #          QEMU_VM_BUILD       vm's build tree (default ~/qemu-build-vm)
 #          QEMU_M68K_BUILD     m68k's build tree (default ~/qemu-build-m68k)
 #          CDJ_CCACHE=0        compile without ccache (ccache_cc.sh)
@@ -168,10 +168,10 @@ fi
 # patches describe a tree that actually compiles.
 if [ "${SKIP_PATCH_REGEN:-0}" != "1" ]; then
     echo
-    "$HERE/../../patches/regen.sh" "$SRC" | tail -2
-    if ! "$HERE/../../patches/verify.sh" "$SRC" >/dev/null 2>&1; then
-        echo "WARNING: patches/ does not match the tree that was just built." >&2
-        echo "         run ./patches/verify.sh to see which file drifted." >&2
+    "$HERE/../../hw/patches/regen.sh" "$SRC" | tail -2
+    if ! "$HERE/../../hw/patches/verify.sh" "$SRC" >/dev/null 2>&1; then
+        echo "WARNING: hw/patches/ does not match the tree that was just built." >&2
+        echo "         run ./hw/patches/verify.sh to see which file drifted." >&2
     fi
 fi
 

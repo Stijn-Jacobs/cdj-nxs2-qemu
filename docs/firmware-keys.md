@@ -27,7 +27,7 @@ key purely as something you provide.
 
 The SH players' updates are not encrypted, so they need only the `.UPD` file
 (see [setup](setup.md)). The container a model uses is `MODEL_CONTAINER` in its
-`models/<id>.conf`.
+`players/<id>/model.conf`.
 
 ## What the key file is
 

@@ -22,6 +22,13 @@ then steps ±6 % → ±10 % → ±16 % → WIDE (±100 %) → ±6 % on a USB sti
 the answer to `cdj.conf`; `./setup.sh --reconfigure` asks again. For one run, set
 the three knobs to 1.
 
+**Why the player lacks it.** The maker limited it on purpose: the manual (page
+23) says "[WIDE] can only be selected when playing music CDs (CD-DA)". The
+firmware keeps to that. For a USB stick or a disc with files TEMPO RANGE goes
+from ±16 % back to ±6 %, and a range left on WIDE by a CD is set to ±16 %. The
+manual gives no reason. The CDJ-850's files can be MP3, AAC, WAV or AIFF; the
+limit is the same for all of them.
+
 **What it changes.** Three places in MAIN (`cdj850/patch.py`). `tempowide` sits in
 the TEMPO RANGE handler and gives USB the CD's table of steps. `tempowidemath1`
 and `tempowidemath2` make the two places that scale the pitch take the multiplier

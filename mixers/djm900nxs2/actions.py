@@ -28,7 +28,7 @@ STOPS = {"mic_switch": [8, 0, 4],       # OFF, ON, TALK OVER
          "fader_curve": [2, 0, 1],
          "crossfader_curve": [8, 0, 4],
          "eq_curve": [0, 16],           # ISOLATOR, EQ
-         "phones_mode": [0, 32],        # MONO SPLIT, STEREO
+         "phones_mode": [32, 0],        # MONO SPLIT, STEREO
          # DELAY to HELIX, clockwise: a Gray code in the byte's high half.
          "beat_fx_select": [n << 4 for n in (1, 3, 2, 6, 7, 5, 4, 12, 13, 15, 14, 10, 11, 9)],
          **{f"ch{n}_input": _INPUT for n in range(1, 5)},

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # From a fresh clone to a running, customised player, in one command: any
-# player in models/, asked for or named with --model.
+# player with a profile, asked for or named with --model.
 #
 #   ./setup.sh                 walk through everything, asking as it goes
 #   ./setup.sh --dry-run       show every step and command, change nothing

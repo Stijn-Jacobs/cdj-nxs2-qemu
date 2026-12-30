@@ -3,6 +3,7 @@
 DSP module and the Pro DJ Link segment and nothing else."""
 
 import os
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -151,6 +152,35 @@ def test_dry_run_lists_both_decks(tree, monkeypatch, capsys):
     assert "A second deck" not in out
 
 
+HOLDS = """
+import sys
+sys.path.insert(0, %r)
+import cdj_ports
+cdj_ports.hold_file(sys.argv[1])
+print("held", flush=True)
+sys.stdin.read()
+"""
+
+
+@pytest.mark.parametrize("held, decks", [("xdj1000mk2.log", 1), ("xdj1000mk2-2.log", 2)])
+def test_a_second_start_of_a_player_that_runs_says_so_and_starts_nothing(tree, monkeypatch, capfd, held, decks):
+    m = _deck_tree(tree)
+    monkeypatch.setattr(deck, "Layout", lambda: tree)
+    monkeypatch.setattr(host, "windows_reserved_ranges", lambda proto: [])
+    ran = []
+    monkeypatch.setattr(deck, "command", lambda *a, **k: ran.append(a) or ([], {}))
+    first = subprocess.Popen([sys.executable, "-c", HOLDS % os.path.dirname(host.cdj_ports.__file__),
+                              os.path.join(tree.logs, held)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    try:
+        assert first.stdout.readline().strip() == "held"
+        assert deck.start(m, dict(QEMU), dry=False, decks=decks) == 1
+        assert not ran
+        assert "the XDJ-1000MK2 is running already: stop it first" in capfd.readouterr().err
+    finally:
+        first.communicate("")
+    assert not deck.runs_already(m, [os.path.join(tree.logs, held)])
+
+
 def test_one_deck_says_what_it_starts(tree, monkeypatch, capsys):
     m = _deck_tree(tree)
     monkeypatch.setattr(deck, "Layout", lambda: tree)
@@ -165,12 +195,56 @@ def test_start_passes_the_decks_setting_and_leaves_the_app_out_of_two(tmp_path, 
     m = model.load("xdj1000mk2")
     monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     got = []
-    monkeypatch.setattr(start.deck, "start", lambda m, env, dry, app_cmd, decks: got.append((app_cmd, decks)) or 0)
+    monkeypatch.setattr(start.deck, "start", lambda m, env, dry, app_cmd, decks, *none: got.append((app_cmd, decks)) or 0)
     c = {"CDJ_DECKS": "2", "CDJ_DJLINK": "0", "CDJ_GROUP": "", "CDJ_AUDIO": "0", "CDJ_NAME": "show",
-         "QEMU_BUILD": "", "QEMU_EB_BUILD": ""}
+         "CDJ_CONTROLLER": "none", "CDJ_RELAY_PORT": "7202", "QEMU_BUILD": "", "QEMU_EB_BUILD": ""}
     start._start_deck(lay, m, c, True, True)
     assert got == [([], 2)]
     assert "plain windows" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("player", ["cdj2000nxs", "xdj1000mk2"])
+def test_a_controller_plays_each_older_deck_over_a_relay_of_its_own(tmp_path, monkeypatch, player):
+    lay = SimpleNamespace(emu=EMU, packaged=False, logs=str(tmp_path), run=os.path.join(EMU, "scripts", "run"))
+    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
+    monkeypatch.setattr(start, "_midi_python", lambda *a: ["py"])
+    monkeypatch.setattr(start, "_face_app", lambda *a: ["app"])
+    monkeypatch.setattr(start.host, "pick_tcp_port", lambda port: port)
+    for knob in ("CDJ_PANEL_KEYSOCK", "CDJ_PANEL_STATESOCK", "CDJ_BOOTH_RELAY"):
+        monkeypatch.delenv(knob, raising=False)
+    got = []
+    monkeypatch.setattr(start.deck, "start", lambda *a: got.append(a) or 0)
+    c = {"CDJ_DECKS": "1", "CDJ_DJLINK": "0", "CDJ_GROUP": "", "CDJ_AUDIO": "0", "CDJ_NAME": "show",
+         "CDJ_CONTROLLER": "roland-dj-202", "CDJ_RELAY_PORT": "7202", "QEMU_BUILD": "", "QEMU_EB_BUILD": ""}
+    m = model.load(player)
+    start._start_deck(lay, m, dict(c), True, True)
+    _m, env, _dry, app, _decks, relays, bridge = got.pop()
+    assert relays == [("show1", 7202)]
+    # The app is one more client of the relay, which alone reads the panel's lamps.
+    assert app == ["app", "--panel-port", "0", "--relay", "127.0.0.1:7202"]
+    assert bridge[-2:] == ["--booth", "1:%s:show1:7202" % player]
+    relay = deck.relay_command(lay, env, 1, *relays[0])
+    assert (_arg(relay, "--socket-pattern"), _arg(relay, "--state-pattern")) == (
+        env["CDJ_PANEL_KEYSOCK"], env["CDJ_PANEL_STATESOCK"])
+
+    start._start_deck(lay, m, dict(c, CDJ_DECKS="2"), True, False)
+    _m, env, _dry, _app, decks, relays, bridge = got.pop()
+    assert decks == 2 and relays == [("show1", 7202), ("show2", 7203)]
+    assert bridge[-1] == "2:%s:show2:7203" % player
+    second = deck.relay_command(lay, env, 2, *relays[1])
+    assert int(_arg(second, "--socket-pattern")) == int(env["CDJ_PANEL_KEYSOCK"]) + 1
+
+    # In a booth the port is given and the controller is the booth's own.
+    monkeypatch.setenv("CDJ_BOOTH_RELAY", "7205")
+    start._start_deck(lay, m, dict(c, CDJ_CONTROLLER="none", CDJ_NAME="booth2"), True, True)
+    _m, env, _dry, app, _decks, relays, bridge = got.pop()
+    assert relays == [("booth21", 7205)] and not bridge and app[-1] == "127.0.0.1:7205"
+
+
+def test_a_second_decks_lamps_come_in_on_a_port_of_their_own(tree):
+    m = model.load("xdj1000mk2")
+    env = dict(QEMU, CDJ_PANEL_KEYSOCK="40124", CDJ_PANEL_STATESOCK="40200")
+    assert [deck.command(tree, m, env, n)[1]["CDJ_PANEL_STATESOCK"] for n in (1, 2)] == ["40200", "40201"]
 
 
 def _own_mac_at(monkeypatch, address):

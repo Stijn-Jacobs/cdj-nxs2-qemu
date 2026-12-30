@@ -2,12 +2,13 @@
 """mods/set_recorder/recset.py from the command line: the logs taken off a stick, its folder or its image."""
 import json
 import os
+import subprocess
 import sys
 
 import pytest
 
 import recset
-from recorder import setfolder
+from recorder import deck_log, setfolder
 from test_set_recorder_nxs2 import end, head, load, state
 
 
@@ -86,3 +87,34 @@ def test_what_cannot_be_done_is_said_and_makes_no_folder(run, tmp_path, argv, sa
     with pytest.raises(SystemExit) as stopped:
         run(*argv)
     assert said in str(stopped.value) and not (tmp_path / "0001").exists()
+
+
+@pytest.mark.parametrize("last", [b"", b"\0CDJSET1", head(2)[:20]])
+def test_a_last_log_that_holds_nothing_does_not_hide_the_one_before(run, tmp_path, capsys, last):
+    stick = folder(tmp_path / "stick", {"0001.SET": log(1), "0002.SET": last})
+    where, _effects, _lines = run(stick)
+    assert where == "0001" and "0002.SET is passed over" in capsys.readouterr().out
+    os.remove(os.path.join(stick, "CDJ-SET", "0001.SET"))
+    with pytest.raises(SystemExit, match="recset: "):
+        run(stick, "other")
+
+
+def test_a_set_that_failed_can_be_made_again_in_the_same_folder(run, tmp_path, monkeypatch):
+    stick = folder(tmp_path / "stick", {"0001.SET": log(1)})
+    read = deck_log.read
+
+    def full(player, spec, paths, folder, tracks):
+        open(os.path.join(folder, setfolder.MASTER), "wb").close()
+        raise OSError("no space left")
+    monkeypatch.setattr(deck_log, "read", full)
+    with pytest.raises(SystemExit, match="no space left"):
+        run(stick, "mine")
+    monkeypatch.setattr(deck_log, "read", read)
+    assert run(stick, "mine")[0] == "mine"
+
+
+def test_a_folder_with_other_letters_is_named_in_any_code_page(tmp_path):
+    stick = folder(tmp_path / "stick", {"0001.SET": log(1)})
+    done = subprocess.run([sys.executable, recset.__file__, stick, str(tmp_path / "日本")], capture_output=True,
+                          env=dict(os.environ, PYTHONIOENCODING="cp1252"))
+    assert not done.returncode and b"could be written" not in done.stdout and (tmp_path / "日本" / "日本.flp").exists()

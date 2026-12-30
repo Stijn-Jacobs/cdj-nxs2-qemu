@@ -5,4 +5,4 @@ microcontrollers of the players' decks and mixers. The Cortex-M7 is QEMU's.
 
 There is no board folder: what differs between microcontrollers is given on the
 command line, from the `MODEL_MCU` lines of a
-[model profile](../../../models/README.md).
+[model profile](../../../docs/models.md).

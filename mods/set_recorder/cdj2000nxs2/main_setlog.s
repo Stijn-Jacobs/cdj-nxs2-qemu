@@ -5,13 +5,15 @@
 ! down what it does until they are held again, to CDJ-SET/NNNN.SET on the USB
 ! stick, or on the SD card when there is no stick. recset.py reads the file.
 !
+! Players that are linked and have this mod too let one of them write all their
+! logs: main_setlink.inc.
+!
 ! Two halves. The hook, on the DJcont output task's loop (tcnet's site), reads
 ! the keys and the deck on every pass and puts records in a ring in RAM; it
 ! waits for nothing. A task of its own, made at the first start, sleeps, writes
 ! the ring and flushes the file every 5 s. All of it goes through the
 ! firmware's file layer, at the priority the play history is written with,
-! behind the reads of the track. Until the first start nothing is allocated,
-! no task exists and no file is touched.
+! behind the reads of the track. Until the first start no file is touched.
 !
 ! A drive that goes away while recording ends the recording: from then on the
 ! file pointer is not used again, whatever is plugged in next, because it
@@ -32,14 +34,17 @@
 !     3 text   kind @1 (0 path, 1 title, 2 artist), number of the piece @2,
 !              UTF-16 characters in it @3, the text @4: the path in UTF-16,
 !              the others in UTF-8 up to the first 0
-!     4 end    tick @4
+!     4 end    why @1 (1 the keys, 6 thrown away), tick @4
 !     5 heard  what another player sent on the link: player @1, 1 a beat or
 !              2 a status @2, beat in the bar or play state @3, tick @4, and of
 !              a status the beat number @8, source as in a load @12, track id @16
 !
+!     7 others  records of another player: main_setlink.inc
+!
 ! State words live inside this file, which runs from RAM.
 
 	.equ	RECORDS, 2048
+	.equ	RECORDS2, 1024		! of the other players
 	.equ	STACK, 0x1000
 
 	.equ	PHASE, 0		! 0 idle, 1 recording, 2 stopping
@@ -67,6 +72,19 @@
 	.equ	LAST_OUT, 20
 	.equ	COUNT, 24
 	.equ	HEARD, 28		! beat, beat number, play state of players 1-4
+	.equ	ENDPOS, 76		! the ring's head when the log ended
+	.equ	FOLLOW_T, 80		! when another player last asked for records
+	.equ	RESTATE, 84		! 1: the ring is to get a head and all that holds
+	.equ	HEADPOS, 88		! where the last head is, and since when
+	.equ	HEAD_T, 92
+	.equ	RING2, 96		! the other players' records
+	.equ	HEAD2, 100
+	.equ	TAIL2, 104
+	.equ	REASON, 108		! why the log ended
+	.equ	START_T, 112
+	.equ	STOP_T, 116
+	.equ	DRAINED, 120		! the others' records are all in
+	.equ	LOST_N, 124
 
 	! a call into the firmware, with the FPU mode its own calls use
 	.macro	firmware reg
@@ -104,7 +122,7 @@ setlog:
 	mov.l	@r1,r10
 	mov.l	@(PHASE,r8),r0
 	tst	r0,r0
-	bt	1f
+	bt	2f
 	mov.l	@(DRIVE,r8),r1
 	mov.l	@(4,r1),r1
 	extu.w	r1,r1
@@ -113,15 +131,28 @@ setlog:
 	bt	2f
 	mov	#1,r1
 	mov.l	r1,@(DEAD,r8)
-	bra	1f
+2:	bsr	discard
 	nop
-2:	cmp/eq	#1,r0
+	bsr	looked
+	nop
+	tst	r0,r0
+	bt	1f
+	mov	#RESTATE,r0
+	mov.l	@(r0,r12),r1
+	tst	r1,r1
+	bt	3f
+	bsr	restate
+	nop
+3:	bsr	sample
+	nop
+	mov.l	@(PHASE,r8),r0
+	cmp/eq	#1,r0
 	bf	1f
-	bsr	sample
-	nop
 	bsr	others
 	nop
-1:	mov.l	@r15+,r13
+1:	bsr	link
+	nop
+	mov.l	@r15+,r13
 	mov.l	@r15+,r12
 	mov.l	@r15+,r11
 	mov.l	@r15+,r10
@@ -150,6 +181,10 @@ keys:
 	bt	up
 	tst	r3,r3
 	bt	up
+	mov.l	p_whats,r1		! nothing comes of either for the player: main_heldkeys.inc
+	mov	#0,r0
+	mov.l	r0,@r1
+	mov.l	r0,@(16,r1)
 	mov.l	@(HELD,r8),r0
 	tst	r0,r0
 	bf	1f
@@ -177,7 +212,7 @@ keys:
 2:	cmp/eq	#1,r0
 	bf	9f
 	bsr	stop
-	nop
+	mov	#1,r4
 	bra	9f
 	nop
 up:	mov	#0,r0
@@ -190,24 +225,52 @@ c_1000:	.word	1000
 	.p2align 2
 p_tick:	.long	0x0B0C5258
 p_keys:	.long	0x0B54C9B4		! TAG LIST, then INFO
+p_whats:	.long	0x0B54634C		! what is to be done about TAG LIST; INFO's 16 bytes on
 
+! Ends the log, r4 = why. r0 = 0 if the ring had no room for its end: only the
+! keys end it then.
 stop:
 	sts.l	pr,@-r15
 	bsr	slot
 	nop
 	tst	r0,r0
 	bt	1f
-	mov	#4,r1
-	mov.b	r1,@r0
+	mov	r4,r1
+	shll8	r1
+	add	#4,r1
+	mov.l	r1,@r0
 	bsr	commit
 	mov.l	r10,@(4,r0)
-1:	mov	#2,r0
+	bra	2f
+	nop
+1:	mov	r4,r0
+	cmp/eq	#1,r0
+	bf	3f
+2:	mov.l	@(HEAD,r8),r1
+	mov	#ENDPOS,r0
+	mov.l	r1,@(r0,r12)
+	mov	#REASON,r0
+	mov.l	r4,@(r0,r12)
+	mov	#STOP_T,r0
+	mov.l	r10,@(r0,r12)
+	mov	#2,r0
+	mov.l	r0,@(PHASE,r8)
 	lds.l	@r15+,pr
 	rts
-	mov.l	r0,@(PHASE,r8)
+	nop
+3:	lds.l	@r15+,pr
+	rts
+	mov	#0,r0
 
 start:
 	sts.l	pr,@-r15
+	mov	#START_T,r0
+	mov.l	r10,@(r0,r12)
+	mov	#STOP_T,r0
+	mov.l	r10,@(r0,r12)		! as long as it has not begun
+	mov	#5,r1
+	mov	#REASON,r0
+	mov.l	r1,@(r0,r12)
 	mov.l	p_drives,r4		! the USB stick, else the SD card
 	bsr	usable
 	mov	#0x43,r5
@@ -220,30 +283,21 @@ start:
 	bt	9f
 1:	mov.l	r4,@(DRIVE,r8)
 	mov.l	r5,@(LETTER,r8)
-
-	mov.l	@(RING,r8),r0
-	tst	r0,r0
-	bf	2f
-	mov.l	c_room,r4
-	mov.l	p_malloc,r3
-	firmware r3
+	mov	#4,r1
+	mov	#REASON,r0
+	mov.l	r1,@(r0,r12)
+	bsr	room
+	nop
 	tst	r0,r0
 	bt	9f
-	add	#31,r0
-	mov	#-32,r1
-	and	r1,r0
-	mov.l	r0,@(RING,r8)
 
-2:	mov	#0,r0
-	mov.l	r0,@(HEAD,r8)
-	mov.l	r0,@(TAIL,r8)
+	mov.l	@(HEAD,r8),r1		! what is in the ring already is another's
+	mov.l	r1,@(TAIL,r8)
+	mov	#0,r0
 	mov.l	r0,@(LOST,r8)
 	mov.l	r0,@(DEAD,r8)
 	mov.l	r0,@(FILE,r8)
-	mov.l	r0,@(LOADED,r12)
 	mov.l	r0,@(COUNT,r12)
-	mov.l	r10,@(PASS,r12)
-	mov.l	r10,@(LAST_T,r8)
 	mov	r12,r1
 	add	#HEARD,r1
 	mov	#12,r2
@@ -252,16 +306,86 @@ start:
 	bf/s	1b
 	add	#4,r1
 	mov	#-1,r0
-	mov.l	r0,@(LAST_C,r8)
 	mov.l	r0,@(HEARD + 4,r12)
 	mov.l	r0,@(HEARD + 16,r12)
 	mov.l	r0,@(HEARD + 28,r12)
 	mov	r12,r1
 	add	#HEARD + 40,r1
 	mov.l	r0,@r1
-
-	bsr	slot			! the head
+	mov	#0,r1
+	mov	#LOST_N,r0
+	mov.l	r1,@(r0,r12)
+	mov	#DRAINED,r0
+	mov.l	r1,@(r0,r12)
+	bsr	restate
 	nop
+
+	mov.l	@(TASK,r8),r0
+	cmp/pl	r0
+	bt	4f
+	mov.l	@(RING,r8),r2
+	mov.l	c_ring,r1
+	add	r1,r2
+	mova	task,r0
+	mov	r0,r5
+	mov.l	r2,@(20,r5)
+	mova	p_writer,r0
+	mov.l	p_writer,r1
+	add	r1,r0
+	mov.l	r0,@(8,r5)
+	mov	#0,r4
+	mov.l	p_acre_tsk,r3
+	firmware r3
+	mov.l	r0,@(TASK,r8)
+	cmp/pl	r0
+	bf	9f
+4:	mov	#0,r1
+	mov	#REASON,r0
+	mov.l	r1,@(r0,r12)
+	mov	#STOP_T,r0
+	mov.l	r1,@(r0,r12)
+	mov	#1,r0
+	mov.l	r0,@(PHASE,r8)
+9:	lds.l	@r15+,pr
+	rts
+	nop
+
+! Makes the rings, once. r0 = 0 without memory for them.
+room:
+	sts.l	pr,@-r15
+	mov.l	@(RING,r8),r0
+	tst	r0,r0
+	bf	1f
+	mov.l	c_room,r4
+	mov.l	p_malloc,r3
+	firmware r3
+	tst	r0,r0
+	bt	1f
+	add	#31,r0
+	mov	#-32,r1
+	and	r0,r1
+	mov.l	c_ring1,r2
+	add	r1,r2
+	mov	#RING2,r0
+	mov.l	r2,@(r0,r12)
+	mov.l	r1,@(RING,r8)
+	mov	r1,r0
+1:	lds.l	@r15+,pr
+	rts
+	nop
+
+! Puts a head in the ring and has the track and the deck's state follow, for a
+! reader that begins here.
+restate:
+	sts.l	pr,@-r15
+	mov	#RESTATE,r0
+	mov	#1,r1
+	mov.l	r1,@(r0,r12)
+	mov.l	@(HEAD,r8),r4
+	bsr	slot
+	nop
+	tst	r0,r0
+	bt	9f
 	mov	r0,r7
 	mova	head,r0
 	mov	#7,r2
@@ -276,29 +400,81 @@ start:
 	add	#-4,r7
 	bsr	commit
 	mov.b	r0,@r7
-
-	mov.l	@(TASK,r8),r0
-	cmp/pl	r0
-	bt	4f
-	mov.l	@(RING,r8),r2
-	mov.l	c_ring,r1
-	add	r1,r2
-	mova	task,r0
-	mov	r0,r5
-	mov.l	r2,@(20,r5)
-	mova	writer,r0
-	mov.l	r0,@(8,r5)
-	mov	#0,r4
-	mov.l	p_acre_tsk,r3
-	firmware r3
-	mov.l	r0,@(TASK,r8)
-	cmp/pl	r0
-	bf	9f
-4:	mov	#1,r0
-	mov.l	r0,@(PHASE,r8)
+	mov	#HEADPOS,r0
+	mov.l	r4,@(r0,r12)
+	mov	#HEAD_T,r0
+	mov.l	r10,@(r0,r12)
+	mov	#0,r1
+	mov	#RESTATE,r0
+	mov.l	r1,@(r0,r12)
+	mov.l	r1,@(LOADED,r12)
+	mov.l	r10,@(PASS,r12)
+	mov.l	r10,@(LAST_T,r8)
+	mov	#-1,r0
+	mov.l	r0,@(LAST_C,r8)
 9:	lds.l	@r15+,pr
 	rts
 	nop
+
+! Whether the hook is to look at the deck: for a log of its own, or for a player
+! that asked in the last 10 s. r0 = 1 or 0.
+	.p2align 2
+looked:
+	sts.l	pr,@-r15
+	mov.l	@(PHASE,r8),r0
+	cmp/eq	#1,r0
+	bf	1f
+	mov.l	@(DEAD,r8),r1
+	tst	r1,r1
+	bt	3f
+1:	mov	#FOLLOW_T,r0
+	mov.l	@(r0,r12),r1
+	tst	r1,r1
+	bt	2f
+	mov	r10,r2
+	sub	r1,r2
+	mov.w	k_10000,r1
+	cmp/hs	r1,r2
+	bt	2f
+	bsr	room
+	nop
+	tst	r0,r0
+	bf	3f
+	mov	#FOLLOW_T,r0		! no memory: until it asks again
+	mov	#0,r1
+	mov.l	r1,@(r0,r12)
+2:	lds.l	@r15+,pr
+	rts
+	mov	#0,r0
+3:	lds.l	@r15+,pr
+	rts
+	mov	#1,r0
+
+! Ends the log if the display wants it thrown away. Keys that are down then
+! have done their work: without that the same press would start the next log.
+discard:
+	sts.l	pr,@-r15
+	mov.w	k_request,r0
+	mov.l	@(r0,r8),r1
+	tst	r1,r1
+	bt	9f
+	mov.l	@(PHASE,r8),r0
+	cmp/eq	#1,r0
+	bf	1f
+	bsr	stop
+	mov	#6,r4
+	tst	r0,r0
+	bt	9f			! the ring is full: the next time
+1:	mov.w	k_request,r0
+	mov	#0,r1
+	mov.l	r1,@(r0,r8)
+	mov	#2,r1
+	mov.l	r1,@(HELD,r8)
+9:	lds.l	@r15+,pr
+	rts
+	nop
+k_10000:	.word	10000
+k_request:	.word	REQUEST
 
 ! r0 = 1 if the drive at r4 takes files: a FAT one that is not protected.
 usable:
@@ -316,11 +492,13 @@ usable:
 
 	.p2align 2
 p_drives:	.long	0x0BF8E894
-c_ring:		.long	RECORDS * 32
-c_room:		.long	RECORDS * 32 + STACK + 32
+c_ring1:	.long	RECORDS * 32
+c_ring:		.long	(RECORDS + RECORDS2) * 32
+c_room:		.long	(RECORDS + RECORDS2) * 32 + STACK + 512 + 32
 p_malloc:	.long	0x08344A9C
 p_acre_tsk:	.long	0x085142D8
 p_device:	.long	0x0AB84CFA
+p_writer:	.long	writer - p_writer
 task:
 	.long	2			! runs from the start
 	.long	0
@@ -336,10 +514,15 @@ head:
 	.long	0,0
 	.p2align 2
 
-! r0 = the next free record, cleared, or 0 with the ring full. Clobbers r1-r3.
+! r0 = the next free record, cleared, or 0 with the ring full. Without a log of
+! its own nothing is waiting in it. Clobbers r1-r3.
 slot:
+	mov.l	@(PHASE,r8),r0
+	tst	r0,r0
+	bf/s	3f
 	mov.l	@(HEAD,r8),r1
-	mov.l	@(TAIL,r8),r2
+	mov.l	r1,@(TAIL,r8)
+3:	mov.l	@(TAIL,r8),r2
 	mov	r1,r0
 	sub	r2,r0
 	mov.w	c_records,r3
@@ -363,6 +546,10 @@ slot:
 	nop
 2:	mov	#1,r1
 	mov.l	r1,@(LOST,r8)
+	mov	#LOST_N,r0
+	mov.l	@(r0,r12),r1
+	add	#1,r1
+	mov.l	r1,@(r0,r12)
 	rts
 	mov	#0,r0
 
@@ -808,18 +995,25 @@ idle:	mov.w	c_500,r4
 	mov.l	@(PHASE,r8),r0
 	tst	r0,r0
 	bt	idle
+	mov	#2,r11			! why, if it goes wrong: no room
 	mov.l	@(DEAD,r8),r1
 	tst	r1,r1
-	bf	failed
+	bf	3f
 	mov.l	@(FILE,r8),r1
 	tst	r1,r1
 	bf	1f
-	bsr	open
-	nop
+	bsr	space
+	mov	#1,r5
 	tst	r0,r0
-	bt	failed
+	bt	3f
+	bsr	open
+	mov	#4,r11
+	tst	r0,r0
+	bt	3f
 	bra	write			! the head is on the stick at once
 	mov.l	r0,@(FILE,r8)
+3:	bra	failed
+	nop
 1:	cmp/eq	#2,r0
 	bt	write
 	mov.l	@(COUNT,r12),r1
@@ -831,17 +1025,352 @@ idle:	mov.w	c_500,r4
 
 write:	mov	#0,r1
 	mov.l	r1,@(COUNT,r12)
-	mov.l	@(PHASE,r8),r11		! a stop from here on is for the next round
+	mov.l	@(PHASE,r8),r14		! a stop from here on is for the next round
+	mov	r14,r0
+	cmp/eq	#2,r0
+	mov.l	@(HEAD,r8),r6
+	bf	1f
+	mov	#ENDPOS,r0
+	mov.l	@(r0,r12),r6
+1:	mov	r8,r5
+	add	#RING,r5
+	mov.w	c_mask,r7
+	bsr	pour
+	mov	#2,r11
+	tst	r0,r0
+	bt	3b
+	mov.w	c_peers,r3		! up to where the others' are on the stick then
+	add	r8,r3
+	mov	#4,r4
+2:	mov.l	@(WANT,r3),r1
+	mov.l	r1,@(SAVING,r3)
+	dt	r4
+	bf/s	2b
+	add	#PEER,r3
+	mov	r12,r5
+	add	#RING2,r5
+	mov	#HEAD2,r0
+	mov.l	@(r0,r12),r6
+	mov.w	c_mask2,r7
+	bsr	pour
+	nop
+	tst	r0,r0
+	bt	failed
+	mov.l	@(FILE,r8),r4
+	mov.l	p_fflush,r3
+	firmware r3
+	tst	r0,r0
+	bf/s	failed
+	mov	#4,r11
+	mov.w	c_peers,r3
+	add	r8,r3
+	mov	#4,r4
+2:	mov.l	@(SAVING,r3),r1
+	mov.l	r1,@(SAVED,r3)
+	dt	r4
+	bf/s	2b
+	add	#PEER,r3
+	mov	r14,r0
+	cmp/eq	#2,r0
+	bt	5f
+	bsr	space
+	mov	#0,r5
+	tst	r0,r0
+	bf	idle_
+	bra	failed
+	mov	#2,r11
+5:	mov.w	c_net_task,r0		! the others' last records, for 2.5 s at most
+	mov.l	@(r0,r8),r1
+	cmp/pl	r1
+	bf	4f
+	mov	#DRAINED,r0
+	mov.l	@(r0,r12),r1
+	tst	r1,r1
+	bf	3f
+	mov	#STOP_T,r0
+	mov.l	@(r0,r12),r1
+	mov.l	p_tick3,r2
+	mov.l	@r2,r2
+	sub	r1,r2
+	mov.w	c_2500,r1
+	cmp/hs	r1,r2
+	bf	idle_
+	bra	4f
+	nop
+3:	mov	#HEAD2,r0		! what came while it was written
+	mov.l	@(r0,r12),r1
+	mov	#TAIL2,r0
+	mov.l	@(r0,r12),r2
+	cmp/eq	r1,r2
+	bf	idle_
+4:	bsr	close
+	nop
+	bra	done
+	nop
+
+failed:	mov.l	@(FILE,r8),r0
+	tst	r0,r0
+	bt	1f
+	mov.l	@(DEAD,r8),r0
+	tst	r0,r0
+	bf	2f
+	mov.l	@(DRIVE,r8),r1
+	mov.l	@(4,r1),r0
+	extu.w	r0,r0
+	cmp/eq	#3,r0
+	bf	2f
+	bsr	close
+	nop
+	bra	3f
+	nop
 1:	mov.l	@(DEAD,r8),r0
 	tst	r0,r0
-	bf	failed
-	mov.l	@(HEAD,r8),r1
-	mov.l	@(TAIL,r8),r2
-	mov	r1,r3
-	sub	r2,r3			! records waiting
-	tst	r3,r3
 	bt	3f
-	mov.w	c_mask,r1
+2:	mov	#3,r11
+3:	mov	#REASON,r0
+	mov.l	r11,@(r0,r12)
+	mov.l	p_tick3,r1
+	mov.l	@r1,r1
+	mov	#STOP_T,r0
+	mov.l	r1,@(r0,r12)
+done:	mov	#0,r0
+	mov.l	r0,@(FILE,r8)
+	mov.l	r0,@(PHASE,r8)
+idle_:	bra	idle
+	nop
+
+c_500:	.word	500
+c_mask:	.word	RECORDS - 1
+c_mask2:	.word	RECORDS2 - 1
+c_2500:	.word	2500
+c_peers:	.word	NET + PEERS
+c_net_task:	.word	NET + NET_TASK
+
+! r0 = 1 if the drive has room to record on, else 0; r5 = 1 for a start, which
+! takes twice the room that going on does.
+!
+! The player looks for a free cluster by reading the FAT on from the last one it
+! took, with the drive locked to everyone: the track's own reads wait. On a full
+! FAT32 stick that goes through all of a FAT of megabytes, and the screen and a
+! jump in the track stand still for it. So a start takes one free cluster in 128,
+! which is one for each sector of the FAT, and a recording ends at one in 256.
+! A FAT12 or FAT16 is 128 KB at most, and the player keeps no count for them:
+! there the recording goes on until a write fails.
+!
+! Only reads. The player's drives are a list: the next one @0, sectors in a FAT
+! @12, the kind of FAT @16, the letter @17, free clusters @56 (from the stick
+! itself when it goes in, then kept up), bytes in a sector @104. No such drive,
+! or a count that is unknown or more than the FAT holds, is no room.
+space:
+	mov.l	p_volumes,r1
+	mov.l	@(LETTER,r8),r2
+1:	mov.l	@r1,r1
+	tst	r1,r1
+	bt	8f
+	mov	#17,r0
+	mov.b	@(r0,r1),r0
+	cmp/eq	r2,r0
+	bf	1b
+	mov	#16,r0
+	mov.b	@(r0,r1),r0
+	cmp/eq	#32,r0
+	bf	7f
+	mov.l	@(12,r1),r2
+	mov	#104,r0
+	mov.l	@(r0,r1),r3
+	mul.l	r2,r3
+	sts	macl,r3
+	shlr2	r3			! the clusters its FAT has room for
+	mov.l	@(56,r1),r2
+	cmp/hi	r3,r2
+	bt	8f
+	shlr8	r3
+	shld	r5,r3
+	cmp/hs	r3,r2
+	bf	8f
+	bra	ahead
+	nop
+7:	rts
+	mov	#1,r0
+8:	rts
+	mov	#0,r0
+	.p2align 2
+p_volumes:	.long	0x099FDD34
+
+! The count comes from the stick, and another computer can have left a wrong one
+! there. So the FAT itself is looked at too, from the cluster the player tries
+! next (@40): NEAR free ones have to be in the next LOOK sectors, or r0 = 0. A
+! start always looks, going on only when the player has taken a cluster since.
+!
+! The sectors are read one at a time with the player's own call, which has the
+! drive for that one read only, and a millisecond is left between two; after
+! LOOK_MS it is no room. Nothing is written, and the player's own copies of
+! the FAT are not used: one it has not written yet only shows a cluster or two
+! free that are not.
+!
+! r1 = the drive: clusters begin @20 sectors less the reserved ones @6 and the
+! FATs, @8 of them; sectors in a cluster @4.
+	.equ	NEAR, 64
+	.equ	LOOK, 256
+	.equ	LOOK_MS, 3000
+ahead:
+	mov	#104,r0			! only the count for a stick with larger sectors:
+	mov.l	@(r0,r1),r0		! there is room for 512 bytes here
+	shlr8	r0
+	cmp/eq	#2,r0
+	bf	2f
+	mov.l	@(40,r1),r2
+	tst	r5,r5
+	bf	1f
+	mov.l	last_look,r0
+	cmp/eq	r2,r0
+	bf	1f
+2:	rts
+	mov	#1,r0
+1:	sts.l	pr,@-r15
+	mov.l	r9,@-r15
+	mov.l	r10,@-r15
+	mov.l	r11,@-r15
+	mov.l	r12,@-r15
+	mov.l	r13,@-r15
+	mov.l	r14,@-r15
+	mov.l	r2,@-r15		! @4 then: where it began
+	mov	r1,r14
+	mov	r2,r13			! the cluster looked at
+	mov.w	@(8,r14),r0
+	extu.w	r0,r3
+	mov.l	@(12,r14),r0
+	mul.l	r0,r3
+	mov.w	@(6,r14),r0
+	extu.w	r0,r3
+	sts	macl,r0
+	add	r0,r3
+	mov.l	@(20,r14),r11
+	sub	r3,r11
+	mov.w	@(4,r14),r0
+	extu.w	r0,r0
+	tst	r0,r0
+	bt	no
+2:	cmp/eq	#1,r0
+	bt	3f
+	shlr	r0
+	bra	2b
+	shlr	r11
+3:	add	#2,r11			! the first one that is not there any more
+	mov	#NEAR,r10
+	mov.w	c_look,r9
+	mov.l	p_tick4,r1
+	mov.l	@r1,r1
+	mov.l	r1,@-r15		! @r15: when
+	mov	#2,r0
+	cmp/hs	r0,r13
+	bf	4f
+	cmp/hs	r11,r13
+	bf	sector
+4:	mov	#2,r13
+
+sector:	mov.l	@(DEAD,r8),r0
+	tst	r0,r0
+	bf	late
+	mov.l	p_tick4,r1
+	mov.l	@r1,r1
+	mov.l	@r15,r0
+	sub	r0,r1
+	mov.w	c_look_ms,r0
+	cmp/hs	r0,r1
+	bt	late
+	mov.l	@(RING,r8),r12
+	mov.l	c_buffer,r0
+	add	r0,r12
+	mov	r14,r4
+	mov	r13,r5
+	shlr2	r5
+	shlr2	r5
+	shlr2	r5
+	shlr	r5
+	mov.w	@(6,r14),r0
+	extu.w	r0,r0
+	add	r0,r5
+	mov	r12,r6
+	mov	#1,r7
+	mov.l	p_read,r3
+	firmware r3
+	tst	r0,r0
+	bf	late
+	mov	r13,r0
+	and	#127,r0
+	shll2	r0
+	add	r0,r12
+5:	mov.l	@r12+,r0
+	shll2	r0			! the top 4 bits are not the cluster's
+	shll2	r0
+	tst	r0,r0
+	bf	6f
+	dt	r10
+	bt	near
+6:	add	#1,r13
+	cmp/hs	r11,r13
+	bf	7f
+	bra	8f
+	mov	#2,r13			! on from the front, as the player does
+7:	mov	r13,r0
+	tst	#127,r0
+	bf	5b
+8:	dt	r9
+	bt	late
+	mov	#1,r4
+	mov.l	p_dly_tsk4,r3
+	firmware r3
+	bra	sector
+	nop
+
+near:	add	#4,r15
+	mov.l	@r15,r1
+	mova	last_look,r0
+	mov.l	r1,@r0
+	bra	9f
+	mov	#1,r0
+late:	add	#4,r15
+no:	mov	#0,r0
+9:	add	#4,r15
+	mov.l	@r15+,r14
+	mov.l	@r15+,r13
+	mov.l	@r15+,r12
+	mov.l	@r15+,r11
+	mov.l	@r15+,r10
+	mov.l	@r15+,r9
+	lds.l	@r15+,pr
+	rts
+	nop
+
+c_look:		.word	LOOK
+c_look_ms:	.word	LOOK_MS
+	.p2align 2
+last_look:		.long	0		! the cluster the last good look began at
+c_buffer:	.long	(RECORDS + RECORDS2) * 32 + STACK
+p_tick4:	.long	0x0B0C5258
+p_dly_tsk4:	.long	0x08518FD4
+p_read:		.long	0x083614DA
+
+! Writes what the ring at r5 (its address, head and tail) holds up to record
+! r6; r7 = the ring's records less 1. r0 = 0 if that failed.
+pour:
+	sts.l	pr,@-r15
+	mov.l	r13,@-r15
+	mov.l	r14,@-r15
+	mov.l	r11,@-r15
+	mov	r5,r13
+	mov	r6,r11
+	mov	r7,r14
+1:	mov.l	@(DEAD,r8),r0
+	tst	r0,r0
+	bf	8f
+	mov.l	@(8,r13),r2
+	mov	r11,r3
+	sub	r2,r3			! records waiting
+	cmp/pl	r3
+	bf	7f
+	mov	r14,r1
 	and	r1,r2
 	add	#1,r1
 	sub	r2,r1			! up to the ring's end
@@ -857,7 +1386,7 @@ write:	mov	#0,r1
 	shld	r1,r3
 	shld	r1,r2
 	mov	r3,r9			! bytes
-	mov.l	@(RING,r8),r4
+	mov.l	@r13,r4
 	add	r2,r4
 	mov	#1,r5
 	mov	r9,r6
@@ -870,42 +1399,19 @@ write:	mov	#0,r1
 	mov.l	r1,@r15
 	add	#4,r15
 	cmp/eq	r0,r9
-	bf	failed
-	mov.l	@(TAIL,r8),r1
+	bf	8f
+	mov.l	@(8,r13),r1
 	add	r10,r1
 	bra	1b
-	mov.l	r1,@(TAIL,r8)
-
-3:	mov.l	@(FILE,r8),r4
-	mov.l	p_fflush,r3
-	firmware r3
-	tst	r0,r0
-	bf	failed
-	mov	r11,r0
-	cmp/eq	#2,r0
-	bf	idle_
-	bsr	close
-	nop
-	bra	done
-	nop
-
-failed:	mov.l	@(FILE,r8),r0
-	tst	r0,r0
-	bt	done
-	mov.l	@(DEAD,r8),r0
-	tst	r0,r0
-	bf	done
-	mov.l	@(DRIVE,r8),r1
-	mov.l	@(4,r1),r0
-	extu.w	r0,r0
-	cmp/eq	#3,r0
-	bf	done
-	bsr	close
-	nop
-done:	mov	#0,r0
-	mov.l	r0,@(FILE,r8)
-	mov.l	r0,@(PHASE,r8)
-idle_:	bra	idle
+	mov.l	r1,@(8,r13)
+7:	bra	9f
+	mov	#1,r0
+8:	mov	#0,r0
+9:	mov.l	@r15+,r11
+	mov.l	@r15+,r14
+	mov.l	@r15+,r13
+	lds.l	@r15+,pr
+	rts
 	nop
 
 ! While a file is being written the DISC EJECT lamp blinks: the firmware has a
@@ -976,9 +1482,8 @@ close:
 	rts
 	nop
 
-c_500:	.word	500
-c_mask:	.word	RECORDS - 1
 	.p2align 2
+p_tick3:	.long	0x0B0C5258
 p_dly_tsk:	.long	0x08518FD4
 p_fwrite:	.long	0x08502862
 p_fflush:	.long	0x085023CE
@@ -1077,6 +1582,14 @@ path:	.short	'B',':','/','C','D','J','-','S','E','T','/'
 	.short	'0','0','0','0','.','S','E','T',0
 
 	.p2align 2
-words:
-	.space	MORE + 76
+	.include "main_setlink.inc"
+
 	.p2align 2
+words:
+	.space	STATUS
+	.global status
+status:
+	.ascii	"RECS"
+	.long	0
+	.byte	0,0,0,3
+	.space	244

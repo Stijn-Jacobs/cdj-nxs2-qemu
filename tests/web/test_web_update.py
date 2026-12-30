@@ -36,12 +36,20 @@ def players():
         return json.load(fh)["players"]
 
 
+def first_mod(model):
+    """A mod of the player that can be written: a withheld row may have no patch at all."""
+    return next(row["id"] for row in players()[model]["mods"] if row["patches"] and not row["withheld"])
+
+
 def cases(model):
     """[(mods, version)] for a player: no mod at all, every row alone, every
-    row that can be written at once, and the player's combinations."""
-    rows = players()[model]["mods"]
+    row that can be written at once, and the player's combinations. A withheld
+    row goes into no update."""
+    rows = [row for row in players()[model]["mods"] if not row["withheld"]]
     writable = [row["id"] for row in rows if not row["open"]]
-    found = [[]] + [[row["id"]] for row in rows] + [writable] + COMBINATIONS.get(model, [])
+    listed = {row["id"] for row in rows if row["patches"]}
+    found = [[]] + [[row["needs"], row["id"]] if row["needs"] else [row["id"]] for row in rows
+                    if not row["needs"] or row["needs"] in listed] + [writable] + COMBINATIONS.get(model, [])
     unique = [mods for k, mods in enumerate(found) if mods not in found[:k]]
     # the updater of a player whose update is its flash image skips a file of
     # the version it runs, so its cases are also written under the next one
@@ -161,7 +169,7 @@ def test_patched_update_is_not_patched_twice(tmp_path, official):
     """The update with every mod in it, given again with the same mods, comes
     back as it went in, from both tools."""
     model, src = official
-    everything = [row["id"] for row in players()[model]["mods"] if not row["open"]]
+    everything = [row["id"] for row in players()[model]["mods"] if not row["open"] and not row["withheld"]]
     (job, first), = compare(tmp_path, model, src, [(everything, None)])
     modded = tmp_path / "modded.upd"
     modded.write_bytes(first)
@@ -182,10 +190,11 @@ def test_another_version_is_left_alone(tmp_path, official):
         pytest.skip("the %s does not name its version that way" % player["title"])
     other = tmp_path / "other.upd"
     other.write_bytes(data.replace(was, b"Ver0.99"))
-    main_only = [row["id"] for row in player["mods"] if list(row["patches"]) == ["main"]]
+    offered = [row for row in player["mods"] if not row["withheld"]]
+    main_only = [row["id"] for row in offered if list(row["patches"]) == ["main"]]
     assert compare(tmp_path, model, str(other), [(main_only, None)]) == []
     # a mod of the display, whose section has its own version, still goes in
-    everything = [row["id"] for row in player["mods"]]
+    everything = [row["id"] for row in offered]
     if everything != main_only:
         compare(tmp_path, model, str(other), [(everything, None)])
 
@@ -198,9 +207,9 @@ def test_files_that_are_no_update_are_refused(tmp_path):
     jobs = []
     for name, data in files.items():
         (tmp_path / name).write_bytes(data)
-        for model, player in players().items():
+        for model in players():
             jobs.append({"model": model, "input": str(tmp_path / name), "output": str(tmp_path / "out"),
-                         "mods": [player["mods"][0]["id"]], "version": None})
+                         "mods": [first_mod(model)], "version": None})
     for job, result in zip(jobs, node_patch(tmp_path, jobs)):
         assert "error" in result, job
     assert not (tmp_path / "out").exists()
@@ -217,7 +226,7 @@ def test_cut_short_update_is_refused(tmp_path, official):
     for name, keep in cuts:
         (tmp_path / name).write_bytes(data[:keep])
         jobs.append({"model": model, "input": str(tmp_path / name), "output": str(tmp_path / "out"),
-                     "mods": [players()[model]["mods"][0]["id"]], "version": None})
+                     "mods": [first_mod(model)], "version": None})
     for job, result in zip(jobs, node_patch(tmp_path, jobs)):
         assert "error" in result or not result["written"], job
     assert not (tmp_path / "out").exists()

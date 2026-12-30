@@ -25,7 +25,7 @@ are decoded from the parser only.
 """
 
 from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameByte, FrameEncoder, FrameField, FrameJog, FrameKey,
-                         frame_bits, pad_rgb, resolver)
+                         dim_levels, frame_bits, pad_rgb, resolver)
 
 KEYS = TWO_DECK_KEYS
 
@@ -162,6 +162,7 @@ MIXER_LAMPS = {
 }
 MIXER_LAMP_ROLES = tuple(MIXER_LAMPS)
 LAMPS.update(MIXER_LAMPS)
+DIM_LAMPS = dim_levels(LAMPS, "play")
 
 # The level meters, on the same page: a 16-bit word each, a bit for each of its
 # 11 segments, these from the bottom up, the peak's among them. The MCU makes

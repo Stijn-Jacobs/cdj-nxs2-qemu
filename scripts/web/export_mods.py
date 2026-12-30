@@ -10,7 +10,7 @@ patch page (web/patch_update.js).
 
 The sites build it anew each time, so it is not kept in the repository; what
 it holds comes from the folders under mods/ and players/ and the profiles in
-models/, and nothing of it is written here by hand.
+players/, and nothing of it is written here by hand.
 
 The rows come from mods/<mod>/mod.conf, the patches and their routines from the
 same registries patch_main.py and patch_gui.py apply, the facts about a
@@ -257,8 +257,8 @@ def rows(player, held_back):
     lay, names = layout.Layout(), routines.by_row()
     found = []
     for row in mod_rows.load(lay, player):
-        patches = row_patches(player, names[row.key])
         conf = model.parse(read(lay, 'mods', row.key, 'mod.conf'))
+        patches = {} if conf.get('MOD_WITHHELD') else row_patches(player, names[row.key])
         if (patches or conf.get('MOD_WITHHELD') and mod_rows.supports(row, player)) and row.key not in held_back:
             flat = [n for ns in patches.values() for n in ns]
             found.append({'id': row.key, **texts(lay, row, conf, player), 'description': row.description,
@@ -266,6 +266,7 @@ def rows(player, held_back):
                           'patches': patches, 'picture': picture(lay, row.key, player),
                           'memory': mod_rows.in_memory(row, player),
                           'open': [n for n in flat if n in check_image.OPEN_GUI_SITES],
+                          'needs': row.needs or None,
                           'withheld': conf.get('MOD_WITHHELD'), 'listed': conf.get('MOD_PAGE') != 'no'})
     return sorted(found, key=lambda row: row['id'])
 
@@ -350,7 +351,7 @@ LINUX_CONTAINER = 'aescbc_sector_iso'
 
 def check_json(order):
     """What the validator holds an image to (check_image.py, bootcrit.py)."""
-    return {'knownGuiSites': list(check_image.KNOWN_GUI_SITES), 'openGuiSites': list(check_image.OPEN_GUI_SITES),
+    return {'knownGuiSites': list(check_image.KNOWN_GUI_SITES), 'openGuiSites': check_image.OPEN_GUI_SITES,
             'knownGuiTables': list(check_image.KNOWN_GUI_TABLES), 'maxSiteBytes': check_image.MAX_SITE_BYTES,
             'taskRoots': list(bootcrit.task_roots(order)), 'updateTasks': list(bootcrit.UPDATE_TASKS)}
 
@@ -408,7 +409,7 @@ def linux_json(player, held_back):
                        'otherFiles': [], **updater_json(m), 'page': m.fw_page or None},
             'face': os.path.exists(os.path.join(EMU, 'web', 'patch', 'faces', player + '.webp')),
             'mods': linux_rows(player, held_back), 'main': None, 'gui': None, 'dsp': None, 'live': None,
-            'check': {'openGuiSites': []},
+            'check': {'openGuiSites': {}},
             'linux': {'archive': archive, 'program': program, 'room': m.update_room, 'sha256': m.update_sha256,
                       'start': linux_start(m), 'recovery': m.update_recovery, 'notChecked': [*validate.RESIDUAL, m.update_recovery],
                       'patches': {name: {'what': patch.what, 'versions': list(patch.fw_versions),

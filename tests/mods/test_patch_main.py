@@ -2,7 +2,7 @@
 """patch_main.py and the sigpatch.py additions it needed: executed-in-place
 placement (no scatter-load table), a byteorder-aware engine (MAIN is a
 little-endian SH-4, the GUI's SH7269 is big-endian), the literal-pool safety
-check, and the MAIN section codec (main_decode.py/main_encode.py).
+check, and the MAIN section codec (firmware/formats/sections.py).
 
 Most mods here are test-only and built by the test itself, the same way this
 file always has; patch_main.MODS's own real entry (wave3data) is exercised
@@ -16,8 +16,6 @@ import sys
 
 import pytest
 
-import main_decode
-import main_encode
 import make_flash
 import patch_main
 import patch_update
@@ -25,6 +23,7 @@ import sigfind
 import sigpatch
 from firmware.formats import packed, srec
 from firmware.formats.crc import crc16_xmodem
+from firmware.formats.sections import MAIN_IMG_OFF, decode_main, encode_main, srecords
 from players.cdj2000nxs2 import firmware as nxs2
 from sigpatch import Mod
 from helpers import path, run_script
@@ -168,7 +167,7 @@ def test_patch_main_unknown_mod_prints_usage(tmp_path):
     assert 'usage' in r.stdout + r.stderr
 
 
-# -- main_decode.py / main_encode.py: the S-record codec, on a made-up section ---
+# -- firmware/formats/sections.py: the S-record codec, on a made-up section ---
 
 def build_main_section(image, version='9.99', prefix=b''):
     """A synthetic MAIN section: an arbitrary prefix (standing in for the
@@ -184,42 +183,42 @@ def build_main_section(image, version='9.99', prefix=b''):
         chunk = main[off:off + 32]
         if len(chunk) < 32:
             chunk += b'\xff' * (32 - len(chunk))
-        lines.append(srec.line(main_decode.MAIN_IMG_OFF + off, chunk))
+        lines.append(srec.line(MAIN_IMG_OFF + off, chunk))
     lines.append(b'S705A00000005A')
     body = b'\r\n'.join(lines) + b'\r\n'
     section = label + body
     return section + struct.pack('<H', crc16_xmodem(section))
 
 
-def test_main_encode_round_trips_through_main_decode():
+def test_encode_main_round_trips_through_decode_main():
     image = b'synthetic MAIN image payload ' * 500
     section = build_main_section(image, version='9.99')
-    label, declared, avail, out = main_decode.decode(section)
+    label, declared, avail, out = decode_main(section)
     assert patch_update.upd.version(label) == '9.99'
     assert out == image
 
 
-def test_main_encode_carries_the_bootloader_prefix_forward_unchanged():
+def test_encode_main_carries_the_bootloader_prefix_forward_unchanged():
     image = b'X' * 4000
     prefix = b'\xAB' * 96          # stands in for the untouched IPL bytes
     section = build_main_section(image, prefix=prefix)
-    prefix_lines = [line for addr, _, line in main_decode.srecords(section[32:])
-                    if addr < main_decode.MAIN_IMG_OFF]
+    prefix_lines = [line for addr, _, line in srecords(section[32:])
+                    if addr < MAIN_IMG_OFF]
 
     patched = image[:10] + b'PATCHED' + image[17:]
-    new_section = main_encode.encode(section, patched)
+    new_section = encode_main(section, patched)
 
-    _, _, _, redecoded = main_decode.decode(new_section)
+    _, _, _, redecoded = decode_main(new_section)
     assert redecoded == patched
-    new_prefix_lines = [line for addr, _, line in main_decode.srecords(new_section[32:])
-                        if addr < main_decode.MAIN_IMG_OFF]
+    new_prefix_lines = [line for addr, _, line in srecords(new_section[32:])
+                        if addr < MAIN_IMG_OFF]
     assert new_prefix_lines == prefix_lines
 
 
-def test_main_encode_recomputes_a_self_consistent_checksum():
+def test_encode_main_recomputes_a_self_consistent_checksum():
     image = b'Y' * 9000
     section = build_main_section(image)
-    reencoded = main_encode.encode(section, image)
+    reencoded = encode_main(section, image)
     trailer = struct.unpack('>H', reencoded[-2:])[0]
     # main's trailer is little-endian (MAIN is little-endian, unlike the GUI's)
     assert struct.unpack('<H', reencoded[-2:])[0] == crc16_xmodem(reencoded[:-2])
@@ -258,11 +257,11 @@ needs_real_main = pytest.mark.skipif(not (os.path.exists(REAL_SECTION3) and os.p
 @needs_real_main
 def test_real_section3_decodes_to_the_known_main_image():
     section = open(REAL_SECTION3, 'rb').read()
-    label, declared, avail, image = main_decode.decode(section)
+    label, declared, avail, image = decode_main(section)
     assert patch_update.upd.version(label) == '1.87'
     real_main = open(REAL_MAIN, 'rb').read()
     # lzss_decode.py's own driver runs 102 bytes past the declared stream
-    # (see its module docstring); main_decode.decode() stops at the boundary
+    # (see its module docstring); decode_main() stops at the boundary
     # the bootloader itself checks, so it is 102 bytes shorter.
     assert image == real_main[:len(image)]
 
@@ -270,9 +269,9 @@ def test_real_section3_decodes_to_the_known_main_image():
 @needs_real_main
 def test_real_section3_repacks_byte_identical_with_no_mods(tmp_path):
     section = open(REAL_SECTION3, 'rb').read()
-    _, _, _, image = main_decode.decode(section)
-    reencoded = main_encode.encode(section, image)
-    _, _, _, redecoded = main_decode.decode(reencoded)
+    _, _, _, image = decode_main(section)
+    reencoded = encode_main(section, image)
+    _, _, _, redecoded = decode_main(reencoded)
     assert redecoded == image
 
 
@@ -298,8 +297,8 @@ def test_real_main_dummy_mod_lands_in_the_confirmed_code_cave(tmp_path, monkeypa
     assert patched[off:off + 16] != image[off:off + 16]
 
     section = open(REAL_SECTION3, 'rb').read()
-    new_section = main_encode.encode(section, patched)
-    _, _, _, redecoded = main_decode.decode(new_section)
+    new_section = encode_main(section, patched)
+    _, _, _, redecoded = decode_main(new_section)
     assert redecoded == patched
 
     settings = tmp_path / 'settings.bin'
@@ -310,10 +309,10 @@ def test_real_main_dummy_mod_lands_in_the_confirmed_code_cave(tmp_path, monkeypa
     r = run_script('scripts/firmware/make_flash.py', flash_path, settings, sec_path)
     assert r.returncode == 0, r.stderr
     flat = flash_path.read_bytes()
-    length = struct.unpack_from('<I', flat, main_decode.MAIN_IMG_OFF)[0]
-    stream_end = main_decode.MAIN_IMG_OFF + 4 + length
+    length = struct.unpack_from('<I', flat, MAIN_IMG_OFF)[0]
+    stream_end = MAIN_IMG_OFF + 4 + length
     stored = struct.unpack_from('<H', flat, stream_end)[0]
-    assert stored == sum(flat[main_decode.MAIN_IMG_OFF:stream_end]) & 0xFFFF
+    assert stored == sum(flat[MAIN_IMG_OFF:stream_end]) & 0xFFFF
 
 
 @needs_real_main
@@ -344,10 +343,10 @@ def test_patch_flash_erases_its_window_and_leaves_everything_else_alone(tmp_path
     new_flat = patch_main.patch_flash(orig_flat, ['dummy'])
 
     assert len(new_flat) == len(orig_flat)
-    assert new_flat[:main_decode.MAIN_IMG_OFF] == orig_flat[:main_decode.MAIN_IMG_OFF]
+    assert new_flat[:MAIN_IMG_OFF] == orig_flat[:MAIN_IMG_OFF]
     assert new_flat[0x7F6000:0x7F8000] == orig_flat[0x7F6000:0x7F8000]
-    length = struct.unpack_from('<I', new_flat, main_decode.MAIN_IMG_OFF)[0]
-    stream_end = main_decode.MAIN_IMG_OFF + 4 + length
+    length = struct.unpack_from('<I', new_flat, MAIN_IMG_OFF)[0]
+    stream_end = MAIN_IMG_OFF + 4 + length
     stored = struct.unpack_from('<H', new_flat, stream_end)[0]
-    assert stored == sum(new_flat[main_decode.MAIN_IMG_OFF:stream_end]) & 0xFFFF
+    assert stored == sum(new_flat[MAIN_IMG_OFF:stream_end]) & 0xFFFF
     assert all(b == 0xFF for b in new_flat[stream_end + 2:make_flash.MAIN_END])

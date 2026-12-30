@@ -30,7 +30,8 @@ import struct
 import sys
 import time
 
-DEFAULT_PORT = 27020
+from usb_midi_port import DEFAULT_PORT, DeckPort, serve
+
 DEFAULT_NAME = "CDJ-2000NXS2"
 
 # enum uhid_event_type in linux/uhid.h; 0, 7 and 8 are the legacy CREATE,
@@ -63,19 +64,18 @@ def input2(report):
     return struct.pack("<H", len(report)) + report.ljust(UHID_DATA_SIZE, b"\0")
 
 
-class Deck:
+class Deck(DeckPort):
     """Who the deck is, which endpoints carry HID, and what it said."""
 
     def __init__(self, on_report, on_ready=None):
+        super().__init__()
         self.on_report = on_report
         self.on_ready = on_ready
-        self.addr = None
         self.vid = 0x2B73
         self.pid = 0x0005
         self.hid_in = 0x83
         self.hid_out = 0x02
         self.hid_desc = b""
-        self.last_status = None
 
     def datagram(self, data, addr):
         self.addr = addr
@@ -85,22 +85,16 @@ class Deck:
             vt = int.from_bytes(data[1:9], "little")
             self.on_report(data[9:], vt)
 
-    def status(self, text):
-        if text.startswith("hid_desc="):
-            self.hid_desc = bytes.fromhex(text[9:])
-            if self.hid_desc and self.on_ready:
-                self.on_ready(self)
-            return
-        # the machine repeats the rest every second
-        if text == self.last_status:
-            return
-        self.last_status = text
-        print("deck: " + text, flush=True)
-        fields = dict(f.split("=", 1) for f in text.split() if "=" in f)
-        self.vid = int(fields.get("vid", "%x" % self.vid), 16)
-        self.pid = int(fields.get("pid", "%x" % self.pid), 16)
-        self.hid_in = int(fields.get("hid_in", "83"), 16) or self.hid_in
-        self.hid_out = int(fields.get("hid_out", "02"), 16) or self.hid_out
+    def on_descriptor(self, data):
+        self.hid_desc = data
+        if data and self.on_ready:
+            self.on_ready(self)
+
+    def on_status(self):
+        self.vid = int(self.fields.get("vid", "%x" % self.vid), 16)
+        self.pid = int(self.fields.get("pid", "%x" % self.pid), 16)
+        self.hid_in = int(self.fields.get("hid_in", "83"), 16) or self.hid_in
+        self.hid_out = int(self.fields.get("hid_out", "02"), 16) or self.hid_out
 
     def send(self, sock, report):
         if self.addr and self.hid_out:
@@ -157,18 +151,6 @@ def describe(report):
     if len(report) > 6 and report[1] == 0xF0 and report[6] in HANDSHAKE:
         return "  (%s)" % HANDSHAKE[report[6]]
     return ""
-
-
-def serve(sock, deck, poll=None, stop=lambda: False):
-    """Feed the deck's datagrams to `deck`; call `poll` every 2 ms or so."""
-    sock.settimeout(0.002)
-    while not stop():
-        try:
-            deck.datagram(*sock.recvfrom(65535))
-        except socket.timeout:
-            pass
-        if poll:
-            poll()
 
 
 def main(argv):

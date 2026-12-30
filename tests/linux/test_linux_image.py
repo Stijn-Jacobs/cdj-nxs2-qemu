@@ -396,7 +396,7 @@ def test_a_mods_library_goes_in_as_in_an_update_while_its_knob_is_on(standin_so,
     got = guest({"CDJ_SET_RECORDER"})
     with open(shipped, "rb") as f:
         assert got[library] == (stat.S_IFREG | 0o755, f.read())
-    with open(os.path.join(image.family_dir(m.linux_family), "program.start"), "rb") as f:
+    with open(image.PROGRAM_START, "rb") as f:
         assert got[guard] == (stat.S_IFREG | 0o755, f.read())
     # The library that came with the update is the one that runs.
     assert not {library, guard} & set(guest({"CDJ_SET_RECORDER"}, library, guard))

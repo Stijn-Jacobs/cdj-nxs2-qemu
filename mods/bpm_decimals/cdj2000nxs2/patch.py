@@ -2,17 +2,12 @@
 """bpm_decimals on the CDJ-2000NXS2: a hook in MAIN 1.87 that sends the BPM to
 hundredths along in the deck state, and two display routines (1.81) that take
 it out as the state arrives and draw the readout with two decimals."""
-from players.cdj2000nxs2.firmware import PAD_MODES
+from players.cdj2000nxs2.firmware import BRIGHTNESS, PAD_MODES
 from sigfind import Anchor
 from sigpatch import Mod
 
 # The BPM x 1000000, where the BPM function stores it.
 BPM_MILLIONTHS = (0x0B568C7C, Anchor(sig=[0xD17F, 0xD27F, 0x0E07, 0x051A, 0x2152, 0x352C], index=0, literal=True))
-
-# The screen's brightness in percent, as its getter reads it (its setter and
-# the next function follow).
-BRIGHTNESS = (0x10DC1540, Anchor(sig=[0xD63D, 0x000B, 0x6062, 0xD23B, 0x000B, 0x2242, 0xD036, 0x000B, 0x0009],
-                                 index=0, literal=True))
 
 # "Draw an image widget" past the head the call takes the place of, and that
 # head: found by the body, which stays as it is.
@@ -52,6 +47,7 @@ MODS = {
         start=1,
         end=8,
         hook=True,
+        after=('rectake',),     # which takes what is not a BPM out of the word
         imports=(WIDGET_HEAD,),
     ),
 }

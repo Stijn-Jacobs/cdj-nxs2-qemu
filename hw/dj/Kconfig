@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # The boards of hw/dj/ and the chips on them. A board selects its chips, and
 # each chip folder's meson.build asks only for its own symbol, so a new board
-# needs no change in a chip folder. patches/ has hw/sh4/Kconfig read this file.
+# needs no change in a chip folder. hw/patches/ has hw/sh4/Kconfig read this file.
 
 # -- chips --------------------------------------------------------------------
 

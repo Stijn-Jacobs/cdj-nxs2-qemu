@@ -68,7 +68,7 @@ import time
 from linux import image
 from midi import profiles
 
-from . import controller, deck_panel, headphones, host, mcu_chips, mixer_dsp, model, mods, snapshot, stick_copy, vm_snapshot
+from . import chain, controller, cores, deck_panel, headphones, host, mcu_chips, mixer_dsp, model, mods, snapshot, stick_copy, units, vm_snapshot
 from .boot_deck import CODE_CACHE, _monsock, window_display
 from .chain import RunFile, nonempty, say
 from .deck import link_group
@@ -189,6 +189,12 @@ def mapping(lay, m, controller):
     None: a Linux player's panel has its own fields, so a mapping made for the
     CDJ-2000NXS2 does not drive it."""
     return profiles.mapping_for(controller, m.id, os.path.join(lay.emu, "midi", "mappings"))
+
+
+def plays_alone(m, controller):
+    """Whether the controller plays this player's one deck by the names of its
+    own mapping's actions (midi/booth.py), without a mapping made for it."""
+    return m.kind == "player" and bool(profiles.booth_mapping(controller))
 
 
 def build_tree(env):
@@ -655,6 +661,8 @@ def _start_mcus(lay, m, mcus, env):
         with open(path, "wb") as log:
             own = mixer_dsp.runner_env(lay, m, env) if name == "mixer-dsp" else mcu_chips.own_env(m.mcus, name, env)
             started.append((name, subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT, env=own), path))
+        if name == "mixer-dsp":
+            cores.place(started[-1][1], env)
     if mcus:
         say("MCU firmware started: %s" % ", ".join(name for name, _argv in mcus))
     return started
@@ -717,8 +725,8 @@ def plan_snapshot(lay, m, argv, env):
     if env.get("MEDIA_IMG_SRC2"):
         raise SystemExit("SNAPSHOT: a saved start holds one stick; start without MEDIA_IMG_SRC2")
     if not m.idle_s or (point == "loaded" and not m.load_steps):
-        raise SystemExit("SNAPSHOT: models/%s.conf sets no MODEL_IDLE_S%s to reach a point"
-                         % (m.id, " and MODEL_LOAD_STEPS" if point == "loaded" else ""))
+        raise SystemExit("SNAPSHOT: %s sets no MODEL_IDLE_S%s to reach a point"
+                         % (units.name(m.id), " and MODEL_LOAD_STEPS" if point == "loaded" else ""))
     emmc = os.path.join(model.extract_dir(lay, m), "emmc.img")
     where = vm_snapshot.point_dir(lay.tmp, argv, emmc, stick(lay, env), point)
     if vm_snapshot.saved(where, emmc):
@@ -732,7 +740,7 @@ def plan_snapshot(lay, m, argv, env):
     # Paused at power-on until the driver has moved both disks onto the
     # point's overlays, so the stick image needs no throwaway one of its own.
     monsock = _monsock(lay)
-    mon = "%s/cdj-vm-%s-snap.sock" % (lay.tmp, m.id)
+    mon = "%s/cdj-vm-%s-%d-snap.sock" % (lay.tmp, m.id, os.getpid())     # a second start has its own
     i = _drive_at(argv, "stick")
     argv[i] = argv[i].replace(",snapshot=on", "")
     argv += ["-S", "-qmp", monsock.spec(mon)] + snapshot.SAVE_ARGS
@@ -766,7 +774,7 @@ def prepare(lay, m, env):
     emmc = os.path.join(folder, "emmc.img")
     if not os.path.isfile(emmc):
         if not m.emmc_size:
-            raise SystemExit("models/%s.conf sets no MODEL_EMMC_SIZE, the size of the unit's eMMC" % m.id)
+            raise SystemExit("%s sets no MODEL_EMMC_SIZE, the size of the unit's eMMC" % m.id)
         host.create_sparse(emmc, m.emmc_size)
 
 
@@ -777,7 +785,7 @@ def _helpers(lay, env, bridge, app):
         # It connects once QEMU listens, and again whenever the link drops.
         helper = controller.Bridge(bridge, lay.logs)
         say("controller bridge on the panel port (log: logs/bridge.log)")
-    return helper, subprocess.Popen(app, env=env) if app else None
+    return helper, chain.open_app(app, env) if app else None
 
 
 def start(m, env, dry, bridge=None, app=(), net=False):
@@ -839,10 +847,13 @@ def start(m, env, dry, bridge=None, app=(), net=False):
     raise_priority(lay, env, m.id)
     console = console_log(lay, m, argv)
     wavs = wav_files(argv)
+    if any(name == "mixer-dsp" for name, _argv in mcus):
+        cores.reserve(env)
     qemu = subprocess.Popen(argv, env=env)
     running = RunFile(pid_file(lay, m), str(qemu.pid))
     running_mcus = _start_mcus(lay, m, mcus, env)
     helper = window = None
+    failed = False
     if reach:
         reach.start()
         if reach.uses_panel and (bridge or app):
@@ -858,7 +869,8 @@ def start(m, env, dry, bridge=None, app=(), net=False):
             time.sleep(0.5)
             running_mcus = _supervise_mcus(qemu, running_mcus)
         # start.sh stop ends it with SIGTERM, on Windows its exit code then.
-        if qemu.returncode and abs(qemu.returncode) != signal.SIGTERM:
+        failed = bool(qemu.returncode) and abs(qemu.returncode) != signal.SIGTERM
+        if failed:
             say("QEMU stopped by itself (exit code %d): its own message is above." % qemu.returncode)
     except KeyboardInterrupt:
         pass
@@ -882,4 +894,4 @@ def start(m, env, dry, bridge=None, app=(), net=False):
         if kept:
             kept.close()
     say("stopped.")
-    return 0
+    return int(failed)

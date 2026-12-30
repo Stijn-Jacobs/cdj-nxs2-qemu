@@ -13,7 +13,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import chain, deck, mcu_chips, mixer_dsp, mixer_panel, model, start  # noqa: E402
+from launcher import chain, deck, dsp_module, mcu_chips, mixer_dsp, mixer_panel, model, start  # noqa: E402
 
 BASE = 41000
 
@@ -151,7 +151,10 @@ def test_the_controls_start_as_a_mixer_left_neutral():
     ("dsp - c6747 hpi=x hpiid=rev", "hpiid= wants a number"),
     ("dsp a.bin c6747 ais=x spiwords=many", "spiwords= wants a number"),
     ("dsp a.bin c6747 ais=x fs=96k", "fs= wants a number"),
-    ("dsp a.bin c6747 ais=x speed=2", "bad mark 'speed=2'")])
+    ("dsp a.bin c6747 ais=x speed=2", "bad mark 'speed=2'"),
+    ("dsp a.bin c6747 ais=x pcmin=1.0 pcmout=1.5.0,1.5.1", "pcmin= wants pairs"),
+    ("dsp a.bin c6747 ais=x pcmin=1.0.0 pcmout=1.5.0,1.5.1", "pcmin= wants pairs"),
+    ("dsp a.bin c6747 ais=x pcmout=1.5.0,1.5.1", "go together")])
 def test_a_dsp_row_that_cannot_run_is_refused(row, says):
     with pytest.raises(mcu_chips.ChipError, match=says):
         mcu_chips.parse_dsp_rows(row)
@@ -192,13 +195,13 @@ def test_the_app_is_started_on_the_mixers_own_line(tree, monkeypatch):
     assert started["app"][-2:] == ["--relay", "127.0.0.1:7220"] and "--panel-port" not in started["app"]
 
 
-def test_the_mixer_is_listed_but_mixes_no_booth():
+def test_the_mixer_is_listed_and_mixes_a_booth():
     m = model.load("djm900nxs2")
-    assert m.supports("app") and m.app_face == "djm900nxs2" and m.listed and not m.mixes_a_booth
+    assert m.supports("app") and m.app_face == "djm900nxs2" and m.listed and m.mixes_a_booth
 
 
 @pytest.mark.parametrize("app, drawn", ((None, True), (True, True), (False, False)))
-def test_a_mixer_without_a_screen_starts_with_its_window_and_says_it_is_silent(tmp_path, monkeypatch, capsys, app, drawn):
+def test_a_mixer_without_a_screen_starts_with_its_window_and_says_that_it_needs_players(tmp_path, monkeypatch, capsys, app, drawn):
     got = []
     monkeypatch.setattr(start, "_start_deck", lambda lay, m, c, dry, app: got.append((m.id, app)) or 0)
     lay = start.Layout()
@@ -211,4 +214,136 @@ def test_a_mixer_without_a_screen_starts_with_its_window_and_says_it_is_silent(t
     flags = [] if app is None else ["--app" if app else "--no-app"]
     assert start.main(["--model", "djm900nxs2", "--dry-run"] + flags) == 0
     assert got == [("djm900nxs2", drawn)]
-    assert "makes no sound here yet" in capsys.readouterr().out
+    assert "alone has nothing to play" in capsys.readouterr().out
+
+
+LANES = ["-pcmin", "0.11.0,0.11.1,0.7.0,0.7.1,0.8.0,0.8.1,0.9.0,0.9.1", "-pcmout", "1.5.0,1.5.1", "-rxleft"]
+
+
+def converter(runner):
+    """The rate converter as it is built, beside the runner."""
+    path = os.path.join(os.path.dirname(str(runner)), "pcm_rate" + mixer_dsp.host.exe_suffix())
+    open(path, "wb").close()
+    return path
+
+
+def test_only_a_booth_gives_the_dsp_that_mixes_its_sound_link(tree):
+    """The players' 44.1 kHz goes through the converter, at the port the hub
+    knows, to the DSP, which runs at 96 kHz."""
+    _lay, env, _folder, runner = tree
+    program = converter(runner)
+    silent = plan(tree)
+    assert not [a for _name, argv in silent[2] for a in argv if a.startswith("-pcm")]
+    env["CDJ_BOOTH_DSP"] = "41870"
+    _m, argv, runners = plan(tree)
+    assert argv == silent[1] and runners[1:-1] == silent[2][1:]     # the board, the second DSP and the panel as before
+    name, link = runners[-1]
+    port = link[-1]
+    assert (name, link) == ("rate", [program, "-in", "44100", "-out", "96000", "-lanes", "8",
+                                     "-listen", "41870", "-connect", port])
+    assert port != "41870" and not [a for a in argv if "port=%s," % port in a]
+    assert runners[0] == ("dsp", silent[2][0][1] + ["-pcmlink", port, "-pcmwait", "1000"] + LANES)
+
+
+def test_the_board_plays_the_master_only_where_the_hub_brings_it(tree, monkeypatch):
+    lay, env, _folder, runner = tree
+    converter(runner)
+    m = model.load("djm900nxs2")
+    monkeypatch.setattr(deck.headphones, "devices", lambda qemu, env: [("Booth card", 2, "Booth card")])
+    env.update(CDJ_BOOTH_DSP="41870", CDJ_BOOTH_MASTER="Booth card")
+    assert not [a for a in plan(tree)[1] if "id=speakers," in a]
+    assert "-audio" not in deck.command(lay, m, env, 1)[0]
+    env["CDJ_BOOTH_SPEAKERS"] = "41860"
+    assert [a for a in plan(tree)[1] if a.startswith("socket,id=speakers,") and "port=41860,server=on" in a]
+    argv, got = deck.command(lay, m, env, 1)
+    assert argv[argv.index("-audio") + 1].endswith(",out.name=Booth card") and got["CDJ_DSP_AUDIO"].startswith("1:")
+    assert "-audiodev" not in argv
+    phones = dict(env, CDJ_BOOTH_PHONES="41861", CDJ_BOOTH_HEADPHONES="Booth card")
+    argv, _env = deck.command(lay, m, phones, 1)
+    assert argv[argv.index("-audio") + 1].endswith(",out.name=Booth card")
+    dev = argv[argv.index("-audiodev") + 1]
+    assert ",id=headphones" in dev and dev.endswith(",out.name=Booth card") and not [a for a in argv if "virtio" in a]
+    args, runners = mixer_dsp.board_dsps(m, _folder, lay.logs, phones)
+    assert [a for a in args if a.startswith("socket,id=phones,") and "port=41861,server=on" in a]
+    dsp = runners[0][1]
+    assert dsp[dsp.index("-pcmout") + 1] == "1.5.0,1.5.1,1.2.0,1.2.1"
+    argv, _env = deck.command(lay, m, dict(env, AUDIODEV="wav,path=x"), 1)
+    assert argv[argv.index("-audio") + 1] == "wav,path=x"
+    assert "-audio" not in deck.command(lay, m, dict(env, NOSOUND="1"), 1)[0]
+
+
+def test_without_the_converter_the_dsp_gets_no_sound_at_the_wrong_rate(tree, monkeypatch):
+    _lay, env, _folder, _runner = tree
+    said = []
+    monkeypatch.setattr(mixer_dsp, "say", said.append)
+    env["CDJ_BOOTH_DSP"] = "41870"
+    runners = plan(tree)[2]
+    assert "rate" not in dict(runners) and "-pcmlink" not in runners[0][1]
+    assert len(said) == 1 and "pcm_rate" in said[0]
+
+
+def test_a_dsp_at_the_players_rate_takes_the_hub_itself(tree):
+    _lay, env, folder, _runner = tree
+    m = model.load("djm900nxs2")
+    m.dsps = [row._replace(fs="44100") if row.pcmin else row for row in m.dsps]
+    runners = mixer_dsp.board_dsps(m, str(folder), _lay.logs, dict(env, CDJ_BOOTH_DSP="41870"))[1]
+    assert "rate" not in dict(runners) and runners[0][1][-9:-5] == ["-pcmlink", "41870", "-pcmwait", "1000"]
+
+
+@pytest.fixture
+def modules(tree):
+    lay, _env, _folder, _runner = tree
+    m = model.load("djm900nxs2")
+    paths = {}
+    for row in m.dsps:
+        folder = os.path.join(lay.jit_cache, "curated-djm900nxs2-" + row.name)
+        os.makedirs(folder)
+        paths[row.name] = os.path.join(folder, "m.so")
+        open(paths[row.name], "wb").close()
+        dsp_module.write(folder, dsp_module.board_current(lay, m, row))
+    return paths
+
+
+def test_each_dsp_of_a_booth_runs_its_own_module(tree, modules, monkeypatch):
+    lay, env, _folder, runner = tree
+    converter(runner)
+    m = model.load("djm900nxs2")
+    module = lambda name, env: mixer_dsp.board_env(lay, m, name, env).get("C66X_JIT")
+    native = {name: mixer_dsp.host.native(path) for name, path in modules.items()}
+    assert module("dsp", env) is None                               # no booth: as before
+    booth = dict(env, CDJ_BOOTH_DSP="41870")
+    assert {name: module(name, booth) for name in ("dsp", "sdsp", "panel")} == dict(native, panel=None)
+    assert module("dsp", dict(booth, C66X_JIT="/mine.so")) == "/mine.so"
+    said = []
+    monkeypatch.setattr(deck, "say", said.append)
+    monkeypatch.setattr(chain, "say", said.append)
+    monkeypatch.setattr(deck, "Layout", lambda: lay)
+    assert deck.start(m, booth, dry=True) == 0
+    ran = [line for line in said if line.startswith("would run:")]
+    assert "C66X_JIT=" + native["dsp"] in ran[0] and "-pcmlink " in ran[0] and [line for line in ran if "-listen 41870" in line]
+    assert "C66X_JIT=" + native["sdsp"] in ran[1] and "-pcmlink" not in ran[1] and "C66X_JIT" not in ran[2] + ran[3]
+
+
+def test_a_module_of_another_program_or_without_a_stamp_is_not_loaded(tree, modules, monkeypatch):
+    lay, env, folder, _runner = tree
+    m = model.load("djm900nxs2")
+    said = []
+    monkeypatch.setattr(mixer_dsp, "say", said.append)
+    booth = dict(env, CDJ_BOOTH_DSP="41870")
+    (folder / "sec4_DJMTOPNdsp.bin").write_bytes(b"another")
+    os.remove(os.path.join(os.path.dirname(modules["sdsp"]), dsp_module.STAMP))
+    for name in ("dsp", "sdsp"):
+        assert "C66X_JIT" not in mixer_dsp.board_env(lay, m, name, booth)
+    assert len(said) == 1 and "the DSP that mixes" in said[0]      # the second one computes nothing to speak of
+
+
+def test_a_module_is_stamped_for_the_dsp_that_is_named(tree, modules, monkeypatch, capsys):
+    lay, _env, _folder, _runner = tree
+    m = model.load("djm900nxs2")
+    monkeypatch.setattr(dsp_module, "Layout", lambda: lay)
+    monkeypatch.setattr(dsp_module.model, "load", lambda *a: m)
+    folder = os.path.dirname(modules["sdsp"])
+    os.remove(os.path.join(folder, dsp_module.STAMP))
+    assert dsp_module.main(["--dsp", "sdsp", folder]) == 0
+    assert dsp_module.board_module(lay, m, m.dsps[1]) == modules["sdsp"]
+    assert dsp_module.main(["--dsp", "third", folder]) == 2 and "dsp, sdsp" in capsys.readouterr().err

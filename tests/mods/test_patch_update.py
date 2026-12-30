@@ -16,12 +16,9 @@ import sys
 
 import pytest
 
-import gui_decode
-import gui_encode
 import lzss_decode
-import main_decode
-import main_encode
 import patch_gui
+import patch_linux
 import patch_main
 import modelfw
 import patch_update
@@ -31,6 +28,7 @@ import sigpatch
 from firmware.formats import lzss, srec
 from firmware.formats.crc import crc16_xmodem
 from firmware.formats.upd import manifest
+from firmware.formats.sections import MAIN_IMG_OFF, decode_gui, encode_gui, encode_main
 from helpers import path, run_script
 
 
@@ -65,7 +63,7 @@ def test_lzss_encode_matches_reach_into_the_initial_space_fill():
     assert lzss_decode.unpack(enc, 0) == data
 
 
-# -- gui_encode.py: the section re-encoder ---------------------------------------
+# -- encode_gui: the section re-encoder ---------------------------------------
 
 def test_crc16_xmodem_matches_the_standard_check_value():
     # The well-known CRC-16/XMODEM check value for the ASCII string
@@ -74,11 +72,11 @@ def test_crc16_xmodem_matches_the_standard_check_value():
     assert crc16_xmodem(b"123456789") == 0x31C3
 
 
-def test_gui_encode_round_trips_through_gui_decode():
+def test_encode_gui_round_trips_through_decode_gui():
     header = b"CDJ-2000NXS2GUI Ver9.99        0"
     payload = b"synthetic GUI image payload " * 200
-    section = gui_encode.encode(header, payload)
-    hdr, declared, avail, out = gui_decode.decode(section)
+    section = encode_gui(header, payload)
+    hdr, declared, avail, out = decode_gui(section)
     assert patch_update.upd.version(hdr) == "9.99"
     assert out == payload
     # the trailer is a real checksum, not a placeholder: flipping a stream
@@ -88,24 +86,24 @@ def test_gui_encode_round_trips_through_gui_decode():
     assert crc16_xmodem(tampered[:-2]) != struct.unpack(">H", tampered[-2:])[0]
 
 
-def test_gui_encode_output_bounds_gui_decode_input():
-    # gui_decode.decode() must read exactly the declared stream, not the
+def test_encode_gui_output_bounds_decode_gui_input():
+    # decode_gui() must read exactly the declared stream, not the
     # whole section -- otherwise the trailer bytes get fed to the LZSS
     # decoder as if they were more compressed data.
     header = b"CDJ-2000NXS2GUI Ver1.81        0"
-    section = gui_encode.encode(header, b"x" * 5000)
+    section = encode_gui(header, b"x" * 5000)
     declared = struct.unpack_from(">I", section, 0x20)[0]
     assert len(section) == 0x24 + declared + 2
 
 
-def test_main_encode_keeps_the_s0_header_record():
+def test_encode_main_keeps_the_s0_header_record():
     label = b"CDJ-2000NXS2MAINVer1.87        0"
     srecs = [b"S00E0000726F6D6F626A20206D6F74D8",
              srec.line(0, b"ipl-bytes"),
-             srec.line(main_decode.MAIN_IMG_OFF, b"old image"),
+             srec.line(MAIN_IMG_OFF, b"old image"),
              b"S70500000000FA"]
     section = label + b"\r\n".join(srecs) + b"\r\n" + b"\x00\x00"
-    out = main_encode.encode(section, b"new image" * 10)
+    out = encode_main(section, b"new image" * 10)
     lines = out[32:-2].split(b"\r\n")
     assert lines[:2] == srecs[:2]
     assert lines[-2] == srecs[3]
@@ -277,7 +275,7 @@ def test_patch_gui_list_still_prints_name_then_description():
 
 def gui_section(version="1.81", payload=b"gui image bytes " * 50):
     header = ("CDJ-2000NXS2GUI Ver%s" % version).encode().ljust(32, b" ")
-    return gui_encode.encode(header, payload)
+    return encode_gui(header, payload)
 
 
 def build_upd(*sections):
@@ -289,13 +287,33 @@ def test_registry_only_lists_firmware_patchable_mods():
     reg = patch_update.registry("cdj2000nxs2")
     known = (set(patch_gui.MODS) | set(patch_gui.TABLES) | set(patch_main.MODS) | set(patch_main.TABLES)
              | set(patch_main.dsp_mods_for("cdj2000nxs2")))
-    assert set(reg) == known
+    withheld = {n for key, names in routines.by_row().items() if patch_linux.withheld(key) for n in names}
+    assert withheld and set(reg) == known - withheld
     # the emulator-only knobs must never appear here
     assert "high_fps" not in reg and "live_clock" not in reg
     assert "three_band" not in reg          # that row's key, not the mod names
     rows = list(routines.by_row())
-    assert rows[:2] == ["high_fps", "live_clock"] and rows[2:] == sorted(rows[2:])
+    assert rows[-1] == "set_recorder_screen"    # behind the one it needs, for setup to ask in that order
+    assert rows[:2] == ["high_fps", "live_clock"] and rows[2:-1] == sorted(rows[2:-1])
     assert {"ableton_link", "osc", "phrase", "tcnet", "three_band", "track_filter", "usb_midi"} <= set(rows)
+
+
+@pytest.mark.parametrize("model", [m for m in modelfw.cdj_model.list_models() if not modelfw.no_update(m)])
+def test_no_withheld_mod_goes_into_an_update_of_any_player(model, tmp_path, monkeypatch, capsys):
+    """By its name, by a patch of it, or in the list: as the mods are now, and
+    with every one of them withheld."""
+    for why in (patch_linux.withheld, lambda mod: "Not yet."):
+        monkeypatch.setattr(patch_linux, "withheld", why)
+        rows = routines.by_row()
+        kept_back = {key: why(key) for key in rows if why(key)}
+        given = {n for key in rows if key not in kept_back for n in rows[key]}
+        run_patch_update(monkeypatch, "--model", model, "--list")
+        listed = [line.split()[0] for line in capsys.readouterr().out.splitlines()]
+        assert "set_recorder_screen" in kept_back and not set(listed) & set(kept_back)
+        for key, reason in kept_back.items():
+            with pytest.raises(SystemExit, match=re.escape(reason)):
+                run_patch_update(monkeypatch, "--model", model, tmp_path / "in.UPD", tmp_path / "out.UPD", key)
+        assert not set(patch_update.registry(model)) & {n for key in kept_back for n in rows[key]} - given
 
 
 def test_list_cli_shows_target_and_versions():
@@ -383,15 +401,15 @@ def run_patch_update(monkeypatch, *args):
 
 def fake_section(label, image):
     header = label.encode().ljust(32, b" ")
-    return gui_encode.encode(header, image)
+    return encode_gui(header, image)
 
 
 def test_patch_update_combines_two_mods_on_one_target(tmp_path, monkeypatch):
     profile, image, mods = build_two_mod_image()
     bp = write_blobs(tmp_path, mods)
     fake = FakeTarget(profile, mods, bp)
-    monkeypatch.setitem(patch_update.TARGETS, "gui", (lambda section, fw: gui_decode.decode(section),
-                                                       lambda section, image, fw: gui_encode.encode(section[:32], image), fake))
+    monkeypatch.setitem(patch_update.TARGETS, "gui", (lambda section, fw: decode_gui(section),
+                                                       lambda section, image, fw: encode_gui(section[:32], image), fake))
 
     src = tmp_path / "in.UPD"
     src.write_bytes(build_upd(fake_section("FAKE-GUI Ver9.99", image)))
@@ -403,7 +421,7 @@ def test_patch_update_combines_two_mods_on_one_target(tmp_path, monkeypatch):
 
     sizes, hdrlen = manifest(out_ab.read_bytes())
     new_section = out_ab.read_bytes()[hdrlen:hdrlen + sizes[0]]
-    _, _, _, patched_image = gui_decode.decode(new_section)
+    _, _, _, patched_image = decode_gui(new_section)
     assert patched_image == sigpatch.patch(profile, bp, image, mods, ["mod_a", "mod_b"])
 
 
@@ -419,15 +437,15 @@ def test_patch_update_patches_two_targets_in_one_run(tmp_path, monkeypatch, synt
 
     fake_gui = FakeTarget(gui_profile, gui_mods, gui_bp)
     fake_main = FakeTarget(main_profile, main_mods, main_bp)
-    monkeypatch.setitem(patch_update.TARGETS, "gui", (lambda section, fw: gui_decode.decode(section),
-                         lambda section, image, fw: gui_encode.encode(section[:32], image), fake_gui))
+    monkeypatch.setitem(patch_update.TARGETS, "gui", (lambda section, fw: decode_gui(section),
+                         lambda section, image, fw: encode_gui(section[:32], image), fake_gui))
     # main() calls a 'main' target's encode with the whole original section
-    # (the real main_encode.encode() needs it, to carry its bootloader/
+    # (the real encode_main() needs it, to carry its bootloader/
     # emergency-updater S-records forward unchanged); this fake only needs
-    # gui_decode/gui_encode's flat-blob shape, so it slices the header itself.
+    # decode_gui/encode_gui's flat-blob shape, so it slices the header itself.
     monkeypatch.setitem(patch_update.TARGETS, "main",
-                        (lambda section, fw: gui_decode.decode(section),
-                         lambda section, image, fw: gui_encode.encode(section[:32], image), fake_main))
+                        (lambda section, fw: decode_gui(section),
+                         lambda section, image, fw: encode_gui(section[:32], image), fake_main))
     monkeypatch.setattr(patch_update.modelfw, "load",
                         lambda model, key=None: modelfw.Firmware({"gui": 1, "main": 2}, 0x50000))
 
@@ -439,8 +457,8 @@ def test_patch_update_patches_two_targets_in_one_run(tmp_path, monkeypatch, synt
 
     sizes, hdrlen = manifest(out.read_bytes())
     blob = out.read_bytes()
-    _, _, _, patched_gui = gui_decode.decode(blob[hdrlen:hdrlen + sizes[0]])
-    _, _, _, patched_main = gui_decode.decode(blob[hdrlen + sizes[0]:hdrlen + sizes[0] + sizes[1]])
+    _, _, _, patched_gui = decode_gui(blob[hdrlen:hdrlen + sizes[0]])
+    _, _, _, patched_main = decode_gui(blob[hdrlen + sizes[0]:hdrlen + sizes[0] + sizes[1]])
 
     assert patched_gui == sigpatch.patch(gui_profile, gui_bp, gui_image, gui_mods, ["mod_a"])
     assert patched_main == sigpatch.patch(main_profile, main_bp, main_image, main_mods, ["synth"])
@@ -451,8 +469,8 @@ def test_patch_update_patches_two_targets_in_one_run(tmp_path, monkeypatch, synt
 def test_no_update_is_written_with_a_mod_that_is_not_shown_safe(tmp_path, monkeypatch, opened):
     """The same run writes its file when the mod is not one of those."""
     profile, image, mods = build_two_mod_image()
-    monkeypatch.setitem(patch_update.TARGETS, "gui", (lambda section, fw: gui_decode.decode(section),
-                         lambda section, image, fw: gui_encode.encode(section[:32], image),
+    monkeypatch.setitem(patch_update.TARGETS, "gui", (lambda section, fw: decode_gui(section),
+                         lambda section, image, fw: encode_gui(section[:32], image),
                          FakeTarget(profile, mods, write_blobs(tmp_path, mods))))
     monkeypatch.setattr(patch_update.modelfw, "load", lambda model, key=None: modelfw.Firmware({"gui": 1}, 0x50000))
     report = patch_update.check_update.Report()
@@ -467,6 +485,27 @@ def test_no_update_is_written_with_a_mod_that_is_not_shown_safe(tmp_path, monkey
     else:
         run_patch_update(monkeypatch, src, out, "mod_a")
     assert out.exists() == (not opened)
+
+
+@pytest.mark.parametrize("named, fine", [(["mod_b"], False), (["mod_a", "mod_b"], True), (["mod_a"], True)])
+def test_a_mod_that_needs_another_one_is_refused_without_it(tmp_path, monkeypatch, named, fine):
+    profile, image, mods = build_two_mod_image()
+    target = FakeTarget(profile, mods, write_blobs(tmp_path, mods))
+    monkeypatch.setitem(patch_update.TARGETS, "gui", (lambda section, fw: decode_gui(section),
+                         lambda section, image, fw: encode_gui(section[:32], image), target))
+    fw = modelfw.Firmware({"gui": 1}, 0x50000)
+    section = fake_section("FAKE-GUI Ver9.99", image)
+    row = patch_update.mod_rows.Mod("", "", "1", "0", "off", "", "")
+    monkeypatch.setattr(patch_update.mod_rows, "load",
+                        lambda lay, model: [row._replace(key="base"), row._replace(key="screen", needs="base")])
+    reg = {name: ("gui", target) for name in mods}
+    check = lambda: patch_update.check_needs([section], fw, "cdj2000nxs2", reg,
+                                             {"base": ["mod_a"], "screen": ["mod_b"]}, named)
+    if fine:
+        check()
+    else:
+        with pytest.raises(SystemExit, match="screen works only together with base"):
+            check()
 
 
 # -- gated on the real, user-supplied firmware -----------------------------------
@@ -500,10 +539,10 @@ def test_real_gui_section_lzss_round_trips_through_our_own_encoder():
     sizes, hdrlen = manifest(open(REAL_UPD, "rb").read())
     data = open(REAL_UPD, "rb").read()
     section = data[hdrlen:hdrlen + sizes[0]]
-    header, declared, avail, decoded = gui_decode.decode(section)
+    header, declared, avail, decoded = decode_gui(section)
 
-    reencoded = gui_encode.encode(section[:32], decoded)
-    header2, declared2, avail2, decoded2 = gui_decode.decode(reencoded)
+    reencoded = encode_gui(section[:32], decoded)
+    header2, declared2, avail2, decoded2 = decode_gui(reencoded)
     assert decoded2 == decoded                  # decodes identically ...
     trailer = struct.unpack(">H", reencoded[-2:])[0]
     assert crc16_xmodem(reencoded[:-2]) == trailer   # ... and the checksum validates
@@ -518,7 +557,7 @@ def test_real_patched_upd_unpacks_to_patch_guis_own_output(tmp_path):
     split_dir = tmp_path / "split"
     r = run_script("scripts/firmware/split_update.py", out, split_dir)
     assert r.returncode == 0, r.stderr
-    header, declared, avail, from_upd = gui_decode.decode((split_dir / "section1.bin").read_bytes())
+    header, declared, avail, from_upd = decode_gui((split_dir / "section1.bin").read_bytes())
 
     orig_gui = open(path("..", "extract", "gui_unpacked.bin"), "rb").read()
     from_patch_gui = patch_gui.patch(orig_gui, ["wave3"])

@@ -500,6 +500,11 @@ static void cdj_pnl_link_write(void *opaque, hwaddr off, uint64_t val,
             }
             if (s->hooks && s->hooks->stateout) {
                 cdj_pnl_stateout(s->tx, s->frame_len);
+                if (s->hooks->usb_lamp) {
+                    uint8_t lamps = s->hooks->usb_lamp();
+
+                    cdj_pnl_stateout_page(CDJ_PNL_LINK_USB_LAMP_PAGE, &lamps, 1);
+                }
             }
             if (s->hooks && s->hooks->on_frame) {
                 s->hooks->on_frame(s, s->extra, s->tx);

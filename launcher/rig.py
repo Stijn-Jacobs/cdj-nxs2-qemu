@@ -17,7 +17,7 @@ import os
 import re
 import subprocess
 
-from . import chain, dsp_module, host, mods, sites
+from . import boot_deck, chain, dsp_module, host, mods, sites
 from . import model as cdj_model
 from .chain import export_default, ifset, nonempty, warn_banner
 from .layout import Layout
@@ -294,6 +294,8 @@ def main(argv):
     lay = Layout()
     env = dict(os.environ)
     ndecks = nonempty(env, "NDECKS", "1")
+    # First, so that a second start under this name leaves the first one its logs.
+    boot_deck.claim_names(lay, env, ["%s%d" % (tag, i) for i in range(1, int(ndecks) + 1)])
     for i in range(1, int(ndecks) + 1):
         chain.remove(os.path.join(lay.tmp, "bridge-main-%s%d.log" % (tag, i)))
         chain.remove(os.path.join(lay.tmp, "bridge-gui-%s%d.log" % (tag, i)))

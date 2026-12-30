@@ -14,6 +14,8 @@ import socket
 import struct
 import threading
 
+from scripts.net import segment
+
 from . import host
 
 GROUP = "239.77.77.1"
@@ -47,12 +49,8 @@ class Wire:
     def __init__(self):
         self.packets = []       # (where, payload), where a UDP port number or "usb"
         self.closed = False
-        net = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        net.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.gport = host.pick_udp_port(random.randrange(46000, 47000))
-        net.bind(("", self.gport))
-        net.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
-                       struct.pack("4s4s", socket.inet_aton(GROUP), socket.inet_aton("0.0.0.0")))
+        net = segment.join_group(GROUP, self.gport)
         usb = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         usb.bind(("127.0.0.1", 0))
         self.usb_port = usb.getsockname()[1]

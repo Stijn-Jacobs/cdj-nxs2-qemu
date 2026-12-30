@@ -14,13 +14,13 @@ import pytest
 import bootcrit
 import check_image
 import check_update
-import main_decode
 import modelfw
 import patch_main
 import sigfind
 import sigpatch
 import validate
 from firmware.formats import crc, srec, upd
+from firmware.formats.sections import decode_main
 from players.cdj2000nxs2 import firmware as nxs2
 from helpers import path, run_script
 
@@ -253,7 +253,7 @@ def test_the_nxs2_free_range_is_proven_free_where_the_routines_sit(patched_nxs2)
 
 def validate_image(data, fw):
     u = upd.Upd(data, fw.bare)
-    return main_decode.decode(u.sections[fw.sections["main"] - 1], fw.main_off, verify=False)[3]
+    return decode_main(u.sections[fw.sections["main"] - 1], fw.main_off, verify=False)[3]
 
 
 @needs_nxs2
@@ -349,7 +349,8 @@ def test_a_display_site_outside_the_known_renderer_sites_is_refused():
     assert any(state == "FAIL" and "not one of the known display sites" in text for state, text in rep.lines), rep.text()
 
 
-@pytest.mark.parametrize("name, state", [("bpmtake", "PASS"), ("bpmdraw", "OPEN")])
+@pytest.mark.parametrize("name, state", [("bpmtake", "PASS"), ("rectake", "PASS"), ("bpmdraw", "OPEN"),
+                                         ("recshow", "OPEN"), ("recclose", "OPEN")])
 def test_a_display_site_the_first_screens_go_through_is_never_passed(name, state):
     mod = check_image.patch_gui.MODS[name]
     stock = bytearray(0x600)
@@ -361,7 +362,8 @@ def test_a_display_site_the_first_screens_go_through_is_never_passed(name, state
     out[lo:hi] = bytes([0, 9]) * (mod.end - mod.start)
     rep = check_update.Report()
     check_image.check_gui_image(bytes(stock), bytes(out), nxs2.GUI_PROFILE, {name: [(lo, hi - lo, "site")]}, rep)
-    assert [s for s, text in rep.lines if "every site rewritten" in text or "from power-on" in text] == [state], rep.text()
+    said = ("every site rewritten", "from power-on", "can run before the main program")
+    assert [s for s, text in rep.lines if any(w in text for w in said)] == [state], rep.text()
     assert not any("not one of the known display sites" in text for _, text in rep.lines), rep.text()
 
 

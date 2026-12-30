@@ -10,9 +10,9 @@
 #   usage: ./build.sh [phase ...]          (default: all of them, in order)
 #   phases: source   fetch QEMU v11.1.2 into qemu-src/ (skipped if it is there;
 #                    a tree of another version is moved to qemu-src-<version>)
-#           patches  apply patches/ to it (idempotent: applied ones are skipped)
+#           patches  apply hw/patches/ to it (idempotent: applied ones are skipped)
 #           main     the MAIN QEMU, qemu-system-sh4 with the CDJ-2000NXS2 board
-#                    (applies patches/ first, so a pull's new patches are in)
+#                    (applies hw/patches/ first, so a pull's new patches are in)
 #           display  the display-board QEMU, qemu-system-sh4eb with the SH7269
 #                    (likewise)
 #           dsp      the DSP core library, libc66x.so, for the run-time JIT
@@ -26,8 +26,9 @@
 #                    changed since it was built. Not part of all
 #           m68k     qemu-system-m68k with the boards whose profiles set
 #                    MODEL_MAIN_ARCH=m68k (the CDJ-400). Not part of all
-#           runner   c6747run, which runs a mixer's DSP program, beside
-#                    libc66x.so. Not part of all
+#           runner   c6747run, which runs a mixer's DSP program, and
+#                    pcm_rate, which brings the players' sound to a mixer's
+#                    rate, beside libc66x.so. Not part of all
 #   exit:   3 when a build tool is not installed (what to install is printed)
 #   env:    QEMU_BUILD / QEMU_EB_BUILD   build trees. Windows default
 #                                        /c/qemu-build-mingw[-eb]: they must be on
@@ -54,7 +55,7 @@ CDJ_EMU_DIR="$E"
 SRC="${QEMU_SRC:-$CDJ_ROOT/qemu-src}"
 QEMU_VERSION=11.1.2
 CDJ_NO_TOOLS=3                      # what the build scripts exit with then
-# Regenerating patches/ from the tree is a maintainer step, not a build step.
+# Regenerating hw/patches/ from the tree is a maintainer step, not a build step.
 export SKIP_PATCH_REGEN=1
 
 on_windows() {
@@ -86,8 +87,8 @@ phase_patches() {
     # The rebuild start.sh offers after a pull runs no source phase, so a
     # pull that moved QEMU's version is caught here.
     [ "$(cat "$SRC/VERSION" 2>/dev/null)" = "$QEMU_VERSION" ] || phase_source
-    echo "== applying patches/"
-    bash "$E/patches/apply.sh" "$SRC"
+    echo "== applying hw/patches/"
+    bash "$E/hw/patches/apply.sh" "$SRC"
     PATCHED=1
 }
 
@@ -144,7 +145,7 @@ phase_runner() {
         echo "the mixer DSP's runner needs make and gcc" >&2
         return "$CDJ_NO_TOOLS"
     fi
-    make -C "$E/hw/dj/c6x" -j"${JOBS:-4}" "O=$CDJ_TREE" "$CDJ_TREE/c6747run"
+    make -C "$E/hw/dj/c6x" -j"${JOBS:-4}" "O=$CDJ_TREE" "$CDJ_TREE/c6747run" "$CDJ_TREE/pcm_rate"
     cdj_stamp_write runner
 }
 

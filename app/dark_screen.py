@@ -6,6 +6,7 @@ player's display.py takes it from here until it can draw one."""
 
 class Display:
     connected = True
+    dark = True                     # nothing on it to show larger
     status = "the display is not drawn yet"
 
     def __init__(self, link):

@@ -17,7 +17,7 @@ its push 0x22C1A40, the analogue groups 0x22C10E8..0x22C13D0 and the loop at
 """
 
 from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameByte, FrameEncoder, FrameJog,
-                         FrameKey, FrameSlider, FrameStrip, frame_bits, pad_rgb, resolver)  # noqa: F401
+                         FrameKey, FrameSlider, FrameStrip, dim_levels, frame_bits, pad_rgb, resolver)  # noqa: F401
 
 KEYS = TWO_DECK_KEYS
 
@@ -263,6 +263,8 @@ MIXER_LAMPS = {role: (at, 0x02) for role, at in {
 }.items()}
 MIXER_LAMP_ROLES = tuple(MIXER_LAMPS)
 LAMPS.update(MIXER_LAMPS)
+# The face draws a DECK key dim whenever it is not lit, so those two are not here.
+DIM_LAMPS = dim_levels(LAMPS, "deck_select", "deck_select_3_4")
 
 # The level meters, on the same page: a 16-bit word each, a bit for each of its
 # 11 segments, these from the bottom up, the peak's among them (tables 0x2AE8

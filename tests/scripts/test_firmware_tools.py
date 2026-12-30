@@ -7,12 +7,11 @@ import struct
 
 import pytest
 
-import gui_address
-import gui_decode
 import gui_resources
 import lzss_decode
 import make_settings
 import player_flash
+from firmware.formats import sections, upd
 from helpers import run_script
 
 RING, MASK, RING_POS = 4096, 4095, 4078
@@ -121,33 +120,19 @@ def test_report_prints_entropy_and_strings(capsys):
 # -- the GUI section ----------------------------------------------------------------
 
 def test_gui_section_is_section_one_of_the_manifest():
-    upd = b"5\r\n3\r\n" + b"HELLO" + b"abc"
-    assert gui_decode.gui_section_from_upd(upd) == b"HELLO"
-    assert gui_decode.gui_section_from_upd(b"no manifest") is None
+    data = b"5\r\n3\r\n" + b"HELLO" + b"abc"
+    assert upd.section(data, 1) == b"HELLO"
+    assert upd.section(b"no manifest", 1) is None
 
 
 def test_gui_decode_reads_header_and_big_endian_length():
     payload = b"GUI image payload " * 20
     stream = lzss_encode(payload)
     section = b"CDJ-2000NXS2GUI Ver9.99".ljust(32, b" ") + struct.pack(">I", len(stream)) + stream
-    hdr, declared, avail, out = gui_decode.decode(section)
+    hdr, declared, avail, out = sections.decode_gui(section)
     assert hdr == "CDJ-2000NXS2GUI Ver9.99"
     assert declared == avail == len(stream)
     assert out == payload
-
-
-def test_gui_address_segments_round_trip():
-    for base, ln, off in gui_address.SEG:
-        for addr in (base, base + ln - 1):
-            o = gui_address.a2o(addr)
-            assert o == off + (addr - base)
-            assert addr in gui_address.o2a(o)
-    assert gui_address.a2o(0) is None
-    assert gui_address.o2a(0) == []
-
-
-def test_gui_address_twice_loaded_range_has_two_addresses():
-    assert len(gui_address.o2a(0x010000)) == 2
 
 
 def test_gui_glyph_render_2bpp_msb_first():
@@ -185,7 +170,7 @@ def test_split_update_flags_a_size_mismatch(tmp_path):
 
 def test_settings_sector_records_then_erased():
     blob = make_settings.build([(0x7101, 0x0001), (0x1234, 0xBEEF)])
-    assert len(blob) == make_settings.REGION_SIZE
+    assert len(blob) == make_settings.SETTINGS_SIZE
     assert blob[:8] == struct.pack("<HHHH", 0x7101, 1, 0x1234, 0xBEEF)
     assert blob[8:] == b"\xff" * (len(blob) - 8)
 

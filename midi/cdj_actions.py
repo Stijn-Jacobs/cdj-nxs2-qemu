@@ -33,6 +33,7 @@ single bit of the report, `level_0xOFF` any whole analogue byte and
 key for each unnamed bit of the bytes the decoder tests (KEY_BYTES).
 """
 
+import functools
 import importlib
 import json
 import os
@@ -192,12 +193,14 @@ class Platter:
         self.nominal_period = nominal_period
         self.mov_mask, self.fwd_mask = mov_mask, fwd_mask
         self.count = 0
+        self.rest = 0.0             # the part of a count the ticks have not filled yet
         self.ticks = []            # (time, delta) inside WINDOW_S
         self.moving = False
         self.last_rate = self.last_period = 0
 
     def tick(self, delta, now):
-        self.count = (self.count + delta * self.pulses_per_tick) & 0xFFFF
+        whole, self.rest = divmod(self.rest + delta * self.pulses_per_tick, 1)
+        self.count = (self.count + int(whole)) & 0xFFFF
         self.ticks.append((now, delta))
 
     def motion(self, now):
@@ -253,6 +256,51 @@ class LevelAction(Action):
     def datagram(self, value=0, dur_ms=0):
         scaled = int(round(max(0, min(127, value)) * self.full_scale / 127))
         return f"0x{self.off:02x}:{scaled}:0:lvl"
+
+    def at(self, share):
+        """The byte at `share` (0-1) of its travel."""
+        return self.datagram(share * 127)
+
+
+class WordLevel(Action):
+    """An older player's tempo slider: a 16-bit word, high byte first, which its
+    firmware reads against the centre in the word after it. `invert` is for a
+    player whose word runs the other way round."""
+
+    CENTRE = 0x8000
+
+    def __init__(self, name, off, status, invert=False):
+        super().__init__(name, status)
+        self.off = off
+        self.invert = invert
+
+    def datagram(self, value=64, dur_ms=0):
+        # MIDI's middle is 64 and not 63.5, and it is 0 %.
+        value = max(0, min(127, value))
+        return self.at(value / 128 if value <= 64 else 0.5 + (value - 64) / 126)
+
+    def at(self, share):
+        """The word at `share` (0-1) of its travel, with the centre."""
+        word = min(0xFFFF, round((1 - share if self.invert else share) * 0x10000))
+        return "\n".join(f"0x{self.off + n:02x}:{byte}:0:lvl" for n, byte in enumerate(
+            (word << 16 | self.CENTRE).to_bytes(4, "big")))
+
+
+class DeckJog(JogAction):
+    """The jog of a player whose face says where its report has it (`counter`,
+    the arguments of Platter at the app's own tick)."""
+
+    def __init__(self, name, status, counter):
+        super().__init__(name, status)
+        self.counter = counter
+        self.pulses_per_turn = counter.get("counts_per_rev") or (
+            counter.get("pulses_per_tick", 48) * counter.get("nominal_tps", 160.0) / Platter.NOMINAL_TURNS_S)
+
+    def platter(self, nominal_tps=160.0, pulses_per_tick=48):
+        """The controller's ticks on this player's counter: a turn is a turn."""
+        own = {k: v for k, v in self.counter.items() if k not in ("nominal_tps", "pulses_per_tick", "counts_per_rev")}
+        ticks = nominal_tps / Platter.NOMINAL_TURNS_S
+        return Platter(nominal_tps, self.pulses_per_turn / ticks, **own)
 
 
 class TouchTapAction(Action):
@@ -363,14 +411,17 @@ class FrameEncoder(Action):
 
 class FrameByte(Action):
     """A fader or knob whose reading the player takes from one byte (the top
-    eight bits of a 10-bit reading, say): MIDI's 7 bits over the byte's 8."""
+    eight bits of a 10-bit reading, say): MIDI's 7 bits over the byte's 8.
+    `invert` as FrameSlider has it."""
 
-    def __init__(self, name, field, status):
+    def __init__(self, name, field, status, invert=False):
         super().__init__(name, status)
         self.field = field
+        self.invert = invert
 
     def datagram(self, value=64, dur_ms=0):
-        return self.at(max(0, min(127, value)) / 127)
+        value = max(0, min(127, value))
+        return self.at((127 - value if self.invert else value) / 127)
 
     def at(self, share):
         """The byte at `share` (0-1) of its travel, at the byte's own resolution."""
@@ -562,12 +613,75 @@ def player_actions(model):
 
 
 def actions_of(model):
-    """What a model can be told, by name: a Linux player's own ACTIONS, else
-    the CDJ's (ACTIONS below) with the keys its actions.py has MOVED."""
+    """What a model can be told, by name: a Linux player's or mixer's own
+    ACTIONS, a one-deck player's from its face, else the CDJ-2000NXS2's."""
     module = _module(model)
     if hasattr(module, "ACTIONS"):
         return module.ACTIONS
-    return ACTIONS | getattr(module, "MOVED", {})
+    return face_actions(model) or ACTIONS
+
+
+# What the key of an action is called on the faces of the one-deck players. Each
+# face.json has where its player's panel report holds that key, which is not the
+# CDJ-2000NXS2's place on most of them. A DIRECTION lever is REV while its key is
+# held, as the push button of the later ones.
+FACE_KEYS = {
+    "play_pause": ("PLAY/PAUSE",), "cue": ("CUE",),
+    "loop_in": ("LOOP IN",), "loop_out": ("LOOP OUT",), "reloop_exit": ("RELOOP/EXIT", "RELOOP / EXIT"),
+    "four_beat_loop": ("4-BEAT LOOP", "AUTO BEAT LOOP 4"), "one_beat_loop": ("AUTO BEAT LOOP 1",),
+    "two_beat_loop": ("AUTO BEAT LOOP 2",), "eight_beat_loop": ("AUTO BEAT LOOP 8",),
+    "beat_select": ("BEAT SELECT",), "loop_divide_left": ("LOOP DIVIDE LEFT",),
+    "loop_divide_right": ("LOOP DIVIDE RIGHT",), "loop_mode": ("LOOP MODE",),
+    **{"beat_divide_" + n.replace("/", "_"): ("BEAT DIVIDE " + n,) for n in ("3/4", "1/3", "1/2", "1/4", "1/8")},
+    "rotary_push": ("ROTARY PUSH",), "browse": ("BROWSE",), "taglist": ("TAG LIST",), "playlist": ("PLAYLIST",),
+    "information": ("INFO",), "back": ("BACK",), "tagtrack": ("TAG TRACK",),
+    "menu_utility": ("MENU", "DISPLAY / UTILITY", "TEXT MODE / UTILITY"),
+    "track_filter": ("TRACK FILTER",), "shortcut": ("SHORTCUT", "SHORT CUT"),
+    "slip_mode": ("SLIP",), "direction_rev": ("DIRECTION REV", "DIRECTION"),
+    "track_rev": ("TRACK -",), "track_fwd": ("TRACK +",), "scan_rev": ("SEARCH -",), "scan_fwd": ("SEARCH +",),
+    "dev_rekordbox": ("REKORDBOX", "PC", "COMPUTER"), "dev_link": ("LINK",), "dev_usb": ("USB",),
+    "dev_sd": ("SD",), "dev_disc": ("DISC",), "usb_stop": ("USB STOP", "STOP"), "eject": ("DISC EJECT",),
+    "time_a_cue": ("TIME MODE", "TIME MODE / AUTO CUE", "TIME MODE/AUTO CUE"), "quantize": ("QUANTIZE",), "bpm_lock": ("BPM LOCK",),
+    "jog_mode": ("JOG MODE", "JOG MODE VINYL", "VINYL MODE", "VINYL"), "sync": ("SYNC",), "master": ("MASTER",),
+    "tempo_range": ("TEMPO RANGE",), "master_tempo": ("MASTER TEMPO",), "tempo_reset": ("TEMPO RESET",),
+    "hot_cue_a": ("HOT CUE A",), "hot_cue_b": ("HOT CUE B",), "hot_cue_c": ("HOT CUE C",),
+    "hot_cue_d": ("HOT CUE D",), "rec_mode": ("HOT CUE REC",), "unlock": ("UNLOCK/LOCK",),
+    "call_rev": ("CALL 1/2X", "CALL PREV"), "call_fwd": ("CALL 2X", "CALL NEXT", "CALL"),
+    "delete": ("DELETE",), "memory": ("MEMORY",),
+    "effect_jet": ("JET / BUBBLE",), "effect_roll": ("ROLL / TRANS",), "effect_wah": ("WAH",), "effect_hold": ("HOLD",),
+}
+
+
+@functools.lru_cache(maxsize=None)
+def face_actions(model):
+    """The actions of a one-deck player, from its face: the keys it has, its
+    rotary, its jog and its tempo slider, each where the player's own report
+    holds it. A key the face only draws is not among them; None for a model
+    without such a face."""
+    try:
+        face = player_face(model)
+    except (FileNotFoundError, TypeError):
+        return None
+    if "keys" not in face:
+        return None
+    names = {called: action for action, keys in FACE_KEYS.items() for called in keys}
+    out = {}
+    for key in face["keys"]:
+        if key["name"] in names and "off" in key:
+            name = names[key["name"]]
+            out[name] = KeyAction(name, int(key["off"], 16), key["mask"], CONFIRMED)
+    if "turn_off" in face.get("rotary", {}):
+        out["select_turn"] = RotaryAction("select_turn", int(face["rotary"]["turn_off"], 16), CONFIRMED)
+    counter = face.get("jog", {}).get("counter")
+    if counter:
+        jog = out["jog"] = DeckJog("jog", CONFIRMED, counter)
+        out["jog_touch"] = jog.platter().touch_key
+    slider = face.get("slider", {})
+    if "report" in slider:
+        out["tempo"] = WordLevel("tempo", int(slider["report"], 16), CONFIRMED, slider.get("invert", False))
+    elif slider:
+        out["tempo"] = ACTIONS["tempo"]
+    return out
 
 
 def lamps_of(model):
@@ -576,8 +690,7 @@ def lamps_of(model):
 
 
 # The CDJ's lamps, by role: pnl byte, mask. A lamp is lit while any masked bit is set. A role mapped in
-# the mapping but missing here stays dark -- SYNC, which needs a second deck
-# to lock to before its lamp can be seen.
+# the mapping but missing here stays dark.
 #
 # The jog ring (JOGILM_W / JOGILM_R on the schematic) is two 2-bit levels in
 # byte 2: bits 3:2 from slot 0x0B54C09C, bits 1:0 from 0x0B54C0A0 (getters
@@ -595,20 +708,40 @@ LAMPS = {
     "source_sd": (0x03, 0x02),      # dev_sd
     "source_link": (0x03, 0x20),    # dev_link
     "source_pc": (0x03, 0x80),      # dev_rekordbox
+    "source_usb": (0x03, 0x08),     # dev_usb; blinks once a track from the stick is loaded
     "source_disc": (0x04, 0x80),    # dev_disc
+    "sync": (0x04, 0x08),
+    "master": (0x04, 0x02),
+    "loop_in": (0x00, 0x10),        # this and the next blink in a loop
+    "loop_out": (0x00, 0x20),
+    "reloop": (0x00, 0x40),
+    "rev": (0x00, 0x04),
+    "vinyl": (0x01, 0x02),          # the jog mode, one of these two
+    "cdj": (0x01, 0x01),
+    "quantize": (0x02, 0x80),
+    "hot_cue_bank_1": (0x01, 0x80),
+    "hot_cue_bank_2": (0x01, 0x40),
     "tempo_reset": (0x02, 0x10),
     "eject": (0x02, 0x20),          # lit with a disc in, blinks while one loads
     "browse": (0x05, 0x80),
     "tag_list": (0x05, 0x20),
+    "info": (0x05, 0x08),
+    "menu": (0x05, 0x02),
     "usb_indicator": (0x16, 0xFCFCFC),  # any of the three above the grey
 }
-# source_usb has no LAMPS entry: pressing dev_usb never set a bit anywhere in
-# byte 3/4 (unlike dev_sd/dev_disc/dev_link, each its own bit there), and "USB
-# is lit whenever none of the other three are" was tried and retracted -- it
-# is an inference, not a measured signal, and this project wires only what
-# the firmware is measured to send. usb_indicator above is a different lamp
-# (the port indicator next to the slot, not the source-select key) and does
-# have a measured signal.
+# usb_indicator is the light of the port, not the source key's (source_usb).
+
+
+def dim_levels(lamps, *without):
+    """DIM_LAMPS for the `lamps` of two-bit levels whose upper bit is lit: the
+    lower one alone is dim. `without`: the roles that are one bit."""
+    return {role: (byte, mask >> 1) for role, (byte, mask) in lamps.items() if role not in without}
+
+
+# The CDJ's lamps with a dim level: MAIN sends these as two bits, 3 lit and 1 dim.
+DIM_LAMPS = dim_levels({role: LAMPS[role] for role in (
+    "source_sd", "source_usb", "source_link", "source_pc", "source_disc", "browse", "tag_list", "info", "menu",
+    "sync", "master")})
 
 
 # A Linux player's keyboard: the guest's stand-in reads the virtual machine's
@@ -900,7 +1033,7 @@ def resolve(name, spec=None, model=None):
     if m:
         return RotaryAction(name, int(m.group(1), 16), GUESS)
     raise KeyError(
-        f"unknown action {name!r}; known: {', '.join(sorted(ACTIONS))}, "
+        f"unknown action {name!r}; known: {', '.join(sorted(actions))}, "
         "or key_0xOFF_0xMASK / level_0xOFF / rot_0xOFF for a raw field")
 
 

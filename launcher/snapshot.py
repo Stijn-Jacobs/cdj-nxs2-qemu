@@ -15,7 +15,7 @@ import re
 import shutil
 import time
 
-from . import host, screen, stick_copy
+from . import host, screen, stick_copy, units
 
 # The points the drivers know how to reach: the settled deck screen, and the
 # first track loaded and playing.
@@ -31,7 +31,7 @@ SAVE_ARGS = ["-global", "migration.store-global-state=off"]
 # point's key. Every other CDJ_* and C66X_* knob can change what the guest
 # does and is in it.
 HOST_SIDE_KNOB = re.compile(
-    r"(SOCK|PORT|LOG|DUMP|DIR|FILE|PATH|DISPLAY|GROUP|MAC|VNC|APP|WEB|RELAY|TRACE|WATCH|REPORT|GOVERN|PRIO|VERBOSE|AUDIODEV|DSP_WAV)")
+    r"(SOCK|PORT|LOG|DUMP|DIR|FILE|PATH|DISPLAY|GROUP|MAC|VNC|APP|WEB|RELAY|TRACE|WATCH|REPORT|GOVERN|PRIO|DSP_CORE|VERBOSE|AUDIODEV|DSP_WAV)")
 
 # Knobs that instrument or poke the boot: a start with one of them set is
 # after what the boot does, so it is not restored by default.
@@ -63,9 +63,9 @@ def cannot_save(m, env):
         # pair loaded the track more slowly than a cold one did.
         return "the %s boots faster cold than it restores" % m.title
     if m.launch == "deck" and not (m.idle_s and m.load_steps):
-        return "models/%s.conf has no MODEL_IDLE_S and MODEL_LOAD_STEPS" % m.id
+        return "%s has no MODEL_IDLE_S and MODEL_LOAD_STEPS" % units.name(m.id)
     if m.launch == "vm" and not m.idle_s:
-        return "models/%s.conf has no MODEL_IDLE_S" % m.id
+        return "%s has no MODEL_IDLE_S" % units.name(m.id)
     if env.get("MEDIA_MODE", "img") != "img":
         return "a medium that is a folder cannot be saved"
     return ""

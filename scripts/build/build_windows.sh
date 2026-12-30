@@ -15,7 +15,7 @@
 #               The two trees take about 2 GB; QEMU_VM_BUILD, the Linux
 #               players' qemu-system-aarch64, about 1 GB more.
 #   SKIP_PATCH_REGEN
-#               on by default, so a Windows build does not rewrite patches/.
+#               on by default, so a Windows build does not rewrite hw/patches/.
 #   usage: scripts/build/build_windows.sh [main|eb|both|vm|m68k]     (default: both)
 set -euo pipefail
 

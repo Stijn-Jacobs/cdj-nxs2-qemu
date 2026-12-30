@@ -11,6 +11,7 @@ import pytest
 
 import club_check
 from helpers import path, run_script
+from launcher import units
 
 FIX = path("tests", "scripts", "fixtures", "club_check")
 
@@ -41,7 +42,7 @@ def test_canned_rig_is_valid_and_honest_about_what_it_can_check(name):
     rig = club_check.load_rig(name)
     assert rig["name"] and rig["players"]
     for declared, p in zip(raw["players"], rig["players"]):
-        assert os.path.isfile(path("models", p["model"] + ".conf"))
+        assert os.path.isfile(units.profile(p["model"]))
         assert p["count"] >= 1 and p["firmware"]
         # The profile's "checkable" must say what the checker decides.
         assert declared["checkable"] == p["probe"], (name, p["model"], p["pending_reason"])

@@ -6,15 +6,15 @@ writes main_unpacked.bin beside <packed>, decoding from the offset to <end>
 the ring parameters were confirmed live at the firmware's decompressor loop
 head.
 """
-import sys, os, collections, math, re
+import sys, os, re
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.formats.lzss import unpack  # noqa: E402,F401
+from firmware.stats import entropy  # noqa: E402
 
 
 def report(out, label):
-    f = collections.Counter(out)
-    ent = -sum((c/len(out))*math.log2(c/len(out)) for c in f.values())
+    ent = entropy(out)
     strs = re.findall(rb'[\x20-\x7e]{8,}', out)
     real = [s for s in strs if not all(c == 0x20 for c in s)]
     print(f"{label}: {len(out):,} bytes  entropy {ent:.3f}  strings>=8 {len(real):,}")

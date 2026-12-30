@@ -92,7 +92,7 @@ static const CdjBoardDesc cdj2000nxs2_board = {
  *         its ISR 0x083EB080 wakes PnlCom_RcvTASK. On with the panel.
  *   DEI2  panel transmit; its ISR 0x083EB012 only clears CHCR_2, so it
  *         is off unless CDJ_PANEL_DEI2=1.
- * Delivery relies on the sh_intc priority-group fix in patches/. */
+ * Delivery relies on the sh_intc priority-group fix in hw/patches/. */
 static void cdj2000nxs2_dmac(MemoryRegion *sysmem, const qemu_irq *lines)
 {
     CdjDmacDei dei[4] = { { 0 } };
@@ -248,7 +248,7 @@ static void cdj2000nxs2_init(MachineState *machine)
     /* TMU0 at 0xFFD80000, TMU1 at 0xFFD90000. QEMU's tmu012 has the SH7724
      * layout (TSTR at +0x04, TCOR/TCNT/TCR per channel from +0x08). TMU0 is
      * the firmware's free-running timebase and the RTOS tick. Delivering the
-     * tick depends on the sh_intc priority and SR.IMASK fixes in patches/.
+     * tick depends on the sh_intc priority and SR.IMASK fixes in hw/patches/.
      * CDJ_TMU_IRQ_SINK=1 routes the lines to a sink instead (no tick). */
     if (getenv("CDJ_TMU_IRQ_SINK")) {
         qemu_irq *sink = qemu_allocate_irqs(cdj_irq_sink, NULL, 6);

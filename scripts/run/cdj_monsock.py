@@ -6,17 +6,21 @@ CPython has no AF_UNIX on Windows, so there the monitor is a TCP socket on
 -monitor string (see spec()), and every client connects through connect().
 
 Callers keep naming the monitor by path ("/tmp/cdj-show1-gui-mon.sock").
-port_for() hashes the path's stem, as cdj_panelsock.port_for() does, so an
-MSYS2 shell rewriting /tmp/... into C:/msys64/tmp/... still lands both ends on
-the same port. TCP and UDP are separate port spaces, so sharing the hash range
-with cdj_panelsock is harmless.
+port_for() hashes the path's stem, as cdj_panelsock.port_for() does, and a name
+keeps that port where it is free. Two names can want the same one, above all
+those whose hash falls in a block Windows reserves, and another program can
+hold it: spec() then claims another, and connect() finds it by the name
+(cdj_ports.py). connect() also asks a monitor who it is, and refuses the one of
+another deck.
 """
 
 import socket
 import sys
 import time
 
-from cdj_panelsock import port_for
+import cdj_ports
+from cdj_ports import OtherDeck
+from cdj_panelsock import explicit_port, port_for
 
 HOST = "127.0.0.1"
 
@@ -52,12 +56,12 @@ def excluded_tcp_ranges():
 
 
 def tcp_port(name):
-    """port_for(name), stepped past any reserved block.
+    """The port the start that runs under this name claimed, else the one a
+    start would try first: port_for(name), stepped past any reserved block."""
+    return (None if explicit_port(name) else cdj_ports.lookup(name)) or first_port(name)
 
-    Deterministic for a given host: the launcher (spec) and every client
-    (connect) run this same function against the same reservation list, so they
-    still agree without passing the port around.
-    """
+
+def first_port(name):
     p = port_for(name)
     ranges = excluded_tcp_ranges()
     for _ in range(len(ranges) + 1):
@@ -88,21 +92,70 @@ def use_tcp():
     return is_windows() or not hasattr(socket, "AF_UNIX")
 
 
-def spec(name):
+def spec(name, keep=True):
     """The value for QEMU's -monitor argument, for this name on this host.
+    The port is the name's for as long as this process runs (cdj_ports.claim),
+    unless not `keep`: a shell script asks a process that ends at once.
 
     Shell scripts ask for this rather than building the string themselves, so
     the launcher and the Python client can never disagree about the transport.
     """
     if use_tcp():
-        return "tcp:%s:%d,server=on,wait=off" % (HOST, tcp_port(name))
+        port = tcp_port(name) if explicit_port(name) or not keep else \
+            cdj_ports.claim(name, first_port(name), ranges=excluded_tcp_ranges())
+        return "tcp:%s:%d,server=on,wait=off" % (HOST, port)
     return "unix:%s,server=on,wait=off" % name
 
 
+_known = set()      # (name, port) of the monitors that have said who they are
+
+
+def _ask_name(port, timeout):
+    """The -name of the QEMU whose monitor is on `port`, "" when it has none
+    or speaks QMP, None when it did not say in time."""
+    def until_prompt(s):
+        out = b""
+        while not out.rstrip().endswith(b"(qemu)"):
+            got = s.recv(4096)
+            out += got
+            if not got or b'"QMP"' in out:
+                break
+        return out
+
+    with socket.create_connection((HOST, port), timeout) as s:
+        s.settimeout(min(timeout, 2.0))
+        try:
+            if b'"QMP"' in until_prompt(s):
+                return ""
+            s.sendall(b"info name\n")
+            said = until_prompt(s).decode("utf-8", "replace")
+        except OSError:
+            return None
+    # Between the echo of the command, which is full of terminal codes, and the prompt.
+    lines = [line.strip() for line in said.replace("\r", "\n").split("\n")]
+    return next((line for line in reversed(lines) if line and "(qemu)" not in line and "info name" not in line), "")
+
+
+def _check(name, port, timeout):
+    """Raise OtherDeck when the port is another deck's. A QEMU without a name,
+    from before they had one, is taken for the one asked for."""
+    if explicit_port(name) or (name, port) in _known:
+        return
+    said = _ask_name(port, timeout)
+    if said is None:
+        return
+    if said.startswith("cdj-") and said != cdj_ports.stem(name):
+        raise OtherDeck("127.0.0.1:%d is the monitor of %s, not of %s" % (port, said, cdj_ports.stem(name)))
+    _known.add((name, port))
+
+
 def connect(name, timeout=5.0):
-    """A connected monitor socket, whatever the transport is here."""
+    """A connected monitor socket, whatever the transport is here. OtherDeck,
+    an OSError, when another deck's monitor is on that port."""
     if use_tcp():
-        s = socket.create_connection((HOST, tcp_port(name)), timeout)
+        port = explicit_port(name) or cdj_ports.find(name, first_port(name))
+        _check(name, port, timeout)
+        s = socket.create_connection((HOST, port), timeout)
     else:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.settimeout(timeout)
@@ -165,8 +218,7 @@ def command(name, line, settle=0.25, timeout=5.0):
 def wait_free(name, timeout=30.0, poll=0.5):
     """Block until nothing holds this monitor's address. True if it came free.
 
-    On Windows the monitor port is derived from the tag, so a leftover QEMU of
-    the same tag makes the next launch fail to bind.
+    A leftover QEMU of the same tag still has its files open.
     """
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -187,7 +239,7 @@ def _main(argv):
         python3 scripts/run/cdj_monsock.py cmd <name> <command...>
     """
     if len(argv) == 2 and argv[0] == "spec":
-        print(spec(argv[1]))
+        print(spec(argv[1], keep=False))
         return 0
     if len(argv) == 2 and argv[0] == "port":
         print(tcp_port(argv[1]) if use_tcp() else port_for(argv[1]))

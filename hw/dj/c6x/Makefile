@@ -27,7 +27,7 @@ HDRS    = $(wildcard *.h binutils/*.h)
 
 # libc66x.so is the core tools/dsp_jitgen.py describes packets with: it must be
 # rebuilt with the core, or the generator plans against an older one.
-all: $(O)/c6xdis $(O)/c6xrun $(O)/c6747run $(O)/c6xreplay $(O)/libc66x.so
+all: $(O)/c6xdis $(O)/c6xrun $(O)/c6747run $(O)/pcm_rate $(O)/c6xreplay $(O)/libc66x.so
 
 $(O):
 	mkdir -p $(O)
@@ -53,6 +53,13 @@ $(O)/c6xrun: c6xrun.c $(CORE_O) $(SOC_O) $(PEER_O) | $(O)
 # Its EDMA3 is the C6747 decks' model.
 $(O)/c6747run: c6747run.c soc_uhpi.c soc_aisboot.c soc_gpio.c ../c67x/dsp_edma3.c $(CORE_O) | $(O)
 	$(CC) $(CFLAGS) -I../c67x $^ -o $@ -lm -lz -lpthread $(GLIB_LIBS) $(SOCK_LIBS)
+
+# Players at one sample rate for a DSP at a higher one. The core's arithmetic changes
+# the rounding mode; this does not, and without that promise the compiler makes no
+# vectors of its sums.
+$(O)/pcm_rate.o: CFLAGS += -fno-rounding-math
+$(O)/pcm_rate: pcm_rate_link.c $(O)/pcm_rate.o | $(O)
+	$(CC) $(CFLAGS) $^ -o $@ -lm $(SOCK_LIBS)
 
 # Re-runs a c66x_record_open log with no SoC: the core's benchmark and oracle.
 $(O)/c6xreplay: c6xreplay.c $(CORE_O) | $(O)
@@ -98,6 +105,14 @@ $(O)/native_test: tests/native_test.c $(CORE_O) | $(O)
 native-test: $(O)/native_test
 	$(O)/native_test $(MAIN_UNPACKED)
 
+# A mixer program's wait loops, natively and interpreted: WAIT_RAM is the RAM a DSP profile kept of the
+# running program, its address and the loops, as in "ram_1.bin 0x11803400 1181d348:1181d360:11".
+$(O)/wait_test: tests/wait_test.c $(CORE_O) | $(O)
+	$(CC) $(CFLAGS) $^ -o $@ -lm $(GLIB_LIBS)
+
+wait-test: $(O)/wait_test
+	$(O)/wait_test $(WAIT_RAM)
+
 $(O)/fft_test: tests/fft_test.c $(CORE_O) | $(O)
 	$(CC) $(CFLAGS) $^ -o $@ -lm $(GLIB_LIBS)
 
@@ -111,6 +126,13 @@ fft-test: $(O)/fft_test $(O)/fft_test_scalar
 
 copy-burst-test:
 	CC="$(CC)" python3 tests/test_jit_copy_burst.py
+
+$(O)/pcm_rate_test: tests/pcm_rate_test.c $(O)/pcm_rate.o | $(O)
+	$(CC) $(CFLAGS) $^ -o $@ -lm
+
+pcm-rate-test: $(O)/pcm_rate_test $(O)/pcm_rate
+	$(O)/pcm_rate_test
+	python3 tests/test_pcm_rate_link.py $(O)
 
 # c6747run's linked SPI master, looped back through a scripted MIXER_CONT.
 c6747-spilink-test: $(O)/c6747run
@@ -143,6 +165,7 @@ c6747-aisboot-test: $(O)/c6747run
 	python3 tests/test_c6747_aisboot.py $(O) $(TIC6X)
 	python3 tests/test_c6747_horizon_links.py $(O)
 	python3 tests/test_c6747_aiscue.py $(O)
+	python3 tests/test_c6747_wclk.py $(O)
 
 # A double-precision source read late, interpreted and from a compiled module.
 jit-dpread-test: $(O)/libc66x.so
@@ -181,4 +204,8 @@ c6747-pcmburst-test: $(O)/c6747run
 c6747-pollskip-test: $(O)/c6747run
 	python3 tests/test_c6747_pollskip.py $(O)
 
-.PHONY: all m1 core-test ext-test native-test fft-test copy-burst-test jit-dpread-test c6747-spilink-test link-writer-test c6747-hpilink-test uhpi-test c6747-replay-test c6747-aisboot-test c6747-pcmlanes-test c6747-pcmquiet-test c6747-pcmstall-test c6747-pcmburst-test c6747-pollskip-test c6747-window-test clean
+# A program that waits for an input pin: the runner sleeps until its boot master sends something.
+c6747-pinwait-test: $(O)/c6747run
+	python3 tests/test_c6747_pinwait.py $(O)
+
+.PHONY: all m1 core-test ext-test native-test wait-test fft-test copy-burst-test jit-dpread-test c6747-spilink-test link-writer-test c6747-hpilink-test uhpi-test c6747-replay-test c6747-aisboot-test c6747-pcmlanes-test c6747-pcmquiet-test c6747-pcmstall-test c6747-pcmburst-test c6747-pollskip-test c6747-pinwait-test c6747-window-test pcm-rate-test clean

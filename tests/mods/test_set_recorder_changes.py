@@ -3,10 +3,14 @@
 player's library wrote down, its knob tables, the copies of the tracks, and the
 players' record.json."""
 
+import json
 import os
+import subprocess
+import sys
 
 import pytest
 
+from helpers import path
 from recorder import changes, players, setfolder
 
 RATE = 44100
@@ -183,6 +187,15 @@ def test_a_beat_effect_says_whether_it_keeps_to_the_beat_where_the_log_does(said
     assert [e[3].get("quantize") for e in p.events("beatfx")] == [got]
 
 
+def test_an_effect_that_counts_in_percent_says_how_much():
+    p = Player()
+    p.set(0, 0, beatfx_type=8, beatfx_channel=0, beatfx_ms=500, beatfx_percent=50, beatfx_depth=250)
+    p.set(1024, 0, beatfx_type=5)
+    p.close(9999)
+    assert [(e[3]["name"], e[3]["time_ms"], e[3].get("percent")) for e in p.events("beatfx")] == [
+        ("PITCH", None, 50), ("ECHO", 500, None)]
+
+
 def test_a_load_waits_for_its_length_and_holds_what_follows_it():
     p = Player()
     p.set(0, 1, file="/media/a.wav", loaded=0, length_ms=0x7FFFFFFF)
@@ -242,3 +255,37 @@ def test_a_project_that_cannot_be_written_keeps_the_recording_and_says_how_to_re
     assert "the set is there" in said.out + said.err
     assert "set2flp.py" in said.out + said.err
     assert (tmp_path / "set.jsonl").exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows has drives")
+@pytest.mark.parametrize("tool, ending", [("set2flp.py", ".flp"), ("set2dawproject.py", ".dawproject")])
+def test_a_track_on_another_drive_is_named_by_its_full_path(tmp_path, tool, ending):
+    here = os.path.splitdrive(str(tmp_path))[0].upper()
+    there = "Q:" if here != "Q:" else "R:"
+    folder = tmp_path / "set"
+    folder.mkdir()
+    lines = [{"t": 0.0, "deck": 1, "event": "load", "value": {"file": there + "/music/a.mp3", "duration": 60}},
+             {"t": 0.0, "deck": 1, "event": "rate", "value": 1.0},
+             {"t": 0.0, "deck": 1, "event": "play", "value": 0.0},
+             {"t": 5.0, "deck": 1, "event": "pos", "value": 5.0},
+             {"t": 5.0, "deck": 1, "event": "stop", "value": 5.0}]
+    (folder / "set.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+    ran = subprocess.run([sys.executable, path("mods", "set_recorder", "daw", tool), str(folder)],
+                         capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert (folder / ("set" + ending)).exists()
+    assert "missing: " + there in ran.stdout + ran.stderr
+
+
+def test_a_project_is_written_whatever_letters_the_set_has(tmp_path, capsys, monkeypatch):
+    """The writer named the project after it wrote it, and failed on the name."""
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")        # what a pipe has on Windows
+    folder = tmp_path / "Привет 日本 & #1 100%"
+    folder.mkdir()
+    lines = [{"t": 0, "deck": 1, "event": "load", "value": {"file": "tracks/日本.wav", "duration": 60}},
+             {"t": 0, "deck": 1, "event": "play", "value": 0}, {"t": 20, "deck": 1, "event": "stop", "value": 20}]
+    (folder / "set.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    monkeypatch.setattr(setfolder, "say", print)
+    setfolder.export(str(folder))
+    said = capsys.readouterr().out
+    assert "could be written" not in said and "missing: tracks/日本.wav" in said and folder.name + ".flp" in said

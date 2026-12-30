@@ -2,8 +2,8 @@
 
 [Front page](../README.md) › [Documentation](README.md) › Using the deck
 
-How to play a running deck: the keyboard, the virtual deck app, the headphones
-and SERVICE MODE. It covers every supported player. The CDJ-2000NXS2 has the most keys and
+How to play a running deck: the keyboard, the virtual deck app, a booth, the
+headphones and SERVICE MODE. It covers every supported player. The CDJ-2000NXS2 has the most keys and
 the full app; where another player differs, the section says so.
 
 ## Keyboard
@@ -100,7 +100,9 @@ as two plain windows), its screen comes from the player's one emulator, and the
 drawn controls go to the same panel port as the keyboard. The knobs that set
 how fast the platter stops and starts (TOUCH/BRAKE, RELEASE/START, VINYL SPEED
 ADJUST) turn with a drag up or down or the wheel. A two-deck player is drawn whole: both decks, the mixer between them and the screen; its faders and knobs
-follow a drag or the wheel. The rest of this section,
+follow a drag or the wheel. On every player `F3`, or a
+right-click on the screen, opens the screen in a window of its own (on a
+four-deck player `Ctrl`+`F3`, `Cmd` on a Mac). The rest of this section,
 and the web page, are the CDJ-2000NXS2's.
 
 `./start.sh --web` serves the same face as a web page with the screen live in
@@ -124,7 +126,7 @@ without that key the page refuses. `--app --web` gives both.
 | click the screen | a touch |
 | type | the [keyboard](#keyboard) map, to the deck under the mouse |
 | `F2` | the screen beside the face at full size, on/off |
-| `F3`, or right-click the screen | the screen in a window of its own (CDJ-2000NXS2 and XDJ-1000MK2; resizable, `F11` full screen) |
+| `F3`, or right-click the screen | the screen in a window of its own (resizable, `F11` full screen, a click is a touch where the real screen feels one). On a four-deck player `F3` picks deck 3: use `Ctrl`+`F3` there (`Cmd` on a Mac) |
 
 After a needle search in pause the CDJ-2000 ignores PLAY until it has found the
 place, and does not remember the press: press PLAY again. The firmware does this
@@ -219,6 +221,68 @@ lights. On the XDJ-XZ and XDJ-AZ the X-PAD works with the mouse: press and slide
 to play the chosen BEAT FX, let go to end it. On the XDJ-AZ the simple mix moves
 the meters of channels 1 and 2 and the master too.
 
+## A booth in one window
+
+A mixer and the players on its channels, each an emulator of its own, in one
+window at one scale. The mixer's master is what you hear.
+
+**What it takes**
+
+- **A mixer:** the DJM-900NXS2, the only one that setup lists
+  ([setup](setup.md#the-djm-900nxs2), experimental).
+- **A player on at least one channel:** a CDJ or XDJ that needs no key file,
+  already set up. The CDJ-3000, CDJ-3000X, CDJ-1500X, the all-in-ones and the
+  samplers cannot go on a channel yet. Only the CDJ-2000NXS2 has been tried. A
+  player that can run as two decks can be on two channels.
+- **A very fast computer.** On the PC it was tried on (a Ryzen 7 5800X), a booth
+  with two CDJ-2000NXS2 ran slower than real time, so the sound stutters. A
+  whole booth has not been measured on a Mac. The mixing has been checked with
+  test tones, not yet by ear with real players.
+
+Set up the players first, then the mixer; its setup ends by asking for the
+booth. `./setup.sh --booth` asks again later: which player goes on which
+channel, the devices for MASTER and HEADPHONES, and a MIDI controller
+([options](setup.md#setup-and-start-options)). Then:
+
+```sh
+./start.sh --booth        # --no-app: a window for each machine
+```
+
+The players are numbered by their channel. Players with Pro DJ Link browse one
+USB stick over the link; any other gets a copy of the stick of its own.
+
+The window opens at once and the machines join it as they start. Closing this
+window, or Ctrl-C, stops all of them.
+
+The first time, a short tour shows how to play two decks. The **?** at the bottom
+right, or `F1`, brings it back, with all the keys on one page.
+
+| you do | what happens |
+|---|---|
+| point at a deck | it gets the blue edge, and your [keys](#keyboard) |
+| `Ctrl`+`1`, `2`, `3` ..., or a click on its name in the bar at the bottom | that deck large; once more to go back |
+| `Ctrl`+`0` | the same for the mixer |
+| `Ctrl`+`B` | all of them again |
+| click a deck that is shown as only its screen | it changes places with the deck used longest ago |
+| `Ctrl`+`O`, or the small button beside its name | a window of its own for that deck or the mixer; the same again, or closing it, puts it back |
+
+On a Mac it is `Cmd` instead of `Ctrl`.
+
+With three or four players there is often no room to draw them all large enough: the
+mixer and the two decks in use then stay, and the others show their screens.
+
+**A second monitor** is not needed, and nothing opens there by itself. To use one,
+give a deck a window of its own and drag it there; `F3` does the same for only a
+deck's screen. Next time these windows open where you left them, or over
+the booth's window when that monitor is not there any more.
+
+The bar at the bottom says how each machine does. *Behind real time* beside the mixer
+means that this PC is too slow for the booth: all of it then runs at the
+speed given, and the sound stutters.
+
+One MIDI controller can play the whole booth: see
+[A whole booth on one controller](../midi/README.md#a-whole-booth-on-one-controller).
+
 ## Headphones
 
 On the XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, XDJ-XZ, XDJ-AZ, OPUS-QUAD, OMNIS-DUO and
@@ -277,7 +341,7 @@ The set folder holds:
 - `deck1-1.wav` and so on (XDJ-RX3): the decks as you heard them while an effect
   worked on them, about 21 MB for each minute of that. The project plays these in the
   place of the tracks there; `recset.py --effects none` leaves them out of it, and `--effects daw`
-  makes those that FL Studio has itself with its own plugins.
+  makes those that the DAW has itself with its own plugins.
 - `<folder name>.flp`: the set as an FL Studio project, written with
   the set: each track on its own playlist track, in one tempo, with loops
   and jumps as cuts, the mixer controls you moved as automation, and the recording
@@ -285,9 +349,11 @@ The set folder holds:
   Open it in FL Studio 2024 (the trial cannot reopen a project it saved). [What it holds and what it
   leaves out](../mods/set_recorder/README.md).
 
-For another DAW, write a DAWproject from the same folder:
+For another DAW, write a Live Set (Ableton Live 11 and later) or a DAWproject from the
+same folder. Live 12 opens the first; the second has not been opened in a DAW yet:
 
 ```sh
+python mods/set_recorder/daw/set2als.py <the set folder>
 python mods/set_recorder/daw/set2dawproject.py <the set folder>
 ```
 

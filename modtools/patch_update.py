@@ -8,7 +8,7 @@
            patch_update.py [--model <id>] --list
 
 --model picks the player the update is for (default cdj2000nxs2); its profile
-(models/<id>.conf) says which section holds MAIN and where the packed
+(players/<id>/model.conf) says which section holds MAIN and where the packed
 application starts. Every player's one-file update has the container read
 here and the same two checksums; a mod is offered only for a player that has
 a patch for it. The CDJ-2000 and CDJ-900 ship one file per section: name their
@@ -52,6 +52,9 @@ firmware code are offered -- an emulator-only knob such as high_fps or
 live_clock (emulator/mods/<mod>/mod.conf) has nothing to write into a .UPD and
 does not appear here.
 
+A mod that needs another one (MOD_NEEDS in its mod.conf) is refused without it,
+unless the update already holds that one.
+
 A Linux player's update is encrypted: --key names the file with the key of
 your own player, as setup takes it. It is one section, whose image is the
 player's program (patch_linux.py).
@@ -64,7 +67,7 @@ player's program (patch_linux.py).
     3. Apply every requested mod for that image in one patch() call, so they
        share one placement and cannot collide.
     4. Re-encode (formats.lzss pack) and recompute the section's own length
-       field and checksum(s) -- gui_encode.py, main_encode.py.
+       field and checksum(s) -- firmware/formats/sections.py.
     5. Rewrite the manifest (only the patched sections' sizes change) and
        concatenate the sections back into a new .UPD.
 
@@ -82,7 +85,6 @@ recovery or worse.
 """
 import hashlib
 import os
-import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -97,12 +99,10 @@ import patch_linux
 import patch_main
 import routines
 import check_image
-import gui_decode
-import gui_encode
-import main_decode
-import main_encode
 import validate
 from firmware.formats import upd
+from firmware.formats.sections import decode_gui, decode_main, encode_gui, encode_main
+from launcher import layout, mods as mod_rows
 
 # target -> (decode(section, fw) -> (header, declared, avail, image),
 #            encode(section, image, fw) -> section, module owning mods_for()/patch())
@@ -111,21 +111,24 @@ from firmware.formats import upd
 # header; main's carries the bootloader and emergency-updater S-records before
 # the image, which its encode() copies forward from the whole original section.
 TARGETS = {
-    'gui': (lambda section, fw: gui_decode.decode(section),
-            lambda section, image, fw: gui_encode.encode(section[:upd.LABEL_SIZE], image), patch_gui),
-    'main': (lambda section, fw: main_decode.decode(section, fw.main_off, verify=False),
-             lambda section, image, fw: main_encode.encode(section, image, fw.main_off), patch_main),
+    'gui': (lambda section, fw: decode_gui(section),
+            lambda section, image, fw: encode_gui(section[:upd.LABEL_SIZE], image), patch_gui),
+    'main': (lambda section, fw: decode_main(section, fw.main_off, verify=False),
+             lambda section, image, fw: encode_main(section, image, fw.main_off), patch_main),
     'player': (None, None, patch_linux),    # read and written by its container
 }
 
 
 def registry(model):
     """{mod name: (target, module)} across every target module, without the
-    mods that are for the emulated player only."""
+    mods that are for the emulated player only or withheld (MOD_WITHHELD)."""
+    rows = routines.by_row()
+    given = {n for key, names in rows.items() if not patch_linux.withheld(key) for n in names}
+    kept_back = {n for names in rows.values() for n in names} - given
     reg = {}
     for target, (_, _, mod) in TARGETS.items():
         for name, spec in mod.mods_for(model).items():
-            if not getattr(spec, 'emulated_only', False):
+            if name not in kept_back and not getattr(spec, 'emulated_only', False):
                 reg[name] = (target, mod)
     return reg
 
@@ -135,6 +138,31 @@ def section_version(section, fw):
     if version is None:
         raise SystemExit('patch_update: no version string in section header %r' % upd.label(section))
     return version
+
+
+def held(sections, fw, model, reg, names):
+    """Whether the update already has every patch of `names` in it."""
+    report = {}
+    for name in names:
+        target, mod = reg[name]
+        section = sections[fw.sections[target] - 1]
+        container = modelfw.container(fw)
+        image = container.decode(section) if container else TARGETS[target][0](section, fw)[3]
+        mod.patch(image, [name], model, report, {})
+    return bool(names) and all(report[name][0] == 'present' for name in names)
+
+
+def check_needs(sections, fw, model, reg, rows, names):
+    """Refuse a mod that needs another one, unless that one is named too or in
+    the update already."""
+    listed = mod_rows.load(layout.Layout(), model)
+    chosen = {key for key, patches in rows.items() if set(patches) & set(names)}
+    for row in listed:
+        if row.key in chosen and row.needs not in chosen and held(sections, fw, model, reg, rows.get(row.needs, [])):
+            chosen.add(row.needs)
+    alone = mod_rows.missing_need(listed, chosen)
+    if alone:
+        die(alone)
 
 
 def die(msg):
@@ -199,7 +227,7 @@ def main():
         if rows.get(arg):
             expanded = rows[arg]
         elif arg in rows:
-            why = patch_linux.withheld(arg) if 'player' in modelfw.load(model).sections else None
+            why = patch_linux.withheld(arg)
             die('%s has nothing to write into a %s .UPD%s' % (arg, model, why and '. ' + why or ''))
         elif arg in reg:
             expanded = [arg]
@@ -224,6 +252,7 @@ def main():
         die('%s keeps each section in a file of its own: give the MAIN one, not a container' % model)
     update = upd.Upd(data, fw.bare)
     sections = update.sections
+    check_needs(sections, fw, model, reg, rows, names)
 
     report, spans, profiles = {}, {}, {}
     applied = []    # the sections a mod is in
@@ -277,6 +306,10 @@ def main():
     if names and not any(state != 'skipped' for state, _ in report.values()):
         die('nothing to patch: %s' % '; '.join('%s: %s' % (n, why) for n, (_, why) in report.items()))
 
+    written = [n for n in names if report[n][0] != 'skipped']
+    if written != names:
+        check_needs(update.sections, fw, model, reg, rows, written)     # the one it needs did not fit
+
     if fw.update_raise and not keep_label:
         for idx in applied:
             sections[idx] = raised(sections[idx], fw)
@@ -322,6 +355,21 @@ def way_back(model, fw, in_path, out_path):
     write(in_path, out_path, model, fw, data, update.build(), targets, {}, {}, None)
 
 
+def put(path, data):
+    """Writes a file that has its name only once it is whole: half an update, from a full disk or
+    a stopped run, must never lie there under the name the player looks for."""
+    part = path + '.part'
+    try:
+        with open(part, 'wb') as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+
+
 def write(in_path, out_path, model, fw, data, output, targets, spans, profiles, key):
     """Check the new file and write it, with what to know before using it."""
     checked = validate.verify(data, output, model, targets, spans, profiles, key)
@@ -334,12 +382,15 @@ def write(in_path, out_path, model, fw, data, output, targets, spans, profiles, 
     if opened:
         die('%s is not shown safe with %s in it; nothing written' % (out_path, ', '.join(opened)))
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-    with open(out_path, 'wb') as f:
-        f.write(output)
-    for name, path in others:
-        copy = os.path.join(os.path.dirname(os.path.abspath(out_path)), name)
-        if os.path.abspath(path) != copy:
-            shutil.copyfile(path, copy)
+    try:
+        for name, path in others:
+            copy = os.path.join(os.path.dirname(os.path.abspath(out_path)), name)
+            if os.path.abspath(path) != copy:
+                with open(path, 'rb') as f:
+                    put(copy, f.read())
+        put(out_path, output)
+    except OSError as e:
+        die('%s could not be written: %s' % (out_path, e))
     print('patch_update: wrote %s (%d bytes)' % (out_path, len(output)))
     print('patch_update: UNTESTED ON REAL HARDWARE. %s %s' % (validate.NOT_TRIED, validate.AT_RISK))
     for note in validate.flashing_notes(model):
@@ -347,4 +398,7 @@ def write(in_path, out_path, model, fw, data, output, targets, spans, profiles, 
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except OSError as e:        # a name that is not there, a folder that cannot be made
+        die(e)

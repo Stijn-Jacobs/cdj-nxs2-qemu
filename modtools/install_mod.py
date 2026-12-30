@@ -141,6 +141,12 @@ def as_update(a, rows):
     patch_update.main()
 
 
+def way_checks_needs(a):
+    """A mod goes into the memory together with the one it needs. An update
+    may hold that one already, which patch_update.py looks at."""
+    return a.install != 'update' and not (a.check or a.self_test or a.remove)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(usage=__doc__.split('usage: ')[1], add_help=True)
     ap.add_argument('mods', nargs='*')
@@ -168,6 +174,10 @@ def main(argv=None):
     if unknown:
         raise SystemExit('install_mod: no mod %s for the %s -- see --list' % (', '.join(unknown), a.model))
     rows = [offered[m] for m in dict.fromkeys(a.mods)]
+    if way_checks_needs(a):
+        alone = mod_rows.missing_need(rows, set(a.mods))
+        if alone:
+            raise SystemExit('install_mod: %s' % alone)
     ways = ways_for(rows, a.model)
     way = a.install or ('memory' if a.check or a.self_test or a.remove or a.emulator else None)
     if way is None and not sys.stdin.isatty():

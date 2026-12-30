@@ -11,7 +11,8 @@
  * mode) is simply run by the interpreter from there.
  *
  * Interrupts are raised only between c66x_step calls, and none of these loops
- * touches IER, ISR or the bus, so a pass that ends inside the step with no
+ * touches IER, ISR or the bus (the stopwatch reads a timer there, and looks for
+ * one after each read), so a pass that ends inside the step with no
  * interrupt deliverable at its start cannot have been interrupted.
  *
  * A kernel is found by its code, not by its address, so a firmware release
@@ -31,6 +32,7 @@ static const native_kernel *const kernels[] = {
     &native_fifo_drop, &native_mt_extrema, &native_slope_flags, &native_mt_phase_a, &native_mt_phase_b,
     &native_fft_scaled, &native_fft_plain, &native_voc_window, &native_voc_frame, &native_mt_phase_a1,
     &native_mt_phase_b1, &native_voc_ratio, &native_voc_bytes, &native_voc_lock, &native_voc_peaks,
+    &native_elapsed,
 };
 #define NKERNELS (sizeof kernels / sizeof kernels[0])
 _Static_assert(NKERNELS <= 32, "native_verified keeps one bit a kernel");
@@ -232,11 +234,11 @@ static void check_arrival(c66x_core *c, native_check *k)
         snprintf(why, sizeof why, "packets %llu insns %llu sploops %llu (predicted %u %u %u)",
                  (unsigned long long)(c->st.packets - k->packets), (unsigned long long)(c->st.insns - k->insns),
                  (unsigned long long)(c->st.sploops - k->sploops), s->packets, s->insns, s->sploops);
-    if (!*why && (c->st.stalls != k->stalls || c->wq_base != k->wq_base || c->branch_block != (int)s->branch_block
+    if (!*why && (c->st.stalls != k->stalls + s->stalls || c->wq_base != k->wq_base - s->stalls || c->branch_block != (int)s->branch_block
                   || c->nbr || c->mcnop || c->exec_pc != s->last_pc))
         snprintf(why, sizeof why,
-                 "stalls %llu wq_base %d branch_block %d nbr %u mcnop %d exec 0x%08x (predicted %u, 0x%08x)",
-                 (unsigned long long)(c->st.stalls - k->stalls), (int)(c->wq_base - k->wq_base),
+                 "stalls %llu (predicted %u) wq_base %d branch_block %d nbr %u mcnop %d exec 0x%08x (predicted %u, 0x%08x)",
+                 (unsigned long long)(c->st.stalls - k->stalls), s->stalls, (int)(c->wq_base - k->wq_base),
                  c->branch_block, c->nbr, c->mcnop, c->exec_pc, s->branch_block, s->last_pc);
     if (!*why && s->pm_resume && c->pm_resume_at != k->at + s->pm_resume)
         snprintf(why, sizeof why, "pm_resume_at +%lld (predicted +%u)",
@@ -335,7 +337,8 @@ int native_run(c66x_core *c, uint64_t end)
     if (chk) {
         s.st = chk->st;
         t = s;
-        t.cycles = t.packets = t.insns = t.sploops = t.pm_resume = t.nst = t.mv.len = t.nbulk = 0;
+        t.cycles = t.packets = t.insns = t.sploops = t.stalls = t.pm_resume = t.nst = t.mv.len = t.nbulk = 0;
+        t.room = end - c->cycle;
         t.branch_block = 5;
         if (k->pass(c, &t)) {
             if (t.mv.len)
@@ -370,7 +373,8 @@ int native_run(c66x_core *c, uint64_t end)
     int ran = 0;
     for (;;) {
         t = s;
-        t.cycles = t.packets = t.insns = t.sploops = t.pm_resume = t.nst = t.mv.len = t.nbulk = 0;
+        t.cycles = t.packets = t.insns = t.sploops = t.stalls = t.pm_resume = t.nst = t.mv.len = t.nbulk = 0;
+        t.room = end - c->cycle;
         t.branch_block = 5;
         if (!k->pass(c, &t) || c->cycle + t.cycles > end)
             break;
@@ -386,6 +390,8 @@ int native_run(c66x_core *c, uint64_t end)
         c->st.packets += t.packets;
         c->st.insns += t.insns;
         c->st.sploops += t.sploops;
+        c->st.stalls += t.stalls;
+        c->wq_base -= t.stalls;
         s = t;
         ran = 1;
         if (t.pc != s.at + k->entry || c->code_gen != gen)

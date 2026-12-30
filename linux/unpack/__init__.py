@@ -11,6 +11,8 @@ file. The key stays in memory and is never printed or written.
 
 import io
 import os
+import struct
+import zlib
 
 from firmware import containers
 
@@ -53,6 +55,36 @@ class SectorImage(io.RawIOBase):
         buf[:n] = data[skip:skip + n]
         self.pos += n
         return n
+
+
+def version(update, sector=512):
+    """The version in the trailer behind the last whole sector of `update`
+    (bytes); ValueError when it has none or its CRC-32 does not fit."""
+    body = len(update) // sector * sector
+    trailer = update[body:]
+    if len(trailer) < 6 or trailer[-5]:
+        raise ValueError("it has no trailer with a version")
+    if struct.unpack("<I", trailer[-4:])[0] != zlib.crc32(update[:body]):
+        raise ValueError("its CRC-32 does not fit: the file is damaged or was changed")
+    return trailer[:-5].decode("ascii", "replace")[-4:]
+
+
+def write_back(update, image, start, decrypt, encrypt, sector=512):
+    """`update` (bytes) with the image from `start` on replaced by `image`, of
+    any size. Only the sectors that changed are encrypted again, by
+    encrypt(data, first_sector_number); the others keep their bytes, and the
+    trailer its text."""
+    body = len(update) // sector * sector
+    if len(image) % sector:
+        raise ValueError("the image is %d bytes, not whole sectors" % len(image))
+    before = decrypt(update[start:body], 0)
+    out = bytearray(update[:start] + update[start:body].ljust(len(image), b"\0")[:len(image)] + update[body:])
+    for off in range(0, len(image), sector):
+        data = image[off:off + sector]
+        if data != before[off:off + sector]:
+            out[start + off:start + off + sector] = encrypt(data, off // sector)
+    out[-4:] = struct.pack("<I", zlib.crc32(out[:start + len(image)]))
+    return bytes(out)
 
 
 def open_image(container, f, keyfile):

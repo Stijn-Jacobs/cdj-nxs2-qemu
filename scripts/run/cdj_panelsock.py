@@ -3,9 +3,10 @@
 
 The panel key and panel state channels are UDP on 127.0.0.1, because Windows
 has no datagram AF_UNIX. CDJ_PANEL_KEYSOCK and CDJ_PANEL_STATESOCK still hold a
-path-like name ("/tmp/cdj-panel-keys-show1.sock"); port_for() hashes it, so two
-tags get two ports. A name ending in ":<port>", or a bare number, sets the port
-outright.
+path-like name ("/tmp/cdj-panel-keys-show1.sock"); port_for() hashes it. A name
+ending in ":<port>", or a bare number, sets the port outright: the launcher gives
+MAIN its names that way, with the port it reserved (cdj_ports.py), and here the
+name alone finds that port while the deck runs.
 
 port_for() must agree with cdj_panelsock_port() in hw/dj/common/cdj_panelkeys.h; the
 two processes only meet on this number.
@@ -13,7 +14,15 @@ two processes only meet on this number.
 
 import socket
 
+import cdj_ports
+
 HOST = "127.0.0.1"
+
+
+def explicit_port(name):
+    """The port a name sets outright, or None."""
+    digits = cdj_ports.stem(name).rsplit(":", 1)[-1]
+    return int(digits) if digits.isdigit() and 1024 <= int(digits) <= 65535 else None
 
 
 def port_for(name):
@@ -28,22 +37,11 @@ def port_for(name):
     the same socket. An MSYS2 shell rewrites /tmp arguments into Windows paths,
     so the two ends would otherwise hash different strings.
     """
-    base = name.replace("\\", "/").rsplit("/", 1)[-1]
-    if base.endswith(".sock"):
-        base = base[:-5]
-
-    digits = base.rsplit(":", 1)[-1]
-    if digits.isdigit() and 1024 <= int(digits) <= 65535:
-        return int(digits)
-
-    h = 2166136261
-    for b in base.encode():
-        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
-    return 20000 + h % 25000
+    return explicit_port(name) or 20000 + cdj_ports.fnv(cdj_ports.stem(name)) % 25000
 
 
 def addr_for(name):
-    return (HOST, port_for(name))
+    return (HOST, explicit_port(name) or cdj_ports.find(name, port_for(name), "udp"))
 
 
 def bind(name, timeout=None):

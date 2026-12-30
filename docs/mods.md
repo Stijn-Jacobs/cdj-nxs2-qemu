@@ -37,6 +37,12 @@ mod's folder are in [`modtools/`](#the-tools).
 |---|---|
 | [`set_recorder`](../mods/set_recorder/README.md) | Records the set you play as a project for a DAW, started and stopped with MASTER REC (XDJ-RX3) or TAG LIST and INFO held for a second (CDJ-2000NXS2). Used on emulated players only. |
 
+**CDJ-2000NXS2**
+
+| mod | what it does |
+|---|---|
+| [`set_recorder_screen`](../mods/set_recorder_screen/README.md) | Not finished. Shows on the deck's own screen what `set_recorder` is doing: recording and for how long, which players are recorded exactly or roughly, and when it stopped by itself. Works only together with `set_recorder`. |
+
 **CDJ-2000NXS**
 
 | mod | what it does |
@@ -394,11 +400,19 @@ The pages that patch in a browser build their lists from the same folders.
 (what a DJ needs to know: what shows, which keys, what a track needs) in
 `mod.conf` are their words; left out, the name is made from the folder's and
 `MOD_DESCRIPTION` stands for the two texts. `MOD_WITHHELD="<why>"` is for a mod
-that is not ready for a player: the patch page lists it greyed with that reason.
-With `MOD_PAGE=no` it does not list it at all.
+that is not ready for a player: the patch page lists it greyed with that reason,
+and `patch_update.py` writes it into no player's update.
+With `MOD_PAGE=no` the page does not list it at all. `CDJ_PATCH_WITHHELD=1` lets
+it into an update after all, to try that in the emulator.
 
 `MOD_STICK=keep` is for a mod that writes to the stick what its user wants to have:
 a start with it on keeps what the player wrote (`MEDIA_COPY=keep`, [setup](setup.md)).
+
+A mod stands on its own. For the rare one that is of no use without another,
+`MOD_NEEDS=<mod>` names that other one. Setup offers it only once that one is
+chosen, a start and `install_mod.py` refuse it alone, `patch_update.py` does so
+unless the update holds the other one already, and on the patch page it can be
+ticked only after the other one.
 
 `MOD_MEMORY` in `mod.conf` names the players whose running firmware can take
 the mod over USB (`install_mod.py`). Leave it out unless all of the mod is in
@@ -471,13 +485,12 @@ A mod with a library of its own for the player (`mods/<mod>/<player>/preload.c`)
 has it there built as well, `preload.so`: copy it from what
 `linux/standin/build.sh` makes. In an update it lies beside the program, and the
 player's own start script starts
-[`program.start`](../linux/families/imx6-pdj/program.start) in the program's
+[`program.start`](../linux/program.start) in the program's
 place. That tries the library on `/bin/true` first. After three starts that did
 not last a minute it leaves the library out, so that a broken one cannot keep
 the player from starting. The emulator does the same with the same two files while the mod
 is on. The profile names the start script
-(`MODEL_UPDATE_START`). `CDJ_PATCH_WITHHELD=1` lets a withheld mod in, to try
-the update in the emulator.
+(`MODEL_UPDATE_START`).
 
 Before it writes anything, the player tests an update file for its model name
 and a CRC-32 over the whole file, and no signature. That test, run from the

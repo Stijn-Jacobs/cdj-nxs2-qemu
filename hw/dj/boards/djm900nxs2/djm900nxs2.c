@@ -3,7 +3,7 @@
  * Pioneer DJM-900NXS2 mixer, main CPU: a TI AM335x (Cortex-A8) running a
  * bare-metal NORTi application.
  *
- *   -M cdj-djm900nxs2,main=<section>[,dsp=<AIS>][,sdsp=<AIS>][,stats=on]
+ *   -M cdj-djm900nxs2,main=<section>[,dsp=<AIS>][,sdsp=<AIS>][,idle=off][,stats=on]
  *
  * <section> is the update's main section, the whole contents of the 8 MB
  * NOR flash from its start: first boot, boot, updater and application. dsp
@@ -32,6 +32,9 @@
  *   hpi                 the dsp's host port (c6747run -hpilink)
  *   panel, request      the panel MCU's frames and its request line
  *   faders              the fader board's frames
+ *   speakers            the master's sound, for the host to play
+ *   phones              the headphones' sound, for the host to play on its
+ *                       audiodev "headphones"
  * and its Ethernet to the netdev "djlink".
  */
 #include "qemu/osdep.h"
@@ -69,6 +72,7 @@
 #include "cdj_aisboot_chr.h"
 #include "cdj_mmio_trace.h"
 #include "cdj_panel_chr.h"
+#include "cdj_speaker_chr.h"
 #include "uhpi_link.h"
 
 #define TYPE_DJM_MACHINE MACHINE_TYPE_NAME("cdj-djm900nxs2")
@@ -100,7 +104,20 @@ OBJECT_DECLARE_SIMPLE_TYPE(DjmMachine, DJM_MACHINE)
 
 /* The ROM service call the application makes at its start. */
 #define ARM_SMC_0       0xe1600070u
+/* Frames a second of everything the DSPs put out. */
+#define DSP_RATE        96000
+
+/* The mixing DSP moves a pin with every block, 1500 a second. */
+#define PINS_TOLD_MAX   200
+
 #define ARM_NOP         0xe320f000u
+#define ARM_WFI         0xe320f003u
+#define ARM_BL(from, to) (0xeb000000u | ((((to) - (from) - 8) / 4) & 0xffffffu))
+#define ARM_B(from, to)  (0xea000000u | ((((to) - (from) - 8) / 4) & 0xffffffu))
+
+/* The application image starts with 0xf0 bytes of its name and zeros, before
+ * the exception vectors; djm_idle puts two instructions at their end. */
+#define APP_IDLE_STUB   0xe8u
 
 /* DMTIMER2-7: base, interrupt */
 static const struct { hwaddr base; int irq; } timers[] = {
@@ -309,6 +326,7 @@ typedef struct DjmDsp {
     int64_t sent_ns, rtt_ns;
     uint64_t words;         /* clocked to the boot ROM so far */
     bool pins_seen;         /* the program has driven a pin */
+    unsigned pins_told;     /* lines of its pins in the log so far */
     /* the frame under way once the program runs, 0 words before that */
     unsigned frame_words, frame_at;
     bool answered;          /* the dsp's words are for this frame */
@@ -450,6 +468,7 @@ struct DjmMachine {
     PFlashCFI01 *nor;
     char *main_file, *dsp_file, *sdsp_file;
     bool stats;
+    bool busy;                  /* idle=off: the waiting loop as it is */
     QEMUTimer *stats_timer;
 };
 
@@ -486,6 +505,47 @@ static void djm_load(DjmMachine *m, const char *file, uint32_t off)
     memcpy(nor + off, data, len);
 }
 
+static uint32_t djm_word(const uint8_t *ddr, uint32_t at)
+{
+    return ldl_le_p(ddr + at);
+}
+
+/*
+ * The application has no idle task: the one that toggles the watchdog's pin
+ * each half second asks the kernel for the time over and over,
+ *     loop: mov r0, sp / bl get_time / cmp r4, r0 / bhs loop
+ * and the time moves by the timer interrupt alone. Its call goes by way of a
+ * wfi, so the CPU sleeps until the next interrupt between two looks and the
+ * host's core with it. The loop is found by its code; without exactly one,
+ * or without room for the two instructions, nothing changes.
+ */
+static void djm_idle(uint8_t *ddr)
+{
+    uint32_t call = 0, found = 0, get_time;
+
+    for (uint32_t i = 0; i + 16 <= NOR_APP_SIZE; i += 4) {
+        if (djm_word(ddr, i) == 0xe1a0000du &&
+            djm_word(ddr, i + 4) >> 24 == 0xebu &&
+            djm_word(ddr, i + 8) == 0xe1540000u &&
+            djm_word(ddr, i + 12) == 0x2afffffbu) {
+            call = i + 4;
+            found++;
+        }
+    }
+    if (found != 1 || djm_word(ddr, APP_IDLE_STUB) ||
+        djm_word(ddr, APP_IDLE_STUB + 4)) {
+        warn_report("djm900nxs2: the application's waiting loop was not found "
+                    "(%u places); its CPU never sleeps", found);
+        return;
+    }
+    get_time = call + 8 + (int32_t)(djm_word(ddr, call) << 8) / 64;
+    stl_le_p(ddr + APP_IDLE_STUB, ARM_WFI);
+    stl_le_p(ddr + APP_IDLE_STUB + 4, ARM_B(APP_IDLE_STUB + 4, get_time));
+    stl_le_p(ddr + call, ARM_BL(call, APP_IDLE_STUB));
+    info_report("djm900nxs2: the waiting loop at 0x%08x sleeps",
+                DDR_BASE + call - 4);
+}
+
 static void djm_reset(MachineState *machine, ResetType type)
 {
     DjmMachine *m = DJM_MACHINE(machine);
@@ -518,6 +578,9 @@ static void djm_reset(MachineState *machine, ResetType type)
     }
     if (patched) {
         info_report("djm900nxs2: %d smc #0 replaced by nop", patched);
+    }
+    if (!m->busy) {
+        djm_idle(ddr);
     }
     cpu_set_pc(CPU(m->cpu), APP_ENTRY);
 }
@@ -691,7 +754,8 @@ static void djm_dsp_pin(void *opaque, unsigned gpio, int level)
             }
         }
     }
-    if (m->stats && !(d->frame_words && gpio == DSP_READY_GPIO)) {
+    if (m->stats && !(d->frame_words && gpio == DSP_READY_GPIO) &&
+        d->pins_told++ < PINS_TOLD_MAX) {
         fprintf(stderr, "dsp %d drives GP%u[%u] %d\n", d->index, gpio / 16,
                 gpio % 16, level);
     }
@@ -1048,6 +1112,10 @@ static void djm_init(MachineState *machine)
     Chardev *fader_chr = djm_panel_init(m);
 
     djm_sh_init(m);
+    cdj_speaker_chr_new(qemu_chr_find("speakers"), "djm900nxs2", DSP_RATE,
+                        "the mixer's master", NULL);
+    cdj_speaker_chr_new(qemu_chr_find("phones"), "djm900nxs2 headphones",
+                        DSP_RATE, "the mixer's headphones", "headphones");
 
     for (int i = 0; i < ARRAY_SIZE(uarts); i++) {
         dev = qdev_new(TYPE_AM335X_UART);
@@ -1157,6 +1225,16 @@ static void djm_set_stats(Object *obj, bool v, Error **errp)
     DJM_MACHINE(obj)->stats = v;
 }
 
+static bool djm_get_idle(Object *obj, Error **errp)
+{
+    return !DJM_MACHINE(obj)->busy;
+}
+
+static void djm_set_idle(Object *obj, bool v, Error **errp)
+{
+    DJM_MACHINE(obj)->busy = !v;
+}
+
 static void djm_class_init(ObjectClass *oc, const void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
@@ -1199,6 +1277,9 @@ static void djm_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_bool(oc, "stats", djm_get_stats, djm_set_stats);
     object_class_property_set_description(oc, "stats",
         "Once a second report the PC and the interrupts taken");
+    object_class_property_add_bool(oc, "idle", djm_get_idle, djm_set_idle);
+    object_class_property_set_description(oc, "idle",
+        "Sleep in the application's waiting loop (default on)");
 }
 
 static const TypeInfo djm_info = {

@@ -88,9 +88,11 @@ KEYS = [
         lamp="usb_indicator"),
     _pad("a", 316, RED), _pad("b", 390, CYAN), _pad("c", 464, YELLOW),
     _pad("d", 540, BLUE),
-    Key("bank_rev", "ring", "hot_cue_bank_1", circle=(30, 634, 11), dot=BLUE),
+    Key("bank_rev", "ring", "hot_cue_bank_1", circle=(30, 634, 11), dot=BLUE,
+        lamp="hot_cue_bank_1"),
     Key("hot_cue_call", "rect", "rec_mode", box=(60, 623, 80, 645)),
-    Key("bank_fwd", "ring", "hot_cue_bank_2", circle=(110, 634, 11), dot=BLUE),
+    Key("bank_fwd", "ring", "hot_cue_bank_2", circle=(110, 634, 11), dot=BLUE,
+        lamp="hot_cue_bank_2"),
     Key("reverse", "lever", "direction_rev", box=(28, 700, 78, 752), keycap="Z"),
     Key("track_rev", "chrome", "track_rev", circle=(39, 835, 22),
         symbol="track_rev", keycap=","),
@@ -111,21 +113,22 @@ KEYS = [
     Key("link", "src", "dev_link", box=(168, 99, 208, 120), label="LINK",
         color=BLUE, keycap="L", lamp="source_link"),
     Key("usb", "src", "dev_usb", box=(168, 144, 208, 165), label="USB",
-        keycap="U"),  # lamp not wired yet -- USB's real pnl signal is unmeasured
+        lamp="source_usb", keycap="U"),
     Key("sd", "src", "dev_sd", box=(168, 189, 208, 210), label="SD",
         lamp="source_sd"),
     Key("disc", "src", "dev_disc", box=(168, 234, 208, 255), label="DISC",
         keycap="D", lamp="source_disc"),
     Key("time_mode", "cdome", "time_a_cue", circle=(188, 302, 12)),
-    Key("quantize", "dome", "quantize", circle=(188, 357, 12), dot=RED),
+    Key("quantize", "dome", "quantize", circle=(188, 357, 12), dot=RED,
+        lamp="quantize"),
     Key("browse", "top", "browse", box=(280, 55, 368, 74), label="BROWSE",
         keycap="B", lamp="browse"),
     Key("tag_list", "top", "taglist", box=(388, 55, 476, 74), label="TAG LIST",
         keycap="T", lamp="tag_list"),
     Key("info", "top", "information", box=(497, 55, 584, 74), label="INFO",
-        keycap="I"),
+        keycap="I", lamp="info"),
     Key("menu", "top", "menu_utility", box=(604, 55, 692, 74), label="MENU",
-        keycap="M"),
+        keycap="M", lamp="menu"),
     Key("back", "arc", "back", box=(742, 104, 782, 156), label="nw",
         keycap="Esc"),
     Key("tag_track", "arc", "tagtrack", box=(784, 104, 824, 156), label="ne"),
@@ -134,13 +137,13 @@ KEYS = [
 
     # Right column.
     Key("eject", "chrome", "eject", circle=(900, 163, 27), symbol="eject",
-        color=GREEN),
+        color=GREEN, lamp="eject"),
     Key("jog_mode", "rect", "jog_mode", box=(904, 512, 948, 545),
         label="JOG\nMODE", font=9, color=BLUE, keycap="J"),
     Key("sync", "plate", "sync", circle=(870, 628, 22), label="SYNC",
-        color=WHITE, font=8, keycap="S"),
+        color=WHITE, font=8, keycap="S", lamp="sync"),
     Key("master", "plate", "master", circle=(930, 628, 22), label="MASTER",
-        color=ORANGE, font=7, keycap="A"),
+        color=ORANGE, font=7, keycap="A", lamp="master"),
     Key("tempo_range", "cdome", "tempo_range", circle=(900, 700, 12),
         keycap="P"),
     Key("master_tempo", "cdome", "master_tempo", circle=(900, 773, 12),
@@ -150,11 +153,11 @@ KEYS = [
 
     # Under the screen: the loop section, cue/loop call, delete, memory.
     Key("loop_in", "loop", "loop_in", circle=(180, 468, 25), color=ORANGE,
-        keycap="Q"),
+        keycap="Q", lamp="loop_in"),
     Key("loop_out", "loop", "loop_out", circle=(256, 468, 25), color=ORANGE,
-        keycap="W"),
+        keycap="W", lamp="loop_out"),
     Key("reloop", "ring", "reloop_exit", circle=(350, 468, 20), dot=ORANGE,
-        keycap="E"),
+        keycap="E", lamp="reloop"),
     Key("four_beat", "pale", "four_beat_loop", circle=(178, 543, 15)),
     Key("slip", "ring", "slip_mode", circle=(178, 603, 13), dot=RED,
         lamp="slip", keycap="V"),
@@ -214,13 +217,13 @@ TEXTS = [
     Text(727, 1089, "FWD", 8), Text(727, 1078, "+", 9),
 ]
 
-# Printed boxes: the white pill labels and the coloured badges.
+# Printed boxes: the white pill labels and the coloured badges, which are lamps.
 PILLS = [
     (179, 504, "IN ADJUST"), (256, 504, "OUT ADJUST"),
     (178, 569, "LOOP CUTTER"), (657, 493, "LOOP"),
 ]
 BADGES = [
-    (868, 519, "VINYL", BLUE), (868, 540, "CDJ", GREEN), (110, 745, "REV", RED),
+    (868, 519, "VINYL", BLUE, "vinyl"), (868, 540, "CDJ", GREEN, "cdj"), (110, 745, "REV", RED, "rev"),
 ]
 # Decorative knobs: (cx, cy, r) -- vinyl speed adjust and jog adjust are not
 # modelled on this emulator.
@@ -285,11 +288,12 @@ DOCK_HEADER = 26                        # the deck's name above its bezel
 # The selector's push, in its middle; the body is drawn without it.
 PUSH = Key("ROTARY PUSH", "bare", "rotary_push", circle=(*SELECT[:2], SELECT[2] * 0.62 - 3), keycap="Enter")
 
-FACE = Face(title="CDJ-2000NXS2", window_title="NXS2", size=(W, H), screen=LCD, frame=(800, 480), lcd_black=True,
+FACE = Face(title="CDJ-2000NXS2", window_title="NXS2", size=(W, H), per_mm=W / 320, screen=LCD, frame=(800, 480), lcd_black=True,
             touch=(800, 480), touch_via="vnc", keys=KEYS + [PUSH], lamps=leds.LAMPS,
+            dims=C.A.DIM_LAMPS, badges=BADGES, badges_lit=True,
             rotary=SELECT[:2], rotary_radius=SELECT[2], rotary_reach=8, rotary_off=0x0E,
             jog=JOG, platter_radius=JOG_TOP, jog_counter={"nominal_tps": 160.0, "pulses_per_tick": 48},
             jog_ring=2, jog_display={"at": 7}, jog_pointer=(9, 135),
             slider=(*SLIDER, *Art.SLIDER_CAP), slider_off=0x04, slider_bits=7, slider_frame=SLIDER_FRAME,
             art="players.cdj2000nxs2.art.make_art", link="relay",
-            dock="players.cdj2000nxs2.dock.DockView", screen_window=True)
+            dock="players.cdj2000nxs2.dock.DockView")

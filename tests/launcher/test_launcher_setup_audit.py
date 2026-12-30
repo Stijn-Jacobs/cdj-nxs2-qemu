@@ -17,7 +17,8 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import conf, console, host, model, start  # noqa: E402
+from helpers import profile_path  # noqa: E402
+from launcher import conf, console, host, model, start, units  # noqa: E402
 from launcher.console import Console, dropped_path  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 from launcher.setup import Options, Setup, parse_args  # noqa: E402
@@ -53,8 +54,9 @@ def test_a_setup_that_never_asked_for_sound_does_not_mute_start():
 
 
 def test_an_older_players_start_has_sound_after_its_own_setup(tmp_path, monkeypatch):
+    monkeypatch.delenv("NOSOUND", raising=False)
     seen = {}
-    monkeypatch.setattr(start.deck, "start", lambda player, env, dry, app_cmd, decks: seen.update(env))
+    monkeypatch.setattr(start.deck, "start", lambda player, env, dry, app_cmd, decks, *none: seen.update(env))
     monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
     start._start_deck(Layout(), model.load("xdj1000"),
                       conf.with_start_defaults(conf.parse(conf.render({"CDJ_MODEL": "xdj1000"}))), True)
@@ -63,7 +65,7 @@ def test_an_older_players_start_has_sound_after_its_own_setup(tmp_path, monkeypa
 
 def test_an_older_players_stale_check_looks_at_the_recorded_build_trees(monkeypatch):
     seen = {}
-    monkeypatch.setattr(start.deck, "start", lambda player, env, dry, app_cmd, decks: 0)
+    monkeypatch.setattr(start.deck, "start", lambda player, env, dry, app_cmd, decks, *none: 0)
     monkeypatch.setattr(start, "_stale_builds", lambda lay, env, phases: seen.update(env) or {})
     monkeypatch.delenv("MAIN_QEMU", raising=False)
     c = conf.with_start_defaults({"CDJ_MODEL": "cdj900", "QEMU_BUILD": "/x/build", "QEMU_EB_BUILD": "/x/build-eb"})
@@ -88,8 +90,9 @@ def test_an_older_players_new_build_dir_is_saved(tmp_path):
 
 
 def test_an_untouched_older_players_setup_is_not_rewritten(tmp_path):
-    stored = {"CDJ_MODEL": "xdj1000", "QEMU_BUILD": "/old"}
+    stored = {"CDJ_MODEL": "xdj1000", "CDJ_CONTROLLER": "none", "QEMU_BUILD": "/old"}
     s = _setup(tmp_path, "xdj1000", stored)
+    s.configured = True
     s.step_config()
     assert not s.ask5
 
@@ -202,12 +205,12 @@ def test_every_profile_launches_and_installs_consistently():
 
 
 def test_a_profile_without_its_launch_line_is_refused(tmp_path, monkeypatch):
-    text = open(os.path.join(model.models_dir(), "xdj1000.conf"), encoding="utf-8").read()
-    (tmp_path / "broken.conf").write_text(text.replace("MODEL_LAUNCH=deck", ""))
-    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    text = open(units.profile("xdj1000"), encoding="utf-8").read()
+    profile_path(tmp_path, "broken").write_text(text.replace("MODEL_LAUNCH=deck", ""))
+    monkeypatch.setattr(model, "emu_dir", lambda: str(tmp_path))
     with pytest.raises(model.ModelError):
         model.load("broken")
-    (tmp_path / "broken.conf").write_text(text.replace("MODEL_LAUNCH=deck", "MODEL_LAUNCH=decks"))
+    profile_path(tmp_path, "broken").write_text(text.replace("MODEL_LAUNCH=deck", "MODEL_LAUNCH=decks"))
     with pytest.raises(model.ModelError):
         model.load("broken")
 
@@ -215,10 +218,10 @@ def test_a_profile_without_its_launch_line_is_refused(tmp_path, monkeypatch):
 def test_a_snapshot_of_a_model_with_no_steps_is_refused(tmp_path, monkeypatch):
     from launcher import deck
 
-    with open(os.path.join(model.models_dir(), "xdj1000.conf"), encoding="utf-8") as f:
+    with open(units.profile("xdj1000"), encoding="utf-8") as f:
         kept = [line for line in f if not line.startswith("MODEL_LOAD_STEPS=")]
-    (tmp_path / "stepless.conf").write_text("".join(kept))
-    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    profile_path(tmp_path, "stepless").write_text("".join(kept))
+    monkeypatch.setattr(model, "emu_dir", lambda: str(tmp_path))
     m = model.load("stepless")
     assert m.idle_s and not m.load_steps
     with pytest.raises(SystemExit):
@@ -298,11 +301,19 @@ def test_a_linux_player_is_asked_link_sound_and_a_controller_mapped_for_it(tmp_p
     assert saved["CDJ_DECKS"] == ""
 
 
-@pytest.mark.parametrize("player, controller", [("cdj3000x", "roland-dj-202"), ("xdjaz", "learn")])
+@pytest.mark.parametrize("player, controller", [("cdj3000x", "learn"), ("xdjaz", "learn")])
 def test_a_linux_player_gets_no_controller_it_has_no_mapping_for(tmp_path, player, controller):
     s = _setup(tmp_path, player, {"CDJ_MODEL": player}, controller=controller)
     s.step_config()
     assert conf.load(s.lay.conf)["CDJ_CONTROLLER"] == "none"
+
+
+@pytest.mark.parametrize("player", ["cdj3000", "cdj3000x", "cdj1500x", "cdj2000nxs", "xdj1000mk2", "cdj400"])
+def test_a_one_deck_player_takes_any_controller_with_a_mapping(tmp_path, player):
+    s = _setup(tmp_path, player, {"CDJ_MODEL": player}, controller="roland-dj-202")
+    s.py_midi, s.midi_fix = "", ""
+    s.step_config()
+    assert conf.load(s.lay.conf)["CDJ_CONTROLLER"] == "roland-dj-202"
 
 
 def test_a_linux_players_bridge_drives_its_panel_with_its_own_mapping(tmp_path, monkeypatch, capsys):
@@ -329,7 +340,10 @@ def test_a_linux_player_with_no_controller_is_told_how_to_attach_one(capsys):
     assert start._vm_bridge(Layout(), model.load("xdjaz"), c) is None
     assert "--controller <name> --model xdjaz" in capsys.readouterr().out
     assert start._vm_bridge(Layout(), model.load("cdj3000x"), c) is None
-    assert capsys.readouterr().out == ""
+    assert "--controller <name> --booth 1:cdj3000x:x31:0 --relay" in capsys.readouterr().out
+    bridge = start._vm_bridge(Layout(), model.load("cdj3000x"), dict(c, CDJ_CONTROLLER="roland-dj-202",
+                                                                     CDJ_MIDI_PYTHON=sys.executable))
+    assert bridge[-2:] == ["--booth", "1:cdj3000x:x31:0"]
 
 
 def _bare_tree(tmp_path, monkeypatch, conf_text):
@@ -616,7 +630,7 @@ def test_setup_offers_to_stop_a_running_player_before_the_module_is_built(tmp_pa
     from launcher import chain
     s = _setup(tmp_path, "xdjaz")
     running, stopped = [4], []
-    monkeypatch.setattr(chain, "pgrep_count", lambda name: running[0])
+    monkeypatch.setattr(chain, "running_qemus", lambda: dict.fromkeys(range(running[0]), "qemu-system-sh4"))
 
     def stop(lay):
         stopped.append(lay)

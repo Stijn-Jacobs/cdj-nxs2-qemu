@@ -78,7 +78,7 @@ for _p in (EMU, os.path.join(EMU, "scripts", "run")):
         sys.path.insert(0, _p)
 
 import snapshot_deck  # noqa: E402
-from launcher import deck, firmware, host, model, sites, snapshot  # noqa: E402
+from launcher import deck, firmware, host, model, sites, snapshot, units  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 
 FRAMES = 4
@@ -176,7 +176,7 @@ def plan(m, face):
     the steps every run goes through, pictures named in order, and the
     points left out for a key the face does not wire."""
     if not m.load_steps:
-        raise CheckError("models/%s.conf sets no MODEL_LOAD_STEPS to load a track with" % m.id)
+        raise CheckError("%s sets no MODEL_LOAD_STEPS to load a track with" % units.name(m.id))
     keys = {"PLAY/PAUSE": find_key(face, PLAY), "BROWSE": find_key(face, BROWSE),
             "ROTARY PUSH": find_key(face, ROTARY_PUSH),
             "TIME MODE": find_key(face, TIME_MODE),
@@ -546,7 +546,7 @@ def prepare(args):
         raise CheckError("the %s is a Linux player that starts as a virtual machine; mod_check.py runs "
                          "one-window decks (MODEL_LAUNCH=deck)" % m.title)
     if not m.idle_s:
-        raise CheckError("models/%s.conf sets no MODEL_IDLE_S, the seconds to its idle screen" % m.id)
+        raise CheckError("%s sets no MODEL_IDLE_S, the seconds to its idle screen" % units.name(m.id))
     lay = Layout()
     missing = deck.missing_images(lay, m)
     if missing:

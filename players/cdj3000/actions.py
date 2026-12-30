@@ -17,7 +17,7 @@ adds TIME MODE. A key marked CONFIRMED was pressed on a running player and its
 effect seen.
 """
 
-from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, frame_bits, resolver
+from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, dim_levels, frame_bits, resolver
 from players.cdj3000x.actions import FrameLevel, FrameWord, pad_rgb  # noqa: F401
 
 # The CDJ-3000X's jog layout, moved: position u16 at 0x1a, pulse period u16
@@ -90,6 +90,10 @@ LAMPS = {
     "jog_mode": (0x08, 0x80),
     "reverse": (0x09, 0x10),
 }
+
+# The keys with a dim backlight. REV's is left out: its pair was not told apart.
+DIM_LAMPS = dim_levels(LAMPS, "play", "cue", "loop_in", "loop_out", "reloop", "tempo_reset", "master_tempo",
+                       "jog_mode", "reverse")
 
 # The jog's ring light: red level in bits 1:0, white in bits 3:2.
 JOG_RING = 0x03

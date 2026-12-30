@@ -172,16 +172,43 @@ class Replay:
                 self.wake.wait(wait - 0.002)
 
 
-class Deck:
+class DeckPort:
+    """What a deck says about its USB port (hw/dj/common/usbf_host.c): its
+    "configured" or "detached" line, taken apart in `fields`, and its HID report
+    descriptor. The machine repeats both every second."""
+
+    def __init__(self):
+        self.addr = None
+        self.status_text = None
+        self.fields = {}
+
+    def status(self, text):
+        if text.startswith('hid_desc='):
+            self.on_descriptor(bytes.fromhex(text[9:]))
+            return
+        if text == self.status_text:
+            return
+        self.status_text = text
+        self.fields = dict(f.split('=', 1) for f in text.split() if '=' in f)
+        print('deck: ' + text, flush=True)
+        self.on_status()
+
+    def on_status(self):
+        """The line changed."""
+
+    def on_descriptor(self, data):
+        """The HID report descriptor came."""
+
+
+class Deck(DeckPort):
     """The datagram side: who the deck is, and which endpoint carries MIDI."""
 
     def __init__(self, on_message):
+        super().__init__()
         self.on_message = on_message
-        self.addr = None
         self.midi_in = 0x85
         self.midi_out = 0x04
         self.sysex = {}
-        self.last_status = None
 
     def datagram(self, data, addr):
         self.addr = addr
@@ -192,15 +219,9 @@ class Deck:
             for cable, message in decode_usb_midi(data[9:], self.sysex):
                 self.on_message(cable, message, vt)
 
-    def status(self, text):
-        # the machine repeats it every second
-        if text == self.last_status:
-            return
-        self.last_status = text
-        print('deck: ' + text, flush=True)
-        fields = dict(f.split('=', 1) for f in text.split() if '=' in f)
-        self.midi_in = int(fields.get('midi_in', '85'), 16)
-        self.midi_out = int(fields.get('midi_out', '04'), 16)
+    def on_status(self):
+        self.midi_in = int(self.fields.get('midi_in', '85'), 16)
+        self.midi_out = int(self.fields.get('midi_out', '04'), 16)
 
     def send(self, sock, message):
         if self.addr and self.midi_out:

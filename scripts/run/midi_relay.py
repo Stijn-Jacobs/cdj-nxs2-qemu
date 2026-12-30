@@ -26,6 +26,14 @@ binds, and every datagram goes to every connected bridge prefixed with its tag:
 
     show1 state frm beat=3 bars=13 ...
 
+With several clients, a window and a bridge, each hears what the others send,
+so a drawn control follows the controller:
+
+    show1 sent 0x04:127:0:lvl
+
+A client that connects gets the last value of every level the same way, and
+the keys of one that leaves are let go.
+
 The relay binds, not the machine, so a machine running without a relay just
 finds nobody listening and carries on.
 """
@@ -87,7 +95,9 @@ class StateIn:
         self.pattern = pattern
         self.socks = {}
         self.clients = set()
+        self.levels = {}                # (tag, offset) -> the line that set it last
         self.lock = threading.Lock()
+        self.writing = threading.Lock()     # one line at a time to a client
         # A loopback UDP pair, not os.pipe(): select() on Windows accepts only
         # sockets.
         self.wake_r = cdj_panelsock.socket.socket(
@@ -113,6 +123,19 @@ class StateIn:
     def add_client(self, wfile):
         with self.lock:
             self.clients.add(wfile)
+            levels = b"".join(self.levels.values())
+        if levels:
+            self._write(wfile, levels)
+
+    def sent(self, tag, off, datagram, sender):
+        """What one client sends, for the others, and a level for later ones."""
+        line = f"{tag} sent {datagram}\n".encode()
+        with self.lock:
+            if datagram.endswith(":lvl"):
+                self.levels[tag, off] = line
+            alone = not self.clients - {sender}
+        if not alone:
+            self._broadcast(line, sender)
 
     def drop_client(self, wfile):
         with self.lock:
@@ -136,15 +159,19 @@ class StateIn:
                     line = f"{tag} state {data.decode('ascii', 'replace').strip()}\n"
                     self._broadcast(line.encode())
 
-    def _broadcast(self, line):
+    def _write(self, client, data):
+        try:
+            with self.writing:
+                client.write(data)
+                client.flush()
+        except OSError:
+            self.drop_client(client)
+
+    def _broadcast(self, line, sender=None):
         with self.lock:
-            clients = list(self.clients)
-        for w in clients:
-            try:
-                w.write(line)
-                w.flush()
-            except OSError:
-                self.drop_client(w)
+            clients = [c for c in self.clients if c is not sender]
+        for client in clients:
+            self._write(client, line)
 
 
 class Handler(socketserver.StreamRequestHandler):
@@ -152,6 +179,7 @@ class Handler(socketserver.StreamRequestHandler):
         print(f"bridge connected from {self.client_address[0]}", flush=True)
         state = self.server.state
         state.add_client(self.wfile)
+        held = set()                    # (tag, offset, bits) of keys this client has down
         try:
             for raw in self.rfile:
                 line = raw.decode("utf-8", "replace").strip()
@@ -162,11 +190,20 @@ class Handler(socketserver.StreamRequestHandler):
                     print(f"  malformed: {line!r}", flush=True)
                     continue
                 tag, off, val, dur, op = m.groups()
-                state.ensure(tag)
-                self.server.fanout.send(tag, f"{off}:{val}:{dur}:{op or 'or'}")
+                if op in ("hold", "rel"):
+                    (held.add if op == "hold" else held.discard)((tag, off, val))
+                self._pass(tag, off, f"{off}:{val}:{dur}:{op or 'or'}")
         finally:
             state.drop_client(self.wfile)
+            for tag, off, val in sorted(held):
+                self._pass(tag, off, f"{off}:{val}:0:rel")
         print("bridge disconnected", flush=True)
+
+    def _pass(self, tag, off, datagram):
+        """One datagram to the machine, and to the other clients."""
+        self.server.state.ensure(tag)
+        self.server.fanout.send(tag, datagram)
+        self.server.state.sent(tag, off, datagram, self.wfile)
 
 
 class Server(socketserver.ThreadingTCPServer):

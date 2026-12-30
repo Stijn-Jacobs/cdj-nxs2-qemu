@@ -41,6 +41,8 @@
  *           scif7's, raw.
  *   hpi     the D810's host port on CS1, hpi1 protocol to c6747run; PF0 is
  *           its reset pin there when there is no aisboot
+ *   speakers  the master's sound, for the host to play at the rate fs=
+ *   phones  the headphones' sound, the same way, on its audiodev "headphones"
  *   p<port><bit>  any port pin, one byte '0'/'1' per edge (pj13, pc5, ...)
  *
  * The audio ports (SSIF) are clocked from outside, by the frame rate fs=.
@@ -54,6 +56,7 @@
  * reads back.
  */
 #include "sh7269.h"
+#include "cdj_speaker_chr.h"
 #include "chardev/char.h"
 #include "hw/i2c/i2c.h"
 #include "qemu/cutils.h"
@@ -326,6 +329,13 @@ static void mixer_init(MachineState *machine)
     }
     sh7269_port_attach_chardevs(port);
     mixer_straps(port, m->high);
+    if (audio.outside_fs) {
+        cdj_speaker_chr_new(qemu_chr_find("speakers"), "sh7269mixer",
+                            audio.outside_fs, "the mixer's master", NULL);
+        cdj_speaker_chr_new(qemu_chr_find("phones"), "sh7269mixer headphones",
+                            audio.outside_fs, "the mixer's headphones",
+                            "headphones");
+    }
 
     create_unimplemented_device("sh7269.cpg", 0xFFFE0000, 0x10000);
     create_unimplemented_device("sh7269.bsc", 0xFFFC0000, 0x2000);

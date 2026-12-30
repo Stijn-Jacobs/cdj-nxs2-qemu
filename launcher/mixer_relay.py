@@ -13,6 +13,11 @@ the panel stand-in when it connects and whenever it changes. Ops: w8 a byte,
 w10 a 10-bit little-endian word, add16 adds to a 16-bit one, f<mask> the bits of the mask, hold and rel set
 and clear bits.
 
+The window and a controller's bridge can both be connected: each hears what the
+other sends as `<tag> sent p<off>:<val>:<op>`, and one that connects gets the
+last value of every knob, fader and switch the same way. The keys of one that
+leaves are let go.
+
 The lamp frames the main CPU sends its panel come back on the same link and go
 to the app as `<tag> state pnl <hex>`, repeated every second so that it knows
 the mixer is still there: until the stand-in, which passes a frame on at least
@@ -82,6 +87,8 @@ class Relay:
         self.lamps = None               # the last whole lamp frame, while the panel is connected
         self.repeat = 0.0
         self.heard = 0.0                # when that frame came
+        self.levels = {}                # (offset, op) -> the datagram that set it last
+        self.held = {}                  # each app: the keys it has down, as (offset, bits)
         self.pending = {}               # each connection: what it sent short of a whole line or frame
         self.sel = selectors.DefaultSelector()
         self.apps, self.panels = set(), set()
@@ -112,8 +119,14 @@ class Relay:
         self.sel.register(s, selectors.EVENT_READ, None)
         if clients is self.panels:
             self._send(s, self.controls)
-        elif self.lamps:
+            return
+        if self.levels:
+            self._send(s, b"".join(self._sent(d) for d in self.levels.values()))
+        if self.lamps:
             self._show()
+
+    def _sent(self, datagram):
+        return f"{self.tag} sent {datagram}\n".encode()
 
     def _drop(self, s):
         if self.pending.pop(s, None) is None:
@@ -124,6 +137,8 @@ class Relay:
         s.close()
         if not self.panels:
             self.lamps = None
+        for off, bits in sorted(self.held.pop(s, ())):
+            self._take([f"{off}:{bits}:rel"], s)
 
     def _send(self, s, data):
         try:
@@ -153,11 +168,27 @@ class Relay:
                 self._show()
             return
         *lines, self.pending[s] = data.split(b"\n")
-        controls = self.controls
-        for line in lines:
-            tag, _, datagram = line.decode("ascii", "replace").strip().partition(" ")
-            if tag == self.tag:
-                controls = moved(controls, datagram)
+        named = [line.decode("ascii", "replace").strip().partition(" ") for line in lines]
+        self._take([datagram for tag, _, datagram in named if tag == self.tag], s)
+
+    def _take(self, datagrams, sender):
+        """What one app moves: into the frame, and to the other apps."""
+        controls, told = self.controls, b""
+        for datagram in datagrams:
+            m = LINE.fullmatch(datagram)
+            if not m:
+                continue
+            controls = moved(controls, datagram)
+            told += self._sent(datagram)
+            op = m[3]
+            if op in ("hold", "rel") and sender in self.apps:
+                held = self.held.setdefault(sender, set())
+                (held.add if op == "hold" else held.discard)(("p" + m[1], m[2]))
+            elif op.startswith(("w", "f")):
+                self.levels[m[1], op] = datagram
+        if told:
+            for app in [a for a in self.apps if a is not sender]:
+                self._send(app, told)
         if controls != self.controls:
             self.controls = controls
             for panel in list(self.panels):

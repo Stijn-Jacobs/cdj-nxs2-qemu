@@ -10,6 +10,7 @@
  *   0x16C bit 0   in:  the DSP's HINT pin, active low
  *   0x12E bit 1   in:  USB power switch overcurrent, active low
  *   0x12E bit 4   in:  the USB STOP key, active low
+ *   0x168 bit 2   out: the lamp at the USB port
  * Every other register keeps what is written to it.
  */
 #define PFC_BASE        0x04050000
@@ -28,6 +29,8 @@
 #define PFC_USB_STATUS  0x12E
 #define PFC_USB_OC_BIT  0x02
 #define PFC_USB_STOP_BIT 0x10
+#define PFC_USB_LAMP    0x168
+#define PFC_USB_LAMP_BIT 0x04
 
 /* The DSP samples the pins every few cycles. MAIN changes the two command
  * bits with two byte stores, bit 1 first, so a change of both at once (0 to 3
@@ -43,6 +46,13 @@ typedef struct XdjPfc {
     const CdjDspWires *dsp;
     QEMUTimer *settle;
 } XdjPfc;
+
+static XdjPfc *xdj_pfc;
+
+bool xdj1000_pfc_usb_lamp(void)
+{
+    return xdj_pfc->reg[PFC_USB_LAMP] & PFC_USB_LAMP_BIT;
+}
 
 static uint64_t pfc_read(void *opaque, hwaddr off, unsigned size)
 {
@@ -123,6 +133,7 @@ void xdj1000_pfc_init(MemoryRegion *sysmem, const CdjDspWires *dsp)
 {
     XdjPfc *s = g_new0(XdjPfc, 1);
 
+    xdj_pfc = s;
     s->dsp = dsp;
     s->settle = timer_new_ns(QEMU_CLOCK_VIRTUAL, pfc_settled, s);
     vmstate_register_any(NULL, &vmstate_pfc, s);

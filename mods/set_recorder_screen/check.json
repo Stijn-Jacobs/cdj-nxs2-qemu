@@ -1,0 +1,12 @@
+{
+ "players": {
+  "cdj2000nxs2": {
+   "regions": {"row": [16, 457, 784, 480]},
+   "hold_s": 1.5,
+   "steps": [
+    {"name": "TAG LIST + INFO starts the recording: the row's time runs", "press": "taglist+information", "expect": ["runs:row"]},
+    {"name": "and stops it: the row stands still", "press": "taglist+information", "expect": ["holds:row"]}
+   ]
+  }
+ }
+}

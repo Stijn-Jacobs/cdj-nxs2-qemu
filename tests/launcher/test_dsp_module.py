@@ -242,7 +242,10 @@ def test_a_mixer_module_of_another_build_is_not_loaded(lay, key):
 
 
 @pytest.mark.parametrize("player, stamped, outdated", [("xdjaz", None, True), ("xdjaz", "0", True), ("xdjaz", "1", False),
-                                                       ("xdjxz", None, False), ("opusquad", None, True)])
+                                                       ("xdjxz", None, False), ("opusquad", None, True),
+                                                       # made before their waiting loop ran natively: half the speed
+                                                       ("djm450", "1", True), ("djm450", "2", False),
+                                                       ("djm750mk2", "1", True), ("djm750mk2", "2", False)])
 def test_a_mixer_module_of_an_older_recipe_loads_and_is_built_again(lay, monkeypatch, capsys, player, stamped, outdated):
     m, mixer_dsp = _mixer(lay, player)
     folder = os.path.join(lay.jit_cache, m.mixer_module_dir)
@@ -286,7 +289,7 @@ def simple_mix(lay, monkeypatch):
 
     monkeypatch.setattr(host, "free_memory_mb", lambda: 16000)
     monkeypatch.setattr(start.subprocess, "run", run)
-    monkeypatch.setattr(chain, "pgrep_count", lambda name: 0)
+    monkeypatch.setattr(chain, "running_qemus", dict)
     monkeypatch.setattr(mixer_dsp, "settle", settle)
     env = {"CDJ_MIXER_DSP": "0", mixer_dsp.TOLD: "1"}
     lay.conf = os.path.join(lay.root, "cdj.conf")

@@ -106,11 +106,14 @@ def test_older_decks_press_the_direction_at_0x0f(model, monkeypatch):
     assert ca.resolve("direction_rev") is a
 
 
-@pytest.mark.parametrize("model", [None, "cdj2000nxs2", "xdj1000", "xdj700"])
-def test_other_decks_keep_the_nxs2_direction_lever(model, monkeypatch):
+def test_a_deck_without_a_direction_key_has_no_action_for_one(monkeypatch):
     monkeypatch.delenv("CDJ_MODEL", raising=False)
-    assert ca.resolve("direction_rev", model=model) is ca.ACTIONS["direction_rev"]
-    assert ca.resolve("cue", model="cdj2000") is ca.ACTIONS["cue"]
+    for model in (None, "cdj2000nxs2"):
+        assert ca.resolve("direction_rev", model=model) is ca.ACTIONS["direction_rev"]
+    for model in ("xdj1000", "xdj700"):
+        assert "direction_rev" not in ca.actions_of(model)
+        with pytest.raises(KeyError):
+            ca.resolve("direction_rev", model=model)
 
 
 def test_the_cdj900nxs_actions_are_its_faces_keys(monkeypatch):
@@ -319,3 +322,18 @@ def test_a_field_stop_is_written_into_its_bits_alone(hi, lo, positions, share, l
 def test_a_field_with_values_writes_each_stops_own_reading():
     curve = ca.FrameField("crossfader_curve", "m0x5b", ca.GUESS, 5, 4, 3, values=(1, 0, 2))
     assert [curve.at(k / 2) for k in range(3)] == ["m0x5b:1:f0x30", "m0x5b:0:f0x30", "m0x5b:2:f0x30"]
+
+
+@pytest.mark.parametrize("model, divided", [
+    ("cdj2000", 555560), ("cdj2000nxs", 555560), ("cdj900", 555560), ("cdj900nxs", 555560), ("xdj1000", 555560),
+    ("cdj850", 555560), ("xdj700", 370370), ("cdj350", 370370), ("xdj1000mk2", 555560)])
+def test_an_older_decks_platter_reports_33_rpm_in_the_period_it_divides(model, divided):
+    """What each player's own program divides by the period, for its speed in tenths of a percent.
+    The XDJ-1000MK2 divides 277780, but takes the period as half of what the jog sends: it bends
+    by 18 % at twice 33 1/3 rpm with 555.56 and by 42 % with 277.78."""
+    platter = ca.Platter(**ca.player_face(model)["jog"]["counter"])
+    step = 1.0025 / platter.nominal_tps
+    for i in range(round(1 / step)):    # a second at 33 1/3 rpm
+        platter.tick(1, i * step)
+        platter.datagrams(i * step)
+    assert divided / platter.last_period / 10 == pytest.approx(100, rel=0.08)

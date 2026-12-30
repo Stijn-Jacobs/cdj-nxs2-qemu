@@ -10,7 +10,8 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(HERE))]
+sys.path[:0] = [HERE, os.path.join(HERE, "daw"), os.path.dirname(os.path.dirname(HERE))]
+import effects  # noqa: E402
 from launcher import model  # noqa: E402
 from recorder import players, setfolder  # noqa: E402
 
@@ -29,10 +30,24 @@ def player_rows():
 
 
 def made_by(daw, mid, group, name):
-    """The plugin of this DAW for an effect of a player, where it comes close."""
-    spec = ((players.load(mid).get("mixer") or {}).get("own_effects") or {}).get(name)
-    plugin = daw["plugins"].get(spec["block"]) if spec and spec["knobs"] == group else None
-    return plugin["name"] if plugin else "as recorded"
+    """What this DAW makes an effect of a player with, where it comes close."""
+    spec = effects.own(players.load(mid).get("mixer") or {}, daw).get((group, name))
+    if not spec:
+        return "as recorded"
+    used = [part["block"] for part in effects.parts(spec)]
+    if all("side" in part["laws"] for part in effects.parts(spec)) and daw.get("one_row"):
+        used = used[:1]         # one device for both sides
+    names = " and ".join((["clips"] if "slows" in spec.get("sweep", {}) else []) + [
+        "clips" if block == effects.REPEAT else "%s%s" % (
+            "%d " % used.count(block) if used.count(block) > 1 and block != "volume" else "", daw["plugins"][block]["name"])
+        for block in dict.fromkeys(used)])
+    return names + (", similar" if spec.get("alike") == "similar" else "")
+
+
+def checked(mid, group, name):
+    """How it is known that an effect made by a DAW sounds like the player's."""
+    spec = ((players.load(mid).get("mixer") or {}).get("own_effects") or {}).get(group, {}).get(name)
+    return "" if not spec else "compared" if spec.get("compared") else "by calculation"
 
 
 def effect_rows(daws):
@@ -40,13 +55,13 @@ def effect_rows(daws):
         for group, kinds in players.effects(mid).items():
             for name, kind in kinds.items():
                 yield [model.load(mid).title, GROUPS[group], name, kind] + [
-                    made_by(daw, mid, group, name) for daw in daws]
+                    made_by(daw, mid, group, name) for daw in daws] + [checked(mid, group, name)]
 
 
 def tables():
     daws = setfolder.daws()
     return {"players": table(("player", "firmware", "recording", "mixer in the set"), player_rows()),
-            "effects": table(["player", "", "effect", "kind"] + [daw["title"] for daw in daws], effect_rows(daws)),
+            "effects": table(["player", "", "effect", "kind"] + [daw["title"] for daw in daws] + ["checked"], effect_rows(daws)),
             "daws": table(("DAW", "file", "written by", "by recset.py"),
                           ((daw["title"], "`%s`" % daw["file"], "`daw/%s`" % daw["writer"],
                             "yes" if daw["by_itself"] else "no") for daw in daws))}

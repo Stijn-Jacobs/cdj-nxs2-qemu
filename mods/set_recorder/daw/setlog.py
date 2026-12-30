@@ -7,7 +7,9 @@ One JSON object a line, sorted by time: "t" seconds into the set, "deck" 1-4
 """
 import bisect
 import copy
+import itertools
 import json
+import math
 import os
 import re
 
@@ -25,17 +27,27 @@ STEADY_S = 5.0          # a deck gives the set's tempo once it has held a speed 
 TAP_S = 2.5             # a run shorter than this is a tap on CUE or a push of the jog
 UNHEARD = 0.01          # a deck's gain below this is silence
 DRIFT_S = 0.010         # how far a clip may run off where the deck was by playing at a speed other clips have
-SHORT_DRIFT_S = 0.025   # the same for a clip under SHORT_CLIP_S; a tap has no limit, it is over at once
+SHORT_DRIFT_S = 0.025   # the same for a clip under SHORT_CLIP_S
 SHORT_CLIP_S = 6.0
+TAP_OFF = 0.1           # and for one under TAP_S, of its length: a tap is over at once, but not at another speed altogether
 STAMP_S = 0.008         # how far the two ends of a run may be off, so how much a short run says about tempo
 SHORT_S = 0.05          # pieces shorter than this are nothing to hear
+SLOWEST = 0.25          # a deck slower than this has a hand on its platter and is next to silent: in a
+                        # recording 30 dB down at 0.07 of the speed. Not every DAW has a clip slower than this either
+BY_HAND = 0.15          # a deck this far from its track's own speed and tempo is bent, braked or scratched
+FINE_S = 0.002          # and then a new piece starts this far off a straight line, as its speed is never still
+SCRATCH = (0.5, 2.0)    # outside these a platter is turned by hand, and then key lock does nothing
+SCRATCH_GAP_S = 0.3     # turns of a scratch closer than this are one
+EFFECT_GAP_S = 1.0      # an effect that rests for less than this is told as one
 PROJECT_BPM = 120.0     # for a set with no analysed tempo at all
 BEAT_GAINS = ("trim", "fader", "xfader_gain")
 EQ = ("eq_low", "eq_mid", "eq_high")
 COLOR_REST = 0.02       # a SOUND COLOR FX knob this near its middle does nothing
 EFFECT_KNOBS = ("color", "color_fx", "color_parameter", "beatfx")
 NOT_EXPORTED = ("color", "color_fx", "beatfx")
-EFFECTS = ("recorded", "daw", "none")   # what a project can do with them
+NO_TEXT = re.compile("[\0-\x1f\ud800-\udfff\ufffe\uffff]")
+SLOW_STEP_S = 0.012     # the shortest clips a deck that is stopped is cut into
+EFFECTS = ("recorded", "daw", "similar", "none")   # what a project can do with them
 
 
 def read(path):
@@ -49,14 +61,13 @@ def daw(name):
         return json.load(f)
 
 
-def mixer_of(player):
-    """The mixer line of a player by its name on the unit, for a log from before it had
-    that line; {} when it is not known."""
+def record_of(player):
+    """What the recorder knows of a player by its name on the unit; {} when it is not known."""
     path = os.path.join(HERE, "..", re.sub(r"\W", "", player).lower(), "record.json")
     if not os.path.isfile(path):
         return {}
     with open(path, encoding="utf-8") as f:
-        return json.load(f).get("mixer") or {}
+        return json.load(f)
 
 
 class Load:
@@ -65,7 +76,8 @@ class Load:
     def __init__(self, deck, value):
         self.deck = deck
         self.file = value["file"]
-        self.title = value.get("title") or os.path.splitext(os.path.basename(self.file))[0]
+        # No project can hold a control character, which a title off a file's tags may have.
+        self.title = NO_TEXT.sub(" ", value.get("title") or "").strip() or os.path.splitext(os.path.basename(self.file))[0]
         self.bpm = value.get("bpm") or 0.0
         self.duration = value.get("duration") or 0.0
         self.beats = value.get("beats") or []
@@ -103,6 +115,7 @@ class Set:
         self.effects = []       # the "audio" lines of role "effects": what an effect worked on, as heard
         self.unheard = 0        # taps on CUE that are left out
         self.mixer, player = None, ""
+        self.isolator = False   # whether the EQ knobs worked as an isolator
         current, keylock = {}, {}
         for row in rows:
             t, deck, event, value = row["t"], row["deck"], row["event"], row.get("value")
@@ -149,6 +162,8 @@ class Set:
                         self.cues.append((t, deck, value["number"]))
             elif event in BEAT_GAINS or event in EQ or event == "master":
                 self.controls.setdefault((deck, event), []).append((t, value))
+            elif event == "eq_mode":
+                self.isolator |= value == "ISOLATOR"
             elif event in EFFECT_KNOBS:
                 self.knobs.setdefault((deck, event), []).append((t, value))
             if event == "color" and abs(value) < COLOR_REST:
@@ -156,8 +171,12 @@ class Set:
             elif event in NOT_EXPORTED and value not in (0, None, False) and not (
                     isinstance(value, dict) and not value.get("on")):
                 self.skipped.add(event)
-        known = mixer_of(player)
-        self.mixer = known if self.mixer is None else dict(self.mixer, own_effects=known.get("own_effects"))
+        known = record_of(player)
+        # What is to be said of a piece of its recording. The recorder that wrote no mixer line took the player's output.
+        self.recording = (known.get("log") or {}).get("master") or {} if self.mixer else {}
+        known = known.get("mixer") or {}    # for a log from before it had that line
+        self.mixer = known if self.mixer is None else dict(
+            self.mixer, own_effects=known.get("own_effects"), eq=known.get("eq") or self.mixer.get("eq"))
         for load in self.loads:
             load.runs = [(lock, run) for lock, run in load.runs
                          if len(run) > 1 and run[-1][0] - run[0][0] >= SHORT_S]
@@ -277,14 +296,14 @@ def moves(values):
 
 class Eq:
     """The three EQ knobs of a deck in a DAW: each a band, or several set alike. `bands` is what
-    the DAW stores for each knob's, low, mid, high. A player's mixer line has them for the DAWs
-    they were fitted in; any other mixer gets the DAW's plain ones."""
+    the DAW stores for each knob's, low, mid, high. They are those of the mixer in the log, fitted in
+    this DAW; without them there is no EQ, as another mixer's or a plain one would sound otherwise."""
 
-    def __init__(self, mixer, daw, plain, share=1):
+    def __init__(self, mixer, daw, share=1):
         laws = mixer.get("eq") or {}
         fitted = laws.get(daw)
         self.fitted = bool(fitted)
-        self.bands = fitted["bands"] if fitted else plain
+        self.bands = fitted["bands"] if fitted else ()
         self.knob_db = laws["knob_db"] if fitted else None
         self.set_db = fitted["set_db"] if fitted else None
         self.share = share      # how many bands add up to the knob
@@ -292,7 +311,7 @@ class Eq:
     def gain(self, band, db):
         """What each band of a knob is set to for what the player logs, in dB. A boost was not
         measured on any player: the bands take equal parts of it."""
-        if db >= 0 or not self.fitted:
+        if db >= 0:
             return db / self.share
         (half, full), (at_half, at_full) = self.knob_db, self.set_db[band]
         if db >= half:
@@ -300,7 +319,7 @@ class Eq:
         return at_half + (at_full - at_half) * min(1.0, (db - half) / (full - half))
 
     def beyond(self, changes):
-        """Whether a knob was turned further down than its bands were fitted for."""
+        """Whether a knob was turned further down than an EQ goes: then it was an isolator."""
         return self.fitted and any(v < self.knob_db[1] - 0.1 for _, v in changes)
 
 
@@ -401,11 +420,14 @@ class Tempo:
 
 
 class Piece:
-    """A stretch of a track that plays at one speed: one clip."""
+    """A stretch of a track that plays at one speed: one clip. `speed` is 1 where the track is at its own."""
 
-    def __init__(self, load, keylock, beat0, beat1, s0, s1):
-        self.load, self.keylock = load, keylock
+    def __init__(self, load, keylock, beat0, beat1, s0, s1, seconds, drift=None):
+        """`drift` is how far a clip of it may run off, for a short one inside a run."""
+        self.load, self.drift = load, drift
         self.beat0, self.beat1, self.s0, self.s1 = beat0, beat1, s0, s1
+        self.speed = (s1 - s0) / seconds
+        self.keylock = keylock and SCRATCH[0] <= self.speed <= SCRATCH[1]
 
     @property
     def per_beat(self):
@@ -424,8 +446,20 @@ def pieces(load, tempo):
             (t0, s0), (t1, s1) = next((p, q) for p, q in zip(run, run[1:]) if q[0] >= at)
             samples.append((at, s0 + (s1 - s0) * (at - t0) / (t1 - t0)))
         points = [(tempo.beat(t), s) for t, s in sorted(samples)]
-        out += [Piece(load, keylock, b0, b1, s0, s1) for b0, s0, b1, s1 in lines(points)
-                if b1 > b0 and s1 > s0]
+        straight = [line for line in lines(points) if line[2] > line[0]]
+        seconds = lambda b0, b1: tempo.time(b1) - tempo.time(b0)
+        longest = max(straight, key=lambda line: line[2] - line[0], default=None)
+        for line in straight:
+            b0, s0, b1, s1 = line
+            usual = 1.0 if longest is line else (longest[3] - longest[1]) / seconds(longest[0], longest[2])
+            speed = (s1 - s0) / seconds(b0, b1)
+            if len(straight) == 1:
+                out.append(Piece(load, keylock, b0, b1, s0, s1, seconds(b0, b1)))
+            elif min(abs(speed - usual), abs(speed - 1)) < BY_HAND:
+                out.append(Piece(load, keylock, b0, b1, s0, s1, seconds(b0, b1), FIT_S))
+            else:
+                turns = fit([(b, s) for b, s in points if b0 <= b <= b1], FINE_S)
+                out += [Piece(load, keylock, b, e, at, to, seconds(b, e), FINE_S) for (b, at), (e, to) in zip(turns, turns[1:]) if e > b]
     return out
 
 
@@ -450,10 +484,18 @@ class Clip:
     def at(self, beat):
         return self.s0 + (beat - self.beat0) * self.speed.per_beat
 
+    def settle(self, parts):
+        """Moves what plays so that it is as far before as after where the deck was, over all the parts of the clip:
+        its first may be a short one, and that says little. A tap stays right where it begins."""
+        spans = [part.beat1 - part.beat0 for part in parts]
+        if sum(part.s1 - part.s0 for part in parts) >= TAP_S:
+            self.s0 += sum(span * ((part.s0 + part.s1) / 2 - self.at((part.beat0 + part.beat1) / 2))
+                           for span, part in zip(spans, parts)) / sum(spans)
+
 
 def limit(seconds):
     """How far a clip that long may run off."""
-    return float("inf") if seconds < TAP_S else SHORT_DRIFT_S if seconds < SHORT_CLIP_S else DRIFT_S
+    return max(SHORT_DRIFT_S, TAP_OFF * seconds) if seconds < TAP_S else SHORT_DRIFT_S if seconds < SHORT_CLIP_S else DRIFT_S
 
 
 def clips(parts, own):
@@ -465,7 +507,8 @@ def clips(parts, own):
 
         def off(speed, piece=piece, seconds=seconds):
             return abs(speed.per_beat / piece.per_beat - 1) * seconds
-        fits = [s for s in speeds if off(s) < limit(seconds) and
+        most = piece.drift if piece.drift and seconds < TAP_S else limit(seconds)
+        fits = [s for s in speeds if off(s) < most and
                 (seconds < TAP_S or s.own or s.keylock == piece.keylock)]
         if own in fits and off(own) < DRIFT_S:
             chosen[piece] = own
@@ -474,65 +517,180 @@ def clips(parts, own):
         else:
             chosen[piece] = Speed(piece.per_beat, piece.keylock)
             speeds.append(chosen[piece])
-    out = []
+    out, made_of = [], []
     for piece in sorted(parts, key=lambda p: p.beat0):
         last = out[-1] if out else None
         if (last and last.load is piece.load and last.speed is chosen[piece] and abs(last.beat1 - piece.beat0) < 1e-3 and
                 abs(last.at(piece.beat0) - piece.s0) < DRIFT_S and abs(last.at(piece.beat1) - piece.s1) < DRIFT_S):
             last.beat1 = piece.beat1
+            made_of[-1].append(piece)
         else:
             out.append(Clip(piece, chosen[piece]))
+            made_of.append([piece])
+    for clip, its in zip(out, made_of):
+        clip.settle(its)
     return out
 
 
 class Arranged:
     """A set folder on the project's time line."""
 
-    def __init__(self, folder, follow_tempo=False, effects="recorded", plugins=()):
-        """`plugins` are what the DAW has for effects of its own (daw/effects.py)."""
+    def __init__(self, folder, follow_tempo=False, effects="recorded", daw=None):
+        """`daw` is its file, with what it has for effects of its own (daw/effects.py)."""
         self.folder = os.path.abspath(folder)
         self.set = Set(read(os.path.join(self.folder, LOG)))
         if not self.set.loads:
             raise ValueError("no deck plays anything in %s" % LOG)
         self.tempo = Tempo(self.set.loads, follow_tempo)
         self.tempo.align(self.set.loads)
-        self.clips = []
+        self.clips, self.by_hand = [], []       # by_hand: the pieces no clip can play, too slow or backwards
         for deck, file in dict.fromkeys((load.deck, load.file) for load in self.set.loads):
             parts = [p for load in self.set.loads if (load.deck, load.file) == (deck, file)
                      for p in pieces(load, self.tempo)]
             own = Speed(60 / self.tempo.steps[0][1], False, own=True) if len(self.tempo.steps) == 1 else None
-            self.clips += clips(parts, own)
+            self.by_hand += [p for p in parts if p.speed < SLOWEST or p.speed > SCRATCH[1]]
+            self.clips += clips([p for p in parts if p.speed >= SLOWEST], own)
         self.end = max(run[-1][0] for load in self.set.loads for _, run in load.runs)
         self.dry = []           # the clips an effect worked on, to be heard only without it
-        self.own = {}           # {deck: {effect: what makes it}}, of the DAW's own
+        self.own = {}           # {deck: {(group, effect): what makes it}}, of the DAW's own
+        self.left = {}          # {(deck, (group, effect)): [(from, to)]} where it does not make them all the same
+        self.short = []         # what of an effect the DAW cannot follow to its end
+        self.no_eq = ""         # why the project does not follow the EQ knobs
         self.kept = []          # why the DAW did not make the others, a line for each piece
+        self.missed = []        # an effect that is not in the project at all, the same way
+        self.unsure = []        # and one that is, but may sweep from another moment
+        self.instead = effects == "recorded" and not self.set.effects       # the DAW's, as nothing was recorded
+        can = own_effects.own(self.set.mixer, daw or {})
+        self.clip_bpm = (daw or {}).get("clip_bpm", math.inf)
         if effects == "none":
             self.set.effects = []
-        elif effects == "daw":
-            self._own_effects(own_effects.own(self.set.mixer, plugins))
+        else:
+            unrecorded = self._unrecorded()
+            if effects in ("daw", "similar") or not self.set.effects:
+                self._own_unrecorded(can, unrecorded, effects != "daw")
+            else:
+                self.missed += [self._told(piece, "its sound was not recorded") for piece in unrecorded]
+        if effects in ("daw", "similar"):
+            self._own_effects(can, effects == "similar")
+        if effects != "none":
+            self._scratches()
+        self._repeat()
+        self._slow()
         self._replace()
 
-    def _own_effects(self, can):
-        """Leaves the recorded sound out where the DAW can make all that worked on a deck."""
+    def knobs_of(self, deck, key, spec):
+        """What the log says of an effect the DAW makes on a deck, but for where it is not to make it."""
+        return own_effects.Knobs(self.set.knobs, deck, key[1], spec, self.set.nearest, self.left.get((deck, key), ()))
+
+    def _scratches(self):
+        """A scratch or reverse play without a recording of its own: the recorded master plays there, with all decks in it.
+        Clips cannot: a DAW plays none backwards without a file that is."""
+        master = next((audio for audio in self.set.audio if audio["role"] == "master"), None)
+        turns = []
+        for piece in sorted(self.by_hand, key=lambda p: p.beat0) if master else ():
+            begin, end = self.tempo.time(piece.beat0), self.tempo.time(piece.beat1)
+            if abs(piece.speed) < SLOWEST or self.set.top_gain(piece.load.deck, begin, end) < UNHEARD:
+                continue
+            if turns and begin - turns[-1][1] < SCRATCH_GAP_S:
+                turns[-1][1] = max(end, turns[-1][1])
+            else:
+                turns.append([begin, end])
+        for begin, end in turns:
+            if end - begin >= SHORT_S and not any(p["begin"] < end and p["end"] > begin for p in self.set.effects):
+                self.set.effects.append(dict(self.set.recording, deck=0, file=master["file"], role="effects", by_hand=True,
+                                             start=master.get("start", 0.0), begin=begin, end=end, names=["scratch"]))
+
+    def _unrecorded(self):
+        """What worked on a deck by the log, like the recorded pieces, where there is no sound of it: a log from before
+        the recorder kept that, or a stick that was too slow for it."""
+        out = []
+        for deck in sorted({load.deck for load in self.set.loads} | {0}):
+            told = [("color_fx", name) for _, name in self.set.knobs.get((deck, "color_fx"), []) if name]
+            told += [("beat_fx", v.get("name")) for _, v in self.set.knobs.get((0, "beatfx"), []) if v.get("on")]
+            for source, name in dict.fromkeys(told):
+                knobs = own_effects.Knobs(self.set.knobs, deck, name, {"knobs": source})
+                spans = []
+                for a, b in knobs.spans(self.end):
+                    turns = self.set.knobs.get((deck, "color"), []) if source == "color_fx" else [(a, 1)]
+                    for (t, v), (until, _) in zip(turns, turns[1:] + [(b, 0)]):
+                        if abs(v) >= COLOR_REST and min(b, until) > max(a, t):
+                            spans.append((max(a, t), min(b, until)))
+                for a, b in self._heard(deck, spans):
+                    if not any(p["deck"] in (0, deck) and p["begin"] < b and p["end"] > a for p in self.set.effects):
+                        out.append({"deck": deck, "begin": a, "end": b, "names": [name], "source": source})
+        return sorted(out, key=lambda p: p["begin"])
+
+    def _heard(self, deck, spans):
+        """The spans in which a deck (0: any) plays, those close to each other as one."""
+        out = []
+        for a, b in spans:
+            for clip in self.clips:
+                begin, end = max(a, self.tempo.time(clip.beat0)), min(b, self.tempo.time(clip.beat1))
+                if deck in (0, clip.load.deck) and end > begin and (
+                        self.set.top_gain(clip.load.deck, begin, end) >= UNHEARD):
+                    out.append((begin, end))
+        joined = []
+        for a, b in sorted(out):
+            if joined and a - joined[-1][1] < EFFECT_GAP_S:
+                joined[-1] = joined[-1][0], max(b, joined[-1][1])
+            else:
+                joined.append((a, b))
+        return joined
+
+    def _told(self, piece, why):
+        return "%s, %s to %s, %s: %s" % ("deck %d" % piece["deck"] if piece["deck"] else "the whole set", clock(piece["begin"]),
+                                         clock(piece["end"]), ", ".join(piece["names"]), why)
+
+    def _own_unrecorded(self, can, pieces, similar):
+        """The DAW's own effects where there is no recorded sound to choose instead."""
+        for piece in pieces:
+            deck, (name,) = piece["deck"], piece["names"]
+            if not deck:
+                self.missed.append(self._told(piece, "it worked on the master, on all decks at once"))
+            elif (piece["source"], name) not in can:
+                self.missed.append(self._told(piece, "the DAW has no effect that comes close"))
+            else:
+                key = piece["source"], name
+                knobs = own_effects.Knobs(self.set.knobs, deck, name, can[key], self.set.nearest)
+                spans = knobs.within(piece["begin"], piece["end"], self.end)
+                why = self._only_similar(can[key], similar) or next(filter(None, (knobs.cannot(*span) for span in spans)), "")
+                if why:
+                    self.missed.append(self._told(piece, why))
+                    self.left.setdefault((deck, key), []).append((piece["begin"], piece["end"]))
+                else:
+                    self.own.setdefault(deck, {})[key] = can[key]
+                    self.unsure += [self._told(piece, knobs.unsure(on)) for on, _ in spans if knobs.unsure(on)]
+
+    @staticmethod
+    def _only_similar(spec, similar):
+        if similar or spec.get("alike") != "similar":
+            return ""
+        return "the DAW's own is only similar to %s, --effects similar takes it" % spec["name"]
+
+    def _own_effects(self, can, similar):
+        """Leaves the recorded sound out where the DAW can make all that worked on a deck, those that only
+        come near the player's too if `similar`."""
         def why_not(name, piece):
             """Why the DAW does not make this effect here: another effect may have the name too."""
             worked = {}
             for source in ("color_fx", "beat_fx"):
-                knobs = own_effects.Knobs(self.set.knobs, piece["deck"], name, dict(can.get(name) or {}, knobs=source),
+                knobs = own_effects.Knobs(self.set.knobs, piece["deck"], name, can.get((source, name)) or {"knobs": source},
                                           self.set.nearest)
-                ons = [on for on, off in knobs.spans(self.end) if on < piece["end"] and off > piece["begin"]]
-                if ons:
-                    worked[source] = [knobs.unsure(on) for on in ons]
+                spans = knobs.within(piece["begin"], piece["end"], self.end)
+                if spans:
+                    worked[source] = [knobs.cannot(*span) or knobs.unsure(span[0]) for span in spans]
+                    used.add((source, name))
             if not worked and every and name not in every:
                 return "%s is the deck moved by hand" % name
-            if name not in can or set(worked) != {can[name]["knobs"]}:
+            if not worked or any((source, name) not in can for source in worked):
                 return "the DAW has no effect that comes close to %s" % name
-            return next(filter(None, worked[can[name]["knobs"]]), "")
+            return next(filter(None, [self._only_similar(can[source, name], similar) for source in worked] +
+                               sum(worked.values(), [])), "")
 
         every = [name for kinds in (self.set.mixer.get("effects") or {}).values() for name in kinds]
         recorded = []
         for piece in self.set.effects:
-            names = piece.get("names") or []
+            names, used = piece.get("names") or [], set()
             if not piece["deck"]:
                 why = ["the effect worked on the master, on all decks at once"]
             else:
@@ -543,21 +701,106 @@ class Arranged:
                     "deck %d" % piece["deck"] if piece["deck"] else "the whole set", clock(piece["begin"]),
                     clock(piece["end"]), ", ".join(names) or "an effect", "; ".join(why)))
             if not why:
-                self.own.setdefault(piece["deck"], {}).update((name, can[name]) for name in names)
+                self.own.setdefault(piece["deck"], {}).update((key, spec) for key, spec in can.items() if key in used)
             else:
                 recorded.append(piece)
+                for key in used:
+                    self.left.setdefault((piece["deck"], key), []).append((piece["begin"], piece["end"]))
         self.set.effects = recorded
 
     def edge(self, beat):
         """Where a clip that is to begin at `beat` begins in the project, never before it."""
         return beat
 
+    def _spans(self):
+        """[(deck, first beat, last beat)] of what is there as recorded."""
+        return [(p["deck"], self.tempo.beat(p["begin"]), self.tempo.beat(p["end"])) for p in self.set.effects]
+
+    def _repeat(self):
+        """Puts clips in the place of an effect that repeats a part of the deck's track."""
+        for deck, used in self.own.items():
+            for key, spec in used.items():
+                if spec.get("block") != own_effects.REPEAT:
+                    continue
+                knobs = self.knobs_of(deck, key, spec)
+                for on, off in knobs.spans(self.end):
+                    begin = knobs.sweeps_from(on)
+                    period = knobs.at(on)[spec["sweep"]["period"]] / 1000
+                    if begin + period < off:
+                        self._again(deck, self.tempo.beat(begin), self.tempo.beat(begin + period), self.tempo.beat(off))
+
+    def _again(self, deck, beat0, beat1, end):
+        """What the deck plays from beat0 to beat1 goes on up to `end`, again and again."""
+        once = self._between(deck, beat0, beat1)
+        self._cut(deck, beat1, end)
+        for n in range(1, math.ceil((end - beat1) / (beat1 - beat0)) + 1):
+            later = n * (beat1 - beat0)
+            for clip in once:
+                if clip.beat0 + later < end:
+                    clip = clip.part(clip.beat0, min(clip.beat1, end - later))
+                    clip.beat0, clip.beat1 = clip.beat0 + later, clip.beat1 + later
+                    self.clips.append(clip)
+        self.clips.sort(key=lambda c: c.beat0)
+
+    def _between(self, deck, beat0, beat1):
+        """What the deck plays from beat0 to beat1."""
+        return [c.part(max(c.beat0, beat0), min(c.beat1, beat1)) for c in self.clips
+                if c.load.deck == deck and c.beat0 < beat1 and c.beat1 > beat0]
+
+    def _cut(self, deck, beat0, beat1):
+        """Takes out what the deck plays from beat0 to beat1."""
+        clips, self.clips = self.clips, []
+        for clip in clips:
+            if clip.load.deck != deck or clip.beat1 <= beat0 or clip.beat0 >= beat1:
+                self.clips.append(clip)
+                continue
+            if clip.beat0 < beat0:
+                self.clips.append(clip.part(clip.beat0, beat0))
+            if clip.beat1 > beat1:
+                self.clips.append(clip.part(beat1, clip.beat1))
+
+    def _slow(self):
+        """Puts clips in the place of an effect that stops the deck, each slower than the one before."""
+        speeds = {}
+        for deck, used in self.own.items():
+            for key, spec in used.items():
+                if "slows" not in spec.get("sweep", {}):
+                    continue
+                knobs = self.knobs_of(deck, key, spec)
+                for on, off in knobs.spans(self.end):
+                    points = own_effects.slowed(spec["sweep"], knobs, on, off)
+                    stop = next((t for t, v in points if not v), off)
+                    steps = next((n for n in (32, 16) if (stop - on) / n > SLOW_STEP_S), 8)
+                    pieces, heard, cut = [], self.tempo.beat(on), None
+                    for n, some in itertools.groupby(points, lambda p: min(int(p[1] * steps), steps - 1)):
+                        begin = next(some)[0]
+                        end = next((t for t, v in points if t > begin and min(int(v * steps), steps - 1) != n), off)
+                        end = min(end, stop)
+                        beat0, beat1, slower = self.tempo.beat(begin), self.tempo.beat(end), (n + 0.5) / steps
+                        to = heard + (beat1 - beat0) * slower
+                        for clip in self._between(deck, heard, to) if beat1 > beat0 else ():
+                            if 60 / (clip.speed.per_beat * slower) > self.clip_bpm:
+                                cut = cut or begin
+                                continue
+                            at = beat0 + (clip.beat0 - heard) / slower
+                            last = beat0 + (clip.beat1 - heard) / slower
+                            clip.beat0, clip.beat1 = at, last
+                            clip.speed = speeds.setdefault((clip.speed, slower), Speed(clip.speed.per_beat * slower, False))
+                            pieces.append(clip)
+                        heard = to
+                    if cut:
+                        self.short.append("deck %d, %s: the last %.1f s of %s, which the DAW plays no clip slow enough for" % (
+                            deck, clock(on), stop - cut, key[1]))
+                    self._cut(deck, self.tempo.beat(on), self.tempo.beat(off))
+                    self.clips += pieces
+        self.clips.sort(key=lambda c: c.beat0)
+
     def _replace(self):
         """Takes out of the clips what is there as recorded."""
         for piece in self.set.effects:
             for edge in ("begin", "end"):
                 piece[edge] = self.tempo.time(self.edge(self.tempo.beat(piece[edge])))
-        spans = [(p["deck"], self.tempo.beat(p["begin"]), self.tempo.beat(p["end"])) for p in self.set.effects]
+        spans = self._spans()
         clips, self.clips = self.clips, []
         for clip in clips:
             at = clip.beat0
@@ -573,6 +816,21 @@ class Arranged:
                 self.clips.append(clip)
             elif at < clip.beat1:
                 self.clips.append(clip.part(at, clip.beat1))
+
+    def fitted_eq(self, daw, share=1):
+        """The Eq of this set's mixer in a DAW. Without one the EQ knobs are taken out of the
+        controls, and left_out() says so."""
+        eq = Eq(self.set.mixer, daw, share)
+        turned = {key: changes for key, changes in self.set.controls.items() if key[1] in EQ}
+        isolator = self.set.isolator or any(eq.beyond(changes) for changes in turned.values())
+        if isolator or not eq.fitted:
+            for key in turned:
+                del self.set.controls[key]
+            if isolator:
+                self.no_eq = "the player's EQ was set to ISOLATOR, which was not fitted"
+            elif any(abs(v) > 0.1 for changes in turned.values() for _, v in changes):
+                self.no_eq = "the EQ of this mixer is not known for this DAW"
+        return eq
 
     def markers(self):
         """[(t, name)]"""
@@ -592,21 +850,58 @@ class Arranged:
         out = []
         if self.set.unheard:
             out.append("left out: %d short plays with the deck's fader closed (CUE before the mix)" % self.set.unheard)
+        spans = self._spans()
+        hand = [p for p in self.by_hand if self.set.top_gain(p.load.deck, *map(self.tempo.time, (p.beat0, p.beat1))) >= UNHEARD
+                and not any(deck in (0, p.load.deck) and b0 < p.beat1 and b1 > p.beat0 for deck, b0, b1 in spans)]
+        hand = [p for p in hand if p.speed < SLOWEST]
+        slow = sum(p.speed > -SLOWEST for p in hand)
+        if slow:
+            out.append("left out: %d moves of a platter by hand, too slow to hear much of" % slow)
+        if len(hand) > slow:
+            out.append("not in the project: %d moves of a platter backwards" % (len(hand) - slow))
+        if self.no_eq:
+            out.append("not in the project, the EQ knobs: " + self.no_eq)
         names = {}
+        scratches = [p for p in self.set.effects if p.get("by_hand")]
+        if scratches:
+            out.append("a platter turned by hand, as recorded, with all decks in it: " + ", ".join(
+                "%s to %s" % (clock(p["begin"]), clock(p["end"])) for p in scratches))
         for piece in self.set.effects:
+            if piece.get("by_hand"):
+                continue
             names.setdefault(piece["deck"], {}).update(dict.fromkeys(piece.get("names") or ["an effect"]))
         out += self.kept
         for deck, used in sorted(names.items()) if not self.kept else ():
             out.append("%s, as recorded: %s" % ("deck %d" % deck if deck else "the whole set", ", ".join(used)))
         for deck, used in sorted(self.own.items()):
-            out.append("deck %d, made by the project's own effects: %s" % (deck, ", ".join(used)))
-        if self.set.skipped and not names and not self.own:
+            out.append("deck %d, made by the project's own effects%s: %s" % (
+                deck, ", as the log has no sound of them" if self.instead else "", ", ".join(map(said, used.items()))))
+        out += ["not in the project, " + line for line in self.short]
+        out += ["not known for certain, " + line for line in self.unsure]
+        out += ["not in the project (it is in the recording), " + line for line in self.missed]
+        if self.set.skipped and not names and not self.own and not self.missed:
             out.append("not in the project (they are in the recording): " + ", ".join(sorted(self.set.skipped)))
         return out
 
 
+def said(effect):
+    """An effect the DAW makes, and how far that is to be trusted."""
+    (_, name), spec = effect
+    how = [word for word, so in (("only similar", spec.get("alike") == "similar"),
+                                 ("by calculation, not compared with the player's sound", not spec.get("compared"))) if so]
+    return "%s (%s)" % (name, "; ".join(how)) if how else name
+
+
 def clock(t):
     return "%d:%02d" % divmod(int(t), 60)
+
+
+def path_from(full, project):
+    """How a project file names a sound: from its own folder, or in full when that is on another
+    drive, as a track is that the recorder found on no stick."""
+    if os.path.splitdrive(full)[0].lower() != os.path.splitdrive(project)[0].lower():
+        return full
+    return os.path.relpath(full, os.path.dirname(project))
 
 
 def wav_seconds(path):

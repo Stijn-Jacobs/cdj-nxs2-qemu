@@ -79,7 +79,13 @@ typedef struct CdjPnlLinkHooks {
     bool tempo_centre;
     /* Publish every frame MAIN sends on the panel state socket. */
     bool stateout;
+    /* Whether the lamp at the USB port is on, on a board where a pin of MAIN's
+     * own drives it: published with every such frame, as the first byte of
+     * status page CDJ_PNL_LINK_USB_LAMP_PAGE. */
+    bool (*usb_lamp)(void);
 } CdjPnlLinkHooks;
+
+#define CDJ_PNL_LINK_USB_LAMP_PAGE 3
 
 /*
  * Maps the panel at addr (and its P1/P2-stripped alias), frame_len bytes per

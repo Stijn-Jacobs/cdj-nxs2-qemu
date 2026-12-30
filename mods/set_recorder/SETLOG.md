@@ -48,12 +48,13 @@ settings.
 |---|---|
 | `mixer` | how to rebuild this mixer in a DAW, below, on deck 0 before the first value |
 | `trim`, `fader`, `xfader_gain`, and `master` on deck 0 | linear gain, 1 leaves the sound as it is |
-| `eq_low`, `eq_mid`, `eq_high` | dB |
+| `eq_low`, `eq_mid`, `eq_high` | dB; none while `eq_mode` is `ISOLATOR` |
+| `eq_mode` | `EQ` or `ISOLATOR`, the setting that says what the EQ knobs do; left out where that is not known, as in older logs |
 | `xfader` | the crossfader, -1 to 1, on deck 0 |
 | `color` | the SOUND COLOR FX knob, -1 to 1 |
 | `color_parameter` | the knob that sets how that effect works, 0 to 1, on deck 0 |
 | `color_fx` | the effect's name, null when it is off |
-| `beatfx` | `{"name", "on", "deck", "time_ms", "depth", "quantize"}` on deck 0; `deck` is where it works, 0 the master; `quantize` whether it keeps to the beat, left out where that is not known |
+| `beatfx` | `{"name", "on", "deck", "time_ms", "depth", "quantize", "percent"}` on deck 0; `deck` is where it works, 0 the master; `quantize` whether it keeps to the beat, left out where that is not known; `percent` in the place of `time_ms` for an effect whose time is a percentage |
 
 And `audio` with the role `effects`: a deck as it was heard while an effect worked on
 it, or while it was scratched or played backwards, with everything of the mixer in it but MASTER. `start` is when its file starts,
@@ -71,8 +72,7 @@ without the player's files.
 
 `knob_db` is what `eq_low` and the others say with a knob at half and at full down.
 `bands` is what one DAW (`daw/<daw>.json`) stores for the band or bands that stand for a
-knob, and `set_db` what they are set to at those two points. A DAW that is not in it uses
-its own plain bands. An effect's kind is `filter`, `moving filter`, `delay`, `reverb`,
+knob, and `set_db` what they are set to at those two points. A project for a DAW that is not in it leaves the EQ out and says so. An effect's kind is `filter`, `moving filter`, `delay`, `reverb`,
 `flanger`, `phaser`, `gate`, `repeat`, `speed` or `other`.
 
 Linked CDJ-2000NXS2 decks that write their own log also give `heard.jsonl`, lines of

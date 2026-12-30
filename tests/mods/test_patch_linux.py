@@ -30,7 +30,7 @@ import modelfw  # noqa: E402
 import patch_linux  # noqa: E402
 import patch_update  # noqa: E402
 import validate  # noqa: E402
-from helpers import iso_image, path, run_script  # noqa: E402
+from helpers import iso_image, luks_volume, path, run_script  # noqa: E402
 from launcher import model  # noqa: E402
 from linux import sites  # noqa: E402
 from linux.unpack import aescbc_sector_iso, iso9660, open_image  # noqa: E402
@@ -83,7 +83,8 @@ def player(tmp_path, monkeypatch):
     family = tmp_path / "made-up"
     family.mkdir()
     (family / "standins.tbl").write_text(ROW)
-    (family / "program.start").write_bytes(GUARD)
+    (tmp_path / "program.start").write_bytes(GUARD)
+    monkeypatch.setattr(patch_linux.guest, "PROGRAM_START", str(tmp_path / "program.start"))
     (tmp_path / "preload.so").write_bytes(LIBRARY)
     shipped = patch_linux.guest.shipped_libraries
     monkeypatch.setattr(patch_linux.guest, "shipped_libraries", lambda name: (
@@ -98,8 +99,9 @@ def player(tmp_path, monkeypatch):
         upd=["in.UPD"], upd_sha256=["0"], main_section="1", update_window_end=None, update_closed="",
         update_recovery="What the player does then.", update_room=0x10000, update_skips="never", update_raise=None,
         update_keys="", update_keys_source="", update_other_parts="", update_raise_run=False, update_start="pdj/start",
-        update_force_keys="",
+        update_force_keys="", update_force_boot=False,
         update_force_used=False,
+        update_start_as="", update_rev="",
         update_fixes={"sync_fix": ("no_master", "A fix")}, update_sha256="", fw_page="")
     real = model.load
     monkeypatch.setattr(model, "load", lambda name: m if name == "madeup" else real(name))
@@ -278,7 +280,7 @@ def test_a_start_script_that_is_not_as_expected_gets_no_library(with_library, tm
 def test_the_guard_keeps_a_library_out_that_does_not_let_the_player_run(tmp_path):
     """program.start itself, with a library that is skipped (no ELF file) and a
     program that lives for no minute, or for one (made 0.2 s here)."""
-    family = os.path.join(EMU, "linux", "families", "imx6-pdj", "program.start")
+    family = os.path.join(EMU, "linux", "program.start")
     settings, mounts = tmp_path / "settings", tmp_path / "mounts"
     settings.mkdir()
     mounts.write_text("ubi6:settings %s ubifs rw 0 0\n" % settings)
@@ -310,6 +312,135 @@ def test_the_guard_keeps_a_library_out_that_does_not_let_the_player_run(tmp_path
 def test_an_archive_larger_than_the_player_reads_is_refused(player, tmp_path):
     player.update_room = 100
     refused(tmp_path, "larger than the 100 bytes the MADE-UP reads", "sync_fix")
+
+
+# -- a player whose program is in the initramfs built into its kernel ----------------
+
+# The packed archive has room to spare: it is packed at level 1 here.
+KERNEL_START = b"#!/bin/sh\nif [ -x /home/root/pdj/EP0 ] ; then\n  ./EP0Test\n  cd /home/root/pdj\n  ./EP0\nfi\n"
+ROOT = [("home/root/scripts/start.sh", 0o755, KERNEL_START), ("home/root/pdj/EP0", 0o755, program()),
+        ("home/root/pdj/EP0Test", 0o755, b"\x7fELF test"), ("etc/words", 0o644, b"".join(b"%d " % (i * i) for i in range(5000)))]
+TABLE = b"kernel data" * 90
+
+
+def initramfs(files=ROOT, digits="%08X"):
+    out = b"070701" + b"".join((digits % v).encode() for v in (1, 0o40755, 0, 0, 2, 5, 0, 0, 0, 0, 0, 5, 0)) + b"home\0\0"
+    for ino, (name, mode, data) in enumerate([*files, ("TRAILER!!!", 0, b"")], 2):
+        fields = (ino, 0o100000 | mode if mode else 0, 7, 8, 1, 99, len(data), 0, 0, 0, 0, len(name) + 1, 0)
+        head = b"070701" + b"".join((digits % v).encode() for v in fields) + name.encode() + b"\0"
+        out += head + bytes(-len(head) % 4) + data + bytes(-len(data) % 4)
+    return out + bytes(-len(out) % 512)
+
+
+def kernel_file(archive=None, code=b"code" * 1000):
+    """A kernel's file: its code, its configuration, the packed initramfs, the length of that, its data."""
+    packed = gzip.compress(archive or initramfs(), 1, mtime=0)
+    front = code + gzip.compress(b"#\n# Automatically", mtime=0)
+    front += bytes(-len(front) % 8)
+    return front + packed + bytes(-len(packed) % 8) + struct.pack("<Q", len(packed)) + bytes(80) + TABLE
+
+
+def kernel_image(kernel, rev=b"05c40500f\n"):
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as t:
+        e = tarfile.TarInfo("Image")
+        e.size = len(kernel)
+        t.addfile(e, io.BytesIO(kernel))
+    return iso_image({"images/images.tar.gz": gzip.compress(out.getvalue(), 1, mtime=0), "images/app.rev": rev,
+                      "images/uboot.img": b"LOADER" * 90})
+
+
+@pytest.fixture
+def in_kernel(player, tmp_path, monkeypatch):
+    """The made-up player with its program in its kernel, its update a LUKS volume, and leave to patch it."""
+    def opened(section):
+        with open(section, "rb") as f:
+            return open_image("luks1_iso", f, str(tmp_path / "key")).read()
+
+    def files(name):
+        image = io.BytesIO(opened(tmp_path / name))
+        found = {path: iso9660.member(image, path).read() for path, _, _ in iso9660.files(image)}
+        with tarfile.open(fileobj=io.BytesIO(found.pop("images/images.tar.gz"))) as t:
+            assert t.getnames() == ["Image"]
+            return found, t.extractfile("Image").read()
+
+    def write(kernel, archive=initramfs()):
+        image = kernel_image(kernel)
+        data = luks_volume(KEY, image + bytes(-len(image) % 512)) + b"MADE-UP1.20\0"
+        (tmp_path / "in.UPD").write_bytes(data + struct.pack("<I", zlib.crc32(data[:len(data) // 512 * 512])))
+        return hashlib.sha256(b"".join((iso9660.without(iso9660.without(image, "images/images.tar.gz"), "images/app.rev"),
+                                        b"05c40500f\n", *around(image), archive))).hexdigest()
+
+    def around(image):
+        tar = gzip.decompress(iso9660.member(io.BytesIO(image), "images/images.tar.gz").read())
+        at = patch_linux.members(tar)["Image"]
+        start, end = patch_linux.kernel_payload.archive(tar[at.start:at.end])
+        return tar[:at.start + start], tar[at.start + end:]
+    player.__dict__.update(
+        container="luks1_iso", player="/home/root/pdj/EP0", linux_rootfs=[], linux_kernel="images/images.tar.gz:Image",
+        update_closed="kernel", update_room=None, update_start="home/root/scripts/start.sh", update_start_as="./EP0",
+        update_rev="images/app.rev")
+    player.update_sha256 = write(kernel_file())
+    monkeypatch.setenv(modelfw.KERNEL_TOO, "1")
+    monkeypatch.setenv(patch_linux.WITHHELD_TOO, "1")
+    return types.SimpleNamespace(files=files, write=write)
+
+
+def test_a_player_inside_its_kernel_stays_closed_without_leave(in_kernel, tmp_path, monkeypatch):
+    monkeypatch.delenv(modelfw.KERNEL_TOO)
+    refused(tmp_path, "the kernel is never changed here", "sync_fix")
+    assert not patch_linux.mods_for("madeup")
+
+
+def test_a_player_inside_its_kernel_is_changed_and_no_other_byte_of_the_kernel(in_kernel, tmp_path, capsys):
+    patch(tmp_path, "sync_fix", "set_recorder")
+    (others, old), (others_out, new) = in_kernel.files("in.UPD"), in_kernel.files("out.UPD")
+    assert others.pop("images/app.rev") == b"05c40500f\n"
+    assert re.fullmatch(rb"05c40500f-[0-9a-f]{8}\n", others_out.pop("images/app.rev")) and others == others_out
+    start, end = patch_linux.kernel_payload.archive(old)
+    assert patch_linux.kernel_payload.archive(new) == (start, end) and len(new) == len(old)
+    assert new[:start] == old[:start] and new[end:] == old[end:]
+    _, archive = patch_linux.gunzip(new[start:end], zeros=True)
+    found = {name: archive[at.start:at.end] for name, at in patch_linux.members(archive).items()}
+    assert found == {ROOT[0][0]: KERNEL_START.replace(b"  ./EP0\n", b"  /home/root/pdj/EP0.start\n"),
+                     ROOT[1][0]: program(FIXED), "home/root/pdj/EP0.start": GUARD,
+                     "home/root/pdj/EP0.CDJ_SET_RECORDER.so": LIBRARY, ROOT[2][0]: ROOT[2][2], ROOT[3][0]: ROOT[3][2]}
+    assert "every byte of that file around it is the maker's" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("digits", ["%08X", "%08x"])
+def test_the_mods_of_a_player_inside_its_kernel_go_in_one_by_one(in_kernel, player, tmp_path, digits, capsys):
+    player.update_sha256 = in_kernel.write(kernel_file(initramfs(digits=digits)), initramfs(digits=digits))
+    both = patch(tmp_path, "sync_fix", "set_recorder", target="both.UPD")
+    patch(tmp_path, "sync_fix", target="fix.UPD")
+    assert patch(tmp_path, "set_recorder", source="fix.UPD", target="a.UPD") == both
+    assert patch(tmp_path, "sync_fix", "set_recorder", source="both.UPD", target="c.UPD") == both
+    assert "sync_fix already applied" in capsys.readouterr().out
+    update = patch_linux.LinuxUpdate(player, str(tmp_path / "key"))
+    back = update.encode(both, patch_linux.without_mods(update.decode(both), "madeup"))
+    (tmp_path / "back.UPD").write_bytes(back)
+    assert in_kernel.files("back.UPD")[0] == in_kernel.files("in.UPD")[0]
+
+
+@pytest.mark.parametrize("kernel", [kernel_file(code=b"Code" * 1000), kernel_file(initramfs(ROOT[:3]))], ids=["code", "archive"])
+def test_a_kernel_somebody_else_changed_is_refused(in_kernel, tmp_path, kernel):
+    in_kernel.write(kernel)
+    refused(tmp_path, "somebody else changed it", "sync_fix")
+
+
+def test_a_kernel_that_tells_another_length_is_refused(in_kernel, tmp_path):
+    kernel = kernel_file()
+    _, end = patch_linux.kernel_payload.archive(kernel)
+    at = -(-end // 8) * 8
+    in_kernel.write(kernel)
+    changed = kernel[:at] + struct.pack("<Q", 5) + kernel[at + 8:]
+    with pytest.raises(ValueError, match="does not say the length"):
+        patch_linux.kernel_payload.archive(changed)
+
+
+def test_a_player_that_does_not_fit_in_its_kernel_is_refused(in_kernel, tmp_path):
+    (tmp_path / "preload.so").write_bytes(os.urandom(5000))
+    refused(tmp_path, "does not fit in the", "set_recorder")
 
 
 def volume_size(image):
@@ -534,3 +665,32 @@ def test_the_page_refuses_another_key_no_key_and_another_version(player, page, t
 def test_the_page_refuses_an_update_somebody_else_changed(player, page, tmp_path):
     write(tmp_path, {"images/uImage": b"another kernel"})
     assert "somebody else changed it" in page(("in.UPD", "out.UPD", ["sync_fix"]))[0]["error"]
+
+
+@pytest.mark.parametrize("error, said", [(OSError(28, "No space left on device"), "No space left"),
+                                         (KeyboardInterrupt(), "")])
+def test_a_full_disk_or_a_stopped_run_leaves_no_half_update(player, tmp_path, monkeypatch, error, said):
+    """And leaves the good one there that was made before."""
+    good = patch(tmp_path, "sync_fix")
+
+    class Full(io.FileIO):
+        def write(self, data):
+            super().write(data[:len(data) // 2])
+            raise error
+    monkeypatch.setattr(patch_update, "open", lambda path, mode: Full(path, "w") if "w" in mode else open(path, mode),
+                        raising=False)
+    for target in ("new.UPD", "out.UPD"):
+        with pytest.raises((SystemExit, KeyboardInterrupt), match=said):
+            patch(tmp_path, "sync_fix", target=target)
+    assert (tmp_path / "out.UPD").read_bytes() == good
+    assert not (tmp_path / "new.UPD").exists() and not list(tmp_path.glob("*.part"))
+
+
+def test_an_update_of_another_player_of_that_version_is_said_to_be_one(player, tmp_path):
+    (tmp_path / "in.UPD").write_bytes(seal(iso_image({**OTHERS, "images/other.tar.gz": archive()}), name=b"OTHER"))
+    refused(tmp_path, "not an update of the MADE-UP", "sync_fix")
+
+
+def test_a_name_that_is_not_there_is_said_in_a_line(tmp_path):
+    r = run_script("modtools/patch_update.py", str(tmp_path / "gone.UPD"), str(tmp_path / "out.UPD"))
+    assert r.returncode == 1 and "gone.UPD" in r.stderr and "Traceback" not in r.stderr

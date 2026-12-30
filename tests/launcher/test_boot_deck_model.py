@@ -70,3 +70,12 @@ def test_a_mac_window_is_cocoa_whatever_is_asked_for(monkeypatch):
     monkeypatch.setattr(host, "kind", lambda: host.MACOS)
     monkeypatch.setattr(boot_deck, "_launchctl_manager", lambda: "Aqua")
     assert {boot_deck.window_display(d, "t", []) for d in ("gtk", "sdl", "cocoa")} == {"cocoa,show-cursor=on"}
+
+
+def test_a_cold_start_may_be_asked_for_by_name():
+    """The start of a booth gives every player SNAPSHOT=none."""
+    from types import SimpleNamespace
+    for word in ("none", "off", ""):
+        env = {"SNAPSHOT": word}
+        boot_deck.Deck._plan_snapshot(SimpleNamespace(env=env, tag="cold"), [], [], "")
+        assert "SNAPSHOT_ROOT" not in env

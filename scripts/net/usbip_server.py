@@ -42,7 +42,8 @@ import threading
 import time
 from collections import deque
 
-DEFAULT_PORT = 27020
+from usb_midi_port import DEFAULT_PORT, DeckPort
+
 DEFAULT_LISTEN = ('127.0.0.1', 3240)
 BUSID = b'1-1'
 BUSNUM, DEVNUM = 1, 2
@@ -226,7 +227,7 @@ def ret_unlink(seqnum, status):
 
 # -- the deck, over the UDP seam -----------------------------------------------
 
-class UdpDeck:
+class UdpDeck(DeckPort):
     """The deck as the built-in host presents it.
 
     control() runs one control transfer on the deck. IN packets are queued per
@@ -235,11 +236,9 @@ class UdpDeck:
     """
 
     def __init__(self, sock, log=None):
+        super().__init__()
         self.sock = sock
         self.log = log
-        self.addr = None
-        self.status_text = None
-        self.fields = {}
         self.lock = threading.Lock()
         self.queues = {}
         self.on_in = lambda ep: None
@@ -269,16 +268,6 @@ class UdpDeck:
             if self.log:
                 self.log(ep, data[9:])
             self.on_in(ep)
-
-    def status(self, text):
-        if text.startswith('hid_desc='):
-            return
-        if text == self.status_text:
-            return
-        self.status_text = text
-        self.fields = dict(f.split('=', 1) for f in text.split() if '=' in f)
-        print('deck: ' + text, flush=True)
-        self.on_status()
 
     def pop_in(self, ep):
         with self.lock:

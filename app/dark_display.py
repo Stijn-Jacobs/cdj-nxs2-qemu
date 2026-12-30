@@ -12,6 +12,7 @@ GLASS = (4, 4, 6)
 
 class DarkDisplay:
     connected = True
+    dark = True                     # nothing on it to show larger
     status = "display not worked out"
 
     def __init__(self, link):

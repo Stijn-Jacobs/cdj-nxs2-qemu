@@ -1,0 +1,49 @@
+{
+  "about": "What a track and an EQ Eight of Live hold, as sets saved by Live 11 say it. max_gain is the top of a fader, +6 dB, and min_gain its bottom, where it is silent. An EQ knob is eq_share bands set alike, as one band ends at 15 dB. eq_modes and warp_modes are the numbers Live stores. Its bell is the usual one, its shelves are not: shelf_q is [the Q Live stores, the Q its shelf then has], as measured in Live 12. clip_bpm is the fastest tempo Live takes a clip to have. one_row: a project written here has no plugins side by side, as a rack would. version is that of the oldest Live whose sets name a sound by its path; older ones find it by a record of the computer's own.",
+  "title": "Ableton Live",
+  "file": ".als",
+  "writer": "set2als.py",
+  "by_itself": false,
+  "version": {"MajorVersion": "5", "MinorVersion": "11.0_433", "Creator": "Ableton Live 11.0", "Revision": "9dc150af94686f816d2cf27815fcf2907d4b86f8"},
+  "max_gain": 1.99526238,
+  "min_gain": 0.0003162277571,
+  "bpm": [20, 999],
+  "clip_bpm": 999,
+  "one_row": true,
+  "eq_range_db": 15.0,
+  "eq_share": 2,
+  "eq_modes": {"lowShelf": 2, "bell": 3, "highShelf": 5},
+  "shelf_q": [[0.1, 0.3014], [0.15, 0.353], [0.2, 0.3997], [0.3, 0.4803], [0.4, 0.5481], [0.5, 0.6065], [0.71, 0.7083], [1, 0.8185], [2, 1.0675], [5, 1.431], [18, 1.9696]],
+  "warp_modes": {"repitch": 3, "stretch": 6},
+  "plugins": {
+    "volume": {"name": "Utility", "knobs": {}},
+    "filter": {
+      "about": "Cutoff is a pitch, Hz = 440 x 2^((n - 69) / 12), and Resonance x gives a damping of 1 / (0.5 + 2x / (1 - x)); both measured in Live 12 with this Auto Filter, at 12 dB and Clean. It has no mix, so a low-pass that is partly dry gets the cutoff and damping that come closest to it.",
+      "name": "Auto Filter",
+      "device": "AutoFilter",
+      "without_mix": [
+        {"on_from": 0.0625,
+         "hz": [[0.0625, 1.17], [0.1875, 1.01], [0.375, 0.906], [0.5625, 0.887], [0.75, 0.933], [0.875, 0.976], [1, 1]],
+         "damping": [[0.0625, 1.228], [0.25, 0.873], [0.5, 0.525], [0.75, 0.232], [0.875, 0.084], [1, 0]]},
+        {"on_from": 0.5}
+      ],
+      "knobs": {
+        "kind": {"lane": ["FilterType"], "words": true, "table": [[0, 0], [1, 1]], "full": 1},
+        "hz": {"lane": ["Cutoff"], "log": true, "table": [[25.956544, 20], [19912.1270, 135]], "from": 20, "full": 135},
+        "damping": {"lane": ["Resonance"], "table": [[0.0540541, 0.9], [0.08, 0.8571], [0.11, 0.8112], [0.15, 0.7551], [0.2, 0.6923], [0.27, 0.6157], [0.36, 0.5325], [0.48, 0.4419], [0.64, 0.3469], [0.85, 0.2527], [1.1, 0.1698], [1.5, 0.0769], [2, 0.0]], "full": 1.25, "ends": "rings less than Auto Filter can"}
+      }
+    },
+    "delay": {
+      "about": "All wet on a return track: input is the deck's send to it, wet the gain after it, dry the deck's own.",
+      "name": "Delay",
+      "device": "Delay",
+      "knobs": {
+        "ms": {"lane": ["DelayLine_TimeL", "DelayLine_TimeR"], "right": ["DelayLine_TimeR"], "scale": 0.001, "from": 0.001, "full": 5},
+        "feedback": {"lane": ["Feedback"], "scale": 1, "full": 0.95},
+        "input": {"lane": [], "scale": 1, "full": 1},
+        "wet": {"lane": [], "scale": 1, "full": 1},
+        "dry": {"lane": [], "scale": 1, "full": 1}
+      }
+    }
+  }
+}

@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""models/<id>.conf as launcher/model.py reads it: the profiles committed in
-models/ must parse as the shell assignments they are written as, including the
+"""model.conf as launcher/model.py reads it: the profiles committed in
+players/ and mixers/ must parse as the shell assignments they are written as, including the
 one multi-line quoted field (MODEL_EXPECTED)."""
 
+import glob
 import os
 import sys
 from types import SimpleNamespace
@@ -14,11 +15,13 @@ if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
 from firmware import containers  # noqa: E402
-from launcher import deck, model  # noqa: E402
+from helpers import profile_path  # noqa: E402
+from launcher import deck, model, units  # noqa: E402
 
 
 def test_lists_the_committed_profiles():
-    on_disk = sorted(f[:-len(".conf")] for f in os.listdir(model.models_dir()) if f.endswith(".conf"))
+    on_disk = sorted(os.path.basename(os.path.dirname(f))
+                     for shelf in ("players", "mixers") for f in glob.glob(os.path.join(EMU, shelf, "*", "model.conf")))
     assert sorted(model.list_models()) == on_disk
     assert {"cdj2000nxs2", "xdj1000mk2", "xdj700", "xdj1000", "cdj900nxs", "cdj2000nxs", "cdj850", "cdj900", "cdj2000"} <= set(on_disk)
 
@@ -88,19 +91,19 @@ def test_the_default_rig_runs_with_the_rigs_own_knobs():
 
 
 def test_deck_model_may_not_share_the_default_extract_folder(tmp_path, monkeypatch):
-    text = open(os.path.join(model.models_dir(), "cdj2000.conf"), encoding="utf-8").read()
-    (tmp_path / "shared.conf").write_text(text.replace("MODEL_EXTRACT=extract/cdj2000", "MODEL_EXTRACT=extract"),
+    text = open(units.profile("cdj2000"), encoding="utf-8").read()
+    profile_path(tmp_path, "shared").write_text(text.replace("MODEL_EXTRACT=extract/cdj2000", "MODEL_EXTRACT=extract"),
                                           encoding="utf-8")
-    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(model, "emu_dir", lambda: str(tmp_path))
     with pytest.raises(model.ModelError, match="deck model installs to its own folder"):
         model.load("shared")
 
 
 def test_a_container_must_be_one_the_registry_knows(tmp_path, monkeypatch):
-    text = open(os.path.join(model.models_dir(), "cdj850.conf"), encoding="utf-8").read()
-    (tmp_path / "boxed.conf").write_text(text.replace("MODEL_CONTAINER=flat_update", "MODEL_CONTAINER=flat_updat"),
+    text = open(units.profile("cdj850"), encoding="utf-8").read()
+    profile_path(tmp_path, "boxed").write_text(text.replace("MODEL_CONTAINER=flat_update", "MODEL_CONTAINER=flat_updat"),
                                          encoding="utf-8")
-    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(model, "emu_dir", lambda: str(tmp_path))
     with pytest.raises(model.ModelError, match="MODEL_CONTAINER is 'flat_updat'"):
         model.load("boxed")
 
@@ -131,18 +134,17 @@ def test_unknown_model_names_the_known_ones():
 
 
 def test_incomplete_profile_names_the_first_missing_field(tmp_path, monkeypatch):
-    (tmp_path / "half.conf").write_text('MODEL_TITLE="Half Player"\nMODEL_MAIN_MACHINE=half\n', encoding="utf-8")
-    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    profile_path(tmp_path, "half").write_text('MODEL_TITLE="Half Player"\nMODEL_MAIN_MACHINE=half\n', encoding="utf-8")
+    monkeypatch.setattr(model, "emu_dir", lambda: str(tmp_path))
     with pytest.raises(model.ModelError, match="does not set MODEL_EXTRACT"):
         model.load("half")
 
 
 def test_crlf_profile_still_parses(tmp_path, monkeypatch):
-    text = model.models_dir()
-    with open(os.path.join(text, "cdj2000nxs2.conf"), encoding="utf-8") as f:
+    with open(units.profile("cdj2000nxs2"), encoding="utf-8") as f:
         original = f.read()
-    (tmp_path / "crlf.conf").write_bytes(original.replace("\n", "\r\n").encode("utf-8"))
-    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    profile_path(tmp_path, "crlf").write_bytes(original.replace("\n", "\r\n").encode("utf-8"))
+    monkeypatch.setattr(model, "emu_dir", lambda: str(tmp_path))
     m = model.load("crlf")
     assert m.main_machine == "cdj2000nxs2"
     assert m.gui_machine == "sh7269gui"
@@ -286,17 +288,17 @@ def test_the_xdjrx_keeps_its_player_and_settings_in_their_own_tarballs():
 
 
 def test_a_profile_overrides_its_family(tmp_path, monkeypatch):
-    text = open(os.path.join(model.models_dir(), "xdjaz.conf"), encoding="utf-8").read()
-    (tmp_path / "small.conf").write_text(text + "MODEL_GUEST_SMP=4\n", encoding="utf-8")
-    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    text = open(units.profile("xdjaz"), encoding="utf-8").read()
+    profile_path(tmp_path, "small").write_text(text + "MODEL_GUEST_SMP=4\n", encoding="utf-8")
+    monkeypatch.setattr(model, "emu_dir", lambda: str(tmp_path))
     assert model.load("small").guest_smp == "4"
 
 
 def test_a_linux_profile_needs_a_known_family_and_the_vm_launch(tmp_path, monkeypatch):
-    text = open(os.path.join(model.models_dir(), "xdjaz.conf"), encoding="utf-8").read()
-    (tmp_path / "nofamily.conf").write_text(text.replace("rk3399-pdj", "nope"), encoding="utf-8")
-    (tmp_path / "deck.conf").write_text(text.replace("MODEL_LAUNCH=vm", "MODEL_LAUNCH=deck"), encoding="utf-8")
-    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    text = open(units.profile("xdjaz"), encoding="utf-8").read()
+    profile_path(tmp_path, "nofamily").write_text(text.replace("rk3399-pdj", "nope"), encoding="utf-8")
+    profile_path(tmp_path, "deck").write_text(text.replace("MODEL_LAUNCH=vm", "MODEL_LAUNCH=deck"), encoding="utf-8")
+    monkeypatch.setattr(model, "emu_dir", lambda: str(tmp_path))
     with pytest.raises(model.ModelError, match="no Linux family 'nope'"):
         model.load("nofamily")
     with pytest.raises(model.ModelError, match="MODEL_LAUNCH is 'deck', not vm"):

@@ -58,7 +58,7 @@
   },
   "initial": [
     {"op": "literal", "at": 4, "hex": "0B04040404"},
-    {"op": "literal", "at": 10, "hex": "3010"},
+    {"op": "literal", "at": 10, "hex": "1010"},
     {"op": "literal", "at": 18, "hex": "000200020002"},
     {"op": "literal", "at": 24, "hex": "0002000200020002"},
     {"op": "literal", "at": 32, "hex": "0002000200020002"},
@@ -91,7 +91,7 @@
     {"name": "fader_curve", "at": 10, "mask": 3, "sure": "proven", "why": "the control number the program's own MIDI table gives this bit is the one the maker publishes for it on the DJM-900NXS and DJM-900SRT: CC 94; 2 is MIDI value 0, 0 is 64 and 1 is 127, the first, middle and last position"},
     {"name": "crossfader_curve", "at": 10, "mask": 12, "sure": "proven", "why": "the control number the program's own MIDI table gives this bit is the one the maker publishes for it on the DJM-900NXS and DJM-900SRT: CC 95; as fader_curve, two bits up"},
     {"name": "eq_curve", "at": 10, "mask": 16, "sure": "proven", "why": "the control number the program's own MIDI table gives this bit is the one the maker publishes for it on the DJM-900NXS and DJM-900SRT: CC 33; clear ISOLATOR, set EQ"},
-    {"name": "phones_mode", "at": 10, "mask": 32, "sure": "order", "why": "the one switch left, sent to the DSP and not as MIDI; that set is STEREO is by order"},
+    {"name": "phones_mode", "at": 10, "mask": 32, "sure": "proven", "why": "the one switch left, sent to the DSP and not as MIDI; clear, a cued channel's left and right leave on their own sides, set, both leave on the left"},
     {"name": "fx_freq_low", "at": 11, "mask": 1, "sure": "guess", "why": "CC 104 in the MIDI table, one of the three FX FREQUENCY keys; that this end is LOW and not HI is by the frame's other keys running left to right"},
     {"name": "fx_freq_mid", "at": 11, "mask": 2, "sure": "proven", "why": "CC 103 in the MIDI table, one of the three FX FREQUENCY keys; the middle one of the three"},
     {"name": "fx_freq_hi", "at": 11, "mask": 4, "sure": "guess", "why": "CC 102 in the MIDI table, one of the three FX FREQUENCY keys; as fx_freq_low"},

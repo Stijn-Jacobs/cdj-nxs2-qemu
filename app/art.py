@@ -149,6 +149,18 @@ class Art:
             self._sprites[k] = (p.finish(), p.px)
         return self._sprites[k]
 
+    DIM_SHARE = 0.4                     # a dim lamp's light, of the lit one's
+
+    def dim_sprite(self, key, look):
+        """(image, pixel position) of one key with its lamp dim: between unlit and lit."""
+        k = ("dim", key.name, look)
+        if k not in self._sprites:
+            (off, at), (lit, _) = (self.key_sprite(key, on, False, look) for on in (False, True))
+            # Mixed with the colours weighed by their opacity, so a glow has no dark edge.
+            mix = Image.blend(*(img.convert("RGBA").convert("RGBa") for img in (off, lit)), self.DIM_SHARE)
+            self._sprites[k] = (mix.convert("RGBA"), at)
+        return self._sprites[k]
+
     def _key(self, p, key, look, lit=False, down=False):
         """look: 'live', 'untested' (decoded, not yet tried) or 'inert'. The
         face draws them alike: a mark on the key read as a lamp the real deck
@@ -270,16 +282,20 @@ class Art:
             self._symbol(p, key.symbol, cx, cy, r * 0.3, K.AMBER)
             return
         p.circle(cx, cy, r + 3, fill=(4, 4, 5))
-        if key.name == "master" or lit:
+        eject = key.symbol == "eject"
+        if key.name == "master" or lit and not eject:
             if lit:
                 p.glow((cx - r, cy - r, cx + r, cy + r), lambda d, c: d.ellipse(p.c(cx, cy, r + 2), fill=c), key.color,
                        4, 0.8)
             p.circle(cx, cy, r + 2, fill=key.color if lit else _dim(key.color, 0.5))
             p.circle(cx, cy, r - 2, fill=(4, 4, 5))
         p.chrome(cx, cy, r - 3, spin=8 if down else 0)
-        if key.symbol:
-            self._symbol(p, key.symbol, cx, cy, r * 0.4,
-                         (80, 200, 40) if key.symbol == "eject" else K.AMBER)
+        if eject:
+            # Only the icon is lit through the cap.
+            if lit:
+                p.glow((cx - r * 0.4, cy - r * 0.4, cx + r * 0.4, cy + r * 0.4),
+                       lambda d, c: d.ellipse(p.c(cx, cy, r * 0.4), fill=c), K.LIME, 4, 0.5, over=True)
+            self._symbol(p, key.symbol, cx, cy, r * 0.4, (190, 255, 60) if lit else (80, 200, 40))
         p.text(cx, cy, key.label, key.font, (30, 30, 32), bold=True)
 
     def _k_loop(self, p, key, lit, down):

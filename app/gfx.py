@@ -11,15 +11,16 @@ import pygame
 
 
 def surface(img, like=None):
-    """A pygame Surface of a PIL image; RGBA keeps its alpha. With `like`,
-    an opaque image is converted to that surface's format, which makes blitting
-    it a copy rather than a conversion each time."""
+    """A pygame Surface of a PIL image; RGBA keeps its alpha. It has the
+    window's own format, 32 bits a pixel in the order blue, green, red, or that
+    of `like`: blitting it is then a copy, or a fast blend, rather than a
+    conversion of every pixel each time."""
     if img.mode == "RGBA":
-        return pygame.image.frombytes(img.tobytes(), img.size, "RGBA")
+        return pygame.image.frombytes(img.tobytes("raw", "BGRA"), img.size, "BGRA")
     if img.mode != "RGB":
         img = img.convert("RGB")
     surf = pygame.image.frombytes(img.tobytes(), img.size, "RGB")
-    return surf.convert(like) if like is not None else surf
+    return surf.convert(like) if like is not None else surf.convert(32, 0)
 
 
 def image(surf):

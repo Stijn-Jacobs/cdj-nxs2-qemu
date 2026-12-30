@@ -12,8 +12,9 @@ both live exactly as long as the script; Ctrl-C stops both.
 
 import os
 import subprocess
+import time
 
-from . import chain, host
+from . import boot_deck, chain, host
 from .chain import nonempty
 from .layout import Layout
 from .rig import DEFAULT_GROUP
@@ -31,12 +32,14 @@ def main(argv, linked=False):
     # port than the one they were given. live.sh is also run directly
     # (developers, the equality harness) with no such guarantee, so it still
     # gets its own check, since the range Windows reserves changes on every boot.
-    if host.is_windows() and env.get("RELAY_PORT_FIXED") != "1":
+    if env.get("RELAY_PORT_FIXED") != "1":
         chosen = host.pick_tcp_port(int(port))
         if str(chosen) != port:
             chain.say("[%s] TCP %s is reserved or in use here; the relay uses %d instead" % (tag, port, chosen))
         port = str(chosen)
-    tags = ",".join("%s%d" % (tag, i) for i in range(1, n + 1))
+    tags = ["%s%d" % (tag, i) for i in range(1, n + 1)]
+    boot_deck.claim_names(lay, env, tags)       # before the relay, which opens one of them
+    tags = ",".join(tags)
     if linked:
         env["GROUP"] = nonempty(env, "GROUP", DEFAULT_GROUP)
         chain.say("[%s] %d deck(s); DJ-202 relay on 127.0.0.1:%s; Pro DJ Link on %s" % (tag, n, port, env["GROUP"]))
@@ -51,7 +54,8 @@ def main(argv, linked=False):
     helpers = [subprocess.Popen(host.python_argv() + [os.path.join(lay.run, "midi_relay.py"), "--tags", tags,
                                                       "--port", port,
                                                       "--socket-pattern", "%s/cdj-panel-keys-<tag>.sock" % lay.tmp,
-                                                      "--state-pattern", "%s/cdj-panel-state-<tag>.sock" % lay.tmp])]
+                                                      "--state-pattern", "%s/cdj-panel-state-<tag>.sock" % lay.tmp],
+                                env=env)]
     pcap = os.path.join(lay.tmp, "j2-%s.pcap" % tag)
     if linked and env.get("SNIFF") == "1":
         with open(os.path.join(lay.tmp, "j2-%s.sniff" % tag), "wb") as log:
@@ -61,7 +65,15 @@ def main(argv, linked=False):
         chain.say("[%s] capturing the segment -> /tmp/j2-%s.pcap" % (tag, tag))
     env["NDECKS"] = str(n)
     try:
-        rc = chain.run_script("rig", [tag, nonempty(env, "FRAMES", "240")], env)
+        rig = chain.start_script("rig", [tag, nonempty(env, "FRAMES", "240")], env)
+        relay = helpers[0]
+        while rig.poll() is None:
+            if relay and relay.poll() is not None and not chain.stop_requested():
+                chain.request_stop("the relay for the keys and the controller ended (exit code %d); it needs port %s of "
+                                   "this computer. The start is stopped." % (relay.returncode, port))
+                relay = None
+            time.sleep(0.3)
+        rc = rig.wait()
     finally:
         for p in helpers:
             p.terminate()

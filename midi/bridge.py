@@ -174,7 +174,8 @@ class Level:
 
     def put(self, share):
         """The player's level is at `share` (0-1), put there by something else."""
-        self.at = round(share * 127)
+        # An action that turns the reading round has its 0 where a controller sends 127.
+        self.at = round((1 - share if getattr(self.action, "invert", False) else share) * 127)
         self.holder = None
 
     def takes(self, binding, before, value):
@@ -679,6 +680,10 @@ class Bridge:
             binding.counted += steps * binding.spec["per_step"]
             self._fire(binding, datagram=selector.turn({"step": steps}), dur_ms=0)
 
+    def _model(self, _binding):
+        """The player the binding is on."""
+        return self.model
+
     def _wake(self, binding):
         """A FILTER knob on a player whose COLOR knobs do nothing until a SOUND
         COLOR FX is on: press the one it "wakes" when every one of their lamps
@@ -687,7 +692,7 @@ class Bridge:
         if now < self.woke + 2.0 or not self.lamps.color_fx_dark():
             return
         self.woke = now             # the lamp takes a moment to come on
-        key = cdj_actions.resolve(binding.spec["wakes"], binding.spec, self.model)
+        key = cdj_actions.resolve(binding.spec["wakes"], binding.spec, self._model(binding))
         self.relay.send(self._tag(binding)[1], key.hold_datagram())
         self.relay.send(self._tag(binding)[1], key.release_datagram())
         print(f"{binding.name}: no SOUND COLOR FX was on, so {key.name} was pressed")
@@ -716,7 +721,7 @@ class Bridge:
                 self.next_jog_print = now + 0.5
                 print(f"jog {deck}: {platter.last_rate:6.0f} ticks/s  "
                       f"P={platter.last_period}  platter "
-                      f"{2777800 / platter.last_period / 100:5.0f} %")
+                      f"{100 * platter.nominal_period / platter.last_period:5.0f} %")
 
     def refresh_holds(self):
         """Re-arm every held key before its dur_ms runs out."""
@@ -854,7 +859,15 @@ def main():
     ap.add_argument("--face", default=None,
                     help="the player's face in players/, whose measured lamps "
                          "the LEDs mirror (default: the NXS2's)")
+    ap.add_argument("--booth", action="append", metavar="CHANNEL:MODEL:TAG:PORT",
+                    help="play a booth instead of one player: a unit of it each "
+                         "time, channel 0 the mixer (booth.py)")
+    ap.add_argument("--booth-line", type=int, default=0, metavar="PORT",
+                    help="with --booth: tell the booth's window of the controller here")
     args = ap.parse_args()
+    if args.booth:
+        import booth
+        return booth.main(args)
 
     capture_path, controller = choose_controller(args, [] if args.midi_file else mido.get_input_names())
     capture = load(capture_path, "controller profile")

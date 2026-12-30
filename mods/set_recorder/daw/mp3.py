@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Where FL Studio and the player have an MP3 differ. FL decodes every frame, the
-encoder's information frame and padding with it. The player does the same with
+"""Where a DAW that decodes every frame of an MP3 and the player have it differ: the
+encoder's information frame and padding are in it too. The player does the same with
 a file whose information frame LAME signed, and leaves the frame out when
-something else did (Lavc, FFmpeg's), so a position of its is one frame later in FL."""
+something else did (Lavc, FFmpeg's), so a position of its is one frame later in the DAW."""
 
 RATES = {3: (44100, 48000, 32000), 2: (22050, 24000, 16000), 0: (11025, 12000, 8000)}     # by MPEG version
 KBITS = {True: (0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320),        # MPEG 1
@@ -31,12 +31,12 @@ def frames(path):
 
 
 def seconds(path):
-    """The length of a file as FL takes it, or None when it has no frame."""
+    """The length of a file as the DAW takes it, or None when it has no frame."""
     return sum(samples / rate for samples, rate, _ in frames(path)) or None
 
 
 def lead(path):
-    """The seconds FL's time in a file is ahead of the player's."""
+    """The seconds the DAW's time in a file is ahead of the player's."""
     samples, rate, first = next(frames(path), (0, 1, b""))
     for name in (b"Info", b"Xing"):
         at = first.find(name, 4, 40)

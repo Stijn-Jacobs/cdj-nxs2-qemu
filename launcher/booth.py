@@ -6,6 +6,8 @@ need to know of it is here, the summary they show included."""
 from . import headphones, model
 
 NONE = "none"
+# How a machine of a booth does, in the words the start and its window both use.
+STARTING, RUNNING, FAILED, STOPPED = "starting", "running", "did not come up", "stopped"
 MAX_CHANNELS = model.MAX_CHANNELS
 CHANNEL_KEYS = tuple("CDJ_BOOTH_CH%d" % n for n in range(1, MAX_CHANNELS + 1))
 KEYS = ("CDJ_BOOTH_MIXER",) + CHANNEL_KEYS + ("CDJ_BOOTH_MASTER", "CDJ_BOOTH_HEADPHONES", "CDJ_BOOTH_CONTROLLER")

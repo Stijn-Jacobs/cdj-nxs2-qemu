@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """The wire a player's sound comes in on is I2S, a word's first bit one bit clock after the frame sync's edge.
 tests/c6747_pcmlanes.s passes McASP0's words through a ring in L2: with a receive delay of one bit the ring holds the
-words as they were sent, with none each word a place lower, its top bit clear, so that a program may drop that bit. A
-word the program transmits comes out as it is, all 32 bits of it."""
+words as they were sent, with none each word a place lower, its top bit clear, so that a program may drop that bit. With
+-rxleft the wire is left-justified and a program without a delay takes whole words. A program that asks its port for
+right-justified samples (rotated right by 8 bits, a 24-bit mask, the rest filled from bit 23) gets them with their sign.
+A word the program transmits comes out as it is, all 32 bits of it."""
 import struct
 import subprocess
 import sys
@@ -38,8 +40,9 @@ def main():
     failures = []
     with tempfile.TemporaryDirectory(prefix='cdj-datdly-') as directory:
         d = Path(directory)
-        for delay in (0, 1):
+        for delay, right, wire in ((0, 0, []), (1, 0, []), (1, 1, []), (0, 0, ['-rxleft']), (0, 1, ['-rxleft'])):
             subprocess.run([tic6x + 'as', '-mlittle-endian', '-march=c674x', '--defsym', 'DATDLY=%d' % delay,
+                            *(['--defsym', 'RXFORM=0xD7F2', '--defsym', 'RXMASK=0x00FFFFFF'] if right else []),
                             str(source), '-o', str(d / 'p.o')], check=True)
             subprocess.run([tic6x + 'objcopy', '-O', 'binary', '-j', '.text', str(d / 'p.o'), str(d / 'p.bin')],
                            check=True)
@@ -47,9 +50,10 @@ def main():
             for db in LEVELS_DB:
                 sent = words(db)
                 frames = run(out_dir, d / 'p.ais', fractions(sent), len(OUT_LANES),
-                             ['-pcmin', spec(LANES), '-pcmout', spec(OUT_LANES), '-dump', str(d / 'ram')])
-                name = 'data delay %d, %d dBFS' % (delay, db)
-                want = [(w & 0xFFFFFFFF) >> (1 - delay) for w in sent]
+                             ['-pcmin', spec(LANES), '-pcmout', spec(OUT_LANES), '-dump', str(d / 'ram')] + wire)
+                name = ' '.join(['data delay %d%s, %d dBFS' % (delay, ', right-justified' * right, db)] + wire)
+                want = [(w >> 8 if right else (w & 0xFFFFFFFF) >> (0 if wire else 1 - delay)) & 0xFFFFFFFF
+                        for w in sent]
                 ring = struct.unpack_from('<%dI' % RING_WORDS, (d / 'ram').read_bytes(), RING)
                 if set(ring) != set(want):
                     failures.append('%s: the program received %s, want %s'
@@ -62,7 +66,8 @@ def main():
         print('FAIL', f)
     if failures:
         return 1
-    print('PASS: words of both signs at %s dBFS, received with data delay 0 and 1 and sent as they are'
+    print('PASS: words of both signs at %s dBFS, received with data delay 0 and 1, left-justified and into a '
+          'right-justified sample, and sent as they are'
           % ', '.join(map(str, LEVELS_DB)))
     return 0
 

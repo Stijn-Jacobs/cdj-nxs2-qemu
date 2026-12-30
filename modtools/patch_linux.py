@@ -12,7 +12,15 @@ directories changes, and the CRC-32 at the end of the update. The boot loader,
 the kernel with the update mode in it, the root file system, the partition
 table and the firmware of the other chips keep every byte.
 
-What it needs of a player is in its profile (models/<id>.conf):
+A player whose program is in the initramfs built into its kernel
+(MODEL_UPDATE_CLOSED=kernel) has a cpio archive in the kernel's file in place of
+that tar.gz. It is changed the same way and packed into the room it had there,
+filled up with zeros, so every other byte of the kernel's file stays. The
+updater of such a player passes over an update whose two revisions are the ones
+it has, so the one of the player's part gets a mark behind it. These are only
+made with CDJ_PATCH_KERNEL=1, for the emulator.
+
+What it needs of a player is in its profile (players/<id>/model.conf):
 
   MODEL_CONTAINER, MODEL_LINUX_ROOTFS, MODEL_PLAYER
                        how the update is encrypted, and which of its files
@@ -20,9 +28,12 @@ What it needs of a player is in its profile (models/<id>.conf):
   MODEL_UPDATE_ROOM    how much of the tar.gz the player reads back from its
                        flash when it starts; an update is only written for a
                        player that has this
-  MODEL_UPDATE_START   the player's start script in the tar.gz, which has the
-                       path of the program in it once; without it no library
-                       goes into an update
+  MODEL_UPDATE_START   the player's start script in the archive, which has the
+                       path of the program in it once, or the word behind the
+                       script's name here; without it no library goes into an
+                       update
+  MODEL_UPDATE_REV     the file of the update with the revision of the player's
+                       part, for a player inside its kernel
   MODEL_UPDATE_SHA256  what digest() gives for the maker's update
   MODEL_UPDATE_FIXES   the fixes the emulator always applies that can go into
                        an update too, one "<name> <row> <what it does>" a line,
@@ -33,14 +44,16 @@ table names its site by the code there (linux/sites.py), and the emulator
 patches the running player from the same row. A mod's library is
 mods/<mod>/<player>/preload.so, built from the preload.c beside it by
 linux/standin/build.sh, and its guard linux/families/<family>/program.start.
-A mod that sets MOD_WITHHELD does not go into an update; WITHHELD_TOO is for
-trying one.
+A mod that sets MOD_WITHHELD does not go into an update of any player;
+WITHHELD_TOO is for trying one.
 """
 import collections
 import hashlib
 import io
 import os
 import posixpath
+import re
+import stat
 import struct
 import sys
 import tarfile
@@ -49,14 +62,16 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
 
+import modelfw
 import routines
 import sigfind
 import sigpatch
 from firmware import containers
 from launcher import model as cdj_model
+from linux import cpio
 from linux import image as guest
 from linux import sites
-from linux.unpack import KeyMismatch, iso9660, open_image
+from linux.unpack import KeyMismatch, iso9660, kernel_payload, open_image
 
 # The program is checked as one block of code without free space of its own.
 PROFILE = sigfind.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0, ram_base=None, ram_end=None, byteorder='<')
@@ -66,10 +81,15 @@ PROFILE = sigfind.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0, ram_bas
 RowPatch = collections.namedtuple('RowPatch', 'what target fw_versions rows library', defaults=(None,))
 
 # An update taken apart: the decrypted image, the name of the tar.gz in it, the
-# tar.gz's own header, and the tar inside.
-Opened = collections.namedtuple('Opened', 'image archive packed gz_header tar')
+# tar.gz's own header, and the tar inside. Of a player inside its kernel, `tar`
+# is the kernel's initramfs and `kernel` says where that was.
+Opened = collections.namedtuple('Opened', 'image archive packed gz_header tar kernel', defaults=(None,))
 
-# Where a file is in a tar: its header, its content, and the next header.
+# The tar with the kernel's file in it, where the packed initramfs is in that
+# tar, and the header of its gzip stream.
+Kernel = collections.namedtuple('Kernel', 'tar start end gz_header')
+
+# Where a file is in an archive: its header, its content, and the next header.
 Member = collections.namedtuple('Member', 'header start end next')
 
 WITHHELD_TOO = 'CDJ_PATCH_WITHHELD'
@@ -81,7 +101,7 @@ def mods_for(model):
     the mods whose rows are all changes of the program itself, and those with
     a library."""
     m = cdj_model.load(model)
-    if not m.update_room:
+    if not m.is_linux or modelfw.no_update(model):
         return {}
     table = guest.standin_table(guest.family_dir(m.linux_family), [row for row, _ in m.update_fixes.values()])
     family = {words[0]: words for words in map(str.split, table.splitlines())}
@@ -115,8 +135,10 @@ def withheld(mod):
 
 def program_file(m):
     """(the tar.gz in the update's image, the path in it) of the program of the
-    player `m`."""
+    player `m`; for one inside its kernel, the path in the initramfs."""
     program = m.player.split()[0]
+    if m.update_closed == 'kernel':
+        return m.linux_kernel.split(':')[0], program.lstrip('/')
     archive, where = max((part.rsplit(':', 1) for part in m.linux_rootfs
                           if program.startswith(part.rsplit(':', 1)[1].rstrip('/') + '/')), key=lambda p: len(p[1]))
     return archive, posixpath.relpath(program, where)
@@ -128,8 +150,44 @@ def start_file(m):
     return *guest.guard(m, program_file(m)[1]), m.player.split()[0].encode()
 
 
+def is_cpio(archive):
+    return archive[:6] == cpio.MAGIC
+
+
+def cpio_members(archive):
+    found, at = {}, 0
+    while True:
+        if archive[at:at + 6] != cpio.MAGIC:
+            raise ValueError('the initramfs with the player in it is damaged')
+        mode, size, length = (int(archive[at + k:at + k + 8], 16) for k in (14, 54, 94))
+        name = archive[at + 110:at + 110 + length - 1].decode('utf-8', 'replace')
+        start = at + -(-(110 + length) // 4) * 4
+        if name == cpio.TRAILER:
+            return found
+        end = start + size
+        if stat.S_ISREG(mode):
+            found[posixpath.normpath(name)] = Member(at, start, end, -(-end // 4) * 4)
+        at = -(-end // 4) * 4
+
+
+def cpio_entry(header, content, name=None):
+    """A file of a cpio archive with the owner, the mode and the time of `header`."""
+    digits = b'%08x' if header[:110] != header[:110].upper() else b'%08X'
+
+    def filled(size, name):
+        head = bytearray(header[:110])
+        head[54:62], head[94:102] = digits % size, digits % (len(name) + 1)
+        return bytes(head) + name + bytes(4 - (110 + len(name)) % 4)
+    own = header[110:].rstrip(b'\0')
+    if filled(int(header[54:62], 16), own) != header or int(header[38:46], 16) != 1:
+        raise ValueError('the initramfs with the player in it is not the kind of archive expected')
+    return filled(len(content), name.encode() if name else own) + content + bytes(-len(content) % 4)
+
+
 def members(tar):
-    """{name: Member} of the files in a tar."""
+    """{name: Member} of the files in a tar, or in a cpio archive."""
+    if is_cpio(tar):
+        return cpio_members(tar)
     with tarfile.open(fileobj=io.BytesIO(tar)) as t:
         return {posixpath.normpath(e.name): Member(e.offset_data - BLOCK, e.offset_data, e.offset_data + e.size,
                                                    e.offset_data + -(-e.size // BLOCK) * BLOCK)
@@ -137,7 +195,11 @@ def members(tar):
 
 
 def tar_entry(header, content, name=None):
-    """A file of a tar with the owner, the mode and the time of `header`."""
+    """A file of a tar with the owner, the mode and the time of `header`, or
+    one of a cpio archive."""
+    if is_cpio(header):
+        return cpio_entry(header, content, name)
+
     def filled(size, name=None):
         head = bytearray(header)
         if name:
@@ -163,13 +225,15 @@ def with_libraries(tar, libraries, m):
     (start, script, program), files = start_file(m), members(tar)
     at = files[program_file(m)[1]]
     head, line = tar[at.header:at.start], tar[files[m.update_start].start:files[m.update_start].end]
-    if line.count(program) != 1:
+    # As a word of its own: ./player and not ./playerTestMode.
+    named = re.compile(rb'(?<![\w./-])%s(?![\w.-])' % re.escape(m.update_start_as.encode() or program))
+    if len(named.findall(line)) != 1:
         raise ValueError('%s does not start %s the way expected' % (m.update_start, program.decode()))
     # A path like pdj/x or ./pdj/x, as the program has it.
-    folder = head[:100].rstrip(b'\0').decode()[:-len(program_file(m)[1])]
+    folder = (head[110:] if is_cpio(head) else head[:100]).rstrip(b'\0').decode()[:-len(program_file(m)[1])]
     added = b''.join(tar_entry(head, content, folder + name) for name, content in [(start, script), *sorted(libraries)])
     tar = tar[:at.next] + added + tar[at.next:]
-    return replaced(tar, members(tar)[m.update_start], line.replace(program, program + b'.start'))
+    return replaced(tar, members(tar)[m.update_start], named.sub(lambda _: program + b'.start', line))
 
 
 def without_libraries(tar, model):
@@ -188,7 +252,8 @@ def without_libraries(tar, model):
     for at in sorted((files[name] for name, _ in [(start, script), *found]), reverse=True):
         tar = tar[:at.header] + tar[at.next:]
     at = members(tar)[m.update_start]
-    return replaced(tar, at, tar[at.start:at.end].replace(program + b'.start', program)), found
+    return replaced(tar, at, tar[at.start:at.end].replace(
+        program + b'.start', m.update_start_as.encode() or program)), found
 
 
 def patch(data, names, model, report=None, spans=None):
@@ -240,14 +305,15 @@ def without_mods(tar, model):
     return tar[:start] + bytes(out) + tar[end:]
 
 
-def gunzip(data):
-    """(header, content) of a file that is one gzip stream and nothing else."""
+def gunzip(data, zeros=False):
+    """(header, content) of a file that is one gzip stream and nothing else, or
+    with `zeros` nothing but zeros behind it."""
     if data[:3] != b'\x1f\x8b\x08' or data[3] & ~0x08:
         raise ValueError('the archive with the player in it is not the kind of gzip file expected')
     start = data.index(b'\0', 10) + 1 if data[3] & 0x08 else 10
     stream = zlib.decompressobj(31)
     content = stream.decompress(data)
-    if not stream.eof or stream.unused_data:
+    if not stream.eof or stream.unused_data.strip(b'\0' if zeros else b''):
         raise ValueError('the archive with the player in it is damaged')
     return data[:start], content
 
@@ -297,9 +363,18 @@ class LinuxUpdate:
         except KeyMismatch as e:
             raise ValueError(str(e))
         archive, _ = program_file(m)
-        packed = iso9660.member(io.BytesIO(image), archive).read()
+        try:
+            packed = iso9660.member(io.BytesIO(image), archive).read()
+        except KeyError:
+            raise ValueError('it is not an update of the %s: it has no %s' % (m.title, archive)) from None
         header, tar = gunzip(packed)
-        opened = Opened(image, archive, packed, header, tar)
+        kernel = None
+        if m.update_closed == 'kernel':
+            outer, at = tar, members(tar)[m.linux_kernel.split(':')[1]]
+            start, end = (at.start + n for n in kernel_payload.archive(tar[at.start:at.end]))
+            header_in, tar = gunzip(outer[start:end], zeros=True)
+            kernel = Kernel(outer, start, end, header_in)
+        opened = Opened(image, archive, packed, header, tar, kernel)
         if self.digest(opened) != m.update_sha256:
             raise ValueError('it is not the maker\'s update, nor one made here from it: somebody else changed it')
         return opened
@@ -309,7 +384,19 @@ class LinuxUpdate:
         image without the archive, then the tar with our mods taken out. The
         maker's file and every file made here from it give the same, and no
         other does."""
-        return hashlib.sha256(iso9660.without(u.image, u.archive) + without_mods(u.tar, self.m.id)).hexdigest()
+        rest, image = b'', iso9660.without(u.image, u.archive)
+        if u.kernel:
+            rest = self.rev(u)[0] + u.kernel.tar[:u.kernel.start] + u.kernel.tar[u.kernel.end:]
+            image = iso9660.without(image, self.m.update_rev)
+        return hashlib.sha256(image + rest + without_mods(u.tar, self.m.id)).hexdigest()
+
+    def rev(self, u, tar=None):
+        """(the maker's revision of the player's part, the one for `tar`)."""
+        file = iso9660.member(io.BytesIO(u.image), self.m.update_rev).read()
+        text = file.rstrip(b'\n')
+        own, line_end = re.sub(rb'-[0-9a-f]{8}\Z', b'', text), file[len(text):]
+        mark = b'' if tar is None or tar == without_mods(tar, self.m.id) else b'-%08x' % zlib.crc32(tar)
+        return own + line_end, own + mark + line_end
 
     def decode(self, section):
         return self.open(section).tar
@@ -317,11 +404,24 @@ class LinuxUpdate:
     def encode(self, section, tar):
         u = self.open(section)
         limit = self.m.update_room
+        if u.kernel:
+            return self.encode_kernel(section, u, tar)
         packed = (gzip_into(u.gz_header, tar, min(iso9660.room(len(u.packed)), limit))
                   or gzip_into(u.gz_header, tar, limit))
         if packed is None:
             raise ValueError('the changed player is larger than the %d bytes the %s reads' % (limit, self.m.title))
         return self.format.write_back(section, iso9660.replace(u.image, u.archive, packed, self.to_end), self.keyfile)
+
+    def encode_kernel(self, section, u, archive):
+        k = u.kernel
+        packed = gzip_into(k.gz_header, archive, k.end - k.start)
+        if packed is None:
+            raise ValueError('the changed player does not fit in the %d bytes it has in the kernel of the %s'
+                             % (k.end - k.start, self.m.title))
+        tar = k.tar[:k.start] + packed.ljust(k.end - k.start, b'\0') + k.tar[k.end:]
+        image = iso9660.replace(u.image, u.archive, gzip_into(u.gz_header, tar, 2 * len(tar)), self.to_end)
+        return self.format.write_back(section, iso9660.replace(image, self.m.update_rev, self.rev(u, archive)[1]),
+                                      self.keyfile)
 
     def check_section(self, i, stock_sec, out_sec, window_end, rep):
         """modtools/validate.py's checks of an output update: (output tar, stock
@@ -335,14 +435,21 @@ class LinuxUpdate:
             return None
         rep.ok('%s: opens with the key, its CRC-32 verifies, and without our mods it is the maker\'s update: every other '
                'file has its bytes' % name)
-        if len(out.packed) > self.m.update_room:
+        if out.kernel:
+            rep.ok('%s: the archive with the player has the %d bytes it had in the kernel\'s file, and every byte of that '
+                   'file around it is the maker\'s; only %s changed beside it'
+                   % (name, out.kernel.end - out.kernel.start, self.m.update_rev))
+            if iso9660.member(io.BytesIO(out.image), self.m.update_rev).read() != self.rev(out, out.tar)[1]:
+                rep.fail('%s: %s does not say that the player is a changed one, so the updater passes over it'
+                         % (name, self.m.update_rev))
+        elif len(out.packed) > self.m.update_room:
             rep.fail('%s: %s is %d bytes, and the player reads %d' % (name, out.archive, len(out.packed),
                                                                       self.m.update_room))
         else:
             rep.ok('%s: %s is %d bytes, inside the %d the player reads' % (name, out.archive, len(out.packed),
                                                                            self.m.update_room))
         if stock:
-            if stock_sec[len(stock.image):-4] != out_sec[len(out.image):-4]:
+            if stock_sec[len(stock_sec) // 512 * 512:-4] != out_sec[len(out_sec) // 512 * 512:-4]:
                 rep.fail('%s: the name or the version at the end changed' % name)
             if len(out_sec) != len(stock_sec):
                 rep.ok('%s: the file is %d bytes larger than the maker\'s: %s did not fit where it was and is at the end'

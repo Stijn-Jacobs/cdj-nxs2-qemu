@@ -135,6 +135,7 @@ LAMPS = {
     **_lamps(0x6A, "sync", "master", "nudge", "project"),
     **_lamps(0x6B, "live_sampling", "performance_fx"),
 }
+DIM_LAMPS = {name: [lit, (byte, -bit)] for name, [lit, (byte, bit)] in LAMPS.items()}
 
 # Pads and steps carry a colour of three bytes each, red first.
 RGB_LAMPS = {

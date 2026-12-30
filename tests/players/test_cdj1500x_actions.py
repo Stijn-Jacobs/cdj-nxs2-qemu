@@ -65,3 +65,8 @@ def test_the_segments_under_the_jogs_glass_are_the_players_playback_point():
     assert lit(paused) == {4}
     at = lambda value: lit(bytes([0, 0, 0, value]))  # noqa: E731
     assert at(0) == set() and at(0x2C) == at(0x04) == {0} and at(0x29) == {33} and at(0x4C) == at(0x24) == {32}
+
+
+def test_a_jog_at_33_rpm_has_the_period_and_the_counts_the_player_divides_by():
+    held, _ = x15.resolve("jog").nudge(1, 1800)
+    assert held[:2] == ["e0x0c:6480:add16be", "e0x0e:1111:w16be"]

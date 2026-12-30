@@ -6,6 +6,7 @@ import socket
 import struct
 import sys
 import threading
+import time
 import wave
 
 import pytest
@@ -189,7 +190,6 @@ def test_end_to_end_through_sockets(tmp_path):
 def test_the_window_holds_the_hub_to_what_the_dsp_has_answered(tmp_path):
     """A DSP that answers a frame only every 20 ms is never given more than
     the window ahead of its answers."""
-    import time
     dsp_srv = socket.socket()
     dsp_srv.bind(("127.0.0.1", 0))
     dsp_srv.listen(1)
@@ -225,3 +225,258 @@ def test_the_window_holds_the_hub_to_what_the_dsp_has_answered(tmp_path):
     done.join(30)
     assert seen["taken"] == N
     assert seen["worst"] <= WINDOW + booth_hub.STEP
+
+
+class Clock:
+    """Time that passes only while the bus waits."""
+
+    def __init__(self, bus, monkeypatch):
+        self.now = 100.0
+        monkeypatch.setattr(booth_hub.time, "monotonic", lambda: self.now)
+        monkeypatch.setattr(bus.lock, "wait", self.wait, raising=False)
+
+    def wait(self, left=None):
+        assert left is not None, "it waits for a deck"
+        self.now += left
+
+
+def test_with_no_deck_the_silence_goes_out_at_real_time(monkeypatch):
+    bus = booth_hub.Lockstep(1, silence=96000)
+    clock = Clock(bus, monkeypatch)
+    assert all(bus.pull(256, timeout=0.5) == bytes(256 * 32) for _ in range(3751))
+    assert clock.now - 100 == pytest.approx(10)             # 3750 groups of 256 frames at 96 kHz
+    clock.now += 60                                         # held up for a minute: no minute's worth at once
+    start = clock.now
+    for _ in range(376):
+        bus.pull(256, timeout=0.5)
+    assert clock.now - start == pytest.approx(1 - booth_hub.CATCH_UP, abs=0.005)
+
+
+def test_a_deck_takes_over_from_the_silence_and_gives_way_to_it(monkeypatch):
+    bus = booth_hub.Lockstep(1, silence=96000)
+    clock = Clock(bus, monkeypatch)
+    bus.pull(64, timeout=0.5)
+    a = deck(0, n=128, base=5)
+    bus.add(a)
+    start = clock.now
+    assert struct.unpack_from("<i", bus.pull(64, timeout=0.5))[0] == 5 << 16
+    assert struct.unpack_from("<i", bus.pull(64, timeout=0.5))[0] == 69 << 16
+    assert clock.now == start                               # the deck's pace, not the clock's
+    assert bus.pull(64, timeout=0.5) == b""                 # it is late: waited for, not talked over
+    bus.drop(a)
+    assert bus.pull(64, timeout=0.5) == bytes(64 * 32) and bus.decks == {}
+
+
+def hub(dsp, *more):
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
+    thread = threading.Thread(target=booth_hub.main, args=([
+        "--listen", str(port), "--dsp", str(dsp.getsockname()[1]), "--drain", "0.2", *more],))
+    thread.start()
+    return port, thread
+
+
+def test_a_mixer_without_players_runs_in_real_time_into_a_96_khz_wav(tmp_path):
+    """A DSP whose output starts before it has taken anything, as a program
+    does that sets up its sending side first, with nobody on any channel."""
+    dsp, wav, rate = socket.create_server(("127.0.0.1", 0)), tmp_path / "out.wav", 96000
+    n = rate // 2 // 256 * 256
+    start = time.monotonic()
+    _port, thread = hub(dsp, "--silence", "--rate", str(rate), "--frames", str(n), "--wav", str(wav))
+    conn, _ = dsp.accept()
+    conn.sendall(bytes(8 * 1000))
+    got = bytearray()
+    while len(got) < n * 32:
+        data = conn.recv(65536)
+        if not data:
+            break
+        got += data
+        conn.sendall(bytes(len(got) // 32 * 8 - (len(got) - len(data)) // 32 * 8))
+    took = time.monotonic() - start
+    thread.join(20)
+    conn.close()
+    dsp.close()
+    assert not thread.is_alive() and got == bytes(n * 32)
+    assert took > n / rate - 2 * booth_hub.CATCH_UP
+    with wave.open(str(wav)) as w:
+        assert (w.getframerate(), w.getnframes()) == (rate, n + 1000)
+
+
+def test_a_deck_of_another_rate_is_refused_and_not_played_at_the_wrong_pitch(capfd):
+    dsp = socket.create_server(("127.0.0.1", 0))
+    port, thread = hub(dsp, "--silence", "--rate", "96000", "--frames", "9600")
+    conn, _ = dsp.accept()
+    with socket.create_connection(("127.0.0.1", port)) as d:
+        d.sendall(hello(1) + block(0, [(9, 9)] * 256))
+        d.settimeout(10)
+        try:
+            assert d.recv(1) == b""         # hung up
+        except ConnectionError:
+            pass
+    got = 0
+    while got < 9600 * 32:
+        data = conn.recv(65536)
+        assert not any(data)
+        if not data:
+            break
+        conn.sendall(bytes((got + len(data)) // 32 * 8 - got // 32 * 8))
+        got += len(data)
+    thread.join(20)
+    conn.close()
+    dsp.close()
+    assert "channel 1 sends 44100 frames a second, the mixer takes 96000" in capfd.readouterr().err
+
+
+def test_what_a_dsp_puts_out_unasked_does_not_widen_the_window():
+    dsp = socket.create_server(("127.0.0.1", 0))
+    _port, thread = hub(dsp, "--silence", "--rate", "96000", "--frames", "38400")
+    conn, _ = dsp.accept()
+    conn.sendall(bytes(8 * 20000))
+    conn.settimeout(0.4)
+    got = 0
+    try:
+        while True:
+            data = conn.recv(65536)
+            if not data:
+                break
+            got += len(data) // 32
+    except socket.timeout:
+        pass
+    conn.close()
+    dsp.close()
+    thread.join(5)          # and it ends with the DSP, not when its patience does
+    assert not thread.is_alive() and 0 < got <= 20 * booth_hub.STEP
+
+
+def test_a_deck_at_96_khz_is_taken_though_its_hello_has_16_bits_for_the_rate():
+    dsp = socket.create_server(("127.0.0.1", 0))
+    port, thread = hub(dsp, "--silence", "--rate", "96000", "--frames", "4800")
+    conn, _ = dsp.accept()      # the hub listens before it connects
+    with socket.create_connection(("127.0.0.1", port)) as d:
+        d.sendall(hello(1, 96000 & 0xFFFF) + block(0, [(9, 9)] * 256))
+        got = bytearray()
+        while len(got) < 4800 * 32 and 9 << 16 not in struct.unpack("<%di" % (len(got) // 4), got[:len(got) // 4 * 4]):
+            data = conn.recv(65536)
+            if not data:
+                break
+            conn.sendall(bytes((len(got) + len(data)) // 32 * 8 - len(got) // 32 * 8))
+            got += data
+    conn.close()
+    dsp.close()
+    thread.join(20)
+    assert struct.pack("<8i", 0, 0, 9 << 16, 9 << 16, 0, 0, 0, 0) in got
+
+
+def test_behind_a_rate_converter_the_window_counts_in_the_same_time():
+    """The DSP answers 320 frames for every 147 the hub sends: the hub goes on
+    to the end, never further ahead than its window and a group of its own
+    frames, and its WAV has the DSP's rate."""
+    dsp = socket.create_server(("127.0.0.1", 0))
+    dsp.settimeout(5)
+    n, window = 256 * 60, 512
+    _port, thread = hub(dsp, "--silence", "--dsp-rate", "96000", "--frames", str(n), "--window", str(window))
+    conn, _ = dsp.accept()
+    taken = back = worst = 0
+    conn.settimeout(3)
+    while taken < n:
+        try:
+            data = conn.recv(256 * 8 * 4)
+        except socket.timeout:
+            break
+        if not data:
+            break
+        taken += len(data) // 32
+        worst = max(worst, taken - back * 147 / 320)
+        time.sleep(0.002)
+        due = taken * 320 // 147
+        conn.sendall(bytes(8 * (due - back)))
+        back = due
+    conn.close()
+    thread.join(5)
+    assert taken == n and worst <= window + 256
+
+
+def test_behind_a_rate_converter_a_slow_dsp_still_holds_the_hub():
+    """A DSP that answers as many frames as it was sent, not 320 for 147, is at half its speed and gets no more than the window."""
+    dsp = socket.create_server(("127.0.0.1", 0))
+    dsp.settimeout(5)
+    _port, thread = hub(dsp, "--silence", "--dsp-rate", "96000", "--frames", "25600", "--window", "512")
+    conn, _ = dsp.accept()
+    taken, end = 0, time.monotonic() + 1.5
+    conn.settimeout(0.1)
+    while time.monotonic() < end:
+        try:
+            data = conn.recv(65536)
+        except socket.timeout:
+            continue
+        taken += len(data) // 32
+        conn.sendall(bytes(8 * (len(data) // 32)))
+    conn.close()
+    thread.join(5)
+    assert taken <= (512 + 256) * 320 / (320 - 147) + 256
+
+
+def test_the_wav_behind_a_rate_converter_has_the_dsps_rate(tmp_path):
+    dsp = socket.create_server(("127.0.0.1", 0))
+    dsp.settimeout(5)
+    _port, thread = hub(dsp, "--silence", "--dsp-rate", "96000", "--frames", "256", "--wav", str(tmp_path / "o.wav"))
+    conn, _ = dsp.accept()
+    conn.sendall(bytes(8 * 557))
+    thread.join(5)
+    with wave.open(str(tmp_path / "o.wav")) as w:
+        assert (w.getframerate(), w.getnframes()) == (96000, 557)
+
+
+def test_the_speakers_get_the_master_and_never_half_a_frame():
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    stop = threading.Event()
+    speakers = booth_hub.Speakers(listener.getsockname()[1], 5, stop)
+    board, _ = listener.accept()
+    end = time.monotonic() + 5
+    while not speakers.sock and time.monotonic() < end:
+        time.sleep(0.01)
+    dsp, far = socket.socketpair()
+    frames = [(k << 16, -k << 16, 7 << 16, 9 << 16) for k in range(500)]   # a master and another output
+    far.sendall(b"".join(struct.pack("<4i", *f) for f in frames))
+    far.close()
+    stats = {"out": 0}
+    class Kept:
+        lane, pcm = 2, b""
+
+        def play(self, pcm):
+            self.pcm += pcm
+
+    phones = Kept()
+    booth_hub.read_out(dsp, None, 4, stats, speakers, phones)
+    assert phones.pcm == struct.pack("<hh", 7, 9) * 500
+    board.settimeout(5)
+    got = b""
+    while len(got) < 2000:
+        got += board.recv(4096)
+    assert stats["out"] == 500
+    assert got == b"".join(struct.pack("<hh", k, -k) for k in range(500))
+
+    # A board that takes only part of what comes: the rest of a cut frame
+    # goes first, whole frames that found no room are gone and counted.
+    class Slow:
+        def __init__(self):
+            self.got, self.room = b"", 0
+
+        def send(self, data):
+            if not self.room:
+                raise BlockingIOError
+            n = min(self.room, len(data))
+            self.got += data[:n]
+            return n
+
+    speakers.sock = slow = Slow()
+    for slow.room, base in ((6, 0), (1, 10), (0, 20), (400, 30)):
+        speakers.play(b"".join(struct.pack("<hh", base + k, base + k) for k in range(10)))
+    values = struct.unpack("<%dh" % (len(slow.got) // 2), slow.got)
+    assert values == tuple(v for k in [0, 1, *range(30, 40)] for v in (k, k))
+    assert speakers.missed == 8 + 10 + 10
+    stop.set()
+    board.close()
+    listener.close()

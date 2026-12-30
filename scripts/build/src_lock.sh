@@ -4,7 +4,7 @@
 # Every build of a tree starts by syncing the board sources and the patches into
 # it. Two syncs at once undo each other: the one that finishes first removes
 # the files the other has just installed, because they are not on its own list.
-# So the sync (install_machine.sh, patches/apply.sh) runs under this lock, which
+# So the sync (install_machine.sh, hw/patches/apply.sh) runs under this lock, which
 # is released when it ends; configure and compile only read the tree and run
 # unlocked, so a build waits for another's sync (seconds), not its compile.
 #

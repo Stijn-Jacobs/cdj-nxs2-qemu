@@ -98,8 +98,10 @@ picture also needs a [key file](docs/firmware-keys.md) from your own unit.
 | **Mixers** | | | |
 | DJM-900NXS2 | <img src="docs/img/mark-experimental.svg" width="12" height="12" alt=""> Experimental | 2.08 | |
 
-The DJM-900NXS2 makes no sound yet. The other DJM mixers are drawings or first starts:
-[what each one does](models/README.md#mixers).
+The DJM-900NXS2 mixes the players of [a booth](docs/using-the-deck.md#a-booth-in-one-window); on its own it has
+nothing to play, and on the PC it was tried on, a booth does not run in real time yet. The other DJM mixers are
+drawings or first starts:
+[what each one does](docs/models.md#mixers).
 
 The CDJ-800MK2 has a profile but is not in the list: its firmware starts and stops at NO DISC,
 because its CD drive is not emulated. Pioneer DJ offers no download of its update.
@@ -129,10 +131,10 @@ because its CD drive is not emulated. Pioneer DJ offers no download of its updat
 | Tempo fader | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ |
 | MASTER TEMPO | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | · | · | ✅ | ✅ | ✅ |
 | **Jog** | | | | | | | | | | | | | | | | | | | | | | | | |
-| Pitch bend | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ❌<sup>3</sup> | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
-| Vinyl / scratch | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
-| Needle search | ❌<sup>4</sup> | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | ✅ | ➖ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ➖ | ➖ | ➖ | ✅ | ➖ |
-| On-jog display | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | ✅ | ➖ | ✅ | · | ✅ | · | ⚠️<sup>5</sup> | ✅ | ➖ | ➖ | ➖ | ✅ | ✅ |
+| Pitch bend | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
+| Vinyl / scratch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
+| Needle search | ❌<sup>3</sup> | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | ✅ | ➖ | ✅ | ✅ | ✅ | · | ✅ | · | ✅ | ✅ | ➖ | ➖ | ➖ | ✅ | ➖ |
+| On-jog display | · | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ✅ | ➖ | ✅ | ➖ | ✅ | · | ✅ | · | ⚠️<sup>4</sup> | ✅ | ➖ | ➖ | ➖ | ✅ | ✅ |
 | **Performance** | | | | | | | | | | | | | | | | | | | | | | | | |
 | Hot cues | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ | ➖ | ➖ | ✅ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
 | Loops | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | · | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ✅ |
@@ -141,15 +143,14 @@ because its CD drive is not emulated. Pioneer DJ offers no download of its updat
 | **Interface** | | | | | | | | | | | | | | | | | | | | | | | | |
 | Touch screen | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ➖ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ➖ | ✅ | ➖ |
 | **Pro DJ Link** | | | | | | | | | | | | | | | | | | | | | | | | |
-| Link with other players | · | ✅ | · | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | · | ⚠️<sup>6</sup> | · | ➖ | ⚠️<sup>7</sup> | · | · | ➖ | ➖ | ➖ |
+| Link with other players | · | ✅ | · | ✅ | ✅ | ✅ | ➖ | ➖ | ✅ | ✅ | ➖ | ✅ | ✅ | ✅ | · | ⚠️<sup>5</sup> | · | ➖ | ⚠️<sup>6</sup> | · | · | ➖ | ➖ | ➖ |
 
 1. BEAT FX does not run in real time yet.
 2. Falls behind when the computer is busy.
-3. Turning the jog while playing does not bend the speed.
-4. A touch on the overview is drawn but does not move the paused deck.
-5. Drawn by the app, not by the player itself.
-6. Joins the network but shares no tracks yet.
-7. Shares its USB; playing from another player's is not confirmed.
+3. A touch on the overview is drawn but does not move the paused deck.
+4. Drawn by the app, not by the player itself.
+5. Joins the network but shares no tracks yet.
+6. Shares its USB; playing from another player's is not confirmed.
 
 </details>
 <!-- feature-matrix:end -->
@@ -253,13 +254,21 @@ CDJ-2000NXS2 can also link to rekordbox on the same PC and, with the
 `ableton_link` mod, to Ableton Live.
 [Pro DJ Link](docs/pro-dj-link.md) has the screens and which players link.
 
+### A booth
+
+`./setup.sh --booth` puts players on the channels of an emulated DJM-900NXS2,
+and `./start.sh --booth` starts them together in one window. The mixer's master
+is what you hear. It is experimental and needs a very fast computer:
+[A booth in one window](docs/using-the-deck.md#a-booth-in-one-window) says how
+far it is.
+
 ### Mods
 
 [Mods](docs/mods.md) are small patches to the firmware itself. Two display fixes
 are on from the start; the rest are off until you choose them in setup.
 
 <!-- One mod with its picture, another one with a release that brings something new. -->
-#### Highlighted mod: your set as an FL Studio project
+#### Highlighted mod: your set as a project in your DAW
 
 <p align="center">
 <picture>
@@ -273,7 +282,8 @@ are on from the start; the rest are off until you choose them in setup.
 The [`set_recorder`](mods/set_recorder/README.md) mod lets an XDJ-RX3 or a
 CDJ-2000NXS2 record what you do to its USB stick. A program on your computer makes
 an FL Studio project of it: each track on the time line, with its tempo, and on the
-XDJ-RX3 the faders, EQ and effects.
+XDJ-RX3 the faders, EQ and effects. One more command writes it for Ableton Live, or as a
+DAWproject for other DAWs.
 [Recording a set](docs/using-the-deck.md#recording-a-set) has the steps.
 
 #### More mods
@@ -305,11 +315,12 @@ emulator before you flash it.
 
 ### MIDI controllers
 
-A MIDI controller plays the CDJ-2000NXS2 and the all-in-ones: the decks with
+A MIDI controller plays the CDJs, the XDJs and the all-in-ones: the decks with
 their jog wheels, loops and pads, and on an all-in-one its mixer too. The
 Roland DJ-202 is included and its lights follow the player's lamps. Layouts for the DDJ-FLX4 and
 DDJ-400 are there too, not tried on the units yet, and
-[another controller can be learned](midi/README.md).
+[another controller can be learned](midi/README.md). One controller can also
+[play a whole booth](midi/README.md#a-whole-booth-on-one-controller).
 
 ### Club check
 
@@ -333,7 +344,7 @@ are run from the source version.
 **Using it**
 
 - [Setup](docs/setup.md): every step and option, and the update file of each player.
-- [Using the deck](docs/using-the-deck.md): the keys, the virtual deck and its [web page](docs/using-the-deck.md#virtual-deck), headphones, [recording a set](docs/using-the-deck.md#recording-a-set), [service mode](docs/using-the-deck.md#service-mode).
+- [Using the deck](docs/using-the-deck.md): the keys, the virtual deck and its [web page](docs/using-the-deck.md#virtual-deck), [a booth in one window](docs/using-the-deck.md#a-booth-in-one-window), headphones, [recording a set](docs/using-the-deck.md#recording-a-set), [service mode](docs/using-the-deck.md#service-mode).
 - [MIDI controllers](midi/README.md): mapping a controller, and the [DJ-202 on the all-in-ones](midi/dj-202.md).
 - [Pro DJ Link](docs/pro-dj-link.md): which players link, rekordbox and Ableton Live.
 - [Club check](docs/club-check.md): a USB stick tried on the players a club has.
@@ -353,7 +364,7 @@ are run from the source version.
 **Contributing**
 
 - <a id="repository-layout"></a>[Repository layout](docs/how-it-works.md#repository-layout): the folders and what is in each.
-- [Model profiles](models/README.md): one file per player, and adding a player.
+- [Model profiles](docs/models.md): one file per player, and adding a player.
 - [Adding a mod](docs/mods.md#adding-a-mod): the files a mod is made of.
 
 The [documentation index](docs/README.md) lists every page.

@@ -5,9 +5,11 @@ own updater does: each at its offset, the rest erased (0xFF).
 
 A section is <offset>:<file>, the file beside the flash image; with
 :<offset> after it the section's length is written there as a big-endian
-word, for firmware that reads from flash how much of it to load.
+word, for firmware that reads from flash how much of it to load. =<hex> in
+the file's place is the bytes themselves, for what the update does not bring
+but the factory writes.
 
-usage: place_sections.py [--size <bytes>] <flash.bin> <offset>:<file>[:<offset>]...
+usage: place_sections.py [--size <bytes>] <flash.bin> <offset>:<file or =hex>[:<offset>]...
 """
 import argparse
 import os
@@ -43,8 +45,12 @@ def main(argv):
     sections = []
     for item in args.section:
         at, name, *length_at = item.split(":")
-        with open(os.path.join(folder, name), "rb") as f:
-            sections.append((int(at, 0), f.read(), int(length_at[0], 0) if length_at else None))
+        if name.startswith("="):
+            blob = bytes.fromhex(name[1:])
+        else:
+            with open(os.path.join(folder, name), "rb") as f:
+                blob = f.read()
+        sections.append((int(at, 0), blob, int(length_at[0], 0) if length_at else None))
     with open(args.flash, "wb") as f:
         f.write(place(args.size, sections))
 

@@ -19,7 +19,7 @@ WRAPPER = 0x085113EC
 PORT = 50010
 MASK = 0xFFE7FFFF
 STATUS_OFF, BEAT_OFF = 0x100, 0x300
-CAVE = (0x400, 0x5E00)
+CAVE = (0x10000, 0x20000)                   # room for every MAIN mod together
 SERIALISER = 0x5F00
 FRAME = 0xF000
 # MAIN's fixed addresses the routines read, moved into the interpreter's memory
@@ -34,7 +34,7 @@ class Sh4:
     RET = 0xFFFF0000
 
     def __init__(self, code, code_at):
-        self.mem = bytearray(0x10000)
+        self.mem = bytearray(max(0x10000, code_at + len(code)))
         self.mem[code_at:code_at + len(code)] = code
         self.r = [0] * 16
         self.pr = self.RET
@@ -178,6 +178,8 @@ class OscCpu(Sh4):
                 return pc + 4 + simm * 2
         elif op & 0xF00F == 0x600D:                             # extu.w
             r[n] = r[m] & 0xFFFF
+        elif op & 0xF00F == 0x3007:                             # cmp/gt
+            self.t = (r[n] ^ 0x80000000) > (r[m] ^ 0x80000000)
         elif op & 0xF00F == 0x3002:                             # cmp/hs
             self.t = int(r[n] >= r[m])
         elif op & 0xF00F == 0x3000:                             # cmp/eq
@@ -233,7 +235,7 @@ def build_image():
     """A synthetic MAIN image at address 0: both real signatures, the literals
     their spans load (the serialiser's and the send wrapper's address) and an
     erased cave for every registered routine."""
-    d = bytearray(0x6000)
+    d = bytearray(CAVE[1])
     for off, site in ((STATUS_OFF, nxs2.STATUS_SEND), (BEAT_OFF, nxs2.BEAT_SEND)):
         for k, op in enumerate(site['sig']):
             struct.pack_into('<H', d, off + 2 * k, op)

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The line to an older player's panel: UDP datagrams to and from the MAIN emulator.
 
-Those players have no relay. Their MAIN emulator binds CDJ_PANEL_KEYSOCK and
+Those players have a relay only when a controller plays them too. Their MAIN emulator binds CDJ_PANEL_KEYSOCK and
 takes the same `<off>:<val>:<dur_ms>:<op>` datagrams the host keyboard sends
 (hw/dj/common/cdj_panelkeys.h), and sends MAIN's own frame to the panel MCU
 as `pnl <hex>` to CDJ_PANEL_STATESOCK (common/cdj_pnl_stateout.c). That frame

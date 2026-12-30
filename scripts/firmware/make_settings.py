@@ -17,9 +17,11 @@ Layout recovered from the firmware:
 
 usage:  make_settings.py <out.bin> [key=value ...]      keys/values in hex or dec
 """
-import sys, struct
+import os, sys, struct
 
-REGION_SIZE = 0x2000          # 8 KB parameter sector
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+from firmware.nor_settings import SETTINGS_OFF, SETTINGS_SIZE
+
 ERASED = 0xFF
 
 # Key observed being queried during init; main() bails out when its lookup
@@ -31,7 +33,7 @@ DEFAULT_SETTINGS = [
 
 
 def build(settings):
-    buf = bytearray([ERASED]) * REGION_SIZE
+    buf = bytearray([ERASED]) * SETTINGS_SIZE
     off = 0
     for key, val in settings:
         struct.pack_into('<HH', buf, off, key, val)
@@ -55,7 +57,7 @@ def main(argv):
     with open(out, 'wb') as f:
         f.write(blob)
 
-    print(f"wrote {out}: {len(blob)} bytes for flash 0x7F6000-0x7F7FFF")
+    print(f"wrote {out}: {len(blob)} bytes for flash 0x{SETTINGS_OFF:06X}-0x{SETTINGS_OFF + SETTINGS_SIZE - 1:06X}")
     for k, v in settings:
         print(f"  key 0x{k:04X} = 0x{v:04X}")
     print(f"  terminator 0xFFFF at offset 0x{len(settings)*4:X}")

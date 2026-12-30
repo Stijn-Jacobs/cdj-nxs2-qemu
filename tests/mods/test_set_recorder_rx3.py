@@ -123,6 +123,67 @@ def test_a_recording_that_was_cut_off(player, tmp_path):
     assert library_log.records(whole[:-3]) == library_log.records(whole)[:-1]
 
 
+def _said_of_wavs(capsys):
+    return [line for line in capsys.readouterr().out.splitlines() if line.startswith("REC00")]
+
+
+def _header(wav):
+    """Where its data begins."""
+    return wav.index(b"data") + 8
+
+
+NO_SOUND = {"empty": lambda wav: b"", "zeros": lambda wav: bytes(len(wav)), "header": lambda wav: wav[:_header(wav)],
+            "header of no length": lambda wav: wav[:4] + bytes(4) + wav[8:_header(wav) - 4] + bytes(4)}
+
+
+@pytest.mark.parametrize("lost", [("REC001.WAV",), ("REC002.WAV",), ("REC001.WAV", "REC002.WAV")])
+@pytest.mark.parametrize("how", NO_SOUND)
+def test_a_wav_without_sound_is_silence_in_its_place(player, tmp_path, capsys, how, lost):
+    stick = _record(player, tmp_path)
+    recset.convert([str(stick / "REC001.SET")], str(tmp_path / "whole"))
+    capsys.readouterr()
+    with wave.open(str(stick / "REC001.WAV")) as w:
+        first = len(w.readframes(w.getnframes()))
+    for name in lost:
+        (stick / name).write_bytes(NO_SOUND[how]((stick / name).read_bytes()))
+    recset.convert([str(stick / "REC001.SET")], str(tmp_path / "set"))
+    said = _said_of_wavs(capsys)
+    assert [line.split(" has no sound")[0] for line in said] == list(lost)
+    # What the log has of the decks is all there. Only where the second WAV begins is known less exactly, with both lost.
+    if len(lost) == 1:
+        assert _lines(tmp_path / "set") == _lines(tmp_path / "whole")
+    with wave.open(str(tmp_path / "whole" / "master.wav")) as w:
+        whole, form = w.readframes(w.getnframes()), w.getparams()
+    with wave.open(str(tmp_path / "set" / "master.wav")) as w:
+        assert w.getparams() == form
+        sound = w.readframes(w.getnframes())
+    want = (bytes(first) if "REC001.WAV" in lost else whole[:first]) + (
+        bytes(len(whole) - first) if "REC002.WAV" in lost else whole[first:])
+    assert sound == want
+
+
+def test_a_wav_whose_header_has_no_length_is_taken_whole(player, tmp_path, capsys):
+    stick = _record(player, tmp_path)
+    recset.convert([str(stick / "REC001.SET")], str(tmp_path / "whole"))
+    assert not _said_of_wavs(capsys)
+    first, second = (stick / name for name in ("REC001.WAV", "REC002.WAV"))
+    wav, at = first.read_bytes(), _header(first.read_bytes())
+    first.write_bytes(wav[:4] + bytes(4) + wav[8:])
+    wav = second.read_bytes()
+    second.write_bytes(wav[:4] + bytes(4) + wav[8:at - 4] + bytes(4) + wav[at:])
+    recset.convert([str(stick / "REC001.SET")], str(tmp_path / "set"))
+    assert [line.split(" has no right length")[0] for line in _said_of_wavs(capsys)] == ["REC001.WAV", "REC002.WAV"]
+    for name in ("master.wav", "set.jsonl"):
+        assert (tmp_path / "set" / name).read_bytes() == (tmp_path / "whole" / name).read_bytes()
+
+
+def test_a_file_that_is_no_wav_is_refused(player, tmp_path):
+    stick = _record(player, tmp_path)
+    (stick / "REC001.WAV").write_bytes(b"something else entirely")
+    with pytest.raises(ValueError, match="is no WAV"):
+        recset.convert([str(stick / "REC001.SET")], str(tmp_path / "set"))
+
+
 @pytest.mark.parametrize("program", ["123abc456780", "123abc45678", "023abc456789"])
 def test_another_program_is_left_alone(player, tmp_path, program):
     stick = _record(player, tmp_path, program=program)

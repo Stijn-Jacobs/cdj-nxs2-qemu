@@ -10,7 +10,7 @@
     "center": [109.8, 201.5],
     "radius": 69.8,
     "platter": 56.8,
-    "counter": {"pos_off": 9, "period_off": 11, "bits_off": 13, "touch_off": 13, "touch_mask": 32, "nominal_period": 556.0, "nominal_tps": 160.0, "pulses_per_tick": 48}
+    "counter": {"pos_off": 9, "period_off": 11, "bits_off": 13, "touch_off": 13, "touch_mask": 32, "nominal_period": 370.37, "nominal_tps": 160.0, "pulses_per_tick": 48}
   },
   "slider": {"x": 202.4, "top": 160.5, "bottom": 261.5, "cap": [19, 21], "report": "0x05", "invert": true},
   "slots": [[11.4, 14.7, 31.8, 32.9]],

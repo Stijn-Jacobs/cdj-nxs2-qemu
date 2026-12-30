@@ -74,6 +74,14 @@ def mapping_for(controller, model, directory=MAPPING_DIR):
     return None
 
 
+def booth_mapping(controller, directory=MAPPING_DIR):
+    """The path of the mapping a booth is derived from (booth.py): the one for
+    the all-in-ones, which has the mixer half too, or the one for a pair of
+    CDJs. None when the controller has neither."""
+    paths = (os.path.join(directory, controller + end + ".json") for end in ("-allinone", ""))
+    return next((path for path in paths if os.path.isfile(path)), None)
+
+
 def for_model(mapping, model, tag, actions=()):
     """A mapping for several players, as the one for `model`: "<tag>" in its
     decks is the word this player's panel and lamps go by. A control that "needs"

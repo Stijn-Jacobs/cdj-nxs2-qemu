@@ -13,8 +13,8 @@
 //   {key: keysym, d: 1|0}  the host keyboard, as X11 keysyms
 //   {hidden: true}         the page went away: let go of everything held
 //
-// A key lights while the link's last panel frame (link.onlamps) sets the bit
-// the face's lamp table gives it.
+// The lamps follow the link's last panel frame (link.onlamps), by the bits the
+// face's file gives each of them: lampLooks().
 
 "use strict";
 
@@ -78,6 +78,31 @@ function hitTest(face, x, y) {
   return null;
 }
 
+// A mask wider than a byte goes on into the bytes after it, the low eight bits first.
+const holds = (panel, byte, mask) =>
+  mask !== 0 && (Boolean(panel[byte] & mask & 0xff) || holds(panel, byte + 1, mask >>> 8));
+
+// How a panel frame leaves the face's lamps: each key's state ("lit", "dim",
+// "rgb<n>" or ""), whether each badge's sprite shows, and the ring light's white
+// and red levels, 0-3. An empty frame is a deck that says nothing: all are dark
+// and the badges as the body has them.
+function lampLooks(face, panel) {
+  // The link carries MAIN's first status page only.
+  const on = (at) => Boolean(at) && (at[2] ?? 1) === 1 && holds(panel, at[0], at[1]);
+  const keys = {};
+  for (const k of face.keys) {
+    const rgb = (k.rgb ?? []).findIndex(on);
+    if (!k.lamp && !k.rgb) continue;
+    keys[k.name] = rgb >= 0 ? "rgb" + rgb : on(face.lamps[k.lamp]) ? "lit" : on(face.dims?.[k.lamp]) ? "dim" : "";
+  }
+  const { at, bits } = face.ring ?? {};
+  return {
+    keys,
+    badges: (face.badges ?? []).map((b) => panel.length > 0 && on(b.lamp) === b.lit),
+    ring: face.ring ? bits.map((bit) => (panel[at] ?? 0) >> bit & 3) : [],
+  };
+}
+
 async function startDeck(root, statusLine, makeLink, deck, faceUrl) {
   const face = await (await fetch(faceUrl)).json();
   const [W, H] = face.units;
@@ -98,28 +123,34 @@ async function startDeck(root, statusLine, makeLink, deck, faceUrl) {
   const image = ctx.createImageData(PW, PH);
   const out = new Uint32Array(image.data.buffer);
 
-  // Each working key's looks: pressed while it is held, lit while its lamp is.
-  const sprites = {}, held = {}, lit = {};
+  function sprite([src, x, y]) {
+    const img = document.createElement("img");
+    img.className = "pressed";
+    img.draggable = false;
+    img.onload = () => {
+      Object.assign(img.style, { left: pct(x, bodyW), top: pct(y, bodyH),
+                                 width: pct(img.naturalWidth, bodyW), height: pct(img.naturalHeight, bodyH) });
+    };
+    img.src = src;
+    root.insertBefore(img, hits);
+    return img;
+  }
+
+  const ring = (face.ring?.sprites ?? []).map(sprite);
+  const badges = (face.badges ?? []).map((b) => sprite(b.sprite));
+
+  // Each working key's looks: pressed while it is held, lit or dim while its lamp is.
+  const sprites = {}, held = {}, lamp = {};
   for (const k of face.keys) {
     if (!k.sprites) continue;
     sprites[k.name] = {};
-    for (const [state, [src, x, y]] of Object.entries(k.sprites)) {
-      const img = document.createElement("img");
-      img.className = "pressed";
-      img.draggable = false;
-      img.onload = () => {
-        Object.assign(img.style, { left: pct(x, bodyW), top: pct(y, bodyH),
-                                   width: pct(img.naturalWidth, bodyW), height: pct(img.naturalHeight, bodyH) });
-      };
-      img.src = src;
-      root.insertBefore(img, hits);
-      sprites[k.name][state] = img;
-    }
+    for (const [state, at] of Object.entries(k.sprites)) sprites[k.name][state] = sprite(at);
   }
 
   function show(name) {
     if (!sprites[name]) return;
-    const state = (lit[name] ? "lit" : "") + (lit[name] && held[name] ? "_" : "") + (held[name] ? "down" : "");
+    const down = [lamp[name], "down"].filter(Boolean).join("_");
+    const state = !held[name] ? lamp[name] : sprites[name][down] ? down : "down";
     for (const [s, img] of Object.entries(sprites[name])) img.classList.toggle("down", s === state);
   }
 
@@ -140,24 +171,22 @@ async function startDeck(root, statusLine, makeLink, deck, faceUrl) {
     hits.appendChild(el);
   }
 
-  // A mask wider than a byte goes on into the bytes after it, the low eight bits first.
-  const holds = (panel, byte, mask) =>
-    mask !== 0 && (Boolean(panel[byte] & mask & 0xff) || holds(panel, byte + 1, mask >>> 8));
-
   const link = makeLink(face);
   let linkState = "", frames = [], dirty = null;
   link.onstatus = (text) => { linkState = text; };
   link.onframe = (rgb565) => { dirty = rgb565; };
   link.onlamps = (panel) => {
-    for (const k of face.keys) {
-      const lamp = k.lamp && face.lamps[k.lamp];
-      if (!lamp) continue;
-      const on = holds(panel, lamp[0], lamp[1]);
-      if (on !== Boolean(lit[k.name])) {
-        lit[k.name] = on;
-        show(k.name);
-      }
+    const looks = lampLooks(face, panel);
+    for (const [name, state] of Object.entries(looks.keys)) {
+      if (state === (lamp[name] ?? "")) continue;
+      lamp[name] = state;
+      show(name);
     }
+    looks.badges.forEach((on, i) => badges[i].classList.toggle("down", on));
+    looks.ring.forEach((level, i) => {
+      ring[i].classList.toggle("down", level > 0);
+      ring[i].style.opacity = level / 3;
+    });
   };
 
   function draw(now) {

@@ -42,3 +42,19 @@ def test_macos_builds_have_cocoa_and_no_display_out_of_homebrew(tmp_path, script
     # A tree from before a flag was added gets it too.
     (tree / stamp).write_text(asked.replace(" --disable-sdl", ""))
     assert build() == [asked, asked]
+
+
+@pytest.mark.skipif(not host.find_bash(), reason="needs bash")
+def test_the_check_of_a_qemu_tree_finds_the_dsp_core_it_was_made_of(tmp_path):
+    emu, tree = tmp_path / "emulator", tmp_path / "qemu-src"
+    for name in (("hw", "patches", "verify.sh"), ("scripts", "cdj_paths.sh")):
+        (emu.joinpath(*name)).parent.mkdir(parents=True)
+        shutil.copy(path(*name), str(emu.joinpath(*name)))
+    for name in ("board.c", "c6x/c66x.h", "c6x/soc_spi.c"):
+        for folder in (emu / "hw" / "dj", tree / "hw" / "sh4" / "cdj"):
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text("/* %s */\n" % name)
+    said = subprocess.run([host.find_bash(), host.posix(emu / "hw" / "patches" / "verify.sh"), host.posix(tree)],
+                          capture_output=True, text=True, encoding="utf-8").stdout
+    for name in ("board.c", "c66x.h", "soc_spi.c"):
+        assert "ok       %s (whole file)" % name in said

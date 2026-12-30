@@ -16,10 +16,11 @@ usage:
     gui_resources.py [out.bin]      write the archive (default extract/resblob.bin)
     gui_resources.py --render ABC   render those characters as ASCII art
 """
+import os
 import sys
 
-import gui_address as G
-import lzss_decode as L
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+from firmware.formats import packed
 
 REGION = 0x440000        # file offset of the archive, inside the unloaded tail
 SPAN = 0x57C099          # the declared resource span at 0x0DF00000
@@ -29,8 +30,8 @@ SHADES = ' .:#'
 
 
 def archive():
-    img = G.img()
-    return bytes(L.unpack(img, REGION + 4)[:SPAN])
+    img = open('extract/gui_unpacked.bin', 'rb').read()
+    return packed.unpack(img, REGION, '>')[1][:SPAN]
 
 
 def render(blob, ch):

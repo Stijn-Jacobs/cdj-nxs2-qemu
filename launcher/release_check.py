@@ -325,19 +325,6 @@ def tidy_run(lay, rundir, deck, failed, keep):
         chain.remove(os.path.join(run, "audio.wav"))
 
 
-def running_qemus():
-    """Names of the QEMU processes running on this host."""
-    try:
-        if host.is_windows():
-            out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True).stdout
-            names = [line.split('","')[0].strip('"') for line in out.splitlines()]
-        else:
-            names = subprocess.run(["ps", "-eo", "comm"], capture_output=True, text=True).stdout.split()
-    except OSError:
-        return []
-    return sorted(n for n in names if n.lower().startswith("qemu-system"))
-
-
 def host_load():
     """The host's load as the table shows it: on Windows the processor's busy
     share (Python there reads a load average of 0), elsewhere the load average."""
@@ -491,7 +478,8 @@ def check_player(lay, m, img, out, wanted, keep, tag, frames=0, mod=None, arm="o
         if spec is None:
             return {"player": m.id, "title": m.title, "cells": {}, "result": "skip", "fault": why, "load_before": "?"}
         # The probe's runs start from this process's environment.
-        os.environ.update(mod_regress.knobs_on({}, mod, arm))
+        needed = next((x for x in mods.load(lay) if x.key == mod.needs), None)
+        os.environ.update(mod_regress.knobs_on({}, mod, arm, needed))
     else:
         spec = check_spec(m.id)
     if frames:
@@ -812,10 +800,11 @@ def main(argv):
         probe.SLACK_S *= cache_check.SLOWER
     arms = mod_regress.MEMORY_ARMS if a.install == "memory" else ("off",) if a.mod_off else ("on",)
     ids = players({p for p in a.only.split(",") if p})
-    others = running_qemus()
+    others = chain.running_qemus()
     if others and not a.allow_others:
         raise SystemExit("QEMU is already running here (%s): a check started beside it would measure the host's "
-                         "load, and could stop someone's run. Stop it, or pass --allow-others." % ", ".join(sorted(set(others))))
+                         "load, and could stop someone's run. Stop it, or pass --allow-others."
+                         % ", ".join(sorted(set(others.values()))))
     stick = a.stick or lay.usb_image
 
     def once(info=None):

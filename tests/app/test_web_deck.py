@@ -26,6 +26,7 @@ from PIL import Image, ImageDraw  # noqa: E402
 import cdj_actions as A  # noqa: E402
 import web_deck as W  # noqa: E402
 import websock as WS  # noqa: E402
+from relay_link import DeckState  # noqa: E402
 
 LCD = (800, 480)
 
@@ -35,6 +36,10 @@ LCD = (800, 480)
 class FakeRelay:
     def __init__(self):
         self.sent = []
+        self.decks = {}
+
+    def state(self, tag):
+        return self.decks.setdefault(tag, DeckState())
 
     def send(self, tag, datagram):
         self.sent.append((tag, datagram))
@@ -510,6 +515,59 @@ def test_the_face_export_carries_layouts_geometry_and_the_lamp_table():
     assert keys["browse"]["box"] == [278, 53, 370, 76]
     assert keys["usb_indicator"]["look"] == C.INERT and "sprites" not in keys["usb_indicator"]
     assert face["lamps"] == {r: list(v) for r, v in leds.LAMPS.items()}
+
+
+def test_a_page_gets_the_lamp_frame_when_it_changes(server):
+    srv = server()
+    state = srv.relay.state("show1")
+    s, _ = ws_connect(srv)
+    assert next_message(s)[0] == WS.BINARY
+    for frame in (b"\x01\x02", b"\x01\x00"):
+        state.pnl, state.seen = frame, time.monotonic()
+        assert next_message(s) == (WS.TEXT, json.dumps({"panel": frame.hex()}).encode())
+    state.seen = float("-inf")          # the deck stopped
+    assert next_message(s) == (WS.TEXT, b'{"panel": ""}')
+    s.close()
+
+
+@pytest.mark.parametrize("model", ["cdj2000nxs2", "cdj2000nxs"])
+def test_the_page_shows_every_lamp_the_app_does(tmp_path, model):
+    """One drawing data for both: dim levels, colours, badges and the ring."""
+    import shutil
+    import subprocess
+
+    import export_face
+    import face as F
+    node = shutil.which("node")
+    f = F.load(model)
+    export_face.export(str(tmp_path), model)
+    doc = json.loads((tmp_path / f"face-{model}.json").read_text(encoding="utf-8"))
+    keys = {k["name"]: k for k in doc["keys"]}
+    dim = {k.name for k in f.keys if k.lamp and f.dim_bits(k)}
+    assert dim and dim == {n for n, k in keys.items() if "dim" in k.get("sprites", ())}
+    assert len(doc["badges"]) == len([b for b in f.badges if b[4]])
+    for entry in [s for k in doc["keys"] for s in k.get("sprites", {}).values()] + doc["ring"]["sprites"]:
+        assert (tmp_path / entry[0]).is_file()
+    if not node:
+        pytest.skip("no node on PATH")
+    # The frame with every dim bit and the ring's red at 2, then an empty one.
+    frame = bytearray(40)
+    for k in f.keys:
+        if k.name in dim:
+            frame[f.dim_bits(k)[0]] |= f.dim_bits(k)[1]
+    frame[f.jog_ring] |= 2 << f.jog_ring_bits[1]
+    script = ("const vm = require('vm'), fs = require('fs'); vm.runInThisContext(fs.readFileSync(process.argv[1], 'utf8')"
+              " + ';globalThis.looks = lampLooks');"
+              "const face = JSON.parse(fs.readFileSync(process.argv[2]));"
+              "console.log(JSON.stringify([JSON.parse(process.argv[3]), []].map((p) => looks(face, p))));")
+    run = subprocess.run([node, "-e", script, os.path.join(W.WEB, "deck.js"), str(tmp_path / f"face-{model}.json"),
+                          json.dumps(list(frame))], capture_output=True, text=True, timeout=30)
+    assert run.returncode == 0, run.stderr
+    shown, quiet = json.loads(run.stdout)
+    assert {n for n, state in shown["keys"].items() if state == "dim"} == dim
+    assert shown["ring"] == [0, 2]
+    assert not any(quiet["keys"].values()) and not any(quiet["badges"]) and quiet["ring"] == [0, 0]
+    assert shown["badges"] == [not b["lit"] for b in doc["badges"]]      # none of them is on
 
 
 def test_an_older_players_face_comes_from_its_face_file():

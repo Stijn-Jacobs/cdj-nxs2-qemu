@@ -11,6 +11,7 @@ if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
 from launcher import probe, wire  # noqa: E402
+from scripts.net import segment  # noqa: E402
 
 
 def test_a_udp_frame_gives_its_port_and_payload():
@@ -26,6 +27,14 @@ def test_a_usb_packet_is_read_past_its_endpoint_and_time():
     assert wire.usb_payload(b"\x85" + bytes(8) + b"\x0f\xf8\x00\x00") == b"\x0f\xf8\x00\x00"
     assert wire.usb_payload(b"\x00configured") == b"configured"
     assert wire.payload_bytes("0x0ff8") == b"\x0f\xf8"
+
+
+def test_a_deck_can_hold_the_segment_s_port_as_well():
+    deck = wire.Wire()
+    try:
+        segment.join_group(wire.GROUP, deck.gport).close()
+    finally:
+        deck.close()
 
 
 def test_sends_counts_only_what_came_after_the_control():

@@ -34,7 +34,7 @@ the same, so the count is only reported.
 
 A rig profile is JSON:
   {"name": "...", "about": "...", "mixer": "DJM-900NXS2" (optional, not checked),
-   "players": [{"model": "<id in models/>", "firmware": "1.87", "count": 2,
+   "players": [{"model": "<id in players/>", "firmware": "1.87", "count": 2,
                 "checkable": true}]}
 "checkable" states what the profile's author expects; the check itself decides
 from the player's profile whether the probe can drive it (see probe_status).

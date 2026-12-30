@@ -15,9 +15,9 @@ descriptor.
 
 import os
 import struct
-import zlib
 
-from . import KeyMismatch, SectorImage
+from . import KeyMismatch, SectorImage, version  # noqa: F401
+from . import write_back as rewrite
 
 SECTOR = 512
 PVD_SECTOR = 16 * 2048 // SECTOR
@@ -56,31 +56,8 @@ def open_image(f, keyfile):
                        lambda data, first: cbc_decrypt(key, data, first))
 
 
-def version(update):
-    """The version in the trailer of `update` (bytes); ValueError when it has
-    no trailer or its CRC-32 does not fit."""
-    body = len(update) // SECTOR * SECTOR
-    trailer = update[body:]
-    if len(trailer) < 6 or trailer[-5]:
-        raise ValueError("it has no trailer with a version")
-    if struct.unpack("<I", trailer[-4:])[0] != zlib.crc32(update[:body]):
-        raise ValueError("its CRC-32 does not fit: the file is damaged or was changed")
-    return trailer[:-5].decode("ascii", "replace")[-4:]
-
-
 def write_back(update, image, keyfile):
-    """`update` (bytes) with its image replaced by `image`, of any size.
-    Only the sectors that changed are encrypted again; the others keep their
-    bytes, and the trailer its text."""
-    body = len(update) // SECTOR * SECTOR
-    if len(image) % SECTOR:
-        raise ValueError("the image is %d bytes, not whole sectors" % len(image))
+    """`update` (bytes) with its image replaced by `image`, of any size."""
     key = load_key(keyfile)
-    out = bytearray(update[:body].ljust(len(image), b"\0")[:len(image)] + update[body:])
-    before = cbc_decrypt(key, update[:body], 0)
-    for off in range(0, len(image), SECTOR):
-        sector = image[off:off + SECTOR]
-        if sector != before[off:off + SECTOR]:
-            out[off:off + SECTOR] = cbc_encrypt(key, sector, off // SECTOR)
-    out[-4:] = struct.pack("<I", zlib.crc32(out[:len(image)]))
-    return bytes(out)
+    return rewrite(update, image, 0, lambda data, first: cbc_decrypt(key, data, first),
+                   lambda data, first: cbc_encrypt(key, data, first))

@@ -7,7 +7,7 @@
 # bridge. Ctrl-C stops everything.
 #
 #   usage: ./start.sh             start
-#          ./start.sh --model <id>  start that player (see models/)
+#          ./start.sh --model <id>  start that player (see docs/models.md)
 #          ./start.sh --app      start with the virtual deck app as the window
 #                                  (every player that has a face in players/; a player
 #                                  without one keeps its plain window)

@@ -39,12 +39,35 @@ def _monsock(lay):
     return cdj_monsock
 
 
+def claim_names(lay, env, tags):
+    """Give each deck of this start the ports of its monitors, panel keys and
+    panel state, and `env` what the programs it starts share them by. A name
+    has its usual port when that is free. SystemExit when a deck of that name
+    runs already: the two would use one another's files too."""
+    mon = _monsock(lay)
+    ports = host.cdj_ports
+    env[ports.OWNER] = ports.owner()
+    udp = host.windows_reserved_ranges("udp")
+    for tag in tags:
+        try:
+            if mon.use_tcp():
+                for board in ("gui", "main"):
+                    mon.spec("%s/cdj-%s-%s-mon.sock" % (lay.tmp, tag, board))
+            for what in ("keys", "state"):
+                name = "cdj-panel-%s-%s" % (what, tag)
+                ports.claim(name, mon.port_for(name), "udp", udp)
+        except ports.NameTaken:
+            raise SystemExit("a player with the name %s is running already: stop it (./start.sh stop), or give this "
+                             "one another name (CDJ_NAME in cdj.conf)" % tag)
+
+
 class Deck:
     """The command lines and environment of one deck, worked out before
     anything starts; start() and stop() then run it."""
 
     def __init__(self, tag, env, lay, profile):
         self.tag = tag
+        self.failed = False
         self.lay = lay
         self.env = env
         self.profile = profile
@@ -104,6 +127,9 @@ class Deck:
         self.n = n
         if env.get("CDJ_ETHER_MAC"):
             env["CDJ_ETHER_MAC"] = env["CDJ_ETHER_MAC"].replace("%N%", n)
+        # the same for the booth's channel, which counts from 0: CDJ_BOOTH=<host>:<port>:%N%
+        if "%N%" in env.get("CDJ_BOOTH", ""):
+            env["CDJ_BOOTH"] = env["CDJ_BOOTH"].replace("%N%", str(int(n) - 1))
         # CDJ_ETHER_MAC rewrites the Ethernet header only. The firmware keeps
         # its own MAC at 0x0A35F754 (read through the getter 0x08232104 by the
         # MAHR/MALR writer and the Pro DJ Link announce builder), blank in the
@@ -222,7 +248,13 @@ class Deck:
         env["CDJ_GUI_ARTBLOB"] = host.native(os.path.join(lay.extract, "artblob.bin"))
         # The front panel is a datagram socket, so keys can be pressed without
         # halting MAIN.
-        env["CDJ_PANEL_KEYSOCK"] = "%s/cdj-panel-keys-%s.sock" % (tmp, tag)
+        for knob, what in (("CDJ_PANEL_KEYSOCK", "keys"), ("CDJ_PANEL_STATESOCK", "state")):
+            name = "%s/cdj-panel-%s-%s.sock" % (tmp, what, tag)
+            port = host.cdj_ports.lookup(name, "udp")
+            if port:
+                env[knob] = "%s:%d" % (name, port)
+            elif what == "keys":
+                env[knob] = name
         env["CDJ_PANEL_RX"] = "1"
         env["CDJ_PANEL_MAX_IRQ"] = "4000000"
         # SERVICE=1: boot into the service manual's SERVICE MODE instead of
@@ -256,7 +288,7 @@ class Deck:
             env["MAIN_MON"] = "1"
         if nonempty(env, "MAIN_MON", "0") == "1":
             self.main_mon = "%s/cdj-%s-main-mon.sock" % (tmp, tag)
-            mon_args = ["-monitor", mon.spec(self.main_mon)]
+            mon_args = ["-name", "cdj-%s-main-mon" % tag, "-monitor", mon.spec(self.main_mon)]
         # -audio, not -audiodev: the model's sound card is not a qdev device and
         # binds to the default audiodev, which only -audio creates.
         audio = ["-audio", env["CDJ_AUDIODEV"]] if env.get("CDJ_AUDIODEV") else []
@@ -308,15 +340,18 @@ class Deck:
         display = self._display()
         self.gui_argv = [self.gui_qemu, "-M", profile.gui_machine, *CODE_CACHE, "-kernel", gui_image,
                          "-chardev", "socket,id=spilink,path=%s" % self.sock,
+                         "-name", "cdj-%s-gui-mon" % tag,    # what a tool on its monitor knows the deck by
                          "-display", display, "-serial", "null", "-monitor", mon.spec(self.gui_mon)]
         self._plan_snapshot([main_base, gui_base], main_mods + gui_mods, media_src)
 
     def _plan_snapshot(self, images, mods, media_src):
-        """SNAPSHOT=<point> (idle or loaded): start both boards from that saved
-        point; when it is not saved yet, boot as usual and let the driver save
+        """SNAPSHOT=<point> (idle or loaded; none or off: a cold start): start both
+        boards from that saved point; when it is not saved yet, boot as usual and let the driver save
         it on the way. SNAPSHOT_SAVE=<point,...> saves without restoring."""
         env, tag = self.env, self.tag
         point = env.get("SNAPSHOT", "")
+        if point.lower() in ("none", "off"):
+            point = ""
         points = [p for p in env.get("SNAPSHOT_SAVE", "").split(",") if p]
         if not point and not points:
             return
@@ -365,7 +400,9 @@ class Deck:
         if points and not self.main_mon:
             # Saving goes through MAIN's monitor.
             self.main_mon = "%s/cdj-%s-main-mon.sock" % (self.lay.tmp, tag)
-            self.main_argv[self.main_argv.index("-monitor") + 1] = _monsock(self.lay).spec(self.main_mon)
+            at = self.main_argv.index("-monitor")
+            self.main_argv[at:at + 2] = ["-name", "cdj-%s-main-mon" % tag, "-monitor",
+                                         _monsock(self.lay).spec(self.main_mon)]
 
     def _patch_gui(self):
         return os.path.join(self.lay.emu, "modtools", "patch_gui.py")
@@ -462,10 +499,9 @@ class Deck:
                 chain.err("[%s] MAIN firmware not patched" % tag)
                 return False
         mon = _monsock(lay)
-        # A leftover QEMU on the same tag still holds the monitor address.
-        if not mon.wait_free(self.gui_mon, 30):
-            chain.err("[%s] ⚠ the GUI monitor address is still held -- an older run of this tag is alive" % tag)
-        for p in (self.sock, env["CDJ_PANEL_KEYSOCK"], env["CDJ_VCLOCK_FILE"]):
+        if not mon.use_tcp() and not mon.wait_free(self.gui_mon, 30):
+            chain.err("[%s] ⚠ an older run of this name is still alive" % tag)
+        for p in (self.sock, env["CDJ_VCLOCK_FILE"]):
             chain.remove(p)
         if self.main_mon:
             chain.remove(self.main_mon)
@@ -488,8 +524,10 @@ class Deck:
                 break
             time.sleep(0.1)
         if not os.path.lexists(self.sock):
-            chain.err("[%s] spilink socket never appeared" % tag)
-            _signal(self.main, "KILL")
+            code = self.main.poll()
+            if code is None:
+                _signal(self.main, "KILL")
+            self._fail("its main program", code, self.main_log)
             return False
         self._spawn_gui()
         return True
@@ -528,8 +566,8 @@ class Deck:
 
     def watch_gui(self):
         """Start the GUI board again if it died early while MAIN runs on, and
-        say why it died when it will not stay up: without it the deck has no
-        screen, and the virtual deck app waits for one forever."""
+        stop the start, saying why, when it will not come up: the deck would
+        have no screen. One that dies later leaves a deck that plays."""
         if self.gui.poll() is None:
             if self.vnc_port_file and self.vnc_port is None:
                 self._publish_vnc_port()
@@ -552,11 +590,23 @@ class Deck:
             time.sleep(0.5 * self.gui_respawns)
             self._spawn_gui()
             return
+        if early:
+            self._fail("its display program", self.gui.returncode, self.gui_log)
+            return
         self.gui_respawns = None
         chain.err("[%s] ⚠ the GUI board exited (code %s); the deck has no screen. %s:"
                   % (self.tag, self.gui.returncode, host.posix(self.gui_log)))
         for line in tail or ["(empty log)"]:
             chain.err("[%s]   %s" % (self.tag, line))
+
+    def _fail(self, what, code, log):
+        """Stop the whole start: a program this deck needs did not come up."""
+        self.closed = self.failed = True
+        said = _tail(log, 1)
+        why = "%s did not start: %s %s: %s. The start is stopped. Its log: %s" % (
+            self.tag, what, "did not answer" if code is None else "ended at once (exit code %d)" % code, said[-1].strip() if said else "it said nothing", host.posix(log))
+        chain.err("[%s] ⚠ %s" % (self.tag, why))
+        chain.request_stop(why)
 
     def running(self):
         return not self.closed and (self.main.poll() is None or self.gui.poll() is None)
@@ -710,7 +760,9 @@ def main(argv):
                   "./setup.sh --firmware <%s> again, or leave MAIN_BOOT unset"
                   % (tag, cdj_model.shown_dir(lay, profile), profile.upd[0]))
         return 1
-    deck = Deck(tag, dict(os.environ), lay, profile)
+    env = dict(os.environ)
+    claim_names(lay, env, [tag])
+    deck = Deck(tag, env, lay, profile)
     if not deck.start():
         return 1
     chain.say("[%s] main pid %d  gui pid %d  running free for %ds" % (tag, deck.main.pid, deck.gui.pid, dur))
@@ -734,4 +786,4 @@ def main(argv):
     finally:
         deck.stop()
     chain.say("[%s] done -- %s %s" % (tag, host.posix(deck.main_log), host.posix(deck.gui_log)))
-    return 0
+    return int(deck.failed)

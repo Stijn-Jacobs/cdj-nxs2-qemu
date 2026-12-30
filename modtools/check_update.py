@@ -5,11 +5,10 @@ it hold together, field by field, with the report they go into.
 """
 import hashlib
 import os
-import struct
 
-import gui_decode
 import modelfw
 from firmware.formats import crc, packed, srec, upd
+from firmware.formats.sections import decode_gui
 
 EMERGENCY_OFF = 0x10000
 
@@ -169,7 +168,7 @@ def check_blob_section(i, stock_sec, out_sec, rep):
     if upd.kind(out_sec) != 'blob':
         rep.fail('%s: length word does not match the section size' % name)
         return None
-    if crc.crc16_xmodem(out_sec[:-2]) == struct.unpack('>H', out_sec[-2:])[0]:
+    if crc.seal_ok(out_sec, '>'):
         rep.ok('%s: CRC-16 trailer verifies' % name)
     else:
         rep.fail('%s: CRC-16 trailer does not verify' % name)
@@ -178,10 +177,10 @@ def check_blob_section(i, stock_sec, out_sec, rep):
     if upd.kind(stock_sec) != 'blob':
         rep.fail('%s: the stock section is not a length + stream + CRC blob' % name)
         return None
-    if crc.crc16_xmodem(stock_sec[:-2]) != struct.unpack('>H', stock_sec[-2:])[0]:
+    if not crc.seal_ok(stock_sec, '>'):
         rep.fail('%s: the stock CRC-16 trailer does not verify, so the input is damaged or edited by hand' % name)
         return None
-    return gui_decode.decode(out_sec)[3], gui_decode.decode(stock_sec)[3]
+    return decode_gui(out_sec)[3], decode_gui(stock_sec)[3]
 
 
 def section_label(section, fw):

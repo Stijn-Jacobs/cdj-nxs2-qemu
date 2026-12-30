@@ -46,6 +46,36 @@ def extract(image, config_path, cpio_path):
     return found
 
 
+def archive(image):
+    """(start, end) in the Image (bytes) of what the kernel unpacks as its
+    initramfs. The kernel takes the length from the 64-bit number behind it
+    (__initramfs_size), and passes over zeros behind the packed archive, so a
+    shorter one with zeros up to `end` leaves every other byte as it is."""
+    start = image.find(GZIP)
+    while start >= 0:
+        stream = zlib.decompressobj(31)
+        try:
+            if stream.decompress(image[start:start + 4096], 16).startswith(CPIO):
+                break
+        except zlib.error:
+            pass
+        start = image.find(GZIP, start + 1)
+    else:
+        raise ValueError("the kernel has no initramfs in it")
+    stream, at = zlib.decompressobj(31), start
+    while not stream.eof and at < len(image):
+        stream.decompress(image[at:at + CHUNK])
+        at += CHUNK
+    at = min(at, len(image)) - len(stream.unused_data)
+    while at < len(image) and not image[at]:
+        at += 1
+    number = at // 8 * 8
+    size = int.from_bytes(image[number:number + 8], "little")
+    if not stream.eof or not size or -(-(start + size) // 8) * 8 != number:
+        raise ValueError("the kernel does not say the length of its initramfs the way expected")
+    return start, start + size
+
+
 # struct linux_logo of a 32-bit kernel: type, width, height, clutsize, then
 # pointers to the colour table and the pixels. The pixels index the table
 # from 32, as the kernel's pnmtologo writes them.

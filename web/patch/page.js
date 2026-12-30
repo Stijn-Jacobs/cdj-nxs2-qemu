@@ -170,7 +170,7 @@ function chooseWay(to) {
   way = to;
   shown = listed()[0]?.id ?? null;
   forgetOutcome();
-  chosen = new Set([...chosen].filter(canChoose));
+  keepChoosable();
   render();
 }
 
@@ -238,7 +238,7 @@ async function lookInto(current) {
     rows: Object.fromEntries(seen.rows.map((row) => [row.id, row])),
   };
   waiting = null;
-  chosen = new Set([...chosen].filter(canChoose));
+  keepChoosable();
 }
 
 async function takeKey(file) {
@@ -287,8 +287,19 @@ const offered = () => player.mods.filter(offeredRow).sort((a, b) => rank(a) - ra
 const listed = () => offered().sort((a, b) => byThisWay(b.id) - byThisWay(a.id));
 const byThisWay = (id) => way === 'update' || memoryRows().some((row) => row.id === id);
 // In memory a mod goes in whole or not at all, so one that is partly in the file does not.
-const canChoose = (id) => offered().some((row) => row.id === id) && byThisWay(id)
+const canChoose = (id) => offered().some((row) => row.id === id) && byThisWay(id) && !lacks(id)
   && (way === 'update' ? ['fits', 'partial'] : ['fits']).includes(fitOf(id));
+// The mod this one is of no use without, while that is neither chosen nor in the file.
+function lacks(id) {
+  const needs = player.mods.find((row) => row.id === id)?.needs;
+  if (!needs || chosen.has(needs) || fitOf(needs) === 'present') return null;
+  return player.mods.find((row) => row.id === needs)?.name ?? needs;
+}
+// Leaving a mod out leaves out what needs it.
+const keepChoosable = () => {
+  chosen = new Set([...chosen].filter(canChoose));
+  chosen = new Set([...chosen].filter(canChoose));
+};
 const rightVersion = () => opened && player.version === opened.version;
 
 function renderFile() {
@@ -379,7 +390,10 @@ function modRow(row) {
   });
   input.addEventListener('change', () => {
     if (input.checked) chosen.add(row.id);
-    else chosen.delete(row.id);
+    else {
+      chosen.delete(row.id);
+      keepChoosable();
+    }
     shown = row.id;
     forgetOutcome();
     render();
@@ -398,7 +412,7 @@ function modRow(row) {
       : 'This file already has it, so the player that runs it has too.',
     partial: way === 'update' ? 'Part of it is in this file already; the rest is added.' : null,
     unfit: `This mod cannot be added to this file. ${wayOut()}`,
-  }[fit];
+  }[fit] || lacks(row.id) && `Works only together with ${lacks(row.id)}: choose that one first.`;
   if (why) item.append(el('p', { className: 'mod-why', textContent: why }));
   const more = el('button', { type: 'button', className: 'mod-toggle', textContent: openRows.has(row.id) ? 'Less' : 'More' });
   more.setAttribute('aria-expanded', openRows.has(row.id));

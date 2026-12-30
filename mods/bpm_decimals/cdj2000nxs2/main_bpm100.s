@@ -13,7 +13,9 @@
 !
 ! The one function that reads that word back sets it when it is not the level
 ! wanted, which does no harm, and asks whether it is 5, the dimmed screen, to
-! wake it. So a 5 is left alone. The word is changed with movli/movco, for a
+! wake it. So a 5 is left alone. The top bit marks a half that is not a BPM
+! (main_recsend.s takes turns with this): that one is left alone too, and no
+! BPM here reaches it. The word is changed with movli/movco, for a
 ! level another task sets meanwhile to stay.
 !
 ! Hook: the entry of the pad pass's mode switch, as main_smartcue.s. r0-r7 are
@@ -34,12 +36,15 @@ bpm100:
 	shld	r3,r2			! r2 = the BPM x 100, rounded
 	lds	r6,mach
 	lds	r7,macl
-	extu.w	r2,r3
-	cmp/eq	r2,r3
-	bf	9f
+	mov.w	top,r3
+	extu.w	r3,r3
+	cmp/hs	r3,r2
+	bt	9f
 	shll16	r2
 	mov.l	p_light,r1
 1:	movli.l	@r1,r0
+	cmp/pz	r0
+	bf	9f
 	extu.w	r0,r0
 	cmp/eq	#5,r0
 	bt	9f
@@ -49,6 +54,7 @@ bpm100:
 9:	rts
 	nop
 
+top:	.word	0x8000
 	.p2align 2
 p_bpm:	.long	0x0b568c7c		! the BPM x 1000000
 p_light:	.long	0x10dc1540	! the screen's brightness

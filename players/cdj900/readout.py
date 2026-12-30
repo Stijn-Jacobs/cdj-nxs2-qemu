@@ -97,6 +97,3 @@ class Cdj900Screen(segdisplay.SegDisplay):
         size = size or self.size
         return out if tuple(size) == out.size else out.resize(tuple(size), Image.LANCZOS)
 
-    def set_views(self, sizes):
-        self.size = tuple(sizes["face"])
-        self.force = True

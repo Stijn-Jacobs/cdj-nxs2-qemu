@@ -14,6 +14,12 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "run"))
+try:
+    import cdj_ports  # noqa: E402  (the tools there import it by this name, and must get this same module)
+finally:
+    del sys.path[0]
+
 WINDOWS, MACOS, LINUX, UNKNOWN = "windows", "macos", "linux", "unknown"
 
 
@@ -279,31 +285,18 @@ def finish_wav(audiodev):
             f.write(size.to_bytes(4, "little"))
 
 
-_PICKED = set()
+def _picked(port, wanted, kind):
+    if port is None:
+        raise SystemExit("this computer has no free %s port from %d on: the player cannot start" % (kind, wanted))
+    return port
 
 
-def pick_tcp_port(wanted):
+def pick_tcp_port(wanted, keep=True):
     """`wanted`, or the next port that is neither reserved nor in use, nor
-    picked before by this process, whose programs may not have opened it yet."""
-    ranges = windows_reserved_ranges("tcp")
-    p = wanted
-    for _ in range(64):
-        p = _unreserved(p, 1, ranges)
-        if p == -1:
-            break
-        if p in _PICKED:
-            p += 1
-            continue
-        s = socket.socket()
-        try:
-            s.bind(("127.0.0.1", p))
-            _PICKED.add(p)
-            return p
-        except OSError:
-            p += 1
-        finally:
-            s.close()
-    return wanted
+    picked by any start that still runs, whose programs may not have opened it
+    yet (cdj_ports.py). It is this process's until it ends; not `keep`: only
+    where a program that picks for itself is to begin."""
+    return _picked(cdj_ports.pick(wanted, ranges=windows_reserved_ranges("tcp"), keep=keep), wanted, "TCP")
 
 
 def lan_address():
@@ -320,7 +313,8 @@ def lan_address():
 
 
 def pick_udp_port(wanted):
-    """`wanted`, or the next one BELOW it: Windows reserves the high ranges."""
+    """`wanted`, or the next one BELOW it: Windows reserves the high ranges.
+    For a port that several programs share (Pro DJ Link's multicast group)."""
     p = _unreserved(wanted, -1, windows_reserved_ranges("udp"))
     return wanted if p == -1 else p
 
@@ -336,23 +330,9 @@ def pick_udp_block(wanted, count):
 
 
 def pick_port_block(base, count):
-    """`base`, or the next one where base .. base+count-1 are all free and
-    unreserved: the app's one VNC port per deck."""
-    ranges = windows_reserved_ranges("tcp")
-    for base in range(base, base + 64):
-        if any(in_ranges(base + i, ranges) for i in range(count)):
-            continue
-        socks = [socket.socket() for _ in range(count)]
-        try:
-            for i, s in enumerate(socks):
-                s.bind(("127.0.0.1", base + i))
-            return base
-        except OSError:
-            continue
-        finally:
-            for s in socks:
-                s.close()
-    return base
+    """`base`, or the next one where base .. base+count-1 are all as
+    pick_tcp_port's: the app's one VNC port per deck."""
+    return _picked(cdj_ports.pick(base, count=count, ranges=windows_reserved_ranges("tcp")), base, "TCP")
 
 
 @functools.lru_cache(maxsize=None)

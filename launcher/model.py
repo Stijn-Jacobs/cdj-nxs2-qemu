@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Model profiles: emulator/models/<id>.conf, one per supported player. The
+"""Model profiles: the model.conf in a unit's own folder (units.py). The
 firmware and launch scripts read the profile named by CDJ_MODEL (or --model),
-so they carry no model specifics of their own. See models/README.md for what
+so they carry no model specifics of their own. See docs/models.md for what
 each variable means.
 """
 
@@ -10,7 +10,7 @@ import re
 
 from firmware import containers, recipes
 
-from . import deck_panel, mcu_chips
+from . import deck_panel, mcu_chips, units
 from .layout import Layout
 
 DEFAULT = "cdj2000nxs2"
@@ -56,7 +56,7 @@ FEATURES = {
 KINDS = {"player": "Players", "all-in-one": "All-in-ones", "sampler": "Samplers", "mixer": "Mixers"}
 # How far a player is, as the README's tables say it.
 STATES = ("experimental", "supported")
-# What MODEL_LISTED can say; hidden is out of models/README.md's table as well.
+# What MODEL_LISTED can say; hidden is out of docs/models.md's table as well.
 LISTED = ("yes", "no", "hidden")
 # The channels of the largest mixer the booth's sound hub feeds (booth_hub.CHANNELS).
 MAX_CHANNELS = 4
@@ -81,8 +81,9 @@ def _size(text, where):
     return int(text[:-1]) << {"K": 10, "M": 20, "G": 30}[text[-1]]
 
 
-def models_dir():
-    return os.path.join(Layout().emu, "models")
+def emu_dir():
+    """The emulator/ the profiles are read from."""
+    return Layout().emu
 
 
 def parse(text):
@@ -102,13 +103,13 @@ def parse(text):
 
 
 def _released(model_id):
-    with open(os.path.join(models_dir(), model_id + ".conf"), encoding="utf-8") as f:
+    with open(units.profile(model_id, emu_dir()), encoding="utf-8") as f:
         return float(parse(f.read())["MODEL_RELEASED"])
 
 
 def list_models():
     """The default player first, then the others newest first."""
-    ids = [f[:-len(".conf")] for f in os.listdir(models_dir()) if f.endswith(".conf")]
+    ids = units.profiled(emu_dir())
     return sorted(ids, key=lambda m: (m != DEFAULT, -_released(m)))
 
 
@@ -164,6 +165,7 @@ class Model:
         self.main_machine_opts = values.get("MODEL_MAIN_MACHINE_OPTS", "")
         self.main_ram = values.get("MODEL_MAIN_RAM", "")
         self.main_icount = values.get("MODEL_MAIN_ICOUNT", "")
+        self.main_pace = values.get("MODEL_MAIN_PACE", "")
         self.main_idle = values.get("MODEL_MAIN_IDLE", "")
         self.main_cache = values.get("MODEL_MAIN_CACHE", "")
         self.has_stick = values.get("MODEL_STICK") != "no"
@@ -188,7 +190,8 @@ class Model:
         self.upd_url = values.get("MODEL_UPD_URL", "")
         self.fw_page = values.get("MODEL_FW_PAGE", "")
         self.update_skips = values.get("MODEL_UPDATE_SKIPS", "")
-        self.update_start = values.get("MODEL_UPDATE_START", "")
+        self.update_start, _, self.update_start_as = values.get("MODEL_UPDATE_START", "").partition(" ")
+        self.update_rev = values.get("MODEL_UPDATE_REV", "")
         self.update_keys = values.get("MODEL_UPDATE_KEYS", "")
         # "<label byte> <mark>": how a patched section is made newer than the maker's
         at, _, mark = values.get("MODEL_UPDATE_RAISE", "").partition(" ")
@@ -197,6 +200,8 @@ class Model:
         self.update_other_parts = values.get("MODEL_UPDATE_OTHER_PARTS", "")
         self.update_keys_source = values.get("MODEL_UPDATE_KEYS_SOURCE", "")
         self.update_force_keys = values.get("MODEL_UPDATE_FORCE_KEYS", "")
+        # whether those keys write the program that starts the player too
+        self.update_force_boot = values.get("MODEL_UPDATE_FORCE_BOOT", "") == "1"
         self.update_force_used = values.get("MODEL_UPDATE_FORCE_USED", "") == "1"
         self.sections = values.get("MODEL_SECTIONS") or ("files" if len(self.upd) > 1 else "manifest")
         self.fw_pin = values.get("MODEL_FW_PIN") or "exact"
@@ -273,7 +278,7 @@ class Model:
         self.storage = tuple(values.get("MODEL_STORAGE", "ext2 /root/settings").split())
         self.dirs = tuple(values.get("MODEL_DIRS", "").split())
         self.files = tuple(tuple(item.split(":", 1)) for item in values.get("MODEL_FILES", "").split())
-        where = "model profile models/%s.conf" % model_id
+        where = "model profile %s" % units.name(model_id, emu_dir())
         try:
             self.fw_steps = recipes.steps(self.fw_recipe, self.fw_parts) if self.fw_recipe else []
             self.mcus = mcu_chips.parse_rows(values.get("MODEL_MCU", ""))
@@ -302,7 +307,7 @@ class Model:
 
     @property
     def progress(self):
-        """How far it is, in the words of models/README.md's table."""
+        """How far it is, in the words of docs/models.md's table."""
         if self.drawn_only:
             return "drawn only"
         far = self.state if self.listed else "first starts"
@@ -383,8 +388,10 @@ class Model:
     @property
     def mixer_module_dir(self):
         """The jit-cache folder of the module of the mixer's own DSP (the
-        MODEL_MCU row with a dsp= mark), beside the model's other modules."""
-        return self.module_dir + "-mixer"
+        MODEL_MCU row with a dsp= mark, or a mixer's MODEL_DSPS row that has
+        the players' lanes), beside the model's other modules."""
+        mixing = next((row.name for row in self.dsps if row.pcmin), "mixer")
+        return "%s-%s" % (self.module_dir, mixing)
 
     @property
     def display_upd_section(self):
@@ -413,7 +420,7 @@ def load(model_id=None):
     """The named profile (CDJ_MODEL, else cdj2000nxs2). Raises ModelError with
     the script's message on an unknown id or an incomplete profile."""
     model_id = (model_id or os.environ.get("CDJ_MODEL") or DEFAULT).strip().lower()
-    path = os.path.join(models_dir(), model_id + ".conf")
+    path = units.profile(model_id, emu_dir())
     if not os.path.isfile(path):
         raise ModelError("unknown model '%s'; known: %s" % (model_id, "".join(m + " " for m in list_models())))
     with open(path, encoding="utf-8") as f:
@@ -443,9 +450,16 @@ def load(model_id=None):
     for v in required:
         if not values.get(v):
             raise ModelError("model profile %s does not set %s" % (path, v))
-    kind = values.get("MODEL_KIND") or "player"
-    if kind not in KINDS:
-        raise ModelError("model profile %s: MODEL_KIND is '%s', not one of: %s" % (path, kind, " ".join(KINDS)))
+    # The folder says which units are mixers; MODEL_KIND sorts the rest.
+    in_mixers = units.shelf(model_id, emu_dir()) == units.MIXERS
+    others = [k for k in KINDS if k != "mixer"]
+    kind = values.get("MODEL_KIND") or ("mixer" if in_mixers else "player")
+    if in_mixers and "MODEL_KIND" in values:
+        raise ModelError("model profile %s: a unit in mixers/ sets no MODEL_KIND" % path)
+    if not in_mixers and kind not in others:
+        raise ModelError("model profile %s: MODEL_KIND is '%s', not one of: %s" % (path, kind, " ".join(others)))
+    if in_mixers:
+        values["MODEL_KIND"] = kind
     state = values.get("MODEL_STATE") or STATES[0]
     if state not in STATES:
         raise ModelError("model profile %s: MODEL_STATE is '%s', not one of: %s" % (path, state, " ".join(STATES)))

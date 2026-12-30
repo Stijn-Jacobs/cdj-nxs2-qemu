@@ -35,49 +35,28 @@ Evidence the decode is right, in increasing order of strength:
 
     usage: gui_decode.py <section1.bin|*.UPD> [outfile]
 """
-import sys, os, re, struct, collections, math
+import sys, os, re
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.formats import upd
-from firmware.formats.lzss import unpack
-
-GUI_STREAM_OFF = 0x24
-
-
-def gui_section_from_upd(data):
-    """Carve section 1 out of a .UPD (manifest of CRLF decimal lengths)."""
-    return upd.section(data, 1)
-
-
-def decode(section):
-    hdr = upd.label(section)
-    declared = struct.unpack_from('>I', section, 0x20)[0]
-    avail = len(section) - GUI_STREAM_OFF
-    # Bounded to the declared length, not the whole section: the 2-byte
-    # trailer past the stream is a checksum, not more compressed data, and
-    # feeding it in only happened to decode to nothing extra for Pioneer's
-    # own images. A re-encoded section's trailer is a different value and is
-    # not guaranteed to be as harmless.
-    out = unpack(section[:GUI_STREAM_OFF + declared], GUI_STREAM_OFF)
-    return hdr, declared, avail, out
+from firmware.formats.sections import decode_gui
+from firmware.stats import entropy
 
 
 def main(argv):
     path = argv[0]
     data = open(path, 'rb').read()
-    section = gui_section_from_upd(data) if data[:1].isdigit() else data
+    section = upd.section(data, 1) if data[:1].isdigit() else data
     if section is None:
         sys.exit('not a .UPD and not a section blob')
 
-    hdr, declared, avail, out = decode(section)
+    hdr, declared, avail, out = decode_gui(section)
     print(f'header       : {hdr}')
     print(f'BE32 length  : {declared:,}  (payload available {avail:,})')
     print(f'decoded      : {len(out):,} bytes (0x{len(out):x})')
 
-    freq = collections.Counter(out)
-    ent = -sum((c / len(out)) * math.log2(c / len(out)) for c in freq.values())
-    print(f'entropy      : {ent:.3f} bits/byte')
+    print(f'entropy      : {entropy(out):.3f} bits/byte')
 
     u16 = re.findall(rb'(?:[\x20-\x7e]\x00){5,}', out)
     print(f'UTF-16LE strings >=5 : {len(u16):,}')

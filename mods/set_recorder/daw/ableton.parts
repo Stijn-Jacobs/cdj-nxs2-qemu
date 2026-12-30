@@ -1,0 +1,645 @@
+# The parts of a Live Set, in the order and with the values Live 11.0 writes for a new one.
+# als.py reads this. "Tag value" is <Tag Value="value" />, "Tag a=b c=d" its attributes, deeper
+# lines what is inside it. [name] begins a part, "+name" puts that part in. A control is one line:
+#   Tag number <value> <low> <high>    Tag switch <true or false>    Tag choice <number>
+# "Tag target" is something automation can point at, "Tag Id=new" takes a number of its own.
+
+[device]
+LomId 0
+LomIdView 0
+IsExpanded true
+On switch true
+ModulationSourceCount 0
+ParametersListWrapper LomId=0
+Pointee Id=new
+LastSelectedTimeableIndex 0
+LastSelectedClipEnvelopeIndex 0
+LastPresetRef
+  Value
+LockedScripts
+IsFolded false
+ShouldShowPresetName false
+UserName ""
+Annotation ""
+SourceContext
+  Value
+
+[track]
+LomId 0
+LomIdView 0
+IsContentSelectedInDocument false
+PreferredContentViewMode 0
+TrackDelay
+  Value 0
+  IsValueSampleBased false
+Name
+  EffectiveName ""
+  UserName ""
+  Annotation ""
+  MemorizedFirstClipName ""
+Color 0
+AutomationEnvelopes
+  Envelopes
+TrackGroupId -1
+TrackUnfolded true
+DevicesListWrapper LomId=0
+ClipSlotsListWrapper LomId=0
+ViewData {}
+TakeLanes
+  TakeLanes
+  AreTakeLanesFolded true
+LinkedTrackGroupId -1
+
+[chain]
+AutomationLanes
+  AutomationLanes
+    AutomationLane Id=0
+      SelectedDevice 0
+      SelectedEnvelope 0
+      IsContentSelectedInDocument false
+      LaneHeight 68
+  AreAdditionalAutomationLanesFolded false
+ClipEnvelopeChooserViewState
+  SelectedDevice 0
+  SelectedEnvelope 0
+  PreferModulationVisible false
+AudioInputRouting
+  Target AudioIn/External/S0
+  UpperDisplayString Ext. In
+  LowerDisplayString 1/2
+MidiInputRouting
+  Target MidiIn/External.All/-1
+  UpperDisplayString Ext: All Ins
+  LowerDisplayString ""
+AudioOutputRouting
+  Target AudioOut/Master
+  UpperDisplayString Master
+  LowerDisplayString ""
+MidiOutputRouting
+  Target MidiOut/None
+  UpperDisplayString None
+  LowerDisplayString ""
+
+[mixer]
++device
+Sends
+Speaker switch true
+SoloSink false
+PanMode 0
+Pan number 0 -1 1
+SplitStereoPanL number -1 -1 1
+SplitStereoPanR number 1 -1 1
+Volume number 1 0.0003162277571 1.99526238
+ViewStateSesstionTrackWidth 93
+CrossFadeState choice 1
+SendsListWrapper LomId=0
+
+[sequencer]
++device
+ClipSlotList
+MonitoringEnum 1
+Sample
+  ArrangerAutomation
+    Events
+    AutomationTransformViewState
+      IsTransformPending false
+      TimeAndValueTransforms
+VolumeModulationTarget target
+TranspositionModulationTarget target
+GrainSizeModulationTarget target
+FluxModulationTarget target
+SampleOffsetModulationTarget target
+PitchViewScrollPosition -1073741824
+SampleOffsetModulationScrollPosition -1073741824
+Recorder
+  IsArmed false
+  TakeCounter 1
+
+[slot]
+ClipSlot Id=0
+  LomId 0
+  ClipSlot
+    Value
+  HasStop true
+  NeedRefreeze true
+
+[AudioTrack]
+AudioTrack Id=new
+  +track
+  SavedPlayingSlot -1
+  SavedPlayingOffset 0
+  Freeze false
+  VelocityDetail 0
+  NeedArrangerRefreeze true
+  PostProcessFreezeClips 0
+  DeviceChain
+    +chain
+    Mixer
+      +mixer
+    MainSequencer
+      +sequencer
+    FreezeSequencer
+      +sequencer
+    DeviceChain
+      Devices
+      SignalModulations
+
+[GroupTrack]
+GroupTrack Id=new
+  +track
+  Slots
+    GroupTrackSlot Id=0
+      LomId 0
+  DeviceChain
+    +chain
+    Mixer
+      +mixer
+    DeviceChain
+      Devices
+      SignalModulations
+    FreezeSequencer
+      +sequencer
+
+[ReturnTrack]
+ReturnTrack Id=new
+  +track
+  DeviceChain
+    +chain
+    Mixer
+      +mixer
+    DeviceChain
+      Devices
+      SignalModulations
+    FreezeSequencer
+      +sequencer
+
+[lane]
+AutomationLane Id=0
+  SelectedDevice 0
+  SelectedEnvelope 0
+  IsContentSelectedInDocument false
+  LaneHeight 51
+
+[send]
+TrackSendHolder Id=0
+  Send number 0.0003162277571 0.0003162277571 1
+  Active true
+
+[LiveSet]
+LiveSet
+  NextPointeeId 0
+  OverwriteProtectionNumber 2816
+  LomId 0
+  LomIdView 0
+  Tracks
+  MasterTrack
+    +track
+    DeviceChain
+      +chain
+      Mixer
+        +mixer
+        Tempo number 120 60 200
+        TimeSignature choice 201
+        GlobalGrooveAmount number 100 0 131.25
+        CrossFade number 0 -1 1
+        TempoAutomationViewBottom 60
+        TempoAutomationViewTop 200
+      FreezeSequencer
+        AudioSequencer Id=0
+          +sequencer
+      DeviceChain
+        Devices
+        SignalModulations
+  PreHearTrack
+    +track
+    DeviceChain
+      +chain
+      Mixer
+        +mixer
+      DeviceChain
+        Devices
+        SignalModulations
+  SendsPre
+  Scenes
+    Scene Id=0
+      FollowAction
+        +follow
+      Name ""
+      Annotation ""
+      Color -1
+      Tempo 120
+      IsTempoEnabled false
+      TimeSignatureId 201
+      IsTimeSignatureEnabled false
+      LomId 0
+      ClipSlotsListWrapper LomId=0
+  Transport
+    PhaseNudgeTempo 10
+    LoopOn false
+    LoopStart 0
+    LoopLength 16
+    LoopIsSongStart false
+    CurrentTime 0
+    PunchIn false
+    PunchOut false
+    MetronomeTickDuration 0
+    DrawMode false
+  SongMasterValues
+    SessionScrollerPos X=0 Y=0
+  SignalModulations
+  GlobalQuantisation 4
+  AutoQuantisation 0
+  Grid
+    FixedNumerator 1
+    FixedDenominator 16
+    GridIntervalPixel 20
+    Ntoles 2
+    SnapToGrid true
+    Fixed false
+  ScaleInformation
+    RootNote 0
+    Name Major
+  InKey false
+  SmpteFormat 0
+  TimeSelection
+    AnchorTime 0
+    OtherTime 0
+  SequencerNavigator
+    BeatTimeHelper
+      CurrentZoom 0.1
+    ScrollerPos X=0 Y=0
+    ClientSize X=1500 Y=528
+  ViewStateExtendedClipProperties false
+  IsContentSplitterOpen true
+  IsExpressionSplitterOpen true
+  ExpressionLanes
+    ExpressionLane Id=0
+      Type 0
+      Size 41
+      IsMinimized false
+    ExpressionLane Id=1
+      Type 1
+      Size 41
+      IsMinimized false
+    ExpressionLane Id=2
+      Type 2
+      Size 41
+      IsMinimized true
+    ExpressionLane Id=3
+      Type 3
+      Size 41
+      IsMinimized true
+  ContentLanes
+    ExpressionLane Id=0
+      Type 4
+      Size 41
+      IsMinimized false
+    ExpressionLane Id=1
+      Type 5
+      Size 25
+      IsMinimized true
+  ViewStateFxSlotCount 4
+  ViewStateSessionMixerHeight 120
+  Locators
+    Locators
+  DetailClipKeyMidis
+  TracksListWrapper LomId=0
+  VisibleTracksListWrapper LomId=0
+  ReturnTracksListWrapper LomId=0
+  ScenesListWrapper LomId=0
+  CuePointsListWrapper LomId=0
+  ChooserBar 0
+  Annotation ""
+  SoloOrPflSavedValue true
+  SoloInPlace true
+  CrossfadeCurve 2
+  LatencyCompensation 2
+  HighlightedTrackIndex 0
+  GroovePool
+    LomId 0
+    Grooves
+  AutomationMode true
+  SnapAutomationToGrid true
+  ArrangementOverdub false
+  ColorSequenceIndex 0
+  AutoColorPickerForPlayerAndGroupTracks
+    NextColorIndex 0
+  AutoColorPickerForReturnAndMasterTracks
+    NextColorIndex 0
+  ViewData {}
+  MidiFoldIn false
+  MidiFoldMode 0
+  MultiClipFocusMode false
+  MultiClipLoopBarHeight 0
+  MidiPrelisten false
+  LinkedTrackGroups
+  AccidentalSpellingPreference 3
+  PreferFlatRootNote false
+  UseWarperLegacyHiQMode false
+  VideoWindowRect Top=-2147483648 Left=-2147483648 Bottom=-2147483648 Right=-2147483648
+  ShowVideoWindow true
+  TrackHeaderWidth 93
+  ViewStateArrangerHasDetail true
+  ViewStateSessionHasDetail true
+  ViewStateDetailIsSample false
+  ViewStates
+    SessionIO 1
+    SessionSends 1
+    SessionReturns 1
+    SessionMixer 1
+    SessionTrackDelay 0
+    SessionCrossFade 0
+    SessionShowOverView 0
+    ArrangerIO 0
+    ArrangerReturns 1
+    ArrangerMixer 1
+    ArrangerTrackDelay 0
+    ArrangerShowOverView 1
+
+[follow]
+FollowTime 4
+IsLinked true
+LoopIterations 1
+FollowActionA 4
+FollowActionB 0
+FollowChanceA 100
+FollowChanceB 0
+JumpIndexA 1
+JumpIndexB 1
+FollowActionEnabled false
+
+[Locator]
+Locator Id=0
+  LomId 0
+  Time 0
+  Name ""
+  Annotation ""
+  IsSongStart false
+
+[AutomationEnvelope]
+AutomationEnvelope Id=0
+  EnvelopeTarget
+    PointeeId 0
+  Automation
+    Events
+    AutomationTransformViewState
+      IsTransformPending false
+      TimeAndValueTransforms
+
+[AudioClip]
+AudioClip Id=0 Time=0
+  LomId 0
+  LomIdView 0
+  CurrentStart 0
+  CurrentEnd 0
+  Loop
+    LoopStart 0
+    LoopEnd 0
+    StartRelative 0
+    LoopOn false
+    OutMarker 0
+    HiddenLoopStart 0
+    HiddenLoopEnd 0
+  Name ""
+  Annotation ""
+  Color 0
+  LaunchMode 0
+  LaunchQuantisation 0
+  TimeSignature
+    TimeSignatures
+      RemoteableTimeSignature Id=0
+        Numerator 4
+        Denominator 4
+        Time 0
+  Envelopes
+    Envelopes
+  ScrollerTimePreserver
+    LeftTime 0
+    RightTime 0
+  TimeSelection
+    AnchorTime 0
+    OtherTime 0
+  Legato false
+  Ram false
+  GrooveSettings
+    GrooveId -1
+  Disabled false
+  VelocityAmount 0
+  FollowAction
+    +follow
+  Grid
+    FixedNumerator 1
+    FixedDenominator 16
+    GridIntervalPixel 20
+    Ntoles 2
+    SnapToGrid true
+    Fixed false
+  FreezeStart 0
+  FreezeEnd 0
+  IsWarped false
+  TakeId 0
+  SampleRef
+    FileRef
+      RelativePathType 0
+      RelativePath ""
+      Path ""
+      Type 1
+      LivePackName ""
+      LivePackId ""
+      OriginalFileSize 0
+      OriginalCrc 0
+    LastModDate 0
+    SourceContext
+    SampleUsageHint 0
+    DefaultDuration 0
+    DefaultSampleRate 44100
+  Onsets
+    UserOnsets
+    HasUserOnsets false
+  WarpMode 0
+  GranularityTones 30
+  GranularityTexture 65
+  FluctuationTexture 25
+  TransientResolution 6
+  TransientLoopMode 2
+  TransientEnvelope 100
+  ComplexProFormants 100
+  ComplexProEnvelope 128
+  Sync true
+  HiQ true
+  Fade false
+  Fades
+    FadeInLength 0
+    FadeOutLength 0
+    ClipFadesAreInitialized true
+    CrossfadeInState 0
+    FadeInCurveSkew 0
+    FadeInCurveSlope 0
+    FadeOutCurveSkew 0
+    FadeOutCurveSlope 0
+    IsDefaultFadeIn true
+    IsDefaultFadeOut true
+  PitchCoarse 0
+  PitchFine 0
+  SampleVolume 1
+  MarkerDensity 2
+  AutoWarpTolerance 4
+  WarpMarkers
+  SavedWarpMarkersForStretched
+  MarkersGenerated false
+  IsSongTempoMaster false
+
+[parameter]
+IsOn switch false
+Mode choice 3
+Freq number 1000 30 22000
+Gain number 0 -15 15
+Q number 0.7071067691 0.1000000015 18
+
+[band]
+ParameterA
+  +parameter
+ParameterB
+  +parameter
+
+[Eq8]
+Eq8 Id=0
+  +device
+  OverwriteProtectionNumber 2816
+  Precision 1
+  Mode 0
+  EditMode false
+  SelectedBand 0
+  GlobalGain number 0 -12 12
+  Scale number 1 -2 2
+  Bands.0
+    +band
+  Bands.1
+    +band
+  Bands.2
+    +band
+  Bands.3
+    +band
+  Bands.4
+    +band
+  Bands.5
+    +band
+  Bands.6
+    +band
+  Bands.7
+    +band
+  SpectrumAnalyzer
+    +device
+    OverwriteProtectionNumber 2816
+    ScaleYBegin 0
+    ScaleYRange 80
+    AutoScaleY false
+    ScaleXMode 1
+    ShowBins false
+    ShowMax true
+    AnalyzeOn true
+    Length 2
+    Window 3
+    ChannelMode 2
+    NumAverages 1
+    MinRefreshTime 60
+  Live8ShelfScaleLegacyMode false
+  AuditionOnOff false
+  AdaptiveQFactor 1.12
+  AdaptiveQ switch false
+
+[StereoGain]
+StereoGain Id=0
+  +device
+  OverwriteProtectionNumber 2816
+  PhaseInvertL switch false
+  PhaseInvertR switch false
+  ChannelMode choice 1
+  StereoWidth number 1 0 4
+  MidSideBalance number 1 0 2
+  MidSideBalanceOn false
+  Mono switch false
+  BassMono switch false
+  BassMonoAudition false
+  BassMonoFrequency number 120 50 500
+  Balance number 0 -1 1
+  Gain number 1 0 56.2341309
+  LegacyGain number 0 -35 35
+  Mute switch false
+  DcFilter switch false
+  LegacyMode false
+
+[AutoFilter]
+AutoFilter Id=0
+  +device
+  OverwriteProtectionNumber 2816
+  LegacyMode false
+  LegacyFilterType choice 0
+  FilterType choice 0
+  CircuitLpHp choice 0
+  CircuitBpNoMo choice 0
+  Slope switch false
+  Cutoff number 127 20 135
+  CutoffLimit 135
+  LegacyQ number 0.8199999928 0.200000003 3
+  Resonance number 0.1379310191 0 1.25
+  Morph number 0 0 1
+  Drive number 0 0 24
+  ModHub number 0 -127 127
+  Attack number 6 0.1000000015 30
+  Release number 200 0.1000000015 400
+  LfoAmount number 0 0 30
+  Lfo
+    Type choice 0
+    Frequency number 0.1000000089 0.009999999776 10
+    RateType choice 0
+    BeatRate number 4 0 21
+    StereoMode choice 0
+    Spin number 0 0 0.5
+    Phase number 0 0 360
+    Offset number 0 0 360
+    IsOn switch true
+    Quantize switch false
+    BeatQuantize choice 2
+    NoiseWidth number 0.5 0 1
+  SideChain
+    OnOff switch false
+    RoutedInput
+      Routable
+        Target AudioIn/None
+        UpperDisplayString No Output
+        LowerDisplayString ""
+      Volume number 1 0.0003162277571 15.8489332
+    DryWet number 1 0 1
+
+[Delay]
+Delay Id=0
+  +device
+  OverwriteProtectionNumber 2816
+  DelayLine_SmoothingMode choice 1
+  DelayLine_Link switch false
+  DelayLine_PingPong switch false
+  DelayLine_SyncL switch false
+  DelayLine_SyncR switch false
+  DelayLine_TimeL number 0.375 0.001000000047 5
+  DelayLine_TimeR number 0.375 0.001000000047 5
+  DelayLine_SimpleDelayTimeL number 100 1 300
+  DelayLine_SimpleDelayTimeR number 100 1 300
+  DelayLine_PingPongDelayTimeL number 1 1 999
+  DelayLine_PingPongDelayTimeR number 1 1 999
+  DelayLine_SyncedSixteenthL choice 2
+  DelayLine_SyncedSixteenthR choice 2
+  DelayLine_OffsetL number 0 -0.3330000043 0.3330000043
+  DelayLine_OffsetR number 0 -0.3330000043 0.3330000043
+  DelayLine_CompatibilityMode 0
+  Feedback number 0 0 0.9499999881
+  Freeze switch false
+  Filter_On switch false
+  Filter_Frequency number 999.999878 49.9999962 18000.0059
+  Filter_Bandwidth number 8 0.5 9
+  Modulation_Frequency number 0.5 0.01000000071 39.9999962
+  Modulation_AmountTime number 0 0 1
+  Modulation_AmountFilter number 0 0 1
+  DryWet number 1 0 1
+  DryWetMode 1
+  EcoProcessing false

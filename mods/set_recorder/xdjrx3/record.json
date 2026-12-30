@@ -34,67 +34,228 @@
       "dawproject": {
         "bands": [["lowShelf", 132, 0.66], ["bell", 1008, 0.43], ["highShelf", 4304, 0.49]],
         "set_db": [[-8.87, -24.75], [-5.68, -24.67], [-9.04, -25.40]]
+      },
+      "ableton": {
+        "bands": [["lowShelf", 128, 0.586], ["bell", 1011, 0.373], ["highShelf", 4340, 0.465]],
+        "set_db": [[-4.61, -12.60], [-2.73, -11.53], [-4.58, -12.72]]
       }
     },
     "own_effects": {
-      "FILTER": {
-        "block": "filter", "knobs": "color_fx", "place": "before_fader",
-        "shared": {
-          "knob": {"of": "color", "parts": [[-1, 1, -1, 0.998046875, 1]]},
-          "own damping": {"of": "color_parameter", "parts": [[0.5, 0, 0.5, 4, 2], [0.5, 1, 0.5, 0.03125, 1]]},
-          "low corner": {"of": "knob", "steps": 128, "parts": [[-1, 0.015625, 250, 250, 1], [0.015625, 1, 20, 8220, 3]]},
-          "damping": {"highest": ["own damping", {"lowest": [2, {"of": "low corner", "parts": [[250, 20, 0.03, 4.03, 3]]}]}]}
+      "color_fx": {
+        "FILTER": {
+          "compared": true,
+          "block": "filter", "place": "before_fader",
+          "shared": {
+            "knob": {"of": "color", "parts": [[-1, 1, -1, 0.998046875, 1]]},
+            "own damping": {"of": "color_parameter", "parts": [[0.5, 0, 0.5, 4, 2], [0.5, 1, 0.5, 0.03125, 1]]},
+            "low corner": {"of": "knob", "steps": 128, "parts": [[-1, 0.015625, 250, 250, 1], [0.015625, 1, 20, 8220, 3]]},
+            "damping": {"highest": ["own damping", {"lowest": [2, {"of": "low corner", "parts": [[250, 20, 0.03, 4.03, 3]]}]}]}
+          },
+          "laws": {
+            "kind": {"of": "color", "parts": [[-1, 0, 0, 0, 1], [0, 1, 1, 1, 1]]},
+            "hz": {"of": "knob", "steps": 128, "parts": [[-1, -0.015625, 100, 21100, 3], [0.015625, 1, 20, 8220, 3]], "warp": 44100},
+            "damping": "damping",
+            "mix": {"of": "knob", "steps": 128, "parts": [[-0.140625, -0.015625, 1, 0, 1], [0.015625, 0.140625, 0, 1, 1]]},
+            "level": {"less": [
+              {"of": "knob", "steps": 128, "parts": [[-1, -0.5, 1, 0.5, 1], [-0.5, 0, 0.5, 1, 1], [0, 0.5, 1, 0.5, 1], [0.5, 1, 0.5, 1, 1]]},
+              {"of": "damping", "parts": [[0, 0.5, 1, 0, 1]]}]}
+          },
+          "off": {"mix": 0, "level": 1}
         },
-        "laws": {
-          "kind": {"of": "color", "parts": [[-1, 0, 0, 0, 1], [0, 1, 1, 1, 1]]},
-          "hz": {"of": "knob", "steps": 128, "parts": [[-1, -0.015625, 100, 21100, 3], [0.015625, 1, 20, 8220, 3]], "warp": 44100},
-          "damping": "damping",
-          "mix": {"of": "knob", "steps": 128, "parts": [[-0.140625, -0.015625, 1, 0, 1], [0.015625, 0.140625, 0, 1, 1]]},
-          "level": {"less": [
-            {"of": "knob", "steps": 128, "parts": [[-1, -0.5, 1, 0.5, 1], [-0.5, 0, 0.5, 1, 1], [0, 0.5, 1, 0.5, 1], [0.5, 1, 0.5, 1, 1]]},
-            {"of": "damping", "parts": [[0, 0.5, 1, 0, 1]]}]}
+        "SWEEP": {
+          "block": "filter", "place": "before_fader", "needs": {"color": -0.02},
+          "shared": {
+            "knob": {"of": "color", "parts": [[-1, 1, -1, 0.998046875, 1]]},
+            "rest": {"of": "knob", "steps": 128, "parts": [[0.015625, 0.265625, 1, 0, 1]]},
+            "middle": {"of": "color_parameter", "octaves": true, "parts": [[0, 0.5, 200, 2000, 1], [0.5, 1, 2000, 8000, 1]]},
+            "away": {"of": "knob", "steps": 128, "parts": [[0.9921875, 0.015625, 1.4, 17.4, 2]]},
+            "top": {"sum": [[20000, "rest"], [{"less": "rest"}, "middle", "away"]], "warp": 44100},
+            "bottom": {"sum": [[20, "rest"], [{"less": "rest"}, "middle", {"over": "away"}]], "warp": 44100},
+            "first": {"sum": [1.416, [0.6, "rest"]]}
+          },
+          "laws": {"mix": {"of": "knob", "steps": 128, "parts": [[0.015625, 0.0234375, 0, 1, 1]]}},
+          "off": {"mix": 0},
+          "parts": [
+            {"part": "top 1", "to": "top 2", "laws": {"kind": 0, "hz": "top", "damping": "first"}},
+            {"part": "top 2", "to": "bottom 1", "laws": {"kind": 0, "hz": "top", "damping": 2.244}},
+            {"part": "bottom 1", "to": "bottom 2", "laws": {"kind": 1, "hz": "bottom", "damping": "first"}},
+            {"part": "bottom 2", "laws": {"kind": 1, "hz": "bottom", "damping": 2.244}}
+          ]
         },
-        "off": {"mix": 0, "level": 1}
+        "DUB ECHO": {
+          "compared": true,
+          "alike": "similar", "place": "before_fader",
+          "shared": {
+            "ms right": {"of": "color", "parts": [[0.2682, 0.9937, 55, 150, 1]]},
+            "right": {"of": "color", "parts": [[0.0868, 0.3589, 0, 1, 1]]},
+            "again right": {"sum": [
+              {"of": "color_parameter", "parts": [[0, 0.4549, 0, 0.88, 1], [0.5451, 1, 0.88, 0.99, 1]]},
+              [{"of": "color_parameter", "parts": [[0.5451, 1, 1, 0, 1]]}, {"of": "color", "parts": [[0.2682, 0.9937, 0, 0.08, 1]]}]]}
+          },
+          "parts": [
+            {"part": "low", "block": "filter", "to": "low below", "laws": {"kind": 0, "hz": 2500, "damping": 1.414}},
+            {"part": "low below", "block": "filter", "to": "low echo", "laws": {"kind": 1, "hz": 284, "damping": 1.414}},
+            {"part": "low echo", "block": "delay", "off": {"input": 0},
+             "laws": {"input": {"of": "color", "parts": [[-0.3652, -0.0931, 1, 0, 1]]}, "dry": 0, "wet": 0.7,
+                      "ms": {"of": "color", "parts": [[-1, -0.2745, 189, 55, 1]]},
+                      "feedback": {"sum": [
+                        {"of": "color_parameter", "parts": [[0, 0.4549, 0, 0.87, 1], [0.5451, 1, 0.87, 0.99, 1]]},
+                        [{"of": "color_parameter", "parts": [[0.5451, 1, 1, 0, 1]]},
+                         {"of": "color", "parts": [[-1, -0.2745, 0.08, 0, 1]]}]]}}},
+            {"part": "high", "block": "filter", "to": "high below", "laws": {"kind": 1, "hz": 2770, "damping": 1.335}},
+            {"part": "high below", "block": "filter", "to": "high echo", "laws": {"kind": 0, "hz": 5454, "damping": 2.023}},
+            {"part": "high echo", "block": "delay", "off": {"input": 0},
+             "laws": {"input": "right", "dry": 0, "wet": 1.063, "ms": "ms right", "feedback": ["again right", 1.003]}},
+            {"part": "top", "block": "filter", "to": "top below", "laws": {"kind": 1, "hz": 4199, "damping": 1.142}},
+            {"part": "top below", "block": "filter", "to": "top echo", "laws": {"kind": 0, "hz": 10749, "damping": 1.563}},
+            {"part": "top echo", "block": "delay", "off": {"input": 0},
+             "laws": {"input": "right", "dry": 0, "wet": 0.594, "ms": "ms right", "feedback": ["again right", 0.869]}},
+            {"part": "deck", "block": "volume", "laws": {"level": 1}}
+          ]
+        }
       },
-      "ECHO": {
-        "block": "delay", "knobs": "beat_fx", "place": "after_fader", "after": {"dry": "time_ms"},
-        "laws": {
-          "input": 1, "feedback": 0.7, "ms": {"of": "time_ms", "parts": [[0, 4000, 0, 4000, 1]]},
-          "dry": {"of": "depth", "parts": [[0.75, 0.99023, 1, 0, 1]]},
-          "wet": {"of": "depth", "parts": [[0.00977, 0.75, 0, 1, 1]]}
+      "beat_fx": {
+        "ECHO": {
+          "compared": true,
+          "block": "delay", "place": "after_fader", "after": {"dry": "time_ms"},
+          "laws": {
+            "input": 1, "feedback": 0.7, "ms": {"of": "time_ms", "parts": [[0, 4000, 0, 4000, 1]]},
+            "dry": {"of": "depth", "parts": [[0.75, 0.99023, 1, 0, 1]]},
+            "wet": {"of": "depth", "parts": [[0.00977, 0.75, 0, 1, 1]]}
+          },
+          "off": {"input": 0, "dry": 1}
         },
-        "off": {"input": 0, "dry": 1}
-      },
-      "DELAY": {
-        "block": "delay", "knobs": "beat_fx", "place": "after_fader", "after": {"dry": "time_ms"},
-        "laws": {
-          "input": 1, "feedback": 0, "ms": {"of": "time_ms", "parts": [[0, 4000, 0, 4000, 1]]},
-          "dry": {"of": "depth", "parts": [[0.75, 0.99023, 1, 0, 1]]},
-          "wet": {"of": "depth", "parts": [[0.00977, 0.75, 0, 1, 1]]}
+        "DELAY": {
+          "compared": true,
+          "block": "delay", "place": "after_fader", "after": {"dry": "time_ms"},
+          "laws": {
+            "input": 1, "feedback": 0, "ms": {"of": "time_ms", "parts": [[0, 4000, 0, 4000, 1]]},
+            "dry": {"of": "depth", "parts": [[0.75, 0.99023, 1, 0, 1]]},
+            "wet": {"of": "depth", "parts": [[0.00977, 0.75, 0, 1, 1]]}
+          },
+          "off": {"mix": 0, "input": 0, "dry": 1}
         },
-        "off": {"mix": 0, "input": 0, "dry": 1}
-      },
-      "FLANGER": {
-        "block": "flanger", "knobs": "beat_fx", "place": "before_fader",
-        "sweep": {"from": 0, "period": "time_ms", "snap": 0.5, "late_ms": 6, "close_ms": 20},
-        "laws": {
-          "ms": {"of": "sweep", "parts": [[0, 1, 0.0227, 2.6894, 1]]},
-          "feedback": {"of": "depth", "parts": [[0.25, 1, 0, 0.8, 1]]},
-          "dry": {"of": "depth", "parts": [[0.00977, 0.25, 1, 0.75, 1]]},
-          "wet": [{"of": "depth", "parts": [[0.00977, 0.25, 0, 0.75, 1]]}, {"of": "sweep", "parts": [[0, 0.1875, 0.3686, 1, 1]]}]
+        "TRANS": {
+          "block": "volume", "place": "before_fader",
+          "sweep": {"from": 1, "period": "time_ms", "open": {"of": "depth", "parts": [[0.5, 1, 0.5, 0.0625, 1]]},
+                    "fade_ms": 3.33, "snap": 0.5, "late_ms": 6, "close_ms": 20},
+          "laws": {
+            "level": {"less": [{"less": {"of": "sweep", "parts": [[0, 1, 0, 1, 1]]}},
+                               {"less": {"of": "depth", "parts": [[0.5, 0.00977, 0, 1, 2]]}}]}
+          },
+          "off": {"level": 1}
         },
-        "off": {"mix": 0}
-      },
-      "PHASER": {
-        "block": "phaser", "knobs": "beat_fx", "place": "before_fader",
-        "sweep": {"from": 1, "period": "time_ms", "snap": 0.5, "late_ms": 6, "close_ms": 20},
-        "laws": {
-          "hz": {"of": "sweep", "parts": [[0, 1, 300, 8900, 3]], "warp": 44100},
-          "feedback": {"of": "depth", "parts": [[0.25, 1, 0, 0.7, 1]]},
-          "gain": {"of": "sweep", "parts": [[0, 1, 0.7, 0.3, 1]]},
-          "mix": {"of": "depth", "parts": [[0.00977, 0.25, 0, 1, 1]]}
+        "ROLL": {
+          "block": "repeat", "place": "clips", "needs": {"depth": 0.5},
+          "sweep": {"from": 0, "period": "time_ms", "steady": true, "snap": 0.5, "late_ms": 6, "close_ms": 20},
+          "laws": {}, "off": {}
         },
-        "off": {"mix": 0}
+        "SLIP ROLL": {
+          "block": "repeat", "place": "clips", "needs": {"depth": 0.5},
+          "sweep": {"from": 0, "period": "time_ms", "steady": true, "snap": 0.5, "late_ms": 6, "close_ms": 20},
+          "laws": {}, "off": {}
+        },
+        "PING PONG": {
+          "compared": true,
+          "place": "after_fader",
+          "laws": {
+            "input": 1, "feedback": 0.7,
+            "wet": {"of": "depth", "parts": [[0.00977, 0.75, 0, 1, 1]]}
+          },
+          "off": {"input": 0},
+          "after": {"dry": "time_ms"},
+          "parts": [
+            {"part": "left", "block": "delay",
+             "laws": {"side": -1, "ms": {"of": "time_ms", "parts": [[0, 4000, 0, 4000, 1]]},
+                      "dry": {"of": "depth", "parts": [[0.75, 0.99023, 1, 0, 1]]}},
+             "off": {"dry": 1}},
+            {"part": "right", "block": "delay",
+             "laws": {"side": 1, "ms": {"of": "time_ms", "parts": [[0, 4000, 0, 3000, 1]]}, "dry": 0}}
+          ]
+        },
+        "SPIRAL": {
+          "compared": true,
+          "alike": "similar", "place": "after_fader", "most": {"depth": 0.8},
+          "shared": {
+            "ms": {"of": "time_ms", "parts": [[0, 4000, 0, 4000, 1]]},
+            "wet": [{"of": "depth", "parts": [[0.00977, 0.75, 0, 1, 1]]},
+                    {"less": [{"of": "depth", "parts": [[0, 1, 0, 1, 1]]},
+                              {"sum": [0.32, {"of": "time_ms", "parts": [[0, 500, 0.181, 0, 1]]}]}]}],
+            "on": {"of": "depth", "parts": [[0.00977, 0.0838, 0, 0.8, 1], [0.5, 1, 0.8, 1.2, 1]]},
+            "off": {"of": "depth", "parts": [[0.00977, 0.0838, 0, 0.8, 1], [0.5, 1, 0.8, 0.993, 1]]}
+          },
+          "laws": {}, "off": {},
+          "parts": [
+            {"part": "low", "block": "filter", "to": "low below", "laws": {"kind": 1, "hz": 265, "damping": 3}},
+            {"part": "low below", "block": "filter", "to": "low echo", "laws": {"kind": 0, "hz": 1000, "damping": 1.369}},
+            {"part": "low echo", "block": "delay",
+             "laws": {"input": 1.461, "dry": 0, "wet": "wet", "ms": "ms", "feedback": [0.406, "on"]},
+             "off": {"input": 0, "feedback": [0.406, "off"]}},
+            {"part": "high", "block": "filter", "to": "high below", "laws": {"kind": 1, "hz": 906, "damping": 1.112}},
+            {"part": "high below", "block": "filter", "to": "high echo", "laws": {"kind": 0, "hz": 5253, "damping": 1.437}},
+            {"part": "high echo", "block": "delay",
+             "laws": {"input": 0.901, "dry": 0, "wet": "wet", "ms": "ms", "feedback": [0.937, "on"]},
+             "off": {"input": 0, "feedback": [0.937, "off"]}},
+            {"part": "deck", "block": "volume", "laws": {"level": 1}}
+          ]
+        },
+        "FILTER": {
+          "alike": "similar", "place": "before_fader", "needs": {"depth": 0.16},
+          "sweep": {"from": 0, "period": "time_ms", "snap": 0.5, "late_ms": 6, "close_ms": 20},
+          "shared": {
+            "peak": {"of": "sweep", "octaves": true, "parts": [[0, 0.03, 9176, 7162, 1], [0.03, 0.1, 7162, 4220, 1], [0.1, 0.2, 4220, 2330, 1], [0.2, 0.3, 2330, 1370, 1], [0.3, 0.4, 1370, 837, 1], [0.4, 0.5, 837, 530, 1], [0.5, 0.6, 530, 348, 1], [0.6, 0.7, 348, 237, 1], [0.7, 0.8, 237, 169, 1], [0.8, 0.9, 169, 132, 1], [0.9, 1, 132, 121, 1]]},
+            "wide": {"of": "depth", "parts": [[0.16, 0.27, 6, 1.632, 1], [0.27, 0.4, 1.632, 1.494, 1], [0.4, 0.55, 1.494, 1.327, 1], [0.55, 0.75, 1.327, 1.159, 1], [0.75, 0.99, 1.159, 1.081, 1]]},
+            "third": [{"of": "sweep", "parts": [[0, 0.03, 0.758, 0.775, 1], [0.03, 0.1, 0.775, 0.839, 1], [0.1, 0.2, 0.839, 0.913, 1], [0.2, 0.3, 0.913, 0.976, 1], [0.3, 0.4, 0.976, 1.027, 1], [0.4, 0.5, 1.027, 1.06, 1], [0.5, 0.6, 1.06, 1.069, 1], [0.6, 0.7, 1.069, 1.049, 1], [0.7, 0.8, 1.049, 1.004, 1], [0.8, 0.9, 1.004, 0.948, 1], [0.9, 1, 0.948, 0.898, 1]]},
+                      {"of": "depth", "parts": [[0.16, 0.27, 0.215, 1.144, 1], [0.27, 0.4, 1.144, 1.504, 1], [0.4, 0.55, 1.504, 1.601, 1], [0.55, 0.75, 1.601, 1.654, 1], [0.75, 0.99, 1.654, 1.669, 1]]}]
+          },
+          "laws": {}, "off": {},
+          "parts": [
+            {"part": "whole", "block": "volume", "to": "low pass", "laws": {"level": 1}},
+            {"part": "peak", "block": "volume", "to": "peak low", "laws": {"level": "third"}, "off": {"level": 0}},
+            {"part": "peak low", "block": "filter", "to": "peak high", "laws": {"kind": 0, "hz": "peak", "damping": "wide", "level": "third"}},
+            {"part": "peak high", "block": "filter", "to": "low pass", "laws": {"kind": 1, "hz": "peak", "damping": "wide", "level": "third"}},
+            {"part": "low pass", "block": "filter", "off": {"mix": 0},
+             "laws": {"kind": 0, "hz": {"of": "sweep", "octaves": true, "parts": [[0, 0.03, 20000, 20000, 1], [0.03, 0.1, 20000, 12570, 1], [0.1, 0.2, 12570, 7250, 1], [0.2, 0.3, 7250, 4483, 1], [0.3, 0.4, 4483, 2865, 1], [0.4, 0.5, 2865, 1860, 1], [0.5, 0.6, 1860, 1212, 1], [0.6, 0.7, 1212, 787, 1], [0.7, 0.8, 787, 517, 1], [0.8, 0.9, 517, 366, 1], [0.9, 1, 366, 319, 1]]},
+                      "damping": {"of": "sweep", "parts": [[0, 0.03, 2.072, 3.627, 1], [0.03, 0.1, 3.627, 1.901, 1], [0.1, 0.2, 1.901, 1.58, 1], [0.2, 0.3, 1.58, 1.386, 1], [0.3, 0.4, 1.386, 1.24, 1], [0.4, 0.5, 1.24, 1.144, 1], [0.5, 0.6, 1.144, 1.094, 1], [0.6, 0.7, 1.094, 1.082, 1], [0.7, 0.8, 1.082, 1.096, 1], [0.8, 0.9, 1.096, 1.118, 1], [0.9, 1, 1.118, 1.12, 1]]}}}
+          ]
+        },
+        "VINYL BRAKE": {
+          "alike": "similar", "block": "filter", "place": "before_fader", "needs": {"depth": 0.01},
+          "sweep": {"from": 1, "period": "time_ms", "steady": true, "slow_end": 0.125, "end_s": 0.661,
+                    "slows": [0.875, {"of": "depth", "parts": [[0.5, 0.25, 0.75, 4, 2], [0.5, 0.99023, 0.75, 0.125, 1]]}]},
+          "laws": {
+            "kind": 0, "damping": 2,
+            "hz": {"of": "sweep", "parts": [[0, 0.05, 100, 738, 1], [0.05, 0.125, 738, 2009, 1], [0.125, 0.25, 2009, 4516, 1],
+                                            [0.25, 0.375, 4516, 7566, 1], [0.375, 0.5, 7566, 11025, 1], [0.5, 0.625, 11025, 14484, 1], [0.625, 1, 14484, 20000, 1]]},
+            "mix": {"of": "sweep", "parts": [[0.75, 0.9, 1, 0, 1]]},
+            "level": {"of": "sweep", "parts": [[0.01, 0.05, 0, 0.5, 1], [0.05, 0.125, 0.5, 0.5, 1], [0.125, 1, 0.5, 1, 1]]}
+          },
+          "off": {"mix": 0, "level": 1}
+        },
+        "FLANGER": {
+          "compared": true,
+          "block": "flanger", "place": "before_fader",
+          "sweep": {"from": 0, "period": "time_ms", "snap": 0.5, "late_ms": 6, "close_ms": 20},
+          "laws": {
+            "ms": {"of": "sweep", "parts": [[0, 1, 0.0227, 2.6894, 1]]},
+            "feedback": {"of": "depth", "parts": [[0.25, 1, 0, 0.8, 1]]},
+            "dry": {"of": "depth", "parts": [[0.00977, 0.25, 1, 0.75, 1]]},
+            "wet": [{"of": "depth", "parts": [[0.00977, 0.25, 0, 0.75, 1]]}, {"of": "sweep", "parts": [[0, 0.1875, 0.3686, 1, 1]]}]
+          },
+          "off": {"mix": 0}
+        },
+        "PHASER": {
+          "compared": true,
+          "block": "phaser", "place": "before_fader",
+          "sweep": {"from": 1, "period": "time_ms", "snap": 0.5, "late_ms": 6, "close_ms": 20},
+          "laws": {
+            "hz": {"of": "sweep", "parts": [[0, 1, 300, 8900, 3]], "warp": 44100},
+            "feedback": {"of": "depth", "parts": [[0.25, 1, 0, 0.7, 1]]},
+            "gain": {"of": "sweep", "parts": [[0, 1, 0.7, 0.3, 1]]},
+            "mix": {"of": "depth", "parts": [[0.00977, 0.25, 0, 1, 1]]}
+          },
+          "off": {"mix": 0}
+        }
       }
     }
   },

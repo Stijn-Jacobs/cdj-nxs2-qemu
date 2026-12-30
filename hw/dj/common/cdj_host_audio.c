@@ -241,7 +241,8 @@ CdjHostAudio *cdj_host_audio_open(const CdjHostAudioCfg *cfg)
     a->ring = g_new0(int16_t, a->cap * 2);
     a->priming = true;
     qemu_mutex_init(&a->lock);
-    a->be = audio_get_default_audio_be(&err);
+    a->be = cfg->audiodev ? audio_be_by_name(cfg->audiodev, &err)
+                          : audio_get_default_audio_be(&err);
     if (!a->be) {
         warn_report_err(err);
         warn_report("%s audio: no audio backend (-audio pa,... or wav)",

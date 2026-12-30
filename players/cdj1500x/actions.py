@@ -21,7 +21,7 @@ The unit sends its lamps back in a 32-byte frame (LAMPS below), which the
 panel row logs as the lamp frame of the deck.
 """
 
-from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, FrameSlider, resolver
+from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, FrameSlider, dim_levels, resolver
 
 WHITE = (255, 255, 255)
 
@@ -39,10 +39,11 @@ class Frame14(FrameSlider):
 
 
 # With bit 1 of 0x13 set a small word at 0x0e moved the paused deck forward, and
-# a turn in 0x0c alone, 0x0e at rest (0xffff), moved nothing. The scale is the
-# OMNIS-DUO's, whose player has the same pair of words.
+# a turn in 0x0c alone, 0x0e at rest (0xffff), moved nothing. The player makes a
+# speed of the period as 1111.1111 / period and turns of the position over
+# 6480.0 counts (0x23e0ae0), both twice the CDJ-3000X's.
 JOG = {"position": "e0x0c", "period": "e0x0e", "direction": ("e0x13", 0x02), "touch": ("e0x13", 0x01),
-       "counts_per_turn": 3240, "nominal_period": 555.5556, "big_endian": True}
+       "counts_per_turn": 6480, "nominal_period": 1111.1111, "big_endian": True}
 
 
 # 0x3fff is +10 %, 0 is -10 % and 0x2000 is 0.00 % on the TEMPO readout.
@@ -82,6 +83,9 @@ LAMPS = {
     **{f"hot_cue_{pad}": (1 + i // 4, 0x80 >> 2 * (i % 4)) for i, pad in enumerate("abcdefgh")},
     "wake_up": (0x09, 0x20),
 }
+
+
+DIM_LAMPS = dim_levels(LAMPS, "play", "cue", "wake_up")
 
 
 def jog_lights(frame):

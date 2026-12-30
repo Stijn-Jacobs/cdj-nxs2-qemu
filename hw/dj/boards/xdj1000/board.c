@@ -318,6 +318,7 @@ static void sh7724_deck_init(MachineState *machine, const Sh7724Deck *deck)
         .drain_extra = sh7724_panel_drain,
         .summary = sh7724_panel_summary,
         .stateout = true,       /* MAIN's frame carries the panel's lamps */
+        .usb_lamp = xdj1000_pfc_usb_lamp,
     };
 
     panel_hooks.tempo_centre = deck->tempo_centre;

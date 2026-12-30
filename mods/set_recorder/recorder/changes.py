@@ -229,12 +229,14 @@ class SetLog:
         on, depth = kind != fx["off"], get("beatfx_depth")
         if on:
             self.effect = fx["names"].get(str(kind), "type %d" % kind)
-        # A log from before the library wrote it lacks it.
-        quantize = {} if get("beatfx_quantize") is None else {"quantize": bool(get("beatfx_quantize"))}
+        # A log from before the library wrote them lacks these two.
+        more = {} if get("beatfx_quantize") is None else {"quantize": bool(get("beatfx_quantize"))}
+        if self.effect in fx["in_percent"] and get("beatfx_percent") is not None:
+            more["percent"] = get("beatfx_percent")
         self._tell(0, "beatfx", {
             "name": self.effect, "on": on, "deck": fx["decks"].get(str(get("beatfx_channel"))),
             "time_ms": None if self.effect in fx["in_percent"] else get("beatfx_ms"),
-            "depth": None if depth is None or depth < 0 else round(min(depth / self.spec["full_knob"], 1), 3), **quantize})
+            "depth": None if depth is None or depth < 0 else round(min(depth / self.spec["full_knob"], 1), 3), **more})
 
     def _gain(self, n, event, law):
         """The linear gain of a knob, by the player's own table."""

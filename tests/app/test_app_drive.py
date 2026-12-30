@@ -124,6 +124,23 @@ def test_an_unknown_control_is_an_error_not_a_hang(monkeypatch, tmp_path):
         a.close()
 
 
+def test_a_scripted_key_and_picture_reach_the_decks_screen_window(monkeypatch, tmp_path):
+    a = make_app("xdj700", monkeypatch, tmp_path)
+    try:
+        monkeypatch.setattr(type(a.decks[0].screen), "connected", True)
+        full = []
+        work(a, tmp_path, {"id": 1, "key": "f3", "hold_s": 0.02})
+        monkeypatch.setattr(a.windows[1], "fullscreen", lambda: full.append(1))
+        png = tmp_path / "screen.png"
+        got, _ = work(a, tmp_path, {"id": 2, "key": "f11", "window": True, "hold_s": 0.02},
+                      {"id": 3, "shot": str(png), "window": True}, {"id": 4, "key": "f3", "mod": True, "hold_s": 0.02},
+                      {"id": 5, "key": "f11", "window": True})
+        assert full == [1] and png.stat().st_size and got[3]["size"][0] >= 200
+        assert not a.windows and "error" in got[5]
+    finally:
+        a.close()
+
+
 def test_a_look_tells_a_lamp_lit_by_the_panel_frame_from_one_dark(monkeypatch, tmp_path):
     a = make_app("xdj700", monkeypatch, tmp_path)
     try:

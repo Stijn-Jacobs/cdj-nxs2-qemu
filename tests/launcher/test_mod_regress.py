@@ -161,6 +161,14 @@ def test_the_mods_knobs_are_set_on():
     assert mod_regress.knobs_on({"A": "1"}, GATE) == {"A": "1", "CDJ_MAIN_GATECUE": "1", "CDJ_MAIN_GATECUEPRESS": "1"}
 
 
+def test_the_mod_a_mod_needs_is_on_in_both_arms():
+    by_key = {mod.key: mod for mod in mods.load(Layout())}
+    row = by_key["set_recorder_screen"]
+    for arm, value in (("on", "1"), ("off", "0")):
+        env = mod_regress.knobs_on({}, row, arm, by_key[row.needs])
+        assert env["CDJ_GUI_RECSHOW"] == value and env["CDJ_MAIN_SETLOG"] == "1"
+
+
 def test_a_patch_that_found_no_site_is_named(tmp_path):
     (tmp_path / "run-x.txt").write_text("[pb1] patch_main: gate cue at 0x1\n"
                                         "[pb1] patch_main: gate cue press not applied: no site\n")

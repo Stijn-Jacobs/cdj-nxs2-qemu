@@ -303,7 +303,7 @@ def test_an_mcu_that_stops_with_its_player_is_not_reported(tmp_path, capsys, pla
 
 @pytest.mark.parametrize("name, point", [("cdj.deck1", None), ("cdj.mixer", "idle")])
 def test_a_start_with_the_deck_mcus_uses_no_saved_point(monkeypatch, capsys, name, point):
-    m = types.SimpleNamespace(id="xdjaz", extract="extract/xdjaz", mcus=MCU_ROWS, deck_panel=None)
+    m = types.SimpleNamespace(id="xdjaz", extract="extract/xdjaz", mcus=MCU_ROWS, dsps=(), deck_panel=None)
     env = {"SNAPSHOT": "idle"}
     monkeypatch.setattr(vm, "Layout", lambda: types.SimpleNamespace(packaged=False))
     monkeypatch.setattr(vm.mixer_dsp, "who_mixes", lambda *a: "")
@@ -317,7 +317,7 @@ def test_a_start_with_the_deck_mcus_uses_no_saved_point(monkeypatch, capsys, nam
 
 def test_a_start_with_jog_cpus_that_only_draw_keeps_its_saved_point(monkeypatch, capsys):
     rows = mcu_chips.parse_rows("cdj.deck1 images/LCD_RT.bin imxrt1050 lpspi3 deck=1 screen display")
-    m = types.SimpleNamespace(id="xdjrx3", extract="extract/xdjrx3", mcus=rows, deck_panel=None)
+    m = types.SimpleNamespace(id="xdjrx3", extract="extract/xdjrx3", mcus=rows, dsps=(), deck_panel=None)
     env = {"SNAPSHOT": "idle"}
     monkeypatch.setattr(vm, "Layout", lambda: types.SimpleNamespace(packaged=False))
     monkeypatch.setattr(vm, "command", lambda *a: (["qemu"], env))
@@ -335,14 +335,14 @@ def test_a_start_with_jog_cpus_that_only_draw_keeps_its_saved_point(monkeypatch,
 ])
 def test_only_a_qemu_that_fails_is_said_to_have_stopped_by_itself(monkeypatch, tmp_path, capsys, ends, says):
     lay = types.SimpleNamespace(logs=str(tmp_path), tmp=str(tmp_path))
-    m = types.SimpleNamespace(id="xdjaz", title="XDJ-AZ", mcus=(), deck_panel=None)
+    m = types.SimpleNamespace(id="xdjaz", title="XDJ-AZ", mcus=(), dsps=(), deck_panel=None)
     env = dict(os.environ, CDJ_VM_PANEL_PORT="1", CDJ_VM_QMP_PORT="2")
     env.pop("SNAPSHOT", None)
     monkeypatch.setattr(vm, "Layout", lambda: lay)
     monkeypatch.setattr(vm, "command", lambda *a: ([sys.executable, "-c", ends, "-serial", "file:"], env))
     monkeypatch.setattr(vm, "prepare", lambda *a: None)
     monkeypatch.setattr(vm, "raise_priority", lambda *a: None)
-    assert vm.start(m, {}, False) == 0
+    assert vm.start(m, {}, False) == int(bool(says))
     out = capsys.readouterr()
     assert ("stopped by itself" in out.out + out.err) == bool(says) and says in out.out + out.err
 
@@ -368,7 +368,7 @@ def test_a_started_player_gives_its_console_to_the_launcher(monkeypatch, tmp_pat
     monkeypatch.setattr(vm, "command", lambda *a: ([sys.executable, "-c", said, "-serial", "file:"], env))
     monkeypatch.setattr(vm, "prepare", lambda *a: None)
     monkeypatch.setattr(vm, "raise_priority", lambda *a: None)
-    vm.start(types.SimpleNamespace(id="xdjaz", title="XDJ-AZ", mcus=(), deck_panel=None), {}, False)
+    vm.start(types.SimpleNamespace(id="xdjaz", title="XDJ-AZ", mcus=(), dsps=(), deck_panel=None), {}, False)
     assert (tmp_path / "xdjaz.log").read_bytes() == b"booted"
 
 
@@ -569,6 +569,37 @@ def stoppable(tmp_path, monkeypatch):
         p.kill()
         p.wait()
         p.stdout.close()
+
+
+@pytest.mark.parametrize("windows, listing, want, decks", [
+    (True, '"System","4","Services","0","1.044 K"\n"qemu-system-sh4eb.exe","812","Console","1","90.112 K"\n'
+           '"qemu-system-aarch64.exe","9000","Console","1","1.204.000 K"\n"notqemu-system-sh4.exe","5","Console","1","8 K"\n',
+     {812: "qemu-system-sh4eb.exe", 9000: "qemu-system-aarch64.exe"}, {812}),
+    # Linux: 15 characters of the name, and one that has ended but is not yet collected.
+    (False, "    1 systemd\n  812 qemu-system-sh4\n 9000 qemu-system-aar\n 9001 qemu-system-sh4 <defunct>\n",
+     {812: "qemu-system-sh4", 9000: "qemu-system-aar"}, {812}),
+    # macOS: the whole path, which can hold spaces.
+    (False, "    1 /sbin/launchd\n  812 /Users/a b/emulator/qemu-system-sh4eb\n 9000 /opt/bin/qemu-system-aarch64\n"
+            "  900 /opt/qemu-system-x/bin/swtpm\n",
+     {812: "qemu-system-sh4eb", 9000: "qemu-system-aarch64"}, {812})], ids=["windows", "linux", "macos"])
+def test_the_qemus_that_run_are_found(monkeypatch, windows, listing, want, decks):
+    from launcher import chain, start
+    asked = []
+    monkeypatch.setattr(host, "is_windows", lambda: windows)
+    monkeypatch.setattr(chain.subprocess, "run",
+                        lambda cmd, **kw: asked.append(cmd[0]) or types.SimpleNamespace(stdout=listing))
+    assert chain.running_qemus() == want
+    assert start._deck_qemus() == decks
+    assert set(asked) == {"tasklist" if windows else "ps"}
+
+
+def test_no_process_list_is_no_qemu(monkeypatch):
+    from launcher import chain
+
+    def run(cmd, **kw):
+        raise FileNotFoundError(cmd[0])
+    monkeypatch.setattr(chain.subprocess, "run", run)
+    assert chain.running_qemus() == {}
 
 
 def test_stop_ends_the_linux_players_qemu_it_started(tmp_path, stoppable):
@@ -867,7 +898,7 @@ def test_net_in_a_package_without_libslirp_is_refused_and_builds_nothing(monkeyp
 
 def test_a_package_without_every_guest_arch_fails_its_check(tmp_path):
     import importlib.util
-    spec = importlib.util.spec_from_file_location("package", os.path.join(EMU, "packaging", "package.py"))
+    spec = importlib.util.spec_from_file_location("package", os.path.join(EMU, "scripts", "packaging", "package.py"))
     package = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(package)
     runtime = tmp_path / "CDJ-Emulator-linux-x86_64" / "runtime"
@@ -932,7 +963,6 @@ def test_the_cabinet_must_be_an_unpacked_cabinet_image(tmp_path):
 
 
 def test_a_port_is_picked_once(monkeypatch):
-    monkeypatch.setattr(host, "_PICKED", set())
     first = host.pick_tcp_port(42150)
     assert host.pick_tcp_port(42150) != first
 
@@ -946,3 +976,11 @@ def test_the_network_backends_are_asked_of_a_qemu_without_a_default_machine(monk
         return start.subprocess.CompletedProcess(argv, not listed, listed, "" if listed else "No machine specified")
     monkeypatch.setattr(start.subprocess, "run", qemu)
     assert start._net_backend_ok("qemu-system-aarch64")
+
+
+def test_the_app_of_a_linux_player_opens_or_goes_to_the_booths_window(tmp_path):
+    attach = tmp_path / "app1"
+    helper, window = vm._helpers(None, {"CDJ_APP_ATTACH": str(attach)}, None, ["py", "x/app/virtual_deck.py", "--model", "xdj700"])
+    assert helper is None and window.poll() is None and "xdj700" in attach.read_text()
+    window.terminate()
+    assert vm._helpers(None, {}, None, ()) == (None, None)

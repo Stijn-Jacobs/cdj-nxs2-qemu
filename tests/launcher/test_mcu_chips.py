@@ -306,7 +306,7 @@ def test_a_profile_with_a_made_up_chip_is_refused_by_the_model():
     values = {"MODEL_TITLE": "Fake", "MODEL_EXTRACT": "extract/fake", "MODEL_FW_VERSION": "1",
               "MODEL_UPD": "F.UPD", "MODEL_UPD_SHA256": "00", "MODEL_FW_RECIPE": "linux_rootfs", "MODEL_FW_PARTS": "mcu",
               "MODEL_MCU": "\ncdj.deck1 images/D.bin avr8 spi0 deck=1\n"}
-    with pytest.raises(model.ModelError, match="models/fake.conf: MODEL_MCU row cdj.deck1: no chip 'avr8'"):
+    with pytest.raises(model.ModelError, match="players/fake/model.conf: MODEL_MCU row cdj.deck1: no chip 'avr8'"):
         model.Model("fake", values)
 
 
@@ -364,7 +364,7 @@ def test_the_emmc_size_is_the_profiles():
     sizes = {mid: model.load(mid).emmc_size for mid in model.list_models() if model.load(mid).is_linux}
     assert set(sizes.values()) == {16 << 30}
     with pytest.raises(model.ModelError, match="not a size like 16G"):
-        model._size("big", "models/fake.conf")
+        model._size("big", "players/fake/model.conf")
 
 
 def _xz(monkeypatch, tmp_path, env, has_machine=lambda qemu, env, chip: True):

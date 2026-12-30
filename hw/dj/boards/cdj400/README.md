@@ -168,7 +168,7 @@ sets the host audio prefill (the default hides short stalls).
 
 The CDJ-800MK2 (v2.10, `800MK2.HEX`) is an MCF5249 ThreadX deck with the
 CDJ-400's boot code, so it runs on this board with the differences set as
-machine properties (`models/cdj800mk2.conf`, `MODEL_MAIN_MACHINE_OPTS`):
+machine properties (`players/cdj800mk2/model.conf`, `MODEL_MAIN_MACHINE_OPTS`):
 
 | Property | CDJ-400 (default) | CDJ-800MK2 |
 |---|---|---|

@@ -15,15 +15,27 @@ pixel exactly two by two.
 
 import pygame
 
+from PIL import Image, ImageDraw
+
+import face as FACE
 import gfx
+import painter
 
 BG = (5, 5, 5)
+CAPTION_BG = (22, 23, 25)
+CAPTION_TEXT = (185, 189, 196)
 
 
 def fit(lcd, w, h):
     """The largest size of `lcd`'s shape inside w x h."""
     s = max(0.1, min(w / lcd[0], h / lcd[1]))
     return max(1, round(lcd[0] * s)), max(1, round(lcd[1] * s))
+
+
+def screen_name(deck):
+    """What a deck's screen is called; a player with its decks in one unit, or
+    a mixer, goes by its own name."""
+    return f"{deck.face.title} screen" if isinstance(deck.face, FACE.Console) else f"Deck {deck.number} screen"
 
 
 class ScreenSlot:
@@ -67,7 +79,10 @@ class ScreenSlot:
         return 0 <= x < self.size[0] and 0 <= y < self.size[1]
 
     def touch(self, pos, down):
-        """The mouse at pos (points in the slot's view): a touch on the screen."""
+        """The mouse at pos (points in the slot's view): a touch on the screen,
+        where the real one is a touch screen."""
+        if not self.deck.face.touch_screen:
+            return
         w, h = self.deck.face.touch
         x = (pos[0] - self.origin[0]) * w / self.size[0]
         y = (pos[1] - self.origin[1]) * h / self.size[1]
@@ -76,21 +91,55 @@ class ScreenSlot:
         self.deck.touch_at(x, y, down)
 
     def hover(self):
-        self.deck.on_hover(self.deck, f"deck {self.deck.number} screen: click to touch")
+        self.deck.on_hover(self.deck, screen_name(self.deck) + (": click to touch" if self.deck.face.touch_screen else ""))
+
+
+class StripView:
+    """A deck of a booth shown as its screen under a caption, a view of the
+    window like a face. A click on it asks for the deck itself (`on_pick`):
+    at this size the screen is to look at, not to touch."""
+
+    def __init__(self, deck, name, size, caption, ratio, on_pick):
+        """size: the caption included, points."""
+        self.deck, self.on_pick = deck, on_pick
+        self.size = round(size[0]), round(size[1])
+        self.slot = ScreenSlot(deck, (0, caption), (self.size[0], self.size[1] - caption), ratio)
+        self.surf = pygame.Surface((round(self.size[0] * ratio), round(self.size[1] * ratio)))
+        self.surf.fill((0, 0, 0))
+        bar = Image.new("RGB", (self.surf.get_width(), round(caption * ratio)), CAPTION_BG)
+        ImageDraw.Draw(bar).text((8 * ratio, bar.height / 2), name, font=painter.font(12 * ratio),
+                                 fill=CAPTION_TEXT, anchor="lm")
+        self.surf.blit(gfx.surface(bar), (0, 0))
+
+    def compose(self):
+        if not self.slot.changed:
+            return []
+        self.slot.changed = False
+        return [self.surf.blit(self.slot.surf, self.slot.px_origin)]
+
+    def down(self, pos):
+        self.on_pick(self.deck)
+
+    def hover(self, pos):
+        self.deck.on_hover(self.deck, f"Deck {self.deck.number}  ·  click to bring it in")
+
+    def nothing(self, *_):
+        pass
+
+    up = drag = wheel = popup = nothing
 
 
 class ScreenWindow:
-    """A deck's screen in a window of its own, resizable, touchable; F11 there
-    for full screen."""
+    """A deck's screen in a window of its own, `size` big (points), resizable, a
+    touch screen where the real one is; F11 there for full screen."""
 
-    def __init__(self, deck, on_close):
+    def __init__(self, deck, on_close, size, hidden=False):
         self.deck = deck
         self.on_close = on_close
-        lcd = deck.face.frame
-        self.win = pygame.Window(f"Deck {deck.number} screen", lcd,
-                                 allow_high_dpi=True, resizable=True)
+        self.win = pygame.Window(screen_name(deck), size,
+                                 allow_high_dpi=True, resizable=True, hidden=hidden)
         self.win.minimum_size = (200, 120)
-        self.view = ScreenSlot(deck, (0, 0), lcd, self._ratio())
+        self.view = ScreenSlot(deck, (0, 0), size, self._ratio())
         self.full = False
         self.redraw = True
         self.grab = False
@@ -104,7 +153,7 @@ class ScreenWindow:
 
     def resized(self):
         w, h = self.win.size
-        size = fit(self.deck.face.frame, w, h)
+        size = fit(self.deck.face.window_size, w, h)
         self.view.place(((w - size[0]) // 2, (h - size[1]) // 2), size, self._ratio())
         self.redraw = True
 

@@ -6,7 +6,7 @@
   "touch": {"size": [800, 480], "via": "panel"},
   "needle": null,
   "rotary": {"center": [256.8, 74], "radius": 12.4, "turn_off": "0x0E"},
-  "jog": {"center": [152.5, 248.4], "radius": 108.2, "platter": 40.3, "display": {"at": 7}, "counter": {"pulses_per_tick": 72, "nominal_tps": 25}},
+  "jog": {"center": [152.5, 248.4], "radius": 108.2, "platter": 40.3, "display": {"at": 7}, "counter": {"pulses_per_tick": 72, "nominal_tps": 25, "nominal_period": 555.56}},
   "slider": {"x": 283.2, "top": 247.6, "bottom": 348, "cap": [17.5, 19.6], "pad": [8, 10], "zero_mark": false, "report": "0x04"},
   "name": [257.9, 103.4, 42],
   "print": [
@@ -80,7 +80,7 @@
     {"name": "LOOP IN", "label": "", "circle": [22.4, 143.2, 7], "off": "0x10", "mask": 16, "kind": "loop", "font": 9, "color": [255, 172, 66], "lamp": ["0x01", 2]},
     {"name": "LOOP OUT", "label": "", "circle": [48.2, 143.2, 7], "off": "0x10", "mask": 8, "kind": "loop", "font": 9, "color": [255, 172, 66], "lamp": ["0x01", 4]},
     {"name": "RELOOP/EXIT", "label": "", "circle": [78.8, 143.2, 8.4], "off": "0x10", "mask": 4, "kind": "halo", "font": 9, "color": "orange", "lamp": ["0x02", 128]},
-    {"name": "DIRECTION REV", "label": "REV", "rect": [15.2, 185.7, 29.8, 193.9], "kind": "lens", "font": 11, "color": [255, 40, 60]},
+    {"name": "DIRECTION REV", "label": "REV", "rect": [15.2, 185.7, 29.8, 193.9], "kind": "lens", "font": 11, "color": [255, 40, 60], "lamp": ["0x01", 64]},
     {"name": "TRACK -", "label": "", "circle": [13.8, 236.5, 6.6], "off": "0x12", "mask": 4, "kind": "seek", "font": 9, "symbol": "track_rev"},
     {"name": "TRACK +", "label": "", "circle": [31.1, 236.5, 6.6], "off": "0x12", "mask": 8, "kind": "seek", "font": 9, "symbol": "track_fwd"},
     {"name": "SEARCH -", "label": "", "circle": [13.8, 262.2, 6.6], "off": "0x12", "mask": 16, "kind": "seek", "font": 9, "symbol": "scan_rev"},

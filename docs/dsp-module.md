@@ -42,6 +42,9 @@ some minutes longer. Until it is there these players start with a simple mix
 the emulator makes in place of the unit's own, and the start says why. In a
 terminal, on a PC that can build it, the start also offers to build it there.
 
+The DJM-900NXS2 gets a module for its DSP in its own setup, and is far too slow
+in [a booth](using-the-deck.md#a-booth-in-one-window) without it.
+
 The module is installed with a stamp naming what it was built from: the
 generator version and revision, the DSP core's interface, the firmware and the player.
 `./start.sh` compares the stamp with the current code. After a `git pull` that

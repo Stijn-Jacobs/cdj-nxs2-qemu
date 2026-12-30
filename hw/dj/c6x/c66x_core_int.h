@@ -186,6 +186,18 @@ typedef struct xpk_ent { c66x_insn *in[MAX_PK]; } xpk_ent;
 
 typedef struct hook { uint32_t pc; c66x_hook_fn fn; void *opaque; } hook;
 
+/* A program's loop around its stopwatch function, as the native form of that
+ * function last found it at a return address (c66x_native_c6747.c). */
+typedef struct c66x_wait {
+    uint64_t gen;                   /* code_gen + 1 when it was read */
+    uint32_t ret;
+    uint8_t  loop;                  /* it is a loop that waits for the limit */
+    uint8_t  limit, arg;            /* registers: the limit; the call's argument, less add */
+    uint8_t  insns, head_insns;     /* instructions a turn of the loop; those before the call lands */
+    int32_t  add;
+    uint32_t last_pc, exit, call_pc;
+} c66x_wait;
+
 struct c66x_core {
     /* Touched every cycle: kept together at the front for cache locality. */
     uint64_t cycle;
@@ -316,6 +328,9 @@ struct c66x_core {
     uint8_t *sync_host;
     const uint64_t *sync_due;
     uint8_t ram_hint[RAM_HINTS];    /* the mapping last found for a page, by page number */
+    c66x_wait wait;
+    uint64_t wait_gen;              /* wait_ok holds at this code_gen + 1 */
+    uint8_t  wait_ok;               /* the stopwatch's division is the known one */
     spl_reload rl;                  /* the interpreter's own: no whole loop with a predicate is compiled */
 };
 

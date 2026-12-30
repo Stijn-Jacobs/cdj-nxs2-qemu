@@ -37,7 +37,7 @@ class CDJ2000NXS2Art(Art):
         self._slider_frame(p)
         for x, y, text in L.PILLS:
             self._pill(p, x, y, text)
-        for x, y, text, col in L.BADGES:
+        for x, y, text, col, _ in L.BADGES:
             self._badge(p, x, y, text, col)
         for names, margin in L.RECESSES:
             self._recess(p, L.recess_box(names, margin))
@@ -57,6 +57,20 @@ class CDJ2000NXS2Art(Art):
         body = p.finish()
         body.putalpha(255)
         return body
+
+    BADGE_BOX = (25, 13)                # round a badge's middle
+
+    def badge_box(self, x, y):
+        w, h = self.BADGE_BOX
+        return x - w, y - h, x + w, y + h
+
+    def badge_sprite(self, x, y, text, color, lit=False):
+        """(image, pixel position) of a badge whose lamp is off: the body has it lit."""
+        p = Painter(self.badge_box(x, y), self.scale, self.narrow)
+        # A hair larger, or the edge of the lit one shows round it.
+        p.rrect((x - 19.8, y - 7.8, x + 19.8, y + 7.8), 2.6, fill=(80, 85, 100))
+        self._badge(p, x, y, text, color, lit)
+        return p.finish(), p.px
 
     def _chassis(self, p):
         H, W = L.H, L.W
@@ -219,6 +233,13 @@ class ScaledArt(CDJ2000NXS2Art):
     def key_sprite(self, key, lit, down, look):
         return self._fit(f"key-{key.name}-{int(lit)}{int(down)}-{look}", self.key_box(key),
                          lambda: self.ref.key_sprite(key, lit, down, look)[0])
+
+    def dim_sprite(self, key, look):
+        return self._fit(f"key-{key.name}-dim-{look}", self.key_box(key), lambda: self.ref.dim_sprite(key, look)[0])
+
+    def badge_sprite(self, x, y, text, color, lit=False):
+        return self._fit(f"badge-{text}-{int(lit)}", self.badge_box(x, y),
+                         lambda: self.ref.badge_sprite(x, y, text, color, lit)[0])
 
     def jog_sprite(self, phase):
         phase = int(phase) % self.JOG_PHASES

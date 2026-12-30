@@ -119,14 +119,26 @@ def _master(env, found, audio, paired):
     return audio + _named(paired, paired[1]) if paired else audio
 
 
-def plan(qemu, env, audio):
-    """(the master's audiodev, QEMU's options for the headphones, the knobs of
-    the guest's command line) for the CDJ_HEADPHONES of `env`. A device that
-    is not there is said and left out: the player starts without it."""
+def booth(qemu, env, audio):
+    """(the mixer's audiodev in a booth, that of its headphones or ""): `audio`
+    on the device CDJ_BOOTH_MASTER names, unless AUDIODEV says all of it, and
+    the headphones where the hub brings them (CDJ_BOOTH_PHONES)."""
+    env = dict(env, CDJ_MASTER=env.get("CDJ_BOOTH_MASTER") or DEFAULT, CDJ_HEADPHONES=env.get("CDJ_BOOTH_HEADPHONES") or OFF)
+    phones = ""
+    if env.get("CDJ_BOOTH_PHONES"):
+        audio, phones = outputs(qemu, env, audio)
+    if not phones and env["CDJ_MASTER"] != DEFAULT and not env.get("AUDIODEV"):
+        audio = _master(env, devices(qemu, env) or [], audio, None)
+    return audio, phones
+
+
+def outputs(qemu, env, audio):
+    """(the master's audiodev, the headphones' or "") for the CDJ_HEADPHONES of
+    `env`. A device that is not there is said and left out."""
     choice = env.get("CDJ_HEADPHONES") or OFF
     override = env.get("HEADPHONES_AUDIODEV")
     if audio == "none" or (choice == OFF and not override):
-        return audio, [], []
+        return audio, ""
     if override:
         driver, _, options = override.partition(",")
         dev = "%s,id=headphones%s" % (driver, "," + options if options else "")
@@ -136,18 +148,28 @@ def plan(qemu, env, audio):
             say("the sound devices cannot be listed (%s): starting without the headphones output"
                 % ("no pactl" if os.name != "nt" and host_audiodev().startswith("pa")
                    else "this QEMU is older than the option"))
-            return audio, [], []
+            return audio, ""
         name, pair = split(choice)
         match = _find(name, found)
         if not match or (pair and choice not in choices(found)):
             say("the headphones' sound device '%s' is not there: starting without the headphones output "
                 "(there is: %s)" % (choice, ", ".join(choices(found)) or "none"))
-            return audio, [], []
+            return audio, ""
         driver, _, options = host_audiodev().partition(",")
         dev = "%s,id=headphones%s%s" % (driver, "," + options if options else "", _named(match, match[1] if pair else 0))
         if pair:
             dev += ",out.first-channel=2"
         audio = _master(env, found, audio, match if pair else None)
         say("headphones on %s" % choice)
+    return audio, dev
+
+
+def plan(qemu, env, audio):
+    """(the master's audiodev, QEMU's options for the headphones, the knobs of
+    the guest's command line) for the CDJ_HEADPHONES of `env`. A device that
+    is not there is said and left out: the player starts without it."""
+    audio, dev = outputs(qemu, env, audio)
+    if not dev:
+        return audio, [], []
     return (audio, ["-audiodev", dev, "-device", "virtio-sound-pci,audiodev=headphones,streams=1"],
             ["CDJ_OUTPUTS=headphones"])

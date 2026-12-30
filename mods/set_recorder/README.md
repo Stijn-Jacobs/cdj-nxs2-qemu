@@ -22,8 +22,12 @@ other mod, and a deck records just as well alone.
 
 The mod has only been used on the emulated player, never on a real one. The patch page
 and `modtools/patch_update.py` can write it into the player's own firmware update.
-Use a stick with plenty of free space: on a nearly full one a CDJ-2000NXS2 may stall
-while it looks for room, and that could interrupt the music.
+Use a stick with plenty of free space.
+
+**If you patched a CDJ-2000NXS2 with v0.0.18, patch it again with the new file.** With
+the recorder of v0.0.18, starting a recording on a full FAT32 stick stops the screen for
+up to half a minute, and a jump in the track meanwhile silences the music for seconds.
+The new one does not start on a stick that full.
 
 ## Switching it on
 
@@ -56,7 +60,7 @@ while an effect works on a deck, while it is scratched or plays backwards, and f
 seconds after that: then the deck's sound goes in as well, which is 1.3 GB for an hour of
 it, for each deck. A stick that needs more than half of the time to write the log gets no
 more of that sound for the rest of the recording, so that the WAV can go on; those effects
-are then not in the project.
+are then not in the project, and the program says which.
 
 ## Recording on the CDJ-2000NXS2
 
@@ -66,10 +70,14 @@ are then not in the project.
 </picture>
 
 1. Start the deck with the mod on. It needs a stick that it can write to.
+   A nearly full stick can stall the player while it looks for room, and this may
+   interrupt the music. So on a FAT32 stick the recorder does not start with less than
+   about 1 % free, or when it finds no room close to where the player writes next. It ends
+   the recording when half of that 1 % is left, or no room is close any more.
 2. Hold **TAG LIST** and **INFO** together for a second. The **DISC EJECT** lamp
    blinks for as long as the deck records.
-3. The two keys also open their own screens. Press BROWSE or INFO to go back, and play
-   your set.
+3. Play your set. The two keys held together do not open their own screens; pressed
+   alone they do, 0.12 s later than without this mod.
 4. Hold the two keys again to stop. The lamp stops blinking.
 5. Close the deck. The start says where its stick is: a file in the folder `sticks`
    beside `cdj.conf`.
@@ -80,8 +88,11 @@ are then not in the project.
 The deck has no mixer, so its set has no faders, EQ, effects or sound: the project is
 made of your own tracks.
 
-If the lamp does not blink, the deck found nothing to write to: no stick or SD card, one
-that is locked, or one that is not FAT.
+If the lamp does not blink, the deck does not record: it has no stick or SD card, or one
+that is locked, not FAT, or too full (step 1). The
+player's screen says nothing about it, so look at the lamp.
+
+Writing to an SD card is untried: the emulated player has no SD slot.
 
 **Two or more decks.** Every deck needs a stick or an SD card of its own to record to,
 also one that plays a track from another deck's stick. Link the decks
@@ -92,6 +103,13 @@ also one that plays a track from another deck's stick. Link the decks
 A linked deck also notes the beats of the others, and `recset.py` lays the recordings
 together by those. The tracks need a beat grid for it. It says how far the beats are from
 the place it found; look at the project before you rely on it.
+
+With the mod on, a linked deck tells the others every two seconds that it has the mod,
+and four times a second while it records, in a small packet on UDP port 50077. The other
+decks with the mod answer that; a CDJ-2000NXS2 without it throws the packet away.
+
+The player shows nothing about a linked deck that does not have the mod. `recset.py` names
+the decks that were linked and that no log has anything of.
 
 ## Making the set
 
@@ -106,12 +124,13 @@ Python that comes with it, from the program's folder:
 | `my-set` | the new folder for the set |
 | `--log <name>` | another recording than the last one on the stick, such as `REC001.SET` |
 | `--stick <name>=<stick>` | where the tracks are, when they are not on the stick with the recording |
-| `--effects daw` | makes the effects that FL Studio has itself with its own plugins, where that is possible |
+| `--effects daw` | makes the effects that the DAW has itself with its own plugins, where that is possible |
+| `--effects similar` | the same, and also the effects that come out only similar to the player's |
 | `--effects none` | leaves the effects out of the project |
 
 It copies the tracks you played, writes `set.jsonl` with all that happened, and makes
 the FL Studio project. [What you get](../../docs/using-the-deck.md#what-you-get) lists
-the folder's files.
+the folder's files. For another DAW, run [its writer](#the-daws) on that folder.
 
 The kept sticks stay until you delete them. One is as large as your stick, and every
 start in which the player wrote something leaves another.
@@ -120,7 +139,10 @@ start in which the player wrote something leaves another.
 
 - **The power goes, or the player is closed while it records.** What was written until
   then is there. On the CDJ-2000NXS2 the last 5 seconds can be missing.
-- **The stick is full.** The recording ends and what was written stays.
+- **The stick is full, or its free room is too scattered.** The recording ends by itself,
+  the DISC EJECT lamp of a CDJ-2000NXS2 stops blinking, and what was recorded until then is
+  kept. The music goes on. On an XDJ-RX3 the player's own WAV can be left empty then: the
+  set is still made, and is silent for as long as that WAV was.
 - **The stick is pulled out.** The recording ends. Let a computer check that stick, as
   with any stick pulled out while it is written.
 - **The disk of your computer has little room.** The start says so before you play.
@@ -132,6 +154,7 @@ The mod makes files of its own and does not write to the rekordbox library.
 <!-- daws:start -->
 | DAW | file | written by | by recset.py |
 |---|---|---|---|
+| Ableton Live | `.als` | `daw/set2als.py` | no |
 | DAWproject | `.dawproject` | `daw/set2dawproject.py` | no |
 | FL Studio | `.flp` | `daw/set2flp.py` | yes |
 <!-- daws:end -->
@@ -145,8 +168,16 @@ that moment lie muted on *Deck n without effects*. For BEAT FX on the master it 
 the recorded master, for all decks. Everything before and after stays editable.
 
 Scratches and reverse play are covered until the deck runs forward by itself again.
-Nudging a deck and moving its tempo are not kept as sound: the track's clips follow
-them. The samplers, the microphone and AUX are in the recording only.
+Nudging a deck, moving its tempo, a VINYL brake and a slow start are not kept as sound:
+the track is cut into clips at the speeds the deck had. While a hand holds the platter
+next to still nothing plays.
+
+A set without that sound, such as an older one, has the DAW's own effects where the
+table below names one, and the program says which effects are missing. A scratch or
+reverse play is then a piece of the recording, with all decks in it. A set of a deck
+without a mixer has no recording: only the forward half of a scratch plays there.
+
+The samplers, the microphone and AUX are in the recording only.
 
 The XDJ-RX3 turns its own recording down where the decks together are louder than full
 scale. The project does not, so it is louder than the recording there: turn the DAW's
@@ -160,43 +191,52 @@ both out, give `recset.py` `--effects none`, or write a project without them lat
 **The DAW's own effects.** With `--effects daw`, for `recset.py` or for the writer
 of a DAW, the project makes an effect with a plugin of the DAW where this
 table names one. The deck's track then plays through the effect, and what you did with
-its knobs is on lanes you can edit. Where another effect worked on the deck in the same
+its knobs is on lanes you can edit. A ROLL is clips of the same stretch of the track,
+again and again. Where another effect worked on the deck in the same
 stretch, the whole stretch is as you heard it.
+
+Effects that the table calls *similar* have the player's timing and about its tone, but
+not its exact sound, so `--effects daw` leaves them as recorded. `--effects similar`
+takes them too. Listen to those before you use the project. A set without any recorded
+effects gets them without asking, as there is nothing else to play.
 
 An effect that sweeps from the beat is made only where the log says which beat that
 was: with QUANTIZE on, and not switched on in the middle between two. The program
 says of each stretch it left as recorded why it did.
 
-Where each effect is in the project:
+Where each effect is in the project. *Compared* means that the effect was worked out from
+the same track and knobs and held against a recording of the player itself. *By
+calculation* means that it only follows what the player's program does: nobody has yet
+held it against the player's sound, and the program says so when it uses one.
 
 <!-- effects:start -->
-| player |  | effect | kind | DAWproject | FL Studio |
-|---|---|---|---|---|---|
-| XDJ-RX3 | SOUND COLOR FX | SPACE | reverb | as recorded | as recorded |
-| XDJ-RX3 | SOUND COLOR FX | DUB ECHO | delay | as recorded | as recorded |
-| XDJ-RX3 | SOUND COLOR FX | SWEEP | other | as recorded | as recorded |
-| XDJ-RX3 | SOUND COLOR FX | NOISE | other | as recorded | as recorded |
-| XDJ-RX3 | SOUND COLOR FX | CRUSH | other | as recorded | as recorded |
-| XDJ-RX3 | SOUND COLOR FX | FILTER | filter | as recorded | Fruity Free Filter |
-| XDJ-RX3 | BEAT FX | DELAY | delay | as recorded | Fruity Delay 2 |
-| XDJ-RX3 | BEAT FX | ECHO | delay | as recorded | Fruity Delay 2 |
-| XDJ-RX3 | BEAT FX | PING PONG | other | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | SPIRAL | other | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | HELIX | other | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | REVERB | reverb | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | FLANGER | flanger | as recorded | Fruity Flanger |
-| XDJ-RX3 | BEAT FX | PHASER | phaser | as recorded | Fruity Phaser |
-| XDJ-RX3 | BEAT FX | FILTER | moving filter | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | TRANS | gate | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | ROLL | repeat | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | SLIP ROLL | repeat | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | PITCH | other | as recorded | as recorded |
-| XDJ-RX3 | BEAT FX | VINYL BRAKE | speed | as recorded | as recorded |
+| player |  | effect | kind | Ableton Live | DAWproject | FL Studio | checked |
+|---|---|---|---|---|---|---|---|
+| XDJ-RX3 | SOUND COLOR FX | SPACE | reverb | as recorded | as recorded | as recorded |  |
+| XDJ-RX3 | SOUND COLOR FX | DUB ECHO | delay | as recorded | as recorded | 6 Fruity Free Filter and 3 Fruity Delay 2 and the insert's volume, similar | compared |
+| XDJ-RX3 | SOUND COLOR FX | SWEEP | other | 4 Auto Filter | as recorded | 4 Fruity Free Filter | by calculation |
+| XDJ-RX3 | SOUND COLOR FX | NOISE | other | as recorded | as recorded | as recorded |  |
+| XDJ-RX3 | SOUND COLOR FX | CRUSH | other | as recorded | as recorded | as recorded |  |
+| XDJ-RX3 | SOUND COLOR FX | FILTER | filter | Auto Filter | as recorded | Fruity Free Filter | compared |
+| XDJ-RX3 | BEAT FX | DELAY | delay | Delay | as recorded | Fruity Delay 2 | compared |
+| XDJ-RX3 | BEAT FX | ECHO | delay | Delay | as recorded | Fruity Delay 2 | compared |
+| XDJ-RX3 | BEAT FX | PING PONG | other | Delay | as recorded | 2 Fruity Delay 2 | compared |
+| XDJ-RX3 | BEAT FX | SPIRAL | other | as recorded | as recorded | 4 Fruity Free Filter and 2 Fruity Delay 2 and the insert's volume, similar | compared |
+| XDJ-RX3 | BEAT FX | HELIX | other | as recorded | as recorded | as recorded |  |
+| XDJ-RX3 | BEAT FX | REVERB | reverb | as recorded | as recorded | as recorded |  |
+| XDJ-RX3 | BEAT FX | FLANGER | flanger | as recorded | as recorded | Fruity Flanger | compared |
+| XDJ-RX3 | BEAT FX | PHASER | phaser | as recorded | as recorded | Fruity Phaser | compared |
+| XDJ-RX3 | BEAT FX | FILTER | moving filter | as recorded | as recorded | the insert's volume and 3 Fruity Free Filter, similar | by calculation |
+| XDJ-RX3 | BEAT FX | TRANS | gate | Utility | as recorded | the insert's volume | by calculation |
+| XDJ-RX3 | BEAT FX | ROLL | repeat | clips | clips | clips | by calculation |
+| XDJ-RX3 | BEAT FX | SLIP ROLL | repeat | clips | clips | clips | by calculation |
+| XDJ-RX3 | BEAT FX | PITCH | other | as recorded | as recorded | as recorded |  |
+| XDJ-RX3 | BEAT FX | VINYL BRAKE | speed | clips and Auto Filter, similar | as recorded | clips and Fruity Free Filter, similar | by calculation |
 <!-- effects:end -->
 
 ## FL Studio
 
-    python mods/set_recorder/daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--effects recorded|daw|none] [--full-paths]
+    python mods/set_recorder/daw/set2flp.py <set folder> [out.flp] [--follow-tempo] [--effects recorded|daw|similar|none] [--full-paths]
 
 turns a set folder into an FL Studio project, written beside
 it. FL Studio is not needed to write one. It is written as FL Studio 2024 saves a
@@ -236,13 +276,56 @@ moved as a whole. `--full-paths` names them by their full path instead.
 
 - The EQ is shaped to the player's where that was measured, on the XDJ-RX3: within
   1.4 dB from 60 Hz up at half and at full down. Between those points and turning a
-  knob up are not measured. Any other mixer gets FL Studio's plain bands.
+  knob up are not measured. That is for the player's EQ setting: older logs do not say which
+  it was and are taken as EQ, unless a knob goes deeper than an EQ can. With ISOLATOR, or a
+  mixer whose EQ is not known, the EQ is left out of the project and the program says so.
   Each EQ lane drives the same band on the deck's `trim + EQ` and `fader`
   inserts, so edit the lane and not one of the two.
 - Effects as recorded are sound: their knobs are not lanes you can edit. A deck's
   own faders and EQ do not work on such a piece either, as they are in it already.
 - A set of a deck without a mixer has no recorded sound and no lanes to edit, and
-  nothing to hear scratches or reverse play in.
+  nothing to hear reverse play in.
+
+## Ableton Live
+
+    python mods/set_recorder/daw/set2als.py <set folder> [out.als] [--follow-tempo] [--effects recorded|daw|similar|none] [--no-eq]
+
+writes the same set as a Live Set, for Live 11 and later. Ableton does not document the
+file; this one has the parts that sets saved by Live 11.0 have. Live 12 opens it, and
+one listener found a set the same as its recording.
+
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/set_recorder-live-dark.webp">
+<img src="../../docs/img/mods/set_recorder-live-light.webp" alt="A set of two decks opened in Ableton Live 12: the four tracks as clips on two deck tracks, the faders and the low EQ as lanes, and the muted recording at the bottom" width="880">
+</picture>
+
+- **What is in it**: the tracks, groups, lanes, markers and the muted recording listed under
+  [DAWproject](#dawproject), with the markers as locators. Live 10 and older cannot open it.
+- **How it opens**: in the Arrangement view with automation shown, and under each track a lane for
+  each control that moved.
+- **Clips**: a track at its own speed is not warped. Any other is, at the speed it was
+  played at: in Complex Pro with key lock, in Re-Pitch without.
+- **A track that is not on the computer**: Live opens the set all the same and shows its clip as
+  "Sample Offline"; the rest plays.
+- **Exporting a long set**: Live first needs about 45 MB a minute of free space on its own drive,
+  3.3 GB for 75 minutes.
+- **Which Live**: EQ Eight comes with Standard and Suite. For Intro or Lite write the set with
+  `--no-eq`, which leaves the EQ knobs out; all the rest is in every edition. Intro holds
+  16 audio tracks and Lite 8, and both two return tracks.
+- **Faders**: the lane of a fader or crossfader that moved is at its top when that is all the way
+  open. Live's own fader goes 6 dB further, so a Utility before it takes those off again; keep the two together.
+- **EQ**: an EQ Eight on the deck's track. One of its bands ends at 15 dB, so each knob is
+  two bands set alike, on two lanes: edit both. By a measurement of Live's filters it is within
+  3 dB of the XDJ-RX3's at half and full down.
+- **With `--effects daw`**, FILTER is an Auto Filter on the deck's track. Close to the middle of the
+  knob, where the player mixes the filter in, it differs by up to 2 dB from 60 Hz to 10 kHz and more
+  above that. SWEEP is four of them one after the other, which ring a little more at its
+  edges than the player. ECHO, DELAY and PING PONG are a Delay on a return track. Where their
+  knob goes past the point from which it turns the deck down, that return has a MASTER lane of its
+  own: edit both. TRANS is the gain of a Utility. VINYL BRAKE ends a little early in a fast
+  set, as Live takes no clip above 999 BPM. DUB ECHO, SPIRAL and the FILTER of BEAT FX need
+  chains side by side, which are not made here; FLANGER and PHASER were not fitted to Live's.
+- The sound files are named by their full path and from the set's folder.
 
 ## DAWproject
 
@@ -279,7 +362,7 @@ Look at these after opening one:
 
 | | |
 |---|---|
-| knobs | `CDJ_SET_RECORDER`, `CDJ_MAIN_SETLOG` |
+| knobs | `CDJ_SET_RECORDER`, `CDJ_MAIN_SETLOG`, `CDJ_MAIN_SETKEYS`, `CDJ_MAIN_SETKEYSINFO` |
 | on / off | `1` / `0` |
 | default | off |
 
@@ -292,7 +375,7 @@ nothing in the program. It knows version 1.20 by the program's size and a checks
 all but its instructions, and does nothing in any other. The WAV does not depend on it.
 
 In an update the library would lie beside the program, and a
-[script](../../linux/families/imx6-pdj/program.start) starts the two. It counts the
+[script](../../linux/program.start) starts the two. It counts the
 starts with the library that did not last a minute, in one small file where the player
 keeps its settings. After three of them it starts the player without the library, and a
 start that lasts sets the count back. Installing the same update again does not: the way

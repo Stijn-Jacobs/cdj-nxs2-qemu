@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The SH players' firmware update files, read and written in the browser the
-// way the desktop tools do it (firmware/formats/, scripts/firmware/main_*.py and
-// gui_*.py, firmware/flat_update.py): the same sections, the same packed
-// streams, the same checksums, byte for byte.
+// way the desktop tools do it (firmware/formats/, firmware/flat_update.py): the same
+// sections, the same packed streams, the same checksums, byte for byte.
 
 export const LABEL_SIZE = 32;
 
@@ -33,7 +32,7 @@ export function concat(parts) {
   return out;
 }
 
-const be32 = (b, at) => ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
+export const be32 = (b, at) => ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
 const le32 = (b, at) => (b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24)) >>> 0;
 const word32 = (b, at, little) => (little ? le32(b, at) : be32(b, at));
 const word16 = (b, at, little) => (little ? b[at] | (b[at + 1] << 8) : (b[at] << 8) | b[at + 1]);

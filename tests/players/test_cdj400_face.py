@@ -108,8 +108,9 @@ def test_cdj400_jog_slider_and_selector_report_where_the_board_reads_them():
     assert turn == pytest.approx(3600)
     assert jog.platter.nominal_period == pytest.approx(370.37)
     sent.clear()
-    jog.turn(12.0, time.monotonic())
-    jog.release(time.monotonic())
+    t = time.monotonic()
+    jog.turn(12.0, t)
+    jog.release(t + 0.05)
     motion = [d for d in sent if d.startswith("0x0c:")]
     assert motion and set(motion) == {"0x0c:128:150:or"}      # moving, and no direction bit
     assert any(d.startswith("0x08:") for d in sent) and any(d.startswith("0x0a:") for d in sent)
@@ -117,7 +118,8 @@ def test_cdj400_jog_slider_and_selector_report_where_the_board_reads_them():
     assert jog.platter.nominal_tps * 0.06 >= 42
     # Reverse is the counter going down: no bit tells it.
     sent.clear()
-    jog.turn(-12.0, time.monotonic() + 1)
+    jog.turn(-12.0, t + 1)
+    jog.pump(t + 1.05)
     assert {d for d in sent if d.startswith("0x0c:")} == {"0x0c:128:150:or"}
     jog.stop()
 
@@ -127,7 +129,9 @@ def test_cdj850_jog_keeps_the_direction_bit():
     for model in ("cdj850",):
         sent = []
         jog = C.Jog(sent.append, **FACE.load(model).jog_counter)
-        jog.turn(12.0, time.monotonic())
+        t = time.monotonic()
+        jog.turn(12.0, t)
+        jog.pump(t + 0.05)
         assert any(d.endswith(":192:150:or") for d in sent), model
         jog.stop()
 

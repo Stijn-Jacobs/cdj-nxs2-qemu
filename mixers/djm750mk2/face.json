@@ -778,7 +778,7 @@
     {"action": "ch4_cue", "rect": [193.15, 211.25, 212.15, 219.25], "kind": "lens", "label": "CUE", "font": 10.6, "color": "orange", "clear": true},
     {"action": "ch4_fader", "fader": [202.7, 285.35, 202.7, 241.35], "kind": "sloped", "cap": [20.8, 9.1], "reach": 14.1, "ticks": 11, "plate": 3.55, "rest": 1.0},
     {"action": "ch4_assign", "rect": [195.2, 307.46, 210.2, 318.16], "kind": "slide_framed", "positions": 3, "rest": 0.5},
-    {"action": "crossfader", "fader": [116.58, 350.35, 160.81, 350.35], "kind": "sloped", "cap": [21.4, 9.14], "reach": 12.45, "ticks": 11, "rest": 0.5, "center": true},
+    {"action": "crossfader", "fader": [160.81, 350.35, 116.58, 350.35], "kind": "sloped", "cap": [21.4, 9.14], "reach": 12.45, "ticks": 11, "rest": 0.5, "center": true},
     {"action": "master_level", "knob": [242.69, 33.77, 8.17], "marks": "ends", "kind": "banded", "rest": 0.751},
     {"action": "master_cue", "rect": [233.2, 211.25, 252.2, 219.25], "kind": "lens", "label": "CUE", "font": 10.6, "color": "orange", "clear": true},
     {"action": "booth_level", "knob": [242.7, 242.13, 8.1], "marks": "ends dots:9.75 dot:.52", "kind": "banded", "rest": 0.5},

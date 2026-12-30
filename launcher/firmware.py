@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Turn one of Pioneer's public firmware updates into the images the emulator
 reads, and prove each one against its known SHA-256. What the update is, how
-it unpacks and what comes out are in the model's profile (models/<id>.conf);
+it unpacks and what comes out are in the model's profile (model.conf in its folder);
 the default model is the CDJ-2000NXS2 v1.87 (C2KNXS2.UPD).
 
 For a Linux player the pinned version is a tested reference, not a gate: any
@@ -27,7 +27,7 @@ it installs nothing unless every image passed.
 
   update     the .UPD file, or for a model whose update is several files
              (the CDJ-2000) the folder holding them
-  --model    a profile in models/ (default: $CDJ_MODEL, else cdj2000nxs2)
+  --model    a unit with a profile (default: $CDJ_MODEL, else cdj2000nxs2)
   outdir     must not exist yet, or be empty; default: a new mktemp dir.
              It may not be the repository root or lie inside its extract/
              or fw/ -- use --install for that.
@@ -57,7 +57,7 @@ import tempfile
 
 from firmware import recipes
 
-from . import host, model as _model
+from . import host, model as _model, units
 from .layout import Layout
 
 # The default model's profile, read once: the update sha256 and the expected
@@ -169,7 +169,7 @@ def plan(m, upd_files, key=None):
     for name in m.fw_steps:
         row = recipes.step(m.fw_recipe, name)
         if not row:
-            raise FirmwareError("models/%s.conf: unknown step '%s'" % (m.id, name))
+            raise FirmwareError("%s: unknown step '%s'" % (units.name(m.id), name))
         steps.append((name, row[0], recipes.arguments(row[1], fields)))
     return steps
 
@@ -212,7 +212,7 @@ def prepare(upd, out=None, install_to=None, force=False, root=None, model=None, 
             raise FirmwareError("no such key file: %s" % key)
         key = os.path.abspath(key)
     if len(m.upd) != len(m.upd_sha256):
-        raise FirmwareError("models/%s.conf: MODEL_UPD and MODEL_UPD_SHA256 differ in length" % m.id)
+        raise FirmwareError("%s: MODEL_UPD and MODEL_UPD_SHA256 differ in length" % units.name(m.id))
     upd_files = _upd_files(m, upd)
     lay = Layout()
     shown = _model.shown_dir(lay, m)

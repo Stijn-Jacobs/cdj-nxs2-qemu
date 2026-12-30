@@ -1,18 +1,46 @@
 {
-  "about": "What the DJM-450's panel MCU sends SH0: a 0x60-byte frame on SCIF4, one exchange per edge of its request line, IRQ5. Byte 1 is 0x55 once the panel runs, and SH0 does not finish starting before it is; the last two bytes are the inverted sum of the others. The controls are the frame itself, then the faders, which SH0's own converter reads: the crossfader on AN0, then the channels. Knobs are 10 bits, low byte first. Which is which follows from the MIDI message SH0 sends for each. The switches have not been read. At the start the knobs are half way, the channels up. See launcher/mixer_panel.py for the ops.",
-  "controls": 97,
+  "about": "What the DJM-450's panel MCU sends SH0: a 0x60-byte frame on SCIF4, one exchange per edge of its request line, IRQ5. Byte 1 is 0x55 once the panel runs, and SH0 does not finish starting before it is; the last two bytes are the inverted sum of the others. The controls are the frame itself, then the faders, which SH0's own converter reads: the crossfader on AN0, then the channels. Knobs are 10 bits, low byte first. The crossfader reads full at its A end: channel 1 passes there and is silent at 0, channel 2 the other way round. Which is which follows from the MIDI message SH0 sends for each. The keys are a byte each, 1 while held, and so are the switches and the two selectors of BEAT FX, the effect as a Gray code. The converter also reads five knobs, on AN3 to AN7: the headphones' two are named by the DSP routine their words go to, and AUX LEVEL, MIC LEVEL and MIC TONE by the order of those words and by which of them SH0 puts through the table of the levels and which through that of the tone knobs. TIME's word, at 56, is the steps since the last frame, signed, which SH0 adds up; here it is a running count, and plus is taken for clockwise. At the start the knobs are half way, the channels up and the switches where the face draws them. See launcher/mixer_panel.py for the ops.",
+  "controls": 102,
   "pins": {"panel": "scif4", "request": "pf17"},
   "request": {"endpoint": "request", "every": 0.01, "levels": "10"},
   "initial": [
+    {"op": "literal", "at": 4, "hex": "0000"},
+    {"op": "literal", "at": 10, "hex": "0101"},
+    {"op": "literal", "at": 24, "hex": "0506"},
     {"op": "literal", "at": 28, "hex": "000200020002000200020002000200020002000200020003"},
-    {"op": "literal", "at": 54, "hex": "0002"},
-    {"op": "literal", "at": 94, "hex": "80ffff"}
+    {"op": "literal", "at": 52, "hex": "00020002"},
+    {"op": "literal", "at": 94, "hex": "80ffff8000808080"}
   ],
   "inputs": [
     {"name": "crossfader", "pin": "adc.0", "kind": "reading", "from": 94, "shift": 2},
     {"name": "ch1_fader", "pin": "adc.1", "kind": "reading", "from": 95, "shift": 2},
-    {"name": "ch2_fader", "pin": "adc.2", "kind": "reading", "from": 96, "shift": 2}
+    {"name": "ch2_fader", "pin": "adc.2", "kind": "reading", "from": 96, "shift": 2},
+    {"name": "aux_level", "pin": "adc.3", "kind": "reading", "from": 97, "shift": 2},
+    {"name": "mic_level", "pin": "adc.4", "kind": "reading", "from": 98, "shift": 2},
+    {"name": "mic_tone", "pin": "adc.5", "kind": "reading", "from": 99, "shift": 2},
+    {"name": "headphones_mixing", "pin": "adc.6", "kind": "reading", "from": 100, "shift": 2},
+    {"name": "headphones_level", "pin": "adc.7", "kind": "reading", "from": 101, "shift": 2}
   ],
+  "lamps": {
+    "endpoint": "panel",
+    "size": 96,
+    "checksum": {"algo": "sum16_not", "over": [0, 94], "at": 94, "size": 2, "order": "little"},
+    "about": "A byte a lamp, 1 lit; SH0 does the blinking itself.",
+    "fields": [
+      {"name": "color_fx_dub_echo", "at": 25, "mask": 1},
+      {"name": "color_fx_sweep", "at": 26, "mask": 1},
+      {"name": "color_fx_noise", "at": 27, "mask": 1},
+      {"name": "color_fx_filter", "at": 28, "mask": 1},
+      {"name": "ch1_cue", "at": 20, "mask": 1},
+      {"name": "ch2_cue", "at": 21, "mask": 1},
+      {"name": "master_cue", "at": 22, "mask": 1},
+      {"name": "return_on", "at": 23, "mask": 1},
+      {"name": "beat_fx_on", "at": 24, "mask": 1},
+      {"name": "master_clip", "at": 14, "mask": 4}
+    ],
+    "meters": {"about": "A meter is its bytes, the lowest segment's first, with how many bits of each from bit 0 up. SH0 makes them of the DSP's level words: channels 1 and 2, and the louder side of the master.",
+               "at": {"ch1": [[10, 5], [9, 4], [8, 2]], "ch2": [[13, 5], [12, 4], [11, 2]], "master": [[16, 5], [15, 4], [14, 2]]}}
+  },
   "fields": [
     {"name": "ch1_trim", "at": 28, "bits": 10},
     {"name": "ch1_hi", "at": 30, "bits": 10},
@@ -26,10 +54,39 @@
     {"name": "ch2_color", "at": 46, "bits": 10},
     {"name": "color_parameter", "at": 48, "bits": 10},
     {"name": "master_level", "at": 50, "bits": 10},
+    {"name": "return_level", "at": 52, "bits": 10},
     {"name": "level_depth", "at": 54, "bits": 10},
+    {"name": "beat_fx_time", "at": 56, "count": 16},
+    {"name": "headphones_mode", "at": 4, "mask": 1},
+    {"name": "ch1_input", "at": 5, "mask": 3},
+    {"name": "return_type", "at": 9, "mask": 1},
+    {"name": "eq_curve", "at": 10, "mask": 1},
+    {"name": "crossfader_reverse", "at": 11, "mask": 1},
+    {"name": "crossfader_curve", "at": 12, "mask": 3},
+    {"name": "ch2_input", "at": 13, "mask": 3},
+    {"name": "aux_input", "at": 14, "mask": 3},
+    {"name": "fx_channel", "at": 24, "mask": 15},
+    {"name": "beat_fx_select", "at": 25, "mask": 15},
+    {"name": "ch1_cue", "at": 6, "mask": 1},
+    {"name": "ch2_cue", "at": 7, "mask": 1},
+    {"name": "master_cue", "at": 8, "mask": 1},
+    {"name": "color_fx_dub_echo", "at": 15, "mask": 1},
+    {"name": "color_fx_sweep", "at": 16, "mask": 1},
+    {"name": "color_fx_noise", "at": 17, "mask": 1},
+    {"name": "color_fx_filter", "at": 18, "mask": 1},
+    {"name": "beat_fx_beat_down", "at": 19, "mask": 1},
+    {"name": "beat_fx_on", "at": 20, "mask": 1},
+    {"name": "beat_fx_beat_up", "at": 21, "mask": 1},
+    {"name": "return_on", "at": 22, "mask": 1},
+    {"name": "beat_fx_tap", "at": 23, "mask": 1},
     {"name": "crossfader", "at": 94, "bits": 8},
     {"name": "ch1_fader", "at": 95, "bits": 8},
-    {"name": "ch2_fader", "at": 96, "bits": 8}
+    {"name": "ch2_fader", "at": 96, "bits": 8},
+    {"name": "aux_level", "at": 97, "bits": 8},
+    {"name": "mic_level", "at": 98, "bits": 8},
+    {"name": "mic_tone", "at": 99, "bits": 8},
+    {"name": "headphones_mixing", "at": 100, "bits": 8},
+    {"name": "headphones_level", "at": 101, "bits": 8}
   ],
   "frames": [
     {
@@ -38,6 +95,7 @@
       "send": "clocked",
       "fill": [
         {"op": "copy", "at": 0, "from": 0, "len": 94},
+        {"op": "delta", "at": 56, "from": 56},
         {"op": "literal", "at": 0, "hex": "0155"},
         {
           "op": "checksum",

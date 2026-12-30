@@ -26,7 +26,7 @@ ABLETON_LINK = routines.mod_patch('ableton_link', 'cdj2000nxs2')
 BASE = 0
 BEAT_OFF = 0x300
 RECV_OFF = 0x100
-CAVE = (0x400, 0x6000)
+CAVE = (0x10000, 0x20000)                   # room for every MAIN mod together
 FRAME = 0xF000
 MASK = 0xFFE7FFFF
 
@@ -50,7 +50,7 @@ def build_image():
     """A synthetic MAIN image at address 0: the beat-send signature (with the
     wrapper literal its span loads), the Link receive signature (with the two
     literals its span loads) and an erased cave for every registered routine."""
-    d = bytearray(0x6000)
+    d = bytearray(CAVE[1])
     for off, site in ((BEAT_OFF, nxs2.BEAT_SEND), (RECV_OFF, ABLETON_LINK.LINK_RECEIVE)):
         for k, op in enumerate(site['sig']):
             struct.pack_into('<H', d, off + 2 * k, op)

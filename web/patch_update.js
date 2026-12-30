@@ -180,7 +180,7 @@ export async function patchUpdate(player, data, ids, { version = null, key = nul
   const checks = await verify(data, built, player, targets, spans, profiles);
   // Not shown safe because of a mod of ours is no pass either.
   const written = new Set(Object.values(spans).flatMap((mods) => Object.keys(mods)));
-  const unsafe = player.check.openGuiSites.filter((name) => written.has(name)).sort();
+  const unsafe = Object.keys(player.check.openGuiSites).filter((name) => written.has(name)).sort();
   return { output: checks.failed || unsafe.length ? null : built, report, checks, unsafe };
 }
 

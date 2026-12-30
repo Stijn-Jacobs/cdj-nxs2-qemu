@@ -365,9 +365,9 @@ class Build:
 
     def profile(self):
         # Decks left running starve the profiled one until it misses its load.
-        stale = 0 if self.dry else chain.pgrep_count("qemu-system")
+        stale = 0 if self.dry else len(chain.running_qemus())
         if stale:
-            raise BuildError("%d QEMU process(es) still running: ./start.sh stop, or pkill -9 -f qemu-system, "
+            raise BuildError("%d QEMU process(es) still running: ./start.sh stop, or end them yourself, "
                              "then run this again" % stale)
         self.play("prof", [self.prof], {"C66X_JIT_PROFILE": self.prof})
         if not self.dry and not _has_profile(self.prof):
@@ -538,7 +538,7 @@ class Build:
 
 
 class MixerBuild(Build):
-    """The module of an all-in-one player's mixer DSP. c6747run runs that
+    """The module of an all-in-one player's or a mixer's own DSP. c6747run runs that
     program, and it writes the profile and the counts when it ends."""
 
     def __init__(self, lay, m, env, dry=False, given=()):

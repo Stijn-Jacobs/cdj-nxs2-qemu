@@ -1,5 +1,5 @@
 {
-  "about": "What a DAWproject channel and its equalizer can hold. eq_default is a plain three band EQ, for a player whose own was not fitted.",
+  "about": "What a DAWproject channel and its equalizer can hold.",
   "title": "DAWproject",
   "file": ".dawproject",
   "writer": "set2dawproject.py",
@@ -7,6 +7,5 @@
   "max_gain": 2.0,
   "bpm": [20, 666],
   "eq_range_db": 26.0,
-  "eq_default": [["lowShelf", 200, 0.7], ["bell", 1000, 0.5], ["highShelf", 4000, 0.7]],
   "plugins": {}
 }

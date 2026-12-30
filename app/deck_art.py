@@ -85,7 +85,7 @@ class DeckArt(ConsoleArt):
         for x in (x0 + 36, x1 - 36):
             p.d.polygon([p.p(x, mid - 7.5), p.p(x - 4, mid + 7.5), p.p(x + 4, mid + 7.5)], fill=ART.PRINT)
 
-    def badge_sprite(self, x, y, text, color):
+    def badge_sprite(self, x, y, text, color, lit=True):
         if text:
             return super().badge_sprite(x, y, text, color)
         p = Painter((x - 12, y - 8, x + 12, y + 8), self.scale, self.narrow)
@@ -210,7 +210,8 @@ class DeckArt(ConsoleArt):
         p.circle(cx, cy, r * 0.82, fill=(26, 26, 27))
         p.circle(cx, cy, r * 0.74, fill=(2, 2, 3))
         p.chrome(cx, cy, r * 0.6, tint=(-96, -96, -95), spin=8 if down else 0)
-        self._symbol(p, "eject", cx, cy, r * 0.17, key.color)
+        self._symbol(p, "eject", cx, cy, r * 0.17,
+                     key.color if lit or not key.lamp else ART._dim(key.color, 0.35))
 
     def _k_ring_eject(self, p, key, lit, down):
         """The same with a lit ring round its cap."""
@@ -218,7 +219,7 @@ class DeckArt(ConsoleArt):
         p.circle(cx, cy, r, fill=(12, 12, 13))
         p.chrome(cx, cy, r * 0.95, tint=(-104, -104, -103), lobes=1, spin=-60)
         p.circle(cx, cy, r * 0.8, fill=(4, 4, 5))
-        self._k_button(p, dataclasses.replace(key, circle=(cx, cy, r * 0.62)), True, down)
+        self._k_button(p, dataclasses.replace(key, circle=(cx, cy, r * 0.62)), lit or not key.lamp, down)
 
     def _k_ringed(self, p, key, lit, down):
         """A small metal button in a printed white ring."""

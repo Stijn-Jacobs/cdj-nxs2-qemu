@@ -10,24 +10,29 @@ not placed there has a name and sends nothing.
 import os
 
 from cdj_actions import resolver
-from mixer_actions import mixer_actions
+from mixer_actions import mixer_actions, mixer_lamps
 
 # What a switch's own bits read at its stops, in the order they are printed.
 STOPS = {"input": [8, 4, 2, 1],         # the computer, LINE, PHONO, RETURN/AUX
-         "assign": [1, 0, 2]}           # A, THRU, B
+         "assign": [2, 0, 1],           # A, THRU, B
+         "mic_switch": [2, 0, 1],       # OFF, ON, TALK OVER
+         "return_source": [1, 0],       # 1/4" JACK, USB
+         "return_type": [1, 0],         # AUX, INSERT
+         "headphones_mode": [1, 0],     # MONO SPLIT, STEREO
+         "eq_curve": [0, 1],            # ISOLATOR, EQ
+         "fader_curve": [2, 0, 1],
+         "crossfader_curve": [2, 0, 1],
+         "beat_fx_select": [12, 4, 6, 14, 10, 2, 3, 11, 15, 7, 5],
+         "fx_channel": [1, 2, 3, 4, 5, 6, 7, 8]}
 
-# Drawn, and not connected: none of these has been found in the frame. The
-# crossfader has its place there, but not which of its ends reads full.
-UNPLACED = ("mic_level", "mic_hi", "mic_low", "mic_switch",
-            "color_fx_dub_echo", "color_fx_sweep", "color_fx_noise", "color_fx_filter",
-            "headphones_mode", "ch1_cue", "ch2_cue", "ch3_cue", "ch4_cue", "master_cue",
-            "crossfader", "eq_curve", "fader_curve", "crossfader_curve",
-            "return_source", "return_type", "return_level", "return_on",
-            "beat_fx_beat_down", "beat_fx_beat_up", "beat_fx_auto_tap", "beat_fx_tap", "beat_fx_utility",
-            "fx_frequency_low", "fx_frequency_mid", "fx_frequency_hi",
-            "beat_fx_select", "fx_channel", "beat_fx_time", "beat_fx_on")
+STOP_NAMES = {"fx_channel": ("cf_b", "cf_a", "mic", "1", "2", "3", "4", "master")}
 
-ACTIONS = mixer_actions(os.path.dirname(os.path.abspath(__file__)), UNPLACED, STOPS)
+# Drawn, and not connected: nothing was found that carries MIC LEVEL.
+UNPLACED = ("mic_level",)
+
+_FOLDER = os.path.dirname(os.path.abspath(__file__))
+ACTIONS = mixer_actions(_FOLDER, UNPLACED, STOPS, STOP_NAMES)
 KEYS = ()
-LAMPS = {}                              # what SH0 sends the panel is not worked out
+LAMPS, METER_LAMPS = mixer_lamps(_FOLDER)
+MIXER_LAMP_PAGE = 1                     # the one lamp frame is the mixer's
 resolve = resolver("DJM-750MK2", ACTIONS)

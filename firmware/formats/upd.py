@@ -7,7 +7,7 @@ manifest ends where the lengths stop parsing. Each section starts with a
 import re
 import struct
 
-from .crc import crc16_xmodem
+from .crc import seal
 
 LABEL_SIZE = 32
 
@@ -77,8 +77,7 @@ def raise_label(section, rule):
     if section[at] not in NO_MARK:
         raise ValueError("the label '%s' already carries a fourth digit of its own" % label(section))
     named = section[:at] + mark + section[at + 1:-2]
-    order = ">H" if kind(section) == "blob" else "<H"
-    return named + struct.pack(order, crc16_xmodem(named))
+    return seal(named, ">" if kind(section) == "blob" else "<")
 
 
 def section_version(section, rule=None):

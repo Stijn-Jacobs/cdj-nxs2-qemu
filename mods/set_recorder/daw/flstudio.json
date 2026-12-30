@@ -12,6 +12,7 @@
   "eq_range_db": 18.0,
   "eq_default": [[5777, 17500], [33145, 17500], [55825, 17500]],
   "plugins": {
+    "volume": {"name": "the insert's volume", "knobs": {}},
     "filter": {
       "name": "Fruity Free Filter", "state": "<5IB", "values": [2, 100, 1024, 100, 512, 0],
       "knobs": {
@@ -23,6 +24,7 @@
     "delay": {
       "name": "Fruity Delay 2", "state": "<8i", "values": [0, 128, 128, 64, 192, 0, 0, 128],
       "knobs": {
+        "side": {"at": [0], "lane": [0], "from": -128, "full": 128, "scale": 128},
         "input": {"at": [1], "lane": [1], "full": 160, "one": 128, "curve": 2.4, "times": "wet"},
         "dry": {"at": [2], "lane": [2], "full": 160, "one": 128, "curve": 2.4},
         "feedback": {"at": [3], "lane": [3], "full": 127, "scale": 128},

@@ -126,3 +126,8 @@ def test_the_faces_meters_light_from_the_bottom_up():
         assert len({x for x, _, _ in segments}) == 1
         assert [y for _, y, _ in segments] == sorted((y for _, y, _ in segments), reverse=True)
         assert all(omnis.LAMPS[f"ch{n}_level_{i}"][1] == 1 << i - 1 for i in range(1, 8))
+
+
+def test_a_jog_at_33_rpm_has_the_period_and_the_counts_the_player_divides_by():
+    held, _ = omnis.resolve("jog").nudge(1, 1800)
+    assert held[:2] == ["e0x0c:720:add16be", "e0x0e:2500:w16be"]

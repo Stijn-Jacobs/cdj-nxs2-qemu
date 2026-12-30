@@ -9,8 +9,8 @@
 patch_update.py runs the same checks on everything it writes and refuses a
 file that fails; this is the command-line door for a file made elsewhere.
 
-With one file, the player and version are read from its section labels and the
-official update of that player (models/<id>.conf pins it by sha256) is looked
+The player and version are read from the file's section labels. With one file the
+official update of that player (players/<id>/model.conf pins it by sha256) is looked
 for beside the file, in fw/ and in the player's firmware folder, or named with
 --stock. The file's own sha256 only says whether it is an unmodified official
 update; every checksum inside it is recomputed from its own bytes. A change
@@ -115,7 +115,7 @@ AT_RISK = ('A wrong flash can leave a player dead. If you put this file on your 
 # What the updaters do with a file on the stick, read in their firmware code and
 # not tried on a player. The patch page, patch_update.py and docs/mods.md say
 # these same sentences. Which rule a player has and which keys were read for it
-# are in its profile (models/<id>.conf).
+# are in its profile (players/<id>/model.conf).
 SKIP_RULES = {
     'not_newer': 'The update mode of the %(title)s writes a part of the file only when its version is newer than the '
                  'one the player runs, and the drive part when it differs. A player that already runs this version '
@@ -156,6 +156,8 @@ PAST_CHECK = {
 }
 PAST_BY_KEYS = ('To install a file of any version, the maker\'s own to go back too, hold %(keys)s at power-on instead. That writes '
                 'every part of the file.')
+FORCE_BOOT = ('These keys also write the program that starts the player, which is the maker\'s own, unchanged, in the file. '
+              'Keep the power on until the player says it is done: a power cut during that write can leave it dead.')
 
 
 def install_steps(model):
@@ -167,7 +169,7 @@ def install_steps(model):
     if m.update_skips in PAST_CHECK:
         steps.append(PAST_CHECK[m.update_skips] % {'version': m.fw_version})
     if m.update_force_keys:
-        steps.append(PAST_BY_KEYS % {'keys': m.update_force_keys})
+        steps.append(' '.join([PAST_BY_KEYS % {'keys': m.update_force_keys}] + [FORCE_BOOT] * m.update_force_boot))
     return steps
 
 
@@ -186,7 +188,8 @@ def flashing_notes(model):
         notes.append(START_KEYS % dict(say, keys=m.update_keys, source=source))
     if m.update_force_keys:
         source = (FORCE_USED if m.update_force_used else FORCE_READ) % say
-        notes.append(FORCE_KEYS % dict(say, keys=m.update_force_keys, source=source))
+        notes.append(FORCE_KEYS % dict(say, keys=m.update_force_keys, source=source)
+                     + (' ' + FORCE_BOOT if m.update_force_boot else ''))
     notes.append(FILE_NAME % say)
     return notes
 
@@ -300,7 +303,7 @@ def identify(data):
 
 
 def find_stock(model, directory):
-    """Path of the official MAIN file of `model` (the one models/<id>.conf
+    """Path of the official MAIN file of `model` (the one players/<id>/model.conf
     pins by sha256) in the folder of the file under test, the checkout's fw/
     tree or the model's firmware folder; None when there is none."""
     from launcher import layout
@@ -399,7 +402,7 @@ def check_file(path, stock_path, model, key=None):
 
     sha = hashlib.sha256(data).hexdigest()
     if sha == digest:
-        rep.ok('%s is the official %s update: its sha256 is the one models/%s.conf pins' % (name, info.title, model))
+        rep.ok('%s is the official %s update: its sha256 is the one players/%s/model.conf pins' % (name, info.title, model))
         rep.not_checked.append(RESIDUAL[1])
         if fw.bare:
             check_update.check_other_files(here, model, rep)
@@ -457,6 +460,16 @@ def main():
             stock_data = f.read()
         with open(args[1], 'rb') as f:
             out = f.read()
+        if not explicit:
+            who = [identify(data) for data in (stock_data, out)]
+            for path, found in zip(args, who):
+                if found is None:
+                    raise SystemExit('%s: no section label of a known player (--model names one)' % path)
+            if who[0][0] != who[1][0]:
+                raise SystemExit('%s is an update of the %s and %s one of the %s'
+                                 % (args[0], modelfw.cdj_model.load(who[0][0]).title,
+                                    args[1], modelfw.cdj_model.load(who[1][0]).title))
+            model = who[1][0]
         rep = verify(stock_data, out, model, profiles=profiles_for(model), key=key)
         if modelfw.load(model).bare:
             check_update.check_other_files(os.path.dirname(os.path.abspath(args[1])), model, rep)

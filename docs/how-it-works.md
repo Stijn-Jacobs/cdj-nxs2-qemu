@@ -55,18 +55,18 @@ The code is shared; a player is the files that say how to build and run it.
 
 | file | what it holds |
 |---|---|
-| `models/<id>.conf` | the player's profile: its family, update file names and checksums, launch kind (`rig`, `deck` or `vm`), which features it supports, and for a Linux player its family folder, stand-in rows and sub-MCUs. The launcher and the firmware scripts read it, so they carry nothing specific to a player. Every variable is in `models/README.md`. |
+| `players/<id>/model.conf` | the player's profile: its family, update file names and checksums, launch kind (`rig`, `deck` or `vm`), which features it supports, and for a Linux player its family folder, stand-in rows and sub-MCUs. The launcher and the firmware scripts read it, so they carry nothing specific to a player. Every variable is in [models.md](models.md). |
 | `players/<id>/screen.json` | what the player's screen looks like to the checks: its size, where the waveform, the time readout and the title, key and BPM are, and the box that shows it is ready |
 | `players/<id>/media.json` | what the maker says the player reads: exFAT, which rekordbox library, and per audio format the highest sampling rate. `scripts/run/stick_check.py` names the sources |
 | `players/<id>/face.json` | the drawing of the player for the virtual deck app; the CDJ-2000NXS2's is its `layout.py` and `art.py` |
 | `players/<id>/effects.json` | the effects of a player with a mixer of its own, by the names on its panel, and the kind of each |
-| `players/<id>/actions.py` | for a player whose panel frame is not the CDJ report: its fields as the actions MIDI controllers and the app send (`ACTIONS`). For a CDJ that reports some keys elsewhere than the NXS2: those keys (`MOVED`) |
+| `players/<id>/actions.py` | for a player whose panel frame is not the CDJ report: its fields as the actions MIDI controllers and the app send (`ACTIONS`). An older CDJ or XDJ needs none: its keys are where its `face.json` has them |
 | `players/<id>/firmware.py` | the firmware addresses and image shapes that its mods and the launcher share |
 | `players/<id>/check.json` | what the [release check](#checking-every-player) does to this player |
-| `mixers/<id>/` | the same files for a DJ mixer (`MODEL_KIND=mixer` in its profile): `face.json`, `actions.py`, and `mixer_panel.json`, how its panel's frames carry the controls and lamps. An all-in-one is a player |
+| `mixers/<id>/` | the same files for a DJ mixer, which this folder makes one: `model.conf`, `face.json`, `actions.py`, and `mixer_panel.json`, how its panel's frames carry the controls and lamps. An all-in-one is a player |
 
 A new player on a family that already runs is a profile and these files; only
-a new board needs board code. `models/README.md` has the steps for both.
+a new board needs board code. [models.md](models.md) has the steps for both.
 
 ## Starting from a saved deck
 
@@ -274,16 +274,15 @@ start and says so. Run `./setup.sh --firmware <C2KNXS2.UPD>` again to rebuild it
 |---|---|
 | `setup.sh`, `start.sh` | the guided setup and the everyday start |
 | `launcher/` | what `setup.sh`, `start.sh` and the scripts in `scripts/run/` do (`python -m launcher`), and what the portable program runs: `rig.py`, `deck.py` and `vm.py` start the three launch kinds, `snapshot.py` and `vm_snapshot.py` keep the saved starts, `release_check.py` the check |
-| `packaging/` | the portable program: `package.py` builds it for this OS, `release.sh` builds everything and then packages; a GitHub release runs that for Windows, macOS and Linux |
 | `build.sh` | the build step underneath setup (`./build.sh main`, `display`, …) |
-| `models/` | one profile per player and mixer, read by the firmware and launch scripts (see `models/README.md`) |
-| `players/` | a folder per player with what is that player's own (see [A player is data](#a-player-is-data)) |
+| `players/` | a folder per player with what is that player's own, its profile `model.conf` first of all (see [A player is data](#a-player-is-data) and [model profiles](models.md)) |
 | `mixers/` | the same for the DJ mixers; `launcher/units.py` says which folder a unit's files are in |
 | `hw/dj/` | the boards and chips QEMU does not have itself ([folder by folder](../hw/dj/README.md)) |
 | `linux/` | the Linux players: the guest kernel build, the unpackers for the updates, the `LD_PRELOAD` stand-in and one folder per board family ([overview](../linux/README.md)) |
 | `mods/` | the [mods](mods.md), one folder each |
 | `modtools/` | the tools that patch them into the display, MAIN and DSP firmware ([which does what](mods.md#the-tools)) |
-| `patches/` | the changes to QEMU 11.1.2 itself |
+| `hw/patches/` | the changes to QEMU 11.1.2 itself |
+| `scripts/packaging/` | the portable program: `package.py` builds it for this OS, `release.sh` builds everything and then packages; a GitHub release runs that for Windows, macOS and Linux |
 | `scripts/build/` | the QEMU builds (Linux, macOS and MSYS2), the board installer and the DSP module build |
 | `scripts/firmware/` | unpacking and verifying the update file |
 | `scripts/media/` | the USB stick image builder; `collection_xml.py` and `bpm_estimate.py` turn a plain folder of music into the XML [baken](https://github.com/M-Igashi/baken) reads for the other USB step; `make_test_stick.py` builds a stick of synthetic test tracks whose grid, key and cues are known exactly |

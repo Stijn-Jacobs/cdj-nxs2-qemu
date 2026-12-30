@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """From a fresh clone to a running, customised player, in one command, for
-every player in models/: asked, or named with --model.
+every player with a profile: asked, or named with --model.
 
   ./setup.sh                 walk through everything, asking as it goes
   ./setup.sh --dry-run       show every step and command, change nothing
@@ -52,7 +52,7 @@ options:
   --skip-dsp             leave step 5 out (./start.sh says how to build the module later);
                          CDJ_BUILD_DSP=0 in the environment does the same
   --reconfigure          ask the step 6 and 7 questions again
-  --model <id>           the player, one of models/ (cdj2000nxs2 by default);
+  --model <id>           the player, one of players/ (cdj2000nxs2 by default);
                          asked when not given
   --firmware <file>      your update file for that player (re-installs the images);
                          C2KNXS2.UPD for the CDJ-2000NXS2
@@ -99,6 +99,7 @@ from . import baken, booth, chain, conf, deck, dsp_build, dsp_module, firmware, 
 from . import prerequisites, pythons, qemudata, vm, zig
 from .console import Console, dropped_path, shown_log, stdin_is_tty
 from .layout import Layout, commands, program_command, shown_path
+from midi import profiles
 
 USAGE = __doc__[__doc__.index("  ./setup.sh  "):__doc__.index("  -h, --help") + len("  -h, --help")] + "\n"
 
@@ -877,9 +878,10 @@ class Setup:
         if module and not outdated:
             con.good("DSP module: %s/%s/m.so (built from this code)" % (shown, folder))
             return
+        stands_in = mixer and not m.is_mixer    # an all-in-one player has a simple mix as well
         con.info("The %s's %sDSP program runs through a native module generated from your" % (m.title, "mixer's " if mixer else ""))
         con.info("own firmware and installed in %s/%s. Without it %s." % (
-            shown, folder, "the emulator mixes in its place" if mixer else "the sound gaps"))
+            shown, folder, "the emulator mixes in its place" if stands_in else "the sound gaps"))
         if outdated:
             con.warn("the installed module works, but was built with an older recipe; a new one runs faster")
         elif os.path.isfile(os.path.join(lay.jit_cache, folder, "m.so")):
@@ -900,7 +902,7 @@ class Setup:
             con.info("Building it takes about %d to %d minutes on this PC and ~2 GB of free disk. The %s"
                      % (minutes, minutes + 10, m.title))
             con.info("%s before it is built%s; Ctrl-C stops the build," % (
-                "plays" if mixer else "starts", ", with the simple mix" if mixer else ", but its sound gaps"))
+                "plays" if stands_in else "starts", ", with the simple mix" if stands_in else ", but its sound gaps"))
             con.info("and %s does it later or goes on with it." % build)
             if not con.ask_yn("build it now?", "y"):
                 con.dim("skipped; %s builds it later" % build)
@@ -911,7 +913,7 @@ class Setup:
         """Whether no player runs that would starve the build's own play; one
         that does is stopped here when the user agrees."""
         con = self.con
-        if not chain.pgrep_count("qemu-system"):
+        if not chain.running_qemus():
             return True
         con.warn("a player is still running, and the build needs the computer to itself.")
         if con.interactive and con.ask_yn("stop it now?", "y") and con.interactive:
@@ -919,13 +921,14 @@ class Setup:
             start.stop(self.lay)
             # A Linux player's launcher ends the programs of its chips after it.
             deadline = time.time() + STOP_WAIT_S
-            while chain.pgrep_count("qemu-system"):
+            while chain.running_qemus():
                 if time.time() > deadline:
                     break
                 time.sleep(0.5)
             else:
                 return True
-            con.warn("an emulator still runs that this did not start: end it with  pkill -f qemu-system")
+            con.warn("an emulator still runs that this did not start, end it first: "
+                     + ", ".join("%s (process %d)" % (name, pid) for pid, name in chain.running_qemus().items()))
         con.warn("no DSP module yet: close the player, then %s builds it" % build)
         return False
 
@@ -979,7 +982,7 @@ class Setup:
     def step_config(self):
         con, o, c, lay = self.con, self.o, self.c, self.lay
         con.step(6, "Your setup")
-        if not self.model.is_rig and not self.model.is_linux:
+        if not self.model.is_rig and not self.model.is_linux and not self.model.supports("midi"):
             con.dim("nothing to ask: the %s starts as one window with your stick" % self.model.title)
             self.ask5 = self._conf_differs()
             return
@@ -992,8 +995,10 @@ class Setup:
         if self.ask5:
             if self.model.is_rig:
                 self._questions()
-            else:
+            elif self.model.is_linux:
                 self._linux_questions()
+            else:
+                self._ask_controller([p for p in self._profiles() if profiles.booth_mapping(p)], learn=False)
             if not lay.packaged:
                 c["CDJ_MIDI_PYTHON"] = host.posix(self.py_midi or "")
                 c["CDJ_TOOLS_PYTHON"] = host.posix(self.py_tools or "")
@@ -1061,6 +1066,11 @@ class Setup:
                 if take_defaults:
                     c[confkey] = mods.default(mod_list, m.env)
                     continue
+                on = {n.key for n in mod_list if c.get(mods.conf_key(n.env), "") == n.on} | {m.key}
+                if mods.missing_need([m], on):
+                    con.dim("%s: only together with %s, so off" % (m.description, m.needs))
+                    c[confkey] = m.off
+                    continue
                 cur = c.get(confkey, "")
                 cur = "on" if cur == m.on else "off" if cur == m.off else m.default
                 ans = con.choose("%s?" % m.description, cur, "on", "off")
@@ -1084,7 +1094,7 @@ class Setup:
         # Windows reserves whole port ranges for Hyper-V and WSL, and a bind
         # inside one fails.
         want = int(o.relay or c["CDJ_RELAY_PORT"] or 7202)
-        port = host.pick_tcp_port(want)
+        port = host.pick_tcp_port(want, keep=False)     # a start picks it for itself
         c["CDJ_RELAY_PORT"] = str(port)
         if port != want:
             con.warn("TCP %d is reserved or in use here; the controller relay uses %d" % (want, port))
@@ -1382,10 +1392,11 @@ class Setup:
         return master, phones
 
     def _ask_booth_controller(self, mixer, kept):
-        """The controller that works the mixer. The question is a player's,
-        which leaves its answer in CDJ_CONTROLLER: that one is put back."""
+        """The controller that plays the booth: any with a mapping for one
+        (midi/booth.py). The question is a player's, which leaves its answer in
+        CDJ_CONTROLLER: that one is put back."""
         con, o, c = self.con, self.o, self.c
-        mapped = [p for p in self._profiles() if vm.mapping(self.lay, mixer, p)]
+        mapped = [p for p in self._profiles() if profiles.booth_mapping(p)]
         if not mapped:
             if o.controller not in ("", booth.NONE):
                 con.warn("no MIDI controller is mapped for the %s yet" % mixer.title)
@@ -1393,13 +1404,13 @@ class Setup:
                 con.dim("no MIDI controller is mapped for the %s yet" % mixer.title)
             return booth.NONE
         own, c["CDJ_CONTROLLER"] = c["CDJ_CONTROLLER"], kept.controller if kept else ""
-        self._ask_controller(mapped, learn=False)
+        self._ask_controller(mapped, learn=False, what="booth")
         answer, c["CDJ_CONTROLLER"] = c["CDJ_CONTROLLER"], own
         return answer
 
-    def _ask_controller(self, profiles, learn):
+    def _ask_controller(self, profiles, learn, what=""):
         """CDJ_CONTROLLER: none, one of `profiles` (midi/controllers/), or with
-        `learn` a new one taught now."""
+        `learn` a new one taught now. `what` it plays: the model, without."""
         con, o, c, lay = self.con, self.o, self.c, self.lay
         detected = ""
         if self.py_midi:
@@ -1443,7 +1454,7 @@ class Setup:
                 ctl = cname
         elif ctl != "none" and ctl not in profiles:
             con.warn("%s has no %s -- no controller for now"
-                     % (ctl, "profile in midi/controllers/" if learn else "mapping for the " + self.model.title))
+                     % (ctl, "profile in midi/controllers/" if learn else "mapping for the " + (what or self.model.title)))
             ctl = "none"
         c["CDJ_CONTROLLER"] = ctl
         if ctl != "none" and not self.py_midi:
@@ -1460,7 +1471,7 @@ class Setup:
         self._ask_sound()
         if self.model.supports("headphones"):
             self._ask_headphones()
-        mapped = [p for p in self._profiles() if vm.mapping(lay, self.model, p)]
+        mapped = [p for p in self._profiles() if vm.mapping(lay, self.model, p) or vm.plays_alone(self.model, p)]
         if mapped:
             self._ask_controller(mapped, learn=False)
         else:
@@ -1486,6 +1497,7 @@ class Setup:
                 if self.model.supports("headphones"):
                     con.info("headphones   %s%s" % (c["CDJ_HEADPHONES"] or headphones.OFF,
                                                     ", master %s" % c["CDJ_MASTER"] if c["CDJ_MASTER"] else ""))
+            if self.model.supports("midi"):
                 ctl = c["CDJ_CONTROLLER"] or "none"
                 con.info("controller   %s%s" % (ctl, " (on the player's panel port)" if ctl != "none" else ""))
             if self.model.has_dsp_module or self.builds_mixer_module():
@@ -1512,7 +1524,7 @@ class Setup:
         if dsp_module.mixer_module(self.lay, self.model) if mixer else dsp_module.check(self.lay, self.model).path:
             return "built (%s)" % self._module_folder()
         return "none usable yet: %s (%s builds it)" % (
-            "the emulator's simple mix plays" if mixer else "the sound will gap", dsp_module.build_command(self.lay, self.model))
+            "the emulator's simple mix plays" if mixer and not self.model.is_mixer else "the sound will gap", dsp_module.build_command(self.lay, self.model))
 
     def _djlink_summary(self):
         djl = self.c["CDJ_DJLINK"] or "0"

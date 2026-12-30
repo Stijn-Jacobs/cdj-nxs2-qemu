@@ -31,17 +31,19 @@ The NXS2's own lamps:
                      playing, blinking at twice PLAY's rate once paused -- the
                      NXS2's "paused off the cue point". Named by behaviour: it
                      has not yet been seen go steady on the cue point.
-  pnl byte 3 bit 0x02, byte 3 bit 0x20, byte 3 bit 0x80, byte 4 bit 0x80
-                     SD, LINK, rekordbox (PC) and DISC source lamps. Each is
-                     steady on while its source is selected and clears when
-                     another source key is pressed. USB's own signal is not
-                     yet measured -- it is not simply "none of the other
-                     four" (that was tried and retracted; see the audit doc).
+  pnl byte 3 bits 0x02, 0x08, 0x20 and 0x80, byte 4 bit 0x80
+                     SD, USB, LINK, rekordbox (PC) and DISC source lamps. Each
+                     is steady on while its source is selected and clears when
+                     another source key is pressed; USB's blinks once a track
+                     from the stick is loaded.
   pnl byte 2 bit 0x10
                      TEMPO RESET indicator, slot/setter not yet traced.
                      Toggles on press.
-  pnl byte 5 bit 0x80, byte 5 bit 0x20
-                     BROWSE and TAG LIST lamps, lit while their screen is up.
+  pnl byte 5 bits 0x80, 0x20, 0x08 and 0x02
+                     BROWSE, TAG LIST, INFO and MENU lamps, lit while their
+                     screen is up.
+  pnl byte 4 bits 0x08 and 0x02
+                     SYNC and MASTER.
   pnl bytes 0x16-0x18
                      USB port indicator (separate from the USB source-select
                      key), as a colour: a dim grey (2, 2, 2) while nothing is
@@ -62,13 +64,12 @@ The scheme, per deck (roles bound to controls in the mapping's "leds"):
          mirrors the NXS2's MASTER TEMPO lamp (pnl byte 1 bit 2), on KEY LOCK.
   ring   mirrors the NXS2's jog ring light (pnl byte 2, two 2-bit levels), on
          the headphone CUE buttons: lit at any level, so SLIP's flash shows.
-  source_sd, source_disc, source_link, source_pc
-         mirror the NXS2's SD/DISC/LINK/rekordbox source-select lamps. USB's
-         is not wired here yet -- its signal has not been measured.
+  source_sd, source_usb, source_disc, source_link, source_pc
+         mirror the NXS2's SD/USB/DISC/LINK/rekordbox source-select lamps.
   tempo_reset
          mirrors the NXS2's TEMPO RESET indicator, on TEMPO RESET.
-  browse, tag_list
-         mirror the NXS2's BROWSE and TAG LIST lamps. Not on the DJ-202.
+  browse, tag_list, info, menu
+         mirror the NXS2's lamps of those keys. Not on the DJ-202.
   usb_indicator
          mirrors the NXS2's USB port indicator (lit while a medium is
          mounted). Not on the DJ-202.
@@ -102,6 +103,7 @@ FACE_KEYS = {
     "play": "PLAY/PAUSE",
     "cue": "CUE",
     "slip": "SLIP",
+    "sync": "SYNC",
     "master_tempo": "MASTER TEMPO",
     "tempo_reset": "TEMPO RESET",
     "vinyl": "VINYL",

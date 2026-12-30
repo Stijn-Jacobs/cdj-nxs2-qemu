@@ -5,7 +5,7 @@
 Pioneer built its players in families: one main board, reused across several
 players with a different panel, screen or DSP around it. The emulator follows
 the same lines. A family shares a board model under `hw/dj/boards/`, and a
-player inside it is mostly a [model profile](../models/README.md) with its own
+player inside it is mostly a [model profile](models.md) with its own
 firmware numbers.
 
 | family | main CPU | players | launch |
@@ -76,7 +76,7 @@ the XDJ board, where MAIN draws the screen itself.
 The update is one file of S-record sections. MAIN runs in place from flash at
 0x08000000; on the NXS2 the update also carries the display processor's image
 and its resource and artwork archives. The NXS2 is the one `rig` player and the
-only SH player with MIDI controllers, [HID mode](hid-mode.md) and most of the
+only SH player with [HID mode](hid-mode.md) and most of the
 [mods](mods.md); the four XDJ-board players run as `deck` with a
 [DSP module](dsp-module.md) generated for their own DSP program.
 
@@ -139,7 +139,7 @@ fluorescent display from the 114-byte frame MAIN sends it.
 
 | part | job | here |
 |---|---|---|
-| Freescale MCF5249 (ColdFire V2) | MAIN, booting from its 2 MB NOR flash | machine `cdj400` on `qemu-system-m68k` (`./build.sh m68k`), the `m5249` CPU in `patches/`; `hw/dj/boards/cdj400/mcf5249.c` |
+| Freescale MCF5249 (ColdFire V2) | MAIN, booting from its 2 MB NOR flash | machine `cdj400` on `qemu-system-m68k` (`./build.sh m68k`), the `m5249` CPU in `hw/patches/`; `hw/dj/boards/cdj400/mcf5249.c` |
 | Freescale DSP56371 | audio DSP, booted and commanded over SHI from MAIN's QSPI | the shared core in `hw/dj/dsp56300/dsp56300*.c`, with an x86_64 JIT (`dsp56300_jit_x64.h`); the CDJ-400's wiring in `boards/cdj400/dsp_shi.c` |
 | Xilinx XC3S50 FPGA | the panel link and the 44.1 kHz audio FIFO into the DSP | `boards/cdj400/fpga.c` |
 | TransDimension TD242LP | USB OTG: the USB-A stick (host) and the rear USB-B port (device) | `boards/cdj400/td242lp.c`, the device side through `hw/dj/common/usbf_host.c` |
@@ -172,9 +172,12 @@ levels the other.
 
 It is experimental. `./start.sh --model djm900nxs2` opens the drawn mixer: its
 controls go to the firmware, and its lamps, level meters and BEAT FX display
-show what the firmware sends. It makes no sound: no music can go in and none comes
-out. On [Pro DJ Link](pro-dj-link.md) it tells the players which channels are
-on air.
+show what the firmware sends. It has no music of its own to play: its sound is that
+of [a booth](using-the-deck.md#a-booth-in-one-window), where the players go in at LINE
+and MASTER plays on the PC. LINE and the faders are checked against the sound that
+went in; TRIM does nothing past the first part of its turn. How fast a computer it
+takes is under [a booth](using-the-deck.md#a-booth-in-one-window). On
+[Pro DJ Link](pro-dj-link.md) it tells the players which channels are on air.
 
 <a id="sh7269-family"></a>
 
@@ -189,12 +192,16 @@ are the XDJ-XZ mixer's.
 | SH7269 "SH0" | panel, screen, effects; boots the DSP | machine `sh7269mixer` on `qemu-system-sh4eb` (`./build.sh display`), `hw/dj/boards/xdjxz/mixer.c` |
 | SH7269 "SH1" | the USB sound device | the same machine in a second QEMU, a row of `MODEL_MCU` |
 | TI C6747 type | the mix | `c6747run`, loaded by SH0 over its host port |
-| M16C | the panel | `launcher/mixer_panel.py`, from `mixers/<id>/mixer_panel.json`: its frames, the controls not mapped yet |
+| M16C | the panel | `launcher/mixer_panel.py`, from `mixers/<id>/mixer_panel.json`: the controls and lamps in its frames |
 
 Both chips run the flash's loader; pin PG0 tells it which program to take. The
 wires between the two QEMUs are sockets: SCIF7 to SCIF7, and PJ27 of each to
 PC5 (IRQ0) of the other. SH0 finishes its start only with all three others
-running: the DSP's word, a panel frame and SH1's answer. `models/djm750mk2.conf` lays out the flash.
+running: the DSP's word, a panel frame and SH1's answer. `mixers/djm750mk2/model.conf` lays out the flash.
+
+Both have sound at MASTER from their LINE inputs. On the DJM-450, MIC and RETURN
+are still silent. Setup does not list them yet, so a
+[booth](using-the-deck.md#a-booth-in-one-window) cannot take them.
 
 <a id="66ak2g-family"></a>
 
@@ -247,9 +254,9 @@ virtual hardware:
 - **Virtual hardware** for the rest: virtio for the screen, sound and the USB
   stick image. With `--net` the player also gets virtio-net behind QEMU's NAT, for its online features;
   with Pro DJ Link (`CDJ_DJLINK=1`), virtio-net on the [link's segment](pro-dj-link.md) instead.
-- **Bring your own key.** These updates are encrypted. `--key` takes your own
-  key file; setup uses it only while unpacking, and never stores or copies it.
-  As with the SH players, nothing from Pioneer is in this repository.
+- **Bring your own key.** These updates are encrypted: you give setup the key
+  file from your own unit ([Bringing your player's key](firmware-keys.md)). As
+  with the SH players, nothing from Pioneer is in this repository.
 
 A Linux profile sets `MODEL_LAUNCH=vm`, and `start.sh`, `setup.sh` and the
 USB stick builder stay the same.

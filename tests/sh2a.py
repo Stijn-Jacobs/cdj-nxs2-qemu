@@ -87,10 +87,14 @@ class Sh2a:
         if op & 0xF00F == 0x0000:                               # movi20 #imm20,Rn
             r[n] = signed((op >> 4 & 15) << 16 | self.word(pc + 2), 20) & MASK
             return pc + 4
-        if op & 0xF00F == 0x3001:                               # movu.b/w @(disp12,Rm),Rn
+        if op & 0xF00F == 0x3001:                               # mov.l and movu.b/w with a disp12
             ext = self.word(pc + 2)
             kind, disp = ext >> 12, ext & 0xFFF
-            if kind == 0x8:
+            if kind == 0x2:
+                self.store(r[n] + disp * 4, r[m], 4)
+            elif kind == 0x6:
+                r[n] = self.load(r[m] + disp * 4, 4)
+            elif kind == 0x8:
                 r[n] = self.load(r[m] + disp, 1) & 0xFF
             elif kind == 0x9:
                 r[n] = self.load(r[m] + disp * 2, 2) & 0xFFFF
@@ -180,6 +184,8 @@ class Sh2a:
                 self.t = int(r[n] & r[m] == 0)                  # tst
             elif lo == 9:
                 r[n] &= r[m]
+            elif lo == 0xA:
+                r[n] ^= r[m]
             elif lo == 0xB:
                 r[n] |= r[m]
             else:
@@ -189,7 +195,7 @@ class Sh2a:
                 r[n] = self.load(r[m], 1 << lo)
             elif lo == 3:
                 r[n] = r[m]
-            elif lo in (5, 6):                                  # mov.w/l @Rm+,Rn
+            elif lo in (4, 5, 6):                               # mov.b/w/l @Rm+,Rn
                 size = 1 << (lo - 4)
                 r[n] = self.load(r[m], size)
                 r[m] = (r[m] + size) & MASK
@@ -251,6 +257,10 @@ class Sh2a:
             r[n] = v << 8 & MASK
         elif low == 0x19:
             r[n] = v >> 8
+        elif low == 0x29:
+            r[n] = v >> 16                                      # shlr16
+        elif low == 0x28:
+            r[n] = v << 16 & MASK
         elif low == 0x21:
             r[n] = signed(v) >> 1 & MASK                        # shar
         elif low == 0x24:                                       # rotcl

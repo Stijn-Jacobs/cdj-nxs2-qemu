@@ -52,7 +52,11 @@ class Cpu(Sh4):
 
     def step_op(self, op, pc):
         r, n, m = self.r, op >> 8 & 15, op >> 4 & 15
-        if op & 0xF00F == 0x600D:                               # extu.w
+        if op & 0xF000 == 0x9000:                               # mov.w @(disp,pc),Rn
+            r[n] = self.s16(pc + 4 + (op & 0xFF) * 2)
+        elif op & 0xF0FF == 0x4011:                             # cmp/pz
+            self.t = int(not r[n] >> 31)
+        elif op & 0xF00F == 0x600D:                             # extu.w
             r[n] = r[m] & 0xFFFF
         elif op & 0xF00F == 0x400D:                             # shld
             shift = r[m] - (1 << 32) if r[m] >> 31 else r[m]
@@ -312,8 +316,14 @@ def test_a_brightness_set_during_the_pass_stays():
 
 
 def test_a_bpm_past_the_half_word_is_not_sent():
-    assert light(655350000) == 65535 << 16 | 80
+    assert light(327670000) == 32767 << 16 | 80
+    assert light(327680000) == 80
     assert light(655360000) == 80
+
+
+def test_a_half_that_is_marked_as_no_bpm_is_left_alone():
+    assert light(126050000, 0x8123 << 16 | 80) == 0x8123 << 16 | 80
+    assert light(126050000, 80, meanwhile=0x8123 << 16 | 80) == 0x8123 << 16 | 80
 
 
 def test_every_other_widget_is_passed_on_as_it_came():

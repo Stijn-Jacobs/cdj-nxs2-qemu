@@ -41,6 +41,7 @@ class Key:
     top: tuple = ()                     # a flush key's own colour, where it is not the panel's
     arch: tuple = ()                    # an arched key's circles: (cx, cy, inner r, outer r)
     clear: bool = False                 # its light's colour shows only while the lamp is on
+    rgb: tuple = ()                     # a lamp per colour: (byte, mask, colour)
 
     def bounds(self):
         if self.box:

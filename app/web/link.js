@@ -6,11 +6,13 @@
 //   link.onframe(rgb565, width, height)  a whole LCD frame, big-endian RGB565
 //                                        bytes as the display board scans out
 //   link.onstatus(text)                  the line's state, in a few words
-//   link.onlamps(panel)                  MAIN's 40-byte frame to the panel MCU
+//   link.onlamps(panel)                  MAIN's 40-byte frame to the panel MCU,
+//                                        empty when the deck stops sending it
 //   link.send(event)                     a JSON event from the face (deck.js)
 //
 // Over the WebSocket a frame is "F", u32 seq, u8 kind (little-endian), then
 // zlib: kind 0 the whole frame, kind 1 its XOR with the last one sent here.
+// Text is {panel: hex}, a new lamp frame.
 
 "use strict";
 
@@ -66,6 +68,7 @@ function serverLink(deck, face) {
     };
     ws.onmessage = (e) => {
       if (typeof e.data !== "string") queue = queue.then(() => onFrame(e.data)).catch(() => {});
+      else if (link.onlamps) link.onlamps(Uint8Array.from(JSON.parse(e.data).panel.match(/../g) ?? [], (h) => parseInt(h, 16)));
     };
   }
 

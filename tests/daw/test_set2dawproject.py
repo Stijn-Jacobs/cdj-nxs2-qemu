@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The DAWproject of a set log, read back: where each clip plays, routing, lanes, files.
 Each one is also checked against the published schemas (dawproject/)."""
+import json
 import os
 import xml.etree.ElementTree as ET
 import zipfile
@@ -9,8 +10,9 @@ import pytest
 from lxml import etree
 
 import set2dawproject
+import set2flp
 import setlog
-from test_set2flp import MIXER, Log, wav, with_effects
+from test_set2flp import MIXER, Log, two_decks, wav, with_effects
 
 RECORDING = setlog.RECORDING % ""
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -236,3 +238,16 @@ def test_a_recorded_piece_begins_inside_a_frame_where_the_track_ends(tmp_path):
     track = project.clips("Deck 1")[0]
     assert first == pytest.approx(track[1], abs=1e-6)
     assert at(first) * 44100 % 1 == pytest.approx(0.5, abs=0.05)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows has drives")
+@pytest.mark.parametrize("writer", [set2dawproject, set2flp])
+def test_a_track_that_is_on_no_stick_does_not_cost_the_project(tmp_path, writer):
+    """The log then has the player's own path of it, with a drive letter that is another here."""
+    log = two_decks(tmp_path)
+    gone = ("B:" if log.folder[:2].upper() != "B:" else "C:") + "/Contents/gone.mp3"
+    next(row for row in log.rows if row["event"] == "load")["value"]["file"] = gone
+    with open(os.path.join(log.folder, "set.jsonl"), "w", encoding="utf-8") as f:
+        f.writelines(json.dumps(row) + "\n" for row in log.rows)
+    out = os.path.join(log.folder, "out")
+    assert "missing: " + gone in writer.Export(log.folder, out).run() and os.path.getsize(out)

@@ -47,6 +47,45 @@ def describe(key):
     return "  ·  ".join(parts)
 
 
+def key_place(datagram):
+    """(field, bit mask) of a key's datagram, however it writes the numbers."""
+    field, value = datagram.split(":")[:2]
+    return field.lower(), int(value, 0)
+
+
+class FarKeys:
+    """The keys a controller, another client of the relay, holds down: drawn
+    down here, but never sent. `places` maps a key's place to its name."""
+
+    def __init__(self, places):
+        self.places = places
+        self.until = {}                 # name -> when it is up again by itself
+
+    def take(self, datagram, now):
+        """The name of the key this is a press or a release of, or None."""
+        op = datagram.rpartition(":")[2]
+        if op not in ("hold", "rel", "or"):
+            return None
+        name = self.places.get(key_place(datagram))
+        if name is None:
+            return None
+        if op == "rel":
+            self.until.pop(name, None)
+        else:
+            self.until[name] = float("inf") if op == "hold" else now + int(datagram.split(":")[2]) / 1000
+        return name
+
+    def lapsed(self, now):
+        """The keys whose timed press has run out."""
+        out = [name for name, until in self.until.items() if until <= now]
+        for name in out:
+            del self.until[name]
+        return out
+
+    def __contains__(self, name):
+        return name in self.until
+
+
 class KeyControl:
     """A panel key, down as long as the mouse button is. A key with `tap_s`
     is down at least that long: a click quicker than that is held until then,
@@ -102,27 +141,29 @@ class Jog:
     period (cdj_actions.Platter), so the drag becomes ticks at the platter's
     own scale: a turn at 33 1/3 rpm (200 degrees a second) is nominal speed.
 
-    Mouse events come unevenly, and more so on a busy host; fed straight to
-    the Platter, a gap between two of them reads as the platter stopping. So
-    the drag sets a velocity and ticks go out at a steady PUMP_S from it, until
-    the hand has been still for HOLD_S. The ticks go out from a thread of
-    their own (start()), so a busy UI thread cannot stall the platter either.
+    The platter moves as the hand does, whatever the mouse reports: 60 to 1000
+    moves a second, several in one pass of a busy app, or a gap between two.
+    So a move is not turned into a speed. It is laid out evenly over the
+    SPREAD_S after it came and the platter turns by what is due of all of
+    them, every PUMP_S: it goes exactly as far as the hand, at its speed, and
+    stands SPREAD_S after the hand does. That is from a thread of its own
+    (start()), so a busy UI thread cannot stall the platter either.
     """
 
     NOMINAL_DEG_S = 200.0
     PUMP_S = 0.01
-    HOLD_S = 0.25
-    FIRST_EVENT_S = 0.03            # the gap assumed before a drag's first move
+    SPREAD_S = 0.08
+    NUDGE_S = 0.25                  # a wheel notch is spread over this
 
     def __init__(self, send, platter=None, **counter):
         self.send = send
         self.platter = platter or A.Platter(**counter)
         self.ticks_per_degree = self.platter.nominal_tps / self.NOMINAL_DEG_S
-        self.carry = 0.0
+        self.carry = 0.0                # what is due and not a whole tick yet
         self.angle = 0.0                # degrees turned, for the drawing
-        self.velocity = 0.0             # degrees a second
+        self.moves = []                 # [ticks still due, when they were last taken from, when the last is due]
         self.touched = False
-        self.last_move = float("-inf")
+        self.lift_at = None             # the hand left the top plate, and when its last move is done
         self.last_pump = 0.0
         self.lock = threading.Lock()
         self.running = False
@@ -141,57 +182,98 @@ class Jog:
             time.sleep(self.PUMP_S)
 
     def touch(self, on):
-        if on == self.touched:
-            return
-        self.touched = on
+        """The hand on the top plate, or off it once its moves are done."""
+        with self.lock:
+            if on:
+                self.lift_at = None
+            elif self.touched and self.moves:
+                self.lift_at = self.lift_at or max(m[2] for m in self.moves)
+                return
+            if on == self.touched:
+                return
+            self.touched = on
+        self._send_touch(on)
+
+    def _send_touch(self, on):
         key = self.platter.touch_key
         if key:
             self.send(key.hold_datagram() if on else key.release_datagram())
 
     def turn(self, degrees, now):
         """The hand moved the platter by `degrees` since its last move."""
-        with self.lock:
-            self._turn(degrees, now)
-        self.pump(now, force=True)
-
-    def _turn(self, degrees, now):
-        self.angle += degrees
-        gap = now - self.last_move
-        inst = degrees / max(gap if gap < self.HOLD_S else self.FIRST_EVENT_S, 0.004)
-        self.velocity = inst if gap >= self.HOLD_S else 0.6 * self.velocity + 0.4 * inst
-        self.last_move = now
+        self._move(degrees, now, self.SPREAD_S)
+        self.pump(now)
 
     def nudge(self, degrees, now):
-        """A short push, as from a wheel notch: `degrees` over HOLD_S."""
-        with self.lock:
-            self.angle += degrees
-            self.velocity = degrees / self.HOLD_S
-            self.last_move = now
+        """A short push, as from a wheel notch."""
+        self._move(degrees, now, self.NUDGE_S)
 
     def release(self, now):
-        """The hand let go: a CDJ platter stops with it."""
-        with self.lock:
-            self.last_move = float("-inf")
-        self.pump(now, force=True)
+        """The hand let go: what is due of its last moves still comes."""
+        self.pump(now)
 
-    def pump(self, now, force=False):
-        """Send the platter's state; call this often (every UI tick)."""
+    def _move(self, degrees, now, spread):
         with self.lock:
-            dt = now - self.last_pump
-            if not force and dt < self.PUMP_S * 0.8:
+            self.angle += degrees
+            self.moves.append([degrees * self.ticks_per_degree, now, now + spread])
+
+    def pump(self, now):
+        """Turn the platter by what is due and send its state; call this often
+        (every UI tick)."""
+        with self.lock:
+            if now - self.last_pump < self.PUMP_S * 0.8:
                 return
             self.last_pump = now
-            if now - self.last_move > self.HOLD_S:
-                self.velocity = 0.0
-            if self.velocity:
-                self.carry += self.velocity * min(dt, 0.05) * self.ticks_per_degree
-                whole = int(self.carry)
-                if whole:
-                    self.carry -= whole
-                    self.platter.tick(whole, now)
+            for m in self.moves:
+                left, since, end = m
+                part = left if now >= end else left * max(0.0, now - since) / (end - since)
+                self.carry += part
+                m[0], m[1] = left - part, max(since, now)
+            self.moves = [m for m in self.moves if now < m[2]]
+            whole = round(self.carry) if not self.moves else int(self.carry)
+            if whole:
+                self.carry -= whole
+                self.platter.tick(whole, now)
             out = self.platter.datagrams(now)
+            lift = self.lift_at is not None and now >= self.lift_at
+            if lift:
+                self.lift_at, self.touched = None, False
         for g in out:
             self.send(g)
+        if lift:
+            self._send_touch(False)
+
+
+class FarJog:
+    """How a controller, another client of the relay, turns a deck's platter:
+    by the position counter it reports for it, whose lines come a few hundred a
+    second while it turns and not at all while it stands."""
+
+    def __init__(self, platter):
+        turns_s = platter.NOMINAL_TURNS_S
+        if isinstance(platter, A.FramePlatter):
+            self.fields = (platter.position_field,)
+            counts = platter.counts_per_tick * platter.nominal_tps / turns_s
+        else:                           # high byte, low byte
+            self.fields = tuple(f"0x{off:02x}" for off in (platter.pos_off, platter.pos_off + 1))
+            counts = platter.pulses_per_tick * platter.nominal_tps / turns_s
+        self.degrees = 360 / counts     # a count
+        self.words = [None] * len(self.fields)
+        self.at = None
+
+    def take(self, datagram):
+        """The degrees the platter has turned by this line, or None when it is
+        about something else. The first only says where the counter is. A picture
+        may fall between the two bytes, so either may come last."""
+        field, value, *_ = datagram.split(":")
+        if field not in self.fields:
+            return None
+        self.words[self.fields.index(field)] = int(value, 0)
+        if None in self.words:
+            return 0.0
+        count = self.words[0] if len(self.words) == 1 else self.words[0] << 8 | self.words[1]
+        since, self.at = self.at, count
+        return 0.0 if since is None else ((count - since + 0x8000) % 0x10000 - 0x8000) * self.degrees
 
 
 class Level:
@@ -317,6 +399,13 @@ class TempoSlider:
         self.pos = 0.5
         self.sent = None
 
+    def follow(self, field, value):
+        """Stand where a controller has put it; whether that was this field."""
+        if field != self.action.off:
+            return False
+        self.pos, self.sent = min(1.0, value / self.action.full_scale), None
+        return True
+
     def set(self, pos):
         pos = max(0.0, min(1.0, pos))
         if abs(pos - 0.5) < self.DETENT:
@@ -346,6 +435,14 @@ class WordSlider:
         self.invert = invert
         self.pos = 0.5
         self.sent = None
+
+    def follow(self, field, value):
+        """Stand where a controller has put it, by the word's high byte."""
+        if field != self.off:
+            return False
+        pos = value / 0xFF
+        self.pos, self.sent = 1.0 - pos if self.invert else pos, None
+        return True
 
     def set(self, pos):
         pos = max(0.0, min(1.0, pos))

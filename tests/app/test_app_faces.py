@@ -22,6 +22,7 @@ if APP not in sys.path:
     sys.path.insert(0, APP)
 
 import face as FACE  # noqa: E402
+import gfx  # noqa: E402
 import virtual_deck as V  # noqa: E402
 from face_art import make_face_art  # noqa: E402
 from PIL import Image  # noqa: E402
@@ -238,6 +239,9 @@ def drag_jog(deck, radius_share):
     deck.down(((cx + r * radius_share) * deck.scale, cy * deck.scale))
     deck.drag(((cx + r * radius_share * 0.9) * deck.scale, (cy + r * radius_share * 0.43) * deck.scale))
     deck.up((0, 0))
+    until = time.monotonic() + 5        # the platter follows the hand a moment later
+    while (deck.jog.moves or deck.jog.touched) and time.monotonic() < until:
+        time.sleep(0.01)
 
 
 def test_dragging_the_platter_sends_the_counter_with_a_touch(app):
@@ -461,7 +465,7 @@ def test_the_vinyl_and_cdj_badges_beside_jog_mode_are_its_lamps(model, at):
     try:
         deck = app.decks[0]
         deck.screen.take_frame = lambda: None
-        lamps = {text: lamp for _, _, text, _, lamp in deck.face.badges if text and lamp}
+        lamps = {text: lamp for _, _, text, _, lamp in deck.face.badges if text in ("VINYL", "CDJ")}
         assert set(lamps) == {"VINYL", "CDJ"} and {off for off, _ in lamps.values()} == {at}
         assert not deck.face.key_named("JOG MODE").lamp
         frame = bytearray(40)
@@ -827,12 +831,13 @@ def test_the_xdj_select_knob_counts_in_the_byte_the_browse_list_follows(model):
 
 
 @pytest.mark.parametrize("model", ["xdj1000", "xdj700"])
-def test_the_xdj1000_and_xdj700_lamps_are_the_bits_measured_on_their_panel_frame(model):
+def test_the_xdj1000_and_xdj700_lamps_are_the_bits_of_their_panel_frame(model):
+    """Measured, but for DIRECTION REV: MAIN's code that builds the frame has that."""
     lamps = {k.name: k.lamp for k in FACE.load(model).keys if k.lamp}
     vinyl = {"xdj1000": "VINYL", "xdj700": "VINYL MODE"}[model]
     assert lamps == {"PLAY/PAUSE": (0x02, 0x40), "CUE": (0x02, 0x20), "LOOP IN": (0x01, 0x02),
                      "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x02, 0x80), "MASTER TEMPO": (0x02, 0x08),
-                     vinyl: (0x03, 0x04)}
+                     vinyl: (0x03, 0x04), **({"DIRECTION REV": (0x01, 0x40)} if model == "xdj1000" else {})}
 
 
 def test_the_cdj900nxs_lamps_are_the_bits_of_its_own_panel_layout():
@@ -874,19 +879,37 @@ def test_the_two_vinyl_knobs_of_the_cdj2000_turn_on_their_own(monkeypatch):
         a.close()
 
 
-def test_the_cdj2000nxs_lamps_are_the_bits_measured_on_its_panel_frame():
+def test_the_cdj2000nxs_lamps_are_the_bits_of_its_panel_frame():
+    """Measured, but for the second half: MAIN's code that builds the frame has those."""
     lamps = {k.name: k.lamp for k in FACE.load("cdj2000nxs").keys if k.lamp}
     assert lamps == {"PLAY/PAUSE": (0x02, 0x40), "CUE": (0x02, 0x20), "LOOP IN": (0x01, 0x02),
                      "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x02, 0x80), "MASTER TEMPO": (0x02, 0x08),
                      "QUANTIZE": (0x01, 0x10), "SYNC": (0x0D, 0x02), "TEMPO RESET": (0x03, 0x01),
-                     "LINK": (0x04, 0x80), "SD": (0x04, 0x08), "DISC": (0x04, 0x02), "PC": (0x03, 0x80)}
+                     "LINK": (0x04, 0x80), "SD": (0x04, 0x08), "DISC": (0x04, 0x02), "PC": (0x03, 0x80),
+                     "SLIP": (0x01, 0x08), "MASTER": (0x0D, 0x08), "USB": (0x04, 0x20), "BROWSE": (0x05, 0x02),
+                     "TAG LIST": (0x05, 0x20), "INFO": (0x05, 0x08), "MENU": (0x05, 0x80),
+                     "DISC EJECT": (0x02, 0x02)}
 
 
-def test_the_cdj2000_lamps_are_the_bits_measured_on_its_panel_frame():
+def test_the_cdj2000_lamps_are_the_bits_of_its_panel_frame():
+    """Measured, but for the last six: MAIN's code that builds the frame has those."""
     lamps = {k.name: k.lamp for k in FACE.load("cdj2000").keys if k.lamp}
     assert lamps == {"PLAY/PAUSE": (0x01, 0x20), "CUE": (0x01, 0x10), "LOOP IN": (0x01, 0x02),
                      "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x01, 0x40), "MASTER TEMPO": (0x02, 0x20),
-                     "TEMPO RESET": (0x01, 0x80), "LINK": (0x03, 0x80), "SD": (0x03, 0x08), "DISC": (0x03, 0x02)}
+                     "TEMPO RESET": (0x01, 0x80), "LINK": (0x03, 0x80), "SD": (0x03, 0x08), "DISC": (0x03, 0x02),
+                     "USB": (0x03, 0x20), "BROWSE": (0x04, 0x02), "TAG LIST": (0x04, 0x20), "INFO": (0x04, 0x08),
+                     "MENU": (0x04, 0x80), "DISC EJECT": (0x02, 0x10)}
+
+
+def test_the_cdj900_lamps_are_the_bits_of_its_panel_frame():
+    """SLIP and VINYL measured, the rest from MAIN's code that builds the frame."""
+    lamps = {k.name: k.lamp for k in FACE.load("cdj900").keys if k.lamp}
+    assert lamps == {"PLAY/PAUSE": (0x01, 0x20), "CUE": (0x01, 0x10), "LOOP IN": (0x01, 0x02),
+                     "LOOP OUT": (0x01, 0x04), "RELOOP/EXIT": (0x01, 0x40), "DIRECTION REV": (0x01, 0x08),
+                     "MASTER TEMPO": (0x02, 0x20), "SLIP": (0x02, 0x01), "VINYL": (0x02, 0x02),
+                     "DISC EJECT": (0x02, 0x10),
+                     "AUTO BEAT LOOP 1": (0x00, 0x01), "AUTO BEAT LOOP 2": (0x00, 0x02),
+                     "AUTO BEAT LOOP 4": (0x00, 0x04), "AUTO BEAT LOOP 8": (0x00, 0x08)}
 
 
 # -- console faces: a player with its decks and mixer in one unit ----------------
@@ -2186,3 +2209,262 @@ def test_a_lamp_in_a_ports_cover_is_drawn_over_it():
     x0, y0, x1, y1 = next(led.at for led in face.leds if len(led.at) == 4 and not led.text)
     r, g, b = body.getpixel((int((x0 + x1) / 2), int((y0 + y1) / 2)))
     assert g > r + 10 and g > b + 30    # unlit green, not the cover's grey
+
+
+def hand(degrees_at, moves_s, clock, secs, model="opusquad"):
+    """A hand at degrees_at(t) on the drawn jog of `model`, its mouse reporting `moves_s`
+    times a second to an app that looks every 17 ms, by a clock that steps by `clock`.
+    The jog's pump runs every 10 ms. Yields (t, degrees of the hand, of the platter)."""
+    import cdj_actions
+    import controls
+    platter = cdj_actions.resolve("jog", model=model).platter()
+    jog = controls.Jog(lambda datagram: None, platter)
+
+    def seen(t):
+        return 1 + (t // clock * clock if clock else t)
+    moves, was, look = 0, 0.0, 0.0
+    for i in range(1, int(secs / 0.01)):
+        t = i * 0.01
+        if t >= look:
+            look += 0.017
+            while (moves + 1) / moves_s <= t:
+                moves += 1
+                at = degrees_at(moves / moves_s)
+                if at != was:
+                    jog.turn(at - was, seen(t))
+                was = at
+        jog.pump(seen(t))
+        yield t, degrees_at(t), platter.position / 3240 * 360, platter
+
+
+RATES = pytest.mark.parametrize("moves_s", (60, 125, 500, 1000))
+CLOCKS = pytest.mark.parametrize("clock", (0, 0.0156))
+
+
+@RATES
+@CLOCKS
+@pytest.mark.parametrize("speed", (0.25, 1, 2, 5))
+def test_the_drawn_platter_turns_with_the_hand(moves_s, clock, speed):
+    for t, asked, turned, platter in hand(lambda t: 200 * speed * t, moves_s, clock, 2):
+        if t > 0.3:                     # never further behind than the time a move is spread over, and a look
+            assert -2 < asked - turned < 200 * speed * 0.12 + 2
+
+
+@RATES
+@CLOCKS
+def test_the_drawn_platter_stands_when_the_hand_does(moves_s, clock):
+    """Two turns a second for half a second, then a hand held still on it."""
+    for t, asked, turned, platter in hand(lambda t: 720 * min(t, 0.5), moves_s, clock, 1):
+        assert turned < 361
+        if t > 0.65:
+            assert turned == pytest.approx(360, abs=1.5)
+    assert not platter.moving
+
+
+@RATES
+@CLOCKS
+def test_a_fast_flick_of_the_drawn_platter_goes_as_far_as_the_hand(moves_s, clock):
+    """A quarter turn in 50 ms, back and forth: a scratch."""
+    def flicks(t):
+        k, part = divmod(t, 0.2)
+        share = min(part / 0.05, 1)
+        return 90 * (share if k % 2 == 0 else 1 - share)
+    for t, asked, turned, platter in hand(flicks, moves_s, clock, 1.2):
+        if t % 0.2 > 0.18:
+            assert turned == pytest.approx(asked, abs=1.5)
+
+
+@pytest.mark.parametrize("model, at", [("cdj2000nxs", 6), ("cdj2000", 5)])
+def test_the_older_jog_ring_takes_white_from_the_low_bits_and_red_from_the_next(model, at):
+    a = make_app(model)
+    try:
+        deck = a.decks[0]
+        deck.screen.take_frame = lambda: None
+        now = time.monotonic()
+        # At rest, on air, the dark half of the end-of-track flash; the high bits are other lamps.
+        for byte, levels in ((0x73, (3, 0)), (0x7C, (0, 3)), (0x70, (0, 0)), (0x71, (1, 0))):
+            frame = bytearray(24)
+            frame[at] = byte
+            deck.link.pages[1] = bytes(frame), now
+            deck.tick(now)
+            assert deck.ring == levels and bool(deck.ring_layer) == any(levels)
+    finally:
+        a.close()
+
+
+def show(view, tests):
+    """The view after a frame, on every page, in which each (byte, mask) test holds."""
+    frame = bytearray(0x90)
+    for test in tests:
+        for byte, mask in test if isinstance(test, list) else [test[:2]]:
+            if mask > 0:
+                size = (mask.bit_length() + 7) // 8
+                bits = int.from_bytes(frame[byte:byte + size], "little") | mask
+                frame[byte:byte + size] = bits.to_bytes(size, "little")
+    now = time.monotonic()
+    if hasattr(view, "player"):
+        for page in ("1", "2", getattr(view.player, "MIXER_LAMP_PAGE", "1")):
+            view.link._feed(f"{view.tag}{page} state pnl {frame.hex()}")
+    else:
+        view.link.pages[1] = bytes(frame), now
+    view.tick(now)
+    return view
+
+
+def light(img):
+    """How bright it looks: a glow's nearly clear edge counts for as much as it shows."""
+    return sum(sum(px[:3]) * px[3] for px in img.convert("RGBA").getdata())
+
+
+TWO_LEVELS = {
+    "cdj2000nxs": {"PC", "LINK", "USB", "SD", "DISC", "BROWSE", "TAG LIST", "INFO", "MENU", "SYNC", "MASTER"},
+    "cdj2000": {"LINK", "USB", "SD", "DISC", "BROWSE", "TAG LIST", "INFO", "MENU"},
+    "cdj900nxs": {"SYNC", "MASTER", *(f"BEAT DIVIDE {part}" for part in ("3/4", "1/3", "1/2", "1/4", "1/8"))},
+}
+
+
+@pytest.mark.parametrize("model", sorted(TWO_LEVELS))
+def test_a_cdjs_two_level_lamp_is_dim_between_dark_and_lit(model):
+    two_level_lamps(model, TWO_LEVELS[model])
+
+
+def two_level_lamps(model, names):
+    a = make_app(model)
+    try:
+        deck = a.decks[0]
+        deck.screen.take_frame = lambda: None
+        keys = [k for k in deck.face.keys if k.dim]
+        assert {k.name for k in keys} == names
+        show(deck, [(k.lamp[0], k.dim) for k in keys])
+        assert (deck.lit, deck.dim) == (set(), names) and deck.dim <= set(deck.key_layers)
+        # Lit is the upper bit, with the lower one or without.
+        show(deck, [(k.lamp[0], k.dim | k.lamp[1]) for k in keys])
+        assert (deck.lit, deck.dim) == (names, set())
+        show(deck, [])
+        assert not deck.lit | deck.dim | set(deck.key_layers)
+    finally:
+        a.close()
+
+
+@pytest.mark.parametrize("model", ["cdj1500x", "cdj3000", "cdj3000x", "djs1000", "omnisduo", "opusquad", "tsp16",
+                                   "xdjaz", "xdjrr"])
+def test_a_lamp_the_player_sends_dim_is_drawn_dim(model, tmp_path, monkeypatch):
+    monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    a = V.App(V.parse_args(["--model", model, "--relay", "127.0.0.1:1", "--vnc-base", "1", "--hidden"]))
+    try:
+        view = a.decks[0]
+        dims = view.player.DIM_LAMPS
+        assert set(dims) <= set(view.player.LAMPS)
+        keys = {c.name for c in view.face.controls if c.lamp in dims}
+        lights = {i: led for i, led in enumerate(view.face.leds) if led.lamp in dims}
+        assert keys or lights
+        show(view, dims.values())
+        assert view.dim == keys and not view.lit & keys and keys <= set(view.layers)
+        levels = {i: view.led_level.get(i, led.rest) for i, led in lights.items()}
+        assert set(levels.values()) <= {FACE.LampLevel.DIM}
+        for name in keys:
+            c = view.by_name[name]
+            off, dim, lit = (light(img) for img, _ in (view.art.key_sprite(c, False, False, "live"),
+                                                       view.art.dim_sprite(c, "live"),
+                                                       view.art.key_sprite(c, True, False, "live")))
+            assert off < dim < lit, name
+        show(view, [view.player.LAMPS[role] for role in dims])
+        assert not view.dim and view.lit == keys
+        show(view, [])
+        assert not view.dim | view.lit
+        # Dark, also for a light the face draws dim until the player is up.
+        assert all(view.led_level.get(i, led.rest) == FACE.LampLevel.OFF for i, led in lights.items())
+    finally:
+        a.close()
+
+
+@pytest.mark.parametrize("model, white, red", [("cdj2000nxs", 0x03, 0x0C), ("cdj2000", 0x03, 0x0C)])
+def test_the_jog_ring_is_drawn_white_red_on_air_and_dark_in_its_flash(model, white, red):
+    a = make_app(model)
+    try:
+        deck = a.decks[0]
+        deck.screen.take_frame = lambda: None
+        colours = []
+        for bits in (white, red, 0):
+            show(deck, [(deck.face.jog_ring, bits)] if bits else [])
+            surf = deck.ring_layer[0] if deck.ring_layer else None
+            raw = pygame.image.tobytes(surf, "RGBA") if surf else b""
+            colours.append(max(zip(*[iter(raw)] * 4), key=lambda px: px[3] * sum(px[:3]))[:3] if surf else None)
+        (r, g, b), (r2, g2, b2), dark = colours
+        assert min(r, g, b) > 180 and r2 > 180 > 2 * max(g2, b2) and dark is None
+    finally:
+        a.close()
+
+
+@pytest.mark.parametrize("model", ["cdj2000", "cdj2000nxs"])
+def test_a_hot_cue_key_lights_in_the_colour_of_its_bit(model):
+    app = make_app(model)
+    try:
+        deck, now = app.decks[0], time.monotonic()
+        deck.screen.take_frame = lambda: None
+        looks = {}
+        for name, bits in (("HOT CUE A", (0x01, 0x04, 0x02)), ("HOT CUE B", (0x08, 0x20, 0x10)),
+                           ("HOT CUE C", (0x40, 0x100, 0x80))):
+            for look, bit in zip(("cue", "loop", "recording"), bits):
+                deck.link.pages[1] = bit.to_bytes(2, "little") + bytes(22), now
+                deck.tick(now)
+                assert deck.lit == {name}
+                looks.setdefault(look, set()).add(deck.key_rgb[name])
+        green, amber, red = (next(iter(looks[look])) for look in ("cue", "loop", "recording"))
+        assert all(len(colors) == 1 for colors in looks.values())       # the same on all three keys
+        assert green[1] > green[0] > green[2] and red[0] > 2 * red[1] and amber[0] > amber[1] > amber[2]
+        deck.link.pages[1] = bytes(24), now
+        deck.tick(now)
+        assert not deck.lit and not deck.key_rgb
+    finally:
+        app.close()
+
+
+@pytest.mark.parametrize("model", ["cdj2000", "cdj2000nxs", "cdj900", "cdj900nxs"])
+def test_the_usb_ports_lamp_is_a_page_of_its_own(model):
+    """A pin of MAIN's own drives it, which the board publishes as page 3."""
+    app = make_app(model)
+    try:
+        deck, now = app.decks[0], time.monotonic()
+        deck.screen.take_frame = lambda: None
+        deck.link.pages[1] = bytes(40), now
+        deck.link.pages[3] = b"\x01", now
+        deck.tick(now)
+        assert len(deck.badge_layers) == 1
+        deck.link.pages[3] = b"\x00", now
+        deck.tick(now)
+        assert not deck.badge_layers
+    finally:
+        app.close()
+
+
+def test_the_cdj2000nxs2_draws_its_lamps_dark_dim_and_lit():
+    app = V.App(V.parse_args(["--model", "cdj2000nxs2", "--decks", "1", "--relay", "127.0.0.1:1",
+                              "--vnc-base", "1", "--hidden"]))
+    try:
+        deck, state = app.decks[0], app.decks[0].link.state
+        deck.screen.take_frame = lambda: None
+
+        def shown(bits):
+            frame = bytearray(40)
+            for off, mask in bits:
+                frame[off] |= mask
+            state.pnl, state.seen = bytes(frame), time.monotonic()
+            deck.tick(time.monotonic())
+            return deck.compose()
+
+        deck.tick(time.monotonic())
+        assert not deck.badge_layers            # before the first frame the body is as printed
+        dark = shown([])
+        assert not deck.lit and not deck.dim and set(deck.badge_layers) == {"VINYL", "CDJ", "REV"}
+        assert dark
+        two_level = {"sd", "usb", "link", "pc", "disc", "browse", "tag_list", "info", "menu", "sync", "master"}
+        shown([(3, 0x55), (4, 0x45), (5, 0x55)])
+        assert not deck.lit and deck.dim == two_level
+        shown([(3, 0xFF), (4, 0xCF), (5, 0xFF)])
+        assert deck.lit == two_level and not deck.dim
+        shown([(0, 0x74), (1, 0xC2), (2, 0xA0)])
+        assert deck.lit == {"loop_in", "loop_out", "reloop", "quantize", "eject", "bank_rev", "bank_fwd"}
+        assert set(deck.badge_layers) == {"CDJ"}        # VINYL and REV are lit, as the body has them
+    finally:
+        app.close()

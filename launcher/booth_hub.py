@@ -5,7 +5,8 @@ Each deck QEMU started with CDJ_BOOTH=127.0.0.1:<port>[:<channel>] sends its
 PCM here (hw/dj/common/cdj_booth_tap.h has the wire). The hub joins the decks
 into the frame c6747run's -pcmlink takes, up to four stereo pairs of little-endian
 32-bit full-scale samples, pair k from the deck on channel k, and writes the
-frames the DSP returns to a WAV.
+frames the DSP returns to a WAV, and its master to the mixer's board, which
+plays it (--speakers), and its headphones as well (--phones).
 
 Lockstep, the only clock mode: a frame goes to the DSP once every connected
 deck has delivered it, and no more than --window frames go out that the DSP
@@ -21,8 +22,14 @@ nobody is on carries silence; a deck that connects after the start joins at
 the frame the booth is at, and one that hangs up is dropped once its last
 frames are used.
 
+With --silence nobody has to be there: while no deck is, the hub sends silence
+at real time (--rate frames a second), so that a mixer without players starts
+and runs as one with players; the first deck takes over the pace, and when the
+last one goes the silence does again.
+
     booth_hub.py --listen 41900 --dsp 41870 --decks 2 --wav out.wav
     booth_hub.py ... --tone 1:1000:-20      channel 1 is a sine instead of a deck
+    booth_hub.py ... --silence --rate 96000     a mixer that runs at 96 kHz, players or not
 """
 import argparse
 import array
@@ -41,6 +48,7 @@ BLOCK = struct.Struct("<IHH")
 CHANNELS = 4
 FRAME_BYTES = 4                 # one deck frame: int16 left, right
 STEP = 256                      # frames per frame-group sent to the DSP
+CATCH_UP = 0.05                 # seconds of silence the hub makes up for after it was held up
 HOLD = 16 * STEP                # frames a deck may be ahead before its socket is left unread
 
 
@@ -120,13 +128,15 @@ class Tone:
 class Lockstep:
     """The decks on their channels, and the frame groups they make together."""
 
-    def __init__(self, expect=1, pairs=CHANNELS, record=None):
+    def __init__(self, expect=1, pairs=CHANNELS, record=None, silence=0):
         self.expect = expect        # decks to wait for before the first group
         self.pairs = pairs          # stereo pairs in a frame: the DSP's -pcmin lanes / 2
         self.record = record        # called with (channel, pcm) for what each deck contributes to a group
+        self.silence = silence      # frames a second of silence while no deck is there; 0 = wait for the decks
+        self.due = None             # when the next group of silence goes out
         self.lock = threading.Condition()
         self.decks = {}
-        self.started = False
+        self.started = bool(silence)
         self.groups = 0
 
     def add(self, deck):
@@ -153,22 +163,29 @@ class Lockstep:
         """The next n frames as the DSP takes them, 4 * CHANNELS * 2 bytes a
         frame, or None when there are no decks left to wait for. Waits until
         every deck present has n frames, or has hung up with fewer, which ends
-        it."""
+        it; with silence and no deck, until the group is due."""
         end = None if timeout is None else time.monotonic() + timeout
         with self.lock:
             while True:
                 live = [d for d in self.decks.values() if not d.closed or d.have() >= n]
                 if not self.started and len(self.decks) >= self.expect:
                     self.started = True
+                now = time.monotonic()
+                due = None
                 if self.started:
-                    if not live:
+                    if not live and not self.silence:
                         return None
-                    if all(d.have() >= n for d in live):
+                    if not live and self.due is not None and now < self.due:
+                        due = self.due - now
+                    elif all(d.have() >= n for d in live):
                         break
-                left = None if end is None else end - time.monotonic()
+                left = None if end is None else end - now
                 if left is not None and left <= 0:
                     return b""
-                self.lock.wait(left)
+                self.lock.wait(min((t for t in (left, due) if t is not None), default=None))
+            if self.silence:
+                late = self.due is not None and not live
+                self.due = (max(self.due, now - CATCH_UP) if late else now) + n / self.silence
             pairs = {d.channel: d.take(n) for d in live}
             for d in [d for d in self.decks.values() if d not in live]:
                 del self.decks[d.channel]
@@ -192,7 +209,7 @@ class Lockstep:
         return out.tobytes()
 
 
-def serve_deck(conn, bus, tones_taken):
+def serve_deck(conn, bus, tones_taken, rate):
     deck = DeckStream()
     registered = False
     try:
@@ -206,6 +223,9 @@ def serve_deck(conn, bus, tones_taken):
             if deck.channel is not None and not registered:
                 if deck.channel in tones_taken:
                     raise ValueError("channel %d is a tone" % deck.channel)
+                if deck.rate != rate & 0xFFFF:      # the hello has 16 bits for it
+                    raise ValueError("channel %d sends %d frames a second, the mixer takes %d"
+                                     % (deck.channel, deck.rate, rate))
                 bus.add(deck)
                 registered = True
                 # What launcher/booth_run.py takes for the player being up.
@@ -221,8 +241,58 @@ def serve_deck(conn, bus, tones_taken):
                   file=sys.stderr)
 
 
-def read_out(dsp, writer, lanes, stats):
-    """The DSP's frames out, `lanes` int32 samples each, written 16-bit."""
+class Speakers:
+    """An output, two of the lanes, as S16 stereo to the board that plays
+    it (hw/dj/common/cdj_speaker_chr.h). Playing never holds up the mixing: a
+    board that is not there yet, or takes too little, misses what came by."""
+
+    def __init__(self, port, wait, stop, what="speakers", lane=0):
+        self.what, self.lane = what, lane
+        self.sock = None
+        self.lock = threading.Lock()
+        self.rest = b""
+        self.missed = 0
+        threading.Thread(target=self.reach, args=(port, wait, stop), daemon=True).start()
+
+    def reach(self, port, wait, stop):
+        end = time.monotonic() + wait
+        while not stop.is_set() and time.monotonic() < end:
+            try:
+                sock = socket.create_connection(("127.0.0.1", port))
+            except OSError:
+                time.sleep(0.2)
+                continue
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            sock.setblocking(False)
+            with self.lock:
+                self.sock = sock
+            print("booth hub: %s connected" % self.what, file=sys.stderr, flush=True)
+            return
+        if not stop.is_set():
+            print("booth hub: nothing plays the %s on port %d" % (self.what, port), file=sys.stderr, flush=True)
+
+    def play(self, pcm):
+        """pcm: whole frames, 4 bytes each. The rest of a frame that was sent
+        in part always goes first."""
+        with self.lock:
+            if not self.sock:
+                return
+            data = self.rest + pcm
+            try:
+                sent = self.sock.send(data)
+            except (BlockingIOError, InterruptedError):
+                sent = 0
+            except OSError:
+                self.sock = None
+                return
+            whole = -(sent - len(self.rest)) % 4 if sent >= len(self.rest) else len(self.rest) - sent
+            self.rest = data[sent:sent + whole]
+            self.missed += (len(data) - sent - whole) // 4
+
+
+def read_out(dsp, writer, lanes, stats, *speakers):
+    """The DSP's frames out, `lanes` int32 samples each, written 16-bit and
+    played by `speakers`."""
     size = lanes * 4
     buf = bytearray()
     try:
@@ -233,9 +303,15 @@ def read_out(dsp, writer, lanes, stats):
             buf += data
             whole = len(buf) // size * size
             if whole:
-                words = struct.unpack("<%di" % (whole // 4), buf[:whole])
+                if writer or speakers:
+                    # The high half of each little-endian word.
+                    halves = array.array("h", bytes(buf[:whole]))[1::2]
                 if writer:
-                    writer.writeframes(struct.pack("<%dh" % len(words), *[w >> 16 for w in words]))
+                    writer.writeframes(halves.tobytes())
+                for s in speakers:
+                    pair = array.array("h", bytes(whole // size * 4))
+                    pair[0::2], pair[1::2] = halves[s.lane::lanes], halves[s.lane + 1::lanes]
+                    s.play(pair.tobytes())
                 stats["out"] += whole // size
                 del buf[:whole]
     except OSError:
@@ -256,17 +332,22 @@ def connect(port, wait, stop):
 
 def run(args, stop):
     copies = {}
+    # With a converter in front of the DSP, `up` frames come back for every
+    # `down` that go out. Both counted whole, so that it never drifts.
+    dsp_rate = args.dsp_rate or args.rate
+    common = math.gcd(dsp_rate, args.rate)
+    up, down = dsp_rate // common, args.rate // common
 
     def record(channel, pcm):
         if channel not in copies:
             copies[channel] = wave.open("%s-deck%d.wav" % (args.deck_wav, channel), "wb")
-            copies[channel].setparams((2, 2, 44100, 0, "NONE", "not compressed"))
+            copies[channel].setparams((2, 2, args.rate, 0, "NONE", "not compressed"))
         copies[channel].writeframes(pcm)
-    bus = Lockstep(args.decks, args.pairs, record if args.deck_wav else None)
+    bus = Lockstep(args.decks, args.pairs, record if args.deck_wav else None, args.rate if args.silence else 0)
     tones = []
     for spec in args.tone:
         channel, hz, db = spec.split(":")
-        tones.append(Tone(int(channel), float(hz), float(db)))
+        tones.append(Tone(int(channel), float(hz), float(db), args.rate))
         bus.add(tones[-1])
     listener = socket.socket()
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -283,9 +364,11 @@ def run(args, stop):
         writer = wave.open(args.wav, "wb")
         writer.setnchannels(args.lanes)
         writer.setsampwidth(2)
-        writer.setframerate(44100)
+        writer.setframerate(dsp_rate)
     stats = {"out": 0}
-    reader = threading.Thread(target=read_out, args=(dsp, writer, args.lanes, stats), daemon=True)
+    speakers = [Speakers(port, args.wait, stop, what, lane) for port, what, lane in
+                ((args.speakers, "speakers", 0), (args.phones, "headphones", args.lanes - 2)) if port]
+    reader = threading.Thread(target=read_out, args=(dsp, writer, args.lanes, stats, *speakers), daemon=True)
     reader.start()
     taken = {t.channel for t in tones}
 
@@ -298,17 +381,22 @@ def run(args, stop):
             except OSError:
                 return
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            threading.Thread(target=serve_deck, args=(conn, bus, taken), daemon=True).start()
+            threading.Thread(target=serve_deck, args=(conn, bus, taken, args.rate), daemon=True).start()
     threading.Thread(target=accept, daemon=True).start()
     sent = 0
     answered = time.monotonic()
     seen = 0
+    behind = 0      # frames the DSP has yet to answer, times up; what it puts out unasked does not count
     try:
-        while not stop.is_set() and (not args.frames or sent < args.frames):
+        # The reader ends when the DSP has hung up.
+        while not stop.is_set() and reader.is_alive() and (not args.frames or sent < args.frames):
             if stats["out"] != seen:
-                seen, answered = stats["out"], time.monotonic()
-            if args.window and sent - stats["out"] > args.window:
-                if time.monotonic() - answered > args.stall:
+                out = stats["out"]
+                behind, seen, answered = max(0, behind - (out - seen) * down), out, time.monotonic()
+            if args.window and behind > args.window * up:
+                # A mixer without players starts at its own time: its DSP
+                # takes nothing before its program has set up its audio.
+                if (seen or not args.silence) and time.monotonic() - answered > args.stall:
                     print("booth hub: the DSP has not answered for %g s, window off" % args.stall, file=sys.stderr)
                     args.window = 0
                 time.sleep(0.001)
@@ -320,6 +408,7 @@ def run(args, stop):
                 continue
             dsp.sendall(group)
             sent += STEP
+            behind += STEP * up
             if args.progress and sent % args.progress < STEP:
                 print("booth hub: %.2f s, %d frames to the DSP, %d back" % (time.time(), sent, stats["out"]),
                       file=sys.stderr, flush=True)
@@ -334,6 +423,9 @@ def run(args, stop):
     for copy in copies.values():
         copy.close()
     print("booth hub: %d frames to the DSP, %d back" % (sent, stats["out"]), file=sys.stderr)
+    for s in speakers:
+        if s.missed:
+            print("booth hub: %d frames the %s did not take" % (s.missed, s.what), file=sys.stderr)
     return 0
 
 
@@ -346,9 +438,18 @@ def main(argv=None):
     ap.add_argument("--pairs", type=int, default=CHANNELS, choices=range(1, CHANNELS + 1),
                     help="stereo pairs in a frame to the DSP (its -pcmin lanes / 2)")
     ap.add_argument("--lanes", type=int, default=2, help="samples per frame the DSP returns (its -pcmout)")
+    ap.add_argument("--speakers", type=int, default=0, metavar="PORT",
+                    help="port of the mixer's board that plays the master, the first two lanes")
+    ap.add_argument("--phones", type=int, default=0, metavar="PORT",
+                    help="port of the mixer's board that plays the headphones, the last two lanes")
     ap.add_argument("--wav", help="write the DSP's output here, 16 bit, one channel a lane")
     ap.add_argument("--deck-wav", metavar="PREFIX", help="also write what each deck sent, as PREFIX-deck<channel>.wav")
     ap.add_argument("--tone", action="append", default=[], metavar="CH:HZ:DB", help="a sine on a channel")
+    ap.add_argument("--rate", type=int, default=44100, help="frames a second of the DSP and the decks, and of the WAVs")
+    ap.add_argument("--dsp-rate", type=int, default=0, metavar="HZ",
+                    help="the DSP's own rate, when a converter from --rate stands in front of it; the WAV has this rate")
+    ap.add_argument("--silence", action="store_true",
+                    help="wait for no deck: silence at real time while there is none, until the hub is stopped")
     ap.add_argument("--frames", type=int, default=0, help="stop after this many frames, 0 = when the decks are done")
     ap.add_argument("--window", type=int, default=2 * STEP,
                     help="frames the DSP may be behind before the hub waits for it, 0 = off (c6747run drops past 22050)")

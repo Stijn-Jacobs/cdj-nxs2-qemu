@@ -13,9 +13,7 @@ The images differ on purpose, and the installed images depend on each:
             the lowest address or at a given one.
 """
 
-import struct
-
-from .crc import crc16_xmodem
+from .crc import seal_ok
 from .upd import LABEL_SIZE
 
 # Address bytes of each record type the players' sections carry; S1-S3 hold data.
@@ -89,7 +87,7 @@ class Section:
 
     def __init__(self, section):
         self.errors = []
-        self.crc_ok = crc16_xmodem(section[:-2]) == struct.unpack("<H", section[-2:])[0]
+        self.crc_ok = seal_ok(section, "<")
         body = section[LABEL_SIZE:-2]
         if not body.endswith(b"\r\n"):
             self.errors.append("body does not end with a line break")
@@ -130,14 +128,18 @@ class Section:
     def prefix(self, off):
         """The bytes of everything below `off`, 0xFF where nothing is written."""
         flat = bytearray(b"\xff" * off)
-        for addr, data, _ in self.data:
-            if addr < off:
-                flat[addr:addr + len(data)] = data
+        lay(flat, [(addr, data) for addr, data, _ in self.data if addr < off])
         return bytes(flat)
 
 
 def span(recs):
     return min(a for a, _ in recs), max(a + len(d) for a, d in recs)
+
+
+def lay(image, recs, base=0):
+    """Write the records into `image`, whose first byte is address `base`."""
+    for a, d in recs:
+        image[a - base:a - base + len(d)] = d
 
 
 def sparse(recs):
@@ -158,6 +160,5 @@ def flat(recs, fill=0xFF, base=None, size=None):
     lo, hi = span(recs)
     base = lo if base is None else base
     image = bytearray([fill]) * (size if size is not None else hi - base)
-    for a, d in recs:
-        image[a - base:a - base + len(d)] = d
+    lay(image, recs, base)
     return base, image

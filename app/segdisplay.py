@@ -231,6 +231,7 @@ class SegDisplay:
         self.art = Artwork(table, svg)
         self.updates = Updates()
         self.size = self.art.size
+        self.sizes = {}                   # view name -> the size it shows the display at
         self.state = {}                   # unit id -> lit parts, as drawn
         self.sprites = {}                 # (unit id, lit parts) -> its picture
         self.force = True
@@ -263,9 +264,9 @@ class SegDisplay:
         pass
 
     def set_views(self, sizes):
-        size = tuple(sizes["face"])
-        if size != self.size:
-            self.size = size
+        sizes = {name: tuple(size) for name, size in sizes.items()}
+        if sizes != self.sizes:
+            self.size, self.sizes = sizes["face"], sizes
             self.force = True
 
     def frame(self, now):
@@ -273,7 +274,7 @@ class SegDisplay:
         return self.link.latest_frame(now)
 
     def take_frame(self, now=None):
-        """{"face": the display's image} when anything changed since the last
+        """{view name: the display's image} when anything changed since the last
         frame, else None."""
         now = time.monotonic() if now is None else now
         frame = self.frame(now)
@@ -287,7 +288,7 @@ class SegDisplay:
         self._paint(changed, state)
         self.force = False
         self.updates.hit(now)
-        return {"face": self.image()}
+        return {name: self.image(size) for name, size in (self.sizes or {"face": self.size}).items()}
 
     # -- drawing ---------------------------------------------------------------------
 

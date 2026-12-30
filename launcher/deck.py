@@ -3,7 +3,7 @@
 CDJ-2000 and the CDJ-2000NXS run their display board inside the MAIN
 emulator; the XDJ-1000, XDJ-700 and CDJ-900NXS have none, MAIN draws the
 screen. Either way one QEMU process makes a deck's window; there is no second
-board, no DSP rig and no relay. Two decks are two such processes, each with
+board and no DSP rig, and a relay only for a MIDI controller. Two decks are two such processes, each with
 its own log, panel key port (the first deck's plus one), MAC and VNC screen,
 sharing the USB stick, the DSP module and the Pro DJ Link segment.
 
@@ -21,11 +21,12 @@ knobs (snapshot.py), which also drops a player's older ones.
 import os
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import time
 
-from . import chain, dsp_module, host, mcu_chips, mixer_dsp, model, mods, sites, snapshot, stick_copy
+from . import chain, controller, cores, dsp_module, headphones, host, mcu_chips, mixer_dsp, model, mods, sites, snapshot, stick_copy, units
 from .boot_deck import CODE_CACHE, _monsock, window_display
 from .chain import ifset, nonempty, say, warn_banner
 from .host import pick_tcp_port
@@ -60,14 +61,13 @@ def udp_free(port):
 
 def free_udp_block(wanted, count=1, free=udp_free, reserved=None):
     """`wanted`, or the next base below it where wanted .. wanted+count-1 are
-    all unreserved and not held by another run: a deck's panel key port, so
+    all unreserved, not in use and no other start's: a deck's panel key port, so
     a second deck started beside the first still gets its keys."""
     ranges = host.windows_reserved_ranges("udp") if reserved is None else reserved
-    for base in range(wanted, wanted - 2000, -1):
-        ports = range(base, base + count)
-        if not any(host.in_ranges(p, ranges) for p in ports) and all(free(p) for p in ports):
-            return base
-    return wanted
+    base = host.cdj_ports.pick(wanted, "udp", count, step=-1, ranges=ranges, busy=lambda port, _kind: not free(port))
+    if base is None:
+        raise SystemExit("this computer has no free UDP port below %d: the player cannot start" % wanted)
+    return base
 
 
 def main_qemu(lay, env, m):
@@ -206,6 +206,18 @@ def serial_log(lay, env, tag):
     return nonempty(env, "CDJ_SERIAL_LOG", os.path.join(lay.logs, tag + ".log"))
 
 
+def runs_already(m, logs):
+    """Say so, and True, when another start has these consoles: a second one of
+    the player in this folder, which would use the first one's files."""
+    try:
+        for path in logs:
+            host.cdj_ports.hold_file(path)
+    except host.cdj_ports.NameTaken:
+        chain.err("the %s is running already: stop it first (./start.sh stop)" % m.title)
+        return True
+    return False
+
+
 def machine_option(folder, m):
     """-M of a machine that is given its images as properties: the machine,
     one name=<image> for each MODEL_MAIN_IMAGES entry, then MODEL_MAIN_MACHINE_OPTS."""
@@ -229,6 +241,8 @@ def command(lay, m, env, n=1, main=None, extra=()):
         env["CDJ_SR_SEED_SLOT"] = sr_seed_slot
     for name, value in (found.main_idle() or mcu_chips.idle_env(m.main_idle)).items():
         env[name] = ifset(env, name, value)
+    if m.main_pace:
+        env["CDJ_RR_PACE_US"] = ifset(env, "CDJ_RR_PACE_US", m.main_pace)
     if m.has_dsp_module:
         env.update(dsp_env(lay, m, env, found))
     if m.display_upd:
@@ -237,6 +251,8 @@ def command(lay, m, env, n=1, main=None, extra=()):
         env["CDJ_M16C_GUI"] = host.native(os.path.join(folder, m.display_flash))
     first_key_port = int(nonempty(env, "CDJ_PANEL_KEYSOCK", str(free_udp_block(PANEL_KEY_PORT))))
     env["CDJ_PANEL_KEYSOCK"] = str(first_key_port + n - 1)
+    if env.get("CDJ_PANEL_STATESOCK"):
+        env["CDJ_PANEL_STATESOCK"] = str(int(env["CDJ_PANEL_STATESOCK"]) + n - 1)
     if m.boots_images:
         image = os.path.join(folder, dict(m.main_images)["main"])
         boot = []
@@ -269,10 +285,13 @@ def command(lay, m, env, n=1, main=None, extra=()):
         argv += ["-display", display]
     else:
         argv += ["-display", "none", "-monitor", "none"]
-    if m.has_audio and nonempty(env, "NOSOUND", "0") != "1":
+    # A mixer has something to play only in a booth, whose hub brings it.
+    if m.has_audio and nonempty(env, "NOSOUND", "0") != "1" and (not m.is_mixer or env.get("CDJ_BOOTH_SPEAKERS")):
         # The same ring, prefill and latency cap (ms) as the NXS2's rig.
         env["CDJ_DSP_AUDIO"] = nonempty(env, "CDJ_DSP_AUDIO", "1:3000:150:450")
-        argv += ["-audio", nonempty(env, "AUDIODEV", default_audiodev())]
+        audio = nonempty(env, "AUDIODEV", default_audiodev())
+        audio, phones = headphones.booth(argv[0], env, audio) if m.is_mixer else (audio, "")
+        argv += ["-audio", audio] + (["-audiodev", phones] if phones else [])
     group = link_group(env)
     if group:
         # QEMU's socket backend carries one frame per datagram; every deck on
@@ -340,7 +359,7 @@ def plan_snapshot(lay, m, argv, env, n=1):
     if not m.snapshot:
         raise SystemExit("SNAPSHOT: a saved point of the %s would come back without its display" % m.title)
     if not (m.idle_s and m.load_steps):
-        raise SystemExit("SNAPSHOT: models/%s.conf sets no MODEL_IDLE_S and MODEL_LOAD_STEPS to reach a point" % m.id)
+        raise SystemExit("SNAPSHOT: %s sets no MODEL_IDLE_S and MODEL_LOAD_STEPS to reach a point" % units.name(m.id))
     try:
         where = point_dir(lay.tmp, argv, env, stick_image(lay, env), point)
     except FileNotFoundError as e:
@@ -356,18 +375,52 @@ def plan_snapshot(lay, m, argv, env, n=1):
     if n > 1:
         return None
     env["SNAPSHOT_ROOT"] = host.native(os.path.dirname(where))
-    mon = "%s/cdj-deck-%s-mon.sock" % (lay.tmp, m.id)
+    mon = "%s/cdj-deck-%s-%d-mon.sock" % (lay.tmp, m.id, os.getpid())    # a second start has its own
     argv += ["-monitor", _monsock(lay).spec(mon)] + snapshot.SAVE_ARGS
     env.update({"MODEL_IDLE_S": m.idle_s, "MODEL_LOAD_STEPS": m.load_steps, "MODEL_READY": snapshot.ready_spec(m.id)})
     say("no saved '%s' point for this build, firmware and knobs yet: the deck boots and saves it on the way" % point)
     return host.python_argv() + [os.path.join(lay.run, "snapshot_deck.py"), "--reach", point, mon, where]
 
 
-def start(m, env, dry, app_cmd=(), decks=1):
+# A program that ends this soon with an error never came up.
+NOT_UP_S = 30
+
+
+def not_up(m, lay, runners, programs, qemus):
+    """What to say of a program the board needs that ended with an error, with
+    the last thing it said, or "". `programs` run the commands of `runners`."""
+    for (name, _argv), p in zip(runners, programs):
+        if p.poll() in (None, 0):
+            continue
+        for q in qemus:         # a board that is ending takes them with it
+            try:
+                q.wait(1)
+                return ""
+            except subprocess.TimeoutExpired:
+                pass
+        log = os.path.join(lay.logs, "%s-%s.log" % (m.id, name))
+        said = [line for line in host.read_text(log).splitlines() if line.strip()]
+        return "the %s's %s did not come up (exit code %d): %s" % (
+            m.title, name, p.returncode, said[-1].strip() if said else "it said nothing")
+    return ""
+
+
+def relay_command(lay, env, n, tag, port):
+    """The relay of deck `n` (scripts/run/midi_relay.py), which takes a
+    controller's and the app's lines for `tag` on TCP `port` and has the deck's
+    panel ports of `env` to itself."""
+    keys, state = (int(env[k]) + n - 1 for k in ("CDJ_PANEL_KEYSOCK", "CDJ_PANEL_STATESOCK"))
+    return host.python_argv() + ["-u", os.path.join(lay.run, "midi_relay.py"), "--tags", tag, "--port", str(port),
+                                 "--socket-pattern", str(keys), "--state-pattern", str(state), "-q"]
+
+
+def start(m, env, dry, app_cmd=(), decks=1, relays=(), bridge=()):
     """Run the player until its window closes. With app_cmd, the virtual deck
     app is the window (the player's screen is on VNC) and closing it stops the
     player. With decks=2 a second QEMU runs beside the first, and the player
-    stops once every deck has."""
+    stops once every deck has. `relays` is each deck's (tag, TCP port) where
+    more than the app or the keyboard plays it, and `bridge` the command of the
+    controller that does."""
     lay = Layout()
     missing = missing_images(lay, m)
     if missing:
@@ -376,6 +429,8 @@ def start(m, env, dry, app_cmd=(), decks=1):
         return 1
     if m.has_stick and not os.path.isfile(lay.usb_image):
         chain.err("no USB image yet -- run ./setup.sh --music <your rekordbox USB folder>")
+        return 1
+    if not dry and runs_already(m, [serial_log(lay, env, deck_tag(m, n)) for n in range(1, decks + 1)]):
         return 1
     if decks > 1 and not env.get("CDJ_PANEL_KEYSOCK"):
         env = dict(env, CDJ_PANEL_KEYSOCK=str(free_udp_block(PANEL_KEY_PORT, decks)))
@@ -395,14 +450,21 @@ def start(m, env, dry, app_cmd=(), decks=1):
     if decks > 1 and runs[0][1].get("DJLINK") == "1" and not sites.find(lay, m).has("own_mac"):
         say("the firmware's own MAC was not found in this image, "
             "so two linked decks may not settle their device numbers.")
+    dsp_envs = {name: mixer_dsp.board_env(lay, m, name, env) for name, _argv in dsp_runners}
+    relay_cmds = [relay_command(lay, env, n, *relay) for n, relay in enumerate(relays, 1)]
     if dry:
-        knobs = ["CDJ_ATA", "CDJ_BF531_UPD", "CDJ_M16C_GUI", "CDJ_PANEL_KEYSOCK", "CDJ_DSP_AUDIO", "CDJ_C6747_IDLE",
+        knobs = ["CDJ_ATA", "CDJ_BF531_UPD", "CDJ_M16C_GUI", "CDJ_PANEL_KEYSOCK", "CDJ_PANEL_STATESOCK", "CDJ_DSP_AUDIO", "CDJ_C6747_IDLE",
                  "CDJ_C6727_IDLE", "CDJ_C6727_CREG9", "C66X_IDLE_ISR_FAST", "C66X_JIT", "CDJ_ETHER_MAC", "CDJ_MPOKE"]
         for name, argv in dsp_runners:
-            say("would run:  %s" % " ".join(shlex.quote(a) for a in argv))
+            module = dsp_envs[name].get("C66X_JIT", "") if env.get("CDJ_BOOTH_DSP") else ""
+            say("would run:  %s%s" % ("C66X_JIT=%s " % module if module else "", " ".join(shlex.quote(a) for a in argv)))
         for argv, deck_env in runs:
             say("would run:  %s %s" % (" ".join("%s=%s" % (k, deck_env[k]) for k in knobs if k in deck_env),
                                        " ".join(shlex.quote(a) for a in argv)))
+        for argv in relay_cmds:
+            say("and:        %s" % " ".join(shlex.quote(a) for a in argv))
+        if bridge:
+            say("and:        %s > logs/bridge.log" % " ".join(shlex.quote(a) for a in bridge))
         if app_cmd:
             say("with:       GUI_DISPLAY=%s, then %s" % (env["GUI_DISPLAY"], " ".join(shlex.quote(a) for a in app_cmd)))
         return 0
@@ -427,28 +489,49 @@ def start(m, env, dry, app_cmd=(), decks=1):
         with open(os.path.join(lay.tmp, "cdj-%s-dhcpd.log" % m.id), "wb") as log:
             dhcp = subprocess.Popen(host.python_argv() + [os.path.join(lay.scripts, "net", "dhcp_server.py"),
                                                           runs[0][1]["GROUP"]], stdout=log, stderr=subprocess.STDOUT)
+    helpers = []
+    for argv, (tag, _port) in zip(relay_cmds, relays):
+        with open(os.path.join(lay.logs, "relay-%s.log" % tag), "wb") as log:
+            helpers.append(subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT))
+    if bridge:
+        helpers.append(controller.Bridge(bridge, lay.logs))
+        say("controller bridge running (log: logs/bridge.log)")
+    if dsp_runners:
+        cores.reserve(env)
+    mixing = mixer_dsp.sound_row(m)
     dsps = []
     for name, argv in dsp_runners:
         with open(os.path.join(lay.logs, "%s-%s.log" % (m.id, name)), "wb") as log:
             dsps.append(subprocess.Popen(argv, stdout=log, stderr=subprocess.STDOUT,
-                                         env=mcu_chips.own_env(m.mcus, name, env)))
+                                         env=mcu_chips.own_env(m.mcus, name, dsp_envs[name])))
+        if mixing and name == mixing.name:
+            cores.place(dsps[-1], env)
     qemus = [subprocess.Popen(argv, env=deck_env) for argv, deck_env in runs]
     driver = subprocess.Popen(reach, env=runs[0][1]) if reach else None
-    window = subprocess.Popen(app_cmd, env=runs[0][1]) if app_cmd else None
+    window = chain.open_app(app_cmd, runs[0][1]) if app_cmd else None
+    began, why, asked = time.monotonic(), "", False
     try:
         while (any(q.poll() is None for q in qemus) and not (window and window.poll() is not None)
-               and not chain.stop_requested()):
+               and not chain.stop_requested() and not why):
             time.sleep(0.5)
+            if time.monotonic() - began < NOT_UP_S:
+                why = not_up(m, lay, dsp_runners, dsps, qemus)
     except KeyboardInterrupt:
-        pass
+        asked = True
+    failed = [q.returncode for q in qemus if q.poll() not in (None, 0) and abs(q.returncode) != signal.SIGTERM]
+    if failed and not (why or asked or chain.stop_requested()):
+        why = "the %s's emulator stopped by itself (exit code %d): its own message is above" % (m.title, failed[0])
     for q in qemus:
         if q.poll() is None:
             q.terminate()
         q.wait()
-    for helper in (driver, dhcp, window, *dsps):
+    for helper in (driver, dhcp, window, *helpers, *dsps):
         if helper:
             helper.terminate()
     for copy in kept:
         copy.close()
+    if why:
+        chain.err("%s. The start is stopped." % why)
+        return 1
     say("stopped.")
     return 0

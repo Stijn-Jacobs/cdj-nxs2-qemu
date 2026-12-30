@@ -16,7 +16,7 @@ def share_port(sock):
     """Lets `sock` bind a port that the decks' QEMUs hold as well."""
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     # macOS: the QEMUs bind it with SO_REUSEPORT (see
-    # patches/net_socket.c.patch), and BSD shares a port only when every
+    # hw/patches/net_socket.c.patch), and BSD shares a port only when every
     # socket on it sets that.
     if sys.platform == 'darwin':
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)

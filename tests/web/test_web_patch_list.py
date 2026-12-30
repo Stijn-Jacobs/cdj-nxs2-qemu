@@ -18,7 +18,7 @@ sys.path.insert(0, path("modtools"))
 import validate
 
 # What scripts/web/export_mods.py reads.
-TREE = ("app", "midi", "scripts", "modtools", "firmware", "launcher", "linux", "models", "mods", "players", "web")
+TREE = ("app", "midi", "scripts", "modtools", "firmware", "launcher", "linux", "mods", "players", "web")
 MADE_UP = "made_up_mod"
 
 
@@ -62,6 +62,13 @@ def test_its_mod_conf_says_how_it_is_shown(copy):
     assert [found[k] for k in ("name", "blurb", "guide", "withheld")] == ["A name", "A sentence.", "How.", "Not yet."]
 
 
+def test_a_row_names_the_mod_it_needs(copy):
+    rewrite(copy / "mods" / MADE_UP / "mod.conf", "^MOD_DESCRIPTION=", "MOD_NEEDS=osc\nMOD_DESCRIPTION=")
+    players = export(copy)
+    assert row(players, "cdj2000nxs2", MADE_UP)["needs"] == "osc"
+    assert row(players, "cdj2000nxs2", "osc")["needs"] is None
+
+
 def test_every_player_has_the_lines_about_its_updater(tmp_path):
     players = export(Path(path()), tmp_path / "mods.json")
     for name, player in players.items():
@@ -69,10 +76,8 @@ def test_every_player_has_the_lines_about_its_updater(tmp_path):
 
 
 def test_a_new_player_is_listed_from_its_registries(copy):
-    profile = copy / "models" / "madeup9.conf"
-    shutil.copy(copy / "models" / "cdj2000nxs2.conf", profile)
-    rewrite(profile, "^MODEL_TITLE=.*$", "MODEL_TITLE=MADE-UP-9")
     shutil.copytree(copy / "players" / "cdj2000nxs2", copy / "players" / "madeup9")
+    rewrite(copy / "players" / "madeup9" / "model.conf", "^MODEL_TITLE=.*$", "MODEL_TITLE=MADE-UP-9")
     shutil.copytree(copy / "mods" / MADE_UP / "cdj2000nxs2", copy / "mods" / MADE_UP / "madeup9")
     rewrite(copy / "mods" / MADE_UP / "mod.conf", "^MOD_MODELS=.*$", "MOD_MODELS=cdj2000nxs2,madeup9")
     players = export(copy)

@@ -148,7 +148,7 @@ def test_a_mixer_that_could_not_start_says_so_and_shows_nothing():
     screen = display.Display(types.SimpleNamespace(connected=True, state=lambda tag: page))
     assert screen.health() == ("The mixer could not start: error 8034", False)
     page.pnl = display_frame()
-    assert screen.health() == ("Running  ·  no sound yet", True)
+    assert screen.health() == ("Running", True)
 
 
 def test_the_crossfader_reads_full_at_its_a_end():

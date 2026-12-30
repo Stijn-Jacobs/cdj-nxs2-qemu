@@ -55,12 +55,12 @@ def test_the_two_chips_run_one_flash_and_are_wired_to_each_other(tree):
     main, main_env = deck.command(lay, m, env, extra=args)
     [(_name, other)] = runs
     assert main[:3] == [host.native("/q/qemu-system-sh4eb"), "-M", "sh7269mixer,main=%s,high=pg0,iic0=0x20+0x22,hint=pc7,fs=48000" % flash]
-    assert main[main.index("-icount") + 1] == "shift=3"
+    assert main[main.index("-icount") + 1] == "shift=3,sleep=off"
     # SH1 mostly waits: unpaced it ran six times real time, and timed out on SH0
     assert other[other.index("-icount") + 1] == "shift=3,sleep=off"
     idle = {"CDJ_MAIN_IDLE_PC": "0x3C000000", "CDJ_MAIN_IDLE_HEAD": "0xD303"}
     assert mcu_chips.own_env(m.mcus, runs[0][0], {"A": "1"}) == dict(idle, A="1", CDJ_RR_PACE_US="1000")
-    assert idle.items() <= main_env.items() and "CDJ_RR_PACE_US" not in main_env
+    assert dict(idle, CDJ_RR_PACE_US="1000").items() <= main_env.items()
     assert mcu_chips.own_env(m.mcus, "dsp", {"A": "1"}) == {"A": "1"}
     assert "-kernel" not in main and other[other.index("-kernel") + 1] == flash
     # without high=pg0 the loader takes SH1's program
@@ -77,7 +77,7 @@ def test_the_dsp_is_booted_over_its_host_port_alone(tree):
     port, listens = links(args)["hpi"]
     assert name == "dsp" and not listens and "aisboot" not in links(args)
     assert argv == [runner, "-c", "1000000000000000", "-pollskip", "-hpilink", str(port), "-hpiboot",
-                    "-hpiid", "0x4421210A", "-fs", "48000"]
+                    "-hpiid", "0x4421210A", "-fs", "48000", "-horizon", "on"]
 
 
 def test_the_panel_is_on_sh0s_serial_port_and_interrupt_pin(tree):
@@ -85,8 +85,8 @@ def test_the_panel_is_on_sh0s_serial_port_and_interrupt_pin(tree):
     args, [_dsp, (name, argv)] = mixer_dsp.board_dsps(m, "/x", lay.logs, env)
     ports = links(args)
     assert name == "panel" and argv[2:4] == [m.id, "0"]
-    # the crossfader and the channel faders are on SH0's own converter
-    faders = ["adc.%d" % n for n in range(5 if m.id == "djm750mk2" else 3)]
+    # the crossfader and the channel faders are on SH0's own converter, and five of the DJM-450's knobs
+    faders = ["adc.%d" % n for n in range(5 if m.id == "djm750mk2" else 8)]
     assert argv[4:] == ["panel=%d" % ports["scif4"][0], "request=%d" % ports["pf17"][0]] + [
         "%s=%d" % (pin, ports[pin][0]) for pin in faders]
     assert all(ports[pin][1] for pin in ["scif4", "pf17"] + faders)
@@ -103,7 +103,8 @@ def test_the_mixer_starts_with_its_faders_up_and_its_knobs_half_way(tree):
     panel = mixer_panel.layout(tree[2].id)
     controls = mixer_panel.build({"size": panel["controls"], "fill": panel["initial"]}, b"")
     assert {pin: v[0] | v[1] << 8 for pin, v in mixer_panel.readings(panel, controls).items()} == {
-        "adc.%d" % n: 1020 if n else 512 for n in range(len(panel["inputs"]))}
+        "adc.%d" % n: v for n, v in enumerate([512] + [1020] * 4 if tree[2].id == "djm750mk2"
+                                              else [512, 1020, 1020, 512, 0, 512, 512, 512])}
     knobs = {f["name"]: controls[f["at"]] | controls[f["at"] + 1] << 8 for f in panel["fields"] if f.get("bits") == 10}
     assert knobs.pop("master_level") == 768 and set(knobs.values()) == {512}
 
@@ -145,9 +146,9 @@ def test_an_update_that_is_not_scrambled_is_carved_as_it_is(tmp_path):
 def test_the_flash_holds_the_sections_and_their_lengths(tmp_path):
     (tmp_path / "a.bin").write_bytes(b"abc")
     (tmp_path / "b.bin").write_bytes(b"defgh")
-    place_sections.main(["--size", "0x40", str(tmp_path / "flash.bin"), "0:a.bin", "0x10:b.bin:0x20"])
+    place_sections.main(["--size", "0x40", str(tmp_path / "flash.bin"), "0:a.bin", "0x10:b.bin:0x20", "0x30:=03ff"])
     want = bytearray(b"\xff" * 0x40)
-    want[:3], want[0x10:0x15], want[0x20:0x24] = b"abc", b"defgh", b"\0\0\0\x05"
+    want[:3], want[0x10:0x15], want[0x20:0x24], want[0x30:0x32] = b"abc", b"defgh", b"\0\0\0\x05", b"\x03\xff"
     assert (tmp_path / "flash.bin").read_bytes() == want
 
 

@@ -40,7 +40,7 @@ E="$S/../.."
 for src in "$E"/mods/*/*/preload.c; do
     [ -f "$src" ] || continue
     player="$(basename "$(dirname "$src")")" mod="$(basename "$(dirname "$(dirname "$src")")")"
-    family="$(sed -n 's/^MODEL_LINUX_FAMILY=\([a-z0-9-]*\).*/\1/p' "$E/models/$player.conf")"
+    family="$(sed -n 's/^MODEL_LINUX_FAMILY=\([a-z0-9-]*\).*/\1/p' "$(PYTHONPATH="$E" python3 -m launcher.units "$player")")"
     grep -q "^MODEL_GUEST_ARCH=$arch\b" "$E/linux/families/$family/family.conf" || continue
     lib="$(dirname "$out")/mods/$mod-$player.so"
     mkdir -p "$(dirname "$lib")"

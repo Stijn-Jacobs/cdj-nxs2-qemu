@@ -9,7 +9,8 @@
  *   +0x40 bit 4     in:  the DSP's HINT pin (active low), MAIN waits for it
  *                        to go low
  * Both DSP boards use the same two wires (the CDJ-2000 from 0x041C743C).
- * +0x60 bit 2 is the LED the firmware blinks when it has crashed. Bit 1 is
+ * +0x60 bit 2 is the lamp at the USB port, which the firmware also blinks when
+ * it has crashed. Bit 1 is
  * the USB STOP key, low while it is pressed: the panel decoder (0x0428E3D2,
  * 0x042F5A1A on the CDJ-2000NXS, 0x04294482 on the CDJ-900) takes three equal
  * reads in a row as the key's state. Held at power-on, the start-up panel
@@ -36,6 +37,7 @@
 #define DISPLAY_PF1     (1u << 2)
 #define REG_PANEL       0x60
 #define PANEL_USB_STOP_N (1u << 1)
+#define PANEL_USB_LAMP  (1u << 2)
 #define PANEL_USB_OC_N  (1u << 4)
 
 typedef struct CdjLatch {
@@ -120,6 +122,11 @@ void cdj2000_latch_answer_pin(bool (*level)(void), uint16_t mask)
 uint16_t cdj2000_latch_get(unsigned off)
 {
     return cdj_latch->reg[off / 2];
+}
+
+bool cdj2000_latch_usb_lamp(void)
+{
+    return cdj2000_latch_get(REG_PANEL) & PANEL_USB_LAMP;
 }
 
 static const VMStateDescription vmstate_latch = {

@@ -3,7 +3,7 @@
 The players that run Linux boot as a QEMU `virt` machine: a kernel.org kernel
 built here, the player's own root file system from its update, and a small
 overlay. Their profile sets `MODEL_PLATFORM=linux` and
-`MODEL_LAUNCH=vm` (see [models/README.md](../models/README.md)).
+`MODEL_LAUNCH=vm` (see [model profiles](../docs/models.md)).
 
 | path | what it is |
 |---|---|
@@ -22,10 +22,9 @@ family, the profile or the stand-in changed (no key needed) and starts QEMU.
 
 ## Adding a player
 
-A player on a known board is a profile: its player program and unit, its
-screen, its USB mailbox and the `standins.tbl` rows it uses, plus rows of its
-own where its devices, audio or code patches differ. A first boot logs every
-device the stand-in serves on the console (`logs/<model>.log`); a device the
+A player on a known board needs no code here, only a profile and rows of
+`standins.tbl`: [Adding a model](../docs/models.md#adding-a-model) has the
+steps. A first boot logs every device the stand-in serves on the console (`logs/<model>.log`); a device the
 player opens that has no row shows up there as an error of the player's own.
 A new board is a new family folder, and a new container format one more
 module in `unpack/`.

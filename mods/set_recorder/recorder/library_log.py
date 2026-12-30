@@ -81,18 +81,82 @@ def blocks(points):
         frame, sample = to, end
 
 
-def join(paths, out):
-    """The WAVs one after the other in `out`: [the frame each begins at], and the frames in all."""
+class Wav:
+    """A WAV by its bytes on the disk, whatever its header says of the sizes: the player
+    writes them when a recording ends, and on a full stick it may not get to that.
+    `form` is None and `frames` 0 where there is no sound to be had."""
+
+    def __init__(self, path):
+        self.path, self.form, self.at, self.frames, self.mended = path, None, 0, 0, False
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            riff, says, kind = struct.unpack("<4sI4s", f.read(12).ljust(12, b"\0"))
+            if riff != b"RIFF" or kind != b"WAVE":
+                if size and (riff, kind) != (b"\0" * 4, b"\0" * 4):
+                    raise ValueError("%s is no WAV" % path)
+                return
+            while len(head := f.read(8)) == 8:
+                name, length = struct.unpack("<4sI", head)
+                if name == b"data":
+                    room = size - f.tell()
+                    self.mended = room > 0 and (not says or not 0 < length <= room)
+                    if self.form and self.form[2]:
+                        self.at, self.frames = f.tell(), (length if 0 < length <= room else room) // self.width
+                    break
+                if name == b"fmt ":
+                    _tag, channels, rate, _bytes, _block, bits = struct.unpack("<HHIIHH", f.read(16).ljust(16, b"\0"))
+                    self.form = channels, (bits + 7) // 8, rate
+                    f.seek(length - 16, os.SEEK_CUR)
+                else:
+                    f.seek(length, os.SEEK_CUR)
+                f.seek(length % 2, os.SEEK_CUR)
+
+    @property
+    def width(self):
+        """Bytes in a frame."""
+        return self.form[0] * self.form[1]
+
+    def sound(self):
+        with open(self.path, "rb") as f:
+            f.seek(self.at)
+            left = self.frames
+            while left:
+                data = f.read(min(left, CHUNK) * self.width)
+                yield data
+                left -= len(data) // self.width
+
+
+def join(paths, out, ends, rate):
+    """The WAVs one after the other in `out`: [the frame each begins at], and the frames in all.
+    One without sound is silence there, up to its frame in `ends`, where the log says each
+    ended, so that what comes after it stays in its place; `rate` is for when all are."""
+    wavs = [Wav(path) for path in paths]
+    # The last end is the recorder's own; the others are seen a moment late.
+    ends = list(ends)
+    for n in range(len(wavs) - 1, 0, -1):
+        if not wavs[n].frames:
+            break
+        ends[n - 1] = ends[n] - wavs[n].frames
+    channels, width, rate = next((wav.form for wav in wavs if wav.frames), (2, 2, rate))
     starts, total = [], 0
     with wave.open(out, "wb") as to:
-        for path in paths:
+        to.setparams((channels, width, rate, 0, "NONE", ""))
+        for wav, end in zip(wavs, ends):
             starts.append(total)
-            with wave.open(path, "rb") as part:
-                if not total:
-                    to.setparams(part.getparams())
-                for data in iter(lambda part=part: part.readframes(CHUNK), b""):
-                    to.writeframesraw(data)
-                    total += len(data) // (part.getsampwidth() * part.getnchannels())
+            name = os.path.basename(wav.path)
+            for data in wav.sound():
+                to.writeframesraw(data)
+            total += wav.frames
+            if wav.frames:
+                if wav.mended:
+                    print("%s has no right length in its header; all %.1f s of sound in the file are taken"
+                          % (name, wav.frames / rate))
+                continue
+            silent = max(0, end - total)
+            for at in range(0, silent, CHUNK):
+                to.writeframesraw(bytes(min(CHUNK, silent - at) * channels * width))
+            print("%s has no sound in it: the set is silent from %.1f to %.1f s" % (name, total / rate, (total + silent) / rate))
+            total += silent
     return starts, total
 
 
@@ -118,6 +182,13 @@ def _wavs(spec, found):
     return names if found[-1][0] == "E" else names + [spec["log"]["unnamed_wav"]]
 
 
+def _ends(found):
+    """The frame at which each of those WAVs ended, as the log has it."""
+    named = [frame for kind, _n, frame, _data in found if kind == "N"]
+    last = max(frame for _k, _n, frame, _d in found)
+    return named[:-1] + [last] if found[-1][0] == "E" else named + [last]
+
+
 def beside(spec, data):
     """The files that belong to a log, in its folder."""
     return _wavs(spec, records(data))
@@ -130,7 +201,7 @@ def read(player, spec, paths, folder, tracks):
         found = records(f.read())
     where = os.path.dirname(os.path.abspath(paths[0]))
     starts, _total = join([os.path.join(where, name) for name in _wavs(spec, found)],
-                          os.path.join(folder, setfolder.MASTER))
+                          os.path.join(folder, setfolder.MASTER), _ends(found), spec["position_rate"])
     lines, asked = [], Asked(found[0][3].decode(), spec)
     log = changes.SetLog(spec, asked, lines.append, tracks[0], folder, players.mixer(player.id), spec["log"]["master"])
     log.begin(spec["position_rate"])

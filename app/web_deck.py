@@ -18,7 +18,8 @@ and then zlib: kind 0 the whole frame, as the board wrote it (big-endian
 RGB565), kind 1 that XORed with the last frame this page was sent. Each page
 gets the newest frame when it is ready for one, at most --fps (?fps=) a
 second, and a whole one every KEY_S; a slow page skips frames rather than
-falling behind.
+falling behind. The deck's lamp frame goes out when it changes, as the text
+message {"panel": hex}, empty once the deck has stopped sending it.
 
 On loopback anyone on this PC can open it, as they can the relay. With
 --bind on a LAN address (`./start.sh --web lan`) every request needs the
@@ -100,6 +101,11 @@ class Deck:
 
     def send(self, datagram):
         self.relay.send(self.tag, datagram)
+
+    def lamps(self):
+        """MAIN's last frame to the panel MCU, which holds the lamps; b"" with none."""
+        state = self.relay.state(self.tag)
+        return state.pnl if state.live and state.pnl else b""
 
     def latest(self):
         """(seq, raw) of the newest frame, or (None, None) before the first."""
@@ -205,6 +211,7 @@ class Page:
     def _send_frames(self):
         ws, deck = self.ws, self.deck
         sent = None                     # (seq, raw) this page has now
+        lamps = b""                     # the lamp frame it has
         due = next_ping = time.monotonic()
         next_key, frames, nbytes, since = 0.0, 0, 0, due
         try:
@@ -213,6 +220,9 @@ class Page:
                 if now >= next_ping:
                     ws.ping()
                     next_ping = now + self.PING_S
+                if deck.lamps() != lamps:
+                    lamps = deck.lamps()
+                    ws.send_text(json.dumps({"panel": lamps.hex()}))
                 seq, raw = deck.latest()
                 if raw is None or now < due or (sent and seq == sent[0]):
                     time.sleep(self.POLL_S)

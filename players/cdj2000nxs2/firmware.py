@@ -254,6 +254,13 @@ REPORT_FRAMEWORK = (0x084F9DB2, Anchor(sig=[0x2F86, 0x2F96, 0x2FA6, 0x2FB6, 0x2F
 # The stock beat grid record (count at +16), as the grid completion loads it.
 BEAT_GRID = (0x0BF5BFFC, Anchor(sig=[0xDC7C, 0xED00, 0xE014, 0x58C3, 0x28D1, 0x5AC3], index=0, literal=True))
 
+# -- display addresses imported by more than one mod --------------------------
+
+# The screen's brightness in percent, as its getter reads it (its setter and
+# the next function follow).
+BRIGHTNESS = (0x10DC1540, Anchor(sig=[0xD63D, 0x000B, 0x6062, 0xD23B, 0x000B, 0x2242, 0xD036, 0x000B, 0x0009],
+                                 index=0, literal=True))
+
 # -- what the launcher pokes while it runs the player (launcher/sites.py) ------
 
 LAUNCHER = dict(

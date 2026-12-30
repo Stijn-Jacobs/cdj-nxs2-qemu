@@ -69,6 +69,9 @@ class FakeState:
     def ensure(self, tag):
         self.ensured.append(tag)
 
+    def sent(self, tag, off, datagram, sender):
+        self.ensured.append((tag, datagram))
+
     def add_client(self, w):
         self.clients.add(w)
 
@@ -86,7 +89,7 @@ def test_handler_forwards_good_lines_and_defaults_the_op(capsys):
     h.wfile = io.BytesIO()
     h.handle()
     assert fanout.sock.sent == [(b"0x14:1:150:or", "show1"), (b"0x12:16:150:or", "show2")]
-    assert server.state.ensured == ["show1", "show2"]
+    assert server.state.ensured == ["show1", ("show1", "0x14:1:150:or"), "show2", ("show2", "0x12:16:150:or")]
     assert server.state.clients == set()
     assert "malformed: 'garbage'" in capsys.readouterr().out
 

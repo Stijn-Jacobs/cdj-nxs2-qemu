@@ -2,6 +2,7 @@
 """Shared test helpers: paths, running a script, and lifting functions out of
 scripts that do their work at import time."""
 import ast
+import hashlib
 import os
 import stat
 import struct
@@ -13,6 +14,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def path(*parts):
     return os.path.join(ROOT, *parts)
+
+
+def profile_path(root, unit, shelf="players"):
+    """Where a made-up unit's profile goes under `root`, its folder made."""
+    path = root / shelf / unit / "model.conf"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def run_script(rel, *args, cwd=None):
@@ -83,6 +91,49 @@ def cpio_entries(data):
         out[name] = (mode, (fields[9], fields[10]) if stat.S_ISCHR(mode) or stat.S_ISBLK(mode)
                      else data[pos:pos + size])
         pos += size + -size % 4
+
+
+def xts(key, data, first_sector, encrypt):
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    out = b""
+    for off in range(0, len(data), 512):
+        c = Cipher(algorithms.AES(key), modes.XTS((first_sector + off // 512).to_bytes(16, "little")))
+        op = c.encryptor() if encrypt else c.decryptor()
+        out += op.update(data[off:off + 512])
+    return out
+
+
+def af_split(mk, stripes):
+    """LUKS1's anti-forensic split, the inverse of luks1_iso.af_merge."""
+    material, d = b"", bytes(len(mk))
+    for i in range(stripes - 1):
+        s = bytes((i * 37 + j) & 0xff for j in range(len(mk)))
+        material += s
+        d = bytes(x ^ y for x, y in zip(d, s))
+        d = b"".join(hashlib.sha256(struct.pack(">I", n) + d[n * 32:n * 32 + 32]).digest()
+                     for n in range(len(mk) // 32))
+    return material + bytes(x ^ y for x, y in zip(d, mk))
+
+
+def luks_volume(passphrase, image, mk=bytes(range(64))):
+    """A LUKS1 volume over `image`, with keyslot 0 opened by passphrase."""
+    iters, stripes, km_sector, payload_sector = 1000, 4, 8, 16
+    mk_salt, slot_salt = b"m" * 32, b"s" * 32
+    hdr = bytearray(payload_sector * 512)
+    hdr[0:8] = b"LUKS\xba\xbe\0\1"
+    hdr[8:11], hdr[40:51], hdr[72:78] = b"aes", b"xts-plain64", b"sha256"
+    hdr[104:112] = struct.pack(">II", payload_sector, len(mk))
+    hdr[112:132] = hashlib.pbkdf2_hmac("sha256", mk, mk_salt, iters, 20)
+    hdr[132:164] = mk_salt
+    hdr[164:168] = struct.pack(">I", iters)
+    hdr[208:256] = struct.pack(">II", 0x00AC71F3, iters) + slot_salt + struct.pack(">II", km_sector, stripes)
+    for i in range(1, 8):
+        hdr[208 + 48 * i:216 + 48 * i] = struct.pack(">II", 0x0000DEAD, 0)
+    slot_key = hashlib.pbkdf2_hmac("sha256", passphrase, slot_salt, iters, len(mk))
+    material = af_split(mk, stripes)
+    material += bytes(-len(material) % 512)
+    hdr[km_sector * 512:km_sector * 512 + len(material)] = xts(slot_key, material, 0, True)
+    return bytes(hdr) + xts(mk, image, 0, True)
 
 
 def iso_image(files):

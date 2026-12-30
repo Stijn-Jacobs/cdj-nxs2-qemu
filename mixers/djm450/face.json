@@ -411,7 +411,7 @@
     {"action": "ch2_cue", "rect": [139.66, 169.2, 160.26, 178.8], "kind": "lens", "label": "CUE", "font": 10.7, "color": [255, 164, 44], "clear": true},
     {"action": "ch2_fader", "fader": [149.92, 244.8, 149.92, 200.0], "kind": "sloped", "cap": [20.8, 9.1], "reach": 14.1, "ticks": 11, "plate": 3.7, "rest": 1.0},
     {"action": "master_cue", "rect": [104.66, 169.2, 125.26, 178.8], "kind": "lens", "label": "CUE", "font": 10.7, "color": [255, 164, 44], "clear": true},
-    {"action": "crossfader", "fader": [92.5, 285.4, 137.5, 285.4], "kind": "sloped", "cap": [20.8, 9.1], "reach": 12.1, "ticks": 11, "plate": 2.75, "rest": 0.5, "center": true},
+    {"action": "crossfader", "fader": [137.5, 285.4, 92.5, 285.4], "kind": "sloped", "cap": [20.8, 9.1], "reach": 12.1, "ticks": 11, "plate": 2.75, "rest": 0.5, "center": true},
     {"action": "master_level", "knob": [115, 31.1, 8.25], "marks": "ends", "kind": "banded", "rest": 0.751},
     {"action": "eq_curve", "rect": [107.66, 204, 122.3, 214], "kind": "slide_framed", "positions": 2, "rest": 1.0},
     {"action": "crossfader_curve", "rect": [107.66, 224, 122.3, 234], "kind": "slide_framed", "positions": 3, "rest": 0.5},

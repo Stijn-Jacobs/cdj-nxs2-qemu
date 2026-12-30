@@ -49,7 +49,7 @@ or a player added to the registries shows with no file of the page changed.
 | its picture and the picture's words | the `<picture>` on its own page, `mods/<mod>/README.md` |
 | held back from the page | `MOD_WITHHELD` |
 | into the memory of a running player | `MOD_MEMORY`, and `LIVE_MEMORY` in `players/<model>/firmware.py` |
-| the player, its version, update and support page | `models/<model>.conf` |
+| the player, its version, update and support page | `players/<model>/model.conf` |
 | a player's face | `faces/<model>.webp`, the one the app draws, cut out; without it the player is listed by name |
 
 ## The two ways

@@ -11,7 +11,6 @@ Linux player (launcher/panel_share.py) `<tag> sent ...` is a level the bridge se
 
 import base64
 import binascii
-import collections
 import os
 import socket
 import sys
@@ -59,6 +58,7 @@ class DeckState:
 
     def __init__(self):
         self.pnl = None
+        self.pages = {}                 # MAIN's further status pages: page -> (frame, when it came)
         self.frm = {}
         self.vu = (0.0, 0.0)
         self.seen = float("-inf")
@@ -160,7 +160,7 @@ class RelayLink:
         self.sock = None
         self.lock = threading.Lock()
         self.states = {}
-        self.moved = collections.deque(maxlen=256)   # (tag, datagram) of levels another client set
+        self.moved = {}                 # tag -> what other clients sent since the last take()
         self.status = f"panel: waiting for the relay on {host}:{port}"
         self.closed = False
         self.thread = threading.Thread(target=self._run, name="relay", daemon=True)
@@ -198,6 +198,28 @@ class RelayLink:
             except OSError:
                 return False
 
+    KEY_OPS = ("hold", "rel", "or")
+
+    def _sent(self, tag, datagram):
+        """Keep the last word on each control another client works: a turning
+        platter sends hundreds of lines a second, which push nothing out."""
+        field, _, rest = datagram.partition(":")
+        value, _, op = rest.partition(":")
+        op = op.rpartition(":")[2]
+        place = (field, value, "key") if op in self.KEY_OPS else (field, op)
+        with self.lock:
+            moved = self.moved.setdefault(tag, {})
+            if op == "rot" and place in moved:      # detents add up
+                datagram = "%s:%d:0:rot" % (field, int(value) + int(moved[place].split(":")[1]))
+            moved[place] = datagram
+
+    def take(self, tag):
+        """The datagrams others sent this deck since the last call, one a control."""
+        if tag not in self.moved:
+            return []
+        with self.lock:
+            return list(self.moved.pop(tag).values())
+
     def _run(self):
         while not self.closed:
             try:
@@ -229,7 +251,7 @@ class RelayLink:
             self.state(tag).jog_part(payload)
             return
         if word == "sent":
-            self.moved.append((tag, payload))
+            self._sent(tag, payload)
             return
         if word == "joglit":
             self.state(tag).jog_lit = int(payload) if payload.isdigit() else None
@@ -249,6 +271,8 @@ class RelayLink:
         st.seen = time.monotonic()
         if kind == "pnl":
             st.pnl = value
+        elif leds.panel_page(kind):
+            st.pages[leds.panel_page(kind)] = value, st.seen
         elif kind == "frm":
             st.frm = value
         elif kind == "vu":
@@ -266,8 +290,14 @@ class DeckLink:
     def send(self, tag, datagram):
         return self.relay.send(tag, datagram)
 
+    def take(self, tag):
+        return self.relay.take(tag)
+
     def latest_frame(self, now, page=1):
         """MAIN's last panel frame, while the deck is still publishing."""
+        if page > 1:
+            frame, seen = self.state.pages.get(page, (None, float("-inf")))
+            return frame if now - seen < leds.STALE_S else None
         return self.state.pnl if self.state.live else None
 
     def lit(self, off, mask, page=1):

@@ -21,10 +21,12 @@ usage:
     gui_artwork.py [out.bin]      write the archive (default extract/artblob.bin)
     gui_artwork.py --list N       print the first N resource records
 """
+import os
 import struct
 import sys
 
-import lzss_decode as L
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+from firmware.formats import packed
 
 REGION = 0x150000        # file offset of the artwork archive
 RECSIZE = 0x2C
@@ -44,7 +46,7 @@ def archive():
     end = REGION + 4 + clen
     print('region 0x%X  compressed 0x%X  ends 0x%X  (zeros after: %s)'
           % (REGION, clen, end, not any(img[end:end + 4096])), file=sys.stderr)
-    d = bytes(L.unpack(img[:end], REGION + 4))
+    d = packed.unpack(img, REGION, '>')[1]
     want = struct.unpack_from('>I', d, 0x18 + 12)[0] if len(d) > 0x28 else 0
     print('decoded 0x%X bytes; records declare 0x%X  (agree: %s)'
           % (len(d), want, len(d) == want), file=sys.stderr)

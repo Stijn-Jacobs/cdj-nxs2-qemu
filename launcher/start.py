@@ -6,7 +6,7 @@ bridge. Ctrl-C stops everything.
 
   usage: ./start.sh             start
          ./start.sh --model <id>   start that player (cdj2000nxs2, the default,
-                                 an older one, or a Linux player: see models/);
+                                 an older one, or a Linux player: see docs/models.md);
                                  setup.sh stores the one you chose in cdj.conf
          ./start.sh --app       start with the virtual deck app as the window
                                  (every player that has a face in players/; a player
@@ -27,7 +27,8 @@ bridge. Ctrl-C stops everything.
                                  in docs/using-the-deck.md)
          ./start.sh --booth     start the mixer and the players of the booth
                                  ./setup.sh --booth made, with the sound
-                                 from the mixer
+                                 from the mixer, all in one window (--no-app:
+                                 a window for each)
          ./start.sh stop        stop the running players from another shell
          ./start.sh --dry-run   show what would be started
   env:   every knob of scripts/run/rig.sh still works (AUDIODEV=, NOSOUND=1,
@@ -40,7 +41,6 @@ import glob
 import ipaddress
 import json
 import os
-import re
 import secrets
 import shlex
 import shutil
@@ -50,7 +50,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import booth_run, chain, conf, controller, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, setup, sites, units, vm
+from . import boot_deck, booth_run, chain, conf, controller, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, setup, sites, units, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout, commands
@@ -108,7 +108,7 @@ def _vnc_screens(lay, env, decks):
 
 
 WEB_PORT = 7210
-MIXER_APP_PORT = 7220
+MIXER_APP_PORT = booth_run.PANEL_PORT
 # The app's screen ports of a mixer, clear of those a player started at the same moment looks for.
 MIXER_VNC_BASE = 5930
 
@@ -227,7 +227,7 @@ def _rebuild_if_stale(lay, player, env, dry):
             chain.err("the rebuild failed (./build.sh %s); STALE_CHECK=0 ./start.sh starts the old build" % phase)
             return False
         elif phase in QEMU_PHASES:
-            env = dict(env, PATCHED="1")        # the next one finds patches/ applied
+            env = dict(env, PATCHED="1")        # the next one finds hw/patches/ applied
     return True
 
 
@@ -314,6 +314,13 @@ def _offer_faster_module(lay, player, env, dry):
         chain.err("the DSP module build failed; starting with the old one")
 
 
+def _rig_log(env):
+    """The rig's log behind the virtual deck, in logs/. Every player of a booth
+    is a start of its own, so each has its own."""
+    n = env.get("CDJ_BOOTH_PLAYER")
+    return "booth-ch%s-rig.log" % n if n else "rig.log"
+
+
 def _warn_about_module(lay, player, env):
     """Behind the virtual deck the rig writes to logs/rig.log, so what it says
     about a DSP module that is missing or no longer fits is said here too."""
@@ -334,7 +341,7 @@ def _offer_mixer_module(lay, player, env, dry):
     build it, offers to do that now and starts with the player's own mixer.
     "never" is remembered for this player in cdj.conf."""
     if (dry or not stdin_is_tty() or env.get(mixer_dsp.TOLD) != "1"
-            or chain.pgrep_count("qemu-system")):       # a running player would starve the build's own play
+            or chain.running_qemus()):       # a running player would starve the build's own play
         return
     values = conf.load(lay.conf)
     never = values.get(NEVER_ASK_DSP, "").split()
@@ -365,11 +372,7 @@ def _offer_mixer_module(lay, player, env, dry):
 
 def _deck_qemus():
     """The process ids of the SH players' QEMUs that run now."""
-    if host.is_windows():
-        out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True).stdout
-        return {int(pid) for pid in re.findall(rb'^"qemu-system-sh4(?:eb)?\.exe","(\d+)"', out, re.M)}
-    return {int(pid) for how in (["-x", "qemu-system-sh4"], ["-f", "qemu-system-sh4eb"])
-            for pid in subprocess.run(["pgrep"] + how, capture_output=True).stdout.split()}
+    return {pid for pid, name in chain.running_qemus().items() if name.startswith("qemu-system-sh4")}
 
 
 def _end(pid):
@@ -447,17 +450,21 @@ def main(argv):
         chain.err("--booth starts the mixer and players ./setup.sh --booth chose, so it takes no --model")
         return 2
     if booth and dry:
-        return booth_run.main(lay, conf.load(lay.conf, warn=chain.err), dry)
+        return booth_run.main(lay, conf.load(lay.conf, warn=chain.err), dry, app)
     if not os.path.isfile(lay.conf):
         chain.err("no cdj.conf yet -- run ./setup.sh first (it builds, prepares the firmware")
         chain.err("and the USB stick, and asks how you want the decks set up).")
         return 1
     values = conf.load(lay.conf, warn=chain.err)
     if booth:
-        return booth_run.main(lay, values, dry)
+        return booth_run.main(lay, values, dry, app)
     c = conf.with_start_defaults(values)
     if os.environ.get("CDJ_BOOTH_PLAYER"):
         c.update(booth_run.player_settings(os.environ, c))
+    if os.environ.get("CDJ_BOOTH_SPEAKERS"):
+        c["CDJ_AUDIO"] = "1"    # a booth's mixer: cdj.conf's "sound" is of a player on its own
+    if os.environ.get("CDJ_APP_ATTACH"):
+        app = True              # drawn in the booth's window
     if phones:
         c["CDJ_HEADPHONES"] = phones
     try:
@@ -476,6 +483,11 @@ def main(argv):
     left_off = mods.left_off(lay, player.id, c, os.environ)
     if left_off:
         say("not made for the %s, so left off: %s (docs/mods.md)" % (player.title, ", ".join(m.key for m in left_off)))
+    offered = mods.load(lay, player.id)
+    alone = mods.missing_need(offered, mods.chosen(offered, c, os.environ))
+    if alone:
+        chain.err(alone + " (./setup.sh --reconfigure)")
+        return 1
     if app and not player.is_rig and not player.app_face:
         say("the virtual deck app has no face for the %s yet; starting its plain window" % player.title)
     differ = firmware.differing_images(model.extract_dir(lay, player), player)
@@ -511,6 +523,8 @@ def main(argv):
         use_app = (c["CDJ_APP"] == "1" or not player.has_window) if app is None else app
         if player.is_mixer and not player.has_audio:
             say(player.silent_note)
+        elif player.is_mixer and not os.environ.get("CDJ_BOOTH_DSP"):
+            say("the %s alone has nothing to play: ./start.sh --booth starts it with players." % player.title)
         return _start_deck(lay, player, c, dry, use_app and bool(player.app_face))
     if app is None:
         # The packaged program's window is the virtual deck app unless the
@@ -530,10 +544,10 @@ def main(argv):
     if lay.packaged:
         env["MAIN_QEMU"], env["GUI_QEMU"] = lay.qemu_binaries()
     env.update(RELAY_PORT=c["CDJ_RELAY_PORT"], DJLINK=c["CDJ_DJLINK"], GROUP=c["CDJ_GROUP"])
-    # setup.sh already steered CDJ_RELAY_PORT clear of a reserved range, but
-    # Windows picks new Hyper-V/WSL ranges on every boot, so the port it chose
-    # then can be inside one now. Check again here, not just at setup time.
-    if host.is_windows():
+    # setup.sh already steered CDJ_RELAY_PORT clear, but another player can have
+    # it now, and Windows reserves new ranges on every boot. Pick it here, for as
+    # long as this start runs.
+    if not env.get("CDJ_BOOTH_RELAY"):      # a booth has picked it, and told the others
         want = int(env["RELAY_PORT"])
         env["RELAY_PORT"] = str(host.pick_tcp_port(want))
         if env["RELAY_PORT"] != str(want):
@@ -622,6 +636,7 @@ def main(argv):
         if web_cmd:
             say("web deck:   %s > logs/web.log" % " ".join(shlex.quote(a) for a in web_cmd))
         return 0
+    boot_deck.claim_names(lay, env, [c["CDJ_NAME"] + str(n + 1) for n in range(int(decks))])
     if web_cmd:
         say("deck in the browser: %s" % web_url)
     return run(lay, env, launch, bridge, app_cmd, web_cmd)
@@ -673,23 +688,34 @@ def _midi_python(lay, c):
     return py
 
 
+def _alone(lay, player):
+    """The bridge's --booth for one Linux player, which takes its lines at --relay."""
+    return "1:%s:%s:0" % (player.id, booth_run.tag(lay, 0, player))
+
+
 def _vm_bridge(lay, player, c):
     """The controller bridge's command for a Linux player, which takes its
     lines on the player's panel port (vm.start adds it), or None."""
     if c["CDJ_CONTROLLER"] == "none":
-        if any(vm.mapping(lay, player, name) for name, _ in profiles.available()):
+        named = [name for name, _ in profiles.available()]
+        own = any(vm.mapping(lay, player, name) for name in named)
+        if own or any(vm.plays_alone(player, name) for name in named):
             say("a MIDI controller can play the %s: ./setup.sh --reconfigure sets one up, or run" % player.title)
-            say("midi/bridge.py --controller <name> --model %s --relay 127.0.0.1:<the panel port below>" % player.id)
+            say("midi/bridge.py --controller <name> %s --relay 127.0.0.1:<the panel port below>" % (
+                "--model " + player.id if own else "--booth " + _alone(lay, player)))
         return None
     mapping = vm.mapping(lay, player, c["CDJ_CONTROLLER"])
-    if not mapping:
+    alone = not mapping and vm.plays_alone(player, c["CDJ_CONTROLLER"])
+    if not mapping and not alone:
         say("controller '%s' has no mapping for the %s; starting without it" % (c["CDJ_CONTROLLER"], player.title))
         return None
     py = _midi_python(lay, c)
     if not py:
         return None
-    return py + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"],
-                 "--mapping", mapping, "--model", player.id]
+    py += ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"]]
+    if alone:
+        return py + ["--booth", _alone(lay, player)]
+    return py + ["--mapping", mapping, "--model", player.id]
 
 
 def _start_deck(lay, player, c, dry, app=False):
@@ -720,23 +746,55 @@ def _start_deck(lay, player, c, dry, app=False):
         # The app sends every key to the one panel port it is given.
         say("the virtual deck app drives one older deck so far; starting the %d plain windows" % decks)
         app = False
-    app_cmd = []
+    app_cmd, relays, bridge = [], [], []
+    booth_relay = env.get("CDJ_BOOTH_RELAY", "")
+    if not player.is_mixer and (booth_relay or c["CDJ_CONTROLLER"] != "none"):
+        relays, bridge = _deck_relays(lay, player, c, env, decks, booth_relay)
+    # A mixer's controls go to its panel stand-in (launcher/mixer_relay.py): the
+    # window's, and in a booth, which names the port, its controller's.
+    port = nonempty(env, "CDJ_BOOTH_PANEL", "") if player.dsps else ""
+    if player.dsps and (app or port):
+        port = port or str(host.pick_tcp_port(MIXER_APP_PORT))
+        env["CDJ_MIXER_APP"] = "%s:%s" % (booth_run.tag(lay, 0, player), port)
     if app:
         app_cmd = _face_app(lay, c, player, env)
         if app_cmd is None:
             return 1
         if player.dsps:
-            # A mixer: its controls go to its panel stand-in (launcher/mixer_relay.py).
-            port = host.pick_tcp_port(MIXER_APP_PORT)
-            with open(os.path.join(units.folder(player.app_face, lay.emu), "face.json"), encoding="utf-8") as f:
-                env["CDJ_MIXER_APP"] = "%s1:%d" % (json.load(f)["tag"], port)
-            app_cmd += ["--relay", "127.0.0.1:%d" % port]
+            app_cmd += ["--relay", "127.0.0.1:" + port]
             return deck.start(player, env, dry, app_cmd, decks)
-        env["CDJ_PANEL_KEYSOCK"] = nonempty(env, "CDJ_PANEL_KEYSOCK", str(host.pick_udp_port(deck.PANEL_KEY_PORT)))
+        if relays:
+            # The relay has the panel's ports; the app is one more client of it.
+            app_cmd += ["--panel-port", "0", "--relay", "127.0.0.1:%d" % relays[0][1]]
+            return deck.start(player, env, dry, app_cmd, decks, relays, bridge)
+        env["CDJ_PANEL_KEYSOCK"] = nonempty(env, "CDJ_PANEL_KEYSOCK", str(deck.free_udp_block(deck.PANEL_KEY_PORT)))
         env["CDJ_PANEL_STATESOCK"] = nonempty(env, "CDJ_PANEL_STATESOCK",
-                                              str(host.pick_udp_port(deck.PANEL_STATE_PORT)))
+                                              str(deck.free_udp_block(deck.PANEL_STATE_PORT)))
         app_cmd += ["--panel-port", env["CDJ_PANEL_KEYSOCK"], "--state-port", env["CDJ_PANEL_STATESOCK"]]
-    return deck.start(player, env, dry, app_cmd, decks)
+    return deck.start(player, env, dry, app_cmd, decks, relays, bridge)
+
+
+def _deck_relays(lay, player, c, env, decks, booth_relay):
+    """([(tag, port)] of each deck's relay, the controller's command or []),
+    with the panel ports they take in `env`. In a booth, which gives the port,
+    the controller is the booth's own."""
+    bridge = []
+    if not booth_relay:
+        bridge = _midi_python(lay, c)
+        if not bridge:
+            return [], []
+    for knob, wanted in (("CDJ_PANEL_KEYSOCK", deck.PANEL_KEY_PORT), ("CDJ_PANEL_STATESOCK", deck.PANEL_STATE_PORT)):
+        env[knob] = nonempty(env, knob, str(deck.free_udp_block(wanted, decks)))
+    relays, port = [], int(booth_relay or c["CDJ_RELAY_PORT"])
+    for n in range(1, decks + 1):
+        port = port if booth_relay else host.pick_tcp_port(port)
+        relays.append(("%s%d" % (c["CDJ_NAME"], n), port))
+        port += 1
+    if bridge:
+        bridge = bridge + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"]]
+        for n, (tag, port) in enumerate(relays, 1):
+            bridge += ["--booth", "%d:%s:%s:%d" % (n, player.id, tag, port)]
+    return relays, bridge
 
 
 def _face_app(lay, c, player, env):
@@ -788,19 +846,30 @@ def run(lay, env, launch, bridge, app_cmd, web_cmd=()):
         else:
             say("the first boot takes a minute; then press USB (or LINK) to browse, load a track and play.")
         if not app_cmd:
-            return subprocess.Popen(launch, env=env).wait()
+            rc = subprocess.Popen(launch, env=env).wait()
+            why = chain.stop_reason(env["LAUNCHER_STOP_FILE"])
+            if why:
+                chain.err(why)
+            return rc or int(bool(why))
         # With the app, the rig runs behind it and lives as long as its window:
         # closing the window or Ctrl-C stops the decks.
-        with open(os.path.join(lay.logs, "rig.log"), "wb") as log:
+        name = _rig_log(env)
+        with open(os.path.join(lay.logs, name), "wb") as log:
             rig = subprocess.Popen(launch, env=env, stdout=log, stderr=subprocess.STDOUT)
-        say("decks starting (logs: logs/rig.log, logs/app.log); the virtual deck window opens now.")
-        window = subprocess.Popen(app_cmd, env=env)
+        say("decks starting (logs: logs/%s, logs/app.log); the virtual deck window opens now." % name)
+        window = chain.open_app(app_cmd, env)
         while window.poll() is None and rig.poll() is None and not os.path.exists(env["LAUNCHER_STOP_FILE"]):
             time.sleep(0.5)
+        why = chain.stop_reason(env["LAUNCHER_STOP_FILE"])
+        if rig.poll() and not why:
+            why = "the decks stopped by themselves (exit code %d): see logs/%s" % (rig.returncode, name)
         open(env["LAUNCHER_STOP_FILE"], "a").close()
         if window.poll() is None:
             window.terminate()
         rig.wait()
+        if why:
+            chain.err(why)
+            return 1
         say("stopped.")
         return 0
     finally:

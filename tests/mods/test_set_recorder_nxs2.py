@@ -47,7 +47,7 @@ def end(ms):
 
 def lines(data):
     found = deck_log.Deck(deck_log.rows(data), LOG,
-                          lambda path, number, seconds: {"file": path or number, "duration": seconds})
+                          lambda path, number, seconds, source: {"file": path or number, "duration": seconds})
     return [(round(x["t"], 3), x["event"], x["value"]) for x in found.lines]
 
 
@@ -123,6 +123,82 @@ def test_two_players_logs_are_laid_together_by_the_beats_they_heard():
     assert abs(seconds + late / 1000 - 0.001) < 0.0011 and spread <= 0.001 and count == 40
     assert lay.lay_together(decks) == []
     assert decks[1].lines[1]["event"] == "load" and abs(decks[1].lines[1]["t"] - late / 1000) < 0.003
+
+
+def others(player, sent, arrived, rows, first=0, trip=4, lost=0):
+    """Records of a linked player as they stand in the log of another."""
+    return (struct.pack("<BBBBIIIIII", 7, player, len(rows) // 32, bool(lost), arrived & 0xFFFFFFFF, sent & 0xFFFFFFFF,
+                        trip, first, 77, lost).ljust(32, b"\0") + rows)
+
+
+AHEAD = 0x12345             # how far the linked player's clock is before this one's
+
+
+def linked(ms, record):
+    """One of the records above, of a player whose clock is AHEAD."""
+    at = 28 if record[0] == 0 else 4
+    return record[:at] + struct.pack("<I", tick(ms) + AHEAD & 0xFFFFFFFF) + record[at + 4:]
+
+
+def read(tmp_path, data, **named):
+    log = tmp_path / "stick" / "CDJ-SET" / "0001.SET"
+    log.parent.mkdir(parents=True)
+    log.write_bytes(data)
+    recset.convert([str(log)], str(tmp_path / "set"), named)
+    return [json.loads(line) for line in (tmp_path / "set" / "set.jsonl").read_text("utf-8").splitlines()]
+
+
+def test_one_log_has_the_records_of_a_linked_player_on_its_own_clock(tmp_path):
+    first = (linked(1000, head(3)) + load(0, 7, "B:/a.mp3").replace(struct.pack("<I", tick(0)),
+                                                                     struct.pack("<I", tick(1000) + AHEAD & 0xFFFFFFFF))
+             + linked(1000, state(0, 5000)))
+    again = linked(2000, head(3)) + linked(2000, load(0, 7)) + linked(2000, state(0, 6000))
+    data = (head(1) + state(0, 0) + others(3, tick(1010) + AHEAD, tick(1012), first)
+            + others(3, tick(2010) + AHEAD, tick(2052), again, 4, trip=80)
+            + state(100, 100)
+            + others(3, tick(2510) + AHEAD, tick(2512), linked(2500, state(0, 6500, 0, 5)), 7) + end(3000))
+    rows = [x for x in read(tmp_path, data) if x["deck"] == 3]
+    assert [(x["event"], x["value"]) for x in rows if x["event"] in ("play", "stop", "jump")] == [
+        ("play", 5.0), ("stop", 6.5)]
+    assert len([x for x in rows if x["event"] == "load"]) == 1
+    assert [x["t"] for x in rows if x["event"] in ("load", "play", "stop")] == [1.0, 1.0, 2.5]
+
+
+def test_what_a_linked_player_lost_is_said(tmp_path, capsys):
+    rows = linked(0, head(3)) + linked(1000, state(0, 0))
+    data = (head(1) + state(0, 0) + others(3, tick(1010) + AHEAD, tick(1012), rows)
+            + others(3, tick(9010) + AHEAD, tick(9012), linked(9000, state(0, 8000)), 300, lost=298) + end(9500))
+    read(tmp_path, data)
+    assert "player 3: records are missing between 1.0 and 9.0 s" in capsys.readouterr().out
+
+
+def test_a_linked_player_no_log_has_anything_of_is_named(tmp_path, capsys):
+    heard = b"".join(struct.pack("<BBBBI", 5, player, 1, 1, tick(50)).ljust(32, b"\0") for player in (3, 4, 33))
+    rows = linked(0, head(3)) + linked(10, state(0, 0))
+    read(tmp_path, head(1) + state(0, 0) + heard + others(3, tick(30) + AHEAD, tick(32), rows) + end(100))
+    said = capsys.readouterr().out
+    assert "player 4 was linked" in said and "player 3 was" not in said and "player 33" not in said
+
+
+def test_a_track_of_a_linked_player_needs_that_player_s_stick(tmp_path, capsys):
+    rows = linked(0, head(3)) + linked(10, load(0, 7)) + linked(20, state(0, 0))
+    said = read(tmp_path, head(1) + state(0, 0) + others(3, tick(30) + AHEAD, tick(32), rows) + end(100))
+    assert next(x for x in said if x["event"] == "load")["value"]["file"] == "track 7 of player 2"
+    assert "--stick 2:" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="sticks are"):
+        recset.convert([str(tmp_path / "stick" / "CDJ-SET" / "0001.SET")], str(tmp_path / "b"), {"2:disc": "E:"})
+
+
+def test_a_log_thrown_away_on_the_player_is_passed_over(tmp_path, capsys):
+    folder = tmp_path / "stick" / "CDJ-SET"
+    folder.mkdir(parents=True)
+    (folder / "0001.SET").write_bytes(head() + state(0, 0) + end(100))
+    (folder / "0002.SET").write_bytes(head() + state(0, 0) + b"\4\6" + end(100)[2:])
+    assert recset.take(str(tmp_path / "stick"), "", str(tmp_path / "to")).endswith("0001.SET")
+    assert "0002.SET was thrown away" in capsys.readouterr().out
+    (folder / "0001.SET").unlink()
+    with pytest.raises(ValueError, match="thrown away"):
+        recset.take(str(tmp_path / "stick"), "", str(tmp_path / "to2"))
 
 
 def test_a_player_that_heard_nothing_keeps_its_own_clock():

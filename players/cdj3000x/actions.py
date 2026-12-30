@@ -17,7 +17,7 @@ pressed on a running player and its effect seen (screen, lamp or playhead).
 """
 
 import cdj_actions
-from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, FrameSlider, frame_bits, resolver
+from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, FrameSlider, dim_levels, frame_bits, resolver
 
 # The jog converter is the XDJ-AZ's: a position counter (u16 at 0x1e), a pulse
 # period (u16 at 0x20; 0xffff is stopped), the direction (0x22 bit 2, set =
@@ -118,6 +118,9 @@ LAMPS = {
     "play": (0x13, 0xFF),
     "cue": (0x15, 0xFF),
 }
+
+DIM_LAMPS = dim_levels(LAMPS, "play", "cue", "loop_in", "loop_out", "reloop", "tempo_reset", "master_tempo", "jog_mode",
+                       "reverse")
 
 # The jog ring's light: its white level in bits 3:2 and its red one in 1:0.
 JOG_RING = 0x09

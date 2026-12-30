@@ -18,6 +18,10 @@
         .equ    PORT,  0x01D02000
         .equ    PARAM, 0x01C04000
         .equ    MCASP, 0x01D00000
+        .ifndef RXFORM
+        .equ    RXFORM, 0x80F0
+        .equ    RXMASK, 0xFFFFFFFF
+        .endif
         .ifndef DATDLY
         .equ    DATDLY, 1
         .endif
@@ -62,9 +66,9 @@ _start:
         poke    PARAM+0x43C, 4
         poke    0x01C01030, 3                   ; EESR: channels 0 and 1
 
-        poke    MCASP+0x64, 0xFFFFFFFF        ; RMASK
+        poke    MCASP+0x64, RXMASK            ; RMASK
         poke    MCASP+0xA4, 0xFFFFFFFF        ; XMASK
-        poke    MCASP+0x68, DATDLY<<16|0x80F0 ; RFMT: 32-bit slots
+        poke    MCASP+0x68, DATDLY<<16|RXFORM ; RFMT: 32-bit slots
         poke    MCASP+0xA8, DATDLY<<16|0x80F0 ; XFMT
         poke    MCASP+0x6C, 0x00000200        ; AFSRCTL: RMOD 4 slots
         poke    MCASP+0xAC, 0x00000200        ; AFSXCTL: XMOD 4 slots

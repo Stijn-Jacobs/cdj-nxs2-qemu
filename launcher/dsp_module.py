@@ -24,8 +24,10 @@ A module of an older revision is the same program, only slower: start-up loads
 it and offers to build the faster one (see upgrade_due). So is a mixer module
 of an older recipe: start-up loads it and says so, setup builds it again.
 
-  python -m launcher dsp-stamp [--mixer] <folder>   write the stamp of CDJ_MODEL's module
-                                           (--mixer: of its mixer DSP's)
+  python -m launcher dsp-stamp [--mixer | --dsp <name>] <folder>
+                                           write the stamp of CDJ_MODEL's module
+                                           (--mixer: of its mixer DSP's; --dsp:
+                                           of the one that MODEL_DSPS row is)
 """
 
 import collections
@@ -150,7 +152,11 @@ def decline_upgrade(lay, m):
 
 def mixer_image(lay, m):
     """The mixer DSP's program: the image of the MODEL_MCU row with a dsp=
-    mark, which the DSP runs from; "" when the model has none."""
+    mark, which the DSP runs from, or of a mixer's MODEL_DSPS row with the
+    players' lanes; "" when the model has none."""
+    for row in m.dsps:
+        if row.pcmin:
+            return os.path.join(model.extract_dir(lay, m), row.image)
     for row in m.mcus:
         if mcu_chips.mark(row, "dsp"):
             return os.path.join(model.extract_dir(lay, m), row.image.rsplit("/", 1)[-1])
@@ -189,6 +195,22 @@ def mixer_lacks(lay, m):
     return "its module is not built"
 
 
+def board_current(lay, m, row):
+    """What a module of that MODEL_DSPS row's DSP built now would be stamped
+    with; its program has to be installed."""
+    return current(lay, m, os.path.join(model.extract_dir(lay, m), row.image))
+
+
+def board_module(lay, m, row):
+    """The module of that MODEL_DSPS row's DSP, <module dir>-<row name>/m.so,
+    when it is installed and built from this code and this program; else ""."""
+    folder = os.path.join(lay.jit_cache, "%s-%s" % (m.module_dir, row.name))
+    path = os.path.join(folder, "m.so")
+    if not os.path.isfile(path) or not os.path.isfile(os.path.join(model.extract_dir(lay, m), row.image)):
+        return ""
+    return path if differences(folder, board_current(lay, m, row)) == [] else ""
+
+
 def build_command(lay, m):
     return (program_command() + " setup" if lay.packaged else "./setup.sh") + " --model %s" % m.id
 
@@ -214,11 +236,19 @@ def check(lay, m):
 
 
 def main(argv):
-    mixer = argv[:1] == ["--mixer"]
-    argv = argv[1:] if mixer else argv
-    if len(argv) != 1 or not os.path.isdir(argv[0]):
-        sys.stderr.write("usage: python -m launcher dsp-stamp [--mixer] <folder with the module>\n")
-        return 2
     lay, m = Layout(), model.load()
-    write(argv[0], (mixer_current if mixer else current)(lay, m))
+    stamp = current
+    if argv[:1] == ["--mixer"]:
+        stamp, argv = mixer_current, argv[1:]
+    elif argv[:1] == ["--dsp"]:
+        row = next((row for row in m.dsps if row.name in argv[1:2]), None)
+        if not row:
+            sys.stderr.write("%s has no DSP of that name (it has: %s)\n"
+                             % (m.title, ", ".join(row.name for row in m.dsps) or "none"))
+            return 2
+        stamp, argv = lambda lay, m: board_current(lay, m, row), argv[2:]
+    if len(argv) != 1 or not os.path.isdir(argv[0]):
+        sys.stderr.write("usage: python -m launcher dsp-stamp [--mixer | --dsp <name>] <folder with the module>\n")
+        return 2
+    write(argv[0], stamp(lay, m))
     return 0

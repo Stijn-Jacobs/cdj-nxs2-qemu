@@ -80,8 +80,7 @@ CDJ-2000NXS2 can instead sit on a virtual network adapter of your PC, and then:
   they see each other, the deck browses the rekordbox library (the deck's
   REKORDBOX / LINK source) and loads and plays tracks from it.
 - **Ableton Live** (12 tested) shows `1 Link` at the deck's BPM, and follows
-  the deck's tempo, with the [`ableton_link`](../mods/ableton_link/README.md) mod on. rekordbox in
-  Performance mode also lists the deck as a Link peer and syncs to it.
+  the deck's tempo, with the [`ableton_link`](../mods/ableton_link/README.md) mod on.
 
 **One-time setup.** The adapter is the TAP-Windows6 driver that ships with
 [OpenVPN](https://openvpn.net/community-downloads/) (the "TAP Virtual Ethernet

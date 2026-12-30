@@ -29,6 +29,7 @@ typedef struct CdjHostAudioCfg {
     CdjLoopMuteCfg loop;    /* the DSP's paused-buffer loop, see cdj_loop_mute.h */
     bool (*held)(void);     /* optional: the DSP reports the deck paused; polled every 10 ms */
     unsigned rate;          /* frames per second the board puts; 0 is 44100 */
+    const char *audiodev;   /* the -audiodev it plays on; NULL is the default one */
 } CdjHostAudioCfg;
 
 /* At machine init, for the reason cdj_audio_live_arm() gives: a voice opened

@@ -57,10 +57,10 @@ def _mixer_channel(n):
 
 # With 0x0e at 600 the paused deck moved as long as it stood there, forward
 # with bit 1 of 0x13 set and back with it clear, faster the smaller the word
-# is; 0xffff is a jog at rest. The scale is the XDJ-AZ's, whose player has the
-# same pair of words.
+# is; 0xffff is a jog at rest. The player makes a speed of the period as
+# 2500 / period and turns of the position over 720 counts (0x1f5cd38).
 JOG = {"position": "e0x0c", "period": "e0x0e", "direction": ("e0x13", 0x02), "touch": ("e0x13", 0x01),
-       "counts_per_turn": 3240, "nominal_period": 555.5556, "big_endian": True}
+       "counts_per_turn": 720, "nominal_period": 2500, "big_endian": True}
 
 
 ACTIONS = {a.name: a for a in [
@@ -103,7 +103,9 @@ ACTIONS = {a.name: a for a in [
 # 0x04; the ten the decks share, from 0x08, come after them on both decks'
 # pages. A level meter (0x1f64450) has seven segments, bit 0 the lowest: a
 # segment is lit from its level up, and the held peak's stays lit alone. Bit 5
-# of 0x10 is a lamp whose name was not found.
+# of 0x10 is a lamp whose name was not found. Bluetooth PAIRING has two bits,
+# the lamp's own state (0x1f686c8, table 0x2d700b0): 0x40 dim, 0x80 lit. The
+# others have one, set for lit only: dim goes out as dark (0x1f683d8).
 SHARED = 0x08 - 0x04
 LAMPS = {
     "play": (0x00, 0x40),
@@ -113,9 +115,10 @@ LAMPS = {
     "ch1_cue": (0x0C - SHARED, 0x20),
     "ch2_cue": (0x0C - SHARED, 0x10),
     "beat_fx_on": (0x0C - SHARED, 0x01),
-    "bt_pairing": (0x10 - SHARED, 0xC0),
+    "bt_pairing": (0x10 - SHARED, 0x80),
     **{f"ch{n}_level_{i + 1}": (0x07 + 2 * n - SHARED, 1 << i) for n in (1, 2) for i in range(7)},
 }
+DIM_LAMPS = {"bt_pairing": (0x10 - SHARED, 0x40)}
 
 
 resolve = resolver("OMNIS-DUO", ACTIONS)

@@ -1,7 +1,7 @@
 # Boards
 
 One folder per main board, named after the first player on it. Other players on
-the same board differ by their [model profile](../../../models/README.md) alone.
+the same board differ by their [model profile](../../../docs/models.md) alone.
 
 `board.c` makes the machine: its memory map, its flash and the chips it is wired
 to (`djm900nxs2.c` and `mixer.c` in the two mixer folders). The files beside it

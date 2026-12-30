@@ -81,7 +81,7 @@
  *                 [-count pc] [-log file] [-hot n] [-isr line] [-watch lo-hi]
  *                 [-tone mcasp.ser.slot:Hz[:dBFS]]... [-wav prefix]
  *                 [-spi word=value[@s]]... [-spilink port] [-spiready port]
- *                 [-spifree] [-spithread] [-gpiohigh pins] [-pcmlink port] [-pcmwait ms] [-pace s]
+ *                 [-spifree] [-spithread] [-gpiohigh pins] [-pcmlink port] [-pcmwait ms] [-rxleft] [-pace s]
  *                 [-pcmin lanes] [-pcmout lanes]
  *                 [-spilog file] [-spirxlog file] [-dump file] [-pollskip]
  *                 [-horizon off|shadow|on] [-hpilink port] [-hpiboot]
@@ -93,6 +93,8 @@
  *          hanging up
  *   -osc   the oscillator (OSCIN, AUXCLK); default 22.5792 MHz
  *   -fs    the audio frame rate; default 44.1 kHz
+ *   -wclk  the GPIO input (16 * bank + bit) the board's word clock is on, a
+ *          square wave of -fs; needs -aisboot
  *   -until stop when the core first runs the execute packet at pc (the
  *          program's main loop, say) and report the cycle it got there
  *   -count how many times the core runs the execute packet at pc
@@ -156,6 +158,8 @@
  *   -spirxlog every frame the master clocked since the cue before, as the
  *          DSP received it: "<seconds> <word>..."
  *   -dump  L2 then shared RAM, raw, as they are when the run ends
+ *   -rxleft    the samples of -pcmlink come in left-justified and not as I2S:
+ *              a program with a receive delay of 0 bits takes whole words
  *   -pollskip  while the core is in the XDJ mixer programs' main loop
  *          with no interrupt pending, move the clock on to the next
  *          McASP slot instead of running the loop. The loop only polls
@@ -163,7 +167,10 @@
  *          toggle; all audio work is in the interrupts, so only those
  *          counters differ from a full run. The loop is found by its code
  *          (builtin_poll_sigs, one entry per program); a program without
- *          one runs unskipped.
+ *          one runs unskipped. A core that does nothing but read one input
+ *          pin sleeps as well until its boot master sends something
+ *          (-aisboot without -hpilink and -wclk), and its clock
+ *          stands still meanwhile.
  *   -pollsig <len>:<offset>=<word>[,<offset>=<word>...]  a loop of <len>
  *          bytes whose code has those words at those offsets from its head;
  *          repeat it for several programs. Given any, the built-in
@@ -197,7 +204,8 @@
  *   -aislog the boot ROM's transcript, one command per line
  *   -record what a run with -hpilink and -pcmlink gets from outside: the host's
  *          UHPI bytes, each lot with the core's cycle, and the audio frames in
- *   -replay a -record file in place of both links, with the <image> and the
+ *   -replay a -record file in place of both links, with the <image>, or
+ *          -hpiboot where the host loaded the program, and the
  *          -pcmin and -pcmout lanes the recorded run had: the same input at
  *          the same cycles as fast as the core runs, so two builds, or a module
  *          and the interpreter, can be compared on a player's own traffic
@@ -496,6 +504,8 @@ static struct {
     tone tones[64];
     unsigned ntones;
     double fs;
+    int wclk;                   /* the word clock's GPIO input, or -1 */
+    int rx_left;                /* the wire in is left-justified, not I2S */
     CdjEdma3 edma;
     uint64_t port_words;
     uint64_t osc_hz;
@@ -563,6 +573,9 @@ static struct {
     uint32_t poll_len;
     int poll_reached;
     uint64_t poll_skipped;
+    uint32_t pin_addr, pin_val; /* the GPIO register a core reads over and over */
+    uint64_t pin_reads;         /* how often in this step, since another access */
+    double pin_waited;          /* host seconds slept in such a wait */
     uhpi *hpi;                  /* -hpilink's host, NULL for none */
     int hpi_held;               /* the core waits for DSPINT */
     uint32_t hpi_id;            /* -hpiid: what the UHPI's REVID reads */
@@ -1055,7 +1068,10 @@ static void pcm_flush(void)
     B.pcm_lost += (len - n) / out;
 }
 
-/* The wire a player's sound comes in on is I2S: a word's first bit comes one
+/* The wire a player's sound comes in on is I2S, unless -rxleft says that the
+ * board's converters send left-justified words, whose first bit comes with the
+ * frame sync's edge: a program without a receive delay then takes them whole.
+ * Nothing the program sets tells the two apart. On I2S a word's first bit comes one
  * bit clock after the frame sync's edge. A program that sets a receive delay of
  * one bit (RDATDLY, bits 17:16 of RFMT) takes whole words. One that sets none
  * samples its first bit a clock before the word's, so it receives the word a
@@ -1068,12 +1084,26 @@ static void pcm_flush(void)
  * lower, by the program itself. */
 static unsigned wire_late(uint32_t fmt)
 {
-    return (fmt >> 16 & 3) == 0;
+    return !B.rx_left && (fmt >> 16 & 3) == 0;
+}
+
+/* The receive format unit: the slot's word rotated right (RROT, a nibble a
+ * step), and then the bits outside RMASK filled (RPAD) with 0, with 1 or with
+ * bit RPBIT of the rotated word, which extends the sign of a sample the
+ * program wants right-justified. */
+static uint32_t rx_format(uint32_t word, uint32_t fmt, uint32_t mask)
+{
+    unsigned pad = fmt >> 13 & 3;
+
+    word = ror32(word, 4 * (fmt & 7));
+    if (pad == 1 || (pad == 2 && word >> (fmt >> 8 & 31) & 1))
+        return word | ~mask;
+    return word & mask;
 }
 
 /* The receive word a serializer's slot carries: the tones on it, 24-bit
  * left-justified in the 32-bit slot, through the wire and the program's
- * receive format (mask, then rotate right). */
+ * receive format. */
 static uint32_t mcasp_rx_word(unsigned n, unsigned ser, unsigned slot,
                               uint32_t fmt, uint32_t mask)
 {
@@ -1097,7 +1127,7 @@ static uint32_t mcasp_rx_word(unsigned n, unsigned ser, unsigned slot,
         sample = 8388607;
     if (sample < -8388608)
         sample = -8388608;
-    return ror32((uint32_t)sample << 8 >> wire_late(fmt) & mask, 4 * (fmt & 7));
+    return rx_format((uint32_t)sample << 8 >> wire_late(fmt), fmt, mask);
 }
 
 static void fifo_push(mcasp_dir *d, uint32_t val)
@@ -1928,6 +1958,17 @@ static soc_gpio gpio;
 static uint32_t gpio_high[SOC_GPIO_PAIRS];
 #define GPIO_IN_DATA(pair) (SOC_GPIO_BASE + 0x20 + 0x28 * (pair))
 
+/* The word clock at this cycle: low for the first half of a frame. A program
+ * waits for its edge before it starts its McASPs' frame syncs. Worked out
+ * when the pin is read, it costs a core that does not look at it nothing. */
+static void word_clock(void)
+{
+    double frame = dsp_hz() / B.fs;
+
+    soc_gpio_input(&gpio, B.wclk,
+                   fmod(c66x_get_cycle(B.core), frame) >= frame / 2);
+}
+
 static uint32_t bus_read(void *opaque, uint32_t addr, unsigned size)
 {
     uint8_t *host = watched(addr);
@@ -1940,6 +1981,8 @@ static uint32_t bus_read(void *opaque, uint32_t addr, unsigned size)
         return val;
     }
     hz_sync();
+    uint64_t pin_reads = B.pin_reads;
+    B.pin_reads = 0;
     if ((host = hz_guarded(addr))) {
         uint32_t val = 0;
 
@@ -1974,8 +2017,14 @@ static uint32_t bus_read(void *opaque, uint32_t addr, unsigned size)
     }
     else if (addr == SPI0_BASE + SPI_FLG)
         val = B.spi_flg;
-    else if (gpio.driven && soc_gpio_owns(addr))
+    else if (gpio.driven && soc_gpio_owns(addr)) {
+        if (B.wclk >= 0)
+            word_clock();
         val = soc_gpio_read(&gpio, addr);
+        B.pin_reads = addr == B.pin_addr && val == B.pin_val ? pin_reads + 1 : 1;
+        B.pin_addr = addr;
+        B.pin_val = val;
+    }
     else if (B.hpi_id && addr == UHPI_BASE)
         val = B.hpi_id;
     else if (B.hpi && addr - (UHPI_BASE + UHPI_HPIC) < UHPI_DSP_REGS)
@@ -2066,6 +2115,7 @@ static void bus_write(void *opaque, uint32_t addr, uint32_t val, unsigned size)
         return;
     }
     hz_sync();
+    B.pin_reads = 0;
     if ((host = hz_guarded(addr))) {
         memcpy(host, &val, size < 4 ? size : 4);
         return;
@@ -2854,6 +2904,21 @@ static int polling(c66x_core *c)
            !(c66x_get_creg(c, 2) & c66x_get_creg(c, 4) & ~0xFu);
 }
 
+/* Cycles between two reads of a pin in a loop that only waits for it. */
+#define PIN_LOOP_CYCLES 64
+/* How long such a loop rests at a time, unless the master sends something. */
+#define PIN_NAP_MS 10
+
+/* Whether the last `ran` cycles went into reading one pin that did not change,
+ * and only the boot master can change it: no host port is there and the pin
+ * is not the word clock's. An interrupt that could be taken would have been. */
+static int pin_wait(c66x_core *c, uint64_t ran)
+{
+    return B.pollskip && B.ais && !B.hpi && B.wclk < 0 && B.pin_reads &&
+           B.pin_reads * PIN_LOOP_CYCLES >= ran &&
+           c66x_skippable(c);
+}
+
 /* The AIS script in an image file, which *file holds the bytes of. */
 static int read_ais(const char *path, uint8_t **file, c66x_ais *ais)
 {
@@ -2956,6 +3021,7 @@ int main(int argc, char **argv)
 
     B.osc_hz = 22579200;
     B.fs = 44100;
+    B.wclk = -1;
     B.spi_buf = SPIBUF_RXEMPTY;
     B.spi_link = B.spi_ready = B.spi_half = B.pcm = -1;
     B.pace_every = -1;
@@ -2978,6 +3044,8 @@ int main(int argc, char **argv)
             B.ais_cue = strtoul(argv[++i], NULL, 0);
         else if (!strcmp(argv[i], "-fs") && i + 1 < argc)
             B.fs = strtod(argv[++i], NULL);
+        else if (!strcmp(argv[i], "-wclk") && i + 1 < argc)
+            B.wclk = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-wav") && i + 1 < argc)
             B.wav_prefix = argv[++i];
         else if (!strcmp(argv[i], "-tone") && i + 1 < argc &&
@@ -3007,6 +3075,8 @@ int main(int argc, char **argv)
             link_port = argv[++i];
         else if (!strcmp(argv[i], "-pcmlink") && i + 1 < argc)
             pcm_port = argv[++i];
+        else if (!strcmp(argv[i], "-rxleft"))
+            B.rx_left = 1;
         else if (!strcmp(argv[i], "-pcmwait") && i + 1 < argc)
             pcm_wait_ms = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-pace") && i + 1 < argc)
@@ -3150,24 +3220,28 @@ int main(int argc, char **argv)
     }
     if (!path && !hpiboot && !ais_port) {
         fprintf(stderr, "usage: c6747run [-c cycles] [-sdram MiB] [-osc Hz] "
-                "[-fs Hz] [-until pc] [-count pc] [-log file] [-hot n] [-isr line]\n"
+                "[-fs Hz] [-wclk pin] [-until pc] [-count pc] [-log file] [-hot n] [-isr line]\n"
                 "                [-tone mcasp.ser.slot:Hz[:dBFS]]... "
                 "[-wav prefix] [-watch lo-hi]\n"
                 "                [-spi word=value[@s]]... [-spilink port] "
                 "[-spiready port]\n"
-                "                [-spifree] [-spithread] [-gpiohigh pins] [-pcmlink port] [-pcmwait ms] [-pcmin lanes] [-pcmout lanes] [-spilog file] [-spirxlog file] [-dump file] [-pollskip] [-pollsig len:off=word,...]\n"
+                "                [-spifree] [-spithread] [-gpiohigh pins] [-pcmlink port] [-pcmwait ms] [-rxleft] [-pcmin lanes] [-pcmout lanes] [-spilog file] [-spirxlog file] [-dump file] [-pollskip] [-pollsig len:off=word,...]\n"
                 "                [-horizon off|shadow|on] [-pace s]\n"
                 "                [-hpilink port] [-hpiboot] [-hpipreload] [-hpiverify image] [-hpiid value] "
                 "[-hpilog file] [-aisboot port] [-aisimage image] [-aislog file] [-aiscue gpio] "
                 "[-record file] [-replay file] <image>\n");
         return 2;
     }
-    if ((hpiboot || hpi_verify || hpi_log) && !hpi_port) {
-        fprintf(stderr, "-hpiboot, -hpiverify and -hpilog need -hpilink\n");
+    if (((hpiboot && !replay) || hpi_verify || hpi_log) && !hpi_port) {
+        fprintf(stderr, "-hpiboot, -hpiverify and -hpilog need -hpilink, or -hpiboot a -replay\n");
         return 2;
     }
     if (B.hpi_preload && !hpi_port && !replay) {
         fprintf(stderr, "-hpipreload needs -hpilink or -replay\n");
+        return 2;
+    }
+    if (B.wclk != -1 && (!ais_port || B.wclk < 0 || B.wclk >= SOC_GPIO_PINS)) {
+        fprintf(stderr, "-wclk needs -aisboot and a pin below %d\n", SOC_GPIO_PINS);
         return 2;
     }
     if ((ais_image || ais_log || B.ais_cue) && !ais_port) {
@@ -3189,8 +3263,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "-hpipreload needs an <image>\n");
         return 2;
     }
-    if (replay && (!path || hpi_port || pcm_port || link_port || R.out)) {
-        fprintf(stderr, "-replay needs an <image> and takes the place of the links\n");
+    if (replay && ((!path && !hpiboot) || hpi_port || pcm_port || link_port || R.out)) {
+        fprintf(stderr, "-replay needs an <image> or -hpiboot and takes the place of the links\n");
         return 2;
     }
     B.pcm_on = pcm_port || replay;
@@ -3352,6 +3426,9 @@ int main(int argc, char **argv)
             return 1;
         }
         B.hpi = uhpi_new(&hpi_ops, NULL, -1, NULL);
+        /* the recorded host loaded the program */
+        if (hpiboot)
+            uhpi_boot_rom(B.hpi);
     }
 
     signal(SIGTERM, stop_signal);
@@ -3361,6 +3438,7 @@ int main(int argc, char **argv)
     unsigned nh = 0, hcap = 0;
     uint64_t total = 0;
     c66x_stop stop = C66X_STOP_BUDGET;
+    int waits = 0;              /* the core did nothing but wait for a pin */
 
     while (total < max_cycles && !stop_asked) {
         uint64_t ran = 0;
@@ -3423,7 +3501,7 @@ int main(int argc, char **argv)
         }
         /* -hot samples where steps end. With no slot to run to, a core that
          * polls a pin its host drives still needs the links served. */
-        if ((B.horizon != HZ_ON || nhot || due == UINT64_MAX) && budget > SAMPLE_CYCLES)
+        if ((B.horizon != HZ_ON || nhot || due == UINT64_MAX || waits) && budget > SAMPLE_CYCLES)
             budget = SAMPLE_CYCLES;
         if (B.horizon == HZ_ON && budget > max_cycles - total)
             budget = max_cycles - total;
@@ -3438,6 +3516,7 @@ int main(int argc, char **argv)
         }
 
         B.stepping = 1;
+        B.pin_reads = 0;
         B.step_end = now + (budget ? budget : 1);
         c66x_cut_on_return(c, B.horizon == HZ_ON && B.poll_head);
         stop = c66x_step(c, budget ? budget : 1, &ran);
@@ -3457,6 +3536,15 @@ int main(int argc, char **argv)
         }
         if (stop != C66X_STOP_BUDGET || until_cycle)
             break;
+        if ((waits = pin_wait(c, ran))) {
+            double from = host_s(CLOCK_MONOTONIC);
+
+            if (aisboot_serve(B.ais, PIN_NAP_MS) < 0) {
+                B.ais_closed = 1;
+                break;
+            }
+            B.pin_waited += host_s(CLOCK_MONOTONIC) - from;
+        }
         if (!nhot)
             continue;
         uint32_t pc = c66x_get_exec_pc(c);
@@ -3502,6 +3590,8 @@ int main(int argc, char **argv)
     if (B.poll_head)
         printf("main loop 0x%08x: %" PRIu64 " cycles skipped\n", B.poll_head,
                B.poll_skipped);
+    if (B.pin_waited)
+        printf("waited for a pin: %.1f host s slept\n", B.pin_waited);
     if (B.horizon != HZ_OFF) {
         printf("horizon %s: %" PRIu64 " runner iterations, %" PRIu64
                " horizons worked out (%" PRIu64 " ended at a transfer the dry run"

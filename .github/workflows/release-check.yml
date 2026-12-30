@@ -5,7 +5,7 @@
 # keeps the result table.
 #
 # These players' updates are not encrypted, so each job fetches the vendor's
-# own download of its player at run time (models/<id>.conf MODEL_UPD_URL),
+# own download of its player at run time (players/<id>/model.conf MODEL_UPD_URL),
 # checks it against the profile's pinned SHA-256, sets the player up from it
 # and deletes it again. Nothing of the vendor's is cached or stored in the
 # repository. The artifact is result.json and result.txt, whose cells and

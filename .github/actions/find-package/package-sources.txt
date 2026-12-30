@@ -1,8 +1,7 @@
 hw
 scripts/build
 build.sh
-packaging
-patches
+scripts/packaging
 linux/kernel
 linux/standin
 requirements.txt

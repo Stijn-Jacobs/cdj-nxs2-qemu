@@ -167,3 +167,15 @@ def test_the_centre_display_shows_the_cue_mark_and_flags_main_sends(app):
     deck.tick(time.monotonic())
     assert deck.jog_display.vinyl and deck.jog_display.touch
     assert deck.snapshot().getpixel(centre) != plain     # the VINYL segment in the middle
+
+
+def test_two_equal_decks_stand_side_by_side_with_their_screens_docked_by_f2(tmp_path, monkeypatch):
+    monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
+    a = V.App(V.parse_args(["--decks", "2", "--relay", "127.0.0.1:1", "--vnc-base", "1", "--hidden"]))
+    try:
+        assert [(v.number, v.tag) for v, _ in a.views] == [(1, "show1"), (2, "show2")]
+        assert [h[0] for m in a.machines for h in m.health()] == ["Deck 1", "Deck 2"]
+        post(a, pygame.KEYDOWN, key=pygame.K_F2, mod=0, unicode="", scancode=0)
+        assert [type(v).__name__ for v, _ in a.views] == ["FaceDeckView", "DockView", "FaceDeckView"]
+    finally:
+        a.close()

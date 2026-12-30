@@ -80,7 +80,8 @@ static uint8_t cdj2000_panel_link_byte(void *extra, uint8_t tx)
 void cdj2000_panel_init(MemoryRegion *sysmem, hwaddr addr,
                         const Cdj2000Display *display)
 {
-    static CdjPnlLinkHooks hooks = { .tempo_centre = true, .stateout = true };
+    static CdjPnlLinkHooks hooks = { .tempo_centre = true, .stateout = true,
+                                     .usb_lamp = cdj2000_latch_usb_lamp };
 
     if (display->lever_fwd) {
         hooks.build_last = cdj2000_panel_lever;

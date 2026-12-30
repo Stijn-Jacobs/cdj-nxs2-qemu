@@ -163,7 +163,7 @@ def _automation(points):
 # -- the project ------------------------------------------------------------------
 
 class Insert:
-    def __init__(self, name, color=0x565148, to=0):
+    def __init__(self, name, color=0x565148, to=(0,)):
         self.name, self.color, self.to = name, color, to
         self.volume, self.eq = VOLUME_UNITY, [0, 0, 0]
         self.eq_freq, self.eq_q = list(EQ_FREQ_DEFAULT), list(EQ_Q_DEFAULT)
@@ -186,9 +186,9 @@ class Project:
         return len(self.tracks)
 
     def insert(self, number, name, color, to=0):
-        """The mixer insert of that number, which plays into insert `to`."""
+        """The mixer insert of that number, which plays into insert `to`, or into several."""
         if number not in self.inserts:
-            self.inserts[number] = Insert(name, color, to)
+            self.inserts[number] = Insert(name, color, (to,) if isinstance(to, int) else tuple(to))
         return self.inserts[number]
 
     def sample(self, name, path, color, stretch_units=0, stretch_mode=RESAMPLE, insert=0):
@@ -260,7 +260,8 @@ class Project:
                 out.append(num(98, slot))
             routes = bytearray(INSERTS)
             if number:
-                routes[insert.to if insert else 0] = 1
+                for to in insert.to if insert else (0,):
+                    routes[to] = 1
             # 154 and 147 are the audio input and output. FL asks about a project whose
             # master has no output; 0 is the first one.
             out += [(235, bytes(routes)), num(165, 3), num(166, 0), num(154, -1), num(147, -1 if number else 0)]

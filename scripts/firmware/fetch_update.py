@@ -18,7 +18,7 @@ import urllib.request
 import zipfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-from launcher import model  # noqa: E402
+from launcher import model, units  # noqa: E402
 
 AGENT = "cdj-emulator-release-check"
 
@@ -26,7 +26,7 @@ AGENT = "cdj-emulator-release-check"
 def fetch(m, folder):
     """The paths of the update's files, in MODEL_UPD's order."""
     if not m.upd_url:
-        raise SystemExit("models/%s.conf has no MODEL_UPD_URL" % m.id)
+        raise SystemExit("%s has no MODEL_UPD_URL" % units.name(m.id))
     with urllib.request.urlopen(urllib.request.Request(m.upd_url, headers={"User-Agent": AGENT}), timeout=300) as r:
         archive = zipfile.ZipFile(io.BytesIO(r.read()))
     by_name = {os.path.basename(n).lower(): n for n in archive.namelist() if not n.endswith("/")}

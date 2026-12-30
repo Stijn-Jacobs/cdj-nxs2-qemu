@@ -263,11 +263,25 @@ def test_a_log_from_before_the_mixer_line_gets_its_players(tmp_path):
     assert with_line.lanes == without.lanes and with_line.values == without.values
 
 
-def test_an_eq_that_was_not_fitted_gets_the_plain_bands(tmp_path):
+def flat(project):
+    return all(project.values[(insert, flp.EQ_GAIN + band)] == 0 for insert in (1, 5) for band in range(3)) and not (
+        {flp.eq_target(insert, band) for insert in (1, 5) for band in range(3)} & set(project.lanes))
+
+
+def test_an_eq_that_is_not_known_is_left_out_and_said(tmp_path):
     project = eq_project(tmp_path, ("set", {"version": 1, "player": "a deck of tomorrow"}))
-    assert levels(v for _, v in project.lanes[flp.eq_target(1, 0)]) == pytest.approx(
-        [0.5 + db / 36 for db in (-6, -2.13, 0)], abs=3e-4)
-    assert [project.values[(1, flp.EQ_FREQ + band)] for band in range(3)] == list(flp.EQ_FREQ_DEFAULT)
+    assert flat(project) and [n for n in project.notes if "the EQ of this mixer is not known" in n]
+
+
+def test_the_eq_of_an_isolator_is_not_that_of_the_eq(tmp_path):
+    said = eq_project(tmp_path / "said", ("mixer", MIXER), ("eq_mode", "ISOLATOR"))
+    assert flat(said) and [n for n in said.notes if "ISOLATOR" in n]
+    log = two_decks(tmp_path / "old")          # an older log does not say it, but no EQ goes this deep
+    log.add(0, 1, "eq_low", 0.0)
+    log.add(10, 1, "eq_low", -52.4)
+    old = log.export()
+    assert flat(old) and [n for n in old.notes if "ISOLATOR" in n]
+    assert not flat(eq_project(tmp_path / "eq", ("mixer", MIXER), ("eq_mode", "EQ")))
 
 
 def test_a_newer_log_is_refused_and_an_unknown_event_is_not(tmp_path):
@@ -533,7 +547,7 @@ def test_a_project_can_leave_the_effects_out(tmp_path):
     assert sum(c["beats"] for c in project.on("t2")) == 120
 
 
-def with_beat_fx(tmp_path, *names):
+def with_beat_fx(tmp_path, *names, **more):
     """A deck at 120 from 0 to 60 s, with these effects on it at 10 to 14 s, one after the other."""
     log = Log(tmp_path)
     log.add(0, 0, "mixer", {"player": "xdjrx3"})
@@ -542,7 +556,7 @@ def with_beat_fx(tmp_path, *names):
     wav(os.path.join(log.folder, "deck1-1.wav"), 9)
     wav(os.path.join(log.folder, "master.wav"), 60)
     for i, name in enumerate(names):
-        fx = {"name": name, "deck": 1, "time_ms": 500, "depth": 0.5}
+        fx = {"name": name, "deck": 1, "time_ms": 500, "depth": 0.5, **more}
         log.add(10 + i, 0, "beatfx", dict(fx, on=True))
         log.add(14 if name == names[-1] else 11 + i, 0, "beatfx", dict(fx, on=False))
     log.add(20, 1, "audio", {"file": "deck1-1.wav", "role": "effects", "start": 10.0, "begin": 10.0, "end": 15.0,
@@ -572,10 +586,60 @@ def test_a_sweep_that_cannot_be_placed_is_as_recorded_and_says_why(tmp_path):
     assert any("FLANGER" in note and "QUANTIZE" in note for note in project.notes)
 
 
+def test_a_roll_is_the_same_beat_of_the_track_again_and_again(tmp_path):
+    log = with_beat_fx(tmp_path, "ROLL", quantize=True)
+    next(row for row in log.rows if row["event"] == "load")["value"]["beats"] = [[n % 4 + 1, n / 2] for n in range(120)]
+    project = log.export(effects="daw")
+    clips = project.on("t1")
+    assert len(clips) == 1 + 7 + 1
+    assert [c["beat"] for c in clips] == pytest.approx([0] + [21 + n for n in range(7)] + [28], abs=0.03)
+    assert [round(c["start"], -1) for c in clips] == [0] + [10010] * 7 + [14000]
+
+
+def test_a_deck_that_is_stopped_is_slower_clips_and_goes_on_where_it_would_have_been(tmp_path):
+    project = with_beat_fx(tmp_path, "VINYL BRAKE").export(effects="similar")
+    clips = project.on("t1")
+    before, *slower, after = clips
+    assert (before["beat"], before["beats"]) == (0, 20) and len(slower) == 32
+    assert (after["beat"], after["start"]) == (28, pytest.approx(14000))
+    assert slower[0]["start"] == pytest.approx(10000)
+    for one, next_one in zip(slower, slower[1:]):
+        assert one["beat"] + one["beats"] == pytest.approx(next_one["beat"])
+        assert one["start"] < next_one["start"] == pytest.approx(one["end"], abs=6)
+    # 0.33 s from the full speed to an eighth of it, 0.66 s from there to nothing
+    assert slower[-1]["end"] - 10000 == pytest.approx(328 * 0.5625 + 661 * 0.0625, abs=6)
+    assert slower[-1]["beat"] + slower[-1]["beats"] == pytest.approx(20 + 2 * 0.989, abs=0.02)
+
+
+def with_dub_echo(tmp_path):
+    log = with_effects(tmp_path)
+    log.rows = [row for row in log.rows if not (row["event"] == "audio" and not row["deck"])]
+    next(row for row in log.rows if row["event"] == "audio")["value"]["names"] = ["DUB ECHO"]
+    log.add(0, 0, "mixer", {"player": "xdjrx3"})
+    for t, name, color in ((10, "DUB ECHO", -0.8), (14, None, 0)):
+        log.add(t, 1, "color_fx", name)
+        log.add(t, 1, "color", color)
+    return log
+
+
+def test_an_effect_of_several_plugins_goes_from_one_into_the_next(tmp_path):
+    project = with_dub_echo(tmp_path).export(effects="similar")
+    assert "Deck 1 effects" not in [t.get("name") for t in project.tracks]
+    first = set2flp.OWN_INSERTS             # three echoes and the deck, then the two filters before each echo
+    assert [project.routes[first + n] - first for n in range(4, 10)] == [0, 1, 2, 4, 5, 6]
+    assert len({project.routes[first + n] for n in range(4)}) == 1 and project.routes[first] < first
+
+
+def test_an_effect_that_is_only_similar_is_asked_for(tmp_path):
+    project = with_dub_echo(tmp_path).export(effects="daw")
+    assert project.on("Deck 1 effects")
+    assert any("--effects similar" in note for note in project.notes)
+
+
 def test_two_effects_with_one_name_are_told_apart(tmp_path):
-    """The deck's own FILTER has a plugin, the moving one of BEAT FX has not."""
-    project = with_beat_fx(tmp_path, "FILTER").export(effects="daw")
-    assert "deck 1, 0:10 to 0:15 as recorded (FILTER): the DAW has no effect that comes close to FILTER" in project.notes
+    """The deck's own FILTER is the DAW's, the moving one of BEAT FX is only similar."""
+    project = with_beat_fx(tmp_path, "FILTER", quantize=True).export(effects="daw")
+    assert any("0:10 to 0:15 as recorded" in note and "only similar to FILTER" in note for note in project.notes)
 
 
 def test_an_effect_on_a_master_without_its_volume_goes_through_it(tmp_path):
@@ -598,3 +662,117 @@ def test_a_recorded_piece_is_never_early_and_leaves_no_gap(tmp_path):
     assert piece["beat"] / 2 >= 10.003
     assert piece["start"] / 1000 == pytest.approx(piece["beat"] / 2 - 10.0031, abs=0.0001)
     assert piece["beat"] in [pytest.approx(c["beat"] + c["beats"]) for c in project.on("t1")]
+
+
+def moved(log, deck, t, start, *speeds):
+    """The deck from t on, its position every 50 ms, at each (seconds, speed) in turn."""
+    log.add(t, deck, "play", start)
+    k = 0
+    for seconds, speed in speeds:
+        for _ in range(round(seconds * 20)):
+            k += 1
+            start += speed / 20
+            log.add(round(t + k / 20, 3), deck, "pos", round(start, 6))
+    log.add(round(t + k / 20, 3), deck, "stop", round(start, 6))
+    return start
+
+
+def heard(folder, recording=True):
+    log = Log(folder)
+    log.load(1, "one.wav", 120, 200.0)
+    log.add(0, 1, "fader", 1.0)
+    if recording:
+        wav(os.path.join(log.folder, "master.wav"), 60)
+        log.add(0, 0, "audio", {"file": "master.wav", "role": "master", "start": 0.0})
+    return log
+
+
+def test_a_hand_that_holds_the_platter_is_silent_and_a_cue_stutter_is_not(tmp_path):
+    log = heard(tmp_path)
+    log.play(1, 0, 10, 1.0, 1.0)
+    for k, (long, speed) in enumerate([(0.15, -0.07), (0.1, 0.05), (0.25, 0.08), (0.05, 0.06), (0.2, -0.05)]):
+        moved(log, 1, 11 + k / 2, 11.0, (long, speed))
+    for k in range(4):
+        moved(log, 1, 15 + k / 2, 30.0, (0.15, 1.0))
+    project = log.export()
+    assert [round(c["start"]) for c in project.on("one")] == [1000] + [30000] * 4
+    assert "left out: 5 moves of a platter by hand, too slow to hear much of" in project.notes
+
+
+@pytest.mark.parametrize("recording", [True, False])
+def test_a_scratch_without_a_sound_of_its_own_is_the_recording_with_all_decks(tmp_path, recording):
+    log = heard(tmp_path, recording)
+    moved(log, 1, 0, 1.0, (10, 1.0), *[(0.1, 1.8), (0.1, -1.8)] * 5, (10, 1.0))
+    project = log.export()
+    if recording:
+        (piece,) = project.on("Effects on MASTER")
+        assert piece["start"] == pytest.approx(10100, abs=60) and piece["end"] == pytest.approx(11000, abs=60)
+        assert len(project.on("one")) == 3
+        assert "a platter turned by hand, as recorded, with all decks in it: 0:10 to 0:11" in project.notes
+        # The first push, at less than twice the speed, is still a clip.
+    else:
+        assert "not in the project: 5 moves of a platter backwards" in project.notes
+
+
+def test_a_deck_bent_or_braked_plays_at_the_speeds_it_had(tmp_path):
+    log = heard(tmp_path)
+    brake = [(0.05, 1 - k / 20) for k in range(20)]
+    moved(log, 1, 0, 1.0, (10, 1.0), (0.4, 1.35), (10, 1.0), (0.3, 0.7), (10, 1.0), *brake)
+    project = log.export()
+    where = [(r["t"], r["value"]) for r in log.rows if r["event"] == "pos" and r["t"] < 31.3]
+    beat = 60 / project.bpm
+    first = project.on("one")[0]["beat"]
+    for t, at in where:
+        clip = [c for c in project.on("one") if (c["beat"] - first) * beat <= t + 1e-6][-1]
+        part = (t - (clip["beat"] - first) * beat) / (clip["beats"] * beat)
+        assert clip["start"] + (clip["end"] - clip["start"]) * part == pytest.approx(at * 1000, abs=9), t
+
+
+def test_a_clip_is_as_far_before_as_after_where_the_deck_was(tmp_path):
+    """Its first, short part is 8 ms off the long one after it."""
+    log = heard(tmp_path)
+    moved(log, 1, 0, 1.0, (3, 1.0))
+    log.rows.pop()
+    log.add(3.0, 1, "jump", {"from": 4.0, "to": 4.008, "why": "?"})
+    for k in range(1, 800):
+        log.add(3 + k / 20, 1, "pos", 4.008 + k / 20)
+    project = log.export()
+    (clip,) = project.on("one")
+    assert clip["start"] - 1000 == pytest.approx(7.4, abs=0.5)
+
+
+@pytest.mark.parametrize("effects", ["recorded", "daw", "none"])
+def test_a_filter_of_a_log_without_its_sound_is_the_daws(tmp_path, effects):
+    log = heard(tmp_path)
+    log.play(1, 0, 20, 1.0, 1.0)
+    log.add(0, 1, "color_fx", "FILTER")
+    log.add(0, 1, "color", 0.0)
+    log.add(5, 1, "color", 0.6)
+    log.add(8, 1, "color", 0.0)
+    log.add(12, 1, "color_fx", "SPACE")
+    log.add(12, 1, "color", 0.5)
+    log.add(14, 1, "color", 0.0)
+    project = log.export(effects=effects)
+    made = [note for note in project.notes if "own effects" in note]
+    if effects == "none":
+        assert not made and any(note.startswith("not in the project (they are in the recording): color") for note in project.notes)
+        return
+    assert made == ["deck 1, made by the project's own effects%s: FILTER" % (
+        ", as the log has no sound of them" if effects == "recorded" else "")]
+    assert ("not in the project (it is in the recording), deck 1, 0:12 to 0:14, SPACE: the DAW has no effect that comes close"
+            in project.notes)
+    assert "Deck 1 FILTER hz" in [t.get("name") for t in project.tracks]
+
+
+def test_a_roll_that_stays_as_recorded_leaves_the_track_under_it_whole(tmp_path):
+    log = with_beat_fx(tmp_path, "ROLL", quantize=True)
+    next(row for row in log.rows if row["event"] == "load")["value"]["beats"] = [[n % 4 + 1, n / 2] for n in range(120)]
+    fx = {"name": "ROLL", "deck": 1, "time_ms": 500, "depth": 0.5}
+    for t, on in ((30, True), (34, False)):         # a second one, of which the beat is not known
+        log.add(t, 0, "beatfx", dict(fx, on=on))
+    log.add(40, 1, "audio", {"file": "deck1-1.wav", "role": "effects", "start": 30.0, "begin": 30.0, "end": 35.0, "names": ["ROLL"]})
+    project = log.export(effects="daw")
+    assert any("0:30 to 0:35 as recorded" in note for note in project.notes)
+    rolled, whole = project.on("t1"), project.on("Deck 1 without effects")
+    assert sum(round(c["start"], -1) == 10010 for c in rolled) == 7
+    assert [(round(c["beat"]), round(c["beats"])) for c in whole] == [(60, 10)]

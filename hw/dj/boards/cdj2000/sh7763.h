@@ -44,6 +44,8 @@ void cdj2000_latch_init(MemoryRegion *sysmem, const CdjDspWires *dsp,
                         bool display);
 /* The 16-bit latch register at off, as MAIN last wrote it. */
 uint16_t cdj2000_latch_get(unsigned off);
+/* The lamp at the USB port, which is one of its pins. */
+bool cdj2000_latch_usb_lamp(void);
 /* Called with the register's offset just before every latch write, while
  * the old value is still readable. */
 void cdj2000_latch_watch(void (*fn)(unsigned off));

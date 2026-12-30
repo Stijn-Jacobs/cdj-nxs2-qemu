@@ -30,4 +30,4 @@ as they are.
 
 `scripts/build/install_machine.sh` copies this tree into the QEMU source, as
 `hw/sh4/cdj/`, before every build. Edit the files here, never the copy.
-Changes to QEMU's own files are in `patches/`.
+Changes to QEMU's own files are in [`hw/patches/`](../patches/).

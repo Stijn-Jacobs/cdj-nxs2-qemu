@@ -15,9 +15,15 @@ command's "id":
                                               after hold_s
   {"id": 3, "release": "usb_stop", "hold_s": 2}  let it go; done after hold_s
   {"id": 4, "key": "space", "hold_s": 0.3}    type a key (pygame's key name),
-                                              once the deck's screen is up
+                                              once the deck's screen is up. With
+                                              "mod" true Ctrl (Cmd on a Mac) is
+                                              held, with "window" true it is typed
+                                              in the deck's screen window (F3)
   {"id": 5, "slide": 0.1}                     drag the tempo slider's cap to
                                               0 (top) .. 1 (bottom)
+  {"id": 7, "shot": "<file>.png"}             save the window as it is drawn;
+                                              with "window" true that deck's screen
+                                              window, and its "size" in points
   {"id": 6, "look": ["play", "cue"]}          each key's mean brightness on
                                               the window and on the unlit face,
                                               and what a drawn display shows
@@ -142,8 +148,14 @@ class Driver:
         if "key" in cmd:
             code = pygame.key.key_code(cmd["key"])
             self.app.focus = view
-            return [(now, lambda: self._post(pygame.KEYDOWN, key=code, mod=0, unicode="", scancode=0)),
-                    (now + hold, lambda: self._post(pygame.KEYUP, key=code, mod=0, unicode="", scancode=0))]
+            at = {"key": code, "mod": self.app.mod if cmd.get("mod") else 0, "unicode": "", "scancode": 0}
+            if cmd.get("window"):
+                at["window"] = self.app.windows[view.number].win
+            return [(now, lambda: self._post(pygame.KEYDOWN, **at)), (now + hold, lambda: self._post(pygame.KEYUP, **at))]
+        if "shot" in cmd:
+            window = self.app.windows[view.number].win if cmd.get("window") else self.app.window
+            pygame.image.save(window.get_surface(), cmd["shot"])
+            return {"size": list(window.size)}
         if "look" in cmd:
             state = getattr(view.screen, "state", {})
             return {"lamps": {name: self._look(view, name) for name in cmd["look"]},

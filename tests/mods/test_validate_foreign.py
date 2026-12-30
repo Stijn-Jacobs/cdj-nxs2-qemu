@@ -14,11 +14,10 @@ import pytest
 import bootcrit
 import check_image
 import check_update
-import main_decode
-import main_encode
 import modelfw
 import validate
 from firmware.formats import upd
+from firmware.formats.sections import decode_main, encode_main
 from helpers import path, run_script
 
 REAL_NXS2 = path("..", "fw", "unzipped", "C2KNXS2.UPD")
@@ -67,6 +66,29 @@ def test_a_file_with_no_known_label_is_not_an_update(tmp_path):
     f.write_bytes(os.urandom(4096))
     r = run_script("modtools/validate.py", f)
     assert r.returncode == 1 and "not a firmware update" in r.stdout
+
+
+def test_the_player_of_two_files_is_read_from_them_too(tmp_path, monkeypatch, capsys):
+    """Taken for a CDJ-2000NXS2, another player's good file failed check after check."""
+    files = {"stock": ["XDJ-700     MAINVer1.15"], "patched": ["XDJ-700     MAINVer1.15"], "other": ["CDJ-900NXS  MAINVer1.31"]}
+    for name, labels in files.items():
+        (tmp_path / name).write_bytes(container(*labels))
+    (tmp_path / "junk").write_bytes(b"junk" * 100)
+    asked = []
+    monkeypatch.setattr(validate, "verify", lambda stock, out, model, **how: (
+        asked.append(model), check_update.Report())[1])
+
+    def run(*args):
+        monkeypatch.setattr(validate.sys, "argv", ["validate.py", *map(str, args)])
+        with pytest.raises(SystemExit) as end:
+            validate.main()
+        return end.value.code
+
+    assert run(tmp_path / "stock", tmp_path / "patched") == 0 and asked == ["xdj700"]
+    assert run("--model", "cdj900nxs", tmp_path / "stock", tmp_path / "patched") == 0 and asked[1:] == ["cdj900nxs"]
+    said = run(tmp_path / "stock", tmp_path / "other")
+    assert "of the XDJ-700" in said and "of the CDJ-900NXS" in said
+    assert "no section label of a known player" in run(tmp_path / "stock", tmp_path / "junk") and len(asked) == 2
 
 
 # -- the exit status ------------------------------------------------------------
@@ -172,10 +194,10 @@ def remake(real, model, edit):
     update = upd.Upd(open(real, "rb").read(), fw.bare)
     at = fw.sections["main"] - 1
     section = update.sections[at]
-    image = bytearray(main_decode.decode(section, fw.main_off, verify=False)[3])
+    image = bytearray(decode_main(section, fw.main_off, verify=False)[3])
     edit(image)
     sections = list(update.sections)
-    sections[at] = main_encode.encode(section, bytes(image), fw.main_off)
+    sections[at] = encode_main(section, bytes(image), fw.main_off)
     manifest = b"" if fw.bare else b"".join(b"%d\r\n" % len(s) for s in sections)
     return manifest + b"".join(sections) + update.trailer
 
@@ -183,7 +205,7 @@ def remake(real, model, edit):
 def main_image(real, model):
     fw = modelfw.load(model)
     section = upd.Upd(open(real, "rb").read(), fw.bare).sections[fw.sections["main"] - 1]
-    return main_decode.decode(section, fw.main_off, verify=False)[3]
+    return decode_main(section, fw.main_off, verify=False)[3]
 
 
 @pytest.fixture(scope="module")

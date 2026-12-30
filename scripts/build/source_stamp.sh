@@ -8,7 +8,7 @@
 #
 #   cdj_build_of <phase>            sets CDJ_TREE / CDJ_BIN / CDJ_SOURCES
 #   cdj_source_stamp <dir> [path]   prints the fingerprint of <emulator dir>
-#                                   (of those paths in it; default hw/dj patches)
+#                                   (of those paths in it; default hw/dj hw/patches)
 #   cdj_stamp_write <phase>         records it in the phase's build tree
 #   cdj_stale_builds <phase>...     prints "<phase> <build tree>" of those that
 #                                   are built and older than their sources
@@ -24,7 +24,7 @@ esac
 
 cdj_build_of() {
     local main="${QEMU_BUILD:-$CDJ_DEFAULT_BUILD}" exe="$CDJ_EXE"
-    CDJ_SOURCES="hw/dj patches"
+    CDJ_SOURCES="hw/dj hw/patches"
     case "$1" in
         main)    CDJ_TREE="$main" CDJ_BIN="qemu-system-sh4$exe" ;;
         display) CDJ_TREE="${QEMU_EB_BUILD:-$CDJ_DEFAULT_BUILD-eb}" CDJ_BIN="qemu-system-sh4eb$exe" ;;
@@ -44,7 +44,7 @@ cdj_build_of() {
 cdj_source_files() {
     local tree=$1
     shift
-    [ "$#" -gt 0 ] || set -- hw/dj patches
+    [ "$#" -gt 0 ] || set -- hw/dj hw/patches
     if git -C "$tree" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
         git -C "$tree" ls-files -z -- "$@"
     else

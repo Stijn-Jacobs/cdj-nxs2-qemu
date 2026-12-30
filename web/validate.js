@@ -730,15 +730,14 @@ async function checkGuiImage(stockImg, outImg, profile, spans, rep, player) {
     if (dest === VECTOR_COPY_DEST && size) guarded.push([src - profile.flashBase, src - profile.flashBase + size]);
   }
   const known = await knownGuiSites(stockImg, gui, check.knownGuiSites, check.knownGuiTables);
-  const boot = await knownGuiSites(stockImg, gui, check.openGuiSites, []);
+  const boot = await knownGuiSites(stockImg, gui, Object.keys(check.openGuiSites), []);
   const sites = flat.filter(([, kind]) => kind === 'site');
   const within = (ranges) => sites.filter(([, , lo, hi]) => ranges.some(([a, b]) => a <= lo && hi <= b));
   const opened = within(boot);
   const fine = new Set([...within(known), ...opened]);
   const unknown = sites.filter((site) => !fine.has(site));
   for (const [mod, , lo, hi] of opened) {
-    rep.unproven(`gui: ${mod} rewrites ${hex(lo)}-${hex(hi)}, which draws every picture of the display, those of its `
-      + 'first screens too: a fault in it would show from power-on');
+    rep.unproven(`gui: ${mod} rewrites ${hex(lo)}-${hex(hi)}, ${check.openGuiSites[mod] ?? 'not shown safe'}`);
   }
   for (const [mod, , lo, hi] of unknown.slice(0, SHOWN)) {
     rep.fail(`gui: ${mod} rewrites ${hex(lo)}-${hex(hi)}, which is not one of the known display sites, and the display `

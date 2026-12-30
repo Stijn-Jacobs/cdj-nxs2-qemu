@@ -25,7 +25,7 @@ if EMU not in sys.path:
 pytest.importorskip("cryptography")
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes  # noqa: E402
 
-from helpers import cpio_entries, iso_image  # noqa: E402
+from helpers import cpio_entries, iso_image, luks_volume  # noqa: E402
 from linux import prepare  # noqa: E402
 from linux.unpack import KeyMismatch, aescbc_sector_iso, atcfw, cramfs, iso9660, luks1_iso, open_image  # noqa: E402
 
@@ -52,47 +52,9 @@ def payload():
     return image + b"\0" * (-len(image) % SECTOR)
 
 
-def xts(key, data, first_sector, encrypt):
-    out = b""
-    for off in range(0, len(data), SECTOR):
-        c = Cipher(algorithms.AES(key), modes.XTS((first_sector + off // SECTOR).to_bytes(16, "little")))
-        op = c.encryptor() if encrypt else c.decryptor()
-        out += op.update(data[off:off + SECTOR])
-    return out
-
-
-def af_split(mk, stripes):
-    """LUKS1's anti-forensic split, the inverse of luks1_iso.af_merge."""
-    material, d = b"", bytes(len(mk))
-    for i in range(stripes - 1):
-        s = bytes((i * 37 + j) & 0xff for j in range(len(mk)))
-        material += s
-        d = bytes(x ^ y for x, y in zip(d, s))
-        d = b"".join(hashlib.sha256(struct.pack(">I", n) + d[n * 32:n * 32 + 32]).digest()
-                     for n in range(len(mk) // 32))
-    return material + bytes(x ^ y for x, y in zip(d, mk))
-
-
 def luks1_update(mk, passphrase):
-    """A LUKS1 volume over payload(), with keyslot 0 opened by passphrase,
-    and the 16-byte trailer the real updates carry."""
-    iters, stripes, km_sector, payload_sector = 1000, 4, 8, 16
-    mk_salt, slot_salt = b"m" * 32, b"s" * 32
-    hdr = bytearray(payload_sector * SECTOR)
-    hdr[0:8] = b"LUKS\xba\xbe\0\1"
-    hdr[8:11], hdr[40:51], hdr[72:78] = b"aes", b"xts-plain64", b"sha256"
-    hdr[104:112] = struct.pack(">II", payload_sector, len(mk))
-    hdr[112:132] = hashlib.pbkdf2_hmac("sha256", mk, mk_salt, iters, 20)
-    hdr[132:164] = mk_salt
-    hdr[164:168] = struct.pack(">I", iters)
-    hdr[208:256] = struct.pack(">II", 0x00AC71F3, iters) + slot_salt + struct.pack(">II", km_sector, stripes)
-    for i in range(1, 8):
-        hdr[208 + 48 * i:216 + 48 * i] = struct.pack(">II", 0x0000DEAD, 0)
-    slot_key = hashlib.pbkdf2_hmac("sha256", passphrase, slot_salt, iters, len(mk))
-    material = af_split(mk, stripes)
-    material += bytes(-len(material) % SECTOR)
-    hdr[km_sector * SECTOR:km_sector * SECTOR + len(material)] = xts(slot_key, material, 0, True)
-    return bytes(hdr) + xts(mk, payload(), 0, True) + b"XDJ-AZ\0002.00\0\0\0\0\0\0"
+    """The volume and the 16-byte trailer the real updates carry."""
+    return luks_volume(passphrase, payload(), mk) + b"XDJ-AZ\0002.00\0\0\0\0\0\0"
 
 
 def cbc_update(key, image=None):

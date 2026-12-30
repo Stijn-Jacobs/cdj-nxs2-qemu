@@ -28,8 +28,10 @@ import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", ".."))
+from firmware.nor_settings import FLASH_SIZE  # noqa: E402
+
 DEFAULT_BASE = os.path.join(HERE, "..", "..", "extract", "flash.bin")
-FLASH_SIZE = 8 * 1024 * 1024
 
 # (offset, bytes) runs of a first boot's format, from a diff of the pristine
 # image against a deck that booted once. The player record at 0x7F0008 is left

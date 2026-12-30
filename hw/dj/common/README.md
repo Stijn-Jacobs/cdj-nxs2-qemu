@@ -10,7 +10,7 @@ folder knows a firmware address.
 | `usb_r8a66597`, `usbf_*` | USB, for the stick and for the port to a computer |
 | `cdj_ether`, `cdj_netsim` | network, and several players in one process |
 | `cdj_ata`, `cdj_auth_chip` | the disc drive and the authentication chip |
-| `cdj_host_audio*`, `cdj_loop_mute`, `cdj_booth_tap` | sound to the computer, or to the program that mixes several decks |
+| `cdj_host_audio*`, `cdj_loop_mute`, `cdj_booth_tap`, `cdj_speaker_chr` | sound to the computer, to the program that mixes several decks, or back from it to the mixer's board |
 | `cdj_aisboot_chr`, `uhpi_link`, `cdj_panel_chr` | links to chips that run in another process |
 | `cdj_env`, `cdj_plugin_regs`, `cdj_mpoke`, `cdj_mmio_trace`, `cdj_unimp_log.h` | settings and debugging |
 | `cdj_web`, `cdj_link_ring` | the browser build |

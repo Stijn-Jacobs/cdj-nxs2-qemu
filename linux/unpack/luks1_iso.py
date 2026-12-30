@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The RK3399 players' updates (the XDJ-AZ's, the CDJ-3000X's): a LUKS1
 volume (aes, xts-plain64, sha256, a 64-byte master key) whose payload is an
-ISO 9660 image in 512-byte sectors. A 16-byte trailer after it names the
-model and version and is not part of the image. The CDJ-3000X's and the
+ISO 9660 image in 512-byte sectors. A trailer after it names the model
+and version, ends in the CRC-32 of everything before it, and is not part of the
+image. The CDJ-3000X's and the
 CDJ-1500X's updates put a decoy LUKS1 header first, whose slots no key opens,
 and the real volume one sector later.
 
@@ -15,9 +16,11 @@ header's master key digest before anything is decrypted.
 import base64
 import binascii
 import hashlib
+import io
 import struct
 
-from . import KeyMismatch, SectorImage
+from . import KeyMismatch, SectorImage, version  # noqa: F401
+from . import write_back as rewrite
 
 SECTOR = 512
 MAGIC = b"LUKS\xba\xbe"
@@ -64,16 +67,24 @@ class Header:
         return None
 
 
-def xts_decrypt(key, data, first_sector):
+def _xts(key, data, first_sector, direction):
     """aes-xts-plain64: each 512-byte sector is one XTS data unit whose tweak
     is its sector number, little-endian."""
     # Imported here so a machine without the package can still load the module.
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
     aes = algorithms.AES(key)
     return b"".join(
-        Cipher(aes, modes.XTS((first_sector + off // SECTOR).to_bytes(16, "little"))).decryptor().update(
+        getattr(Cipher(aes, modes.XTS((first_sector + off // SECTOR).to_bytes(16, "little"))), direction)().update(
             data[off:off + SECTOR])
         for off in range(0, len(data), SECTOR))
+
+
+def xts_decrypt(key, data, first_sector):
+    return _xts(key, data, first_sector, "decryptor")
+
+
+def xts_encrypt(key, data, first_sector):
+    return _xts(key, data, first_sector, "encryptor")
 
 
 def af_merge(material, key_bytes, stripes):
@@ -116,7 +127,8 @@ def master_key(hdr, f, keyfile):
     return None
 
 
-def open_image(f, keyfile):
+def _volume(f, keyfile):
+    """(the master key, the offset of the image) of the update file f."""
     for volume_start in VOLUME_STARTS:
         f.seek(volume_start)
         try:
@@ -125,11 +137,20 @@ def open_image(f, keyfile):
             continue
         key = master_key(hdr, f, keyfile)
         if key is not None:
-            break
-    else:
-        raise KeyMismatch("%s does not unlock this update: neither its master key nor a key slot passphrase"
-                          % keyfile)
+            return key, hdr.start + hdr.payload_sector * SECTOR
+    raise KeyMismatch("%s does not unlock this update: neither its master key nor a key slot passphrase" % keyfile)
+
+
+def open_image(f, keyfile):
+    key, start = _volume(f, keyfile)
     f.seek(0, 2)
-    start = hdr.start + hdr.payload_sector * SECTOR
     return SectorImage(f, start, (f.tell() - start) // SECTOR * SECTOR, SECTOR,
                        lambda data, first: xts_decrypt(key, data, first))
+
+
+def write_back(update, image, keyfile):
+    """`update` (bytes) with its image replaced by `image`, of any size. The
+    LUKS header and its key slots stay."""
+    key, start = _volume(io.BytesIO(update), keyfile)
+    return rewrite(update, image, start, lambda data, first: xts_decrypt(key, data, first),
+                   lambda data, first: xts_encrypt(key, data, first))

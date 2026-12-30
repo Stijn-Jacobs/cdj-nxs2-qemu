@@ -102,24 +102,19 @@ def test_panel_bits_drive_their_lamps(deck, frame, on):
 
 
 # -- the source lamps: SD/LINK/DISC/PC each measured to their own bit -------
-# USB has no LAMPS entry: its real signal has not been measured, so it is not
-# wired (not even as "none of the other four" -- that was an inference).
 
 @pytest.mark.parametrize("frame, on", [
     (panel(), set()),
     (panel(b3=0x02), {"source_sd"}),
+    (panel(b3=0x08), {"source_usb"}),
+    (panel(b3=0x55), set()),            # all dim: their other level
     (panel(b3=0x20), {"source_link"}),
     (panel(b3=0x80), {"source_pc"}),
     (panel(b4=0x80), {"source_disc"}),
 ])
 def test_source_lamps_read_their_own_bit(frame, on):
-    names = ["source_sd", "source_link", "source_pc", "source_disc"]
+    names = ["source_sd", "source_usb", "source_link", "source_pc", "source_disc"]
     assert {n for n in names if leds.lamp_lit(frame, n)} == on
-
-
-def test_usb_has_no_lamps_entry():
-    assert "source_usb" not in leds.LAMPS
-    assert "source_usb" not in leds.ROLE_NAMES
 
 
 def test_tempo_reset_lamp():
@@ -213,8 +208,10 @@ def test_a_pad_that_shows_a_lamp_is_not_kept_lit():
 def test_state_watch_lamp_word():
     word = state_watch.lamp_word(panel(0x01, 0x04))
     assert word == ("play=# cue=. slip=. master_tempo=# ring=. "
-                    "source_sd=. source_link=. source_pc=. source_disc=. "
-                    "tempo_reset=. eject=. browse=. tag_list=. usb_indicator=.")
+                    "source_sd=. source_link=. source_pc=. source_usb=. source_disc=. "
+                    "sync=. master=. loop_in=. loop_out=. reloop=. rev=. vinyl=. cdj=. quantize=. "
+                    "hot_cue_bank_1=. hot_cue_bank_2=. "
+                    "tempo_reset=. eject=. browse=. tag_list=. info=. menu=. usb_indicator=.")
 
 
 
@@ -268,7 +265,6 @@ def test_face_lamps_are_the_lamps_the_face_measured():
 
     assert leds.lamp_lit(b"\x02\x00\xff", "play", CDJ850) is False
     assert leds.lamp_lit(b"\x02\x00\xff", "standby", CDJ850) is False
-    assert "source_usb" not in leds.LAMPS
     assert leds.face_lamps("xdj1000mk2")["play"] == (0x00, 0x01, 1)
 
 

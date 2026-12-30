@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Write the table of models/README.md from the profiles.
+"""Write the table of docs/models.md from the profiles.
 
   python3 scripts/dev/model_table.py           rewrite it
   python3 scripts/dev/model_table.py --check   exit 1 when it is out of date
@@ -14,9 +14,9 @@ import sys
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
-from launcher import model  # noqa: E402
+from launcher import model, units  # noqa: E402
 
-README = os.path.join(EMU, "models", "README.md")
+PAGE = os.path.join(EMU, "docs", "models.md")
 START, END = "<!-- profiles:start -->", "<!-- profiles:end -->"
 
 
@@ -37,24 +37,25 @@ def table():
     by_id = {m.id: m for m in shown}
     out = []
     for heading, ids in model.group_by_kind(shown):
-        out += ["### " + heading, "", "| profile | name | chip family | update | state |", "|---|---|---|---|---|"]
+        out += ["### " + heading, "", "| unit | name | chip family | update | state |", "|---|---|---|---|---|"]
         for m in map(by_id.get, ids):
-            out.append("| `%s.conf` | %s | %s | %s | %s |" % (m.id, m.title, m.family or "", update(m), m.progress))
+            out.append("| [`%s`](../%s) | %s | %s | %s | %s |" % (m.id, units.name(m.id), m.title, m.family or "",
+                                                           update(m), m.progress))
         out.append("")
     return "\n".join(out)
 
 
 def main():
-    with open(README, encoding="utf-8") as f:
+    with open(PAGE, encoding="utf-8") as f:
         text = f.read()
     start, end = text.index(START) + len(START), text.index(END)
     new = text[:start] + "\n" + table() + text[end:]
     if new == text:
         return 0
     if "--check" in sys.argv[1:]:
-        print("models/README.md is out of date: python3 scripts/dev/model_table.py", file=sys.stderr)
+        print("docs/models.md is out of date: python3 scripts/dev/model_table.py", file=sys.stderr)
         return 1
-    with open(README, "w", encoding="utf-8", newline="\n") as f:
+    with open(PAGE, "w", encoding="utf-8", newline="\n") as f:
         f.write(new)
     return 0
 

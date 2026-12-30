@@ -16,7 +16,7 @@ if EMU not in sys.path:
 
 from launcher import dsp_build, dsp_module, firmware, host, mixer_dsp, mixer_play, model, setup, start, vm  # noqa: E402
 
-PLAYERS = [m for m in model.list_models() if model.load(m).mixer_dsp_gen_args]
+PLAYERS = [m for m in model.list_models() if model.load(m).mixer_dsp_gen_args and not model.load(m).is_mixer]
 
 
 @pytest.fixture

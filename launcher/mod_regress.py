@@ -165,10 +165,12 @@ def spec_for(base, entry, arm="on"):
     return spec
 
 
-def knobs_on(env, mod, arm="on"):
+def knobs_on(env, mod, arm="on", needed=None):
     """`env` with every knob of `mod` at its MOD_ON value (any other arm:
-    MOD_OFF, set explicitly because an unset knob gets the registry default)."""
-    out = dict(env)
+    MOD_OFF, set explicitly because an unset knob gets the registry default).
+    `needed` is the mod it works only together with (MOD_NEEDS), on in every
+    arm: what differs between them is `mod` alone."""
+    out = dict(env) if needed is None else knobs_on(env, needed)
     for name in mods.env_names(mod.env):
         out[name] = mod.on if arm == "on" else mod.off
     return out

@@ -7,7 +7,7 @@
 #
 #   usage: CDJ_MODEL=<id> ./scripts/run/boot_main.sh <tag> [seconds]
 #
-#   CDJ_MODEL   a profile in models/ (default cdj2000nxs2)
+#   CDJ_MODEL   a unit with a profile (default cdj2000nxs2)
 #   MAIN_QEMU   the binary; default the one of the build for the model's CPU
 #               (QEMU_BUILD, QEMU_EB_BUILD, QEMU_M68K_BUILD)
 #   LOGDIR      where <tag>.main.log goes (default /tmp)

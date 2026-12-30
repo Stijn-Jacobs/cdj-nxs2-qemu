@@ -168,6 +168,9 @@ LAMPS = {
         "load_1", "load_2"))},
 }
 
+# A pad's dim bit is the one above its lit one.
+DIM_LAMPS = {f"pad_{n}": (0x00, 0x80 >> 2 * (n - 1)) for n in range(1, 5)}
+
 # The level meters, twelve steps.
 METERS = {"channel": (0x04, 12), "master": (0x06, 12)}
 

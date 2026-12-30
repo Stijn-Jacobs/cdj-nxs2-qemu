@@ -13,7 +13,7 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 if EMU not in sys.path:
     sys.path.insert(0, EMU)
 
-from launcher import host, model, vm, vm_snapshot  # noqa: E402
+from launcher import host, model, units, vm, vm_snapshot  # noqa: E402
 
 STEPS = "click 360 115; wait 0; ctl 3 33 3 1; key ret; ctl zr1 m0x5f:0x20:hold; lit 35 80 120"
 
@@ -402,17 +402,15 @@ def test_a_runs_step_waits_for_the_clock_to_count(setup, tmp_path, monkeypatch):
 
 def _profile_steps():
     """(id, setting, steps) of every Linux profile's load and mixer plays."""
-    for name in sorted(os.listdir(os.path.join(EMU, "models"))):
-        if not name.endswith(".conf"):
-            continue
-        with open(os.path.join(EMU, "models", name), encoding="utf-8") as f:
+    for unit in units.profiled():
+        with open(units.profile(unit), encoding="utf-8") as f:
             text = f.read()
         if "\nMODEL_LAUNCH=vm\n" not in text:
             continue
         for setting in ("MODEL_LOAD_STEPS", "MODEL_MIXER_PLAY_STEPS"):
             found = re.search(r'^%s="([^"]*)"' % setting, text, re.M)
             if found:
-                yield name[:-len(".conf")], setting, vm_snapshot.parse_steps(found.group(1))
+                yield unit, setting, vm_snapshot.parse_steps(found.group(1))
 
 
 @pytest.mark.parametrize("player, setting, steps", [pytest.param(*p, id="%s-%s" % p[:2]) for p in _profile_steps()])

@@ -65,4 +65,6 @@ echo "start-player: starting @PLAYER@"
 # command run under the stand-in with it would leave the screen's process
 # holding that command's output, and $(cat ...) above would never return.
 export STANDIN_LOADING=/usr/lib/cdj/bootlogo.fb
+# With libraries of the mods beside it, the script that guards them starts it.
+[ ! -x @PLAYER@.start ] || exec @PLAYER@.start
 exec @PLAYER@

@@ -21,6 +21,7 @@ import cdj_actions  # noqa: E402
 
 FAMILIES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "families")
 MODS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mods")
+PROGRAM_START = os.path.join(os.path.dirname(os.path.abspath(__file__)), "program.start")
 STANDIN_SO = "/usr/lib/cdj/standin.so"
 STANDIN_TABLE = "/etc/cdj-standin.tbl"
 # The player's keyboard, as linux/standin/kinds/framelink.c plays it.
@@ -104,9 +105,11 @@ def library_name(program, knob):
 
 def guard(m, program):
     """(name, content) of the script that starts the program with the mods'
-    libraries: an update with one has it, and so has a guest with one on."""
-    with open(os.path.join(family_dir(m.linux_family), "program.start"), "rb") as f:
-        return program + ".start", f.read()
+    libraries: an update with one has it, and so has a guest with one on. The
+    player's settings are in a folder beside the one with its program."""
+    with open(PROGRAM_START, "rb") as f:
+        return program + ".start", f.read().replace(
+            b"=/root/settings", b"=%s/settings" % posixpath.dirname(posixpath.dirname(m.player.split()[0])).encode())
 
 
 def with_libraries(m, on, initramfs):

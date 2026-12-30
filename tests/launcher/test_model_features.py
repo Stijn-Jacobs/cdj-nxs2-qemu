@@ -15,6 +15,7 @@ if EMU not in sys.path:
     sys.path.insert(0, EMU)
 sys.path.insert(0, os.path.join(EMU, "midi"))
 
+from helpers import profile_path  # noqa: E402
 from launcher import host, model, start, units, vm  # noqa: E402
 
 MODELS = model.list_models()
@@ -33,17 +34,17 @@ def test_every_profile_decides_every_feature(mid):
 @pytest.mark.parametrize("field", ["MODEL_SUPPORTS=\"app app\"", "MODEL_SUPPORTS=app\nMODEL_UNSUPPORTED=app",
                                    "MODEL_SUPPORTS=apps"])
 def test_a_feature_decided_twice_or_misspelt_is_refused(tmp_path, monkeypatch, field):
-    text = _read("models/xdj1000.conf")
+    text = _read("players/xdj1000/model.conf")
     text = re.sub(r"^MODEL_(UN)?SUPPORTS=.*$", "", text, flags=re.M)
-    (tmp_path / "twice.conf").write_text(text + field + "\n", encoding="utf-8")
-    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    profile_path(tmp_path, "twice").write_text(text + field + "\n", encoding="utf-8")
+    monkeypatch.setattr(model, "emu_dir", lambda: str(tmp_path))
     with pytest.raises(model.ModelError):
         model.load("twice")
 
 
 def test_a_state_that_is_not_one_is_refused(tmp_path, monkeypatch):
-    (tmp_path / "odd.conf").write_text(_read("models/cdj3000.conf") + "MODEL_STATE=done\n", encoding="utf-8")
-    monkeypatch.setattr(model, "models_dir", lambda: str(tmp_path))
+    profile_path(tmp_path, "odd").write_text(_read("players/cdj3000/model.conf") + "MODEL_STATE=done\n", encoding="utf-8")
+    monkeypatch.setattr(model, "emu_dir", lambda: str(tmp_path))
     with pytest.raises(model.ModelError, match="MODEL_STATE"):
         model.load("odd")
 
@@ -69,6 +70,8 @@ def test_a_controller_has_a_mapping_and_actions_for_every_player_that_supports_i
         return
     if m.is_rig:
         assert os.path.isfile(os.path.join(EMU, "midi", "mappings", "roland-dj-202.json"))
+    elif m.kind == "player":            # by the names of the actions, on its own or in a booth
+        assert cdj_actions.actions_of(mid) is not cdj_actions.ACTIONS, mid
     else:
         assert profiles.mapping_for("roland-dj-202", mid), mid
         assert cdj_actions.player_actions(mid) is not None, mid

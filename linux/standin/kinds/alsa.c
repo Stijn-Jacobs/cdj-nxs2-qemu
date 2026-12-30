@@ -82,7 +82,7 @@
  *                      the main out it sends back (2 such samples a frame,
  *                      then 2 more for each headphones= or booth= that is
  *                      dsp and plays, in their order).
- *                      The model's pcmin= (models/<id>.conf) names the DSP
+ *                      The model's pcmin= (players/<id>/model.conf) names the DSP
  *                      lanes those places reach. fader= to
  *                      color_parameter= and vu= are left out then. Without
  *                      the port the row mixes as above

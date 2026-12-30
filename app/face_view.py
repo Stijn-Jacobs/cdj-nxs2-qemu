@@ -72,12 +72,108 @@ def _turned(angle, since):
     return (angle - since + 180) % 360 - 180
 
 
-class FaceDeckView:
-    """Positions handed in (the mouse) are in points from the face's top left."""
+class DeckScreen:
+    """What both views below do when a deck is not drawn as its face: it is
+    then `away`, and the window may show its screen in `stand_in`, a
+    ScreenSlot, instead. The screen's source then makes that picture only."""
+
+    away = False
+    stand_in = None
+    late = None                     # the face's picture, held back by FACE_MIRROR_S
+    face_shown = 0.0
 
     # With the screen shown larger elsewhere, the face's small copy of it is
     # refreshed at most this often, leaving the UI thread to the large one.
     FACE_MIRROR_S = 1 / 30
+
+    def show_as(self, slot):
+        """Take the face off the window; `slot`, or None, shows the screen."""
+        self.away, self.stand_in = True, slot
+        self.views_changed()
+
+    def show_face(self):
+        """Draw the face on the window again, whole."""
+        if self.away:
+            self.away, self.stand_in = False, None
+            self.views_changed()
+            self.dirty = [self.surf.get_rect()]
+
+    def _face_size(self):
+        """The size of the picture its source calls "face"."""
+        return self.stand_in.px_size if self.stand_in and self.stand_in.px_size else self.lcd_size
+
+    def has_window(self):
+        """Whether its screen can have a window of its own: one that is there
+        and shows something."""
+        x0, _, x1, _ = self.face.screen
+        return x1 > x0 and not getattr(self.screen, "dark", False)
+
+    def add_sink(self, name, view):
+        """Show this deck's screen in `view` (a ScreenSlot) as well."""
+        self.sinks[name] = view
+        self.views_changed()
+
+    def drop_sink(self, name):
+        self.sinks.pop(name, None)
+        self.views_changed()
+
+    def views_changed(self):
+        """Tell the frame source every size, in pixels, the screen is now shown at."""
+        if self.lcd_size is None:
+            return
+        sizes = {"face": self._face_size()}
+        sizes.update({n: v.px_size for n, v in self.sinks.items() if v.px_size})
+        self.screen.set_views(sizes)
+
+    def _show_lcd(self, views, now):
+        """Show the new pictures by view name, or with None one held back."""
+        if views is not None:
+            for name, view in self.sinks.items():
+                view.show(views.get(name))
+            self.late = views.get("face")
+        shown = self.late
+        if shown is None:
+            return
+        if self.away:
+            self.late = None
+            if self.stand_in:
+                self.stand_in.show(shown)
+            return
+        if self.sinks and now - self.face_shown < self.FACE_MIRROR_S:
+            return
+        self.late, self.face_shown = None, now
+        if shown.size == self.lcd_size:
+            self.lcd = gfx.surface(shown, self.surf)
+            self.dirty.append(pygame.Rect(self.lcd_pos, self.lcd_size))
+
+    def _screen_text(self):
+        """What the mouse does on the screen, for the status bar."""
+        touch = "Touch screen  ·  click and drag to use it, " if self.face.touch_screen else "Screen  ·  "
+        return touch + "right-click opens it in a window" if self.has_window() else touch.rstrip(", ·")
+
+    # PLAY's lamp is on while a deck plays and blinks while it is paused: lit
+    # for longer than a blink, it plays.
+    BLINK_S = 0.9
+    play_dark = float("inf")
+
+    def _watch_play(self, now, lit):
+        if not lit:
+            self.play_dark = now
+        elif self.play_dark == float("inf"):
+            self.play_dark = now        # seen first while lit
+
+    def _turned_by(self, jog, degrees):
+        """Turn the drawn platter along with a controller's; whether that shows."""
+        phases, before = self.art.JOG_PHASES, jog.angle
+        jog.angle += degrees
+        return not self.away and int(jog.angle % phases) != int(before % phases)
+
+    def playing(self):
+        return time.monotonic() - self.play_dark > self.BLINK_S
+
+
+class FaceDeckView(DeckScreen):
+    """Positions handed in (the mouse) are in points from the face's top left."""
 
     def __init__(self, face, number, tag, link, screen, on_hover, on_popup=None):
         self.face = face
@@ -88,7 +184,6 @@ class FaceDeckView:
         self.on_hover = on_hover
         self.on_popup = on_popup
         self.sinks = {}                 # name -> ScreenSlot showing this screen too
-        self.face_shown = 0.0
         self.down_key = None
         self.latched = set()            # names of the levers held in
         self.turning = None             # the angle the selector was last at
@@ -97,6 +192,7 @@ class FaceDeckView:
         self.jog = C.Jog(self.send, **face.jog_counter) if face.jog_counter else C.Jog(lambda datagram: None)
         if face.jog_counter:
             self.jog.start()
+        self.far_jog = C.FarJog(self.jog.platter)
         self.grab_jog = None            # the angle the platter was last at
         self.slider = (None if face.slider_off is None else C.TempoSlider(self.send) if face.slider_bits == 7
                        else C.WordSlider(self.send, face.slider_off, invert=face.slider_invert))
@@ -123,8 +219,12 @@ class FaceDeckView:
         self.lcd_size = None
         self.lcd = None
         self.key_layers = {}            # key name -> (sprite, position), for keys down or lit
+        self.far = C.FarKeys({C.key_place(k.datagram("hold")): k.name for k in face.keys if k.wired})
         self.lit = set()                # names of the keys whose lamp is on
-        self.badge_layers = {}          # badge text -> (sprite, position), for lamp badges lit
+        self.dim = set()                # and of those whose lamp is dim
+        self.play_keys = {k.name for k in face.keys if k.name.lower().startswith("play")}
+        self.key_rgb = {}               # key name -> the colour lit, for keys with `rgb`
+        self.badge_layers = {}          # badge text or place -> (sprite, position), for lamp badges not as in the body
         self.indicator_layers = {}      # indicator name -> (sprite, position), for the art's INDICATORS lit
         self.lit_indicators = set()
         self.select_layer = None
@@ -182,7 +282,7 @@ class FaceDeckView:
                      for lit, down in ((True, False), (False, True), (True, True))]
         self.warm += [(self.art.jog_sprite, (phase,)) for phase in range(1, self.art.JOG_PHASES)]
         self._draw_select(False)
-        for name in self.latched | self.lit:
+        for name in self.latched | self.lit | self.dim:
             self._draw_key(self.face.key_named(name), name in self.latched)
         for name in self.lit_indicators:
             self._draw_indicator(name, True)
@@ -234,8 +334,11 @@ class FaceDeckView:
         self._set_cap((y - top) / (bottom - top))
 
     def _set_cap(self, pos):
-        old = self.cap_layer[1]
         self.slider.set(pos)
+        self._cap_moved()
+
+    def _cap_moved(self):
+        old = self.cap_layer[1]
         self.dirty.append(pygame.Rect(old, self.cap_layer[0].get_size()))
         self._draw_cap()
 
@@ -321,9 +424,12 @@ class FaceDeckView:
             self._draw_select(down)
             return
         lit = key.name in self.lit
-        img, pos = self.art.key_sprite(key, lit, down, key.look)
+        dim = key.name in self.dim and not down
+        rgb = self.key_rgb.get(key.name)
+        img, pos = (self.art.rgb_sprite(key, rgb, down) if rgb else self.art.dim_sprite(key, key.look) if dim
+                    else self.art.key_sprite(key, lit, down, key.look))
         sprite = gfx.surface(img)
-        if down or lit or self.art.KEYS_STAY:
+        if down or lit or dim or self.art.KEYS_STAY:
             self.key_layers[key.name] = (sprite, pos)
         else:
             self.key_layers.pop(key.name, None)
@@ -366,54 +472,65 @@ class FaceDeckView:
         self.compose()
         return gfx.image(self.surf)
 
-    # -- the screen, here and larger elsewhere ----------------------------------
-
-    def add_sink(self, name, view):
-        """Show this deck's screen in `view` (a ScreenSlot) as well."""
-        self.sinks[name] = view
-        self.views_changed()
-
-    def drop_sink(self, name):
-        self.sinks.pop(name, None)
-        self.views_changed()
-
-    def views_changed(self):
-        """Tell the frame source every size, in pixels, the screen is now shown at."""
-        if self.lcd_size is None:
-            return
-        sizes = {"face": self.lcd_size}
-        sizes.update({n: v.px_size for n, v in self.sinks.items() if v.px_size})
-        self.screen.set_views(sizes)
-
-    def _show_lcd(self, views, now):
-        shown = views.get("face")
-        if self.sinks:
-            if now - self.face_shown < self.FACE_MIRROR_S:
-                shown = None
-            else:
-                self.face_shown = now
-        if shown is not None and shown.size == self.lcd_size:
-            self.lcd = gfx.surface(shown, self.surf)
-            self.dirty.append(pygame.Rect(self.lcd_pos, self.lcd_size))
-        for name, view in self.sinks.items():
-            view.show(views.get(name))
-
     # -- the periodic update ------------------------------------------------------
 
-    def _light(self):
-        lit = {k.name for k in self.face.keys if k.lamp and self.link.lit(*self.face.lamps.get(k.lamp, k.lamp))}
-        changed, self.lit = lit ^ self.lit, lit
-        held = self.down_key.name if self.down_key else None
-        for name in changed:
-            self._draw_key(self.face.key_named(name), name in self.latched or name == held)
-        for x, y, text, color, lamp in self.face.badges:
-            lit = bool(lamp) and self.link.lit(*lamp)
-            if lit == (text in self.badge_layers):
+    def _follow(self, now):
+        """What a controller has done on this deck since the last frame, drawn."""
+        for name in self.far.lapsed(now):
+            self._draw_key(self.face.key_named(name), False)
+        turned = 0.0
+        for datagram in self.link.take(self.tag):
+            degrees = self.far_jog.take(datagram)
+            if degrees is not None:
+                turned += degrees
                 continue
-            if lit:
-                img, pos = self.art.badge_sprite(x, y, text, color)
-                self.badge_layers[text] = (gfx.surface(img), pos)
-            sprite, pos = self.badge_layers[text] if lit else self.badge_layers.pop(text)
+            name = self.far.take(datagram, now)
+            if name is not None:
+                key, down = self.face.key_named(name), name in self.far
+                if key.latch:
+                    (self.latched.add if down else self.latched.discard)(name)
+                self._draw_key(key, down)
+                continue
+            field, value, *_, op = datagram.split(":")
+            if not field.startswith("0x"):
+                continue
+            field = int(field, 16)
+            if op == "rot" and field == self.face.rotary_off:
+                self.detents += int(value)
+                self._draw_select(False)
+            elif op == "lvl":
+                if self.slider and self.slider.follow(field, int(value)):
+                    self._cap_moved()
+                for key in self.level_keys:
+                    if key.level == field and self.levels[key.name] != int(value):
+                        self.levels[key.name] = int(value)
+                        self._draw_level(key)
+        if turned and self._turned_by(self.jog, turned):
+            self._draw_jog()
+
+    def _light(self, now):
+        face = self.face
+        rgb = {k.name: color for k in face.keys for off, mask, color in k.rgb if self.link.lit(off, mask)}
+        lit = {k.name for k in face.keys if k.lamp and self.link.lit(*face.lamp_bits(k.lamp))} | set(rgb)
+        dim = {k.name for k in face.keys if k.name not in lit and face.dim_bits(k)
+               and self.link.lit(*face.dim_bits(k))}
+        changed = (lit ^ self.lit) | (dim ^ self.dim) | {n for n in rgb if rgb[n] != self.key_rgb.get(n)}
+        self.lit, self.dim, self.key_rgb = lit, dim, rgb
+        held = self.down_key.name if self.down_key else None
+        self._watch_play(now, bool(self.play_keys & lit))
+        for name in changed:
+            self._draw_key(self.face.key_named(name), name in self.latched or name == held or name in self.far)
+        for x, y, text, color, lamp in self.face.badges:
+            if not lamp:
+                continue
+            lit, layer = self.link.lit(*face.lamp_bits(lamp)), text or (x, y)
+            over = lit != face.badges_lit and (lit or self.link.latest_frame(time.monotonic()) is not None)
+            if over == (layer in self.badge_layers):
+                continue
+            if over:
+                img, pos = self.art.badge_sprite(x, y, text, color, lit)
+                self.badge_layers[layer] = (gfx.surface(img), pos)
+            sprite, pos = self.badge_layers[layer] if over else self.badge_layers.pop(layer)
             self.dirty.append(pygame.Rect(pos, sprite.get_size()))
         if self.art.INDICATORS:
             on = {name for name, spec in self.art.INDICATORS.items() if self.link.lit(spec[0], spec[1])}
@@ -422,7 +539,9 @@ class FaceDeckView:
                 self._draw_indicator(name, name in on)
 
     def tick(self, now):
-        self._light()
+        if hasattr(self.link, "take"):
+            self._follow(now)
+        self._light(now)
         if self.jog_decoder:
             frame = self.link.latest_frame(now, self.jog_decoder.page)
             display = self.jog_decoder.from_frame(frame)
@@ -439,8 +558,9 @@ class FaceDeckView:
         if self.face.jog_ring is not None:
             frame = self.link.latest_frame(now)
             b = frame[self.face.jog_ring] if frame and len(frame) > self.face.jog_ring else 0
-            if ((b >> 2) & 3, b & 3) != self.ring:
-                self.ring = (b >> 2) & 3, b & 3
+            ring = tuple(b >> bit & 3 for bit in self.face.jog_ring_bits)
+            if ring != self.ring:
+                self.ring = ring
                 self._draw_ring()
         if self.art.JOG_RING_SLICE:
             lo, hi = self.art.JOG_RING_SLICE
@@ -450,8 +570,8 @@ class FaceDeckView:
                 self.led_ring = ring
                 self._draw_led_ring()
         views = self.screen.take_frame()
+        self._show_lcd(views, now)
         if views is not None:
-            self._show_lcd(views, now)
             self.frames_shown.append(now)
         elif self.warm:
             draw, args = self.warm.pop(0)
@@ -647,10 +767,8 @@ class FaceDeckView:
             if not (key.wired or key.lamp):
                 parts.append("no known panel signal, not wired")
             text = "  ·  ".join(parts)
-        elif self._in_touch_screen(x, y):
-            text = "Touch screen  ·  click and drag to use it"
-            if self.face.screen_window:
-                text += ", right-click (or F3) opens it in a window"
+        elif self._in_lcd(x, y):
+            text = self._screen_text()
         elif self._in_selector(x, y):
             text = "Rotary selector  ·  wheel or drag to turn, centre to push"
         elif self._in_slider(x, y):
@@ -673,7 +791,7 @@ HOW = {F.Shape.JOG: "drag round to turn it", F.Shape.ENCODER: "wheel or drag to 
        F.Shape.STRIP: "click and drag to touch it"}
 
 
-class ConsoleView:
+class ConsoleView(DeckScreen):
     """A player with more than one deck in it, on a console face (face.Console):
     every control drives its action of the player's own for its deck, over the
     relay line to the player's panel port (`<tag><deck> <datagram>`), and a key
@@ -683,22 +801,26 @@ class ConsoleView:
     beside a deck (face.DeckScreen). The interface to the
     window is FaceDeckView's."""
 
-    def __init__(self, face, number, tag, link, screen, on_hover, jog_screens=None):
+    def __init__(self, face, number, tag, link, screen, on_hover, jog_screens=None, on_popup=None):
         self.face = face
         self.number = number
         self.tag = tag
         self.link = link
         self.screen = screen
         self.on_hover = on_hover
+        self.on_popup = on_popup
+        self.sinks = {}                 # name -> ScreenSlot showing this screen too
         self.player = C.A.player_actions(face.actions)
         self.looks = {c.name: C.look_for(c.action, face.actions) for c in face.controls}
         self.per_deck = {c.action for c in face.controls if c.deck != 1}
         self.rgb_lamps = getattr(self.player, "RGB_LAMPS", {})
+        self.dim_lamps = getattr(self.player, "DIM_LAMPS", {})
         self.player_meters = getattr(self.player, "METERS", {})
         self.jog_pointer = getattr(self.player, "JOG_POINTER", None)
         self.jog_ring_byte = getattr(self.player, "JOG_RING", None)
         self.jog_lcd_turned = getattr(self.player, "JOG_LCD_TURNED", False)
         self.keys, self.levels, self.jogs, self.encoders, self.strips = {}, {}, {}, {}, {}
+        self.far_jogs = {}              # deck -> [(its jog, how a controller turns it)]
         self.double_click = C.DoubleClick()
         for c in face.controls:
             send = self._sender(c.deck)
@@ -713,6 +835,7 @@ class ConsoleView:
                 jog = C.Jog(send, self.player.resolve(c.action).platter())
                 jog.start()
                 self.jogs[c.name] = jog
+                self.far_jogs.setdefault(c.deck, []).append((c, C.FarJog(jog.platter)))
             elif c.shape == F.Shape.ENCODER:
                 self.encoders[c.name] = 0
         # Pads and pad-mode keys take their colour from a lamp role the player
@@ -746,15 +869,23 @@ class ConsoleView:
             c = by_action.get((action, deck))
             if c is not None:
                 self.key_rows.setdefault(kname, []).append((c, value[0] if value else None))
+        self.by_name = {c.name: c for c in face.controls}
+        self.far = {}                   # deck -> the keys a controller holds down on it
+        for deck in {c.deck for c in face.controls}:
+            places = {C.key_place(k.action.hold_datagram()): name for name, k in self.keys.items()
+                      if self.by_name[name].deck == deck and isinstance(k.action, (C.A.KeyAction, C.A.FrameKey))}
+            self.far[deck] = C.FarKeys(places)
         self.held = None                # the control the mouse holds
         self.chosen = {}                # key group -> the name of its key lit
         self.grab = None                # where its drag is: an angle, or a knob's (y, pos) at the start
         self.turn_acc = 0.0
         self.finger = False
         self.lit = set()
+        self.dim = set()                # the keys whose lamp is dim
         self.frames_shown = []
         self.scale = self.ratio = None
         self.surf = None
+        self.lcd_size = None
         self.lcd = None
         self.layers = {}                # control name -> (sprite, position)
         self.dirty = []
@@ -789,7 +920,7 @@ class ConsoleView:
         self.lcd_size = (x1 - x0, y1 - y0)
         self.lcd_pos = (x0, y0)
         self.lcd = None
-        self.screen.set_views({"face": self.lcd_size})
+        self.views_changed()
         self.layers = {}
         self.pad_rgb = {}
         self.jog_step = {}
@@ -816,7 +947,7 @@ class ConsoleView:
 
     def _draw(self, c, down=False):
         """Put a control's moving part, or its pressed, lit or colour-lit key,
-        in its layer; drop the layer when a key is neither held nor lit."""
+        in its layer; drop the layer when a key is neither held nor lit nor dim."""
         if c.shape == F.Shape.STRIP:
             return
         if c.shape == F.Shape.JOG:
@@ -837,10 +968,11 @@ class ConsoleView:
             img, pos = self.art.rgb_sprite(c, rgb, down)
         else:
             lit = c.name in self.lit
-            if not (lit or down):
+            dim = c.name in self.dim and not down
+            if not (lit or down or dim):
                 self._drop_layer(c.name)
                 return
-            img, pos = self.art.key_sprite(c, lit, down, "live")
+            img, pos = self.art.dim_sprite(c, "live") if dim else self.art.key_sprite(c, lit, down, "live")
         self._set_layer(c.name, gfx.surface(img), pos)
 
     def _redraw(self, rect):
@@ -871,10 +1003,10 @@ class ConsoleView:
         return self.link.state(f"{self.tag}{page if mixer else deck}")
 
     def _light(self):
-        """The lit keys, as the player says. Only while nobody sends a key's
+        """The lit and the dim keys, as the player says. Only while nobody sends a key's
         lamp is the last one chosen of its group lit instead: a mixer blinks
         the lamp of the effect that is on, which a steady light would hide."""
-        lit = set()
+        lit, dim = set(), set()
         for c in self.face.controls:
             if not c.lamp:
                 continue
@@ -885,14 +1017,18 @@ class ConsoleView:
                 on = self.chosen.get(c.group) == c.name
             if on:
                 lit.add(c.name)
-        changed, self.lit = lit ^ self.lit, lit
+            elif state.lamp(c.lamp, self.dim_lamps):
+                dim.add(c.name)
+        changed = (lit ^ self.lit) | (dim ^ self.dim)
+        self.lit, self.dim = lit, dim
         for c in self.face.controls:
             if c.name in changed:
                 self._draw(c, self._down(c))
 
     def _down(self, c):
         """Whether a control is drawn pressed: held by the mouse, or a lever left over."""
-        return c is self.held or (c.name in self.keys and self.keys[c.name].down)
+        return (c is self.held or (c.name in self.keys and self.keys[c.name].down)
+                or (c.deck in self.far and c.name in self.far[c.deck]))
 
     def _colour_pads(self):
         """Pads and pad-mode keys lit in the RGB their lamp role carries in the
@@ -1085,13 +1221,15 @@ class ConsoleView:
                 self._set_layer(f"meter {i}", gfx.surface(img), pos)
 
     def _leds(self):
-        """The status lights with a lamp role: lit while their deck's frame
-        has it on, else at their resting level, which the body holds."""
+        """The status lights with a lamp role: lit or dim while their deck's
+        frame has them so, else at their resting level, which the body holds."""
         for i, led in enumerate(self.face.leds):
             if not led.lamp:
                 continue
             st = self._lamp_state(led.lamp, led.deck)
-            level = F.LampLevel.LIT if st.lamp(led.lamp, self.player.LAMPS) else led.rest
+            level = (F.LampLevel.LIT if st.lamp(led.lamp, self.player.LAMPS)
+                     else F.LampLevel.DIM if st.lamp(led.lamp, self.dim_lamps)
+                     else F.LampLevel.OFF if st.live and led.lamp in self.dim_lamps else led.rest)
             if level == self.led_level.get(i, led.rest):
                 continue
             self.led_level[i] = level
@@ -1101,22 +1239,31 @@ class ConsoleView:
                 img, pos = self.art.led_sprite(led, level)
                 self._set_layer(f"led {i}", gfx.surface(img), pos)
 
-    def _follow(self):
-        """The levels a controller has moved since the last frame."""
-        moved = getattr(self.link, "moved", None)
-        latest = {}
-        while moved:
-            tag, datagram = moved.popleft()
-            field, _, op = datagram.split(":")
-            latest[tag, field, op] = datagram
-        for (tag, _field, _op), datagram in latest.items():
-            for c in self.face.controls:
-                if c.name in self.levels and tag == f"{self.tag}{c.deck}" and self.levels[c.name].follow(datagram):
-                    self._draw(c)
+    def _follow(self, now):
+        """What a controller has done since the last frame, drawn."""
+        for deck, far in self.far.items():
+            for name in far.lapsed(now):
+                self._draw(self.by_name[name], self._down(self.by_name[name]))
+            for datagram in self.link.take(f"{self.tag}{deck}"):
+                turned = [(c, far_jog.take(datagram)) for c, far_jog in self.far_jogs.get(deck, ())]
+                if any(degrees is not None for _, degrees in turned):
+                    for c, degrees in turned:
+                        if degrees and self._turned_by(self.jogs[c.name], degrees):
+                            self._draw(c)
+                    continue
+                name = far.take(datagram, now)
+                if name is not None:
+                    self._draw(self.by_name[name], self._down(self.by_name[name]))
+                    continue
+                for c in self.face.controls:
+                    if c.name in self.levels and c.deck == deck and self.levels[c.name].follow(datagram):
+                        self._draw(c)
 
     def tick(self, now):
-        self._follow()
+        if hasattr(self.link, "take"):
+            self._follow(now)
         self._light()
+        self._watch_play(now, any(c.name in self.lit for c in self.face.controls if c.action == "play_pause"))
         self._colour_pads()
         self._jog_ring()
         self._jog_lights()
@@ -1124,14 +1271,10 @@ class ConsoleView:
         self._deck_screens()
         self._meters()
         self._leds()
-        frame = self.screen.take_frame()
-        if frame is None:
-            return
-        shown = frame.get("face")
-        if shown is not None and shown.size == self.lcd_size:
-            self.lcd = gfx.surface(shown, self.surf)
-            self.dirty.append(pygame.Rect(self.lcd_pos, self.lcd_size))
-        self.frames_shown = [t for t in self.frames_shown if now - t < 2.0] + [now]
+        views = self.screen.take_frame()
+        self._show_lcd(views, now)
+        if views is not None:
+            self.frames_shown = [t for t in self.frames_shown if now - t < 2.0] + [now]
 
     def fps(self):
         return len(self.frames_shown) / 2.0
@@ -1170,14 +1313,19 @@ class ConsoleView:
     def _touch(self, x, y, down):
         x0, y0, x1, y1 = self.face.lcd
         w, h = self.face.touch
-        self.screen.pointer(min(max(int((x - x0) / (x1 - x0) * w), 0), w - 1),
-                            min(max(int((y - y0) / (y1 - y0) * h), 0), h - 1), down)
+        self.touch_at((x - x0) / (x1 - x0) * w, (y - y0) / (y1 - y0) * h, down)
+
+    def touch_at(self, x, y, down):
+        """The finger at (x, y) in the screen's own pixels."""
+        w, h = self.face.touch
+        self.screen.pointer(min(max(int(x), 0), w - 1), min(max(int(y), 0), h - 1), down)
 
     def down(self, pos):
         x, y = self.units(pos)
         if self._in_screen(x, y):
-            self.finger = True
-            self._touch(x, y, True)
+            self.finger = self.face.touch_screen
+            if self.finger:
+                self._touch(x, y, True)
             return
         c = self._at(x, y)
         if c is None:
@@ -1335,10 +1483,11 @@ class ConsoleView:
                 parts.append("no known panel signal, not wired")
             text = "  ·  ".join(parts)
         elif self._in_screen(x, y):
-            text = "Touch screen  ·  click and drag to use it"
+            text = self._screen_text()
         else:
             text = ""
         self.on_hover(self, text)
 
     def popup(self, pos):
-        pass
+        if self.on_popup and self._in_screen(*self.units(pos)):
+            self.on_popup(self)

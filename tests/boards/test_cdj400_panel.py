@@ -94,6 +94,7 @@ def test_cdj400_jog_calibration():
     assert 350 <= period <= 400
     jog.touch(False)
     jog.release(t + 0.02)
+    jog.pump(t + 0.1)                   # its last move is done
     assert any(s == "0x0c:32:0:hold" for s in emitted)
     assert any(s == "0x0c:32:0:rel" for s in emitted)
     assert any(s == "0x0c:128:150:or" for s in emitted)

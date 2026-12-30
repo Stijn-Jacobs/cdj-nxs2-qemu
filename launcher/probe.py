@@ -1126,7 +1126,7 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
     env.setdefault("CDJ_PANEL_KEYSOCK", str(cdj_deck.free_udp_block(
         cdj_deck.PANEL_KEY_PORT - random.randrange(0, 1000, 8))))
     # Likewise its own MCU link ports, below the defaults.
-    env.setdefault("CDJ_MCU_PORT", str(host.pick_tcp_port(vm.MCU_PORT - random.randrange(0, 1000, 64))))
+    env.setdefault("CDJ_MCU_PORT", str(host.pick_tcp_port(vm.MCU_PORT - random.randrange(0, 1000, 64), keep=False)))
     # And its own serial log: the QEMU of the run before can still hold the
     # shared one for a moment after it quits, and this one then exits at once.
     serial = os.path.join(rundir, "serial.log")

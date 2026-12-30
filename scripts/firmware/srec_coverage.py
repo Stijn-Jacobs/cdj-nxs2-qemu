@@ -6,10 +6,11 @@ srec.py pre-fills the image with 0xFF; any region the S-records do not write
 stays 0xFF and will be mistaken for data. This rebuilds the image alongside a
 coverage bitmap and reports only the regions that actually came from the file.
 """
-import sys, os, collections, math
+import sys, os, collections
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.formats import srec
+from firmware.stats import entropy
 
 
 def main(argv):
@@ -45,19 +46,13 @@ def main(argv):
     # Entropy of covered data only.
     data = bytes(img[i] for i in range(size) if cov[i])
     f = collections.Counter(data)
-    ent = -sum((c/len(data))*math.log2(c/len(data)) for c in f.values())
-    print(f"\n  entropy of COVERED data only: {ent:.3f} bits/byte")
+    print(f"\n  entropy of COVERED data only: {entropy(data):.3f} bits/byte")
     top = f.most_common(6)
     print("  top bytes: " + ', '.join(f"0x{b:02x}={100*c/len(data):.2f}%" for b, c in top))
 
-    out = os.path.join(os.path.dirname(src), os.path.basename(src).replace('.bin', '.covered.bin'))
-    open(out, 'wb').write(data)
-    print(f"\n  wrote covered-only stream: {out} ({len(data):,} bytes)")
-
-    # Also write the image with a distinguishable fill so future scans can tell.
-    out2 = os.path.join(os.path.dirname(src), os.path.basename(src).replace('.bin', '.sparse.bin'))
-    open(out2, 'wb').write(bytes(img))
-    print(f"  wrote zero-filled image:    {out2} ({size:,} bytes)")
+    out = os.path.join(os.path.dirname(src), os.path.basename(src).replace('.bin', '.sparse.bin'))
+    open(out, 'wb').write(bytes(img))
+    print(f"\n  wrote zero-filled image: {out} ({size:,} bytes)")
 
 
 if __name__ == '__main__':

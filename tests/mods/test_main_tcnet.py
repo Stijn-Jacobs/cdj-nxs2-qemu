@@ -25,7 +25,7 @@ TCNET = routines.mod_patch('tcnet', 'cdj2000nxs2')
 
 DJCONT_OFF, STATUS_OFF = 0x40, 0x100
 DSP_STEP, SERIALISER = 0x300, 0x310
-CAVE = (0x400, 0x6000)
+CAVE = (0x10000, 0x20000)                   # room for every MAIN mod together
 FRAME = 0xF000
 MASK = 0xFFE7FFFF
 
@@ -44,11 +44,11 @@ def record(player=PLAYER):
     return RECORDS + player * 0x124
 
 
-def build_image():
+def build_image(cave=CAVE):
     """A synthetic MAIN image at address 0: the DJcont loop and status call
     signatures, the literal each span loads (the DSP-output step and the
     serialiser, both stubbed with rts) and an erased cave."""
-    d = bytearray(CAVE[1])
+    d = bytearray(cave[1])
     for off, site in ((DJCONT_OFF, TCNET.DJCONT_PASS), (STATUS_OFF, nxs2.STATUS_SEND)):
         for k, op in enumerate(site['sig']):
             struct.pack_into('<H', d, off + 2 * k, op)
@@ -56,9 +56,9 @@ def build_image():
     struct.pack_into('<I', d, ((STATUS_OFF + 8) & ~3) + 4 + 0x3E * 4, SERIALISER)
     for stub in (DSP_STEP, SERIALISER):
         struct.pack_into('<HH', d, stub, 0x000B, 0x0009)
-    d[CAVE[0]:CAVE[1]] = b'\xff' * (CAVE[1] - CAVE[0])
+    d[cave[0]:cave[1]] = b'\xff' * (cave[1] - cave[0])
     profile = sigfind.ImageProfile(flash_base=0, loadtab_off=0, loadtab_n=0,
-                                    ram_base=CAVE[0], ram_end=CAVE[1], byteorder='<')
+                                    ram_base=cave[0], ram_end=cave[1], byteorder='<')
     return profile, bytes(d)
 
 

@@ -12,7 +12,7 @@ Inter (fonts/inter-latin.woff, the Latin letters of the variable font)
 The in-browser emulator, where the site carries it, is built from this
 repository's source (GPL-2.0-or-later; full text in LICENSE) and bundles:
 
-  QEMU 11.1.2 (patched, see patches/)  GPL-2.0-or-later   https://www.qemu.org
+  QEMU 11.1.2 (patched, see hw/patches/)  GPL-2.0-or-later   https://www.qemu.org
   Emscripten runtime                   MIT / UIUC         https://emscripten.org
   coi-serviceworker                    MIT                https://github.com/gzuidhof/coi-serviceworker
   glib (statically linked)             LGPL-2.1-or-later  https://gitlab.gnome.org/GNOME/glib

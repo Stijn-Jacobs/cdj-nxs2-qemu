@@ -45,6 +45,11 @@ def lib(tmp_path_factory):
                    cwd=C6X, check=True, capture_output=True, text=True)
     if os.name == "nt":
         os.add_dll_directory(os.path.dirname(os.path.abspath(cc)))     # glib's
+    return bind(so)
+
+
+def bind(so):
+    """The core library `so`, with its functions' types."""
     c = ctypes.CDLL(str(so))
     c.c66x_new.restype = c_void_p
     for name, args in (("new", [POINTER(Bus)]), ("free", [c_void_p]), ("reset", [c_void_p, c_uint32]),

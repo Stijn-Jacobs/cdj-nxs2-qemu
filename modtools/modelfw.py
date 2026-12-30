@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """What the mod tools need to know about one model's firmware, read from its
-profile (models/<id>.conf): which sections of its update hold the images a mod
+profile (players/<id>/model.conf): which sections of its update hold the images a mod
 can patch, and where the packed MAIN application starts in the update's
 address space.
 """
@@ -107,18 +107,27 @@ NO_UPDATE = {
 }
 
 
+# Lets patch_update.py change a player inside its kernel's initramfs, to try the
+# update in the emulator. It has never been on a real unit.
+KERNEL_TOO = 'CDJ_PATCH_KERNEL'
+
+
 def no_update(model):
     """Why no patched update can be made for `model`, a sentence of NO_UPDATE
     with a place for the player's title, or None."""
     m = cdj_model.load(model)
-    return NO_UPDATE[m.update_closed] if m.is_linux and not m.update_room else None
+    if not m.is_linux or m.update_room:
+        return None
+    if m.update_closed == 'kernel' and m.update_start and os.environ.get(KERNEL_TOO) == '1':
+        return None
+    return NO_UPDATE[m.update_closed]
 
 
 def container(fw):
     """The module that reads and writes the update of `fw`, where its profile
     names one (MODEL_CONTAINER: decode, encode, write_flash, label, version,
     identify, check_section); None for the S-record and LZSS sections
-    main_decode.py and gui_decode.py read. A Linux player's is an object with
+    firmware/formats/sections.py reads. A Linux player's is an object with
     the same functions, as it needs the profile and the key."""
     if fw.linux:
         import patch_linux

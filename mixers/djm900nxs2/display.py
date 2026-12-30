@@ -111,7 +111,7 @@ class Display:
     def __init__(self, link):
         self.link = link
         self.updates = segdisplay.Updates()
-        self.size = SIZE
+        self.sizes = {"face": SIZE}
         self.shown = False              # what was last drawn; False is nothing yet
 
     def start(self):
@@ -132,18 +132,18 @@ class Display:
         pass
 
     def set_views(self, sizes):
-        self.size = tuple(sizes["face"])
+        self.sizes = {name: tuple(size) for name, size in sizes.items()}
         self.shown = False
 
     def take_frame(self):
-        """{"face": its picture} when that changed, else None."""
+        """{view name: its picture} when that changed, else None."""
         page = self.link.state(TAG)
         shows = decode(page.pnl) if page.live else None
         if shows == self.shown:
             return None
         self.shown = shows
         self.updates.hit(time.monotonic())
-        return {"face": draw(shows, self.size)}
+        return {name: draw(shows, size) for name, size in self.sizes.items()}
 
     def health(self):
         """The status bar's (text, whether all is well)."""
@@ -155,4 +155,4 @@ class Display:
             return "Controls connected  ·  the mixer is starting", True
         if at != RUNS:
             return f"The mixer could not start: error {at:04X}", False
-        return "Running  ·  no sound yet", True
+        return "Running", True
