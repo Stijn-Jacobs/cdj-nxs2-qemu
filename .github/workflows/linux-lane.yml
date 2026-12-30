@@ -60,8 +60,8 @@ jobs:
           pkgs="$(PYTHONPATH=. python3 -m launcher packages --guest 2>/dev/null || PYTHONPATH=. python -m launcher packages --guest)"
           echo "missing: ${pkgs:-nothing}"
           case "$RUNNER_OS" in
-            Windows) [ -z "$pkgs" ] || pacman -S --needed --noconfirm $pkgs
-                     mingw="$(PYTHONPATH=. python3 -m launcher packages --mingw)"
+            Windows) mingw="$(PYTHONPATH=. python3 -m launcher packages --mingw)"
+                     [ -z "$pkgs" ] || pacman -S --needed --noconfirm $pkgs
                      [ -z "$mingw" ] || bash scripts/build/msys2_packages.sh --yes $mingw ;;
             # The Intel image ships python.org links in /usr/local/bin, so the
             # newer Homebrew Python a dependency pulls in installs but cannot link.
