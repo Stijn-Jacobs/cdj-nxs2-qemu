@@ -23,7 +23,7 @@ def missing_prerequisites(platform, guest=()):
     libs = {host.WINDOWS: ["glib-2.0", "pixman-1", "zlib", "gtk+-3.0", "sdl2"],
             host.MACOS: ["glib-2.0", "pixman-1", "zlib", "slirp"]}.get(
         platform, ["glib-2.0", "pixman-1", "zlib", "slirp", "gtk+-3.0", "libpulse"])
-    missing = [t for t in tools if not shutil.which(t)]
+    missing = [t for t in tools if not _tool(platform, t)]
     # QEMU's configure takes distlib from the Python it runs on, and MSYS2's
     # Python no longer brings it along with pip.
     py = shutil.which("python3") or shutil.which("python")
@@ -39,6 +39,18 @@ def missing_prerequisites(platform, guest=()):
         return missing + libs
     return missing + [lib for lib in libs
                       if subprocess.run(["pkg-config", "--exists", lib], capture_output=True).returncode]
+
+
+def _tool(platform, name):
+    """Where the tool is, or None. On Windows, MSYS2's own copy in /usr/bin is
+    none for what must be a MINGW64 one: its gcc, which the guest kernel's clang
+    brings along, makes programs QEMU's configure takes for an unknown system."""
+    path = shutil.which(name)
+    if path and platform == host.WINDOWS and name in MINGW:
+        own = os.path.normcase(os.path.abspath(host.native("/usr/bin")))
+        if os.path.normcase(os.path.abspath(os.path.dirname(path))) == own:
+            return None
+    return path
 
 
 def missing_guest_tools(platform, arches):

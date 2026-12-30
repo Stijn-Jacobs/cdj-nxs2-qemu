@@ -472,6 +472,20 @@ def test_a_linux_host_needs_the_cross_compiler_of_each_guest_arch(monkeypatch):
     assert prerequisites.packages_for(host.LINUX, missing) == ["bc", "gcc-aarch64-linux-gnu", "gcc-arm-linux-gnueabihf"]
 
 
+@pytest.mark.parametrize("folder, lacks", [("/usr/bin", True), ("/mingw64/bin", False)])
+def test_msys2s_own_gcc_is_no_mingw64_gcc(tmp_path, monkeypatch, folder, lacks):
+    from launcher import prerequisites
+
+    monkeypatch.setattr(host, "native", lambda path: str(tmp_path) + path)
+    monkeypatch.setattr(prerequisites.shutil, "which", lambda tool: os.path.join(str(tmp_path) + folder, tool + ".exe"))
+    monkeypatch.setattr(prerequisites.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0))
+    missing = prerequisites.missing_prerequisites(host.WINDOWS)
+    assert ("gcc" in missing) == lacks
+    # What is MSYS2's own anyway counts from either folder.
+    assert not {"make", "bison", "git"} & set(missing)
+    assert ("gcc" in prerequisites.mingw_for(host.WINDOWS, missing)) == lacks
+
+
 @pytest.mark.parametrize("platform, ffmpeg, modules, can", [
     (host.LINUX, True, ["numpy"], True), (host.LINUX, False, ["numpy", "pygame"], True),
     (host.LINUX, False, ["numpy"], False), (host.LINUX, True, ["pygame"], False),
