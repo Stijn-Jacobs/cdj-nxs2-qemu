@@ -128,6 +128,22 @@ static uint32_t scratching(uintptr_t of, uint32_t deck, uint32_t arg)
     return 0xff00 | (deck == 1 && block >= 2600 && block < 2700);
 }
 
+/* The EQ knobs of deck 1 are shut from block 1000, and an isolator's from 3000 to 4000. */
+static uint32_t eq_mode(uintptr_t of, uint32_t deck, uint32_t arg)
+{
+    return deck == 0 && block >= 3000 && block < 4000;
+}
+
+static uint32_t eq_knob(uintptr_t of, uint32_t deck, uint32_t band)
+{
+    return bits(deck == 0 && block >= 1000 ? 0.0f : 0.5f);
+}
+
+static uint32_t eq_value(uintptr_t of, uint32_t deck, uint32_t band)
+{
+    return bits(deck == 0 && block >= 1000 && !eq_mode(of, deck, 0) ? -26.375f : 0.0f);
+}
+
 /* The mixer: deck 1's samples are the frame's number at half, with a tail of
  * noise after the fader from block 1500 to 2000. */
 static void sound_make(uint32_t frame)
@@ -172,6 +188,12 @@ static uintptr_t player_at(uint32_t address)
         return (uintptr_t)fader;
     case 0x4e37c:
         return (uintptr_t)color_type;
+    case GET_EQ:
+        return (uintptr_t)eq_value;
+    case GET_EQ_KNOB:
+        return (uintptr_t)eq_knob;
+    case GET_EQ_MODE:
+        return (uintptr_t)eq_mode;
     case 0x470ac:
         return (uintptr_t)scratching;
     case 0x4e4e4:

@@ -20,7 +20,7 @@ Our own frames loop back, so every frame with our source MAC is dropped.
 This is not a general DHCP server: it answers DISCOVER with OFFER and REQUEST
 with ACK for one address per client, and ignores everything else.
 
-  usage: python3 scripts/net/dhcp_server.py <group:port | tap:ip> [seconds]
+  usage: python3 -m scripts.net.dhcp_server <group:port | tap:ip> [seconds]
   env:   DHCP_NET=192.168.50   the /24 to hand out (deck .10, server .1)
 
 Exits cleanly on SIGTERM and always prints its counters.
@@ -32,7 +32,7 @@ import struct
 import sys
 import time
 
-from segment import checksum, join_group, share_port
+from scripts.net.segment import checksum, join_group, share_port
 
 running = True
 

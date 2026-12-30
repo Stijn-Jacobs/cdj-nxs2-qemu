@@ -99,8 +99,7 @@ picture also needs a [key file](docs/firmware-keys.md) from your own unit.
 | DJM-900NXS2 | <img src="docs/img/mark-experimental.svg" width="12" height="12" alt=""> Experimental | 2.08 | |
 
 The DJM-900NXS2 mixes the players of [a booth](docs/using-the-deck.md#a-booth-in-one-window); on its own it has
-nothing to play, and on the PC it was tried on, a booth does not run in real time yet. The other DJM mixers are
-drawings or first starts:
+nothing to play. The other DJM mixers are drawings or first starts:
 [what each one does](docs/models.md#mixers).
 
 The CDJ-800MK2 has a profile but is not in the list: its firmware starts and stops at NO DISC,

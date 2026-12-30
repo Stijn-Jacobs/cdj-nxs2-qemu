@@ -4,15 +4,12 @@ runner, a start says why the simple mix plays, and a module names the
 firmware it was built from."""
 
 import os
-import sys
 import threading
 from types import SimpleNamespace
 
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from launcher import dsp_build, dsp_module, firmware, host, mixer_dsp, mixer_play, model, setup, start, vm  # noqa: E402
 

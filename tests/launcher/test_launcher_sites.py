@@ -5,14 +5,11 @@ the poke that needs a site that is not found is left out."""
 
 import os
 import struct
-import sys
 from types import SimpleNamespace
 
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from launcher import boot_decks, dsp_module, firmware, host, instrumented_batch, model, play_real_dsp, rig, sites  # noqa: E402
 
@@ -104,7 +101,6 @@ def test_an_image_run_in_place_of_the_installed_one_gets_its_own_sites(tmp_path,
 
 def test_the_load_driver_waits_for_the_ready_word_only_where_it_is_found(tmp_path, monkeypatch):
     lay = layout_with(tmp_path, bytes(0x40000))
-    lay.run = str(tmp_path)
     env = {"AUTOLOAD": "1"}
     boot_decks.batch_env(env, lay)
     assert env["READY_WAIT"] == "0" and "READY_ADDR" not in env
@@ -308,7 +304,6 @@ def test_a_main_that_counts_its_instructions_as_time_keeps_its_idle_loop():
 
 
 def test_a_dsp_loop_found_in_no_program_or_twice_is_left_out():
-    sys.path.insert(0, os.path.join(EMU, "modtools"))
     import dspfind
     import sigfind
     loop = dspfind.DspLoop(program="11111111,22222222", load=0x80000000, sig="33333333,4444??44", off=4,
@@ -322,7 +317,6 @@ def test_a_dsp_loop_found_in_no_program_or_twice_is_left_out():
 
 
 def test_a_dsp_address_is_the_one_its_mvk_and_mvkh_build():
-    sys.path.insert(0, os.path.join(EMU, "modtools"))
     import dspfind
     place = dspfind.DspAddress(program="11111111", load=0x80000000, sig="33333333,0?????28,0?????68", at=4)
     word = lambda w: w.to_bytes(4, "little")
@@ -332,7 +326,6 @@ def test_a_dsp_address_is_the_one_its_mvk_and_mvkh_build():
 
 
 def test_a_dsp_function_is_found_once_by_its_code():
-    sys.path.insert(0, os.path.join(EMU, "modtools"))
     import dspfind
     import sigfind
     function = dspfind.DspFunction(program="11111111,22222222", load=0x80000000, sig="33333333,4444??44", off=4)

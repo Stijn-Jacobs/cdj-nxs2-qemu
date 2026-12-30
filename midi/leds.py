@@ -85,16 +85,12 @@ The scheme, per deck (roles bound to controls in the mapping's "leds"):
 """
 import json
 import os
-import sys
 import time
 
 import mido
 
-EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if EMU not in sys.path:
-    sys.path.append(EMU)
-from cdj_actions import LAMPS  # noqa: E402
-from launcher import units  # noqa: E402
+from midi.cdj_actions import LAMPS
+from launcher import units
 
 ROLE_NAMES = tuple(LAMPS)
 # The face key whose measured lamp (players/<model>/face.json) each role mirrors,

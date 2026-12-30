@@ -6,7 +6,6 @@ import json
 import math
 import os
 import re
-import sys
 import time
 import types
 
@@ -17,14 +16,9 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 pygame = pytest.importorskip("pygame")
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-APP = os.path.join(EMU, "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
 
-import face as FACE  # noqa: E402
-import gfx  # noqa: E402
-import virtual_deck as V  # noqa: E402
-from face_art import make_face_art  # noqa: E402
+from app import face as FACE, virtual_deck as V  # noqa: E402
+from app.face_art import make_face_art  # noqa: E402
 from PIL import Image  # noqa: E402
 
 
@@ -681,7 +675,7 @@ def test_cdj850_eject_and_standby_lamps_follow_firmware(cdj850_app):
 @pytest.mark.parametrize("model", FACE.available())
 def test_no_label_or_key_runs_into_the_jog_surround(model):
     import math
-    from painter import text_width
+    from app.painter import text_width
     face = FACE.load(model)
     cx, cy, r = face.jog
     labels = [(x, y, text, size) for x, y, text, size in face.printed]
@@ -803,7 +797,7 @@ def test_the_mk2_lamps_are_the_bits_measured_on_its_panel_frame():
 
 def test_the_panel_link_reads_the_frame_main_publishes():
     import socket
-    import panel_link
+    from app import panel_link
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
@@ -924,7 +918,7 @@ def test_a_console_face_prints_no_maker_name(model):
 @pytest.mark.parametrize("model", FACE.consoles())
 def test_every_console_control_is_inside_it_and_names_an_action_of_its_player(model):
     from launcher import model as profiles
-    import cdj_actions
+    from midi import cdj_actions
 
     face = FACE.load(model)
     player = cdj_actions.player_actions(face.actions)
@@ -957,7 +951,7 @@ def test_every_well_is_centred_on_the_keys_it_holds(model):
 
 
 def test_a_level_with_stops_rests_only_on_them():
-    import controls as C
+    from app import controls as C
     sent = []
     action = type("Field", (), {"at": lambda self, pos: round(pos * 13)})()
     level = C.Level(action, sent.append, 0.0, stops=14)
@@ -1199,8 +1193,8 @@ def test_a_console_part_without_an_action_is_drawn_and_not_driven():
 def test_the_cdj3000x_jog_is_a_colour_on_jog_screen():
     import dataclasses
 
-    import controls as C
-    from console_art import ConsoleArt
+    from app import controls as C
+    from app.console_art import ConsoleArt
 
     face = FACE.load("cdj3000x")
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
@@ -1226,8 +1220,8 @@ def test_the_cdj3000x_jog_is_a_colour_on_jog_screen():
 
 
 def test_a_screen_jogs_ring_light_sits_at_the_platter_edge_inside_its_rim():
-    import controls as C
-    from console_art import ConsoleArt
+    from app import controls as C
+    from app.console_art import ConsoleArt
 
     face = FACE.load("xdjaz")
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
@@ -1244,8 +1238,8 @@ def test_a_screen_jogs_ring_light_sits_at_the_platter_edge_inside_its_rim():
 def test_a_jogs_lit_ring_light_is_three_times_as_bright_as_the_unlit_one():
     import math
 
-    import controls as C
-    from console_art import ConsoleArt
+    from app import controls as C
+    from app.console_art import ConsoleArt
 
     for model in ("cdj3000", "cdj3000x", "xdjaz"):
         face = FACE.load(model)
@@ -1266,8 +1260,8 @@ def test_a_jogs_lit_ring_light_is_three_times_as_bright_as_the_unlit_one():
 def test_a_tick_disc_jog_bakes_its_ring_and_centre_into_the_platter():
     import dataclasses
 
-    import controls as C
-    from console_art import ConsoleArt
+    from app import controls as C
+    from app.console_art import ConsoleArt
 
     face = FACE.load("cdj3000x")
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
@@ -1291,8 +1285,8 @@ def brightest(sprite):
 
 
 def test_the_live_primitives_light_meters_leds_rgb_keys_and_the_jog_display():
-    import controls as C
-    from console_art import ConsoleArt
+    from app import controls as C
+    from app.console_art import ConsoleArt
 
     face = FACE.load("xdjaz")
     art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
@@ -1353,8 +1347,8 @@ def test_pads_and_pad_mode_keys_light_in_the_rgb_the_frame_carries(az_app):
 
 
 def test_a_pad_at_rest_is_dark_until_the_player_lights_it():
-    from console_art import ConsoleArt
-    import controls as C
+    from app.console_art import ConsoleArt
+    from app import controls as C
 
     face = FACE.load("xdjaz")
     art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
@@ -1364,8 +1358,8 @@ def test_a_pad_at_rest_is_dark_until_the_player_lights_it():
 
 
 def test_an_empty_pad_at_the_players_dim_duty_still_shows_its_border():
-    from console_art import ConsoleArt
-    import controls as C
+    from app.console_art import ConsoleArt
+    from app import controls as C
 
     face = FACE.load("xdjaz")
     art = ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})
@@ -1475,7 +1469,7 @@ def test_the_on_jog_display_lights_slip_and_master_from_the_decks_lamps(az_app):
 
 
 def test_the_on_jog_pointer_follows_the_playback_position_the_deck_sends(az_app):
-    import face_view
+    from app import face_view
 
     view = az_app.decks[0]
     view.link._feed("az1 state pnl " + bytes(0x38).hex())
@@ -1526,7 +1520,7 @@ def test_a_double_click_puts_a_knob_or_fader_back_at_rest_and_sends_it(az_app):
 
 
 def test_a_second_click_elsewhere_or_late_is_no_double_click():
-    import controls as C
+    from app import controls as C
 
     click = C.DoubleClick()
     assert not click.hit("knob", (10, 10), 1.0)
@@ -1690,8 +1684,8 @@ def test_an_imx6_players_jog_display_shows_the_artwork_the_player_sends(tmp_path
 
 
 def test_the_az_jog_is_a_screen_with_a_ring_light():
-    import controls as C
-    from console_art import ConsoleArt
+    from app import controls as C
+    from app.console_art import ConsoleArt
 
     face = FACE.load("xdjaz")
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
@@ -1860,10 +1854,10 @@ def test_the_opusquads_beat_jump_keys_send_their_decks_bits(deck, tmp_path, monk
 
 
 def test_the_cdj3000x_jog_ring_follows_the_levels_its_player_sends():
-    import controls as C
+    from app import controls as C
     from players.cdj3000x import actions as X
-    import relay_link
-    from console_art import ConsoleArt
+    from app import relay_link
+    from app.console_art import ConsoleArt
 
     face = FACE.load("cdj3000x")
     jog = next(c for c in face.controls if c.shape == FACE.Shape.JOG)
@@ -1890,7 +1884,7 @@ def test_the_cdj3000x_jog_ring_follows_the_levels_its_player_sends():
 def test_a_tinted_console_is_dyed_and_keeps_its_black_and_its_colours():
     import dataclasses
 
-    from console_art import TintedConsoleArt, make_console_art
+    from app.console_art import TintedConsoleArt, make_console_art
 
     face = dataclasses.replace(FACE.load("opusquad"), tint=(33, 60, 86))
     art = make_console_art(0.5, face, {})
@@ -1945,7 +1939,7 @@ def test_a_finger_on_the_touch_strip_goes_where_the_mouse_does_until_it_is_let_g
 
 @pytest.mark.parametrize("name", ["deck_select 1", "deck_select_3_4 1", "deck_select 2", "deck_select_3_4 2"])
 def test_a_deck_key_not_chosen_is_drawn_dim_in_its_own_colour(name):
-    from console_art import ConsoleArt
+    from app.console_art import ConsoleArt
 
     face = FACE.load("xdjaz")
     art = ConsoleArt(1.0, face, {c.name: "live" for c in face.controls})
@@ -2032,7 +2026,7 @@ def test_the_xdjazs_meters_show_the_simple_mixs_levels_while_its_mixer_mcu_sends
 
 
 def test_a_backlit_legend_and_a_pads_whole_face_light():
-    from console_art import ConsoleArt
+    from app.console_art import ConsoleArt
 
     face = FACE.load("tsp16")
     art = ConsoleArt(1.0, face, {c.name: "live" for c in face.controls})
@@ -2119,7 +2113,7 @@ def test_a_jogs_rev_and_fwd_arcs_go_round_the_jog():
 
 def test_a_console_meter_follows_the_bits_the_player_lights():
     from players.xdjrx2 import actions as rx2
-    from relay_link import DeckState
+    from app.relay_link import DeckState
 
     state = DeckState()
     state.seen, state.pnl = time.monotonic(), bytes(4) + bytes([0x7F, 0x00, 0xFF, 0x0F])
@@ -2189,7 +2183,7 @@ def test_the_drawn_mixer_sends_its_controls_and_lights_what_the_mixer_says():
 
 
 def test_a_clear_key_has_its_colour_only_while_it_is_lit():
-    from console_art import make_console_art
+    from app.console_art import make_console_art
 
     face = FACE.load("djm900nxs2")
     art = make_console_art(1, face, {c.name: "live" for c in face.controls})
@@ -2202,7 +2196,7 @@ def test_a_clear_key_has_its_colour_only_while_it_is_lit():
 
 
 def test_a_lamp_in_a_ports_cover_is_drawn_over_it():
-    from console_art import make_console_art
+    from app.console_art import make_console_art
 
     face = FACE.load("djm900nxs2")
     body = make_console_art(1, face, {c.name: "live" for c in face.controls}).body()
@@ -2215,8 +2209,8 @@ def hand(degrees_at, moves_s, clock, secs, model="opusquad"):
     """A hand at degrees_at(t) on the drawn jog of `model`, its mouse reporting `moves_s`
     times a second to an app that looks every 17 ms, by a clock that steps by `clock`.
     The jog's pump runs every 10 ms. Yields (t, degrees of the hand, of the platter)."""
-    import cdj_actions
-    import controls
+    from app import controls
+    from midi import cdj_actions
     platter = cdj_actions.resolve("jog", model=model).platter()
     jog = controls.Jog(lambda datagram: None, platter)
 

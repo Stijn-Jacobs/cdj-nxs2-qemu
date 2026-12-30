@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """players/xdjxz/actions.py: the XDJ-XZ's frame fields as the app and the keyboard send them."""
-import cdj_actions as ca
+from midi import cdj_actions as ca
 from players.xdjxz import actions as xz
 
 from linux import image

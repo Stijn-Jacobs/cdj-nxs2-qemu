@@ -3,21 +3,15 @@
 its update carries /usr in, its stand-in rows and the X server its start
 script brings up."""
 import base64
-import os
 import stat
-import sys
 from xml.etree import ElementTree
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import model  # noqa: E402
-from linux import image  # noqa: E402
-from linux.unpack import squashfs  # noqa: E402
-from helpers import cpio_entries  # noqa: E402
+from launcher import model
+from linux import image
+from linux.unpack import squashfs
+from helpers import cpio_entries
 
 # mksquashfs 4.7 -comp gzip -b 4096 of bin/hello (a fragment only), bin/null
 # (char 1,3), lib/empty/, lib/libbig.so (10000 bytes: two blocks and a
@@ -98,7 +92,7 @@ def test_every_djs1000_pad_has_a_threshold_the_player_takes(tmp_path):
 
 
 def test_the_djs1000_keys_are_bits_of_the_panel_frame_before_its_crc():
-    import cdj_actions as ca
+    from midi import cdj_actions as ca
     from players.djs1000 import actions as djs
 
     keys = [(a.field, a.mask) for a in djs.ACTIONS.values() if type(a) is ca.FrameKey]

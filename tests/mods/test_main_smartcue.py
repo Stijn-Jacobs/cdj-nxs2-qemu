@@ -11,12 +11,14 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
 import routines
 import sigfind
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_phrase import RET, STACK, Sh4
 from helpers import mod_row
+
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 SMART_CUE = routines.mod_patch('smart_cue', 'cdj2000nxs2')
 
@@ -42,7 +44,7 @@ needs_main = pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason='extract/m
 
 
 def blob(name):
-    with open(patch_main.blob_path(name), 'rb') as f:
+    with open(routines.blob('main', name), 'rb') as f:
         return f.read()
 
 
@@ -124,7 +126,7 @@ def copied(slot, mode=0):
 def test_registered_as_hooks_on_the_pad_pass_the_recall_and_the_set():
     for name, site in (('smartcue', nxs2.PAD_MODES), ('smartcuecall', nxs2.RECALL_ENTRY),
                        ('smartcueset', SMART_CUE.SET_DONE)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert mod.target == 'main' and mod.hook and not mod.literal
         assert dict(sig=mod.sig, start=mod.start, end=mod.end) == site
 
@@ -249,7 +251,7 @@ def test_real_main_has_each_site_once_where_the_design_puts_it():
     with open(REAL_MAIN, 'rb') as f:
         img = sigfind.Image(nxs2.MAIN_PROFILE, f.read())
     for name, at in (('smartcue', 0x08442D96), ('smartcuecall', 0x08435384), ('smartcueset', 0x08435BE4)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == at
 
 
@@ -258,5 +260,5 @@ def test_every_address_the_routines_hold_is_found_in_real_main():
     with open(REAL_MAIN, 'rb') as f:
         img = sigfind.Image(nxs2.MAIN_PROFILE, f.read())
     for name in ('smartcue', 'smartcuecall', 'smartcueset'):
-        for stock, source in patch_main.MODS[name].imports:
+        for stock, source in MAIN_MODS[name].imports:
             assert sigfind.import_value(img, source) == stock, (name, hex(stock))

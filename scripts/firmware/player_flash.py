@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Mint a deck's NOR flash image with its PLAYER No. already set.
 
@@ -20,16 +19,16 @@ The firmware provisions serial "PDJ0000001XX" at 0x7FE000 on every image, so
 two decks are otherwise identical there. --serial <12 chars> writes a different
 one; --serial auto derives it from the player number (PDJ0000002XX for 2).
 
-usage:  player_flash.py <auto|1..4> <out.bin> [base=extract/flash.bin]
+usage:  python3 -m scripts.firmware.player_flash <auto|1..4> <out.bin> [base=extract/flash.bin]
                           [--serial <12 chars>|auto]
 """
 import os
 import struct
 import sys
 
+from firmware.nor_settings import FLASH_SIZE
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", ".."))
-from firmware.nor_settings import FLASH_SIZE  # noqa: E402
 
 DEFAULT_BASE = os.path.join(HERE, "..", "..", "extract", "flash.bin")
 

@@ -57,10 +57,9 @@ import random
 
 from PIL import Image, ImageChops, ImageDraw
 
-import face as F
-import painter as ART
-from console_art import ConsoleArt, _colour, _turned_disc
-from painter import Painter
+from app import face as F, painter as ART
+from app.console_art import ConsoleArt, _colour, _turned_disc
+from app.painter import Painter
 
 MM = F.UNITS_PER_MM
 FLUTES = 12

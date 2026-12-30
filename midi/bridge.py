@@ -43,11 +43,11 @@ import socket
 import sys
 import threading
 import time
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cdj_actions  # noqa: E402
-import leds  # noqa: E402
-import profiles  # noqa: E402
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[1])]
+from midi import backend, cdj_actions, leds, profiles
 
 try:
     import mido
@@ -866,7 +866,7 @@ def main():
                     help="with --booth: tell the booth's window of the controller here")
     args = ap.parse_args()
     if args.booth:
-        import booth
+        from midi import booth
         return booth.main(args)
 
     capture_path, controller = choose_controller(args, [] if args.midi_file else mido.get_input_names())
@@ -974,22 +974,23 @@ def main():
             if bridge.held and now >= next_refresh:
                 bridge.refresh_holds()
                 next_refresh = now + refresh_every
-            if lamps or player:
-                # The relay only talks back on a live connection, so a bridge
-                # that listens cannot wait for the next key press to reconnect.
-                if not relay.sock and not args.dry_run and now >= next_reconnect:
-                    next_reconnect = now + 2.0
-                    relay.connect()
-                for line in relay.lines():
-                    tag, word, payload = (line.split(" ", 2) + ["", ""])[:3]
-                    if word == "state" and lamps:
-                        lamps.feed(tag, payload)
-                    elif word == "sent":
-                        bridge.moved(tag, payload)
-                if lamps:
-                    if bridge.layers:
-                        bridge.follow_layers()
-                    lamps.render()
+            # The relay only talks back on a live connection, so a bridge
+            # that listens cannot wait for the next key press to reconnect.
+            # One without lamps listens too: the relay hangs up on a client
+            # that does not read.
+            if not relay.sock and not args.dry_run and now >= next_reconnect:
+                next_reconnect = now + 2.0
+                relay.connect()
+            for line in relay.lines():
+                tag, word, payload = (line.split(" ", 2) + ["", ""])[:3]
+                if word == "state" and lamps:
+                    lamps.feed(tag, payload)
+                elif word == "sent":
+                    bridge.moved(tag, payload)
+            if lamps:
+                if bridge.layers:
+                    bridge.follow_layers()
+                lamps.render()
             time.sleep(0.002)
     except KeyboardInterrupt:
         print("\nstopped")
@@ -1004,4 +1005,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(backend.run(main))

@@ -16,9 +16,9 @@
   "shelf_q": [[0.1, 0.3014], [0.15, 0.353], [0.2, 0.3997], [0.3, 0.4803], [0.4, 0.5481], [0.5, 0.6065], [0.71, 0.7083], [1, 0.8185], [2, 1.0675], [5, 1.431], [18, 1.9696]],
   "warp_modes": {"repitch": 3, "stretch": 6},
   "plugins": {
-    "volume": {"name": "Utility", "knobs": {}},
+    "volume": {"name": "Utility", "knobs": {}, "late_ms": {"up": 2.4, "down": 0.8}},
     "filter": {
-      "about": "Cutoff is a pitch, Hz = 440 x 2^((n - 69) / 12), and Resonance x gives a damping of 1 / (0.5 + 2x / (1 - x)); both measured in Live 12 with this Auto Filter, at 12 dB and Clean. It has no mix, so a low-pass that is partly dry gets the cutoff and damping that come closest to it.",
+      "about": "Cutoff is a pitch, Hz = 440 x 2^((n - 69) / 12), and Resonance x gives a damping of 1 / (0.5 + 2x / (1 - x)); both measured in Live 12 with this Auto Filter, at 12 dB and Clean. A damping past the last of the table is that one and the bell of an EQ Eight after it, which together are the same filter. It has no mix, so a low-pass that is partly dry gets the cutoff and damping that come closest to it.",
       "name": "Auto Filter",
       "device": "AutoFilter",
       "without_mix": [
@@ -30,7 +30,7 @@
       "knobs": {
         "kind": {"lane": ["FilterType"], "words": true, "table": [[0, 0], [1, 1]], "full": 1},
         "hz": {"lane": ["Cutoff"], "log": true, "table": [[25.956544, 20], [19912.1270, 135]], "from": 20, "full": 135},
-        "damping": {"lane": ["Resonance"], "table": [[0.0540541, 0.9], [0.08, 0.8571], [0.11, 0.8112], [0.15, 0.7551], [0.2, 0.6923], [0.27, 0.6157], [0.36, 0.5325], [0.48, 0.4419], [0.64, 0.3469], [0.85, 0.2527], [1.1, 0.1698], [1.5, 0.0769], [2, 0.0]], "full": 1.25, "ends": "rings less than Auto Filter can"}
+        "damping": {"lane": ["Resonance"], "table": [[0.0540541, 0.9], [0.08, 0.8571], [0.11, 0.8112], [0.15, 0.7551], [0.2, 0.6923], [0.27, 0.6157], [0.36, 0.5325], [0.48, 0.4419], [0.64, 0.3469], [0.85, 0.2527], [1.1, 0.1698], [1.5, 0.0769], [2, 0.0]], "full": 1.25, "past": "bell"}
       }
     },
     "delay": {

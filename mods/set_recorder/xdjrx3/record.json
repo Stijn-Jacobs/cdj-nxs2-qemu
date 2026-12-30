@@ -24,9 +24,11 @@
     "master": {"knob": "master_knob", "tables": ["master"], "points": 1024, "scale": 0.4418}
   },
   "mixer": {
+    "top": {"trim": 2.724, "fader": 1.0, "xfader_gain": 1.0, "master": 0.4418},
     "eq": {
-      "about": "What the player logs for an EQ knob at half and at full down, and for each DAW the bands fitted to it: [frequency, width or Q, ...] and what they are set to at those two points, low, mid, high. White noise through FL Studio gave its filters, a recording with one band held the player's cut.",
+      "about": "What the player logs for an EQ knob at half and at full down with its setting on EQ, and for each DAW the bands fitted to it: [frequency, width or Q, ...] and what they are set to at those two points, low, mid, high. White noise through FL Studio gave its filters, a recording with one band held the player's cut.",
       "knob_db": [-4.26, -26.38],
+      "top_db": 6.0,
       "flstudio": {
         "bands": [[[6543, 40000], [12189, 35939]], [[28198, 21896], [28349, 5822]], [[52646, 26650], [38949, 22723]]],
         "set_db": [[-4.54, -10.84], [-2.82, -12.59], [-4.36, -12.26]]
@@ -63,6 +65,7 @@
           "off": {"mix": 0, "level": 1}
         },
         "SWEEP": {
+          "compared": true,
           "block": "filter", "place": "before_fader", "needs": {"color": -0.02},
           "shared": {
             "knob": {"of": "color", "parts": [[-1, 1, -1, 0.998046875, 1]]},
@@ -71,15 +74,15 @@
             "away": {"of": "knob", "steps": 128, "parts": [[0.9921875, 0.015625, 1.4, 17.4, 2]]},
             "top": {"sum": [[20000, "rest"], [{"less": "rest"}, "middle", "away"]], "warp": 44100},
             "bottom": {"sum": [[20, "rest"], [{"less": "rest"}, "middle", {"over": "away"}]], "warp": 44100},
-            "first": {"sum": [1.416, [0.6, "rest"]]}
+            "first": {"sum": [0.708, [0.3, "rest"]]}
           },
           "laws": {"mix": {"of": "knob", "steps": 128, "parts": [[0.015625, 0.0234375, 0, 1, 1]]}},
           "off": {"mix": 0},
           "parts": [
             {"part": "top 1", "to": "top 2", "laws": {"kind": 0, "hz": "top", "damping": "first"}},
-            {"part": "top 2", "to": "bottom 1", "laws": {"kind": 0, "hz": "top", "damping": 2.244}},
+            {"part": "top 2", "to": "bottom 1", "laws": {"kind": 0, "hz": "top", "damping": 1.122}},
             {"part": "bottom 1", "to": "bottom 2", "laws": {"kind": 1, "hz": "bottom", "damping": "first"}},
-            {"part": "bottom 2", "laws": {"kind": 1, "hz": "bottom", "damping": 2.244}}
+            {"part": "bottom 2", "laws": {"kind": 1, "hz": "bottom", "damping": 1.122}}
           ]
         },
         "DUB ECHO": {
@@ -136,9 +139,10 @@
           "off": {"mix": 0, "input": 0, "dry": 1}
         },
         "TRANS": {
+          "compared": true,
           "block": "volume", "place": "before_fader",
           "sweep": {"from": 1, "period": "time_ms", "open": {"of": "depth", "parts": [[0.5, 1, 0.5, 0.0625, 1]]},
-                    "fade_ms": 3.33, "snap": 0.5, "late_ms": 6, "close_ms": 20},
+                    "fade_ms": 3.33, "snap": 0.5, "late_ms": 0, "close_ms": 20},
           "laws": {
             "level": {"less": [{"less": {"of": "sweep", "parts": [[0, 1, 0, 1, 1]]}},
                                {"less": {"of": "depth", "parts": [[0.5, 0.00977, 0, 1, 2]]}}]}
@@ -146,13 +150,15 @@
           "off": {"level": 1}
         },
         "ROLL": {
+          "compared": true,
           "block": "repeat", "place": "clips", "needs": {"depth": 0.5},
-          "sweep": {"from": 0, "period": "time_ms", "steady": true, "snap": 0.5, "late_ms": 6, "close_ms": 20},
+          "sweep": {"from": 0, "period": "time_ms", "steady": true, "snap": 0.5, "late_ms": 0, "close_ms": 20},
           "laws": {}, "off": {}
         },
         "SLIP ROLL": {
+          "compared": true,
           "block": "repeat", "place": "clips", "needs": {"depth": 0.5},
-          "sweep": {"from": 0, "period": "time_ms", "steady": true, "snap": 0.5, "late_ms": 6, "close_ms": 20},
+          "sweep": {"from": 0, "period": "time_ms", "steady": true, "snap": 0.5, "late_ms": 0, "close_ms": 20},
           "laws": {}, "off": {}
         },
         "PING PONG": {
@@ -200,6 +206,7 @@
           ]
         },
         "FILTER": {
+          "compared": "0.6 to 0.8 dB apart, 1.0 to 1.4 dB with LEVEL/DEPTH at 0.9",
           "alike": "similar", "place": "before_fader", "needs": {"depth": 0.16},
           "sweep": {"from": 0, "period": "time_ms", "snap": 0.5, "late_ms": 6, "close_ms": 20},
           "shared": {
@@ -220,13 +227,14 @@
           ]
         },
         "VINYL BRAKE": {
+          "compared": true,
           "alike": "similar", "block": "filter", "place": "before_fader", "needs": {"depth": 0.01},
           "sweep": {"from": 1, "period": "time_ms", "steady": true, "slow_end": 0.125, "end_s": 0.661,
                     "slows": [0.875, {"of": "depth", "parts": [[0.5, 0.25, 0.75, 4, 2], [0.5, 0.99023, 0.75, 0.125, 1]]}]},
           "laws": {
             "kind": 0, "damping": 2,
-            "hz": {"of": "sweep", "parts": [[0, 0.05, 100, 738, 1], [0.05, 0.125, 738, 2009, 1], [0.125, 0.25, 2009, 4516, 1],
-                                            [0.25, 0.375, 4516, 7566, 1], [0.375, 0.5, 7566, 11025, 1], [0.5, 0.625, 11025, 14484, 1], [0.625, 1, 14484, 20000, 1]]},
+            "hz": {"of": "sweep", "parts": [[0, 0.05, 50, 369, 1], [0.05, 0.125, 369, 1004, 1], [0.125, 0.25, 1004, 2258, 1],
+                                            [0.25, 0.375, 2258, 3783, 1], [0.375, 0.5, 3783, 5512, 1], [0.5, 0.625, 5512, 7242, 1], [0.625, 1, 7242, 10000, 1]]},
             "mix": {"of": "sweep", "parts": [[0.75, 0.9, 1, 0, 1]]},
             "level": {"of": "sweep", "parts": [[0.01, 0.05, 0, 0.5, 1], [0.05, 0.125, 0.5, 0.5, 1], [0.125, 1, 0.5, 1, 1]]}
           },
@@ -259,6 +267,7 @@
       }
     }
   },
+  "eq_mode": {"0": "EQ", "1": "ISOLATOR"},
   "color_fx": {"0": null, "1": "FILTER", "2": "NOISE", "3": "SWEEP", "4": "DUB ECHO", "5": "SPACE", "6": "CRUSH"},
   "by_hand": {"scratching": "scratch", "spinning": "scratch", "cue_spinning": "scratch", "reverse": "reverse"},
   "full_knob": 1023,

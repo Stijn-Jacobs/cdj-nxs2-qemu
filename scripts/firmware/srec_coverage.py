@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Report true S-record coverage, so analysis never runs on gap-fill padding.
 
@@ -8,7 +7,6 @@ coverage bitmap and reports only the regions that actually came from the file.
 """
 import sys, os, collections
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.formats import srec
 from firmware.stats import entropy
 

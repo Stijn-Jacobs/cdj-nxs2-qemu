@@ -4,16 +4,13 @@ The wire is the one hw/dj/common/cdj_booth_tap.c sends."""
 import os
 import socket
 import struct
-import sys
 import threading
 import time
 import wave
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(EMU, "launcher"))
-import booth_hub  # noqa: E402
+from launcher import booth_hub
 
 
 def hello(channel, rate=44100):
@@ -480,3 +477,30 @@ def test_the_speakers_get_the_master_and_never_half_a_frame():
     stop.set()
     board.close()
     listener.close()
+
+
+def test_a_deck_the_hub_does_not_read_is_held_up_within_half_a_second_of_sound():
+    """Else it runs on beside a slower mixer, and its sound comes that much later."""
+    listener = booth_hub.listen("127.0.0.1", 0)
+    # The deck's end as cdj_booth_tap.c sets it.
+    deck_end = socket.create_connection(listener.getsockname())
+    deck_end.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, booth_hub.SOCKET_BYTES)
+    conn, _ = listener.accept()
+    deck_end.settimeout(0.3)
+    held = 0
+    try:
+        while held < 4_000_000:
+            held += deck_end.send(bytes(1032))
+    except socket.timeout:
+        pass
+    for s in (deck_end, conn, listener):
+        s.close()
+    assert held < 44100 * booth_hub.FRAME_BYTES / 2
+
+
+def test_both_ends_of_a_decks_socket_agree_on_its_size():
+    source = os.path.join(os.path.dirname(booth_hub.__file__), "..", "hw", "dj", "common", "cdj_booth_tap.c")
+    with open(source, encoding="utf-8") as f:
+        text = f.read()
+    assert "#define SOCKET_BYTES %d\n" % booth_hub.SOCKET_BYTES in text.replace("\r\n", "\n")
+    assert "SO_SNDBUF, &bytes" in text

@@ -193,7 +193,9 @@ static inline uint32_t k2g_timer_read(const K2gTimerCore *s, uint32_t off)
 {
     switch (off) {
     case 0x00: return 0x4472020c;
-    case 0x04: return s->emumgt;
+    case 0x04:
+        /* CLKDIV: the CPU's clock is six times the input's */
+        return (s->emumgt & ~0xf0000u) | 6u << 16;
     case 0x08: return s->gpint;
     case 0x0c: return s->gpdat;
     case 0x10: return s->half[0].count;

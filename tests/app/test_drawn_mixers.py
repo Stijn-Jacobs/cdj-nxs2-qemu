@@ -5,21 +5,14 @@ the mixers' panels (mixer_art.py)."""
 import json
 import os
 import re
-import sys
 
 import pytest
 
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 pytest.importorskip("pygame")
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for folder in (EMU, os.path.join(EMU, "app")):
-    if folder not in sys.path:
-        sys.path.insert(0, folder)
-
-import face as FACE  # noqa: E402
-import virtual_deck as V  # noqa: E402
-from console_art import make_console_art  # noqa: E402
+from app import face as FACE, virtual_deck as V  # noqa: E402
+from app.console_art import make_console_art  # noqa: E402
 from launcher import model as profiles, units  # noqa: E402
 
 ALL = [m.id for m in map(profiles.load, profiles.list_models()) if m.is_mixer]
@@ -78,7 +71,7 @@ def test_a_rotary_switchs_line_points_straight_up_at_the_stop_above_it():
 
 
 def test_fitted_print_is_as_wide_as_it_says():
-    from painter import Painter
+    from app.painter import Painter
 
     _face, art = _art("djma9")
     for wide in (10, 24):

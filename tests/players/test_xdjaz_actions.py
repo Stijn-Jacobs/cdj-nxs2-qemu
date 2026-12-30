@@ -4,8 +4,7 @@ import types
 
 import pytest
 
-import cdj_actions as ca
-import leds
+from midi import cdj_actions as ca, leds
 from players.xdjaz import actions as az
 from launcher import mixer_panel
 from linux import image

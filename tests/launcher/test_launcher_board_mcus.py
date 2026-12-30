@@ -3,21 +3,18 @@
 flash image, each a machine of its own, the wires between them and the DSP
 SH0 boots over its host port; and the flash image their updater would leave."""
 
+import hashlib
 import os
 import struct
-import sys
 from types import SimpleNamespace
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for folder in (EMU, os.path.join(EMU, "scripts", "firmware")):
-    if folder not in sys.path:
-        sys.path.insert(0, folder)
+from firmware.formats import lzss
+from launcher import chain, deck, host, mcu_chips, mixer_dsp, mixer_panel, model
+from scripts.firmware import place_sections, xor_sections
 
-import place_sections  # noqa: E402
-import xor_sections  # noqa: E402
-from launcher import chain, deck, host, mcu_chips, mixer_dsp, mixer_panel, model  # noqa: E402
+EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 BASE = 41000
 MIXERS = ["djm750mk2", "djm450"]
@@ -84,10 +81,10 @@ def test_the_panel_is_on_sh0s_serial_port_and_interrupt_pin(tree):
     lay, env, m, _flash, _runner = tree
     args, [_dsp, (name, argv)] = mixer_dsp.board_dsps(m, "/x", lay.logs, env)
     ports = links(args)
-    assert name == "panel" and argv[2:4] == [m.id, "0"]
+    assert name == "panel" and argv[3:5] == [m.id, "0"]
     # the crossfader and the channel faders are on SH0's own converter, and five of the DJM-450's knobs
     faders = ["adc.%d" % n for n in range(5 if m.id == "djm750mk2" else 8)]
-    assert argv[4:] == ["panel=%d" % ports["scif4"][0], "request=%d" % ports["pf17"][0]] + [
+    assert argv[5:] == ["panel=%d" % ports["scif4"][0], "request=%d" % ports["pf17"][0]] + [
         "%s=%d" % (pin, ports[pin][0]) for pin in faders]
     assert all(ports[pin][1] for pin in ["scif4", "pf17"] + faders)
 
@@ -118,7 +115,7 @@ def test_a_dry_run_lists_the_other_chip_the_dsp_and_the_board(tree, monkeypatch)
     assert deck.start(m, env, dry=True) == 0
     ran = [line for line in said if line.startswith("would run:")]
     assert len(ran) == 4 and "iic0=none" in ran[0] and runner in ran[1]
-    assert "mixer_panel.py" in ran[2] and "high=pg0" in ran[3]
+    assert " launcher.mixer_panel " in ran[2] and "high=pg0" in ran[3]
     said.clear()
     assert deck.start(m, dict(env, CDJ_MCU="0"), dry=True) == 0
     assert len([line for line in said if line.startswith("would run:")]) == 3
@@ -141,6 +138,28 @@ def test_an_update_that_is_not_scrambled_is_carved_as_it_is(tmp_path):
     update.write_bytes(section("MIXER", b"")[:32] + b"".join(section("PART %d" % n, b) for n, b in enumerate(blobs)))
     xor_sections.main([str(update), str(tmp_path)])
     assert [(tmp_path / ("sec%d_PART%d.bin" % (n + 1, n))).read_bytes() for n in range(2)] == blobs
+
+
+def test_a_key_out_of_step_with_the_words_is_undone(tmp_path):
+    """29 bytes, over everything but the file's own label."""
+    blob = bytes(range(256)) * 3 + b"\xff" * 4000
+    plain = section("PART", blob) + section("OTHER", b"\x12\x34")
+    key = bytes(range(0x41, 0x41 + 29))
+    masked = bytes(b ^ key[(i + 32) % 29] for i, b in enumerate(plain))
+    update = tmp_path / "a.upd"
+    for pack in (bytes, lzss.pack):             # as it is, and packed on top of it
+        update.write_bytes(pack(section("UNIT", b"")[:32] + masked))
+        xor_sections.main([str(update), str(tmp_path)])
+        assert (tmp_path / "sec1_PART.bin").read_bytes() == blob
+        assert (tmp_path / "sec2_OTHER.bin").read_bytes() == b"\x12\x34"
+        (tmp_path / "sec1_PART.bin").unlink()
+
+
+def test_an_update_without_labels_is_refused(tmp_path):
+    update = tmp_path / "a.upd"
+    update.write_bytes(b"".join(hashlib.sha256(bytes([n])).digest() for n in range(200)))
+    with pytest.raises(SystemExit, match="no labelled sections"):
+        xor_sections.main([str(update), str(tmp_path)])
 
 
 def test_the_flash_holds_the_sections_and_their_lengths(tmp_path):

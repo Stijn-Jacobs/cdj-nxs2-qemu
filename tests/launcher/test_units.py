@@ -9,8 +9,6 @@ import sys
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from helpers import profile_path  # noqa: E402
 from launcher import model, units  # noqa: E402
@@ -51,7 +49,7 @@ def test_every_unit_with_a_folder_is_named_once(emu):
 
 
 def test_a_made_up_mixers_actions_are_the_ones_in_its_folder(emu, monkeypatch):
-    import cdj_actions
+    from midi import cdj_actions
 
     monkeypatch.syspath_prepend(emu)
     for name in [n for n in sys.modules if n.split(".")[0] in ("mixers", "players")]:

@@ -214,6 +214,14 @@ def test_a_knob_is_in_the_log_all_the_way_it_was_turned(player, tmp_path, stick)
     assert len(turned) > 60 and all(b - a == 16 for (a, _), (b, _) in zip(turned, turned[1:]))
 
 
+def test_a_band_that_the_isolator_has_shut_is_not_at_0_db(player, tmp_path):
+    """The player's own number for it is 0."""
+    recset.convert([str(_record(player, tmp_path) / "REC001.SET")], str(tmp_path / "set"))
+    said = [(e["event"], e["value"]) for e in _lines(tmp_path / "set") if e["deck"] == 1 and e["event"].startswith("eq_")]
+    assert [value for event, value in said if event == "eq_low"] == [0, -26.38, -96, -26.38]
+    assert [value for event, value in said if event == "eq_mode"] == ["EQ", "ISOLATOR", "EQ"]
+
+
 def test_every_knob_has_its_place():
     with open(os.path.join(FOLDER, "preload.c"), encoding="utf-8") as f:
         source = f.read()
@@ -230,7 +238,7 @@ def test_the_log_has_every_value_the_set_log_is_made_of():
     deck, mixer = (set(re.findall(r'\{ "(\w+)", \w+', part)) for part in (deck, mixer))
     tables = {name: int(size) for name, size in re.findall(r'\{ "(\w+)", "\w+", 0x\w+, (\d+) \}', source)}
     assert {"file", "loaded", "length_ms", "tempo", "keylock", "looping", "loop_in_ms", "loop_out_ms", "cue_ms",
-            "color_knob", "color_type", "eq_low", "eq_mid", "eq_high", *spec["by_hand"]} <= deck
+            "color_knob", "color_type", "eq_low", "eq_mid", "eq_high", "eq_mode", *spec["by_hand"]} <= deck
     assert {"beatfx_type", "beatfx_channel", "beatfx_ms", "beatfx_quantize", "beatfx_percent", *spec["log"]["knobs"]} <= mixer
     for law in spec["gains"].values():
         assert {law[key] for key in ("knob", "bank", "side") if key in law} <= deck | mixer

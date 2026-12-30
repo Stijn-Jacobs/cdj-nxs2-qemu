@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Drive web/mods.js from the Python tests, which compare what it writes with
-// what modtools/patch_main.py and modtools/patch_gui.py write.
+// what modtools/patch_image.py writes.
 //
 //   usage: node web/test_mods.mjs unpack <C2KNXS2.UPD> <dir>
 //          node web/test_mods.mjs patch <jobs.json>

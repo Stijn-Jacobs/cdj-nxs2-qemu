@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """CDJ-850 JOG FL fields in the MAIN-to-panel SCIF1 status frame."""
 
-from jog_fl import JogDisplay as Fields
+from app.jog_fl import JogDisplay as Fields
 
 # MAIN 0x0c0ec350 sends (frame % 135) + 1 and 0x0c0ec224 round(cue phase *
 # 84 / 134) + 1; 0x0c064d10 supplies VINYL (including the jog/brake

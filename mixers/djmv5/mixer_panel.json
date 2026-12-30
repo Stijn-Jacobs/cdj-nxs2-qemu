@@ -1,0 +1,22 @@
+{
+  "about": "What the DJM-V5's panel and fader board send its main CPU. The controls are the panel's 0x80-byte frame as the main reads it, then the fader board's three levels. Offsets are decimal; see launcher/mixer_panel.py for the ops. Knobs and faders are 10-bit little-endian words. Only the faders are connected to the drawn mixer yet; the other controls stay as `initial` sets them: every input on its second position, knobs in the middle, MASTER LEVEL up.",
+  "controls": 134,
+  "frames": [
+    {"about": "The panel's own state, on a wire of the machine's: it adds its first halfword, its mark and its sum.", "endpoint": "panel", "size": 128, "send": {"every": 0.01, "refresh": 1.0}, "fill": [{"op": "copy", "at": 0, "from": 0, "len": 128}]},
+    {"about": "Fader board, a frame and then its line. Its readings go from 105 to 921, which the main spreads over 0 to 1023.", "endpoint": "faders", "size": 16, "send": {"every": 0.04}, "fill": [{"op": "packed12", "at": 0, "from": 128, "count": 3, "low": 105, "high": 921}, {"op": "checksum", "algo": "sum8_carry_not", "over": [0, 15], "at": 15, "size": 1}]}
+  ],
+  "initial": [
+    {"op": "literal", "at": 26, "hex": "02"},
+    {"op": "literal", "at": 36, "hex": "02020200"},
+    {"op": "literal", "at": 56, "hex": "00020000000200020002000200020000"},
+    {"op": "literal", "at": 72, "hex": "00020000000200020002000200020000"},
+    {"op": "literal", "at": 88, "hex": "00020000000200020002000200020000"},
+    {"op": "literal", "at": 104, "hex": "FF03"},
+    {"op": "literal", "at": 120, "hex": "0002"}
+  ],
+  "fields": [
+    {"name": "ch1_fader", "at": 128, "max": 1023, "sure": "order", "why": "the three readings follow each other as the main's words for channel 1 to 3 do"},
+    {"name": "ch2_fader", "at": 130, "max": 1023, "sure": "order", "why": "as ch1_fader"},
+    {"name": "ch3_fader", "at": 132, "max": 1023, "sure": "order", "why": "as ch1_fader"}
+  ]
+}

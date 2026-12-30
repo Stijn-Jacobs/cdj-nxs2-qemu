@@ -3,7 +3,6 @@
 folder or a player added to a copy of the tree is on it, with no file of web/
 touched."""
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -13,8 +12,6 @@ from pathlib import Path
 import pytest
 
 from helpers import path
-
-sys.path.insert(0, path("modtools"))
 import validate
 
 # What scripts/web/export_mods.py reads.
@@ -26,6 +23,7 @@ MADE_UP = "made_up_mod"
 def copy(tmp_path):
     for name in TREE:
         shutil.copytree(path(name), tmp_path / name, ignore=shutil.ignore_patterns("__pycache__", "mods.json*", "fonts"))
+    shutil.copy(path("__main__.py"), tmp_path)
     # a new mod is started the way the template says
     shutil.copytree(path("docs", "mod-template"), tmp_path / "mods" / MADE_UP)
     return tmp_path
@@ -33,7 +31,7 @@ def copy(tmp_path):
 
 def export(tree, out=None):
     out = out or tree / "mods.json"
-    subprocess.run([sys.executable, "-I", str(tree / "scripts" / "web" / "export_mods.py"), str(out)],
+    subprocess.run([sys.executable, "-I", str(tree), "scripts.web.export_mods", str(out)],
                    check=True, capture_output=True, text=True, timeout=120)
     return json.loads(out.read_text(encoding="utf-8"))["players"]
 

@@ -51,7 +51,8 @@ A DAW whose project names its controls has "device", the part of the project tha
 `state` and `values`, and no "at": "lane" names the controls. There "without_mix" is for a plugin that is on or
 off: for each "kind" the "mix" from which it is on, and how a partly dry one is written, with its "hz" times the first table's
 number at that mix and its "damping" times the mix plus the second's; "right" is what of a lane is the right side's, where the two
-differ; and "ends" what to tell where an effect goes past the last value of a table.
+differ; "past" that a damping past the last one of the table gets the bell of an EQ beside it; and "late_ms" how much
+later than its lane a gain goes up and down.
 
 Two parameters need no plugin: "mix", how much of the insert goes through it, and "level", the volume after it.
 """

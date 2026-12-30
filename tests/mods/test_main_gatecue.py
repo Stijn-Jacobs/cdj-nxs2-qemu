@@ -11,12 +11,15 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
 import sigfind
 import routines
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_phrase import RET, STACK, Sh4
 from helpers import mod_row
+
+MAIN = patch_image.IMAGES['main']
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 GATE_CUE = routines.mod_patch('gate_cue', 'cdj2000nxs2')
 
@@ -37,7 +40,7 @@ needs_main = pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason='extract/m
 
 
 def blob(name):
-    with open(patch_main.blob_path(name), 'rb') as f:
+    with open(routines.blob('main', name), 'rb') as f:
         return f.read()
 
 
@@ -102,7 +105,7 @@ def back_to(slot):
 
 def test_registered_as_hooks_on_the_pad_pass_and_the_recall():
     for name, site in (('gatecue', GATE_CUE.PAD_MODES), ('gatecuepress', GATE_CUE.RECALL_ENTRY)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert mod.target == 'main' and mod.hook and not mod.literal
         assert dict(sig=mod.sig, start=mod.start, end=mod.end) == site
         # the trampoline returns through pr, so the caller's pr is pushed inside the span
@@ -234,7 +237,7 @@ def test_real_main_has_each_site_once_where_the_design_puts_it():
         data = f.read()
     img = sigfind.Image(nxs2.MAIN_PROFILE, data)
     for name, at in (('gatecue', 0x08442D96), ('gatecuepress', 0x08435384)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == at
 
 
@@ -243,7 +246,7 @@ def test_every_address_the_routines_hold_is_found_in_real_main():
     with open(REAL_MAIN, 'rb') as f:
         img = sigfind.Image(nxs2.MAIN_PROFILE, f.read())
     for name in ('gatecue', 'gatecuepress'):
-        for stock, source in patch_main.MODS[name].imports:
+        for stock, source in MAIN_MODS[name].imports:
             assert sigfind.import_value(img, source) == stock, (name, hex(stock))
 
 
@@ -251,11 +254,11 @@ def test_every_address_the_routines_hold_is_found_in_real_main():
 def test_real_main_takes_both_halves_with_every_other_main_mod():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
-    names = sorted(patch_main.MODS)
+    names = sorted(MAIN_MODS)
     report = {}
-    out = patch_main.patch(data, names, report=report)
+    out = MAIN.patch(data, names, report=report)
     assert {state for state, _ in report.values()} == {'applied'}
     for at in (0x08442D96, 0x08435384):
         off = at - 0x08000000
         assert out[off:off + 12] != data[off:off + 12]
-    assert patch_main.patch(out, names) == out
+    assert MAIN.patch(out, names) == out

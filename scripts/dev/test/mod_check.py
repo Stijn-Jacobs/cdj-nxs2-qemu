@@ -70,16 +70,13 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
-for _p in (EMU, os.path.join(EMU, "scripts", "run")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-import snapshot_deck  # noqa: E402
-from launcher import deck, firmware, host, model, sites, snapshot, units  # noqa: E402
-from launcher.layout import Layout  # noqa: E402
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[3])]
+from scripts.run import cdj_monsock, snapshot_deck
+from launcher import deck, firmware, host, model, sites, snapshot, units
+from launcher.layout import Layout
 
 FRAMES = 4
 FRAME_GAP_S = 0.5
@@ -437,7 +434,6 @@ class Run:
             self.seconds = time.time() - t0
 
     def _go(self):
-        import cdj_monsock
         restore = self.restore
         if self.wait_for is not None:
             if not self.wait_for.wait(SAVE_WAIT_S):
@@ -466,10 +462,9 @@ class Run:
                     self.saved.set()
             self._steps()
         finally:
-            self._stop(cdj_monsock)
+            self._stop()
 
     def _wait_running(self):
-        import cdj_monsock
         deadline = time.time() + RESTORE_TIMEOUT_S
         while time.time() < deadline:
             if self.q.poll() is not None:
@@ -504,7 +499,7 @@ class Run:
                 Image.open(ppm).save(ppm[:-4] + ".png")
                 os.remove(ppm)
 
-    def _stop(self, cdj_monsock):
+    def _stop(self):
         try:
             cdj_monsock.command(self.mon, "quit")
         except OSError:
@@ -529,10 +524,7 @@ def frames(outdir, run, shot):
 
 def load_face(name):
     """players/<name>/face.json through app/face.py."""
-    app = os.path.join(EMU, "app")
-    if app not in sys.path:
-        sys.path.append(app)
-    import face
+    from app import face
     return face.load(name)
 
 

@@ -14,7 +14,7 @@ import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-import gui_dump as gd  # noqa: E402
+from scripts.dev.debug import gui_dump as gd  # noqa: E402
 
 BFIN = os.environ.get("BFIN_BIN", os.path.expanduser("~/.local/share/cdj-toolchain/binutils-bfin/bin"))
 ROOT = os.path.join(HERE, "..", "..")

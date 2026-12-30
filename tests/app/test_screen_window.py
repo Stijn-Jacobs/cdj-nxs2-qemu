@@ -3,7 +3,6 @@
 made-up pictures, nothing on the network."""
 import json
 import os
-import sys
 
 import pytest
 
@@ -13,11 +12,8 @@ pygame = pytest.importorskip("pygame")
 from PIL import Image  # noqa: E402
 
 APP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
 
-import face as FACE  # noqa: E402
-import virtual_deck as V  # noqa: E402
+from app import face as FACE, virtual_deck as V  # noqa: E402
 
 RED = (200, 30, 30)
 # Players whose real screen feels no finger, by their manuals.

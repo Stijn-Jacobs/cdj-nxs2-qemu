@@ -49,6 +49,18 @@
  * drops the words. A block is therefore constant from the host's read of its
  * flag, in the same snapshot, to that write.
  *
+ * Shared L2 (version 3, soc_hpishare.h). A host that says 3 in its pin record
+ * gets, after the 'V', the number of a shared memory for words of L2:
+ *   'M' 0 data16   its low half, followed by
+ *   'M' 1 data16   its high half; or alone
+ *   'M' 2 0        there is none, the host stays with the stream
+ * and answers with
+ *   type 1, pin 3   byte 2: 1 when it has opened it, 0 when it could not.
+ * It then works with L2 through that memory, keeps the HPIA and what it
+ * writes of its own bits in the HPIC to itself, and before a cycle that rests
+ * on them brings this side up to date with an HPIC write and
+ *   type 1, pin 4   byte 2: 1 for HPIAR, 0 for HPIAW, then 4 bytes more, the address.
+ *
  * Model to host, 4 bytes, byte 0 an ASCII tag:
  *   'R' tag data16   a read cycle's reply, in request order
  *   'C' 0 hpic16     the HPIC as the host reads it, sent whenever it changes
@@ -83,6 +95,10 @@ typedef struct uhpi_ops {
     int (*readable)(void *opaque, uint32_t addr, uint32_t len);
     /* the host's bytes as they arrive, before they are applied; NULL for none */
     void (*arrived)(void *opaque, const uint8_t *bytes, size_t n);
+    /* the host asks for shared memory for its words of L2: 1 with its number, or 0; NULL for never */
+    int (*offer)(void *opaque, uint32_t *id);
+    /* it has opened it, or could not */
+    void (*joined)(void *opaque, int joined);
 } uhpi_ops;
 
 /* The host's connection on fd; log, when not NULL, gets the transcript. */
@@ -95,6 +111,9 @@ void uhpi_boot_rom(uhpi *h);
 /* Applies what the host has sent, waiting up to timeout_ms for the first of
  * it. Returns -1 once the host has hung up. */
 int uhpi_serve(uhpi *h, int timeout_ms);
+
+/* The host's connection, for a caller that waits for something else too. */
+int uhpi_fd(const uhpi *h);
 
 /* Applies n bytes as if the host had just sent them (a recording's, on a model
  * made with fd -1, whose answers go nowhere). Returns -1 for no "HPI1". */

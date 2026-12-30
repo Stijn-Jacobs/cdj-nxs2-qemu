@@ -11,7 +11,8 @@ virtio devices for the rest:
   sound       virtio-sound on the host's audio device (AUDIODEV, NOSOUND=1)
   headphones  with CDJ_HEADPHONES, a second virtio-sound on another device,
               for the player's headphones output (headphones.py)
-  eMMC        <extract>/emmc.img, a sparse 16 GB image the guest formats once
+  eMMC        <extract>/emmc.img, 16 GB of which only what is written takes room,
+              which the guest formats once (emmc.py)
   USB stick   the stick image setup made, or MEDIA_IMG_SRC, as a snapshot
               (the guest's writes never reach it, and it stays in for the run);
               MEDIA_IMG_SRC2 a second one, in the second slot of MODEL_USB
@@ -67,9 +68,10 @@ import time
 
 from linux import image
 from midi import profiles
+from scripts.run import cdj_monsock
 
-from . import chain, controller, cores, deck_panel, headphones, host, mcu_chips, mixer_dsp, model, mods, snapshot, stick_copy, units, vm_snapshot
-from .boot_deck import CODE_CACHE, _monsock, window_display
+from . import chain, controller, cores, deck_panel, emmc, headphones, host, mcu_chips, mixer_dsp, model, mods, snapshot, stick_copy, units, vm_snapshot
+from .boot_deck import CODE_CACHE, window_display
 from .chain import RunFile, nonempty, say
 from .deck import link_group
 from .host import pick_tcp_port
@@ -371,7 +373,7 @@ def command(lay, m, env, net=False, link=""):
     """(argv, env) of the player's QEMU, with `net` its network card, or with
     `link` (ip:port) one on that Pro DJ Link segment. The guest initrd and the
     eMMC image it names are made by prepare()."""
-    folder = model.extract_dir(lay, m)
+    folder, memory = model.extract_dir(lay, m), emmc.path(lay, m)
     width, height = m.screen.split("x")
     env = dict(env)
     env["CDJ_VM_PANEL_PORT"] = str(pick_tcp_port(int(nonempty(env, "CDJ_VM_PANEL_PORT", str(host.port_base(env) + host.PANEL_OFFSET)))))
@@ -415,7 +417,7 @@ def command(lay, m, env, net=False, link=""):
         "-device", "virtio-gpu-pci,xres=%s,yres=%s" % (width, height),
         "-device", "virtio-keyboard-pci", "-device", "virtio-tablet-pci",
         # vda, vdb, then vdc: the order the overlay's start script mounts them in.
-        "-drive", _drive(os.path.join(folder, "emmc.img"), "emmc", "raw", ",cache=unsafe"),
+        "-drive", _drive(memory, "emmc", emmc.form(memory), ",cache=" + emmc.cache(memory)),
         "-drive", _drive(stick(lay, env), "stick", "raw", ",snapshot=on"),
     ] + second_stick(m, env) + [
         "-audio", audio + ",model=virtio",
@@ -628,7 +630,7 @@ def deck_controls(m, mcus, env):
         for pin, pin_port in zip(pins, ports[1:]):
             argv += ["-chardev", server % (pin, pin_port)]
         panels.append(("deck%d-panel" % row.deck,
-                       [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "deck_panel.py"), m.id]
+                       [sys.executable, *host.module("launcher.deck_panel"), m.id]
                        + [str(p) for p in ports]))
     return vm_args, panels
 
@@ -727,9 +729,9 @@ def plan_snapshot(lay, m, argv, env):
     if not m.idle_s or (point == "loaded" and not m.load_steps):
         raise SystemExit("SNAPSHOT: %s sets no MODEL_IDLE_S%s to reach a point"
                          % (units.name(m.id), " and MODEL_LOAD_STEPS" if point == "loaded" else ""))
-    emmc = os.path.join(model.extract_dir(lay, m), "emmc.img")
-    where = vm_snapshot.point_dir(lay.tmp, argv, emmc, stick(lay, env), point)
-    if vm_snapshot.saved(where, emmc):
+    memory = emmc.path(lay, m)
+    where = vm_snapshot.point_dir(lay.tmp, argv, memory, stick(lay, env), point)
+    if vm_snapshot.saved(where, memory):
         argv[_drive_at(argv, "emmc")] = _drive(os.path.join(where, "emmc.qcow2"), "emmc", "qcow2",
                                                ",cache=unsafe,snapshot=on")
         argv[_drive_at(argv, "stick")] = _drive(os.path.join(where, "stick.qcow2"), "stick", "qcow2", ",snapshot=on")
@@ -739,14 +741,13 @@ def plan_snapshot(lay, m, argv, env):
     snapshot.claim(os.path.dirname(where), m.id)
     # Paused at power-on until the driver has moved both disks onto the
     # point's overlays, so the stick image needs no throwaway one of its own.
-    monsock = _monsock(lay)
     mon = "%s/cdj-vm-%s-%d-snap.sock" % (lay.tmp, m.id, os.getpid())     # a second start has its own
     i = _drive_at(argv, "stick")
     argv[i] = argv[i].replace(",snapshot=on", "")
-    argv += ["-S", "-qmp", monsock.spec(mon)] + snapshot.SAVE_ARGS
+    argv += ["-S", "-qmp", cdj_monsock.spec(mon)] + snapshot.SAVE_ARGS
     say("no saved '%s' point yet: the player boots and saves it on the way" % point)
-    return vm_snapshot.Reach(monsock, mon, os.path.dirname(where), point, os.path.join(lay.tmp, "cdj-vm-%s-after" % m.id),
-                             m.idle_s, m.load_steps, int(env["CDJ_VM_PANEL_PORT"]), m.screen, emmc, m.idle_lit)
+    return vm_snapshot.Reach(cdj_monsock, mon, os.path.dirname(where), point, os.path.join(lay.tmp, "cdj-vm-%s-after" % m.id),
+                             m.idle_s, m.load_steps, int(env["CDJ_VM_PANEL_PORT"]), m.screen, memory, m.idle_lit)
 
 
 def cabinet(env):
@@ -771,11 +772,7 @@ def prepare(lay, m, env):
     folder = model.extract_dir(lay, m)
     image.guest_initrd(m, folder, standin(lay, m.guest_arch), cabinet(env),
                        {name for name, value in mod_knobs(lay, m, env).items() if value != "0"})
-    emmc = os.path.join(folder, "emmc.img")
-    if not os.path.isfile(emmc):
-        if not m.emmc_size:
-            raise SystemExit("%s sets no MODEL_EMMC_SIZE, the size of the unit's eMMC" % m.id)
-        host.create_sparse(emmc, m.emmc_size)
+    emmc.make(lay, m)
 
 
 def _helpers(lay, env, bridge, app):

@@ -12,12 +12,10 @@ import io
 import os
 import posixpath
 import shutil
-import sys
+
+from midi import cdj_actions
 
 from . import cpio, sites
-
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "midi"))
-import cdj_actions  # noqa: E402
 
 FAMILIES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "families")
 MODS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mods")

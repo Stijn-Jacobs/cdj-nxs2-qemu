@@ -2,7 +2,7 @@
 !
 ! Centre waveform position during a detail waveform update, for the
 ! CDJ-2000NXS2 display firmware (SH7269, SH-2A, big-endian) with the CDJ-3000X
-! identity. patch_gui.py places this routine in unused on-chip RAM and calls it
+! identity. patch_image.py places this routine in unused on-chip RAM and calls it
 ! from the centre-waveform renderer, right after the renderer has loaded the
 ! position word 0xFFF88070 (1/150 s) into r4.
 !
@@ -275,7 +275,7 @@ store:
         nop
 
         .p2align 2
-! patch_gui.py fills both in from the firmware: the system time call the UI
+! patch_image.py fills both in from the firmware: the system time call the UI
 ! task times its frames with, and the beat ticks' enable word
 system_time:
         .long   0x0E52E9FC

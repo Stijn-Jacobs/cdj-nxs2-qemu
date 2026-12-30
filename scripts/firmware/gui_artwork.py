@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Extract the GUI board's artwork archive (the bitmaps, not the glyphs).
 
@@ -18,14 +17,12 @@ offsets chain by w*h*2 (16bpp), and every record's +0x24 holds 0x00FAF850, the
 decoded size. Record 0 is 688x198 with 0xF81F (magenta) as the chroma key.
 
 usage:
-    gui_artwork.py [out.bin]      write the archive (default extract/artblob.bin)
-    gui_artwork.py --list N       print the first N resource records
+    python3 -m scripts.firmware.gui_artwork [out.bin]      write the archive (default extract/artblob.bin)
+    python3 -m scripts.firmware.gui_artwork --list N       print the first N resource records
 """
-import os
 import struct
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.formats import packed
 
 REGION = 0x150000        # file offset of the artwork archive

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Sweep one running deck's tempo fader and MASTER TEMPO on its virtual clock.
 
@@ -13,7 +12,7 @@ PLAN repeats until --duration has passed; then the fader goes back to centre,
 MASTER TEMPO off, and the driver exits. It also exits when the deck's clock
 stops, i.e. the deck ended first.
 
-usage: warm_jit.py <deck tag> [--start S] [--duration S] [--vclock FILE]
+usage: python3 -m scripts.run.warm_jit <deck tag> [--start S] [--duration S] [--vclock FILE]
                    [--keys NAME] [--stale S] [--boot-timeout S] [--print-plan]
 """
 import argparse
@@ -22,8 +21,7 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cdj_panelsock  # noqa: E402
+from scripts.run import cdj_panelsock
 
 MT_KEY = (0x15, 0x10)
 FADER = "0x04:%d:0:lvl"          # the tempo fader byte; about 127 is centre

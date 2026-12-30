@@ -15,8 +15,7 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-import collection_xml
-import make_test_stick as mts
+from scripts.media import collection_xml, make_test_stick as mts
 
 FFMPEG = shutil.which("ffmpeg")
 

@@ -21,7 +21,7 @@ class DrawnScreen:
     def prepare(self, env):
         """Take the deck's frames, passing them on to the port env gave them to."""
         port = deck.free_udp_block(deck.PANEL_STATE_PORT - random.randrange(1000, 2000, 8))
-        argv = host.python_argv() + [os.path.join(self.lay.emu, "app", "panel_screen.py"), "--model", self.m.app_face,
+        argv = host.python_argv() + host.module("app.panel_screen") + ["--model", self.m.app_face,
                                      "--state-port", str(port), "--log", os.path.join(self.rundir, "panel.log")]
         if env.get("CDJ_PANEL_STATESOCK"):
             argv += ["--forward", env["CDJ_PANEL_STATESOCK"]]

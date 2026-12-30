@@ -23,7 +23,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw
 
-import painter as ART
+from app import painter as ART
 
 _NUM = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
 IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)

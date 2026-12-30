@@ -10,12 +10,13 @@ MODEL_LISTED=hidden.
 """
 import os
 import sys
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from launcher import model, units
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-from launcher import model, units  # noqa: E402
-
 PAGE = os.path.join(EMU, "docs", "models.md")
 START, END = "<!-- profiles:start -->", "<!-- profiles:end -->"
 

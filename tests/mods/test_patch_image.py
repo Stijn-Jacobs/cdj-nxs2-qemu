@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""patch_main.py and the sigpatch.py additions it needed: executed-in-place
+"""patch_image.py on MAIN and the sigpatch.py additions it needed: executed-in-place
 placement (no scatter-load table), a byteorder-aware engine (MAIN is a
 little-endian SH-4, the GUI's SH7269 is big-endian), the literal-pool safety
 check, and the MAIN section codec (firmware/formats/sections.py).
 
 Most mods here are test-only and built by the test itself, the same way this
-file always has; patch_main.MODS's own real entry (wave3data) is exercised
+file always has; MAIN's own real entry (wave3data) is exercised
 through its --list output below rather than through sigpatch.patch()
-directly, matching how patch_gui.py's real mods are covered."""
+directly, matching how the display's real mods are covered."""
 import contextlib
 import io
 import os
@@ -16,8 +16,9 @@ import sys
 
 import pytest
 
-import make_flash
-import patch_main
+from scripts.firmware import make_flash
+import patch_image
+import routines
 import patch_update
 import sigfind
 import sigpatch
@@ -26,7 +27,10 @@ from firmware.formats.crc import crc16_xmodem
 from firmware.formats.sections import MAIN_IMG_OFF, decode_main, encode_main, srecords
 from players.cdj2000nxs2 import firmware as nxs2
 from sigpatch import Mod
-from helpers import path, run_script
+from helpers import path, run_module, run_script
+
+MAIN = patch_image.IMAGES['main']
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 
 # -- sigpatch.py: executed-in-place placement (loadtab_n == 0) -------------------
@@ -151,20 +155,33 @@ def test_a_mov_l_inside_its_own_replaced_span_is_not_a_conflict_with_itself(tmp_
     assert out != bytes(d)
 
 
-# -- patch_main.py: CLI shape matches patch_gui.py -------------------------------
+# -- patch_image.py's command line ------------------------------------------------
 
-def test_patch_main_list_shows_the_real_mod():
-    r = run_script('modtools/patch_main.py', '--list')
+def test_patch_image_list_shows_the_real_mod():
+    r = run_script('modtools/patch_image.py', '--list')
     assert r.returncode == 0, r.stderr
     assert 'wave3data' in r.stdout
 
 
-def test_patch_main_unknown_mod_prints_usage(tmp_path):
+def test_patch_image_unknown_mod_prints_usage(tmp_path):
     src = tmp_path / 'in.bin'
     src.write_bytes(b'\x00' * 16)
-    r = run_script('modtools/patch_main.py', src, tmp_path / 'out.bin', 'not_a_mod')
+    r = run_script('modtools/patch_image.py', src, tmp_path / 'out.bin', 'not_a_mod')
     assert r.returncode != 0
     assert 'usage' in r.stdout + r.stderr
+
+
+@pytest.mark.parametrize('args', [('osc', 'wave3'), ('--flash', 'wave3')], ids=['two images', 'the display in a flash image'])
+def test_mods_that_do_not_fit_the_image_print_usage(tmp_path, args):
+    src = tmp_path / 'in.bin'
+    src.write_bytes(b'\x00' * 16)
+    r = run_script('modtools/patch_image.py', src, tmp_path / 'out.bin', *args)
+    assert r.returncode != 0 and 'usage' in r.stderr
+    assert not (tmp_path / 'out.bin').exists()
+
+
+def test_a_patch_name_says_which_image_it_is_for():
+    assert not MAIN.names() & patch_image.IMAGES['gui'].names()
 
 
 # -- firmware/formats/sections.py: the S-record codec, on a made-up section ---
@@ -230,15 +247,26 @@ def test_encode_main_recomputes_a_self_consistent_checksum():
 def test_registry_includes_main_once_it_has_mods(monkeypatch):
     dummy = Mod(what='registry test', target='main', fw_versions=('1.87',),
                sig=[0x1234], start=0, end=1, args=[], literal=False)
-    monkeypatch.setitem(patch_main.MODS, 'regtest', dummy)
+    monkeypatch.setitem(MAIN_MODS, 'regtest', dummy)
     reg = patch_update.registry('cdj2000nxs2')
-    assert reg['regtest'] == ('main', patch_main)
+    assert reg['regtest'] == ('main', MAIN)
+
+
+def test_patch_main_and_patch_gui_are_the_same_command_for_one_image(tmp_path):
+    every = [line for line in run_script('modtools/patch_image.py', '--list').stdout.splitlines()]
+    for image in ('main', 'gui'):
+        mark = '[%s] ' % image
+        own = run_script('modtools/patch_%s.py' % image, '--list').stdout.splitlines()
+        assert own and own == [line.replace(mark, '', 1) for line in every if mark in line]
+    (tmp_path / 'in.bin').write_bytes(b'')
+    assert run_script('modtools/patch_gui.py', tmp_path / 'in.bin', tmp_path / 'out.bin', 'osc').returncode == 1
+    assert not (tmp_path / 'out.bin').exists()
 
 
 def test_list_cli_would_show_a_main_mod(monkeypatch):
     dummy = Mod(what='a MAIN test mod', target='main', fw_versions=('1.87',),
                sig=[0x1234], start=0, end=1, args=[], literal=False)
-    monkeypatch.setitem(patch_main.MODS, 'regtest', dummy)
+    monkeypatch.setitem(MAIN_MODS, 'regtest', dummy)
     monkeypatch.setattr(sys, 'argv', ['patch_update.py', '--list'])
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -280,7 +308,7 @@ def test_real_main_dummy_mod_lands_in_the_confirmed_code_cave(tmp_path, monkeypa
     # No real MAIN mod exists yet; this proves the mechanism -- profile, cave,
     # call-site splicing, the S-record round trip and the flash checksum --
     # against the real firmware, with a signature this test picks itself and
-    # a mod that is never added to patch_main.MODS.
+    # a mod that is never added to MAIN_MODS.
     image = open(REAL_MAIN, 'rb').read()
     off = 0x300000
     sig = list(struct.unpack_from('<8H', image, off))
@@ -306,7 +334,7 @@ def test_real_main_dummy_mod_lands_in_the_confirmed_code_cave(tmp_path, monkeypa
     sec_path = tmp_path / 'sec3.bin'
     sec_path.write_bytes(new_section)
     flash_path = tmp_path / 'flash.bin'
-    r = run_script('scripts/firmware/make_flash.py', flash_path, settings, sec_path)
+    r = run_module('scripts.firmware.make_flash', flash_path, settings, sec_path)
     assert r.returncode == 0, r.stderr
     flat = flash_path.read_bytes()
     length = struct.unpack_from('<I', flat, MAIN_IMG_OFF)[0]
@@ -323,7 +351,7 @@ def test_patch_flash_erases_its_window_and_leaves_everything_else_alone(tmp_path
     sec_path = tmp_path / 'sec3.bin'
     sec_path.write_bytes(section)
     flash_path = tmp_path / 'flash.bin'
-    r = run_script('scripts/firmware/make_flash.py', flash_path, settings, sec_path)
+    r = run_module('scripts.firmware.make_flash', flash_path, settings, sec_path)
     assert r.returncode == 0, r.stderr
     orig_flat = flash_path.read_bytes()
 
@@ -332,15 +360,15 @@ def test_patch_flash_erases_its_window_and_leaves_everything_else_alone(tmp_path
     sig = list(struct.unpack_from('<8H', image, off))
     dummy = Mod(what='test-only dummy', target='main', fw_versions=('1.87',),
                sig=sig, start=0, end=len(sig), args=[], literal=False)
-    # patch_flash() goes through patch_main.patch(), which looks every routine
-    # up with patch_main.blob_path(), so point the dummy's at tmp_path.
+    # every routine is looked up with routines.blob(), so point the dummy's
+    # at tmp_path.
     blob = tmp_path / 'dummy.bin'
     blob.write_bytes(b'\x00\x09' * 2)
-    real_blob_path = patch_main.blob_path
-    monkeypatch.setattr(patch_main, 'blob_path',
-                        lambda name, model: str(blob) if name == 'dummy' else real_blob_path(name, model))
-    monkeypatch.setitem(patch_main.MODS, 'dummy', dummy)
-    new_flat = patch_main.patch_flash(orig_flat, ['dummy'])
+    real_blob = routines.blob
+    monkeypatch.setattr(routines, 'blob',
+                        lambda target, name, model: str(blob) if name == 'dummy' else real_blob(target, name, model))
+    monkeypatch.setitem(MAIN_MODS, 'dummy', dummy)
+    new_flat = patch_image.patch_flash(orig_flat, ['dummy'])
 
     assert len(new_flat) == len(orig_flat)
     assert new_flat[:MAIN_IMG_OFF] == orig_flat[:MAIN_IMG_OFF]

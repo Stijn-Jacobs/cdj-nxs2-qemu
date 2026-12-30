@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Load a track on a one-board deck (launcher/deck.py), let it play, and quit.
 
-    usage: play_deck.py <monitor> <play seconds> <screen file>
+    usage: python3 -m scripts.run.play_deck <monitor> <play seconds> <screen file>
 
 Waits for MAIN's monitor, waits for the deck to settle (MODEL_IDLE_S at least,
 then a screen that stops changing), runs MODEL_LOAD_STEPS (the steps
@@ -16,8 +15,8 @@ import os
 import sys
 import time
 
-import cdj_monsock
-from snapshot_deck import SETTLE_TIMEOUT_S, run_steps, screendump, wait_settled
+from scripts.run import cdj_monsock
+from scripts.run.snapshot_deck import SETTLE_TIMEOUT_S, run_steps, screendump, wait_settled
 
 
 def main(argv):

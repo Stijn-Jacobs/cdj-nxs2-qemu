@@ -33,6 +33,10 @@ unit's own mixer_panel.json, which says:
                                     low two bits, <shift> places up, of the
                                     10-bit reading an 8-bit level stands for:
                                     255 is the end of the travel, 1023),
+                                    packed12 (<count> 10-bit words of the
+                                    controls, each spread over <low> to
+                                    <high>, as 12-bit readings behind each
+                                    other, lowest bits first),
                                     levels10 (<count> 8-bit levels widened
                                     to 10-bit words, as a clocked serial link
                                     carries its knobs: the level << 2 at the
@@ -74,7 +78,7 @@ unit's own mixer_panel.json, which says:
   fields      optional: the names of the controls, for people and tools: where
               each is in the controls frame and what its values mean
 
-  usage: mixer_panel.py <player> <controls port> <endpoint>=<port> ...
+  usage: python -m launcher.mixer_panel <player> <controls port> <endpoint>=<port> ...
   With controls port 0 nobody sends controls: they stay as `initial` sets them.
 """
 import json
@@ -85,10 +89,7 @@ import struct
 import sys
 import time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if ROOT not in sys.path:
-    sys.path.append(ROOT)
-from launcher import units  # noqa: E402
+from launcher import units
 
 
 def layout_path(player):
@@ -190,6 +191,13 @@ def build(frame, controls, before=None):
             for n in range(op["count"]):
                 word = controls[op["from"] + n] << 2
                 f[at + 2 * n:at + 2 * n + 2] = word.to_bytes(2, op.get("order", "big"))
+        elif kind == "packed12":
+            bits, span = 0, op["high"] - op["low"]
+            for n in range(op["count"]):
+                level = int.from_bytes(controls[op["from"] + 2 * n:op["from"] + 2 * n + 2], "little") & 0x3FF
+                bits |= op["low"] + (level * span + 511) // 1023 << 12 * n
+            size = (12 * op["count"] + 7) // 8
+            f[at:at + size] = bits.to_bytes(size, "little")
         elif kind == "low10":
             f[at] |= controls[op["from"]] // 85 << op["shift"]
         elif kind == "delta":
@@ -286,8 +294,9 @@ def main():
     lamps = lay.get("lamps")
     if lamps:
         heard.setdefault(lamps["endpoint"], {})["lamps"] = lamps
-    for name, parts in heard.items():
-        sel.register(links[name], selectors.EVENT_READ, ("mcu", parts))
+    # What nobody asks for is read all the same: the MCU would wait for it.
+    for name, link in links.items():
+        sel.register(link, selectors.EVENT_READ, ("mcu", heard.get(name, {})))
     timers = [[time.monotonic(), f["send"]["every"], f] for f in lay["frames"] if f["send"] != "clocked"]
     request = lay.get("request")
     if request:

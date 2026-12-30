@@ -2,19 +2,12 @@
 """The all-in-one players' drawn controls that no click drives, and why: a
 control without an action is left out of the ones the app plays, without a
 word, so each one has to be listed here."""
-import os
-import sys
 
 import pytest
 
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
-
-import cdj_actions as ca  # noqa: E402
-import controls as C  # noqa: E402
-import face as F  # noqa: E402
-from linux import image  # noqa: E402
+from midi import cdj_actions as ca
+from app import controls as C, face as F
+from linux import image
 
 MIC = "sets the microphone in the analogue circuit: no knob of the panel's frame, or of the volume test page, is it"
 FEEL = "sets how heavy the platter turns: nothing the player reads from its panel or jog changes with it"

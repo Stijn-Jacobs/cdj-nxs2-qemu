@@ -10,13 +10,14 @@ the HID IN endpoint 7.
   usage: python3 scripts/dev/debug/usbip_fakehost.py [--server 127.0.0.1:3240] [--type 0x21]
 """
 import argparse
-import os
 import socket
 import struct
 import sys
+from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'net'))
-import usbip_server as us  # noqa: E402
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[3])]
+from scripts.net import usbip_server as us
 
 HID_OUT_EP = 6
 HID_IN_EP = 7

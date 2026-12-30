@@ -12,7 +12,7 @@ runs:
           sudo timeout -k 10 120 apt-get update &&
             sudo timeout -k 10 300 apt-get install -y --no-install-recommends ffmpeg && break
         done
-        "$PY" scripts/media/make_test_stick.py --out "$RUNNER_TEMP/export"
+        "$PY" -m scripts.media.make_test_stick --out "$RUNNER_TEMP/export"
     - uses: actions/upload-artifact@v4.6.2
       with:
         name: test-stick

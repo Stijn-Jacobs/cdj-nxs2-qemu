@@ -13,12 +13,8 @@ import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from firmware import recipes  # noqa: E402
-from launcher import firmware, model  # noqa: E402
+from firmware import recipes
+from launcher import firmware, model
 
 GOLDEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "firmware_plan")
 

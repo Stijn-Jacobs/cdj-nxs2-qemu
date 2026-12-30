@@ -67,6 +67,11 @@ LINKS = {"spi": Link("-spilink", "-spiready", ("-spifree",), ""),
 # so a longer wait costs nothing and the silence would be heard as a gap. A
 # stream that ends is waited for once, not on every frame.
 PCM_WAIT_MS = 60
+# With a host port the runner answers the mixer's CPU while it waits, so it can
+# wait out a longer hiccup of the player: on a busy PC its sound came more than
+# 60 ms late, and the silence put in then was a hole of 10 ms in the master. All
+# decks come in one stream, which goes on while one of them is paused.
+HPI_PCM_WAIT_MS = 200
 
 # How long the DSP that mixes waits for the booth's hub before it runs on with
 # silence. Longer than any hiccup of a player, whose sound stays whole; not for
@@ -273,6 +278,13 @@ def board_env(lay, m, name, env):
     return dict(env, C66X_JIT=host.native(path))
 
 
+def panel_fed(m):
+    """True for a unit whose own board takes its controls from programs of
+    board_dsps: one with DSPs of its own, or with its DSP inside its main chip
+    and a mixer_panel.json. A Linux player's panel is mcu_args' business."""
+    return bool(m.dsps) or not m.is_linux and os.path.isfile(layout_path(m.id))
+
+
 def board_dsps(m, folder, logs, env):
     """For a player whose own board boots its DSPs (MODEL_DSPS): the board's
     QEMU options, a socket on each DSP's boot wire and host port, and
@@ -290,7 +302,7 @@ def board_dsps(m, folder, logs, env):
     does not notice a player that comes or goes, whose channel the hub fills with silence.
     CDJ_BOOTH_SPEAKERS=<port> is where the board then takes the master from the hub, to play it, and
     CDJ_BOOTH_PHONES=<port> the headphones, whose lanes then follow the master's."""
-    if not m.dsps:
+    if not panel_fed(m):
         return [], []
     args, runners = [], []
     port = host.port_base(env) + host.CHAIN_OFFSET
@@ -308,7 +320,7 @@ def board_dsps(m, folder, logs, env):
             args += ["-chardev", "socket,id=%s,host=127.0.0.1,port=%s,server=on,wait=off,nodelay=on" % (name, env[key])]
     runner = runner_path(env)
     mixing = None       # the DSP with the sound link: its row and its runner's argv
-    if runner:
+    if runner or not m.dsps:
         for row in m.dsps:
             link = LINKS["ais"]
             argv = [runner, "-c", "1000000000000000", "-pollskip"]
@@ -338,14 +350,13 @@ def board_dsps(m, folder, logs, env):
         lay = layout(m.id)
         pins = lay.get("pins", {})
         ports = ["%s=%s" % (name, wire(pins.get(name, name), "server=on,wait=off")) for name in sorted(endpoints(lay)) + inputs(lay)]
-        program = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mixer_panel.py")
         controls = env.get("CDJ_MIXER_CONTROLS", "0")
         if env.get("CDJ_MIXER_APP"):
             controls = str(pick_tcp_port(port))
             port = int(controls) + 1
-            relay = os.path.join(os.path.dirname(program), "mixer_relay.py")
-            runners.append(("controls", [sys.executable, relay, m.id, *env["CDJ_MIXER_APP"].split(":"), controls]))
-        runners.append(("panel", [sys.executable, program, m.id, controls] + ports))
+            runners.append(("controls", [sys.executable, *host.module("launcher.mixer_relay"), m.id,
+                                         *env["CDJ_MIXER_APP"].split(":"), controls]))
+        runners.append(("panel", [sys.executable, *host.module("launcher.mixer_panel"), m.id, controls] + ports))
     if mixing:
         row, argv = mixing
         if converted(row):
@@ -425,8 +436,8 @@ def chain(row, image_path, env, player, horizon="", poll_sigs=()):
     for number in range(1, max(serials, default=0) + 1):
         mcu_args += ["-serial", "tcp:127.0.0.1:%d,server=on,wait=off,nodelay=on" % serials[number]
                      if number in serials else "null"]
-    panel_source = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "mixer_panel.py"),
-                    player, str(ports["controls"])] + ["%s=%d" % (n, ports[n]) for n in ENDPOINTS if n in pins]
+    panel_source = [sys.executable, *host.module("launcher.mixer_panel"), player, str(ports["controls"])]
+    panel_source += ["%s=%d" % (n, ports[n]) for n in ENDPOINTS if n in pins]
     panel_source += ["%s=%d" % (pin, ports[pin]) for pin in own_inputs]
     if not runner:
         return vm_args, mcu_args, [("mixer-panel", panel_source)]
@@ -443,7 +454,8 @@ def chain(row, image_path, env, player, horizon="", poll_sigs=()):
             dsp += [link.ready, str(ports["ready"])]
         if link.image:
             dsp += [link.image, image]
-    dsp += ["-pcmlink", str(ports["pcm"]), "-pcmwait", str(PCM_WAIT_MS)]
+    dsp += ["-pcmlink", str(ports["pcm"]), "-pcmwait",
+            str(HPI_PCM_WAIT_MS if any(kind == "hpi" for kind, _pin in links) else PCM_WAIT_MS)]
     lanes = mark(row, "pcmout") and ",".join(mark(row, key) for key in ["pcmout"] + outputs(row, env))
     for option, value in (("-pcmin", mark(row, "pcmin")), ("-pcmout", lanes), ("-gpiohigh", mark(row, "dsphigh"))):
         if value:

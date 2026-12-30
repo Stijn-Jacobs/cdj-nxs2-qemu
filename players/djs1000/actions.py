@@ -38,8 +38,8 @@ step keys' colours, three bytes each; 0x61-0x6b two bits a lamp; the CRC is at
 0x7c.
 """
 
-from cdj_actions import (CONFIRMED, DECODED, FrameEncoder, FrameKey, FramePad, FrameSlider,  # noqa: F401
-                         FrameStrip, frame_bits, pad_rgb, resolver)
+from midi.cdj_actions import (CONFIRMED, DECODED, FrameEncoder, FrameKey, FramePad, FrameSlider,  # noqa: F401
+                              FrameStrip, frame_bits, pad_rgb, resolver)
 
 # The keyboard's rows (cdj_actions.KEYS's form) for the keys bound here.
 KEYS = [

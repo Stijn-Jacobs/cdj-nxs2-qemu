@@ -18,9 +18,8 @@ from dataclasses import replace
 
 from PIL import Image
 
-import jog_fl
-import keys as K
-from painter import POINTER_RED, PRINT, PRINT_DIM, Painter, _dim, _mix, selector
+from app import jog_fl, keys as K
+from app.painter import POINTER_RED, PRINT, PRINT_DIM, Painter, _dim, _mix, selector
 
 
 CLEAR = (150, 152, 156)                  # a clear key's light while its lamp is off

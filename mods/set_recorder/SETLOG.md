@@ -48,7 +48,7 @@ settings.
 |---|---|
 | `mixer` | how to rebuild this mixer in a DAW, below, on deck 0 before the first value |
 | `trim`, `fader`, `xfader_gain`, and `master` on deck 0 | linear gain, 1 leaves the sound as it is |
-| `eq_low`, `eq_mid`, `eq_high` | dB; none while `eq_mode` is `ISOLATOR` |
+| `eq_low`, `eq_mid`, `eq_high` | dB, of the EQ or the ISOLATOR as `eq_mode` says; -96 is a band that the ISOLATOR has shut |
 | `eq_mode` | `EQ` or `ISOLATOR`, the setting that says what the EQ knobs do; left out where that is not known, as in older logs |
 | `xfader` | the crossfader, -1 to 1, on deck 0 |
 | `color` | the SOUND COLOR FX knob, -1 to 1 |
@@ -66,11 +66,13 @@ recorded master; `before_master` is true when that one has not been through MAST
 The `mixer` line makes a set complete: a project can be written from it anywhere,
 without the player's files.
 
-    {"eq": {"knob_db": [half down, full down],
+    {"top": {"trim": gain, "fader": gain, "xfader_gain": gain, "master": gain},
+     "eq": {"knob_db": [half down, full down], "top_db": full up,
             "<daw>": {"bands": [low, mid, high], "set_db": [[at half, at full], ...]}},
      "effects": {"color_fx": {name: kind}, "beat_fx": {name: kind}}}
 
-`knob_db` is what `eq_low` and the others say with a knob at half and at full down.
+`top` is the most that each of these can give on this mixer.
+`knob_db` is what `eq_low` and the others say with a knob at half and at full down, and `top_db` at full up.
 `bands` is what one DAW (`daw/<daw>.json`) stores for the band or bands that stand for a
 knob, and `set_db` what they are set to at those two points. A project for a DAW that is not in it leaves the EQ out and says so. An effect's kind is `filter`, `moving filter`, `delay`, `reverb`,
 `flanger`, `phaser`, `gate`, `repeat`, `speed` or `other`.

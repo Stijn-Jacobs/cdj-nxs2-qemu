@@ -3,7 +3,7 @@
 write (Plan), and writing and removing it over the player's debug shell
 (Player). install_mod.py is the command.
 
-The patches are the ones patch_main.py makes. MAIN runs from its copy in RAM,
+The patches are the ones patch_image.py makes. MAIN runs from its copy in RAM,
 at the addresses the image is patched for, so a mod's routines go into the
 same erased room and its sites get the same words, in the player's RAM. The
 order:
@@ -31,7 +31,7 @@ import time
 
 import deckshell
 import modelfw
-import patch_main
+import patch_image
 import sigfind
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -73,12 +73,13 @@ class Plan:
         if self.live is None:
             raise LiveError('no mod can go into the memory of the %s' % modelfw.cdj_model.load(model).title)
         self.model, self.version, self.names = model, version, names
+        main = patch_image.IMAGES['main']
         for name in names:
-            wanted = patch_main.mods_for(model)[name].fw_versions
+            wanted = main.mods_for(model)[name].fw_versions
             if version not in wanted:
                 raise LiveError('%s is made for MAIN %s, not %s' % (name, '/'.join(wanted), version))
         report, spans = {}, {}
-        patched = patch_main.patch(image, names, model, report, spans)
+        patched = main.patch(image, names, model, report, spans)
         left_out = ['%s: %s' % (n, report.get(n, ('', 'not applied'))[1] or 'already in this firmware')
                     for n in names if report.get(n, ('',))[0] != 'applied']
         if left_out:
@@ -88,7 +89,7 @@ class Plan:
         run = sigfind.largest_erased_run(img)
         base = modelfw.main_base(model)
         self.helper = base + run.end() - HELPER_FROM_END & ~31
-        tables = patch_main.PATCH_SETS[model].tables
+        tables = main.sets[model].tables
         self.routines, self.sites, self.spans = {}, {}, []
         for name in names:
             for off, size, kind in spans[name]:

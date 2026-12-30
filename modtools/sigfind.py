@@ -269,6 +269,32 @@ def referenced(img, lo, hi):
     return hits + [lit for _, lit, _ in reads if lo <= lit < hi]
 
 
+def words_of(img):
+    """The image as aligned 32-bit words."""
+    return struct.unpack_from(img.p.byteorder + '%dI' % (len(img.d) // 4), img.d, 0)
+
+
+def named_addresses(img, lo, hi):
+    """The addresses in [lo, hi), in any cache alias, that the segments the
+    load table copies name: a literal their code loads, or a word of a table of
+    three or more addresses of that RAM in a row. As in referenced(), a word on
+    its own may be two instructions or data that look like an address."""
+    words, base, end = words_of(img), img.p.ram_base & 0x1FFFFFFF, img.p.ram_end & 0x1FFFFFFF
+    points = lambda k: words[k] >> 29 in (0, 1, 4, 5) and base <= words[k] & 0x1FFFFFFF < end
+    found = {lit // 4 for _, lit, width in literal_pool_reads(img) if width == 4 and lit % 4 == 0}
+    for _, _, src, size in img.copies():
+        run = []
+        for k in range((src + 3) // 4, (src + size) // 4 + 1):
+            if k < (src + size) // 4 and points(k):
+                run.append(k)
+                continue
+            if len(run) >= 3:
+                found.update(run)
+            run = []
+    return [words[k] for k in sorted(found)
+            if words[k] >> 29 in (0, 1, 4, 5) and lo & 0x1FFFFFFF <= words[k] & 0x1FFFFFFF < hi & 0x1FFFFFFF]
+
+
 def unproven(img, lo, hi):
     """Why [lo, hi) cannot be taken as free space, or None when it can. A run
     of 0xFF proves nothing (bitmap art holds such runs): nothing may point

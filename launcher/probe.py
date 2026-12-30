@@ -53,6 +53,9 @@ import sys
 import threading
 import time
 
+from midi import cdj_actions
+from scripts.run import cdj_monsock, cdj_panelsock, snapshot_deck
+
 from . import chain, drawn_screen, host, ppm, screen, snapshot, units, vm_snapshot, wavcheck, wire
 from .qmp import Qmp
 from . import model as cdj_model
@@ -114,9 +117,8 @@ def stick_image(stick, out, rows=1):
     values = conf.load(lay.conf, warn=chain.err) if os.path.isfile(lay.conf) else {}
     py = pythons.Pythons(lay.emu, "", values.get("CDJ_TOOLS_PYTHON", "")).first_with("pyfatfs")
     chain.err("building a FAT16 image of %s" % stick)
-    tool = os.path.join(lay.scripts, "media", "make_usb_image.py")
-    r = subprocess.run((pythons.argv_of(py) if py else host.python_argv()) +
-                       [tool, source, img, str(setup.stick_size_mb(source)[1])])
+    r = subprocess.run((pythons.argv_of(py) if py else host.python_argv()) + host.module("scripts.media.make_usb_image") +
+                       [source, img, str(setup.stick_size_mb(source)[1])])
     if partial:
         shutil.rmtree(source, ignore_errors=True)
         with open(img + PARTIAL, "w") as f:
@@ -146,15 +148,15 @@ def score(lay, model_id, frames, crops):
     """score_playhead.py's rows and verdict, and read_fields.py's fields.
     `frames` is one folder of f0000.ppm, f0001.ppm, ... in film order: the
     scorer reads each argument as a run of its own."""
-    scorer = os.path.join(lay.run, "score_playhead.py")
-    r = subprocess.run(host.python_argv() + ["-W", "ignore", scorer, "--model", model_id, frames],
+    r = subprocess.run(host.python_argv() + ["-W", "ignore"] + host.module("scripts.run.score_playhead") +
+                       ["--model", model_id, frames],
                        capture_output=True, text=True)
     rows = [(ROW.match(l) or ROW_MARKER.match(l)).groups() for l in r.stdout.splitlines()
             if ROW.match(l) or ROW_MARKER.match(l)]
     m = VERDICT.search(r.stdout)
     verdict = m.group(1) if m else "NONE"
-    reader = os.path.join(lay.run, "read_fields.py")
-    f = subprocess.run(host.python_argv() + ["-W", "ignore", reader, "--model", model_id, "--crops", crops] +
+    f = subprocess.run(host.python_argv() + ["-W", "ignore"] + host.module("scripts.run.read_fields") +
+                       ["--model", model_id, "--crops", crops] +
                        sorted(glob.glob(os.path.join(frames, "f*.ppm"))),
                        capture_output=True, text=True)
     try:
@@ -580,15 +582,6 @@ def run_functions(steps, look, act, knobs, now=time.time, nap=time.sleep, heard=
     return out
 
 
-def _actions():
-    """midi/cdj_actions.py, the one table of panel report bits."""
-    midi = os.path.join(Layout().emu, "midi")
-    if midi not in sys.path:
-        sys.path.insert(0, midi)
-    import cdj_actions
-    return cdj_actions
-
-
 KEY_BIT = re.compile(r"^0x([0-9a-fA-F]{1,2}):0x([0-9a-fA-F]{1,2})$")
 
 
@@ -672,7 +665,6 @@ def actor(m, send, fn, touch=None, live=None, stick=None):
     A Linux player's sender takes the step's "deck" (1 without it) after the
     datagram, its slider is its own "tempo" action, and `touch`(x, y, seconds)
     taps its screen."""
-    A = _actions()
     platter, turning = [None], []
 
     def stop_turn():
@@ -691,17 +683,17 @@ def actor(m, send, fn, touch=None, live=None, stick=None):
             for n, press in enumerate([presses] if isinstance(presses, str) else presses):
                 if n:
                     time.sleep(KEY_GAP_S)
-                keys = [A.resolve(press_name(x, fn.get("key_bits", {})), model=m.id) for x in press.split("+")]
+                keys = [cdj_actions.resolve(press_name(x, fn.get("key_bits", {})), model=m.id) for x in press.split("+")]
                 for a in keys:
                     out(a.hold_datagram())
                     time.sleep(hold)
                 for a in reversed(keys):
                     out(a.release_datagram())
         elif "hold" in step or "release" in step:
-            key = A.resolve(press_name(step.get("hold") or step["release"], fn.get("key_bits", {})), model=m.id)
+            key = cdj_actions.resolve(press_name(step.get("hold") or step["release"], fn.get("key_bits", {})), model=m.id)
             out(key.hold_datagram() if "hold" in step else key.release_datagram())
-        elif "slide" in step and A.player_actions(m.id):
-            out(A.resolve("tempo", model=m.id).at(step["slide"]))
+        elif "slide" in step and cdj_actions.player_actions(m.id):
+            out(cdj_actions.resolve("tempo", model=m.id).at(step["slide"]))
         elif "slide" in step:
             off, word = fn["slider"], round(step["slide"] * 0xFFFF)
             for at, v in ((off + 2, 0x8000), (off, word)):
@@ -730,7 +722,7 @@ def actor(m, send, fn, touch=None, live=None, stick=None):
             seconds = step.get("jog_s", fn.get("jog_s", STEP_DEFAULTS["jog_s"]))
             if platter[0] is None:
                 # one platter for the deck: its position counter goes on from where the last turn left it
-                platter[0] = deck_platter(m, A)
+                platter[0] = deck_platter(m)
             stop = threading.Event()
             thread = threading.Thread(target=turn_jog, daemon=True,
                                       args=(platter[0], send, step["jog"], seconds, stop, step.get("touch", False)))
@@ -759,13 +751,13 @@ def needle_end(m):
     return face_facts(m).get("needle_report", {}).get("max", NEEDLE_MAX)
 
 
-def deck_platter(m, A):
+def deck_platter(m):
     """The platter a player's jog turns: its face's own counter where that says
     which report bytes it uses (face.json "jog"), else the model's action."""
     counter = face_facts(m).get("jog", {}).get("counter") or {}
     if "pos_off" in counter:
-        return A.Platter(**counter)
-    return A.resolve("jog", model=m.id).platter()
+        return cdj_actions.Platter(**counter)
+    return cdj_actions.resolve("jog", model=m.id).platter()
 
 
 def turn_jog(platter, send, speed, seconds, stop=None, touch=False, now=time.monotonic, nap=time.sleep):
@@ -813,18 +805,7 @@ def function_view(m, fn, wav=None):
 
 def panel_sender(name):
     """send(datagram) to a deck's panel key socket (a port or a name)."""
-    sock = _scripts_panelsock()
-    return lambda datagram: sock.send(name, datagram)
-
-
-def _scripts_panelsock():
-    lay = Layout()
-    sys.path.insert(0, lay.run)
-    try:
-        import cdj_panelsock
-    finally:
-        sys.path.remove(lay.run)
-    return cdj_panelsock
+    return lambda datagram: cdj_panelsock.send(name, datagram)
 
 
 # The NXS2's browse starts on the stick's root menu with [ARTIST] under the
@@ -994,17 +975,6 @@ def rig_app(m, deck, p, film, nframes, app, functions, facts, t0, deadline, wav)
     return out
 
 
-def _scripts(lay):
-    """scripts/run's monitor socket and key-step helpers (standard library)."""
-    sys.path.insert(0, lay.run)
-    try:
-        import cdj_monsock
-        import snapshot_deck
-    finally:
-        sys.path.remove(lay.run)
-    return cdj_monsock, snapshot_deck
-
-
 # Seconds a deck may take from its load keys to the player view.
 LOAD_WAIT_S = 90
 
@@ -1114,7 +1084,6 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
     then film nframes one a second. Its audio always goes to
     <rundir>/audio.wav. Returns (frames, run facts, error lines, cleanup)."""
     from . import deck as cdj_deck, vm
-    monsock, steps = _scripts(lay)
     wav = os.path.join(rundir, "audio.wav")
     env = dict(os.environ, CDJ_MODEL=m.id, GUI_DISPLAY="none", CDJ_REPORT="1",
                MEDIA_IMG_SRC=host.native(img), AUDIODEV="driver=wav,path=%s" % host.native(wav))
@@ -1144,7 +1113,7 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
     if m.has_dsp_module and not env.get("C66X_JIT"):
         chain.err("[%s] no DSP module for the %s: it will run far below real time" % (deck, m.title))
     mon = os.path.join(lay.tmp, "cdj-probe-%s-mon.sock" % deck)
-    argv += ["-monitor", monsock.spec(mon), "-msg", "timestamp=on"]
+    argv += ["-monitor", cdj_monsock.spec(mon), "-msg", "timestamp=on"]
     keysock = int(env["CDJ_PANEL_KEYSOCK"])
     shots = os.path.join(rundir, "shots")
     os.makedirs(shots, exist_ok=True)
@@ -1169,7 +1138,7 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
                 if drawn:
                     drawn.dump(host.native(path))
                 else:
-                    monsock.command(mon, "screendump " + host.native(path))
+                    cdj_monsock.command(mon, "screendump " + host.native(path))
             except OSError:
                 time.sleep(1)
                 continue
@@ -1186,7 +1155,7 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
         return None
 
     try:
-        if not monsock.wait_up(mon):
+        if not cdj_monsock.wait_up(mon):
             facts["note"] = "the deck's monitor never came up"
             facts["no_screen"] = qemu_fate(q, os.path.join(rundir, "qemu.log"))
             return frames, facts, [], lambda: None
@@ -1221,7 +1190,7 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
         # sits on its empty "Not Loaded." view: press the steps once more.
         loaded = None
         for attempt in range(2):
-            steps.run_steps(mon, deck_steps(track, m.load_steps), keysock)
+            snapshot_deck.run_steps(mon, deck_steps(track, m.load_steps), keysock)
             t_keys = time.time()
             while time.time() < t_keys + LOAD_WAIT_S and not chain.stop_requested():
                 path = shot()
@@ -1250,7 +1219,7 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
             facts["sound_until_s"] = round(t - t0, 1)
             facts["dsp_until_s"] = dsp_window(dsp_wav)
             knobs = dict(functions, slow=SLOW_NO_MODULE) if not facts["dsp_module"] else functions
-            stick = Stick(m, img, lambda c: monsock.command(mon, c), lambda s: steps.run_steps(mon, s, keysock))
+            stick = Stick(m, img, lambda c: cdj_monsock.command(mon, c), lambda s: snapshot_deck.run_steps(mon, s, keysock))
             facts["functions"] = run_functions(functions["steps"], look, actor(
                 m, panel_sender(env["CDJ_PANEL_KEYSOCK"]), functions, stick=stick), knobs)
             facts["functions_s"] = round(time.time() - t, 1)
@@ -1277,7 +1246,7 @@ def deck_capture(lay, m, img, deck, nframes, rundir, track=1, sound=False, funct
         if not facts.get("screen_up"):
             facts["no_screen"] = qemu_fate(q, os.path.join(rundir, "qemu.log"))
         try:
-            monsock.command(mon, "quit")
+            cdj_monsock.command(mon, "quit")
             q.wait(60)
         except Exception:
             pass

@@ -11,9 +11,6 @@ import sys
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-sys.path.insert(0, os.path.join(EMU, "midi"))
 
 from helpers import profile_path  # noqa: E402
 from launcher import host, model, start, units, vm  # noqa: E402
@@ -62,8 +59,7 @@ def test_the_app_has_a_face_for_every_player_that_supports_it(mid):
 
 @pytest.mark.parametrize("mid", MODELS)
 def test_a_controller_has_a_mapping_and_actions_for_every_player_that_supports_it(mid):
-    import cdj_actions
-    import profiles
+    from midi import cdj_actions, profiles
 
     m = model.load(mid)
     if not m.supports("midi"):

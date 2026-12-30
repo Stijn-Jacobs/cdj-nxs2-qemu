@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """players/xdjrx/actions.py: the XDJ-RX's panel frame fields as the keyboard sends them."""
-import cdj_actions as ca
+from midi import cdj_actions as ca
 from players.xdjrx import actions as rx
 
 from launcher import model

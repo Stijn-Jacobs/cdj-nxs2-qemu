@@ -11,11 +11,15 @@ import struct
 
 import pytest
 
-import patch_gui
+import patch_image
+import routines
 import sigfind
 from players.cdj2000nxs2 import firmware as nxs2
 from helpers import path
 from sh2a import Memory, Sh2a
+
+GUI = patch_image.IMAGES['gui']
+GUI_MODS = patch_image.PATCH_SETS['gui']['cdj2000nxs2'].mods
 
 REAL_GUI = path('..', 'extract', 'gui_unpacked.bin')
 needs_real_gui = pytest.mark.skipif(not os.path.exists(REAL_GUI),
@@ -67,7 +71,7 @@ def with_canvas(blob):
 
 
 def blob(name):
-    with open(patch_gui.blob_path(name), 'rb') as f:
+    with open(routines.blob('gui', name), 'rb') as f:
         return f.read()
 
 
@@ -276,7 +280,7 @@ def real_memory(image, front):
 def real_images():
     with open(REAL_GUI, 'rb') as f:
         stock = f.read()
-    return stock, patch_gui.patch(stock, ['phrase', 'wave3', 'wave3ov'])
+    return stock, GUI.patch(stock, ['phrase', 'wave3', 'wave3ov'])
 
 
 @needs_real_gui
@@ -284,8 +288,8 @@ def test_real_image_takes_all_three_display_mods_at_once(real_images):
     stock, patched = real_images
     img = sigfind.Image(nxs2.GUI_PROFILE, stock)
     for name in ('wave3', 'wave3ov', 'phrase'):
-        assert patch_gui.MODS[name].fw_versions == ('1.81',)
-        assert sigfind.find_sig(img, patch_gui.MODS[name]) is not None
+        assert GUI_MODS[name].fw_versions == ('1.81',)
+        assert sigfind.find_sig(img, GUI_MODS[name]) is not None
     assert patched != stock
 
 

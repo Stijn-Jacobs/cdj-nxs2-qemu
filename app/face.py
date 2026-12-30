@@ -456,15 +456,10 @@ import json
 import math
 import os
 import re
-import sys
 from dataclasses import dataclass, field, replace
 
-import controls as C
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-if os.path.dirname(HERE) not in sys.path:
-    sys.path.append(os.path.dirname(HERE))
-from launcher import units  # noqa: E402
+from app import controls as C
+from launcher import units
 
 
 class Shape(enum.Enum):
@@ -1084,7 +1079,7 @@ def _load_console(d, model=""):
         deck_screens=[DeckScreen(_units(s["box"]), tuple(s["size"]), s.get("deck", 1), s.get("turned", False)) for s in d.get("deck_screens", [])],
         name=_units(d["name"][:2]) + (d["name"][2],) if "name" in d else None, font=d.get("font", ""),
         rails=[tuple(_units(pt) for pt in quad) for quad in d.get("rails", [])],
-        ink=tuple(d.get("ink", ())), tint=tuple(d.get("tint", ())), art=d.get("art", ""), light=_units(d.get("light", ())),
+        ink=tuple(d.get("ink", ())), tint=tuple(d.get("tint", ())), art="app." + d["art"] if d.get("art") else "", light=_units(d.get("light", ())),
         deck_label=_units(d["deck_label"][:2]) + (d["deck_label"][2],) if "deck_label" in d else None,
         foot=_units(d.get("foot", ())), fill=d.get("touch", {}).get("fill", False),
         feels=d.get("touch", {}).get("screen", True),
@@ -1137,7 +1132,7 @@ def load(model):
     ring = jog.get("ring")
     ring = ring if isinstance(ring, dict) else {"at": ring}
     return Face(
-        title=d["title"], art="deck_art.DeckArt" if "look" in d else _own(model, d.get("art", "")),
+        title=d["title"], art="app.deck_art.DeckArt" if "look" in d else _own(model, d.get("art", "")),
         look=_load_look(d) if "look" in d else None, size=_units(d["size"]), panel=_units(d["panel"]), screen=_units(d["screen"]),
         needle=_units(d["needle"]) if d.get("needle") else None,
         needle_report=_needle_report(d.get("needle_report")),

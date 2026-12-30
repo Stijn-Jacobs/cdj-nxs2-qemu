@@ -9,14 +9,16 @@ import struct
 
 import pytest
 
-import patch_gui
-import patch_main
+import patch_image
 import routines
 import sigfind
 import sigpatch
 from helpers import mod_row
 from sh2a import Memory, Sh2a
 from test_main_phrase import RET, STACK, Sh4
+
+MAIN = patch_image.IMAGES['main']
+GUI = patch_image.IMAGES['gui']
 
 PATCH = routines.mod_patch('bpm_decimals', 'cdj2000nxs2')
 EXTRACT = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract')
@@ -85,8 +87,8 @@ class Cpu(Sh4):
         return pc + 2
 
 
-def blob(tool, name):
-    with open(tool.blob_path(name), 'rb') as f:
+def blob(image, name):
+    with open(routines.blob(image, name), 'rb') as f:
         return f.read()
 
 
@@ -94,7 +96,7 @@ def light(millionths, word=80, meanwhile=None):
     """The brightness word after a pass of the Player at a BPM x 1000000, from
     `word`; `meanwhile` is what another task sets it to during the pass."""
     cpu = Cpu()
-    cpu.write(CODE, blob(patch_main, 'bpm100'))
+    cpu.write(CODE, blob('main', 'bpm100'))
     cpu.put32(P, millionths)
     cpu.put32(LIGHT, word)
     cpu.meanwhile = meanwhile
@@ -117,8 +119,8 @@ class Display:
 
     def __init__(self, group=WHITE, called=True):
         self.mem = mem = Memory()
-        mem.add(DRAW, blob(patch_gui, 'bpmdraw'))
-        mem.add(TAKE, blob(patch_gui, 'bpmtake'))
+        mem.add(DRAW, blob('gui', 'bpmdraw'))
+        mem.add(TAKE, blob('gui', 'bpmtake'))
         mod = PATCH.MODS['bpmdraw']
         stock = struct.pack('>8H', *mod.sig[mod.start:mod.end])
         mem.add(HEAD, sigpatch.call_site(mod, HEAD, BODY, DRAW) if called else stock)
@@ -345,7 +347,7 @@ def test_the_mod_is_off_until_it_is_switched_on():
     assert sorted(row.env.split('+')) == ['CDJ_GUI_BPMDRAW', 'CDJ_GUI_BPMTAKE', 'CDJ_MAIN_BPM100']
 
 
-REAL = [(patch_main, 'main_unpacked.bin'), (patch_gui, 'gui_unpacked.bin')]
+REAL = [(MAIN, 'main_unpacked.bin'), (GUI, 'gui_unpacked.bin')]
 
 
 @pytest.mark.parametrize('tool, image', REAL)
@@ -355,8 +357,8 @@ def test_the_places_and_imports_are_found_in_the_firmware(tool, image):
         pytest.skip('extract/%s not present' % image)
     with open(path, 'rb') as f:
         stock = f.read()
-    img = sigfind.Image(tool.PATCH_SETS['cdj2000nxs2'].profile, stock)
-    names = [n for n, mod in PATCH.MODS.items() if n in tool.MODS]
+    img = sigfind.Image(tool.sets['cdj2000nxs2'].profile, stock)
+    names = [n for n, mod in PATCH.MODS.items() if n in tool.names()]
     for name in names:
         mod = PATCH.MODS[name]
         assert len(sigfind.sig_hits(img, mod.sig)) == 1

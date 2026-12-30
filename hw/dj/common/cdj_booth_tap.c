@@ -9,6 +9,9 @@
 #define BLOCK_FRAMES 256
 #define BLOCK_HEADER 8
 #define RETRY_FRAMES 44100u
+/* What the host may hold of the sound that waits for the hub, 93 ms; it lets
+ * the buffer grow to megabytes otherwise, seconds of sound that comes late. */
+#define SOCKET_BYTES 16384
 
 struct CdjBoothTap {
     char *label;
@@ -60,11 +63,13 @@ static void booth_connect(CdjBoothTap *t)
     uint8_t hello[8] = { 'C', 'B', 'T', 'H', 1, t->channel,
                          t->rate & 0xff, t->rate >> 8 };
     int fd = inet_connect_saddr(&t->addr, NULL);
+    int bytes = SOCKET_BYTES;
 
     if (fd < 0) {
         return;
     }
     socket_set_nodelay(fd);
+    setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &bytes, sizeof(bytes));
     if (qemu_send_full(fd, hello, sizeof(hello)) != sizeof(hello)) {
         close(fd);
         return;

@@ -9,13 +9,12 @@ import math
 
 from PIL import Image, ImageChops
 
-import jog_fl
-import painter as ART
-from art import Art
-from console_art import RUBBER, SILVER, _round, _turned_disc
-from face_art import FaceArt
-from jog_fl import CUE_SEGMENTS, JOG_FRAMES
-from painter import Painter
+from app import jog_fl, painter as ART
+from app.art import Art
+from app.console_art import RUBBER, SILVER, _round, _turned_disc
+from app.face_art import FaceArt
+from app.jog_fl import CUE_SEGMENTS, JOG_FRAMES
+from app.painter import Painter
 
 
 class CDJ850Art(FaceArt):

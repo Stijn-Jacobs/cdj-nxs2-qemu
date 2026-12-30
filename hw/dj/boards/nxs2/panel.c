@@ -31,14 +31,20 @@
  * A bad frame takes the reject path at 0x0844CBA8, which bumps a counter
  * (saturating at 0x50) and waits for the next one.
  *
- * Keys are active high (0x0844D8D6), so an all-zero payload means nothing
- * pressed. The non-key payload bytes of the idle frame are a guess; a real
- * panel's idle frame is probably not all zeros.
+ * Keys are active high (0x0844D8D6). The DIRECTION lever is not: the decoder
+ * takes 0x11/0x04 as REV and 0x11/0x08 as SLIP REV while they are clear
+ * (0x0844D5C2, 0x0844D5D6), so both are set at FWD. With them clear at rest
+ * MAIN holds the lever at SLIP REV (0x084425A8): the REV lamp blinks from the
+ * load on and a slip reverse never ends. The key socket still names the
+ * position: a press or hold puts the lever there.
+ *
+ * The other non-key payload bytes of the idle frame are a guess.
  */
 #define CDJ_PNL_FRAME       0x28    /* whole frame, both directions          */
 #define CDJ_PNL_PAYLOAD     0x26    /* bytes covered by the checksum         */
 QEMU_BUILD_BUG_ON(CDJ_STATEOUT_PNL_FRAME != CDJ_PNL_FRAME);
 #define CDJ_PNL_SYNC        0x8F
+#define CDJ_PNL_LEVER       0x0C    /* byte 0x11, inverted in build_last     */
 
 /*
  * A PLAY press requested by the decoder model so the transport follows the
@@ -76,6 +82,7 @@ static void cdj_pnl_build_last(CdjPnlLinkState *s, void *extra, uint8_t *rx,
 {
     CdjNxsPanelExtra *e = extra;
 
+    rx[0x11] ^= CDJ_PNL_LEVER;
     cdj_pnl_touch_apply(&e->touch, rx, now);
 }
 

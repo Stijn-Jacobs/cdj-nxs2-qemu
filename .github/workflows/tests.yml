@@ -146,8 +146,8 @@ jobs:
         run: make -C hw/dj/c6x -j4 O="$RUNNER_TEMP/c6x" "$RUNNER_TEMP/c6x/c6747run" "$RUNNER_TEMP/c6x/core_test" "$RUNNER_TEMP/c6x/libc66x.so"
       - name: Their tests that assemble a DSP program
         run: |
-          make -C hw/dj/c6x -k O="$RUNNER_TEMP/c6x" core-test jit-dpread-test c6747-spilink-test c6747-hpilink-test \
-            c6747-replay-test c6747-aisboot-test c6747-pcmlanes-test c6747-pcmquiet-test
+          make -C hw/dj/c6x -k O="$RUNNER_TEMP/c6x" core-test jit-dpread-test c6747-spilink-test c6747-hpilink-test c6747-hpipcm-test c6747-hpishare-test \
+            c6747-replay-test c6747-aisboot-test c6747-pcmlanes-test c6747-pcmquiet-test c6747-pcmlate-test
 
   lint:
     name: shell and python syntax

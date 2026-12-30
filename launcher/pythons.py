@@ -19,6 +19,8 @@ import shlex
 import shutil
 import subprocess
 
+from midi import backend
+
 from . import host
 
 
@@ -48,6 +50,18 @@ def _runs(cand, code):
         return subprocess.run(argv + ["-c", code], capture_output=True).returncode == 0
     except OSError:
         return False
+
+
+def midi_trouble(argv):
+    """What to tell the user when this Python has python-rtmidi and Windows
+    cannot load it, "" otherwise."""
+    if not host.is_windows():
+        return ""
+    try:
+        r = subprocess.run(argv + ["-c", "import rtmidi"], capture_output=True)
+    except OSError:
+        return ""
+    return backend.NEEDS_RUNTIME if b"DLL load failed" in r.stderr else ""
 
 
 def _msc_python(argv):

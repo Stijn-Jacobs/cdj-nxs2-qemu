@@ -29,6 +29,7 @@ VOLUME_UNITY, VOLUME_MAX = FL["volume_unity"], FL["volume_max"]
 CLIP_UNITY = FL["clip_unity"]
 FADER_CURVE = FL["fader_curve"]
 MIX_MAX = 12800
+CLIP_MAX = 12800            # an automation clip's own MAX that lets it reach a control's top
 EQ_RANGE_DB = FL["eq_range_db"]     # of an insert's three EQ bands, 100 steps a dB
 EQ_FREQ_DEFAULT, EQ_Q_DEFAULT = zip(*FL["eq_default"])
 
@@ -105,8 +106,9 @@ ONE = 0x3F800000            # 1.0 as a float
 # -- a channel --------------------------------------------------------------------
 
 def _channel(iid, kind, name, color, group, insert, stretch_units=0, stretch_mode=RESAMPLE, points=None,
-             sample=None):
-    """One channel of the rack: kind 4 an audio clip, 5 an automation clip."""
+             sample=None, top=0):
+    """One channel of the rack: kind 4 an audio clip, 5 an automation clip, whose top gives `top`
+    of CLIP_MAX."""
     audio = sample is not None
     wrapper = (0, 0, -1, 0, 80, 3 if audio else 5, 0, 0, 0, 618, 6, 0, 0)
     ev = [num(64, iid), num(21, kind), text(201, ""), blob(212, *wrapper), text(203, name),
@@ -115,7 +117,7 @@ def _channel(iid, kind, name, color, group, insert, stretch_units=0, stretch_mod
           num(138, 0x00800080), num(139, 0x00010000), num(89, 0), num(97, 128), num(48, 0), num(69, 128),
           num(86, 256), num(71, 1024), num(83, 0), num(74, 0), num(75, 0), num(76, 0), num(85, 2048),
           num(131, 0x00800000), num(70, 0), num(22, insert)]
-    levels = (6400, CLIP_UNITY, 0, 256, 0, 0) if audio else (0, 12800, 0, 256, 0, 0)
+    levels = (6400, CLIP_UNITY, 0, 256, 0, 0) if audio else (0, top, 0, 256, 0, 0)
     ev += [blob(219, *levels), blob(229, 0, 12800, 0, 0, 0), (221, struct.pack("<IIB", 0 if audio else 1, 500, 0))]
     ev.append((215, _parameters(audio, stretch_units, stretch_mode)))
     # 143, the sampler's flags, stays 2: with bit 8 set FL does not stretch the sample.
@@ -197,11 +199,18 @@ class Project:
         self.channels.append(_channel(iid, 4, name, color, 0, insert, stretch_units, stretch_mode, sample=path))
         return iid
 
-    def automation(self, name, targets, points, color, track, end_tick):
-        """An automation clip over the whole project. Every one of `targets` follows it."""
+    def automation(self, name, targets, points, color, track, end_tick, top=1.0, formula=None):
+        """An automation clip over the whole project. Every one of `targets` follows it: the points
+        are what they get, and `top` is what they get at the clip's very top. Or, with a mapping
+        `formula` on the way, the points are what goes into that."""
         iid = len(self.channels)
-        self.channels.append(_channel(iid, 5, name, color, 1, 0, points=_automation(points)))
-        self.links += [(227, struct.pack("<HHIIII", 0, iid, 0, target, 8, 0x1D5)) for target in targets]
+        most = min(CLIP_MAX, math.ceil(top * CLIP_MAX - 1e-6))
+        points = [(beat, min(1.0, value * CLIP_MAX / most)) for beat, value in points]
+        self.channels.append(_channel(iid, 5, name, color, 1, 0, points=_automation(points), top=most))
+        for target in targets:
+            self.links.append((227, struct.pack("<HHIIII", 0, iid, 0, target, 8, 0x1D5)))
+            if formula:
+                self.links.append(text(230, formula))
         self.clip(iid, track, 0, end_tick, 0.0, end_tick / PPQ)
 
     def clip(self, iid, track, tick, length, start, end):

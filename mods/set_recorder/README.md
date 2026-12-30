@@ -214,7 +214,7 @@ held it against the player's sound, and the program says so when it uses one.
 |---|---|---|---|---|---|---|---|
 | XDJ-RX3 | SOUND COLOR FX | SPACE | reverb | as recorded | as recorded | as recorded |  |
 | XDJ-RX3 | SOUND COLOR FX | DUB ECHO | delay | as recorded | as recorded | 6 Fruity Free Filter and 3 Fruity Delay 2 and the insert's volume, similar | compared |
-| XDJ-RX3 | SOUND COLOR FX | SWEEP | other | 4 Auto Filter | as recorded | 4 Fruity Free Filter | by calculation |
+| XDJ-RX3 | SOUND COLOR FX | SWEEP | other | 4 Auto Filter | as recorded | 4 Fruity Free Filter | compared |
 | XDJ-RX3 | SOUND COLOR FX | NOISE | other | as recorded | as recorded | as recorded |  |
 | XDJ-RX3 | SOUND COLOR FX | CRUSH | other | as recorded | as recorded | as recorded |  |
 | XDJ-RX3 | SOUND COLOR FX | FILTER | filter | Auto Filter | as recorded | Fruity Free Filter | compared |
@@ -226,12 +226,12 @@ held it against the player's sound, and the program says so when it uses one.
 | XDJ-RX3 | BEAT FX | REVERB | reverb | as recorded | as recorded | as recorded |  |
 | XDJ-RX3 | BEAT FX | FLANGER | flanger | as recorded | as recorded | Fruity Flanger | compared |
 | XDJ-RX3 | BEAT FX | PHASER | phaser | as recorded | as recorded | Fruity Phaser | compared |
-| XDJ-RX3 | BEAT FX | FILTER | moving filter | as recorded | as recorded | the insert's volume and 3 Fruity Free Filter, similar | by calculation |
-| XDJ-RX3 | BEAT FX | TRANS | gate | Utility | as recorded | the insert's volume | by calculation |
-| XDJ-RX3 | BEAT FX | ROLL | repeat | clips | clips | clips | by calculation |
-| XDJ-RX3 | BEAT FX | SLIP ROLL | repeat | clips | clips | clips | by calculation |
+| XDJ-RX3 | BEAT FX | FILTER | moving filter | as recorded | as recorded | the insert's volume and 3 Fruity Free Filter, similar | compared: 0.6 to 0.8 dB apart, 1.0 to 1.4 dB with LEVEL/DEPTH at 0.9 |
+| XDJ-RX3 | BEAT FX | TRANS | gate | Utility | as recorded | the insert's volume | compared |
+| XDJ-RX3 | BEAT FX | ROLL | repeat | clips | clips | clips | compared |
+| XDJ-RX3 | BEAT FX | SLIP ROLL | repeat | clips | clips | clips | compared |
 | XDJ-RX3 | BEAT FX | PITCH | other | as recorded | as recorded | as recorded |  |
-| XDJ-RX3 | BEAT FX | VINYL BRAKE | speed | clips and Auto Filter, similar | as recorded | clips and Fruity Free Filter, similar | by calculation |
+| XDJ-RX3 | BEAT FX | VINYL BRAKE | speed | clips and Auto Filter, similar | as recorded | clips and Fruity Free Filter, similar | compared |
 <!-- effects:end -->
 
 ## FL Studio
@@ -262,7 +262,10 @@ project; a registered FL Studio is needed to open a project again after saving.
 - **Lanes to edit** for the trim, EQ, fader and crossfader of each deck and for
   MASTER, each only if it moved. A control that did not move sets its knob in
   the mixer. Every deck has its own inserts: trim and EQ, then fader, then
-  crossfader, then a MASTER bus.
+  crossfader, then a MASTER bus. The top of a lane is the control all the way open and
+  the bottom is all the way shut; an EQ lane has 0 dB in the middle. Projects made with an
+  earlier version show a fader that is open at 80%. Run the command above on the same set
+  folder to make one again; it sounds the same.
 - **The recording**, muted, on the track `RECORDING`: the sound of the
   set as it was played, cut at the transitions, and the unmixed deck channels if the
   player gave them. **Solo it to hear it.** If you only unmute it, the deck tracks
@@ -276,8 +279,9 @@ moved as a whole. `--full-paths` names them by their full path instead.
 
 - The EQ is shaped to the player's where that was measured, on the XDJ-RX3: within
   1.4 dB from 60 Hz up at half and at full down. Between those points and turning a
-  knob up are not measured. That is for the player's EQ setting: older logs do not say which
-  it was and are taken as EQ, unless a knob goes deeper than an EQ can. With ISOLATOR, or a
+  knob up are not measured. That is for the player's EQ setting. A recording
+  made with an earlier version of the mod does not say whether it was EQ or ISOLATOR: it is
+  taken as EQ, unless a knob goes deeper than an EQ can. With ISOLATOR, or a
   mixer whose EQ is not known, the EQ is left out of the project and the program says so.
   Each EQ lane drives the same band on the deck's `trim + EQ` and `fader`
   inserts, so edit the lane and not one of the two.
@@ -319,17 +323,18 @@ one listener found a set the same as its recording.
   3 dB of the XDJ-RX3's at half and full down.
 - **With `--effects daw`**, FILTER is an Auto Filter on the deck's track. Close to the middle of the
   knob, where the player mixes the filter in, it differs by up to 2 dB from 60 Hz to 10 kHz and more
-  above that. SWEEP is four of them one after the other, which ring a little more at its
-  edges than the player. ECHO, DELAY and PING PONG are a Delay on a return track. Where their
-  knob goes past the point from which it turns the deck down, that return has a MASTER lane of its
-  own: edit both. TRANS is the gain of a Utility. VINYL BRAKE ends a little early in a fast
-  set, as Live takes no clip above 999 BPM. DUB ECHO, SPIRAL and the FILTER of BEAT FX need
-  chains side by side, which are not made here; FLANGER and PHASER were not fitted to Live's.
+  above that. SWEEP is four of them one after the other. Where the player damps a filter
+  more than Auto Filter can, an EQ Eight with one bell after it makes up for that. ECHO,
+  DELAY and PING PONG are a Delay on a return track. Where their knob goes past the point
+  from which it turns the deck down, that return has a MASTER lane of its own: edit both.
+  TRANS is the gain of a Utility. VINYL BRAKE ends a little early in a fast set, as Live
+  takes no clip above 999 BPM. DUB ECHO, SPIRAL and the FILTER of BEAT FX need chains side
+  by side, which are not made here; FLANGER and PHASER were not fitted to Live's.
 - The sound files are named by their full path and from the set's folder.
 
 ## DAWproject
 
-    python mods/set_recorder/daw/set2dawproject.py <set folder> [out.dawproject] [--follow-tempo] [--embed | --full-paths]
+    python mods/set_recorder/daw/set2dawproject.py <set folder> [out.dawproject] [--follow-tempo] [--effects recorded|daw|similar|none] [--embed | --full-paths]
 
 writes the same set as a [DAWproject](https://github.com/bitwig/dawproject) 1.0
 file, the open exchange format that its makers list for Bitwig Studio, Studio One,
@@ -342,7 +347,8 @@ it yet**.
   heard, as above.
 - **The markers** and, for controls that moved, lanes for the same things as above.
   TRIM and the EQ are on the deck's track; the fader, the crossfader and MASTER are
-  groups round it, each only if it did something.
+  groups round it, each only if it did something. A volume lane goes as far above 0 dB as
+  the DAW's own fader, so a fader that is all the way open is not at its top.
 - **The recording**, muted, as `RECORDING`, past the MASTER group. Solo it:
   unmuted beside the deck tracks everything is heard twice.
 - The sound files are named from the project's folder. `--embed` puts them into

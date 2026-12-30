@@ -12,11 +12,15 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
+import routines
 import sigfind
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_phrase import RET, STACK, Sh4
 from helpers import mod_row
+
+MAIN = patch_image.IMAGES['main']
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 CODE = 0x08140000
 SAVED = STACK - 0x100
@@ -98,7 +102,7 @@ class Cpu(Sh4):
 
 
 def blob(name):
-    with open(patch_main.blob_path(name), 'rb') as f:
+    with open(routines.blob('main', name), 'rb') as f:
         return f.read()
 
 
@@ -445,10 +449,10 @@ def test_a_field_that_is_not_the_key_is_not_touched():
 def test_registered_as_hooks_on_their_sites():
     for name, at in (('keyshift', 'BLOCK_COMPARE'), ('keyshiftpad', None), ('keyshiftload', 'AUDIO_REQUEST'),
                      ('keyshiftkey', None)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert mod.target == 'main' and mod.hook and not mod.literal
-    assert patch_main.MODS['keyshiftpad'].sig == nxs2.PAD_MODES['sig']
-    readout = patch_main.MODS['keyshiftkey']
+    assert MAIN_MODS['keyshiftpad'].sig == nxs2.PAD_MODES['sig']
+    readout = MAIN_MODS['keyshiftkey']
     assert readout.sig == nxs2.PAD_MODES['sig'] and readout.after == ('keyshiftpad',)
 
 
@@ -467,7 +471,7 @@ def test_real_main_has_each_site_once_where_the_design_puts_it():
         img = sigfind.Image(nxs2.MAIN_PROFILE, f.read())
     for name, at in (('keyshift', 0x082DF60C), ('keyshiftpad', 0x08442D96), ('keyshiftload', 0x0830BBF4),
                      ('keyshiftkey', 0x08442D96)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == at
 
 
@@ -476,7 +480,7 @@ def test_every_address_the_routines_hold_is_found_in_real_main():
     with open(REAL_MAIN, 'rb') as f:
         img = sigfind.Image(nxs2.MAIN_PROFILE, f.read())
     for name in ('keyshift', 'keyshiftpad', 'keyshiftload', 'keyshiftkey'):
-        for stock, source in patch_main.MODS[name].imports:
+        for stock, source in MAIN_MODS[name].imports:
             assert sigfind.import_value(img, source) == stock, (name, hex(stock))
 
 
@@ -484,7 +488,7 @@ def test_every_address_the_routines_hold_is_found_in_real_main():
 def test_real_main_takes_the_mod_with_every_other_main_mod():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
-    names = sorted(patch_main.MODS)
+    names = sorted(MAIN_MODS)
     report = {}
-    patch_main.patch(data, names, report=report)
+    MAIN.patch(data, names, report=report)
     assert {state for state, _ in report.values()} == {'applied'}

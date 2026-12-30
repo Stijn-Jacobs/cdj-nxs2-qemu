@@ -7,8 +7,7 @@ import struct
 
 import pytest
 
-import club_check
-import stick_check
+from scripts.run import club_check, stick_check
 from helpers import path, run_script
 from launcher import partial_stick
 from test_partial_stick import TRACKS, files_of, text, track_row, write_pdb

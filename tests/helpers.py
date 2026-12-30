@@ -24,16 +24,22 @@ def profile_path(root, unit, shelf="players"):
 
 
 def run_script(rel, *args, cwd=None):
-    """Run one of the tools as its users do, returning the CompletedProcess."""
+    """Run a tool that is started by its path as its users do, returning the CompletedProcess."""
     return subprocess.run([sys.executable, path(*rel.split("/"))] + [str(a) for a in args],
+                          capture_output=True, text=True, cwd=cwd, timeout=300)
+
+
+def run_module(name, *args, cwd=None):
+    """Run one of our own tools (scripts.firmware.make_flash) as the launcher does."""
+    return subprocess.run([sys.executable, ROOT, name] + [str(a) for a in args],
                           capture_output=True, text=True, cwd=cwd, timeout=300)
 
 
 def lift(rel, names, namespace=None):
     """Top-level functions and assignments named in `names`, from a script that
-    must not be imported (load_track.py and score_playhead.py run a whole
-    driver at import). Only the named nodes are executed, in `namespace`,
-    which must supply whatever module globals they use."""
+    must not be imported (load_track.py runs a whole driver at import). Only
+    the named nodes are executed, in `namespace`, which must supply whatever
+    module globals they use."""
     with open(path(*rel.split("/")), encoding="utf-8") as fh:
         tree = ast.parse(fh.read())
     wanted = set(names)
@@ -58,8 +64,6 @@ def lift(rel, names, namespace=None):
 
 def mod_row(key):
     """The registry row of the mod in mods/<key>/, as the launcher reads it."""
-    if ROOT not in sys.path:
-        sys.path.insert(0, ROOT)
     from launcher import mods
     from launcher.layout import Layout
     (row,) = [m for m in mods.load(Layout()) if m.key == key]

@@ -831,8 +831,7 @@ def _scif1_rekordbox_export_image(tmp_path_factory):
     }), encoding="utf-8")
     builder = (
         "import sys, wave, numpy as np\n"
-        "sys.path.insert(0, sys.argv[1])\n"
-        "import make_test_stick as stick\n"
+        "from scripts.media import make_test_stick as stick\n"
         "def render(track, path):\n"
         "    rate = 44100\n"
         "    t = np.arange(round(stick.track_length(track) * rate)) / rate\n"
@@ -850,22 +849,22 @@ def _scif1_rekordbox_export_image(tmp_path_factory):
         "stick.render_audio = render\n"
         "stick.file_name = lambda number, title: f'{title}.wav'\n"
         "raise SystemExit(stick.main([\n"
-        "    '--spec', sys.argv[2],\n"
-        "    '--out', sys.argv[3],\n"
-        "    '--image', sys.argv[4],\n"
+        "    '--spec', sys.argv[1],\n"
+        "    '--out', sys.argv[2],\n"
+        "    '--image', sys.argv[3],\n"
         "    '--size-mb', '32',\n"
-        "    '--baken', sys.argv[5],\n"
+        "    '--baken', sys.argv[4],\n"
         "]))\n"
     )
     subprocess.run(
         [
             sys.executable, "-c", builder,
-            str(root / "scripts" / "media"),
             str(spec_path),
             str(work / "wav-stick"),
             str(img_path),
-            baken_path,
+            os.path.abspath(baken_path),
         ],
+        cwd=root,
         check=True,
         capture_output=True,
         text=True,

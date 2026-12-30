@@ -2,19 +2,14 @@
 """app/rfb.py's pointer events: every press and release reaches the server
 after a move to where it happens, so a guest that acts on a button before the
 position sent with it still presses at the right pixel."""
-import os
 import struct
-import sys
 
 import pytest
 
 Image = pytest.importorskip("PIL.Image")
 
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
 
-from rfb import RfbClient  # noqa: E402
+from app.rfb import RfbClient  # noqa: E402
 
 
 class Wire:

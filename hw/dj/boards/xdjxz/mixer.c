@@ -84,9 +84,17 @@ struct Sh7269Mixer {
  * it. */
 static const uint8_t mixer_flash_id[3] = { 0xEF, 0x40, 0x15 };
 
-/* The D810's host port, on CS1 and its uncached address. */
+/* The host port of the D810 or C6747, on CS1 and its uncached address. */
 static const UhpiConfig hpi_port = {
     "xdjxz.uhpi", 0x24000000, 0x04000000, true
+};
+/* The mixers whose SH0 loads the DSP through it: SH0 waits for most of its
+ * reads there, so they go through memory shared with the DSP's program. The
+ * D810 beside a player has its program from SCIF7 and stays on the socket,
+ * where no drop-out in its sound was found; two of three starts with shared
+ * memory had some. */
+static const UhpiConfig hpi_port_shared = {
+    "xdjxz.uhpi", 0x24000000, 0x04000000, true, .shared = true
 };
 
 static void mixer_reset(void *opaque)
@@ -306,7 +314,8 @@ static void mixer_init(MachineState *machine)
     iic = sh7269_iic3_init(sysmem, 0xFFFEE800, 2);
     i2c_slave_create_simple(iic, TYPE_CDJ_I2C_REGS, 0x58 >> 1);
 
-    hpi = uhpi_link_init(sysmem, &hpi_port, qemu_chr_find("hpi"));
+    hpi = uhpi_link_init(sysmem, d810_boot ? &hpi_port : &hpi_port_shared,
+                         qemu_chr_find("hpi"));
     if (d810_boot) {
         AisbootLink *ais = aisboot_link_init(scif7, d810_boot,
             sh7269_port_input(port, SH7269_PIN('C', 5)));

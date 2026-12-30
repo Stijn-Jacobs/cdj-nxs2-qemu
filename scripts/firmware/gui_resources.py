@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Extract the GUI board's resource archive (fonts and artwork).
 
@@ -13,13 +12,11 @@ The decoder overruns the end of the stream by 0.3%, so the output is truncated
 to the declared span.
 
 usage:
-    gui_resources.py [out.bin]      write the archive (default extract/resblob.bin)
-    gui_resources.py --render ABC   render those characters as ASCII art
+    python3 -m scripts.firmware.gui_resources [out.bin]      write the archive (default extract/resblob.bin)
+    python3 -m scripts.firmware.gui_resources --render ABC   render those characters as ASCII art
 """
-import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.formats import packed
 
 REGION = 0x440000        # file offset of the archive, inside the unloaded tail

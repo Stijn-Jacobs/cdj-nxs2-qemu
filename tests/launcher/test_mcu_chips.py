@@ -11,10 +11,8 @@ import types
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
-from launcher import deck_panel, mcu_chips, mixer_dsp, model, vm  # noqa: E402
+from launcher import deck_panel, host, mcu_chips, mixer_dsp, model, vm  # noqa: E402
 
 GOLDEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcu_argv.json")
 MIXER = ("dsp=spi:lpspi4 ready=gpio2.5 panel=lpspi1 request=gpio2.3 push=gpio2.0 matrix=3.2.4.3.1 "
@@ -22,11 +20,11 @@ MIXER = ("dsp=spi:lpspi4 ready=gpio2.5 panel=lpspi1 request=gpio2.3 push=gpio2.0
 
 
 def _plain(value, folder):
-    """`value` with the run's folder, the launcher's and the Python that runs
+    """`value` with the run's folder, the emulator's and the Python that runs
     this written as placeholders, for any host's paths."""
     if isinstance(value, str):
         value = value.replace("\\", "/").replace(folder.replace("\\", "/"), "{dir}")
-        value = value.replace(os.path.join(EMU, "launcher").replace("\\", "/"), "{launcher}")
+        value = value.replace(host.module("")[0].replace("\\", "/"), "{emulator}")
         return "{python}" if value == sys.executable.replace("\\", "/") else value
     return [_plain(item, folder) for item in value]
 
@@ -105,7 +103,7 @@ def test_the_opusquads_mixer_mcu_runs_with_its_panel_and_no_dsp_program(monkeypa
     # The DSP's link and ready line are left unconnected.
     assert {"lpspi1", "gpio2.3", "gpio2.0", "matrix3.2.4.3.1", "adc1.11", "enc1"} <= set(pins)
     assert not {"lpspi4", "gpio2.5"} & set(pins)
-    panel = dict(a.split("=") for a in mcus["mixer-panel"][4:])
+    panel = dict(a.split("=") for a in mcus["mixer-panel"][5:])
     assert (panel["panel"], panel["push"], panel["enc1"]) == (pins["lpspi1"], pins["gpio2.0"], pins["enc1"])
 
 
@@ -409,7 +407,7 @@ def test_the_xdjxz_mixer_row_boots_its_dsp_over_the_ais_link_and_gives_it_the_ho
     assert "-serial" not in mcu
     assert argv["mixer-dsp"][1:] == ["-c", "1000000000000000", "-pollskip", "-pollsig",
                                      "0x64:4=0x02280fd8,8=0x002c89f8", "-horizon", "on", "-aisboot", "40170",
-                                     "-aisimage", "{dir}/MIXER.bin", "-hpilink", "40171", "-pcmlink", "40172", "-pcmwait", "60",
+                                     "-aisimage", "{dir}/MIXER.bin", "-hpilink", "40171", "-pcmlink", "40172", "-pcmwait", "200",
                                      "-pcmin", "0.5.1,0.5.0,0.1.1,0.1.0,0.8.0,0.8.1,0.4.0,0.4.1", "-pcmout", "0.11.0,0.11.1"]
     assert argv["mixer-panel"][-12:] == ["xdjxz", "40173", "panelm=40174"] + [
         "%s=%d" % (pin, 40175 + n) for n, pin in enumerate(pins)]
@@ -452,7 +450,7 @@ def test_every_port_of_the_mixer_chain_moves_with_the_one_base(monkeypatch, tmp_
     def ports(extra):
         built = _built(monkeypatch, tmp_path, model.load("xdjxz"), dict(env, **extra))
         text = json.dumps(built)
-        panel = [int(p) for _name, argv in built["mcus"] if argv[1].endswith("deck_panel.py") for p in argv[3:]]
+        panel = [int(p) for _name, argv in built["mcus"] if argv[2] == "launcher.deck_panel" for p in argv[4:]]
         return [int(p) for p in re.findall(r"port=(\d+)", text)] + panel
 
     default, moved = ports({}), ports({"CDJ_MCU_PORT": "30150"})
@@ -474,4 +472,5 @@ def test_a_mixer_runner_waits_for_the_decks_longer_than_its_own_default(monkeypa
     runner.write_bytes(b"")
     built = _built(monkeypatch, tmp_path, model.load(player), {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": str(runner)})
     argv = dict(built["mcus"])["mixer-dsp"]
-    assert argv[argv.index("-pcmwait") + 1] == str(mixer_dsp.PCM_WAIT_MS)
+    wait = mixer_dsp.HPI_PCM_WAIT_MS if "-hpilink" in argv else mixer_dsp.PCM_WAIT_MS
+    assert argv[argv.index("-pcmwait") + 1] == str(wait)

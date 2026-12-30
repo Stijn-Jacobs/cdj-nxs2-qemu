@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-import hid_handshake_host as hh
+from scripts.net import hid_handshake_host as hh
 
 # A real exchange from an emulated CDJ-2000NXS2 (firmware 1.87).
 SEED_A = bytes.fromhex("00005d5e00004e06")

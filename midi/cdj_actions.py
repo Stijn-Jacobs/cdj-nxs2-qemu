@@ -38,12 +38,8 @@ import importlib
 import json
 import os
 import re
-import sys
 
-EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if EMU not in sys.path:
-    sys.path.append(EMU)
-from launcher import units  # noqa: E402
+from launcher import units
 
 CONFIRMED = "confirmed"
 PARTIAL = "partial"
@@ -194,7 +190,7 @@ class Platter:
         self.mov_mask, self.fwd_mask = mov_mask, fwd_mask
         self.count = 0
         self.rest = 0.0             # the part of a count the ticks have not filled yet
-        self.ticks = []            # (time, delta) inside WINDOW_S
+        self.ticks = []            # (time, delta) inside WINDOW_S, and the last one before it
         self.moving = False
         self.last_rate = self.last_period = 0
 
@@ -205,11 +201,17 @@ class Platter:
 
     def motion(self, now):
         """(net ticks, ticks per second) over the recent window, or None once stopped."""
-        self.ticks = [(t, d) for t, d in self.ticks if now - t <= self.WINDOW_S]
-        if not self.ticks or now - self.ticks[-1][0] > self.STOP_S:
+        recent = [(t, d) for t, d in self.ticks if now - t <= self.WINDOW_S]
+        before = self.ticks[-len(recent) - 1:][:1] if len(self.ticks) > len(recent) else []
+        self.ticks = before + recent
+        if not recent or now - recent[-1][0] > self.STOP_S:
             return None
-        return (sum(d for _, d in self.ticks),
-                sum(abs(d) for _, d in self.ticks) / self.WINDOW_S)
+        # A tick is the way since the one before it, so the time they took starts
+        # at the last tick outside the window. Without one the motion is new.
+        span = self.WINDOW_S
+        if before and recent[0][0] - before[0][0] <= self.STOP_S:
+            span = max(recent[-1][0] - before[0][0], self.WINDOW_S / 2)
+        return sum(d for _, d in recent), sum(abs(d) for _, d in recent) / span
 
     def datagrams(self, now, dur_ms=150):
         """The report fields to (re)send now, or [] when nothing changed."""
@@ -320,6 +322,17 @@ class TouchTapAction(Action):
 
     def datagram(self, value=1, dur_ms=150):
         return f"0x{self.x:x}:{self.y}:{max(int(dur_ms), 1)}:tap"
+
+
+class TouchKeyAction(TouchTapAction):
+    """A key the player draws on its touch screen: a finger on that pixel for
+    as long as the control is held."""
+
+    def hold_datagram(self):
+        return f"0x{self.x:x}:{self.y}:1:touch"
+
+    def release_datagram(self):
+        return f"0x{self.x:x}:{self.y}:0:touch"
 
 
 class UnboundAction(Action):
@@ -656,7 +669,7 @@ FACE_KEYS = {
 def face_actions(model):
     """The actions of a one-deck player, from its face: the keys it has, its
     rotary, its jog and its tempo slider, each where the player's own report
-    holds it. A key the face only draws is not among them; None for a model
+    holds it, and the keys its touch screen always shows ("touch": "keys"). A key the face only draws is not among them; None for a model
     without such a face."""
     try:
         face = player_face(model)
@@ -670,6 +683,8 @@ def face_actions(model):
         if key["name"] in names and "off" in key:
             name = names[key["name"]]
             out[name] = KeyAction(name, int(key["off"], 16), key["mask"], CONFIRMED)
+    for called, at in (face.get("touch") or {}).get("keys", {}).items():
+        out[names[called]] = TouchKeyAction(names[called], CONFIRMED, *at)
     if "turn_off" in face.get("rotary", {}):
         out["select_turn"] = RotaryAction("select_turn", int(face["rotary"]["turn_off"], 16), CONFIRMED)
     counter = face.get("jog", {}).get("counter")

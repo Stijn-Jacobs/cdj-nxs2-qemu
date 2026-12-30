@@ -32,13 +32,18 @@ static uint64_t psc_read(void *opaque, hwaddr off, unsigned size)
 static void psc_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
 {
     K2gSysctl *s = opaque;
-    bool ran = k2g_psc_runs(&s->psc, K2G_LPSC_DSP);
+    bool ran = k2g_psc_runs(&s->psc, K2G_LPSC_DSP), runs;
 
     k2g_psc_write(&s->psc, off, val);
-    if (!ran && k2g_psc_runs(&s->psc, K2G_LPSC_DSP)) {
+    runs = k2g_psc_runs(&s->psc, K2G_LPSC_DSP);
+    if (!ran && runs) {
         info_report("k2g: the DSP is let go at 0x%08x, t=%.3fs",
                     s->cfg.regs[K2G_BOOTCFG_DSP_BOOT / 4] & ~0x3ffu,
                     qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) / 1000.0);
+    }
+    /* after a chip reset the DSP is in its own ROM until the first change */
+    if (ran != runs) {
+        qemu_set_irq(s->dsp_run, runs);
     }
 }
 
@@ -75,6 +80,7 @@ static void sysctl_realize(DeviceState *dev, Error **errp)
     sysbus_init_mmio(sbd, &s->psc_mr);
     sysbus_init_irq(sbd, &s->ipc[0]);
     sysbus_init_irq(sbd, &s->ipc[1]);
+    sysbus_init_irq(sbd, &s->dsp_run);
 }
 
 static const Property sysctl_props[] = {

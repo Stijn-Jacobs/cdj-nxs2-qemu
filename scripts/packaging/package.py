@@ -3,8 +3,8 @@
 """Build the portable program for this machine's OS: a folder that runs where
 it is unzipped, with nothing to install, and its archive.
 
-  usage: python scripts/packaging/package.py [--out dist] [--cache DIR] [--cc zig|mingw] [--guest DIR] [--keep-folder]
-         python scripts/packaging/package.py --check <archive>...
+  usage: python -m scripts.packaging.package [--out dist] [--cache DIR] [--cc zig|mingw] [--guest DIR] [--keep-folder]
+         python -m scripts.packaging.package --check <archive>...
 
   CDJ-Emulator/
       CDJ-Emulator.exe       Windows (scripts/packaging/cdj_launch.c); CDJ-Emulator.app
@@ -54,6 +54,7 @@ import os
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -63,14 +64,18 @@ import urllib.request
 import zipfile
 from types import SimpleNamespace
 
+from launcher import conf, host, mcu_chips, model, qemudata, vm, zig
+from launcher.layout import Layout
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 EMU = os.path.dirname(os.path.dirname(HERE))
-sys.path.insert(0, EMU)
-from launcher import conf, host, mcu_chips, model, qemudata, vm, zig  # noqa: E402
-from launcher.layout import Layout  # noqa: E402
 
 PBS_TAG, PYTHON_VERSION = "20260924", "3.12.14"
 PBS_URL = "https://github.com/astral-sh/python-build-standalone/releases/download/%s/%s"
+# The source of the python-rtmidi in requirements.lock.
+RTMIDI_URL = ("https://files.pythonhosted.org/packages/dd/ee/0f91965dcc471714c69df21e5ca3d94dc81411b7dee2d31ff1184bea07c9/"
+              "python_rtmidi-1.5.8.tar.gz")
+RTMIDI_SHA256 = "7f9ade68b068ae09000ecb562ae9521da3a234361ad5449e83fc734544d004fa"
 # The parts of emulator/ the program runs. hw/dj/c6x contributes only the
 # code generator and the headers generated modules include.
 APP_TREES = ["launcher", "firmware", "app", "midi", "mods", "modtools", "players", "mixers", "scripts", "linux"]
@@ -111,6 +116,62 @@ def _read_url(url):
         return r.read().decode()
 
 
+def _imports(path):
+    """The DLLs a Windows program or library names in its import table, in
+    lower case. Its bytes alone do not tell: numpy's still hold the old name of
+    the copy it brings."""
+    with open(path, "rb") as f:
+        b = f.read()
+    pe = int.from_bytes(b[60:64], "little")
+    if b[:2] != b"MZ" or b[pe:pe + 4] != b"PE\0\0":
+        return []
+    sections, optional = struct.unpack_from("<H", b, pe + 6)[0], struct.unpack_from("<H", b, pe + 20)[0]
+    tables = pe + 24 + (112 if b[pe + 24:pe + 26] == b"\x0b\x02" else 96)
+    table = [struct.unpack_from("<4I", b, pe + 24 + optional + 40 * n + 8) for n in range(sections)]
+
+    def at(address):
+        return next(address - start + raw for size, start, held, raw in table if start <= address < start + max(size, held))
+
+    found, entry = [], struct.unpack_from("<I", b, tables + 8)[0]
+    entry = at(entry) if entry else None
+    while entry is not None and struct.unpack_from("<I", b, entry + 12)[0]:
+        name = at(struct.unpack_from("<I", b, entry + 12)[0])
+        found.append(b[name:b.index(b"\0", name)].decode("latin-1").lower())
+        entry += 20
+    return found
+
+
+def _need_microsoft_runtime(folder):
+    """The files below `folder` that ask for MSVCP140.dll. Windows does not
+    bring it, so on a computer without Microsoft's runtime they do not load."""
+    found = []
+    for top, _dirs, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(top, name)
+            if name.lower().endswith((".pyd", ".dll", ".exe")) and "msvcp140.dll" in _imports(path):
+                found.append(os.path.relpath(path, folder))
+    return found
+
+
+def build_rtmidi(python, site, cache):
+    """python-rtmidi as pip installs it on Windows is linked with Microsoft's
+    MSVCP140.dll. Its own source, built here with MSYS2's g++ and with that
+    compiler's libraries inside it, asks for nothing Windows lacks."""
+    [module] = glob.glob(os.path.join(site, "rtmidi", "_rtmidi.*.pyd"))
+    work = tempfile.mkdtemp(prefix="cdj-rtmidi-")
+    try:
+        unpack(fetch(RTMIDI_URL, cache, RTMIDI_SHA256), work)
+        src = os.path.join(work, RTMIDI_URL.rsplit("/", 1)[-1][:-len(".tar.gz")], "src")
+        home = os.path.dirname(python)
+        subprocess.run(["g++", "-shared", "-O2", "-s", "-std=c++11", "-w", "-DMS_WIN64", "-D__WINDOWS_MM__",
+                        "-I", os.path.join(home, "include"), "-I", src, "-I", os.path.join(src, "rtmidi"),
+                        "-o", module, os.path.join(src, "_rtmidi.cpp"), os.path.join(src, "rtmidi", "RtMidi.cpp"),
+                        os.path.join(home, "python%s.dll" % "".join(PYTHON_VERSION.split(".")[:2])), "-lwinmm", "-static"],
+                       check=True)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def unpack(archive, dest):
     if archive.endswith(".zip"):
         with zipfile.ZipFile(archive) as z:
@@ -118,6 +179,18 @@ def unpack(archive, dest):
     else:
         with tarfile.open(archive) as t:
             t.extractall(dest)
+
+
+def drop_links(python):
+    """A Python for Linux without symbolic links, which a USB drive (exFAT,
+    FAT32) does not hold: bin/python3 becomes the program it pointed to, and
+    the other links are second names of files the program does not use."""
+    exe = os.path.join(python, "bin", "python3")
+    os.replace(os.path.realpath(exe), exe)
+    for top, dirs, names in os.walk(python):
+        for path in (os.path.join(top, name) for name in dirs + names):
+            if os.path.islink(path):
+                os.unlink(path)
 
 
 def add_python(runtime, pbs, cache):
@@ -131,9 +204,16 @@ def add_python(runtime, pbs, cache):
                     "-r", os.path.join(EMU, "requirements.lock")], check=True)
     lib = os.path.dirname(subprocess.run([exe, "-c", "import os; print(os.__file__)"], capture_output=True,
                                          text=True, check=True).stdout.strip())
+    if host.is_windows():
+        build_rtmidi(exe, os.path.join(lib, "site-packages"), cache)
+        needy = _need_microsoft_runtime(os.path.join(runtime, "python"))
+        if needy:
+            sys.exit("these need Microsoft's MSVCP140.dll, which many computers lack: %s" % ", ".join(needy))
     # Only for installing, which the program never does.
     for d in ("ensurepip", "idlelib", "lib2to3", "pydoc_data", os.path.join("site-packages", "pip")):
         shutil.rmtree(os.path.join(lib, d), ignore_errors=True)
+    if host.kind() == host.LINUX:
+        drop_links(os.path.join(runtime, "python"))
     return exe
 
 
@@ -166,7 +246,9 @@ def check_modules(exe, app):
     """Import every module the program uses with the packaged Python. Most are
     imported only when a step needs them, so a missing one otherwise first
     shows in the middle of a user's setup."""
-    for name in outside_modules(app):
+    names = outside_modules(app)
+    # mido loads rtmidi by name, when a port is first asked for.
+    for name in names + ["rtmidi"] * ("mido" in names):
         if subprocess.run([exe, "-c", "import " + name], env=dict(os.environ, PYTHONNOUSERSITE="1")).returncode:
             sys.exit("the packaged Python cannot import %s, which the program uses (requirements.txt)" % name)
 
@@ -270,12 +352,8 @@ def add_mingw_gcc(runtime):
 
 def _prelude():
     """The C every generated module starts with, its #includes above all."""
-    sys.path.insert(0, os.path.join(EMU, C6X, "tools"))
-    try:
-        import dsp_jitgen
-    finally:
-        sys.path.pop(0)
-    return dsp_jitgen.PRELUDE
+    return subprocess.run([sys.executable, "-c", "import dsp_jitgen; print(end=dsp_jitgen.PRELUDE)"],
+                          cwd=os.path.join(EMU, C6X, "tools"), capture_output=True, text=True, check=True).stdout
 
 
 def _copy(src, dst):
@@ -672,7 +750,7 @@ def add_app(app):
             if f.endswith(".h"):
                 src = os.path.join(root, f)
                 _copy(src, os.path.join(c6x, os.path.relpath(src, os.path.join(EMU, C6X))))
-    for f in ("README.md", "requirements.txt"):
+    for f in ("__main__.py", "README.md", "requirements.txt"):
         shutil.copy2(os.path.join(EMU, f), app)
     _copy(_licence(), os.path.join(app, "LICENSE"))
     # The README links into docs/; the screenshots stay online.
@@ -744,9 +822,16 @@ def check_clean(folder):
         sys.exit("REFUSING TO PACKAGE: firmware- or DSP-derived files in %s:\n  %s" % (folder, "\n  ".join(bad)))
 
 
+# Linux desktops mount a FAT32 drive so that no file on it is a program (showexec),
+# and a copy made from there is none either.
 LINUX_ENTRY = r"""#!/bin/sh
 # The portable CDJ-2000NXS2 emulator: the bundled Python runs the launcher.
 here="$(cd "$(dirname "$0")" && pwd)"
+if [ ! -x "$here/runtime/python/bin/python3" ]; then
+    echo "CDJ-Emulator cannot start here: Linux runs no program from a FAT32 drive." >&2
+    echo "Unpack CDJ-Emulator-linux-x86_64.tar.gz again on this computer's own disk or on an exFAT drive." >&2
+    exit 126
+fi
 PYTHONPATH="$here/app" PYTHONNOUSERSITE=1 exec "$here/runtime/python/bin/python3" -m launcher "$@"
 """
 

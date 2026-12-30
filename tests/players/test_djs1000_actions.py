@@ -2,19 +2,13 @@
 """players/djs1000/actions.py: the DJS-1000's panel frame fields as the bridge sends them."""
 import json
 import os
-import sys
 
 import pytest
 
-import cdj_actions as ca
-import leds
+from midi import cdj_actions as ca, leds
 from players.djs1000 import actions as djs
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if os.path.join(EMU, "app") not in sys.path:
-    sys.path.insert(0, os.path.join(EMU, "app"))
-
-from relay_link import RelayLink  # noqa: E402
+from app.relay_link import RelayLink
 
 FACE = os.path.join(os.path.dirname(os.path.abspath(djs.__file__)), "face.json")
 

@@ -32,21 +32,26 @@ so a drawn control follows the controller:
     show1 sent 0x04:127:0:lvl
 
 A client that connects gets the last value of every level the same way, and
-the keys of one that leaves are let go.
+the keys of one that leaves are let go. One that does not read holds up nobody
+and is hung up on after a few seconds (client_line.py).
 
 The relay binds, not the machine, so a machine running without a relay just
 finds nobody listening and carries on.
 """
 import argparse
+import itertools
 import os
 import re
 import select
 import socketserver
 import sys
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cdj_panelsock
 import threading
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from scripts.run import cdj_panelsock
+from scripts.run.client_line import ClientLine
 
 LINE = re.compile(r"^(\S+)\s+(0x[0-9a-fA-F]+):(-?\d+):(\d+)(?::(\w+))?$")
 
@@ -97,7 +102,6 @@ class StateIn:
         self.clients = set()
         self.levels = {}                # (tag, offset) -> the line that set it last
         self.lock = threading.Lock()
-        self.writing = threading.Lock()     # one line at a time to a client
         # A loopback UDP pair, not os.pipe(): select() on Windows accepts only
         # sockets.
         self.wake_r = cdj_panelsock.socket.socket(
@@ -120,12 +124,11 @@ class StateIn:
         self.wake_w.send(b"x")
         print(f"  {tag}: state in on {path}", flush=True)
 
-    def add_client(self, wfile):
+    def add_client(self, client):
         with self.lock:
-            self.clients.add(wfile)
-            levels = b"".join(self.levels.values())
-        if levels:
-            self._write(wfile, levels)
+            self.clients.add(client)
+            if self.levels:
+                client.put(b"".join(self.levels.values()))
 
     def sent(self, tag, off, datagram, sender):
         """What one client sends, for the others, and a level for later ones."""
@@ -133,13 +136,11 @@ class StateIn:
         with self.lock:
             if datagram.endswith(":lvl"):
                 self.levels[tag, off] = line
-            alone = not self.clients - {sender}
-        if not alone:
-            self._broadcast(line, sender)
+        self._broadcast(line, sender)
 
-    def drop_client(self, wfile):
+    def drop_client(self, client):
         with self.lock:
-            self.clients.discard(wfile)
+            self.clients.discard(client)
 
     def run(self):
         while True:
@@ -157,31 +158,24 @@ class StateIn:
                     except BlockingIOError:
                         break
                     line = f"{tag} state {data.decode('ascii', 'replace').strip()}\n"
-                    self._broadcast(line.encode())
+                    self._broadcast(line.encode(), lamp=True)
 
-    def _write(self, client, data):
-        try:
-            with self.writing:
-                client.write(data)
-                client.flush()
-        except OSError:
-            self.drop_client(client)
-
-    def _broadcast(self, line, sender=None):
+    def _broadcast(self, line, sender=None, lamp=False):
         with self.lock:
             clients = [c for c in self.clients if c is not sender]
         for client in clients:
-            self._write(client, line)
+            client.put(line, lamp)
 
 
-class Handler(socketserver.StreamRequestHandler):
+class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         print(f"bridge connected from {self.client_address[0]}", flush=True)
         state = self.server.state
-        state.add_client(self.wfile)
+        self.line = ClientLine(self.request)
+        state.add_client(self.line)
         held = set()                    # (tag, offset, bits) of keys this client has down
         try:
-            for raw in self.rfile:
+            for raw in itertools.chain.from_iterable(self.line.lines()):
                 line = raw.decode("utf-8", "replace").strip()
                 if not line:
                     continue
@@ -194,7 +188,8 @@ class Handler(socketserver.StreamRequestHandler):
                     (held.add if op == "hold" else held.discard)((tag, off, val))
                 self._pass(tag, off, f"{off}:{val}:{dur}:{op or 'or'}")
         finally:
-            state.drop_client(self.wfile)
+            state.drop_client(self.line)
+            self.line.close()
             for tag, off, val in sorted(held):
                 self._pass(tag, off, f"{off}:{val}:0:rel")
         print("bridge disconnected", flush=True)
@@ -203,7 +198,7 @@ class Handler(socketserver.StreamRequestHandler):
         """One datagram to the machine, and to the other clients."""
         self.server.state.ensure(tag)
         self.server.fanout.send(tag, datagram)
-        self.server.state.sent(tag, off, datagram, self.wfile)
+        self.server.state.sent(tag, off, datagram, self.line)
 
 
 class Server(socketserver.ThreadingTCPServer):

@@ -315,6 +315,24 @@ def compilable(dec, pk):
     return None
 
 
+def profile_counts(dirs, kind, key, count):
+    """The counts of a profile's lines of one kind, added up over the profile
+    directories (joined by commas): {key(fields): count}."""
+    total = {}
+    for d in dirs.split(","):
+        with open(os.path.join(d, "profile.txt")) as f:
+            for line in f:
+                t = line.split()
+                if t[0] == kind:
+                    total[key(t)] = total.get(key(t), 0) + int(t[count])
+    return total
+
+
+def queued_counts(dirs):
+    """How often each packet ran with one branch in flight: {(pc, cycles left, target): runs}."""
+    return profile_counts(dirs, "qprof", lambda t: (int(t[1], 16), int(t[2]), int(t[3], 16)), 4)
+
+
 def fill_store(ins):
     """(base, size, writeback mode, offset, source, source high half) of an
     unconditional store of a register by the inline RAM path, or None."""
@@ -564,6 +582,11 @@ class RegionGen:
             self.maxv["b"] = max(self.maxv["b"], len(pos.queue))
             self.work.append((self.labels[key], pos))
             self.depth[self.labels[key]] = self.cur_depth + 1
+        self.moves(st, ind)
+        self.emit(ind + self.goto(self.labels[key], self.lean and (self.in_root or self.called())))
+
+    def moves(self, st, ind):
+        """A state's values into the variables its code keeps them in."""
         assigns = []
         for i, w in enumerate(st.ring):
             if w["const"] is None:
@@ -584,7 +607,6 @@ class RegionGen:
         if assigns:
             self.emit(ind + "{ " + " ".join("%s _%s = %s;" % (ty, d, s) for d, s, ty in assigns)
                       + " " + " ".join("%s = _%s;" % (d, d) for d, s, ty in assigns) + " }")
-        self.emit(ind + self.goto(self.labels[key], self.lean and (self.in_root or self.called())))
 
     def goto(self, label, check=False):
         return "goto L%d;" % label
@@ -1853,23 +1875,67 @@ class KernelGen(RegionGen):
             pos = self.positional(st)
             self.maxv["r"] = max(self.maxv["r"], len(pos.ring))
             self.maxv["m"] = max(self.maxv["m"], len(pos.imm))
+            self.maxv["b"] = max(self.maxv["b"], len(pos.queue))
             self.work.append((self.labels[key], pos))
-        assigns = []
-        for i, w in enumerate(st.ring):
-            if w["const"] is None:
-                assigns.append(("r%d" % i, w["val"], "uint32_t"))
-            if w["flag"]:
-                assigns.append(("rf%d" % i, w["flag"], "uint8_t"))
-        for j, w in enumerate(st.imm):
-            if w["const"] is None:
-                assigns.append(("m%d" % j, w["val"], "uint32_t"))
-            if w["flag"]:
-                assigns.append(("mf%d" % j, w["flag"], "uint8_t"))
-        assigns = [a for a in assigns if a[0] != a[1]]
-        if assigns:
-            self.emit(ind + "{ " + " ".join("%s _%s = %s;" % (ty, d, s) for d, s, ty in assigns)
-                      + " " + " ".join("%s = _%s;" % (d, d) for d, s, ty in assigns) + " }")
+        self.moves(st, ind)
         self.emit(ind + "goto L%d;" % self.labels[key])
+
+    def commit(self, label, st, known):
+        """The top of a cycle: may it still run, then the writes that land in it."""
+        e = self.emit
+        e("    if (__builtin_expect(c->cycle >= end, 0)) { c->jit_exit[%d]++; goto X%d; }" % (EXIT_BUDGET, label))
+        e("    if (__builtin_expect(c->code_gen != gen, 0)) { c->jit_exit[%d]++; goto X%d; }" % (EXIT_GEN, label))
+        if st.pre:
+            e("    c66x_jit_pre_commit(c);")
+            known = {}
+        for w in [w for w in st.ring if w["land"] == 0] + st.imm:
+            if w["kind"] == WK_REG:
+                e("    " + guarded(w["flag"], "c->reg[%d] = %s;" % (w["idx"], w["val"])))
+                known.pop(w["idx"], None)
+                if w["const"] is not None and not w["flag"]:
+                    known[w["idx"]] = (w["const"], 0)
+            else:
+                e("    " + guarded(w["flag"], "JIT_API(c)->ctrl_write(c, %d, %s);" % (w["idx"], w["val"])))
+        return known
+
+    def committed(self, label, st):
+        """The way out behind a cycle's commit, for the core to run the cycle itself."""
+        self.emit("P%d: ;" % label)
+        bits = [("(%s ? %s : 0)" % (w["flag"], "0x%xull" % (1 << w["idx"])) if w["flag"] else "0x%xull" % (1 << w["idx"]))
+                for w in st.imm if w["kind"] == WK_REG]
+        self.emit("    c->wmask = %s; c->jit_committed = 1;" % (" | ".join(bits) if bits else "0"))
+        self.put_back(st, "0", "    ", ring_after_commit=True)
+        self.emit("    return;")
+
+    def issue(self, st, buf, pm, ring, queue, known):
+        """The loop buffer's instructions and the packet beside them: the cycle's new writes."""
+        e = self.emit
+        new_ring, new_imm = [], []
+        dummy = Rec()
+        dummy.next = 0
+        pm_ins = [ins for ins in (pm.insns if pm else []) if ins.name not in LOOP_SKIP and ins.name != "spmaskr"]
+        order, first_store = run_order([(ins, dummy) for ins in buf] + [(ins, pm) for ins in pm_ins])
+        if st.mcnop:
+            e("    c->mcnop = %d;" % (st.mcnop - 1))
+        if pm is not None:
+            e("    c->exec_pc = %s; c->pc = %s;" % (u32(pm.pc), u32(pm.next)))
+        self.cur_ring, self.cur_pre = ring, st.pre
+        for ins, owner in order:
+            if ins is first_store:
+                e("    c->store_now = 1;")
+            self.deps.add(ins.addr & ~31)
+            self.insn(ins, owner, new_ring, new_imm, queue, known)
+        if pm is not None:
+            for ins in pm.insns:
+                self.deps.add(ins.addr & ~31)
+        if first_store is not None:
+            e("    c->store_now = 0;")
+        e("    if (c->npst) JIT_API(c)->flush_stores(c);")
+        if pm is not None:
+            e("    c->branch_block = %s;" % ("5" if pm.branched else "c->branch_block ? c->branch_block - 1 : 0"))
+            if pm.xnops:
+                e("    if (c->mcnop < %d) c->mcnop = %d;" % (pm.xnops, pm.xnops))
+        return new_ring, new_imm
 
     def cycle(self, label, st, root=False):
         e = self.emit
@@ -1878,19 +1944,7 @@ class KernelGen(RegionGen):
         e("L%d: ; /* offset %d pre %d r%d m%d */" % (label, off, st.pre, len(st.ring), len(st.imm)))
         known = dict(st.known)
         if not root:
-            e("    if (__builtin_expect(c->cycle >= end, 0)) { c->jit_exit[%d]++; goto X%d; }" % (EXIT_BUDGET, label))
-            e("    if (__builtin_expect(c->code_gen != gen, 0)) { c->jit_exit[%d]++; goto X%d; }" % (EXIT_GEN, label))
-            if st.pre:
-                e("    c66x_jit_pre_commit(c);")
-                known = {}
-            for w in [w for w in st.ring if w["land"] == 0] + st.imm:
-                if w["kind"] == WK_REG:
-                    e("    " + guarded(w["flag"], "c->reg[%d] = %s;" % (w["idx"], w["val"])))
-                    known.pop(w["idx"], None)
-                    if w["const"] is not None and not w["flag"]:
-                        known[w["idx"]] = (w["const"], 0)
-                else:
-                    e("    " + guarded(w["flag"], "JIT_API(c)->ctrl_write(c, %d, %s);" % (w["idx"], w["val"])))
+            known = self.commit(label, st, known)
         ring = [dict(w) for w in st.ring if (root or w["land"] > 0)]
         if k.creg >= 0:
             e("    c->cond_hist[c->cycle & 7] = c->reg[%d];" % k.creg)
@@ -1953,6 +2007,7 @@ class KernelGen(RegionGen):
             e("        %sc->spl.last_iter = (int)((c->cycle - c->spl.t0 + 1) / %d);" % (step, k.ii))
             e("    } else {")
             e("        JIT_API(c)->spl_end_cycle(c);")
+            self.reloads(nxt)
             e("        if (!c->spl.active || c->spl.terminated || c->spl.abrupt) {")
             e("            c->cycle++;")
             self.count("            ", EXIT_STUB, (k.addr, "kernel ends"))
@@ -1968,6 +2023,9 @@ class KernelGen(RegionGen):
             self.put_back(st, "0", "    ")
             self.emit("    return;")
             self.body = hot
+
+    def reloads(self, nxt):
+        """Code for a kernel's end that is not the loop's (NestGen)."""
 
     def generate(self):
         k = self.k
@@ -2005,6 +2063,216 @@ class KernelGen(RegionGen):
         return "\n".join(decl + self.body + self.cold + ["}", self.entry_point()]), len(self.labels)
 
 
+class NestGen(KernelGen):
+    """A nested loop's kernel, and from its end through the outer code and the
+    reload back into it (SPRUFE8 7.9.6): with a short inner loop most of its time
+    is there. State pc is the kernel's offset, or a tuple:
+      ("E", n, on, pc)          n cycles after the last iteration started; fetch
+                                is on from n = on, at pc
+      ("R", r, n0, held, pc)    r cycles into the reloaded body, the invocation
+                                before it draining at n = r + n0; held: the outer
+                                loop's branch has landed and fetch is off
+    c->spl and c->rl are kept as the interpreter keeps them, so any cycle can go
+    back to it, and does where the code is not the shape above: the last pass of
+    the outer loop, a count that runs out before every stage has started."""
+
+    def __init__(self, dec, k, max_nodes, uid, sites, kind_w, kind_sploop):
+        KernelGen.__init__(self, dec, k, max_nodes, uid, sites, kind_w)
+        self.kind_sploop = kind_sploop
+        self.outer = {}
+        self.why = self.plan()
+
+    def plan(self):
+        dec, k = self.dec, self.k
+        if k.creg < 0 or k.kind == self.kind_w:
+            return "not a nested loop"
+        if k.dynlen <= k.ii:
+            return "one stage"
+        pk0 = dec.packet(k.addr)
+        if pk0 is None or pk0.pc != k.addr:
+            return "sploop packet"
+        why, rows, body, self.fd, _, self.post_pc = loading(dec, pk0, k.ii)
+        if why:
+            return why
+        if [list(b) for b in body] != [list(b) for b in k.body]:
+            return "body differs from the recorded one"
+        # the delay and where fetch goes on are read from the loading packets
+        self.deps |= {ins.addr & ~31 for row in rows if row["pm"] for ins in row["pm"].insns}
+        return None
+
+    def reloads(self, nxt):
+        # c->pc is a branch's target after the first reload, not always the code behind the loop
+        self.emit("        if (c->spl.loading == SPL_EPILOG && c->rl.wait && c->pc == %s) {" % u32(self.post_pc))
+        self.emit("            c->cycle++;")
+        self.transition(State(("E", 0, self.fd, self.post_pc), 0, [], [dict(w) for w in nxt.ring], nxt.imm, nxt.pre,
+                              nxt.known), "            ")
+        self.emit("        }")
+
+    def packet(self, st):
+        """(the packet the outer code issues in this state or None, why it cannot run compiled or None)"""
+        if st.mcnop or (st.pc[0] == "E" and st.pc[1] < st.pc[2]) or (st.pc[0] == "R" and (st.pc[3] or st.pc[1] >= self.k.dynlen)):
+            return None, None
+        pc = st.pc[-1]
+        if pc not in self.outer:
+            self.outer[pc] = self.outer_packet(pc)
+        return self.outer[pc]
+
+    def outer_packet(self, pc):
+        pm = fetched(self.dec, pc) if pc != self.dec.idle_head else None
+        if pm is None:
+            return None, "outer packet"
+        names = {ins.name for ins in pm.insns}
+        for ins in pm.insns:
+            if ins.name == "spmaskr" or (ins.fop == "branch" and ins.ops[0].kind != OPK_REG):
+                continue
+            why = "nested sploop" if ins.name in LOOP_SKIP - {"spmask"} else loop_insn_ok(self.dec, ins)
+            if why:
+                return None, "outer packet: " + why
+        if "spmaskr" in names and "mvc" in names:
+            return None, "outer packet: mvc beside spmaskr"      # it may read the count the reload sets
+        return pm, None
+
+    def buffered(self, st, mask):
+        """What the loop buffer issues, as spl_nested_insns has it: the oldest iteration first."""
+        ii, dynlen = self.k.ii, self.k.dynlen
+        n = st.pc[1] if st.pc[0] == "E" else st.pc[1] + st.pc[2]
+        at = [o for o in range(n + ii * self.nstage, n, -ii) if o < dynlen]
+        if st.pc[0] == "R":
+            r = st.pc[1]
+            at += [r - i * ii for i in range(r // ii + 1) if r - i * ii < dynlen]
+        insns = [self.dec.insn(a) for o in at for a in self.k.body[o]]
+        return [ins for ins in insns if ins.unit < 0 or not (mask >> ins.unit) & 1]
+
+    def put_back(self, st, pc_expr, ind, ring_after_commit=False):
+        if isinstance(st.pc, tuple):
+            self.emit(ind + "c->mcnop = %d;" % st.mcnop)
+        KernelGen.put_back(self, st, pc_expr, ind, ring_after_commit)
+
+    def transition(self, st, ind="    "):
+        if isinstance(st.pc, tuple):
+            why = self.packet(st)[1]
+            if st.queue and st.queue[0]["rem"] <= 1 and (st.pc[0] == "E" or st.pc[1] + 1 >= self.k.dynlen):
+                why = "a branch out of the loop"
+            if why:
+                self.count(ind, EXIT_STUB, (self.k.addr, why))
+                self.put_back(st, "0", ind)
+                self.emit(ind + "return;")
+                return
+        KernelGen.transition(self, st, ind)
+
+    def cycle(self, label, st, root=False):
+        if not isinstance(st.pc, tuple):
+            KernelGen.cycle(self, label, st, root)
+            return
+        e = self.emit
+        k = self.k
+        ii, reloading, at = k.ii, st.pc[0] == "R", st.pc[1]
+        pm = self.packet(st)[0]
+        reload = pm is not None and not reloading and any(ins.name == "spmaskr" for ins in pm.insns)
+        boundary = reloading and (at + 1) % ii == 0
+        e("L%d: ; /* %s mcnop %d pre %d q%d r%d m%d */" % (label, " ".join(str(x) for x in st.pc[:-1]), st.mcnop, st.pre,
+                                                         len(st.queue), len(st.ring), len(st.imm)))
+        known = self.commit(label, st, dict(st.known))
+        ring = [dict(w) for w in st.ring if w["land"] > 0]
+        hits = [w for w in st.imm if pm is not None and w["kind"] == WK_REG and (pm.xmask >> w["idx"]) & 1]
+        # a stall cycle issues nothing and skips the end of the loop's cycle too
+        stalls_out = hits and reloading and (boundary or at + 1 >= k.dynlen)
+        tests = []
+        if stalls_out:
+            tests += [w["flag"] or "1" for w in hits]
+        if reload:
+            tests.append("c->cr[CR_RILC] == 0")
+        if boundary:
+            tests.append("c->cr[CR_ILC] == 0")
+            if at >= k.dynlen:
+                tests.append("(irq_possible(c) && pending_interrupt(c))")
+        if tests:
+            e("    if (__builtin_expect(%s, 0)) { c->jit_exit[%d]++; goto P%d; }" % (" || ".join(tests), EXIT_STUB, label))
+        e("    c->cond_hist[c->cycle & 7] = c->reg[%d];" % k.creg)
+        always = any(not w["flag"] for w in hits)
+        if hits and not stalls_out:
+            e("    if (%s) {" % ("1" if always else " || ".join(w["flag"] for w in hits)))
+            e("        c->st.stalls++; c->wq_base--; c->cycle++;")
+            self.transition(State((st.pc[0], at + 1) + st.pc[2:], 0, [dict(q) for q in st.queue], [dict(w) for w in ring],
+                                  [], st.pre, self.trim(known)), "        ")
+            e("    }")
+        if not always:
+            self.go_on(st, pm, reload, boundary, ring, known)
+        hot, self.body = self.body, self.cold
+        self.emit("X%d: ;" % label)
+        self.put_back(st, "0", "    ")
+        self.emit("    return;")
+        if tests:
+            self.committed(label, st)
+        self.body = hot
+
+    def go_on(self, st, pm, reload, boundary, ring, known):
+        """The rest of a cycle that does not stall."""
+        e = self.emit
+        k = self.k
+        reloading, at, pc = st.pc[0] == "R", st.pc[1], st.pc[-1]
+        mask = 0
+        for ins in pm.insns if pm else []:
+            if ins.name in ("spmask", "spmaskr") and ins.ops:
+                mask |= ins.ops[0].val
+        queue = [dict(q) for q in st.queue]
+        new_ring, new_imm = self.issue(st, self.buffered(st, mask), pm, ring, queue, known)
+        mcnop = max(st.mcnop - 1, 0)
+        if pm is not None:
+            pc, mcnop = pm.next, pm.xnops
+        if reload:
+            e("    c->rl = (spl_reload){ .old_last = c->spl.last_iter, .old_t0 = c->spl.t0 };")
+            e("    c->spl.t0 = c->spl.drain_start = c->cycle + 1; c->spl.loading = SPL_RELOADING; c->spl.kind = %d;"
+              % self.kind_sploop)
+            e("    c->spl.terminated = 0; c->spl.last_iter = 0; c->cr[CR_ILC] = c->cr[CR_RILC] - 1;")
+            to = ("R", 0, at + 1, False, pc)
+        elif not reloading:
+            on = st.pc[2]
+            if at + 1 >= k.dynlen - k.ii and on > at + 1:
+                on = at + 1                 # fetch does not wait out a delay longer than the epilog
+                e("    c->spl.drain_start = c->cycle + 1 - c->spl.fetch_delay;")
+            to = ("E", at + 1, on, pc)
+        else:
+            if boundary:
+                e("    c->cr[CR_ILC]--; c->spl.last_iter = %d;" % ((at + 1) // k.ii))
+            if at + 1 == k.dynlen:
+                e("    c->spl.resumed = 0; c->spl.loading = SPL_LOADED;")
+            to = ("R", at + 1) + st.pc[2:-1] + (pc,)
+        for w in ring:
+            w["land"] -= 1
+        ring = ring + new_ring
+        for q in queue:
+            q["rem"] -= 1
+        pre, known = max(st.pre - 1, 0), self.trim(known)
+
+        def on_to(to, mcnop, queue, ind):
+            e(ind + "c->cycle++;")
+            if to[0] == "R" and to[1] == self.nstage * k.ii and not mcnop and not queue:
+                to = 0                      # every stage runs: the kernel again
+            elif to[0] == "R" and to[1] >= self.nstage * k.ii:
+                nxt = State(to, mcnop, queue, ring, new_imm, pre, known)
+                self.count(ind, EXIT_STUB, (k.addr, "reload into the kernel"))
+                self.put_back(nxt, "0", ind)
+                e(ind + "return;")
+                return
+            self.transition(State(to, mcnop, queue, [dict(w) for w in ring], new_imm, pre, dict(known)), ind)
+
+        if not queue or queue[0]["rem"] > 0:
+            on_to(to, mcnop, queue, "    ")
+            return
+        # the outer loop's branch lands: the loop waits at its target with fetch off
+        q0, rest = queue[0], queue[1:]
+        ind = "    "
+        if q0["flag"]:
+            e("    if (%s) {" % q0["flag"])
+            ind = "        "
+        e(ind + "c->pc = %s; c->mcnop = 0; c->spl.loading = SPL_RELOADING_HELD; c->branch_block = 0;" % u32(q0["tconst"]))
+        on_to(to[:3] + (True, 0), 0, rest, ind)
+        if q0["flag"]:
+            e("    }")
+            on_to(to, mcnop, rest, "    ")
+
+
 # --------------------------------------------------------------------------
 # whole SPLOOP invocations (c16, ABI 11)
 #
@@ -2023,8 +2291,8 @@ class KernelGen(RegionGen):
 # ("D", j) drain/refill cycle j after the last iteration started.
 
 PM_REFILL = 6          # c66x_core_int.h
-# SPKERNELR and SPMASKR belong to a nested loop's reload, which the interpreter
-# runs: not skipped, a loop with one in its body is refused as control flow.
+# SPKERNELR and SPMASKR belong to a nested loop's reload, which NestGen or the
+# interpreter runs: not skipped, a loop with one in its body is refused as control flow.
 LOOP_SKIP = {"sploop", "sploopd", "sploopw", "spkernel", "spmask"}
 
 
@@ -2271,19 +2539,7 @@ class LoopGen(KernelGen):
         boundary = (phase == "L" and (idx + 1) % ii == 0) or (phase == "S" and idx == ii - 1)
         early3 = phase == "L" and k.kind != self.kind_sploop and idx + 1 <= 3
         if not root:
-            e("    if (__builtin_expect(c->cycle >= end, 0)) { c->jit_exit[%d]++; goto X%d; }" % (EXIT_BUDGET, label))
-            e("    if (__builtin_expect(c->code_gen != gen, 0)) { c->jit_exit[%d]++; goto X%d; }" % (EXIT_GEN, label))
-            if st.pre:
-                e("    c66x_jit_pre_commit(c);")
-                known = {}
-            for w in [w for w in st.ring if w["land"] == 0] + st.imm:
-                if w["kind"] == WK_REG:
-                    e("    " + guarded(w["flag"], "c->reg[%d] = %s;" % (w["idx"], w["val"])))
-                    known.pop(w["idx"], None)
-                    if w["const"] is not None and not w["flag"]:
-                        known[w["idx"]] = (w["const"], 0)
-                else:
-                    e("    " + guarded(w["flag"], "JIT_API(c)->ctrl_write(c, %d, %s);" % (w["idx"], w["val"])))
+            known = self.commit(label, st, known)
             tests = []
             if pm is not None:
                 hits = [w for w in st.imm if w["kind"] == WK_REG and (pm.xmask >> w["idx"]) & 1]
@@ -2305,31 +2561,7 @@ class LoopGen(KernelGen):
                     self.emit_fill([], "c->cr[CR_ILC]", stores, known,
                                    " c->spl.last_iter = (int)(c->cycle - c->spl.t0);")
         ring = [dict(w) for w in st.ring if (root or w["land"] > 0)]
-        new_ring, new_imm = [], []
-        dummy = Rec()
-        dummy.next = 0
-        pm_ins = [ins for ins in (pm.insns if pm else []) if ins.name not in LOOP_SKIP]
-        order, first_store = run_order([(ins, dummy) for ins in buf] + [(ins, pm) for ins in pm_ins])
-        if st.mcnop:
-            e("    c->mcnop = %d;" % (st.mcnop - 1))
-        if pm is not None:
-            e("    c->exec_pc = %s; c->pc = %s;" % (u32(pm.pc), u32(pm.next)))
-        self.cur_ring, self.cur_pre = ring, st.pre
-        for ins, owner in order:
-            if ins is first_store:
-                e("    c->store_now = 1;")
-            self.deps.add(ins.addr & ~31)
-            self.insn(ins, owner, new_ring, new_imm, [], known)
-        if pm is not None:
-            for ins in pm.insns:
-                self.deps.add(ins.addr & ~31)
-        if first_store is not None:
-            e("    c->store_now = 0;")
-        e("    if (c->npst) JIT_API(c)->flush_stores(c);")
-        if pm is not None:
-            e("    c->branch_block = %s;" % ("5" if pm.branched else "c->branch_block ? c->branch_block - 1 : 0"))
-            if pm.xnops:
-                e("    if (c->mcnop < %d) c->mcnop = %d;" % (pm.xnops, pm.xnops))
+        new_ring, new_imm = self.issue(st, buf, pm, ring, [], known)
         for w in ring:
             w["land"] -= 1
         ring = ring + new_ring
@@ -2386,12 +2618,7 @@ class LoopGen(KernelGen):
             self.put_back(st, "0", "    ")
             self.emit("    return;")
             if post_used:
-                self.emit("P%d: ;" % label)
-                bits = [("(%s ? %s : 0)" % (w["flag"], "0x%xull" % (1 << w["idx"])) if w["flag"] else "0x%xull" % (1 << w["idx"]))
-                        for w in st.imm if w["kind"] == WK_REG]
-                self.emit("    c->wmask = %s; c->jit_committed = 1;" % (" | ".join(bits) if bits else "0"))
-                self.put_back(st, "0", "    ", ring_after_commit=True)
-                self.emit("    return;")
+                self.committed(label, st)
             self.body = hot
 
     def root_cycle(self):
@@ -2905,12 +3132,26 @@ static inline int jit_in_ram(const ramreg *rr, uint32_t ea, unsigned n)
     return (uint64_t)(uint32_t)(ea - rr->base) + n <= rr->size;
 }
 
+/* The region of an access that missed the last one's: a loop that works in two
+ * regions misses on every other access. An address that a synced mapping may
+ * hold goes to the core as before. */
+static inline ramreg *jit_other_ram(c66x_core *c, uint32_t ea, unsigned n)
+{
+    for (unsigned i = 0; i < c->nram && !c->sync_size; i++) {
+        if (jit_in_ram(&c->ram[i], ea, n)) {
+            c->last_ram = i;
+            break;
+        }
+    }
+    return &c->ram[c->last_ram];
+}
+
 /* fop_run's F_LOAD inline RAM read, which an armed idle loop (outside its
  * interrupts, until a side effect) sends through the core */
 static __attribute__((noinline, cold)) uint32_t jit_load_slow(c66x_core *c, uint32_t ea, unsigned n, uint64_t cyc,
                                                              uint32_t pc)
 {
-    ramreg *rr = &c->ram[c->last_ram];
+    ramreg *rr = jit_other_ram(c, ea, n);
     c->cycle = cyc;
     c->exec_pc = pc;
     if ((!c->idle_armed || c->isr_depth || c->idle_fx) && jit_in_ram(rr, ea, n)) {
@@ -2938,7 +3179,7 @@ static inline uint32_t jit_load(c66x_core *c, uint32_t ea, unsigned n, uint64_t 
 static __attribute__((noinline, cold)) void jit_store_slow(c66x_core *c, uint32_t ea, uint32_t v, unsigned n,
                                                            uint64_t cyc, uint32_t pc)
 {
-    ramreg *rr = &c->ram[c->last_ram];
+    ramreg *rr = jit_other_ram(c, ea, n);
     c->cycle = cyc;
     c->exec_pc = pc;
     if (c->store_now && !c->watch_fn && (!c->idle_armed || c->idle_fx) && jit_in_ram(rr, ea, n)) {
@@ -3065,6 +3306,18 @@ WIDE_PRELUDE = r'''
  * memcpy permits unaligned host accesses without aliasing violations. */
 static __attribute__((noinline)) uint64_t jit_load64_slow(c66x_core *c, uint32_t ea, uint64_t cyc, uint32_t pc)
 {
+    if (!c->idle_armed && !c->sync_size) {
+        ramreg *rr = jit_other_ram(c, ea, 8);
+
+        if (jit_in_ram(rr, ea, 8)) {
+            uint64_t v;
+            memcpy(&v, rr->host + (ea - rr->base), 8);
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+            v = __builtin_bswap64(v);
+#endif
+            return v;
+        }
+    }
     uint32_t lo = jit_load(c, ea, 4, cyc, pc);
     uint32_t hi = jit_load(c, ea + 4, 4, cyc, pc);
     return ((uint64_t)hi << 32) | lo;
@@ -3170,13 +3423,15 @@ def main():
     ap.add_argument("--kernels", type=int, default=64, help="most SPLOOP kernels to compile")
     ap.add_argument("--fn-nodes", dest="fn_nodes", type=int, default=FN_NODES, help="states per generated C function")
     ap.add_argument("--clean-prof", dest="clean_prof", default=None,
-                    help="profile dir (taken with a module loaded) whose free interpreted packets become clean-only roots")
+                    help="profile dirs (taken with a module loaded) whose free interpreted packets become clean-only roots")
     ap.add_argument("--clean-roots", dest="clean_roots", type=int, default=0,
                     help="most clean-only roots, from --clean-prof (default: the profile)")
     # Compiled drain cycles are exact but cost more than they save: 25.9 M entries
     # for 134 M cycles (5 cycles an entry) made the replay 104.8 vs 123.7 M/s.
     ap.add_argument("--drain", dest="drain", action="store_true",
                     help="compile each kernel's drain cycles too (ABI 10; measured slower)")
+    ap.add_argument("--reloads", action="store_true",
+                    help="compile a nested loop's outer code and the reload of its inner loop with the kernel")
     ap.add_argument("--clean-min", dest="clean_min", type=int, default=0,
                     help="minimum free entries for a clean-only root (default: --min)")
     ap.add_argument("--dispatch-called", dest="dispatch_called", action="store_true",
@@ -3193,7 +3448,7 @@ def main():
     ap.add_argument("--qroots", type=int, default=0,
                     help="roots entered with one branch in flight, one per branch target (c16, ABI 12)")
     ap.add_argument("--qmin", type=int, default=100000, help="minimum interpreted runs for a queued-branch root")
-    ap.add_argument("--qprof", default=None, help="profile dir whose qprof lines pick --qroots (default --clean-prof)")
+    ap.add_argument("--qprof", default=None, help="profile dirs whose qprof lines pick --qroots (default --clean-prof)")
     ap.add_argument("--loop-heads", dest="loop_heads", type=int, default=0,
                     help="extra roots at the heads of loops run with their back-branch in flight (qprof targets)")
     ap.add_argument("--loops", type=int, default=0,
@@ -3216,7 +3471,7 @@ def main():
                     help="the busy-wait head regions stop at (default: the one the profiled machine skipped)")
     a = ap.parse_args()
     if a.clean_roots and not a.clean_prof:
-        a.clean_prof = a.prof.split(",")[0]
+        a.clean_prof = a.prof
     WIDE_MEM = a.wide_mem
     NEAREST = a.nearest
     if a.copy_burst and not WIDE_MEM:
@@ -3275,12 +3530,9 @@ def main():
         # back-branch in flight is worth its run count, not its free count: the
         # interpreter enters 0x8006CDE0 free 11 k times and runs it 6.5 M times
         # (c16). Heads are the targets of the profile's queued branches.
-        qsrc = a.clean_prof or a.prof.split(",")[0]
         heads = {}
-        for line in open(os.path.join(qsrc, "profile.txt")):
-            t = line.split()
-            if t[0] == "qprof":
-                heads[int(t[3], 16)] = heads.get(int(t[3], 16), 0) + int(t[4])
+        for (pc, rem, target), n in queued_counts(a.clean_prof or a.prof).items():
+            heads[target] = heads.get(target, 0) + n
         prof_by = {pc: (n, nfree) for pc, n, nfree in dec.prof}
         extra = 0
         for pc, q in sorted(heads.items(), key=lambda x: -x[1]):
@@ -3309,12 +3561,8 @@ def main():
     for pc in roots:
         mg.add_root(pc)
     if a.clean and a.clean_prof and a.clean_roots:
-        extra = []
-        for line in open(os.path.join(a.clean_prof, "profile.txt")):
-            t = line.split()
-            if t[0] == "prof":
-                extra.append((int(t[3]), int(t[1], 16)))
-        extra.sort(reverse=True)
+        free = profile_counts(a.clean_prof, "prof", lambda t: int(t[1], 16), 3)
+        extra = sorted(((n, pc) for pc, n in free.items()), reverse=True)
         taken = 0
         for nfree, pc in extra:
             if taken >= a.clean_roots or nfree < (a.clean_min or a.min):
@@ -3327,13 +3575,7 @@ def main():
     if a.qroots:
         # Packets the interpreter ran with one branch in flight, one root per
         # branch target (a loop's packets all share it), the most-run first.
-        qdir = a.qprof or a.clean_prof or a.prof.split(",")[0]
-        qs = []
-        for line in open(os.path.join(qdir, "profile.txt")):
-            t = line.split()
-            if t[0] == "qprof":
-                qs.append((int(t[4]), int(t[1], 16), int(t[2]), int(t[3], 16)))
-        qs.sort(reverse=True)
+        qs = sorted(((n, *at) for at, n in queued_counts(a.qprof or a.clean_prof or a.prof).items()), reverse=True)
         by_target, qtaken = {}, 0
         for cnt, pc, rem, target in qs:
             if qtaken >= a.qroots or cnt < a.qmin:
@@ -3392,7 +3634,11 @@ def main():
         if why_k:
             print("kernel 0x%08x (%d cycles) not compiled: %s" % (k.addr, k.cycles, why_k), file=sys.stderr)
             continue
-        kg = KernelGen(dec, k, a.nodes, uid, sites, kind_w)
+        kg = NestGen(dec, k, a.nodes, uid, sites, kind_w, handler_number("H_SPLOOP")) if a.reloads and k.creg >= 0 else None
+        if kg is None or kg.why:
+            if kg is not None:
+                print("kernel 0x%08x: reload not compiled: %s" % (k.addr, kg.why), file=sys.stderr)
+            kg = KernelGen(dec, k, a.nodes, uid, sites, kind_w)
         code, nn = kg.generate()
         nodes += nn
         codes.append(code)

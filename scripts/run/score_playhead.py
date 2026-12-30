@@ -46,11 +46,13 @@ import re
 import struct
 import sys
 from collections import namedtuple
+from pathlib import Path
 
 from PIL import Image
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from launcher import screen  # noqa: E402
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from launcher import screen
 
 # The red error banner across the readout, "E-8302: CANNOT PLAY TRACK(000B)".
 # The firmware's ErrEnd log line does not always accompany it.
@@ -276,4 +278,5 @@ def main():
                   "(remain-sig distinct: %d)" % len({r[3] for r in healthy}))
 
 
-main()
+if __name__ == "__main__":
+    main()

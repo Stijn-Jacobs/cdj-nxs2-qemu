@@ -10,8 +10,6 @@ from types import SimpleNamespace
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from launcher import deck, host, model, sites, start  # noqa: E402
 
@@ -154,8 +152,7 @@ def test_dry_run_lists_both_decks(tree, monkeypatch, capsys):
 
 HOLDS = """
 import sys
-sys.path.insert(0, %r)
-import cdj_ports
+from scripts.run import cdj_ports
 cdj_ports.hold_file(sys.argv[1])
 print("held", flush=True)
 sys.stdin.read()
@@ -169,8 +166,8 @@ def test_a_second_start_of_a_player_that_runs_says_so_and_starts_nothing(tree, m
     monkeypatch.setattr(host, "windows_reserved_ranges", lambda proto: [])
     ran = []
     monkeypatch.setattr(deck, "command", lambda *a, **k: ran.append(a) or ([], {}))
-    first = subprocess.Popen([sys.executable, "-c", HOLDS % os.path.dirname(host.cdj_ports.__file__),
-                              os.path.join(tree.logs, held)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    first = subprocess.Popen([sys.executable, "-c", HOLDS, os.path.join(tree.logs, held)],
+                             cwd=host.module("")[0], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     try:
         assert first.stdout.readline().strip() == "held"
         assert deck.start(m, dict(QEMU), dry=False, decks=decks) == 1

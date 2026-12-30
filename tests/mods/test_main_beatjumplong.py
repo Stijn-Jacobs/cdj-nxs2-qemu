@@ -10,9 +10,12 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
+import routines
 from helpers import path
 from test_main_phrase import RET, STACK, Sh4
+
+MAIN = patch_image.IMAGES['main']
 
 REAL_MAIN = path('..', 'extract', 'main_unpacked.bin')
 needs_main = pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason='extract/main_unpacked.bin not present')
@@ -47,7 +50,7 @@ class Cpu(Sh4):
 def posted(beats, back=0, loop=0, media=3, tempo=12800, room=100, quantize=0, track=GRID, grid=1, count=1):
     """The beats the pass posts for a key of `beats`."""
     cpu = Cpu()
-    with open(patch_main.blob_path('beatjumplong'), 'rb') as f:
+    with open(routines.blob('main', 'beatjumplong'), 'rb') as f:
         cpu.write(CODE, f.read())
     cpu.put32(CONTEXT + 32, LOADED)
     cpu.put32(LOADED + 0x1B4, track)
@@ -112,7 +115,7 @@ def stock():
 @needs_main
 def test_the_real_main_takes_it_at_the_post_and_keeps_its_table(stock):
     report = {}
-    out = patch_main.patch(stock, ['beatjumplong'], report=report)
+    out = MAIN.patch(stock, ['beatjumplong'], report=report)
     assert report['beatjumplong'] == ('applied', '')
     changed = [BASE + k for k in range(len(stock)) if stock[k] != out[k]]
     below = [a for a in changed if a < 0x08110000]
@@ -123,7 +126,7 @@ def test_the_real_main_takes_it_at_the_post_and_keeps_its_table(stock):
 
 @needs_main
 def test_a_patched_image_is_recognised(stock):
-    once = patch_main.patch(stock, ['beatjumplong'])
+    once = MAIN.patch(stock, ['beatjumplong'])
     report = {}
-    assert patch_main.patch(once, ['beatjumplong'], report=report) == once
+    assert MAIN.patch(once, ['beatjumplong'], report=report) == once
     assert report['beatjumplong'] == ('present', '')

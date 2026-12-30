@@ -28,8 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 EMU = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import dspfind
-import patch_gui
-import patch_main
+import patch_image
 import routines
 
 SH = 'sh4-linux-gnu-'
@@ -62,20 +61,18 @@ def c6x(source, at):
 
 def main_routines():
     yield LIVEPATCH, lambda source: sh(source, 'sh4a', '<')
-    for model, patches in patch_main.PATCH_SETS.items():
+    yield from sh_routines('main', 'sh4a')
+
+
+def sh_routines(image, isa):
+    for model, patches in patch_image.PATCH_SETS[image].items():
         order = patches.profile.byteorder
         for name in patches.mods:
-            yield routines.source('main', name, model), lambda source, order=order: sh(source, 'sh4a', order)
-
-
-def gui_routines():
-    for model, patches in patch_gui.PATCH_SETS.items():
-        for name in patches.mods:
-            yield routines.source('gui', name, model), lambda source: sh(source, 'sh2a', '>')
+            yield routines.source(image, name, model), lambda source, order=order: sh(source, isa, order)
 
 
 def dsp_routines():
-    for model, patches in patch_main.DSP_SETS.items():
+    for model, patches in patch_image.PATCH_SETS['dsp'].items():
         if isinstance(patches.profile, dspfind.DspShiProfile):
             continue
         for mod in patches.mods.values():
@@ -84,7 +81,7 @@ def dsp_routines():
                     yield routines.source('dsp', name, model), lambda source, at=at: c6x(source, at)
 
 
-IMAGES = {'main': main_routines, 'gui': gui_routines, 'dsp': dsp_routines}
+IMAGES = {'main': main_routines, 'gui': lambda: sh_routines('gui', 'sh2a'), 'dsp': dsp_routines}
 
 
 def main():

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """scripts/run/warm_jit.py: the sweep schedule and the virtual-clock reader."""
-import warm_jit as wj
-from helpers import run_script
+from scripts.run import warm_jit as wj
+from helpers import run_module
 
 
 def test_schedule_repeats_the_plan_every_period():
@@ -52,6 +52,6 @@ def test_vclock_wait_until(tmp_path, capsys):
 
 
 def test_print_plan_cli():
-    r = run_script("scripts/run/warm_jit.py", "t", "--start", "0", "--duration", "6", "--print-plan")
+    r = run_module("scripts.run.warm_jit", "t", "--start", "0", "--duration", "6", "--print-plan")
     assert r.returncode == 0, r.stderr
     assert r.stdout.split("\n")[:2] == ["    0.0  MASTER TEMPO", "    3.0  fader 100"]

@@ -2,17 +2,11 @@
 """launcher/mod_regress.py without firmware: which mods a push selects, how a
 mod's check.json is read, and the spec a mod's run gets."""
 import json
-import os
-import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import mod_regress, mods, release_check  # noqa: E402
-from launcher.layout import Layout  # noqa: E402
+from launcher import mod_regress, mods, release_check
+from launcher.layout import Layout
 
 KEYS = ["gate_cue", "key_shift", "track_filter"]
 GATE = mods.Mod("gate_cue", "CDJ_MAIN_GATECUE+CDJ_MAIN_GATECUEPRESS", "1", "0", "off", "cdj2000nxs2", "")
@@ -31,7 +25,7 @@ def test_a_folder_that_is_no_mod_is_ignored():
     assert mod_regress.changed(["mods/__pycache__/x.pyc", "mods/old_mod/mod.conf"], KEYS) == []
 
 
-@pytest.mark.parametrize("path", ["modtools/patch_main.py", "modtools/memory/main_livepatch.bin", "launcher/mods.py",
+@pytest.mark.parametrize("path", ["modtools/patch_image.py", "modtools/memory/main_livepatch.bin", "launcher/mods.py",
                                   "launcher/release_check.py", "launcher/mod_regress.py",
                                   ".github/workflows/mod-check.yml", ".github/actions/setup-player/action.yml"])
 def test_a_shared_patch_tool_selects_every_mod(path):
@@ -170,10 +164,10 @@ def test_the_mod_a_mod_needs_is_on_in_both_arms():
 
 
 def test_a_patch_that_found_no_site_is_named(tmp_path):
-    (tmp_path / "run-x.txt").write_text("[pb1] patch_main: gate cue at 0x1\n"
-                                        "[pb1] patch_main: gate cue press not applied: no site\n")
-    assert mod_regress.patch_failures(str(tmp_path)) == ["patch_main: gate cue press not applied: no site"]
-    (tmp_path / "run-x.txt").write_text("[pb1] patch_main: gate cue at 0x1\n")
+    (tmp_path / "run-x.txt").write_text("[pb1] patch_image: gate cue at 0x1\n"
+                                        "[pb1] patch_image: gate cue press not applied: no site\n")
+    assert mod_regress.patch_failures(str(tmp_path)) == ["patch_image: gate cue press not applied: no site"]
+    (tmp_path / "run-x.txt").write_text("[pb1] patch_image: gate cue at 0x1\n")
     assert mod_regress.patch_failures(str(tmp_path)) == []
 
 

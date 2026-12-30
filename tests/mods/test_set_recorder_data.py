@@ -11,14 +11,13 @@ import sys
 
 import pytest
 
+import effects
 from helpers import path
 from launcher import mods, model
 from launcher.layout import Layout
 from recorder import players, setfolder
 
 MOD = path("mods", "set_recorder")
-sys.path.insert(0, os.path.join(MOD, "daw"))
-import effects  # noqa: E402
 DAWS = [os.path.splitext(os.path.basename(p))[0] for p in sorted(glob.glob(os.path.join(MOD, "daw", "*.json")))]
 KINDS = {"filter", "moving filter", "delay", "reverb", "flanger", "phaser", "gate", "repeat", "speed", "other"}
 
@@ -36,7 +35,7 @@ def test_every_effect_is_the_players_own(mid):
 @pytest.mark.parametrize("mid", [m for m in players.ids() if players.mixer(m)])
 def test_a_fitted_eq_has_its_three_bands_and_two_points_in_each_daw(mid):
     eq = players.mixer(mid)["eq"]
-    fitted = set(eq) - {"about", "knob_db"}
+    fitted = set(eq) - {"about", "knob_db", "top_db"}
     assert fitted <= set(DAWS)
     for daw in fitted:
         assert len(eq[daw]["bands"]) == len(eq[daw]["set_db"]) == 3

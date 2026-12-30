@@ -9,13 +9,17 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
+import routines
 import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from test_serato_rx import RET, STACK
 from test_serato_wave import Sh4 as WaveSh4, of_type, message
 import test_serato_rx
+
+MAIN = patch_image.IMAGES['main']
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 CODE = 0x08140000
 STOCK_BUFFER = 0x0BD50FDC
@@ -66,7 +70,7 @@ class Sh4(WaveSh4):
 
 
 def blob():
-    with open(patch_main.blob_path('x3000segments'), 'rb') as f:
+    with open(routines.blob('main', 'x3000segments'), 'rb') as f:
         return f.read()
 
 
@@ -163,7 +167,7 @@ def test_the_grid_of_a_real_track_gives_the_beat_in_the_bar_all_through_it():
 
 
 def test_the_hook_runs_after_the_report_translation_it_reads():
-    assert sorted(patch_main.MODS).index('x3000segments') > sorted(patch_main.MODS).index('x3000rxview')
+    assert sorted(MAIN_MODS).index('x3000segments') > sorted(MAIN_MODS).index('x3000rxview')
 
 
 NAMES = ['x3000out', 'x3000rxbuf', 'x3000rxview', 'x3000segments']
@@ -171,31 +175,31 @@ NAMES = ['x3000out', 'x3000rxbuf', 'x3000rxview', 'x3000segments']
 
 @pytest.fixture(scope='module')
 def real():
-    with open(test_serato_rx.MAIN, 'rb') as f:
+    with open(test_serato_rx.REAL_MAIN, 'rb') as f:
         return f.read()
 
 
 @test_serato_rx.needs_main
 def test_every_firmware_address_the_routine_holds_is_found(real):
     img = sigfind.Image(nxs2.MAIN_PROFILE, real)
-    for stock, source in patch_main.MODS['x3000segments'].imports:
+    for stock, source in MAIN_MODS['x3000segments'].imports:
         assert sigfind.import_value(img, source) == stock
 
 
 @test_serato_rx.needs_main
 def test_the_hook_shares_the_read_site_and_the_image_passes_the_validator(real):
     spans = {}
-    out = patch_main.patch(real, NAMES, spans=spans)
+    out = MAIN.patch(real, NAMES, spans=spans)
     rep = check_update.Report()
     check_image.check_main_image(real, out, nxs2.MAIN_PROFILE, spans, rep)
     assert not rep.failed, [text for state, text in rep.lines if state == 'FAIL']
     report = {}
-    assert patch_main.patch(out, NAMES, report=report) == out
+    assert MAIN.patch(out, NAMES, report=report) == out
     assert {name: report[name][0] for name in NAMES} == dict.fromkeys(NAMES, 'present')
 
 
 def test_the_cdj3000x_hooks_declare_the_order_they_need():
     for first, second in (('x3000rxview', 'x3000segments'), ('x3000hs', 'x3000key')):
-        assert first in patch_main.MODS[second].after
-        site = sigpatch.hook_sites(patch_main.MODS)[sigpatch.site_key(patch_main.MODS[second])]
+        assert first in MAIN_MODS[second].after
+        site = sigpatch.hook_sites(MAIN_MODS)[sigpatch.site_key(MAIN_MODS[second])]
         assert site.index(first) < site.index(second)

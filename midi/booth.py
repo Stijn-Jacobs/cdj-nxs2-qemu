@@ -27,16 +27,14 @@ import sys
 import threading
 import time
 
-import bridge
-import cdj_actions as ca
-import leds
-import profiles
+from midi import bridge, cdj_actions as ca, leds, profiles
 from launcher import model as machines  # noqa: E402  (cdj_actions puts the tree on the path)
 
 MIXER = "mixer"
 LOOK_S = 2.0            # how often the controller is looked for, and that it is still there
 RENDER_S = 0.02
 TOUCH_S = 0.1           # a unit is said to be touched at most this often
+CLICK_MS = 150          # LOAD's push of the browse knob: a player takes a push of a third of a second for its jump mode
 
 # What the players of a booth call the all-in-ones' keys. Their music comes
 # from the one stick over Pro DJ Link where it is not their own.
@@ -294,7 +292,8 @@ class BoothBridge(bridge.Bridge):
         return True
 
     def _button(self, binding, key, down):
-        """LOAD puts the browse knob on its deck; there already, it loads."""
+        """LOAD puts the browse knob on its deck; there already, it loads: one
+        short push of the knob, however long LOAD is held."""
         stop = binding.spec.get("stop")
         if not binding.action.sendable or stop and stop not in getattr(binding.action, "stops", ()):
             if down:
@@ -306,8 +305,17 @@ class BoothBridge(bridge.Bridge):
             self.pick(binding.deck)
         elif key in self.picking:
             self.picking.discard(key)
+        elif down:
+            self._click(binding)
+
+    def _click(self, binding):
+        action = binding.action
+        if isinstance(action, ca.FrameKey):     # has no timed press
+            self._fire(binding, datagram=action.hold_datagram())
+            self.later.append((time.time() + CLICK_MS / 1000, self._tag(binding)[1], action.release_datagram()))
+            self.later.sort(key=lambda one: one[0])
         else:
-            super()._button(binding, key, down)
+            self._fire(binding, dur_ms=CLICK_MS)
 
     def pick(self, deck):
         """The browse knob to this deck."""
@@ -331,6 +339,7 @@ class BoothBridge(bridge.Bridge):
         to meet the drawn one again."""
         for key, binding in list(self.down.items()):
             self._button(binding, key, False)
+        self.flush_later()
         self.down.clear()
         self.held.clear()
         self.picking.clear()

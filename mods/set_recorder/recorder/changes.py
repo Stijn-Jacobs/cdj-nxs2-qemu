@@ -18,6 +18,7 @@ In the player's record.json:
                  it); "scale" makes the entry a linear gain; "falling" when the
                  table runs from the knob's top down, or the values of the one
                  in "side" for which it does; "through" those that pass at 1
+  eq_mode        {what the player says its EQ/ISOLATOR setting is: "EQ" or "ISOLATOR"}
   color_fx       {type: name, null for off}
   beatfx         {type: name}, the type it has while it is "off", the effects
                  whose time is a percentage and {channel: deck}, 0 for the
@@ -30,7 +31,8 @@ NO_LENGTH = 24 * 3600 * 1000        # ms; a player without a track gives a lengt
 JUMP = 2048
 NEAR_MS = 3                         # the player's times are whole ms, its positions samples
 STILL_S = 0.02
-POS_S = 0.05
+POS_S = 0.05                        # between two positions of a deck that runs at its own speed
+BENT_S, BENT_POS_S = 0.001, 0.01    # so far off that, by hand or by a brake, they come this often
 COLOR_REST = 0.02                   # a SOUND COLOR FX knob this near its middle does nothing
 # How long a line waits for one that belongs before it.
 SORT_S = 0.5
@@ -43,7 +45,9 @@ class Deck:
         self.at = self.sample = None    # its last position, and the frame that came with
         self.moved = None               # (frame, sample) before a first move from standstill, and the move's frame
         self.playing = self.back = False        # back: its last move was backwards
-        self.told = 0                   # the frame of the last pos line
+        self.told, self.told_at = 0, None       # the frame of the last pos line, and its sample
+        self.bent = False               # it was off its own speed there
+        self.straight = None            # (frame, sample) where it was last at its own speed since
 
 
 class SetLog:
@@ -202,6 +206,9 @@ class SetLog:
         if loop or (n, "loop") in self.told:
             if self._tell(n, "loop", loop) and loop:
                 self._loop_began(n, loop)
+        mode = self.spec.get("eq_mode", {}).get(str(get("eq_mode")))
+        if mode:
+            self._tell(n, "eq_mode", mode)
         for band in ("eq_low", "eq_mid", "eq_high"):
             if get(band) is not None:
                 self._tell(n, band, round(get(band), 2))
@@ -302,7 +309,7 @@ class SetLog:
                 # The second move tells how long before the first one it began.
                 start, first = deck.moved
                 self._line(max(at - (frame - at), 0), n, "play", self._seconds(first))
-                deck.playing, deck.moved, deck.told = True, None, start
+                deck.playing, deck.moved, deck.told, deck.told_at = True, None, start, first
             else:
                 deck.moved = frame, was
             return
@@ -314,7 +321,16 @@ class SetLog:
             if why == "hotcue":
                 value["number"] = self._hot_cues(n, sample)[0]
             self._line(frame, n, "jump", value)
-        elif frame - deck.told < POS_S * self.rate:
-            return
-        deck.told = frame
+        else:
+            since = frame - deck.told
+            line = (deck.told_at or 0) + since * self._speed(n) * self.spec["position_rate"] / self.rate
+            bent = deck.told_at is not None and abs(sample - line) > BENT_S * self.spec["position_rate"]
+            if not bent:
+                deck.straight = frame, sample
+            if since < (BENT_POS_S if bent else POS_S) * self.rate:
+                return
+            if bent and not deck.bent and deck.straight:
+                self._line(deck.straight[0], n, "pos", self._seconds(deck.straight[1]))     # where the bend began
+            deck.bent = bent
+        deck.told, deck.told_at, deck.straight = frame, sample, None
         self._line(frame, n, "pos", self._seconds(sample))

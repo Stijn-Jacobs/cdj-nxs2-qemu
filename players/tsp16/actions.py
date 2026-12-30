@@ -25,8 +25,8 @@ push at byte 1 bit 1. A track's volume starts at 0, so a pad with a sample is
 silent until the first of the six is turned up.
 """
 
-from cdj_actions import (CONFIRMED, DECODED, FrameEncoder, FrameKey, FramePad, FrameSlider,  # noqa: F401
-                         FrameStrip, frame_bits, pad_rgb, resolver)
+from midi.cdj_actions import (CONFIRMED, DECODED, FrameEncoder, FrameKey, FramePad, FrameSlider,  # noqa: F401
+                              FrameStrip, frame_bits, pad_rgb, resolver)
 
 # The keyboard's rows (cdj_actions.KEYS's form) for the keys bound here.
 KEYS = [

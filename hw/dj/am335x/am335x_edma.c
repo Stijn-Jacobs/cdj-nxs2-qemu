@@ -139,7 +139,9 @@ static uint32_t word_of(uint64_t v, bool high)
 
 static void xfer_bytes(hwaddr dst, hwaddr src, unsigned n)
 {
-    g_autofree uint8_t *buf = g_malloc(n);
+    uint8_t small[64];
+    g_autofree uint8_t *big = n > sizeof(small) ? g_malloc(n) : NULL;
+    uint8_t *buf = big ? big : small;
 
     address_space_read(&address_space_memory, src, MEMTXATTRS_UNSPECIFIED,
                        buf, n);
@@ -152,12 +154,26 @@ static void edma_complete(Am335xEdma *s, uint32_t opt, bool final)
     unsigned tcc = OPT_TCC(opt);
 
     if (opt & (final ? OPT_TCINTEN : OPT_ITCINTEN)) {
-        s->ipr |= 1ull << tcc;
-        edma_update_irq(s);
+        qatomic_or(&s->ipr, 1ull << tcc);
+        if (qatomic_read(&s->ier) >> tcc & 1) {
+            edma_update_irq(s);
+        }
     }
     if (opt & (final ? OPT_TCCHEN : OPT_ITCCHEN)) {
         s->cer |= 1ull << tcc;          /* edma_run_channel takes it */
     }
+}
+
+/* Whether a frame's arrays of whole words follow each other on both sides,
+ * with no array reading what one before it wrote */
+static bool in_one_piece(uint32_t opt, uint32_t src, uint32_t dst,
+                         unsigned acnt, unsigned bcnt, uint32_t bidx)
+{
+    uint32_t size = acnt * bcnt;
+
+    return !(opt & (OPT_SAM | OPT_DAM)) && acnt % 4 == 0 &&
+           bidx == (acnt << 16 | acnt) && acnt < 0x8000 &&
+           (dst <= src || dst - src >= size);
 }
 
 /* One synchronisation event of a set: an array (A-synchronised) or a frame
@@ -180,6 +196,10 @@ static bool edma_unit(Am335xEdma *s, unsigned set, unsigned chan)
         info_report("edma: ch %u set %u opt 0x%08x src 0x%08x dst 0x%08x "
                     "acnt %u bcnt %u ccnt %u", chan, set, opt, src, dst,
                     acnt, bcnt, ccnt);
+    }
+    if (absync && in_one_piece(opt, src, dst, acnt, bcnt, p[4])) {
+        xfer_bytes(dst, src, acnt * bcnt);
+        arrays = 0;
     }
     for (unsigned i = 0; i < arrays; i++) {
         xfer_bytes(opt & OPT_DAM ? dst : dst + (int32_t)i * dbidx,
@@ -221,9 +241,11 @@ static bool edma_unit(Am335xEdma *s, unsigned set, unsigned chan)
         edma_complete(s, opt, final);
     }
     if (final && !(opt & OPT_STATIC) && link != LINK_NULL) {
-        unsigned next = (link - PARAM_BASE) >> 5;
+        /* the upper two bits do not count: a whole address may stand there
+         * (SPRUHY8I 10.3.5.2.12) */
+        unsigned next = (link & 0x3fff) >> 5;
 
-        if (link >= PARAM_BASE && next < s->param_sets) {
+        if (next < s->param_sets) {
             memcpy(p, edma_set(s, next), sizeof(s->param[0]));
             return true;
         }
@@ -287,14 +309,65 @@ static void edma_event_in(void *opaque, int n, int level)
     }
 }
 
+static bool edma_qdma_starts(Am335xEdma *s, unsigned q, unsigned set,
+                             unsigned word)
+{
+    uint32_t map = qatomic_read(&s->qchmap[q]);
+
+    return (qatomic_read(&s->qeer) >> q & 1) && ((map >> 5) & 0x1ff) == set &&
+           ((map >> 2) & 7) == word;
+}
+
 static void edma_qdma_trigger(Am335xEdma *s, unsigned set, unsigned word)
 {
     for (unsigned q = 0; q < AM335X_EDMA_QCHANNELS; q++) {
-        if ((s->qeer >> q & 1) && ((s->qchmap[q] >> 5) & 0x1ff) == set &&
-            ((s->qchmap[q] >> 2) & 7) == word) {
+        if (edma_qdma_starts(s, q, set, word)) {
             edma_run_channel(s, set, true, 64 + q);
         }
     }
+}
+
+/* Whether another set, with an OPT of its own, takes this one's place */
+static bool edma_set_links(const uint32_t *p)
+{
+    return !(p[0] & OPT_STATIC) && (p[5] & 0xffff) != LINK_NULL;
+}
+
+bool am335x_edma_quick_write(Am335xEdma *s, uint32_t offset, uint32_t val)
+{
+    unsigned set = (offset - PARAM_BASE) >> 5, word = (offset & 31) >> 2;
+    int reg = group_reg(offset), r = s->regions ? group_region(offset) : -1;
+    uint32_t *p;
+
+    if (reg >= 0 && (reg & ~4) == REG_ICR) {
+        uint64_t bits = (uint64_t)val << (reg & 4 ? 32 : 0);
+
+        bits &= r < 0 ? UINT64_MAX : region_mask(s, r);
+        if (bits & qatomic_read(&s->ier)) {
+            return false;
+        }
+        qatomic_and(&s->ipr, ~bits);
+        return true;
+    }
+    if (offset < PARAM_BASE || set >= s->param_sets) {
+        return false;
+    }
+    p = edma_set(s, set);
+    for (unsigned q = 0; q < AM335X_EDMA_QCHANNELS; q++) {
+        if (edma_qdma_starts(s, q, set, word)) {
+            uint32_t opt = word ? p[0] : val;
+
+            if (opt & (OPT_TCCHEN | OPT_ITCCHEN) || edma_set_links(p) ||
+                qatomic_read(&s->ier) >> OPT_TCC(opt) & 1) {
+                return false;
+            }
+            p[word] = val;
+            edma_run_set(s, set, true, 64 + q);
+            return true;
+        }
+    }
+    qatomic_set(&p[word], val);
+    return true;
 }
 
 static uint64_t edma_read(void *opaque, hwaddr addr, unsigned size)
@@ -327,6 +400,12 @@ static uint64_t edma_read(void *opaque, hwaddr addr, unsigned size)
         return s->raw[addr >> 2];
     }
     return 0;
+}
+
+uint32_t am335x_edma_quick_read(Am335xEdma *s, uint32_t offset)
+{
+    barrier();                          /* it is asked again and again */
+    return edma_read(s, offset, 4);
 }
 
 /* Returns false for a register that is not a channel register. */
@@ -372,7 +451,7 @@ static bool edma_group_write(Am335xEdma *s, unsigned reg, uint32_t val,
         s->ier |= bits;
         break;
     case REG_ICR:
-        s->ipr &= ~bits;
+        qatomic_and(&s->ipr, ~bits);
         break;
     default:
         return false;

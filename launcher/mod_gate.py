@@ -19,7 +19,7 @@ not pass. The waveform and REMAIN readouts are reported but decide nothing:
 REMAIN can change on screen without the deck playing.
 
 For a mod that patches firmware (a CDJ_MAIN_<NAME> or CDJ_GUI_<NAME> knob of
-a routine patch_main.py or patch_gui.py lists), the on arm's logs must also
+a routine patch_image.py lists), the on arm's logs must also
 show the patcher doing something the off arm's do not, and no "not applied"
 line the off arm lacks: a patch left out would make the on arm a second
 control and pass by default.
@@ -39,10 +39,9 @@ import glob
 import json
 import os
 import re
-import subprocess
 import time
 
-from . import chain, host, mods
+from . import chain, mods
 from .layout import Layout
 
 # The players the gate can boot: probe.sh's, and of those the one whose
@@ -51,11 +50,11 @@ MODELS = ("cdj2000nxs2",)
 ARMS = ("off", "on")
 # The patcher's lines land in the deck driver's log (run-<deck tag>.txt, which
 # probe.sh copies into each run's folder) as "[<deck tag>] <line>", e.g.
-# "[pbcko11] patch_main: beat jumps of 2 and 4 beats lengthened to 32 and 64
+# "[pbcko11] patch_image: beat jumps of 2 and 4 beats lengthened to 32 and 64
 # rewritten at 0xea3e4"; the tag differs per run, so lines are compared
 # without it.
 TAG = re.compile(r"^\[[^\]]*\]\s*")
-PATCHER = ("patch_main:", "patch_gui:")
+PATCHER = "patch_image:"
 
 
 def find(mod_list, name):
@@ -106,7 +105,7 @@ def arm_failures(report, runs):
 
 
 def patcher_lines(text):
-    """The patch_main/patch_gui lines of a run log, without the deck tag."""
+    """The patcher's lines of a run log, without the deck tag."""
     lines = set()
     for line in text.splitlines():
         line = TAG.sub("", line.strip())
@@ -129,7 +128,7 @@ def patch_failures(off_logs, on_logs, patches):
         if left_out:
             out.append("on run %d: %s" % (i + 1, "; ".join(left_out)))
         elif not new:
-            out.append("on run %d: the log shows no patch_main/patch_gui line the off arm lacks, "
+            out.append("on run %d: the log shows no patch_image line the off arm lacks, "
                        "so the mod may not have gone in" % (i + 1))
     if not on_logs:
         out.append("no run log in the on arm to show the patch went in")
@@ -145,18 +144,6 @@ def decide(runs, reports, logs, patches):
     if reports["on"] is not None:
         reasons += ["on arm: %s" % r for r in patch_failures(logs["off"], logs["on"], patches)]
     return not reasons, reasons
-
-
-def patch_knobs(lay, model_id):
-    """The knobs that switch a firmware routine of `model_id` in: CDJ_MAIN_<NAME>
-    and CDJ_GUI_<NAME> for each name the patchers list (as boot_deck.py
-    selects them)."""
-    knobs = set()
-    for tool, prefix in (("patch_main.py", "CDJ_MAIN_"), ("patch_gui.py", "CDJ_GUI_")):
-        out = subprocess.run(host.python_argv() + [os.path.join(lay.emu, "modtools", tool), "--model", model_id, "--list"],
-                             capture_output=True, text=True, check=True).stdout
-        knobs |= {prefix + line.split()[0].upper() for line in out.splitlines() if line.strip()}
-    return knobs
 
 
 def read_report(folder):
@@ -196,7 +183,8 @@ def main(argv):
     if why:
         raise SystemExit(why)
     model_id = next(model_id for model_id in MODELS if mods.supports(mod, model_id))
-    patches = bool(set(mods.env_names(mod.env)) & patch_knobs(lay, model_id))
+    knobs = mods.env_names(mod.env)
+    patches = any(knob in knobs for knob, _, _ in mods.firmware_knobs(lay, model_id))
     out = os.path.abspath(a.out or "mod-gate-%s-%s" % (mod.key, time.strftime("%Y%m%d-%H%M%S")))
     os.makedirs(out, exist_ok=True)
     stick = os.path.abspath(a.stick)

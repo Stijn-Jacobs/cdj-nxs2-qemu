@@ -1,18 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """players/cdj400/vfd.py: the CDJ-400's VFD drawn from the panel frame -- the
 bit table (decode), the small SVG reader, and the picture."""
-import os
-import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for path in (EMU, os.path.join(EMU, "app")):
-    if path not in sys.path:
-        sys.path.insert(0, path)
-
-import svgart  # noqa: E402
-from players.cdj400 import vfd as V  # noqa: E402
+from app import svgart
+from players.cdj400 import vfd as V
 
 
 class FakeLink:

@@ -2,12 +2,10 @@
 """What a player's own updater does with a file: the lines modtools/validate.py
 prints, and the table of docs/mods.md, both from the player's profile."""
 import os
-import sys
 
 import pytest
 
 EMU = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
-sys.path[:0] = [os.path.join(EMU, 'modtools'), os.path.join(EMU, 'scripts', 'firmware'), EMU]
 
 import validate
 

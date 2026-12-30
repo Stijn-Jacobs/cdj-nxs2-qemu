@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Carve a Pioneer .UPD into its sections.
 
@@ -8,7 +7,6 @@ lengths stop parsing; sizes summing exactly to filesize-headerlen confirms it.
 """
 import sys, os, collections, re
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.formats import upd
 from firmware.stats import entropy
 

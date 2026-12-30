@@ -18,9 +18,9 @@ import socket
 import sys
 import time
 
-import cdj_ports
-from cdj_ports import OtherDeck
-from cdj_panelsock import explicit_port, port_for
+from scripts.run import cdj_ports
+from scripts.run.cdj_panelsock import explicit_port, port_for
+from scripts.run.cdj_ports import OtherDeck
 
 HOST = "127.0.0.1"
 
@@ -231,12 +231,12 @@ def wait_free(name, timeout=30.0, poll=0.5):
 def _main(argv):
     """A CLI so shell scripts need no inline socket code:
 
-        python3 scripts/run/cdj_monsock.py spec <name>     # the -monitor argument
-        python3 scripts/run/cdj_monsock.py port <name>
-        python3 scripts/run/cdj_monsock.py ready <name>          # exit 0 if serving
-        python3 scripts/run/cdj_monsock.py wait <name> [secs]
-        python3 scripts/run/cdj_monsock.py free <name> [secs]   # until nobody holds it
-        python3 scripts/run/cdj_monsock.py cmd <name> <command...>
+        python3 -m scripts.run.cdj_monsock spec <name>     # the -monitor argument
+        python3 -m scripts.run.cdj_monsock port <name>
+        python3 -m scripts.run.cdj_monsock ready <name>          # exit 0 if serving
+        python3 -m scripts.run.cdj_monsock wait <name> [secs]
+        python3 -m scripts.run.cdj_monsock free <name> [secs]   # until nobody holds it
+        python3 -m scripts.run.cdj_monsock cmd <name> <command...>
     """
     if len(argv) == 2 and argv[0] == "spec":
         print(spec(argv[1], keep=False))
@@ -257,7 +257,7 @@ def _main(argv):
             "utf-8", "replace"))
         return 0
     print(__doc__)
-    print("usage: cdj_monsock.py spec|port|ready <name> | wait <name> [secs]")
+    print("usage: python3 -m scripts.run.cdj_monsock spec|port|ready <name> | wait <name> [secs]")
     print("                       | cmd <name> <command...>")
     return 2
 

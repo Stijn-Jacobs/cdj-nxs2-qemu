@@ -3,10 +3,10 @@
 
 import pygame
 
-import gfx
-from painter import GUNMETAL_BOTTOM, GUNMETAL_TOP, PRINT, PRINT_DIM, Painter, bezel
+from app import gfx
+from app.painter import GUNMETAL_BOTTOM, GUNMETAL_TOP, PRINT, PRINT_DIM, Painter, bezel
 from players.cdj2000nxs2 import layout as L
-from screen_view import ScreenSlot
+from app.screen_view import ScreenSlot
 
 LCD_W, LCD_H = L.FACE.frame
 

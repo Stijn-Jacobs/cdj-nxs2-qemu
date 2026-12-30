@@ -45,10 +45,10 @@ import importlib.util
 import math
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
-import wave
 
 SR = 11025           # downsampled decode rate: ample for a 60-200 BPM range
 MAX_SECONDS = 1200    # whole tracks; a longer mix has no one tempo anyway
@@ -171,14 +171,30 @@ def _resample(samples, rate):
     return (np.diff(total[edges]) / np.diff(edges)).astype("f4")
 
 
+def _wav_pcm16(path, size):
+    """The first `size` bytes of sound in a WAV of 16-bit PCM, None when it is
+    none. afconvert writes the extensible header (65534, with the format after
+    it), which the wave module reads from Python 3.12 on."""
+    with open(path, "rb") as f:
+        riff, bits = f.read(12), 0
+        while riff[:4] == b"RIFF" and riff[8:] == b"WAVE" and len(head := f.read(8)) == 8:
+            name, length = struct.unpack("<4sI", head)
+            if name == b"data":
+                return f.read(min(length, size)) if bits == 16 else None
+            chunk = f.read(length + length % 2)
+            if name == b"fmt " and length >= 16:
+                kind = struct.unpack_from("<H", chunk, 24 if chunk[:2] == b"\xfe\xff" and length >= 40 else 0)[0]
+                bits = struct.unpack_from("<H", chunk, 14)[0] if kind == 1 else 0
+    return None
+
+
 def _decode_afconvert(path):
     # It writes to a real file only, and always the whole track.
     with tempfile.TemporaryDirectory(prefix="cdj-bpm-") as tmp:
         wav = os.path.join(tmp, "mono.wav")
         if _run(["afconvert", "-f", "WAVE", "-d", "LEI16@%d" % SR, "-c", "1", "--mix", path, wav]) is None:
             return None
-        with wave.open(wav) as f:
-            pcm = f.readframes(MAX_SECONDS * SR)
+        pcm = _wav_pcm16(wav, 2 * MAX_SECONDS * SR)
     if not pcm:
         return None
     import numpy as np

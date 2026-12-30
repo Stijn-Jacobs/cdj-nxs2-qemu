@@ -13,9 +13,7 @@ import time
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, EMU)
-from launcher import mcu_chips, mixer_panel  # noqa: E402
+from launcher import host, mcu_chips, mixer_panel
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "mixer_panel_golden.json"), encoding="utf-8") as f:
     GOLDEN = json.load(f)
@@ -159,7 +157,7 @@ def test_the_az_fader_frames_do_not_pile_up_in_front_of_a_slow_mcu():
     names = ["controls"] + sorted(mixer_panel.endpoints(lay))
     servers = {name: socket.create_server(("127.0.0.1", 0)) for name in names}
     ports = {name: s.getsockname()[1] for name, s in servers.items()}
-    source = subprocess.Popen([sys.executable, mixer_panel.__file__, "xdjaz", str(ports["controls"])]
+    source = subprocess.Popen([sys.executable] + host.module("launcher.mixer_panel") + ["xdjaz", str(ports["controls"])]
                               + ["%s=%d" % (name, ports[name]) for name in names[1:]])
     conns = {}
     try:
@@ -194,7 +192,7 @@ def test_the_djm_fader_board_repeats_its_frame_with_nothing_moved():
     names = ["controls"] + sorted(mixer_panel.endpoints(lay))
     servers = {name: socket.create_server(("127.0.0.1", 0)) for name in names}
     ports = {name: s.getsockname()[1] for name, s in servers.items()}
-    source = subprocess.Popen([sys.executable, mixer_panel.__file__, "djm900nxs2", str(ports["controls"])]
+    source = subprocess.Popen([sys.executable] + host.module("launcher.mixer_panel") + ["djm900nxs2", str(ports["controls"])]
                               + ["%s=%d" % (name, ports[name]) for name in names[1:]])
     conns = {}
     try:
@@ -222,3 +220,18 @@ def test_an_unchanged_lamp_frame_is_passed_on_once_a_second():
     due = mixer_panel.lamp_due
     assert due(b"a", None, 0.0, 10.0) and due(b"b", b"a", 10.0, 10.0)
     assert not due(b"a", b"a", 10.0, 10.9) and due(b"a", b"a", 10.0, 11.0)
+
+
+def test_the_v5_fader_board_packs_three_readings_that_the_main_spreads_over_its_range():
+    lay = mixer_panel.layout("djmv5")
+    panel, faders = lay["frames"]
+    controls = bytearray(mixer_panel.build({"size": lay["controls"], "fill": lay["initial"]}, b""))
+    controls[128:134] = struct.pack("<3H", 1023, 512, 0)
+    f = mixer_panel.build(faders, bytes(controls))
+    # The main's own unpacking and scaling, at its address 0x800e15f8.
+    read = [f[0] | (f[1] & 15) << 8, f[1] >> 4 | f[2] << 4, f[3] | f[4] << 8]
+    assert [round((r - 105) * 1023 / 816) for r in read] == [1023, 512, 0]
+    total = sum(f)
+    assert len(f) == 16 and (total & 0xFF) + (total >> 8) == 0xFF
+    # At 0x1a stands the kind of frame the controls are taken from.
+    assert mixer_panel.build(panel, bytes(controls))[0x1A] == 2

@@ -2,9 +2,9 @@
 """scripts/run/play_deck.py and snapshot_deck.py: waiting for a deck to settle."""
 import socket
 
-import cdj_monsock
-import play_deck
-import snapshot_deck as sd
+import pytest
+
+from scripts.run import cdj_monsock, play_deck, snapshot_deck as sd
 
 
 class Clock:
@@ -103,3 +103,13 @@ def test_play_deck_says_when_the_monitor_never_comes_up(monkeypatch, capsys):
     monkeypatch.setattr(cdj_monsock, "wait_up", lambda mon: False)
     assert play_deck.main(["mon", "30", "last.ppm"]) == 1
     assert "monitor never came up" in capsys.readouterr().out
+
+
+def test_a_step_may_set_the_panels_own_frame(monkeypatch):
+    said = []
+    monkeypatch.setattr(sd, "_command", lambda mon, line, deadline: said.append(line))
+    sd.run_steps("mon", "panel 0x26:1+0x3c:0x300; wait 0; panel 0x26:0", 0)
+    assert said == ["qom-set /machine/front-panel state 0x26:1+0x3c:0x300", "qom-set /machine/front-panel state 0x26:0"]
+    for bad in ("panel 0x26", "panel 0x26:x", "panel", "panel 1:2:3"):
+        with pytest.raises(ValueError):
+            sd.parse_steps(bad)

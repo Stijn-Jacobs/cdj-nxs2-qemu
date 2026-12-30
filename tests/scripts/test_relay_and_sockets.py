@@ -1,16 +1,18 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """scripts/run/midi_relay.py, cdj_panelsock.py and cdj_monsock.py: line
 parsing, fan-out and the name -> port helpers. Only loopback sockets."""
-import io
 import os
 import socket
+import subprocess
+import sys
+import threading
+import time
 import uuid
 
 import pytest
 
-import cdj_monsock
-import cdj_panelsock
-import midi_relay
+from launcher import host
+from scripts.run import cdj_monsock, cdj_panelsock, client_line, midi_relay
 
 
 # -- the relay's line format ---------------------------------------------------
@@ -85,31 +87,111 @@ def test_handler_forwards_good_lines_and_defaults_the_op(capsys):
     server = type("S", (), {"fanout": fanout, "state": FakeState()})()
     h = midi_relay.Handler.__new__(midi_relay.Handler)
     h.server, h.client_address = server, ("127.0.0.1", 1)
-    h.rfile = io.BytesIO(b"show1 0x14:1:150:or\r\n\n garbage \nshow2 0x12:16:150\n")
-    h.wfile = io.BytesIO()
-    h.handle()
+    h.request, far = socket.socketpair()
+    with h.request, far:
+        far.sendall(b"show1 0x14:1:150:or\r\n\n garbage \nshow2 0x12:16:150")
+        far.shutdown(socket.SHUT_WR)
+        h.handle()
     assert fanout.sock.sent == [(b"0x14:1:150:or", "show1"), (b"0x12:16:150:or", "show2")]
     assert server.state.ensured == ["show1", ("show1", "0x14:1:150:or"), "show2", ("show2", "0x12:16:150:or")]
     assert server.state.clients == set()
     assert "malformed: 'garbage'" in capsys.readouterr().out
 
 
-def test_state_broadcast_drops_a_dead_client():
-    class Dead:
-        def write(self, _):
-            raise OSError("gone")
+def lines_of(sock):
+    """A thread that keeps every line `sock` brings, and the list it fills."""
+    heard = []
 
-    s = midi_relay.StateIn("<tag>")
+    def read():
+        try:
+            for line in sock.makefile("rb"):
+                heard.append(line.decode().rstrip("\n"))
+        except OSError:
+            pass
+    threading.Thread(target=read, daemon=True).start()
+    return heard
+
+
+def soon(happened, seconds=5):
+    end = time.monotonic() + seconds
+    while not happened() and time.monotonic() < end:
+        time.sleep(0.005)
+    return happened()
+
+
+def test_a_full_queue_loses_its_oldest_lamps_and_no_key(monkeypatch, capsys):
+    monkeypatch.setattr(client_line.threading.Thread, "start", lambda _self: None)     # nothing is sent
+    near, far = socket.socketpair()
+    with near, far:
+        line = client_line.ClientLine(near, limit=60)
+        line.put(b"key hold\n")
+        for n in range(20):
+            line.put(b"lamps %02d\n" % n, lamp=True)
+        line.put(b"key rel\n")
+        kept = [data for data, _lamp in line.queue]
+        assert kept[0] == b"key hold\n" and kept[-2:] == [b"lamps 19\n", b"key rel\n"]
+        assert kept[1:-1] == [b"lamps %02d\n" % n for n in range(21 - len(kept) + 1, 20)] and line.size <= 60
+        for _ in range(6):
+            line.put(b"key hold\n")
+        assert line.gone and capsys.readouterr().out.count("hung up on a client") == 1
+        assert far.recv(100) == b""
+
+
+def test_a_client_that_never_reads_holds_up_nobody(tmp_path):
+    """The relay as its own program, while a player sends lamps without a break:
+    PLAY goes down and up again within 50 ms at the player's side, before and
+    after the relay hangs up on the client that does not read."""
+    keys, lamps = (socket.socket(socket.AF_INET, socket.SOCK_DGRAM) for _ in "12")
+    keys.bind(("127.0.0.1", 0))
+    keys.settimeout(2)
+    with socket.socket() as a, socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as b:
+        a.bind(("127.0.0.1", 0))
+        b.bind(("127.0.0.1", 0))
+        port, state = a.getsockname()[1], b.getsockname()[1]
+    log = tmp_path / "relay.log"
+    with open(log, "wb") as out:
+        relay = subprocess.Popen(
+            [sys.executable, *host.module("scripts.run.midi_relay"), "--tags", "show1", "--port", str(port), "-q",
+             "--socket-pattern", str(keys.getsockname()[1]), "--state-pattern", str(state)],
+            stdout=out, stderr=subprocess.STDOUT)
+    stop = threading.Event()
+
+    def play():
+        while not stop.wait(0.002):
+            for _ in range(20):
+                lamps.sendto(b"pnl " + b"00" * 200, ("127.0.0.1", state))
     try:
-        good, dead = io.BytesIO(), Dead()
-        s.add_client(good)
-        s.add_client(dead)
-        s._broadcast(b"show1 state frm beat=1\n")
-        assert good.getvalue() == b"show1 state frm beat=1\n"
-        assert s.clients == {good}
+        assert soon(lambda: b"relay listening" in log.read_bytes(), 20), log.read_text()
+        asleep = socket.socket()
+        asleep.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        asleep.connect(("127.0.0.1", port))
+        asleep.sendall(b"show1 0x11:1:0:hold\n")
+        assert keys.recv(100) == b"0x11:1:0:hold"
+        window = socket.create_connection(("127.0.0.1", port))
+        heard = lines_of(window)
+        threading.Thread(target=play, daemon=True).start()
+        slowest, got, end = 0.0, [], time.monotonic() + 8
+        while time.monotonic() < end and got.count(b"0x11:1:0:rel") == 0:
+            for op in ("hold", "rel"):
+                sent = time.monotonic()
+                window.sendall(b"show1 0x10:1:0:%s\n" % op.encode())
+                while True:
+                    got.append(keys.recv(100))
+                    if got[-1] == b"0x10:1:0:" + op.encode():
+                        break
+                slowest = max(slowest, time.monotonic() - sent)
+                time.sleep(0.05)
+        assert slowest < 0.05, slowest
+        assert got.count(b"0x11:1:0:rel") == 1, "the sleeping client's own key was not let go"
+        assert log.read_text().count("hung up on a client") == 1 and "Traceback" not in log.read_text()
+        count = len(heard)
+        assert soon(lambda: len(heard) > count + 20)
     finally:
-        s.wake_r.close()
-        s.wake_w.close()
+        stop.set()
+        relay.kill()
+        relay.wait()
+        for s in (keys, lamps):
+            s.close()
 
 
 # -- cdj_panelsock --------------------------------------------------------------
@@ -214,7 +296,6 @@ def test_spec_forced_unix(monkeypatch):
 
 def test_command_drains_the_greeting_and_returns_the_answer(monkeypatch, no_reservations):
     """A one-shot fake monitor on the port cdj_monsock derives for the name."""
-    import threading
     monkeypatch.setenv("CDJ_MONSOCK_TCP", "1")
     lsock = socket.socket()
     lsock.bind(("127.0.0.1", 0))

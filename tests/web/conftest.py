@@ -5,7 +5,7 @@ anew first."""
 import subprocess
 import sys
 
-from helpers import path
+from launcher import host
 
-subprocess.run([sys.executable, "-I", path("scripts", "web", "export_mods.py")], check=True,
+subprocess.run([sys.executable, "-I", *host.module("scripts.web.export_mods")], check=True,
                capture_output=True, timeout=120)

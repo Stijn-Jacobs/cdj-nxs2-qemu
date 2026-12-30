@@ -2,7 +2,7 @@
 """The patch engine for the DSP program a player's MAIN image carries as data
 (dspfind.py), next to sigpatch.py, which patches MAIN's own code. The program
 is patched in place, so MAIN stays the same length and the section is
-re-encoded the way patch_main does it.
+re-encoded the way patch_image.py does it.
 
 A mod is a list of word edits and some code. Each edit names a 32-bit word of
 the program by the program's own words around it (DspEdit), or by its address

@@ -186,7 +186,8 @@
  *          interrupts that came before the horizon (none, if it holds) and
  *          the accesses to the RAM taken off the map
  *   -hpilink the UHPI host's wire on 127.0.0.1:port (soc_uhpi.h), accepted
- *          before the core runs
+ *          before the core runs; its cycles are applied where the core has
+ *          got to when they arrive, also while it waits for -pcmlink
  *   -hpiboot hold the core until DSPINT, then start it at the boot word; no
  *          <image>
  *   -hpipreload with an <image>, load it and hold the core until DSPINT,
@@ -227,6 +228,7 @@
 #include "link_writer.h"
 #include "soc_aisboot.h"
 #include "soc_gpio.h"
+#include "soc_hpishare.h"
 #include "soc_uhpi.h"
 
 #define L2_BASE     0x11800000u
@@ -583,6 +585,12 @@ static struct {
     uint32_t hpi_entry, hpi_started;
     int hpi_dspint, hpi_line;   /* DSPINT, and the CPU line it is raising */
     int hpi_closed;
+    hpi_share *share;           /* the UHPI's host's words of L2, or NULL */
+    uint32_t share_id, share_at;    /* its number; how far the ring is taken */
+    uint16_t share_shown[32];   /* blocks the host looks at */
+    unsigned share_nshown;
+    int share_named, share_on;  /* offered and not yet answered; the host has it */
+    uint64_t share_words;       /* taken from the ring */
     aisboot *ais;              /* -aisboot's master, NULL for none */
     int ais_held;              /* the core waits for the boot ROM's jump */
     int ais_closed;
@@ -695,6 +703,9 @@ static reg_entry *reg(uint32_t addr)
     }
     reg_entry *r = &B.regs[B.nregs++];
     *r = (reg_entry){ .addr = addr, .first_pc = c66x_get_exec_pc(B.core) };
+    /* Out of reset CPU interrupt n takes event n (SPRUFK5, 7.5.3.1). */
+    if (addr - INTMUX1 < 12)
+        r->val = 0x07060504 + (addr - INTMUX1) * 0x01010101;
     *reg_slot(addr) = B.nregs;
     return r;
 }
@@ -970,12 +981,41 @@ static void rec_next_frame(void)
     }
 }
 
+/*
+ * Whether the -pcmlink sender has more within pcm_wait_ms. The UHPI's host is
+ * served meanwhile: on the chip a host's read takes a fraction of a
+ * microsecond, and one that waited for the core to go on would hold a host
+ * that keeps its own time by the words it reads. Not in the middle of a step,
+ * where a host's write could change the code that runs.
+ */
+static int pcm_await(void)
+{
+    double from = host_s(CLOCK_MONOTONIC), now = from;
+    int left = pcm_wait_ms, ready;
+
+    do {
+        struct pollfd p[2] = { { .fd = B.pcm, .events = POLLIN } };
+        int host = B.hpi && !B.stepping && !B.hpi_closed;
+
+        if (host)
+            p[1] = (struct pollfd){ .fd = uhpi_fd(B.hpi), .events = POLLIN };
+        ready = poll(p, 1 + host, left);
+        /* a host that hung up ends the run at the next step */
+        if (ready > 0 && host && p[1].revents && uhpi_serve(B.hpi, 0) < 0)
+            B.hpi_closed = 1;
+        ready = ready > 0 && p[0].revents;
+        now = host_s(CLOCK_MONOTONIC);
+        left = pcm_wait_ms - (int)((now - from) * 1000);
+    } while (!ready && left > 0);
+    B.pcm_waited += now - from;
+    return ready;
+}
+
 /* The next frame in from the -pcmlink sender. */
 static void pcm_link_frame(void)
 {
     const size_t frame = 4 * B.pcm_nin;
     size_t lag;
-    struct pollfd p = { .fd = B.pcm, .events = POLLIN };
     static unsigned frames, quiet;
 
     /* Read ahead now and then, so the lag below is measured; a quiet
@@ -987,8 +1027,6 @@ static void pcm_link_frame(void)
         B.pcm_quiet = 0;
     while (B.pcm_have - B.pcm_at < frame) {
         size_t had = B.pcm_have - B.pcm_at;
-        double t;
-        int ready;
 
         B.pcm_caught_up = 1;
         if (B.pcm_quiet) {
@@ -996,11 +1034,8 @@ static void pcm_link_frame(void)
             B.pcm_silent++;
             return;
         }
-        t = host_s(CLOCK_MONOTONIC);
-        ready = poll(&p, 1, pcm_wait_ms);
-        B.pcm_waited += host_s(CLOCK_MONOTONIC) - t;
         /* Nothing in time, or the sender has hung up: silence. */
-        if (ready <= 0 || (pcm_fill(), B.pcm_have - B.pcm_at == had)) {
+        if (!pcm_await() || (pcm_fill(), B.pcm_have - B.pcm_at == had)) {
             memset(B.pcm_in, 0, frame);
             B.pcm_starved++;
             B.pcm_quiet = 1;
@@ -2206,6 +2241,8 @@ static int event_line(unsigned evt)
     return 0;
 }
 
+static void share_seen(uint32_t addr);
+
 /* The host's words go to RAM as stores the core did not make, and to
  * anything else as the core's own bus accesses. */
 static uint32_t hpi_read(void *opaque, uint32_t addr)
@@ -2216,6 +2253,7 @@ static uint32_t hpi_read(void *opaque, uint32_t addr)
     if (!host)
         return bus_read(NULL, addr, 4);
     memcpy(&val, host, 4);
+    share_seen(addr);
     return val;
 }
 
@@ -2229,6 +2267,64 @@ static void hpi_write(void *opaque, uint32_t addr, uint32_t val)
     }
     memcpy(host, &val, 4);
     c66x_invalidate(B.core, addr, 4);
+}
+
+/* Between two steps: the words the host has left go into L2, as hpi_write puts
+ * them, and the blocks it looks at are shown as they are then. */
+static void share_turn(void)
+{
+    uint32_t off, val, at = B.share_at;
+
+    if (!B.share_on)
+        return;
+    while (hpi_share_take(B.share, &at, &off, &val))
+        if (off < L2_SIZE)
+            hpi_write(NULL, L2_BASE + off, val);
+    hpi_share_show(B.share, B.l2, B.share_shown, B.share_nshown);
+    if (at != B.share_at) {
+        B.share_words += at - B.share_at;
+        B.share_at = at;
+        hpi_share_taken(B.share, at);
+    }
+}
+
+/* The host has read a word by the stream: the next time it finds it shown. */
+static void share_seen(uint32_t addr)
+{
+    uint32_t off = l2_canon(addr) - L2_BASE, block = off / HPI_SHARE_BLOCK;
+
+    if (!B.share_on || B.hpi_held || off >= L2_SIZE || B.share->shown[block] ||
+        B.share_nshown == sizeof(B.share_shown) / sizeof(*B.share_shown))
+        return;
+    B.share_shown[B.share_nshown++] = block;
+    hpi_share_show(B.share, B.l2, B.share_shown, B.share_nshown);
+    __atomic_store_n(&B.share->shown[block], 1, __ATOMIC_RELEASE);
+}
+
+static void share_live(int live)
+{
+    if (B.share_on)
+        __atomic_store_n(&B.share->live, live, __ATOMIC_RELEASE);
+}
+
+/* The host asks for L2. Not while its accesses are written down, in a
+ * recording or -watch's counts. */
+static int hpi_offer(void *opaque, uint32_t *id)
+{
+    if (B.share || R.out || R.in || watch_hi || !(B.share = hpi_share_new(&B.share_id)))
+        return 0;
+    B.share_named = 1;
+    *id = B.share_id;
+    return 1;
+}
+
+static void hpi_joined(void *opaque, int joined)
+{
+    if (B.share_named)
+        hpi_share_unname(B.share_id);
+    B.share_named = 0;
+    B.share_on = joined && B.share;
+    share_live(!B.hpi_held);
 }
 
 /* DSPINT holds its CPU interrupt line while it is set. */
@@ -2255,6 +2351,7 @@ static void hpi_dspint(void *opaque, int level)
         uhpi_log(B.hpi, "start %08x", B.hpi_started);
         c66x_reset(B.core, B.hpi_started);
         B.hpi_held = 0;
+        share_live(1);
         poll_init();
         /* the boot ROM acknowledges before it jumps */
         if (!B.hpi_preload) {
@@ -2272,6 +2369,7 @@ static void hpi_reset(void *opaque, int level)
     if (level)
         return;
     B.hpi_held = 1;
+    share_live(0);
     B.hpi_dspint = 0;
     hpi_route();
 }
@@ -2280,6 +2378,8 @@ static void hpi_arrived(void *opaque, const uint8_t *bytes, size_t n)
 {
     if (R.out)
         rec_write('H', bytes, n);
+    /* what the host left in the ring before these is before them */
+    share_turn();
 }
 
 /* What the recorded host had sent by now; the cycle it sends more at. */
@@ -2393,7 +2493,7 @@ static int hpi_readable(void *opaque, uint32_t addr, uint32_t len)
 }
 
 static const uhpi_ops hpi_ops = { hpi_read, hpi_write, hpi_dspint, hpi_reset,
-                                  hpi_readable, hpi_arrived };
+                                  hpi_readable, hpi_arrived, hpi_offer, hpi_joined };
 
 static uint8_t *edma_ram(void *chip, uint32_t addr)
 {
@@ -3452,10 +3552,11 @@ int main(int argc, char **argv)
             aisboot_close(B.ais);
             B.ais = NULL;
         }
-        if (B.hpi && !R.in && uhpi_serve(B.hpi, B.hpi_held ? 100 : 0) < 0) {
+        if (B.hpi && !R.in && (B.hpi_closed || uhpi_serve(B.hpi, B.hpi_held ? 100 : 0) < 0)) {
             B.hpi_closed = 1;
             break;
         }
+        share_turn();
 
         uint64_t now = c66x_get_cycle(c), due;
         uint64_t host_due = R.in ? rec_serve(now) : UINT64_MAX;
@@ -3571,6 +3672,8 @@ int main(int argc, char **argv)
      * the cycle the run ends at. */
     if (B.horizon == HZ_ON)
         mcasp_catch_up(c66x_get_cycle(c) - 1);
+    if (B.share_named)
+        hpi_share_unname(B.share_id);
     static const char *const why[] = { "budget", "idle", "undefined instruction",
                                        "hook", "fault" };
     printf("stop: %s after %" PRIu64 " cycles, pc 0x%08x (packet 0x%08x)\n",
@@ -3585,6 +3688,8 @@ int main(int argc, char **argv)
         printf("the HPI host hung up\n");
     if (B.ais_closed)
         printf("the AIS boot master hung up\n");
+    if (B.share_on)
+        printf("UHPI host: L2 shared, %" PRIu64 " words of it written, %u blocks shown\n", B.share_words, B.share_nshown);
     if (B.hpi && hpi_verify)
         uhpi_verify_report(B.hpi, B.hpi_started);
     if (B.poll_head)

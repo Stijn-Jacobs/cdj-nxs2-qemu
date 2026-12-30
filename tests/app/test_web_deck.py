@@ -8,7 +8,6 @@ import json
 import os
 import socket
 import struct
-import sys
 import threading
 import time
 import urllib.error
@@ -17,16 +16,11 @@ import zlib
 
 import pytest
 
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
+from PIL import Image, ImageDraw
 
-from PIL import Image, ImageDraw  # noqa: E402
-
-import cdj_actions as A  # noqa: E402
-import web_deck as W  # noqa: E402
-import websock as WS  # noqa: E402
-from relay_link import DeckState  # noqa: E402
+from midi import cdj_actions as A
+from app import web_deck as W, websock as WS
+from app.relay_link import DeckState
 
 LCD = (800, 480)
 
@@ -298,6 +292,20 @@ def test_the_selector_turns_and_pushes(page):
     assert sent(page) == [turn.datagram(2), turn.datagram(-1), push.hold_datagram()]
 
 
+def test_the_tempo_slider_and_the_platter_send_their_levels(page):
+    page.event({"tempo": 0.5})
+    page.event({"tempo": 1})
+    assert sent(page) == [A.ACTIONS["tempo"].datagram(64), A.ACTIONS["tempo"].datagram(127)]
+    touch = page.jog.platter.touch_key
+    page.event({"jogTouch": 1})
+    assert sent(page) == [touch.hold_datagram()]
+    page.event({"jog": 30})
+    page.jog.pump(time.monotonic() + 1)
+    assert any(dg.startswith("0x09:") for dg in sent(page))     # the position counter's low byte
+    page.event({"hidden": True})
+    assert touch.release_datagram() in sent(page)
+
+
 def test_lcd_touch_and_keyboard_go_over_vnc(page):
     page.event({"touch": [400.5, 240, 1]})
     page.event({"touch": [410, 240, 0]})
@@ -499,10 +507,9 @@ def test_parse_args_needs_a_frame_dir_and_refuses_a_public_bind(monkeypatch):
 # -- the face export -----------------------------------------------------------------
 
 def test_the_face_export_carries_layouts_geometry_and_the_lamp_table():
-    import controls as C
-    import export_face
+    from app import controls as C, export_face
     from players.cdj2000nxs2 import layout as L
-    from relay_link import leds
+    from app.relay_link import leds
     down = ["keys/cdj2000nxs2-cue-down.png", 10, 20]
     face = json.loads(json.dumps(export_face.face("cdj2000nxs2", 1.3, {"cue": {"down": down}})))
     assert face["units"] == [L.W, L.H] and face["lcd"] == list(L.LCD)
@@ -536,8 +543,7 @@ def test_the_page_shows_every_lamp_the_app_does(tmp_path, model):
     import shutil
     import subprocess
 
-    import export_face
-    import face as F
+    from app import export_face, face as F
     node = shutil.which("node")
     f = F.load(model)
     export_face.export(str(tmp_path), model)
@@ -571,9 +577,7 @@ def test_the_page_shows_every_lamp_the_app_does(tmp_path, model):
 
 
 def test_an_older_players_face_comes_from_its_face_file():
-    import controls as C
-    import export_face
-    import face as F
+    from app import controls as C, export_face, face as F
     f = F.load("cdj2000")
     sprites = {"CUE": {"down": ["keys/cdj2000-cue-down.png", 1, 2]}}
     face = json.loads(json.dumps(export_face.face("cdj2000", 1.3, sprites)))

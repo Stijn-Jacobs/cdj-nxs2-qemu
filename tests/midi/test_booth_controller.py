@@ -12,13 +12,10 @@ import pytest
 
 mido = pytest.importorskip("mido")
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
-import booth  # noqa: E402
-import cdj_actions as ca  # noqa: E402
-import midi_relay  # noqa: E402
-import profiles  # noqa: E402
+from midi import booth, cdj_actions as ca  # noqa: E402
+from scripts.run import midi_relay  # noqa: E402
+from midi import profiles  # noqa: E402
 from launcher import mixer_panel, mixer_relay  # noqa: E402
 
 DJ202, DDJ400, FLX4 = "roland-dj-202", "pioneer-ddj-400", "pioneer-ddj-flx4"
@@ -108,10 +105,37 @@ def test_load_takes_the_browse_knob_to_its_deck_and_then_loads():
     unit = Unit(DJ202)
     turn = lambda tag: f"{tag} {ca.actions_of(NXS2)['select_turn'].datagram(1)}"  # noqa: E731
     assert unit("browse/encoder", 1) == [turn("booth11")]
-    assert unit("deck1/load", 127, 0) == [key("booth11", NXS2, "rotary_push"), key("booth11", NXS2, "rotary_push", "rel")]
+    push = ca.actions_of(NXS2)["rotary_push"].datagram(dur_ms=booth.CLICK_MS)
+    assert unit("deck1/load", 127, 0) == [f"booth11 {push}"]
     assert unit("deck2/load", 127, 0) == []
     assert unit("browse/encoder", 1) == [turn("booth21")]
-    assert unit("deck2/load", 127, 0) == [key("booth21", NXS2, "rotary_push"), key("booth21", NXS2, "rotary_push", "rel")]
+    assert unit("deck2/load", 127, 0) == [f"booth21 {push}"]
+
+
+@pytest.mark.parametrize("model", (NXS2, "cdj2000nxs", "cdj3000"))
+def test_a_held_load_is_one_short_push_and_a_held_knob_stays_held(model, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(booth.time, "time", lambda: clock[0])
+    unit = Unit(DJ202, {0: (MX, "mx1"), 1: (model, "booth11"), 2: (model, "booth21")})
+    push = ca.actions_of(model)["rotary_push"]
+    sent = unit("deck1/load", 127)
+    if isinstance(push, ca.FrameKey):
+        assert sent == [key("booth11", model, "rotary_push")]
+        unit.relay.sent = []
+        unit.bridge.flush_later(clock[0] + 0.1)
+        assert unit.relay.sent == []
+        unit.bridge.flush_later(clock[0] + 0.16)
+        assert unit.relay.sent == [key("booth11", model, "rotary_push", "rel")]
+    else:
+        assert sent == [f"booth11 {push.datagram(dur_ms=booth.CLICK_MS)}"]
+    assert booth.CLICK_MS < 300                    # 330 ms is the jump mode of a CDJ-2000NXS2
+    assert unit("deck1/load", 0) == []
+    unit("deck1/load", 127)
+    unit.relay.sent = []
+    unit.bridge.let_go()                           # unplugged with LOAD down: nothing stays pushed
+    assert unit.relay.sent == ([key("booth11", model, "rotary_push", "rel")] if isinstance(push, ca.FrameKey) else [])
+    assert unit("browse/encoder_push", 127) == [key("booth11", model, "rotary_push")]
+    assert unit("browse/encoder_push", 0) == [key("booth11", model, "rotary_push", "rel")]
 
 
 def test_the_jogs_turn_their_own_player():
@@ -512,7 +536,7 @@ def test_a_relay_that_comes_back_starts_with_the_drawn_levels():
 
 
 def test_a_player_that_takes_no_controller_is_named_and_left_out(monkeypatch, capsys):
-    import bridge
+    from midi import bridge
     monkeypatch.setattr(sys, "argv", ["bridge.py", "--controller", DJ202, "--dry-run", "--booth", "0:djm450:mx1:1",
                                       "--booth", "1:cdj800mk2:booth11:0", "--booth", "2:cdj2000nxs2:booth21:2"])
     asked = []
@@ -524,7 +548,7 @@ def test_a_player_that_takes_no_controller_is_named_and_left_out(monkeypatch, ca
 
 
 def test_a_dry_run_from_the_command_line_binds_a_booth(monkeypatch, capsys):
-    import bridge
+    from midi import bridge
     monkeypatch.setattr(sys, "argv", ["bridge.py", "--controller", DJ202, "--dry-run", "--booth", "0:djm900nxs2:mx1:1",
                                       "--booth", "1:cdj2000nxs2:booth11:2"])
     monkeypatch.setattr(booth, "Link", lambda *a: None)

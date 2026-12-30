@@ -11,8 +11,6 @@ import types
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from launcher import deck_panel, host, mcu_chips, model, vm  # noqa: E402
 
@@ -99,7 +97,7 @@ def test_each_deck_mcu_gets_its_own_inputs_and_screen(monkeypatch):
     for (_, argv), (_, panel) in zip((mcus[0], mcus[2]), panels):
         pins = [a.split(",") for a in argv if a.startswith("socket,")]
         assert [pin[1] for pin in pins] == ["id=enc1", "id=adc1.0", "id=adc1.3", "id=adc1.13"]
-        assert panel[2] == "xdjaz"
+        assert panel[1:4] == host.module("launcher.deck_panel") + ["xdjaz"]
         assert ["port=" + p for p in panel[-4:]] == [pin[3] for pin in pins]
     assert vm.jog_screens(types.SimpleNamespace(mcus=MCU_ROWS), mcus) == [
         "--jog-screen", "1=5941", "--jog-screen", "2=5942"]
@@ -200,7 +198,7 @@ def test_the_xdjxz_jog_cpus_run_on_counted_time_with_their_keys_and_wheel(monkey
     for (_, argv), (_, panel) in zip(mcus, panels):
         pins = [a.split(",")[1] for a in argv if a.startswith("socket,") and "server=on" in a]
         assert pins == ["id=enc1", "id=gpio3.4", "id=gpio2.26", "id=gpio2.27"]
-        assert panel[2] == "xdjxz"
+        assert panel[1:4] == host.module("launcher.deck_panel") + ["xdjxz"]
 
 
 def test_the_mcu_links_start_at_the_port_the_run_names(monkeypatch, tmp_path):
@@ -897,10 +895,7 @@ def test_net_in_a_package_without_libslirp_is_refused_and_builds_nothing(monkeyp
 
 
 def test_a_package_without_every_guest_arch_fails_its_check(tmp_path):
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("package", os.path.join(EMU, "scripts", "packaging", "package.py"))
-    package = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(package)
+    from scripts.packaging import package
     runtime = tmp_path / "CDJ-Emulator-linux-x86_64" / "runtime"
     runtime.mkdir(parents=True)
     (runtime / "portable.txt").write_text("")
@@ -923,6 +918,7 @@ def test_the_vm_sound_has_no_deck_buffer_tuning(monkeypatch, tmp_path, kind, wan
     from launcher import model
     monkeypatch.setattr(host, "kind", lambda: kind)
     monkeypatch.setattr(model, "extract_dir", lambda lay, m: str(tmp_path))
+    (tmp_path / "emmc.img").touch()
     m = type("M", (), {"screen": "1280x800", "guest_arch": "arm64", "guest_smp": "8", "guest_mem": "2G",
                        "title": "XDJ-AZ", "id": "xdjaz"})()
     lay = type("L", (), {"packaged": False, "extract": str(tmp_path), "usb_image": str(tmp_path / "usb.img"), "logs": str(tmp_path),
@@ -980,7 +976,7 @@ def test_the_network_backends_are_asked_of_a_qemu_without_a_default_machine(monk
 
 def test_the_app_of_a_linux_player_opens_or_goes_to_the_booths_window(tmp_path):
     attach = tmp_path / "app1"
-    helper, window = vm._helpers(None, {"CDJ_APP_ATTACH": str(attach)}, None, ["py", "x/app/virtual_deck.py", "--model", "xdj700"])
+    helper, window = vm._helpers(None, {"CDJ_APP_ATTACH": str(attach)}, None, ["py", "x", "app.virtual_deck", "--model", "xdj700"])
     assert helper is None and window.poll() is None and "xdj700" in attach.read_text()
     window.terminate()
     assert vm._helpers(None, {}, None, ()) == (None, None)

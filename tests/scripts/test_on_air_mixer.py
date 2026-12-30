@@ -5,9 +5,7 @@ import queue
 
 import pytest
 
-import on_air_mixer as oam
-import score_link
-import tempo_master as tm
+from scripts.net import on_air_mixer as oam, score_link, tempo_master as tm
 
 
 def sent(frames):

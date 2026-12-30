@@ -18,10 +18,8 @@ import time
 
 import pytest
 
+import test_c6x_reload as C
 from helpers import path
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import test_c6x_reload as C  # noqa: E402
 
 lib = C.lib
 

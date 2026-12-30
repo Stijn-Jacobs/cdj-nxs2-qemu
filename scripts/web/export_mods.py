@@ -5,15 +5,15 @@ rows offer and everything the browser's patcher (web/mods.js) needs to apply
 them, to the prepared images of the emulator page and to an update file on the
 patch page (web/patch_update.js).
 
-    usage: export_mods.py [<out.json> [<index.html>]]      (default web/mods.json;
-           the page of the built site gets its players)
+    usage: python3 -m scripts.web.export_mods [<out.json> [<index.html>]]
+           (default web/mods.json; the page of the built site gets its players)
 
 The sites build it anew each time, so it is not kept in the repository; what
 it holds comes from the folders under mods/ and players/ and the profiles in
 players/, and nothing of it is written here by hand.
 
 The rows come from mods/<mod>/mod.conf, the patches and their routines from the
-same registries patch_main.py and patch_gui.py apply, the facts about a
+same registries patch_image.py applies, the facts about a
 player's update from its profile and what the validator holds a display patch
 to from check_image.py, so the pages cannot drift from the desktop tools. A row
 is listed when it has a patch for the player and is not named in the list
@@ -39,8 +39,6 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 EMU = os.path.join(HERE, '..', '..')
 sys.path.insert(0, os.path.join(EMU, 'modtools'))
-sys.path.insert(0, os.path.join(EMU, 'scripts', 'firmware'))
-sys.path.insert(0, EMU)
 
 import bootcrit
 import check_image
@@ -48,9 +46,8 @@ import dspfind
 import dsppatch
 import livemem
 import modelfw
-import patch_gui
+import patch_image
 import patch_linux
-import patch_main
 import routines
 import sigfind
 import sigpatch
@@ -59,7 +56,6 @@ from firmware import containers
 from launcher import layout, model, mods as mod_rows
 
 DEFAULT_OUT = os.path.join(EMU, 'web', 'mods.json')
-TOOLS = (('main', patch_main), ('gui', patch_gui))
 # The picture a mod's own page shows, as it is written there: a dark one and
 # a light one under docs/img, and what they show in words.
 PICTURE = re.compile(r'<source media="\(prefers-color-scheme: dark\)" srcset="\.\./\.\./docs/img/([^"]+)">\s*'
@@ -98,12 +94,12 @@ def profile_json(profile):
             'cave': cave}
 
 
-def image_json(tool, player, offered):
+def image_json(image, player, offered):
     """One image's patches. `offered` is the set of patch names the rows give,
     the others being left out; the layout comes from the whole registry."""
-    patches = tool.PATCH_SETS[player]
+    patches = patch_image.PATCH_SETS[image][player]
     order = patches.profile.byteorder
-    offsets, total = sigpatch.layout(lambda name: tool.blob_path(name, player), patches.mods)
+    offsets, total = sigpatch.layout(lambda name: routines.blob(image, name, player), patches.mods)
     sites = {key: {'sig': key[0], 'start': key[1], 'end': key[2], 'offset': offsets[key],
                    'size': len(sigpatch.trampoline(key[0][key[1]:key[2]],
                                                    [0] * sum(map(sigfind.is_pcrel_load, key[0][key[1]:key[2]])),
@@ -114,7 +110,7 @@ def image_json(tool, player, offered):
     for name, mod in patches.mods.items():
         if name not in offered:
             continue
-        with open(tool.blob_path(name, player), 'rb') as f:
+        with open(routines.blob(image, name, player), 'rb') as f:
             blob = f.read()
         found[name] = {
             'what': mod.what, 'versions': list(mod.fw_versions), 'sig': mod.sig, 'start': mod.start,
@@ -170,7 +166,7 @@ def dsp_profile_json(profile):
 
 def dsp_json(player, offered):
     """The player's DSP program and its mods, or None when it has none."""
-    sets = patch_main.DSP_SETS.get(player)
+    sets = patch_image.PATCH_SETS['dsp'].get(player)
     if not sets:
         return None
     profile = sets.profile
@@ -181,7 +177,7 @@ def dsp_json(player, offered):
         code = []
         for addr, words in mod.code:
             if isinstance(words, str):
-                with open(patch_main.dsp_blob_path(words, player), 'rb') as f:
+                with open(routines.blob('dsp', words, player), 'rb') as f:
                     assembled = list(profile.code_words(f.read()))
                 if isinstance(words, dsppatch.DspCode):
                     assembled = {'words': assembled,
@@ -195,7 +191,7 @@ def dsp_json(player, offered):
 
 def row_patches(player, names):
     """{'main': [...], 'gui': [...]}: the patches `names`, by image."""
-    patches = {target: [n for n in names if n in tool.mods_for(player)] for target, tool in TOOLS}
+    patches = {target: [n for n in names if n in tool.mods_for(player)] for target, tool in patch_image.IMAGES.items()}
     return {target: found for target, found in patches.items() if found}
 
 
@@ -362,8 +358,8 @@ def player_json(player, held_back):
     m = model.load(player)
     entry = {'model': player, 'title': m.title, 'version': m.fw_version, 'update': update_json(player),
              'face': os.path.exists(os.path.join(EMU, 'web', 'patch', 'faces', player + '.webp')), 'mods': offered}
-    for target, tool in TOOLS:
-        entry[target] = image_json(tool, player, names) if player in tool.PATCH_SETS else None
+    for image, tool in patch_image.IMAGES.items():
+        entry[image] = image_json(image, player, names) if player in tool.sets else None
     entry['dsp'] = dsp_json(player, names)
     entry['live'] = live_json(player)
     entry['check'] = check_json('<' if entry['main']['profile']['little'] else '>')
@@ -420,8 +416,7 @@ def linux_json(player, held_back):
 
 def manifest():
     held_back = held_back_mods()
-    patched = sorted(set(patch_main.PATCH_SETS) | set(patch_gui.PATCH_SETS) | set(patch_main.DSP_SETS),
-                     key=model.list_models().index)
+    patched = sorted(set().union(*patch_image.PATCH_SETS.values()), key=model.list_models().index)
     players = {player: player_json(player, held_back) for player in patched}
     players.update((m.id, linux_json(m.id, held_back)) for m in map(model.load, model.list_models()) if m.update_room)
     return {'players': players, 'knobs': knobs(held_back), 'elsewhere': elsewhere()}

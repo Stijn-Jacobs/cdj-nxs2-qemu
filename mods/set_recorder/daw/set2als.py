@@ -189,12 +189,40 @@ class Export(Layout):
         """{parameter: [(beat, value)]} of an effect Live makes itself, or of one part of it."""
         plugin, knobs = self.daw["plugins"][spec["block"]], self.knobs_of(deck, key, spec)
         lanes = own_effects.lanes(spec, plugin, knobs, self.tempo, self.end)
-        self.tell_ends(deck, key[1], spec, plugin, knobs)
+        if "open" in spec.get("sweep", {}):
+            lanes["level"] = self.sooner(lanes["level"], plugin["late_ms"])
         out = {}
         for knob, points in lanes.items():
             points = [(0.0, points[0][1])] + [(self.tempo.beat(t), v) for t, v in points]
             out[knob] = points if plugin["knobs"].get(knob, {}).get("words") else setlog.fit(points, KNOB_FIT)
+        if "past" in plugin["knobs"].get("damping", {}):
+            out["bell"] = self.bell_past(spec, plugin, knobs)
         return out
+
+    @staticmethod
+    def sooner(points, late):
+        """The [(t, gain)] of a gate, earlier by what Live is late with it: it smooths a gain, the way up more than down."""
+        out = []
+        for i, (t, v) in enumerate(points):
+            step = v - points[max(i - 1, 0)][1] or points[min(i + 1, len(points) - 1)][1] - v
+            t -= late["up" if step > 0 else "down"] / 1000 if step else 0
+            out.append((max(t, out[-1][0] if out else 0.0), v))
+        return out
+
+    def bell_past(self, spec, plugin, knobs):
+        """{control: [(beat, value)]} of the bell of an EQ that makes up for a damping higher than the filter goes to,
+        (s2 + most s + 1) / (s2 + damping s + 1) at the filter's frequency; {} if it never is."""
+        most, found = plugin["knobs"]["damping"]["table"][-1][0], own_effects.moves(spec, knobs, self.end)
+        if "without_mix" in plugin:
+            found = own_effects.without_mix(plugin["without_mix"], found)
+        rows = [(self.tempo.beat(t), max(damping, most) if on else most, hz)
+                for (t, damping), (_, on), (_, hz) in zip(found["damping"], found["mix"], found["hz"])]
+        if max(damping for _, damping, _ in rows) < most * 1.01:
+            return {}
+        rows = [(0.0, *rows[0][1:])] + rows
+        return {"Gain": setlog.fit([(beat, 20 * math.log10(most / damping)) for beat, damping, _ in rows], KNOB_FIT),
+                "Q": setlog.fit([(beat, 1 / math.sqrt(most * damping)) for beat, damping, _ in rows], KNOB_FIT),
+                "Freq": [(beat, min(max(hz, 30.0), 22000.0)) for beat, _, hz in rows]}
 
     def own_row(self, deck, key, spec):
         """[(part, its lanes)] of an effect, each part into the next. One that differs by side only is one device,
@@ -207,14 +235,6 @@ class Export(Layout):
         for knob, law in self.daw["plugins"][part["block"]]["knobs"].items():
             lanes.update((control, right[knob]) for control in law.get("right", ()))
         return [(part, lanes)]
-
-    def tell_ends(self, deck, name, spec, plugin, knobs):
-        """A note where the player's effect goes past a knob of Live's that says so."""
-        found = own_effects.moves(spec, knobs, self.end)
-        for knob, law in plugin["knobs"].items():
-            note = "deck %d: %s %s" % (deck, name, law.get("ends"))
-            if "ends" in law and note not in self.notes and any(on and v > law["table"][-1][0] * 1.01 for (_, v), (_, on) in zip(found[knob], found["mix"])):
-                self.notes.append(note)
 
     def set_knob(self, track, control, points):
         """A control of a device: where it starts and, if it moves, its lane."""
@@ -242,6 +262,12 @@ class Export(Layout):
                                                          for beat, v in lanes.get(name) or lanes[knob]])
         if "without_mix" in plugin:
             self.set_knob(track, device.find("On"), [(beat, bool(v)) for beat, v in lanes["mix"]])
+        if lanes.get("bell"):
+            band = self.add_device(track, "Eq8").find("Bands.0/ParameterA")
+            als.put(band, "IsOn/Manual", "true")
+            als.put(band, "Mode/Manual", self.daw["eq_modes"]["bell"])
+            for control, points in lanes["bell"].items():
+                self.set_knob(track, band.find(control), points)
 
     def add_gain(self, track, points):
         """A Utility whose gain follows the points."""

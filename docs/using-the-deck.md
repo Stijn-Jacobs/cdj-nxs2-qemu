@@ -108,8 +108,8 @@ and the web page, are the CDJ-2000NXS2's.
 `./start.sh --web` serves the same face as a web page with the screen live in
 it: open the address it prints (`http://127.0.0.1:7210/`, deck 2 at
 `/?deck=2`). The keys, the rotary selector, a tap on the screen and the
-keyboard work as in the app; the jog, the tempo fader, the lamps and the sound
-are not in the page yet. `--web lan` serves it on this PC's LAN address for a
+keyboard work as in the app, and the lamps light. The jog and the tempo fader are in
+the page too, but have not been tried on a running player yet; the sound is not in it. `--web lan` serves it on this PC's LAN address for a
 tablet or a phone, with a key made at each start in the printed address;
 without that key the page refuses. `--app --web` gives both.
 
@@ -138,8 +138,8 @@ runs far below real time, and the search takes a good deal longer.
 <details>
 <summary><b>Lamps</b></summary>
 
-The lamps are the deck's own: PLAY, CUE, SLIP, MASTER TEMPO, VINYL and the jog ring
-light and blink from MAIN's panel-lamp frame, and the jog's centre display
+The lamps are the deck's own: they light, dim, blink and change colour as MAIN's
+panel-lamp frame says, and the jog's centre display
 shows what MAIN sends it in the same frame: the pointer at the playing
 position, the cue mark, VINYL, jog touch and the audio memory status. Keys whose report bit is decoded from
 the firmware but not yet tried on a running deck carry a small amber ring;
@@ -226,6 +226,8 @@ the meters of channels 1 and 2 and the master too.
 A mixer and the players on its channels, each an emulator of its own, in one
 window at one scale. The mixer's master is what you hear.
 
+<img src="img/booth.webp" alt="The booth in one window: two drawn CDJ-2000NXS2 with a test track playing on each, and a DJM-900NXS2 between them" width="800">
+
 **What it takes**
 
 - **A mixer:** the DJM-900NXS2, the only one that setup lists
@@ -235,9 +237,12 @@ window at one scale. The mixer's master is what you hear.
   samplers cannot go on a channel yet. Only the CDJ-2000NXS2 has been tried. A
   player that can run as two decks can be on two channels.
 - **A very fast computer.** On the PC it was tried on (a Ryzen 7 5800X), a booth
-  with two CDJ-2000NXS2 ran slower than real time, so the sound stutters. A
-  whole booth has not been measured on a Mac. The mixing has been checked with
-  test tones, not yet by ear with real players.
+  with two CDJ-2000NXS2 just ran in real time without effects. With effects on it ran
+  at about 80 percent, so the sound stutters. After REVERB it stays slow until you
+  use another effect. A whole booth has not been measured on a Mac. The mixing has been checked with
+  test tones and in recordings of two players, not yet by ear. On Windows and Linux, on a PC with
+  8 cores or more, the booth keeps one processor core for the mixer's sound
+  processor; `CDJ_DSP_CORE=off` leaves the cores to the system.
 
 Set up the players first, then the mixer; its setup ends by asking for the
 booth. `./setup.sh --booth` asks again later: which player goes on which
@@ -277,8 +282,9 @@ deck's screen. Next time these windows open where you left them, or over
 the booth's window when that monitor is not there any more.
 
 The bar at the bottom says how each machine does. *Behind real time* beside the mixer
-means that this PC is too slow for the booth: all of it then runs at the
-speed given, and the sound stutters.
+means that this PC is too slow for the booth: all of it, screens and music, then
+runs at the speed given. Down to 96% the music is only a little slower and lower;
+below that it also has short gaps.
 
 One MIDI controller can play the whole booth: see
 [A whole booth on one controller](../midi/README.md#a-whole-booth-on-one-controller).

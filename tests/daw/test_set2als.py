@@ -355,10 +355,27 @@ def test_a_track_opens_with_a_lane_for_each_control_that_moved(tmp_path):
     assert float(value(navigator, "BeatTimeHelper/CurrentZoom")) * float(navigator.find("ClientSize").get("X")) >= max(ends) * 0.99
 
 
-def test_a_filter_that_rings_less_than_lives_is_told(tmp_path):
+def test_a_filter_damped_more_than_lives_has_a_bell_beside_it(tmp_path):
+    """Auto Filter and the bell together are the player's filter, and the bell is flat while the effect is off."""
     log = with_own(tmp_path)
     log.add(3, 0, "color_parameter", 0.0)
-    assert [n for n in Project(log, effects="daw").notes if "FILTER rings less" in n]
+    project = Project(log, effects="daw")
+    auto, bell = (lambda name, at=at: project.knob("Deck 1", "DeviceChain/Devices/" + at + name)(10)
+                  for at in ("AutoFilter/", "Eq8/Bands.0/ParameterA/"))
+    assert auto("Resonance") == pytest.approx(0, abs=0.001) and bell("Mode") == str(LIVE["eq_modes"]["bell"])
+    hz, a = 440 * 2 ** ((auto("Cutoff") - 69) / 12), 10 ** (bell("Gain") / 40)
+    laws = effects.parts(effects.own(MIXER, LIVE)["color_fx", "FILTER"])[0]["laws"]
+    damping = effects.value(laws["damping"], {"color": -0.8, "color_parameter": 0.0})
+    assert damping > 2.2 and bell("Freq") == pytest.approx(hz, rel=0.01)
+    assert (a / bell("Q"), 1 / (a * bell("Q"))) == (pytest.approx(2, rel=0.01), pytest.approx(damping, rel=0.01))
+    assert project.knob("Deck 1", "DeviceChain/Devices/Eq8/Bands.0/ParameterA/Gain")(20) == 0
+
+
+def test_a_gate_is_earlier_by_what_live_is_late():
+    points = [(1.0, 1.0), (2.0, 1.0), (2.003, 0.0), (3.0, 0.0), (3.003, 1.0), (4.0, 1.0)]
+    early = set2als.Export.sooner(points, {"up": 2, "down": 1})
+    assert [round((t - u) * 1000, 6) for (t, _), (u, _) in zip(points, early)] == [0, 1, 1, 2, 2, 0]
+    assert [v for _, v in early] == [v for _, v in points]
 
 
 @pytest.mark.parametrize("name, feedback, tail", [("ECHO", 0.7, 1), ("DELAY", 0.0, 0)])
@@ -438,7 +455,7 @@ def test_a_trans_is_the_gain_of_a_utility(tmp_path):
     assert "Deck 1 effects" not in project.tracks
     for beat, open_ in ((19, 1), (20.3, 1), (20.8, 0), (21.3, 1), (21.8, 0), (27.8, 0), (29, 1)):
         assert gain(beat) == pytest.approx(open_, abs=0.01), beat
-    assert any("TRANS (by calculation" in note for note in project.notes)
+    assert not any("by calculation" in note for note in project.notes)
 
 
 def test_a_sweep_is_four_filters_in_a_row(tmp_path):
@@ -452,7 +469,8 @@ def test_a_sweep_is_four_filters_in_a_row(tmp_path):
     project = Project(log, effects="daw")
     filters = [d for d in project.tracks["Deck 1"].find("DeviceChain/DeviceChain/Devices") if d.tag == "AutoFilter"]
     assert [value(f, "FilterType/Manual") for f in filters] == ["0", "0", "1", "1"]
-    assert "Deck 1 effects" not in project.tracks and sum("SWEEP rings less" in note for note in project.notes) == 1
+    assert "Deck 1 effects" not in project.tracks
+    assert not project.tracks["Deck 1"].findall("DeviceChain/DeviceChain/Devices/Eq8")     # Auto Filter can damp as much
 
 
 def test_a_roll_is_clips_of_one_stretch_of_the_track(tmp_path):

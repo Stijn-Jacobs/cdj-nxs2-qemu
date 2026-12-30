@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """players/xdjrx2/actions.py: the XDJ-RX2's EUP and SUB frame fields as the app and the keyboard send them."""
-import cdj_actions as ca
+from midi import cdj_actions as ca
 from players.xdjrx2 import actions as rx2
 
 from launcher import model

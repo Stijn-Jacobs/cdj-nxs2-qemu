@@ -331,7 +331,7 @@ struct c66x_core {
     c66x_wait wait;
     uint64_t wait_gen;              /* wait_ok holds at this code_gen + 1 */
     uint8_t  wait_ok;               /* the stopwatch's division is the known one */
-    spl_reload rl;                  /* the interpreter's own: no whole loop with a predicate is compiled */
+    spl_reload rl;                  /* compiled reloads keep it too: later fields go behind it */
 };
 
 /* ------------------------------------------------------------------------ */

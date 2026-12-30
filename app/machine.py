@@ -5,14 +5,14 @@ equal decks), and one for every unit of a booth."""
 
 import os
 
-import face as FACE
-from face_view import ConsoleView, FaceDeckView
-from frames import FrameFile, Screen
-from mixer_wait import MixerWait
-from panel_link import PanelLink
-from relay_link import DeckLink, RelayLink
+from app import face as FACE
+from app.face_view import ConsoleView, FaceDeckView
+from app.frames import FrameFile, Screen
+from app.mixer_wait import MixerWait
+from app.panel_link import PanelLink
+from app.relay_link import DeckLink, RelayLink
 from launcher.booth import RUNNING, STARTING
-from rfb import RfbClient
+from app.rfb import RfbClient
 
 
 class Machine:

@@ -17,7 +17,7 @@ adds TIME MODE. A key marked CONFIRMED was pressed on a running player and its
 effect seen.
 """
 
-from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, dim_levels, frame_bits, resolver
+from midi.cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, dim_levels, frame_bits, resolver
 from players.cdj3000x.actions import FrameLevel, FrameWord, pad_rgb  # noqa: F401
 
 # The CDJ-3000X's jog layout, moved: position u16 at 0x1a, pulse period u16

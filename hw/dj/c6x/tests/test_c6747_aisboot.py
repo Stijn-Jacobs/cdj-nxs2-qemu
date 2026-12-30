@@ -16,7 +16,6 @@ import time
 import zlib
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_c6747_hpilink import (A, AIS_MAGIC, B, CODE, HPID, HPID_INC, HWOB, JUMP_CLOSE, KICK0, KICK0_VALUE,
                                 OPERANDS, RESULTS, SECTION_LOAD, SET, Host, connect, free_port)
 

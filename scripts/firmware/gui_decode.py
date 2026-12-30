@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Unpack the GUI section (section 1) of a Pioneer .UPD.
 
@@ -33,12 +32,10 @@ Evidence the decode is right, in increasing order of strength:
      "rekordbox Database not found!", "E-8309: LINK ACCESS ERROR", and the
      German/Italian/Spanish/Czech localisations.
 
-    usage: gui_decode.py <section1.bin|*.UPD> [outfile]
+    usage: python3 -m scripts.firmware.gui_decode <section1.bin|*.UPD> [outfile]
 """
-import sys, os, re
+import sys, re
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.formats import upd
 from firmware.formats.sections import decode_gui
 from firmware.stats import entropy

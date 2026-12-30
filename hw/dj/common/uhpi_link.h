@@ -18,6 +18,7 @@ typedef struct UhpiConfig {
     hwaddr alias;           /* a second address of it, or 0 */
     bool big_endian;        /* the bus: which half of a word goes first */
     bool gather;            /* send posted writes together, not one by one */
+    bool shared;            /* ask for the DSP's memory (CDJ_HPI_SHARED) */
 } UhpiConfig;
 
 /* Without a chardev the port is there and nothing answers it. */

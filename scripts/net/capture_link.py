@@ -9,7 +9,7 @@ say to each other -- which means the whole segment is captured by ONE process,
 rather than one capture per deck, and no `-object filter-dump` is needed (the
 launcher passes `-netdev` only).
 
-  usage: python3 scripts/net/capture_link.py <group:port> <out.pcap> [seconds]
+  usage: python3 -m scripts.net.capture_link <group:port> <out.pcap> [seconds]
 
 Score the result with scripts/net/score_link.py. Exits cleanly on SIGTERM so the runner
 can stop it, and always leaves a valid pcap behind -- an empty capture is a
@@ -21,7 +21,7 @@ import struct
 import sys
 import time
 
-from segment import join_group, split_group
+from scripts.net.segment import join_group, split_group
 
 running = True
 

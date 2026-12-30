@@ -12,8 +12,8 @@ from functools import lru_cache
 
 from PIL import Image
 
-from art import REF_SCALE, Art, _stored
-from painter import GLOSS, PRINT, PRINT_DIM, Painter
+from app.art import REF_SCALE, Art, _stored
+from app.painter import GLOSS, PRINT, PRINT_DIM, Painter
 from players.cdj2000nxs2 import layout as L
 
 

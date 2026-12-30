@@ -20,12 +20,9 @@ import zlib
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for folder in (EMU, os.path.join(EMU, "modtools"), os.path.join(EMU, "scripts", "web"), os.path.join(EMU, "tests", "web")):
-    if folder not in sys.path:
-        sys.path.insert(0, folder)
 
 pytest.importorskip("cryptography")
-import export_mods  # noqa: E402
+from scripts.web import export_mods  # noqa: E402
 import modelfw  # noqa: E402
 import patch_linux  # noqa: E402
 import patch_update  # noqa: E402

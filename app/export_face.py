@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """A player's face for the browser page: its geometry as JSON and its art as PNGs.
 
-    python app/export_face.py <dir> [model ...]
+    python -m app.export_face <dir> [model ...]
 
 writes into <dir>, for each model (default cdj2000nxs2; the others are the
 names in players/):
@@ -31,15 +31,10 @@ import os
 import re
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-sys.path.append(os.path.dirname(HERE))
-
-import controls as C  # noqa: E402
-import face as F  # noqa: E402
-from art import REF_SCALE  # noqa: E402
-from face_art import make_face_art  # noqa: E402
-from keys import Key  # noqa: E402
+from app import controls as C, face as F
+from app.art import REF_SCALE
+from app.face_art import make_face_art
+from app.keys import Key
 
 NXS2 = "cdj2000nxs2"
 STATES = {"down": (False, True), "lit": (True, False), "lit_down": (True, True)}
@@ -192,6 +187,6 @@ def export(out_dir, model=NXS2, deck_label="DECK 1"):
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        sys.exit("usage: python app/export_face.py <dir> [model ...]")
+        sys.exit("usage: python -m app.export_face <dir> [model ...]")
     for m in sys.argv[2:] or [NXS2]:
         print(export(sys.argv[1], m))

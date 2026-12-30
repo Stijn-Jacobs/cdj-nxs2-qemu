@@ -52,4 +52,11 @@ struct Am335xEdma {
     bool regions;               /* property: DRAE applies */
 };
 
+/* For a processor with a thread of its own, without the big lock. A read
+ * changes nothing here. A write is done if it is to a parameter, also one that
+ * starts a QDMA channel, or clears completion bits, and neither chains nor
+ * touches an interrupt; otherwise false, and it has to go over the bus. */
+uint32_t am335x_edma_quick_read(Am335xEdma *s, uint32_t offset);
+bool am335x_edma_quick_write(Am335xEdma *s, uint32_t offset, uint32_t val);
+
 #endif

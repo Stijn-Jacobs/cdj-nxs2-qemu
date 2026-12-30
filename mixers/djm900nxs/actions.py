@@ -3,8 +3,8 @@
 
 import os
 
-from cdj_actions import resolver
-from drawn_actions import drawn
+from midi.cdj_actions import resolver
+from midi.drawn_actions import drawn
 
 ACTIONS, MIXER_LAMP_ROLES = drawn(os.path.dirname(os.path.abspath(__file__)))
 KEYS = ()

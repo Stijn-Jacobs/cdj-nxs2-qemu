@@ -1,17 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """launcher/batch_report.py: the tables printed after a batch of runs."""
 
-import os
 import struct
-import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import batch_report  # noqa: E402
+from launcher import batch_report
 
 SJIS = "波形".encode("shift_jis")
 

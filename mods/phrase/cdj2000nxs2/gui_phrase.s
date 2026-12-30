@@ -8,7 +8,7 @@
 !     mov.l @(8,r15),r2      ! remaining-column counter
 !     add   #1,r8            ! r8: the column just finished, 0..599
 !
-! patch_gui.py replaces that pair (plus enough surrounding words for a unique
+! patch_image.py replaces that pair (plus enough surrounding words for a unique
 ! match) with a call here. This runs once per column, after that column's own
 ! waveform pixels are already painted, so a band drawn here sits on top of
 ! the waveform rather than being overwritten by a tall sample, and a column

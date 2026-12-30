@@ -3,13 +3,10 @@
 nothing here boots a player or needs firmware."""
 
 import os
-import sys
 
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from launcher import chain, mod_gate, mods  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
@@ -26,8 +23,8 @@ def report(loaded=True, played=True, agree=True, runs=2):
 
 
 GOOD = {"off": report(), "on": report()}
-OFF_LOG = "[pbabc11] patch_gui: wave fix at 0x1c0000, called from 0x1c4f2\n"
-ON_LOG = OFF_LOG + "[pbxyz21] patch_main: USB MIDI clock at 0x811af80, hooked on 0x8034a10\n"
+OFF_LOG = "[pbabc11] patch_image: wave fix at 0x1c0000, called from 0x1c4f2\n"
+ON_LOG = OFF_LOG + "[pbxyz21] patch_image: USB MIDI clock at 0x811af80, hooked on 0x8034a10\n"
 LOGS = {"off": [OFF_LOG, OFF_LOG], "on": [ON_LOG, ON_LOG]}
 
 
@@ -128,15 +125,15 @@ def test_a_broken_control_fails_the_gate_even_when_the_mod_arm_plays():
 
 
 def test_a_patch_left_out_fails_the_gate():
-    left_out = OFF_LOG + "[pbxyz21] patch_main: USB MIDI clock not applied: signature found 0 times\n"
+    left_out = OFF_LOG + "[pbxyz21] patch_image: USB MIDI clock not applied: signature found 0 times\n"
     logs = {"off": [OFF_LOG, OFF_LOG], "on": [left_out, ON_LOG]}
     passed, reasons = mod_gate.decide(2, GOOD, logs, patches=True)
     assert not passed
-    assert reasons == ["on arm: on run 1: patch_main: USB MIDI clock not applied: signature found 0 times"]
+    assert reasons == ["on arm: on run 1: patch_image: USB MIDI clock not applied: signature found 0 times"]
 
 
 def test_a_left_out_line_the_control_has_too_is_not_the_mods():
-    both = OFF_LOG + "[pb] patch_gui: some other fix not applied: table found 2 times\n"
+    both = OFF_LOG + "[pb] patch_image: some other fix not applied: table found 2 times\n"
     logs = {"off": [both, both], "on": [both + ON_LOG, both + ON_LOG]}
     assert mod_gate.decide(2, GOOD, logs, patches=True) == (True, [])
 
@@ -153,8 +150,8 @@ def test_a_knob_only_mod_needs_no_patcher_line():
 
 
 def test_patcher_lines_drop_the_per_run_deck_tag():
-    assert mod_gate.patcher_lines("[pbabc11] patch_main: x\n  [pbq21] patch_gui: y\nother\n[t] VERDICT LOADED") == {
-        "patch_main: x", "patch_gui: y"}
+    assert mod_gate.patcher_lines("[pbabc11] patch_image: x\n  [pbq21] patch_image: y\nother\n[t] VERDICT LOADED") == {
+        "patch_image: x", "patch_image: y"}
 
 
 def test_a_single_run_per_arm_is_refused():
@@ -191,7 +188,8 @@ def test_the_verdict_is_written_and_exits_by_it(tmp_path, monkeypatch):
         return 0
 
     monkeypatch.setattr(chain, "run_script", probe)
-    monkeypatch.setattr(mod_gate, "patch_knobs", lambda lay, model_id: {"CDJ_MAIN_USBMIDI", "CDJ_MAIN_USBMIDITICK"})
+    monkeypatch.setattr(mod_gate.mods, "firmware_knobs", lambda lay, model_id: [
+        ("CDJ_MAIN_USBMIDI", "main", "usbmidi"), ("CDJ_MAIN_USBMIDITICK", "main", "usbmiditick")])
     monkeypatch.delenv("LAUNCHER_STOP_FILE", raising=False)
     assert mod_gate.main(["usb_midi", "stick.img", "--out", str(tmp_path)]) == 0
     assert calls == [("probe", {"CDJ_MAIN_USBMIDI": "0", "CDJ_MAIN_USBMIDITICK": "0"}),

@@ -12,16 +12,18 @@ import pytest
 import dspfind
 import dsppatch
 import modelfw
-import patch_main
+import patch_image
 import routines
 import sigfind
+
+MAIN = patch_image.IMAGES['main']
 
 ROOT = os.path.join(os.path.dirname(__file__), '..', '..', '..')
 REAL = {
     'cdj2000nxs2': os.path.join(ROOT, 'extract', 'main_unpacked.bin'),
     'xdj700': os.path.join(ROOT, 'extract', 'xdj700', 'main_unpacked.bin'),
 }
-# sha256 of the image patch_main makes with keyshiftdsp, as the addresses were
+# sha256 of the image patch_image.py makes with keyshiftdsp, as the addresses were
 # once written into the assembler's input.
 PATCHED = {
     'cdj2000nxs2': '5aedd49409b19b596aa8a510105133efb69ebc0cbf4c5835296f7b2ce0338745',
@@ -37,7 +39,7 @@ MODELS = sorted(REAL)
 
 
 def mod_of(model):
-    return patch_main.DSP_SETS[model].mods['keyshiftdsp']
+    return patch_image.PATCH_SETS['dsp'][model].mods['keyshiftdsp']
 
 
 def program(model):
@@ -54,7 +56,7 @@ def needs(model):
 
 def stock_blob(model):
     name = mod_of(model).code[0][1]
-    with open(patch_main.dsp_blob_path(name, model), 'rb') as f:
+    with open(routines.blob('dsp', name, model), 'rb') as f:
         return dspfind.words_of(f.read())
 
 
@@ -81,7 +83,7 @@ def test_the_places_resolve_to_the_addresses_the_program_has(model, present):
     data, profile, blob = program(model)
     mod = mod_of(model)
     if present:
-        out = patch_main.patch(data, ['keyshiftdsp'], model)
+        out = MAIN.patch(data, ['keyshiftdsp'], model)
         start = dspfind.find_blob(out, profile)
         blob = bytes(out[start:start + profile.length])
         assert blob != program(model)[2]
@@ -96,11 +98,11 @@ def test_the_patched_image_is_the_one_the_fixed_addresses_made(model):
         pytest.skip('firmware not extracted')
     data, _, _ = program(model)
     report = {}
-    out = patch_main.patch(data, ['keyshiftdsp'], model, report)
+    out = MAIN.patch(data, ['keyshiftdsp'], model, report)
     assert report == {'keyshiftdsp': ('applied', '')}
     assert hashlib.sha256(out).hexdigest() == PATCHED[model]
     again = {}
-    assert patch_main.patch(out, ['keyshiftdsp'], model, again) == out
+    assert MAIN.patch(out, ['keyshiftdsp'], model, again) == out
     assert again == {'keyshiftdsp': ('present', '')}
 
 

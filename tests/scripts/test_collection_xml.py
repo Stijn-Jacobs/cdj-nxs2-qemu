@@ -4,6 +4,7 @@ generator baken's expressport reads, and the BPM fallback for a track it has
 no tag for. Some of the synthetic audio needs ffmpeg, which is not guaranteed
 on every machine running the tests, so those cases are skipped without it."""
 import shutil
+import struct
 import subprocess
 import sys
 import types
@@ -11,8 +12,7 @@ import wave
 
 import pytest
 
-import bpm_estimate
-import collection_xml
+from scripts.media import bpm_estimate, collection_xml
 
 mutagen = pytest.importorskip("mutagen")
 
@@ -161,6 +161,24 @@ def test_an_mp3_decodes_the_same_without_ffmpeg(tmp_path, monkeypatch):
     assert n > 7 * bpm_estimate.SR // bpm_estimate.FINE_HOP
     assert np.corrcoef(want[:n], got[:n])[0, 1] > 0.99
     assert np.corrcoef(want[2:n], got[:n - 2])[0, 1] < 0.95   # 12 ms would show
+
+
+def test_a_wav_with_the_extensible_header_is_read(tmp_path):
+    """What macOS's afconvert writes: format 65534, a filler chunk before the sound."""
+    path, sound = tmp_path / "t.wav", bytes(range(200))
+
+    def wav(fmt):
+        chunks = b"".join(name + struct.pack("<I", len(data)) + data + b"\0" * (len(data) % 2)
+                          for name, data in ((b"fmt ", fmt), (b"FLLR", b"\0" * 7), (b"data", sound)))
+        path.write_bytes(b"RIFF" + struct.pack("<I", 4 + len(chunks)) + b"WAVE" + chunks)
+        return bpm_estimate._wav_pcm16(str(path), 100)
+    guid = b"\0\0\0\0\x10\0\x80\0\0\xaa\0\x38\x9b\x71"
+    sizes = struct.pack("<HIIHH", 1, 11025, 22050, 2, 16)
+    assert wav(struct.pack("<H", 1) + sizes) == sound[:100]
+    assert wav(struct.pack("<H", 65534) + sizes + struct.pack("<HHIH", 22, 16, 4, 1) + guid) == sound[:100]
+    assert wav(struct.pack("<H", 65534) + sizes + struct.pack("<HHIH", 22, 16, 4, 3) + guid) is None    # floats
+    path.write_bytes(b"RIFF")
+    assert bpm_estimate._wav_pcm16(str(path), 100) is None
 
 
 @pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("afconvert"), reason="afconvert is part of macOS")

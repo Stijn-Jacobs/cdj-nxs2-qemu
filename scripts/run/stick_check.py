@@ -37,13 +37,13 @@ import json
 import os
 import struct
 import sys
+from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-if HERE not in sys.path:
-    sys.path.insert(0, HERE)
-import club_check  # noqa: E402  (puts the emulator folder on sys.path)
-from club_check import finding  # noqa: E402
-from launcher import partial_stick, screen, units  # noqa: E402
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from launcher import partial_stick, units
+from scripts.run import club_check
+from scripts.run.club_check import finding
 
 EXTENSIONS = {".mp3": "mp3", ".aac": "aac", ".m4a": "mp4", ".mp4": "mp4", ".wav": "wav", ".aif": "aiff",
               ".aiff": "aiff", ".flac": "flac", ".fla": "flac"}

@@ -5,9 +5,8 @@ ring, sloped fader caps, two slide switches, keys and the printed dots."""
 
 import math
 
-import face as F
-import painter as ART
-from painter import Painter
+from app import face as F, painter as ART
+from app.painter import Painter
 
 NOTCHES = 12
 

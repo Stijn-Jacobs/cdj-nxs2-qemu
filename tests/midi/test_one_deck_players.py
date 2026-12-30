@@ -12,18 +12,11 @@ import pytest
 
 mido = pytest.importorskip("mido")
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for folder in (EMU, os.path.join(EMU, "app")):
-    if folder not in sys.path:
-        sys.path.insert(0, folder)
 
-import booth  # noqa: E402
-import cdj_actions as ca  # noqa: E402
-import leds  # noqa: E402
-import midi_relay  # noqa: E402
-import profiles  # noqa: E402
-import controls  # noqa: E402
-import relay_link  # noqa: E402
+from app import controls, relay_link  # noqa: E402
 from launcher import model  # noqa: E402
+from midi import booth, cdj_actions as ca, leds, profiles  # noqa: E402
+from scripts.run import midi_relay  # noqa: E402
 
 DJ202 = "roland-dj-202"
 CAPTURE = profiles.load_json(profiles.controller_path(DJ202), "profile")
@@ -82,6 +75,17 @@ def test_every_key_of_a_face_has_an_action_at_its_own_place(player):
         if "off" in key:
             action = actions[named[key["name"]]]
             assert (action.off, action.mask) == (int(key["off"], 16), key["mask"]), key["name"]
+
+
+@pytest.mark.parametrize("player", ["xdj1000", "xdj1000mk2", "xdj700"])
+def test_a_key_on_the_touch_screen_is_a_finger_there_while_it_is_held(player):
+    unit = Bridge({1: (player, "show1")})
+    assert unit("sync", 127, 0) == ["show1 0x2a3:360:1:touch", "show1 0x2a3:360:0:touch"]
+    # SHIFT and the browse knob's push open the stick, which only the screen can.
+    for name, value in (("shift", 127), ("browse/encoder_push", 127), ("browse/encoder_push", 0), ("shift", 0)):
+        unit.bridge.handle("DJ-202 0", message(name, value))
+    assert unit.sent[2:4] == ["show1 0x32:270:1:touch", "show1 0x32:270:0:touch"]
+    assert all(midi_relay.LINE.match(line) for line in unit.sent)
 
 
 @pytest.mark.parametrize("player", ONE_DECK)
@@ -273,7 +277,7 @@ def test_keys_go_out_and_lamps_come_back_and_the_drawn_deck_follows(units):
 
 
 def test_a_linux_player_on_its_own_takes_the_lines_itself(monkeypatch, capsys):
-    import bridge
+    from midi import bridge
     monkeypatch.setattr(sys, "argv", ["bridge.py", "--controller", DJ202, "--dry-run", "--booth", "1:cdj3000:x31:0",
                                       "--relay", "127.0.0.1:7399"])
     asked = []

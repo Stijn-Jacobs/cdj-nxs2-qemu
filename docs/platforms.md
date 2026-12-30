@@ -191,7 +191,7 @@ are the XDJ-XZ mixer's.
 |---|---|---|
 | SH7269 "SH0" | panel, screen, effects; boots the DSP | machine `sh7269mixer` on `qemu-system-sh4eb` (`./build.sh display`), `hw/dj/boards/xdjxz/mixer.c` |
 | SH7269 "SH1" | the USB sound device | the same machine in a second QEMU, a row of `MODEL_MCU` |
-| TI C6747 type | the mix | `c6747run`, loaded by SH0 over its host port |
+| TI C6747 type | the mix | `c6747run`, loaded by SH0 over its host port and then sharing the memory they trade words in (`CDJ_HPI_SHARED=0`: each word over the socket, far slower) |
 | M16C | the panel | `launcher/mixer_panel.py`, from `mixers/<id>/mixer_panel.json`: the controls and lamps in its frames |
 
 Both chips run the flash's loader; pin PG0 tells it which program to take. The

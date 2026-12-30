@@ -55,7 +55,7 @@ def test_c850_dsp_decode_synthetic():
     # Hand-built record sample: 3 byte-sends with known expected bytes
     # (synthetic vectors only — never firmware bytes), interleaved with
     # strobe/gate noise that the decoder must exclude.
-    from dsp_decode import SITES, decode_image
+    from scripts.dev.debug.cdj850.dsp_decode import SITES, decode_image
     PEDRL, PEIORL = 0x202, 0x206
     CD0E_STROBE = (0x0C0FCD2C, 0x5080, 0x0C0FCD54, 0x5180)
 
@@ -83,7 +83,7 @@ def test_c850_dsp_decode_synthetic():
 def test_c850_unpack_map():
     # Packed-MAIN -> SDRAM decoder map: unpack the update's MAIN region
     # and pin length + SHA (byte-matches live SDRAM code/rodata).
-    from lzss_decode import unpack
+    from scripts.firmware.lzss_decode import unpack
     flat = _packed()
     assert int.from_bytes(flat[0x20:0x24], "big") == 0x19E6E6
     image = unpack(flat, 0x24)

@@ -3,7 +3,6 @@
 driver), the mouse and keys driven by posted events, nothing on the network --
 the relay and VNC ports are ones nothing listens on."""
 import os
-import sys
 import time
 
 import pytest
@@ -12,12 +11,8 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 pygame = pytest.importorskip("pygame")
 
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
 
-import gfx  # noqa: E402
-import virtual_deck as V  # noqa: E402
+from app import gfx, virtual_deck as V  # noqa: E402
 from players.cdj2000nxs2 import layout as L  # noqa: E402
 
 

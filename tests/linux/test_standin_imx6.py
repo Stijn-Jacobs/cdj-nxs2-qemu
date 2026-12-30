@@ -12,10 +12,8 @@ import sys
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
-import cdj_actions  # noqa: E402
+from midi import cdj_actions  # noqa: E402
 from launcher import model  # noqa: E402
 from linux import image  # noqa: E402
 

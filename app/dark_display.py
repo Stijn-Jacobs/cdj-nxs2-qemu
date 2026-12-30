@@ -5,7 +5,7 @@ display.py names it, in the place of one that draws (frames.Screen's interface).
 
 from PIL import Image
 
-import segdisplay
+from app import segdisplay
 
 GLASS = (4, 4, 6)
 

@@ -8,11 +8,9 @@ import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
+from launcher import cores
 
-from launcher import cores  # noqa: E402
+EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 RYZEN = [(0, (n, n + 1)) for n in range(0, 16, 2)]
 # Eight fast cores with two threads, then eight slow ones with one.
@@ -71,11 +69,22 @@ def test_nothing_is_touched_unless_asked(monkeypatch, knob):
     cores.place(None, env)
 
 
+@pytest.mark.parametrize("knob, taken", [(None, "7"), ("", "7"), ("off", "off"), ("2", "2")])
+def test_a_booth_gives_its_dsp_a_core_unless_told_not_to(monkeypatch, knob, taken):
+    kept = []
+    monkeypatch.setattr(cores, "cores", lambda: [(0, (n, n + 8)) for n in range(8)])
+    monkeypatch.setattr(cores, "allowed", lambda: set(range(16)))
+    monkeypatch.setattr(cores, "allow", lambda cpus, proc=None: kept.append(cpus) or True)
+    env = {} if knob is None else {cores.KNOB: knob}
+    cores.reserve(env, "auto")
+    assert env[cores.KNOB] == taken
+    assert kept == ([] if taken == "off" else [set(range(16)) - {int(taken), int(taken) + 8}])
+
+
 CHILD = """
 import subprocess, sys
-sys.path.insert(0, %r)
 from launcher import cores
-show = [sys.executable, "-c", "import sys, time; sys.path.insert(0, %r); from launcher import cores; "
+show = [sys.executable, "-c", "import sys, time; from launcher import cores; "
         "sys.stdin.readline(); print(sorted(cores.allowed()))"]
 env = {cores.KNOB: sys.argv[1]}
 cores.reserve(env)
@@ -83,7 +92,7 @@ cores.reserve(env)      # as the mixer's own launcher does under a booth
 kids = [subprocess.Popen(show, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) for _ in range(2)]
 cores.place(kids[0], env)
 print([kid.communicate("\\n")[0].strip() for kid in kids], env[cores.KNOB])
-""" % ((EMU.replace("\\", "/"),) * 2)
+"""
 
 
 @pytest.mark.skipif(not cores.cores(), reason="this system has no such setting")
@@ -92,5 +101,6 @@ def test_the_dsp_gets_the_core_and_every_other_program_stays_off_it():
     core = next((both for _kind, both in cores.cores() if set(both) < usable), None)
     if not core:
         pytest.skip("one core only")
-    out = subprocess.run([sys.executable, "-c", CHILD, str(core[0])], capture_output=True, text=True, timeout=60)
+    out = subprocess.run([sys.executable, "-c", CHILD, str(core[0])], cwd=EMU, capture_output=True, text=True,
+                         timeout=60)
     assert out.stdout.splitlines()[-1] == "%s %d" % (["[%d]" % core[0], str(sorted(usable - set(core)))], core[0]), out.stderr

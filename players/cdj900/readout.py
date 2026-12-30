@@ -23,8 +23,8 @@ import os
 
 from PIL import Image, ImageOps
 
-import segdisplay
-from rfb import RfbClient
+from app import segdisplay
+from app.rfb import RfbClient
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SVG = os.path.join(HERE, "readout.svg")

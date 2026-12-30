@@ -9,13 +9,11 @@ import hashlib
 import os
 import subprocess
 import struct
-import sys
 
 import pytest
 
 import modelfw
-import patch_gui
-import patch_main
+import patch_image
 import patch_update
 import routines
 import sigfind
@@ -29,12 +27,13 @@ from test_patch_update import (build_two_mod_image, build_upd, fake_section, Fak
                                run_patch_update, write_blobs)
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from launcher import mods as launcher_mods  # noqa: E402
 from launcher import model as cdj_model  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
+
+MAIN = patch_image.IMAGES["main"]
+GUI = patch_image.IMAGES["gui"]
 
 
 # -- the registry offers a player its own mods -----------------------------------
@@ -85,7 +84,7 @@ def test_a_player_whose_update_is_one_file_per_section_has_a_bare_main_file():
 
 
 def test_a_bare_main_file_is_patched_without_a_manifest(tmp_path, monkeypatch, synthetic_main):
-    from test_patch_main import build_main_section, build_xip_image
+    from test_patch_image import build_main_section, build_xip_image
     profile, image, mods = build_xip_image()
     bp = write_blobs(tmp_path, mods, size=16)
     base = build_main_section(image)
@@ -175,16 +174,16 @@ def test_no_two_mods_hand_words_over_in_the_same_bytes():
 
 def test_a_model_with_no_patch_set_gets_its_image_back_and_a_reason():
     report = {}
-    out = patch_main.patch(b"image", ["osc"], "xdj1000", report)
+    out = MAIN.patch(b"image", ["osc"], "xdj1000", report)
     assert out == b"image"
     assert report == {"osc": ("skipped", "no patch for xdj1000")}
 
 
 def test_list_shows_nothing_for_a_model_without_patches():
-    for tool in ("patch_main.py", "patch_gui.py", "patch_update.py"):
+    for tool in ("patch_image.py", "patch_update.py"):
         r = run_script("modtools/" + tool, "--model", "xdj1000", "--list")
         assert r.returncode == 0 and r.stdout == "", tool
-    assert "wave3data" in run_script("modtools/patch_main.py", "--model", "cdj2000nxs2", "--list").stdout
+    assert "wave3data" in run_script("modtools/patch_image.py", "--model", "cdj2000nxs2", "--list").stdout
 
 
 def test_a_mod_with_nothing_for_the_model_is_refused_by_patch_update(tmp_path):
@@ -205,23 +204,23 @@ MAIN_ALL = ["wave3data", "wave3detail", "wave3ovdata", "wave3ovfetch", "phrasefe
             "usbmidi", "usbmiditick", "gatecue", "gatecuepress",
             "beatjumplong"]
 
-# SHA-256 of what patch_main.py / patch_gui.py write for these selections. The
+# SHA-256 of what patch_image.py writes for these selections. The
 # routines are laid out for the whole registry, so a new NXS2 MAIN routine
 # moves the ones sorted after it and every trampoline: the MAIN pins change
 # with it; a new display routine makes the display's reserved block, and so
 # its image, bigger.
 PINNED = [
-    ("main_unpacked.bin", patch_main, MAIN_ALL,
+    ("main_unpacked.bin", MAIN, MAIN_ALL,
      "128696e16715b7672e81dca416d60952a24ec50e1f9a2f1dfc410a36261c97e8"),
-    ("main_unpacked.bin", patch_main, ["osc", "oscbeat"],
+    ("main_unpacked.bin", MAIN, ["osc", "oscbeat"],
      "bb7d0e5eeab6c911f36323002222b8cdf03a62d21b97e9bb2eb3d608605eca47"),
-    ("main_unpacked.bin", patch_main, ["gatecue", "gatecuepress"],
+    ("main_unpacked.bin", MAIN, ["gatecue", "gatecuepress"],
      "94e4f21e4c3818aa6bdc9db5cb03c6f3c9e79646aac53c5952a42bf4dc3d274d"),
-    ("main_unpacked.bin", patch_main, ["beatjumplong"],
+    ("main_unpacked.bin", MAIN, ["beatjumplong"],
      "5b3ec178cda53f6278e2da073dd2ecd3bf2d8d5e40e6ff363d32f606d1ea6c6c"),
-    ("gui_unpacked.bin", patch_gui, ["wave3", "wave3ov", "phrase"],
+    ("gui_unpacked.bin", GUI, ["wave3", "wave3ov", "phrase"],
      "3789c863943e7a2e747ba48ec4caf677102c89b7a8bfd944248f58d5997e74b0"),
-    ("gui_unpacked.bin", patch_gui, ["wave3"],
+    ("gui_unpacked.bin", GUI, ["wave3"],
      "d093ddca87c005207dc1dd61a364efff3f166d784bb1130124d60811d9c2b7fb"),
 ]
 
@@ -354,7 +353,7 @@ def test_a_second_update_pass_changes_no_byte_of_the_update(tmp_path, monkeypatc
 
 def test_an_update_whose_s_record_checksum_is_wrong_still_decodes():
     image = bytes(range(256)) * 8
-    from test_patch_main import build_main_section
+    from test_patch_image import build_main_section
     section = bytearray(build_main_section(image))
     line = section.index(b"S2", 32)
     section[line + 10] = ord("0") if section[line + 10] != ord("0") else ord("1")
@@ -445,15 +444,15 @@ def test_an_import_that_is_not_found_leaves_the_mod_out_and_says_where(tmp_path)
 # -- the NXS2 routines import every firmware address ------------------------------
 
 def all_sets():
-    return [(tool, name, mod) for tool in (patch_main, patch_gui)
-            for name, mod in tool.PATCH_SETS["cdj2000nxs2"].mods.items()]
+    return [(tool, name, mod) for tool in (MAIN, GUI)
+            for name, mod in tool.sets["cdj2000nxs2"].mods.items()]
 
 
 @pytest.mark.parametrize("tool, name, mod", all_sets(), ids=lambda v: v if isinstance(v, str) else None)
 def test_every_import_names_a_word_the_routine_holds(tool, name, mod):
-    with open(tool.blob_path(name), "rb") as f:
+    with open(routines.blob(mod.target, name), "rb") as f:
         blob = f.read()
-    order = tool.PATCH_SETS["cdj2000nxs2"].profile.byteorder
+    order = tool.sets["cdj2000nxs2"].profile.byteorder
     words = [o for o, _ in sigpatch.import_offsets(mod, blob, order)]
     assert len(words) >= len(mod.imports)
 
@@ -474,9 +473,9 @@ def real_image(name):
 
 
 @needs_real
-@pytest.mark.parametrize("tool, image", [(patch_main, "main_unpacked.bin"), (patch_gui, "gui_unpacked.bin")])
+@pytest.mark.parametrize("tool, image", [(MAIN, "main_unpacked.bin"), (GUI, "gui_unpacked.bin")])
 def test_every_anchor_finds_the_stock_address_on_the_stock_image(tool, image):
-    ps = tool.PATCH_SETS["cdj2000nxs2"]
+    ps = tool.sets["cdj2000nxs2"]
     img = sigfind.Image(ps.profile, real_image(image))
     for name, mod in ps.mods.items():
         for stock, source in mod.imports:
@@ -489,7 +488,7 @@ needs_xdj700 = pytest.mark.skipif(not os.path.exists(XDJ700_MAIN), reason="the X
 
 @needs_xdj700
 def test_every_xdj700_anchor_finds_the_stock_address_on_the_stock_image():
-    ps = patch_main.PATCH_SETS["xdj700"]
+    ps = patch_image.PATCH_SETS["main"]["xdj700"]
     with open(XDJ700_MAIN, "rb") as f:
         img = sigfind.Image(ps.profile, f.read())
     for name, mod in ps.mods.items():
@@ -502,22 +501,22 @@ def test_the_xdj700_track_filter_takes_the_shell_room_and_is_left_as_it_is_when_
     with open(XDJ700_MAIN, "rb") as f:
         stock = f.read()
     report = {}
-    once = patch_main.patch(stock, ["trackfilter"], "xdj700", report)
+    once = MAIN.patch(stock, ["trackfilter"], "xdj700", report)
     assert report["trackfilter"][0] == "applied"
     assert hashlib.sha256(once).hexdigest() == "4ce9d69074166cbbca6d41321c4ee27166f471c52c6cfcd83a1eaaf7fe97cca8"
     shell = slice(0x08B4B67E - 0x08000000, 0x08B4BB0E - 0x08000000)
     assert once[shell] != stock[shell]
-    assert patch_main.patch(once, ["trackfilter"], "xdj700") == once
+    assert MAIN.patch(once, ["trackfilter"], "xdj700") == once
 
 
 @needs_real
 def test_an_update_that_holds_a_mod_counts_as_naming_it(monkeypatch):
     """For a mod that needs another one (MOD_NEEDS)."""
     stock = real_image("gui_unpacked.bin")
-    with_it = patch_gui.patch(stock, ["bpmtake"])
+    with_it = GUI.patch(stock, ["bpmtake"])
     decode = lambda section, fw: (None, None, None, section)
-    monkeypatch.setitem(patch_update.TARGETS, "gui", (decode, None, patch_gui))
-    reg = {"bpmtake": ("gui", patch_gui)}
+    monkeypatch.setitem(patch_update.TARGETS, "gui", (decode, None, GUI))
+    reg = {"bpmtake": ("gui", GUI)}
     fw = modelfw.Firmware({"gui": 1}, 0x50000)
     assert patch_update.held([with_it], fw, "cdj2000nxs2", reg, ["bpmtake"])
     assert not patch_update.held([stock], fw, "cdj2000nxs2", reg, ["bpmtake"])
@@ -527,9 +526,9 @@ def test_an_update_that_holds_a_mod_counts_as_naming_it(monkeypatch):
 @needs_real
 def test_the_beat_grid_phrases_go_in_beside_the_other_waveform_and_cue_mods():
     for tool, image, names in (
-            (patch_gui, "gui_unpacked.bin", ["wave3", "wave3ov", "phrase", "gridtick", "gridstrip", "gridnew",
+            (GUI, "gui_unpacked.bin", ["wave3", "wave3ov", "phrase", "gridtick", "gridstrip", "gridnew",
                                              "gridtag", "bpmdraw", "bpmtake", "rectake", "recshow", "recclose"]),
-            (patch_main, "main_unpacked.bin", MAIN_ALL + ["smartcue", "smartcuecall", "smartcueset", "bpm100", "recsend"])):
+            (MAIN, "main_unpacked.bin", MAIN_ALL + ["smartcue", "smartcuecall", "smartcueset", "bpm100", "recsend"])):
         report = {}
         tool.patch(real_image(image), names, report=report)
         assert {n: s for n, (s, _) in report.items()} == dict.fromkeys(names, "applied")
@@ -542,7 +541,7 @@ def test_the_routines_follow_the_firmware_when_its_addresses_move():
     instructions is not moved); the last 0x100 bytes of the erased
     run are taken, as if the image ended earlier. The imported words of every
     routine follow, and the whole set still patches."""
-    ps = patch_main.PATCH_SETS["cdj2000nxs2"]
+    ps = patch_image.PATCH_SETS["main"]["cdj2000nxs2"]
     data = bytearray(real_image("main_unpacked.bin"))
     img = sigfind.Image(ps.profile, bytes(data))
     shift = 0x1230
@@ -554,7 +553,7 @@ def test_the_routines_follow_the_firmware_when_its_addresses_move():
     assert sigfind.free_end(moved) == end - 0x100
 
     for name, mod in ps.mods.items():
-        with open(patch_main.blob_path(name), "rb") as f:
+        with open(routines.blob("main", name), "rb") as f:
             blob = f.read()
         site = sigfind.find_sig(moved, mod)
         routine = sigpatch.routine_bytes(moved, mod, blob, site)
@@ -569,20 +568,20 @@ def test_the_routines_follow_the_firmware_when_its_addresses_move():
             assert struct.unpack_from("<I", routine, off)[0] == expected, (name, hex(stock))
 
     report = {}
-    patch_main.patch(bytes(data), MAIN_ALL, report=report)
+    MAIN.patch(bytes(data), MAIN_ALL, report=report)
     assert {state for state, _ in report.values()} == {"applied"}
 
 
 @needs_real
 def test_the_display_routine_follows_the_firmware_when_its_addresses_move():
-    ps = patch_gui.PATCH_SETS["cdj2000nxs2"]
+    ps = patch_image.PATCH_SETS["gui"]["cdj2000nxs2"]
     data = bytearray(real_image("gui_unpacked.bin"))
     img = sigfind.Image(ps.profile, bytes(data))
     for off in literal_pool_words(img, ps.mods.values()):
         struct.pack_into(">I", data, off, struct.unpack_from(">I", data, off)[0] + 0x40)
     moved = sigfind.Image(ps.profile, bytes(data))
     mod = ps.mods["phrase"]
-    with open(patch_gui.blob_path("phrase"), "rb") as f:
+    with open(routines.blob("gui", "phrase"), "rb") as f:
         blob = f.read()
     routine = sigpatch.routine_bytes(moved, mod, blob, sigfind.find_sig(moved, mod))
     got = {stock: struct.unpack_from(">I", routine, off)[0]

@@ -9,10 +9,7 @@ import time
 import pytest
 
 mido = pytest.importorskip("mido")
-import bridge  # noqa: E402
-import cdj_actions as ca  # noqa: E402
-import leds  # noqa: E402
-import profiles  # noqa: E402
+from midi import bridge, cdj_actions as ca, leds, profiles  # noqa: E402
 
 FLX4, DDJ400, DJ202 = "pioneer-ddj-flx4", "pioneer-ddj-400", "roland-dj-202"
 RX = ("xdjrx3", "xdjrx2", "xdjrx", "xdjrr")

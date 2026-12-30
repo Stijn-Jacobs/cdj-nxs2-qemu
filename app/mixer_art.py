@@ -8,9 +8,8 @@ import math
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-import face as F
-import painter as ART
-from painter import Painter
+from app import face as F, painter as ART
+from app.painter import Painter
 
 # A fluted knob's greys, each from the lit upper left to the lower right: its
 # skirt's edge and top, the groove round its cap, and its cap.

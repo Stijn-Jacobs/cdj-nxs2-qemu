@@ -4,20 +4,14 @@ face's window it is drawn in."""
 import base64
 import io
 import math
-import os
-import sys
 
 import pytest
 
 Image = pytest.importorskip("PIL.Image")
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-APP = os.path.join(EMU, "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
 
-import face as FACE  # noqa: E402
-from relay_link import RelayLink  # noqa: E402
+from app import face as FACE  # noqa: E402
+from app.relay_link import RelayLink  # noqa: E402
 
 
 def jpeg(colour):
@@ -59,15 +53,15 @@ def test_a_lost_part_drops_that_picture_and_keeps_the_last():
 
 @pytest.mark.parametrize("model", ["cdj3000x", "xdjaz", "xdjrx3"])
 def test_every_label_of_a_screen_jog_has_a_lamp_of_its_player(model):
-    import controls as C
-    from console_art import ConsoleArt
+    from app import controls as C
+    from app.console_art import ConsoleArt
 
     assert set(ConsoleArt.JOG_SCREEN_ROLES) <= set(C.A.player_actions(model).LAMPS)
 
 
 def art(model):
-    import controls as C
-    from console_art import ConsoleArt
+    from app import controls as C
+    from app.console_art import ConsoleArt
 
     face = FACE.load(model)
     return face, ConsoleArt(0.5, face, {c.name: C.look_for(c.action, face.actions) for c in face.controls})

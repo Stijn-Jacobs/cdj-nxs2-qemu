@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-import read_fields
+from scripts.run import read_fields
 from launcher import screen
 
 Image = pytest.importorskip("PIL.Image")

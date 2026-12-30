@@ -11,12 +11,15 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
 import sigfind
 from players.cdj2000nxs2 import firmware as nxs2
 from test_serato_cues import TRACK_INFO, MainSh4, firmware_cpu, main_image
 from test_serato_rx import RET, STACK, blob, needs_main
 from test_serato_wave import CODE, FRAMEWORK, AUTH, RX_BUFFER, SAVED, STOCK_BUFFER
+
+MAIN = patch_image.IMAGES['main']
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 KEY_ID_PARSER = 0x084FCB40
 REAL_CODE = 0x0A200000
@@ -257,7 +260,7 @@ NAMES = ['x3000hs', 'x3000key', 'x3000out', 'x3000rxbuf', 'x3000rxview']
 
 
 def test_the_hook_runs_after_the_handshake_that_shares_its_site():
-    assert sorted(patch_main.MODS).index('x3000key') > sorted(patch_main.MODS).index('x3000hs')
+    assert sorted(MAIN_MODS).index('x3000key') > sorted(MAIN_MODS).index('x3000hs')
 
 
 @pytest.fixture(scope='module')
@@ -268,17 +271,17 @@ def real():
 @needs_main
 def test_every_firmware_address_the_routine_holds_is_found(real):
     img = sigfind.Image(nxs2.MAIN_PROFILE, real)
-    for stock, source in patch_main.MODS['x3000key'].imports:
+    for stock, source in MAIN_MODS['x3000key'].imports:
         assert sigfind.import_value(img, source) == stock
 
 
 @needs_main
 def test_the_image_passes_the_validator_with_the_key_hook_beside_the_handshake(real):
     spans = {}
-    out = patch_main.patch(real, NAMES, spans=spans)
+    out = MAIN.patch(real, NAMES, spans=spans)
     rep = check_update.Report()
     check_image.check_main_image(real, out, nxs2.MAIN_PROFILE, spans, rep)
     assert not rep.failed, [text for state, text in rep.lines if state == 'FAIL']
     report = {}
-    assert patch_main.patch(out, NAMES, report=report) == out
+    assert MAIN.patch(out, NAMES, report=report) == out
     assert {name: report[name][0] for name in NAMES} == dict.fromkeys(NAMES, 'present')

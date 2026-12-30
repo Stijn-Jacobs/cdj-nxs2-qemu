@@ -30,6 +30,15 @@
  * They are dropped before this side sends anything else, so a write by the
  * MCU is never read back stale; the DSP's own stores to the block are
  * excluded by the firmware's handshake (see soc_uhpi.h).
+ *
+ * Shared memory, on a board that asks for it (CDJ_HPI_SHARED=0 or 1 says
+ * otherwise): a runner that speaks version 3 shares the words of the
+ * DSP's L2 this side works with (c6x/soc_hpishare.h), and once the core runs an
+ * HPID cycle on them waits for nothing. The HPIA and the HPIC bits the host
+ * owns are then kept here, and the runner hears of them only before a cycle
+ * that still goes to it: an address outside L2, or the first read of a
+ * block. Without it, or when the memory cannot be opened, all cycles go over
+ * the chardev.
  */
 #include "qemu/osdep.h"
 #include "qemu/error-report.h"
@@ -38,6 +47,7 @@
 #include "qapi/error.h"
 #include "chardev/char-fe.h"
 #include "system/runstate.h"
+#include "../c6x/soc_hpishare.h" /* beside this folder in the source and in the QEMU tree; the ARM boards have no other path to it */
 #include "uhpi_link.h"
 
 #define HPI_WINDOW          0x20
@@ -48,12 +58,16 @@
 #define HPIC_HINT           0x0004
 /* HPIASEL and DUALHPIA: the host's own */
 #define HPIC_HOST_BITS      0x0a00
+#define HPIC_DUALHPIA       0x0200
+#define HPIC_HPIASEL        0x0800
 
 enum { HCNTL_HPIC, HCNTL_HPIA, HCNTL_HPID_INC, HCNTL_HPID };
 enum { REC_CYCLE, REC_PIN };
-enum { PIN_VERSION = 1, PIN_SETTLE };
+enum { REC_SYNC = 3 };
+enum { PIN_VERSION = 1, PIN_SETTLE, PIN_JOINED, PIN_ADDRESS };
 
 #define HPI_VERSION         2
+#define HPI_VERSION_SHARE   3
 /* The runner offers at most 63 words after a read: two half-words each. */
 #define RA_HALVES           126
 /* Bytes of posted records gathered before they go out: 256 half-words */
@@ -87,6 +101,15 @@ struct UhpiLink {
     unsigned ra_got, ra_pos;
     unsigned ra_served;         /* words served from them */
     uint16_t ra_halves[RA_HALVES];
+    /* The DSP's L2 as shared memory */
+    bool share_asked;
+    hpi_share *share;           /* NULL for none */
+    uint32_t share_id;
+    uint32_t hpiar, hpiaw;      /* as 32-bit cycles have moved them */
+    bool halved;                /* there were 16-bit ones: they are not known */
+    bool stale;                 /* the runner's HPIA or HPIC is behind */
+    bool posted;                /* it may still have a write or a reset to apply */
+    bool synced;
 };
 
 static void link_flush(void *opaque)
@@ -170,6 +193,80 @@ static void link_ra_settle(UhpiLink *s)
     qemu_mutex_unlock(&s->lock);
     if (served) {
         link_send(s, REC_PIN, PIN_SETTLE, s->ra_tag, served);
+    }
+}
+
+/* The other order of a word's halves: the bus's and the HPIC's differ. */
+static uint32_t link_turn(const UhpiLink *s, uint32_t v)
+{
+    return !(s->hpic & HPIC_HWOB) == !s->low_first ? v : v << 16 | v >> 16;
+}
+
+static void link_set_hpia(UhpiLink *s, bool read, uint32_t addr)
+{
+    bool dual = s->hpic & HPIC_DUALHPIA;
+
+    if (read || !dual) {
+        s->hpiar = addr;
+    }
+    if (!read || !dual) {
+        s->hpiaw = addr;
+    }
+}
+
+/* Before a cycle that goes to the runner: its HPIC and HPIA as they are here. */
+static void link_catch_up(UhpiLink *s)
+{
+    uint16_t hpic = s->hpic & (HPIC_HWOB | HPIC_HOST_BITS);
+
+    if (!s->stale) {
+        return;
+    }
+    s->stale = false;
+    link_word_write(s, HCNTL_HPIC, (uint32_t)hpic << 16 | hpic);
+    for (int read = 0; read < 2; read++) {
+        uint32_t addr = read ? s->hpiar : s->hpiaw;
+        const uint8_t rec[8] = { REC_PIN, PIN_ADDRESS, read, 0,
+                                 addr, addr >> 8, addr >> 16, addr >> 24 };
+
+        link_queue(s, rec, sizeof(rec));
+    }
+}
+
+static void link_unshare(UhpiLink *s)
+{
+    if (s->share) {
+        hpi_share_leave(s->share);
+        s->share = NULL;
+    }
+}
+
+static void link_not_shared(UhpiLink *s)
+{
+    warn_report("uhpi: the DSP's memory is not shared, its host port goes "
+                "over the socket");
+}
+
+/* The runner has said where L2 is. */
+static void link_join(UhpiLink *s)
+{
+    hpi_share *m = s->halved ? NULL : hpi_share_join(s->share_id);
+
+    if (m && m->magic != HPI_SHARE_MAGIC) {
+        hpi_share_leave(m);
+        m = NULL;
+    }
+    link_send(s, REC_PIN, PIN_JOINED, !!m, 0);
+    link_flush(s);
+    link_unshare(s);
+    s->share = m;
+    /* what went before is on its way still */
+    s->posted = true;
+    if (m) {
+        info_report("uhpi: the DSP's memory is shared, its host port is "
+                    "answered at once");
+    } else {
+        link_not_shared(s);
     }
 }
 
@@ -269,6 +366,120 @@ static uint32_t link_read_word(UhpiLink *s, unsigned hcntl)
     return v;
 }
 
+/* Waits until the runner has applied all that went to it. */
+static void link_sync(UhpiLink *s)
+{
+    int64_t deadline = qemu_clock_get_ms(QEMU_CLOCK_REALTIME) +
+                       HPI_READ_WAIT_MS;
+    bool had_bql = bql_locked();
+
+    if (!s->open) {
+        return;
+    }
+    link_ra_settle(s);
+    s->synced = false;
+    link_send(s, REC_SYNC, 0, 0, 0);
+    link_flush(s);
+    if (had_bql) {
+        bql_unlock();
+    }
+    qemu_mutex_lock(&s->lock);
+    while (!s->synced && link_may_wait(deadline)) {
+        qemu_cond_timedwait(&s->reply, &s->lock, 100);
+    }
+    qemu_mutex_unlock(&s->lock);
+    if (had_bql) {
+        bql_lock();
+    }
+}
+
+/* The L2 offset of the word an HPID cycle is about, or HPI_SHARE_L2
+ * where the cycle goes to the runner. */
+static uint32_t link_shared(UhpiLink *s, uint32_t addr)
+{
+    if (s->share && s->posted && hpi_share_at(s->share, addr) < HPI_SHARE_L2) {
+        link_sync(s);
+        s->posted = false;
+    }
+    /* the wait may have ended with the runner */
+    return s->share ? hpi_share_at(s->share, addr) : HPI_SHARE_L2;
+}
+
+static uint32_t link_data_read(UhpiLink *s, unsigned hcntl)
+{
+    uint32_t addr = s->hpiar, off = link_shared(s, addr), v;
+
+    if (off < HPI_SHARE_L2 && hpi_share_read(s->share, off, &v)) {
+        v = link_turn(s, v);
+        s->stale |= hcntl == HCNTL_HPID_INC;
+    } else {
+        link_catch_up(s);
+        v = link_read_word(s, hcntl);
+    }
+    if (hcntl == HCNTL_HPID_INC) {
+        link_set_hpia(s, true, addr + 4);
+    }
+    return v;
+}
+
+/* A word for the runner to take between two steps. With the ring full it is
+ * waited for once: what it answers comes after all that is in there. */
+static bool link_leave(UhpiLink *s, uint32_t off, uint32_t val)
+{
+    if (hpi_share_write(s->share, off, val)) {
+        return true;
+    }
+    link_sync(s);
+    return s->share && hpi_share_write(s->share, off, val);
+}
+
+/* Whether a 32-bit write needs no cycle. */
+static bool link_write_here(UhpiLink *s, unsigned hcntl, uint32_t val)
+{
+    uint32_t addr = s->hpiaw, off;
+    bool here;
+
+    switch (hcntl) {
+    case HCNTL_HPIC:
+        if (!s->share || val & (HPIC_DSPINT | HPIC_HINT)) {
+            return false;
+        }
+        s->stale = true;
+        return true;
+    case HCNTL_HPIA:
+        /* With both registers in use HPIASEL says which. */
+        link_set_hpia(s, s->hpic & HPIC_DUALHPIA && s->hpic & HPIC_HPIASEL,
+                      link_turn(s, val));
+        s->stale |= !!s->share;
+        return !!s->share;
+    default:
+        off = link_shared(s, addr);
+        here = off < HPI_SHARE_L2 && link_leave(s, off, link_turn(s, val));
+        if (here) {
+            s->stale |= hcntl == HCNTL_HPID_INC;
+        } else {
+            link_catch_up(s);
+            s->posted = true;
+        }
+        if (hcntl == HCNTL_HPID_INC) {
+            link_set_hpia(s, false, addr + 4);
+        }
+        return here;
+    }
+}
+
+/* Half a word moves an address or a word in two steps, which only the runner
+ * follows. */
+static void link_halves(UhpiLink *s)
+{
+    if (!s->halved && s->share) {
+        link_catch_up(s);
+        link_unshare(s);
+        link_not_shared(s);
+    }
+    s->halved = true;
+}
+
 static uint64_t uhpi_read(void *opaque, hwaddr off, unsigned size)
 {
     UhpiLink *s = opaque;
@@ -281,7 +492,10 @@ static uint64_t uhpi_read(void *opaque, hwaddr off, unsigned size)
         v = (uint32_t)s->hpic << 16 | s->hpic;
     } else if (hcntl == HCNTL_HPIA) {
         v = 0;
+    } else if (size == 4) {
+        v = link_data_read(s, hcntl);
     } else {
+        link_halves(s);
         v = link_read_word(s, hcntl);
     }
     return size == 4 ? v : !(off & 2) == s->low_first ? v & 0xffff : v >> 16;
@@ -293,15 +507,17 @@ static void uhpi_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
     unsigned hcntl = (off >> 2 & 1) << 1 | (off >> 3 & 1);
 
     link_ra_settle(s);
+    if (hcntl == HCNTL_HPIC) {
+        link_hpic_write(s, val);
+    } else if (size != 4) {
+        link_halves(s);
+    }
     if (size == 4) {
-        if (hcntl == HCNTL_HPIC) {
-            link_hpic_write(s, val);
+        if (link_write_here(s, hcntl, val)) {
+            return;
         }
         link_word_write(s, hcntl, val);
     } else {
-        if (hcntl == HCNTL_HPIC) {
-            link_hpic_write(s, val);
-        }
         link_cycle_write(s, hcntl, off >> 1 & 1, val);
     }
     if (hcntl == HCNTL_HPIC) {
@@ -316,7 +532,7 @@ static const MemoryRegionOps uhpi_ops_le = UHPI_OPS(DEVICE_LITTLE_ENDIAN);
 
 static void link_record(UhpiLink *s, const uint8_t *r)
 {
-    uint16_t data = r[2] | r[3] << 8;
+    uint16_t data = r[2] | r[3] << 8, keep;
 
     switch (r[0]) {
     case 'R':
@@ -328,7 +544,9 @@ static void link_record(UhpiLink *s, const uint8_t *r)
         qemu_mutex_unlock(&s->lock);
         break;
     case 'C':
-        s->hpic = (data & ~HPIC_HOST_BITS) | (s->hpic & HPIC_HOST_BITS);
+        /* what this side wrote may not have reached the runner yet */
+        keep = HPIC_HOST_BITS | (s->share ? HPIC_HWOB | 0x100 : 0);
+        s->hpic = (data & ~keep) | (s->hpic & keep);
         /* the DSP touched its HPIC: whatever was offered may be out of date */
         qemu_mutex_lock(&s->lock);
         s->ra_live = false;
@@ -344,6 +562,25 @@ static void link_record(UhpiLink *s, const uint8_t *r)
         break;
     case 'V':
         s->ra_ok = data >= HPI_VERSION;
+        if (s->share_asked && data < HPI_VERSION_SHARE) {
+            link_not_shared(s);
+        }
+        break;
+    case 'M':
+        if (r[1] == 0) {
+            s->share_id = data;
+        } else if (r[1] == 1) {
+            s->share_id |= (uint32_t)data << 16;
+            link_join(s);
+        } else {
+            link_not_shared(s);
+        }
+        break;
+    case 'S':
+        qemu_mutex_lock(&s->lock);
+        s->synced = true;
+        qemu_cond_signal(&s->reply);
+        qemu_mutex_unlock(&s->lock);
         break;
     case 'N':
     case 'A':
@@ -376,7 +613,8 @@ static void link_receive(void *opaque, const uint8_t *buf, int size)
             if (buf[i] == "HPI1"[4 - s->hello_left] && !--s->hello_left) {
                 s->open = true;
                 info_report("uhpi: the DSP's host port is connected");
-                link_send(s, REC_PIN, PIN_VERSION, HPI_VERSION, 0);
+                link_send(s, REC_PIN, PIN_VERSION, s->share_asked ?
+                          HPI_VERSION_SHARE : HPI_VERSION, 0);
             }
             continue;
         }
@@ -403,6 +641,8 @@ static void link_event(void *opaque, QEMUChrEvent event)
         s->ra_ok = false;
         s->ra_live = false;
         s->ra_served = 0;
+        link_unshare(s);
+        s->stale = false;
     }
 }
 
@@ -412,6 +652,7 @@ static void link_reset_pin(void *opaque, int n, int level)
 
     link_send(s, REC_PIN, 0, !!level, 0);
     link_flush(s);
+    s->posted = true;
 }
 
 qemu_irq uhpi_link_reset_pin(UhpiLink *s)
@@ -429,6 +670,7 @@ UhpiLink *uhpi_link_init(MemoryRegion *sysmem, const UhpiConfig *cfg,
                          Chardev *chr)
 {
     UhpiLink *s = g_new0(UhpiLink, 1);
+    const char *knob = getenv("CDJ_HPI_SHARED");
 
     qemu_mutex_init(&s->lock);
     qemu_cond_init(&s->reply);
@@ -436,6 +678,7 @@ UhpiLink *uhpi_link_init(MemoryRegion *sysmem, const UhpiConfig *cfg,
     s->low_first = !cfg->big_endian;
     s->gather = cfg->gather;
     s->hpic = 0x48;
+    s->share_asked = knob && *knob ? !strcmp(knob, "1") : cfg->shared;
     memory_region_init_io(&s->iomem, NULL,
                           cfg->big_endian ? &uhpi_ops_be : &uhpi_ops_le, s,
                           cfg->name, HPI_WINDOW);

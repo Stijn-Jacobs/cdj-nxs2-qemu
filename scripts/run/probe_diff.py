@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Compare two probe reports of the same tracks on two sticks: a reference
 stick (say one rekordbox or baken wrote) and the stick under test (one another
@@ -8,7 +7,7 @@ A title that scrolls has no signature, and is compared on being shown only.
 An answer on which a report's own runs disagree is not compared: it says run
 that stick again, not that the two sticks differ.
 
-  usage: probe_diff.py <reference report.json> <report.json under test> [--json]
+  usage: python3 -m scripts.run.probe_diff <reference report.json> <report.json under test> [--json]
 """
 import argparse
 import json

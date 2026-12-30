@@ -9,11 +9,15 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
+import routines
 import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from helpers import mod_row, stock_mods
+
+MAIN = patch_image.IMAGES['main']
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 WRAPPER = 0x085113EC
 PORT = 50010
@@ -250,7 +254,7 @@ def build_image():
 
 def patched(names):
     profile, data = build_image()
-    out = bytearray(sigpatch.patch(profile, patch_main.blob_path, data, stock_mods(patch_main.MODS), names))
+    out = bytearray(sigpatch.patch(profile, lambda name: routines.blob('main', name), data, stock_mods(MAIN_MODS), names))
     for real, low in FIXED.items():
         pat = struct.pack('<I', real)
         at = out.find(pat, CAVE[0])
@@ -262,7 +266,7 @@ def patched(names):
 
 def test_registered_for_main_as_hooks_on_the_status_call_and_the_beat_send():
     for name, site in (('osc', nxs2.STATUS_SEND), ('oscbeat', nxs2.BEAT_SEND)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert mod.target == 'main' and mod.hook and not mod.literal
         assert dict(sig=mod.sig, start=mod.start, end=mod.end) == site
 
@@ -271,7 +275,7 @@ def test_the_registry_row_enables_both_mods_and_defaults_off():
     row = mod_row('osc')
     assert row.env.split('+') == ['CDJ_MAIN_OSC', 'CDJ_MAIN_OSCBEAT']
     assert (row.on, row.off, row.default) == ('1', '0', 'off')
-    assert not os.path.exists(os.path.join(os.path.dirname(patch_main.__file__), 'osc_beat'))
+    assert not os.path.exists(os.path.join(os.path.dirname(patch_image.__file__), 'osc_beat'))
 
 
 REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract', 'main_unpacked.bin')
@@ -283,10 +287,10 @@ def test_real_main_has_each_signature_exactly_once_and_patches_in_any_order():
         data = f.read()
     img = sigfind.Image(nxs2.MAIN_PROFILE, data)
     for name, span in (('osc', 0x084B4540), ('oscbeat', 0x082DB248)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == span
-    names = list(patch_main.MODS)
-    assert patch_main.patch(data, names) == patch_main.patch(data, names[::-1])
+    names = list(MAIN_MODS)
+    assert MAIN.patch(data, names) == MAIN.patch(data, names[::-1])
 
 
 def parse(payload):

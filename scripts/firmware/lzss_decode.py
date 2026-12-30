@@ -1,16 +1,14 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Decode a packed MAIN image: lzss_decode.py <packed> <stream offset> [<end>]
+"""Decode a packed MAIN image: python3 -m scripts.firmware.lzss_decode <packed> <stream offset> [<end>]
 writes main_unpacked.bin beside <packed>, decoding from the offset to <end>
 (default: the end of the file). The decoder is firmware/formats/lzss.py;
 the ring parameters were confirmed live at the firmware's decompressor loop
 head.
 """
-import sys, os, re
+import sys, re
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-from firmware.formats.lzss import unpack  # noqa: E402,F401
-from firmware.stats import entropy  # noqa: E402
+from firmware.formats.lzss import unpack  # noqa: F401
+from firmware.stats import entropy
 
 
 def report(out, label):

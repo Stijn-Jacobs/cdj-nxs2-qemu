@@ -50,6 +50,10 @@ FRAME_BYTES = 4                 # one deck frame: int16 left, right
 STEP = 256                      # frames per frame-group sent to the DSP
 CATCH_UP = 0.05                 # seconds of silence the hub makes up for after it was held up
 HOLD = 16 * STEP                # frames a deck may be ahead before its socket is left unread
+# What the system may hold of a deck's socket, 93 ms. Left to themselves macOS and
+# Linux let it grow to megabytes: a deck beside a mixer slower than real time then
+# runs on, and its sound comes seconds late.
+SOCKET_BYTES = 16384
 
 
 class DeckStream:
@@ -318,6 +322,17 @@ def read_out(dsp, writer, lanes, stats, *speakers):
         pass
 
 
+def listen(bind, port):
+    """The socket the decks come to. The size goes for every deck it accepts, and
+    counts only when it is set before."""
+    listener = socket.socket()
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, SOCKET_BYTES)
+    listener.bind((bind, port))
+    listener.listen(CHANNELS)
+    return listener
+
+
 def connect(port, wait, stop):
     """The DSP's socket, or None when the hub is to stop before it is there."""
     end = time.monotonic() + wait
@@ -349,10 +364,7 @@ def run(args, stop):
         channel, hz, db = spec.split(":")
         tones.append(Tone(int(channel), float(hz), float(db), args.rate))
         bus.add(tones[-1])
-    listener = socket.socket()
-    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    listener.bind((args.bind, args.listen))
-    listener.listen(CHANNELS)
+    listener = listen(args.bind, args.listen)
     listener.settimeout(0.2)
     dsp = connect(args.dsp, args.wait, stop)
     if not dsp:

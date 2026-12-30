@@ -1,15 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """A key with a tap time is down at least that long: a quick click is held
 until then, a held button is released with the button."""
-import os
-import sys
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "app"))
-
-import controls  # noqa: E402
-import face  # noqa: E402
+from app import controls, face
 
 
 def _key(sent, tap_s):

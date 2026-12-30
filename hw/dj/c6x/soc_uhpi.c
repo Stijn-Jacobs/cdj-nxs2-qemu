@@ -25,9 +25,11 @@
 
 enum { CYCLE, PIN, BURST, SYNC };
 enum { HCNTL_HPIC, HCNTL_HPIA, HCNTL_HPID_INC, HCNTL_HPID };
-enum { PIN_RESET = HOST_PIN_RESET, PIN_VERSION, PIN_SETTLE };
+enum { PIN_RESET = HOST_PIN_RESET, PIN_VERSION, PIN_SETTLE, PIN_JOINED, PIN_ADDRESS };
 
-#define HPI_VERSION     2
+#define HPI_VERSION     3
+#define HPI_VERSION_AHEAD 2     /* from which the host takes words ahead */
+#define HPI_VERSION_SHARE 3     /* and L2 as shared memory */
 /* Words offered after a read: the rest of its 256-byte block, 63 at most. */
 #define READAHEAD_BLOCK 256
 
@@ -280,6 +282,17 @@ static void pin(uhpi *h, unsigned id, unsigned level)
     }
 }
 
+/* Says where the host finds L2, for it to read and write itself. */
+static void offer_memory(uhpi *h)
+{
+    uint32_t id = 0;
+    int there = !h->log && h->ops.offer && h->ops.offer(h->opaque, &id);
+
+    if (there)
+        send_record(h, 'M', 0, id);
+    send_record(h, 'M', there ? 1 : 2, id >> 16);
+}
+
 /* One record from the front of the input; returns its length, 0 when only
  * part of it has arrived. */
 static size_t record(uhpi *h, const uint8_t *p, size_t avail)
@@ -300,8 +313,10 @@ static size_t record(uhpi *h, const uint8_t *p, size_t avail)
         return 4;
     case PIN:
         if (p[1] == PIN_VERSION) {
-            h->readahead = p[2] >= HPI_VERSION;
+            h->readahead = p[2] >= HPI_VERSION_AHEAD;
             send_record(h, 'V', 0, HPI_VERSION);
+            if (p[2] >= HPI_VERSION_SHARE)
+                offer_memory(h);
         } else if (p[1] == PIN_SETTLE) {
             /* the host served p[3] words itself after the read of tag p[2] */
             if (h->readahead && h->ra_next && p[2] == h->ra_tag) {
@@ -309,6 +324,19 @@ static size_t record(uhpi *h, const uint8_t *p, size_t avail)
                 h->ra_next = 0;
                 uhpi_log(h, "readahead served %u", p[3]);
             }
+        } else if (p[1] == PIN_JOINED) {
+            uhpi_log(h, "L2 shared %u", p[2]);
+            if (h->ops.joined)
+                h->ops.joined(h->opaque, p[2]);
+        } else if (p[1] == PIN_ADDRESS) {
+            uint32_t addr;
+
+            if (avail < 8)
+                return 0;
+            addr = p[4] | p[5] << 8 | p[6] << 16 | (uint32_t)p[7] << 24;
+            *(p[2] ? &h->hpiar : &h->hpiaw) = addr;
+            uhpi_log(h, "hpia%c = %08x", p[2] ? 'r' : 'w', addr);
+            return 8;
         } else {
             pin(h, p[1], p[2]);
         }
@@ -364,6 +392,11 @@ int uhpi_serve(uhpi *h, int timeout_ms)
         h->ops.arrived(h->opaque, h->in + h->nin, n);
     h->nin += n;
     return apply(h);
+}
+
+int uhpi_fd(const uhpi *h)
+{
+    return h->fd;
 }
 
 int uhpi_feed(uhpi *h, const uint8_t *bytes, size_t n)

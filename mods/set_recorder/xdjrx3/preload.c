@@ -113,6 +113,12 @@ typedef struct {
 #define WRITER_RUNS 0x94        /* a byte: the blocks go into the recording */
 #define COMPRESSOR_AT 0xc       /* where in its ring the next frame goes */
 #define GET_POSITION 0x5d950    /* PlayEngine::getPlayingPosition(deck) */
+#define GET_EQ 0x4d054          /* DjEngineIF::getEqualizerDbValue(deck, band) */
+#define GET_EQ_KNOB 0x4ce34     /* getEqualizer(deck, band), 0 to 1 */
+#define GET_EQ_MODE 0x4cfa4     /* getEqualizerMode(deck) */
+#define ISOLATOR 1
+#define EQ_STEPS 255            /* a knob's places in the player's tables */
+#define SHUT (-96.0f)           /* dB */
 #define PLAY_DECKS 0xc          /* its Players, which are never deleted */
 #define DECK_OWNER 0xc8         /* the Player's PcmReader, never deleted either */
 #define OWNER_TRACK 4           /* the ReaderImpl of the loaded track: 0 and then deleted when another is loaded */
@@ -128,6 +134,7 @@ static const char *const kinds[] = { "i32", "u8", "f32", "str" };
 #define PARAMETER 0             /* no object: color_parameter() */
 #define TRACK 1                 /* no object: track_length() */
 #define SWITCH 2                /* no object: a word of the BeatEffectManager, its place in switches[] in arg */
+#define EQ 3                    /* no object: eq_db() */
 
 /* DjEngineIF and the others are asked getter(object, deck, arg), or with OUT
  * getter(room, object, deck, arg), which fills in a structure. */
@@ -171,9 +178,10 @@ static const Read deck_reads[] = {
     { "fader_knob", F32, KNOB, 0, DJ, 0x4c744, 0 },             /* getChannelFader */
     { "fader_curve", I32, 0, 0, DJ, 0x4c8ac, 0 },               /* getChannelFaderCurve */
     { "xfader_side", I32, 0, 0, DJ, 0x4ccc4, 0 },               /* getCrossFaderAssign */
-    { "eq_high", F32, KNOB, 0, DJ, 0x4d054, 0 },                /* getEqualizerDbValue(band) */
-    { "eq_mid", F32, KNOB, 0, DJ, 0x4d054, 1 },
-    { "eq_low", F32, KNOB, 0, DJ, 0x4d054, 2 },
+    { "eq_high", F32, KNOB, 0, EQ, 0, 0 },
+    { "eq_mid", F32, KNOB, 0, EQ, 0, 1 },
+    { "eq_low", F32, KNOB, 0, EQ, 0, 2 },
+    { "eq_mode", I32, 0, 0, DJ, GET_EQ_MODE, 0 },
     { "color_knob", F32, KNOB, 0, DJ, 0x4e4e4, 0 },             /* getSoundColorFxColor */
     { "color_type", I32, 0, 0, DJ, 0x4e37c, 0 },                /* getSoundColorFxType */
 };
@@ -260,7 +268,7 @@ static uint32_t word(uintptr_t at)
 
 static uintptr_t object(uint32_t place)
 {
-    uintptr_t mixer = place == PARAMETER || place == TRACK || place == SWITCH ? 0 : word(AT(place));
+    uintptr_t mixer = place == PARAMETER || place == TRACK || place == SWITCH || place == EQ ? 0 : word(AT(place));
 
     return place == MIXER && mixer ? word(mixer + MIXER_BEATFX) : mixer;
 }
@@ -406,6 +414,25 @@ static uint32_t value_got(const Read *r, uintptr_t of, unsigned deck)
     return ((uint32_t (*)(uintptr_t, uint32_t, uint32_t))AT(r->getter))(of, deck, r->arg);
 }
 
+/* What an EQ knob does, in dB. For a band that its isolator has shut the player
+ * says 0 dB, as for a knob in the middle. Only loads, see KNOB. */
+static uint32_t eq_db(unsigned deck, unsigned band)
+{
+    typedef uint32_t (*Get)(uintptr_t, uint32_t, uint32_t);
+    uintptr_t dj = object(DJ);
+    uint32_t v = ((Get)AT(GET_EQ_KNOB))(dj, deck, band);
+    float knob;
+
+    memcpy(&knob, &v, sizeof(knob));
+    if (knob * EQ_STEPS < 0.5f && ((Get)AT(GET_EQ_MODE))(dj, deck, 0) == ISOLATOR) {
+        const float shut = SHUT;
+
+        memcpy(&v, &shut, sizeof(v));
+        return v;
+    }
+    return ((Get)AT(GET_EQ))(dj, deck, band);
+}
+
 /* The object of the track that is loaded on a deck, 0 without one. */
 static uintptr_t track(unsigned deck)
 {
@@ -452,6 +479,8 @@ static void value_read(unsigned i, const Read *r, unsigned deck, uint32_t frame)
     }
     if (r->object == PARAMETER) {
         v = color_parameter();
+    } else if (r->object == EQ) {
+        v = eq_db(deck, r->arg);
     } else if (r->object == TRACK) {
         if (!track_length(deck, &v)) {
             return;
@@ -657,7 +686,8 @@ static void knobs_add(uint32_t *to)
         const Read *r = read_of(i, &deck);
 
         if (r->slow == KNOB) {
-            to[n++] = r->object == PARAMETER ? color_parameter() : value_got(r, object(r->object), deck);
+            to[n++] = r->object == PARAMETER ? color_parameter() : r->object == EQ ? eq_db(deck, r->arg)
+                                                                 : value_got(r, object(r->object), deck);
         }
     }
 }

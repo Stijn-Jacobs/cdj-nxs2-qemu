@@ -2,7 +2,7 @@
 
 > **This folder is a template, not a mod.** It sits under `docs/` so that
 > nothing loads it: setup, start and the rig read `mods/*/mod.conf`, and
-> `patch_main.py`, `patch_gui.py`, `patch_update.py`, the validator and the
+> `patch_image.py`, `patch_update.py`, the validator and the
 > browser export read `mods/*/<player>/patch.py`. To start a mod from it:
 >
 > 1. Copy the folder to `mods/<your_mod>/` (lower case, `_` between words).

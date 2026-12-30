@@ -187,7 +187,7 @@ def open_app(cmd, env):
     """The virtual deck app's window for a machine, or its place in the booth's."""
     if not env.get("CDJ_APP_ATTACH"):
         return subprocess.Popen(cmd, env=env)
-    own = next(i for i, a in enumerate(cmd) if a.endswith("virtual_deck.py")) + 1
+    own = cmd.index("app.virtual_deck") + 1
     logs = ["--gui-logs", env["CDJ_APP_GUI_LOGS"]] if env.get("CDJ_APP_GUI_LOGS") else []
     return SharedWindow(env["CDJ_APP_ATTACH"], cmd[own:] + logs)
 

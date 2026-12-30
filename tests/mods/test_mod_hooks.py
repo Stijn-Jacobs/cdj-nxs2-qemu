@@ -7,13 +7,16 @@ import struct
 
 import pytest
 
-import patch_gui
-import patch_main
+import patch_image
 import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from sigpatch import Mod
 from test_main_osc import Sh4
+
+MAIN = patch_image.IMAGES['main']
+GUI = patch_image.IMAGES['gui']
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 SIG_OFF = 0x100
 SPAN = SIG_OFF + 4
@@ -159,12 +162,12 @@ REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract',
 def test_real_main_takes_every_main_mod_at_once_deterministically():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
-    names = sorted(patch_main.MODS)
-    out = patch_main.patch(data, names)
-    assert out == patch_main.patch(data, list(reversed(names)))
+    names = sorted(MAIN_MODS)
+    out = MAIN.patch(data, names)
+    assert out == MAIN.patch(data, list(reversed(names)))
     for name in ('abletonlink', 'abletonlinkpong', 'oscbeat', 'usbmidi'):
-        alone = patch_main.patch(data, [name])
-        mod = patch_main.MODS[name]
+        alone = MAIN.patch(data, [name])
+        mod = MAIN_MODS[name]
         span = sigfind.find_sig(sigfind.Image(nxs2.MAIN_PROFILE, data), mod) + 2 * mod.start
         assert alone[span:span + 2 * (mod.end - mod.start)] == out[span:span + 2 * (mod.end - mod.start)]
 
@@ -194,12 +197,12 @@ def first_use(ops, r, sh2a):
     return None
 
 
-HOOKED = [(tool, model, name) for tool in (patch_main, patch_gui) for model, players in tool.PATCH_SETS.items()
+HOOKED = [(tool, model, name) for tool in (MAIN, GUI) for model, players in tool.sets.items()
           for name, mod in players.mods.items() if getattr(mod, 'hook', False)]
 
 
 @pytest.mark.parametrize('tool, model, name', HOOKED, ids=['%s-%s' % h[1:] for h in HOOKED])
 def test_no_hook_takes_the_place_of_code_that_still_needs_r1(tool, model, name):
     """The jump to the trampoline goes through r1, so what the firmware had in it is gone."""
-    mod = tool.PATCH_SETS[model].mods[name]
-    assert first_use(mod.sig[mod.start:], 1, sh2a=tool is patch_gui) != 'read'
+    mod = tool.sets[model].mods[name]
+    assert first_use(mod.sig[mod.start:], 1, sh2a=tool is GUI) != 'read'

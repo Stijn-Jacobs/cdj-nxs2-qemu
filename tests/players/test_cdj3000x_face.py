@@ -2,7 +2,6 @@
 """players/cdj3000x/face.json: the CDJ-3000X's top panel as a console face, drawn
 off screen and driven through the view's own mouse handlers."""
 import os
-import sys
 import time
 
 import pytest
@@ -11,12 +10,8 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 pytest.importorskip("pygame")
 
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
 
-import face as FACE  # noqa: E402
-import virtual_deck as V  # noqa: E402
+from app import face as FACE, virtual_deck as V  # noqa: E402
 
 
 @pytest.fixture

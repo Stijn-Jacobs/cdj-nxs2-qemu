@@ -19,8 +19,8 @@ one the player's debug console gives its code (allinone_debug::button
 the faders and knobs here.
 """
 
-from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameField, FrameJog, FrameKey,
-                         FrameSlider, frame_bits, resolver)
+from midi.cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameField, FrameJog, FrameKey,
+                              FrameSlider, frame_bits, resolver)
 from players.xdjxz.actions import TempoSlider
 
 KEYS = TWO_DECK_KEYS

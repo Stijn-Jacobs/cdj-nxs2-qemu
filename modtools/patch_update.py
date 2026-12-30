@@ -18,7 +18,7 @@ the shipped ones and copied next to the output.
 
 A mod is named by its folder, mods/<mod>/ (three_band, osc, ableton_link,
 ...), and brings every patch its mod.conf switches on; --list shows them. A
-single patch (patch_gui.py --list, patch_main.py --list) can still be named on
+single patch (patch_image.py --list) can still be named on
 its own.
 With no mod named, every section is copied through untouched -- a repack
 that reproduces the input byte for byte, useful for proving the container
@@ -45,7 +45,7 @@ way in is no reason to refuse it.
 A player whose MAIN carries a DSP program as data can have mods that patch it
 (dsppatch.py); they are named like the others and ride in the MAIN section.
 
-Every mod here also has a --list entry in patch_gui.py or patch_main.py,
+Every mod here also has a --list entry in patch_image.py,
 since that is the tool that actually knows how to splice it into its image;
 this is the container-level wrapper around them. Only mods that patch real
 firmware code are offered -- an emulator-only knob such as high_fps or
@@ -61,8 +61,8 @@ player's program (patch_linux.py).
 
     1. Split the update into its sections (the same manifest split_update.py
        reads: CRLF-decimal lengths, then the sections concatenated).
-    2. Decode the target section to the raw image patch_gui.py/patch_main.py
-       works on: an LZSS stream for the GUI section, Motorola S-records
+    2. Decode the target section to the raw image patch_image.py works
+       on: an LZSS stream for the GUI section, Motorola S-records
        wrapping the same LZSS codec for the MAIN section.
     3. Apply every requested mod for that image in one patch() call, so they
        share one placement and cannot collide.
@@ -78,8 +78,8 @@ verified for -- pass --force-version to patch anyway, at your own risk.
 
 THIS IS UNTESTED ON REAL HARDWARE, and what that means is printed with every
 file written (validate.NOT_TRIED, validate.AT_RISK). The container repacks
-correctly and the patched image has been proven identical to patch_gui.py's/
-patch_main.py's own output (see emulator/tests/). Keep the original .UPD to
+correctly and the patched image has been proven identical to
+patch_image.py's own output (see emulator/tests/). Keep the original .UPD to
 restore from, and expect that a mistake here can require a service-mode
 recovery or worse.
 """
@@ -88,15 +88,13 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FIRMWARE = os.path.join(HERE, '..', 'scripts', 'firmware')
 sys.path.insert(0, HERE)
-sys.path.insert(0, FIRMWARE)
+sys.path.insert(0, os.path.join(HERE, '..'))
 
 import check_update
 import modelfw
-import patch_gui
+import patch_image
 import patch_linux
-import patch_main
 import routines
 import check_image
 import validate
@@ -105,16 +103,16 @@ from firmware.formats.sections import decode_gui, decode_main, encode_gui, encod
 from launcher import layout, mods as mod_rows
 
 # target -> (decode(section, fw) -> (header, declared, avail, image),
-#            encode(section, image, fw) -> section, module owning mods_for()/patch())
+#            encode(section, image, fw) -> section, what has its mods_for() and patch())
 #
 # gui's section is a flat LZSS blob with nothing to keep but its 32-byte
 # header; main's carries the bootloader and emergency-updater S-records before
 # the image, which its encode() copies forward from the whole original section.
 TARGETS = {
     'gui': (lambda section, fw: decode_gui(section),
-            lambda section, image, fw: encode_gui(section[:upd.LABEL_SIZE], image), patch_gui),
+            lambda section, image, fw: encode_gui(section[:upd.LABEL_SIZE], image), patch_image.IMAGES['gui']),
     'main': (lambda section, fw: decode_main(section, fw.main_off, verify=False),
-             lambda section, image, fw: encode_main(section, image, fw.main_off), patch_main),
+             lambda section, image, fw: encode_main(section, image, fw.main_off), patch_image.IMAGES['main']),
     'player': (None, None, patch_linux),    # read and written by its container
 }
 
@@ -170,6 +168,9 @@ def die(msg):
 
 
 def main():
+    for out in (sys.stdout, sys.stderr):    # a key's name has signs that a piped Windows output cannot take
+        if hasattr(out, 'reconfigure'):
+            out.reconfigure(errors='replace')
     model, args = modelfw.model_id(sys.argv[1:])
     closed = modelfw.no_update(model)
     if closed:
@@ -292,8 +293,8 @@ def main():
             applied.append(idx)
         if patched == image:
             continue
-        if hasattr(mod, 'PATCH_SETS') and model in mod.PATCH_SETS:
-            profiles[target] = mod.PATCH_SETS[model].profile
+        if model in getattr(mod, 'sets', ()):
+            profiles[target] = mod.sets[model].profile
         elif target == 'main':
             profiles[target] = modelfw.main_profile(model)
         try:

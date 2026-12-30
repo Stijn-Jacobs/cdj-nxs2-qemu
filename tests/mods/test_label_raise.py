@@ -4,20 +4,18 @@ is given (firmware/formats/upd.py), and what the checker takes of it."""
 import os
 import re
 import struct
-import sys
 
 import pytest
 
-EMU = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
-sys.path[:0] = [os.path.join(EMU, 'modtools'), os.path.join(EMU, 'scripts', 'firmware'), EMU]
-
 import check_update
 import modelfw
-import patch_main
+import patch_image
 from firmware.formats import upd
 from firmware.formats.crc import crc16_xmodem
 from firmware.formats.sections import decode_main
 from helpers import path
+
+MAIN = patch_image.IMAGES['main']
 
 RULE = (23, b'1')
 
@@ -95,9 +93,9 @@ def test_a_patched_program_still_names_the_makers_version(player):
     with open(OFFICIAL[player], 'rb') as f:
         section = upd.Upd(f.read()).sections[fw.sections['main'] - 1]
     stock = decode_main(section, fw.main_off, verify=False)[-1]
-    mods = patch_main.mods_for(player)
+    mods = MAIN.mods_for(player)
     names = [n for n in mods if m.fw_version in mods[n].fw_versions]
-    patched = patch_main.patch(stock, names, player, {}, {})
+    patched = MAIN.patch(stock, names, player, {}, {})
     named = [at.start() for at in re.finditer(re.escape(m.fw_version.encode()), stock)]
     assert named and patched != stock
     for at in named:

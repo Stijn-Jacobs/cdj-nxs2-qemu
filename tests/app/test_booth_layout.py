@@ -1,15 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """app/booth_layout.py: where the units of a booth go."""
-import os
-import sys
 
 import pytest
 
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
-
-import booth_layout as BL  # noqa: E402
+from app import booth_layout as BL
 
 DECK, SMALL_MIXER, BIG_MIXER = (320, 412), (230, 305), (333, 396.7)
 ROOMS = [(2560, 1334), (1920, 974), (1366, 670), (900, 500)]

@@ -481,10 +481,15 @@ class Setup:
         if self.py_midi:
             con.good("Python for a MIDI controller: %s (mido, python-rtmidi)" % host.posix(self.py_midi))
         else:
-            con.dim("no Python with mido + python-rtmidi: fine unless you want a MIDI controller")
-            if self.platform == host.WINDOWS and not self.py.windows_pythons:
-                con.dim(win_hint)
-            con.dim("for one:  %s" % midi_fix)
+            trouble = next(filter(None, (pythons.midi_trouble(pythons.argv_of(p)) for p in self.py.windows_pythons)), "")
+            if trouble:
+                self.midi_fix = trouble
+                con.warn(trouble)
+            else:
+                con.dim("no Python with mido + python-rtmidi: fine unless you want a MIDI controller")
+                if self.platform == host.WINDOWS and not self.py.windows_pythons:
+                    con.dim(win_hint)
+                con.dim("for one:  %s" % midi_fix)
 
         if self.model.is_rig:
             if pythons.has("python3", "PIL"):
@@ -741,8 +746,8 @@ class Setup:
                 return False
             py = "<a python with pyfatfs>"
         con.info("%d MB of music -> a %d MB FAT16 image (copied fresh for every run)" % (mb, size))
-        argv = (pythons.argv_of(py) if py != sys.executable else host.python_argv()) + [
-            os.path.join(lay.scripts, "media", "make_usb_image.py"), folder, lay.usb_image, str(size)]
+        argv = (pythons.argv_of(py) if py != sys.executable else host.python_argv()) + host.module(
+            "scripts.media.make_usb_image") + [folder, lay.usb_image, str(size)]
         return con.run_phase("USB image from %s" % os.path.basename(folder.rstrip("/\\")),
                              os.path.join(lay.logs, "usb-image.log"),
                              "pyfatfs failing on import is usually setuptools>=81: pip install 'setuptools<81'",
@@ -772,8 +777,8 @@ class Setup:
         stage = tempfile.mkdtemp(prefix="cdj-baken-")
         try:
             xml_path = os.path.join(stage, "collection.xml")
-            argv = (pythons.argv_of(py) if py != sys.executable else host.python_argv()) + [
-                os.path.join(lay.scripts, "media", "collection_xml.py"), tracks, xml_path]
+            argv = (pythons.argv_of(py) if py != sys.executable else host.python_argv()) + host.module(
+                "scripts.media.collection_xml") + [tracks, xml_path]
             log = os.path.join(lay.logs, "collection-xml.log")
             if not con.run_phase("reading tags and estimating any missing BPM", log,
                                  "no audio files in that folder, or no mutagen -- the log says which",
@@ -792,7 +797,7 @@ class Setup:
                                  "baken's own log above says which track failed and why", argv, rel=lay.emu):
                 return False
             if o.dry:
-                con.would("scripts/media/make_usb_image.py %s %s" % (device, shown))
+                con.would("python3 -m scripts.media.make_usb_image %s %s" % (device, shown))
                 return True
             return self.make_image(device)
         finally:
@@ -826,9 +831,9 @@ class Setup:
         if not music and not tracks:
             if not con.interactive:
                 if o.dry:
-                    con.would("scripts/media/make_usb_image.py <your rekordbox export> %s" % shown)
-                    con.would("collection_xml.py <a folder of music> collection.xml, baken expressport "
-                              "--generate-analysis, then make_usb_image.py %s" % shown)
+                    con.would("python3 -m scripts.media.make_usb_image <your rekordbox export> %s" % shown)
+                    con.would("python3 -m scripts.media.collection_xml <a folder of music> collection.xml, baken expressport "
+                              "--generate-analysis, then make_usb_image %s" % shown)
                     return
                 con.die("no USB image: pass --music <a rekordbox export folder>, or --tracks <a folder of music>")
             music, tracks = self._choose_usb_source()
@@ -1444,10 +1449,10 @@ class Setup:
                     con.would("%s midi/learn.py new --controller %s; %s midi/learn.py map --controller %s"
                               % (py, cname, py, cname))
                 else:
-                    argv = pythons.argv_of(self.py_midi)
-                    ok = subprocess.run(argv + ["midi/learn.py", "new", "--controller", cname, "--name", cname],
+                    argv = pythons.argv_of(self.py_midi) + host.module("midi.learn")
+                    ok = subprocess.run(argv + ["new", "--controller", cname, "--name", cname],
                                         cwd=lay.emu).returncode == 0 and subprocess.run(
-                        argv + ["midi/learn.py", "map", "--controller", cname, "--prefix", c["CDJ_NAME"]],
+                        argv + ["map", "--controller", cname, "--prefix", c["CDJ_NAME"]],
                         cwd=lay.emu).returncode == 0
                     if not ok:
                         con.warn("the learn session did not finish; the controller is saved as far as it got")

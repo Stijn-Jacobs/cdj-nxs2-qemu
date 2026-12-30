@@ -5,15 +5,10 @@ does not know."""
 
 import os
 import subprocess
-import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import conf, host  # noqa: E402
+from launcher import conf, host
 
 OLD = r"""# Written by ./setup.sh on 2026-09-20 10:00. ./start.sh reads it.
 # Edit it, or run ./setup.sh --reconfigure.

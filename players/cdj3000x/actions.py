@@ -16,8 +16,8 @@ moved); 0x22570c0 the rotary selector; the handler itself the tempo slider
 pressed on a running player and its effect seen (screen, lamp or playhead).
 """
 
-import cdj_actions
-from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, FrameSlider, dim_levels, frame_bits, resolver
+from midi import cdj_actions
+from midi.cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, FrameSlider, dim_levels, frame_bits, resolver
 
 # The jog converter is the XDJ-AZ's: a position counter (u16 at 0x1e), a pulse
 # period (u16 at 0x20; 0xffff is stopped), the direction (0x22 bit 2, set =

@@ -39,6 +39,7 @@
  * waits. A slave's receive overrun sets ORER and, with REIE, raises BRI.
  */
 #include "sh7269.h"
+#include "qemu/main-loop.h"
 #include "chardev/char.h"
 
 #define SCIF_FIFO       16
@@ -69,6 +70,8 @@ struct Sh7269Scif {
     GByteArray *owed;           /* master: per byte clocked whose answer is
                                  * not in yet, whether RE was set */
     GByteArray *held;           /* master: received, no room in the FIFO */
+    GByteArray *wire;           /* clocked out, for the next send */
+    QEMUBH *send;
 };
 
 static void fifo_push(ScifFifo *f, uint8_t v)
@@ -121,12 +124,30 @@ static void scif_receive_byte(Sh7269Scif *s, uint8_t v)
     }
 }
 
+static void scif_send(void *opaque)
+{
+    Sh7269Scif *s = opaque;
+
+    if (s->wire->len) {
+        qemu_chr_fe_write_all(&s->chr, s->wire->data, s->wire->len);
+        g_byte_array_set_size(s->wire, 0);
+    }
+}
+
+/* The DMAC moves a frame within one register access: its bytes go to the
+ * chardev in one send, as soon as the main loop runs, not in one each. */
 static void scif_out(Sh7269Scif *s, uint8_t v)
 {
     if (s->peer.send) {
         s->peer.send(s->peer.opaque, v);
-    } else {
-        qemu_chr_fe_write_all(&s->chr, &v, 1);
+        return;
+    }
+    if (!s->wire->len) {
+        qemu_bh_schedule(s->send);
+    }
+    g_byte_array_append(s->wire, &v, 1);
+    if (s->wire->len >= SCIF_HELD) {
+        scif_send(s);
     }
 }
 
@@ -160,6 +181,8 @@ static void scif_clock_out(Sh7269Scif *s, uint8_t v)
     }
 }
 
+/* Always room: what the FIFO cannot take is held or an overrun. So a read of
+ * SCFRDR has nothing to tell the chardev. */
 static int scif_can_receive(void *opaque)
 {
     return SCIF_FIFO;
@@ -186,6 +209,7 @@ void sh7269_scif_receive(Sh7269Scif *s, const uint8_t *buf, int size)
         }
         scif_request(s);
     }
+    scif_send(s);
 }
 
 static void scif_receive(void *opaque, const uint8_t *buf, int size)
@@ -260,7 +284,6 @@ static uint64_t scif_read(void *opaque, hwaddr off, unsigned size)
                 fifo_push(&s->rx, s->held->data[0]);
                 g_byte_array_remove_index(s->held, 0);
             }
-            qemu_chr_fe_accept_input(&s->chr);
             return v;
         }
         return 0;
@@ -367,6 +390,8 @@ Sh7269Scif *sh7269_scif_init(MemoryRegion *sysmem, hwaddr base, unsigned ch,
     s->ahead = g_byte_array_new();
     s->owed = g_byte_array_new();
     s->held = g_byte_array_new();
+    s->wire = g_byte_array_new();
+    s->send = qemu_bh_new(scif_send, s);
     if (chr) {
         qemu_chr_fe_init(&s->chr, chr, &error_fatal);
         qemu_chr_fe_set_handlers(&s->chr, scif_can_receive, scif_receive,

@@ -15,7 +15,7 @@ import bootcrit
 import check_image
 import check_update
 import modelfw
-import patch_main
+import patch_image
 import sigfind
 import sigpatch
 import validate
@@ -23,6 +23,9 @@ from firmware.formats import crc, srec, upd
 from firmware.formats.sections import decode_main
 from players.cdj2000nxs2 import firmware as nxs2
 from helpers import path, run_script
+
+GUI_MODS = patch_image.PATCH_SETS["gui"]["cdj2000nxs2"].mods
+GUI_TABLES = patch_image.PATCH_SETS["gui"]["cdj2000nxs2"].tables
 
 REAL_NXS2 = path("..", "fw", "unzipped", "C2KNXS2.UPD")
 needs_nxs2 = pytest.mark.skipif(not os.path.exists(REAL_NXS2), reason="fw/unzipped/C2KNXS2.UPD not present")
@@ -352,7 +355,7 @@ def test_a_display_site_outside_the_known_renderer_sites_is_refused():
 @pytest.mark.parametrize("name, state", [("bpmtake", "PASS"), ("rectake", "PASS"), ("bpmdraw", "OPEN"),
                                          ("recshow", "OPEN"), ("recclose", "OPEN")])
 def test_a_display_site_the_first_screens_go_through_is_never_passed(name, state):
-    mod = check_image.patch_gui.MODS[name]
+    mod = GUI_MODS[name]
     stock = bytearray(0x600)
     # A load record that copies the image out, for its code to have an address.
     struct.pack_into(">III", stock, nxs2.GUI_PROFILE.loadtab_off, 0x0E500000, nxs2.GUI_PROFILE.flash_base, len(stock))
@@ -371,7 +374,7 @@ def test_a_known_rewrite_of_the_display_is_passed():
     """The detail waveform handler runs only for a loaded track, so its
     rewrite is no site the first screens go through."""
     name, = check_image.KNOWN_GUI_TABLES
-    table = check_image.patch_gui.TABLES[name]
+    table = GUI_TABLES[name]
     stock = bytearray(0x600)
     struct.pack_into(">III", stock, nxs2.GUI_PROFILE.loadtab_off, 0x0E500000, nxs2.GUI_PROFILE.flash_base, len(stock))
     stock[0x300:0x300 + len(table.table)] = table.table
@@ -380,7 +383,7 @@ def test_a_known_rewrite_of_the_display_is_passed():
         stock[at:at + len(edit.old)] = edit.old
         at += len(edit.old) + 2
     spans = {}
-    out = sigpatch.patch_tables(bytes(stock), check_image.patch_gui.TABLES, [name], "test", {}, spans)
+    out = sigpatch.patch_tables(bytes(stock), GUI_TABLES, [name], "test", {}, spans)
     assert spans[name]
     rep = check_update.Report()
     check_image.check_gui_image(bytes(stock), out, nxs2.GUI_PROFILE, spans, rep)
@@ -397,7 +400,7 @@ def test_a_stock_main_with_a_wrong_crc_trailer_is_refused():
 
 
 def test_every_player_with_mods_has_a_known_update_window():
-    for model in patch_main.PATCH_SETS:
+    for model in patch_image.PATCH_SETS["main"]:
         assert modelfw.update_window_end(model)
 
 

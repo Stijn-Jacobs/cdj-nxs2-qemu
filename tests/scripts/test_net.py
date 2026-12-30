@@ -6,8 +6,7 @@ import struct
 
 import pytest
 
-import dhcp_server as dh
-import score_link as sl
+from scripts.net import dhcp_server as dh, score_link as sl
 
 DECK = bytes.fromhex("020000000001")
 SERVER_IP = socket.inet_aton("192.168.50.1")

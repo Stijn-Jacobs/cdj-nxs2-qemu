@@ -11,7 +11,6 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_c6747_pcmlanes import ais, connect, free_port
 
 FRAME = 4 * 12                          # twelve lanes: a full socket cuts such a frame in two

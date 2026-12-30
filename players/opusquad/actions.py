@@ -24,8 +24,8 @@ to the panel, changed at that key's hold on both decks in two runs; the others
 are decoded from the parser only.
 """
 
-from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameByte, FrameEncoder, FrameField, FrameJog, FrameKey,
-                         dim_levels, frame_bits, pad_rgb, resolver)
+from midi.cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameByte, FrameEncoder, FrameField, FrameJog, FrameKey,
+                              dim_levels, frame_bits, pad_rgb, resolver)
 
 KEYS = TWO_DECK_KEYS
 

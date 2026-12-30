@@ -20,7 +20,7 @@ the player's debug console gives its code (allinone_debug::button 0x21090) or,
 for a code the console does not name, KeyInput::keyCodeAsText's.
 """
 
-from cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameField, frame_bits, resolver
+from midi.cdj_actions import CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameField, frame_bits, resolver
 from players.xdjrr.actions import JOG as RR_JOG, KNOBS, deck_keys, level, mixer_channel
 from players.xdjxz.actions import RGB_LAMPS as XZ_RGB_LAMPS, pad_lit, pad_rgb  # noqa: F401
 

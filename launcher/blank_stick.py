@@ -4,7 +4,7 @@ disk only for what is written to it."""
 import os
 import struct
 
-from . import host
+from . import chain, host
 
 SIZE = 8 << 30
 SECTOR = 512
@@ -14,6 +14,11 @@ FS_INFO, BACKUP = 1, 6      # sectors of the partition
 END = 0x0FFFFFFF
 SIGNATURE = b"\x55\xaa"
 NO_CHS = b"\xfe\xff\xff"    # past what cylinders, heads and sectors can say
+
+
+def size_in(folder):
+    """The size of a blank stick in `folder`: SIZE, or what a FAT32 disk can hold."""
+    return min(SIZE, host.FAT_LARGEST) if host.is_fat(folder) else SIZE
 
 
 def make(path, size=SIZE):
@@ -30,7 +35,7 @@ def make(path, size=SIZE):
     info = struct.pack("<I480xIII12xI", 0x41615252, 0x61417272, clusters - 1, 3, 0xAA550000)
     first = struct.pack("<III", 0x0FFFFFF8, END, END)       # the media byte, a clean stick, the root folder
     disk = bytes(446) + struct.pack("<B3sB3sII", 0, NO_CHS, 0x0C, NO_CHS, START, total) + bytes(48) + SIGNATURE
-    host.create_sparse(path, size)
+    host.create_blank(path, size, "the empty stick", chain.say)
     with open(path, "r+b") as f:
         f.write(disk)
         for sector, data in [(0, boot), (FS_INFO, info), (BACKUP, boot), (BACKUP + FS_INFO, info)] + [

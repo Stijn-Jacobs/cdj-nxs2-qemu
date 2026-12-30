@@ -2,7 +2,9 @@
 
 A controller plays the all-in-ones (XDJ-RX3, XDJ-RX2, XDJ-RX, XDJ-RR, XDJ-XZ, XDJ-AZ,
 OPUS-QUAD and OMNIS-DUO) and every CDJ and XDJ except the CDJ-800MK2, though not each has
-[all of its keys](#what-a-player-has-not).
+[all of its keys](#what-a-player-has-not). Of the CDJs and XDJs other than the
+CDJ-2000NXS2, these have been tried, with a program that sends what a DJ-202 sends: the
+CDJ-2000NXS, CDJ-2000, CDJ-900NXS, CDJ-900, CDJ-850, CDJ-350, XDJ-1000MK2, XDJ-1000 and XDJ-700.
 
 Any MIDI controller can play the emulated decks. The bridge knows nothing about
 a particular unit: a controller is a **profile** (what the hardware sends) plus
@@ -179,11 +181,13 @@ ones that player has no key for. With the DJ-202 those are:
 | CDJ-850 | the pads, SLIP, SYNC, MASTER, QUANTIZE, PLAYLIST |
 | CDJ-400 | the pads, SLIP, SYNC, MASTER, QUANTIZE, BROWSE, TAG LIST, PLAYLIST, CALL back |
 | CDJ-350 | the pads, SLIP, SYNC, MASTER, QUANTIZE, BROWSE, TAG LIST, CALL, MEMORY, reverse |
-| XDJ-1000MK2 | the pads, SLIP, SYNC, MASTER, BROWSE, TAG LIST, PLAYLIST, MENU, CALL, MEMORY, the source |
+| XDJ-1000MK2 | the pads, PLAYLIST, CALL, MEMORY |
 | XDJ-1000, XDJ-700 | the same, and QUANTIZE and reverse |
 | CDJ-1500X | SLIP, SYNC, MASTER, QUANTIZE, MASTER TEMPO, TEMPO RANGE, TRACK, BEAT JUMP, JOG MODE, BROWSE, TAG LIST, PLAYLIST, MENU, CALL, MEMORY, reverse, the source |
 
-The XDJs and the CDJ-1500X have most of these on their touch screen instead.
+On the three XDJs the bridge presses the keys their touch screen always shows: USB, LINK,
+BROWSE, TAG LIST, INFO, MENU, SLIP, SYNC and MASTER. The CDJ-1500X has most of its missing
+keys on its touch screen, which the bridge does not press.
 
 ## A whole booth on one controller
 
@@ -192,6 +196,7 @@ the left side plays the player on channel 1, the right side the one on channel 2
 and the mixer half works the mixer. Setup asks for it, and `./start.sh --booth`
 starts the bridge. Plug the controller in or out whenever you like: the bridge waits
 for it, and for each machine, by itself. Its output is in `logs/booth-controller.log`.
+A booth has not been tried with a real controller yet.
 
 There is no mapping to write. `booth.py` takes the one for the all-in-ones and looks up each
 action by its name: what the player on that side has goes to the player, the rest to
@@ -200,7 +205,9 @@ controller that has only a mapping for a pair of CDJs plays the decks and not th
 mixer. What differs from an all-in-one:
 
 - **LOAD** first takes the browse knob to its deck; pressed again it loads the track
-  that is selected there. Each player has a browse list of its own.
+  that is selected there, however long it is held. Each player has a browse list of its
+  own. The browse knob itself is the player's: held for a third of a second it opens a
+  CDJ-2000NXS2's jump mode instead of loading.
 - **USB 1** is the player's USB key, and **USB 2** its LINK key, which opens the stick
   of the other player over Pro DJ Link.
 - **Channels 3 and 4** need a controller with deck switches, like the DJ-202's DECK 3 and
@@ -254,8 +261,10 @@ Plug the controller in before `./setup.sh`. Setup recognises a controller it
 has a profile for (or offers to learn a new one) and saves your choice, and from
 then on `./start.sh` starts the bridge together with the decks. With two decks
 the controller's left side plays deck 1 and its right side deck 2. The bridge's
-own output is in `logs/bridge.log`. On Windows it runs on a normal Windows
-Python (python.org or the Microsoft Store) with `mido` and `python-rtmidi`
+own output is in `logs/bridge.log`.
+
+The downloaded program brings all that the bridge needs. From source on Windows it runs
+on a normal Windows Python (python.org or the Microsoft Store) with `mido` and `python-rtmidi`
 installed, because MSYS2's Python cannot open MIDI devices; setup finds it and
 prints the one `pip` command it needs if the packages are missing. On macOS the
 packages go into the checkout's `.venv/` (setup prints that command too), and the

@@ -192,7 +192,8 @@
     "mixer-panel",
     [
      "{python}",
-     "{launcher}/mixer_panel.py",
+     "{emulator}",
+     "launcher.mixer_panel",
      "opusquad",
      "40175",
      "panel=40173",
@@ -217,7 +218,8 @@
     "deck1-panel",
     [
      "{python}",
-     "{launcher}/deck_panel.py",
+     "{emulator}",
+     "launcher.deck_panel",
      "opusquad",
      "40190",
      "40191",
@@ -241,7 +243,8 @@
     "deck2-panel",
     [
      "{python}",
-     "{launcher}/deck_panel.py",
+     "{emulator}",
+     "launcher.deck_panel",
      "opusquad",
      "40206",
      "40207",
@@ -453,7 +456,8 @@
     "mixer-panel",
     [
      "{python}",
-     "{launcher}/mixer_panel.py",
+     "{emulator}",
+     "launcher.mixer_panel",
      "opusquad",
      "40172",
      "panel=40170",
@@ -478,7 +482,8 @@
     "deck1-panel",
     [
      "{python}",
-     "{launcher}/deck_panel.py",
+     "{emulator}",
+     "launcher.deck_panel",
      "opusquad",
      "40190",
      "40191",
@@ -502,7 +507,8 @@
     "deck2-panel",
     [
      "{python}",
-     "{launcher}/deck_panel.py",
+     "{emulator}",
+     "launcher.deck_panel",
      "opusquad",
      "40206",
      "40207",
@@ -685,7 +691,8 @@
     "mixer-panel",
     [
      "{python}",
-     "{launcher}/mixer_panel.py",
+     "{emulator}",
+     "launcher.mixer_panel",
      "xdjaz",
      "40176",
      "panel=40173",
@@ -699,7 +706,8 @@
     "deck1-panel",
     [
      "{python}",
-     "{launcher}/deck_panel.py",
+     "{emulator}",
+     "launcher.deck_panel",
      "xdjaz",
      "40190",
      "40191",
@@ -712,7 +720,8 @@
     "deck2-panel",
     [
      "{python}",
-     "{launcher}/deck_panel.py",
+     "{emulator}",
+     "launcher.deck_panel",
      "xdjaz",
      "40195",
      "40196",
@@ -819,7 +828,8 @@
     "deck1-panel",
     [
      "{python}",
-     "{launcher}/deck_panel.py",
+     "{emulator}",
+     "launcher.deck_panel",
      "xdjaz",
      "40190",
      "40191",
@@ -832,7 +842,8 @@
     "deck2-panel",
     [
      "{python}",
-     "{launcher}/deck_panel.py",
+     "{emulator}",
+     "launcher.deck_panel",
      "xdjaz",
      "40195",
      "40196",
@@ -1091,7 +1102,7 @@
      "-pcmlink",
      "40172",
      "-pcmwait",
-     "60",
+     "200",
      "-pcmin",
      "0.5.1,0.5.0,0.1.1,0.1.0,0.8.0,0.8.1,0.4.0,0.4.1",
      "-pcmout",
@@ -1102,7 +1113,8 @@
     "mixer-panel",
     [
      "{python}",
-     "{launcher}/mixer_panel.py",
+     "{emulator}",
+     "launcher.mixer_panel",
      "xdjxz",
      "40173",
      "panelm=40174",
@@ -1121,7 +1133,8 @@
     "deck1-panel",
     [
      "{python}",
-     "{launcher}/deck_panel.py",
+     "{emulator}",
+     "launcher.deck_panel",
      "xdjxz",
      "40190",
      "40191",
@@ -1134,7 +1147,8 @@
     "deck2-panel",
     [
      "{python}",
-     "{launcher}/deck_panel.py",
+     "{emulator}",
+     "launcher.deck_panel",
      "xdjxz",
      "40195",
      "40196",
@@ -1241,7 +1255,8 @@
     "deck1-panel",
     [
      "{python}",
-     "{launcher}/deck_panel.py",
+     "{emulator}",
+     "launcher.deck_panel",
      "xdjxz",
      "40190",
      "40191",
@@ -1254,7 +1269,8 @@
     "deck2-panel",
     [
      "{python}",
-     "{launcher}/deck_panel.py",
+     "{emulator}",
+     "launcher.deck_panel",
      "xdjxz",
      "40195",
      "40196",

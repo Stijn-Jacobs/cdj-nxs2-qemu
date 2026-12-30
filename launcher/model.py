@@ -226,6 +226,8 @@ class Model:
         self.dsp_isr_fast = values.get("MODEL_DSP_ISR_FAST", "")
         self.dsp_mhz = values.get("MODEL_DSP_MHZ", "")
         self.dsp_gen_args = values.get("MODEL_DSP_GEN_ARGS", "")
+        # yes: the DSP runs through a module, on a board that finds its idle loop itself
+        self.dsp_module = values.get("MODEL_DSP_MODULE") == "yes"
         self.dsp_supplement_args = values.get("MODEL_DSP_SUPPLEMENT_ARGS", "")
         self.dsp_leftover_args = values.get("MODEL_DSP_LEFTOVER_ARGS", "")
         self.mixer_dsp_gen_args = values.get("MODEL_MIXER_DSP_GEN_ARGS", "")
@@ -371,13 +373,14 @@ class Model:
     @property
     def has_dsp_module(self):
         """A one-window model whose DSP runs through a generated module."""
-        return not self.is_rig and bool(self.dsp_idle_knob)
+        return not self.is_rig and (bool(self.dsp_idle_knob) or self.dsp_module)
 
     @property
     def builds_dsp_module(self):
         """Setup builds this player's DSP module: the rig players, and a
-        one-window model whose profile names its DSP's idle-loop knob."""
-        return self.is_rig or bool(self.dsp_idle_knob)
+        one-window model whose profile names its DSP's idle-loop knob or
+        says MODEL_DSP_MODULE=yes."""
+        return self.is_rig or self.has_dsp_module
 
     @property
     def module_dir(self):

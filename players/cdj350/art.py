@@ -7,10 +7,10 @@ is FaceArt's.
 
 import math
 
-import painter as ART
-from art import Art
-from face_art import FaceArt
-from painter import Painter
+from app import painter as ART
+from app.art import Art
+from app.face_art import FaceArt
+from app.painter import Painter
 
 
 # The spun top's grey.

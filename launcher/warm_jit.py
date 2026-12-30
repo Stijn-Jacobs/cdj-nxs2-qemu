@@ -18,8 +18,9 @@ import shlex
 import subprocess
 import sys
 
+from scripts.run import cdj_monsock
+
 from . import chain, host, model
-from .boot_deck import _monsock
 from .chain import nonempty
 from .deck import command as deck_command
 from .layout import Layout
@@ -58,8 +59,8 @@ def main(argv):
     # which has to end before the deck does.
     sweep_s = PASS_S
     vclock = "%s/cdj-%s-vclock" % (lay.tmp, deck)
-    driver = host.python_argv() + [os.path.join(lay.run, "warm_jit.py"), deck, "--vclock", vclock,
-                                   "--start", "60", "--duration", str(sweep_s)]
+    driver = host.python_argv() + host.module("scripts.run.warm_jit") + [
+        deck, "--vclock", vclock, "--start", "60", "--duration", str(sweep_s)]
     # AUTOLOAD=1: the deck loads the first track and plays it by itself.
     # FRAMES=1 with MOTION_MS = the play time: the run ends that long after the load.
     rig_env = {"AUTOLOAD": "1", "GUI_DISPLAY": "none", "NOSOUND": "1", "DJLINK": "0", "NDECKS": "1",
@@ -110,8 +111,8 @@ def record_deck(lay, m, tag, dry):
                MODEL_IDLE_S=m.idle_s, MODEL_LOAD_STEPS=m.load_steps, MODEL_PROFILE_STEPS=m.profile_steps)
     _train_module(env)
     argv, env = deck_command(lay, m, env)
-    argv += ["-monitor", _monsock(lay).spec(mon)]
-    driver = host.python_argv() + [os.path.join(lay.run, "play_deck.py"), mon, play_s, screen]
+    argv += ["-monitor", cdj_monsock.spec(mon)]
+    driver = host.python_argv() + host.module("scripts.run.play_deck") + [mon, play_s, screen]
     if dry:
         chain.say(" ".join(shlex.quote(a) for a in argv) + " > " + log + " &")
         chain.say(" ".join(shlex.quote(a) for a in driver))
@@ -133,6 +134,15 @@ def record_deck(lay, m, tag, dry):
     if not driven:
         return 1
     text = " ".join(_lines(log))
+    heard = re.search(r"k2g dsp: (\d+) cycles, loudest sample (\d+)", text)
+    if heard:
+        # This DSP is as busy without sound as with it, so what it sent decides.
+        chain.say("the DSP ran %.0f M cycles, its loudest sample was %s of 32768"
+                  % (int(heard.group(1)) / 1e6, heard.group(2)))
+        if not int(heard.group(2)):
+            chain.say("FAILED no sound came out of the DSP (log %s, last screen %s)" % (log, screen))
+            return 1
+        return 0
     ran = re.search(r"(c67[24]7): running, pc \S+, (\d+) cycles, .*?(\d+) cycles skipped idle", text)
     if not ran:
         chain.say("FAILED the deck wrote no DSP report (%s)" % log)

@@ -9,8 +9,8 @@ not placed there has a name and sends nothing.
 
 import os
 
-from cdj_actions import resolver
-from mixer_actions import mixer_actions, mixer_lamps
+from midi.cdj_actions import resolver
+from midi.mixer_actions import mixer_actions, mixer_lamps
 
 # What a switch's own bits read at its stops, in the order they are printed.
 STOPS = {"input": [8, 4, 2, 1],         # the computer, LINE, PHONO, RETURN/AUX

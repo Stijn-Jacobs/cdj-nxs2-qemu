@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The display of a deck without a framebuffer, as picture files.
 
-    python app/panel_screen.py --model cdj400 --state-port 40024 [--forward PORT] [--log FILE]
+    python -m app.panel_screen --model cdj400 --state-port 40024 [--forward PORT] [--log FILE]
 
 Such a deck's display (`display` in its face.json) is drawn from the frame
 MAIN sends the panel, so there is nothing for QEMU's screendump to take. This
@@ -17,14 +17,11 @@ line each: the time and the frame in hex.
 """
 
 import argparse
-import os
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-import face as FACE  # noqa: E402
-from panel_link import PanelLink  # noqa: E402
+from app import face as FACE
+from app.panel_link import PanelLink
 
 
 class PanelTap(PanelLink):

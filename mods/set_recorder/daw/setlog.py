@@ -176,7 +176,8 @@ class Set:
         self.recording = (known.get("log") or {}).get("master") or {} if self.mixer else {}
         known = known.get("mixer") or {}    # for a log from before it had that line
         self.mixer = known if self.mixer is None else dict(
-            self.mixer, own_effects=known.get("own_effects"), eq=known.get("eq") or self.mixer.get("eq"))
+            self.mixer, own_effects=known.get("own_effects"),
+            **{k: known.get(k) or self.mixer.get(k) or {} for k in ("eq", "top")})
         for load in self.loads:
             load.runs = [(lock, run) for lock, run in load.runs
                          if len(run) > 1 and run[-1][0] - run[0][0] >= SHORT_S]
@@ -306,6 +307,7 @@ class Eq:
         self.bands = fitted["bands"] if fitted else ()
         self.knob_db = laws["knob_db"] if fitted else None
         self.set_db = fitted["set_db"] if fitted else None
+        self.top_db = laws.get("top_db") if fitted else None
         self.share = share      # how many bands add up to the knob
 
     def gain(self, band, db):
@@ -317,6 +319,11 @@ class Eq:
         if db >= half:
             return at_half * db / half
         return at_half + (at_full - at_half) * min(1.0, (db - half) / (full - half))
+
+    def ends(self, band):
+        """What each band of a knob is set to with the knob at its bottom and at its top, in dB;
+        None where the top is not known."""
+        return (self.gain(band, self.knob_db[1]), self.gain(band, self.top_db)) if self.top_db else None
 
     def beyond(self, changes):
         """Whether a knob was turned further down than an EQ goes: then it was an isolator."""

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Synthesise the CDJ-2000NXS2 flash settings sector.
 
@@ -15,11 +14,10 @@ Layout recovered from the firmware:
   A reader scans 16-bit words for 0xFFFF to find the first free slot, which is
   the erased-NOR terminator.
 
-usage:  make_settings.py <out.bin> [key=value ...]      keys/values in hex or dec
+usage:  python3 -m scripts.firmware.make_settings <out.bin> [key=value ...]      keys/values in hex or dec
 """
-import os, sys, struct
+import sys, struct
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.nor_settings import SETTINGS_OFF, SETTINGS_SIZE
 
 ERASED = 0xFF

@@ -10,8 +10,6 @@ from types import SimpleNamespace
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from launcher import chain, dsp_build, dsp_module, host, model  # noqa: E402
 

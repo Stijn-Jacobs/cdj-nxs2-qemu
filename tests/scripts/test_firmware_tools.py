@@ -7,12 +7,9 @@ import struct
 
 import pytest
 
-import gui_resources
-import lzss_decode
-import make_settings
-import player_flash
+from scripts.firmware import gui_resources, lzss_decode, make_settings, player_flash
 from firmware.formats import sections, upd
-from helpers import run_script
+from helpers import run_module
 
 RING, MASK, RING_POS = 4096, 4095, 4078
 
@@ -152,7 +149,7 @@ def test_split_update_carves_every_section(tmp_path):
     upd = tmp_path / "x.upd"
     upd.write_bytes(b"5\r\n3\r\n" + b"HELLO" + b"abc")
     out = tmp_path / "out"
-    r = run_script("scripts/firmware/split_update.py", upd, out)
+    r = run_module("scripts.firmware.split_update", upd, out)
     assert r.returncode == 0, r.stderr
     assert "MATCH" in r.stdout and "MISMATCH" not in r.stdout
     assert (out / "section1.bin").read_bytes() == b"HELLO"
@@ -162,7 +159,7 @@ def test_split_update_carves_every_section(tmp_path):
 def test_split_update_flags_a_size_mismatch(tmp_path):
     upd = tmp_path / "x.upd"
     upd.write_bytes(b"5\r\n" + b"HELLO" + b"trailing")
-    r = run_script("scripts/firmware/split_update.py", upd, tmp_path / "o")
+    r = run_module("scripts.firmware.split_update", upd, tmp_path / "o")
     assert "MISMATCH" in r.stdout
 
 
@@ -177,7 +174,7 @@ def test_settings_sector_records_then_erased():
 
 def test_make_settings_cli_adds_to_the_default(tmp_path):
     out = tmp_path / "s.bin"
-    r = run_script("scripts/firmware/make_settings.py", out, "0x10=0x20", "7=8")
+    r = run_module("scripts.firmware.make_settings", out, "0x10=0x20", "7=8")
     assert r.returncode == 0, r.stderr
     blob = out.read_bytes()
     assert struct.unpack_from("<6H", blob) == (0x7101, 1, 0x10, 0x20, 7, 8)
@@ -189,7 +186,7 @@ def test_make_flash_places_the_sector_in_an_erased_8mb_image(tmp_path):
     src = tmp_path / "s.bin"
     src.write_bytes(sector)
     out = tmp_path / "flash.bin"
-    r = run_script("scripts/firmware/make_flash.py", out, src)
+    r = run_module("scripts.firmware.make_flash", out, src)
     assert r.returncode == 0, r.stderr
     img = out.read_bytes()
     assert len(img) == 0x800000
@@ -214,7 +211,7 @@ def test_make_flash_lays_the_main_section_at_its_record_addresses(tmp_path):
     sec = tmp_path / "section3.bin"
     sec.write_bytes(main_section((0, b"\x09\x00\x05\xa0"), (0x50000, b"\x12\x34")))
     out = tmp_path / "flash.bin"
-    r = run_script("scripts/firmware/make_flash.py", out, src, sec)
+    r = run_module("scripts.firmware.make_flash", out, src, sec)
     assert r.returncode == 0, r.stderr
     img = out.read_bytes()
     assert img[:4] == b"\x09\x00\x05\xa0"
@@ -227,7 +224,7 @@ def test_make_flash_lays_a_flat_section_up_to_its_end(tmp_path):
     sec = tmp_path / "section1.bin"
     sec.write_bytes(bytes(range(256)) * 32 + b"\x55" * 0x100)
     out = tmp_path / "flash.bin"
-    r = run_script("scripts/firmware/make_flash.py", "--size", "0x4000", "--flat", "0x2000",
+    r = run_module("scripts.firmware.make_flash", "--size", "0x4000", "--flat", "0x2000",
                    "--no-settings", out, sec)
     assert r.returncode == 0, r.stderr
     img = out.read_bytes()
@@ -239,7 +236,7 @@ def test_make_flash_lays_a_flat_section_up_to_its_end(tmp_path):
 def test_make_flash_refuses_a_flat_section_shorter_than_its_end(tmp_path):
     sec = tmp_path / "section1.bin"
     sec.write_bytes(b"\x00" * 0x100)
-    r = run_script("scripts/firmware/make_flash.py", "--size", "0x4000", "--flat", "0x2000",
+    r = run_module("scripts.firmware.make_flash", "--size", "0x4000", "--flat", "0x2000",
                    "--no-settings", tmp_path / "f.bin", sec)
     assert r.returncode == 1 and "cannot fill" in r.stderr
 
@@ -251,7 +248,7 @@ def test_make_flash_refuses_a_bad_record_checksum(tmp_path):
     bad = bad[:-2] + (b"00" if bad[-2:] != b"00" else b"01")
     sec = tmp_path / "section3.bin"
     sec.write_bytes(main_section() + bad + b"\r\n")
-    r = run_script("scripts/firmware/make_flash.py", tmp_path / "f.bin", src, sec)
+    r = run_module("scripts.firmware.make_flash", tmp_path / "f.bin", src, sec)
     assert r.returncode == 1 and "bad S-record checksum" in r.stderr
 
 
@@ -260,14 +257,14 @@ def test_make_flash_refuses_a_section_that_is_not_main(tmp_path):
     src.write_bytes(make_settings.build([(1, 2)]))
     sec = tmp_path / "section4.bin"
     sec.write_bytes(main_section(label=b"CDJ-2000NXS2PANLVer1.00\x00       0"))
-    r = run_script("scripts/firmware/make_flash.py", tmp_path / "f.bin", src, sec)
+    r = run_module("scripts.firmware.make_flash", tmp_path / "f.bin", src, sec)
     assert r.returncode == 1 and "not a MAIN section" in r.stderr
 
 
 def test_make_flash_refuses_a_wrong_sized_sector(tmp_path):
     src = tmp_path / "s.bin"
     src.write_bytes(b"\xff" * 100)
-    r = run_script("scripts/firmware/make_flash.py", tmp_path / "f.bin", src)
+    r = run_module("scripts.firmware.make_flash", tmp_path / "f.bin", src)
     assert r.returncode == 1 and "expected 8192" in r.stderr
     assert not os.path.exists(tmp_path / "f.bin")
 
@@ -313,7 +310,7 @@ def test_player_flash_cli_auto_serial(tmp_path):
     base = tmp_path / "base.bin"
     base.write_bytes(ERASED)
     out = tmp_path / "p2.bin"
-    r = run_script("scripts/firmware/player_flash.py", "2", out, base, "--serial", "auto")
+    r = run_module("scripts.firmware.player_flash", "2", out, base, "--serial", "auto")
     assert r.returncode == 0, r.stderr
     img = out.read_bytes()
     assert img[0x7FE000:0x7FE00C] == b"PDJ0000002XX"
@@ -323,5 +320,5 @@ def test_player_flash_cli_auto_serial(tmp_path):
 def test_player_flash_cli_rejects_player_5(tmp_path):
     base = tmp_path / "base.bin"
     base.write_bytes(ERASED)
-    r = run_script("scripts/firmware/player_flash.py", "5", tmp_path / "o.bin", base)
+    r = run_module("scripts.firmware.player_flash", "5", tmp_path / "o.bin", base)
     assert r.returncode != 0 and "auto or 1..4" in r.stderr

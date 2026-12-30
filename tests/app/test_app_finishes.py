@@ -1,22 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The finishes a console face names by word (app/finish_art.py)."""
 
-import os
-import sys
 
 import pytest
 
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
-
-import club_art  # noqa: E402
-import face as FACE  # noqa: E402
-import finish_art  # noqa: E402
-import keys as K  # noqa: E402
-from PIL import Image, ImageStat  # noqa: E402
-from painter import PLAIN, TRACKING, Painter, text_width  # noqa: E402
-from console_art import make_console_art  # noqa: E402
+from app import club_art, face as FACE, finish_art, keys as K
+from PIL import Image, ImageStat
+from app.painter import PLAIN, TRACKING, Painter, text_width
+from app.console_art import make_console_art
 
 SCALE = 0.5
 
@@ -137,7 +128,7 @@ def test_the_screen_glass_is_plain_black(model):
 @pytest.fixture
 def opus_view(tmp_path, monkeypatch):
     pytest.importorskip("pygame")
-    import virtual_deck as V
+    from app import virtual_deck as V
     monkeypatch.setenv("CDJ_APP_CACHE", str(tmp_path / "art"))
     app = V.App(V.parse_args(["--model", "opusquad", "--decks", "1", "--relay", "127.0.0.1:1", "--vnc-base", "1",
                               "--hidden"]))

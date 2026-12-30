@@ -1,9 +1,8 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Save a running deck, every board, so a later run starts from this moment.
 
-    usage: snapshot_deck.py <tag> <dir>
-           snapshot_deck.py --reach <point> <monitor> <dir>
+    usage: python3 -m scripts.run.snapshot_deck <tag> <dir>
+           python3 -m scripts.run.snapshot_deck --reach <point> <monitor> <dir>
 
 MAIN needs its monitor (MAIN_MON=1). Both boards are stopped, the link
 between them is given a moment to drain into their receive buffers, each is
@@ -16,7 +15,8 @@ into <dir>/main.vm: 'idle' MODEL_IDLE_S seconds after its monitor comes up,
 'loaded' after MODEL_LOAD_STEPS from there, saving 'idle' beside it on the
 way. The steps are ';'-separated: 'sendkey <key> <ms>' (the monitor's
 sendkey), 'key <payload>' (one datagram to the panel key socket,
-CDJ_PANEL_KEYSOCK) and 'wait <seconds>'.
+CDJ_PANEL_KEYSOCK), 'panel <at>:<value>+...' (halfwords of the panel's frame,
+on a board with a front-panel device of its own) and 'wait <seconds>'.
 """
 
 import contextlib
@@ -27,7 +27,7 @@ import socket
 import sys
 import time
 
-import cdj_monsock
+from scripts.run import cdj_monsock
 
 LINK_DRAIN_S = 1.0
 SAVE_TIMEOUT_S = 120
@@ -118,7 +118,6 @@ def wait_ready(mon, model_id, idle_s, screen_path):
     that moment and not after a fixed idle. False once the screen has stayed
     the same for as long as the probe allows a deck that is not coming up
     (probe.READY_STILL idles), or has not come up in READY_LIMIT idles."""
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
     from launcher import probe
     start = last_change = time.time()
     seen = None
@@ -167,8 +166,8 @@ def save(main_mon, gui_mon, out_dir):
 
 
 def parse_steps(text):
-    """MODEL_LOAD_STEPS as ("wait", seconds), ("key", payload) and
-    ("sendkey", key, ms) tuples; ValueError names a step it cannot read."""
+    """MODEL_LOAD_STEPS as ("wait", seconds), ("key", payload), ("panel", state)
+    and ("sendkey", key, ms) tuples; ValueError names a step it cannot read."""
     steps = []
     for words in (s.split() for s in text.split(";") if s.strip()):
         step = None
@@ -179,6 +178,10 @@ def parse_steps(text):
                 step = ("key", words[1])
             elif words[0] == "sendkey" and len(words) in (2, 3):
                 step = ("sendkey", words[1], int(words[2]) if len(words) == 3 else 100)
+            elif words[0] == "panel" and len(words) == 2:
+                if not all(len([int(n, 0) for n in part.split(":")]) == 2 for part in words[1].split("+")):
+                    raise ValueError
+                step = ("panel", words[1])
         except ValueError:
             pass
         if step is None:
@@ -193,6 +196,8 @@ def do_step(mon, step, keysock):
         time.sleep(step[1])
     elif step[0] == "sendkey":
         _command(mon, "sendkey %s %d" % (step[1], step[2]), time.time() + 10)
+    elif step[0] == "panel":
+        _command(mon, "qom-set /machine/front-panel state " + step[1], time.time() + 10)
     elif step[0] == "key":
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.sendto(step[1].encode(), ("127.0.0.1", keysock))

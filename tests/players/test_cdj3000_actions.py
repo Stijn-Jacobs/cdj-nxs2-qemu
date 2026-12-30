@@ -2,7 +2,7 @@
 """players/cdj3000/actions.py: the CDJ-3000's panel frame fields as the bridge sends them."""
 import pytest
 
-import cdj_actions as ca
+from midi import cdj_actions as ca
 from players.cdj3000 import actions as c3
 from players.cdj3000x import actions as x3
 

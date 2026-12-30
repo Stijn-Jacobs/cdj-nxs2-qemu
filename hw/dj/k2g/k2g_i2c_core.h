@@ -115,6 +115,14 @@ static inline void k2g_i2c_start(K2gI2cCore *s)
         k2g_i2c_receive(s);
     } else if (s->loaded) {
         k2g_i2c_transmit(s);
+    } else {
+        /*
+         * It asks for the first byte, also when software has cleared the flag
+         * before. The manual does not say so; the RMX-IGNITE's driver
+         * (0x8011b0fc) writes all of ICSTR back to clear SCD, then starts and
+         * waits for this.
+         */
+        s->str |= K2G_I2C_XRDY;
     }
 }
 

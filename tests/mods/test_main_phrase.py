@@ -9,9 +9,13 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
+import routines
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
+
+MAIN = patch_image.IMAGES['main']
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 CODE = 0x08140000
 SHARED, SLOT = 0x081FFFF0, 0x0B569528
@@ -369,12 +373,12 @@ class Deck:
 
 
 def blob(name):
-    with open(patch_main.blob_path(name), 'rb') as f:
+    with open(routines.blob('main', name), 'rb') as f:
         return f.read()
 
 
 def test_registered_for_main_as_hooks_on_the_reader_and_the_publisher():
-    fetch, data = patch_main.MODS['phrasefetch'], patch_main.MODS['phrasedata']
+    fetch, data = MAIN_MODS['phrasefetch'], MAIN_MODS['phrasedata']
     assert fetch.target == data.target == 'main' and fetch.hook and data.hook
     assert dict(sig=fetch.sig, start=fetch.start, end=fetch.end) == nxs2.PREVIEW_READ
     assert dict(sig=data.sig, start=data.start, end=data.end) == nxs2.OVERVIEW_PUBLISH
@@ -493,6 +497,6 @@ def test_real_main_takes_the_phrase_mods_with_the_3band_ones_in_any_order():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
     names = ['phrasefetch', 'phrasedata', 'wave3data', 'wave3detail', 'wave3ovdata', 'wave3ovfetch']
-    assert patch_main.patch(data, names) == patch_main.patch(data, names[::-1])
-    _, total = sigpatch.layout(patch_main.blob_path, patch_main.MODS)
+    assert MAIN.patch(data, names) == MAIN.patch(data, names[::-1])
+    _, total = sigpatch.layout(lambda name: routines.blob('main', name), MAIN_MODS)
     assert 0x0811AF80 + total <= 0x081FFFE0

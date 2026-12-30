@@ -60,6 +60,7 @@ class FrameSource:
         self.frame = None           # PIL RGB image, the whole screen
         self.sizes = {}             # view name -> the size it shows the screen at
         self.views = {}             # view name -> frame scaled to that size
+        self.across = {}            # size -> (the frame it was made of, that scaled to its width only)
         self.dirty = False
         self.updates = FrameStats()
 
@@ -67,7 +68,7 @@ class FrameSource:
         """The sizes the window shows this screen at, by view name."""
         with self.lock:
             self.sizes = {k: tuple(v) for k, v in sizes.items()}
-            self.views = {}
+            self.views, self.across = {}, {}
             self.dirty = self.frame is not None
 
     def take_frame(self):
@@ -81,15 +82,15 @@ class FrameSource:
                 self.views = self._scaled()
             return self.views
 
-    def _scaled(self):
+    def _scaled(self, rows=None):
         out, by_size = {}, {}
         for name, size in self.sizes.items():
             if size not in by_size:
-                by_size[size] = self._resize(size)
+                by_size[size] = self._resize(size, rows)
             out[name] = by_size[size]
         return out
 
-    def _resize(self, size):
+    def _resize(self, size, rows):
         w, h = self.frame.size
         if size == (w, h):
             return self.frame.copy()
@@ -101,13 +102,46 @@ class FrameSource:
             # smearing across two.
             k = max(-(-size[0] // w), -(-size[1] // h))
             return self.frame.resize((w * k, h * k), Image.NEAREST).resize(size, Image.BILINEAR)
-        return self.frame.resize(size, Image.BILINEAR)
+        # Pillow scales across and then down. A row's first step depends on that
+        # row alone, so it is done again only for the rows that changed; the
+        # result is the same picture as in one go.
+        made_of, across = self.across.get(size, (None, None))
+        if rows is None or made_of is not self.frame:
+            rows, across = [(0, h)], Image.new("RGB", (size[0], h))
+            self.across[size] = self.frame, across
+        for top, bottom in rows:
+            part = self.frame.crop((0, top, w, bottom))
+            across.paste(part.resize((size[0], bottom - top), Image.BILINEAR), (0, top))
+        return across.resize(size, Image.BILINEAR)
 
-    def _publish(self):
-        """Call with the lock held after self.frame changed."""
-        self.views = self._scaled()
+    def _publish(self, rows=None):
+        """Call with the lock held after self.frame changed: in `rows`, a list
+        of (top, bottom), or anywhere."""
+        self.views = self._scaled(rows)
         self.dirty = True
         self.updates.add(time.monotonic())
+
+
+def changed_rows(old, new, row_bytes, step=8):
+    """[(top, bottom)] of the rows in which two pictures differ, in steps of `step`."""
+    out, size = [], step * row_bytes
+    for at in range(0, len(new), size):
+        if old[at:at + size] != new[at:at + size]:
+            top, bottom = at // row_bytes, min(at + size, len(new)) // row_bytes
+            if out and out[-1][1] == top:
+                top = out.pop()[0]
+            out.append((top, bottom))
+    return out
+
+
+def joined(rows):
+    """`rows` in order, with those that touch or overlap made one."""
+    out = []
+    for top, bottom in sorted(rows):
+        if out and top <= out[-1][1]:
+            top, bottom = out[-1][0], max(bottom, out.pop()[1])
+        out.append((top, bottom))
+    return [r for r in out if r[1] > r[0]]
 
 
 class FrameFile(FrameSource):
@@ -181,15 +215,24 @@ class FrameFile(FrameSource):
             (started,) = struct.unpack_from("<I", data, total - 4)
             if done != started:
                 continue            # a frame was being written: read again
-            px = array("H")
-            px.frombytes(data[self.HDR:self.HDR + size])
-            px.byteswap()           # big-endian RGB565 to the host's order
-            img = Image.frombuffer("RGB", (w, h), px.tobytes(), "raw", "BGR;16", 0, 1)
+            raw, row = data[self.HDR:self.HDR + size], w * 2
+            rows = [(0, h)]
+            if self.raw and self.frame.size == (w, h):
+                rows = changed_rows(self.raw, raw, row)
+            parts = []
+            for top, bottom in rows:
+                px = array("H")
+                px.frombytes(raw[top * row:bottom * row])
+                px.byteswap()       # big-endian RGB565 to the host's order
+                parts.append(Image.frombuffer("RGB", (w, bottom - top), px.tobytes(), "raw", "BGR;16", 0, 1))
             with self.lock:
-                self.frame = img
-                self.raw = data[self.HDR:self.HDR + size]
+                if self.frame is None or self.frame.size != (w, h):
+                    self.frame = Image.new("RGB", (w, h))
+                for (top, _), part in zip(rows, parts):
+                    self.frame.paste(part, (0, top))
+                self.raw = raw
                 self.seq = done
-                self._publish()
+                self._publish(rows)
             if not self.following:
                 log.info("frame file %s: live, %dx%d", self.path, w, h)
             self.following = True

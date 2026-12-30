@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-import cdj_actions as ca
+from midi import cdj_actions as ca
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

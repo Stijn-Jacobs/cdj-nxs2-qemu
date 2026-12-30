@@ -3,8 +3,7 @@
 import json
 import os
 
-import cdj_actions as ca
-import leds
+from midi import cdj_actions as ca, leds
 from players.djs1000 import actions as djs
 from players.tsp16 import actions as tsp
 

@@ -9,18 +9,22 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
+import routines
 import sigfind
 from players.cdj2000nxs2 import firmware as nxs2
 from test_serato_rx import RET, STACK, Sh4
+
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 CODE = 0x08140000
 SLOTS = 0x0BD4B124
 SLOT = 0x0BD5109C
 SAVED = STACK - 0x100
 BASE = 0x08000000
-MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract', 'main_unpacked.bin')
-needs_main = pytest.mark.skipif(not os.path.exists(MAIN), reason='needs extract/main_unpacked.bin')
+MAIN = patch_image.IMAGES['main']
+REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract', 'main_unpacked.bin')
+needs_main = pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason='needs extract/main_unpacked.bin')
 
 # State reports the deck sent Serato, the second with the browse encoder turned.
 IDLE = bytes.fromhex('0020000000006000') + bytes(56)
@@ -29,7 +33,7 @@ TURNED = bytes.fromhex('00208000000060000000000000000000000000020000000000000000
 
 
 def blob():
-    with open(patch_main.blob_path('x3000in'), 'rb') as f:
+    with open(routines.blob('main', 'x3000in'), 'rb') as f:
         return f.read()
 
 
@@ -82,22 +86,22 @@ def test_any_other_report_is_sent_as_it_is(report, length):
 
 @pytest.fixture(scope='module')
 def real():
-    with open(MAIN, 'rb') as f:
+    with open(REAL_MAIN, 'rb') as f:
         return f.read()
 
 
 @needs_main
 def test_real_main_takes_the_hook_in_the_hid_in_task(real):
     img = sigfind.Image(nxs2.MAIN_PROFILE, real)
-    mod = patch_main.MODS['x3000in']
+    mod = MAIN_MODS['x3000in']
     assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == 0x084F70C2
-    for stock, source in patch_main.MODS['x3000in'].imports:
+    for stock, source in MAIN_MODS['x3000in'].imports:
         assert sigfind.import_value(img, source) == stock
 
 
 @needs_main
 def test_an_image_that_already_carries_it_is_left_as_it_is(real):
     report = {}
-    once = patch_main.patch(real, ['x3000in', 'x3000hs'])
-    assert patch_main.patch(once, ['x3000in', 'x3000hs'], report=report) == once
+    once = MAIN.patch(real, ['x3000in', 'x3000hs'])
+    assert MAIN.patch(once, ['x3000in', 'x3000hs'], report=report) == once
     assert report['x3000in'][0] == 'present'

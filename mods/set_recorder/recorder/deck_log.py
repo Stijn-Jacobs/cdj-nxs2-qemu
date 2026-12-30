@@ -9,7 +9,8 @@ In the player's record.json:
   log  {"reader": "deck_log"; "folder": where the logs are; "sticks": {a stick's
        name: how the player's paths to it begin}, the first being the one a track
        is looked for by its number; "full_speed": the speed word at 100 %;
-       "states": the play states that are "playing", "looping" and "cue"}
+       "states": the play states that are "playing", "looping", "cue" and
+       "paused"}
 """
 import bisect
 import json
@@ -28,7 +29,9 @@ ON_AIR = 8                  # of the link flags
 BEAT, STATUS = 1, 2
 NO_BEAT = 0xFFFFFFFF
 LINKED = range(1, 7)        # the numbers a player can have
-JUMP_S = 0.03               # a position this far from where the last one leads is a jump
+# A position this far from where the last one leads is a jump. A log that tells of moves at once says so in
+# its head: a scratch goes further in the 10 ms between two of its records than one of the older logs' jumps.
+JUMP_S, OLD_JUMP_S = 0.12, 0.03
 
 
 def player_of(data):
@@ -116,6 +119,7 @@ class Deck:
     def __init__(self, found, spec, track):
         self.full, self.states = spec["full_speed"], spec["states"]
         self.player = found[0][24]
+        self.jump = JUMP_S if found[0][25] else OLD_JUMP_S
         self.began, = struct.unpack_from("<I", found[0], 28)
         self.track, self.lines, self.heard, self.told = track, [], [], {}
         self.last = None        # (t, position, speed) of the last state
@@ -206,8 +210,9 @@ class Deck:
     def state(self, row):
         code, flags = row[1], row[2]
         position, speed, bpm, pitch, loop_in, loop_out = struct.unpack_from("<iIIIII", row, 8)
-        t, position, speed = self.time(row), position / 1000, (speed / self.full
-                                                                  if code in self.states["playing"] else 0.0)
+        # A paused deck has its set tempo as its speed, or 0; at any other it still turns, by the VINYL brake or a hand.
+        turns = code in self.states["playing"] or code in self.states.get("paused", ()) and abs(speed - pitch) > self.full / 1000
+        t, position, speed = self.time(row), position / 1000, speed / self.full if turns else 0.0
         if flags & REVERSE:
             speed = -speed
         self.tell("rate", round(pitch / self.full, 6))
@@ -217,7 +222,7 @@ class Deck:
         self.tell("loop", {"in": loop_in / 1000, "out": loop_out / 1000} if code == self.states["looping"] else None)
         if self.playing and self.last[2] > 0:
             self.runs.append((self.last[0], t, self.last[1], self.last[2], self.loaded))
-        jumped = self.last and abs(position - self.goes_to(t)) > JUMP_S
+        jumped = self.last and abs(position - self.goes_to(t)) > self.jump
         if self.playing and jumped:
             why = "loop" if code == self.states["looping"] else "cue" if code in self.states["cue"] else "?"
             self.line("jump", {"from": round(self.goes_to(t), 4), "to": round(position, 4), "why": why})

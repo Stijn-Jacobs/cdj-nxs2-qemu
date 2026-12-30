@@ -23,7 +23,8 @@
 !
 ! Records are 32 bytes. Times are the 1 ms tick, positions are ms.
 !
-!     0 head   "CDJSET1" at @1, "CDJ-2000NXS2" @8, player @24, tick @28
+!     0 head   "CDJSET1" at @1, "CDJ-2000NXS2" @8, player @24, @25 how many
+!              ms off a position is told at once (0: 20), tick @28
 !     1 state  play state @1, flags @2 (1 MASTER TEMPO, 2 reverse, 0x40 the
 !              hook did not run for a while before this, 0x80 records were
 !              lost), link flags @3, tick @4, position @8, tempo @12
@@ -46,6 +47,7 @@
 	.equ	RECORDS, 2048
 	.equ	RECORDS2, 1024		! of the other players
 	.equ	STACK, 0x1000
+	.equ	OFF_MS, 5		! a position so far from where the last one leads is told, 10 ms after it
 
 	.equ	PHASE, 0		! 0 idle, 1 recording, 2 stopping
 	.equ	HELD, 4			! 0 keys up, 1 both down, 2 acted on
@@ -511,7 +513,8 @@ head:
 	.byte	0
 	.ascii	"CDJSET1"
 	.ascii	"CDJ-2000NXS2"
-	.long	0,0
+	.long	0
+	.byte	0, OFF_MS, 0, 0
 	.p2align 2
 
 ! r0 = the next free record, cleared, or 0 with the ring full. Without a log of
@@ -702,7 +705,7 @@ sample:
 	cmp/pz	r1
 	bt	8f
 	neg	r1,r1
-8:	mov	#20,r2
+8:	mov	#OFF_MS,r2
 	cmp/hi	r2,r1
 	bt	state
 9:	lds.l	@r15+,pr

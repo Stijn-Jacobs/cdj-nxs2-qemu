@@ -14,11 +14,14 @@ import pytest
 
 import dspfind
 import dsppatch
-import patch_main
+import patch_image
+import routines
 from players.cdj2000nxs2 import firmware as nxs2
 
+MAIN = patch_image.IMAGES['main']
+
 EMU = os.path.join(os.path.dirname(__file__), '..', '..')
-KEYSHIFT = patch_main.DSP_SETS['cdj2000nxs2'].mods['keyshiftdsp']
+KEYSHIFT = patch_image.PATCH_SETS['dsp']['cdj2000nxs2'].mods['keyshiftdsp']
 REAL_MAIN = os.path.join(EMU, '..', 'extract', 'main_unpacked.bin')
 needs_main = pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason='extract/main_unpacked.bin not present')
 CC = shutil.which('gcc') or shutil.which('cc')
@@ -71,7 +74,7 @@ class Dsp:
     def __init__(self, runner, tmp_path):
         self.runner, self.tmp = runner, tmp_path
         self.mem = {}
-        with open(patch_main.dsp_blob_path('keyshiftdsp'), 'rb') as f:
+        with open(routines.blob('dsp', 'keyshiftdsp'), 'rb') as f:
             self.put(CODE, f.read())
 
     def put(self, addr, data):
@@ -139,7 +142,7 @@ def test_a_branch_edit_counts_its_displacement_from_its_fetch_packet():
 
 
 def test_the_code_fits_the_cave():
-    with open(patch_main.dsp_blob_path('keyshiftdsp'), 'rb') as f:
+    with open(routines.blob('dsp', 'keyshiftdsp'), 'rb') as f:
         size = len(f.read())
     assert KEYSHIFT.code == ((CODE, 'keyshiftdsp'),)
     assert CODE + size <= nxs2.DSP_PROFILE.cave[1]
@@ -160,11 +163,11 @@ def test_the_real_program_holds_each_stock_word_and_takes_the_mod_once():
             assert (pc & ~31) + 4 * dspfind.sign_extend(new >> 7 & 0x1FFFFF, 21) == EDITED[pc]
     assert dspfind.cave_is_stock(nxs2.DSP_PROFILE, blob)
     report, spans = {}, {}
-    out = patch_main.patch(data, ['keyshiftdsp'], report=report, spans=spans)
+    out = MAIN.patch(data, ['keyshiftdsp'], report=report, spans=spans)
     assert report == {'keyshiftdsp': ('applied', '')} and len(out) == len(data)
     assert sorted(k for _, _, k in spans['keyshiftdsp']) == ['dsp'] * 8 + ['dspcave']
     again = {}
-    assert patch_main.patch(out, ['keyshiftdsp'], report=again) == out
+    assert MAIN.patch(out, ['keyshiftdsp'], report=again) == out
     assert again == {'keyshiftdsp': ('present', '')}
 
 

@@ -7,7 +7,7 @@
   "needle": [89.2, 112.9, 231, 124.8],
   "needle_report": {"touch": ["0x0C", 128], "hi": "0x0C", "lo": "0x0D", "max": 397},
   "rotary": {"center": [253.1, 49.6], "radius": 13.4, "turn_off": "0x0E"},
-  "jog": {"center": [160.5, 262.6], "radius": 109.2, "platter": 36.2, "display": {"at": 7}, "ring": {"at": 6, "white": 0, "red": 2}, "counter": {"pulses_per_tick": 72, "nominal_tps": 25, "nominal_period": 555.56}},
+  "jog": {"center": [160.5, 262.6], "radius": 109.2, "platter": 36.2, "display": {"at": 7}, "ring": {"at": 6, "white": 0, "red": 2}, "counter": {"counts_per_rev": 3240, "nominal_period": 555.56}},
   "slider": {"x": 297.4, "top": 271.1, "bottom": 372.2, "cap": [19.8, 19.8], "report": "0x04"},
   "print": [
     [14.5, 21.9, "5V         2.1A", 8.0],

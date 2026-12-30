@@ -8,7 +8,7 @@ actions, the line format and the statuses."""
 import json
 import os
 
-from cdj_actions import DECODED, UNBOUND, Action, FrameByte, FrameEncoder, FrameField, FrameKey, FrameSlider
+from midi.cdj_actions import DECODED, UNBOUND, Action, FrameByte, FrameEncoder, FrameField, FrameKey, FrameSlider
 
 
 class Unplaced(Action):

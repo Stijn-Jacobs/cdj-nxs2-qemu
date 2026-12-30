@@ -12,14 +12,14 @@ import os
 import re
 import check_image
 import struct
+import subprocess
 import sys
 
 import pytest
 
-import lzss_decode
-import patch_gui
+from scripts.firmware import lzss_decode
+import patch_image
 import patch_linux
-import patch_main
 import modelfw
 import patch_update
 import routines
@@ -29,7 +29,14 @@ from firmware.formats import lzss, srec
 from firmware.formats.crc import crc16_xmodem
 from firmware.formats.upd import manifest
 from firmware.formats.sections import MAIN_IMG_OFF, decode_gui, encode_gui, encode_main
-from helpers import path, run_script
+from helpers import path, run_module, run_script
+
+MAIN = patch_image.IMAGES["main"]
+GUI = patch_image.IMAGES["gui"]
+MAIN_MODS = patch_image.PATCH_SETS["main"]["cdj2000nxs2"].mods
+MAIN_TABLES = patch_image.PATCH_SETS["main"]["cdj2000nxs2"].tables
+GUI_MODS = patch_image.PATCH_SETS["gui"]["cdj2000nxs2"].mods
+GUI_TABLES = patch_image.PATCH_SETS["gui"]["cdj2000nxs2"].tables
 
 
 # -- formats.lzss: the production encoder -----------------------------------------
@@ -262,13 +269,14 @@ def test_a_mod_added_to_a_patched_image_lands_where_patching_both_puts_it(tmp_pa
     assert later == sigpatch.patch(profile, bp, data, mods, ["mod_a", "mod_b"])
 
 
-# -- patch_gui.py keeps sigpatch under the hood, CLI unchanged -------------------
+# -- patch_image.py's list --------------------------------------------------------
 
-def test_patch_gui_list_still_prints_name_then_description():
-    r = run_script("modtools/patch_gui.py", "--list")
+def test_patch_image_list_prints_name_image_and_description():
+    r = run_script("modtools/patch_image.py", "--list")
     assert r.returncode == 0, r.stderr
-    name, what = r.stdout.splitlines()[0].split(None, 1)
-    assert what == patch_gui.MODS[name].what
+    lines = r.stdout.splitlines()
+    assert "%-8s [main] %s" % ("osc", MAIN_MODS["osc"].what) in lines
+    assert "%-8s [gui] %s" % ("wave3", GUI_MODS["wave3"].what) in lines
 
 
 # -- patch_update.py: the container-level tool -----------------------------------
@@ -285,8 +293,8 @@ def build_upd(*sections):
 
 def test_registry_only_lists_firmware_patchable_mods():
     reg = patch_update.registry("cdj2000nxs2")
-    known = (set(patch_gui.MODS) | set(patch_gui.TABLES) | set(patch_main.MODS) | set(patch_main.TABLES)
-             | set(patch_main.dsp_mods_for("cdj2000nxs2")))
+    known = (set(GUI_MODS) | set(GUI_TABLES) | set(MAIN_MODS) | set(MAIN_TABLES)
+             | set(patch_image.PATCH_SETS["dsp"]["cdj2000nxs2"].mods))
     withheld = {n for key, names in routines.by_row().items() if patch_linux.withheld(key) for n in names}
     assert withheld and set(reg) == known - withheld
     # the emulator-only knobs must never appear here
@@ -320,6 +328,17 @@ def test_list_cli_shows_target_and_versions():
     r = run_script("modtools/patch_update.py", "--list")
     assert r.returncode == 0, r.stderr
     assert re.search(r"three_band\s+\[gui Ver1\.81, main Ver1\.87\] wave3 ", r.stdout)
+
+
+def test_a_key_sign_does_not_end_a_run_whose_output_is_piped():
+    """A Windows pipe is cp1252, which has no play sign: it becomes a question mark."""
+    code = ("import sys; sys.path.insert(0, %r); import patch_update; "
+            "patch_update.modelfw.no_update = lambda model: print('hold CALL \u25ba'); "
+            "sys.argv = ['patch_update.py', '--list']; patch_update.main()" % path("modtools"))
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, timeout=300, cwd=path(),
+                       env=dict(os.environ, PYTHONIOENCODING="cp1252:strict", PYTHONUTF8="0"))
+    assert r.returncode == 0, r.stderr
+    assert b"hold CALL ?" in r.stdout
 
 
 def test_repack_with_no_mods_is_byte_identical(tmp_path):
@@ -360,10 +379,10 @@ def test_version_mismatch_is_refused_unless_forced(tmp_path):
     assert "call site found" in r.stderr
 
 
-def test_patch_update_calls_decode_then_patch_gui_before_encoding(tmp_path):
-    # --force-version walks the container all the way to patch_gui.patch(),
+def test_patch_update_calls_decode_then_patch_before_encoding(tmp_path):
+    # --force-version walks the container all the way to GUI.patch(),
     # which fails on this synthetic payload for its own reason (no real
-    # wave3 signature) -- proving decode() ran and handed patch_gui real
+    # wave3 signature) -- proving decode() ran and handed the patcher real
     # image bytes, not just that the version gate can be bypassed.
     src = tmp_path / "in.UPD"
     src.write_bytes(build_upd(gui_section(version="1.81"), b"other-section"))
@@ -375,7 +394,7 @@ def test_patch_update_calls_decode_then_patch_gui_before_encoding(tmp_path):
 # -- patch_update.py combining mods, including across two target images ---------
 
 class FakeTarget:
-    """A stand-in for patch_gui.py (or a future patch_main.py): a MODS
+    """A stand-in for an image of patch_image.py: a MODS
     registry plus a patch() that runs it through sigpatch, for a target that
     is not the real GUI image."""
 
@@ -383,7 +402,7 @@ class FakeTarget:
         self.MODS = mods
         self._profile = profile
         self._blob_path = blob_path
-        self.PATCH_SETS = collections.defaultdict(lambda: sigpatch.PatchSet(profile, mods))
+        self.sets = collections.defaultdict(lambda: sigpatch.PatchSet(profile, mods))
 
     def mods_for(self, model):
         return self.MODS
@@ -549,19 +568,19 @@ def test_real_gui_section_lzss_round_trips_through_our_own_encoder():
 
 
 @needs_real_upd
-def test_real_patched_upd_unpacks_to_patch_guis_own_output(tmp_path):
+def test_real_patched_upd_unpacks_to_patch_images_own_output(tmp_path):
     out = tmp_path / "patched.UPD"
     r = run_script("modtools/patch_update.py", REAL_UPD, out, "wave3")
     assert r.returncode == 0, r.stderr
 
     split_dir = tmp_path / "split"
-    r = run_script("scripts/firmware/split_update.py", out, split_dir)
+    r = run_module("scripts.firmware.split_update", out, split_dir)
     assert r.returncode == 0, r.stderr
     header, declared, avail, from_upd = decode_gui((split_dir / "section1.bin").read_bytes())
 
     orig_gui = open(path("..", "extract", "gui_unpacked.bin"), "rb").read()
-    from_patch_gui = patch_gui.patch(orig_gui, ["wave3"])
-    assert from_upd == from_patch_gui
+    from_patch_image = GUI.patch(orig_gui, ["wave3"])
+    assert from_upd == from_patch_image
 
 
 def test_a_mods_conf_row_names_every_patch_it_switches_on():
@@ -581,12 +600,12 @@ def test_an_emulator_only_row_is_refused(tmp_path):
 def test_a_row_name_wins_over_a_patch_of_the_same_name(tmp_path, monkeypatch):
     # `osc` is both a row and its first patch; the row must bring oscbeat too
     patched = []
-    monkeypatch.setattr(patch_main, "patch", lambda image, names, model, report, spans=None: patched.extend(names) or report.update(dict.fromkeys(names, ("applied", ""))) or image)
+    monkeypatch.setattr(MAIN, "patch", lambda image, names, model, report, spans=None: patched.extend(names) or report.update(dict.fromkeys(names, ("applied", ""))) or image)
     upd = build_upd(gui_section(), b"driv-section", b"CDJ-2000NXS2MAINVer1.87 main", b"panl-section")
     src = tmp_path / "in.UPD"
     src.write_bytes(upd)
     monkeypatch.setattr(patch_update, "TARGETS", dict(patch_update.TARGETS, main=(
-        lambda section, fw: ("Ver1.87", 0, 0, section), lambda section, image, fw: image, patch_main)))
+        lambda section, fw: ("Ver1.87", 0, 0, section), lambda section, image, fw: image, MAIN)))
     monkeypatch.setattr(sys, "argv", ["patch_update.py", "--keep-label", str(src), str(tmp_path / "out.UPD"), "osc"])
     patch_update.main()
     assert patched == ["osc", "oscbeat"]

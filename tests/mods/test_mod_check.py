@@ -4,16 +4,12 @@ model's profile and face, the judging of pictures, the result, and where the
 stock idle point is kept."""
 
 import os
-import sys
 from types import SimpleNamespace
 
 import pytest
 
-from helpers import path
-
-sys.path.insert(0, path("scripts", "dev", "test"))
-import mod_check  # noqa: E402
-from launcher import deck, host, model  # noqa: E402
+from scripts.dev.test import mod_check
+from launcher import deck, host, model
 
 Image = pytest.importorskip("PIL.Image")
 ImageDraw = pytest.importorskip("PIL.ImageDraw")
@@ -131,7 +127,7 @@ def test_the_cdj900nxs_face_wires_every_key_the_plan_presses():
 def test_every_one_window_deck_with_a_face_can_be_planned():
     for mid in model.list_models():
         m = model.load(mid)
-        if m.is_rig or m.is_linux or not m.load_steps:
+        if m.is_rig or m.is_linux or not m.load_steps or not m.has_stick:      # nothing to load without a stick
             continue
         steps, _ = mod_check.plan(m, mod_check.load_face(m.app_face) if m.app_face else None)
         assert mod_check.shots(steps)[:2] == ["01-idle", "02-load"]

@@ -15,7 +15,6 @@ from pathlib import Path
 import re
 import socket
 import subprocess
-import sys
 import threading
 import time
 
@@ -347,8 +346,7 @@ def test_out_adjust(deck):
 
 
 def _jog(deck, degrees_s, secs, touch):
-    sys.path.insert(0, str(ROOT / "app"))
-    from controls import Jog  # noqa: E402
+    from app.controls import Jog
     face = json.loads((ROOT / "players/cdj400/face.json").read_text())
     jog = Jog(deck.send, **face["jog"]["counter"])
     jog.start()

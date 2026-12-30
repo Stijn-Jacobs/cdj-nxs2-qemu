@@ -65,14 +65,14 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-EMU = os.path.dirname(os.path.dirname(HERE))
-RIGS_DIR = os.path.join(HERE, "club_rigs")
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-from launcher import screen, units  # noqa: E402
-import probe_diff  # noqa: E402
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from launcher import screen, units
+from scripts.run import probe_diff
+
+RIGS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "club_rigs")
 
 # The probe's yes/no answers that its runs must agree on (probe.py AGREE).
 AGREE = ("loaded", "played", "wave_present", "time_counted_down")

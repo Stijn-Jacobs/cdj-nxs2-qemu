@@ -10,7 +10,6 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_c6747_aisboot import Master, ais_image
 from test_c6747_hpilink import connect, free_port
 

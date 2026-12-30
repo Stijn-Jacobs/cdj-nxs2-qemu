@@ -3,19 +3,12 @@
 sends the field mixer_panel.json names, at rest what the frame starts as, and
 the others send nothing; and its lamps, meters and display against the main's."""
 
-import os
 import re
-import sys
 import types
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for path in (EMU, os.path.join(EMU, "app"), os.path.join(EMU, "midi")):
-    if path not in sys.path:
-        sys.path.insert(0, path)
-
-import cdj_actions  # noqa: E402
-from launcher import mixer_panel, mixer_relay  # noqa: E402
-from mixers.djm900nxs2 import display  # noqa: E402
+from midi import cdj_actions
+from launcher import mixer_panel, mixer_relay
+from mixers.djm900nxs2 import display
 
 PLAYER = "djm900nxs2"
 ACTIONS = cdj_actions.player_actions(PLAYER)

@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The deck in a web page: the virtual deck app's sibling, for a browser.
 
-    python app/web_deck.py --frame-dir DIR [--decks 1] [--port 7210] [--bind ADDR]
+    python -m app.web_deck --frame-dir DIR [--decks 1] [--port 7210] [--bind ADDR]
 
 `./start.sh --web` starts the decks with their screens on VNC and a frame
 file, as for --app, and runs this. Open http://127.0.0.1:<port>/ (deck N:
 /?deck=N). The page (web/) is the NXS2 face that export_face.py writes at
-start, the deck's LCD drawn live over it, and the face's keys, selector, LCD
-touch and keyboard sent back here, where the app's own controls (controls.py)
+start, the deck's LCD drawn live over it, and the face's keys, platter, tempo
+slider, selector, LCD touch and keyboard sent back here, where the app's own
+controls (controls.py)
 turn them into panel datagrams for the relay, and the LCD touch and keys go
 to the display board over VNC.
 
@@ -47,15 +48,10 @@ import urllib.parse
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-sys.path.append(os.path.dirname(HERE))
-
-import controls as C  # noqa: E402
-import face as F  # noqa: E402
-import websock as WS  # noqa: E402
-from frames import FrameFile  # noqa: E402
-from relay_link import RelayLink  # noqa: E402
-from rfb import RfbClient  # noqa: E402
+from app import controls as C, face as F, websock as WS
+from app.frames import FrameFile
+from app.relay_link import RelayLink
+from app.rfb import RfbClient
 
 FACE = F.load("cdj2000nxs2")
 WEB = os.path.join(HERE, "web")
@@ -145,6 +141,8 @@ class Page:
         self.keys = {k.name: C.KeyControl(k.action, deck.send) for k in FACE.keys}
         self.selector = C.Selector(deck.send)
         self.keys["rotary_push"] = self.selector.push
+        self.slider = C.TempoSlider(deck.send)
+        self.jog = C.Jog(deck.send, **FACE.jog_counter)
         self.syms = set()               # keysyms held down over VNC
         self.touch = None               # (x, y) while a finger is on the LCD
 
@@ -158,6 +156,12 @@ class Page:
                 ctl.release()
         elif "sel" in msg:
             self.selector.turn(max(-8, min(8, int(msg["sel"]))))
+        elif "tempo" in msg:
+            self.slider.set(float(msg["tempo"]))
+        elif "jog" in msg:
+            self.jog.turn(max(-180.0, min(180.0, float(msg["jog"]))), time.monotonic())
+        elif "jogTouch" in msg:
+            self.jog.touch(bool(msg["jogTouch"]))
         elif "touch" in msg:
             x, y, down = msg["touch"]
             x, y = float(x), float(y)
@@ -178,6 +182,7 @@ class Page:
     def release_all(self):
         for ctl in self.keys.values():
             ctl.release()
+        self.jog.touch(False)
         for sym in self.syms:
             self.deck.rfb.key(sym, False)
         self.syms.clear()
@@ -189,6 +194,7 @@ class Page:
         """Read events until the page goes; then let go of everything."""
         sender = threading.Thread(target=self._send_frames, name=f"frames-{self.name}", daemon=True)
         sender.start()
+        self.jog.start()
         try:
             while True:
                 got = self.ws.recv()
@@ -206,6 +212,7 @@ class Page:
         finally:
             self.ws.close()
             self.release_all()
+            self.jog.settle()
             log.info("%s: gone", self.name)
 
     def _send_frames(self):
@@ -402,7 +409,7 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
-    import export_face
+    from app import export_face
     args = parse_args(argv)
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(name)s: %(message)s")

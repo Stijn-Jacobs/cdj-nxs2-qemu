@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import socket
 import subprocess
-import sys
 import time
 
 import pytest
@@ -77,8 +76,7 @@ def test_cdj400_jog_calibration():
     assert counter["counts_per_rev"] == 3600
     assert counter["nominal_period"] == pytest.approx(370.37)
 
-    sys.path.insert(0, str(ROOT / "app"))
-    from controls import Jog  # noqa: E402
+    from app.controls import Jog
 
     emitted = []
     jog = Jog(lambda d: emitted.append(d), **counter)

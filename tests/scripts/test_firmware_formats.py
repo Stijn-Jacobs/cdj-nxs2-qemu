@@ -3,16 +3,10 @@
 installed images depend on (the sparse one keeps each record's checksum byte
 where the next record does not overwrite it)."""
 
-import os
-import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from firmware.formats import lzss, packed, srec, upd  # noqa: E402
+from firmware.formats import lzss, packed, srec, upd
 
 
 def s1(addr, data):

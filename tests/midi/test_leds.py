@@ -5,8 +5,7 @@ import time
 import pytest
 
 pytest.importorskip("mido")
-import leds  # noqa: E402
-import state_watch  # noqa: E402
+from midi import leds, state_watch  # noqa: E402
 from players.xdjxz import actions as xdjxz_actions  # noqa: E402
 
 

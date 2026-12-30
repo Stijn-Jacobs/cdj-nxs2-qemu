@@ -8,13 +8,10 @@ import glob
 import io
 import os
 import struct
-import sys
 
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from linux import cpio, image, sites  # noqa: E402
 

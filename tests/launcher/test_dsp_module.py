@@ -2,14 +2,11 @@
 """The stamp beside an installed DSP module, and what start-up does with it."""
 
 import os
-import sys
 from types import SimpleNamespace
 
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from launcher import deck, dsp_module, host, model, start  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
@@ -268,6 +265,30 @@ def test_a_named_module_and_a_profile_run_override_the_installed_one(lay):
     assert "C66X_JIT" not in profiling and profiling["C66X_JIT_PROFILE"] == host.native("prof")
 
 
+@pytest.mark.parametrize("player", ["djm450", "djm750mk2"])
+def test_a_dsp_the_board_loads_from_its_flash_has_its_module_by_that_image(lay, player):
+    """The one file setup unpacks for these mixers has the DSP's program too."""
+    m, mixer_dsp = _mixer(lay, player)
+    assert os.listdir(model.extract_dir(lay, m)) == [name.split("/")[-1] for name, _sha in m.expected] == ["flash.bin"]
+    path = dsp_module.mixer_module(lay, m)
+    assert path and mixer_dsp.board_env(lay, m, "dsp", {"CDJ_BOOTH_DSP": "41870"})["C66X_JIT"] == host.native(path)
+
+
+@pytest.mark.parametrize("player", model.list_models())
+def test_every_model_names_its_dsp_program_or_has_no_module(lay, player):
+    """Each row of a DSP has a file of the board, and a module built for it has a name; never the - of the row itself."""
+    m = model.load(player)
+    images = dict(m.main_images).values()
+    for row in m.dsps:
+        assert os.path.basename(dsp_module._board_image(lay, m, row)) in images
+    image = os.path.basename(dsp_module.mixer_image(lay, m))
+    assert image != "-"
+    if m.mixer_dsp_gen_args:
+        assert image and m.mixer_module_dir.startswith("curated-%s-" % player)
+    else:
+        assert dsp_module.mixer_module(lay, m) == ""
+
+
 def test_a_model_without_a_recipe_has_no_mixer_module(lay):
     m = model.load("xdj1000")
     assert dsp_module.mixer_image(lay, m) == "" and dsp_module.mixer_module(lay, m) == ""
@@ -343,3 +364,13 @@ def test_never_is_remembered_for_that_player_alone(simple_mix, monkeypatch):
     start._offer_mixer_module(lay, model.load("opusquad"), {"CDJ_MIXER_DSP": "0", mixer_dsp.TOLD: "1"}, False)
     assert len(asked) == 2
     assert conf.load(lay.conf)[start.NEVER_ASK_DSP] == "xdjaz opusquad"
+
+
+def test_a_board_given_its_images_is_stamped_with_the_dsps_own(lay, tmp_path, monkeypatch):
+    m = model.load("rmxignite")
+    assert dsp_module.current(lay, m)["firmware"] == dict(m.expected)["extract/sec2_EK104dsp.bin"]
+    folder = tmp_path / "images"
+    folder.mkdir()
+    (folder / "sec2_EK104dsp.bin").write_bytes(b"another")
+    monkeypatch.setattr(model, "extract_dir", lambda lay, m: str(folder))
+    assert dsp_module.current(lay, m)["firmware"] != dict(m.expected)["extract/sec2_EK104dsp.bin"]

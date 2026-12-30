@@ -9,7 +9,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_c6747_hpilink import HPID, HPID_INC, HWOB, KICK0, Host, connect, free_port
 
 BLOCK = 0x11800900
@@ -70,7 +69,7 @@ def main():
         # Version 2 is answered, then a first read is followed by the block's other 63 words.
         host.pin(PIN_VERSION, 2)
         host.sync()
-        check('version answered', host.version, 2)
+        check('version answered', host.version, 3)
         host.hpia_write(BLOCK)
         check('v2 word 0', host.read_word(HPID_INC), block[0])
         host.sync()

@@ -6,6 +6,7 @@ import time
 import pytest
 
 from launcher.panel_share import PanelShare
+from scripts.run import client_line
 
 
 class Line:
@@ -104,3 +105,26 @@ def test_the_clients_lose_the_line_with_the_player(panel):
     again = client(share)
     again.send("rx31 m0x5e:0x01:hold\n")
     assert player.read() == ["rx31 m0x5e:0x01:hold"]
+
+
+def test_a_client_that_never_reads_holds_up_nobody(panel, monkeypatch, capsys):
+    share, player, _ = panel
+    monkeypatch.setattr(client_line, "GIVE_UP_S", 1.0)
+    asleep, midi = client(share), client(share)
+    asleep.send("rx31 s0x07:0x40:hold\n")
+    assert player.read() == ["rx31 s0x07:0x40:hold"]
+    picture = "rx31 jog tga 1 0 1 " + "A" * 60000 + "\n"
+    slowest, let_go, end = 0.0, False, time.monotonic() + 15
+    while not let_go and time.monotonic() < end:
+        player.send(picture)
+        assert midi.read() == [picture.rstrip("\n")]
+        for op in ("hold", "rel"):
+            began = time.monotonic()
+            midi.send("rx31 s0x06:0x01:%s\n" % op)
+            while (line := player.read()[0]) != "rx31 s0x06:0x01:" + op:
+                assert line == "rx31 s0x07:0x40:rel"
+                let_go = True
+            slowest = max(slowest, time.monotonic() - began)
+    assert let_go and slowest < 0.05, slowest
+    assert capsys.readouterr().out.count("hung up on a client") == 1
+    assert len(share.clients) == 1

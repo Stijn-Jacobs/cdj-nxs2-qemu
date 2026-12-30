@@ -10,13 +10,16 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
 import routines
 import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_osc import Sh4
 from helpers import mod_row
+
+MAIN = patch_image.IMAGES['main']
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 USB_MIDI = routines.mod_patch('usb_midi', 'cdj2000nxs2')
 
@@ -41,7 +44,7 @@ REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract',
 
 
 def blob(name):
-    with open(patch_main.blob_path(name), 'rb') as f:
+    with open(routines.blob('main', name), 'rb') as f:
         return f.read()
 
 
@@ -49,7 +52,7 @@ def blob(name):
 
 def test_registered_as_hooks_on_the_midi_task_and_the_timer_interrupt():
     for name, site in (('usbmidi', USB_MIDI.MIDI_TASK), ('usbmiditick', USB_MIDI.TIMER_TICK)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert mod.target == 'main' and mod.hook and not mod.literal
         assert dict(sig=mod.sig, start=mod.start, end=mod.end) == site
         assert mod.end - mod.start == 6
@@ -60,7 +63,7 @@ def test_the_registry_row_enables_both_halves():
 
 
 def test_the_timing_half_is_placed_right_after_the_sending_half():
-    offsets, _ = sigpatch.layout(patch_main.blob_path, patch_main.MODS)
+    offsets, _ = sigpatch.layout(lambda name: routines.blob('main', name), MAIN_MODS)
     assert len(blob('usbmidi')) % 16 == 0
     assert offsets['usbmiditick'] - offsets['usbmidi'] == len(blob('usbmidi'))
 
@@ -70,9 +73,9 @@ def test_real_main_has_each_site_once_where_the_design_puts_it():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
     img = sigfind.Image(nxs2.MAIN_PROFILE, data)
-    out = patch_main.patch(data, sorted(patch_main.MODS))
+    out = MAIN.patch(data, sorted(MAIN_MODS))
     for name, at in (('usbmidi', 0x084F6250), ('usbmiditick', 0x08448F9E)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == at
         span = at - BASE
         assert out[span:span + 12] != data[span:span + 12]
@@ -92,7 +95,7 @@ class UsbMidiCpu(Sh4):
 
     def __init__(self):
         super().__init__(blob('usbmidi'), self.CODE_AT)
-        offsets, _ = sigpatch.layout(patch_main.blob_path, patch_main.MODS)
+        offsets, _ = sigpatch.layout(lambda name: routines.blob('main', name), MAIN_MODS)
         self.tick_at = self.CODE_AT + offsets['usbmiditick'] - offsets['usbmidi']
         tick = blob('usbmiditick')
         self.mem[self.tick_at:self.tick_at + len(tick)] = tick

@@ -4,17 +4,13 @@ from an all-in-one's first screen until its mixer's own microcontroller has
 started."""
 import json
 import os
-import sys
 import types
 
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for folder in (EMU, os.path.join(EMU, "app")):
-    if folder not in sys.path:
-        sys.path.insert(0, folder)
 
-import mixer_wait as W  # noqa: E402
+from app import mixer_wait as W  # noqa: E402
 from launcher import mixer_dsp  # noqa: E402
 
 # The XDJ-XZ's lamp page before and after its mixer MCU has started.

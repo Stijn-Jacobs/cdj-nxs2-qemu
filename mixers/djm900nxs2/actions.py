@@ -17,7 +17,7 @@ and sends nothing.
 import json
 import os
 
-from cdj_actions import DECODED, UNBOUND, Action, FrameEncoder, FrameField, FrameKey, FrameSlider, resolver
+from midi.cdj_actions import DECODED, UNBOUND, Action, FrameEncoder, FrameField, FrameKey, FrameSlider, resolver
 
 # The readings of each switch's stops, in the order they are printed.
 _INPUT = [32, 16, 8, 4, 2, 1]           # A, B, DIGITAL, LINE, PHONO, RETURN/AUX

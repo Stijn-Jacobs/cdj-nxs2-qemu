@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Patch a player's firmware images with mods, the way modtools/patch_main.py
-// and modtools/patch_gui.py patch the desktop's: the same sites found by
-// signature, the same routines in the same places, the same bytes. The
-// patches and their routines come from mods.json, which
-// scripts/web/export_mods.py writes from those tools' own registries, with the
-// words the pages show each mod with.
+// Patch a player's firmware images with mods, the way modtools/patch_image.py
+// patches the desktop's: the same sites found by signature, the same routines
+// in the same places, the same bytes. The patches and their routines come from
+// mods.json, which scripts/web/export_mods.py writes from that tool's own
+// registries, with the words the pages show each mod with.
 //
 // An image is taken as it comes. A patch that cannot go in is left out and
 // reported, and the others still go in; one this code or the desktop tools put
@@ -381,6 +380,18 @@ function routineBytes(img, mod, blob, sigOff) {
 // [null, dest, file offset] for room inside an image that runs in place: the
 // profile's cave, its named range, or the largest erased run. The routines are
 // written straight there, so there is no copy record.
+// Why the words the routines of `mods` keep at the end of the free range may
+// not be theirs, or null: sigpatch.py's shared_words_problem.
+function sharedWordsProblem(img, mods, used) {
+  const deltas = mods.flatMap((mod) => (mod.imports ?? []).filter((imp) => 'freeEnd' in imp).map((imp) => imp.freeEnd));
+  if (!deltas.length || img.p.cave) return null;
+  const end = freeEnd(img);
+  const lo = end + Math.min(...deltas);
+  if (lo < used) return `the routines reach the words they share at ${hex(lo)}`;
+  const why = unproven(img, lo - img.p.flashBase, end - img.p.flashBase);
+  return why && `the words the routines share at ${hex(lo)} are not proven free: ${why}`;
+}
+
 function placeInplace(img, size) {
   const p = img.p;
   if (p.cave) {
@@ -396,7 +407,7 @@ function placeInplace(img, size) {
     const run = largestErasedRun(img);
     const start = alignUp(run.start, 16);
     if (run.end - start >= size) {
-      const why = unproven(img, start, start + size);
+      const why = unproven(img, run.start, start + size);
       if (why) throw new ModError(`the largest erased run, ${hex(p.flashBase + start)}, is not proven free: ${why}`);
       return [null, p.flashBase + start, start];
     }
@@ -415,18 +426,87 @@ function placeInplace(img, size) {
   throw new ModError(`no erased span of ${size} bytes in ${where}`);
 }
 
+// Where the last memory pool ends that starts in the zero-filled area
+// start-end, or end: sigpatch.py's pools_end.
+function poolsEnd(img, start, end) {
+  const view = new DataView(img.d.buffer, img.d.byteOffset, img.d.byteLength);
+  const { little } = img.p;
+  let past = end;
+  for (let at = 12; at + 4 <= img.d.length; at += 4) {
+    const pool = view.getUint32(at, little);
+    if (pool < start || pool >= end) continue;
+    const blocks = view.getUint32(at - 8, little);
+    const bytes = view.getUint32(at - 4, little);
+    const before = view.getUint32(at - 12, little);
+    if (before >= img.p.ramBase && before < img.p.ramEnd) continue;     // a thread's entry, priority, stack
+    if (blocks < 2 || blocks > 0x1000 || bytes < 4 || bytes > 0x10000) continue;
+    const to = pool + blocks * bytes;
+    if (to <= img.p.ramEnd) past = Math.max(past, to);
+  }
+  return past;
+}
+
+// [the last on-chip RAM segment, where the zero-filled area behind it ends,
+// where RAM is free from]: sigpatch.py's ram_room.
+function ramRoom(img) {
+  const p = img.p;
+  const ram = img.copies().filter((c) => p.ramBase <= c[1] && c[1] < p.ramEnd);
+  if (!ram.length) throw new ModError('no on-chip RAM segment in the load table');
+  const closed = ram.filter((c) => img.recs[c[0] | 3][0] === c[1] + c[3] && img.recs[c[0] | 3][1]);
+  if (!closed.length) {
+    throw new ModError('on-chip RAM group does not end in its zero-fill record -- unfamiliar load table');
+  }
+  const last = closed.reduce((best, c) => (c[1] + c[3] > best[1] + best[3] ? c : best));
+  const [start, size] = img.recs[last[0] | 3];
+  return [last, start + size, poolsEnd(img, start, start + size)];
+}
+
+// The addresses in [lo, hi), in any cache alias, that the copied segments
+// name: a literal their code loads, or a word of a table of three or more
+// addresses of that RAM. sigfind.py's named_addresses.
+function namedAddresses(img, lo, hi) {
+  const plain = (v) => v % 0x20000000;
+  const alias = (v) => [0, 1, 4, 5].includes(v >>> 29);
+  const [base, end] = [plain(img.p.ramBase), plain(img.p.ramEnd)];
+  const points = (at) => alias(img.u32(at)) && plain(img.u32(at)) >= base && plain(img.u32(at)) < end;
+  const found = new Set(literalPoolReads(img)
+    .filter(([, lit, width]) => width === 4 && lit % 4 === 0 && lit + 4 <= img.d.length).map(([, lit]) => lit));
+  for (const [, , src, size] of img.copies()) {
+    let run = [];
+    const stop = alignDown(src + size, 4);
+    for (let at = alignUp(src, 4); at <= stop; at += 4) {
+      if (at < stop && points(at)) {
+        run.push(at);
+        continue;
+      }
+      if (run.length >= 3) run.forEach((k) => found.add(k));
+      run = [];
+    }
+  }
+  return [...found].map((at) => img.u32(at))
+    .filter((v) => alias(v) && plain(v) >= plain(lo) && plain(v) < plain(hi));
+}
+
+// Why the firmware may write in the on-chip RAM lo-hi, or null: sigpatch.py's in_use.
+function inUse(img, lo, hi) {
+  const [, zeros, free] = ramRoom(img);
+  if (lo < free) return `a memory pool of the firmware runs to ${hex(free)}`;
+  const named = namedAddresses(img, zeros, hi);
+  return named.length ? `the firmware names ${hex(Math.min(...named))}, behind its zero-filled area` : null;
+}
+
 // [record index, dest, file offset] for the routines' segment.
 function placeSegment(img, size) {
   const p = img.p;
   if (!p.loadtabN) return placeInplace(img, size);
   const ram = img.copies().filter((c) => p.ramBase <= c[1] && c[1] < p.ramEnd);
-  if (!ram.length) throw new ModError('no on-chip RAM segment in the load table');
-  const last = ram.reduce((best, c) => (c[1] + c[3] > best[1] + best[3] ? c : best));
-  const [bssStart, bssLen] = img.recs[last[0] | 3];
-  if (bssStart !== last[1] + last[3]) {
-    throw new ModError('on-chip RAM group does not end in its zero-fill record -- unfamiliar load table');
+  const [last, , room] = ramRoom(img);
+  if (ram.some((c) => c[1] + c[3] > last[1] + last[3])) {
+    throw new ModError('on-chip RAM is loaded behind the zero-filled area -- unfamiliar load table');
   }
-  const dest = alignUp(bssStart + bssLen, 0x1000);
+  const dest = alignUp(room, 0x1000);
+  const used = inUse(img, dest, dest + size);
+  if (used) throw new ModError(`the RAM at ${hex(dest)} is not proven free: ${used}`);
 
   const src = alignUp(Math.max(...ram.map((c) => c[2] + c[3])), 16);
   if (img.d.subarray(src, src + size).some((b) => b !== ERASED)) throw new ModError('no erased flash after the on-chip RAM segments');
@@ -703,12 +783,16 @@ async function patchRoutines(image, data, names, spans) {
   try {
     if (dest === null) {
       [rec, dest, src] = placeSegment(img, image.total);
+    } else if (image.profile.loadtabN && dest < ramRoom(img)[2]) {
+      throw new ModError(`an earlier patch put it at ${hex(dest)}, where the firmware writes: patch from the stock image`);
     } else if (image.profile.cave) {
       throw new ModError('the cave already holds an earlier patch; patch from the stock image');
     } else {
       src = img.offOf(dest);
       if (img.offOf(dest + image.total - 1, false) !== src + image.total - 1) throw new ModError('the earlier segment is cut short');
     }
+    const why = sharedWordsProblem(img, pending.map((n) => mods[n]), dest + image.total);
+    if (why) throw new ModError(why);
     segment = img.d.slice(src, src + image.total);
     const slots = pending.map((n) => [mods[n].offset, routines[n].length]);
     for (const [site, group] of hookGroups) {

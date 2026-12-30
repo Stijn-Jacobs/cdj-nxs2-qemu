@@ -54,7 +54,7 @@
 ! one writer.
 !
 ! State: the nine words after the first 8 bytes, which main_usbmidi.s reaches
-! from its own end (patch_main places this file right after it).
+! from its own end (patch_image.py places this file right after it).
 ! The routine touches r0-r7 and r8-r10 (saved).
 
 	.text

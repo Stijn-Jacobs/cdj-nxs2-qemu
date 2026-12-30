@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import club_check
+from scripts.run import club_check
 from helpers import path, run_script
 from launcher import units
 

@@ -11,7 +11,7 @@ import struct
 
 import pytest
 
-from test_serato_rx import MAIN, RET, STACK, needs_main
+from test_serato_rx import REAL_MAIN, RET, STACK, needs_main
 from test_serato_wave import AUTH, FRAMEWORK, MEMSET, Deck, Sh4 as WaveSh4, load
 
 BASE = 0x08000000
@@ -87,7 +87,7 @@ class MainSh4(WaveSh4):
 
 @functools.cache
 def main_image():
-    with open(MAIN, 'rb') as f:
+    with open(REAL_MAIN, 'rb') as f:
         return f.read()
 
 

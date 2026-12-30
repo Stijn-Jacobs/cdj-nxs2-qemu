@@ -6,19 +6,14 @@ and the DHCP server's tap mode on hand-built BOOTP datagrams."""
 
 import os
 import socket
-import sys
 import threading
 import time
 import types
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-import dhcp_server as dh  # noqa: E402
-from launcher import boot_deck, host, rig  # noqa: E402
+from scripts.net import dhcp_server as dh
+from launcher import boot_deck, host, rig
 
 DECK = bytes.fromhex("020000000001")  # the MAC the rig gives deck 1
 

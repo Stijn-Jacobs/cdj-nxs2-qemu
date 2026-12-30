@@ -606,10 +606,10 @@ def test_sound_before_the_loaded_view_is_left_out(tmp_path):
 
 
 def test_the_jog_turns_the_platter_the_players_face_describes():
-    A = probe._actions()
-    own = probe.deck_platter(model.load("cdj400"), A)
+    A = probe.cdj_actions
+    own = probe.deck_platter(model.load("cdj400"))
     assert (own.bits_off, own.mov_mask, own.fwd_mask) == (0x0C, 0x80, 0)
-    assert probe.deck_platter(model.load("cdj850"), A).mov_mask == A.JogAction.MOV
+    assert probe.deck_platter(model.load("cdj850")).mov_mask == A.JogAction.MOV
 
 
 def test_a_red_overview_under_a_running_clock_is_no_error_banner():
@@ -718,7 +718,7 @@ def test_a_slow_stop_shows_more_of_the_counter_than_a_quick_one():
 
 def test_a_touched_jog_turn_holds_the_platter_top_for_the_turn():
     sent = []
-    platter = probe._actions().Platter()
+    platter = probe.cdj_actions.Platter()
     clock = [0.0]
 
     def nap(s):

@@ -15,7 +15,7 @@ import socket
 import threading
 import time
 
-from relay_link import leds
+from app.relay_link import leds
 
 # MAIN repeats an unchanged frame every second; with none for this long the
 # deck is gone and every lamp goes dark.

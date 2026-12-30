@@ -7,7 +7,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_c6747_aisboot import Master, ais_image
 from test_c6747_hpilink import HPID_INC, HWOB, RESULTS, Host, connect, free_port
 

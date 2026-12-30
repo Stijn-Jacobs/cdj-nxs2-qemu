@@ -10,10 +10,10 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
-import svgart
-from face import UNITS_PER_MM as L_MM
-from face_art import FaceArt
-from painter import Painter
+from app import svgart
+from app.face import UNITS_PER_MM as L_MM
+from app.face_art import FaceArt
+from app.painter import Painter
 
 
 @lru_cache(maxsize=None)

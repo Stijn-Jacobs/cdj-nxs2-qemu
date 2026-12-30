@@ -21,7 +21,7 @@ SPEC = {
                   "scale": 0.1},
         "xfader_gain": {"knob": "xfader_knob", "tables": ["side"], "points": 4, "side": "xfader_side", "falling": [2],
                         "through": [0], "scale": 0.1}},
-    "color_fx": {},
+    "color_fx": {}, "eq_mode": {"0": "EQ", "1": "ISOLATOR"},
     "full_knob": 1000,
     "beatfx": {"off": 0, "names": {"5": "ECHO", "8": "PITCH"}, "in_percent": ["PITCH"],
                "decks": {"0": 1, "5": 0}}}
@@ -79,6 +79,25 @@ def test_a_play_starts_and_stops_on_its_blocks():
     assert [e["event"] for e in lines[:2]] == ["set", "audio"]
     told = [e["t"] for e in lines if e["event"] == "pos"]
     assert max(b - a for a, b in zip(told, told[1:])) < 0.1
+
+
+def test_a_platter_in_the_hand_is_told_closely_and_a_deck_at_its_own_speed_is_not():
+    p, true = Player(), []
+    p.set(0, 1, position=RATE)
+    frame, sample = p.play(0, 1, RATE, 700)
+    for speed, blocks in ((1, 700), (-3, 150), (0, 300), (4, 150), (.5, 300), (1, 700)):    # each at once, as a hand can
+        true.append((frame, sample))
+        frame, sample = p.play(frame, 1, sample, blocks, speed)
+    true.append((frame, sample))
+    p.close(frame + 6500)
+    assert not p.events("jump")
+    told = [(at, value * RATE) for at, _, _, value in p.events("play", "pos", "stop")]
+    for (a, x), (b, y) in zip(true, true[1:]):
+        for at in range(a, b, 64):                  # between two lines the deck runs evenly
+            (f0, s0), (f1, s1) = next(pair for pair in zip(told, told[1:]) if pair[0][0] <= at <= pair[1][0])
+            assert abs(s0 + (s1 - s0) * (at - f0) / max(f1 - f0, 1) - (x + (y - x) * (at - a) / (b - a))) < .01 * RATE
+    alone = [at for at, *_ in p.events("pos") if at < true[1][0]]
+    assert min(b - a for a, b in zip(alone, alone[1:])) >= .05 * RATE
 
 
 def test_a_deck_is_by_hand_until_it_runs_forward_again(tmp_path, monkeypatch):
@@ -163,6 +182,16 @@ def test_the_gains_come_from_the_players_tables():
     assert p.events("fader") == [(0, 1, "fader", 1.0), (0, 2, "fader", 0.8)]
     assert p.events("xfader_gain") == [(0, 1, "xfader_gain", 0.5), (0, 2, "xfader_gain", 1.0),
                                        (1024, 1, "xfader_gain", 1.0)]
+
+
+def test_the_log_says_what_the_eq_knobs_work_as():
+    p = Player()
+    p.set(0, 1, eq_mode=0, eq_low=-4.26)
+    p.set(0, 2, eq_low=-4.26)                   # an older recording
+    p.set(1024, 1, eq_mode=1, eq_low=-96.0)
+    p.close(9999)
+    assert p.events("eq_mode") == [(0, 1, "eq_mode", "EQ"), (1024, 1, "eq_mode", "ISOLATOR")]
+    assert p.events("eq_low") == [(0, 1, "eq_low", -4.26), (0, 2, "eq_low", -4.26), (1024, 1, "eq_low", -96.0)]
 
 
 def test_the_beat_effect_keeps_its_name_when_it_goes_off():

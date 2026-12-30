@@ -1,19 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """players/cdj1500x/face.json: the CDJ-1500X's panel as the app draws it."""
-import os
-import sys
 
 import pytest
 
 pytest.importorskip("pygame")
 from PIL import ImageChops  # noqa: E402
 
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
-
-import face as F  # noqa: E402
-from console_art import make_console_art  # noqa: E402
+from app import face as F  # noqa: E402
+from app.console_art import make_console_art  # noqa: E402
 from players.cdj1500x import actions as x15  # noqa: E402
 
 

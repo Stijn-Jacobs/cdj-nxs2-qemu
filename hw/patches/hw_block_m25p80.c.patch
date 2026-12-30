@@ -1,0 +1,83 @@
+diff --git a/hw/block/m25p80.c b/hw/block/m25p80.c
+index 545e0b5..b7cbcce 100644
+--- a/hw/block/m25p80.c
++++ b/hw/block/m25p80.c
+@@ -207,6 +207,7 @@ static const FlashPartInfo known_devices[] = {
+     /* GigaDevice */
+     { INFO("gd25q32",     0xc84016,      0,  64 << 10,  64, ER_4K) },
+     { INFO("gd25q64",     0xc84017,      0,  64 << 10, 128, ER_4K) },
++    { INFO("gd25-1gbit",  0xc8401b,      0,  64 << 10, 2048, ER_4K) },
+ 
+     /* Intel/Numonyx -- xxxs33b */
+     { INFO("160s33b",     0x898911,      0,  64 << 10,  32, 0) },
+@@ -468,6 +469,7 @@ typedef enum {
+     MAN_WINBOND,
+     MAN_SST,
+     MAN_ISSI,
++    MAN_GIGADEVICE,
+     MAN_GENERIC,
+ } Manufacturer;
+ 
+@@ -551,6 +553,8 @@ static inline Manufacturer get_man(Flash *s)
+         return MAN_SST;
+     case 0x9D:
+         return MAN_ISSI;
++    case 0xC8:
++        return MAN_GIGADEVICE;
+     default:
+         return MAN_GENERIC;
+     }
+@@ -819,6 +823,7 @@ static void complete_collecting_data(Flash *s)
+             }
+             break;
+         case MAN_WINBOND:
++        case MAN_GIGADEVICE:
+             if (s->len > 1) {
+                 s->quad_enable = !!(s->data[1] & 0x02);
+             }
+@@ -833,6 +838,7 @@ static void complete_collecting_data(Flash *s)
+     case WRSR2:
+         switch (get_man(s)) {
+         case MAN_WINBOND:
++        case MAN_GIGADEVICE:
+             s->quad_enable = !!(s->data[0] & 0x02);
+             break;
+         default:
+@@ -1083,6 +1089,7 @@ static void decode_fast_read_cmd(Flash *s)
+         s->needed_bytes += 1;
+         break;
+     case MAN_WINBOND:
++    case MAN_GIGADEVICE:
+         s->needed_bytes += 1;
+         break;
+     case MAN_NUMONYX:
+@@ -1335,6 +1342,7 @@ static void decode_new_cmd(Flash *s, uint32_t value)
+             s->state = STATE_COLLECTING_VAR_LEN_DATA;
+             break;
+         case MAN_WINBOND:
++        case MAN_GIGADEVICE:
+             s->needed_bytes = 2;
+             s->state = STATE_COLLECTING_VAR_LEN_DATA;
+             break;
+@@ -1361,6 +1369,7 @@ static void decode_new_cmd(Flash *s, uint32_t value)
+ 
+         switch (get_man(s)) {
+         case MAN_WINBOND:
++        case MAN_GIGADEVICE:
+             s->needed_bytes = 1;
+             s->state = STATE_COLLECTING_DATA;
+             s->pos = 0;
+@@ -1545,6 +1554,13 @@ static void decode_new_cmd(Flash *s, uint32_t value)
+             s->len = 1;
+             s->state = STATE_READING_DATA;
+             break;
++        case MAN_GIGADEVICE:
++            /* bit 0 is ADS, the address mode the flash is in */
++            s->data[0] = (!!s->quad_enable) << 1 | s->four_bytes_address_mode;
++            s->pos = 0;
++            s->len = 1;
++            s->state = STATE_READING_DATA;
++            break;
+         default:
+             break;
+         }

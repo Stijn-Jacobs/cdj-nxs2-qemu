@@ -12,12 +12,16 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
+import routines
 import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_wave3data import FirmwareSh4, put_record
 from helpers import stock_mods
+
+MAIN = patch_image.IMAGES['main']
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 SIG_AT = 0x200
 SPAN = SIG_AT + 8               # 4-aligned, like the firmware's
@@ -44,7 +48,7 @@ def build_image():
 
 def patched_image():
     profile, data = build_image()
-    image = bytearray(sigpatch.patch(profile, patch_main.blob_path, data, stock_mods(patch_main.MODS),
+    image = bytearray(sigpatch.patch(profile, lambda name: routines.blob('main', name), data, stock_mods(MAIN_MODS),
                                      ['wave3ovfetch']))
     at = image.find(struct.pack('<I', SHARED), CAVE[0])
     image[at:at + 4] = struct.pack('<I', SHARED_LOW)
@@ -118,7 +122,7 @@ def expected_overview(raw):
 
 
 def test_registered_for_main_as_a_hook_on_the_preview_reader():
-    mod = patch_main.MODS['wave3ovfetch']
+    mod = MAIN_MODS['wave3ovfetch']
     assert mod.target == 'main' and mod.hook and not mod.literal
     assert dict(sig=mod.sig, start=mod.start, end=mod.end) == nxs2.PREVIEW_READ
 
@@ -131,10 +135,10 @@ def test_real_main_has_the_signature_once_and_takes_every_3band_mod_in_any_order
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
     img = sigfind.Image(nxs2.MAIN_PROFILE, data)
-    mod = patch_main.MODS['wave3ovfetch']
+    mod = MAIN_MODS['wave3ovfetch']
     assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == 0x08289C54
     names = ['wave3data', 'wave3detail', 'wave3ovdata', 'wave3ovfetch']
-    assert patch_main.patch(data, names) == patch_main.patch(data, names[::-1])
+    assert MAIN.patch(data, names) == MAIN.patch(data, names[::-1])
 
 
 def test_the_tag_is_asked_for_with_the_readers_handle_and_hash():

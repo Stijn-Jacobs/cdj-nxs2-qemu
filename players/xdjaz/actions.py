@@ -16,8 +16,8 @@ its push 0x22C1A40, the analogue groups 0x22C10E8..0x22C13D0 and the loop at
 0x22C1D74), the deck parser 0x22A4A70 (jog) and 0x22A4D20 (tempo).
 """
 
-from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameByte, FrameEncoder, FrameJog,
-                         FrameKey, FrameSlider, FrameStrip, dim_levels, frame_bits, pad_rgb, resolver)  # noqa: F401
+from midi.cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameByte, FrameEncoder, FrameJog,
+                              FrameKey, FrameSlider, FrameStrip, dim_levels, frame_bits, pad_rgb, resolver)  # noqa: F401
 
 KEYS = TWO_DECK_KEYS
 

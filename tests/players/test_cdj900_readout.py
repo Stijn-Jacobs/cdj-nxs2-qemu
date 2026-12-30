@@ -1,17 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """players/cdj900/readout.py: the readout under the CDJ-900's glass, drawn from
 the display micro's lamp rows (status page 2) through app/segdisplay.py."""
-import os
-import sys
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for path in (EMU, os.path.join(EMU, "app")):
-    if path not in sys.path:
-        sys.path.insert(0, path)
 
-import segdisplay  # noqa: E402
-from PIL import Image, ImageColor  # noqa: E402
-from players.cdj900 import readout  # noqa: E402
+from app import segdisplay
+from PIL import Image, ImageColor
+from players.cdj900 import readout
 
 T = readout.TABLE
 

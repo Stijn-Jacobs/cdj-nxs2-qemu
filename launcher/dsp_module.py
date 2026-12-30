@@ -71,6 +71,12 @@ def _constant(path, pattern):
 
 
 def _main_sha256(lay, m):
+    if m.boots_images and "dsp" in dict(m.main_images):
+        # A board given its images has the DSP's program in one of its own.
+        name = dict(m.main_images)["dsp"]
+        image = os.path.join(model.extract_dir(lay, m), name)
+        return (firmware.sha256(image) if os.path.isfile(image) else
+                next((sha for rel, sha in m.expected if rel.endswith("/" + name)), ""))
     installed = os.path.join(model.extract_dir(lay, m), "main_unpacked.bin")
     if os.path.isfile(installed):
         return firmware.sha256(installed)
@@ -150,13 +156,20 @@ def decline_upgrade(lay, m):
         f.write(current(lay, m)["revision"] + "\n")
 
 
+def _board_image(lay, m, row):
+    """The file with the program of that MODEL_DSPS row's DSP: of its own, or
+    for a - the board's image, which its chip loads the DSP from."""
+    name = dict(m.main_images)["main"] if row.image == "-" else row.image
+    return os.path.join(model.extract_dir(lay, m), name)
+
+
 def mixer_image(lay, m):
     """The mixer DSP's program: the image of the MODEL_MCU row with a dsp=
     mark, which the DSP runs from, or of a mixer's MODEL_DSPS row with the
     players' lanes; "" when the model has none."""
     for row in m.dsps:
         if row.pcmin:
-            return os.path.join(model.extract_dir(lay, m), row.image)
+            return _board_image(lay, m, row)
     for row in m.mcus:
         if mcu_chips.mark(row, "dsp"):
             return os.path.join(model.extract_dir(lay, m), row.image.rsplit("/", 1)[-1])
@@ -198,7 +211,7 @@ def mixer_lacks(lay, m):
 def board_current(lay, m, row):
     """What a module of that MODEL_DSPS row's DSP built now would be stamped
     with; its program has to be installed."""
-    return current(lay, m, os.path.join(model.extract_dir(lay, m), row.image))
+    return current(lay, m, _board_image(lay, m, row))
 
 
 def board_module(lay, m, row):
@@ -206,7 +219,7 @@ def board_module(lay, m, row):
     when it is installed and built from this code and this program; else ""."""
     folder = os.path.join(lay.jit_cache, "%s-%s" % (m.module_dir, row.name))
     path = os.path.join(folder, "m.so")
-    if not os.path.isfile(path) or not os.path.isfile(os.path.join(model.extract_dir(lay, m), row.image)):
+    if not os.path.isfile(path) or not os.path.isfile(_board_image(lay, m, row)):
         return ""
     return path if differences(folder, board_current(lay, m, row)) == [] else ""
 

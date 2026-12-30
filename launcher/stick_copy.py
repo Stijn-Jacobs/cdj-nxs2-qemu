@@ -54,27 +54,37 @@ class Copies:
 
     def make(self):
         os.makedirs(self.folder, exist_ok=True)
-        need, free = sum(_size(stick) for stick, _ in self.planned), shutil.disk_usage(self.folder).free
+        blank = blank_stick.size_in(self.folder) if any(stick is None for stick, _ in self.planned) else 0
+        room = host.room_for_blank(self.folder, blank) if blank else 0
+        need = room + sum(_size(stick) for stick, _ in self.planned)
+        free = shutil.disk_usage(self.folder).free
         if need + SPARE > free:
             raise SystemExit("keeping what the player writes needs a copy of its stick, %d MB, and %s has %d MB free; "
                              "MEDIA_COPY=0 starts without" % (need >> 20, host.native(self.folder), free >> 20))
         chain.say("copying the stick, %d MB, to keep what the player writes: %s" % (need >> 20, host.native(self.folder)))
-        for stick, copy in self.planned:
-            if stick is None:
-                blank_stick.make(copy)
-                self._say_room(copy, free - need)
-                self.made.append((copy, os.stat(copy).st_mtime_ns))
-            elif os.path.isdir(stick):
-                shutil.copytree(stick, copy)
-                self.made.append((copy, None))
-            else:
-                shutil.copyfile(stick, copy)
-                self.made.append((copy, os.stat(copy).st_mtime_ns))
+        try:
+            for stick, copy in self.planned:
+                if stick is None:
+                    blank_stick.make(copy, blank)
+                    self._say_room(copy, blank, room, free - need)
+                elif os.path.isdir(stick):
+                    shutil.copytree(stick, copy)
+                else:
+                    shutil.copyfile(stick, copy)
+                self.made.append((copy, None if os.path.isdir(copy) else os.stat(copy).st_mtime_ns))
+        except BaseException as e:      # Ctrl-C too: no half copy stays
+            self.made = []
+            for _, copy in self.planned:
+                shutil.rmtree(copy, ignore_errors=True) if os.path.isdir(copy) else chain.remove(copy)
+            if isinstance(e, OSError):
+                raise SystemExit("the copy of the stick, %d MB, could not be written to %s (%s); MEDIA_COPY=0 starts "
+                                 "without" % (need >> 20, host.native(self.folder), e.strerror or e))
+            raise
 
     @staticmethod
-    def _say_room(copy, free):
-        chain.say("the player records to an empty stick of %d GB: %s" % (blank_stick.SIZE >> 30, host.native(copy)))
-        if free < RECORDING:
+    def _say_room(copy, size, room, free):
+        chain.say("the player records to an empty stick of %.0f GB: %s" % (size / (1 << 30), host.native(copy)))
+        if not room and free < RECORDING:
             chain.say("the disk has %d MB free and two hours can take %d GB: when it is full the recording ends"
                       % (free >> 20, RECORDING >> 30))
 

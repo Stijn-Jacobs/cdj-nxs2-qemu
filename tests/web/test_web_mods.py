@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """web/mods.js, the browser's mod patcher, run in Node: on every published mod
-it must write the bytes patch_main.py and patch_gui.py write. A synthetic image
+it must write the bytes patch_image.py writes. A synthetic image
 that holds each patch's signatures runs without any firmware; the real update
 runs the same comparison when it is present."""
 import contextlib
@@ -9,26 +9,20 @@ import json
 import os
 import struct
 import subprocess
-import sys
 
 import pytest
 
 from helpers import path
 from webnode import NODE, needs_node
 
-for sub in ("modtools", os.path.join("scripts", "firmware"), ""):
-    if path(sub) not in sys.path:
-        sys.path.insert(0, path(sub))
-
-import patch_gui  # noqa: E402
-import patch_main  # noqa: E402
-import sigfind  # noqa: E402
-import sigpatch  # noqa: E402
-from sigfind import Anchor  # noqa: E402
+import patch_image
+import sigfind
+import sigpatch
+from sigfind import Anchor
 
 REAL_UPD = path("..", "fw", "unzipped", "C2KNXS2.UPD")
 MODEL = "cdj2000nxs2"
-TOOLS = {"main": patch_main, "gui": patch_gui}
+TOOLS = patch_image.IMAGES
 
 
 def manifest():
@@ -84,8 +78,7 @@ def compare(tmp, target, data, groups):
 
 
 def test_manifest_leaves_out_held_back_and_emulator_only_mods():
-    sys.path.insert(0, path("scripts", "web"))
-    import export_mods
+    from scripts.web import export_mods
     held_back = export_mods.held_back_mods()
     ids = {row["id"] for row in manifest()["mods"]}
     assert not held_back & ids
@@ -108,7 +101,7 @@ class Synthetic:
     firmware sees it at."""
 
     def __init__(self, tool, size, code_at, addr):
-        self.profile = tool.PATCH_SETS[MODEL].profile
+        self.profile = tool.sets[MODEL].profile
         self.order = self.profile.byteorder
         self.d = bytearray(b"\xff" * size)
         self.next = code_at
@@ -174,9 +167,9 @@ class Synthetic:
 
 
 def synthetic_main():
-    patches = patch_main.PATCH_SETS[MODEL]
+    patches = patch_image.PATCH_SETS["main"][MODEL]
     flash_base = patches.profile.flash_base
-    image = Synthetic(patch_main, 0x80000, 0x1000, lambda off: flash_base + off)
+    image = Synthetic(TOOLS["main"], 0x80000, 0x1000, lambda off: flash_base + off)
     for name, mod in sorted(patches.mods.items()):
         image.put_mod(mod)
     for table in patches.tables.values():
@@ -185,11 +178,13 @@ def synthetic_main():
     return bytes(image.d)
 
 
-def synthetic_gui():
-    patches = patch_gui.PATCH_SETS[MODEL]
+def synthetic_gui(words=()):
+    """`words` stand at the end of the loaded segment, for the firmware's own
+    descriptions of its memory; the zero-filled area is 0x1C010000-0x1C010400."""
+    patches = patch_image.PATCH_SETS["gui"][MODEL]
     profile = patches.profile
     seg_off, seg_size, dest = 0x200, 0x10000, profile.ram_base
-    image = Synthetic(patch_gui, 0x20000, seg_off, lambda off: dest + off - seg_off)
+    image = Synthetic(TOOLS["gui"], 0x20000, seg_off, lambda off: dest + off - seg_off)
     for mod in patches.mods.values():
         image.put_mod(mod)
     for table in patches.tables.values():
@@ -202,6 +197,7 @@ def synthetic_gui():
     for k in range(4, profile.loadtab_n):
         struct.pack_into(profile.byteorder + "III", image.d, profile.loadtab_off + 12 * k, 0, 0, 0)
     image.d[seg_off + seg_size:] = b"\xff" * (len(image.d) - seg_off - seg_size)
+    struct.pack_into(">%dI" % len(words), image.d, seg_off + seg_size - 4 * len(words), *words)
     return bytes(image.d)
 
 
@@ -214,6 +210,60 @@ def test_synthetic_image_patches_like_python(tmp_path, target, build):
     applied = compare(tmp_path, target, data, groups)
     # a synthetic image that no patch fits would agree vacuously
     assert applied > len(names)
+
+
+# The XDJ-XZ mixer's own pool for USB MIDI, 0x80 blocks of 0x20C bytes in 0x1400
+# bytes of room, which wrote over a routine put right behind the zero-filled area.
+POOL_PAST_THE_END = (0, 0x80, 0x20C, 0x1C010008)
+THREAD = (0x1C000100, 5, 0x400, 0x1C010008)
+TABLE = (0x1C010000, 0x1C010800, 0x1C010004)
+ALIASES = tuple(v | 0x20000000 for v in TABLE)
+OUTSIDE = (0, 0x1000, 0x10000, 0x1C010008)      # ends behind the RAM: no pool
+
+
+@needs_node
+@pytest.mark.parametrize("words, dest", [((), 0x1C011000), (POOL_PAST_THE_END, 0x1C021000), (THREAD, 0x1C011000),
+                                         (OUTSIDE, 0x1C011000), (TABLE, None), (ALIASES, None)])
+def test_routines_stay_out_of_the_memory_the_firmware_describes(tmp_path, words, dest):
+    data, names, report = synthetic_gui(words), patch_names()["gui"], {}
+    compare(tmp_path, "gui", data, [names])
+    out = TOOLS["gui"].patch(data, names, MODEL, report)
+    if dest is None:
+        placed = [reason for state, reason in report.values() if "not proven free: the firmware names 0x" in reason]
+        assert placed and not any("on-chip" in reason for _, reason in report.values())
+    else:
+        profile = TOOLS["gui"].sets[MODEL].profile
+        assert struct.unpack_from(">I", out, profile.loadtab_off + 12)[0] == dest
+        again = {}
+        assert TOOLS["gui"].patch(out, names, MODEL, again) == out
+
+
+@needs_node
+def test_the_words_the_routines_share_must_be_free(tmp_path):
+    """key_shift keeps its text 0x4B00 before the end of MAIN's erased range."""
+    data, profile = bytearray(synthetic_main()), TOOLS["main"].sets[MODEL].profile
+    run = sigfind.largest_erased_run(sigfind.Image(profile, bytes(data)))
+    # a mov.l r0 that loads an address in there, and its literal
+    struct.pack_into("<HHI", data, 0x800, 0xD000, 0x0009, profile.flash_base + run.end() - 0x4000)
+    names, report = patch_names()["main"], {}
+    compare(tmp_path, "main", bytes(data), [names])
+    out = TOOLS["main"].patch(bytes(data), names, MODEL, report)
+    assert any("the words the routines share" in reason for _, reason in report.values())
+    assert out[run.start():run.end()] == data[run.start():run.end()]
+
+
+@needs_node
+def test_an_earlier_patch_in_such_a_place_is_not_added_to(tmp_path):
+    names = patch_names()["gui"]
+    earlier = next(name for name in names if name in TOOLS["gui"].sets[MODEL].mods
+                   and TOOLS["gui"].sets[MODEL].mods[name].what == "3-band overview strip")
+    data = bytearray(TOOLS["gui"].patch(synthetic_gui(), [earlier], MODEL))
+    end = 0x200 + 0x10000
+    struct.pack_into(">4I", data, end - 16, *POOL_PAST_THE_END)
+    report = {}
+    compare(tmp_path, "gui", bytes(data), [names])
+    TOOLS["gui"].patch(bytes(data), names, MODEL, report)
+    assert any("patch from the stock image" in reason for _, reason in report.values())
 
 
 # -- the real update ----------------------------------------------------------

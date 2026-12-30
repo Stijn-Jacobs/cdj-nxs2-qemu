@@ -5,7 +5,7 @@ import struct
 
 import pytest
 
-from helpers import run_script
+from helpers import run_module
 
 pytest.importorskip("pyfatfs")
 
@@ -80,7 +80,7 @@ def image(tmp_path_factory):
     (src / "Contents" / "A Long Track Name.txt").write_bytes(b"x" * 70000)
     (src / "README.TXT").write_bytes(b"hello")
     out = tmp_path_factory.mktemp("img") / "usb.img"
-    r = run_script("scripts/media/make_usb_image.py", src, out, 32)
+    r = run_module("scripts.media.make_usb_image", src, out, 32)
     assert r.returncode == 0, r.stderr
     assert "3 files" in r.stdout
     return out.read_bytes()
@@ -126,7 +126,7 @@ def test_names_over_127_characters(tmp_path):
         except OSError:
             names = [n for n in names if n != name]     # the host's own limit is in bytes
     img = tmp_path / "long.img"
-    r = run_script("scripts/media/make_usb_image.py", str(src), str(img), "64")
+    r = run_module("scripts.media.make_usb_image", str(src), str(img), "64")
     assert r.returncode == 0, r.stderr
     fat = Fat16(img.read_bytes()[63 * SECTOR:])
     for name in names:

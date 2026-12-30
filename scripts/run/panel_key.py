@@ -19,9 +19,11 @@ what `sweep` is for.
 import os
 import sys
 import time
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cdj_panelsock
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from scripts.run import cdj_panelsock
 
 
 SOCK = os.environ.get("CDJ_PANEL_KEYSOCK", "/tmp/cdj-panel-keys.sock")
@@ -51,7 +53,7 @@ def send(off, val, dur=150, op="or"):
 
 
 def main(argv):
-    if not argv:
+    if argv[:1] in ([], ["-h"], ["--help"]):
         print(__doc__)
         print("  named keys:", " ".join(
             k + ("" if v[2] else "(?)") for k, v in KEYS.items()))

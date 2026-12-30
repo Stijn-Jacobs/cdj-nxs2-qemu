@@ -17,9 +17,7 @@ import pygame
 
 from PIL import Image, ImageDraw
 
-import face as FACE
-import gfx
-import painter
+from app import face as FACE, gfx, painter
 
 BG = (5, 5, 5)
 CAPTION_BG = (22, 23, 25)

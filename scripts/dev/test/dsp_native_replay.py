@@ -17,9 +17,10 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from launcher import model, sites  # noqa: E402
-from launcher.layout import Layout  # noqa: E402
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[3])]
+from launcher import model, sites
+from launcher.layout import Layout
 
 
 def sha(path):

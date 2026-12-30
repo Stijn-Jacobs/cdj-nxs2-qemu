@@ -51,7 +51,7 @@ def _samples():
 
 @pytest.mark.parametrize("data", _samples(), ids=lambda d: "len%d" % len(d))
 def test_pack_tree_round_trips(data):
-    from lzss_decode import unpack
+    from scripts.firmware.lzss_decode import unpack
     from firmware.formats.lzss import pack_tree
     assert unpack(pack_tree(data), 0) == data
 

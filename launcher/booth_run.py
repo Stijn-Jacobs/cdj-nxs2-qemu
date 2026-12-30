@@ -140,7 +140,7 @@ def parts(lay, b, ports, group, relays):
                + (["--phones", str(phones_port)] if phones else []) + hub_sound(b.mixer, phones),
                {}, os.path.join(lay.logs, "booth-hub.log"), "")
     # One address server for the whole link, so that no player's end takes it away.
-    link = Part("Pro DJ Link", host.python_argv() + [os.path.join(lay.scripts, "net", "dhcp_server.py"), group],
+    link = Part("Pro DJ Link", host.python_argv() + host.module("scripts.net.dhcp_server") + [group],
                 {}, os.path.join(lay.logs, "booth-link.log"), "") if b.linked else None
     players = {}
     for n, m in b.players:
@@ -196,8 +196,8 @@ def window(lay, b, mixer, players, python, base, line=0):
             continue                    # nothing to draw it with: it keeps a window of its own
         part.env["CDJ_APP_ATTACH"] = "%s-app%d" % (base, n)
         units.append({"channel": n, "model": m.app_face or m.id, "attach": part.env["CDJ_APP_ATTACH"]})
-    return Part("the window", python + [os.path.join(lay.emu, "app", "virtual_deck.py"), "--booth", base + "-window",
-                                        "--log", os.path.join(lay.logs, "app.log")]
+    return Part("the window", python + host.module("app.virtual_deck") + ["--booth", base + "-window",
+                                                                      "--log", os.path.join(lay.logs, "app.log")]
                 + (["--booth-line", str(line)] if line else []),
                 {}, os.path.join(lay.logs, "booth-window.log"), ""), {
                     "title": "Booth: " + b.mixer.title, "state": base + "-state", "units": units,
@@ -227,7 +227,7 @@ def controller(lay, b, relays, line, python):
     and for each machine by itself. Port 0 is a player that supports none."""
     if b.controller == booth.NONE or not python:
         return None
-    argv = python + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", b.controller]
+    argv = python + ["-u"] + host.module("midi.bridge") + ["--controller", b.controller]
     for n, m in [(0, b.mixer)] + b.players:
         argv += ["--booth", "%d:%s:%s:%d" % (n, m.id, tag(lay, n, m), relays[n] if m.is_mixer or m.supports("midi") else 0)]
     return Part("Controller", argv + ["--booth-line", str(line)],
@@ -460,7 +460,7 @@ def main(lay, values, dry, app=None):
     if python is None and app is not False:
         return 1
     os.makedirs(lay.logs, exist_ok=True)
-    cores.reserve(os.environ)       # the parts take their environment from it
+    cores.reserve(os.environ, "auto")       # the parts take their environment from it
     count = len(b.players)
     say("%s with %d player%s. Ctrl-C stops all of it." % (b.mixer.title, count, "" if count == 1 else "s"))
     say(sound(b))

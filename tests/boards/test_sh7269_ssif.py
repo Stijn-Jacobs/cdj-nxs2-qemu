@@ -293,6 +293,23 @@ int main(void)
     run(100000);
     assert(raised[227] == 1 && get(SSI(1) + 0x14) == 0x00010801);
 
+    /* SSIF4 with the code the DJM-250MK2 gives its channel: a word moves when
+     * one has come in, a block of 32 frames in two thirds of a millisecond */
+    fresh(48000);
+    sh7269_ssif_set_peer(ssif, 4, &(Sh7269SsifPeer){ take, give, NULL });
+    channel(4, SSI(4) + 0x1C, RX_BUF, 0x40, 0x4000);
+    put2(DMAC + 0x308, 0xBDB9);
+    put2(DMAC + 0x200, 1);
+    put1(DMAC + 0x4F, get1(DMAC + 0x4F) | 1);
+    run(1000000);
+    assert(!ends[4] && !nreceived);         /* the port is still off */
+    put(SSI(4) + 0x10, 4);
+    put(SSI(4), 0x002B0001);
+    run(3400000);
+    assert(ends[4] >= 4 && ends[4] <= 5);
+    assert(nreceived >= 0x40 * 4 && nreceived <= 0x40 * 6);
+    for (uint32_t i = 0; i < 0x40; i++) assert(get(RX_BUF + 4 * i) >= 0xA0000000u);
+
     /* a master with no oversampling clock stands still */
     fresh(48000);
     put(SSI(2), 0x001BC002);

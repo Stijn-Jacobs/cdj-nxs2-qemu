@@ -29,8 +29,11 @@ import socket
 import struct
 import sys
 import time
+from pathlib import Path
 
-from usb_midi_port import DEFAULT_PORT, DeckPort, serve
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from scripts.net.usb_midi_port import DEFAULT_PORT, DeckPort, serve
 
 DEFAULT_NAME = "CDJ-2000NXS2"
 

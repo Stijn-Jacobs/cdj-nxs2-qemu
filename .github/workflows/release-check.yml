@@ -172,7 +172,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/keep"
           status=0
-          "$PY" scripts/run/club_check.py "$RUNNER_TEMP/export/device" "${{ matrix.player }}" \
+          "$PY" -m scripts.run.club_check "$RUNNER_TEMP/export/device" "${{ matrix.player }}" \
             --tracks "$TRACKS" --out "$RUNNER_TEMP/out" > "$RUNNER_TEMP/keep/report.txt" || status=$?
           cat "$RUNNER_TEMP/keep/report.txt" >> "$GITHUB_STEP_SUMMARY"
           # 0 nothing to look at, 1 something to look at: both are a finished check.

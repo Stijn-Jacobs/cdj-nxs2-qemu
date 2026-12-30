@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Lay the sections of an update out in the serial NOR flash as the player's
 own updater does: each at its offset, the rest erased (0xFF).
@@ -9,7 +8,7 @@ word, for firmware that reads from flash how much of it to load. =<hex> in
 the file's place is the bytes themselves, for what the update does not bring
 but the factory writes.
 
-usage: place_sections.py [--size <bytes>] <flash.bin> <offset>:<file or =hex>[:<offset>]...
+usage: python3 -m scripts.firmware.place_sections [--size <bytes>] <flash.bin> <offset>:<file or =hex>[:<offset>]...
 """
 import argparse
 import os

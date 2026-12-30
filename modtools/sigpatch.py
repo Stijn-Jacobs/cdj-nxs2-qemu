@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The signature-patch engine shared by every image-specific mod tool
-(patch_gui.py, patch_main.py). sigfind.py finds the places; this puts mods in.
+(patch_image.py). sigfind.py finds the places; this puts mods in.
 
 A mod replaces a stretch of firmware code -- found by its own instructions,
 not its address -- with a call to a routine placed in newly-claimed space.
@@ -139,6 +139,55 @@ def replaced_literal(img, mod, sig_off):
     return values.pop()
 
 
+def pools_end(img, start, end):
+    """Where the last memory pool ends that starts in the zero-filled area
+    start-end, or end. The firmware describes a pool as blocks, bytes a block
+    and address, and one may be longer than the room it was given: the
+    XDJ-XZ mixer's for USB MIDI has 0x1400 bytes, and with 0x80 blocks of
+    0x20C runs 0xEDFC past the area. A thread's entry, priority, stack size and
+    stack looks the same behind a code address, and is none."""
+    words = sigfind.words_of(img)
+    past = end
+    for k, at in enumerate(words):
+        if not start <= at < end or k < 3:
+            continue
+        before, blocks, size = words[k - 3:k]
+        if img.p.ram_base <= before < img.p.ram_end or not (1 < blocks <= 0x1000 and 4 <= size <= 0x10000):
+            continue
+        if at + blocks * size <= img.p.ram_end:
+            past = max(past, at + blocks * size)
+    return past
+
+
+def ram_room(img):
+    """(the last on-chip RAM segment, where the zero-filled area behind it
+    ends, where RAM is free from) of an image with a load table."""
+    p, recs = img.p, img.recs
+    ram = [c for c in img.copies() if p.ram_base <= c[1] < p.ram_end]
+    if not ram:
+        raise SystemExit('no on-chip RAM segment in the load table')
+    ram = [c for c in ram if recs[c[0] | 3][0] == c[1] + c[3] and recs[c[0] | 3][1]]
+    if not ram:
+        raise SystemExit('on-chip RAM group does not end in its zero-fill '
+                         'record -- unfamiliar load table')
+    last = max(ram, key=lambda c: c[1] + c[3])
+    start, size, _ = recs[last[0] | 3]
+    return last, start + size, pools_end(img, start, start + size)
+
+
+def in_use(img, lo, hi):
+    """Why the firmware may write in the on-chip RAM lo-hi behind its
+    zero-filled area, or None: a pool of its own runs into it, or an address
+    its code loads, or keeps in a table, is in it or between that area and it,
+    so that what starts there may reach it. What the firmware works out while
+    it runs is in no image: only a run with the patches in shows that."""
+    _, zeros, free = ram_room(img)
+    if lo < free:
+        return 'a memory pool of the firmware runs to %#x' % free
+    named = sigfind.named_addresses(img, zeros, hi)
+    return 'the firmware names %#x, behind its zero-filled area' % min(named) if named else None
+
+
 def place_segment(img, size):
     """(record index, dest, file offset) for a new on-chip RAM segment. A
     profile with no load table has nothing to relocate -- see place_inplace()."""
@@ -146,14 +195,13 @@ def place_segment(img, size):
         return place_inplace(img, size)
     p = img.p
     ram = [c for c in img.copies() if p.ram_base <= c[1] < p.ram_end]
-    if not ram:
-        raise SystemExit('no on-chip RAM segment in the load table')
-    last = max(ram, key=lambda c: c[1] + c[3])
-    bss_start, bss_len, _ = img.recs[last[0] | 3]
-    if bss_start != last[1] + last[3]:
-        raise SystemExit('on-chip RAM group does not end in its zero-fill '
-                         'record -- unfamiliar load table')
-    dest = (bss_start + bss_len + 0xFFF) & ~0xFFF
+    last, _, free = ram_room(img)
+    if last != max(ram, key=lambda c: c[1] + c[3]):
+        raise SystemExit('on-chip RAM is loaded behind the zero-filled area -- unfamiliar load table')
+    dest = (free + 0xFFF) & ~0xFFF
+    why = in_use(img, dest, dest + size)
+    if why:
+        raise SystemExit('the RAM at %#x is not proven free: %s' % (dest, why))
 
     src = (max(c[2] + c[3] for c in ram) + 15) & ~15
     if any(b != sigfind.ERASED for b in img.d[src:src + size]):
@@ -169,6 +217,21 @@ def place_segment(img, size):
     if not free:
         raise SystemExit('no free load-table record')
     return free[0], dest, src
+
+
+def shared_words_problem(img, mods, used):
+    """Why the words the routines of `mods` keep at the end of the free range
+    may not be theirs, or None. `used` is where the routines themselves end. A
+    cave is the maker's own code, known by its hash, so there is nothing to ask."""
+    deltas = [source.delta for mod in mods for _, source in mod.imports if isinstance(source, sigfind.FreeEnd)]
+    if not deltas or img.p.cave:
+        return None
+    end = sigfind.free_end(img)
+    lo = end + min(deltas)
+    if lo < used:
+        return 'the routines reach the words they share at %#x' % lo
+    why = sigfind.unproven(img, lo - img.p.flash_base, end - img.p.flash_base)
+    return why and 'the words the routines share at %#x are not proven free: %s' % (lo, why)
 
 
 def place_inplace(img, size):
@@ -189,7 +252,7 @@ def place_inplace(img, size):
         run = sigfind.largest_erased_run(img)
         start = (run.start() + 15) & ~15
         if run.end() - start >= size:
-            why = sigfind.unproven(img, start, start + size)
+            why = sigfind.unproven(img, run.start(), start + size)
             if why:
                 raise SystemExit('the largest erased run, %#x, is not proven free: %s'
                                  % (p.flash_base + start, why))
@@ -363,34 +426,13 @@ class PatchSet(collections.namedtuple('PatchSet', 'profile mods tables', default
 def patch_set(profile, declared):
     """The PatchSet of the patches a model's mod folders declare."""
     return PatchSet(profile,
-                    {n: p for n, p in declared.items() if isinstance(p, Mod)},
+                    {n: p for n, p in declared.items() if not isinstance(p, DataPatch)},
                     {n: p for n, p in declared.items() if isinstance(p, DataPatch)})
 
 
 def leave_out(report, tag, name, what, reason):
     report[name] = ('skipped', reason)
     print('%s: %s not applied: %s' % (tag, what, reason))
-
-
-def patch_model(sets, blob_path, data, names, model, tag, report=None, spans=None):
-    """patch() with the PatchSet `sets` holds for `model`, then its DataPatches.
-    A mod the model has no patch for is reported as not applied; an image with
-    none gets back as it is."""
-    report = {} if report is None else report
-    found = sets.get(model)
-    known = found.patches() if found else {}
-    for name in names:
-        if name not in known:
-            leave_out(report, tag, name, name, 'no patch for %s' % model)
-    if not any(name in known for name in names):
-        return bytes(data)
-    out = bytes(data)
-    if any(n in found.mods for n in names):
-        out = patch(found.profile, lambda name: blob_path(name, model), data, found.mods,
-                    [n for n in names if n in found.mods], tag=tag, report=report, spans=spans)
-    if any(n in found.tables for n in names):
-        out = patch_tables(out, found.tables, [n for n in names if n in found.tables], tag, report, spans)
-    return out
 
 
 def read_blobs(blob_path, mods):
@@ -575,12 +617,17 @@ def patch(profile, blob_path, data, mods, names, tag='sigpatch', report=None, sp
     try:
         if dest is None:
             rec, dest, src = place_segment(img, total)
+        elif profile.loadtab_n and dest < ram_room(img)[2]:
+            raise SystemExit('an earlier patch put it at %#x, where the firmware writes: patch from the stock image' % dest)
         elif profile.cave:
             raise SystemExit('the cave already holds an earlier patch; patch from the stock image')
         else:
             src = img.off_of(dest)
             if img.off_of(dest + total - 1, required=False) != src + total - 1:
                 raise SystemExit('the earlier segment is cut short')
+        why = shared_words_problem(img, [mods[n] for n in pending], dest + total)
+        if why:
+            raise SystemExit(why)
         segment = bytearray(img.d[src:src + total])
         slots = [(offsets[n], len(routines[n])) for n in pending]
         slots += [(offsets[key], trampoline_size(key, len(hooks))) for key, hooks in new_hooks.items()]

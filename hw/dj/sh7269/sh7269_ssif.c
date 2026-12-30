@@ -90,12 +90,13 @@ struct Sh7269Ssif {
 };
 
 /* DMARS and vectors: channel 0 has its own for each direction, the others,
- * which go one way at a time, share one (manual tables 11.4 and 7.4). */
+ * which go one way at a time, share one (R01UH0048EJ0300 tables 11.3 and 7.4;
+ * the DJM-250MK2's program gives channel 4 the same 0xB9, 1C004A26). */
 static const uint8_t ssif_dmars_tx[SSIF_CHANS] = {
-    0x21, 0x27, 0x2B, 0x2F, 0xB1, 0xBD
+    0x21, 0x27, 0x2B, 0x2F, 0xB9, 0xBD
 };
 static const uint8_t ssif_dmars_rx[SSIF_CHANS] = {
-    0x22, 0x27, 0x2B, 0x2F, 0xB1, 0xBD
+    0x22, 0x27, 0x2B, 0x2F, 0xB9, 0xBD
 };
 static const uint16_t ssif_vec_err[SSIF_CHANS] = { 224, 227, 229, 231, 233, 235 };
 static const uint16_t ssif_vec_rx[SSIF_CHANS] = { 225, 228, 230, 232, 234, 236 };

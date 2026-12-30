@@ -5,7 +5,7 @@ import struct
 
 import pytest
 
-import patch_gui
+import routines
 from sh2a import Memory, Sh2a
 
 CODE, STACK, CANVAS = 0x1C300000, 0x1C3F0800, 0x1C200000
@@ -18,7 +18,7 @@ ROW = 768 * 2
 
 
 def blob(name):
-    with open(patch_gui.blob_path(name), 'rb') as f:
+    with open(routines.blob('gui', name), 'rb') as f:
         return f.read()
 
 

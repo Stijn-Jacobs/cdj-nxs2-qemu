@@ -31,6 +31,13 @@ itself, `CDJ-Emulator` in `~/Library/Application Support` (macOS), `%LOCALAPPDAT
 (Windows) or `~/.local/share` (Linux). `CDJ_DATA` names another folder. To update,
 replace the program and keep that folder.
 
+The program can run from a USB drive. On exFAT and FAT32, which most USB drives
+have, the empty stick that some starts make takes its full size from the start:
+8 GB, or just under 4 GB on FAT32. You are told how much room it takes before it
+is made. What a Linux player keeps in its own memory takes only the room it needs,
+on every drive. On Linux, use an exFAT drive and not FAT32: Linux desktops let no
+program start from a FAT32 drive ("Permission denied").
+
 What is built or run with `bash`, `python3` or `build.sh` in these pages is for the
 source version.
 
@@ -303,7 +310,8 @@ the same QEMU source, the guest kernel (kernel.org's Linux 6.12, with
 the configuration in `linux/kernel/`), and the stand-in for the player's
 devices (`linux/standin/`, with zig). The packaged program brings all three
 prebuilt. On first start the player gets a 16 GB eMMC image in its firmware
-folder, which takes only the disk space the player writes to it.
+folder, which takes only the disk space the player writes to it, on a USB
+drive too.
 
 | host | the virtual machine | the kernel and stand-in build needs |
 |---|---|---|

@@ -25,19 +25,24 @@ static void g_byte_array_set_size(GByteArray *a, unsigned n) { assert(n <= a->le
 /* the slave: it answers each byte clocked, 100 different ones a frame */
 static unsigned clocked, given;
 static uint8_t sent[4096];
+static unsigned sends;
+typedef struct { void (*cb)(void *); void *opaque; bool due; } QEMUBH;
+static QEMUBH bh;
+static QEMUBH *qemu_bh_new(void (*cb)(void *), void *o) { bh.cb = cb; bh.opaque = o; return &bh; }
+static void qemu_bh_schedule(QEMUBH *b) { b->due = true; }
 static int (*may)(void *);
 static void (*take)(void *, const uint8_t *, int);
 static void *port;
 static void qemu_chr_fe_init(CharFrontend *c, Chardev *d, void *e) { c->there = true; }
 static bool qemu_chr_fe_backend_connected(CharFrontend *c) { return c->there; }
-static void qemu_chr_fe_accept_input(CharFrontend *c) {}
-static void qemu_chr_fe_write_all(CharFrontend *c, const uint8_t *b, int n) { while (n--) sent[clocked++ % 4096] = *b++; }
+static void qemu_chr_fe_write_all(CharFrontend *c, const uint8_t *b, int n) { sends++; while (n--) sent[clocked++ % 4096] = *b++; }
 static void qemu_chr_fe_set_handlers(CharFrontend *c, int (*m)(void *), void (*t)(void *, const uint8_t *, int),
                                      void *e, void *b, void *o, void *x, bool s) { may = m; take = t; port = o; }
 static uint8_t answer(unsigned n) { return n * 7 + n / 100; }
 /* The main loop brings up to n answers, as many at a time as the port says. */
 static void bring(unsigned n)
 {
+    if (bh.due) { bh.due = false; bh.cb(bh.opaque); }
     while (n && given < clocked) {
         uint8_t b[64];
         unsigned k = 0, room = may(port);
@@ -120,6 +125,7 @@ int main(void)
 {
     init();
     frame(0, 0);
+    assert(sends == 1);     /* the frame in one, not a hundred */
     frame(1, 0);
     /* the handler took TIE away between the program's read and its write */
     put2(SCSCR, get2(SCSCR) | 0x80);

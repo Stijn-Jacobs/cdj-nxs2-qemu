@@ -88,7 +88,7 @@ through [a TAP adapter](pro-dj-link.md#rekordbox-ableton).
 | `modtools/patch_update.py` | writes mods into a real firmware update ([below](#patching-a-real-firmware-update)) |
 | `modtools/validate.py` | checks a patched update before you flash it |
 | `modtools/install_mod.py` | puts a mod on a player, in its memory or as an update |
-| `modtools/patch_main.py`, `modtools/patch_gui.py` | patch the unpacked MAIN or display image, as the launcher does at start |
+| `modtools/patch_image.py` | patches an unpacked MAIN or display image, as the launcher does at start; the mods you name say which. `patch_main.py` and `patch_gui.py` are the same for one of the two |
 | `modtools/assemble.py` | assembles a mod's routines ([adding a mod](#adding-a-mod)) |
 
 <a id="usb-midi-host"></a>
@@ -203,13 +203,14 @@ writes the same bytes as the command in this section, for the players in its
 list. For the XDJ-RX3 [every file in the update is the same](#linux-player), but the
 browser packs the changed one in its own way.
 
-`three_band`, `phrase`, `phrase_grid`, `bpm_decimals`, `osc`, `usb_midi`, `ableton_link`, `tcnet`,
+`three_band`, `phrase`, `phrase_grid`, `osc`, `usb_midi`, `ableton_link`, `tcnet`,
 `gate_cue`, `smart_cue`, `beat_jump_long` and `track_filter` are firmware code patches, not emulator knobs: the launcher applies the display ones to a copy of
-the display image at boot (`modtools/patch_gui.py`) and the MAIN ones to a copy of
-the MAIN image (`modtools/patch_main.py`), the same code a real update would carry.
+the display image at boot and the MAIN ones to a copy of the MAIN image
+(`modtools/patch_image.py`), the same code a real update would carry.
 `modtools/patch_update.py` makes the same patches to a real Pioneer `.UPD` file, so
 they end up on an actual player instead of a copy this emulator throws away on
-exit; each mod's page gives its command, for example:
+exit. If the disk fills or the run is stopped, no half-written file is left under
+the output's name. Each mod's page gives its command, for example:
 
 ```sh
 python modtools/patch_update.py C2KNXS2.UPD C2KNXS2-link.UPD ableton_link
@@ -232,7 +233,8 @@ erased run worth the name gets its room from a cave instead (see
 
 Only a mod that is an actual firmware code patch is offered this way. An
 emulator-only knob such as `high_fps` or `live_clock` has nothing to write into
-a real update, and does not appear. `python modtools/patch_update.py --list` shows
+a real update, and does not appear. `bpm_decimals` is refused, because it is not
+[shown safe](../mods/bpm_decimals/README.md) for a real player. `python modtools/patch_update.py --list` shows
 what is available (`--model xdj700 --list` for another player) and which firmware version it was verified against; a
 mismatched version is refused unless you pass `--force-version`.
 
@@ -382,7 +384,7 @@ mods/track_filter/
 ```
 
 The tools find mods by these folders: setup reads every `mod.conf`, and
-`patch_main.py`, `patch_gui.py`, `patch_update.py` and the validator read every
+`patch_image.py`, `patch_update.py` and the validator read every
 `<player>/patch.py`. A `patch.py` holds a `MODS` dict, one `sigpatch.Mod` per
 routine, keyed by the routine's name, whose knob is `CDJ_MAIN_<NAME>` or
 `CDJ_GUI_<NAME>` (list them all in `MOD_ENV`, joined by `+`). What a mod finds
@@ -724,7 +726,7 @@ python3 modtools/patch_update.py --model cdj850 --list        # mods of one play
 python3 modtools/assemble.py main                             # .s -> .bin after editing a routine
 python3 modtools/patch_update.py --model cdj850 C850MAIN.UPD C850MAIN_MOD.UPD tempo_wide dsp_probe
 python3 modtools/validate.py --model cdj850 --stock C850MAIN.UPD C850MAIN_MOD.UPD
-python3 modtools/patch_main.py --model cdj850 --flash extract/cdj850/flash_cdj850.bin flash_mod.bin tempowide
+python3 modtools/patch_image.py --model cdj850 --flash extract/cdj850/flash_cdj850.bin flash_mod.bin tempowide
 ```
 
 The last line patches an installed flash image for the emulator to boot

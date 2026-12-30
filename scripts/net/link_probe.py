@@ -16,9 +16,9 @@ capture_link.py), and its ALIVE goes to the subnet broadcast address on UDP
 20808, never to 224.76.78.75. So every mode that talks to the deck does it on
 that segment with --segment, the way dhcp_server.py does.
 
-  usage: link_probe.py --listen [--segment G:P] [--seconds S]
-         link_probe.py --ping DECK_IP:PORT [--segment G:P] [-n ROUND_TRIPS] [--measurements M]
-         link_probe.py --score capture.pcap|SECONDS [--segment G:P] [--measurements M]
+  usage: python3 -m scripts.net.link_probe --listen [--segment G:P] [--seconds S]
+         python3 -m scripts.net.link_probe --ping DECK_IP:PORT [--segment G:P] [-n ROUND_TRIPS] [--measurements M]
+         python3 -m scripts.net.link_probe --score capture.pcap|SECONDS [--segment G:P] [--measurements M]
                        [--bpm B --pitch PERCENT] [--rate-tol T] [--expect-none]
 
 --listen prints every Link message it sees. --ping runs Link's own measurement
@@ -36,8 +36,8 @@ import sys
 import time
 from collections import namedtuple
 
-from score_link import MAGIC, parse
-from segment import arp_reply, join_group, read_pcap, split_group, udp_frame
+from scripts.net.score_link import MAGIC, parse
+from scripts.net.segment import arp_reply, join_group, read_pcap, split_group, udp_frame
 
 LINK_GROUP = '224.76.78.75'
 LINK_PORT = 20808

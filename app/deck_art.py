@@ -9,12 +9,11 @@ import os
 
 from PIL import Image, ImageDraw
 
-import keys as K
-import painter as ART
-from art import Art, _stored
-from console_art import ConsoleArt
-from face_art import _colour
-from painter import Painter
+from app import keys as K, painter as ART
+from app.art import Art, _stored
+from app.console_art import ConsoleArt
+from app.face_art import _colour
+from app.painter import Painter
 
 
 class DeckArt(ConsoleArt):

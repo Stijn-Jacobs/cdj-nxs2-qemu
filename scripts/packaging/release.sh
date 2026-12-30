@@ -14,4 +14,4 @@ E="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 bash "$E/build.sh" all runner vm m68k
 PY=python3
 command -v python3 >/dev/null 2>&1 || PY=python
-exec "$PY" "$E/scripts/packaging/package.py" "$@"
+exec "$PY" "$E" scripts.packaging.package "$@"

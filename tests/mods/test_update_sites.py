@@ -26,10 +26,10 @@ import pytest
 import check_image
 import check_update
 import modelfw
-import patch_main
 import patch_update
 from firmware.formats import upd
 from helpers import path
+from patch_image import IMAGES
 
 NOTE = path("tests", "mods", "update_sites.json")
 UPDATES = {
@@ -40,7 +40,7 @@ UPDATES = {
 }
 UNPACKED = {("cdj2000nxs2", "main"): path("..", "extract", "main_unpacked.bin"),
             ("cdj2000nxs2", "gui"): path("..", "extract", "gui_unpacked.bin")}
-MODELS = sorted(patch_main.PATCH_SETS)
+MODELS = sorted(IMAGES["main"].sets)
 NOT_WHERE = {"what", "imports", "args"}         # say nothing about what is written over the player's code
 
 
@@ -89,7 +89,7 @@ def validate(model, target):
     assert {state for state, _ in report.values()} == {"applied"}, report
     assert out != image
     rep = check_update.Report()
-    profile = mod.PATCH_SETS[model].profile
+    profile = mod.sets[model].profile
     if target == "gui":
         check_image.check_gui_image(image, out, profile, spans, rep)
     else:

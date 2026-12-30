@@ -5,7 +5,8 @@
 #define XDJXZ_H
 #include "sh7269.h"
 
-#define TYPE_CDJ_I2C_REGS   "cdj-i2c-regs"
+#include "../../common/i2c_regs.h"
+
 
 /*
  * The D810's SPI boot wire on a SCIF, carried to c6747run over the chardev

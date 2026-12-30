@@ -11,16 +11,11 @@ Linux player (launcher/panel_share.py) `<tag> sent ...` is a level the bridge se
 
 import base64
 import binascii
-import os
 import socket
 import sys
 import threading
 import time
 import types
-
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "midi"))
 
 
 def _import_leds():
@@ -31,13 +26,13 @@ def _import_leds():
     every app user install a MIDI library.
     """
     try:
-        import leds
+        from midi import leds
     except ModuleNotFoundError as e:
         if e.name != "mido":
             raise
         sys.modules["mido"] = types.ModuleType("mido")
         try:
-            import leds
+            from midi import leds
         finally:
             # Only leds may see the stand-in: anything that imports mido later
             # must still find it missing.

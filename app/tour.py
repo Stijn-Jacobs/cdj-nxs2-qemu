@@ -11,10 +11,9 @@ on the keyboard or on a controller, or with Next.
 import pygame
 from PIL import Image, ImageDraw
 
-import gfx
-import painter as ART
+from app import gfx, painter as ART
 from launcher.booth import RUNNING
-from unit_window import monitors
+from app.unit_window import monitors
 
 BG, RULE, EDGE = (20, 22, 26), (52, 56, 64), (84, 176, 255)
 TITLE, TEXT, DIM = (236, 239, 244), (190, 195, 203), (130, 136, 146)

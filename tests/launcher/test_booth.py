@@ -15,15 +15,11 @@ from types import SimpleNamespace
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from helpers import profile_path  # noqa: E402
-from launcher import booth, booth_run, chain, conf, headphones, model, setup, start, units  # noqa: E402
-from launcher.console import Console  # noqa: E402
-from launcher.layout import Layout  # noqa: E402
-from launcher.setup import Setup, parse_args  # noqa: E402
+from helpers import profile_path
+from launcher import booth, booth_run, chain, conf, headphones, model, setup, start, units
+from launcher.console import Console
+from launcher.layout import Layout
+from launcher.setup import Setup, parse_args
 
 BASE = """MODEL_TITLE="%s"
 MODEL_KIND=%s
@@ -414,7 +410,7 @@ def test_one_window_draws_every_machine_and_each_gets_the_file_it_joins_by(tmp_p
     mixer, _hub, _link, players = booth_run.parts(lay, b, (41900, 41870, 41860, 41861), "g:1", {0: 7220, 1: 7203, 2: 7204})
     win, drawn = booth_run.window(lay, b, mixer, players, ["py"], str(tmp_path / "b"), 7240)
     assert win.argv[-2:] == ["--booth-line", "7240"]
-    assert win.argv[2:4] == ["--booth", str(tmp_path / "b-window")] and not os.listdir(tmp_path)
+    assert win.argv[2:5] == ["app.virtual_deck", "--booth", str(tmp_path / "b-window")] and not os.listdir(tmp_path)
     assert [(u["channel"], u["model"]) for u in drawn["units"]] == [(0, "djm450"), (1, "cdj2000nxs2"), (2, "cdj2000nxs")]
     assert [p.env["CDJ_APP_ATTACH"] for p in (mixer, players[1], players[2])] == [u["attach"] for u in drawn["units"]]
     assert "CDJ_PANEL_KEYSOCK" not in players[1].env and "CDJ_PANEL_KEYSOCK" in players[2].env
@@ -423,7 +419,7 @@ def test_one_window_draws_every_machine_and_each_gets_the_file_it_joins_by(tmp_p
 def test_a_machines_app_goes_to_the_booths_window_when_one_is_named(tmp_path):
     attach = str(tmp_path / "app1")
     env = {"CDJ_APP_ATTACH": attach, "CDJ_APP_GUI_LOGS": "/logs"}
-    app = chain.open_app(["py", "x/app/virtual_deck.py", "--model", "xdj700"], env)
+    app = chain.open_app(["py", "x", "app.virtual_deck", "--model", "xdj700"], env)
     assert json.load(open(attach)) == ["--model", "xdj700", "--gui-logs", "/logs"] and app.poll() is None
     app.terminate()
     assert os.listdir(tmp_path) == []

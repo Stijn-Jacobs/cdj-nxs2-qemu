@@ -3,7 +3,6 @@
 frame, the jog's top plate as the touch the player reads, and the SLIP REV
 lever."""
 import os
-import sys
 import time
 
 import pytest
@@ -12,11 +11,8 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 pygame = pytest.importorskip("pygame")
 
-APP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
 
-import virtual_deck as V  # noqa: E402
+from app import virtual_deck as V  # noqa: E402
 from players.cdj3000x import actions as x3  # noqa: E402
 
 

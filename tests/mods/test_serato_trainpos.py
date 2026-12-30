@@ -14,11 +14,15 @@ import struct
 
 import pytest
 
-import patch_gui
+import patch_image
+import routines
 import sigfind
 from players.cdj2000nxs2 import firmware as nxs2
 from helpers import path
 from sh2a import MASK, Memory, Sh2a, signed
+
+GUI = patch_image.IMAGES['gui']
+GUI_MODS = patch_image.PATCH_SETS['gui']['cdj2000nxs2'].mods
 
 REAL_GUI = path('..', 'extract', 'gui_unpacked.bin')
 needs_real_gui = pytest.mark.skipif(not os.path.exists(REAL_GUI),
@@ -30,7 +34,7 @@ SAVED = STACK - 0x100
 SYSTEM_TIME = 0x0E52E9FC
 TICK_ENABLE = 0x0E5BC274
 STATE_WORDS = 14
-BLOB = open(patch_gui.blob_path('x3000trainpos'), 'rb').read()
+BLOB = open(routines.blob('gui', 'x3000trainpos'), 'rb').read()
 STATE = len(BLOB) - 4 * STATE_WORDS
 
 
@@ -321,12 +325,12 @@ def test_the_hook_sits_in_the_renderer_and_the_image_passes_the_validator():
     with open(REAL_GUI, 'rb') as f:
         stock = f.read()
     spans = {}
-    out = patch_gui.patch(stock, ['x3000trainpos', 'x3000keepwave'], spans=spans)
+    out = GUI.patch(stock, ['x3000trainpos', 'x3000keepwave'], spans=spans)
     rep = check_update.Report()
     check_image.check_gui_image(stock, out, nxs2.GUI_PROFILE, spans, rep)
     assert not rep.failed, [text for state, text in rep.lines if state == 'FAIL']
     report = {}
-    assert patch_gui.patch(out, ['x3000trainpos'], report=report) == out
+    assert GUI.patch(out, ['x3000trainpos'], report=report) == out
     assert report['x3000trainpos'][0] == 'present'
 
 
@@ -344,7 +348,7 @@ def test_the_site_is_in_the_centre_waveform_renderer_that_wave3_is_already_in():
     with open(REAL_GUI, 'rb') as f:
         image = sigfind.Image(nxs2.GUI_PROFILE, f.read())
     for name in ('wave3', 'x3000trainpos'):
-        mod = patch_gui.MODS[name]
+        mod = GUI_MODS[name]
         site = sigfind.find_sig(image, mod)
         first, last = (image.addr_of(site + 2 * k) for k in (mod.start, mod.end - 1))
         assert RENDERER[0] <= first and last < RENDERER[1], name
@@ -382,6 +386,6 @@ def renderer_set_up(image, position, count, zoom, enable):
 def test_the_renderer_sets_up_the_same_columns_as_stock(zoom, position, count):
     with open(REAL_GUI, 'rb') as f:
         stock = f.read()
-    hooked = patch_gui.patch(stock, ['x3000trainpos'])
+    hooked = GUI.patch(stock, ['x3000trainpos'])
     assert (renderer_set_up(hooked, position, count, zoom, 1)
             == renderer_set_up(stock, position, count, zoom, 1))

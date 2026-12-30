@@ -28,9 +28,11 @@ import argparse
 import os
 import sys
 import xml.sax.saxutils as sax
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import bpm_estimate  # noqa: E402
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from scripts.media import bpm_estimate
 
 try:
     import mutagen

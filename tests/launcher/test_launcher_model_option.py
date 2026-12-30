@@ -12,8 +12,6 @@ from types import SimpleNamespace
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from launcher import conf, deck, dsp_module, host, model, rig, sites, start  # noqa: E402
 from launcher.console import Console  # noqa: E402
@@ -204,7 +202,6 @@ def test_deck_runs_another_main_image_with_the_knobs_of_that_image(tree, tmp_pat
     installed = os.path.join(tree.extract, "cdj900nxs", "main_unpacked.bin")
     # The installed image carries the C6747 program with its main loop 0x4CD0C
     # in; the other one carries none.
-    sys.path.insert(0, os.path.join(EMU, "modtools"))
     import sigfind
     from players.cdj900nxs import firmware as cdj900nxs
     loop = cdj900nxs.DSP_IDLE

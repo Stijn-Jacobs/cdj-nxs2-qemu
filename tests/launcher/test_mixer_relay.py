@@ -2,17 +2,15 @@
 """The line between the drawn mixer and its panel stand-in: what the app sends
 becomes the controls frame, and only the main's own lamp frames come back."""
 
-import os
+import contextlib
 import socket
-import sys
+import threading
+import time
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import mixer_panel, mixer_relay  # noqa: E402
+from launcher import mixer_panel, mixer_relay
+from scripts.run import client_line
 
 PLAYER = "djm900nxs2"
 LAY = mixer_panel.layout(PLAYER)
@@ -144,3 +142,59 @@ def test_a_player_without_a_known_lamp_frame_takes_the_controls_and_shows_no_lam
     for s in (app, panel, *relay.apps, *relay.panels, *(k.fileobj for k in list(relay.sel.get_map().values()))):
         s.close()
     relay.sel.close()
+
+
+def test_an_app_that_never_reads_holds_up_nobody(link, monkeypatch, capsys):
+    """Lamp frames without a break while one app sleeps: a key of the other's
+    still goes down and up at the panel, and the sleeper's own is let go."""
+    relay, app, panel = link
+    monkeypatch.setattr(client_line, "GIVE_UP_S", 1.0)
+    size, running = LAY["controls"], threading.Event()
+    running.set()
+
+    def turn():
+        while running.is_set():
+            relay.step(0.05)
+
+    def lamps():
+        with contextlib.suppress(OSError):
+            while running.is_set():
+                panel.sendall(bytes(relay.lamp_size) * 20)
+                time.sleep(0.002)
+
+    def read():
+        with contextlib.suppress(OSError):
+            while running.is_set() and app.recv(65536):
+                pass
+
+    def at_panel(bit, down):
+        """Seconds until the panel has the key like this."""
+        began = time.monotonic()
+        while bool(frame(panel, size)[3] & bit) != down:
+            pass
+        return time.monotonic() - began
+    assert frame(panel, size) == mixer_relay.initial(LAY)
+    asleep = socket.socket()
+    asleep.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)    # or the system reads megabytes for it
+    asleep.connect(app.getpeername())
+    threads = [threading.Thread(target=f, daemon=True) for f in (turn, lamps, read)]
+    threads[0].start()
+    try:
+        asleep.sendall(b"mx1 p0x03:0x10:hold\n")
+        at_panel(0x10, True)
+        for thread in threads[1:]:
+            thread.start()
+        slowest, end = 0.0, time.monotonic() + 30
+        while len(relay.apps) == 2 and time.monotonic() < end:
+            for op, down in (("hold", True), ("rel", False)):
+                app.sendall(b"mx1 p0x03:0x08:%s\n" % op.encode())
+                slowest = max(slowest, at_panel(0x08, down))
+        app.sendall(b"mx1 p0x03:0x08:hold\n")
+        at_panel(0x08, True)
+        assert slowest < 0.05, slowest
+        assert len(relay.apps) == 1 and not relay.controls[3] & 0x10
+        assert capsys.readouterr().out.count("hung up on a client") == 1
+    finally:
+        running.clear()
+        threads[0].join(5)
+        asleep.close()

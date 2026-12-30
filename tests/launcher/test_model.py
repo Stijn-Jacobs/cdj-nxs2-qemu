@@ -5,14 +5,11 @@ one multi-line quoted field (MODEL_EXPECTED)."""
 
 import glob
 import os
-import sys
 from types import SimpleNamespace
 
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from firmware import containers  # noqa: E402
 from helpers import profile_path  # noqa: E402

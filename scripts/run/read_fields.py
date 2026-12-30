@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Read what a deck shows about the loaded track from its screen captures:
 whether the title, key and BPM fields are drawn, a signature of each (so two
@@ -14,7 +13,7 @@ The regions are per player, and a player's map holds only the fields its
 track view shows; a --model without a map prints {"regions": null}, and so
 does a film that ends with the clock standing still.
 
-  usage: read_fields.py --model ID [--crops DIR] <frame> [<frame> ...]
+  usage: python3 -m scripts.run.read_fields --model ID [--crops DIR] <frame> [<frame> ...]
          prints one JSON object; each text field is read from the last frame,
          with first_frame the number of frames it came after the deck had
          the track up (0: with it; a deck that analyses a track itself
@@ -25,13 +24,11 @@ import argparse
 import hashlib
 import json
 import os
-import sys
 from collections import Counter
 
 from PIL import Image
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from launcher import screen  # noqa: E402
+from launcher import screen
 
 # The regions are the "fields" of players/<id>/screen.json (x0, y0, x1, y1):
 #   title   the track title, after the note glyph, up to the key box

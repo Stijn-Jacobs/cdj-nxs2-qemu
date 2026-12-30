@@ -8,9 +8,7 @@ import struct
 
 import pytest
 
-import link_probe
-import score_link
-import tempo_master as tm
+from scripts.net import link_probe, score_link, tempo_master as tm
 
 DECK_MAC = bytes.fromhex('020000000001')
 DECK_IP = '192.168.50.10'

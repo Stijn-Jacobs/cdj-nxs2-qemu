@@ -16,7 +16,8 @@ and clear bits.
 The window and a controller's bridge can both be connected: each hears what the
 other sends as `<tag> sent p<off>:<val>:<op>`, and one that connects gets the
 last value of every knob, fader and switch the same way. The keys of one that
-leaves are let go.
+leaves are let go. One that does not read holds up nobody and is hung up on after
+a few seconds (scripts/run/client_line.py).
 
 The lamp frames the main CPU sends its panel come back on the same link and go
 to the app as `<tag> state pnl <hex>`, repeated every second so that it knows
@@ -24,18 +25,16 @@ the mixer is still there: until the stand-in, which passes a frame on at least
 once a second while the MCU sends, has been silent for STALE_S. A player whose lamp frame is not worked out has none
 in its layout: what its main CPU sends the panel is then left alone.
 
-  usage: mixer_relay.py <player> <tag> <app port> <panel port>
+  usage: python -m launcher.mixer_relay <player> <tag> <app port> <panel port>
 """
-import os
 import re
 import selectors
 import socket
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from launcher.mixer_panel import build, layout  # noqa: E402
+from launcher.mixer_panel import build, layout
+from scripts.run.client_line import ClientLine
 
 REPEAT_S = 1.0
 STALE_S = 5.0
@@ -91,7 +90,7 @@ class Relay:
         self.held = {}                  # each app: the keys it has down, as (offset, bits)
         self.pending = {}               # each connection: what it sent short of a whole line or frame
         self.sel = selectors.DefaultSelector()
-        self.apps, self.panels = set(), set()
+        self.apps, self.panels = {}, set()      # each app's ClientLine by its socket; the panels' sockets
         for port, clients in ((app_port, self.apps), (panel_port, self.panels)):
             server = socket.create_server(("127.0.0.1", port))
             self.sel.register(server, selectors.EVENT_READ, clients)
@@ -106,6 +105,8 @@ class Relay:
                 self._accept(key.fileobj, key.data)
             else:
                 self._read(key.fileobj)
+        for app in [s for s, line in self.apps.items() if line.gone]:
+            self._drop(app)
         if self.lamps and time.monotonic() - self.heard >= STALE_S:
             self.lamps = None
         if self.lamps and time.monotonic() >= self.repeat:
@@ -114,14 +115,15 @@ class Relay:
     def _accept(self, server, clients):
         s, _ = server.accept()
         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        clients.add(s)
         self.pending[s] = b""
         self.sel.register(s, selectors.EVENT_READ, None)
         if clients is self.panels:
+            clients.add(s)
             self._send(s, self.controls)
             return
+        clients[s] = ClientLine(s)
         if self.levels:
-            self._send(s, b"".join(self._sent(d) for d in self.levels.values()))
+            clients[s].put(b"".join(self._sent(d) for d in self.levels.values()))
         if self.lamps:
             self._show()
 
@@ -132,7 +134,8 @@ class Relay:
         if self.pending.pop(s, None) is None:
             return
         self.sel.unregister(s)
-        self.apps.discard(s)
+        if s in self.apps:
+            self.apps.pop(s).close()
         self.panels.discard(s)
         s.close()
         if not self.panels:
@@ -187,8 +190,9 @@ class Relay:
             elif op.startswith(("w", "f")):
                 self.levels[m[1], op] = datagram
         if told:
-            for app in [a for a in self.apps if a is not sender]:
-                self._send(app, told)
+            for app, line in self.apps.items():
+                if app is not sender:
+                    line.put(told)
         if controls != self.controls:
             self.controls = controls
             for panel in list(self.panels):
@@ -196,8 +200,8 @@ class Relay:
 
     def _show(self):
         self.repeat = time.monotonic() + REPEAT_S
-        for app in list(self.apps):
-            self._send(app, b"%s state pnl %s\n" % (self.tag.encode(), self.lamps.hex().encode()))
+        for line in self.apps.values():
+            line.put(b"%s state pnl %s\n" % (self.tag.encode(), self.lamps.hex().encode()), lamp=True)
 
 
 if __name__ == "__main__":

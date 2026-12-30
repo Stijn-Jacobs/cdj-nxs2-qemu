@@ -51,7 +51,7 @@ def main(argv, linked=False):
     # resolved to a native path (cygpath's, or the OS temp dir), so the relay
     # has to be told it explicitly or it binds a socket nothing ever reaches --
     # the deck stays "Starting up" and its panel keys go nowhere.
-    helpers = [subprocess.Popen(host.python_argv() + [os.path.join(lay.run, "midi_relay.py"), "--tags", tags,
+    helpers = [subprocess.Popen(host.python_argv() + host.module("scripts.run.midi_relay") + ["--tags", tags,
                                                       "--port", port,
                                                       "--socket-pattern", "%s/cdj-panel-keys-<tag>.sock" % lay.tmp,
                                                       "--state-pattern", "%s/cdj-panel-state-<tag>.sock" % lay.tmp],
@@ -59,8 +59,8 @@ def main(argv, linked=False):
     pcap = os.path.join(lay.tmp, "j2-%s.pcap" % tag)
     if linked and env.get("SNIFF") == "1":
         with open(os.path.join(lay.tmp, "j2-%s.sniff" % tag), "wb") as log:
-            helpers.append(subprocess.Popen(host.python_argv() + [
-                os.path.join(lay.scripts, "net", "capture_link.py"), env["GROUP"], pcap],
+            helpers.append(subprocess.Popen(host.python_argv() + host.module("scripts.net.capture_link") + [
+                env["GROUP"], pcap],
                 stdout=log, stderr=subprocess.STDOUT))
         chain.say("[%s] capturing the segment -> /tmp/j2-%s.pcap" % (tag, tag))
     env["NDECKS"] = str(n)
@@ -82,7 +82,7 @@ def main(argv, linked=False):
     if env.get("SNIFF") == "1" and os.path.isfile(pcap):
         chain.say("")
         chain.say("===== what reached the wire =====")
-        subprocess.run(host.python_argv() + [os.path.join(lay.scripts, "net", "score_link.py"), pcap])
+        subprocess.run(host.python_argv() + host.module("scripts.net.score_link") + [pcap])
     chain.say("")
     chain.say("===== leases =====")
     try:

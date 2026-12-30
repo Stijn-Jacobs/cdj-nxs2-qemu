@@ -12,7 +12,7 @@ import sys
 import pytest
 
 from helpers import path
-from launcher import model as cdj_model
+from launcher import host, model as cdj_model
 
 PAGE = path("web", "patch")
 ENTRY = ("index.html", "page.js", "worker.js")
@@ -110,7 +110,8 @@ def test_no_code_names_a_mod_or_a_player():
 def test_the_players_are_in_the_built_page_before_any_script_has_run(tmp_path):
     with open(os.path.join(PAGE, "index.html"), encoding="utf-8") as fh:
         (tmp_path / "index.html").write_text(fh.read(), encoding="utf-8")
-    subprocess.run([sys.executable, path("scripts", "web", "export_mods.py"), str(tmp_path / "mods.json"), str(tmp_path / "index.html")],
+    subprocess.run([sys.executable, *host.module("scripts.web.export_mods"),
+                    str(tmp_path / "mods.json"), str(tmp_path / "index.html")],
                    check=True, capture_output=True, timeout=120)
     players = json.loads((tmp_path / "mods.json").read_text(encoding="utf-8"))["players"].values()
     page = (tmp_path / "index.html").read_text(encoding="utf-8")

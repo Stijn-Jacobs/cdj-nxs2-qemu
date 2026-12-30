@@ -12,11 +12,14 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
+import routines
 import sigfind
 import sigpatch
 from test_main_osc import Sh4
 from helpers import stock_mods
+
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 SITE = 0x102                    # span start; not 4-aligned, like the firmware's
 RESUME = SITE + 16
@@ -32,7 +35,7 @@ N = 48
 
 def build_image():
     d = bytearray(0x8000)
-    for k, op in enumerate(patch_main.MODS['wave3data'].sig):
+    for k, op in enumerate(MAIN_MODS['wave3data'].sig):
         struct.pack_into('<H', d, SITE + 2 * k, op)
     d[0x40:0x100] = b'\xA5' * 0xC0      # what an unrelocated pointer would read
     d[CAVE[0]:CAVE[1]] = b'\xff' * (CAVE[1] - CAVE[0])
@@ -43,8 +46,8 @@ def build_image():
 
 def patched_image():
     profile, data = build_image()
-    mods = stock_mods({'wave3data': patch_main.MODS['wave3data']})
-    image = bytearray(sigpatch.patch(profile, patch_main.blob_path, data, mods, ['wave3data']))
+    mods = stock_mods({'wave3data': MAIN_MODS['wave3data']})
+    image = bytearray(sigpatch.patch(profile, lambda name: routines.blob('main', name), data, mods, ['wave3data']))
     at = image.find(struct.pack('<I', DETAIL), CAVE[0])
     image[at:at + 4] = struct.pack('<I', DETAIL_LOW)
     return bytes(image)

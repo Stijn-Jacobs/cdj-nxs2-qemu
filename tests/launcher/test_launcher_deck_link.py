@@ -1,14 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """DJLINK=1 on an older player: the segment its single window joins."""
 
-import os
-import sys
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import deck, host  # noqa: E402
+from launcher import deck, host
 
 
 def test_link_is_off_unless_asked_for():

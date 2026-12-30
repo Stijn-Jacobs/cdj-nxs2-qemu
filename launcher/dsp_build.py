@@ -322,7 +322,7 @@ class Build:
         elif not os.path.isfile(self.lib):
             lacks.append("needs " + self.lib)
         lacks += ["needs %s (./setup.sh makes it)" % f for f in deck.missing_images(self.lay, self.m)]
-        if not os.path.isfile(self.stick):
+        if self.m.has_stick and not os.path.isfile(self.stick):
             lacks.append("needs the USB image %s (./setup.sh makes it)" % self.stick)
         return lacks
 

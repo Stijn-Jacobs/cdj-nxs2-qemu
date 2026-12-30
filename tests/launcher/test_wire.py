@@ -1,17 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The steps' "shows" and "sends" conditions and a press that holds a second
 key, without a deck."""
-import os
 import socket
 import struct
-import sys
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import probe, wire  # noqa: E402
-from scripts.net import segment  # noqa: E402
+from launcher import probe, wire
+from scripts.net import segment
 
 
 def test_a_udp_frame_gives_its_port_and_payload():

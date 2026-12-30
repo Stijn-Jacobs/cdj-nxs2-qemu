@@ -5,8 +5,10 @@ import os
 
 import pytest
 
-import patch_gui
+import patch_image
 from helpers import path
+
+GUI = patch_image.IMAGES['gui']
 
 REAL_GUI = path('..', 'extract', 'gui_unpacked.bin')
 needs_gui = pytest.mark.skipif(not os.path.exists(REAL_GUI), reason='extract/gui_unpacked.bin not present')
@@ -20,7 +22,7 @@ def test_only_the_two_count_stores_become_nops():
     with open(REAL_GUI, 'rb') as f:
         stock = f.read()
     report = {}
-    out = patch_gui.patch(stock, ['x3000keepwave'], 'cdj2000nxs2', report)
+    out = GUI.patch(stock, ['x3000keepwave'], 'cdj2000nxs2', report)
     assert report['x3000keepwave'] == ('applied', '')
     changed = [k for k in range(len(stock)) if stock[k] != out[k]]
     assert changed == [at + k for at in COUNT_STORES for k in (0, 1)]
@@ -30,7 +32,7 @@ def test_only_the_two_count_stores_become_nops():
 @needs_gui
 def test_a_patched_image_is_recognised():
     with open(REAL_GUI, 'rb') as f:
-        once = patch_gui.patch(f.read(), ['x3000keepwave'], 'cdj2000nxs2')
+        once = GUI.patch(f.read(), ['x3000keepwave'], 'cdj2000nxs2')
     report = {}
-    assert patch_gui.patch(once, ['x3000keepwave'], 'cdj2000nxs2', report) == once
+    assert GUI.patch(once, ['x3000keepwave'], 'cdj2000nxs2', report) == once
     assert report['x3000keepwave'] == ('present', '')

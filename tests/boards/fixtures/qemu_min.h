@@ -119,6 +119,11 @@ typedef struct { uint64_t (*get_pc)(CPUState *); } CPUClass;
 static inline void g_free_at(void *p) { free(*(void **)p); }
 #define g_autofree __attribute__((cleanup(g_free_at)))
 #define g_malloc malloc
+#define qatomic_read(p) __atomic_load_n(p, __ATOMIC_RELAXED)
+#define qatomic_set(p, v) __atomic_store_n(p, v, __ATOMIC_RELAXED)
+#define qatomic_or(p, v) ((void)__atomic_fetch_or(p, v, __ATOMIC_SEQ_CST))
+#define qatomic_and(p, v) ((void)__atomic_fetch_and(p, v, __ATOMIC_SEQ_CST))
+#define barrier() __asm__ volatile("" ::: "memory")
 #define ctz64 __builtin_ctzll
 #define error_setg(errp, ...) abort()
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))

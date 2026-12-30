@@ -12,11 +12,13 @@ import struct
 import pytest
 
 import modelfw
-import patch_main
+import patch_image
 import routines
 import sigpatch
 from helpers import mod_row, path, run_script
 from test_main_phrase import RET, STACK, Sh4
+
+MAIN = patch_image.IMAGES['main']
 
 REAL_MAIN = path('..', 'extract', 'main_unpacked.bin')
 REAL_UPD = path('..', 'fw', 'unzipped', 'C2KNXS2.UPD')
@@ -41,7 +43,7 @@ def stock():
 
 @pytest.fixture(scope='module')
 def patched(stock):
-    return patch_main.patch(stock, BOTH, 'cdj2000nxs2', {}, {})
+    return MAIN.patch(stock, BOTH, 'cdj2000nxs2', {}, {})
 
 
 def string_at(image, slot):
@@ -87,7 +89,7 @@ def test_only_the_identity_changes_not_the_configuration_or_the_other_device(sto
 @needs_main
 def test_the_pid_is_the_one_asked_for(stock, monkeypatch):
     monkeypatch.setenv('CDJ_3000X_PID', '0x0051')
-    out = patch_main.patch(stock, ['x3000ident'], 'cdj2000nxs2', {}, {})
+    out = MAIN.patch(stock, ['x3000ident'], 'cdj2000nxs2', {}, {})
     assert struct.unpack_from('<H', out, DEVICE + 10) == (0x0051,)
 
 
@@ -102,7 +104,7 @@ def test_a_pid_that_is_not_16_bit_hex_is_refused(text):
 @needs_main
 def test_it_is_reported_applied_then_present_and_a_second_run_changes_nothing(stock, patched):
     report = {}
-    again = patch_main.patch(patched, BOTH, 'cdj2000nxs2', report, {})
+    again = MAIN.patch(patched, BOTH, 'cdj2000nxs2', report, {})
     assert report == {name: ('present', '') for name in BOTH}
     assert again == patched
 
@@ -112,21 +114,21 @@ def test_a_firmware_whose_strings_differ_is_left_alone(stock):
     odd = bytearray(stock)
     odd[STRINGS + 4 + 2] ^= 1
     report = {}
-    out = patch_main.patch(bytes(odd), ['x3000ident'], 'cdj2000nxs2', report, {})
+    out = MAIN.patch(bytes(odd), ['x3000ident'], 'cdj2000nxs2', report, {})
     assert report['x3000ident'][0] == 'skipped' and out == bytes(odd)
 
 
 def test_an_image_without_the_table_is_left_alone():
     report = {}
     image = bytes(range(256)) * 64
-    assert patch_main.patch(image, BOTH, 'cdj2000nxs2', report, {}) == image
+    assert MAIN.patch(image, BOTH, 'cdj2000nxs2', report, {}) == image
     assert report['x3000ident'] == ('skipped', 'table found 0 times')
 
 
 @needs_main
 def test_written_ranges_are_what_changed_and_none_is_longer_than_a_call_site(stock, patched):
     spans = {}
-    patch_main.patch(stock, BOTH, 'cdj2000nxs2', {}, spans)
+    MAIN.patch(stock, BOTH, 'cdj2000nxs2', {}, spans)
     written = sorted((off, off + size) for items in spans.values() for off, size, kind in items)
     assert written == check_image.changed_ranges(stock, patched)
     assert all(hi - lo <= check_image.MAX_SITE_BYTES for lo, hi in written)
@@ -139,7 +141,7 @@ MIDI = BOTH + ['x3000midi']
 
 @pytest.fixture(scope='module')
 def repacked(stock):
-    return patch_main.patch(stock, MIDI, 'cdj2000nxs2', {}, {})
+    return MAIN.patch(stock, MIDI, 'cdj2000nxs2', {}, {})
 
 
 def usb_descriptors(config):
@@ -233,7 +235,7 @@ def test_the_24_bit_audio_alternate_is_gone(stock, repacked):
 
 @needs_main
 def test_the_repack_leaves_the_identity_and_the_strings_where_they_were(stock, repacked):
-    identity_only = patch_main.patch(stock, BOTH, 'cdj2000nxs2', {}, {})
+    identity_only = MAIN.patch(stock, BOTH, 'cdj2000nxs2', {}, {})
     pipes = slice(PIPE_TABLE, PIPE_TABLE + 50)
     assert repacked[STRINGS:pipes.start] == identity_only[STRINGS:pipes.start]
     assert repacked[pipes.stop:] == identity_only[pipes.stop:]
@@ -243,7 +245,7 @@ def test_the_repack_leaves_the_identity_and_the_strings_where_they_were(stock, r
 @needs_main
 def test_the_repack_is_declared_data_and_stays_out_of_boot_critical_code(stock):
     spans = {}
-    out = patch_main.patch(stock, MIDI, 'cdj2000nxs2', {}, spans)
+    out = MAIN.patch(stock, MIDI, 'cdj2000nxs2', {}, spans)
     assert all(kind == 'data' for _, _, kind in spans['x3000midi'])
     rep = check_update.Report()
     check_image.check_main_image(stock, out, modelfw.player('cdj2000nxs2').MAIN_PROFILE, spans, rep)
@@ -253,7 +255,7 @@ def test_the_repack_is_declared_data_and_stays_out_of_boot_critical_code(stock):
 @needs_main
 def test_the_repack_is_idempotent(repacked):
     report = {}
-    again = patch_main.patch(repacked, ['x3000midi'], 'cdj2000nxs2', report, {})
+    again = MAIN.patch(repacked, ['x3000midi'], 'cdj2000nxs2', report, {})
     assert report['x3000midi'] == ('present', '') and again == repacked
 
 
@@ -294,7 +296,7 @@ def test_a_real_update_with_the_mod_passes_the_validator(tmp_path):
 # -- registered and switched on as a mod ----------------------------------------------
 
 def test_registered_for_main_as_two_table_patches_on_1_87():
-    mods = patch_main.mods_for('cdj2000nxs2')
+    mods = MAIN.mods_for('cdj2000nxs2')
     for name in BOTH:
         assert isinstance(mods[name], sigpatch.DataPatch)
         assert mods[name].target == 'main' and mods[name].fw_versions == ('1.87',)

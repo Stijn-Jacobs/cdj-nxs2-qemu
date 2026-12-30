@@ -6,6 +6,6 @@
     "folder": "/CDJ-SET",
     "sticks": {"usb": "C:", "sd": "B:"},
     "full_speed": 1048576,
-    "states": {"playing": [3, 4, 7], "looping": 4, "cue": [6, 7]}
+    "states": {"playing": [3, 4, 7], "looping": 4, "cue": [6, 7], "paused": [5]}
   }
 }

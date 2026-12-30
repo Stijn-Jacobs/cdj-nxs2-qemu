@@ -61,18 +61,17 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(HERE, '..', 'scripts', 'firmware'))
+sys.path.insert(0, os.path.join(HERE, '..'))
 
 import check_image
 import check_update
 import modelfw
-import patch_gui
+import patch_image
 import patch_linux
-import patch_main
 import routines
 from firmware.formats import srec, upd
 
-PATCHERS = {'main': patch_main, 'gui': patch_gui, 'player': patch_linux}
+PATCHERS = {**patch_image.IMAGES, 'player': patch_linux}
 
 
 def match_known_mods(target, stock_img, out_img, model, version, rep):
@@ -364,12 +363,7 @@ def check_alone(data, model, rep, key=None):
 
 
 def profiles_for(model):
-    profiles = {}
-    for target, module in PATCHERS.items():
-        found = getattr(module, 'PATCH_SETS', {}).get(model)
-        if found:
-            profiles[target] = found.profile
-    return profiles
+    return {target: image.sets[model].profile for target, image in patch_image.IMAGES.items() if model in image.sets}
 
 
 def check_file(path, stock_path, model, key=None):

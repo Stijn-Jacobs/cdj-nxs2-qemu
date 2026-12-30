@@ -18,7 +18,7 @@ import functools
 import json
 import os
 
-import segdisplay
+from app import segdisplay
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SVG = os.path.join(HERE, "display.svg")

@@ -57,9 +57,10 @@ CDJ_SERVICE), not a behaviour change, and setup does not ask about it.
 import glob
 import json
 import os
+import subprocess
 from collections import namedtuple
 
-from . import model
+from . import host, model
 
 Mod = namedtuple("Mod", "key env on off default models description memory stick needs", defaults=("", "", ""))
 
@@ -186,3 +187,16 @@ def left_off(lay, model_id, c, env):
     """The mods switched on for another player that this one is not offered,
     e.g. from a cdj.conf set up for the CDJ-2000NXS2: start leaves them off."""
     return [m for m in load(lay) if not supports(m, model_id) and switched_on(m, c, env)]
+
+
+def patch_argv(lay, model_id, *args):
+    """The command line that patches a firmware image of a player."""
+    return host.python_argv() + [os.path.join(lay.emu, "modtools", "patch_image.py"), "--model", model_id, *args]
+
+
+def firmware_knobs(lay, model_id):
+    """[(knob, image, name)] of every firmware patch patch_image.py has for a
+    player: CDJ_MAIN_<NAME> or CDJ_GUI_<NAME>, after the image it is for."""
+    out = subprocess.run(patch_argv(lay, model_id, "--list"), capture_output=True, text=True, check=True).stdout
+    listed = [line.split()[:2] for line in out.splitlines()]
+    return [("CDJ_%s_%s" % (image[1:-1].upper(), name.upper()), image[1:-1], name) for name, image in listed]

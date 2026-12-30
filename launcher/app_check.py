@@ -262,14 +262,14 @@ class AppRun:
         for p in (self.drive, self.drive + ".out"):
             chain.remove(p)
         open(self.drive, "w").close()
-        argv = self.python + [os.path.join(self.lay.emu, "app", "virtual_deck.py"), "--decks", "1", "--hidden",
+        argv = self.python + host.module("app.virtual_deck") + ["--decks", "1", "--hidden",
                               "--vnc-base", str(self.vnc_base)]
         if self.m.is_rig:
             relay = str(host.pick_tcp_port(7202 + random.randrange(0, 400)))
             prefix = tag[:-1]
             with open(os.path.join(self.rundir, "app-relay.log"), "wb") as log:
-                self.procs.append(subprocess.Popen(host.python_argv() + [
-                    os.path.join(self.lay.run, "midi_relay.py"), "--tags", tag, "--port", relay,
+                self.procs.append(subprocess.Popen(host.python_argv() + host.module("scripts.run.midi_relay") + [
+                    "--tags", tag, "--port", relay,
                     "--socket-pattern", "%s/cdj-panel-keys-<tag>.sock" % self.lay.tmp,
                     "--state-pattern", "%s/cdj-panel-state-<tag>.sock" % self.lay.tmp],
                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT))

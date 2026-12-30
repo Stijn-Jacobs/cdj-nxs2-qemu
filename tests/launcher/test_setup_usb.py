@@ -8,13 +8,9 @@ import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher.console import Console  # noqa: E402
-from launcher.layout import Layout  # noqa: E402
-from launcher.setup import Options, Setup  # noqa: E402
+from launcher.console import Console
+from launcher.layout import Layout
+from launcher.setup import Options, Setup
 
 
 def _setup(tmp_path, dry=True, **opts):
@@ -35,15 +31,15 @@ def test_dry_run_previews_both_sources_when_neither_is_given(tmp_path, capsys):
     s = _setup(tmp_path)
     s.step_usb()
     out = capsys.readouterr().out
-    assert "make_usb_image.py <your rekordbox export>" in out
-    assert "collection_xml.py" in out and "baken expressport" in out
+    assert "make_usb_image <your rekordbox export>" in out
+    assert "collection_xml" in out and "baken expressport" in out
 
 
 def test_dry_run_music_takes_the_rekordbox_path(tmp_path, capsys):
     s = _setup(tmp_path, music=str(tmp_path))
     s.step_usb()
     out = capsys.readouterr().out
-    assert "make_usb_image.py" in out
+    assert "make_usb_image" in out
     assert "baken" not in out
 
 
@@ -56,9 +52,9 @@ def test_dry_run_tracks_takes_the_baken_path(tmp_path, capsys, monkeypatch):
     s.step_usb()
     out = capsys.readouterr().out
     assert "download the matching baken release asset" in out
-    assert "collection_xml.py" in out
+    assert "collection_xml" in out
     assert "expressport" in out
-    assert "make_usb_image.py" in out
+    assert "make_usb_image" in out
 
 
 def test_music_and_tracks_together_is_refused(tmp_path):
@@ -75,7 +71,7 @@ def test_an_existing_image_is_kept_non_interactively(tmp_path, capsys):
     s.step_usb()
     out = capsys.readouterr().out
     assert "USB image:" in out
-    assert "collection_xml.py" not in out
+    assert "collection_xml" not in out
 
 
 def test_expressport_argv_is_setups_command_with_an_optional_device_name():

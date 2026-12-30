@@ -13,7 +13,6 @@ import threading
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_c6747_pcmlanes import ais, connect, free_port
 from test_c6747_pcmstall import poke
 

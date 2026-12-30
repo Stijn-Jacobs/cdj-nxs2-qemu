@@ -34,9 +34,12 @@ import argparse
 import signal
 import sys
 import time
+from pathlib import Path
 
-import tempo_master as tm
-from segment import arp_reply, udp_frame
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from scripts.net import tempo_master as tm
+from scripts.net.segment import arp_reply, udp_frame
 
 MIXER = 33                          # the device number of every mixer
 MIXER_ROLE = 2                      # keep-alive bytes 0x25 and 0x34

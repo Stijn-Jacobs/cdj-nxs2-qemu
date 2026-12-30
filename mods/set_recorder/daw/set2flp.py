@@ -36,6 +36,24 @@ PLUGINS = flp.FL["plugins"]
 DRIFT_S = 0.004         # a clip shares a channel if it ends this close to where its own speed would
 
 
+class Bend:
+    """A lane that goes `down` below a control's middle at its bottom and `up` above it at its top."""
+
+    def __init__(self, down, up):
+        self.down, self.up = down, up
+        self.formula = "%s(0.5+(Input-0.5)*%.9f,0.5+(Input-0.5)*%.9f)" % ("Min" if down > up else "Max", 2 * down, 2 * up)
+
+    def lane(self, points):
+        """The points a lane has to have to give these."""
+        out = []
+        for beat, value in points:
+            if out and (value - 0.5) * (last[1] - 0.5) < 0:
+                out.append((last[0] + (beat - last[0]) * (0.5 - last[1]) / (value - last[1]), 0.5))
+            out.append((beat, min(1.0, max(0.0, 0.5 + (value - 0.5) / (2 * (self.up if value > 0.5 else self.down))))))
+            last = beat, value
+        return out
+
+
 class Export(setlog.Arranged):
     def __init__(self, folder, out, full_paths=False, follow_tempo=False, effects="recorded"):
         super().__init__(folder, follow_tempo, effects, flp.FL)
@@ -44,6 +62,7 @@ class Export(setlog.Arranged):
         # A deck's EQ knob is one band of the same kind on each of two inserts (trim + EQ, fader),
         # both on one lane, so the lane stays one thing to draw.
         self.eq = self.fitted_eq("flstudio", share=2)
+        self.tops = {"fader": 1.0, "xfader_gain": 1.0, **self.set.mixer.get("top", {})}
         self.project = flp.Project(os.path.basename(self.folder), self.tempo.steps[0][1])
         self.channels = {}      # the sampler channel of each setlog.Speed
         self.notes = []
@@ -93,16 +112,20 @@ class Export(setlog.Arranged):
 
     def offset(self):
         """What TRIM is turned down and MASTER up by, so that no insert has to go past its top."""
-        over = max([1.0] + [v / flp.MAX_GAIN for (_, event), changes in self.set.controls.items()
-                            if event == "trim" for _, v in changes])
-        top = max([1.0] + [v for _, v in self.set.controls.get((0, "master"), [])]) * over
+        trims = [[v for _, v in changes] for (_, event), changes in self.set.controls.items() if event == "trim"]
+        over = max([1.0] + [v / flp.MAX_GAIN for values in trims for v in values])
+        master = max([1.0] + [v for _, v in self.set.controls.get((0, "master"), [])])
+        whole = self.tops.get("trim", 0) / flp.MAX_GAIN
+        if whole > over and max(master, self.tops.get("master", 0)) * whole <= flp.MAX_GAIN and any(map(setlog.moves, trims)):
+            over = whole        # room for all of the knob's travel on its lane
+        top = master * over
         if top > flp.MAX_GAIN:
             self.notes.append("MASTER and TRIM together go past the mixer's top: the loudest parts are lower")
         return over
 
-    def add_control(self, inserts, deck, event, value_of, target, grouped=True):
-        """A control of the log on some inserts: a knob at rest sets them, one that moved gets a lane.
-        Returns the insert's starting value, 0..1."""
+    def add_control(self, inserts, deck, event, value_of, target, grouped=True, bend=None):
+        """A control of the log on some inserts: a knob at rest sets them, one that moved gets a lane,
+        whose top is the control's own. Returns the insert's starting value, 0..1."""
         changes = self.set.controls.get((deck, event))
         if not changes:
             return None
@@ -110,8 +133,10 @@ class Export(setlog.Arranged):
         if setlog.moves(values):
             name = ("Deck %d %s" % (deck, NAMES[event])) if deck else NAMES[event]
             track = self.project.track(name, COLORS[deck], grouped=grouped)
-            self.project.automation(name, [target(i) for i in inserts], setlog.curve(changes, self.tempo, self.end, value_of),
-                                    COLORS[deck], track, self.end_tick)
+            points = setlog.curve(changes, self.tempo, self.end, value_of)
+            top = max(value_of(self.tops[event]), *values) if event in self.tops and not bend else 1.0
+            self.project.automation(name, [target(i) for i in inserts], bend.lane(points) if bend else points,
+                                    COLORS[deck], track, self.end_tick, top, bend and bend.formula)
         return values[0]
 
     def add_deck(self, deck, offset):
@@ -139,12 +164,19 @@ class Export(setlog.Arranged):
                 insert.volume = round(flp.volume_of(1 / scale) * flp.VOLUME_MAX)
         for band, event in enumerate(setlog.EQ):
             value = self.add_control((deck, FADER_INSERT + deck), deck, event,
-                                     lambda db: flp.eq_of(self.eq.gain(band, db)), lambda i: flp.eq_target(i, band))
+                                     lambda db: flp.eq_of(self.eq.gain(band, db)), lambda i: flp.eq_target(i, band),
+                                     bend=self.eq_bend(band))
             if value is None:
                 continue
             for insert, (hz, width) in zip((first, fader), self.eq.bands[band]):
                 insert.eq[band] = round((value - 0.5) * 3600)
                 insert.eq_freq[band], insert.eq_q[band] = hz, width
+
+    def eq_bend(self, band):
+        """An EQ lane has the knob's own ends at its bottom and its top and 0 dB in the middle. None
+        where the knob's top is not known: the lane is then FL's whole band."""
+        ends = self.eq.ends(band)
+        return Bend(*(abs(flp.eq_of(db) - 0.5) for db in ends)) if ends else None
 
     def add_own(self, deck, place, to):
         """The effects of a deck that FL makes itself, each in an insert of its own or in one for each of its

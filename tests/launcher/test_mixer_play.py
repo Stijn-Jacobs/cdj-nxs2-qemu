@@ -14,8 +14,6 @@ import types
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from launcher import console, mixer_dsp, mixer_play, model, setup, units, vm, vm_snapshot  # noqa: E402
 

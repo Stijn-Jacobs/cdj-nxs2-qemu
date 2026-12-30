@@ -4,16 +4,13 @@ for each of its two DSPs and the panel's frames, each link on a port of its
 own; and the panel frames as the main CPU checks and reads them."""
 
 import os
-import sys
 from types import SimpleNamespace
 
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
-from launcher import chain, deck, dsp_module, mcu_chips, mixer_dsp, mixer_panel, model, start  # noqa: E402
+from launcher import chain, deck, dsp_module, host, mcu_chips, mixer_dsp, mixer_panel, model, start  # noqa: E402
 
 BASE = 41000
 
@@ -71,8 +68,8 @@ def test_each_dsp_has_a_boot_wire_and_a_runner_on_the_same_port(tree):
         ("sdsp", [runner, "-c", "1000000000000000", "-pollskip", "-aisboot", str(BASE + 2), "-aislog", log("sdsp"),
                   "-aisimage", image("sec5_DJMTOPNsdsp.bin")] + clock)]
     name, panel = runners[2]
-    assert name == "panel" and panel[1].endswith("mixer_panel.py")
-    assert panel[2:] == ["djm900nxs2", "0", "faders=%d" % (BASE + 3), "panel=%d" % (BASE + 4), "request=%d" % (BASE + 5)]
+    assert name == "panel" and panel[1:3] == host.module("launcher.mixer_panel")
+    assert panel[3:] == ["djm900nxs2", "0", "faders=%d" % (BASE + 3), "panel=%d" % (BASE + 4), "request=%d" % (BASE + 5)]
 
 
 def test_a_dry_run_lists_the_runners_before_the_board(tree, monkeypatch):
@@ -85,7 +82,7 @@ def test_a_dry_run_lists_the_runners_before_the_board(tree, monkeypatch):
     ran = [line for line in said if line.startswith("would run:")]
     assert len(ran) == 4
     assert runner in ran[0] and "-spiwords 131" in ran[0] and runner in ran[1] and "-spiwords" not in ran[1]
-    assert "mixer_panel.py" in ran[2] and " djm900nxs2 0 " in ran[2] and "qemu-system-aarch64 -M cdj-djm900nxs2," in ran[3]
+    assert " launcher.mixer_panel " in ran[2] and " djm900nxs2 0 " in ran[2] and "qemu-system-aarch64 -M cdj-djm900nxs2," in ran[3]
 
 
 def test_without_a_runner_the_board_runs_with_its_panel_only(tree):
@@ -166,10 +163,10 @@ def test_with_the_app_the_drawn_controls_reach_the_panel(tree):
     env["CDJ_MIXER_APP"] = "mx1:7220"
     _m, _argv, runners = plan(tree)
     argv = dict(runners)
-    assert argv["controls"][1].endswith("mixer_relay.py")
+    assert argv["controls"][1:3] == host.module("launcher.mixer_relay")
     port = str(BASE + 6)                # the one after the links' ports
-    assert argv["controls"][2:] == ["djm900nxs2", "mx1", "7220", port]
-    assert argv["panel"][2:4] == ["djm900nxs2", port]
+    assert argv["controls"][3:] == ["djm900nxs2", "mx1", "7220", port]
+    assert argv["panel"][3:5] == ["djm900nxs2", port]
 
 
 def test_the_app_is_started_on_the_mixers_own_line(tree, monkeypatch):

@@ -13,7 +13,7 @@ import subprocess
 
 import pytest
 
-import usb_hid_port as up
+from scripts.net import usb_hid_port as up
 from helpers import path
 
 

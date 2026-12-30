@@ -12,12 +12,14 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
 import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from test_serato_rx import nxs2_list, texts
 from test_serato_wave import RET, STACK, Sh4 as WaveSh4, blob
+
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 RX_CODE, BROWSE_CODE = 0x08140000, 0x08148000
 RX_BUFFER = 0x081FFBE0
@@ -30,8 +32,9 @@ SAVED = STACK - 0x100
 PREEMPT_STACK = STACK - 0x4000
 BASE = 0x08000000
 DATA = os.path.join(os.path.dirname(__file__), 'data')
-MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract', 'main_unpacked.bin')
-needs_main = pytest.mark.skipif(not os.path.exists(MAIN), reason='needs extract/main_unpacked.bin')
+MAIN = patch_image.IMAGES['main']
+REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract', 'main_unpacked.bin')
+needs_main = pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason='needs extract/main_unpacked.bin')
 
 
 class Sh4(WaveSh4):
@@ -437,25 +440,25 @@ def test_with_the_knob_off_every_answer_is_shown_as_serato_sent_it_and_nothing_e
 
 @pytest.fixture(scope='module')
 def real():
-    with open(MAIN, 'rb') as f:
+    with open(REAL_MAIN, 'rb') as f:
         return f.read()
 
 
 @needs_main
 def test_the_hook_runs_after_x3000in_in_the_hid_in_task(real):
     img = sigfind.Image(nxs2.MAIN_PROFILE, real)
-    mod = patch_main.MODS['x3000browse']
+    mod = MAIN_MODS['x3000browse']
     assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == 0x084F70C2
     for stock, source in mod.imports:
         assert sigfind.import_value(img, source) == stock
-    assert sigpatch.hook_sites(patch_main.MODS)[sigpatch.site_key(mod)] == ['x3000in', 'x3000browse']
+    assert sigpatch.hook_sites(MAIN_MODS)[sigpatch.site_key(mod)] == ['x3000in', 'x3000browse']
 
 
 @needs_main
 def test_it_goes_in_with_the_identity_and_is_left_as_it_is_when_patched_again(real):
     names = ['x3000ident', 'x3000bcd', 'x3000hs', 'x3000in', 'x3000out', 'x3000rxbuf', 'x3000rxview', 'x3000browse']
     report = {}
-    once = patch_main.patch(real, names)
-    assert patch_main.patch(once, names, report=report) == once
+    once = MAIN.patch(real, names)
+    assert MAIN.patch(once, names, report=report) == once
     assert report['x3000browse'][0] == 'present'
-    assert patch_main.patch(real, names[::-1]) == once
+    assert MAIN.patch(real, names[::-1]) == once

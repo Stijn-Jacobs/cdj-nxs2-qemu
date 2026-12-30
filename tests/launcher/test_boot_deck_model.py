@@ -2,14 +2,8 @@
 """boot_deck.py's model check: it needs a GUI board, so a model still in
 bring-up (cdj2000, cdj2000nxs) refuses before anything is started."""
 
-import os
-import sys
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import boot_deck, model  # noqa: E402
+from launcher import boot_deck, model
 
 
 def test_refuses_a_model_without_a_gui_board(monkeypatch, capsys):

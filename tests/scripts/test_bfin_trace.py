@@ -7,7 +7,7 @@ import struct
 import tempfile
 import types
 
-import bfin_trace as bt
+from scripts.dev.debug import bfin_trace as bt
 
 HZ = 400_000_000
 NAMES = ["poll_start", "task_exec_begin", "task_exec_end", "task_ready_begin", "executor_idle"]

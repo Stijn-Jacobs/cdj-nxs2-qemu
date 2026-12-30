@@ -7,8 +7,7 @@ import socket
 import struct
 import threading
 
-import link_probe
-import segment
+from scripts.net import link_probe, segment
 from test_main_abletonlink import GHOST_OFFSET, NODE_ID, alive_message, entry, ping, pong
 
 DECK = '192.168.1.20'

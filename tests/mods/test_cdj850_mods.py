@@ -12,8 +12,6 @@ import time
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "modtools"))
-sys.path.insert(0, str(ROOT / "scripts" / "firmware"))
 
 import bootcrit
 import check_image
@@ -21,7 +19,8 @@ import check_update
 import dspfind
 import dsppatch
 import modelfw
-import patch_main
+import patch_image
+import routines
 import sigfind
 from launcher import model as launcher_model, mods as launcher_mods
 
@@ -92,8 +91,8 @@ def test_cdj850_mod_registry_and_profile():
     assert fw.container == "flat_update"
     assert modelfw.update_window_end("cdj850") == 0x3F0000
 
-    assert "tempowide" in patch_main.PATCH_SETS["cdj850"].mods
-    assert "dspprobe" in patch_main.DSP_SETS["cdj850"].mods
+    assert "tempowide" in patch_image.PATCH_SETS["main"]["cdj850"].mods
+    assert "dspprobe" in patch_image.PATCH_SETS["dsp"]["cdj850"].mods
 
     rows = {r.key: r for r in launcher_mods.load(type("L", (), {"emu": str(ROOT)})(), "cdj850")}
     assert "tempo_wide" in rows
@@ -104,14 +103,14 @@ def test_dsp_shi_profile_patch_idempotent_and_boot_checks():
     profile, blob = _make_synthetic_shi_blob()
     prefix = b"\xAA" * 0x40
     image = prefix + blob + b"\xBB" * 0x40
-    mod = patch_main.DSP_SETS["cdj850"].mods["dspprobe"]
+    mod = patch_image.PATCH_SETS["dsp"]["cdj850"].mods["dspprobe"]
 
     report = {}
     spans = {}
     patched = dsppatch.patch(
         profile, image, {"dspprobe": mod}, ["dspprobe"],
         report=report, spans=spans,
-        blob_path=lambda n: patch_main.dsp_blob_path(n, "cdj850"),
+        blob_path=lambda n: routines.blob("dsp", n, "cdj850"),
     )
     assert report == {"dspprobe": ("applied", "")}
     assert any(k == "dsp" for _, _, k in spans["dspprobe"])
@@ -120,7 +119,7 @@ def test_dsp_shi_profile_patch_idempotent_and_boot_checks():
     # Validation checks pass cleanly.
     rep = check_update.Report()
     flat = check_image.check_writes("main", image, patched,
-                                patch_main.PATCH_SETS["cdj850"].profile,
+                                patch_image.PATCH_SETS["main"]["cdj850"].profile,
                                 spans, rep, dsp=(0x40, 0x40 + len(blob)))
     check_image.check_dsp_writes(image, flat, profile, 0x40, rep, out_img=patched)
     assert not rep.failed, rep.text()
@@ -129,7 +128,7 @@ def test_dsp_shi_profile_patch_idempotent_and_boot_checks():
     report2 = {}
     patched2 = dsppatch.patch(
         profile, patched, {"dspprobe": mod}, ["dspprobe"],
-        report=report2, blob_path=lambda n: patch_main.dsp_blob_path(n, "cdj850"),
+        report=report2, blob_path=lambda n: routines.blob("dsp", n, "cdj850"),
     )
     assert report2 == {"dspprobe": ("present", "")}
     assert patched2 == patched
@@ -152,7 +151,7 @@ def test_cdj850_real_bootcrit_patch_update_validate_and_persist_flash(tmp_path):
         pytest.skip("CDJ-850 firmware files are not present")
 
     stock = UNPACKED_BIN.read_bytes()
-    profile = patch_main.PATCH_SETS["cdj850"].profile
+    profile = patch_image.PATCH_SETS["main"]["cdj850"].profile
     cave_lo, cave_hi = sigfind.find_cave(sigfind.Image(profile, stock))
     assert cave_hi - cave_lo == 1118
 
@@ -184,7 +183,7 @@ def test_cdj850_real_bootcrit_patch_update_validate_and_persist_flash(tmp_path):
     sentinel = b"CDJ850_PERSIST_SETTINGS_SECTOR_TEST"
     flash[0x3F8000:0x3F8000 + len(sentinel)] = sentinel
     rep = {}
-    mod_flash = patch_main.patch_flash(
+    mod_flash = patch_image.patch_flash(
         bytes(flash), ["tempowide", "tempowidemath1", "tempowidemath2", "dspprobe"], "cdj850", rep
     )
     assert rep["tempowide"][0] == "applied"
@@ -201,7 +200,7 @@ def test_cdj850_modded_flash_boots_and_runs_both_mods(tmp_path):
     if os.name == "nt":
         pytest.skip("QMP socket descriptor inheritance requires POSIX")
 
-    flash_bytes = patch_main.patch_flash(
+    flash_bytes = patch_image.patch_flash(
         FLASH_BIN.read_bytes(), ["tempowide", "tempowidemath1", "tempowidemath2", "dspprobe"], "cdj850"
     )
     mod_flash = tmp_path / "flash_modded.bin"

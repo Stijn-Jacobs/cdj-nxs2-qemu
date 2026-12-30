@@ -44,10 +44,11 @@ import collections
 import os
 import sys
 import time
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import cdj_actions  # noqa: E402
-import profiles  # noqa: E402
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[1])]
+from midi import backend, cdj_actions, profiles
 
 try:
     import mido
@@ -654,4 +655,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(backend.run(main))

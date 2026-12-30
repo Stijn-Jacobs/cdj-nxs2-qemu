@@ -18,9 +18,6 @@ import sys
 import time
 import traceback
 
-EMU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TOOLS = os.path.join(EMU, "scripts", "firmware")
-
 
 def sections(out, upd_files, mode):
     """extract/section<N>.bin, one per section: split out of the update's
@@ -35,9 +32,7 @@ def sections(out, upd_files, mode):
 
 def tool(name):
     """The main(argv) of a tool in scripts/firmware/."""
-    if TOOLS not in sys.path:
-        sys.path.insert(0, TOOLS)
-    return importlib.import_module(name).main
+    return importlib.import_module("scripts.firmware." + name).main
 
 
 def call(fn, args):

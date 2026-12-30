@@ -11,8 +11,8 @@ import struct
 import pytest
 
 import modelfw
-import patch_main
 from helpers import path
+from patch_image import IMAGES
 from test_set_recorder_screen import CODE, SAVED, SP_MAIN, Main, blob
 
 RECORDS, FIRST = 0x0B5462E4, 6                  # TAG LIST is key 6, INFO 7
@@ -28,7 +28,7 @@ class Model(Main):
     def __init__(self, screen=WAVEFORM):
         super().__init__()
         for key, (name, _) in enumerate(HOOKS):
-            self.write(CODE + 0x100 * key, blob(patch_main, name))
+            self.write(CODE + 0x100 * key, blob('main', name))
         self.write(RECORDS, bytes(16 * 68))
         self.screen = screen
 
@@ -119,7 +119,7 @@ def patched(names):
     if names not in _images:
         with open(STOCK, 'rb') as f:
             report = {}
-            _images[names] = patch_main.patch(f.read(), list(names), 'cdj2000nxs2', report, {})
+            _images[names] = IMAGES['main'].patch(f.read(), list(names), 'cdj2000nxs2', report, {})
         assert {state for state, _ in report.values()} <= {'applied'}
     return _images[names]
 

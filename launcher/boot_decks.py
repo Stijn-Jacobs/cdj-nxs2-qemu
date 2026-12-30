@@ -40,7 +40,7 @@ def batch_env(env, lay, prefix=""):
     # and presses PLAY, and a deck lives as long as its film. AUTOLOAD=0 boots
     # the decks and leaves them to the user for FILMN x MOTION_MS.
     if nonempty(env, "AUTOLOAD", "1") == "1":
-        env["DRIVER"] = os.path.join(lay.run, "load_track.py")
+        env["DRIVER"] = "scripts.run.load_track"
         found = sites.find(lay)
         if found.has("deck_ready"):
             export_default(env, "READY_ADDR", "0x%08X" % found.get("deck_ready"))

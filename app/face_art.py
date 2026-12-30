@@ -13,11 +13,9 @@ import math
 
 from PIL import Image, ImageEnhance
 
-import face as F
-import keys as K
-import painter as ART
-from art import Art
-from painter import Painter
+from app import face as F, keys as K, painter as ART
+from app.art import Art
+from app.painter import Painter
 
 LEFT_PLATE = (46, 46, 47)
 RIGHT_PLATE = (32, 32, 33)

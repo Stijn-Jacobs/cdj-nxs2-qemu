@@ -12,7 +12,7 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
 import routines
 import sigfind
 import sigpatch
@@ -20,6 +20,9 @@ from players.cdj2000nxs2 import firmware as nxs2
 from test_main_abletonlink import LinkCpu, IP, TICK, TCNT4, DEVICE, CEP, POOL
 from test_main_osc import Sh4
 from helpers import mod_row, stock_mods
+
+MAIN = patch_image.IMAGES['main']
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 TCNET = routines.mod_patch('tcnet', 'cdj2000nxs2')
 
@@ -65,7 +68,7 @@ def build_image(cave=CAVE):
 @functools.lru_cache(maxsize=None)
 def patched_image(names):
     profile, data = build_image()
-    return sigpatch.patch(profile, patch_main.blob_path, data, stock_mods(patch_main.MODS), list(names))
+    return sigpatch.patch(profile, lambda name: routines.blob('main', name), data, stock_mods(MAIN_MODS), list(names))
 
 
 class TcnetCpu(LinkCpu):
@@ -227,7 +230,7 @@ def only(layer_value, player=PLAYER):
 def test_registered_for_main_as_hooks_on_the_status_call_and_the_djcont_loop():
     for name, site in (('tcnet', nxs2.STATUS_SEND), ('tcnettime', TCNET.DJCONT_PASS),
                        ('tcnetdata', TCNET.DJCONT_PASS)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert mod.target == 'main' and mod.hook and not mod.literal
         assert dict(sig=mod.sig, start=mod.start, end=mod.end) == site
 
@@ -247,15 +250,15 @@ def test_real_main_has_each_signature_exactly_once_where_the_design_puts_it():
         data = f.read()
     img = sigfind.Image(nxs2.MAIN_PROFILE, data)
     for name, span in (('tcnet', 0x084B4540), ('tcnettime', 0x082D872C)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == span
-    assert patch_main.patch(data, ['tcnet', 'tcnettime', 'osc']) == \
-        patch_main.patch(data, ['osc', 'tcnettime', 'tcnet'])
+    assert MAIN.patch(data, ['tcnet', 'tcnettime', 'osc']) == \
+        MAIN.patch(data, ['osc', 'tcnettime', 'tcnet'])
 
 
 def test_the_assembled_blobs_are_current():
     for name in ('tcnet', 'tcnettime', 'tcnetdata'):
-        assert os.path.getsize(patch_main.blob_path(name)) % 4 == 0
+        assert os.path.getsize(routines.blob('main', name)) % 4 == 0
 
 
 # -- Opt-IN and Status ------------------------------------------------------------

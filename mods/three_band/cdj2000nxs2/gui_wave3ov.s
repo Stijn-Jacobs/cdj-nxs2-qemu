@@ -3,7 +3,7 @@
 ! 3-band overview strip for the CDJ-2000NXS2 display firmware (SH7269, SH-2A,
 ! big-endian). The strip renderer loops over 600 six-byte column records from
 ! the colour-preview pool and starts each column by decoding the record's
-! fifth and sixth bytes into two heights. patch_gui.py replaces that decode
+! fifth and sixth bytes into two heights. patch_image.py replaces that decode
 ! with a call here.
 !
 ! The main board's 3-band mod rewrites the records as

@@ -73,17 +73,14 @@ import os
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(HERE))
-for _p in (HERE, ROOT):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-
-import collection_xml  # noqa: E402
-from launcher import baken, setup  # noqa: E402
-from launcher.console import Console, stdin_is_tty  # noqa: E402
-from launcher.layout import Layout  # noqa: E402
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from scripts.media import collection_xml
+from launcher import baken, host, setup
+from launcher.console import Console, stdin_is_tty
+from launcher.layout import Layout
 
 RATE = 44100
 BEATS_PER_BAR = 4
@@ -396,7 +393,7 @@ def main(argv=None):
             sys.stderr.write("%d MB of tracks do not fit a FAT16 stick; make fewer or shorter ones\n" % mb)
             return 1
     os.makedirs(os.path.dirname(image), exist_ok=True)
-    if not run([sys.executable, os.path.join(HERE, "make_usb_image.py"), device, image, str(size)],
+    if not run([sys.executable] + host.module("scripts.media.make_usb_image") + [device, image, str(size)],
                "make_usb_image.py"):
         return 1
     text = summary(spec)

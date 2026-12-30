@@ -29,7 +29,7 @@ GROUP:PORT", or rig.sh's "Pro DJ Link ON: GROUP:PORT"):
   python3 scripts/net/tempo_master.py 239.77.77.1:45000 --bpm 126 --control 47000
   python3 scripts/net/tempo_master.py --tell 47000 bpm 130
 
-Without the launcher, run `python3 scripts/net/dhcp_server.py GROUP:PORT`
+Without the launcher, run `python3 -m scripts.net.dhcp_server GROUP:PORT`
 beside it. The master is player 2 by default; with two emulated decks give it
 --number 3. A DJLINK=tap: deck is not on the segment and cannot be reached.
 
@@ -76,10 +76,13 @@ import socket
 import struct
 import sys
 import time
+from pathlib import Path
 
-from link_probe import beat_fields
-from score_link import MAGIC, parse
-from segment import arp_reply, join_group, split_group, udp_frame
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from scripts.net.link_probe import beat_fields
+from scripts.net.score_link import MAGIC, parse
+from scripts.net.segment import arp_reply, join_group, split_group, udp_frame
 
 ANNOUNCE_PORT, BEAT_PORT, STATUS_PORT = 50000, 50001, 50002
 PORTMAP_PORT = 111

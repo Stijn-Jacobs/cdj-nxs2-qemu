@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Load a track: wait for the MY SETTINGS modal to come and go, then walk.
 
@@ -9,7 +8,7 @@ driver waits for the settled deck screen, then for the modal to appear and
 clear, and only then walks. It does not press MENU to dismiss the modal: that
 reaches an inert LOAD PREVIOUS TRACK view.
 
-usage: load_track.py <tag>
+usage: python3 -m scripts.run.load_track <tag>
 env:   WALK DWELL POSTLOAD KEYBYTE KEYBITS FILMN MOTION_MS MAXWAIT POLL SHOTDIR
        STOPFILE=<path> ends the film as soon as that file appears
 """
@@ -20,10 +19,10 @@ import struct
 import subprocess
 import sys
 import time
-import cdj_monsock
-import snapshot_deck
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+from launcher import host
+from scripts.run import cdj_monsock, snapshot_deck
+
 TAG = sys.argv[1]
 MON = "/tmp/cdj-%s-gui-mon.sock" % TAG
 KEYSOCK = "/tmp/cdj-panel-keys-%s.sock" % TAG
@@ -118,7 +117,7 @@ def key(spec):
     env = dict(os.environ, CDJ_PANEL_KEYSOCK=KEYSOCK)
     arg = {"push": "0x11:0x01", "rot+1": "rot:0x0e:+1",
            "rot-1": "rot:0x0e:-1"}.get(spec, spec)
-    subprocess.run([sys.executable, os.path.join(HERE, "panel_key.py"), arg],
+    subprocess.run([sys.executable] + host.module("scripts.run.panel_key") + [arg],
                    env=env, check=False)
     _last_key[0] = vnow()
 

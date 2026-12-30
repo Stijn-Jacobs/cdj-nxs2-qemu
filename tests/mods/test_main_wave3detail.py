@@ -10,13 +10,15 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
 import routines
 import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_wave3data import FirmwareSh4
 from helpers import stock_mods
+
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 THREE_BAND = routines.mod_patch('three_band', 'cdj2000nxs2')
 
@@ -50,7 +52,7 @@ def build_image():
 
 def patched_image():
     profile, data = build_image()
-    out = bytearray(sigpatch.patch(profile, patch_main.blob_path, data, stock_mods(patch_main.MODS),
+    out = bytearray(sigpatch.patch(profile, lambda name: routines.blob('main', name), data, stock_mods(MAIN_MODS),
                                    ['wave3detail']))
     for real, low in ((0x0B531EB8, CTX + 28), (WORDS_FIXED, WORDS)):
         at = out.find(struct.pack('<I', real), CAVE[0])
@@ -94,7 +96,7 @@ def entries(cpu):
 
 
 def test_registered_for_main_as_a_hook_on_the_converted_record():
-    mod = patch_main.MODS['wave3detail']
+    mod = MAIN_MODS['wave3detail']
     assert mod.target == 'main' and mod.hook and not mod.literal
     assert dict(sig=mod.sig, start=mod.start, end=mod.end) == THREE_BAND.DETAIL_CONVERTED
 
@@ -106,7 +108,7 @@ REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract',
 def test_real_main_has_the_signature_once():
     with open(REAL_MAIN, 'rb') as f:
         img = sigfind.Image(nxs2.MAIN_PROFILE, f.read())
-    mod = patch_main.MODS['wave3detail']
+    mod = MAIN_MODS['wave3detail']
     assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == 0x0849F83A
 
 

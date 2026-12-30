@@ -15,8 +15,6 @@ import pytest
 from helpers import path
 
 EMU = path()
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 import assemble  # noqa: E402
 import routines  # noqa: E402

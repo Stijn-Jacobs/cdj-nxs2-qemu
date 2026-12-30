@@ -41,8 +41,11 @@ import sys
 import threading
 import time
 from collections import deque
+from pathlib import Path
 
-from usb_midi_port import DEFAULT_PORT, DeckPort
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from scripts.net.usb_midi_port import DEFAULT_PORT, DeckPort
 
 DEFAULT_LISTEN = ('127.0.0.1', 3240)
 BUSID = b'1-1'

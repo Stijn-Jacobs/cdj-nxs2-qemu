@@ -18,7 +18,9 @@ import subprocess
 import sys
 import time
 
-from . import chain, dsp_module, host, sites, snapshot, stick_copy
+from scripts.run import cdj_monsock
+
+from . import chain, dsp_module, host, mods, sites, snapshot, stick_copy
 from . import model as cdj_model
 from .chain import append_mpoke, export_default, hold_wire_mac, ifset, nonempty
 from .layout import Layout
@@ -30,13 +32,9 @@ from .layout import Layout
 CODE_CACHE = ["-accel", "tcg,tb-size=128"]
 
 
-def _monsock(lay):
-    sys.path.insert(0, lay.run)
-    try:
-        import cdj_monsock
-    finally:
-        sys.path.remove(lay.run)
-    return cdj_monsock
+def _driver(name):
+    """What Python runs for DRIVER: a script's path, or one of our modules."""
+    return [name] if name.endswith(".py") else host.module(name)
 
 
 def claim_names(lay, env, tags):
@@ -44,18 +42,17 @@ def claim_names(lay, env, tags):
     panel state, and `env` what the programs it starts share them by. A name
     has its usual port when that is free. SystemExit when a deck of that name
     runs already: the two would use one another's files too."""
-    mon = _monsock(lay)
     ports = host.cdj_ports
     env[ports.OWNER] = ports.owner()
     udp = host.windows_reserved_ranges("udp")
     for tag in tags:
         try:
-            if mon.use_tcp():
+            if cdj_monsock.use_tcp():
                 for board in ("gui", "main"):
-                    mon.spec("%s/cdj-%s-%s-mon.sock" % (lay.tmp, tag, board))
+                    cdj_monsock.spec("%s/cdj-%s-%s-mon.sock" % (lay.tmp, tag, board))
             for what in ("keys", "state"):
                 name = "cdj-panel-%s-%s" % (what, tag)
-                ports.claim(name, mon.port_for(name), "udp", udp)
+                ports.claim(name, cdj_monsock.port_for(name), "udp", udp)
         except ports.NameTaken:
             raise SystemExit("a player with the name %s is running already: stop it (./start.sh stop), or give this "
                              "one another name (CDJ_NAME in cdj.conf)" % tag)
@@ -73,8 +70,7 @@ class Deck:
         self.profile = profile
         self.notes = []          # (stream, line) printed as the deck starts
         self.mint = None         # player_flash.py argv
-        self.gui_patch = None    # patch_gui.py argv
-        self.main_patch = None   # patch_main.py argv
+        self.patches = []        # (image, patch_image.py argv)
         self.flash_copy = None   # (src, dst)
         self.persist_new = None  # the deck's own flash image, made on this start
         self.media_cache = None  # (src, dst)
@@ -274,7 +270,6 @@ class Deck:
         # virtual seconds.
         env["CDJ_VCLOCK_FILE"] = "%s/cdj-%s-vclock" % (tmp, tag)
 
-        mon = _monsock(lay)
         # MAIN_MON=1: a monitor for MAIN too. Unlike a gdbstub it never halts
         # the CPU, so memsave reads RAM of a running deck. The JIT profile is
         # written at exit, and on Windows a kill runs no exit handlers: a
@@ -288,31 +283,27 @@ class Deck:
             env["MAIN_MON"] = "1"
         if nonempty(env, "MAIN_MON", "0") == "1":
             self.main_mon = "%s/cdj-%s-main-mon.sock" % (tmp, tag)
-            mon_args = ["-name", "cdj-%s-main-mon" % tag, "-monitor", mon.spec(self.main_mon)]
+            mon_args = ["-name", "cdj-%s-main-mon" % tag, "-monitor", cdj_monsock.spec(self.main_mon)]
         # -audio, not -audiodev: the model's sound card is not a qdev device and
         # binds to the default audiodev, which only -audio creates.
         audio = ["-audio", env["CDJ_AUDIODEV"]] if env.get("CDJ_AUDIODEV") else []
         # CDJ_NETDEV: one -netdev for Pro DJ Link; the EtherMAC's NIC finds its
         # backend by id, so decks can share an L2 segment.
         net = ["-netdev", env["CDJ_NETDEV"]] if env.get("CDJ_NETDEV") else []
-        # MAIN firmware mods are patched into a copy of the image, per run:
-        # each patch_main.py mod <name> is on when CDJ_MAIN_<NAME>=1. A
-        # -kernel boot patches main_unpacked.bin the way gui_patch does above;
-        # MAIN_BOOT=flash instead patches the packed image inside a copy of
-        # the flash the -drive below attaches, since that is where the
-        # bootloader reads it from.
-        main_kernel = model_extract_n + "/main_unpacked.bin"
-        main_base = main_kernel
-        main_mods = [m for m in self._main_mod_names(profile) if env.get("CDJ_MAIN_" + m.upper()) == "1"]
-        if main_mods:
-            if env.get("MAIN_BOOT") == "flash":
-                patched_flash = host.native("%s/cdj-%s-flash.bin" % (nonempty(env, "LOGDIR", tmp), tag))
-                self.main_patch = host.python_argv() + [self._patch_main(), "--model", profile.id, "--flash", flash, patched_flash] + main_mods
-                flash = patched_flash
-            else:
-                patched_main = host.native("%s/cdj-%s-main.bin" % (nonempty(env, "LOGDIR", tmp), tag))
-                self.main_patch = host.python_argv() + [self._patch_main(), "--model", profile.id, main_kernel, patched_main] + main_mods
-                main_kernel = patched_main
+        # Firmware mods are patched into a copy of their image, per run: each
+        # patch_image.py mod <name> is on when CDJ_MAIN_<NAME>=1, or
+        # CDJ_GUI_<NAME>=1 for the display's. A -kernel boot patches
+        # main_unpacked.bin; MAIN_BOOT=flash instead patches the packed image
+        # inside a copy of the flash the -drive below attaches, since that is
+        # where the bootloader reads it from.
+        main_base, gui_base = model_extract_n + "/main_unpacked.bin", model_extract_n + "/gui_unpacked.bin"
+        mods_on = [(image, name) for knob, image, name in mods.firmware_knobs(lay, profile.id) if env.get(knob) == "1"]
+        main_kernel = main_base
+        if env.get("MAIN_BOOT") == "flash":
+            flash = self._patched("main", mods_on, flash, "flash", "--flash")
+        else:
+            main_kernel = self._patched("main", mods_on, main_base, "main")
+        gui_image = self._patched("gui", mods_on, gui_base, "gui")
 
         # MAIN_BOOT=flash: MAIN resets into Pioneer's bootloader in the flash
         # image instead of starting from main_unpacked.bin (the default, kernel).
@@ -326,25 +317,25 @@ class Deck:
             self.main_argv = root_argv(self.main_argv, env)
             self.notes.append((1, "[%s] MAIN starts under sudo to join the network, then runs as you" % tag))
 
-        # Display firmware mods are patched into a copy of the image, per run:
-        # each patch_gui.py mod <name> is on when CDJ_GUI_<NAME>=1.
-        gui_image = model_extract_n + "/gui_unpacked.bin"
-        gui_base = gui_image
-        gui_mods = [m for m in self._gui_mod_names(profile) if env.get("CDJ_GUI_" + m.upper()) == "1"]
-        if gui_mods:
-            patched = host.native("%s/cdj-%s-gui.bin" % (nonempty(env, "LOGDIR", tmp), tag))
-            self.gui_patch = host.python_argv() + [self._patch_gui(), "--model", profile.id, gui_image, patched] + gui_mods
-            gui_image = patched
-
         self.gui_env = dict(env)
         display = self._display()
         self.gui_argv = [self.gui_qemu, "-M", profile.gui_machine, *CODE_CACHE, "-kernel", gui_image,
                          "-chardev", "socket,id=spilink,path=%s" % self.sock,
                          "-name", "cdj-%s-gui-mon" % tag,    # what a tool on its monitor knows the deck by
-                         "-display", display, "-serial", "null", "-monitor", mon.spec(self.gui_mon)]
-        self._plan_snapshot([main_base, gui_base], main_mods + gui_mods, media_src)
+                         "-display", display, "-serial", "null", "-monitor", cdj_monsock.spec(self.gui_mon)]
+        self._plan_snapshot([main_base, gui_base], [name for _, name in mods_on], media_src)
 
-    def _plan_snapshot(self, images, mods, media_src):
+    def _patched(self, image, mods_on, src, what, *options):
+        """The copy of `src` with the mods switched on for `image` in it, made
+        as the deck starts; `src` itself when none is on."""
+        names = [name for on, name in mods_on if on == image]
+        if not names:
+            return src
+        out = host.native("%s/cdj-%s-%s.bin" % (nonempty(self.env, "LOGDIR", self.lay.tmp), self.tag, what))
+        self.patches.append((image, mods.patch_argv(self.lay, self.profile.id, *options, src, out, *names)))
+        return out
+
+    def _plan_snapshot(self, images, names, media_src):
         """SNAPSHOT=<point> (idle or loaded; none or off: a cold start): start both
         boards from that saved point; when it is not saved yet, boot as usual and let the driver save
         it on the way. SNAPSHOT_SAVE=<point,...> saves without restoring."""
@@ -364,15 +355,15 @@ class Deck:
         # made from, the mods applied to them and the mods' own source, so an
         # edited mod does not restore a point saved with the old one.
         sources = []
-        if mods:
+        if names:
             for tree in ("mods", "modtools"):
-                for d, dirs, names in os.walk(os.path.join(self.lay.emu, tree)):
+                for d, dirs, files in os.walk(os.path.join(self.lay.emu, tree)):
                     dirs[:] = sorted(n for n in dirs if n != "__pycache__")
-                    sources += [os.path.join(d, n) for n in sorted(names)]
+                    sources += [os.path.join(d, n) for n in sorted(files)]
         # A different audio device or DSP module is a different machine too.
         module = dsp_module.chain_files(env)
         root = snapshot.root(self.lay.tmp, [self.main_qemu, self.gui_qemu, media_src] + images + sources + module,
-                             ",".join(mods) + " " + snapshot.machine_audio(env.get("CDJ_AUDIODEV", "")) + " " + snapshot.knobs(env))
+                             ",".join(names) + " " + snapshot.machine_audio(env.get("CDJ_AUDIODEV", "")) + " " + snapshot.knobs(env))
         env["SNAPSHOT_ROOT"] = host.native(root)
         point_dir = os.path.join(root, point) if point else ""
         if point and snapshot.saved(point_dir):
@@ -402,28 +393,11 @@ class Deck:
             self.main_mon = "%s/cdj-%s-main-mon.sock" % (self.lay.tmp, tag)
             at = self.main_argv.index("-monitor")
             self.main_argv[at:at + 2] = ["-name", "cdj-%s-main-mon" % tag, "-monitor",
-                                         _monsock(self.lay).spec(self.main_mon)]
-
-    def _patch_gui(self):
-        return os.path.join(self.lay.emu, "modtools", "patch_gui.py")
-
-    def _gui_mod_names(self, profile):
-        out = subprocess.run(host.python_argv() + [self._patch_gui(), "--model", profile.id, "--list"],
-                             capture_output=True, text=True, check=True).stdout
-        return [line.split()[0] for line in out.splitlines() if line.strip()]
-
-    def _patch_main(self):
-        return os.path.join(self.lay.emu, "modtools", "patch_main.py")
-
-    def _main_mod_names(self, profile):
-        out = subprocess.run(host.python_argv() + [self._patch_main(), "--model", profile.id, "--list"],
-                             capture_output=True, text=True, check=True).stdout
-        return [line.split()[0] for line in out.splitlines() if line.strip()]
+                                         cdj_monsock.spec(self.main_mon)]
 
     def _mint_argv(self, playerno, serial, out):
-        argv = host.python_argv() + [os.path.join(self.lay.scripts, "firmware", "player_flash.py"),
-                                      playerno, out,
-                                      os.path.join(cdj_model.extract_dir(self.lay, self.profile), "flash.bin")]
+        argv = host.python_argv() + host.module("scripts.firmware.player_flash") + [
+            playerno, out, os.path.join(cdj_model.extract_dir(self.lay, self.profile), "flash.bin")]
         return argv + ["--serial", serial] if serial else argv
 
     def _display(self):
@@ -482,24 +456,15 @@ class Deck:
                 return False
             if nonempty(env, "PERSIST", "0") == "1":
                 chain.say("[%s] made %s -- this deck now keeps its own settings" % (tag, self.persist_new))
-        if self.gui_patch:
-            out = subprocess.run(self.gui_patch, capture_output=True, text=True)
+        for image, argv in self.patches:
+            out = subprocess.run(argv, capture_output=True, text=True)
             for line in out.stdout.splitlines():
                 chain.say("[%s] %s" % (tag, line))
             if out.returncode != 0:
                 sys.stderr.write(out.stderr)
-                chain.err("[%s] display firmware not patched" % tag)
+                chain.err("[%s] %s firmware not patched" % (tag, image))
                 return False
-        if self.main_patch:
-            out = subprocess.run(self.main_patch, capture_output=True, text=True)
-            for line in out.stdout.splitlines():
-                chain.say("[%s] %s" % (tag, line))
-            if out.returncode != 0:
-                sys.stderr.write(out.stderr)
-                chain.err("[%s] MAIN firmware not patched" % tag)
-                return False
-        mon = _monsock(lay)
-        if not mon.use_tcp() and not mon.wait_free(self.gui_mon, 30):
+        if not cdj_monsock.use_tcp() and not cdj_monsock.wait_free(self.gui_mon, 30):
             chain.err("[%s] ⚠ an older run of this name is still alive" % tag)
         for p in (self.sock, env["CDJ_VCLOCK_FILE"]):
             chain.remove(p)
@@ -551,7 +516,7 @@ class Deck:
         the app reads it. Quietly tries again next time while the monitor is
         not up yet."""
         try:
-            out = _monsock(self.lay).command(self.gui_mon, "info vnc", settle=0.2, timeout=0.5)
+            out = cdj_monsock.command(self.gui_mon, "info vnc", settle=0.2, timeout=0.5)
         except OSError:
             return
         m = re.search(r"Server: \S+:(\d+) \(", out.decode("utf-8", "replace"))
@@ -617,7 +582,7 @@ class Deck:
         quits through its monitor first."""
         if self.main_mon and self.main.poll() is None:
             try:
-                _monsock(self.lay).command(self.main_mon, "quit")
+                cdj_monsock.command(self.main_mon, "quit")
             except OSError:
                 pass
             else:
@@ -771,8 +736,8 @@ def main(argv):
         # keys and screendump through the monitor; it must NOT open either
         # gdbstub.
         if deck.env.get("DRIVER"):
-            drv = subprocess.Popen(host.python_argv() + [deck.env["DRIVER"], tag], cwd=lay.root,
-                                   env=dict(deck.env, PYTHONPATH=lay.run))
+            drv = subprocess.Popen(host.python_argv() + _driver(deck.env["DRIVER"]) + [tag], cwd=lay.root,
+                                   env=dict(deck.env, PYTHONPATH=lay.emu))
             while drv.poll() is None:
                 if chain.stop_requested():
                     drv.terminate()

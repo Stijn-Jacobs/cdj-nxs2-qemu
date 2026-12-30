@@ -14,8 +14,6 @@ from types import SimpleNamespace
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from helpers import profile_path  # noqa: E402
 from launcher import conf, console, host, model, start, units  # noqa: E402

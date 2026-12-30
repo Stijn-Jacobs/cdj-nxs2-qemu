@@ -15,8 +15,8 @@ import time
 
 from PIL import Image
 
-import segdisplay
-from painter import HEROS, Painter
+from app import segdisplay
+from app.painter import HEROS, Painter
 
 TAG = "mx1"
 SIZE = (358, 282)                       # its glass, tenths of a millimetre

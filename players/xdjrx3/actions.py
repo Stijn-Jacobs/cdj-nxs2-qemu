@@ -26,8 +26,8 @@ readings (EupRxDataCheck::checkMixerData 0x37ebf8, SubRxDataCheck::checkMixerDat
 0x37eb10), so the faders and knobs here change the sound.
 """
 
-from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameField, FrameJog,
-                         FrameKey, FrameSlider, frame_bits, resolver)
+from midi.cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameField, FrameJog,
+                              FrameKey, FrameSlider, frame_bits, resolver)
 from players.xdjxz.actions import TempoSlider
 
 KEYS = TWO_DECK_KEYS

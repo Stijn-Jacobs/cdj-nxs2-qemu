@@ -263,7 +263,7 @@ def test_an_interrupted_nested_loop_gives_the_same_result(lib):
     assert entered == len(range(20, 220, 3))
 
 
-def copy(units=0, predicate=A(0), delay=8):
+def copy(units=0, predicate=A(0), delay=8, outer=None):
     """A halfword copy as the DJM-900NXS2's second DSP shapes its loops: 24 cycles
     long, one iteration in 4, the reload 20 cycles into the epilog. A20 counts."""
     return [
@@ -277,8 +277,7 @@ def copy(units=0, predicate=A(0), delay=8):
         _(nop(7)),
         _(spkernel(delay), unit_l(2, 0, A(20), 1, A(20))),
         "outer",
-        _(nop(3)),
-        _(spmaskr(units)),
+        *(outer or [_(nop(3)), _(spmaskr(units))]),
         _(nop(9)),
         _(nop(5)),
         _((A(0), ("outer", 1, 5)), (A(0), unit_d(0x13, 0, A(0), 1, A(0)))),
@@ -342,11 +341,7 @@ def test_unpkhu2_extends_with_zeros(lib):
 
 
 def test_the_generator_leaves_reload_instructions_to_the_interpreter():
-    sys.path.insert(0, os.path.join(C6X, "tools"))
-    try:
-        import dsp_jitgen
-    finally:
-        sys.path.pop(0)
+    import dsp_jitgen
     for name in ("spkernelr", "spmaskr"):
         insn = type("Insn", (), {"name": name, "fop": None, "isbranch": 0})()
         assert dsp_jitgen.loop_insn_ok(None, insn) == "control flow " + name
@@ -367,18 +362,103 @@ def test_a_compiled_nested_loop_agrees_with_the_interpreter(lib, tmp_path, monke
 
     compiled = []
     lib.c66x_jit_cycles.argtypes, lib.c66x_jit_cycles.restype = [c_void_p], c_uint64
-    monkeypatch.setenv("C66X_JIT_PROFILE", str(tmp_path))
-    plain = runs()
-    monkeypatch.delenv("C66X_JIT_PROFILE")
-    gen = subprocess.run([sys.executable, os.path.join(C6X, "tools/dsp_jitgen.py"), str(tmp_path), str(tmp_path / "m"),
-                          "--lib", lib.path, "--min", "1", "--kmin", "1", "--lmin", "1", "--drain", "--loops", "4",
-                          "--jobs", "1"], capture_output=True, text=True)
-    assert gen.returncode == 0, gen.stderr
-    assert "not compiled: conditional loop" in gen.stderr
-    monkeypatch.setenv("C66X_JIT", str(tmp_path / "m.so"))
-    del compiled[:]
+    plain, err = with_a_module(lib, tmp_path, monkeypatch, runs, compiled.clear)
+    assert "not compiled: conditional loop" in err
     assert runs() == plain
     assert compiled[-1] > 1000, capfd.readouterr().err
+
+
+def with_a_module(lib, where, monkeypatch, runs, before=lambda: None, *options):
+    """What runs() gives interpreted, and the generator's words; the module made from it is in use from here on."""
+    monkeypatch.delenv("C66X_JIT", raising=False)
+    monkeypatch.setenv("C66X_JIT_PROFILE", str(where))
+    plain = runs()
+    monkeypatch.delenv("C66X_JIT_PROFILE")
+    gen = subprocess.run([sys.executable, os.path.join(C6X, "tools/dsp_jitgen.py"), str(where), str(where / "m"),
+                          "--lib", lib.path, "--min", "1", "--kmin", "1", "--lmin", "1", "--drain", "--loops", "4",
+                          "--jobs", "1", *options], capture_output=True, text=True)
+    assert gen.returncode == 0, gen.stderr
+    monkeypatch.setenv("C66X_JIT", str(where / "m.so"))
+    before()
+    return plain, gen.stderr
+
+
+# The outer code of "stall" stalls: its MV reads across the register files what the
+# packet before it wrote. In "overlap" the reload comes while the body still drains.
+STALLING = [_(nop(3)), _(unit_l(2, 0, A(9), 1, A(9))), _(unit_l(2, 1, B(8), 0, A(9), 1)), _(spmaskr())]
+RELOADS = {
+    "manual": None,
+    "copy": {},
+    "long delay": {"delay": 4},
+    "stall": {"outer": STALLING},
+    "overlap": {"delay": 1, "units": 1},
+}
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the generator needs MSYS2's Python to load the core library")
+@pytest.mark.parametrize("shape", RELOADS)
+def test_a_compiled_reload_agrees_with_the_interpreter(lib, tmp_path, monkeypatch, shape):
+    kernel = []
+    lib.c66x_jit_cycles.argtypes, lib.c66x_jit_cycles.restype = [c_void_p], c_uint64
+
+    def machine(outer, ilc, rilc):
+        if shape == "manual":
+            return fir(lib)[0]
+        m = Machine(lib, copy(**RELOADS[shape]))
+        m.put(X, range(1, 2000), 2)
+        m.regs(a0=outer, a3=X, a9=0, a20=0, b6=OUT, b9=ilc)
+        m.creg(RILC, rilc)
+        return m
+
+    def state(m):
+        return m.stores, lib.c66x_get_cycle(m.core), [m.reg(r) for r in range(64)]
+
+    def runs():
+        out = []
+        for rilc in (0, 1, 5, 6, 7, 8, 40):        # the last one's profile is kept
+            for ilc in (5, 9, 20):
+                m = machine(9, ilc, rilc)
+                assert m.run() == STOP_IDLE
+                out.append(state(m))
+                kernel.append(lib.c66x_jit_cycles(m.core))
+                lib.c66x_free(m.core)
+        return out
+
+    def pieces():
+        """Ended by its cycle budget and interrupted, at every cycle of a stretch."""
+        out = []
+        for at in range(60, 330):
+            m = machine(3, 12, 20)
+            m.run(at)
+            seen = state(m)
+            m.run()
+            out.append((seen, state(m)))
+            lib.c66x_free(m.core)
+            m = machine(3, 12, 20)
+            m.put(BASE + 0x400 + 0x20 * IRQ, assemble([_(unit_l(2, 0, A(15), 1, A(15))), _(B_IRP), _(nop(5))])[0], 4)
+            for reg, v in ((ISTP, BASE + 0x400), (IER, 2 | 1 << IRQ), (CSR, 1)):
+                m.creg(reg, v)
+            m.run(at)
+            lib.c66x_set_irq(m.core, IRQ, 1)
+            lib.c66x_set_irq(m.core, IRQ, 0)
+            m.run()
+            out.append(state(m))
+            lib.c66x_free(m.core)
+        return out
+
+    plain_pieces = pieces()
+    plain, _err = with_a_module(lib, tmp_path, monkeypatch, runs)
+    del kernel[:]
+    assert runs() == plain
+    without = kernel[:]
+    where = tmp_path / "reloads"
+    where.mkdir()
+    plain, err = with_a_module(lib, where, monkeypatch, runs, kernel.clear, "--reloads")
+    assert "reload not compiled" not in err
+    assert runs() == plain
+    assert pieces() == plain_pieces
+    # Nine reloads of at least 20 cycles that the kernel alone leaves to the interpreter.
+    assert kernel[-1] > without[-1] + 9 * 20
 
 
 # Six stages of 2 cycles with a 10-cycle epilog. Fetch is back 6 cycles into it, so the

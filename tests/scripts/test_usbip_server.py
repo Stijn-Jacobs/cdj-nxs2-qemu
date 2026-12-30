@@ -8,8 +8,8 @@ import time
 
 import pytest
 
-import usbip_fakehost as fakehost
-import usbip_server as us
+from scripts.dev.debug import usbip_fakehost as fakehost
+from scripts.net import usbip_server as us
 
 DEVICE = bytes.fromhex("12 01 00 02 00 00 00 40 73 2b 05 00 00 01 01 02 05 01")
 CONFIG = (bytes.fromhex("09 02 28 00 03 01 00 c0 00")

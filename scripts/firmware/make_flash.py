@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Build a full NOR flash image: the MAIN section and the settings sector.
 
@@ -28,12 +27,11 @@ which is all its updater programs, and the rest of the image stays erased.
 --size gives that player's flash size, --no-settings leaves the parameter
 sector out.
 
-usage:  make_flash.py [--size <bytes>] [--flat <end>] <out.bin> [settings.bin] [main-section.bin]
-        make_flash.py [--size <bytes>] [--flat <end>] --no-settings <out.bin> [main-section.bin]
+usage:  python3 -m scripts.firmware.make_flash [--size <bytes>] [--flat <end>] <out.bin> [settings.bin] [main-section.bin]
+        python3 -m scripts.firmware.make_flash [--size <bytes>] [--flat <end>] --no-settings <out.bin> [main-section.bin]
 """
 import sys, os
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 from firmware.formats import srec
 from firmware.formats.upd import LABEL_SIZE
 from firmware.nor_settings import FLASH_SIZE, SETTINGS_OFF, SETTINGS_SIZE

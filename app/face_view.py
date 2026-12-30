@@ -28,13 +28,10 @@ from dataclasses import replace
 import pygame
 from PIL import Image
 
-import controls as C
-import face as F
-import gfx
-import jog_fl
-from console_art import make_console_art
-from face_art import make_face_art
-from painter import POINTER_RED
+from app import controls as C, face as F, gfx, jog_fl
+from app.console_art import make_console_art
+from app.face_art import make_face_art
+from app.painter import POINTER_RED
 
 DETENT_DEG = 15
 # The on-jog display's playback point turns once in this many seconds of the

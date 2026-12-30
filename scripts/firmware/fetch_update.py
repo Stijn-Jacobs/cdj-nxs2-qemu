@@ -1,10 +1,9 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Download a player's update from the vendor's own site into a folder of the
 caller's, check it against the SHA-256 the player's profile pins, and print
 the path of its first file (the others lie beside it, as setup wants them).
 
-  usage: fetch_update.py <model> <folder>
+  usage: python3 -m scripts.firmware.fetch_update <model> <folder>
 
 One request per run, with a plain User-Agent. The update is kept nowhere but
 in <folder>: the caller removes it when it is done. Exit 1 when the player has
@@ -17,8 +16,7 @@ import sys
 import urllib.request
 import zipfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-from launcher import model, units  # noqa: E402
+from launcher import model, units
 
 AGENT = "cdj-emulator-release-check"
 

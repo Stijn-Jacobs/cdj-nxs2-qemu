@@ -16,7 +16,7 @@ import pytest
 import dspfind
 import dsppatch
 import modelfw
-import patch_main
+import patch_image
 import patch_update
 import sigfind
 import sigpatch
@@ -243,7 +243,7 @@ def test_the_xdj700_program_takes_a_mod_once(xdj700_main):
 @needs_xdj700
 def test_a_patched_xdj700_update_passes_the_validator(tmp_path, monkeypatch, capsys):
     profile = modelfw.dsp_profile('xdj700')
-    monkeypatch.setitem(patch_main.DSP_SETS, 'xdj700',
+    monkeypatch.setitem(patch_image.PATCH_SETS['dsp'], 'xdj700',
                         sigpatch.PatchSet(profile, {'dsptest': real_mod(profile)}))
     out = tmp_path / 'out.UPD'
     monkeypatch.setattr(sys, 'argv', ['patch_update.py', '--model', 'xdj700', REAL_XDJ700, str(out), 'dsptest'])

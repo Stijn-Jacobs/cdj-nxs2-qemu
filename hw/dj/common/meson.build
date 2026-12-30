@@ -15,6 +15,9 @@ if cdj_web
   sh4_ss.add(when: 'CONFIG_CDJ_COMMON', if_true: files('cdj_link_ring.c', 'cdj_web.c'))
 else
   sh4_ss.add(when: 'CONFIG_CDJ_COMMON', if_true: files('cdj_booth_tap.c'))
-  # The access trace of the ARM boards (boards/djm900nxs2, k2g).
-  arm_common_ss.add(when: 'CONFIG_CDJ_AM335X', if_true: files('cdj_mmio_trace.c'))
+  # What the ARM boards (boards/djm900nxs2, k2g) share: the access trace, the boards their controls are on, the host's
+  # voice. They are in one program, which takes a file from one list only.
+  arm_common_ss.add(when: 'CONFIG_CDJ_AM335X', if_true: files(
+    'cdj_booth_tap.c', 'cdj_env.c', 'cdj_host_audio.c', 'cdj_loop_mute.c', 'cdj_mmio_trace.c', 'cdj_panel_chr.c',
+  ))
 endif

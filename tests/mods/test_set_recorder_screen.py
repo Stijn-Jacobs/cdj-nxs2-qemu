@@ -9,8 +9,7 @@ import struct
 
 import pytest
 
-import patch_gui
-import patch_main
+import patch_image
 import routines
 import sigpatch
 from helpers import path
@@ -27,8 +26,8 @@ STATUS, TICK, KEYS, LIGHT = 0x081FB4FC, 0x0B0C5258, 0x0B54C9B4, 0x10DC1540
 READY, REC, ON, STOPPED, DISCARDED, FAILED, NOSTICK, VANISHED, THEIRS, ENDED = range(1, 11)
 
 
-def blob(tool, name):
-    with open(tool.blob_path(name, PLAYER), 'rb') as f:
+def blob(image, name):
+    with open(routines.blob(image, name, PLAYER), 'rb') as f:
         return f.read()
 
 
@@ -65,7 +64,7 @@ class Main(MainCpu):
     def __init__(self, block=None):
         super().__init__()
         self.meanwhile = None
-        self.write(CODE, blob(patch_main, 'recsend'))
+        self.write(CODE, blob('main', 'recsend'))
         self.now, self.sent, self.written = 100000, [], None
         self.put32(LIGHT, 80)
         self.keys()
@@ -427,7 +426,7 @@ class Screen:
         self.windows, self.log, self.room, self.pen, self.size = {}, [], room, None, None
         self.now = 0x7FFFFFFF
         for name, at in DRAWN.items():
-            mem.add(at, blob(patch_gui, name))
+            mem.add(at, blob('gui', name))
         mem.add(STATE, bytes(0x1FC))
         mem.add(STACK - 0x1000, bytes(0x2000))
         mem.add(FONT, struct.pack('>7Bx2I', 27, 27, 0, 0, 0, 4, 1, 0x11111111, 5))
@@ -814,7 +813,7 @@ def test_a_stock_main_shows_nothing():
 
 def test_the_bpm_and_the_recorder_share_the_word():
     """rectake first, then bpmtake: each finds its own."""
-    routines_in = patch_gui.PATCH_SETS[PLAYER].mods
+    routines_in = patch_image.PATCH_SETS['gui'][PLAYER].mods
     key = sigpatch.site_key(PATCH.MODS['rectake'])
     assert sigpatch.hook_sites(routines_in)[key] == ['rectake', 'bpmtake']
     screen = Screen()

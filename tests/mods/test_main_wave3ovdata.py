@@ -10,12 +10,16 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
+import routines
 import sigfind
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
 from test_main_wave3data import FirmwareSh4
 from helpers import mod_row, stock_mods
+
+MAIN = patch_image.IMAGES['main']
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 SIG_AT = 0x200                  # where the real signature starts (4-aligned)
 SPAN = SIG_AT + 6               # the hooked span, 2 mod 4 like the firmware's
@@ -42,7 +46,7 @@ def build_image():
 
 def patched_image():
     profile, data = build_image()
-    out = bytearray(sigpatch.patch(profile, patch_main.blob_path, data, stock_mods(patch_main.MODS),
+    out = bytearray(sigpatch.patch(profile, lambda name: routines.blob('main', name), data, stock_mods(MAIN_MODS),
                                    ['wave3ovdata']))
     for real, low in ((SLOT_FIXED, SLOT), (SHARED, SHARED_LOW)):
         at = out.find(struct.pack('<I', real), CAVE[0])
@@ -88,7 +92,7 @@ def run_publisher(shared):
 
 
 def test_registered_for_main_as_a_hook_on_the_overview_copy():
-    mod = patch_main.MODS['wave3ovdata']
+    mod = MAIN_MODS['wave3ovdata']
     assert mod.target == 'main' and mod.hook and not mod.literal
     assert dict(sig=mod.sig, start=mod.start, end=mod.end) == nxs2.OVERVIEW_PUBLISH
 
@@ -107,7 +111,7 @@ def test_real_main_has_the_signature_once():
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
     img = sigfind.Image(nxs2.MAIN_PROFILE, data)
-    mod = patch_main.MODS['wave3ovdata']
+    mod = MAIN_MODS['wave3ovdata']
     assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == 0x084E7CAA
 
 
@@ -116,11 +120,11 @@ def test_the_four_main_mods_patch_together_in_any_order_and_clear_of_the_shared_
     with open(REAL_MAIN, 'rb') as f:
         data = f.read()
     names = ['wave3data', 'wave3detail', 'wave3ovdata', 'wave3ovfetch']
-    assert patch_main.patch(data, names) == patch_main.patch(data, names[::-1])
+    assert MAIN.patch(data, names) == MAIN.patch(data, names[::-1])
 
 
 def test_the_shared_words_lie_outside_what_the_mods_occupy():
-    _, total = sigpatch.layout(patch_main.blob_path, patch_main.MODS)
+    _, total = sigpatch.layout(lambda name: routines.blob('main', name), MAIN_MODS)
     assert 0x0811AF80 + total <= 0x081FFFF4 < SHARED < 0x08200000
 
 

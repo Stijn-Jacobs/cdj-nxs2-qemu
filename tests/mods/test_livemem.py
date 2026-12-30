@@ -14,7 +14,7 @@ import deckshell
 import install_mod
 import livemem
 import modelfw
-import patch_main
+import patch_image
 from launcher import layout, mods
 from test_main_phrase import RET, STACK, Sh4
 
@@ -357,7 +357,8 @@ def test_a_mod_for_the_memory_way_is_all_in_main():
             assert mods.supports(mod, model) and livemem.supported(model), mod.key
             assert all(re.match('CDJ_MAIN_', knob) for knob in mods.env_names(mod.env)), mod.key
             names = [knob[len('CDJ_MAIN_'):].lower() for knob in mods.env_names(mod.env)]
-            assert not set(names) & set(patch_main.dsp_mods_for(model)), mod.key
+            patches = patch_image.IMAGES['main'].mods_for(model)
+            assert all(patches[name].target == 'main' for name in names), mod.key
 
 
 def test_the_question_takes_a_number_a_name_or_the_default():

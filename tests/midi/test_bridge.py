@@ -7,8 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 mido = pytest.importorskip("mido")
-import bridge  # noqa: E402
-import cdj_actions as ca  # noqa: E402
+from midi import bridge, cdj_actions as ca  # noqa: E402
 
 PORT = "Fake 0"
 

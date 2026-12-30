@@ -5,16 +5,11 @@ is not there leaves the start as it is without the option, and that the
 players that support it are those whose alsa row names the output."""
 
 import os
-import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import headphones, mixer_dsp, model, setup  # noqa: E402
-from linux import image  # noqa: E402
+from launcher import headphones, mixer_dsp, model, setup
+from linux import image
 
 SDL = b"2\tSpeakers (Realtek(R) Audio)\r\n2\tHeadset, black\r\n4\tDDJ-400\r\n"
 PACTL = b"""Sink #51

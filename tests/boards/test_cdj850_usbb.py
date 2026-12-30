@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-import usb_hid_port as up
+from scripts.net import usb_hid_port as up
 from test_cdj850_usb import _build_fat16_usb_image, _cdj850_binary
 
 

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Make the tools importable the way they import each other.
-
-The scripts are not a package: each directory puts itself on sys.path and
-imports its siblings by bare name, so the tests do the same.
+"""Make the tools importable the way they import each other: by full name from
+the emulator folder. modtools/, the set recorder and the DSP module's generator
+(hw/dj/c6x/tools) import their own modules by bare name, so their folders are
+on sys.path as well.
 """
 import os
 import sys
@@ -13,8 +13,7 @@ import pytest
 TESTS = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(TESTS)
 
-for sub in ("mods/set_recorder", "mods/set_recorder/daw", "midi", "scripts/run", "scripts/net", "scripts/firmware", "scripts/media",
-            "scripts/dev/debug", "scripts/dev/debug/cdj850", "modtools"):
+for sub in ("hw/dj/c6x/tools", "mods/set_recorder", "mods/set_recorder/daw", "modtools"):
     path = os.path.join(ROOT, *sub.split("/"))
     if path not in sys.path:
         sys.path.insert(0, path)
@@ -23,9 +22,10 @@ for folder in [TESTS] + [os.path.join(TESTS, d) for d in sorted(os.listdir(TESTS
                          if os.path.isdir(os.path.join(TESTS, d)) and not d.startswith(("_", "."))]:
     if folder not in sys.path:
         sys.path.insert(0, folder)
-# players/<model>/ is imported as the package players.<model>.
+# The packages (scripts.firmware, players.<model>) are imported by full name;
+# in front, as tests/ has folders of the same names.
 if ROOT not in sys.path:
-    sys.path.append(ROOT)
+    sys.path.insert(0, ROOT)
 
 from fence import Fence, empty_home, fenced  # noqa: E402, F401
 
@@ -47,7 +47,7 @@ def ports_dir(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def no_ports_held():
     yield
-    import cdj_ports
+    from scripts.run import cdj_ports
     cdj_ports.forget()
     os.environ.pop(cdj_ports.OWNER, None)
 

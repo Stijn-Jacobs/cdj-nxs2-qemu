@@ -9,15 +9,10 @@ QEMU build.
 """
 
 import os
-import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import qemudata  # noqa: E402
+from launcher import qemudata
 
 
 def _bundle_keymaps(eb_dir):

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """The virtual deck: the emulated player drawn as a player, in one window.
 
-    python app/virtual_deck.py [--decks 2] [--relay 127.0.0.1:7202]
+    python -m app.virtual_deck [--decks 2] [--relay 127.0.0.1:7202]
 
 `./start.sh --app` starts the decks with their screens on VNC and runs this.
 Each deck N is the machine tagged <prefix>N (show1, show2), with its screen on
@@ -37,20 +37,13 @@ os.environ.setdefault("SDL_WINDOWS_DPI_SCALING", "1")
 
 import pygame  # noqa: E402
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-sys.path.append(os.path.dirname(HERE))
-
-import booth_layout as BL  # noqa: E402
-from booth_link import Booth, BoothLine  # noqa: E402
-import drive  # noqa: E402
-import face as FACE  # noqa: E402
-import gfx  # noqa: E402
-from machine import Machine  # noqa: E402
-from screen_view import ScreenWindow, StripView, fit  # noqa: E402
-from status_bar import StatusBar  # noqa: E402
-import tour as TOUR  # noqa: E402
-import unit_window as UW  # noqa: E402
+from app import booth_layout as BL  # noqa: E402
+from app.booth_link import Booth, BoothLine  # noqa: E402
+from app import drive, face as FACE, gfx  # noqa: E402
+from app.machine import Machine  # noqa: E402
+from app.screen_view import ScreenWindow, StripView, fit  # noqa: E402
+from app.status_bar import StatusBar  # noqa: E402
+from app import tour as TOUR, unit_window as UW  # noqa: E402
 
 # A new frame is on screen within one tick. On Windows the sleep runs at the
 # system tick (15.6 ms) unless the process asks for 1 ms (fine_timer below).

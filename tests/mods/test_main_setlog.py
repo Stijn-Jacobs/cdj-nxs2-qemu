@@ -8,7 +8,7 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
 import routines
 import sigpatch
 from players.cdj2000nxs2 import firmware as nxs2
@@ -16,6 +16,7 @@ from test_main_abletonlink import CEP, POOL, TCNT4
 from test_main_tcnet import DEVICE, DJCONT_OFF, LENGTH, MASK, PLAYER, RECORDS, TICK, TcnetCpu, build_image
 from helpers import mod_row, run_script, stock_mods
 
+MAIN_MODS = patch_image.PATCH_SETS["main"]["cdj2000nxs2"].mods
 SETLOG = routines.mod_patch("set_recorder", "cdj2000nxs2")
 CALLS = {value[0]: name for name, value in vars(SETLOG).items()
          if name in ("ACRE_TSK", "DLY_TSK", "FOPEN", "FWRITE", "FFLUSH", "FCLOSE", "MKDIR", "MALLOC", "UDP_VCRE_CEP",
@@ -33,7 +34,7 @@ TRACK, SOURCE = 0x1234, 0x00010302          # player 2's USB, a rekordbox track
 @functools.lru_cache(maxsize=None)
 def image(names):
     profile, data = build_image(CAVE)
-    return sigpatch.patch(profile, patch_main.blob_path, data, stock_mods(patch_main.MODS), list(names))
+    return sigpatch.patch(profile, functools.partial(routines.blob, "main"), data, stock_mods(MAIN_MODS), list(names))
 
 
 class Slept(Exception):
@@ -322,6 +323,26 @@ def recording(names=("setlog",)):
     deck.state()
     deck.hold()
     return deck
+
+
+def test_a_move_of_5_ms_is_told_within_10_ms_and_a_steady_deck_ten_times_a_second():
+    def made(steps):
+        deck = recording()
+        deck.task()
+        began, before = deck.now, deck.words_waiting()
+        while deck.now - began < 1000:
+            at = deck.now - began + 3
+            deck.state(position=5000 + at // steps * steps)
+            deck.hook()
+        return deck.words_waiting() - before
+    assert made(1) <= 11 and made(5) <= 11
+    deck = recording()
+    deck.task()
+    assert bytes(*deck.files.values())[24:28] == bytes((deck.player, 5, 0, 0))
+    before = deck.words_waiting()
+    for _ in range(100):                                        # held still while it plays
+        deck.hook()
+    assert 25 <= deck.words_waiting() - before <= 31
 
 
 def test_the_keys_start_it_and_a_file_with_a_head_is_there_at_once():

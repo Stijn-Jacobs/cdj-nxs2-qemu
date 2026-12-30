@@ -3,7 +3,7 @@
 import socket
 import struct
 
-import usb_hid_port as up
+from scripts.net import usb_hid_port as up
 
 
 def stamped(endpoint, vt_ns, payload):

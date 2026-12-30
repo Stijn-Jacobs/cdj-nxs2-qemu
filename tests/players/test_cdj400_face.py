@@ -4,7 +4,6 @@ packet and the 114-byte TX frame, its own art (faceplate.svg) with the jog's
 LED ring and the indicators, and a VFD drawn from the panel frame -- drawn off
 screen and driven through the view's own mouse handlers."""
 import os
-import sys
 import time
 
 import pytest
@@ -13,15 +12,10 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 pygame = pytest.importorskip("pygame")
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for path in (EMU, os.path.join(EMU, "app")):
-    if path not in sys.path:
-        sys.path.insert(0, path)
 
 from players.cdj400 import art as cdj400_art  # noqa: E402
 from players.cdj400 import vfd as cdj400_vfd  # noqa: E402
-import face as FACE  # noqa: E402
-import virtual_deck as V  # noqa: E402
+from app import face as FACE, virtual_deck as V  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -75,7 +69,7 @@ def test_cdj400_keys_send_the_bits_of_the_rx_packet():
 
 
 def test_cdj400_lamps_follow_the_tx_frame():
-    import panel_link
+    from app import panel_link
     face = FACE.load("cdj400")
     assert {k.name: k.lamp for k in face.keys if k.lamp} == CDJ400_LAMPS
     link = panel_link.PanelLink(1)
@@ -93,7 +87,7 @@ def test_cdj400_lamps_follow_the_tx_frame():
 
 
 def test_cdj400_jog_slider_and_selector_report_where_the_board_reads_them():
-    import controls as C
+    from app import controls as C
     face = FACE.load("cdj400")
     assert face.rotary_off == 2
     assert face.slider_off == 4 and face.slider_invert
@@ -125,7 +119,7 @@ def test_cdj400_jog_slider_and_selector_report_where_the_board_reads_them():
 
 
 def test_cdj850_jog_keeps_the_direction_bit():
-    import controls as C
+    from app import controls as C
     for model in ("cdj850",):
         sent = []
         jog = C.Jog(sent.append, **FACE.load(model).jog_counter)
@@ -171,8 +165,7 @@ def test_cdj400_app_draws_its_display_from_the_panel_frame():
 
 
 def test_cdj400_art_has_every_key_and_the_svg_reader_handles_its_paths():
-    import face_art
-    import svgart
+    from app import face_art, svgart
     face = FACE.load("cdj400")
     art = face_art.make_face_art(0.5, face, "DECK 1")
     assert isinstance(art, cdj400_art.CDJ400Art)

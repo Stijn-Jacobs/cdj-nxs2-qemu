@@ -47,7 +47,10 @@ def made_by(daw, mid, group, name):
 def checked(mid, group, name):
     """How it is known that an effect made by a DAW sounds like the player's."""
     spec = ((players.load(mid).get("mixer") or {}).get("own_effects") or {}).get(group, {}).get(name)
-    return "" if not spec else "compared" if spec.get("compared") else "by calculation"
+    if not spec:
+        return ""
+    found = spec.get("compared")            # true, or how far apart they were
+    return "by calculation" if not found else "compared" if found is True else "compared: " + found
 
 
 def effect_rows(daws):

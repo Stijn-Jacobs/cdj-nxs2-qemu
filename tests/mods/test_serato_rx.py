@@ -10,19 +10,23 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
+import routines
 import sigfind
 from players.cdj2000nxs2 import firmware as nxs2
 from test_serato_hs import Sh4 as BaseSh4
 from test_main_phrase import RET, STACK
+
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 CODE = 0x08140000
 RX_BUFFER = 0x081FFBE0
 STOCK_BUFFER = 0x0BD50FDC
 LENGTH = 0x0BD4B108
 BASE = 0x08000000
-MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract', 'main_unpacked.bin')
-needs_main = pytest.mark.skipif(not os.path.exists(MAIN), reason='needs extract/main_unpacked.bin')
+MAIN = patch_image.IMAGES['main']
+REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract', 'main_unpacked.bin')
+needs_main = pytest.mark.skipif(not os.path.exists(REAL_MAIN), reason='needs extract/main_unpacked.bin')
 SAVED = STACK - 0x100
 NAMES = ['x3000out', 'x3000rxbuf', 'x3000rxview']
 
@@ -68,7 +72,7 @@ class Sh4(BaseSh4):
 
 
 def blob(name):
-    with open(patch_main.blob_path(name), 'rb') as f:
+    with open(routines.blob('main', name), 'rb') as f:
         return f.read()
 
 
@@ -546,7 +550,7 @@ def test_the_control_report_is_left_alone_before_authentication():
 
 @pytest.fixture(scope='module')
 def real():
-    with open(MAIN, 'rb') as f:
+    with open(REAL_MAIN, 'rb') as f:
         return f.read()
 
 
@@ -571,7 +575,7 @@ def output_bytes(descriptor):
 
 @needs_main
 def test_the_descriptor_declares_1024_bytes_out_in_the_same_52(real):
-    out = patch_main.patch(real, ['x3000out'])
+    out = MAIN.patch(real, ['x3000out'])
     at = 0x0856F328 - BASE
     assert output_bytes(real[at:at + 52]) == 64
     assert output_bytes(out[at:at + 52]) == 1024
@@ -586,7 +590,7 @@ def test_the_descriptor_declares_1024_bytes_out_in_the_same_52(real):
 def test_every_firmware_address_the_routines_hold_is_found(real):
     img = sigfind.Image(nxs2.MAIN_PROFILE, real)
     for name in ('x3000rxbuf', 'x3000rxview'):
-        for stock, source in patch_main.MODS[name].imports:
+        for stock, source in MAIN_MODS[name].imports:
             assert sigfind.import_value(img, source) == stock
 
 
@@ -595,10 +599,10 @@ def test_the_hooks_sit_round_the_hido_read_call(real):
     img = sigfind.Image(nxs2.MAIN_PROFILE, real)
     sites = {}
     for name in ('x3000rxbuf', 'x3000rxview'):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         sites[name] = img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start)
     assert sites == {'x3000rxbuf': 0x084F6ABC, 'x3000rxview': 0x084F6ACE}
-    out = patch_main.patch(real, NAMES)
+    out = MAIN.patch(real, NAMES)
     call = 0x084F6AC8 - BASE
     assert out[call:call + 6] == real[call:call + 6]
 
@@ -606,13 +610,13 @@ def test_the_hooks_sit_round_the_hido_read_call(real):
 @needs_main
 def test_an_image_that_already_carries_them_is_left_as_it_is(real):
     report = {}
-    once = patch_main.patch(real, NAMES)
-    assert patch_main.patch(once, NAMES, report=report) == once
+    once = MAIN.patch(real, NAMES)
+    assert MAIN.patch(once, NAMES, report=report) == once
     assert {name: report[name][0] for name in NAMES} == dict.fromkeys(NAMES, 'present')
 
 
 @needs_main
 def test_they_go_in_with_the_handshake_and_the_other_main_mods(real):
     others = ['x3000ident', 'x3000bcd', 'x3000hs', 'osc', 'oscbeat', 'tcnet', 'usbmidi']
-    both = patch_main.patch(real, others + NAMES)
-    assert patch_main.patch(real, NAMES[::-1] + others[::-1]) == both
+    both = MAIN.patch(real, others + NAMES)
+    assert MAIN.patch(real, NAMES[::-1] + others[::-1]) == both

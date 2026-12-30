@@ -12,7 +12,7 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
 import routines
 import sigfind
 import sigpatch
@@ -20,6 +20,8 @@ from players.cdj2000nxs2 import firmware as nxs2
 from test_main_osc import OscCpu, Sh4, WRAPPER
 from test_main_usbmidi import UsbMidiCpu
 from helpers import mod_row, stock_mods
+
+MAIN_MODS = patch_image.PATCH_SETS['main']['cdj2000nxs2'].mods
 
 ABLETON_LINK = routines.mod_patch('ableton_link', 'cdj2000nxs2')
 
@@ -71,7 +73,7 @@ ALL = ('abletonlink', 'abletonlinkpong', 'oscbeat')       # the mods whose sites
 @functools.lru_cache(maxsize=None)
 def patched_image(names):
     profile, data = build_image()
-    return sigpatch.patch(profile, patch_main.blob_path, data, stock_mods(patch_main.MODS), list(names))
+    return sigpatch.patch(profile, lambda name: routines.blob('main', name), data, stock_mods(MAIN_MODS), list(names))
 
 
 def patched(names):
@@ -79,7 +81,7 @@ def patched(names):
 
 
 def test_registered_for_main_as_hooks_on_the_beat_send_and_the_link_receive():
-    alive, pong = patch_main.MODS['abletonlink'], patch_main.MODS['abletonlinkpong']
+    alive, pong = MAIN_MODS['abletonlink'], MAIN_MODS['abletonlinkpong']
     for mod, site in ((alive, nxs2.BEAT_SEND), (pong, ABLETON_LINK.LINK_RECEIVE)):
         assert mod.target == 'main' and mod.hook and not mod.literal
         assert dict(sig=mod.sig, start=mod.start, end=mod.end) == site
@@ -98,7 +100,7 @@ def test_jumps_to_the_trampolines_are_written_at_both_sites():
     for off, name in ((BEAT_OFF + 4, 'abletonlink'), (RECV_OFF + 6, 'abletonlinkpong')):
         tramp = struct.unpack_from('<I', out, (off + 9) & ~3)[0]
         assert BASE + CAVE[0] <= tramp < BASE + CAVE[1]
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         want = sigpatch.call_site(mod, off, off + 2 * (mod.end - mod.start), tramp,
                                   byteorder='<', jump=True)
         assert out[off:off + len(want)] == want
@@ -107,7 +109,7 @@ def test_jumps_to_the_trampolines_are_written_at_both_sites():
 
 def test_the_assembled_blobs_are_current():
     for name in ('abletonlink', 'abletonlinkpong'):
-        assert os.path.getsize(patch_main.blob_path(name)) % 4 == 0
+        assert os.path.getsize(routines.blob('main', name)) % 4 == 0
 
 
 REAL_MAIN = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'extract', 'main_unpacked.bin')
@@ -118,7 +120,7 @@ def test_real_main_has_each_signature_exactly_once_where_the_design_puts_it():
     with open(REAL_MAIN, 'rb') as f:
         img = sigfind.Image(nxs2.MAIN_PROFILE, f.read())
     for name, span in (('abletonlink', 0x082DB248), ('abletonlinkpong', 0x083E1B8A)):
-        mod = patch_main.MODS[name]
+        mod = MAIN_MODS[name]
         assert img.addr_of(sigfind.find_sig(img, mod) + 2 * mod.start) == span
 
 

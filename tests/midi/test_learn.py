@@ -3,9 +3,7 @@
 import pytest
 
 mido = pytest.importorskip("mido")
-import bridge  # noqa: E402
-import learn  # noqa: E402
-import profiles  # noqa: E402
+from midi import bridge, learn, profiles  # noqa: E402
 
 PORT = "Fake 0"
 

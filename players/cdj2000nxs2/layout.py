@@ -16,12 +16,11 @@ inert. The status bar names the control under the mouse and its key.
 
 from dataclasses import dataclass
 
-import controls as C
-import keys
-from art import Art
-from face import Face
-from keys import BLUE, CYAN, GREEN, ORANGE, PALE_CYAN, RED, WHITE, YELLOW
-from relay_link import leds
+from app import controls as C, keys
+from app.art import Art
+from app.face import Face
+from app.keys import BLUE, CYAN, GREEN, ORANGE, PALE_CYAN, RED, WHITE, YELLOW
+from app.relay_link import leds
 
 W, H = 972, 1252
 

@@ -14,9 +14,6 @@ import sys
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-for p in (EMU, os.path.join(EMU, "app")):
-    if p not in sys.path:
-        sys.path.insert(0, p)
 
 from linux import image  # noqa: E402
 

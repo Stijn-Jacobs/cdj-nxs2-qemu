@@ -160,6 +160,11 @@ uhpi-test: | $(O)
 c6747-replay-test: $(O)/c6747run
 	python3 tests/test_c6747_replay.py $(O) $(TIC6X)
 
+# The interrupt selector's reset values, over a program the test encodes itself.
+c6747-intmux-test: $(O)/c6747run
+	python3 tests/test_c6747_intmux.py $(O)
+.PHONY: c6747-intmux-test
+
 # c6747run's boot ROM, driven by a script that plays the master MCU.
 c6747-aisboot-test: $(O)/c6747run
 	python3 tests/test_c6747_aisboot.py $(O) $(TIC6X)
@@ -187,6 +192,22 @@ c6747-pcmlanes-test: $(O)/c6747run
 c6747-pcmquiet-test: $(O)/c6747run
 	python3 tests/test_c6747_pcmquiet.py $(O) $(TIC6X)
 
+# The player's sound late, one deck of it paused, and all of it stopped, at the
+# launcher's own wait.
+c6747-pcmlate-test: $(O)/c6747run
+	python3 tests/test_c6747_pcmlate.py $(O) $(TIC6X)
+
+# A quiet sender while a UHPI host reads: it is answered though the core waits.
+c6747-hpipcm-test: $(O)/c6747run
+	python3 tests/test_c6747_hpipcm.py $(O) $(TIC6X)
+
+# The host with its words of the DSP's L2 in shared memory.
+c6747-hpishare-test: $(O)/c6747run $(O)/hpishare_host
+	python3 tests/test_c6747_hpishare.py $(O) $(TIC6X)
+
+$(O)/hpishare_host: tests/hpishare_host.c soc_hpishare.h host_sock.h | $(O)
+	$(CC) $(CFLAGS) $< -o $@ $(SOCK_LIBS)
+
 # c6747run's -spiflash and -window, over a program the test encodes itself.
 c6747-window-test: $(O)/c6747run
 	python3 tests/test_c6747_window.py $(O)
@@ -208,4 +229,4 @@ c6747-pollskip-test: $(O)/c6747run
 c6747-pinwait-test: $(O)/c6747run
 	python3 tests/test_c6747_pinwait.py $(O)
 
-.PHONY: all m1 core-test ext-test native-test wait-test fft-test copy-burst-test jit-dpread-test c6747-spilink-test link-writer-test c6747-hpilink-test uhpi-test c6747-replay-test c6747-aisboot-test c6747-pcmlanes-test c6747-pcmquiet-test c6747-pcmstall-test c6747-pcmburst-test c6747-pollskip-test c6747-pinwait-test c6747-window-test pcm-rate-test clean
+.PHONY: all m1 core-test ext-test native-test wait-test fft-test copy-burst-test jit-dpread-test c6747-pcmlate-test c6747-spilink-test link-writer-test c6747-hpilink-test uhpi-test c6747-replay-test c6747-aisboot-test c6747-pcmlanes-test c6747-pcmquiet-test c6747-pcmstall-test c6747-hpipcm-test c6747-hpishare-test c6747-pcmburst-test c6747-pollskip-test c6747-pinwait-test c6747-window-test pcm-rate-test clean

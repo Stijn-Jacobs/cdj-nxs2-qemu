@@ -11,12 +11,14 @@ wheel goes to ENC1 as the place it turns to and its speed; the frame gives
 its position and the time per position. A key is a GPIO pin, low while it is held. A
 touch electrode and the slider's tracks are voltages on ADC inputs.
 
-  usage: deck_panel.py <player> <controls port> <input port>...
+  usage: python -m launcher.deck_panel <player> <controls port> <input port>...
          the input ports in the order inputs() gives
 """
-import os
 import struct
 import sys
+
+from launcher import model
+from launcher.mixer_panel import connect
 
 # A player's board says where its frame carries each control, in its
 # profile's MODEL_DECK_PANEL, one line each (numbers as C writes them):
@@ -102,13 +104,6 @@ def readings(board, controls):
 
 
 def main():
-    # A program of its own, which finds mixer_panel beside it and the
-    # profiles through the launcher package.
-    here = os.path.dirname(os.path.abspath(__file__))
-    sys.path.insert(0, os.path.dirname(here))
-    from launcher import model
-    from mixer_panel import connect
-
     board = model.load(sys.argv[1]).deck_panel
     controls_link, encoder, *others = [connect(int(p)) for p in sys.argv[2:]]
     pins = dict(zip(inputs(board)[1:], others))

@@ -10,12 +10,14 @@ import struct
 
 import pytest
 
-import patch_main
+import patch_image
 import routines
 import sigfind
 from players.cdj2000nxs import firmware as nxs
 from test_main_phrase import RET, STACK, Sh4
 from helpers import mod_row
+
+MAIN = patch_image.IMAGES['main']
 
 MODEL = 'cdj2000nxs'
 BEAT_JUMP = routines.mod_patch('beat_jump', MODEL)
@@ -78,7 +80,7 @@ class Cpu(Sh4):
 
 def hook(cpu, name, r0, link=0):
     """Run a routine the way the shared trampoline calls it; the T it leaves."""
-    with open(patch_main.blob_path(name, MODEL), 'rb') as f:
+    with open(routines.blob('main', name, MODEL), 'rb') as f:
         cpu.write(CODE, f.read())
     saved = [r0, 1, 2, 3, 4, 5, 6, 7]
     cpu.write(SAVED, struct.pack('<8I', *saved))
@@ -313,6 +315,6 @@ def test_real_main_has_each_site_and_import_where_the_design_puts_it():
         for stock, source in mod.imports:
             assert sigfind.import_value(img, source) == stock
     report = {}
-    out = patch_main.patch(data, list(BEAT_JUMP.MODS), MODEL, report)
+    out = MAIN.patch(data, list(BEAT_JUMP.MODS), MODEL, report)
     assert {name: how for name, (how, _) in report.items()} == dict.fromkeys(BEAT_JUMP.MODS, 'applied')
     assert out[0xE770 + 0x324C:0xE770 + 0x3254] == bytes.fromhex('2b1c730228e48c01')

@@ -207,7 +207,7 @@ def rig_env(env, tag, ndecks, frames):
         say("[%s] Pro DJ Link ON: %s, MAC %s, %s" % (
             tag, where, env["CDJ_ETHER_MAC"], "leases -> /tmp/cdj-%s-dhcpd.log" % tag if dhcp else "addresses from that network"))
         if env["DJLINK"] == "1":
-            say("[%s]   watch it: python3 scripts/net/capture_link.py %s /tmp/cdj-%s.pcap  (score with score_link.py)"
+            say("[%s]   watch it: python3 -m scripts.net.capture_link %s /tmp/cdj-%s.pcap  (score with scripts.net.score_link)"
                 % (tag, group, tag))
     else:
         say("[%s] Pro DJ Link off (DJLINK=0)" % tag)
@@ -303,14 +303,14 @@ def main(argv):
     group = rig_env(env, tag, ndecks, frames)
     if group:
         with open(os.path.join(lay.tmp, "cdj-%s-dhcpd.log" % tag), "wb") as log:
-            helpers.append(subprocess.Popen(host.python_argv() + [
-                os.path.join(lay.scripts, "net", "dhcp_server.py"), group], stdout=log, stderr=subprocess.STDOUT))
+            helpers.append(subprocess.Popen(host.python_argv() + host.module("scripts.net.dhcp_server") + [
+                group], stdout=log, stderr=subprocess.STDOUT))
     raise_priority(lay, env, tag)
     if cdj_model.load().tablet_peer:
         if group and not group.startswith("tap:"):
             with open(os.path.join(lay.tmp, "cdj-%s-tablet.log" % tag), "wb") as log:
-                helpers.append(subprocess.Popen(host.python_argv() + [
-                    os.path.join(lay.scripts, "net", "tablet_peer.py"), group], stdout=log, stderr=subprocess.STDOUT))
+                helpers.append(subprocess.Popen(host.python_argv() + host.module("scripts.net.tablet_peer") + [
+                    group], stdout=log, stderr=subprocess.STDOUT))
         else:
             chain.err("[%s] this player's browse keys go to its tablet, which needs DJLINK=1 (not tap: or vmnet:)" % tag)
     try:

@@ -21,7 +21,7 @@ The unit sends its lamps back in a 32-byte frame (LAMPS below), which the
 panel row logs as the lamp frame of the deck.
 """
 
-from cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, FrameSlider, dim_levels, resolver
+from midi.cdj_actions import CONFIRMED, DECODED, FrameEncoder, FrameJog, FrameKey, FrameSlider, dim_levels, resolver
 
 WHITE = (255, 255, 255)
 

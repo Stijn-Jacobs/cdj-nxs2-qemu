@@ -4,7 +4,7 @@ face drives."""
 import json
 import os
 
-from cdj_actions import key_table
+from midi.cdj_actions import key_table
 from players.omnisduo import actions as omnis
 
 

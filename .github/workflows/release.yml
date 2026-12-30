@@ -248,7 +248,7 @@ jobs:
       - name: Check the archives once more
         run: |
           PY=python3; command -v python3 >/dev/null || PY=python
-          "$PY" scripts/packaging/package.py --check dist/CDJ-Emulator-*
+          "$PY" . scripts.packaging.package --check dist/CDJ-Emulator-*
 
       - name: Attach to the release
         if: github.event_name == 'release' || inputs.tag != ''

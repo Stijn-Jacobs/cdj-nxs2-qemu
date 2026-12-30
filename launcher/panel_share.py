@@ -10,7 +10,8 @@ controller moved and the controller knows where the app put it.
 
 The player releases the keys held on its port when the connection drops
 (linux/standin/kinds/framelink.c); a client that leaves has its own released
-here. While the player's port is away no client is connected either, so each
+here. One that does not read holds up neither the player nor the others, and is
+hung up on after a few seconds (scripts/run/client_line.py). While the player's port is away no client is connected either, so each
 reconnects as it would to the port itself.
 """
 import re
@@ -18,13 +19,17 @@ import socket
 import threading
 import time
 
+from scripts.run.client_line import ClientLine
+
 RETRY_S = 1.0
+# A client's queue: room for some pictures of the on-jog display.
+QUEUE_BYTES = 4 << 20
 KEY = re.compile(rb"(\S+ [a-z]\w*:\w+):(hold|rel)$")
 LEVEL = re.compile(rb"(\S+) ([a-z]\w*:\w+:(?:w\w+|f0x\w+))$")
 
 
 def _lines(sock):
-    """The whole lines `sock` brings until it closes."""
+    """The whole lines the player brings until it closes."""
     left = b""
     while True:
         try:
@@ -53,7 +58,7 @@ class PanelShare:
         self.listener.listen()
         self.port = self.listener.getsockname()[1]
         self.player = None
-        self.clients = set()
+        self.clients = set()            # each one's ClientLine
         self.lock = threading.Lock()
         self.closed = False
 
@@ -78,13 +83,13 @@ class PanelShare:
             player.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.player = player
             for lines in _lines(player):
-                self._tell(lines)
+                self._tell(lines, lamp=True)
             with self.lock:
                 self.player = None
                 clients, self.clients = self.clients, set()
             _close(player)
             for client in clients:
-                _close(client)
+                client.close()
             time.sleep(RETRY_S)
 
     def _accept(self):
@@ -97,15 +102,16 @@ class PanelShare:
                 here = self.player is not None
                 if here:
                     client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                    self.clients.add(client)
+                    line = ClientLine(client, QUEUE_BYTES)
+                    self.clients.add(line)
             if here:
-                threading.Thread(target=self._client, args=(client,), daemon=True).start()
+                threading.Thread(target=self._client, args=(line,), daemon=True).start()
             else:
                 client.close()
 
     def _client(self, client):
         held = set()
-        for lines in _lines(client):
+        for lines in client.lines():
             for line in lines:
                 key = KEY.match(line)
                 if key:
@@ -117,6 +123,7 @@ class PanelShare:
         with self.lock:
             self.clients.discard(client)
         client.close()
+        client.sock.close()
         self._send([key + b":rel" for key in sorted(held)])
 
     def _send(self, lines):
@@ -129,13 +136,10 @@ class PanelShare:
                     # _serve sees it close.
                     pass
 
-    def _tell(self, lines, sender=None):
+    def _tell(self, lines, sender=None, lamp=False):
         """Lines for every client but the one they come from."""
         with self.lock:
             clients = [c for c in self.clients if c is not sender]
         for client in clients:
-            try:
-                client.sendall(b"\n".join(lines) + b"\n")
-            except OSError:
-                # Its own thread sees it close.
-                pass
+            for line in lines:
+                client.put(line + b"\n", lamp)

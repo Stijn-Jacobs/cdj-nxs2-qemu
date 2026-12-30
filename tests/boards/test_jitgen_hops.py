@@ -9,14 +9,10 @@ fault leaves the DSP's run_lock held, which freezes the whole deck.
 
 A crossing must instead leave its target in jit_hop_fn/jit_hop_entry and
 return, for jit_run to enter from the entry wrapper's frame."""
-import sys
 import types
 
 import pytest
 
-from helpers import path
-
-sys.path.insert(0, path("hw", "dj", "c6x", "tools"))
 dsp_jitgen = pytest.importorskip("dsp_jitgen")
 
 
@@ -99,3 +95,19 @@ def test_a_goto_between_known_states_writes_nothing():
     mg.pkt_of[0] = (0x1000, False)
     srcs, _ = mg.functions()
     assert "c->exec_pc" not in srcs[0] and "c->branch_block" not in srcs[0]
+
+
+def test_every_profile_counts(tmp_path):
+    """A module made from several plays has the code of each: the later profiles'
+    packets are entries as well as the first one's."""
+    dirs = []
+    for n, lines in enumerate((["prof 0x100 5 3", "qprof 0x100 2 0x80 7"],
+                               ["prof 0x100 1 1", "prof 0x200 9 8", "qprof 0x100 2 0x80 1", "qprof 0x200 1 0x80 4"])):
+        d = tmp_path / str(n)
+        d.mkdir()
+        (d / "profile.txt").write_text("\n".join(["idle_head 0x0"] + lines) + "\n")
+        dirs.append(str(d))
+    free = dsp_jitgen.profile_counts(",".join(dirs), "prof", lambda t: int(t[1], 16), 3)
+    assert free == {0x100: 4, 0x200: 8}
+    assert dsp_jitgen.queued_counts(",".join(dirs)) == {(0x100, 2, 0x80): 8, (0x200, 1, 0x80): 4}
+    assert dsp_jitgen.queued_counts(dirs[0]) == {(0x100, 2, 0x80): 7}

@@ -139,6 +139,26 @@ def test_update_patches_like_python(tmp_path, official):
     assert all(out != written[0][1] for job, out in written[1:])
 
 
+def test_a_section_without_a_mod_in_it_stays_the_makers(tmp_path, official):
+    """With mods of MAIN alone the display's section is the maker's, its label
+    included, and with mods of the display alone MAIN is."""
+    model, src = official
+    player = players()[model]
+    chosen = {target: [row["id"] for row in player["mods"]
+                       if list(row["patches"]) == [target] and not row["open"] and not row["withheld"]]
+              for target in ("main", "gui")}
+    with open(src, "rb") as stock:
+        before = upd.Upd(stock.read(), player["update"]["bare"]).sections
+    wanted = [(mods, None) for mods in chosen.values() if mods]
+    written = compare(tmp_path, model, src, wanted)
+    assert len(written) == len(wanted) > 0
+    for job, out in written:
+        target = next(t for t, mods in chosen.items() if mods == job["mods"])
+        after = upd.Upd(out, player["update"]["bare"]).sections
+        changed = [k for k, (a, b) in enumerate(zip(before, after), 1) if a != b]
+        assert len(before) == len(after) and changed == [player["update"]["sections"][target]], job["mods"]
+
+
 def test_the_way_back_is_the_makers_file_with_its_labels_raised(tmp_path, official):
     model, src = official
     out = {name: str(tmp_path / (name + ".upd")) for name in ("py", "js")}

@@ -3,7 +3,6 @@
 window's own event path, off screen."""
 import json
 import os
-import sys
 import time
 
 import pytest
@@ -13,12 +12,9 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 pygame = pytest.importorskip("pygame")
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-APP = os.path.join(EMU, "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
 
-import virtual_deck as V  # noqa: E402
-from controls import A as cdj_actions  # noqa: E402
+from app import virtual_deck as V  # noqa: E402
+from app.controls import A as cdj_actions  # noqa: E402
 
 
 def make_app(model, monkeypatch, tmp_path, drive=True):

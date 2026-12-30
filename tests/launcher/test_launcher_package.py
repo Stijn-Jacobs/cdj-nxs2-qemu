@@ -3,10 +3,10 @@
 QEMUs need no file that is only in the build tree, and the macOS one's keep the
 entitlements QEMU's build signed them with."""
 
-import importlib.util
 import os
 import plistlib
 import re
+import struct
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -21,9 +21,7 @@ KEY = b"<key>com.apple.security.hypervisor</key><true/>"
 
 @pytest.fixture
 def package():
-    spec = importlib.util.spec_from_file_location("package", os.path.join(EMU, "scripts", "packaging", "package.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    from scripts.packaging import package as module
     return module
 
 
@@ -168,6 +166,21 @@ def test_the_licence_is_the_releases_own_or_qemus(package, tmp_path, monkeypatch
     assert package._licence() == str(tmp_path / "LICENSE")
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no right to run a file")
+@pytest.mark.parametrize("may_run", [True, False])
+def test_the_linux_program_says_when_the_drive_lets_no_program_start(package, tmp_path, may_run):
+    python = tmp_path / "runtime" / "python" / "bin" / "python3"
+    python.parent.mkdir(parents=True)
+    python.write_text("#!/bin/sh\necho started \"$@\"\n")
+    python.chmod(0o755 if may_run else 0o644)
+    package.add_entry(str(tmp_path), host.LINUX)
+    done = subprocess.run(["sh", str(tmp_path / "CDJ-Emulator"), "--help"], capture_output=True, text=True)
+    if may_run:
+        assert (done.returncode, done.stdout) == (0, "started -m launcher --help\n")
+    else:
+        assert done.returncode == 126 and "FAT32" in done.stderr and not done.stdout
+
+
 def test_every_module_the_program_imports_is_in_requirements(package):
     with open(os.path.join(EMU, "requirements.txt"), encoding="utf-8") as f:
         listed = {re.match(r"[\w-]+", line).group().lower() for line in f if line.strip() and line[0] != "#"}
@@ -175,6 +188,32 @@ def test_every_module_the_program_imports_is_in_requirements(package):
     modules = package.outside_modules(EMU)
     assert "cryptography" in modules
     assert [m for m in modules if distribution.get(m, m) not in listed] == []
+
+
+def test_the_midi_library_is_built_from_the_locked_source(package):
+    with open(os.path.join(EMU, "requirements.lock"), encoding="utf-8") as f:
+        lock = f.read()
+    version = re.search(r"python_rtmidi-([\d.]+)\.tar\.gz$", package.RTMIDI_URL).group(1)
+    assert re.search(r"^python-rtmidi==%s \\(\n +--hash=\S+ ?\\?)*\n +--hash=sha256:%s" % (re.escape(version), package.RTMIDI_SHA256),
+                     lock, re.M)
+
+
+def test_a_file_that_needs_microsofts_runtime_is_named(package, tmp_path):
+    def library(name, *imports):
+        """A PE32+ with one section, at address 0x1000 and byte 0x200, that holds its import table."""
+        names, table = b"", b""
+        for dll in imports:
+            table += struct.pack("<5I", 0, 0, 0, 0x1100 + len(names), 0)
+            names += dll + b"\0"
+        held = (table + bytes(20)).ljust(0x100, b"\0") + names
+        head = b"PE\0\0" + struct.pack("<2H12x2H", 0x8664, 1, 240, 0) + (b"\x0b\x02".ljust(120, b"\0") + struct.pack("<2I", 0x1000, len(held))).ljust(240, b"\0")
+        head += b".idata\0\0" + struct.pack("<4I16x", len(held), 0x1000, len(held), 0x200)
+        (tmp_path / name).write_bytes((b"MZ".ljust(60, b"\0") + struct.pack("<I", 64) + head).ljust(0x200, b"\0") + held + b"MSVCP140.dll\0")
+
+    library("a.pyd", b"KERNEL32.dll", b"MSVCP140.dll")
+    library("b.pyd", b"KERNEL32.dll", b"msvcp140-1234.dll")
+    (tmp_path / "no.dll").write_bytes(b"MSVCP140.dll")
+    assert package._need_microsoft_runtime(str(tmp_path)) == ["a.pyd"]
 
 
 def test_a_package_whose_python_lacks_a_module_fails(package, tmp_path):
@@ -235,3 +274,16 @@ def test_the_guest_kernels_own_config_is_not_a_players_firmware_file(package, tm
         package.check_clean(str(tmp_path))
     (tmp_path / "Image").write_bytes(b"kernel")
     package.check_clean(str(tmp_path))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs symbolic links")
+def test_the_linux_python_holds_no_links_which_a_usb_drive_cannot(package, tmp_path):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "python3.12").write_text("the program")
+    (tmp_path / "bin" / "python3").symlink_to("python3.12")
+    (tmp_path / "bin" / "python").symlink_to("python3")
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib64").symlink_to("lib")
+    package.drop_links(str(tmp_path))
+    assert sorted(p.name for p in tmp_path.rglob("*")) == ["bin", "lib", "python3"]
+    assert (tmp_path / "bin" / "python3").read_text() == "the program" and not (tmp_path / "bin" / "python3").is_symlink()

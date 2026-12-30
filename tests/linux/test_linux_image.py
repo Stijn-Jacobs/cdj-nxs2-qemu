@@ -8,17 +8,12 @@ import os
 import shutil
 import stat
 import subprocess
-import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import model  # noqa: E402
-from linux import cpio, image  # noqa: E402
-from helpers import cpio_entries  # noqa: E402
+from launcher import model
+from linux import cpio, image
+from helpers import cpio_entries
 
 
 def test_writer_entries_read_back_aligned():

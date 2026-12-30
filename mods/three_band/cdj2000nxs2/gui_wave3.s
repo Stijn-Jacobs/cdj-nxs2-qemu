@@ -1,7 +1,7 @@
 ! SPDX-License-Identifier: GPL-2.0-or-later
 !
 ! 3-band centre waveform for the CDJ-2000NXS2 display firmware (SH7269, SH-2A,
-! big-endian). patch_gui.py places this routine in unused on-chip RAM and
+! big-endian). patch_image.py places this routine in unused on-chip RAM and
 ! replaces the RGB column fill of the centre-waveform renderer with a call to
 ! it. The renderer keeps one 16-bit word per waveform entry; the stock word is
 ! RGB (red 15-13, green 12-10, blue 9-7, height 6-2, bits 1-0 always clear).
@@ -31,7 +31,7 @@
 ! r0-r7 and r12 are clobbered; nothing else is touched.
 !
 ! The last word is the renderer's canvas address. It differs between
-! firmware builds, so patch_gui.py fills it in from the instruction this
+! firmware builds, so patch_image.py fills it in from the instruction this
 ! call replaces.
 
         .text

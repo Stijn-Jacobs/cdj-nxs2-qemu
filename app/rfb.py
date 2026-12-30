@@ -29,7 +29,7 @@ import time
 
 from PIL import Image
 
-from frames import FrameSource
+from app.frames import FrameSource, joined
 
 ENC_RAW = 0
 ENC_COPYRECT = 1
@@ -265,7 +265,7 @@ class RfbClient(FrameSource):
 
     def _update(self, read, w, h):
         (nrects,) = struct.unpack(">xH", read(3))
-        changed = False
+        changed, rows = False, []
         for _ in range(nrects):
             x, y, rw, rh, enc = struct.unpack(">HHHHi", read(12))
             if enc == ENC_RAW:
@@ -275,12 +275,14 @@ class RfbClient(FrameSource):
                                             RAW_MODE, 0, 1)
                     with self.lock:
                         self.frame.paste(tile, (x, y))
+                    rows.append((y, y + rh))
                     changed = True
             elif enc == ENC_COPYRECT:
                 sx, sy = struct.unpack(">HH", read(4))
                 with self.lock:
                     tile = self.frame.crop((sx, sy, sx + rw, sy + rh))
                     self.frame.paste(tile, (x, y))
+                rows.append((y, y + rh))
                 changed = True
             elif enc == ENC_DESKTOP_SIZE:
                 w, h = rw, rh
@@ -293,7 +295,7 @@ class RfbClient(FrameSource):
                 raise RfbError(f"unexpected encoding {enc}")
         if changed:
             with self.lock:
-                self._publish()
+                self._publish(joined(rows))
         return w, h
 
 

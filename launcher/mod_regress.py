@@ -177,9 +177,8 @@ def knobs_on(env, mod, arm="on", needed=None):
 
 
 def patch_failures(rundir):
-    """The patcher's "not applied" lines in a run's logs (patch_main: and
-    patch_gui: say which site they did not find): a mod that did not go in
-    would otherwise pass as a second plain boot."""
+    """The patcher's "not applied" lines in a run's logs (which site it did
+    not find): a mod that did not go in would otherwise pass as a second plain boot."""
     left_out = set()
     for root, _dirs, files in os.walk(rundir):
         for name in files:

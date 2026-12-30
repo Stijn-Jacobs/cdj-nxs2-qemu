@@ -2,20 +2,17 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Listen to the relay beside the bridge and print every lamp or beat change.
 
-    python midi/state_watch.py [--seconds N] [--relay 127.0.0.1:7202] [--face <model>]
+    python -m midi.state_watch [--seconds N] [--relay 127.0.0.1:7202] [--face <model>]
 
 The relay sends deck state to every connected client, so this can run next to
 a live bridge and show what the firmware answered to a press: the decoded
 lamps from the panel frame (midi/leds.py LAMPS) and the firmware's beat.
 """
 import argparse
-import os
 import socket
-import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import leds  # noqa: E402
+from midi import leds
 
 
 def lamp_word(frame, page=1, lamps=leds.LAMPS):

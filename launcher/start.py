@@ -50,7 +50,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import boot_deck, booth_run, chain, conf, controller, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, setup, sites, units, vm
+from . import boot_deck, booth_run, chain, conf, controller, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, pythons, setup, sites, units, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout, commands
@@ -129,7 +129,7 @@ def _web_command(lay, c, env, decks, web):
         if host.is_windows():
             say("Windows may ask whether Python may use the network: allow it on private networks.")
     port = host.pick_tcp_port(WEB_PORT)
-    argv = py + [os.path.join(lay.emu, "app", "web_deck.py"), "--decks", decks, "--prefix", c["CDJ_NAME"],
+    argv = py + host.module("app.web_deck") + ["--decks", decks, "--prefix", c["CDJ_NAME"],
                  "--relay", "127.0.0.1:" + env["RELAY_PORT"], "--vnc-base", env["CDJ_APP_VNC_BASE"],
                  "--frame-dir", env["CDJ_APP_FRAME_DIR"], "--bind", bind, "--port", str(port)]
     url = "http://%s:%d/" % (bind, port)
@@ -607,7 +607,7 @@ def main(argv):
         # when a deck's screen never comes.
         env["CDJ_APP_GUI_LOGS"] = host.posix(nonempty(env, "LOGDIR", lay.tmp))
         env["CDJ_APP_LOG"] = env.get("CDJ_APP_LOG") or os.path.join(lay.logs, "app.log")
-        app_cmd = app_py + [os.path.join(lay.emu, "app", "virtual_deck.py"), "--decks", decks,
+        app_cmd = app_py + host.module("app.virtual_deck") + ["--decks", decks,
                             "--prefix", c["CDJ_NAME"], "--relay", "127.0.0.1:" + env["RELAY_PORT"],
                             "--vnc-base", env["CDJ_APP_VNC_BASE"], "--frame-dir", env["CDJ_APP_FRAME_DIR"]]
         if player.app_face:
@@ -616,7 +616,7 @@ def main(argv):
     bridge = []
     py = _midi_python(lay, c) if c["CDJ_CONTROLLER"] != "none" else []
     if py:
-        bridge = py + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"],
+        bridge = py + ["-u"] + host.module("midi.bridge") + ["--controller", c["CDJ_CONTROLLER"],
                        "--relay", "127.0.0.1:" + env["RELAY_PORT"], "--prefix", c["CDJ_NAME"]]
 
     say("decks: %s (%s)   Pro DJ Link: %s   sound: %s   controller: %s   window: %s%s" % (
@@ -685,6 +685,11 @@ def _midi_python(lay, c):
         say("controller '%s' is configured but the Python with mido +" % c["CDJ_CONTROLLER"])
         say("python-rtmidi (%s) is not there; starting" % (c["CDJ_MIDI_PYTHON"] or "none recorded"))
         say("without it (install them, then ./setup.sh)")
+        return py
+    trouble = pythons.midi_trouble(py)
+    if trouble:
+        say("starting without the controller '%s': %s" % (c["CDJ_CONTROLLER"], trouble))
+        return []
     return py
 
 
@@ -712,7 +717,7 @@ def _vm_bridge(lay, player, c):
     py = _midi_python(lay, c)
     if not py:
         return None
-    py += ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"]]
+    py += ["-u"] + host.module("midi.bridge") + ["--controller", c["CDJ_CONTROLLER"]]
     if alone:
         return py + ["--booth", _alone(lay, player)]
     return py + ["--mapping", mapping, "--model", player.id]
@@ -752,15 +757,16 @@ def _start_deck(lay, player, c, dry, app=False):
         relays, bridge = _deck_relays(lay, player, c, env, decks, booth_relay)
     # A mixer's controls go to its panel stand-in (launcher/mixer_relay.py): the
     # window's, and in a booth, which names the port, its controller's.
-    port = nonempty(env, "CDJ_BOOTH_PANEL", "") if player.dsps else ""
-    if player.dsps and (app or port):
+    fed = mixer_dsp.panel_fed(player)
+    port = nonempty(env, "CDJ_BOOTH_PANEL", "") if fed else ""
+    if fed and (app or port):
         port = port or str(host.pick_tcp_port(MIXER_APP_PORT))
         env["CDJ_MIXER_APP"] = "%s:%s" % (booth_run.tag(lay, 0, player), port)
     if app:
         app_cmd = _face_app(lay, c, player, env)
         if app_cmd is None:
             return 1
-        if player.dsps:
+        if fed:
             app_cmd += ["--relay", "127.0.0.1:" + port]
             return deck.start(player, env, dry, app_cmd, decks)
         if relays:
@@ -791,7 +797,7 @@ def _deck_relays(lay, player, c, env, decks, booth_relay):
         relays.append(("%s%d" % (c["CDJ_NAME"], n), port))
         port += 1
     if bridge:
-        bridge = bridge + ["-u", os.path.join(lay.emu, "midi", "bridge.py"), "--controller", c["CDJ_CONTROLLER"]]
+        bridge = bridge + ["-u"] + host.module("midi.bridge") + ["--controller", c["CDJ_CONTROLLER"]]
         for n, (tag, port) in enumerate(relays, 1):
             bridge += ["--booth", "%d:%s:%s:%d" % (n, player.id, tag, port)]
     return relays, bridge
@@ -812,7 +818,7 @@ def _face_app(lay, c, player, env):
             vnc_want, vnc_base))
     env["GUI_DISPLAY"] = "vnc=127.0.0.1:%d" % (vnc_base + 1 - 5900)
     env["CDJ_APP_LOG"] = env.get("CDJ_APP_LOG") or os.path.join(lay.logs, player.id + "-app.log")
-    return app_py + [os.path.join(lay.emu, "app", "virtual_deck.py"), "--model", player.app_face,
+    return app_py + host.module("app.virtual_deck") + ["--model", player.app_face,
                      "--decks", "1", "--prefix", c["CDJ_NAME"], "--vnc-base", str(vnc_base)]
 
 

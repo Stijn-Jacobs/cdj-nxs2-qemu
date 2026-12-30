@@ -13,13 +13,19 @@ sent to the OSC port and sends its payload on to a normal UDP address.
 import socket
 import struct
 import sys
+from pathlib import Path
 
-from segment import join_group, split_group
+if __package__ in (None, ""):
+    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[2])]
+from scripts.net.segment import join_group, split_group
 
 OSC_PORT = 50010
 
 
 def main(argv):
+    if argv[1:2] in (['-h'], ['--help']):
+        print(__doc__)
+        return 0
     group, port = split_group(argv[1] if len(argv) > 1 else '239.77.77.1:45000')
     to_host, _, to_port = (argv[2] if len(argv) > 2 else '127.0.0.1:%d' % OSC_PORT).partition(':')
     dest = (to_host, int(to_port))

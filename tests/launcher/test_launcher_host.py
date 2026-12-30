@@ -3,15 +3,10 @@
 started from Git Bash instead of MSYS2's own shell: the MSYS2 home, where the
 DSP modules and the build trees are, and MSYS2's mingw64/bin first on PATH."""
 import os
-import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import chain, host  # noqa: E402
+from launcher import chain, host
 
 
 # --- a shell that is not MSYS2's (Git Bash) ----------------------------------

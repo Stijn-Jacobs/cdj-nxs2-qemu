@@ -3,7 +3,7 @@
 and the lamps its MCU frames carry."""
 import os
 
-import leds
+from midi import leds
 from launcher import deck_panel, mcu_chips, mixer_dsp, mixer_panel, model
 from linux import image
 from players.opusquad import actions as opus

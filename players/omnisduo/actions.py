@@ -26,8 +26,8 @@ sound followed it: a channel's own six act on that channel only, and the
 crossfader cuts channel 2 at 0 and channel 1 at 0x3ff.
 """
 
-from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameJog, FrameKey, FrameSlider,
-                         frame_bits, resolver)
+from midi.cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, FrameEncoder, FrameJog, FrameKey, FrameSlider,
+                              frame_bits, resolver)
 
 _C, _D = CONFIRMED, DECODED
 

@@ -7,7 +7,7 @@ that half works -- a deck that announces but is never answered looks exactly
 like a deck that never sent a byte -- whereas the wire says which of the two
 happened, and says it on the first run.
 
-  usage: python3 scripts/net/score_link.py /tmp/djlink-show1.pcap [more.pcap ...]
+  usage: python3 -m scripts.net.score_link /tmp/djlink-show1.pcap [more.pcap ...]
 
 What it deliberately does NOT do is claim to understand the Pro DJ Link
 protocol beyond its framing. The 10-byte magic and the type byte are stable
@@ -18,7 +18,7 @@ only once a capture has proved what they are.
 import struct
 import sys
 
-import segment
+from scripts.net import segment
 
 # Every Pro DJ Link packet opens with this, on all three ports.
 MAGIC = bytes([0x51, 0x73, 0x70, 0x74, 0x31, 0x57, 0x6D, 0x4A, 0x4F, 0x4C])

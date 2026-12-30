@@ -75,6 +75,7 @@ class Project:
     def __init__(self, path, notes):
         (_, count, self.ppq), events = flp.read(path)
         self.notes, self.channels, self.clips, self.values, targets = notes, [], [], {}, {}
+        self.formulas = {}
         self.tracks, self.markers, self.routes = [], [], []
         channel = None
         for eid, data in events:
@@ -86,7 +87,10 @@ class Project:
             elif eid == 99:
                 channel = None
             elif eid == 227:
-                targets[struct.unpack_from("<I", data, 8)[0]] = struct.unpack_from("<H", data, 2)[0]
+                target = struct.unpack_from("<I", data, 8)[0]
+                targets[target] = struct.unpack_from("<H", data, 2)[0]
+            elif eid == 230:
+                self.formulas[target] = data.decode("utf-16le").rstrip("\0")
             elif eid == 233:
                 for i in range(0, len(data), 60):
                     tick, _, iid, length, track = struct.unpack_from("<IHHIH", data, i)
@@ -108,7 +112,10 @@ class Project:
             elif channel is not None:
                 channel[eid] = data
         assert count == len(self.channels)
-        self.lanes = {target: self.points(self.channels[iid]) for target, iid in targets.items()}
+        # Of each target: what is drawn in its clip, and what it gets.
+        self.drawn = {target: self.points(self.channels[iid]) for target, iid in targets.items()}
+        self.lanes = {target: [(beat, self.given(value, self.channels[targets[target]], self.formulas.get(target)))
+                               for beat, value in points] for target, points in self.drawn.items()}
 
     @staticmethod
     def points(channel):
@@ -118,6 +125,12 @@ class Project:
             beat += step
             out.append((beat, value))
         return out
+
+    @staticmethod
+    def given(value, channel, formula):
+        low, high = struct.unpack_from("<2i", channel[219])
+        value = (low + value * (high - low)) / flp.CLIP_MAX
+        return eval(formula, {"Min": min, "Max": max, "Input": value}) if formula else value
 
     def on(self, name):
         number = 1 + [t.get("name") for t in self.tracks].index(name)
@@ -227,6 +240,40 @@ def test_only_moved_controls_get_a_lane(tmp_path):
     assert project.lanes[flp.volume_target(5)][-1][1] == 0
     assert project.values[(1, flp.VOLUME)] == pytest.approx(flp.volume_of(1.5) * flp.VOLUME_MAX, abs=1)
     assert project.values[(13, flp.VOLUME)] == pytest.approx(flp.volume_of(0.44) * flp.VOLUME_MAX, abs=1)
+
+
+def test_a_control_all_open_is_at_the_top_of_its_clip_and_shut_at_the_bottom(tmp_path):
+    log = two_decks(tmp_path)
+    travel = {("trim", 1): (0.0, 1.0, 2.724), ("fader", 1): (0.0, 0.3, 1.0), ("xfader_gain", 1): (0.0, 0.7, 1.0),
+              ("master", 0): (0.0, 0.1, 0.4418)}
+    for (event, deck), values in travel.items():
+        for i, value in enumerate(values):
+            log.add(10 * i, deck, event, value)
+    project = log.export()
+    got = {}
+    for (event, _), insert in zip(travel, (1, 5, 9, 13)):
+        drawn, given = (lanes[flp.volume_target(insert)] for lanes in (project.drawn, project.lanes))
+        assert min(v for _, v in drawn) == 0 and max(v for _, v in drawn) == pytest.approx(1, abs=2e-4)
+        got[event] = levels(v for _, v in given)
+    assert not project.notes
+    for event, insert in (("fader", 5), ("xfader_gain", 9)):
+        assert [flp.gain_of(v) for v in got[event]] == pytest.approx(travel[event, 1], abs=1e-3)
+    # What TRIM is turned down by, MASTER is turned up by.
+    over = 0.4418 / flp.gain_of(got["master"][-1])
+    assert over < 1
+    assert [flp.gain_of(v) * over for v in got["master"]] == pytest.approx(travel["master", 0], abs=1e-3)
+    assert [flp.gain_of(v) / over for v in got["trim"]] == pytest.approx(travel["trim", 1], abs=2e-3)
+
+
+def test_an_eq_knob_has_its_ends_at_those_of_its_clip_and_its_middle_in_the_middle(tmp_path):
+    log = two_decks(tmp_path)
+    for i, db in enumerate((0.0, -26.38, 6.0, 0.0)):
+        log.add(10 * i, 1, "eq_mid", db)
+    project = log.export()
+    drawn, given = (lanes[flp.eq_target(1, 1)] for lanes in (project.drawn, project.lanes))
+    assert levels(v for _, v in drawn) == pytest.approx([0, 0.5, 1], abs=3e-4)
+    assert levels(v for _, v in given) == pytest.approx([0.5 + db / 36 for db in (-12.59, 0, 3)], abs=3e-4)
+    assert [beat for beat, _ in drawn] == sorted(beat for beat, _ in drawn)
 
 
 def test_an_eq_lane_drives_the_same_band_of_two_inserts(tmp_path):
@@ -593,7 +640,7 @@ def test_a_roll_is_the_same_beat_of_the_track_again_and_again(tmp_path):
     clips = project.on("t1")
     assert len(clips) == 1 + 7 + 1
     assert [c["beat"] for c in clips] == pytest.approx([0] + [21 + n for n in range(7)] + [28], abs=0.03)
-    assert [round(c["start"], -1) for c in clips] == [0] + [10010] * 7 + [14000]
+    assert [round(c["start"], -1) for c in clips] == [0] + [10000] * 7 + [14000]
 
 
 def test_a_deck_that_is_stopped_is_slower_clips_and_goes_on_where_it_would_have_been(tmp_path):
@@ -774,5 +821,5 @@ def test_a_roll_that_stays_as_recorded_leaves_the_track_under_it_whole(tmp_path)
     project = log.export(effects="daw")
     assert any("0:30 to 0:35 as recorded" in note for note in project.notes)
     rolled, whole = project.on("t1"), project.on("Deck 1 without effects")
-    assert sum(round(c["start"], -1) == 10010 for c in rolled) == 7
+    assert sum(round(c["start"], -1) == 10000 for c in rolled) == 7
     assert [(round(c["beat"]), round(c["beats"])) for c in whole] == [(60, 10)]

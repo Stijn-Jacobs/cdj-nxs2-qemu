@@ -19,6 +19,11 @@ def surface(img, like=None):
         return pygame.image.frombytes(img.tobytes("raw", "BGRA"), img.size, "BGRA")
     if img.mode != "RGB":
         img = img.convert("RGB")
+    if like is not None and like.get_bitsize() == 32 and like.get_masks() == (0xFF0000, 0xFF00, 0xFF, 0):
+        surf = pygame.Surface(img.size, 0, like)
+        if surf.get_pitch() == img.width * 4:       # Pillow writes the pixels as they lie in the window
+            surf.get_buffer().write(img.tobytes("raw", "BGRX"))
+            return surf
     surf = pygame.image.frombytes(img.tobytes(), img.size, "RGB")
     return surf.convert(like) if like is not None else surf.convert(32, 0)
 

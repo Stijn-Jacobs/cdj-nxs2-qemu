@@ -26,8 +26,10 @@ import socket
 import subprocess
 import time
 
+from scripts.run import cdj_monsock
+
 from . import chain, controller, cores, dsp_module, headphones, host, mcu_chips, mixer_dsp, model, mods, sites, snapshot, stick_copy, units
-from .boot_deck import CODE_CACHE, _monsock, window_display
+from .boot_deck import CODE_CACHE, window_display
 from .chain import ifset, nonempty, say, warn_banner
 from .host import pick_tcp_port
 from .layout import Layout
@@ -155,11 +157,6 @@ def _selected_mods(lay, m, env):
             if knob.startswith("CDJ_MAIN_") and env.get(knob) == "1"]
 
 
-def _patch_main(lay, m, args):
-    subprocess.run(host.python_argv() + [os.path.join(lay.emu, "modtools", "patch_main.py"), "--model", m.id] + args,
-                   check=True)
-
-
 def patched_kernel(lay, m, env, kernel, tag):
     """MAIN with the mods cdj.conf switched on patched in, as a copy under tmp;
     the image itself when none is on."""
@@ -167,7 +164,7 @@ def patched_kernel(lay, m, env, kernel, tag):
     if not names:
         return kernel
     patched = os.path.join(lay.tmp, "cdj-%s-main.bin" % tag)
-    _patch_main(lay, m, [kernel, patched] + names)
+    subprocess.run(mods.patch_argv(lay, m.id, kernel, patched, *names), check=True)
     return patched
 
 
@@ -183,12 +180,12 @@ def patched_flash(lay, m, env, flash, tag):
             shutil.copyfile(flash, dest)
             say("[%s] made %s: the deck's settings now persist" % (tag, dest))
         if names:
-            _patch_main(lay, m, ["--flash", dest, dest] + names)
+            subprocess.run(mods.patch_argv(lay, m.id, "--flash", dest, dest, *names), check=True)
         return dest, "off"
     if not names:
         return flash, "on"
     dest = os.path.join(lay.tmp, "cdj-%s-flash.bin" % tag)
-    _patch_main(lay, m, ["--flash", flash, dest] + names)
+    subprocess.run(mods.patch_argv(lay, m.id, "--flash", flash, dest, *names), check=True)
     return dest, "on"
 
 
@@ -376,10 +373,10 @@ def plan_snapshot(lay, m, argv, env, n=1):
         return None
     env["SNAPSHOT_ROOT"] = host.native(os.path.dirname(where))
     mon = "%s/cdj-deck-%s-%d-mon.sock" % (lay.tmp, m.id, os.getpid())    # a second start has its own
-    argv += ["-monitor", _monsock(lay).spec(mon)] + snapshot.SAVE_ARGS
+    argv += ["-monitor", cdj_monsock.spec(mon)] + snapshot.SAVE_ARGS
     env.update({"MODEL_IDLE_S": m.idle_s, "MODEL_LOAD_STEPS": m.load_steps, "MODEL_READY": snapshot.ready_spec(m.id)})
     say("no saved '%s' point for this build, firmware and knobs yet: the deck boots and saves it on the way" % point)
-    return host.python_argv() + [os.path.join(lay.run, "snapshot_deck.py"), "--reach", point, mon, where]
+    return host.python_argv() + host.module("scripts.run.snapshot_deck") + ["--reach", point, mon, where]
 
 
 # A program that ends this soon with an error never came up.
@@ -410,7 +407,7 @@ def relay_command(lay, env, n, tag, port):
     controller's and the app's lines for `tag` on TCP `port` and has the deck's
     panel ports of `env` to itself."""
     keys, state = (int(env[k]) + n - 1 for k in ("CDJ_PANEL_KEYSOCK", "CDJ_PANEL_STATESOCK"))
-    return host.python_argv() + ["-u", os.path.join(lay.run, "midi_relay.py"), "--tags", tag, "--port", str(port),
+    return host.python_argv() + ["-u"] + host.module("scripts.run.midi_relay") + ["--tags", tag, "--port", str(port),
                                  "--socket-pattern", str(keys), "--state-pattern", str(state), "-q"]
 
 
@@ -487,8 +484,8 @@ def start(m, env, dry, app_cmd=(), decks=1, relays=(), bridge=()):
         # The deck announces itself only once it holds a lease. One server
         # answers every deck on the segment (DJLINK_DHCP=0: it runs already).
         with open(os.path.join(lay.tmp, "cdj-%s-dhcpd.log" % m.id), "wb") as log:
-            dhcp = subprocess.Popen(host.python_argv() + [os.path.join(lay.scripts, "net", "dhcp_server.py"),
-                                                          runs[0][1]["GROUP"]], stdout=log, stderr=subprocess.STDOUT)
+            dhcp = subprocess.Popen(host.python_argv() + host.module("scripts.net.dhcp_server") +
+                                    [runs[0][1]["GROUP"]], stdout=log, stderr=subprocess.STDOUT)
     helpers = []
     for argv, (tag, _port) in zip(relay_cmds, relays):
         with open(os.path.join(lay.logs, "relay-%s.log" % tag), "wb") as log:

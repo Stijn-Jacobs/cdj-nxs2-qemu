@@ -7,8 +7,7 @@ import os
 
 import pytest
 
-import cdj_actions as ca
-import profiles
+from midi import cdj_actions as ca, profiles
 from helpers import path
 
 MAPPINGS = sorted(glob.glob(path("midi", "mappings", "*.json")))
@@ -209,7 +208,7 @@ def test_bridge_builds_from_the_shipped_mapping(capsys):
     """The bridge's --dry-run path: load the default profile and mapping and
     resolve every binding."""
     pytest.importorskip("mido")
-    import bridge
+    from midi import bridge
     capture = profiles.load_json(profiles.controller_path(profiles.DEFAULT), "profile")
     mapping = profiles.load_json(profiles.mapping_path(profiles.DEFAULT), "mapping")
     b = bridge.Bridge(capture, mapping, bridge.Relay("127.0.0.1", 1, dry_run=True), 150, False)

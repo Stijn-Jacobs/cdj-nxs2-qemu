@@ -6,7 +6,7 @@ import socket
 
 import pytest
 
-import usb_midi_port as up
+from scripts.net import usb_midi_port as up
 
 
 # -- decode ----------------------------------------------------------------------

@@ -2,14 +2,12 @@
 """The laws by which a player's effects are made with a DAW's plugins."""
 import json
 import math
-import sys
 
 import pytest
 
 from helpers import path
 
-sys.path.insert(0, path("mods", "set_recorder", "daw"))
-import effects  # noqa: E402
+import effects
 
 TRIANGLE = {"knobs": "beat_fx", "block": "flanger", "sweep": {"from": 0, "period": "time_ms"},
             "laws": {"ms": {"of": "sweep", "parts": [[0, 1, 0, 2, 1]]}}, "off": {"mix": 0}}

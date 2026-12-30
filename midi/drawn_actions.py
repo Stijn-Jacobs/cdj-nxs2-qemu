@@ -11,7 +11,7 @@ own there (cdj_actions.py defines them).
 import json
 import os
 
-from cdj_actions import UNBOUND, Action
+from midi.cdj_actions import UNBOUND, Action
 
 
 class Unplaced(Action):

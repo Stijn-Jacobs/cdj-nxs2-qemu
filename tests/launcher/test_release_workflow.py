@@ -4,14 +4,11 @@ release's packages are there -- never the release's tag, which is pushed before
 them."""
 import os
 import subprocess
-import sys
 
 import pytest
 
 yaml = pytest.importorskip("yaml")
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from launcher import host  # noqa: E402
 

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Decode the Intel HEX firmware of a ColdFire MCF5249 deck (the CDJ-400's
 CDJ400.HEX, the CDJ-800MK2's 800MK2.HEX) into flash and RAM images.
@@ -19,7 +18,7 @@ Outputs, written to <extract-dir> (default extract/cdj400 in the repository):
   --sram   on-chip SRAM image carved per COPY_INFORMATION, base 0x10000000
            (default sram_unpacked.bin)
 
-usage: c400_decode.py <update.HEX> [extract-dir] [--size N] [--id TEXT]
+usage: python3 -m scripts.firmware.c400_decode <update.HEX> [extract-dir] [--size N] [--id TEXT]
                       [--flash F] [--main F] [--sram F]
 """
 import argparse

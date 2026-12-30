@@ -3,7 +3,6 @@
 each with a made-up screen and a line of its own."""
 import json
 import os
-import sys
 
 import pytest
 
@@ -13,11 +12,8 @@ pygame = pytest.importorskip("pygame")
 from PIL import Image  # noqa: E402
 
 APP = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "app")
-if APP not in sys.path:
-    sys.path.insert(0, APP)
 
-import face as FACE  # noqa: E402
-import virtual_deck as V  # noqa: E402
+from app import face as FACE, virtual_deck as V  # noqa: E402
 
 COLOURS = {1: (200, 30, 30), 2: (30, 200, 30), 3: (40, 60, 220), 4: (210, 200, 40)}
 
@@ -257,8 +253,7 @@ def test_no_players_keyboard_has_the_booths_shortcuts():
         with open(path, encoding="utf-8") as f:
             text = f.read()
         assert not re.search(r"\{\s*Q_KEY_CODE_(CTRL|CTRL_R|META_L|META_R|F1)\b", text), path
-    sys.path.insert(0, os.path.join(emu, "midi"))
-    import cdj_actions
+    from midi import cdj_actions
     assert not {k for k, *_ in cdj_actions.KEYS} & {"CTRL", "LEFTCTRL", "F1"}
 
 
@@ -483,8 +478,8 @@ def test_the_drawn_platter_turns_with_the_controllers(booth):
 
 
 def test_a_console_faces_platter_turns_with_the_controllers():
-    from face_view import ConsoleView
-    from relay_link import RelayLink
+    from app.face_view import ConsoleView
+    from app.relay_link import RelayLink
     face = V.FACE.load("xdjaz")
     pygame.display.init()
     pygame.display.set_mode((10, 10))

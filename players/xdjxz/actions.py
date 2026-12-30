@@ -31,8 +31,8 @@ sends nothing.
 import json
 import os
 
-from cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, UNBOUND, Action, FrameByte, FrameEncoder,
-                         FrameField, FrameJog, FrameKey, FrameSlider, FrameStrip, frame_bits, resolver)
+from midi.cdj_actions import (CONFIRMED, DECODED, TWO_DECK_KEYS, UNBOUND, Action, FrameByte, FrameEncoder,
+                              FrameField, FrameJog, FrameKey, FrameSlider, FrameStrip, frame_bits, resolver)
 
 KEYS = TWO_DECK_KEYS
 

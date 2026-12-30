@@ -11,16 +11,10 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw
 
-import club_art
-import face as F
-import face_art
-import finish_art
-import keys as K
-import mixer_art
-import painter as ART
-from art import Art, _stored
-from face_art import FaceArt, _colour
-from painter import Painter
+from app import club_art, face as F, face_art, finish_art, keys as K, mixer_art, painter as ART
+from app.art import Art, _stored
+from app.face_art import FaceArt, _colour
+from app.painter import Painter
 
 PRINT_RED = (226, 44, 44)               # red panel print, as REV
 

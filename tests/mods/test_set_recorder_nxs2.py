@@ -2,18 +2,14 @@
 """mods/set_recorder/recorder/deck_log.py and lay.py: a deck's own set log as a set
 folder, and the logs of linked decks on one clock."""
 import json
-import os
 import struct
-import sys
 import types
 
 import pytest
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "..", "mods", "set_recorder"))
-import recset  # noqa: E402
+import recset
 
-from recorder import deck_log, lay, players  # noqa: E402
+from recorder import deck_log, lay, players
 
 LOG = players.load("cdj2000nxs2")["log"]
 
@@ -70,6 +66,23 @@ def test_a_jump_a_loop_and_a_cue_say_where_from_and_why():
     assert [x[2]["why"] for x in named(data, "jump")] == ["?", "loop", "cue"]
     assert named(data, "jump")[0][2] == {"from": 1.1, "to": 5.0, "why": "?"}
     assert [x[2] for x in named(data, "loop")] == [{"in": 4.6, "out": 5.1}, None]
+
+
+def test_a_fast_scratch_is_no_jump_in_a_log_that_tells_of_moves_at_once():
+    scratch = state(0, 1000) + state(10, 1060) + state(20, 1000) + state(30, 1300) + end(100)
+    old, new = head(), bytearray(head())
+    new[25] = 5
+    assert [x[2]["to"] for x in named(old + scratch, "jump")] == [1.06, 1.0, 1.3]
+    assert [x[2]["to"] for x in named(bytes(new) + scratch, "jump")] == [1.3]
+
+
+def test_a_deck_the_brake_runs_down_plays_until_it_stands():
+    """It says paused from the press on. One that stops at once says so with the set tempo as its speed."""
+    brake = b"".join(state(1000 + 100 * n, 1000 + 95 * n - 5 * n * n, FULL * (9 - n) // 10, 5) for n in range(10))
+    data = head() + state(0, 0) + brake + state(2100, 1450, 0, 5) + state(3000, 1450, FULL, 5) + end(3100)
+    assert named(data, "play", "stop", "jump") == [(0.0, "play", 0.0), (1.9, "stop", 1.45)]
+    data = head() + state(0, 0) + state(1000, 1000, FULL, 5) + state(1100, 1000, FULL, 5) + end(1200)
+    assert named(data, "play", "stop", "jump") == [(0.0, "play", 0.0), (1.0, "stop", 1.0)]
 
 
 def test_the_speed_between_two_records_is_no_jump():

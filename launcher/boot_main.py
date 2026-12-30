@@ -15,8 +15,9 @@ import re
 import shlex
 import subprocess
 
+from scripts.run import cdj_monsock
+
 from . import chain, deck, host, model
-from .boot_deck import _monsock
 from .chain import nonempty
 from .layout import Layout
 
@@ -40,14 +41,14 @@ def command(lay, m, env, mon):
     argv += ["-nographic", "-d", nonempty(env, "QEMU_D", "unimp,guest_errors")]
     if env.get("ICOUNT"):
         argv += ["-icount", env["ICOUNT"]]
-    return argv + shlex.split(env.get("MAIN_ARGS", "")) + ["-monitor", _monsock(lay).spec(mon)]
+    return argv + shlex.split(env.get("MAIN_ARGS", "")) + ["-monitor", cdj_monsock.spec(mon)]
 
 
 def stop(lay, main, mon):
     """On Windows ending a process runs no exit handlers, so MAIN is asked
     through its monitor first."""
     try:
-        _monsock(lay).command(mon, "quit")
+        cdj_monsock.command(mon, "quit")
         main.wait(30)
     except (OSError, subprocess.TimeoutExpired):
         main.terminate()

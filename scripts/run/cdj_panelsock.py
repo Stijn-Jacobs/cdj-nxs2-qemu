@@ -14,7 +14,7 @@ two processes only meet on this number.
 
 import socket
 
-import cdj_ports
+from scripts.run import cdj_ports
 
 HOST = "127.0.0.1"
 
@@ -141,10 +141,10 @@ def tap(name, x, y, dur_ms=150):
 def _main(argv):
     """A CLI, so a shell script needs no inline socket code of its own:
 
-        python3 scripts/run/cdj_panelsock.py send <name> <payload>
-        python3 scripts/run/cdj_panelsock.py port <name>
-        python3 scripts/run/cdj_panelsock.py ready <name>          # exit 0 if bound
-        python3 scripts/run/cdj_panelsock.py wait <name> [secs]    # block until bound
+        python3 -m scripts.run.cdj_panelsock send <name> <payload>
+        python3 -m scripts.run.cdj_panelsock port <name>
+        python3 -m scripts.run.cdj_panelsock ready <name>          # exit 0 if bound
+        python3 -m scripts.run.cdj_panelsock wait <name> [secs]    # block until bound
     """
     if len(argv) >= 3 and argv[0] == "send":
         try:
@@ -161,7 +161,7 @@ def _main(argv):
         t = float(argv[2]) if len(argv) > 2 else 240.0
         return 0 if wait_bound(argv[1], t) else 1
     print(__doc__)
-    print("usage: cdj_panelsock.py send <name> <payload> | port <name>")
+    print("usage: python3 -m scripts.run.cdj_panelsock send <name> <payload> | port <name>")
     print("                         | ready <name> | wait <name> [secs]")
     return 2
 

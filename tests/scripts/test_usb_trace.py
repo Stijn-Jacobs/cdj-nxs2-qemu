@@ -1,15 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """scripts/dev/debug/usb_trace.py: the blocks of a CDJ_USB_TRACE log named as
 the files of a FAT16 stick made here."""
-import os
 import struct
-import sys
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(EMU, "scripts", "dev", "debug"))
-import usb_trace  # noqa: E402
+from scripts.dev.debug import usb_trace
 
 START, FAT_SECTORS, ROOT_ENTRIES, CLUSTER = 63, 4, 32, 2     # a partition at 63, two sectors a cluster
 ROOT = START + 1 + 2 * FAT_SECTORS

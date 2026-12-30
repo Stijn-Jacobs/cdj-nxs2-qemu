@@ -37,7 +37,7 @@
 !      are dropped. A pass with nothing new commits nothing.
 !
 ! State: the timer half's nine words, 8 bytes into main_usbmiditick.bin,
-! which patch_main places right after this file (mods go in name order, each
+! which patch_image.py places right after this file (mods go in name order, each
 ! on a 16-byte boundary, and this file is padded to one): +16 clocks due,
 ! +20 transport events due, +24 status of the latest event, +28 clocks sent,
 ! +32 transport events sent; this routine writes only the last two.

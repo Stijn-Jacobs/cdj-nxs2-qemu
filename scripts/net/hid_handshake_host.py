@@ -24,8 +24,8 @@ What the CDJ-2000NXS2 needs from the computer:
 Nothing is stored in the player: this sends the two answers and the empty
 reports, and no other. Set the player to LINK > CONTROL MODE > USB MIDI first.
 
-  usage: python3 scripts/net/hid_handshake_host.py                    a real player on USB
-         python3 scripts/net/hid_handshake_host.py --emulator 27020   an emulated one, started
+  usage: python3 -m scripts.net.hid_handshake_host                    a real player on USB
+         python3 -m scripts.net.hid_handshake_host --emulator 27020   an emulated one, started
                                                                       with CDJ_USBF_HOST=27020
 """
 import argparse

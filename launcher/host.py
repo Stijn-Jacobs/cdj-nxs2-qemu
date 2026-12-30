@@ -14,11 +14,7 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "run"))
-try:
-    import cdj_ports  # noqa: E402  (the tools there import it by this name, and must get this same module)
-finally:
-    del sys.path[0]
+from scripts.run import cdj_ports
 
 WINDOWS, MACOS, LINUX, UNKNOWN = "windows", "macos", "linux", "unknown"
 
@@ -359,6 +355,12 @@ def python_argv():
     return [sys.executable]
 
 
+def module(name):
+    """What a Python is given to run the module `name` (scripts.run.midi_relay)
+    as a program, whatever its working folder and environment: see __main__.py."""
+    return [os.path.dirname(os.path.dirname(os.path.abspath(__file__))), name]
+
+
 def sha256_file(path):
     """The hex SHA-256 of the file at `path`."""
     h = hashlib.sha256()
@@ -384,6 +386,75 @@ def create_sparse(path, size):
                                                    fsctl_set_sparse, None, 0, None, 0, ctypes.byref(done), None)
         f.seek(size - 1)
         f.write(bytes(1))
+
+
+def keeps_sparse(folder):
+    """Whether the disk `folder` is on stores only what is written of a file.
+    exFAT and FAT32, which most USB drives have, store every zero."""
+    probe = os.path.join(folder, "sparse-%d.tmp" % os.getpid())
+    try:
+        create_sparse(probe, 4 << 20)
+        return disk_use(probe) < 1 << 20
+    finally:
+        if os.path.exists(probe):
+            os.unlink(probe)
+
+
+def _mounted_as(folder, mounts):
+    """The file system of `folder` in what `mount` prints: "X on /mnt type
+    vfat (rw)" on Linux, "X on /Volumes/A B (msdos, local)" on macOS."""
+    found = ("", "")
+    for line in mounts.splitlines():
+        at = re.match(r".*? on (/.*?)(?: type (\S+))? \((\w+)", line)
+        if at and (folder + "/").startswith(at[1].rstrip("/") + "/"):
+            found = max(found, (at[1], at[2] or at[3]), key=lambda f: len(f[0]))
+    return found[1]
+
+
+def is_fat(folder):
+    """Whether `folder` is on a FAT32 disk, which holds no file of 4 GB."""
+    if not is_windows():
+        done = subprocess.run(["mount"], capture_output=True, text=True, errors="replace")
+        return _mounted_as(os.path.realpath(folder), done.stdout) in ("vfat", "msdos")
+    import ctypes
+
+    volume, name = ctypes.create_unicode_buffer(1024), ctypes.create_unicode_buffer(64)
+    kernel32 = ctypes.windll.kernel32
+    return bool(kernel32.GetVolumePathNameW(os.path.abspath(folder), volume, 1024)
+                and kernel32.GetVolumeInformationW(volume, None, 0, None, None, None, name, 64)
+                and name.value.startswith("FAT"))
+
+
+FAT_LARGEST = (4 << 30) - (1 << 20)     # in whole megabytes, below the limit
+
+
+def room_for_blank(folder, size):
+    """The bytes a new file of `size` zeros takes in `folder`."""
+    return 0 if keeps_sparse(folder) else size
+
+
+def create_blank(path, size, what, say):
+    """A file of `size` zero bytes, sparse where the disk can, whole or not at
+    all. `what` names it in the sentence that says why it cannot be made."""
+    folder = os.path.dirname(os.path.abspath(path))
+    if size > FAT_LARGEST and is_fat(folder):
+        raise SystemExit("%s is a file of %d GB, and %s is on a FAT32 disk, which holds no file of 4 GB: use a disk "
+                         "with another file system" % (what, size >> 30, native(folder)))
+    need, free = room_for_blank(folder, size), shutil.disk_usage(folder).free
+    if need > free:
+        raise SystemExit("%s takes %d MB on this kind of disk, and %s has %d MB free"
+                         % (what, need >> 20, native(folder), free >> 20))
+    if need:
+        say("%s takes %d MB on this kind of disk; writing it can take minutes: %s" % (what, need >> 20, native(path)))
+    part = path + ".part"
+    try:
+        create_sparse(part, size)
+        os.replace(part, path)
+    except OSError as e:
+        raise SystemExit("%s of %d MB could not be made in %s: %s" % (what, size >> 20, native(folder), e.strerror))
+    finally:
+        if os.path.exists(part):
+            os.unlink(part)
 
 
 def disk_use(path):

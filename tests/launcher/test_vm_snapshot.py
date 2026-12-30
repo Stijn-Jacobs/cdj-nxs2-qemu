@@ -5,13 +5,10 @@ run that restores and of the run that saves, and the order of the save."""
 import json
 import os
 import re
-import sys
 
 import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
 
 from launcher import host, model, units, vm, vm_snapshot  # noqa: E402
 

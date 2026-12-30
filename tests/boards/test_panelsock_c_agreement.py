@@ -11,7 +11,7 @@ import sys
 
 import pytest
 
-import cdj_panelsock
+from scripts.run import cdj_panelsock
 from helpers import path
 
 NAMES = [

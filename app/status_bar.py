@@ -10,8 +10,7 @@ at the display's pixel density like the rest of the window.
 
 from PIL import Image, ImageDraw
 
-import gfx
-import painter as ART
+from app import gfx, painter as ART
 
 BG = (11, 11, 12)
 RULE = (29, 30, 33)

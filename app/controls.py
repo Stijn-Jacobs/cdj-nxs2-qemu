@@ -9,15 +9,10 @@ face_view.py; this module is toolkit-free.
 """
 
 import math
-import os
-import sys
 import threading
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "midi"))
-
-import cdj_actions as A  # noqa: E402
+from midi import cdj_actions as A
 
 LIVE, UNTESTED, INERT = "live", "untested", "inert"
 
@@ -175,6 +170,13 @@ class Jog:
 
     def stop(self):
         self.running = False
+
+    def settle(self):
+        """Stop once the hand's last moves are done and the platter has said it stands."""
+        end = time.monotonic() + self.SPREAD_S + 0.3
+        while time.monotonic() < end:
+            time.sleep(self.PUMP_S)
+        self.stop()
 
     def _run(self):
         while self.running:

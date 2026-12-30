@@ -8,7 +8,8 @@ import struct
 
 import bootcrit
 import dspfind
-import patch_gui
+import modelfw
+import patch_image
 import sigfind
 import sigpatch
 
@@ -262,7 +263,7 @@ def load_records(img, profile):
 
 def known_gui_sites(stock_img, profile, names=KNOWN_GUI_SITES, tables=KNOWN_GUI_TABLES):
     """Byte ranges of the display image where a mod may rewrite code: the
-    routine sites patch_gui.py ships, found in the stock image by their
+    routine sites our mods have, found in the stock image by their
     instructions, and the bytes of the known rewrites.
     All but gridnew's are inside pixel renderers (the centre waveform's and the
     overview strip's), which the display task runs only when it draws a
@@ -272,14 +273,15 @@ def known_gui_sites(stock_img, profile, names=KNOWN_GUI_SITES, tables=KNOWN_GUI_
     image has no call graph, so any other site cannot be shown to stay off the
     boot path."""
     image = sigfind.Image(profile, stock_img)
+    ours = patch_image.PATCH_SETS['gui'][modelfw.DEFAULT_MODEL]
     ranges = []
     for name in names:
-        mod = patch_gui.MODS[name]
+        mod = ours.mods[name]
         for at in sigfind.sig_hits(image, mod.sig):
             ranges.append((at + 2 * mod.start, at + 2 * mod.end))
-    shipped = [name for name in tables if name in patch_gui.TABLES]
+    shipped = [name for name in tables if name in ours.tables]
     spans = {}
-    sigpatch.patch_tables(stock_img, patch_gui.TABLES, shipped, 'validate', {}, spans)
+    sigpatch.patch_tables(stock_img, ours.tables, shipped, 'validate', {}, spans)
     for name in shipped:
         ranges += [(lo, lo + size) for lo, size, _ in spans.get(name, [])]
     return ranges

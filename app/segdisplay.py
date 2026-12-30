@@ -40,7 +40,7 @@ import time
 
 from PIL import Image
 
-import svgart
+from app import svgart
 
 SS = 3                                   # pixels to the SVG unit in the working canvas
 

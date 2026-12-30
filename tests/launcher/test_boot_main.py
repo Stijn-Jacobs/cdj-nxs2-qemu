@@ -3,24 +3,18 @@
 the list of regions its log says are missing."""
 
 import os
-import sys
-from types import SimpleNamespace
 
 import pytest
 
-EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if EMU not in sys.path:
-    sys.path.insert(0, EMU)
-
-from launcher import boot_main, host, model  # noqa: E402
-from launcher.layout import Layout  # noqa: E402
+from launcher import boot_main, host, model
+from launcher.layout import Layout
 
 
 @pytest.fixture
 def boot(tmp_path, monkeypatch):
     """command() of a model whose images are in tmp_path."""
     monkeypatch.setattr(model, "extract_dir", lambda lay, m: str(tmp_path))
-    monkeypatch.setattr(boot_main, "_monsock", lambda lay: SimpleNamespace(spec=lambda mon: "MON"))
+    monkeypatch.setattr(boot_main.cdj_monsock, "spec", lambda mon: "MON")
     (tmp_path / "main_unpacked.bin").write_bytes(b"\0")
     return lambda name, **env: boot_main.command(Layout(), model.load(name), dict(env, MAIN_QEMU="q"), "mon")
 

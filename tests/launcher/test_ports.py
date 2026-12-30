@@ -11,12 +11,10 @@ import types
 
 import pytest
 
-import cdj_monsock
-import cdj_panelsock
-import cdj_ports
+from helpers import ROOT
 from launcher import boot_deck, chain, deck, host, live, rig
+from scripts.run import cdj_monsock, cdj_panelsock, cdj_ports
 
-RUN = os.path.dirname(os.path.abspath(cdj_ports.__file__))
 MON = "/tmp/cdj-%s-%s-mon.sock"
 BOARDS = ("gui", "main")
 
@@ -24,8 +22,8 @@ BOARDS = ("gui", "main")
 # their ports, and lives until its input ends.
 START = """
 import sys
-sys.path.insert(0, %r)
-import cdj_monsock, cdj_ports
+sys.path[0] = %r
+from scripts.run import cdj_monsock, cdj_ports
 cdj_monsock._excluded = %r
 try:
     print(*[cdj_monsock.spec("/tmp/cdj-%%s-%%s-mon.sock" %% (t, b)).split(":")[2].split(",")[0]
@@ -49,7 +47,7 @@ def starts():
     running = []
 
     def begin(*tags, blocks=()):
-        p = subprocess.Popen([sys.executable, "-c", START % (RUN, list(blocks))] + list(tags), stdin=subprocess.PIPE,
+        p = subprocess.Popen([sys.executable, "-c", START % (ROOT, list(blocks))] + list(tags), stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, text=True)
         running.append(p)
         return p
@@ -106,7 +104,7 @@ def test_a_second_start_under_one_name_is_refused_until_the_first_has_ended(star
     assert told(first)[0].isdigit()
     second = starts("twice1")
     assert told(second)[0] == "taken"
-    lay = types.SimpleNamespace(run=RUN, tmp="/tmp")
+    lay = types.SimpleNamespace(run=ROOT, tmp="/tmp")
     with pytest.raises(SystemExit, match="twice1 is running already"):
         boot_deck.claim_names(lay, {}, ["twice1"])
     first.kill()                            # not even its end is needed: the system drops its locks
@@ -116,14 +114,14 @@ def test_a_second_start_under_one_name_is_refused_until_the_first_has_ended(star
 
 def test_a_program_of_the_start_uses_the_names_it_claimed(monkeypatch):
     env = {}
-    boot_deck.claim_names(types.SimpleNamespace(run=RUN, tmp="/tmp"), env, ["own1"])
-    child = subprocess.run([sys.executable, "-c", START % (RUN, []), "own1"], env=dict(os.environ, **env),
+    boot_deck.claim_names(types.SimpleNamespace(run=ROOT, tmp="/tmp"), env, ["own1"])
+    child = subprocess.run([sys.executable, "-c", START % (ROOT, []), "own1"], env=dict(os.environ, **env),
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True)
     assert [int(p) for p in child.stdout.split()] == [cdj_monsock.tcp_port(MON % ("own1", b)) for b in BOARDS]
 
 
 def test_two_launchers_pick_different_ports_before_anything_has_opened_them():
-    pick = "import sys; sys.path.insert(0, %r); import cdj_ports; print(cdj_ports.pick(42150), flush=True); sys.stdin.read()" % RUN
+    pick = "import sys; sys.path[0] = %r; from scripts.run import cdj_ports; print(cdj_ports.pick(42150), flush=True); sys.stdin.read()" % ROOT
     held = [subprocess.Popen([sys.executable, "-c", pick], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
             for _ in range(3)]
     ports = {p.stdout.readline().strip() for p in held} | {str(host.pick_tcp_port(42150))}
@@ -193,7 +191,7 @@ def test_the_relay_and_main_are_given_the_same_state_port():
     names = ["cdj-panel-%s-st1" % what for what in ("keys", "state")]
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as other:
         other.bind(("127.0.0.1", cdj_panelsock.port_for(names[1])))
-        boot_deck.claim_names(types.SimpleNamespace(run=RUN, tmp="/tmp"), {}, ["st1"])
+        boot_deck.claim_names(types.SimpleNamespace(run=ROOT, tmp="/tmp"), {}, ["st1"])
         port = cdj_ports.lookup(names[1], "udp")
         assert port != cdj_panelsock.port_for(names[1])
         assert cdj_panelsock.addr_for("/x/%s.sock" % names[1])[1] == port
@@ -204,7 +202,7 @@ def test_a_second_rig_under_one_name_is_refused_and_leaves_the_first_its_logs(mo
     told(starts("rig1"))
     log = tmp_path / "bridge-main-rig1.log"
     log.write_text("the first one's")
-    monkeypatch.setattr(rig, "Layout", lambda: types.SimpleNamespace(run=RUN, tmp=str(tmp_path)))
+    monkeypatch.setattr(rig, "Layout", lambda: types.SimpleNamespace(run=ROOT, tmp=str(tmp_path)))
     monkeypatch.setenv("NDECKS", "1")
     with pytest.raises(SystemExit, match="rig1 is running already"):
         rig.main(["rig"])
