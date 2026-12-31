@@ -28,9 +28,12 @@ image, which is built from your own firmware).
   - 202 compact `mv` change and no other form does. `m1` counts them separately.
   - Checked against the doc and left as they were:
     - Dpp and Sx1b ignore RS (4-bit fields).
-    - L2c, Lx3c and Lx1c use a fixed A0/A1 dst.
+    - L2c uses a fixed A0/A1/B0/B1 dst.
     - M3 and the compact DW forms take RS on their shifted 2-bit field.
     - The Dind/Doff4 ptr is A4-A7.
+  - The 1-bit dst of the Lx3c/Lx1c compares is A0/A1/B0/B1 too (SPRUFE8B D-9,
+    D-10). binutils marks only L2c so and adds 16 to these: under RS,
+    `cmpeq 1,a16,a0` wrote a16 and left the predicate stale.
   - `tests/core_rs.s` checks this with hand-encoded words, because gas cannot be
     the oracle here.
 - MP3 header-search instructions are tested in
@@ -170,8 +173,13 @@ image, which is built from your own firmware).
   - On return, that packet's other instructions and SPMASKed program-memory
     instructions act as NOPs.
   - Tested by `tests/core_sploop_irq.s` (INT4 pulsed across the loop).
-  - Approximations: while draining, SPLOOPW termination is not re-evaluated,
-    and BNOP-in-body resume is not modelled.
+  - SPLOOPW still tests its exit on every boundary of the drain (7.10.3). When
+    the loop ends there, the interrupt is taken at the instruction after the
+    loop body (ITSR.SPLX = 0), not on a return to the SPLOOPW, which would run
+    at least one more iteration.
+  - `tests/core_splsweep.s`: INT4 at every cycle, and at every pair of cycles,
+    across an SPLOOP, an SPLOOPD and two SPLOOPWs changes no result.
+  - Approximation: BNOP-in-body resume is not modelled.
 
 ## Busy-wait skipping
 - The app has no IDLE instruction. Its main loop at 0x80076F00 polls the state

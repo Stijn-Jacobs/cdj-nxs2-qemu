@@ -72,7 +72,7 @@ $(O)/libc66x.so: $(CORE) $(HDRS) | $(O)
 
 TIC6X ?= $(HOME)/opt/tic6x/bin/tic6x-elf-
 
-CORE_TESTS = pipeline sploop_irq idle brchain splexit mmio mp3 resv rs idleirq xstall wlat memord splmem stall splexit16
+CORE_TESTS = pipeline sploop_irq idle brchain splexit mmio mp3 resv rs idleirq xstall wlat memord splmem stall splexit16 splsweep
 
 $(O)/core_%.bin: tests/core_%.s | $(O)
 	$(TIC6X)as -mlittle-endian -march=c674x $< -o $(O)/core_$*.o
@@ -89,6 +89,7 @@ core-test: $(O)/core_test $(patsubst %,$(O)/core_%.bin,$(CORE_TESTS))
 	    $(O)/core_idleirq.bin $$($(TIC6X)nm $(O)/core_idleirq.o | awk '$$3 == "poll" { print $$1 }') \
 	    $(O)/core_xstall.bin $(O)/core_wlat.bin $(O)/core_memord.bin $(O)/core_splmem.bin $(O)/core_stall.bin \
 	    $(O)/core_splexit16.bin
+	$(O)/core_test --splsweep $(O)/core_splsweep.bin
 
 $(O)/ext_test: tests/ext_test.c $(CORE_O) | $(O)
 	$(CC) $(CFLAGS) $^ -o $@ -lm $(GLIB_LIBS)

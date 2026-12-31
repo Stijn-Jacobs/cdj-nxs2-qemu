@@ -723,9 +723,11 @@ int c66x_decode(c66x_fp_reader rd, void *opaque, uint32_t addr,
                     /* SPRU732J 3.9.2.2: RS selects A16-A23/B16-B23 for the 3-bit
                      * register fields only. binutils also offsets the 5-bit
                      * register of LSDmvto/LSDmvfr (G-1, G-2), which decoded
-                     * 0x80072576 as mv b22,a19 where the firmware means b6. */
+                     * 0x80072576 as mv b22,a19 where the firmware means b6.
+                     * Nor the 1-bit dst of the Lx3c/Lx1c compares (SPRUFE8B D-9,
+                     * D-10: A0/A1/B0/B1), which binutils also offsets. */
                     if (num_bits == 16 && header.rs && !(opc->flags & TIC6X_FLAG_INSN16_NORS)
-                        && field_width(field) <= 3)
+                        && field_width(field) >= 2 && field_width(field) <= 3)
                         reg_base = 16;
                     switch (oi->form) {
                     case tic6x_operand_treg:

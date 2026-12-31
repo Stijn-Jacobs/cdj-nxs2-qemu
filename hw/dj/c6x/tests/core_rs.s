@@ -29,6 +29,34 @@ packet:
         nop
         .word   0xE0680000      ; header: L1 L2 compact, RS
         nop     5
+; Lx3c/Lx1c compares (SPRUFE8B D-9, D-10): dst is A0/A1/B0/B1 under RS too;
+; only src2 (3 bits) moves to A16-A23/B16-B23.
+        mvk     .S1 0x70, a0
+        mvk     .S1 0x71, a1
+        mvk     .S2 0x40, b0
+        mvk     .S2 0x41, b1
+        mvk     .S1 1, a17
+        mvk     .S2 5, b23
+        mvk     .S1 0, a19
+        mvk     .S1 -1, a20
+        mvk     .S2 0, b21
+        mvk     .S2 0x2C, b16
+        mvk     .S2 0x2D, b17
+        nop     5
+        .align  5
+packet2:
+        .short  0x28A6          ; cmpeq .L1 1,a17,a1      Lx3c dst=1 src2=1
+        .short  0x1BA7          ; || cmplt .L2 0,b23,b1   Lx1c op=0 dst=1 src2=7
+        .short  0x71A6          ; cmpgt .L1 1,a19,a0      Lx1c op=1 dst=0 src2=3
+        .short  0xF2A7          ; || cmpgtu .L2 1,b21,b0  Lx1c op=3 dst=0 src2=5
+        mv      .S1 a1, a10     ; || (header p-bit of hw3)
+        .short  0x9A26          ; cmpltu .L1 0,a20,a1     Lx1c op=2 dst=1 src2=4
+        .short  0x0C6E          ; nop
+        nop
+        nop
+        nop
+        .word   0xE168000D      ; header: words 0,1,3 compact, RS, p(hw0,2,3)
+        nop     5
 done:
         idle
         b       .S1 done

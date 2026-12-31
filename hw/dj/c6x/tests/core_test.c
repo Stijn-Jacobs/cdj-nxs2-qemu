@@ -335,6 +335,13 @@ static void test_rs(const char *path)
     CHECK("rs: mvfr 5-bit dst ignores RS (a9 = a17)", c66x_get_reg(c, C66X_A(9)), 0x17);
     CHECK("rs: mvfr 3-bit src takes RS (b4 = a16)", c66x_get_reg(c, C66X_B(4)), 0x16);
     CHECK("rs: decoy a25 untouched", c66x_get_reg(c, C66X_A(25)), 0x25);
+    CHECK("rs: Lx3c cmpeq dst a1 (src2 a17)", c66x_get_reg(c, C66X_A(10)), 1);
+    CHECK("rs: Lx1c cmplt dst b1 (src2 b23)", c66x_get_reg(c, C66X_B(1)), 1);
+    CHECK("rs: Lx1c cmpgt dst a0 (src2 a19)", c66x_get_reg(c, C66X_A(0)), 1);
+    CHECK("rs: Lx1c cmpgtu dst b0 (src2 b21)", c66x_get_reg(c, C66X_B(0)), 1);
+    CHECK("rs: Lx1c cmpltu dst a1 (src2 a20)", c66x_get_reg(c, C66X_A(1)), 1);
+    CHECK("rs: compare decoy b16 untouched", c66x_get_reg(c, C66X_B(16)), 0x2C);
+    CHECK("rs: compare decoy b17 untouched", c66x_get_reg(c, C66X_B(17)), 0x2D);
     c66x_free(c);
 }
 
@@ -428,8 +435,139 @@ static void test_xstall(const char *path)
     c66x_free(c);
 }
 
+/* core_splsweep.s: INT4 pulsed at cycle a (and b > a when b >= 0); the run must
+ * end as the uninterrupted one did. Early-stage registers of the SPLOOPW loops
+ * (A1 A2 A8-A13 B11 B14) may differ (7.10.4); A15 counts the ISR,
+ * B20/B21 hold its IRP/ITSR. */
+#define SWEEP_SKIP ((1ull << 1) | (1ull << 2) | (0x3Full << 8) | (1ull << 15) \
+                    | (1ull << (32 + 11)) | (1ull << (32 + 14)) | (3ull << (32 + 20)))
+static uint8_t sweep_img[0x10000];
+static size_t sweep_len;
+typedef struct { uint8_t mem[0x1000]; uint32_t reg[64], ilc; uint64_t cycles; unsigned isr; c66x_stop st; } sweep_out;
+
+static void sweep_run(int a, int b, sweep_out *o)
+{
+    memset(l2, 0, 0x11000);
+    memcpy(l2, sweep_img, sweep_len);
+    for (int i = 0; i < 64; i++)
+        wr32(l2 + 0x10000 + 4 * i, 0xC0000000u + i);
+    c66x_core *c = c66x_new(NULL);
+    c66x_map_ram(c, 0x00800000, sizeof l2, l2);
+    c66x_reset(c, 0x00800000);
+    uint64_t ran, at = 0;
+    for (int k = 0; k < 2; k++) {
+        int p = k ? b : a;
+        if (p < 0)
+            break;
+        c66x_step(c, (uint64_t)p - at, &ran);
+        at += ran;
+        c66x_set_irq(c, 4, 1);
+        c66x_set_irq(c, 4, 0);
+    }
+    o->st = c66x_step(c, 100000, &ran);
+    o->cycles = at + ran;
+    memcpy(o->mem, l2 + 0x10000, sizeof o->mem);
+    for (int r = 0; r < 64; r++)
+        o->reg[r] = c66x_get_reg(c, r);
+    o->ilc = c66x_get_creg(c, 0xd);
+    o->isr = c66x_get_reg(c, C66X_A(15));
+    c66x_free(c);
+}
+
+/* 0 when o ended as ref did; else a short reason in why. */
+static int sweep_diff(const sweep_out *ref, const sweep_out *o, char *why, size_t n)
+{
+    if (o->st != C66X_STOP_IDLE)
+        return snprintf(why, n, "stop %d", o->st), 1;
+    for (unsigned i = 0; i < sizeof o->mem; i += 4)
+        if (rd32(o->mem + i) != rd32(ref->mem + i))
+            return snprintf(why, n, "word 0x%x = %08x, want %08x", 0x00810000 + i, rd32(o->mem + i),
+                            rd32(ref->mem + i)), 1;
+    for (int r = 0; r < 64; r++)
+        if (!(SWEEP_SKIP >> r & 1) && o->reg[r] != ref->reg[r])
+            return snprintf(why, n, "%c%d = %08x, want %08x", r < 32 ? 'A' : 'B', r & 31, o->reg[r], ref->reg[r]), 1;
+    if (o->ilc != ref->ilc)
+        return snprintf(why, n, "ILC %u, want %u", o->ilc, ref->ilc), 1;
+    return 0;
+}
+
+static void test_splsweep(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) { perror(path); exit(2); }
+    sweep_len = fread(sweep_img, 1, sizeof sweep_img, f);
+    fclose(f);
+    printf("%s: %zu bytes\n", path, sweep_len);
+    static sweep_out ref, o;
+    char why[96];
+    sweep_run(-1, -1, &ref);
+    CHECK("splsweep: uninterrupted run stopped at IDLE", ref.st, C66X_STOP_IDLE);
+    int ok = 0;
+    for (int i = 0; i < 24; i++)
+        ok += rd32(ref.mem + 0x400 + 4 * i) == 0xC0000000u + i && rd32(ref.mem + 0x600 + 4 * i) == 0xC0000000u + i
+              && rd32(ref.mem + 0x800 + 4 * i) == 0xC0000000u + i
+              && (i >= 10 || rd32(ref.mem + 0xA00 + 4 * i) == 0xC0000000u + i);
+    CHECK("splsweep: uninterrupted: 24/24/24/10 words copied", ok, 24);
+    CHECK("splsweep: uninterrupted: nothing past the ends",
+          rd32(ref.mem + 0x460) | rd32(ref.mem + 0x660) | rd32(ref.mem + 0x860) | rd32(ref.mem + 0xA28), 0);
+    CHECK("splsweep: uninterrupted: SPLOOPW dst pointers",
+          ref.reg[C66X_B(12)] == 0x00810860 && ref.reg[C66X_B(9)] == 0x00810A28, 1);
+    int last = (int)ref.cycles + 2, bad = 0, shown = 0, runs = 0;
+    uint32_t irp[256], cnt[256];
+    unsigned nirp = 0;
+    for (int a = 0; a <= last; a++) {
+        sweep_run(a, -1, &o);
+        runs++;
+        uint32_t key = o.reg[C66X_B(20)] | (o.reg[C66X_B(21)] >> 14 & 1);   /* IRP | ITSR.SPLX */
+        unsigned i = 0;
+        while (i < nirp && irp[i] != key)
+            i++;
+        if (i == nirp && nirp < 256)
+            irp[nirp] = key, cnt[nirp++] = 0;
+        if (i < nirp)
+            cnt[i]++;
+        int d = sweep_diff(&ref, &o, why, sizeof why);
+        if (!d && o.isr != 1)
+            d = 1, snprintf(why, sizeof why, "ISR ran %u times", o.isr);
+        if (d) {
+            bad++;
+            if (shown++ < 12)
+                printf("    irq@%d: %s\n", a, why);
+        }
+    }
+    printf("  splsweep: %d single pulses over %llu cycles; taken at (IRP, ITSR.SPLX):", runs,
+           (unsigned long long)ref.cycles);
+    for (unsigned i = 0; i < nirp; i++)
+        printf(" %08x/%u x%u", irp[i] & ~1u, irp[i] & 1, cnt[i]);
+    printf("\n");
+    CHECK("splsweep: single pulse at every cycle: runs that differ", bad, 0);
+    /* Pairs: the second pulse also lands in loops resumed from the first, and
+     * in the ISR (then taken on its return, at the pipe-up). */
+    bad = shown = runs = 0;
+    for (int a = 0; a <= last; a++)
+        for (int b = a + 1; b <= last + 40; b++) {
+            sweep_run(a, b, &o);
+            runs++;
+            int d = sweep_diff(&ref, &o, why, sizeof why);
+            if (!d && (o.isr < 1 || o.isr > 2))
+                d = 1, snprintf(why, sizeof why, "ISR ran %u times", o.isr);
+            if (d) {
+                bad++;
+                if (shown++ < 12)
+                    printf("    irq@%d+%d: %s\n", a, b, why);
+            }
+        }
+    printf("  splsweep: %d pulse pairs\n", runs);
+    CHECK("splsweep: every pair of pulses: runs that differ", bad, 0);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 3 && !strcmp(argv[1], "--splsweep")) {
+        test_splsweep(argv[2]);
+        printf("%d/%d checks passed\n", checks - fails, checks);
+        return fails != 0;
+    }
     if (argc < 19) {
         fprintf(stderr, "usage: core_test pipeline.bin sploop_irq.bin idle.bin idle_head brchain.bin splexit.bin mmio.bin mp3.bin resv.bin rs.bin idleirq.bin idleirq_head xstall.bin wlat.bin memord.bin splmem.bin stall.bin splexit16.bin\n");
         return 2;
