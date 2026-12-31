@@ -1,0 +1,57 @@
+diff --git a/util/main-loop.c b/util/main-loop.c
+index 65e5dbc..7b641b2 100644
+--- a/util/main-loop.c
++++ b/util/main-loop.c
+@@ -133,13 +133,19 @@ static int qemu_signal_init(Error **errp)
+ #endif
+ 
+ static AioContext *qemu_aio_context;
+-static QEMUBH *qemu_notify_bh;
++/*
++ * The main loop's wake-up is a notifier on the iohandler context, which only
++ * the main loop polls. It was a bottom half on qemu_aio_context: a vCPU whose
++ * device access does synchronous block I/O (a flash program) polls that
++ * context under the BQL and ran it, and the main loop slept on with a timeout
++ * computed before the timer that asked for the wake-up was armed.
++ */
++static EventNotifier qemu_main_kick;
++static bool qemu_main_kick_ready;
+ 
+-static void notify_event_cb(void *opaque)
++static void main_kick_read(EventNotifier *e)
+ {
+-    /* No need to do anything; this bottom half is only used to
+-     * kick the kernel out of ppoll/poll/WaitForMultipleObjects.
+-     */
++    event_notifier_test_and_clear(e);
+ }
+ 
+ AioContext *qemu_get_aio_context(void)
+@@ -149,10 +155,9 @@ AioContext *qemu_get_aio_context(void)
+ 
+ void qemu_notify_event(void)
+ {
+-    if (!qemu_aio_context) {
+-        return;
++    if (qemu_main_kick_ready) {
++        event_notifier_set(&qemu_main_kick);
+     }
+-    qemu_bh_schedule(qemu_notify_bh);
+ }
+ 
+ static GArray *gpollfds;
+@@ -174,7 +179,13 @@ int qemu_init_main_loop(Error **errp)
+         return -EMFILE;
+     }
+     qemu_set_current_aio_context(qemu_aio_context);
+-    qemu_notify_bh = qemu_bh_new(notify_event_cb, NULL);
++    ret = event_notifier_init(&qemu_main_kick, false);
++    if (ret < 0) {
++        error_setg_errno(errp, -ret, "Failed to initialize the main loop wake-up");
++        return ret;
++    }
++    event_notifier_set_handler(&qemu_main_kick, main_kick_read);
++    qemu_main_kick_ready = true;
+     gpollfds = g_array_new(FALSE, FALSE, sizeof(GPollFD));
+     src = aio_get_g_source(qemu_aio_context);
+     g_source_set_name(src, "aio-context");
