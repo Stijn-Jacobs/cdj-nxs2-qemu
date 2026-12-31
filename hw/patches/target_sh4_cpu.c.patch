@@ -1,5 +1,5 @@
 diff --git a/target/sh4/cpu.c b/target/sh4/cpu.c
-index 76342469..68d8495d 100644
+index 7634246..878da68 100644
 --- a/target/sh4/cpu.c
 +++ b/target/sh4/cpu.c
 @@ -24,10 +24,12 @@
@@ -253,6 +253,15 @@ index 76342469..68d8495d 100644
  };
  
  #include "hw/core/sysemu-cpu-ops.h"
+@@ -296,7 +479,7 @@ static const TCGCPUOps superh_tcg_ops = {
+ 
+ #ifndef CONFIG_USER_ONLY
+     .tlb_fill = superh_cpu_tlb_fill,
+-    .pointer_wrap = cpu_pointer_wrap_notreached,
++    .pointer_wrap = cpu_pointer_wrap_uint32,    /* MOVUA.L crosses pages */
+     .cpu_exec_interrupt = superh_cpu_exec_interrupt,
+     .cpu_exec_halt = superh_cpu_has_work,
+     .cpu_exec_reset = cpu_reset,
 @@ -359,6 +542,8 @@ static const TypeInfo superh_cpu_type_infos[] = {
                             sh7751r_cpu_initfn),
      DEFINE_SUPERH_CPU_TYPE(TYPE_SH7785_CPU, sh7785_class_init,
