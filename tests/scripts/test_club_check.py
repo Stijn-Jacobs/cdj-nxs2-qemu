@@ -592,7 +592,7 @@ def test_a_folder_that_is_no_drive_has_no_filesystem(tmp_path):
 
 
 def test_exfat_is_a_warning_on_players_that_do_not_read_it():
-    assert club_check.reads_exfat("cdj3000") and not club_check.reads_exfat("cdj2000nxs2")
+    assert units.reads_exfat("cdj3000") and not units.reads_exfat("cdj2000nxs2")
     rig = club_check.load_rig(players=["nxs2", "3000"])
     reports = {"cdj2000nxs2": report_of("intact"), "cdj3000": dict(report_of("intact"), model="cdj3000")}
     result = club_check.check(rig, reports, filesystem="exfat")

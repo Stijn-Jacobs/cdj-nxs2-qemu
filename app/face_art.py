@@ -285,7 +285,7 @@ class FaceArt(Art):
         cx, cy, r = key.circle
         p = Painter((cx - r, cy - r, cx + r, cy + r), self.scale)
         p.dome(cx, cy, r - 4, (20, 20, 22))
-        a = math.radians(120 + value * 300 / 255)
+        a = math.radians(120 + value * self.KNOB_TURN / 255)
         p.line([(cx, cy), (cx + (r - 4) * math.cos(a), cy + (r - 4) * math.sin(a))],
                (235, 236, 240), 2)
         return p.finish(), p.px

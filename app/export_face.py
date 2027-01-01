@@ -12,14 +12,17 @@ names in players/):
     retypes none of them;
   * body-<model>.png: the face at rest, drawn by its art.py or face_art.py
     exactly as the app draws it (the body, the jog, the selector, the centre
-    display, the slider cap at its centre), at art.REF_SCALE pixels a unit;
+    display), at art.REF_SCALE pixels a unit;
   * keys/<model>-<key>-<state>.png: each working key pressed ("down") and,
     for a key with a lamp, lit ("lit") and both ("lit_down"), placed on the
     body at the pixel position the JSON gives. A lamp with a dim level has
-    "dim" too, and a key lit in several colours "rgb0", "rgb1"... for each;
+    "dim" too, a key lit in several colours "rgb0", "rgb1"... for each, and one
+    whose colour the player sends "light" and "light_down", each lit in black and
+    in white: every colour lies between those two, channel by channel. A knob
+    has its cap at 0 ("cap"), for the page to turn;
   * keys/<model>-badge<n>.png and keys/<model>-ring-<white|red>.png: a printed
-    badge that is a lamp, as the body does not show it, and the jog's ring
-    light at its highest level.
+    badge that is a lamp, lit, and the jog's ring light at its highest level;
+  * keys/<model>-cap.png: the tempo slider's cap, placed at both its ends.
 
 The page draws only what changes on top of these. web_deck.py runs the export
 when it starts and scripts/web/build_site.sh for the hosted page; the files
@@ -34,7 +37,6 @@ import sys
 from app import controls as C, face as F
 from app.art import REF_SCALE
 from app.face_art import make_face_art
-from app.keys import Key
 
 NXS2 = "cdj2000nxs2"
 STATES = {"down": (False, True), "lit": (True, False), "lit_down": (True, True)}
@@ -46,10 +48,6 @@ def face_name(model):
 
 def body_name(model):
     return f"body-{model}.png"
-
-
-def _hex(rgb):
-    return "#%02x%02x%02x" % tuple(rgb)
 
 
 def _slug(name):
@@ -76,8 +74,12 @@ def _key(face, k):
                lamp=(k.lamp if face.lamps else k.name) if k.lamp else None, **_shape(k.circle, k.rect))
     if k.rgb:
         doc["rgb"] = [[off, mask] for off, mask, _ in k.rgb]
-    if isinstance(k, Key):
-        doc.update(action=k.action, color=_hex(k.color))
+    if k.sent:
+        doc["sent"] = list(k.sent)
+    if k.latch:
+        doc["latch"] = True
+    if k.lever:
+        doc["lever"] = k.lever
     return doc
 
 
@@ -121,14 +123,13 @@ def _paste(base, sprite):
 
 
 def _sprites(out_dir, model, art, face, keys):
-    """Write each working key's sprites; key name -> {state: [file, x, y]}."""
+    """Write the sprites of each key that works or lights; key name ->
+    {state: [file, x, y]}."""
     sprites = {}
     for key in keys:
-        if key.look == C.INERT:
-            continue
         states = {}
         for state, (lit, down) in STATES.items():
-            if lit and not key.lamp:
+            if lit and not key.lamp or down and key.look == C.INERT:
                 continue
             states[state] = art.key_sprite(key, lit, down, key.look)
         if key.lamp and face.dim_bits(key):
@@ -136,6 +137,13 @@ def _sprites(out_dir, model, art, face, keys):
         for i, (_, _, color) in enumerate(key.rgb):
             states[f"rgb{i}"] = art.rgb_sprite(key, color, False)
             states[f"rgb{i}_down"] = art.rgb_sprite(key, color, True)
+        for state, down in (("light", False), ("light_down", True)):
+            if key.sent and not (down and key.look == C.INERT):
+                states[f"{state}_black"], states[f"{state}_white"] = art.light_sprites(key, down)
+        if key.level is not None:
+            states["cap"] = art.level_sprite(key, 0)
+        if not states:
+            continue
         sprites[key.name] = {state: _save(out_dir, f"{model}-{_slug(key.name)}-{state}", sprite)
                              for state, sprite in states.items()}
     return sprites
@@ -149,10 +157,9 @@ def _save(out_dir, name, sprite):
 
 
 def _badges(out_dir, model, art, face):
-    """The badges that are lamps: where the lamp is, whether the sprite is the
-    lit badge or the dark one, and the sprite."""
-    return [dict(lamp=list(face.lamp_bits(lamp)), lit=not face.badges_lit,
-                 sprite=_save(out_dir, f"{model}-badge{i}", art.badge_sprite(x, y, text, color, not face.badges_lit)))
+    """The badges that are lamps: where the lamp is, and the lit badge."""
+    return [dict(lamp=list(face.lamp_bits(lamp)),
+                 sprite=_save(out_dir, f"{model}-badge{i}", art.badge_sprite(x, y, text, color)))
             for i, (x, y, text, color, lamp) in enumerate(face.badges) if lamp]
 
 
@@ -172,13 +179,16 @@ def export(out_dir, model=NXS2, deck_label="DECK 1"):
     art = make_face_art(scale, f, deck_label)
     body = art.body().convert("RGBA")
     _paste(body, art.jog_sprite(0))
-    if f.slider_off is not None:
-        _paste(body, (art.slider_cap(), art.cap_pos(0.5)))
     _paste(body, art.select_sprite(0, False))
     _paste(body, art.centre_sprite(False))
     body.convert("RGB").save(os.path.join(out_dir, body_name(model)))
     doc = face(model, scale, _sprites(out_dir, model, art, f, _drawn(f)),
                _badges(out_dir, model, art, f), _ring(out_dir, model, art, f))
+    if f.slider_off is not None:
+        doc["cap"] = [_save(out_dir, f"{model}-cap", (art.slider_cap(), art.cap_pos(end))) for end in (0, 1)]
+    for k in doc["keys"]:
+        if f.key_named(k["name"]).level is not None:
+            k["level"] = dict(rest=art.KNOB_REST, turn=art.KNOB_TURN)
     path = os.path.join(out_dir, face_name(model))
     with open(path, "w", encoding="utf-8") as fh:
         json.dump(doc, fh, indent=1)

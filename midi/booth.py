@@ -255,10 +255,7 @@ class BoothBridge(bridge.Bridge):
     def _rest(model):
         """{action: where its control stands at the start}, as drawn; a CDJ's
         tempo slider starts at its middle."""
-        try:
-            controls = ca.player_face(model).get("controls", ()) if model else ()
-        except FileNotFoundError:       # the CDJ-2000NXS2's face is no face.json
-            controls = ()
+        controls = ca.player_face(model).get("controls", ()) if model else ()
         return {c["action"]: c.get("rest", 0) for c in controls if "action" in c} or {"tempo": 0.5}
 
     def _now(self, binding, shift):

@@ -279,7 +279,7 @@ def test_a_key_press_and_release_send_its_hold_and_release(page):
 
 
 def test_inert_and_unknown_keys_send_nothing(page):
-    page.event({"k": "usb_indicator", "d": 1})  # no action in layout.py
+    page.event({"k": "usb_indicator", "d": 1})  # a lamp, no action in its face file
     page.event({"k": "no_such_key", "d": 1})
     assert sent(page) == []
 
@@ -292,10 +292,13 @@ def test_the_selector_turns_and_pushes(page):
     assert sent(page) == [turn.datagram(2), turn.datagram(-1), push.hold_datagram()]
 
 
-def test_the_tempo_slider_and_the_platter_send_their_levels(page):
+def test_the_knobs_the_tempo_slider_and_the_platter_send_their_levels(page):
+    page.event({"level": "touch_brake", "v": 300})
     page.event({"tempo": 0.5})
     page.event({"tempo": 1})
-    assert sent(page) == [A.ACTIONS["tempo"].datagram(64), A.ACTIONS["tempo"].datagram(127)]
+    assert sent(page) == ["0x02:255:0:lvl", A.ACTIONS["tempo"].datagram(64), A.ACTIONS["tempo"].datagram(127)]
+    with pytest.raises(KeyError):
+        page.event({"level": "play", "v": 1})
     touch = page.jog.platter.touch_key
     page.event({"jogTouch": 1})
     assert sent(page) == [touch.hold_datagram()]
@@ -304,6 +307,19 @@ def test_the_tempo_slider_and_the_platter_send_their_levels(page):
     assert any(dg.startswith("0x09:") for dg in sent(page))     # the position counter's low byte
     page.event({"hidden": True})
     assert touch.release_datagram() in sent(page)
+
+
+def test_the_browsers_own_deck_has_the_same_controls():
+    """web/panels/ is the table the emulator in a page sends from."""
+    from app import face as F
+    panel = os.path.join(os.path.dirname(F.__file__), "..", "web", "panels", "cdj2000nxs2.json")
+    if not os.path.exists(panel):
+        pytest.skip("the emulator in a page is not in this copy")
+    with open(panel, encoding="utf-8") as fh:
+        table = json.load(fh)
+    f = F.load("cdj2000nxs2")
+    assert table["keys"] == {"rotary_push" if k.kind == "bare" else k.name: [k.off, k.mask] for k in f.keys if k.wired}
+    assert table["levels"] == {k.name: k.level for k in f.keys if k.level is not None}
 
 
 def test_lcd_touch_and_keyboard_go_over_vnc(page):
@@ -507,19 +523,19 @@ def test_parse_args_needs_a_frame_dir_and_refuses_a_public_bind(monkeypatch):
 # -- the face export -----------------------------------------------------------------
 
 def test_the_face_export_carries_layouts_geometry_and_the_lamp_table():
-    from app import controls as C, export_face
-    from players.cdj2000nxs2 import layout as L
+    from app import controls as C, export_face, face as F
     from app.relay_link import leds
+    f = F.load("cdj2000nxs2")
     down = ["keys/cdj2000nxs2-cue-down.png", 10, 20]
     face = json.loads(json.dumps(export_face.face("cdj2000nxs2", 1.3, {"cue": {"down": down}})))
-    assert face["units"] == [L.W, L.H] and face["lcd"] == list(L.LCD)
+    assert face["units"] == list(f.size) and face["lcd"] == list(f.lcd)
     assert face["lcd_pixels"] == [800, 480]
     keys = {k["name"]: k for k in face["keys"]}
-    assert len(keys) == len(L.KEYS)
+    assert set(keys) == {k.name for k in f.keys} - {"ROTARY PUSH"}
     cue = keys["cue"]
-    assert cue["circle"] == [68, 1037, 55] and cue["sprites"] == {"down": down}
-    assert cue["look"] == C.LIVE and cue["keycap"] == "C" and cue["color"] == "#ff781e"
-    assert keys["browse"]["box"] == [278, 53, 370, 76]
+    assert cue["circle"] == pytest.approx([69.09, 1025.52, 55.41]) and cue["sprites"] == {"down": down}
+    assert cue["look"] == C.LIVE and cue["keycap"] == "C"
+    assert keys["browse"]["box"] == pytest.approx([273.73, 52.18, 364.67, 77.03])
     assert keys["usb_indicator"]["look"] == C.INERT and "sprites" not in keys["usb_indicator"]
     assert face["lamps"] == {r: list(v) for r, v in leds.LAMPS.items()}
 
@@ -562,6 +578,9 @@ def test_the_page_shows_every_lamp_the_app_does(tmp_path, model):
         if k.name in dim:
             frame[f.dim_bits(k)[0]] |= f.dim_bits(k)[1]
     frame[f.jog_ring] |= 2 << f.jog_ring_bits[1]
+    sent = [k for k in f.keys if k.sent]
+    for k in sent[1:]:                  # the first stays unlit
+        frame[k.sent[0]:k.sent[0] + 3] = bytes((k.sent[1], 9, 0))
     script = ("const vm = require('vm'), fs = require('fs'); vm.runInThisContext(fs.readFileSync(process.argv[1], 'utf8')"
               " + ';globalThis.looks = lampLooks');"
               "const face = JSON.parse(fs.readFileSync(process.argv[2]));"
@@ -572,8 +591,19 @@ def test_the_page_shows_every_lamp_the_app_does(tmp_path, model):
     shown, quiet = json.loads(run.stdout)
     assert {n for n, state in shown["keys"].items() if state == "dim"} == dim
     assert shown["ring"] == [0, 2]
+    from app.console_art import _led_shade
+    assert shown["colours"] == {k.name: list(_led_shade(A.lamp_colour(frame, *k.sent))) for k in sent[1:]}
+    assert quiet["colours"] == {} and all(set(keys[k.name]["sprites"]) >= {"light_black", "light_white"} for k in sent)
     assert not any(quiet["keys"].values()) and not any(quiet["badges"]) and quiet["ring"] == [0, 0]
-    assert shown["badges"] == [not b["lit"] for b in doc["badges"]]      # none of them is on
+    assert not any(shown["badges"])
+
+
+def test_a_knobs_turn_is_exported_as_its_art_draws_it(tmp_path):
+    from app import export_face
+    path = export_face.export(str(tmp_path), "cdj850")
+    with open(path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    assert [k["level"] for k in doc["keys"] if k.get("level")] == [{"rest": 0, "turn": 240}]
 
 
 def test_an_older_players_face_comes_from_its_face_file():

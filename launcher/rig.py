@@ -237,7 +237,7 @@ def rig_env(env, tag, ndecks, frames):
     # Every mod the caller left unset gets its registry default.
     mod_list = mods.load(Layout(), m.id)
     for m in mod_list:
-        value = mods.default(mod_list, m.env)
+        value = m.off if mods.without_its_mod(mod_list, m, env) else mods.default(mod_list, m.env)
         for name in mods.env_names(m.env):
             export_default(env, name, value)
     # Diagnostic re-read and scan of every DMA'd display frame; off.

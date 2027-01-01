@@ -11,8 +11,9 @@ Two placement shapes are supported, chosen by the ImageProfile:
   of four -- three copies (dest, flash source, size; size 0 = unused) and a
   fourth that closes the group (start and length of its zero-filled area,
   flash address of the next group). The routine's bytes go into the erased
-  flash right after the on-chip RAM segments' own source, copied out to
-  on-chip RAM by one new record.
+  flash right after the on-chip RAM segments' own source, or after the last
+  segment's where another one follows those, copied out to on-chip RAM by one
+  new record.
 
   executed-in-place (loadtab_n == 0, e.g. the MAIN image): the image runs
   directly from its own mapped address (address == flash_base + file
@@ -37,7 +38,8 @@ import struct
 import sigfind
 
 # what          human name, printed by --list
-# target        which image this mod patches ('gui' for a display firmware mod)
+# target        which image this mod patches ('gui' for a display firmware mod,
+#               'mixer' for one of the mixer MCU's)
 # fw_versions   the target image's own version strings (e.g. GUI "1.81") this
 #               mod's signature was verified against; patch_update.py refuses
 #               to apply it to any other version unless overridden
@@ -204,7 +206,9 @@ def place_segment(img, size):
         raise SystemExit('the RAM at %#x is not proven free: %s' % (dest, why))
 
     src = (max(c[2] + c[3] for c in ram) + 15) & ~15
-    if any(b != sigfind.ERASED for b in img.d[src:src + size]):
+    if img.d[src:src + size].strip(b'\xff'):       # another segment's source follows: behind the last of all
+        src = (max(c[2] + c[3] for c in img.copies()) + 15) & ~15
+    if src + size > len(img.d) or any(b != sigfind.ERASED for b in img.d[src:src + size]):
         raise SystemExit('no erased flash after the on-chip RAM segments')
     why = sigfind.unproven(img, src, src + size)
     if why:
@@ -684,6 +688,30 @@ def patch(profile, blob_path, data, mods, names, tag='sigpatch', report=None, sp
     elif not profile.loadtab_n:
         print('%s: %d bytes reserved in place at %#x' % (tag, total, dest))
     return bytes(img.d)
+
+
+def without_segment(profile, data, mods):
+    """What the image `data` can have been before patch() put `mods` in it:
+    their call sites as the signatures have them, which is as the firmware they
+    were written for has them, and one segment of the load
+    table less, each in turn. Whoever calls it finds out which it was."""
+    img = sigfind.Image(profile, data)
+    order, out = profile.byteorder, bytearray(data)
+    for mod in mods:
+        words = [struct.pack(order + 'H', w) for w in mod.sig]
+        before, after = b''.join(words[:mod.start]), b''.join(words[mod.end:])
+        span = 2 * (mod.end - mod.start)
+        sites = [at + len(before) for at in occurrences(bytes(data), before)
+                 if data[at + len(before) + span:][:len(after)] == after]
+        if not before or len(sites) != 1:
+            return
+        out[sites[0]:sites[0] + span] = b''.join(words[mod.start:mod.end])
+    for index, _, src, size in img.copies() if mods else ():
+        record = profile.loadtab_off + 12 * index
+        candidate = bytearray(out)
+        candidate[src:src + size] = bytes([sigfind.ERASED]) * size
+        candidate[record:record + 12] = bytes(12)
+        yield bytes(candidate)
 
 
 def edit_runs(old, new):

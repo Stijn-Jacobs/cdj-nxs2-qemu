@@ -116,7 +116,7 @@ cdj_kernel_stamps_before() {
 
 # The sources of the mods' libraries, which are built with the stand-in.
 cdj_mod_libraries() {
-    (cd "$CDJ_EMU_DIR" && ls mods/*/*/preload.c 2>/dev/null)
+    (cd "$CDJ_EMU_DIR" && ls mods/*/*/preload.c mods/*/*/*.h 2>/dev/null)
 }
 
 cdj_guest_stamp() {

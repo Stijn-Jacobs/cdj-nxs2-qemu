@@ -128,14 +128,18 @@ static void mixer_ram(MemoryRegion *sysmem, const char *name, hwaddr base,
 typedef struct {
     CharFrontend chr;
     Sh7269Scif *scif;
+    Sh7269Dmac *dmac;
     GByteArray *answer;
     bool ready;
     int left;                   /* bytes of this PJ13-low window still due */
 } PlayerLink;
 
-/* The DMA channel moves 0x60 bytes, and the i.MX6 clocks no more than that
- * before PJ13 rises again. */
-#define PLAYER_LINK_FRAME 0x60
+/*
+ * The i.MX6 clocks one packet for each time PJ13 goes low: as many bytes as
+ * the firmware has just armed its receive DMA for. 0x60 in the mixer's
+ * program, 0x410 in its updater (0x1C000F76).
+ */
+#define PLAYER_LINK_RX_DMARS ((0x20 + 3) << 2 | 2)      /* SCIF3 RXI */
 
 static void player_link_send(void *opaque, uint8_t byte)
 {
@@ -173,17 +177,19 @@ static void player_link_ready(void *opaque, int n, int level)
 
     l->ready = !level;
     if (l->ready) {
-        l->left = PLAYER_LINK_FRAME;
+        l->left = sh7269_dmac_left(l->dmac, PLAYER_LINK_RX_DMARS);
         qemu_chr_fe_accept_input(&l->chr);
     }
 }
 
-static void player_link_init(Sh7269Scif *scif, Sh7269Port *port, Chardev *chr)
+static void player_link_init(Sh7269Scif *scif, Sh7269Dmac *dmac,
+                             Sh7269Port *port, Chardev *chr)
 {
     PlayerLink *l = g_new0(PlayerLink, 1);
     Sh7269ScifPeer peer = { player_link_send, l };
 
     l->scif = scif;
+    l->dmac = dmac;
     l->answer = g_byte_array_new();
     sh7269_scif_set_peer(scif, &peer);
     qemu_chr_fe_init(&l->chr, chr, &error_fatal);
@@ -300,7 +306,7 @@ static void mixer_init(MachineState *machine)
     scif3 = sh7269_scif_init(sysmem, 0xE8008800, 3, dmac, NULL);
     player = qemu_chr_find("scif3");
     if (player) {
-        player_link_init(scif3, port, player);
+        player_link_init(scif3, dmac, port, player);
     }
     sh7269_scif_init(sysmem, 0xE8009000, 4, dmac, qemu_chr_find("scif4"));
     d810_boot = qemu_chr_find("aisboot");

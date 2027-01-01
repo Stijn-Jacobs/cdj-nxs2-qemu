@@ -75,6 +75,13 @@ unit's own mixer_panel.json, which says:
               of its eight columns, sent as a byte per row. A key is a bit
               of that byte, or [controls byte, mask] where the frame has a
               row's keys in more than one
+  line_trim   optional, for a mixer whose TRIM knobs turn its LINE and PHONO
+              inputs up and down before the converters, where neither its
+              panel nor its DSP does it: <inputs>, the values of ch<n>_input
+              it holds for, <travel>, the readings at the two ends of the
+              knob's 256 steps, and <from_step>, the step below which the
+              DSP turns them down after all. booth_hub.py applies it to the
+              players' sound, with the table the mixer's own program has
   fields      optional: the names of the controls, for people and tools: where
               each is in the controls frame and what its values mean
 

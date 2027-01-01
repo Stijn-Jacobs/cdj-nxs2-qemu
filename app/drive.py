@@ -10,7 +10,7 @@ goes to the same name with ".out" added, one JSON line each, carrying the
 command's "id":
 
   {"id": 1, "click": "play", "hold_s": 0.3}   press a key of the face (its
-                                              name in its layout.py or face.json)
+                                              name in its face.json)
   {"id": 2, "press": "usb_stop", "hold_s": 3} press it and keep it down; done
                                               after hold_s
   {"id": 3, "release": "usb_stop", "hold_s": 2}  let it go; done after hold_s

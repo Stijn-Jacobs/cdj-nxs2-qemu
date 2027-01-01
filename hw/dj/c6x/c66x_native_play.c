@@ -191,11 +191,11 @@ const native_kernel native_interp = KERNEL("interp", 0x00006000, 0xA0, 0x131da3c
 /* two-pole filter step with a +-2.0 clip, one call per pass (NXS2: 0x80010C5C) */
 
 /* step(A4 A6 A8 A10 A12 B4 B6 B8 B10 state and coefficient pointers): two
- * cascaded sections, each x - a * y[0] scaled by b and stored, then checked
- * against +-2.0. The clip branches are left to the interpreter. A12 is saved
- * on the stack across the call. One store may land where a later load reads:
- * then too the interpreter runs the call. 84 cycles, measured on the
- * interpreter. */
+ * cascaded sections, each w = x - a w1 checked against +-2.0 and stored,
+ * out = b0 w + b1 w1, with b0 and b1 the two words at B4 and at B8. The clip
+ * branches are left to the interpreter. A12 is saved on the stack across the
+ * call. One store may land where a later load reads: then too the interpreter
+ * runs the call. 84 cycles, measured on the interpreter. */
 
 static int filter_step_pass(c66x_core *c, native_state *s)
 {
@@ -234,9 +234,8 @@ static int filter_step_pass(c66x_core *c, native_state *s)
     float a9 = u2f(a9l);
     float m = a9 * u2f(ld32_staged(s, r[A(10)], a2p));
     float y = u2f(ld32_staged(s, r[A(8)], x2p)) - m;
-    float coef0 = u2f(ld32_staged(s, r[B(8)], b2p));
-    float b5 = coef0 * y;
-    float b4b = coef0 * a9;
+    float b5 = u2f(ld32_staged(s, r[B(8)], b2p)) * y;
+    float b4b = u2f(ld32_staged(s, r[B(8)] + 4, b2p + 4)) * a9;
     b4b = b4b + b5;
     if (y < -2.0f || y > 2.0f)
         return 0;

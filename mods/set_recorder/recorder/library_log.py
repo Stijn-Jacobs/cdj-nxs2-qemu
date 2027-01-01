@@ -15,7 +15,7 @@ import os
 import struct
 import wave
 
-from . import changes, players, setfolder
+from . import changes, late, players, setfolder
 
 MAGIC = b"A\0"
 HEAD = struct.Struct("<BBHI")       # preload.c's Head
@@ -231,4 +231,5 @@ def read(player, spec, paths, folder, tracks):
             log.mark()
     log.advance(max(frame for _k, _n, frame, _d in found))
     log.close()
+    late.shift(lines, folder)
     return lines

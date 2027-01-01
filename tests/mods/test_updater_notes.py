@@ -10,7 +10,8 @@ EMU = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 import validate
 
 
-ANSWERS = {'not_newer': 'no, only a newer one', 'same': 'no, only a different one', 'never': 'yes'}
+ANSWERS = {'not_newer': 'no, only a newer one', 'same': 'no, only a different one', 'never': 'yes',
+           'whole': 'no, only a newer one'}
 
 
 def test_the_table_in_the_guide_says_what_the_profiles_say():
@@ -45,6 +46,7 @@ def test_a_player_that_compares_no_version_is_not_said_to_skip():
     ('cdj2000nxs2', '(1.871 for 1.87)'), ('cdj2000nxs2', 'hold MEDIA SELECT/USB, RELOOP and USB STOP'), ('cdj2000nxs', '(1.441 for 1.44)'),
     ('xdj700', '(1.151 for 1.15)'), ('xdj700', 'hold IN, RELOOP/EXIT and USB STOP'),
     ('cdj850', 'hold BACK and RELOOP/EXIT'), ('cdj850', 'already has another one'), ('xdjrx3', 'any version'),
+    ('xdjxz', "on with USB1 STOP and the right deck's CALL"),
 ])
 def test_the_steps_say_how_to_get_past_the_version_check(player, said):
     steps = ' '.join(validate.install_steps(player))

@@ -55,6 +55,9 @@
 #include <sys/times.h>
 #include <unistd.h>
 
+/* What is of one player only is in FACTS, from here to the end of the tables, and
+ * after `#ifdef MIXER`: a player whose program is the mixer too. */
+#ifndef FACTS
 #include "../../../linux/standin/wet.h"
 
 #ifndef PROGRAM
@@ -65,6 +68,7 @@
 #define PROGRAM_CRC 0xf953a666u         /* of all the rest: its data, and the place and size of every function */
 #define AT(address) ((uintptr_t)(address))
 #endif
+#endif
 
 #define RECORDING "/RECTMP.WAV"
 #define TICK 20                 /* ms */
@@ -74,7 +78,6 @@
 #define GONE 500                /* ticks without a recording and without its name */
 #define RING 16384              /* blocks: 24 s of 64 frames; a power of two */
 #define KNOB_BLOCKS 16          /* a knob is read with every 16th: 23 ms; a power of two */
-#define KNOBS 18                /* the Reads that are one, of both decks and the mixer */
 #define WRAP 1000000            /* the frames in the ring of the player's compressor */
 #define SLACK 4                 /* samples */
 #define SOUNDS 2048             /* blocks: 3 s; a power of two */
@@ -91,6 +94,11 @@ typedef struct {
     uint16_t len;
     uint32_t frame;
 } Head;
+
+#ifndef FACTS
+#define KNOBS 18                /* the Reads that are one, of both decks and the mixer */
+#define PLAYER "XDJ-RX3 1.20"
+#define places_found() 1
 
 /* v1.20. The objects are pointers the player keeps at a fixed place. */
 #define DJ 0x11492d8            /* djengine::DjEngineIF */
@@ -109,22 +117,24 @@ typedef struct {
 #define MIXER_BEATFX 0x58       /* its BeatEffectManager */
 #define BEATFX_CHANNEL 0        /* the channel it is switched to */
 #define BEATFX_TYPE 0x50        /* and its effect, 0 while it is off */
-#define WRITER_COMPRESSOR 0x84
-#define WRITER_RUNS 0x94        /* a byte: the blocks go into the recording */
-#define COMPRESSOR_AT 0xc       /* where in its ring the next frame goes */
 #define GET_POSITION 0x5d950    /* PlayEngine::getPlayingPosition(deck) */
+#define TRACK_DECODED 0x698     /* of the loaded track its two sources, and the length in samples in each */
+#define TRACK_FILE 0x690
 #define GET_EQ 0x4d054          /* DjEngineIF::getEqualizerDbValue(deck, band) */
 #define GET_EQ_KNOB 0x4ce34     /* getEqualizer(deck, band), 0 to 1 */
 #define GET_EQ_MODE 0x4cfa4     /* getEqualizerMode(deck) */
 #define ISOLATOR 1
 #define EQ_STEPS 255            /* a knob's places in the player's tables */
 #define SHUT (-96.0f)           /* dB */
+#endif
+
+#define WRITER_COMPRESSOR 0x84  /* of the player's recorder */
+#define WRITER_RUNS 0x94        /* a byte: the blocks go into the recording */
+#define COMPRESSOR_AT 0xc       /* where in its ring the next frame goes */
 #define PLAY_DECKS 0xc          /* its Players, which are never deleted */
 #define DECK_OWNER 0xc8         /* the Player's PcmReader, never deleted either */
 #define OWNER_TRACK 4           /* the ReaderImpl of the loaded track: 0 and then deleted when another is loaded */
-#define TRACK_DECODED 0x698     /* its two sources, and the length in samples in each */
 #define DECODED_LENGTH 8
-#define TRACK_FILE 0x690
 #define FILE_LENGTH 0x14
 #define NO_TIME 0x7fffffff
 
@@ -152,6 +162,23 @@ typedef struct {
     uint32_t object, getter, arg;
 } Read;
 
+typedef struct {
+    const char *name, *type;
+    uint32_t at;
+    uint16_t len;
+} Table;
+
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#define DECKS 2
+
+static uint32_t word(uintptr_t at)
+{
+    return *(const volatile uint32_t *)at;
+}
+
+#ifdef FACTS
+#include FACTS
+#else
 static const Read deck_reads[] = {
     { "file", STR, 0, 0, DJ, 0x45504, 0 },                      /* getFilePath */
     { "loaded", U8, 0, 0, DJ, 0x4518c, 0 },                     /* isLoaded */
@@ -199,11 +226,7 @@ static const Read mixer_reads[] = {
     { "beatfx_percent", I32, 0, 0, MIXER, 0x89a8c, 0 },         /* BeatEffectManager::getBeatEffectPercent */
 };
 
-static const struct {
-    const char *name, *type;
-    uint32_t at;
-    uint16_t len;
-} tables[] = {
+static const Table tables[] = {
     { "fader", "u16", 0x420280, 6144 },
     { "xfader_smooth", "u16", 0x421aa0, 2048 },
     { "xfader_sharp", "u16", 0x4222a0, 2048 },
@@ -211,9 +234,8 @@ static const struct {
     { "trim", "f32", 0x423468, 1024 },
     { "master", "f32", 0x41a0a8, 4096 },
 };
+#endif
 
-#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
-#define DECKS 2
 #define NOTHING 255
 #define VALUES (DECKS * COUNT(deck_reads) + COUNT(mixer_reads))
 
@@ -229,15 +251,19 @@ static int ending;              /* its last WAV has its name */
 static char names[NAMES][64];
 static unsigned names_in, names_out;
 
+#ifdef MIXER
 /* What decides when an effect is heard is read with every block: the log's thread
  * can be late, and the echo then begins in the wrong place. */
 static const uint8_t switches[] = { BEATFX_TYPE, BEATFX_CHANNEL };
+#endif
 
 /* From the player's audio thread. */
 typedef struct {
     uint32_t frame;
     int32_t at[DECKS];
+#ifdef MIXER
     uint32_t switched[COUNT(switches)];
+#endif
 } Block;
 static Block ring[RING];
 static unsigned ring_in, ring_out;
@@ -246,11 +272,13 @@ static uint32_t knobs[RING / KNOB_BLOCKS][KNOBS];
 static uint32_t frame_now;
 static uint32_t counted;        /* the compressor's place at the last block */
 
+#ifdef MIXER
 /* From the same thread: the master, of which only its tail counts, and the decks. */
 static WetBlock sounds[SOUNDS][1 + DECKS];
 static unsigned sounds_in, sounds_out;
 static int sounds_what[1 + DECKS];              /* WET_REST and so on, from the log's thread */
 static uint32_t works_until[1 + DECKS];         /* of each, the frame its D records go on to */
+#endif
 
 /* The log's thread's own. */
 static char wav[512];           /* RECTMP.WAV with its folder, set before it runs */
@@ -261,11 +289,7 @@ static clock_t busy;            /* what the stick took of the time since the las
 static int slow;                /* too much: the sound of the effects stays out from then on */
 static int no_room[2] = { -1, -1 };     /* a pipe, see text_copy() */
 
-static uint32_t word(uintptr_t at)
-{
-    return *(const volatile uint32_t *)at;
-}
-
+#ifdef MIXER
 static uintptr_t object(uint32_t place)
 {
     uintptr_t mixer = place == PARAMETER || place == TRACK || place == SWITCH || place == EQ ? 0 : word(AT(place));
@@ -280,6 +304,7 @@ static uintptr_t recorder(void)
 
     return mixer ? word(mixer + MIXER_WRITER) : 0;
 }
+#endif
 
 static int recorder_runs(void)
 {
@@ -333,7 +358,7 @@ static const Read *read_of(unsigned i, unsigned *deck)
 static void about(void)
 {
     static char text[4096];
-    int n = snprintf(text, sizeof(text), "player XDJ-RX3 1.20\nrate 44100\n");
+    int n = snprintf(text, sizeof(text), "player " PLAYER "\nrate 44100\n");
 
     for (unsigned i = 0; i < COUNT(tables); i++) {
         n += snprintf(text + n, sizeof(text) - n, "table %u %s %s\n", i, tables[i].name, tables[i].type);
@@ -392,6 +417,7 @@ static int text_copy(uintptr_t at, char *to)
     return 1;
 }
 
+#ifdef MIXER
 static uintptr_t input(unsigned number)
 {
     uintptr_t mixer = word(AT(MIXER)), first = mixer ? word(mixer + MIXER_INPUTS) : 0;
@@ -408,12 +434,14 @@ static uint32_t color_parameter(void)
 
     return effect ? word(effect + COLORFX_PARAMETER) : 0;
 }
+#endif
 
 static uint32_t value_got(const Read *r, uintptr_t of, unsigned deck)
 {
     return ((uint32_t (*)(uintptr_t, uint32_t, uint32_t))AT(r->getter))(of, deck, r->arg);
 }
 
+#ifdef MIXER
 /* What an EQ knob does, in dB. For a band that its isolator has shut the player
  * says 0 dB, as for a knob in the middle. Only loads, see KNOB. */
 static uint32_t eq_db(unsigned deck, unsigned band)
@@ -432,6 +460,7 @@ static uint32_t eq_db(unsigned deck, unsigned band)
     }
     return ((Get)AT(GET_EQ))(dj, deck, band);
 }
+#endif
 
 /* The object of the track that is loaded on a deck, 0 without one. */
 static uintptr_t track(unsigned deck)
@@ -477,19 +506,29 @@ static void value_read(unsigned i, const Read *r, unsigned deck, uint32_t frame)
     if (r->slow == KNOB && last[i].sent) {
         return;         /* from now on knobs_take() has them */
     }
+#ifdef MIXER
     if (r->object == PARAMETER) {
         v = color_parameter();
     } else if (r->object == EQ) {
         v = eq_db(deck, r->arg);
-    } else if (r->object == TRACK) {
+    } else
+#endif
+    if (r->object == TRACK) {
         if (!track_length(deck, &v)) {
             return;
         }
+#ifdef MIXER
     } else if (r->object == SWITCH) {
         if (last[i].sent) {
             return;     /* from now on switches_take() has them */
         }
         v = word(word(word(AT(MIXER)) + MIXER_BEATFX) + switches[r->arg]);
+#else
+    } else if (r->object == OWN) {
+        if (!own_read(r, deck, &v)) {
+            return;
+        }
+#endif
     } else if (!of) {
         return;
     } else if (r->out) {
@@ -526,6 +565,7 @@ static void values_read(unsigned tick, uint32_t frame)
     }
 }
 
+#ifdef MIXER
 static uint32_t value_of(const char *name, unsigned deck)
 {
     for (unsigned i = 0; i < COUNT(deck_reads); i++) {
@@ -606,6 +646,7 @@ static void sounds_take(uint32_t now)
         __atomic_store_n(&sounds_out, sounds_out + 1, __ATOMIC_RELEASE);
     }
 }
+#endif
 
 /* Only the positions where the line bends go into the file. */
 static struct Line {
@@ -660,6 +701,7 @@ static void line_add(unsigned deck, uint32_t frame, int32_t at)
     l->has = 2;
 }
 
+#ifdef MIXER
 /* The effect's time goes with them, as it is by now. */
 static void switches_take(const Block *b)
 {
@@ -677,6 +719,19 @@ static void switches_take(const Block *b)
         }
     }
 }
+#endif
+
+static uint32_t knob_got(const Read *r, unsigned deck)
+{
+#ifdef MIXER
+    return r->object == PARAMETER ? color_parameter() : r->object == EQ ? eq_db(deck, r->arg)
+                                                            : value_got(r, object(r->object), deck);
+#else
+    uint32_t v;
+
+    return r->object != OWN ? value_got(r, object(r->object), deck) : own_read(r, deck, &v) ? v : NOT_YET;
+#endif
+}
 
 /* On the player's audio thread. */
 static void knobs_add(uint32_t *to)
@@ -686,8 +741,7 @@ static void knobs_add(uint32_t *to)
         const Read *r = read_of(i, &deck);
 
         if (r->slow == KNOB) {
-            to[n++] = r->object == PARAMETER ? color_parameter() : r->object == EQ ? eq_db(deck, r->arg)
-                                                                 : value_got(r, object(r->object), deck);
+            to[n++] = knob_got(r, deck);
         }
     }
 }
@@ -698,6 +752,12 @@ static void knobs_take(const uint32_t *from, uint32_t frame)
         unsigned deck;
 
         if (read_of(i, &deck)->slow == KNOB) {
+#ifndef MIXER
+            if (from[n] == NOT_YET) {
+                n++;
+                continue;
+            }
+#endif
             value_put(i, from[n++], frame);
         }
     }
@@ -713,7 +773,9 @@ static void blocks_take(void)
         for (unsigned deck = 0; deck < DECKS; deck++) {
             line_add(deck, b->frame, b->at[deck]);
         }
+#ifdef MIXER
         switches_take(b);
+#endif
         if (ring_out % KNOB_BLOCKS == 0) {
             knobs_take(knobs[ring_out % RING / KNOB_BLOCKS], b->frame);
         }
@@ -785,14 +847,18 @@ static void *log_run(void *arg)
         if (tick && frame != was) {
             values_read(tick, frame);
         }
+#ifdef MIXER
         sounds_take(frame);
+#endif
         was = frame;
         gone = recorder_runs() ? 0 : gone + 1;
         if (end || gone > GONE || __atomic_load_n(&ring_full, __ATOMIC_ACQUIRE)) {
             for (unsigned deck = 0; deck < DECKS; deck++) {
                 line_end(deck);
             }
+#ifdef MIXER
             sounds_take(frame + LAG);
+#endif
             put('E', 0, frame, NULL, 0);
             out_flush();
             break;
@@ -862,12 +928,13 @@ static int program_known(void)
                 at += n;
             }
         }
-        known = ~crc == PROGRAM_CRC;
+        known = ~crc == PROGRAM_CRC && places_found();
     }
     close(fd);
     return known;
 }
 
+#ifdef MIXER
 /* Whether everything the audio thread is going to read is there. */
 static int objects_tried(void)
 {
@@ -894,6 +961,7 @@ static int objects_tried(void)
     }
     return 1;
 }
+#endif
 
 /* On the thread of the player's recorder, before any sound goes into the WAV. */
 static void log_start(const char *path)
@@ -909,9 +977,14 @@ static void log_start(const char *path)
     strcpy(wav, path);
     memset(last, 0, sizeof(last));
     memset(lines, 0, sizeof(lines));
+#ifdef MIXER
     memset(works_until, 0, sizeof(works_until));
     memset(sounds_what, 0, sizeof(sounds_what));
-    out_len = names_in = names_out = ring_in = ring_out = sounds_in = sounds_out = 0;
+    sounds_in = sounds_out = 0;
+#else
+    own_start();
+#endif
+    out_len = names_in = names_out = ring_in = ring_out = 0;
     ring_full = ending = slow = 0;
     busy = 0;
     frame_now = counted = 0;
@@ -927,6 +1000,7 @@ static void log_start(const char *path)
     pthread_attr_destroy(&attr);
 }
 
+#ifdef MIXER
 /* On the player's audio thread, as block_add(). When there is no room the sound
  * has a gap; the log does not. */
 static void sound_add(uint32_t end)
@@ -959,16 +1033,21 @@ static void sound_add(uint32_t end)
     }
     __atomic_store_n(&sounds_in, sounds_in + 1, __ATOMIC_RELEASE);
 }
+#endif
 
 /* On the player's audio thread: nothing here waits. */
 static void block_add(void)
 {
-    uintptr_t writer = recorder(), play = object(PLAY), mixer = word(AT(MIXER));
-    uintptr_t beatfx = mixer ? word(mixer + MIXER_BEATFX) : 0;
+    uintptr_t writer = recorder(), play = object(PLAY);
+#ifdef MIXER
+    uintptr_t mixer = word(AT(MIXER)), others = mixer ? word(mixer + MIXER_BEATFX) : 0;
+#else
+    uintptr_t others = 1;
+#endif
     uint32_t place;
     Block *b;
 
-    if (!recorder_runs() || !play || !beatfx) {
+    if (!recorder_runs() || !play || !others) {
         return;
     }
     place = word(word(writer + WRITER_COMPRESSOR) + COMPRESSOR_AT);
@@ -985,13 +1064,19 @@ static void block_add(void)
     for (unsigned deck = 0; deck < DECKS; deck++) {
         b->at[deck] = ((int32_t (*)(uintptr_t, uint32_t))AT(GET_POSITION))(play, deck);
     }
+#ifdef MIXER
     for (unsigned i = 0; i < COUNT(switches); i++) {
-        b->switched[i] = word(beatfx + switches[i]);
+        b->switched[i] = word(others + switches[i]);
     }
+#else
+    own_block();
+#endif
     if (ring_in % KNOB_BLOCKS == 0) {
         knobs_add(knobs[ring_in % RING / KNOB_BLOCKS]);
     }
+#ifdef MIXER
     sound_add(b->frame);
+#endif
     __atomic_store_n(&frame_now, b->frame, __ATOMIC_RELEASE);
     __atomic_store_n(&ring_in, ring_in + 1, __ATOMIC_RELEASE);
 }

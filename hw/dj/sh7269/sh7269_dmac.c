@@ -286,6 +286,18 @@ bool sh7269_dmac_selected(Sh7269Dmac *s, uint8_t dmars)
     return false;
 }
 
+uint32_t sh7269_dmac_left(Sh7269Dmac *s, uint8_t dmars)
+{
+    unsigned ch;
+
+    for (ch = 0; ch < DMAC_CHANS; ch++) {
+        if (dmac_on_code(s, ch, dmars)) {
+            return s->tcr[ch] * dmac_unit[(s->chcr[ch] >> 3) & 3];
+        }
+    }
+    return 0;
+}
+
 uint32_t sh7269_dmac_stream(Sh7269Dmac *s, uint8_t dmars, uint8_t *buf,
                             uint32_t units, unsigned unit, bool to_memory)
 {

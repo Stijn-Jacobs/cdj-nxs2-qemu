@@ -18,12 +18,21 @@ In the player's record.json:
                  it); "scale" makes the entry a linear gain; "falling" when the
                  table runs from the knob's top down, or the values of the one
                  in "side" for which it does; "through" those that pass at 1
-  eq_mode        {what the player says its EQ/ISOLATOR setting is: "EQ" or "ISOLATOR"}
+                 A mixer whose tables are not in the player's program has
+                 "curves" in place of "tables", measured on this mixer: {a
+                 value of "bank", or "0" without one: [[travel, dB], ...]},
+                 straight lines between. "unit" is "dB" for an EQ. There is
+                 always an <event>_position, the travel; without a curve for
+                 where the switch stands that is all
+  eq_mode        {what the player says its EQ/ISOLATOR setting is, of a deck or
+                 of the whole mixer ("eq_curve"): "EQ" or "ISOLATOR"}
   color_fx       {type: name, null for off}
   beatfx         {type: name}, the type it has while it is "off", the effects
                  whose time is a percentage and {channel: deck}, 0 for the
                  master
 """
+import bisect
+
 from . import setfolder, wet
 
 NO_LENGTH = 24 * 3600 * 1000        # ms; a player without a track gives a length beyond this
@@ -34,8 +43,20 @@ STILL_S = 0.02
 POS_S = 0.05                        # between two positions of a deck that runs at its own speed
 BENT_S, BENT_POS_S = 0.001, 0.01    # so far off that, by hand or by a brake, they come this often
 COLOR_REST = 0.02                   # a SOUND COLOR FX knob this near its middle does nothing
+OFF_DB = -90                        # a measured level at or below it is silence
+SHUT_DB = -96                       # what the log says of an EQ band that is shut
 # How long a line waits for one that belongs before it.
 SORT_S = 0.5
+
+
+def level(curve, travel, unit):
+    """What a measured curve gives at a knob's travel."""
+    n = min(max(bisect.bisect(curve, [travel]), 1), len(curve) - 1)
+    (x0, y0), (x1, y1) = curve[n - 1], curve[n]
+    db = y0 + (y1 - y0) * min(max((travel - x0) / (x1 - x0), 0), 1)
+    if unit == "dB":
+        return round(db, 2) if db > OFF_DB else SHUT_DB
+    return round(10 ** (db / 20), 5) if db > OFF_DB else 0.0
 
 
 class Deck:
@@ -206,7 +227,7 @@ class SetLog:
         if loop or (n, "loop") in self.told:
             if self._tell(n, "loop", loop) and loop:
                 self._loop_began(n, loop)
-        mode = self.spec.get("eq_mode", {}).get(str(get("eq_mode")))
+        mode = self.spec.get("eq_mode", {}).get(str(get("eq_mode") if get("eq_mode") is not None else self.values.get((0, "eq_curve"))))
         if mode:
             self._tell(n, "eq_mode", mode)
         for band in ("eq_low", "eq_mid", "eq_high"):
@@ -246,10 +267,19 @@ class SetLog:
             "depth": None if depth is None or depth < 0 else round(min(depth / self.spec["full_knob"], 1), 3), **more})
 
     def _gain(self, n, event, law):
-        """The linear gain of a knob, by the player's own table."""
+        """The linear gain of a knob, by the player's own table or a measured curve."""
         of = lambda name: self.values.get((n, name), self.values.get((0, name)))
         knob, side, bank = of(law["knob"]), of(law.get("side")), of(law.get("bank")) or 0
-        if knob is None or not all(name in self.tables for name in law["tables"]):
+        if knob is None:
+            return
+        curve = None
+        if "curves" in law:
+            if "side" not in law:       # the crossfader's own is "xfader"
+                self._tell(n, event + "_position", round(knob, 4))
+            curve = law["curves"].get(str(of(law["bank"])) if "bank" in law else "0")
+            if not curve:
+                return
+        elif not all(name in self.tables for name in law["tables"]):
             return
         if "side" in law and side is None:
             return
@@ -258,6 +288,8 @@ class SetLog:
             falling = side in falling
         if side is not None and side in law.get("through", ()):
             gain = 1.0
+        elif curve:
+            gain = level(curve, 1 - knob if falling else knob, law.get("unit"))
         else:
             points = law["points"]
             travel = min(max(1 - knob if falling else knob, 0), 1)

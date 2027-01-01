@@ -98,7 +98,7 @@ def player(tmp_path, monkeypatch):
         update_keys="", update_keys_source="", update_other_parts="", update_raise_run=False, update_start="pdj/start",
         update_force_keys="", update_force_boot=False,
         update_force_used=False,
-        update_start_as="", update_rev="",
+        update_mixer="", update_start_as="", update_rev="",
         update_fixes={"sync_fix": ("no_master", "A fix")}, update_sha256="", fw_page="")
     real = model.load
     monkeypatch.setattr(model, "load", lambda name: m if name == "madeup" else real(name))
@@ -245,6 +245,65 @@ def test_a_library_goes_in_beside_the_program_and_its_guard_is_started(with_libr
     assert new[0] == old[0][:5] + (len(START) + 6, START.replace(b"/rbp", b"/rbp.start"))
     assert new[1] == old[1][:6] + (program(FIXED),) and new[4] == old[2]
     assert [e[1:5] for e in new[2:4]] == [old[1][1:5]] * 2 and [e[6] for e in new[2:4]] == [GUARD, LIBRARY]
+
+
+@pytest.fixture
+def with_mixer(with_library, player, tmp_path, monkeypatch):
+    """The made-up player with a mixer chip whose program has a routine of ours to take, an option of the recorder."""
+    import patch_image
+    from test_mixer_knobs import image
+    monkeypatch.setenv(patch_linux.WITHHELD_TOO, "1")
+    flash, sets = image(), patch_image.PATCH_SETS["mixer"]
+    monkeypatch.setitem(sets, "madeup", sets["xdjxz"]._replace(mods={
+        name: mod._replace(fw_versions=("1.20",)) for name, mod in sets["xdjxz"].mods.items()}))
+    blob = patch_image.routines.blob
+    monkeypatch.setattr(patch_image.routines, "blob",
+                        lambda part, name, model: blob(part, name, "xdjxz" if model == "madeup" else model))
+    player.update_mixer = "images/MIXER.bin"
+    write(tmp_path, {"images/MIXER.bin": flash})
+    made = iso_image({**OTHERS, "images/pdj.tar.gz": archive(), "images/MIXER.bin": flash})
+    player.update_sha256 = hashlib.sha256(iso9660.without(made, "images/pdj.tar.gz") + gzip.decompress(archive())).hexdigest()
+    return flash
+
+
+def test_an_option_of_a_mod_goes_in_with_it_and_can_be_left_out(with_mixer, tmp_path, capsys):
+    import patch_image
+    patch(tmp_path, "set_recorder")
+    before, both = unpacked(tmp_path, "in.UPD"), unpacked(tmp_path, "out.UPD")
+    said = capsys.readouterr().out
+    assert "FAIL" not in said and "images/MIXER.bin but for our routines" in said
+    assert both["images/MIXER.bin"] == patch_image.IMAGES["mixer"].patch(with_mixer, ["knobs"], "madeup") != with_mixer
+    patch(tmp_path, "--without", "mixer_knobs", "set_recorder", target="alone.UPD")
+    alone = unpacked(tmp_path, "alone.UPD")
+    assert alone["images/MIXER.bin"] == with_mixer and alone["images/pdj.tar.gz"] == both["images/pdj.tar.gz"]
+    assert {k: v for k, v in alone.items() if k != "images/pdj.tar.gz"} == {
+        k: v for k, v in before.items() if k != "images/pdj.tar.gz"}
+
+
+def test_a_withheld_option_stays_out_of_an_update(with_mixer, tmp_path, monkeypatch):
+    monkeypatch.delenv(patch_linux.WITHHELD_TOO)
+    monkeypatch.setattr(patch_linux, "withheld", lambda mod: "Not yet." if mod == "mixer_knobs" else None)
+    patch(tmp_path, "set_recorder")
+    assert unpacked(tmp_path, "out.UPD")["images/MIXER.bin"] == with_mixer
+    (tmp_path / "out.UPD").unlink()
+    refused(tmp_path, "nothing to write into a madeup .UPD. Not yet.", "mixer_knobs")
+
+
+def test_a_file_with_the_mixers_routine_is_taken_again_and_one_changed_by_others_is_not(with_mixer, tmp_path, capsys):
+    out = patch(tmp_path, "set_recorder")
+    assert patch(tmp_path, "set_recorder", source="out.UPD", target="again.UPD") == out
+    files = unpacked(tmp_path, "out.UPD")
+    flash = bytearray(files["images/MIXER.bin"])
+    flash[0x2F000] ^= 1
+    (tmp_path / "other.UPD").write_bytes(seal(iso_image({**files, "images/MIXER.bin": bytes(flash)})))
+    (tmp_path / "out.UPD").unlink()
+    refused(tmp_path, "somebody else changed it", "set_recorder", source="other.UPD")
+
+
+@pytest.mark.parametrize("args", [("--without", "mixer_knobs", "sync_fix"), ("--without", "sync_fix", "set_recorder"),
+                                  ("--without", "mixer_knobs", "set_recorder", "mixer_knobs")])
+def test_only_an_option_of_a_mod_asked_for_can_be_left_out(with_mixer, tmp_path, args):
+    refused(tmp_path, "no option of a mod asked for", *args)
 
 
 def test_a_library_and_a_fix_can_go_in_one_after_the_other(with_library, tmp_path, capsys):
@@ -574,6 +633,74 @@ def test_page_and_command_put_the_same_library_in(with_library, player, tmp_path
     assert (tmp_path / "same.UPD").read_bytes() == (tmp_path / "ours.UPD").read_bytes()
     assert patch(tmp_path, *both, source="js.UPD", target="again.UPD") == (tmp_path / "js.UPD").read_bytes()
     assert any("which guards pdj/rbp.CDJ_SET_RECORDER.so" in " ".join(line) for line in done[0]["checks"])
+
+
+def test_the_page_has_the_mixers_routine_as_an_option_of_the_recorder(monkeypatch):
+    monkeypatch.setenv(patch_linux.WITHHELD_TOO, "1")
+    entry = export_mods.linux_json("xdjxz", set())
+    found = {row["id"]: row for row in entry["mods"]}
+    assert found["mixer_knobs"]["patches"] == {"mixer": ["knobs"]} and found["set_recorder"]["patches"] == {
+        "player": ["cdj_set_recorder"]}
+    assert (found["mixer_knobs"]["partOf"], found["set_recorder"]["partOf"]) == ("set_recorder", None)
+    assert entry["linux"]["mixer"] == "images/MIXER.bin" and list(entry["mixer"]["routines"]) == ["knobs"]
+    monkeypatch.delenv(patch_linux.WITHHELD_TOO)
+    monkeypatch.setattr(patch_linux, "withheld", lambda mod: "Not yet." if mod == "mixer_knobs" else None)
+    entry = export_mods.linux_json("xdjxz", set())
+    assert "mixer" not in entry and {row["id"]: row["withheld"] for row in entry["mods"]}["mixer_knobs"] == "Not yet."
+
+
+@pytest.fixture
+def mixer_page(with_mixer, player, tmp_path, request):
+    """The page of the made-up player with a mixer chip, whose rows come from the folders of another."""
+    page = request.getfixturevalue("page")
+    manifest = json.loads((tmp_path / "mods.json").read_text())
+    entry = manifest["players"]["madeup"]
+    entry["mixer"] = export_mods.image_json("mixer", "madeup", {"knobs"})
+    entry["mods"] = [{**entry["mods"][0], "id": mod, "patches": patches} for mod, patches in (
+        ("set_recorder", {"player": ["cdj_set_recorder"]}), ("mixer_knobs", {"mixer": ["knobs"]}))]
+    (tmp_path / "mods.json").write_text(json.dumps(manifest))
+    return page
+
+
+@needs_node
+def test_page_and_command_change_the_mixer_alike(mixer_page, player, tmp_path):
+    both = ["set_recorder", "mixer_knobs"]
+    patch(tmp_path, "set_recorder", target="ours.UPD")
+    patch(tmp_path, "--without", "mixer_knobs", "set_recorder", target="alone.UPD")
+    new, alone, later, again = mixer_page(
+        ("in.UPD", "js.UPD", both), ("in.UPD", "js1.UPD", ["set_recorder"]), ("alone.UPD", "js2.UPD", both),
+        ("ours.UPD", "same.UPD", both))
+    for done, fits in ((new, ["fits", "fits"]), (alone, ["fits", "fits"]), (later, ["present", "fits"]),
+                       (again, ["present", "present"])):
+        assert not done.get("error"), done
+        assert done["written"] and [row["fit"] for row in done["inspect"]["rows"]] == fits
+    ours, first, second = (unpacked(tmp_path, name) for name in ("ours.UPD", "js.UPD", "js2.UPD"))
+    assert ours["images/MIXER.bin"] == first["images/MIXER.bin"] == second["images/MIXER.bin"]
+    assert gzip.decompress(ours["images/pdj.tar.gz"]) == gzip.decompress(first["images/pdj.tar.gz"])
+    assert unpacked(tmp_path, "js1.UPD")["images/MIXER.bin"] == unpacked(tmp_path, "in.UPD")["images/MIXER.bin"]
+    assert (tmp_path / "same.UPD").read_bytes() == (tmp_path / "ours.UPD").read_bytes()
+    assert patch(tmp_path, "set_recorder", source="js.UPD", target="back.UPD") == (tmp_path / "js.UPD").read_bytes()
+    said = [" ".join(line) for line in new["checks"]]
+    assert any(line.startswith("PASS mixer: all") for line in said) and any("bytes of free space" in line for line in said)
+
+
+@needs_node
+def test_the_page_refuses_a_mixer_somebody_else_changed(mixer_page, tmp_path):
+    patch(tmp_path, "set_recorder")
+    files = unpacked(tmp_path, "out.UPD")
+    flash = bytearray(files["images/MIXER.bin"])
+    flash[0x2F000] ^= 1
+    (tmp_path / "other.UPD").write_bytes(seal(iso_image({**files, "images/MIXER.bin": bytes(flash)})))
+    (done,) = mixer_page(("other.UPD", "js.UPD", ["set_recorder"]))
+    assert "somebody else changed it" in done["error"]
+
+
+@needs_node
+def test_the_page_knows_a_player_whose_name_does_not_fill_its_place(player, tmp_path, request):
+    player.title = "MADEUP"
+    (tmp_path / "in.UPD").write_bytes(seal(iso_image({**OTHERS, "images/pdj.tar.gz": archive()}), name=b"MADEUP\0"))
+    (done,) = request.getfixturevalue("page")(("in.UPD", "js.UPD", ["sync_fix"]))
+    assert not done.get("error") and done["identified"] == {"model": "madeup", "role": "firmware", "version": "1.20"}
 
 
 def lines_of(rep):

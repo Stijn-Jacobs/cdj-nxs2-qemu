@@ -37,7 +37,7 @@ tracks alone gets a project tempo of 120.
 | `rate` | the deck's speed, 1.0 is the track's own |
 | `loop` | `{"in", "out"}` in seconds, null when it ends |
 | `mark` | a TRACK MARK, on deck 0 |
-| `audio` | `{"file", "role": "master" or "deck", "start"}`: recorded sound and when it starts |
+| `audio` | `{"file", "role": "master" or "deck", "start"}`: recorded sound and when it starts, below 0 for one that is behind the decks |
 
 ## A player with a mixer
 
@@ -54,6 +54,7 @@ settings.
 | `color` | the SOUND COLOR FX knob, -1 to 1 |
 | `color_parameter` | the knob that sets how that effect works, 0 to 1, on deck 0 |
 | `color_fx` | the effect's name, null when it is off |
+| `fader_position`, `trim_position`, `eq_low_position`, `eq_mid_position`, `eq_high_position` | 0 to 1 of the control's travel, for a mixer whose curves were measured. No gain: where the plain event is missing, the level at that position is not known |
 | `beatfx` | `{"name", "on", "deck", "time_ms", "depth", "quantize", "percent"}` on deck 0; `deck` is where it works, 0 the master; `quantize` whether it keeps to the beat, left out where that is not known; `percent` in the place of `time_ms` for an effect whose time is a percentage |
 
 And `audio` with the role `effects`: a deck as it was heard while an effect worked on

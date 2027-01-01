@@ -88,7 +88,7 @@ def load(model, key=None):
     except cdj_model.ModelError as e:
         raise SystemExit(str(e))
     if m.is_linux:
-        return Firmware({'player': 1}, None, bare=True, linux=(m, key))
+        return Firmware({'player': 1, **({'mixer': 1} if m.update_mixer else {})}, None, bare=True, linux=(m, key))
     if m.sections != 'manifest':
         return Firmware({'main': 1}, int(m.main_lzss, 0) - 4, bare=True, container=m.container)
     sections = {'main': int(m.main_section)}
@@ -103,6 +103,7 @@ def load(model, key=None):
 NO_UPDATE = {
     'signed': 'No patched update for the %s: the maker signs it, and a changed one is not accepted.',
     'kernel': 'No patched update for the %s: the player is built into the kernel, and the kernel is never changed here.',
+    'unproven': 'No patched update for the %s yet: one can be written, and has not been proven in the player\'s own updater.',
     '': 'No patched update for the %s yet: how to write one has not been worked out.',
 }
 
@@ -123,15 +124,16 @@ def no_update(model):
     return NO_UPDATE[m.update_closed]
 
 
-def container(fw):
+def container(fw, target=None):
     """The module that reads and writes the update of `fw`, where its profile
     names one (MODEL_CONTAINER: decode, encode, write_flash, label, version,
     identify, check_section); None for the S-record and LZSS sections
     firmware/formats/sections.py reads. A Linux player's is an object with
-    the same functions, as it needs the profile and the key."""
+    the same functions, as it needs the profile and the key, and `target` says
+    which of the images in its one section is meant."""
     if fw.linux:
         import patch_linux
-        return patch_linux.LinuxUpdate(*fw.linux)
+        return patch_linux.LinuxUpdate(*fw.linux, target or 'player')
     return containers.module(fw.container) if fw.container else None
 
 

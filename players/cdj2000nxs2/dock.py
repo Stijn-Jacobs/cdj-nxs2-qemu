@@ -5,10 +5,13 @@ import pygame
 
 from app import gfx
 from app.painter import GUNMETAL_BOTTOM, GUNMETAL_TOP, PRINT, PRINT_DIM, Painter, bezel
-from players.cdj2000nxs2 import layout as L
 from app.screen_view import ScreenSlot
 
-LCD_W, LCD_H = L.FACE.frame
+LCD_W, LCD_H = 800, 480
+# In face units, drawn at the face's scale so its print matches the face's.
+PAD = 16                                # the panel's edge to a bezel
+BEZEL = 12                              # the gloss surround around the glass
+HEADER = 26                             # the deck's name above its bezel
 
 
 def dock(size, scale, slots):
@@ -20,7 +23,7 @@ def dock(size, scale, slots):
     being where the screen image goes.
     """
     w, h = size
-    B = L.DOCK_BEZEL
+    B = BEZEL
     p = Painter((0, 0, w, h), scale)
     p.rrect((0, 0, w, h), 10, fill=(6, 6, 7))
     p.gradient((2, 2, w - 2, h - 2), GUNMETAL_TOP, GUNMETAL_BOTTOM, radius=8)
@@ -33,7 +36,7 @@ def dock(size, scale, slots):
 
     for title, glass in slots:
         x0, y0, x1, y1 = glass
-        heading(x0 - B, x1 + B, y0 - B - L.DOCK_HEADER / 2, title, 11)
+        heading(x0 - B, x1 + B, y0 - B - HEADER / 2, title, 11)
         bezel(p, glass, B)
 
     return p.finish().convert("RGB")
@@ -57,19 +60,19 @@ class DockView:
     def overhead():
         """(extra width, extra height per screen, extra height once) around the
         screens, in face units: what the panel adds to z * LCD size."""
-        B, pad = L.DOCK_BEZEL, L.DOCK_PAD
-        return 2 * (pad + B), L.DOCK_HEADER + 2 * B + 5, pad
+        B, pad = BEZEL, PAD
+        return 2 * (pad + B), HEADER + 2 * B + 5, pad
 
     def place(self, decks, z, s, ratio):
         """Lay out every deck's screen at z (points per LCD pixel) in a panel
         drawn at face scale s. Returns the panel's width in points."""
-        B, pad = L.DOCK_BEZEL, L.DOCK_PAD
+        B, pad = BEZEL, PAD
         gw, gh = round(LCD_W * z), round(LCD_H * z)
         width = round(gw + 2 * (pad + B) * s)
         # The glass boxes in face units, top down.
         boxes, y = [], pad
         for d in decks:
-            y += L.DOCK_HEADER + B
+            y += HEADER + B
             x0 = pad + B
             boxes.append((d, (x0, y, x0 + gw / s, y + gh / s)))
             y += gh / s + B + 5

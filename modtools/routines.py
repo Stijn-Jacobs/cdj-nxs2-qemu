@@ -29,7 +29,7 @@ def mod_patch(mod, model):
 
 def declared(target):
     """{model: {routine name: Mod}} of every routine a mod folder declares for
-    `target` ('main', 'gui' or 'dsp'). A name says which image its routine is
+    `target` ('main', 'gui', 'dsp' or 'mixer'). A name says which image its routine is
     for, so a player has it once."""
     found = {}
     for path in sorted(glob.glob(os.path.join(MODS, '*', '*', 'patch.py'))):
@@ -55,9 +55,18 @@ def blob(target, name, model=modelfw.DEFAULT_MODEL):
 
 
 def name_of(knob):
-    """The name of the routine a knob switches on: CDJ_GUI_<NAME> and
-    CDJ_MAIN_<NAME> are named after it."""
-    return re.sub(r'^CDJ_(GUI|MAIN)_', '', knob).lower()
+    """The name of the routine a knob switches on: CDJ_GUI_<NAME>,
+    CDJ_MAIN_<NAME> and CDJ_MIXER_<NAME> are named after it."""
+    return re.sub(r'^CDJ_(GUI|MAIN|MIXER)_', '', knob).lower()
+
+
+def parts():
+    """{mod: the mods that are options of it} (MOD_PART_OF)."""
+    found = {}
+    for row in mods.load(layout.Layout()):
+        if row.part_of:
+            found.setdefault(row.part_of, []).append(row.key)
+    return found
 
 
 def by_row():

@@ -1,15 +1,17 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """A player's face as data: players/<model>/face.json, or mixers/<model>/face.json.
 
-The CDJ-2000NXS2's face is the FACE of players/cdj2000nxs2/layout.py, drawn by
-the art.py beside it. Every other player gets a file instead: its size and
+The file has the player's size and
 the position of every part in millimetres from the top left of the chassis
 (measured on the manual's top-down drawing), and its controls. A control with
-`off` and `mask` sends a report bit the firmware's panel decoder recognizes. A
+`off` and `mask` sends a report bit the firmware's panel decoder recognizes;
+one with an `action` instead sends that action of midi/cdj_actions.py. A
 control with `lamp` [byte, mask] lights while MAIN's frame to the panel MCU
 sets that bit; a third value names the status page the bit is in, on a board
 that sends more than one (`pnl<N>`). A key lit in several colours has `rgb` instead, a lamp for
-each as [byte, mask, colour]. A lamp the player also has dim gives the
+each as [byte, mask, colour], or names a role of LAMP_COLOURS, for a lamp
+whose colour the player sends. A `lamp` can be a role of LAMPS too, and then all
+of the face's are; those of DIM_LAMPS are dim as well. A lamp the player also has dim gives the
 bits of the same byte that say so in `dim`. A standalone lamp has geometry and a
 `lamp` entry, and a printed badge that is a lamp on the unit (the VINYL and CDJ
 indicators beside JOG MODE) gives its [byte, mask] as a fifth value: it is dark
@@ -19,14 +21,15 @@ A knob with `level` sets that report byte to its position, 0-255.
 while the finger is down, and the position from 0 to `max` across the strip
 in two level bytes (`hi`, `lo`).
 A lever (`latch`) stays where it was put: a click holds its bit, the next one
-lets go.
+lets go. The throws of one `lever` are never held together.
 
 A chassis that is not drawn the common way names its art class in `art`, and
 a jog with a display of its own names the decoder of that display's fields in
 `jog.display`, both as "module.Class" of a module in the face's own folder,
 players/<model>/. A jog display whose fields are the usual three bytes of
 MAIN's panel frame (app/jog_fl.py) gives where they start instead:
-{"at": byte} (and "page" where it is not status page 1). `jog.ring` is the byte
+{"at": byte} (and "page" where it is not status page 1); `jog.pointer` is that
+display's pointer, [byte, steps a turn], where its art moves one. `jog.ring` is the byte
 of the jog's ring light in that frame, the NXS2's: white level in bits 3:2,
 red in bits 1:0. A player that packs the two the other way round says so:
 {"at": byte, "white": lowest bit, "red": lowest bit}.
@@ -481,8 +484,7 @@ class LampLevel(enum.IntEnum):
     DIM = 1
     LIT = 2
 
-# Face units a millimetre: a 320 mm chassis is then about as wide as the NXS2's
-# 972-unit face, so the window scales both the same way.
+# Face units a millimetre: a 320 mm chassis is 960 units wide.
 UNITS_PER_MM = 3.0
 SCREEN_WINDOW_W = 800           # points, a screen's window where the face does not say its pixels
 
@@ -511,10 +513,13 @@ class FaceKey:
     symbol: str = ""
     font: int = 9
     latch: bool = False
-    lamp: tuple | None = None       # (byte, mask) or (byte, mask, status page)
+    lamp: object = None             # (byte, mask), (byte, mask, status page) or a LAMPS role
     dim: int = 0                    # the bits of the lamp's byte that say it is dim, while it is not lit
     level: int | None = None        # the report byte a knob sets to its position
     rgb: tuple = ()                 # (byte, mask, colour), a lamp per colour
+    sent: tuple = ()                # the first of the three bytes of the colour the player sends it, and their full value
+    action: str = ""                # the action whose bit it sends, where the face names those
+    lever: str = ""                 # the lever this is a throw of
 
     @property
     def wired(self):
@@ -522,7 +527,7 @@ class FaceKey:
 
     @property
     def look(self):
-        return C.LIVE if self.wired else C.INERT
+        return C.look_for(self.action) if self.action else C.LIVE if self.wired else C.INERT
 
     def hit(self, x, y):
         if self.circle:
@@ -558,7 +563,6 @@ class Face:
     printed: list = ()              # x, y, text, size
     pills: list = ()                # x, y, text
     badges: list = ()               # x, y, text, colour name, lamp (byte, mask[, page]), its role or None
-    badges_lit: bool = False        # its body shows the badges that are lamps lit, as they are printed
     frames: list = ()               # x, y, text
     rules: list = ()                # polylines
     standby: tuple | None = None    # the standby lamp
@@ -893,8 +897,7 @@ def _names():
 
 def models():
     """Every player and mixer with a face."""
-    return [m for m in units.every()
-            if any(os.path.isfile(os.path.join(units.folder(m), name)) for name in ("face.json", "layout.py"))]
+    return _names()
 
 
 def available():
@@ -1112,46 +1115,64 @@ def _own(model, ref):
     return "%s.%s" % (units.package(model), ref) if ref else ""
 
 
+def _lamp(lamp):
+    return (int(lamp[0], 16), *lamp[1:]) if isinstance(lamp, list) else lamp
+
+
+def _bit(k):
+    """The report byte and mask a key sends."""
+    if "action" in k:
+        action = C.A.resolve(k["action"])
+        return action.off, action.mask
+    return int(k["off"], 16) if k.get("off") else None, k.get("mask")
+
+
 def load(model):
-    if os.path.isfile(os.path.join(units.folder(model), "layout.py")):
-        return named(_own(model, "layout.FACE"))
     d = _read(model)
     if "controls" in d:
         return _load_console(d, model)
     keys = [FaceKey(k["name"], k["label"],
                     rect=_units(k["rect"]) if "rect" in k else None,
                     circle=_units(k["circle"]) if "circle" in k else None,
-                    off=int(k["off"], 16) if k.get("off") else None, mask=k.get("mask"),
+                    off=_bit(k)[0], mask=_bit(k)[1], action=k.get("action", ""), lever=k.get("lever", ""),
                     keycap=k.get("keycap", ""), kind=k.get("kind", "rect"), color=k.get("color", ""),
                     symbol=k.get("symbol", ""), font=k.get("font", 9), latch=k.get("latch", False),
-                    lamp=(int(k["lamp"][0], 16), *k["lamp"][1:]) if "lamp" in k else None, dim=k.get("dim", 0),
+                    lamp=_lamp(k.get("lamp")), dim=k.get("dim", 0),
                     level=int(k["level"], 16) if k.get("level") else None,
-                    rgb=tuple((int(off, 16), mask, tuple(color)) for off, mask, color in k.get("rgb", ())))
+                    sent=C.A.LAMP_COLOURS[k["rgb"]] if isinstance(k.get("rgb"), str) else (),
+                    rgb=() if isinstance(k.get("rgb"), str) else
+                    tuple((int(off, 16), mask, tuple(color)) for off, mask, color in k.get("rgb", ())))
             for k in d["keys"]]
+    roles = any(isinstance(k.lamp, str) for k in keys)
     r, jog, sl, touch = d["rotary"], d["jog"], d["slider"], d.get("touch")
     ring = jog.get("ring")
     ring = ring if isinstance(ring, dict) else {"at": ring}
     return Face(
-        title=d["title"], art="app.deck_art.DeckArt" if "look" in d else _own(model, d.get("art", "")),
+        title=d["title"], art=_own(model, d.get("art", "")) or ("app.deck_art.DeckArt" if "look" in d else ""),
+        window_title=d.get("window_title", ""), link=d.get("link", Face.link), dock=_own(model, d.get("dock", "")),
+        lamps=C.A.LAMPS if roles else {}, dims=C.A.DIM_LAMPS if roles else {}, lcd_black=d.get("screen_black", False),
         look=_load_look(d) if "look" in d else None, size=_units(d["size"]), panel=_units(d["panel"]), screen=_units(d["screen"]),
         needle=_units(d["needle"]) if d.get("needle") else None,
         needle_report=_needle_report(d.get("needle_report")),
         rotary=_units(r["center"]), rotary_radius=r["radius"] * UNITS_PER_MM,
+        rotary_reach=r.get("reach", 0) * UNITS_PER_MM,
         rotary_off=int(r["turn_off"], 16) if "turn_off" in r else None,
         jog=_units(jog["center"] + [jog["radius"]]), platter_radius=jog["platter"] * UNITS_PER_MM,
         jog_counter=jog.get("counter"),
         jog_display=jog["display"] if isinstance(jog.get("display"), dict) else _own(model, jog.get("display", "")),
+        jog_pointer=tuple(jog["pointer"]) if "pointer" in jog else None,
         jog_ring=ring["at"], jog_ring_bits=(ring.get("white", 2), ring.get("red", 0)),
         display=_own(model, d.get("display", "")), draw=d.get("draw", {}),
         slider=_units([sl["x"], sl["top"], sl["bottom"]] + sl["cap"]),
         slider_pad=_units(sl["pad"]) if "pad" in sl else None, zero_mark=sl.get("zero_mark", True),
         slider_off=int(sl["report"], 16) if "report" in sl else None,
-        slider_invert=bool(sl.get("invert", False)),
+        slider_invert=bool(sl.get("invert", False)), slider_bits=sl.get("bits", Face.slider_bits),
+        slider_frame=_units(sl["grab"]) if "grab" in sl else None,
         keys=keys,
         slots=[_units(box) for box in d["slots"]],
         printed=[_units(t[:2]) + (t[2], t[3]) for t in d["print"]],
         pills=[_units(t[:2]) + (t[2],) for t in d["pills"]],
-        badges=[_units(t[:2]) + (t[2], t[3], (int(t[4][0], 16), *t[4][1:]) if len(t) > 4 else None)
+        badges=[_units(t[:2]) + (t[2], t[3], _lamp(t[4]) if len(t) > 4 else None)
                 for t in d["badges"]],
         frames=[_units(t[:2]) + (t[2],) for t in d["frames"]],
         rules=[_rule(line)[0] for line in d["rules"]],

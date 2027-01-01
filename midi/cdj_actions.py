@@ -641,7 +641,7 @@ def actions_of(model):
 FACE_KEYS = {
     "play_pause": ("PLAY/PAUSE",), "cue": ("CUE",),
     "loop_in": ("LOOP IN",), "loop_out": ("LOOP OUT",), "reloop_exit": ("RELOOP/EXIT", "RELOOP / EXIT"),
-    "four_beat_loop": ("4-BEAT LOOP", "AUTO BEAT LOOP 4"), "one_beat_loop": ("AUTO BEAT LOOP 1",),
+    "four_beat_loop": ("4-BEAT LOOP", "AUTO BEAT LOOP 4", "LOOP CUTTER"), "one_beat_loop": ("AUTO BEAT LOOP 1",),
     "two_beat_loop": ("AUTO BEAT LOOP 2",), "eight_beat_loop": ("AUTO BEAT LOOP 8",),
     "beat_select": ("BEAT SELECT",), "loop_divide_left": ("LOOP DIVIDE LEFT",),
     "loop_divide_right": ("LOOP DIVIDE RIGHT",), "loop_mode": ("LOOP MODE",),
@@ -649,8 +649,8 @@ FACE_KEYS = {
     "rotary_push": ("ROTARY PUSH",), "browse": ("BROWSE",), "taglist": ("TAG LIST",), "playlist": ("PLAYLIST",),
     "information": ("INFO",), "back": ("BACK",), "tagtrack": ("TAG TRACK",),
     "menu_utility": ("MENU", "DISPLAY / UTILITY", "TEXT MODE / UTILITY"),
-    "track_filter": ("TRACK FILTER",), "shortcut": ("SHORTCUT", "SHORT CUT"),
-    "slip_mode": ("SLIP",), "direction_rev": ("DIRECTION REV", "DIRECTION"),
+    "track_filter": ("TRACK FILTER", "TRACK FILTER EDIT"), "shortcut": ("SHORTCUT", "SHORT CUT"),
+    "slip_mode": ("SLIP",), "direction_rev": ("DIRECTION REV", "DIRECTION"), "slip_reverse": ("SLIP REV",),
     "track_rev": ("TRACK -",), "track_fwd": ("TRACK +",), "scan_rev": ("SEARCH -",), "scan_fwd": ("SEARCH +",),
     "dev_rekordbox": ("REKORDBOX", "PC", "COMPUTER"), "dev_link": ("LINK",), "dev_usb": ("USB",),
     "dev_sd": ("SD",), "dev_disc": ("DISC",), "usb_stop": ("USB STOP", "STOP"), "eject": ("DISC EJECT",),
@@ -658,7 +658,7 @@ FACE_KEYS = {
     "jog_mode": ("JOG MODE", "JOG MODE VINYL", "VINYL MODE", "VINYL"), "sync": ("SYNC",), "master": ("MASTER",),
     "tempo_range": ("TEMPO RANGE",), "master_tempo": ("MASTER TEMPO",), "tempo_reset": ("TEMPO RESET",),
     "hot_cue_a": ("HOT CUE A",), "hot_cue_b": ("HOT CUE B",), "hot_cue_c": ("HOT CUE C",),
-    "hot_cue_d": ("HOT CUE D",), "rec_mode": ("HOT CUE REC",), "unlock": ("UNLOCK/LOCK",),
+    "hot_cue_d": ("HOT CUE D",), "rec_mode": ("HOT CUE REC", "CALL DELETE"), "hot_cue_bank_1": ("BANK -",), "hot_cue_bank_2": ("BANK +",), "unlock": ("UNLOCK/LOCK",),
     "call_rev": ("CALL 1/2X", "CALL PREV"), "call_fwd": ("CALL 2X", "CALL NEXT", "CALL"),
     "delete": ("DELETE",), "memory": ("MEMORY",),
     "effect_jet": ("JET / BUBBLE",), "effect_roll": ("ROLL / TRANS",), "effect_wah": ("WAH",), "effect_hold": ("HOLD",),
@@ -669,13 +669,14 @@ FACE_KEYS = {
 def face_actions(model):
     """The actions of a one-deck player, from its face: the keys it has, its
     rotary, its jog and its tempo slider, each where the player's own report
-    holds it, and the keys its touch screen always shows ("touch": "keys"). A key the face only draws is not among them; None for a model
-    without such a face."""
+    holds it, and the keys its touch screen always shows ("touch": "keys"). A
+    key the face only draws is not among them; None for a model without such a
+    face, or whose face names the actions of this table."""
     try:
         face = player_face(model)
     except (FileNotFoundError, TypeError):
         return None
-    if "keys" not in face:
+    if "keys" not in face or any("action" in key for key in face["keys"]):
         return None
     names = {called: action for action, keys in FACE_KEYS.items() for called in keys}
     out = {}
@@ -745,6 +746,19 @@ LAMPS = {
     "usb_indicator": (0x16, 0xFCFCFC),  # any of the three above the grey
 }
 # usb_indicator is the light of the port, not the source key's (source_usb).
+
+# The CDJ's lamps MAIN mixes a colour for: the first of their three bytes (red,
+# green, blue) in the panel frame and what one holds at full brightness. MAIN
+# scales its colour table to these; an empty pad or port is its grey, a tenth.
+LAMP_COLOURS = {"sd_indicator": (0x13, 30), "usb_indicator": (0x16, 40),
+                **{f"hot_cue_{pad}": (0x19 + 3 * i, 40) for i, pad in enumerate("abcd")}}
+
+
+def lamp_colour(frame, off, full):
+    """The colour, 0-255 a channel, the panel `frame` lights such a lamp in, or
+    None while it is unlit."""
+    rgb = pad_rgb(frame, off) if frame else (0, 0, 0)
+    return tuple(min(255, v * 255 // full) for v in rgb) if max(rgb) * 10 > full else None
 
 
 def dim_levels(lamps, *without):
@@ -939,7 +953,10 @@ ACTIONS = {a.name: a for a in [
     # TempoRange 0x15:0x08 cycles the range badge, MasterTempo 0x15:0x10
     # lights the MT badge.
     LevelAction("tempo", 0x04, PARTIAL),
-    LevelAction("release_start", 0x02, PARTIAL),
+    # VINYL SPEED ADJUST: at 255 the deck runs on for 5 s after PAUSE, and
+    # takes 3 s to come up to speed after PLAY.
+    LevelAction("touch_brake", 0x02, CONFIRMED),
+    LevelAction("release_start", 0x1C, CONFIRMED),
 
     # The rest of the panel decoder (0x0844D400), named after the firmware's
     # key table. Decoded, not verified on a running deck. The NXS2 decodes

@@ -125,6 +125,9 @@ SKIP_RULES = {
             "maker's file then has a different version again and can go back in over it.",
     'never': 'The updater of the %(title)s shows the version of a file without comparing it: a file of the version '
              "the player already runs is written too, and so is the maker's file over a patched one.",
+    'whole': 'With its normal update keys the %(title)s refuses a file whose version is not newer than the one the '
+             "player runs, all parts at once: nothing is harmed, and nothing is written. A patched file keeps the maker's "
+             "version, so it needs the keys that install any version, and so does the maker's file over a patched one.",
 }
 START_KEYS = 'The %(title)s starts its update with %(keys)s held at power-on%(source)s.'
 FORCE_KEYS = ('With %(keys)s held at power-on the %(title)s writes every part of the file whatever its version. %(source)s')
@@ -152,6 +155,8 @@ PAST_CHECK = {
     'same': 'The player only takes a version other than its own. This file already has another one, so you do nothing for '
             "it. Before a second patched file, put the maker's back first.",
     'never': 'The player takes a file of any version, so there is no check to get past.',
+    'whole': "The player's normal update keys refuse this file, because its version is not newer than %(version)s. The keys "
+             'above take a file of any version and write every part of it, the maker\'s own to go back too.',
 }
 PAST_BY_KEYS = ('To install a file of any version, the maker\'s own to go back too, hold %(keys)s at power-on instead. That writes '
                 'every part of the file.')
@@ -163,11 +168,13 @@ def install_steps(model):
     """How this player's patched update goes in, and past its version check."""
     m = modelfw.cdj_model.load(model)
     steps = ['Put it on a USB stick as %s.' % modelfw.main_file(model)[0]]
-    if m.update_keys:
-        steps.append('Put the stick in and switch the player on with %s held.' % m.update_keys)
+    whole = m.update_skips == 'whole'
+    keys = m.update_force_keys if whole else m.update_keys
+    if keys:
+        steps.append('Put the stick in and switch the player on with %s held.' % keys)
     if m.update_skips in PAST_CHECK:
         steps.append(PAST_CHECK[m.update_skips] % {'version': m.fw_version})
-    if m.update_force_keys:
+    if m.update_force_keys and not whole:
         steps.append(' '.join([PAST_BY_KEYS % {'keys': m.update_force_keys}] + [FORCE_BOOT] * m.update_force_boot))
     return steps
 
@@ -200,7 +207,7 @@ def version_note(model, section, container):
     version = container.version(section) if container else upd.version(upd.label(section))
     if not version or not m.update_skips:
         return None
-    if m.update_skips == 'not_newer' and version <= m.fw_version:
+    if m.update_skips in ('not_newer', 'whole') and version <= m.fw_version:
         return ("version %s is not newer than the maker's %s: a player that runs that version skips the file, and the "
                 'mod is not put in' % (version, m.fw_version))
     if m.update_skips == 'same' and version == m.fw_version:
@@ -251,6 +258,9 @@ def verify(stock_data, out_data, model, targets=None, spans=None, profiles=None,
             check_image.check_main_image(stock_img, out_img, profile, spans.get('main'), rep, modelfw.dsp_profile(model))
         elif target == 'player':
             check_image.check_writes(target, stock_img, out_img, patch_linux.PROFILE, spans.get(target), rep)
+        elif target == 'mixer':
+            check_image.check_writes(target, stock_img, out_img, patch_image.PATCH_SETS['mixer'][model].profile,
+                                     spans.get(target), rep)
         elif profile is None:
             rep.unproven('gui changed, and there is no image profile of the display for %s: its load table and '
                          'known renderer sites are not known, and the image has no call graph' % model)

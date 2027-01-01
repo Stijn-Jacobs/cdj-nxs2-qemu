@@ -81,7 +81,8 @@
  *                      32-bit samples a frame, full scale), and the tap plays
  *                      the main out it sends back (2 such samples a frame,
  *                      then 2 more for each headphones= or booth= that is
- *                      dsp and plays, in their order).
+ *                      dsp and plays, in their order, and 2 for
+ *                      capture=dsp).
  *                      The model's pcmin= (players/<id>/model.conf) names the DSP
  *                      lanes those places reach. fader= to
  *                      color_parameter= and vu= are left out then. Without
@@ -89,6 +90,8 @@
  *
  *   headphones=, booth=  optional: the player's other outputs, each on a
  *                      sound card of its own when it is asked for: alsa_side.c
+ *   capture=dsp        optional: what the player reads from its card:
+ *                      alsa_capture.c
  *
  * A <level> is <unit>:<top>:<low>:<shift>, read live from the frame the
  * framelink row of that unit serves: (byte top << 2) | (byte low >> shift & 3).
@@ -123,6 +126,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "alsa_capture.h"
 #include "alsa_queue.h"
 #include "alsa_side.h"
 
@@ -294,8 +298,9 @@ static unsigned tap_bytes;
 #define DSP_DECKS 4
 #define DSP_FRAME (2 * DSP_DECKS * sizeof(int32_t))
 static int dsp_fd = -1;
-static uint8_t dsp_in[(2 + 2 * STANDIN_SIDES_MAX) * sizeof(int32_t) * TAP_CHUNK];
+static uint8_t dsp_in[(4 + 2 * STANDIN_SIDES_MAX) * sizeof(int32_t) * TAP_CHUNK];
 static size_t dsp_have, dsp_back;       /* and the bytes of a frame that comes back */
+static size_t dsp_capture;      /* where in it the captured pair is, 0 without one */
 static int dsp_answers;
 static long dsp_ahead;          /* frames taken from it over those sent to it */
 static Queue dsp_queue = { "to the mixer's DSP", 500, DSP_FRAME };
@@ -663,6 +668,11 @@ static void dsp_open(const StandinRow *row, int fd)
     dsp_fd = fd;
     dsp_queue.rate = pcm_rate;
     dsp_back = (2 + 2 * standin_side_dsp_outputs(row)) * sizeof(int32_t);
+    dsp_capture = 0;
+    if (standin_capture_dsp(row)) {
+        dsp_capture = dsp_back;
+        dsp_back += 2 * sizeof(int32_t);
+    }
 }
 
 static int tap_open(const StandinRow *row, void *pcm)
@@ -1242,6 +1252,9 @@ static void dsp_play(const uint8_t *frames, long n)
 {
     int32_t v;
 
+    if (dsp_capture) {
+        standin_capture_put(frames + dsp_capture, dsp_back, n);
+    }
     while (n > 0 && !tap_off) {
         long room = TAP_CHUNK - staged_frames;
         long chunk = n < room ? n : room;

@@ -31,6 +31,9 @@ The row's marks wire the MCU's pins (mcu_chips.py names the pins of a chip):
                     the pair of each of the player's other outputs, asked of
                     the DSP after the pcmout= lanes when the start has a sound
                     device for it (CDJ_OUTPUTS, which headphones.py sets)
+  capture=<lanes>   the pair the player reads back from its sound card, as its
+                    recorder does; asked of the DSP last, in every start. The
+                    player's alsa row then has capture=dsp
 
 The MCU's own inputs the layout names (its converter channels, its encoder's
 timer) are pins of their own, which mixer_panel.py drives.
@@ -82,6 +85,8 @@ BOOTH_WAIT_MS = "1000"
 DSP_PINS = r"\d\.\d+(,\d\.\d+)*"
 # The outputs beside the master, as the stand-in's alsa row names them.
 OUTPUTS = ("headphones", "booth")
+# And what the player reads back from its card, in every start.
+CAPTURE = "capture"
 
 PLAYER_RATE = "44100"       # frames a second of every player's sound
 
@@ -123,12 +128,12 @@ def wiring(row, player):
             raise ChipError("%s: %s=%s is not a serial port of the %s" % (where, key, pins[key], row.chip.name))
         if pin_kind != "serial" and not pin_ok(row.chip, pin_kind, pins[key]):
             raise ChipError("%s: %s=%s is not a %s pin of the %s" % (where, key, pins[key], pin_kind, row.chip.name))
-    for key in ("pcmin", "pcmout") + OUTPUTS:
+    for key in ("pcmin", "pcmout", CAPTURE) + OUTPUTS:
         if mark(row, key) and not re.fullmatch(LANES, mark(row, key)):
             raise ChipError("%s: %s=%s is not a list of mcasp.serializer.slot lanes" % (where, key, mark(row, key)))
     if mark(row, "dsphigh") and not re.fullmatch(DSP_PINS, mark(row, "dsphigh")):
         raise ChipError("%s: dsphigh=%s is not a list of bank.bit pins" % (where, mark(row, "dsphigh")))
-    for key in OUTPUTS:
+    for key in OUTPUTS + (CAPTURE,):
         if mark(row, key) and (mark(row, key).count(",") != 1 or not mark(row, "pcmout")):
             raise ChipError("%s: %s= wants two lanes, left and right, beside pcmout=" % (where, key))
     for pin in inputs(layout(player)):
@@ -456,7 +461,8 @@ def chain(row, image_path, env, player, horizon="", poll_sigs=()):
             dsp += [link.image, image]
     dsp += ["-pcmlink", str(ports["pcm"]), "-pcmwait",
             str(HPI_PCM_WAIT_MS if any(kind == "hpi" for kind, _pin in links) else PCM_WAIT_MS)]
-    lanes = mark(row, "pcmout") and ",".join(mark(row, key) for key in ["pcmout"] + outputs(row, env))
+    lanes = mark(row, "pcmout") and ",".join(
+        mark(row, key) for key in ["pcmout"] + outputs(row, env) + [CAPTURE] * bool(mark(row, CAPTURE)))
     for option, value in (("-pcmin", mark(row, "pcmin")), ("-pcmout", lanes), ("-gpiohigh", mark(row, "dsphigh"))):
         if value:
             dsp += [option, value]

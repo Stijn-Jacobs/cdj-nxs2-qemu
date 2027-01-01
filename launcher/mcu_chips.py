@@ -27,7 +27,7 @@ The marks, space separated:
                     the link kinds (spi, ais, hpi) and the MCU pin each is on
   ready=<pin> panel=<pin> request=<pin> push=<pin> matrix=<keys> faders=serial<n>
   panelm=<port> pcmin=<lanes> pcmout=<lanes> dsphigh=<pins>
-  headphones=<lanes> booth=<lanes>
+  headphones=<lanes> booth=<lanes> capture=<lanes>
                     the rest of that mixer's wiring (mixer_dsp.py)
   dsprom=<pin>      the SPI that mixer's firmware boots its DSP over: the machine
                     answers there as the DSP's boot ROM. Firmware that stops
@@ -81,7 +81,7 @@ CHIPS = {chip.name: chip for chip in (
 
 # The marks that take a value, and those that stand alone.
 VALUED = ("deck", "high", "icount", "pace", "idle", "dsp", "ready", "panel", "request", "push", "matrix", "faders",
-          "panelm", "pcmin", "pcmout", "headphones", "booth", "dsphigh",
+          "panelm", "pcmin", "pcmout", "headphones", "booth", "capture", "dsphigh",
           "dsprom", "start", "opt", "wire")
 FLAGS = ("screen", "display")
 

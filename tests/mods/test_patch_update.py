@@ -300,7 +300,8 @@ def test_registry_only_lists_firmware_patchable_mods():
     # the emulator-only knobs must never appear here
     assert "high_fps" not in reg and "live_clock" not in reg
     assert "three_band" not in reg          # that row's key, not the mod names
-    rows = list(routines.by_row())
+    options = {option for of in routines.parts().values() for option in of}     # these follow the mod they belong to
+    rows = [row for row in routines.by_row() if row not in options]
     assert rows[-1] == "set_recorder_screen"    # behind the one it needs, for setup to ask in that order
     assert rows[:2] == ["high_fps", "live_clock"] and rows[2:-1] == sorted(rows[2:-1])
     assert {"ableton_link", "osc", "phrase", "tcnet", "three_band", "track_filter", "usb_midi"} <= set(rows)

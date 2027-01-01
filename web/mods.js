@@ -508,8 +508,11 @@ function placeSegment(img, size) {
   const used = inUse(img, dest, dest + size);
   if (used) throw new ModError(`the RAM at ${hex(dest)} is not proven free: ${used}`);
 
-  const src = alignUp(Math.max(...ram.map((c) => c[2] + c[3])), 16);
-  if (img.d.subarray(src, src + size).some((b) => b !== ERASED)) throw new ModError('no erased flash after the on-chip RAM segments');
+  const behind = (copies) => alignUp(Math.max(...copies.map((c) => c[2] + c[3])), 16);
+  const erased = (at) => img.d.subarray(at, at + size).every((b) => b === ERASED);
+  let src = behind(ram);
+  if (!erased(src)) src = behind(img.copies());       // another segment's source follows: behind the last of all
+  if (src + size > img.d.length || !erased(src)) throw new ModError('no erased flash after the on-chip RAM segments');
   const why = unproven(img, src, src + size);
   if (why) throw new ModError(`the flash after the on-chip RAM segments is not proven free: ${why}`);
   for (const [, cdest, , csize] of img.copies()) {
@@ -1330,6 +1333,45 @@ export async function patchImage(mods, target, bytes, names, spans = {}) {
     Object.assign(report, patched.report);
   }
   return { data, report };
+}
+
+// What the image `data` can have been before patchRoutines() put `applied` in
+// it: their call sites as the signatures have them, and one segment of the
+// load table less, each in turn (sigpatch.py, without_segment()).
+function* withoutSegment(image, data, applied) {
+  const { profile } = image;
+  const img = new Image(profile, data);
+  const out = Uint8Array.from(data);
+  for (const mod of applied) {
+    const words = (from, to) => Uint8Array.from(pack16(mod.sig.slice(from, to), profile.little));
+    const before = words(0, mod.start), after = words(mod.end), size = 2 * (mod.end - mod.start);
+    if (!before.length) return;
+    const sites = [...allFinds(img.d, before)].map((at) => at + before.length)
+      .filter((at) => equal(img.d.subarray(at + size, at + size + after.length), after));
+    if (sites.length !== 1) return;
+    out.set(words(mod.start, mod.end), sites[0]);
+  }
+  for (const [index, , src, size] of applied.length ? img.copies() : []) {
+    const candidate = Uint8Array.from(out);
+    const record = profile.loadtabOff + 12 * index;
+    candidate.fill(ERASED, src, src + size);
+    candidate.fill(0, record, record + 12);
+    yield candidate;
+  }
+}
+
+// `data` without the routines of ours that are in it, for an image with a
+// load table. Proven by patching the result again: `data` comes back as it is
+// when that does not give the very same bytes.
+export async function unpatchedImage(mods, target, data) {
+  const { routines, profile } = mods[target];
+  if (!profile.loadtabN) return data;
+  const { report } = await patchImage(mods, target, data, Object.keys(routines));
+  const names = Object.keys(report).filter((name) => report[name][0] === 'present');
+  for (const candidate of withoutSegment(mods[target], data, names.map((name) => routines[name]))) {
+    if (equal((await patchImage(mods, target, candidate, names)).data, data)) return candidate;
+  }
+  return data;
 }
 
 export const IMAGE_FILES = { main: 'main_unpacked.bin', gui: 'gui_unpacked.bin' };

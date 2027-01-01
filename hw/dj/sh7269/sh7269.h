@@ -156,6 +156,8 @@ void sh7269_dmac_run(Sh7269Dmac *s, unsigned ch);
 /* An enabled channel is set to this code: its interrupt is the DMAC's, not
  * the CPU's. */
 bool sh7269_dmac_selected(Sh7269Dmac *s, uint8_t dmars);
+/* The bytes that channel has still to move; 0 without one. */
+uint32_t sh7269_dmac_left(Sh7269Dmac *s, uint8_t dmars);
 /* Units a peripheral moves in one go between buf and the memory end of the
  * channel set to its code, reloads and DEI included. Returns how many the
  * channel took; 0 when it is not one plain run of memory. */

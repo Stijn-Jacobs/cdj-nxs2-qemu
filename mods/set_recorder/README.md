@@ -1,8 +1,8 @@
 # set_recorder
 
-Records the set you play with everything the decks did, and on the XDJ-RX3 the
-mixer too, and writes it as a project for a DAW: each track on the time line, with
-the tempo and the faders as lanes you can edit.
+Records the set you play with everything the decks did, and on the XDJ-RX3 and
+XDJ-XZ the mixer too, and writes it as a project for a DAW: each track on the time
+line, with the tempo and the faders as lanes you can edit.
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/set_recorder-dark.webp">
@@ -14,6 +14,7 @@ the tempo and the faders as lanes you can edit.
 |---|---|---|---|
 | CDJ-2000NXS2 | 1.87 | TAG LIST and INFO held together for a second start and stop it, on each deck, which writes a log to its own stick; its DISC EJECT lamp blinks meanwhile | none |
 | XDJ-RX3 | 1.20 | MASTER REC starts and stops it | faders, EQ, effects and its sound |
+| XDJ-XZ | 1.26 | MASTER REC starts and stops it | trims and faders, with [`mixer_knobs`](../mixer_knobs/README.md) |
 <!-- players:end -->
 
 The player does the recording itself and writes it to its USB stick. Afterwards a
@@ -21,7 +22,8 @@ program on your computer, `recset.py`, makes the project from that stick. You ne
 other mod, and a deck records just as well alone.
 
 The mod has only been used on the emulated player, never on a real one. The patch page
-and `modtools/patch_update.py` can write it into the player's own firmware update.
+and `modtools/patch_update.py` can write it into the player's own firmware update, but
+not yet for the XDJ-XZ.
 Use a stick with plenty of free space.
 
 **If you patched a CDJ-2000NXS2 with v0.0.18, patch it again with the new file.** With
@@ -39,7 +41,7 @@ up already. For one start only:
 With the mod on, the start gives the player a copy of each stick and keeps it. Your own
 stick is only read. The start boots the player from power-on, so it takes a little longer.
 
-## Recording on the XDJ-RX3
+## Recording on the XDJ-RX3 and the XDJ-XZ
 
 1. Start the player with the mod on. Your stick is in USB 1. In USB 2 there is an empty
    one of 8 GB, which takes up to about 2 GB of your disk for an hour of recording.
@@ -55,9 +57,17 @@ stick is only read. The start boots the player from power-on, so it takes a litt
    When the start named no `usb1` file the player wrote nothing to that stick: name
    the stick's own image there.
 
-**Room on the stick.** The player's own WAV takes 635 MB an hour. The log is small, except
-while an effect works on a deck, while it is scratched or plays backwards, and for five
-seconds after that: then the deck's sound goes in as well, which is 1.3 GB for an hour of
+The XDJ-XZ's mixer is a chip of its own, which does not tell the player where its
+knobs and faders are. The option [`mixer_knobs`](../mixer_knobs/README.md), on with this
+mod, makes it tell. The project then has lanes for the trims, the faders and the
+crossfader. The EQ and the effects are in the set, but not in the project: they were not
+matched to a DAW's. While a start uses the simple mix, because setup has not built
+[the mixer's module](../../docs/dsp-module.md), the recording is silent and there are no
+knobs in the set.
+
+**Room on the stick.** The player's own WAV takes 635 MB an hour. The log is small, except on
+the XDJ-RX3 while an effect works on a deck, while it is scratched or plays backwards, and
+for five seconds after that: then the deck's sound goes in as well, which is 1.3 GB for an hour of
 it, for each deck. A stick that needs more than half of the time to write the log gets no
 more of that sound for the rest of the recording, so that the WAV can go on; those effects
 are then not in the project, and the program says which.
@@ -161,21 +171,28 @@ The mod makes files of its own and does not write to the rekordbox library.
 
 A deck without a mixer gives a project of its tracks alone.
 
-**Effects, scratches and reverse play.** While SOUND COLOR FX or BEAT FX works on a
-deck, until its tail has died away, and while you scratch or play backwards, the
-project plays the deck as you heard it, on the track *Deck n effects*. The tracks of
+**Scratches, backspins, reverse play and the VINYL brake.** No clip of a DAW plays
+backwards or at a speed that changes all the time. For each of these moves the program
+makes a sound file in the set's `scratches` folder: the track itself, read at the places
+where the player says it was. It lies on the deck's own track, named *scratch* with its
+time, and the fader, the EQ and the rest work on it as on the clips beside it. Key lock
+does nothing there, as on the player. A move with the fader closed is left out. This
+needs numpy, and for anything but a WAV also ffmpeg, pygame or macOS.
+
+Where that cannot be done, for example because the track is not on the stick, the project
+has the player's own recording of the move, and the program says why.
+
+**Effects.** While SOUND COLOR FX or BEAT FX works on a
+deck, until its tail has died away, the project plays the deck as you heard it, with
+any scratch in it, on the track *Deck n effects*. The tracks of
 that moment lie muted on *Deck n without effects*. For BEAT FX on the master it is
 the recorded master, for all decks. Everything before and after stays editable.
 
-Scratches and reverse play are covered until the deck runs forward by itself again.
-Nudging a deck, moving its tempo, a VINYL brake and a slow start are not kept as sound:
-the track is cut into clips at the speeds the deck had. While a hand holds the platter
-next to still nothing plays.
+Where you nudge a deck or move its tempo, the track is cut into clips at the speeds the
+deck had.
 
 A set without that sound, such as an older one, has the DAW's own effects where the
-table below names one, and the program says which effects are missing. A scratch or
-reverse play is then a piece of the recording, with all decks in it. A set of a deck
-without a mixer has no recording: only the forward half of a scratch plays there.
+table below names one, and the program says which effects are missing.
 
 The samplers, the microphone and AUX are in the recording only.
 
@@ -232,6 +249,26 @@ held it against the player's sound, and the program says so when it uses one.
 | XDJ-RX3 | BEAT FX | SLIP ROLL | repeat | clips | clips | clips | compared |
 | XDJ-RX3 | BEAT FX | PITCH | other | as recorded | as recorded | as recorded |  |
 | XDJ-RX3 | BEAT FX | VINYL BRAKE | speed | clips and Auto Filter, similar | as recorded | clips and Fruity Free Filter, similar | compared |
+| XDJ-XZ | SOUND COLOR FX | SPACE | reverb | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | SOUND COLOR FX | DUB ECHO | delay | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | SOUND COLOR FX | SWEEP | other | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | SOUND COLOR FX | NOISE | other | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | SOUND COLOR FX | CRUSH | other | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | SOUND COLOR FX | FILTER | filter | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | DELAY | delay | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | ECHO | delay | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | PING PONG | other | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | SPIRAL | other | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | HELIX | other | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | REVERB | reverb | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | FLANGER | flanger | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | PHASER | phaser | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | FILTER | moving filter | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | TRANS | gate | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | ROLL | repeat | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | SLIP ROLL | repeat | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | PITCH | other | as recorded | as recorded | as recorded |  |
+| XDJ-XZ | BEAT FX | VINYL BRAKE | speed | as recorded | as recorded | as recorded |  |
 <!-- effects:end -->
 
 ## FL Studio
@@ -387,6 +424,12 @@ keeps its settings. After three of them it starts the player without the library
 start that lasts sets the count back. Installing the same update again does not: the way
 out is an update with another version of the library, or the maker's own, which has none.
 
+**XDJ-XZ.** The same library, with what is this player's own in `xdjxz/facts.h`. It finds
+the functions of the program by their names, in version 1.26. The WAV is what the mixer's
+DSP sends back to the player, so it is behind the decks. `recset.py` measures by how much
+from the sound and moves the recording by that. It needs numpy and ffmpeg for it, and says
+so when it could not.
+
 **CDJ-2000NXS2.** A patch of the MAIN firmware writes `CDJ-SET/0001.SET` and on to the
 USB stick, or to the SD card when no stick is in: the tracks with their path, play and
 stop, the position and every jump, the loops, the tempo and MASTER TEMPO. It puts the
@@ -400,6 +443,7 @@ with one.
 | `<player>/record.json` | what reading a player's log needs to know. A player with this file has the mod |
 | `xdjrx3/preload.c` | the recorder in the XDJ-RX3 |
 | `xdjrx3/preload.so` | the same, built |
+| `xdjxz/preload.c`, `facts.h`, `preload.so` | the recorder in the XDJ-XZ |
 | `cdj2000nxs2/main_setlog.s` | the recorder in the CDJ-2000NXS2 |
 | `recset.py` | makes a set and its project of what the player left on its stick |
 | `recorder/` | the readers of the logs, for `recset.py` |

@@ -11,6 +11,7 @@ on:
     branches-ignore: ["bench/**"]
     paths:
       - "linux/**"
+      - "mods/*/*/preload.*"
       - "scripts/build/build_main.sh"
       - "scripts/build/build_windows.sh"
       - "build.sh"

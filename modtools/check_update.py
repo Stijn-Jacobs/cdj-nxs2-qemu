@@ -198,7 +198,7 @@ def decode_pair(stock, out, fw, model, targets, rep):
         i = number - 1
         if (targets is not None and target not in targets) or i >= len(out.sections):
             continue
-        container = modelfw.container(fw)
+        container = modelfw.container(fw, target)
         if container:
             pair = container.check_section(i, stock.sections[i], out.sections[i],
                                            modelfw.update_window_end(model), rep)

@@ -184,6 +184,43 @@ def test_the_gains_come_from_the_players_tables():
                                        (1024, 1, "xfader_gain", 1.0)]
 
 
+def test_a_measured_curve_is_that_of_where_the_switch_stands_and_never_of_another_position():
+    even, late = [[0, -90], [0.5, -20], [1, 0]], [[0, -90], [0.5, -40], [1, 0]]
+    laws = {"fader": {"knob": "fader_knob", "bank": "fader_curve", "curves": {"0": even, "1": late}},
+            "xfader_gain": {"knob": "xfader_knob", "side": "xfader_side", "falling": [1], "through": [0],
+                            "curves": {"0": even}},
+            "eq_low": {"knob": "eq_low_knob", "unit": "dB", "curves": {"0": [[0, -26], [0.5, 0], [1, 6]]}}}
+    lines = []
+    log = changes.SetLog({**SPEC, "gains": laws}, Names, lines.append, None, "")
+    log.begin(RATE)
+
+    def at(second, deck, **values):
+        for name, value in values.items():
+            log.value((deck, name), second * RATE, value)
+
+    at(0, 1, fader_knob=0.5, eq_low_knob=0.75, xfader_side=1)       # nothing says yet where the switch stands
+    at(0, 0, xfader_knob=0.75)
+    at(1, 0, fader_curve=0)
+    at(2, 0, fader_curve=1)
+    at(3, 0, fader_curve=2)                                         # a position nobody measured
+    at(4, 1, fader_knob=0.25, xfader_side=0)
+    at(5, 0, fader_curve=0)
+    at(6, 1, fader_knob=0)
+    log.close()
+    said = lambda event: [(round(e["t"]), e["value"]) for e in lines if e["event"] == event and e["deck"] == 1]
+    assert said("fader") == [(1, 0.1), (2, 0.01), (5, pytest.approx(10 ** (-55 / 20), abs=1e-5)), (6, 0)]
+    assert said("fader_position") == [(0, 0.5), (4, 0.25), (6, 0)]
+    assert said("eq_low") == [(0, 3)] and said("eq_low_position") == [(0, 0.75)]
+    assert said("xfader_gain") == [(0, pytest.approx(10 ** (-55 / 20), abs=1e-5)), (4, 1)]
+    assert not [e for e in lines if e["event"] == "xfader_gain_position"]
+
+
+def test_a_measured_band_that_is_shut_is_minus_96_as_in_every_log():
+    curve = [[0, -96], [0.5, 0], [1, 6]]
+    assert [changes.level(curve, travel, "dB") for travel in (0, 0.01, 0.25, 1)] == [-96, -96, -48, 6]
+    assert changes.level(curve, 0, None) == 0
+
+
 def test_the_log_says_what_the_eq_knobs_work_as():
     p = Player()
     p.set(0, 1, eq_mode=0, eq_low=-4.26)
@@ -270,7 +307,7 @@ def test_a_folder_with_a_recording_is_not_written_over(tmp_path):
     assert setfolder.folder_problem(str(tmp_path / "no" / "new"))
 
 
-@pytest.mark.parametrize("mid", [m for m in players.ids() if players.load(m)["log"]["reader"] == "library_log"])
+@pytest.mark.parametrize("mid", [m for m in players.ids() if players.load(m).get("mixer")])
 def test_a_players_file_has_a_table_for_every_knob(mid):
     spec = players.load(mid)
     tables = {table for law in spec["gains"].values() for table in law["tables"]}
@@ -284,6 +321,35 @@ def test_a_project_that_cannot_be_written_keeps_the_recording_and_says_how_to_re
     assert "the set is there" in said.out + said.err
     assert "set2flp.py" in said.out + said.err
     assert (tmp_path / "set.jsonl").exists()
+
+
+def test_the_xdj_xz_mixer_is_told_by_its_own_curves():
+    with open(os.path.join(os.path.dirname(__file__), "..", "..", "mods", "set_recorder", "xdjxz", "record.json"), encoding="utf-8") as f:
+        spec = json.load(f)
+    for law in spec["gains"].values():
+        for curve in law["curves"].values():
+            assert curve[0][0] == 0 and curve[-1][0] == 1
+            assert all(a[0] < b[0] and a[1] <= b[1] for a, b in zip(curve, curve[1:]))
+    lines = []
+    log = changes.SetLog({**spec, "position_rate": RATE}, Names, lines.append, None, "")
+    log.begin(RATE)
+
+    def at(second, deck, **values):
+        for name, value in values.items():
+            log.value((deck, name), second * RATE, value)
+
+    at(0, 0, fader_curve=0, xfader_curve=0, eq_curve=0, xfader_knob=1.0)
+    at(0, 1, trim_knob=0.5, fader_knob=1.0, eq_low_knob=0.0, eq_mid_knob=0.5, xfader_side=1)
+    at(1, 0, eq_curve=1)
+    at(1, 1, fader_knob=0.0)
+    log.close()
+    told = [(x["deck"], x["event"], x["value"]) for x in lines]
+    assert (1, "eq_mode", "EQ") in told and (1, "eq_mode", "ISOLATOR") in told
+    assert (1, "fader", 1.0) in told and (1, "fader", 0.0) in told and (1, "xfader_gain", 0.0) in told
+    low = [v for d, e, v in told if e == "eq_low"]
+    assert -27 < low[0] < -20 and low[-1] < -50
+    assert all(abs(v) < 0.1 for d, e, v in told if e == "eq_mid")
+    assert all(0.98 < v < 1.02 for d, e, v in told if e == "trim")
 
 
 @pytest.mark.skipif(os.name != "nt", reason="only Windows has drives")

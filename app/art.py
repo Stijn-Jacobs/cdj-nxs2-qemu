@@ -31,6 +31,7 @@ class Art:
     GLOW = 12                           # margin around a key for its light
     narrow = False                      # its print in the condensed cut
     KNOB_REST = 0                       # where the face shows a knob that sets a report byte until it is turned
+    KNOB_TURN = 300                     # degrees from its 0 to its 255
 
     # What an art class drawing more of the frame than the common face says
     # (players/cdj400/art.py): CENTRE_PHASES > 1, the centre turns with the
@@ -41,10 +42,6 @@ class Art:
     CENTRE_PHASES = 1
     JOG_RING_SLICE = None
     INDICATORS = {}
-    # A key once lit or pressed stays a sprite when it is neither: for an art
-    # whose sprites are fitted to the scale apart from the body, where going
-    # back to the body's own would shift it by part of a pixel.
-    KEYS_STAY = False
 
     # The jog and the selector where the NXS2 has them; other faces draw them
     # at the scale that fits their own and centre them on it.
@@ -218,11 +215,6 @@ class Art:
                        rd, 1.0)
             p.circle(cx, cy, rd, fill=_mix(key.dot, (255, 255, 255), 0.25) if lit
                      else _dim(key.dot, 0.45))
-
-    def _k_frame(self, p, key, lit, down):
-        """A lit outline around a fixed opening, e.g. the USB port -- the
-        indicator is the opening's own frame, not a separate LED."""
-        self._led_outline(p, key.box, 5, key.color, lit, 2)
 
     def _led(self, p, cx, cy, rd, color, lit):
         """An LED dot in a key's centre."""

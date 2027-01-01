@@ -28,7 +28,7 @@ import time
 
 from scripts.run import cdj_monsock
 
-from . import chain, controller, cores, dsp_module, headphones, host, mcu_chips, mixer_dsp, model, mods, sites, snapshot, stick_copy, units
+from . import chain, controller, cores, dsp_module, headphones, host, mcu_chips, mixer_dsp, model, mods, real_stick, sites, snapshot, stick_copy, units
 from .boot_deck import CODE_CACHE, window_display
 from .chain import ifset, nonempty, say, warn_banner
 from .host import pick_tcp_port
@@ -424,7 +424,7 @@ def start(m, env, dry, app_cmd=(), decks=1, relays=(), bridge=()):
         chain.err("missing firmware images: %s -- run ./setup.sh --model %s --firmware <the update file>"
                   % (" ".join(missing), m.id))
         return 1
-    if m.has_stick and not os.path.isfile(lay.usb_image):
+    if m.has_stick and not real_stick.served(stick_image(lay, env)) and not os.path.isfile(lay.usb_image):
         chain.err("no USB image yet -- run ./setup.sh --music <your rekordbox USB folder>")
         return 1
     if not dry and runs_already(m, [serial_log(lay, env, deck_tag(m, n)) for n in range(1, decks + 1)]):
@@ -467,7 +467,7 @@ def start(m, env, dry, app_cmd=(), decks=1, relays=(), bridge=()):
         return 0
     os.makedirs(lay.logs, exist_ok=True)
     kept = []
-    if m.has_stick and stick_copy.wanted(env):
+    if m.has_stick and stick_copy.wanted(env) and not real_stick.served(stick_image(lay, env)):
         thrown_away = "if=none,id=usbstk,file=%s,format=raw,snapshot=on" % host.native(stick_image(lay, env))
         for n, (argv, _deck_env) in enumerate(runs, 1):
             kept.append(stick_copy.Copies(lay, deck_tag(m, n)))

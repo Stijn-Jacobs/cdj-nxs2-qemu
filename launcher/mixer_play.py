@@ -30,7 +30,7 @@ import sys
 import threading
 import time
 
-from . import booth_hub, chain, conf, deck, host, mcu_chips, mixer_dsp, model, vm, vm_snapshot, wavcheck
+from . import booth_hub, chain, conf, deck, dsp_module, host, mcu_chips, mixer_dsp, model, vm, vm_snapshot, wavcheck
 from .chain import err, remove, say
 from .layout import Layout
 from .qmp import Qmp
@@ -103,6 +103,7 @@ class Panel:
         self.port = self.listener.getsockname()[1]
         self.link = None
         self.state = {}
+        self.trims = None       # booth_hub's LineTrims, of a mixer that has them
 
     def steps(self, text):
         """[(seconds, [(control, from, to, whether it is a press)], rest)]"""
@@ -153,6 +154,8 @@ class Panel:
         return bytes(c)
 
     def send(self, frame):
+        if self.trims:
+            self.trims.turn(frame)
         if not self.link:
             self.listener.settimeout(START_S)
             self.link = self.listener.accept()[0]
@@ -179,7 +182,7 @@ def feed(m, port, panel, steps, running):
     pairs, lanes = (len(names.split(",")) for names in (row.pcmin, row.pcmout))
     rate = int(mixer_dsp.PLAYER_RATE)
     times = int(row.fs or rate) / rate
-    bus = booth_hub.Lockstep(pairs // 2, pairs // 2)
+    bus = booth_hub.Lockstep(pairs // 2, pairs // 2, trims=panel.trims)
     for n in range(pairs // 2):
         bus.add(booth_hub.Tone(n, 110 * 3 ** n, -12, rate))
     dsp = booth_hub.connect(port, START_S, threading.Event())
@@ -225,7 +228,9 @@ def feed(m, port, panel, steps, running):
 
 def play_board(lay, m, steps):
     """The run of a mixer whose own board boots its DSPs: "" or what went wrong."""
-    panel = Panel(mixer_dsp.layout(m.id))
+    layout = mixer_dsp.layout(m.id)
+    panel = Panel(layout)
+    panel.trims = booth_hub.line_trims(layout, dsp_module.mixer_image(lay, m))
     steps = panel.steps(steps)
     env = dict(os.environ, NOSOUND="1", GUI_DISPLAY="none", CDJ_MIXER_CONTROLS=str(panel.port),
                CDJ_BOOTH_DSP=str(host.pick_tcp_port(BOOTH_PORT)))

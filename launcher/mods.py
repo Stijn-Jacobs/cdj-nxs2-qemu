@@ -19,6 +19,8 @@ A mod.conf sets, in the form of a unit's model.conf and in this order:
   MOD_MEMORY       the players of MOD_MODELS whose running firmware can take the
                    mod in memory, over USB (modtools/install_mod.py); left out for
                    a mod that only works from a patched update
+  MOD_PART_OF      the folder of the mod this is an option of: asked only with
+                   that mod on, and then with its own default; off without it
   MOD_STICK        "keep" for a mod that writes to the stick what its user wants
                    to have: a start with it on keeps the stick (stick_copy.py),
                    unless MEDIA_COPY says otherwise; left out otherwise
@@ -43,7 +45,9 @@ MOD_NAME, MOD_BLURB or MOD_GUIDE are left out.
 The folder's name is the row's key, used for the setup prompt. A mod that
 patches the display firmware has a routine gui_<name> in one of its player
 folders, switched by the knob CDJ_GUI_<NAME> with on = 1; a MAIN routine
-main_<name> likewise has CDJ_MAIN_<NAME>. A mod with several routines joins
+main_<name> likewise has CDJ_MAIN_<NAME>. A routine for a mixer MCU,
+mixer_<name>, has no knob of its own: it goes in with its mod, for a player
+the mod is offered for. A mod with several routines joins
 their knobs with '+' in MOD_ENV, e.g. CDJ_GUI_WAVE3+CDJ_MAIN_WAVE3DATA; the
 choice is still saved once, under the first knob. For a Linux player the
 player folder holds standins.tbl instead, rows the guest's stand-in applies
@@ -62,7 +66,7 @@ from collections import namedtuple
 
 from . import host, model
 
-Mod = namedtuple("Mod", "key env on off default models description memory stick needs", defaults=("", "", ""))
+Mod = namedtuple("Mod", "key env on off default models description memory stick needs part_of", defaults=("",) * 4)
 
 
 def supports(mod, model_id):
@@ -119,10 +123,17 @@ def load(lay, model_id=None):
         hows = _hows(folder, v["MOD_DATA"]) if "MOD_DATA" in v else {}
         mods.append(Mod(os.path.basename(folder), v["MOD_ENV"], v["MOD_ON"], v["MOD_OFF"], v["MOD_DEFAULT"],
                         v["MOD_MODELS"] if "MOD_MODELS" in v else ",".join(hows),
-                        _described(v["MOD_DESCRIPTION"], hows, model_id), v.get("MOD_MEMORY", ""),
-                        v.get("MOD_STICK", ""), v.get("MOD_NEEDS", "")))
-    mods.sort(key=lambda m: (m.default != "on", bool(m.needs)))
+                        _described(v["MOD_DESCRIPTION"], hows, model_id), v.get("MOD_MEMORY", ""), v.get("MOD_STICK", ""),
+                        v.get("MOD_NEEDS", ""), v.get("MOD_PART_OF", "")))
+    whole = sorted((m for m in mods if not m.part_of), key=lambda m: (m.default != "on", bool(m.needs)))
+    mods = [m for one in whole for m in [one] + [part for part in mods if part.part_of == one.key]]
     return [m for m in mods if model_id is None or supports(m, model_id)]
+
+
+def without_its_mod(mods, m, values):
+    """Whether `m` is an option of a mod that `values`, a dict of knobs or of
+    cdj.conf's keys, do not switch on."""
+    return any(values.get(conf_key(whole.env), "") != whole.on for whole in mods if whole.key == m.part_of)
 
 
 def env_names(env):
@@ -159,6 +170,8 @@ def apply(mods, c, env):
     for m in mods:
         saved = c.get(conf_key(m.env), "")
         value = saved if saved in (m.on, m.off) else default(mods, m.env)
+        if without_its_mod(mods, m, env):
+            value = m.off
         for name in env_names(m.env):
             if env.get(name, "") == "":
                 env[name] = value
@@ -194,9 +207,19 @@ def patch_argv(lay, model_id, *args):
     return host.python_argv() + [os.path.join(lay.emu, "modtools", "patch_image.py"), "--model", model_id, *args]
 
 
+def mcu_routines(lay, model_id, part, env):
+    """The names of the routines for one of a player's MCUs, mods/<mod>/<model>/<part>_<name>.s, of the mods
+    offered for it that are on. Looked for by their files: a player without one starts no tool for it."""
+    files = [f for m in load(lay, model_id) if env.get(env_names(m.env)[0]) == m.on
+             for f in glob.glob(os.path.join(lay.emu, "mods", m.key, model_id, part + "_*.s"))]
+    return sorted(os.path.basename(f)[len(part) + 1:-2] for f in files)
+
+
 def firmware_knobs(lay, model_id):
-    """[(knob, image, name)] of every firmware patch patch_image.py has for a
-    player: CDJ_MAIN_<NAME> or CDJ_GUI_<NAME>, after the image it is for."""
+    """[(knob, image, name)] of every patch patch_image.py has for a player's
+    MAIN and display images: CDJ_MAIN_<NAME> or CDJ_GUI_<NAME>, after the
+    image it is for. An MCU's routines have no knob (mcu_routines)."""
     out = subprocess.run(patch_argv(lay, model_id, "--list"), capture_output=True, text=True, check=True).stdout
-    listed = [line.split()[:2] for line in out.splitlines()]
-    return [("CDJ_%s_%s" % (image[1:-1].upper(), name.upper()), image[1:-1], name) for name, image in listed]
+    listed = [(name, image.strip("[]")) for name, image in (line.split()[:2] for line in out.splitlines())]
+    return [("CDJ_%s_%s" % (image.upper(), name.upper()), image, name) for name, image in listed
+            if image in ("main", "gui")]

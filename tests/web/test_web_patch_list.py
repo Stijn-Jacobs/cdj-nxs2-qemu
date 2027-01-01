@@ -73,6 +73,14 @@ def test_every_player_has_the_lines_about_its_updater(tmp_path):
         assert player["update"]["notes"] == validate.flashing_notes(name), name
 
 
+def test_a_player_with_patches_for_its_mixer_mcu_alone_is_none_of_the_pages(tmp_path):
+    import patch_image
+    players = export(Path(path()), tmp_path / "mods.json")
+    mixer_only = set(patch_image.IMAGES["mixer"].sets) - set(patch_image.IMAGES["main"].sets)
+    assert mixer_only and not mixer_only & {name for name, player in players.items() if not player.get("linux")}
+    assert not any("mixer" in player for player in players.values())
+
+
 def test_a_new_player_is_listed_from_its_registries(copy):
     shutil.copytree(copy / "players" / "cdj2000nxs2", copy / "players" / "madeup9")
     rewrite(copy / "players" / "madeup9" / "model.conf", "^MODEL_TITLE=.*$", "MODEL_TITLE=MADE-UP-9")

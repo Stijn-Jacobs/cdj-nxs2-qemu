@@ -20,7 +20,7 @@ import time
 
 from scripts.run import cdj_monsock
 
-from . import chain, dsp_module, host, mods, sites, snapshot, stick_copy
+from . import chain, dsp_module, host, mods, real_stick, sites, snapshot, stick_copy
 from . import model as cdj_model
 from .chain import append_mpoke, export_default, hold_wire_mac, ifset, nonempty
 from .layout import Layout
@@ -185,7 +185,7 @@ class Deck:
         self.media_img = None
         media_src = None
         mode = nonempty(env, "MEDIA_MODE", "rw")
-        if stick_copy.wanted(env) and mode != "ro" and nonempty(env, "NOMEDIA", "0") != "1":
+        if stick_copy.wanted(env) and not real_stick.served(env.get("MEDIA_IMG_SRC", "")) and mode != "ro" and nonempty(env, "NOMEDIA", "0") != "1":
             self.kept = stick_copy.Copies(lay, tag)
         if mode == "ro":
             drive = "format=raw,file=fat:%s,readonly=on" % mediadir

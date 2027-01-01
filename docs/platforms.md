@@ -175,7 +175,9 @@ controls go to the firmware, and its lamps, level meters and BEAT FX display
 show what the firmware sends. It has no music of its own to play: its sound is that
 of [a booth](using-the-deck.md#a-booth-in-one-window), where the players go in at LINE
 and MASTER plays on the PC. LINE and the faders are checked against the sound that
-went in; TRIM does nothing past the first part of its turn. How fast a computer it
+went in. On LINE and PHONO the real TRIM is a potentiometer in front of the converters, which
+`launcher/booth_hub.py` stands in for; that it follows the curve the mixer's own program
+has for DIGITAL is assumed, not measured on a real one. How fast a computer it
 takes is under [a booth](using-the-deck.md#a-booth-in-one-window). On
 [Pro DJ Link](pro-dj-link.md) it tells the players which channels are on air.
 

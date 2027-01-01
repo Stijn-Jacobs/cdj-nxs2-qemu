@@ -14,6 +14,8 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 
 from launcher import deck_panel, host, mcu_chips, model, vm  # noqa: E402
 
+LAY = types.SimpleNamespace(emu=EMU, packaged=False)
+
 
 @pytest.mark.parametrize("kind, machine, kvm, want", [
     (host.MACOS, "arm64", False, ["-accel", "hvf", "-cpu", "host"]),
@@ -128,8 +130,8 @@ def test_the_deck_mcus_run_unless_turned_off_or_a_part_is_missing(monkeypatch, t
     if firmware:
         (tmp_path / "DECK.mot.gz").write_bytes(b"")
         (tmp_path / "MIXER.mot.gz").write_bytes(b"")
-    m = types.SimpleNamespace(mcus=MCU_ROWS, extract="extract/xdjaz")
-    vm_args, mcus = vm.mcu_links(types.SimpleNamespace(packaged=False), m, "qemu", env)
+    m = types.SimpleNamespace(id="xdjaz", mcus=MCU_ROWS, extract="extract/xdjaz")
+    vm_args, mcus = vm.mcu_links(LAY, m, "qemu", env)
     assert [name for name, _argv in mcus] == runs
     assert [a.split("name=")[1] for a in vm_args if a.startswith("virtserialport")] == runs
     out = capsys.readouterr()
@@ -145,7 +147,7 @@ def test_a_computer_with_few_threads_is_told_how_to_leave_the_deck_mcus_out(monk
     monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
     monkeypatch.setattr(vm.os, "cpu_count", lambda: threads)
     (tmp_path / "DECK.mot.gz").write_bytes(b"")
-    vm.mcu_links(None, types.SimpleNamespace(mcus=MCU_ROWS, extract="extract/xdjaz"), "qemu", env)
+    vm.mcu_links(LAY, types.SimpleNamespace(id="xdjaz", mcus=MCU_ROWS, extract="extract/xdjaz"), "qemu", env)
     out = capsys.readouterr()
     assert ("CDJ_MCU=0" in out.out + out.err) == told
 
@@ -159,7 +161,7 @@ def test_an_mcu_that_only_draws_gets_its_strap_and_screen_but_no_controls(monkey
 cdj.deck1 images/LCD.bin imxrt1050 lpspi3 deck=1 screen display high=gpio5.2
 cdj.deck2 images/LCD.bin imxrt1050 lpspi3 deck=2 screen display"""),
                               extract="extract/xdjrx3", id="xdjrx3", deck_panel=None)
-    _vm_args, mcus = vm.mcu_links(None, m, "qemu", {})
+    _vm_args, mcus = vm.mcu_links(LAY, m, "qemu", {})
     assert [argv[2] for _name, argv in mcus] == ["imxrt10xx,part=1050,high=gpio5.2", "imxrt10xx,part=1050"]
     before = [list(argv) for _name, argv in mcus]
     assert vm.deck_controls(m, mcus, {}) == ([], [])
@@ -175,7 +177,7 @@ def test_a_paced_mcu_gets_its_step_and_leaves_the_waiting_to_qemu(monkeypatch, t
     m = types.SimpleNamespace(mcus=vm.mcu_chips.parse_rows("""
 cdj.deck1 images/D.bin imxrt1050 lpspi1 deck=1 icount=2 pace=500
 cdj.deck2 images/D.bin imxrt1050 lpspi1 deck=2 icount=2"""), extract="extract/fake", id="fake")
-    _vm_args, mcus = vm.mcu_links(None, m, "qemu", {})
+    _vm_args, mcus = vm.mcu_links(LAY, m, "qemu", {})
     assert [argv[argv.index("-icount") + 1] for _name, argv in mcus] == ["shift=2,sleep=off", "shift=2"]
     started = []
     monkeypatch.setattr(vm.subprocess, "Popen", lambda argv, **kw: started.append(kw["env"].get("CDJ_RR_PACE_US")))
@@ -189,7 +191,7 @@ def test_the_xdjxz_jog_cpus_run_on_counted_time_with_their_keys_and_wheel(monkey
     monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
     (tmp_path / "LCD_RT.bin").write_bytes(b"")
     m = vm.model.load("xdjxz")
-    _vm_args, mcus = vm.mcu_links(None, m, "qemu", {})
+    _vm_args, mcus = vm.mcu_links(LAY, m, "qemu", {})
     assert [argv[argv.index("-icount") + 1] for _name, argv in mcus] == ["shift=4,sleep=off", "shift=4,sleep=off"]
     vm_args, panels = vm.deck_controls(m, mcus, {})
     assert [a for a in vm_args if "virtserialport" in a] == [
@@ -209,7 +211,7 @@ def test_the_mcu_links_start_at_the_port_the_run_names(monkeypatch, tmp_path):
     m = vm.model.load("xdjxz")
 
     def ports(env):
-        vm_args, _mcus = vm.mcu_links(None, m, "qemu", env)
+        vm_args, _mcus = vm.mcu_links(LAY, m, "qemu", env)
         return [int(re.search(r"port=(\d+)", a).group(1)) for a in vm_args if a.startswith("socket,")]
 
     assert ports({})[0] == vm.MCU_PORT
@@ -508,10 +510,12 @@ def _build_copy(tmp_path):
     shutil.copy(os.path.join(EMU, "build.sh"), str(emu))
     for d in ("scripts", "linux"):
         shutil.copytree(os.path.join(EMU, d), str(emu / d))
+    (emu / "launcher").mkdir()
+    shutil.copy(os.path.join(EMU, "launcher", "zig.py"), str(emu / "launcher"))     # the version of zig
     tools = tmp_path / "bin"
     tools.mkdir()
     zig = tools / "zig"
-    zig.write_text('#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\necho new > "$2"\n', newline="\n")
+    zig.write_text('#!/bin/sh\n[ "$1" != version ] || exit 0\nwhile [ "$1" != -o ]; do shift; done\necho new > "$2"\n', newline="\n")
     zig.chmod(0o755)
     # What the scripts use besides the kernel's own tools.
     for tool in ("bash", "sh", "env", "cat", "cksum", "cut", "dirname", "basename", "uname", "find", "sort", "xargs",

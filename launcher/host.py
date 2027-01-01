@@ -109,7 +109,7 @@ def native(path):
     """A path QEMU or a Windows Python can open: `cygpath -m` as the scripts
     did, forward slashes on plain Windows, unchanged elsewhere."""
     path = os.fspath(path)
-    if not is_windows():
+    if not is_windows() or "://" in path:       # an address QEMU opens, real_stick.py
         return path
     if cygpath_tool():
         return _cygpath("-m", path) or path

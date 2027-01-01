@@ -6,12 +6,11 @@
 
 `./start.sh --web` starts the decks with their screens on VNC and a frame
 file, as for --app, and runs this. Open http://127.0.0.1:<port>/ (deck N:
-/?deck=N). The page (web/) is the NXS2 face that export_face.py writes at
-start, the deck's LCD drawn live over it, and the face's keys, platter, tempo
-slider, selector, LCD touch and keyboard sent back here, where the app's own
-controls (controls.py)
-turn them into panel datagrams for the relay, and the LCD touch and keys go
-to the display board over VNC.
+/?deck=N). The page (web/) is the CDJ-2000NXS2's face that export_face.py
+writes at start, the deck's LCD drawn live over it, and the face's keys, knobs,
+platter, tempo slider, selector, LCD touch and keyboard sent back here, where
+the app's own controls (controls.py) turn them into panel datagrams for the
+relay, and the LCD touch and keys go to the display board over VNC.
 
 One WebSocket per page (/ws?deck=N): binary messages carry LCD frames, text
 messages JSON events. A frame is `b"F" + u32 seq + u8 kind` (little-endian)
@@ -141,6 +140,7 @@ class Page:
         self.keys = {k.name: C.KeyControl(k.action, deck.send) for k in FACE.keys}
         self.selector = C.Selector(deck.send)
         self.keys["rotary_push"] = self.selector.push
+        self.levels = {k.name: k.level for k in FACE.keys if k.level is not None}
         self.slider = C.TempoSlider(deck.send)
         self.jog = C.Jog(deck.send, **FACE.jog_counter)
         self.syms = set()               # keysyms held down over VNC
@@ -156,6 +156,9 @@ class Page:
                 ctl.release()
         elif "sel" in msg:
             self.selector.turn(max(-8, min(8, int(msg["sel"]))))
+        elif "level" in msg:
+            off = self.levels[msg["level"]]
+            self.deck.send(f"0x{off:02x}:{max(0, min(255, int(msg['v'])))}:0:lvl")
         elif "tempo" in msg:
             self.slider.set(float(msg["tempo"]))
         elif "jog" in msg:

@@ -1087,7 +1087,7 @@ def parse_args(argv=None):
                          "dock when the monitor has room (env CDJ_APP_SCREEN; F2 "
                          "and F3 switch while running)")
     ap.add_argument("--scale", type=float, default=0,
-                    help="face scale in points a face unit, 1.0 = 972 x 1252 points "
+                    help="face scale in points a face unit, 1.0 = 960 x 1242 points "
                          "a deck (default: fit)")
     ap.add_argument("--stats", type=float, default=0, metavar="S",
                     help="print each deck's frame rate every S seconds")

@@ -108,8 +108,8 @@ and the web page, are the CDJ-2000NXS2's.
 `./start.sh --web` serves the same face as a web page with the screen live in
 it: open the address it prints (`http://127.0.0.1:7210/`, deck 2 at
 `/?deck=2`). The keys, the rotary selector, a tap on the screen and the
-keyboard work as in the app, and the lamps light. The jog and the tempo fader are in
-the page too, but have not been tried on a running player yet; the sound is not in it. `--web lan` serves it on this PC's LAN address for a
+keyboard work as in the app, and the lamps light. On the CDJ-2000NXS2's page the
+jog wheel, the tempo fader and the vinyl speed knobs work too. The page has no sound. `--web lan` serves it on this PC's LAN address for a
 tablet or a phone, with a key made at each start in the printed address;
 without that key the page refuses. `--app --web` gives both.
 
@@ -119,6 +119,7 @@ without that key the page refuses. `--app --web` gives both.
 | you do | the deck gets |
 |---|---|
 | click a key | the key, held for as long as the mouse button is |
+| click REV on the DIRECTION lever | reverse, until it is clicked again; SLIP REV lasts as long as the click |
 | drag the jog round | the platter turning: the rim bends the track, the top plate is touch-sensitive |
 | mouse wheel over the jog | a nudge |
 | wheel over (or drag) the rotary selector, click its centre | turn, push |
@@ -143,9 +144,8 @@ panel-lamp frame says, and the jog's centre display
 shows what MAIN sends it in the same frame: the pointer at the playing
 position, the cue mark, VINYL, jog touch and the audio memory status. Keys whose report bit is decoded from
 the firmware but not yet tried on a running deck carry a small amber ring;
-the CDJ-2000NXS2's vinyl speed knobs and needle strip, the XDJ-1000's DIRECTION
-REV and JOG ADJUST (a mechanical setting on every player) are drawn but do
-nothing.
+the XDJ-1000's DIRECTION REV and JOG ADJUST (a mechanical setting on every
+player) are drawn but do nothing.
 Hovering a control says which is which in the status line.
 
 </details>
@@ -317,15 +317,15 @@ Windows and macOS as `<device> [3-4]`: headphones on its outputs 3-4, master on
 
 ## Recording a set
 
-The XDJ-RX3 and the CDJ-2000NXS2 can record a set as you play it, with everything the
-decks and the mixer did, so that the mix can be rebuilt from its tracks in a DAW. The
-player writes the recording to its stick, and `recset.py` on your computer makes the
-project of it.
+The XDJ-RX3, the XDJ-XZ and the CDJ-2000NXS2 can record a set as you play it, with
+everything the decks did and on the XDJ-RX3 and XDJ-XZ the mixer too, so that the mix can be
+rebuilt from its tracks in a DAW. The player writes the recording to its stick, and
+`recset.py` on your computer makes the project of it.
 
 1. Switch the `set_recorder` mod on: say yes to it in `./setup.sh`, or start with
    `CDJ_SET_RECORDER=1 ./start.sh`.
-2. Record. On the XDJ-RX3 press MASTER REC to start and to stop. On the CDJ-2000NXS2
-   hold TAG LIST and INFO together for a second.
+2. Record. On the XDJ-RX3 and XDJ-XZ press MASTER REC to start and to stop. On the
+   CDJ-2000NXS2 hold TAG LIST and INFO together for a second.
 3. Close the player. The start says where the stick with the recording is.
 4. `python mods/set_recorder/recset.py <that stick> my-set`
 
@@ -337,7 +337,7 @@ earlier version stay usable.
 
 The set folder holds:
 
-- `master.wav` (XDJ-RX3): the WAV the player recorded.
+- `master.wav` (XDJ-RX3 and XDJ-XZ): the WAV the player recorded.
 - `set.jsonl`: one line for each change, with its time in the recording: the
   tracks loaded, where each deck is in its track, jumps, loops, tempo, key lock,
   trims, EQs, faders, the crossfader and the effects. Hot cues you play and

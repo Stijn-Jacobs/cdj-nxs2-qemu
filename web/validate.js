@@ -533,7 +533,7 @@ function flatSpans(spans, changed, stockImg, table, cave, dsp) {
 
 // Checks that hold for every image: what changed is what was declared, free
 // space was erased, a site is small. Returns [the span list, the stock image].
-async function checkWrites(target, stockImg, outImg, profile, spans, rep, check, table = null, dsp = null) {
+export async function checkWrites(target, stockImg, outImg, profile, spans, rep, check, table = null, dsp = null) {
   const changed = changedRanges(stockImg, outImg);
   const image = await openImage(profile, stockImg);
   const flat = flatSpans(spans, changed, stockImg, table, stockCave(image), dsp);

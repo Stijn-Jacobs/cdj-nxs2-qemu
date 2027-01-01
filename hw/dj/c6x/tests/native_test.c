@@ -3,6 +3,8 @@
  * The native kernels are found by their code wherever a release links it. The
  * NXS2's DSP program is loaded as MAIN ships it, its FIR is found, and then
  * moved to another address with another centre-tap table, as a relink would.
+ * Its two-pole filter step runs natively and on the interpreter, with a pair of
+ * different coefficients in each section, and both must leave the same.
  *   make -C hw/dj/c6x O=~/build/c6x native-test
  * usage: native_test <NXS2 main_unpacked.bin> [boot table offset, 0x34E0]
  */
@@ -58,6 +60,65 @@ static void expect(c66x_core *c, const char *what, int found, uint32_t at, uint3
     printf("  %s %-34s found %d at 0x%08x table 0x%08x\n", ok ? "ok  " : "FAIL", what, got, got_at, addr[0]);
 }
 
+/* One call of the filter step from random state and coefficients: the registers
+ * and the memory it leaves, and how many native passes ran. */
+#define STEP_CYCLES 88
+#define STEP_DATA 0x008F0000u
+
+static uint64_t step_call(uint32_t at, int native, unsigned seed, uint32_t *left)
+{
+    uint8_t *d = host(STEP_DATA);
+    srand(seed);
+    memset(d, 0, 0x200);
+    for (unsigned i = 0; i < 0x80; i += 4) {
+        float v = (rand() % 2000 - 1000) / 1000.0f;
+        memcpy(d + 0x40 + i, &v, 4);
+    }
+    c66x_core *c = c66x_new(NULL);
+    c66x_map_ram(c, 0x00800000, sizeof l2, l2);
+    c66x_map_ram(c, 0x80000000, sizeof ddr, ddr);
+    decode(c, at, 0x180);
+    c66x_reset(c, at + 0x1C);
+    static const struct { uint8_t reg; uint16_t off; } arg[] = {
+        { 12, 0x40 }, { 6, 0x50 }, { 4, 0x58 }, { 10, 0x60 }, { 8, 0x68 },      /* A: state, a, x, a, x */
+        { 36, 0x70 }, { 40, 0x80 }, { 38, 0x140 }, { 42, 0x148 }, { 47, 0x1C0 } /* B4 B8: b0 b1; B6 B10: out; B15 */
+    };
+    for (unsigned i = 0; i < sizeof arg / sizeof arg[0]; i++)
+        c66x_set_reg(c, arg[i].reg, STEP_DATA + arg[i].off);
+    c66x_set_reg(c, 32 + 3, at);
+    c->native_mode = native;
+    uint64_t ran;
+    c66x_step(c, STEP_CYCLES, &ran);
+    memcpy(left, c->reg, sizeof c->reg);
+    memcpy(left + C66X_NREGS, d, 0x200);
+    left[C66X_NREGS + 0x80] = c->pc;
+    uint64_t entries = c->native_entries;
+    c->native_gen = 0;              /* no summary of the kernels at each of the frees */
+    c66x_free(c);
+    return entries;
+}
+
+static void filter_step(c66x_core *c)
+{
+    uint32_t at, addr[2], a[C66X_NREGS + 0x81], b[C66X_NREGS + 0x81];
+    unsigned ran = 0, differ = 0;
+    if (!native_find(c, "filter_step", &at, addr)) {
+        printf("  FAIL the filter step is not in this image\n");
+        fails++;
+        return;
+    }
+    for (unsigned seed = 1; seed <= 300; seed++) {
+        step_call(at, 0, seed, a);
+        if (!step_call(at, 1, seed, b))
+            continue;               /* clipped: the interpreter's */
+        ran++;
+        differ += memcmp(a, b, sizeof a) != 0;
+    }
+    int ok = ran > 150 && !differ;
+    fails += !ok;
+    printf("  %s filter step: %u native calls, %u unlike the interpreter's\n", ok ? "ok  " : "FAIL", ran, differ);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
@@ -87,6 +148,7 @@ int main(int argc, char **argv)
         return 1;
     }
     expect(c, "in the image as shipped", 1, at, addr[0]);
+    filter_step(c);
 
     /* Move the FIR's whole 4 KB page to the top of DDR, so its branches keep
      * their targets, and point it at another table. */

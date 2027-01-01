@@ -148,6 +148,16 @@ def test_the_dsps_other_outputs_come_back_after_the_master_each_to_its_own_card(
     assert [[int(v) for v in line.split()] for line in r.stdout.splitlines()] == back
 
 
+@pytest.mark.parametrize("outputs", ["", "headphones", "headphones,booth"])
+def test_what_the_player_captures_comes_back_last(runner, outputs):
+    width = 4 + 2 * len([o for o in outputs.split(",") if o])
+    back = [[100 * i + c for c in range(width)] for i in range(1, 400)]
+    r = subprocess.run([runner, "back", "mix=0", "headphones=dsp", "booth=dsp", "capture=dsp"], capture_output=True,
+                       text=True, check=True, input="".join(" ".join(map(str, f)) + "\n" for f in back),
+                       env=dict(os.environ, CDJ_OUTPUTS=outputs))
+    assert [[int(v) for v in line.split()] for line in r.stdout.splitlines()] == back
+
+
 def test_an_output_the_row_lacks_takes_no_place_in_the_dsps_frame(runner):
     r = subprocess.run([runner, "back", "mix=0", "headphones=dsp"], capture_output=True, text=True, check=True,
                        input="1 2 3 4\n5 6 7 8\n", env=dict(os.environ, CDJ_OUTPUTS="booth,headphones"))

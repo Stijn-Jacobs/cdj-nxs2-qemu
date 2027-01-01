@@ -6,6 +6,7 @@ for every player, the mods start leaves off, and the rows a mod adds to a Linux
 player's stand-in table (linux/standin/kinds/patch.c built from
 tests/launcher/standin_patch.c)."""
 
+import collections
 import glob
 import os
 import shutil
@@ -15,7 +16,7 @@ import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from launcher import model, mods  # noqa: E402
+from launcher import model, mods, setup  # noqa: E402
 from launcher.layout import Layout  # noqa: E402
 from linux import image  # noqa: E402
 
@@ -113,7 +114,41 @@ def test_a_linux_player_a_mod_lists_has_the_mods_rows():
             continue        # a library beside the program, not a patch of it
         for player in row.models.split(","):
             if model.load(player).launch == "vm":
-                assert (row.key, player) in tables
+                chip = glob.glob(os.path.join(EMU, "mods", row.key, player, "*.s"))     # a routine for one of its MCUs
+                assert (row.key, player) in tables or chip
+
+
+def test_the_mixers_changed_program_is_an_option_of_the_set_recorder_and_on_with_it():
+    rows = mods.load(Layout(), "xdjxz")
+    recorder, knobs = [m for m in rows if m.key in ("set_recorder", "mixer_knobs")]
+    assert (recorder.key, knobs.part_of) == ("set_recorder", "set_recorder")
+
+    def routines(saved):
+        env = {}
+        mods.apply(rows, saved, env)
+        return env[recorder.env.split("+")[0]], mods.mcu_routines(Layout(), "xdjxz", "mixer", env)
+
+    key = mods.conf_key(recorder.env)
+    assert routines({}) == (recorder.off, [])
+    assert routines({key: recorder.on}) == (recorder.on, ["knobs"])
+    assert routines({key: recorder.on, knobs.env: knobs.off}) == (recorder.on, [])
+    assert routines({knobs.env: knobs.on}) == (recorder.off, [])
+
+
+def test_setup_leaves_an_option_open_until_its_mod_is_on():
+    rows = mods.load(Layout(), "xdjxz")
+    recorder, knobs = [mods.conf_key(m.env) for m in rows if m.key in ("set_recorder", "mixer_knobs")]
+    asked = object.__new__(setup.Setup)
+    asked.values = {}
+
+    def saved(**c):
+        asked.c = collections.defaultdict(str, c)
+        values = asked._conf_values(rows)
+        return values[recorder], values[knobs]
+
+    assert saved() == ("0", "")
+    assert saved(**{recorder: "1"}) == ("1", "1")
+    assert saved(**{recorder: "1", knobs: "0"}) == ("1", "0")
 
 
 def test_the_xdjaz_guest_table_carries_the_high_fps_row():

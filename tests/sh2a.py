@@ -98,6 +98,23 @@ class Sh2a:
                 r[n] = self.load(r[m] + disp, 1) & 0xFF
             elif kind == 0x9:
                 r[n] = self.load(r[m] + disp * 2, 2) & 0xFFFF
+            elif kind in (0x4, 0x5):                            # mov.b/w @(disp12,Rm),Rn
+                size = kind - 3
+                r[n] = self.load(r[m] + disp * size, size)
+            elif kind in (0x0, 0x1):                            # mov.b/w Rm,@(disp12,Rn)
+                size = kind + 1
+                self.store(r[n] + disp * size, r[m], size)
+            else:
+                raise AssertionError('32-bit op %#06x %#06x at %#x' % (op, ext, pc))
+            return pc + 4
+        if op & 0xF08F == 0x3009:                               # bld.b, bst.b #imm3,@(disp12,Rn)
+            ext = self.word(pc + 2)
+            addr, bit = r[n] + (ext & 0xFFF), 1 << (m & 7)
+            byte = self.load(addr, 1) & 0xFF
+            if ext >> 12 == 0x3:
+                self.t = int(byte & bit != 0)
+            elif ext >> 12 == 0x2:
+                self.store(addr, byte | bit if self.t else byte & ~bit, 1)
             else:
                 raise AssertionError('32-bit op %#06x %#06x at %#x' % (op, ext, pc))
             return pc + 4
@@ -143,6 +160,10 @@ class Sh2a:
             r[0] = self.load(r[m] + (op & 15), 1)
         elif op & 0xFF00 == 0x8500:                             # mov.w @(disp,Rm),R0
             r[0] = self.load(r[m] + (op & 15) * 2, 2)
+        elif op & 0xFF08 == 0x8708:                             # bld #imm3,Rn
+            self.t = r[m] >> (op & 7) & 1
+        elif op & 0xFF00 == 0x8600:                             # bclr, bset #imm3,Rn
+            r[m] = r[m] | 1 << (op & 7) if op & 8 else r[m] & ~(1 << (op & 7))
         elif op == 0x0009:
             pass
         elif op == 0x000B:                                      # rts

@@ -12,6 +12,9 @@ directories changes, and the CRC-32 at the end of the update. The boot loader,
 the kernel with the update mode in it, the root file system, the partition
 table and the firmware of the other chips keep every byte.
 
+A player whose profile names the image of its mixer's own chip has the target
+'mixer' too: that file, patched by patch_image.py and put back in its place.
+
 A player whose program is in the initramfs built into its kernel
 (MODEL_UPDATE_CLOSED=kernel) has a cpio archive in the kernel's file in place of
 that tar.gz. It is changed the same way and packed into the room it had there,
@@ -34,6 +37,7 @@ What it needs of a player is in its profile (players/<id>/model.conf):
                        update
   MODEL_UPDATE_REV     the file of the update with the revision of the player's
                        part, for a player inside its kernel
+  MODEL_UPDATE_MIXER   the file in the image with the mixer chip's flash
   MODEL_UPDATE_SHA256  what digest() gives for the maker's update
   MODEL_UPDATE_FIXES   the fixes the emulator always applies that can go into
                        an update too, one "<name> <row> <what it does>" a line,
@@ -62,6 +66,7 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
 
+import patch_image
 import modelfw
 import routines
 import sigfind
@@ -82,8 +87,9 @@ RowPatch = collections.namedtuple('RowPatch', 'what target fw_versions rows libr
 
 # An update taken apart: the decrypted image, the name of the tar.gz in it, the
 # tar.gz's own header, and the tar inside. Of a player inside its kernel, `tar`
-# is the kernel's initramfs and `kernel` says where that was.
-Opened = collections.namedtuple('Opened', 'image archive packed gz_header tar kernel', defaults=(None,))
+# is the kernel's initramfs and `kernel` says where that was. `mixer` is the
+# mixer chip's flash, or None.
+Opened = collections.namedtuple('Opened', 'image archive packed gz_header tar kernel mixer', defaults=(None, None))
 
 # The tar with the kernel's file in it, where the packed initramfs is in that
 # tar, and the header of its gzip stream.
@@ -333,13 +339,14 @@ def gzip_into(header, content, room):
 class LinuxUpdate:
     """The container interface of modelfw.container() for the player `m`, whose
     update opens with `keyfile`. The file is one section, and the image in it
-    is the player's program."""
+    that is decoded is the player's program, or the flash of its mixer's chip
+    with `target` 'mixer'."""
 
     LABEL = slice(-9, -4)     # the version in the trailer
     to_end = False            # set by the tests: the archive leaves its place though it fits there
 
-    def __init__(self, m, keyfile):
-        self.m, self.keyfile, self.format = m, keyfile, containers.module(m.container)
+    def __init__(self, m, keyfile, target='player'):
+        self.m, self.keyfile, self.target, self.format = m, keyfile, target, containers.module(m.container)
 
     def label(self, section):
         return '%s Ver%s' % (self.m.title, self.version(section))
@@ -368,13 +375,14 @@ class LinuxUpdate:
         except KeyError:
             raise ValueError('it is not an update of the %s: it has no %s' % (m.title, archive)) from None
         header, tar = gunzip(packed)
+        mixer = iso9660.member(io.BytesIO(image), m.update_mixer).read() if m.update_mixer else None
         kernel = None
         if m.update_closed == 'kernel':
             outer, at = tar, members(tar)[m.linux_kernel.split(':')[1]]
             start, end = (at.start + n for n in kernel_payload.archive(tar[at.start:at.end]))
             header_in, tar = gunzip(outer[start:end], zeros=True)
             kernel = Kernel(outer, start, end, header_in)
-        opened = Opened(image, archive, packed, header, tar, kernel)
+        opened = Opened(image, archive, packed, header, tar, kernel, mixer)
         if self.digest(opened) != m.update_sha256:
             raise ValueError('it is not the maker\'s update, nor one made here from it: somebody else changed it')
         return opened
@@ -384,7 +392,10 @@ class LinuxUpdate:
         image without the archive, then the tar with our mods taken out. The
         maker's file and every file made here from it give the same, and no
         other does."""
-        rest, image = b'', iso9660.without(u.image, u.archive)
+        rest, image = b'', u.image
+        if u.mixer is not None:
+            image = iso9660.replace(image, self.m.update_mixer, patch_image.IMAGES['mixer'].unpatched(u.mixer, self.m.id))
+        image = iso9660.without(image, u.archive)
         if u.kernel:
             rest = self.rev(u)[0] + u.kernel.tar[:u.kernel.start] + u.kernel.tar[u.kernel.end:]
             image = iso9660.without(image, self.m.update_rev)
@@ -399,10 +410,16 @@ class LinuxUpdate:
         return own + line_end, own + mark + line_end
 
     def decode(self, section):
-        return self.open(section).tar
-
-    def encode(self, section, tar):
         u = self.open(section)
+        return u.mixer if self.target == 'mixer' else u.tar
+
+    def encode(self, section, image):
+        u = self.open(section)
+        if self.target == 'mixer':
+            if len(image) != len(u.mixer):
+                raise ValueError('the image of the mixer has another size')
+            return self.format.write_back(section, iso9660.replace(u.image, self.m.update_mixer, image), self.keyfile)
+        tar = image
         limit = self.m.update_room
         if u.kernel:
             return self.encode_kernel(section, u, tar)
@@ -433,8 +450,10 @@ class LinuxUpdate:
         except ValueError as e:
             rep.fail('%s: %s' % (name, e))
             return None
+        if self.target == 'mixer':
+            return out.mixer, stock.mixer if stock else None
         rep.ok('%s: opens with the key, its CRC-32 verifies, and without our mods it is the maker\'s update: every other '
-               'file has its bytes' % name)
+               'file has its bytes%s' % (name, out.mixer and ', %s but for our routines' % self.m.update_mixer or ''))
         if out.kernel:
             rep.ok('%s: the archive with the player has the %d bytes it had in the kernel\'s file, and every byte of that '
                    'file around it is the maker\'s; only %s changed beside it'

@@ -12,7 +12,6 @@ RED = (255, 30, 30)
 CYAN = (70, 220, 255)
 YELLOW = (240, 235, 40)
 WHITE = (235, 240, 255)
-PALE_CYAN = (205, 230, 255)             # the USB port frame's lit colour
 
 
 @dataclass
@@ -41,7 +40,6 @@ class Key:
     top: tuple = ()                     # a flush key's own colour, where it is not the panel's
     arch: tuple = ()                    # an arched key's circles: (cx, cy, inner r, outer r)
     clear: bool = False                 # its light's colour shows only while the lamp is on
-    rgb: tuple = ()                     # a lamp per colour: (byte, mask, colour)
 
     def bounds(self):
         if self.box:

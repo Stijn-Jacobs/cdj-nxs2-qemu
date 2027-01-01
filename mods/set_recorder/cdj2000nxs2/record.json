@@ -1,6 +1,7 @@
 {
-  "about": "What reading the logs of the CDJ-2000NXS2 needs to know (players.py, deck_log.py). The player writes them itself, with its patched MAIN firmware.",
+  "about": "What reading the logs of the CDJ-2000NXS2 needs to know (players.py, deck_log.py). slow_platter: [speed, gain] of a deck turned slowly by hand, measured on the sound of two recordings. The player writes them itself, with its patched MAIN firmware.",
   "how": "TAG LIST and INFO held together for a second start and stop it, on each deck, which writes a log to its own stick; its DISC EJECT lamp blinks meanwhile",
+  "slow_platter": [[0, 0], [0.1, 0.135], [0.15, 0.27], [0.2, 0.4], [0.25, 0.53], [0.33, 0.69], [0.42, 0.82], [0.5, 0.875], [0.68, 0.96], [0.85, 1]],
   "log": {
     "reader": "deck_log",
     "folder": "/CDJ-SET",

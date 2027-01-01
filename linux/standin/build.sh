@@ -28,6 +28,11 @@ else
     echo "build: no zig (./setup.sh fetches it, or put zig from ziglang.org/download on PATH)" >&2
     exit 3
 fi
+# Another zig builds other bytes from the same source, and the mods' libraries in the
+# tree are compared with a fresh build by the pinned one.
+pinned="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' "$S/../../launcher/zig.py")"
+found="$("${zig[@]}" version)"
+[ "$found" = "$pinned" ] || echo "build: zig $found, not $pinned: do not put a mod's preload.so of this build in the tree" >&2
 mkdir -p "$(dirname "$out")"
 # ${ldflags[@]+...}: macOS's bash 3.2 calls an empty array unbound under set -u.
 "${zig[@]}" cc -target "$target" -O2 -s -shared -fPIC -Wall -o "$out" ${ldflags[@]+"${ldflags[@]}"} \

@@ -12,8 +12,10 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 pygame = pytest.importorskip("pygame")
 
 
-from app import gfx, virtual_deck as V  # noqa: E402
-from players.cdj2000nxs2 import layout as L  # noqa: E402
+from app import face as F, gfx, virtual_deck as V  # noqa: E402
+from midi import cdj_actions as A  # noqa: E402
+
+FACE = F.load("cdj2000nxs2")
 
 
 def test_keysym_maps_the_decks_keys():
@@ -52,6 +54,18 @@ def at(app, x, y):
     return app._left() + x * s, y * s
 
 
+def click(app, x, y):
+    post(app, pygame.MOUSEBUTTONDOWN, pos=at(app, x, y), button=1)
+    post(app, pygame.MOUSEBUTTONUP, pos=at(app, x, y), button=1)
+
+
+def middle(key):
+    if key.circle:
+        return key.circle[:2]
+    x0, y0, x1, y1 = key.rect
+    return (x0 + x1) / 2, (y0 + y1) / 2
+
+
 def test_window_draws_the_face_at_its_pixel_ratio(app):
     app._present(True)
     img = app.snapshot()
@@ -63,12 +77,83 @@ def test_window_draws_the_face_at_its_pixel_ratio(app):
 
 def test_a_panel_key_click_sends_its_datagrams(app):
     deck = app.decks[0]
-    play = next(k for k in L.KEYS if "play" in k.name.lower())
-    x0, y0, x1, y1 = play.bounds()
-    pos = at(app, (x0 + x1) / 2, (y0 + y1) / 2)
-    post(app, pygame.MOUSEBUTTONDOWN, pos=pos, button=1)
-    post(app, pygame.MOUSEBUTTONUP, pos=pos, button=1)
+    click(app, *middle(FACE.key_named("play")))
     assert len(deck.sent) == 2              # down and up
+
+
+def test_every_key_on_the_face_sends_its_own_bit(app):
+    deck = app.decks[0]
+    lamps = {"usb_indicator", "sd_indicator", "vinyl_lamp", "cdj_lamp", "tempo_reset_lamp", "reverse_lamp"}
+    # JOG ADJUST is mechanical: the player has nothing that reads it.
+    assert {k.name for k in FACE.keys if not k.wired and k.level is None} == lamps | {"jog_adjust"}
+    bits = set()
+    for k in FACE.keys:
+        deck.sent.clear()
+        click(app, *middle(k))
+        if not k.wired:
+            assert deck.sent == [], k.name
+        elif not k.latch:
+            assert deck.sent == [k.datagram("hold"), k.datagram("rel")], k.name
+            bits.add((k.off, k.mask))
+    assert len(bits) == len([k for k in FACE.keys if k.wired and not k.latch])
+
+
+def test_the_lever_stays_in_rev_and_springs_back_from_slip_rev(app):
+    deck = app.decks[0]
+    rev, slip = (FACE.key_named(name) for name in ("reverse", "slip_reverse"))
+    click(app, *middle(rev))
+    assert deck.sent == [rev.datagram("hold")] and deck.latched == {"reverse"}
+    click(app, *middle(slip))
+    assert deck.sent == [k.datagram(op) for k, op in ((rev, "hold"), (rev, "rel"), (slip, "hold"), (slip, "rel"))]
+    assert not deck.latched
+    deck.sent.clear()
+    click(app, *middle(rev))
+    click(app, *middle(rev))
+    assert deck.sent == [rev.datagram("hold"), rev.datagram("rel")]
+
+
+def test_the_vinyl_speed_knobs_turn_and_send_their_level(app):
+    deck = app.decks[0]
+    knobs = [k for k in FACE.keys if k.level is not None]
+    assert {k.name: k.level for k in knobs} == {name: A.resolve(name).off for name in ("touch_brake", "release_start")}
+    for k in knobs:
+        deck.sent.clear()
+        x, y = middle(k)
+        post(app, pygame.MOUSEBUTTONDOWN, pos=at(app, x, y), button=1)
+        post(app, pygame.MOUSEMOTION, pos=at(app, x, y - 200), rel=(0, -9), buttons=(1, 0, 0))
+        post(app, pygame.MOUSEBUTTONUP, pos=at(app, x, y - 200), button=1)
+        assert deck.sent == [f"0x{k.level:02x}:255:0:lvl"]
+
+
+def publish(app, frame):
+    st = app.relay.state(app.decks[0].tag)
+    st.pnl, st.seen = bytes(frame), time.monotonic()
+    app.decks[0].tick(time.monotonic())
+
+
+def test_every_lamp_on_the_face_follows_its_own_bit(app):
+    lamps = {k.name: A.LAMPS[k.lamp] for k in FACE.keys if k.lamp}
+    assert {"vinyl_lamp", "cdj_lamp", "reverse_lamp", "tempo_reset_lamp", "quantize", "sync", "master"} < lamps.keys()
+    for name, (byte, mask) in lamps.items():
+        frame = bytearray(40)
+        frame[byte] = mask
+        publish(app, frame)
+        assert app.decks[0].lit == {name} and name in app.decks[0].key_layers
+
+
+def test_the_pads_and_the_ports_light_in_the_colour_main_sends(app):
+    deck = app.decks[0]
+    x0, y0, x1, y1 = FACE.key_named("hot_cue_a").rect
+    edge = round((x0 + 6) * deck.px), round((y0 + y1) / 2 * deck.px)
+    frame = bytearray(40)
+    frame[0x13:0x25] = bytes((1,) * 3 + (2,) * 3 + (0, 40, 0) + (4,) * 9)   # empty ports and pads are grey
+    publish(app, frame)
+    red, green, blue = deck.snapshot().getpixel(edge)
+    assert green > 120 and green > 2 * max(red, blue)
+    assert deck.lit == {"hot_cue_a"} and deck.key_rgb == {"hot_cue_a": (0, 255, 0)}
+    frame[0x13:0x1C] = bytes((30,) * 3 + (40,) * 3 + (4,) * 3)
+    publish(app, frame)
+    assert deck.key_rgb == {"sd_indicator": (255,) * 3, "usb_indicator": (255,) * 3}
 
 
 def test_keys_go_to_the_deck_and_f2_docks_the_screen(app):
@@ -97,7 +182,7 @@ def test_f3_opens_the_screen_in_a_touchable_window_and_closes_it(app):
 
 def test_the_selector_turns_and_pushes_over_the_keys_round_it(app):
     deck = app.decks[0]
-    cx, cy, r = L.SELECT
+    (cx, cy), r = FACE.rotary, FACE.rotary_radius
     for x, y in ((cx, cy), (cx, cy - r)):
         post(app, pygame.MOUSEBUTTONDOWN, pos=at(app, x, y), button=1)
         post(app, pygame.MOUSEBUTTONUP, pos=at(app, x, y), button=1)
@@ -127,7 +212,7 @@ def test_the_jog_ring_reads_white_and_red_levels(app):
 
 def test_the_jog_outer_ring_lights_in_the_colour_main_sends(app):
     deck = app.decks[0]
-    cx, cy, r = L.JOG
+    cx, cy, r = FACE.jog
     spot = (round(cx * deck.px), round((cy - r + 6) * deck.px))
 
     def ring_at(byte2):
@@ -155,7 +240,7 @@ def test_the_centre_display_shows_the_cue_mark_and_flags_main_sends(app):
     shown = deck.jog_display
     assert (deck.pointer_step, shown.cue, shown.audio_memory) == (25, 74, True)
     assert not shown.vinyl and not shown.touch
-    centre = (round(L.JOG[0] * deck.px), round(L.JOG[1] * deck.px))
+    centre = (round(FACE.jog[0] * deck.px), round(FACE.jog[1] * deck.px))
     plain = deck.snapshot().getpixel(centre)
     frame[8] = 0x78                             # VINYL, the platter touched
     st.pnl = bytes(frame)

@@ -8,11 +8,13 @@ import shutil
 import struct
 import wave
 
+import numpy as np
 import pytest
 
 import flp
 import set2flp
 import setlog
+import turned
 
 RATE = 8000
 RECORDING = setlog.RECORDING % ""
@@ -734,31 +736,126 @@ def heard(folder, recording=True):
     return log
 
 
-def test_a_hand_that_holds_the_platter_is_silent_and_a_cue_stutter_is_not(tmp_path):
+def test_a_hand_on_the_platter_is_rendered_and_a_cue_stutter_is_not(tmp_path):
     log = heard(tmp_path)
     log.play(1, 0, 10, 1.0, 1.0)
-    for k, (long, speed) in enumerate([(0.15, -0.07), (0.1, 0.05), (0.25, 0.08), (0.05, 0.06), (0.2, -0.05)]):
-        moved(log, 1, 11 + k / 2, 11.0, (long, speed))
+    for k, (long, speed) in enumerate([(0.15, -0.07), (0.1, 0.05), (0.25, 0.08), (0.05, 0.005), (0.2, -0.05)]):
+        moved(log, 1, 11 + k, 11.0, (long, speed))
     for k in range(4):
-        moved(log, 1, 15 + k / 2, 30.0, (0.15, 1.0))
+        moved(log, 1, 17 + k / 2, 30.0, (0.15, 1.0))
     project = log.export()
-    assert [round(c["start"]) for c in project.on("one")] == [1000] + [30000] * 4
-    assert "left out: 5 moves of a platter by hand, too slow to hear much of" in project.notes
+    assert [round(c["start"]) for c in project.on("one")] == [1000] + [20] * 4 + [30000] * 4
+    assert "4 moves of a platter by hand, made from the tracks" in project.notes
+
+
+def sweep(path, seconds, rate=44100):
+    """A track that tells its place by its tone."""
+    t = np.arange(int(seconds * rate)) / rate
+    data = (np.sin(2 * np.pi * (400 * t + 10 * t * t)) * 16000).astype("<i2")
+    with wave.open(path, "wb") as f:
+        f.setparams((1, 2, rate, 0, "NONE", ""))
+        f.writeframes(data.tobytes())
+
+
+def test_a_scratch_is_a_clip_on_the_track_of_its_deck_made_from_the_track(tmp_path):
+    log = heard(tmp_path)
+    sweep(os.path.join(log.folder, "tracks", "one.wav"), 60)
+    moved(log, 1, 0, 1.0, (10, 1.0), *[(0.1, 1.8), (0.1, -1.8)] * 5, (10, 1.0))
+    log.add(0, 1, "audio", {"file": "x.wav", "role": "effects", "start": 9.0, "begin": 10.0, "end": 11.0, "names": ["scratch"]})
+    project = log.export()
+    before, scratch, after = project.on("one")
+    assert not {"Deck 1 effects", "Effects on MASTER"} & {t.get("name") for t in project.tracks}
+    assert "1 move of a platter by hand, made from the tracks" in project.notes
+    assert scratch["beat"] / 2 == pytest.approx(before["beat"] / 2 + 10, abs=0.06)
+    assert scratch["beats"] / 2 == pytest.approx(1.0, abs=0.06)
+    name, = os.listdir(os.path.join(log.folder, "scratches"))
+    rate, sound = turned.sound(os.path.join(log.folder, "scratches", name), 0)
+    assert rate == 48000
+    # Up and down again five times, between 11 and 11.18 s of the track, whose tone is 620 to 623.6 Hz there: 1.8 times that.
+    middle = sound[4800:4800 + 38400, 0]
+    crossings = np.flatnonzero((middle[:-1] < 0) & (middle[1:] >= 0))
+    assert len(crossings) / 0.8 == pytest.approx(1.8 * 622, rel=0.03)
+
+
+def test_the_track_is_read_at_the_places_backwards_too(tmp_path):
+    path = os.path.join(str(tmp_path), "sweep.wav")
+    sweep(path, 20)
+    rate, track = turned.sound(path, 0)
+    points = [(k / 100, 10 - 2 * k / 100) for k in range(101)]
+    where = turned.places(points, 0.2, 0.8)
+    out = turned.turned(track, rate, where, setlog.HELD)[:, 0]
+    at = 10 - 2 * (0.2 + np.arange(len(out)) / 48000)
+    assert np.abs(out - np.sin(2 * np.pi * (400 * at + 10 * at * at)) * 16000 / 32768).max() < 0.005
+    held = turned.turned(track, rate, np.full(4800, 5.0001), setlog.HELD)
+    assert not held.any()
+
+
+def test_a_rendered_move_goes_on_from_the_clips_beside_it(tmp_path):
+    log = heard(tmp_path)
+    sweep(os.path.join(log.folder, "tracks", "one.wav"), 60)
+    at = 1.0
+    log.add(0, 1, "play", at)
+    for k in range(1, 401):
+        t = k / 20
+        at += (1.0 if t <= 10 or t > 11 else 1.5 * math.sin(2 * math.pi * 2 * (t - 10))) / 20
+        if k == 200:        # the hand lands: a stop and a play, and the deck goes on
+            log.add(t, 1, "stop", at)
+            log.add(t + 0.02, 1, "play", at + 0.01)
+            continue
+        log.add(t, 1, "pos", round(at + (0.004 if k % 2 else -0.004), 6))      # the log's own few ms
+    log.add(20.05, 1, "stop", at + 0.05)
+    project = log.export()
+    clips = sorted(project.on("one"), key=lambda c: c["beat"])
+    n, = [n for n, c in enumerate(clips) if round(c["start"]) == 20]
+    before, move, after = clips[n - 1:n + 2]
+    assert move["beat"] == before["beat"] + before["beats"] and after["beat"] == move["beat"] + move["beats"]
+    name, = os.listdir(os.path.join(log.folder, "scratches"))
+    _, sound = turned.sound(os.path.join(log.folder, "scratches", name), 0)
+    angle = lambda ms: 2 * math.pi * (400 * ms / 1000 + 10 * (ms / 1000) ** 2)
+    for ms, line in ((move["start"], before["end"]), (move["end"], after["start"])):
+        k = round(ms * 48)
+        assert sound[k, 0] == pytest.approx(math.sin(angle(line)) * 16000 / 32768, abs=0.05)
+
+
+def test_a_place_that_was_logged_late_is_no_move(tmp_path):
+    log = heard(tmp_path)
+    log.play(1, 0, 20, 1.0, 1.0)
+    log.rows = [r for r in log.rows if r["event"] != "pos" or not 9.95 < r["t"] < 10.1]
+    for t, at in ((10.0, 11.0), (10.012, 11.0), (10.024, 11.024)):
+        log.add(t, 1, "pos", at)
+    project = log.export()
+    assert len(project.on("one")) == 1 and not any("by hand" in note for note in project.notes)
+
+
+def test_two_projects_of_a_set_keep_their_own_moves(tmp_path):
+    log = heard(tmp_path)
+    moved(log, 1, 0.0013, 1.0, (10, 1.0), (0.3, -1.5), (10, 1.0))
+    log.export()
+    first = set(os.listdir(os.path.join(log.folder, "scratches")))
+    setlog.Arranged(log.folder)
+    assert len(first) == 1 and first < set(os.listdir(os.path.join(log.folder, "scratches")))
+
+
+def test_a_jump_is_not_swept_through(tmp_path):
+    log = heard(tmp_path)
+    end = moved(log, 1, 0, 1.0, (10, 1.0), (0.2, -1.5))
+    moved(log, 1, 10.2, end + 20, (0.2, -1.5), (10, 1.0))
+    project = log.export()
+    assert "2 moves of a platter by hand, made from the tracks" in project.notes
 
 
 @pytest.mark.parametrize("recording", [True, False])
-def test_a_scratch_without_a_sound_of_its_own_is_the_recording_with_all_decks(tmp_path, recording):
+def test_a_scratch_of_a_track_that_is_missing_is_the_recording_with_all_decks(tmp_path, recording):
     log = heard(tmp_path, recording)
+    os.remove(os.path.join(log.folder, "tracks", "one.wav"))
     moved(log, 1, 0, 1.0, (10, 1.0), *[(0.1, 1.8), (0.1, -1.8)] * 5, (10, 1.0))
     project = log.export()
     if recording:
         (piece,) = project.on("Effects on MASTER")
         assert piece["start"] == pytest.approx(10100, abs=60) and piece["end"] == pytest.approx(11000, abs=60)
-        assert len(project.on("one")) == 3
         assert "a platter turned by hand, as recorded, with all decks in it: 0:10 to 0:11" in project.notes
-        # The first push, at less than twice the speed, is still a clip.
     else:
-        assert "not in the project: 5 moves of a platter backwards" in project.notes
+        assert "not in the project: 1 move of a platter by hand, one: there is no copy of it" in project.notes
 
 
 def test_a_deck_bent_or_braked_plays_at_the_speeds_it_had(tmp_path):
@@ -766,13 +863,27 @@ def test_a_deck_bent_or_braked_plays_at_the_speeds_it_had(tmp_path):
     brake = [(0.05, 1 - k / 20) for k in range(20)]
     moved(log, 1, 0, 1.0, (10, 1.0), (0.4, 1.35), (10, 1.0), (0.3, 0.7), (10, 1.0), *brake)
     project = log.export()
-    where = [(r["t"], r["value"]) for r in log.rows if r["event"] == "pos" and r["t"] < 31.3]
+    # Its end, too slow for a clip, is rendered with all of the brake.
+    where = [(r["t"], r["value"]) for r in log.rows if r["event"] == "pos" and r["t"] < 30.65]
+    assert project.on("one")[-1]["beats"] * 60 / project.bpm == pytest.approx(1.0, abs=0.3)
     beat = 60 / project.bpm
     first = project.on("one")[0]["beat"]
     for t, at in where:
         clip = [c for c in project.on("one") if (c["beat"] - first) * beat <= t + 1e-6][-1]
         part = (t - (clip["beat"] - first) * beat) / (clip["beats"] * beat)
         assert clip["start"] + (clip["end"] - clip["start"]) * part == pytest.approx(at * 1000, abs=9), t
+
+
+def test_a_change_of_speed_is_where_the_clips_beside_it_meet(tmp_path):
+    log = heard(tmp_path)
+    moved(log, 1, 0, 1.0, (10, 1.0), (0.5, 1.12), (10, 1.0), (0.5, 0.88), (10, 1.0))
+    for k, row in enumerate(r for r in log.rows if r["event"] == "pos"):
+        row["value"] += 0.003 if k % 7 < 3 else -0.003      # the log's own few ms
+    clips = sorted(log.export().on("one"), key=lambda c: c["beat"])
+    assert len(clips) == 5
+    for clip, after in zip(clips, clips[1:]):
+        assert after["beat"] == pytest.approx(clip["beat"] + clip["beats"])
+        assert after["start"] == pytest.approx(clip["end"], abs=0.02)
 
 
 def test_a_clip_is_as_far_before_as_after_where_the_deck_was(tmp_path):

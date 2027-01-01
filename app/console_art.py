@@ -745,11 +745,21 @@ class ConsoleArt(club_art.ClubParts, mixer_art.MixerParts, finish_art.Finishes, 
         rgb = tuple(rgb)
         k = (c.name, rgb, down)
         if k not in self._sprites:
-            key = dataclasses.replace(self.keys[c.name], color=_led_shade(rgb) if any(rgb) else _colour(c.color or "white"))
-            p = Painter(self.key_box(key), self.scale, self.narrow)
-            self._key(p, key, "live", any(rgb), down)
-            self._sprites[k] = (p.finish(), p.px)
+            self._sprites[k] = self._shaded(c, _led_shade(rgb) if any(rgb) else _colour(c.color or "white"), any(rgb), down)
         return self._sprites[k]
+
+    def _shaded(self, c, color, lit, down):
+        """A key's sprite with its light in `color`."""
+        key = dataclasses.replace(self.keys[c.name], color=color)
+        p = Painter(self.key_box(key), self.scale, self.narrow)
+        self._key(p, key, "live", lit, down)
+        return p.finish(), p.px
+
+    def light_sprites(self, c, down):
+        """The key lit in black and in white. A light is only ever laid over the
+        key in its colour, so every other one lies between the two, channel by
+        channel."""
+        return [self._shaded(c, (level,) * 3, True, down) for level in (0, 255)]
 
     def _k_flush(self, p, key, lit, down, ends=(False, False)):
         """A key of the chassis' own moulding in a black gap, its upper left
@@ -1402,6 +1412,8 @@ class ConsoleArt(club_art.ClubParts, mixer_art.MixerParts, finish_art.Finishes, 
             d.ellipse(p.c(cx, cy, top - (i + 1) * pitch), outline=ink, width=p.w(pitch * 0.3))
         p.img.alpha_composite(grooves)
 
+    STUD = (1.5, 12)                    # a stud's lit edge: so many times the rubber's level, and more
+
     def _hollows(self, c, phase):
         """The rim's hollows and the studs between them, turned by `phase`."""
         cx, cy, r = c.at
@@ -1424,7 +1436,7 @@ class ConsoleArt(club_art.ClubParts, mixer_art.MixerParts, finish_art.Finishes, 
                 a, at = math.radians(turn - 90), mid + depth * across
                 x, y, size, tone = cx + at * math.cos(a), cy + at * math.sin(a), r * 0.0105, _round(self._rubber(c), turn)
                 p.circle(x + size * 0.2, y + size * 0.2, size * 1.1, fill=(round(tone * 0.45),) * 3)
-                p.circle(x - size * 0.1, y - size * 0.1, size, fill=(round(tone * 1.5 + 12),) * 3)
+                p.circle(x - size * 0.1, y - size * 0.1, size, fill=(round(tone * self.STUD[0] + self.STUD[1]),) * 3)
                 p.circle(x + size * 0.1, y + size * 0.1, size * 0.75, fill=(round(tone * 1.1),) * 3)
         return p.finish()
 

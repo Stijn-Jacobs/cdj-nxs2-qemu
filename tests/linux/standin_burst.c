@@ -62,6 +62,7 @@ static ssize_t port_read(int fd, void *buf, size_t n);
 #define read port_read
 #include "../../linux/standin/kinds/alsa.c"
 #include "../../linux/standin/kinds/alsa_side.c"
+#include "../../linux/standin/kinds/alsa_capture.c"
 #include "../../linux/standin/kinds/alsa_queue.c"
 #undef write
 #undef read

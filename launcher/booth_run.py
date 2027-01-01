@@ -22,7 +22,7 @@ import subprocess
 import sys
 import time
 
-from . import booth, chain, conf, cores, deck, headphones, host, mixer_dsp, model, setup, units
+from . import booth, chain, conf, cores, deck, dsp_module, headphones, host, mixer_dsp, model, setup, units
 from .chain import say
 from .console import Console, _tail, shown_log
 
@@ -100,6 +100,14 @@ def player_settings(env, c):
             "CDJ_RELAY_PORT": env.get("CDJ_BOOTH_RELAY") or str(int(c["CDJ_RELAY_PORT"]) + n)}
 
 
+def hub_trims(lay, m, relay):
+    """The hub's option for a mixer whose TRIM knobs are in front of its converters."""
+    path = mixer_dsp.layout_path(m.id)
+    if not os.path.isfile(path) or "line_trim" not in mixer_dsp.layout(m.id):
+        return []
+    return ["--trims", "%s:%d" % (path, relay), "--trim-image", dsp_module.mixer_image(lay, m)]
+
+
 def hub_sound(m, phones=False):
     """The hub's options for the frames of the mixer's DSP: its lanes and,
     where that is not the players' (the profile's MODEL_DSPS), its rate, to
@@ -137,7 +145,7 @@ def parts(lay, b, ports, group, relays):
     hub = Part("the sound", [sys.executable, "-m", "launcher.booth_hub", "--listen", str(hub_port),
                              "--dsp", str(dsp_port), "--speakers", str(speakers_port), "--decks", "1", "--wait", str(UP_S),
                              "--progress", str(RATE)]
-               + (["--phones", str(phones_port)] if phones else []) + hub_sound(b.mixer, phones),
+               + (["--phones", str(phones_port)] if phones else []) + hub_sound(b.mixer, phones) + hub_trims(lay, b.mixer, relays[0]),
                {}, os.path.join(lay.logs, "booth-hub.log"), "")
     # One address server for the whole link, so that no player's end takes it away.
     link = Part("Pro DJ Link", host.python_argv() + host.module("scripts.net.dhcp_server") + [group],

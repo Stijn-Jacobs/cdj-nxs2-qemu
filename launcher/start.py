@@ -25,6 +25,13 @@ bridge. Ctrl-C stops everything.
                                  the player's headphones output on a second
                                  sound device, for this start (see "Headphones"
                                  in docs/using-the-deck.md)
+         ./start.sh --stick <drive>
+                                 play from the USB stick in this computer, for
+                                 this start: its drive letter on Windows (E:),
+                                 its place on macOS (/Volumes/NAME), its
+                                 partition on Linux (/dev/sdb1). The stick
+                                 is only read: what the player writes is gone
+                                 when it stops
          ./start.sh --booth     start the mixer and the players of the booth
                                  ./setup.sh --booth made, with the sound
                                  from the mixer, all in one window (--no-app:
@@ -50,7 +57,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import boot_deck, booth_run, chain, conf, controller, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, pythons, setup, sites, units, vm
+from . import boot_deck, booth_run, chain, conf, controller, deck, dsp_build, dsp_module, firmware, host, mixer_dsp, model, mods, pythons, real_stick, setup, sites, snapshot, units, vm
 from .chain import nonempty, say
 from .console import stdin_is_tty
 from .layout import Layout, commands
@@ -406,7 +413,7 @@ def stop(lay):
 
 def main(argv):
     dry, app, service, model_id, web, net, phones = False, None, None, "", "", False, ""
-    booth, lay = False, Layout()
+    booth, lay, drive = False, Layout(), ""
     args = iter(argv)
     for a in args:
         if a == "stop":
@@ -434,6 +441,11 @@ def main(argv):
             if not phones:
                 chain.err("--headphones needs a sound device or off")
                 return 2
+        elif a == "--stick":
+            drive = next(args, "")
+            if not drive:
+                chain.err("--stick needs the drive of a USB stick in this computer, such as E:, /Volumes/NAME or /dev/sdb1")
+                return 2
         elif a == "--model":
             model_id = next(args, "")
             if not model_id:
@@ -448,6 +460,9 @@ def main(argv):
             return 2
     if booth and model_id:
         chain.err("--booth starts the mixer and players ./setup.sh --booth chose, so it takes no --model")
+        return 2
+    if booth and drive:
+        chain.err("--stick is for a player on its own, so --booth does not take it")
         return 2
     if booth and dry:
         return booth_run.main(lay, conf.load(lay.conf, warn=chain.err), dry, app)
@@ -476,10 +491,14 @@ def main(argv):
     if ((player.supports("stick_folder") and nonempty(os.environ, "MEDIA_MODE", "img") != "img")
             or (player.supports("stick_image") and os.environ.get("MEDIA_IMG_SRC"))):
         missing.pop("stick", None)
+    if drive:
+        missing.pop("stick", None)
     if missing:
         return main(argv) if _finish_setup(lay, player, missing, dry, bool(model_id)) else 1
     flags = _leave_out_unsupported(player, c, {"app": app, "web": web, "service": service, "net": net})
     app, web, service, net = flags["app"], flags["web"], flags["service"], flags["net"]
+    if drive and not _real_stick(player, drive):
+        return 1
     left_off = mods.left_off(lay, player.id, c, os.environ)
     if left_off:
         say("not made for the %s, so left off: %s (docs/mods.md)" % (player.title, ", ".join(m.key for m in left_off)))
@@ -675,6 +694,30 @@ def _leave_out_unsupported(player, c, flags):
             if feature in flags:
                 flags[feature] = False
     return flags
+
+
+def _real_stick(player, drive):
+    """Has this start play from the stick in `drive`, served for as long as this
+    program runs. False once it has said why it cannot."""
+    if not player.has_stick:
+        chain.err("the %s takes no USB stick" % player.title)
+        return False
+    if os.environ.get("SNAPSHOT") and not snapshot.cold(os.environ):
+        chain.err("SNAPSHOT: a saved start holds the stick it was made with; start without it to use --stick")
+        return False
+    try:
+        disk = real_stick.Disk(drive)
+    except real_stick.NoStick as e:
+        chain.err("the stick in %s cannot be used: %s" % (drive, e))
+        return False
+    say("USB stick: %s, %s, %.1f GB, only read: what the player writes to it is gone when it stops"
+        % (drive, disk.system.upper(), disk.size / 1e9))
+    if disk.system == "exfat" and not units.reads_exfat(player.id):
+        chain.warn_banner("This stick is formatted exFAT, and the %s is not on rekordbox's list" % player.title,
+                          "of players that read it: it may not see the stick at all. FAT32 works on every player.")
+    os.environ.update(MEDIA_IMG_SRC=real_stick.Server(disk).url, MEDIA_MODE="img", CDJ_COLD="1")
+    os.environ.pop("SNAPSHOT", None)
+    return True
 
 
 def _midi_python(lay, c):

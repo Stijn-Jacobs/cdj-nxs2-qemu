@@ -631,6 +631,16 @@ def test_the_hub_is_told_the_rate_and_lanes_of_the_mixers_dsp(home, monkeypatch)
         "--silence", "--rate", "44100", "--dsp-rate", "96000", "--pairs", "4", "--lanes", "2"]
 
 
+def test_the_hub_turns_trim_only_for_a_mixer_that_does_it_before_its_converters(home, monkeypatch):
+    assert booth_run.hub_trims(Layout(), model.load("mix4"), 7220) == []
+    monkeypatch.undo()
+    assert booth_run.hub_trims(Layout(), model.load("djm450"), 7220) == []        # its DSP does the whole travel
+    option, value, *image = booth_run.hub_trims(Layout(), model.load("djm900nxs2"), 7220)
+    path, _, port = value.rpartition(":")
+    assert (option, port) == ("--trims", "7220") and os.path.isfile(path)
+    assert image[0] == "--trim-image" and image[1].endswith("sec4_DJMTOPNdsp.bin")
+
+
 def test_the_hub_says_who_is_connected_in_the_words_the_start_waits_for(tmp_path):
     dsp = socket.create_server(("127.0.0.1", 0))
     with socket.create_server(("127.0.0.1", 0)) as free:

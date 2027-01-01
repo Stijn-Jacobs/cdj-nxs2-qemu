@@ -12,7 +12,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "daw"), os.path.dirname(os.path.dirname(HERE))]
 import effects  # noqa: E402
-from launcher import model  # noqa: E402
+from launcher import layout, model, mods  # noqa: E402
 from recorder import players, setfolder  # noqa: E402
 
 README = os.path.join(HERE, "README.md")
@@ -26,7 +26,10 @@ def table(head, rows):
 def player_rows():
     for mid in players.ids():
         m, spec = model.load(mid), players.load(mid)
-        yield (m.title, m.fw_version, spec["how"], "faders, EQ, effects and its sound" if spec.get("mixer") else "none")
+        options = ["[`%s`](../%s/README.md)" % (row.key, row.key) for row in mods.load(layout.Layout(), mid)
+                   if row.part_of == os.path.basename(HERE)]
+        yield (m.title, m.fw_version, spec["how"], "faders, EQ, effects and its sound" if spec.get("mixer")
+               else "trims and faders, with " + " and ".join(options) if options else "none")
 
 
 def made_by(daw, mid, group, name):

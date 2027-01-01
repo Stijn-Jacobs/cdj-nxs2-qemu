@@ -56,6 +56,12 @@
     "meters": {"about": "Fifteen segments of two bits each from bit 0 of a little-endian word, the lowest segment first. ch1, master_l and master_r are proven: TRIM 1 darkens only the first, MASTER LEVEL the last two, BALANCE at its left end only the right one. ch2 to ch4 are by order.", "segments": 15, "at": {"ch1": 12, "ch2": 16, "ch3": 20, "ch4": 24, "master_l": 28, "master_r": 32}},
     "display": "Bytes 4 and 5 are 0 while the main starts, 1 once it runs and an error code of 0x1000 or more when its start-up failed: it then builds no lamp, meter or display byte. Byte 2 is the panel's mode, 0 for the normal screen; 0x2c to 0x37 are what mixers/djm900nxs2/display.py draws. The UTILITY screen (0x38 to 0x3e and other modes) and the X-PAD's scale (0x36, 0x37) are not worked out."
   },
+  "line_trim": {
+    "about": "TRIM is a potentiometer (DCS1118) between the LINE/PHONO switch and the converter: the maker's block diagram draws it there, and the knob's scale runs from no sound to +9 dB. The main program counts 256 steps from a reading of about 8 to about 1015. The DSP program turns channels on USB, DIGITAL and RETURN up and down over the whole travel, by a table of 256 steps, but those on LINE (4) and PHONO (2) only below step 25, by step x step / 625. ASSUMED: that the potentiometer follows that table, whose top is 9 dB over its centre as on the knob's scale; the circuit around it was not seen. An even track loaded to give the same 9 dB stays within 1.1 dB of the table from step 64 up.",
+    "inputs": [2, 4],
+    "travel": [8, 1015],
+    "from_step": 25
+  },
   "initial": [
     {"op": "literal", "at": 4, "hex": "0B04040404"},
     {"op": "literal", "at": 10, "hex": "1010"},

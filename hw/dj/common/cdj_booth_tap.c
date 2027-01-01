@@ -12,6 +12,7 @@
 /* What the host may hold of the sound that waits for the hub, 93 ms; it lets
  * the buffer grow to megabytes otherwise, seconds of sound that comes late. */
 #define SOCKET_BYTES 16384
+#define AHEAD_FRAMES 8192      /* 186 ms at 44.1 kHz */
 
 struct CdjBoothTap {
     char *label;
@@ -21,6 +22,9 @@ struct CdjBoothTap {
     bool dead;
     uint32_t frames;            /* put so far */
     uint32_t retry;             /* frames until the next connect attempt */
+    uint32_t sent, taken;       /* frames, on this connection */
+    uint8_t ack[4];             /* the count the hub is sending */
+    unsigned acked;             /* bytes of it that are in */
     unsigned n;                 /* frames in block */
     uint8_t block[BLOCK_HEADER + BLOCK_FRAMES * 4];
 };
@@ -60,7 +64,7 @@ CdjBoothTap *cdj_booth_tap_open(const char *label, unsigned rate)
 
 static void booth_connect(CdjBoothTap *t)
 {
-    uint8_t hello[8] = { 'C', 'B', 'T', 'H', 1, t->channel,
+    uint8_t hello[8] = { 'C', 'B', 'T', 'H', 2, t->channel,
                          t->rate & 0xff, t->rate >> 8 };
     int fd = inet_connect_saddr(&t->addr, NULL);
     int bytes = SOCKET_BYTES;
@@ -75,8 +79,31 @@ static void booth_connect(CdjBoothTap *t)
         return;
     }
     t->fd = fd;
+    t->sent = t->taken = t->acked = 0;
     info_report("%s booth: connected to %s:%s", t->label, t->addr.host,
                 t->addr.port);
+}
+
+/* Waits until the hub is near enough; false when it hung up. */
+static bool booth_wait(CdjBoothTap *t)
+{
+    while (t->sent - t->taken > AHEAD_FRAMES) {
+        ssize_t got = recv(t->fd, (void *)(t->ack + t->acked),
+                           sizeof(t->ack) - t->acked, 0);
+
+        if (got < 0 && errno == EINTR) {
+            continue;
+        }
+        if (got <= 0) {
+            return false;
+        }
+        t->acked += got;
+        if (t->acked == sizeof(t->ack)) {
+            t->taken = ldl_le_p(t->ack);
+            t->acked = 0;
+        }
+    }
+    return true;
 }
 
 static void booth_flush(CdjBoothTap *t)
@@ -86,8 +113,9 @@ static void booth_flush(CdjBoothTap *t)
     stl_le_p(t->block, t->frames - t->n);
     stw_le_p(t->block + 4, t->n);
     stw_le_p(t->block + 6, 0);
+    t->sent += t->n;
     t->n = 0;
-    if (qemu_send_full(t->fd, t->block, len) != len) {
+    if (!booth_wait(t) || qemu_send_full(t->fd, t->block, len) != len) {
         warn_report("%s booth: hub hung up, tap off", t->label);
         close(t->fd);
         t->fd = -1;

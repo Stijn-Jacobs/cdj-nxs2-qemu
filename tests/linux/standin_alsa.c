@@ -21,7 +21,7 @@
  *
  * stdin holds the frames the mixer's DSP sends back, a line each, which come in
  * pieces that end inside a frame; prints for each frame what the tap plays, then
- * what each output of CDJ_OUTPUTS does.
+ * what each output of CDJ_OUTPUTS does, and what the player captures.
  *
  *   standin_alsa card <blocks>
  *
@@ -53,6 +53,7 @@
  */
 #include "../../linux/standin/kinds/alsa.c"
 #include "../../linux/standin/kinds/alsa_side.c"
+#include "../../linux/standin/kinds/alsa_capture.c"
 #include "../../linux/standin/kinds/alsa_queue.c"
 
 #include <stdarg.h>
@@ -423,6 +424,11 @@ static int back_run(int argc, char **argv)
         print(staged + 8 * i + 4);
         for (int s = 0; s < nsides && i < sides[s].in; s++) {
             printf(" %d %d", sides[s].ring[2 * i], sides[s].ring[2 * i + 1]);
+        }
+        if (dsp_capture) {
+            int32_t *pair = capture_ring[(capture_in - staged_frames + i) % CAPTURE_RING];
+
+            printf(" %d %d", pair[0], pair[1]);
         }
         putchar('\n');
     }

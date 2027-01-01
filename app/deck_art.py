@@ -4,6 +4,7 @@ print, wheel, slider and selector under the player's own keys."""
 
 import dataclasses
 import hashlib
+import inspect
 import math
 import os
 
@@ -18,6 +19,7 @@ from app.painter import Painter
 
 class DeckArt(ConsoleArt):
     KNOB_REST = 128
+    KNOB_TURN = 270                     # degrees from a knob's 0 to its 255
 
     def __init__(self, scale, face, deck_label):
         self.jog, self.tempo, self.selector = face.look.controls
@@ -25,12 +27,18 @@ class DeckArt(ConsoleArt):
         self.deck, self.deck_label = face, deck_label
         self.keys = {k.name: self._layout_key(k) for k in face.keys}
 
-    def body(self):
-        h = hashlib.sha1(repr((self.scale, self.deck, self.deck_label)).encode())
-        for name in ("deck_art.py", "console_art.py", "face_art.py", "finish_art.py"):
-            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), name), "rb") as fh:
+    def _digest(self, *what):
+        """What names a stored image: the face, the files that draw it, and `what`."""
+        h = hashlib.sha1(repr((self.scale, self.deck, *what)).encode())
+        here = os.path.dirname(os.path.abspath(__file__))
+        for path in (*(os.path.join(here, name) for name in ("deck_art.py", "console_art.py", "face_art.py", "finish_art.py")),
+                     inspect.getfile(type(self))):
+            with open(path, "rb") as fh:
                 h.update(fh.read())
-        return _stored("deck-" + h.hexdigest()[:16], self._body)
+        return h.hexdigest()[:16]
+
+    def body(self):
+        return _stored("deck-" + self._digest(self.deck_label), self._body)
 
     def _body(self):
         deck = self.deck
@@ -314,8 +322,8 @@ class DeckArt(ConsoleArt):
 
     def _vinyl_cap(self, p, cx, cy, r, value):
         p.gradient((cx - r * 0.84, cy - r * 0.84, cx + r * 0.84, cy + r * 0.84), (70, 70, 72), (50, 50, 52), ellipse=True)
-        # 270 degrees of travel round the scale's ticks, KNOB_REST at the top.
-        a = math.radians((value - self.KNOB_REST) * 270 / 255)
+        # KNOB_REST is at the top of the scale's ticks.
+        a = math.radians((value - self.KNOB_REST) * self.KNOB_TURN / 255)
         p.line([(cx + rr * math.sin(a), cy - rr * math.cos(a)) for rr in (r * 0.2, r * 0.84)], ART.PRINT, 2.6)
 
     def level_sprite(self, key, value):

@@ -56,6 +56,9 @@ from firmware import containers
 from launcher import layout, model, mods as mod_rows
 
 DEFAULT_OUT = os.path.join(EMU, 'web', 'mods.json')
+# The images the pages take out of an update and patch. A mixer MCU's is not
+# one: a player with patches for that alone is no player of theirs.
+IMAGES = {image: patch_image.IMAGES[image] for image in ('main', 'gui')}
 # The picture a mod's own page shows, as it is written there: a dark one and
 # a light one under docs/img, and what they show in words.
 PICTURE = re.compile(r'<source media="\(prefers-color-scheme: dark\)" srcset="\.\./\.\./docs/img/([^"]+)">\s*'
@@ -191,7 +194,7 @@ def dsp_json(player, offered):
 
 def row_patches(player, names):
     """{'main': [...], 'gui': [...]}: the patches `names`, by image."""
-    patches = {target: [n for n in names if n in tool.mods_for(player)] for target, tool in patch_image.IMAGES.items()}
+    patches = {target: [n for n in names if n in tool.mods_for(player)] for target, tool in IMAGES.items()}
     return {target: found for target, found in patches.items() if found}
 
 
@@ -358,7 +361,7 @@ def player_json(player, held_back):
     m = model.load(player)
     entry = {'model': player, 'title': m.title, 'version': m.fw_version, 'update': update_json(player),
              'face': os.path.exists(os.path.join(EMU, 'web', 'patch', 'faces', player + '.webp')), 'mods': offered}
-    for image, tool in patch_image.IMAGES.items():
+    for image, tool in IMAGES.items():
         entry[image] = image_json(image, player, names) if player in tool.sets else None
     entry['dsp'] = dsp_json(player, names)
     entry['live'] = live_json(player)
@@ -370,17 +373,20 @@ def linux_rows(player, held_back):
     """The rows of a Linux player: the mods that go into its update or say why
     not, and the fixes its profile names, which are no mod folders."""
     lay, m, patches = layout.Layout(), model.load(player), patch_linux.mods_for(player)
+    by_row, mixers = routines.by_row(), patch_image.IMAGES['mixer'].mods_for(player) if m.update_mixer else {}
     found = [{'id': name, 'name': name.replace('_', ' ').capitalize(), 'blurb': patches[name].what + '.',
               'guide': patches[name].what + '.', 'description': patches[name].what, 'default': True, 'picture': None,
               'patches': {'player': [name]}, 'withheld': None} for name in m.update_fixes]
     for row in mod_rows.load(lay, player):
+        why = patch_linux.withheld(row.key)
         names = [name for name, patch in patches.items() if patch.what == row.key]
+        mixer = [] if why else [name for name in by_row[row.key] if name in mixers]
         conf = model.parse(read(lay, 'mods', row.key, 'mod.conf'))
-        why = None if names else conf.get('MOD_WITHHELD')
-        if (names or why and mod_rows.supports(row, player)) and row.key not in held_back:
+        if (names or mixer or why and mod_rows.supports(row, player)) and row.key not in held_back:
             found.append({'id': row.key, **texts(lay, row, conf, player), 'description': row.description,
                           'default': row.default == 'on', 'picture': picture(lay, row.key, player),
-                          'patches': {'player': names}, 'withheld': why,
+                          'patches': {**({'player': names} if names or not mixer else {}), **({'mixer': mixer} if mixer else {})},
+                          'withheld': why, 'partOf': row.part_of or None,
                           'listed': conf.get('MOD_PAGE') != 'no'})
     return [{'listed': True, **row, 'browser': False, 'memory': False, 'open': []} for row in found]
 
@@ -400,13 +406,17 @@ def linux_json(player, held_back):
     m, (archive, program), main = model.load(player), patch_linux.program_file(model.load(player)), modelfw.main_file(player)
     if m.container != LINUX_CONTAINER:
         raise SystemExit('export_mods: the page cannot read an update in the container %s' % m.container)
+    offered = linux_rows(player, held_back)
+    mixers = {name for row in offered for name in row['patches'].get('mixer', ())}
     return {'model': player, 'title': m.title, 'version': m.fw_version,
             'update': {'bare': True, 'container': None, 'sections': {'player': 1}, 'file': main[0], 'sha256': main[1],
                        'otherFiles': [], **updater_json(m), 'page': m.fw_page or None},
             'face': os.path.exists(os.path.join(EMU, 'web', 'patch', 'faces', player + '.webp')),
-            'mods': linux_rows(player, held_back), 'main': None, 'gui': None, 'dsp': None, 'live': None,
+            'mods': offered, 'main': None, 'gui': None, 'dsp': None, 'live': None,
+            **({'mixer': image_json('mixer', player, mixers)} if mixers else {}),
             'check': {'openGuiSites': {}},
             'linux': {'archive': archive, 'program': program, 'room': m.update_room, 'sha256': m.update_sha256,
+                      **({'mixer': m.update_mixer} if m.update_mixer else {}),
                       'start': linux_start(m), 'recovery': m.update_recovery, 'notChecked': [*validate.RESIDUAL, m.update_recovery],
                       'patches': {name: {'what': patch.what, 'versions': list(patch.fw_versions),
                                          'rows': list(patch.rows.values()),
@@ -416,7 +426,7 @@ def linux_json(player, held_back):
 
 def manifest():
     held_back = held_back_mods()
-    patched = sorted(set().union(*patch_image.PATCH_SETS.values()), key=model.list_models().index)
+    patched = sorted(set().union(*(tool.sets for tool in IMAGES.values())), key=model.list_models().index)
     players = {player: player_json(player, held_back) for player in patched}
     players.update((m.id, linux_json(m.id, held_back)) for m in map(model.load, model.list_models()) if m.update_room)
     return {'players': players, 'knobs': knobs(held_back), 'elsewhere': elsewhere()}

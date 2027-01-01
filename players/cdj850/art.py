@@ -23,6 +23,7 @@ class CDJ850Art(FaceArt):
     INK = (27, 28, 29)
     JOG_DIMPLES = 24
     JOG_PHASES = 15
+    KNOB_TURN = 240
     HUB = 0.482                         # the jog display's glass, of the platter's radius
 
     def __init__(self, scale, face, deck_label):
@@ -229,7 +230,7 @@ class CDJ850Art(FaceArt):
     def _vinyl_speed_cap(self, p, cx, cy, r, value):
         p.gradient((cx - r + 2, cy - r + 2, cx + r - 2, cy + r - 2),
                    (83, 84, 86), (44, 45, 47), ellipse=True)
-        a = math.radians(150 + value * 240 / 255)
+        a = math.radians(150 + value * self.KNOB_TURN / 255)
         dx, dy = math.cos(a), math.sin(a)
         p.line([(cx + dx * (r - 4), cy + dy * (r - 4)), (cx + dx * 3, cy + dy * 3)],
                (233, 234, 235), 2.6)

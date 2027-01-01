@@ -221,7 +221,7 @@ class FaceDeckView(DeckScreen):
         self.dim = set()                # and of those whose lamp is dim
         self.play_keys = {k.name for k in face.keys if k.name.lower().startswith("play")}
         self.key_rgb = {}               # key name -> the colour lit, for keys with `rgb`
-        self.badge_layers = {}          # badge text or place -> (sprite, position), for lamp badges not as in the body
+        self.badge_layers = {}          # badge text or place -> (sprite, position), for lamp badges lit
         self.indicator_layers = {}      # indicator name -> (sprite, position), for the art's INDICATORS lit
         self.lit_indicators = set()
         self.select_layer = None
@@ -426,7 +426,7 @@ class FaceDeckView(DeckScreen):
         img, pos = (self.art.rgb_sprite(key, rgb, down) if rgb else self.art.dim_sprite(key, key.look) if dim
                     else self.art.key_sprite(key, lit, down, key.look))
         sprite = gfx.surface(img)
-        if down or lit or dim or self.art.KEYS_STAY:
+        if down or lit or dim:
             self.key_layers[key.name] = (sprite, pos)
         else:
             self.key_layers.pop(key.name, None)
@@ -508,6 +508,8 @@ class FaceDeckView(DeckScreen):
     def _light(self, now):
         face = self.face
         rgb = {k.name: color for k in face.keys for off, mask, color in k.rgb if self.link.lit(off, mask)}
+        frame = self.link.latest_frame(time.monotonic())
+        rgb.update((k.name, color) for k in face.keys if k.sent and (color := C.A.lamp_colour(frame, *k.sent)))
         lit = {k.name for k in face.keys if k.lamp and self.link.lit(*face.lamp_bits(k.lamp))} | set(rgb)
         dim = {k.name for k in face.keys if k.name not in lit and face.dim_bits(k)
                and self.link.lit(*face.dim_bits(k))}
@@ -521,13 +523,12 @@ class FaceDeckView(DeckScreen):
             if not lamp:
                 continue
             lit, layer = self.link.lit(*face.lamp_bits(lamp)), text or (x, y)
-            over = lit != face.badges_lit and (lit or self.link.latest_frame(time.monotonic()) is not None)
-            if over == (layer in self.badge_layers):
+            if lit == (layer in self.badge_layers):
                 continue
-            if over:
-                img, pos = self.art.badge_sprite(x, y, text, color, lit)
+            if lit:
+                img, pos = self.art.badge_sprite(x, y, text, color)
                 self.badge_layers[layer] = (gfx.surface(img), pos)
-            sprite, pos = self.badge_layers[layer] if over else self.badge_layers.pop(layer)
+            sprite, pos = self.badge_layers[layer] if lit else self.badge_layers.pop(layer)
             self.dirty.append(pygame.Rect(pos, sprite.get_size()))
         if self.art.INDICATORS:
             on = {name for name, spec in self.art.INDICATORS.items() if self.link.lit(spec[0], spec[1])}
@@ -664,11 +665,13 @@ class FaceDeckView(DeckScreen):
         elif key is not None and key in self.level_keys:
             self.grab_level = (key, y, self._level(key))
         elif key and key.wired and key.latch:
+            self._other_throws(key)
             held = key.name not in self.latched
             self.latched.symmetric_difference_update({key.name})
             self.send(key.datagram("hold" if held else "rel"))
             self._draw_key(key, held)
         elif key and key.wired:
+            self._other_throws(key)
             self.down_key = key
             self.send(key.datagram("hold"))
             self._draw_key(key, True)
@@ -684,6 +687,14 @@ class FaceDeckView(DeckScreen):
             self.grab_jog = _angle(x, y, self.face.jog)
             if self.face.jog_counter:
                 self.jog.touch(math.hypot(x - self.face.jog[0], y - self.face.jog[1]) <= self.face.platter_radius)
+
+    def _other_throws(self, key):
+        """A lever put to one throw leaves the one it was in."""
+        for k in self.face.keys:
+            if key.lever and k.lever == key.lever and k is not key and k.name in self.latched:
+                self.latched.discard(k.name)
+                self.send(k.datagram("rel"))
+                self._draw_key(k, False)
 
     def drag(self, pos):
         x, y = self.units(pos)

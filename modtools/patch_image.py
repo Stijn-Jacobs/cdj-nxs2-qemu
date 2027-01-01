@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Apply code mods to an unpacked firmware image: MAIN's or the display's.
+"""Apply code mods to an unpacked firmware image: MAIN's, the display's or the mixer MCU's.
 
     usage: patch_image.py [--model <id>] <unpacked.bin> <patched.bin> <mod> [<mod>...]
            patch_image.py [--model <id>] --flash <flash.bin> <patched-flash.bin> <mod> [<mod>...]
@@ -23,7 +23,8 @@ on-chip RAM segments' source, and one new load-table record copies them to
 on-chip RAM past the end of the zero-filled area and of the memory pools in it,
 where nothing in the image points. That table, at 0x10, reads as twenty 12-byte records in groups of four;
 the reading fits every record of v1.80 and v1.81, but the boot loader that
-walks the table is not in the image, so it is inferred, not read.
+walks the table is not in the image, so it is inferred, not read. A mixer MCU
+of the same kind has the same table, and its loader is in its image.
 
 A MAIN that carries a DSP program as data can have mods for that too
 (dsppatch.py). They are named like any other and go in after MAIN's own.
@@ -40,7 +41,9 @@ it, for booting a patched MAIN through Pioneer's own bootloader
 (MAIN_BOOT=flash). The window an update is allowed to write is erased first, as
 the real updater does, so no stale bytes stay behind a shorter stream.
 """
+import contextlib
 import functools
+import io
 import os
 import sys
 
@@ -59,6 +62,7 @@ PARTS = {
     'main': ('main', sigpatch.patch),
     'dsp': ('main', dsppatch.patch),
     'gui': ('gui', sigpatch.patch),
+    'mixer': ('mixer', sigpatch.patch),
 }
 # {part: {model: the patches its mod folders declare, with the part's profile}}
 PATCH_SETS = {part: {model: sigpatch.patch_set(getattr(modelfw.player(model), part.upper() + '_PROFILE'), mods)
@@ -103,6 +107,21 @@ class Image:
             if tables:
                 out = sigpatch.patch_tables(out, found.tables, tables, 'patch_image', report, spans)
         return out
+
+    def unpatched(self, data, model):
+        """`data` without the routines of ours that are in it, for an image
+        with a load table. Proven by patching the result again: `data` comes
+        back as it is when that does not give the very same bytes."""
+        found, report = PATCH_SETS[self.parts[0]].get(model), {}
+        if not found or not found.profile.loadtab_n:
+            return data
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.patch(data, list(found.mods), model, report)
+            names = [name for name, (state, _) in report.items() if state == 'present']
+            for candidate in sigpatch.without_segment(found.profile, data, [found.mods[name] for name in names]):
+                if self.patch(candidate, names, model, {}) == data:
+                    return candidate
+        return data
 
 
 IMAGES = {image: Image(image) for image, _ in PARTS.values()}

@@ -2,11 +2,14 @@
 """launcher/booth_hub.py: the deck wire, and the frames the DSP is given.
 The wire is the one hw/dj/common/cdj_booth_tap.c sends."""
 import os
+import shutil
 import socket
 import struct
+import subprocess
 import threading
 import time
 import wave
+from types import SimpleNamespace
 
 import pytest
 
@@ -364,6 +367,75 @@ def test_a_deck_at_96_khz_is_taken_though_its_hello_has_16_bits_for_the_rate():
     assert struct.pack("<8i", 0, 0, 9 << 16, 9 << 16, 0, 0, 0, 0) in got
 
 
+class HeldFile:
+    """A WAV whose writes take `delays` seconds by turns, or fail with None."""
+
+    def __init__(self, path, delays):
+        self.out, self.delays = wave.open(path, "wb"), iter(delays)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.out.close()
+
+    def __getattr__(self, name):
+        return getattr(self.out, name)
+
+    def writeframes(self, pcm):
+        delay = next(self.delays, 0)
+        if delay is None:
+            raise OSError(28, "No space left on device")
+        time.sleep(delay)
+        self.out.writeframes(pcm)
+
+
+def held_file(monkeypatch, *delays):
+    monkeypatch.setattr(booth_hub, "wave", SimpleNamespace(open=lambda path, _mode: HeldFile(path, delays), Error=wave.Error))
+
+
+@pytest.mark.parametrize("delays", [(0, 0, 0.5), (0, 0, None)], ids=["held for half a second", "disk full"])
+def test_a_file_that_is_held_never_holds_the_sound(tmp_path, monkeypatch, capfd, delays):
+    held_file(monkeypatch, *delays)
+    dsp, wav, n = socket.create_server(("127.0.0.1", 0)), tmp_path / "o.wav", 256 * 170
+    dsp.settimeout(5)
+    _port, thread = hub(dsp, "--silence", "--pairs", "1", "--frames", str(n), "--wav", str(wav), "--deck-wav", str(tmp_path / "in"))
+    conn, _ = dsp.accept()
+    conn.settimeout(3)
+    taken, last, longest = 0, time.monotonic(), 0
+    while taken < n:
+        taken += len(data := conn.recv(256 * 8)) // 8
+        assert data
+        now = time.monotonic()
+        longest, last = max(longest, now - last), now
+        conn.sendall(struct.pack("<ii", 5 << 16, -5 << 16) * (len(data) // 8))
+    thread.join(5)
+    conn.close()
+    assert not thread.is_alive() and longest < 0.25
+    if None in delays:
+        assert "not recorded any further" in capfd.readouterr().err
+        return
+    with wave.open(str(wav)) as w:
+        assert w.readframes(n + 1) == struct.pack("<hh", 5, -5) * n
+
+
+def test_a_recording_has_silence_for_what_its_file_was_held_too_long_for(tmp_path, monkeypatch, capfd):
+    held_file(monkeypatch, 0.5)
+    monkeypatch.setattr(booth_hub, "RECORD_S", 1)
+    tone = lambda v: struct.pack("<hh", v, v) * 500
+    recording = booth_hub.Recording(str(tmp_path / "o.wav"), 2, 1000)
+    recording.put(tone(1))
+    time.sleep(0.1)                 # the file has it, and keeps it
+    for v in (2, 3, 4):
+        recording.put(tone(v))
+    time.sleep(0.8)
+    recording.put(tone(5))
+    recording.close()
+    with wave.open(str(tmp_path / "o.wav")) as w:
+        assert w.readframes(9999) == tone(1) + tone(2) + tone(0) + tone(0) + tone(5)
+    assert "1.0 s of" in capfd.readouterr().err
+
+
 def test_behind_a_rate_converter_the_window_counts_in_the_same_time():
     """The DSP answers 320 frames for every 147 the hub sends: the hub goes on
     to the end, never further ahead than its window and a group of its own
@@ -479,23 +551,220 @@ def test_the_speakers_get_the_master_and_never_half_a_frame():
     listener.close()
 
 
-def test_a_deck_the_hub_does_not_read_is_held_up_within_half_a_second_of_sound():
+def level(bus, channel, sample=10000):
+    """A player's sample as the mixer's converters give it, in parts of itself."""
+    d = booth_hub.DeckStream()
+    d.feed(hello(channel) + block(0, [(sample, -sample)] * 256))
+    bus.add(d)
+    left, right = struct.unpack_from("<2i", bus.pull(256), channel * 8)
+    assert left == -right
+    del bus.decks[channel]
+    return left / (sample << 16)
+
+
+# A made-up program's TRIM table: an even track, loaded to 9 dB from the centre to the top.
+TABLE = [x / (1 + 1.6368 * x * (1 - x)) for x in (min(s, 253) / 253 for s in range(256))]
+
+
+def image(*rows):
+    return b"\x01\x02\x03\x04" * 5 + b"".join(struct.pack("<256f", *row) + b"\x05\x00\x00\x00" for row in rows)
+
+
+def test_the_trim_table_is_found_by_its_shape():
+    volume = [(s / 253) ** 2 if s < 253 else 1 for s in range(256)]     # 12 dB at the centre
+    dented = TABLE[:60] + [0.9] + TABLE[61:]
+    assert booth_hub.trim_table(image(volume, dented, [1] * 256, TABLE, volume)) == pytest.approx(TABLE, abs=1e-6)
+    assert booth_hub.trim_table(image(TABLE, TABLE)) == pytest.approx(TABLE, abs=1e-6)
+    assert booth_hub.trim_table(image(volume, dented)) is None
+    other = [v * 0.99 if s < 253 else v for s, v in enumerate(TABLE)]
+    assert booth_hub.trim_table(image(TABLE, other)) is None            # which of the two is not known
+    assert booth_hub.trim_table(b"") is None
+
+
+def test_trim_on_line_works_before_the_converters_as_on_digital():
+    """The DJM-900NXS2: its DSP leaves LINE and PHONO alone from step 25 on."""
+    from launcher.mixer_panel import layout
+    lay = layout("djm900nxs2")
+    at = {f["name"]: f["at"] for f in lay["fields"]}
+    trims = booth_hub.LineTrims(lay, TABLE)
+    bus = booth_hub.Lockstep(1, trims=trims)
+
+    def reading(step):
+        return round(8 + step * 1007 / 255)
+
+    def gain(n, trim=None, source=None):
+        if trim is not None:
+            trims.hear("mx sent p0x%x:%d:w10\n" % (at["ch%d_trim" % n], trim))
+        if source is not None:
+            trims.hear("mx sent p0x%x:%d:w8\n" % (at["ch%d_input" % n], source))
+        return level(bus, n - 1)
+    assert gain(1) == pytest.approx(TABLE[128], abs=2e-3)       # the centre, LINE: as the mixer starts
+    assert gain(1, 1023) == 1
+    assert gain(2) == pytest.approx(TABLE[128], abs=2e-3)       # each channel its own knob
+    for step in range(26, 256, 23):
+        assert gain(1, reading(step)) == pytest.approx(TABLE[step], abs=2e-3)
+    assert gain(1, 1015) == 1
+    between = [gain(1, r) for r in range(400, 410)]             # no steps
+    assert all(a < b for a, b in zip(between, between[1:]))
+    assert gain(1, 0) == gain(1, 100) == pytest.approx(TABLE[25], abs=1e-4)     # below step 25 the program does the rest
+    assert gain(1, 100, source=2) == pytest.approx(TABLE[25], abs=1e-4)
+    assert gain(1, 100, source=8) == 1                          # DIGITAL: the program does it all
+    trims.hear("mx state pnl 00\n")
+    trims.hear("nonsense\n")
+    assert gain(1) == 1
+
+
+def test_without_trims_a_players_sound_is_untouched():
+    assert level(booth_hub.Lockstep(1), 0) == 1
+
+
+def test_the_trims_follow_the_mixers_relay():
+    """From a real relay: what was set before the hub came, and what comes after."""
+    from launcher.mixer_panel import layout
+    from launcher.mixer_relay import Relay
+    lay = layout("djm900nxs2")
+    at = next(f["at"] for f in lay["fields"] if f["name"] == "ch3_trim")
+    relay = Relay("djm900nxs2", "mx", 0, 0)
+    port = next(k.fileobj.getsockname()[1] for k in relay.sel.get_map().values() if k.data is relay.apps)
+    stop = threading.Event()
+
+    def until(ready):
+        end = time.monotonic() + 5
+        while not ready():
+            relay.step(0.05)
+            assert time.monotonic() < end
+    trims = booth_hub.LineTrims(lay, TABLE)
+    with socket.create_connection(("127.0.0.1", port)) as window:
+        window.sendall(b"mx p0x%x:1023:w10\n" % at)
+        until(lambda: relay.levels)
+        threading.Thread(target=trims.follow, args=(port, stop), daemon=True).start()
+        until(lambda: trims.scales[2] == booth_hub.LineTrims.FULL)
+        window.sendall(b"mx p0x%x:512:w10\n" % at)
+        until(lambda: trims.scales[2] < booth_hub.LineTrims.FULL / 2)
+        assert trims.scales[0] == trims.scales[2]
+    stop.set()
+
+
+# What cdj_booth_tap.c takes of QEMU and glib, in the C library's own words.
+STUBS = {
+    "qemu/osdep.h": """#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <unistd.h>
+#define g_strdup strdup
+#define g_new0(t, n) calloc(n, sizeof(t))
+#define g_strfreev(v) ((void)(v))
+static inline char *g_strdup_printf(const char *f, unsigned v) { char *s = malloc(16); snprintf(s, 16, f, v); return s; }
+static inline char **g_strsplit(const char *s, const char *by, int n)
+{ char **v = calloc(n + 1, sizeof(*v)), *c = strdup(s); for (int i = 0; i < n; i++) v[i] = strsep(&c, by); return v; }
+static inline int g_strv_length(char **v) { int n = 0; while (v[n]) n++; return n; }
+""",
+    "cdj_getenv.h": "", "qapi/error.h": "",
+    "qemu/bswap.h": """#define stl_le_p(p, v) do { uint32_t x_ = (v); memcpy(p, &x_, 4); } while (0)
+#define stw_le_p(p, v) do { uint16_t x_ = (v); memcpy(p, &x_, 2); } while (0)
+static inline uint32_t ldl_le_p(const void *p) { uint32_t x; memcpy(&x, p, 4); return x; }
+""",
+    "qemu/error-report.h": "#define info_report(...) ((void)0)\n#define warn_report(...) ((void)0)\n",
+    "qemu/sockets.h": """#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
+typedef struct { char *host, *port; } InetSocketAddress;
+#define socket_set_nodelay(fd) ((void)0)
+static inline int inet_connect_saddr(InetSocketAddress *a, void *e)
+{ struct sockaddr_in s = { .sin_family = AF_INET, .sin_port = htons(atoi(a->port)) }; int fd = socket(AF_INET, SOCK_STREAM, 0);
+  inet_pton(AF_INET, a->host, &s.sin_addr); return connect(fd, (void *)&s, sizeof(s)) ? -1 : fd; }
+static inline ssize_t qemu_send_full(int fd, const void *b, size_t n)
+{ size_t d = 0; while (d < n) { ssize_t k = send(fd, (const char *)b + d, n - d, 0); if (k <= 0) break; d += k; } return d; }
+""",
+}
+DECK = """#include "cdj_booth_tap.h"
+#include <signal.h>
+int main(void)
+{ signal(SIGPIPE, SIG_IGN);      /* as QEMU does */
+  CdjBoothTap *t = cdj_booth_tap_open("test", 44100);
+  for (uint32_t k = 1;; k++) { cdj_booth_tap_put(t, k & 0x7fff, 0); if (k % 256 == 0) { printf("%u\\n", k); fflush(stdout); } } }
+"""
+
+
+def until(true, seconds=20):
+    end = time.monotonic() + seconds
+    while not true():
+        assert time.monotonic() < end
+        time.sleep(0.01)
+
+
+@pytest.mark.parametrize("version, told", [(1, b""), (2, booth_hub.TAKEN.pack(256))])
+def test_a_deck_hears_how_much_the_hub_has_had(version, told):
+    bus = SimpleNamespace(room=lambda deck: True, add=lambda deck: None, drop=lambda deck: None, wake=lambda: None)
+    hub_end, deck_end = socket.socketpair()
+    threading.Thread(target=booth_hub.serve_deck, args=(hub_end, bus, (), 44100), daemon=True).start()
+    with deck_end:
+        deck_end.settimeout(20)
+        deck_end.sendall(b"CBTH" + struct.pack("<BBH", version, 1, 44100) + block(0, [(1, 1)] * 256))
+        deck_end.shutdown(socket.SHUT_WR)
+        said = b""
+        while part := deck_end.recv(64):
+            said += part
+    assert said[-4:] == told
+
+
+@pytest.fixture(scope="module")
+def deck_program(tmp_path_factory):
+    """cdj_booth_tap.c as a deck that plays as fast as it may and says how many frames it has put."""
+    cc = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+    if os.name == "nt" or not cc:
+        pytest.skip("no POSIX C compiler")
+    at = tmp_path_factory.mktemp("tap")
+    for name, text in dict(STUBS, **{"deck.c": DECK}).items():
+        (at / name).parent.mkdir(exist_ok=True)
+        (at / name).write_text(text)
+    common = os.path.join(os.path.dirname(booth_hub.__file__), "..", "hw", "dj", "common")
+    for name in ("cdj_booth_tap.c", "cdj_booth_tap.h"):
+        shutil.copy(os.path.join(common, name), at)
+    subprocess.run([cc, "-std=gnu11", "-D_GNU_SOURCE", "-D_DARWIN_C_SOURCE", "-O1", "-I", str(at), str(at / "deck.c"),
+                    str(at / "cdj_booth_tap.c"), "-o", str(at / "deck")], check=True)
+    return str(at / "deck")
+
+
+def test_a_deck_the_hub_does_not_read_is_held_up_within_half_a_second_of_sound(deck_program, tmp_path):
     """Else it runs on beside a slower mixer, and its sound comes that much later."""
     listener = booth_hub.listen("127.0.0.1", 0)
-    # The deck's end as cdj_booth_tap.c sets it.
-    deck_end = socket.create_connection(listener.getsockname())
-    deck_end.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, booth_hub.SOCKET_BYTES)
-    conn, _ = listener.accept()
-    deck_end.settimeout(0.3)
-    held = 0
+    listener.settimeout(20)
+    said = tmp_path / "said"
+
+    def put():
+        lines = said.read_text().split("\n")[:-1]
+        return int(lines[-1]) if lines else 0
+
+    with open(said, "w") as out:
+        deck = subprocess.Popen([deck_program], stdout=out,
+                                env=dict(os.environ, CDJ_BOOTH="127.0.0.1:%d:2" % listener.getsockname()[1]))
     try:
-        while held < 4_000_000:
-            held += deck_end.send(bytes(1032))
-    except socket.timeout:
-        pass
-    for s in (deck_end, conn, listener):
-        s.close()
-    assert held < 44100 * booth_hub.FRAME_BYTES / 2
+        conn, _ = listener.accept()
+        until(lambda: put() > 4096)
+        time.sleep(0.5)
+        ahead = put()
+        time.sleep(0.5)
+        assert put() == ahead < 44100 / 2
+        # Read and told so, it goes on, and nothing is lost on the way.
+        stream = booth_hub.DeckStream()
+        conn.settimeout(20)
+        while stream.sent < 200_000:
+            stream.feed(conn.recv(65536))
+            conn.sendall(booth_hub.TAKEN.pack(stream.sent))
+        assert (stream.version, stream.channel, stream.lost) == (2, 2, 0)
+        conn.close()                    # a hub that hangs up ends the tap, and the deck plays on
+        at = put()
+        until(lambda: put() > at + 100_000)
+    finally:
+        deck.kill()
+        deck.wait()
+        listener.close()
 
 
 def test_both_ends_of_a_decks_socket_agree_on_its_size():

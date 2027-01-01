@@ -67,12 +67,14 @@ static uint8_t get1(uint32_t a) { uint8_t v; address_space_read(NULL, a, 0, &v, 
 #define SCSCR (SCIF + 8)
 #define SCFCR (SCIF + 0x18)
 
+static Sh7269Dmac *dmac;
+
 static void init(void)
 {
     static MemoryRegion sys;
     static SuperHCPU cpu;
     static int far_end;
-    Sh7269Dmac *dmac = sh7269_dmac_init(&sys, &cpu, NULL);
+    dmac = sh7269_dmac_init(&sys, &cpu, NULL);
 
     sh7269_scif_init(&sys, SCIF, 7, dmac, (Chardev *)&far_end);
     for (unsigned i = 0; i < FRAME; i++) put1(TX_BUF + i, 0x40 + i);
@@ -104,7 +106,9 @@ static void end_of(unsigned ch, uint16_t enable)
 /* One frame, with so many answers there before the DMA may take them. */
 static void frame(unsigned n, unsigned early)
 {
+    assert(sh7269_dmac_left(dmac, 0x9E) == 0);
     put1(DMAC + 0x1F, get1(DMAC + 0x1F) | 1);
+    assert(sh7269_dmac_left(dmac, 0x9E) == FRAME);  /* what a slave's master may clock */
     put1(DMAC + 0x0F, get1(DMAC + 0x0F) | 1);
     bring(early);
     put2(SCSCR, get2(SCSCR) | 0xC8);

@@ -261,12 +261,15 @@ class Model:
         self.guest_smp = values.get("MODEL_GUEST_SMP", "")
         self.player = values.get("MODEL_PLAYER", "")
         # A mod written into the player's own update (modtools/patch_linux.py).
-        self.update_room = int(values["MODEL_UPDATE_ROOM"], 0) if values.get("MODEL_UPDATE_ROOM") else None
+        # None for one that is closed; "unproven" opens for a trial.
+        self.update_closed = values.get("MODEL_UPDATE_CLOSED", "")
+        shut = self.update_closed and (self.update_closed, os.environ.get("CDJ_PATCH_WITHHELD")) != ("unproven", "1")
+        self.update_room = int(values["MODEL_UPDATE_ROOM"], 0) if values.get("MODEL_UPDATE_ROOM") and not shut else None
+        self.update_mixer = values.get("MODEL_UPDATE_MIXER", "")
         self.update_fixes = {name: (row, what) for name, row, what in
                              (line.split(None, 2) for line in values.get("MODEL_UPDATE_FIXES", "").splitlines() if line.strip())}
         self.update_sha256 = values.get("MODEL_UPDATE_SHA256", "")
         self.update_recovery = values.get("MODEL_UPDATE_RECOVERY", "")
-        self.update_closed = values.get("MODEL_UPDATE_CLOSED", "")
         self.player_unit = values.get("MODEL_PLAYER_UNIT", "")
         self.standins = values.get("MODEL_STANDINS", "").split()
         self.screen = values.get("MODEL_SCREEN", "")

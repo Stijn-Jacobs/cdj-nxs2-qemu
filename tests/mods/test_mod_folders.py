@@ -13,9 +13,9 @@ from launcher import model
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FOLDERS = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(EMU, "mods", "*", "mod.conf")))
 FOLDERS.append(os.path.join(EMU, "docs", "mod-template"))
-ORDER = ["MOD_ENV", "MOD_ON", "MOD_OFF", "MOD_DEFAULT", "MOD_MODELS", "MOD_DATA", "MOD_MEMORY", "MOD_STICK", "MOD_NEEDS",
-         "MOD_DESCRIPTION", "MOD_NAME", "MOD_BLURB", "MOD_GUIDE", "MOD_BROWSER", "MOD_PAGE", "MOD_WITHHELD"]
-OPTIONAL = {"MOD_MEMORY", "MOD_STICK", "MOD_NEEDS", "MOD_NAME", "MOD_BLURB", "MOD_GUIDE", "MOD_BROWSER", "MOD_PAGE",
+ORDER = ["MOD_ENV", "MOD_ON", "MOD_OFF", "MOD_DEFAULT", "MOD_MODELS", "MOD_DATA", "MOD_MEMORY", "MOD_PART_OF", "MOD_STICK",
+         "MOD_NEEDS", "MOD_DESCRIPTION", "MOD_NAME", "MOD_BLURB", "MOD_GUIDE", "MOD_BROWSER", "MOD_PAGE", "MOD_WITHHELD"]
+OPTIONAL = {"MOD_MEMORY", "MOD_PART_OF", "MOD_STICK", "MOD_NEEDS", "MOD_NAME", "MOD_BLURB", "MOD_GUIDE", "MOD_BROWSER", "MOD_PAGE",
             "MOD_WITHHELD"}
 
 

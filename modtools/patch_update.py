@@ -24,6 +24,9 @@ With no mod named, every section is copied through untouched -- a repack
 that reproduces the input byte for byte, useful for proving the container
 handling itself is not what changed.
 
+A mod can have options that are mods of their own (MOD_PART_OF): they go in
+with it, --without <option> leaves one out.
+
 A player whose updater writes only a newer version (its profile says so)
 gets the label of each section a mod is in raised by a fourth digit, "Ver1.871"
 for 1.87; the program, and the version the player shows, stay as they are.
@@ -114,6 +117,7 @@ TARGETS = {
     'main': (lambda section, fw: decode_main(section, fw.main_off, verify=False),
              lambda section, image, fw: encode_main(section, image, fw.main_off), patch_image.IMAGES['main']),
     'player': (None, None, patch_linux),    # read and written by its container
+    'mixer': (None, None, patch_image.IMAGES['mixer']),
 }
 
 
@@ -144,7 +148,7 @@ def held(sections, fw, model, reg, names):
     for name in names:
         target, mod = reg[name]
         section = sections[fw.sections[target] - 1]
-        container = modelfw.container(fw)
+        container = modelfw.container(fw, target)
         image = container.decode(section) if container else TARGETS[target][0](section, fw)[3]
         mod.patch(image, [name], model, report, {})
     return bool(names) and all(report[name][0] == 'present' for name in names)
@@ -187,6 +191,14 @@ def main():
         bump = args[i + 1]
         del args[i:i + 2]
 
+    without = []
+    while '--without' in args:
+        i = args.index('--without')
+        if i + 1 == len(args):
+            die('--without needs the name of an option of a mod')
+        without.append(args[i + 1])
+        del args[i:i + 2]
+
     key = None
     if '--key' in args:
         i = args.index('--key')
@@ -223,8 +235,14 @@ def main():
 
     # A row's name wins over a patch of the same name: `osc` is the whole osc
     # row (osc + oscbeat), not its first patch alone.
+    asked, options = args[2:], routines.parts()
+    offered = [option for arg in asked for option in options.get(arg, ())]
+    for option in without:
+        if option not in offered or option in asked:
+            die('--without %s: that is no option of a mod asked for' % option)
+    asked += [option for option in offered if rows.get(option) and option not in [*asked, *without]]
     names = []
-    for arg in args[2:]:
+    for arg in asked:
         if rows.get(arg):
             expanded = rows[arg]
         elif arg in rows:
@@ -270,6 +288,7 @@ def main():
             die("this update was already changed by another tool (its version is %s); start from the maker's own file"
                 % upd.section_version(section))
         if container:
+            container = modelfw.container(fw, target)
             try:
                 image, version = container.decode(section), container.version(section)
             except ValueError as e:

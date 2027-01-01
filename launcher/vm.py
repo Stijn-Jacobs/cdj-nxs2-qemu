@@ -70,7 +70,7 @@ from linux import image
 from midi import profiles
 from scripts.run import cdj_monsock
 
-from . import chain, controller, cores, deck_panel, emmc, headphones, host, mcu_chips, mixer_dsp, model, mods, snapshot, stick_copy, units, vm_snapshot
+from . import chain, controller, cores, deck_panel, emmc, headphones, host, mcu_chips, mixer_dsp, model, mods, real_stick, snapshot, stick_copy, units, vm_snapshot
 from .boot_deck import CODE_CACHE, window_display
 from .chain import RunFile, nonempty, say
 from .deck import link_group
@@ -463,11 +463,14 @@ def keep_sticks(lay, m, argv, env):
         return None
     kept = stick_copy.Copies(lay, m.id)
     first = _drive_at(argv, "stick")
-    argv[first] = _drive(kept.add(stick(lay, env)), "stick", "raw", WHEN_FULL)
+    if not real_stick.served(stick(lay, env)):
+        argv[first] = _drive(kept.add(stick(lay, env)), "stick", "raw", WHEN_FULL)
     if any(",id=stick2," in a for a in argv):
         argv[_drive_at(argv, "stick2")] = _drive(kept.add(env["MEDIA_IMG_SRC2"]), "stick2", "raw", WHEN_FULL)
     elif m.records_to == 2:
         argv[first + 1:first + 1] = ["-drive", _drive(kept.add(None), "stick2", "raw", WHEN_FULL)]
+    if not kept.planned:
+        return None
     kept.make()
     return kept
 
@@ -539,6 +542,23 @@ def _say_silent(m, mcus, env):
             % " and ".join(roles))
 
 
+def patched_mcu_image(lay, m, row, image_path, env):
+    """The firmware image of an MCU: a copy with the routines in it of the mods
+    that are on, for the part the row's port is named after (cdj.mixer:
+    mixer_<name>.s), or the image itself when there are none."""
+    part = row.name.rsplit(".", 1)[-1]
+    names = mods.mcu_routines(lay, m.id, part, env)
+    if not names:
+        return image_path
+    out = os.path.join(lay.tmp, "cdj-vm-%s-%s.bin" % (m.id, part))
+    done = subprocess.run(mods.patch_argv(lay, m.id, image_path, out, *names), capture_output=True, text=True)
+    for line in done.stdout.splitlines():
+        say(line)
+    if done.returncode:
+        raise SystemExit("the firmware of %s is not patched: %s" % (row.name, done.stderr.strip()))
+    return out
+
+
 def mcu_links(lay, m, qemu, env):
     """The player's sub-MCUs that run their own firmware (MODEL_MCU), unless
     CDJ_MCU=0 (a row with a dsp= mark and no dsprom=: with CDJ_MIXER_DSP=1): the options that
@@ -567,6 +587,7 @@ def mcu_links(lay, m, qemu, env):
         if not os.path.isfile(image_path):
             missing.add(os.path.basename(image_path))
             continue
+        image_path = patched_mcu_image(lay, m, row, image_path, env)
         extra = mixer_dsp.chain(row, image_path, env, m.id, m.mixer_dsp_horizon, m.mixer_dsp_poll_sigs) if mcu_chips.mark(row, "dsp") else ([], [], [])
         if not extra:
             continue

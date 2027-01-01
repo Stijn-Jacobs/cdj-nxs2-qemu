@@ -27,13 +27,18 @@ at real time (--rate frames a second), so that a mixer without players starts
 and runs as one with players; the first deck takes over the pace, and when the
 last one goes the silence does again.
 
-    booth_hub.py --listen 41900 --dsp 41870 --decks 2 --wav out.wav
-    booth_hub.py ... --tone 1:1000:-20      channel 1 is a sine instead of a deck
-    booth_hub.py ... --silence --rate 96000     a mixer that runs at 96 kHz, players or not
+    python3 . launcher.booth_hub --listen 41900 --dsp 41870 --decks 2 --wav out.wav
+    ... --tone 1:1000:-20      channel 1 is a sine instead of a deck
+    ... --silence --rate 96000     a mixer that runs at 96 kHz, players or not
+
+With --trims the hub is also the wire from the players to the converters of a
+mixer whose TRIM knobs sit on it (its mixer_panel.json has a "line_trim").
 """
 import argparse
 import array
+import json
 import math
+import os
 import signal
 import socket
 import struct
@@ -42,9 +47,12 @@ import threading
 import time
 import wave
 
+from launcher.mixer_relay import initial, moved
+
 MAGIC = b"CBTH"
 HELLO = struct.Struct("<4sBBH")
 BLOCK = struct.Struct("<IHH")
+TAKEN = struct.Struct("<I")
 CHANNELS = 4
 FRAME_BYTES = 4                 # one deck frame: int16 left, right
 STEP = 256                      # frames per frame-group sent to the DSP
@@ -52,8 +60,10 @@ CATCH_UP = 0.05                 # seconds of silence the hub makes up for after 
 HOLD = 16 * STEP                # frames a deck may be ahead before its socket is left unread
 # What the system may hold of a deck's socket, 93 ms. Left to themselves macOS and
 # Linux let it grow to megabytes: a deck beside a mixer slower than real time then
-# runs on, and its sound comes seconds late.
+# runs on, and its sound comes seconds late. macOS holds 320 KB all the same, so a
+# deck also hears how many of its frames the hub has had (TAKEN).
 SOCKET_BYTES = 16384
+RECORD_S = 30                   # seconds of sound a recording keeps while its file takes none
 
 
 class DeckStream:
@@ -63,6 +73,7 @@ class DeckStream:
     def __init__(self):
         self.raw = bytearray()
         self.channel = None
+        self.version = None
         self.rate = None
         self.frames = bytearray()
         self.first = None           # the deck's own count of the first frame it sent
@@ -77,9 +88,9 @@ class DeckStream:
             if len(self.raw) < HELLO.size:
                 return
             magic, version, channel, rate = HELLO.unpack_from(self.raw)
-            if magic != MAGIC or version != 1 or channel >= CHANNELS:
+            if magic != MAGIC or version not in (1, 2) or channel >= CHANNELS:
                 raise ValueError("not a booth deck: %r version %d channel %d" % (magic, version, channel))
-            self.channel, self.rate = channel, rate
+            self.channel, self.version, self.rate = channel, version, rate
             del self.raw[:HELLO.size]
         while len(self.raw) >= BLOCK.size:
             first, count, _ = BLOCK.unpack_from(self.raw)
@@ -129,14 +140,97 @@ class Tone:
         return bytes(out)
 
 
+def trim_table(image):
+    """The gains by which a mixer's DSP program turns its digital inputs up
+    and down, one for each of TRIM's 256 steps, found in the program's image by
+    their shape: they never fall, begin at 0, end at exactly 1 and have the
+    centre 9 dB under that, the +9 dB of the knob's scale. None if there is not
+    exactly one such row."""
+    size, top, found = struct.calcsize("<256f"), struct.pack("<2f", 1, 1), set()
+    at = image.find(top)
+    while at >= 0:
+        start = at + len(top) - size
+        if start >= 0 and image[start:start + 4] == bytes(4):
+            row = struct.unpack_from("<256f", image, start)
+            if all(low <= high for low, high in zip(row, row[1:])) and abs(20 * math.log10(row[128] or 1) + 9) < 0.5:
+                found.add(row)
+        at = image.find(top, at + 1)
+    return found.pop() if len(found) == 1 else None
+
+
+class LineTrims:
+    """What the TRIM knobs of a mixer do to a player's sound before its
+    converters, by the layout's "line_trim" (launcher/mixer_panel.py) and the
+    table of the mixer's own program (trim_table). They turn as the user turns
+    them: the relay (mixer_relay.py) tells this as it tells a window."""
+
+    FULL = 1 << 16              # a 16-bit sample as the high half of a word
+
+    def __init__(self, lay, table):
+        self.spec, self.table = lay["line_trim"], table
+        self.fields = {f["name"]: f for f in lay["fields"]}
+        self.controls = initial(lay)
+        self.scales = self.work_out()
+
+    def work_out(self):
+        return [self.scale(n + 1) for n in range(CHANNELS)]
+
+    def scale(self, n):
+        source, knob = self.fields["ch%d_input" % n], self.fields["ch%d_trim" % n]
+        if self.controls[source["at"]] & source["mask"] not in self.spec["inputs"]:
+            return self.FULL
+        # A knob has no steps: between two of the table's it is in between.
+        first, last = self.spec["travel"]
+        reading = int.from_bytes(self.controls[knob["at"]:knob["at"] + 2], "little")
+        place = (reading - first) * (len(self.table) - 1) / (last - first)
+        place = min(max(place, self.spec["from_step"]), len(self.table) - 1)
+        step = min(int(place), len(self.table) - 2)
+        return round(self.FULL * (self.table[step] + (self.table[step + 1] - self.table[step]) * (place - step)))
+
+    def hear(self, line):
+        """A line of the relay's: <tag> sent p<off>:<val>:<op>."""
+        words = line.split()
+        if len(words) == 3 and words[1] == "sent":
+            self.turn(moved(self.controls, words[2]))
+
+    def turn(self, controls):
+        """The mixer's controls frame as it is now."""
+        self.controls = controls
+        self.scales = self.work_out()
+
+    def follow(self, port, stop):
+        """Hears the relay for as long as the hub runs."""
+        while not stop.is_set():
+            try:
+                with socket.create_connection(("127.0.0.1", port)) as s, s.makefile("r", encoding="ascii", errors="replace") as lines:
+                    for line in lines:
+                        self.hear(line)
+            except OSError:
+                pass
+            stop.wait(0.5)
+
+
+def line_trims(lay, image):
+    """The LineTrims of a mixer of that layout with the DSP program in that
+    file; None for a mixer without them, or when the program has no table."""
+    if "line_trim" not in lay:
+        return None
+    with open(image, "rb") as f:
+        table = trim_table(f.read())
+    if not table:
+        print("no TRIM table in %s: TRIM does nothing on LINE and PHONO" % image, flush=True)
+    return LineTrims(lay, table) if table else None
+
+
 class Lockstep:
     """The decks on their channels, and the frame groups they make together."""
 
-    def __init__(self, expect=1, pairs=CHANNELS, record=None, silence=0):
+    def __init__(self, expect=1, pairs=CHANNELS, record=None, silence=0, trims=None):
         self.expect = expect        # decks to wait for before the first group
         self.pairs = pairs          # stereo pairs in a frame: the DSP's -pcmin lanes / 2
         self.record = record        # called with (channel, pcm) for what each deck contributes to a group
         self.silence = silence      # frames a second of silence while no deck is there; 0 = wait for the decks
+        self.trims = trims          # LineTrims, or None: the players' sound as it is
         self.due = None             # when the next group of silence goes out
         self.lock = threading.Condition()
         self.decks = {}
@@ -206,8 +300,9 @@ class Lockstep:
             if channel >= self.pairs:
                 continue            # the DSP has no lane for this deck
             samples = array.array("h", pcm)
-            out[channel * 2::width] = array.array("i", [s << 16 for s in samples[0::2]])
-            out[channel * 2 + 1::width] = array.array("i", [s << 16 for s in samples[1::2]])
+            scale = self.trims.scales[channel] if self.trims else LineTrims.FULL
+            out[channel * 2::width] = array.array("i", [s * scale for s in samples[0::2]])
+            out[channel * 2 + 1::width] = array.array("i", [s * scale for s in samples[1::2]])
         if sys.byteorder == "big":
             out.byteswap()
         return out.tobytes()
@@ -224,6 +319,8 @@ def serve_deck(conn, bus, tones_taken, rate):
             if not data:
                 break
             deck.feed(data)
+            if deck.version == 2:
+                conn.sendall(TAKEN.pack(deck.sent & 0xFFFFFFFF))
             if deck.channel is not None and not registered:
                 if deck.channel in tones_taken:
                     raise ValueError("channel %d is a tone" % deck.channel)
@@ -294,8 +391,79 @@ class Speakers:
             self.missed += (len(data) - sent - whole) // 4
 
 
-def read_out(dsp, writer, lanes, stats, *speakers):
-    """The DSP's frames out, `lanes` int32 samples each, written 16-bit and
+class Recording(threading.Thread):
+    """A 16-bit WAV that a thread of its own writes: a disk or a virus scanner
+    that holds the file never holds up the sound. Past RECORD_S of sound that
+    wait for the file the recording has silence, as long as what it misses."""
+
+    def __init__(self, path, channels, rate):
+        super().__init__(daemon=True)
+        self.path, self.channels, self.rate = path, channels, rate
+        self.most = RECORD_S * rate * channels * 2
+        self.lock = threading.Condition()
+        self.parts = []             # what waits for the file: PCM, or the number of bytes missed
+        self.waiting = 0            # bytes of PCM among them
+        self.missed = 0
+        self.ended = self.failed = False
+        self.start()
+
+    def put(self, pcm):
+        """Never waits. `pcm` is whole frames."""
+        with self.lock:
+            if self.failed:
+                return
+            if self.waiting + len(pcm) <= self.most:
+                self.parts.append(pcm)
+                self.waiting += len(pcm)
+            else:
+                self.missed += len(pcm)
+                if self.parts and isinstance(self.parts[-1], int):
+                    self.parts[-1] += len(pcm)
+                else:
+                    self.parts.append(len(pcm))
+            self.lock.notify()
+
+    def run(self):
+        try:
+            with wave.open(self.path, "wb") as out:
+                out.setparams((self.channels, 2, self.rate, 0, "NONE", "not compressed"))
+                while True:
+                    with self.lock:
+                        while not self.parts and not self.ended:
+                            self.lock.wait()
+                        if not self.parts:
+                            return
+                        parts, self.parts = self.parts, []
+                    for part in parts:
+                        self._write(out, part)
+        except (OSError, wave.Error) as e:
+            with self.lock:
+                self.failed, self.parts = True, []
+            print("booth hub: %s is not recorded any further: %s" % (self.path, e), file=sys.stderr, flush=True)
+
+    def _write(self, out, part):
+        if isinstance(part, int):
+            second = self.rate * self.channels * 2
+            for at in range(0, part, second):
+                out.writeframes(bytes(min(second, part - at)))
+            return
+        out.writeframes(part)
+        with self.lock:
+            self.waiting -= len(part)
+
+    def close(self):
+        """Waits until the file has everything."""
+        with self.lock:
+            self.ended = True
+            self.lock.notify()
+        self.join()
+        if self.missed:
+            print("booth hub: %.1f s of %s are silence, its file was held for too long"
+                  % (self.missed / (2 * self.channels * self.rate), self.path), file=sys.stderr)
+
+
+def read_out(dsp, recording, lanes, stats, *speakers):
+    """The DSP's frames out, `lanes` int32 samples each, recorded 16-bit and
     played by `speakers`."""
     size = lanes * 4
     buf = bytearray()
@@ -307,11 +475,11 @@ def read_out(dsp, writer, lanes, stats, *speakers):
             buf += data
             whole = len(buf) // size * size
             if whole:
-                if writer or speakers:
+                if recording or speakers:
                     # The high half of each little-endian word.
                     halves = array.array("h", bytes(buf[:whole]))[1::2]
-                if writer:
-                    writer.writeframes(halves.tobytes())
+                if recording:
+                    recording.put(halves.tobytes())
                 for s in speakers:
                     pair = array.array("h", bytes(whole // size * 4))
                     pair[0::2], pair[1::2] = halves[s.lane::lanes], halves[s.lane + 1::lanes]
@@ -355,10 +523,16 @@ def run(args, stop):
 
     def record(channel, pcm):
         if channel not in copies:
-            copies[channel] = wave.open("%s-deck%d.wav" % (args.deck_wav, channel), "wb")
-            copies[channel].setparams((2, 2, args.rate, 0, "NONE", "not compressed"))
-        copies[channel].writeframes(pcm)
-    bus = Lockstep(args.decks, args.pairs, record if args.deck_wav else None, args.rate if args.silence else 0)
+            copies[channel] = Recording("%s-deck%d.wav" % (args.deck_wav, channel), 2, args.rate)
+        copies[channel].put(pcm)
+    trims = None
+    if args.trims:
+        path, _, port = args.trims.rpartition(":")
+        with open(path, encoding="utf-8") as f:
+            trims = line_trims(json.load(f), args.trim_image)
+        if trims:
+            threading.Thread(target=trims.follow, args=(int(port), stop), daemon=True).start()
+    bus = Lockstep(args.decks, args.pairs, record if args.deck_wav else None, args.rate if args.silence else 0, trims)
     tones = []
     for spec in args.tone:
         channel, hz, db = spec.split(":")
@@ -371,16 +545,11 @@ def run(args, stop):
         return 0
     dsp.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     print("booth hub: mixer connected", file=sys.stderr, flush=True)
-    writer = None
-    if args.wav:
-        writer = wave.open(args.wav, "wb")
-        writer.setnchannels(args.lanes)
-        writer.setsampwidth(2)
-        writer.setframerate(dsp_rate)
+    recording = Recording(args.wav, args.lanes, dsp_rate) if args.wav else None
     stats = {"out": 0}
     speakers = [Speakers(port, args.wait, stop, what, lane) for port, what, lane in
                 ((args.speakers, "speakers", 0), (args.phones, "headphones", args.lanes - 2)) if port]
-    reader = threading.Thread(target=read_out, args=(dsp, writer, args.lanes, stats, *speakers), daemon=True)
+    reader = threading.Thread(target=read_out, args=(dsp, recording, args.lanes, stats, *speakers), daemon=True)
     reader.start()
     taken = {t.channel for t in tones}
 
@@ -430,8 +599,8 @@ def run(args, stop):
     time.sleep(args.drain)
     dsp.close()
     reader.join(1)
-    if writer:
-        writer.close()
+    if recording:
+        recording.close()
     for copy in copies.values():
         copy.close()
     print("booth hub: %d frames to the DSP, %d back" % (sent, stats["out"]), file=sys.stderr)
@@ -454,6 +623,9 @@ def main(argv=None):
                     help="port of the mixer's board that plays the master, the first two lanes")
     ap.add_argument("--phones", type=int, default=0, metavar="PORT",
                     help="port of the mixer's board that plays the headphones, the last two lanes")
+    ap.add_argument("--trims", metavar="LAYOUT:PORT",
+                    help="the mixer_panel.json of a mixer with TRIM knobs before its converters, and the port of its relay")
+    ap.add_argument("--trim-image", metavar="FILE", help="with --trims: the image of the mixer's DSP program, which has the knobs' table")
     ap.add_argument("--wav", help="write the DSP's output here, 16 bit, one channel a lane")
     ap.add_argument("--deck-wav", metavar="PREFIX", help="also write what each deck sent, as PREFIX-deck<channel>.wav")
     ap.add_argument("--tone", action="append", default=[], metavar="CH:HZ:DB", help="a sine on a channel")

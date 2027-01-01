@@ -224,8 +224,8 @@ def test_a_pressed_key_is_drawn_down_and_restored_on_release(app):
 
 def test_every_deck_with_a_face_names_it_in_its_profile():
     from launcher import model
-    for mid in FACE.available():
-        assert model.load(mid).app_face == mid
+    for mid in FACE.available():        # over the relay the app shows the player it was started for
+        assert model.load(mid).app_face == (mid if FACE.load(mid).link == "panel" else "")
 
 
 def drag_jog(deck, radius_share):
@@ -276,7 +276,7 @@ def test_the_slider_of_a_player_without_a_measured_word_does_not_move(dark_app):
 
 def test_the_jog_and_slider_are_wired_where_they_were_measured():
     measured = {"cdj350", "cdj400", "cdj850", "cdj2000nxs", "cdj2000", "xdj1000", "xdj1000mk2", "xdj700",
-                "cdj900", "cdj900nxs"}
+                "cdj900", "cdj900nxs", "cdj2000nxs2"}
     assert measured <= {m for m in FACE.available() if FACE.load(m).jog_counter}
     assert {m for m in FACE.available() if FACE.load(m).slider_off is not None} == measured
 
@@ -2447,18 +2447,15 @@ def test_the_cdj2000nxs2_draws_its_lamps_dark_dim_and_lit():
             deck.tick(time.monotonic())
             return deck.compose()
 
-        deck.tick(time.monotonic())
-        assert not deck.badge_layers            # before the first frame the body is as printed
-        dark = shown([])
-        assert not deck.lit and not deck.dim and set(deck.badge_layers) == {"VINYL", "CDJ", "REV"}
-        assert dark
+        shown([])
+        assert not deck.lit and not deck.dim
         two_level = {"sd", "usb", "link", "pc", "disc", "browse", "tag_list", "info", "menu", "sync", "master"}
         shown([(3, 0x55), (4, 0x45), (5, 0x55)])
         assert not deck.lit and deck.dim == two_level
         shown([(3, 0xFF), (4, 0xCF), (5, 0xFF)])
         assert deck.lit == two_level and not deck.dim
         shown([(0, 0x74), (1, 0xC2), (2, 0xA0)])
-        assert deck.lit == {"loop_in", "loop_out", "reloop", "quantize", "eject", "bank_rev", "bank_fwd"}
-        assert set(deck.badge_layers) == {"CDJ"}        # VINYL and REV are lit, as the body has them
+        assert deck.lit == {"loop_in", "loop_out", "reloop", "quantize", "eject", "bank_rev", "bank_fwd",
+                            "vinyl_lamp", "reverse_lamp"}
     finally:
         app.close()

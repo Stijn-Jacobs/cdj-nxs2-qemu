@@ -31,7 +31,7 @@ STARTED_BY_PATH = (
     "scripts/run/club_check.py", "scripts/run/midi_relay.py", "scripts/run/panel_key.py",
     "scripts/run/score_playhead.py", "scripts/run/stick_check.py")
 # What the pages describe, and only the launcher or a script starts.
-DESCRIBED = ("launcher/deck_panel.py", "launcher/mixer_panel.py", "launcher/mixer_relay.py",
+DESCRIBED = ("launcher/booth_hub.py", "launcher/deck_panel.py", "launcher/mixer_panel.py", "launcher/mixer_relay.py",
              "scripts/packaging/package.py", "scripts/run/play_deck.py", "scripts/run/snapshot_deck.py")
 START = ('if __package__ in (None, ""):\n'
          '    sys.path[: not sys.flags.safe_path] = [str(Path(__file__).resolve().parents[%d])]\n')

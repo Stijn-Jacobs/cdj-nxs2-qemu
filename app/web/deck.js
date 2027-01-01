@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The NXS2 face in a page: the body export_face.py drew, the LCD over it, and
+// A deck's face in a page: the body export_face.py drew, the LCD over it, and
 // the hand on its controls. What a control does is decided where the frames
 // come from (link.js describes the link); this file only says what the hand
 // did, as JSON events:
 //
-//   {k: name, d: 1|0}      a face key (layout.py's name) or "rotary_push"
+//   {k: name, d: 1|0}      a face key (its name in face.json) or "rotary_push"
 //   {sel: n}               the selector turned n detents, + down the list
 //   {touch: [x, y, d]}     a finger on the LCD, in LCD pixels
 //   {jog: degrees}         the platter turned by a drag, + clockwise
 //   {jogTouch: 1|0}       a hand on (or off) the platter's top plate
+//   {level: name, v: n}    a knob turned to n, 0-255
 //   {tempo: pos}           the tempo fader at pos, 0 (top, '-') to 1 (bottom, '+')
 //   {key: keysym, d: 1|0}  the host keyboard, as X11 keysyms
 //   {hidden: true}         the page went away: let go of everything held
@@ -54,8 +55,13 @@ for (let v = 0; v < 65536; v++) {
   RGBA[v] = (0xFF000000 | (b << 16) | (g << 8) | r) >>> 0;
 }
 
+const SLIDER_DETENT = 0.015;    // controls.py's TempoSlider.DETENT
+
+// Whether a hand on it does something: a key that is wired, or a knob.
+const moves = (k) => k.look !== "inert" || Boolean(k.level);
+
 function hitTest(face, x, y) {
-  // The same order as deck_view.py's down(): the screen, the selector, the keys.
+  // As face_view.py's down(): the screen first, the selector over the keys round it.
   const [lx0, ly0, lx1, ly1] = face.lcd;
   if (x >= lx0 && x < lx1 && y >= ly0 && y < ly1) return { kind: "lcd" };
   const [sx, sy, sr] = face.select;
@@ -70,10 +76,10 @@ function hitTest(face, x, y) {
     if (x >= fx0 && x <= fx1 && y >= fy0 && y <= fy1) return { kind: "slider" };
   }
   for (const k of face.keys) {
-    if (k.look === "inert") continue;
+    if (!moves(k)) continue;
     const hit = k.circle ? Math.hypot(x - k.circle[0], y - k.circle[1]) <= k.circle[2]
                          : x >= k.box[0] && x <= k.box[2] && y >= k.box[1] && y <= k.box[3];
-    if (hit) return { kind: "key", key: k };
+    if (hit) return k.level ? { kind: "level", key: k, y } : { kind: "key", key: k };
   }
   return null;
 }
@@ -82,15 +88,33 @@ function hitTest(face, x, y) {
 const holds = (panel, byte, mask) =>
   mask !== 0 && (Boolean(panel[byte] & mask & 0xff) || holds(panel, byte + 1, mask >>> 8));
 
+// The colour a frame lights a lamp in whose colour the player sends (`sent`: the
+// first of its three bytes and their full value), as the app shows it: null
+// while it is unlit, and a dim one brighter than its bytes (console_art.py's
+// _led_shade(), and lamp_colour()).
+function sentColour(panel, [at, full]) {
+  const raw = [0, 1, 2].map((i) => panel[at + i] ?? 0);
+  if (Math.max(...raw) * 10 <= full) return null;
+  const rgb = raw.map((v) => Math.min(255, Math.floor(v * 255 / full)));
+  const peak = Math.max(...rgb) / 255;
+  const shown = peak <= 0.0031308 ? 12.92 * peak : 1.055 * peak ** (1 / 2.4) - 0.055;
+  return rgb.map((v) => Math.min(255, Math.round(v * shown / peak)));
+}
+
 // How a panel frame leaves the face's lamps: each key's state ("lit", "dim",
-// "rgb<n>" or ""), whether each badge's sprite shows, and the ring light's white
-// and red levels, 0-3. An empty frame is a deck that says nothing: all are dark
-// and the badges as the body has them.
+// "rgb<n>", "light" or ""), the colour of each that is "light", whether each badge's sprite shows, and the ring light's white
+// and red levels, 0-3. An empty frame is a deck that says nothing: all are dark.
 function lampLooks(face, panel) {
   // The link carries MAIN's first status page only.
   const on = (at) => Boolean(at) && (at[2] ?? 1) === 1 && holds(panel, at[0], at[1]);
-  const keys = {};
+  const keys = {}, colours = {};
   for (const k of face.keys) {
+    if (k.sent) {
+      const colour = sentColour(panel, k.sent);
+      keys[k.name] = colour ? "light" : "";
+      if (colour) colours[k.name] = colour;
+      continue;
+    }
     const rgb = (k.rgb ?? []).findIndex(on);
     if (!k.lamp && !k.rgb) continue;
     keys[k.name] = rgb >= 0 ? "rgb" + rgb : on(face.lamps[k.lamp]) ? "lit" : on(face.dims?.[k.lamp]) ? "dim" : "";
@@ -98,7 +122,8 @@ function lampLooks(face, panel) {
   const { at, bits } = face.ring ?? {};
   return {
     keys,
-    badges: (face.badges ?? []).map((b) => panel.length > 0 && on(b.lamp) === b.lit),
+    colours,
+    badges: (face.badges ?? []).map((b) => on(b.lamp)),
     ring: face.ring ? bits.map((bit) => (panel[at] ?? 0) >> bit & 3) : [],
   };
 }
@@ -136,6 +161,40 @@ async function startDeck(root, statusLine, makeLink, deck, faceUrl) {
     return img;
   }
 
+  // A key lit in the colour the player sends: painted between the key lit in
+  // black and lit in white, channel by channel.
+  function light([black, x, y], [white]) {
+    const canvas = document.createElement("canvas");
+    canvas.className = "pressed";
+    root.insertBefore(canvas, hits);
+    const pixels = (src) => new Promise((done) => {
+      const img = new Image();
+      img.onload = () => {
+        const [w, h] = [canvas.width, canvas.height] = [img.naturalWidth, img.naturalHeight];
+        Object.assign(canvas.style, { left: pct(x, bodyW), top: pct(y, bodyH), width: pct(w, bodyW), height: pct(h, bodyH) });
+        const on = document.createElement("canvas");
+        [on.width, on.height] = [w, h];
+        const c = on.getContext("2d");
+        c.drawImage(img, 0, 0);
+        done(c.getImageData(0, 0, w, h));
+      };
+      img.src = src;
+    });
+    const both = Promise.all([pixels(black), pixels(white)]);
+    let wanted = "";
+    canvas.paint = async (rgb) => {
+      const now = wanted = String(rgb);
+      const [lo, hi] = await both;
+      if (now !== wanted) return;
+      const mix = new ImageData(lo.width, lo.height);
+      for (let i = 0; i < mix.data.length; i++) {
+        mix.data[i] = i % 4 === 3 ? lo.data[i] : lo.data[i] + (hi.data[i] - lo.data[i]) * rgb[i % 4] / 255;
+      }
+      canvas.getContext("2d").putImageData(mix, 0, 0);
+    };
+    return canvas;
+  }
+
   const ring = (face.ring?.sprites ?? []).map(sprite);
   const badges = (face.badges ?? []).map((b) => sprite(b.sprite));
 
@@ -144,11 +203,30 @@ async function startDeck(root, statusLine, makeLink, deck, faceUrl) {
   for (const k of face.keys) {
     if (!k.sprites) continue;
     sprites[k.name] = {};
-    for (const [state, at] of Object.entries(k.sprites)) sprites[k.name][state] = sprite(at);
+    for (const [state, at] of Object.entries(k.sprites)) {
+      if (state.endsWith("_black")) {
+        const name = state.slice(0, -"_black".length);
+        sprites[k.name][name] = light(at, k.sprites[name + "_white"]);
+      } else if (!state.endsWith("_white")) {
+        sprites[k.name][state] = sprite(at);
+      }
+    }
+  }
+
+  // The knobs: the cap at 0, turned.
+  const levels = {};
+  function turnKnob(k, v) {
+    levels[k.name] = Math.min(Math.max(Math.round(v), 0), 255);
+    sprites[k.name].cap.style.transform = `rotate(${levels[k.name] * k.level.turn / 255}deg)`;
+  }
+  for (const k of face.keys) {
+    if (!k.level) continue;
+    sprites[k.name].cap.classList.add("down");
+    turnKnob(k, k.level.rest);
   }
 
   function show(name) {
-    if (!sprites[name]) return;
+    if (!sprites[name] || levels[name] !== undefined) return;
     const down = [lamp[name], "down"].filter(Boolean).join("_");
     const state = !held[name] ? lamp[name] : sprites[name][down] ? down : "down";
     for (const [s, img] of Object.entries(sprites[name])) img.classList.toggle("down", s === state);
@@ -157,7 +235,7 @@ async function startDeck(root, statusLine, makeLink, deck, faceUrl) {
   // The hit layer: titles name each key and its keyboard key.
   hits.setAttribute("viewBox", `0 0 ${W} ${H}`);
   for (const k of face.keys) {
-    if (k.look === "inert") continue;
+    if (!moves(k)) continue;
     const el = document.createElementNS(SVG, k.circle ? "circle" : "rect");
     if (k.circle) {
       el.setAttribute("cx", k.circle[0]); el.setAttribute("cy", k.circle[1]); el.setAttribute("r", k.circle[2]);
@@ -177,6 +255,9 @@ async function startDeck(root, statusLine, makeLink, deck, faceUrl) {
   link.onframe = (rgb565) => { dirty = rgb565; };
   link.onlamps = (panel) => {
     const looks = lampLooks(face, panel);
+    for (const [name, colour] of Object.entries(looks.colours)) {
+      for (const state of ["light", "light_down"]) sprites[name][state]?.paint(colour);
+    }
     for (const [name, state] of Object.entries(looks.keys)) {
       if (state === (lamp[name] ?? "")) continue;
       lamp[name] = state;
@@ -220,17 +301,44 @@ async function startDeck(root, statusLine, makeLink, deck, faceUrl) {
     show(name);
   }
 
-  // The fader's position along the cap's travel.
+  // The fader's position along the cap's travel; it stands in the middle at first.
+  const cap = face.cap && sprite(face.cap[0]);
+  function standAt(pos) {
+    const [[, , top], [, , bottom]] = face.cap;
+    cap.style.top = pct(top + (bottom - top) * pos, bodyH);
+  }
+  if (cap) {
+    cap.classList.add("down");
+    cap.addEventListener("load", () => standAt(0.5));
+  }
   function slide(y) {
     const [, top, bottom] = face.slider;
-    link.send({ tempo: Math.min(Math.max((y - top) / (bottom - top), 0), 1) });
+    const pos = Math.min(Math.max((y - top) / (bottom - top), 0), 1);
+    link.send({ tempo: pos });
+    if (cap) standAt(Math.abs(pos - 0.5) < SLIDER_DETENT ? 0.5 : pos);
+  }
+
+  // A lever stays where it is put until it is moved again; its other throws let go.
+  function pressKey(k) {
+    for (const other of face.keys) {
+      if (k.lever && other.lever === k.lever && other !== k && held[other.name]) press(other.name, false);
+    }
+    press(k.name, !(k.latch && held[k.name]));
+  }
+
+  // A drag of LEVEL_DRAG units, up, is a knob's whole travel (face_view.py).
+  const LEVEL_DRAG = 180;
+  function turnTo(k, v) {
+    const before = levels[k.name];
+    turnKnob(k, v);
+    if (levels[k.name] !== before) link.send({ level: k.name, v: levels[k.name] });
   }
 
   function letGo(g) {
     if (g.kind === "jog") link.send({ jogTouch: 0 });
     else if (g.kind === "lcd") link.send({ touch: [...g.at, 0] });
     else if (g.kind === "push") press("rotary_push", false);
-    else if (g.kind === "key") press(g.key.name, false);
+    else if (g.kind === "key" && !g.key.latch) press(g.key.name, false);
   }
 
   root.addEventListener("pointerdown", (e) => {
@@ -249,8 +357,10 @@ async function startDeck(root, statusLine, makeLink, deck, faceUrl) {
       if (g.top) link.send({ jogTouch: 1 });
     } else if (g.kind === "slider") {
       slide(y);
+    } else if (g.kind === "level") {
+      g.from = levels[g.key.name];
     } else if (g.kind === "key") {
-      press(g.key.name, true);
+      pressKey(g.key);
     }
   });
 
@@ -277,6 +387,8 @@ async function startDeck(root, statusLine, makeLink, deck, faceUrl) {
       g.angle = a;
     } else if (g.kind === "slider") {
       slide(y);
+    } else if (g.kind === "level") {
+      turnTo(g.key, g.from + (g.y - y) * 255 / LEVEL_DRAG);
     }
   });
 

@@ -1030,6 +1030,8 @@ class Setup:
             confkey = mods.conf_key(m.env)
             val = c.get(confkey, "")
             values[confkey] = val if val in (m.on, m.off) else (m.on if m.default == "on" else m.off)
+            if mods.without_its_mod(mod_list, m, values):
+                values[confkey] = ""        # not chosen yet: its own default counts once its mod is on
         return values
 
     def _save_conf(self, mod_list):
@@ -1064,10 +1066,14 @@ class Setup:
             ask7 = True
             con.info("The defaults:")
             for m in mod_list:
-                con.info("  %-3s  %s" % (m.default, m.description))
+                if not m.part_of:
+                    con.info("  %-3s  %s" % (m.default, m.description))
             take_defaults = con.ask_yn("use the defaults?", "y")
             for m in mod_list:
                 confkey = mods.conf_key(m.env)
+                if mods.without_its_mod(mod_list, m, c):
+                    c[confkey] = ""
+                    continue
                 if take_defaults:
                     c[confkey] = mods.default(mod_list, m.env)
                     continue

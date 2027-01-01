@@ -736,18 +736,8 @@ def _drive_filesystem(path):
     return None
 
 
-def reads_exfat(model_id):
-    """True for a player on rekordbox's list of those that read exFAT
-    (players/<id>/media.json)."""
-    try:
-        with open(os.path.join(units.folder(model_id), "media.json"), encoding="utf-8") as f:
-            return bool(json.load(f).get("exfat"))
-    except FileNotFoundError:
-        return False
-
-
 def filesystem_findings(filesystem, model_id):
-    if filesystem == "exfat" and not reads_exfat(model_id):
+    if filesystem == "exfat" and not units.reads_exfat(model_id):
         return [finding("warn", "exfat", "your stick is formatted exFAT, and this player is not on rekordbox's "
                                          "list of players that read it: it may not see the stick at all, so "
                                          "format it as FAT32")]

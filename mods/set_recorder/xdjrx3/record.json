@@ -1,5 +1,5 @@
 {
-  "about": "What reading the logs of the XDJ-RX3 needs to know (players.py, library_log.py, changes.py). preload.c writes them.",
+  "about": "What reading the logs of the XDJ-RX3 needs to know (players.py, library_log.py, changes.py). preload.c writes them. slow_platter: [speed, gain] of a deck turned slowly by hand, measured on the sound of two recordings.",
   "how": "MASTER REC starts and stops it",
   "log": {
     "reader": "library_log",
@@ -10,6 +10,7 @@
     "master": {"before_master": true},
     "knobs": {"beatfx_level": "beatfx_depth", "color_parameter": "color_parameter"}
   },
+  "slow_platter": [[0, 0], [0.07, 0.02], [0.1, 0.045], [0.15, 0.15], [0.2, 0.325], [0.25, 0.5], [0.33, 0.695], [0.42, 0.805], [0.5, 0.845], [0.68, 0.955], [0.85, 1]],
   "position_rate": 44100,
   "decks": {"1": 0, "2": 1},
   "sounds": [1, 2, 0],

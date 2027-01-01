@@ -28,7 +28,7 @@ const CHECKS = [
 
 // The same for an update that is encrypted as a whole.
 const SEALED_CHECKS = [
-  ['writes', 'Only the code the mods name was changed', /^player: /],
+  ['writes', 'Only the code the mods name was changed', /^(player|mixer): /],
   ['boot', 'Boot loader, kernel and every other file are untouched', /every other file/],
   ['sums', 'The changed part fits what the player reads', /the player reads|larger than the maker's/],
   ['file', 'The patched file reads back as an update', /./],
@@ -160,7 +160,8 @@ function choosePlayer(model, { keepFile = false } = {}) {
   forgetOutcome();
   chosen = new Set();
   shown = offered()[0]?.id ?? null;
-  openRows = new Set(offered().filter(drawsScreen).map((row) => row.id));
+  // what an option changes is read before it goes in
+  openRows = new Set(offered().filter((row) => drawsScreen(row) || row.partOf).map((row) => row.id));
   if (!memoryRows().length) way = 'update';
   $('#file-name').textContent = player.update.file;
   render();
@@ -284,14 +285,20 @@ const notYet = () => player.mods.filter((row) => row.withheld && row.listed);
 const rank = (row) => (row.patches.gui ? 0 : row.picture ? 1 : 2);
 const offered = () => player.mods.filter(offeredRow).sort((a, b) => rank(a) - rank(b));
 // As listed: what this way can take first.
-const listed = () => offered().sort((a, b) => byThisWay(b.id) - byThisWay(a.id));
+// An option of a mod is behind it.
+const listed = () => {
+  const rows = offered().sort((a, b) => byThisWay(b.id) - byThisWay(a.id));
+  const options = rows.filter((row) => rows.some((whole) => whole.id === row.partOf));
+  return rows.filter((row) => !options.includes(row)).flatMap((row) => [row, ...options.filter((part) => part.partOf === row.id)]);
+};
 const byThisWay = (id) => way === 'update' || memoryRows().some((row) => row.id === id);
 // In memory a mod goes in whole or not at all, so one that is partly in the file does not.
 const canChoose = (id) => offered().some((row) => row.id === id) && byThisWay(id) && !lacks(id)
   && (way === 'update' ? ['fits', 'partial'] : ['fits']).includes(fitOf(id));
-// The mod this one is of no use without, while that is neither chosen nor in the file.
+// The mod this one is of no use without or an option of, while that is neither chosen nor in the file.
 function lacks(id) {
-  const needs = player.mods.find((row) => row.id === id)?.needs;
+  const row = player.mods.find((mod) => mod.id === id);
+  const needs = row?.needs ?? row?.partOf;
   if (!needs || chosen.has(needs) || fitOf(needs) === 'present') return null;
   return player.mods.find((row) => row.id === needs)?.name ?? needs;
 }
@@ -389,7 +396,11 @@ function modRow(row) {
     disabled: !canChoose(row.id) || busy,
   });
   input.addEventListener('change', () => {
-    if (input.checked) chosen.add(row.id);
+    if (input.checked) {
+      chosen.add(row.id);
+      // its options with it, as setup and patch_update.py have them
+      for (const part of offered()) if (part.partOf === row.id && part.default && canChoose(part.id)) chosen.add(part.id);
+    }
     else {
       chosen.delete(row.id);
       keepChoosable();

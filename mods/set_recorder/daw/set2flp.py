@@ -221,7 +221,9 @@ class Export(setlog.Arranged):
         return number
 
     def add_track(self, load, deck):
-        self.add_clips(load, deck, self.project.track(load.title, COLORS[deck], grouped=True), self.clips)
+        track = self.project.track(load.title, COLORS[deck], grouped=True)
+        for sound in [load] + [move for move in self.turned if move.of is load]:
+            self.add_clips(sound, deck, track, self.clips)
 
     def add_clips(self, load, deck, track, clips):
         seconds, lead = self.file_times(load)

@@ -122,11 +122,16 @@ skipped when it is already done:
    What a player writes to it is gone when it stops. `MEDIA_IMG_SRC` names
    another image, and `MEDIA_IMG_SRC2` a second stick for the Linux players
    with two USB ports.
+   To play from a USB stick that is in this computer, without copying it, give
+   its drive: `./start.sh --stick E:` on Windows, `./start.sh --stick /Volumes/NAME`
+   on macOS, which may ask for your password to read it, `./start.sh --stick /dev/sdb1`
+   (its partition) on Linux. The stick is only read, whatever the player does
+   with it. On Linux your user has to be allowed to read the partition.
    `MEDIA_COPY=keep` keeps it: the player gets a copy of each stick, in the
    folder `sticks` beside `cdj.conf`, and `start.sh` says at the end where it is. That takes
    the size of the stick for every start the player wrote in, until you delete
-   the file, and such a start always boots cold. On the XDJ-RX3, which records to USB 2, an empty
-   stick is there when you name none.
+   the file, and such a start always boots cold. On the XDJ-RX3 and XDJ-XZ, which
+   record to USB 2, an empty stick is there when you name none.
 5. **DSP module**: builds the [DSP module](dsp-module.md), which the deck
    needs to keep up with real time, and the XDJ-XZ, XDJ-AZ and OPUS-QUAD to
    mix on their own mixer's program. Setup says about how long that takes on

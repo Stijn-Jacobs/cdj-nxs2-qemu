@@ -212,6 +212,22 @@ def test_synthetic_image_patches_like_python(tmp_path, target, build):
     assert applied > len(names)
 
 
+@needs_node
+@pytest.mark.parametrize("room, applied", [(0x4000, True), (0x40, False)])
+def test_a_segment_behind_the_ram_ones_moves_the_routines_like_python(tmp_path, room, applied):
+    """Where the RAM segments' source is followed by another segment's, the
+    routines go behind the last one, or nowhere when the image ends there."""
+    profile = TOOLS["gui"].sets[MODEL].profile
+    data = bytearray(synthetic_gui())
+    src = 0x200 + 0x10000                               # right behind the RAM segment's source
+    data[src:src + 0x1000] = bytes(range(1, 129)) * 32
+    struct.pack_into(profile.byteorder + "III", data, profile.loadtab_off + 12 * 4,
+                     0x0C000000, profile.flash_base + src, 0x1000)
+    del data[src + 0x1000 + room:]
+    names = [n for n in patch_names()["gui"] if n in TOOLS["gui"].sets[MODEL].mods]
+    assert bool(compare(tmp_path, "gui", bytes(data), [[names[0]], names])) is applied
+
+
 # The XDJ-XZ mixer's own pool for USB MIDI, 0x80 blocks of 0x20C bytes in 0x1400
 # bytes of room, which wrote over a routine put right behind the zero-filled area.
 POOL_PAST_THE_END = (0, 0x80, 0x20C, 0x1C010008)

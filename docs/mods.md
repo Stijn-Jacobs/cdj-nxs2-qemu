@@ -35,7 +35,13 @@ mod's folder are in [`modtools/`](#the-tools).
 
 | mod | what it does |
 |---|---|
-| [`set_recorder`](../mods/set_recorder/README.md) | Records the set you play as a project for a DAW, started and stopped with MASTER REC (XDJ-RX3) or TAG LIST and INFO held for a second (CDJ-2000NXS2). Used on emulated players only. |
+| [`set_recorder`](../mods/set_recorder/README.md) | Records the set you play as a project for a DAW, started and stopped with MASTER REC (XDJ-RX3 and XDJ-XZ) or TAG LIST and INFO held for a second (CDJ-2000NXS2). Used on emulated players only. |
+
+**XDJ-XZ**
+
+| mod | what it does |
+|---|---|
+| [`mixer_knobs`](../mods/mixer_knobs/README.md) | The mixer's knobs and faders for `set_recorder`. An option of the recorder, on with it. For the emulated player only. |
 
 **CDJ-2000NXS2**
 
@@ -281,6 +287,7 @@ held, and let it finish.
 | XDJ-700 | IN and RELOOP/EXIT | `XDJ700.UPD` | no, only a newer one | IN, RELOOP/EXIT and USB STOP |
 | CDJ-850 | USB and RELOOP/EXIT | `C850MAIN.UPD` | no, only a different one | BACK and RELOOP/EXIT |
 | XDJ-RX3 | USB1 STOP and RELOOP/EXIT | `XDJRX3.UPD` | yes | not needed |
+| XDJ-XZ | USB1 STOP and the right deck's RELOOP/EXIT | `XDJXZ.UPD` | no, only a newer one | USB1 STOP and the right deck's CALL ► |
 
 A player that does not install a file leaves its firmware as it was. Nothing
 breaks, but the mod is not there either.
@@ -293,6 +300,11 @@ the next patched file too, and the maker's next update still counts as newer.
 To remove the mod, install the maker's file with the same digit added. The
 unchanged maker's file is skipped, because 1.87 is not newer than 1.871.
 `patch_update.py --raised-stock` and the patch page both make that file.
+
+**The whole file at once.** The XDJ-XZ looks at one version for the whole file, and
+a patched file keeps the maker's. On a player that runs that version already, use
+the keys of the last column, both for a patched file and to put the maker's back.
+No patched file is [offered for it](#a-linux-player) yet.
 
 **Only a different one.** On the CDJ-850, give the patched file a version of its
 own with `--version`. The maker's file then differs from it and installs over it.
@@ -312,7 +324,9 @@ every part.
 the keys from the maker's manuals and update guides. One owner
 has reported installing their own modded file on a real XDJ-700 with the keys for any
 version; the rest has not been tried on a real player. In the emulator, the CDJ-2000NXS2's own updater has installed a
-patched main part; a patched display part has not been tried there.
+patched main part; a patched display part has not been tried there. The XDJ-XZ's own
+update program has installed patched files and put the maker's back, with the
+player's flash and front-panel chips imitated.
 
 **Checking an update someone else modded.** One command checks any `.UPD`
 before you flash it, ours or not:
@@ -505,6 +519,15 @@ tried on a player.
 The updates of the CDJ-3000, CDJ-3000X, CDJ-1500X and OMNIS-DUO are signed by
 their maker, and the players of the XDJ-AZ and OPUS-QUAD are built into the
 kernel: none is made for those.
+
+For the XDJ-XZ an update can be written, with the program of the mixer's own chip in
+it as an option (`--without mixer_knobs` leaves that out), but `patch_update.py`
+refuses unless `CDJ_PATCH_WITHHELD=1` is set, and the patch page does not offer it.
+In the emulator the player's own update program wrote such a file, the player ran from
+what it wrote, and the maker's file went back over it with the settings kept. The chip
+that starts the update mode was only read. The mixer's chip does not check what was
+written to it: a write that goes wrong there leaves the player without sound until the
+file is written again.
 
 What a failed update does to an XDJ-RX3 was read in its code and never tried:
 its update mode is in the kernel, which is not changed, and a failed update

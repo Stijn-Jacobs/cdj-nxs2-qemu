@@ -15,6 +15,7 @@ import re
 
 import effects as own_effects
 import lengths
+import turned
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = "set.jsonl"
@@ -38,6 +39,15 @@ BY_HAND = 0.15          # a deck this far from its track's own speed and tempo i
 FINE_S = 0.002          # and then a new piece starts this far off a straight line, as its speed is never still
 SCRATCH = (0.5, 2.0)    # outside these a platter is turned by hand, and then key lock does nothing
 SCRATCH_GAP_S = 0.3     # turns of a scratch closer than this are one
+STILL = 0.02            # a platter slower than this is held: nothing to hear
+HAND = {"scratch", "reverse"}           # the names of a recorded piece that was only turned by hand
+HAND_EDGE_S = 0.02      # a rendered move is this much longer at both ends, as a DAW starts a clip on its own ticks
+HAND_STOP_S = 0.05       # a deck stands no longer than this where a hand lands on its platter or leaves it
+HAND_JOIN_S = 0.04      # over so long a rendered move goes from the line of the clip beside it to its own places
+HAND_OFF_S = 0.025      # a clip further off than this is not where the move began: the deck jumped
+HICCUP_LONG_S = 0.08    # within so long a log makes up for a place that it had late,
+HICCUP_S = 0.012        # to so near where the deck would have been
+HELD = ((0.0, 0.0), (0.01, 1.0))        # (speed, gain) of a slow platter on a player it was not measured on
 EFFECT_GAP_S = 1.0      # an effect that rests for less than this is told as one
 PROJECT_BPM = 120.0     # for a set with no analysed tempo at all
 BEAT_GAINS = ("trim", "fader", "xfader_gain")
@@ -81,6 +91,7 @@ class Load:
         self.bpm = value.get("bpm") or 0.0
         self.duration = value.get("duration") or 0.0
         self.beats = value.get("beats") or []
+        self.of = self          # the load a rendered move is of
         self.keylock = False
         self.runs = []          # [(t, seconds into the track)] without stop or jump
         self.open = None
@@ -104,6 +115,18 @@ class Load:
 
     def cut(self):
         self.open = None
+
+    def unbroken(self):
+        """[[(t, seconds into the track)]] of the runs, those as one that a stop is between but no jump."""
+        out = []
+        for _, run in self.runs:
+            if out:
+                (t0, s0), (t1, s1) = out[-1][-1], run[0]
+                if abs(s1 - s0) < (LOST_S if t1 - t0 > 0.001 else FIT_S):
+                    out[-1] += [p for p in run if p[0] > t0 + 1e-6]
+                    continue
+            out.append(list(run))
+        return out
 
 
 class Set:
@@ -174,6 +197,7 @@ class Set:
         known = record_of(player)
         # What is to be said of a piece of its recording. The recorder that wrote no mixer line took the player's output.
         self.recording = (known.get("log") or {}).get("master") or {} if self.mixer else {}
+        self.held = known.get("slow_platter") or HELD
         known = known.get("mixer") or {}    # for a log from before it had that line
         self.mixer = known if self.mixer is None else dict(
             self.mixer, own_effects=known.get("own_effects"),
@@ -442,6 +466,26 @@ class Piece:
         return (self.s1 - self.s0) / (self.beat1 - self.beat0)
 
 
+def without_hiccups(straight, seconds):
+    """The lines of a run without a few short ones after which the deck is where it would have been anyway: there
+    the log had a place late. The line before goes on over them."""
+    out = []
+    for i, line in enumerate(straight):
+        out.append(line)
+        whole = seconds(line[0], line[2]) >= HICCUP_LONG_S
+        if not whole and i < len(straight) - 1:
+            continue
+        since = next((k for k in range(len(out) - 1 - whole, -1, -1) if seconds(out[k][0], out[k][2]) >= HICCUP_LONG_S), None)
+        if since is None or since == len(out) - 1 - whole:
+            continue
+        x0, y0, x1, y1 = out[since]
+        end, place = line[:2] if whole else line[2:]
+        there = y0 + (y1 - y0) * (end - x0) / (x1 - x0)
+        if seconds(x1, end) < HICCUP_LONG_S and abs(there - place) < HICCUP_S:
+            out[since:len(out) - whole] = [(x0, y0, end, there)]
+    return out
+
+
 def pieces(load, tempo):
     """The track's runs in the project's beats. A deck that moved with the set's tempo is
     one piece however the tempo went."""
@@ -455,6 +499,7 @@ def pieces(load, tempo):
         points = [(tempo.beat(t), s) for t, s in sorted(samples)]
         straight = [line for line in lines(points) if line[2] > line[0]]
         seconds = lambda b0, b1: tempo.time(b1) - tempo.time(b0)
+        straight = without_hiccups(straight, seconds)
         longest = max(straight, key=lambda line: line[2] - line[0], default=None)
         for line in straight:
             b0, s0, b1, s1 = line
@@ -539,6 +584,19 @@ def clips(parts, own):
     return out
 
 
+def meet(clip, after, edge):
+    """Two clips next to each other are each on a line of their own, some ms apart where the one ends: a click. The
+    one ends where the lines cross instead, or the first moment after it that is an edge() for the DAW, and the
+    other goes on from there."""
+    slower = after.speed.per_beat - clip.speed.per_beat
+    off = clip.at(clip.beat1) - after.at(after.beat0)
+    if after.load is not clip.load or abs(after.beat0 - clip.beat1) > 1e-3 or not slower or abs(off) > SHORT_DRIFT_S:
+        return
+    beat = edge(clip.beat1 + off / slower)
+    if (clip.beat0 + clip.beat1) / 2 < beat < (after.beat0 + after.beat1) / 2:
+        clip.beat1, after.s0, after.beat0 = beat, clip.at(beat), beat
+
+
 class Arranged:
     """A set folder on the project's time line."""
 
@@ -550,13 +608,18 @@ class Arranged:
             raise ValueError("no deck plays anything in %s" % LOG)
         self.tempo = Tempo(self.set.loads, follow_tempo)
         self.tempo.align(self.set.loads)
-        self.clips, self.by_hand = [], []       # by_hand: the pieces no clip can play, too slow or backwards
+        self.clips, self.by_hand = [], []       # by_hand: the pieces no clip can play, too slow, too fast or backwards
+        bent = []               # those that go with them when they are next to one
         for deck, file in dict.fromkeys((load.deck, load.file) for load in self.set.loads):
             parts = [p for load in self.set.loads if (load.deck, load.file) == (deck, file)
                      for p in pieces(load, self.tempo)]
             own = Speed(60 / self.tempo.steps[0][1], False, own=True) if len(self.tempo.steps) == 1 else None
             self.by_hand += [p for p in parts if p.speed < SLOWEST or p.speed > SCRATCH[1]]
-            self.clips += clips([p for p in parts if p.speed >= SLOWEST], own)
+            bent += [p for p in parts if p.drift == FINE_S]
+            played = clips([p for p in parts if p.speed >= SLOWEST], own)
+            for clip, after in zip(played, played[1:]):
+                meet(clip, after, self.edge)
+            self.clips += played
         self.end = max(run[-1][0] for load in self.set.loads for _, run in load.runs)
         self.dry = []           # the clips an effect worked on, to be heard only without it
         self.own = {}           # {deck: {(group, effect): what makes it}}, of the DAW's own
@@ -567,13 +630,16 @@ class Arranged:
         self.missed = []        # an effect that is not in the project at all, the same way
         self.unsure = []        # and one that is, but may sweep from another moment
         self.instead = effects == "recorded" and not self.set.effects       # the DAW's, as nothing was recorded
+        recorded = bool(self.set.effects)
+        self.turned, self.unturned = [], []     # [Load] of the rendered moves; [(deck, begin, end, why)] of the others
+        self._turn(bent)
         can = own_effects.own(self.set.mixer, daw or {})
         self.clip_bpm = (daw or {}).get("clip_bpm", math.inf)
         if effects == "none":
             self.set.effects = []
         else:
             unrecorded = self._unrecorded()
-            if effects in ("daw", "similar") or not self.set.effects:
+            if effects in ("daw", "similar") or not recorded:
                 self._own_unrecorded(can, unrecorded, effects != "daw")
             else:
                 self.missed += [self._told(piece, "its sound was not recorded") for piece in unrecorded]
@@ -589,14 +655,106 @@ class Arranged:
         """What the log says of an effect the DAW makes on a deck, but for where it is not to make it."""
         return own_effects.Knobs(self.set.knobs, deck, key[1], spec, self.set.nearest, self.left.get((deck, key), ()))
 
+    def _moves(self, bent):
+        """[(load, the unbroken run it is in, from, to)] of what a hand or a brake did with a platter."""
+        out = []
+        for load in self.set.loads:
+            spans = sorted((self.tempo.time(p.beat0), self.tempo.time(p.beat1), hand) for some, hand in (
+                (self.by_hand, True), (set(bent) - set(self.by_hand), False))
+                for p in some if p.load is load and abs(p.speed) >= STILL)
+            for run in load.unbroken():
+                joined = []
+                for begin, end, hand in spans:
+                    if not run[0][0] - 1e-3 <= (begin + end) / 2 <= run[-1][0] + 1e-3:
+                        continue
+                    if joined and begin - joined[-1][1] < SCRATCH_GAP_S:
+                        joined[-1] = joined[-1][0], max(end, joined[-1][1]), hand or joined[-1][2]
+                    else:
+                        joined.append((begin, end, hand))
+                out += [(load, run, begin, end) for begin, end, hand in joined if hand and end - begin >= SHORT_S and
+                        self.set.top_gain(load.deck, begin, end) >= UNHEARD]
+        return sorted(out, key=lambda move: move[2])
+
+    def _beside(self, load, run, begin, end):
+        """The clips that a move goes on from and into, None for one that is not there, and the move from the one
+        to the other: over the moment that the deck stands when a hand lands or leaves."""
+        time = self.tempo.time
+        clips = sorted((c for c in self.clips if c.load is load), key=lambda c: c.beat0)
+        before = [c for c in clips if time(c.beat0) < begin]
+        after = [c for c in clips if time(c.beat1) > end][::-1]
+        # A clip shorter than the moment itself is a part of it.
+        while len(before) > 1 and time(before[-1].beat1) - time(before[-1].beat0) < HAND_STOP_S and (
+                time(before[-1].beat0) - time(before[-2].beat1) < HAND_STOP_S):
+            begin = max(time(before.pop().beat0), run[0][0])
+        while len(after) > 1 and time(after[-1].beat1) - time(after[-1].beat0) < HAND_STOP_S and (
+                time(after[-2].beat0) - time(after[-1].beat1) < HAND_STOP_S):
+            end = min(time(after.pop().beat1), run[-1][0])
+        gap = begin - time(before[-1].beat1) if before else HAND_STOP_S
+        before = before[-1] if gap < HAND_STOP_S else None
+        begin = max(begin - max(gap, 0.0), run[0][0]) if before else begin
+        gap = time(after[-1].beat0) - end if after else HAND_STOP_S
+        after = after[-1] if gap < HAND_STOP_S else None
+        end = min(end + max(gap, 0.0), run[-1][0]) if after else end
+        return before, after, *(time(self.edge(self.tempo.beat(t))) for t in (begin, end))
+
+    def _turn(self, bent):
+        """Puts what the track sounds like under a hand in the place of the clips there: no clip plays backwards,
+        or at a speed that is never still. It is a clip of the deck like the others, so its controls work on it."""
+        tracks = {}
+        for load, run, begin, end in self._moves(bent):
+            path = os.path.join(self.folder, load.file)
+            try:
+                if path not in tracks:
+                    tracks[path] = turned.sound(path, lengths.read(path)[1])
+                rate, track = tracks[path]
+                was = begin, end
+                before, after, begin, end = self._beside(load, run, begin, end)
+                where = turned.places(run, begin - HAND_EDGE_S, end + HAND_EDGE_S)
+                for clip, at, way in ((before, begin, 1), (after, end, -1)):
+                    if clip:
+                        turned.join(where[::way], [clip.at(self.tempo.beat(at + way * t)) for t in (-HAND_EDGE_S, 0.0)],
+                                    HAND_EDGE_S, min(HAND_JOIN_S, (end - begin) / 2), HAND_OFF_S)
+                # Its edges are in the name: another DAW's project of the same set may have them on other moments.
+                name = "scratches/deck%d-%d.%07.4f-%.4f.wav" % (load.deck, begin // 60, begin % 60, end - begin)
+                os.makedirs(os.path.join(self.folder, "scratches"), exist_ok=True)
+                turned.write(os.path.join(self.folder, name), turned.turned(track, rate, where, self.set.held))
+            except (OSError, turned.Unreadable) as e:
+                why = e if isinstance(e, turned.Unreadable) else "there is no copy of it"
+                self.unturned.append((load.deck, begin, end, "%s: %s" % (load.title, why)))
+                continue
+            move = Load(load.deck, {"file": name, "title": "scratch %d:%05.2f" % (begin // 60, begin % 60),
+                                    "duration": end - begin + 2 * HAND_EDGE_S})
+            move.of, move.runs = load, [(False, [(begin, HAND_EDGE_S), (end, HAND_EDGE_S + end - begin)])]
+            self.turned.append(move)
+            first = min(self.tempo.beat(min(begin, was[0])), before.beat1 if before else math.inf)
+            self._cut(load.deck, first, self.tempo.beat(max(end, was[1])))
+            if before:
+                # Up to the move, which begins where the DAW can begin a clip.
+                max((c for c in self.clips if c.load is load and c.beat0 < self.tempo.beat(begin)),
+                    key=lambda c: c.beat0).beat1 = self.tempo.beat(begin)
+            edges = [begin] + [at for at, _ in self.tempo.steps if begin < at < end] + [end]
+            for t0, t1 in zip(edges, edges[1:]):
+                part = Piece(move, False, self.tempo.beat(t0), self.tempo.beat(t1), t0 - begin + HAND_EDGE_S,
+                             t1 - begin + HAND_EDGE_S, t1 - t0)
+                self.clips.append(Clip(part, Speed(self.tempo.per_beat(t0), False, own=len(self.tempo.steps) == 1)))
+        self.clips.sort(key=lambda c: c.beat0)
+        # The player's own sound of a move has the mixer in it, and can no longer be mixed.
+        self.set.effects = [p for p in self.set.effects if not p["deck"] or not p.get("names") or set(p["names"]) - HAND or
+                            self._unturned(p["deck"], p["begin"], p["end"])]
+
+    def _unturned(self, deck, begin, end):
+        """The moves of a deck in that time that could not be rendered."""
+        return [move for move in self.unturned if move[0] == deck and move[1] < end and move[2] > begin]
+
     def _scratches(self):
-        """A scratch or reverse play without a recording of its own: the recorded master plays there, with all decks in it.
-        Clips cannot: a DAW plays none backwards without a file that is."""
+        """A scratch or reverse play that could not be rendered and has no recording of its own: the recorded
+        master plays there, with all decks in it."""
         master = next((audio for audio in self.set.audio if audio["role"] == "master"), None)
         turns = []
         for piece in sorted(self.by_hand, key=lambda p: p.beat0) if master else ():
             begin, end = self.tempo.time(piece.beat0), self.tempo.time(piece.beat1)
-            if abs(piece.speed) < SLOWEST or self.set.top_gain(piece.load.deck, begin, end) < UNHEARD:
+            if (abs(piece.speed) < SLOWEST or not self._unturned(piece.load.deck, begin, end) or
+                    self.set.top_gain(piece.load.deck, begin, end) < UNHEARD):
                 continue
             if turns and begin - turns[-1][1] < SCRATCH_GAP_S:
                 turns[-1][1] = max(end, turns[-1][1])
@@ -848,8 +1006,8 @@ class Arranged:
         """The set times where the number of decks playing changes."""
         heard = {}
         for clip in self.clips + self.dry:
-            lo, hi = heard.get(clip.load, (clip.beat0, clip.beat1))
-            heard[clip.load] = (min(lo, clip.beat0), max(hi, clip.beat1))
+            lo, hi = heard.get(clip.load.of, (clip.beat0, clip.beat1))
+            heard[clip.load.of] = (min(lo, clip.beat0), max(hi, clip.beat1))
         return [self.tempo.time(round(edge / 4) * 4) for span in heard.values() for edge in span]
 
     def left_out(self):
@@ -857,15 +1015,12 @@ class Arranged:
         out = []
         if self.set.unheard:
             out.append("left out: %d short plays with the deck's fader closed (CUE before the mix)" % self.set.unheard)
+        if self.turned:
+            out.append("%s by hand, made from the tracks" % turns_of(len(self.turned)))
         spans = self._spans()
-        hand = [p for p in self.by_hand if self.set.top_gain(p.load.deck, *map(self.tempo.time, (p.beat0, p.beat1))) >= UNHEARD
-                and not any(deck in (0, p.load.deck) and b0 < p.beat1 and b1 > p.beat0 for deck, b0, b1 in spans)]
-        hand = [p for p in hand if p.speed < SLOWEST]
-        slow = sum(p.speed > -SLOWEST for p in hand)
-        if slow:
-            out.append("left out: %d moves of a platter by hand, too slow to hear much of" % slow)
-        if len(hand) > slow:
-            out.append("not in the project: %d moves of a platter backwards" % (len(hand) - slow))
+        why = [move[3] for move in self.unturned if not any(
+            deck in (0, move[0]) and b0 < self.tempo.beat(move[2]) and b1 > self.tempo.beat(move[1]) for deck, b0, b1 in spans)]
+        out += ["not in the project: %s by hand, %s" % (turns_of(why.count(line)), line) for line in dict.fromkeys(why)]
         if self.no_eq:
             out.append("not in the project, the EQ knobs: " + self.no_eq)
         names = {}
@@ -897,6 +1052,10 @@ def said(effect):
     how = [word for word, so in (("only similar", spec.get("alike") == "similar"),
                                  ("by calculation, not compared with the player's sound", not spec.get("compared"))) if so]
     return "%s (%s)" % (name, "; ".join(how)) if how else name
+
+
+def turns_of(count):
+    return "%d move%s of a platter" % (count, "" if count == 1 else "s")
 
 
 def clock(t):

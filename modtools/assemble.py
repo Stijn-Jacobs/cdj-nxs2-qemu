@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Assemble the mods' routines: every .s gets its .bin next to it.
 
-    usage: assemble.py [--check] [main] [gui] [dsp]
+    usage: assemble.py [--check] [main] [gui] [dsp] [mixer]
 
 The .bin files are committed, so patching needs no cross tools. --check writes
 nothing and fails if one of them is not what its .s assembles to now: a .s
@@ -12,6 +12,7 @@ images does only their routines:
     main    main_<name>.s, SH-4A (sh4-linux-gnu- binutils), and the helper
             that livemem.py runs on a player
     gui     gui_<name>.s, SH-2A for the display's SH7269 (the same binutils)
+    mixer   mixer_<name>.s, SH-2A for a mixer MCU that is an SH7269
     dsp     dsp_<name>.s, C674x (tic6x-elf- binutils; $TIC6X is their prefix,
             by default ~/opt/tic6x/bin/tic6x-elf-), linked at the address the
             mod places it
@@ -81,7 +82,8 @@ def dsp_routines():
                     yield routines.source('dsp', name, model), lambda source, at=at: c6x(source, at)
 
 
-IMAGES = {'main': main_routines, 'gui': lambda: sh_routines('gui', 'sh2a'), 'dsp': dsp_routines}
+IMAGES = {'main': main_routines, 'gui': lambda: sh_routines('gui', 'sh2a'), 'dsp': dsp_routines,
+          'mixer': lambda: sh_routines('mixer', 'sh2a')}
 
 
 def main():

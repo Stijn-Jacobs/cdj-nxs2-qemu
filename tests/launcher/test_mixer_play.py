@@ -15,7 +15,7 @@ import pytest
 
 EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from launcher import console, mixer_dsp, mixer_play, model, setup, units, vm, vm_snapshot  # noqa: E402
+from launcher import booth_hub, console, mixer_dsp, mixer_play, model, setup, units, vm, vm_snapshot  # noqa: E402
 
 PLAYERS = [m for m in model.list_models() if model.load(m).mixer_dsp_gen_args and not model.load(m).is_mixer]
 
@@ -299,6 +299,19 @@ def _dsp(answers):
             out = due
     threading.Thread(target=serve, daemon=True).start()
     return srv.getsockname()[1]
+
+
+def test_the_hands_turn_the_trims_that_sit_before_the_converters():
+    hands, near = _hands(), []
+    listener = threading.Thread(target=lambda: near.append(socket.create_connection(("127.0.0.1", hands.port))))
+    listener.start()
+    hands.trims = booth_hub.LineTrims(mixer_dsp.layout("djm900nxs2"), [s / 255 for s in range(256)])
+    hands.begin(hands.steps("1 ch2_trim=1023 ch3_trim=0")[0][1], True)
+    hands.send(hands.at(1, 1))
+    listener.join()
+    full = booth_hub.LineTrims.FULL
+    assert hands.trims.scales[:3] == [round(full * (512 - 8) / 1007), full, round(full * 25 / 255)]
+    near[0].close()
 
 
 def test_the_mixers_steps_go_by_its_sound(monkeypatch):

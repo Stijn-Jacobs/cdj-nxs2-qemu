@@ -9,6 +9,7 @@ folder. The app and the MIDI bridge do too, hence nothing but the standard
 library. A shell script asks with `python3 -m launcher.units <id>`, which prints
 the profile's path.
 """
+import json
 import os
 import sys
 
@@ -26,6 +27,15 @@ def shelf(unit, emu=EMU):
 def folder(unit, emu=EMU):
     """The unit's own folder, whether it is there or not."""
     return os.path.join(emu, shelf(unit, emu), unit)
+
+
+def reads_exfat(unit, emu=EMU):
+    """True for a player on rekordbox's list of those that read exFAT (its media.json)."""
+    try:
+        with open(os.path.join(folder(unit, emu), "media.json"), encoding="utf-8") as f:
+            return bool(json.load(f).get("exfat"))
+    except FileNotFoundError:
+        return False
 
 
 def profile(unit, emu=EMU):

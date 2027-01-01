@@ -2,15 +2,17 @@
 // A Linux player's update, patched in the browser the way
 // modtools/patch_linux.py does it: the player's program is changed in place
 // in the tar.gz that holds it, a mod's library is added beside it, and the
-// tar.gz goes back into the encrypted ISO 9660 image. What a player needs of this is in its `linux` part of mods.json. The
+// tar.gz goes back into the encrypted ISO 9660 image. The flash of a mixer chip,
+// a file of its own in that image, is patched like any other image of a player
+// (mods.js). What a player needs of this is in its `linux` part of mods.json. The
 // tar.gz is not byte for byte the desktop's, since the browser has a
 // compressor of its own; every file in the update is.
 //
 // The key is the visitor's own file. It is used here and goes nowhere.
 
-import { allFinds } from './mods.js';
+import { allFinds, patchImage, unpatchedImage } from './mods.js';
 import { UpdateError, concat, equalBytes, sha256 } from './update.js';
-import { Report, changedRanges } from './validate.js';
+import { Report, changedRanges, checkWrites } from './validate.js';
 
 const SECTOR = 512;
 const BLOCK = 2048;
@@ -77,7 +79,8 @@ export function trailerOf(update) {
   const trailer = update.subarray(bodyOf(update));
   if (trailer.length < 10 || trailer[trailer.length - 5] !== 0) return null;
   const words = text(trailer.subarray(0, trailer.length - 5));
-  const found = /^([\x20-\x7e]+?)(\d\.\d\d)$/.exec(words);
+  // the name fills seven bytes, a shorter one with zeros behind it
+  const found = /^([\x20-\x7e]+?)\0*(\d\.\d\d)$/.exec(words);
   return found && [found[1], found[2]];
 }
 
@@ -162,6 +165,11 @@ function placeOf(image, path) {
     if (name === path) return { offset, size, records: [...allFinds(image, both(offset / BLOCK, size))] };
   }
   throw new UpdateError(`the image has no ${path}`);
+}
+
+function contentOfFile(image, path) {
+  const { offset, size } = placeOf(image, path);
+  return image.subarray(offset, offset + size);
 }
 
 function* volumeSizes(image) {
@@ -443,26 +451,35 @@ async function open(player, data, keyFile) {
   const key = await importKey(keyFile);
   const image = await decrypt(key, data.subarray(0, bodyOf(data)));
   if (!isDescriptor(image, 16 * BLOCK)) throw new UpdateError('this key does not open the update');
-  const place = placeOf(image, archive);
-  const packed = image.subarray(place.offset, place.offset + place.size);
+  const packed = contentOfFile(image, archive);
   const [header, tar] = await gunzip(packed);
-  if (await sha256(concat([withoutFile(image, archive), withoutMods(player, tar)])) !== official) {
+  const mixer = player.mixer ? contentOfFile(image, player.linux.mixer) : null;
+  const plain = mixer ? replaceFile(image, player.linux.mixer, await unpatchedImage(player, 'mixer', mixer)) : image;
+  if (await sha256(concat([withoutFile(plain, archive), withoutMods(player, tar)])) !== official) {
     throw new UpdateError("it is not the maker's update, nor one made here from it: somebody else changed it");
   }
-  return { key, image, packed, header, tar, version };
+  return { key, image, packed, header, tar, mixer, version };
 }
 
-async function encode(player, data, opened, tar) {
+async function encode(player, data, opened, tar, mixer) {
   const { archive, room } = player.linux;
-  const packed = await gzip(opened.header, tar);
-  if (packed.length > room) {
-    throw new UpdateError(`the changed player is larger than the ${room} bytes the ${player.title} reads`);
+  let image = opened.image;
+  if (!equalBytes(tar, opened.tar)) {
+    const packed = await gzip(opened.header, tar);
+    if (packed.length > room) {
+      throw new UpdateError(`the changed player is larger than the ${room} bytes the ${player.title} reads`);
+    }
+    image = replaceFile(image, archive, packed);
   }
-  return writeBack(data, opened.image, replaceFile(opened.image, archive, packed), opened.key);
+  if (mixer && !equalBytes(mixer, opened.mixer)) {
+    if (mixer.length !== opened.mixer.length) throw new UpdateError('the image of the mixer has another size');
+    image = replaceFile(image, player.linux.mixer, mixer);
+  }
+  return writeBack(data, opened.image, image, opened.key);
 }
 
 // The checks of modtools/validate.py, on the finished file read back from its bytes.
-async function verify(player, data, stock, built, keyFile, writes) {
+async function verify(player, data, stock, built, keyFile, writes, asked, spans) {
   const rep = new Report();
   const { archive, room, notChecked, program, start } = player.linux;
   const name = `section 1 (${player.title})`;
@@ -479,7 +496,7 @@ async function verify(player, data, stock, built, keyFile, writes) {
     return rep;
   }
   rep.ok(`${name}: opens with the key, its CRC-32 verifies, and without our mods it is the maker's update: every other `
-    + 'file has its bytes');
+    + `file has its bytes${out.mixer ? `, ${player.linux.mixer} but for our routines` : ''}`);
   if (out.packed.length > room) rep.fail(`${name}: ${archive} is ${out.packed.length} bytes, and the player reads ${room}`);
   else rep.ok(`${name}: ${archive} is ${out.packed.length} bytes, inside the ${room} the player reads`);
   if (!equalBytes(data.subarray(bodyOf(data), data.length - 4), built.subarray(bodyOf(built), built.length - 4))) {
@@ -496,46 +513,64 @@ async function verify(player, data, stock, built, keyFile, writes) {
       + `the files of this project, and ${start.script} changed in nothing else`);
   }
   if (equalBytes(data, built)) return rep;
-  if (tar.length !== before.length) {
-    rep.fail(`player image is ${tar.length} bytes, the stock one ${before.length}`);
-    return rep;
+  const pairs = [['player', before, tar], ['mixer', stock.mixer, out.mixer]].filter(([target]) => asked[target]);
+  for (const [target, was, now] of pairs) {
+    if (now.length !== was.length) rep.fail(`${target} image is ${now.length} bytes, the stock one ${was.length}`);
+    else rep.ok(`${target} image decodes to the stock size, ${now.length} bytes`);
   }
-  rep.ok(`player image decodes to the stock size, ${tar.length} bytes`);
+  if (rep.failed) return rep;
+  if (asked.player) checkTar(before, tar, writes, rep);
+  if (asked.mixer) await checkWrites('mixer', stock.mixer, out.mixer, player.mixer.profile, spans, rep, player.check);
+  return rep;
+}
+
+function checkTar(before, tar, writes, rep) {
   const changed = changedRanges(before, tar, 1);
   const stray = changed.filter(([lo, hi]) => !writes.some(([from, to]) => from <= lo && hi <= to));
   if (stray.length) rep.fail(`player: ${stray.length} changed ranges no mod declared, first at offset 0x${stray[0][0].toString(16)}`);
   else rep.ok(`player: all ${changed.length} changed ranges are writes a mod declared`);
-  return rep;
 }
 
 // patchUpdate() of patch_update.js for a Linux player.
 export async function patchLinux(player, data, ids, keyFile) {
-  const names = [...new Set(ids.flatMap((id) => {
+  const asked = {};
+  for (const id of ids) {
     const row = player.mods.find((r) => r.id === id);
     if (!row) throw new UpdateError(`unknown mod ${id}`);
     if (row.withheld) throw new UpdateError(`${row.name} does not go into an update. ${row.withheld}`);
-    return row.patches.player;
-  }))];
+    for (const [target, names] of Object.entries(row.patches)) {
+      asked[target] = [...new Set([...(asked[target] ?? []), ...names])];
+    }
+  }
   const stock = await open(player, data, keyFile);
   const report = {};
   const writes = [];
-  const tar = patchTar(player, stock.tar, names, report, writes);
+  const spans = {};
+  const tar = patchTar(player, stock.tar, asked.player ?? [], report, writes);
+  let { mixer } = stock;
+  if (asked.mixer) {
+    const patched = await patchImage(player, 'mixer', mixer, asked.mixer, spans);
+    mixer = patched.data;
+    Object.assign(report, patched.report);
+  }
   const states = Object.values(report);
   if (states.length && states.every(([state]) => state === 'skipped')) {
-    throw new UpdateError(`nothing to patch: ${names.map((name) => `${name}: ${report[name][1]}`).join('; ')}`);
+    throw new UpdateError(`nothing to patch: ${Object.entries(report).map(([name, [, why]]) => `${name}: ${why}`).join('; ')}`);
   }
-  const built = equalBytes(tar, stock.tar) ? data : await encode(player, data, stock, tar);
-  const checks = await verify(player, data, stock, built, keyFile, writes);
+  const same = equalBytes(tar, stock.tar) && (!mixer || equalBytes(mixer, stock.mixer));
+  const built = same ? data : await encode(player, data, stock, tar, mixer);
+  const checks = await verify(player, data, stock, built, keyFile, writes, asked, spans);
   return { output: checks.failed ? null : built, report, checks, unsafe: [] };
 }
 
 // inspect() of patch_update.js for a Linux player.
 export async function inspectLinux(player, data, keyFile) {
-  const { tar, version } = await open(player, data, keyFile);
+  const { tar, mixer, version } = await open(player, data, keyFile);
   const report = {};
   patchTar(player, tar, Object.keys(player.linux.patches), report);
+  if (mixer) Object.assign(report, (await patchImage(player, 'mixer', mixer, Object.keys(player.mixer.routines))).report);
   const rows = player.mods.filter((row) => !row.withheld).map((row) => {
-    const states = row.patches.player.map((name) => report[name]);
+    const states = Object.values(row.patches).flat().map((name) => report[name]);
     const left = states.filter(([state]) => state === 'skipped');
     const present = states.filter(([state]) => state === 'present').length;
     const fit = left.length ? 'unfit' : present === states.length ? 'present' : present ? 'partial' : 'fits';

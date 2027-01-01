@@ -14,6 +14,8 @@ EMU = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 
 from launcher import deck_panel, host, mcu_chips, mixer_dsp, model, vm  # noqa: E402
 
+LAY = types.SimpleNamespace(emu=EMU, packaged=False)
+
 GOLDEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcu_argv.json")
 MIXER = ("dsp=spi:lpspi4 ready=gpio2.5 panel=lpspi1 request=gpio2.3 push=gpio2.0 matrix=3.2.4.3.1 "
          "faders=serial8")
@@ -41,7 +43,7 @@ def _built(monkeypatch, tmp_path, m, env):
     monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
     for row in m.mcus:
         (tmp_path / row.image.rsplit("/", 1)[-1]).write_bytes(b"")
-    vm_args, mcus = vm.mcu_links(None, m, "qemu", env)
+    vm_args, mcus = vm.mcu_links(LAY, m, "qemu", env)
     controls, panels = vm.deck_controls(m, mcus, env)
     mcus += panels
     screens = vm.jog_screens(m, mcus)
@@ -217,7 +219,21 @@ def test_the_dsp_is_asked_for_the_outputs_this_start_plays_after_the_master(monk
     assert argv[argv.index("-pcmout") + 1] == lanes
 
 
+@pytest.mark.parametrize("outputs, lanes", [
+    ("", "1.2.0,1.2.1,1.5.0,1.5.1"), ("booth", "1.2.0,1.2.1,1.4.0,1.4.1,1.5.0,1.5.1"),
+])
+def test_what_the_player_captures_is_asked_for_last_in_every_start(monkeypatch, tmp_path, outputs, lanes):
+    row = mcu_chips.parse_row(MADE_UP + "pcmout=1.2.0,1.2.1 booth=1.4.0,1.4.1 capture=1.5.0,1.5.1")
+    runner = tmp_path / "c6747run"
+    runner.write_bytes(b"")
+    monkeypatch.setattr(mixer_dsp, "pick_tcp_port", lambda p: p)
+    env = {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": str(runner), "CDJ_OUTPUTS": outputs}
+    argv = dict(mixer_dsp.chain(row, "M.bin", env, "xdjaz")[2])["mixer-dsp"]
+    assert argv[argv.index("-pcmout") + 1] == lanes
+
+
 @pytest.mark.parametrize("marks, says", [
+    ("pcmout=1.2.0,1.2.1 capture=1.3.0", "capture= wants two lanes"),
     ("pcmout=1.2.0,1.2.1 headphones=1.3", "headphones=1.3 is not a list of"),
     ("pcmout=1.2.0,1.2.1 headphones=1.3.0", "headphones= wants two lanes"),
     ("booth=1.3.0,1.3.1", "booth= wants two lanes, left and right, beside pcmout="),
@@ -341,7 +357,7 @@ def test_a_chip_whose_machine_does_not_exist_yet_is_read_and_left_to_the_stand_i
     rows = mcu_chips.parse_rows(XZ_MIXER_ROW)
     monkeypatch.setattr(vm.model, "extract_dir", lambda lay, m: str(tmp_path))
     (tmp_path / "MIXER.bin").write_bytes(b"")
-    vm_args, mcus = vm.mcu_links(None, types.SimpleNamespace(mcus=rows, extract="x"), "qemu", {"CDJ_MIXER_DSP": "1"})
+    vm_args, mcus = vm.mcu_links(LAY, types.SimpleNamespace(id="xdjxz", mcus=rows, extract="x"), "qemu", {"CDJ_MIXER_DSP": "1"})
     assert (vm_args, mcus) == ([], [])
     out = capsys.readouterr()
     assert "the sh7269 cannot run yet, its machine, sh7269mixer, is not built into any QEMU yet" in out.out + out.err
@@ -376,7 +392,7 @@ def _xz(monkeypatch, tmp_path, env, has_machine=lambda qemu, env, chip: True):
     runner = tmp_path / "c6747run.exe"
     runner.write_bytes(b"")
     env = {"CDJ_MIXER_DSP": "1", "CDJ_MIXER_DSP_RUNNER": str(runner), "QEMU_EB_BUILD": "/eb", **env}
-    return vm.mcu_links(types.SimpleNamespace(packaged=False), model.load("xdjxz"), "qemu", env)
+    return vm.mcu_links(LAY, model.load("xdjxz"), "qemu", env)
 
 
 def test_the_xdjxz_models_mixer_dsp_takes_the_stand_ins_eight_sample_frames():
@@ -389,6 +405,7 @@ def test_the_xdjxz_models_mixer_dsp_takes_the_stand_ins_eight_sample_frames():
     assert len(lanes) == 8 and lanes[:4] == ["0.5.1", "0.5.0", "0.1.1", "0.1.0"]
     assert len(set(lanes)) == 8
     assert mixer_dsp.mark(row, "pcmout") == "0.11.0,0.11.1"
+    assert mixer_dsp.mark(row, "capture") == "0.10.1,0.10.0"
 
 
 def test_the_xdjxz_mixer_row_boots_its_dsp_over_the_ais_link_and_gives_it_the_host_port(monkeypatch, tmp_path):
@@ -408,7 +425,7 @@ def test_the_xdjxz_mixer_row_boots_its_dsp_over_the_ais_link_and_gives_it_the_ho
     assert argv["mixer-dsp"][1:] == ["-c", "1000000000000000", "-pollskip", "-pollsig",
                                      "0x64:4=0x02280fd8,8=0x002c89f8", "-horizon", "on", "-aisboot", "40170",
                                      "-aisimage", "{dir}/MIXER.bin", "-hpilink", "40171", "-pcmlink", "40172", "-pcmwait", "200",
-                                     "-pcmin", "0.5.1,0.5.0,0.1.1,0.1.0,0.8.0,0.8.1,0.4.0,0.4.1", "-pcmout", "0.11.0,0.11.1"]
+                                     "-pcmin", "0.5.1,0.5.0,0.1.1,0.1.0,0.8.0,0.8.1,0.4.0,0.4.1", "-pcmout", "0.11.0,0.11.1,0.10.1,0.10.0"]
     assert argv["mixer-panel"][-12:] == ["xdjxz", "40173", "panelm=40174"] + [
         "%s=%d" % (pin, 40175 + n) for n, pin in enumerate(pins)]
     assert "cdj.mixer" in [a.split("name=")[1] for a in vm_args if a.startswith("virtserialport")]
@@ -474,3 +491,32 @@ def test_a_mixer_runner_waits_for_the_decks_longer_than_its_own_default(monkeypa
     argv = dict(built["mcus"])["mixer-dsp"]
     wait = mixer_dsp.HPI_PCM_WAIT_MS if "-hpilink" in argv else mixer_dsp.PCM_WAIT_MS
     assert argv[argv.index("-pcmwait") + 1] == str(wait)
+
+
+def test_the_mixers_routine_of_a_mod_that_is_on_goes_into_a_copy_of_its_image(monkeypatch, tmp_path, capsys):
+    folder = tmp_path / "mods" / "made_up"
+    (folder / "xdjxz").mkdir(parents=True)
+    (folder / "xdjxz" / "mixer_routine.s").write_text("")
+    conf = "MOD_ENV=CDJ_MADE_UP+CDJ_MAIN_OTHER\nMOD_ON=1\nMOD_OFF=0\nMOD_DEFAULT=off\nMOD_DESCRIPTION=x\nMOD_MODELS="
+    (folder / "mod.conf").write_text(conf + "xdjxz\n")
+    asked = []
+
+    def patch(argv, **_kw):
+        asked.append(argv[-3:])
+        return types.SimpleNamespace(stdout="patch_image: done\n", stderr="", returncode=0)
+
+    m, stock = model.load("xdjxz"), str(tmp_path / "MIXER.bin")
+    row = next(r for r in m.mcus if r.name == "cdj.mixer")
+    lay = types.SimpleNamespace(tmp=str(tmp_path), emu=str(tmp_path))
+    monkeypatch.setattr(vm.subprocess, "run", patch)
+    assert vm.patched_mcu_image(lay, m, row, stock, {"CDJ_MADE_UP": "0"}) == stock and not asked
+    out = vm.patched_mcu_image(lay, m, row, stock, {"CDJ_MADE_UP": "1"})
+    assert out != stock and asked == [[stock, out, "routine"]]
+    assert "patch_image: done" in "".join(capsys.readouterr())
+    (folder / "mod.conf").write_text(conf + "xdjaz\n")            # a player the mod is not offered for
+    assert vm.patched_mcu_image(lay, m, row, stock, {"CDJ_MADE_UP": "1"}) == stock
+
+
+def test_an_mcus_routine_has_no_knob_of_its_own():
+    assert vm.mods.firmware_knobs(LAY, "xdjxz") == []
+    assert {image for _knob, image, _name in vm.mods.firmware_knobs(LAY, "cdj2000nxs2")} == {"main", "gui"}

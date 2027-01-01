@@ -10,12 +10,12 @@
                font: 12px/1.4 Helvetica, Arial, sans-serif; overflow: hidden; }
   #face { position: relative; margin: 0 auto; touch-action: none; user-select: none;
           -webkit-user-select: none; -webkit-touch-callout: none;
-          width: min(100vw, calc((100vh - 20px) * 972 / 1252)); aspect-ratio: 972 / 1252; }
+          width: min(100vw, calc((100vh - 20px) * 320 / 414.09)); aspect-ratio: 320 / 414.09; }
   #face > img, #face > canvas, #face > svg { position: absolute; display: block; }
   #body { left: 0; top: 0; width: 100%; height: 100%; }
   #lcd { background: #000; image-rendering: auto; }
-  #face > img.pressed { pointer-events: none; display: none; }
-  #face > img.pressed.down { display: block; }
+  #face > .pressed { pointer-events: none; display: none; }
+  #face > .pressed.down { display: block; }
   #hits { left: 0; top: 0; width: 100%; height: 100%; }
   #hits * { fill: transparent; stroke: none; cursor: pointer; }
   #status { height: 20px; text-align: center; white-space: nowrap; }
