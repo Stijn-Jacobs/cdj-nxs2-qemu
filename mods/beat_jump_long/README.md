@@ -14,6 +14,9 @@ jumps into what it has already loaded, so the keys are **not always long**, and
 
 <p align="center"><sub>The BEAT JUMP row on a 200 BPM track, before and a second after a touch of the backward 2 key: REMAIN goes from 1:48.9 to 1:57.7, a jump of 32 beats (9.6 s) back less the time between the two frames.</sub></p>
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 | | |
 |---|---|
 | knobs | `CDJ_MAIN_BEATJUMPLONG` |

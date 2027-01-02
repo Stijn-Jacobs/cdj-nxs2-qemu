@@ -40,10 +40,11 @@ import pygame  # noqa: E402
 from app import booth_layout as BL  # noqa: E402
 from app.booth_link import Booth, BoothLine  # noqa: E402
 from app import drive, face as FACE, gfx  # noqa: E402
+from app.help_page import HelpPage  # noqa: E402
 from app.machine import Machine  # noqa: E402
 from app.screen_view import ScreenWindow, StripView, fit  # noqa: E402
 from app.status_bar import StatusBar  # noqa: E402
-from app import tour as TOUR, unit_window as UW  # noqa: E402
+from app import unit_window as UW  # noqa: E402
 
 # A new frame is on screen within one tick. On Windows the sleep runs at the
 # system tick (15.6 ms) unless the process asks for 1 ms (fine_timer below).
@@ -142,7 +143,7 @@ class App:
         self.args = args
         self.booth = Booth(args.booth) if args.booth else None
         self.line = BoothLine(args.booth_line) if args.booth and args.booth_line else None
-        self.tour = self.help = None
+        self.help = None
         if self.booth:
             self.machines = [self._machine(u) for u in self.booth.units]
             title = self.booth.title
@@ -183,7 +184,6 @@ class App:
             # units (big is None) or one of them large, by its channel.
             self.mode, self.big, self.recent = "booth", None, []
             self.speed = None           # of the whole booth, 1.0 real time
-            self.pointed = None         # where the tour's ring or its sign is, likewise
             self.edged = None           # where the active unit's edge is drawn, window pixels
             self.room = ww, wh - TITLE_BAR - StatusBar.H
         self.ratio = self._ratio()
@@ -204,8 +204,6 @@ class App:
             m.start()
         if self.line:
             self.line.start()
-        if self.booth and self.booth.memory.path and not self.booth.memory.get("tour"):
-            self.start_tour()
         if self.booth:
             self._reopen()
         # A script of clicks and keys, when CDJ_APP_DRIVE names one (drive.py).
@@ -351,8 +349,7 @@ class App:
         units = [BL.Unit(m.channel, FACE.size_mm(m.face), m.face.frame or _shape(m.face.lcd)) for m in here]
         if self.big in self.own:
             self.big = None
-        top = TOUR.Tour.H if self.tour else 0
-        room = w, h - top
+        room = w, h
         places = {p.number: p for p in (BL.large(units, room, self.big) if self.big is not None
                                         else BL.whole(units, room, self.recent))}
         mm = next(p.scale for p in places.values() if p.kind == "face")
@@ -365,13 +362,13 @@ class App:
                 deck.rescale(s, self.ratio)
             if on_window:
                 deck.show_face()
-                self.views.append((deck, (round(place.x), top + round(place.y + place.h) - deck.size[1])))
+                self.views.append((deck, (round(place.x), round(place.y + place.h) - deck.size[1])))
                 continue
             strip = place and StripView(deck, f"{m.name}  ·  {m.face.title}", (place.w, place.h), BL.CAPTION,
                                         self.ratio, self.bring_in)
             deck.show_as(strip and strip.slot)
             if strip:
-                self.views.append((strip, (round(place.x), top + round(place.y))))
+                self.views.append((strip, (round(place.x), round(place.y))))
         self.content_size = (w, h)
         self.redraw = True
 
@@ -454,19 +451,9 @@ class App:
 
     mod, mod_name = MOD, MOD_NAME
 
-    def start_tour(self):
-        self.help = None
-        self.tour = TOUR.Tour(self._end_tour)
-        self.arrange(self._content())
-
-    def _end_tour(self):
-        self.tour = None
-        self.booth.memory.set("tour", "seen")
-        self.arrange(self._content())
-
     def show_help(self):
         """The page of shortcuts, or away with it."""
-        self.help = None if self.help else TOUR.HelpPage(self)
+        self.help = None if self.help else HelpPage(self)
         if self.help:
             self.help.draw(self.ratio, self._content())
         self.redraw = True
@@ -562,10 +549,6 @@ class App:
                 flip = True
         if self.booth:
             flip = self._edge(surf, full) or flip
-            flip = self._point_at(surf, full, flip) or flip
-            if self.tour and (self.tour.draw(self, self.window.size[0], r) or full):
-                surf.blit(self.tour.surf, (0, 0))
-                flip = True
             if self.help and flip:
                 surf.blit(self.help.surf, [round(v * r) for v in self._help_at()])
         if status_due or full:
@@ -600,33 +583,6 @@ class App:
             pygame.draw.rect(surf, self.EDGE, rect, width)
         self.edged = rect
         return True
-
-    def _point_at(self, surf, full, drawn):
-        """What the tour's step is about: a ring round a control, a small sign
-        on a whole deck; True when it moved."""
-        at, rect = self.tour and self.tour.point(self), None
-        place = at and next((pos for v, pos in self.views if v is at[0]), None)
-        if place and at[1]:
-            s, r = at[0].scale, self.ratio
-            x0, y0, x1, y1 = at[1]
-            x, y = self._left() + place[0], place[1]
-            rect = pygame.Rect(round((x + x0 * s - 4) * r), round((y + y0 * s - 4) * r),
-                               round(((x1 - x0) * s + 8) * r), round(((y1 - y0) * s + 8) * r))
-        elif place:
-            sign = self.tour.sign(at[2], self.ratio)
-            rect = sign.get_rect(midtop=(round((self._left() + place[0] + at[0].size[0] / 2) * self.ratio),
-                                         round((place[1] + at[0].size[1] / 2) * self.ratio)))
-        if rect == self.pointed and not (drawn or full):
-            return False
-        moved = rect != self.pointed
-        if moved and self.pointed:      # what was under it comes back with the next picture
-            self.redraw = True
-        self.pointed = rect
-        if rect and not at[1]:
-            surf.blit(sign, rect)
-        elif rect:
-            pygame.draw.rect(surf, TOUR.POINT, rect, max(2, round(3 * self.ratio)), round(8 * self.ratio))
-        return moved
 
     # Slower than this the sound stutters: said beside the mixer it comes from.
     # The machines of a booth all run at the speed of the slowest.
@@ -693,8 +649,6 @@ class App:
             self._tick(now)
             if self.line:
                 self._follow_line()
-            if self.tour:
-                self.tour.tick(self, now)
             self._report_no_screen(now)
             if self.stats_next and now >= self.stats_next:
                 self.stats_next = now + self.args.stats
@@ -862,24 +816,16 @@ class App:
             deck.hover(pos)
 
     def _over_mouse(self, e):
-        """The help page takes a click, which closes it; the tour its own band's."""
-        click = e.type == pygame.MOUSEBUTTONDOWN and e.button == 1
-        if self.help and e.type != pygame.MOUSEBUTTONUP:
-            if click:
-                x, y = self._help_at()
-                what = self.help.at(e.pos[0] - x, e.pos[1] - y)
-                if what == "tour":
-                    self.start_tour()
-                elif what == "manual":
-                    webbrowser.open(TOUR.HelpPage.MANUAL)
-                else:
-                    self.show_help()
-            return True
-        if self.tour and not self.grab and e.pos[1] < self.tour.H:
-            if click:
-                self.tour.click(*e.pos)
-            return True
-        return False
+        """The help page takes a click, which closes it."""
+        if not self.help or e.type == pygame.MOUSEBUTTONUP:
+            return False
+        if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            x, y = self._help_at()
+            if self.help.on_manual(e.pos[0] - x, e.pos[1] - y):
+                webbrowser.open(HelpPage.MANUAL)
+            else:
+                self.show_help()
+        return True
 
     def _status_mouse(self, e):
         """The booth's status bar under the mouse: a click on a unit's name

@@ -13,6 +13,9 @@ cue on an empty pad does the same.
 
 <p align="center"><sub>After a call of hot cue A, CUE goes back to hot cue A with <code>smart_cue</code> instead of to the start of the track</sub></p>
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 Stock firmware 1.87 keeps the two apart. After a hot cue, CUE goes back to
 wherever the cue point was set before.
 

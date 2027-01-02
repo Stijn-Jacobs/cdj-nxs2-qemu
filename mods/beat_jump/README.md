@@ -11,6 +11,9 @@ plays on, on the beat and without a gap.
 | TRACK SEARCH ◄◄ ►► | 16 beats |
 | LOOP IN / LOOP OUT | 32 beats (IN back, OUT forward) |
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 Hold QUANTIZE first, then press; press again for another jump. While QUANTIZE
 is held those keys do nothing else; without it they work as always. QUANTIZE
 pressed by itself still switches quantize on and off, and after a jump it is as

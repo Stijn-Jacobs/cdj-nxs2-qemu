@@ -8,8 +8,9 @@ the mods below are off until you switch them on. Setup and start offer a player
 only the mods made for it, and name in one line the ones that are not: a mod
 switched on for another player (in `cdj.conf` or the environment) is left off.
 
-The commands that put a mod into a firmware update, on a player or into your own
-mod's folder are in [`modtools/`](#the-tools).
+**For your own player:** the [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts mods
+into its official update, in the browser. The commands that do it, and the ones for
+a mod of your own, are in [`modtools/`](#the-tools).
 
 **CDJ-2000NXS2**
 
@@ -41,7 +42,7 @@ mod's folder are in [`modtools/`](#the-tools).
 
 | mod | what it does |
 |---|---|
-| [`mixer_knobs`](../mods/mixer_knobs/README.md) | The mixer's knobs and faders for `set_recorder`. An option of the recorder, on with it. For the emulated player only. |
+| [`mixer_knobs`](../mods/mixer_knobs/README.md) | The mixer's knobs and faders for `set_recorder`. An option of the recorder, on with it. Not yet proven in a real player's own updater, so no update with it is offered. |
 
 **CDJ-2000NXS2**
 

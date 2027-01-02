@@ -21,6 +21,7 @@ Load your own tracks and play them on a CDJ, an XDJ or an all-in-one.
 <a href="#supported-players">Supported players</a> ·
 <a href="#features">What it does</a> ·
 <a href="docs/mods.md">Mods</a> ·
+<a href="https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/">Patch page</a> ·
 <a href="#documentation">Documentation</a> ·
 <a href="https://ko-fi.com/stijn28165">Support the project</a>
 </p>
@@ -347,7 +348,8 @@ are run from the source version.
 - [MIDI controllers](midi/README.md): mapping a controller, and the [DJ-202 on the all-in-ones](midi/dj-202.md).
 - [Pro DJ Link](docs/pro-dj-link.md): which players link, rekordbox and Ableton Live.
 - [Club check](docs/club-check.md): a USB stick tried on the players a club has.
-- [Mods](docs/mods.md): what each mod does, and patching a real firmware update, also [in the browser](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/).
+- [Mods](docs/mods.md): what each mod does, and patching a real firmware update.
+- [Patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/): puts mods into your own player's official update, in the browser.
 
 **Players**
 

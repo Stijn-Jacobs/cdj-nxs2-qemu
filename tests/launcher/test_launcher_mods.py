@@ -56,6 +56,27 @@ def test_apply_takes_cdj_confs_saved_choice():
     assert env["CDJ_GUI_FRAME_MS"] == "0"
 
 
+@pytest.mark.parametrize("key, other", [("set_recorder", "CDJ_MAIN_SETLOG"), ("three_band", "CDJ_MAIN_WAVE3DATA")])
+@pytest.mark.parametrize("here, saved, want", [
+    ("on", None, "on"), ("off", "on", "off"),           # what the environment says of the first knob
+    ("7", "on", "on"), ("7", "off", "off"), (None, "on", "on"), (None, "off", "off"),        # what cdj.conf says
+    ("7", None, "default"), ("7", "7", "default"), (None, None, "default")])
+def test_a_mods_first_knob_is_the_choice_for_all_of_them(key, other, here, saved, want):
+    rows = mods.load(Layout(), "cdj2000nxs2")
+    (row,) = [m for m in rows if m.key == key]
+    first, values = mods.env_names(row.env)[0], {"on": row.on, "off": row.off}
+    env = {first: values.get(here, here)} if here else {}
+    mods.apply(rows, {mods.conf_key(row.env): values.get(saved, saved)} if saved else {}, env)
+    assert env[other] == (mods.default(rows, row.env) if want == "default" else values[want])
+    assert env[first] == (values.get(here, here) or env[other])
+
+
+def test_a_knob_that_is_set_by_itself_leaves_the_others_as_they_were():
+    env = {"CDJ_MAIN_SETKEYS": "1"}
+    mods.apply(mods.load(Layout(), "cdj2000nxs2"), {}, env)
+    assert (env["CDJ_SET_RECORDER"], env["CDJ_MAIN_SETLOG"], env["CDJ_MAIN_SETKEYS"]) == ("0", "0", "1")
+
+
 def test_apply_leaves_a_callers_own_env_alone():
     m = mods.load(Layout())
     env = {"CDJ_GUI_FRAME_MS": "3"}

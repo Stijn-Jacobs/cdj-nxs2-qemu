@@ -95,6 +95,17 @@ print([kid.communicate("\\n")[0].strip() for kid in kids], env[cores.KNOB])
 """
 
 
+@pytest.mark.parametrize("knob, left", [(None, "off"), ("auto", "off"), ("7", "7")])
+def test_a_booth_starts_on_a_system_that_cannot_give_a_core(monkeypatch, knob, left):
+    monkeypatch.setattr(cores.host, "is_windows", lambda: False)
+    for name in ("sched_getaffinity", "sched_setaffinity"):     # macOS has neither
+        monkeypatch.delattr(cores.os, name, raising=False)
+    env = {} if knob is None else {cores.KNOB: knob}
+    cores.reserve(env, "auto")
+    assert env[cores.KNOB] == left
+    cores.place(None, env)
+
+
 @pytest.mark.skipif(not cores.cores(), reason="this system has no such setting")
 def test_the_dsp_gets_the_core_and_every_other_program_stays_off_it():
     usable = cores.allowed()

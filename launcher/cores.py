@@ -87,9 +87,10 @@ def _kernel32():
 
 
 def allowed():
-    """The logical processors this process may use."""
+    """The logical processors this process may use; none named where the system
+    has no such setting."""
     if not host.is_windows():
-        return set(os.sched_getaffinity(0))
+        return set(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else set()
     k, own, system = _kernel32(), ctypes.c_size_t(), ctypes.c_size_t()
     k.GetProcessAffinityMask(ctypes.c_void_p(k.GetCurrentProcess()), ctypes.byref(own), ctypes.byref(system))
     return {n for n in range(64) if own.value >> n & 1}
@@ -97,8 +98,10 @@ def allowed():
 
 def allow(cpus, proc=None):
     """Lets `proc`, or this process, use these logical processors only. False when
-    the system refuses."""
+    the system refuses or cannot."""
     if not host.is_windows():
+        if not hasattr(os, "sched_setaffinity"):
+            return False
         try:
             os.sched_setaffinity(proc.pid if proc else 0, cpus)
         except OSError:

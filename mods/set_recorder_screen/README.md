@@ -17,6 +17,11 @@ run, set the four knobs and those of `set_recorder` to `1` in the environment.
 
 ## What it shows
 
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="../../docs/img/mods/set_recorder_screen-dark.webp">
+<img src="../../docs/img/mods/set_recorder_screen-light.webp" alt="Two screens of a CDJ-2000NXS2: one with the recorder's row at the bottom, and one with the message about players that have no recorder. Under them the row enlarged, what each row says, and what the boxes of the players and the mixer mean" width="880">
+</picture>
+
 One row at the bottom of the play screen, under everything the player draws there:
 
 | row | meaning |

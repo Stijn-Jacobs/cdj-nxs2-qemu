@@ -22,6 +22,8 @@ TAPS = 32               # samples of the track that make one of ours, at its own
 WIDEST = 8              # times as many at most for a faster one, whose top would come back as other tones
 EVEN_S = 0.015          # over about so long to both sides the log's places are averaged
 STEP_S = 0.002
+GRAIN_S = 0.06          # with key lock a track is put together from pieces this long
+SEEK_S = 0.01           # each at most this far from its place
 
 # In a Python of its own, as SDL's audio driver is chosen once in a process. "dummy" opens no sound device.
 SDL = """
@@ -57,29 +59,44 @@ def sound(path, rate):
     return rate, out if mp3.lead(path) else np.concatenate([np.zeros((samples, out.shape[1]), np.float32), out])
 
 
-def _wav(path):
-    """A WAV of 16 or 24 bits or of floats; None for any other file."""
+def part(path, rate, begin, end):
+    """(samples a second, sound, the second it starts at) of a track, at least from `begin` to `end`: a recording
+    of a whole set is too much to hold at once."""
+    if np is not None and not path.lower().endswith(".mp3"):
+        some = _wav(path, begin, end)
+        if some:
+            return some[0], some[1], math.floor(max(begin, 0.0) * some[0]) / some[0]
+    return (*sound(path, rate), 0.0)
+
+
+def _wav(path, begin=0.0, end=math.inf):
+    """A WAV of 16 or 24 bits or of floats, from `begin` to `end` in seconds; None for any other file."""
     with open(path, "rb") as f:
-        raw = f.read()
-    at, kind = 12, 0
-    while raw[:4] == b"RIFF" and at + 8 <= len(raw):
-        name, size = struct.unpack_from("<4sI", raw, at)
-        at += 8
-        if name == b"fmt ":
-            kind, channels, rate, _, _, bits = struct.unpack_from("<HHIIHH", raw, at)
-            if kind == 0xFFFE:
-                kind = struct.unpack_from("<H", raw, at + 24)[0]
-        elif name == b"data" and (kind, bits) in ((1, 16), (1, 24), (3, 32)):
-            frame = channels * bits // 8
-            part = np.frombuffer(raw, np.uint8, min(size, len(raw) - at) // frame * frame, at)
-            if bits == 24:
-                wide = np.zeros((len(part) // 3, 4), np.uint8)
-                wide[:, 1:] = part.reshape(-1, 3)
-                out = wide.view("<i4").ravel() / np.float32(2 ** 31)
-            else:
-                out = part.view("<f4") if kind == 3 else part.view("<i2") / np.float32(2 ** 15)
-            return rate, out.astype(np.float32).reshape(-1, channels)
-        at += size + size % 2
+        if f.read(12)[:4] != b"RIFF":
+            return None
+        kind = 0
+        while len(head := f.read(8)) == 8:
+            name, size = struct.unpack("<4sI", head)
+            at = f.tell()
+            if name == b"fmt ":
+                raw = f.read(size)
+                kind, channels, rate, _, _, bits = struct.unpack_from("<HHIIHH", raw)
+                if kind == 0xFFFE:
+                    kind = struct.unpack_from("<H", raw, 24)[0]
+            elif name == b"data" and (kind, bits) in ((1, 16), (1, 24), (3, 32)):
+                frame = channels * bits // 8
+                first = math.floor(max(begin, 0.0) * rate) * frame
+                f.seek(at + first)
+                raw = f.read(max(min(size - first, math.ceil(min(end, size) * rate) * frame - first), 0))
+                some = np.frombuffer(raw, np.uint8, len(raw) // frame * frame)
+                if bits == 24:
+                    wide = np.zeros((len(some) // 3, 4), np.uint8)
+                    wide[:, 1:] = some.reshape(-1, 3)
+                    out = wide.view("<i4").ravel() / np.float32(2 ** 31)
+                else:
+                    out = some.view("<f4") if kind == 3 else some.view("<i2") / np.float32(2 ** 15)
+                return rate, out.astype(np.float32).reshape(-1, channels)
+            f.seek(at + size + size % 2)
     return None
 
 
@@ -162,6 +179,33 @@ def turned(track, rate, where, slow=()):
     if len(slow):
         out *= np.interp(step * RATE / rate, *zip(*slow))[:, None].astype(np.float32)
     return out
+
+
+def stretched(track, where):
+    """A track of RATE read at `where`, places() of it, without a change of pitch: short pieces of it at its own speed,
+    each from about where the deck is, moved a little to go on from the one before."""
+    hop, seek = round(GRAIN_S / 2 * RATE), round(SEEK_S * RATE)
+    window = 0.5 - 0.5 * np.cos(np.pi * np.arange(2 * hop) / hop)
+    out = np.zeros((len(where) + 3 * hop, track.shape[1]), np.float32)
+    mono, last = track.mean(1), None
+
+    def take(sound, at, count):
+        inside = np.arange(at, at + count)
+        some = sound[np.clip(inside, 0, len(sound) - 1)]
+        some[(inside < 0) | (inside >= len(sound))] = 0
+        return some
+    # A grain's middle is at its place, so the first one begins half a grain early.
+    for begin in range(0, len(where) + hop, hop):
+        at = round(where[min(begin, len(where) - 1)] * RATE) - hop
+        if last is not None:
+            goes_on, near = take(mono, last + hop, hop), take(mono, at - seek, hop + 2 * seek)
+            loud = np.cumsum(np.concatenate([[0.0], near.astype(float) ** 2]))
+            alike = np.correlate(near, goes_on, "valid") / np.sqrt(
+                np.maximum((loud[hop:] - loud[:-hop]) * np.sum(goes_on.astype(float) ** 2), 1e-12))
+            at += int(np.argmax(alike - 0.05 * np.abs(np.arange(-seek, seek + 1)) / seek)) - seek
+        out[begin:begin + 2 * hop] += take(track, at, 2 * hop) * window[:, None].astype(np.float32)
+        last = at
+    return out[hop:hop + len(where)]
 
 
 def write(path, sound):

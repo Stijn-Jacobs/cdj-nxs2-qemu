@@ -462,7 +462,7 @@ def main(lay, values, dry, app=None):
         chain.err("nothing to start: ./setup.sh --booth sets the booth up again.")
         return 1
     machines = {m.id: m for m in [b.mixer] + [m for _n, m in b.players]}.values()
-    if not all([start.builds_current(lay, m, env) for m in machines]):  # a list: each one is named
+    if not all(start.rebuild_if_stale(lay, m, env, dry) for m in machines):
         return 1
     python = None if app is False else start._app_python(lay, c)
     if python is None and app is not False:

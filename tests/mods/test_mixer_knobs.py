@@ -226,8 +226,7 @@ def test_neither_the_page_nor_the_command_offers_the_players_update(monkeypatch,
     page = export_mods.manifest()
     assert MODEL not in page['players'] and not [
         row for player in page['players'].values() for row in player['mods'] if row['id'] == 'mixer_knobs']
-    assert ['XDJ-XZ'] in [group['titles'] for group in page['elsewhere']]
-    shown = export_mods.page_with_players('<div class="player-list"></div><p class="quiet" id="elsewhere"></p>', page)
+    shown = export_mods.page_with_players('<div class="player-list"></div>', page)
     assert 'value="xdjrx3"' in shown and 'value="xdjxz"' not in shown
     for asked in (['set_recorder'], ['set_recorder', 'mixer_knobs'], ['mixer_knobs'], ['set_recorder', '--without', 'mixer_knobs']):
         (tmp_path / 'in.UPD').write_bytes(b'whatever is in it')

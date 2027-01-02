@@ -6,6 +6,9 @@ message is one plain OSC message per UDP datagram (no bundles), broadcast to
 the deck's subnet on **UDP port 50010**. `<n>` is the deck's player number as
 one digit, 1 to 4; integers are OSC `i` (big-endian int32).
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 | | |
 |---|---|
 | knobs | `CDJ_MAIN_OSC`, `CDJ_MAIN_OSCBEAT` |

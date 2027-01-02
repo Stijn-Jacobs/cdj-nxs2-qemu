@@ -285,17 +285,6 @@ def knobs(held_back):
     return sorted(found, key=lambda knob: (knob['id'], knob['title']))
 
 
-def elsewhere():
-    """[{why, titles}] of the Linux players no patched update can be made for:
-    the sentence patch_update.py refuses them with, once for all it is for."""
-    found = {}
-    for m in map(model.load, model.list_models()):
-        why = modelfw.no_update(m.id)
-        if why:
-            found.setdefault(why, []).append(m.title)
-    return [{'why': why, 'titles': sorted(titles)} for why, titles in sorted(found.items())]
-
-
 def live_json(player):
     """What the memory way needs of a player whose shell can take a mod while
     it runs (modtools/livemem.py), or None."""
@@ -429,13 +418,12 @@ def manifest():
     patched = sorted(set().union(*(tool.sets for tool in IMAGES.values())), key=model.list_models().index)
     players = {player: player_json(player, held_back) for player in patched}
     players.update((m.id, linux_json(m.id, held_back)) for m in map(model.load, model.list_models()) if m.update_room)
-    return {'players': players, 'knobs': knobs(held_back), 'elsewhere': elsewhere()}
+    return {'players': players, 'knobs': knobs(held_back)}
 
 
 def page_with_players(page, data):
-    """The patch page with the players to choose from in it, and the line under
-    them, as page.js makes them, so that they are there before any script has
-    run."""
+    """The patch page with the players to choose from in it, as page.js makes
+    them, so that they are there before any script has run."""
     cards = []
     for p in data['players'].values():
         if not any(not row['open'] and not row['withheld'] for row in p['mods']):
@@ -445,14 +433,10 @@ def page_with_players(page, data):
         cards.append('<label class="player"><input type="radio" name="player" value="%s" autocomplete="off">%s'
                      '<span class="player-name">%s</span><span class="player-fw">firmware %s</span></label>'
                      % (p['model'], face, html.escape(p['title']), html.escape(p['version'])))
-    listed = lambda words: ' and '.join(filter(None, (', '.join(words[:-1]), words[-1])))
-    others = ' '.join(['No other player has mods yet.', *(e['why'].replace('%s', listed(e['titles'])) for e in data['elsewhere'])])
-    for empty, full in (('<div class="player-list"></div>', '<div class="player-list">\n        %s\n      </div>' % '\n        '.join(cards)),
-                        ('<p class="quiet" id="elsewhere"></p>', '<p class="quiet" id="elsewhere">%s</p>' % html.escape(others, quote=False))):
-        if page.count(empty) != 1:
-            raise SystemExit('export_mods: the page has no empty %s' % empty)
-        page = page.replace(empty, full)
-    return page
+    empty = '<div class="player-list"></div>'
+    if page.count(empty) != 1:
+        raise SystemExit('export_mods: the page has no empty %s' % empty)
+    return page.replace(empty, '<div class="player-list">\n        %s\n      </div>' % '\n        '.join(cards))
 
 
 def holds(path, text):

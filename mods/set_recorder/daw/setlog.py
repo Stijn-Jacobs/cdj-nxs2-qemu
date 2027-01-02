@@ -440,13 +440,15 @@ class Tempo:
     def align(self, loads):
         """Move the set along so that the first track's first bar starts a bar."""
         first = min(loads, key=lambda load: load.runs[0][1][0][0])
-        downbeat = next((s for beat, s in first.beats if beat == 1), None)
-        run = first.runs[0][1]
+        # By a part of its first run at one speed: a backspin or a brake may be at the end of it.
+        parts = lines(first.runs[0][1])
+        t0, s0, t1, s1 = next((p for p in parts if p[2] - p[0] >= STEADY_S), max(parts, key=lambda p: p[2] - p[0]))
+        downbeat = min((s for beat, s in first.beats if beat == 1), key=lambda s: abs(s - s0), default=None)
         if downbeat is None:
             return
-        speed = (run[-1][1] - run[0][1]) / (run[-1][0] - run[0][0])
+        speed = (s1 - s0) / (t1 - t0)
         if speed > 0:
-            at = self.beat(run[0][0] + (downbeat - run[0][1]) / speed)
+            at = self.beat(t0 + (downbeat - s0) / speed)
             self.lead = -at % 4 if min(-at % 4, at % 4) > 0.02 else 0.0
 
 

@@ -12,6 +12,9 @@ then steps ±6 % → ±10 % → ±16 % → WIDE (±100 %) → ±6 % on a USB sti
 
 <p align="center"><sub>The CDJ-850's tempo ranges on a USB stick, without and with <code>tempo_wide</code></sub></p>
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 | | |
 |---|---|
 | knobs | `CDJ_MAIN_TEMPOWIDE`, `CDJ_MAIN_TEMPOWIDEMATH1`, `CDJ_MAIN_TEMPOWIDEMATH2` |

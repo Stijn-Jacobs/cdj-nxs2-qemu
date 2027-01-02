@@ -146,8 +146,6 @@ function renderPlayers() {
       el('span', { className: 'player-fw', textContent: `firmware ${p.version}` }))));
   }
   for (const input of inputs()) input.addEventListener('change', () => choosePlayer(input.value));
-  $('#elsewhere').textContent = ['No other player has mods yet.',
-    ...mods.elsewhere.map(({ why, titles }) => why.replace('%s', list(titles)))].join(' ');
 }
 
 // The rows that can go into the memory of the running player.

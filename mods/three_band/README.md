@@ -15,6 +15,9 @@ its colour waveform in length, keeps the stock colours.
 
 <p align="center"><sub>Left, the stock colours; right, three_band on the same track: low in blue, mid in amber, high in white, in the centre waveform and the overview strip.</sub></p>
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 | | |
 |---|---|
 | knobs | `CDJ_GUI_WAVE3`, `CDJ_GUI_WAVE3OV`, `CDJ_MAIN_WAVE3DATA`, `CDJ_MAIN_WAVE3DETAIL`, `CDJ_MAIN_WAVE3OVFETCH`, `CDJ_MAIN_WAVE3OVDATA` |

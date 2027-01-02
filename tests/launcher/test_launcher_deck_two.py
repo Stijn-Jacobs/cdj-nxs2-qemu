@@ -190,7 +190,7 @@ def test_one_deck_says_what_it_starts(tree, monkeypatch, capsys):
 def test_start_passes_the_decks_setting_and_leaves_the_app_out_of_two(tmp_path, monkeypatch, capsys):
     lay = SimpleNamespace(emu=EMU, packaged=False, logs=str(tmp_path))
     m = model.load("xdj1000mk2")
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
+    monkeypatch.setattr(start, "rebuild_if_stale", lambda *a, **k: True)
     got = []
     monkeypatch.setattr(start.deck, "start", lambda m, env, dry, app_cmd, decks, *none: got.append((app_cmd, decks)) or 0)
     c = {"CDJ_DECKS": "2", "CDJ_DJLINK": "0", "CDJ_GROUP": "", "CDJ_AUDIO": "0", "CDJ_NAME": "show",
@@ -203,7 +203,7 @@ def test_start_passes_the_decks_setting_and_leaves_the_app_out_of_two(tmp_path, 
 @pytest.mark.parametrize("player", ["cdj2000nxs", "xdj1000mk2"])
 def test_a_controller_plays_each_older_deck_over_a_relay_of_its_own(tmp_path, monkeypatch, player):
     lay = SimpleNamespace(emu=EMU, packaged=False, logs=str(tmp_path), run=os.path.join(EMU, "scripts", "run"))
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
+    monkeypatch.setattr(start, "rebuild_if_stale", lambda *a, **k: True)
     monkeypatch.setattr(start, "_midi_python", lambda *a: ["py"])
     monkeypatch.setattr(start, "_face_app", lambda *a: ["app"])
     monkeypatch.setattr(start.host, "pick_tcp_port", lambda port: port)

@@ -450,7 +450,7 @@ def test_start_app_for_an_older_deck_passes_the_app_through(tmp_path, monkeypatc
 def test_start_app_builds_the_older_decks_app_command(tmp_path, monkeypatch):
     lay = SimpleNamespace(emu=EMU, packaged=False, logs=str(tmp_path))
     m = model.load("cdj2000nxs")
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
+    monkeypatch.setattr(start, "rebuild_if_stale", lambda *a, **k: True)
     monkeypatch.setattr(start, "_app_python", lambda lay, c: ["py"])
     monkeypatch.setattr(start.host, "pick_port_block", lambda want, n: want)
     monkeypatch.setattr(start.deck, "free_udp_block", lambda want: want)
@@ -493,7 +493,7 @@ def _rig_tree(tmp_path, monkeypatch, mid):
                           extract=str(tmp_path / "extract"), usb_image=str(tmp_path / "extract" / "usbmedia3.img"),
                           tmp=str(tmp_path), run=os.path.join(EMU, "scripts", "run"), jit_cache=str(tmp_path / "jit"))
     monkeypatch.setattr(start, "Layout", lambda: lay)
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a, **k: True)
+    monkeypatch.setattr(start, "rebuild_if_stale", lambda *a, **k: True)
     monkeypatch.setattr(start, "_app_python", lambda lay, c: ["py"])
     monkeypatch.setattr(start.host, "pick_port_block", lambda want, n: want)
 

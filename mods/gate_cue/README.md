@@ -17,6 +17,9 @@ deck, and it keeps playing after the pad is released.
 
 <p align="center"><sub>Paused (top); pad A held, the deck plays from hot cue A (middle); pad let go, the deck is back on the cue and paused there (bottom, four seconds after the release).</sub></p>
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 | | |
 |---|---|
 | knobs | `CDJ_MAIN_GATECUE`, `CDJ_MAIN_GATECUEPRESS` |

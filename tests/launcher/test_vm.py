@@ -777,7 +777,7 @@ def test_start_rebuilds_what_is_stale_for_the_players_arch(tmp_path, monkeypatch
     monkeypatch.setattr(host, "posix", lambda path: path)
     monkeypatch.setattr(start.subprocess, "run",
                         lambda argv, env: ran.append((argv, env)) or type("R", (), {"returncode": 0})())
-    assert start._rebuild_if_stale(lay, player, {"QEMU_VM_BUILD": "/x/vm"}, False)
+    assert start.rebuild_if_stale(lay, player, {"QEMU_VM_BUILD": "/x/vm"}, False)
     assert any("a few minutes" in m for m in said)
     assert [argv[-1] for argv, _env in ran] == ["display", "linux"]
     env = ran[1][1]
@@ -798,7 +798,7 @@ def test_a_build_without_its_tools_does_not_stop_the_start_but_a_failed_one_does
     monkeypatch.setattr(start.chain, "err", errs.append)
     monkeypatch.setattr(start.subprocess, "run", lambda argv, env: ran.append(argv[-1]) or type(
         "R", (), {"returncode": code if argv[-1] == "vm" else 0})())
-    assert start._rebuild_if_stale(lay, player, {}, False) == starts
+    assert start.rebuild_if_stale(lay, player, {}, False) == starts
     assert ran == (["vm", "linux"] if starts else ["vm"])
     assert any("old build" in m for m in (said if starts else errs))
 

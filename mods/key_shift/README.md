@@ -16,6 +16,9 @@ the shifted key and the shift: an Em track shifted up two reads F#m+2.
 
 <p align="center"><sub>A track in Am on a CDJ-2000NXS2: its key as loaded, and shifted up two semitones with <code>key_shift</code></sub></p>
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 Stock firmware 1.87 has no key shift: with MASTER TEMPO on the key holds, and
 without it the key follows the tempo.
 

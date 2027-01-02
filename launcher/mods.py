@@ -166,10 +166,11 @@ def apply(mods, c, env):
     """Set every mod's knob(s) in `env` (a dict, normally os.environ's own)
     from cdj.conf's values `c`, unless `env` already has a knob set -- the
     caller's own environment, or something start.py itself set (its
-    --service flag). A mod that is on and needs the stick kept asks for that."""
+    --service flag). The first knob set there alone is the choice for all of
+    the mod's knobs. A mod that is on and needs the stick kept asks for that."""
     for m in mods:
-        saved = c.get(conf_key(m.env), "")
-        value = saved if saved in (m.on, m.off) else default(mods, m.env)
+        asked = (env.get(env_names(m.env)[0], ""), c.get(conf_key(m.env), ""))
+        value = next((v for v in asked if v in (m.on, m.off)), default(mods, m.env))
         if without_its_mod(mods, m, env):
             value = m.off
         for name in env_names(m.env):

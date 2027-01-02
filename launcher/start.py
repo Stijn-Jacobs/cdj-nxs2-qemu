@@ -185,19 +185,7 @@ def stale_builds(lay, player, env):
     return stale
 
 
-def builds_current(lay, player, env):
-    """Whether the emulators of `player` are as new as their sources. When not,
-    says which are older and the command that builds them, and builds nothing
-    itself: a mixer and a booth only start (STALE_CHECK=0: the old build)."""
-    stale = stale_builds(lay, player, env) if env.get("STALE_CHECK", "1") == "1" else {}
-    if stale:
-        chain.err("the %s's emulator is older than its source." % player.title)
-        chain.err("  ./build.sh %s   builds it again" % " ".join(stale))
-        chain.err("  STALE_CHECK=0   before the command starts the old build")
-    return not stale
-
-
-def _rebuild_if_stale(lay, player, env, dry):
+def rebuild_if_stale(lay, player, env, dry):
     """The boards and patches are compiled into the QEMU binaries, so after a
     pull that changed them the decks would run the old code; a Linux player's
     guest kernel and stand-in and the mixer DSP's runner likewise. Rebuilds
@@ -205,8 +193,6 @@ def _rebuild_if_stale(lay, player, env, dry):
     A build whose tools are not installed is kept, with what to install said.
     False only when the rebuild ran and failed. STALE_CHECK=0 skips the
     check."""
-    if player.is_mixer:
-        return builds_current(lay, player, env) or dry
     if env.get("STALE_CHECK", "1") != "1":
         return True
     stale = stale_builds(lay, player, env)
@@ -526,7 +512,7 @@ def main(argv):
             if c[k]:
                 env[k] = c[k]
         mods.apply(mods.load(lay, player.id), c, env)
-        if not _rebuild_if_stale(lay, player, env, dry):
+        if not rebuild_if_stale(lay, player, env, dry):
             return 1
         _offer_mixer_module(lay, player, env, dry)
         if net and not _ensure_net_backend(lay, player, env, dry):
@@ -600,7 +586,7 @@ def main(argv):
         env["PLAYERNO"] = nonempty(env, "PLAYERNO", "%N%")
     launch = chain.script_argv("live_linked" if decks == "2" else "live", [c["CDJ_NAME"], decks])
 
-    if not _rebuild_if_stale(lay, player, env, dry):
+    if not rebuild_if_stale(lay, player, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
     if app:
@@ -786,7 +772,7 @@ def _start_deck(lay, player, c, dry, app=False):
     mods.apply(mods.load(lay, player.id), c, env)
     if c["CDJ_AUDIO"] != "1":
         env["NOSOUND"] = "1"
-    if not _rebuild_if_stale(lay, player, env, dry):
+    if not rebuild_if_stale(lay, player, env, dry):
         return 1
     _offer_faster_module(lay, player, env, dry)
     decks = 2 if c["CDJ_DECKS"] == "2" else 1

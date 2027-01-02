@@ -19,6 +19,9 @@ a track show without phrase analysis:
 
 <p align="center"><sub>A CDJ-2000NXS2 without and with <code>phrase_grid</code>: green ticks at each phrase start, and the phrases as blue bands under the overview</sub></p>
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 The count starts at hot cue A when it is set, else at the grid's first
 downbeat: put A on the first beat of the music to have a track with a long
 intro counted from there. A track without a beat grid keeps its minute markers.

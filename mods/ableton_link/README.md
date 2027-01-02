@@ -5,6 +5,9 @@ or any Link app on the deck's network, sees the deck and follows its tempo and
 beat. In Live the Link toggle shows `1 Link` at the deck's BPM. rekordbox in
 Performance mode lists the deck as a Link peer too and syncs to it.
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 | | |
 |---|---|
 | knobs | `CDJ_MAIN_ABLETONLINK`, `CDJ_MAIN_ABLETONLINKPONG` |

@@ -15,6 +15,9 @@ filter on, so the first hold does nothing until a track is loaded.
 
 <p align="center"><sub>The track list of the test stick with a 205 BPM track loaded, before and after a hold of INFO: the 190 BPM track is gone.</sub></p>
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 | | |
 |---|---|
 | knob | `CDJ_MAIN_TRACKFILTER` |

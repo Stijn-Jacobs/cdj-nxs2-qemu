@@ -173,7 +173,7 @@ def test_the_app_is_started_on_the_mixers_own_line(tree, monkeypatch):
     lay, env, _folder, _runner = tree
     started = {}
     monkeypatch.setattr(start, "_app_python", lambda lay, c: ["python"])
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
+    monkeypatch.setattr(start, "rebuild_if_stale", lambda *a: True)
     monkeypatch.setattr(start, "_offer_faster_module", lambda *a: None)
     monkeypatch.setattr(start.mods, "load", lambda *a: [])
     monkeypatch.setattr(start.mods, "apply", lambda *a: None)

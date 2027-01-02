@@ -18,6 +18,9 @@ this mod (see the key, below).
 
 <p align="center"><sub>Serato DJ Pro playing a track on the deck: title and key at the top, the beat boxes under them, Serato's detail waveform with the grid ticks in the centre, the overview and the BPM below.</sub></p>
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 | | |
 |---|---|
 | knobs | `CDJ_MAIN_X3000IDENT`, `CDJ_MAIN_X3000BCD`, `CDJ_MAIN_X3000HS`, `CDJ_MAIN_X3000IN`, `CDJ_MAIN_X3000OUT`, `CDJ_MAIN_X3000RXBUF`, `CDJ_MAIN_X3000RXVIEW`, `CDJ_MAIN_X3000SEGMENTS`, `CDJ_MAIN_X3000KEY`, `CDJ_MAIN_X3000BROWSE`, `CDJ_GUI_X3000KEEPWAVE`, `CDJ_GUI_X3000TRAINPOS` |

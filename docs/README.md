@@ -13,6 +13,7 @@ below names at its top the players it is for.
 - [Pro DJ Link](pro-dj-link.md): which players link, two decks on one network, rekordbox and Ableton Live on the same PC, a Mac on a real network.
 - [Club check](club-check.md): a USB stick checked against, and played on, the players a club has.
 - [Mods](mods.md): what each mod does, patching and checking a firmware update for a real player.
+- [Patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/): puts mods into your own player's official update, in the browser.
 
 ## Players
 

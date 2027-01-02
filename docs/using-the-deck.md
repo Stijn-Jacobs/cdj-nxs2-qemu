@@ -259,8 +259,7 @@ USB stick over the link; any other gets a copy of the stick of its own.
 The window opens at once and the machines join it as they start. Closing this
 window, or Ctrl-C, stops all of them.
 
-The first time, a short tour shows how to play two decks. The **?** at the bottom
-right, or `F1`, brings it back, with all the keys on one page.
+The **?** at the bottom right, or `F1`, shows all the keys on one page.
 
 | you do | what happens |
 |---|---|
@@ -285,6 +284,14 @@ The bar at the bottom says how each machine does. *Behind real time* beside the 
 means that this PC is too slow for the booth: all of it, screens and music, then
 runs at the speed given. Down to 96% the music is only a little slower and lower;
 below that it also has short gaps.
+
+**Mods** work in a booth as on a deck alone, and all players get the same ones: those
+you said yes to in `./setup.sh`, or for one start the ones you name in front of it.
+A player that a mod is not made for starts without it. The setting of a mod is the first name after `MOD_ENV=` in its `mod.conf`:
+
+```sh
+CDJ_GUI_WAVE3=1 ./start.sh --booth     # three_band
+```
 
 One MIDI controller can play the whole booth: see
 [A whole booth on one controller](../midi/README.md#a-whole-booth-on-one-controller).

@@ -16,6 +16,9 @@ without phrase analysis gets no band and looks as it does with the mod off.
 
 <p align="center"><sub>The band is the row of colour along the bottom of the overview strip: red intro, purple up, green chorus, orange down, purple, green, cyan outro.</sub></p>
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 | | |
 |---|---|
 | knobs | `CDJ_GUI_PHRASE`, `CDJ_MAIN_PHRASEFETCH`, `CDJ_MAIN_PHRASEDATA` |

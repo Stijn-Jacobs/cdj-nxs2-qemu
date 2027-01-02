@@ -680,19 +680,31 @@ def test_the_hub_stops_while_it_still_waits_for_the_mixer(tmp_path):
         hub.process.kill()
 
 
-def test_a_booth_with_an_old_build_names_each_and_the_command_and_builds_nothing(
-        home, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(start, "stale_builds", lambda lay, m, env: {"main": ["/x"]} if m.id != "solo" else {})
+@pytest.mark.parametrize("code, starts", [(0, True), (start.NO_TOOLS, True), (1, False)])
+def test_a_booth_builds_what_is_old_once_before_it_starts(home, tmp_path, monkeypatch, code, starts):
+    old, ran = {"mix4": "vm", "deckb": "main"}, []
+
+    def build(argv, env):
+        ran.append(argv[-1])
+        if not code:
+            old.clear() if argv[-1] == "main" else old.pop("mix4")
+        return SimpleNamespace(returncode=code)
+    monkeypatch.setattr(start, "stale_builds", lambda lay, m, env: {old[m.id]: ["/x"]} if m.id in old else {})
+    monkeypatch.setattr(start.subprocess, "run", build)
+    monkeypatch.setattr(start.host, "find_bash", lambda: "bash")
+    goes_on = []
+    monkeypatch.setattr(start, "_app_python", lambda *a: goes_on.append(1))      # None: no window, no start
     assert _start(tmp_path, monkeypatch, _booth("deckb", "deckb", "solo").values()) == 1
-    err = capsys.readouterr().err
-    assert err.count("./build.sh main") == 2
-    assert "the MIX-4's emulator is older" in err and "the DECK-B's" in err and "SOLO" not in err
+    assert bool(goes_on) == starts
+    assert ran == (["vm", "main"] if starts else ["vm"])
 
 
-def test_a_mixer_on_its_own_builds_nothing_either(home, monkeypatch, capsys):
+def test_a_mixer_on_its_own_builds_what_is_old(home, monkeypatch):
+    ran = []
     monkeypatch.setattr(start, "stale_builds", lambda lay, m, env: {"vm": ["/x"]})
+    monkeypatch.setattr(start.subprocess, "run", lambda argv, env: ran.append(argv[-1]) or SimpleNamespace(returncode=0))
+    monkeypatch.setattr(start.host, "find_bash", lambda: "bash")
     mixer = model.load("mix4")
-    assert not start._rebuild_if_stale(Layout(), mixer, {}, False)
-    assert start._rebuild_if_stale(Layout(), mixer, {}, True)
-    assert "./build.sh vm" in capsys.readouterr().err
-    assert start._rebuild_if_stale(Layout(), mixer, {"STALE_CHECK": "0"}, False)
+    assert start.rebuild_if_stale(Layout(), mixer, {}, True) and not ran
+    assert start.rebuild_if_stale(Layout(), mixer, {"STALE_CHECK": "0"}, False) and not ran
+    assert start.rebuild_if_stale(Layout(), mixer, {}, False) and ran == ["vm"]

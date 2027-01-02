@@ -7,6 +7,9 @@ V3.5, little-endian; the node packets are broadcast to the deck's subnet and
 the data packets sent to the nodes that ask for them. The deck has one
 layer, its own player number (1 to 4); the other seven layers are sent empty.
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 | | |
 |---|---|
 | knobs | `CDJ_MAIN_TCNET`, `CDJ_MAIN_TCNETTIME`, `CDJ_MAIN_TCNETDATA` |

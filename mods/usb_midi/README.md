@@ -6,6 +6,9 @@ plays after boot, **Continue** (`FB`) on every later play, **Stop** (`FC`) when
 it stops, and **Timing Clock** (`F8`) 24 times per beat while it plays, at the
 tempo the deck is actually playing (track BPM scaled by the pitch).
 
+The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/) puts it into the official
+update of your own player, in the browser and at your own risk.
+
 | | |
 |---|---|
 | knobs | `CDJ_MAIN_USBMIDI`, `CDJ_MAIN_USBMIDITICK` |

@@ -51,7 +51,7 @@ def started(lay, monkeypatch, model_id):
     monkeypatch.setattr(start, "Layout", lambda: lay)
     monkeypatch.setattr(setup, "gaps", lambda *a: {})
     monkeypatch.setattr(firmware, "differing_images", lambda *a: [])
-    monkeypatch.setattr(start, "_rebuild_if_stale", lambda *a: True)
+    monkeypatch.setattr(start, "rebuild_if_stale", lambda *a: True)
     monkeypatch.setattr(start, "_vm_bridge", lambda *a: None)
     monkeypatch.setattr(start, "_face_app", lambda *a: [])
     monkeypatch.setattr(vm, "start", lambda m, env, *a: ran.append(env) or 0)

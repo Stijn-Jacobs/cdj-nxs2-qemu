@@ -297,49 +297,18 @@ def click(app, box, down=pygame.MOUSEBUTTONDOWN):
     app._event(pygame.event.Event(down, pos=((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), button=1, window=app.window))
 
 
-def test_the_tour_goes_by_what_the_user_does_and_is_shown_once(booth, tmp_path, monkeypatch):
-    app = booth({0: "djm450", 1: "cdj2000nxs2", 2: "xdj700"}, started=False)
-    app.booth.memory = V.Booth(str(tmp_path / "booth.json")).memory.__class__(str(tmp_path / "memory.json"))
-    app.start_tour()
-    tour, at = app.tour, [0.0]
-
-    def on():
-        for _ in range(3):
-            at[0] += 2
-            app.tour and app.tour.tick(app, at[0])
-    app._present()
-    assert all(y >= tour.H for _v, (_x, y) in app.views)            # it covers no unit
-    got = keys_of(app)
-    press(app, pygame.K_SPACE)
-    assert [g[0] for g in got] == [1, 1]                            # the keys go on
-    assert "still starting" in tour.steps[1].words(app)[1]
-    on()
-    assert tour.at == 0
-    move(app, 2)
-    on()
-    assert tour.at == 1
-    monkeypatch.setattr(app.decks[1], "playing", lambda: True)
-    on()
-    assert tour.at == 2
-    on()
-    assert tour.at == 2
-    mixer = app.decks[0]
-    fader = next(c for c in mixer.face.controls if c.action == "ch2_fader")
-    mixer.levels[fader.name].set(0.9 if mixer.levels[fader.name].pos < 0.5 else 0.1)
-    on()
-    assert tour.at == 3
-    app._present()
-    click(app, tour.buttons[0])                                     # Next
-    assert tour.over and app.tour is tour
-    app._present()
-    click(app, tour.buttons[0])                                     # Close
-    assert app.tour is None and json.loads((tmp_path / "memory.json").read_text()) == {"tour": "seen"}
+def test_the_help_page_opens_the_manual_and_closes_on_a_click(booth, monkeypatch):
+    app, opened = booth({0: "djm450", 1: "cdj2000nxs2", 2: "xdj700"}, started=False), []
+    monkeypatch.setattr(V.webbrowser, "open", opened.append)
+    assert app.help is None                                         # nothing over a new booth
     press(app, pygame.K_F1)
-    assert app.help and app._present() is None
+    app._present()
     x, y = app._help_at()
-    b = next(b for b in app.help.buttons if b[4] == "tour")
-    click(app, (x + b[0], y + b[1], x + b[2], y + b[3]))            # and again when asked for
-    assert app.help is None and app.tour
+    x0, y0, x1, y1 = app.help.button
+    click(app, (x + x0, y + y0, x + x1, y + y1))
+    assert app.help and opened == [V.HelpPage.MANUAL]
+    click(app, (x + 2, y + 2, x + 4, y + 4))
+    assert app.help is None
 
 
 def button(app, number):
@@ -426,16 +395,10 @@ def test_a_deck_that_starts_later_joins_its_own_window(booth, tmp_path):
     app.own[1].present(1.0, None)
 
 
-def test_the_tour_names_a_second_monitor_only_where_there_is_one(monkeypatch):
-    for sizes, steps in (([[1, 1]], 4), ([[1, 1], [2, 2]], 5)):
-        monkeypatch.setattr(V.TOUR, "monitors", lambda sizes=sizes: sizes)
-        assert len(V.TOUR.Tour(None).steps) == steps
-
-
 def test_the_words_a_user_reads_do_not_say_unit(booth):
     app = booth({0: "djm450", 1: "cdj2000nxs2", 2: "xdj700"})
-    said = [w for s in V.TOUR.STEPS + [V.TOUR.OWN_STEP] for w in s.words(app)] + list(V.TOUR.Tour.END) + list(V.BOOTH_HINT)
-    said += [does for col in V.TOUR.HelpPage(app).columns for _, lines in col for _, does in lines]
+    said = list(V.BOOTH_HINT)
+    said += [does for col in V.HelpPage(app).columns for _, lines in col for _, does in lines]
     said += [app._bar_words(w) for w in (0, 1, V.StatusBar.HELP, (V.StatusBar.OWN, 1))]
     assert not [s for s in said if "unit" in s.lower()]
 

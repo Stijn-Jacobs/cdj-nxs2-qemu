@@ -21,7 +21,7 @@ The player does the recording itself and writes it to its USB stick. Afterwards 
 program on your computer, `recset.py`, makes the project from that stick. You need no
 other mod, and a deck records just as well alone.
 
-The mod has only been used on the emulated player, never on a real one. The patch page
+The mod has only been used on the emulated player, never on a real one. The [patch page](https://stijn-jacobs.github.io/cdj-nxs2-qemu/patch/)
 and `modtools/patch_update.py` can write it into the player's own firmware update, but
 not yet for the XDJ-XZ.
 Use a stick with plenty of free space.
@@ -30,6 +30,27 @@ Use a stick with plenty of free space.
 the recorder of v0.0.18, starting a recording on a full FAT32 stick stops the screen for
 up to half a minute, and a jump in the track meanwhile silences the music for seconds.
 The new one does not start on a stick that full.
+
+## What is recorded, and what needs the mod
+
+**XDJ-RX3 and XDJ-XZ.** The mod goes in this one player. It records both decks and the
+mixer that is built in. What plays on other players, on the link or on the mixer's inputs,
+is in the recorded sound and not in the project as tracks.
+
+**CDJ-2000NXS2.** The mod goes in every CDJ-2000NXS2 you want in the project. What else is
+on the link:
+
+| on the link | needs the mod | in the project |
+|---|---|---|
+| another CDJ-2000NXS2 with the mod | yes, the same version | all of it: tracks, tempo, loops, cues, jumps and scratches |
+| a CDJ-2000NXS2 without the mod | | nothing. Its beats are noted in `heard.jsonl`, and `recset.py` names the player |
+| any other player, also an XDJ with its own set recorder | there is none for this | nothing, as above |
+| a DJM mixer | no | nothing yet: no faders, EQ, effects or sound. The set only says when the mixer let a deck be heard |
+
+A deck alone, without a link or a mixer, records just as well. Each deck shows that it
+records with its DISC EJECT lamp;
+[`set_recorder_screen`](../set_recorder_screen/README.md), which is not finished, shows
+on its screen which of the others are recorded.
 
 ## Switching it on
 
@@ -212,7 +233,7 @@ its knobs is on lanes you can edit. A ROLL is clips of the same stretch of the t
 again and again. Where another effect worked on the deck in the same
 stretch, the whole stretch is as you heard it.
 
-Effects that the table calls *similar* have the player's timing and about its tone, but
+Effects that the table below calls *similar* have the player's timing and about its tone, but
 not its exact sound, so `--effects daw` leaves them as recorded. `--effects similar`
 takes them too. Listen to those before you use the project. A set without any recorded
 effects gets them without asking, as there is nothing else to play.
@@ -221,55 +242,20 @@ An effect that sweeps from the beat is made only where the log says which beat t
 was: with QUANTIZE on, and not switched on in the middle between two. The program
 says of each stretch it left as recorded why it did.
 
-Where each effect is in the project. *Compared* means that the effect was worked out from
-the same track and knobs and held against a recording of the player itself. *By
-calculation* means that it only follows what the player's program does: nobody has yet
-held it against the player's sound, and the program says so when it uses one.
+For a set of the XDJ-RX3:
 
-<!-- effects:start -->
-| player |  | effect | kind | Ableton Live | DAWproject | FL Studio | checked |
-|---|---|---|---|---|---|---|---|
-| XDJ-RX3 | SOUND COLOR FX | SPACE | reverb | as recorded | as recorded | as recorded |  |
-| XDJ-RX3 | SOUND COLOR FX | DUB ECHO | delay | as recorded | as recorded | 6 Fruity Free Filter and 3 Fruity Delay 2 and the insert's volume, similar | compared |
-| XDJ-RX3 | SOUND COLOR FX | SWEEP | other | 4 Auto Filter | as recorded | 4 Fruity Free Filter | compared |
-| XDJ-RX3 | SOUND COLOR FX | NOISE | other | as recorded | as recorded | as recorded |  |
-| XDJ-RX3 | SOUND COLOR FX | CRUSH | other | as recorded | as recorded | as recorded |  |
-| XDJ-RX3 | SOUND COLOR FX | FILTER | filter | Auto Filter | as recorded | Fruity Free Filter | compared |
-| XDJ-RX3 | BEAT FX | DELAY | delay | Delay | as recorded | Fruity Delay 2 | compared |
-| XDJ-RX3 | BEAT FX | ECHO | delay | Delay | as recorded | Fruity Delay 2 | compared |
-| XDJ-RX3 | BEAT FX | PING PONG | other | Delay | as recorded | 2 Fruity Delay 2 | compared |
-| XDJ-RX3 | BEAT FX | SPIRAL | other | as recorded | as recorded | 4 Fruity Free Filter and 2 Fruity Delay 2 and the insert's volume, similar | compared |
-| XDJ-RX3 | BEAT FX | HELIX | other | as recorded | as recorded | as recorded |  |
-| XDJ-RX3 | BEAT FX | REVERB | reverb | as recorded | as recorded | as recorded |  |
-| XDJ-RX3 | BEAT FX | FLANGER | flanger | as recorded | as recorded | Fruity Flanger | compared |
-| XDJ-RX3 | BEAT FX | PHASER | phaser | as recorded | as recorded | Fruity Phaser | compared |
-| XDJ-RX3 | BEAT FX | FILTER | moving filter | as recorded | as recorded | the insert's volume and 3 Fruity Free Filter, similar | compared: 0.6 to 0.8 dB apart, 1.0 to 1.4 dB with LEVEL/DEPTH at 0.9 |
-| XDJ-RX3 | BEAT FX | TRANS | gate | Utility | as recorded | the insert's volume | compared |
-| XDJ-RX3 | BEAT FX | ROLL | repeat | clips | clips | clips | compared |
-| XDJ-RX3 | BEAT FX | SLIP ROLL | repeat | clips | clips | clips | compared |
-| XDJ-RX3 | BEAT FX | PITCH | other | as recorded | as recorded | as recorded |  |
-| XDJ-RX3 | BEAT FX | VINYL BRAKE | speed | clips and Auto Filter, similar | as recorded | clips and Fruity Free Filter, similar | compared |
-| XDJ-XZ | SOUND COLOR FX | SPACE | reverb | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | SOUND COLOR FX | DUB ECHO | delay | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | SOUND COLOR FX | SWEEP | other | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | SOUND COLOR FX | NOISE | other | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | SOUND COLOR FX | CRUSH | other | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | SOUND COLOR FX | FILTER | filter | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | DELAY | delay | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | ECHO | delay | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | PING PONG | other | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | SPIRAL | other | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | HELIX | other | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | REVERB | reverb | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | FLANGER | flanger | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | PHASER | phaser | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | FILTER | moving filter | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | TRANS | gate | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | ROLL | repeat | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | SLIP ROLL | repeat | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | PITCH | other | as recorded | as recorded | as recorded |  |
-| XDJ-XZ | BEAT FX | VINYL BRAKE | speed | as recorded | as recorded | as recorded |  |
-<!-- effects:end -->
+<!-- own:start -->
+| DAW | effects you can edit | similar |
+|---|---|---|
+| Ableton Live | SWEEP, FILTER (SOUND COLOR FX), DELAY, ECHO, PING PONG, TRANS, ROLL, SLIP ROLL | VINYL BRAKE |
+| DAWproject | ROLL, SLIP ROLL | none |
+| FL Studio | SWEEP, FILTER (SOUND COLOR FX), DELAY, ECHO, PING PONG, FLANGER, PHASER, TRANS, ROLL, SLIP ROLL | DUB ECHO, SPIRAL, FILTER (BEAT FX), VINYL BRAKE |
+
+Every effect of the XDJ-XZ is as recorded, in every DAW.
+<!-- own:end -->
+
+[EFFECTS.md](EFFECTS.md) says which plugins each one is made with, and how it was
+compared with the player.
 
 ## FL Studio
 

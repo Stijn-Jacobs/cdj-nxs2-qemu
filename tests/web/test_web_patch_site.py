@@ -117,7 +117,6 @@ def test_the_players_are_in_the_built_page_before_any_script_has_run(tmp_path):
     page = (tmp_path / "index.html").read_text(encoding="utf-8")
     offered = [p["model"] for p in players if any(not row["open"] and not row["withheld"] for row in p["mods"])]
     assert re.findall(r'name="player" value="([^"]+)"', page) == offered
-    assert re.search(r'id="elsewhere">No other player has mods yet\. \S', page) and "%s" not in page
 
 
 def test_a_picture_of_a_mod_says_its_size_so_that_the_page_keeps_room_for_it():
