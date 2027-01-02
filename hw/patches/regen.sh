@@ -90,6 +90,7 @@ FILES=(
     tcg/wasm64/tcg-target.h
     ui/cocoa.m
     util/event_notifier-posix.c
+    util/main-loop.c
     util/qemu-thread-posix.c
     util/qemu-timer.c
 )

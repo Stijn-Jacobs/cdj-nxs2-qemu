@@ -1,5 +1,5 @@
 diff --git a/hw/intc/sh_intc.c b/hw/intc/sh_intc.c
-index 0da82f9..822de59 100644
+index 0da82f9..5e20dd5 100644
 --- a/hw/intc/sh_intc.c
 +++ b/hw/intc/sh_intc.c
 @@ -77,26 +77,138 @@ static void sh_intc_set_irq(void *opaque, int n, int level)
@@ -150,3 +150,18 @@ index 0da82f9..822de59 100644
  }
  
  typedef enum {
+@@ -242,7 +354,13 @@ static void sh_intc_write(void *opaque, hwaddr offset,
+         mask = (1 << width) - 1;
+         mask <<= (first - k) * width;
+ 
+-        if ((*valuep & mask) != (value & mask)) {
++        /*
++         * Only an off/on transition changes the source's enable. Counting a
++         * priority rewritten from one non-zero value to another as a second
++         * enable pushed enable_count past enable_max, and the source never
++         * fired again.
++         */
++        if (!(*valuep & mask) != !(value & mask)) {
+             sh_intc_toggle_mask(desc, enum_ids[k], value & mask, 0);
+         }
+     }
