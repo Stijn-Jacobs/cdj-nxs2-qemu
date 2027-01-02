@@ -45,7 +45,7 @@ import sys
 # Bumped whenever the generated C changes what a module computes (not when it only
 # changes speed or size); launcher/dsp_module.py stamps it beside an installed
 # module, and start-up refuses a module built by another version.
-GENERATOR_VERSION = 4
+GENERATOR_VERSION = 5
 
 # Bumped whenever the generated C only gets faster or smaller; start-up still
 # loads an older module and offers to build the faster one.

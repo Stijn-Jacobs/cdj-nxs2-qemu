@@ -1577,6 +1577,19 @@ void spl_end_cycle(c66x_core *c, c66x_insn **pm, unsigned npm, uint32_t mask, in
             c->cr[CR_ILC]--;
             s->last_iter = (r + 1) / s->ii;
         }
+    } else if (poff + 1 == (uint32_t)s->ii && s->int_drain && s->kind == H_SPLOOPW
+               && !spl_cond_true(c, c->cycle - 3)) {
+        /* SPRUFE8B 7.10.3: an interrupted SPLOOPW still tests its termination
+         * condition on every boundary of the drain. When it is true the buffer
+         * goes idle at once, as without an interrupt, and the interrupt is
+         * taken at the instruction after the loop body, not on a return to the
+         * SPLOOPW, which would run at least one more iteration. SPLOOP(D) need
+         * no test: they drain only with ILC >= ceil(dynlen/ii), and ILC does
+         * not move while draining (7.9.2, 7.13.1). */
+        s->int_drain = 0;
+        s->abrupt = 1;
+        s->drain_start = c->cycle + 1;
+        spl_schedule_resume(c, 0);
     }
 
     /* Idle once nothing is loading and the last started iteration has finished. */
